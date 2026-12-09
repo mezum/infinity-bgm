@@ -20,6 +20,29 @@ macro_rules! params {
     };
 }
 
+/// 既定値と同じフィールドを書き出さない Serialize を生やす (生成した譜面を読みやすくするため)。
+/// `[...]` の前のフィールドは常に書き出す
+macro_rules! serialize_non_default {
+    ($t:ty { $($a:ident),* ; $($f:ident),* $(,)? }) => {
+        impl serde::Serialize for $t {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                use serde::ser::SerializeStruct;
+                let d = <$t>::default();
+                let mut m = s.serialize_struct(stringify!($t), [$(stringify!($a),)* $(stringify!($f)),*].len())?;
+                $(m.serialize_field(stringify!($a), &self.$a)?;)*
+                $(
+                    if self.$f != d.$f {
+                        m.serialize_field(stringify!($f), &self.$f)?;
+                    } else {
+                        m.skip_field(stringify!($f))?;
+                    }
+                )*
+                m.end()
+            }
+        }
+    };
+}
+
 pub mod compose;
 pub mod fx;
 pub mod render;
