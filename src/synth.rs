@@ -508,7 +508,10 @@ impl Synth {
         };
         let n = self.unison();
         let spread = self.p.spread;
-        let seed = self.rng.wrapping_add(self.clock as u32 * 0x9E37_79B9) | 1;
+        let seed = self
+            .rng
+            .wrapping_add((self.clock as u32).wrapping_mul(0x9E37_79B9))
+            | 1;
         let v = &mut self.voices[vi];
         let was_held = v.held && v.amp.stage != Stage::Idle;
         v.id = id;
@@ -722,7 +725,10 @@ impl Drum {
             vel,
             tm,
             amp: 1.0,
-            noise: self.rng.wrapping_add(self.clock as u32 * 0x9E37_79B9) | 1,
+            noise: self
+                .rng
+                .wrapping_add((self.clock as u32).wrapping_mul(0x9E37_79B9))
+                | 1,
             lfsr: 1,
             ..Default::default()
         };
