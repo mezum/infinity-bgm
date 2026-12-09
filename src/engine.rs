@@ -174,7 +174,8 @@ impl Engine {
             .name("infinity-bgm engine".into())
             .spawn(move || run(cfg, supplier, rx, st, ready_tx))
             .map_err(|e| e.to_string())?;
-        match ready_rx.recv() {
+        // ドライバによってはストリームを開く処理が戻ってこないことがある (その場合スレッドは残る)
+        match ready_rx.recv_timeout(Duration::from_secs(15)) {
             Ok(Ok(())) => Ok(Engine {
                 tx,
                 status,
@@ -184,7 +185,7 @@ impl Engine {
                 let _ = thread.join();
                 Err(e)
             }
-            Err(_) => Err("エンジンの起動に失敗しました".into()),
+            Err(_) => Err("出力デバイスが応答しません".into()),
         }
     }
 
@@ -560,7 +561,7 @@ fn open_output(name: Option<&str>, sh: &Arc<Shared>) -> Result<Output, String> {
         _ => sh3.stream_error.store(true, Relaxed),
     };
     let stream = dev
-        .build_output_stream::<f32, _, _>(config, data_cb, err_cb, None)
+        .build_output_stream::<f32, _, _>(config, data_cb, err_cb, Some(Duration::from_secs(5)))
         .map_err(|e| format!("{dev_name}: {e}"))?;
     stream.play().map_err(|e| format!("{dev_name}: {e}"))?;
     Ok(Output {
@@ -878,7 +879,16 @@ fn run(
             retry_at = Some(Instant::now());
         }
         if out.is_none() && retry_at.is_some_and(|t| Instant::now() >= t) {
-            match open_output(device.as_deref(), &sh) {
+            // 指定のデバイスが開けなければ OS の既定デバイスで続ける (配信を止めないため)
+            let opened = match open_output(device.as_deref(), &sh) {
+                Err(e) if device.is_some() => open_output(None, &sh)
+                    .inspect(|o| {
+                        st.error = Some(format!("{e}。既定のデバイス {} で再生します", o.name));
+                    })
+                    .map_err(|e2| format!("{e} / {e2}")),
+                r => r,
+            };
+            match opened {
                 Ok(o) => {
                     out = Some(o);
                     retry_at = None;
@@ -987,6 +997,49 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 音を出さない出力でエンジン全体 (ワーカー・保存・キュー・コマンド・状態) を回す
+    #[test]
+    fn engine_runs_headless() {
+        let dir = std::env::temp_dir().join(format!("infinity-bgm-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let sunset = Score::from_yaml(include_str!("../examples/sunset_drive.yaml")).unwrap();
+        let cfg = Config {
+            device: Some(NULL_DEVICE.into()),
+            save_dir: Some(dir.clone()),
+            ..Config::default()
+        };
+        let e = Engine::start(cfg, Box::new(move |_| Ok(sunset.clone()))).unwrap();
+        e.send(Command::Enqueue(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/examples/neon_highway.yaml").into(),
+        ));
+        e.send(Command::SetVisualizer(true));
+        e.send(Command::SetTransition(Some(TransitionKind::EchoOut)));
+        let t0 = Instant::now();
+        let st = loop {
+            let st = e.status();
+            if st.transitions >= 2 {
+                break st;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(120), "{st:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        e.shutdown();
+        assert_eq!(st.device, NULL_DEVICE);
+        assert_eq!(st.forced_transition, Some(TransitionKind::EchoOut));
+        assert!(st.current.is_some() && st.error.is_none(), "{st:?}");
+        let v = st.viz.unwrap();
+        assert_eq!((v.wave.len(), v.spectrum.len()), (256, 32));
+        // キューの譜面は 1 回だけ使われ、あとは供給関数の曲。全部保存されている
+        let saved: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        let count = |t: &str| saved.iter().filter(|f| f.ends_with(t)).count();
+        assert_eq!(count("_Neon_Highway.yaml"), 1, "{saved:?}");
+        assert!(count("_Sunset_Drive.yaml") >= 2, "{saved:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn utc_stamp_formats_civil_date() {
