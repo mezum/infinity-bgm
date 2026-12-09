@@ -121,8 +121,29 @@ impl Default for FilterParams {
     }
 }
 
-params!(SynthParams { duty, detune, spread, sub, glide, attack, decay, sustain, release, arp_rate });
-params!(FilterParams { cutoff, reso, env, attack, decay, sustain, release, lfo_depth, lfo_period });
+params!(SynthParams {
+    duty,
+    detune,
+    spread,
+    sub,
+    glide,
+    attack,
+    decay,
+    sustain,
+    release,
+    arp_rate
+});
+params!(FilterParams {
+    cutoff,
+    reso,
+    env,
+    attack,
+    decay,
+    sustain,
+    release,
+    lfo_depth,
+    lfo_period
+});
 
 impl SynthParams {
     /// "filter.cutoff" のようなネストした名前も受け付ける
@@ -176,7 +197,13 @@ pub struct DrumParams {
 
 impl Default for DrumParams {
     fn default() -> Self {
-        DrumParams { kind: DrumKind::Kick, tune: 0.0, decay: 1.0, tone: 0.5, noise: NoiseKind::White }
+        DrumParams {
+            kind: DrumKind::Kick,
+            tune: 0.0,
+            decay: 1.0,
+            tone: 0.5,
+            noise: NoiseKind::White,
+        }
     }
 }
 
@@ -370,9 +397,13 @@ impl Inst {
                     rng: seed,
                 }))
             }
-            crate::score::Instrument::Drum(p) => {
-                Inst::Drum(Box::new(Drum { p: p.clone(), voices: vec![DrumVoice::default(); 4], sr, clock: 0, rng: seed }))
-            }
+            crate::score::Instrument::Drum(p) => Inst::Drum(Box::new(Drum {
+                p: p.clone(),
+                voices: vec![DrumVoice::default(); 4],
+                sr,
+                clock: 0,
+                rng: seed,
+            })),
         }
     }
 
@@ -466,9 +497,14 @@ impl Synth {
             0
         } else {
             // 空きボイス、無ければ最も古いボイスを奪う
-            self.voices.iter().position(|v| v.amp.stage == Stage::Idle).unwrap_or_else(|| {
-                (0..self.voices.len()).min_by_key(|&i| self.voices[i].age).unwrap()
-            })
+            self.voices
+                .iter()
+                .position(|v| v.amp.stage == Stage::Idle)
+                .unwrap_or_else(|| {
+                    (0..self.voices.len())
+                        .min_by_key(|&i| self.voices[i].age)
+                        .unwrap()
+                })
         };
         let n = self.unison();
         let spread = self.p.spread;
@@ -494,12 +530,20 @@ impl Synth {
             v.fr = Svf::default();
             v.sub_ph = 0.0;
             for i in 0..n {
-                v.ph[i] = if n > 1 { rand(&mut v.noise) * 0.5 + 0.5 } else { 0.0 };
+                v.ph[i] = if n > 1 {
+                    rand(&mut v.noise) * 0.5 + 0.5
+                } else {
+                    0.0
+                };
             }
         }
         let norm = 1.0 / (n as f32).sqrt();
         for i in 0..n {
-            let pan = if n > 1 { spread * (2.0 * i as f32 / (n - 1) as f32 - 1.0) } else { 0.0 };
+            let pan = if n > 1 {
+                spread * (2.0 * i as f32 / (n - 1) as f32 - 1.0)
+            } else {
+                0.0
+            };
             v.gl[i] = (1.0 - pan).min(1.0) * norm;
             v.gr[i] = (1.0 + pan).min(1.0) * norm;
         }
@@ -514,14 +558,30 @@ impl Synth {
         self.amp_c = EnvC::new(p.attack, p.decay, p.sustain, p.release, sr);
         let f = &p.filter;
         self.filt_c = EnvC::new(f.attack, f.decay, f.sustain, f.release, sr);
-        self.lfo = if f.lfo_depth != 0.0 { (TAU * (ctx.beat / f.lfo_period.max(0.01) as f64).fract() as f32).sin() } else { 0.0 };
+        self.lfo = if f.lfo_depth != 0.0 {
+            (TAU * (ctx.beat / f.lfo_period.max(0.01) as f64).fract() as f32).sin()
+        } else {
+            0.0
+        };
         let n = self.unison();
         for (i, r) in self.ratios.iter_mut().enumerate().take(n) {
-            let off = if n > 1 { p.detune * (2.0 * i as f32 / (n - 1) as f32 - 1.0) } else { 0.0 };
+            let off = if n > 1 {
+                p.detune * (2.0 * i as f32 / (n - 1) as f32 - 1.0)
+            } else {
+                0.0
+            };
             *r = (off / 12.0).exp2();
         }
-        let glide_c = if p.glide > 0.0 { 1.0 - (-(crate::render::CTRL as f32) / (p.glide * sr)).exp() } else { 1.0 };
-        for v in self.voices.iter_mut().filter(|v| v.amp.stage != Stage::Idle) {
+        let glide_c = if p.glide > 0.0 {
+            1.0 - (-(crate::render::CTRL as f32) / (p.glide * sr)).exp()
+        } else {
+            1.0
+        };
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.amp.stage != Stage::Idle)
+        {
             v.midi += (v.target - v.midi) * glide_c;
             let arp = if p.arp.is_empty() {
                 0
@@ -641,7 +701,15 @@ struct DrumVoice {
 impl Drum {
     fn note_on(&mut self, midi: Option<f32>, vel: f32, len: u32) {
         self.clock += 1;
-        let vi = self.voices.iter().position(|v| !v.active).unwrap_or_else(|| (0..self.voices.len()).min_by_key(|&i| self.voices[i].age).unwrap());
+        let vi = self
+            .voices
+            .iter()
+            .position(|v| !v.active)
+            .unwrap_or_else(|| {
+                (0..self.voices.len())
+                    .min_by_key(|&i| self.voices[i].age)
+                    .unwrap()
+            });
         let p = &self.p;
         let sr = self.sr;
         let tm = ((p.tune + midi.map_or(0.0, |m| m - 60.0)) / 12.0).exp2();
@@ -750,7 +818,11 @@ impl Drum {
                 }
                 DrumKind::Clap => {
                     // 10ms 間隔の 3 連バースト + 残響
-                    let e = if t < 0.03 { (-(t % 0.01) / 0.003).exp() } else { (-(t - 0.03) / (0.1 * p.decay.max(0.05))).exp() * 0.7 };
+                    let e = if t < 0.03 {
+                        (-(t % 0.01) / 0.003).exp()
+                    } else {
+                        (-(t - 0.03) / (0.1 * p.decay.max(0.05))).exp() * 0.7
+                    };
                     if t > 0.03 && e < 1e-4 {
                         v.active = false;
                     }
@@ -764,12 +836,20 @@ impl Drum {
                     }
                     let mix = if p.kind == DrumKind::Ride { 0.8 } else { 0.4 };
                     let x = m / 6.0 * mix + noise * (1.0 - mix);
-                    let mode = if p.kind == DrumKind::Ride { FilterMode::Bp } else { FilterMode::Hp };
+                    let mode = if p.kind == DrumKind::Ride {
+                        FilterMode::Bp
+                    } else {
+                        FilterMode::Hp
+                    };
                     v.svf.process(x, mode) * v.amp * 1.5
                 }
                 DrumKind::Riser | DrumKind::Fall => {
                     let x = v.t as f32 / v.len as f32;
-                    let a = if p.kind == DrumKind::Riser { x * x } else { (1.0 - x) * (1.0 - x) };
+                    let a = if p.kind == DrumKind::Riser {
+                        x * x
+                    } else {
+                        (1.0 - x) * (1.0 - x)
+                    };
                     if v.t + 1 >= v.len {
                         v.active = false;
                     }
@@ -777,7 +857,12 @@ impl Drum {
                 }
             };
             v.amp *= v.acoef;
-            if v.amp < 1e-4 && !matches!(p.kind, DrumKind::Snare | DrumKind::Clap | DrumKind::Riser | DrumKind::Fall) {
+            if v.amp < 1e-4
+                && !matches!(
+                    p.kind,
+                    DrumKind::Snare | DrumKind::Clap | DrumKind::Riser | DrumKind::Fall
+                )
+            {
                 v.active = false;
             }
             v.t += 1;

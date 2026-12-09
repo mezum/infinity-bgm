@@ -7,7 +7,8 @@
 
 use crate::fx::{Fx, FxSpec, Limiter};
 use crate::score::{
-    Curve, KeyChange, Placement, Pos, ResolvedChord, Root, Scale, Score, SectionKind, Token, Transform, degree_to_midi,
+    Curve, KeyChange, Placement, Pos, ResolvedChord, Root, Scale, Score, SectionKind, Token,
+    Transform, degree_to_midi,
 };
 use crate::synth::Inst;
 
@@ -111,7 +112,10 @@ impl Timeline {
             b += score.meter[mi].sig.beats();
         }
         bar_start.push(b);
-        let mut tl = Timeline { bar_start, tempo: vec![] };
+        let mut tl = Timeline {
+            bar_start,
+            tempo: vec![],
+        };
         for (i, t) in score.tempo.iter().enumerate() {
             let beat = tl.beat(t.at).map_err(|e| format!("tempo[{i}]: {e}"))?;
             let sec = match tl.tempo.last() {
@@ -129,7 +133,11 @@ impl Timeline {
         if i > bars || (i == bars && p.beat != 1.0) {
             return Err(format!("位置 {p} は曲の長さ ({bars} 小節) を超えています"));
         }
-        let len = if i < bars { self.bar_start[i + 1] - self.bar_start[i] } else { 0.0 };
+        let len = if i < bars {
+            self.bar_start[i + 1] - self.bar_start[i]
+        } else {
+            0.0
+        };
         if p.beat - 1.0 >= len.max(1e-9) && i < bars {
             return Err(format!("位置 {p}: この小節は {len} 拍しかありません"));
         }
@@ -137,7 +145,10 @@ impl Timeline {
     }
 
     fn sec(&self, beat: f64) -> f64 {
-        let i = self.tempo.partition_point(|t| t.0 <= beat).saturating_sub(1);
+        let i = self
+            .tempo
+            .partition_point(|t| t.0 <= beat)
+            .saturating_sub(1);
         let (b0, bpm, s0) = self.tempo[i];
         s0 + (beat - b0) * 60.0 / bpm
     }
@@ -161,8 +172,16 @@ impl Timeline {
 
 #[derive(Debug, Clone, Copy)]
 enum Ev {
-    On { id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32 },
-    Off { id: u32 },
+    On {
+        id: u32,
+        midi: Option<f32>,
+        vel: f32,
+        legato: bool,
+        len: u32,
+    },
+    Off {
+        id: u32,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -197,9 +216,15 @@ impl Lane {
             self.i += 1;
         }
         let (f0, v0, exp) = p[self.i];
-        let Some(&(f1, v1, _)) = p.get(self.i + 1) else { return Some(v0) };
+        let Some(&(f1, v1, _)) = p.get(self.i + 1) else {
+            return Some(v0);
+        };
         let x = (pos - f0) as f32 / (f1 - f0) as f32;
-        Some(if exp { v0 * (v1 / v0).powf(x) } else { v0 + (v1 - v0) * x })
+        Some(if exp {
+            v0 * (v1 / v0).powf(x)
+        } else {
+            v0 + (v1 - v0) * x
+        })
     }
 }
 
@@ -211,13 +236,21 @@ fn parse_target(param: &str, fx: &[FxSpec], inst: Option<&mut Inst>) -> Result<T
         _ => {}
     }
     if let Some(rest) = param.strip_prefix("fx.") {
-        let (sel, name) = rest.split_once('.').ok_or_else(|| format!("param '{param}': fx.<種類|番号>.<名前> の形で書いてください"))?;
+        let (sel, name) = rest.split_once('.').ok_or_else(|| {
+            format!("param '{param}': fx.<種類|番号>.<名前> の形で書いてください")
+        })?;
         let idx = match sel.parse::<usize>() {
             Ok(i) if i < fx.len() => i,
-            _ => fx.iter().position(|f| f.name() == sel).ok_or_else(|| format!("param '{param}': fx '{sel}' がありません"))?,
+            _ => fx
+                .iter()
+                .position(|f| f.name() == sel)
+                .ok_or_else(|| format!("param '{param}': fx '{sel}' がありません"))?,
         };
         if !fx[idx].clone().set(name, 0.0) {
-            return Err(format!("param '{param}': {} に数値プロパティ '{name}' はありません", fx[idx].name()));
+            return Err(format!(
+                "param '{param}': {} に数値プロパティ '{name}' はありません",
+                fx[idx].name()
+            ));
         }
         return Ok(Target::Fx(idx, name.to_string()));
     }
@@ -225,7 +258,9 @@ fn parse_target(param: &str, fx: &[FxSpec], inst: Option<&mut Inst>) -> Result<T
     if inst.is_some_and(|i| i.set(param, 0.0)) {
         Ok(Target::Inst(param.to_string()))
     } else {
-        Err(format!("param '{param}': オートメーションできないプロパティです"))
+        Err(format!(
+            "param '{param}': オートメーションできないプロパティです"
+        ))
     }
 }
 
@@ -276,8 +311,15 @@ impl Resolved<'_> {
         for (pi, p) in ps.iter().enumerate() {
             let clip = &self.score.clips[&p.clip];
             let Some(seq) = &clip.notes else { continue };
-            let at = self.tl.beat(p.at).map_err(|e| format!("{path}.clips[{pi}]: {e}"))?;
-            let tf = Transform { transpose: p.transpose, octave: p.octave, follow: p.follow };
+            let at = self
+                .tl
+                .beat(p.at)
+                .map_err(|e| format!("{path}.clips[{pi}]: {e}"))?;
+            let tf = Transform {
+                transpose: p.transpose,
+                octave: p.octave,
+                follow: p.follow,
+            };
             for k in 0..p.loops {
                 let mut b = at + k as f64 * clip.body_len() - clip.pickup;
                 let mut notes: Vec<N> = vec![];
@@ -285,7 +327,12 @@ impl Resolved<'_> {
                     match t {
                         Token::Bar => {}
                         Token::Rest { dur } => b += dur,
-                        Token::Note { pitches, dur, vel, tie } => {
+                        Token::Note {
+                            pitches,
+                            dur,
+                            vel,
+                            tie,
+                        } => {
                             let (root, scale) = self.key(b);
                             let chord = Self::at(&self.chords, b);
                             let midis = pitches
@@ -295,7 +342,14 @@ impl Resolved<'_> {
                                     _ => Some(degree_to_midi(pt, root, scale, chord, tf) as f32),
                                 })
                                 .collect();
-                            let n = N { start: b, dur: *dur, midis, vel: vel.unwrap_or(crate::score::DEFAULT_VEL) as f32 / 127.0, tie: *tie, legato: false };
+                            let n = N {
+                                start: b,
+                                dur: *dur,
+                                midis,
+                                vel: vel.unwrap_or(crate::score::DEFAULT_VEL) as f32 / 127.0,
+                                tie: *tie,
+                                legato: false,
+                            };
                             b += dur;
                             // タイ: 同じ音なら伸ばし、違う音ならレガート (モノシンセでグライド)
                             if let Some(prev) = notes.last_mut()
@@ -326,8 +380,20 @@ impl Resolved<'_> {
                     for m in n.midis {
                         id += 1;
                         let len = (off - on).min(u32::MAX as u64) as u32;
-                        evs.push(Event { frame: on, ev: Ev::On { id, midi: m, vel: n.vel, legato: n.legato, len } });
-                        evs.push(Event { frame: off, ev: Ev::Off { id } });
+                        evs.push(Event {
+                            frame: on,
+                            ev: Ev::On {
+                                id,
+                                midi: m,
+                                vel: n.vel,
+                                legato: n.legato,
+                                len,
+                            },
+                        });
+                        evs.push(Event {
+                            frame: off,
+                            ev: Ev::Off { id },
+                        });
                     }
                 }
             }
@@ -338,25 +404,41 @@ impl Resolved<'_> {
     }
 
     /// env clip の配置 → オートメーションレーン (param ごとに 1 本)
-    fn lanes(&self, ps: &[Placement], fx: &[FxSpec], mut inst: Option<&mut Inst>, path: &str) -> Result<Vec<Lane>, String> {
+    fn lanes(
+        &self,
+        ps: &[Placement],
+        fx: &[FxSpec],
+        mut inst: Option<&mut Inst>,
+        path: &str,
+    ) -> Result<Vec<Lane>, String> {
         let mut lanes: Vec<Lane> = vec![];
         for (pi, p) in ps.iter().enumerate() {
             let clip = &self.score.clips[&p.clip];
-            let (Some(env), Some(param)) = (&clip.env, &p.param) else { continue };
+            let (Some(env), Some(param)) = (&clip.env, &p.param) else {
+                continue;
+            };
             let path = format!("{path}.clips[{pi}]");
             let at = self.tl.beat(p.at).map_err(|e| format!("{path}: {e}"))?;
             let li = match lanes.iter().position(|l| &l.param == param) {
                 Some(i) => i,
                 None => {
-                    let target = parse_target(param, fx, inst.as_deref_mut()).map_err(|e| format!("{path}: {e}"))?;
-                    lanes.push(Lane { param: param.clone(), target, pts: vec![], i: 0 });
+                    let target = parse_target(param, fx, inst.as_deref_mut())
+                        .map_err(|e| format!("{path}: {e}"))?;
+                    lanes.push(Lane {
+                        param: param.clone(),
+                        target,
+                        pts: vec![],
+                        i: 0,
+                    });
                     lanes.len() - 1
                 }
             };
             for k in 0..p.loops {
                 let base = at + k as f64 * clip.body_len() - clip.pickup;
                 for &(b, v) in &env.0 {
-                    lanes[li].pts.push((self.tl.frame(base + b), v, clip.curve == Curve::Exp));
+                    lanes[li]
+                        .pts
+                        .push((self.tl.frame(base + b), v, clip.curve == Curve::Exp));
                 }
             }
         }
@@ -410,9 +492,18 @@ impl Renderer {
         let total = tl.frame(tl.bar_start[score.bars as usize]);
         let mut keys = vec![];
         for (i, KeyChange { at, root, scale }) in score.key.iter().enumerate() {
-            keys.push((tl.beat(*at).map_err(|e| format!("key[{i}]: {e}"))?, root.midi, *scale));
+            keys.push((
+                tl.beat(*at).map_err(|e| format!("key[{i}]: {e}"))?,
+                root.midi,
+                *scale,
+            ));
         }
-        let mut res = Resolved { score, tl, keys, chords: vec![] };
+        let mut res = Resolved {
+            score,
+            tl,
+            keys,
+            chords: vec![],
+        };
         for prog in &score.chords {
             for (bi, bar) in prog.prog.0.iter().enumerate() {
                 let i = (prog.at - 1) as usize + bi;
@@ -435,7 +526,9 @@ impl Renderer {
         }
         for (ti, t) in score.tracks.iter().enumerate() {
             let path = format!("tracks[{ti}] ({})", t.name);
-            let seed = (score.seed as u32) ^ (score.seed >> 32) as u32 ^ (ti as u32 + 1).wrapping_mul(0x9E37_79B9);
+            let seed = (score.seed as u32)
+                ^ (score.seed >> 32) as u32
+                ^ (ti as u32 + 1).wrapping_mul(0x9E37_79B9);
             let mut inst = Inst::new(&t.inst, seed, sr);
             let fx = build_fx(&t.fx, score, &all_events, sr, &path)?;
             let lanes = res.lanes(&t.clips, &t.fx, Some(&mut inst), &path)?;
@@ -443,7 +536,7 @@ impl Renderer {
             tracks.push(TrackRt {
                 inst,
                 fx,
-                events: std::mem::take(&mut all_events[ti]),
+                events: all_events[ti].clone(),
                 ei: 0,
                 lanes,
                 volume: t.volume,
@@ -464,7 +557,9 @@ impl Renderer {
             sample_rate: SAMPLE_RATE,
             total_frames: total,
             bars: tl.bar_start.iter().map(|&b| tl.frame(b)).collect(),
-            beats: (0..*tl.bar_start.last().unwrap() as u64).map(|b| tl.frame(b as f64)).collect(),
+            beats: (0..*tl.bar_start.last().unwrap() as u64)
+                .map(|b| tl.frame(b as f64))
+                .collect(),
             sections: score
                 .sections
                 .iter()
@@ -477,10 +572,31 @@ impl Renderer {
                     end: tl.frame(tl.bar_start[(s.at + s.bars - 1) as usize]),
                 })
                 .collect(),
-            tempo: tl.tempo.iter().map(|&(b, bpm, _)| TempoMark { frame: tl.frame(b), bpm }).collect(),
-            keys: score.key.iter().zip(&res.keys).map(|(k, r)| KeyMark { frame: tl.frame(r.0), root: k.root.clone(), scale: k.scale }).collect(),
+            tempo: tl
+                .tempo
+                .iter()
+                .map(|&(b, bpm, _)| TempoMark {
+                    frame: tl.frame(b),
+                    bpm,
+                })
+                .collect(),
+            keys: score
+                .key
+                .iter()
+                .zip(&res.keys)
+                .map(|(k, r)| KeyMark {
+                    frame: tl.frame(r.0),
+                    root: k.root.clone(),
+                    scale: k.scale,
+                })
+                .collect(),
         };
-        let ctx = Ctx { sr, spb: 0.0, beat: 0.0, frame: 0 };
+        let ctx = Ctx {
+            sr,
+            spb: 0.0,
+            beat: 0.0,
+            frame: 0,
+        };
         Ok(Renderer {
             tl: res.tl,
             meta,
@@ -593,15 +709,34 @@ fn balance(vol: f32, pan: f32) -> (f32, f32) {
     (vol * (1.0 - pan).min(1.0), vol * (1.0 + pan).min(1.0))
 }
 
-fn build_fx(specs: &[FxSpec], score: &Score, events: &[Vec<Event>], sr: f32, path: &str) -> Result<Vec<Fx>, String> {
+fn build_fx(
+    specs: &[FxSpec],
+    score: &Score,
+    events: &[Vec<Event>],
+    sr: f32,
+    path: &str,
+) -> Result<Vec<Fx>, String> {
     specs
         .iter()
         .enumerate()
         .map(|(i, spec)| {
             let mut trig = vec![];
             if let FxSpec::Duck(d) = spec {
-                let ti = score.tracks.iter().position(|t| t.name == d.source).ok_or_else(|| format!("{path}.fx[{i}]: duck の source トラック '{}' がありません", d.source))?;
-                trig = events[ti].iter().filter(|e| matches!(e.ev, Ev::On { .. })).map(|e| e.frame).collect();
+                let ti = score
+                    .tracks
+                    .iter()
+                    .position(|t| t.name == d.source)
+                    .ok_or_else(|| {
+                        format!(
+                            "{path}.fx[{i}]: duck の source トラック '{}' がありません",
+                            d.source
+                        )
+                    })?;
+                trig = events[ti]
+                    .iter()
+                    .filter(|e| matches!(e.ev, Ev::On { .. }))
+                    .map(|e| e.frame)
+                    .collect();
                 trig.dedup();
             }
             Ok(Fx::new(spec, sr, trig))
@@ -610,7 +745,14 @@ fn build_fx(specs: &[FxSpec], score: &Score, events: &[Vec<Event>], sr: f32, pat
 }
 
 impl TrackRt {
-    fn process(&mut self, pos: u64, n: usize, ctx: &Ctx, out_l: &mut [f32; CTRL], out_r: &mut [f32; CTRL]) {
+    fn process(
+        &mut self,
+        pos: u64,
+        n: usize,
+        ctx: &Ctx,
+        out_l: &mut [f32; CTRL],
+        out_r: &mut [f32; CTRL],
+    ) {
         let (mut bl, mut br) = ([0f32; CTRL], [0f32; CTRL]);
         for i in 0..n {
             let f = pos + i as u64;
@@ -619,7 +761,13 @@ impl TrackRt {
                     break;
                 }
                 match e.ev {
-                    Ev::On { id, midi, vel, legato, len } => self.inst.note_on(id, midi, vel, legato, len),
+                    Ev::On {
+                        id,
+                        midi,
+                        vel,
+                        legato,
+                        len,
+                    } => self.inst.note_on(id, midi, vel, legato, len),
                     Ev::Off { id } => self.inst.note_off(id),
                 }
                 self.ei += 1;
@@ -666,7 +814,11 @@ mod tests {
         assert!(e.contains("5 文字目"), "{e}");
         // 意味的エラーはフィールドのパス付き
         let bad = EXAMPLE.replace("{ clip: hit, at: 17 }", "{ clip: nothing, at: 17 }");
-        assert!(Score::from_yaml(&bad).unwrap_err().contains("tracks[6] (crash).clips[1]"));
+        assert!(
+            Score::from_yaml(&bad)
+                .unwrap_err()
+                .contains("tracks[6] (crash).clips[1]")
+        );
         let bad = EXAMPLE.replace("param: duty", "param: dutyy");
         assert!(Renderer::new(&Score::from_yaml(&bad).unwrap()).is_err());
     }
@@ -677,10 +829,19 @@ mod tests {
         // 120 bpm で 4/4 が 2 小節、3 小節目から 3/4、3 小節目 2 拍目から 60 bpm
         s.bars = 4;
         s.tempo = vec![
-            crate::score::TempoChange { at: Pos::START, bpm: 120.0 },
-            crate::score::TempoChange { at: Pos { bar: 3, beat: 2.0 }, bpm: 60.0 },
+            crate::score::TempoChange {
+                at: Pos::START,
+                bpm: 120.0,
+            },
+            crate::score::TempoChange {
+                at: Pos { bar: 3, beat: 2.0 },
+                bpm: 60.0,
+            },
         ];
-        s.meter.push(crate::score::MeterChange { at: 3, sig: crate::score::Meter { num: 3, den: 4 } });
+        s.meter.push(crate::score::MeterChange {
+            at: 3,
+            sig: crate::score::Meter { num: 3, den: 4 },
+        });
         s.key.truncate(1);
         s.chords.clear();
         s.sections.clear();
@@ -689,7 +850,16 @@ mod tests {
         let r = Renderer::new(&s).unwrap();
         let m = r.meta();
         // 1 拍 = 0.5 秒 (24000)。3 小節目 2 拍目 (= 9 拍目, 216000) 以降は 1 拍 = 1 秒 (48000)
-        assert_eq!(m.bars, vec![0, 96_000, 192_000, 216_000 + 2 * 48_000, 216_000 + 5 * 48_000]);
+        assert_eq!(
+            m.bars,
+            vec![
+                0,
+                96_000,
+                192_000,
+                216_000 + 2 * 48_000,
+                216_000 + 5 * 48_000
+            ]
+        );
         assert_eq!(m.beats[9], 216_000);
         assert_eq!(m.bpm_at(216_000), 60.0);
         assert_eq!(m.bpm_at(215_999), 120.0);
@@ -724,5 +894,26 @@ mod tests {
         assert_eq!(a.meta.sections[2].kind, SectionKind::Drop);
         assert_eq!(a.meta.sections[2].start, a.meta.bars[12]);
         assert_eq!(a.meta.key_at(a.meta.bars[16]).root.name, "B");
+    }
+
+    #[test]
+    fn duck_follows_source_track() {
+        // パッドだけ鳴らし、kick の音量を 0 にしてダッキングの有無を比べる
+        let mut s = Score::from_yaml(EXAMPLE).unwrap();
+        for t in &mut s.tracks {
+            if t.name != "pad" && t.name != "kick" {
+                t.clips.clear();
+            }
+        }
+        s.tracks[0].volume = 0.0;
+        let rms = |s: &Score| {
+            let p = render(s).unwrap().pcm;
+            (p.iter().map(|x| x * x).sum::<f32>() / p.len() as f32).sqrt()
+        };
+        let ducked = rms(&s);
+        let pad = s.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
+        pad.fx.retain(|f| f.name() != "duck");
+        let plain = rms(&s);
+        assert!(ducked < plain * 0.95, "{ducked} {plain}");
     }
 }

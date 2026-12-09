@@ -68,35 +68,73 @@ macro_rules! fx_params {
 
 fx_params!(
     /// 状態変数フィルタ (DJ 風スイープ用)
-    FilterFx { mode: FilterMode = FilterMode::Lp, cutoff: f32 = 20000.0, reso: f32 = 0.1 }
+    FilterFx {
+        mode: FilterMode = FilterMode::Lp,
+        cutoff: f32 = 20000.0,
+        reso: f32 = 0.1
+    }
 );
 fx_params!(
     /// 3 バンド EQ (dB)。low/high はシェルフ、mid はピーキング
-    Eq { low: f32 = 0.0, mid: f32 = 0.0, high: f32 = 0.0, low_freq: f32 = 150.0, mid_freq: f32 = 1000.0, high_freq: f32 = 6000.0, mid_q: f32 = 0.8 }
+    Eq {
+        low: f32 = 0.0,
+        mid: f32 = 0.0,
+        high: f32 = 0.0,
+        low_freq: f32 = 150.0,
+        mid_freq: f32 = 1000.0,
+        high_freq: f32 = 6000.0,
+        mid_q: f32 = 0.8
+    }
 );
 fx_params!(
     /// tanh サチュレーション。amount は入力ゲイン倍率
-    Drive { amount: f32 = 2.0, mix: f32 = 1.0 }
+    Drive {
+        amount: f32 = 2.0,
+        mix: f32 = 1.0
+    }
 );
 fx_params!(
     /// ビットクラッシュ。downsample はサンプルホールドの間隔 (サンプル)
-    Crush { bits: f32 = 8.0, downsample: f32 = 1.0, mix: f32 = 1.0 }
+    Crush {
+        bits: f32 = 8.0,
+        downsample: f32 = 1.0,
+        mix: f32 = 1.0
+    }
 );
 fx_params!(
     /// コーラス。rate は Hz、depth / delay は ms
-    Chorus { rate: f32 = 0.8, depth: f32 = 3.0, delay: f32 = 12.0, mix: f32 = 0.5 }
+    Chorus {
+        rate: f32 = 0.8,
+        depth: f32 = 3.0,
+        delay: f32 = 12.0,
+        mix: f32 = 0.5
+    }
 );
 fx_params!(
     /// テンポ同期ディレイ。time は拍 (0.75 = 付点 8 分)
-    Delay { time: f32 = 0.75, feedback: f32 = 0.4, mix: f32 = 0.3, pingpong: bool = true, damp: f32 = 0.3 }
+    Delay {
+        time: f32 = 0.75,
+        feedback: f32 = 0.4,
+        mix: f32 = 0.3,
+        pingpong: bool = true,
+        damp: f32 = 0.3
+    }
 );
 fx_params!(
     /// リバーブ (Freeverb 系)。size / damp / width は 0〜1
-    Reverb { size: f32 = 0.7, damp: f32 = 0.4, mix: f32 = 0.25, width: f32 = 1.0 }
+    Reverb {
+        size: f32 = 0.7,
+        damp: f32 = 0.4,
+        mix: f32 = 0.25,
+        width: f32 = 1.0
+    }
 );
 fx_params!(
     /// オートパン。period は周期 (拍)
-    Autopan { period: f32 = 2.0, depth: f32 = 0.5 }
+    Autopan {
+        period: f32 = 2.0,
+        depth: f32 = 0.5
+    }
 );
 fx_params!(
     /// ステレオ幅 (0 = モノ, 1 = そのまま, 2 = 広げる)
@@ -104,16 +142,47 @@ fx_params!(
 );
 fx_params!(
     /// サイドチェインダッキング。source トラックのノート頭で音量を下げ、release 拍かけて戻す
-    Duck { source: String = "kick".into(), depth: f32 = 0.6, release: f32 = 0.5 }
+    Duck {
+        source: String = "kick".into(),
+        depth: f32 = 0.6,
+        release: f32 = 0.5
+    }
 );
 
 params!(FilterFx { cutoff, reso });
-params!(Eq { low, mid, high, low_freq, mid_freq, high_freq, mid_q });
+params!(Eq {
+    low,
+    mid,
+    high,
+    low_freq,
+    mid_freq,
+    high_freq,
+    mid_q
+});
 params!(Drive { amount, mix });
-params!(Crush { bits, downsample, mix });
-params!(Chorus { rate, depth, delay, mix });
-params!(Delay { time, feedback, mix, damp });
-params!(Reverb { size, damp, mix, width });
+params!(Crush {
+    bits,
+    downsample,
+    mix
+});
+params!(Chorus {
+    rate,
+    depth,
+    delay,
+    mix
+});
+params!(Delay {
+    time,
+    feedback,
+    mix,
+    damp
+});
+params!(Reverb {
+    size,
+    damp,
+    mix,
+    width
+});
 params!(Autopan { period, depth });
 params!(Width { amount });
 params!(Duck { depth, release });
@@ -132,12 +201,31 @@ enum State {
     Filter([Svf; 2]),
     Eq([[Biquad; 3]; 2]),
     None,
-    Crush { hold: [f32; 2], n: f32 },
-    Chorus { buf: [Vec<f32>; 2], w: usize, ph: f32 },
-    Delay { buf: [Vec<f32>; 2], w: usize, lp: [f32; 2] },
+    Crush {
+        hold: [f32; 2],
+        n: f32,
+    },
+    Chorus {
+        buf: [Vec<f32>; 2],
+        w: usize,
+        ph: f32,
+    },
+    Delay {
+        buf: [Vec<f32>; 2],
+        w: usize,
+        lp: [f32; 2],
+    },
     Reverb(Box<Freeverb>),
-    Autopan { gl: f32, gr: f32 },
-    Duck { triggers: Vec<u64>, i: usize, gain: f32, rel: f32 },
+    Autopan {
+        gl: f32,
+        gr: f32,
+    },
+    Duck {
+        triggers: Vec<u64>,
+        i: usize,
+        gain: f32,
+        rel: f32,
+    },
 }
 
 impl Fx {
@@ -146,23 +234,50 @@ impl Fx {
         let st = match spec {
             FxSpec::Filter(_) => State::Filter([Svf::default(); 2]),
             FxSpec::Eq(_) => State::Eq([[Biquad::default(); 3]; 2]),
-            FxSpec::Crush(_) => State::Crush { hold: [0.0; 2], n: 0.0 },
-            FxSpec::Chorus(_) => State::Chorus { buf: [vec![0.0; (sr * 0.06) as usize], vec![0.0; (sr * 0.06) as usize]], w: 0, ph: 0.0 },
+            FxSpec::Crush(_) => State::Crush {
+                hold: [0.0; 2],
+                n: 0.0,
+            },
+            FxSpec::Chorus(_) => State::Chorus {
+                buf: [
+                    vec![0.0; (sr * 0.06) as usize],
+                    vec![0.0; (sr * 0.06) as usize],
+                ],
+                w: 0,
+                ph: 0.0,
+            },
             // ディレイは最大 4 秒
-            FxSpec::Delay(_) => State::Delay { buf: [vec![0.0; (sr * 4.0) as usize], vec![0.0; (sr * 4.0) as usize]], w: 0, lp: [0.0; 2] },
+            FxSpec::Delay(_) => State::Delay {
+                buf: [
+                    vec![0.0; (sr * 4.0) as usize],
+                    vec![0.0; (sr * 4.0) as usize],
+                ],
+                w: 0,
+                lp: [0.0; 2],
+            },
             FxSpec::Reverb(_) => State::Reverb(Box::new(Freeverb::new(sr))),
             FxSpec::Autopan(_) => State::Autopan { gl: 1.0, gr: 1.0 },
-            FxSpec::Duck(_) => State::Duck { triggers: duck_triggers, i: 0, gain: 1.0, rel: 1.0 },
+            FxSpec::Duck(_) => State::Duck {
+                triggers: duck_triggers,
+                i: 0,
+                gain: 1.0,
+                rel: 1.0,
+            },
             FxSpec::Drive(_) | FxSpec::Width(_) => State::None,
         };
-        Fx { spec: spec.clone(), st }
+        Fx {
+            spec: spec.clone(),
+            st,
+        }
     }
 
     /// 制御レートでの係数更新
     pub fn control(&mut self, ctx: &Ctx) {
         let sr = ctx.sr;
         match (&self.spec, &mut self.st) {
-            (FxSpec::Filter(p), State::Filter(f)) => f.iter_mut().for_each(|f| f.set(p.cutoff, p.reso, sr)),
+            (FxSpec::Filter(p), State::Filter(f)) => {
+                f.iter_mut().for_each(|f| f.set(p.cutoff, p.reso, sr))
+            }
             (FxSpec::Eq(p), State::Eq(bq)) => {
                 for ch in bq.iter_mut() {
                     ch[0] = Biquad::shelf(p.low_freq, p.low, sr, false).keep_state(&ch[0]);
@@ -175,7 +290,8 @@ impl Fx {
                 r.damp = p.damp.clamp(0.0, 1.0) * 0.4;
             }
             (FxSpec::Autopan(p), State::Autopan { gl, gr }) => {
-                let pan = p.depth * (TAU * (ctx.beat / p.period.max(0.01) as f64).fract() as f32).sin();
+                let pan =
+                    p.depth * (TAU * (ctx.beat / p.period.max(0.01) as f64).fract() as f32).sin();
                 *gl = (1.0 - pan).min(1.0);
                 *gr = (1.0 + pan).min(1.0);
             }
@@ -230,7 +346,8 @@ impl Fx {
                     // 左右で LFO の位相を 90° ずらす
                     for (ch, x) in [&mut l[i], &mut r[i]].into_iter().enumerate() {
                         let lfo = (TAU * (*ph + ch as f32 * 0.25)).sin();
-                        let d = ((p.delay + p.depth * lfo) * 0.001 * sr).clamp(1.0, len as f32 - 2.0);
+                        let d =
+                            ((p.delay + p.depth * lfo) * 0.001 * sr).clamp(1.0, len as f32 - 2.0);
                         let y = read_frac(&buf[ch], *w, d);
                         *x += (y - *x) * p.mix;
                     }
@@ -282,7 +399,15 @@ impl Fx {
                     r[i] = m - s;
                 }
             }
-            (FxSpec::Duck(p), State::Duck { triggers, i: ti, gain, rel }) => {
+            (
+                FxSpec::Duck(p),
+                State::Duck {
+                    triggers,
+                    i: ti,
+                    gain,
+                    rel,
+                },
+            ) => {
                 let smooth = 1.0 - (-1.0 / (0.002 * sr)).exp(); // 2ms で追従 (クリック防止)
                 for i in 0..l.len() {
                     let pos = ctx.frame + i as u64;
@@ -330,7 +455,15 @@ struct Biquad {
 
 impl Biquad {
     fn norm(b: [f32; 3], a: [f32; 3]) -> Biquad {
-        Biquad { b0: b[0] / a[0], b1: b[1] / a[0], b2: b[2] / a[0], a1: a[1] / a[0], a2: a[2] / a[0], z1: 0.0, z2: 0.0 }
+        Biquad {
+            b0: b[0] / a[0],
+            b1: b[1] / a[0],
+            b2: b[2] / a[0],
+            a1: a[1] / a[0],
+            a2: a[2] / a[0],
+            z1: 0.0,
+            z2: 0.0,
+        }
     }
 
     fn keep_state(mut self, old: &Biquad) -> Biquad {
@@ -344,7 +477,10 @@ impl Biquad {
         let w = 2.0 * PI * f.clamp(20.0, sr * 0.45) / sr;
         let al = w.sin() / (2.0 * q.max(0.1));
         let c = w.cos();
-        Biquad::norm([1.0 + al * a, -2.0 * c, 1.0 - al * a], [1.0 + al / a, -2.0 * c, 1.0 - al / a])
+        Biquad::norm(
+            [1.0 + al * a, -2.0 * c, 1.0 - al * a],
+            [1.0 + al / a, -2.0 * c, 1.0 - al / a],
+        )
     }
 
     fn shelf(f: f32, db: f32, sr: f32, high: bool) -> Biquad {
@@ -355,13 +491,29 @@ impl Biquad {
         let sa = 2.0 * a.sqrt() * al;
         if high {
             Biquad::norm(
-                [a * ((a + 1.0) + (a - 1.0) * c + sa), -2.0 * a * ((a - 1.0) + (a + 1.0) * c), a * ((a + 1.0) + (a - 1.0) * c - sa)],
-                [(a + 1.0) - (a - 1.0) * c + sa, 2.0 * ((a - 1.0) - (a + 1.0) * c), (a + 1.0) - (a - 1.0) * c - sa],
+                [
+                    a * ((a + 1.0) + (a - 1.0) * c + sa),
+                    -2.0 * a * ((a - 1.0) + (a + 1.0) * c),
+                    a * ((a + 1.0) + (a - 1.0) * c - sa),
+                ],
+                [
+                    (a + 1.0) - (a - 1.0) * c + sa,
+                    2.0 * ((a - 1.0) - (a + 1.0) * c),
+                    (a + 1.0) - (a - 1.0) * c - sa,
+                ],
             )
         } else {
             Biquad::norm(
-                [a * ((a + 1.0) - (a - 1.0) * c + sa), 2.0 * a * ((a - 1.0) - (a + 1.0) * c), a * ((a + 1.0) - (a - 1.0) * c - sa)],
-                [(a + 1.0) + (a - 1.0) * c + sa, -2.0 * ((a - 1.0) + (a + 1.0) * c), (a + 1.0) + (a - 1.0) * c - sa],
+                [
+                    a * ((a + 1.0) - (a - 1.0) * c + sa),
+                    2.0 * a * ((a - 1.0) - (a + 1.0) * c),
+                    a * ((a + 1.0) - (a - 1.0) * c - sa),
+                ],
+                [
+                    (a + 1.0) + (a - 1.0) * c + sa,
+                    -2.0 * ((a - 1.0) + (a + 1.0) * c),
+                    (a + 1.0) + (a - 1.0) * c - sa,
+                ],
             )
         }
     }
@@ -431,7 +583,10 @@ pub(crate) struct Limiter {
 
 impl Limiter {
     pub fn new(sr: f32) -> Limiter {
-        Limiter { gain: 1.0, rel: 1.0 - (-1.0 / (0.15 * sr)).exp() }
+        Limiter {
+            gain: 1.0,
+            rel: 1.0 - (-1.0 / (0.15 * sr)).exp(),
+        }
     }
 
     // ponytail: ルックアヘッド無しなのでトランジェントで軽く歪む。気になれば数 ms 先読みを追加
@@ -445,4 +600,3 @@ impl Limiter {
         *r = (*r * self.gain).clamp(-ceiling, ceiling);
     }
 }
-

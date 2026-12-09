@@ -29,12 +29,20 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" | "--output" => output = it.next().cloned(),
-            "--bits" => bits = it.next().and_then(|b| b.parse().ok()).filter(|b| *b == 16 || *b == 24).ok_or("--bits は 16 か 24")?,
+            "--bits" => {
+                bits = it
+                    .next()
+                    .and_then(|b| b.parse().ok())
+                    .filter(|b| *b == 16 || *b == 24)
+                    .ok_or("--bits は 16 か 24")?
+            }
             _ if input.is_none() => input = Some(a.clone()),
             _ => return Err(format!("不明な引数 '{a}'\n{USAGE}")),
         }
     }
-    let (Some(input), Some(output)) = (input, output) else { return Err(USAGE.to_string()) };
+    let (Some(input), Some(output)) = (input, output) else {
+        return Err(USAGE.to_string());
+    };
     let text = std::fs::read_to_string(&input).map_err(|e| format!("{input}: {e}"))?;
     let score = Score::from_yaml(&text).map_err(|e| format!("{input}: {e}"))?;
 
@@ -46,14 +54,34 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
 
     let frames = r.pcm.len() / 2;
     let peak = r.pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-    let rms = (r.pcm.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / r.pcm.len().max(1) as f64).sqrt();
+    let rms =
+        (r.pcm.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / r.pcm.len().max(1) as f64).sqrt();
     let nan = r.pcm.iter().filter(|x| !x.is_finite()).count();
     let secs = frames as f64 / r.meta.sample_rate as f64;
-    println!("{} ({} 小節, {:.2} 秒, {} フレーム) -> {output} ({bits}bit)", score.title, score.bars, secs, frames);
-    println!("レンダリング {:.2} 秒 (実時間比 x{:.1})", elapsed.as_secs_f64(), secs / elapsed.as_secs_f64());
-    println!("peak {:.3} ({:.1} dBFS), rms {:.1} dBFS, NaN/Inf {}", peak, 20.0 * peak.log10(), 20.0 * rms.log10(), nan);
+    println!(
+        "{} ({} 小節, {:.2} 秒, {} フレーム) -> {output} ({bits}bit)",
+        score.title, score.bars, secs, frames
+    );
+    println!(
+        "レンダリング {:.2} 秒 (実時間比 x{:.1})",
+        elapsed.as_secs_f64(),
+        secs / elapsed.as_secs_f64()
+    );
+    println!(
+        "peak {:.3} ({:.1} dBFS), rms {:.1} dBFS, NaN/Inf {}",
+        peak,
+        20.0 * peak.log10(),
+        20.0 * rms.log10(),
+        nan
+    );
     for s in &r.meta.sections {
-        println!("  {:?} {} 小節目〜 ({} 小節) @ {:.2} 秒", s.kind, s.bar, s.bars, s.start as f64 / r.meta.sample_rate as f64);
+        println!(
+            "  {:?} {} 小節目〜 ({} 小節) @ {:.2} 秒",
+            s.kind,
+            s.bar,
+            s.bars,
+            s.start as f64 / r.meta.sample_rate as f64
+        );
     }
     Ok(())
 }

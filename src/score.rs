@@ -44,7 +44,10 @@ pub struct Score {
 }
 
 fn default_meter() -> Vec<MeterChange> {
-    vec![MeterChange { at: 1, sig: Meter { num: 4, den: 4 } }]
+    vec![MeterChange {
+        at: 1,
+        sig: Meter { num: 4, den: 4 },
+    }]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,7 +250,12 @@ pub struct Master {
 
 impl Default for Master {
     fn default() -> Self {
-        Master { volume: 1.0, ceiling: -1.0, fx: vec![], clips: vec![] }
+        Master {
+            volume: 1.0,
+            ceiling: -1.0,
+            fx: vec![],
+            clips: vec![],
+        }
     }
 }
 
@@ -273,7 +281,9 @@ impl Score {
         let bars = self.bars;
         let pos_ok = |p: &Pos, path: &str| -> Result<(), String> {
             if p.bar > bars + 1 || (p.bar == bars + 1 && p.beat != 1.0) {
-                return Err(format!("{path}: 位置 {p} が曲の長さ ({bars} 小節) を超えています"));
+                return Err(format!(
+                    "{path}: 位置 {p} が曲の長さ ({bars} 小節) を超えています"
+                ));
             }
             Ok(())
         };
@@ -311,7 +321,10 @@ impl Score {
         }
         for (i, c) in self.chords.iter().enumerate() {
             if c.at == 0 || c.at + c.prog.0.len() as u32 - 1 > bars {
-                return Err(format!("chords[{i}]: 小節範囲 {}〜 が曲の長さを超えています", c.at));
+                return Err(format!(
+                    "chords[{i}]: 小節範囲 {}〜 が曲の長さを超えています",
+                    c.at
+                ));
             }
         }
         for (i, s) in self.sections.iter().enumerate() {
@@ -323,19 +336,32 @@ impl Score {
             let path = format!("clips.{name}");
             match (&c.notes, &c.env) {
                 (Some(_), None) | (None, Some(_)) => {}
-                _ => return Err(format!("{path}: notes と env のどちらか一方だけを指定してください")),
+                _ => {
+                    return Err(format!(
+                        "{path}: notes と env のどちらか一方だけを指定してください"
+                    ));
+                }
             }
             if c.pickup < 0.0 || c.pickup >= c.len() {
-                return Err(format!("{path}: pickup は 0 以上かつ clip の長さ未満にしてください"));
+                return Err(format!(
+                    "{path}: pickup は 0 以上かつ clip の長さ未満にしてください"
+                ));
             }
-            if c.curve == Curve::Exp && c.env.as_ref().is_some_and(|e| e.0.iter().any(|p| p.1 <= 0.0)) {
+            if c.curve == Curve::Exp
+                && c.env
+                    .as_ref()
+                    .is_some_and(|e| e.0.iter().any(|p| p.1 <= 0.0))
+            {
                 return Err(format!("{path}: curve: exp の値は正の数にしてください"));
             }
         }
         let mut names = HashSet::new();
         for (ti, t) in self.tracks.iter().enumerate() {
             if !names.insert(t.name.as_str()) {
-                return Err(format!("tracks[{ti}]: トラック名 '{}' が重複しています", t.name));
+                return Err(format!(
+                    "tracks[{ti}]: トラック名 '{}' が重複しています",
+                    t.name
+                ));
             }
             self.check_placements(&t.clips, &format!("tracks[{ti}] ({})", t.name), false)?;
         }
@@ -347,18 +373,29 @@ impl Score {
         for (i, p) in ps.iter().enumerate() {
             let path = format!("{path}.clips[{i}]");
             let Some(c) = self.clips.get(&p.clip) else {
-                return Err(format!("{path}: clip '{}' が clips に定義されていません", p.clip));
+                return Err(format!(
+                    "{path}: clip '{}' が clips に定義されていません",
+                    p.clip
+                ));
             };
             if p.at.bar > self.bars {
                 return Err(format!("{path}: 位置 {} が曲の長さを超えています", p.at));
             }
             if p.loops == 0 || (p.loops > 1 && c.body_len() <= 0.0) {
-                return Err(format!("{path}: loop は 1 以上 (かつ clip の長さが 0 でないこと)"));
+                return Err(format!(
+                    "{path}: loop は 1 以上 (かつ clip の長さが 0 でないこと)"
+                ));
             }
             match (c.env.is_some(), &p.param) {
-                (true, None) => return Err(format!("{path}: env clip には param を指定してください")),
-                (false, Some(_)) => return Err(format!("{path}: param は env clip にのみ指定できます")),
-                (false, None) if env_only => return Err(format!("{path}: master には env clip のみ配置できます")),
+                (true, None) => {
+                    return Err(format!("{path}: env clip には param を指定してください"));
+                }
+                (false, Some(_)) => {
+                    return Err(format!("{path}: param は env clip にのみ指定できます"));
+                }
+                (false, None) if env_only => {
+                    return Err(format!("{path}: master には env clip のみ配置できます"));
+                }
                 _ => {}
             }
         }
@@ -387,8 +424,14 @@ impl Pos {
 
     pub fn parse(s: &str) -> Result<Pos, String> {
         let (b, bt) = s.split_once(':').unwrap_or((s, "1"));
-        let bar: u32 = b.trim().parse().map_err(|_| format!("位置 '{s}': 小節番号が数値ではありません"))?;
-        let beat: f64 = bt.trim().parse().map_err(|_| format!("位置 '{s}': 拍が数値ではありません"))?;
+        let bar: u32 = b
+            .trim()
+            .parse()
+            .map_err(|_| format!("位置 '{s}': 小節番号が数値ではありません"))?;
+        let beat: f64 = bt
+            .trim()
+            .parse()
+            .map_err(|_| format!("位置 '{s}': 拍が数値ではありません"))?;
         if bar == 0 || !beat.is_finite() || beat < 1.0 {
             return Err(format!("位置 '{s}': 小節・拍は 1 から数えます"));
         }
@@ -398,13 +441,21 @@ impl Pos {
 
 impl fmt::Display for Pos {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        if self.beat == 1.0 { write!(f, "{}", self.bar) } else { write!(f, "{}:{}", self.bar, self.beat) }
+        if self.beat == 1.0 {
+            write!(f, "{}", self.bar)
+        } else {
+            write!(f, "{}:{}", self.bar, self.beat)
+        }
     }
 }
 
 impl Serialize for Pos {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        if self.beat == 1.0 { s.serialize_u32(self.bar) } else { s.serialize_str(&self.to_string()) }
+        if self.beat == 1.0 {
+            s.serialize_u32(self.bar)
+        } else {
+            s.serialize_str(&self.to_string())
+        }
     }
 }
 
@@ -462,7 +513,10 @@ impl Meter {
     pub fn parse(s: &str) -> Result<Meter, String> {
         let err = || format!("拍子 '{s}': \"4/4\" のように書いてください (分母は 1,2,4,8,16)");
         let (n, d) = s.split_once('/').ok_or_else(err)?;
-        let (num, den): (u32, u32) = (n.trim().parse().map_err(|_| err())?, d.trim().parse().map_err(|_| err())?);
+        let (num, den): (u32, u32) = (
+            n.trim().parse().map_err(|_| err())?,
+            d.trim().parse().map_err(|_| err())?,
+        );
         if num == 0 || ![1, 2, 4, 8, 16].contains(&den) {
             return Err(err());
         }
@@ -512,8 +566,15 @@ impl Root {
             cs.next();
         }
         let rest: String = cs.collect();
-        let oct: i32 = if rest.is_empty() { 4 } else { rest.parse().map_err(|_| err())? };
-        Ok(Root { name: s.trim().to_string(), midi: 12 * (oct + 1) + pc + acc })
+        let oct: i32 = if rest.is_empty() {
+            4
+        } else {
+            rest.parse().map_err(|_| err())?
+        };
+        Ok(Root {
+            name: s.trim().to_string(),
+            midi: 12 * (oct + 1) + pc + acc,
+        })
     }
 }
 
@@ -642,11 +703,29 @@ impl Chord {
         let quality = if rest.is_empty() {
             None
         } else {
-            let q = rest.strip_prefix('(').and_then(|r| r.strip_suffix(')')).ok_or_else(|| err("品質は 5(dom7) のように括弧で書きます"))?;
+            let q = rest
+                .strip_prefix('(')
+                .and_then(|r| r.strip_suffix(')'))
+                .ok_or_else(|| err("品質は 5(dom7) のように括弧で書きます"))?;
             let names: Vec<_> = QUALITIES.iter().map(|x| x.0).collect();
-            Some(QUALITIES.iter().find(|x| x.0 == q).ok_or_else(|| err(&format!("未知の品質 '{q}' (使えるもの: {})", names.join(", "))))?.1)
+            Some(
+                QUALITIES
+                    .iter()
+                    .find(|x| x.0 == q)
+                    .ok_or_else(|| {
+                        err(&format!(
+                            "未知の品質 '{q}' (使えるもの: {})",
+                            names.join(", ")
+                        ))
+                    })?
+                    .1,
+            )
         };
-        Ok(Chord { acc, degree, quality })
+        Ok(Chord {
+            acc,
+            degree,
+            quality,
+        })
     }
 
     pub fn resolve(&self, scale: Scale) -> ResolvedChord {
@@ -666,7 +745,12 @@ impl Chord {
                 tones[..len].copy_from_slice(iv);
             }
         }
-        ResolvedChord { root_step: rs, acc: self.acc, tones, len }
+        ResolvedChord {
+            root_step: rs,
+            acc: self.acc,
+            tones,
+            len,
+        }
     }
 }
 
@@ -692,9 +776,14 @@ impl ChordBars {
         for (i, bar) in s.split('|').enumerate() {
             let toks: Vec<&str> = bar.split_whitespace().collect();
             let chords = if toks == ["%"] {
-                bars.last().cloned().ok_or_else(|| "コード進行: 先頭の小節に % は使えません".to_string())?
+                bars.last()
+                    .cloned()
+                    .ok_or_else(|| "コード進行: 先頭の小節に % は使えません".to_string())?
             } else {
-                toks.iter().map(|t| Chord::parse(t)).collect::<Result<Vec<_>, _>>().map_err(|e| format!("コード進行 {} 小節目: {e}", i + 1))?
+                toks.iter()
+                    .map(|t| Chord::parse(t))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| format!("コード進行 {} 小節目: {e}", i + 1))?
             };
             if chords.is_empty() {
                 return Err(format!("コード進行 {} 小節目が空です", i + 1));
@@ -733,8 +822,15 @@ pub struct NoteSeq(pub Vec<Token>);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
-    Note { pitches: Vec<Pitch>, dur: f64, vel: Option<u8>, tie: bool },
-    Rest { dur: f64 },
+    Note {
+        pitches: Vec<Pitch>,
+        dur: f64,
+        vel: Option<u8>,
+        tie: bool,
+    },
+    Rest {
+        dur: f64,
+    },
     /// 小節線 `|` (可読性のためだけのもので演奏には影響しない)
     Bar,
 }
@@ -791,7 +887,8 @@ impl NoteSeq {
             }
             let text = &s[start..end];
             let col = s[..start].chars().count() + 1;
-            let tok = parse_token(text, &mut dur).map_err(|e| format!("ノート列 {col} 文字目 '{text}': {e}"))?;
+            let tok = parse_token(text, &mut dur)
+                .map_err(|e| format!("ノート列 {col} 文字目 '{text}': {e}"))?;
             toks.push(tok);
         }
         Ok(NoteSeq(toks))
@@ -837,14 +934,22 @@ fn parse_token(t: &str, dur: &mut f64) -> Result<Token, String> {
     }
     let pitches = if let Some(inner) = head.strip_prefix('[') {
         let inner = inner.strip_suffix(']').ok_or("']' がありません")?;
-        inner.split_whitespace().map(parse_pitch).collect::<Result<Vec<_>, _>>()?
+        inner
+            .split_whitespace()
+            .map(parse_pitch)
+            .collect::<Result<Vec<_>, _>>()?
     } else {
         vec![parse_pitch(head)?]
     };
     if pitches.is_empty() {
         return Err("[] の中に音がありません".into());
     }
-    Ok(Token::Note { pitches, dur: *dur, vel, tie })
+    Ok(Token::Note {
+        pitches,
+        dur: *dur,
+        vel,
+        tie,
+    })
 }
 
 fn count_acc(s: &str) -> i32 {
@@ -865,7 +970,9 @@ fn parse_pitch(s: &str) -> Result<Pitch, String> {
     let acc = count_acc(s);
     let s2 = &s[acc.unsigned_abs() as usize..];
     let nd = s2.chars().take_while(|c| c.is_ascii_digit()).count();
-    let deg: i32 = s2[..nd].parse().map_err(|_| format!("音高 '{s}': 度数 (1 以上の数字) か x が必要です"))?;
+    let deg: i32 = s2[..nd]
+        .parse()
+        .map_err(|_| format!("音高 '{s}': 度数 (1 以上の数字) か x が必要です"))?;
     if deg < 1 {
         return Err(format!("音高 '{s}': 度数は 1 から"));
     }
@@ -887,7 +994,11 @@ fn parse_dur(s: &str) -> Result<f64, String> {
     let err = || format!("音長 '{s}': 1,2,4,8,16,32,64 (+付点 . / 3 連 t) か 拍数+b (例: 3b)");
     if let Some(b) = s.strip_suffix('b') {
         let v: f64 = b.parse().map_err(|_| err())?;
-        return if v > 0.0 && v.is_finite() { Ok(v) } else { Err(err()) };
+        return if v > 0.0 && v.is_finite() {
+            Ok(v)
+        } else {
+            Err(err())
+        };
     }
     let nd = s.chars().take_while(|c| c.is_ascii_digit()).count();
     let v: u32 = s[..nd].parse().map_err(|_| err())?;
@@ -993,7 +1104,9 @@ impl Envelope {
             let (b, v) = t.split_once('=').ok_or_else(err)?;
             let (b, v): (f64, f32) = (b.parse().map_err(|_| err())?, v.parse().map_err(|_| err())?);
             if !b.is_finite() || b < 0.0 || !v.is_finite() || pts.last().is_some_and(|p| p.0 > b) {
-                return Err(format!("エンベロープ '{t}': 拍は 0 以上の昇順にしてください"));
+                return Err(format!(
+                    "エンベロープ '{t}': 拍は 0 以上の昇順にしてください"
+                ));
             }
             pts.push((b, v));
         }
@@ -1026,8 +1139,16 @@ pub struct Transform {
 
 /// 度数表記の音を MIDI ノート番号にする。`chord` は follow が none 以外のときに使う
 /// (コードが無ければ主音上のコード扱い)。
-pub fn degree_to_midi(p: Pitch, root: i32, scale: Scale, chord: Option<&ResolvedChord>, tf: Transform) -> i32 {
-    let Pitch::Degree { deg, acc, oct } = p else { return 60 };
+pub fn degree_to_midi(
+    p: Pitch,
+    root: i32,
+    scale: Scale,
+    chord: Option<&ResolvedChord>,
+    tf: Transform,
+) -> i32 {
+    let Pitch::Degree { deg, acc, oct } = p else {
+        return 60;
+    };
     let step = deg - 1 + tf.transpose;
     let base = match (tf.follow, chord) {
         (Follow::None, _) | (_, None) => root + scale.semis(step),
@@ -1060,15 +1181,54 @@ mod tests {
         let src = "1:8 3 5' +4,@90~ 4 | [1 3 5]:2. . x:16t -7:3b r:4";
         let seq = NoteSeq::parse(src).unwrap();
         assert_eq!(seq.0.len(), 11);
-        assert_eq!(seq.0[3], Token::Note { pitches: vec![Pitch::Degree { deg: 4, acc: 1, oct: -1 }], dur: 0.5, vel: Some(90), tie: true });
-        assert_eq!(seq.0[6], Token::Note { pitches: vec![Pitch::Degree { deg: 1, acc: 0, oct: 0 }, Pitch::Degree { deg: 3, acc: 0, oct: 0 }, Pitch::Degree { deg: 5, acc: 0, oct: 0 }], dur: 3.0, vel: None, tie: false });
+        assert_eq!(
+            seq.0[3],
+            Token::Note {
+                pitches: vec![Pitch::Degree {
+                    deg: 4,
+                    acc: 1,
+                    oct: -1
+                }],
+                dur: 0.5,
+                vel: Some(90),
+                tie: true
+            }
+        );
+        assert_eq!(
+            seq.0[6],
+            Token::Note {
+                pitches: vec![
+                    Pitch::Degree {
+                        deg: 1,
+                        acc: 0,
+                        oct: 0
+                    },
+                    Pitch::Degree {
+                        deg: 3,
+                        acc: 0,
+                        oct: 0
+                    },
+                    Pitch::Degree {
+                        deg: 5,
+                        acc: 0,
+                        oct: 0
+                    }
+                ],
+                dur: 3.0,
+                vel: None,
+                tie: false
+            }
+        );
         assert_eq!(seq.0[7], Token::Rest { dur: 3.0 });
         assert!((seq.len() - (0.5 * 5.0 + 3.0 + 3.0 + 1.0 / 6.0 + 3.0 + 1.0)).abs() < 1e-9);
         let again = NoteSeq::parse(&seq.to_string()).unwrap();
         assert_eq!(seq, again);
         assert!(NoteSeq::parse("1 2 q").unwrap_err().contains("5 文字目"));
         assert!(NoteSeq::parse("1:3").is_err());
-        assert_eq!(ChordBars::parse("6 | % | -7 5(dom7)").unwrap().to_string(), "6 | 6 | -7 5(dom7)");
+        assert_eq!(
+            ChordBars::parse("6 | % | -7 5(dom7)").unwrap().to_string(),
+            "6 | 6 | -7 5(dom7)"
+        );
     }
 
     #[test]
@@ -1076,18 +1236,37 @@ mod tests {
         let a = Root::parse("A").unwrap().midi; // A4 = 69
         assert_eq!(a, 69);
         assert_eq!(Root::parse("Bb3").unwrap().midi, 58);
-        let n = |s: &str| NoteSeq::parse(s).unwrap().0.into_iter().map(|t| match t { Token::Note { pitches, .. } => pitches[0], _ => unreachable!() }).collect::<Vec<_>>();
+        let n = |s: &str| {
+            NoteSeq::parse(s)
+                .unwrap()
+                .0
+                .into_iter()
+                .map(|t| match t {
+                    Token::Note { pitches, .. } => pitches[0],
+                    _ => unreachable!(),
+                })
+                .collect::<Vec<_>>()
+        };
         let tf = Transform::default();
         // A マイナー: 1=A4, 3=C5, 7=G5, +7=G#5, 8=A5, 5,=E4
-        let m: Vec<i32> = n("1 3 7 +7 8 5,").into_iter().map(|p| degree_to_midi(p, a, Scale::Minor, None, tf)).collect();
+        let m: Vec<i32> = n("1 3 7 +7 8 5,")
+            .into_iter()
+            .map(|p| degree_to_midi(p, a, Scale::Minor, None, tf))
+            .collect();
         assert_eq!(m, [69, 72, 79, 80, 81, 64]);
         // 転調: B マイナーへ (同じ度数が全音上がる)
         let b = Root::parse("B").unwrap().midi;
         assert_eq!(degree_to_midi(n("3")[0], b, Scale::Minor, None, tf), 74);
         // コード追従: A マイナーの 6 (F メジャー) 上で 1 3 5 7 → F A C F(上)
         let c = Chord::parse("6").unwrap().resolve(Scale::Minor);
-        let tf = Transform { follow: Follow::Chord, ..tf };
-        let m: Vec<i32> = n("1 3 5 7").into_iter().map(|p| degree_to_midi(p, a, Scale::Minor, Some(&c), tf)).collect();
+        let tf = Transform {
+            follow: Follow::Chord,
+            ..tf
+        };
+        let m: Vec<i32> = n("1 3 5 7")
+            .into_iter()
+            .map(|p| degree_to_midi(p, a, Scale::Minor, Some(&c), tf))
+            .collect();
         assert_eq!(m, [77, 81, 84, 89]);
         // 和声的なドミナント: 5(maj) の 3 度は G#
         let c = Chord::parse("5(maj)").unwrap().resolve(Scale::Minor);
