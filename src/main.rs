@@ -6,12 +6,14 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
-  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]";
+  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
+  infinity-bgm generate [--genre house|trance|edm|eurobeat|chiptune] [--seed N] [--bpm N] [--title T] [-o song.yaml] [--stats]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("render") => cmd_render(&args[1..]),
+        Some("generate") => cmd_generate(&args[1..]),
         _ => Err(USAGE.to_string()),
     };
     match result {
@@ -109,4 +111,54 @@ fn write_wav(path: &str, pcm: &[f32], sr: u32, bits: u16) -> std::io::Result<()>
         w.write_all(&v.to_le_bytes()[..bytes as usize])?;
     }
     w.flush()
+}
+
+/// 作曲して譜面 (YAML) を書き出す。-o を省略すると標準出力へ。--stats でメロディの品質指標を表示する
+fn cmd_generate(args: &[String]) -> Result<(), String> {
+    use infinity_bgm::compose::{self, GENRES, Options};
+    let (mut genre, mut seed, mut output, mut stats) = (None, None, None, false);
+    let mut opts = Options::default();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} に値がありません"));
+        match a.as_str() {
+            "--genre" => genre = Some(val()?.parse()?),
+            "--seed" => seed = Some(val()?.parse::<u64>().map_err(|e| format!("--seed: {e}"))?),
+            "--bpm" => opts.bpm = Some(val()?.parse::<f64>().map_err(|e| format!("--bpm: {e}"))?),
+            "--title" => opts.title = Some(val()?),
+            "-o" | "--output" => output = Some(val()?),
+            "--stats" => stats = true,
+            _ => return Err(format!("不明な引数 '{a}'\n{USAGE}")),
+        }
+    }
+    // 省略時は時刻から決める (表示するので同じ曲を再生成できる)
+    let seed = seed.unwrap_or_else(|| {
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        t.as_nanos() as u64 % 1_000_000_000
+    });
+    let genre = genre.unwrap_or(GENRES[(seed % GENRES.len() as u64) as usize]);
+    let score = compose::generate(genre, seed, &opts);
+    let yaml = score.to_yaml()?;
+    match &output {
+        Some(o) => std::fs::write(o, &yaml).map_err(|e| format!("{o}: {e}"))?,
+        None => print!("{yaml}"),
+    }
+    let secs = score.bars as f64 * 240.0 / score.tempo[0].bpm;
+    eprintln!(
+        "{} ({:?}, seed {seed}, {} BPM, {} {:?}, {} 小節, {}:{:02})",
+        score.title,
+        genre,
+        score.tempo[0].bpm,
+        score.key[0].root,
+        score.key[0].scale,
+        score.bars,
+        secs as u32 / 60,
+        secs as u32 % 60
+    );
+    if stats {
+        eprintln!("{}", compose::analyze(&score));
+    }
+    Ok(())
 }

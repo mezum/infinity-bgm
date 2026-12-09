@@ -1,0 +1,343 @@
+//! 生成結果の品質指標。耳で聴けないので、譜面を展開してメロディと密度を数値で確かめる。
+//! 生成器の内部状態ではなく最終的な Score から計算するので、手で編集した譜面にも使える。
+
+use crate::score::{
+    Pitch, ResolvedChord, Scale, Score, SectionKind, Token, Transform, degree_to_midi,
+};
+use std::collections::BTreeMap;
+use std::fmt;
+
+/// メロディとして評価するトラック (オクターブ重ねやエコーは除く)
+pub const MELODY_TRACKS: &[&str] = &["lead", "vox", "keys"];
+
+#[derive(Debug, Clone, Default)]
+pub struct MelodyStats {
+    /// メロディの音数
+    pub notes: usize,
+    /// 強拍 (1・3 拍目の頭) の音のうちコードトーンの割合
+    pub strong_chord_tone: f64,
+    /// 最低音・最高音 (MIDI)
+    pub lowest: i32,
+    pub highest: i32,
+    /// 1 セクション内の音域 (半音) の最大。曲全体の音域はオクターブ上げた再現を含むので別に見る
+    pub section_range: i32,
+    /// 同じ高さの音が続く最長の数
+    pub max_same_run: usize,
+    /// 隣り合う音が同じ高さである割合
+    pub same_pitch_ratio: f64,
+    /// 完全 5 度以上の跳躍の次の音が反対方向に動いた割合
+    pub leap_recovery: f64,
+    /// メロディのある小節のうち、最も多い 1 小節のリズム (発音位置の並び) が占める割合
+    pub top_rhythm_share: f64,
+    /// 異なる 1 小節リズムの数
+    pub distinct_rhythms: usize,
+    /// セクションごとの 1 小節あたりの発音数 (全トラック)
+    pub density: Vec<(SectionKind, String, f64)>,
+}
+
+impl fmt::Display for MelodyStats {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        writeln!(f, "メロディ {} 音", self.notes)?;
+        writeln!(
+            f,
+            "  強拍のコードトーン率 {:.2} / 音域 {}〜{} (セクション内 最大 {} 半音) / 同音連続 最長 {} (隣接同音率 {:.2})",
+            self.strong_chord_tone,
+            self.lowest,
+            self.highest,
+            self.section_range,
+            self.max_same_run,
+            self.same_pitch_ratio
+        )?;
+        writeln!(
+            f,
+            "  跳躍後の反行率 {:.2} / 最頻リズムの割合 {:.2} / リズムの種類 {}",
+            self.leap_recovery, self.top_rhythm_share, self.distinct_rhythms
+        )?;
+        write!(f, "  密度 (発音数/小節):")?;
+        for (k, name, d) in &self.density {
+            write!(f, " {name}({k:?})={d:.1}")?;
+        }
+        Ok(())
+    }
+}
+
+/// 展開済みの 1 音
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ev {
+    pub beat: f64,
+    pub dur: f64,
+    pub midi: i32,
+    /// 発音時点のコード構成音のピッチクラス (ビット集合)
+    pub mask: u16,
+}
+
+struct Ctx {
+    bar_start: Vec<f64>,
+    keys: Vec<(f64, i32, Scale)>,
+    chords: Vec<(f64, ResolvedChord)>,
+}
+
+impl Ctx {
+    fn new(s: &Score) -> Ctx {
+        let mut bar_start = vec![];
+        let (mut b, mut mi) = (0.0, 0);
+        for bar in 1..=s.bars + 1 {
+            if mi + 1 < s.meter.len() && s.meter[mi + 1].at == bar {
+                mi += 1;
+            }
+            bar_start.push(b);
+            b += s.meter[mi].sig.beats();
+        }
+        let beat = |bs: &[f64], p: crate::score::Pos| bs[p.bar as usize - 1] + p.beat - 1.0;
+        let keys: Vec<(f64, i32, Scale)> = s
+            .key
+            .iter()
+            .map(|k| (beat(&bar_start, k.at), k.root.midi, k.scale))
+            .collect();
+        let mut c = Ctx {
+            bar_start,
+            keys,
+            chords: vec![],
+        };
+        for prog in &s.chords {
+            for (bi, bar) in prog.prog.0.iter().enumerate() {
+                let i = (prog.at - 1) as usize + bi;
+                let (b0, b1) = (c.bar_start[i], c.bar_start[i + 1]);
+                for (ci, ch) in bar.iter().enumerate() {
+                    let t = b0 + (b1 - b0) * ci as f64 / bar.len() as f64;
+                    let sc = c.key(t).1;
+                    c.chords.push((t, ch.resolve(sc)));
+                }
+            }
+        }
+        c.chords.sort_by(|a, b| a.0.total_cmp(&b.0));
+        c
+    }
+
+    fn key(&self, t: f64) -> (i32, Scale) {
+        let i = self
+            .keys
+            .partition_point(|k| k.0 <= t + 1e-9)
+            .saturating_sub(1);
+        (self.keys[i].1, self.keys[i].2)
+    }
+
+    fn chord(&self, t: f64) -> Option<&ResolvedChord> {
+        let i = self.chords.partition_point(|c| c.0 <= t + 1e-9);
+        if i == 0 {
+            None
+        } else {
+            Some(&self.chords[i - 1].1)
+        }
+    }
+
+    fn bar_of(&self, t: f64) -> usize {
+        self.bar_start
+            .partition_point(|&b| b <= t + 1e-9)
+            .saturating_sub(1)
+    }
+}
+
+/// トラックのノートを展開する (タイで繋がった同じ高さの音は 1 音にまとめる)
+pub(crate) fn expand(s: &Score, track: &str) -> Vec<Ev> {
+    let cx = Ctx::new(s);
+    let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
+        return vec![];
+    };
+    let mut out: Vec<Ev> = vec![];
+    for p in &t.clips {
+        let clip = &s.clips[&p.clip];
+        let Some(seq) = &clip.notes else { continue };
+        let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
+        let tf = Transform {
+            transpose: p.transpose,
+            octave: p.octave,
+            follow: p.follow,
+        };
+        for k in 0..p.loops {
+            let mut b = at + k as f64 * clip.body_len() - clip.pickup;
+            let mut tied = false;
+            for tok in &seq.0 {
+                match tok {
+                    Token::Bar => {}
+                    Token::Rest { dur } => {
+                        b += dur;
+                        tied = false;
+                    }
+                    Token::Note {
+                        pitches, dur, tie, ..
+                    } => {
+                        let (root, scale) = cx.key(b);
+                        let chord = cx.chord(b);
+                        let pt = pitches[0];
+                        let midi = match pt {
+                            Pitch::Hit => 60,
+                            _ => degree_to_midi(pt, root, scale, chord, tf),
+                        };
+                        let mask = chord.map_or(0, |c| {
+                            let croot = root + scale.semis(c.root_step) + c.acc;
+                            c.tones[..c.len]
+                                .iter()
+                                .fold(0u16, |m, &x| m | 1 << (croot + x).rem_euclid(12))
+                        });
+                        if tied && out.last().is_some_and(|l| l.midi == midi) {
+                            out.last_mut().unwrap().dur += dur;
+                        } else {
+                            out.push(Ev {
+                                beat: b,
+                                dur: *dur,
+                                midi,
+                                mask,
+                            });
+                        }
+                        tied = *tie;
+                        b += dur;
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    out
+}
+
+/// 発音数 (和音は 1 つと数える)
+fn onsets(s: &Score, track: &crate::score::Track, cx: &Ctx, counts: &mut [usize]) {
+    for p in &track.clips {
+        let clip = &s.clips[&p.clip];
+        let Some(seq) = &clip.notes else { continue };
+        let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
+        for k in 0..p.loops {
+            let mut b = at + k as f64 * clip.body_len() - clip.pickup;
+            for tok in &seq.0 {
+                match tok {
+                    Token::Note { dur, .. } => {
+                        if b >= 0.0 {
+                            let bar = cx.bar_of(b);
+                            if bar < counts.len() {
+                                counts[bar] += 1;
+                            }
+                        }
+                        b += dur;
+                    }
+                    Token::Rest { dur } => b += dur,
+                    Token::Bar => {}
+                }
+            }
+        }
+    }
+}
+
+pub fn analyze(s: &Score) -> MelodyStats {
+    let cx = Ctx::new(s);
+    let mut st = MelodyStats {
+        lowest: i32::MAX,
+        highest: i32::MIN,
+        ..Default::default()
+    };
+    let (mut strong, mut strong_ct) = (0, 0);
+    let (mut pairs, mut same) = (0, 0);
+    let (mut leaps, mut recovered) = (0, 0);
+    let mut rhythms: BTreeMap<(String, usize), Vec<i32>> = BTreeMap::new();
+    for &name in MELODY_TRACKS {
+        let ev = expand(s, name);
+        let mut run = 1;
+        for sec in &s.sections {
+            let (b0, b1) = (
+                cx.bar_start[sec.at as usize - 1],
+                cx.bar_start[(sec.at + sec.bars) as usize - 1],
+            );
+            let ms = ev
+                .iter()
+                .filter(|e| e.beat >= b0 && e.beat < b1)
+                .map(|e| e.midi);
+            if let (Some(lo), Some(hi)) = (ms.clone().min(), ms.max()) {
+                st.section_range = st.section_range.max(hi - lo);
+            }
+        }
+        for (i, e) in ev.iter().enumerate() {
+            st.notes += 1;
+            st.lowest = st.lowest.min(e.midi);
+            st.highest = st.highest.max(e.midi);
+            let bar = cx.bar_of(e.beat);
+            let in_bar = e.beat - cx.bar_start[bar];
+            if (in_bar - in_bar.round()).abs() < 1e-6 && (in_bar.round() as i32) % 2 == 0 {
+                strong += 1;
+                if e.mask >> e.midi.rem_euclid(12) & 1 == 1 {
+                    strong_ct += 1;
+                }
+            }
+            rhythms
+                .entry((name.to_string(), bar))
+                .or_default()
+                .push((in_bar * 4.0).round() as i32);
+            if i > 0 {
+                let p = ev[i - 1];
+                // 休符を挟んだ (フレーズの切れ目) 音どうしは比べない
+                if e.beat - (p.beat + p.dur) <= 1.0 {
+                    pairs += 1;
+                    if e.midi == p.midi {
+                        same += 1;
+                        run += 1;
+                    } else {
+                        run = 1;
+                    }
+                    st.max_same_run = st.max_same_run.max(run);
+                    let a = e.midi - p.midi;
+                    if a.abs() >= 7
+                        && let Some(n) = ev.get(i + 1)
+                        && n.beat - (e.beat + e.dur) <= 1.0
+                    {
+                        leaps += 1;
+                        let b = n.midi - e.midi;
+                        if b != 0 && b.signum() != a.signum() {
+                            recovered += 1;
+                        }
+                    }
+                } else {
+                    run = 1;
+                }
+            }
+        }
+    }
+    let ratio = |a: usize, b: usize| if b == 0 { 1.0 } else { a as f64 / b as f64 };
+    st.strong_chord_tone = ratio(strong_ct, strong);
+    st.same_pitch_ratio = ratio(same, pairs);
+    st.leap_recovery = ratio(recovered, leaps);
+    let mut freq: BTreeMap<&Vec<i32>, usize> = BTreeMap::new();
+    for r in rhythms.values() {
+        *freq.entry(r).or_default() += 1;
+    }
+    st.distinct_rhythms = freq.len();
+    st.top_rhythm_share = ratio(freq.values().copied().max().unwrap_or(0), rhythms.len());
+    if st.notes == 0 {
+        st.lowest = 0;
+        st.highest = 0;
+    }
+    let mut counts = vec![0usize; s.bars as usize];
+    for t in &s.tracks {
+        onsets(s, t, &cx, &mut counts);
+    }
+    st.density = s
+        .sections
+        .iter()
+        .map(|sec| {
+            let from = sec.at as usize - 1;
+            let n: usize = counts[from..from + sec.bars as usize].iter().sum();
+            (sec.kind, sec.name.clone(), n as f64 / sec.bars as f64)
+        })
+        .collect();
+    st
+}
+
+#[cfg(test)]
+/// シードどうしの違いを比べるための指紋: (小節内の 16 分位置, 直前の音からの音程) の列
+pub(crate) fn signature(s: &Score) -> Vec<(i32, i32)> {
+    let ev = expand(s, "lead");
+    ev.windows(2)
+        .map(|w| {
+            let in_bar = w[1].beat.rem_euclid(4.0);
+            ((in_bar * 4.0).round() as i32, w[1].midi - w[0].midi)
+        })
+        .collect()
+}

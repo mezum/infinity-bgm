@@ -1,0 +1,1292 @@
+//! メロディ生成。
+//!
+//! 1. リズム骨格: ジャンルのリズム型 (16 分グリッドのセル) からモチーフ 1 個分を選び、
+//!    分割・結合・食い (シンコペーション) で変異させる。最後の小節は長音で終わる型から選ぶ
+//! 2. 骨格音: 強拍・長い音・最後の音をコードトーンにする。輪郭 (アーチ / 上行 / 下行 / 波) の
+//!    目標の高さ、直前の骨格音からの跳躍幅、コードトーンの種類 (3 度 > 5 度 > 根音) で選ぶ
+//! 3. 弱拍: 骨格音の間を経過音・刺繍音で埋める。強拍の倚音 (2 度上か下から解決) を確率で入れる
+//! 4. フレーズ: モチーフを反復・変形 (シーケンス、末尾変化、リズム保持で音高変更、反行、対照) して並べ、
+//!    問い (半終止) と答え (主音で終止)、最高音の位置、跳躍後の反行、同音連打の上限を整える
+//! 5. アウフタクト: フレーズ頭の前に 2〜4 音の音型を置き、頭の音へ 2 度で入る
+//!
+//! 音高はキーの主音からのスケール段数 (0 = 主音、7 = 1 オクターブ上) と臨時記号で扱う。
+//! 譜面の度数表記 (follow: none) にそのまま変換でき、転調しても書き換えなくて済む。
+
+// 前後の音を見比べる処理が多いので、添字のループの方が読みやすい
+#![allow(clippy::needless_range_loop)]
+
+use super::{Harm, Rng};
+use crate::score::{NoteSeq, Pitch, Token};
+use std::f64::consts::PI;
+
+/// 1 小節の 16 分音符の数 (4/4 のみ)
+pub(crate) const BAR: i32 = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    /// 骨格音 (コードトーン)
+    Chord,
+    Passing,
+    Neighbor,
+    /// 強拍の非和声音。次の音で 2 度進行して解決する
+    Appoggiatura,
+    /// アウフタクト
+    Pickup,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Note {
+    /// 曲頭からの 16 分音符単位の位置 (生成中は絶対位置、素材としては区間先頭からの相対位置)
+    pub start: i32,
+    pub len: i32,
+    pub step: i32,
+    pub acc: i32,
+    pub role: Role,
+}
+
+impl Note {
+    fn end(&self) -> i32 {
+        self.start + self.len
+    }
+    /// 弱拍の埋め直しで動かさない音
+    fn anchor(&self) -> bool {
+        !matches!(self.role, Role::Passing | Role::Neighbor)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Contour {
+    Arch,
+    Rise,
+    Descend,
+    Wave,
+}
+
+impl Contour {
+    /// フレーズ内の位置 x (0〜1) での目標の高さ (音域の下端 0 〜 上端 1)
+    fn height(self, x: f64) -> f64 {
+        match self {
+            Contour::Arch => 0.3 + 0.55 * (PI * x).sin(),
+            Contour::Rise => 0.25 + 0.6 * x,
+            Contour::Descend => 0.8 - 0.55 * x,
+            Contour::Wave => 0.5 + 0.25 * (2.0 * PI * x).sin(),
+        }
+    }
+}
+
+/// フレーズ形式の 1 単位 (モチーフ 1 個分) の作り方
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Op {
+    /// 原型 (コードが変わっていれば強拍だけ最寄りのコードトーンへ直す)
+    Same,
+    /// シーケンス: コードに最も合う度数だけずらす
+    Seq,
+    /// 指定の度数だけずらす (B メロの上行シーケンス用)
+    Up(i32),
+    /// 末尾変化: 後半のリズムと音高を作り直す
+    Tail,
+    /// リズムを保ったまま音高を作り直す
+    Keep,
+    /// 反行 (最初の音を軸に上下反転)
+    Invert,
+    /// 対照: リズムも音高も新しく作る
+    Contrast,
+}
+
+/// ジャンル (パート) ごとのメロディの語法。値は docs/genres.md 7.3 の表を元にしている。
+pub(crate) struct Style {
+    /// 1 小節のリズム型。`x` = 発音、`-` = 伸ばす、`.` = 休符 (16 分 × 16)
+    pub cells: &'static [&'static str],
+    /// モチーフ最後の小節用 (長音で息継ぎする型)
+    pub tails: &'static [&'static str],
+    /// 1 小節の音数の範囲
+    pub notes: (usize, usize),
+    /// 強拍 (小節内の 16 分位置)。ここに来る音はコードトーンにする
+    pub strong: &'static [i32],
+    /// 骨格音どうしの最大跳躍 (スケール段数)
+    pub max_leap: i32,
+    /// 音域 (主音からの段数)
+    pub lo: i32,
+    pub hi: i32,
+    /// 倚音の確率
+    pub p_app: f64,
+    /// 弱拍で和音の跳躍 (アルペジオ) を使う確率
+    pub p_skip: f64,
+    /// 弱拍で同音を許す確率 (同音連打が語法のジャンル用)
+    pub p_repeat: f64,
+    /// 同音の連続の上限
+    pub max_run: usize,
+    /// リズムを変異させる確率
+    pub mutate: f64,
+    /// モチーフの長さ (小節)
+    pub bars: i32,
+    /// フレーズ頭にアウフタクトを付ける確率と、その 1 音の長さ (16 分単位)
+    pub pickup: f64,
+    pub pickup_unit: i32,
+    pub contours: &'static [Contour],
+    /// 最高音を置く位置 (フレーズ内の割合)
+    pub climax: (f64, f64),
+    /// フレーズ形式の候補
+    pub forms: &'static [&'static [Op]],
+}
+
+use Op::*;
+
+/// 終止音: 主音で終わる (答え)
+pub(crate) const CAD_TONIC: &[i32] = &[0];
+/// 半終止: 5 度・2 度・3 度で終わる (問い)
+pub(crate) const CAD_HALF: &[i32] = &[4, 1, 2];
+/// 開いた終止 (ハウスのリフ向き: 5 度・7 度・3 度)
+pub(crate) const CAD_OPEN: &[i32] = &[4, 6, 2];
+
+pub(crate) static TRANCE: Style = Style {
+    cells: &[
+        "x--x--x-x-x-x---",
+        "x--x--x-x--x--x-",
+        "x-x-x--x--x-x-x-",
+        "x--x--x---x-x-x-",
+        "x-x-x-x-x--x--x-",
+    ],
+    tails: &[
+        "x-x-x--x--------",
+        "x--x--x---------",
+        "x-x-x-x-x-------",
+        "x--x--x-x-------",
+    ],
+    notes: (4, 9),
+    strong: &[0, 8],
+    max_leap: 5,
+    lo: -3,
+    hi: 7,
+    p_app: 0.25,
+    p_skip: 0.3,
+    p_repeat: 0.0,
+    max_run: 2,
+    mutate: 0.5,
+    bars: 2,
+    pickup: 0.7,
+    pickup_unit: 1,
+    contours: &[Contour::Arch, Contour::Arch, Contour::Rise, Contour::Wave],
+    climax: (0.5, 0.85),
+    forms: &[&[Same, Seq, Same, Contrast], &[Same, Tail, Same, Tail]],
+};
+
+pub(crate) static HOUSE: Style = Style {
+    cells: &[
+        "x--x--x---x--x--",
+        "x--x--x-x--x----",
+        "x-.x-.x---x--x--",
+        "--x--x--x--x-x--",
+        "x--x---x--x-x---",
+    ],
+    tails: &["x--x--x---------", "x--x--x-x-------", "--x--x--x-------"],
+    notes: (3, 7),
+    strong: &[0, 8],
+    max_leap: 4,
+    lo: -2,
+    hi: 5,
+    p_app: 0.1,
+    p_skip: 0.2,
+    p_repeat: 0.05,
+    max_run: 2,
+    mutate: 0.6,
+    bars: 2,
+    pickup: 0.2,
+    pickup_unit: 2,
+    contours: &[Contour::Wave, Contour::Wave, Contour::Arch],
+    climax: (0.3, 0.9),
+    forms: &[&[Same, Same, Same, Tail], &[Same, Tail, Same, Keep]],
+};
+
+pub(crate) static EDM: Style = Style {
+    cells: &[
+        "x--x--x-x---x-x-",
+        "x--x--x---x-----",
+        "x-x--x--x-x-----",
+        "--x--x--x---x---",
+        "x--x--x-x-x-x---",
+    ],
+    tails: &["x--x--x-x-------"],
+    notes: (3, 6),
+    strong: &[0, 8],
+    max_leap: 7,
+    lo: -3,
+    hi: 6,
+    p_app: 0.1,
+    p_skip: 0.35,
+    p_repeat: 0.25,
+    max_run: 3,
+    mutate: 0.4,
+    bars: 1,
+    pickup: 0.4,
+    pickup_unit: 1,
+    contours: &[Contour::Wave, Contour::Arch, Contour::Descend],
+    climax: (0.35, 0.95),
+    forms: &[
+        &[Same, Same, Same, Contrast, Same, Same, Same, Tail],
+        &[Same, Seq, Same, Tail, Same, Seq, Same, Contrast],
+    ],
+};
+
+pub(crate) static EURO_RIFF: Style = Style {
+    cells: &[
+        "xxxx.xx.xx.xxxx.",
+        "x-xxx-xxx-x-xxxx",
+        "xxxx-xxx-x-x-x--",
+        "x-x-xxxxx-x-xxx-",
+    ],
+    tails: &["xxxx.xx.x-x-x---"],
+    notes: (8, 16),
+    strong: &[0, 4, 8, 12],
+    max_leap: 7,
+    lo: -4,
+    hi: 9,
+    p_app: 0.15,
+    p_skip: 0.45,
+    p_repeat: 0.0,
+    max_run: 2,
+    mutate: 0.3,
+    bars: 1,
+    pickup: 0.3,
+    pickup_unit: 1,
+    contours: &[Contour::Rise, Contour::Arch, Contour::Wave],
+    climax: (0.4, 0.6),
+    forms: &[&[Same, Seq, Same, Tail, Same, Seq, Same, Contrast]],
+};
+
+pub(crate) static EURO_SABI: Style = Style {
+    cells: &[
+        "x-x-x---x-x-x---",
+        "x---x-x-x---x-x-",
+        "x-x---x-x-x-x---",
+        "x--x--x-x---x-x-",
+    ],
+    tails: &["x---x---x-------", "x--x--x-x-------", "x-x-x-x-x-------"],
+    notes: (3, 7),
+    strong: &[0, 4, 8, 12],
+    max_leap: 5,
+    lo: -3,
+    hi: 6,
+    p_app: 0.2,
+    p_skip: 0.25,
+    p_repeat: 0.0,
+    max_run: 2,
+    mutate: 0.35,
+    bars: 2,
+    pickup: 0.9,
+    pickup_unit: 2,
+    contours: &[Contour::Arch],
+    climax: (0.7, 0.9),
+    forms: &[&[Same, Tail, Same, Tail], &[Same, Seq, Same, Tail]],
+};
+
+pub(crate) static EURO_A: Style = Style {
+    cells: &["x-x-x-x-x-x-x---", "x-x-x-x-x---x-x-", "--x-x-x-x-x-x---"],
+    tails: &["x-x-x-x-x-------", "--x-x-x-x-------"],
+    notes: (4, 7),
+    strong: &[0, 4, 8, 12],
+    max_leap: 3,
+    lo: -4,
+    hi: 3,
+    p_app: 0.1,
+    p_skip: 0.1,
+    p_repeat: 0.4,
+    max_run: 3,
+    mutate: 0.4,
+    bars: 2,
+    pickup: 0.5,
+    pickup_unit: 2,
+    contours: &[Contour::Wave, Contour::Descend],
+    climax: (0.2, 0.9),
+    forms: &[&[Same, Seq, Same, Tail]],
+};
+
+pub(crate) static EURO_B: Style = Style {
+    cells: &["x-x-x---x-x-x---", "x-x-x-x-x---x---", "x--x--x-x-x-x---"],
+    tails: &["x-x-x-x-x-------", "x--x--x-x-------"],
+    notes: (3, 7),
+    strong: &[0, 4, 8, 12],
+    max_leap: 4,
+    lo: -3,
+    hi: 6,
+    p_app: 0.15,
+    p_skip: 0.2,
+    p_repeat: 0.1,
+    max_run: 2,
+    mutate: 0.3,
+    bars: 2,
+    pickup: 0.6,
+    pickup_unit: 2,
+    contours: &[Contour::Rise],
+    climax: (0.7, 0.95),
+    forms: &[&[Same, Up(1), Up(2), Tail]],
+};
+
+pub(crate) static CHIP: Style = Style {
+    cells: &[
+        "x--xx-x-x--x--x-",
+        "x--x--x-x-xxx---",
+        "x-xxx--x--x-x---",
+        "x--x-xx-x---x-xx",
+        "x--x--x-x-x-x-x-",
+    ],
+    tails: &["x--x--x-x-------", "x-xxx-x-x-------"],
+    notes: (5, 11),
+    strong: &[0, 4, 8, 12],
+    max_leap: 6,
+    lo: -4,
+    hi: 7,
+    p_app: 0.2,
+    p_skip: 0.35,
+    p_repeat: 0.0,
+    max_run: 2,
+    mutate: 0.4,
+    bars: 2,
+    pickup: 0.5,
+    pickup_unit: 1,
+    contours: &[Contour::Arch, Contour::Wave],
+    climax: (0.45, 0.75),
+    forms: &[
+        &[Same, Seq, Contrast, Tail],
+        &[Same, Tail, Contrast, Same],
+        &[Same, Seq, Invert, Tail],
+    ],
+};
+
+// ---------------------------------------------------------------------------
+// リズム
+// ---------------------------------------------------------------------------
+
+fn parse_cell(s: &str, at: i32, from: i32) -> Vec<Note> {
+    let mut v: Vec<Note> = vec![];
+    let mut sounding = false;
+    for (i, c) in s.bytes().enumerate().skip(from as usize) {
+        match c {
+            b'x' => {
+                v.push(Note {
+                    start: at + i as i32,
+                    len: 1,
+                    step: 0,
+                    acc: 0,
+                    role: Role::Chord,
+                });
+                sounding = true;
+            }
+            b'-' if sounding => v.last_mut().unwrap().len += 1,
+            _ => sounding = false,
+        }
+    }
+    v
+}
+
+/// リズムの変異: 分割 / 結合 / 食い (拍頭の音を 16 分前へ)
+fn mutate(rng: &mut Rng, v: &mut Vec<Note>) {
+    if v.len() < 2 {
+        return;
+    }
+    match rng.below(3) {
+        0 => {
+            let c: Vec<usize> = (0..v.len()).filter(|&i| v[i].len % 2 == 0).collect();
+            if !c.is_empty() {
+                let i = *rng.pick(&c);
+                let h = v[i].len / 2;
+                v[i].len = h;
+                let n = Note {
+                    start: v[i].start + h,
+                    ..v[i]
+                };
+                v.insert(i + 1, n);
+            }
+        }
+        1 => {
+            let c: Vec<usize> = (0..v.len() - 2)
+                .filter(|&i| v[i].end() == v[i + 1].start && v[i].len + v[i + 1].len <= 6)
+                .collect();
+            if !c.is_empty() {
+                let i = *rng.pick(&c);
+                v[i].len += v[i + 1].len;
+                v.remove(i + 1);
+            }
+        }
+        _ => {
+            let c: Vec<usize> = (1..v.len())
+                .filter(|&i| {
+                    v[i].start % 4 == 0 && v[i].start % BAR != 0 && v[i - 1].start < v[i].start - 1
+                })
+                .collect();
+            if !c.is_empty() {
+                let i = *rng.pick(&c);
+                v[i].start -= 1;
+                v[i].len += 1;
+                let s = v[i].start;
+                v[i - 1].len = v[i - 1].len.min(s - v[i - 1].start);
+            }
+        }
+    }
+}
+
+/// `bars` 小節分のリズム骨格 (音高は未定)
+fn rhythm(rng: &mut Rng, st: &Style, at: i32, bars: i32) -> Vec<Note> {
+    let mut best = vec![];
+    for _ in 0..20 {
+        let mut v = vec![];
+        for b in 0..bars {
+            let pool = if b == bars - 1 && st.bars > 1 {
+                st.tails
+            } else {
+                st.cells
+            };
+            v.extend(parse_cell(rng.pick(pool), at + b * BAR, 0));
+        }
+        for _ in 0..2 {
+            if rng.chance(st.mutate) {
+                mutate(rng, &mut v);
+            }
+        }
+        let ok = (0..bars).all(|b| {
+            let n = v.iter().filter(|n| (n.start - at) / BAR == b).count();
+            let tail = b == bars - 1 && st.bars > 1;
+            n <= st.notes.1 && n >= if tail { 1 } else { st.notes.0 }
+        });
+        best = v;
+        if ok {
+            break;
+        }
+    }
+    best
+}
+
+// ---------------------------------------------------------------------------
+// 音高
+// ---------------------------------------------------------------------------
+
+fn is_strong(st: &Style, t: i32) -> bool {
+    st.strong.contains(&t.rem_euclid(BAR))
+}
+
+fn structural(st: &Style, n: &Note, last: bool) -> bool {
+    is_strong(st, n.start) || n.len >= 4 || last
+}
+
+/// コードトーンを 1 つ選ぶ。cad が指定されていれば、そのスケール度数 (0 始まり) に限る
+#[allow(clippy::too_many_arguments)]
+fn pick_ct(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    t: i32,
+    prev: i32,
+    target: f64,
+    cad: Option<&[i32]>,
+    repeat_ok: bool,
+) -> i32 {
+    for pass in 0..3 {
+        let mut best: Option<(f64, i32)> = None;
+        for c in (st.lo - 2)..=(st.hi + 2) {
+            if !h.is_ct(t, c) {
+                continue;
+            }
+            if pass < 2 && (c - prev).abs() > st.max_leap {
+                continue;
+            }
+            if pass == 0
+                && let Some(cd) = cad
+                && !cd.contains(&c.rem_euclid(7))
+            {
+                continue;
+            }
+            let bonus = match h.tone_index(t, c) {
+                Some(1) => 0.6,
+                Some(2) => 0.4,
+                Some(0) => 0.3,
+                _ => 0.1,
+            };
+            let mut s =
+                -(c as f64 - target).abs() - 0.35 * (c - prev).abs() as f64 + bonus + rng.f() * 0.9;
+            if c == prev && !repeat_ok {
+                s -= 1.2;
+            }
+            if c < st.lo || c > st.hi {
+                s -= 1.5;
+            }
+            if best.is_none_or(|b| s > b.0) {
+                best = Some((s, c));
+            }
+        }
+        if let Some(b) = best {
+            return b.1;
+        }
+    }
+    prev
+}
+
+/// 弱拍の音 (アンカーでない音) を、前後のアンカーの間の経過音・刺繍音で埋め直す
+fn fill_weak(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<i32>) {
+    let n = ns.len();
+    let mut left = prev;
+    let mut i = 0;
+    while i < n {
+        if ns[i].anchor() {
+            left = Some(ns[i].step);
+            i += 1;
+            continue;
+        }
+        let j = (i..n).find(|&k| ns[k].anchor()).unwrap_or(n);
+        let right = if j < n { Some(ns[j].step) } else { None };
+        let mut c = match (left, right) {
+            (Some(l), _) => l,
+            (None, Some(r)) => r + if rng.chance(0.5) { 2 } else { -2 },
+            (None, None) => (st.lo + st.hi) / 2,
+        };
+        for k in i..j {
+            let remaining = (j - k) as i32;
+            let next = match right {
+                Some(r) => step_toward(rng, st, h, ns[k].start, c, r, remaining),
+                // 右のアンカーが無い (区間末尾) ときは下行気味に順次進行
+                None => c + if rng.chance(0.65) { -1 } else { 1 },
+            };
+            let next = next.clamp(st.lo - 2, st.hi + 1);
+            ns[k].role = match right {
+                Some(r) if (next - c).signum() == (r - c).signum() && next != r => Role::Passing,
+                _ => Role::Neighbor,
+            };
+            ns[k].step = next;
+            ns[k].acc = h.alt(ns[k].start, next);
+            c = next;
+        }
+        left = Some(c);
+        i = j;
+    }
+}
+
+/// 弱拍 1 音分の進行: 遠ければ順次 (時々和音の跳躍) で近づき、近ければ刺繍音
+fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, remaining: i32) -> i32 {
+    let d = r - c;
+    if d.abs() > 2 * remaining + 1 {
+        // 残りの音数では順次で届かない: 和音の跳躍で近づく
+        let want = c + d.signum() * ((d.abs() - 1) / remaining).clamp(2, 4);
+        return (want - 1..=want + 1)
+            .filter(|&x| h.is_ct(t, x))
+            .min_by_key(|&x| (x - want).abs())
+            .unwrap_or(want);
+    }
+    if d.abs() >= 2 {
+        if d.abs() >= 3 && rng.chance(st.p_skip) {
+            // 和音の跳躍 (アルペジオ)。目標を越えない範囲のコードトーン
+            if let Some(x) = (2..d.abs())
+                .map(|k| c + d.signum() * k)
+                .find(|&x| h.is_ct(t, x))
+            {
+                return x;
+            }
+        }
+        return c + d.signum();
+    }
+    if rng.chance(st.p_repeat) && c != r {
+        return c;
+    }
+    if d == 0 {
+        return c + if rng.chance(0.6) { 1 } else { -1 };
+    }
+    if remaining == 1 {
+        // 目標の隣 (c と反対側) から入るか、c の反対側の刺繍音
+        return if rng.chance(0.5) {
+            r + d.signum()
+        } else {
+            c - d.signum()
+        };
+    }
+    let opts = [c + 1, c - 1];
+    let ok: Vec<i32> = opts
+        .into_iter()
+        .filter(|&x| x != r && (x - r).abs() <= remaining)
+        .collect();
+    if ok.is_empty() { c - d } else { *rng.pick(&ok) }
+}
+
+/// リズム骨格に音高を付ける
+#[allow(clippy::too_many_arguments)]
+fn assign(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    ns: &mut [Note],
+    prev: Option<i32>,
+    contour: Contour,
+    cad: Option<&[i32]>,
+    span: (i32, i32),
+) {
+    let n = ns.len();
+    if n == 0 {
+        return;
+    }
+    let len = (span.1 - span.0).max(1) as f64;
+    let mut last = prev.unwrap_or_else(|| {
+        let x = contour.height(0.0);
+        (st.lo as f64 + (st.hi - st.lo) as f64 * x).round() as i32
+    });
+    for i in 0..n {
+        let s = structural(st, &ns[i], i == n - 1);
+        ns[i].role = if s { Role::Chord } else { Role::Passing };
+        if !s {
+            continue;
+        }
+        let x = (ns[i].start - span.0) as f64 / len;
+        let target = st.lo as f64 + (st.hi - st.lo) as f64 * contour.height(x);
+        let repeat_ok = rng.chance(st.p_repeat);
+        let c = pick_ct(
+            rng,
+            st,
+            h,
+            ns[i].start,
+            last,
+            target,
+            cad.filter(|_| i == n - 1),
+            repeat_ok,
+        );
+        ns[i].step = c;
+        ns[i].acc = h.alt(ns[i].start, c);
+        last = c;
+    }
+    fill_weak(rng, st, h, ns, prev);
+    add_appoggiaturas(rng, st, h, ns);
+}
+
+/// 強拍のコードトーンの一部を 2 度上 (か下) の非和声音にし、次の弱拍で元の音へ解決させる
+/// 小節頭は和声を決める位置なので避け、モチーフ 1 個につき 1 回まで
+fn add_appoggiaturas(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note]) {
+    for i in 0..ns.len().saturating_sub(1) {
+        let (a, b) = (ns[i], ns[i + 1]);
+        if a.role != Role::Chord
+            || !is_strong(st, a.start)
+            || a.start % BAR == 0
+            || a.end() != b.start
+            || a.len > 4
+            || b.role == Role::Chord
+            || !rng.chance(st.p_app)
+        {
+            continue;
+        }
+        let s = a.step + if rng.chance(0.7) { 1 } else { -1 };
+        if h.is_ct(a.start, s) || !h.is_ct(b.start, a.step) {
+            continue;
+        }
+        if ns.get(i + 2).is_some_and(|c| c.step == a.step) {
+            continue;
+        }
+        ns[i + 1].step = a.step;
+        ns[i + 1].acc = h.alt(b.start, a.step);
+        ns[i + 1].role = Role::Chord;
+        ns[i].step = s;
+        ns[i].acc = h.alt(a.start, s);
+        ns[i].role = Role::Appoggiatura;
+        return;
+    }
+}
+
+/// 変形後の音をコードに合わせ直す。骨格音が非和声音になっていれば最寄りのコードトーンへ動かし、
+/// 動いた場合は弱拍を埋め直す
+fn refit(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<i32>) {
+    let mut moved = false;
+    for i in 0..ns.len() {
+        let n = ns[i];
+        if n.role == Role::Chord && !h.is_ct(n.start, n.step) {
+            let up = rng.chance(0.5);
+            let ds: [i32; 4] = if up { [1, -1, 2, -2] } else { [-1, 1, -2, 2] };
+            if let Some(d) = ds.iter().find(|&&d| h.is_ct(n.start, n.step + d)) {
+                ns[i].step += d;
+                moved = true;
+            }
+        }
+        ns[i].acc = h.alt(ns[i].start, ns[i].step);
+    }
+    // 倚音は解決音の 2 度上に置き直す (和声音になってしまうなら骨格音扱い)
+    for i in 0..ns.len().saturating_sub(1) {
+        if ns[i].role == Role::Appoggiatura {
+            let s = ns[i + 1].step + 1;
+            ns[i].step = s;
+            ns[i].acc = h.alt(ns[i].start, s);
+            if h.is_ct(ns[i].start, s) {
+                ns[i].role = Role::Chord;
+            }
+        }
+    }
+    if moved {
+        fill_weak(rng, st, h, ns, prev);
+    }
+}
+
+pub(crate) fn shift(ns: &[Note], dt: i32, ds: i32) -> Vec<Note> {
+    ns.iter()
+        .map(|n| Note {
+            start: n.start + dt,
+            step: n.step + ds,
+            ..*n
+        })
+        .collect()
+}
+
+/// 音域から大きくはみ出したらオクターブ単位で戻す
+fn fit_range(st: &Style, ns: &mut [Note]) {
+    let (Some(lo), Some(hi)) = (
+        ns.iter().map(|n| n.step).min(),
+        ns.iter().map(|n| n.step).max(),
+    ) else {
+        return;
+    };
+    let d = if hi > st.hi + 2 && lo - 7 >= st.lo - 3 {
+        -7
+    } else if lo < st.lo - 2 && hi + 7 <= st.hi + 3 {
+        7
+    } else {
+        0
+    };
+    for n in ns.iter_mut() {
+        n.step = (n.step + d).clamp(st.lo - 3, st.hi + 3);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// モチーフとフレーズ
+// ---------------------------------------------------------------------------
+
+/// 新しいモチーフ (`at` から st.bars 小節) を作る
+fn motif(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    at: i32,
+    prev: Option<i32>,
+    contour: Contour,
+    cad: Option<&[i32]>,
+) -> Vec<Note> {
+    let mut v = rhythm(rng, st, at, st.bars);
+    assign(
+        rng,
+        st,
+        h,
+        &mut v,
+        prev,
+        contour,
+        cad,
+        (at, at + st.bars * BAR),
+    );
+    v
+}
+
+/// フレーズ (`bars` 小節) を作る。`base` は原型モチーフ (相対位置)。None なら新しく作る。
+/// 返り値は (フレーズの音 (絶対位置), 原型モチーフ (相対位置))
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn phrase(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    at: i32,
+    bars: i32,
+    form: &[Op],
+    base: Option<&[Note]>,
+    cadence: &[i32],
+    prev: Option<i32>,
+) -> (Vec<Note>, Vec<Note>) {
+    let u = st.bars * BAR;
+    let units = (bars * BAR / u).max(1);
+    let contour = *rng.pick(st.contours);
+    let base: Vec<Note> = match base {
+        Some(b) => b.to_vec(),
+        None => shift(&motif(rng, st, h, at, prev, contour, None), -at, 0),
+    };
+    let mut line: Vec<Note> = vec![];
+    let mut last = prev;
+    for k in 0..units {
+        let t = at + k * u;
+        let op = form[k as usize % form.len()];
+        let cad = if k == units - 1 {
+            Some(cadence)
+        } else if units >= 4 && k == units / 2 - 1 {
+            Some(CAD_HALF)
+        } else {
+            None
+        };
+        let other = *rng.pick(&[
+            Contour::Arch,
+            Contour::Descend,
+            Contour::Wave,
+            Contour::Rise,
+        ]);
+        let mut v = match op {
+            Same => {
+                let mut v = shift(&base, t, 0);
+                refit(rng, st, h, &mut v, last);
+                v
+            }
+            Seq | Up(_) => {
+                let v0 = shift(&base, t, 0);
+                let k = match op {
+                    Up(k) => k,
+                    _ => best_transpose(st, h, &v0),
+                };
+                let mut v = shift(&v0, 0, k);
+                fit_range(st, &mut v);
+                refit(rng, st, h, &mut v, last);
+                v
+            }
+            Invert => {
+                let mut v = shift(&base, t, 0);
+                let p0 = v[0].step;
+                for n in &mut v {
+                    n.step = 2 * p0 - n.step;
+                }
+                fit_range(st, &mut v);
+                refit(rng, st, h, &mut v, last);
+                v
+            }
+            Keep => {
+                let mut v = shift(&base, t, 0);
+                assign(rng, st, h, &mut v, last, other, cad, (t, t + u));
+                v
+            }
+            Tail => tail_change(rng, st, h, &base, t, last, cad),
+            Contrast => motif(rng, st, h, t, last, other, cad),
+        };
+        if let Some(cd) = cad
+            && matches!(op, Same | Seq | Up(_) | Invert)
+            && k == units - 1
+        {
+            // 最後の単位が原型の反復でも終止音だけは合わせる
+            set_cadence(st, h, &mut v, cd);
+        }
+        last = v.last().map(|n| n.step).or(last);
+        line.extend(v);
+    }
+    polish(rng, st, h, &mut line, at, bars * BAR);
+    (line, base)
+}
+
+/// 単位の後半を作り直す (末尾変化)
+fn tail_change(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    base: &[Note],
+    t: i32,
+    prev: Option<i32>,
+    cad: Option<&[i32]>,
+) -> Vec<Note> {
+    let u = st.bars * BAR;
+    let split = if st.bars == 1 { 8 } else { u - BAR };
+    let mut v: Vec<Note> = shift(base, t, 0)
+        .into_iter()
+        .filter(|n| n.start < t + split)
+        .collect();
+    for n in &mut v {
+        n.len = n.len.min(t + split - n.start);
+    }
+    refit(rng, st, h, &mut v, prev);
+    let old: Vec<(i32, i32)> = shift(base, t, 0)
+        .iter()
+        .filter(|n| n.start >= t + split)
+        .map(|n| (n.start, n.step))
+        .collect();
+    let mut tail = vec![];
+    for _ in 0..4 {
+        let cell = rng.pick(st.tails);
+        tail = parse_cell(cell, t + split - split % BAR, split % BAR);
+        if rng.chance(st.mutate) {
+            mutate(rng, &mut tail);
+        }
+        let last = v.last().map(|n| n.step).or(prev);
+        let c = *rng.pick(&[Contour::Descend, Contour::Arch, Contour::Rise]);
+        assign(rng, st, h, &mut tail, last, c, cad, (t + split, t + u));
+        let new: Vec<(i32, i32)> = tail.iter().map(|n| (n.start, n.step)).collect();
+        if new != old && !tail.is_empty() {
+            break;
+        }
+    }
+    v.extend(tail);
+    v
+}
+
+/// コードトーンが最も多く強拍に来る移調量 (0 以外)
+fn best_transpose(st: &Style, h: &Harm, v: &[Note]) -> i32 {
+    let mut best = (i32::MIN, 1);
+    for k in [-3, -2, -1, 1, 2, 3] {
+        let fit: i32 = v
+            .iter()
+            .filter(|n| n.role == Role::Chord && h.is_ct(n.start, n.step + k))
+            .count() as i32
+            * 4
+            - k.abs()
+            - v.iter()
+                .filter(|n| n.step + k > st.hi + 2 || n.step + k < st.lo - 2)
+                .count() as i32
+                * 3;
+        if fit > best.0 {
+            best = (fit, k);
+        }
+    }
+    best.1
+}
+
+/// 最後の音を終止音 (cad の度数) のうち最寄りのコードトーンにする
+fn set_cadence(st: &Style, h: &Harm, v: &mut [Note], cad: &[i32]) {
+    let Some(n) = v.last_mut() else { return };
+    if cad.contains(&n.step.rem_euclid(7)) && h.is_ct(n.start, n.step) {
+        return;
+    }
+    let cand = (st.lo - 1..=st.hi + 1)
+        .filter(|&c| cad.contains(&c.rem_euclid(7)) && h.is_ct(n.start, c))
+        .min_by_key(|&c| (c - n.step).abs());
+    if let Some(c) = cand
+        && (c - n.step).abs() <= 3
+    {
+        n.step = c;
+        n.acc = h.alt(n.start, c);
+        n.role = Role::Chord;
+    }
+}
+
+/// フレーズ全体の仕上げ: 最高音の位置、跳躍後の反行、同音連打の上限
+fn polish(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32, len: i32) {
+    place_climax(rng, st, h, line, at, len);
+    recover_leaps(st, h, line);
+    limit_runs(st, h, line);
+}
+
+/// 最高音をフレーズ内の st.climax の範囲に 1 回だけ置く
+fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32, len: i32) {
+    let w0 = at + (st.climax.0 * len as f64) as i32;
+    let w1 = at + (st.climax.1 * len as f64) as i32;
+    let cands: Vec<usize> = (0..line.len())
+        .filter(|&i| line[i].role == Role::Chord && line[i].start >= w0 && line[i].start < w1)
+        .collect();
+    let Some(&top) = cands.iter().max_by_key(|&&i| (line[i].step, rng.below(4))) else {
+        return;
+    };
+    let others = line
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != top)
+        .map(|(_, n)| n.step)
+        .max()
+        .unwrap_or(i32::MIN);
+    if line[top].step > others {
+        return;
+    }
+    let t = line[top].start;
+    if let Some(c) = (others + 1..=st.hi + 1).find(|&c| h.is_ct(t, c)) {
+        line[top].step = c;
+        line[top].acc = h.alt(t, c);
+    } else {
+        // 上に置けないときは、他の最高音を下げる
+        let m = line[top].step;
+        for i in 0..line.len() {
+            if i != top && line[i].step >= m {
+                let s = (line[i].step - 3..line[i].step)
+                    .rev()
+                    .find(|&c| line[i].role != Role::Chord || h.is_ct(line[i].start, c))
+                    .unwrap_or(line[i].step - 1);
+                line[i].step = s;
+                line[i].acc = h.alt(line[i].start, s);
+            }
+        }
+        return;
+    }
+    // 頂点の直前の弱拍は下から順次で近づける
+    let c = line[top].step;
+    let mut k = top;
+    let mut s = c;
+    while k > 0 && !line[k - 1].anchor() && line[top].start - line[k - 1].start <= 4 {
+        k -= 1;
+        s -= 1;
+        line[k].step = s;
+        line[k].acc = h.alt(line[k].start, s);
+        line[k].role = Role::Passing;
+    }
+}
+
+fn semi(h: &Harm, n: &Note) -> i32 {
+    h.scale.semis(n.step) + n.acc
+}
+
+/// 5 度以上の跳躍の次の音は反対方向へ動かす
+fn recover_leaps(st: &Style, h: &Harm, line: &mut [Note]) {
+    for i in 1..line.len().saturating_sub(1) {
+        let a = semi(h, &line[i]) - semi(h, &line[i - 1]);
+        if a.abs() < 7 || line[i + 1].start - line[i].end() > 4 {
+            continue;
+        }
+        let b = line[i + 1].step - line[i].step;
+        if b != 0 && b.signum() != a.signum() {
+            continue;
+        }
+        let dir = -a.signum();
+        let t = line[i + 1].start;
+        let base = line[i].step;
+        let s = if line[i + 1].anchor() {
+            (1..=3).map(|k| base + dir * k).find(|&c| h.is_ct(t, c))
+        } else {
+            Some(base + dir)
+        };
+        if let Some(s) = s.filter(|&s| s >= st.lo - 3) {
+            line[i + 1].step = s;
+            line[i + 1].acc = h.alt(t, s);
+        }
+    }
+}
+
+/// 同音の連続を st.max_run までにする (弱拍を刺繍音に変える)
+fn limit_runs(st: &Style, h: &Harm, line: &mut [Note]) {
+    let mut run = 1;
+    for i in 1..line.len() {
+        let same = line[i].step == line[i - 1].step && line[i].acc == line[i - 1].acc;
+        run = if same { run + 1 } else { 1 };
+        if run > st.max_run {
+            let t = line[i].start;
+            let up = line[i].step + 1;
+            let s = if line[i].role == Role::Chord {
+                (1..=2)
+                    .flat_map(|k| [line[i].step + k, line[i].step - k])
+                    .find(|&c| h.is_ct(t, c))
+                    .unwrap_or(up)
+            } else {
+                up
+            };
+            line[i].step = s;
+            line[i].acc = h.alt(t, s);
+            run = 1;
+        }
+    }
+}
+
+/// フレーズ頭 `at` の前にアウフタクトを付ける。重なる前の音は切り詰める
+pub(crate) fn add_pickup(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32) {
+    let Some(first) = line.iter().find(|n| n.start == at).copied() else {
+        return;
+    };
+    let n = rng.range(2, if st.pickup_unit == 1 { 4 } else { 3 });
+    let u = st.pickup_unit;
+    let start = at - n * u;
+    let shape = rng.below(10);
+    let mut ps = vec![];
+    for k in 0..n {
+        let t = start + k * u;
+        let d = n - k; // 頭の音までの残り
+        let s = match shape {
+            // 下から順次で駆け上がる (最も多い)
+            0..=5 => first.step - d,
+            // 上から順次で降りる
+            6..=7 => first.step + d,
+            // 頭の音の 2 度下を挟む (5 度下 → 2 度下 → 頭)
+            _ => {
+                if k == n - 1 {
+                    first.step - 1
+                } else {
+                    first.step - 4 + k
+                }
+            }
+        };
+        ps.push(Note {
+            start: t,
+            len: u,
+            step: s,
+            acc: h.alt(t, s),
+            role: Role::Pickup,
+        });
+    }
+    line.retain(|x| x.start < start || x.start >= at);
+    for x in line.iter_mut() {
+        if x.start < start && x.end() > start {
+            x.len = start - x.start;
+        }
+    }
+    line.extend(ps);
+    line.sort_by_key(|x| x.start);
+}
+
+/// 拡大 (音価を factor 倍)。アウフタクトは除く。`from` を起点に `to` に置く
+pub(crate) fn augment(line: &[Note], factor: i32, from: i32, to: i32, max_len: i32) -> Vec<Note> {
+    line.iter()
+        .filter(|n| n.role != Role::Pickup && n.start >= from)
+        .map(|n| Note {
+            start: to + (n.start - from) * factor,
+            len: n.len * factor,
+            ..*n
+        })
+        .filter(|n| n.start - to < max_len)
+        .collect()
+}
+
+/// 予告用の断片: 原型の最初の `frag` 16 分を、`bars` 小節の中で 2 小節ごとに置き、コードに合わせる
+pub(crate) fn tease(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    base: &[Note],
+    frag: i32,
+    at: i32,
+    bars: i32,
+) -> Vec<Note> {
+    let mut out = vec![];
+    for b in (0..bars).step_by(2) {
+        let mut v: Vec<Note> = base
+            .iter()
+            .filter(|n| n.start >= 0 && n.start < frag)
+            .map(|n| Note {
+                start: n.start + at + b * BAR,
+                len: n.len.min(frag - n.start),
+                ..*n
+            })
+            .collect();
+        if let Some(l) = v.last_mut() {
+            l.len = l.len.max(4); // 断片の最後は少し伸ばす
+            l.role = Role::Chord;
+        }
+        refit(rng, st, h, &mut v, None);
+        out.extend(v);
+    }
+    out
+}
+
+/// `line` (`from` から `len` 16 分) を `to` へ写し、最後の単位だけ末尾変化させる (2 周目のフレーズ用)
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn vary_tail(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    line: &[Note],
+    from: i32,
+    to: i32,
+    len: i32,
+    cad: &[i32],
+) -> Vec<Note> {
+    let cut = to + len - st.bars * BAR;
+    let moved: Vec<Note> = shift(line, to - from, 0)
+        .into_iter()
+        .filter(|n| n.role != Role::Pickup)
+        .collect();
+    let mut v: Vec<Note> = moved.iter().filter(|n| n.start < cut).copied().collect();
+    let base: Vec<Note> = moved
+        .iter()
+        .filter(|n| n.start >= cut)
+        .map(|n| Note {
+            start: n.start - cut,
+            ..*n
+        })
+        .collect();
+    let prev = v.last().map(|n| n.step);
+    v.extend(tail_change(rng, st, h, &base, cut, prev, Some(cad)));
+    recover_leaps(st, h, &mut v);
+    limit_runs(st, h, &mut v);
+    v
+}
+
+/// 別の場所 (コードが違うかもしれない) に置いた音をコードに合わせ直す
+pub(crate) fn refit_line(rng: &mut Rng, st: &Style, h: &Harm, v: &mut [Note]) {
+    refit(rng, st, h, v, None);
+}
+
+/// 選んだ形式でフレーズ 1 つ分 (st.forms から 1 つ選ぶ)
+pub(crate) fn pick_form(rng: &mut Rng, st: &Style) -> &'static [Op] {
+    st.forms[rng.below(st.forms.len())]
+}
+
+// ---------------------------------------------------------------------------
+// 譜面 (clip) への変換
+// ---------------------------------------------------------------------------
+
+/// 区間 [start, start+len) を 1 個の clip にする。アウフタクト役の音は次の区間の pickup に回す。
+/// 返り値: (pickup の 16 分数, 相対位置の音)
+pub(crate) fn cut(line: &[Note], start: i32, len: i32) -> (i32, Vec<Note>) {
+    let mut v: Vec<Note> = line
+        .iter()
+        .filter(|n| {
+            if n.role == Role::Pickup {
+                n.start >= start - 8 && n.start < start
+            } else {
+                n.start >= start && n.start < start + len
+            }
+        })
+        .map(|n| Note {
+            start: n.start - start,
+            len: n.len.min(start + len - n.start),
+            ..*n
+        })
+        .collect();
+    v.sort_by_key(|n| n.start);
+    let pickup = v.first().map_or(0, |n| (-n.start).max(0));
+    (pickup, v)
+}
+
+/// 16 分単位の長さを、記法で書ける音価の列に分ける
+fn pieces(mut len: i32) -> Vec<i32> {
+    let mut v = vec![];
+    for p in [16, 12, 8, 6, 4, 3, 2, 1] {
+        while len >= p {
+            v.push(p);
+            len -= p;
+        }
+    }
+    v
+}
+
+/// clip のノート列にする。小節線 `|` を入れ、小節をまたぐ音や半端な長さの音はタイで繋ぐ
+pub(crate) fn to_seq(pickup: i32, notes: &[Note], len: i32) -> NoteSeq {
+    let mut toks = vec![];
+    let mut t = -pickup;
+    let emit = |toks: &mut Vec<Token>, from: i32, to: i32, n: Option<&Note>| {
+        let mut s = from;
+        while s < to {
+            let bar_end = (s.div_euclid(BAR) + 1) * BAR;
+            let seg_end = to.min(bar_end);
+            for p in pieces(seg_end - s) {
+                if s % BAR == 0 && !toks.is_empty() {
+                    toks.push(Token::Bar);
+                }
+                let dur = p as f64 / 4.0;
+                toks.push(match n {
+                    Some(n) => Token::Note {
+                        pitches: vec![Pitch::Degree {
+                            deg: n.step.rem_euclid(7) + 1,
+                            acc: n.acc,
+                            oct: n.step.div_euclid(7),
+                        }],
+                        dur,
+                        // 16 分裏の短い音 (経過音など) だけ弱く
+                        vel: if n.start.rem_euclid(2) == 1 && n.len == 1 && n.role != Role::Pickup {
+                            Some(82)
+                        } else {
+                            None
+                        },
+                        tie: s + p < to,
+                    },
+                    None => Token::Rest { dur },
+                });
+                s += p;
+            }
+        }
+    };
+    for n in notes {
+        if n.start > t {
+            emit(&mut toks, t, n.start, None);
+        }
+        emit(&mut toks, n.start, n.end(), Some(n));
+        t = n.end();
+    }
+    if t < len {
+        emit(&mut toks, t, len, None);
+    }
+    NoteSeq(toks)
+}
+
+/// 移調で一致する clip を見つけるための形 (先頭音からの相対音高)
+pub(crate) type Shape = (i32, Vec<(i32, i32, i32, i32)>);
+
+/// 返り値: (pickup と (位置, 長さ, 先頭音からの段数, 臨時記号) の列, 先頭音の段数)
+pub(crate) fn shape(pickup: i32, notes: &[Note]) -> (Shape, i32) {
+    let s0 = notes.first().map_or(0, |n| n.step);
+    let v = notes
+        .iter()
+        .map(|n| (n.start, n.len, n.step - s0, n.acc))
+        .collect();
+    ((pickup, v), s0)
+}
