@@ -20,6 +20,7 @@ macro_rules! params {
     };
 }
 
+pub mod dj;
 pub mod fx;
 pub mod render;
 pub mod score;

@@ -1,17 +1,21 @@
 //! infinity-bgm CLI。サブコマンドは今後 generate / play / gui などを追加する前提。
 
+use infinity_bgm::dj::{self, Dj, Song, TransitionKind};
 use infinity_bgm::{Score, render};
 use std::io::Write;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
-  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]";
+  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
+  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("render") => cmd_render(&args[1..]),
+        Some("mix") => cmd_mix(&args[1..]),
         _ => Err(USAGE.to_string()),
     };
     match result {
@@ -81,6 +85,108 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
             s.bar,
             s.bars,
             s.start as f64 / r.meta.sample_rate as f64
+        );
+    }
+    Ok(())
+}
+
+fn load(path: &str) -> Result<Score, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    Score::from_yaml(&text).map_err(|e| format!("{path}: {e}"))
+}
+
+/// 2 曲をオフラインで繋いで WAV に書き出し、検証結果を表示する
+fn cmd_mix(args: &[String]) -> Result<(), String> {
+    let (mut files, mut output, mut kinds, mut excerpt, mut seed) = (vec![], None, vec![], None, 1);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
+        match a.as_str() {
+            "-o" | "--output" => output = Some(val()?),
+            "--transition" => {
+                let v = val()?;
+                kinds = match v.as_str() {
+                    "all" => TransitionKind::ALL.to_vec(),
+                    "auto" => vec![],
+                    _ => vec![
+                        TransitionKind::parse(&v).ok_or(format!("不明なトランジション '{v}'"))?,
+                    ],
+                }
+            }
+            "--excerpt" => excerpt = Some(val()?.parse::<f64>().map_err(|e| e.to_string())?),
+            "--seed" => seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
+            _ => files.push(a.clone()),
+        }
+    }
+    let ([fa, fb], Some(output)) = (&files[..], output) else {
+        return Err(USAGE.to_string());
+    };
+    let (sa, sb) = (load(fa)?, load(fb)?);
+    let a = Arc::new(Song::render(&sa).map_err(|e| format!("{fa}: {e}"))?);
+    let b = Arc::new(Song::render(&sb).map_err(|e| format!("{fb}: {e}"))?);
+    let src_click = dj::pcm_stats(&a.pcm).click.max(dj::pcm_stats(&b.pcm).click);
+    println!(
+        "A: {} ({:.1} 秒)  B: {} ({:.1} 秒)  元の曲のクリック指標 {src_click:.1}",
+        a.title,
+        a.secs(),
+        b.title,
+        b.secs()
+    );
+    let runs: Vec<Option<TransitionKind>> = if kinds.is_empty() {
+        vec![None]
+    } else {
+        kinds.into_iter().map(Some).collect()
+    };
+    let multi = runs.len() > 1;
+    for kind in runs {
+        let mut dj = Dj::new(seed);
+        dj.set_transition(kind);
+        dj.push(a.clone());
+        dj.push(b.clone());
+        // B のミックスアウト位置 (次の曲待ちのループが始まるところ) まで回す
+        let mut pcm = vec![];
+        let mut buf = [0f32; 512];
+        while dj.completed() == 0 || !dj.transition_info().is_some_and(|i| i.active) {
+            dj.process(&mut buf);
+            pcm.extend_from_slice(&buf);
+        }
+        let rec = dj.last_transition().unwrap();
+        let sr = infinity_bgm::SAMPLE_RATE as f64;
+        let (from, to) = match excerpt {
+            Some(s) => (
+                rec.start.saturating_sub((s * sr) as u64),
+                (rec.end + (s * sr) as u64).min(pcm.len() as u64 / 2),
+            ),
+            None => (0, pcm.len() as u64 / 2),
+        };
+        let out = &pcm[from as usize * 2..to as usize * 2];
+        let path = if multi {
+            output.replace(".wav", &format!("_{}.wav", rec.kind))
+        } else {
+            output.clone()
+        };
+        write_wav(&path, out, infinity_bgm::SAMPLE_RATE, 16).map_err(|e| format!("{path}: {e}"))?;
+        let st = dj::pcm_stats(out);
+        // クリックと無音はトランジションの前後 1 秒だけで見る
+        let near = dj::pcm_stats(
+            &pcm[rec.start.saturating_sub(48_000) as usize * 2
+                ..((rec.end + 48_000) as usize * 2).min(pcm.len())],
+        );
+        let al = dj::verify_alignment(&sa, &sb, rec.kind)?;
+        println!(
+            "{:<12} {:>6.1}〜{:>6.1} 秒 (B 入り {:>6.1}, {:.1}→{:.1} bpm)  peak {:.3}  NaN {}  最長無音 {:.2} 秒  クリック {:.1}  拍ずれ最大 {:.2} ms ({} 拍)  -> {path}",
+            rec.kind.name(),
+            (rec.start - from) as f64 / sr,
+            (rec.end - from) as f64 / sr,
+            (rec.enter - from) as f64 / sr,
+            rec.bpm.0,
+            rec.bpm.1,
+            st.peak,
+            st.non_finite,
+            near.longest_quiet,
+            near.click,
+            al.max_offset_ms,
+            al.checked,
         );
     }
     Ok(())
