@@ -1,0 +1,1097 @@
+//! 譜面データモデル。YAML (serde) で読み書きし、人がテキストエディタで編集できることを優先している。
+//!
+//! 記法の詳細は README.md を参照。ここでは型と、文字列記法 (ノート列・コード進行・エンベロープ等) の
+//! パーサ / フォーマッタ、および度数 → MIDI ノート変換の音楽理論テーブルを持つ。
+
+use crate::fx::FxSpec;
+use crate::synth::{DrumParams, SynthParams};
+use serde::de::{self, Deserializer, Visitor};
+use serde::{Deserialize, Serialize, Serializer};
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+
+// ---------------------------------------------------------------------------
+// 曲全体
+// ---------------------------------------------------------------------------
+
+/// 1 曲分の譜面。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Score {
+    pub title: String,
+    pub genre: Genre,
+    #[serde(default)]
+    pub seed: u64,
+    /// 曲の長さ (小節数)。レンダリング結果はちょうどこの長さになる。
+    pub bars: u32,
+    /// テンポ変化。先頭は必ず 1 小節目 1 拍目。
+    pub tempo: Vec<TempoChange>,
+    /// 拍子変化 (小節頭のみ)。省略時は 4/4。
+    #[serde(default = "default_meter")]
+    pub meter: Vec<MeterChange>,
+    /// キー / スケール (転調)。先頭は必ず 1 小節目 1 拍目。
+    pub key: Vec<KeyChange>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chords: Vec<ChordProg>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<Section>,
+    /// 名前付きの断片素材。トラックから名前で参照する。
+    #[serde(default)]
+    pub clips: BTreeMap<String, Clip>,
+    pub tracks: Vec<Track>,
+    #[serde(default)]
+    pub master: Master,
+}
+
+fn default_meter() -> Vec<MeterChange> {
+    vec![MeterChange { at: 1, sig: Meter { num: 4, den: 4 } }]
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Genre {
+    House,
+    Trance,
+    Edm,
+    #[serde(alias = "euro-beat")]
+    Eurobeat,
+    Chiptune,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TempoChange {
+    pub at: Pos,
+    pub bpm: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeterChange {
+    /// 小節番号 (拍子は小節頭でのみ変えられる)
+    pub at: u32,
+    pub sig: Meter,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyChange {
+    pub at: Pos,
+    pub root: Root,
+    pub scale: Scale,
+}
+
+/// コード進行。`at` 小節から `prog` の各小節を順に並べる。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChordProg {
+    pub at: u32,
+    pub prog: ChordBars,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Section {
+    pub kind: SectionKind,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// 開始小節
+    pub at: u32,
+    /// 長さ (小節数)
+    pub bars: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SectionKind {
+    Intro,
+    Verse,
+    Build,
+    Drop,
+    Break,
+    Outro,
+}
+
+// ---------------------------------------------------------------------------
+// clip とトラック
+// ---------------------------------------------------------------------------
+
+/// 断片素材。`notes` (ノート列) か `env` (オートメーション用エンベロープ) のどちらか一方を持つ。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clip {
+    /// アウフタクトの長さ (拍)。clip の先頭この拍数分は配置位置より前に鳴る。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pickup: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<NoteSeq>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<Envelope>,
+    /// env の補間カーブ
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub curve: Curve,
+}
+
+impl Clip {
+    /// clip 全体の長さ (拍、アウフタクト込み)
+    pub fn len(&self) -> f64 {
+        if let Some(n) = &self.notes {
+            n.len()
+        } else if let Some(e) = &self.env {
+            e.0.last().map_or(0.0, |p| p.0)
+        } else {
+            0.0
+        }
+    }
+    /// ループ周期 (拍) = 全体長 - アウフタクト
+    pub fn body_len(&self) -> f64 {
+        self.len() - self.pickup
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Curve {
+    #[default]
+    Lin,
+    Exp,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Track {
+    pub name: String,
+    pub inst: Instrument,
+    #[serde(default = "one")]
+    pub volume: f32,
+    /// -1 (左) .. 0 (中央) .. 1 (右)
+    #[serde(default)]
+    pub pan: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fx: Vec<FxSpec>,
+    #[serde(default)]
+    pub clips: Vec<Placement>,
+}
+
+fn one() -> f32 {
+    1.0
+}
+fn one_u32() -> u32 {
+    1
+}
+
+/// トラックの音源。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Instrument {
+    Synth(SynthParams),
+    Drum(DrumParams),
+}
+
+/// clip の配置。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    pub clip: String,
+    pub at: Pos,
+    #[serde(rename = "loop", default = "one_u32", skip_serializing_if = "is_one")]
+    pub loops: u32,
+    /// 度数での移調 (スケール内で何度ずらすか)
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub transpose: i32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub octave: i32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub follow: Follow,
+    /// env clip の場合のオートメーション先パラメータ名
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub param: Option<String>,
+}
+
+fn is_one(v: &u32) -> bool {
+    *v == 1
+}
+
+/// コード追従モード
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Follow {
+    /// 追従しない (キーの主音基準)
+    #[default]
+    None,
+    /// 度数をその時点のコードのルート基準に読み替える (スケール内移調)
+    Root,
+    /// 1/3/5/7 度をその時点のコード構成音に置き換える。2/4/6 度はルート基準のスケール音
+    Chord,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Master {
+    pub volume: f32,
+    /// リミッタの上限 (dBFS)
+    pub ceiling: f32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fx: Vec<FxSpec>,
+    /// env clip の配置のみ (param: volume / fx.* )
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<Placement>,
+}
+
+impl Default for Master {
+    fn default() -> Self {
+        Master { volume: 1.0, ceiling: -1.0, fx: vec![], clips: vec![] }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 読み書きと検証
+// ---------------------------------------------------------------------------
+
+impl Score {
+    /// YAML を読み、構造的な検証まで行う。エラーには行・列 (YAML 構文/型エラー) か
+    /// フィールドのパス (意味的エラー) が入る。
+    pub fn from_yaml(s: &str) -> Result<Score, String> {
+        let score: Score = serde_saphyr::from_str(s).map_err(|e| e.to_string())?;
+        score.validate()?;
+        Ok(score)
+    }
+
+    pub fn to_yaml(&self) -> Result<String, String> {
+        serde_saphyr::to_string(self).map_err(|e| e.to_string())
+    }
+
+    /// 参照切れ・範囲外などの検証。小節内の拍位置の検証はレンダラ構築時に行う。
+    pub fn validate(&self) -> Result<(), String> {
+        let bars = self.bars;
+        let pos_ok = |p: &Pos, path: &str| -> Result<(), String> {
+            if p.bar > bars + 1 || (p.bar == bars + 1 && p.beat != 1.0) {
+                return Err(format!("{path}: 位置 {p} が曲の長さ ({bars} 小節) を超えています"));
+            }
+            Ok(())
+        };
+        if bars == 0 {
+            return Err("bars: 1 以上を指定してください".into());
+        }
+        if self.tempo.first().map(|t| t.at) != Some(Pos::START) {
+            return Err("tempo: 先頭のテンポは at: 1 (1 小節目 1 拍目) で指定してください".into());
+        }
+        for (i, t) in self.tempo.iter().enumerate() {
+            pos_ok(&t.at, &format!("tempo[{i}]"))?;
+            if !(20.0..=400.0).contains(&t.bpm) {
+                return Err(format!("tempo[{i}]: bpm {} は範囲外です (20〜400)", t.bpm));
+            }
+            if i > 0 && t.at <= self.tempo[i - 1].at {
+                return Err(format!("tempo[{i}]: 位置は昇順に並べてください"));
+            }
+        }
+        if self.meter.first().map(|m| m.at) != Some(1) {
+            return Err("meter: 先頭の拍子は at: 1 で指定してください".into());
+        }
+        for (i, m) in self.meter.iter().enumerate() {
+            if m.at > bars || (i > 0 && m.at <= self.meter[i - 1].at) {
+                return Err(format!("meter[{i}]: 位置が範囲外か昇順でありません"));
+            }
+        }
+        if self.key.first().map(|k| k.at) != Some(Pos::START) {
+            return Err("key: 先頭のキーは at: 1 で指定してください".into());
+        }
+        for (i, k) in self.key.iter().enumerate() {
+            pos_ok(&k.at, &format!("key[{i}]"))?;
+            if i > 0 && k.at <= self.key[i - 1].at {
+                return Err(format!("key[{i}]: 位置は昇順に並べてください"));
+            }
+        }
+        for (i, c) in self.chords.iter().enumerate() {
+            if c.at == 0 || c.at + c.prog.0.len() as u32 - 1 > bars {
+                return Err(format!("chords[{i}]: 小節範囲 {}〜 が曲の長さを超えています", c.at));
+            }
+        }
+        for (i, s) in self.sections.iter().enumerate() {
+            if s.at == 0 || s.bars == 0 || s.at + s.bars - 1 > bars {
+                return Err(format!("sections[{i}]: 小節範囲が不正です"));
+            }
+        }
+        for (name, c) in &self.clips {
+            let path = format!("clips.{name}");
+            match (&c.notes, &c.env) {
+                (Some(_), None) | (None, Some(_)) => {}
+                _ => return Err(format!("{path}: notes と env のどちらか一方だけを指定してください")),
+            }
+            if c.pickup < 0.0 || c.pickup >= c.len() {
+                return Err(format!("{path}: pickup は 0 以上かつ clip の長さ未満にしてください"));
+            }
+            if c.curve == Curve::Exp && c.env.as_ref().is_some_and(|e| e.0.iter().any(|p| p.1 <= 0.0)) {
+                return Err(format!("{path}: curve: exp の値は正の数にしてください"));
+            }
+        }
+        let mut names = HashSet::new();
+        for (ti, t) in self.tracks.iter().enumerate() {
+            if !names.insert(t.name.as_str()) {
+                return Err(format!("tracks[{ti}]: トラック名 '{}' が重複しています", t.name));
+            }
+            self.check_placements(&t.clips, &format!("tracks[{ti}] ({})", t.name), false)?;
+        }
+        self.check_placements(&self.master.clips, "master", true)?;
+        Ok(())
+    }
+
+    fn check_placements(&self, ps: &[Placement], path: &str, env_only: bool) -> Result<(), String> {
+        for (i, p) in ps.iter().enumerate() {
+            let path = format!("{path}.clips[{i}]");
+            let Some(c) = self.clips.get(&p.clip) else {
+                return Err(format!("{path}: clip '{}' が clips に定義されていません", p.clip));
+            };
+            if p.at.bar > self.bars {
+                return Err(format!("{path}: 位置 {} が曲の長さを超えています", p.at));
+            }
+            if p.loops == 0 || (p.loops > 1 && c.body_len() <= 0.0) {
+                return Err(format!("{path}: loop は 1 以上 (かつ clip の長さが 0 でないこと)"));
+            }
+            match (c.env.is_some(), &p.param) {
+                (true, None) => return Err(format!("{path}: env clip には param を指定してください")),
+                (false, Some(_)) => return Err(format!("{path}: param は env clip にのみ指定できます")),
+                (false, None) if env_only => return Err(format!("{path}: master には env clip のみ配置できます")),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 位置
+// ---------------------------------------------------------------------------
+
+/// 小節・拍位置。bar も beat も 1 始まり。beat は 4 分音符単位で小数可 (例: 16:4.5)。
+/// YAML では整数 `17` (= 17 小節目頭) か文字列 `"16:4.5"` で書く。
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct Pos {
+    pub bar: u32,
+    pub beat: f64,
+}
+
+impl Pos {
+    pub const START: Pos = Pos { bar: 1, beat: 1.0 };
+
+    pub fn bar(bar: u32) -> Pos {
+        Pos { bar, beat: 1.0 }
+    }
+
+    pub fn parse(s: &str) -> Result<Pos, String> {
+        let (b, bt) = s.split_once(':').unwrap_or((s, "1"));
+        let bar: u32 = b.trim().parse().map_err(|_| format!("位置 '{s}': 小節番号が数値ではありません"))?;
+        let beat: f64 = bt.trim().parse().map_err(|_| format!("位置 '{s}': 拍が数値ではありません"))?;
+        if bar == 0 || !beat.is_finite() || beat < 1.0 {
+            return Err(format!("位置 '{s}': 小節・拍は 1 から数えます"));
+        }
+        Ok(Pos { bar, beat })
+    }
+}
+
+impl fmt::Display for Pos {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.beat == 1.0 { write!(f, "{}", self.bar) } else { write!(f, "{}:{}", self.bar, self.beat) }
+    }
+}
+
+impl Serialize for Pos {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if self.beat == 1.0 { s.serialize_u32(self.bar) } else { s.serialize_str(&self.to_string()) }
+    }
+}
+
+impl<'de> Deserialize<'de> for Pos {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Pos, D::Error> {
+        struct V;
+        impl Visitor<'_> for V {
+            type Value = Pos;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("小節番号 (例: 17) か \"小節:拍\" (例: \"16:4\")")
+            }
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Pos, E> {
+                Pos::parse(&v.to_string()).map_err(E::custom)
+            }
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Pos, E> {
+                Pos::parse(&v.to_string()).map_err(E::custom)
+            }
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Pos, E> {
+                Pos::parse(v).map_err(E::custom)
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// 文字列記法を持つ型の serde 実装 (Display で書き、FromStr 相当の parse で読む)
+macro_rules! string_serde {
+    ($t:ty) => {
+        impl Serialize for $t {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.collect_str(self)
+            }
+        }
+        impl<'de> Deserialize<'de> for $t {
+            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let s = String::deserialize(d)?;
+                <$t>::parse(&s).map_err(de::Error::custom)
+            }
+        }
+    };
+}
+
+// ---------------------------------------------------------------------------
+// 拍子・キー・スケール
+// ---------------------------------------------------------------------------
+
+/// 拍子 (例: "4/4", "7/8")
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Meter {
+    pub num: u32,
+    pub den: u32,
+}
+
+impl Meter {
+    pub fn parse(s: &str) -> Result<Meter, String> {
+        let err = || format!("拍子 '{s}': \"4/4\" のように書いてください (分母は 1,2,4,8,16)");
+        let (n, d) = s.split_once('/').ok_or_else(err)?;
+        let (num, den): (u32, u32) = (n.trim().parse().map_err(|_| err())?, d.trim().parse().map_err(|_| err())?);
+        if num == 0 || ![1, 2, 4, 8, 16].contains(&den) {
+            return Err(err());
+        }
+        Ok(Meter { num, den })
+    }
+    /// 1 小節の長さ (4 分音符単位の拍数)
+    pub fn beats(&self) -> f64 {
+        self.num as f64 * 4.0 / self.den as f64
+    }
+}
+
+impl fmt::Display for Meter {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}/{}", self.num, self.den)
+    }
+}
+string_serde!(Meter);
+
+/// 主音 (例: "A", "C#", "Bb3")。オクターブ省略時は 4 (C4 = MIDI 60)。
+/// 度数 1・オクターブ記号なしの音がこの高さになる。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Root {
+    pub name: String,
+    pub midi: i32,
+}
+
+impl Root {
+    pub fn parse(s: &str) -> Result<Root, String> {
+        let err = || format!("主音 '{s}': C, F#, Bb, A3 のように書いてください");
+        let mut cs = s.trim().chars().peekable();
+        let pc = match cs.next().ok_or_else(err)?.to_ascii_uppercase() {
+            'C' => 0,
+            'D' => 2,
+            'E' => 4,
+            'F' => 5,
+            'G' => 7,
+            'A' => 9,
+            'B' => 11,
+            _ => return Err(err()),
+        };
+        let acc = match cs.peek() {
+            Some('#') => 1,
+            Some('b') => -1,
+            _ => 0,
+        };
+        if acc != 0 {
+            cs.next();
+        }
+        let rest: String = cs.collect();
+        let oct: i32 = if rest.is_empty() { 4 } else { rest.parse().map_err(|_| err())? };
+        Ok(Root { name: s.trim().to_string(), midi: 12 * (oct + 1) + pc + acc })
+    }
+}
+
+impl fmt::Display for Root {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+string_serde!(Root);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scale {
+    Major,
+    Minor,
+    HarmonicMinor,
+    MelodicMinor,
+    Dorian,
+    Phrygian,
+    Lydian,
+    Mixolydian,
+    Locrian,
+    PentatonicMajor,
+    PentatonicMinor,
+    Blues,
+}
+
+impl Scale {
+    /// 主音からの半音数
+    pub fn intervals(self) -> &'static [i32] {
+        match self {
+            Scale::Major => &[0, 2, 4, 5, 7, 9, 11],
+            Scale::Minor => &[0, 2, 3, 5, 7, 8, 10],
+            Scale::HarmonicMinor => &[0, 2, 3, 5, 7, 8, 11],
+            Scale::MelodicMinor => &[0, 2, 3, 5, 7, 9, 11],
+            Scale::Dorian => &[0, 2, 3, 5, 7, 9, 10],
+            Scale::Phrygian => &[0, 1, 3, 5, 7, 8, 10],
+            Scale::Lydian => &[0, 2, 4, 6, 7, 9, 11],
+            Scale::Mixolydian => &[0, 2, 4, 5, 7, 9, 10],
+            Scale::Locrian => &[0, 1, 3, 5, 6, 8, 10],
+            Scale::PentatonicMajor => &[0, 2, 4, 7, 9],
+            Scale::PentatonicMinor => &[0, 3, 5, 7, 10],
+            Scale::Blues => &[0, 3, 5, 6, 7, 10],
+        }
+    }
+
+    /// 0 始まりのスケール段数 (負数・オクターブ超え可) → 主音からの半音数
+    pub fn semis(self, step: i32) -> i32 {
+        let iv = self.intervals();
+        let n = iv.len() as i32;
+        iv[step.rem_euclid(n) as usize] + 12 * step.div_euclid(n)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// コード
+// ---------------------------------------------------------------------------
+
+/// コード (例: "6", "-7", "5(dom7)", "4(sus2)")。
+/// 度数 1〜7 + 任意の臨時記号。品質省略時はスケール上のダイアトニック三和音。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chord {
+    pub acc: i32,
+    pub degree: i32,
+    pub quality: Option<Quality>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quality {
+    /// ダイアトニック 4 和音 ("7")
+    Seventh,
+    Maj,
+    Min,
+    Dim,
+    Aug,
+    Sus2,
+    Sus4,
+    Maj7,
+    Min7,
+    Dom7,
+    M7b5,
+    Dim7,
+    Add9,
+    Power,
+}
+
+const QUALITIES: &[(&str, Quality, &[i32])] = &[
+    ("7", Quality::Seventh, &[]),
+    ("maj", Quality::Maj, &[0, 4, 7]),
+    ("min", Quality::Min, &[0, 3, 7]),
+    ("dim", Quality::Dim, &[0, 3, 6]),
+    ("aug", Quality::Aug, &[0, 4, 8]),
+    ("sus2", Quality::Sus2, &[0, 2, 7]),
+    ("sus4", Quality::Sus4, &[0, 5, 7]),
+    ("maj7", Quality::Maj7, &[0, 4, 7, 11]),
+    ("min7", Quality::Min7, &[0, 3, 7, 10]),
+    ("dom7", Quality::Dom7, &[0, 4, 7, 10]),
+    ("m7b5", Quality::M7b5, &[0, 3, 6, 10]),
+    ("dim7", Quality::Dim7, &[0, 3, 6, 9]),
+    ("add9", Quality::Add9, &[0, 4, 7, 14]),
+    ("5", Quality::Power, &[0, 7]),
+];
+
+/// キーに対して解決済みのコード
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ResolvedChord {
+    /// ルートのスケール段数 (0 始まり)
+    pub root_step: i32,
+    pub acc: i32,
+    /// ルートからの半音数 (先頭 len 個が有効)
+    pub tones: [i32; 4],
+    pub len: usize,
+}
+
+impl Chord {
+    pub fn parse(s: &str) -> Result<Chord, String> {
+        let err = |m: &str| format!("コード '{s}': {m}");
+        let acc = count_acc(s);
+        let rest = &s[acc.unsigned_abs() as usize..];
+        let mut it = rest.char_indices();
+        let degree = match it.next() {
+            Some((_, c @ '1'..='7')) => c as i32 - '0' as i32,
+            _ => return Err(err("度数 1〜7 が必要です")),
+        };
+        let rest = &rest[1..];
+        let quality = if rest.is_empty() {
+            None
+        } else {
+            let q = rest.strip_prefix('(').and_then(|r| r.strip_suffix(')')).ok_or_else(|| err("品質は 5(dom7) のように括弧で書きます"))?;
+            let names: Vec<_> = QUALITIES.iter().map(|x| x.0).collect();
+            Some(QUALITIES.iter().find(|x| x.0 == q).ok_or_else(|| err(&format!("未知の品質 '{q}' (使えるもの: {})", names.join(", "))))?.1)
+        };
+        Ok(Chord { acc, degree, quality })
+    }
+
+    pub fn resolve(&self, scale: Scale) -> ResolvedChord {
+        let rs = self.degree - 1;
+        let mut tones = [0; 4];
+        let len;
+        match self.quality {
+            None | Some(Quality::Seventh) => {
+                len = if self.quality.is_some() { 4 } else { 3 };
+                for (i, t) in tones.iter_mut().enumerate().take(len) {
+                    *t = scale.semis(rs + 2 * i as i32) - scale.semis(rs);
+                }
+            }
+            Some(q) => {
+                let iv = QUALITIES.iter().find(|x| x.1 == q).unwrap().2;
+                len = iv.len();
+                tones[..len].copy_from_slice(iv);
+            }
+        }
+        ResolvedChord { root_step: rs, acc: self.acc, tones, len }
+    }
+}
+
+impl fmt::Display for Chord {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write_acc(f, self.acc)?;
+        write!(f, "{}", self.degree)?;
+        if let Some(q) = self.quality {
+            write!(f, "({})", QUALITIES.iter().find(|x| x.1 == q).unwrap().0)?;
+        }
+        Ok(())
+    }
+}
+
+/// 小節ごとのコード列 (例: "6 | 4 | 1 | 5 5(dom7)")。`|` で小節を区切り、
+/// 1 小節内の複数コードは小節を等分する。`%` は直前の小節の繰り返し。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChordBars(pub Vec<Vec<Chord>>);
+
+impl ChordBars {
+    pub fn parse(s: &str) -> Result<ChordBars, String> {
+        let mut bars: Vec<Vec<Chord>> = vec![];
+        for (i, bar) in s.split('|').enumerate() {
+            let toks: Vec<&str> = bar.split_whitespace().collect();
+            let chords = if toks == ["%"] {
+                bars.last().cloned().ok_or_else(|| "コード進行: 先頭の小節に % は使えません".to_string())?
+            } else {
+                toks.iter().map(|t| Chord::parse(t)).collect::<Result<Vec<_>, _>>().map_err(|e| format!("コード進行 {} 小節目: {e}", i + 1))?
+            };
+            if chords.is_empty() {
+                return Err(format!("コード進行 {} 小節目が空です", i + 1));
+            }
+            bars.push(chords);
+        }
+        Ok(ChordBars(bars))
+    }
+}
+
+impl fmt::Display for ChordBars {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        for (i, bar) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(" | ")?;
+            }
+            for (j, c) in bar.iter().enumerate() {
+                if j > 0 {
+                    f.write_str(" ")?;
+                }
+                write!(f, "{c}")?;
+            }
+        }
+        Ok(())
+    }
+}
+string_serde!(ChordBars);
+
+// ---------------------------------------------------------------------------
+// ノート記法
+// ---------------------------------------------------------------------------
+
+/// ノート列。1 トークン = 1 ノート / 休符 / 小節線。README の「ノート記法」参照。
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoteSeq(pub Vec<Token>);
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Token {
+    Note { pitches: Vec<Pitch>, dur: f64, vel: Option<u8>, tie: bool },
+    Rest { dur: f64 },
+    /// 小節線 `|` (可読性のためだけのもので演奏には影響しない)
+    Bar,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pitch {
+    /// スケール度数 (1 始まり、8 以上も可)、臨時記号 (半音)、オクターブ
+    Degree { deg: i32, acc: i32, oct: i32 },
+    /// 音階を持たない打撃 (`x`)
+    Hit,
+}
+
+pub const DEFAULT_VEL: u8 = 100;
+
+impl NoteSeq {
+    /// 長さ (拍)
+    pub fn len(&self) -> f64 {
+        self.0
+            .iter()
+            .map(|t| match t {
+                Token::Note { dur, .. } | Token::Rest { dur } => *dur,
+                Token::Bar => 0.0,
+            })
+            .sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0.0
+    }
+
+    pub fn parse(s: &str) -> Result<NoteSeq, String> {
+        let mut toks = vec![];
+        let mut dur = 1.0; // 音長は省略時に直前の値を引き継ぐ (初期値は 4 分音符)
+        let mut chars = s.char_indices().peekable();
+        while let Some(&(start, c)) = chars.peek() {
+            if c.is_whitespace() {
+                chars.next();
+                continue;
+            }
+            // トークンの切り出し ([...] の中の空白はトークンを区切らない)
+            let mut end = start;
+            let mut depth = 0;
+            while let Some(&(i, c)) = chars.peek() {
+                if c.is_whitespace() && depth == 0 {
+                    break;
+                }
+                match c {
+                    '[' => depth += 1,
+                    ']' => depth -= 1,
+                    _ => {}
+                }
+                end = i + c.len_utf8();
+                chars.next();
+            }
+            let text = &s[start..end];
+            let col = s[..start].chars().count() + 1;
+            let tok = parse_token(text, &mut dur).map_err(|e| format!("ノート列 {col} 文字目 '{text}': {e}"))?;
+            toks.push(tok);
+        }
+        Ok(NoteSeq(toks))
+    }
+}
+
+fn parse_token(t: &str, dur: &mut f64) -> Result<Token, String> {
+    if t == "|" {
+        return Ok(Token::Bar);
+    }
+    // ピッチ部と修飾部 (:音長 @ベロシティ ~タイ) に分ける
+    let (head, mut rest) = if t.starts_with('[') {
+        let close = t.find(']').ok_or("']' がありません")?;
+        (&t[..=close], &t[close + 1..])
+    } else {
+        let i = t.find([':', '@', '~']).unwrap_or(t.len());
+        (&t[..i], &t[i..])
+    };
+    if let Some(r) = rest.strip_prefix(':') {
+        let i = r.find(['@', '~']).unwrap_or(r.len());
+        *dur = parse_dur(&r[..i])?;
+        rest = &r[i..];
+    }
+    let mut vel = None;
+    if let Some(r) = rest.strip_prefix('@') {
+        let i = r.find('~').unwrap_or(r.len());
+        let v: u8 = r[..i].parse().map_err(|_| "ベロシティは @0〜@127")?;
+        if v > 127 {
+            return Err("ベロシティは @0〜@127".into());
+        }
+        vel = Some(v);
+        rest = &r[i..];
+    }
+    let tie = rest == "~";
+    if !tie && !rest.is_empty() {
+        return Err(format!("解釈できない部分 '{rest}'"));
+    }
+    if head == "r" || head == "." {
+        if vel.is_some() || tie {
+            return Err("休符にベロシティ・タイは付けられません".into());
+        }
+        return Ok(Token::Rest { dur: *dur });
+    }
+    let pitches = if let Some(inner) = head.strip_prefix('[') {
+        let inner = inner.strip_suffix(']').ok_or("']' がありません")?;
+        inner.split_whitespace().map(parse_pitch).collect::<Result<Vec<_>, _>>()?
+    } else {
+        vec![parse_pitch(head)?]
+    };
+    if pitches.is_empty() {
+        return Err("[] の中に音がありません".into());
+    }
+    Ok(Token::Note { pitches, dur: *dur, vel, tie })
+}
+
+fn count_acc(s: &str) -> i32 {
+    let up = s.chars().take_while(|&c| c == '+').count() as i32;
+    let down = s.chars().take_while(|&c| c == '-').count() as i32;
+    up - down
+}
+
+fn write_acc(f: &mut fmt::Formatter, acc: i32) -> fmt::Result {
+    let c = if acc > 0 { "+" } else { "-" };
+    f.write_str(&c.repeat(acc.unsigned_abs() as usize))
+}
+
+fn parse_pitch(s: &str) -> Result<Pitch, String> {
+    if s == "x" {
+        return Ok(Pitch::Hit);
+    }
+    let acc = count_acc(s);
+    let s2 = &s[acc.unsigned_abs() as usize..];
+    let nd = s2.chars().take_while(|c| c.is_ascii_digit()).count();
+    let deg: i32 = s2[..nd].parse().map_err(|_| format!("音高 '{s}': 度数 (1 以上の数字) か x が必要です"))?;
+    if deg < 1 {
+        return Err(format!("音高 '{s}': 度数は 1 から"));
+    }
+    let mut oct = 0;
+    for c in s2[nd..].chars() {
+        match c {
+            '\'' => oct += 1,
+            ',' => oct -= 1,
+            _ => return Err(format!("音高 '{s}': 解釈できない文字 '{c}'")),
+        }
+    }
+    Ok(Pitch::Degree { deg, acc, oct })
+}
+
+const NOTE_VALUES: [u32; 7] = [1, 2, 4, 8, 16, 32, 64];
+
+/// 音長: "4" (4 分) "8." (付点 8 分) "16t" (3 連 16 分) "3b" (3 拍) → 拍数
+fn parse_dur(s: &str) -> Result<f64, String> {
+    let err = || format!("音長 '{s}': 1,2,4,8,16,32,64 (+付点 . / 3 連 t) か 拍数+b (例: 3b)");
+    if let Some(b) = s.strip_suffix('b') {
+        let v: f64 = b.parse().map_err(|_| err())?;
+        return if v > 0.0 && v.is_finite() { Ok(v) } else { Err(err()) };
+    }
+    let nd = s.chars().take_while(|c| c.is_ascii_digit()).count();
+    let v: u32 = s[..nd].parse().map_err(|_| err())?;
+    if !NOTE_VALUES.contains(&v) {
+        return Err(err());
+    }
+    let rest = &s[nd..];
+    let dots = rest.chars().take_while(|&c| c == '.').count();
+    let trip = match &rest[dots..] {
+        "" => false,
+        "t" => true,
+        _ => return Err(err()),
+    };
+    Ok(note_value_beats(v, dots, trip))
+}
+
+fn note_value_beats(v: u32, dots: usize, trip: bool) -> f64 {
+    let b = 4.0 / v as f64 * (2.0 - 0.5f64.powi(dots as i32));
+    if trip { b * 2.0 / 3.0 } else { b }
+}
+
+fn fmt_dur(beats: f64) -> String {
+    for v in NOTE_VALUES {
+        for dots in 0..=2 {
+            for trip in [false, true] {
+                if (note_value_beats(v, dots, trip) - beats).abs() < 1e-9 {
+                    return format!("{v}{}{}", ".".repeat(dots), if trip { "t" } else { "" });
+                }
+            }
+        }
+    }
+    format!("{beats}b")
+}
+
+impl fmt::Display for Pitch {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match *self {
+            Pitch::Hit => f.write_str("x"),
+            Pitch::Degree { deg, acc, oct } => {
+                write_acc(f, acc)?;
+                write!(f, "{deg}")?;
+                let c = if oct > 0 { "'" } else { "," };
+                f.write_str(&c.repeat(oct.unsigned_abs() as usize))
+            }
+        }
+    }
+}
+
+impl fmt::Display for NoteSeq {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let mut cur = 1.0;
+        for (i, t) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(" ")?;
+            }
+            let d = match t {
+                Token::Bar => {
+                    f.write_str("|")?;
+                    continue;
+                }
+                Token::Rest { dur } => {
+                    f.write_str(".")?;
+                    *dur
+                }
+                Token::Note { pitches, dur, .. } => {
+                    if pitches.len() == 1 {
+                        write!(f, "{}", pitches[0])?;
+                    } else {
+                        let ps: Vec<String> = pitches.iter().map(|p| p.to_string()).collect();
+                        write!(f, "[{}]", ps.join(" "))?;
+                    }
+                    *dur
+                }
+            };
+            if d != cur {
+                write!(f, ":{}", fmt_dur(d))?;
+                cur = d;
+            }
+            if let Token::Note { vel, tie, .. } = t {
+                if let Some(v) = vel {
+                    write!(f, "@{v}")?;
+                }
+                if *tie {
+                    f.write_str("~")?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+string_serde!(NoteSeq);
+
+/// オートメーション用エンベロープ: "拍=値" の並び (例: "0=200 8=8000")。
+/// 拍は clip 先頭からの位置 (昇順、同じ拍を 2 つ書くと段差)。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Envelope(pub Vec<(f64, f32)>);
+
+impl Envelope {
+    pub fn parse(s: &str) -> Result<Envelope, String> {
+        let mut pts: Vec<(f64, f32)> = vec![];
+        for t in s.split_whitespace() {
+            let err = || format!("エンベロープ '{t}': 拍=値 (例: 4=0.5) で書いてください");
+            let (b, v) = t.split_once('=').ok_or_else(err)?;
+            let (b, v): (f64, f32) = (b.parse().map_err(|_| err())?, v.parse().map_err(|_| err())?);
+            if !b.is_finite() || b < 0.0 || !v.is_finite() || pts.last().is_some_and(|p| p.0 > b) {
+                return Err(format!("エンベロープ '{t}': 拍は 0 以上の昇順にしてください"));
+            }
+            pts.push((b, v));
+        }
+        if pts.is_empty() {
+            return Err("エンベロープが空です".into());
+        }
+        Ok(Envelope(pts))
+    }
+}
+
+impl fmt::Display for Envelope {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let s: Vec<String> = self.0.iter().map(|(b, v)| format!("{b}={v}")).collect();
+        f.write_str(&s.join(" "))
+    }
+}
+string_serde!(Envelope);
+
+// ---------------------------------------------------------------------------
+// 度数 → 音高
+// ---------------------------------------------------------------------------
+
+/// 配置側の音高トランスフォーム
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Transform {
+    pub transpose: i32,
+    pub octave: i32,
+    pub follow: Follow,
+}
+
+/// 度数表記の音を MIDI ノート番号にする。`chord` は follow が none 以外のときに使う
+/// (コードが無ければ主音上のコード扱い)。
+pub fn degree_to_midi(p: Pitch, root: i32, scale: Scale, chord: Option<&ResolvedChord>, tf: Transform) -> i32 {
+    let Pitch::Degree { deg, acc, oct } = p else { return 60 };
+    let step = deg - 1 + tf.transpose;
+    let base = match (tf.follow, chord) {
+        (Follow::None, _) | (_, None) => root + scale.semis(step),
+        (Follow::Root, Some(c)) => root + scale.semis(c.root_step + step) + c.acc,
+        (Follow::Chord, Some(c)) => {
+            let (idx, o) = (step.rem_euclid(7), step.div_euclid(7));
+            let croot = root + scale.semis(c.root_step) + c.acc;
+            if idx % 2 == 0 && ((idx / 2) as usize) < c.len {
+                croot + c.tones[(idx / 2) as usize] + 12 * o
+            } else if idx == 6 {
+                croot + 12 * (o + 1) // 7 度を持たないコードではルートのオクターブ上
+            } else {
+                root + scale.semis(c.root_step + idx) + c.acc + 12 * o
+            }
+        }
+    };
+    base + acc + 12 * (oct + tf.octave)
+}
+
+pub fn midi_to_hz(m: f32) -> f32 {
+    440.0 * ((m - 69.0) / 12.0).exp2()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notation_roundtrip() {
+        let src = "1:8 3 5' +4,@90~ 4 | [1 3 5]:2. . x:16t -7:3b r:4";
+        let seq = NoteSeq::parse(src).unwrap();
+        assert_eq!(seq.0.len(), 11);
+        assert_eq!(seq.0[3], Token::Note { pitches: vec![Pitch::Degree { deg: 4, acc: 1, oct: -1 }], dur: 0.5, vel: Some(90), tie: true });
+        assert_eq!(seq.0[6], Token::Note { pitches: vec![Pitch::Degree { deg: 1, acc: 0, oct: 0 }, Pitch::Degree { deg: 3, acc: 0, oct: 0 }, Pitch::Degree { deg: 5, acc: 0, oct: 0 }], dur: 3.0, vel: None, tie: false });
+        assert_eq!(seq.0[7], Token::Rest { dur: 3.0 });
+        assert!((seq.len() - (0.5 * 5.0 + 3.0 + 3.0 + 1.0 / 6.0 + 3.0 + 1.0)).abs() < 1e-9);
+        let again = NoteSeq::parse(&seq.to_string()).unwrap();
+        assert_eq!(seq, again);
+        assert!(NoteSeq::parse("1 2 q").unwrap_err().contains("5 文字目"));
+        assert!(NoteSeq::parse("1:3").is_err());
+        assert_eq!(ChordBars::parse("6 | % | -7 5(dom7)").unwrap().to_string(), "6 | 6 | -7 5(dom7)");
+    }
+
+    #[test]
+    fn degree_to_pitch() {
+        let a = Root::parse("A").unwrap().midi; // A4 = 69
+        assert_eq!(a, 69);
+        assert_eq!(Root::parse("Bb3").unwrap().midi, 58);
+        let n = |s: &str| NoteSeq::parse(s).unwrap().0.into_iter().map(|t| match t { Token::Note { pitches, .. } => pitches[0], _ => unreachable!() }).collect::<Vec<_>>();
+        let tf = Transform::default();
+        // A マイナー: 1=A4, 3=C5, 7=G5, +7=G#5, 8=A5, 5,=E4
+        let m: Vec<i32> = n("1 3 7 +7 8 5,").into_iter().map(|p| degree_to_midi(p, a, Scale::Minor, None, tf)).collect();
+        assert_eq!(m, [69, 72, 79, 80, 81, 64]);
+        // 転調: B マイナーへ (同じ度数が全音上がる)
+        let b = Root::parse("B").unwrap().midi;
+        assert_eq!(degree_to_midi(n("3")[0], b, Scale::Minor, None, tf), 74);
+        // コード追従: A マイナーの 6 (F メジャー) 上で 1 3 5 7 → F A C F(上)
+        let c = Chord::parse("6").unwrap().resolve(Scale::Minor);
+        let tf = Transform { follow: Follow::Chord, ..tf };
+        let m: Vec<i32> = n("1 3 5 7").into_iter().map(|p| degree_to_midi(p, a, Scale::Minor, Some(&c), tf)).collect();
+        assert_eq!(m, [77, 81, 84, 89]);
+        // 和声的なドミナント: 5(maj) の 3 度は G#
+        let c = Chord::parse("5(maj)").unwrap().resolve(Scale::Minor);
+        assert_eq!(degree_to_midi(n("3")[0], a, Scale::Minor, Some(&c), tf), 80);
+        assert!((midi_to_hz(69.0) - 440.0).abs() < 1e-3);
+    }
+}
