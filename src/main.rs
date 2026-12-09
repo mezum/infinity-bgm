@@ -1,6 +1,7 @@
 //! infinity-bgm CLI。サブコマンドは今後 generate / play / gui などを追加する前提。
 
 use infinity_bgm::dj::{self, Dj, Song, TransitionKind};
+use infinity_bgm::engine::{self, Config, Engine, Status, Supplier};
 use infinity_bgm::{Score, render};
 use std::io::Write;
 use std::process::ExitCode;
@@ -9,13 +10,18 @@ use std::time::Instant;
 
 const USAGE: &str = "使い方:
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
-  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N]";
+  infinity-bgm play <score.yaml>... [--device 名|null] [--list-devices] [--transition 種類|auto]
+                    [--save-dir DIR] [--volume 0〜1] [--stop-after トランジション数] [--seed N]
+  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N]
+
+トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("render") => cmd_render(&args[1..]),
         Some("mix") => cmd_mix(&args[1..]),
+        Some("play") => cmd_play(&args[1..]),
         _ => Err(USAGE.to_string()),
     };
     match result {
@@ -93,6 +99,136 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
 fn load(path: &str) -> Result<Score, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     Score::from_yaml(&text).map_err(|e| format!("{path}: {e}"))
+}
+
+/// ヘッドレスの無限再生。引数の譜面を巡回して供給する
+fn cmd_play(args: &[String]) -> Result<(), String> {
+    let (mut files, mut cfg, mut stop_after) = (vec![], Config::default(), None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
+        match a.as_str() {
+            "--list-devices" => {
+                for d in engine::list_devices()? {
+                    println!("{d}");
+                }
+                return Ok(());
+            }
+            "--device" => cfg.device = Some(val()?),
+            "--transition" => {
+                let v = val()?;
+                cfg.transition = match v.as_str() {
+                    "auto" => None,
+                    _ => Some(
+                        TransitionKind::parse(&v).ok_or(format!("不明なトランジション '{v}'"))?,
+                    ),
+                }
+            }
+            "--save-dir" => cfg.save_dir = Some(val()?.into()),
+            "--volume" => cfg.volume = val()?.parse().map_err(|e| format!("--volume: {e}"))?,
+            "--stop-after" => {
+                stop_after = Some(
+                    val()?
+                        .parse::<u64>()
+                        .map_err(|e| format!("--stop-after: {e}"))?,
+                )
+            }
+            "--seed" => cfg.seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
+            _ => files.push(a.clone()),
+        }
+    }
+    if files.is_empty() {
+        return Err(format!("譜面ファイルを 1 つ以上指定してください\n{USAGE}"));
+    }
+    for f in &files {
+        load(f)?;
+    }
+    let save_dir = cfg
+        .save_dir
+        .clone()
+        .unwrap_or_else(engine::default_save_dir);
+    let mut i = 0;
+    let supplier: Supplier = Box::new(move |_| {
+        let f = &files[i % files.len()];
+        i += 1;
+        load(f)
+    });
+    let engine = Engine::start(cfg, supplier)?;
+    let st = engine.status();
+    println!(
+        "再生開始: {} ({} Hz)  譜面の保存先: {}  Ctrl+C で終了",
+        st.device,
+        st.sample_rate,
+        save_dir.display()
+    );
+    let t0 = Instant::now();
+    let mut last_log = Instant::now();
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let st = engine.status();
+        let done = stop_after.is_some_and(|n| st.transitions >= n);
+        if last_log.elapsed().as_secs_f64() >= 2.0 || done {
+            last_log = Instant::now();
+            println!(
+                "[{:>7.1}s] {}",
+                t0.elapsed().as_secs_f64(),
+                status_line(&st)
+            );
+        }
+        if done {
+            break;
+        }
+    }
+    engine.shutdown();
+    Ok(())
+}
+
+/// 状態の 1 行表示
+fn status_line(s: &Status) -> String {
+    let db = |x: f32| 20.0 * (x + 1e-9).log10();
+    let mmss = |t: f64| format!("{}:{:02}", t as u64 / 60, t as u64 % 60);
+    let mut line = match &s.current {
+        Some(c) => format!(
+            "{} {}/{} {} 小節{} {:.0}bpm {}",
+            c.title,
+            mmss(c.position),
+            mmss(c.length),
+            c.section.as_deref().unwrap_or("-"),
+            c.bar,
+            c.bpm,
+            c.key
+        ),
+        None => "(準備中)".into(),
+    };
+    if let Some(n) = &s.next {
+        line += &format!(" | 次: {}", n.title);
+    }
+    if let Some((t, p)) = &s.rendering {
+        line += &format!(" | レンダリング {t} {:.0}%", p * 100.0);
+    }
+    if let Some(t) = &s.transition {
+        line += &match (t.active, t.waiting) {
+            (true, true) => format!(" | {} (次の曲待ち)", t.kind),
+            (true, false) => format!(" | {} {:.0}%", t.kind, t.progress * 100.0),
+            _ => format!(" | {} まで {:.1}s", t.kind, t.starts_in),
+        };
+    }
+    line += &format!(
+        " | peak {:.1}/{:.1} rms {:.1}/{:.1} dB | 完了 {} | underrun {} xrun {} | cpu render {:.1}% mix {:.1}%",
+        db(s.peak[0]),
+        db(s.peak[1]),
+        db(s.rms[0]),
+        db(s.rms[1]),
+        s.transitions,
+        s.underruns,
+        s.xruns,
+        s.render_cpu * 100.0,
+        s.mixer_cpu * 100.0
+    );
+    if let Some(e) = &s.error {
+        line += &format!(" | エラー: {e}");
+    }
+    line
 }
 
 /// 2 曲をオフラインで繋いで WAV に書き出し、検証結果を表示する

@@ -1204,7 +1204,9 @@ pub fn onsets(pcm: &[f32]) -> Vec<u64> {
     let decay = (-1.0 / (0.03 * SR as f32)).exp();
     let mut env = 0f32;
     let envs: Vec<f32> = pcm
-        .as_chunks::<2>().0.iter()
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|f| {
             env = (f[0].abs().max(f[1].abs())).max(env * decay);
             env
@@ -1473,6 +1475,36 @@ mod tests {
         }
         assert_eq!(dj.completed(), 1);
         assert!(Arc::ptr_eq(dj.now_playing().unwrap().0, b));
+    }
+
+    /// 長時間の安定性: 2 曲を巡回させてランダムな種類で 60 回繋ぐ (各曲はミックスアウトの少し前から再生)。
+    /// `cargo test --release -- --ignored soak` で実行する
+    #[test]
+    #[ignore]
+    fn soak() {
+        let (a, b) = songs();
+        let mut dj = Dj::new(11);
+        dj.push(a.clone());
+        let mut buf = vec![0f32; 4096];
+        let mut seen = std::collections::HashSet::new();
+        while dj.completed() < 60 {
+            if dj.needs_next() {
+                let n = if dj.completed() % 2 == 0 { b } else { a };
+                let (cur, _) = dj.now_playing().unwrap();
+                let cur = cur.clone();
+                dj.seek(cur.meta.bars[cur.mix_out_bar().saturating_sub(10)] as f64);
+                dj.push(n.clone());
+            }
+            dj.process(&mut buf);
+            let s = pcm_stats(&buf);
+            assert!(s.non_finite == 0 && s.peak <= CEILING, "{s:?}");
+            if let Some(t) = dj.transition_info() {
+                assert!(!t.waiting, "次の曲を渡しているのにループで待っている");
+                seen.insert(t.kind);
+            }
+        }
+        eprintln!("{} 回、{} 種類: {seen:?}", dj.completed(), seen.len());
+        assert!(seen.len() >= 6);
     }
 
     #[test]

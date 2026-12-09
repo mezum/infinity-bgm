@@ -3,6 +3,8 @@
 //! - `score`: 譜面データ (YAML)
 //! - `synth` / `fx`: 音源とエフェクト (プロパティは譜面から指定)
 //! - `render`: 譜面 → 48 kHz ステレオ PCM + DJ 用メタデータ
+//! - `dj`: DJ ミキサー (2 曲をビートマッチして繋ぐ。cpal に依存しない決定的な処理)
+//! - `engine`: 再生エンジン (ワーカー / ミキサー / cpal 出力のスレッド構成と GUI 向け API)
 
 /// f32 フィールドを名前でオートメーションできるようにする `set(name, value) -> bool` を生やす
 macro_rules! params {
@@ -21,6 +23,7 @@ macro_rules! params {
 }
 
 pub mod dj;
+pub mod engine;
 pub mod fx;
 pub mod render;
 pub mod score;
