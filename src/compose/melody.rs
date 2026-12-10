@@ -10,7 +10,7 @@
 //! 4. フレーズ: モチーフを反復・変形 (シーケンス、末尾変化、リズム保持で音高変更、反行、対照) して並べ、
 //!    問い (半終止) と答え (主音で終止)、跳躍後の反行、音階の連続の切断、最高音の位置、同音連打の上限を整える。
 //!    末尾変化・対照 (答え) は原型と違う音型にする
-//! 5. アウフタクト: フレーズ頭の前に 2〜4 音の音型を置き、頭の音へ 2 度で入る
+//! 5. アウフタクト: セクションの入り (と時々 8 小節フレーズの頭) の前に 1〜5 音の音型を置き、小節の 1 拍目の頭の音へ入る
 //!
 //! 音型の比率などの根拠は docs/melody.md。
 //!
@@ -140,14 +140,15 @@ pub(crate) struct Style {
     pub mutate: f64,
     /// モチーフの長さ (小節)
     pub bars: i32,
-    /// フレーズ (主題) にアウフタクトを付ける確率と、その 1 音の基本の長さ (16 分単位)
+    /// 主要な入り (サビ・ドロップ・主題の頭) にアウフタクトを付ける確率と、その 1 音の基本の長さ (16 分単位)。
+    /// 副次的な入り (ヴァース・ブレイク・リフ・A/B メロ) はこの 6 割
     pub pickup: f64,
     pub pickup_unit: i32,
     /// アウフタクト全体の長さ (16 分単位) の重み。8 分 1 つ〜1 拍半を中心に、時々 2〜3 拍
     pub pickup_lens: &'static [(i32, f64)],
-    /// アウフタクトを付ける頭の選び方の重み: [フレーズ頭だけ (初回のみ), 4 小節ごと (問いと答えの頭),
-    /// モチーフの頭すべて (アウフタクトもモチーフの一部として反復)]
-    pub pickup_modes: [f64; 3],
+    /// セクション頭に加えて、8 小節フレーズの頭 (16 小節の主題の 9 小節目) にも付ける確率。
+    /// 4 小節ごと・モチーフごとには付けない (使いすぎると特別な瞬間にならない)
+    pub pickup_mid: f64,
     pub contours: &'static [Contour],
     /// 最高音を置く位置 (フレーズ内の割合)
     pub climax: (f64, f64),
@@ -195,10 +196,10 @@ pub(crate) static TRANCE: Style = Style {
     max_run: 3,
     mutate: 0.5,
     bars: 2,
-    pickup: 0.85,
+    pickup: 0.75,
     pickup_unit: 1,
     pickup_lens: &[(2, 0.3), (4, 0.35), (6, 0.2), (8, 0.1), (12, 0.05)],
-    pickup_modes: [0.2, 0.45, 0.35],
+    pickup_mid: 0.5,
     contours: &[Contour::Arch, Contour::Arch, Contour::Rise, Contour::Wave],
     climax: (0.5, 0.85),
     forms: &[&[Same, Seq, Same, Contrast], &[Same, Tail, Same, Tail]],
@@ -233,10 +234,10 @@ pub(crate) static HOUSE: Style = Style {
     max_run: 2,
     mutate: 0.6,
     bars: 2,
-    pickup: 0.75,
+    pickup: 0.8,
     pickup_unit: 2,
     pickup_lens: &[(2, 0.35), (4, 0.3), (6, 0.2), (8, 0.15)],
-    pickup_modes: [0.2, 0.45, 0.35],
+    pickup_mid: 0.4,
     contours: &[Contour::Wave, Contour::Wave, Contour::Arch],
     climax: (0.5, 0.85),
     forms: &[&[Same, Same, Same, Tail], &[Same, Tail, Same, Keep]],
@@ -270,10 +271,10 @@ pub(crate) static EDM: Style = Style {
     max_run: 3,
     mutate: 0.4,
     bars: 1,
-    pickup: 0.75,
+    pickup: 0.8,
     pickup_unit: 1,
     pickup_lens: &[(2, 0.4), (3, 0.15), (4, 0.3), (6, 0.15)],
-    pickup_modes: [0.15, 0.5, 0.35],
+    pickup_mid: 0.4,
     contours: &[Contour::Wave, Contour::Arch, Contour::Descend],
     climax: (0.5, 0.85),
     forms: &[
@@ -310,7 +311,7 @@ pub(crate) static EURO_RIFF: Style = Style {
     pickup: 0.5,
     pickup_unit: 1,
     pickup_lens: &[(2, 0.5), (4, 0.5)],
-    pickup_modes: [0.5, 0.5, 0.0],
+    pickup_mid: 0.0,
     contours: &[Contour::Rise, Contour::Arch, Contour::Wave],
     climax: (0.4, 0.6),
     forms: &[&[Same, Seq, Same, Tail, Same, Seq, Same, Contrast]],
@@ -342,10 +343,10 @@ pub(crate) static EURO_SABI: Style = Style {
     max_run: 2,
     mutate: 0.35,
     bars: 2,
-    pickup: 0.95,
+    pickup: 0.85,
     pickup_unit: 2,
     pickup_lens: &[(4, 0.3), (6, 0.35), (8, 0.2), (12, 0.15)],
-    pickup_modes: [0.25, 0.45, 0.3],
+    pickup_mid: 0.5,
     contours: &[Contour::Arch],
     climax: (0.7, 0.9),
     forms: &[&[Same, Tail, Same, Tail], &[Same, Seq, Same, Tail]],
@@ -374,7 +375,7 @@ pub(crate) static EURO_A: Style = Style {
     pickup: 0.7,
     pickup_unit: 2,
     pickup_lens: &[(2, 0.3), (4, 0.4), (6, 0.3)],
-    pickup_modes: [0.2, 0.4, 0.4],
+    pickup_mid: 0.0,
     contours: &[Contour::Wave, Contour::Descend],
     climax: (0.2, 0.9),
     forms: &[&[Same, Seq, Same, Tail]],
@@ -399,7 +400,7 @@ pub(crate) static EURO_B: Style = Style {
     pickup: 0.8,
     pickup_unit: 2,
     pickup_lens: &[(4, 0.4), (6, 0.4), (8, 0.2)],
-    pickup_modes: [0.15, 0.5, 0.35],
+    pickup_mid: 0.0,
     contours: &[Contour::Rise],
     climax: (0.7, 0.95),
     forms: &[&[Same, Up(1), Up(2), Tail]],
@@ -436,7 +437,7 @@ pub(crate) static CHIP: Style = Style {
     pickup: 0.75,
     pickup_unit: 1,
     pickup_lens: &[(2, 0.3), (3, 0.1), (4, 0.35), (6, 0.15), (8, 0.1)],
-    pickup_modes: [0.2, 0.45, 0.35],
+    pickup_mid: 0.4,
     contours: &[Contour::Arch, Contour::Wave],
     climax: (0.55, 0.8),
     forms: &[
@@ -1429,14 +1430,14 @@ pub(crate) enum PickKind {
     Turn,
 }
 
-/// フレーズ 1 つ分のアウフタクトの型。モチーフの反復でも同じ型 (長さ・リズム・音の選び方) を使う
+/// フレーズ 1 つ分のアウフタクトの型。8 小節目の頭でも同じ型 (長さ・リズム・音の選び方) を使う
 #[derive(Clone, Debug)]
 pub(crate) struct PickupPlan {
     /// 音価の列 (16 分単位、合計がアウフタクトの長さ)
     pub rhythm: Vec<i32>,
     pub kind: PickKind,
-    /// 0 = フレーズ頭だけ、1 = 4 小節ごと、2 = モチーフの頭すべて
-    pub mode: usize,
+    /// セクション頭に加えて 8 小節ごとの頭にも付けるか
+    pub mid: bool,
 }
 
 /// 長さ L (16 分単位) のアウフタクトのリズム候補。pickup_unit = 2 (8 分基調) なら 16 分を避ける
@@ -1454,17 +1455,14 @@ fn pickup_rhythms(len: i32, unit: i32) -> &'static [&'static [i32]] {
     }
 }
 
-/// フレーズのアウフタクトの型を選ぶ。付けないなら None
-pub(crate) fn plan_pickup(rng: &mut Rng, st: &Style) -> Option<PickupPlan> {
-    if !rng.chance(st.pickup) {
+/// セクションの入りのアウフタクトの型を選ぶ。付けないなら None。`main` はサビ・ドロップ・主題の入り
+/// (st.pickup の確率)、それ以外の入りは 6 割の確率にする
+pub(crate) fn plan_pickup(rng: &mut Rng, st: &Style, main: bool) -> Option<PickupPlan> {
+    let p = if main { st.pickup } else { st.pickup * 0.6 };
+    if !rng.chance(p) {
         return None;
     }
-    let len = *rng.weighted(
-        &st.pickup_lens
-            .iter()
-            .map(|&(l, w)| (l, w))
-            .collect::<Vec<_>>(),
-    );
+    let len = *rng.weighted(st.pickup_lens);
     let rhythm = rng.pick(pickup_rhythms(len, st.pickup_unit)).to_vec();
     let kind = *rng.weighted(&[
         (PickKind::StepUp, 0.35),
@@ -1473,14 +1471,13 @@ pub(crate) fn plan_pickup(rng: &mut Rng, st: &Style) -> Option<PickupPlan> {
         (PickKind::Repeat, 0.15),
         (PickKind::Turn, 0.1),
     ]);
-    let m = st.pickup_modes;
-    let mode = *rng.weighted(&[(0, m[0]), (1, m[1]), (2, m[2])]);
-    Some(PickupPlan { rhythm, kind, mode })
+    let mid = rng.chance(st.pickup_mid);
+    Some(PickupPlan { rhythm, kind, mid })
 }
 
-/// `line` (`at` から `bars` 小節) に、型 `plan` でアウフタクトを付ける。頭は型の mode で決める
-/// (フレーズ頭 = 8 小節ごと / 4 小節ごと / モチーフの頭すべて)。前の音とは重ならないようにし、
-/// 入る余地が足りない頭では短くするか付けない
+/// `line` (`at` から `bars` 小節) に、型 `plan` でアウフタクトを付ける。付ける頭はセクションの頭 (`at`) と、
+/// `plan.mid` なら 8 小節ごとの頭だけ (どれも小節の 1 拍目)。前の音とは重ならないようにし、入る余地が
+/// 足りない頭では短くするか付けない
 pub(crate) fn pickups(
     st: &Style,
     h: &Harm,
@@ -1489,12 +1486,7 @@ pub(crate) fn pickups(
     bars: i32,
     plan: &PickupPlan,
 ) {
-    let u = st.bars * BAR;
-    let every = match plan.mode {
-        0 => 8 * BAR,
-        1 => 4 * BAR,
-        _ => u,
-    };
+    let every = if plan.mid { 8 * BAR } else { bars * BAR };
     let mut t = at;
     while t < at + bars * BAR {
         add_pickup(st, h, line, t, plan);

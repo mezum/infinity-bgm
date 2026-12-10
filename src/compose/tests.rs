@@ -150,13 +150,25 @@ fn melody_quality() {
         // 音程の分布はフック (1 つのモチーフの反復) の型で曲ごとに大きく振れるので、
         // 1 曲ごとには外れ値だけを弾き、目安の範囲はジャンル内の平均で確かめる
         let mut sum = [0.0; 5];
-        let mut pickup = 0.0;
+        // アウフタクト: [セクション頭の割合, それ以外の 4 小節頭の割合, モチーフ単位の割合, 1 曲の回数]
+        let mut pickup = [0.0; 4];
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
             let id = format!("{g:?} seed {seed}: {m}");
             let iv = m.intervals;
-            pickup += m.pickup_ratio / SEEDS.len() as f64;
+            for (a, x) in pickup.iter_mut().zip([
+                m.entry_pickup_ratio,
+                m.inner_pickup_ratio,
+                m.pickup_motif_ratio,
+                m.pickup_count as f64,
+            ]) {
+                *a += x / SEEDS.len() as f64;
+            }
+            // アウフタクトが導く先は必ず小節の 1 拍目
+            if m.pickup_off_downbeat > 0 {
+                bad.push(format!("{g:?} {seed}: 1 拍目以外へのアウフタクト"));
+            }
             // アウフタクトが前の音と重ならない (同じトラックで前の音を切ってから入る)
             for &name in MELODY_TRACKS {
                 let ev = stats::expand(&s, name);
@@ -220,11 +232,16 @@ fn melody_quality() {
         // 同音は下限を下げ、跳躍側に寄せた範囲にしている
         let avg = [
             ("同音", sum[0], 0.06, 0.3),
-            ("2 度", sum[1], 0.3, 0.52),
-            ("4 度以上", sum[3] + sum[4], 0.1, 0.3),
+            // アウフタクト (多くは順次) を減らしたので、2 度の下限と跳躍の上限を少し広げた (0.3 → 0.28、0.3 → 0.33)
+            ("2 度", sum[1], 0.28, 0.52),
+            ("4 度以上", sum[3] + sum[4], 0.1, 0.33),
             ("6 度以上", sum[4], 0.0, 0.15),
-            // フレーズ (4 小節の問い・答え) の 4 割以上をアウフタクトで始める
-            ("弱起", pickup, 0.35, 1.0),
+            // アウフタクトは構造上の強い頭だけ: セクションの入りの半分前後、それ以外の 4 小節頭とモチーフ単位は
+            // まれ、1 曲に数回〜十数回 (docs/melody.md 6.2。前回は 4 小節頭の 4〜8 割に付けていて使いすぎだった)
+            ("セクション頭の弱起", pickup[0], 0.3, 0.8),
+            ("それ以外の 4 小節頭の弱起", pickup[1], 0.0, 0.2),
+            ("モチーフ単位の弱起", pickup[2], 0.0, 0.2),
+            ("1 曲の弱起の回数", pickup[3], 1.0, 15.0),
         ];
         for (what, x, lo, hi) in avg {
             if !(lo..=hi).contains(&x) {
@@ -336,9 +353,9 @@ fn render_all() {
 #[ignore]
 fn melody_report() {
     println!(
-        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム | 弱起 (フレーズ) | 弱起 (モチーフ) | セクション頭の弱起 | 弱起の長さ [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] |"
+        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム | 弱起 (回/曲) | 弱起 (4 小節頭) | 弱起 (モチーフ) | セクション頭の弱起 | それ以外の 4 小節頭の弱起 | 弱起の長さ [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..105).collect();
     for g in GENRES {
         let ms: Vec<MelodyStats> = seeds
@@ -354,7 +371,7 @@ fn melody_report() {
             }
         }
         println!(
-            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {lens:?} |",
+            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {lens:?} |",
             avg(&|m| m.intervals[0]),
             avg(&|m| m.intervals[1]),
             avg(&|m| m.intervals[2]),
@@ -368,9 +385,11 @@ fn melody_report() {
             avg(&|m| m.strong_chord_tone),
             avg(&|m| m.distinct_rhythms as f64),
             avg(&|m| m.top_rhythm_share),
+            avg(&|m| m.pickup_count as f64),
             avg(&|m| m.pickup_ratio),
             avg(&|m| m.pickup_motif_ratio),
             avg(&|m| m.entry_pickup_ratio),
+            avg(&|m| m.inner_pickup_ratio),
         );
     }
 }

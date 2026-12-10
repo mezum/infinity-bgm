@@ -1027,7 +1027,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         let (mut line, base) = phrase(rng, st, h, at, 8, form, None, cad1, None);
         let second = vary_tail(rng, st, h, &line, at, at + 8 * BAR, 8 * BAR, cad2);
         line.extend(second);
-        if let Some(pl) = plan_pickup(rng, st) {
+        if let Some(pl) = plan_pickup(rng, st, true) {
             pickups(st, h, &mut line, at, 16, &pl);
         }
         (shift(&line, -at, 0), base)
@@ -1060,7 +1060,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     Break => {
                         let mut v = augment(&hook, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
-                        if let Some(pl) = plan_pickup(rng, st) {
+                        if let Some(pl) = plan_pickup(rng, st, false) {
                             pickups(st, h, &mut v, s.t(), s.bars as i32, &pl);
                         }
                         mel.add(
@@ -1077,7 +1077,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     Verse if p.genre == Genre::Edm => {
                         let mut v = augment(&hook, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
-                        if let Some(pl) = plan_pickup(rng, st) {
+                        if let Some(pl) = plan_pickup(rng, st, false) {
                             pickups(st, h, &mut v, s.t(), s.bars as i32, &pl);
                         }
                         mel.add(
@@ -1134,21 +1134,21 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 None,
             );
             let mut riff = riff;
-            if let Some(pl) = plan_pickup(rng, &EURO_RIFF) {
+            if let Some(pl) = plan_pickup(rng, &EURO_RIFF, false) {
                 pickups(&EURO_RIFF, h, &mut riff, riff_sec.t(), 8, &pl);
             }
             let riff = shift(&riff, -riff_sec.t(), 0);
             let a_sec = first(AMelo).unwrap();
             let form = pick_form(rng, &EURO_A);
             let (mut amelo, _) = phrase(rng, &EURO_A, h, a_sec.t(), 8, form, None, CAD_HALF, None);
-            if let Some(pl) = plan_pickup(rng, &EURO_A) {
+            if let Some(pl) = plan_pickup(rng, &EURO_A, false) {
                 pickups(&EURO_A, h, &mut amelo, a_sec.t(), 8, &pl);
             }
             let amelo = shift(&amelo, -a_sec.t(), 0);
             let b_sec = first(BMelo).unwrap();
             let form = pick_form(rng, &EURO_B);
             let (mut bmelo, _) = phrase(rng, &EURO_B, h, b_sec.t(), 8, form, None, CAD_HALF, None);
-            if let Some(pl) = plan_pickup(rng, &EURO_B) {
+            if let Some(pl) = plan_pickup(rng, &EURO_B, false) {
                 pickups(&EURO_B, h, &mut bmelo, b_sec.t(), 8, &pl);
             }
             let bmelo = shift(&bmelo, -b_sec.t(), 0);

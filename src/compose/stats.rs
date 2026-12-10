@@ -51,6 +51,12 @@ pub struct MelodyStats {
     pub pickup_motif_ratio: f64,
     /// セクションの頭に置いたメロディの配置のうち、アウフタクトで始まる割合 (サビ・ドロップの入りなど)
     pub entry_pickup_ratio: f64,
+    /// セクションの頭以外の 4 小節グリッドの頭の配置のうち、アウフタクトで始まる割合 (まれであるべき)
+    pub inner_pickup_ratio: f64,
+    /// アウフタクトの回数 (メロディの配置のうち pickup > 0 のもの)
+    pub pickup_count: usize,
+    /// 小節の 1 拍目以外へ向かうアウフタクトの回数 (0 であるべき)
+    pub pickup_off_downbeat: usize,
     /// アウフタクトの長さの分布 (回数): [8 分 1 つ以下, 1 拍以下, 1 拍半以下, 2 拍以下, 2 拍超]
     pub pickup_lens: [usize; 5],
 }
@@ -89,8 +95,13 @@ impl fmt::Display for MelodyStats {
         )?;
         writeln!(
             f,
-            "  弱起 フレーズ {:.2} / モチーフ {:.2} / セクション頭 {:.2} / 長さの分布 [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] {:?}",
-            self.pickup_ratio, self.pickup_motif_ratio, self.entry_pickup_ratio, self.pickup_lens
+            "  弱起 {} 回 / フレーズ {:.2} / モチーフ {:.2} / セクション頭 {:.2} / それ以外の 4 小節頭 {:.2} / 長さの分布 [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] {:?}",
+            self.pickup_count,
+            self.pickup_ratio,
+            self.pickup_motif_ratio,
+            self.entry_pickup_ratio,
+            self.inner_pickup_ratio,
+            self.pickup_lens
         )?;
         write!(f, "  密度 (発音数/小節):")?;
         for (k, name, d) in &self.density {
@@ -406,6 +417,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
     }
     let (mut units, mut with_pickup, mut entries, mut entries_pickup) = (0, 0, 0, 0);
     let (mut phrases4, mut phrases4_pickup) = (0, 0);
+    let (mut inner, mut inner_pickup) = (0, 0);
     for t in s
         .tracks
         .iter()
@@ -422,8 +434,11 @@ pub fn analyze(s: &Score) -> MelodyStats {
             let head4 = p.at.beat == 1.0 && (p.at.bar - 1) % 4 == 0;
             phrases4 += head4 as usize;
             phrases4_pickup += (head4 && clip.pickup > 0.0) as usize;
+            inner += (head4 && !entry) as usize;
+            inner_pickup += (head4 && !entry && clip.pickup > 0.0) as usize;
             if clip.pickup > 0.0 {
                 with_pickup += 1;
+                st.pickup_off_downbeat += (p.at.beat != 1.0) as usize;
                 entries_pickup += entry as usize;
                 st.pickup_lens[match (clip.pickup * 4.0).round() as i32 {
                     ..=2 => 0,
@@ -438,6 +453,8 @@ pub fn analyze(s: &Score) -> MelodyStats {
     st.pickup_ratio = ratio(phrases4_pickup, phrases4);
     st.pickup_motif_ratio = ratio(with_pickup, units);
     st.entry_pickup_ratio = ratio(entries_pickup, entries);
+    st.inner_pickup_ratio = ratio(inner_pickup, inner);
+    st.pickup_count = with_pickup;
     let mut counts = vec![0usize; s.bars as usize];
     for t in &s.tracks {
         onsets(s, t, &cx, &mut counts);
