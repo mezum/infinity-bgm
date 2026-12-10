@@ -1975,6 +1975,89 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     rhythm::accents(b, p);
 }
 
+/// ブレイク明けのビルドでキックをフェードインする型と重み。None のジャンルは使わない (今はトランスだけ)
+fn kick_fade_weights(g: Genre) -> Option<&'static [(KickFade, f64)]> {
+    match g {
+        Genre::Trance => Some(&[
+            (KickFade::HpVolume, 0.5),
+            (KickFade::Hp, 0.3),
+            (KickFade::Off, 0.2),
+        ]),
+        _ => None,
+    }
+}
+
+/// キックのフェードインの型
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum KickFade {
+    /// ハイパスを開き (400 Hz → 元の 30 Hz) ながら音量も上げる (4 割 → 元の音量)
+    HpVolume,
+    /// ハイパスだけ (音量はそのまま。低域が戻ってくる)
+    Hp,
+    /// 従来どおり (最初から全部)
+    Off,
+}
+
+/// ブレイクの直後のビルドで、キックを高域だけの薄い音から少しずつ低域まで戻し、次のセクション (ドロップ) の頭で
+/// 元の音に戻す (キックの `fx.eq.hp` と `volume` のオートメーション。ビルドの長さに合わせる)。
+/// キックを検出元にする `comp` はハイパス後の信号で検出するので自然に浅くなるが、`duck` (キック・ゴーストキックの
+/// ノート頭で決まった形に下げる) はキックの大きさに依らないので、同じ区間で深さも 35% → 元の深さに上げる。
+/// 型はシードで選ぶ (`kick_fade_weights`)。使った型を返す
+fn kick_fade_in(b: &mut Builder, p: &Plan, s: &Sec) -> Option<KickFade> {
+    let w = kick_fade_weights(p.genre)?;
+    let i = p.secs.iter().position(|x| x.at == s.at)?;
+    if i == 0 || p.secs[i - 1].part != Break {
+        return None;
+    }
+    let kind = *Rng::new(p.seed, &format!("kick-fade{}", s.at)).weighted(w);
+    if kind == KickFade::Off {
+        return Some(kind);
+    }
+    let (a, n, e) = (s.at, s.bars, s.end());
+    let back = e <= p.bars;
+    let kick = b.tracks.iter().find(|t| t.name == "kick")?;
+    let vol = kick.volume;
+    let hp = kick
+        .fx
+        .iter()
+        .find_map(|f| match f {
+            FxSpec::Eq(q) => Some(q.hp),
+            _ => None,
+        })
+        .unwrap_or(30.0);
+    b.sweep("kick", "fx.eq.hp", a, n, 400.0, hp);
+    if back {
+        b.hold("kick", "fx.eq.hp", e, hp);
+    }
+    if kind == KickFade::HpVolume {
+        b.ramp("kick", "volume", a, n, vol * 0.4, vol, false);
+        if back {
+            b.hold("kick", "volume", e, vol);
+        }
+    }
+    let ducks: Vec<(String, f32)> = b
+        .tracks
+        .iter()
+        .filter_map(|t| {
+            t.fx.iter().find_map(|f| match f {
+                FxSpec::Duck(d) if matches!(d.source.as_str(), "kick" | "kick_sc") => {
+                    Some((t.name.clone(), d.depth))
+                }
+                _ => None,
+            })
+        })
+        .collect();
+    let r3 = |x: f32| (x * 1000.0).round() / 1000.0;
+    for (t, d) in ducks {
+        let d = r3(d);
+        b.ramp(&t, "fx.duck.depth", a, n, r3(d * 0.35), d, false);
+        if back {
+            b.hold(&t, "fx.duck.depth", e, d);
+        }
+    }
+    Some(kind)
+}
+
 /// 8 小節ブロックの終わりのフィル (docs 6: 4/8 小節単位の小技)
 fn fills(b: &mut Builder, s: &Sec, next: Option<Part>, rng: &mut Rng, p: f64) {
     let mut bar = s.at + 7;
@@ -2076,6 +2159,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 // ライザーのフェイザーを上へ掃引する
                 b.sweep("riser", "fx.phaser.freq", e - 4, 4, 400.0, 6000.0);
             } else {
+                kick_fade_in(b, p, s);
                 // スネアロール (4 分 → 8 分 → 16 分 → 32 分) + クレッシェンド + HPF を開く + ピッチを上げる (docs 1.4 / 2.4)
                 let roll = roll(b, n);
                 b.put("snare", &roll, a, n);
