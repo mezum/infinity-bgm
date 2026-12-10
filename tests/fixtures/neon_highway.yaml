@@ -1,0 +1,253 @@
+# テスト用の固定譜面 (render / dj / engine のテストが長さ・テンポ・キー・トラック構成に依存する)。
+# examples/ の同名の曲は手本として書き直してあり、こちらは変更しない。
+# infinity-bgm サンプル譜面 (24 小節 / trance)
+# テンポ変化 (13 小節目で 138 → 140)、転調 (17 小節目で A マイナー → B マイナー)、
+# オートメーション、コード追従、アウフタクト、各種エフェクトを一通り使っている。
+title: Neon Highway
+genre: trance
+seed: 20261210
+bars: 24
+
+tempo:
+  - { at: 1, bpm: 138 }
+  - { at: 13, bpm: 140 }
+
+meter:
+  - { at: 1, sig: 4/4 }
+
+key:
+  - { at: 1, root: A, scale: minor }
+  - { at: 17, root: B, scale: minor }
+
+# コードは度数で書くので転調にそのまま追従する
+chords:
+  - { at: 1, prog: "1 | 6 | 3 | 7 | 1 | 6 | 3 | 7" }
+  - { at: 9, prog: "6 | 7 | 1 | 5(maj)" }
+  - { at: 13, prog: "1 | 6 | 3 | 7 | 1 | 6 | 3 | 7" }
+  - { at: 21, prog: "1 | 6 | 3 | 1" }
+
+sections:
+  - { kind: intro, at: 1, bars: 8 }
+  - { kind: build, at: 9, bars: 4 }
+  - { kind: drop, at: 13, bars: 8 }
+  - { kind: outro, at: 21, bars: 4 }
+
+clips:
+  # --- リズム ---
+  four:
+    notes: x x x x
+  backbeat:
+    notes: . x . x
+  offbeat:
+    notes: .:8 x . x . x . x
+  hats16:
+    notes: |
+      x:16 x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@90 x@70
+  # スネアロール (4 分 → 8 分 → 16 分 → 32 分)。強弱は volume のオートメーションで付ける
+  roll:
+    notes: |
+      x:4 x x x | x:8 x x x x x x x | x:16 x x x x x x x x x x x x x x x
+      | x:32 x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x@127
+  long16:
+    notes: x:16b
+  hit:
+    notes: x:1
+
+  # --- 音程楽器 ---
+  # follow: root で使う。8 分裏のベース
+  offbass:
+    notes: .:8 1 . 1 . 1 . 1
+  # follow: chord で使う。1 3 5 がコード構成音になる
+  padbar:
+    notes: "[1 3 5]:1"
+  arp16:
+    notes: 1:16 3 5 8 10 8 5 3 1 3 5 8 10 8 5 3
+  # 1 拍のアウフタクト付きリードメロディ (A マイナーの度数)
+  lead:
+    pickup: 1
+    notes: |
+      5,:8 7, |
+      1:4. 7,:8 1:4 3 | 3:4. 1:8 6,:4 1 | 5:2 3:4 5 | 7:4. 5:8 4:4 r
+  # ビルドの終わりのフィル。7# は和声的短音階の導音 (G#)
+  teaser:
+    notes: |
+      1:8 3 5 8 7 5 3 1 | 7,:8 7#, 2 4 7#:2
+
+  # --- オートメーション ---
+  pad_open:
+    env: 0=300 32=4000
+    curve: exp
+  roll_cresc:
+    env: 0=0.06 16=0.4
+  build_open:
+    env: 0=800 16=12000
+    curve: exp
+  duty_sweep:
+    env: 0=0.125 16=0.5 32=0.125
+  pan_swing:
+    env: 0=-0.6 8=0.6 16=-0.6
+  outro_close:
+    env: 0=20000 16=300
+    curve: exp
+
+tracks:
+  - name: kick
+    inst: { type: drum, kind: kick, tune: 0, decay: 1.0, tone: 0.5 }
+    volume: 0.55
+    clips:
+      - { clip: four, at: 1, loop: 12 }
+      - { clip: four, at: 13, loop: 8 }
+      - { clip: four, at: 21, loop: 3 }
+
+  - name: clap
+    inst: { type: drum, kind: clap }
+    volume: 0.45
+    fx:
+      - { type: reverb, size: 0.5, mix: 0.2 }
+    clips:
+      - { clip: backbeat, at: 5, loop: 4 }
+      - { clip: hit, at: "12:4.5" }   # ドロップ直前の 8 分裏に 1 発 (小節:拍 指定)
+      - { clip: backbeat, at: 13, loop: 8 }
+
+  - name: openhat
+    inst: { type: drum, kind: open_hat, decay: 0.5 }
+    volume: 0.3
+    pan: 0.15
+    clips:
+      - { clip: offbeat, at: 1, loop: 12 }
+      - { clip: offbeat, at: 13, loop: 8 }
+      - { clip: offbeat, at: 21, loop: 2 }
+
+  # チップチューン風 LFSR ノイズのハット。パンを左右に揺らす
+  - name: chiphat
+    inst: { type: drum, kind: hat, noise: lfsr, tone: 0.7 }
+    volume: 0.25
+    clips:
+      - { clip: hats16, at: 9, loop: 12 }
+      - { clip: pan_swing, at: 9, loop: 3, param: pan }
+
+  - name: snare
+    inst: { type: drum, kind: snare, tone: 0.7 }
+    volume: 0.3
+    fx:
+      - { type: filter, mode: hp, cutoff: 200 }
+      - { type: reverb, size: 0.6, mix: 0.15 }
+    clips:
+      - { clip: roll, at: 9 }
+      - { clip: build_open, at: 9, param: fx.filter.cutoff }
+      - { clip: roll_cresc, at: 9, param: volume }
+
+  - name: riser
+    inst: { type: drum, kind: riser }
+    volume: 0.3
+    fx:
+      - { type: delay, time: 0.5, feedback: 0.3, mix: 0.2 }
+    clips:
+      - { clip: long16, at: 9 }
+
+  - name: crash
+    inst: { type: drum, kind: crash }
+    volume: 0.35
+    pan: -0.2
+    clips:
+      - { clip: hit, at: 13 }
+      - { clip: hit, at: 17 }
+
+  - name: bass
+    inst:
+      type: synth
+      osc: saw
+      voices: 1
+      sub: 0.5
+      attack: 0.003
+      decay: 0.15
+      sustain: 0.5
+      release: 0.05
+      filter: { mode: lp, cutoff: 400, reso: 0.3, env: 2.5, decay: 0.12 }
+    volume: 0.4
+    fx:
+      - { type: drive, amount: 2.5, mix: 0.4 }
+      - { type: duck, source: kick, depth: 0.8, release: 0.45 }
+    clips:
+      - { clip: offbass, at: 5, loop: 8, follow: root, octave: -2 }
+      - { clip: offbass, at: 13, loop: 8, follow: root, octave: -2 }
+      - { clip: offbass, at: 21, loop: 2, follow: root, octave: -2 }
+
+  - name: pad
+    inst:
+      type: synth
+      osc: saw
+      unison: 5
+      detune: 0.12
+      voices: 6
+      attack: 0.4
+      decay: 1.0
+      sustain: 0.8
+      release: 0.8
+      filter: { mode: lp, cutoff: 3000, reso: 0.15, lfo_depth: 0.4, lfo_period: 4 }
+    volume: 0.13
+    fx:
+      - { type: chorus, rate: 0.5, depth: 3, mix: 0.4 }
+      - { type: reverb, size: 0.85, damp: 0.5, mix: 0.35 }
+      - { type: width, amount: 1.4 }
+      - { type: duck, source: kick, depth: 0.6, release: 0.5 }
+    clips:
+      - { clip: padbar, at: 1, loop: 12, follow: chord, octave: -1 }
+      - { clip: padbar, at: 13, loop: 8, follow: chord, octave: -1 }
+      - { clip: padbar, at: 21, loop: 4, follow: chord, octave: -1 }
+      - { clip: pad_open, at: 1, param: filter.cutoff }
+
+  - name: lead
+    inst:
+      type: synth
+      osc: saw
+      unison: 7
+      detune: 0.2
+      spread: 0.9
+      voices: 6
+      attack: 0.005
+      decay: 0.3
+      sustain: 0.6
+      release: 0.25
+      filter: { mode: lp, cutoff: 3500, reso: 0.2, env: 1.5, decay: 0.25 }
+    volume: 0.42
+    fx:
+      - { type: eq, low: -6, high: 2 }
+      - { type: delay, time: 0.75, feedback: 0.35, mix: 0.25, pingpong: true }
+      - { type: reverb, size: 0.8, mix: 0.2 }
+      - { type: duck, source: kick, depth: 0.4, release: 0.4 }
+    clips:
+      - { clip: teaser, at: 11 }
+      - { clip: lead, at: 13, loop: 2 }
+
+  # チップチューン風: デューティ可変パルス + 高速アルペジオ (オクターブ往復) + ビットクラッシュ
+  - name: chiparp
+    inst:
+      type: synth
+      osc: pulse
+      duty: 0.25
+      voices: 1
+      attack: 0.001
+      decay: 0.1
+      sustain: 0.6
+      release: 0.03
+      arp: [0, 12]
+      arp_rate: 25
+    volume: 0.16
+    pan: -0.3
+    fx:
+      - { type: crush, bits: 6, downsample: 3, mix: 0.6 }
+      - { type: autopan, period: 2, depth: 0.4 }
+      - { type: delay, time: 0.5, feedback: 0.25, mix: 0.2, pingpong: false }
+    clips:
+      - { clip: arp16, at: 13, loop: 8, follow: chord }
+      - { clip: duty_sweep, at: 13, param: duty }
+
+master:
+  volume: 0.9
+  ceiling: -1.0
+  fx:
+    - { type: eq, low: 1.0, high: 1.5 }
+    - { type: filter, mode: lp, cutoff: 20000 }
+  clips:
+    - { clip: outro_close, at: 21, param: fx.filter.cutoff }

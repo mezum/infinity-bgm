@@ -990,7 +990,7 @@ mod tests {
     fn engine_runs_headless() {
         let dir = std::env::temp_dir().join(format!("infinity-bgm-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let sunset = Score::from_yaml(include_str!("../examples/sunset_drive.yaml")).unwrap();
+        let sunset = Score::from_yaml(include_str!("../tests/fixtures/sunset_drive.yaml")).unwrap();
         let cfg = Config {
             device: Some(NULL_DEVICE.into()),
             save_dir: Some(dir.clone()),
@@ -998,7 +998,11 @@ mod tests {
         };
         let e = Engine::start(cfg, Box::new(move |_| Ok(sunset.clone()))).unwrap();
         e.send(Command::Enqueue(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/examples/neon_highway.yaml").into(),
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/neon_highway.yaml"
+            )
+            .into(),
         ));
         e.send(Command::SetVisualizer(true));
         e.send(Command::SetTransition(Some(TransitionKind::EchoOut)));

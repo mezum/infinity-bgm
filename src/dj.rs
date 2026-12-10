@@ -1556,8 +1556,9 @@ pub fn pcm_stats(pcm: &[f32]) -> PcmStats {
 /// キック以外のトラックを外した譜面 (拍位置の検証用)
 pub fn kick_only(score: &Score) -> Score {
     let mut s = score.clone();
-    s.tracks
-        .retain(|t| matches!(&t.inst, Instrument::Drum(d) if d.kind == DrumKind::Kick));
+    s.tracks.retain(
+        |t| matches!(&t.inst, Instrument::Drum(d) if d.kind == DrumKind::Kick && !d.reverse),
+    );
     s
 }
 
@@ -1575,12 +1576,32 @@ pub fn onsets(pcm: &[f32]) -> Vec<u64> {
         })
         .collect();
     let max = envs.iter().fold(0f32, |m, &e| m.max(e));
-    let thr = max * 0.4;
+    // しきい値は「この先 50 ms の山」に対する割合。全体の最大に対する固定のしきい値だと、
+    // フェード中の小さいキックでアタックではなく胴鳴りの途中を拾う。
+    // ponytail: 割合 0.5 は実測で決めた値 (big room のキックは余韻がアタックの 4 割あり、0.4 でも 0.6 でも余韻の波打ちを拾う)。キットを増やして外れたらスペクトル差分に替える
+    const AHEAD: usize = 2400;
+    const RATIO: f32 = 0.5;
+    let mut peak = vec![0f32; envs.len()];
+    let mut q = std::collections::VecDeque::new();
+    for i in (0..envs.len()).rev() {
+        while q.back().is_some_and(|&j| envs[j] <= envs[i]) {
+            q.pop_back();
+        }
+        q.push_back(i);
+        while q.front().is_some_and(|&j| j > i + AHEAD) {
+            q.pop_front();
+        }
+        peak[i] = envs[*q.front().unwrap()];
+    }
     let mut out = vec![];
     let mut last = 0u64;
     for i in 1..envs.len() {
         let i64_ = i as u64;
-        if envs[i - 1] < thr && envs[i] >= thr && (out.is_empty() || i64_ - last > 12_000) {
+        if peak[i] >= max * 0.05
+            && envs[i - 1] < peak[i - 1] * RATIO
+            && envs[i] >= peak[i] * RATIO
+            && (out.is_empty() || i64_ - last > 12_000)
+        {
             out.push(i64_);
             last = i64_;
         }
@@ -1686,8 +1707,8 @@ mod tests {
     use crate::render::{KeyMark, SectionMark, TempoMark};
     use std::sync::OnceLock;
 
-    const NEON: &str = include_str!("../examples/neon_highway.yaml");
-    const SUNSET: &str = include_str!("../examples/sunset_drive.yaml");
+    const NEON: &str = include_str!("../tests/fixtures/neon_highway.yaml");
+    const SUNSET: &str = include_str!("../tests/fixtures/sunset_drive.yaml");
 
     /// テンポだけのダミー曲 (PCM 無し、計画のテスト用)
     fn dummy(bpm: f64, bars: usize) -> Arc<Song> {
