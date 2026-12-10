@@ -1178,7 +1178,7 @@ pub fn chord_colors(s: &Score) -> ChordColors {
             let b0 = cx.bar_start[bar];
             let b1 = cx.bar_start[bar + 1];
             let next = cx.chords.get(i + 1).map(|x| abs_root(x.0, &x.1));
-            let ok = (bar + 1) % 4 == 0
+            let ok = (bar + 1).is_multiple_of(4)
                 && *t >= b1 - 2.0 - 1e-9
                 && *t > b0 + 1e-9
                 && (next_t - b1).abs() < 1e-9
@@ -1496,7 +1496,7 @@ pub fn bass_line(s: &Score) -> Vec<BassNote> {
                 kind: sec.map_or(SectionKind::Verse, |x| x.kind),
                 head: sec.is_some_and(|x| x.at == bar as u32 + 1)
                     && (t - cx.bar_start[bar]).abs() < 1e-9,
-                strong: sec.is_some_and(|x| (bar as u32 + 1 - x.at) % 4 == 0)
+                strong: sec.is_some_and(|x| (bar as u32 + 1 - x.at).is_multiple_of(4))
                     && (t - cx.bar_start[bar]).abs() < 1e-9,
             }
         })

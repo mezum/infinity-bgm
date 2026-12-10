@@ -170,7 +170,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 - patch の rev を変えたり後から足したりしたときは `cargo update -p wgpu` を実行する。Cargo.lock に crates.io の wgpu (フォークより新しい版) が残っていると、patch は警告だけ出して黙って無視される
 - macOS からは `cargo check --target x86_64-pc-windows-msvc` が通ることまで確認している
 - 必ず `cargo run --release` / `cargo build --release` (デバッグビルドは数十倍遅い)。自分の機械だけで動かすなら、CPU の命令 (AVX2 など) を使わせると少し速くなることがある: PowerShell で `$env:RUSTFLAGS="-C target-cpu=native"; cargo build --release` (既定は SSE2 までの汎用の x86-64。作った exe は別の CPU では動かないことがある。効果は `bench` で比べる)
-- nightly の rustc では AntiWebUI の `.gap(8.0)` などの書き方で `float_literal_f32_fallback` の警告が出るので、`src/ui.rs` の先頭で allow している (将来の nightly でエラーになる予定の lint)
+- ツールチェーンは stable (`rust-toolchain.toml`)。nightly の rustc では AntiWebUI の `.gap(8.0)` などの書き方で `float_literal_f32_fallback` の警告が出るので、`src/ui.rs` の先頭で allow している (将来の nightly でエラーになる予定の lint)
 
 ### 作曲 (`generate`)
 

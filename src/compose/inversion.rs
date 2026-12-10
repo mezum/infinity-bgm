@@ -53,7 +53,7 @@ pub(super) fn bass_line(p: &Plan) -> Vec<Vec<(i32, i32)>> {
             let rc = Chord::parse(tok).unwrap().resolve(p.scale);
             let head = slots.is_empty()
                 || sec.is_none_or(|s| s.part == Part::Setup || (k == 0 && s.at as usize == b + 1));
-            let phrase = k == 0 && sec.is_some_and(|s| (b + 1 - s.at as usize) % 4 == 0);
+            let phrase = k == 0 && sec.is_some_and(|s| (b + 1 - s.at as usize).is_multiple_of(4));
             slots.push((
                 b,
                 tonic + rc.bass_semis(p.scale),
@@ -196,7 +196,7 @@ pub(super) fn apply(p: &mut Plan, mel: &Mel, rng: &mut Rng) -> Vec<(u32, String)
         }
     }
     let strong = |p: &Plan, (b, k, _, si): (usize, usize, usize, usize)| {
-        k == 0 && (b + 1 - p.secs[si].at as usize) % 4 == 0
+        k == 0 && (b + 1 - p.secs[si].at as usize).is_multiple_of(4)
     };
     let mut out = vec![];
     let mut used = 0;

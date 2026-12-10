@@ -2294,7 +2294,7 @@ fn climax_block(b: &mut Builder, p: &Plan, s: &Sec) -> Option<u32> {
     if cb > s.at && cb != s.at + 8 {
         b.put("crash", "hit", cb, 1);
         // 8 小節の区切りの前は fills() が置く
-        if (cb - s.at) % 8 != 0 {
+        if !(cb - s.at).is_multiple_of(8) {
             b.put("snare", "fill", cb - 1, 1);
         }
     }
