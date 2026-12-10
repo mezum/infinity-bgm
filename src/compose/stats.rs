@@ -170,6 +170,9 @@ impl Ctx {
             }
         }
         c.chords.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut chords = std::mem::take(&mut c.chords);
+        crate::score::link_basses(&mut chords, |t| c.key(t));
+        c.chords = chords;
         c
     }
 
@@ -284,9 +287,11 @@ pub fn kick_beats(s: &Score) -> Vec<f64> {
     let mut v: Vec<f64> = s
         .tracks
         .iter()
-        .filter(
-            |t| matches!(&t.inst, Instrument::Drum(d) if d.kind == DrumKind::Kick && !d.reverse),
-        )
+        // ギャップのフィルのキック (`gap_kick`、form.rs) は数えない (曲の勢いの指標を変えない)
+        .filter(|t| {
+            matches!(&t.inst, Instrument::Drum(d) if d.kind == DrumKind::Kick && !d.reverse)
+                && !t.name.starts_with("gap_")
+        })
         .flat_map(|t| expand(s, &t.name).into_iter().map(|e| e.beat))
         .collect();
     v.sort_by(f64::total_cmp);
@@ -1106,6 +1111,8 @@ pub fn bar_masks(s: &Score) -> Vec<u16> {
             for &x in &c.tones[..c.len] {
                 *m |= 1 << (r + x).rem_euclid(12);
             }
+            // 分数コードのベース音 (コードの構成音でないペダルなど) も鳴る音に数える
+            *m |= 1 << (root + c.bass_semis(sc)).rem_euclid(12);
         }
     }
     out
@@ -1263,6 +1270,56 @@ pub fn chord_seq(s: &Score) -> Vec<(u32, i32, Vec<i32>, bool)> {
             let tones = c.tones[..c.len].to_vec();
             let chroma = tones.iter().any(|&x| !in_key(r + x));
             (cx.bar_of(*t) as u32 + 1, r, tones, chroma)
+        })
+        .collect()
+}
+
+/// コードのベース音 (follow: root の 1 度。分数コードはベース音) の 1 つ
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct BassNote {
+    /// 小節 (1 始まり)
+    pub bar: u32,
+    /// 鳴る高さ (主音の MIDI + ベース音の半音。follow: root のトラックの octave は含まない)
+    pub midi: i32,
+    /// 分数コードならベース音のコードのルートからの半音 (0〜11)
+    pub slash: Option<i32>,
+    /// コードの構成音 (ルートからの半音)
+    pub tones: [i32; 4],
+    pub len: usize,
+    /// その小節のセクションの種類と、セクションの頭の和音か
+    pub kind: SectionKind,
+    pub head: bool,
+    /// 4 小節ブロックの頭 (セクションの頭から 4 小節ごと) の和音か
+    pub strong: bool,
+}
+
+/// 曲のベース音の並び (docs/harmony.md 12 章の集計用)
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn bass_line(s: &Score) -> Vec<BassNote> {
+    let cx = Ctx::new(s);
+    cx.chords
+        .iter()
+        .map(|(t, c)| {
+            let (root, sc) = cx.key(*t);
+            let bar = cx.bar_of(*t);
+            let sec = s
+                .sections
+                .iter()
+                .find(|x| (x.at..x.at + x.bars).contains(&(bar as u32 + 1)));
+            let r = sc.semis(c.root_step) + c.acc;
+            BassNote {
+                bar: bar as u32 + 1,
+                midi: root + c.bass_semis(sc),
+                slash: c.bass.map(|b| (b - r).rem_euclid(12)),
+                tones: c.tones,
+                len: c.len,
+                kind: sec.map_or(SectionKind::Verse, |x| x.kind),
+                head: sec.is_some_and(|x| x.at == bar as u32 + 1)
+                    && (t - cx.bar_start[bar]).abs() < 1e-9,
+                strong: sec.is_some_and(|x| (bar as u32 + 1 - x.at) % 4 == 0)
+                    && (t - cx.bar_start[bar]).abs() < 1e-9,
+            }
         })
         .collect()
 }

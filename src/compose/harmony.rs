@@ -338,6 +338,22 @@ pub(super) fn foreshadow(
         let cand: Vec<usize> = (lo..=hi)
             .filter(|&i| i >= first && !bars[i].contains(' '))
             .collect();
+        // ベースの跳躍 (前の和音・次の小節の頭のベースとの音程が 5 半音を超える) が最も少ない小節から選ぶ
+        // (ベースは主音から上の 1 オクターブの帯なので、ルートの音程がそのままベースの動き)。
+        // 跳躍が出るなら入れない (トラックドライバーは予兆がこれだけなので、跳躍が最も少ない小節に入れる)
+        let leaps = |i: usize| {
+            let t = semis.rem_euclid(12);
+            let next = bars[i + 1].split_whitespace().next().unwrap();
+            [info(scale, &bars[i]).0, info(scale, next).0]
+                .iter()
+                .filter(|&&x| (x - t).abs() > 5)
+                .count()
+        };
+        let least = cand.iter().map(|&i| leaps(i)).min().unwrap_or(0);
+        let cand: Vec<usize> = cand
+            .into_iter()
+            .filter(|&i| leaps(i) == least && (least == 0 || main.is_none()))
+            .collect();
         if !cand.is_empty() {
             let i = *rng.pick(&cand);
             let t = chord(scale, semis, tonic_q, true);
@@ -402,6 +418,7 @@ pub(crate) const COLORS: &[&str] = &[
     // 場所で決める sus / dim (place_colors。頂点の sus は作曲後に入れるので plan には出ない)
     "pre-climax sus4",
     "pre-climax dim7",
+    "pre-climax IV/5",
     "post-drop sus2",
     "link dim7",
 ];
@@ -634,7 +651,7 @@ pub(super) struct Span {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn place_colors(
     rng: &mut Rng,
-    _g: Genre,
+    g: Genre,
     scale: Scale,
     bars: &mut [String],
     secs: &[Span],
@@ -644,6 +661,8 @@ pub(super) fn place_colors(
 ) -> Vec<&'static str> {
     let mut used = vec![];
     let n = secs.len();
+    // IV/5 の判断は別の系列で引く (sus / dim の判断の乱数の並びを変えない)
+    let mut iv = Rng::new(rng.0, "pre-climax IV/5");
     // (種類, 場所) ごとの判断 (true = 入れる)
     let mut memo: std::collections::BTreeMap<(usize, u8), bool> = Default::default();
     for sp in secs.iter().take(n.saturating_sub(1)).skip(1) {
@@ -686,6 +705,16 @@ pub(super) fn place_colors(
                     used.push("pre-climax sus4");
                     *sus_left -= 1;
                 }
+            } else if single
+                && root == 7
+                && matches!(g, Genre::Eurobeat | Genre::Chiptune | Genre::House)
+                && !is_dim(scale, "4")
+                && *memo.entry((sp.group, 4)).or_insert_with(|| iv.chance(0.35))
+            {
+                // sus4 を使わない曲のサビ前: 属音の上の IV (IV/5 → V。sus4 と同じく 3 度を伏せたドミナントで、
+                // ベースは V のまま上声だけが IV → V と動く。J-POP・ユーロビートのサビ前の定番。12 章)
+                bars[last] = format!("4/5 {cur}");
+                used.push("pre-climax IV/5");
             } else if *dims_left > 0
                 && passing
                 && *memo.entry((sp.group, 2)).or_insert_with(|| rng.chance(0.6))
@@ -949,7 +978,12 @@ fn material(
         }
         // 主和音のペダル: ビルドの間ずっと主和音 (ライザー・スネアロールとフィルタだけで盛り上げる)。
         // 後半は 7 度を足して上声だけ動かす (メロディが三和音の 3 音だけにならない)
-        "tonic pedal" => ["1", "1", "1(7)", "1(7)"].map(String::from).to_vec(),
+        // 2 つ目は主音のペダルの上の IV (IV/1。上声だけ動き、ベースは主音のまま。12 章)
+        // (リディアのように IV が減三和音になるスケールでは使わない)
+        "tonic pedal" => {
+            let iv = if is_dim(scale, "4") { "1" } else { "4/1" };
+            ["1", iv, "1(7)", "1(7)"].map(String::from).to_vec()
+        }
         // ドロップのループの最後の和音を伸ばし続ける (ループの最後の和音は頭の和音へ戻る和音)。
         // 三和音なら後半に 7 度を足す (主和音のペダルと同じ)
         "hold" => {
@@ -963,10 +997,12 @@ fn material(
         }
         // ドミナントの延長: V のまま、後半は V7 (短調は v → 最後だけ V)
         "dominant pedal" => {
+            // 2 つ目は属音のペダルの上の IV (IV/5。12 章。IV が減三和音になるスケールでは V のまま)
+            let iv = if is_dim(scale, "4") { "5" } else { "4/5" };
             if minor {
-                ["5", "5", "5", "5(maj)"].map(String::from).to_vec()
+                ["5", iv, "5", "5(maj)"].map(String::from).to_vec()
             } else {
-                ["5", "5", "5(7)", "5(7)"].map(String::from).to_vec()
+                ["5", iv, "5(7)", "5(7)"].map(String::from).to_vec()
             }
         }
         // IV に留まって V に抜ける / IV → iv → I (サブドミナントマイナー。次が主和音のときだけ)

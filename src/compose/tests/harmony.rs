@@ -179,7 +179,89 @@ fn modulation_is_foreshadowed() {
         harmonic.iter().filter(|k| kinds.contains_key(*k)).count() >= 3,
         "{kinds:?}"
     );
-    assert!(places[0] > 0 && places[1] > 0);
+    // 転調はセクションの頭だけ (以前はダンス系の 16 小節のサビの 9 小節目もあった)
+    assert!(places[0] == 0 && places[1] > 0, "{places:?}");
+}
+
+/// `track` の `bar` 小節に掛かる音の配置の clip 名 (オートメーションを除く)
+pub(super) fn clips_over(s: &Score, track: &str, bar: u32) -> Vec<String> {
+    let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
+        return vec![];
+    };
+    t.clips
+        .iter()
+        .filter(|p| p.param.is_none())
+        .filter(|p| {
+            let c = &s.clips[&p.clip];
+            let len = c.body_len() / 4.0 * p.loops as f64;
+            let a = p.at.bar as f64 + (p.at.beat - 1.0) / 4.0 - c.pickup / 4.0;
+            a < bar as f64 + 1.0 && a + len + c.pickup / 4.0 > bar as f64
+        })
+        .map(|p| p.clip.clone())
+        .collect()
+}
+
+/// 転調はセクションの境界 (新しい展開の頭) でだけ起き、直前のセクションの最後の 1〜2 小節に予兆がある:
+/// 和音 (新しいキーの V を根音にするか、新しいキーにしか無い音を含むコード)、ドラム (最後の小節のスネアのロール・フィルか
+/// ユーロビートのキメ)、吸い込み (転調の小節頭へ向かうライザー・リバースシンバル・ノイズのスイープか、キメ)。
+/// 和音はトラックドライバー (準備なしで上げる手法) では問わない。
+/// ダンス系はダブルドロップの 2 つ目では上げない (最初のドロップの頭)。チップチューンは最後の主題 A
+#[test]
+fn modulation_at_section_head_with_herald() {
+    let mut bad = vec![];
+    let mut n = 0;
+    for g in GENRES {
+        for seed in 1..=40 {
+            let p = plan_for(g, seed, &Options::default());
+            let Some((m, semis)) = p.modulation else {
+                continue;
+            };
+            n += 1;
+            let s = generate(g, seed, &Options::default());
+            let id = format!("{g:?} {seed}: bar {m}");
+            let Some(i) = p.secs.iter().position(|x| x.at == m) else {
+                bad.push(format!("{id}: セクションの途中"));
+                continue;
+            };
+            let prev = &p.secs[i - 1];
+            if matches!(g, Genre::House | Genre::Trance | Genre::Edm) && prev.part == Drop {
+                bad.push(format!("{id}: ダブルドロップの 2 つ目"));
+            }
+            if g == Genre::Chiptune && p.secs.iter().rposition(|x| x.part == ThemeA) != Some(i) {
+                bad.push(format!("{id}: 最後の主題 A ではない"));
+            }
+            let kime = p.kime == Some(m - 1);
+            // 和音: 直前 2 小節 (旧キーの度数) に新しいキーの V の根音か、新しいキーにしか無い音
+            let v_root = (semis + 7).rem_euclid(12);
+            let in_scale =
+                |pc: i32, t: i32| (0..7).any(|d| (p.scale.semis(d) + t - pc).rem_euclid(12) == 0);
+            let chord = (m - 2..m).any(|b| {
+                p.chords[b as usize - 1].split_whitespace().any(|c| {
+                    let rc = crate::score::Chord::parse(c).unwrap().resolve(p.scale);
+                    let r = p.scale.semis(rc.root_step) + rc.acc;
+                    r.rem_euclid(12) == v_root
+                        || rc.tones[..rc.len]
+                            .iter()
+                            .any(|&x| !in_scale(r + x, 0) && in_scale(r + x, semis))
+                })
+            });
+            let drums = kime
+                || clips_over(&s, "snare", m - 1)
+                    .iter()
+                    .any(|c| c.starts_with("roll") || c.starts_with("fill"));
+            let fx = kime
+                || ["riser", "rev_crash", "chip_sweep", "uplift"]
+                    .iter()
+                    .any(|t| !clips_over(&s, t, m - 1).is_empty());
+            // トラックドライバー (準備なしの転調) は和音の予兆を持たない (ダンス系の 1 割)。ドラムと吸い込みで知らせる
+            let truck = p.mod_method == Some(harmony::ModMethod::TruckDriver);
+            if !((chord || truck) && drums && fx) {
+                bad.push(format!("{id}: 和音 {chord} ドラム {drums} 吸い込み {fx}"));
+            }
+        }
+    }
+    assert!(n > 100, "転調する曲 {n}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 // ---------------------------------------------------------------------------
@@ -480,6 +562,127 @@ fn spice_rules() {
     }
     if zero_all * 2 < total {
         bad.push(format!("dim も sus も無い曲 {zero_all}/{total}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// ベースライン と分数コード (docs/harmony.md 12 章)
+// ---------------------------------------------------------------------------
+
+/// 1 曲のベース音の並び (`stats::bass_line`)。セットアップ (和声楽器・コードの無い区間) は除く
+pub(super) fn bass_songs(n: u64) -> Vec<(Genre, Vec<Vec<stats::BassNote>>)> {
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .iter()
+            .map(|&g| {
+                sc.spawn(move || {
+                    let v = (1..=n)
+                        .map(|s| {
+                            stats::bass_line(&generate(g, s, &Options::default()))
+                                .into_iter()
+                                .filter(|b| b.kind != SectionKind::Setup)
+                                .collect()
+                        })
+                        .collect();
+                    (g, v)
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+/// 隣り合うベース音の音程 (半音、絶対値) を [同音, 1〜2, 3〜4, 5, 6〜7, 8 以上] に分ける
+pub(super) fn leap_class(d: i32) -> usize {
+    match d.abs() {
+        0 => 0,
+        1..=2 => 1,
+        3..=4 => 2,
+        5 => 3,
+        6..=7 => 4,
+        _ => 5,
+    }
+}
+
+/// 転回形 (分数コード) は「ベースが順次進行か保留になる」ところだけ (docs/harmony.md 12 章):
+/// 前後のベースとの音程が 2 半音以内、セクションの頭・4 小節ブロックの頭・セクションの最後の和音はルート位置、
+/// ベースはコードの構成音。使う量はジャンルの文法どおり (ユーロビート・チップチューン > ハウス・トランス > EDM、
+/// 1 曲 6 個以下)。ベースの 4 度を超える跳躍の割合は入れる前 (3ca423f、100 シード) より増えない
+#[test]
+fn inversions_smooth_the_bass() {
+    let mut bad = vec![];
+    let mut per_song = BTreeMap::new();
+    // 入れる前の 4 度超の跳躍の割合 (bass_report、100 シード)
+    let before = |g: Genre| match g {
+        Genre::House => 0.26,
+        Genre::Trance => 0.32,
+        Genre::Edm => 0.26,
+        Genre::Eurobeat => 0.38,
+        _ => 0.32,
+    };
+    for (g, songs) in bass_songs(100) {
+        let (mut moves, mut leaps, mut slash) = (0, 0, 0);
+        for (si, v) in songs.iter().enumerate() {
+            // 転回形 (ベースが構成音で、前後のどちらかへ動く) の数。ペダル (前後とも同じベース)・IV/5 (構成音でないベース) は数えない
+            let k = v
+                .iter()
+                .enumerate()
+                .filter(|&(i, b)| {
+                    b.slash.is_some_and(|x| b.tones[1..b.len].contains(&x))
+                        && (i == 0 || v[i - 1].slash != b.slash || v[i - 1].midi != b.midi)
+                        && !(i > 0
+                            && v[i - 1].midi == b.midi
+                            && v.get(i + 1).is_some_and(|c| c.midi == b.midi))
+                })
+                .count();
+            slash += k;
+            if k > 6 {
+                bad.push(format!("{g:?} {}: 分数コード {k} 個", si + 1));
+            }
+            for (i, b) in v.iter().enumerate() {
+                if i > 0 {
+                    moves += 1;
+                    leaps += ((b.midi - v[i - 1].midi).abs() > 5) as usize;
+                }
+                let Some(x) = b.slash else { continue };
+                let id = format!("{g:?} {} 小節 {}", si + 1, b.bar);
+                let near = |o: Option<&stats::BassNote>, d: i32| {
+                    o.is_some_and(|c| (c.midi - b.midi).abs() <= d)
+                };
+                // ペダル (前後ともベースが同じ) は 4 小節ブロックの頭にかかってもよい (ベースは動かない)
+                let pedal = near(i.checked_sub(1).map(|j| &v[j]), 0) && near(v.get(i + 1), 0);
+                if b.head || (b.strong && !pedal) || v.get(i + 1).is_none_or(|c| c.head) {
+                    bad.push(format!("{id}: セクション・ブロックの頭か最後の和音"));
+                }
+                if b.tones[1..b.len].contains(&x) {
+                    // 転回形: 前後とも順次進行か保留
+                    if !near(i.checked_sub(1).map(|j| &v[j]), 2) || !near(v.get(i + 1), 2) {
+                        bad.push(format!("{id}: 前後のベースが順次でも保留でもない"));
+                    }
+                } else if !near(v.get(i + 1), 0) {
+                    // 構成音でないベース (ペダルの上の IV、サビ前の IV/5) は次の和音までベースを保つ
+                    bad.push(format!("{id}: ペダルが次の和音へ続かない"));
+                }
+            }
+        }
+        let r = leaps as f64 / moves as f64;
+        let per = slash as f64 / songs.len() as f64;
+        println!(
+            "{g:?}: 4 度超の跳躍 {r:.3} (前 {}) 分数コード/曲 {per:.2}",
+            before(g)
+        );
+        if r > before(g) {
+            bad.push(format!("{g:?}: 4 度超の跳躍 {r:.3} > {}", before(g)));
+        }
+        per_song.insert(g as u8, per);
+    }
+    let p = |g: Genre| per_song[&(g as u8)];
+    if !(p(Genre::Eurobeat).min(p(Genre::Chiptune)) > p(Genre::House).max(p(Genre::Trance))
+        && p(Genre::House).min(p(Genre::Trance)) > p(Genre::Edm)
+        && p(Genre::Edm) <= 0.5)
+    {
+        bad.push(format!("ジャンルごとの量: {per_song:?}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

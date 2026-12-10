@@ -262,7 +262,8 @@ fn transition_fx_variety() {
                 .iter()
                 .filter(|t| FX_TRACKS.contains(&t.name.as_str()))
             {
-                for p in &t.clips {
+                // オートメーション (ギャップの入力ゲイン) は数えない
+                for p in t.clips.iter().filter(|p| p.param.is_none()) {
                     let name = FX_TRACKS.iter().find(|n| **n == t.name).unwrap();
                     *count.entry(name).or_default() += 1;
                     let sec = s.sections.iter().rfind(|x| x.at <= p.at.bar).unwrap();

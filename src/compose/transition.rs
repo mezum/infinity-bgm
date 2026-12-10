@@ -158,7 +158,7 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
     }
     chimes(b, p);
     // 転調の予兆: 転調する小節の頭に向けて 1 小節の吸い込み (キメの直後は除く)。境界の FX で既に
-    // 置いたものがあればそのまま。チップはノイズのスイープ
+    // 置いたものがあればそのまま。チップはノイズのスイープ。直前の小節のスネアのフィルとキックの抜き (下)
     if let Some((m, _)) = p.modulation
         && p.kime != Some(m - 1)
     {
@@ -176,6 +176,21 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
         if !placed {
             fx_at(b, fx, m, 4.0);
         }
+        // 直前の小節: スネアのロール・フィルが無ければ最後の 2 拍にフィルを足し、キックの 4 拍目を抜く
+        // (ダンス系のビルドは元からロールと four_stop。ユーロビートはキメがあるのでここに来ない)
+        let rolled = b.tracks.iter().filter(|t| t.name == "snare").any(|t| {
+            t.clips.iter().any(|pl| {
+                let len = (b.clips[&pl.clip].body_len() / 4.0).ceil() as u32 * pl.loops;
+                pl.param.is_none()
+                    && (pl.clip.starts_with("roll") || pl.clip.starts_with("fill"))
+                    && pl.at.bar < m
+                    && pl.at.bar + len >= m
+            })
+        });
+        if !rolled && b.has("snare") {
+            b.put("snare", "fill", m - 1, 1);
+        }
+        b.replace_bar("kick", m - 1, "four_stop", &["four"]);
     }
 }
 

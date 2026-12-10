@@ -12,6 +12,7 @@
 mod ending;
 mod form;
 mod harmony;
+mod inversion;
 mod melody;
 mod rhythm;
 mod sound;
@@ -319,6 +320,8 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     for mt in mel.tracks.values_mut() {
         melody::tidy(&harm, &mut mt.notes);
     }
+    // ベースが跳ぶところを転回形で順次進行にする (コードの構成音は変えないのでメロディはそのまま)
+    plan.inversions = inversion::apply(&mut plan, &mel, &mut Rng::new(mixed, "inversion"));
     plan.peaks = peaks(&plan, &mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
@@ -329,6 +332,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     sound::instruments(&mut b, &plan);
     sound::stereo(&mut b, &plan);
     sound::groove(&mut b, &plan);
+    form::gaps(&mut b, &plan);
     let mut score = b.finish(&plan);
     score.mood = Some(crate::score::MoodInfo {
         setting: opts.mood,
@@ -861,6 +865,9 @@ struct Plan {
     build_kinds: [&'static str; 2],
     /// 頂点の sus に使える残りの数 (曲ごとの sus の上限から place_colors の分を引いたもの)
     sus_left: usize,
+    /// 転回形にした (小節, コード) (docs/harmony.md 12 章。集計用)
+    #[cfg_attr(not(test), allow(dead_code))]
+    inversions: Vec<(u32, String)>,
     /// メロディ用トラックのオクターブ
     lead_oct: i32,
     kit: Kit,
@@ -990,11 +997,12 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     // 上げる転調は明るく聞こえるので、明るさの設定でダンス系の転調の確率を変える (とても暗いでは上げない)
     let up = |p: f64| lean.map_or(p, |l| (p * (1.0 + 0.5 * l)).clamp(0.0, 0.6));
 
-    // 転調: ユーロビートは最後のサビ、チップチューンは主題 A の 2 回目で必ず上げる。他は時々 (docs 1.3 / 2.3 / 3.3)
+    // 転調: ユーロビートは最後のサビ、チップチューンは最後の主題 A で必ず上げる。他は時々 (docs 1.3 / 2.3 / 3.3)
     let drops = secs.iter().filter(|s| s.part == Drop).count();
     let target = match genre {
         Genre::Eurobeat => secs.iter().rposition(|s| s.part == Drop),
-        Genre::Chiptune => secs.iter().position(|s| s.part == ThemeA && s.idx == 1),
+        // 最後の主題 A (再現) の頭。以前は主題 A の 2 回目で、曲の前半で上がることがあった
+        Genre::Chiptune => secs.iter().rposition(|s| s.part == ThemeA),
         Genre::House if drops > 1 && rng.chance(up(0.15)) => {
             secs.iter().rposition(|s| s.part == Drop)
         }
@@ -1003,6 +1011,14 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         }
         _ => None,
     };
+    let dance = matches!(genre, Genre::House | Genre::Trance | Genre::Edm);
+    // ダンス系でドロップが続く (ダブルドロップ) ときは、続きの 2 つ目ではなく最初のドロップの頭 (ビルドの後) で上げる
+    let target = target.map(|mut i| {
+        while dance && i > 0 && secs[i - 1].part == Drop {
+            i -= 1;
+        }
+        i
+    });
     let semis = match genre {
         Genre::Chiptune => *rng.pick(&[2, 2, 1]),
         Genre::House => 2,
@@ -1013,17 +1029,16 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         (Genre::Eurobeat, Some(i)) => Some(secs[i].at - 1),
         _ => None,
     };
-    // 転調する小節: セクションの頭 (前のセクションの後半で予兆 → サビの頭で転調) か、ダンス系の 16 小節のサビでは
-    // 時々 9 小節目 (サビを元のキーで 1 回 → 7〜8 小節目を繋ぎにして予兆 → 繰り返しのサビで転調)。どちらも 8 小節の倍数 + 1 小節目
+    // 転調する小節: 常にセクションの頭 (前のセクションの最後の 1〜2 小節で予兆 → 新しい展開の頭で転調)。
+    // 以前はダンス系の 16 小節のサビで 40% を 9 小節目 (サビの途中) にしていたが、中途半端な位置に聞こえるのでやめた。
+    // 予兆の乱数の系列をずらさないため、その判定の分は引いておく
     let mut fr = Rng::new(seed, "foreshadow");
     let mod_bar = target.map(|i| {
         let s = &secs[i];
-        let dance = matches!(genre, Genre::House | Genre::Trance | Genre::Edm);
-        if dance && s.bars >= 16 && fr.chance(0.4) {
-            s.at + 8
-        } else {
-            s.at
+        if dance && s.bars >= 16 {
+            fr.chance(0.4);
         }
+        s.at
     });
     let modulation = mod_bar.map(|m| (m, semis));
 
@@ -1161,7 +1176,6 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         let first = last.saturating_sub(7).max(intro_end);
         let before = chords.clone();
         fore = harmony::foreshadow(&mut fr, genre, scale, semis, &mut chords, first..last, m);
-        let dance = matches!(genre, Genre::House | Genre::Trance | Genre::Edm);
         let prev = secs.iter().rfind(|x| x.end() <= mb);
         if dance || prev.is_some_and(|x| matches!(x.part, BMelo | Bridge | Quiet)) {
             fore.push("riser");
@@ -1232,6 +1246,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         colors,
         build_kinds: builds.kinds(),
         sus_left,
+        inversions: vec![],
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
     }
@@ -2631,11 +2646,6 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             if n > 8 {
                 b.put("crash", "hit", a + 8, 1);
             }
-            // サビの途中の転調: 繋ぎの 2 小節にライザー (リバースシンバルの代わり)。転調の頭は上のクラッシュ
-            if let Some((m, _)) = p.modulation.filter(|&(m, _)| m > a && m < e) {
-                let r = riser(b, 2);
-                b.put("riser", &r, m - 2, 1);
-            }
             if g == Genre::Trance || g == Genre::Edm {
                 b.put("fall", "hit", a, 1);
             }
@@ -2704,6 +2714,10 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.hold("lead", "fx.delay.mix", a, 0.2);
             let env = b.env("delay_throw", "0=0.2 2=0.2 2=0.5 4=0.5", false);
             b.auto("lead", &env, e - 1, "fx.delay.mix");
+            // 投げた後は次のセクションの頭で元に戻す (戻さないと次の配置まで直線で下がり続ける)
+            if e <= p.bars {
+                b.hold("lead", "fx.delay.mix", e, 0.2);
+            }
             fills(b, s, next, rng, 0.6);
         }
         Break => {
@@ -3267,14 +3281,9 @@ impl Builder {
                     kind: s.kind(),
                     name: match p.modulation {
                         // 転調するセクションの名前に、上げ幅・手法・予兆を書いておく (譜面で読めるように)
-                        Some((bar, semis)) if (s.at..s.end()).contains(&bar) => format!(
-                            "{} (key +{semis}{}: {}; foreshadow: {})",
+                        Some((bar, semis)) if bar == s.at => format!(
+                            "{} (key +{semis}: {}; foreshadow: {})",
                             s.name(p.genre),
-                            if bar == s.at {
-                                String::new()
-                            } else {
-                                format!(" from bar {}", bar - s.at + 1)
-                            },
                             p.mod_method.map_or("", |m| m.label()),
                             p.fore.join(" + ")
                         ),

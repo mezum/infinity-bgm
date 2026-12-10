@@ -331,3 +331,210 @@ fn motion_report() {
         }
     }
 }
+
+/// 転調の位置と直前の演出の集計 (docs/harmony.md 7 章。`MOD_SEEDS` 既定 120、`MOD_VERBOSE=1` で曲ごと。
+/// `cargo test --release -- --ignored modulation_report --nocapture`)
+#[test]
+#[ignore]
+fn modulation_report() {
+    let n: u64 = std::env::var("MOD_SEEDS").map_or(120, |v| v.parse().unwrap());
+    let verbose = std::env::var("MOD_VERBOSE").is_ok();
+    println!(
+        "| genre | 転調 | セクションの頭 | セクションの途中 | 直前のセクション | 直前 2 小節に新しいキーの V | スネアのロール・フィル | ライザー・吸い込み | キックを抜く・キメ |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        let (mut total, mut head, mut mid) = (0, 0, 0);
+        let mut prevs: BTreeMap<String, usize> = BTreeMap::new();
+        let (mut has_v, mut snare, mut fx, mut stop) = (0, 0, 0, 0);
+        for seed in 1..=n {
+            let p = plan_for(g, seed, &Options::default());
+            let Some((m, semis)) = p.modulation else {
+                continue;
+            };
+            let s = generate(g, seed, &Options::default());
+            total += 1;
+            let i = p
+                .secs
+                .iter()
+                .position(|x| x.at <= m && m < x.end())
+                .unwrap();
+            let at_head = p.secs[i].at == m;
+            let prev = if at_head {
+                format!("{:?}", p.secs[i - 1].part)
+            } else {
+                format!("{:?} の途中", p.secs[i].part)
+            };
+            if at_head {
+                head += 1;
+            } else {
+                mid += 1;
+            }
+            *prevs.entry(prev.clone()).or_default() += 1;
+            // 直前 2 小節のコード (旧キーの度数) に新しいキーの V を根音にするものがあるか
+            let v_root = (semis + 7).rem_euclid(12);
+            let two: Vec<String> = (m - 2..m)
+                .map(|b| p.chords[b as usize - 1].clone())
+                .collect();
+            let v = two.iter().any(|b| {
+                b.split_whitespace()
+                    .any(|c| super::super::harmony::chord_root(p.scale, c) == v_root)
+            });
+            has_v += v as usize;
+            let sn: Vec<String> = (m - 2..m)
+                .flat_map(|b| clips_over(&s, "snare", b))
+                .collect();
+            let rolled = sn
+                .iter()
+                .any(|c| c.starts_with("roll") || c.starts_with("fill"));
+            snare += rolled as usize;
+            let riser: usize = ["riser", "rev_crash", "chip_sweep", "uplift"]
+                .iter()
+                .map(|t| clips_over(&s, t, m - 1).len())
+                .sum();
+            fx += (riser > 0) as usize;
+            let kick = clips_over(&s, "kick", m - 1);
+            let stopped = p.kime == Some(m - 1) || !kick.iter().any(|c| c == "four");
+            stop += stopped as usize;
+            if verbose {
+                println!(
+                    "{g:?} {seed}: bar {m} +{semis} {prev} | {} | snare {sn:?} | fx {riser} | kick {kick:?} | {:?}",
+                    two.join(" | "),
+                    p.fore
+                );
+            }
+        }
+        let prevs: Vec<String> = prevs.iter().map(|(k, v)| format!("{k} {v}")).collect();
+        println!(
+            "| {g:?} | {total}/{n} | {head} | {mid} | {} | {has_v} | {snare} | {fx} | {stop} |",
+            prevs.join("、")
+        );
+    }
+}
+
+/// ベースライン (コードのベース音の並び) と分数コードの集計 (docs/harmony.md 12 章。
+/// `BASS_SEEDS=100 cargo test --release -- --ignored bass_report --nocapture`)
+#[test]
+#[ignore]
+fn bass_report() {
+    use super::super::harmony::{bass_songs, leap_class};
+    let n: u64 = std::env::var("BASS_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    println!(
+        "| genre | 動き | 同音 | 1〜2 | 3〜4 | 5 | 6〜7 | 8〜 | 4 度超 (6〜) | セクション頭への 4 度超 | 4 度超のうち転回形で順次にできる | 分数コード/曲 | 分数コードのある曲 | 3 度 / 5 度 / 7 度 / 構成音外 | 前後が順次か保留 | セクション頭・最後の和音 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for (g, songs) in bass_songs(n) {
+        let mut cls = [0usize; 6];
+        let (mut moves, mut head_leaps, mut heads, mut fixable) = (0, 0, 0, 0);
+        let (mut slash, mut with_slash, mut kinds, mut ctx_ok, mut bad_place) =
+            (0, 0, [0usize; 4], 0, 0);
+        for v in &songs {
+            with_slash += v.iter().any(|b| b.slash.is_some()) as usize;
+            for (i, b) in v.iter().enumerate() {
+                if let Some(x) = b.slash {
+                    slash += 1;
+                    let k = (0..b.len)
+                        .position(|j| b.tones[j] == x)
+                        .map_or(3, |j| (j - 1).min(2));
+                    kinds[k] += 1;
+                    let pd = i.checked_sub(1).map(|j| b.midi - v[j].midi);
+                    let nd = v.get(i + 1).map(|c| c.midi - b.midi);
+                    if pd.is_none_or(|d| d.abs() <= 2) && nd.is_none_or(|d| d.abs() <= 2) {
+                        ctx_ok += 1;
+                    }
+                    let last = v.get(i + 1).is_none_or(|c| c.head);
+                    if b.head || last {
+                        bad_place += 1;
+                    }
+                }
+                if i == 0 {
+                    continue;
+                }
+                let d = b.midi - v[i - 1].midi;
+                moves += 1;
+                cls[leap_class(d)] += 1;
+                if b.head {
+                    heads += 1;
+                    head_leaps += (d.abs() > 5) as usize;
+                }
+                // 4 度を超える跳躍のうち、この和音の 3 度 / 5 度をベースにすると (直前のベースに最も近い高さで)
+                // 前後とも 2 半音以内になるもの
+                if d.abs() > 5
+                    && let Some(nx) = v.get(i + 1)
+                {
+                    let p = v[i - 1].midi;
+                    let root = b.midi - b.slash.unwrap_or(0);
+                    fixable += (1..b.len.min(3)).any(|j| {
+                        let x = p + (root + b.tones[j] - p + 6).rem_euclid(12) - 6;
+                        (x - p).abs() <= 2 && (nx.midi - x).abs() <= 2
+                    }) as usize;
+                }
+            }
+        }
+        let pc = |x: usize| format!("{:.0}%", 100.0 * x as f64 / moves.max(1) as f64);
+        let leaps = cls[4] + cls[5];
+        println!(
+            "| {g:?} | {moves} | {} | {} | {} | {} | {} | {} | {} | {head_leaps}/{heads} | {fixable}/{leaps} | {:.2} | {:.0}% | {}/{}/{}/{} | {ctx_ok}/{slash} | {bad_place} |",
+            pc(cls[0]),
+            pc(cls[1]),
+            pc(cls[2]),
+            pc(cls[3]),
+            pc(cls[4]),
+            pc(cls[5]),
+            pc(leaps),
+            slash as f64 / songs.len() as f64,
+            100.0 * with_slash as f64 / songs.len() as f64,
+            kinds[0],
+            kinds[1],
+            kinds[2],
+            kinds[3],
+        );
+    }
+}
+
+/// 転回形の文脈 (前のコード → 分数コード → 次のコード) の多いもの (ジャンル別。
+/// `BASS_SEEDS=100 cargo test --release -- --ignored inversion_contexts --nocapture`)
+#[test]
+#[ignore]
+fn inversion_contexts() {
+    let n: u64 = std::env::var("BASS_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    for g in GENRES {
+        let mut m: BTreeMap<String, usize> = BTreeMap::new();
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            let minor = s.key[0].scale.semis(2) == 3;
+            let toks: Vec<String> = s
+                .chords
+                .iter()
+                .flat_map(|c| c.prog.0.iter().flatten().map(|x| x.to_string()))
+                .collect();
+            for i in 1..toks.len().saturating_sub(1) {
+                if toks[i].contains('/') && toks[i - 1] != toks[i] {
+                    let mut j = i + 1;
+                    while j + 1 < toks.len() && toks[j] == toks[i] {
+                        j += 1;
+                    }
+                    let k = format!(
+                        "{} {} → {} → {}",
+                        if minor { "短" } else { "長" },
+                        toks[i - 1],
+                        toks[i],
+                        toks[j]
+                    );
+                    *m.entry(k).or_default() += 1;
+                }
+            }
+        }
+        let mut v: Vec<_> = m.into_iter().collect();
+        v.sort_by_key(|x| std::cmp::Reverse(x.1));
+        let total: usize = v.iter().map(|x| x.1).sum();
+        let top: Vec<String> = v.iter().take(12).map(|(k, c)| format!("{k} {c}")).collect();
+        println!("{g:?} ({total}): {}", top.join(" / "));
+    }
+}

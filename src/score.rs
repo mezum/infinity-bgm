@@ -759,13 +759,16 @@ impl Scale {
 // コード
 // ---------------------------------------------------------------------------
 
-/// コード (例: "6", "7b", "5(dom7)", "4#(dim)")。
+/// コード (例: "6", "7b", "5(dom7)", "4#(dim)", "1/3", "5(7)/4", "7b/1")。
 /// 度数 1〜7 + 任意の臨時記号。品質省略時はスケール上のダイアトニック三和音。
+/// `/` の後ろは分数コードのベース音で、キーの度数 (1〜7 + 後置の `#` / `b`) で書く
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chord {
     pub acc: i32,
     pub degree: i32,
     pub quality: Option<Quality>,
+    /// 分数コードのベース音 (キーの度数, 臨時記号)
+    pub bass: Option<(i32, i32)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -821,11 +824,58 @@ pub struct ResolvedChord {
     /// ルートからの半音数 (先頭 len 個が有効)
     pub tones: [i32; 4],
     pub len: usize,
+    /// 分数コードのベース音の主音からの半音数。ルートと同じ音なら None。
+    /// `resolve` は度数で書いたコードのルートと同じ帯 (主音から上の 1 オクターブ) に置き、
+    /// `link_basses` が直前のベース音に最も近いオクターブへ動かす
+    pub bass: Option<i32>,
+}
+
+impl ResolvedChord {
+    /// ベース音の主音からの半音数 (分数コードでなければルート)
+    pub fn bass_semis(&self, scale: Scale) -> i32 {
+        self.bass
+            .unwrap_or_else(|| scale.semis(self.root_step) + self.acc)
+    }
+}
+
+/// 時刻順のコード列で、分数コードのベース音を直前のコードのベース音に最も近いオクターブに置く
+/// (同じ距離なら下)。ルート位置のコードのベースは度数どおりの帯 (主音から上の 1 オクターブ) のままなので、
+/// ベースの順次進行 (IV – I/3 – ii、i – i/7# – i/7) やペダル (1 – 4/1 – 5/1) がオクターブで折り返さない。
+/// `key` はその時刻の (主音の MIDI, スケール)
+pub fn link_basses(chords: &mut [(f64, ResolvedChord)], key: impl Fn(f64) -> (i32, Scale)) {
+    let mut prev: Option<i32> = None;
+    for (t, c) in chords.iter_mut() {
+        let (root, scale) = key(*t);
+        if let (Some(b), Some(p)) = (c.bass.as_mut(), prev) {
+            // root + b を p に最も近づける (差を -6〜+5 に)
+            let d = (root + *b - p + 6).rem_euclid(12) - 6;
+            *b = p + d - root;
+        }
+        prev = Some(root + c.bass_semis(scale));
+    }
 }
 
 impl Chord {
     pub fn parse(s: &str) -> Result<Chord, String> {
         let err = |m: &str| format!("コード '{s}': {m}");
+        let (s, bass) = match s.split_once('/') {
+            None => (s, None),
+            Some((c, b)) => {
+                // ベース音は度数 + 後置の # / b だけ (新しい書式なので旧表記の前置は読まない)
+                let (acc, digits, rest) = parse_acc(b, b"").map_err(|e| err(&e))?;
+                let deg = match digits {
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" if rest.is_empty() => {
+                        digits.parse().unwrap()
+                    }
+                    _ => {
+                        return Err(err(
+                            "/ の後ろはベース音の度数 1〜7 (臨時記号は後ろに # / b。例: 1/3, 7b/1, 5/4#)",
+                        ));
+                    }
+                };
+                (c, Some((deg, acc)))
+            }
+        };
         // 臨時記号は度数の後ろに # / b (6b = 同主調から借りた bVI)。
         // 旧表記の前置 + / - と、一時期の前置 # / b も読む
         let (acc, digits, rest) = parse_acc(s, b"+-#b").map_err(|e| err(&e))?;
@@ -858,6 +908,7 @@ impl Chord {
             acc,
             degree,
             quality,
+            bass,
         })
     }
 
@@ -878,11 +929,17 @@ impl Chord {
                 tones[..len].copy_from_slice(iv);
             }
         }
+        // ルートと同じ音のベース (1/1 など) は分数コードでないのと同じ
+        let bass = self
+            .bass
+            .map(|(d, a)| scale.semis(d - 1) + a)
+            .filter(|&b| b != scale.semis(rs) + self.acc);
         ResolvedChord {
             root_step: rs,
             acc: self.acc,
             tones,
             len,
+            bass,
         }
     }
 }
@@ -893,6 +950,10 @@ impl fmt::Display for Chord {
         write_acc(f, self.acc)?;
         if let Some(q) = self.quality {
             write!(f, "({})", QUALITIES.iter().find(|x| x.1 == q).unwrap().0)?;
+        }
+        if let Some((d, a)) = self.bass {
+            write!(f, "/{d}")?;
+            write_acc(f, a)?;
         }
         Ok(())
     }
@@ -1316,10 +1377,23 @@ pub fn degree_to_midi(
         (Follow::Root, Some(c)) => {
             let (idx, o) = (step.rem_euclid(7), step.div_euclid(7));
             let croot = root + scale.semis(c.root_step) + c.acc;
-            if idx % 2 == 0 && ((idx / 2) as usize) < c.len {
-                croot + c.tones[(idx / 2) as usize] + 12 * o
+            let p = if idx % 2 == 0 && ((idx / 2) as usize) < c.len {
+                croot + c.tones[(idx / 2) as usize]
             } else {
-                croot + scale.semis(c.root_step + idx) - scale.semis(c.root_step) + 12 * o
+                croot + scale.semis(c.root_step + idx) - scale.semis(c.root_step)
+            };
+            // 分数コード: 1 度 (8, 15 …) はベース音。ほかの度数はルート位置と同じ音 (ベース音がルートから
+            // オクターブ近く離れたとき (link_basses) は、ルートをベース音に最も近づけるオクターブだけ動かす)。
+            // パターンの 5, や 7, がベース音の 1 オクターブ下まで落ちない
+            if c.bass.is_some() {
+                let b = root + c.bass_semis(scale);
+                if idx == 0 {
+                    b + 12 * o
+                } else {
+                    p + b - croot + (croot - b + 6).rem_euclid(12) - 6 + 12 * o
+                }
+            } else {
+                p + 12 * o
             }
         }
         (Follow::Chord, Some(c)) => {
@@ -1559,6 +1633,109 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(old, s);
+    }
+
+    /// 分数コード: `/` の後ろはベース音のキーの度数 (後置の # / b)。往復・位置付きのエラー・
+    /// follow: root はベース音、follow: chord はコードの構成音
+    #[test]
+    fn slash_chords() {
+        let prog = "1/3 5/7 6(min7)/5 4/1 5(7)/4 | 2(min)/1 4/5 7b/1 1/5 5/4# 1/1";
+        let s = Score::from_yaml(&mini_score("1", prog)).unwrap();
+        assert_eq!(s.chords[0].prog.to_string(), prog);
+        let y = s.to_yaml().unwrap();
+        assert!(y.contains(prog), "{y}");
+        assert_eq!(Score::from_yaml(&y).unwrap(), s);
+        for bad in [
+            "1/", "/3", "1/8", "1/b7", "1/#4", "1/3(min)", "1/3/5", "1/x", "1/0",
+        ] {
+            assert!(Chord::parse(bad).is_err(), "{bad}");
+        }
+        let e = Score::from_yaml(&mini_score("1", "\"1 | 4 5/b7\"")).unwrap_err();
+        assert!(e.contains("2 小節目") && e.contains("5/b7"), "{e}");
+
+        let n = |s: &str| match NoteSeq::parse(s).unwrap().0[0] {
+            Token::Note { ref pitches, .. } => pitches[0],
+            _ => unreachable!(),
+        };
+        let at = |c: &str, f: Follow, notes: &str, scale: Scale| -> Vec<i32> {
+            let c = Chord::parse(c).unwrap().resolve(scale);
+            let tf = Transform {
+                follow: f,
+                ..Transform::default()
+            };
+            notes
+                .split(' ')
+                .map(|p| degree_to_midi(n(p), 48, scale, Some(&c), tf))
+                .collect()
+        };
+        let pats = "1 3 5 8 5, 7,";
+        // C3 メジャー: ベースは度数で書いたコードのルートと同じ高さ (5/7 の B は 7 の B2)。
+        // 1 / 8 はベース音、ほかはルート位置と同じ音 (4/1 の 5 は C4、5, は C3 = ベース音)
+        assert_eq!(
+            at("5/7", Follow::Root, pats, Scale::Major),
+            [59, 59, 62, 71, 50, 53]
+        );
+        assert_eq!(
+            at("1/3", Follow::Root, pats, Scale::Major),
+            [52, 52, 55, 64, 43, 59 - 12]
+        );
+        assert_eq!(
+            at("4/1", Follow::Root, pats, Scale::Major),
+            [48, 57, 60, 60, 48, 52]
+        );
+        // 7b/1 (コード外のベース)、5(maj)/7# in A マイナー相当 (C マイナーの B)
+        assert_eq!(
+            at("7b(maj)/1", Follow::Root, "1 3 5", Scale::Major),
+            [48, 50, 53]
+        );
+        assert_eq!(at("5(maj)/7#", Follow::Root, "1 3", Scale::Minor), [59, 59]);
+        // follow: chord は分数コードでも従来どおり (ルート位置の構成音)
+        for f in [Follow::Chord, Follow::None] {
+            assert_eq!(
+                at("5/7", f, pats, Scale::Major),
+                at("5", f, pats, Scale::Major)
+            );
+        }
+        // ベース音は直前のベース音に最も近いオクターブ (ルート位置は度数どおりの帯のまま)
+        let line = |prog: &str, scale: Scale| -> Vec<i32> {
+            let mut v: Vec<(f64, ResolvedChord)> = prog
+                .split(' ')
+                .enumerate()
+                .map(|(i, c)| (i as f64, Chord::parse(c).unwrap().resolve(scale)))
+                .collect();
+            link_basses(&mut v, |_| (48, scale));
+            v.iter()
+                .map(|(_, c)| {
+                    degree_to_midi(
+                        n("1"),
+                        48,
+                        scale,
+                        Some(c),
+                        Transform {
+                            follow: Follow::Root,
+                            ..Transform::default()
+                        },
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(line("4 1/3 2", Scale::Major), [53, 52, 50]);
+        assert_eq!(
+            line("5 1 4/1 5/1 7b(maj)/1", Scale::Major),
+            [55, 48, 48, 48, 48]
+        );
+        assert_eq!(line("4 1/5 5", Scale::Major), [53, 55, 55]);
+        assert_eq!(
+            line("1 1/7# 1/7 1/6# 4", Scale::Minor),
+            [48, 47, 46, 45, 53]
+        );
+        // 折り返しはルート位置の側で起きる (I – V/7 – vi は B1 → A2)
+        assert_eq!(line("1 5/7 6", Scale::Major), [48, 47, 57]);
+        // ルートと同じベース (1/1) は分数コードでないのと同じ
+        assert_eq!(
+            at("1/1", Follow::Root, pats, Scale::Major),
+            at("1", Follow::Root, pats, Scale::Major)
+        );
     }
 
     /// 前置で「空白 + #」と書くとコメントとして音が消えるので、読み込み時にエラーにする
