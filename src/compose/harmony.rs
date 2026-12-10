@@ -615,7 +615,8 @@ pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
         Genre::Edm => 0.1,
         Genre::Eurobeat => 0.08,
         Genre::Chiptune => 0.15,
-        Genre::Techno => 0.05,
+        // テクノはスタブ・アルペジオをスケール内の音だけにするので減和音を入れない
+        Genre::Techno => 0.0,
     };
     rng.chance(p) as usize
 }
@@ -913,12 +914,12 @@ pub(super) fn builds(
         ],
         // テクノ: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループを引き継ぐ
         Genre::Techno => &[
-            ("tonic pedal", 0.22),
-            ("hold", 0.22),
+            // 属音のペダル (dominant pedal) は短調で長三和音の V になりスケール外の音が出るので使わない
+            ("tonic pedal", 0.26),
+            ("hold", 0.24),
             ("drop loop", 0.2),
-            ("subdominant hold", 0.14),
-            ("short loop", 0.14),
-            ("dominant pedal", 0.08),
+            ("subdominant hold", 0.15),
+            ("short loop", 0.15),
         ],
         Genre::Chiptune => &[
             ("rising", 0.3),

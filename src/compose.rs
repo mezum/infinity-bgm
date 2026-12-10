@@ -1272,6 +1272,19 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             .find(|&i| chords[i] != before[i])
             .map(|i| i as u32 + 1);
     }
+    // テクノはスタブ・アルペジオ・ベースをスケール内の音だけにする: 短調の V (和声的短音階の長三和音) を
+    // 自然短音階の v に戻す (ビルドの終わり・ドロップへの繋ぎで作られる)
+    if genre == Genre::Techno {
+        for c in &mut chords {
+            // (フリギアは v が減三和音になるので VII にする)
+            let v = if harmony::is_dim(scale, "5") {
+                "7"
+            } else {
+                "5"
+            };
+            *c = c.replace("5(maj)", v);
+        }
+    }
 
     let kit = match genre {
         Genre::House => Kit {
@@ -3546,7 +3559,7 @@ fn master_volume(g: Genre) -> f32 {
         Genre::Edm => 1.15,
         Genre::Eurobeat => 1.09,
         Genre::Chiptune => 0.9,
-        Genre::Techno => 1.15,
+        Genre::Techno => 1.08,
     }
 }
 

@@ -464,6 +464,7 @@ fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
 fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     let chip = family(g) == Family::Chip;
     let house = g == Genre::House;
+    let techno = g == Genre::Techno;
     let kit = kit_of(g);
     let noise = if chip {
         NoiseKind::Lfsr
@@ -534,7 +535,8 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
                 noise
             };
             // ハウスは少し暗く (90 年代のハウスのハットは高域を削った温かい音。docs/sound_design.md「ハウス」)
-            d.tone = if house { 0.45 } else { 0.7 };
+            // テクノも暗め (909 のハットの 3〜4 kHz の共鳴を削る。docs/sound_design.md「テクノ」)
+            d.tone = if house || techno { 0.45 } else { 0.7 };
             d.attack = 0.001;
             d.kit = kit;
         }),
@@ -545,7 +547,15 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
                 hp: 500.0,
                 high: -2.0,
                 high_freq: 10000.0,
-                lp: if house { 11000.0 } else { 0.0 }
+                lp: if techno {
+                    9000.0
+                } else if house {
+                    11000.0
+                } else {
+                    0.0
+                },
+                mid2: if techno { -3.0 } else { 0.0 },
+                mid2_freq: if techno { 3500.0 } else { 2500.0 }
             }),
             fx!(Notepan {
                 mode: crate::fx::NotepanMode::Alternate,
@@ -561,6 +571,8 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             // (148 BPM で決めた長さ。速いテンポでも 16 分 1 つに収まるよう縮める)
             d.decay = if family(g) == Family::Euro {
                 0.25 * (148.0 / p.bpm as f32).min(1.0)
+            } else if techno {
+                0.45
             } else {
                 0.5
             };
@@ -572,7 +584,10 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         vec![fx!(Eq {
             hp: 400.0,
             high: -2.0,
-            high_freq: 10000.0
+            high_freq: 10000.0,
+            lp: if techno { 11000.0 } else { 0.0 },
+            mid2: if techno { -3.0 } else { 0.0 },
+            mid2_freq: if techno { 3500.0 } else { 2500.0 }
         })],
         none,
     );

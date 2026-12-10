@@ -407,6 +407,124 @@ fn house_sound() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// テクノらしい音 (docs/sound_design.md「テクノ」): キックは頭 100 Hz 以上から 120 ms で主音に合わせた 35〜75 Hz、
+/// -20 dB まで 120〜450 ms。ランブルは 120 Hz 以下が主 (-3 dB 以上) で長く (-20 dB まで 300 ms 以上) 尾を引き、
+/// 左右が同じ (モノラル)。ハットは暗め (重心 9 kHz 以下)。スタブは中域 (重心 400〜4000 Hz)
+#[test]
+fn techno_sound() {
+    let mut bad = vec![];
+    let seed = (1..=20)
+        .find(|&x| {
+            generate(Genre::Techno, x, &Options::default())
+                .tracks
+                .iter()
+                .any(|t| t.name == "rumble")
+        })
+        .unwrap();
+    let s = generate(Genre::Techno, seed, &Options::default());
+    let pcm = |t: &str, text: &str, f: Follow| solo_pcm(&s, t, text, f, 0).unwrap();
+    let one = |t: &str| hit_feats(&pcm(t, "x:1 | .:1", Follow::None));
+    let (k, h) = (one("kick"), one("hat"));
+    let r = pcm("rumble", "x:1 | .:1", Follow::None);
+    let rf = hit_feats(&r);
+    let st = hit_feats(&pcm("chords", "[1 3 5]:16 .:8. .:2 | .:1", Follow::Chord));
+    println!("kick {k:?}\nhat {h:?}\nrumble {rf:?}\nstab {st:?}");
+    if k.f0[0] < 100.0 || !(35.0..=75.0).contains(&k.f0[3]) || !(120.0..=450.0).contains(&k.t20_ms)
+    {
+        bad.push(format!("キック {:?} / {} ms", k.f0, k.t20_ms));
+    }
+    if rf.bands[0] < -3.0 || rf.t20_ms < 300.0 {
+        bad.push(format!("ランブル {:?} / {} ms", rf.bands, rf.t20_ms));
+    }
+    let side = r
+        .chunks(2)
+        .map(|f| (f[0] - f[1]).abs())
+        .fold(0f32, f32::max);
+    if side > 1e-6 {
+        bad.push(format!("ランブルの左右差 {side}"));
+    }
+    if h.centroid > 9_000.0 {
+        bad.push(format!("ハットの重心 {:.0} Hz", h.centroid));
+    }
+    if !(400.0..=4000.0).contains(&st.centroid) {
+        bad.push(format!("スタブの重心 {:.0} Hz", st.centroid));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// テクノの形 (20 曲、docs/genres.md「テクノ」): 124〜132 BPM、短調系 (3 度が短い) が 8 割以上、転調しない、
+/// セットアップ 8 小節と 8 小節単位のセクション、ベース・スタブ・アルペジオはスケール内の音だけ、
+/// ランブルはヴァース・ビルド・ドロップだけ (前後の曲と重ねるセットアップ・イントロ・アウトロには無い)、
+/// 最後のドロップにスタブとアルペジオが揃う
+#[test]
+fn techno_shape() {
+    use crate::score::SectionKind;
+    let mut bad = vec![];
+    let mut minor = 0;
+    let n = 20;
+    for seed in 1..=n {
+        let s = generate(Genre::Techno, seed, &Options::default());
+        let bpm = s.tempo[0].bpm;
+        if !(124.0..=132.0).contains(&bpm) {
+            bad.push(format!("{seed}: {bpm} BPM"));
+        }
+        minor += (s.key[0].scale.semis(2) == 3) as u64;
+        if s.key.len() != 1 {
+            bad.push(format!("{seed}: 転調 {}", s.key.len() - 1));
+        }
+        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+            bad.push(format!("{seed}: セクションの長さ"));
+        }
+        let (root, iv) = (s.key[0].root.midi, s.key[0].scale.intervals());
+        for t in ["bass", "chords", "arp"] {
+            let out = stats::expand(&s, t)
+                .iter()
+                .filter(|e| !iv.contains(&((e.midi - root).rem_euclid(12))))
+                .count();
+            if out > 0 {
+                bad.push(format!("{seed} {t}: スケール外 {out} 音"));
+            }
+        }
+        let sec_of = |beat: f64| {
+            let bar = (beat / 4.0) as u32 + 1;
+            s.sections
+                .iter()
+                .find(|x| x.at <= bar && bar < x.at + x.bars)
+                .map(|x| x.kind)
+        };
+        for e in stats::expand(&s, "rumble") {
+            let k = sec_of(e.beat);
+            if !matches!(
+                k,
+                Some(SectionKind::Verse | SectionKind::Build | SectionKind::Drop)
+            ) {
+                bad.push(format!("{seed}: ランブルが {k:?} に"));
+                break;
+            }
+        }
+        let last = s
+            .sections
+            .iter()
+            .rfind(|x| x.kind == SectionKind::Drop)
+            .unwrap();
+        for t in ["chords", "arp"] {
+            let lo = (last.at - 1) as f64 * 4.0;
+            let hi = lo + last.bars as f64 * 4.0;
+            if !stats::expand(&s, t)
+                .iter()
+                .any(|e| (lo..hi).contains(&e.beat))
+            {
+                bad.push(format!("{seed}: 最後のドロップに {t} が無い"));
+            }
+        }
+    }
+    println!("短調系 {minor} / {n}");
+    if minor * 10 < n * 8 {
+        bad.push(format!("短調系 {minor} / {n}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// ユーロビートの形の集計: ハットの基本形・ベースのパターン・リフの音価・リードの音色
 #[derive(Default)]
 pub(super) struct EuroShape {

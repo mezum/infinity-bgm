@@ -146,7 +146,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan, kick_tune: f32, ghost: bool) {
                 tone: 0.0,
                 ..Default::default()
             }),
-            0.16,
+            0.11,
             0.0,
             vec![
                 fx!(Reverb {
