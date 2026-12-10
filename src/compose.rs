@@ -952,11 +952,8 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         let (mut line, base) = phrase(rng, st, h, at, 8, form, None, cad1, None);
         let second = vary_tail(rng, st, h, &line, at, at + 8 * BAR, 8 * BAR, cad2);
         line.extend(second);
-        if rng.chance(st.pickup) {
-            add_pickup(rng, st, h, &mut line, at);
-        }
-        if rng.chance(st.pickup * 0.5) {
-            add_pickup(rng, st, h, &mut line, at + 8 * BAR);
+        if let Some(pl) = plan_pickup(rng, st) {
+            pickups(st, h, &mut line, at, 16, &pl);
         }
         (shift(&line, -at, 0), base)
     };
@@ -988,6 +985,9 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     Break => {
                         let mut v = augment(&hook, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
+                        if let Some(pl) = plan_pickup(rng, st) {
+                            pickups(st, h, &mut v, s.t(), s.bars as i32, &pl);
+                        }
                         mel.add(
                             keys,
                             "theme",
@@ -1002,6 +1002,9 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     Verse if p.genre == Genre::Edm => {
                         let mut v = augment(&hook, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
+                        if let Some(pl) = plan_pickup(rng, st) {
+                            pickups(st, h, &mut v, s.t(), s.bars as i32, &pl);
+                        }
                         mel.add(
                             "keys",
                             "theme",
@@ -1037,17 +1040,24 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 CAD_TONIC,
                 None,
             );
+            let mut riff = riff;
+            if let Some(pl) = plan_pickup(rng, &EURO_RIFF) {
+                pickups(&EURO_RIFF, h, &mut riff, riff_sec.t(), 8, &pl);
+            }
             let riff = shift(&riff, -riff_sec.t(), 0);
             let a_sec = first(AMelo).unwrap();
             let form = pick_form(rng, &EURO_A);
             let (mut amelo, _) = phrase(rng, &EURO_A, h, a_sec.t(), 8, form, None, CAD_HALF, None);
-            if rng.chance(EURO_A.pickup) {
-                add_pickup(rng, &EURO_A, h, &mut amelo, a_sec.t());
+            if let Some(pl) = plan_pickup(rng, &EURO_A) {
+                pickups(&EURO_A, h, &mut amelo, a_sec.t(), 8, &pl);
             }
             let amelo = shift(&amelo, -a_sec.t(), 0);
             let b_sec = first(BMelo).unwrap();
             let form = pick_form(rng, &EURO_B);
-            let (bmelo, _) = phrase(rng, &EURO_B, h, b_sec.t(), 8, form, None, CAD_HALF, None);
+            let (mut bmelo, _) = phrase(rng, &EURO_B, h, b_sec.t(), 8, form, None, CAD_HALF, None);
+            if let Some(pl) = plan_pickup(rng, &EURO_B) {
+                pickups(&EURO_B, h, &mut bmelo, b_sec.t(), 8, &pl);
+            }
             let bmelo = shift(&bmelo, -b_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
             let (sabi, _) = theme16(rng, &EURO_SABI, sabi_sec.t(), CAD_TONIC, CAD_TONIC);
@@ -1084,7 +1094,40 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
 }
 
 /// メロディを clip に切り出して配置する。同じ形 (移調で一致するものを含む) の clip は使い回す
-fn emit_melody(b: &mut Builder, p: &Plan, mel: Mel) {
+fn emit_melody(b: &mut Builder, p: &Plan, mut mel: Mel) {
+    // アウフタクトの区間 (頭の前) で鳴っている他の音 (同じトラックの前のフレーズの末尾、別のメロディ
+    // トラックの音) は、アウフタクトの手前で切る
+    let mut spans: Vec<(i32, i32)> = vec![];
+    for mt in mel.tracks.values() {
+        let mut ps: Vec<&Note> = mt
+            .notes
+            .iter()
+            .filter(|n| n.role == melody::Role::Pickup)
+            .collect();
+        ps.sort_by_key(|n| n.start);
+        for n in ps {
+            match spans.last_mut() {
+                Some(sp) if sp.1 == n.start => sp.1 = n.start + n.len,
+                _ => spans.push((n.start, n.start + n.len)),
+            }
+        }
+    }
+    for mt in mel.tracks.values_mut() {
+        mt.notes.retain(|n| {
+            n.role == melody::Role::Pickup || !spans.iter().any(|&(a, e)| (a..e).contains(&n.start))
+        });
+        for n in mt
+            .notes
+            .iter_mut()
+            .filter(|n| n.role != melody::Role::Pickup)
+        {
+            for &(a, _) in &spans {
+                if n.start < a && n.start + n.len > a {
+                    n.len = a - n.start;
+                }
+            }
+        }
+    }
     for (track, mut mt) in mel.tracks {
         if let Some((bar, semis)) = p.modulation {
             // 転調するセクションへのアウフタクトは旧キーの区間で鳴るので、新しいキーの高さになるよう書き直す

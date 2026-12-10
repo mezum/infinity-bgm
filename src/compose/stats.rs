@@ -44,8 +44,11 @@ pub struct MelodyStats {
     pub climax_pos: f64,
     /// セクションごとの 1 小節あたりの発音数 (全トラック)
     pub density: Vec<(SectionKind, String, f64)>,
-    /// メロディの clip 配置 (= モチーフ 1 個分の単位) のうち、アウフタクト (`pickup` > 0) で始まる割合
+    /// メロディのフレーズ (4 小節グリッド上の頭から始まるメロディの配置。問い・答えの 4 小節) のうち、
+    /// アウフタクト (`pickup` > 0) で始まる割合
     pub pickup_ratio: f64,
+    /// メロディの clip 配置 (= モチーフ 1 個分の単位) のうち、アウフタクトで始まる割合
+    pub pickup_motif_ratio: f64,
     /// セクションの頭に置いたメロディの配置のうち、アウフタクトで始まる割合 (サビ・ドロップの入りなど)
     pub entry_pickup_ratio: f64,
     /// アウフタクトの長さの分布 (回数): [8 分 1 つ以下, 1 拍以下, 1 拍半以下, 2 拍以下, 2 拍超]
@@ -86,8 +89,8 @@ impl fmt::Display for MelodyStats {
         )?;
         writeln!(
             f,
-            "  弱起 {:.2} (セクション頭 {:.2}) / 長さの分布 [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] {:?}",
-            self.pickup_ratio, self.entry_pickup_ratio, self.pickup_lens
+            "  弱起 フレーズ {:.2} / モチーフ {:.2} / セクション頭 {:.2} / 長さの分布 [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] {:?}",
+            self.pickup_ratio, self.pickup_motif_ratio, self.entry_pickup_ratio, self.pickup_lens
         )?;
         write!(f, "  密度 (発音数/小節):")?;
         for (k, name, d) in &self.density {
@@ -402,6 +405,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
         st.highest = 0;
     }
     let (mut units, mut with_pickup, mut entries, mut entries_pickup) = (0, 0, 0, 0);
+    let (mut phrases4, mut phrases4_pickup) = (0, 0);
     for t in s
         .tracks
         .iter()
@@ -415,6 +419,9 @@ pub fn analyze(s: &Score) -> MelodyStats {
             let entry = p.at.beat == 1.0 && s.sections.iter().any(|sec| sec.at == p.at.bar);
             units += p.loops as usize;
             entries += entry as usize;
+            let head4 = p.at.beat == 1.0 && (p.at.bar - 1) % 4 == 0;
+            phrases4 += head4 as usize;
+            phrases4_pickup += (head4 && clip.pickup > 0.0) as usize;
             if clip.pickup > 0.0 {
                 with_pickup += 1;
                 entries_pickup += entry as usize;
@@ -428,7 +435,8 @@ pub fn analyze(s: &Score) -> MelodyStats {
             }
         }
     }
-    st.pickup_ratio = ratio(with_pickup, units);
+    st.pickup_ratio = ratio(phrases4_pickup, phrases4);
+    st.pickup_motif_ratio = ratio(with_pickup, units);
     st.entry_pickup_ratio = ratio(entries_pickup, entries);
     let mut counts = vec![0usize; s.bars as usize];
     for t in &s.tracks {

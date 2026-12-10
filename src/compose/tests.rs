@@ -146,11 +146,25 @@ fn melody_quality() {
         // 音程の分布はフック (1 つのモチーフの反復) の型で曲ごとに大きく振れるので、
         // 1 曲ごとには外れ値だけを弾き、目安の範囲はジャンル内の平均で確かめる
         let mut sum = [0.0; 5];
+        let mut pickup = 0.0;
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
             let id = format!("{g:?} seed {seed}: {m}");
             let iv = m.intervals;
+            pickup += m.pickup_ratio / SEEDS.len() as f64;
+            // アウフタクトが前の音と重ならない (同じトラックで前の音を切ってから入る)
+            for &name in MELODY_TRACKS {
+                let ev = stats::expand(&s, name);
+                for w in ev.windows(2) {
+                    if w[0].beat + w[0].dur > w[1].beat + 1e-9 {
+                        bad.push(format!(
+                            "{g:?} {seed}: {name} の音が重なる ({} 拍)",
+                            w[1].beat
+                        ));
+                    }
+                }
+            }
             for (a, x) in sum.iter_mut().zip(iv) {
                 *a += x / SEEDS.len() as f64;
             }
@@ -205,6 +219,8 @@ fn melody_quality() {
             ("2 度", sum[1], 0.3, 0.52),
             ("4 度以上", sum[3] + sum[4], 0.1, 0.3),
             ("6 度以上", sum[4], 0.0, 0.15),
+            // フレーズ (4 小節の問い・答え) の 4 割以上をアウフタクトで始める
+            ("弱起", pickup, 0.35, 1.0),
         ];
         for (what, x, lo, hi) in avg {
             if !(lo..=hi).contains(&x) {
@@ -316,9 +332,9 @@ fn render_all() {
 #[ignore]
 fn melody_report() {
     println!(
-        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム | 弱起 | セクション頭の弱起 | 弱起の長さ [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] |"
+        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム | 弱起 (フレーズ) | 弱起 (モチーフ) | セクション頭の弱起 | 弱起の長さ [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..105).collect();
     for g in GENRES {
         let ms: Vec<MelodyStats> = seeds
@@ -334,7 +350,7 @@ fn melody_report() {
             }
         }
         println!(
-            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} | {:.2} | {:.2} | {lens:?} |",
+            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {lens:?} |",
             avg(&|m| m.intervals[0]),
             avg(&|m| m.intervals[1]),
             avg(&|m| m.intervals[2]),
@@ -349,6 +365,7 @@ fn melody_report() {
             avg(&|m| m.distinct_rhythms as f64),
             avg(&|m| m.top_rhythm_share),
             avg(&|m| m.pickup_ratio),
+            avg(&|m| m.pickup_motif_ratio),
             avg(&|m| m.entry_pickup_ratio),
         );
     }

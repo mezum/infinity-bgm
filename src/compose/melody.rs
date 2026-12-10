@@ -140,9 +140,14 @@ pub(crate) struct Style {
     pub mutate: f64,
     /// モチーフの長さ (小節)
     pub bars: i32,
-    /// フレーズ頭にアウフタクトを付ける確率と、その 1 音の長さ (16 分単位)
+    /// フレーズ (主題) にアウフタクトを付ける確率と、その 1 音の基本の長さ (16 分単位)
     pub pickup: f64,
     pub pickup_unit: i32,
+    /// アウフタクト全体の長さ (16 分単位) の重み。8 分 1 つ〜1 拍半を中心に、時々 2〜3 拍
+    pub pickup_lens: &'static [(i32, f64)],
+    /// アウフタクトを付ける頭の選び方の重み: [フレーズ頭だけ (初回のみ), 4 小節ごと (問いと答えの頭),
+    /// モチーフの頭すべて (アウフタクトもモチーフの一部として反復)]
+    pub pickup_modes: [f64; 3],
     pub contours: &'static [Contour],
     /// 最高音を置く位置 (フレーズ内の割合)
     pub climax: (f64, f64),
@@ -190,8 +195,10 @@ pub(crate) static TRANCE: Style = Style {
     max_run: 3,
     mutate: 0.5,
     bars: 2,
-    pickup: 0.7,
+    pickup: 0.85,
     pickup_unit: 1,
+    pickup_lens: &[(2, 0.3), (4, 0.35), (6, 0.2), (8, 0.1), (12, 0.05)],
+    pickup_modes: [0.2, 0.45, 0.35],
     contours: &[Contour::Arch, Contour::Arch, Contour::Rise, Contour::Wave],
     climax: (0.5, 0.85),
     forms: &[&[Same, Seq, Same, Contrast], &[Same, Tail, Same, Tail]],
@@ -226,8 +233,10 @@ pub(crate) static HOUSE: Style = Style {
     max_run: 2,
     mutate: 0.6,
     bars: 2,
-    pickup: 0.2,
+    pickup: 0.75,
     pickup_unit: 2,
+    pickup_lens: &[(2, 0.35), (4, 0.3), (6, 0.2), (8, 0.15)],
+    pickup_modes: [0.2, 0.45, 0.35],
     contours: &[Contour::Wave, Contour::Wave, Contour::Arch],
     climax: (0.5, 0.85),
     forms: &[&[Same, Same, Same, Tail], &[Same, Tail, Same, Keep]],
@@ -261,8 +270,10 @@ pub(crate) static EDM: Style = Style {
     max_run: 3,
     mutate: 0.4,
     bars: 1,
-    pickup: 0.4,
+    pickup: 0.75,
     pickup_unit: 1,
+    pickup_lens: &[(2, 0.4), (3, 0.15), (4, 0.3), (6, 0.15)],
+    pickup_modes: [0.15, 0.5, 0.35],
     contours: &[Contour::Wave, Contour::Arch, Contour::Descend],
     climax: (0.5, 0.85),
     forms: &[
@@ -296,8 +307,10 @@ pub(crate) static EURO_RIFF: Style = Style {
     max_run: 2,
     mutate: 0.3,
     bars: 1,
-    pickup: 0.3,
+    pickup: 0.5,
     pickup_unit: 1,
+    pickup_lens: &[(2, 0.5), (4, 0.5)],
+    pickup_modes: [0.5, 0.5, 0.0],
     contours: &[Contour::Rise, Contour::Arch, Contour::Wave],
     climax: (0.4, 0.6),
     forms: &[&[Same, Seq, Same, Tail, Same, Seq, Same, Contrast]],
@@ -329,8 +342,10 @@ pub(crate) static EURO_SABI: Style = Style {
     max_run: 2,
     mutate: 0.35,
     bars: 2,
-    pickup: 0.9,
+    pickup: 0.95,
     pickup_unit: 2,
+    pickup_lens: &[(4, 0.3), (6, 0.35), (8, 0.2), (12, 0.15)],
+    pickup_modes: [0.25, 0.45, 0.3],
     contours: &[Contour::Arch],
     climax: (0.7, 0.9),
     forms: &[&[Same, Tail, Same, Tail], &[Same, Seq, Same, Tail]],
@@ -356,8 +371,10 @@ pub(crate) static EURO_A: Style = Style {
     max_run: 2,
     mutate: 0.4,
     bars: 2,
-    pickup: 0.5,
+    pickup: 0.7,
     pickup_unit: 2,
+    pickup_lens: &[(2, 0.3), (4, 0.4), (6, 0.3)],
+    pickup_modes: [0.2, 0.4, 0.4],
     contours: &[Contour::Wave, Contour::Descend],
     climax: (0.2, 0.9),
     forms: &[&[Same, Seq, Same, Tail]],
@@ -379,8 +396,10 @@ pub(crate) static EURO_B: Style = Style {
     max_run: 2,
     mutate: 0.3,
     bars: 2,
-    pickup: 0.6,
+    pickup: 0.8,
     pickup_unit: 2,
+    pickup_lens: &[(4, 0.4), (6, 0.4), (8, 0.2)],
+    pickup_modes: [0.15, 0.5, 0.35],
     contours: &[Contour::Rise],
     climax: (0.7, 0.95),
     forms: &[&[Same, Up(1), Up(2), Tail]],
@@ -414,8 +433,10 @@ pub(crate) static CHIP: Style = Style {
     max_run: 3,
     mutate: 0.4,
     bars: 2,
-    pickup: 0.5,
+    pickup: 0.75,
     pickup_unit: 1,
+    pickup_lens: &[(2, 0.3), (3, 0.1), (4, 0.35), (6, 0.15), (8, 0.1)],
+    pickup_modes: [0.2, 0.45, 0.35],
     contours: &[Contour::Arch, Contour::Wave],
     climax: (0.55, 0.8),
     forms: &[
@@ -1366,58 +1387,208 @@ fn break_scales(h: &Harm, line: &mut [Note]) {
     }
 }
 
-/// フレーズ頭 `at` の前にアウフタクトを付ける。重なる前の音は切り詰める
-pub(crate) fn add_pickup(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32) {
-    let Some(first) = line.iter().find(|n| n.start == at).copied() else {
+/// アウフタクトの音の選び方 (頭の音へどう入るか)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PickKind {
+    /// 下から順次で駆け上がる (最も多い)
+    StepUp,
+    /// 上から順次で降りる
+    StepDown,
+    /// その時点の (= 前の小節の) コードトーンの分散で駆け上がる
+    Arp,
+    /// 同音連打で入る (頭の音の先取り)
+    Repeat,
+    /// 回り込み (上 → 下 → 頭)
+    Turn,
+}
+
+/// フレーズ 1 つ分のアウフタクトの型。モチーフの反復でも同じ型 (長さ・リズム・音の選び方) を使う
+#[derive(Clone, Debug)]
+pub(crate) struct PickupPlan {
+    /// 音価の列 (16 分単位、合計がアウフタクトの長さ)
+    pub rhythm: Vec<i32>,
+    pub kind: PickKind,
+    /// 0 = フレーズ頭だけ、1 = 4 小節ごと、2 = モチーフの頭すべて
+    pub mode: usize,
+}
+
+/// 長さ L (16 分単位) のアウフタクトのリズム候補。pickup_unit = 2 (8 分基調) なら 16 分を避ける
+fn pickup_rhythms(len: i32, unit: i32) -> &'static [&'static [i32]] {
+    match (len, unit) {
+        (2, 1) => &[&[2], &[1, 1]],
+        (2, _) => &[&[2]],
+        (3, _) => &[&[1, 2], &[1, 1, 1]],
+        (4, 1) => &[&[2, 2], &[1, 1, 1, 1], &[2, 1, 1]],
+        (4, _) => &[&[2, 2], &[4]],
+        (6, 1) => &[&[2, 2, 2], &[2, 1, 1, 2]],
+        (6, _) => &[&[2, 2, 2], &[4, 2]],
+        (8, _) => &[&[2, 2, 2, 2], &[4, 2, 2]],
+        _ => &[&[4, 2, 2, 2, 2], &[4, 4, 2, 2]],
+    }
+}
+
+/// フレーズのアウフタクトの型を選ぶ。付けないなら None
+pub(crate) fn plan_pickup(rng: &mut Rng, st: &Style) -> Option<PickupPlan> {
+    if !rng.chance(st.pickup) {
+        return None;
+    }
+    let len = *rng.weighted(
+        &st.pickup_lens
+            .iter()
+            .map(|&(l, w)| (l, w))
+            .collect::<Vec<_>>(),
+    );
+    let rhythm = rng.pick(pickup_rhythms(len, st.pickup_unit)).to_vec();
+    let kind = *rng.weighted(&[
+        (PickKind::StepUp, 0.35),
+        (PickKind::StepDown, 0.15),
+        (PickKind::Arp, 0.25),
+        (PickKind::Repeat, 0.15),
+        (PickKind::Turn, 0.1),
+    ]);
+    let m = st.pickup_modes;
+    let mode = *rng.weighted(&[(0, m[0]), (1, m[1]), (2, m[2])]);
+    Some(PickupPlan { rhythm, kind, mode })
+}
+
+/// `line` (`at` から `bars` 小節) に、型 `plan` でアウフタクトを付ける。頭は型の mode で決める
+/// (フレーズ頭 = 8 小節ごと / 4 小節ごと / モチーフの頭すべて)。前の音とは重ならないようにし、
+/// 入る余地が足りない頭では短くするか付けない
+pub(crate) fn pickups(
+    st: &Style,
+    h: &Harm,
+    line: &mut Vec<Note>,
+    at: i32,
+    bars: i32,
+    plan: &PickupPlan,
+) {
+    let u = st.bars * BAR;
+    let every = match plan.mode {
+        0 => 8 * BAR,
+        1 => 4 * BAR,
+        _ => u,
+    };
+    let mut t = at;
+    while t < at + bars * BAR {
+        add_pickup(st, h, line, t, plan);
+        t += every;
+    }
+    // 駆け上がりがそのまま頭の後の順次に続くと長い音階になるので切る
+    break_scales(h, line);
+}
+
+/// 頭 `head` の前にアウフタクトを 1 つ付ける
+fn add_pickup(st: &Style, h: &Harm, line: &mut Vec<Note>, head: i32, plan: &PickupPlan) {
+    let Some(first) = line
+        .iter()
+        .find(|n| n.start == head && n.role != Role::Pickup)
+        .copied()
+    else {
         return;
     };
-    let n = rng.range(2, if st.pickup_unit == 1 { 4 } else { 3 });
-    let u = st.pickup_unit;
-    let start = at - n * u;
-    // 直前の音から跳躍して入るときは、跳躍と反対向きの順次でアウフタクトを進める (gap-fill)
-    let before = line.iter().rev().find(|x| x.start < start).map(|x| x.step);
-    let shape = match before {
-        Some(b) if b > first.step + 2 => rng.below(6),
-        Some(b) if b < first.step - 2 => 6 + rng.below(2),
-        _ => rng.below(10),
+    // 前の骨格音 (頭より前で最後に発音するコードトーン・倚音) は 8 分以上残す。その後の経過音・刺繍音は
+    // アウフタクトに置き換えてよい。足りなければアウフタクトを短くする
+    let prev = line
+        .iter()
+        .filter(|n| n.start < head && n.role != Role::Pickup && n.anchor())
+        .map(|n| n.start)
+        .max();
+    let room = prev.map_or(12, |p| (head - p - 2).min(12));
+    let mut rhythm = plan.rhythm.clone();
+    while rhythm.iter().sum::<i32>() > room && !rhythm.is_empty() {
+        rhythm.remove(0);
+    }
+    if rhythm.is_empty() {
+        return;
+    }
+    let len: i32 = rhythm.iter().sum();
+    let start = head - len;
+    let times: Vec<i32> = rhythm
+        .iter()
+        .scan(start, |t, &d| {
+            let x = *t;
+            *t += d;
+            Some(x)
+        })
+        .collect();
+    let n = times.len();
+    // 頭から逆向きに音を決める。最後の 3 音までは型どおり、それより前はコードトーンを下へ分散
+    let mut steps = vec![0; n];
+    // 分散和音は 3 度以上下のコードトーンへ (2 度だと音階の連続になる)
+    let below_ct = |t: i32, from: i32| (2..=4).map(|k| from - k).find(|&c| h.is_ct(t, c));
+    // 頭の同音連続 (連打の上限を超えないように)
+    let run = line
+        .iter()
+        .filter(|x| x.start >= head && x.role != Role::Pickup)
+        .take_while(|x| x.step == first.step)
+        .count();
+    // 頭の後が順次で同じ向きに続くなら、順次のアウフタクトは長い音階になるので分散和音で入る
+    let after = line
+        .iter()
+        .find(|x| x.start > head && x.role != Role::Pickup)
+        .map_or(0, |x| x.step - first.step);
+    let kind = match plan.kind {
+        PickKind::StepUp if after == 1 => PickKind::Arp,
+        PickKind::StepDown if after == -1 => PickKind::Arp,
+        k => k,
     };
-    let mut ps = vec![];
-    for k in 0..n {
-        let t = start + k * u;
-        let d = n - k; // 頭の音までの残り
-        let s = match shape {
-            // 下から順次で駆け上がる (最も多い)
-            0..=5 => first.step - d,
-            // 上から順次で降りる
-            6..=7 => first.step + d,
-            // 頭の音の 2 度下を挟む (5 度下 → 2 度下 → 頭)
-            _ => {
-                if k == n - 1 {
-                    first.step - 1
-                } else {
-                    first.step - 4 + k
-                }
-            }
+    let mut next = first.step;
+    for k in (0..n).rev() {
+        let d = (n - k) as i32; // 頭までの音数
+        let t = times[k];
+        let s = match kind {
+            PickKind::StepUp if d <= 2 => first.step - d,
+            PickKind::StepDown if d <= 2 => first.step + d,
+            PickKind::Repeat if d <= 2 && run + d as usize <= st.max_run.max(2) => first.step,
+            PickKind::Repeat if d <= 2 => below_ct(t, first.step).unwrap_or(first.step - 2),
+            PickKind::Turn if d <= 3 => first.step + [-1, 1, 0][d as usize - 1],
+            _ => below_ct(t, next).unwrap_or(next - 2),
         };
-        ps.push(Note {
-            start: t,
-            len: u,
-            step: s,
-            acc: h.alt(t, s),
+        steps[k] = s;
+        next = s;
+    }
+    // 強拍 (1・3 拍目) に来る音はそのコードのコードトーンへ寄せる
+    for k in 0..n {
+        let t = times[k];
+        if t.rem_euclid(8) == 0 && !h.is_ct(t, steps[k]) {
+            if let Some(c) = [-1, 1, -2, 2]
+                .iter()
+                .map(|d| steps[k] + d)
+                .find(|&c| h.is_ct(t, c))
+            {
+                steps[k] = c;
+            }
+        }
+    }
+    // 音域とフレーズの最高音を越えない (越えるなら下から順次に切り替える)
+    let top = line.iter().map(|x| x.step).max().unwrap_or(first.step);
+    if steps
+        .iter()
+        .any(|&s| s > top.max(first.step + 1) || s < st.lo - 3)
+    {
+        for k in 0..n {
+            steps[k] = first.step - (n - k).min(3) as i32;
+        }
+    }
+    // 前の音を切り詰める (余裕があれば 16 分の息継ぎを空ける)
+    for x in line.iter_mut() {
+        if x.start < start && x.end() > start {
+            let gap = if start - x.start >= 5 { 1 } else { 0 };
+            x.len = start - gap - x.start;
+        }
+    }
+    line.retain(|x| x.start < start || x.start >= head);
+    for k in 0..n {
+        line.push(Note {
+            start: times[k],
+            len: rhythm[k],
+            step: steps[k],
+            acc: h.alt(times[k], steps[k]),
             role: Role::Pickup,
             fig: first.fig,
         });
     }
-    line.retain(|x| x.start < start || x.start >= at);
-    for x in line.iter_mut() {
-        if x.start < start && x.end() > start {
-            x.len = start - x.start;
-        }
-    }
-    line.extend(ps);
     line.sort_by_key(|x| x.start);
-    // 駆け上がりがそのまま頭の後の順次に続くと長い音階になるので切る
-    break_scales(h, line);
 }
 
 /// 拡大 (音価を factor 倍)。アウフタクトは除く。`from` を起点に `to` に置く
@@ -1528,7 +1699,7 @@ pub(crate) fn cut(line: &[Note], start: i32, len: i32) -> (i32, Vec<Note>) {
         .iter()
         .filter(|n| {
             if n.role == Role::Pickup {
-                n.start >= start - 8 && n.start < start
+                n.start >= start - 12 && n.start < start
             } else {
                 n.start >= start && n.start < start + len
             }
