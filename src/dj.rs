@@ -1286,6 +1286,8 @@ impl Dj {
 
     /// `out` (インターリーブ L/R) を埋める。曲が無い間は無音
     pub fn process(&mut self, out: &mut [f32]) {
+        // エコー / リバーブ / フィルタの帰還が無音で非正規化数に張り付くと x86 で遅くなる
+        let _ftz = crate::render::FtzGuard::new();
         for fr in out.as_chunks_mut::<2>().0 {
             let (mut l, mut r) = self.tick();
             self.limiter.process(&mut l, &mut r, CEILING);

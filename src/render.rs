@@ -13,6 +13,70 @@ use crate::score::{
 use crate::synth::Inst;
 
 pub const SAMPLE_RATE: u32 = 48_000;
+
+/// 非正規化数を 0 に落とすか (既定 true。`bench --no-ftz` で比べるときだけ false にする)
+pub static FLUSH_DENORMALS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
+/// 非正規化数のガード: 生きている間、このスレッドの x86-64 の MXCSR に FTZ (flush-to-zero) と
+/// DAZ (denormals-are-zero) を立て、drop で元に戻す。
+///
+/// リバーブのコム / オールパス、biquad、SVF、ディレイの帰還などは入力が無音になると状態が指数的に減衰して
+/// 非正規化数に落ち、丸めでそこに張り付く (最小の非正規化数 × 0.84 は丸めで同じ値に戻る)。x86 は非正規化数の
+/// 演算をマイクロコードで処理するので 1 演算あたり数十〜百倍遅くなる。曲の途中で鳴らなくなったトラックの
+/// リバーブは以後ずっとこの状態になる。Apple Silicon (aarch64) は非正規化数をハードウェアで全速に処理するので
+/// 何もしない (FPCR.FZ を立てると Mac の出力が変わるだけで速くならない)。
+///
+/// MXCSR はスレッドごとなので、レンダリング ([`Renderer::render_block`]) と DJ のミキサー ([`crate::dj::Dj::process`])
+/// の入口で毎回立てる (呼び出し側のスレッドの設定を汚さない)。出力が変わるのは非正規化数 (|x| < 1.2e-38、
+/// -758 dBFS) になる値だけで、聞こえる差は無い。同じ機械・同じ設定なら決定的なまま。
+pub struct FtzGuard {
+    #[cfg(target_arch = "x86_64")]
+    saved: Option<u32>,
+}
+
+impl FtzGuard {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> FtzGuard {
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            if !FLUSH_DENORMALS.load(Relaxed) {
+                return FtzGuard { saved: None };
+            }
+            let saved = mxcsr::get();
+            // bit 15 = FTZ, bit 6 = DAZ
+            mxcsr::set(saved | 0x8040);
+            FtzGuard { saved: Some(saved) }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        FtzGuard {}
+    }
+}
+
+impl Drop for FtzGuard {
+    fn drop(&mut self) {
+        #[cfg(target_arch = "x86_64")]
+        if let Some(s) = self.saved {
+            mxcsr::set(s);
+        }
+    }
+}
+
+/// `_mm_getcsr` / `_mm_setcsr` は非推奨 (Rust は既定の浮動小数点環境を前提にする) なので inline asm で読み書きする。
+/// FTZ / DAZ が変えるのは非正規化数の扱いだけで、コンパイル時の定数畳み込みとの差も非正規化数に限られる
+#[cfg(target_arch = "x86_64")]
+mod mxcsr {
+    use std::arch::asm;
+    pub fn get() -> u32 {
+        let mut v = 0u32;
+        unsafe { asm!("stmxcsr [{}]", in(reg) &mut v, options(nostack, preserves_flags)) };
+        v
+    }
+    pub fn set(v: u32) {
+        unsafe { asm!("ldmxcsr [{}]", in(reg) &v, options(nostack, readonly, preserves_flags)) };
+    }
+}
 /// 制御レートの間隔 (サンプル)
 pub(crate) const CTRL: usize = 32;
 
@@ -660,6 +724,7 @@ impl Renderer {
     /// `out` (インターリーブ L/R) を埋め、書いたフレーム数を返す。曲の終端に達したら 0。
     /// ヒープ確保はしない。
     pub fn render_block(&mut self, out: &mut [f32]) -> usize {
+        let _ftz = FtzGuard::new();
         let frames = ((out.len() / 2) as u64).min(self.meta.total_frames - self.pos) as usize;
         let mut done = 0;
         while done < frames {
@@ -908,6 +973,20 @@ mod tests {
     use super::*;
 
     const EXAMPLE: &str = include_str!("../tests/fixtures/neon_highway.yaml");
+
+    #[test]
+    fn ftz_guard_flushes_only_while_alive_on_x86() {
+        use std::hint::black_box;
+        let x = black_box(1e-39f32);
+        assert!(x.is_subnormal());
+        {
+            let _g = FtzGuard::new();
+            let y = black_box(x) * black_box(1.0f32);
+            // x86-64 では DAZ で 0 になる。aarch64 では何もしない
+            assert_eq!(y == 0.0, cfg!(target_arch = "x86_64"), "{y:e}");
+        }
+        assert_eq!(black_box(x) * black_box(1.0f32), x, "drop で元に戻る");
+    }
 
     #[test]
     fn yaml_roundtrip() {
