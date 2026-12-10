@@ -474,7 +474,12 @@ fn form_energy_curve() {
 /// キックがハーフタイム (`downbeat`) の小節の一覧
 pub(super) fn half_time_bars(s: &Score) -> BTreeSet<u32> {
     let mut bars = BTreeSet::new();
-    for c in s.tracks.iter().filter(|t| t.name == "kick").flat_map(|t| &t.clips) {
+    for c in s
+        .tracks
+        .iter()
+        .filter(|t| t.name == "kick")
+        .flat_map(|t| &t.clips)
+    {
         if c.param.is_none() && c.clip == "downbeat" {
             let body = (s.clips[&c.clip].body_len() / 4.0).ceil().max(1.0) as u32;
             bars.extend(c.at.bar..c.at.bar + c.loops * body);
@@ -539,7 +544,10 @@ fn gaps_and_half_time_are_short() {
             }
         }
     }
-    assert!(gaps > 0 && halves > 0, "ギャップ {gaps}、ハーフタイム {halves}");
+    assert!(
+        gaps > 0 && halves > 0,
+        "ギャップ {gaps}、ハーフタイム {halves}"
+    );
 }
 
 /// 重ねない繋ぎのキー: 余韻が残る繋ぎ (Link::Tail) の余韻 (2 小節) は次の曲のセットアップ (和声無し、ベースは後半 4 小節から)

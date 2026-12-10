@@ -1620,7 +1620,10 @@ fn wind_chime_is_smooth() {
                 .map(|seed| (seed, generate(g, seed, &Options::default())))
                 .find(|(_, s)| s.tracks.iter().any(|t| t.name == track))
             else {
-                assert!(g == Genre::Eurobeat && track == "chime_down", "{g:?}: {track} が無い");
+                assert!(
+                    g == Genre::Eurobeat && track == "chime_down",
+                    "{g:?}: {track} が無い"
+                );
                 continue;
             };
             let c = chime_shape(&s, track).unwrap();
