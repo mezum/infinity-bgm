@@ -102,11 +102,11 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 
 - 全 examples (11 曲) を `render`: NaN/Inf 0。peak は手書き・機能見本が -2.2〜-1.0 dBFS、生成例はリミッタの上限 (-1.0 dBFS)。RMS は機能見本を除く 9 曲で -16.3〜-14.6 dBFS (fx_showcase -15.5、genre_sounds -16.7)
 - sunset_drive のリミッタ前のピーク (マスター -6 dB で描画 + 6 dB) は -0.7 dBFS (リミッタは 0.3 dB 程度しか掛からない)。neon_highway は -2.2 dBFS で掛からない
-- `mix pair_a pair_b --transition all --excerpt 8`: 全 7 種で NaN 0、peak 0.85〜0.97 (クリップなし)。拍ずれ: cut / echo / reverb / scratch / roll ≤ 0.05 ms、filter_sweep 2.0 ms、long_mix 62 ms (下記)
+- `mix pair_a pair_b --transition all --excerpt 8`: 全 7 種で NaN 0、peak 0.85〜0.97 (クリップなし)。拍ずれ: cut / echo / reverb / scratch / roll ≤ 0.05 ms、filter_sweep 0.21 ms、long_mix 0.29 ms (検出を直した後の値。下記)
 - `mix neon_highway sunset_drive --transition all --excerpt 8`: 全 7 種で NaN 0、peak 0.68〜0.80
 
 ### 拍ずれの指標について (要調査)
 
 `mix` の拍ずれ (`dj::verify_alignment`) は、重なる種類では「B の各キックと最寄りの A のキック」を比べ、1/4 拍未満なら数える。A のキックが拍の上にあることを前提にしているので、ミックス区間に付点 8 分のキメなど裏のキックがあると、ほぼ 1/4 拍 (144 BPM で 103 ms) のずれとして数えてしまう (neon_highway → sunset_drive の long_mix で 103 ms。neon_highway の 80 小節目のキメがミックス区間に入る)。作曲側で展開前のキックを 8 分・付点にすると、生成曲どうしでも同じことが起きる。
 
-pair_a → pair_b の long_mix (16 小節) の 62 ms は、両方のキックが全部拍の上にあるので、この理由では説明できない (逆再生のキック `rev_kick` を検証用の譜面から外しても同じ値)。gen_house → gen_edm の long_mix でも 55 ms。ずれがミックス区間の 1 拍だけなのか、テンポを寄せる間に少しずつずれるのかは確かめていない。
+pair_a → pair_b の long_mix の 62 ms、gen_house → gen_edm の 55 ms は、実際の拍ずれではなく `dj::onsets` の誤検出だった (解決済み)。全体の最大に対する固定のしきい値だったので、フェード中の小さいキックや、余韻の長い big room のキックで、アタックではなく胴鳴りの波打ちを拾っていた。「この先 50 ms の山の 50 %」を越えた位置を取る形に直し、逆再生のキックを計測から外した。直した後は生成例のどの組でも long_mix の拍ずれは 1 ms 未満。
