@@ -15,6 +15,7 @@ mod melody;
 mod rhythm;
 mod sound;
 mod stats;
+mod title;
 mod transition;
 
 pub use stats::{
@@ -44,6 +45,8 @@ pub struct Options {
     pub bpm: Option<f64>,
     /// 曲名 (省略時はシードから作る)
     pub title: Option<String>,
+    /// 曲名に使わない単語 (小文字)。連続再生で直近の曲と同じ単語が続かないように [`endless`] が入れる
+    pub avoid_words: Vec<String>,
     /// 前の曲 (DJ で重ねる相手)。あればテンポ・キー・イントロのコードを合わせる (README の「曲の繋ぎ目の和声」)
     pub after: Option<After>,
 }
@@ -139,6 +142,8 @@ impl std::str::FromStr for Genre {
 /// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)
 pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Send {
     let mut state = seed;
+    // 直近の曲名の単語 (同じ単語が近くで続かないように、次の曲名ではこれを避ける)
+    let mut recent: std::collections::VecDeque<String> = Default::default();
     move |genres, after| {
         // SplitMix64
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -154,9 +159,16 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
         let genre = pool[(z >> 32) as usize % pool.len()];
         let opts = Options {
             after: after.cloned(),
+            avoid_words: recent.iter().cloned().collect(),
             ..Options::default()
         };
-        generate(genre, z & 0xFFFF_FFFF, &opts)
+        let s = generate(genre, z & 0xFFFF_FFFF, &opts);
+        recent.extend(title::words(&s.title));
+        // 直近 4 曲分程度 (1 曲 1〜2 語)
+        while recent.len() > 8 {
+            recent.pop_front();
+        }
+        s
     }
 }
 
@@ -995,7 +1007,9 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         peaks: BTreeMap::new(),
         intro,
         outro,
-        title: opts.title.clone().unwrap_or_else(|| title(&mut rng)),
+        title: opts.title.clone().unwrap_or_else(|| {
+            title::make(seed, genre, scale.semis(2) == 3, bpm, &opts.avoid_words)
+        }),
         bpm,
         scale,
         root,
@@ -1012,32 +1026,6 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
     }
-}
-
-fn title(rng: &mut Rng) -> String {
-    const A: &[&str] = &[
-        "Neon", "Turbo", "Midnight", "Crimson", "Hyper", "Electric", "Solar", "Phantom", "Chrome",
-        "Nitro", "Silver", "Cyber", "Rapid", "Lunar", "Final", "Burning",
-    ];
-    const B: &[&str] = &[
-        "Highway",
-        "Circuit",
-        "Drift",
-        "Overdrive",
-        "Horizon",
-        "Lap",
-        "Boost",
-        "Apex",
-        "Slipstream",
-        "Grid",
-        "Rush",
-        "Corner",
-        "Skyline",
-        "Thunder",
-        "Velocity",
-        "Mirage",
-    ];
-    format!("{} {}", rng.pick(A), rng.pick(B))
 }
 
 /// 度数 (段, 臨時記号) で書いた音を、主音が `semis` 半音高いキーの度数で読んだ音として書き直す

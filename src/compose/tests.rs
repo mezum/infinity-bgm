@@ -296,6 +296,7 @@ fn bpm_option_and_genre_parse() {
             bpm: Some(150.0),
             title: Some("t".into()),
             after: None,
+            avoid_words: vec![],
         },
     );
     assert_eq!(s.tempo[0].bpm, 150.0);
@@ -2822,4 +2823,100 @@ fn tail_link_avoids_semitone_clash() {
     }
     let (tail, clean) = (cost[&(Link::Tail as u8)], cost[&(Link::Clean as u8)]);
     assert!(tail <= 1.2 && tail * 2.0 <= clean, "{tail} {clean}");
+}
+
+/// 連続再生の 1000 曲の曲名と、その集計 (曲名の重複率、最頻の単語の割合、レース系の単語を含む割合、型の数)
+fn title_stats(n: usize) -> (Vec<String>, f64, (String, f64), f64) {
+    let mut next = endless(2026);
+    let titles: Vec<String> = (0..n).map(|_| next(&[], None).title).collect();
+    let uniq: BTreeSet<&String> = titles.iter().collect();
+    let dup = 1.0 - uniq.len() as f64 / n as f64;
+    let mut words: BTreeMap<String, usize> = BTreeMap::new();
+    let mut total = 0;
+    for t in &titles {
+        for w in title::words(t) {
+            *words.entry(w).or_default() += 1;
+            total += 1;
+        }
+    }
+    let top = words.iter().max_by_key(|x| x.1).unwrap();
+    let top = (top.0.clone(), *top.1 as f64 / total as f64);
+    let race: BTreeSet<String> = title::THEMES
+        .iter()
+        .filter(|t| t.0 == "race")
+        .flat_map(|t| t.1.iter().chain(t.2).chain(t.3))
+        .flat_map(|w| title::words(w))
+        .collect();
+    let race = titles
+        .iter()
+        .filter(|t| title::words(t).iter().any(|w| race.contains(w)))
+        .count() as f64
+        / n as f64;
+    (titles, dup, top, race)
+}
+
+/// 曲名 (1000 曲の連続再生): 重複 5% 以下、最頻の単語が全単語の 2% 以下、レース系の単語を含む曲名 15% 以下、
+/// 直近 4 曲と単語が被らない、実在の作品名・不適切な語が無い。同じシードなら同じ曲名 (`--title` は優先)
+#[test]
+fn title_variety() {
+    let (titles, dup, top, race) = title_stats(1000);
+    println!("重複 {dup:.3} 最頻の単語 {top:?} レース系 {race:.3}");
+    assert!(dup <= 0.05, "{dup}");
+    assert!(top.1 <= 0.02, "{top:?}");
+    assert!(race <= 0.15, "{race}");
+    for (i, t) in titles.iter().enumerate() {
+        let ws = title::words(t);
+        for p in &titles[i.saturating_sub(4)..i] {
+            assert!(!title::words(p).iter().any(|w| ws.contains(w)), "{p} / {t}");
+        }
+        let lower = t.to_ascii_lowercase();
+        const BAD: &[&str] = &[
+            "kill", "blood", "death", "dead", "gun", "war", "hell", "drug", "sex", "nazi", "hate",
+            "slave", "terror", "bomb", "murder", "suicide", "demon", "satan", "drunk", "weed",
+            "porn", "gore",
+        ];
+        // 不適切な語は単語の一致 (warm の war などを誤検出しない)、作品名は部分一致
+        assert!(
+            !ws.iter()
+                .any(|w| BAD.iter().any(|b| w.trim_end_matches('s') == *b))
+                && !title::BLOCKED.iter().any(|b| lower.contains(b)),
+            "{t}"
+        );
+    }
+    let a = generate(Genre::House, 5, &Options::default()).title;
+    assert_eq!(a, generate(Genre::House, 5, &Options::default()).title);
+    let opts = Options {
+        title: Some("Fixed".into()),
+        ..Options::default()
+    };
+    assert_eq!(generate(Genre::House, 5, &opts).title, "Fixed");
+}
+
+/// 曲名の例と分布 (`cargo test --release -- --ignored title_report --nocapture`、曲数は TITLE_SONGS (既定 1000))
+#[test]
+#[ignore]
+fn title_report() {
+    let n = std::env::var("TITLE_SONGS").map_or(1000, |v| v.parse().unwrap());
+    let (titles, dup, top, race) = title_stats(n);
+    println!("重複 {dup:.3} 最頻の単語 {top:?} レース系 {race:.3}");
+    let mut themes: BTreeMap<&str, usize> = BTreeMap::new();
+    for t in &titles {
+        for w in title::words(t) {
+            for th in title::THEMES {
+                if th
+                    .1
+                    .iter()
+                    .chain(th.2)
+                    .chain(th.3)
+                    .any(|x| title::words(x).contains(&w))
+                {
+                    *themes.entry(th.0).or_default() += 1;
+                }
+            }
+        }
+    }
+    println!("テーマ別の単語数 {themes:?}");
+    for t in titles.iter().take(30) {
+        println!("  {t}");
+    }
 }
