@@ -115,6 +115,7 @@ cargo test --release spice_rules -- --nocapture                       # dim / su
 | メロディがなだらかな変化が多くて、ちょっと不自然 (docs/melody.md) | 2 度の割合・音階の連続・跳躍 | 2 度はジャンル平均 0.25〜0.52 (曲ごとに 0.1〜0.7)、音階の連続 最長 8・割合 0.15 以下、4 度以上 0.1〜0.33 (`melody_quality`) |
 | 同上 (不自然) | 浮いた音 | 1% 未満 (`melody_tones_are_explained`) |
 | 同上 (不自然) | メロディの半音進行・増音程 | ジャンル平均 0.15 以下・0.04 以下 (`mood_limits`) |
+| メインメロディは盛り上がるところは数音だけ和音にできると良いかも (docs/melody.md 6.5) | ハモリの数・位置 (セクション)・音程の分布・3 和音の割合 (`harmony_notes_report`。1 曲 5 箇所前後、最後のドロップが最も多い) | 盛り上がるセクション (ドロップ相当、リフを除く) の外に 0、1 セクション 8 小節あたり 2 箇所・1 曲 16 箇所まで、主旋律がトップノート、コードトーン、主旋律・構成音・ベースと半音の衝突 0、合計の音量の跳ね 2.5 dB 以内、ハモリのある曲 8 割以上 (`lead_harmony`)。主旋律の指標はハモリを除いて数える |
 | (盛り上がり) | 最後のドロップが最高音 | ハウス・トランス・EDM は 8 割以上 (`climax_alignment`) |
 | 長く流すとテンポが 143〜146 BPM に寄って単調 (以前) → 各ジャンルは典型的なテンポで (要望、2026-12) | ジャンルごとのテンポの範囲と散らばり・ジャンルの比率・重ねる組のテンポ差・種類の分布 | 300 曲で各曲がジャンルの範囲内・範囲の半分以上の値が出る、ジャンルは各 12〜28%、重ねる組はテンポ差 3 BPM 以内、重なる種類 3.5〜5.5 割・どの種類も 27% 以下・同じ種類が続かない、重ねない組で 25 BPM 以上の差がある (`tempo_follows_genre`)。house + euro-beat だけなら別ジャンルの組は全て重ねない種類・比率 35〜65% (`disjoint_genres_never_overlap_across`)。表は下の「テンポとジャンル」 |
 | カットイン系ではキーも大きく変えてよい (要望) | 重ねない繋ぎの前の曲とのキーの差・余韻との半音の衝突 | キーの差が 12 通りのうち 10 通り以上・主音は 12 音とも 5 曲以上、重ねる組は同じキー・相対調か 5 度 (`keys_spread_with_cut_transitions`)。余韻が残る繋ぎの余韻は次の曲のセットアップ (和声無し) の上に乗るので半音の組は 0、キーも合わせない (`tail_link_avoids_semitone_clash`) |
@@ -221,7 +222,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | ファイル | 回帰テスト |
 |---|---|
 | `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` |
-| `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `bass_root_degree` `bass_pattern_distribution` |
+| `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `lead_harmony` `bass_root_degree` `bass_pattern_distribution` |
 | `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` |
 | `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` |
 | `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
@@ -231,7 +232,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | ファイル | レポート (`#[ignore]`) |
 |---|---|
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
-| `reports/melody.rs` | `melody_report` `nct_report` |
+| `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` |
 | `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |

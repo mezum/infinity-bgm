@@ -130,6 +130,10 @@ fn four_bar_grid() {
                         }
                         continue;
                     }
+                    // ハモリ (主旋律の数音に重ねた音) はリードの配置に重ねた飾り
+                    if stats::is_harm(&p.clip) {
+                        continue;
+                    }
                     let deco = p.clip.starts_with("fill")
                         || p.clip.starts_with("roll")
                         || p.clip.starts_with("riser")
