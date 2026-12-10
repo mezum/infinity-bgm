@@ -11,6 +11,8 @@
 cargo test --release -- --ignored mood_report --nocapture             # 5 ジャンル × 100 シード (1 秒程度)
 MOOD_SEEDS=300 cargo test --release -- --ignored mood_report --nocapture
 cargo test --release mood_limits -- --nocapture                       # 上限の検査 (値も表示する)
+cargo test --release -- --ignored build_report --nocapture            # ビルドの進行の型・根音の動き・ドロップへの繋がり (docs/harmony.md 9 章)
+cargo test --release build_progressions -- --nocapture                # ビルドの進行の偏りの上限
 ```
 
 `mood_report` はシード 1〜`MOOD_SEEDS` (既定 100) をジャンルごとに作曲し (前の曲には合わせない)、最終的な譜面から数える
@@ -110,7 +112,8 @@ cargo test --release mood_limits -- --nocapture                       # 上限�
 | 同上 (不自然) | 浮いた音 | 1% 未満 (`melody_tones_are_explained`) |
 | 同上 (不自然) | メロディの半音進行・増音程 | ジャンル平均 0.15 以下・0.04 以下 (`mood_limits`) |
 | (盛り上がり) | 最後のドロップが最高音 | ハウス・トランス・EDM は 8 割以上 (`climax_alignment`) |
-| 長く流すとテンポが 143〜146 BPM に寄って単調 (今回) | 連続再生のテンポの標準偏差・分布 | 200 曲で標準偏差 2.5 以上、140〜150 の 1 BPM ごとに 4 曲以上、重ねる繋ぎの組はテンポ差 4 BPM 以内 (`tempo_spreads_over_range`、README の「トランジション」) |
+| (特に EDM の) ビルドのコード進行が似たような上昇系に偏っている (docs/harmony.md 9 章) | ビルドの進行の型の分布・根音の動き (2 度上行が半分以上 = rising)・根音の列の種類・ドロップの頭への繋がり (`build_report`。改善前 rising 57〜86%、改善後 24〜40%) | rising の型 40% 以下・根音の動きの rising 45% 以下、型 5 種以上・根音の列 25 種以上 (60 シード)、rising 以外の 1 つの型が 3 割以下、最後の和音が次のセクションの頭へ繋がる (4 度上・5 度上・全音上・半音上・主和音のペダル・V → IV)、2 回目のビルドが同じ型の曲 3〜8 割 (`build_progressions`) |
+| 長く流すとテンポが 143〜146 BPM に寄って単調 | 連続再生のテンポの標準偏差・分布 | 200 曲で標準偏差 2.5 以上、140〜150 の 1 BPM ごとに 4 曲以上、重ねる繋ぎの組はテンポ差 4 BPM 以内 (`tempo_spreads_over_range`、README の「トランジション」) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
