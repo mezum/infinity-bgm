@@ -906,6 +906,142 @@ pub fn nct(s: &Score) -> Nct {
     r
 }
 
+/// 旋律として聞こえるトラック (度数で書いた主旋律と、その重ね・エコー・3 度下のハーモニー)。
+/// ハモリ (`harm*`) はリードのトラックに置くので [`scale_outs`] が別に数える
+pub const LINE_TRACKS: &[&str] = &["lead", "lead2", "keys", "vox", "pulse2"];
+
+/// メロディのスケール外の音が鳴ったときのコードの種類 (docs/melody.md 6.6)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OutKind {
+    /// 減三和音を含むコード (dim / dim7 / m7b5)
+    Dim,
+    /// sus2 / sus4 / 7sus4
+    Sus,
+    /// 転調の 8 小節前から転調までのスケール外の音を含むコード (新しいキーの V7・一時転調の hint・ii-V など)
+    Modulation,
+    /// 短調系の V の長三和音・属七 (和声的短音階の導音)
+    MajorV,
+    /// セカンダリードミナント (臨時記号の無い V 以外の根音の上の長三和音・属七)
+    Secondary,
+    /// 借用和音・変化和音 (bVI・bVII・iv・V+ など)
+    Borrowed,
+    /// スケールの中だけのコードの上の半音の経過音・刺繍音など
+    Diatonic,
+}
+
+/// メロディのスケール外の 1 音
+#[derive(Debug, Clone, Copy)]
+pub struct OutNote {
+    pub track: &'static str,
+    pub beat: f64,
+    pub midi: i32,
+    pub kind: OutKind,
+    /// その時点のコードの構成音か
+    pub chord_tone: bool,
+}
+
+/// `tracks` (旋律系は [`LINE_TRACKS`]。`lead` を含めばハモリも) の音のうち、その時点のキーのスケールに無い音を数える。
+/// 戻り値は (スケール外の音, 全音数, 転調の直前の小節で新しいキーのスケールで書いた音の数)。転調の直前の
+/// 1 小節の音は、旧キーか新しいキーのどちらかのスケールにあればスケール内とみなす (転調先へのアウフタクト)
+pub fn scale_outs(s: &Score, tracks: &[&'static str]) -> (Vec<OutNote>, usize, usize) {
+    let cx = Ctx::new(s);
+    let in_key = |t: f64, pc: i32| {
+        let (tonic, sc) = cx.key(t);
+        (0..7).any(|d| (sc.semis(d) + tonic - pc).rem_euclid(12) == 0)
+    };
+    let mods: Vec<f64> = cx.keys.iter().skip(1).map(|k| k.0).collect();
+    let (mut out, mut total, mut next_key) = (vec![], 0, 0);
+    let harm = tracks
+        .contains(&"lead")
+        .then(|| ("harm", expand_harm(s, "lead")));
+    let tracks = tracks.iter().map(|&t| (t, expand(s, t))).chain(harm);
+    for (track, ev) in tracks {
+        for e in ev {
+            total += 1;
+            let pc = e.midi.rem_euclid(12);
+            if in_key(e.beat, pc) {
+                continue;
+            }
+            if let Some(&m) = mods.iter().find(|&&m| (m - 4.0..m).contains(&e.beat))
+                && in_key(m, pc)
+            {
+                next_key += 1;
+                continue;
+            }
+            let Some(c) = cx.chord(e.beat) else { continue };
+            let (tonic, sc) = cx.key(e.beat);
+            let root = tonic + sc.semis(c.root_step) + c.acc;
+            let tones = &c.tones[..c.len];
+            let bar = cx.bar_of(e.beat) as f64;
+            let kind = if tones.contains(&3) && tones.contains(&6) {
+                OutKind::Dim
+            } else if tones == [0, 2, 7] || tones == [0, 5, 7] || tones == [0, 5, 7, 10] {
+                OutKind::Sus
+            } else if tones.iter().all(|&x| in_key(e.beat, root + x)) {
+                OutKind::Diatonic
+            } else if mods
+                .iter()
+                .any(|&m| e.beat < m && cx.bar_of(m) as f64 - bar <= 8.0)
+            {
+                OutKind::Modulation
+            } else if c.acc == 0 && tones.starts_with(&[0, 4, 7]) && (c.len == 3 || tones[3] == 10)
+            {
+                if c.root_step == 4 {
+                    OutKind::MajorV
+                } else {
+                    OutKind::Secondary
+                }
+            } else {
+                OutKind::Borrowed
+            };
+            out.push(OutNote {
+                track,
+                beat: e.beat,
+                midi: e.midi,
+                kind,
+                chord_tone: is_ct(&e),
+            });
+        }
+    }
+    (out, total, next_key)
+}
+
+/// 旋律系のトラック ([`LINE_TRACKS`] とハモリ) の音のうち、スケール外の構成音を持つコード (dim / sus 以外) の上で、
+/// コードトーンでなく、構成音と半音でぶつかり、強拍 (1・3 拍目の頭) で鳴るか 1 拍以上伸ばす音
+/// (C メジャーの bVI = Ab の上の強拍の A や G など)。(トラック, 拍, MIDI, 長さ) の列
+pub fn chromatic_rubs(s: &Score) -> Vec<(&'static str, f64, i32, f64)> {
+    let cx = Ctx::new(s);
+    let harm = ("harm", expand_harm(s, "lead"));
+    let tracks = LINE_TRACKS.iter().map(|&t| (t, expand(s, t))).chain([harm]);
+    let mut out = vec![];
+    for (track, ev) in tracks {
+        for e in ev {
+            let Some(c) = cx.chord(e.beat) else { continue };
+            let (tonic, sc) = cx.key(e.beat);
+            let root = tonic + sc.semis(c.root_step) + c.acc;
+            let tones = &c.tones[..c.len];
+            let in_key = |pc: i32| (0..7).any(|d| (sc.semis(d) + tonic - pc).rem_euclid(12) == 0);
+            let spice = (tones.contains(&3) && tones.contains(&6))
+                || tones == [0, 2, 7]
+                || tones == [0, 5, 7]
+                || tones == [0, 5, 7, 10];
+            let pc = e.midi.rem_euclid(12);
+            let in_bar = e.beat.rem_euclid(4.0);
+            let strong = (in_bar - in_bar.round()).abs() < 1e-6 && (in_bar.round() as i32) % 2 == 0;
+            if spice
+                || is_ct(&e)
+                || tones.iter().all(|&x| in_key(root + x))
+                || !(strong || e.dur >= 1.0 - 1e-9)
+                || ![1, 11].iter().any(|d| e.mask >> ((pc + d) % 12) & 1 == 1)
+            {
+                continue;
+            }
+            out.push((track, e.beat, e.midi, e.dur));
+        }
+    }
+    out
+}
+
 /// sus / dim の和音 (sus2・sus4・7sus4・dim・dim7・m7b5) がどこに置かれているかの数:
 /// [盛り上げる直前 (サビ相当の直前の小節・最高音の小節の前の小節), 盛り上がりの瞬間 (サビ相当の最高音の小節),
 /// セクションの末尾 (最後の 2 小節。V → I の終止の V を含む), 転調の準備と予兆 (転調の 1〜5 小節前), それ以外]

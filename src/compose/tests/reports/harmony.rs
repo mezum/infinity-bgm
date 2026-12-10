@@ -412,6 +412,125 @@ fn modulation_report() {
     }
 }
 
+/// 転調の直前の小節でベース (bass / sub / tri) が止まる経路の集計 (docs/harmony.md 7.6。
+/// `MOD_SEEDS=100 cargo test --release -- --ignored modulation_bass_report --nocapture`、`MOD_VERBOSE=1` で曲ごと)
+#[test]
+#[ignore]
+fn modulation_bass_report() {
+    let n: u64 = std::env::var("MOD_SEEDS").map_or(100, |v| v.parse().unwrap());
+    let verbose = std::env::var("MOD_VERBOSE").is_ok();
+    for g in GENRES {
+        let (mut total, mut gap, mut kime, mut silent, mut four_stop) = (0, 0, 0, 0, 0);
+        let mut why: BTreeMap<String, usize> = BTreeMap::new();
+        let mut beat4: Vec<f64> = vec![];
+        for seed in 1..=n {
+            let p = plan_for(g, seed, &Options::default());
+            let Some((m, _)) = p.modulation else { continue };
+            let s = generate(g, seed, &Options::default());
+            total += 1;
+            let prev = p.secs.iter().rfind(|x| x.end() == m).unwrap();
+            // ギャップ: 直前の小節で入力ゲインを絞る
+            let has_gap = s.tracks.iter().any(|t| {
+                t.clips
+                    .iter()
+                    .any(|c| c.param.as_deref() == Some("input") && c.at.bar == m - 1)
+            });
+            gap += has_gap as usize;
+            kime += (p.kime == Some(m - 1)) as usize;
+            four_stop += clips_over(&s, "kick", m - 1)
+                .iter()
+                .any(|c| c == "four_stop") as usize;
+            let end = (m - 1) as f64 * 4.0;
+            let mut tail = 0.0f64;
+            let mut info = vec![];
+            for t in ["bass", "sub", "tri"] {
+                if let Some(e) = stats::expand(&s, t)
+                    .iter()
+                    .filter(|e| e.beat < end && e.beat + e.dur > end - 4.0)
+                    .map(|e| e.beat + e.dur)
+                    .reduce(f64::max)
+                {
+                    tail = tail.max(e.min(end) - (end - 4.0));
+                }
+                let Some(tr) = s.tracks.iter().find(|x| x.name == t) else {
+                    continue;
+                };
+                let autos: Vec<String> = tr
+                    .clips
+                    .iter()
+                    .filter(|c| c.param.is_some())
+                    .filter(|c| {
+                        let len = (s.clips[&c.clip].body_len() / 4.0).ceil() as u32 * c.loops;
+                        c.at.bar < m && c.at.bar + len.max(1) >= m
+                    })
+                    .map(|c| format!("{}={}", c.param.as_deref().unwrap(), c.clip))
+                    .collect();
+                info.push(format!("{t} {:?} {autos:?}", clips_over(&s, t, m - 1)));
+            }
+            // キックの 4 拍目の抜きがベースの聞こえ方を損ねないか: ベース (と sub) だけを描画し (キックは音量 0 で
+            // サイドチェインの検出元として残す)、直前の小節の 4 拍目と 1〜3 拍目の RMS を比べる
+            if g != Genre::Chiptune && tail >= 4.0 {
+                let mut x = super::super::structure::excerpt(&s, prev.at, m);
+                for t in &mut x.tracks {
+                    if t.name == "kick" {
+                        t.volume = 0.0;
+                        t.clips.retain(|c| c.param.as_deref() != Some("volume"));
+                    } else if !matches!(t.name.as_str(), "bass" | "sub") {
+                        t.clips.clear();
+                    }
+                }
+                let pcm = crate::render(&x).unwrap().pcm;
+                let spb = 60.0 / x.tempo[0].bpm * 48_000.0;
+                let at = |beat: f64| (((m - prev.at - 1) as f64 * 4.0 + beat) * spb) as usize * 2;
+                let d = super::super::common::rms_db(&pcm[at(3.0)..at(4.0)])
+                    - super::super::common::rms_db(&pcm[at(0.0)..at(3.0)]);
+                if clips_over(&s, "kick", m - 1)
+                    .iter()
+                    .any(|c| c == "four_stop")
+                {
+                    beat4.push(d);
+                }
+            }
+            let cut = tail < 4.0;
+            silent += cut as usize;
+            if cut {
+                let k = if has_gap {
+                    "gap".into()
+                } else if p.kime == Some(m - 1) {
+                    "kime".into()
+                } else {
+                    format!("{:?} {}", prev.part, info.join(" / "))
+                };
+                *why.entry(k).or_default() += 1;
+            }
+            if verbose {
+                println!(
+                    "{g:?} {seed}: bar {m} {:?} {:?} tail {tail:.2} | {}",
+                    prev.part,
+                    prev.var,
+                    info.join(" / ")
+                );
+            }
+        }
+        println!(
+            "{g:?}: 転調 {total} / ギャップ {gap} / キメ {kime} / four_stop {four_stop} / 最後の拍でベースが止まる {silent}"
+        );
+        for (k, v) in &why {
+            println!("  {v}: {k}");
+        }
+        if !beat4.is_empty() {
+            beat4.sort_by(f64::total_cmp);
+            println!(
+                "  four_stop の小節のベース: 4 拍目 − 1〜3 拍目 最小 {:.1} / 中央 {:.1} / 最大 {:.1} dB ({} 曲)",
+                beat4[0],
+                beat4[beat4.len() / 2],
+                beat4[beat4.len() - 1],
+                beat4.len()
+            );
+        }
+    }
+}
+
 /// ベースライン (コードのベース音の並び) と分数コードの集計 (docs/harmony.md 12 章。
 /// `BASS_SEEDS=100 cargo test --release -- --ignored bass_report --nocapture`)
 #[test]
@@ -536,5 +655,71 @@ fn inversion_contexts() {
         let total: usize = v.iter().map(|x| x.1).sum();
         let top: Vec<String> = v.iter().take(12).map(|(k, c)| format!("{k} {c}")).collect();
         println!("{g:?} ({total}): {}", top.join(" / "));
+    }
+}
+
+/// ベースラインの跳躍の内訳と音域 (docs/harmony.md 12.6。`BASS_SEEDS=100 cargo test --release -- --ignored bass_range_report --nocapture`)。
+/// 4 度超 (6 半音〜) の跳躍のうち、オクターブを変えれば 5 半音以内になるもの・セクション頭 / ブロック頭へのもの、
+/// コードのベース音の主音からの範囲、鳴るベース (bass・sub・tri) の音域 (MIDI。括弧は 5% / 95% 点)
+#[test]
+#[ignore]
+fn bass_range_report() {
+    use super::super::harmony::bass_songs;
+    let n: u64 = std::env::var("BASS_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    println!(
+        "| genre | 動き | 4 度超 | うちオクターブで 5 半音以内にできる | セクション頭への 4 度超 | ブロック頭への 4 度超 | 主音からの範囲 | bass の音域 | sub の音域 | tri の音域 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    let pct = |v: &mut Vec<i32>| -> String {
+        if v.is_empty() {
+            return "-".into();
+        }
+        v.sort();
+        let q = |f: f64| v[((v.len() - 1) as f64 * f) as usize];
+        format!("{}〜{} ({} / {})", v[0], v[v.len() - 1], q(0.05), q(0.95))
+    };
+    for (g, v) in bass_songs(n) {
+        let (mut moves, mut leaps, mut oct, mut head, mut strong) = (0, 0, 0, 0, 0);
+        for line in &v {
+            for i in 1..line.len() {
+                let d = line[i].midi - line[i - 1].midi;
+                moves += 1;
+                if d.abs() > 5 {
+                    leaps += 1;
+                    oct += (((d + 6).rem_euclid(12) - 6).abs() <= 5) as usize;
+                    head += line[i].head as usize;
+                    strong += (line[i].strong && !line[i].head) as usize;
+                }
+            }
+        }
+        let (mut rel, mut bass, mut sub, mut tri) = (vec![], vec![], vec![], vec![]);
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            for b in stats::bass_line(&s) {
+                if b.kind == SectionKind::Setup {
+                    continue;
+                }
+                let k = s.key.iter().rfind(|k| k.at.bar <= b.bar).unwrap();
+                rel.push(b.midi - k.root.midi);
+            }
+            for (name, out) in [("bass", &mut bass), ("sub", &mut sub), ("tri", &mut tri)] {
+                out.extend(stats::expand(&s, name).iter().map(|e| e.midi));
+            }
+        }
+        let p = |x: usize| format!("{:.1}%", 100.0 * x as f64 / moves.max(1) as f64);
+        println!(
+            "| {g:?} | {moves} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            p(leaps),
+            p(oct),
+            p(head),
+            p(strong),
+            pct(&mut rel),
+            pct(&mut bass),
+            pct(&mut sub),
+            pct(&mut tri),
+        );
     }
 }
