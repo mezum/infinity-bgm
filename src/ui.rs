@@ -9,7 +9,7 @@
 //! - 窓が隠れている間 (macOS の occlusionState) は AntiWebUI 側が描画しない
 #![allow(unknown_lints, float_literal_f32_fallback)]
 
-use crate::dj::{DeckView, TransitionInfo, TransitionKind, Waveform};
+use crate::dj::{DeckView, TransitionInfo, TransitionKind, WAVE_STEP, Waveform};
 use crate::engine::{self, Command, Config, Engine, NULL_DEVICE, Status, Supplier, TrackStatus};
 use crate::render::SAMPLE_RATE;
 use crate::score::Genre;
@@ -239,32 +239,60 @@ fn deck_frame(d: &DeckView, x: f64, g: Geo) -> f64 {
     d.frame + (x - g.w / 2.0) / g.w.max(1.0) * g.secs() * d.speed.max(1e-3) * SR
 }
 
-/// 上下対称の塗りの波形。`amp(i)` が列 i (0..n) の振幅 (0〜1)
-fn envelope(n: usize, col: f64, h: f64, amp: impl Fn(usize) -> f32) -> BezPath {
+/// 上下対称の塗りの波形。`cols` は列の (中心の横位置, 振幅 0〜1)、`x0`〜`x1` が塗りの左右の端
+fn envelope(cols: &[(f64, f32)], x0: f64, x1: f64, h: f64) -> BezPath {
     let mut p = BezPath::new();
-    let a: Vec<f64> = (0..n).map(|i| amp(i) as f64 * 0.92 * h / 2.0).collect();
-    let x = |i: usize| (i as f64 + 0.5) * col;
-    p.move_to((0.0, h / 2.0));
-    for (i, v) in a.iter().enumerate() {
-        p.line_to((x(i), h / 2.0 - v));
+    let y = |a: f32| a as f64 * 0.92 * h / 2.0;
+    p.move_to((x0, h / 2.0));
+    for &(x, a) in cols {
+        p.line_to((x, h / 2.0 - y(a)));
     }
-    p.line_to((n as f64 * col, h / 2.0));
-    for (i, v) in a.iter().enumerate().rev() {
-        p.line_to((x(i), h / 2.0 + v));
+    p.line_to((x1, h / 2.0));
+    for &(x, a) in cols.iter().rev() {
+        p.line_to((x, h / 2.0 + y(a)));
     }
     p.close_path();
     p
 }
 
+/// 拡大波形の 1 列が受け持つ曲のフレーム数 ([`Geo::col`] px 分以上)。[`WAVE_STEP`] の倍数に切り上げるので、
+/// 再生位置にはよらず、窓の幅か速度 (テンポ合わせ) が大きく変わったときだけ段で変わる
+fn deck_col_frames(d: &DeckView, g: Geo) -> f64 {
+    let step = WAVE_STEP as f64;
+    (frames_per_px(d, g) * g.col() / step).ceil().max(1.0) * step
+}
+
+/// 拡大波形の列: (曲頭からの列番号, 中心の横位置, 振幅)。列の区切りは曲の時間に固定した格子
+/// (曲頭から [`deck_col_frames`] ごと) で、スクロールは各列の横位置 (小数 px) が動くだけ。
+/// 画面の列で区切ると、再生位置が列の幅の整数倍でない限りフレームごとに集計する区間がずれて山の高さが震える
+fn deck_columns(d: &DeckView, band: usize, g: Geo) -> Vec<(i64, f64, f32)> {
+    if g.w <= 0.0 {
+        return vec![];
+    }
+    let per = deck_col_frames(d, g);
+    let (a, b) = (deck_frame(d, 0.0, g), deck_frame(d, g.w, g));
+    let last = (d.wave.total_frames as f64 / per).ceil() as i64;
+    let k0 = ((a.min(b) / per).floor() as i64).max(0);
+    let k1 = ((a.max(b) / per).ceil() as i64).min(last);
+    (k0..k1)
+        .map(|k| {
+            let f = k as f64 * per;
+            let x = deck_x(d, f + per / 2.0, g);
+            (k, x, d.wave.peak(f, f + per)[band])
+        })
+        .collect()
+}
+
 /// 拡大波形 (band 0 = 全体, 1 = 低域)
 fn deck_envelope(d: &DeckView, band: usize, g: Geo) -> BezPath {
-    let col = g.col();
-    let n = (g.w / col).ceil() as usize;
-    envelope(n, col, g.h, |i| {
-        let x = i as f64 * col;
-        let (f0, f1) = (deck_frame(d, x, g), deck_frame(d, x + col, g));
-        d.wave.peak(f0.min(f1), f0.max(f1))[band]
-    })
+    let cols = deck_columns(d, band, g);
+    let (Some(first), Some(last)) = (cols.first(), cols.last()) else {
+        return envelope(&[], 0.0, 0.0, g.h);
+    };
+    let per = deck_col_frames(d, g);
+    let edge = |k: i64| deck_x(d, k as f64 * per, g);
+    let pts: Vec<_> = cols.iter().map(|c| (c.1, c.2)).collect();
+    envelope(&pts, edge(first.0), edge(last.0 + 1), g.h)
 }
 
 /// 拡大波形の可視範囲にある位置 (曲のフレーム → 横位置)
@@ -328,9 +356,14 @@ fn over_x(wave: &Waveform, frame: f64, w: f64) -> f64 {
 fn over_envelope(wave: &Waveform, w: f64, h: f64) -> BezPath {
     let n = (w.max(0.0) as usize).min(MAX_OVER_COLS);
     let per = wave.total_frames as f64 / n.max(1) as f64;
-    envelope(n, w / n.max(1) as f64, h, |i| {
-        wave.peak(i as f64 * per, (i + 1) as f64 * per)[0]
-    })
+    let col = w / n.max(1) as f64;
+    let cols: Vec<_> = (0..n)
+        .map(|i| {
+            let a = wave.peak(i as f64 * per, (i + 1) as f64 * per)[0];
+            ((i as f64 + 0.5) * col, a)
+        })
+        .collect();
+    envelope(&cols, 0.0, n as f64 * col, h)
 }
 
 /// 全体波形のセクション区切りと CUE 位置
@@ -522,6 +555,8 @@ struct Sigs {
     scrub_limit: Signal<f64>,
     /// つかもうとして断った (つなぎ中など)。少しの間メッセージを出す
     refused: Signal<bool>,
+    /// 出力の遅延の見積もり (秒、[`Status::latency`])。ms 単位に丸めて持つ (表示用)
+    latency: Signal<(f64, f64)>,
 }
 
 impl Sigs {
@@ -545,6 +580,7 @@ impl Sigs {
             scrub: signal(None),
             scrub_limit: signal(0.0),
             refused: signal(false),
+            latency: signal((0.0, 0.0)),
         }
     }
 
@@ -562,6 +598,13 @@ impl Sigs {
         );
         set_if(self.paused, s.paused);
         set_if(self.queued, s.queued);
+        set_if(
+            self.latency,
+            (
+                (s.latency.0 * 1000.0).round() / 1000.0,
+                (s.latency.1 * 1000.0).round() / 1000.0,
+            ),
+        );
         set_if(self.load, load_text(s));
         set_if(
             self.error,
@@ -1055,6 +1098,8 @@ pub struct ViewOptions {
     pub startup_error: Option<String>,
     /// 起動時の明るさの設定 (None = おまかせ)
     pub mood: Option<i8>,
+    /// 表示の遅れの微調整 (秒、[`Config::display_offset`])
+    pub display_offset: f64,
 }
 
 /// コマンドの送信口 (エンジンが止まっていても UI は落とさない)
@@ -1157,7 +1202,14 @@ fn view(
                 .child(next_card(s))
                 .child(dj_card(s, &send, opts.transition)),
         )
-        .child(settings_card(s, &send, devices, opts.device, opts.mood))
+        .child(settings_card(
+            s,
+            &send,
+            devices,
+            opts.device,
+            opts.mood,
+            opts.display_offset,
+        ))
         .child(footer(s))
 }
 
@@ -1505,6 +1557,7 @@ fn settings_card(
     devices: fn() -> Result<Vec<String>, String>,
     device: Option<String>,
     mood: Option<i8>,
+    display_offset: f64,
 ) -> View {
     let genres = signal([true; 5]);
     // 起動時の設定は Config::supply でエンジンに渡してある
@@ -1515,6 +1568,45 @@ fn settings_card(
         .child(genre_row(send, genres, mood))
         .child(mood_row(s, send, genres, mood))
         .child(device_row(s, send, devices, device))
+        .child(offset_row(s, send, display_offset))
+        .into_view()
+}
+
+/// 表示の遅れの微調整 (ms)。波形・再生位置の表示を、出力の遅延の見積もり (右に表示) よりさらに遅らせる量。
+/// 音より表示が早ければ + へ、遅ければ − へ動かす
+fn offset_row(s: Sigs, send: &Send, init: f64) -> View {
+    let send = send.clone();
+    let ms = signal((init * 1000.0) as f32);
+    let max = (engine::MAX_DISPLAY_OFFSET * 1000.0) as f32;
+    let pick = slider(
+        Binding::new(
+            move || ms.get(),
+            move |v: f32| {
+                let v = (v / 5.0).round() * 5.0;
+                ms.set(v);
+                send(Command::SetDisplayOffset(v as f64 / 1000.0));
+            },
+        ),
+        -max / 2.0,
+        max,
+    )
+    .flex_1()
+    .max_w(300.0);
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(6.0)
+        .child(line("表示遅れ", 12.0).w(56.0).flex_none())
+        .child(pick)
+        .child(muted(move || {
+            let (ring, dev) = s.latency.get();
+            format!(
+                "{:+.0} ms (自動の見積もり {:.0} ms)",
+                ms.get(),
+                (ring + dev) * 1000.0
+            )
+        }))
         .into_view()
 }
 
@@ -1582,7 +1674,7 @@ fn set_min_window_size(w: f64, h: f64) {
 #[cfg(not(target_os = "macos"))]
 fn set_min_window_size(_w: f64, _h: f64) {}
 
-/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--priority low|normal] [--no-viz] [--quit-after 秒] [--size 幅x高さ]`。
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
@@ -1605,9 +1697,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 cfg.priority = crate::engine::Priority::parse(&v)
                     .ok_or(format!("--priority は low か normal ('{v}')"))?
             }
+            "--save-dir" => cfg.save_dir = Some(val()?.into()),
             "--no-viz" => viz = false,
             "--mood" => mood = crate::compose::parse_mood(&val()?)?,
             "--size" => size = parse_size(&val()?)?,
+            "--display-offset" => {
+                let ms: f64 = val()?
+                    .parse()
+                    .map_err(|e| format!("--display-offset: {e}"))?;
+                cfg.display_offset = ms / 1000.0;
+            }
             "--transition" => {
                 let v = val()?;
                 cfg.transition = match v.as_str() {
@@ -1644,6 +1743,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
     cfg.supply.mood = mood;
+    cfg.save_dir.get_or_insert_with(engine::default_save_dir);
     // 指定の譜面を先に使い、尽きたら作曲する
     let sup = |seed| -> Supplier {
         let mut files = files.clone().into_iter();
@@ -1679,6 +1779,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         // デバッグビルドの警告は他のエラーが無いときの下端の赤い行に出し続ける (窓のタイトルにも出す)
         startup_error: startup_error.or(crate::DEBUG_BUILD_WARNING.map(String::from)),
         mood,
+        display_offset: cfg.display_offset,
     };
     let result = App::new()
         .title(if crate::DEBUG_BUILD_WARNING.is_some() {
@@ -1782,6 +1883,7 @@ mod tests {
                     transition: None,
                     startup_error: None,
                     mood: None,
+                    display_offset: 0.0,
                 },
             )
         });
@@ -2035,6 +2137,7 @@ mod tests {
                     transition: None,
                     startup_error: None,
                     mood: None,
+                    display_offset: 0.0,
                 },
             )
         });
@@ -2189,9 +2292,13 @@ mod tests {
         assert_eq!(lines(&d, g), 2 * 25); // 0〜576000 のうち 0〜24 拍目 (曲頭から)
         d.speed = 0.5;
         assert_eq!(lines(&d, g), 2 * 15); // 72000〜408000: 3〜17 拍目
-        // 塗りは列ごとに上下 1 点ずつ + 始点・折り返し点・閉じ
+        // 塗りは列ごとに上下 1 点ずつ + 始点・折り返し点・閉じ。列は曲の時間の格子 (約 COL px) で、可視範囲 +1 列
         let n = deck_envelope(&d, 0, g).elements().len();
-        assert_eq!(n, 2 * (g.w / COL).ceil() as usize + 3);
+        let cols = deck_columns(&d, 0, g);
+        assert_eq!(n, 2 * cols.len() + 3);
+        let col = deck_col_frames(&d, g) / frames_per_px(&d, g);
+        assert!((COL..4.5).contains(&col), "{col}");
+        assert!(cols.len().abs_diff((g.w / col).ceil() as usize) <= 1);
         let w = over_envelope(&d.wave, g.w, OVER_H);
         assert_eq!(w.elements().len(), 2 * g.w as usize + 3);
         assert_eq!(over_x(&d.wave, -10.0, g.w), 0.0);
@@ -2213,10 +2320,25 @@ mod tests {
             assert!((deck_frame(&d, 0.0, g) - (d.frame - g.secs() / 2.0 * SR)).abs() < 1e-6);
             let cols = (deck_envelope(&d, 0, g).elements().len() - 3) / 2;
             assert!(cols <= MAX_COLS && g.col() >= COL, "{w}: {cols}");
-            assert!(
-                (cols as f64 * g.col() - w).abs() < g.col(),
-                "{w}: 幅いっぱい"
+            // 塗りは曲の範囲のうち見えている部分を覆う (曲の外は描かない)
+            let pts = deck_envelope(&d, 0, g);
+            let xs: Vec<f64> = pts
+                .elements()
+                .iter()
+                .filter_map(|e| e.end_point())
+                .map(|p| p.x)
+                .collect();
+            let (x0, x1) = (deck_x(&d, 0.0, g).max(0.0), deck_x(&d, 512_000.0, g).min(w));
+            let (lo, hi) = (
+                xs.iter().cloned().fold(f64::MAX, f64::min),
+                xs.iter().cloned().fold(f64::MIN, f64::max),
             );
+            assert!(
+                lo <= x0 + 1e-6 && hi >= x1 - 1e-6,
+                "{w}: {lo}..{hi} / {x0}..{x1}"
+            );
+            let span = (hi - lo) / cols as f64 / g.col();
+            assert!((0.9..1.5).contains(&span), "{w}: 列の幅 {span}");
             let over = (over_envelope(&d.wave, w, OVER_H).elements().len() - 3) / 2;
             assert_eq!(over, (w as usize).min(MAX_OVER_COLS));
             // 拍の線は可視範囲の拍の数だけ (拍は 24000 フレームごと、0 拍目から)
@@ -2313,5 +2435,62 @@ mod tests {
             TrackView::new(Some(&t), "").meta,
             "138 BPM · A minor · 明るさ +1.7"
         );
+    }
+
+    /// スクロールしても、同じ曲の位置の列は同じ高さ (区切りは曲の時間に固定)。列は再生位置に応じて小数 px で動く
+    #[test]
+    fn deck_columns_do_not_shimmer_while_scrolling() {
+        // 鋭い山の並んだ波形 (区切りがずれると高さが変わる)
+        let peaks: Vec<[f32; 2]> = (0..20_000)
+            .map(|i| {
+                let v = ((i * 7919) % 97) as f32 / 97.0;
+                [v, v * 0.5]
+            })
+            .collect();
+        let wave = Arc::new(Waveform {
+            total_frames: (peaks.len() * WAVE_STEP) as u64,
+            peaks,
+            ..Waveform::default()
+        });
+        for (w, speed) in [(790.0, 1.0), (1600.0, 1.07), (430.0, 0.93)] {
+            let g = Geo { w, h: 120.0 };
+            let mut seen = std::collections::HashMap::new();
+            let mut prev: Option<Vec<(i64, f64, f32)>> = None;
+            for n in 0..90 {
+                // 30 Hz の描画で 1 フレームずつ進む (列幅の整数倍にならない量)
+                let d = DeckView {
+                    wave: wave.clone(),
+                    frame: 60.0 * SR + n as f64 * SR / 30.0 * speed + 0.37,
+                    speed,
+                    jumpy: false,
+                    cues: vec![],
+                };
+                let cols = deck_columns(&d, 0, g);
+                assert!(cols.len() as f64 >= 0.7 * w / g.col(), "{}", cols.len());
+                for &(k, x, a) in &cols {
+                    for band in 0..2 {
+                        let a = if band == 0 {
+                            a
+                        } else {
+                            deck_columns(&d, 1, g)[(k - cols[0].0) as usize].2
+                        };
+                        let old = *seen.entry((k, band)).or_insert(a);
+                        assert_eq!(old, a, "列 {k} の高さが変わった");
+                    }
+                    let per = deck_col_frames(&d, g);
+                    assert!((x - deck_x(&d, (k as f64 + 0.5) * per, g)).abs() < 1e-9);
+                }
+                // 同じ列は 1 フレームの経過時間ぶん (小数 px) 左へ動く
+                if let Some(p) = &prev {
+                    let dx = -g.w / g.secs() / 30.0;
+                    for (k, x, _) in &cols {
+                        if let Some(q) = p.iter().find(|q| q.0 == *k) {
+                            assert!((x - q.1 - dx).abs() < 1e-6, "{} {}", x - q.1, dx);
+                        }
+                    }
+                }
+                prev = Some(cols);
+            }
+        }
     }
 }
