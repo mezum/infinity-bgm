@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
+  infinity-bgm [gui] [--device 名|null] [--volume 0〜1] [--no-viz] [--quit-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--stop-after トランジション数] [--seed N]
@@ -24,6 +25,9 @@ fn main() -> ExitCode {
         Some("mix") => cmd_mix(&args[1..]),
         Some("play") => cmd_play(&args[1..]),
         Some("generate") => cmd_generate(&args[1..]),
+        Some("gui") => infinity_bgm::ui::run(&args[1..]),
+        None => infinity_bgm::ui::run(&args),
+        Some(a) if a.starts_with("--") => infinity_bgm::ui::run(&args),
         _ => Err(USAGE.to_string()),
     };
     match result {
@@ -103,18 +107,11 @@ fn load(path: &str) -> Result<Score, String> {
     Score::from_yaml(&text).map_err(|e| format!("{path}: {e}"))
 }
 
-/// 時刻から作るシード (シード省略時用)
-fn time_seed() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(1, |d| d.as_nanos() as u64)
-}
-
 /// ヘッドレスの無限再生。譜面ファイルがあれば巡回し、無ければ作曲し続ける
 fn cmd_play(args: &[String]) -> Result<(), String> {
     let (mut files, mut genres, mut cfg, mut stop_after) =
         (vec![], vec![], Config::default(), None);
-    cfg.seed = time_seed(); // --seed で上書きできる
+    cfg.seed = engine::time_seed(); // --seed で上書きできる
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));

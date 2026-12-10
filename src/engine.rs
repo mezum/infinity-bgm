@@ -994,6 +994,13 @@ fn run(
     }
 }
 
+/// 時刻から作るシード (シード省略時用)
+pub fn time_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

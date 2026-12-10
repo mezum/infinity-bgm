@@ -10,7 +10,8 @@
 - `compose`: 作曲アルゴリズム (ジャンルと乱数シード → 譜面)。[作曲アルゴリズム](#作曲アルゴリズム) を参照
 - `dj`: DJ ミキサー (2 曲をビートマッチして 7 種類のトランジションで繋ぐ)
 - `engine`: 再生エンジン (作曲 / レンダリング / ミキサー / cpal 出力のスレッド構成、GUI 向け API)
-- CLI: `infinity-bgm render` / `generate` / `play` / `mix`
+- `ui`: GUI (AntiWebUI)。サブコマンドなしで起動する
+- CLI: `infinity-bgm render` / `generate` / `play` / `mix` / `gui`
 
 ## ビルドと使い方
 
@@ -22,6 +23,57 @@ cargo test
 ```
 
 `render` を実行すると、レンダリング時間、ピーク、RMS、NaN の有無、各セクションの開始時刻を表示する。
+
+## GUI
+
+```sh
+./target/release/infinity-bgm                      # GUI を開いて無限再生を始める (gui サブコマンドと同じ)
+./target/release/infinity-bgm gui --volume 0.3 --no-viz
+```
+
+| オプション | 説明 |
+|---|---|
+| `--device 名` | 出力デバイス (`play` と同じ。`null` で音を出さない)。開けなければ音を出さずに起動し、画面にエラーを出す |
+| `--volume 0〜1` | 起動時の音量 (既定 0.8) |
+| `--no-viz` | 可視化を OFF で起動する |
+| `--quit-after 秒` | 指定秒後に窓を閉じて終了する (試験用) |
+
+![GUI](docs/gui.png)
+
+| 場所 | 内容 |
+|---|---|
+| 再生中 (左上) | タイトル、ジャンル、BPM・キー・セクション・小節、再生位置バー、経過 / 全長 |
+| 操作 (右上) | 一時停止 / 再生、スキップ (次の小節頭から次の曲へ繋ぐ)、音量、譜面を開く (複数選択可。キューに積み、供給より優先して再生)、キューの数 |
+| 次の曲 | タイトル、ジャンル、BPM・キー、次の曲のレンダリング進捗 |
+| DJ (つなぎ) | 予定のトランジション (種類と開始までの秒数) / 進行中 (進捗) / 次の曲待ちでループ延長中。「次のつなぎ」で種類を固定 (自動 = 毎回ランダム) |
+| 可視化 | L/R メーター (暗い部分が peak、明るい部分が RMS、-60〜0 dBFS)、スペクトラム 32 帯域、波形 256 点 (音量に関係なく見えるよう自動拡大)。スイッチで OFF にするとエンジン側の計算も止まる |
+| 設定 | ジャンルの ON/OFF (全部 OFF にすると全ジャンル扱い)、出力デバイスの選択と再列挙 |
+| 下端 | レンダリング / ミキサーの CPU 目安、アンダーラン・xrun 回数、出力デバイスとレート、最後のエラー (赤) |
+
+負荷を抑えるための作り:
+
+- エンジンとは `Command` の送信と `Engine::status()` の読み出しだけ。UI スレッドのタイマー 1 本で状態を取り込み、可視化 ON で 15 Hz、OFF で 4 Hz。テキストは 4 Hz に間引き、値が変わった signal だけ更新する (AntiWebUI は変化があったときだけ描く。1 フレームの CPU は約 3 ms でほぼ固定費なので、描く回数で負荷が決まる)
+- 再生位置・進捗のバーは `progress_bar` (200 ms のアニメ付き) を使わず素の div
+- 窓が隠れている間は AntiWebUI が描画しない (macOS の `occlusionState`)
+
+実測 (Apple M4、Retina、release、窓 880×600、作曲しながら再生、30 秒間の CPU 時間から。1 コアに対する %):
+
+| 状態 | プロセス全体 (次の曲のレンダリング 約 5% を含む) |
+|---|---|
+| 可視化 ON (15 Hz) | 約 15% |
+| 可視化 OFF (4 Hz) | 約 10% |
+
+エンジン側の大半は次の曲のレンダリング (平常時 1 コアの最大 15% に抑える設定)。窓を隠している間は描画が止まる。`ANTIWEBUI_DUMP_FRAME` を付けると毎フレーム PNG を書くので CPU が 40% 前後まで上がる (計測時は外す)。
+
+曲は `compose::endless` が有効なジャンルからランダムに 1 曲ずつ作曲して供給する (`ui::supplier()`)。生成した譜面は全て保存ディレクトリに YAML で残る。
+
+### Windows でビルドするとき
+
+AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev/wgpu) を前提にしているので、`Cargo.toml` の `[patch.crates-io]` が**必須** (無いと `anti-webui-wgpu` がコンパイルエラーになる)。macOS では無くても動くが、両 OS で同じ Cargo.lock を使うために常に入れてある。
+
+- patch の rev を変えたり後から足したりしたときは `cargo update -p wgpu` を実行する。Cargo.lock に crates.io の wgpu (フォークより新しい版) が残っていると、patch は警告だけ出して黙って無視される
+- macOS からは `cargo check --target x86_64-pc-windows-msvc` が通ることまで確認している。Windows の実機でのリンク・起動は未確認
+- nightly の rustc では AntiWebUI の `.gap(8.0)` などの書き方で `float_literal_f32_fallback` の警告が出るので、`src/ui.rs` の先頭で allow している (将来の nightly でエラーになる予定の lint)
 
 ### 作曲 (`generate`)
 
@@ -49,6 +101,7 @@ cargo test
 - WAV 書き出しと CLI 引数の処理は std だけで書いた (`main.rs`、数十行)。
 - **cpal**: オーディオ出力 (CoreAudio / WASAPI)。デバイス切断や既定デバイスの変更をエラーで知らせてくれる。
 - **rtrb**: ミキサー → オーディオコールバックのロックフリー SPSC リングバッファ。確保無しでスライス単位に読み書きできる。
+- **anti-webui** (GUI、git 依存で rev 固定) と **rfd** (ファイルダイアログ。AntiWebUI には無い)。検証の記録は [docs/antiwebui.md](docs/antiwebui.md)。
 - FFT (可視化用、1024 点) と線形リサンプル、日付計算 (保存ファイル名) は数十行なので自前で書いた。
 
 ---
