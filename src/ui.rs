@@ -9,7 +9,7 @@
 //! - 窓が隠れている間 (macOS の occlusionState) は AntiWebUI 側が描画しない
 #![allow(unknown_lints, float_literal_f32_fallback)]
 
-use crate::dj::{DeckView, TransitionInfo, TransitionKind, Waveform};
+use crate::dj::{DeckView, TransitionInfo, TransitionKind, WAVE_STEP, Waveform};
 use crate::engine::{self, Command, Config, Engine, NULL_DEVICE, Status, Supplier, TrackStatus};
 use crate::render::SAMPLE_RATE;
 use crate::score::Genre;
@@ -239,32 +239,60 @@ fn deck_frame(d: &DeckView, x: f64, g: Geo) -> f64 {
     d.frame + (x - g.w / 2.0) / g.w.max(1.0) * g.secs() * d.speed.max(1e-3) * SR
 }
 
-/// 上下対称の塗りの波形。`amp(i)` が列 i (0..n) の振幅 (0〜1)
-fn envelope(n: usize, col: f64, h: f64, amp: impl Fn(usize) -> f32) -> BezPath {
+/// 上下対称の塗りの波形。`cols` は列の (中心の横位置, 振幅 0〜1)、`x0`〜`x1` が塗りの左右の端
+fn envelope(cols: &[(f64, f32)], x0: f64, x1: f64, h: f64) -> BezPath {
     let mut p = BezPath::new();
-    let a: Vec<f64> = (0..n).map(|i| amp(i) as f64 * 0.92 * h / 2.0).collect();
-    let x = |i: usize| (i as f64 + 0.5) * col;
-    p.move_to((0.0, h / 2.0));
-    for (i, v) in a.iter().enumerate() {
-        p.line_to((x(i), h / 2.0 - v));
+    let y = |a: f32| a as f64 * 0.92 * h / 2.0;
+    p.move_to((x0, h / 2.0));
+    for &(x, a) in cols {
+        p.line_to((x, h / 2.0 - y(a)));
     }
-    p.line_to((n as f64 * col, h / 2.0));
-    for (i, v) in a.iter().enumerate().rev() {
-        p.line_to((x(i), h / 2.0 + v));
+    p.line_to((x1, h / 2.0));
+    for &(x, a) in cols.iter().rev() {
+        p.line_to((x, h / 2.0 + y(a)));
     }
     p.close_path();
     p
 }
 
+/// 拡大波形の 1 列が受け持つ曲のフレーム数 ([`Geo::col`] px 分以上)。[`WAVE_STEP`] の倍数に切り上げるので、
+/// 再生位置にはよらず、窓の幅か速度 (テンポ合わせ) が大きく変わったときだけ段で変わる
+fn deck_col_frames(d: &DeckView, g: Geo) -> f64 {
+    let step = WAVE_STEP as f64;
+    (frames_per_px(d, g) * g.col() / step).ceil().max(1.0) * step
+}
+
+/// 拡大波形の列: (曲頭からの列番号, 中心の横位置, 振幅)。列の区切りは曲の時間に固定した格子
+/// (曲頭から [`deck_col_frames`] ごと) で、スクロールは各列の横位置 (小数 px) が動くだけ。
+/// 画面の列で区切ると、再生位置が列の幅の整数倍でない限りフレームごとに集計する区間がずれて山の高さが震える
+fn deck_columns(d: &DeckView, band: usize, g: Geo) -> Vec<(i64, f64, f32)> {
+    if g.w <= 0.0 {
+        return vec![];
+    }
+    let per = deck_col_frames(d, g);
+    let (a, b) = (deck_frame(d, 0.0, g), deck_frame(d, g.w, g));
+    let last = (d.wave.total_frames as f64 / per).ceil() as i64;
+    let k0 = ((a.min(b) / per).floor() as i64).max(0);
+    let k1 = ((a.max(b) / per).ceil() as i64).min(last);
+    (k0..k1)
+        .map(|k| {
+            let f = k as f64 * per;
+            let x = deck_x(d, f + per / 2.0, g);
+            (k, x, d.wave.peak(f, f + per)[band])
+        })
+        .collect()
+}
+
 /// 拡大波形 (band 0 = 全体, 1 = 低域)
 fn deck_envelope(d: &DeckView, band: usize, g: Geo) -> BezPath {
-    let col = g.col();
-    let n = (g.w / col).ceil() as usize;
-    envelope(n, col, g.h, |i| {
-        let x = i as f64 * col;
-        let (f0, f1) = (deck_frame(d, x, g), deck_frame(d, x + col, g));
-        d.wave.peak(f0.min(f1), f0.max(f1))[band]
-    })
+    let cols = deck_columns(d, band, g);
+    let (Some(first), Some(last)) = (cols.first(), cols.last()) else {
+        return envelope(&[], 0.0, 0.0, g.h);
+    };
+    let per = deck_col_frames(d, g);
+    let edge = |k: i64| deck_x(d, k as f64 * per, g);
+    let pts: Vec<_> = cols.iter().map(|c| (c.1, c.2)).collect();
+    envelope(&pts, edge(first.0), edge(last.0 + 1), g.h)
 }
 
 /// 拡大波形の可視範囲にある位置 (曲のフレーム → 横位置)
@@ -328,9 +356,14 @@ fn over_x(wave: &Waveform, frame: f64, w: f64) -> f64 {
 fn over_envelope(wave: &Waveform, w: f64, h: f64) -> BezPath {
     let n = (w.max(0.0) as usize).min(MAX_OVER_COLS);
     let per = wave.total_frames as f64 / n.max(1) as f64;
-    envelope(n, w / n.max(1) as f64, h, |i| {
-        wave.peak(i as f64 * per, (i + 1) as f64 * per)[0]
-    })
+    let col = w / n.max(1) as f64;
+    let cols: Vec<_> = (0..n)
+        .map(|i| {
+            let a = wave.peak(i as f64 * per, (i + 1) as f64 * per)[0];
+            ((i as f64 + 0.5) * col, a)
+        })
+        .collect();
+    envelope(&cols, 0.0, n as f64 * col, h)
 }
 
 /// 全体波形のセクション区切りと CUE 位置
@@ -2189,9 +2222,13 @@ mod tests {
         assert_eq!(lines(&d, g), 2 * 25); // 0〜576000 のうち 0〜24 拍目 (曲頭から)
         d.speed = 0.5;
         assert_eq!(lines(&d, g), 2 * 15); // 72000〜408000: 3〜17 拍目
-        // 塗りは列ごとに上下 1 点ずつ + 始点・折り返し点・閉じ
+        // 塗りは列ごとに上下 1 点ずつ + 始点・折り返し点・閉じ。列は曲の時間の格子 (約 COL px) で、可視範囲 +1 列
         let n = deck_envelope(&d, 0, g).elements().len();
-        assert_eq!(n, 2 * (g.w / COL).ceil() as usize + 3);
+        let cols = deck_columns(&d, 0, g);
+        assert_eq!(n, 2 * cols.len() + 3);
+        let col = deck_col_frames(&d, g) / frames_per_px(&d, g);
+        assert!((COL..4.5).contains(&col), "{col}");
+        assert!(cols.len().abs_diff((g.w / col).ceil() as usize) <= 1);
         let w = over_envelope(&d.wave, g.w, OVER_H);
         assert_eq!(w.elements().len(), 2 * g.w as usize + 3);
         assert_eq!(over_x(&d.wave, -10.0, g.w), 0.0);
@@ -2213,10 +2250,25 @@ mod tests {
             assert!((deck_frame(&d, 0.0, g) - (d.frame - g.secs() / 2.0 * SR)).abs() < 1e-6);
             let cols = (deck_envelope(&d, 0, g).elements().len() - 3) / 2;
             assert!(cols <= MAX_COLS && g.col() >= COL, "{w}: {cols}");
-            assert!(
-                (cols as f64 * g.col() - w).abs() < g.col(),
-                "{w}: 幅いっぱい"
+            // 塗りは曲の範囲のうち見えている部分を覆う (曲の外は描かない)
+            let pts = deck_envelope(&d, 0, g);
+            let xs: Vec<f64> = pts
+                .elements()
+                .iter()
+                .filter_map(|e| e.end_point())
+                .map(|p| p.x)
+                .collect();
+            let (x0, x1) = (deck_x(&d, 0.0, g).max(0.0), deck_x(&d, 512_000.0, g).min(w));
+            let (lo, hi) = (
+                xs.iter().cloned().fold(f64::MAX, f64::min),
+                xs.iter().cloned().fold(f64::MIN, f64::max),
             );
+            assert!(
+                lo <= x0 + 1e-6 && hi >= x1 - 1e-6,
+                "{w}: {lo}..{hi} / {x0}..{x1}"
+            );
+            let span = (hi - lo) / cols as f64 / g.col();
+            assert!((0.9..1.5).contains(&span), "{w}: 列の幅 {span}");
             let over = (over_envelope(&d.wave, w, OVER_H).elements().len() - 3) / 2;
             assert_eq!(over, (w as usize).min(MAX_OVER_COLS));
             // 拍の線は可視範囲の拍の数だけ (拍は 24000 フレームごと、0 拍目から)
@@ -2313,5 +2365,62 @@ mod tests {
             TrackView::new(Some(&t), "").meta,
             "138 BPM · A minor · 明るさ +1.7"
         );
+    }
+
+    /// スクロールしても、同じ曲の位置の列は同じ高さ (区切りは曲の時間に固定)。列は再生位置に応じて小数 px で動く
+    #[test]
+    fn deck_columns_do_not_shimmer_while_scrolling() {
+        // 鋭い山の並んだ波形 (区切りがずれると高さが変わる)
+        let peaks: Vec<[f32; 2]> = (0..20_000)
+            .map(|i| {
+                let v = ((i * 7919) % 97) as f32 / 97.0;
+                [v, v * 0.5]
+            })
+            .collect();
+        let wave = Arc::new(Waveform {
+            total_frames: (peaks.len() * WAVE_STEP) as u64,
+            peaks,
+            ..Waveform::default()
+        });
+        for (w, speed) in [(790.0, 1.0), (1600.0, 1.07), (430.0, 0.93)] {
+            let g = Geo { w, h: 120.0 };
+            let mut seen = std::collections::HashMap::new();
+            let mut prev: Option<Vec<(i64, f64, f32)>> = None;
+            for n in 0..90 {
+                // 30 Hz の描画で 1 フレームずつ進む (列幅の整数倍にならない量)
+                let d = DeckView {
+                    wave: wave.clone(),
+                    frame: 60.0 * SR + n as f64 * SR / 30.0 * speed + 0.37,
+                    speed,
+                    jumpy: false,
+                    cues: vec![],
+                };
+                let cols = deck_columns(&d, 0, g);
+                assert!(cols.len() as f64 >= 0.7 * w / g.col(), "{}", cols.len());
+                for &(k, x, a) in &cols {
+                    for band in 0..2 {
+                        let a = if band == 0 {
+                            a
+                        } else {
+                            deck_columns(&d, 1, g)[(k - cols[0].0) as usize].2
+                        };
+                        let old = *seen.entry((k, band)).or_insert(a);
+                        assert_eq!(old, a, "列 {k} の高さが変わった");
+                    }
+                    let per = deck_col_frames(&d, g);
+                    assert!((x - deck_x(&d, (k as f64 + 0.5) * per, g)).abs() < 1e-9);
+                }
+                // 同じ列は 1 フレームの経過時間ぶん (小数 px) 左へ動く
+                if let Some(p) = &prev {
+                    let dx = -g.w / g.secs() / 30.0;
+                    for (k, x, _) in &cols {
+                        if let Some(q) = p.iter().find(|q| q.0 == *k) {
+                            assert!((x - q.1 - dx).abs() < 1e-6, "{} {}", x - q.1, dx);
+                        }
+                    }
+                }
+                prev = Some(cols);
+            }
+        }
     }
 }
