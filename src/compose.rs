@@ -2726,6 +2726,53 @@ fn beat_of(p: Pos) -> f64 {
     (p.bar as f64 - 1.0) * 4.0 + p.beat - 1.0
 }
 
+/// 値を保った hold から次の値へ移る直線の長さ (拍)。幅やフィルタの瞬時の切り替えによるクリックを避ける (138 BPM で ~27 ms)
+const HOLD_EDGE: f64 = 0.0625;
+
+/// hold (値が一定の env の配置) を、同じ param の次の配置の頭 (の HOLD_EDGE 拍前) まで伸ばす。レンダラは配置を
+/// またいで点を直線で結ぶので、1 拍だけの hold のままだと次の配置まで値が動き続ける。同じ位置で後から上書きされる
+/// hold は除く
+fn extend_holds(clips: &mut BTreeMap<String, Clip>, ps: &mut Vec<Placement>) {
+    let constant = |c: &Clip| {
+        c.env
+            .as_ref()
+            .and_then(|e| e.0.first().filter(|f| e.0.iter().all(|x| x.1 == f.1)))
+            .map(|f| f.1)
+    };
+    let mut dead = vec![];
+    for i in 0..ps.len() {
+        let (Some(param), Some(v)) = (&ps[i].param, constant(&clips[&ps[i].clip])) else {
+            continue;
+        };
+        let at = beat_of(ps[i].at);
+        // 次の配置 = 開始が後のもの (同じ開始なら譜面で後のもの。レンダラの並べ替えは安定なので後の点が勝つ)
+        let next = ps
+            .iter()
+            .enumerate()
+            .filter(|(j, q)| q.param.as_ref() == Some(param) && (beat_of(q.at), *j) > (at, i))
+            .map(|(_, q)| beat_of(q.at))
+            .min_by(f64::total_cmp);
+        match next {
+            Some(n) if n == at => dead.push(i),
+            Some(n) if n - at - HOLD_EDGE > 1.0 => {
+                let len = n - at - HOLD_EDGE;
+                let name = format!("hold_{v}_{len}");
+                clips.entry(name.clone()).or_insert_with(|| Clip {
+                    pickup: 0.0,
+                    notes: None,
+                    env: Some(crate::score::Envelope(vec![(0.0, v), (len, v)])),
+                    curve: Curve::Lin,
+                });
+                ps[i].clip = name;
+            }
+            _ => {}
+        }
+    }
+    for i in dead.into_iter().rev() {
+        ps.remove(i);
+    }
+}
+
 struct Builder {
     clips: BTreeMap<String, Clip>,
     tracks: Vec<Track>,
@@ -2876,7 +2923,7 @@ impl Builder {
         self.auto(track, &c, bar, param);
     }
 
-    /// 値を固定する (それまでのスイープの終点を上書きする)
+    /// 値を固定する (それまでのスイープの終点を上書きする)。finish で同じ param の次の配置の頭まで伸ばす (extend_holds)
     fn hold(&mut self, track: &str, param: &str, bar: u32, v: f32) {
         // 1 点だけの env は長さ 0 で検証に通らないので 2 点にする
         let c = self.env(&format!("hold_{v}"), &format!("0={v} 1={v}"), false);
@@ -2961,7 +3008,9 @@ impl Builder {
                     .partial_cmp(&(b.param.is_some(), beat_of(b.at)))
                     .unwrap()
             });
+            extend_holds(&mut self.clips, &mut t.clips);
         }
+        extend_holds(&mut self.clips, &mut self.master);
         let used: std::collections::BTreeSet<&str> = self
             .tracks
             .iter()
