@@ -108,7 +108,7 @@ impl Song {
     }
 
     /// ミックスアウト位置 (0 始まりの小節番号): outro の頭。
-    /// outro が無ければ曲末の 4〜7 小節前の 4 小節境界
+    /// outro が無ければ曲末の 8〜15 小節前の 8 小節境界 (16 小節未満の曲は 4〜7 小節前の 4 小節境界)
     pub fn mix_out_bar(&self) -> usize {
         let n = self.bars();
         let k = self
@@ -118,16 +118,21 @@ impl Song {
             .rev()
             .find(|s| s.kind == crate::score::SectionKind::Outro)
             .map(|s| s.bar as usize - 1)
-            .unwrap_or(if n >= 8 { (n - 4) / 4 * 4 } else { n - 1 });
+            .unwrap_or(match n {
+                16.. => (n - 8) / 8 * 8,
+                8.. => (n - 4) / 4 * 4,
+                _ => n - 1,
+            });
         k.min(n.saturating_sub(1)).max(1)
     }
 
     /// 最も早いトランジションの開始位置 (0 始まりの小節番号): ロングミックス (曲が 48 小節以上なら 16 小節、
-    /// それ以外は 8 小節) をミックスアウト位置までに始める 4 小節境界。エコー系の開始 (ミックスアウトの 1 小節前) より後にはしない
+    /// それ以外は 8 小節) をミックスアウト位置までに始める 8 小節境界 (作曲のセクションは 8 / 16 / 32 小節なので、
+    /// A の繋ぎの始まりと終わり・B の入りがどれもフレーズの頭に揃う)。エコー系の開始 (ミックスアウトの 1 小節前) より後にはしない
     pub fn earliest_mix_bar(&self) -> usize {
         let (nb, kout) = (self.bars(), self.mix_out_bar());
         let n = if nb >= 48 { 16 } else { 8 };
-        (kout.min(nb.saturating_sub(n)) / 4 * 4).min(kout - 1)
+        (kout.min(nb.saturating_sub(n)) / 8 * 8).min(kout - 1)
     }
 
     /// ミックスイン位置 (0 始まりの小節番号): intro の頭、無ければ曲頭
@@ -1394,11 +1399,11 @@ impl Dj {
                     _ if skip => kb,
                     K::Cut | K::Roll => kout,
                     K::EchoOut | K::ReverbOut | K::Scratch => kout - 1,
-                    K::LongMix | K::FilterSweep => kout.min(nb.saturating_sub(n)) / 4 * 4,
+                    K::LongMix | K::FilterSweep => kout.min(nb.saturating_sub(n)) / 8 * 8,
                 };
                 if !ahead(s) {
                     // 予定位置を過ぎていたら次のフレーズ (重なる種類) か次の小節から
-                    s = if k.overlaps() { kb.div_ceil(4) * 4 } else { kb };
+                    s = if k.overlaps() { kb.div_ceil(8) * 8 } else { kb };
                 }
                 let ok = match k {
                     K::LongMix | K::FilterSweep => {
@@ -1732,12 +1737,15 @@ mod tests {
                 .map(|s| planned(a, b, None, s).kind)
                 .collect::<Vec<_>>()
         };
-        // ±8% 以内: ロングミックスも選ばれ、フレーズ (4 小節) 境界から始まる
+        // ±8% 以内: ロングミックスも選ばれ、フレーズ (8 小節) 境界から始まり、8 小節境界で終わる
+        // (作曲のセクションは 8 / 16 / 32 小節なので、A の繋ぎの始まり・終わりと B の入りのフレーズが揃う)
         let k = kinds(128.0, 132.0);
         assert!(k.contains(&K::LongMix) && k.contains(&K::Cut));
         let p = planned(128.0, 132.0, Some(K::LongMix), 0);
-        assert_eq!((p.bar % 4, p.len, p.m), (0, 16, 1.0));
+        assert_eq!((p.bar % 8, p.len, p.m), (0, 16, 1.0));
         assert!(p.bar + p.len <= 64);
+        let p = planned(128.0, 132.0, Some(K::FilterSweep), 0);
+        assert_eq!((p.bar % 8, p.len % 8), (0, 0));
         // 差が大きいと重ねる種類は選ばれない。指定しても別の種類になる
         let k = kinds(140.0, 100.0);
         assert!(!k.iter().any(|k| k.overlaps()), "{k:?}");

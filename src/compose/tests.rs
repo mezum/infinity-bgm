@@ -1086,6 +1086,33 @@ fn rhythm_accents() {
     assert!(all_varied * 4 <= 100, "{all_varied}");
 }
 
+/// 展開 (セクション) は 8 / 16 / 32 小節で、全セクションの開始小節と転調の小節が「8 の倍数 + 1」。
+/// DJ で繋いだとき 2 曲のフレーズ (8 小節) が揃うように
+#[test]
+fn sections_on_eight_bar_grid() {
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in 1..=60 {
+            let s = generate(g, seed, &Options::default());
+            for sec in &s.sections {
+                if (sec.at - 1) % 8 != 0 || ![8, 16, 32].contains(&sec.bars) {
+                    bad.push(format!(
+                        "{g:?} {seed}: {} at {} bars {}",
+                        sec.name, sec.at, sec.bars
+                    ));
+                }
+            }
+            for k in s.key.iter().skip(1) {
+                if k.at.beat != 1.0 || (k.at.bar - 1) % 8 != 0 {
+                    bad.push(format!("{g:?} {seed}: 転調 {:?}", k.at));
+                }
+            }
+            assert_eq!(s.bars % 8, 0);
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 衝突の箇所を表示する (`CLASH_DEBUG=1 CLASH=chiptune,103 cargo test --release -- --ignored clash_debug --nocapture`)
 #[test]
 #[ignore]

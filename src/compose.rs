@@ -303,7 +303,7 @@ impl Sec {
 /// A / B = A / B メロ, TA / TB = 主題 A / B, C = bridge (C メロ), Q = 落ちサビ) と小節数を空白で並べる。
 /// テンポに合わせて 2〜5 分に収まるものから選ぶ。調査と一覧は docs/structure.md
 ///
-/// セクションの長さはすべて 8 か 16 小節にして、展開 (セクションの頭) が 4 小節 (できれば 8 小節) の
+/// セクションの長さはすべて 8 / 16 / 32 小節にして、展開 (セクションの頭) が 8 小節の
 /// グリッドに乗り、曲全体も 8 の倍数の小節数になるようにする。イントロは DJ が繋ぐ素材なので常に 8 小節、
 /// アウトロは 8 か 16 小節
 fn forms(g: Genre) -> &'static [&'static str] {
@@ -778,13 +778,13 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::House => 2,
         _ => *rng.pick(&[1, 2]),
     };
-    // キメ (全休止) は転調するセクションの直前の 1 小節。転調そのものはセクションの頭 (4 小節グリッド上) で行う
+    // キメ (全休止) は転調するセクションの直前の 1 小節。転調そのものはセクションの頭 (8 小節の倍数 + 1 小節目) で行う
     let kime = match (genre, target) {
         (Genre::Eurobeat, Some(i)) => Some(secs[i].at - 1),
         _ => None,
     };
     // 転調する小節: セクションの頭 (前のセクションの後半で予兆 → サビの頭で転調) か、ダンス系の 16 小節のサビでは
-    // 時々 9 小節目 (サビを元のキーで 1 回 → 7〜8 小節目を繋ぎにして予兆 → 繰り返しのサビで転調)。どちらも 4 小節グリッド上
+    // 時々 9 小節目 (サビを元のキーで 1 回 → 7〜8 小節目を繋ぎにして予兆 → 繰り返しのサビで転調)。どちらも 8 小節の倍数 + 1 小節目
     let mut fr = Rng::new(seed, "foreshadow");
     let mod_bar = target.map(|i| {
         let s = &secs[i];
@@ -1634,12 +1634,12 @@ fn peaks(p: &Plan, mel: &Mel) -> BTreeMap<u32, u32> {
     out
 }
 
-/// ドロップの山: メロディの最高音を含む 4 小節ブロックを厚くする (高域のパッドを重ね、パッドの
+/// ドロップの山: メロディの最高音を含む 8 小節ブロック (セクションは 8 / 16 / 32 小節なので展開の区切りに揃う) を厚くする (高域のパッドを重ね、パッドの
 /// フィルタを開き、ブロックの頭にクラッシュ、その前の小節にフィル)。ブロックの頭を返す
 fn climax_block(b: &mut Builder, p: &Plan, s: &Sec) -> Option<u32> {
     let peak = *p.peaks.get(&s.at)?;
-    let cb = s.at + (peak - s.at) / 4 * 4;
-    let end = (cb + 4).min(s.end());
+    let cb = s.at + (peak - s.at) / 8 * 8;
+    let end = (cb + 8).min(s.end());
     if cb > s.at && cb != s.at + 8 {
         b.put("crash", "hit", cb, 1);
         // 8 小節の区切りの前は fills() が置く
@@ -2109,7 +2109,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 a + 8
             };
             // パーカッションは後半から (最高音が前半にあればそのブロックから)
-            let pa = p.peaks.get(&a).map_or(pa, |&c| pa.min(a + (c - a) / 4 * 4));
+            let pa = p.peaks.get(&a).map_or(pa, |&c| pa.min(a + (c - a) / 8 * 8));
             b.put("perc", k.perc, pa, e - pa);
             if g == Genre::House {
                 b.put("shaker", "shaker", a, n);
@@ -2259,6 +2259,10 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
             if peak {
                 b.put("crash", "hit", a, 1);
             }
+            // 最後の山は後半の頭 (8 小節の区切り) にもクラッシュ
+            if last && n > 8 {
+                b.put("crash", "hit", a + 8, 1);
+            }
             b.put("kick", "four", a, n);
             b.put("snare", "backbeat", a, n);
             b.put(
@@ -2280,7 +2284,7 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
                 // 最高音が前半にあればそのブロックから
                 p.peaks
                     .get(&a)
-                    .map_or(a + half, |&c| (a + (c - a) / 4 * 4).min(a + half))
+                    .map_or(a + half, |&c| (a + (c - a) / 8 * 8).min(a + half))
             } else {
                 a + half
             };

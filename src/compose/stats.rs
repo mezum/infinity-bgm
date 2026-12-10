@@ -486,7 +486,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
 #[derive(Debug, Clone, Default)]
 pub struct Climax {
     /// ドロップごとの (最高音の MIDI, 最高音の小節 (1 始まり), 鳴っているトラック数の小節平均,
-    /// 最高音を含む 4 小節ブロックのトラック数の平均 / ドロップ全体の平均)
+    /// 最高音を含む 8 小節ブロックのトラック数の平均 / ドロップ全体の平均)
     pub drops: Vec<(i32, usize, f64, f64)>,
     /// 最後のドロップの最高音が曲全体のメロディの最高音か
     pub last_highest: bool,
@@ -501,7 +501,7 @@ impl Climax {
     }
 }
 
-/// ドロップ (`kind: drop`) ごとにメロディの最高音の位置と、その小節を含む 4 小節ブロックの厚み
+/// ドロップ (`kind: drop`) ごとにメロディの最高音の位置と、その小節を含む 8 小節ブロックの厚み
 /// (音が鳴っているトラックの数。音量 0 のトラックとメロディ自身は除く) を比べる
 pub fn climax(s: &Score) -> Climax {
     use crate::score::SectionKind;
@@ -541,13 +541,13 @@ pub fn climax(s: &Score) -> Climax {
         };
         let bar = cx.bar_of(peak.beat);
         let mean = |a: usize, b: usize| layers[a..b].iter().sum::<usize>() as f64 / (b - a) as f64;
-        let blk = from + (bar - from) / 4 * 4;
+        let blk = from + (bar - from) / 8 * 8;
         let all = mean(from, to);
         r.drops.push((
             peak.midi,
             bar + 1,
             all,
-            mean(blk, (blk + 4).min(to)) / all.max(1e-9),
+            mean(blk, (blk + 8).min(to)) / all.max(1e-9),
         ));
     }
     if let Some((last, rest)) = r.drops.split_last() {
