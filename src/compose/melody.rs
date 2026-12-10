@@ -4,10 +4,15 @@
 //!    分割・結合・食い (シンコペーション) で変異させる。最後の小節は長音で終わる型から選ぶ
 //! 2. 骨格音: 強拍・長い音・最後の音をコードトーンにする。輪郭 (アーチ / 上行 / 下行 / 波) の
 //!    目標の高さ、直前の骨格音からの跳躍幅、コードトーンの種類 (3 度 > 5 度 > 根音) で選ぶ
-//! 3. 弱拍: 骨格音の間を経過音・刺繍音で埋める。強拍の倚音 (2 度上か下から解決) を確率で入れる
+//! 3. 弱拍: モチーフごとに音型 ([`Figure`]: 順次 / 分散和音 / ペダル / 同音連打) を選んで骨格音の間を
+//!    埋める。どの音型でも、同じ向きの順次は 3 音程まで、5 度以上の跳躍の後は反対向きの順次で受ける。
+//!    強拍の倚音 (2 度上か下から解決) を確率で入れる
 //! 4. フレーズ: モチーフを反復・変形 (シーケンス、末尾変化、リズム保持で音高変更、反行、対照) して並べ、
-//!    問い (半終止) と答え (主音で終止)、最高音の位置、跳躍後の反行、同音連打の上限を整える
+//!    問い (半終止) と答え (主音で終止)、跳躍後の反行、音階の連続の切断、最高音の位置、同音連打の上限を整える。
+//!    末尾変化・対照 (答え) は原型と違う音型にする
 //! 5. アウフタクト: フレーズ頭の前に 2〜4 音の音型を置き、頭の音へ 2 度で入る
+//!
+//! 音型の比率などの根拠は docs/melody.md。
 //!
 //! 音高はキーの主音からのスケール段数 (0 = 主音、7 = 1 オクターブ上) と臨時記号で扱う。
 //! 譜面の度数表記 (follow: none) にそのまま変換でき、転調しても書き換えなくて済む。
@@ -42,6 +47,21 @@ pub(crate) struct Note {
     pub step: i32,
     pub acc: i32,
     pub role: Role,
+    /// 弱拍の埋め方 (モチーフごとに選ぶ。変形後の埋め直しでも同じ型を使う)
+    pub fig: Figure,
+}
+
+/// 弱拍の音型 (docs/melody.md 3 章)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Figure {
+    /// 経過音・刺繍音で順次に繋ぐ (時々コードトーンへ跳ぶ)
+    Line,
+    /// コードトーンを渡り歩く (分散和音)。時々オクターブ跳躍
+    Arp,
+    /// 弱拍は固定の音 (ペダル) に戻り、強拍の音だけが動く
+    Pedal,
+    /// 弱拍で直前の強拍の音を連打する (リズムのフック)
+    Repeat,
 }
 
 impl Note {
@@ -128,6 +148,10 @@ pub(crate) struct Style {
     pub climax: (f64, f64),
     /// フレーズ形式の候補
     pub forms: &'static [&'static [Op]],
+    /// 弱拍の音型の重み (モチーフごとに 1 つ選ぶ)
+    pub figures: &'static [(Figure, f64)],
+    /// 分散和音 (Arp) でオクターブ跳躍する確率
+    pub p_oct: f64,
 }
 
 use Op::*;
@@ -141,6 +165,8 @@ pub(crate) const CAD_OPEN: &[i32] = &[4, 6, 2];
 
 pub(crate) static TRANCE: Style = Style {
     cells: &[
+        "x-xx--x-x---x---",
+        "x--x--x-x---x.x.",
         "x--x--x-x-x-x---",
         "x--x--x-x--x--x-",
         "x-x-x--x--x-x-x-",
@@ -159,9 +185,9 @@ pub(crate) static TRANCE: Style = Style {
     lo: -3,
     hi: 7,
     p_app: 0.25,
-    p_skip: 0.3,
-    p_repeat: 0.0,
-    max_run: 2,
+    p_skip: 0.2,
+    p_repeat: 0.15,
+    max_run: 3,
     mutate: 0.5,
     bars: 2,
     pickup: 0.7,
@@ -169,10 +195,19 @@ pub(crate) static TRANCE: Style = Style {
     contours: &[Contour::Arch, Contour::Arch, Contour::Rise, Contour::Wave],
     climax: (0.5, 0.85),
     forms: &[&[Same, Seq, Same, Contrast], &[Same, Tail, Same, Tail]],
+    figures: &[
+        (Figure::Line, 0.4),
+        (Figure::Arp, 0.2),
+        (Figure::Pedal, 0.15),
+        (Figure::Repeat, 0.25),
+    ],
+    p_oct: 0.15,
 };
 
 pub(crate) static HOUSE: Style = Style {
     cells: &[
+        "x-.x-.x-..x-x---",
+        "..x-.x..x---x-..",
         "x--x--x---x--x--",
         "x--x--x-x--x----",
         "x-.x-.x---x--x--",
@@ -182,10 +217,10 @@ pub(crate) static HOUSE: Style = Style {
     tails: &["x--x--x---------", "x--x--x-x-------", "--x--x--x-------"],
     notes: (3, 7),
     strong: &[0, 8],
-    max_leap: 4,
+    max_leap: 5,
     lo: -2,
-    hi: 5,
-    p_app: 0.1,
+    hi: 6,
+    p_app: 0.05,
     p_skip: 0.2,
     p_repeat: 0.05,
     max_run: 2,
@@ -194,12 +229,20 @@ pub(crate) static HOUSE: Style = Style {
     pickup: 0.2,
     pickup_unit: 2,
     contours: &[Contour::Wave, Contour::Wave, Contour::Arch],
-    climax: (0.3, 0.9),
+    climax: (0.5, 0.85),
     forms: &[&[Same, Same, Same, Tail], &[Same, Tail, Same, Keep]],
+    figures: &[
+        (Figure::Line, 0.35),
+        (Figure::Repeat, 0.4),
+        (Figure::Arp, 0.15),
+        (Figure::Pedal, 0.1),
+    ],
+    p_oct: 0.1,
 };
 
 pub(crate) static EDM: Style = Style {
     cells: &[
+        "x--x--x---x-x---",
         "x--x--x-x---x-x-",
         "x--x--x---x-----",
         "x-x--x--x-x-----",
@@ -221,11 +264,17 @@ pub(crate) static EDM: Style = Style {
     pickup: 0.4,
     pickup_unit: 1,
     contours: &[Contour::Wave, Contour::Arch, Contour::Descend],
-    climax: (0.35, 0.95),
+    climax: (0.5, 0.85),
     forms: &[
         &[Same, Same, Same, Contrast, Same, Same, Same, Tail],
         &[Same, Seq, Same, Tail, Same, Seq, Same, Contrast],
     ],
+    figures: &[
+        (Figure::Repeat, 0.4),
+        (Figure::Line, 0.4),
+        (Figure::Arp, 0.2),
+    ],
+    p_oct: 0.3,
 };
 
 pub(crate) static EURO_RIFF: Style = Style {
@@ -252,10 +301,17 @@ pub(crate) static EURO_RIFF: Style = Style {
     contours: &[Contour::Rise, Contour::Arch, Contour::Wave],
     climax: (0.4, 0.6),
     forms: &[&[Same, Seq, Same, Tail, Same, Seq, Same, Contrast]],
+    figures: &[
+        (Figure::Pedal, 0.35),
+        (Figure::Arp, 0.35),
+        (Figure::Line, 0.3),
+    ],
+    p_oct: 0.3,
 };
 
 pub(crate) static EURO_SABI: Style = Style {
     cells: &[
+        "x--x--x-x---x---",
         "x-x-x---x-x-x---",
         "x---x-x-x---x-x-",
         "x-x---x-x-x-x---",
@@ -278,6 +334,12 @@ pub(crate) static EURO_SABI: Style = Style {
     contours: &[Contour::Arch],
     climax: (0.7, 0.9),
     forms: &[&[Same, Tail, Same, Tail], &[Same, Seq, Same, Tail]],
+    figures: &[
+        (Figure::Line, 0.4),
+        (Figure::Arp, 0.3),
+        (Figure::Repeat, 0.3),
+    ],
+    p_oct: 0.15,
 };
 
 pub(crate) static EURO_A: Style = Style {
@@ -291,7 +353,7 @@ pub(crate) static EURO_A: Style = Style {
     p_app: 0.1,
     p_skip: 0.1,
     p_repeat: 0.4,
-    max_run: 3,
+    max_run: 2,
     mutate: 0.4,
     bars: 2,
     pickup: 0.5,
@@ -299,6 +361,8 @@ pub(crate) static EURO_A: Style = Style {
     contours: &[Contour::Wave, Contour::Descend],
     climax: (0.2, 0.9),
     forms: &[&[Same, Seq, Same, Tail]],
+    figures: &[(Figure::Repeat, 0.5), (Figure::Line, 0.5)],
+    p_oct: 0.0,
 };
 
 pub(crate) static EURO_B: Style = Style {
@@ -320,10 +384,18 @@ pub(crate) static EURO_B: Style = Style {
     contours: &[Contour::Rise],
     climax: (0.7, 0.95),
     forms: &[&[Same, Up(1), Up(2), Tail]],
+    figures: &[
+        (Figure::Line, 0.45),
+        (Figure::Arp, 0.3),
+        (Figure::Repeat, 0.25),
+    ],
+    p_oct: 0.1,
 };
 
 pub(crate) static CHIP: Style = Style {
     cells: &[
+        "x-xx-xx-x---x-x-",
+        "x---x-xxx---x---",
         "x--xx-x-x--x--x-",
         "x--x--x-x-xxx---",
         "x-xxx--x--x-x---",
@@ -337,20 +409,27 @@ pub(crate) static CHIP: Style = Style {
     lo: -4,
     hi: 7,
     p_app: 0.2,
-    p_skip: 0.35,
-    p_repeat: 0.0,
-    max_run: 2,
+    p_skip: 0.2,
+    p_repeat: 0.1,
+    max_run: 3,
     mutate: 0.4,
     bars: 2,
     pickup: 0.5,
     pickup_unit: 1,
     contours: &[Contour::Arch, Contour::Wave],
-    climax: (0.45, 0.75),
+    climax: (0.55, 0.8),
     forms: &[
         &[Same, Seq, Contrast, Tail],
         &[Same, Tail, Contrast, Same],
         &[Same, Seq, Invert, Tail],
     ],
+    figures: &[
+        (Figure::Line, 0.45),
+        (Figure::Arp, 0.25),
+        (Figure::Pedal, 0.1),
+        (Figure::Repeat, 0.2),
+    ],
+    p_oct: 0.2,
 };
 
 // ---------------------------------------------------------------------------
@@ -369,6 +448,7 @@ fn parse_cell(s: &str, at: i32, from: i32) -> Vec<Note> {
                     step: 0,
                     acc: 0,
                     role: Role::Chord,
+                    fig: Figure::Line,
                 });
                 sounding = true;
             }
@@ -502,7 +582,7 @@ fn pick_ct(
                 _ => 0.1,
             };
             let mut s =
-                -(c as f64 - target).abs() - 0.35 * (c - prev).abs() as f64 + bonus + rng.f() * 0.9;
+                -(c as f64 - target).abs() - 0.28 * (c - prev).abs() as f64 + bonus + rng.f() * 0.9;
             if c == prev && !repeat_ok {
                 s -= 1.2;
             }
@@ -538,13 +618,71 @@ fn fill_weak(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<
             (None, Some(r)) => r + if rng.chance(0.5) { 2 } else { -2 },
             (None, None) => (st.lo + st.hi) / 2,
         };
+        // 同音連打の長さ (左のアンカーを 1 と数える)
+        let mut run = 1;
+        // 分散和音の向き
+        let mut dir = match right {
+            Some(r) if r != c => (r - c).signum(),
+            _ => {
+                if rng.chance(0.5) {
+                    1
+                } else {
+                    -1
+                }
+            }
+        };
         for k in i..j {
             let remaining = (j - k) as i32;
-            let next = match right {
-                Some(r) => step_toward(rng, st, h, ns[k].start, c, r, remaining),
+            let t = ns[k].start;
+            let line = |rng: &mut Rng, c: i32| match right {
+                Some(r) => step_toward(rng, st, h, t, c, r, remaining),
                 // 右のアンカーが無い (区間末尾) ときは下行気味に順次進行
                 None => c + if rng.chance(0.65) { -1 } else { 1 },
             };
+            let next = match ns[k].fig {
+                Figure::Line => line(rng, c),
+                // ペダル: 音高は assign で決めた固定の音のまま
+                Figure::Pedal if left.is_some() => ns[k].step,
+                Figure::Repeat if left.is_some() => {
+                    // 連打の後は、遠ければ次の強拍へ跳躍か順次で向かう
+                    let far = right.is_some_and(|r| (r - c).abs() > 2);
+                    if run < st.max_run && !(far && remaining == 1) {
+                        c
+                    } else {
+                        line(rng, c)
+                    }
+                }
+                Figure::Arp => arp_next(rng, st, h, t, c, &mut dir, right, remaining),
+                _ => line(rng, c),
+            };
+            // 同じ向きの順次が 3 音程続いた後なら、3 度に跳ぶか同音で切る (音階をなぞらない)
+            let d = next - c;
+            let scale = d.abs() == 1
+                && k >= 4
+                && ns[k - 1].step == c
+                && ns[k - 4..k].windows(2).all(|w| w[1].step - w[0].step == d);
+            let next = if scale {
+                let skip = c + 2 * d;
+                if h.is_ct(t, skip) && right != Some(skip) {
+                    skip
+                } else {
+                    c
+                }
+            } else {
+                next
+            };
+            // 5 度以上の跳躍の直後は反対向きの順次で受ける (gap-fill)
+            let leap = if k >= 2 && ns[k - 1].step == c {
+                c - ns[k - 2].step
+            } else {
+                0
+            };
+            let next = if leap.abs() >= 4 && (next - c).signum() != -leap.signum() {
+                c - leap.signum()
+            } else {
+                next
+            };
+            run = if next == c { run + 1 } else { 1 };
             let next = next.clamp(st.lo - 2, st.hi + 1);
             ns[k].role = match right {
                 Some(r) if (next - c).signum() == (r - c).signum() && next != r => Role::Passing,
@@ -559,6 +697,53 @@ fn fill_weak(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<
     }
 }
 
+/// 分散和音の次の音: 向き `dir` の最寄りのコードトーン (3〜4 度)。時々オクターブ跳躍。
+/// 次の強拍 `right` を越えそうなとき・音域の端では向きを変える
+#[allow(clippy::too_many_arguments)]
+fn arp_next(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    t: i32,
+    c: i32,
+    dir: &mut i32,
+    right: Option<i32>,
+    remaining: i32,
+) -> i32 {
+    let ct = |from: i32, d: i32| (1..=4).map(|k| from + d * k).find(|&x| h.is_ct(t, x));
+    if remaining == 1
+        && let Some(r) = right
+    {
+        // 最後の弱拍: 次の強拍の隣のコードトーンから入る (同音と 2 度の往復は避ける)
+        let mut best = None;
+        for x in c - 4..=c + 4 {
+            if x != c && x != r && h.is_ct(t, x) {
+                let s = (x - r).abs() * 2 + (x - c).abs();
+                if best.is_none_or(|(b, _)| s < b) {
+                    best = Some((s, x));
+                }
+            }
+        }
+        if let Some((_, x)) = best {
+            return x;
+        }
+    }
+    if rng.chance(st.p_oct) {
+        let o = c + 7 * *dir;
+        if o >= st.lo && o <= st.hi {
+            *dir = -*dir;
+            return o;
+        }
+    }
+    let mut x = ct(c, *dir).unwrap_or(c + *dir * 2);
+    let overshoot = right.is_some_and(|r| (r - x).signum() == -*dir && r != x);
+    if overshoot || x > st.hi + 2 || x < st.lo - 2 {
+        *dir = -*dir;
+        x = ct(c, *dir).unwrap_or(c + *dir * 2);
+    }
+    x
+}
+
 /// 弱拍 1 音分の進行: 遠ければ順次 (時々和音の跳躍) で近づき、近ければ刺繍音
 fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, remaining: i32) -> i32 {
     let d = r - c;
@@ -571,7 +756,7 @@ fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, rema
             .unwrap_or(want);
     }
     if d.abs() >= 2 {
-        if d.abs() >= 3 && rng.chance(st.p_skip) {
+        if d.abs() >= 3 && rng.chance(st.p_skip.max(0.4)) {
             // 和音の跳躍 (アルペジオ)。目標を越えない範囲のコードトーン
             if let Some(x) = (2..d.abs())
                 .map(|k| c + d.signum() * k)
@@ -586,7 +771,12 @@ fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, rema
         return c;
     }
     if d == 0 {
-        return c + if rng.chance(0.6) { 1 } else { -1 };
+        // 刺繍音 (2 度の往復) ばかりにならないよう、4 割は 3 度上下のコードトーンに跳んで戻る
+        let d = if rng.chance(0.6) { 1 } else { -1 };
+        if rng.chance(0.4) && h.is_ct(t, c + 2 * d) {
+            return c + 2 * d;
+        }
+        return c + d;
     }
     if remaining == 1 {
         // 目標の隣 (c と反対側) から入るか、c の反対側の刺繍音
@@ -615,6 +805,7 @@ fn assign(
     contour: Contour,
     cad: Option<&[i32]>,
     span: (i32, i32),
+    avoid: Option<Figure>,
 ) {
     let n = ns.len();
     if n == 0 {
@@ -648,8 +839,84 @@ fn assign(
         ns[i].acc = h.alt(ns[i].start, c);
         last = c;
     }
+    // 応答 (末尾変化・対照) は原型と違う音型にして、問いと答えの対比を付ける
+    let mut fig = *rng.weighted(st.figures);
+    for _ in 0..4 {
+        if Some(fig) != avoid {
+            break;
+        }
+        fig = *rng.weighted(st.figures);
+    }
+    // 骨格音の間ごとに、3 割は別の音型を混ぜる (分散和音と順次の混合。1 つの音型だけだと
+    // 3 度ばかり・2 度ばかりの単調な線になる)
+    let n = ns.len();
+    let mut k = 0;
+    while k < n {
+        if ns[k].anchor() {
+            ns[k].fig = fig;
+            k += 1;
+            continue;
+        }
+        let j = (k..n).find(|&x| ns[x].anchor()).unwrap_or(n);
+        let f = if rng.chance(0.3) {
+            match *rng.weighted(st.figures) {
+                Figure::Pedal => Figure::Line,
+                f => f,
+            }
+        } else {
+            fig
+        };
+        for x in &mut ns[k..j] {
+            x.fig = f;
+        }
+        k = j;
+    }
+    if fig == Figure::Pedal {
+        set_pedal(rng, st, h, ns);
+    }
     fill_weak(rng, st, h, ns, prev);
     add_appoggiaturas(rng, st, h, ns);
+}
+
+/// ペダルの音を決めて弱拍に置く: 弱拍の時点で最も多くコードトーンになる音を、骨格音の上 (多め) か下に取る
+fn set_pedal(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note]) {
+    let weak: Vec<usize> = (0..ns.len()).filter(|&i| !ns[i].anchor()).collect();
+    let anchors: Vec<i32> = ns
+        .iter()
+        .filter(|n| n.role == Role::Chord)
+        .map(|n| n.step)
+        .collect();
+    let (Some(&lo), Some(&hi)) = (anchors.iter().min(), anchors.iter().max()) else {
+        return;
+    };
+    let above = rng.chance(0.65);
+    let range = if above {
+        hi + 1..=hi + 5
+    } else {
+        lo - 5..=lo - 1
+    };
+    let best = range
+        // どの骨格音からも 6 度以内 (7 度以上の往復は無意味な乱高下に聞こえる)
+        .filter(|&c| c >= st.lo - 3 && c <= st.hi + 3 && c - lo <= 5 && hi - c <= 5)
+        .max_by_key(|&c| {
+            let fit = weak.iter().filter(|&&i| h.is_ct(ns[i].start, c)).count() as i32;
+            // 主音と 5 度を好む
+            let home = matches!(c.rem_euclid(7), 0 | 4) as i32;
+            (fit * 2 + home, -(c - if above { hi } else { lo }).abs())
+        });
+    match best {
+        Some(p) => {
+            for &i in &weak {
+                ns[i].step = p;
+            }
+        }
+        // 置ける音が無い (骨格音の幅が広い) ときは分散和音で埋める
+        None => {
+            for n in ns.iter_mut() {
+                n.fig = Figure::Arp;
+            }
+        }
+    }
 }
 
 /// 強拍のコードトーンの一部を 2 度上 (か下) の非和声音にし、次の弱拍で元の音へ解決させる
@@ -751,6 +1018,7 @@ fn fit_range(st: &Style, ns: &mut [Note]) {
 // ---------------------------------------------------------------------------
 
 /// 新しいモチーフ (`at` から st.bars 小節) を作る
+#[allow(clippy::too_many_arguments)]
 fn motif(
     rng: &mut Rng,
     st: &Style,
@@ -759,6 +1027,7 @@ fn motif(
     prev: Option<i32>,
     contour: Contour,
     cad: Option<&[i32]>,
+    avoid: Option<Figure>,
 ) -> Vec<Note> {
     let mut v = rhythm(rng, st, at, st.bars);
     assign(
@@ -770,6 +1039,7 @@ fn motif(
         contour,
         cad,
         (at, at + st.bars * BAR),
+        avoid,
     );
     v
 }
@@ -793,10 +1063,11 @@ pub(crate) fn phrase(
     let contour = *rng.pick(st.contours);
     let base: Vec<Note> = match base {
         Some(b) => b.to_vec(),
-        None => shift(&motif(rng, st, h, at, prev, contour, None), -at, 0),
+        None => shift(&motif(rng, st, h, at, prev, contour, None, None), -at, 0),
     };
     let mut line: Vec<Note> = vec![];
     let mut last = prev;
+    let avoid = base.first().map(|n| n.fig);
     for k in 0..units {
         let t = at + k * u;
         let op = form[k as usize % form.len()];
@@ -842,11 +1113,11 @@ pub(crate) fn phrase(
             }
             Keep => {
                 let mut v = shift(&base, t, 0);
-                assign(rng, st, h, &mut v, last, other, cad, (t, t + u));
+                assign(rng, st, h, &mut v, last, other, cad, (t, t + u), avoid);
                 v
             }
             Tail => tail_change(rng, st, h, &base, t, last, cad),
-            Contrast => motif(rng, st, h, t, last, other, cad),
+            Contrast => motif(rng, st, h, t, last, other, cad, avoid),
         };
         if let Some(cd) = cad
             && matches!(op, Same | Seq | Up(_) | Invert)
@@ -896,7 +1167,18 @@ fn tail_change(
         }
         let last = v.last().map(|n| n.step).or(prev);
         let c = *rng.pick(&[Contour::Descend, Contour::Arch, Contour::Rise]);
-        assign(rng, st, h, &mut tail, last, c, cad, (t + split, t + u));
+        let avoid = base.first().map(|n| n.fig);
+        assign(
+            rng,
+            st,
+            h,
+            &mut tail,
+            last,
+            c,
+            cad,
+            (t + split, t + u),
+            avoid,
+        );
         let new: Vec<(i32, i32)> = tail.iter().map(|n| (n.start, n.step)).collect();
         if new != old && !tail.is_empty() {
             break;
@@ -947,8 +1229,9 @@ fn set_cadence(st: &Style, h: &Harm, v: &mut [Note], cad: &[i32]) {
 
 /// フレーズ全体の仕上げ: 最高音の位置、跳躍後の反行、同音連打の上限
 fn polish(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32, len: i32) {
-    place_climax(rng, st, h, line, at, len);
     recover_leaps(st, h, line);
+    break_scales(h, line);
+    place_climax(rng, st, h, line, at, len);
     limit_runs(st, h, line);
 }
 
@@ -991,11 +1274,15 @@ fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32,
         }
         return;
     }
-    // 頂点の直前の弱拍は下から順次で近づける
+    // 頂点の直前の弱拍は下から順次で近づける (その前の音から跳躍になるなら近づけない)
     let c = line[top].step;
     let mut k = top;
     let mut s = c;
-    while k > 0 && !line[k - 1].anchor() && line[top].start - line[k - 1].start <= 4 {
+    while k > 0
+        && !line[k - 1].anchor()
+        && line[top].start - line[k - 1].start <= 4
+        && (k < 2 || (s - 1 - line[k - 2].step).abs() <= 3)
+    {
         k -= 1;
         s -= 1;
         line[k].step = s;
@@ -1058,6 +1345,27 @@ fn limit_runs(st: &Style, h: &Harm, line: &mut [Note]) {
     }
 }
 
+/// 同じ向きの順次進行が 4 音程続いたら、次の弱拍を同音にして音階の上り下りを切る
+/// (ポップスの旋律では順次進行が同じ向きに続く傾向がほぼ無い。docs/melody.md 1 章)
+fn break_scales(h: &Harm, line: &mut [Note]) {
+    let mut run = (0, 0);
+    for i in 1..line.len() {
+        let d = line[i].step - line[i - 1].step;
+        run = if d.abs() == 1 && d == run.1 {
+            (run.0 + 1, d)
+        } else if d.abs() == 1 {
+            (1, d)
+        } else {
+            (0, 0)
+        };
+        if run.0 > 3 && !line[i].anchor() {
+            line[i].step = line[i - 1].step;
+            line[i].acc = h.alt(line[i].start, line[i].step);
+            run = (0, 0);
+        }
+    }
+}
+
 /// フレーズ頭 `at` の前にアウフタクトを付ける。重なる前の音は切り詰める
 pub(crate) fn add_pickup(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32) {
     let Some(first) = line.iter().find(|n| n.start == at).copied() else {
@@ -1066,7 +1374,13 @@ pub(crate) fn add_pickup(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Not
     let n = rng.range(2, if st.pickup_unit == 1 { 4 } else { 3 });
     let u = st.pickup_unit;
     let start = at - n * u;
-    let shape = rng.below(10);
+    // 直前の音から跳躍して入るときは、跳躍と反対向きの順次でアウフタクトを進める (gap-fill)
+    let before = line.iter().rev().find(|x| x.start < start).map(|x| x.step);
+    let shape = match before {
+        Some(b) if b > first.step + 2 => rng.below(6),
+        Some(b) if b < first.step - 2 => 6 + rng.below(2),
+        _ => rng.below(10),
+    };
     let mut ps = vec![];
     for k in 0..n {
         let t = start + k * u;
@@ -1091,6 +1405,7 @@ pub(crate) fn add_pickup(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Not
             step: s,
             acc: h.alt(t, s),
             role: Role::Pickup,
+            fig: first.fig,
         });
     }
     line.retain(|x| x.start < start || x.start >= at);
@@ -1101,6 +1416,8 @@ pub(crate) fn add_pickup(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Not
     }
     line.extend(ps);
     line.sort_by_key(|x| x.start);
+    // 駆け上がりがそのまま頭の後の順次に続くと長い音階になるので切る
+    break_scales(h, line);
 }
 
 /// 拡大 (音価を factor 倍)。アウフタクトは除く。`from` を起点に `to` に置く
@@ -1110,6 +1427,12 @@ pub(crate) fn augment(line: &[Note], factor: i32, from: i32, to: i32, max_len: i
         .map(|n| Note {
             start: to + (n.start - from) * factor,
             len: n.len * factor,
+            // 拡大で 1・3 拍目に来た弱拍の音は、refit でコードトーンに直す対象にする
+            role: if (n.start - from) * factor % 8 == 0 && !n.anchor() {
+                Role::Chord
+            } else {
+                n.role
+            },
             ..*n
         })
         .filter(|n| n.start - to < max_len)
@@ -1176,6 +1499,8 @@ pub(crate) fn vary_tail(
     let prev = v.last().map(|n| n.step);
     v.extend(tail_change(rng, st, h, &base, cut, prev, Some(cad)));
     recover_leaps(st, h, &mut v);
+    break_scales(h, &mut v);
+    place_climax(rng, st, h, &mut v, to, len);
     limit_runs(st, h, &mut v);
     v
 }
@@ -1183,6 +1508,8 @@ pub(crate) fn vary_tail(
 /// 別の場所 (コードが違うかもしれない) に置いた音をコードに合わせ直す
 pub(crate) fn refit_line(rng: &mut Rng, st: &Style, h: &Harm, v: &mut [Note]) {
     refit(rng, st, h, v, None);
+    recover_leaps(st, h, v);
+    limit_runs(st, h, v);
 }
 
 /// 選んだ形式でフレーズ 1 つ分 (st.forms から 1 つ選ぶ)

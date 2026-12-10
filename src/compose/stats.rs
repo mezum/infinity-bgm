@@ -31,6 +31,17 @@ pub struct MelodyStats {
     pub top_rhythm_share: f64,
     /// 異なる 1 小節リズムの数
     pub distinct_rhythms: usize,
+    /// 隣り合う音の音程の分布 (割合): [同音, 2 度 (1〜2 半音), 3 度 (3〜4), 4〜5 度 (5〜7), 6 度以上 (8〜)]。
+    /// 休符を挟んだ (フレーズの切れ目) 音どうしは数えない
+    pub intervals: [f64; 5],
+    /// 同じ向きの順次進行 (2 度) が続く最長の音程数 (音階をなぞるだけの「なだらか」な動きの検出用)
+    pub max_scale_run: usize,
+    /// 同じ向きの順次進行が 4 音程以上続く箇所に含まれる音程の割合
+    pub scale_run_ratio: f64,
+    /// 異なる音価 (16 分単位、タイでまとめた後) の数
+    pub dur_kinds: usize,
+    /// ドロップ (サビ・主題の 2 周目) の 8 小節フレーズの最高音の位置 (フレーズ内の割合) の平均
+    pub climax_pos: f64,
     /// セクションごとの 1 小節あたりの発音数 (全トラック)
     pub density: Vec<(SectionKind, String, f64)>,
 }
@@ -52,6 +63,20 @@ impl fmt::Display for MelodyStats {
             f,
             "  跳躍後の反行率 {:.2} / 最頻リズムの割合 {:.2} / リズムの種類 {}",
             self.leap_recovery, self.top_rhythm_share, self.distinct_rhythms
+        )?;
+        let iv = self.intervals;
+        writeln!(
+            f,
+            "  音程 同音 {:.2} / 2 度 {:.2} / 3 度 {:.2} / 4〜5 度 {:.2} / 6 度以上 {:.2} / 音階の連続 最長 {} (割合 {:.2}) / 音価 {} 種 / 最高音の位置 {:.2}",
+            iv[0],
+            iv[1],
+            iv[2],
+            iv[3],
+            iv[4],
+            self.max_scale_run,
+            self.scale_run_ratio,
+            self.dur_kinds,
+            self.climax_pos
         )?;
         write!(f, "  密度 (発音数/小節):")?;
         for (k, name, d) in &self.density {
@@ -239,9 +264,21 @@ pub fn analyze(s: &Score) -> MelodyStats {
     let (mut pairs, mut same) = (0, 0);
     let (mut leaps, mut recovered) = (0, 0);
     let mut rhythms: BTreeMap<(String, usize), Vec<i32>> = BTreeMap::new();
+    let mut iv = [0usize; 5];
+    let (mut in_runs, mut climax, mut phrases) = (0, 0.0, 0);
+    let mut durs = std::collections::BTreeSet::new();
     for &name in MELODY_TRACKS {
         let ev = expand(s, name);
         let mut run = 1;
+        // 同じ向きの順次進行の連続 (音程数, 向き)
+        let mut scale = (0usize, 0i32);
+        let mut end_scale = |scale: &mut (usize, i32), st: &mut MelodyStats| {
+            st.max_scale_run = st.max_scale_run.max(scale.0);
+            if scale.0 >= 4 {
+                in_runs += scale.0;
+            }
+            *scale = (0, 0);
+        };
         for sec in &s.sections {
             let (b0, b1) = (
                 cx.bar_start[sec.at as usize - 1],
@@ -254,8 +291,22 @@ pub fn analyze(s: &Score) -> MelodyStats {
             if let (Some(lo), Some(hi)) = (ms.clone().min(), ms.max()) {
                 st.section_range = st.section_range.max(hi - lo);
             }
+            // ドロップ (サビ・主題) の 8 小節ごとの最高音 (最初に現れた位置) の位置
+            let mut w0 = b0;
+            while w0 < b1 && sec.kind == SectionKind::Drop {
+                let w1 = (w0 + 32.0).min(b1);
+                let w: Vec<&Ev> = ev.iter().filter(|e| e.beat >= w0 && e.beat < w1).collect();
+                if w.len() >= 8 {
+                    let top = w.iter().map(|e| e.midi).max().unwrap();
+                    let at = w.iter().find(|e| e.midi == top).unwrap().beat;
+                    climax += (at - w0) / (w1 - w0);
+                    phrases += 1;
+                }
+                w0 = w1;
+            }
         }
         for (i, e) in ev.iter().enumerate() {
+            durs.insert((e.dur * 4.0).round() as i32);
             st.notes += 1;
             st.lowest = st.lowest.min(e.midi);
             st.highest = st.highest.max(e.midi);
@@ -284,6 +335,21 @@ pub fn analyze(s: &Score) -> MelodyStats {
                     }
                     st.max_same_run = st.max_same_run.max(run);
                     let a = e.midi - p.midi;
+                    iv[match a.abs() {
+                        0 => 0,
+                        1..=2 => 1,
+                        3..=4 => 2,
+                        5..=7 => 3,
+                        _ => 4,
+                    }] += 1;
+                    if (1..=2).contains(&a.abs()) {
+                        if scale.1 != a.signum() {
+                            end_scale(&mut scale, &mut st);
+                        }
+                        scale = (scale.0 + 1, a.signum());
+                    } else {
+                        end_scale(&mut scale, &mut st);
+                    }
                     if a.abs() >= 7
                         && let Some(n) = ev.get(i + 1)
                         && n.beat - (e.beat + e.dur) <= 1.0
@@ -296,11 +362,21 @@ pub fn analyze(s: &Score) -> MelodyStats {
                     }
                 } else {
                     run = 1;
+                    end_scale(&mut scale, &mut st);
                 }
             }
         }
+        end_scale(&mut scale, &mut st);
     }
     let ratio = |a: usize, b: usize| if b == 0 { 1.0 } else { a as f64 / b as f64 };
+    st.intervals = iv.map(|x| ratio(x, pairs));
+    st.scale_run_ratio = ratio(in_runs, pairs);
+    st.dur_kinds = durs.len();
+    st.climax_pos = if phrases == 0 {
+        0.0
+    } else {
+        climax / phrases as f64
+    };
     st.strong_chord_tone = ratio(strong_ct, strong);
     st.same_pitch_ratio = ratio(same, pairs);
     st.leap_recovery = ratio(recovered, leaps);
