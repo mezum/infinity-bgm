@@ -19,8 +19,13 @@ use std::sync::Arc;
 const SR: f64 = SAMPLE_RATE as f64;
 /// 最終段リミッタの上限 (約 -0.3 dBFS)
 pub const CEILING: f32 = 0.966;
-/// テンポを寄せてミックスできる BPM 差の上限 (倍 / 半テンポ関係も考慮した比で)
+/// テンポを寄せてミックスできる BPM 差の上限 (倍 / 半テンポ関係も考慮した比で)。重ねる間は可変速で
+/// テンポを寄せるので、差がそのまま音程のずれになる。自動の作曲では、重ねる繋ぎの組は前の曲から ±4 BPM 以内
+/// ([`Dj::next_overlaps`] と [`crate::compose::After`])。この上限は譜面ファイルや種類の固定で重ねる場合のもの
 pub const MAX_TEMPO_DIFF: f64 = 0.08;
+/// 自動選択で、次の繋ぎを重ねる種類 (long_mix / filter_sweep) にする割合 ([`Dj::next_overlaps`])。
+/// 区分を決めずに全種類から選んでいたときの重なる種類の割合 (4〜5 割) に合わせる
+const OVERLAP_SHARE: f64 = 0.5;
 /// オートメーションの更新間隔 (サンプル)
 const CTRL: u32 = 32;
 /// オートメーション値の追従係数 (約 1 ms の一次遅れ。ゲインの段差によるクリックを防ぐ)
@@ -982,6 +987,8 @@ pub struct Dj {
     hold_bar: usize,
     rng: u64,
     last_kind: Option<TransitionKind>,
+    /// 次の繋ぎを重ねる種類にするか (作曲前に [`next_overlaps`](Self::next_overlaps) で決める。None なら全種類から)
+    class: Option<bool>,
     limiter: Limiter,
     out: u64,
     completed: u64,
@@ -1007,6 +1014,7 @@ impl Dj {
             hold_bar: 0,
             rng: seed ^ 0x9E37_79B9_7F4A_7C15,
             last_kind: None,
+            class: None,
             limiter: Limiter::new(SR as f32),
             out: 0,
             completed: 0,
@@ -1057,6 +1065,21 @@ impl Dj {
             (None, Some(_)) => f64::INFINITY,
             (None, None) => 0.0,
         }
+    }
+
+    /// 次の曲を作曲する前に呼ぶ: 今の曲から次の曲への繋ぎを、拍を重ねる種類 (long_mix / filter_sweep) にするか。
+    /// 重ねるなら作曲は前の曲に近いテンポにし、重ねないならテンポを大きく変えてよい ([`crate::compose::After`])。
+    /// 種類を固定していればその種類の区分、自動なら [`OVERLAP_SHARE`] の割合で重ねる。決めた区分は
+    /// [`choose`](Self::choose) が種類を選ぶときに使う (その区分の種類が成立しなければ全種類から)
+    pub fn next_overlaps(&mut self) -> bool {
+        let c = match (self.forced, &self.tr) {
+            (Some(k), _) => k.overlaps(),
+            // B を待ってループで延長している (繋ぎはそのままロール)
+            (None, Some(t)) if t.b.is_none() => false,
+            _ => self.rand() < OVERLAP_SHARE,
+        };
+        self.class = Some(c);
+        c
     }
 
     /// 次回以降のトランジションの種類を固定する (None で自動選択に戻す)
@@ -1278,6 +1301,7 @@ impl Dj {
     ) {
         let t = Transition::new(kind, a, bar, len, m, b, self.pos, self);
         self.tr = Some(Box::new(t));
+        self.class = None;
         self.cur = None;
         self.plan = None;
     }
@@ -1428,6 +1452,14 @@ impl Dj {
         let pick = match forced {
             Some(c) => Some(c),
             None => {
+                // 自動選択は作曲前に決めた区分 (重ねる / 重ねない) の種類だけから。成立する種類が無ければ全種類から
+                // (種類を固定しているときは区分より固定を優先する)
+                let cands: Vec<_> = match self.class {
+                    Some(c) if cands.iter().any(|x| x.0.overlaps() == c) => {
+                        cands.into_iter().filter(|x| x.0.overlaps() == c).collect()
+                    }
+                    _ => cands,
+                };
                 let mut w: Vec<f64> = cands
                     .iter()
                     .map(|&(k, _, _)| {
@@ -2700,6 +2732,137 @@ mod tests {
             assert!(r.max_offset_ms < 1.5, "{r:?}");
             if kind.overlaps() {
                 assert!(r.checked >= 16, "{r:?}");
+            }
+        }
+    }
+
+    /// 再生と同じ手順で n 曲を作曲して繋ぐ: 次の曲を作る前に繋ぎの区分を決め ([`Dj::next_overlaps`])、
+    /// 前の曲に合わせて作曲し、種類を選ぶ。`legacy` なら区分を決めない (改善前: 常に前の曲から ±2 BPM で、
+    /// 種類は全種類から)。戻り値は各曲のテンポと、繋ぎごとの (種類, テンポ差)
+    fn chain(
+        n: usize,
+        forced: Option<TransitionKind>,
+        seed: u64,
+        legacy: bool,
+    ) -> (Vec<f64>, Vec<(TransitionKind, f64)>) {
+        use crate::compose::{After, endless};
+        let mut next = endless(seed);
+        let mut dj = Dj::new(seed);
+        dj.set_transition(forced);
+        let (mut after, mut prev): (Option<After>, Option<Arc<Song>>) = (None, None);
+        let (mut bpms, mut pairs) = (vec![], vec![]);
+        for _ in 0..n {
+            let overlap = legacy || dj.next_overlaps();
+            let s = next(&[], after.map(|a| After { overlap, ..a }).as_ref());
+            after = Some(After::of(&s));
+            let r = crate::render::Renderer::new(&s).unwrap();
+            let song = Arc::new(Song::new(s.title, s.genre, r.meta().clone(), vec![]));
+            bpms.push(song.meta.bpm_at(0));
+            if let Some(a) = &prev {
+                if legacy {
+                    dj.class = None;
+                }
+                dj.pos = 0.0;
+                let p = dj.choose(a, &song);
+                dj.last_kind = Some(p.kind);
+                dj.class = None;
+                pairs.push((p.kind, song.meta.bpm_at(0) - a.meta.bpm_at(0)));
+            }
+            prev = Some(song);
+        }
+        (bpms, pairs)
+    }
+
+    /// 平均と標準偏差、1 BPM ごとのヒストグラム (140〜150)
+    fn tempo_stats(bpms: &[f64]) -> (f64, f64, [usize; 11]) {
+        let n = bpms.len() as f64;
+        let mean = bpms.iter().sum::<f64>() / n;
+        let sd = (bpms.iter().map(|b| (b - mean).powi(2)).sum::<f64>() / n).sqrt();
+        let mut h = [0; 11];
+        for b in bpms {
+            h[(b.round() as usize).clamp(140, 150) - 140] += 1;
+        }
+        (mean, sd, h)
+    }
+
+    /// 200 曲の連続再生: テンポが 140〜150 BPM に広く散る (重ねない繋ぎでテンポを変える)。
+    /// 重ねる繋ぎの組はテンポ差 4 BPM 以内 (改善前と同じ)。種類の分布は改善前と同程度 (重なる種類 4〜5 割、
+    /// どの種類も 27% 以下、同じ種類は続かない)
+    #[test]
+    fn tempo_spreads_over_range() {
+        use TransitionKind as K;
+        let (bpms, pairs) = chain(200, None, 11, false);
+        let (_, sd, h) = tempo_stats(&bpms);
+        assert!(sd >= 2.5, "{sd} {h:?}");
+        assert!(h.iter().all(|&c| c >= 4), "{h:?}");
+        let ov: Vec<f64> = pairs
+            .iter()
+            .filter(|p| p.0.overlaps())
+            .map(|p| p.1.abs())
+            .collect();
+        assert!(ov.iter().all(|&d| d <= 4.0), "{ov:?}");
+        let share = |k: K| pairs.iter().filter(|p| p.0 == k).count() as f64 / pairs.len() as f64;
+        let overlap = ov.len() as f64 / pairs.len() as f64;
+        assert!((0.35..=0.55).contains(&overlap), "{overlap}");
+        assert!(K::ALL.iter().all(|&k| (0.03..=0.27).contains(&share(k))));
+        assert!(pairs.windows(2).all(|w| w[0].0 != w[1].0));
+        // 重ねない繋ぎでは大きく変わることがある
+        assert!(pairs.iter().any(|p| !p.0.overlaps() && p.1.abs() >= 5.0));
+    }
+
+    /// 種類を固定したとき: 重ねる種類に固定ならテンポ差は小さく、その種類のまま。重ねない種類に固定なら
+    /// テンポを大きく変えてよい
+    #[test]
+    fn forced_kind_sets_tempo_class() {
+        use TransitionKind as K;
+        for k in [K::LongMix, K::FilterSweep] {
+            let (_, pairs) = chain(40, Some(k), 3, false);
+            assert!(
+                pairs.iter().all(|p| p.0 == k && p.1.abs() <= 4.0),
+                "{pairs:?}"
+            );
+        }
+        let (bpms, pairs) = chain(60, Some(K::Cut), 3, false);
+        assert!(pairs.iter().all(|p| p.0 == K::Cut));
+        assert!(
+            pairs.iter().filter(|p| p.1.abs() >= 5.0).count() >= 6,
+            "{pairs:?}"
+        );
+        assert!(tempo_stats(&bpms).1 >= 2.5);
+    }
+
+    /// `cargo test --release -- --ignored --nocapture tempo_report` で連続再生のテンポの分布を出す
+    /// (改善前 = 常に前の曲から ±2 BPM のランダムウォークと比べる)。曲数は TEMPO_SONGS (既定 200)
+    #[test]
+    #[ignore]
+    fn tempo_report() {
+        let n = std::env::var("TEMPO_SONGS").map_or(200, |v| v.parse().unwrap());
+        for (label, forced, legacy) in [
+            ("改善前", None, true),
+            ("自動", None, false),
+            ("long_mix 固定", Some(TransitionKind::LongMix), false),
+            ("cut 固定", Some(TransitionKind::Cut), false),
+        ] {
+            for seed in [11, 12, 13] {
+                let (bpms, pairs) = chain(n, forced, seed, legacy);
+                let (mean, sd, h) = tempo_stats(&bpms);
+                let max = |o: bool| {
+                    pairs
+                        .iter()
+                        .filter(|p| p.0.overlaps() == o)
+                        .map(|p| p.1.abs())
+                        .fold(0.0, f64::max)
+                };
+                let mut c = [0; 7];
+                for p in &pairs {
+                    c[TransitionKind::ALL.iter().position(|&k| k == p.0).unwrap()] += 1;
+                }
+                eprintln!(
+                    "{label:<12} seed {seed}: 平均 {mean:.1} 標準偏差 {sd:.2} 140..150 {h:?} \
+                     最大差 (重ねる {} / 重ねない {}) 種類 {c:?}",
+                    max(true),
+                    max(false)
+                );
             }
         }
     }
