@@ -150,6 +150,26 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
             }
         }
     }
+    // 転調の予兆: 転調する小節の頭に向けて 1 小節の吸い込み (キメの直後は除く)。境界の FX で既に
+    // 置いたものがあればそのまま。チップはノイズのスイープ
+    if let Some((m, _)) = p.modulation
+        && p.kime != Some(m - 1)
+    {
+        let fx = if g == Genre::Chiptune {
+            Fx::ChipSweep
+        } else {
+            Fx::RevCrash
+        };
+        let placed = b
+            .tracks
+            .iter()
+            .filter(|t| t.name == fx.track())
+            .flat_map(|t| &t.clips)
+            .any(|pl| pl.at == Pos::bar(m));
+        if !placed {
+            fx_at(b, fx, m, 4.0);
+        }
+    }
 }
 
 fn boundary(
