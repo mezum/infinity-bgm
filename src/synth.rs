@@ -1,8 +1,8 @@
 //! 音源: 減算式シンセ (polyBLEP オシレータ / ユニゾン / ADSR / SVF / LFO / グライド / アルペジオ) と合成ドラム。
 
-use crate::render::Ctx;
+use crate::render::{CTRL, Ctx};
 use crate::score::midi_to_hz;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::f32::consts::{PI, TAU};
 
 // ---------------------------------------------------------------------------
@@ -20,6 +20,10 @@ pub enum Wave {
     Noise,
     /// ファミコン風 15bit LFSR ノイズ (音高でクロックが変わる)
     Lfsr,
+    /// 2 オペレータ FM (サイン波キャリアをサイン波モジュレータで位相変調)
+    Fm,
+    /// Karplus-Strong の撥弦 (ノイズを短いディレイループで減衰させる)
+    Ks,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -32,130 +36,476 @@ pub enum FilterMode {
     Bp,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct SynthParams {
-    pub osc: Wave,
-    /// pulse のデューティ比 (0.05〜0.95)
-    pub duty: f32,
-    /// ユニゾン数 (1〜16)。saw + unison 7 程度で supersaw
-    pub unison: u32,
-    /// ユニゾンのデチューン幅 (半音、両端の差の半分)
-    pub detune: f32,
-    /// ユニゾンのステレオ広がり (0〜1)
-    pub spread: f32,
-    /// 1 オクターブ下のサイン波サブオシレータの音量
-    pub sub: f32,
-    /// 同時発音数。1 でモノフォニック (レガート / グライド有効)
-    pub voices: u32,
-    /// ポルタメント時間 (秒、モノ時のレガートで有効)
-    pub glide: f32,
-    pub attack: f32,
-    pub decay: f32,
-    pub sustain: f32,
-    pub release: f32,
-    pub filter: FilterParams,
-    /// アルペジオ (半音オフセットの列、例 [0, 4, 7])。空なら無効
-    pub arp: Vec<i32>,
-    /// アルペジオの速さ (Hz)
-    pub arp_rate: f32,
+/// ADSR のカーブ
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EnvCurve {
+    /// decay / release が指数カーブ (自然な減衰。既定)
+    #[default]
+    Exp,
+    /// decay / release も直線
+    Lin,
 }
 
-impl Default for SynthParams {
-    fn default() -> Self {
-        SynthParams {
-            osc: Wave::Saw,
-            duty: 0.5,
-            unison: 1,
-            detune: 0.15,
-            spread: 0.8,
-            sub: 0.0,
-            voices: 8,
-            glide: 0.0,
-            attack: 0.005,
-            decay: 0.2,
-            sustain: 0.7,
-            release: 0.15,
-            filter: FilterParams::default(),
-            arp: vec![],
-            arp_rate: 30.0,
+/// LFO の波形。位相 0 で値 0 から上がる (saw / square は -1 / +1 から)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LfoWave {
+    #[default]
+    Sine,
+    Triangle,
+    /// 上昇ランプ
+    Saw,
+    Square,
+}
+
+impl LfoWave {
+    /// 位相 x (周期 1、範囲外も可) → -1〜1
+    #[inline]
+    pub fn at(self, x: f32) -> f32 {
+        match self {
+            LfoWave::Sine => (TAU * x).sin(),
+            LfoWave::Triangle => 4.0 * ((x + 0.75).rem_euclid(1.0) - 0.5).abs() - 1.0,
+            LfoWave::Saw => 2.0 * x.rem_euclid(1.0) - 1.0,
+            LfoWave::Square => {
+                if x.rem_euclid(1.0) < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct FilterParams {
-    pub mode: FilterMode,
-    /// カットオフ (Hz)
-    pub cutoff: f32,
-    /// レゾナンス (0〜1)
-    pub reso: f32,
-    /// フィルタエンベロープの深さ (オクターブ)
-    pub env: f32,
-    pub attack: f32,
-    pub decay: f32,
-    pub sustain: f32,
-    pub release: f32,
-    /// LFO の深さ (オクターブ)
-    pub lfo_depth: f32,
-    /// LFO の周期 (拍、テンポ同期)
-    pub lfo_period: f32,
+/// モジュレーションの入力
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModSrc {
+    /// LFO 1 / 2 (-1〜1)
+    Lfo1,
+    Lfo2,
+    /// モジュレーション用エンベロープ (0〜1)
+    Env2,
+    /// ベロシティ (0〜1)
+    Velocity,
+    /// C4 からのオクターブ数 (C5 = 1)
+    Keytrack,
+    /// ノートごとの乱数 (-1〜1、シード由来で決定的)
+    Random,
 }
 
-impl Default for FilterParams {
-    fn default() -> Self {
-        FilterParams {
-            mode: FilterMode::Off,
-            cutoff: 8000.0,
-            reso: 0.2,
-            env: 0.0,
-            attack: 0.002,
-            decay: 0.3,
-            sustain: 0.0,
-            release: 0.2,
-            lfo_depth: 0.0,
-            lfo_period: 1.0,
-        }
+/// モジュレーションの出力先。depth の単位は README 参照
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModDst {
+    /// 半音
+    Pitch,
+    /// デューティ比 (pulse / osc2 の pulse)
+    Pw,
+    /// フィルタカットオフ (オクターブ)
+    Cutoff,
+    /// 音量 (1 + depth × 入力 倍、0 未満は 0)
+    Amp,
+    /// ボイスのパン (-1〜1 に加算)
+    Pan,
+    /// FM の変調指数 (fm_index に加算)
+    Fm,
+}
+
+/// モジュレーション割り当て 1 本 (`{ src: lfo1, dst: pitch, depth: 0.3 }`)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModRoute {
+    pub src: ModSrc,
+    pub dst: ModDst,
+    pub depth: f32,
+}
+
+/// 名前付き音色。`preset:` を書くとその値が既定値になり、個別のプロパティで上書きできる
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Preset {
+    Supersaw,
+    Pad,
+    Pluck,
+    Stab,
+    Reese,
+    Acid,
+    SubBass,
+    FmEpiano,
+    FmBell,
+    FmBass,
+    Organ,
+    KsPluck,
+    ChipSquare,
+    ChipLead,
+}
+
+// ---------------------------------------------------------------------------
+// 部分上書き (preset + 個別プロパティ) と差分書き出しの仕組み
+// ---------------------------------------------------------------------------
+
+/// 譜面に書くプロパティ型。`Patch` は「書かれたものだけ」を表す型
+pub trait Field: Sized + PartialEq {
+    type Patch: serde::de::DeserializeOwned;
+    fn apply(&mut self, p: Self::Patch);
+    /// base と違うところだけを書き出す (構造体以外は全体を書く)
+    fn ser_diff<S: Serializer>(&self, base: &Self, s: S) -> Result<S::Ok, S::Error>;
+}
+
+struct Diff<'a, T>(&'a T, &'a T);
+impl<T: Field> Serialize for Diff<'_, T> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.ser_diff(self.1, s)
     }
 }
 
-serialize_non_default!(SynthParams {
-    osc;
-    duty,
-    unison,
-    detune,
-    spread,
-    sub,
-    voices,
-    glide,
-    attack,
-    decay,
-    sustain,
-    release,
-    filter,
-    arp,
-    arp_rate
-});
-serialize_non_default!(FilterParams {
-    mode;
-    cutoff,
-    reso,
-    env,
-    attack,
-    decay,
-    sustain,
-    release,
-    lfo_depth,
-    lfo_period
-});
-serialize_non_default!(DrumParams {
-    kind;
-    tune,
-    decay,
-    tone,
-    noise
-});
+macro_rules! leaf_field {
+    ($($t:ty),*) => {$(
+        impl Field for $t {
+            type Patch = $t;
+            fn apply(&mut self, p: $t) { *self = p; }
+            fn ser_diff<S: Serializer>(&self, _: &Self, s: S) -> Result<S::Ok, S::Error> {
+                self.serialize(s)
+            }
+        }
+    )*};
+}
+leaf_field!(
+    f32,
+    u32,
+    Wave,
+    FilterMode,
+    EnvCurve,
+    LfoWave,
+    Vec<i32>,
+    Option<Preset>
+);
+
+impl Field for Vec<ModRoute> {
+    type Patch = Vec<ModRoute>;
+    fn apply(&mut self, p: Self::Patch) {
+        *self = p;
+    }
+    /// 1 割り当て 1 行のフロー形式
+    fn ser_diff<S: Serializer>(&self, _: &Self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.iter().map(serde_saphyr::FlowMap))
+    }
+}
+
+/// 構造体 + 部分上書き用の Patch 型 + 差分書き出しを生やす。`always [..]` のフィールドは常に書き出す
+macro_rules! patch_struct {
+    ($(#[$m:meta])* $name:ident, $patch:ident, always [$($al:ident),*]
+     { $($(#[$fm:meta])* $f:ident : $ty:ty = $d:expr),* $(,)? }) => {
+        $(#[$m])*
+        #[derive(Debug, Clone, PartialEq)]
+        pub struct $name { $($(#[$fm])* pub $f: $ty),* }
+        impl Default for $name {
+            fn default() -> Self { $name { $($f: $d),* } }
+        }
+        #[doc(hidden)]
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct $patch { $(#[serde(default)] $f: Option<<$ty as Field>::Patch>),* }
+        impl Field for $name {
+            type Patch = $patch;
+            fn apply(&mut self, p: $patch) {
+                $(if let Some(v) = p.$f { self.$f.apply(v); })*
+            }
+            fn ser_diff<S: Serializer>(&self, base: &Self, s: S) -> Result<S::Ok, S::Error> {
+                use serde::ser::SerializeStruct;
+                let always: &[&str] = &[$(stringify!($al)),*];
+                let mut m = s.serialize_struct(stringify!($name), [$(stringify!($f)),*].len())?;
+                $(
+                    if self.$f != base.$f || always.contains(&stringify!($f)) {
+                        m.serialize_field(stringify!($f), &Diff(&self.$f, &base.$f))?;
+                    } else {
+                        m.skip_field(stringify!($f))?;
+                    }
+                )*
+                m.end()
+            }
+        }
+    };
+}
+
+/// 既定値からの部分上書きで読み、既定値との差分だけを書く
+macro_rules! plain_serde {
+    ($($t:ty),*) => {$(
+        impl Serialize for $t {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                self.ser_diff(&<$t>::default(), s)
+            }
+        }
+        impl<'de> Deserialize<'de> for $t {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let mut v = <$t>::default();
+                v.apply(<$t as Field>::Patch::deserialize(d)?);
+                Ok(v)
+            }
+        }
+    )*};
+}
+
+patch_struct!(
+    SynthParams, SynthPatch, always [osc] {
+        /// 音色プリセット (他のプロパティの既定値を決める)
+        preset: Option<Preset> = None,
+        osc: Wave = Wave::Saw,
+        /// pulse のデューティ比 (0.05〜0.95)
+        duty: f32 = 0.5,
+        /// ユニゾン数 (1〜16)。saw + unison 7 程度で supersaw
+        unison: u32 = 1,
+        /// ユニゾンのデチューン幅 (半音、両端の差の半分)
+        detune: f32 = 0.15,
+        /// ユニゾンのステレオ広がり (0〜1)
+        spread: f32 = 0.8,
+        /// 1 オクターブ下のサイン波サブオシレータの音量
+        sub: f32 = 0.0,
+        /// 同時発音数。1 でモノフォニック (レガート / グライド有効)
+        voices: u32 = 8,
+        /// ポルタメント時間 (秒、モノ時のレガートで有効)
+        glide: f32 = 0.0,
+        attack: f32 = 0.005,
+        decay: f32 = 0.2,
+        sustain: f32 = 0.7,
+        release: f32 = 0.15,
+        filter: FilterParams = FilterParams::default(),
+        /// アルペジオ (半音オフセットの列、例 [0, 4, 7])。空なら無効
+        arp: Vec<i32> = vec![],
+        /// アルペジオの速さ (Hz)
+        arp_rate: f32 = 30.0,
+        /// ユニゾンの中央以外のボイスの音量 (JP-8000 の mix 相当、0〜1)
+        uni_mix: f32 = 1.0,
+        /// 2 つめのオシレータ (中央定位・ユニゾンなし)
+        osc2: Wave = Wave::Saw,
+        /// osc2 の音量。0 で無効
+        osc2_level: f32 = 0.0,
+        /// osc2 の音程 (半音、小数でデチューン)
+        osc2_pitch: f32 = 0.0,
+        /// ホワイトノイズの音量
+        noise: f32 = 0.0,
+        /// osc: fm のモジュレータ周波数比
+        fm_ratio: f32 = 1.0,
+        /// osc: fm の変調指数 (ラジアン)
+        fm_index: f32 = 1.0,
+        /// osc: ks (撥弦) のダンピング (0 = 明るく長い、1 = こもって短い)
+        ks_damp: f32 = 0.5,
+        /// 全エンベロープ (音量 / フィルタ / env2) のカーブ
+        curve: EnvCurve = EnvCurve::Exp,
+        /// モジュレーション用エンベロープ
+        env2: EnvParams = EnvParams::default(),
+        lfo1: LfoParams = LfoParams::default(),
+        lfo2: LfoParams = LfoParams::default(),
+        /// モジュレーション割り当て
+        mods: Vec<ModRoute> = vec![]
+    }
+);
+
+patch_struct!(
+    FilterParams, FilterPatch, always [] {
+        mode: FilterMode = FilterMode::Off,
+        /// カットオフ (Hz)
+        cutoff: f32 = 8000.0,
+        /// レゾナンス (0〜1)
+        reso: f32 = 0.2,
+        /// フィルタエンベロープの深さ (オクターブ)
+        env: f32 = 0.0,
+        attack: f32 = 0.002,
+        decay: f32 = 0.3,
+        sustain: f32 = 0.0,
+        release: f32 = 0.2,
+        /// LFO の深さ (オクターブ)
+        lfo_depth: f32 = 0.0,
+        /// LFO の周期 (拍、テンポ同期)
+        lfo_period: f32 = 1.0
+    }
+);
+
+patch_struct!(
+    /// ADSR (秒、sustain は 0〜1)
+    EnvParams, EnvPatch, always [] {
+        attack: f32 = 0.002,
+        decay: f32 = 0.3,
+        sustain: f32 = 0.0,
+        release: f32 = 0.2
+    }
+);
+
+patch_struct!(
+    /// LFO。sync > 0 ならテンポ同期 (周期 = sync 拍、曲頭に位相を揃える)、0 なら rate Hz
+    LfoParams, LfoPatch, always [] {
+        rate: f32 = 5.0,
+        sync: f32 = 0.0,
+        wave: LfoWave = LfoWave::Sine,
+        /// ノートオンからこの秒数かけて深さを 0 → 1 にする (ディレイビブラート)
+        delay: f32 = 0.0
+    }
+);
+
+plain_serde!(FilterParams, EnvParams, LfoParams);
+
+impl Serialize for SynthParams {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.ser_diff(&Preset::base(self.preset), s)
+    }
+}
+
+impl<'de> Deserialize<'de> for SynthParams {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let p = SynthPatch::deserialize(d)?;
+        let mut v = Preset::base(p.preset.flatten());
+        v.apply(p);
+        Ok(v)
+    }
+}
+
+impl Preset {
+    /// プリセットの値 (preset フィールド自体は None。書き出し時の差分の基準になる)
+    pub fn base(p: Option<Preset>) -> SynthParams {
+        let mut s = SynthParams::default();
+        let Some(p) = p else { return s };
+        let f = &mut s.filter;
+        let vib = |s: &mut SynthParams, rate: f32, delay: f32, depth: f32| {
+            s.lfo1 = LfoParams {
+                rate,
+                delay,
+                ..Default::default()
+            };
+            s.mods.push(ModRoute {
+                src: ModSrc::Lfo1,
+                dst: ModDst::Pitch,
+                depth,
+            });
+        };
+        match p {
+            Preset::Supersaw => {
+                (s.unison, s.detune, s.spread, s.uni_mix) = (7, 0.22, 0.9, 0.8);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.005, 0.4, 0.75, 0.3);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 5000.0, 0.15, 1.0, 0.3);
+            }
+            Preset::Pad => {
+                (s.unison, s.detune, s.spread) = (5, 0.12, 0.9);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.6, 1.0, 0.8, 1.2);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 2500.0, 0.15);
+                (f.lfo_depth, f.lfo_period) = (0.3, 8.0);
+            }
+            Preset::Pluck => {
+                (s.unison, s.detune, s.spread) = (3, 0.1, 0.7);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.001, 0.3, 0.0, 0.2);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 500.0, 0.25, 4.0, 0.18);
+            }
+            Preset::Stab => {
+                (s.unison, s.detune, s.osc2, s.osc2_level) = (3, 0.12, Wave::Square, 0.4);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.001, 0.25, 0.0, 0.15);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1200.0, 0.2, 2.5, 0.15);
+            }
+            Preset::Reese => {
+                (s.unison, s.detune, s.spread, s.sub) = (2, 0.25, 0.4, 0.4);
+                (s.voices, s.glide, s.attack, s.sustain, s.release) = (1, 0.04, 0.005, 1.0, 0.1);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 600.0, 0.2);
+            }
+            Preset::Acid => {
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.06, 0.002, 0.3, 0.6, 0.05);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 280.0, 0.85, 3.5, 0.18);
+                // アクセント: 強いベロシティでフィルタが開く
+                s.mods.push(ModRoute {
+                    src: ModSrc::Velocity,
+                    dst: ModDst::Cutoff,
+                    depth: 1.5,
+                });
+            }
+            Preset::SubBass => {
+                s.osc = Wave::Sine;
+                (s.voices, s.glide, s.attack, s.sustain, s.release) = (1, 0.03, 0.005, 1.0, 0.08);
+            }
+            Preset::FmEpiano => {
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 1.0, 0.8);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 1.5, 0.25, 0.4);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.5,
+                    sustain: 0.0,
+                    release: 0.3,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Fm,
+                    depth: 2.0,
+                });
+                s.mods.push(ModRoute {
+                    src: ModSrc::Velocity,
+                    dst: ModDst::Fm,
+                    depth: 1.0,
+                });
+            }
+            Preset::FmBell => {
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 3.5, 1.5);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 2.5, 0.0, 2.0);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 1.5,
+                    sustain: 0.0,
+                    release: 1.0,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Fm,
+                    depth: 3.0,
+                });
+            }
+            Preset::FmBass => {
+                (s.osc, s.fm_ratio, s.fm_index, s.sub) = (Wave::Fm, 1.0, 1.0, 0.3);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (1, 0.002, 0.3, 0.6, 0.05);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.15,
+                    sustain: 0.0,
+                    release: 0.1,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Fm,
+                    depth: 4.0,
+                });
+            }
+            Preset::Organ => {
+                (s.osc, s.osc2, s.osc2_level, s.osc2_pitch, s.sub) =
+                    (Wave::Sine, Wave::Sine, 0.6, 12.0, 0.5);
+                (s.attack, s.decay, s.sustain, s.release) = (0.005, 0.1, 1.0, 0.05);
+                s.lfo1 = LfoParams {
+                    rate: 6.5,
+                    ..Default::default()
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Lfo1,
+                    dst: ModDst::Pitch,
+                    depth: 0.05,
+                });
+            }
+            Preset::KsPluck => {
+                (s.osc, s.ks_damp) = (Wave::Ks, 0.4);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 2.0, 1.0, 0.3);
+            }
+            Preset::ChipSquare => {
+                (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.5, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.1, 0.7, 0.03);
+            }
+            Preset::ChipLead => {
+                (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.25, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.15, 0.7, 0.05);
+                vib(&mut s, 6.0, 0.2, 0.3);
+            }
+        }
+        s
+    }
+}
 
 params!(SynthParams {
     duty,
@@ -167,7 +517,14 @@ params!(SynthParams {
     decay,
     sustain,
     release,
-    arp_rate
+    arp_rate,
+    uni_mix,
+    osc2_level,
+    osc2_pitch,
+    noise,
+    fm_ratio,
+    fm_index,
+    ks_damp
 });
 params!(FilterParams {
     cutoff,
@@ -180,13 +537,38 @@ params!(FilterParams {
     lfo_depth,
     lfo_period
 });
+params!(EnvParams {
+    attack,
+    decay,
+    sustain,
+    release
+});
+params!(LfoParams { rate, sync, delay });
 
 impl SynthParams {
-    /// "filter.cutoff" のようなネストした名前も受け付ける
+    /// "filter.cutoff" "lfo1.rate" "env2.decay" "mods.0.depth" のようなネストした名前も受け付ける
     pub fn set_param(&mut self, name: &str, v: f32) -> bool {
-        match name.strip_prefix("filter.") {
-            Some(n) => self.filter.set(n, v),
-            None => self.set(name, v),
+        let Some((head, rest)) = name.split_once('.') else {
+            return self.set(name, v);
+        };
+        match head {
+            "filter" => self.filter.set(rest, v),
+            "env2" => self.env2.set(rest, v),
+            "lfo1" => self.lfo1.set(rest, v),
+            "lfo2" => self.lfo2.set(rest, v),
+            "mods" => match rest.split_once('.') {
+                Some((i, "depth")) => {
+                    match i.parse::<usize>().ok().and_then(|i| self.mods.get_mut(i)) {
+                        Some(m) => {
+                            m.depth = v;
+                            true
+                        }
+                        None => false,
+                    }
+                }
+                _ => false,
+            },
+            _ => false,
         }
     }
 }
@@ -229,6 +611,8 @@ pub struct DrumParams {
     /// 明るさ / ノイズ成分 (0〜1)
     pub tone: f32,
     pub noise: NoiseKind,
+    /// 立ち上がり (秒)。0 で即時 (既定)
+    pub attack: f32,
 }
 
 impl Default for DrumParams {
@@ -239,11 +623,25 @@ impl Default for DrumParams {
             decay: 1.0,
             tone: 0.5,
             noise: NoiseKind::White,
+            attack: 0.0,
         }
     }
 }
 
-params!(DrumParams { tune, decay, tone });
+serialize_non_default!(DrumParams {
+    kind;
+    tune,
+    decay,
+    tone,
+    noise,
+    attack
+});
+params!(DrumParams {
+    tune,
+    decay,
+    tone,
+    attack
+});
 
 // ---------------------------------------------------------------------------
 // 部品
@@ -323,7 +721,7 @@ fn osc(w: Wave, t: f32, dt: f32, duty: f32) -> f32 {
         }
         // 三角波は倍音が速く減衰するので素朴な実装で十分
         Wave::Triangle => 4.0 * (t - 0.5).abs() - 1.0,
-        Wave::Noise | Wave::Lfsr => 0.0,
+        Wave::Noise | Wave::Lfsr | Wave::Fm | Wave::Ks => 0.0,
     }
 }
 
@@ -356,16 +754,29 @@ struct EnvC {
     dec: f32,
     sus: f32,
     rel: f32,
+    lin: bool,
 }
 
 impl EnvC {
-    /// decay / release は時定数の 4 倍 (≒ -35 dB) がその秒数になる指数カーブ
-    fn new(a: f32, d: f32, s: f32, r: f32, sr: f32) -> EnvC {
-        EnvC {
-            att: 1.0 / (a.max(0.0005) * sr),
-            dec: 1.0 - (-4.0 / (d.max(0.001) * sr)).exp(),
-            sus: s.clamp(0.0, 1.0),
-            rel: 1.0 - (-4.0 / (r.max(0.001) * sr)).exp(),
+    /// exp: decay / release は時定数の 4 倍 (≒ -35 dB) がその秒数になる指数カーブ。
+    /// lin: decay は 1 → sustain、release は 1 → 0 をその秒数で進む傾きの直線
+    fn new(a: f32, d: f32, s: f32, r: f32, sr: f32, curve: EnvCurve) -> EnvC {
+        let sus = s.clamp(0.0, 1.0);
+        match curve {
+            EnvCurve::Exp => EnvC {
+                att: 1.0 / (a.max(0.0005) * sr),
+                dec: 1.0 - (-4.0 / (d.max(0.001) * sr)).exp(),
+                sus,
+                rel: 1.0 - (-4.0 / (r.max(0.001) * sr)).exp(),
+                lin: false,
+            },
+            EnvCurve::Lin => EnvC {
+                att: 1.0 / (a.max(0.0005) * sr),
+                dec: (1.0 - sus).max(1e-3) / (d.max(0.001) * sr),
+                sus,
+                rel: 1.0 / (r.max(0.001) * sr),
+                lin: true,
+            },
         }
     }
 }
@@ -390,9 +801,17 @@ impl Env {
                     self.stage = Stage::Decay;
                 }
             }
+            Stage::Decay if c.lin => {
+                let d = c.sus - self.level;
+                self.level += d.clamp(-c.dec, c.dec);
+            }
             Stage::Decay => self.level += (c.sus - self.level) * c.dec,
             Stage::Release => {
-                self.level -= self.level * c.rel;
+                if c.lin {
+                    self.level -= c.rel;
+                } else {
+                    self.level -= self.level * c.rel;
+                }
                 if self.level < 1e-4 {
                     self.level = 0.0;
                     self.stage = Stage::Idle;
@@ -401,6 +820,46 @@ impl Env {
         }
         self.level
     }
+}
+
+/// 制御レートで位相を進める LFO。sync > 0 なら曲頭からの拍位置で位相を決める (テンポ同期)、
+/// 0 なら rate Hz で自走する。値は `at` で制御ブロック内の任意のサンプル位置について求める。
+/// 位相は制御ブロック境界でだけ更新するので、ブロックサイズに関係なく決定的
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Lfo {
+    /// 現在の制御ブロック先頭の位相
+    pub ph0: f32,
+    /// 1 サンプルあたりの位相増分
+    pub inc: f32,
+}
+
+impl Lfo {
+    /// 制御レート (CTRL サンプルごと) に 1 回呼ぶ
+    pub fn control(&mut self, rate: f32, sync: f32, ctx: &Ctx) {
+        if sync > 0.0 {
+            self.ph0 = (ctx.beat / sync as f64).fract() as f32;
+            self.inc = 1.0 / (sync * ctx.spb.max(1.0));
+        } else {
+            self.ph0 = (self.ph0 + self.inc * CTRL as f32).fract();
+            self.inc = rate / ctx.sr;
+        }
+    }
+    /// 制御ブロック先頭から k サンプル目、位相オフセット off (周期 1) の値
+    #[inline]
+    pub fn at(&self, w: LfoWave, k: f32, off: f32) -> f32 {
+        w.at(self.ph0 + self.inc * k + off)
+    }
+}
+
+/// リングバッファ buf の書き込み位置 w から d サンプル前を線形補間で読む (d >= 1)
+#[inline]
+pub(crate) fn read_frac(buf: &[f32], w: usize, d: f32) -> f32 {
+    let len = buf.len();
+    let di = d as usize;
+    let fr = d - di as f32;
+    let a = buf[(w + len - di) % len];
+    let b = buf[(w + len - di - 1) % len];
+    a + (b - a) * fr
 }
 
 // ---------------------------------------------------------------------------
@@ -421,16 +880,28 @@ impl Inst {
         match spec {
             crate::score::Instrument::Synth(p) => {
                 let n = if p.voices == 0 { 1 } else { p.voices.min(32) } as usize;
+                let mut v = Voice::default();
+                if p.osc == Wave::Ks {
+                    // 20 Hz まで鳴らせる長さ (osc は変更できないので ks のときだけ確保)
+                    v.ks = vec![0.0; (sr / 20.0) as usize];
+                }
                 Inst::Synth(Box::new(Synth {
                     p: p.clone(),
-                    voices: vec![Voice::default(); n],
+                    voices: vec![v; n],
                     amp_c: EnvC::default(),
                     filt_c: EnvC::default(),
+                    env2_c: EnvC::default(),
                     lfo: 0.0,
+                    lfos: [Lfo::default(); 2],
                     ratios: [1.0; MAX_UNI],
                     sr,
                     clock: 0,
                     rng: seed,
+                    amp_pan: p
+                        .mods
+                        .iter()
+                        .any(|m| matches!(m.dst, ModDst::Amp | ModDst::Pan)),
+                    env2: p.mods.iter().any(|m| m.src == ModSrc::Env2),
                 }))
             }
             crate::score::Instrument::Drum(p) => Inst::Drum(Box::new(Drum {
@@ -464,6 +935,7 @@ impl Inst {
                 v.held = false;
                 v.amp.release();
                 v.fenv.release();
+                v.env2.release();
             }
         }
     }
@@ -489,11 +961,18 @@ pub(crate) struct Synth {
     voices: Vec<Voice>,
     amp_c: EnvC,
     filt_c: EnvC,
+    env2_c: EnvC,
+    /// フィルタ LFO の値
     lfo: f32,
+    /// モジュレーション用 LFO 1 / 2
+    lfos: [Lfo; 2],
     ratios: [f32; MAX_UNI],
     sr: f32,
     clock: u64,
     rng: u32,
+    /// amp / pan への割り当てがあるか、env2 を使うか (mods の構成は途中で変わらない)
+    amp_pan: bool,
+    env2: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -504,21 +983,38 @@ struct Voice {
     midi: f32,
     target: f32,
     vel: f32,
+    /// ノートごとの乱数 (-1〜1)
+    rnd: f32,
     t: u32,
     ph: [f32; MAX_UNI],
     inc: [f32; MAX_UNI],
     gl: [f32; MAX_UNI],
     gr: [f32; MAX_UNI],
+    /// モジュレーション後のデューティ比・FM 変調指数
+    duty: f32,
+    fm_idx: f32,
+    /// 基音の位相増分 (FM モジュレータ・KS 用)
+    base_inc: f32,
+    mph: f32,
+    ph2: f32,
+    inc2: f32,
     sub_ph: f32,
     sub_inc: f32,
+    /// amp / pan モジュレーションの左右ゲイン (制御ブロック内で直線補間)
+    mg: [f32; 2],
+    mgs: [f32; 2],
     amp: Env,
     fenv: Env,
+    env2: Env,
     fl: Svf,
     fr: Svf,
     noise: u32,
     lfsr: u32,
     lfsr_acc: f32,
     lfsr_out: f32,
+    ks: Vec<f32>,
+    ks_w: usize,
+    ks_prev: f32,
 }
 
 impl Synth {
@@ -544,10 +1040,13 @@ impl Synth {
         };
         let n = self.unison();
         let spread = self.p.spread;
+        let uni_mix = self.p.uni_mix;
         let seed = self
             .rng
             .wrapping_add((self.clock as u32).wrapping_mul(0x9E37_79B9))
             | 1;
+        let duty = self.p.duty;
+        let ks = self.p.osc == Wave::Ks;
         let v = &mut self.voices[vi];
         let was_held = v.held && v.amp.stage != Stage::Idle;
         v.id = id;
@@ -568,6 +1067,11 @@ impl Synth {
             v.fl = Svf::default();
             v.fr = Svf::default();
             v.sub_ph = 0.0;
+            v.ph2 = 0.0;
+            v.mph = 0.0;
+            v.duty = duty;
+            v.mg = [1.0; 2];
+            v.mgs = [0.0; 2];
             for i in 0..n {
                 v.ph[i] = if n > 1 {
                     rand(&mut v.noise) * 0.5 + 0.5
@@ -576,6 +1080,15 @@ impl Synth {
                 };
             }
         }
+        // ノートごとの乱数は専用の系列から (既存のノイズ系列を変えないため)
+        let mut r = seed ^ 0x5bd1_e995;
+        v.rnd = rand(&mut r);
+        if ks {
+            // 撥弦: ディレイループ全体をノイズで満たす
+            let mut r = seed;
+            v.ks.iter_mut().for_each(|x| *x = rand(&mut r));
+            v.ks_prev = 0.0;
+        }
         let norm = 1.0 / (n as f32).sqrt();
         for i in 0..n {
             let pan = if n > 1 {
@@ -583,25 +1096,42 @@ impl Synth {
             } else {
                 0.0
             };
-            v.gl[i] = (1.0 - pan).min(1.0) * norm;
-            v.gr[i] = (1.0 + pan).min(1.0) * norm;
+            // 奇数ユニゾンの中央以外は uni_mix 倍
+            let m = if n > 1 && 2 * i + 1 != n {
+                uni_mix
+            } else {
+                1.0
+            };
+            v.gl[i] = (1.0 - pan).min(1.0) * norm * m;
+            v.gr[i] = (1.0 + pan).min(1.0) * norm * m;
         }
         v.amp.trigger();
         v.fenv.trigger();
         v.fenv.level = 0.0; // フィルタエンベロープは毎回 0 から (プラック感を出す)
+        v.env2.trigger();
+        v.env2.level = 0.0;
     }
 
     fn control(&mut self, ctx: &Ctx) {
+        let amp_pan = self.amp_pan;
         let p = &self.p;
         let sr = self.sr;
-        self.amp_c = EnvC::new(p.attack, p.decay, p.sustain, p.release, sr);
+        self.amp_c = EnvC::new(p.attack, p.decay, p.sustain, p.release, sr, p.curve);
         let f = &p.filter;
-        self.filt_c = EnvC::new(f.attack, f.decay, f.sustain, f.release, sr);
+        self.filt_c = EnvC::new(f.attack, f.decay, f.sustain, f.release, sr, p.curve);
+        let e = &p.env2;
+        self.env2_c = EnvC::new(e.attack, e.decay, e.sustain, e.release, sr, p.curve);
         self.lfo = if f.lfo_depth != 0.0 {
             (TAU * (ctx.beat / f.lfo_period.max(0.01) as f64).fract() as f32).sin()
         } else {
             0.0
         };
+        self.lfos[0].control(p.lfo1.rate, p.lfo1.sync, ctx);
+        self.lfos[1].control(p.lfo2.rate, p.lfo2.sync, ctx);
+        let lv = [
+            self.lfos[0].at(p.lfo1.wave, 0.0, 0.0),
+            self.lfos[1].at(p.lfo2.wave, 0.0, 0.0),
+        ];
         let n = self.unison();
         for (i, r) in self.ratios.iter_mut().enumerate().take(n) {
             let off = if n > 1 {
@@ -612,10 +1142,11 @@ impl Synth {
             *r = (off / 12.0).exp2();
         }
         let glide_c = if p.glide > 0.0 {
-            1.0 - (-(crate::render::CTRL as f32) / (p.glide * sr)).exp()
+            1.0 - (-(CTRL as f32) / (p.glide * sr)).exp()
         } else {
             1.0
         };
+        let osc2_ratio = (p.osc2_pitch / 12.0).exp2();
         for v in self
             .voices
             .iter_mut()
@@ -627,21 +1158,58 @@ impl Synth {
             } else {
                 p.arp[(v.t as f32 / sr * p.arp_rate) as usize % p.arp.len()]
             };
-            let hz = midi_to_hz(v.midi + arp as f32);
+            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm]
+            let mut m = [0f32; 6];
+            for r in &p.mods {
+                let fade = |l: &LfoParams| {
+                    if l.delay > 0.0 {
+                        (v.t as f32 / (l.delay * sr)).min(1.0)
+                    } else {
+                        1.0
+                    }
+                };
+                let x = match r.src {
+                    ModSrc::Lfo1 => lv[0] * fade(&p.lfo1),
+                    ModSrc::Lfo2 => lv[1] * fade(&p.lfo2),
+                    ModSrc::Env2 => v.env2.level,
+                    ModSrc::Velocity => v.vel,
+                    ModSrc::Keytrack => (v.midi - 60.0) / 12.0,
+                    ModSrc::Random => v.rnd,
+                };
+                m[r.dst as usize] += x * r.depth;
+            }
+            let hz = midi_to_hz(v.midi + arp as f32 + m[0]);
             for i in 0..n {
                 v.inc[i] = (hz * self.ratios[i] / sr).min(0.45);
             }
+            v.base_inc = (hz / sr).min(0.45);
+            v.inc2 = (hz * osc2_ratio / sr).min(0.45);
             v.sub_inc = hz * 0.5 / sr;
+            v.duty = if m[1] != 0.0 {
+                (p.duty + m[1]).clamp(0.05, 0.95)
+            } else {
+                p.duty
+            };
+            v.fm_idx = (p.fm_index + m[5]).max(0.0);
             if f.mode != FilterMode::Off {
-                let fc = f.cutoff * (f.env * v.fenv.level + f.lfo_depth * self.lfo).exp2();
+                let fc = f.cutoff * (f.env * v.fenv.level + f.lfo_depth * self.lfo + m[2]).exp2();
                 v.fl.set(fc, f.reso, sr);
                 v.fr.set(fc, f.reso, sr);
+            }
+            if amp_pan {
+                let a = (1.0 + m[3]).max(0.0);
+                let pan = m[4].clamp(-1.0, 1.0);
+                let tg = [a * (1.0 - pan).min(1.0), a * (1.0 + pan).min(1.0)];
+                for c in 0..2 {
+                    v.mgs[c] = (tg[c] - v.mg[c]) / CTRL as f32;
+                }
             }
         }
     }
 
     #[inline]
     fn next(&mut self) -> (f32, f32) {
+        let (amp_pan, env2) = (self.amp_pan, self.env2);
         let p = &self.p;
         let n = self.unison();
         let (mut ol, mut or) = (0.0, 0.0);
@@ -665,9 +1233,24 @@ impl Synth {
                     l = v.lfsr_out;
                     r = l;
                 }
-                w => {
+                Wave::Ks => {
+                    // 平均化ローパスの半サンプル遅れを補正して音程を合わせる
+                    let len = v.ks.len() as f32;
+                    let d = (1.0 / v.base_inc - 0.5 * p.ks_damp).clamp(1.0, len - 2.0);
+                    let y = read_frac(&v.ks, v.ks_w, d);
+                    let avg = 0.5 * (y + v.ks_prev);
+                    v.ks_prev = y;
+                    let w = v.ks_w;
+                    v.ks[w] = (y + (avg - y) * p.ks_damp.clamp(0.0, 1.0)) * 0.9995;
+                    v.ks_w = (w + 1) % v.ks.len();
+                    l = y;
+                    r = y;
+                }
+                Wave::Fm => {
+                    let m = v.fm_idx * (TAU * v.mph).sin();
+                    v.mph = (v.mph + v.base_inc * p.fm_ratio).fract();
                     for i in 0..n {
-                        let s = osc(w, v.ph[i], v.inc[i], p.duty);
+                        let s = (TAU * v.ph[i] + m).sin();
                         v.ph[i] += v.inc[i];
                         if v.ph[i] >= 1.0 {
                             v.ph[i] -= 1.0;
@@ -676,6 +1259,31 @@ impl Synth {
                         r += s * v.gr[i];
                     }
                 }
+                w => {
+                    for i in 0..n {
+                        let s = osc(w, v.ph[i], v.inc[i], v.duty);
+                        v.ph[i] += v.inc[i];
+                        if v.ph[i] >= 1.0 {
+                            v.ph[i] -= 1.0;
+                        }
+                        l += s * v.gl[i];
+                        r += s * v.gr[i];
+                    }
+                }
+            }
+            if p.osc2_level > 0.0 {
+                let s = osc(p.osc2, v.ph2, v.inc2, v.duty) * p.osc2_level;
+                v.ph2 += v.inc2;
+                if v.ph2 >= 1.0 {
+                    v.ph2 -= 1.0;
+                }
+                l += s;
+                r += s;
+            }
+            if p.noise > 0.0 {
+                let s = rand(&mut v.noise) * p.noise;
+                l += s;
+                r += s;
             }
             if p.sub > 0.0 {
                 let s = (v.sub_ph * TAU).sin() * p.sub;
@@ -688,7 +1296,16 @@ impl Synth {
                 l = v.fl.process(l, fm);
                 r = v.fr.process(r, fm);
             }
+            if amp_pan {
+                v.mg[0] += v.mgs[0];
+                v.mg[1] += v.mgs[1];
+                l *= v.mg[0];
+                r *= v.mg[1];
+            }
             v.fenv.next(&self.filt_c);
+            if env2 {
+                v.env2.next(&self.env2_c);
+            }
             let a = v.amp.next(&self.amp_c) * v.vel;
             v.t += 1;
             ol += l * a;
@@ -897,6 +1514,11 @@ impl Drum {
                     }
                     v.svf.process(noise, FilterMode::Bp) * a * 1.5
                 }
+            };
+            let s = if p.attack > 0.0 {
+                s * (t / p.attack).min(1.0)
+            } else {
+                s
             };
             v.amp *= v.acoef;
             if v.amp < 1e-4
