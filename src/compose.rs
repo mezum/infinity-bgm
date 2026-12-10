@@ -1069,7 +1069,13 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
         .tracks
         .iter()
         .find(|t| t.name == "lead")
-        .map(|t| t.clips.clone())
+        .map(|t| {
+            t.clips
+                .iter()
+                .filter(|c| c.param.is_none())
+                .cloned()
+                .collect()
+        })
         .unwrap_or_default();
     let in_range = |pl: &Placement, from: u32, to: u32| pl.at.bar >= from && pl.at.bar < to;
     for s in &p.secs {
@@ -1417,7 +1423,6 @@ fn define_tracks(b: &mut Builder, p: &Plan) {
             synth(Wave::Pulse, |s| {
                 s.duty = 0.5;
                 s.voices = 2;
-                s.detune = 0.0;
                 s.attack = 0.001;
                 s.decay = 0.12;
                 s.sustain = 0.6;
