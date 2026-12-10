@@ -2730,3 +2730,96 @@ fn mood_limits() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 重ねない繋ぎのキーの自由度と、エコー / リバーブの余韻との半音の衝突 (docs/harmony.md「曲の繋ぎ目の和声」。
+/// `cargo test --release -- --ignored tail_clash_report --nocapture`)。前の曲のアウトロ直前の小節 (余韻になる小節) と、
+/// 次の曲のイントロ 1〜2 小節のコードの半音の組を、繋ぎの区分ごとに 200 組で数える
+#[test]
+#[ignore]
+fn tail_clash_report() {
+    let mut z = 777u64;
+    let mut next = || {
+        z = z
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (GENRES[(z >> 33) as usize % 5], z >> 40)
+    };
+    for (label, link) in [
+        ("重ねる (同じキーか近親調)", Link::Overlap),
+        ("余韻が残る (緩い制限)", Link::Tail),
+        ("完全に切る (自由)", Link::Clean),
+    ] {
+        let (mut hit, mut total, mut keys) = (0, 0, BTreeSet::new());
+        for _ in 0..200 {
+            let (ga, sa) = next();
+            let (gb, sb) = next();
+            let a = generate(ga, sa, &Options::default());
+            let after = After {
+                link,
+                ..After::of(&a)
+            };
+            let b = generate(
+                gb,
+                sb,
+                &Options {
+                    after: Some(after.clone()),
+                    ..Options::default()
+                },
+            );
+            let m = bar_masks(&b);
+            let r = rubs(after.tail, m[0]) + rubs(after.tail, m[1]);
+            hit += (r > 0) as usize;
+            total += r;
+            keys.insert((b.key[0].root.midi - a.key.last().unwrap().root.midi).rem_euclid(12));
+        }
+        println!(
+            "{label}: 衝突のある組 {hit}/200、半音の組 {:.2}/組、主音の差 {} 種",
+            total as f64 / 200.0,
+            keys.len()
+        );
+    }
+}
+
+/// 繋ぎの区分ごとのキーの決め方: 余韻が残る繋ぎ (Link::Tail) は、余韻の小節と次の曲の最初の 2 小節の半音の組が
+/// 自由に選んだ場合 (Link::Clean) の半分以下で、重ねる繋ぎと同程度 (1 組あたり 1.2 以下)。
+/// 重ねない繋ぎは主音を前の曲に合わせない (主音の差が Clean で 10 通り以上、Tail で 7 通り以上)
+#[test]
+fn tail_link_avoids_semitone_clash() {
+    let mut z = 99u64;
+    let mut next = || {
+        z = z
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (GENRES[(z >> 33) as usize % 5], z >> 40)
+    };
+    let mut cost = BTreeMap::new();
+    for link in [Link::Tail, Link::Clean] {
+        let (mut total, mut diffs) = (0, BTreeSet::new());
+        for _ in 0..60 {
+            let (ga, sa) = next();
+            let (gb, sb) = next();
+            let a = generate(ga, sa, &Options::default());
+            let after = After {
+                link,
+                ..After::of(&a)
+            };
+            let b = generate(
+                gb,
+                sb,
+                &Options {
+                    after: Some(after.clone()),
+                    ..Options::default()
+                },
+            );
+            let m = bar_masks(&b);
+            total += rubs(after.tail, m[0]) + rubs(after.tail, m[1]);
+            diffs.insert((b.key[0].root.midi - a.key.last().unwrap().root.midi).rem_euclid(12));
+        }
+        // 余韻とぶつからない主音は前の曲に近い関係に寄りやすいので、Tail は 7 通り以上
+        let need = if link == Link::Tail { 7 } else { 10 };
+        assert!(diffs.len() >= need, "{link:?}: {diffs:?}");
+        cost.insert(link as u8, total as f64 / 60.0);
+    }
+    let (tail, clean) = (cost[&(Link::Tail as u8)], cost[&(Link::Clean as u8)]);
+    assert!(tail <= 1.2 && tail * 2.0 <= clean, "{tail} {clean}");
+}
