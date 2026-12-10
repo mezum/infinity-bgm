@@ -167,6 +167,8 @@ impl Feel {
         let mut e = match s.genre {
             Genre::Edm | Genre::Eurobeat => 0.5,
             Genre::House => -0.5,
+            // ディープハウスは落ち着いた曲 (勢いは低め)
+            Genre::DeepHouse => -0.8,
             _ => 0.0,
         };
         // テンポはジャンルの範囲の中での位置 (中央 0、端 ±1)
@@ -197,6 +199,10 @@ fn theme_weight(theme: &str, genre: Genre) -> f64 {
         (Genre::House, "city") => 3.0,
         (Genre::House, "cozy" | "time") => 1.6,
         (Genre::House, "nature" | "festival") => 0.8,
+        // ディープハウス: 夜の都会・くつろぎ・時間 (深夜のクラブ・ラウンジ)
+        (Genre::DeepHouse, "city") => 2.5,
+        (Genre::DeepHouse, "cozy" | "time") => 2.0,
+        (Genre::DeepHouse, "nature") => 1.0,
         (Genre::Trance, "space") => 3.0,
         (Genre::Trance, "time") => 2.0,
         (Genre::Trance, "nature") => 1.5,

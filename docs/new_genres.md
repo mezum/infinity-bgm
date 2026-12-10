@@ -22,6 +22,15 @@
   - 検査はコードで書ける形にした (`techno_shape`・`techno_sound`)。計画の「キック ≥ 95%」「明るさスコアが house より低い」は、横断のテスト (`intro_outro_kinds`・`mood_report`) で見ている。
   - `examples/gen_techno.yaml` は作っていない (examples は別の担当が作り直すため)。
 
+- **deep house も実装済み** (house と別のジャンル、`--genre deephouse`)。仕様は [genres.md](genres.md) 5c 章、音は [sound_design.md](sound_design.md) の「ディープハウス」。既存 6 ジャンルの譜面と examples / fixtures の PCM は不変。
+  - テンポは 118〜125 (計画の 120〜128 より house の下に寄せた)。スケールは minor 0.4 / dorian 0.4 / major 0.2、転調しない。
+  - スウィングは `sound::groove` をジャンルの表 (`swing`: 量の候補と掛けるトラック) にして足した。house の値と乱数の使い方はそのまま。ディープハウスは 38 / 39 (59.4 / 60.9 %) をハット・シェイカー・パーカッション・ベース・スタブに。
+  - プリセットは計画どおり 5 種。名前は `tech_roll_bass` → `deep_roll_bass` (ジャンルの接頭辞を揃えた)。キット `deep` を足した。
+  - スタブは `[1 3 5 7 9]`。9 度が短 9 度になる和音の小節は 7 度までの版にする後処理 (`deephouse::safe_ninths`) を足した (計画に無かった。長調の iii・短調の v で濁るため)。
+  - ベースの型は `bass_deep` (キックの間) と `bass_tech` (計画の 1・5・9・12・15)。`bass_tech` の曲 (約 3 割) はローリングベースにして、曲全体の音量をマスターで 1.08 倍に揃える (`deephouse::master_trim`)。
+  - コードメモリー (形のまま半音で平行移動) と声ネタは見送った (記法の追加が要る / 合成では難しい)。
+  - 横断のテストで直したのは 3 つ (docs/metrics.md 7 章)。検査は `deephouse_sound`・`deephouse_shape`・`deephouse_loudness`。
+
 ### techno で実際に触った箇所
 
 | ファイル | 内容 |

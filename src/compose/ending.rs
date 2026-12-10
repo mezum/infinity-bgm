@@ -95,7 +95,7 @@ pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
             (O::FilterClose, 0.2),
             (O::HalfTime, 0.2),
         ],
-        Genre::House => &[
+        Genre::House | Genre::DeepHouse => &[
             (O::Strip, 0.2),
             (O::BeatOnly, 0.25),
             (O::FilterClose, 0.25),
@@ -186,7 +186,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
     });
     // 次のセクションの頭にベースが無いとき (今の型には無い) は従来のジャンルの定番
     let fallback = match p.genre {
-        Genre::House | Genre::Eurobeat | Genre::Techno => "bass_off",
+        Genre::House | Genre::Eurobeat | Genre::Techno | Genre::DeepHouse => "bass_off",
         Genre::Trance => "bass_roll",
         Genre::Edm => "bass_sus",
         Genre::Chiptune => "bass_oct",

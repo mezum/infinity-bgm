@@ -552,6 +552,12 @@ pub(super) fn colorize(
         Genre::Eurobeat => &[("secondary dominant", 0.7), ("V+", 0.3)],
         // テクノはサビの素材に彩りを入れない (plan の n_hook が 0)。ビルドの素材 (rising でしか使わない) 用
         Genre::Techno => &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
+        // ディープハウス: 短調系のサブドミナント (ドリアの IV・借用の iv) の色が主。属和音の副次和音は少なめ
+        Genre::DeepHouse => &[
+            ("dorian IV", 0.4),
+            ("borrowed iv", 0.35),
+            ("secondary dominant", 0.25),
+        ],
         Genre::Chiptune => &[
             ("borrowed bVI-bVII", 0.3),
             ("secondary dominant", 0.3),
@@ -617,6 +623,7 @@ pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
         Genre::Chiptune => 0.15,
         // テクノはスタブ・アルペジオをスケール内の音だけにするので減和音を入れない
         Genre::Techno => 0.0,
+        Genre::DeepHouse => 0.1,
     };
     rng.chance(p) as usize
 }
@@ -712,7 +719,10 @@ pub(super) fn place_colors(
                 }
             } else if single
                 && root == 7
-                && matches!(g, Genre::Eurobeat | Genre::Chiptune | Genre::House)
+                && matches!(
+                    g,
+                    Genre::Eurobeat | Genre::Chiptune | Genre::House | Genre::DeepHouse
+                )
                 && !is_dim(scale, "4")
                 && *memo.entry((sp.group, 4)).or_insert_with(|| iv.chance(0.35))
             {
@@ -911,6 +921,16 @@ pub(super) fn builds(
             ("subdominant hold", 0.1),
             ("fifths", 0.1),
             ("cliche", 0.1),
+        ],
+        // ディープハウス: ヴァンプを崩さない (ドロップのループ・1 和音・IV に留まる) が主
+        Genre::DeepHouse => &[
+            ("drop loop", 0.25),
+            ("hold", 0.15),
+            ("subdominant hold", 0.2),
+            ("short loop", 0.15),
+            ("tonic pedal", 0.1),
+            ("fifths", 0.1),
+            ("rising", 0.05),
         ],
         // テクノ: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループを引き継ぐ
         Genre::Techno => &[

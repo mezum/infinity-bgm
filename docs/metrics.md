@@ -59,34 +59,34 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
   (例: ハウスの短調でサビ素材の III7 が 15 回)。「どれだけ耳に入るか」を見るため、出現回数で数えている
 - 8 小節あたりの値は、曲の長さの違いをならした値 (全曲の合計 × 8 / 全曲の小節数)
 
-## 3. 現在の値 (6 ジャンル × 100 シード、2026-12 テクノ追加時に取り直し)
+## 3. 現在の値 (6 ジャンル × 100 シード、2026-12 テクノ追加時に取り直し。DeepHouse の列はディープハウス追加時に足した。他の列は変わっていない)
 
-| 指標 | House | Techno | Trance | Edm | Eurobeat | Chiptune |
-|---|---|---|---|---|---|---|
-| 短調の曲 | 47% | 90% | 77% | 51% | 75% | 26% |
-| 非ダイアトニック和音の割合 | 0.055 | 0.002 | 0.091 | 0.076 | 0.083 | 0.081 |
-| dim (1 曲 / 8 小節) | 0.08 / 0.01 | 0.00 / 0.00 | 0.04 / 0.00 | 0.02 / 0.00 | 0.03 / 0.00 | 0.07 / 0.00 |
-| sus (1 曲 / 8 小節) | 0.20 / 0.01 | 0.17 / 0.01 | 0.31 / 0.02 | 0.41 / 0.03 | 0.37 / 0.02 | 0.27 / 0.02 |
-| 借用・変化和音 (1 曲 / 8 小節) | 0.42 / 0.03 | 0.21 / 0.01 | 1.30 / 0.08 | 1.83 / 0.13 | 2.14 / 0.12 | 4.95 / 0.32 |
-| セカンダリードミナント (1 曲 / 8 小節) | 5.42 / 0.36 | 0.00 / 0.00 | 3.98 / 0.25 | 2.89 / 0.20 | 6.12 / 0.34 | 3.82 / 0.25 |
-| 短調の V (長三和音・属七。1 曲 / 8 小節) | 1.29 / 0.08 | 0.00 / 0.00 | 7.01 / 0.44 | 4.56 / 0.31 | 4.49 / 0.25 | 2.13 / 0.14 |
-| 場所外の dim / sus (1 曲) | 0.00 / 0.02 | 0.00 / 0.10 | 0.00 / 0.11 | 0.00 / 0.10 | 0.00 / 0.00 | 0.00 / 0.00 |
-| sus が続く最長 (小節) | 1 | 1 | 1 | 1 | 1 | 1 |
-| 転調 (回/曲) | 0.19 | 0.00 | 0.30 | 0.25 | 1.00 | 1.00 |
-| 転調の手法 | chromatic 5, dominant 9, pivot 1, sus4-dominant 2, truck driver 2 |  | chromatic 3, dominant 10, pivot 3, sus4-dominant 11, truck driver 3 | chromatic 1, dominant 8, pivot 2, sus4-dominant 8, truck driver 6 | dominant 26, sus4-dominant 22, truck driver 52 | bVI-bVII 43, chromatic 7, dominant 39, pivot 11 |
-| メロディの半音進行 | 0.109 | 0.066 | 0.091 | 0.079 | 0.086 | 0.083 |
-| メロディの増音程 | 0.004 | 0.003 | 0.003 | 0.002 | 0.002 | 0.004 |
-| メロディの跳躍 (4 度以上 / 6 度以上) | 0.14 / 0.03 | 0.16 / 0.04 | 0.20 / 0.04 | 0.22 / 0.06 | 0.19 / 0.05 | 0.22 / 0.06 |
-| メロディの 2 度 / 音階の連続 | 0.38 / 0.01 | 0.26 / 0.00 | 0.34 / 0.01 | 0.28 / 0.01 | 0.33 / 0.01 | 0.31 / 0.01 |
-| 浮いた音 | 0.0000 | 0.0000 | 0.0000 | 0.0001 | 0.0002 | 0.0001 |
-| 半音の衝突 | 0.0002 | 0.0000 | 0.0000 | 0.0006 | 0.0000 | 0.0128 |
-| 最後のドロップが最高音 | 98% | 99% | 98% | 100% | 31% | 93% |
-| 最高音の位置 (フレーズ内) | 0.61 | 0.62 | 0.65 | 0.62 | 0.53 | 0.63 |
-| アウフタクト (回/曲) / 4 小節頭 | 2.6 / 0.04 | 1.4 / 0.00 | 3.9 / 0.08 | 3.9 / 0.05 | 6.7 / 0.08 | 6.0 / 0.10 |
-| 曲の長さ (平均 / 最短〜最長) | 3:54 / 2:46〜4:59 | 3:59 / 2:41〜5:00 | 3:42 / 2:31〜4:50 | 3:35 / 2:15〜4:42 | 3:42 / 2:31〜4:43 | 3:19 / 2:04〜4:53 |
-| 構成の型 (種類 / 最多の型の割合) | 87 / 3% | 91 / 3% | 92 / 3% | 95 / 3% | 95 / 2% | 92 / 3% |
-| 8 / 16 / 32 小節以外のセクション | 0 | 0 | 0 | 0 | 0 | 0 |
-| 展開直前のリズム変化 | 0.36 | 0.23 | 0.47 | 0.45 | 0.52 | 0.41 |
+| 指標 | House | Techno | Trance | Edm | Eurobeat | Chiptune | DeepHouse |
+|---|---|---|---|---|---|---|---|
+| 短調の曲 | 47% | 90% | 77% | 51% | 75% | 26% | 81% |
+| 非ダイアトニック和音の割合 | 0.055 | 0.002 | 0.091 | 0.076 | 0.083 | 0.081 | 0.024 |
+| dim (1 曲 / 8 小節) | 0.08 / 0.01 | 0.00 / 0.00 | 0.04 / 0.00 | 0.02 / 0.00 | 0.03 / 0.00 | 0.07 / 0.00 | 0.03 / 0.00 |
+| sus (1 曲 / 8 小節) | 0.20 / 0.01 | 0.17 / 0.01 | 0.31 / 0.02 | 0.41 / 0.03 | 0.37 / 0.02 | 0.27 / 0.02 | 0.14 / 0.01 |
+| 借用・変化和音 (1 曲 / 8 小節) | 0.42 / 0.03 | 0.21 / 0.01 | 1.30 / 0.08 | 1.83 / 0.13 | 2.14 / 0.12 | 4.95 / 0.32 | 0.15 / 0.01 |
+| セカンダリードミナント (1 曲 / 8 小節) | 5.42 / 0.36 | 0.00 / 0.00 | 3.98 / 0.25 | 2.89 / 0.20 | 6.12 / 0.34 | 3.82 / 0.25 | 1.74 / 0.11 |
+| 短調の V (長三和音・属七。1 曲 / 8 小節) | 1.29 / 0.08 | 0.00 / 0.00 | 7.01 / 0.44 | 4.56 / 0.31 | 4.49 / 0.25 | 2.13 / 0.14 | 1.09 / 0.07 |
+| 場所外の dim / sus (1 曲) | 0.00 / 0.02 | 0.00 / 0.10 | 0.00 / 0.11 | 0.00 / 0.10 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| sus が続く最長 (小節) | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| 転調 (回/曲) | 0.19 | 0.00 | 0.30 | 0.25 | 1.00 | 1.00 | 0.00 |
+| 転調の手法 | chromatic 5, dominant 9, pivot 1, sus4-dominant 2, truck driver 2 |  | chromatic 3, dominant 10, pivot 3, sus4-dominant 11, truck driver 3 | chromatic 1, dominant 8, pivot 2, sus4-dominant 8, truck driver 6 | dominant 26, sus4-dominant 22, truck driver 52 | bVI-bVII 43, chromatic 7, dominant 39, pivot 11 |  |
+| メロディの半音進行 | 0.109 | 0.066 | 0.091 | 0.079 | 0.086 | 0.083 | 0.064 |
+| メロディの増音程 | 0.004 | 0.003 | 0.003 | 0.002 | 0.002 | 0.004 | 0.018 |
+| メロディの跳躍 (4 度以上 / 6 度以上) | 0.14 / 0.03 | 0.16 / 0.04 | 0.20 / 0.04 | 0.22 / 0.06 | 0.19 / 0.05 | 0.22 / 0.06 | 0.14 / 0.02 |
+| メロディの 2 度 / 音階の連続 | 0.38 / 0.01 | 0.26 / 0.00 | 0.34 / 0.01 | 0.28 / 0.01 | 0.33 / 0.01 | 0.31 / 0.01 | 0.28 / 0.00 |
+| 浮いた音 | 0.0000 | 0.0000 | 0.0000 | 0.0001 | 0.0002 | 0.0001 | 0.0000 |
+| 半音の衝突 | 0.0002 | 0.0000 | 0.0000 | 0.0006 | 0.0000 | 0.0128 | 0.0000 |
+| 最後のドロップが最高音 | 98% | 99% | 98% | 100% | 31% | 93% | 100% |
+| 最高音の位置 (フレーズ内) | 0.61 | 0.62 | 0.65 | 0.62 | 0.53 | 0.63 | 0.60 |
+| アウフタクト (回/曲) / 4 小節頭 | 2.6 / 0.04 | 1.4 / 0.00 | 3.9 / 0.08 | 3.9 / 0.05 | 6.7 / 0.08 | 6.0 / 0.10 | 1.0 / 0.00 |
+| 曲の長さ (平均 / 最短〜最長) | 3:54 / 2:46〜4:59 | 3:59 / 2:41〜5:00 | 3:42 / 2:31〜4:50 | 3:35 / 2:15〜4:42 | 3:42 / 2:31〜4:43 | 3:19 / 2:04〜4:53 | 4:03 / 2:56〜4:59 |
+| 構成の型 (種類 / 最多の型の割合) | 87 / 3% | 91 / 3% | 92 / 3% | 95 / 3% | 95 / 2% | 92 / 3% | 92 / 4% |
+| 8 / 16 / 32 小節以外のセクション | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 展開直前のリズム変化 | 0.36 | 0.23 | 0.47 | 0.45 | 0.52 | 0.41 | 0.21 |
 
 読み方:
 
@@ -95,6 +95,9 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 - セカンダリードミナントは 8 小節あたり 0.2〜0.4 回。サビの素材に入ると繰り返されるので、1 曲あたりでは 3〜6 回
 - 半音の衝突はチップチューンだけ 1.5% (パルス波のアルペジオと持続音)。曲ごとの上限は `harmony_variety_and_clashes` で見ている
 - テクノは非ダイアトニック和音・dim・セカンダリードミナント・短調の V・転調がほぼ 0 (様式として 1〜2 コードの停滞と、スタブ・アルペジオをスケール内の音だけにするため。docs/genres.md 5b.3)。短調の曲が 90% (上限も 90%)
+- ディープハウスは非ダイアトニック和音・借用・セカンダリードミナントが house の半分以下 (7 度の和音の 2 コードの往復が基本。docs/genres.md 5c.3)。
+  メロディの増音程が 0.018 と他のジャンル (0.002〜0.004) より多いのは、dorian の IV7・ii7–V7 の上で和音の音を拾う Arp / Pedal の型が
+  3 度と 6 度の増 4 度を作るため (推定。浮いた音・半音の衝突は 0)。アウフタクトが少ない (1.0 / 曲) のは、弱起をセクションの頭だけにしたため (`DEEP` の pickup_mid 0)
 - ユーロビートの「最後のドロップが最高音」が 59% なのは、リフ・B メロが最後のサビより高いことがあるため (`climax_alignment` でも対象外)
 
 ## 4. 感想 → 指標 → しきい値
@@ -240,7 +243,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` `gap_keeps_tail_and_fills` `gaps_and_half_time_are_short` |
 | `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `melody_stays_in_scale` `eurobeat_chorus_chops` `lead_harmony` `bass_root_degree` `bass_pattern_distribution` |
 | `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` `inversions_smooth_the_bass` `modulation_at_section_head_with_herald` `modulation_keeps_bass_to_the_end` |
-| `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` `wind_chime_is_smooth` `euro_thick_lead` `house_sound` `trance_sound` `edm_sound` `chiptune_sound` `eurobeat_backing_sound` `euro_lead_attack` `lead_stands_out` `techno_sound` `techno_shape` `techno_loudness` |
+| `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` `wind_chime_is_smooth` `euro_thick_lead` `house_sound` `trance_sound` `edm_sound` `chiptune_sound` `eurobeat_backing_sound` `euro_lead_attack` `lead_stands_out` `techno_sound` `techno_shape` `techno_loudness` `deephouse_sound` `deephouse_shape` `deephouse_loudness` |
 | `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
 | `mood.rs` | `mood_limits` `mood_levels_keep_limits` `mood_parse_auto_and_overlap_keys` `mood_changes_in_endless_chain` |
 | `title.rs` | `title_variety` `title_matches_mood` |
@@ -265,6 +268,12 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 - `build_progressions`: ビルドの根音の列の種類の下限を 15 に (1〜2 コードの停滞)。型の種類 5 以上はそのまま。
 - `melody_quality`: 同音の割合の上限 0.42・最頻リズムの割合の上限 0.6 (短いモチーフの反復)。ジャンル平均の目安はそのまま。
 - `sound_chains`: リバーブの本数からランブルのリバーブを除く (100% wet でキックを伸ばす音作り)。
+
+ディープハウス (2026-12) で直したもの:
+
+- `mood_limits`: 短調の上限を 90% に (短調系 8 割が基本)。
+- `setup_bass_leads_into_next`: スウィングした clip の名前 (`_sw`) を落としてからパターンを比べる。
+- `dj.rs` の `disjoint_genres_never_overlap_across`: house の位置を `GENRES` から探す (表示順の先頭がディープハウスになったため)。
 
 ジャンルの数に依存していた書き方 (`setup_percussion_and_bass` の 300 曲、`dj.rs` のキーの差の計算、`ui.rs` のトグルの配列) は、
 `GENRES` と作曲側と同じ `class_offset` を使う形に直した (閾値は変えていない)。

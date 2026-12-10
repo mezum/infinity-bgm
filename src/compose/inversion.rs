@@ -137,7 +137,7 @@ fn grammar(g: Genre, part: Part) -> Option<(f64, usize)> {
         Genre::Eurobeat => Some((0.6, 6)),
         // 三角波のベースが旋律的に動く
         Genre::Chiptune => Some((0.6, 5)),
-        Genre::House => Some((0.3, 2)),
+        Genre::House | Genre::DeepHouse => Some((0.3, 2)),
         // ドロップはルートのベースで押す (トランス・EDM)
         Genre::Trance if part != Drop => Some((0.3, 2)),
         Genre::Edm if matches!(part, Build | Break | Verse) => Some((0.25, 2)),

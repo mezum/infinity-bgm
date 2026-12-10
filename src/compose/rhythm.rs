@@ -126,6 +126,21 @@ pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
         false,
         Some(".:16 1 1@75 . . 1 1@75 . . 1 1@75 . . . . ."),
     ),
+    // ディープハウス: キックの間に置く短い音 (8 分の裏の手前・拍の 4 つ目の 16 分)。16 分と 8 分の頭だけで
+    // 書いてあるので、スウィング (sound::groove) で 16 分の裏が遅れる: ..1. ..11 ..1- ..8.
+    (
+        "bass_deep",
+        ".:8 1:16 . .:8 1:16 1@70 .:8 1:8 .:8 8:16 .",
+        false,
+        Some(".:8 1:16 . .:8 1:16 1@70 .:8 1:8 .:4"),
+    ),
+    // テックハウスのローリング (16 分の 1・5・9・12・15 番目、docs/new_genres.md): 1...1...1..1..1.
+    (
+        "bass_tech",
+        "1:16 . . . 1 . . . 1 . . 1@85 . . 1@90 .",
+        true,
+        Some("1:16 . . . 1 . . . 1 . . 1@85 . . . ."),
+    ),
     // --- チップチューン (三角波) ---
     (
         "tri_arp",
@@ -204,6 +219,15 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_acid",
             "bass_acid",
         ],
+        // ディープハウス: キックの間のサブ寄りのベースが主。3 割はテックハウス寄りのローリング
+        Genre::DeepHouse => &[
+            "bass_deep",
+            "bass_deep",
+            "bass_off",
+            "bass_funk",
+            "bass_tech",
+            "bass_tech",
+        ],
     }
 }
 
@@ -216,6 +240,7 @@ fn sparse(g: Genre) -> &'static [&'static str] {
         Genre::Eurobeat => &["bass_off", "bass_off", "bass_pump"],
         Genre::Chiptune => &["tri_arp", "tri_walk", "tri_root5"],
         Genre::Techno => &["bass_techno", "bass_off"],
+        Genre::DeepHouse => &["bass_off", "bass_deep"],
     }
 }
 
@@ -228,6 +253,7 @@ fn dense(g: Genre, main: &str) -> &'static str {
         Genre::Eurobeat => ("bass_oct16", "bass_gallop"),
         Genre::Chiptune => ("bass_oct", "tri_arp"),
         Genre::Techno => ("bass_techno", "bass_acid"),
+        Genre::DeepHouse => ("bass_tech", "bass_deep"),
     };
     if main != a { a } else { b }
 }
@@ -283,6 +309,7 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
         Genre::Chiptune => 0.5,
         // テクノはベースの動きを少なく (反復が主体)
         Genre::Techno => 0.3,
+        Genre::DeepHouse => 0.5,
     };
     let blocks = bars / 4;
     let use_fill = matches!(
@@ -398,6 +425,8 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
     let g = p.genre;
     let scale = match g {
         Genre::House | Genre::Chiptune => 0.8,
+        // ディープハウスは 4 つ打ちを崩さない (リズムの変化は控えめ)
+        Genre::DeepHouse => 0.5,
         Genre::Edm => 1.15,
         // テクノは 4 つ打ちを崩さない (リズムの変化は控えめ)
         Genre::Techno => 0.5,
@@ -410,6 +439,7 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
         Genre::Eurobeat => &[("8th", 0.35), ("332", 0.35), ("half332", 0.3)],
         Genre::Chiptune => &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
         Genre::Techno => &[("stop", 0.5), ("332", 0.3), ("8th", 0.2)],
+        Genre::DeepHouse => &[("half332", 0.4), ("stop", 0.35), ("332", 0.25)],
     };
     let mut done = 0;
     for (i, s) in p.secs.iter().enumerate() {

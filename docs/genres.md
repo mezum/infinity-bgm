@@ -1,4 +1,4 @@
-# ジャンル別作曲ルールガイド (house / techno / trance / EDM / euro-beat / chiptune)
+# ジャンル別作曲ルールガイド (deep house / house / techno / trance / EDM / euro-beat / chiptune)
 
 対象: Rust 製アルゴリズム作曲ツール。合成音のみ、1 曲 2〜3 分 (後に 2〜5 分へ広げた。docs/structure.md)、120〜160 BPM、レースゲーム配信 BGM。
 
@@ -10,6 +10,7 @@
 
 | ジャンル | 生成範囲 (中央) | 出典での値 |
 |---|---|---|
+| deep house | 118〜125 (121.5) | deep 110〜125 [T2]、deep 約 125 [T5]、120〜128 (例は 124〜125。[new_genres.md](new_genres.md) の deep house)。house より少し遅い側に置き、house と完全に重なる |
 | house | 120〜128 (124) | 115〜130 / 120〜130 (Wikipedia [T1])、classic 120〜130・deep 110〜125・progressive 124〜130 [T2]、115〜130 [T3][T4]、120〜130 (deep 約 125) [T5]。既存の [5] も 120〜128 |
 | EDM (big room / electro house) | 126〜132 (129) | big room 126〜132 (Wikipedia [T6]、[T2])、electro house 125〜135 [T7][T4]・125〜130 [T2]。128 が基準 (既存の [6][8]) |
 | trance (uplifting) | 134〜142 (138) | uplifting 135〜140 (Wikipedia [T8])、uplifting 136〜140・tech trance 135〜142 [T9]、trance 全体 120〜150 [T10]・135〜150 [T2]。既存の [3] は uplifting 138〜142・tech 140〜145、典型 138 |
@@ -542,6 +543,58 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 - 和声が止まっている分、フィルタの開閉、スタブ・アルペジオの出入り、ドロップの後半の lead2 で変化を付ける。
 - ブレイクの後半に裏のハットを入れる。
+
+## 5c. Deep House (+ tech house 寄り、2026-12 追加)
+
+実装は `src/compose/sound/deephouse.rs` (音程のあるパートの音源・`Style` DEEP・9 度の安全化・マスターの補正) と、各表の `Genre::DeepHouse` の腕。house とは別のジャンル (`--genre deephouse`)。調査の出典は [new_genres.md](new_genres.md) の「deep house」。
+
+### 5c.1 テンポ・拍子・キー
+
+- 118〜125 BPM、4/4。house (120〜128) と重なり、拍を重ねる繋ぎができる。
+- スケール: minor 0.4 / dorian 0.4 / major 0.2 (短調系 8 割)。明るさとの対応は house と同じ (`mood_scales`)。
+- 転調しない。
+
+### 5c.2 曲構成
+
+- ダンス系の構成 (`form::dance`)。setup 8 小節 → 8 / 16 小節のセクション。ブレイクは必ず入れる (house と同じ)。
+- カーブ: Two 0.45 / Three 0.2 / Early 0.1 / Rising 0.15 / Epic 0.1。イントロは DJ 向けに長め (無し 0.1 / 8 小節 0.5 / 16 小節 0.4。house は 0.2 / 0.5 / 0.3)。イントロ・アウトロの型の重みは house と同じ。
+- ヴァース: パッドを 900 Hz に絞って入れ、スタブは後半から。ドロップ: スタブは頭から、パッドを 1400 Hz に開く。山の 8 小節に高域のパッド (pad2) を重ねる。
+
+### 5c.3 コード進行
+
+- 7 度の和音の 2 コードの往復が基本 (i7–iv7、i7–VII7、i7–VI7 など。明るい側は ii7–V7–I7–vi7 も)。`progs` の DeepHouse の腕。
+- 彩り: dorian の IV 0.4 / 借用の iv 0.35 / セカンダリードミナント 0.25、n_hook 0.4。減和音は控えめ (`dim_budget` 0.1)、ビルドの型 (IV に留まる等) がスケールで減三和音になるときは `no_dim` で外す (リディアの IV)。
+- スタブは `[1 3 5 7 9]` (m9 / maj9)。9 度が根音の半音上 (短 9 度。長調の iii・短調の v など) になる小節は 4 和音の版 (`dstab_*7`) に差し替える (`deephouse::safe_ninths`、乱数を使わない後処理)。
+
+### 5c.4 ドラム
+
+- キット `deep`: 柔らかく丸いキック (頭 140 Hz 前後 → 120 ms で 46 Hz、クリックは house より弱い)、短めのクラップ、暗めのハット。
+- スウィング 59.4 / 60.9 % (16 分の裏を 1/128 拍で 38 / 39 遅らせる。house は 54〜58 %)。ハット・シェイカー・パーカッション・ベース・スタブに掛け、キックとクラップはストレート (`sound::groove` の表)。
+- パーカッション: `perc_deep` (リム・コンガの 3/16 風) / house の `perc_house`。裏のオープンハットは小さめ (0.12)。
+
+### 5c.5 ベースライン
+
+- 型: `bass_deep` (キックの間の 8 分裏 + 16 分のしゃくり)、`bass_off`、`bass_funk`、テックハウス寄りの `bass_tech` (16 分の 1・5・9・12・15)。
+- `bass_tech` のときはローリングベース (`deep_roll_bass`、saw・頭を半音下から)、それ以外はサブ寄りのベース (`deep_sub_bass`)。
+
+### 5c.6 メロディ / リード (`DEEP`)
+
+- 2 小節の短いフレーズ、1 小節 3〜6 音、max_leap 5、音域 -2〜5。拍の裏から入る長めの音 (レイドバック)。
+- 型: [Same, Same, Same, Tail] / [Same, Tail, Same, Keep] / [Same, Seq, Same, Tail]。
+- 弱起はセクションの頭だけ (pickup 0.6、pickup_mid 0)。終止は house と同じく開いた音 (CAD_OPEN)。
+- 音色は曲ごとに エレピ (`deep_keys` + トレモロ) 7 割 / オルガンのスタブの単音 3 割。
+
+### 5c.7 音色・編成
+
+- 専用プリセット 5 種 (`deep_keys`・`deep_stab`・`deep_sub_bass`・`deep_roll_bass`・`deep_pad`) とキット `deep`。他のジャンルと音源を共有しない。
+- 空間はディレイ (付点 8 分) が主。リバーブはパッド・リード・鍵盤・ロングトーンで、size 0.75 以下。
+
+### 5c.8 house との違い (聴きどころ)
+
+- テンポが少し遅く (中央 121.5)、スウィングが強い (60 % 前後、ベース・スタブまで揺れる)。
+- コードが常に 7 度・9 度で、2 コードの往復が多い。暗いパッドがゆっくり揺れる。
+- キックが丸くクリックが弱い。ハットが暗い。
+- 主役はピアノのフックではなくエレピ / オルガンの短いフレーズ。
 
 ## 6. ジャンル横断の小技 (単調さ回避の共通ルール)
 
