@@ -1776,8 +1776,9 @@ pub(crate) fn pre_chorus(
         };
         let want = start as f64 + (top - start) as f64 * x;
         // 上がる向きを保つ (前の音より 1 段を超えて下がらない)。サビの最初の音には届かない。
-        // 同じ高さは控えめに、3 回は続けない
-        let run2 = i >= 2 && v[i - 1].step == v[i - 2].step;
+        // 同じ高さは控えめに、3 回は続けない。最後の音は次のセクションのアウフタクトと同音連続になりやすいので
+        // 前の音と同じ高さにしない
+        let run2 = (i >= 2 && v[i - 1].step == v[i - 2].step) || (i > 0 && i == n - 1);
         let score = |c: i32| {
             (c as f64 - want).abs()
                 + 0.3 * (c - prev).abs() as f64

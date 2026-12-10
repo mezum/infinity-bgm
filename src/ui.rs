@@ -16,6 +16,7 @@ use crate::score::Genre;
 use anti_webui::prelude::svg::Transform;
 use anti_webui::prelude::svg::kurbo::BezPath;
 use anti_webui::prelude::*;
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -352,6 +353,85 @@ fn extrapolate(v: &engine::Viz, now: Instant, paused: bool) -> [Option<DeckView>
     })
 }
 
+/// つかんでいる間の表示: デッキ A を `frame` に置き、B (A の位置から決まる仮想位置) も同じだけ動かす
+fn scrub_preview(decks: &mut [Option<DeckView>; 2], frame: f64) {
+    let [Some(a), b] = decks else {
+        return;
+    };
+    let d = frame - a.frame;
+    a.frame = frame;
+    if let Some(b) = b {
+        b.frame += d * b.speed / a.speed.max(1e-3);
+    }
+}
+
+/// 拡大波形の横 1 px あたりの曲のフレーム数
+fn frames_per_px(d: &DeckView, g: Geo) -> f64 {
+    g.secs() / g.w.max(1.0) * d.speed.max(1e-3) * SR
+}
+
+/// スペース + ドラッグで波形 A をつかんで動かす。右へ動かすと巻き戻し、左へ動かすと早送り (波形をつかむ向き)。
+/// 移動量は拡大波形の縮尺のまま曲のフレームにし、エンジンへは [`VIZ_PERIOD`] ごとにまとめて送る
+fn scrub_grab(s: Sigs, send: Send) -> impl Fn(&GrabEvent) {
+    let pending = Rc::new(Cell::new(0.0f64));
+    let scheduled = Rc::new(Cell::new(false));
+    move |g: &GrabEvent| match g.phase {
+        GrabPhase::Start => {
+            let Some(d) = s.decks.with_untracked(|d| d[0].clone()) else {
+                return;
+            };
+            if !s.space.get_untracked() {
+                return;
+            }
+            if s.busy.get_untracked() {
+                s.refused.set(true);
+                set_timeout(Duration::from_millis(1500), move || s.refused.set(false));
+                return;
+            }
+            s.scrub.set(Some((d.frame, 0.0)));
+            send(Command::Grab);
+        }
+        GrabPhase::Move => {
+            let Some((f0, off)) = s.scrub.get_untracked() else {
+                return;
+            };
+            let per = s.decks.with_untracked(|d| {
+                d[0].as_ref()
+                    .map_or(0.0, |d| frames_per_px(d, s.geo[0].get_untracked()))
+            });
+            let max = (s.scrub_limit.get_untracked() - f0).max(-f0);
+            let to = (off - g.delta.x as f64 * per).clamp(-f0, max);
+            s.scrub.set(Some((f0, to)));
+            pending.set(pending.get() + to - off);
+            if !scheduled.replace(true) {
+                let (pending, scheduled, send) = (pending.clone(), scheduled.clone(), send.clone());
+                set_timeout(VIZ_PERIOD, move || {
+                    scheduled.set(false);
+                    let f = pending.take();
+                    if f != 0.0 {
+                        send(Command::ScrubBy(f));
+                    }
+                });
+            }
+        }
+        GrabPhase::End | GrabPhase::Cancel => {
+            if g.phase == GrabPhase::Cancel {
+                // 窓のフォーカスが外れた: スペースを離したことも届かないことがある
+                s.space.set(false);
+            }
+            if s.scrub.get_untracked().is_none() {
+                return;
+            }
+            let f = pending.take();
+            if f != 0.0 {
+                send(Command::ScrubBy(f));
+            }
+            send(Command::Release);
+            s.scrub.set(None);
+        }
+    }
+}
+
 /// 出力デバイスの選択肢。list_devices の "* 名前" (既定) / "  名前" から作る
 fn device_options(list: &[String]) -> Vec<(Option<String>, String)> {
     let def = list
@@ -429,6 +509,15 @@ struct Sigs {
     geo: [Signal<Geo>; 2],
     /// スキップを受け付けない (トランジション中、スキップの予定・次の曲待ちがある)
     busy: Signal<bool>,
+    /// スペースキーを押している (押しながら波形 A をドラッグするとシーク)
+    space: Signal<bool>,
+    /// 波形 A をつかんでいる: (つかんだときの表示位置, そこからの移動量)。どちらも曲のフレーム。
+    /// つかんでいる間はこの位置を表示する (エンジンの位置は出力の遅延の分だけ遅れて届くので、手に合わせる)
+    scrub: Signal<Option<(f64, f64)>>,
+    /// つかんで動かせる位置の上限 (曲のフレーム)
+    scrub_limit: Signal<f64>,
+    /// つかもうとして断った (つなぎ中など)。少しの間メッセージを出す
+    refused: Signal<bool>,
 }
 
 impl Sigs {
@@ -448,6 +537,10 @@ impl Sigs {
             waves: signal([None, None]),
             geo: [signal(Geo::default()), signal(Geo::default())],
             busy: signal(false),
+            space: signal(false),
+            scrub: signal(None),
+            scrub_limit: signal(0.0),
+            refused: signal(false),
         }
     }
 
@@ -482,10 +575,14 @@ impl Sigs {
                 meter_unit(st.rms[1]),
             ],
         );
-        let decks = st
+        let mut decks = st
             .viz
             .as_ref()
             .map_or([None, None], |v| extrapolate(v, Instant::now(), st.paused));
+        set_if(self.scrub_limit, st.scrub_limit);
+        if let Some((f0, off)) = self.scrub.get_untracked() {
+            scrub_preview(&mut decks, f0 + off);
+        }
         let waves = decks.each_ref().map(|d| d.as_ref().map(|d| d.wave.clone()));
         let same = self.waves.with_untracked(|o| {
             o.iter().zip(&waves).all(|(a, b)| match (a, b) {
@@ -697,7 +794,7 @@ fn deck_path(s: Sigs, i: usize, f: fn(&DeckView, Geo) -> BezPath) -> svg::Shape 
 /// 1 デッキ分: 拡大波形 (再生ヘッドは中央の固定線、波形が右から左へ流れる) と全体波形。
 /// どちらも幅いっぱい、拡大波形は高さも余りに合わせて伸びる。大きさは on_resized で受け取り、
 /// SVG の座標 (view_box 無し = 論理 px) をその大きさで作る
-fn deck_panel(s: Sigs, i: usize) -> Div {
+fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
     let color = CUE_COLOR[i];
     let geo = s.geo[i];
     // CUE マーカー: 縦線 + ラベル。位置は transform だけで動かす
@@ -791,7 +888,9 @@ fn deck_panel(s: Sigs, i: usize) -> Div {
                 })
                 .child(
                     svg::text(move || {
-                        if i == 1 && s.waves.with(|w| w[1].is_none()) {
+                        if i == 0 && s.refused.get() {
+                            "つなぎ中・スキップ待ちはシークできません".into()
+                        } else if i == 1 && s.waves.with(|w| w[1].is_none()) {
                             let r = s.render.with(|r| r.0.clone());
                             format!("次の曲: {}", if r.is_empty() { "待機中".into() } else { r })
                         } else {
@@ -860,6 +959,7 @@ fn deck_panel(s: Sigs, i: usize) -> Div {
                         .stroke_width(2.0),
                 ),
         );
+    let zoom = grab_frame(s, i, send, zoom.into_view());
     div()
         .flex()
         .flex_col()
@@ -870,8 +970,33 @@ fn deck_panel(s: Sigs, i: usize) -> Div {
         .child(over)
 }
 
+/// 拡大波形をつかむ枠 (svg にはドラッグのイベントが無いので div で包む)。つかめるのはデッキ A だけ
+fn grab_frame(s: Sigs, i: usize, send: &Send, zoom: View) -> View {
+    let frame = div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .flex_1()
+        .min_h(16.0)
+        .child(zoom);
+    if i != 0 {
+        return frame.into_view();
+    }
+    frame
+        .grab_threshold(0.0)
+        .on_grab(scrub_grab(s, send.clone()))
+        .dyn_style(move |st| {
+            if s.space.get() {
+                st.cursor(CursorIcon::Grab)
+            } else {
+                st
+            }
+        })
+        .into_view()
+}
+
 /// メーター + 2 デッキ + 凡例。余った高さはすべて波形とメーターが使う
-fn viz_panel(s: Sigs) -> Div {
+fn viz_panel(s: Sigs, send: &Send) -> Div {
     div()
         .flex()
         .flex_col()
@@ -899,13 +1024,13 @@ fn viz_panel(s: Sigs) -> Div {
                         .min_h(0.0)
                         .gap(8.0)
                         .dyn_style(|st| st.gap(if layout().small() { 4.0 } else { 8.0 }))
-                        .child(deck_panel(s, 0))
-                        .child(deck_panel(s, 1)),
+                        .child(deck_panel(s, 0, send))
+                        .child(deck_panel(s, 1, send)),
                 ),
         )
         .child(
             note(
-                "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド",
+                "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド · スペース + ドラッグで A をつかんで動かす",
             )
             .dyn_style(|st| if layout().settings { st } else { st.hidden() }),
         )
@@ -950,7 +1075,13 @@ fn view(
         send(Command::SetVisualizer(true));
     }
     poll(Rc::new(status), s, Rc::new(opts.startup_error), 0);
+    // キー入力はフォーカスのある要素から親へ伝わる (無ければ窓の根だけ)。スペースを常に受けるため、
+    // ページをフォーカスできるようにして最初にフォーカスする (どこを押してもページか中の部品にフォーカスが来る)
+    let page_ref = node_ref();
+    set_timeout(Duration::ZERO, move || page_ref.focus());
     page()
+        .node_ref(page_ref)
+        .focusable()
         .flex()
         .flex_col()
         .gap(8.0)
@@ -959,6 +1090,18 @@ fn view(
         .min_h(MIN_WINDOW.1)
         .overflow_hidden()
         .on_resized(move |w, h| set_if(lay, Layout::of(w, h)))
+        // スペースは「押しながら波形をドラッグ」に使う。フォーカスのあるボタンを押す既定の動きは止める
+        .on_key_down(move |e| {
+            if matches!(e.key, Key::Named(NamedKey::Space)) {
+                e.prevent_default();
+                set_if(s.space, true);
+            }
+        })
+        .on_key_up(move |e| {
+            if matches!(e.key, Key::Named(NamedKey::Space)) {
+                set_if(s.space, false);
+            }
+        })
         .dyn_style(|st| {
             let l = layout();
             let g = if l.small() { 6.0 } else { 8.0 * l.zoom };
@@ -1190,12 +1333,12 @@ fn dj_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> View {
 }
 
 fn viz_card(s: Sigs, send: &Send) -> View {
-    let send = send.clone();
+    let send1 = send.clone();
     let toggle = switch(Binding::new(
         move || s.viz.get(),
         move |on| {
             s.viz.set(on);
-            send(Command::SetVisualizer(on));
+            send1(Command::SetVisualizer(on));
         },
     ));
     section("可視化")
@@ -1224,7 +1367,7 @@ fn viz_card(s: Sigs, send: &Send) -> View {
                     12.0,
                 )),
         )
-        .child(viz_panel(s))
+        .child(viz_panel(s, send))
         .into_view()
 }
 
@@ -1403,6 +1546,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let (mut viz, mut quit_after, mut files) = (true, None, vec![]);
     let mut size = (880, 720);
     let mut skip_after = None;
+    let mut scrub_after = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
@@ -1431,6 +1575,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     val()?
                         .parse::<f64>()
                         .map_err(|e| format!("--skip-after: {e}"))?,
+                )
+            }
+            // 試験用: 指定秒後に波形をつかみ、2 秒戻して 3 秒進め、0.5 秒止めて離す (エンジンへのコマンドだけ。
+            // 画面のドラッグと同じく 30 Hz で送る)
+            "--scrub-after" => {
+                scrub_after = Some(
+                    val()?
+                        .parse::<f64>()
+                        .map_err(|e| format!("--scrub-after: {e}"))?,
                 )
             }
             _ if !a.starts_with("--") => files.push(a.clone()),
@@ -1487,6 +1640,24 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 let tx = tx.clone();
                 set_timeout(Duration::from_secs_f64(secs), move || {
                     let _ = tx.send(Command::Skip);
+                });
+            }
+            if let Some(secs) = scrub_after {
+                let tx = tx.clone();
+                set_timeout(Duration::from_secs_f64(secs), move || {
+                    let _ = tx.send(Command::Grab);
+                    // 1 秒で 2 秒戻す、1 秒で 3 秒進める、0.5 秒止める、離す
+                    let steps = (0..30).map(|_| -2.0 / 30.0).chain((0..30).map(|_| 0.1));
+                    for (k, d) in steps.chain((0..15).map(|_| 0.0)).enumerate() {
+                        let tx = tx.clone();
+                        set_timeout(VIZ_PERIOD * (k as u32 + 1), move || {
+                            let _ = tx.send(Command::ScrubBy(d * SR));
+                        });
+                    }
+                    let tx = tx.clone();
+                    set_timeout(VIZ_PERIOD * 76, move || {
+                        let _ = tx.send(Command::Release);
+                    });
                 });
             }
             view(tx, move || e.status(), engine::list_devices, opts)
@@ -1693,6 +1864,200 @@ mod tests {
             let lay = LAYOUT.with(|l| l.get()).unwrap().get_untracked();
             assert_eq!(lay, Layout::of(w as f32, h as f32));
         }
+    }
+
+    /// 窓の中の svg の矩形 (上から順)
+    fn svg_rects() -> Vec<(i32, i32, i32, i32)> {
+        with_doc(|d| {
+            let mut v: Vec<_> = d
+                .nodes
+                .iter()
+                .filter(|(_, n)| matches!(n.kind, NodeKind::Svg(_)) && n.visible)
+                .filter_map(|(id, _)| d.window_rect(id))
+                .map(|r| (r.y, r.x, r.width, r.height))
+                .collect();
+            v.sort();
+            v
+        })
+    }
+
+    fn space(ui: &mut Ui, pressed: bool) {
+        use anti_webui::core::event::{Key, KeyEvent, NamedKey};
+        ui.handle_event(WindowEvent::Key(KeyEvent {
+            key: Key::Named(NamedKey::Space),
+            text: Some(" ".into()),
+            modifiers: Modifiers::default(),
+            pressed,
+            repeat: false,
+        }));
+        ui.update();
+    }
+
+    /// ポインタで (x, y) を押し、dx ずつ n 回動かして離す
+    fn drag_at(ui: &mut Ui, x: f32, y: f32, dx: f32, n: usize) {
+        let ev = |ui: &mut Ui, x: f32, pressed: Option<bool>| {
+            let position = PointF::new(x, y);
+            let modifiers = Modifiers::default();
+            ui.handle_event(match pressed {
+                None => WindowEvent::PointerMoved {
+                    position,
+                    modifiers,
+                },
+                Some(pressed) => WindowEvent::PointerButton {
+                    position,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers,
+                    time: 0,
+                },
+            });
+            ui.update();
+        };
+        ev(ui, x, None);
+        ev(ui, x, Some(true));
+        for i in 1..=n {
+            ev(ui, x + dx * i as f32, None);
+        }
+        ev(ui, x + dx * n as f32, Some(false));
+    }
+
+    /// スペース + ドラッグ: 右へ動かすと縮尺どおりの量だけ巻き戻す。スペース無し・デッキ B・つなぎ中は何もしない
+    #[test]
+    fn space_drag_scrubs_deck_a() {
+        let busy = Rc::new(Cell::new(false));
+        let (tx, rx) = mpsc::channel();
+        let b2 = busy.clone();
+        let wave = Arc::new(Waveform {
+            peaks: vec![[0.5, 0.25]; 1000],
+            total_frames: 48_000 * 120,
+            ..Waveform::default()
+        });
+        let status = move || {
+            let deck = |frame| DeckView {
+                wave: wave.clone(),
+                frame,
+                speed: 1.0,
+                jumpy: false,
+                cues: vec![],
+            };
+            Status {
+                viz: Some(engine::Viz {
+                    at: Instant::now(),
+                    decks: [Some(deck(30.0 * SR)), Some(deck(-5.0 * SR))],
+                }),
+                transition: b2.get().then_some(TransitionInfo {
+                    kind: TransitionKind::Cut,
+                    active: true,
+                    waiting: false,
+                    loop_bars: 0,
+                    progress: 0.5,
+                    starts_in: 0.0,
+                    wanted: None,
+                    skip: false,
+                }),
+                scrub_limit: 100.0 * SR,
+                ..fake_status()
+            }
+        };
+        let mut ui = Ui::new(move || {
+            set_theme(Theme::dark());
+            view(
+                tx,
+                status,
+                fake_devices,
+                ViewOptions {
+                    viz: true,
+                    volume: 0.5,
+                    device: None,
+                    transition: None,
+                    startup_error: None,
+                },
+            )
+        });
+        ui.handle_event(WindowEvent::Resized {
+            size: SizeI::new(880, 720),
+            scale: Scale::ONE,
+        });
+        ui.handle_event(WindowEvent::Focused(true));
+        ui.update();
+        let _ = ui.paint(Instant::now());
+        // 最初のフォーカス (タイマー) を回す
+        ui.tick(Instant::now());
+        ui.update();
+        let _ = ui.paint(Instant::now());
+        let _ = sent(&rx);
+        // 上から 拡大 A, 全体 A, 拡大 B, 全体 B
+        let r = svg_rects();
+        assert!(r.len() >= 4, "{r:?}");
+        let (za, zb) = (r[0], r[2]);
+        let (x, y) = (
+            za.1 as f32 + za.2 as f32 / 2.0,
+            za.0 as f32 + za.3 as f32 / 2.0,
+        );
+        let g = Geo {
+            w: za.2 as f64,
+            h: za.3 as f64,
+        };
+        let per = g.secs() / g.w * SR;
+
+        // スペース無し: 何も送らない
+        drag_at(&mut ui, x, y, 10.0, 5);
+        assert!(sent(&rx).is_empty());
+        // スペース + 右へ 100 px = 巻き戻し
+        space(&mut ui, true);
+        drag_at(&mut ui, x, y, 10.0, 10);
+        let c = sent(&rx);
+        assert_eq!(c.first(), Some(&Command::Grab));
+        assert_eq!(c.last(), Some(&Command::Release));
+        let total: f64 = c
+            .iter()
+            .filter_map(|c| match c {
+                Command::ScrubBy(f) => Some(*f),
+                _ => None,
+            })
+            .sum();
+        assert!(
+            (total + 100.0 * per).abs() < 1.0,
+            "{total} {}",
+            -100.0 * per
+        );
+        // 左へは早送り。上限 (scrub_limit) で止まる
+        drag_at(&mut ui, x, y, -200.0, 20);
+        let total: f64 = sent(&rx)
+            .iter()
+            .filter_map(|c| match c {
+                Command::ScrubBy(f) => Some(*f),
+                _ => None,
+            })
+            .sum();
+        assert!((total - 70.0 * SR).abs() < 1.0, "{total}");
+        // デッキ B は何もしない
+        drag_at(&mut ui, x, zb.0 as f32 + zb.3 as f32 / 2.0, 10.0, 5);
+        assert!(sent(&rx).is_empty());
+        // つなぎ中は断ってメッセージを出す
+        busy.set(true);
+        // テキスト (busy を含む) は 4 Hz で取り込む。つなぎの表示が変わるまで待つ (固定の時間ではなく。高負荷でも安定するように)
+        let t0 = Instant::now();
+        while !has_text("カット 進行中 50%") {
+            assert!(
+                t0.elapsed() < Duration::from_secs(30),
+                "つなぎの表示が変わらない"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+            ui.tick(Instant::now());
+            ui.update();
+        }
+        drag_at(&mut ui, x, y, 10.0, 5);
+        let c = sent(&rx);
+        assert!(c.is_empty(), "{c:?}");
+        assert!(has_text("つなぎ中・スキップ待ちはシークできません"));
+        space(&mut ui, false);
+        // スペース単押しは、フォーカスのあるボタン (押した直後の一時停止) を押さない
+        click(&mut ui, "一時停止");
+        assert_eq!(sent(&rx), vec![Command::SetPaused(true)]);
+        space(&mut ui, true);
+        space(&mut ui, false);
+        assert!(sent(&rx).is_empty());
     }
 
     #[test]

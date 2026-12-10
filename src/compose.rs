@@ -45,8 +45,10 @@ pub struct Options {
     pub bpm: Option<f64>,
     /// 曲名 (省略時はシードから作る)
     pub title: Option<String>,
-    /// 曲名に使わない単語 (小文字)。連続再生で直近の曲と同じ単語が続かないように [`endless`] が入れる
+    /// 曲名に使わない単語と、なるべく避ける曲名 (どちらも小文字)。連続再生で直近の曲と同じ単語・同じ曲名が
+    /// 続かないように [`endless`] が入れる
     pub avoid_words: Vec<String>,
+    pub avoid_titles: Vec<String>,
     /// 前の曲 (DJ で重ねる相手)。あればテンポ・キー・イントロのコードを合わせる (README の「曲の繋ぎ目の和声」)
     pub after: Option<After>,
 }
@@ -144,6 +146,7 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
     let mut state = seed;
     // 直近の曲名の単語 (同じ単語が近くで続かないように、次の曲名ではこれを避ける)
     let mut recent: std::collections::VecDeque<String> = Default::default();
+    let mut titles: std::collections::VecDeque<String> = Default::default();
     move |genres, after| {
         // SplitMix64
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -160,13 +163,19 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
         let opts = Options {
             after: after.cloned(),
             avoid_words: recent.iter().cloned().collect(),
+            avoid_titles: titles.iter().cloned().collect(),
             ..Options::default()
         };
         let s = generate(genre, z & 0xFFFF_FFFF, &opts);
         recent.extend(title::words(&s.title));
-        // 直近 4 曲分程度 (1 曲 1〜2 語)
-        while recent.len() > 8 {
+        // 直近 4 曲分 (1 曲 1〜3 語)
+        while recent.len() > 12 {
             recent.pop_front();
+        }
+        // 同じ曲名は直近 1000 曲で繰り返さない
+        titles.push_back(s.title.to_ascii_lowercase());
+        if titles.len() > 1000 {
+            titles.pop_front();
         }
         s
     }
@@ -203,7 +212,12 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     layer_low(&mut b, &plan);
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
-    b.finish(&plan)
+    let mut score = b.finish(&plan);
+    // 曲名は曲の性質 (明暗・勢い) が決まってから付ける。乱数は曲名専用なので曲の中身は変わらない
+    if opts.title.is_none() {
+        score.title = title::make(&score, &opts.avoid_words, &opts.avoid_titles);
+    }
+    score
 }
 
 // ---------------------------------------------------------------------------
@@ -702,6 +716,9 @@ struct Plan {
     /// 進行に入れた借用和音・変化和音の種類 (テストの集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     colors: Vec<&'static str>,
+    /// ビルドの進行の型 (1 回目・2 回目以降。docs/harmony.md 9 章)
+    #[cfg_attr(not(test), allow(dead_code))]
+    build_kinds: [&'static str; 2],
     /// 頂点の sus に使える残りの数 (曲ごとの sus の上限から place_colors の分を引いたもの)
     sus_left: usize,
     /// メロディ用トラックのオクターブ
@@ -790,20 +807,35 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         _ => hr.chance(0.4) as usize,
     };
     let mut colors = harmony::colorize(&mut hr, genre, scale, &mut progs.hook, n_hook);
+    let n = hr.chance(0.3) as usize;
+    let c = harmony::colorize(&mut hr, genre, scale, &mut progs.build, n);
+    // ビルド (B メロ相当) の進行の型 (docs/harmony.md 9 章)。従来の上昇系はユーロビートの B メロ・チップチューンのブリッジ・ダンス系のビルドの素材
+    let rising = match genre {
+        Genre::Eurobeat => &progs.b,
+        Genre::Chiptune => &progs.bridge,
+        _ => &progs.build,
+    };
+    let builds = harmony::builds(
+        &mut Rng::new(seed, "build"),
+        genre,
+        scale,
+        &progs.hook,
+        rising,
+    );
+    if matches!(genre, Genre::House | Genre::Trance | Genre::Edm)
+        && builds.kinds().contains(&"rising")
+    {
+        colors.extend(c);
+    }
+    if genre == Genre::Eurobeat {
+        progs.b = builds.lay(scale, 0, 8);
+    }
     for v in [&mut progs.a, &mut progs.b] {
         if !v.is_empty() {
             let n = hr.chance(0.35) as usize;
             colors.extend(harmony::colorize(&mut hr, genre, scale, v, n));
         }
     }
-    let n = hr.chance(0.3) as usize;
-    colors.extend(harmony::colorize(
-        &mut hr,
-        genre,
-        scale,
-        &mut progs.build,
-        n,
-    ));
     let minor = matches!(scale, Scale::Minor | Scale::Dorian);
 
     // 転調: ユーロビートは最後のサビ、チップチューンは主題 A の 2 回目で必ず上げる。他は時々 (docs 1.3 / 2.3 / 3.3)
@@ -846,7 +878,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     for s in &secs {
         let n = s.bars;
         let mut v = match s.part {
-            Build => stretch(&progs.build, (n / 4).max(1), n),
+            Build => builds.lay(scale, s.idx, n),
+            Bridge if genre == Genre::Chiptune => builds.lay(scale, s.idx, n),
             Break => stretch(&progs.hook, 2, n),
             Verse if genre == Genre::Edm => stretch(&progs.hook, 2, n),
             AMelo => cycle(&progs.a, n),
@@ -914,7 +947,9 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
                 at: s.at as usize - 1,
                 len: s.bars as usize,
                 next_drop: next.is_some_and(drop),
-                after_drop: i > 0 && drop(&secs[i - 1]) && !drop(s),
+                // ドロップの直後の sus2 はブレイクだけ (ユーロビートのリフの後の A メロなどはメロディを使い回すので入れない)
+                after_drop: i > 0 && drop(&secs[i - 1]) && s.part == Break,
+                group: s.part as usize,
             }
         })
         .collect();
@@ -1007,9 +1042,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         peaks: BTreeMap::new(),
         intro,
         outro,
-        title: opts.title.clone().unwrap_or_else(|| {
-            title::make(seed, genre, scale.semis(2) == 3, bpm, &opts.avoid_words)
-        }),
+        // 曲名は曲ができてから決める (generate)
+        title: opts.title.clone().unwrap_or_default(),
         bpm,
         scale,
         root,
@@ -1022,6 +1056,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         fore,
         fore_from,
         colors,
+        build_kinds: builds.kinds(),
         sus_left,
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
@@ -1535,10 +1570,10 @@ fn lift_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) {
 /// コードを前半 sus・後半もとの三和音にする。後半の頭で元の音へ解決させる (4→3 / 2→1)。
 /// 頂点の音を 1 段上げるので、山も少し高くなる
 fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
-    // sus は場所と量を絞る (docs/harmony.md 8 章): 最後のドロップの頂点だけ、曲の sus の上限が残っていて 4 割の曲。
+    // sus は場所と量を絞る (docs/harmony.md 8 章): 最後のドロップの頂点だけ、曲の sus の上限が残っていて 2 割の曲 (10 章)。
     // 頂点の前の小節の減七 (pre-peak dim7) は廃止した
     let mut rng = Rng::new(p.seed, "climax-sus");
-    if p.sus_left == 0 || !rng.chance(0.4) {
+    if p.sus_left == 0 || !rng.chance(0.2) {
         return;
     }
     let drops: Vec<Sec> = p

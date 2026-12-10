@@ -124,4 +124,4 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 
 新しい計算はデッキの位置 (DJ エンジンの拍の計算) を見るので、描画した PCM の中でキックが譜面どおりの位置に鳴っているかは見ない (そこは render のテストで見る)。
 
-注: 曲名の語彙を変えた (`src/compose/title.rs`) 後に `examples/` を書き出し直したので、`title:` も今の版の曲名 (gen_house 37 は Final Firewall、gen_eurobeat 37 は Shining the Byte など)。曲名以外は書き出し直す前と同じ。
+注: 作曲の変更 (ビルドの進行、dim / sus の絞り込み、曲名の決め方) が続いたので、上のシードから今の版で生成すると `examples/` の譜面とは一致しない。`examples/` は一連の変更が落ち着いた後に選び直す。

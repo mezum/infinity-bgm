@@ -297,6 +297,7 @@ fn bpm_option_and_genre_parse() {
             title: Some("t".into()),
             after: None,
             avoid_words: vec![],
+            avoid_titles: vec![],
         },
     );
     assert_eq!(s.tempo[0].bpm, 150.0);
@@ -963,13 +964,13 @@ fn dim_and_sus_places() {
             let s = generate(g, seed, &Options::default());
             let c = chord_colors(&s);
             let id = format!("{g:?} {seed}");
-            if c.dims_misplaced > 0 || c.dims > 3 {
+            if c.dims_misplaced > 0 || c.dims > 2 {
                 bad.push(format!(
                     "{id}: dim {} (場所外 {})",
                     c.dims, c.dims_misplaced
                 ));
             }
-            if c.sus > 5 || c.sus_run > 2 {
+            if c.sus > 3 || c.sus_run > 2 {
                 bad.push(format!("{id}: sus {} (続く {} 小節)", c.sus, c.sus_run));
             }
             no_dim += (c.dims == 0) as usize;
@@ -977,7 +978,7 @@ fn dim_and_sus_places() {
             chords += c.chords;
             chromatic += c.chromatic;
         }
-        if no_dim * 10 < n as usize * 4 {
+        if no_dim * 10 < n as usize * 8 {
             bad.push(format!("{g:?}: dim の無い曲 {no_dim}/{n}"));
         }
         no_dim_all += no_dim;
@@ -987,11 +988,11 @@ fn dim_and_sus_places() {
         "dim の無い曲 {no_dim_all}/{total}、sus の無い曲 {no_sus_all}/{total}、非ダイアトニック {:.3}",
         chromatic as f64 / chords as f64
     );
-    assert!(no_dim_all * 2 >= total, "dim の無い曲 {no_dim_all}/{total}");
     assert!(
-        no_sus_all * 10 >= total,
-        "sus の無い曲 {no_sus_all}/{total}"
+        no_dim_all * 100 >= total * 85,
+        "dim の無い曲 {no_dim_all}/{total}"
     );
+    assert!(no_sus_all * 2 >= total, "sus の無い曲 {no_sus_all}/{total}");
     assert!(chromatic as f64 / chords as f64 <= 0.12);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
@@ -1494,7 +1495,7 @@ fn modulation_is_foreshadowed() {
         places[0], places[1]
     );
     assert!(bad.is_empty(), "{}", bad.join("\n"));
-    let harmonic = ["dominant pedal", "ii-V", "rising sus", "hint"];
+    let harmonic = ["dominant pedal", "ii-V", "rising", "hint"];
     assert!(
         harmonic.iter().filter(|k| kinds.contains_key(*k)).count() >= 3,
         "{kinds:?}"
@@ -3204,7 +3205,7 @@ fn mood_limits() {
             ("彩りの和音 (8 小節あたり)", colors, 0.9),
             ("メロディの半音進行", semi, 0.15),
             ("メロディの増音程", aug, 0.04),
-            ("場所外の sus (1 曲)", sus_out, 1.0),
+            ("場所外の sus (1 曲)", sus_out, 0.3),
         ] {
             println!("{g:?}: {what} {x:.3} (上限 {hi})");
             if x > hi {
@@ -3313,6 +3314,7 @@ fn tail_link_avoids_semitone_clash() {
 
 /// 連続再生の 1000 曲の曲名と、その集計 (曲名の重複率、最頻の単語の割合、レース系の単語を含む割合、型の数)
 fn title_stats(n: usize) -> (Vec<String>, f64, (String, f64), f64) {
+    use std::collections::BTreeMap;
     let mut next = endless(2026);
     let titles: Vec<String> = (0..n).map(|_| next(&[], None).title).collect();
     let uniq: BTreeSet<&String> = titles.iter().collect();
@@ -3327,11 +3329,18 @@ fn title_stats(n: usize) -> (Vec<String>, f64, (String, f64), f64) {
     }
     let top = words.iter().max_by_key(|x| x.1).unwrap();
     let top = (top.0.clone(), *top.1 as f64 / total as f64);
-    let race: BTreeSet<String> = title::THEMES
-        .iter()
-        .filter(|t| t.0 == "race")
-        .flat_map(|t| t.1.iter().chain(t.2).chain(t.3))
-        .flat_map(|w| title::words(w))
+    // レース系: レースのテーマにしか無い単語
+    let of = |race: bool| -> BTreeSet<String> {
+        title::vocab()
+            .iter()
+            .filter(|w| (w.theme == "race") == race)
+            .flat_map(|w| title::words(w.text))
+            .collect()
+    };
+    let others = of(false);
+    let race: BTreeSet<String> = of(true)
+        .into_iter()
+        .filter(|w| !others.contains(w))
         .collect();
     let race = titles
         .iter()
@@ -3378,31 +3387,621 @@ fn title_variety() {
     assert_eq!(generate(Genre::House, 5, &opts).title, "Fixed");
 }
 
-/// 曲名の例と分布 (`cargo test --release -- --ignored title_report --nocapture`、曲数は TITLE_SONGS (既定 1000))
+const TITLE_GENRES: [Genre; 5] = [
+    Genre::House,
+    Genre::Trance,
+    Genre::Edm,
+    Genre::Eurobeat,
+    Genre::Chiptune,
+];
+
+/// 曲名と曲の明暗: 長調の曲の曲名に暗い語が無く、短調の曲の曲名に明るい語が無い。勢いのある曲に穏やかな語、
+/// 穏やかな曲に勢いのある語も無い。曲名は曲の中身を変えない (曲名を固定しても曲は同じ)
+#[test]
+fn title_matches_mood() {
+    let (mut major, mut minor) = (0, 0);
+    for g in TITLE_GENRES {
+        for seed in 0..40 {
+            let s = generate(g, seed, &Options::default());
+            let (t, parts) = title::make_parts(&s, &[], &[]);
+            assert_eq!(t, s.title);
+            let feel = title::Feel::of(&s);
+            let sc = s.key[0].scale;
+            for w in &parts {
+                match sc {
+                    Scale::Major => assert!(w.mood >= 0, "{g:?} {seed} {sc:?} {t}"),
+                    Scale::Minor => assert!(w.mood <= 0, "{g:?} {seed} {sc:?} {t}"),
+                    _ => {}
+                }
+                assert!(
+                    w.energy as i32 * feel.energy >= 0,
+                    "{g:?} {seed} {feel:?} {t}"
+                );
+            }
+            major += (sc == Scale::Major) as usize;
+            minor += (sc == Scale::Minor) as usize;
+            if seed % 10 == 0 {
+                let opts = Options {
+                    title: Some("Fixed".into()),
+                    ..Options::default()
+                };
+                let mut f = generate(g, seed, &opts);
+                f.title = s.title.clone();
+                assert!(f == s, "{g:?} {seed}");
+            }
+        }
+    }
+    assert!(major >= 40 && minor >= 40, "{major} {minor}");
+}
+
+/// 曲名の例と分布 (`cargo test --release -- --ignored title_report --nocapture`、曲数は TITLE_SONGS (既定 1000)、
+/// 表示する数は TITLE_SHOW (既定 30))。続けてジャンル × 明暗ごとに TITLE_EACH (既定 20) 曲の曲名をキー・BPM 付きで出す
 #[test]
 #[ignore]
 fn title_report() {
     let n = std::env::var("TITLE_SONGS").map_or(1000, |v| v.parse().unwrap());
     let (titles, dup, top, race) = title_stats(n);
     println!("重複 {dup:.3} 最頻の単語 {top:?} レース系 {race:.3}");
-    let mut themes: BTreeMap<&str, usize> = BTreeMap::new();
-    for t in &titles {
-        for w in title::words(t) {
-            for th in title::THEMES {
-                if th
-                    .1
-                    .iter()
-                    .chain(th.2)
-                    .chain(th.3)
-                    .any(|x| title::words(x).contains(&w))
-                {
-                    *themes.entry(th.0).or_default() += 1;
+    let k = std::env::var("TITLE_SHOW").map_or(30, |v| v.parse().unwrap());
+    for t in titles.iter().take(k) {
+        println!("  {t}");
+    }
+    // ジャンルごとのテーマの割合 (曲名の最後の語のテーマ)
+    for g in TITLE_GENRES {
+        let mut th: std::collections::BTreeMap<&str, usize> = Default::default();
+        for seed in 0..200 {
+            let s = generate(g, seed, &Options::default());
+            let (_, parts) = title::make_parts(&s, &[], &[]);
+            *th.entry(parts.last().unwrap().theme).or_default() += 1;
+        }
+        println!("{g:?} {th:?}");
+    }
+    let each = std::env::var("TITLE_EACH").map_or(20, |v| v.parse().unwrap());
+    for g in TITLE_GENRES {
+        for bright in [true, false] {
+            println!("{g:?} {}", if bright { "明" } else { "暗" });
+            let mut got = 0;
+            for seed in 0.. {
+                if got == each {
+                    break;
+                }
+                let s = generate(g, seed, &Options::default());
+                let feel = title::Feel::of(&s);
+                if (feel.bright > 0) != bright || feel.bright == 0 {
+                    continue;
+                }
+                got += 1;
+                let key = &s.key[0];
+                println!(
+                    "  {:<28} {} {:?} {:.0} BPM 明暗 {} 勢い {}",
+                    s.title, key.root, key.scale, s.tempo[0].bpm, feel.bright, feel.energy
+                );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ビルド (サビ / ドロップ直前の盛り上げ区間) のコード進行 (docs/harmony.md 9 章)
+// ---------------------------------------------------------------------------
+
+/// ビルド相当のセクション: ダンス系のビルド、ユーロビートの B メロ、チップチューンのブリッジ (主題 A の再現の前)
+fn build_like(g: Genre, s: &Sec) -> bool {
+    matches!(s.part, Build | BMelo) || (g == Genre::Chiptune && s.part == Bridge)
+}
+
+/// コードの根音 (主音からの半音、0〜11)
+fn chord_root(scale: Scale, c: &str) -> i32 {
+    let rc = crate::score::Chord::parse(c).unwrap().resolve(scale);
+    (scale.semis(rc.root_step) + rc.acc).rem_euclid(12)
+}
+
+/// 1 つのビルドのコードとその分類
+struct BuildObs {
+    /// 進行の型 (harmony::BUILD_KINDS)
+    kind: &'static str,
+    /// 小節ごとのコード (計画のまま)
+    bars: Vec<String>,
+    /// 根音の列 (経過的な減七を除き、同じ根音が続くものはまとめる)
+    roots: Vec<i32>,
+    /// 根音の動きの型: static (1 つの根音) / rising / falling / fifths / mixed
+    contour: &'static str,
+    /// 最後のコードの種類 (V / sus4 / IV / bVII / I / other)
+    last: &'static str,
+    /// 次のセクションの最初のコードの根音 − 最後のコードの根音 (半音、0〜11)。転調する場合は None
+    link: Option<i32>,
+    /// 1 小節あたりのコードの数 (経過和音を除く) の前半 / 後半
+    rate: (f64, f64),
+    /// メロディ (ダンス系・ユーロビートは vox、チップチューンは lead) とベース (チップチューンは tri) の音の高さの種類
+    mel: usize,
+    bass: usize,
+}
+
+/// `track` の [from, to) 小節 (1 始まり) の音の高さの種類
+fn pitches(score: &Score, track: &str, from: u32, to: u32) -> usize {
+    let r = (from - 1) as f64 * 4.0..(to - 1) as f64 * 4.0;
+    stats::expand(score, track)
+        .iter()
+        .filter(|e| r.contains(&e.beat))
+        .map(|e| e.midi)
+        .collect::<BTreeSet<_>>()
+        .len()
+}
+
+fn observe_builds(g: Genre, seed: u64) -> Vec<BuildObs> {
+    let p = plan_for(g, seed, &Options::default());
+    let score = generate(g, seed, &Options::default());
+    let (mel_track, bass_track) = if g == Genre::Chiptune {
+        ("lead", "tri")
+    } else {
+        ("vox", "bass")
+    };
+    let mut out = vec![];
+    for (i, s) in p.secs.iter().enumerate() {
+        let Some(next) = p.secs.get(i + 1) else {
+            continue;
+        };
+        if !build_like(g, s) {
+            continue;
+        }
+        let bars: Vec<String> = p.chords[s.at as usize - 1..(s.end() - 1) as usize].to_vec();
+        let toks = |b: &str| -> Vec<String> {
+            b.split_whitespace()
+                .filter(|c| !c.contains("(dim7)"))
+                .map(String::from)
+                .collect()
+        };
+        let mut roots: Vec<i32> = vec![];
+        for b in &bars {
+            for c in toks(b) {
+                let r = chord_root(p.scale, &c);
+                if roots.last() != Some(&r) {
+                    roots.push(r);
+                }
+            }
+        }
+        let moves: Vec<i32> = roots
+            .windows(2)
+            .map(|w| {
+                let d = (w[1] - w[0]).rem_euclid(12);
+                if d > 6 { d - 12 } else { d }
+            })
+            .collect();
+        let (up, down) = (
+            moves.iter().filter(|&&d| (1..=2).contains(&d)).count(),
+            moves.iter().filter(|&&d| (-2..=-1).contains(&d)).count(),
+        );
+        let fifths = moves.iter().filter(|&&d| d.abs() >= 5).count();
+        let m = moves.len();
+        let contour = if m == 0 {
+            "static"
+        } else if 2 * up >= m && up > down {
+            "rising"
+        } else if 2 * down >= m && down > up {
+            "falling"
+        } else if 2 * fifths >= m {
+            "fifths"
+        } else {
+            "mixed"
+        };
+        let last_bar = toks(bars.last().unwrap());
+        let lc = last_bar.last().unwrap().clone();
+        let lr = chord_root(p.scale, &lc);
+        let last = if lc.contains("sus") {
+            "sus4"
+        } else {
+            match lr {
+                7 => "V",
+                5 => "IV",
+                10 => "bVII",
+                0 => "I",
+                _ => "other",
+            }
+        };
+        let modulated = p.modulation.is_some_and(|(m, _)| m == next.at);
+        let head = p.chords[next.at as usize - 1]
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .to_string();
+        let link = (!modulated).then(|| (chord_root(p.scale, &head) - lr).rem_euclid(12));
+        let n = bars.len();
+        let count = |r: std::ops::Range<usize>| {
+            let mut c = 0;
+            let mut prev: Option<String> = None;
+            for b in &bars[r.clone()] {
+                for x in toks(b) {
+                    if prev.as_ref() != Some(&x) {
+                        c += 1;
+                    }
+                    prev = Some(x);
+                }
+            }
+            c as f64 / r.len() as f64
+        };
+        let kind = p.build_kinds[if g == Genre::Eurobeat {
+            0
+        } else {
+            s.idx.min(1)
+        }];
+        out.push(BuildObs {
+            mel: pitches(&score, mel_track, s.at, s.end()),
+            bass: pitches(&score, bass_track, s.at, s.end()),
+            kind,
+            rate: (count(0..n / 2), count(n / 2..n)),
+            bars,
+            roots,
+            contour,
+            last,
+            link,
+        });
+    }
+    out
+}
+
+/// ビルドのコード進行の偏りを表にする (docs/harmony.md 9 章。
+/// `cargo test --release -- --ignored build_report --nocapture`、シード数は BUILD_SEEDS (既定 100))
+#[test]
+#[ignore]
+fn build_report() {
+    let n: u64 = std::env::var("BUILD_SEEDS").map_or(100, |v| v.parse().unwrap());
+    for g in GENRES {
+        let obs: Vec<BuildObs> = (1..=n).flat_map(|s| observe_builds(g, s)).collect();
+        let total = obs.len() as f64;
+        let hist = |f: &dyn Fn(&BuildObs) -> String| {
+            let mut c: BTreeMap<String, usize> = BTreeMap::new();
+            for o in &obs {
+                *c.entry(f(o)).or_default() += 1;
+            }
+            let mut v: Vec<(String, usize)> = c.into_iter().collect();
+            v.sort_by_key(|x| std::cmp::Reverse(x.1));
+            v
+        };
+        let fmt = |v: &[(String, usize)], k: usize| {
+            v.iter()
+                .take(k)
+                .map(|(s, c)| format!("{s} {:.0}%", 100.0 * *c as f64 / total))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let progs = hist(&|o| o.bars.join(" | "));
+        let shapes = hist(&|o| format!("{:?}", o.roots));
+        println!("## {g:?}: ビルド {} 個 ({n} 曲)", obs.len());
+        println!(
+            "- 進行の種類 (計画のまま) {}、根音の列の種類 {}",
+            progs.len(),
+            shapes.len()
+        );
+        println!("- 型: {}", fmt(&hist(&|o| o.kind.to_string()), 12));
+        println!("- 多い根音の列: {}", fmt(&shapes, 4));
+        println!(
+            "- 根音の動き: {}",
+            fmt(&hist(&|o| o.contour.to_string()), 9)
+        );
+        println!("- 最後のコード: {}", fmt(&hist(&|o| o.last.to_string()), 9));
+        println!(
+            "- 次のセクションの頭への根音の動き (半音): {}",
+            fmt(
+                &hist(&|o| o.link.map_or("転調".into(), |d| d.to_string())),
+                12
+            )
+        );
+        let avg = |f: &dyn Fn(&BuildObs) -> f64| obs.iter().map(f).sum::<f64>() / total;
+        // 型ごとの例 (最初に出た進行) と、メロディ・ベースの音の高さの種類の平均
+        let mut kinds: Vec<&str> = obs.iter().map(|o| o.kind).collect();
+        kinds.sort();
+        kinds.dedup();
+        for k in kinds {
+            let v: Vec<&BuildObs> = obs.iter().filter(|o| o.kind == k).collect();
+            let m = |f: &dyn Fn(&BuildObs) -> usize| {
+                v.iter().map(|o| f(o) as f64).sum::<f64>() / v.len() as f64
+            };
+            println!(
+                "  - {k}: 例 {} / メロディ {:.1} 音・ベース {:.1} 音",
+                v[0].bars.join(" | "),
+                m(&|o| o.mel),
+                m(&|o| o.bass)
+            );
+        }
+        println!(
+            "- 1 小節あたりのコード数 前半 / 後半: {:.2} / {:.2}",
+            avg(&|o| o.rate.0),
+            avg(&|o| o.rate.1)
+        );
+        println!();
+    }
+}
+
+/// ビルドの進行が上昇系に偏らず、型が十分にばらけ、ドロップ (次のセクション) の頭へ自然に繋がる (docs/harmony.md 9 章)
+#[test]
+fn build_progressions() {
+    let mut bad = vec![];
+    for g in GENRES {
+        let obs: Vec<BuildObs> = (1..=60).flat_map(|s| observe_builds(g, s)).collect();
+        let n = obs.len() as f64;
+        let share = |f: &dyn Fn(&BuildObs) -> bool| obs.iter().filter(|o| f(o)).count() as f64 / n;
+        let kinds: BTreeSet<&str> = obs.iter().map(|o| o.kind).collect();
+        let shapes: BTreeSet<&Vec<i32>> = obs.iter().map(|o| &o.roots).collect();
+        let (rising_kind, rising) = (
+            share(&|o| o.kind == "rising"),
+            share(&|o| o.contour == "rising"),
+        );
+        println!(
+            "{g:?}: 型 {} 種・根音の列 {} 種、rising の型 {rising_kind:.2}・上昇の動き {rising:.2}",
+            kinds.len(),
+            shapes.len()
+        );
+        assert!(kinds.iter().all(|k| harmony::BUILD_KINDS.contains(k)));
+        if rising_kind > 0.4 || rising > 0.45 {
+            bad.push(format!(
+                "{g:?}: 上昇系 (型 {rising_kind:.2} / 動き {rising:.2})"
+            ));
+        }
+        if kinds.len() < 5 || shapes.len() < 25 {
+            bad.push(format!(
+                "{g:?}: 型 {} 種・根音の列 {} 種",
+                kinds.len(),
+                shapes.len()
+            ));
+        }
+        // 1 つの型が 3 割を超えない
+        for k in &kinds {
+            let x = share(&|o| o.kind == *k);
+            if x > 0.3 && *k != "rising" {
+                bad.push(format!("{g:?}: {k} {x:.2}"));
+            }
+        }
+        // ドロップの頭への繋がり (転調するものは準備の和音なので除く)
+        for o in &obs {
+            if let Some(d) = o.link {
+                let to = (o.roots.last().unwrap() + d).rem_euclid(12);
+                if !harmony::links(*o.roots.last().unwrap(), to) {
+                    bad.push(format!("{g:?}: {} → 頭 (+{d})", o.bars.join(" | ")));
                 }
             }
         }
     }
-    println!("テーマ別の単語数 {themes:?}");
-    for t in titles.iter().take(30) {
-        println!("  {t}");
+    // 2 回目以降のビルド: 同じ型と変奏の両方が出る
+    let (mut same, mut all) = (0, 0);
+    for g in [Genre::House, Genre::Trance, Genre::Edm] {
+        for s in 1..=60 {
+            let p = plan_for(g, s, &Options::default());
+            if p.secs.iter().filter(|x| x.part == Build).count() > 1 {
+                all += 1;
+                same += (p.build_kinds[0] == p.build_kinds[1]) as usize;
+            }
+        }
     }
+    let r = same as f64 / all as f64;
+    println!("2 回目のビルドが同じ型: {same} / {all}");
+    if !(0.3..=0.8).contains(&r) {
+        bad.push(format!("2 回目のビルドが同じ型 {r:.2}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// dim / sus の使われ方 (docs/harmony.md 10 章)
+// ---------------------------------------------------------------------------
+
+/// 度数風の和音名 (主音からの半音と構成音から。ログ用)
+fn spice_name((r, t): &(i32, Vec<i32>)) -> String {
+    const N: [&str; 12] = [
+        "I", "bII", "II", "bIII", "III", "IV", "#IV", "V", "bVI", "VI", "bVII", "VII",
+    ];
+    let q = match t.as_slice() {
+        [0, 4, 7] => "",
+        [0, 3, 7] => "m",
+        [0, 4, 7, 10] => "7",
+        [0, 3, 7, 10] => "m7",
+        [0, 4, 7, 11] => "M7",
+        [0, 2, 7] => "sus2",
+        [0, 5, 7] => "sus4",
+        [0, 5, 7, 10] => "7sus4",
+        [0, 3, 6] => "dim",
+        [0, 3, 6, 9] => "dim7",
+        [0, 3, 6, 10] => "m7b5",
+        [0, 4, 8] => "aug",
+        [0, 4, 7, 9] => "6",
+        _ => "?",
+    };
+    format!("{}{q}", N[*r as usize])
+}
+
+/// 曲ごとの dim / sus (5 ジャンル × SPICE_SEEDS (既定 60) シード)
+fn spice_songs(n: u64) -> Vec<(Genre, Vec<Vec<stats::Spice>>)> {
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .iter()
+            .map(|&g| {
+                sc.spawn(move || {
+                    let v = (1..=n)
+                        .map(|s| stats::spices(&generate(g, s, &Options::default())))
+                        .collect();
+                    (g, v)
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+/// sus / dim の数と、不自然になりうる型の数を表にする。SPICE_GENRE を付けると、そのジャンルの全出現を前後の和音・
+/// ベース・メロディつきで並べる (`SPICE_GENRE=eurobeat cargo test --release -- --ignored spice_report --nocapture`)
+#[test]
+#[ignore]
+fn spice_report() {
+    let n: u64 = std::env::var("SPICE_SEEDS").map_or(60, |v| v.parse().unwrap());
+    let detail = std::env::var("SPICE_GENRE").ok();
+    for (g, songs) in spice_songs(n) {
+        let all: Vec<&stats::Spice> = songs.iter().flatten().collect();
+        let sus: Vec<&&stats::Spice> = all.iter().filter(|x| x.kind.contains("sus")).collect();
+        let dim: Vec<&&stats::Spice> = all.iter().filter(|x| !x.kind.contains("sus")).collect();
+        let songs_with = |f: &dyn Fn(&stats::Spice) -> bool| {
+            songs.iter().filter(|v| v.iter().any(f)).count() as f64 / songs.len() as f64
+        };
+        let zero = songs.iter().filter(|v| v.is_empty()).count() as f64 / songs.len() as f64;
+        println!(
+            "## {g:?} ({n} 曲): dim のある曲 {:.0}%・sus のある曲 {:.0}%・どちらも無い曲 {:.0}%、1 曲あたり dim {:.2}・sus {:.2}",
+            100.0 * songs_with(&|x| !x.kind.contains("sus")),
+            100.0 * songs_with(&|x| x.kind.contains("sus")),
+            100.0 * zero,
+            dim.len() as f64 / n as f64,
+            sus.len() as f64 / n as f64
+        );
+        println!(
+            "- sus: 未解決 {}・メロディの 3 度とぶつかる {}・メロディが sus の音 {} / {}",
+            sus.iter().filter(|x| !x.resolved).count(),
+            sus.iter().filter(|x| x.melody_third).count(),
+            sus.iter().filter(|x| x.melody_sus).count(),
+            sus.len()
+        );
+        println!(
+            "- dim: 次へ半音で上がらない {}・前から 2 度以内で来ない {}・ベースが根音を弾かない {}・メロディが構成音 / 解決先以外 {} / {}",
+            dim.iter().filter(|x| !x.to_next_semitone).count(),
+            dim.iter().filter(|x| !x.from_prev_step).count(),
+            dim.iter().filter(|x| !x.bass_root).count(),
+            dim.iter().filter(|x| x.melody_foreign > 0).count(),
+            dim.len()
+        );
+        let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+        for x in &all {
+            let at = if x.section.contains("key") {
+                x.section.split(" (").next().unwrap().to_string() + " (key)"
+            } else {
+                x.section.split(' ').next().unwrap().to_string()
+            };
+            *kinds.entry(format!("{} @ {at}", x.kind)).or_default() += 1;
+        }
+        println!("- 種類 @ セクション: {kinds:?}");
+        if detail
+            .as_deref()
+            .is_some_and(|d| d.parse::<Genre>().ok() == Some(g))
+        {
+            for (si, v) in songs.iter().enumerate() {
+                for x in v {
+                    let name =
+                        |c: &Option<(i32, Vec<i32>)>| c.as_ref().map_or("-".into(), spice_name);
+                    println!(
+                        "  seed {:>2} 小節 {:>3}+{:.0} {:<16} {} → {} → {} ({:.0} 拍) 解決 {} メロ3度 {} 半音↑ {} 前2度 {} ベース根音 {} ベース {:?} メロ {:?}",
+                        si + 1,
+                        x.bar,
+                        x.beat,
+                        x.section.chars().take(16).collect::<String>(),
+                        name(&x.prev),
+                        spice_name(&x.this),
+                        name(&x.next),
+                        x.beats,
+                        x.resolved as u8,
+                        x.melody_third as u8,
+                        x.to_next_semitone as u8,
+                        x.from_prev_step as u8,
+                        x.bass_root as u8,
+                        x.bass,
+                        x.melody
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// dim / sus 以外で不自然になりうる動き (`SPICE_SEEDS`、既定 60): 非ダイアトニックの和音の前後の組の上位と、
+/// 根音が三全音で動く箇所、解決しないセカンダリードミナント (長三和音・属七の非ダイアトニックで、次の根音が 4 度上でない)
+#[test]
+#[ignore]
+fn motion_report() {
+    let n: u64 = std::env::var("SPICE_SEEDS").map_or(60, |v| v.parse().unwrap());
+    for g in GENRES {
+        let mut pairs: BTreeMap<String, usize> = BTreeMap::new();
+        let (mut tritone, mut unresolved, mut chroma, mut total) = (0, 0, 0, 0);
+        for seed in 1..=n {
+            let v = stats::chord_seq(&generate(g, seed, &Options::default()));
+            for w in v.windows(3) {
+                let (a, b, c) = (&w[0], &w[1], &w[2]);
+                total += 1;
+                if (b.1 - a.1).rem_euclid(12) == 6 {
+                    tritone += 1;
+                }
+                if !b.3 {
+                    continue;
+                }
+                chroma += 1;
+                let dom = b.2.starts_with(&[0, 4, 7]) && (b.2.len() == 3 || b.2[3] == 10);
+                if dom && (c.1 - b.1).rem_euclid(12) != 5 {
+                    unresolved += 1;
+                }
+                let name = |x: &(u32, i32, Vec<i32>, bool)| spice_name(&(x.1, x.2.clone()));
+                *pairs
+                    .entry(format!("{} → {} → {}", name(a), name(b), name(c)))
+                    .or_default() += 1;
+            }
+        }
+        let mut top: Vec<(String, usize)> = pairs.into_iter().collect();
+        top.sort_by_key(|x| std::cmp::Reverse(x.1));
+        println!(
+            "## {g:?}: 和音 {total}、非ダイアトニック {chroma}、根音の三全音の動き {tritone}、4 度上へ解決しない長三和音・属七の非ダイアトニック {unresolved}"
+        );
+        for (k, c) in top.iter().take(15) {
+            println!("  {c:>4} {k}");
+        }
+    }
+}
+
+/// dim / sus は「スパイス」として効く形だけ (docs/harmony.md 10 章): sus は次の和音で 3 度へ解決し、鳴っている間に
+/// メロディが 3 度を鳴らさない。減七は前の和音の根音から半音上がり、次の和音の根音へ半音上がる経過和音。
+/// dim のある曲はジャンルごとに 2 割以下 (ユーロビートは 1 割以下)、dim も sus も無い曲が 45% 以上 (全体で半分以上)
+#[test]
+fn spice_rules() {
+    let mut bad = vec![];
+    let (mut zero_all, mut total) = (0, 0);
+    for (g, songs) in spice_songs(60) {
+        let n = songs.len();
+        for (i, v) in songs.iter().enumerate() {
+            for x in v {
+                let id = format!("{g:?} {} 小節 {} {}", i + 1, x.bar, x.kind);
+                if x.kind.contains("sus") {
+                    if !x.resolved {
+                        bad.push(format!("{id}: 解決しない sus"));
+                    }
+                    if x.melody_third {
+                        bad.push(format!("{id}: メロディの 3 度とぶつかる sus"));
+                    }
+                } else if !(x.to_next_semitone && x.from_prev_step) {
+                    bad.push(format!("{id}: 半音で繋がらない減七"));
+                }
+            }
+            let dims = v.iter().filter(|x| !x.kind.contains("sus")).count();
+            if dims > 2 || v.len() - dims > 3 {
+                bad.push(format!(
+                    "{g:?} {}: dim {dims}・sus {}",
+                    i + 1,
+                    v.len() - dims
+                ));
+            }
+        }
+        let with_dim = songs
+            .iter()
+            .filter(|v| v.iter().any(|x| !x.kind.contains("sus")))
+            .count() as f64
+            / n as f64;
+        let zero = songs.iter().filter(|v| v.is_empty()).count();
+        println!(
+            "{g:?}: dim のある曲 {with_dim:.2}、dim も sus も無い曲 {:.2}",
+            zero as f64 / n as f64
+        );
+        let hi = if g == Genre::Eurobeat { 0.1 } else { 0.2 };
+        if with_dim > hi {
+            bad.push(format!("{g:?}: dim のある曲 {with_dim:.2} > {hi}"));
+        }
+        if zero * 100 < n * 45 {
+            bad.push(format!("{g:?}: dim も sus も無い曲 {zero}/{n}"));
+        }
+        zero_all += zero;
+        total += n;
+    }
+    if zero_all * 2 < total {
+        bad.push(format!("dim も sus も無い曲 {zero_all}/{total}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
