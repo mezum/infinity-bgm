@@ -278,6 +278,92 @@ fn climax_alignment() {
     }
 }
 
+/// 長い曲 (3:45 以上でドロップ相当 2 回以上) の最後のドロップだけ、最後の 8 小節フレーズの 5〜7 小節目を上へ移して主題を崩し、
+/// 曲の最高音へ上がる (docs/melody.md 6.11)。長くない曲では起きない。起きた曲では移したのはその 3 小節の主旋律だけで
+/// リズム (発音の位置と長さ) は主題のまま、その 3 小節の最高音が上がり (弱拍は同じ音型で埋め直す)、
+/// 最後のドロップが曲の最高音になる。長い曲の 4〜8 割で起きる
+#[test]
+fn last_drop_climbs() {
+    let mut bad = vec![];
+    let (mut long, mut climbed, mut top_after) = (0, 0, 0);
+    for g in GENRES {
+        let (mut gl, mut gc) = (0, 0);
+        for seed in 1..=30 {
+            let opts = Options::default();
+            let plan = plan_for(g, seed, &opts);
+            let harm = Harm::new(plan.scale, &plan.chords);
+            let mut mel =
+                compose_melody(&plan, &harm, &mut Rng::new(mixed_seed(g, seed), "melody"));
+            let before: Vec<melody::Note> = mel.tracks["lead"].notes.clone();
+            climb_last_drop(&plan, &harm, &mut mel);
+            let after = &mel.tracks["lead"].notes;
+            let drops = plan
+                .secs
+                .iter()
+                .filter(|s| s.kind() == SectionKind::Drop && s.part != Riff)
+                .count();
+            let is_long = plan.bars as f64 * 240.0 / plan.bpm >= 225.0 && drops >= 2;
+            let changed: Vec<(melody::Note, melody::Note)> = before
+                .iter()
+                .zip(after)
+                .filter(|(a, b)| {
+                    (a.step, a.acc) != (b.step, b.acc) || a.start != b.start || a.len != b.len
+                })
+                .map(|(a, b)| (*a, *b))
+                .collect();
+            let id = format!("{g:?} {seed}");
+            gl += is_long as usize;
+            if changed.is_empty() {
+                continue;
+            }
+            gc += 1;
+            if !is_long {
+                bad.push(format!("{id}: 長くない曲で崩した"));
+            }
+            let last = plan
+                .secs
+                .iter()
+                .rev()
+                .find(|s| s.kind() == SectionKind::Drop)
+                .unwrap();
+            let ph = last.t() + (last.bars as i32 - 8) * BAR;
+            println!(
+                "{id}: {} 小節 {}〜{}",
+                last.name(g),
+                ph / BAR + 5,
+                ph / BAR + 7
+            );
+            for (a, b) in &changed {
+                if !(ph + 4 * BAR..ph + 7 * BAR).contains(&a.start) {
+                    bad.push(format!("{id}: 5〜7 小節目の外 ({})", a.start));
+                }
+                if (a.start, a.len) != (b.start, b.len) {
+                    bad.push(format!("{id}: {a:?} → {b:?}"));
+                }
+            }
+            let top = |v: &[melody::Note]| {
+                v.iter()
+                    .filter(|n| (ph + 4 * BAR..ph + 7 * BAR).contains(&n.start))
+                    .map(|n| n.step)
+                    .max()
+            };
+            if top(after) <= top(&before) {
+                bad.push(format!("{id}: 5〜7 小節目の最高音が上がっていない"));
+            }
+            top_after += stats::climax(&generate(g, seed, &opts)).last_highest as usize;
+        }
+        println!("{g:?}: 長い曲 {gl} / 30、崩した曲 {gc}");
+        (long, climbed) = (long + gl, climbed + gc);
+    }
+    let r = climbed as f64 / long as f64;
+    println!(
+        "長い曲 {long}、崩した曲 {climbed} ({r:.2})、そのうち最後のドロップが最高音 {top_after}"
+    );
+    assert!((0.4..=0.8).contains(&r), "{r}");
+    assert!(top_after * 10 >= climbed * 9, "{top_after} / {climbed}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// イントロ・アウトロの型がシードとジャンルで複数出る。DJ のミックスのため、イントロは 1 小節目から、
 /// アウトロは最後の 2 小節を除いてキックが毎拍鳴る (最後の 2 小節だけはキメ・残響で抜けてよい)。
 /// ハーフタイムの型は後半のキックが 1 拍目だけなので、前半だけ毎拍を見る

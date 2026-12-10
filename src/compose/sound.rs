@@ -2510,10 +2510,15 @@ fn accomp_cut(g: Genre, track: &str) -> f32 {
 /// 編曲・楽器の割り当ての後に呼ぶ。セクションの半分以上の小節で主旋律のトラックにノートがあれば、伴奏を
 /// `accomp_cut` だけ下げた音量をセクションの頭で保持し (`hold`)、主旋律の無いセクションの頭で元に戻す
 pub(super) fn balance(b: &mut Builder, p: &Plan) {
+    // ビルドのロール (直前の主旋律の断片の反復、stats::is_roll) は主旋律に数えない (ビルドは vox のロングトーンが主役)
     let bars_of = |b: &Builder, track: &str| -> BTreeSet<u32> {
         let mut bars = BTreeSet::new();
         for t in b.tracks.iter().filter(|t| t.name == track) {
-            for pl in t.clips.iter().filter(|c| c.param.is_none()) {
+            for pl in t
+                .clips
+                .iter()
+                .filter(|c| c.param.is_none() && !super::stats::is_roll(&c.clip))
+            {
                 let n = (pl.loops as f64 * b.clips[&pl.clip].body_len() / 4.0).ceil() as u32;
                 bars.extend(pl.at.bar..pl.at.bar + n.max(1));
             }

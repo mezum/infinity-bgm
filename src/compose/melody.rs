@@ -65,7 +65,7 @@ pub(crate) enum Figure {
 }
 
 impl Note {
-    fn end(&self) -> i32 {
+    pub(crate) fn end(&self) -> i32 {
         self.start + self.len
     }
     /// 弱拍の埋め直しで動かさない音
@@ -1693,6 +1693,71 @@ pub(crate) fn tease(
         refit(rng, st, h, &mut v, None);
         out.extend(v);
     }
+    out
+}
+
+/// ビルドのメロディのロール (docs/melody.md 6.9): 直前のセクションの主旋律の最後の 2 小節から断片を取り、
+/// スネアロールと同じ段 (ビルドの最後の 8 小節を 4 段) で繰り返しの単位を 1 小節 → 2 拍 → 1 拍 → 半拍と詰める。
+/// 16 小節のビルドの前半 (ロール無しの溜め) は 2 小節の断片をそのまま繰り返す。最後の 1 拍はドロップの弱起と
+/// フィルのために空ける。音はビルドのコードに合わせ、すべて近いコードトーン (±3 段) へ寄せる (無ければ休む。
+/// 速い反復の中の経過音は和声的に浮くので残さない)。断片が無ければ空
+pub(crate) fn build_roll(h: &Harm, src: &[Note], src_end: i32, at: i32, bars: i32) -> Vec<Note> {
+    let frag = |from: i32, len: i32| -> Vec<Note> {
+        src.iter()
+            .filter(|n| n.role != Role::Pickup && (from..from + len).contains(&n.start))
+            .map(|n| Note {
+                start: n.start - from,
+                len: n.len.min(from + len - n.start),
+                ..*n
+            })
+            .collect()
+    };
+    let last2 = src_end - 2 * BAR;
+    let (b1, b2) = (frag(last2, BAR), frag(last2 + BAR, BAR));
+    // 音数の多い方の小節 (同じなら前。最後の小節は終止の長い音のことが多い)。最初の音の頭から切り出す
+    let one = if b2.len() > b1.len() { b2 } else { b1 };
+    let Some(o) = one.first().map(|n| n.start) else {
+        return vec![];
+    };
+    let one = shift(&one, -o, 0);
+    let two = frag(last2, 2 * BAR);
+    let rb = bars.min(8);
+    let q = (rb / 4).max(1);
+    let end = at + bars * BAR - 4;
+    let head = at + (bars - rb) * BAR;
+    let mut stages = vec![(at, head, &two, 2 * BAR)];
+    for (k, unit) in [BAR, 8, 4, 2].into_iter().enumerate() {
+        let s = head + k as i32 * q * BAR;
+        let e = if k == 3 { end } else { s + q * BAR };
+        stages.push((s, e, &one, unit));
+    }
+    let mut out = vec![];
+    for (s, e, piece, unit) in stages {
+        let mut t = s;
+        while t < e {
+            for n in piece.iter().filter(|n| n.start < unit && t + n.start < e) {
+                let start = t + n.start;
+                out.push(Note {
+                    start,
+                    len: n.len.min(unit - n.start).min(e - start),
+                    role: Role::Chord,
+                    ..*n
+                });
+            }
+            t += unit;
+        }
+    }
+    out.retain_mut(|n| {
+        let Some(d) = [0, 1, -1, 2, -2, 3, -3]
+            .into_iter()
+            .find(|&d| h.is_ct(n.start, n.step + d))
+        else {
+            return false;
+        };
+        n.step += d;
+        n.acc = h.alt(n.start, n.step);
+        true
+    });
     out
 }
 

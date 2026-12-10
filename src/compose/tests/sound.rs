@@ -1507,112 +1507,139 @@ pub(super) fn auto_at(s: &Score, track: &str, param: &str, bar: u32) -> Option<(
     Some((env.0.first()?.1, env.0.last()?.1))
 }
 
-/// トランスのブレイク明けのビルド: 多くはキックがハイパス (+ 音量) でフェードインし、次のセクションの頭で元の
-/// ハイパス・音量・ダッキングの深さに戻る。ハウス・EDM には入れない。
-/// `--nocapture` で型の数と、フェードした曲の描画の RMS を出す
+/// ブレイク (キック無し) の直後のビルド: ダンス系の全ジャンル (ハウス・ディープハウス・テクノ・トランス・EDM) で、キックがハイパス
+/// (+ 音量) で少しずつ入り、次のセクション (ドロップ) の頭で元のハイパス・音量・ダッキングの深さに戻る (docs/structure.md 3.9)。
+/// ブレイクの後でないビルドには付けない。ユーロビート・チップチューンにはブレイク明けのビルドが無い。
+/// `--nocapture` で該当する曲の割合と、ジャンルごとに 1 曲描画したキックの小節ごとの RMS・曲の RMS / peak を出す
 #[test]
-fn trance_kick_fade() {
+fn break_build_kick_fade() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
-    let (mut builds, mut faded, mut with_vol) = (0, 0, 0);
     let mut bad = vec![];
-    let mut sample = None;
-    for &seed in &seeds {
-        let s = generate(Genre::Trance, seed, &Options::default());
-        let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
-        let hp0 = kick
-            .fx
-            .iter()
-            .find_map(|f| match f {
-                crate::fx::FxSpec::Eq(q) => Some(q.hp),
-                _ => None,
-            })
-            .unwrap();
-        for w in s.sections.windows(2) {
-            if !(w[0].name.starts_with("break") && w[1].name.starts_with("build")) {
-                continue;
-            }
-            builds += 1;
-            let (a, e) = (w[1].at, w[1].at + w[1].bars);
-            let Some((from, to)) = auto_at(&s, "kick", "fx.eq.hp", a) else {
-                continue;
-            };
-            faded += 1;
-            sample.get_or_insert(seed);
-            if from < 300.0 || (to - hp0).abs() > 1e-3 {
-                bad.push(format!("{seed}: ハイパス {from} → {to}"));
-            }
-            if auto_at(&s, "kick", "fx.eq.hp", e) != Some((hp0, hp0)) {
-                bad.push(format!("{seed}: {e} 小節目でハイパスが戻らない"));
-            }
-            if auto_at(&s, "kick", "volume", a).is_some() {
-                with_vol += 1;
-                if auto_at(&s, "kick", "volume", e) != Some((kick.volume, kick.volume)) {
-                    bad.push(format!("{seed}: {e} 小節目で音量が戻らない"));
-                }
-            }
-            if let Some(pad) = s.tracks.iter().find(|t| t.name == "pad") {
-                let d = pad.fx.iter().find_map(|f| match f {
-                    crate::fx::FxSpec::Duck(d) => Some(d.depth),
-                    _ => None,
-                });
-                if let Some(d) = d
-                    && auto_at(&s, "pad", "fx.duck.depth", e).map(|x| x.1) != Some(d)
-                {
-                    bad.push(format!("{seed}: パッドのダッキングが戻らない"));
-                }
-            }
-        }
-    }
-    println!("ブレイク明けのビルド {builds}、フェード {faded} (音量も {with_vol})");
-    if builds == 0 || faded * 10 < builds * 6 || faded == builds {
-        bad.push(format!("フェードの割合 {faded}/{builds}"));
-    }
-    for g in [Genre::House, Genre::Edm] {
-        for seed in SEEDS {
+    let mut samples = vec![];
+    for g in GENRES {
+        let (mut builds, mut faded, mut with_vol, mut songs) = (0, 0, 0, 0);
+        let mut sample = None;
+        for &seed in &seeds {
             let s = generate(g, seed, &Options::default());
-            let k = s.tracks.iter().find(|t| t.name == "kick").unwrap();
-            if k.clips
+            let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
+            let hp0 = kick
+                .fx
                 .iter()
-                .any(|c| c.param.as_deref() == Some("fx.eq.hp"))
-            {
-                bad.push(format!("{g:?} {seed}: キックのフェードがある"));
+                .find_map(|f| match f {
+                    crate::fx::FxSpec::Eq(q) => Some(q.hp),
+                    _ => None,
+                })
+                .unwrap_or(30.0);
+            let mut any = false;
+            for w in s.sections.windows(2) {
+                let fade = auto_at(&s, "kick", "fx.eq.hp", w[1].at);
+                if !(w[0].name.starts_with("break") && w[1].name.starts_with("build")) {
+                    if w[1].name.starts_with("build") && fade.is_some() {
+                        bad.push(format!(
+                            "{g:?} {seed} {}: ブレイクの後でないのにフェード",
+                            w[1].name
+                        ));
+                    }
+                    continue;
+                }
+                builds += 1;
+                any = true;
+                let (a, e) = (w[1].at, w[1].at + w[1].bars);
+                let Some((from, to)) = fade else {
+                    bad.push(format!("{g:?} {seed} {}: フェードが無い", w[1].name));
+                    continue;
+                };
+                faded += 1;
+                sample.get_or_insert(seed);
+                if from < 300.0 || (to - hp0).abs() > 1e-3 {
+                    bad.push(format!("{g:?} {seed}: ハイパス {from} → {to}"));
+                }
+                if auto_at(&s, "kick", "fx.eq.hp", e) != Some((hp0, hp0)) {
+                    bad.push(format!("{g:?} {seed}: {e} 小節目でハイパスが戻らない"));
+                }
+                if auto_at(&s, "kick", "volume", a).is_some() {
+                    with_vol += 1;
+                    if auto_at(&s, "kick", "volume", e) != Some((kick.volume, kick.volume)) {
+                        bad.push(format!("{g:?} {seed}: {e} 小節目で音量が戻らない"));
+                    }
+                }
+                if let Some(pad) = s.tracks.iter().find(|t| t.name == "pad") {
+                    let d = pad.fx.iter().find_map(|f| match f {
+                        crate::fx::FxSpec::Duck(d) => Some(d.depth),
+                        _ => None,
+                    });
+                    if let Some(d) = d
+                        && auto_at(&s, "pad", "fx.duck.depth", e).map(|x| x.1) != Some(d)
+                    {
+                        bad.push(format!("{g:?} {seed}: パッドのダッキングが戻らない"));
+                    }
+                }
             }
+            songs += any as usize;
         }
+        println!(
+            "{g:?}: 該当する曲 {songs} / {} ({:.0}%)、ブレイク明けのビルド {builds}、フェード {faded} (音量も {with_vol})",
+            seeds.len(),
+            100.0 * songs as f64 / seeds.len() as f64
+        );
+        if family(g) == Family::Dance && builds == 0 {
+            bad.push(format!("{g:?}: ブレイク明けのビルドが無い"));
+        }
+        samples.extend(sample.map(|seed| (g, seed)));
     }
-    // フェードした曲を描画: NaN なし・RMS -17〜-14 dBFS
-    let s = generate(Genre::Trance, sample.unwrap(), &Options::default());
-    let pcm = crate::render(&s).unwrap().pcm;
-    // キックだけの小節ごとの RMS (ビルドの頭 → 終わり → ドロップ)
-    let mut k = s.clone();
-    k.tracks.retain(|t| t.name == "kick");
-    let r = crate::render(&k).unwrap();
-    let w = s
-        .sections
-        .windows(2)
-        .find(|w| {
-            w[0].name.starts_with("break")
-                && w[1].name.starts_with("build")
-                && auto_at(&s, "kick", "fx.eq.hp", w[1].at).is_some()
-        })
-        .unwrap();
-    let bar_rms = |bar: u32| {
-        let (a, b) = (r.meta.bars[bar as usize - 1], r.meta.bars[bar as usize]);
-        rms_db(&r.pcm[a as usize * 2..b as usize * 2])
-    };
-    let (a, e) = (w[1].at, w[1].at + w[1].bars);
-    println!(
-        "キックの RMS: ビルド 1 小節目 {:.1} / {} 小節目 {:.1} / 最後の 1 つ前 {:.1} / ドロップ頭 {:.1} dB",
-        bar_rms(a),
-        a + w[1].bars / 2,
-        bar_rms(a + w[1].bars / 2),
-        bar_rms(e - 2),
-        bar_rms(e)
-    );
-    let r = rms_db(&pcm);
-    println!("seed {}: RMS {r:.1} dBFS", sample.unwrap());
-    if !pcm.iter().all(|v| v.is_finite()) || !(-17.0..=-14.0).contains(&r) {
-        bad.push(format!("RMS {r:.1}"));
-    }
+    // フェードした曲をジャンルごとに 1 曲、並列に描画する
+    let rendered: Vec<Vec<String>> = std::thread::scope(|sc| {
+        let hs: Vec<_> = samples
+            .iter()
+            .map(|&(g, seed)| {
+                sc.spawn(move || {
+                    let mut bad = vec![];
+                    // フェードした曲を描画: NaN なし・RMS -17〜-14 dBFS。キックだけの小節ごとの RMS (ビルドの頭 → 終わり → ドロップ)
+                    let s = generate(g, seed, &Options::default());
+                    let pcm = crate::render(&s).unwrap().pcm;
+                    let mut k = s.clone();
+                    k.tracks.retain(|t| t.name == "kick");
+                    let r = crate::render(&k).unwrap();
+                    let w = s
+                        .sections
+                        .windows(2)
+                        .find(|w| {
+                            w[0].name.starts_with("break")
+                                && w[1].name.starts_with("build")
+                                && auto_at(&s, "kick", "fx.eq.hp", w[1].at).is_some()
+                        })
+                        .unwrap();
+                    let bar_rms = |bar: u32| {
+                        let (a, b) = (r.meta.bars[bar as usize - 1], r.meta.bars[bar as usize]);
+                        rms_db(&r.pcm[a as usize * 2..b as usize * 2])
+                    };
+                    let (a, e) = (w[1].at, w[1].at + w[1].bars);
+                    let rms = rms_db(&pcm);
+                    let peak = 20.0 * pcm.iter().fold(0f32, |m, x| m.max(x.abs())).log10();
+                    println!(
+                        "  {g:?} seed {seed} {} ({a}〜{} 小節): キックの RMS 1 小節目 {:.1} / {} 小節目 {:.1} / 最後の 1 つ前 {:.1} / ドロップ頭 {:.1} dB、曲 RMS {rms:.1} dBFS・peak {peak:.1} dBFS",
+                        w[1].name,
+                        e - 1,
+                        bar_rms(a),
+                        a + w[1].bars / 2,
+                        bar_rms(a + w[1].bars / 2),
+                        bar_rms(e - 2),
+                        bar_rms(e)
+                    );
+                    if bar_rms(a) >= bar_rms(e) - 3.0 {
+                        bad.push(format!("{g:?} {seed}: キックがビルドの頭で小さくない"));
+                    }
+                    if !pcm.iter().all(|v| v.is_finite()) || !(-17.0..=-14.0).contains(&rms) || peak > -0.9 {
+                        bad.push(format!("{g:?} {seed}: RMS {rms:.1} peak {peak:.1}"));
+                    }
+
+                    bad
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    bad.extend(rendered.into_iter().flatten());
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
