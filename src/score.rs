@@ -317,6 +317,11 @@ pub enum Follow {
     Root,
     /// 1/3/5/7 度をその時点のコード構成音に置き換える。2/4/6 度はルート基準のスケール音
     Chord,
+    /// `chord` と同じだが、キーのスケールに無い音 (借用和音・セカンダリードミナント・短調の V などの構成音) は、
+    /// 近くのスケール内の構成音に置き換える。dim / sus のコードの上だけはスケール外の構成音もそのまま鳴らす。
+    /// 旋律のように聞こえる単音の伴奏 (アルペジオ) 用 (docs/melody.md 6.8)
+    #[serde(rename = "chord_scale")]
+    ChordScale,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -874,6 +879,14 @@ pub struct ResolvedChord {
 }
 
 impl ResolvedChord {
+    /// 明確に dim / sus のコード (減三和音を含むもの、sus2・sus4・7sus4)。スケール外の構成音を
+    /// メロディ・アルペジオに使ってよいコード (docs/melody.md 6.6)
+    pub fn is_spice(&self) -> bool {
+        let t = &self.tones[..self.len];
+        (t.contains(&3) && t.contains(&6))
+            || [&[0, 2, 7][..], &[0, 5, 7], &[0, 5, 7, 10]].contains(&t)
+    }
+
     /// ベース音の主音からの半音数 (分数コードでなければルート。オクターブ記号の分を含む)
     pub fn bass_semis(&self, scale: Scale) -> i32 {
         self.bass
@@ -1452,15 +1465,37 @@ pub fn degree_to_midi(
                 p + 12 * (o + c.oct)
             }
         }
-        (Follow::Chord, Some(c)) => {
+        (Follow::Chord | Follow::ChordScale, Some(c)) => {
             let (idx, o) = (step.rem_euclid(7), step.div_euclid(7));
             let croot = root + scale.semis(c.root_step) + c.acc;
-            if idx % 2 == 0 && ((idx / 2) as usize) < c.len {
+            let m = if idx % 2 == 0 && ((idx / 2) as usize) < c.len {
                 croot + c.tones[(idx / 2) as usize] + 12 * o
             } else if idx == 6 {
                 croot + 12 * (o + 1) // 7 度を持たないコードではルートのオクターブ上
             } else {
                 root + scale.semis(c.root_step + idx) + c.acc + 12 * o
+            };
+            let in_scale =
+                |x: i32| (0..7).any(|k| (scale.semis(k) - (x - root)).rem_euclid(12) == 0);
+            if tf.follow == Follow::Chord || c.is_spice() || in_scale(m + acc) {
+                m
+            } else {
+                // スケール内の構成音のうち最も近い音 (同じ距離なら下)。無ければ (転調の準備の和音などで
+                // 構成音が全部スケール外) 近いスケールの音
+                let near = |ok: &dyn Fn(i32) -> bool| {
+                    (0..=6)
+                        .flat_map(|d| [m + acc - d, m + acc + d])
+                        .find(|&x| ok(x))
+                        .map(|x| x - acc)
+                };
+                let ct = |x: i32| {
+                    c.tones[..c.len]
+                        .iter()
+                        .any(|&t| (x - croot - t).rem_euclid(12) == 0)
+                };
+                near(&|x| in_scale(x) && ct(x))
+                    .or_else(|| near(&in_scale))
+                    .unwrap_or(m)
             }
         }
     };
@@ -1583,6 +1618,19 @@ mod tests {
         // 和声的なドミナント: 5(maj) の 3 度は G#
         let c = Chord::parse("5(maj)").unwrap().resolve(Scale::Minor);
         assert_eq!(degree_to_midi(n("3")[0], a, Scale::Minor, Some(&c), tf), 80);
+        // follow: chord_scale: スケール外の構成音 (G#) は近くのスケール内の構成音 (B) に、ほかはそのまま。
+        // dim (7(dim) = G# B D) の上ではスケール外の構成音も鳴らす
+        let cs = Transform {
+            follow: Follow::ChordScale,
+            ..tf
+        };
+        let m: Vec<i32> = n("1 3 5")
+            .into_iter()
+            .map(|p| degree_to_midi(p, a, Scale::Minor, Some(&c), cs))
+            .collect();
+        assert_eq!(m, [76, 83, 83]);
+        let d = Chord::parse("7#(dim)").unwrap().resolve(Scale::Minor);
+        assert_eq!(degree_to_midi(n("1")[0], a, Scale::Minor, Some(&d), cs), 80);
         // follow: root でも 3 / 5 度はコードの構成音: C メジャーの bVII (Bb) の 5 度は F、V(maj) in Am の 3 度は G#
         let root = Transform {
             follow: Follow::Root,

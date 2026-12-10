@@ -282,7 +282,6 @@ fn harmony_notes_report() {
 fn scale_report() {
     use stats::OutKind as K;
     use std::collections::BTreeMap;
-    const ARPS: &[&str] = &["arp", "pizz", "gtr", "gtr2", "orch"];
     let n: u64 = std::env::var("SCALE_SEEDS").map_or(100, |v| v.parse().unwrap());
     let show = std::env::var("SCALE_GENRE").ok();
     let names = [
@@ -305,6 +304,8 @@ fn scale_report() {
         let mut tracks: BTreeMap<&str, usize> = BTreeMap::new();
         let mut per_seed: Vec<(u64, usize)> = vec![];
         let (mut arp, mut arp_hi, mut rubs, mut rubs_p2) = (0, 0, 0, 0);
+        // follow: chord の伴奏の単音のトラック別 [音数, スケール外, うち C4 以上, うち C5 以上]
+        let mut follow: BTreeMap<String, [usize; 4]> = BTreeMap::new();
         let mut examples = vec![];
         let shown = show
             .as_deref()
@@ -363,9 +364,30 @@ fn scale_report() {
                     ));
                 }
             }
-            let (ao, _, _) = stats::scale_outs(&s, ARPS);
-            arp += ao.len();
-            arp_hi += ao.iter().filter(|o| o.midi >= 72).count();
+            for t in stats::chord_follow_tracks(&s) {
+                let (ao, nt, _) = stats::chord_mono_outs(&s, &[t]);
+                if nt == 0 {
+                    continue;
+                }
+                let e = follow.entry(t.to_string()).or_default();
+                e[0] += nt;
+                e[1] += ao.len();
+                e[2] += ao.iter().filter(|o| o.midi >= 60).count();
+                e[3] += ao.iter().filter(|o| o.midi >= 72).count();
+                arp += ao.len();
+                arp_hi += ao.iter().filter(|o| o.midi >= 72).count();
+                if shown {
+                    for o in &ao {
+                        examples.push(format!(
+                            "seed {seed} 小節 {} 拍 {:.2} {t} {}: {:?}",
+                            (o.beat / 4.0).floor() + 1.0,
+                            o.beat % 4.0 + 1.0,
+                            name(o.midi),
+                            o.kind
+                        ));
+                    }
+                }
+            }
         }
         let k = |x: K| by.get(&x).copied().unwrap_or(0);
         let outs: usize = by.values().sum();
@@ -380,6 +402,14 @@ fn scale_report() {
             k(K::Borrowed),
             k(K::Diatonic),
         );
+        let f: Vec<String> = follow
+            .iter()
+            .map(|(t, v)| format!("{t} {}/{} (C4 以上 {}, C5 以上 {})", v[1], v[0], v[2], v[3]))
+            .collect();
+        println!(
+            "    follow: chord の単音の伴奏 (スケール外/音数): {}",
+            f.join("、")
+        );
         if outs > 0 {
             per_seed.sort_by_key(|x| std::cmp::Reverse(x.1));
             println!("    トラック別: {tracks:?}");
@@ -388,5 +418,79 @@ fn scale_report() {
         for e in examples.iter().take(60) {
             println!("    {e}");
         }
+    }
+}
+
+/// 主旋律 (lead) のリズム: ユーロビートのシンセリフ・サビと、他のジャンルのドロップ (サビ相当) の音価の分布・
+/// 1 小節の音数・同音連打・最長の音・休符・シンコペーション・発音位置 (`LEAD_SEEDS` 曲、既定 100。
+/// `cargo test --release -- --ignored lead_rhythm_report --nocapture`)
+#[test]
+#[ignore]
+fn lead_rhythm_report() {
+    use super::super::melody::LeadRhythm;
+    let n: u64 = std::env::var("LEAD_SEEDS").map_or(100, |v| v.parse().unwrap());
+    let rows: Vec<(String, LeadRhythm)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .iter()
+            .map(|&g| {
+                sc.spawn(move || {
+                    let (mut riff, mut drop) = (LeadRhythm::default(), LeadRhythm::default());
+                    // 曲全体の同音連続の最長 (melody_quality の上限 4) を超える曲の数
+                    let mut over = 0;
+                    for seed in 1..=n {
+                        let s = generate(g, seed, &Options::default());
+                        over += (analyze(&s).max_same_run > 4) as usize;
+                        riff.add(&s, |x| x.name.starts_with("synth riff"));
+                        drop.add(&s, |x| {
+                            x.kind == SectionKind::Drop && !x.name.starts_with("synth riff")
+                        });
+                    }
+                    let mut v = vec![];
+                    if riff.notes > 0 {
+                        v.push((format!("{g:?} シンセリフ"), riff));
+                    }
+                    let name = if g == Genre::Eurobeat {
+                        "サビ"
+                    } else {
+                        "ドロップ"
+                    };
+                    v.push((format!("{g:?} {name} (同音連続 > 4: {over} 曲)"), drop));
+                    v
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    println!(
+        "| 区間 | 音数/小節 | 16 分 | 8 分 | 付点 8 分 | 4 分 | 付点 4 分以上 | 8 分以下 | 2 拍以上 (うちフレーズ末) | 同音の連続 | 最長 (拍) | 休符 | シンコペーション |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for (name, r) in &rows {
+        println!(
+            "| {name} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.3} ({}/{}) | {:.2} | {} | {:.2} | {:.2} |",
+            r.per_bar(),
+            r.share(0),
+            r.share(1),
+            r.share(2),
+            r.share(3),
+            r.share(4),
+            r.short(),
+            r.long.0 as f64 / r.notes.max(1) as f64,
+            r.long.1,
+            r.long.0,
+            r.same.0 as f64 / r.same.1.max(1) as f64,
+            r.longest,
+            r.rest(),
+            r.synco as f64 / r.notes.max(1) as f64,
+        );
+    }
+    println!("\n発音位置 (小節内の 16 分位置ごとの割合 %)");
+    for (name, r) in &rows {
+        let v: Vec<String> = r
+            .onsets
+            .iter()
+            .map(|&x| format!("{:.0}", x as f64 * 100.0 / r.notes.max(1) as f64))
+            .collect();
+        println!("    {name}: {}", v.join(" "));
     }
 }

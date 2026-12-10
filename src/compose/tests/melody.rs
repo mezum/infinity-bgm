@@ -302,8 +302,10 @@ fn melody_tones_are_explained() {
 /// スケール外の音は、明確に dim / sus のコードが鳴っている間のその構成音だけ (docs/melody.md 6.6。改善前は
 /// 曲の 5〜9 割に、短調の V の導音・セカンダリードミナント・借用和音・転調の準備の構成音として出ていた)。
 /// 転調の直前の小節は、新しいキーのスケールで書いた転調先へのアウフタクトも許す。
+/// 旋律のように聞こえる単音の伴奏 (`follow: chord` / `chord_scale` のアルペジオ・ピチカートの単音) も同じ
+/// (docs/melody.md 6.8。改善前は 100 シードでトランス 2006・EDM 1844・ユーロビート 979・チップチューン 2304 音)。
 /// また、彩りの和音 (dim / sus 以外の非ダイアトニック) の上で、強拍か 1 拍以上の音が構成音と半音でぶつからない
-/// (Pulse2 は主旋律の 3 度下・遅れのコピーなので除く)。おまかせ 20 シードと、明るさの各段階 4 シード
+/// (Pulse2 を含む。改善前は Pulse2 だけ 100 シードで 339 音)。おまかせ 20 シードと、明るさの各段階 4 シード
 #[test]
 fn melody_stays_in_scale() {
     let mut bad = vec![];
@@ -319,7 +321,8 @@ fn melody_stays_in_scale() {
                 ..Options::default()
             };
             let s = generate(g, seed, &opts);
-            let (outs, _, _) = stats::scale_outs(&s, stats::LINE_TRACKS);
+            let (mut outs, _, _) = stats::scale_outs(&s, stats::LINE_TRACKS);
+            outs.extend(stats::chord_mono_outs(&s, &stats::chord_follow_tracks(&s)).0);
             for o in outs {
                 if !(matches!(o.kind, stats::OutKind::Dim | stats::OutKind::Sus) && o.chord_tone) {
                     bad.push(format!(
@@ -329,11 +332,9 @@ fn melody_stays_in_scale() {
                 }
             }
             for (t, beat, midi, dur) in stats::chromatic_rubs(&s) {
-                if t != "pulse2" {
-                    bad.push(format!(
-                        "{g:?} {mood:?} {seed}: {t} 拍 {beat} の {midi} ({dur} 拍) が彩りの和音と半音でぶつかる"
-                    ));
-                }
+                bad.push(format!(
+                    "{g:?} {mood:?} {seed}: {t} 拍 {beat} の {midi} ({dur} 拍) が彩りの和音と半音でぶつかる"
+                ));
             }
         }
     }
@@ -561,6 +562,138 @@ fn bass_pattern_distribution() {
                     GENRES[i], GENRES[j]
                 ));
             }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 主旋律 (lead) のリズムの指標。選んだセクションの音を合計する (`lead_rhythm_report` と
+/// `eurobeat_chorus_chops` で使う)
+#[derive(Default, Debug, Clone)]
+pub(super) struct LeadRhythm {
+    pub(super) notes: usize,
+    pub(super) bars: u32,
+    /// 音価の数 [16 分, 8 分, 付点 8 分, 4 分, 付点 4 分以上] (音の長さそのもの。後ろの休符は含めない)
+    pub(super) durs: [usize; 5],
+    /// 2 拍以上伸ばす音の数と、そのうちフレーズ末 (4 小節単位の最後の小節で始まる音) の数
+    pub(super) long: (usize, usize),
+    /// 隣どうしが同じ高さの音の対の数 / 対の数
+    pub(super) same: (usize, usize),
+    /// 最長の音 (拍)
+    pub(super) longest: f64,
+    /// 音の鳴っている拍の合計 (次の音の頭で切る)
+    pub(super) sounding: f64,
+    /// 拍の裏で始まり次の拍頭をまたぐ音 (シンコペーション) の数
+    pub(super) synco: usize,
+    /// 小節内の 16 分位置ごとの発音数
+    pub(super) onsets: [usize; 16],
+}
+
+impl LeadRhythm {
+    pub(super) fn add(
+        &mut self,
+        s: &crate::score::Score,
+        pick: impl Fn(&crate::score::Section) -> bool,
+    ) {
+        let ev = stats::expand(s, "lead");
+        for sec in s.sections.iter().filter(|x| pick(x)) {
+            let (a, b) = (
+                (sec.at - 1) as f64 * 4.0,
+                (sec.at + sec.bars - 1) as f64 * 4.0,
+            );
+            let v: Vec<&stats::Ev> = ev
+                .iter()
+                .filter(|e| e.beat >= a - 1e-9 && e.beat < b)
+                .collect();
+            self.bars += sec.bars;
+            for (i, e) in v.iter().enumerate() {
+                self.notes += 1;
+                let d = (e.dur * 4.0).round() as i32;
+                self.durs[match d {
+                    ..=1 => 0,
+                    2 => 1,
+                    3 => 2,
+                    4 => 3,
+                    _ => 4,
+                }] += 1;
+                if d >= 8 {
+                    self.long.0 += 1;
+                    self.long.1 += (((e.beat - a) / 4.0).floor() as i32 % 4 == 3) as usize;
+                }
+                self.longest = self.longest.max(e.dur);
+                let next = v.get(i + 1).map_or(b, |x| x.beat);
+                self.sounding += e.dur.min(next - e.beat).max(0.0);
+                let pos = ((e.beat - a) * 4.0).round() as i32;
+                self.onsets[pos.rem_euclid(16) as usize] += 1;
+                if pos % 4 != 0 && e.beat + e.dur > e.beat.floor() + 1.0 + 1e-9 {
+                    self.synco += 1;
+                }
+                if let Some(x) = v.get(i + 1) {
+                    self.same.1 += 1;
+                    self.same.0 += (x.midi == e.midi) as usize;
+                }
+            }
+        }
+    }
+    pub(super) fn share(&self, k: usize) -> f64 {
+        self.durs[k] as f64 / self.notes.max(1) as f64
+    }
+    /// 8 分以下の音の割合
+    pub(super) fn short(&self) -> f64 {
+        self.share(0) + self.share(1)
+    }
+    pub(super) fn per_bar(&self) -> f64 {
+        self.notes as f64 / self.bars.max(1) as f64
+    }
+    pub(super) fn rest(&self) -> f64 {
+        1.0 - self.sounding / (self.bars as f64 * 4.0).max(1.0)
+    }
+}
+
+/// ユーロビートのサビ (`sabi`) のセクション
+pub(super) fn is_sabi(x: &crate::score::Section) -> bool {
+    x.name.starts_with("sabi")
+}
+
+/// ユーロビートのサビの主旋律はリフのように刻む (docs/melody.md 6.7): 8 分以下の音が 8 割以上、1 小節に 6 音以上、
+/// 2 拍以上伸ばす音はフレーズ末 (4 小節単位の最後の小節) だけ。B メロ (vox) はサビより音数が少ない (対比を残す)。
+/// 改善前は 8 分以下 51%・1 小節 5.0 音・2 拍以上の音の 54% がフレーズ末以外
+#[test]
+fn eurobeat_chorus_chops() {
+    let mut bad = vec![];
+    for seed in SEEDS.iter().copied().chain(100..120) {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let mut r = LeadRhythm::default();
+        r.add(&s, is_sabi);
+        let id = format!("seed {seed}");
+        if r.short() < 0.8 {
+            bad.push(format!("{id}: 8 分以下の音 {:.2}", r.short()));
+        }
+        if r.per_bar() < 6.0 {
+            bad.push(format!("{id}: 1 小節 {:.1} 音", r.per_bar()));
+        }
+        if r.long.0 != r.long.1 {
+            bad.push(format!(
+                "{id}: 2 拍以上の音 {} のうちフレーズ末以外 {}",
+                r.long.0,
+                r.long.0 - r.long.1
+            ));
+        }
+        let vox = stats::expand(&s, "vox");
+        let bmelo: f64 = s
+            .sections
+            .iter()
+            .filter(|x| x.name.starts_with("B melo"))
+            .map(|x| {
+                let (a, b) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+                vox.iter().filter(|e| e.beat >= a && e.beat < b).count() as f64 / x.bars as f64
+            })
+            .fold(0.0, f64::max);
+        if bmelo >= r.per_bar() {
+            bad.push(format!(
+                "{id}: B メロ {bmelo:.1} 音/小節がサビ {:.1} 以上",
+                r.per_bar()
+            ));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

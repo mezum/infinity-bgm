@@ -119,6 +119,9 @@ pub(crate) struct Style {
     pub cells: &'static [&'static str],
     /// モチーフ最後の小節用 (長音で息継ぎする型)
     pub tails: &'static [&'static str],
+    /// フレーズ末 (問い・答えの終止の単位) を末尾変化で作り直すときの最後の小節の型。空なら `tails`。
+    /// `tails` を短い音で終わる型にして、長く伸ばすのはフレーズ末だけにするジャンル (ユーロビートのサビ) 用
+    pub ends: &'static [&'static str],
     /// 1 小節の音数の範囲
     pub notes: (usize, usize),
     /// 強拍 (小節内の 16 分位置)。ここに来る音はコードトーンにする
@@ -185,6 +188,7 @@ pub(crate) static TRANCE: Style = Style {
         "x-x-x-x-x-------",
         "x--x--x-x-------",
     ],
+    ends: &[],
     notes: (4, 9),
     strong: &[0, 8],
     max_leap: 5,
@@ -223,6 +227,7 @@ pub(crate) static HOUSE: Style = Style {
         "x--x---x--x-x---",
     ],
     tails: &["x--x--x---------", "x--x--x-x-------", "--x--x--x-------"],
+    ends: &[],
     notes: (3, 7),
     strong: &[0, 8],
     max_leap: 5,
@@ -260,6 +265,7 @@ pub(crate) static EDM: Style = Style {
         "x--x--x-x-x-x---",
     ],
     tails: &["x--x--x-x-------"],
+    ends: &[],
     notes: (3, 6),
     strong: &[0, 8],
     max_leap: 7,
@@ -300,6 +306,7 @@ pub(crate) static EURO_RIFF: Style = Style {
         "x-xxx.xxxxx.xxx.",
     ],
     tails: &["xxxx.xx.xxx.x---", "xx.xxx.xxxx.x---"],
+    ends: &[],
     notes: (10, 16),
     strong: &[0, 4, 8, 12],
     max_leap: 7,
@@ -328,37 +335,46 @@ pub(crate) static EURO_RIFF: Style = Style {
     p_oct: 0.3,
 };
 
+/// サビ (歌メロ相当)。シンセリードがユニゾンで重なる前提で、リフのように 8 分と 16 分で刻む (docs/melody.md 6.7):
+/// 8 分の連打に 16 分の対と 3+3+2 の食いを混ぜる。モチーフ内の区切りは 1 拍前後の音と短い休符で息継ぎし、
+/// 2 拍以上伸ばすのはフレーズ末 (4・8 小節目の終止) だけ (`ends`)
 pub(crate) static EURO_SABI: Style = Style {
     cells: &[
-        "x--x--x-x---x---",
-        "x-x-x---x-x-x---",
-        "x---x-x-x---x-x-",
-        "x-x---x-x-x-x---",
-        "x--x--x-x---x-x-",
+        "x-xx-xx-x-x-x-x-",
+        "x-x-x-x-x-xx-x-.",
+        "x-x-x-x---x-x-x-",
+        "x-x---x-x-x-x-x-",
+        "x-x-x-x-x-xx-xx-",
+        "xx-xx-x-x-x-x-x-",
     ],
-    tails: &["x---x---x-------", "x--x--x-x-------", "x-x-x-x-x-------"],
-    notes: (3, 7),
+    tails: &["x-xx-xx-x-x-x---", "x-x-x-xx-x-x-x-.", "x-x-x-xx-----..."],
+    ends: &["x-xx-xx-x-------", "x-x-xx-x--------", "x-x-x-x-x-------"],
+    notes: (7, 11),
     strong: &[0, 4, 8, 12],
     max_leap: 5,
     lo: -3,
     hi: 6,
     p_app: 0.2,
     p_skip: 0.25,
-    p_repeat: 0.0,
+    // 同音の連打 (刻み) を語法として使う。仕上げ (tidy) でコードトーンへ寄せた音が続くことがあるので、
+    // 生成時の連続は 2 音まで (曲全体の同音連続の上限 4 を守る)
+    p_repeat: 0.3,
     max_run: 2,
-    mutate: 0.35,
+    mutate: 0.2,
     bars: 2,
     pickup: 0.85,
     pickup_unit: 2,
-    pickup_lens: &[(4, 0.3), (6, 0.35), (8, 0.2), (12, 0.15)],
+    // サビ頭の 1〜2 拍前から 8 分 2〜4 音で入る (docs/genres.md 4.6)。3 拍の長い弱起は、転調の前で新しいキーの
+    // 構成音へ寄せたときに同じ高さの連打が 5 音以上になるので使わない
+    pickup_lens: &[(4, 0.35), (6, 0.4), (8, 0.25)],
     pickup_mid: 0.5,
     contours: &[Contour::Arch],
     climax: (0.7, 0.9),
     forms: &[&[Same, Tail, Same, Tail], &[Same, Seq, Same, Tail]],
     figures: &[
-        (Figure::Line, 0.4),
-        (Figure::Arp, 0.3),
-        (Figure::Repeat, 0.3),
+        (Figure::Repeat, 0.4),
+        (Figure::Line, 0.35),
+        (Figure::Arp, 0.25),
     ],
     p_oct: 0.15,
 };
@@ -366,6 +382,7 @@ pub(crate) static EURO_SABI: Style = Style {
 pub(crate) static EURO_A: Style = Style {
     cells: &["x-x-x-x-x-x-x---", "x-x-x-x-x---x-x-", "--x-x-x-x-x-x---"],
     tails: &["x-x-x-x-x-------", "--x-x-x-x-------"],
+    ends: &[],
     notes: (4, 7),
     strong: &[0, 4, 8, 12],
     max_leap: 3,
@@ -391,6 +408,7 @@ pub(crate) static EURO_A: Style = Style {
 pub(crate) static EURO_B: Style = Style {
     cells: &["x-x-x---x-x-x---", "x-x-x-x-x---x---", "x--x--x-x-x-x---"],
     tails: &["x-x-x-x-x-------", "x--x--x-x-------"],
+    ends: &[],
     notes: (3, 7),
     strong: &[0, 4, 8, 12],
     max_leap: 4,
@@ -428,6 +446,7 @@ pub(crate) static CHIP: Style = Style {
         "x--x--x-x-x-x-x-",
     ],
     tails: &["x--x--x-x-------", "x-xxx-x-x-------"],
+    ends: &[],
     notes: (5, 11),
     strong: &[0, 4, 8, 12],
     max_leap: 6,
@@ -1187,7 +1206,12 @@ fn tail_change(
         .collect();
     let mut tail = vec![];
     for _ in 0..4 {
-        let cell = rng.pick(st.tails);
+        let pool = if cad.is_some() && !st.ends.is_empty() {
+            st.ends
+        } else {
+            st.tails
+        };
+        let cell = rng.pick(pool);
         tail = parse_cell(cell, t + split - split % BAR, split % BAR);
         if rng.chance(st.mutate) {
             mutate(rng, &mut tail);

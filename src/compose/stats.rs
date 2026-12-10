@@ -2,7 +2,7 @@
 //! 生成器の内部状態ではなく最終的な Score から計算するので、手で編集した譜面にも使える。
 
 use crate::score::{
-    Pitch, ResolvedChord, Scale, Score, SectionKind, Token, Transform, degree_to_midi,
+    Follow, Pitch, ResolvedChord, Scale, Score, SectionKind, Token, Transform, degree_to_midi,
 };
 use std::collections::BTreeMap;
 use std::fmt;
@@ -203,7 +203,7 @@ impl Ctx {
 /// トラックのノートを展開する (タイで繋がった同じ高さの音は 1 音にまとめる)
 /// ハモリは除く ([`is_harm`]。主旋律の指標は和音のトップノート = 主旋律で数える)
 pub(crate) fn expand(s: &Score, track: &str) -> Vec<Ev> {
-    expand_sel(s, track, false)
+    expand_sel(s, track, false, false)
 }
 
 /// ハモリ (主旋律の盛り上がる数音に重ねた下の音) の clip の名前の接頭辞。リードのトラックに主旋律と重ねて
@@ -216,16 +216,25 @@ pub fn is_harm(clip: &str) -> bool {
 
 /// トラックのハモリの clip の音だけを展開する
 pub(crate) fn expand_harm(s: &Score, track: &str) -> Vec<Ev> {
-    expand_sel(s, track, true)
+    expand_sel(s, track, true, false)
 }
 
-fn expand_sel(s: &Score, track: &str, harm: bool) -> Vec<Ev> {
+/// トラックの `follow: chord` の配置のうち、単音で鳴らす音だけを展開する (和音のトークンは飛ばす)。
+/// コードの構成音を分散して鳴らす伴奏 (アルペジオなど) のスケール外の音を数える用
+pub(crate) fn expand_chord_mono(s: &Score, track: &str) -> Vec<Ev> {
+    expand_sel(s, track, false, true)
+}
+
+fn expand_sel(s: &Score, track: &str, harm: bool, chord_mono: bool) -> Vec<Ev> {
     let cx = Ctx::new(s);
     let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
         return vec![];
     };
     let mut out: Vec<Ev> = vec![];
-    for p in t.clips.iter().filter(|p| is_harm(&p.clip) == harm) {
+    for p in t.clips.iter().filter(|p| {
+        is_harm(&p.clip) == harm
+            && (!chord_mono || matches!(p.follow, Follow::Chord | Follow::ChordScale))
+    }) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
         let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
@@ -241,6 +250,10 @@ fn expand_sel(s: &Score, track: &str, harm: bool) -> Vec<Ev> {
                 match tok {
                     Token::Bar => {}
                     Token::Rest { dur } => {
+                        b += dur;
+                        tied = false;
+                    }
+                    Token::Note { pitches, dur, .. } if chord_mono && pitches.len() > 1 => {
                         b += dur;
                         tied = false;
                     }
@@ -931,8 +944,8 @@ pub enum OutKind {
 
 /// メロディのスケール外の 1 音
 #[derive(Debug, Clone, Copy)]
-pub struct OutNote {
-    pub track: &'static str,
+pub struct OutNote<'a> {
+    pub track: &'a str,
     pub beat: f64,
     pub midi: i32,
     pub kind: OutKind,
@@ -943,7 +956,41 @@ pub struct OutNote {
 /// `tracks` (旋律系は [`LINE_TRACKS`]。`lead` を含めばハモリも) の音のうち、その時点のキーのスケールに無い音を数える。
 /// 戻り値は (スケール外の音, 全音数, 転調の直前の小節で新しいキーのスケールで書いた音の数)。転調の直前の
 /// 1 小節の音は、旧キーか新しいキーのどちらかのスケールにあればスケール内とみなす (転調先へのアウフタクト)
-pub fn scale_outs(s: &Score, tracks: &[&'static str]) -> (Vec<OutNote>, usize, usize) {
+pub fn scale_outs<'a>(s: &Score, tracks: &[&'a str]) -> (Vec<OutNote<'a>>, usize, usize) {
+    let harm = tracks
+        .contains(&"lead")
+        .then(|| ("harm", expand_harm(s, "lead")));
+    let tracks = tracks.iter().map(|&t| (t, expand(s, t))).chain(harm);
+    outs_of(s, tracks)
+}
+
+/// `follow: chord` で置いた配置のあるトラック (コードの構成音を鳴らす伴奏)。旋律系のトラック ([`LINE_TRACKS`])・
+/// ベースは除く (`scale_report` で対象を決める)
+pub fn chord_follow_tracks(s: &Score) -> Vec<&str> {
+    s.tracks
+        .iter()
+        .filter(|t| {
+            !LINE_TRACKS.contains(&t.name.as_str()) && !["bass", "sub"].contains(&t.name.as_str())
+        })
+        .filter(|t| {
+            t.clips.iter().any(|p| {
+                p.param.is_none() && matches!(p.follow, Follow::Chord | Follow::ChordScale)
+            })
+        })
+        .map(|t| t.name.as_str())
+        .collect()
+}
+
+/// 伴奏の `follow: chord` の単音 ([`expand_chord_mono`]) のうち、その時点のキーのスケールに無い音
+/// ([`scale_outs`] と同じ数え方)
+pub fn chord_mono_outs<'a>(s: &Score, tracks: &[&'a str]) -> (Vec<OutNote<'a>>, usize, usize) {
+    outs_of(s, tracks.iter().map(|&t| (t, expand_chord_mono(s, t))))
+}
+
+fn outs_of<'a>(
+    s: &Score,
+    tracks: impl Iterator<Item = (&'a str, Vec<Ev>)>,
+) -> (Vec<OutNote<'a>>, usize, usize) {
     let cx = Ctx::new(s);
     let in_key = |t: f64, pc: i32| {
         let (tonic, sc) = cx.key(t);
@@ -951,10 +998,6 @@ pub fn scale_outs(s: &Score, tracks: &[&'static str]) -> (Vec<OutNote>, usize, u
     };
     let mods: Vec<f64> = cx.keys.iter().skip(1).map(|k| k.0).collect();
     let (mut out, mut total, mut next_key) = (vec![], 0, 0);
-    let harm = tracks
-        .contains(&"lead")
-        .then(|| ("harm", expand_harm(s, "lead")));
-    let tracks = tracks.iter().map(|&t| (t, expand(s, t))).chain(harm);
     for (track, ev) in tracks {
         for e in ev {
             total += 1;
