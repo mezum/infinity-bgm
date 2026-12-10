@@ -848,6 +848,89 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 - **lead2 が全曲 fm_bell**: 曲ごとの幅が無いが、ハウスらしさへの影響は小さいので後回し
 - **909 のキット (kit house) の値の調整**: 手書きの譜面 (`examples/sunset_drive.yaml`・`genre_sounds.yaml`) が使うので変えず、トラックの上書きで調整した
 
+### トランス
+
+#### 現状 (分岐元 c375e44、25 曲)
+
+| トラック | 音源 (曲数 / 25) | 主なパラメータ | チェーン | 音量 / パン |
+|---|---|---|---|---|
+| kick | kick / kit trance、tune 0 / −1 / −2 | 終点 44 Hz、掃引 ×5 を時定数 35 ms、減衰 0.2 秒、クリック 0.5、歪み 1.6 | eq (low +2 @ 80, mid −3 @ 350, hp 30) | 0.5 / 0 |
+| clap | clap / kit trance | バンドパス 1 kHz、前打ち 33 ms、尾 0.16 秒 | eq (hp 200) → room (0.2) | 0.32 / 0 |
+| snare (ビルドのロール) | snare / kit trance | 胴 190 Hz、ノイズ 0.12 秒 | filter (hp、ビルドで開く) → room | 0.26 |
+| hat / ohat | kit trance、tone 0.7 / decay 0.5 | ハイパス約 10 kHz。ヴァース 8 分、ドロップ 16 分、オープンは 8 分の裏 | eq (hp 500 / 400, high −2) | 0.16 / 0.17 |
+| perc | タム (ボンゴ / コンガ風、+12 / +7 半音) | 16 分の 3 発 (`perc_trance`) | eq → notepan → delay | 0.16 |
+| bass | TranceRollingBass 24、Acid 1 (+ sub 40 %) | saw + sub 0.45、LP 360 Hz・env +2.2 oct / 90 ms、A 2 ms・D 0.14・S 0.4。パターンはローリング / 裏打ち / 16 分のギャロップ | drive → eq → comp (kick、GR 10〜12 dB) | 0.27 / 0 |
+| chords (ドロップの 16 分ゲート `gate`) | **GatePad (素の Pad) 16**、TranceGate 9 | GatePad: saw × 5 (±0.12)・LP 3 kHz。TranceGate: saw × 5 (±0.15)・LP 3.8 kHz。どちらも R 30〜50 ms | eq (hp 250) → 揺れ物 0.6 → comp (6 dB) → width 1.5 | 0.1 / 0.13 |
+| arp | TrancePluck 16、FmBell 9 | プラック: saw × 3 + 1 oct 上の矩形波、LP 700 Hz・reso 0.4・env +3.5 oct、A 1 ms・D 0.15 | eq → notepan → comp → delay (0.75 / 0.5 拍、帰還 0.4) | 0.12 |
+| lead | Supersaw 16、TranceLead 9 | saw × 7 (±0.2〜0.22 半音、配分は等間隔)、LP 4.5〜4.8 kHz | presence → 揺れ物 → comp → delay (0.75 拍が半分) → hall (0.78〜0.92、mix 0.2) | 0.19〜0.2 / 0 |
+| lead2 / keys / vox | TrancePluck / FmEpiano・SoftPiano / StringPad・StringLegato | | | |
+| pad / pad2 | Pad・SweepPad / air・glass・choir・strings (75 %) | | hall → duck (0.6) → width | 0.14 / 0.08 |
+
+単体 (25 曲の平均): キックは頭 213 Hz → 20 ms で 164 → 120 ms で 49 Hz、−20 dB まで 339 ms。ハットの重心 11.5 kHz。
+コードのゲートの深さ (16 分のゲートで鳴るマスと休むマスの RMS の差) は 11.2〜14.4 dB。スウィングは全トラック 50 %。
+曲全体 (5 曲) は RMS −15.5〜−14.3 dBFS、モノラル化の最悪 −1.02 dB。
+
+#### 調査 (出典)
+
+| 観点 | 内容 | 出典 |
+|---|---|---|
+| テンポ・形 | uplifting は 135〜142 BPM、短調が主。ビルドはスネアロール (4 分 → 16 分)・ライザー・フィルタ、ドロップ前に 1 拍の無音 | [musicproductionwiki](https://musicproductionwiki.com/articles/how-to-make-trance)、[EDMProd: build-ups](https://www.edmprod.com/ultimate-guide-build-ups/) |
+| Super Saw | JP-8000 は saw 7 本。解析 (Szabo 2010 の書き起こし) では側のボイスのずれが中心からの順に ±0.0195 / 0.063 / 0.110 (× デチューン量) で、内側が中央に寄る (等間隔の 1/3・2/3・1 に対して 0.18・0.57・1)。位相はランダム | [Wikipedia: JP-8000](https://en.wikipedia.org/wiki/Roland_JP-8000)、[Szabo の係数の書き起こし (gist)](https://gist.github.com/audionerd/fe50790b7601cba65ddd855caffb05ad) [書き起こし、原典は未確認] |
+| | Sylenth: 8 ボイス・デチューンは半分弱、+1 oct を重ねる。リードは帯域ごとに 3〜5 層 (それぞれハイパス) | [Attack: Sylenth supersaw](https://www.attackmagazine.com/technique/synth-secrets/sylenth-supersaw)、[musicproductionwiki](https://musicproductionwiki.com/articles/how-to-make-trance) |
+| トランスゲート | 持続するパッド / supersaw をゲートで刻む (Wikipedia の例は JP-8000 の supersaw)。16 ステップのテンポ同期、立ち上がりの滑らかさは調整できる | [Wikipedia: Trance music](https://en.wikipedia.org/wiki/Trance_music)、[FL Studio: Poizone TranceGate](https://www.image-line.com/support/FLHelp/html/plugins/Poizone_TranceGate.htm)、[MusicRadar: gated sequence](https://musicradar.com/how-to/gated-sequence-synth) |
+| プラック | ローパスを短い減衰・低い持続のエンベロープで弾き、ハイパス + リバーブ。付点 8 分のディレイ | [EDMProd: progressive house](https://www.edmprod.com/how-to-make-progressive-house/)、[musicproductionwiki](https://musicproductionwiki.com/articles/how-to-make-trance) |
+| キック | 909 系にわずかな歪み、減衰は短すぎない。胴 50〜100 Hz、クリック 2〜5 kHz、E0〜C1 に合わせる | [MusicRadar: 26 trance tips](https://www.musicradar.com/tuition/tech/26-trance-tips-34006)、[MusicRadar: analogue kick](https://musicradar.com/how-to/make-analogue-style-kick) |
+| ベース | 裏の 16 分 / 2 連の裏 / 16 分のロール。ロールはサイドチェイン必須、次のキックの前に切る。ミッドは 150 Hz から上 | [The Producer School](https://theproducerschool.com/blogs/featured-blogs/5-essential-bass-patterns-that-define-hard-house-and-trance-music)、[MusicRadar: trance bass](https://www.musicradar.com/tuition/tech/how-to-make-a-trance-bass-sound-263010) |
+| 空間 | リード・パッドに長いホール (例: 3.6 秒・wet 40 %)、ディレイの帰還 40 % 前後 | [Attack: festival leads](https://www.attackmagazine.com/technique/synth-secrets/detuned-festival-leads-with-ableton-drift/) |
+
+ゲートの ms (立ち上がり 1〜3 ms・閉じ 10〜30 ms)、プラックの減衰 (アンプ 200〜400 ms・フィルタ 150〜300 ms)、ライドの使い方は一次資料が
+見つからず **推定**。
+
+#### 「らしくない」原因 (優先度順)
+
+1. **コードのゲートが柔らかいパッド**: 25 曲中 16 曲が素の Pad (saw × 5・±0.12・LP 3 kHz) のゲートで、トランスの定番の「supersaw を刻む」音になっていない。
+   ゲートの深さも 11〜14 dB で、閉じ (リリース 30〜50 ms) と揺れ物 (フランジャーの帰還) が休むマスを埋めて刻みがぼやける
+2. **supersaw のデチューンが等間隔**: リード・ゲートの 7 本が等間隔に散っていて、JP-8000 の「中央に寄った芯 + 外側の広がり」ではない
+3. **プラックのアルペジオが短すぎる**: 減衰 0.15 秒・フィルタ 0.1 秒で −20 dB まで 74 ms の「チッ」。トランスのプラックの余韻 (ディレイで飛ぶ粒) が出ない
+4. キック (213 → 49 Hz、339 ms)・ハット・オープンハットの裏・ロングトーンのホール・付点 8 分のディレイは定番の範囲で、変えない
+
+#### 直した内容 (`src/compose/sound.rs`)
+
+| 項目 | 変更 |
+|---|---|
+| コードの選択 | GateSaw 3/4・GatePad 1/4 (従来 1/2 ずつ) |
+| GateSaw (TranceGate) | saw × 7・±0.2・`detune_shape` 1.45 (JP-8000 の配分)・LP 5 kHz、閉じ (R) 30 → 12 ms、音量 0.1 → 0.09 (明るくなった分、主役との差を保つ) |
+| GatePad | 閉じ 50 → 12 ms |
+| ゲートの揺れ物 | 0.6 → 0.3 (休むマスを埋めないよう) |
+| リード (Supersaw / TranceLead) | `detune_shape` 1.45 (プリセットは手書きの譜面が使うので作曲の上書きで) |
+| アルペジオのプラック | 減衰 0.15 → 0.25 秒、フィルタの減衰 0.1 → 0.15 秒、R 0.1 → 0.12、音量 0.12 → 0.105 (余韻が伸びた分) |
+
+#### 前後
+
+| 指標 | 修正前 | 修正後 |
+|---|---|---|
+| コードの音源 (25 曲) | Pad 16・TranceGate 9 | Pad 7・TranceGate 18 |
+| ゲートの深さ (15 曲) | 11.2〜14.4 dB | 16.1〜18.5 dB |
+| ゲートの重心 / >8k | 799 Hz / −26 dB | 860 Hz / −23 dB |
+| プラックの −20 dB (フレーズの最後の音の余韻まで) | 74 ms | 552 ms |
+| リードの −20 dB (フレーズ) | 2477 ms | 2126 ms (ずれの小さい内側のボイスが増えてうなりが減った) |
+| 主役 − 伴奏 (balance_report、10 曲) | ドロップ 4.3 (最小 2.8)・ビルド 7.6・ヴァース 8.3 dB | 4.2 (2.5)・7.4・8.2 dB。ドロップで主役に最も近い伴奏は pad −8.0 のまま (chords −10.3 → −10.0) |
+| 曲全体の RMS (20 曲) | −15.8〜−14.0 (平均 −14.97) dBFS | −15.8〜−14.0 (平均 −14.97) |
+| peak (20 曲) | 全曲 −1.0 dBFS | −1.0 (seed 7 だけ −1.2。リミッタに届かない) |
+| モノラル化の最悪 (5 曲) | −1.02 dB | −1.02 dB |
+| ジャンル間の共有 (timbre_report) | 0 | 0 (コードの最小距離 0.81 House-Trance) |
+| 描画 (`bench --priority normal --genre trance --songs 3`、交互に 2 回) | 26.0 / 25.9 秒 | 25.7 / 25.7 秒 |
+
+回帰テスト `trance_sound` (15 曲): supersaw のゲートが 6 割以上・ゲートの深さ 15 dB 以上、キック (頭 150 Hz 以上、120 ms で 40〜56 Hz、−20 dB まで
+280〜500 ms)、リードのユニゾン 7 本以上・ホール 0.78 以上、付点 8 分のディレイが半分以上。
+
+#### 見送った提案
+
+- **ドロップのクラップにスネアを重ねる**: 2・4 拍のクラップ + スネアは定番だが、スネアのトラックはビルドのロールで音量・フィルタをオートメーションしているので、
+  別トラックを足す作曲側の変更になる
+- **ドロップのライド (8 分の裏 / 4 分)**: 出典で確かめられず (推定)。パーカッションの候補に足すのは作曲側の変更
+- **リードの層 (+1 oct・ノイズ)**: 描画負荷が増える。今の TranceLead (−1 oct の saw) で厚みは足りている
+
 ## 主役の聞き取りやすさ (2026-12)
 
 感想: 「各トラックの音量を調整して欲しい。メインとなる音が聞き取りやすくなる様に」と、「euro beat のリフや主旋律の音があまり

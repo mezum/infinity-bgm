@@ -316,7 +316,13 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         House if lead == Lead::Organ => &[Chords::Stab, Chords::Epiano][..],
         House if lead == Lead::Epiano => &[Chords::Stab, Chords::Stab, Chords::Organ],
         House => &[Chords::Stab, Chords::Organ, Chords::Epiano],
-        Trance => &[Chords::GateSaw, Chords::GatePad],
+        // トランスゲートは supersaw を刻むのが定番 (柔らかいパッドのゲートは時々)
+        Trance => &[
+            Chords::GateSaw,
+            Chords::GateSaw,
+            Chords::GateSaw,
+            Chords::GatePad,
+        ],
         Edm => &[Chords::Pluck, Chords::BigroomPluck, Chords::BigroomPluck],
         Eurobeat => &[Chords::Brass],
         Chiptune => &[Chords::Pluck], // 使わない (チップチューンは chip() で別に作る)
@@ -1376,27 +1382,33 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
         // トランスのゲート: 短く刻むので空間系は入れず、幅で広げる
         Chords::GateSaw => (
             synth(Some(Preset::TranceGate), |s| {
-                adsr(s, 0.003, 0.1, 0.8, 0.03);
-                (s.unison, s.detune) = (5, 0.15);
+                // ゲートの閉じ (リリース) は 12 ms で、休むマスを無音近くまで落とす
+                adsr(s, 0.003, 0.1, 0.8, 0.012);
+                // JP-8000 の Super Saw: 7 本、内側のボイスを中央に寄せる (docs/sound_design.md「トランス」)
+                (s.unison, s.detune, s.detune_shape) = (7, 0.2, 1.45);
+                s.filter.cutoff = 5000.0;
             }),
-            0.1,
+            // 明るくした分、主役 (リード) との差を保つよう 1 dB 下げる (balance_report)
+            0.09,
             vec![
                 hp(250.0),
-                sd.motion.fx(0.6),
+                // 揺れ物の残り (フランジャーの帰還) で休むマスを埋めないよう薄く
+                sd.motion.fx(0.3),
                 sidechain(6.0, 4.0, 2.0, 150.0),
                 fx!(Width { amount: 1.5 }),
             ],
         ),
         Chords::GatePad => (
             synth(Some(Preset::Pad), |s| {
-                adsr(s, 0.005, 0.12, 0.6, 0.05);
+                adsr(s, 0.005, 0.12, 0.6, 0.012);
                 s.voices = 8;
                 s.filter.cutoff = 3000.0;
             }),
             0.13,
             vec![
                 hp(250.0),
-                sd.motion.fx(0.6),
+                // 揺れ物の残り (フランジャーの帰還) で休むマスを埋めないよう薄く
+                sd.motion.fx(0.3),
                 sidechain(6.0, 4.0, 2.0, 150.0),
                 fx!(Width { amount: 1.5 }),
             ],
@@ -1456,13 +1468,16 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
 fn arp(b: &mut Builder, g: Genre, sd: &Sound) {
     let (inst, vol, hp) = match sd.arp {
         Arp::Pluck => (
+            // トランスのプラック: 余韻を少し残す (-20 dB まで 70 ms → 約 150 ms。アンプ・フィルタの減衰は教材の 200〜400 /
+            // 150〜300 ms の短い側。16 分で濁らないよう)
             synth(Some(Preset::TrancePluck), |s| {
-                adsr(s, 0.001, 0.15, 0.0, 0.1);
+                adsr(s, 0.001, 0.25, 0.0, 0.12);
                 s.voices = 4;
                 s.filter.cutoff = 1500.0;
-                s.filter.decay = 0.1;
+                s.filter.decay = 0.15;
             }),
-            0.12,
+            // 余韻が伸びた分 1 dB 下げる
+            0.105,
             250.0,
         ),
         Arp::EdmPluck => (
@@ -1562,6 +1577,8 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 adsr(s, 0.005, 0.4, 0.75, 0.3);
                 s.voices = 4;
                 s.filter.cutoff = 4500.0;
+                // JP-8000 のデチューンの配分 (内側のボイスを中央に寄せる。docs/sound_design.md「トランス」)
+                s.detune_shape = 1.45;
                 route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
             }),
             0.2,
@@ -1576,6 +1593,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         Lead::Trance => (
             synth(Some(Preset::TranceLead), |s| {
                 adsr(s, 0.008, 0.5, 0.75, 0.35);
+                s.detune_shape = 1.45;
                 route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
             }),
             0.19,
