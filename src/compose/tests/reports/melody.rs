@@ -133,9 +133,14 @@ fn nct_report() {
     if let Ok(v) = std::env::var("NCT_DEBUG") {
         let (g, seed) = v.split_once(',').unwrap();
         let (g, seed): (Genre, u64) = (g.parse().unwrap(), seed.parse().unwrap());
-        let s = generate(g, seed, &Options::default());
+        // NCT_MOOD=-2 などで明るさの設定 (--mood) を指定する
+        let opts = Options {
+            mood: std::env::var("NCT_MOOD").ok().map(|v| v.parse().unwrap()),
+            ..Options::default()
+        };
+        let s = generate(g, seed, &opts);
         // 生成時の役割 (骨格音・経過音・倚音・アウフタクト) を引けるように作り直す
-        let p = plan_for(g, seed, &Options::default());
+        let p = plan_for(g, seed, &opts);
         let h = Harm::new(p.scale, &p.chords);
         let mel = compose_melody(&p, &h, &mut Rng::new(mixed_seed(g, seed), "melody"));
         for &name in MELODY_TRACKS {
@@ -265,5 +270,123 @@ fn harmony_notes_report() {
             down as f64 / places.max(1) as f64,
             dist.join(", ")
         );
+    }
+}
+
+/// メロディのスケール外の音 (docs/melody.md 6.6): 5 ジャンル × `SCALE_SEEDS` (既定 100) シードで、旋律系のトラック
+/// ([`stats::LINE_TRACKS`] とハモリ) のスケール外の音を、そのときのコードの種類で分類する。伴奏のアルペジオ
+/// (follow: chord のトラック) のスケール外の音と、そのうち C5 以上の音の数も出す。`SCALE_GENRE=edm` で、
+/// そのジャンルの例を表示する (`cargo test --release -- --ignored scale_report --nocapture`)
+#[test]
+#[ignore]
+fn scale_report() {
+    use stats::OutKind as K;
+    use std::collections::BTreeMap;
+    const ARPS: &[&str] = &["arp", "pizz", "gtr", "gtr2", "orch"];
+    let n: u64 = std::env::var("SCALE_SEEDS").map_or(100, |v| v.parse().unwrap());
+    let show = std::env::var("SCALE_GENRE").ok();
+    let names = [
+        "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
+    ];
+    let name = |m: i32| {
+        format!(
+            "{}{}",
+            names[m.rem_euclid(12) as usize],
+            m.div_euclid(12) - 1
+        )
+    };
+    println!(
+        "| genre | 音数 | スケール外 | 曲数 | dim | sus | 転調の準備・予兆 | 短調の V | セカンダリー | 借用 | ダイアトニック上の半音 | うちコードトーン | 転調先のキーの弱起 | 伴奏アルペジオのスケール外 (C5 以上) | 彩りの和音の上の強拍・長い音の半音の衝突 (うち pulse2) |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        let (mut total, mut next, mut songs, mut ct) = (0, 0, 0, 0);
+        let mut by: BTreeMap<K, usize> = BTreeMap::new();
+        let mut tracks: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut per_seed: Vec<(u64, usize)> = vec![];
+        let (mut arp, mut arp_hi, mut rubs, mut rubs_p2) = (0, 0, 0, 0);
+        let mut examples = vec![];
+        let shown = show
+            .as_deref()
+            .is_some_and(|x| format!("{g:?}").eq_ignore_ascii_case(x));
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            let (outs, t, nk) = stats::scale_outs(&s, stats::LINE_TRACKS);
+            total += t;
+            next += nk;
+            songs += !outs.is_empty() as usize;
+            if !outs.is_empty() {
+                per_seed.push((seed, outs.len()));
+            }
+            for o in &outs {
+                *by.entry(o.kind).or_default() += 1;
+                *tracks.entry(o.track).or_default() += 1;
+                ct += o.chord_tone as usize;
+                if !shown {
+                    continue;
+                }
+                let bar = (o.beat / 4.0).floor() as u32 + 1;
+                let chord = s
+                    .chords
+                    .iter()
+                    .find(|c| (c.at..c.at + c.prog.0.len() as u32).contains(&bar))
+                    .map(|c| {
+                        c.prog.0[(bar - c.at) as usize]
+                            .iter()
+                            .map(|x| x.to_string())
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .unwrap_or_default();
+                let key = s.key.iter().rfind(|k| k.at.bar <= bar).unwrap();
+                examples.push(format!(
+                    "seed {seed} 小節 {bar} 拍 {:.2} {} {} (キー {} {:?}、コード {chord}): {:?}{}",
+                    o.beat % 4.0 + 1.0,
+                    o.track,
+                    name(o.midi),
+                    key.root.name,
+                    key.scale,
+                    o.kind,
+                    if o.chord_tone { " 構成音" } else { "" }
+                ));
+            }
+            let rs = stats::chromatic_rubs(&s);
+            rubs += rs.len();
+            rubs_p2 += rs.iter().filter(|r| r.0 == "pulse2").count();
+            if shown {
+                for (t, beat, midi, dur) in rs {
+                    examples.push(format!(
+                        "seed {seed} 小節 {} 拍 {:.2} {t} {} ({dur} 拍): 半音の衝突",
+                        (beat / 4.0).floor() + 1.0,
+                        beat % 4.0 + 1.0,
+                        name(midi)
+                    ));
+                }
+            }
+            let (ao, _, _) = stats::scale_outs(&s, ARPS);
+            arp += ao.len();
+            arp_hi += ao.iter().filter(|o| o.midi >= 72).count();
+        }
+        let k = |x: K| by.get(&x).copied().unwrap_or(0);
+        let outs: usize = by.values().sum();
+        println!(
+            "| {g:?} | {total} | {outs} ({:.2}%) | {songs}/{n} | {} | {} | {} | {} | {} | {} | {} | {ct} | {next} | {arp} ({arp_hi}) | {rubs} ({rubs_p2}) |",
+            outs as f64 * 100.0 / total.max(1) as f64,
+            k(K::Dim),
+            k(K::Sus),
+            k(K::Modulation),
+            k(K::MajorV),
+            k(K::Secondary),
+            k(K::Borrowed),
+            k(K::Diatonic),
+        );
+        if outs > 0 {
+            per_seed.sort_by_key(|x| std::cmp::Reverse(x.1));
+            println!("    トラック別: {tracks:?}");
+            println!("    多いシード: {:?}", &per_seed[..per_seed.len().min(10)]);
+        }
+        for e in examples.iter().take(60) {
+            println!("    {e}");
+        }
     }
 }

@@ -1299,21 +1299,26 @@ fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32,
     let Some(&top) = cands.iter().max_by_key(|&&i| (line[i].step, rng.below(4))) else {
         return;
     };
-    let others = line
-        .iter()
-        .enumerate()
-        .filter(|&(i, _)| i != top)
-        .map(|(_, n)| n.step)
-        .max()
-        .unwrap_or(i32::MIN);
-    if line[top].step > others {
+    let others = |top: usize| {
+        line.iter()
+            .enumerate()
+            .filter(|&(i, _)| i != top)
+            .map(|(_, n)| n.step)
+            .max()
+            .unwrap_or(i32::MIN)
+    };
+    if line[top].step > others(top) {
         return;
     }
-    let t = line[top].start;
-    if let Some(c) = (others + 1..=st.hi + 1).find(|&c| h.is_ct(t, c)) {
-        line[top].step = c;
-        line[top].acc = h.alt(t, c);
-    } else {
+    // 上に置けるコードトーンがある候補 (最も高い候補から順に)。メロディはスケールの音だけなので、
+    // 短調の V の上などでは最も高い候補の上にコードトーンが無いことがある
+    let raise = |i: usize| {
+        let t = line[i].start;
+        (others(i) + 1..=st.hi + 1).find(|&c| h.is_ct(t, c))
+    };
+    let mut order = cands.clone();
+    order.sort_by_key(|&i| (i != top, -line[i].step));
+    let Some((top, c)) = order.into_iter().find_map(|i| raise(i).map(|c| (i, c))) else {
         // 上に置けないときは、他の最高音を下げる
         let m = line[top].step;
         for i in 0..line.len() {
@@ -1327,7 +1332,9 @@ fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32,
             }
         }
         return;
-    }
+    };
+    line[top].step = c;
+    line[top].acc = h.alt(line[top].start, c);
     // 頂点の直前の弱拍は下から順次で近づける (その前の音から跳躍になるなら近づけない)
     let c = line[top].step;
     let mut k = top;
@@ -2003,6 +2010,48 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
             moved += 1;
         }
         i += 1;
+    }
+    // メロディはスケールの音だけ (docs/melody.md 6.6)。スケールの音を 1 つも含まないコード (遠い転調の準備:
+    // Eb マイナーの C メジャーなど) の上では休ませ、前から伸ばしている音はそのコードの頭で切る。転調への
+    // アウフタクトは新しいキーで書き直す (emit_melody) ので残す
+    let foreign = |t: i32| h.color(t) && (0..7).all(|s| !h.is_ct(t, s));
+    line.retain(|n| n.role == Role::Pickup || !foreign(n.start));
+    for n in line.iter_mut() {
+        if let Some(t) = (n.start + 1..n.end()).find(|&t| foreign(t)) {
+            n.len = t - n.start;
+        }
+    }
+    // スケール外の構成音を持つコード (dim / sus 以外) の上では、強拍や長い音がスケール外の構成音と半音でぶつかり
+    // うる (C メジャーの bVI = Ab の上の G・A など)。近くのコードトーンへ、無ければぶつからないスケールの音へ動かし、
+    // それも無ければ休ませる
+    let mut i = 0;
+    while i < line.len() {
+        let e = line[i];
+        if !h.color(e.start)
+            || (e.start % 8 != 0 && e.len < 4)
+            || h.is_ct(e.start, e.step)
+            || !h.rubs(e.start, e.step)
+        {
+            i += 1;
+            continue;
+        }
+        let near = [-1, 1, -2, 2].map(|d| e.step + d);
+        let to = (near.iter().find(|&&s| h.is_ct(e.start, s)))
+            .or_else(|| near.iter().find(|&&s| !h.rubs(e.start, s)));
+        moved += 1;
+        match to {
+            Some(&s) => {
+                line[i].step = s;
+                line[i].acc = h.alt(e.start, s);
+                if e.role != Role::Pickup && h.is_ct(e.start, s) {
+                    line[i].role = Role::Chord;
+                }
+                i += 1;
+            }
+            None => {
+                line.remove(i);
+            }
+        }
     }
     moved
 }

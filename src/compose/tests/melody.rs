@@ -291,6 +291,48 @@ fn melody_tones_are_explained() {
     }
 }
 
+/// メロディ (主旋律・重ね・エコー・Pulse2 のハーモニー・ハモリ) はその時点のキーのスケールの音だけで作る。
+/// スケール外の音は、明確に dim / sus のコードが鳴っている間のその構成音だけ (docs/melody.md 6.6。改善前は
+/// 曲の 5〜9 割に、短調の V の導音・セカンダリードミナント・借用和音・転調の準備の構成音として出ていた)。
+/// 転調の直前の小節は、新しいキーのスケールで書いた転調先へのアウフタクトも許す。
+/// また、彩りの和音 (dim / sus 以外の非ダイアトニック) の上で、強拍か 1 拍以上の音が構成音と半音でぶつからない
+/// (Pulse2 は主旋律の 3 度下・遅れのコピーなので除く)。おまかせ 20 シードと、明るさの各段階 4 シード
+#[test]
+fn melody_stays_in_scale() {
+    let mut bad = vec![];
+    for g in GENRES {
+        let songs = (1..=20).map(|seed| (None, seed)).chain(
+            super::mood::MOOD_LEVELS
+                .iter()
+                .flat_map(|&m| (1..=4).map(move |s| (Some(m), s))),
+        );
+        for (mood, seed) in songs {
+            let opts = Options {
+                mood,
+                ..Options::default()
+            };
+            let s = generate(g, seed, &opts);
+            let (outs, _, _) = stats::scale_outs(&s, stats::LINE_TRACKS);
+            for o in outs {
+                if !(matches!(o.kind, stats::OutKind::Dim | stats::OutKind::Sus) && o.chord_tone) {
+                    bad.push(format!(
+                        "{g:?} {mood:?} {seed}: {} 拍 {} の {} が {:?} の上でスケール外",
+                        o.track, o.beat, o.midi, o.kind
+                    ));
+                }
+            }
+            for (t, beat, midi, dur) in stats::chromatic_rubs(&s) {
+                if t != "pulse2" {
+                    bad.push(format!(
+                        "{g:?} {mood:?} {seed}: {t} 拍 {beat} の {midi} ({dur} 拍) が彩りの和音と半音でぶつかる"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 曲のハモリの音 (リードに重ねた下の音) を、(セクション, ハモリ, その時点の主旋律の音) の組にする
 pub(super) fn harm_notes(
     s: &crate::score::Score,

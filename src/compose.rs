@@ -21,9 +21,10 @@ mod title;
 mod transition;
 
 pub use stats::{
-    Brightness, ChordColors, Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze,
-    bar_masks, brightness, chord_colors, clashes, climax, color_places, foreshadow_lead,
-    kick_beats, mode_brightness, nct, rubs, sus_places,
+    Brightness, ChordColors, Clashes, Climax, LINE_TRACKS, MELODY_TRACKS, MelodyStats, Nct,
+    NctKind, OutKind, OutNote, analyze, bar_masks, brightness, chord_colors, chromatic_rubs,
+    clashes, climax, color_places, foreshadow_lead, kick_beats, mode_brightness, nct, rubs,
+    scale_outs, sus_places,
 };
 
 use crate::fx::{FilterFx, FxSpec};
@@ -1284,8 +1285,10 @@ fn root_name(midi: i32) -> Root {
 struct ChordInfo {
     /// 構成音のピッチクラス (主音 = 0) のビット集合
     mask: u16,
-    /// スケール段ごとの臨時記号 (和声的短音階の導音など、コードがスケール外の音を含むとき)
+    /// スケール段ごとの臨時記号 (dim / sus のコードがスケール外の音を含むときだけ。ほかのコードでは 0)
     alt: [i32; 7],
+    /// dim / sus 以外で、スケール外の構成音を持つコード (借用和音・セカンダリードミナント・短調の V・転調の準備)
+    color: bool,
     /// ルートの半音 (主音基準) と構成音 (ルートからの半音)
     root: i32,
     tones: Vec<i32>,
@@ -1341,6 +1344,11 @@ impl Harm {
         self.chord(t).mask >> self.pc(t, step) & 1 == 1
     }
 
+    /// その時点のコードが dim / sus 以外でスケール外の構成音を持つか ([`ChordInfo::color`])
+    pub(crate) fn color(&self, t: i32) -> bool {
+        self.chord(t).color
+    }
+
     /// その段の音がコードトーンと半音 (短 2 度・長 7 度) でぶつかるか
     pub(crate) fn rubs(&self, t: i32, step: i32) -> bool {
         let m = self.chord(t).mask;
@@ -1364,10 +1372,18 @@ fn chord_info(c: &Chord, scale: Scale) -> ChordInfo {
     let in_scale = |pc: i32| (0..7).any(|k| scale.semis(k).rem_euclid(12) == pc);
     let mut mask = 0u16;
     let mut alt = [0; 7];
-    for (i, &t) in rc.tones[..rc.len].iter().enumerate() {
+    // メロディはスケールの音だけで作る。スケール外の構成音を使ってよいのは、明確に dim / sus のコードの間だけ
+    // (docs/melody.md 6.6)。借用和音・セカンダリードミナント・短調の V・転調の準備の上では臨時記号を付けず、
+    // スケール外の構成音は「コードトーンでない音」になる (メロディはスケール内の構成音と経過音で動く)
+    let tones = &rc.tones[..rc.len];
+    let spice = (tones.contains(&3) && tones.contains(&6))
+        || tones == [0, 2, 7]
+        || tones == [0, 5, 7]
+        || tones == [0, 5, 7, 10];
+    for (i, &t) in tones.iter().enumerate() {
         let pc = (root + t).rem_euclid(12);
         mask |= 1 << pc;
-        if !in_scale(pc) {
+        if spice && !in_scale(pc) {
             // 3 度堆積の位置 (根音から 2i 段) を優先して、半音ずれたスケール段に臨時記号を付ける
             let pref = (rc.root_step + 2 * i as i32).rem_euclid(7);
             let ks = std::iter::once(pref).chain(0..7);
@@ -1380,23 +1396,12 @@ fn chord_info(c: &Chord, scale: Scale) -> ChordInfo {
             }
         }
     }
-    // 同主短調から借りた和音 (bVI・bVII・iv など、半音下げた構成音を持つ) の上では、和音に無い段も
-    // 同主短調の音 (3・6・7 度を半音下げる) にする。経過音が借りた構成音と半音でぶつからないように
-    let major = scale.semis(2) == 4;
-    if major && alt.contains(&-1) {
-        for k in [2usize, 5, 6] {
-            let pc = (scale.semis(k as i32) - 1).rem_euclid(12);
-            let is_ct = mask >> scale.semis(k as i32).rem_euclid(12) & 1 == 1;
-            if alt[k] == 0 && !is_ct && !in_scale(pc) {
-                alt[k] = -1;
-            }
-        }
-    }
     ChordInfo {
         mask,
         alt,
+        color: !spice && tones.iter().any(|&t| !in_scale((root + t).rem_euclid(12))),
         root: root.rem_euclid(12),
-        tones: rc.tones[..rc.len].to_vec(),
+        tones: tones.to_vec(),
     }
 }
 
@@ -2144,20 +2149,20 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                 .iter_mut()
                 .filter(|n| n.role == melody::Role::Pickup && (m - BAR..m).contains(&n.start))
             {
-                (n.step, n.acc) = respell(p.scale, n.step, n.acc, semis);
-                // 準備のコード (新しいキーの V など) の上でコードトーンから外れたら近くの構成音へ (浮いた音を残さない)
-                let t = n.start;
-                let ct = |s: i32, a: i32| {
-                    h.chord(t).mask >> (p.scale.semis(s) + a).rem_euclid(12) & 1 == 1
-                };
-                if !ct(n.step, n.acc)
-                    && let Some(s) = [-1, 1, -2, 2]
-                        .map(|d| n.step + d)
-                        .into_iter()
-                        .find(|&s| ct(s, h.alt(t, s)))
-                {
-                    (n.step, n.acc) = (s, h.alt(t, s));
-                }
+                // 準備のコード (新しいキーの V など) の上でコードトーンから外れたら、新しいキーのスケールの
+                // 近くの構成音へ (浮いた音を残さない)。強拍か長い音で無ければ、構成音と半音でぶつからない音へ
+                let mask = h.chord(n.start).mask;
+                let pc = |(s, a): (i32, i32)| (p.scale.semis(s) + a).rem_euclid(12);
+                let rub = |x| [1, 11].iter().any(|d| mask >> ((pc(x) + d) % 12) & 1 == 1);
+                let ct = |x| mask >> pc(x) & 1 == 1;
+                let orig = respell(p.scale, n.step, n.acc, semis);
+                let cands = [0, -1, 1, -2, 2].map(|d| respell(p.scale, n.step + d, 0, semis));
+                let loud = n.start % 8 == 0 || n.len >= 4;
+                (n.step, n.acc) = *Some(&orig)
+                    .filter(|&&x| ct(x))
+                    .or_else(|| cands.iter().find(|&&x| ct(x)))
+                    .or_else(|| cands.iter().find(|&&x| loud && !rub(x)))
+                    .unwrap_or(&cands[0]);
             }
         }
         mt.notes.sort_by_key(|n| n.start);
@@ -2289,6 +2294,13 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
                     let mut c = pl.clone();
                     if echo {
                         c.at = pos(beat_of(c.at) + 0.75);
+                        // 転調するセクションへのアウフタクトは旧キーの区間で新しいキーの高さに書き直してある
+                        // (emit_melody) ので、遅らせて転調の後に鳴るエコーは高さがずれる。エコーしない
+                        if p.modulation.is_some_and(|m| m.0 == pl.at.bar)
+                            && b.clips[&pl.clip].pickup > 0.0
+                        {
+                            c.clip = no_pickup(b, &pl.clip);
+                        }
                     } else {
                         c.transpose -= 2;
                     }
@@ -2318,6 +2330,23 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
             _ => {}
         }
     }
+}
+
+/// アウフタクト (最初の小節線より前の音) を除いた clip の複製の名前 (`<名前>_np`)
+fn no_pickup(b: &mut Builder, name: &str) -> String {
+    let np = format!("{name}_np");
+    let mut c = b.clips[name].clone();
+    if let Some(seq) = &mut c.notes
+        && let Some(i) = seq
+            .0
+            .iter()
+            .position(|t| matches!(t, crate::score::Token::Bar))
+    {
+        seq.0.drain(..=i);
+    }
+    c.pickup = 0.0;
+    b.clips.insert(np.clone(), c);
+    np
 }
 
 // ---------------------------------------------------------------------------
