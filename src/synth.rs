@@ -115,6 +115,8 @@ pub enum ModDst {
     Fm,
     /// 音量エンベロープの decay の長さ (オクターブ: decay × 2^(depth × 入力))。keytrack で低音ほど長く
     Decay,
+    /// ユニゾンのデチューン幅 (detune × (1 + depth × 入力) 倍、0 未満は 0)。env2 で発音の頭だけ広げる
+    Detune,
 }
 
 /// モジュレーション割り当て 1 本 (`{ src: lfo1, dst: pitch, depth: 0.3 }`)
@@ -170,6 +172,7 @@ pub enum Preset {
     EuroBass,
     EuroLead,
     EuroHyperSaw,
+    EuroThickLead,
     EuroPiano,
     ChipTri,
     ChipPulse12,
@@ -311,10 +314,14 @@ patch_struct!(
         unison: u32 = 1,
         /// ユニゾンのデチューン幅 (半音、両端の差の半分)
         detune: f32 = 0.15,
+        /// デチューンの配分 (1 = 等間隔。1 より大きいと内側のボイスが中央に寄る (JP-8000 の Super Saw は 1.45 程度))
+        detune_shape: f32 = 1.0,
         /// ユニゾンのステレオ広がり (0〜1)
         spread: f32 = 0.8,
-        /// 1 オクターブ下のサイン波サブオシレータの音量
+        /// 1 オクターブ下のサブオシレータの音量
         sub: f32 = 0.0,
+        /// サブオシレータの波形 (sine 以外にすると 200 Hz〜1 kHz の胴が出る。Virus の HyperSub は square)
+        sub_wave: Wave = Wave::Sine,
         /// 同時発音数。1 でモノフォニック (レガート / グライド有効)
         voices: u32 = 8,
         /// ポルタメント時間 (秒、モノ時のレガートで有効)
@@ -340,6 +347,8 @@ patch_struct!(
         noise: f32 = 0.0,
         /// ノイズの減衰 (秒、-35 dB まで)。0 なら一定 (従来)。ハンマーやピックの打撃音
         noise_decay: f32 = 0.0,
+        /// noise_decay で減衰したあとに残るノイズの割合 (0〜1)。アタックの息と持続音のざらつきを 1 つのノイズで出す
+        noise_floor: f32 = 0.0,
         /// osc: fm のモジュレータ周波数比
         fm_ratio: f32 = 1.0,
         /// osc: fm の変調指数 (ラジアン)
@@ -797,6 +806,28 @@ impl Preset {
                 (f.mode, f.cutoff, f.reso, f.env, f.decay) =
                     (FilterMode::Lp, 4500.0, 0.15, 1.3, 0.08);
             }
+            Preset::EuroThickLead => {
+                // ユーロビートの厚いリード (docs/sound_design.md「ユーロビートのリード」): saw × 9 を JP-8000 風の
+                // 内側に寄った配分でデチューン (中央を残す mix) + 1 オクターブ下の saw (胴) + 1 オクターブ上の矩形波 (輝き)。
+                // 発音の頭だけピッチを 1 オクターブ上から落としデチューンを広げ (抜け)、ノイズは頭の息 + 薄い持続
+                (s.unison, s.detune, s.detune_shape) = (9, 0.2, 1.45);
+                (s.spread, s.uni_mix) = (0.9, 0.75);
+                (s.sub, s.sub_wave) = (0.45, Wave::Saw);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.22, 12.0);
+                (s.noise, s.noise_decay, s.noise_floor) = (0.14, 0.03, 0.3);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.2, 0.75, 0.06);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 5500.0, 0.1, 1.0, 0.1);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.03,
+                    sustain: 0.0,
+                    release: 0.03,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Pitch, 12.0);
+                route(&mut s, ModSrc::Env2, ModDst::Detune, 1.5);
+                vib(&mut s, 5.5, 0.3, 0.12);
+            }
             Preset::EuroPiano => {
                 // 明るい FM ピアノ (落ちサビの鍵盤): 比 2 の FM で中空の硬い倍音を頭に出してすぐ減らし、
                 // 1 オクターブ上の三角波で輪郭を足す (fm_epiano の比 1 より硬く明るい)
@@ -1018,6 +1049,7 @@ impl Preset {
 params!(SynthParams {
     duty,
     detune,
+    detune_shape,
     spread,
     sub,
     glide,
@@ -1031,6 +1063,7 @@ params!(SynthParams {
     osc2_pitch,
     noise,
     noise_decay,
+    noise_floor,
     fm_ratio,
     fm_index,
     ks_damp
@@ -1651,6 +1684,20 @@ struct Voice {
     nz: f32,
 }
 
+/// ユニゾンの i 本目 (n 本中) の音程のずれ (半音)。detune_shape で内側のボイスを中央に寄せる
+fn uni_off(p: &SynthParams, i: usize, n: usize, detune: f32) -> f32 {
+    if n < 2 {
+        return 0.0;
+    }
+    let x = 2.0 * i as f32 / (n - 1) as f32 - 1.0;
+    let x = if p.detune_shape != 1.0 {
+        x.signum() * x.abs().powf(p.detune_shape)
+    } else {
+        x
+    };
+    detune * x
+}
+
 impl Synth {
     fn unison(&self) -> usize {
         (self.p.unison as usize).clamp(1, MAX_UNI)
@@ -1776,12 +1823,7 @@ impl Synth {
         ];
         let n = self.unison();
         for (i, r) in self.ratios.iter_mut().enumerate().take(n) {
-            let off = if n > 1 {
-                p.detune * (2.0 * i as f32 / (n - 1) as f32 - 1.0)
-            } else {
-                0.0
-            };
-            *r = (off / 12.0).exp2();
+            *r = (uni_off(p, i, n, p.detune) / 12.0).exp2();
         }
         let glide_c = if p.glide > 0.0 {
             1.0 - (-(CTRL as f32) / (p.glide * sr)).exp()
@@ -1800,8 +1842,8 @@ impl Synth {
             } else {
                 p.arp[(v.t as f32 / sr * p.arp_rate) as usize % p.arp.len()]
             };
-            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm, decay]
-            let mut m = [0f32; 7];
+            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm, decay, detune]
+            let mut m = [0f32; 8];
             for r in &p.mods {
                 let fade = |l: &LfoParams| {
                     if l.delay > 0.0 {
@@ -1821,8 +1863,15 @@ impl Synth {
                 m[r.dst as usize] += x * r.depth;
             }
             let hz = midi_to_hz(v.midi + arp as f32 + m[0]);
-            for i in 0..n {
-                v.inc[i] = (hz * self.ratios[i] / sr).min(0.45);
+            if m[7] != 0.0 {
+                let d = p.detune * (1.0 + m[7]).max(0.0);
+                for (i, inc) in v.inc.iter_mut().enumerate().take(n) {
+                    *inc = (hz * (uni_off(p, i, n, d) / 12.0).exp2() / sr).min(0.45);
+                }
+            } else {
+                for i in 0..n {
+                    v.inc[i] = (hz * self.ratios[i] / sr).min(0.45);
+                }
             }
             v.base_inc = (hz / sr).min(0.45);
             v.inc2 = (hz * osc2_ratio / sr).min(0.45);
@@ -1954,14 +2003,22 @@ impl Synth {
             if p.noise > 0.0 {
                 let mut s = rand(&mut v.noise) * p.noise;
                 if p.noise_decay > 0.0 {
-                    s *= v.nz;
+                    s *= if p.noise_floor > 0.0 {
+                        p.noise_floor + (1.0 - p.noise_floor) * v.nz
+                    } else {
+                        v.nz
+                    };
                     v.nz *= self.nz_c;
                 }
                 l += s;
                 r += s;
             }
             if p.sub > 0.0 {
-                let s = (v.sub_ph * TAU).sin() * p.sub;
+                let s = if p.sub_wave == Wave::Sine {
+                    (v.sub_ph * TAU).sin()
+                } else {
+                    osc(p.sub_wave, v.sub_ph, v.sub_inc, 0.5)
+                } * p.sub;
                 v.sub_ph = (v.sub_ph + v.sub_inc).fract();
                 l += s;
                 r += s;

@@ -115,6 +115,7 @@ cargo test --release spice_rules -- --nocapture                       # dim / su
 | メロディがなだらかな変化が多くて、ちょっと不自然 (docs/melody.md) | 2 度の割合・音階の連続・跳躍 | 2 度はジャンル平均 0.25〜0.52 (曲ごとに 0.1〜0.7)、音階の連続 最長 8・割合 0.15 以下、4 度以上 0.1〜0.33 (`melody_quality`) |
 | 同上 (不自然) | 浮いた音 | 1% 未満 (`melody_tones_are_explained`) |
 | 同上 (不自然) | メロディの半音進行・増音程 | ジャンル平均 0.15 以下・0.04 以下 (`mood_limits`) |
+| メインメロディは盛り上がるところは数音だけ和音にできると良いかも (docs/melody.md 6.5) | ハモリの数・位置 (セクション)・音程の分布・3 和音の割合 (`harmony_notes_report`。1 曲 6 箇所前後、最後のドロップが最も多い) | 盛り上がるセクション (ドロップ相当、リフを除く) の外に 0、1 セクション 8 小節あたり 2 箇所・1 曲 16 箇所まで、主旋律がトップノート、コードトーン、主旋律・構成音・ベースと半音の衝突 0、合計の音量の跳ね 2.5 dB 以内、ハモリのある曲 8 割以上 (`lead_harmony`)。主旋律の指標はハモリを除いて数える |
 | (盛り上がり) | 最後のドロップが最高音 | ハウス・トランス・EDM は 8 割以上 (`climax_alignment`) |
 | 長く流すとテンポが 143〜146 BPM に寄って単調 (以前) → 各ジャンルは典型的なテンポで (要望、2026-12) | ジャンルごとのテンポの範囲と散らばり・ジャンルの比率・重ねる組のテンポ差・種類の分布 | 300 曲で各曲がジャンルの範囲内・範囲の半分以上の値が出る、ジャンルは各 12〜28%、重ねる組はテンポ差 3 BPM 以内、重なる種類 3.5〜5.5 割・どの種類も 27% 以下・同じ種類が続かない、重ねない組で 25 BPM 以上の差がある (`tempo_follows_genre`)。house + euro-beat だけなら別ジャンルの組は全て重ねない種類・比率 35〜65% (`disjoint_genres_never_overlap_across`)。表は下の「テンポとジャンル」 |
 | カットイン系ではキーも大きく変えてよい (要望) | 重ねない繋ぎの前の曲とのキーの差・余韻との半音の衝突 | キーの差が 12 通りのうち 10 通り以上・主音は 12 音とも 5 曲以上、重ねる組は同じキー・相対調か 5 度 (`keys_spread_with_cut_transitions`)。余韻が残る繋ぎの余韻は次の曲のセットアップ (和声無し) の上に乗るので半音の組は 0、キーも合わせない (`tail_link_avoids_semitone_clash`) |
@@ -122,6 +123,7 @@ cargo test --release spice_rules -- --nocapture                       # dim / su
 | dim、sus2/4 の使うタイミングを減らした方が良い。特に euro-beat で不自然な移動の仕方を感じた。スパイスなので入れすぎると曲を変質させる (docs/harmony.md 10 章) | dim / sus のある曲の割合・1 曲あたりの数・どちらも無い曲・未解決の sus・メロディの 3 度とぶつかる sus・前後が半音で繋がらない dim (`spice_report`。改善前 eurobeat dim 45%・sus 82%・どちらも無い 12%、跳躍で入る dim 31/34、改善後 dim 3%・sus 35%・どちらも無い 65%) | 未解決の sus・3 度とぶつかる sus・半音で繋がらない dim が 0、dim のある曲 2 割以下 (eurobeat 1 割以下)、どちらも無い曲 45% 以上 (全体で半分以上)、1 曲に dim 2・sus 3 まで (`spice_rules`)。dim の無い曲 85% 以上・sus の無い曲 50% 以上 (`dim_and_sus_places`)、場所外の sus 0.3 / 曲以下 (`mood_limits`) |
 | 分数コード指定できた方が良さそう。転回形コードを使った方が収まりがいい和音がありそう (docs/harmony.md 12 章) | ベース音の隣どうしの音程の分布・4 度超の跳躍の割合・転回形で順次にできる跳躍・分数コードの数と種類と文脈 (`bass_report`・`inversion_contexts`。4 度超の跳躍 前 26〜38% → 後 26〜37%、転回形 1 曲 0.2〜3.0 個) | 転回形は前後のベースとも 2 半音以内、構成音でないベースは次の和音まで保つ、セクション頭・最後の和音・ブロックの頭 (ペダル以外) は 0、1 曲 6 個まで、量はユーロビート・チップチューン > ハウス・トランス > EDM (0.5 以下)、4 度超の跳躍が入れる前より増えない (`inversions_smooth_the_bass`) |
 | パンをもう少し大袈裟に左右に振って音空間を広く使って欲しい (docs/sound_design.md「ステレオの広がり」) | Side / Mid のエネルギー比・帯域別の L/R 相関・L/R の RMS の差 (曲全体・セクション)・モノラル化の RMS の低下・1 拍ごとの L/R の動き (`stereo_report`。改善前 S/M ダンス系 -8.3〜-11.2 dB・チップ -26.0 dB、改善後 -6.8〜-8.1 dB・-22.0 dB) | S/M ダンス系 -10.5 dB 以上・チップチューン -24 dB 以上、モノラル化 -1.5 dB 以内、150 Hz 以下の相関 0.9 以上、L−R 曲全体 ±1 dB・セクション ±2.5 dB、キック・ベース・リードは中央 (`stereo_width_and_mono`) |
+| Euro Beat はもうちょっと厚みのあるリードや主旋律にしたい (docs/sound_design.md「ユーロビートのリード」) | リードの厚みの指標 (`lead_feats`: 200 Hz〜1 kHz の胴・2〜8 kHz の輝きのエネルギー比、全音符の持続部の倍音の密度 (最大 -40 dB 以上の帯域幅)、L/R 相関・モノラル化、立ち上がり)、曲中のサビでの lead と全体の RMS の差 (`euro_lead_report`。改善前 (euro_hyper_saw、チェーン込み) 胴 -5.4 dB・相関 0.60・サビの lead − 全体 平均 -10.6 dB、改善後 (euro_thick_lead) -3.2 dB・0.70・-10.1 dB) | 単体で胴が従来より 1.5 dB 以上・倍音の密度が 1.2 倍以上、音量 ±6 dB、L/R 相関 0.8 以上・モノラル化 -1 dB 以内、NaN なし・両端・ブロックサイズ非依存 (`euro_thick_lead`)。ユーロビートの曲の半分以上が厚いリード・従来のシンセリフ用も 2 曲以上 (`eurobeat_shape`) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -222,9 +224,9 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | ファイル | 回帰テスト |
 |---|---|
 | `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` |
-| `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `bass_root_degree` `bass_pattern_distribution` |
+| `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `lead_harmony` `bass_root_degree` `bass_pattern_distribution` |
 | `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` `inversions_smooth_the_bass` |
-| `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` |
+| `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` `euro_thick_lead` |
 | `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
 | `mood.rs` | `mood_limits` `mood_levels_keep_limits` `mood_parse_auto_and_overlap_keys` `mood_changes_in_endless_chain` |
 | `title.rs` | `title_variety` `title_matches_mood` |
@@ -232,9 +234,9 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | ファイル | レポート (`#[ignore]`) |
 |---|---|
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
-| `reports/melody.rs` | `melody_report` `nct_report` |
+| `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/title.rs` | `title_report` |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |

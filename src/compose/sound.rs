@@ -171,8 +171,10 @@ enum Lead {
     Bigroom,
     /// ユーロビートの明るい saw リード
     Euro,
-    /// ユーロビートのシンセリフ: 強いアタック・短いリリースの supersaw + ノイズ + 歪み (ユーロビートの既定)
+    /// ユーロビートのシンセリフ: 強いアタック・短いリリースの supersaw + ノイズ + 歪み
     Hyper,
+    /// ユーロビートの厚いリード: saw × 9 + 1 オクターブ下の saw + 頭のピッチの落とし + ノイズ + 歪み (ユーロビートの既定)
+    Thick,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -256,10 +258,14 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         // ジャンル間で同じ音色を使い回さない (big room の矩形波重ねはユーロビートだけ、チップ風はチップチューンだけ)
         Trance => &[Lead::Supersaw, Lead::Supersaw, Lead::Trance],
         Edm => &[Lead::Bigroom, Lead::Bigroom, Lead::FmBrass],
-        // 既定はシンセリフ用の歪んだ supersaw (2/3)。明るい saw リード・矩形波重ねは時々
+        // 既定は厚いリード (6/10)。従来のシンセリフ用の歪んだ supersaw・明るい saw リード・矩形波重ねは時々
         Eurobeat => &[
-            Lead::Hyper,
-            Lead::Hyper,
+            Lead::Thick,
+            Lead::Thick,
+            Lead::Thick,
+            Lead::Thick,
+            Lead::Thick,
+            Lead::Thick,
             Lead::Hyper,
             Lead::Hyper,
             Lead::Euro,
@@ -1523,6 +1529,24 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                     mix: 0.45
                 }),
                 presence(250.0),
+                sd.motion.fx(0.35),
+                sidechain(3.0, 4.0, 5.0, 150.0),
+                delay,
+                hall(0.12, 10.0),
+            ],
+        ),
+        // 胴 (150 Hz から上) を残して歪みは浅く、中央の芯はそのまま (広がりはユニゾンの両脇とディレイで)
+        Lead::Thick => (
+            synth(Some(Preset::EuroThickLead), |s| {
+                route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
+            }),
+            0.17,
+            vec![
+                fx!(Drive {
+                    amount: 2.0,
+                    mix: 0.3
+                }),
+                presence(150.0),
                 sd.motion.fx(0.35),
                 sidechain(3.0, 4.0, 5.0, 150.0),
                 delay,

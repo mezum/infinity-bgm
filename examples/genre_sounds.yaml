@@ -12,25 +12,30 @@
 #   string_legato のディレイビブラート・string_pizz のアルペジオ、29〜32: gtr_mute の刻み → gtr_power の
 #   パワーコード (ルート + 5 度 + オクターブを歪ませる)・gtr_lead のリード (タイでスライド)・string_stac・string_trem)。
 #   ウインドチャイム: 25 小節目の頭から 2 小節かけて下降、29 小節目の頭に向けて上昇 (pickup)、32 小節目の頭で切れる逆再生
+# - 33〜40 小節: ユーロビートのリードの聴き比べ (155 BPM、キック + 裏打ちのハットの上で、16 分のシンセリフ 2 小節 +
+#   サビ風の長めの旋律 2 小節)。33〜36: 従来の euro_hyper_saw、37〜40: 厚いリード euro_thick_lead
+#   (saw × 9 の JP-8000 風の配分 + 1 オクターブ下の saw + 頭のピッチの落とし + ノイズ)
 title: Genre Sounds
 genre: edm
 seed: 3
-bars: 32
+bars: 40
 
 tempo:
   - { at: 1, bpm: 145 }
+  - { at: 33, bpm: 155 }
 
 key:
   - { at: 1, root: A3, scale: minor }
 
 chords:
-  - { at: 1, prog: "1 | 6 | 3 | 7 | 6 | 7 | 1 | 1 | 1 | 6 | 3 | 7 | 1 | 6 | 4 | 5 | 1 | 6 | 7 | 1 | 1 | 6 | 7 | 1 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5" }
+  - { at: 1, prog: "1 | 6 | 3 | 7 | 6 | 7 | 1 | 1 | 1 | 6 | 3 | 7 | 1 | 6 | 4 | 5 | 1 | 6 | 7 | 1 | 1 | 6 | 7 | 1 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5" }
 
 sections:
   - { kind: verse, at: 1, bars: 8 }
   - { kind: drop, at: 9, bars: 8 }
   - { kind: drop, name: chip pwm, at: 17, bars: 8 }
   - { kind: break, name: instruments, at: 25, bars: 8 }
+  - { kind: drop, name: euro lead, at: 33, bars: 8 }
 
 clips:
   four:
@@ -105,6 +110,11 @@ clips:
     notes: x:4b
   chime_bar2:
     notes: x:8b
+  # ユーロビートのリードの聴き比べ: 16 分のシンセリフ 2 小節 + サビ風の旋律 2 小節
+  euro_riff:
+    notes: 1':16 1'' 7' 1'' 5' 1'' 3' 5' 1':16 1'' 7' 1'' 8' 7' 5' 3' | 4':16 4'' 3'' 4'' 1'' 4'' 6' 1'' 5':16 5'' 4'' 5'' 2'' 7' 5' 7'
+  euro_sabi:
+    notes: 5':8 5' 6':8. 5':16 3':4 1':8 3' | 4':8. 3':16 4':8 5' 5':2
 
 tracks:
   # --- ドラム: 同じ kind でもキットで音が変わる ---
@@ -401,6 +411,45 @@ tracks:
       - { type: eq, hp: 1200 }
     clips:
       - { clip: chime_in, at: 32 }
+
+  # --- 33〜40 小節: ユーロビートのリードの聴き比べ ---
+  - name: euro_kick
+    inst: { type: drum, kind: kick, kit: euro }
+    volume: 0.5
+    clips:
+      - { clip: four, at: 33, loop: 8 }
+  - name: euro_hat
+    inst: { type: drum, kind: hat, kit: euro }
+    volume: 0.12
+    pan: 0.4
+    clips:
+      - { clip: offhat, at: 33, loop: 8 }
+  - name: euro_hyper
+    inst: { type: synth, preset: euro_hyper_saw }
+    volume: 0.15
+    fx:
+      - { type: drive, amount: 2.5, mix: 0.45 }
+      - { type: eq, hp: 250, mid2: 2, mid2_freq: 3000 }
+      - { type: chorus, mix: 0.35 }
+      - { type: comp, source: euro_kick, threshold: -7, ratio: 3, attack: 5, release: 150 }
+      - { type: delay, time: 0.75, feedback: 0.35, mix: 0.2, lowcut: 400 }
+      - { type: reverb, size: 0.85, mix: 0.12, predelay: 10, lowcut: 250, highcut: 8000 }
+    clips:
+      - { clip: euro_riff, at: 33 }
+      - { clip: euro_sabi, at: 35 }
+  - name: euro_thick
+    inst: { type: synth, preset: euro_thick_lead }
+    volume: 0.17
+    fx:
+      - { type: drive, amount: 2, mix: 0.3 }
+      - { type: eq, hp: 150, mid2: 2, mid2_freq: 3000 }
+      - { type: chorus, mix: 0.35 }
+      - { type: comp, source: euro_kick, threshold: -7, ratio: 3, attack: 5, release: 150 }
+      - { type: delay, time: 0.75, feedback: 0.35, mix: 0.2, lowcut: 400 }
+      - { type: reverb, size: 0.85, mix: 0.12, predelay: 10, lowcut: 250, highcut: 8000 }
+    clips:
+      - { clip: euro_riff, at: 37 }
+      - { clip: euro_sabi, at: 39 }
 
 master:
   volume: 1.0
