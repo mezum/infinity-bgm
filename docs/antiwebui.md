@@ -248,6 +248,28 @@ fn root() -> impl IntoView {
 - `gpu_canvas::<T: GpuPaint>(move || props)` (`GpuPaint { type Props: PartialEq; fn new(&GpuInit) -> Self; fn render(&mut self, &Props, &mut GpuFrame) }`。本体の `src/anti-webui/examples/gpu_canvas.rs` が完全な例)
 - `dialog(open: Fn() -> bool, on_dismiss: Fn(), content: Fn() -> V)`、`list_box(Signal<T>, Vec<(T, String)>)`、`virtual_list(len_fn, row_height, row_fn)`
 
+## レスポンシブ (窓の大きさに合わせる) に使える API
+
+2026-12-10 に rev `92f70e2` のソース (`anti-webui-core/src/view.rs`, `layout.rs`, `svg.rs`, `anti-webui-style/src/styled.rs`, `anti-webui-app/src/lib.rs`, `anti-webui-macos/src/state.rs`) と docs/design/03-layout.md で調べ、`src/ui.rs` で使ったもの。
+
+| 欲しいもの | AntiWebUI | 状態 |
+|---|---|---|
+| 窓の大きさの signal / リサイズイベント | **無い**。代わりに要素の **`.on_resized(\|w, h\| ...)`** (論理 px。最初に大きさが付いたときと変わるたびに、描く前に呼ばれる)。`page()` (= `size_full`) に付ければ窓の大きさになる | **[確認]** 起動時・`--size`・osascript でのリサイズで呼ばれた |
+| メディアクエリ | **無い**。`on_resized` で構成 (ブレークポイントの判定結果) を `signal` に入れ、`dyn_style(\|s\| if ... { s.hidden() } else { s })` で切り替える。値が同じなら set しない (`set_if`) ので、境目をまたいだときだけ effect が走る | **[確認]** |
+| パーセント / 比率 | `w_full()` / `h_full()` / `size_full()` / `.w(pct(50.0))`、`flex_1()` (= CSS `flex: 1 1 0%`)、`flex_basis`、`aspect_ratio`、`min_w` / `max_w` / `min_h` / `max_h` | **[確認]** |
+| 折り返し・向きの切り替え | `flex_wrap()`、`flex_row()` / `flex_col()` は `dyn_style` の中でも使える (静的なスタイルの上に重なる層。順は sheet → base → dynamic → hover …) | **[確認]** |
+| 隠す | `hidden()` (= `display: none`。中身はレイアウトも描画もされない。`Node::visible` が false になる) | **[確認]** |
+| 窓全体の拡大 (zoom) | **無い** (Scale は DPI だけ)。文字は `dyn_style` で `text_size(size * 倍率)` を自分で掛ける。標準部品 (button / select / slider) の大きさは変わらない | **[確認: ソース]** |
+| 最小の窓サイズ | **無い** (`App` は `size` / `fullscreen` / `decorations` だけ。macOS 版は `NSWindow` を作るだけで `contentMinSize` を付けない)。macOS は `objc2-app-kit` で `NSApplication::sharedApplication(mtm).windows()` の各窓に `setContentMinSize` を呼んだ (root を作った後の `set_timeout(Duration::ZERO, ..)` の中で) | **[確認]** macOS。Windows は未対応 |
+| 窓の大きさを後から変える | 公開 API は無い (`anti-webui-macos` の `testing::resize` は試験用で、`anti_webui` からは再公開されていない)。検証は osascript (`System Events` で `set size of window 1`) で行った | **[確認]** |
+
+ハマりどころ:
+
+- **flex の項目の `min-height: auto`**: `flex_1()` で伸ばす項目は、主軸の最小サイズを指定していないと中身の最小サイズより縮まない (CSS と同じ)。`svg()` は大きさの指定が無いと **300×150 を中身の大きさにする** ので、縦の列で `flex_1()` にした svg が 150 px より縮まない。`min_h(16.0)` のように明示し、親の列にも `min_h(0.0)` を付ける
+- **`svg()` に `view_box` を付けなければ座標は論理 px** なので、`on_resized` で受けた大きさで path を作れば幅いっぱいに描ける (view_box を付けると縦横比を保って縮む。ハマりどころ 5)。`svg::line` の座標や `svg::text` の `.at` は静的なので、大きさで変わる線は `svg::path(クロージャ)`、文字は `svg::group().dyn_transform(...)` の中に置く
+- `on_resized` で signal を変えるとレイアウトがやり直しになるが、1 フレームの中で最大 4 回まで回して描く前に収める (`Ui::update_layout_and_reports`)。大きさを決める側 (svg) の大きさをその signal から決めるとループするので、大きさはレイアウト (`flex_1` / `w_full`) に任せ、signal は描く中身にだけ使う
+- 試験 (`Ui::new` + `WindowEvent::Resized`) でも `on_resized` は呼ばれるので、窓の大きさごとの構成を単体テストできる (`ui::tests::layout_follows_window_size`)
+
 ## やっていないこと / 出来なかったこと
 
 - 実際のマウス・キーボードでの操作 (ボタンを押す、スライダーをドラッグ、select を開く、ファイルダイアログを開く)。描画結果はフレームのダンプ (PNG) で確認した。
