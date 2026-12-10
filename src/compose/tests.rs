@@ -1058,3 +1058,212 @@ fn intro_outro_kinds() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 音色の特徴量 (同じパートを決まったフレーズでソロ描画したもの)
+#[derive(Clone, Copy, Default)]
+struct Timbre {
+    /// <120 / 120–500 / 500–2k / 2k–8k / >8k Hz のエネルギー比 (dB、全体比)
+    bands: [f64; 5],
+    /// スペクトル重心の近似 (帯域の中心周波数の log2 をエネルギーで重み付けした平均)
+    centroid: f64,
+    /// 最初の発音のピークから -20 dB に落ちるまでの秒数
+    t20: f64,
+}
+
+/// 音色の比較に使うパートと、そのパートに鳴らす決まったフレーズ (clip, follow, octave)
+const TIMBRE_PARTS: &[(&str, &str, Follow, i32)] = &[
+    ("kick", "x:1 | .:1", Follow::None, 0),
+    ("clap", "x:1 | .:1", Follow::None, 0),
+    ("snare", "x:1 | .:1", Follow::None, 0),
+    ("hat", "x:1 | .:1", Follow::None, 0),
+    ("ohat", "x:1 | .:1", Follow::None, 0),
+    ("perc", "x:1 | .:1", Follow::None, 0),
+    ("crash", "x:1 | .:1", Follow::None, 0),
+    (
+        "bass",
+        "1:8 1 1 1 1 1 1 1 | 1:8 1 1 1 1 1 1 1",
+        Follow::Root,
+        -2,
+    ),
+    ("chords", "[1 3 5]:2 .:2 | [1 3 5]:2 .:2", Follow::Chord, 0),
+    ("pad", "[1 3 5]:1 | [1 3 5]:1", Follow::Chord, 0),
+    (
+        "arp",
+        "1:16 3 5 8 1 3 5 8 1 3 5 8 1 3 5 8",
+        Follow::Chord,
+        0,
+    ),
+    ("lead", "1:8 3 5 8 5 3 1 . | 5:4 3 1:2", Follow::None, 1),
+];
+
+/// 生成した曲のトラック (音源とチェーン) を、決まったフレーズでソロ描画して特徴量を測る。
+/// サイドチェイン (他トラックを参照する comp / duck) は外す
+fn timbre_of(s: &Score, track: &str) -> Option<Timbre> {
+    let &(_, text, follow, octave) = TIMBRE_PARTS.iter().find(|p| p.0 == track)?;
+    let mut t = s.tracks.iter().find(|t| t.name == track)?.clone();
+    t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+    t.volume = 0.3;
+    t.pan = 0.0;
+    t.clips = vec![Placement {
+        clip: "c".into(),
+        at: Pos::START,
+        loops: 1,
+        transpose: 0,
+        octave,
+        follow,
+        param: None,
+    }];
+    let mut x = s.clone();
+    x.bars = 3;
+    x.tempo = vec![TempoChange {
+        at: Pos::START,
+        bpm: 145.0,
+    }];
+    x.key.truncate(1);
+    x.chords = vec![ChordProg {
+        at: 1,
+        prog: ChordBars::parse("1 | 6 | 1").unwrap(),
+    }];
+    x.sections.clear();
+    x.clips = BTreeMap::from([(
+        "c".to_string(),
+        Clip {
+            pickup: 0.0,
+            notes: Some(NoteSeq::parse(text).unwrap()),
+            env: None,
+            curve: Curve::Lin,
+        },
+    )]);
+    x.tracks = vec![t];
+    x.master.fx.clear();
+    x.master.clips.clear();
+    x.master.volume = 1.0;
+    let pcm = crate::render(&x).unwrap().pcm;
+    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+    let m = measure(&pcm);
+    let centers = [60.0f64, 250.0, 1000.0, 4000.0, 12000.0];
+    let w: Vec<f64> = m.bands.iter().map(|d| 10f64.powf(d / 10.0)).collect();
+    let centroid = w
+        .iter()
+        .zip(centers)
+        .map(|(w, c)| w * c.log2())
+        .sum::<f64>()
+        / w.iter().sum::<f64>().max(1e-12);
+    // 10 ms ごとの平均パワーで、最初の 1 拍のピークから -20 dB まで
+    let fr: Vec<f64> = mono
+        .chunks(480)
+        .map(|c| c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / c.len() as f64)
+        .collect();
+    let beat = (60.0 / 145.0 / 0.01) as usize;
+    let (pi, pk) = fr[..beat.min(fr.len())]
+        .iter()
+        .enumerate()
+        .fold((0, 0.0), |a, (i, v)| if *v > a.1 { (i, *v) } else { a });
+    let end = fr[pi..]
+        .iter()
+        .position(|v| *v < pk * 0.01)
+        .unwrap_or(fr.len() - pi);
+    Some(Timbre {
+        bands: m.bands,
+        centroid,
+        t20: end as f64 * 0.01,
+    })
+}
+
+/// 2 つの音色の距離: 帯域バランスの差 (dB の RMS / 6) + 重心の差 (オクターブ) + 減衰の長さの比 (log2 の絶対値)
+fn timbre_dist(a: &Timbre, b: &Timbre) -> f64 {
+    let bd = (a
+        .bands
+        .iter()
+        .zip(&b.bands)
+        .map(|(x, y)| (x - y).powi(2))
+        .sum::<f64>()
+        / 5.0)
+        .sqrt();
+    bd / 6.0
+        + (a.centroid - b.centroid).abs()
+        + (a.t20.max(0.01) / b.t20.max(0.01)).log2().abs()
+}
+
+/// ジャンル間の音色の使い回しと似ている度合い。パートごとに、(1) 全く同じ音源 (プリセット・パラメータ) を
+/// 共有するジャンルの組の数 (10 組中) と、(2) ジャンルごとの平均特徴量のジャンル間の距離 (平均と最小) を出す。
+/// チップチューンはベース = tri、コード = pulse2 で比べる。
+/// `cargo test --release -- --ignored timbre_report --nocapture`
+#[test]
+#[ignore]
+fn timbre_report() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..103).collect();
+    let songs: Vec<Vec<Score>> = GENRES
+        .iter()
+        .map(|&g| {
+            seeds
+                .iter()
+                .map(|&s| generate(g, s, &Options::default()))
+                .collect()
+        })
+        .collect();
+    println!("| part | 同一音源を共有する組 (/10) | 距離 平均 | 距離 最小 (組) |");
+    println!("|---|---|---|---|");
+    let (mut tot_shared, mut tot_mean) = (0, 0.0);
+    for &(part, ..) in TIMBRE_PARTS {
+        let mut insts: Vec<BTreeSet<String>> = vec![];
+        let mut feats: Vec<Option<Timbre>> = vec![];
+        for (gi, &g) in GENRES.iter().enumerate() {
+            let name = match (g, part) {
+                (Genre::Chiptune, "bass") => "tri",
+                (Genre::Chiptune, "chords") => "pulse2",
+                _ => part,
+            };
+            let mut set = BTreeSet::new();
+            let mut acc = Timbre::default();
+            let mut n = 0.0;
+            for s in &songs[gi] {
+                let Some(t) = s.tracks.iter().find(|t| t.name == name) else {
+                    continue;
+                };
+                set.insert(format!("{:?}", t.inst));
+                let mut s2 = s.clone();
+                for t in s2.tracks.iter_mut().filter(|t| t.name == name) {
+                    t.name = part.into();
+                }
+                if let Some(f) = timbre_of(&s2, part) {
+                    for i in 0..5 {
+                        acc.bands[i] += f.bands[i];
+                    }
+                    acc.centroid += f.centroid;
+                    acc.t20 += f.t20;
+                    n += 1.0;
+                }
+            }
+            insts.push(set);
+            feats.push((n > 0.0).then(|| Timbre {
+                bands: acc.bands.map(|b| b / n),
+                centroid: acc.centroid / n,
+                t20: acc.t20 / n,
+            }));
+        }
+        let mut shared = 0;
+        let mut ds = vec![];
+        for i in 0..GENRES.len() {
+            for j in i + 1..GENRES.len() {
+                shared += (!insts[i].is_disjoint(&insts[j])) as usize;
+                if let (Some(a), Some(b)) = (&feats[i], &feats[j]) {
+                    ds.push((timbre_dist(a, b), format!("{:?}-{:?}", GENRES[i], GENRES[j])));
+                }
+            }
+        }
+        let mean = ds.iter().map(|d| d.0).sum::<f64>() / ds.len().max(1) as f64;
+        let min = ds
+            .iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .cloned()
+            .unwrap_or_default();
+        println!("| {part} | {shared} | {mean:.2} | {:.2} ({}) |", min.0, min.1);
+        tot_shared += shared;
+        tot_mean += mean;
+    }
+    println!(
+        "| 合計 / 平均 | {tot_shared} | {:.2} | |",
+        tot_mean / TIMBRE_PARTS.len() as f64
+    );
+}
