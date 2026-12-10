@@ -317,10 +317,8 @@ fn chip(b: &mut Builder, rng: &mut Rng, part: Part, idx: usize, a: u32) {
                 fx_at(b, Fx::ChipSweep, a, 2.0);
             }
         }
-        Part::Bridge => {
-            if rng.chance(0.6) {
-                fx_at(b, Fx::ChipFall, a, 4.0);
-            }
+        Part::Bridge if rng.chance(0.6) => {
+            fx_at(b, Fx::ChipFall, a, 4.0);
         }
         _ => {}
     }

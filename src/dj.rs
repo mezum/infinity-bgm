@@ -2358,7 +2358,11 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         while dj.completed() < 60 {
             if dj.needs_next() {
-                let n = if dj.completed() % 2 == 0 { b } else { a };
+                let n = if dj.completed().is_multiple_of(2) {
+                    b
+                } else {
+                    a
+                };
                 let (cur, _) = dj.now_playing().unwrap();
                 let cur = cur.clone();
                 dj.seek(cur.meta.bars[cur.mix_out_bar().saturating_sub(10)] as f64);
