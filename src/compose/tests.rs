@@ -458,7 +458,7 @@ fn mix_report() {
                 continue;
             }
             // トラックごとのソロ (他のトラックは volume 0。サイドチェインの検出は volume の前なので効いたまま)
-            for i in 0..s.tracks.len() {
+            let solo_of = |s: &Score, i: usize| {
                 let mut solo = s.clone();
                 for (j, t) in solo.tracks.iter_mut().enumerate() {
                     if j != i {
@@ -466,7 +466,44 @@ fn mix_report() {
                         t.clips.retain(|c| c.param.as_deref() != Some("volume"));
                     }
                 }
-                let m = measure(&crate::render(&solo).unwrap().pcm);
+                crate::render(&solo).unwrap().pcm
+            };
+            let mut kick = vec![];
+            for i in 0..s.tracks.len() {
+                let pcm = solo_of(&s, i);
+                let m = measure(&pcm);
+                match s.tracks[i].name.as_str() {
+                    "kick" => kick = pcm,
+                    // キックが鳴っている間 (5 ms 単位でキックのエネルギーが最大の 1/10 以上) にベースが持つエネルギーの割合。
+                    // サイドチェインを外した場合と比べる
+                    "bass" if !kick.is_empty() => {
+                        let mut dry = s.clone();
+                        dry.tracks[i].fx.retain(|f| f.name() != "comp");
+                        let frames = |x: &[f32]| -> Vec<f64> {
+                            x.chunks(480)
+                                .map(|c| c.iter().map(|v| (*v as f64).powi(2)).sum())
+                                .collect()
+                        };
+                        let k = frames(&kick);
+                        let kmax = k.iter().cloned().fold(0.0, f64::max);
+                        let share = |b: &[f32]| {
+                            let b = frames(b);
+                            let on: f64 = b
+                                .iter()
+                                .zip(&k)
+                                .filter(|(_, k)| **k > kmax * 0.1)
+                                .map(|x| x.0)
+                                .sum();
+                            on / b.iter().sum::<f64>()
+                        };
+                        println!(
+                            "{g:?}: キックが鳴っている間のベースのエネルギー割合 {:.2} (サイドチェイン無しなら {:.2})",
+                            share(&pcm),
+                            share(&solo_of(&dry, i))
+                        );
+                    }
+                    _ => {}
+                }
                 solo_rows.push(format!(
                     "| {g:?} | {} | {:.1} | {:.2} | {:.1} |",
                     s.tracks[i].name, m.rms_db, m.corr, m.mono_db

@@ -100,6 +100,8 @@ tracks:
 - name: kick
   inst: {type: drum, kind: kick, decay: 0.6, tone: 0.15}
   volume: 0.45
+  fx:
+  - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
   clips:
   - {clip: four, at: 1, loop: 4}
   - {clip: four, at: 5, loop: 16}
@@ -130,9 +132,12 @@ tracks:
   - {clip: fill, at: 76}
   - {clip: backbeat, at: 77, loop: 4}
 - name: hat
-  inst: {type: drum, kind: hat, tone: 0.7, noise: lfsr}
+  inst: {type: drum, kind: hat, tone: 0.7, noise: lfsr, attack: 0.001}
   volume: 0.16
-  pan: 0.25
+  pan: 0.15
+  fx:
+  - {type: eq, high: -2.0, high_freq: 10000.0, hp: 500.0}
+  - {type: notepan, mode: alternate, depth: 0.25}
   clips:
   - {clip: offbeat, at: 1, loop: 4}
   - {clip: offbeat, at: 5, loop: 16}
@@ -142,8 +147,11 @@ tracks:
   - {clip: offbeat, at: 77, loop: 7}
 - name: crash
   inst: {type: drum, kind: crash, noise: lfsr}
-  volume: 0.2
-  pan: -0.2
+  volume: 0.18
+  pan: -0.15
+  fx:
+  - {type: eq, high: -2.0, high_freq: 9000.0, hp: 300.0}
+  - {type: width, amount: 1.4}
   clips:
   - {clip: hit, at: 45}
   - {clip: hit, at: 61}
@@ -157,9 +165,9 @@ tracks:
     decay: 0.1
     sustain: 0.9
     release: 0.02
-  volume: 0.42
+  volume: 0.39
   fx:
-  - {type: duck, depth: 0.25, release: 0.3}
+  - {type: eq, hp: 35.0}
   clips:
   - {clip: bass_oct, at: 3, loop: 2, octave: -1, follow: root}
   - {clip: bass_oct, at: 5, loop: 16, octave: -1, follow: root}
@@ -172,15 +180,27 @@ tracks:
 - name: lead
   inst:
     type: synth
+    preset: chip_lead
     osc: pulse
-    duty: 0.25
     voices: 2
     attack: 0.001
     decay: 0.12
     sustain: 0.75
     release: 0.04
-  volume: 0.16
+    env2:
+      attack: 0.001
+      decay: 0.04
+      release: 0.02
+    lfo1:
+      delay: 0.18
+    mods:
+    - {src: lfo1, dst: pitch, depth: 0.25}
+    - {src: env2, dst: pitch, depth: -1.0}
+  volume: 0.18
   pan: -0.2
+  fx:
+  - {type: crush, mix: 0.35}
+  - {type: delay, time: 0.5, feedback: 0.25, mix: 0.18, pingpong: false, damp: 0.5}
   clips:
   - {clip: a1, at: 5}
   - {clip: a2, at: 7}
@@ -221,14 +241,22 @@ tracks:
 - name: pulse2
   inst:
     type: synth
+    preset: chip_square
     osc: pulse
     voices: 2
     attack: 0.001
     decay: 0.12
     sustain: 0.6
     release: 0.04
+    lfo1:
+      rate: 6.0
+      delay: 0.25
+    mods:
+    - {src: lfo1, dst: pitch, depth: 0.2}
   volume: 0.08
   pan: 0.3
+  fx:
+  - {type: crush, mix: 0.35}
   clips:
   - {clip: a1, at: 13, transpose: -2}
   - {clip: a2, at: 15, transpose: -2}
@@ -265,9 +293,9 @@ tracks:
     sustain: 0.5
     release: 0.03
   volume: 0.07
-  pan: 0.1
   fx:
-  - {type: crush, bits: 6.0, downsample: 2.0, mix: 0.5}
+  - {type: crush, bits: 7.0, downsample: 2.0, mix: 0.5}
+  - {type: notepan, mode: alternate, depth: 0.4}
   clips:
   - {clip: arp_updown, at: 29, loop: 8, follow: chord}
   - {clip: arp_updown, at: 37, loop: 8, follow: chord}
@@ -276,5 +304,8 @@ tracks:
   - {clip: arp_updown, at: 77, loop: 4, follow: chord}
   - {clip: chord_hit, at: 84, follow: chord}
 master:
-  volume: 0.72
+  volume: 0.9
   ceiling: -1.0
+  fx:
+  - {type: eq, mid: -1.0, mid_freq: 300.0, hp: 25.0}
+  - {type: comp, threshold: -10.0, ratio: 2.0, attack: 10.0, release: 200.0}

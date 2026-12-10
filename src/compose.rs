@@ -1459,7 +1459,10 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.hold("pad", "fx.width.amount", a, 1.7);
             b.hold(keys, "fx.reverb.mix", a, 0.38);
             if e <= p.bars {
-                b.hold("pad", "fx.reverb.mix", e, 0.28);
+                // 次がビルドならビルドのランプ (0.28 から) が戻す
+                if next != Some(Build) {
+                    b.hold("pad", "fx.reverb.mix", e, 0.28);
+                }
                 b.hold("pad", "fx.width.amount", e, 1.3);
                 b.hold(
                     keys,

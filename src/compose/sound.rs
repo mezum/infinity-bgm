@@ -205,7 +205,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Trance => &[Bass::SawPluck, Bass::SawPluck, Bass::Fm],
         Edm => &[Bass::Reese, Bass::SawDrive, Bass::Fm],
         Eurobeat => &[Bass::Octave, Bass::Octave, Bass::Fm],
-        Chiptune => &[Bass::Octave],
+        Chiptune => &[Bass::Octave], // 使わない
     });
     let chords = *rng.pick(match g {
         // リードと同じ鍵盤にならないようにする
@@ -215,7 +215,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Trance => &[Chords::GateSaw, Chords::GatePad],
         Edm => &[Chords::Pluck, Chords::Pluck, Chords::Stab],
         Eurobeat => &[Chords::Brass],
-        Chiptune => &[Chords::Pluck],
+        Chiptune => &[Chords::Pluck], // 使わない (チップチューンは chip() で別に作る)
     });
     let arp = *rng.pick(match g {
         Trance => &[Arp::Pluck, Arp::Pluck, Arp::Bell][..],
@@ -1179,13 +1179,21 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
 /// コンプは 2:1・アタック 10 ms で、ピークを 2〜3 dB 均す程度に留める (ポンピングや歪みを出さない)
 pub(super) fn master_fx(g: Genre) -> Vec<FxSpec> {
     vec![
-        fx!(Eq {
-            hp: 25.0,
-            mid: -1.0,
-            mid_freq: 300.0,
-            mid2: if g == Genre::Chiptune { 0.0 } else { 1.0 },
-            mid2_freq: 3000.0
-        }),
+        if g == Genre::Chiptune {
+            fx!(Eq {
+                hp: 25.0,
+                mid: -1.0,
+                mid_freq: 300.0
+            })
+        } else {
+            fx!(Eq {
+                hp: 25.0,
+                mid: -1.0,
+                mid_freq: 300.0,
+                mid2: 1.0,
+                mid2_freq: 3000.0
+            })
+        },
         fx!(Comp {
             threshold: -10.0,
             ratio: 2.0,
