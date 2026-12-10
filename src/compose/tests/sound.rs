@@ -14,11 +14,12 @@ fn sound_chains() {
             let s = generate(g, seed, &Options::default());
             // オートメーション先 (fx.reverb.mix など) とサイドチェインの参照を描画側で検証する
             crate::render::Renderer::new(&s).unwrap_or_else(|e| panic!("{g:?} {seed}: {e}"));
-            // テクノのランブルのリバーブ (100% wet でキックを伸ばす音作り。空間ではない) は数えない
+            // テクノのランブルのリバーブ (100% wet でキックを伸ばす音作り。空間ではない) と、変わり目に 1 回鳴るだけの
+            // ウインドチャイムのリバーブは数えない
             let reverbs = s
                 .tracks
                 .iter()
-                .filter(|t| t.name != "rumble")
+                .filter(|t| t.name != "rumble" && !t.name.starts_with("chime_"))
                 .flat_map(|t| &t.fx)
                 .filter(|f| matches!(f, FxSpec::Reverb(_)))
                 .count();
@@ -1740,6 +1741,183 @@ fn instrument_presets_sane() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 曲の中のウインドチャイム 1 回の音量の形 (`chime_shape`)
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ChimeShape {
+    /// 最初の粒が 1 ms ごとのパワーの最大に届くまで (ms)。粒の頭の硬さ
+    pub(super) grain_ms: f64,
+    /// 最初の粒の大きさ (全体の最大との差 dB、20 ms 窓)。0 に近いほど急に鳴り始める
+    pub(super) first_db: f64,
+    /// 鳴り始めから全体の最大の -6 dB に届くまで (拍)
+    pub(super) rise_beats: f64,
+    /// 最後の粒の大きさ (全体の最大との差 dB)。0 に近いほど急に終わる
+    pub(super) last_db: f64,
+    /// 最後の粒 (音長の終わり) から全体の最大の -20 dB / -60 dB に落ちるまで (秒)
+    pub(super) t20: f64,
+    pub(super) t60: f64,
+    /// リバーブ・ディレイを外したときの -60 dB までの時間 (秒) と、終わりの 0.3〜1.5 秒後の大きさの差 (チェーンありの方が大きい dB)
+    pub(super) dry_t60: f64,
+    pub(super) wet_db: f64,
+    /// 次のセクションの頭の 2 拍目 (上昇は音長の終わり = セクションの頭の 1 拍後から 1 拍、下降は鳴り始めから 8 小節後の 1 拍) の大きさ (最大との差 dB)
+    pub(super) next_db: f64,
+    /// 4 kHz 以上と 3〜8 kHz のエネルギーの割合 (全体比 dB。鳴り始めから終わりの 1 秒後まで)
+    pub(super) hi4: f64,
+    pub(super) mid38: f64,
+    /// 同じ区間の RMS (dBFS。帯域の絶対量は これ + 割合)
+    pub(super) rms: f64,
+}
+
+/// 曲 `s` のチャイムのトラック `track` の最初の 1 回を、そのトラックだけ (チェーン込み・マスター素通し) で描画して形を測る
+pub(super) fn chime_shape(s: &Score, track: &str) -> Option<ChimeShape> {
+    let t = s.tracks.iter().find(|t| t.name == track)?;
+    let pl = t.clips.iter().find(|c| c.param.is_none())?.clone();
+    let clip = &s.clips[&pl.clip];
+    let beats = clip.len();
+    let up = clip.pickup > 0.0;
+    // 3 小節目の頭に置いて (上昇はその前の拍から鳴る)、下降は 8 小節後まで描画する
+    let mut x = s.clone();
+    let at = 3;
+    let bars = at + 9;
+    x.tracks = vec![Track {
+        clips: vec![Placement {
+            at: Pos::bar(at),
+            ..pl
+        }],
+        ..t.clone()
+    }];
+    x.master.fx.clear();
+    x.master.clips.clear();
+    x.master.volume = 1.0;
+    x.bars = bars;
+    x.sections = vec![Section {
+        kind: SectionKind::Drop,
+        name: "x".into(),
+        at: 1,
+        bars,
+    }];
+    x.tempo.truncate(1);
+    x.key.truncate(1);
+    x.chords.retain(|c| c.at + 8 <= bars + 1);
+    let pcm = crate::render(&x).ok()?.pcm;
+    // リバーブ・ディレイを外した描画 (残響の寄与を測る)
+    for f in &mut x.tracks[0].fx {
+        if matches!(f.name(), "reverb" | "delay") {
+            f.set("mix", 0.0);
+        }
+    }
+    let dry = crate::render(&x).ok()?.pcm;
+    let spb = 60.0 / x.tempo[0].bpm * 48_000.0;
+    let bar_s = ((at - 1) as f64 * 4.0 * spb) as usize;
+    let len = (beats * spb) as usize;
+    let (on, end) = if up {
+        (bar_s - len, bar_s)
+    } else {
+        (bar_s, bar_s + len)
+    };
+    // 1 ms と 20 ms ごとのパワー (dB)
+    let env = |win: usize| -> Vec<f64> { pcm.chunks(2 * win).map(rms_db).collect() };
+    let (e1, e20) = (env(48), env(960));
+    let max = e20.iter().cloned().fold(-200.0, f64::max);
+    let first = &e1[on / 48..on / 48 + 40];
+    let gmax = first.iter().cloned().fold(-200.0, f64::max);
+    let grain_ms = first.iter().position(|&v| v >= gmax - 1.0).unwrap() as f64;
+    // a サンプル目からの 20 ms
+    let w = |a: usize| rms_db(&pcm[2 * a..2 * (a + 960)]);
+    let rise = (on / 960..).find(|&i| e20[i] >= max - 6.0).unwrap();
+    let after = |e20: &[f64], db: f64| {
+        let last = (end / 960..e20.len())
+            .rfind(|&i| e20[i] >= max - db)
+            .unwrap_or(end / 960);
+        ((last + 1) * 960).saturating_sub(end) as f64 / 48_000.0
+    };
+    let dry20: Vec<f64> = dry.chunks(2 * 960).map(rms_db).collect();
+    // 終わりの 0.3〜1.5 秒後
+    let (ta, tb) = (2 * (end + 14_400), 2 * (end + 72_000));
+    let next = if up {
+        end + spb as usize
+    } else {
+        on + (32.0 * spb) as usize
+    };
+    // 鳴り始めから終わりの 1 秒後までの帯域 (4 kHz 以上・3〜8 kHz のエネルギー比 dB)
+    let mono: Vec<f32> = pcm[2 * on..2 * (end + 48_000).min(pcm.len() / 2)]
+        .chunks(2)
+        .map(|f| 0.5 * (f[0] + f[1]))
+        .collect();
+    let energy = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+    let total = energy(&mono).max(1e-20);
+    let (l3, l4, l8) = (
+        energy(&lowpass(&mono, 3000.0)),
+        energy(&lowpass(&mono, 4000.0)),
+        energy(&lowpass(&mono, 8000.0)),
+    );
+    let db = |x: f64| 10.0 * (x.max(1e-20) / total).log10();
+    Some(ChimeShape {
+        grain_ms,
+        first_db: w(on) - max,
+        rise_beats: (rise * 960).saturating_sub(on) as f64 / spb,
+        last_db: w(end) - max,
+        t20: after(&e20, 20.0),
+        t60: after(&e20, 60.0),
+        dry_t60: after(&dry20, 60.0),
+        wet_db: rms_db(&pcm[ta..tb]) - rms_db(&dry[ta..tb]),
+        next_db: rms_db(&pcm[2 * next..2 * (next + spb as usize)]) - max,
+        hi4: db(total - l4),
+        mid38: db(l8 - l3),
+        rms: 10.0 * (total / mono.len() as f64).log10(),
+    })
+}
+
+/// ウインドチャイムのなだらかさ (感想「もう少しなだらかに鳴らしたい。残響音もあるともっと良い」)。チャイムを使う 5 ジャンルの
+/// 上昇 / 下降を曲から 1 つずつ取り出して描画し、`chime_shape` を測る (`--nocapture` で表示)。粒の頭が 4 ms 以上かけて立ち上がり、
+/// 最初の粒は全体の最大より 10 dB 以上小さく、最大の -6 dB に届くまで 0.5 拍以上、最後の粒も 3 dB 以上小さい (山の形)。
+/// リバーブの残響が足されている (終わりの 0.3〜1.5 秒後が残響なしより 0.5 dB 以上大きい)、上昇の次のセクションの頭の 2 拍目は
+/// 最大より 12 dB 以上小さい (残響で濁らない)、4 kHz 以上のエネルギーは全体の -4 dB 以下 (耳に痛い高域を抑える)
+#[test]
+fn wind_chime_is_smooth() {
+    for g in GENRES.into_iter().filter(|&g| g != Genre::Chiptune) {
+        for track in ["chime_up", "chime_down"] {
+            // ユーロビートはブレイクが無いので下降は出ない
+            let Some((seed, s)) = (1..=40u64)
+                .map(|seed| (seed, generate(g, seed, &Options::default())))
+                .find(|(_, s)| s.tracks.iter().any(|t| t.name == track))
+            else {
+                assert!(
+                    g == Genre::Eurobeat && track == "chime_down",
+                    "{g:?}: {track} が無い"
+                );
+                continue;
+            };
+            let c = chime_shape(&s, track).unwrap();
+            println!(
+                "{g:?} {seed} {track}: 粒の頭 {:.0} ms / 最初の粒 {:.1} dB / -6 dB まで {:.2} 拍 / 最後の粒 {:.1} dB / 終わりから -20 dB {:.2} 秒・-60 dB {:.2} 秒 (残響なしで {:.2} 秒、0.3〜1.5 秒後の残響の寄与 {:+.1} dB) / 次の頭 {:.1} dB / 4 kHz 以上 {:.1} dB・3〜8 kHz {:.1} dB (RMS {:.1} dBFS)",
+                c.grain_ms,
+                c.first_db,
+                c.rise_beats,
+                c.last_db,
+                c.t20,
+                c.t60,
+                c.dry_t60,
+                c.wet_db,
+                c.next_db,
+                c.hi4,
+                c.mid38,
+                c.rms
+            );
+            // 以前 (改善前) は 粒の頭 0〜1 ms・最初の粒 -0.2〜-4.0 dB・-6 dB まで 0 拍・最後の粒 +0.1〜-1.7 dB・残響の寄与 -0.7〜+1.2 dB・
+            // 次の頭 -11.7〜-20.7 dB・4 kHz 以上 -1.8〜-6.4 dB
+            let bad = c.grain_ms < 4.0
+                || c.first_db > -10.0
+                || c.rise_beats < 0.5
+                || c.last_db > -3.0
+                || c.wet_db < 0.5
+                || c.t60 < c.dry_t60 - 0.1
+                || (track == "chime_up" && c.next_db > -12.0)
+                || c.hi4 > -4.0;
+            assert!(!bad, "{g:?} {seed} {track}: {c:?}");
+        }
+    }
 }
 
 /// リードの厚みの指標 (docs/metrics.md)。`LEAD_PHRASE` (16 分のリフ 1 小節 + 全音符 1 小節 (A5) + 休み 1 小節) を

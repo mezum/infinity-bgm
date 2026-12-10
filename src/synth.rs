@@ -2249,6 +2249,9 @@ const REV_MAX_SEC: f32 = 8.0;
 /// ウインドチャイムの粒の上限
 const MAX_GRAINS: usize = 24;
 
+/// ウインドチャイムの粒の立ち上がり (秒)。0 から直線で上げて、打った瞬間のクリック (硬さ) を和らげる
+const CHIME_ATTACK_SEC: f32 = 0.008;
+
 /// ウインドチャイムの棒の振動モード (両端自由の棒の 1〜3 次: 1 : 2.756 : 5.404) と相対音量
 const CHIME_MODES: [(f32, f32); 3] = [(1.0, 1.0), (2.756, 0.5), (5.404, 0.25)];
 
@@ -2258,6 +2261,8 @@ struct Grain {
     /// 鳴り始め (ノートオンからのサンプル数) と鳴っている長さ
     start: u32,
     life: u32,
+    /// 立ち上がりの傾き (1 サンプルあたりの増分)
+    att: f32,
     gl: f32,
     gr: f32,
     /// モードごとの [x, y, cos, sin, 減衰]。出力は y
@@ -2648,20 +2653,31 @@ fn chime_setup(v: &mut DrumVoice, p: &DrumParams, sr: f32) {
         } else {
             0.5
         };
-        // 両端の粒は音長の頭と終わりに合わせ、間の粒だけ時刻を揺らす
+        // 演奏順の位置 (0〜1)。粒の間隔は両端で広く中ほどで詰まり (なめらかに変わる)、強さは中ほどが山で
+        // 両端は 1/4 (-12 dB)。急に鳴り始めず、急に終わらない。1.3 倍は山にした分 (平均 0.73 倍) の音量の補い
+        let u = if n > 1 {
+            k as f32 / (n - 1) as f32
+        } else {
+            0.5
+        };
+        let at = u + 0.35 * (TAU * u).sin() / TAU;
+        let swell = 1.3 * (0.25 + 0.75 * (PI * u).sin());
+        // 両端の粒は音長の頭と終わりに合わせ、間の粒だけ時刻を揺らす (揺れは小さめ: 間隔のなめらかさを保つ)
         let dt = if k == 0 || k == n - 1 {
             0.0
         } else {
-            rand(&mut rng) * 0.45 * j * step
+            rand(&mut rng) * 0.2 * j * step
         };
-        let start = (k as f32 * step + dt).max(0.0) as u32;
+        let start = (at * (n - 1) as f32 * step + dt).max(0.0) as u32;
         let f = base * ((p.range * x + rand(&mut rng) * 0.6 * j) / 12.0).exp2();
-        let amp = 1.0 - 0.45 * j * (rand(&mut rng) * 0.5 + 0.5);
-        let pan = ((x * 2.0 - 1.0) * 0.7 + rand(&mut rng) * 0.25 * j).clamp(-1.0, 1.0);
+        let amp = swell * (1.0 - 0.45 * j * (rand(&mut rng) * 0.5 + 0.5));
+        // 中ほど (中央寄り) の粒が大きいので、左右は以前 (±0.7) より広く振る (両端は振り切る)
+        let pan = ((x * 2.0 - 1.0) * 1.05 + rand(&mut rng) * 0.25 * j).clamp(-1.0, 1.0);
         let tau = tau0 * (2000.0 / f).powf(0.3);
         let g = &mut v.grains[k];
         g.start = start;
         g.life = (tau * 9.2 * sr) as u32;
+        g.att = 1.0 / (CHIME_ATTACK_SEC * sr).max(1.0);
         (g.gl, g.gr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
         for (m, &(ratio, a)) in g.m.iter_mut().zip(&CHIME_MODES) {
             let fm = f * ratio;
@@ -2702,6 +2718,7 @@ fn chime_tick(v: &mut DrumVoice) -> (f32, f32) {
             m[1] = d * (x * sn + y * c);
             s += m[1];
         }
+        let s = s * ((t - g.start) as f32 * g.att).min(1.0);
         l += s * g.gl;
         r += s * g.gr;
     }
