@@ -339,7 +339,7 @@ fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
 }
 
 /// トラックの定義 (名前, 音源, 音量, パン, エフェクト, follow, オクターブ)。
-/// 音量は mix_report (tests.rs) の RMS・帯域バランスを見ながら決めた
+/// 音量は mix_report (tests/reports/sound.rs) の RMS・帯域バランスを見ながら決めた
 pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
     let g = p.genre;
     let mut sd = choose(g, &mut Rng::new(p.seed, "sound"));

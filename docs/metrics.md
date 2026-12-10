@@ -19,7 +19,8 @@ cargo test --release spice_rules -- --nocapture                       # dim / su
 ```
 
 `mood_report` はシード 1〜`MOOD_SEEDS` (既定 100) をジャンルごとに作曲し (前の曲には合わせない)、最終的な譜面から数える
-(描画はしない)。行が指標、列がジャンル。コードは `src/compose/tests.rs` の末尾 (`Mood` / `mood` / `mood_report` / `mood_limits`)、
+(描画はしない)。行が指標、列がジャンル。コードは `src/compose/tests/` (`Mood` / `mood` は `common.rs`、`mood_report` は
+`reports/mood.rs`、`mood_limits` は `mood.rs`。全体の置き場所は 7 章)、
 数え方は `src/compose/stats.rs` (`chord_colors`・`sus_places`・`analyze`・`nct`・`clashes`・`climax`)。
 
 ## 2. 指標の意味
@@ -209,3 +210,36 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   「とても暗い」(全部短調) で 1000 曲中 19 曲、「暗い」で 12 曲ある (12 シードでは「とても暗い」のチップチューンに 1 曲)。
   平均は とても暗い 0.0087 / 暗い 0.0055 / 中間 0.0019 / 明るい 0.0040 / とても明るい 0.0004
 - 音色・テンポ・音域による明暗はスコアに入れていない (5 章)
+
+## 7. テストとレポートの置き場所
+
+作曲のテストは `src/compose/tests/` に、目的別に分けて置いている (README の「開発 (テスト)」)。回帰テストは領域ごとのファイル、
+`#[ignore]` の計測レポートは `reports/` の同じ名前のファイル、複数の領域で使う補助 (`SEEDS`・`measure`・`render_one`・`rms_db`・
+`Mood` / `mood`) は `common.rs`。実行はどれも関数名で指定する (`cargo test --release -- --ignored <名前> --nocapture`、
+回帰テストは `cargo test --release <名前> -- --nocapture`)。
+
+| ファイル | 回帰テスト |
+|---|---|
+| `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` |
+| `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `bass_root_degree` `bass_pattern_distribution` |
+| `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` |
+| `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` |
+| `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
+| `mood.rs` | `mood_limits` `mood_levels_keep_limits` `mood_parse_auto_and_overlap_keys` `mood_changes_in_endless_chain` |
+| `title.rs` | `title_variety` `title_matches_mood` |
+
+| ファイル | レポート (`#[ignore]`) |
+|---|---|
+| `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
+| `reports/melody.rs` | `melody_report` `nct_report` |
+| `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` |
+| `reports/mood.rs` | `mood_report` `brightness_report` |
+| `reports/title.rs` | `title_report` |
+| `reports/examples.rs` | `examples_report` (docs/examples.md) |
+
+作曲以外のレポートは各ファイルのテストにある: `dj.rs` の `tempo_report`・`kind_distribution`・`skip_timing`・`soak`、
+`render.rs` の `fx_load`・`hit_timing_report`。
+
+新しい指標を足すときは、計測レポートを `reports/` の領域のファイルに、しきい値の回帰テストを領域のファイルに置き、上の表と
+4 章の対応表に足す。

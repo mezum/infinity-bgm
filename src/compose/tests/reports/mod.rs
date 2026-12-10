@@ -1,0 +1,10 @@
+//! `#[ignore]` の計測レポート (表を出すもの)。どれも `cargo test --release -- --ignored <名前> --nocapture` で実行する
+//! (名前と指標の対応は docs/metrics.md)。回帰テストはここに置かない
+
+mod examples;
+mod harmony;
+mod melody;
+mod mood;
+mod sound;
+mod structure;
+mod title;

@@ -1328,19 +1328,15 @@ mod tests {
     fn engine_runs_headless() {
         let dir = std::env::temp_dir().join(format!("infinity-bgm-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let sunset = Score::from_yaml(include_str!("../tests/fixtures/sunset_drive.yaml")).unwrap();
+        let song = Score::from_yaml(include_str!("../tests/fixtures/mini_b.yaml")).unwrap();
         let cfg = Config {
             device: Some(NULL_DEVICE.into()),
             save_dir: Some(dir.clone()),
             ..Config::default()
         };
-        let e = Engine::start(cfg, Box::new(move |_| Ok(sunset.clone()))).unwrap();
+        let e = Engine::start(cfg, Box::new(move |_| Ok(song.clone()))).unwrap();
         e.send(Command::Enqueue(
-            concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/neon_highway.yaml"
-            )
-            .into(),
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mini_a.yaml").into(),
         ));
         e.send(Command::SetVisualizer(true));
         e.send(Command::SetTransition(Some(TransitionKind::EchoOut)));
@@ -1365,8 +1361,8 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         let count = |t: &str| saved.iter().filter(|f| f.ends_with(t)).count();
-        assert_eq!(count("_Neon_Highway.yaml"), 1, "{saved:?}");
-        assert!(count("_Sunset_Drive.yaml") >= 2, "{saved:?}");
+        assert_eq!(count("_Mini_A.yaml"), 1, "{saved:?}");
+        assert!(count("_Mini_B.yaml") >= 2, "{saved:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1376,7 +1372,7 @@ mod tests {
     #[test]
     fn grab_and_scrub_headless() {
         let dir = std::env::temp_dir().join(format!("infinity-bgm-scrub-{}", std::process::id()));
-        let sunset = Score::from_yaml(include_str!("../tests/fixtures/sunset_drive.yaml")).unwrap();
+        let song = Score::from_yaml(include_str!("../tests/fixtures/mini_b.yaml")).unwrap();
         let cfg = Config {
             device: Some(NULL_DEVICE.into()),
             save_dir: Some(dir.clone()),
@@ -1391,9 +1387,17 @@ mod tests {
             while calls > 1 && !go2.load(Relaxed) && t0.elapsed() < Duration::from_secs(90) {
                 std::thread::sleep(Duration::from_millis(5));
             }
-            Ok(sunset.clone())
+            Ok(song.clone())
         });
         let e = Engine::start(cfg, sup).unwrap();
+        // 途中で失敗しても、e より先に落ちて go を立てる (終了がワーカーの 90 秒の待ちを待たないように)
+        struct Release(Arc<AtomicBool>);
+        impl Drop for Release {
+            fn drop(&mut self) {
+                self.0.store(true, Relaxed);
+            }
+        }
+        let _release = Release(go.clone());
         let wait = |what: &str, f: &dyn Fn(&Status) -> bool| {
             let t0 = Instant::now();
             loop {
@@ -1409,6 +1413,7 @@ mod tests {
         // 次の曲の締切の 1 秒前で止まる (同じ位置が 0.2 秒続く)
         let st = wait("曲が始まる", &|st| pos(st) > 5.0 && st.next.is_none());
         let mut last = (pos(&st), Instant::now());
+        let t_stop = Instant::now();
         loop {
             std::thread::sleep(Duration::from_millis(50));
             let p = pos(&e.status());
@@ -1418,7 +1423,11 @@ mod tests {
             if p != last.0 {
                 last = (p, Instant::now());
             }
-            assert!(last.1.elapsed() < Duration::from_secs(60));
+            // 位置が動き続けても (止まらなくても) 上限で失敗させる
+            assert!(
+                t_stop.elapsed() < Duration::from_secs(60),
+                "止まらない: {p}"
+            );
         }
         let p0 = last.0;
         e.send(Command::Grab);
@@ -1476,7 +1485,7 @@ mod tests {
     /// 別のデバイスに切り替えられ、終了も待たされない
     #[test]
     fn hung_device_does_not_stall_engine() {
-        let sunset = Score::from_yaml(include_str!("../tests/fixtures/sunset_drive.yaml")).unwrap();
+        let song = Score::from_yaml(include_str!("../tests/fixtures/mini_b.yaml")).unwrap();
         let dir = std::env::temp_dir().join(format!("infinity-bgm-hang-{}", std::process::id()));
         let cfg = |d: &str| Config {
             device: Some(d.into()),
@@ -1485,7 +1494,7 @@ mod tests {
             ..Config::default()
         };
         let sup = || -> Supplier {
-            let s = sunset.clone();
+            let s = song.clone();
             Box::new(move |_| Ok(s.clone()))
         };
         let t0 = Instant::now();
