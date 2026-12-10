@@ -79,9 +79,9 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | メロディの跳躍 (4 度以上 / 6 度以上) | 0.14 / 0.03 | 0.16 / 0.04 | 0.20 / 0.04 | 0.22 / 0.06 | 0.19 / 0.05 | 0.22 / 0.06 |
 | メロディの 2 度 / 音階の連続 | 0.38 / 0.01 | 0.26 / 0.00 | 0.34 / 0.01 | 0.28 / 0.01 | 0.33 / 0.01 | 0.31 / 0.01 |
 | 浮いた音 | 0.0000 | 0.0000 | 0.0000 | 0.0001 | 0.0002 | 0.0001 |
-| 半音の衝突 | 0.0002 | 0.0000 | 0.0000 | 0.0006 | 0.0000 | 0.0128 |
-| 最後のドロップが最高音 | 98% | 99% | 98% | 100% | 31% | 93% |
-| 最高音の位置 (フレーズ内) | 0.61 | 0.62 | 0.65 | 0.62 | 0.53 | 0.63 |
+| 半音の衝突 | 0.0002 | 0.0000 | 0.0000 | 0.0008 | 0.0000 | 0.0124 |
+| 最後のドロップが最高音 | 99% | 100% | 99% | 100% | 40% | 94% |
+| 最高音の位置 (フレーズ内) | 0.61 | 0.62 | 0.65 | 0.63 | 0.53 | 0.63 |
 | アウフタクト (回/曲) / 4 小節頭 | 2.6 / 0.04 | 1.4 / 0.00 | 3.9 / 0.08 | 3.9 / 0.05 | 6.7 / 0.08 | 6.0 / 0.10 |
 | 曲の長さ (平均 / 最短〜最長) | 3:54 / 2:46〜4:59 | 3:59 / 2:41〜5:00 | 3:42 / 2:31〜4:50 | 3:35 / 2:15〜4:42 | 3:42 / 2:31〜4:43 | 3:19 / 2:04〜4:53 |
 | 構成の型 (種類 / 最多の型の割合) | 87 / 3% | 91 / 3% | 92 / 3% | 95 / 3% | 95 / 2% | 92 / 3% |
@@ -95,7 +95,8 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 - セカンダリードミナントは 8 小節あたり 0.2〜0.4 回。サビの素材に入ると繰り返されるので、1 曲あたりでは 3〜6 回
 - 半音の衝突はチップチューンだけ 1.5% (パルス波のアルペジオと持続音)。曲ごとの上限は `harmony_variety_and_clashes` で見ている
 - テクノは非ダイアトニック和音・dim・セカンダリードミナント・短調の V・転調がほぼ 0 (様式として 1〜2 コードの停滞と、スタブ・アルペジオをスケール内の音だけにするため。docs/genres.md 5b.3)。短調の曲が 90% (上限も 90%)
-- ユーロビートの「最後のドロップが最高音」が 59% なのは、リフ・B メロが最後のサビより高いことがあるため (`climax_alignment` でも対象外)
+- 「最後のドロップが最高音」・半音の衝突・最高音の位置は、ビルドのロール・ハモリの続き・最後のドロップの崩し (docs/melody.md 6.9〜6.11) の後に取り直した。
+  ユーロビートの「最後のドロップが最高音」が 40% (崩す前 31%) なのは、リフ・B メロが最後のサビより高いことがあるため (`climax_alignment` でも対象外)
 
 ## 4. 感想 → 指標 → しきい値
 
@@ -123,6 +124,9 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | euro beat のリフや主旋律の音があまり目立っていないので、もう少しアタックが強めになる様にして欲しい。主旋律もリフの様に刻んで欲しい (docs/melody.md 6.7、2026-12。アタックは音色側) | ユーロビートのサビの主旋律の音価の分布・1 小節の音数・2 拍以上の音の位置・同音の連続・休符・シンコペーション・発音位置 (`lead_rhythm_report`。改善前 8 分以下 51%・1 小節 5.0 音・2 拍以上の音の 54% がフレーズの途中、改善後 91%・7.4 音・0%) | 8 分以下の音 8 割以上、1 小節 6 音以上、2 拍以上の音はフレーズ末 (4 小節単位の最後の小節) だけ、B メロの音数はサビ未満 (`eurobeat_chorus_chops`、25 シード)。サビの 16 分 ≤ 0.2 (`eurobeat_shape`、リフとの対比) |
 | メインメロディは盛り上がるところは数音だけ和音にできると良いかも (docs/melody.md 6.5) | ハモリの数・位置 (セクション)・音程の分布・3 和音の割合 (`harmony_notes_report`。1 曲 6 箇所前後、最後のドロップが最も多い) | 盛り上がるセクション (ドロップ相当、リフを除く) の外に 0、1 セクション 8 小節あたり 2 箇所・1 曲 16 箇所まで、主旋律がトップノート、コードトーン、主旋律・構成音・ベースと半音の衝突 0、合計の音量の跳ね 2.5 dB 以内、ハモリのある曲 8 割以上 (`lead_harmony`)。主旋律の指標はハモリを除いて数える |
 | (盛り上がり) | 最後のドロップが最高音 | ハウス・トランス・EDM は 8 割以上 (`climax_alignment`) |
+| build の前にメロディがあったら少しずつロールしていく様にメロディを build においた方が良い。急にメロディがなくなるから盛り下がる (docs/melody.md 6.9、2026-12) | ロールのあるビルドの数・直前の主旋律との対応・ロールの音のコードトーン率・発音間隔の詰まり方・強さの変化 (`build_roll --nocapture`。改善前 0、改善後 ハウス 20 / 42・トランス 39 / 39・EDM 44 / 44 ビルド) | 直前の最後の 2 小節に主旋律があるビルドにだけロール (テクノは無し)、コードトーン、最後の 1 拍は空き、最後の 2 小節の発音間隔は半拍以下、強さは単調に上がる (`build_roll`)。ロールのあるビルドでロール (主役) − 伴奏 +2 dB 以上 (`lead_stands_out`) |
+| メロディを和音にする時、後続の 1, 2 拍分は和音にしたままの方が良さそう。ルート音は維持するパターンも (docs/melody.md 6.10、2026-12) | 後続の音まで和音が続く箇所の割合・伸ばしたハモリの上で主旋律が動く箇所の割合・1 箇所の長さ (`harmony_holds --nocapture`。改善前 0 / 0、改善後 0.50 / 0.10・平均 2.1 拍) | 後続まで続く箇所 4 割以上、伸ばしたまま上が動く箇所 5%〜7 割、続けるのは頭の音の後 2 拍まで (`harmony_holds`)。`lead_harmony` の箇所はハモリのまとまりで数える |
+| 長い曲は最後のサビだけ部分的にテーマを崩して高い音にいく確率をあげて良い (docs/melody.md 6.11、2026-12) | 長い曲 (3:45 以上・ドロップ相当 2 回以上) のうち崩した曲の割合・最後のドロップが最高音 (`last_drop_climbs --nocapture`・`mood_report`。改善前 ユーロビート 31%・チップチューン 93%、改善後 40%・94%) | 長くない曲では崩さない、崩すのは最後のドロップの最後のフレーズの 5〜7 小節目だけでリズムはそのまま、長い曲の 4〜8 割、崩した曲の 9 割以上で最後のドロップが最高音 (`last_drop_climbs`) |
 | 長く流すとテンポが 143〜146 BPM に寄って単調 (以前) → 各ジャンルは典型的なテンポで (要望、2026-12) | ジャンルごとのテンポの範囲と散らばり・ジャンルの比率・重ねる組のテンポ差・種類の分布 | 300 曲で各曲がジャンルの範囲内・範囲の半分以上の値が出る、ジャンルは各 12〜28%、重ねる組はテンポ差 3 BPM 以内、重なる種類 3.5〜5.5 割・どの種類も 27% 以下・同じ種類が続かない、重ねない組で 25 BPM 以上の差がある (`tempo_follows_genre`)。house + euro-beat だけなら別ジャンルの組は全て重ねない種類・比率 35〜65% (`disjoint_genres_never_overlap_across`)。表は下の「テンポとジャンル」 |
 | カットイン系ではキーも大きく変えてよい (要望) | 重ねない繋ぎの前の曲とのキーの差・余韻との半音の衝突 | キーの差が 12 通りのうち 10 通り以上・主音は 12 音とも 5 曲以上、重ねる組は同じキー・相対調か 5 度 (`keys_spread_with_cut_transitions`)。余韻が残る繋ぎの余韻は次の曲のセットアップ (和声無し) の上に乗るので半音の組は 0、キーも合わせない (`tail_link_avoids_semitone_clash`) |
 | (特に EDM の) ビルドのコード進行が似たような上昇系に偏っている (docs/harmony.md 9 章) | ビルドの進行の型の分布・根音の動き (2 度上行が半分以上 = rising)・根音の列の種類・ドロップの頭への繋がり (`build_report`。改善前 rising 57〜86%、改善後 24〜40%) | rising の型 40% 以下・根音の動きの rising 45% 以下、型 5 種以上・根音の列 25 種以上 (60 シード)、rising 以外の 1 つの型が 3 割以下、最後の和音が次のセクションの頭へ繋がる (4 度上・5 度上・全音上・半音上・主和音のペダル・V → IV)、2 回目のビルドが同じ型の曲 3〜8 割 (`build_progressions`) |
@@ -235,8 +239,8 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 
 | ファイル | 回帰テスト |
 |---|---|
-| `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` `gap_keeps_tail_and_fills` |
-| `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `melody_stays_in_scale` `eurobeat_chorus_chops` `lead_harmony` `bass_root_degree` `bass_pattern_distribution` |
+| `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `last_drop_climbs` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` `gap_keeps_tail_and_fills` |
+| `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `melody_stays_in_scale` `eurobeat_chorus_chops` `lead_harmony` `build_roll` `harmony_holds` `bass_root_degree` `bass_pattern_distribution` |
 | `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` `inversions_smooth_the_bass` `modulation_at_section_head_with_herald` `modulation_keeps_bass_to_the_end` |
 | `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` `euro_thick_lead` `house_sound` `trance_sound` `edm_sound` `chiptune_sound` `eurobeat_backing_sound` `euro_lead_attack` `lead_stands_out` `techno_sound` `techno_shape` `techno_loudness` |
 | `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |

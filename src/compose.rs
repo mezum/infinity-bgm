@@ -328,6 +328,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     let harm = Harm::new(plan.scale, &plan.chords);
     // メロディを先に作り、ドロップの最高音の小節に編曲の山 (レイヤー・クラッシュ・フィル) を合わせる
     let mut mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
+    plan.climbed = climb_last_drop(&plan, &harm, &mut mel);
     lift_last_drop(&plan, &harm, &mut mel);
     // 頂点の音を sus の音にしてから解決し、その前の小節に緊張する減七を置く (コードを変えるので和声を作り直す)
     climax_colors(&mut plan, &harm, &mut mel);
@@ -1023,6 +1024,8 @@ struct Plan {
     kit: Kit,
     /// ドロップ (開始小節) ごとのメロディの最高音の小節
     peaks: BTreeMap<u32, u32>,
+    /// 最後のドロップで主題を崩して上がったか ([`climb_last_drop`])
+    climbed: bool,
     /// エネルギーカーブの型 (form.rs。集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     arc: form::Arc,
@@ -1428,6 +1431,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         genre,
         seed,
         peaks: BTreeMap::new(),
+        climbed: false,
         arc,
         intro,
         setup_bass,
@@ -1952,6 +1956,110 @@ fn mel_pitch(p: &Plan, mt: &MelTrack, n: &Note) -> i32 {
         }
     });
     p.scale.semis(n.step) + n.acc + 12 * oct + up
+}
+
+/// 長い曲 (3:45 以上で、ドロップ相当が 2 回以上) の最後のドロップで主題を崩して上がる確率
+const CLIMB_P: f64 = 0.6;
+
+/// 長い曲の最後のドロップ (サビ) だけ、最後の 8 小節フレーズの 5〜7 小節目 (山の位置。終止の 8 小節目と前半は主題のまま) を
+/// 2〜4 段 (3〜5 度) か 1 オクターブ上へ移して、曲全体の最高音より上へ上がる (docs/melody.md 6.11)。移した骨格音が
+/// コードトーンでなくなれば近くのコードトーンへ寄せ、弱拍は同じ音型で埋め直す (`refit_line`)。曲全体の最高音を超え、
+/// MIDI 96 とセクション内の音域 2 オクターブを越えず、仕上げの後に同じ高さが 5 つ続かない最小の幅を選ぶ。乱数は専用の系列
+fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
+    let drops = p
+        .secs
+        .iter()
+        .filter(|s| s.kind() == SectionKind::Drop && s.part != Riff)
+        .count();
+    let long = p.bars as f64 * 240.0 / p.bpm >= 225.0 && drops >= 2;
+    let Some(last) = p.secs.iter().rev().find(|s| s.kind() == SectionKind::Drop) else {
+        return false;
+    };
+    if !long || !Rng::new(p.seed, "climb").chance(CLIMB_P) {
+        return false;
+    }
+    let range = last.t()..last.t() + last.bars as i32 * BAR;
+    let ph = range.end - 8 * BAR;
+    let win = ph + 4 * BAR..ph + 7 * BAR;
+    let mut rest = i32::MIN;
+    let mut low = i32::MAX;
+    for mt in mel.tracks.values() {
+        for n in &mt.notes {
+            let v = mel_pitch(p, mt, n);
+            if range.contains(&n.start) {
+                low = low.min(v);
+            } else {
+                rest = rest.max(v);
+            }
+        }
+    }
+    let Some(mt) = mel.tracks.get_mut("lead") else {
+        return false;
+    };
+    let idx: Vec<usize> = (0..mt.notes.len())
+        .filter(|&i| win.contains(&mt.notes[i].start) && mt.notes[i].role != melody::Role::Pickup)
+        .collect();
+    // 主題 (ドロップのメロディ) を作ったスタイル。移した音をコードに合わせ直すのに使う
+    let st: &melody::Style = match p.genre {
+        Genre::Trance => &melody::TRANCE,
+        Genre::Edm => &melody::EDM,
+        Genre::House => &melody::HOUSE,
+        Genre::Techno => &sound::techno::TECHNO,
+        Genre::Eurobeat => &melody::EURO_SABI,
+        Genre::Chiptune => &melody::CHIP,
+    };
+    let mut rng = Rng::new(p.seed, "climb-refit");
+    for d in [2, 3, 4, 7] {
+        // 骨格音を隣のコードトーンへ寄せ、弱拍を同じ音型で埋め直す (別の場所に置いた音と同じ扱い)
+        let mut moved: Vec<Note> = idx
+            .iter()
+            .map(|&i| Note {
+                step: mt.notes[i].step + d,
+                ..mt.notes[i]
+            })
+            .collect();
+        melody::refit_line(&mut rng, st, h, &mut moved);
+        let Some(top) = moved.iter().map(|n| mel_pitch(p, mt, n)).max() else {
+            return false;
+        };
+        // 仕上げ (tidy) の後も同じ高さが 5 つ続かない (移した音と前後の音が繋がって連打が延びないように)
+        let mut line = mt.notes.clone();
+        for (&i, n) in idx.iter().zip(&moved) {
+            line[i] = *n;
+        }
+        line.sort_by_key(|n| n.start);
+        melody::tidy(h, &mut line);
+        line.retain(|n| range.contains(&n.start));
+        let runs = line
+            .windows(5)
+            .any(|w| w.iter().all(|n| (n.step, n.acc) == (w[0].step, w[0].acc)));
+        let top = line
+            .iter()
+            .map(|n| mel_pitch(p, mt, n))
+            .max()
+            .unwrap_or(top)
+            .max(top);
+        let low = line
+            .iter()
+            .map(|n| mel_pitch(p, mt, n))
+            .min()
+            .unwrap_or(low)
+            .min(low);
+        // 5〜7 小節目の最高音が元より上がる (仕上げの後で見る)
+        let win_top = |v: &mut dyn Iterator<Item = &Note>| {
+            v.filter(|n| win.contains(&n.start))
+                .map(|n| mel_pitch(p, mt, n))
+                .max()
+        };
+        let higher = win_top(&mut line.iter()) > win_top(&mut idx.iter().map(|&i| &mt.notes[i]));
+        if higher && top > rest && p.root + top <= 96 && top - low <= 24 && !runs {
+            for (&i, n) in idx.iter().zip(moved) {
+                mt.notes[i] = n;
+            }
+            return true;
+        }
+    }
+    false
 }
 
 /// 最後のドロップの最高音が曲全体の最高音に届いていなければ、最後のドロップの頂点の音を
@@ -3164,7 +3272,14 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             } else {
                 a + 8
             };
-            // パーカッションは後半から (最高音が前半にあればそのブロックから)
+            // パーカッションは後半から (最高音が前半にあればそのブロックから)。主題を崩して上がった最後のドロップは
+            // 最高音が後ろへ移るので頭から (最後のドロップを最も厚く保つ)
+            let last_climb = p.climbed
+                && p.secs
+                    .iter()
+                    .rfind(|x| x.kind() == SectionKind::Drop)
+                    .is_some_and(|x| x.at == a);
+            let pa = if last_climb { a } else { pa };
             let pa = p.peaks.get(&a).map_or(pa, |&c| pa.min(a + (c - a) / 8 * 8));
             b.put("perc", k.perc, pa, e - pa);
             if g == Genre::House {
