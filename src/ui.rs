@@ -669,6 +669,8 @@ struct Layout {
     side: f32,
     /// 設定カードと凡例を出す
     settings: bool,
+    /// 設定の 2 枚 (楽曲・システム) を横に並べる (狭いとシステムの行の文字が切れるので縦に積む)
+    settings_row: bool,
     /// 文字・余白・全体波形の高さの倍率 (大きい窓で 1.25)
     zoom: f32,
 }
@@ -683,7 +685,17 @@ impl Layout {
             compact,
             strip,
             side: if w < 640.0 { 200.0 } else { 300.0 },
-            settings: !strip && !compact && h >= if narrow { 980.0 } else { 680.0 },
+            // 設定は 2 枚。縦に積む幅では 1 枚分 (見出しと余白) 高くなるので、波形が潰れないよう高い窓だけ
+            settings: !strip
+                && !compact
+                && h >= if narrow {
+                    1040.0
+                } else if w < 860.0 {
+                    740.0
+                } else {
+                    680.0
+                },
+            settings_row: w >= 860.0,
             zoom: if w >= 1400.0 && h >= 900.0 { 1.25 } else { 1.0 },
         }
     }
@@ -1496,6 +1508,14 @@ fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Opt
         .into_view()
 }
 
+/// システムの設定の行の見出し。幅は「表示タイミング」が入る分 (大きい窓では文字と一緒に広げる)
+fn system_label(t: &'static str) -> Div {
+    line(t, 12.0)
+        .w(88.0)
+        .flex_none()
+        .dyn_style(|s| s.w(88.0 * layout().zoom))
+}
+
 fn device_row(
     s: Sigs,
     send: &Send,
@@ -1515,7 +1535,7 @@ fn device_row(
         .flex_row()
         .items_center()
         .gap(6.0)
-        .child(line("出力", 12.0).w(56.0).flex_none())
+        .child(system_label("出力"))
         // 選択肢は再列挙のたびに作り直す。狭い窓では縮む
         .child(
             div()
@@ -1553,13 +1573,36 @@ fn settings_card(
     let genres = signal([true; GENRES.len()]);
     // 起動時の設定は Config::supply でエンジンに渡してある
     let mood = signal(mood);
-    section("設定")
+    // 楽曲 (次に作る曲に効く) とシステム (出力先・表示) を別の枠に。幅 860 以上では横に並べ、それ未満は縦に積む
+    div()
+        .flex()
+        .flex_row()
+        .gap(8.0)
+        .items_start()
         .flex_none()
-        .dyn_style(|st| if layout().settings { st } else { st.hidden() })
-        .child(genre_row(send, genres, mood))
-        .child(mood_row(s, send, genres, mood))
-        .child(device_row(s, send, devices, device))
-        .child(offset_row(s, send, display_offset))
+        .dyn_style(|st| {
+            let l = layout();
+            let st = st.gap(8.0 * l.zoom);
+            if !l.settings {
+                st.hidden()
+            } else if !l.settings_row {
+                st.flex_col().items_stretch()
+            } else {
+                st
+            }
+        })
+        .child(
+            section("楽曲の設定")
+                .flex_1()
+                .child(genre_row(send, genres, mood))
+                .child(mood_row(s, send, genres, mood)),
+        )
+        .child(
+            section("システムの設定")
+                .flex_1()
+                .child(device_row(s, send, devices, device))
+                .child(offset_row(s, send, display_offset)),
+        )
         .into_view()
 }
 
@@ -1588,15 +1631,11 @@ fn offset_row(s: Sigs, send: &Send, init: f64) -> View {
         .flex_row()
         .items_center()
         .gap(6.0)
-        .child(line("表示遅れ", 12.0).w(56.0).flex_none())
+        .child(system_label("表示タイミング"))
         .child(pick)
         .child(muted(move || {
             let (ring, dev) = s.latency.get();
-            format!(
-                "{:+.0} ms (自動の見積もり {:.0} ms)",
-                ms.get(),
-                (ring + dev) * 1000.0
-            )
+            format!("{:+.0} ms (自動 {:.0} ms)", ms.get(), (ring + dev) * 1000.0)
         }))
         .into_view()
 }
@@ -2000,6 +2039,9 @@ mod tests {
             (480, 360, false, false),
             (900, 220, false, false),
             (420, 800, false, true),
+            (800, 700, false, true),
+            (800, 760, true, true),
+            (600, 1080, true, true),
             (400, 200, false, false),
         ] {
             ui.handle_event(WindowEvent::Resized {
@@ -2017,6 +2059,16 @@ mod tests {
                 );
             }
             assert_eq!(shown("出力").2 > 0, settings, "{w}x{h}: 設定");
+            // 設定は楽曲 / システムの 2 枠。出すときは窓の中に収まる
+            for t in ["楽曲の設定", "システムの設定", "表示タイミング", "明るさ"]
+            {
+                let (x, y, rw, rh) = shown(t);
+                assert_eq!(rw > 0, settings, "{w}x{h}: {t}");
+                assert!(
+                    !settings || (x + rw <= w && y + rh <= h),
+                    "{w}x{h}: {t} が切れる"
+                );
+            }
             assert_eq!(shown("次の曲").2 > 0, next, "{w}x{h}: 次の曲");
             let lay = LAYOUT.with(|l| l.get()).unwrap().get_untracked();
             assert_eq!(lay, Layout::of(w as f32, h as f32));
