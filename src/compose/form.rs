@@ -84,6 +84,24 @@ pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
     best.unwrap()
 }
 
+/// 曲頭: セットアップ (8 小節、DJ のミックスイン用の打楽器だけの素材) と、曲としてのイントロ (無し / 8 / 16 小節)。
+/// `early` (サビ頭) はセットアップから直接ドロップへ入ることが多い
+fn head(r: &mut Rng, g: Genre, early: bool) -> Vec<Spec> {
+    let (none, i8, i16) = match g {
+        Genre::House | Genre::Trance => (0.2, 0.5, 0.3),
+        Genre::Edm => (0.3, 0.5, 0.2),
+        Genre::Eurobeat => (0.15, 0.6, 0.25),
+        Genre::Chiptune => (0.3, 0.6, 0.1),
+    };
+    let none = if early { none * 3.0 } else { none };
+    let mut f = vec![(Setup, 8, Var::Plain)];
+    match *r.weighted(&[(0, none), (8, i8), (16, i16)]) {
+        0 => {}
+        n => f.push((Intro, n, Var::Plain)),
+    }
+    f
+}
+
 fn len(rng: &mut Rng, p16: f64) -> u32 {
     if rng.chance(p16) { 16 } else { 8 }
 }
@@ -115,12 +133,8 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
             (Epic, 0.05),
         ],
     });
-    // DJ 向けのイントロは 16〜32 小節が多い (club)。ラジオ寄りの 8 小節も残す
-    let mut f: Vec<Spec> = vec![(
-        Intro,
-        len(r, if house || trance { 0.4 } else { 0.25 }),
-        Var::Plain,
-    )];
+    // DJ 向けのイントロは 16〜32 小節が多い (club): セットアップ 8 小節 + イントロ 0 / 8 / 16 小節
+    let mut f = head(r, g, arc == Early);
     let peaks = match arc {
         Three | Rising => 3,
         // サビ頭は、ヴァースを挟んだ 2 つ目の山で終わるか、さらに谷を挟んで 3 つ目まで
@@ -325,9 +339,9 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
 /// ユーロビート: イントロ → リフ → A → B → サビ → リフ → 2 番 (A B / B だけ / A A B) → サビ → (C メロ / 落ちサビ / 間奏) → 大サビ → リフ
 fn euro(r: &mut Rng) -> (Arc, Vec<Spec>) {
     let p = Var::Plain;
-    // ユーロビートのイントロは 16〜32 小節も多い (docs/structure.md)
-    let mut f: Vec<Spec> = vec![(Intro, len(r, 0.4), p)];
+    // ユーロビートのイントロは 16〜32 小節も多い (docs/structure.md): セットアップ 8 小節 + イントロ 0 / 8 / 16 小節
     let early = r.chance(0.2);
+    let mut f = head(r, Genre::Eurobeat, early);
     if early {
         f.push((Drop, 16, p));
     }
@@ -379,7 +393,7 @@ fn euro(r: &mut Rng) -> (Arc, Vec<Spec>) {
 /// チップチューン: 主題 A / B (16 小節) とブリッジ (C) のループ。A B の後に「A B」「C A」「C A B」「A」「B A」を足していく
 fn chip(r: &mut Rng) -> (Arc, Vec<Spec>) {
     let p = Var::Plain;
-    let mut f: Vec<Spec> = vec![(Intro, len(r, 0.2), p)];
+    let mut f = head(r, Genre::Chiptune, false);
     let aab = r.chance(0.2);
     if aab {
         // AABA (A A' B A')
@@ -465,7 +479,8 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
             Genre::Eurobeat => f[i + 1].0 == Drop && Some(i + 1) != last_drop,
             _ => f[i + 1].0 == Drop,
         };
-        if into_peak && f[i].0 != Intro && f[i].2 == Var::Plain && r.chance(p_gap) {
+        if into_peak && !matches!(f[i].0, Setup | Intro) && f[i].2 == Var::Plain && r.chance(p_gap)
+        {
             f[i].2 = Var::Gap(*r.pick(&[1, 1, 2, 4]));
         }
     }

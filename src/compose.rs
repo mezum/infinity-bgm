@@ -60,8 +60,8 @@ pub enum Link {
     /// 拍を重ねる (long_mix / filter_sweep)。ジャンルは前の曲のテンポの近くを範囲に含むもの ([`endless`])、
     /// テンポは前の曲から ±3 BPM 以内、キーは同じキーか近親調、イントロのコードを前の曲の終わりと半音でぶつかりにくくする
     Overlap,
-    /// 前の曲の余韻が次の曲の頭に重なる (echo_out / reverb_out)。テンポ・キーは自由に選び、主音だけ、余韻になる
-    /// 小節 ([`After::tail`]) と次の曲の最初の 2 小節のコードが半音でぶつからないものにずらす
+    /// 前の曲の余韻が次の曲の頭に重なる (echo_out / reverb_out)。テンポ・キーとも自由 (余韻になる小節 ([`After::tail`]) は
+    /// 次の曲のセットアップ (打楽器だけ) の上に乗るので、和声は合わせない)
     Tail,
     /// 切って繋ぐ (cut / scratch / roll)。テンポ・キーとも自由
     Clean,
@@ -326,6 +326,8 @@ impl Rng {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
+    /// 曲頭の 8 小節。DJ のミックスイン用の打楽器だけの素材 (和声・メロディ無し)
+    Setup,
     Intro,
     Verse,
     Build,
@@ -365,6 +367,7 @@ impl Sec {
     }
     fn kind(&self) -> SectionKind {
         match self.part {
+            Setup => SectionKind::Setup,
             Intro => SectionKind::Intro,
             // 落ちサビはメロディが主題と同じ密度なので Break ではなく Verse 扱い (薄い伴奏)
             Verse | AMelo | Quiet => SectionKind::Verse,
@@ -380,6 +383,9 @@ impl Sec {
         }
     }
     fn name(&self, g: Genre) -> String {
+        if self.part == Setup {
+            return "setup".into();
+        }
         let base = match (self.part, g) {
             (Drop, Genre::Eurobeat) => "sabi",
             (Riff, _) => "synth riff",
@@ -390,6 +396,7 @@ impl Sec {
             (Bridge, _) => "bridge",
             (Quiet, Genre::Eurobeat) => "quiet sabi",
             (Quiet, _) => "quiet drop",
+            (Setup, _) => "setup",
             (Intro, _) => "intro",
             (Verse, _) => "verse",
             (Build, _) => "build",
@@ -817,6 +824,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     for s in &secs {
         let n = s.bars;
         let mut v = match s.part {
+            // 和声楽器は鳴らない (形だけ主和音)
+            Setup => vec!["1".into(); n as usize],
             Build => builds.lay(scale, s.idx, n),
             Bridge if genre == Genre::Chiptune => builds.lay(scale, s.idx, n),
             Break => stretch(&progs.hook, 2, n),
@@ -850,30 +859,16 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         }
         chords.extend(v);
     }
-    // 前の曲があれば、イントロのコードを前の曲の最後の 16 小節と半音でぶつかりにくいものにする
-    if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Overlap) {
-        let n = secs[0].bars as usize;
-        harmony::fit_intro(scale, root + shift, &mut chords[..n], &a.bars);
-    }
-    // 前の曲の余韻が頭に重なる繋ぎなら、主音を余韻の小節と最初の 2 小節が半音でぶつからないものにずらす
-    // (コードは変えない。ずらし方はシードで決めた順に試し、全部ぶつかるなら最も少ないもの)
-    if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Tail) {
-        let mut order: Vec<i32> = (1..12).collect();
-        let mut tr = Rng::new(seed, "tail");
-        for i in (1..order.len()).rev() {
-            order.swap(i, tr.below(i + 1));
-        }
-        let cost = |c: i32| {
-            chords[..2]
-                .iter()
-                .map(|b| rubs(a.tail, harmony::bar_mask(scale, root + c, b)))
-                .sum::<u32>()
-        };
-        let c = std::iter::once(0)
-            .chain(order)
-            .min_by_key(|&c| cost(c))
-            .unwrap();
-        root = 57 + (root + c - 57).rem_euclid(12);
+    // 前の曲と重ねる繋ぎなら、イントロ (セットアップの後) のコードを前の曲の最後の 8 小節と半音でぶつかりにくいものにする。
+    // 16 小節のロングミックスは B のセットアップ (和声無し) が A のアウトロの前の 8 小節、B のイントロの最初の 8 小節が
+    // A の最後の 8 小節と重なる。8 小節の繋ぎ (フィルタスイープ・8 小節のロングミックス) はセットアップだけが重なる。
+    // 余韻が残る繋ぎ (エコー / リバーブアウト) の余韻 (2 小節) もセットアップの上なので、キーは合わせない
+    if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Overlap)
+        && let Some(i) = secs.get(1).filter(|s| s.part == Intro)
+    {
+        let last: Vec<u16> = a.bars[8..].iter().chain(&a.bars[8..]).copied().collect();
+        let (from, n) = (i.at as usize - 1, i.bars.min(8) as usize);
+        harmony::fit_intro(scale, root + shift, &mut chords[from..from + n], &last);
     }
     // 場所で決める sus / dim (盛り上げる直前・セクションの末尾)。転調の準備の小節は除く
     let spans: Vec<harmony::Span> = secs
@@ -925,7 +920,10 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let mut fore_from = None;
     if let (Some(mb), Some(m)) = (mod_bar, mod_method) {
         let last = mb as usize - 2;
-        let intro_end = secs[0].bars as usize;
+        let intro_end = secs
+            .iter()
+            .find(|x| !matches!(x.part, Setup | Intro))
+            .map_or(0, |x| x.at as usize - 1);
         let first = last.saturating_sub(7).max(intro_end);
         let before = chords.clone();
         fore = harmony::foreshadow(&mut fr, genre, scale, semis, &mut chords, first..last, m);
@@ -2108,6 +2106,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
     };
     match s.part {
         // DJ 用: 1 小節目からキックとハットでビートを明示する
+        Setup => ending::dance_setup(b, p, s, backbeat),
         Intro => ending::dance_intro(b, p, s, backbeat, pad),
         Verse => {
             b.put("kick", "four", a, n);
@@ -2367,11 +2366,12 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
     let (a, n, e) = (s.at, s.bars, s.end());
     let half = n / 2;
     match s.part {
+        Setup => ending::chip_setup(b, s),
         Intro => {
             b.put("kick", "four", a, n);
             b.put("hat", "offbeat", a, n);
-            b.put("snare", "backbeat", a + half, n - half);
-            b.put("tri", "bass_oct", a + half, n - half);
+            b.put("snare", "backbeat", a, n);
+            b.put("tri", "bass_oct", a, n);
         }
         ThemeA | ThemeB => {
             let peak = s.idx > 0;
