@@ -1,0 +1,709 @@
+//! 構成・セクション・DJ の繋ぎに関わる作曲の回帰テスト (YAML 往復、テンポ、4 / 8 小節グリッド、構成の種類と長さ、イントロ / アウトロ / セットアップ、エネルギーカーブ、前の曲に合わせた作曲)
+
+use super::common::*;
+use crate::compose::*;
+use std::collections::BTreeSet;
+
+/// 生成 → YAML → 再読込が一致し、構成が要件を満たす
+#[test]
+fn generate_roundtrip_and_structure() {
+    for g in GENRES {
+        for seed in SEEDS {
+            let s = generate(g, seed, &Options::default());
+            let y = s.to_yaml().unwrap();
+            let back = Score::from_yaml(&y).unwrap_or_else(|e| panic!("{g:?} {seed}: {e}"));
+            assert_eq!(back, s, "{g:?} {seed}: YAML 往復で変わった");
+            // 決定的
+            assert_eq!(generate(g, seed, &Options::default()), s);
+            let bpm = s.tempo[0].bpm;
+            let (lo, hi) = bpm_range(g);
+            assert!((lo..=hi).contains(&bpm), "{g:?} {seed}: bpm {bpm}");
+            let secs = s.bars as f64 * 240.0 / bpm;
+            assert!((120.0..=300.0).contains(&secs), "{g:?} {seed}: {secs} 秒");
+            // DJ 用の setup (8 小節) / outro が先頭と末尾にあり、セクションが隙間なく並ぶ
+            let first = &s.sections[0];
+            let last = s.sections.last().unwrap();
+            assert_eq!(
+                (first.kind, first.at, first.bars, first.name.as_str()),
+                (SectionKind::Setup, 1, 8, "setup")
+            );
+            assert_eq!(last.kind, SectionKind::Outro);
+            assert!((4..=16).contains(&last.bars));
+            assert_eq!(last.at + last.bars - 1, s.bars);
+            for w in s.sections.windows(2) {
+                assert_eq!(w[0].at + w[0].bars, w[1].at);
+            }
+            // intro の頭からキックが鳴る (ビートが明確)
+            let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
+            assert_eq!(kick.clips[0].at, Pos::START);
+            // clip の使い回し: 配置数に比べて clip が少なく、巨大な clip が無い
+            let placements: usize = s.tracks.iter().map(|t| t.clips.len()).sum();
+            assert!(s.clips.len() < placements, "{g:?} {seed}");
+            for (name, c) in &s.clips {
+                if c.notes.is_some() {
+                    assert!(
+                        c.len() <= 32.0 + 2.0,
+                        "{g:?} {seed}: clip {name} が長すぎる"
+                    );
+                }
+            }
+            assert!(
+                s.tracks
+                    .iter()
+                    .flat_map(|t| &t.clips)
+                    .any(|p| p.follow == Follow::Chord)
+            );
+            assert!(
+                s.tracks
+                    .iter()
+                    .flat_map(|t| &t.clips)
+                    .any(|p| p.follow == Follow::Root)
+            );
+        }
+    }
+}
+
+#[test]
+fn bpm_option_and_genre_parse() {
+    let s = generate(
+        Genre::Trance,
+        7,
+        &Options {
+            bpm: Some(150.0),
+            title: Some("t".into()),
+            after: None,
+            avoid_words: vec![],
+            avoid_titles: vec![],
+            mood: None,
+        },
+    );
+    assert_eq!(s.tempo[0].bpm, 150.0);
+    assert_eq!(s.title, "t");
+    assert_eq!("euro-beat".parse::<Genre>(), Ok(Genre::Eurobeat));
+    assert!("polka".parse::<Genre>().is_err());
+}
+
+/// 展開 (セクション・パートの入りと抜け・メロディの入り・転調・コード進行の切り替え) が 4 小節グリッド
+/// (1, 5, 9, … 小節目の頭) に乗っている。展開の直前を飾る要素 (フィル・スネアロール・ライザー・
+/// キックを止める 1 小節・ディレイを投げる 1 小節・曲の最後の 1 発) と、アウフタクト (配置位置より前に
+/// 鳴る pickup)、チップチューンのエコー (3 ステップ遅れの写し) は除く
+#[test]
+fn four_bar_grid() {
+    let on_grid = |beat: f64| (beat / 16.0 - (beat / 16.0).round()).abs() < 1e-9;
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in SEEDS.iter().copied().chain(100..120) {
+            let s = generate(g, seed, &Options::default());
+            let id = format!("{g:?} {seed}");
+            assert_eq!(s.bars % 8, 0, "{id}: 全体 {} 小節", s.bars);
+            for sec in &s.sections {
+                if (sec.at - 1) % 4 != 0 || sec.bars % 4 != 0 {
+                    bad.push(format!(
+                        "{id}: section {} at {} bars {}",
+                        sec.name, sec.at, sec.bars
+                    ));
+                }
+            }
+            for k in &s.key {
+                if !on_grid(beat_of(k.at)) {
+                    bad.push(format!("{id}: 転調 {:?}", k.at));
+                }
+            }
+            for c in &s.chords {
+                if (c.at - 1) % 4 != 0 {
+                    bad.push(format!("{id}: コード進行 at {}", c.at));
+                }
+            }
+            assert!(s.tempo.len() == 1 && s.meter.len() == 1);
+            for t in &s.tracks {
+                // 配置を時刻順に並べ、隙間なく続く配置をまとめた「連なり」の頭と終わりを見る
+                // (頭, 終わり, 1 発だけの打撃 = 終わりを見ない)
+                let mut runs: Vec<(f64, f64, bool)> = vec![];
+                let mut ps: Vec<&Placement> = t.clips.iter().collect();
+                ps.sort_by(|a, b| beat_of(a.at).total_cmp(&beat_of(b.at)));
+                for p in ps {
+                    let clip = &s.clips[&p.clip];
+                    let mut at = beat_of(p.at);
+                    if let Some(param) = &p.param {
+                        if p.clip != "delay_throw" && !on_grid(at) {
+                            bad.push(format!("{id}: {} の {param} が {:?}", t.name, p.at));
+                        }
+                        continue;
+                    }
+                    let deco = p.clip.starts_with("fill")
+                        || p.clip.starts_with("roll")
+                        || p.clip.starts_with("riser")
+                        // 変わり目の FX (リバースシンバル・インパクト等、transition.rs)
+                        || p.clip.starts_with("fx_")
+                        || p.clip == "four_stop"
+                        // 最後の 2 小節の打撃・キメ (アウトロの終わり方)
+                        || (p.at.bar + 1 >= s.bars
+                            && (p.clip.ends_with("hit") || p.clip.ends_with("kime")));
+                    if t.name == "pulse2" && p.at.beat != 1.0 {
+                        at -= 0.75; // エコー
+                    }
+                    let end = at + p.loops as f64 * clip.body_len();
+                    match runs.last_mut() {
+                        Some(r) if (r.1 - at).abs() < 1e-9 => r.1 = end,
+                        _ if deco => {}
+                        _ => runs.push((at, end, p.clip.ends_with("hit"))),
+                    }
+                }
+                for (a, e, oneshot) in runs {
+                    // 抜けは展開の 1 小節前 (ドロップ前のブレイク・キメ) までと、曲の最後の 2 小節 (アウトロの
+                    // 終わり方) では許す
+                    let tail = e >= (s.bars as f64 - 2.0) * 4.0 - 1e-9;
+                    if !on_grid(a) || !(oneshot || tail || on_grid(e) || on_grid(e + 4.0)) {
+                        bad.push(format!(
+                            "{id}: {} の連なり {}〜{} 小節",
+                            t.name,
+                            a / 4.0 + 1.0,
+                            e / 4.0 + 1.0
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    let n = bad.len();
+    bad.truncate(40);
+    assert!(n == 0, "{n} 件\n{}", bad.join("\n"));
+}
+
+/// 曲構成の種類と長さ (docs/structure.md): 60 シードでジャンルごとに 15 種以上の並びが出て、変奏 (ギャップ・ハーフタイム・
+/// フェイクドロップ・引き算) も付く。長さは 2〜5 分の間にばらつく (最短が 2:30 未満、最長が 4:00 超)。先頭はセットアップ
+/// 8 小節、イントロは無いか 8 / 16 小節 (3 通りとも出る)、アウトロは 8 か 16 小節、セクションは 8 / 16 / 32 小節
+#[test]
+fn forms_variety_and_length() {
+    let mut durs = vec![];
+    let mut vars = BTreeSet::new();
+    for g in GENRES {
+        let (mut kinds, mut intros) = (BTreeSet::new(), BTreeSet::new());
+        for seed in 1..=60 {
+            let p = plan_for(g, seed, &Options::default());
+            let v: Vec<(Part, u32)> = p.secs.iter().map(|s| (s.part, s.bars)).collect();
+            assert_eq!(v[0], (Setup, 8), "{g:?} {seed}: {v:?}");
+            intros.insert(match v[1] {
+                (Intro, n) => n,
+                _ => 0,
+            });
+            assert!(v[2..].iter().all(|x| !matches!(x.0, Setup | Intro)));
+            assert!(
+                matches!(v.last(), Some((Outro, 8 | 16))),
+                "{g:?} {seed}: {v:?}"
+            );
+            assert!(v.iter().all(|x| [8, 16, 32].contains(&x.1)), "{v:?}");
+            vars.extend(
+                p.secs
+                    .iter()
+                    .map(|s| format!("{:?}", s.var).chars().take(3).collect::<String>()),
+            );
+            kinds.insert(v);
+            let d = p.bars as f64 * 240.0 / p.bpm;
+            assert!((120.0..=300.0).contains(&d), "{g:?} {seed}: {d} 秒");
+            durs.push(d);
+        }
+        println!("{g:?}: 構成 {} 種", kinds.len());
+        assert!(kinds.len() >= 15, "{g:?}: 構成 {} 種", kinds.len());
+        assert_eq!(intros.len(), 3, "{g:?}: イントロの長さ {intros:?}");
+    }
+    assert_eq!(vars.len(), 5, "変奏の種類 {}", vars.len());
+    let (lo, hi) = durs
+        .iter()
+        .fold((f64::MAX, 0f64), |(a, b), &d| (a.min(d), b.max(d)));
+    println!("長さ {lo:.0}〜{hi:.0} 秒");
+    assert!(lo < 150.0 && hi > 240.0, "{lo} {hi}");
+}
+
+/// 展開 (セクション) は 8 / 16 / 32 小節で、全セクションの開始小節と転調の小節が「8 の倍数 + 1」。
+/// DJ で繋いだとき 2 曲のフレーズ (8 小節) が揃うように
+#[test]
+fn sections_on_eight_bar_grid() {
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in 1..=60 {
+            let s = generate(g, seed, &Options::default());
+            for sec in &s.sections {
+                if (sec.at - 1) % 8 != 0 || ![8, 16, 32].contains(&sec.bars) {
+                    bad.push(format!(
+                        "{g:?} {seed}: {} at {} bars {}",
+                        sec.name, sec.at, sec.bars
+                    ));
+                }
+            }
+            for k in s.key.iter().skip(1) {
+                if k.at.beat != 1.0 || (k.at.bar - 1) % 8 != 0 {
+                    bad.push(format!("{g:?} {seed}: 転調 {:?}", k.at));
+                }
+            }
+            assert_eq!(s.bars % 8, 0);
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ドロップの山がメロディの最高音に揃う: 最高音の 4 小節ブロックはドロップの平均以上に厚く、
+/// 最後のドロップが最も厚く、(ハウス / トランス / EDM は) 最も高い
+#[test]
+fn climax_alignment() {
+    for g in GENRES {
+        let (mut ratio, mut hi, mut thick) = (0.0, 0, 0);
+        for seed in SEEDS {
+            let c = climax(&generate(g, seed, &Options::default()));
+            ratio += c.block_ratio();
+            hi += c.last_highest as usize;
+            thick += c.last_thickest as usize;
+        }
+        let n = SEEDS.len();
+        assert!(ratio / n as f64 >= 1.0, "{g:?}: {:.2}", ratio / n as f64);
+        assert!(
+            thick * 5 >= n * 4,
+            "{g:?}: 最後のドロップが最も厚い {thick}/{n}"
+        );
+        // ユーロビート (リフ・B メロ) とチップチューン (B') は最後のサビより高い部分があり、
+        // 3 段以内で届かないことがある (lift_last_drop)
+        if !matches!(g, Genre::Eurobeat | Genre::Chiptune) {
+            assert!(hi * 5 >= n * 4, "{g:?}: 最後のドロップが最高音 {hi}/{n}");
+        }
+    }
+}
+
+/// イントロ・アウトロの型がシードとジャンルで複数出る。DJ のミックスのため、イントロは 1 小節目から、
+/// アウトロは最後の 2 小節を除いてキックが毎拍鳴る (最後の 2 小節だけはキメ・残響で抜けてよい)。
+/// ハーフタイムの型は後半のキックが 1 拍目だけなので、前半だけ毎拍を見る
+#[test]
+fn intro_outro_kinds() {
+    use std::collections::BTreeMap;
+    let mut kinds: BTreeMap<u8, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in SEEDS.iter().copied().chain(100..125) {
+            let p = plan_for(g, seed, &Options::default());
+            let k = kinds.entry(g as u8).or_default();
+            k.0.insert(p.intro.label());
+            k.1.insert(p.outro.label());
+            if seed >= 110 {
+                continue;
+            }
+            let s = generate(g, seed, &Options::default());
+            let kicks: BTreeSet<i64> = stats::expand(&s, "kick")
+                .iter()
+                .map(|e| (e.beat * 4.0).round() as i64)
+                .collect();
+            for sec in &s.sections {
+                let a = (sec.at as i64 - 1) * 4;
+                let n = sec.bars as i64 * 4;
+                let check = match sec.kind {
+                    crate::score::SectionKind::Setup | crate::score::SectionKind::Intro => a..a + n,
+                    crate::score::SectionKind::Outro if p.outro == ending::OutroKind::HalfTime => {
+                        a..a + n / 2
+                    }
+                    crate::score::SectionKind::Outro => a..a + n - 8,
+                    _ => continue,
+                };
+                if let Some(b) = check.clone().find(|b| !kicks.contains(&(b * 4))) {
+                    bad.push(format!("{g:?} {seed} {}: 拍 {b} にキックが無い", sec.name));
+                }
+            }
+        }
+    }
+    for (g, (i, o)) in &kinds {
+        println!("{g}: イントロ {i:?} / アウトロ {o:?}");
+    }
+    let outros: BTreeSet<&str> = kinds.values().flat_map(|k| k.1.iter().copied()).collect();
+    let intros: BTreeSet<&str> = kinds.values().flat_map(|k| k.0.iter().copied()).collect();
+    assert!(
+        outros.len() >= 7 && intros.len() >= 4,
+        "{intros:?} {outros:?}"
+    );
+    for (g, (_, o)) in &kinds {
+        assert!(o.len() >= 3, "{g}: {o:?}");
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 前の曲に重ねて作ると、ジャンルは前の曲のテンポの近くを範囲に含むものになり ([`next_genre`])、テンポ差は
+/// 3 BPM 以内でジャンルの範囲に収まる。キーは同じキー (相対調含む) か 5 度関係
+/// (テンポ差による音程のずれを半音に丸めて含める)
+#[test]
+fn follows_previous_song() {
+    let class = |k: &KeyChange| {
+        let iv = k.scale.intervals();
+        (k.root.midi
+            + if iv.contains(&3) && !iv.contains(&4) {
+                3
+            } else {
+                0
+            })
+        .rem_euclid(12)
+    };
+    let mut prev = generate(Genre::House, 1, &Options::default());
+    for i in 0..30u64 {
+        let after = After::of(&prev);
+        let g = next_genre(&GENRES, Some(&after), &[], (i as f64 * 0.618).fract());
+        let opts = Options {
+            after: Some(after),
+            ..Options::default()
+        };
+        let s = generate(g, i + 100, &opts);
+        let (ta, tb) = (prev.tempo[0].bpm, s.tempo[0].bpm);
+        let (lo, hi) = bpm_range(g);
+        assert!(
+            (tb - ta).abs() <= OVERLAP_STEP && (lo..=hi).contains(&tb),
+            "{g:?}: {ta} → {tb}"
+        );
+        let sh = (12.0 * (ta / tb).log2()).round() as i32;
+        let rel = (class(&s.key[0]) - class(prev.key.last().unwrap()) + sh).rem_euclid(12);
+        assert!(matches!(rel, 0 | 5 | 7), "{g:?}: キーの関係 {rel}");
+        prev = s;
+    }
+}
+
+/// セクションごとの密度: 1 小節あたりの鳴っているトラック数 (音量 0・メロディ・変わり目の FX は除く。4/4 拍子の譜面用)
+pub(super) fn section_density(s: &Score) -> Vec<f64> {
+    let nb = s.bars as usize;
+    let mut layers = vec![0usize; nb];
+    let fx = [
+        "rev_", "uplift", "impact", "subdrop", "downlift", "orch", "chip_", "riser", "fall",
+        "crash",
+    ];
+    for t in &s.tracks {
+        if t.volume <= 0.0
+            || MELODY_TRACKS.contains(&t.name.as_str())
+            || fx.iter().any(|p| t.name.starts_with(p))
+        {
+            continue;
+        }
+        let mut on = vec![false; nb];
+        for e in stats::expand(s, &t.name) {
+            let a = ((e.beat.max(0.0) / 4.0) as usize).min(nb - 1);
+            let b = (((e.beat + e.dur - 1e-3).max(0.0) / 4.0) as usize).min(nb - 1);
+            for x in &mut on[a..=b] {
+                *x = true;
+            }
+        }
+        for (l, o) in layers.iter_mut().zip(on) {
+            *l += o as usize;
+        }
+    }
+    s.sections
+        .iter()
+        .map(|x| {
+            let r = x.at as usize - 1..(x.at + x.bars) as usize - 1;
+            layers[r.clone()].iter().sum::<usize>() as f64 / r.len() as f64
+        })
+        .collect()
+}
+
+/// エネルギーカーブ (docs/structure.md): ジャンルごとにカーブの型が 4 種以上 (チップは 3 種以上) 出る。
+/// 最後の山 (kind: drop の最後) の密度が他の山以上 (差 0.25 トラックまでは同じとみなす) の曲が 9 割以上、
+/// フェイクドロップは最後の山より薄い。
+/// ギャップはマスター音量のオートメーションで、ドロップの直前の小節に置かれ、次のセクションの頭で元の音量に戻る
+#[test]
+fn form_energy_curve() {
+    let mut bad = vec![];
+    for g in GENRES {
+        let mut arcs = BTreeSet::new();
+        let (mut ok, mut n) = (0, 0);
+        for seed in 1..=60 {
+            let p = plan_for(g, seed, &Options::default());
+            let s = generate(g, seed, &Options::default());
+            arcs.insert(format!("{:?}", p.arc));
+            let d = section_density(&s);
+            let peaks: Vec<usize> = (0..s.sections.len())
+                .filter(|&i| s.sections[i].kind == SectionKind::Drop)
+                .collect();
+            let last = *peaks.last().unwrap();
+            n += 1;
+            // 0.25 トラックの差 (フィル 1 つ程度) は同じとみなす
+            let fine = peaks.iter().all(|&i| d[last] + 0.25 >= d[i]);
+            ok += fine as usize;
+            if !fine {
+                let v: Vec<String> = peaks
+                    .iter()
+                    .map(|&i| format!("{} {:.2}", s.sections[i].name, d[i]))
+                    .collect();
+                println!("{g:?} {seed}: {}", v.join(" / "));
+            }
+            for (i, x) in p.secs.iter().enumerate() {
+                match x.var {
+                    form::Var::Fake if d[i] >= d[last] => bad.push(format!(
+                        "{g:?} {seed}: {} {:.1} >= {:.1}",
+                        s.sections[i].name, d[i], d[last]
+                    )),
+                    form::Var::Gap(_) => {
+                        let next = &p.secs[i + 1];
+                        assert!(matches!(next.part, Drop | ThemeA | ThemeB), "{g:?} {seed}");
+                        let at = |c: &Placement| c.at.bar;
+                        assert!(
+                            s.master
+                                .clips
+                                .iter()
+                                .any(|c| at(c) == x.end() - 1
+                                    && c.param.as_deref() == Some("volume")),
+                            "{g:?} {seed}: ギャップが無い"
+                        );
+                        // DJ の繋ぎ区間に掛からない: B として重なる最初の 16 小節 (イントロ + 続き) と、A として重なる
+                        // アウトロとその前の 8 小節 (ロングミックス 16 小節・エコー系の 1 小節前) より外
+                        let outro = p.secs.last().unwrap().at;
+                        let bar = x.end() - 1;
+                        assert!(
+                            bar > 16 && bar + 8 < outro,
+                            "{g:?} {seed}: ギャップが繋ぎの区間 ({bar} 小節、アウトロ {outro})"
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let need = if g == Genre::Chiptune { 3 } else { 4 };
+        assert!(arcs.len() >= need, "{g:?}: {arcs:?}");
+        assert!(ok * 10 >= n * 9, "{g:?}: 最後の山が最も厚い {ok}/{n}");
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 重ねない繋ぎのキー: 余韻が残る繋ぎ (Link::Tail) の余韻 (2 小節) は次の曲のセットアップ (和声無し、ベースは後半 4 小節から)
+/// の上に乗るので、余韻の小節と次の曲の最初の 2 小節の半音の組は 0。キーは前の曲に合わせない (主音の差が 10 通り以上)
+#[test]
+fn tail_link_avoids_semitone_clash() {
+    let mut z = 99u64;
+    let mut next = || {
+        z = z
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (GENRES[(z >> 33) as usize % 5], z >> 40)
+    };
+    for link in [Link::Tail, Link::Clean] {
+        let (mut total, mut diffs) = (0, BTreeSet::new());
+        for _ in 0..60 {
+            let (ga, sa) = next();
+            let (gb, sb) = next();
+            let a = generate(ga, sa, &Options::default());
+            let after = After {
+                link,
+                ..After::of(&a)
+            };
+            let b = generate(
+                gb,
+                sb,
+                &Options {
+                    after: Some(after.clone()),
+                    ..Options::default()
+                },
+            );
+            let m = bar_masks(&b);
+            total += rubs(after.tail, m[0]) + rubs(after.tail, m[1]);
+            diffs.insert((b.key[0].root.midi - a.key.last().unwrap().root.midi).rem_euclid(12));
+        }
+        assert!(diffs.len() >= 10, "{link:?}: {diffs:?}");
+        // 切る種類 (Clean) は B のセットアップを飛ばして入るので、余韻と重なるのは Tail だけ
+        if link == Link::Tail {
+            assert_eq!(total, 0, "{link:?}");
+        }
+    }
+}
+
+/// セットアップ (曲頭の 8 小節、DJ のミックスイン用): 全ジャンル × 60 シードで先頭のセクションが `setup` でちょうど 8 小節、
+/// 鳴るのは打楽器 (キック・サイドチェイン用のゴーストキック・ハット・クラップ / スネア・パーカッション)、変わり目の FX
+/// (リバースのクラッシュ / キック / クラップ・アップリフター)、主音 (とオクターブ) だけのベース (チップチューンは三角波。
+/// 最後の小節は次のコードへのアプローチの音も) だけ。
+/// コード楽器 (パッド・コード・アルペジオ) は鳴らない。メロディ (lead / keys / vox) は次のセクションへのアウフタクトとして
+/// 最後の小節 (29 拍目以降) だけ許す
+#[test]
+fn setup_percussion_and_bass() {
+    const PERC: &[&str] = &[
+        "kick", "kick_sc", "hat", "ohat", "clap", "snare", "perc", "shaker", "crash",
+    ];
+    let mut bad = vec![];
+    let (mut pickups, mut basses) = (0, 0);
+    for g in GENRES {
+        for seed in 1..=60 {
+            let s = generate(g, seed, &Options::default());
+            let first = &s.sections[0];
+            assert_eq!(
+                (first.kind, first.at, first.bars, first.name.as_str()),
+                (SectionKind::Setup, 1, 8, "setup"),
+                "{g:?} {seed}"
+            );
+            assert!(s.meter.iter().all(|m| m.sig == s.meter[0].sig));
+            let end = 32.0;
+            let tonic = s.key[0].root.midi.rem_euclid(12);
+            let mut has_bass = false;
+            for t in &s.tracks {
+                let notes: Vec<_> = stats::expand(&s, &t.name)
+                    .into_iter()
+                    .filter(|e| e.beat < end)
+                    .collect();
+                let ev: Vec<f64> = notes.iter().map(|e| e.beat).collect();
+                if ev.is_empty() {
+                    continue;
+                }
+                let name = t.name.as_str();
+                if matches!(name, "bass" | "sub" | "tri") {
+                    has_bass = true;
+                    // 最後の小節 (29 拍目以降) は次のセクションの最初のコードのルートへのアプローチを許す
+                    if notes
+                        .iter()
+                        .any(|e| e.midi.rem_euclid(12) != tonic && e.beat < 28.0)
+                    {
+                        bad.push(format!("{g:?} {seed}: {name} が主音以外"));
+                    }
+                    continue;
+                }
+                let ok = PERC.contains(&name)
+                    || name.starts_with("rev_")
+                    || name == "uplift"
+                    || (matches!(name, "lead" | "keys" | "vox") && ev.iter().all(|&b| b >= 28.0));
+                if !ok {
+                    bad.push(format!("{g:?} {seed}: {name} {:?}", &ev[..ev.len().min(4)]));
+                } else if !PERC.contains(&name) && !name.starts_with("rev_") && name != "uplift" {
+                    pickups += 1;
+                }
+            }
+            basses += has_bass as usize;
+        }
+    }
+    println!(
+        "セットアップの最後の小節のアウフタクト: {pickups} / 300 曲、ベース {basses} / 300 曲"
+    );
+    assert_eq!(basses, 300);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// setup → 次のセクション (intro、無ければ verse / drop / 主題) の境目のベースの繋がり
+/// (`cargo test --release setup_bass_leads_into_next -- --nocapture` で集計を表示)。
+/// setup の最後の 2 小節と次のセクションの最初の 2 小節のベース (チップチューンは三角波) の有無・パターン・音域・音高・
+/// 音量とフィルタを比べる
+#[test]
+fn setup_bass_leads_into_next() {
+    // 配置の clip 名からパターン名 (4 小節版の `_f`・setup の簡素版の `_setup` を除く)
+    let base = |c: &str| {
+        c.trim_end_matches("_f")
+            .trim_end_matches("_setup")
+            .to_string()
+    };
+    // `beat` に鳴っている (配置の範囲に入る) ノートの clip
+    let clip_at = |s: &Score, t: &Track, beat: f64| {
+        t.clips
+            .iter()
+            .filter(|p| p.param.is_none())
+            .find(|p| {
+                let at = (p.at.bar - 1) as f64 * 4.0 + p.at.beat - 1.0;
+                let len = s.clips[&p.clip].body_len() * p.loops as f64;
+                at <= beat && beat < at + len
+            })
+            .map(|p| base(&p.clip))
+    };
+    // オートメーションの値 (最初の点より前は None = 既定値)
+    let auto_at = |s: &Score, t: &Track, param: &str, beat: f64| {
+        let mut pts = vec![];
+        for p in t.clips.iter().filter(|p| p.param.as_deref() == Some(param)) {
+            let c = &s.clips[&p.clip];
+            let at = (p.at.bar - 1) as f64 * 4.0 + p.at.beat - 1.0;
+            for k in 0..p.loops {
+                for &(b, v) in &c.env.as_ref().unwrap().0 {
+                    pts.push((at + k as f64 * c.body_len() + b, v));
+                }
+            }
+        }
+        pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let i = pts.partition_point(|p| p.0 <= beat + 1e-9);
+        if i == 0 {
+            return None;
+        }
+        let (b0, v0) = pts[i - 1];
+        Some(pts.get(i).map_or(v0, |&(b1, v1)| {
+            if b1 - b0 < 1e-9 {
+                v1
+            } else {
+                v0 + (v1 - v0) * ((beat - b0) / (b1 - b0)) as f32
+            }
+        }))
+    };
+    let mut bad = vec![];
+    println!(
+        "| ジャンル | 曲 | 次が intro | (a) 次の頭でベースが消える | (b) パターンが替わる | (b) 最低音が 1 オクターブ以上飛ぶ | \
+         (c) 根音が変わる | (c) うちアプローチ無し | (d) 音量・フィルタの段差 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        let n = 80;
+        let mut c = [0usize; 7];
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            let id = format!("{g:?} {seed}");
+            let next = &s.sections[1];
+            let e = (next.at - 1) as f64 * 4.0;
+            let name = if g == Genre::Chiptune { "tri" } else { "bass" };
+            let t = s.tracks.iter().find(|t| t.name == name).unwrap();
+            let notes = stats::expand(&s, name);
+            let win = |from: f64, to: f64| -> Vec<&stats::Ev> {
+                notes
+                    .iter()
+                    .filter(|x| x.beat >= from - 1e-9 && x.beat < to - 1e-9)
+                    .collect()
+            };
+            let (before, after) = (win(e - 8.0, e), win(e, e + 8.0));
+            c[0] += (next.kind == SectionKind::Intro) as usize;
+            if before.is_empty() {
+                bad.push(format!("{id}: setup の最後の 2 小節にベースが無い"));
+                continue;
+            }
+            // (a) 次のセクションの最初の小節にベースが無い
+            if win(e, e + 4.0).is_empty() {
+                c[1] += 1;
+                bad.push(format!("{id}: 次のセクションの頭でベースが消える"));
+                continue;
+            }
+            // (b) パターン (setup の 7 小節目と次の 1 小節目) と音域 (最低音)
+            let (pa, pb) = (clip_at(&s, t, e - 8.0), clip_at(&s, t, e));
+            if pa != pb {
+                c[2] += 1;
+                bad.push(format!("{id}: パターン {pa:?} → {pb:?}"));
+            }
+            let lo = |v: &[&stats::Ev]| v.iter().map(|x| x.midi).min().unwrap();
+            if (lo(&before) - lo(&after)).abs() >= 12 {
+                c[3] += 1;
+                bad.push(format!("{id}: 最低音 {} → {}", lo(&before), lo(&after)));
+            }
+            // (c) setup の音 (7 小節目の最初の音) と次の最初の音のピッチクラス。setup の最後の音が次の音の 2 半音以内
+            // (アプローチ、または 2 度上への順次進行) なら繋がっている
+            let held = before[0].midi;
+            let first = after[0].midi;
+            let last = before.last().unwrap().midi;
+            if held.rem_euclid(12) != first.rem_euclid(12) {
+                c[4] += 1;
+                if (last - first).abs() > 2 {
+                    c[5] += 1;
+                    bad.push(format!("{id}: 根音 {held} → {first} (最後の音 {last})"));
+                }
+            }
+            // (d) 境目の直前と直後の音量・カットオフ (1.5 倍以上の差。未設定は既定値 = 音量はトラックの値、カットオフは開放)
+            let mut step = false;
+            for param in ["volume", "filter.cutoff"] {
+                let (x, y) = (auto_at(&s, t, param, e - 0.05), auto_at(&s, t, param, e));
+                let dflt = if param == "volume" { t.volume } else { 20000.0 };
+                let (x, y) = (x.unwrap_or(dflt), y.unwrap_or(dflt));
+                if x.max(y) / x.min(y) >= 1.5 {
+                    step = true;
+                    bad.push(format!("{id}: {param} {x} → {y}"));
+                }
+            }
+            c[6] += step as usize;
+        }
+        let pc = |k: usize| format!("{} ({:.0}%)", c[k], 100.0 * c[k] as f64 / n as f64);
+        println!(
+            "| {g:?} | {n} | {} | {} | {} | {} | {} | {} | {} |",
+            pc(0),
+            pc(1),
+            pc(2),
+            pc(3),
+            pc(4),
+            pc(5),
+            pc(6)
+        );
+    }
+    // 修正前 (setup はジャンルの定番を主音で、intro のベースは独立) は (a) 0〜38%・(b) 9〜64%・(c) 0〜29%・(d) 0〜25%
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

@@ -1,0 +1,65 @@
+# テスト用の小さい譜面 A (engine のテスト用。セクション・テンポ・長さだけを見るテストに使う)。短時間でレンダリングできることが目的で、音楽的な中身は問わない。
+# 作曲した曲と同じ並びのセクション: setup 8 + intro 8 + drop 8 + outro 8 (32 小節)。
+# 17 小節目で 138 → 140 bpm、A マイナー → B マイナー (テンポ変化・転調のある曲として使う)。
+# トラックは 4 本、fx はサイドチェインのダッキングだけ (シンセはローパス付き。素の矩形波・ノコギリ波やクラップ単体は pcm_stats のクリックの値が大きくなる)。テストが小節番号・テンポ・セクションに依存するので、変えるときはテストも見ること
+title: Mini A
+genre: trance
+seed: 1
+bars: 32
+
+tempo:
+  - { at: 1, bpm: 138 }
+  - { at: 17, bpm: 140 }
+
+key:
+  - { at: 1, root: A, scale: minor }
+  - { at: 17, root: B, scale: minor }
+
+chords:
+  - { at: 1, prog: "1 | 6 | 3 | 7 | 1 | 6 | 3 | 7" }
+  - { at: 9, prog: "1 | 6 | 3 | 7 | 1 | 6 | 3 | 7" }
+  - { at: 17, prog: "1 | 6 | 3 | 7 | 1 | 6 | 3 | 7" }
+  - { at: 25, prog: "1 | 6 | 3 | 7 | 1 | 6 | 3 | 1" }
+
+sections:
+  - { kind: setup, at: 1, bars: 8 }
+  - { kind: intro, at: 9, bars: 8 }
+  - { kind: drop, at: 17, bars: 8 }
+  - { kind: outro, at: 25, bars: 8 }
+
+clips:
+  four:
+    notes: x x x x
+  offbeat:
+    notes: .:8 x . x . x . x
+  root:
+    notes: .:8 1 . 1 . 1 . 1
+  padbar:
+    notes: "[1 3 5]:1"
+
+tracks:
+  - name: kick
+    inst: { type: drum, kind: kick }
+    volume: 0.55
+    clips:
+      - { clip: four, at: 1, loop: 32 }
+
+  - name: hat
+    inst: { type: drum, kind: open_hat, decay: 0.4 }
+    volume: 0.28
+    clips:
+      - { clip: offbeat, at: 1, loop: 32 }
+
+  - name: bass
+    inst: { type: synth, osc: square, voices: 1, attack: 0.003, decay: 0.12, sustain: 0.4, release: 0.05, filter: { mode: lp, cutoff: 500, reso: 0.25 } }
+    volume: 0.38
+    fx:
+      - { type: duck, source: kick, depth: 0.7, release: 0.4 }
+    clips:
+      - { clip: root, at: 1, loop: 32, follow: root, octave: -2 }
+
+  - name: pad
+    inst: { type: synth, osc: saw, voices: 4, attack: 0.2, decay: 0.5, sustain: 0.7, release: 0.3, filter: { mode: lp, cutoff: 2000 } }
+    volume: 0.12
+    clips:
+      - { clip: padbar, at: 9, loop: 24, follow: chord, octave: -1 }
