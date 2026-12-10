@@ -1582,7 +1582,7 @@ fn set_min_window_size(w: f64, h: f64) {
 #[cfg(not(target_os = "macos"))]
 fn set_min_window_size(_w: f64, _h: f64) {}
 
-/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--priority low|normal] [--no-viz] [--quit-after 秒] [--size 幅x高さ]`。
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ]`。
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
@@ -1605,6 +1605,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 cfg.priority = crate::engine::Priority::parse(&v)
                     .ok_or(format!("--priority は low か normal ('{v}')"))?
             }
+            "--save-dir" => cfg.save_dir = Some(val()?.into()),
             "--no-viz" => viz = false,
             "--mood" => mood = crate::compose::parse_mood(&val()?)?,
             "--size" => size = parse_size(&val()?)?,
@@ -1644,6 +1645,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
     cfg.supply.mood = mood;
+    cfg.save_dir.get_or_insert_with(engine::default_save_dir);
     // 指定の譜面を先に使い、尽きたら作曲する
     let sup = |seed| -> Supplier {
         let mut files = files.clone().into_iter();

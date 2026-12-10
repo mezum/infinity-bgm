@@ -59,6 +59,7 @@ CPU 名・論理コア数・ビルドの種類 (debug なら警告)・SIMD・FTZ
 | `--transition 種類` | トランジションの種類を固定する (`auto` で自動、既定) |
 | `--mood 1〜5\|名前\|auto` | 起動時の明るさの設定 (下の「明るさの設定」。画面の「設定」でも変えられる) |
 | `--priority low\|normal` | ワーカー (作曲 + レンダリング) のスレッドの優先度 (`play` と同じ。既定 low) |
+| `--save-dir DIR` | 再生した譜面の保存先 (`play` と同じ。既定は起動時のカレントディレクトリの `scores`) |
 | `--no-viz` | 可視化を OFF で起動する |
 | `--size 幅x高さ` | 窓の大きさ (論理 px、既定 880x720、最小 400x200)。例: `--size 480x360` (画面の隅に小さく)、`--size 900x220` (横長の帯) |
 | `--quit-after 秒` | 指定秒後に窓を閉じて終了する (試験用) |
@@ -1016,7 +1017,7 @@ while !rd.is_done() {
 | `--genre a,b,...` | 作曲するジャンルを絞る (house / trance / edm / eurobeat / chiptune)。省略時は全ジャンル |
 | `--device 名` | 出力デバイス。完全一致か、大文字小文字を無視した部分一致。省略時は OS の既定。`null` で音を出さずに実時間より速く回す (長時間試験用) |
 | `--transition 種類` | トランジションの種類を固定する (`auto` で自動選択、既定) |
-| `--save-dir DIR` | 供給された譜面の保存先 (既定は下記) |
+| `--save-dir DIR` | 供給された譜面の保存先 (既定は起動時のカレントディレクトリの `scores`。下記) |
 | `--volume 0〜1` | マスター音量 (既定 0.8) |
 | `--priority low\|normal` | ワーカー (作曲 + レンダリング) のスレッドの優先度。`low` (既定) は macOS が QoS utility、Windows が `THREAD_PRIORITY_BELOW_NORMAL`。`normal` は OS の既定のまま。次の曲が間に合わない (「次の曲待ちの延長」が出る) ときは `normal` を試す |
 | `--stop-after N` | N 回トランジションしたら終了する (試験用) |
@@ -1026,7 +1027,7 @@ while !rd.is_done() {
 
 2 秒ごとに状態を 1 行表示する (曲名、位置、セクション、次の曲、レンダリング進捗、トランジション (roll はループ長、次の曲待ちはその旨)、レベル、アンダーラン数、CPU 時間の目安)。加えて、次の曲が届いたとき (作曲 + レンダリングにかかった秒数と、必要になるまでの残り秒数) とトランジションが終わったとき (種類、次の曲待ちの延長だったか、テンポ) に 1 行ずつ出す。Ctrl+C で終了。
 
-再生した譜面は全て `日時(UTC)-連番_タイトル.yaml` で保存する。既定の保存先は macOS が `~/Library/Application Support/infinity-bgm/scores`、Windows が `%APPDATA%\infinity-bgm\scores`、その他は `$XDG_DATA_HOME` (無ければ `~/.local/share`) の下の `infinity-bgm/scores`。
+再生した譜面は全て `日時(UTC)-連番_タイトル.yaml` で保存する。既定の保存先は起動時のカレントディレクトリの `scores` (無ければ作る。GUI も同じ)。カレントディレクトリが取れなければ警告を出して OS 標準の場所 (下記) に保存する。書き込めないときは再生は止めず、曲ごとにエラー (`譜面の保存: ...`) を出して保存だけ飛ばす。以前の版は既定で macOS が `~/Library/Application Support/infinity-bgm/scores`、Windows が `%APPDATA%\infinity-bgm\scores`、その他は `$XDG_DATA_HOME` (無ければ `~/.local/share`) の下の `infinity-bgm/scores` に保存していた (移行はしないので、残っている譜面は必要なら手で移す)。
 
 長時間の安定性は `--device null --stop-after 40` で確かめられる (数十回のトランジションが十数秒で終わる。`ps -o rss= -p <pid>` などでメモリが増え続けないことを見る)。DJ 処理だけの試験は `cargo test --release -- --ignored soak` (60 回繋いで NaN・クリップ・待ちが無いことを確認)。
 
