@@ -510,7 +510,8 @@ fn tail_link_avoids_semitone_clash() {
 
 /// セットアップ (曲頭の 8 小節、DJ のミックスイン用): 全ジャンル × 60 シードで先頭のセクションが `setup` でちょうど 8 小節、
 /// 鳴るのは打楽器 (キック・サイドチェイン用のゴーストキック・ハット・クラップ / スネア・パーカッション)、変わり目の FX
-/// (リバースのクラッシュ / キック / クラップ・アップリフター)、主音 (とオクターブ) だけのベース (チップチューンは三角波) だけ。
+/// (リバースのクラッシュ / キック / クラップ・アップリフター)、主音 (とオクターブ) だけのベース (チップチューンは三角波。
+/// 最後の小節は次のコードへのアプローチの音も) だけ。
 /// コード楽器 (パッド・コード・アルペジオ) は鳴らない。メロディ (lead / keys / vox) は次のセクションへのアウフタクトとして
 /// 最後の小節 (29 拍目以降) だけ許す
 #[test]
@@ -545,7 +546,11 @@ fn setup_percussion_and_bass() {
                 let name = t.name.as_str();
                 if matches!(name, "bass" | "sub" | "tri") {
                     has_bass = true;
-                    if notes.iter().any(|e| e.midi.rem_euclid(12) != tonic) {
+                    // 最後の小節 (29 拍目以降) は次のセクションの最初のコードのルートへのアプローチを許す
+                    if notes
+                        .iter()
+                        .any(|e| e.midi.rem_euclid(12) != tonic && e.beat < 28.0)
+                    {
                         bad.push(format!("{g:?} {seed}: {name} が主音以外"));
                     }
                     continue;
@@ -567,5 +572,142 @@ fn setup_percussion_and_bass() {
         "セットアップの最後の小節のアウフタクト: {pickups} / 300 曲、ベース {basses} / 300 曲"
     );
     assert_eq!(basses, 300);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// setup → 次のセクション (intro、無ければ verse / drop / 主題) の境目のベースの繋がり
+/// (`cargo test --release setup_bass_leads_into_next -- --nocapture` で集計を表示)。
+/// setup の最後の 2 小節と次のセクションの最初の 2 小節のベース (チップチューンは三角波) の有無・パターン・音域・音高・
+/// 音量とフィルタを比べる
+#[test]
+fn setup_bass_leads_into_next() {
+    // 配置の clip 名からパターン名 (4 小節版の `_f`・setup の簡素版の `_setup` を除く)
+    let base = |c: &str| {
+        c.trim_end_matches("_f")
+            .trim_end_matches("_setup")
+            .to_string()
+    };
+    // `beat` に鳴っている (配置の範囲に入る) ノートの clip
+    let clip_at = |s: &Score, t: &Track, beat: f64| {
+        t.clips
+            .iter()
+            .filter(|p| p.param.is_none())
+            .find(|p| {
+                let at = (p.at.bar - 1) as f64 * 4.0 + p.at.beat - 1.0;
+                let len = s.clips[&p.clip].body_len() * p.loops as f64;
+                at <= beat && beat < at + len
+            })
+            .map(|p| base(&p.clip))
+    };
+    // オートメーションの値 (最初の点より前は None = 既定値)
+    let auto_at = |s: &Score, t: &Track, param: &str, beat: f64| {
+        let mut pts = vec![];
+        for p in t.clips.iter().filter(|p| p.param.as_deref() == Some(param)) {
+            let c = &s.clips[&p.clip];
+            let at = (p.at.bar - 1) as f64 * 4.0 + p.at.beat - 1.0;
+            for k in 0..p.loops {
+                for &(b, v) in &c.env.as_ref().unwrap().0 {
+                    pts.push((at + k as f64 * c.body_len() + b, v));
+                }
+            }
+        }
+        pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let i = pts.partition_point(|p| p.0 <= beat + 1e-9);
+        if i == 0 {
+            return None;
+        }
+        let (b0, v0) = pts[i - 1];
+        Some(pts.get(i).map_or(v0, |&(b1, v1)| {
+            if b1 - b0 < 1e-9 {
+                v1
+            } else {
+                v0 + (v1 - v0) * ((beat - b0) / (b1 - b0)) as f32
+            }
+        }))
+    };
+    let mut bad = vec![];
+    println!(
+        "| ジャンル | 曲 | 次が intro | (a) 次の頭でベースが消える | (b) パターンが替わる | (b) 最低音が 1 オクターブ以上飛ぶ | \
+         (c) 根音が変わる | (c) うちアプローチ無し | (d) 音量・フィルタの段差 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        let n = 80;
+        let mut c = [0usize; 7];
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            let id = format!("{g:?} {seed}");
+            let next = &s.sections[1];
+            let e = (next.at - 1) as f64 * 4.0;
+            let name = if g == Genre::Chiptune { "tri" } else { "bass" };
+            let t = s.tracks.iter().find(|t| t.name == name).unwrap();
+            let notes = stats::expand(&s, name);
+            let win = |from: f64, to: f64| -> Vec<&stats::Ev> {
+                notes
+                    .iter()
+                    .filter(|x| x.beat >= from - 1e-9 && x.beat < to - 1e-9)
+                    .collect()
+            };
+            let (before, after) = (win(e - 8.0, e), win(e, e + 8.0));
+            c[0] += (next.kind == SectionKind::Intro) as usize;
+            if before.is_empty() {
+                bad.push(format!("{id}: setup の最後の 2 小節にベースが無い"));
+                continue;
+            }
+            // (a) 次のセクションの最初の小節にベースが無い
+            if win(e, e + 4.0).is_empty() {
+                c[1] += 1;
+                bad.push(format!("{id}: 次のセクションの頭でベースが消える"));
+                continue;
+            }
+            // (b) パターン (setup の 7 小節目と次の 1 小節目) と音域 (最低音)
+            let (pa, pb) = (clip_at(&s, t, e - 8.0), clip_at(&s, t, e));
+            if pa != pb {
+                c[2] += 1;
+                bad.push(format!("{id}: パターン {pa:?} → {pb:?}"));
+            }
+            let lo = |v: &[&stats::Ev]| v.iter().map(|x| x.midi).min().unwrap();
+            if (lo(&before) - lo(&after)).abs() >= 12 {
+                c[3] += 1;
+                bad.push(format!("{id}: 最低音 {} → {}", lo(&before), lo(&after)));
+            }
+            // (c) setup の音 (7 小節目の最初の音) と次の最初の音のピッチクラス。setup の最後の音が次の音の 2 半音以内
+            // (アプローチ、または 2 度上への順次進行) なら繋がっている
+            let held = before[0].midi;
+            let first = after[0].midi;
+            let last = before.last().unwrap().midi;
+            if held.rem_euclid(12) != first.rem_euclid(12) {
+                c[4] += 1;
+                if (last - first).abs() > 2 {
+                    c[5] += 1;
+                    bad.push(format!("{id}: 根音 {held} → {first} (最後の音 {last})"));
+                }
+            }
+            // (d) 境目の直前と直後の音量・カットオフ (1.5 倍以上の差。未設定は既定値 = 音量はトラックの値、カットオフは開放)
+            let mut step = false;
+            for param in ["volume", "filter.cutoff"] {
+                let (x, y) = (auto_at(&s, t, param, e - 0.05), auto_at(&s, t, param, e));
+                let dflt = if param == "volume" { t.volume } else { 20000.0 };
+                let (x, y) = (x.unwrap_or(dflt), y.unwrap_or(dflt));
+                if x.max(y) / x.min(y) >= 1.5 {
+                    step = true;
+                    bad.push(format!("{id}: {param} {x} → {y}"));
+                }
+            }
+            c[6] += step as usize;
+        }
+        let pc = |k: usize| format!("{} ({:.0}%)", c[k], 100.0 * c[k] as f64 / n as f64);
+        println!(
+            "| {g:?} | {n} | {} | {} | {} | {} | {} | {} | {} |",
+            pc(0),
+            pc(1),
+            pc(2),
+            pc(3),
+            pc(4),
+            pc(5),
+            pc(6)
+        );
+    }
+    // 修正前 (setup はジャンルの定番を主音で、intro のベースは独立) は (a) 0〜38%・(b) 9〜64%・(c) 0〜29%・(d) 0〜25%
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
