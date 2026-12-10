@@ -4005,3 +4005,129 @@ fn spice_rules() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+// ---------------------------------------------------------------------------
+// 楽器系の音源 (鍵盤・ストリングス・ギター・ウインドチャイム)
+// ---------------------------------------------------------------------------
+
+/// 追加した楽器系のプリセットと、比べる同じ役割の既存プリセット
+const INSTRUMENT_PRESETS: [(&str, &str); 12] = [
+    ("rhodes", "fm_epiano"),
+    ("wurli", "fm_epiano"),
+    ("grand_piano", "house_piano"),
+    ("soft_piano", "fm_epiano"),
+    ("string_stac", "stab"),
+    ("string_legato", "string_pad"),
+    ("string_pizz", "pluck"),
+    ("string_trem", "string_pad"),
+    ("gtr_power", "ks_pluck"),
+    ("gtr_mute", "pluck"),
+    ("gtr_lead", "ks_pluck"),
+    ("gtr_clean", "ks_pluck"),
+];
+
+const INST_PHRASE: &str = "1:8 3 5 8 5 3 1:4 | [1 3 5]:1";
+/// 音域の両端 (2 オクターブ下の和音と 2〜3 オクターブ上の速い音)
+const INST_EXTREMES: &str = "[1,, 5,,]:2 1,,:2 | 1'':16 3'' 5'' 1''' 5'' 3'' 1'':8 .:4.";
+
+/// 譜面をブロックサイズ block で描画する
+fn render_blocks(s: &Score, block: usize) -> Vec<f32> {
+    let mut rr = crate::render::Renderer::new(s).unwrap();
+    let mut y = vec![];
+    let mut buf = vec![0.0; 2 * block];
+    while let n @ 1.. = rr.render_block(&mut buf) {
+        y.extend_from_slice(&buf[..n * 2]);
+    }
+    y
+}
+
+fn one_score(inst: &str, notes: &str, bars: u32) -> Score {
+    let y = format!(
+        "title: t\ngenre: trance\nbars: {bars}\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nchords: [{{at: 1, prog: \"1\"}}]\nclips:\n  c: {{ notes: \"{notes}\" }}\ntracks:\n  - name: p\n    volume: 0.25\n    inst: {inst}\n    clips: [{{clip: c, at: 1}}]\nmaster: {{volume: 1.0}}\n"
+    );
+    Score::from_yaml(&y).unwrap_or_else(|e| panic!("{inst}: {e}"))
+}
+
+fn rms_lin(x: &[f32]) -> f64 {
+    (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64).sqrt()
+}
+
+/// 楽器系のプリセットとウインドチャイムを単体で描画: NaN/Inf なし・クリップしない・同じ役割の既存の音色と ±6 dB・
+/// ブロックサイズ非依存・音域の両端で破綻しない (有限・無音でない・ピーク 0.95 以下)。チャイムは左右に広がる
+#[test]
+fn instrument_presets_sane() {
+    let mut bad = vec![];
+    let peak = |x: &[f32]| x.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let finite = |x: &[f32]| x.iter().all(|v| v.is_finite());
+    for (p, base) in INSTRUMENT_PRESETS {
+        let inst = format!("{{type: synth, preset: {p}}}");
+        let s = one_score(&inst, INST_PHRASE, 3);
+        let x = crate::render(&s).unwrap().pcm;
+        let xb = crate::render(&one_score(
+            &format!("{{type: synth, preset: {base}}}"),
+            INST_PHRASE,
+            3,
+        ))
+        .unwrap()
+        .pcm;
+        let (r, rb) = (rms_db(&x), rms_db(&xb));
+        println!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {:.2}", peak(&x));
+        if !finite(&x) || peak(&x) > 0.88 || (r - rb).abs() > 6.0 {
+            bad.push(format!(
+                "{p}: RMS {r:.1} ({base} {rb:.1}) peak {:.2}",
+                peak(&x)
+            ));
+        }
+        if render_blocks(&s, 77) != x {
+            bad.push(format!("{p}: ブロックサイズで結果が変わった"));
+        }
+        let e = crate::render(&one_score(&inst, INST_EXTREMES, 3))
+            .unwrap()
+            .pcm;
+        let half = e.len() / 3;
+        let (lo, hi) = (rms_db(&e[..half]), rms_db(&e[half..2 * half]));
+        println!(
+            "  両端: 低音 {lo:.1} / 高音 {hi:.1} dB, peak {:.2}",
+            peak(&e)
+        );
+        if !finite(&e) || peak(&e) > 0.95 || lo < -60.0 || hi < -60.0 {
+            bad.push(format!(
+                "{p}: 両端 低音 {lo:.1} 高音 {hi:.1} peak {:.2}",
+                peak(&e)
+            ));
+        }
+    }
+    // ウインドチャイム: 向き・粒の数・ばらつき・逆再生
+    let crash = rms_db(
+        &crate::render(&one_score("{type: drum, kind: crash}", "x:1", 3))
+            .unwrap()
+            .pcm,
+    );
+    for inst in [
+        "{type: drum, kind: wind_chime}",
+        "{type: drum, kind: wind_chime, dir: down, grains: 20, jitter: 0.8}",
+        "{type: drum, kind: wind_chime, dir: random, tune: 7, decay: 2}",
+        "{type: drum, kind: wind_chime, reverse: true}",
+    ] {
+        let s = one_score(inst, "x:1", 3);
+        let x = crate::render(&s).unwrap().pcm;
+        let r = rms_db(&x);
+        let (l, rr): (Vec<f32>, Vec<f32>) = x.chunks(2).map(|f| (f[0], f[1])).unzip();
+        let corr = l.iter().zip(&rr).map(|(a, b)| (a * b) as f64).sum::<f64>()
+            / (rms_lin(&l) * rms_lin(&rr) * l.len() as f64).max(1e-20);
+        println!(
+            "{inst}: RMS {r:.1} (crash {crash:.1}) peak {:.2} 左右の相関 {corr:.2}",
+            peak(&x)
+        );
+        if !finite(&x) || peak(&x) > 0.88 || (r - crash).abs() > 6.0 || corr > 0.9 {
+            bad.push(format!(
+                "{inst}: RMS {r:.1} peak {:.2} corr {corr:.2}",
+                peak(&x)
+            ));
+        }
+        if render_blocks(&s, 77) != x {
+            bad.push(format!("{inst}: ブロックサイズで結果が変わった"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
