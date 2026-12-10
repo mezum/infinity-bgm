@@ -55,5 +55,14 @@ pub mod synth;
 /// GUI (AntiWebUI)
 pub mod ui;
 
+/// デバッグビルド (`cargo run` に `--release` を付け忘れた) のときの警告。release なら None
+pub const DEBUG_BUILD_WARNING: Option<&str> = if cfg!(debug_assertions) {
+    Some(
+        "デバッグビルドです。レンダリングが数十倍遅くなります (1 曲に数分)。`cargo run --release` で実行してください",
+    )
+} else {
+    None
+};
+
 pub use render::{RenderMeta, Rendered, Renderer, SAMPLE_RATE, render};
 pub use score::Score;
