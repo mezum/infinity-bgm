@@ -174,7 +174,18 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_dot8",
             "bass_dot4",
         ],
-        Genre::Eurobeat => &["bass_oct", "bass_oct", "bass_gallop", "bass_oct16"],
+        // 裏打ち (オフビート) が基本。オクターブ系は時々
+        Genre::Eurobeat => &[
+            "bass_off",
+            "bass_off",
+            "bass_off",
+            "bass_off",
+            "bass_off",
+            "bass_off",
+            "bass_oct",
+            "bass_gallop",
+            "bass_oct16",
+        ],
         Genre::Chiptune => &["bass_oct", "tri_arp", "tri_root5", "tri_walk"],
     }
 }
@@ -185,7 +196,7 @@ fn sparse(g: Genre) -> &'static [&'static str] {
         Genre::House => &["bass_off", "bass_tresillo", "bass_funk"],
         Genre::Trance => &["bass_off", "bass_gallop16"],
         Genre::Edm => &["bass_off", "bass_dot8", "bass_dot4"],
-        Genre::Eurobeat => &["bass_pump", "bass_oct"],
+        Genre::Eurobeat => &["bass_off", "bass_off", "bass_pump"],
         Genre::Chiptune => &["tri_arp", "tri_walk", "tri_root5"],
     }
 }

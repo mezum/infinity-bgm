@@ -167,6 +167,8 @@ pub enum Preset {
     EuroOrchHit,
     EuroBass,
     EuroLead,
+    EuroHyperSaw,
+    EuroPiano,
     ChipTri,
     ChipPulse12,
 }
@@ -757,6 +759,39 @@ impl Preset {
                 (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.004, 0.3, 0.8, 0.2);
                 (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 7000.0, 0.1);
                 vib(&mut s, 5.5, 0.25, 0.15);
+            }
+            Preset::EuroHyperSaw => {
+                // ユーロビートのシンセリフ用: saw × 7 を広くデチューン + 1 オクターブ上の矩形波 + ノイズ (息・ざらつき)。
+                // アタックは即座、フィルタエンベロープで頭を明るく弾き、短い減衰とリリースで 16 分の粒を立てる (歪みはチェーンの drive)
+                (s.unison, s.detune, s.spread, s.uni_mix) = (7, 0.24, 0.9, 0.85);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.3, 12.0);
+                s.noise = 0.08;
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.15, 0.6, 0.05);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 4500.0, 0.15, 1.3, 0.08);
+            }
+            Preset::EuroPiano => {
+                // 明るい FM ピアノ (落ちサビの鍵盤): 比 2 の FM で中空の硬い倍音を頭に出してすぐ減らし、
+                // 1 オクターブ上の三角波で輪郭を足す (fm_epiano の比 1 より硬く明るい)
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 2.0, 0.6);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Triangle, 0.2, 12.0);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 1.2, 0.2, 0.4);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.35,
+                    sustain: 0.0,
+                    release: 0.2,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Fm,
+                    depth: 2.5,
+                });
+                s.mods.push(ModRoute {
+                    src: ModSrc::Velocity,
+                    dst: ModDst::Fm,
+                    depth: 0.8,
+                });
             }
             // --- チップチューン ---
             Preset::ChipTri => {

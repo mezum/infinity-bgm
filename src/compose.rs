@@ -1893,6 +1893,8 @@ const PATTERNS: &[(&str, &str)] = &[
         "sixteenths",
         "x:16 x@55 x@80 x@55 x x@55 x@80 x@55 x x@55 x@80 x@55 x x@55 x@90 x@60",
     ),
+    // ユーロビートのハット: 1 拍に 16 分でクローズ 2 つ・(オープンは ohat の offbeat)・休み (docs/genres.md 4.4)
+    ("euro_hat", "x:16 x@75 . . x x@75 . . x x@75 . . x x@75 . ."),
     (
         "shaker",
         ".:16 x@70 x@95 x@80 . x@70 x@95 x@80 . x@70 x@95 x@80 . x@70 x@95 x@80",
@@ -1997,6 +1999,13 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         "clap"
     };
     let pad = if g == Genre::House { "pad7" } else { "pad" };
+    // ハットの刻み: ユーロビートはクローズ 2 つ + オープン + 休み (C C O -) が基本形、落ち着かせる所は
+    // 拍頭のクローズ + 裏のオープン (8 分)。他のジャンルは 16 分 / 8 分の連打
+    let (hat16, hat8) = if g == Genre::Eurobeat {
+        ("euro_hat", "four")
+    } else {
+        ("sixteenths", "eighths")
+    };
     match s.part {
         // DJ 用: 1 小節目からキックとハットでビートを明示する
         Intro => ending::dance_intro(b, p, s, backbeat, pad),
@@ -2032,7 +2041,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             let last = e - 1;
             b.put("kick", "four", a, n - 1);
             b.put("kick", "four_stop", last, 1);
-            b.put("hat", "sixteenths", a + half, n - half);
+            b.put("hat", hat16, a + half, n - half);
             b.put("ohat", "offbeat", a, half);
             rhythm::put_bass(
                 b,
@@ -2101,7 +2110,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             }
             b.put("kick", "four", a, n);
             b.put(backbeat, "backbeat", a, n);
-            b.put("hat", "sixteenths", a, n);
+            b.put("hat", hat16, a, n);
             b.put("ohat", "offbeat", a, n);
             let pa = if g == Genre::House || n <= 8 {
                 a
@@ -2195,7 +2204,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         AMelo => {
             b.put("kick", "four", a, n);
             b.put("snare", "backbeat", a, n);
-            b.put("hat", "eighths", a, n);
+            b.put("hat", hat8, a, n);
             b.put("ohat", "offbeat", a, n);
             rhythm::put_bass(b, p, s, "bass", a, n);
             b.put("pad", pad, a, n);
@@ -2207,7 +2216,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         Bridge => {
             b.put("kick", "downbeat", a, n);
             b.put(backbeat, "on3", a, n);
-            b.put("hat", "eighths", a, n);
+            b.put("hat", hat8, a, n);
             b.put("bass", "tri_half", a, n);
             b.put("pad", pad, a, n);
             b.hold("pad", "filter.cutoff", a, 3000.0);

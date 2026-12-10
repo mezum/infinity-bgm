@@ -2005,6 +2005,9 @@ const TIMBRE_PARTS: &[(&str, &str, Follow, i32)] = &[
         0,
     ),
     ("lead", "1:8 3 5 8 5 3 1 . | 5:4 3 1:2", Follow::None, 1),
+    ("lead2", "1:8 3 5 8 5 3 1 . | 5:4 3 1:2", Follow::None, 1),
+    ("keys", "1:8 3 5 8 5 3 1 . | 5:4 3 1:2", Follow::None, 1),
+    ("vox", "1:8 3 5 8 5 3 1 . | 5:4 3 1:2", Follow::None, 1),
 ];
 
 /// 生成した曲のトラック (音源とチェーン) を、決まったフレーズでソロ描画して特徴量を測る。
@@ -2438,4 +2441,278 @@ fn examples_report() {
             println!("| {seed} {l}");
         }
     }
+}
+
+/// ユーロビートの形の集計: ハットの基本形・ベースのパターン・リフの音価・リードの音色
+#[derive(Default)]
+struct EuroShape {
+    /// サビ・リフの拍のうち、ハットが 16 分の 1・2 つ目、オープンが 3 つ目、4 つ目が休みの拍の割合
+    hat_basic: f64,
+    /// ベースが鳴る小節のパターン別の割合
+    bass: BTreeMap<String, f64>,
+    /// リフ (lead のシンセリフ区間) の音価別の音数の割合
+    riff_len: BTreeMap<String, f64>,
+    /// リード (lead トラック) の音色別の曲数
+    lead: BTreeMap<String, usize>,
+    /// サビ (lead) の 16 分音符の割合 (歌メロ相当は 16 分主体にしない)
+    sabi16: f64,
+}
+
+fn euro_shape(seeds: &[u64]) -> EuroShape {
+    use crate::score::Instrument;
+    let mut r = EuroShape::default();
+    let (mut beats, mut basic) = (0usize, 0usize);
+    let (mut sabi_n, mut sabi16, mut riff_n) = (0usize, 0usize, 0usize);
+    for &seed in seeds {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let hat = stats::expand(&s, "hat");
+        let ohat = stats::expand(&s, "ohat");
+        let lead = stats::expand(&s, "lead");
+        let at_beat = |v: &[stats::Ev], b: f64| -> Vec<f64> {
+            v.iter()
+                .filter(|e| e.beat >= b - 1e-6 && e.beat < b + 1.0 - 1e-6)
+                .map(|e| ((e.beat - b) * 4.0).round())
+                .collect()
+        };
+        for sec in &s.sections {
+            let riff = sec.name.starts_with("synth riff");
+            let sabi = sec.name.starts_with("sabi");
+            if !riff && !sabi {
+                continue;
+            }
+            let b0 = (sec.at - 1) as f64 * 4.0;
+            let b1 = b0 + sec.bars as f64 * 4.0;
+            for k in 0..sec.bars * 4 {
+                let b = b0 + k as f64;
+                let (h, o) = (at_beat(&hat, b), at_beat(&ohat, b));
+                if h.is_empty() && o.is_empty() {
+                    continue; // キメ
+                }
+                beats += 1;
+                basic += (h == [0.0, 1.0] && o == [2.0]) as usize;
+            }
+            for e in lead.iter().filter(|e| e.beat >= b0 && e.beat < b1) {
+                let q = (e.dur * 4.0).round() as i32;
+                if riff {
+                    riff_n += 1;
+                    let k = match q {
+                        1 => "16 分",
+                        2 => "8 分",
+                        3 => "付点 8 分",
+                        4 => "4 分",
+                        _ => "それより長い",
+                    };
+                    *r.riff_len.entry(k.into()).or_default() += 1.0;
+                } else {
+                    sabi_n += 1;
+                    sabi16 += (q == 1) as usize;
+                }
+            }
+        }
+        let t = s.tracks.iter().find(|t| t.name == "bass").unwrap();
+        for p in t.clips.iter().filter(|p| p.param.is_none()) {
+            if p.clip.starts_with("fill_") {
+                continue;
+            }
+            let name = p.clip.strip_suffix("_f").unwrap_or(&p.clip).to_string();
+            *r.bass.entry(name).or_default() += p.loops as f64 * s.clips[&p.clip].body_len() / 4.0;
+        }
+        let l = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+        let name = match &l.inst {
+            Instrument::Synth(p) => p.preset.map_or("(なし)".into(), |x| format!("{x:?}")),
+            _ => "?".into(),
+        };
+        *r.lead.entry(name).or_default() += 1;
+    }
+    r.hat_basic = basic as f64 / beats.max(1) as f64;
+    let tb: f64 = r.bass.values().sum();
+    r.bass.values_mut().for_each(|v| *v /= tb);
+    r.riff_len
+        .values_mut()
+        .for_each(|v| *v /= riff_n.max(1) as f64);
+    r.sabi16 = sabi16 as f64 / sabi_n.max(1) as f64;
+    r
+}
+
+/// `cargo test --release -- --ignored euro_report --nocapture`
+#[test]
+#[ignore]
+fn euro_report() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    let r = euro_shape(&seeds);
+    let pct = |m: &BTreeMap<String, f64>| {
+        let mut v: Vec<_> = m.iter().collect();
+        v.sort_by(|a, b| b.1.total_cmp(a.1));
+        v.iter()
+            .map(|(k, x)| format!("{k} {:.0}%", *x * 100.0))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    println!(
+        "ハットの基本形 (サビ・リフの拍): {:.0}%",
+        r.hat_basic * 100.0
+    );
+    println!("ベース: {}", pct(&r.bass));
+    println!("リフの音価: {}", pct(&r.riff_len));
+    println!("サビの 16 分: {:.0}%", r.sabi16 * 100.0);
+    println!("リード: {:?}", r.lead);
+}
+
+/// ユーロビートの形 (25 曲): サビ・リフのハットは C C O - の基本形、ベースは裏打ちが主でオクターブ系も残る、
+/// リフは 16 分主体でサビ (歌メロ相当) は 16 分主体にしない、リードは既定の歪んだ supersaw が多数で他も使う
+#[test]
+fn eurobeat_shape() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    let r = euro_shape(&seeds);
+    let b = |k: &str| r.bass.get(k).copied().unwrap_or(0.0);
+    let hyper = r.lead.get("EuroHyperSaw").copied().unwrap_or(0);
+    let others = seeds.len() - hyper;
+    let checks = [
+        ("ハットの基本形", r.hat_basic >= 0.9),
+        ("裏打ちベース", b("bass_off") >= 0.5),
+        (
+            "オクターブ系のベース",
+            b("bass_oct") > 0.0 && b("bass_gallop") > 0.0 && b("bass_oct16") > 0.0,
+        ),
+        (
+            "リフの 16 分",
+            r.riff_len.get("16 分").copied().unwrap_or(0.0) >= 0.75,
+        ),
+        ("サビの 16 分", r.sabi16 <= 0.2),
+        ("新リードの使用率", hyper * 2 > seeds.len() && others >= 3),
+    ];
+    let bad: Vec<_> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(
+        bad.is_empty(),
+        "{bad:?}: hat {:.2} bass {:?} riff {:?} sabi16 {:.2} lead {:?}",
+        r.hat_basic,
+        r.bass,
+        r.riff_len,
+        r.sabi16,
+        r.lead
+    );
+}
+
+/// トラックを決まったフレーズ (TIMBRE_PARTS) でソロ描画した RMS (dBFS)。トラックの音量は残し、サイドチェインは外す
+fn solo_rms(s: &Score, track: &str) -> Option<f64> {
+    let &(_, text, follow, octave) = TIMBRE_PARTS.iter().find(|p| p.0 == track)?;
+    let mut t = s.tracks.iter().find(|t| t.name == track)?.clone();
+    t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+    t.pan = 0.0;
+    t.clips = vec![Placement {
+        clip: "c".into(),
+        at: Pos::START,
+        loops: 1,
+        transpose: 0,
+        octave,
+        follow,
+        param: None,
+    }];
+    let mut x = s.clone();
+    x.bars = 3;
+    x.tempo = vec![TempoChange {
+        at: Pos::START,
+        bpm: 145.0,
+    }];
+    x.key.truncate(1);
+    x.chords = vec![ChordProg {
+        at: 1,
+        prog: ChordBars::parse("1 | 6 | 1").unwrap(),
+    }];
+    x.sections.clear();
+    x.clips = BTreeMap::from([(
+        "c".to_string(),
+        Clip {
+            pickup: 0.0,
+            notes: Some(NoteSeq::parse(text).unwrap()),
+            env: None,
+            curve: Curve::Lin,
+        },
+    )]);
+    x.tracks = vec![t];
+    x.master.fx.clear();
+    x.master.clips.clear();
+    x.master.volume = 1.0;
+    let pcm = crate::render(&x).unwrap().pcm;
+    // 鳴っている 2 小節の RMS
+    let n = (2.0 * 4.0 * 60.0 / 145.0 * 48000.0) as usize * 2;
+    Some(rms_db(&pcm[..n.min(pcm.len())]))
+}
+
+/// keys / lead2 / vox はジャンルごとに別の音源 (同一音源を共有するジャンルの組が 0) で、音量は音色を変えていない
+/// ジャンル (keys: トランス、lead2: EDM、vox: ユーロビート) の同じパートと ±6 dB 以内。vox はダンス系を元から
+/// ユーロビートより 3 dB 小さく (0.12 / 0.17) しているので、その差を引いた値と比べる
+#[test]
+fn melody_parts_per_genre() {
+    let mut bad = vec![];
+    let dance_vox = 20.0 * (0.12f64 / 0.17).log10();
+    for (part, reference, offset) in [
+        ("keys", Genre::Trance, 0.0),
+        ("lead2", Genre::Edm, 0.0),
+        ("vox", Genre::Eurobeat, dance_vox),
+    ] {
+        let mut insts: Vec<(Genre, BTreeSet<String>)> = vec![];
+        let mut rms: Vec<(Genre, f64)> = vec![];
+        for g in GENRES {
+            let mut set = BTreeSet::new();
+            for seed in SEEDS {
+                let s = generate(g, seed, &Options::default());
+                if let Some(t) = s.tracks.iter().find(|t| t.name == part) {
+                    set.insert(format!("{:?}", t.inst));
+                    if rms.iter().all(|r| r.0 != g) {
+                        rms.push((g, solo_rms(&s, part).unwrap()));
+                    }
+                }
+            }
+            insts.push((g, set));
+        }
+        for i in 0..insts.len() {
+            for j in i + 1..insts.len() {
+                if !insts[i].1.is_disjoint(&insts[j].1) {
+                    bad.push(format!(
+                        "{part}: {:?} と {:?} が同じ音源",
+                        insts[i].0, insts[j].0
+                    ));
+                }
+            }
+        }
+        let r0 = rms.iter().find(|r| r.0 == reference).unwrap().1;
+        println!("{part}: {rms:.1?}");
+        for (g, r) in &rms {
+            let want = if *g == reference { r0 } else { r0 + offset };
+            if (r - want).abs() > 6.0 {
+                bad.push(format!(
+                    "{part}: {g:?} {r:.1} dB ({reference:?} {r0:.1} dB)"
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 追加したプリセット (euro_hyper_saw / euro_piano) を単体で描画: 無音でない・クリップしない・NaN なし・
+/// 同じ役割の既存の音色と ±6 dB 以内
+#[test]
+fn euro_presets_sane() {
+    let mut bad = vec![];
+    let one = |preset: &str| {
+        render_one(
+            &format!("{{type: synth, preset: {preset}}}"),
+            "{ notes: \"1:16 3 5 8 5 3 1 3 5:8 3 1:4 | [1 3 5]:1\" }",
+            "1",
+            "none",
+            3,
+        )
+        .pcm
+    };
+    for (p, base) in [("euro_hyper_saw", "supersaw"), ("euro_piano", "fm_epiano")] {
+        let x = one(p);
+        let (r, rb) = (rms_db(&x), rms_db(&one(base)));
+        let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        println!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {peak:.2}");
+        if !x.iter().all(|v| v.is_finite()) || r < -45.0 || peak > 0.88 || (r - rb).abs() > 6.0 {
+            bad.push(format!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {peak:.2}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
