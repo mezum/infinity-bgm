@@ -139,7 +139,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 | `-o FILE` | 出力先。省略時は標準出力 |
 | `--stats` | メロディの品質指標とセクションごとの発音密度を表示する (検証用) |
 
-曲名・ジャンル・シード・テンポ・キー・長さは標準エラーに出る。生成した譜面は普通の譜面なので、手で編集してから `render` できる。各ジャンルの生成例は `examples/gen_*.yaml` (いずれも `--seed 1`)。
+曲名・ジャンル・シード・テンポ・キー・長さは標準エラーに出る。生成した譜面は普通の譜面なので、手で編集してから `render` できる。各ジャンルの生成例は `examples/gen_*.yaml`、前の曲に追従させた 2 曲組は `examples/pair_a.yaml` / `pair_b.yaml` (シードと選び方は [docs/examples.md](docs/examples.md))。
 
 ## 依存の選定
 
@@ -155,7 +155,18 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 
 ## 譜面フォーマット
 
-譜面は YAML 1 ファイルで 1 曲を表す。人がテキストエディタで読み書きすることを前提にしている。例は [`examples/neon_highway.yaml`](examples/neon_highway.yaml) を、音色プリセット・モジュレーション・エフェクトチェーン (サイドチェイン含む) の見本は [`examples/fx_showcase.yaml`](examples/fx_showcase.yaml) を、ジャンル別のドラムキット・プリセット・逆再生などの変わり目の FX の見本は [`examples/genre_sounds.yaml`](examples/genre_sounds.yaml) を参照。
+譜面は YAML 1 ファイルで 1 曲を表す。人がテキストエディタで読み書きすることを前提にしている。`examples/` の譜面:
+
+| ファイル | 内容 |
+|---|---|
+| [`neon_highway.yaml`](examples/neon_highway.yaml) | 手書きの手本 1 曲 (uplifting trance、144 BPM、F → G メジャー、2:27)。イントロ / ヴァース / B メロ / ドロップ / ブレイク / 転調するドロップ / アウトロ、モチーフの予告・リズム拡大、予兆付きの転調 (ii–V + sus4→V7 + ライザー)、ジャンル特化プリセット・キット・変わり目の FX・サイドチェイン。日本語のコメントで書き方を説明している |
+| [`sunset_drive.yaml`](examples/sunset_drive.yaml) | 手書きの手本 1 曲 (piano house、142 BPM、B♭ メジャー、2:15)。ダイアトニックの 7th だけの進行、ピアノリフ、motif + echo のアウトロ |
+| [`fx_showcase.yaml`](examples/fx_showcase.yaml) | 機能見本: 音色プリセット・モジュレーション・エフェクトチェーン (サイドチェイン含む) |
+| [`genre_sounds.yaml`](examples/genre_sounds.yaml) | 機能見本: ジャンル別のドラムキット・プリセット・逆再生などの変わり目の FX |
+| `gen_{house,trance,edm,eurobeat,chiptune}.yaml` | 作曲アルゴリズムの生成例 (指標で選んだシード) |
+| `pair_a.yaml` / `pair_b.yaml` | `--after` で前の曲 (pair_a) に追従させた 2 曲組。`mix` で繋ぎを確かめる用 |
+
+シード・選定の基準と指標は [docs/examples.md](docs/examples.md)。render / dj / engine のテストは長さやトラック構成に依存するので、`examples/` ではなく `tests/fixtures/` の固定譜面 (旧版の neon_highway / sunset_drive) を使う。
 
 知らないフィールドはエラーになる (タイプミス検出のため)。エラーメッセージには YAML の行・列、またはフィールドのパス (`tracks[6] (crash).clips[1]: ...`) が入る。
 
@@ -921,6 +932,7 @@ while !rd.is_done() {
 ```sh
 ./target/release/infinity-bgm mix examples/neon_highway.yaml examples/sunset_drive.yaml --transition all -o out.wav --excerpt 8
 ./target/release/infinity-bgm mix examples/neon_highway.yaml examples/sunset_drive.yaml --transition roll --loop-bars 4 -o roll4.wav --excerpt 4
+./target/release/infinity-bgm mix examples/pair_a.yaml examples/pair_b.yaml --transition long_mix -o pair.wav --excerpt 8   # --after で合わせた組
 ```
 
 A の頭から B のミックスアウト位置までを書き出す。`--excerpt 秒` を付けると、トランジションの前後その秒数だけにする。`--transition all` は全種類を `out_<種類>.wav` に書き出す。`--loop-bars 1|2|4` は roll のループ長を固定する (取れない位置なら自動)。各トランジションについて、開始・B の入り・終了の時刻、ピーク、NaN の数、トランジション前後 1 秒の最長無音とクリック指標 (サンプル間の段差 ÷ 周囲の平均段差。元の曲の値と比べる)、拍位置のずれ (下記) を表示する。
