@@ -17,6 +17,7 @@ cargo test --release -- --ignored spice_report --nocapture            # dim / su
 cargo test --release -- --ignored motion_report --nocapture           # 半音の連続・増 4 度の根音の動き・解決しない非ダイアトニックの長和音
 cargo test --release spice_rules -- --nocapture                       # dim / sus の必要条件と量の上限
 cargo test --release -- --ignored scale_report --nocapture            # メロディのスケール外の音とそのときのコード (SCALE_SEEDS・SCALE_GENRE、docs/melody.md 6.6)
+cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋律 (lead) のリズム: リフ・サビ・ドロップの音価・音数・同音・休符・食い (LEAD_SEEDS、docs/melody.md 6.7)
 ```
 
 `mood_report` はシード 1〜`MOOD_SEEDS` (既定 100) をジャンルごとに作曲し (前の曲には合わせない)、最終的な譜面から数える
@@ -117,6 +118,7 @@ cargo test --release -- --ignored scale_report --nocapture            # メロ�
 | 同上 (不自然) | 浮いた音 | 1% 未満 (`melody_tones_are_explained`) |
 | 同上 (不自然) | メロディの半音進行・増音程 | ジャンル平均 0.15 以下・0.04 以下 (`mood_limits`) |
 | コード進行が dim, sus2/4 ではない時にメロディラインにスケールから外れた音階が選ばれることが少なくとも EDM であった。基本的にスケール通りの音階でメロディを構成し、明確に dim, sus2/4 を使っている時だけその構成音を含めて欲しい (docs/melody.md 6.6、2026-12) | 旋律系のトラック (lead・lead2・keys・vox・pulse2・ハモリ) のスケール外の音の数をコードの種類で分けたもの・転調先のキーで書いた弱起・伴奏のアルペジオのスケール外の音・彩りの和音の上の強拍 / 長い音の半音の衝突 (`scale_report`。改善前 スケール外の音 1.2〜2.6%、曲の 51〜98% (EDM 51 曲)、ほぼ全部が短調の V の導音・セカンダリードミナント・借用和音・転調の準備の構成音。改善後は dim の構成音だけ (100 曲中 0〜3 曲)) | スケール外の音は dim / sus のコードの構成音だけ、彩りの和音の上の強拍・1 拍以上の音が構成音と半音でぶつからない (Pulse2 を除く)。おまかせ 20 シード + 明るさの各段階 4 シード (`melody_stays_in_scale`) |
+| euro beat のリフや主旋律の音があまり目立っていないので、もう少しアタックが強めになる様にして欲しい。主旋律もリフの様に刻んで欲しい (docs/melody.md 6.7、2026-12。アタックは音色側) | ユーロビートのサビの主旋律の音価の分布・1 小節の音数・2 拍以上の音の位置・同音の連続・休符・シンコペーション・発音位置 (`lead_rhythm_report`。改善前 8 分以下 51%・1 小節 5.0 音・2 拍以上の音の 54% がフレーズの途中、改善後 91%・7.4 音・0%) | 8 分以下の音 8 割以上、1 小節 6 音以上、2 拍以上の音はフレーズ末 (4 小節単位の最後の小節) だけ、B メロの音数はサビ未満 (`eurobeat_chorus_chops`、25 シード)。サビの 16 分 ≤ 0.2 (`eurobeat_shape`、リフとの対比) |
 | メインメロディは盛り上がるところは数音だけ和音にできると良いかも (docs/melody.md 6.5) | ハモリの数・位置 (セクション)・音程の分布・3 和音の割合 (`harmony_notes_report`。1 曲 6 箇所前後、最後のドロップが最も多い) | 盛り上がるセクション (ドロップ相当、リフを除く) の外に 0、1 セクション 8 小節あたり 2 箇所・1 曲 16 箇所まで、主旋律がトップノート、コードトーン、主旋律・構成音・ベースと半音の衝突 0、合計の音量の跳ね 2.5 dB 以内、ハモリのある曲 8 割以上 (`lead_harmony`)。主旋律の指標はハモリを除いて数える |
 | (盛り上がり) | 最後のドロップが最高音 | ハウス・トランス・EDM は 8 割以上 (`climax_alignment`) |
 | 長く流すとテンポが 143〜146 BPM に寄って単調 (以前) → 各ジャンルは典型的なテンポで (要望、2026-12) | ジャンルごとのテンポの範囲と散らばり・ジャンルの比率・重ねる組のテンポ差・種類の分布 | 300 曲で各曲がジャンルの範囲内・範囲の半分以上の値が出る、ジャンルは各 12〜28%、重ねる組はテンポ差 3 BPM 以内、重なる種類 3.5〜5.5 割・どの種類も 27% 以下・同じ種類が続かない、重ねない組で 25 BPM 以上の差がある (`tempo_follows_genre`)。house + euro-beat だけなら別ジャンルの組は全て重ねない種類・比率 35〜65% (`disjoint_genres_never_overlap_across`)。表は下の「テンポとジャンル」 |
@@ -229,7 +231,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | ファイル | 回帰テスト |
 |---|---|
 | `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` `gap_keeps_tail_and_fills` |
-| `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `melody_stays_in_scale` `lead_harmony` `bass_root_degree` `bass_pattern_distribution` |
+| `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `melody_stays_in_scale` `eurobeat_chorus_chops` `lead_harmony` `bass_root_degree` `bass_pattern_distribution` |
 | `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` `inversions_smooth_the_bass` `modulation_at_section_head_with_herald` |
 | `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` `euro_thick_lead` `house_sound` |
 | `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
@@ -239,7 +241,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | ファイル | レポート (`#[ignore]`) |
 |---|---|
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
-| `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` |
+| `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` `lead_rhythm_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` |
 | `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |

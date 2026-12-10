@@ -2224,7 +2224,10 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
         let mut count: BTreeMap<&str, usize> = BTreeMap::new();
         for &(start, len, material, oct) in &mt.units {
             let (pickup, notes) = melody::cut(&mt.notes, start, len);
-            if notes.is_empty() {
+            // 単位の音が全部消えた (キメの小節と、スケールの音を含まない転調の準備の和音の上で休ませた音)
+            // ときは、ユーロビートでは休符だけの clip を置いて、パートの連なりを 4 小節グリッドで切る
+            // (B メロの最後の 2 小節が丸ごと抜けると、サビの 2 小節前で旋律が途切れる)
+            if notes.is_empty() && (p.genre != Genre::Eurobeat || pickup > 0 || track != "vox") {
                 continue;
             }
             let (key, s0) = melody::shape(pickup, &notes);
