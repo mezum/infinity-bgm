@@ -2439,3 +2439,294 @@ fn examples_report() {
         }
     }
 }
+
+/// 1 曲の「暗さ・奇抜さ」の指標 (docs/metrics.md)。`mood_report` と `mood_limits` で使う
+struct Mood {
+    minor: bool,
+    bars: u32,
+    secs: f64,
+    cc: ChordColors,
+    sus_out: usize,
+    mods: usize,
+    method: Option<&'static str>,
+    m: MelodyStats,
+    nct: Nct,
+    clash: f64,
+    last_highest: bool,
+    form: String,
+    off_grid: usize,
+    /// 展開の直前 (4 つ打ちのセクションの最後の小節) の数と、そのうちキックのリズムが変わる数
+    accents: (usize, usize),
+}
+
+fn mood(g: Genre, seed: u64) -> Mood {
+    let p = plan_for(g, seed, &Options::default());
+    let s = generate(g, seed, &Options::default());
+    let acc: BTreeSet<u32> =
+        s.tracks
+            .iter()
+            .find(|t| t.name == "kick")
+            .map_or(BTreeSet::new(), |t| {
+                t.clips
+                    .iter()
+                    .filter(|c| c.clip.starts_with("acc_"))
+                    .map(|c| c.at.bar)
+                    .collect()
+            });
+    let mut accents = (0, 0);
+    for w in s.sections.windows(2) {
+        let four = matches!(w[0].kind, SectionKind::Verse | SectionKind::Drop)
+            && !w[0].name.starts_with("quiet");
+        if four && w[1].kind != SectionKind::Outro {
+            accents.0 += 1;
+            accents.1 += acc.contains(&(w[0].at + w[0].bars - 1)) as usize;
+        }
+    }
+    let form: Vec<String> = p
+        .secs
+        .iter()
+        .map(|x| format!("{:?}{}", x.part, x.bars))
+        .collect();
+    Mood {
+        minor: s.key[0].scale.semis(2) == 3,
+        bars: s.bars,
+        secs: s.bars as f64 * 240.0 / s.tempo[0].bpm,
+        cc: chord_colors(&s),
+        sus_out: sus_places(&s)[4],
+        mods: s.key.len() - 1,
+        method: p.mod_method.map(|m| m.label()),
+        m: analyze(&s),
+        nct: nct(&s),
+        clash: clashes(&s).rate(),
+        last_highest: climax(&s).last_highest,
+        form: form.join(" "),
+        off_grid: s
+            .sections
+            .iter()
+            .filter(|x| ![8, 16, 32].contains(&x.bars))
+            .count(),
+        accents,
+    }
+}
+
+fn moods(n: u64) -> Vec<(Genre, Vec<Mood>)> {
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .iter()
+            .map(|&g| sc.spawn(move || (g, (1..=n).map(|s| mood(g, s)).collect::<Vec<_>>())))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+fn mood_sum(v: &[Mood], f: impl Fn(&Mood) -> f64) -> f64 {
+    v.iter().map(f).sum()
+}
+
+fn mood_avg(v: &[Mood], f: impl Fn(&Mood) -> f64) -> f64 {
+    mood_sum(v, f) / v.len() as f64
+}
+
+/// 8 小節あたりの数
+fn per8(v: &[Mood], f: impl Fn(&Mood) -> usize) -> f64 {
+    mood_sum(v, |x| f(x) as f64) * 8.0 / mood_sum(v, |x| x.bars as f64)
+}
+
+/// 「暗さ・奇抜さ」の指標をジャンルごとに 1 つの表にする (docs/metrics.md。
+/// `cargo test --release -- --ignored mood_report --nocapture`、シード数は MOOD_SEEDS (既定 100、1 秒程度))
+#[test]
+#[ignore]
+fn mood_report() {
+    let n: u64 = std::env::var("MOOD_SEEDS").map_or(100, |v| v.parse().unwrap());
+    let cols = moods(n);
+    type Row = (&'static str, fn(&[Mood]) -> String);
+    fn pct(v: &[Mood], f: impl Fn(&Mood) -> bool) -> String {
+        format!(
+            "{:.0}%",
+            100.0 * v.iter().filter(|x| f(x)).count() as f64 / v.len() as f64
+        )
+    }
+    /// 1 曲あたり / 8 小節あたり
+    fn per(v: &[Mood], f: impl Fn(&Mood) -> usize + Copy) -> String {
+        format!("{:.2} / {:.2}", mood_avg(v, |x| f(x) as f64), per8(v, f))
+    }
+    let rows: [Row; 25] = [
+        ("短調の曲", |v| pct(v, |x| x.minor)),
+        ("非ダイアトニック和音の割合", |v| {
+            format!(
+                "{:.3}",
+                mood_sum(v, |x| x.cc.chromatic as f64) / mood_sum(v, |x| x.cc.chords as f64)
+            )
+        }),
+        ("dim (1 曲 / 8 小節)", |v| per(v, |x| x.cc.dims)),
+        ("sus (1 曲 / 8 小節)", |v| per(v, |x| x.cc.sus)),
+        ("借用・変化和音 (1 曲 / 8 小節)", |v| {
+            per(v, |x| x.cc.chromatic - x.cc.secondary - x.cc.major_v)
+        }),
+        (
+            "セカンダリードミナント (1 曲 / 8 小節)",
+            |v| per(v, |x| x.cc.secondary),
+        ),
+        (
+            "短調の V (長三和音・属七。1 曲 / 8 小節)",
+            |v| per(v, |x| x.cc.major_v),
+        ),
+        ("場所外の dim / sus (1 曲)", |v| {
+            format!(
+                "{:.2} / {:.2}",
+                mood_avg(v, |x| x.cc.dims_misplaced as f64),
+                mood_avg(v, |x| x.sus_out as f64)
+            )
+        }),
+        ("sus が続く最長 (小節)", |v| {
+            v.iter().map(|x| x.cc.sus_run).max().unwrap().to_string()
+        }),
+        ("転調 (回/曲)", |v| {
+            format!("{:.2}", mood_avg(v, |x| x.mods as f64))
+        }),
+        ("転調の手法", |v| {
+            let mut c: BTreeMap<&str, usize> = BTreeMap::new();
+            for m in v.iter().filter_map(|x| x.method) {
+                *c.entry(m).or_default() += 1;
+            }
+            c.iter()
+                .map(|(k, n)| format!("{k} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }),
+        ("メロディの半音進行", |v| {
+            format!("{:.3}", mood_avg(v, |x| x.m.semitone))
+        }),
+        ("メロディの増音程", |v| {
+            format!("{:.3}", mood_avg(v, |x| x.m.augmented))
+        }),
+        ("メロディの跳躍 (4 度以上 / 6 度以上)", |v| {
+            format!(
+                "{:.2} / {:.2}",
+                mood_avg(v, |x| x.m.intervals[3] + x.m.intervals[4]),
+                mood_avg(v, |x| x.m.intervals[4])
+            )
+        }),
+        ("メロディの 2 度 / 音階の連続", |v| {
+            format!(
+                "{:.2} / {:.2}",
+                mood_avg(v, |x| x.m.intervals[1]),
+                mood_avg(v, |x| x.m.scale_run_ratio)
+            )
+        }),
+        ("浮いた音", |v| {
+            format!(
+                "{:.4}",
+                mood_sum(v, |x| x.nct.floating as f64) / mood_sum(v, |x| x.nct.total() as f64)
+            )
+        }),
+        ("半音の衝突", |v| {
+            format!("{:.4}", mood_avg(v, |x| x.clash))
+        }),
+        ("最後のドロップが最高音", |v| {
+            pct(v, |x| x.last_highest)
+        }),
+        ("最高音の位置 (フレーズ内)", |v| {
+            format!("{:.2}", mood_avg(v, |x| x.m.climax_pos))
+        }),
+        ("アウフタクト (回/曲) / 4 小節頭", |v| {
+            format!(
+                "{:.1} / {:.2}",
+                mood_avg(v, |x| x.m.pickup_count as f64),
+                mood_avg(v, |x| x.m.inner_pickup_ratio)
+            )
+        }),
+        ("曲の長さ (平均 / 最短〜最長)", |v| {
+            let mmss = |t: f64| format!("{}:{:02}", t as u32 / 60, t as u32 % 60);
+            let (lo, hi) = v
+                .iter()
+                .fold((f64::MAX, 0f64), |(a, b), x| (a.min(x.secs), b.max(x.secs)));
+            format!(
+                "{} / {}〜{}",
+                mmss(mood_avg(v, |x| x.secs)),
+                mmss(lo),
+                mmss(hi)
+            )
+        }),
+        ("構成の型 (種類 / 最多の型の割合)", |v| {
+            let mut c: BTreeMap<&str, usize> = BTreeMap::new();
+            for x in v {
+                *c.entry(&x.form).or_default() += 1;
+            }
+            format!(
+                "{} / {:.0}%",
+                c.len(),
+                100.0 * *c.values().max().unwrap() as f64 / v.len() as f64
+            )
+        }),
+        ("8 / 16 / 32 小節以外のセクション", |v| {
+            v.iter().map(|x| x.off_grid).sum::<usize>().to_string()
+        }),
+        ("展開直前のリズム変化", |v| {
+            format!(
+                "{:.2}",
+                mood_sum(v, |x| x.accents.1 as f64) / mood_sum(v, |x| x.accents.0 as f64)
+            )
+        }),
+        ("曲数", |v| v.len().to_string()),
+    ];
+    let head: Vec<String> = cols.iter().map(|c| format!("{:?}", c.0)).collect();
+    println!("| 指標 | {} |", head.join(" | "));
+    println!("|---|{}", "---|".repeat(cols.len()));
+    for (name, f) in rows {
+        let v: Vec<String> = cols.iter().map(|c| f(&c.1)).collect();
+        println!("| {name} | {} |", v.join(" | "));
+    }
+}
+
+/// 聴いて問題になった「暗さ・奇抜さ」の上限 (docs/metrics.md の対応表)。dim の場所と数・sus の数と続く長さ・
+/// 非ダイアトニック全体の割合 (`dim_and_sus_places`)、セクションの長さ (`sections_on_eight_bar_grid`)、
+/// アウフタクトとなだらかさ (`melody_quality`)、浮いた音 (`melody_tones_are_explained`)、衝突
+/// (`harmony_variety_and_clashes`) は既存のテストで見るので、ここでは抜けている分だけ確かめる
+#[test]
+fn mood_limits() {
+    let mut bad = vec![];
+    // 短調の割合 (作曲の計画だけで決まるので 200 シードで見る)。トランスとユーロビートは短調寄りで自然、
+    // 他は長調系を半分以上 (docs/harmony.md 8.2)
+    for g in GENRES {
+        let n = 200;
+        let minor = (1..=n)
+            .filter(|&s| plan_for(g, s, &Options::default()).scale.semis(2) == 3)
+            .count() as f64
+            / n as f64;
+        let hi = match g {
+            Genre::Trance => 0.9,
+            Genre::Eurobeat => 0.8,
+            Genre::Chiptune => 0.32,
+            _ => 0.55,
+        };
+        println!("{g:?}: 短調 {minor:.2} (上限 {hi})");
+        if minor > hi {
+            bad.push(format!("{g:?}: 短調 {minor:.2} > {hi}"));
+        }
+    }
+    for (g, v) in moods(12) {
+        let chroma = mood_sum(&v, |x| x.cc.chromatic as f64) / mood_sum(&v, |x| x.cc.chords as f64);
+        // 短調の V (和声的短音階のドミナント) 以外の彩りの和音 (借用・変化和音・セカンダリードミナント)
+        let colors = per8(&v, |x| x.cc.chromatic - x.cc.major_v);
+        let semi = mood_avg(&v, |x| x.m.semitone);
+        let aug = mood_avg(&v, |x| x.m.augmented);
+        let sus_out = mood_avg(&v, |x| x.sus_out as f64);
+        for (what, x, hi) in [
+            ("非ダイアトニック和音の割合", chroma, 0.15),
+            ("彩りの和音 (8 小節あたり)", colors, 0.9),
+            ("メロディの半音進行", semi, 0.15),
+            ("メロディの増音程", aug, 0.04),
+            ("場所外の sus (1 曲)", sus_out, 1.0),
+        ] {
+            println!("{g:?}: {what} {x:.3} (上限 {hi})");
+            if x > hi {
+                bad.push(format!("{g:?}: {what} {x:.3} > {hi}"));
+            }
+        }
+        if let Some(x) = v.iter().position(|x| x.mods > 1) {
+            bad.push(format!("{g:?} {}: 転調 {} 回", x + 1, v[x].mods));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

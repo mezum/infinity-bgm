@@ -34,6 +34,10 @@ pub struct MelodyStats {
     /// 隣り合う音の音程の分布 (割合): [同音, 2 度 (1〜2 半音), 3 度 (3〜4), 4〜5 度 (5〜7), 6 度以上 (8〜)]。
     /// 休符を挟んだ (フレーズの切れ目) 音どうしは数えない
     pub intervals: [f64; 5],
+    /// 隣り合う音のうち半音 (1 半音) で動く割合 (休符を挟んだ組は数えない)
+    pub semitone: f64,
+    /// 隣り合う音のうち増音程で動く割合: 三全音 (6 半音) と、3 半音でどちらかの音がその時点のスケールに無いもの (増 2 度)
+    pub augmented: f64,
     /// 同じ向きの順次進行 (2 度) が続く最長の音程数 (音階をなぞるだけの「なだらか」な動きの検出用)
     pub max_scale_run: usize,
     /// 同じ向きの順次進行が 4 音程以上続く箇所に含まれる音程の割合
@@ -84,12 +88,14 @@ impl fmt::Display for MelodyStats {
         let iv = self.intervals;
         writeln!(
             f,
-            "  音程 同音 {:.2} / 2 度 {:.2} / 3 度 {:.2} / 4〜5 度 {:.2} / 6 度以上 {:.2} / 音階の連続 最長 {} (割合 {:.2}) / 音価 {} 種 / 最高音の位置 {:.2}",
+            "  音程 同音 {:.2} / 2 度 {:.2} (半音 {:.2}) / 3 度 {:.2} / 4〜5 度 {:.2} / 6 度以上 {:.2} / 増音程 {:.3} / 音階の連続 最長 {} (割合 {:.2}) / 音価 {} 種 / 最高音の位置 {:.2}",
             iv[0],
             iv[1],
+            self.semitone,
             iv[2],
             iv[3],
             iv[4],
+            self.augmented,
             self.max_scale_run,
             self.scale_run_ratio,
             self.dur_kinds,
@@ -309,6 +315,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
     let (mut leaps, mut recovered) = (0, 0);
     let mut rhythms: BTreeMap<(String, usize), Vec<i32>> = BTreeMap::new();
     let mut iv = [0usize; 5];
+    let (mut semi, mut aug) = (0, 0);
     let (mut in_runs, mut climax, mut phrases) = (0, 0.0, 0);
     let mut durs = std::collections::BTreeSet::new();
     for &name in MELODY_TRACKS {
@@ -379,6 +386,12 @@ pub fn analyze(s: &Score) -> MelodyStats {
                     }
                     st.max_same_run = st.max_same_run.max(run);
                     let a = e.midi - p.midi;
+                    let (tonic, sc) = cx.key(e.beat);
+                    let out =
+                        |m: i32| !(0..7).any(|d| (sc.semis(d) + tonic - m).rem_euclid(12) == 0);
+                    semi += (a.abs() == 1) as usize;
+                    aug +=
+                        (a.abs() == 6 || (a.abs() == 3 && (out(e.midi) || out(p.midi)))) as usize;
                     iv[match a.abs() {
                         0 => 0,
                         1..=2 => 1,
@@ -414,6 +427,8 @@ pub fn analyze(s: &Score) -> MelodyStats {
     }
     let ratio = |a: usize, b: usize| if b == 0 { 1.0 } else { a as f64 / b as f64 };
     st.intervals = iv.map(|x| ratio(x, pairs));
+    st.semitone = ratio(semi, pairs);
+    st.augmented = ratio(aug, pairs);
     st.scale_run_ratio = ratio(in_runs, pairs);
     st.dur_kinds = durs.len();
     st.climax_pos = if phrases == 0 {
@@ -867,6 +882,15 @@ pub fn nct(s: &Score) -> Nct {
 /// [盛り上げる直前 (サビ相当の直前の小節・最高音の小節の前の小節), 盛り上がりの瞬間 (サビ相当の最高音の小節),
 /// セクションの末尾 (最後の 2 小節。V → I の終止の V を含む), 転調の準備と予兆 (転調の 1〜5 小節前), それ以外]
 pub fn color_places(s: &Score) -> [usize; 5] {
+    places(s, false)
+}
+
+/// [`color_places`] の sus (sus2・sus4・7sus4) だけの版
+pub fn sus_places(s: &Score) -> [usize; 5] {
+    places(s, true)
+}
+
+fn places(s: &Score, sus_only: bool) -> [usize; 5] {
     use crate::score::Quality as Q;
     let peaks: Vec<usize> = climax(s).drops.iter().map(|d| d.1).collect();
     let mods: Vec<u32> = s.key.iter().skip(1).map(|k| k.at.bar).collect();
@@ -875,10 +899,9 @@ pub fn color_places(s: &Score) -> [usize; 5] {
         for (bi, bar) in prog.prog.0.iter().enumerate() {
             let b = prog.at + bi as u32; // 1 始まり
             for c in bar {
-                if !matches!(
-                    c.quality,
-                    Some(Q::Sus2 | Q::Sus4 | Q::Dom7Sus4 | Q::Dim | Q::Dim7 | Q::M7b5)
-                ) {
+                let sus = matches!(c.quality, Some(Q::Sus2 | Q::Sus4 | Q::Dom7Sus4));
+                let dim = matches!(c.quality, Some(Q::Dim | Q::Dim7 | Q::M7b5));
+                if !(sus || (dim && !sus_only)) {
                     continue;
                 }
                 let sec_end = s.sections.iter().position(|x| x.at + x.bars - 1 == b);
@@ -919,6 +942,11 @@ pub struct ChordColors {
     pub sus_run: usize,
     /// その時点のキーのスケールに無い音を含むコード (借用和音・セカンダリードミナント・転調の準備など) の数
     pub chromatic: usize,
+    /// そのうちセカンダリードミナント型 (臨時記号の無い V 以外の根音の上の長三和音・属七。III7 → vi など) の数と、
+    /// 短調系の V の長三和音・属七 (和声的短音階のドミナント) の数。残り (`chromatic - secondary - major_v`) は
+    /// 借用和音・変化和音・転調の準備 (bVI・bVII・iv・V+ など)
+    pub secondary: usize,
+    pub major_v: usize,
 }
 
 /// コードの彩りを数える
@@ -960,6 +988,14 @@ pub fn chord_colors(s: &Score) -> ChordColors {
         let in_key = |pc: i32| (0..7).any(|d| (sc.semis(d) + tonic - pc).rem_euclid(12) == 0);
         if tones.iter().any(|&x| !in_key(root + x)) {
             r.chromatic += 1;
+            let dom = tones.starts_with(&[0, 4, 7]) && (c.len == 3 || tones[3] == 10);
+            if c.acc == 0 && dom {
+                if c.root_step == 4 {
+                    r.major_v += 1;
+                } else {
+                    r.secondary += 1;
+                }
+            }
         }
     }
     let mut run = 0;
