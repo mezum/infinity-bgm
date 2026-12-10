@@ -12,6 +12,7 @@
 mod ending;
 mod form;
 mod harmony;
+mod inversion;
 mod melody;
 mod rhythm;
 mod sound;
@@ -319,10 +320,13 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     for mt in mel.tracks.values_mut() {
         melody::tidy(&harm, &mut mt.notes);
     }
+    // ベースが跳ぶところを転回形で順次進行にする (コードの構成音は変えないのでメロディはそのまま)
+    plan.inversions = inversion::apply(&mut plan, &mel, &mut Rng::new(mixed, "inversion"));
     plan.peaks = peaks(&plan, &mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
     layer_low(&mut b, &plan);
+    harmonize(&b, &plan, &harm, &mut mel);
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
     sound::instruments(&mut b, &plan);
@@ -860,6 +864,9 @@ struct Plan {
     build_kinds: [&'static str; 2],
     /// 頂点の sus に使える残りの数 (曲ごとの sus の上限から place_colors の分を引いたもの)
     sus_left: usize,
+    /// 転回形にした (小節, コード) (docs/harmony.md 12 章。集計用)
+    #[cfg_attr(not(test), allow(dead_code))]
+    inversions: Vec<(u32, String)>,
     /// メロディ用トラックのオクターブ
     lead_oct: i32,
     kit: Kit,
@@ -1238,6 +1245,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         colors,
         build_kinds: builds.kinds(),
         sus_left,
+        inversions: vec![],
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
     }
@@ -1871,6 +1879,175 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
     }
 }
 
+/// ハモリの最低音 (MIDI)。これより下は厚いリードで濁るので重ねない
+const HARM_FLOOR: i32 = 55;
+/// ハモリの音の強さ (主旋律は既定の 100)。1 声目 / 3 和音の 2 声目。合計の音量の跳ねは 2 和音で約 +1.3 dB、
+/// 3 和音で約 +2 dB (音源の音量は vel に比例するので、各音の 2 乗和で見積もる)
+const HARM_VEL: [u8; 2] = [60, 52];
+/// ハモリの音を入れる Mel のトラック (1 声目, 3 和音の 2 声目)。どちらもリードのトラックに置く
+const HARM_TRACKS: [&str; 2] = ["harm", "harmb"];
+
+/// 盛り上がる箇所だけ、主旋律の数音に下のハモリを重ねて和音にする (docs/melody.md 6.5)。
+/// 対象はドロップ (サビ) と、チップチューンの 2 周目の主題 A (Pulse2 がハモらずエコーの区間) だけ。
+/// 8 小節フレーズごとに、山 (フレーズの最高音)・長く伸ばす音・頭や終わりの決めの音から点数の高い順に選ぶ。
+/// 数は曲の後ろほど多い (最初のドロップはセクションに 1 音、途中のドロップはフレーズに 1 音、最後のドロップは
+/// フレーズに 2 音で、山と長い音は 3 和音)。重ねる音は、そのときの三和音の構成音 (根音・3 度・5 度) で、主旋律より下
+/// (主旋律がトップノート)、主旋律がコードトーンの音だけに付ける。乱数は使わない (他の選択を変えない)
+fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
+    let Some(Instrument::Synth(sp)) = b.tracks.iter().find(|t| t.name == "lead").map(|t| &t.inst)
+    else {
+        return;
+    };
+    // モノフォニックのリード (ボイス 1) では和音にならない
+    if sp.voices < 2 {
+        return;
+    }
+    let chip = p.genre == Genre::Chiptune;
+    let triad_ok = sp.voices >= 3 && !chip;
+    // ユニゾン・デチューンの濃い音色は 3 度で濁りやすいので 6 度・オクターブ・5 度を先に試す。
+    // ビッグルームはオクターブと 5 度 (パワーコード風)、チップチューンは 3 度・6 度の 2 声だけ (Pulse の 2 声)
+    let thick = sp.unison >= 5 && sp.detune >= 0.15;
+    let prefs: &[i32] = match p.genre {
+        Genre::Chiptune => &[-2, -5],
+        Genre::Edm => &[-7, -4, -5, -2, -3],
+        _ if thick => &[-5, -7, -4, -2, -3],
+        _ => &[-2, -5, -7, -4, -3],
+    };
+    let targets: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| match s.part {
+            Drop => true,
+            // 2 周目の主題 B は Pulse2 が全体で 3 度下をハモる (layer_copies) ので足さない
+            ThemeA => chip && s.kind() == SectionKind::Drop,
+            _ => false,
+        })
+        .collect();
+    let Some(lead) = mel.tracks.get("lead") else {
+        return;
+    };
+    let mut out: [Vec<Note>; 2] = [vec![], vec![]];
+    for (si, s) in targets.iter().enumerate() {
+        // 1: 最初のドロップ (セクションに 1 音)、2: 途中 (フレーズに 1 音)、3: 最後 (フレーズに 2 音 + 3 和音)
+        let level = if si + 1 == targets.len() {
+            3
+        } else if si == 0 {
+            1
+        } else {
+            2
+        };
+        let phrases = (s.bars / 8).max(1) as i32;
+        for ph in 0..phrases {
+            if level == 1 && ph + 1 < phrases {
+                continue;
+            }
+            let quota = if level == 3 { 2 } else { 1 };
+            let (a, e) = (s.t() + ph * 8 * BAR, s.t() + (ph + 1) * 8 * BAR);
+            let ns: Vec<&Note> = lead
+                .notes
+                .iter()
+                .filter(|n| (a..e).contains(&n.start) && n.role != melody::Role::Pickup)
+                .collect();
+            let pitch = |n: &Note| p.root + mel_pitch(p, lead, n);
+            let Some(top) = ns.iter().map(|n| pitch(n)).max() else {
+                continue;
+            };
+            let peak = ns.iter().find(|n| pitch(n) == top).map(|n| n.start);
+            let mut cands: Vec<(i32, Note, Vec<i32>)> = vec![];
+            for (i, &&n) in ns.iter().enumerate() {
+                let is_peak = Some(n.start) == peak;
+                if n.role != melody::Role::Chord
+                    || n.start % 4 != 0
+                    || (n.len < 4 && !is_peak)
+                    || !h.is_ct(n.start, n.step)
+                    || n.acc != h.alt(n.start, n.step)
+                {
+                    continue;
+                }
+                // メジャー / マイナーの三和音 (7th 付きを含む) の上だけ。sus・dim・aug は彩りなので重ねない
+                let c = h.chord(n.start);
+                if !c.tones.contains(&7) || !c.tones.iter().any(|&x| x == 3 || x == 4) {
+                    continue;
+                }
+                // コードが変わるところと、4 小節ブロックの最後の 8 分 (ベースのアプローチノート。rhythm::put_bass) で切る
+                let id = h.chord_id(n.start);
+                let len = (n.start..n.start + n.len)
+                    .take_while(|&t| h.chord_id(t) == id && t.rem_euclid(4 * BAR) < 4 * BAR - 2)
+                    .count() as i32;
+                if len < 3 {
+                    continue;
+                }
+                let lp = pitch(&n);
+                // ピッチクラスは主音基準 (コードの構成音 c.mask と同じ)
+                let lead_pc = h.pc(n.start, n.step);
+                let ok = |d: i32, triad: bool| {
+                    let st = n.step + d;
+                    let hn = Note {
+                        step: st,
+                        acc: h.alt(n.start, st),
+                        ..n
+                    };
+                    let hp = pitch(&hn);
+                    let iv = lp - hp;
+                    let hpc = h.pc(n.start, st);
+                    let near = |pc: i32| [1, 11].contains(&(hpc - pc).rem_euclid(12));
+                    h.is_ct(n.start, st)
+                        && h.tone_index(n.start, st).is_some_and(|k| k <= 2)
+                        && ([3, 4, 7, 8, 9, 12].contains(&iv) || (triad && iv == 5))
+                        && hp >= HARM_FLOOR
+                        && !near(lead_pc)
+                        && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(pc))
+                };
+                let Some(&d1) = prefs.iter().find(|&&d| ok(d, false)) else {
+                    continue;
+                };
+                let mut ds = vec![d1];
+                let long = is_peak || n.len >= 8;
+                if level == 3 && triad_ok && long {
+                    let pc_of = |d: i32| h.pc(n.start, n.step + d);
+                    if let Some(&d2) = prefs
+                        .iter()
+                        .find(|&&d| d != d1 && pc_of(d) != pc_of(d1) && ok(d, true))
+                    {
+                        ds.push(d2);
+                    }
+                }
+                let score = 4 * is_peak as i32
+                    + if n.len >= 8 { 2 } else { (n.len >= 4) as i32 }
+                    + (n.start % BAR == 0) as i32
+                    + (i == 0) as i32
+                    + (i + 1 == ns.len()) as i32;
+                cands.push((score, Note { len, ..n }, ds));
+            }
+            cands.sort_by_key(|c| (-c.0, c.1.start));
+            let mut picked: Vec<i32> = vec![];
+            for (_, n, ds) in cands {
+                if picked.len() >= quota || picked.iter().any(|&t| (t - n.start).abs() < 8) {
+                    continue;
+                }
+                picked.push(n.start);
+                for (k, d) in ds.into_iter().enumerate() {
+                    let st = n.step + d;
+                    out[k].push(Note {
+                        step: st,
+                        acc: h.alt(n.start, st),
+                        ..n
+                    });
+                }
+            }
+        }
+    }
+    let units: Vec<_> = lead.units.clone();
+    for (k, notes) in out.into_iter().enumerate() {
+        if notes.is_empty() {
+            continue;
+        }
+        let name = HARM_TRACKS[k];
+        let units = units.iter().map(|u| (u.0, u.1, name, u.3)).collect();
+        mel.tracks.insert(name, MelTrack { notes, units });
+    }
+}
+
 /// ドロップ (開始小節) ごとのメロディの最高音の小節 (同じ高さなら最初)
 fn peaks(p: &Plan, mel: &Mel) -> BTreeMap<u32, u32> {
     let mut out = BTreeMap::new();
@@ -1955,6 +2132,9 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
         }
     }
     for (track, mut mt) in mel.tracks {
+        // ハモリはリードのトラックに、弱い音で重ねる
+        let harm = HARM_TRACKS.iter().position(|&x| x == track);
+        let track = if harm.is_some() { "lead" } else { track };
         if let Some((bar, semis)) = p.modulation {
             // 転調するセクションへのアウフタクトは旧キーの区間で鳴るので、新しいキーの高さになるよう書き直す
             let m = (bar as i32 - 1) * BAR;
@@ -2009,11 +2189,19 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                             break name;
                         }
                     };
+                    let mut seq = melody::to_seq(pickup, &notes, len);
+                    if let Some(k) = harm {
+                        for t in &mut seq.0 {
+                            if let crate::score::Token::Note { vel, .. } = t {
+                                *vel = Some(HARM_VEL[k]);
+                            }
+                        }
+                    }
                     b.clips.insert(
                         name.clone(),
                         Clip {
                             pickup: pickup as f64 / 4.0,
-                            notes: Some(melody::to_seq(pickup, &notes, len)),
+                            notes: Some(seq),
                             env: None,
                             curve: Curve::Lin,
                         },
@@ -2080,7 +2268,7 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
         .map(|t| {
             t.clips
                 .iter()
-                .filter(|c| c.param.is_none())
+                .filter(|c| c.param.is_none() && !stats::is_harm(&c.clip))
                 .cloned()
                 .collect()
         })

@@ -37,6 +37,7 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 | supersaw リード (trance / EDM) | `preset: supersaw` | `eq` (hp 200, mid2 +2 @ 3 kHz) → `chorus` (sync 4, mix 0.25) → `comp` (source kick, threshold -5, ratio 3) → `delay` (0.75 拍, fb 0.35, mix 0.2, lowcut 400) → `reverb` (size 0.8, mix 0.2, predelay 20, lowcut 250, highcut 8000) |
 | big room / ユーロビートのリード | `preset: supersaw`, `unison: 9`, `detune: 0.25`, `osc2: square`, `osc2_level: 0.3`, `osc2_pitch: 12` | `drive` (1.5, mix 0.3) → `eq` (hp 220, mid2 +2 @ 3 kHz) → 揺れ物 → `comp` (source kick) → `delay` → `reverb` (mix 0.16) |
 | ユーロビートのシンセリフ (16 分) | `preset: euro_hyper_saw` (saw × 7 + 1 oct 上の矩形波 + ノイズ、A 1 ms・D 150 ms・S 0.6・R 50 ms、フィルタエンベロープ +1.3 oct / 80 ms)、ベロシティ → カットオフ | `drive` (2.5, mix 0.45) → `eq` (hp 250, mid2 +2 @ 3 kHz) → 揺れ物 (0.35) → `comp` (source kick, 3 dB) → `delay` → `reverb` (mix 0.12, predelay 10) |
+| ユーロビートの厚いリード (既定、リフとサビ) | `preset: euro_thick_lead` (下の「ユーロビートのリード」)、ベロシティ → カットオフ | `drive` (2.0, mix 0.3) → `eq` (hp 150, mid2 +2 @ 3 kHz) → 揺れ物 (0.35) → `comp` (source kick, 3 dB) → `delay` → `reverb` (mix 0.12, predelay 10)。音量 0.17 |
 | チップのリード | `preset: chip_lead` (ディレイビブラート入り) | `crush` (bits 7, mix 0.35) → `delay` (0.5 拍, fb 0.25, mix 0.18, pingpong: false) |
 | チップの PWM | `preset: chip_pwm_lead` (LFO で 10〜40%) / `chip_pwm_sweep` (発音ごとに 50% → 12.5%、`pw_steps: 8`) / `chip_duty_cycle` (ノートごとに 1/8 刻みで切り替え) | `crush` → `delay` (リード)。下の「チップチューンの PWM」 |
 | チップのピッチスライド | `preset: chip_square` + `env2: { decay: 0.04 }` + `mods: [{ src: env2, dst: pitch, depth: -1 }]` (下からしゃくる) | (なし) |
@@ -90,7 +91,7 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 - **trance**: supersaw リード + パッドに長いリバーブ、全パートにサイドチェイン (comp でも duck でも)。アルペジオにピンポンディレイ
 - **house**: スタブ + 裏打ちベース。フランジャーやフェイザーを薄く、ハットに notepan。リバーブは短め
 - **EDM**: reese / FM ベースに drive、ドロップのリードは supersaw + 強めのサイドチェイン (ratio 8〜10)
-- **eurobeat**: 16 分のシンセリフを歪ませた supersaw (`euro_hyper_saw`) で、ブラス系のコード、ベースは裏打ち (時々 8 分 / 16 分のオクターブ・ギャロップ)、ハットは C C O - (16 分でクローズ 2 つ・短いオープン・休み)。リバーブは控えめ
+- **eurobeat**: 16 分のシンセリフとサビを厚いリード (`euro_thick_lead`、時々歪ませた supersaw `euro_hyper_saw`) で、ブラス系のコード、ベースは裏打ち (時々 8 分 / 16 分のオクターブ・ギャロップ)、ハットは C C O - (16 分でクローズ 2 つ・短いオープン・休み)。リバーブは控えめ
 - **chiptune**: `chip_square` / `chip_lead` + `crush`、ドラムは `noise: lfsr`。リバーブは使わず、短いディレイと notepan / autopan で広げる。ビブラートは `lfo1` + `delay` (ディレイビブラート)、ピッチスライドは `env2` → pitch
 
 ---
@@ -105,7 +106,7 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 |---|---|---|---|---|---|
 | ドラムキット (`kit`) | `house` (909 風) | `trance` | `bigroom` (キックを主音に合わせて tune) | `euro` | `chip` (三角波のキック、ハットは時々 `noise: metal`) |
 | パーカッション | コンガ / リム / カウベル | ボンゴ / コンガ風のタム | トライバルタム / リム | カウベル / タンバリン風のハット | (なし) |
-| リード | house_piano / house_organ / fm_bell | supersaw / trance_lead | bigroom_lead / FM ブラス | euro_hyper_saw (2/3) / euro_lead / supersaw + 矩形波 | chip_lead / chip_pwm_lead (しゃくりの有無) |
+| リード | house_piano / house_organ / fm_bell | supersaw / trance_lead | bigroom_lead / FM ブラス | euro_thick_lead (6/10) / euro_hyper_saw (2/10) / euro_lead / supersaw + 矩形波 | chip_lead / chip_pwm_lead (しゃくりの有無) |
 | ベース | house_organ_bass / 鋸歯状波 + sub / acid | trance_rolling_bass / acid (トランス用に明るく) | グロウル (bigroom_growl + drive) / reese / 鋸歯状波 + drive | euro_bass / fm_bass | chip_tri (4 bit 三角波) |
 | lead2 (オクターブ上の重ね) | fm_bell | trance_pluck | 細いパルス + ビブラート (従来) | euro_lead | (なし) |
 | keys (鍵盤) | (リードが鍵盤なので使わない) | fm_epiano (従来) | fm_bell | euro_piano | (なし) |
@@ -177,6 +178,14 @@ EDM: pad / pwm / sweep / dark、ユーロビート: string (2 倍) / pad / choir
 | `air_pad` | saw × 4 + ノイズ、ハイパス 300 Hz (息・空気感) | -2.5 dB | 0.85 |
 
 どれも ±3 dB 以内・負荷 2 倍以内 (テストで確認)。
+
+`glass_pad` は 2 倍に近い: FM はユニゾン 3 本 + モジュレータで 1 サンプル・1 ボイスあたり正弦波を 4 回計算し (saw の
+polyBLEP より重い)、リリースも 2 秒と長い (`osc: saw` に替えると 0.76 倍)。以前の計測は pad を最初に 1 回だけ測り
+(3 回の平均) 比べていたので、負荷の高い機械では揺れて 2.42 倍と出て失敗した (pad 自身の比が 1.29〜1.78 になる)。
+2026-12 から各プリセットを 5 回の最小値で測り、そのたびに pad も測り直して比べる。機械の負荷が 40〜60 の状態で
+glass_pad は 1.69〜1.76 倍 (4 回中 3 回。残り 1 回は 0.82)。軽くするなら unison 2 (1.4〜1.6 倍、中央のボイスが無くなり
+うなりの質が変わる) や release 1.2 秒 (余韻が短くなる) があるが、しきい値の内側なので音は変えていない。
+`PRESET_EXTRA="glass_pad, unison: 2;glass_pad, release: 1.2"` で上書きした版も並べて測れる (判定には入れない)。
 
 ### トランスのブレイク明けのキックのフェードイン
 
@@ -627,3 +636,86 @@ keys のパンが次のセクションの頭で戻ること、一般に一定の
 S/M がダンス系 −10.5 dB 以上・チップチューン −24 dB 以上 (改善前の最も狭い曲 −12.4 / −26.8 dB)、モノラル化 −1.5 dB 以内、
 150 Hz 以下の相関 0.9 以上、L−R が曲全体 ±1 dB・セクション単位 ±2.5 dB 以内、kick・bass・lead・tri がパン 0 で
 ステレオの fx なし。
+
+### ユーロビートのリード (厚いリード `euro_thick_lead`)
+
+感想: 「Euro Beat はもうちょっと厚みのあるリードや主旋律にしたい。ホワイトノイズや detune, unison を掛けるといいらしい」
+(従来の既定はシンセリフ用の `euro_hyper_saw`)。
+
+#### 調査 (2026-12)
+
+制作者本人 (Dave Rodgers、A-Beat C、SCP、Delta) が音色の設定を語った一次資料は、英語・日本語・イタリア語とも見つからなかった。
+以下はフォーラム・DTM の解説・プリセットの仕様が中心 ([単] = 1 つの情報源だけ、[複] = 複数で一致)。
+
+| 観点 | 内容 | 出典 |
+|---|---|---|
+| シンセ | JD-800 / JD-990 (定番のブラス「Mr. Brass」)、Nord Lead、Supernova、Triton、JV / XV、サンプラー (S5000)。Virus・JP-8000 は「使えるがトランス寄り」という声と「Virus が一番手」という声がある [単] | [KVR](https://www.kvraudio.com/forum/viewtopic.php?t=254949&start=105)、[eurobeat-prime](https://www.eurobeat-prime.com/forum/viewtopic.php?t=2032)、[Gearspace](https://gearspace.com/threads/eurobeat-edm-synths-noob-question.1069806/) |
+| 波形とユニゾン | 鋸歯状波を 6〜9 本重ねる (Serum 7〜9、Massive 約 8、Vital 16 (10 本以上は差が小さい))。曲によって矩形波を足す [複]。Virus の HyperSaw は Density 最大 9、HyperSub は 1 オクターブ下の矩形波 | [中パンダイアリー](https://whitepanda924.hatenablog.com/entry/2020/04/25/203538)、[さくとく](https://sakutoku.jp/composition/eurobeat/)、[ミライスタジオ奏](https://miraistudiokanade.com/howtoeurobeat02/)、[知恵袋](https://detail.chiebukuro.yahoo.co.jp/qa/question_detail/q12230902352) |
+| デチューン | 基準は狭め (Vital で 5%) で本数を多く [複]。env で鳴り始めだけデチューンを広げ、短い decay で狭める [単] | ミライスタジオ奏 |
+| 抜け | 「抜けの良さは太さではなく、アタックの一瞬のピッチ変化から来る」: ピッチエンベロープを最速のアタック・短い decay・sustain 0 で上から落とす (量は 1〜4 オクターブ) [複] | [necobit](https://necobit.com/2017/03/howtomake_eurobeat_synthlead.html)、中パンダイアリー、さくとく、知恵袋 |
+| オクターブ重ね・レイヤー | デチューンした層を 1 オクターブ上と下に [単]。同じフレーズを中域用 (高域を切る) と高域用 (サチュレーション) の 2 トラックで [単]。ブラス系を 1〜2 層重ねて少しポルタメント [複]。リフの隙間にベル・長音のリード、ギターは crunch | eurobeat-prime、中パンダイアリー、[ミライスタジオ奏 01](https://miraistudiokanade.com/howtoeurobeat01/) |
+| ホワイトノイズ | 「聞こえるか聞こえないか」の量で常時混ぜ、EQ で高域を上げる [単]。アタックだけのノイズはユーロビートの情報源には無い (一般のレイヤーの解説で高域のきらめき用) | 知恵袋、[Hyperbits](https://hyperbits.com/blog/layering-sounds/) |
+| フィルタ・エンベロープ | ローパスは開け気味 [複]。アンプは A 0・S 最大・R 最速〜短め、ゲートで後ろを短く切る (音価の 6〜7 割) [複] | ameblo (Sugano 氏の Synth1 解説)、さくとく、中パンダイアリー |
+| ビブラート | 長い音だけ、遅れて掛ける (例 0.5 秒)、少量・速め [複] | ミライスタジオ奏、知恵袋 |
+| fx | コーラス / ディメンション [複]、歪み・サチュレーション [複]、コンプでアタックを均す、ディレイは 8 分 / 付点 8 分のテンポ同期で量は控えめ [単]、リバーブも控えめ | さくとく、[kensukeinage](https://kensukeinage.com/synth_arr_lead/)、ミライスタジオ奏 |
+| EQ | 2〜5 kHz を持ち上げる [単]、150 Hz 付近から下を切る | さくとく |
+| 主旋律とリフ | サビのリフはブラス系で 16 分と付点 8 分、低音と高音を行き来する。長音のリード・対旋律は別の音色でビブラート | ミライスタジオ奏 01 / 04 |
+
+JP-8000 の Super Saw の解析 (Adam Szabo, *How to Emulate the Super Saw*, KTH 2010。数値は論文を出典とする
+[SuperCollider の実装](https://gist.github.com/audionerd/fe50790b7601cba65ddd855caffb05ad) で確認): saw × 7、
+相対オフセット −0.1100 / −0.0629 / −0.0195 / 0 / +0.0199 / +0.0622 / +0.1075 (内側が中央に寄る。両端を ±1 にすると ±0.57・±0.18)、
+Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19 セント @ 0.5、±68 @ 0.9)、Mix は中央 −0.554x + 0.998・
+両脇 −0.738x² + 1.284x + 0.044、基音でハイパス、位相はランダム。実機の DSP を再構成した
+[atosynth の解析 (2026)](https://atosynth.blogspot.com/2026/02/the-super-saw-code.html) では mix は線形で位相は 0 から始まる
+(Szabo の曲線は後段の正規化を含めて測ったもの)。
+
+#### 従来の音色に足りなかったもの (`euro_hyper_saw`、チェーン込み)
+
+- 胴: saw × 7 + 1 オクターブ上の矩形波で、下の層が無い。チェーンの EQ が 250 Hz から下を切る。200 Hz〜1 kHz のエネルギー比 −5.4 dB
+- 抜け: アタックのピッチの動き・デチューンの広がりが無い (フィルタエンベロープだけ)
+- 本数と配分: 7 本の等間隔のデチューン (±0.24 半音) で、中央の芯が弱い (uni_mix 0.85。単体の L/R 相関 0.60、モノラル化 −0.98 dB と
+  リードとしては広すぎ、曲のモノラル互換の余裕を食う)
+- ノイズは常時一定 (0.08) で、アタックの息が無い
+
+#### 厚いリード (`euro_thick_lead`) の作り
+
+| 要素 | 値 | 根拠 |
+|---|---|---|
+| ユニゾン | saw × 9、detune 0.2 半音 (±20 セント)、`detune_shape: 1.45` (JP-8000 の内側に寄った配分)、uni_mix 0.75、spread 0.9 | 7〜9 本・狭めのデチューン、Szabo の配分と mix (x ≈ 0.5) |
+| 胴 | 1 オクターブ下の saw (`sub: 0.45`, `sub_wave: saw`)。チェーンの EQ の hp を 150 Hz に | Virus の HyperSub、オクターブ下の層、150 Hz のハイパス |
+| 輝き | 1 オクターブ上の矩形波 0.22 | オクターブ上の層 |
+| 抜け | env2 (A 1 ms・D 30 ms) → ピッチ +12 半音 (頭だけ 1 オクターブ上から落とす)、→ デチューン ×2.5 (`dst: detune`) | ピッチエンベロープ、デチューンのアタック |
+| ノイズ | 0.14 を 30 ms で減衰させ、30% (0.042) を持続 (`noise_floor`)。ボイスのローパスを通る | 常時の薄いノイズ + アタックの息 |
+| エンベロープ | A 1 ms・D 200 ms・S 0.75・R 60 ms。フィルタ LP 5.5 kHz、+1 oct / 100 ms | A 0・S 高め・R 短め、開け気味のローパス |
+| ビブラート | 5.5 Hz ±0.12 半音、0.3 秒遅れ (16 分のリフには掛からず、サビの長い音だけに掛かる) | 長い音だけに遅れて |
+| チェーン | drive 2.0 / mix 0.3 (従来 2.5 / 0.45。胴を残すため浅く) → eq (hp 150、+2 dB @ 3 kHz) → 揺れ物 0.35 → サイドチェイン → ディレイ (曲ごと、付点 8 分が多い) → ホール 0.12。音量 0.17 | 歪み、2〜5 kHz、控えめなディレイ・リバーブ |
+
+主旋律 (サビ) とリフは同じ lead トラックで、音色は同じプリセット。音価の違い (リフは 16 分が 96%、サビは 16 分が 3%) で、
+遅れて掛かるビブラートはサビの長い音だけ、16 分ではピッチの落としとノイズの息が粒ごとに付く。サビの後半 (最後のサビは全体) には
+従来どおり 1 オクターブ上の lead2 (euro_lead) が重なり、リフにはギターのユニゾン (1 オクターブ下、40%) が重なる。
+選択は厚いリード 6/10、従来のシンセリフ用 2/10、明るい saw リード・矩形波重ね 各 1/10 (25 曲で 13 / 7 / 2 / 3)。
+
+合成エンジンに足した機能 (どれも既定値では従来と同じ PCM): `detune_shape` (デチューンの配分)、`sub_wave` (サブオシレータの波形)、
+`noise_floor` (減衰したノイズの残り)、`mods` の `dst: detune`。
+
+#### 計測 (`cargo test --release -- --ignored euro_lead_report --nocapture`)
+
+厚いリードの曲 (15 シード (SEEDS + 100〜109) のうち 9 曲) で、lead トラックを従来 (euro_hyper_saw の曲の lead: 音源・音量・チェーン) に差し替えた版と比べた
+平均。単体は LEAD_PHRASE (16 分のリフ 1 小節 + A5 の全音符) をチェーン込みでソロ描画したもの。
+
+| 指標 | 従来 | 厚いリード |
+|---|---|---|
+| 胴 (200 Hz〜1 kHz、全体比) | −5.4 dB | −3.2 dB |
+| 輝き (2〜8 kHz、全体比) | −5.0 dB | −6.7 dB (胴が増えた分だけ比が下がる) |
+| 倍音の密度 (全音符の持続部、最大 −40 dB 以上の帯域幅) | 1.63 kHz | 1.40〜2.57 kHz (平均 1.83。チェーンの揺れ物で曲ごとに違う)。プリセット単体 (fx なし、`euro_thick_lead` のテスト) は 0.70 → 1.08 kHz、胴 −4.5 → −2.9 dB |
+| L/R 相関 / モノラル化 | 0.60 / −0.98 dB | 0.69 / −0.71 dB (芯を中央に残す) |
+| 立ち上がり (最初の 60 ms の最大の半分まで) | 1 ms | 2 ms |
+| サビでの lead − 曲全体の RMS | −10.6 dB | −10.1 dB |
+| 曲全体の RMS / モノラル化 | −15.4 / −0.62 dB | 同じ (差 0.1 dB 以内 / 0.02 dB 以内) |
+| 描画負荷 (seed 1、lead だけの描画の 5 回の最小値) | 1.78 秒 | 1.96 秒 (1.10 倍)。曲全体 13.75 秒に対して 1.013 倍 |
+
+描画負荷は `bench` の壁時計が機械の負荷 (load average 40〜60) で 1.7〜10 倍と揺れたので、lead だけを描いた時間で見積もった。
+ユニゾンは 7 → 9 本 + サブの saw だが、16 分のリフは発音が短くボイスが重ならないので増え方は小さい。
+16 分 (160 BPM で 94 ms) のリリースは 60 ms (従来 50 ms) で、ボイスは 4 (前の音の余韻は次の音と別のボイスで減衰する)。
+曲全体の RMS は ユーロビート 5 曲で −15.2〜−15.5 dBFS、マスターを −6 dB にした描画のピーク (リミッタ前の目安) は従来と同じ
+(seed 3 で +0.2 dB)。

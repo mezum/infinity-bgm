@@ -172,3 +172,98 @@ fn nct_report() {
 fn stats_ct(e: &stats::Ev) -> bool {
     e.mask >> e.midi.rem_euclid(12) & 1 == 1
 }
+
+/// 主旋律の和音 (ハモリ) の数・位置・音程の分布をジャンル別に表にする (10 シード:
+/// `cargo test --release -- --ignored harmony_notes_report --nocapture`)。`HARM_LIST=1` で 1 曲ごとの一覧
+/// (小節.拍、セクション、主旋律の MIDI、重ねた音程) も出す。`HARM_SEEDS=1,2` でシードを指定
+#[test]
+#[ignore]
+fn harmony_notes_report() {
+    use super::super::melody::harm_notes;
+    use std::collections::{BTreeMap, BTreeSet};
+    let seeds: Vec<u64> = std::env::var("HARM_SEEDS")
+        .ok()
+        .map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect())
+        .unwrap_or_else(|| SEEDS.iter().copied().chain(100..105).collect());
+    let list = std::env::var("HARM_LIST").is_ok();
+    println!(
+        "| genre | ハモリのある曲 | 箇所 / 曲 | うち 3 和音 | 最初 / 途中 / 最後のドロップ (箇所 / セクション) | 小節頭の割合 | 音程 (半音: 割合) |"
+    );
+    println!("|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        let (mut with, mut places, mut triads, mut down) = (0, 0, 0, 0);
+        let mut ivs: BTreeMap<i32, usize> = BTreeMap::new();
+        let mut by_pos = [(0usize, 0usize); 3];
+        for &seed in &seeds {
+            let s = generate(g, seed, &Options::default());
+            let hs = harm_notes(&s);
+            with += !hs.is_empty() as usize;
+            let mut at: BTreeMap<i64, Vec<i32>> = BTreeMap::new();
+            for (sec, e, top) in &hs {
+                let iv = top.map_or(0, |t| t.midi - e.midi);
+                *ivs.entry(iv).or_default() += 1;
+                at.entry((e.beat * 4.0).round() as i64)
+                    .or_default()
+                    .push(iv);
+                if list {
+                    println!(
+                        "{g:?} seed {seed}: {}.{} {} 主旋律 {} に {} 半音下 ({} 拍)",
+                        (e.beat / 4.0).floor() as i64 + 1,
+                        (e.beat % 4.0) + 1.0,
+                        sec.name,
+                        top.map_or(0, |t| t.midi),
+                        iv,
+                        e.dur
+                    );
+                }
+            }
+            places += at.len();
+            triads += at.values().filter(|v| v.len() > 1).count();
+            down += at.keys().filter(|&&t| t % 16 == 0).count();
+            // 盛り上がるセクション (ドロップ相当、リフを除く) を順に最初 / 途中 / 最後に分ける
+            let secs: Vec<_> = s
+                .sections
+                .iter()
+                .filter(|x| {
+                    x.kind == crate::score::SectionKind::Drop && !x.name.starts_with("synth riff")
+                })
+                .collect();
+            for (i, x) in secs.iter().enumerate() {
+                let k = if i + 1 == secs.len() {
+                    2
+                } else if i == 0 {
+                    0
+                } else {
+                    1
+                };
+                let n = hs
+                    .iter()
+                    .filter(|h| h.0.at == x.at)
+                    .map(|h| (h.1.beat * 4.0).round() as i64)
+                    .collect::<BTreeSet<_>>()
+                    .len();
+                by_pos[k].0 += n;
+                by_pos[k].1 += 1;
+            }
+        }
+        let n = seeds.len() as f64;
+        let total: usize = ivs.values().sum();
+        let dist: Vec<String> = ivs
+            .iter()
+            .map(|(k, v)| format!("{k}: {:.2}", *v as f64 / total.max(1) as f64))
+            .collect();
+        let pos: Vec<String> = by_pos
+            .iter()
+            .map(|&(a, b)| format!("{:.1}", a as f64 / b.max(1) as f64))
+            .collect();
+        println!(
+            "| {g:?} | {with} / {} | {:.1} | {:.2} | {} | {:.2} | {} |",
+            seeds.len(),
+            places as f64 / n,
+            triads as f64 / places.max(1) as f64,
+            pos.join(" / "),
+            down as f64 / places.max(1) as f64,
+            dist.join(", ")
+        );
+    }
+}

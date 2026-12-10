@@ -236,6 +236,10 @@ pub(super) fn section_bass(p: &Plan, s: &Sec) -> &'static str {
 /// コード名 (度数表記) の先頭のルート度数。臨時記号付き (`6b`・`4#` など借用和音) は None
 pub(super) fn root_degree(chord: &str) -> Option<i32> {
     let c = chord.split_whitespace().next()?;
+    // 分数コードのベースは直前のベースに近いオクターブに置かれるので、度数の帯で近づくアプローチは使わない
+    if c.contains('/') {
+        return None;
+    }
     let digits: String = c.chars().take_while(|ch| ch.is_ascii_digit()).collect();
     if matches!(c[digits.len()..].chars().next(), Some('#' | 'b')) {
         return None;

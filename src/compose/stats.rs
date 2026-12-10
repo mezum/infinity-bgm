@@ -170,6 +170,9 @@ impl Ctx {
             }
         }
         c.chords.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut chords = std::mem::take(&mut c.chords);
+        crate::score::link_basses(&mut chords, |t| c.key(t));
+        c.chords = chords;
         c
     }
 
@@ -198,13 +201,31 @@ impl Ctx {
 }
 
 /// トラックのノートを展開する (タイで繋がった同じ高さの音は 1 音にまとめる)
+/// ハモリは除く ([`is_harm`]。主旋律の指標は和音のトップノート = 主旋律で数える)
 pub(crate) fn expand(s: &Score, track: &str) -> Vec<Ev> {
+    expand_sel(s, track, false)
+}
+
+/// ハモリ (主旋律の盛り上がる数音に重ねた下の音) の clip の名前の接頭辞。リードのトラックに主旋律と重ねて
+/// 置くので、主旋律の指標 (expand・発音数・アウフタクト) からは除き、半音の衝突 ([`clashes`]) には含める
+pub const HARM_PREFIX: &str = "harm";
+
+pub fn is_harm(clip: &str) -> bool {
+    clip.starts_with(HARM_PREFIX)
+}
+
+/// トラックのハモリの clip の音だけを展開する
+pub(crate) fn expand_harm(s: &Score, track: &str) -> Vec<Ev> {
+    expand_sel(s, track, true)
+}
+
+fn expand_sel(s: &Score, track: &str, harm: bool) -> Vec<Ev> {
     let cx = Ctx::new(s);
     let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
         return vec![];
     };
     let mut out: Vec<Ev> = vec![];
-    for p in &t.clips {
+    for p in t.clips.iter().filter(|p| is_harm(&p.clip) == harm) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
         let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
@@ -280,7 +301,7 @@ pub fn kick_beats(s: &Score) -> Vec<f64> {
 
 /// 発音数 (和音は 1 つと数える)
 fn onsets(s: &Score, track: &crate::score::Track, cx: &Ctx, counts: &mut [usize]) {
-    for p in &track.clips {
+    for p in track.clips.iter().filter(|p| !is_harm(&p.clip)) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
         let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
@@ -460,7 +481,11 @@ pub fn analyze(s: &Score) -> MelodyStats {
         .iter()
         .filter(|t| MELODY_TRACKS.contains(&t.name.as_str()))
     {
-        for p in t.clips.iter().filter(|p| p.param.is_none()) {
+        for p in t
+            .clips
+            .iter()
+            .filter(|p| p.param.is_none() && !is_harm(&p.clip))
+        {
             let clip = &s.clips[&p.clip];
             if clip.notes.is_none() {
                 continue;
@@ -645,6 +670,7 @@ pub fn clashes(s: &Score) -> Clashes {
             ev.extend(
                 expand(s, &t.name)
                     .into_iter()
+                    .chain(expand_harm(s, &t.name))
                     .filter(|e| e.dur > 0.5)
                     .map(|e| (e, ti)),
             );
@@ -1085,6 +1111,8 @@ pub fn bar_masks(s: &Score) -> Vec<u16> {
             for &x in &c.tones[..c.len] {
                 *m |= 1 << (r + x).rem_euclid(12);
             }
+            // 分数コードのベース音 (コードの構成音でないペダルなど) も鳴る音に数える
+            *m |= 1 << (root + c.bass_semis(sc)).rem_euclid(12);
         }
     }
     out
@@ -1242,6 +1270,56 @@ pub fn chord_seq(s: &Score) -> Vec<(u32, i32, Vec<i32>, bool)> {
             let tones = c.tones[..c.len].to_vec();
             let chroma = tones.iter().any(|&x| !in_key(r + x));
             (cx.bar_of(*t) as u32 + 1, r, tones, chroma)
+        })
+        .collect()
+}
+
+/// コードのベース音 (follow: root の 1 度。分数コードはベース音) の 1 つ
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct BassNote {
+    /// 小節 (1 始まり)
+    pub bar: u32,
+    /// 鳴る高さ (主音の MIDI + ベース音の半音。follow: root のトラックの octave は含まない)
+    pub midi: i32,
+    /// 分数コードならベース音のコードのルートからの半音 (0〜11)
+    pub slash: Option<i32>,
+    /// コードの構成音 (ルートからの半音)
+    pub tones: [i32; 4],
+    pub len: usize,
+    /// その小節のセクションの種類と、セクションの頭の和音か
+    pub kind: SectionKind,
+    pub head: bool,
+    /// 4 小節ブロックの頭 (セクションの頭から 4 小節ごと) の和音か
+    pub strong: bool,
+}
+
+/// 曲のベース音の並び (docs/harmony.md 12 章の集計用)
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn bass_line(s: &Score) -> Vec<BassNote> {
+    let cx = Ctx::new(s);
+    cx.chords
+        .iter()
+        .map(|(t, c)| {
+            let (root, sc) = cx.key(*t);
+            let bar = cx.bar_of(*t);
+            let sec = s
+                .sections
+                .iter()
+                .find(|x| (x.at..x.at + x.bars).contains(&(bar as u32 + 1)));
+            let r = sc.semis(c.root_step) + c.acc;
+            BassNote {
+                bar: bar as u32 + 1,
+                midi: root + c.bass_semis(sc),
+                slash: c.bass.map(|b| (b - r).rem_euclid(12)),
+                tones: c.tones,
+                len: c.len,
+                kind: sec.map_or(SectionKind::Verse, |x| x.kind),
+                head: sec.is_some_and(|x| x.at == bar as u32 + 1)
+                    && (t - cx.bar_start[bar]).abs() < 1e-9,
+                strong: sec.is_some_and(|x| (bar as u32 + 1 - x.at) % 4 == 0)
+                    && (t - cx.bar_start[bar]).abs() < 1e-9,
+            }
         })
         .collect()
 }

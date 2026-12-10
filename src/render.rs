@@ -608,6 +608,11 @@ impl Renderer {
             }
         }
         res.chords.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let keys = &res.keys;
+        crate::score::link_basses(&mut res.chords, |b| {
+            let i = keys.partition_point(|k| k.0 <= b).saturating_sub(1);
+            (keys[i].1, keys[i].2)
+        });
 
         // トラック
         let mut tracks = vec![];
