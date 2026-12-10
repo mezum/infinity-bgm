@@ -1948,7 +1948,8 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     continue;
                 }
                 let lp = pitch(&n);
-                let lead_pc = lp.rem_euclid(12);
+                // ピッチクラスは主音基準 (コードの構成音 c.mask と同じ)
+                let lead_pc = h.pc(n.start, n.step);
                 let ok = |d: i32, triad: bool| {
                     let st = n.step + d;
                     let hn = Note {
@@ -1958,7 +1959,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     };
                     let hp = pitch(&hn);
                     let iv = lp - hp;
-                    let hpc = hp.rem_euclid(12);
+                    let hpc = h.pc(n.start, st);
                     let near = |pc: i32| [1, 11].contains(&(hpc - pc).rem_euclid(12));
                     h.is_ct(n.start, st)
                         && h.tone_index(n.start, st).is_some_and(|k| k <= 2)
@@ -1973,9 +1974,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 let mut ds = vec![d1];
                 let long = is_peak || n.len >= 8;
                 if level == 3 && triad_ok && long {
-                    let pc_of = |d: i32| {
-                        (p.scale.semis(n.step + d) + h.alt(n.start, n.step + d)).rem_euclid(12)
-                    };
+                    let pc_of = |d: i32| h.pc(n.start, n.step + d);
                     if let Some(&d2) = prefs
                         .iter()
                         .find(|&&d| d != d1 && pc_of(d) != pc_of(d1) && ok(d, true))
