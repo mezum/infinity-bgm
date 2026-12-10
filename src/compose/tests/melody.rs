@@ -291,6 +291,115 @@ fn melody_tones_are_explained() {
     }
 }
 
+/// 曲のハモリの音 (リードに重ねた下の音) を、(セクション, ハモリ, その時点の主旋律の音) の組にする
+pub(super) fn harm_notes(
+    s: &crate::score::Score,
+) -> Vec<(&crate::score::Section, stats::Ev, Option<stats::Ev>)> {
+    let lead = stats::expand(s, "lead");
+    stats::expand_harm(s, "lead")
+        .into_iter()
+        .map(|e| {
+            // 4/4 のみ
+            let bar = (e.beat / 4.0).floor() as u32 + 1;
+            let sec = s
+                .sections
+                .iter()
+                .find(|x| (x.at..x.at + x.bars).contains(&bar))
+                .unwrap();
+            let top = lead
+                .iter()
+                .find(|l| l.beat <= e.beat + 1e-6 && l.beat + l.dur >= e.beat + e.dur - 1e-6)
+                .copied();
+            (sec, e, top)
+        })
+        .collect()
+}
+
+/// 主旋律の和音 (ハモリ): 盛り上がるセクション (ドロップ・サビ・チップチューンの 2 周目) にだけ、1 セクション
+/// 8 小節あたり 2 箇所・1 曲 16 箇所まで。主旋律がトップノートで、重ねた音はコードトーン、主旋律・コードの構成音・
+/// ベースと半音 (短 2 度 / 短 9 度) でぶつからない。合計の音量の跳ねは 2.5 dB 以内。曲の 8 割以上に入る
+#[test]
+fn lead_harmony() {
+    let mut bad = vec![];
+    let (mut songs, mut with) = (0, 0);
+    for g in GENRES {
+        for seed in SEEDS {
+            let s = generate(g, seed, &Options::default());
+            let id = format!("{g:?} seed {seed}");
+            let hs = harm_notes(&s);
+            let bass = stats::expand(&s, "bass");
+            songs += 1;
+            with += !hs.is_empty() as usize;
+            let mut onsets: BTreeSet<(u32, i64)> = BTreeSet::new();
+            for (sec, e, top) in &hs {
+                let at = format!("{id} {} 拍 {}", e.beat, sec.name);
+                onsets.insert((sec.at, (e.beat * 4.0).round() as i64));
+                if sec.kind != crate::score::SectionKind::Drop || sec.name.starts_with("synth riff")
+                {
+                    bad.push(format!("{at}: 盛り上がるセクションの外"));
+                }
+                let Some(top) = top else {
+                    bad.push(format!("{at}: 主旋律が無い"));
+                    continue;
+                };
+                if top.midi <= e.midi {
+                    bad.push(format!("{at}: 主旋律がトップノートでない"));
+                }
+                let pc = e.midi.rem_euclid(12);
+                if e.mask >> pc & 1 == 0 {
+                    bad.push(format!("{at}: コードトーンでない"));
+                }
+                let semi = |x: i32| [1, 11].contains(&(pc - x).rem_euclid(12));
+                let sounding = bass
+                    .iter()
+                    .filter(|b| b.beat < e.beat + e.dur - 1e-6 && b.beat + b.dur > e.beat + 1e-6);
+                if semi(top.midi)
+                    || (0..12).any(|x| e.mask >> x & 1 == 1 && semi(x))
+                    || sounding.clone().any(|b| semi(b.midi))
+                {
+                    let bs: Vec<i32> = sounding.map(|b| b.midi).collect();
+                    bad.push(format!(
+                        "{at}: 半音の衝突 (ハモリ {} 主旋律 {} 構成音 {:012b} ベース {bs:?})",
+                        e.midi, top.midi, e.mask
+                    ));
+                }
+            }
+            for sec in &s.sections {
+                let n = onsets.iter().filter(|o| o.0 == sec.at).count();
+                if n > 2 * (sec.bars as usize / 8).max(1) {
+                    bad.push(format!("{id} {}: ハモリ {n} 箇所", sec.name));
+                }
+            }
+            if onsets.len() > 16 {
+                bad.push(format!("{id}: ハモリ {} 箇所", onsets.len()));
+            }
+            // 合計の音量: 同時に重ねるのは 2 音まで、強さは主旋律 (100) の 6 割以下
+            let mut per: std::collections::BTreeMap<i64, usize> = Default::default();
+            for (_, e, _) in &hs {
+                *per.entry((e.beat * 4.0).round() as i64).or_default() += 1;
+            }
+            let vmax = s
+                .clips
+                .iter()
+                .filter(|(k, _)| stats::is_harm(k))
+                .flat_map(|(_, c)| c.notes.iter().flat_map(|n| n.0.iter()))
+                .filter_map(|t| match t {
+                    crate::score::Token::Note { vel, .. } => Some(vel.unwrap_or(100)),
+                    _ => None,
+                })
+                .max()
+                .unwrap_or(0) as f64;
+            let k = per.values().copied().max().unwrap_or(0) as f64;
+            let jump = 10.0 * (1.0 + k * (vmax / 100.0).powi(2)).log10();
+            if jump > 2.5 {
+                bad.push(format!("{id}: 音量の跳ね {jump:.1} dB"));
+            }
+        }
+    }
+    assert!(with * 10 >= songs * 8, "ハモリのある曲 {with} / {songs}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// アプローチノートの行き先: 臨時記号 (後置の # / b) 付きのルートは None
 #[test]
 fn bass_root_degree() {

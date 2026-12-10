@@ -198,13 +198,31 @@ impl Ctx {
 }
 
 /// トラックのノートを展開する (タイで繋がった同じ高さの音は 1 音にまとめる)
+/// ハモリは除く ([`is_harm`]。主旋律の指標は和音のトップノート = 主旋律で数える)
 pub(crate) fn expand(s: &Score, track: &str) -> Vec<Ev> {
+    expand_sel(s, track, false)
+}
+
+/// ハモリ (主旋律の盛り上がる数音に重ねた下の音) の clip の名前の接頭辞。リードのトラックに主旋律と重ねて
+/// 置くので、主旋律の指標 (expand・発音数・アウフタクト) からは除き、半音の衝突 ([`clashes`]) には含める
+pub const HARM_PREFIX: &str = "harm";
+
+pub fn is_harm(clip: &str) -> bool {
+    clip.starts_with(HARM_PREFIX)
+}
+
+/// トラックのハモリの clip の音だけを展開する
+pub(crate) fn expand_harm(s: &Score, track: &str) -> Vec<Ev> {
+    expand_sel(s, track, true)
+}
+
+fn expand_sel(s: &Score, track: &str, harm: bool) -> Vec<Ev> {
     let cx = Ctx::new(s);
     let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
         return vec![];
     };
     let mut out: Vec<Ev> = vec![];
-    for p in &t.clips {
+    for p in t.clips.iter().filter(|p| is_harm(&p.clip) == harm) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
         let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
@@ -278,7 +296,7 @@ pub fn kick_beats(s: &Score) -> Vec<f64> {
 
 /// 発音数 (和音は 1 つと数える)
 fn onsets(s: &Score, track: &crate::score::Track, cx: &Ctx, counts: &mut [usize]) {
-    for p in &track.clips {
+    for p in track.clips.iter().filter(|p| !is_harm(&p.clip)) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
         let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
@@ -458,7 +476,11 @@ pub fn analyze(s: &Score) -> MelodyStats {
         .iter()
         .filter(|t| MELODY_TRACKS.contains(&t.name.as_str()))
     {
-        for p in t.clips.iter().filter(|p| p.param.is_none()) {
+        for p in t
+            .clips
+            .iter()
+            .filter(|p| p.param.is_none() && !is_harm(&p.clip))
+        {
             let clip = &s.clips[&p.clip];
             if clip.notes.is_none() {
                 continue;
@@ -643,6 +665,7 @@ pub fn clashes(s: &Score) -> Clashes {
             ev.extend(
                 expand(s, &t.name)
                     .into_iter()
+                    .chain(expand_harm(s, &t.name))
                     .filter(|e| e.dur > 0.5)
                     .map(|e| (e, ti)),
             );
@@ -1060,23 +1083,23 @@ pub fn foreshadow_lead(s: &Score) -> Option<u32> {
 pub fn bar_masks(s: &Score) -> Vec<u16> {
     let cx = Ctx::new(s);
     let mut out = vec![0u16; s.bars as usize];
-    // セットアップは和声楽器が鳴らず、ベース (チップチューンは三角波) が主音 (とオクターブ) を鳴らす小節だけ主音を数える
-    let bass: std::collections::BTreeSet<usize> = ["bass", "tri"]
-        .iter()
-        .flat_map(|t| expand(s, t))
-        .map(|e| cx.bar_of(e.beat))
-        .collect();
+    // セットアップは和声楽器が鳴らず、ベース (チップチューンは三角波) の音 (主音とオクターブ、最後の小節は
+    // 次のコードへのアプローチも) だけを数える
+    let setup = |bar: usize| {
+        s.sections.iter().any(|x| {
+            x.kind == SectionKind::Setup && (x.at..x.at + x.bars).contains(&(bar as u32 + 1))
+        })
+    };
+    for e in ["bass", "tri"].iter().flat_map(|t| expand(s, t)) {
+        let bar = cx.bar_of(e.beat);
+        if setup(bar) {
+            out[bar] |= 1 << e.midi.rem_euclid(12);
+        }
+    }
     for &(t, ref c) in &cx.chords {
         let (root, sc) = cx.key(t);
         let r = root + sc.semis(c.root_step) + c.acc;
-        let bar = cx.bar_of(t);
-        let setup = s.sections.iter().any(|x| {
-            x.kind == SectionKind::Setup && (x.at..x.at + x.bars).contains(&(bar as u32 + 1))
-        });
-        if setup {
-            if bass.contains(&bar) {
-                out[bar] |= 1 << r.rem_euclid(12);
-            }
+        if setup(cx.bar_of(t)) {
             continue;
         }
         if let Some(m) = out.get_mut(cx.bar_of(t)) {

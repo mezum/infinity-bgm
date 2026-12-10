@@ -40,6 +40,10 @@ const CHUNK: usize = 1024;
 const SCRUB_LEAD: f64 = 0.05;
 /// つかんだ瞬間に、先行して書いてあった音を捨てる前のフェードアウトの長さ (秒)
 const FLUSH_FADE: f32 = 0.003;
+/// 表示の遅れの微調整 ([`Config::display_offset`]) の範囲 (秒)
+pub const MAX_DISPLAY_OFFSET: f64 = 1.0;
+/// 波形表示用に残すミキサーのブロックの記録の数 (CHUNK ごと。約 2.7 秒分。遅延 + 微調整より長く)
+const HIST_LEN: usize = 128;
 /// 状態の更新間隔
 const STATUS_EVERY: Duration = Duration::from_millis(50);
 /// デバイスへの問い合わせ (出力に対応しているか・名前・既定のデバイス) を待つ上限。
@@ -84,6 +88,8 @@ pub enum Command {
     ScrubBy(f64),
     /// 離す (その位置から通常再生に戻る)
     Release,
+    /// 表示 (波形・再生位置) を出力の遅延の見積もりよりさらに遅らせる秒数 (負なら早める)。[`Config::display_offset`]
+    SetDisplayOffset(f64),
     Quit,
 }
 
@@ -116,6 +122,10 @@ pub struct Config {
     pub priority: Priority,
     /// 供給関数に渡す設定の初期値 (以後は [`Command::SetSupply`] で変える)
     pub supply: SupplyOptions,
+    /// 表示の遅れの微調整 (秒)。表示の位置は、出力の遅延の見積もり (リングバッファ + cpal が報告する
+    /// デバイス側の遅延) にこれを足しただけ遅らせる。見積もりに入らない遅延 (Bluetooth、仮想デバイス、
+    /// 配信ソフトの仮想ケーブルなど) を合わせる用。音を出さない出力では使わない (遅延 0)
+    pub display_offset: f64,
 }
 
 impl Default for Config {
@@ -128,6 +138,7 @@ impl Default for Config {
             seed: 1,
             priority: Priority::default(),
             supply: SupplyOptions::default(),
+            display_offset: 0.0,
         }
     }
 }
@@ -173,6 +184,14 @@ pub struct Status {
     pub saved: Option<PathBuf>,
     /// 最後のエラー (供給・レンダリング・デバイス)
     pub error: Option<String>,
+    /// 出力の遅延の見積もり (秒): (リングバッファに溜まっている分, デバイス側 = cpal が最後に受け取った
+    /// コールバックのバッファの残り + その先頭が鳴るまでの時間 (playback − callback))。
+    /// 表示の位置は、この和に表示の遅れの微調整を足しただけ遅らせる
+    pub latency: (f64, f64),
+    /// cpal のコールバック 1 回のフレーム数と、その先頭が鳴るまでの時間 (秒、playback − callback)
+    pub callback: (u32, f64),
+    /// 表示の遅れの微調整 (秒、[`Config::display_offset`])
+    pub display_offset: f64,
     /// 波形をつかんで動かせる位置の上限 (再生中の曲のフレーム、[`Dj::scrub_limit`])
     pub scrub_limit: f64,
     /// 波形をつかんでいる (離して 1 倍速へ戻している途中を含む)
@@ -186,7 +205,7 @@ pub struct TrackStatus {
     pub bpm: f64,
     /// 例 "A minor"
     pub key: String,
-    /// 長さと現在位置 (秒)。位置は出力の遅延 (リングバッファ分) を差し引いた目安
+    /// 長さと現在位置 (秒)。位置は出力の遅延の見積もり ([`Status::latency`]) を差し引いた、聞こえている位置
     pub length: f64,
     pub position: f64,
     /// 現在のセクション (名前があれば名前、無ければ種類)
@@ -202,7 +221,7 @@ pub struct TrackStatus {
 pub struct Viz {
     /// 位置がいつの時点のものか。表示側は「位置 + 経過時間 × 速度」で補間できる
     pub at: Instant,
-    /// デッキ A (再生中) / B (次の曲)。位置は出力の遅延 (リングバッファ分) を差し引いた、聞こえている位置
+    /// デッキ A (再生中) / B (次の曲)。位置は出力の遅延の見積もり ([`Status::latency`]) を差し引いた、聞こえている位置
     pub decks: [Option<DeckView>; 2],
 }
 
@@ -350,8 +369,25 @@ fn output_devices() -> Result<Devices, String> {
     Ok((list, def))
 }
 
-/// 譜面の既定の保存先 (OS 標準のユーザーデータ配下の infinity-bgm/scores)
+/// 譜面の既定の保存先: 起動時のカレントディレクトリの `scores`。
+/// カレントディレクトリが取れなければ警告して、以前の既定 ([`data_save_dir`]) に保存する
 pub fn default_save_dir() -> PathBuf {
+    let cwd = std::env::current_dir();
+    if let Err(e) = &cwd {
+        eprintln!(
+            "カレントディレクトリを取得できません ({e})。譜面は {} に保存します",
+            data_save_dir().display()
+        );
+    }
+    save_dir_in(cwd.ok())
+}
+
+fn save_dir_in(cwd: Option<PathBuf>) -> PathBuf {
+    cwd.map_or_else(data_save_dir, |d| d.join("scores"))
+}
+
+/// OS 標準のユーザーデータ配下の infinity-bgm/scores (以前の版の既定の保存先)
+fn data_save_dir() -> PathBuf {
     let env = |k| std::env::var_os(k).map(PathBuf::from);
     let home = env("HOME").unwrap_or_default();
     let base = if cfg!(windows) {
@@ -382,6 +418,22 @@ struct Shared {
     render_ns: AtomicU64,
     /// レンダリング進捗 (0〜1 の f32 のビット)
     render_progress: AtomicU32,
+    /// 時刻の基準 (下の ns の起点)
+    epoch: Instant,
+    /// 出力のコールバックがリングバッファから最後に取った音の、次のフレームが鳴る時刻 (epoch からの ns)。
+    /// 今との差が、リングバッファの外 (cpal / OS / デバイス) に残っている音の長さ
+    played_until: AtomicU64,
+    /// 最後のコールバックのフレーム数と、その先頭が鳴るまでの時間 (ns、playback − callback)。表示用
+    cb_frames: AtomicU32,
+    cb_delay_ns: AtomicU64,
+}
+
+impl Shared {
+    /// リングバッファの外 (cpal / OS / デバイス) に残っている音の長さ (秒)。コールバックが無ければ 0
+    fn device_latency(&self) -> f64 {
+        let until = self.played_until.load(Relaxed) as f64 * 1e-9;
+        (until - self.epoch.elapsed().as_secs_f64()).max(0.0)
+    }
 }
 
 enum FromWorker {
@@ -794,9 +846,18 @@ fn build_output(
     let mut gain = 0f32;
     let mut started = false;
     let fade = ((FLUSH_FADE * rate as f32) as usize).max(1);
-    let data_cb = move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+    let data_cb = move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
         // リアルタイムスレッド: 確保・ロック・I/O をしない
         let frames = data.len() / ch;
+        // この呼び出しで書く音の先頭が鳴るまでの時間 (cpal の見積もり: macOS はデバイスのバッファ +
+        // セーフティオフセット + デバイスの遅延、Windows は WASAPI のバッファの残り + ストリームの遅延)
+        let ts = info.timestamp();
+        let delay = ts.playback.duration_since(ts.callback);
+        let until =
+            sh2.epoch.elapsed() + delay + Duration::from_secs_f64(frames as f64 / rate as f64);
+        sh2.played_until.store(until.as_nanos() as u64, Relaxed);
+        sh2.cb_frames.store(frames as u32, Relaxed);
+        sh2.cb_delay_ns.store(delay.as_nanos() as u64, Relaxed);
         if sh2.flush.swap(false, Relaxed) {
             // 波形をつかんだ: 先行して書いてある音を短くフェードアウトして捨てる。
             // 続き (エンジンが聞こえていた位置から書き直す) は音量 0 から通常のフェードで戻す
@@ -1023,7 +1084,14 @@ fn run(
         quit: AtomicBool::new(false),
         render_ns: AtomicU64::new(0),
         render_progress: AtomicU32::new(0),
+        epoch: Instant::now(),
+        played_until: AtomicU64::new(0),
+        cb_frames: AtomicU32::new(0),
+        cb_delay_ns: AtomicU64::new(0),
     });
+    let mut display_offset = cfg
+        .display_offset
+        .clamp(-MAX_DISPLAY_OFFSET, MAX_DISPLAY_OFFSET);
     let mut device = cfg.device.clone();
     let mut out = match open_output_blocking(device.clone(), sh.clone()) {
         Ok(o) => Some(o),
@@ -1116,6 +1184,9 @@ fn run(
                 }
                 Command::ScrubBy(f) => dj.scrub_by(f),
                 Command::Release => dj.release(),
+                Command::SetDisplayOffset(s) => {
+                    display_offset = s.clamp(-MAX_DISPLAY_OFFSET, MAX_DISPLAY_OFFSET)
+                }
                 Command::Quit => {
                     sh.quit.store(true, Relaxed);
                     drop(job_tx);
@@ -1217,7 +1288,7 @@ fn run(
                 budget -= 1;
                 if viz_on {
                     hist.push_back((dj.frames_out(), dj.view()));
-                    if hist.len() > 64 {
+                    if hist.len() > HIST_LEN {
                         hist.pop_front();
                     }
                 }
@@ -1267,11 +1338,30 @@ fn run(
                 (render_ns_prev, mix_ns, last_cpu) = (r, 0, now);
             }
             let (peak, rms) = meter.take();
-            let (rate, latency) = out.as_ref().map_or((0, 0.0), |o| {
-                let filled = o.prod.buffer().capacity() - o.prod.slots();
-                (o.rate, filled as f64 / 2.0 / o.rate as f64)
+            // 聞こえるまでの遅延 = リングバッファの分 + その外 (cpal / OS / デバイス) の分。
+            // 2 つの読み出しの間にコールバックが入ると片方だけ古くなるので、外の分が変わらない間に読む
+            let (rate, ring, device) = out.as_ref().map_or((0, 0.0, 0.0), |o| {
+                loop {
+                    let until = sh.played_until.load(Relaxed);
+                    let filled = o.prod.buffer().capacity() - o.prod.slots();
+                    let device = sh.device_latency();
+                    if sh.played_until.load(Relaxed) == until {
+                        break (o.rate, filled as f64 / 2.0 / o.rate as f64, device);
+                    }
+                }
             });
-            let lat = latency * SAMPLE_RATE as f64;
+            // 音を出さない出力は遅延 0 (微調整も使わない)
+            let lat = if null {
+                0.0
+            } else {
+                (ring + device + display_offset).max(0.0) * SAMPLE_RATE as f64
+            };
+            st.latency = (ring, device);
+            st.callback = (
+                sh.cb_frames.load(Relaxed),
+                sh.cb_delay_ns.load(Relaxed) as f64 * 1e-9,
+            );
+            st.display_offset = display_offset;
             st.paused = sh.paused.load(Relaxed);
             st.volume = f32::from_bits(sh.volume.load(Relaxed));
             st.device = out.as_ref().map_or(String::new(), |o| o.name.clone());
@@ -1323,6 +1413,13 @@ pub fn time_seed() -> u64 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn default_save_dir_is_scores_under_cwd() {
+        let cwd = PathBuf::from("/some/where");
+        assert_eq!(save_dir_in(Some(cwd.clone())), cwd.join("scores"));
+        assert_eq!(save_dir_in(None), data_save_dir());
+    }
+
     /// 音を出さない出力でエンジン全体 (ワーカー・保存・キュー・コマンド・状態) を回す
     #[test]
     fn engine_runs_headless() {
@@ -1332,6 +1429,7 @@ mod tests {
         let cfg = Config {
             device: Some(NULL_DEVICE.into()),
             save_dir: Some(dir.clone()),
+            display_offset: 0.2,
             ..Config::default()
         };
         let e = Engine::start(cfg, Box::new(move |_| Ok(song.clone()))).unwrap();
@@ -1353,6 +1451,11 @@ mod tests {
         assert_eq!(st.device, NULL_DEVICE);
         assert_eq!(st.forced_transition, Some(TransitionKind::EchoOut));
         assert!(st.current.is_some() && st.error.is_none(), "{st:?}");
+        // 音を出さない出力にはデバイス側の遅延が無い (表示の微調整も使わない)
+        assert_eq!(
+            (st.latency.1, st.callback.0, st.display_offset),
+            (0.0, 0, 0.2)
+        );
         let v = st.viz.unwrap();
         assert!(v.decks[0].is_some(), "{v:?}");
         // キューの譜面は 1 回だけ使われ、あとは供給関数の曲。全部保存されている
