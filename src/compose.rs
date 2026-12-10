@@ -455,6 +455,10 @@ fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
     (prev.round() + step).clamp(lo, hi)
 }
 
+/// 音色・エフェクトの ms 指定の値を決めたときのテンポ (以前の生成テンポ 140〜150 の中央)。ms 指定のうち拍に
+/// 合わせるべきもの (サイドチェインのリリースなど) はこのテンポとの比で伸縮する
+pub(crate) const SOUND_BPM: f64 = 145.0;
+
 /// ジャンルごとの生成テンポの範囲 (BPM)。ジャンルの典型的なテンポ (出典は docs/genres.md の「生成テンポ」)。
 /// 以前は DJ のロングミックスのため全ジャンル 140〜150 BPM に揃えていたが、テンポもキーも重ねない繋ぎで
 /// 大きく変えられるので、ジャンル本来のテンポにした。テンポ域が離れたジャンルの間は重ねない繋ぎになる ([`next_genre`])
@@ -1998,6 +2002,17 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         b.notes(name, text);
     }
     sound::define_tracks(b, p);
+    // サイドチェインコンプのリリース (ms) は音作りをした SOUND_BPM での値。拍に対する戻り方が同じになるよう
+    // テンポで伸縮する (120 BPM で 1.2 倍、160 BPM で 0.9 倍)
+    for t in &mut b.tracks {
+        for f in &mut t.fx {
+            if let FxSpec::Comp(c) = f
+                && !c.source.is_empty()
+            {
+                c.release = (c.release * (SOUND_BPM / p.bpm) as f32).round();
+            }
+        }
+    }
     for (i, s) in p.secs.iter().enumerate() {
         let next = p.secs.get(i + 1).map(|x| x.part);
         if p.genre == Genre::Chiptune {
@@ -2132,7 +2147,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         Verse => {
             b.put("kick", "four", a, n);
             b.put(backbeat, "backbeat", a, n);
-            // ハウスも 140 BPM 台では 16 分のハットが忙しいので、ヴァースは 8 分 (16 分はシェイカーに任せる)
+            // ヴァースのハットは 8 分 (ハウスは 16 分をシェイカーが刻む。120 BPM 台のハウスの定番の組み合わせ)
             b.put("hat", "eighths", a, n);
             b.put("ohat", "offbeat", a, n);
             let pa = if n > 8 { a + 8 } else { a };
