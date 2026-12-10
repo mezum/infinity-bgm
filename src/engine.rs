@@ -414,16 +414,16 @@ struct Worker {
 }
 
 impl Worker {
-    /// `jobs` は次の曲の依頼。値は前の曲から拍を重ねて繋ぐか ([`Dj::next_overlaps`])
-    fn run(mut self, jobs: Receiver<bool>) {
+    /// `jobs` は次の曲の依頼。値は前の曲からの繋ぎの区分 ([`Dj::next_link`])
+    fn run(mut self, jobs: Receiver<crate::compose::Link>) {
         lower_priority();
-        while let Ok(overlap) = jobs.recv() {
+        while let Ok(link) = jobs.recv() {
             // 失敗したら 1 秒おいて次の譜面で再挑戦する
             loop {
                 if self.sh.quit.load(Relaxed) {
                     return;
                 }
-                match self.next_song(overlap) {
+                match self.next_song(link) {
                     Ok(Some(song)) => {
                         let _ = self.tx.send(FromWorker::Done(Arc::new(song)));
                         break;
@@ -439,7 +439,7 @@ impl Worker {
     }
 
     /// 次の譜面を取って保存し、レンダリングする (終了要求なら None)
-    fn next_song(&mut self, overlap: bool) -> Result<Option<Song>, String> {
+    fn next_song(&mut self, link: crate::compose::Link) -> Result<Option<Song>, String> {
         let queued = self.queue.lock().unwrap().pop_front();
         let score = match queued {
             Some(p) => load_score(&p)?,
@@ -448,7 +448,7 @@ impl Worker {
                 opts.after = self
                     .after
                     .clone()
-                    .map(|a| crate::compose::After { overlap, ..a });
+                    .map(|a| crate::compose::After { link, ..a });
                 (self.supplier)(&opts)?
             }
         };
@@ -1047,7 +1047,7 @@ fn run(
             }
         }
         if dj.needs_next() && !requested {
-            requested = job_tx.send(dj.next_overlaps()).is_ok();
+            requested = job_tx.send(dj.next_link()).is_ok();
             render_t0 = Instant::now();
         }
         // ストリームの異常 (切断など) → 作り直す

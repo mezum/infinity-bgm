@@ -119,3 +119,5 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 - アタック検出のしきい値 (全体の最大に対する固定値) が、フェード中の小さいキックや余韻の長い big room のキックで胴鳴りの波打ちを拾った (pair_a → pair_b の long_mix 62 ms、gen_house → gen_edm 55 ms。main で「この先 50 ms の山の 50 %」に直した後は 1 ms 未満)。しきい値を実測で合わせるだけの方法は脆いので、検出そのものをやめた
 
 新しい計算はデッキの位置 (DJ エンジンの拍の計算) を見るので、描画した PCM の中でキックが譜面どおりの位置に鳴っているかは見ない (そこは render のテストで見る)。
+
+注: 曲名の語彙を変えたため (`src/compose/title.rs`)、上のシードから今の版で生成すると `title:` の 1 行だけが `examples/` の譜面と違う (曲の中身は同じ。gen_house 37 は Cyber Drift → Final Firewall など)。`examples/` は再生成するまで旧い曲名のまま。
