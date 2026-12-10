@@ -183,6 +183,113 @@ pub(super) fn prepare(
     method
 }
 
+/// 転調の予兆 (docs/harmony.md 7 章)。`span` は first..last。準備のコード (`bars[last]`、`prepare` の後に呼ぶ) の前の小節 (`first` 以降) に、
+/// 新しいキーへ近づいていく和音を置く。転調の 2〜4 小節前から始まり、転調に近づくほど新しいキーの色が濃くなる:
+/// - dominant pedal: 新しいキーの V を根音にした sus4 → 7sus4 (旧キーと共通の音が多い) を並べ、準備の小節で V へ
+/// - ii-V: 新しいキーの (vi →) ii–V7 を置き、準備の小節の V へ繋ぐ (ii–V の連鎖)
+/// - rising sus: 準備の小節の最初のコードへ、半音ずつ上がる sus4 → 長三和音の組を並べる (ベースが半音で上行する)
+/// - hint: 転調の 4〜7 小節前の小節の後半に、新しいキーの主和音を一瞬だけ置く (先取りの一時転調)
+///
+/// 手法はジャンルと種で選ぶ。トラックドライバー (準備なし) では和音の予兆は hint だけにする。使った手法の名前を返す
+pub(super) fn foreshadow(
+    rng: &mut Rng,
+    g: Genre,
+    scale: Scale,
+    semis: i32,
+    bars: &mut [String],
+    span: std::ops::Range<usize>,
+    method: ModMethod,
+) -> Vec<&'static str> {
+    let (first, last) = (span.start, span.end);
+    let minor = scale.semis(2) == 3;
+    let tonic_q = if minor { "min" } else { "maj" };
+    let five = 7 + semis;
+    let mut used = vec![];
+    let free = |i: usize| i >= first && i < last;
+    let main = match method {
+        ModMethod::TruckDriver => None,
+        // 準備の小節が V で始まらない手法 (bVI / bVII) には V のペダルは合わない
+        ModMethod::FlatSix | ModMethod::Chromatic => Some(*rng.weighted(match g {
+            Genre::Chiptune => &[("rising sus", 0.6), ("ii-V", 0.4)][..],
+            _ => &[("rising sus", 0.5), ("ii-V", 0.5)],
+        })),
+        _ => Some(*rng.weighted(match g {
+            Genre::Eurobeat => &[("ii-V", 0.4), ("dominant pedal", 0.3), ("rising sus", 0.3)][..],
+            Genre::Chiptune => &[("rising sus", 0.4), ("ii-V", 0.3), ("dominant pedal", 0.3)],
+            _ => &[("dominant pedal", 0.4), ("rising sus", 0.3), ("ii-V", 0.3)],
+        })),
+    };
+    // 予兆の長さ (準備の小節の前に何小節使うか): 1〜3 小節 (転調の 3〜5 小節前から)
+    let k = (1 + rng.range(0, 2) as usize).min(last.saturating_sub(first));
+    match main {
+        Some("dominant pedal") if k > 0 => {
+            // 遠い方から sus4 → 7sus4 (準備の小節が V)
+            for j in 0..k {
+                let i = last - k + j;
+                let q = if j + 1 == k { "7sus4" } else { "sus4" };
+                bars[i] = chord(scale, five, q, false);
+            }
+            used.push("dominant pedal");
+        }
+        Some("ii-V") if k > 0 => {
+            // 準備の小節の前に新しいキーの ii (ピボットで既に置いてあればその前に vi)
+            // ii の小節の後半に新しいキーの V7 (ii–V を 1 小節に入れ、準備の小節の V へ続ける)
+            let ii = format!(
+                "{} {}",
+                chord(scale, semis + 2, if minor { "m7b5" } else { "min" }, false),
+                chord(scale, five, "dom7", false)
+            );
+            let vi = if minor {
+                chord(scale, semis + 8, "maj", true)
+            } else {
+                chord(scale, semis + 9, "min", true)
+            };
+            let v7 = chord(scale, five, "dom7", false);
+            // ピボット (新しいキーの ii / IV) が置いてあれば、その小節の後半を V7 にする
+            let at = if method == ModMethod::Pivot && free(last - 1) {
+                bars[last - 1] = format!("{} {v7}", bars[last - 1]);
+                last - 1
+            } else {
+                bars[last - 1] = ii;
+                last - 1
+            };
+            if k > 1 && at >= 1 && free(at - 1) {
+                bars[at - 1] = vi;
+            }
+            used.push("ii-V");
+        }
+        Some("rising sus") if k > 0 => {
+            let target = info(scale, bars[last].split_whitespace().next().unwrap()).0;
+            for j in 1..=k {
+                let r = target - j as i32;
+                let c = chord(scale, r, "maj", true);
+                let d = degree_name(scale, r, true);
+                bars[last - j] = format!("{d}(sus4) {c}");
+            }
+            used.push("rising sus");
+        }
+        _ => {}
+    }
+    // 先取りの一時転調: 転調の 4〜7 小節前の 1 つの和音の小節の後半に、新しいキーの主和音
+    let p_hint = if main.is_none() { 0.7 } else { 0.4 };
+    if rng.chance(p_hint) {
+        let lo = first.max(last.saturating_sub(6));
+        let hi = last.saturating_sub(k + 2);
+        let cand: Vec<usize> = (lo..=hi)
+            .filter(|&i| i >= first && !bars[i].contains(' '))
+            .collect();
+        if !cand.is_empty() {
+            let i = *rng.pick(&cand);
+            let t = chord(scale, semis, tonic_q, true);
+            if info(scale, &bars[i]).0 != semis.rem_euclid(12) {
+                bars[i] = format!("{} {t}", bars[i]);
+                used.push("hint");
+            }
+        }
+    }
+    used
+}
+
 // ---------------------------------------------------------------------------
 // 借用和音・変化和音
 // ---------------------------------------------------------------------------

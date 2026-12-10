@@ -849,7 +849,7 @@ pub fn nct(s: &Score) -> Nct {
 
 /// sus / dim の和音 (sus2・sus4・7sus4・dim・dim7・m7b5) がどこに置かれているかの数:
 /// [盛り上げる直前 (サビ相当の直前の小節・最高音の小節の前の小節), 盛り上がりの瞬間 (サビ相当の最高音の小節),
-/// セクションの末尾 (最後の 2 小節。V → I の終止の V を含む), 転調の準備 (転調の 1〜2 小節前), それ以外]
+/// セクションの末尾 (最後の 2 小節。V → I の終止の V を含む), 転調の準備と予兆 (転調の 1〜5 小節前), それ以外]
 pub fn color_places(s: &Score) -> [usize; 5] {
     use crate::score::Quality as Q;
     let peaks: Vec<usize> = climax(s).drops.iter().map(|d| d.1).collect();
@@ -869,7 +869,7 @@ pub fn color_places(s: &Score) -> [usize; 5] {
                 let before_drop = sec_end
                     .and_then(|i| s.sections.get(i + 1))
                     .is_some_and(|x| x.kind == SectionKind::Drop);
-                let k = if mods.iter().any(|&m| b + 1 == m || b + 2 == m) {
+                let k = if mods.iter().any(|&m| b < m && b + 5 >= m) {
                     3
                 } else if peaks.contains(&(b as usize)) {
                     1
@@ -885,4 +885,47 @@ pub fn color_places(s: &Score) -> [usize; 5] {
         }
     }
     r
+}
+
+/// 転調の予兆が転調の何小節前から始まるか (転調が無ければ None)。転調の 8〜1 小節前のうち、最初に次のどれかが
+/// 現れる小節を数える: 新しいキーにしか無い音を含むコード、新しいキーの V を根音にする旧キーの三和音でないコード、
+/// ライザー (転調の小節で終わるもの)。編曲の予兆 (キメ) は 1 小節なので数えない
+pub fn foreshadow_lead(s: &Score) -> Option<u32> {
+    let k = s.key.get(1)?;
+    let m = k.at.bar;
+    let (old, sc) = (s.key[0].root.midi, s.key[0].scale);
+    let semis = (k.root.midi - old).rem_euclid(12);
+    let in_scale =
+        |pc: i32, tonic: i32| (0..7).any(|d| (sc.semis(d) + tonic - pc).rem_euclid(12) == 0);
+    let cx = Ctx::new(s);
+    let mut first: Option<u32> = None;
+    for &(t, ref c) in &cx.chords {
+        let b = cx.bar_of(t) as u32 + 1;
+        if b + 8 < m || b >= m {
+            continue;
+        }
+        let root = sc.semis(c.root_step) + c.acc;
+        let new_only = c.tones[..c.len]
+            .iter()
+            .any(|&x| !in_scale(root + x, 0) && in_scale(root + x, semis));
+        // 新しいキーの V を根音にする、旧キーの三和音ではないコード (sus4 のペダルなど)
+        let r = root.rem_euclid(12);
+        let diatonic = c.acc == 0
+            && c.len == 3
+            && c.tones[1] == sc.semis(c.root_step + 2) - sc.semis(c.root_step)
+            && c.tones[2] == sc.semis(c.root_step + 4) - sc.semis(c.root_step);
+        if new_only || (r == (semis + 7) % 12 && !diatonic) {
+            first = Some(first.map_or(b, |f| f.min(b)));
+        }
+    }
+    if let Some(t) = s.tracks.iter().find(|t| t.name == "riser") {
+        for p in &t.clips {
+            let len = s.clips[&p.clip].body_len() / 4.0;
+            let end = p.at.bar as f64 + len * p.loops as f64;
+            if (end - m as f64).abs() < 0.01 && p.at.bar < m {
+                first = Some(first.map_or(p.at.bar, |f| f.min(p.at.bar)));
+            }
+        }
+    }
+    first.map(|b| m - b)
 }

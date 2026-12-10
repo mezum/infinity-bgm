@@ -17,7 +17,7 @@ mod stats;
 
 pub use stats::{
     Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, clashes, climax,
-    color_places, nct,
+    color_places, foreshadow_lead, nct,
 };
 
 use crate::fx::{FilterFx, FxSpec};
@@ -598,6 +598,9 @@ struct Plan {
     kime: Option<u32>,
     /// 転調の手法 (準備のコード)
     mod_method: Option<harmony::ModMethod>,
+    /// 転調の予兆の手法 (docs/harmony.md 7 章) と、和音の予兆が始まる小節
+    fore: Vec<&'static str>,
+    fore_from: Option<u32>,
     /// 進行に入れた借用和音・変化和音の種類 (テストの集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     colors: Vec<&'static str>,
@@ -704,7 +707,19 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         (Genre::Eurobeat, Some(i)) => Some(secs[i].at - 1),
         _ => None,
     };
-    let modulation = target.map(|i| (secs[i].at, semis));
+    // 転調する小節: セクションの頭 (前のセクションの後半で予兆 → サビの頭で転調) か、ダンス系の 16 小節のサビでは
+    // 時々 9 小節目 (サビを元のキーで 1 回 → 7〜8 小節目を繋ぎにして予兆 → 繰り返しのサビで転調)。どちらも 4 小節グリッド上
+    let mut fr = Rng::new(seed, "foreshadow");
+    let mod_bar = target.map(|i| {
+        let s = &secs[i];
+        let dance = matches!(genre, Genre::House | Genre::Trance | Genre::Edm);
+        if dance && s.bars >= 16 && fr.chance(0.4) {
+            s.at + 8
+        } else {
+            s.at
+        }
+    });
+    let modulation = mod_bar.map(|m| (m, semis));
 
     // セクションごとのコード
     let mut chords = vec![];
@@ -751,7 +766,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             )
         })
         .collect();
-    let skip = target.map(|i| secs[i].at as usize - 2);
+    let skip = mod_bar.map(|m| m as usize - 2);
     colors.extend(harmony::place_colors(
         &mut hr,
         genre,
@@ -762,17 +777,39 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     ));
     // 転調の準備: 転調するセクションの直前の小節 (ユーロビートはキメの小節) に新しいキーへ導くコードを置く。
     // まだ転調前なので旧キーの度数で書く (半音 2 つ上げなら 6 度の半音上など)
-    let mod_method = target.map(|i| {
+    let mod_method = mod_bar.map(|mb| {
         let m = harmony::pick_method(&mut hr, genre);
         harmony::prepare(
             &mut chords,
-            secs[i].at as usize - 2,
+            mb as usize - 2,
             scale,
             semis,
             m,
             kime.is_some(),
         )
     });
+    // 転調の予兆: 準備の小節の前 (最大 7 小節前まで、イントロには入れない) に新しいキーへ近づく和音を置く。
+    // 編曲の予兆 (ビルド・B メロのライザー、サビ内の転調の前のライザー、ユーロビートのキメ) も名前に記録する
+    let mut fore = vec![];
+    let mut fore_from = None;
+    if let (Some(mb), Some(m)) = (mod_bar, mod_method) {
+        let last = mb as usize - 2;
+        let intro_end = secs[0].bars as usize;
+        let first = last.saturating_sub(7).max(intro_end);
+        let before = chords.clone();
+        fore = harmony::foreshadow(&mut fr, genre, scale, semis, &mut chords, first..last, m);
+        let dance = matches!(genre, Genre::House | Genre::Trance | Genre::Edm);
+        let prev = secs.iter().rfind(|x| x.end() <= mb);
+        if dance || prev.is_some_and(|x| x.part == BMelo) {
+            fore.push("riser");
+        }
+        if kime.is_some() {
+            fore.push("kime");
+        }
+        fore_from = (first..last)
+            .find(|&i| chords[i] != before[i])
+            .map(|i| i as u32 + 1);
+    }
 
     let kit = match genre {
         Genre::House => Kit {
@@ -823,6 +860,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         modulation,
         kime,
         mod_method,
+        fore,
+        fore_from,
         colors,
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
@@ -1351,7 +1390,15 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
         }) else {
             continue;
         };
-        if cur.contains(' ') || n.start >= half || n.start % BAR >= BAR / 2 {
+        // 転調の予兆と準備の小節には入れない
+        let fore = p
+            .modulation
+            .map(|(m, _)| p.fore_from.unwrap_or(m - 1).min(m - 1) as usize - 1..m as usize - 1);
+        if cur.contains(' ')
+            || n.start >= half
+            || n.start % BAR >= BAR / 2
+            || fore.as_ref().is_some_and(|r| r.contains(&bar))
+        {
             continue;
         }
         // 3 度 → 4 度 (sus4)、根音 → 2 度 (sus2) へ 1 段上げる。5 度ならそのまま (sus のコードの構成音なので、
@@ -1428,7 +1475,11 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
         });
         // 直前の小節 (セクション内) の後半に、頂点のコードへ半音下から迫る減七
         let pb = bar.wrapping_sub(1);
-        if bar > 0 && pb + 1 >= s.at as usize && !p.chords[pb].contains(' ') {
+        if bar > 0
+            && pb + 1 >= s.at as usize
+            && !p.chords[pb].contains(' ')
+            && !fore.as_ref().is_some_and(|r| r.contains(&pb))
+        {
             let r = harmony_root(p.scale, &deg);
             let prev_root = harmony_root(p.scale, &p.chords[pb]);
             let d = (r + 11).rem_euclid(12);
@@ -1928,6 +1979,11 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             if n > 8 {
                 b.put("crash", "hit", a + 8, 1);
             }
+            // サビの途中の転調: 繋ぎの 2 小節にライザー (リバースシンバルの代わり)。転調の頭は上のクラッシュ
+            if let Some((m, _)) = p.modulation.filter(|&(m, _)| m > a && m < e) {
+                let r = riser(b, 2);
+                b.put("riser", &r, m - 2, 1);
+            }
             if g == Genre::Trance || g == Genre::Edm {
                 b.put("fall", "hit", a, 1);
             }
@@ -2394,11 +2450,17 @@ impl Builder {
                 .map(|s| Section {
                     kind: s.kind(),
                     name: match p.modulation {
-                        // 転調するセクションの名前に、上げ幅と手法を書いておく (譜面で読めるように)
-                        Some((bar, semis)) if bar == s.at => format!(
-                            "{} (key +{semis}: {})",
+                        // 転調するセクションの名前に、上げ幅・手法・予兆を書いておく (譜面で読めるように)
+                        Some((bar, semis)) if (s.at..s.end()).contains(&bar) => format!(
+                            "{} (key +{semis}{}: {}; foreshadow: {})",
                             s.name(p.genre),
-                            p.mod_method.map_or("", |m| m.label())
+                            if bar == s.at {
+                                String::new()
+                            } else {
+                                format!(" from bar {}", bar - s.at + 1)
+                            },
+                            p.mod_method.map_or("", |m| m.label()),
+                            p.fore.join(" + ")
                         ),
                         // イントロ・アウトロの型も名前に書く
                         _ if s.part == Intro => {

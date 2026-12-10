@@ -1289,3 +1289,47 @@ fn melody_tones_are_explained() {
         assert!(r < 0.01, "{g:?}: 浮いた音 {r:.3} {t:?}");
     }
 }
+
+/// 転調する曲では、転調の 2 小節以上前から予兆 (新しいキーへ近づく和音・ライザー) があり、予兆の手法が複数出る。
+/// 転調は 4 小節グリッド上
+#[test]
+fn modulation_is_foreshadowed() {
+    let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut leads: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut places = [0; 2];
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in 1..=40 {
+            let p = plan_for(g, seed, &Options::default());
+            let Some((m, _)) = p.modulation else { continue };
+            let s = generate(g, seed, &Options::default());
+            assert_eq!(
+                (m - 1) % 4,
+                0,
+                "{g:?} {seed}: 転調が 4 小節グリッドの外 ({m})"
+            );
+            places[p.secs.iter().any(|x| x.at == m) as usize] += 1;
+            for f in &p.fore {
+                *kinds.entry(f).or_default() += 1;
+            }
+            let lead = foreshadow_lead(&s).unwrap_or(0);
+            *leads.entry(lead).or_default() += 1;
+            if lead < 2 || p.fore.is_empty() {
+                bad.push(format!("{g:?} {seed}: 予兆 {lead} 小節前 {:?}", p.fore));
+            }
+        }
+    }
+    println!("予兆の手法: {kinds:?}");
+    println!("予兆の始まり (転調の何小節前: 曲数): {leads:?}");
+    println!(
+        "転調の位置: サビの途中 {} / セクションの頭 {}",
+        places[0], places[1]
+    );
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    let harmonic = ["dominant pedal", "ii-V", "rising sus", "hint"];
+    assert!(
+        harmonic.iter().filter(|k| kinds.contains_key(*k)).count() >= 3,
+        "{kinds:?}"
+    );
+    assert!(places[0] > 0 && places[1] > 0);
+}
