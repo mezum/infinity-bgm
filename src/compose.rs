@@ -15,7 +15,9 @@ mod melody;
 mod sound;
 mod stats;
 
-pub use stats::{Clashes, Climax, MELODY_TRACKS, MelodyStats, analyze, clashes, climax};
+pub use stats::{
+    Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, clashes, climax, nct,
+};
 
 use crate::fx::{FilterFx, FxSpec};
 use crate::score::{
@@ -105,6 +107,9 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     // メロディを先に作り、ドロップの最高音の小節に編曲の山 (レイヤー・クラッシュ・フィル) を合わせる
     let mut mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
     lift_last_drop(&plan, &harm, &mut mel);
+    for mt in mel.tracks.values_mut() {
+        melody::tidy(&harm, &mut mt.notes);
+    }
     plan.peaks = peaks(&plan, &mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
@@ -1380,13 +1385,12 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                 .filter(|n| n.role == melody::Role::Pickup && (m - BAR..m).contains(&n.start))
             {
                 (n.step, n.acc) = respell(p.scale, n.step, n.acc, semis);
-                // 準備のコード (新しいキーの V など) の上で拍頭や長い音がコードトーンから外れたら近くの構成音へ
+                // 準備のコード (新しいキーの V など) の上でコードトーンから外れたら近くの構成音へ (浮いた音を残さない)
                 let t = n.start;
                 let ct = |s: i32, a: i32| {
                     h.chord(t).mask >> (p.scale.semis(s) + a).rem_euclid(12) & 1 == 1
                 };
                 if !ct(n.step, n.acc)
-                    && (t % 4 == 0 || n.len >= 2)
                     && let Some(s) = [-1, 1, -2, 2]
                         .map(|d| n.step + d)
                         .into_iter()

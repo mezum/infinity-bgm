@@ -663,3 +663,175 @@ pub(crate) fn signature(s: &Score) -> Vec<(i32, i32)> {
         })
         .collect()
 }
+
+/// メロディの非和声音の分類 (音の数)。発音時点のコードで判定し、前後の音とは休符 (8 分を超える隙間) を
+/// 挟まないときだけ繋がっているとみなす
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Nct {
+    /// コードトーン
+    pub chord_tone: usize,
+    /// 経過音: 前後と同じ向きの順次 (1〜2 半音) で繋がり、弱拍・1 拍以下で、次の音がコードトーン
+    pub passing: usize,
+    /// 強拍か 1 拍を超える経過音 (順次では繋がっているが目立つ)
+    pub accented_passing: usize,
+    /// 刺繍音: 順次で離れて同じ音へ戻る
+    pub neighbor: usize,
+    /// 倚音: 跳躍 (かフレーズの頭) で入り、順次でコードトーンへ解決する
+    pub appoggiatura: usize,
+    /// 掛留: 前の音 (前のコードのコードトーン) と同じ高さのまま次のコードに入り、順次で解決する
+    pub suspension: usize,
+    /// 先取音: 短い弱拍の音で、次のコードトーンと同じ高さ
+    pub anticipation: usize,
+    /// 逸音: 順次で入り、反対向きの跳躍でコードトーンへ離れる
+    pub escape: usize,
+    /// 説明できない非和声音 (跳躍で入って跳躍で出る、解決しない、フレーズの終わりの非和声音など)
+    pub floating: usize,
+    /// コードトーンとして鳴り始め、1 拍以上伸びたまま次のコードの構成音と半音でぶつかる音
+    pub held_clash: usize,
+    /// 同じ向きの 5 半音以上の跳躍が 2 回続いた箇所
+    pub leap_chain: usize,
+}
+
+impl Nct {
+    pub fn total(&self) -> usize {
+        self.chord_tone
+            + self.passing
+            + self.accented_passing
+            + self.neighbor
+            + self.appoggiatura
+            + self.suspension
+            + self.anticipation
+            + self.escape
+            + self.floating
+    }
+    pub fn add(&mut self, o: &Nct) {
+        self.chord_tone += o.chord_tone;
+        self.passing += o.passing;
+        self.accented_passing += o.accented_passing;
+        self.neighbor += o.neighbor;
+        self.appoggiatura += o.appoggiatura;
+        self.suspension += o.suspension;
+        self.anticipation += o.anticipation;
+        self.escape += o.escape;
+        self.floating += o.floating;
+        self.held_clash += o.held_clash;
+        self.leap_chain += o.leap_chain;
+    }
+}
+
+/// 非和声音の種類 (分類の結果)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NctKind {
+    ChordTone,
+    Passing,
+    AccentedPassing,
+    Neighbor,
+    Appoggiatura,
+    Suspension,
+    Anticipation,
+    Escape,
+    Floating,
+}
+
+fn is_ct(e: &Ev) -> bool {
+    e.mask >> e.midi.rem_euclid(12) & 1 == 1
+}
+
+/// 1 本のメロディ (時刻順) の i 番目の音を分類する
+pub(crate) fn classify(ev: &[Ev], i: usize) -> NctKind {
+    let e = &ev[i];
+    if is_ct(e) {
+        return NctKind::ChordTone;
+    }
+    let joined = |a: &Ev, b: &Ev| b.beat - (a.beat + a.dur) <= 0.5 + 1e-9;
+    let p = i.checked_sub(1).map(|k| &ev[k]).filter(|p| joined(p, e));
+    let n = ev.get(i + 1).filter(|n| joined(e, n));
+    let step = |a: i32, b: i32| (1..=2).contains(&(a - b).abs());
+    let in_bar = e.beat.rem_euclid(4.0);
+    let strong = (in_bar - in_bar.round()).abs() < 1e-6 && (in_bar.round() as i32) % 2 == 0;
+    match (p, n) {
+        (Some(p), Some(n)) if step(p.midi, e.midi) && step(e.midi, n.midi) => {
+            if (e.midi - p.midi).signum() == (n.midi - e.midi).signum() {
+                if !is_ct(n) && !(i + 2 < ev.len() && is_ct(&ev[i + 2])) {
+                    NctKind::Floating
+                } else if strong || e.dur > 1.0 {
+                    NctKind::AccentedPassing
+                } else {
+                    NctKind::Passing
+                }
+            } else if p.midi == n.midi || is_ct(n) {
+                NctKind::Neighbor
+            } else {
+                NctKind::Floating
+            }
+        }
+        (Some(p), Some(n)) if p.midi == e.midi && step(e.midi, n.midi) && is_ct(n) => {
+            NctKind::Suspension
+        }
+        (_, Some(n)) if n.midi == e.midi && is_ct(n) && e.dur <= 0.5 && !strong => {
+            NctKind::Anticipation
+        }
+        (Some(p), Some(n)) if step(p.midi, e.midi) && is_ct(n) && !step(e.midi, n.midi) => {
+            if (e.midi - p.midi).signum() != (n.midi - e.midi).signum() {
+                NctKind::Escape
+            } else {
+                NctKind::Floating
+            }
+        }
+        (_, Some(n)) if step(e.midi, n.midi) && is_ct(n) => NctKind::Appoggiatura,
+        _ => NctKind::Floating,
+    }
+}
+
+/// メロディのトラック (lead / vox / keys) の非和声音を分類して数える
+pub fn nct(s: &Score) -> Nct {
+    let mut r = Nct::default();
+    let cx = Ctx::new(s);
+    for &name in MELODY_TRACKS {
+        let ev = expand(s, name);
+        for i in 0..ev.len() {
+            match classify(&ev, i) {
+                NctKind::ChordTone => r.chord_tone += 1,
+                NctKind::Passing => r.passing += 1,
+                NctKind::AccentedPassing => r.accented_passing += 1,
+                NctKind::Neighbor => r.neighbor += 1,
+                NctKind::Appoggiatura => r.appoggiatura += 1,
+                NctKind::Suspension => r.suspension += 1,
+                NctKind::Anticipation => r.anticipation += 1,
+                NctKind::Escape => r.escape += 1,
+                NctKind::Floating => r.floating += 1,
+            }
+            let e = &ev[i];
+            // 伸ばしている間に変わったコードとの半音の衝突
+            if is_ct(e) && e.dur >= 1.0 {
+                let mut t = e.beat + 0.25;
+                while t < e.beat + e.dur - 1e-9 {
+                    if let Some(c) = cx.chord(t) {
+                        let (root, scale) = cx.key(t);
+                        let croot = root + scale.semis(c.root_step) + c.acc;
+                        let mask = c.tones[..c.len]
+                            .iter()
+                            .fold(0u16, |m, &x| m | 1 << (croot + x).rem_euclid(12));
+                        let pc = e.midi.rem_euclid(12);
+                        if mask >> pc & 1 == 0
+                            && [1, 11].iter().any(|d| mask >> ((pc + d) % 12) & 1 == 1)
+                        {
+                            r.held_clash += 1;
+                            break;
+                        }
+                    }
+                    t += 0.25;
+                }
+            }
+            if i >= 2 {
+                let (a, b) = (ev[i - 1].midi - ev[i - 2].midi, e.midi - ev[i - 1].midi);
+                let joined = e.beat - (ev[i - 1].beat + ev[i - 1].dur) <= 0.5
+                    && ev[i - 1].beat - (ev[i - 2].beat + ev[i - 2].dur) <= 0.5;
+                if joined && a.abs() >= 5 && b.abs() >= 5 && a.signum() == b.signum() {
+                    r.leap_chain += 1;
+                }
+            }
+        }
+    }
+    r
+}
