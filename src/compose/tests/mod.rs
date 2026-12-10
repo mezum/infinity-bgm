@@ -1,0 +1,16 @@
+//! 作曲 (`compose`) のテスト。置き場所の指針は README の「テスト」と docs/metrics.md を参照。
+//!
+//! - 回帰テスト (`cargo test` で毎回走る) は領域ごとのファイルに置く。しきい値を変えるときはそのファイルだけ触る
+//! - `#[ignore]` の計測レポート (`--ignored ... --nocapture` で表を出すもの) は `reports/` の同じ名前のファイルに置く
+//! - 複数の領域で使う補助 (シード、帯域の計測、1 トラックの描画、暗さ・奇抜さの指標) は `common.rs`。
+//!   1 つの領域でしか使わない補助はその領域のファイルに置き、レポートからは `super::super::<領域>::*` で使う
+
+mod common;
+mod harmony;
+mod melody;
+mod mood;
+mod reports;
+mod sound;
+mod stereo;
+mod structure;
+mod title;

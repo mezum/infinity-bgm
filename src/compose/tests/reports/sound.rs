@@ -1,0 +1,858 @@
+//! 音・ミックスのレポート (全曲の描画、帯域バランス、負荷、ポンピング、プリセット、音色、楽器系の音源、ステレオ)
+
+use super::super::common::*;
+use super::super::sound::*;
+use super::super::stereo::*;
+use crate::compose::*;
+use std::collections::BTreeSet;
+
+/// 全ジャンル × 複数シードをレンダリングして音量・長さ・速度を確かめる (重いので release で:
+/// `cargo test --release -- --ignored render_all --nocapture`)
+#[test]
+#[ignore]
+fn render_all() {
+    println!(
+        "| genre | seed | BPM | 長さ | 小節 | peak dBFS | リミッタ前 peak | RMS dBFS | NaN | 描画秒 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    let mut rms_all = vec![];
+    for g in GENRES {
+        for seed in SEEDS {
+            let s = generate(g, seed, &Options::default());
+            let s = Score::from_yaml(&s.to_yaml().unwrap()).unwrap();
+            let t0 = std::time::Instant::now();
+            let r = crate::render(&s).unwrap();
+            let el = t0.elapsed().as_secs_f64();
+            let secs = r.pcm.len() as f64 / 2.0 / 48000.0;
+            let peak = r.pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+            let rms = (r.pcm.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / r.pcm.len() as f64)
+                .sqrt();
+            let nan = r.pcm.iter().filter(|x| !x.is_finite()).count();
+            // マスターを -6 dB にして描画し直したピーク + 6 dB ≒ リミッタ前のピーク
+            let mut quiet = s.clone();
+            quiet.master.volume *= 0.5;
+            let rq = crate::render(&quiet).unwrap();
+            let pre = 20.0 * rq.pcm.iter().fold(0f32, |m, x| m.max(x.abs())).log10() + 6.02;
+            let rms_db = 20.0 * rms.log10();
+            println!(
+                "| {g:?} | {seed} | {} | {}:{:02} | {} | {:.1} | {pre:.1} | {:.1} | {nan} | {el:.2} |",
+                s.tempo[0].bpm,
+                secs as u32 / 60,
+                secs as u32 % 60,
+                s.bars,
+                20.0 * peak.log10(),
+                rms_db
+            );
+            assert_eq!(nan, 0);
+            assert!((120.0..=300.0).contains(&secs));
+            assert!(
+                (-17.0..=-14.0).contains(&rms_db),
+                "{g:?} {seed}: RMS {rms_db:.1}"
+            );
+            assert!(peak <= 0.9);
+            // 1 コアで曲の長さの 1/15 以下 (5 分の曲で 20 秒)
+            assert!(el < secs / 15.0, "{g:?} {seed}: 描画 {el:.1} 秒");
+            rms_all.push(rms_db);
+        }
+    }
+}
+
+/// ミックスの検証表: 全ジャンル × 5 シードの RMS・ピーク・リミッタ前ピーク・帯域バランス・ステレオ・描画時間。
+/// `MIX_SOLO=1` で 1 シード目をトラックごとのソロでも測る (ステレオの確認用、数分掛かる)。
+/// `MIX_SEEDS=1,2` でシードを絞れる。
+/// `cargo test --release -- --ignored mix_report --nocapture --test-threads=1`
+#[test]
+#[ignore]
+fn mix_report() {
+    println!(
+        "| genre | seed | 長さ | RMS | peak | リミッタ前 | <120 | 120–500 | 500–2k | 2k–8k | >8k | 相関 | モノ化 | 描画秒 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let mut solo_rows = vec![];
+    let seeds: Vec<u64> = std::env::var("MIX_SEEDS")
+        .map(|v| v.split(',').map(|x| x.trim().parse().unwrap()).collect())
+        .unwrap_or(SEEDS.to_vec());
+    let solo = std::env::var("MIX_SOLO").is_ok();
+    for g in GENRES {
+        for &seed in &seeds {
+            let s = generate(g, seed, &Options::default());
+            let s = Score::from_yaml(&s.to_yaml().unwrap()).unwrap();
+            let t0 = std::time::Instant::now();
+            let r = crate::render(&s).unwrap();
+            let el = t0.elapsed().as_secs_f64();
+            assert!(r.pcm.iter().all(|x| x.is_finite()), "{g:?} {seed}: NaN");
+            let secs = r.pcm.len() as f64 / 2.0 / 48000.0;
+            let peak = 20.0 * r.pcm.iter().fold(0f32, |m, x| m.max(x.abs())).log10();
+            let mut quiet = s.clone();
+            quiet.master.volume *= 0.5;
+            let rq = crate::render(&quiet).unwrap();
+            let pre = 20.0 * rq.pcm.iter().fold(0f32, |m, x| m.max(x.abs())).log10() + 6.02;
+            let m = measure(&r.pcm);
+            println!(
+                "| {g:?} | {seed} | {}:{:02} | {:.1} | {peak:.1} | {pre:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.2} | {:.1} | {el:.2} |",
+                secs as u32 / 60,
+                secs as u32 % 60,
+                m.rms_db,
+                m.bands[0],
+                m.bands[1],
+                m.bands[2],
+                m.bands[3],
+                m.bands[4],
+                m.corr,
+                m.mono_db,
+            );
+            if !solo || seed != seeds[0] {
+                continue;
+            }
+            // トラックごとのソロ (他のトラックは volume 0。サイドチェインの検出は volume の前なので効いたまま)
+            let solo_of = |s: &Score, i: usize| {
+                let mut solo = s.clone();
+                for (j, t) in solo.tracks.iter_mut().enumerate() {
+                    if j != i {
+                        t.volume = 0.0;
+                        t.clips.retain(|c| c.param.as_deref() != Some("volume"));
+                    }
+                }
+                crate::render(&solo).unwrap().pcm
+            };
+            let mut kick = vec![];
+            for i in 0..s.tracks.len() {
+                let pcm = solo_of(&s, i);
+                let m = measure(&pcm);
+                match s.tracks[i].name.as_str() {
+                    "kick" => kick = pcm,
+                    // キックが鳴っている間 (5 ms 単位でキックのエネルギーが最大の 1/10 以上) にベースが持つエネルギーの割合。
+                    // サイドチェインを外した場合と比べる
+                    "bass" if !kick.is_empty() => {
+                        let mut dry = s.clone();
+                        dry.tracks[i].fx.retain(|f| f.name() != "comp");
+                        let frames = |x: &[f32]| -> Vec<f64> {
+                            x.chunks(480)
+                                .map(|c| c.iter().map(|v| (*v as f64).powi(2)).sum())
+                                .collect()
+                        };
+                        let k = frames(&kick);
+                        let kmax = k.iter().cloned().fold(0.0, f64::max);
+                        let share = |b: &[f32]| {
+                            let b = frames(b);
+                            let on: f64 = b
+                                .iter()
+                                .zip(&k)
+                                .filter(|(_, k)| **k > kmax * 0.1)
+                                .map(|x| x.0)
+                                .sum();
+                            on / b.iter().sum::<f64>()
+                        };
+                        println!(
+                            "{g:?}: キックが鳴っている間のベースのエネルギー割合 {:.2} (サイドチェイン無しなら {:.2})",
+                            share(&pcm),
+                            share(&solo_of(&dry, i))
+                        );
+                    }
+                    _ => {}
+                }
+                solo_rows.push(format!(
+                    "| {g:?} | {} | {:.1} | {:.2} | {:.1} |",
+                    s.tracks[i].name, m.rms_db, m.corr, m.mono_db
+                ));
+            }
+        }
+    }
+    println!("\n| genre | track | RMS | 相関 | モノ化 |\n|---|---|---|---|---|");
+    for r in solo_rows {
+        println!("{r}");
+    }
+}
+
+/// トラックごとの負荷の内訳 (fx を外したとき・ノートを外したときに減る描画時間)。
+/// `cargo test --release -- --ignored track_cost --nocapture --test-threads=1`
+#[test]
+#[ignore]
+fn track_cost() {
+    let time = |s: &Score| {
+        let t0 = std::time::Instant::now();
+        crate::render(s).unwrap();
+        t0.elapsed().as_secs_f64()
+    };
+    for g in [Genre::Trance, Genre::Edm, Genre::Eurobeat] {
+        let s = generate(g, 2, &Options::default());
+        let base = time(&s);
+        println!("{g:?}: 全体 {base:.2} 秒");
+        for i in 0..s.tracks.len() {
+            let mut nofx = s.clone();
+            nofx.tracks[i].fx.clear();
+            nofx.tracks[i]
+                .clips
+                .retain(|c| !c.param.as_deref().is_some_and(|p| p.starts_with("fx.")));
+            let mut nonotes = s.clone();
+            nonotes.tracks[i].clips.retain(|c| c.param.is_some());
+            println!(
+                "  {:8} fx {:.2} 秒 / 音源 {:.2} 秒",
+                s.tracks[i].name,
+                base - time(&nofx),
+                base - time(&nonotes)
+            );
+        }
+    }
+}
+
+/// サイドチェインのポンピングの計測: ドロップ (サビ) のキックの頭から 1 拍を 8 分割し、
+/// 対象トラックの低域 (<120 Hz、ベース以外は全帯域) のエネルギーを、キックのサイドチェイン
+/// (`comp` の `source: kick` と `duck`) を外した場合と比べる (dB、負 = 下がっている)。
+/// 「重なり」はサイドチェインを外した場合のエネルギーのうち、キックの頭から 1/8 拍に入る割合
+/// (裏拍のベースは小さい)。キックとベース等だけを描画するので速い。
+/// `cargo test --release -- --ignored pump_report --nocapture`
+#[test]
+#[ignore]
+fn pump_report() {
+    use crate::fx::FxSpec;
+    let seeds: Vec<u64> = std::env::var("PUMP_SEEDS")
+        .map(|v| v.split(',').map(|x| x.trim().parse().unwrap()).collect())
+        .unwrap_or(SEEDS.to_vec());
+    println!("| genre | seed | track | 重なり | 0 | 1/8 | 2/8 | 3/8 | 4/8 | 5/8 | 6/8 | 7/8 拍 |");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        if g == Genre::Chiptune {
+            continue;
+        }
+        for &seed in &seeds {
+            let s = generate(g, seed, &Options::default());
+            let bpm = s.tempo[0].bpm;
+            let fpb = 48_000.0 * 60.0 / bpm; // 1 拍のフレーム数
+            let drops: Vec<(f64, f64)> = s
+                .sections
+                .iter()
+                .filter(|x| x.kind == SectionKind::Drop)
+                .map(|x| ((x.at - 1) as f64 * 4.0, (x.at - 1 + x.bars) as f64 * 4.0))
+                .collect();
+            let kicks: Vec<f64> = stats::expand(&s, "kick")
+                .iter()
+                .map(|e| e.beat)
+                .filter(|b| drops.iter().any(|d| *b >= d.0 && *b + 1.0 <= d.1))
+                .collect();
+            let targets: Vec<String> = s
+                .tracks
+                .iter()
+                .filter(|t| {
+                    t.fx.iter().any(|f| {
+                        matches!(f, FxSpec::Comp(c) if c.source.starts_with("kick"))
+                            || matches!(f, FxSpec::Duck(_))
+                    }) && matches!(t.name.as_str(), "bass" | "sub" | "pad" | "pad2" | "chords")
+                })
+                .map(|t| t.name.clone())
+                .collect();
+            for name in targets {
+                // キック (と検出元のゴーストキック) と対象だけを残す
+                let only = |dry: bool| {
+                    let mut x = s.clone();
+                    x.tracks
+                        .retain(|t| t.name.starts_with("kick") || t.name == name);
+                    for t in x.tracks.iter_mut() {
+                        if t.name.starts_with("kick") {
+                            t.volume = 0.0;
+                        } else if dry {
+                            t.fx.retain(|f| {
+                                !matches!(f, FxSpec::Comp(c) if c.source.starts_with("kick"))
+                                    && !matches!(f, FxSpec::Duck(_))
+                            });
+                        }
+                    }
+                    let pcm = crate::render(&x).unwrap().pcm;
+                    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+                    if name == "bass" || name == "sub" {
+                        lowpass(&mono, 120.0)
+                    } else {
+                        mono
+                    }
+                };
+                let (wet, dry) = (only(false), only(true));
+                let mut ew = [0f64; 8];
+                let mut ed = [0f64; 8];
+                for &k in &kicks {
+                    let f0 = k * fpb;
+                    for (bin, (w, d)) in ew.iter_mut().zip(ed.iter_mut()).enumerate() {
+                        let a = (f0 + bin as f64 * fpb / 8.0) as usize;
+                        let b = ((f0 + (bin + 1) as f64 * fpb / 8.0) as usize).min(wet.len());
+                        for i in a..b {
+                            *w += (wet[i] as f64).powi(2);
+                            *d += (dry[i] as f64).powi(2);
+                        }
+                    }
+                }
+                let total: f64 = ed.iter().sum();
+                if total < 1e-6 {
+                    continue; // ドロップで鳴らないトラック
+                }
+                let row: Vec<String> = ew
+                    .iter()
+                    .zip(&ed)
+                    .map(|(w, d)| format!("{:.1}", 10.0 * (w.max(1e-12) / d.max(1e-12)).log10()))
+                    .collect();
+                println!(
+                    "| {g:?} | {seed} | {name} | {:.2} | {} |",
+                    ed[0] / total.max(1e-12),
+                    row.join(" | ")
+                );
+            }
+        }
+    }
+}
+
+/// パッド系プリセットの音量 (RMS) と描画負荷を、同じ和音 (3 和音 × 4 小節) で pad と比べる。
+/// 音量は pad との差が ±3 dB 以内、負荷は pad の 2 倍以内であること。
+/// `cargo test --release -- --ignored preset_report --nocapture`
+#[test]
+#[ignore]
+fn preset_report() {
+    let presets = [
+        "pad",
+        "warm_pad",
+        "string_pad",
+        "choir_pad",
+        "glass_pad",
+        "sweep_pad",
+        "dark_pad",
+        "pwm_pad",
+        "air_pad",
+    ];
+    let measure = |preset: &str| {
+        let y = format!(
+            r#"
+title: t
+genre: trance
+bars: 8
+tempo: [{{at: 1, bpm: 145}}]
+key: [{{at: 1, root: A3, scale: minor}}]
+clips:
+  c: {{ notes: "[1 3 5]:1 | [6, 1 3]:1 | [4 6 8]:1 | [5 7 9]:1" }}
+tracks:
+  - name: p
+    inst: {{ type: synth, preset: {preset} }}
+    clips: [{{clip: c, at: 1, loop: 2}}]
+"#
+        );
+        let s = Score::from_yaml(&y).unwrap();
+        let t0 = std::time::Instant::now();
+        let mut el = 0.0;
+        let mut pcm = vec![];
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            pcm = crate::render(&s).unwrap().pcm;
+            el += t.elapsed().as_secs_f64() / 3.0;
+        }
+        let _ = t0;
+        let rms = (pcm.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / pcm.len() as f64).sqrt();
+        (20.0 * rms.log10(), el)
+    };
+    let (base_rms, base_t) = measure("pad");
+    println!("| preset | RMS dBFS | pad との差 | 描画秒 (13 秒分) | pad 比 |");
+    println!("|---|---|---|---|---|");
+    let mut bad = vec![];
+    for p in presets {
+        let (rms, t) = measure(p);
+        println!(
+            "| {p} | {rms:.1} | {:+.1} | {t:.3} | {:.2} |",
+            rms - base_rms,
+            t / base_t
+        );
+        if (rms - base_rms).abs() > 3.0 || t > base_t * 2.0 {
+            bad.push(p);
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// 音色の特徴量 (同じパートを決まったフレーズでソロ描画したもの)
+#[derive(Clone, Copy, Default)]
+struct Timbre {
+    /// <120 / 120–500 / 500–2k / 2k–8k / >8k Hz のエネルギー比 (dB、全体比)
+    bands: [f64; 5],
+    /// スペクトル重心の近似 (帯域の中心周波数の log2 をエネルギーで重み付けした平均)
+    centroid: f64,
+    /// 最初の発音のピークから -20 dB に落ちるまでの秒数
+    t20: f64,
+}
+
+/// 生成した曲のトラック (音源とチェーン) を、決まったフレーズでソロ描画して特徴量を測る。
+/// サイドチェイン (他トラックを参照する comp / duck) は外す
+fn timbre_of(s: &Score, track: &str) -> Option<Timbre> {
+    let &(_, text, follow, octave) = TIMBRE_PARTS.iter().find(|p| p.0 == track)?;
+    let mut t = s.tracks.iter().find(|t| t.name == track)?.clone();
+    t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+    t.volume = 0.3;
+    t.pan = 0.0;
+    t.clips = vec![Placement {
+        clip: "c".into(),
+        at: Pos::START,
+        loops: 1,
+        transpose: 0,
+        octave,
+        follow,
+        param: None,
+    }];
+    let mut x = s.clone();
+    x.bars = 3;
+    x.tempo = vec![TempoChange {
+        at: Pos::START,
+        bpm: 145.0,
+    }];
+    x.key.truncate(1);
+    x.chords = vec![ChordProg {
+        at: 1,
+        prog: ChordBars::parse("1 | 6 | 1").unwrap(),
+    }];
+    x.sections.clear();
+    x.clips = BTreeMap::from([(
+        "c".to_string(),
+        Clip {
+            pickup: 0.0,
+            notes: Some(NoteSeq::parse(text).unwrap()),
+            env: None,
+            curve: Curve::Lin,
+        },
+    )]);
+    x.tracks = vec![t];
+    x.master.fx.clear();
+    x.master.clips.clear();
+    x.master.volume = 1.0;
+    let pcm = crate::render(&x).unwrap().pcm;
+    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+    let m = measure(&pcm);
+    let centers = [60.0f64, 250.0, 1000.0, 4000.0, 12000.0];
+    let w: Vec<f64> = m.bands.iter().map(|d| 10f64.powf(d / 10.0)).collect();
+    let centroid = w
+        .iter()
+        .zip(centers)
+        .map(|(w, c)| w * c.log2())
+        .sum::<f64>()
+        / w.iter().sum::<f64>().max(1e-12);
+    // 10 ms ごとの平均パワーで、最初の 1 拍のピークから -20 dB まで
+    let fr: Vec<f64> = mono
+        .chunks(480)
+        .map(|c| c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / c.len() as f64)
+        .collect();
+    let beat = (60.0 / 145.0 / 0.01) as usize;
+    let (pi, pk) = fr[..beat.min(fr.len())]
+        .iter()
+        .enumerate()
+        .fold((0, 0.0), |a, (i, v)| if *v > a.1 { (i, *v) } else { a });
+    let end = fr[pi..]
+        .iter()
+        .position(|v| *v < pk * 0.01)
+        .unwrap_or(fr.len() - pi);
+    Some(Timbre {
+        bands: m.bands,
+        centroid,
+        t20: end as f64 * 0.01,
+    })
+}
+
+/// 2 つの音色の距離: 帯域バランスの差 (dB の RMS / 6) + 重心の差 (オクターブ) + 減衰の長さの比 (log2 の絶対値)
+fn timbre_dist(a: &Timbre, b: &Timbre) -> f64 {
+    let bd = (a
+        .bands
+        .iter()
+        .zip(&b.bands)
+        .map(|(x, y)| (x - y).powi(2))
+        .sum::<f64>()
+        / 5.0)
+        .sqrt();
+    bd / 6.0 + (a.centroid - b.centroid).abs() + (a.t20.max(0.01) / b.t20.max(0.01)).log2().abs()
+}
+
+/// ジャンル間の音色の使い回しと似ている度合い。パートごとに、(1) 全く同じ音源 (プリセット・パラメータ) を
+/// 共有するジャンルの組の数 (10 組中) と、(2) ジャンルごとの平均特徴量のジャンル間の距離 (平均と最小) を出す。
+/// チップチューンはベース = tri、コード = pulse2 で比べる。
+/// `cargo test --release -- --ignored timbre_report --nocapture`
+#[test]
+#[ignore]
+fn timbre_report() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..103).collect();
+    let songs: Vec<Vec<Score>> = GENRES
+        .iter()
+        .map(|&g| {
+            seeds
+                .iter()
+                .map(|&s| generate(g, s, &Options::default()))
+                .collect()
+        })
+        .collect();
+    println!("| part | 同一音源を共有する組 (/10) | 距離 平均 | 距離 最小 (組) |");
+    println!("|---|---|---|---|");
+    let (mut tot_shared, mut tot_mean) = (0, 0.0);
+    for &(part, ..) in TIMBRE_PARTS {
+        let mut insts: Vec<BTreeSet<String>> = vec![];
+        let mut feats: Vec<Option<Timbre>> = vec![];
+        for (gi, &g) in GENRES.iter().enumerate() {
+            let name = match (g, part) {
+                (Genre::Chiptune, "bass") => "tri",
+                (Genre::Chiptune, "chords") => "pulse2",
+                _ => part,
+            };
+            let mut set = BTreeSet::new();
+            let mut acc = Timbre::default();
+            let mut n = 0.0;
+            for s in &songs[gi] {
+                let Some(t) = s.tracks.iter().find(|t| t.name == name) else {
+                    continue;
+                };
+                set.insert(format!("{:?}", t.inst));
+                let mut s2 = s.clone();
+                for t in s2.tracks.iter_mut().filter(|t| t.name == name) {
+                    t.name = part.into();
+                }
+                if let Some(f) = timbre_of(&s2, part) {
+                    for i in 0..5 {
+                        acc.bands[i] += f.bands[i];
+                    }
+                    acc.centroid += f.centroid;
+                    acc.t20 += f.t20;
+                    n += 1.0;
+                }
+            }
+            insts.push(set);
+            feats.push((n > 0.0).then(|| Timbre {
+                bands: acc.bands.map(|b| b / n),
+                centroid: acc.centroid / n,
+                t20: acc.t20 / n,
+            }));
+        }
+        let mut shared = 0;
+        let mut ds = vec![];
+        for i in 0..GENRES.len() {
+            for j in i + 1..GENRES.len() {
+                shared += (!insts[i].is_disjoint(&insts[j])) as usize;
+                if let (Some(a), Some(b)) = (&feats[i], &feats[j]) {
+                    ds.push((
+                        timbre_dist(a, b),
+                        format!("{:?}-{:?}", GENRES[i], GENRES[j]),
+                    ));
+                }
+            }
+        }
+        let mean = ds.iter().map(|d| d.0).sum::<f64>() / ds.len().max(1) as f64;
+        let min = ds
+            .iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .cloned()
+            .unwrap_or_default();
+        println!(
+            "| {part} | {shared} | {mean:.2} | {:.2} ({}) |",
+            min.0, min.1
+        );
+        tot_shared += shared;
+        tot_mean += mean;
+    }
+    println!(
+        "| 合計 / 平均 | {tot_shared} | {:.2} | |",
+        tot_mean / TIMBRE_PARTS.len() as f64
+    );
+}
+
+/// `cargo test --release -- --ignored euro_report --nocapture`
+#[test]
+#[ignore]
+fn euro_report() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    let r = euro_shape(&seeds);
+    let pct = |m: &BTreeMap<String, f64>| {
+        let mut v: Vec<_> = m.iter().collect();
+        v.sort_by(|a, b| b.1.total_cmp(a.1));
+        v.iter()
+            .map(|(k, x)| format!("{k} {:.0}%", *x * 100.0))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    println!(
+        "ハットの基本形 (サビ・リフの拍): {:.0}%",
+        r.hat_basic * 100.0
+    );
+    println!("ベース: {}", pct(&r.bass));
+    println!("リフの音価: {}", pct(&r.riff_len));
+    println!("サビの 16 分: {:.0}%", r.sabi16 * 100.0);
+    println!("リード: {:?}", r.lead);
+}
+
+/// 楽器系の音源の使い方: 25 曲 × ジャンルの使用数と、同じ役割の既存の音との音量差。
+/// (トラック or 差し替えたトラック = プリセット, 比べる役割)。曲の中でそのトラックだけを鳴らし、ノートのある小節の RMS を比べる
+const INSTRUMENT_USES: [(&str, &str); 14] = [
+    ("ep", "chords"),
+    ("pno", "chords"),
+    ("gtr", "chords"),
+    ("gtr2", "chords"),
+    ("pizz", "arp"),
+    ("gtr_lead", "lead"),
+    ("chime_up", "crash"),
+    ("chime_down", "crash"),
+    ("chords=GrandPiano", "chords"),
+    ("keys=SoftPiano", "keys"),
+    ("keys=GrandPiano", "keys"),
+    ("vox=StringLegato", "vox"),
+    ("str=StringTrem", "pad"),
+    ("str=StringStac", "chords"),
+];
+
+/// 曲の中でトラック `track` だけを鳴らし (他トラックを参照するサイドチェインは外す)、ノートを置いた小節での RMS
+fn active_rms(s: &Score, track: &str) -> Option<f64> {
+    let mut x = s.clone();
+    x.tracks.retain(|t| t.name == track);
+    let t = x.tracks.first_mut()?;
+    t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+    let mut bars = BTreeSet::new();
+    for pl in t.clips.iter().filter(|p| p.param.is_none()) {
+        // 小節頭に向けて鳴らす clip (pickup) は前の小節から
+        let c = &x.clips[&pl.clip];
+        let pk = (c.pickup / 4.0).ceil() as u32;
+        let n = ((pl.loops as f64 * c.body_len() + c.pickup) / 4.0).ceil() as u32;
+        let a = pl.at.bar.saturating_sub(pk).max(1);
+        bars.extend(a..a + n.max(1));
+    }
+    x.master.fx.clear();
+    x.master.clips.clear();
+    x.master.volume = 1.0;
+    let r = crate::render(&x).ok()?;
+    let fr = &r.meta.bars;
+    let mut acc = (0.0, 0usize);
+    for &b in bars.iter().filter(|&&b| (b as usize) < fr.len()) {
+        let (a, e) = (fr[b as usize - 1] as usize * 2, fr[b as usize] as usize * 2);
+        acc.0 += r.pcm[a..e.min(r.pcm.len())]
+            .iter()
+            .map(|v| (*v as f64).powi(2))
+            .sum::<f64>();
+        acc.1 += e - a;
+    }
+    (acc.1 > 0).then(|| 10.0 * (acc.0 / acc.1 as f64).max(1e-20).log10())
+}
+
+fn preset_of(s: &Score, track: &str) -> Option<String> {
+    match &s.tracks.iter().find(|t| t.name == track)?.inst {
+        crate::score::Instrument::Synth(p) => p.preset.map(|p| format!("{p:?}")),
+        _ => None,
+    }
+}
+
+/// 楽器系の音源の使用数 (25 曲 × ジャンル) と音量: 使うジャンルでは 25 曲中 1 曲以上、チップチューンは 0。
+/// 音量は同じ役割の既存の音 (同じ曲の役割のトラック、差し替えは差し替えていない曲の同じトラック) と平均で ±6 dB 以内。
+/// 曲全体を描画するので重い (約 3 分)。`cargo test --release -- --ignored instrument_usage_and_levels --nocapture`
+#[test]
+#[ignore]
+fn instrument_usage_and_levels() {
+    let mut bad = vec![];
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    println!("| ジャンル | 音源 | 使用 (/25) | RMS (dB) | 比べる既存 (dB) |");
+    println!("|---|---|---|---|---|");
+    // 新しいトラックの音源 (プリセット・全パラメータ) をジャンル間で共有しない
+    let mut insts: BTreeMap<String, Vec<(Genre, String)>> = BTreeMap::new();
+    for g in GENRES {
+        let songs: Vec<Score> = seeds
+            .iter()
+            .map(|&s| generate(g, s, &Options::default()))
+            .collect();
+        for s in &songs {
+            for t in &s.tracks {
+                let inst = format!("{:?}", t.inst);
+                let new = ["GrandPiano", "SoftPiano", "StringLegato", "Rhodes"];
+                if INSTRUMENT_USES.iter().any(|u| u.0 == t.name)
+                    || new.iter().any(|n| inst.contains(n))
+                {
+                    insts.entry(inst).or_default().push((g, t.name.clone()));
+                }
+            }
+        }
+        for (key, role) in INSTRUMENT_USES {
+            let (track, want) = key
+                .split_once('=')
+                .map_or((key, None), |(t, p)| (t, Some(p)));
+            let uses = |s: &Score| match want {
+                Some(p) => preset_of(s, track).as_deref() == Some(p),
+                None => s.tracks.iter().any(|t| t.name == track),
+            };
+            let used: Vec<&Score> = songs.iter().filter(|s| uses(s)).collect();
+            if used.is_empty() {
+                continue;
+            }
+            if g == Genre::Chiptune {
+                bad.push(format!("{g:?}: {key} を使った"));
+            }
+            let avg = |v: Vec<f64>| v.iter().sum::<f64>() / v.len().max(1) as f64;
+            let r = avg(used.iter().filter_map(|s| active_rms(s, track)).collect());
+            // 比べる既存: 新しいトラックは同じ曲の役割のトラック、差し替えは差し替えていない曲の同じトラック
+            let refs: Vec<f64> = if matches!(track, "chords" | "keys" | "vox") {
+                let new = ["GrandPiano", "SoftPiano", "StringLegato"];
+                songs
+                    .iter()
+                    .filter(|s| preset_of(s, track).is_none_or(|p| !new.contains(&p.as_str())))
+                    .filter_map(|s| active_rms(s, role))
+                    .collect()
+            } else {
+                used.iter().filter_map(|s| active_rms(s, role)).collect()
+            };
+            let rr = avg(refs.clone());
+            println!(
+                "| {g:?} | {key} | {} | {r:.1} | {role} {rr:.1} |",
+                used.len()
+            );
+            if !refs.is_empty() && (r - rr).abs() > 6.0 {
+                bad.push(format!("{g:?} {key}: {r:.1} dB ({role} {rr:.1} dB)"));
+            }
+        }
+    }
+    for (inst, v) in &insts {
+        if v.iter().any(|x| x.0 != v[0].0) {
+            bad.push(format!("ジャンル間で共有: {v:?} {inst}"));
+        }
+    }
+    println!(
+        "新しい音源 {} 種、ジャンル間の共有 0 であること",
+        insts.len()
+    );
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 楽器系のプリセットの特徴量 (同じフレーズを単体で描画): RMS・帯域・スペクトル重心の近似 (Hz)・最初の音が -20 dB に
+/// 落ちるまでの時間・描画時間 (比べる既存の音との比)。`cargo test --release -- --ignored instrument_report --nocapture`
+#[test]
+#[ignore]
+fn instrument_report() {
+    let feats = |pcm: &[f32]| {
+        let m = measure(pcm);
+        let centers = [60.0f64, 250.0, 1000.0, 4000.0, 12000.0];
+        let w: Vec<f64> = m.bands.iter().map(|d| 10f64.powf(d / 10.0)).collect();
+        let c = w
+            .iter()
+            .zip(centers)
+            .map(|(w, c)| w * c.log2())
+            .sum::<f64>()
+            / w.iter().sum::<f64>().max(1e-12);
+        let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+        let fr: Vec<f64> = mono
+            .chunks(480)
+            .map(|c| c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / c.len() as f64)
+            .collect();
+        let (pi, pk) = fr[..40]
+            .iter()
+            .enumerate()
+            .fold((0, 0.0), |a, (i, v)| if *v > a.1 { (i, *v) } else { a });
+        let t20 = fr[pi..]
+            .iter()
+            .position(|v| *v < pk * 0.01)
+            .unwrap_or(fr.len() - pi);
+        (m, 2f64.powf(c), t20 as f64 * 0.01)
+    };
+    let time = |s: &Score| {
+        let t = std::time::Instant::now();
+        for _ in 0..5 {
+            crate::render(s).unwrap();
+        }
+        t.elapsed().as_secs_f64()
+    };
+    println!(
+        "| preset | RMS | 帯域 <120/500/2k/8k/> (dB) | 重心 Hz | -20 dB (秒) | 描画 (比べる音との比) |"
+    );
+    println!("|---|---|---|---|---|---|");
+    // 1 音 (C4 の 4 分) の減衰と、フレーズの重心
+    for (p, base) in INSTRUMENT_PRESETS {
+        let inst = format!("{{type: synth, preset: {p}}}");
+        let s = one_score(&inst, INST_PHRASE, 3);
+        let x = crate::render(&s).unwrap().pcm;
+        let (m, c, _) = feats(&x);
+        let one = crate::render(&one_score(&inst, "1:1 | .:1", 3))
+            .unwrap()
+            .pcm;
+        let (_, _, t20) = feats(&one);
+        let sb = one_score(&format!("{{type: synth, preset: {base}}}"), INST_PHRASE, 3);
+        let ratio = time(&s) / time(&sb);
+        println!(
+            "| {p} | {:.1} | {:.0} / {:.0} / {:.0} / {:.0} / {:.0} | {c:.0} | {t20:.2} | {ratio:.2} ({base}) |",
+            m.rms_db, m.bands[0], m.bands[1], m.bands[2], m.bands[3], m.bands[4]
+        );
+    }
+    // 音域で変わる減衰 (keytrack → decay): グランドピアノの C2 / C4 / C6
+    for p in ["grand_piano", "rhodes", "gtr_power"] {
+        let v: Vec<String> = ["1,,", "1", "1''"]
+            .iter()
+            .map(|n| {
+                let x = crate::render(&one_score(
+                    &format!("{{type: synth, preset: {p}}}"),
+                    &format!("{n}:1~ {n}:1~ {n}:1~ {n}:1"),
+                    5,
+                ))
+                .unwrap()
+                .pcm;
+                format!("{:.2}", feats(&x).2)
+            })
+            .collect();
+        println!(
+            "{p}: 押さえたままで -20 dB まで (A1 / A3 / A5) {}",
+            v.join(" / ")
+        );
+    }
+}
+
+/// トラックのパンの一覧 (固定のパン・notepan・width・autopan / tremolo の位相・ピンポンのディレイ)
+fn pan_layout(s: &Score) -> String {
+    use crate::fx::FxSpec;
+    let mut v = vec![];
+    for t in &s.tracks {
+        let mut x = format!("{} {:+.2}", t.name, t.pan);
+        for f in &t.fx {
+            match f {
+                FxSpec::Notepan(n) => x += &format!(" notepan {:?} {:.2}", n.mode, n.depth),
+                FxSpec::Width(w) => x += &format!(" width {:.1}", w.amount),
+                FxSpec::Autopan(a) => x += &format!(" autopan {:.2}", a.depth),
+                FxSpec::Delay(d) if d.pingpong => x += " pingpong",
+                FxSpec::Chorus(_) => x += " chorus",
+                _ => {}
+            }
+        }
+        if let crate::score::Instrument::Synth(p) = &t.inst {
+            if p.unison > 1 {
+                x += &format!(" uni {}×{:.1}", p.unison, p.spread);
+            }
+            if p.mods.iter().any(|m| m.dst == crate::synth::ModDst::Pan) {
+                x += " modpan";
+            }
+        }
+        v.push(x);
+    }
+    v.join(" / ")
+}
+
+/// ステレオの広がりの計測表: 全ジャンル × `STEREO_SEEDS` (既定 1,2,3)。
+/// `cargo test --release -- --ignored stereo_report --nocapture`。`STEREO_LAYOUT=1` でトラックごとのパンも出す
+#[test]
+#[ignore]
+fn stereo_report() {
+    let seeds: Vec<u64> = std::env::var("STEREO_SEEDS")
+        .ok()
+        .map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect())
+        .unwrap_or(vec![1, 2, 3]);
+    println!(
+        "| ジャンル | seed | S/M (dB) | ヴァース系 / ドロップ | 相関 <150 / 150–2k / >2k | L−R (dB) | セクション最大 | モノラル化 (dB) | 1 拍の動き (dB) |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        for &seed in &seeds {
+            let s = generate(g, seed, &Options::default());
+            let r = crate::render(&s).unwrap();
+            let x = stereo_of(&r);
+            println!(
+                "| {g:?} | {seed} | {:.1} | {:.1} / {:.1} | {:.3} / {:.2} / {:.2} | {:+.2} | {:.2} ({}) | {:.2} | {:.2} |",
+                x.sm_db,
+                x.sm_verse,
+                x.sm_drop,
+                x.corr[0],
+                x.corr[1],
+                x.corr[2],
+                x.bal_db,
+                x.bal_sec_db,
+                x.bal_sec,
+                x.mono_db,
+                x.move_db
+            );
+            if std::env::var("STEREO_LAYOUT").is_ok() {
+                println!("  {}", pan_layout(&s));
+            }
+        }
+    }
+}
