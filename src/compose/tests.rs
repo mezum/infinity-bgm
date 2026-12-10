@@ -922,3 +922,62 @@ fn clash_debug() {
             )
     );
 }
+
+/// メロディの最高音と編曲の厚みの対応 (`cargo test --release -- --ignored climax_report --nocapture`)
+#[test]
+#[ignore]
+fn climax_report() {
+    println!(
+        "| ジャンル | 最高音のブロックの厚み比 | 最後のドロップが最高音 | 最後のドロップが最も厚い | ドロップごと (最高音@小節 厚み) |"
+    );
+    println!("|---|---|---|---|---|");
+    for g in GENRES {
+        let (mut ratio, mut hi, mut thick, mut n) = (0.0, 0, 0, 0);
+        let mut ex = String::new();
+        for seed in 1..=10 {
+            let c = climax(&generate(g, seed, &Options::default()));
+            ratio += c.block_ratio();
+            hi += c.last_highest as usize;
+            thick += c.last_thickest as usize;
+            n += 1;
+            if seed == 1 {
+                ex = c
+                    .drops
+                    .iter()
+                    .map(|d| format!("{}@{} {:.1}", d.0, d.1, d.2))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            }
+        }
+        println!(
+            "| {g:?} | {:.2} | {hi}/{n} | {thick}/{n} | {ex} |",
+            ratio / n as f64
+        );
+    }
+}
+
+/// ドロップの山がメロディの最高音に揃う: 最高音の 4 小節ブロックはドロップの平均以上に厚く、
+/// 最後のドロップが最も厚く、(ハウス / トランス / EDM は) 最も高い
+#[test]
+fn climax_alignment() {
+    for g in GENRES {
+        let (mut ratio, mut hi, mut thick) = (0.0, 0, 0);
+        for seed in SEEDS {
+            let c = climax(&generate(g, seed, &Options::default()));
+            ratio += c.block_ratio();
+            hi += c.last_highest as usize;
+            thick += c.last_thickest as usize;
+        }
+        let n = SEEDS.len();
+        assert!(ratio / n as f64 >= 1.0, "{g:?}: {:.2}", ratio / n as f64);
+        assert!(
+            thick * 5 >= n * 4,
+            "{g:?}: 最後のドロップが最も厚い {thick}/{n}"
+        );
+        // ユーロビート (リフ・B メロ) とチップチューン (B') は最後のサビより高い部分があり、
+        // 3 段以内で届かないことがある (lift_last_drop)
+        if !matches!(g, Genre::Eurobeat | Genre::Chiptune) {
+            assert!(hi * 5 >= n * 4, "{g:?}: 最後のドロップが最高音 {hi}/{n}");
+        }
+    }
+}

@@ -454,6 +454,81 @@ pub fn analyze(s: &Score) -> MelodyStats {
     st
 }
 
+/// メロディの最高音と編曲の厚みの対応
+#[derive(Debug, Clone, Default)]
+pub struct Climax {
+    /// ドロップごとの (最高音の MIDI, 最高音の小節 (1 始まり), 鳴っているトラック数の小節平均,
+    /// 最高音を含む 4 小節ブロックのトラック数の平均 / ドロップ全体の平均)
+    pub drops: Vec<(i32, usize, f64, f64)>,
+    /// 最後のドロップの最高音が曲全体のメロディの最高音か
+    pub last_highest: bool,
+    /// 最後のドロップの厚み (トラック数の平均) が他のドロップ以上か
+    pub last_thickest: bool,
+}
+
+impl Climax {
+    /// 最高音のブロックの厚みの比の平均
+    pub fn block_ratio(&self) -> f64 {
+        self.drops.iter().map(|d| d.3).sum::<f64>() / self.drops.len().max(1) as f64
+    }
+}
+
+/// ドロップ (`kind: drop`) ごとにメロディの最高音の位置と、その小節を含む 4 小節ブロックの厚み
+/// (音が鳴っているトラックの数。音量 0 のトラックとメロディ自身は除く) を比べる
+pub fn climax(s: &Score) -> Climax {
+    use crate::score::SectionKind;
+    let cx = Ctx::new(s);
+    let nb = s.bars as usize;
+    let mut layers = vec![0usize; nb];
+    for t in &s.tracks {
+        if t.volume <= 0.0 || MELODY_TRACKS.contains(&t.name.as_str()) {
+            continue;
+        }
+        let mut on = vec![false; nb];
+        for e in expand(s, &t.name) {
+            let a = cx.bar_of(e.beat.max(0.0)).min(nb - 1);
+            let b = cx.bar_of((e.beat + e.dur - 1e-3).max(0.0)).min(nb - 1);
+            for x in &mut on[a..=b] {
+                *x = true;
+            }
+        }
+        for (l, o) in layers.iter_mut().zip(on) {
+            *l += o as usize;
+        }
+    }
+    let mut mel: Vec<Ev> = vec![];
+    for &name in MELODY_TRACKS {
+        mel.extend(expand(s, name));
+    }
+    let top = mel.iter().map(|e| e.midi).max().unwrap_or(0);
+    let mut r = Climax::default();
+    for sec in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
+        let (from, to) = (sec.at as usize - 1, (sec.at + sec.bars) as usize - 1);
+        let Some(peak) = mel
+            .iter()
+            .filter(|e| (from..to).contains(&cx.bar_of(e.beat)))
+            .max_by_key(|e| (e.midi, -(e.beat * 4.0) as i64))
+        else {
+            continue;
+        };
+        let bar = cx.bar_of(peak.beat);
+        let mean = |a: usize, b: usize| layers[a..b].iter().sum::<usize>() as f64 / (b - a) as f64;
+        let blk = from + (bar - from) / 4 * 4;
+        let all = mean(from, to);
+        r.drops.push((
+            peak.midi,
+            bar + 1,
+            all,
+            mean(blk, (blk + 4).min(to)) / all.max(1e-9),
+        ));
+    }
+    if let Some((last, rest)) = r.drops.split_last() {
+        r.last_highest = last.0 >= top;
+        r.last_thickest = rest.iter().all(|d| last.2 >= d.2);
+    }
+    r
+}
+
 /// 和音の衝突の計測結果
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Clashes {

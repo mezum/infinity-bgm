@@ -14,7 +14,7 @@ mod melody;
 mod sound;
 mod stats;
 
-pub use stats::{Clashes, MELODY_TRACKS, MelodyStats, analyze, clashes};
+pub use stats::{Clashes, Climax, MELODY_TRACKS, MelodyStats, analyze, clashes, climax};
 
 use crate::fx::{FilterFx, FxSpec};
 use crate::score::{
@@ -99,12 +99,15 @@ fn plan_for(genre: Genre, seed: u64, opts: &Options) -> Plan {
 /// 1 曲生成する。同じ (genre, seed, opts) からは常に同じ譜面になる。
 pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     let mixed = mixed_seed(genre, seed);
-    let plan = plan_for(genre, seed, opts);
+    let mut plan = plan_for(genre, seed, opts);
     let harm = Harm::new(plan.scale, &plan.chords);
+    // メロディを先に作り、ドロップの最高音の小節に編曲の山 (レイヤー・クラッシュ・フィル) を合わせる
+    let mut mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
+    lift_last_drop(&plan, &harm, &mut mel);
+    plan.peaks = peaks(&plan, &mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
     layer_low(&mut b, &plan);
-    let mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
     b.finish(&plan)
@@ -591,6 +594,8 @@ struct Plan {
     /// メロディ用トラックのオクターブ
     lead_oct: i32,
     kit: Kit,
+    /// ドロップ (開始小節) ごとのメロディの最高音の小節
+    peaks: BTreeMap<u32, u32>,
 }
 
 /// 伴奏パターンの選択 (clip 名)
@@ -765,6 +770,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     Plan {
         genre,
         seed,
+        peaks: BTreeMap::new(),
         title: opts.title.clone().unwrap_or_else(|| title(&mut rng)),
         bpm,
         scale,
@@ -1149,6 +1155,116 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         }
     }
     mel
+}
+
+/// メロディの音の高さ (主音からの半音。転調後は上げ幅を足す)。比較用
+fn mel_pitch(p: &Plan, mt: &MelTrack, n: &Note) -> i32 {
+    let oct = mt
+        .units
+        .iter()
+        .find(|u| (u.0 - BAR..u.0 + u.1).contains(&n.start))
+        .map_or(0, |u| u.3);
+    let up = p.modulation.map_or(0, |(bar, semis)| {
+        if n.start >= (bar as i32 - 1) * BAR {
+            semis
+        } else {
+            0
+        }
+    });
+    p.scale.semis(n.step) + n.acc + 12 * oct + up
+}
+
+/// 最後のドロップの最高音が曲全体の最高音に届いていなければ、最後のドロップの頂点の音を
+/// 曲全体の最高音より上のコードトーンへ上げる (3 段以内で届き、MIDI 96 とセクション内の音域 2 オクターブを越えないときだけ。届かなければそのまま)
+fn lift_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) {
+    let Some(last) = p.secs.iter().rev().find(|s| s.kind() == SectionKind::Drop) else {
+        return;
+    };
+    let range = last.t()..last.t() + last.bars as i32 * BAR;
+    let mut rest = i32::MIN;
+    let mut best: Option<(i32, &'static str, usize)> = None;
+    for (&name, mt) in &mel.tracks {
+        for (i, n) in mt.notes.iter().enumerate() {
+            let v = mel_pitch(p, mt, n);
+            if !range.contains(&n.start) {
+                rest = rest.max(v);
+            } else if n.role != melody::Role::Pickup && best.is_none_or(|b| v > b.0) {
+                best = Some((v, name, i));
+            }
+        }
+    }
+    let Some((top, name, i)) = best else { return };
+    // セクション内の音域は 2 オクターブまで
+    let low = mel
+        .tracks
+        .values()
+        .flat_map(|mt| mt.notes.iter().map(move |n| (mt, n)))
+        .filter(|(_, n)| range.contains(&n.start))
+        .map(|(mt, n)| mel_pitch(p, mt, n))
+        .min()
+        .unwrap_or(top);
+    if top > rest {
+        return;
+    }
+    let mt = mel.tracks.get_mut(name).unwrap();
+    let n = mt.notes[i];
+    for c in n.step + 1..=n.step + 3 {
+        let mut m = n;
+        (m.step, m.acc) = (c, h.alt(n.start, c));
+        let v = mel_pitch(p, mt, &m);
+        if h.is_ct(n.start, c) && v > rest && p.root + v <= 96 && v - low <= 24 {
+            mt.notes[i] = m;
+            return;
+        }
+    }
+}
+
+/// ドロップ (開始小節) ごとのメロディの最高音の小節 (同じ高さなら最初)
+fn peaks(p: &Plan, mel: &Mel) -> BTreeMap<u32, u32> {
+    let mut out = BTreeMap::new();
+    for s in p.secs.iter().filter(|s| s.kind() == SectionKind::Drop) {
+        let range = s.t()..s.t() + s.bars as i32 * BAR;
+        let top = mel
+            .tracks
+            .values()
+            .flat_map(|mt| mt.notes.iter().map(move |n| (mt, n)))
+            .filter(|(_, n)| range.contains(&n.start) && n.role != melody::Role::Pickup)
+            .max_by_key(|(mt, n)| (mel_pitch(p, mt, n), -n.start));
+        if let Some((_, n)) = top {
+            out.insert(s.at, (n.start / BAR) as u32 + 1);
+        }
+    }
+    out
+}
+
+/// ドロップの山: メロディの最高音を含む 4 小節ブロックを厚くする (高域のパッドを重ね、パッドの
+/// フィルタを開き、ブロックの頭にクラッシュ、その前の小節にフィル)。ブロックの頭を返す
+fn climax_block(b: &mut Builder, p: &Plan, s: &Sec) -> Option<u32> {
+    let peak = *p.peaks.get(&s.at)?;
+    let cb = s.at + (peak - s.at) / 4 * 4;
+    let end = (cb + 4).min(s.end());
+    if cb > s.at && cb != s.at + 8 {
+        b.put("crash", "hit", cb, 1);
+        // 8 小節の区切りの前は fills() が置く
+        if (cb - s.at) % 8 != 0 {
+            b.put("snare", "fill", cb - 1, 1);
+        }
+    }
+    if b.has("pad2") {
+        b.put("pad2", "pad", cb, end - cb);
+    }
+    if p.genre != Genre::Chiptune {
+        let (open, back) = if p.genre == Genre::Eurobeat {
+            (6500.0, 4000.0)
+        } else {
+            (5500.0, 3000.0)
+        };
+        b.hold("pad", "filter.cutoff", cb, open);
+        if end < s.end() {
+            b.hold("pad", "filter.cutoff", end, back);
+        }
+    }
+    Some(cb)
 }
 
 /// メロディを clip に切り出して配置する。同じ形 (移調で一致するものを含む) の clip は使い回す
@@ -1600,6 +1716,8 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             } else {
                 a + 8
             };
+            // パーカッションは後半から (最高音が前半にあればそのブロックから)
+            let pa = p.peaks.get(&a).map_or(pa, |&c| pa.min(a + (c - a) / 4 * 4));
             b.put("perc", k.perc, pa, e - pa);
             if g == Genre::House {
                 b.put("shaker", "shaker", a, n);
@@ -1610,6 +1728,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.put("pad", pad, a, n);
                 b.hold("pad", "filter.cutoff", a, 3000.0);
             }
+            let cb = climax_block(b, p, s);
             match g {
                 Genre::House => b.put("chords", k.chords, a, n),
                 Genre::Trance => {
@@ -1618,14 +1737,18 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                     b.hold("arp", "filter.cutoff", a, 5000.0);
                 }
                 Genre::Edm => {
-                    b.put("chords", k.chords, a + half, n - half);
-                    b.put("arp", k.arp, a + half, n - half);
+                    // 後半から入れる (最高音が前半にあればそのブロックから)
+                    let ca = cb.map_or(a + half, |c| c.min(a + half));
+                    b.put("chords", k.chords, ca, e - ca);
+                    b.put("arp", k.arp, ca, e - ca);
                     b.hold("arp", "filter.cutoff", a, 4000.0);
                 }
                 _ => {
                     b.put("chords", k.chords, a, n);
                     b.put("pad", pad, a, n);
-                    b.hold("pad", "filter.cutoff", a, 4000.0);
+                    if cb != Some(a) {
+                        b.hold("pad", "filter.cutoff", a, 4000.0);
+                    }
                     let ha = if s.idx > 0 || s.part == Riff {
                         a
                     } else {
@@ -1720,6 +1843,8 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
         }
         ThemeA | ThemeB => {
             let peak = s.idx > 0;
+            let last = p.secs.iter().rev().find(|x| x.kind() == SectionKind::Drop);
+            let last = last.is_some_and(|x| x.at == s.at);
             if peak {
                 b.put("crash", "hit", a, 1);
             }
@@ -1743,8 +1868,13 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
                 a,
                 n,
             );
-            let aa = if peak && s.part == ThemeB {
+            let aa = if peak && (s.part == ThemeB || last) {
                 a
+            } else if peak {
+                // 最高音が前半にあればそのブロックから
+                p.peaks
+                    .get(&a)
+                    .map_or(a + half, |&c| (a + (c - a) / 4 * 4).min(a + half))
             } else {
                 a + half
             };
@@ -1759,6 +1889,9 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
                 _ => 0.25,
             };
             b.hold("lead", "duty", a, duty);
+            if peak {
+                climax_block(b, p, s);
+            }
             fills(b, s, next, rng, 0.6);
         }
         Bridge => {
