@@ -22,7 +22,7 @@ fn generate_roundtrip_and_structure() {
             let first = &s.sections[0];
             let last = s.sections.last().unwrap();
             assert_eq!((first.kind, first.at), (SectionKind::Intro, 1));
-            assert!((4..=8).contains(&first.bars));
+            assert!([8, 16].contains(&first.bars));
             assert_eq!(last.kind, SectionKind::Outro);
             assert!((4..=16).contains(&last.bars));
             assert_eq!(last.at + last.bars - 1, s.bars);
@@ -995,30 +995,37 @@ fn dim_and_sus_places() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 曲構成の種類と長さ (docs/structure.md): ジャンルごとに 5 種以上 (チップチューンは 4 種以上) の構成が出て、
-/// 長さは 2〜5 分の間にばらつく (最短が 2:30 未満、最長が 4:00 超)。型はイントロ 8 小節・アウトロ 8 か 16 小節で、
-/// セクションは 8 か 16 小節
+/// 曲構成の種類と長さ (docs/structure.md): 60 シードでジャンルごとに 15 種以上の並びが出て、変奏 (ギャップ・ハーフタイム・
+/// フェイクドロップ・引き算) も付く。長さは 2〜5 分の間にばらつく (最短が 2:30 未満、最長が 4:00 超)。イントロとアウトロは
+/// 8 か 16 小節、セクションは 8 / 16 / 32 小節
 #[test]
 fn forms_variety_and_length() {
     let mut durs = vec![];
+    let mut vars = BTreeSet::new();
     for g in GENRES {
-        for f in forms(g) {
-            let v = parse_form(f);
-            assert_eq!(v[0], (Intro, 8), "{f}");
-            assert!(matches!(v.last(), Some((Outro, 8 | 16))), "{f}");
-            assert!(v.iter().all(|x| x.1 == 8 || x.1 == 16), "{f}");
-        }
         let mut kinds = BTreeSet::new();
         for seed in 1..=60 {
             let p = plan_for(g, seed, &Options::default());
-            kinds.insert(p.secs.iter().map(|s| (s.part, s.bars)).collect::<Vec<_>>());
+            let v: Vec<(Part, u32)> = p.secs.iter().map(|s| (s.part, s.bars)).collect();
+            assert!(matches!(v[0], (Intro, 8 | 16)), "{g:?} {seed}: {v:?}");
+            assert!(
+                matches!(v.last(), Some((Outro, 8 | 16))),
+                "{g:?} {seed}: {v:?}"
+            );
+            assert!(v.iter().all(|x| [8, 16, 32].contains(&x.1)), "{v:?}");
+            vars.extend(
+                p.secs
+                    .iter()
+                    .map(|s| format!("{:?}", s.var).chars().take(3).collect::<String>()),
+            );
+            kinds.insert(v);
             let d = p.bars as f64 * 240.0 / p.bpm;
             assert!((120.0..=300.0).contains(&d), "{g:?} {seed}: {d} 秒");
             durs.push(d);
         }
-        let need = if g == Genre::Chiptune { 4 } else { 5 };
-        assert!(kinds.len() >= need, "{g:?}: 構成 {} 種", kinds.len());
+        assert!(kinds.len() >= 15, "{g:?}: 構成 {} 種", kinds.len());
     }
+    assert_eq!(vars.len(), 5, "変奏の種類 {}", vars.len());
     let (lo, hi) = durs
         .iter()
         .fold((f64::MAX, 0f64), |(a, b), &d| (a.min(d), b.max(d)));
@@ -2436,6 +2443,206 @@ fn examples_report() {
         println!("\n### {g:?}\n\n| seed |{}\n|---{sep}", &head[1..]);
         for (_, seed, l) in v {
             println!("| {seed} {l}");
+        }
+    }
+}
+
+/// セクションごとの密度: 1 小節あたりの鳴っているトラック数 (音量 0・メロディ・変わり目の FX は除く。4/4 拍子の譜面用)
+fn section_density(s: &Score) -> Vec<f64> {
+    let nb = s.bars as usize;
+    let mut layers = vec![0usize; nb];
+    let fx = [
+        "rev_", "uplift", "impact", "subdrop", "downlift", "orch", "chip_", "riser", "fall",
+        "crash",
+    ];
+    for t in &s.tracks {
+        if t.volume <= 0.0
+            || MELODY_TRACKS.contains(&t.name.as_str())
+            || fx.iter().any(|p| t.name.starts_with(p))
+        {
+            continue;
+        }
+        let mut on = vec![false; nb];
+        for e in stats::expand(s, &t.name) {
+            let a = ((e.beat.max(0.0) / 4.0) as usize).min(nb - 1);
+            let b = (((e.beat + e.dur - 1e-3).max(0.0) / 4.0) as usize).min(nb - 1);
+            for x in &mut on[a..=b] {
+                *x = true;
+            }
+        }
+        for (l, o) in layers.iter_mut().zip(on) {
+            *l += o as usize;
+        }
+    }
+    s.sections
+        .iter()
+        .map(|x| {
+            let r = x.at as usize - 1..(x.at + x.bars) as usize - 1;
+            layers[r.clone()].iter().sum::<usize>() as f64 / r.len() as f64
+        })
+        .collect()
+}
+
+/// 構成の集計 (`cargo test --release -- --ignored form_report --nocapture`、`FORM_SEEDS` 既定 60)。
+/// ジャンルごとの構成の種類数・長さの分布・エネルギーカーブの型 (生成側の Arc と、密度から測った形)・変奏の数、
+/// 先頭 3 シードのセクションごとの密度、構成ごとの曲数を出す
+#[test]
+#[ignore]
+fn form_report() {
+    let n: u64 = std::env::var("FORM_SEEDS").map_or(60, |v| v.parse().unwrap());
+    for g in GENRES {
+        let mut forms: BTreeMap<String, usize> = BTreeMap::new();
+        let mut arcs: BTreeMap<String, usize> = BTreeMap::new();
+        let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
+        let mut vars: BTreeMap<String, usize> = BTreeMap::new();
+        let mut durs = vec![];
+        let mut ex: Vec<String> = vec![];
+        for seed in 1..=n {
+            let p = plan_for(g, seed, &Options::default());
+            let s = generate(g, seed, &Options::default());
+            let form: Vec<String> = p
+                .secs
+                .iter()
+                .map(|x| format!("{:?}{}", x.part, x.bars))
+                .collect();
+            *forms.entry(form.join(" ")).or_default() += 1;
+            *arcs.entry(format!("{:?}", p.arc)).or_default() += 1;
+            let d = section_density(&s);
+            *shapes.entry(form::curve_shape(&d)).or_default() += 1;
+            for x in &p.secs {
+                if let Some(l) = x.var.label() {
+                    *vars.entry(l).or_default() += 1;
+                }
+            }
+            durs.push(s.bars as f64 * 240.0 / s.tempo[0].bpm);
+            if seed <= 3 {
+                let row: Vec<String> = s
+                    .sections
+                    .iter()
+                    .zip(&d)
+                    .map(|(x, d)| format!("{} {d:.1}", x.name))
+                    .collect();
+                ex.push(format!("  seed {seed} ({:?}): {}", p.arc, row.join(" / ")));
+            }
+        }
+        durs.sort_by(f64::total_cmp);
+        let mmss = |x: f64| format!("{}:{:02}", x as u32 / 60, x as u32 % 60);
+        let q = |f: f64| mmss(durs[((durs.len() - 1) as f64 * f) as usize]);
+        println!(
+            "\n### {g:?}: 構成 {} 種 / 長さ 最短 {} ・ 25% {} ・ 中央 {} ・ 75% {} ・ 最長 {}",
+            forms.len(),
+            q(0.0),
+            q(0.25),
+            q(0.5),
+            q(0.75),
+            q(1.0)
+        );
+        println!("カーブの型 (生成) {arcs:?}");
+        println!("カーブの形 (密度から) {shapes:?}");
+        println!("変奏 {vars:?}");
+        for e in ex {
+            println!("{e}");
+        }
+        for (k, v) in &forms {
+            println!("  {v:3} {k}");
+        }
+    }
+}
+
+/// エネルギーカーブ (docs/structure.md): ジャンルごとにカーブの型が 4 種以上 (チップは 3 種以上) 出る。
+/// 最後の山 (kind: drop の最後) の密度が他の山以上 (差 0.25 トラックまでは同じとみなす) の曲が 9 割以上、
+/// フェイクドロップは最後の山より薄い。
+/// ギャップはマスター音量のオートメーションで、ドロップの直前の小節に置かれ、次のセクションの頭で元の音量に戻る
+#[test]
+fn form_energy_curve() {
+    let mut bad = vec![];
+    for g in GENRES {
+        let mut arcs = BTreeSet::new();
+        let (mut ok, mut n) = (0, 0);
+        for seed in 1..=60 {
+            let p = plan_for(g, seed, &Options::default());
+            let s = generate(g, seed, &Options::default());
+            arcs.insert(format!("{:?}", p.arc));
+            let d = section_density(&s);
+            let peaks: Vec<usize> = (0..s.sections.len())
+                .filter(|&i| s.sections[i].kind == SectionKind::Drop)
+                .collect();
+            let last = *peaks.last().unwrap();
+            n += 1;
+            // 0.25 トラックの差 (フィル 1 つ程度) は同じとみなす
+            let fine = peaks.iter().all(|&i| d[last] + 0.25 >= d[i]);
+            ok += fine as usize;
+            if !fine {
+                let v: Vec<String> = peaks
+                    .iter()
+                    .map(|&i| format!("{} {:.2}", s.sections[i].name, d[i]))
+                    .collect();
+                println!("{g:?} {seed}: {}", v.join(" / "));
+            }
+            for (i, x) in p.secs.iter().enumerate() {
+                match x.var {
+                    form::Var::Fake if d[i] >= d[last] => bad.push(format!(
+                        "{g:?} {seed}: {} {:.1} >= {:.1}",
+                        s.sections[i].name, d[i], d[last]
+                    )),
+                    form::Var::Gap(_) => {
+                        let next = &p.secs[i + 1];
+                        assert!(matches!(next.part, Drop | ThemeA | ThemeB), "{g:?} {seed}");
+                        let at = |c: &Placement| c.at.bar;
+                        assert!(
+                            s.master
+                                .clips
+                                .iter()
+                                .any(|c| at(c) == x.end() - 1
+                                    && c.param.as_deref() == Some("volume")),
+                            "{g:?} {seed}: ギャップが無い"
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let need = if g == Genre::Chiptune { 3 } else { 4 };
+        assert!(arcs.len() >= need, "{g:?}: {arcs:?}");
+        assert!(ok * 10 >= n * 9, "{g:?}: 最後の山が最も厚い {ok}/{n}");
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 構成の変奏 (ギャップ・ハーフタイム・フェイクドロップ・引き算) を含む曲を描画して、NaN が無く RMS が -17〜-14 dBFS に
+/// 収まることを確かめる。描画時間は曲の長さとの比を表示する (他の処理と並ぶと遅くなるので assert しない。
+/// 1/15 の検査は render_all)。`cargo test --release -- --ignored form_render --nocapture`
+#[test]
+#[ignore]
+fn form_render() {
+    let seeds: Vec<u64> = std::env::var("FORM_RENDER_SEEDS").map_or(vec![1, 2, 3], |v| {
+        v.split(',').map(|x| x.parse().unwrap()).collect()
+    });
+    for g in GENRES {
+        for &seed in &seeds {
+            let s = generate(g, seed, &Options::default());
+            let t0 = std::time::Instant::now();
+            let r = crate::render(&s).unwrap();
+            let el = t0.elapsed().as_secs_f64();
+            let secs = r.pcm.len() as f64 / 2.0 / 48000.0;
+            let nan = r.pcm.iter().filter(|x| !x.is_finite()).count();
+            let rms = 10.0
+                * (r.pcm.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / r.pcm.len() as f64)
+                    .log10();
+            let vars: Vec<String> = s
+                .sections
+                .iter()
+                .filter_map(|x| x.name.split_once(" (").map(|v| v.1.to_string()))
+                .filter(|v| !v.starts_with("key"))
+                .collect();
+            println!(
+                "{g:?} {seed}: {}:{:02} RMS {rms:.1} NaN {nan} 描画 {el:.1} 秒 (1/{:.1}) {vars:?}",
+                secs as u32 / 60,
+                secs as u32 % 60,
+                secs / el
+            );
+            assert_eq!(nan, 0);
+            assert!((-17.0..=-14.0).contains(&rms), "{g:?} {seed}: RMS {rms:.1}");
         }
     }
 }

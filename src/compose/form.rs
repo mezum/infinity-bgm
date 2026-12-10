@@ -1,0 +1,578 @@
+//! 曲構成の生成 (docs/structure.md)。固定の型の一覧から選ぶのではなく、
+//! 1. エネルギーカーブの型 ([`Arc`]: 山 2 つ・山 3 つ・サビ頭・右肩上がり・長い溜め) を選び、
+//! 2. ジャンルの文法 (どのセクションが続けられるか・長さの候補) に沿って山と谷を並べ、
+//! 3. 変奏の規則 ([`Var`]: ドロップ前のギャップ・ハーフタイムのドロップ・フェイクドロップ・2 回目のヴァースの引き算) を付け、
+//!
+//! 曲の長さ (2:00〜5:00) を満たすまで引き直す。セクションは 8 / 16 / 32 小節だけなので、開始小節は常に 8 の倍数 + 1。
+//! 変奏の音は [`vary`] が編曲の後に付ける (セクション内の装飾だけで、セクションの境界は変えない)
+
+use super::{Builder, Genre, Part, Part::*, Plan, Rng};
+use crate::score::{Follow, Placement, Pos};
+
+/// セクションの変奏 (セクション内の装飾)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Var {
+    #[default]
+    Plain,
+    /// 最後の n 拍を無音にする (ドロップ前のギャップ。1 / 2 / 4 拍)
+    Gap(u8),
+    /// ハーフタイムのドロップ (キック 1 拍目・バックビート 3 拍目。他のパートはそのまま)
+    HalfTime,
+    /// フェイクドロップ (8 小節): ハーフタイムでコード・アルペジオ・パーカッションを抜き、次はもう一度ビルド
+    Fake,
+    /// 2 回目の変化 (引き算): ベースとコード (チップチューンはドラム) を抜く。16 小節は前半 8 小節だけ抜いて後半で戻す
+    Strip,
+}
+
+impl Var {
+    pub(super) fn label(self) -> Option<String> {
+        match self {
+            Var::Plain => None,
+            Var::Gap(n) => Some(format!("gap {n} beats")),
+            Var::HalfTime => Some("half time".into()),
+            Var::Fake => Some("fake drop".into()),
+            Var::Strip => Some("stripped".into()),
+        }
+    }
+}
+
+/// エネルギーカーブの型
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Arc {
+    /// 山 2 つ (標準: build → drop → breakdown → build → drop)
+    Two,
+    /// 山 3 つ (ブレイク / ブリッジを 2 回挟む)
+    Three,
+    /// サビ頭 (イントロの直後に山、そこから下りてもう一度上がる)
+    Early,
+    /// 右肩上がり (最初の山は短い・薄い。谷は短く、最後の山が最も長い)
+    Rising,
+    /// 長い溜め (最後の山の前に長いブレイク / 落ちサビ / C メロ)
+    Epic,
+}
+
+pub(super) type Spec = (Part, u32, Var);
+
+/// テンポ `bpm` で 2:00〜5:00 に収まる構成を作る (引き直し 60 回で収まらなければ 3:00 に最も近いもの)
+pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
+    let dur = |f: &[Spec]| f.iter().map(|x| x.1).sum::<u32>() as f64 * 240.0 / bpm;
+    let mut best: Option<(Arc, Vec<Spec>)> = None;
+    for _ in 0..60 {
+        let (arc, f) = match g {
+            Genre::Eurobeat => euro(rng),
+            Genre::Chiptune => chip(rng),
+            _ => dance(rng, g),
+        };
+        let f = variations(rng, g, f);
+        if (120.0..=300.0).contains(&dur(&f)) {
+            return (arc, f);
+        }
+        if best
+            .as_ref()
+            .is_none_or(|b| (dur(&b.1) - 180.0).abs() > (dur(&f) - 180.0).abs())
+        {
+            best = Some((arc, f));
+        }
+    }
+    best.unwrap()
+}
+
+fn len(rng: &mut Rng, p16: f64) -> u32 {
+    if rng.chance(p16) { 16 } else { 8 }
+}
+
+/// house / trance / EDM
+fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
+    use Arc::*;
+    let (house, trance) = (g == Genre::House, g == Genre::Trance);
+    let arc = *r.weighted(match g {
+        Genre::House => &[
+            (Two, 0.35),
+            (Three, 0.2),
+            (Early, 0.25),
+            (Rising, 0.1),
+            (Epic, 0.1),
+        ],
+        Genre::Trance => &[
+            (Two, 0.25),
+            (Three, 0.2),
+            (Early, 0.1),
+            (Rising, 0.15),
+            (Epic, 0.3),
+        ],
+        _ => &[
+            (Two, 0.3),
+            (Three, 0.2),
+            (Early, 0.25),
+            (Rising, 0.2),
+            (Epic, 0.05),
+        ],
+    });
+    // DJ 向けのイントロは 16〜32 小節が多い (club)。ラジオ寄りの 8 小節も残す
+    let mut f: Vec<Spec> = vec![(
+        Intro,
+        len(r, if house || trance { 0.4 } else { 0.25 }),
+        Var::Plain,
+    )];
+    let peaks = if matches!(arc, Three | Rising) { 3 } else { 2 };
+    let p_build16 = match g {
+        Genre::Trance => 0.35,
+        Genre::Edm => 0.15,
+        _ => 0.1,
+    };
+    for k in 0..peaks {
+        let last = k + 1 == peaks;
+        // 山の前 (A 相当 / 谷)
+        let direct = if k == 0 {
+            if arc == Early {
+                // サビ頭: イントロの直後にドロップ、ヴァースは 2 番目の山の前
+                f.push((Drop, 16, Var::Plain));
+                f.push((Verse, len(r, 0.5), Var::Plain));
+                continue;
+            }
+            f.push((
+                Verse,
+                len(r, if g == Genre::Edm { 0.4 } else { 0.7 }),
+                Var::Plain,
+            ));
+            false
+        } else {
+            valley(r, g, arc, last, &mut f)
+        };
+        // 山へのアプローチ: ブリッジ・落ちサビは自前のライザーとフィルで直接ドロップへ
+        if !direct {
+            let fake = !last
+                && r.chance(match (g, arc) {
+                    (_, Rising) if k == 0 => 0.5,
+                    (Genre::Edm, _) => 0.2,
+                    (Genre::Trance, _) => 0.12,
+                    _ => 0.05,
+                });
+            if fake {
+                // フェイクドロップ: ビルド → 薄いドロップ (8) → もう一度ビルド → 本当のドロップ
+                f.push((Build, 8, Var::Plain));
+                f.push((Drop, 8, Var::Fake));
+            }
+            let b16 = if arc == Epic && last { 0.7 } else { p_build16 };
+            f.push((Build, len(r, b16), Var::Plain));
+        }
+        // 山
+        if last {
+            f.push((Drop, 16, Var::Plain));
+            let p_double = match g {
+                Genre::House => 0.15,
+                Genre::Trance => 0.35,
+                _ => 0.3,
+            } + if matches!(arc, Rising | Epic) {
+                0.2
+            } else {
+                0.0
+            };
+            if r.chance(p_double) {
+                f.push((Drop, 16, Var::Plain));
+            }
+        } else {
+            let short = arc == Rising && k == 0;
+            let p_half = match g {
+                Genre::Edm => 0.3,
+                Genre::Trance => 0.12,
+                _ => 0.1,
+            } + if arc == Rising { 0.2 } else { 0.0 };
+            let v = if !short && r.chance(p_half) {
+                Var::HalfTime
+            } else {
+                Var::Plain
+            };
+            f.push((Drop, if short { 8 } else { 16 }, v));
+        }
+    }
+    // 最後の山の後の余韻: ハウスはグルーヴに戻してからアウトロ
+    if house && r.chance(0.2) {
+        f.push((Verse, 8, Var::Plain));
+    }
+    f.push((
+        Outro,
+        len(r, if house || trance { 0.6 } else { 0.4 }),
+        Var::Plain,
+    ));
+    (arc, f)
+}
+
+/// ドロップの後の谷。戻り値はドロップへ直接入るか (ブリッジ / 落ちサビで終わる)
+fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> bool {
+    use Arc::*;
+    let trance = g == Genre::Trance;
+    if last && arc == Epic {
+        // 長い溜め: 長いブレイク (トランスは 32 小節も) か、C メロ → 落ちサビ
+        return match r.below(3) {
+            0 => {
+                f.push((
+                    Break,
+                    if trance && r.chance(0.6) { 32 } else { 16 },
+                    Var::Plain,
+                ));
+                false
+            }
+            1 => {
+                f.push((Bridge, 8, Var::Plain));
+                f.push((Quiet, len(r, 0.5), Var::Plain));
+                true
+            }
+            _ => {
+                f.push((Break, 16, Var::Plain));
+                f.push((Quiet, 8, Var::Plain));
+                true
+            }
+        };
+    }
+    // 最後の山の前は時々落ちサビ (主題を鍵盤で) にする
+    let p_quiet = match g {
+        Genre::House => 0.25,
+        Genre::Trance => 0.15,
+        _ => 0.2,
+    };
+    if last && arc != Rising && r.chance(p_quiet) {
+        f.push((Quiet, len(r, 0.3), Var::Plain));
+        return true;
+    }
+    if arc == Rising {
+        // 谷は短く
+        f.push((*r.pick(&[Break, Break, Verse]), 8, Var::Plain));
+        return false;
+    }
+    #[derive(Clone, Copy)]
+    enum V {
+        Br8,
+        Br16,
+        Br32,
+        Groove8,
+        Groove16,
+        Bridge8,
+        Bridge16,
+        /// フェイクビルド: ビルドしてドロップではなくブレイクに落とす
+        FakeBuild,
+    }
+    let v = *r.weighted(match g {
+        Genre::House => &[
+            (V::Br8, 0.3),
+            (V::Br16, 0.15),
+            (V::Groove8, 0.15),
+            (V::Groove16, 0.1),
+            (V::Bridge8, 0.15),
+            (V::FakeBuild, 0.05),
+        ][..],
+        Genre::Trance => &[
+            (V::Br16, 0.4),
+            (V::Br8, 0.15),
+            (V::Br32, 0.1),
+            (V::Bridge8, 0.12),
+            (V::Bridge16, 0.08),
+            (V::FakeBuild, 0.1),
+        ],
+        _ => &[
+            (V::Br8, 0.35),
+            (V::Br16, 0.15),
+            (V::Groove8, 0.2),
+            (V::Bridge8, 0.15),
+            (V::FakeBuild, 0.1),
+        ],
+    });
+    match v {
+        V::Br8 => f.push((Break, 8, Var::Plain)),
+        V::Br16 => f.push((Break, 16, Var::Plain)),
+        V::Br32 => f.push((Break, 32, Var::Plain)),
+        V::Groove8 => f.push((Verse, 8, Var::Plain)),
+        V::Groove16 => f.push((Verse, 16, Var::Plain)),
+        V::Bridge8 | V::Bridge16 => {
+            f.push((
+                Bridge,
+                if matches!(v, V::Bridge8) { 8 } else { 16 },
+                Var::Plain,
+            ));
+            return true;
+        }
+        V::FakeBuild => {
+            f.push((Build, 8, Var::Plain));
+            f.push((Break, len(r, 0.5), Var::Plain));
+        }
+    }
+    false
+}
+
+/// ユーロビート: イントロ → リフ → A → B → サビ → リフ → 2 番 (A B / B だけ / A A B) → サビ → (C メロ / 落ちサビ / 間奏) → 大サビ → リフ
+fn euro(r: &mut Rng) -> (Arc, Vec<Spec>) {
+    let p = Var::Plain;
+    let mut f: Vec<Spec> = vec![(Intro, len(r, 0.25), p)];
+    let early = r.chance(0.2);
+    if early {
+        f.push((Drop, 16, p));
+    }
+    f.push((Riff, 8, p));
+    if r.chance(0.15) {
+        f.push((Riff, 8, p));
+    }
+    f.push((AMelo, 8, p));
+    if r.chance(0.25) {
+        f.push((AMelo, 8, p));
+    }
+    f.extend([(BMelo, 8, p), (Drop, 16, p), (Riff, 8, p)]);
+    if r.chance(0.25) {
+        f.push((Riff, 8, p));
+    }
+    // 2 番: A B / B だけ (ハーフ) / A A B
+    match *r.weighted(&[(0, 0.5), (1, 0.3), (2, 0.2)]) {
+        0 => f.push((AMelo, 8, p)),
+        2 => f.extend([(AMelo, 8, p), (AMelo, 8, p)]),
+        _ => {}
+    }
+    f.extend([(BMelo, 8, p), (Drop, 16, p)]);
+    // 大サビへの持っていき方
+    let climax = *r.weighted(&[(0, 0.2), (1, 0.2), (2, 0.2), (3, 0.15), (4, 0.1), (5, 0.15)]);
+    match climax {
+        1 => f.extend([(Bridge, 8, p), (Drop, 16, p)]),
+        2 => f.extend([(Quiet, 8, p), (Drop, 16, p)]),
+        3 => f.extend([(Bridge, 8, p), (Quiet, 8, p), (Drop, 16, p)]),
+        4 => f.extend([(Riff, 8, p), (Bridge, 8, p), (Quiet, 8, p), (Drop, 16, p)]),
+        5 => f.extend([(Riff, 8, p), (Riff, 8, p), (BMelo, 8, p), (Drop, 16, p)]),
+        _ => {}
+    }
+    if r.chance(0.25) {
+        f.push((Drop, 16, p));
+    }
+    if r.chance(0.5) {
+        f.push((Riff, 8, p));
+    }
+    f.push((Outro, len(r, 0.4), p));
+    let arc = match climax {
+        _ if early => Arc::Early,
+        0 => Arc::Two,
+        5 => Arc::Rising,
+        _ => Arc::Epic,
+    };
+    (arc, f)
+}
+
+/// チップチューン: 主題 A / B (16 小節) とブリッジ (C) のループ。A B の後に「A B」「C A」「C A B」「A」「B A」を足していく
+fn chip(r: &mut Rng) -> (Arc, Vec<Spec>) {
+    let p = Var::Plain;
+    let mut f: Vec<Spec> = vec![(Intro, len(r, 0.2), p)];
+    let aab = r.chance(0.2);
+    if aab {
+        // AABA (A A' B A')
+        f.extend([(ThemeA, 16, p), (ThemeA, 16, p), (ThemeB, 16, p)]);
+    } else {
+        f.extend([(ThemeA, 16, p), (ThemeB, 16, p)]);
+    }
+    let blocks = r.range(1, 3);
+    let mut bridges = 0;
+    for _ in 0..blocks {
+        let c = len(r, 0.3);
+        match *r.weighted(&[(0, 0.25), (1, 0.25), (2, 0.15), (3, 0.15), (4, 0.15)]) {
+            0 => f.extend([(ThemeA, 16, p), (ThemeB, 16, p)]),
+            1 => {
+                f.extend([(Bridge, c, p), (ThemeA, 16, p)]);
+                bridges += 1;
+            }
+            2 => {
+                f.extend([(Bridge, c, p), (ThemeA, 16, p), (ThemeB, 16, p)]);
+                bridges += 1;
+            }
+            3 => f.push((ThemeA, 16, p)),
+            _ => f.extend([(ThemeB, 16, p), (ThemeA, 16, p)]),
+        }
+    }
+    // 主題 A の 2 回目 (転調の場所) を必ず作る
+    if f.iter().filter(|x| x.0 == ThemeA).count() < 2 {
+        f.push((ThemeA, 16, p));
+    }
+    f.push((Outro, len(r, 0.4), p));
+    let arc = match (aab, bridges) {
+        (true, _) => Arc::Early,
+        (_, 0) => Arc::Two,
+        (_, 1) => Arc::Epic,
+        _ => Arc::Three,
+    };
+    (arc, f)
+}
+
+/// 変奏: 2 回目以降の 16 小節のヴァース (チップは主題 B / A の 2 回目以降で最後でないもの) の前半を引き算、
+/// ドロップ (サビ・山の主題) の直前のセクションの最後に 1 / 2 / 4 拍のギャップ
+fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
+    let n = f.len();
+    let last_peak = f
+        .iter()
+        .rposition(|x| matches!(x.0, Drop | ThemeA | ThemeB))
+        .unwrap();
+    let mut seen = std::collections::BTreeMap::new();
+    for i in 0..n {
+        let c = seen.entry(f[i].0).or_insert(0);
+        let idx = *c;
+        *c += 1;
+        if f[i].2 != Var::Plain {
+            continue;
+        }
+        let after_drop = i > 0 && f[i - 1].0 == Drop;
+        let strip = match (g, f[i].0) {
+            (Genre::Chiptune, ThemeB) => idx > 0 && i != last_peak && r.chance(0.3),
+            // ユーロビート: 最後のサビの後のリフは引き算で終わりへ (最後のサビを最も厚く)、2 番の A メロは時々ベース抜き
+            (Genre::Eurobeat, Riff) => i > last_peak,
+            (Genre::Eurobeat, AMelo) => idx > 0 && r.chance(0.35),
+            // 2 回目以降のヴァース、またはドロップの直後に戻るヴァース (16 小節のみ。8 小節で抜くと 4 小節目で変わる)
+            (Genre::Chiptune | Genre::Eurobeat, _) => false,
+            (_, Verse) => f[i].1 == 16 && (idx > 0 || after_drop) && r.chance(0.6),
+            _ => false,
+        };
+        if strip {
+            f[i].2 = Var::Strip;
+        }
+    }
+    let p_gap = match g {
+        Genre::Edm => 0.45,
+        Genre::Trance => 0.3,
+        Genre::House => 0.25,
+        Genre::Eurobeat => 0.25,
+        Genre::Chiptune => 0.12,
+    };
+    // ユーロビートの最後のサビの前はキメ (全休止) があるので除く
+    let last_drop = f.iter().rposition(|x| x.0 == Drop);
+    for i in 1..n - 1 {
+        let into_peak = match g {
+            Genre::Chiptune => i + 1 == last_peak,
+            Genre::Eurobeat => f[i + 1].0 == Drop && Some(i + 1) != last_drop,
+            _ => f[i + 1].0 == Drop,
+        };
+        if into_peak && f[i].0 != Intro && f[i].2 == Var::Plain && r.chance(p_gap) {
+            f[i].2 = Var::Gap(*r.pick(&[1, 1, 2, 4]));
+        }
+    }
+    f
+}
+
+/// 変奏の音を付ける (編曲の後、変わり目の FX とリズム変化の前)
+pub(super) fn vary(b: &mut Builder, p: &Plan) {
+    let backbeat = if p.genre == Genre::Eurobeat {
+        "snare"
+    } else {
+        "clap"
+    };
+    for s in &p.secs {
+        let (a, e) = (s.at, s.end());
+        match s.var {
+            Var::Plain => {}
+            Var::Gap(beats) if p.kime != Some(e - 1) => gap(b, p, e - 1, beats),
+            Var::Gap(_) => {}
+            Var::HalfTime => half_time(b, backbeat, a, e),
+            Var::Fake => {
+                half_time(b, backbeat, a, e);
+                for t in ["chords", "arp", "perc", "shaker"] {
+                    cut(b, t, a, e);
+                }
+            }
+            Var::Strip => {
+                let tracks: &[&str] = match p.genre {
+                    Genre::Chiptune => &["kick", "snare", "hat"],
+                    Genre::Eurobeat => &["bass", "chords", "pad"],
+                    _ => &["bass", "chords", "arp"],
+                };
+                // 16 小節以上は前半 8 小節、8 小節のセクションは全体
+                let to = if s.bars >= 16 { a + 8 } else { e };
+                for t in tracks {
+                    cut(b, t, a, to);
+                }
+            }
+        }
+    }
+}
+
+/// `bar` 小節の最後の `beats` 拍を無音にする (マスター音量のオートメーション。次の小節頭で戻す)。
+/// リバーブの尾もマスターで切る (ギャップの後のドロップの頭が強く当たる)
+fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
+    let v = super::master_volume(p.genre);
+    let s = 4.0 - beats as f64;
+    let text = format!("0={v} {s}={v} {}=0 3.98=0 4={v}", s + 0.02);
+    let clip = b.env(&format!("gap_{beats}_{v}"), &text, false);
+    b.master.push(Placement {
+        clip,
+        at: Pos::bar(bar),
+        loops: 1,
+        transpose: 0,
+        octave: 0,
+        follow: Follow::None,
+        param: Some("volume".into()),
+    });
+}
+
+/// [a, e) 小節のキックを 1 拍目だけ、バックビートを 3 拍目だけにする (BPM はそのままで半分の速さに聞かせる)
+fn half_time(b: &mut Builder, backbeat: &str, a: u32, e: u32) {
+    for (track, from, to) in [("kick", "four", "downbeat"), (backbeat, "backbeat", "on3")] {
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) {
+            for pl in &mut t.clips {
+                if pl.param.is_none() && pl.clip == from && (a..e).contains(&pl.at.bar) {
+                    pl.clip = to.into();
+                }
+            }
+        }
+    }
+}
+
+/// `track` の [from, to) 小節の音の配置を除く (ループの途中で割る。1 ループが整数小節の小節頭の配置だけ)
+fn cut(b: &mut Builder, track: &str, from: u32, to: u32) {
+    let Some(t) = b.tracks.iter().position(|t| t.name == track) else {
+        return;
+    };
+    let mut out = vec![];
+    for pl in std::mem::take(&mut b.tracks[t].clips) {
+        let body = b.clips[&pl.clip].body_len() / 4.0;
+        if pl.param.is_some() || pl.at.beat != 1.0 || body.fract() != 0.0 || body < 1.0 {
+            out.push(pl);
+            continue;
+        }
+        let body = body as u32;
+        let (a, e) = (pl.at.bar, pl.at.bar + pl.loops * body);
+        if e <= from || a >= to {
+            out.push(pl);
+            continue;
+        }
+        let before = from.saturating_sub(a) / body;
+        if before > 0 {
+            out.push(Placement {
+                loops: before,
+                ..pl.clone()
+            });
+        }
+        let skip = (to - a).div_ceil(body);
+        if skip < pl.loops {
+            out.push(Placement {
+                at: Pos::bar(a + skip * body),
+                loops: pl.loops - skip,
+                ..pl
+            });
+        }
+    }
+    b.tracks[t].clips = out;
+}
+
+/// エネルギーカーブの分類 (計測用): セクションごとの密度 (1 小節あたりの鳴っているトラック数) の列から、
+/// 山 (前後より密度が高いセクションの塊) の数と、最も密なセクションの位置 (前半 / 後半) を返す
+#[cfg(test)]
+pub(super) fn curve_shape(density: &[f64]) -> String {
+    let n = density.len();
+    if n < 3 {
+        return "flat".into();
+    }
+    let body = &density[1..n - 1];
+    let max = body.iter().cloned().fold(0.0, f64::max);
+    let hi = max * 0.85;
+    let mut peaks = 0;
+    let mut prev = false;
+    for &d in body {
+        let h = d >= hi;
+        if h && !prev {
+            peaks += 1;
+        }
+        prev = h;
+    }
+    let top = body.iter().rposition(|&d| d >= max - 1e-9).unwrap();
+    let late = top * 2 >= body.len();
+    format!("{peaks} peaks, top {}", if late { "late" } else { "early" })
+}
