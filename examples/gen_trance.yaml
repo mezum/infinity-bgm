@@ -35,6 +35,15 @@ clips:
     notes: 1:16 3 5 8 5 3 1 3 5 8 5 3 1 3 5 8
   backbeat:
     notes: . x . x
+  bass_acid:
+    notes: 1:16 1@70 8@120~ 7 1 . 5,@120 1 . 1@70 8~ 10@120 . 8 1@70 3
+  bass_gallop16:
+    notes: .:16 . 1 1@80 . . 1 1@80 . . 1 1@80 . . 1 1@80
+  bass_gallop16_f:
+    notes: >-
+      .:16 . 1 1@80 . . 1 1@80 . . 1 1@80 . . 1 1@80 | . . 1 1@80 . . 1 1@80 . . 1
+      1@80 . . 1 1@80 | . . 1 1@80 . . 1 1@80 . . 1 1@80 . . 1 1@80 | . . 1 1@80 . . 1
+      1@80 . . 1 1@80 . . . .
   bass_hit:
     notes: 1:2 .
   bass_kime:
@@ -53,10 +62,25 @@ clips:
     notes: x:8 x@70 x x@70 x x@70 x x@70
   fill:
     notes: .:2 x:16 x@80 x@90 x@100 x@90 x@105 x@115 x@127
+  fill_bass_appr:
+    notes: .:2. .:8 7,
+  fill_bass_pop:
+    notes: .:2. .:8 5
   four:
     notes: x x x x
   four_stop:
     notes: x x x .
+  fx_hit_4:
+    notes: x:1
+  fx_in_16:
+    pickup: 16.0
+    notes: x:16b
+  fx_in_2:
+    pickup: 2.0
+    notes: x:2
+  fx_in_4:
+    pickup: 4.0
+    notes: x:1
   gate:
     notes: "[1 3 5]:16 . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] . [1 3 5] . [1 3 5] [1 3 5] . [1 3 5] . [1 3 5]"
   hit:
@@ -190,7 +214,7 @@ clips:
     notes: 2:4. 5 2:8 5~ | 5:4 7# 5:2 | 1:4 2:8 3:2 5:8~ | 5:4 .:2.
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick}
+  inst: {type: drum, kind: kick, kit: trance}
   volume: 0.5
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
@@ -207,7 +231,7 @@ tracks:
   - {clip: kime, at: 95}
   - {clip: hit, at: 96}
 - name: clap
-  inst: {type: drum, kind: clap}
+  inst: {type: drum, kind: clap, kit: trance}
   volume: 0.32
   fx:
   - {type: eq, hp: 200.0}
@@ -218,7 +242,7 @@ tracks:
   - {clip: backbeat, at: 73, loop: 16}
   - {clip: backbeat, at: 89, loop: 6}
 - name: snare
-  inst: {type: drum, kind: snare, tone: 0.6}
+  inst: {type: drum, kind: snare, tone: 0.6, kit: trance}
   volume: 0.26
   fx:
   - {type: filter, mode: hp, cutoff: 200.0}
@@ -250,7 +274,7 @@ tracks:
   - {clip: hold_0, at: 73, param: tune}
   - {clip: hold_0.15, at: 73, param: fx.reverb.mix}
 - name: hat
-  inst: {type: drum, kind: hat, tone: 0.7, attack: 0.001}
+  inst: {type: drum, kind: hat, tone: 0.7, attack: 0.001, kit: trance}
   volume: 0.16
   pan: 0.15
   fx:
@@ -265,7 +289,7 @@ tracks:
   - {clip: sixteenths, at: 73, loop: 16}
   - {clip: eighths, at: 89, loop: 6}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.5}
+  inst: {type: drum, kind: open_hat, decay: 0.5, kit: trance}
   volume: 0.17
   pan: -0.2
   fx:
@@ -279,7 +303,7 @@ tracks:
   - {clip: offbeat, at: 73, loop: 16}
   - {clip: offbeat, at: 89, loop: 4}
 - name: perc
-  inst: {type: drum, kind: tom, tune: 7.0, decay: 0.5}
+  inst: {type: drum, kind: tom, tune: 7.0, decay: 0.5, kit: trance}
   volume: 0.16
   fx:
   - {type: eq, hp: 150.0}
@@ -290,7 +314,7 @@ tracks:
   - {clip: perc_trance, at: 37, loop: 12}
   - {clip: perc_trance, at: 77, loop: 12}
 - name: crash
-  inst: {type: drum, kind: crash}
+  inst: {type: drum, kind: crash, kit: trance}
   volume: 0.18
   pan: -0.15
   fx:
@@ -329,8 +353,47 @@ tracks:
   - {clip: hit, at: 33}
   - {clip: hit, at: 49}
   - {clip: hit, at: 73}
+- name: rev_crash
+  inst: {type: drum, kind: crash, decay: 3.0, kit: trance, reverse: true}
+  volume: 0.2
+  pan: 0.1
+  fx:
+  - {type: eq, high: -2.0, high_freq: 9000.0, hp: 300.0}
+  - {type: width, amount: 1.5}
+  clips:
+  - {clip: fx_in_2, at: 9}
+  - {clip: fx_in_4, at: 33}
+  - {clip: fx_in_2, at: 41}
+  - {clip: fx_in_2, at: 65}
+  - {clip: fx_in_4, at: 73}
+  - {clip: fx_in_2, at: 81}
+- name: uplift
+  inst: {type: drum, kind: uplifter}
+  volume: 0.1
+  fx:
+  - {type: eq, hp: 250.0}
+  - {type: width, amount: 1.4}
+  clips:
+  - {clip: fx_in_16, at: 73}
+- name: impact
+  inst: {type: drum, kind: impact}
+  volume: 0.3
+  fx:
+  - {type: eq, hp: 25.0, lp: 8000.0}
+  - {type: delay, time: 1.0, feedback: 0.35, mix: 0.2, lowcut: 300.0}
+  clips:
+  - {clip: fx_hit_4, at: 33}
+  - {clip: fx_hit_4, at: 49}
+- name: subdrop
+  inst: {type: drum, kind: sub_drop}
+  volume: 0.3
+  fx:
+  - {type: eq, hp: 25.0, lp: 200.0}
+  - {type: duck, depth: 0.5}
+  clips:
+  - {clip: fx_hit_4, at: 73}
 - name: kick_sc
-  inst: {type: drum, kind: kick}
+  inst: {type: drum, kind: kick, kit: trance}
   volume: 0.0
   fx:
   - {type: eq, low: 2.0, low_freq: 80.0, hp: 30.0}
@@ -350,35 +413,47 @@ tracks:
 - name: bass
   inst:
     type: synth
-    preset: fm_bass
-    osc: fm
+    preset: acid
+    osc: saw
+    sub: 0.4
     attack: 0.002
-    decay: 0.25
-    sustain: 0.6
+    decay: 0.3
+    sustain: 0.5
     release: 0.05
-  volume: 0.3
+    filter:
+      cutoff: 420.0
+      reso: 0.75
+  volume: 0.25
   fx:
-  - {type: eq, mid: -3.0, mid_freq: 300.0, hp: 35.0}
+  - {type: drive, amount: 3.0, mix: 0.5}
+  - {type: eq, mid: -3.0, mid_freq: 300.0, hp: 40.0}
   - {type: comp, threshold: -13.0, ratio: 8.0, attack: 1.0, release: 146.0, source: kick}
+  - {type: delay, feedback: 0.3, mix: 0.12, lowcut: 500.0}
   clips:
   - {clip: bass_off, at: 5, loop: 4, octave: -2, follow: root}
-  - {clip: bass_roll16, at: 9, loop: 16, octave: -2, follow: root}
-  - {clip: bass_roll16, at: 25, loop: 4, octave: -2, follow: root}
-  - {clip: bass_roll16, at: 33, loop: 16, octave: -2, follow: root}
-  - {clip: bass_roll16, at: 65, loop: 4, octave: -2, follow: root}
+  - {clip: bass_gallop16_f, at: 9, loop: 3, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 12, transpose: 5, octave: -2}
+  - {clip: fill_bass_pop, at: 16, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 20, transpose: 5, octave: -2}
+  - {clip: bass_gallop16, at: 21, loop: 4, octave: -2, follow: root}
+  - {clip: bass_acid, at: 25, loop: 4, octave: -2, follow: root}
+  - {clip: bass_acid, at: 33, loop: 16, octave: -2, follow: root}
+  - {clip: bass_acid, at: 65, loop: 4, octave: -2, follow: root}
   - {clip: bass_roll16, at: 73, loop: 16, octave: -2, follow: root}
-  - {clip: bass_roll16, at: 89, loop: 6, octave: -2, follow: root}
+  - {clip: bass_acid, at: 89, loop: 6, octave: -2, follow: root}
   - {clip: bass_kime, at: 95, octave: -2, follow: root}
   - {clip: bass_hit, at: 96, octave: -2, follow: root}
 - name: pad
   inst:
     type: synth
-    preset: sweep_pad
+    preset: pad
     osc: saw
-    attack: 0.6
+    attack: 0.5
     decay: 1.0
-    sustain: 0.85
-    release: 1.2
+    sustain: 0.8
+    release: 1.0
+    filter:
+      cutoff: 3000.0
   volume: 0.14
   fx:
   - {type: eq, low: -3.0, low_freq: 250.0, hp: 180.0}
@@ -441,19 +516,16 @@ tracks:
 - name: arp
   inst:
     type: synth
-    preset: pluck
+    preset: trance_pluck
     osc: saw
-    unison: 2
-    detune: 0.06
     voices: 4
     attack: 0.001
     decay: 0.15
     sustain: 0.0
     release: 0.1
     filter:
-      cutoff: 1800.0
-      env: 2.5
-      decay: 0.12
+      cutoff: 1500.0
+      decay: 0.1
   volume: 0.12
   fx:
   - {type: eq, hp: 250.0}

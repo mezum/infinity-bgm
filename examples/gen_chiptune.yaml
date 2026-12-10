@@ -72,6 +72,8 @@ clips:
     notes: 1:2 .
   bass_oct:
     notes: 1:8 8 1 8 1 8 1 8
+  bass_oct_f:
+    notes: 1:8 8 1 8 1 8 1 8 | 1 8 1 8 1 8 1 8 | 1 8 1 8 1 8 1 8 | 1 8 1 8 1 8 1 .
   bridge1:
     notes: 4, 6, 6,:2 | 6,:4. 4,:8 4#,:2
   bridge2:
@@ -92,8 +94,20 @@ clips:
     notes: >-
       x:16 x@60 x@70 x@60 x@75 x@70 x@80 x@75 x@90 x@85 x@95 x@90 x@105 x@100 x@115
       x@127
+  fill_bass_appr:
+    notes: .:2. .:8 7,
+  fill_bass_pop:
+    notes: .:2. .:8 5
   four:
     notes: x x x x
+  fx_hit_4:
+    notes: x:1
+  fx_in_2:
+    pickup: 2.0
+    notes: x:2
+  fx_in_4:
+    pickup: 4.0
+    notes: x:1
   hit:
     notes: x:1
   hold_0.125:
@@ -112,9 +126,15 @@ clips:
     notes: 1:8 5 8 5 1 5 8 5
   tri_half:
     notes: 1:2 5,
+  tri_root5:
+    notes: 1:8 5, 1 5, 1 5, 1 5,
+  tri_root5_f:
+    notes: >-
+      1:8 5, 1 5, 1 5, 1 5, | 1 5, 1 5, 1 5, 1 5, | 1 5, 1 5, 1 5, 1 5, | 1 5, 1 5, 1
+      5, 1 .
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, decay: 0.6, tone: 0.15}
+  inst: {type: drum, kind: kick, decay: 0.6, tone: 0.15, kit: chip}
   volume: 0.45
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
@@ -130,7 +150,7 @@ tracks:
   - {clip: downbeat, at: 101, loop: 3}
   - {clip: hit, at: 104}
 - name: snare
-  inst: {type: drum, kind: snare, tone: 0.6, noise: lfsr}
+  inst: {type: drum, kind: snare, tone: 0.6, noise: lfsr, kit: chip}
   volume: 0.3
   fx:
   - {type: filter, mode: hp, cutoff: 150.0}
@@ -157,7 +177,7 @@ tracks:
   - {clip: backbeat, at: 97, loop: 4}
   - {clip: on3, at: 101, loop: 3}
 - name: hat
-  inst: {type: drum, kind: hat, tone: 0.7, noise: lfsr, attack: 0.001}
+  inst: {type: drum, kind: hat, tone: 0.7, noise: metal, attack: 0.001, kit: chip}
   volume: 0.16
   pan: 0.15
   fx:
@@ -172,7 +192,7 @@ tracks:
   - {clip: sixteenths, at: 81, loop: 16}
   - {clip: offbeat, at: 97, loop: 7}
 - name: crash
-  inst: {type: drum, kind: crash, noise: lfsr}
+  inst: {type: drum, kind: crash, noise: lfsr, kit: chip}
   volume: 0.18
   pan: -0.15
   fx:
@@ -186,11 +206,28 @@ tracks:
   - {clip: hit, at: 81}
   - {clip: hit, at: 85}
   - {clip: hit, at: 104}
+- name: chip_sweep
+  inst: {type: drum, kind: riser, noise: lfsr}
+  volume: 0.12
+  fx:
+  - {type: eq, hp: 300.0}
+  - {type: crush, bits: 6.0, mix: 0.4}
+  clips:
+  - {clip: fx_in_2, at: 25}
+  - {clip: fx_in_4, at: 49}
+- name: chip_fall
+  inst: {type: drum, kind: fall, noise: lfsr}
+  volume: 0.12
+  fx:
+  - {type: eq, hp: 300.0}
+  - {type: crush, bits: 6.0, mix: 0.4}
+  clips:
+  - {clip: fx_hit_4, at: 41}
 - name: tri
   inst:
     type: synth
-    osc: triangle
-    voices: 1
+    preset: chip_tri
+    osc: tri4
     attack: 0.002
     decay: 0.1
     sustain: 0.9
@@ -200,11 +237,23 @@ tracks:
   - {type: eq, hp: 35.0}
   clips:
   - {clip: bass_oct, at: 5, loop: 4, octave: -1, follow: root}
-  - {clip: bass_oct, at: 9, loop: 16, octave: -1, follow: root}
+  - {clip: bass_oct_f, at: 9, loop: 3, octave: -1, follow: root}
+  - {clip: fill_bass_appr, at: 12, transpose: 5, octave: -1}
+  - {clip: fill_bass_pop, at: 16, octave: -1, follow: root}
+  - {clip: fill_bass_appr, at: 20, transpose: 5, octave: -1}
+  - {clip: bass_oct, at: 21, loop: 4, octave: -1, follow: root}
   - {clip: tri_arp, at: 25, loop: 16, octave: -1, follow: root}
   - {clip: tri_half, at: 41, loop: 8, octave: -1, follow: root}
-  - {clip: bass_oct, at: 49, loop: 16, octave: -1, follow: root}
-  - {clip: tri_arp, at: 65, loop: 16, octave: -1, follow: root}
+  - {clip: bass_oct_f, at: 49, loop: 3, octave: -1, follow: root}
+  - {clip: fill_bass_appr, at: 52, transpose: 5, octave: -1}
+  - {clip: fill_bass_pop, at: 56, octave: -1, follow: root}
+  - {clip: fill_bass_appr, at: 60, transpose: 5, octave: -1}
+  - {clip: bass_oct, at: 61, loop: 4, octave: -1, follow: root}
+  - {clip: tri_root5_f, at: 65, loop: 3, octave: -1, follow: root}
+  - {clip: fill_bass_appr, at: 68, transpose: 3, octave: -1}
+  - {clip: fill_bass_appr, at: 72, transpose: 3, octave: -1}
+  - {clip: fill_bass_appr, at: 76, transpose: 3, octave: -1}
+  - {clip: tri_root5, at: 77, loop: 4, octave: -1, follow: root}
   - {clip: bass_oct, at: 81, loop: 16, octave: -1, follow: root}
   - {clip: bass_oct, at: 97, loop: 4, octave: -1, follow: root}
   - {clip: tri_half, at: 101, loop: 3, octave: -1, follow: root}
@@ -338,8 +387,8 @@ tracks:
 - name: arp
   inst:
     type: synth
+    preset: chip_pulse12
     osc: pulse
-    duty: 0.125
     voices: 4
     attack: 0.001
     decay: 0.08

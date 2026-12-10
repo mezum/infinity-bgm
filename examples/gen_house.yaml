@@ -30,18 +30,36 @@ sections:
 clips:
   backbeat:
     notes: . x . x
+  bass_funk:
+    notes: 1:16 . . 1@55 . . 8 . . 1@55 1 . 7, . 5, .
   bass_off:
     notes: .:8 1 . 1 . 1 . 1
+  bass_tresillo:
+    notes: 1:8. 1@85 8:8 1:8. 1@85 5:8
+  bass_tresillo_f:
+    notes: >-
+      1:8. 1@85 8:8 1:8. 1@85 5:8 | 1:8. 1@85 8:8 1:8. 1@85 5:8 | 1:8. 1@85 8:8 1:8.
+      1@85 5:8 | 1:8. 1@85 8:8 1:8. 1@85 .:8
   delay_throw:
     env: 0=0.2 2=0.2 2=0.5 4=0.5
   eighths:
     notes: x:8 x@70 x x@70 x x@70 x x@70
   fill:
     notes: .:2 x:16 x@80 x@90 x@100 x@90 x@105 x@115 x@127
+  fill_bass_appr:
+    notes: .:2. .:8 7,
   four:
     notes: x x x x
   four_stop:
     notes: x x x .
+  fx_hit_8:
+    notes: x:8b
+  fx_in_1:
+    pickup: 1.0
+    notes: x
+  fx_in_2:
+    pickup: 2.0
+    notes: x:2
   hit:
     notes: x:1
   hold_0:
@@ -135,7 +153,7 @@ clips:
     notes: 3:2. 5:8 6 | 5:4. 5:2~ 5:8 | 6:4. 4 3:4~ | 3:1
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, tune: -1.0}
+  inst: {type: drum, kind: kick, tune: -1.0, kit: house}
   volume: 0.5
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
@@ -149,7 +167,7 @@ tracks:
   - {clip: four, at: 73, loop: 7}
   - {clip: hit, at: 80}
 - name: clap
-  inst: {type: drum, kind: clap}
+  inst: {type: drum, kind: clap, kit: house}
   volume: 0.32
   fx:
   - {type: eq, hp: 200.0}
@@ -161,7 +179,7 @@ tracks:
   - {clip: backbeat, at: 57, loop: 16}
   - {clip: backbeat, at: 73, loop: 7}
 - name: snare
-  inst: {type: drum, kind: snare, tone: 0.6}
+  inst: {type: drum, kind: snare, tone: 0.6, kit: house}
   volume: 0.26
   fx:
   - {type: filter, mode: hp, cutoff: 200.0}
@@ -180,7 +198,7 @@ tracks:
   - {clip: hold_0, at: 41, param: tune}
   - {clip: hold_0.15, at: 41, param: fx.reverb.mix}
 - name: hat
-  inst: {type: drum, kind: hat, tone: 0.7, attack: 0.001}
+  inst: {type: drum, kind: hat, tone: 0.7, attack: 0.001, kit: house}
   volume: 0.16
   pan: 0.15
   fx:
@@ -196,7 +214,7 @@ tracks:
   - {clip: sixteenths, at: 73, loop: 4}
   - {clip: eighths, at: 77, loop: 3}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.5}
+  inst: {type: drum, kind: open_hat, decay: 0.5, kit: house}
   volume: 0.17
   pan: -0.2
   fx:
@@ -209,7 +227,7 @@ tracks:
   - {clip: offbeat, at: 57, loop: 16}
   - {clip: offbeat, at: 73, loop: 7}
 - name: perc
-  inst: {type: drum, kind: tom, tune: 7.0, decay: 0.5}
+  inst: {type: drum, kind: cowbell, decay: 0.8}
   volume: 0.16
   fx:
   - {type: eq, hp: 150.0}
@@ -222,7 +240,7 @@ tracks:
   - {clip: perc_house, at: 65, loop: 4}
   - {clip: perc_house, at: 73, loop: 3}
 - name: shaker
-  inst: {type: drum, kind: hat, decay: 0.4, tone: 0.9}
+  inst: {type: drum, kind: hat, decay: 0.4, tone: 0.9, kit: house}
   volume: 0.13
   pan: -0.35
   fx:
@@ -233,7 +251,7 @@ tracks:
   - {clip: shaker, at: 41, loop: 16}
   - {clip: shaker, at: 57, loop: 16}
 - name: crash
-  inst: {type: drum, kind: crash}
+  inst: {type: drum, kind: crash, kit: house}
   volume: 0.18
   pan: -0.15
   fx:
@@ -255,35 +273,78 @@ tracks:
   clips:
   - {clip: riser8, at: 33}
   - {clip: sweep_400_6000_8, at: 33, param: fx.phaser.freq}
+- name: rev_crash
+  inst: {type: drum, kind: crash, decay: 3.0, kit: house, reverse: true}
+  volume: 0.2
+  pan: 0.1
+  fx:
+  - {type: eq, high: -2.0, high_freq: 9000.0, hp: 300.0}
+  - {type: width, amount: 1.5}
+  clips:
+  - {clip: fx_in_2, at: 9}
+  - {clip: fx_in_2, at: 57}
+- name: rev_clap
+  inst: {type: drum, kind: clap, decay: 4.0, kit: house, reverse: true}
+  volume: 0.22
+  fx:
+  - {type: eq, hp: 300.0}
+  - {type: width, amount: 1.3}
+  clips:
+  - {clip: fx_in_1, at: 33}
+  - {clip: fx_in_2, at: 41}
+- name: downlift
+  inst: {type: drum, kind: downlifter}
+  volume: 0.1
+  fx:
+  - {type: eq, hp: 200.0}
+  - {type: delay, time: 1.0, feedback: 0.35, lowcut: 300.0}
+  - {type: width, amount: 1.5}
+  clips:
+  - {clip: fx_hit_8, at: 25}
+  - {clip: fx_hit_8, at: 73}
 - name: bass
   inst:
     type: synth
-    preset: fm_bass
-    osc: fm
-    attack: 0.002
-    decay: 0.25
-    sustain: 0.6
+    osc: saw
+    sub: 0.5
+    voices: 1
+    attack: 0.003
+    decay: 0.15
+    sustain: 0.5
     release: 0.05
-  volume: 0.3
+    filter:
+      mode: lp
+      cutoff: 380.0
+      reso: 0.3
+      env: 2.5
+      decay: 0.12
+    mods:
+    - {src: velocity, dst: cutoff, depth: 0.8}
+  volume: 0.28
   fx:
+  - {type: drive, mix: 0.3}
   - {type: eq, mid: -3.0, mid_freq: 300.0, hp: 35.0}
-  - {type: comp, threshold: -6.0, ratio: 8.0, attack: 1.0, release: 106.0, source: kick}
+  - {type: comp, threshold: -7.0, ratio: 8.0, attack: 1.0, release: 106.0, source: kick}
   clips:
   - {clip: bass_off, at: 5, loop: 4, octave: -2, follow: root}
-  - {clip: bass_off, at: 9, loop: 16, octave: -2, follow: root}
+  - {clip: bass_tresillo_f, at: 9, loop: 3, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 12, octave: -2}
+  - {clip: fill_bass_appr, at: 16, octave: -2}
+  - {clip: fill_bass_appr, at: 20, octave: -2}
+  - {clip: bass_tresillo, at: 21, loop: 4, octave: -2, follow: root}
   - {clip: bass_off, at: 33, loop: 4, octave: -2, follow: root}
   - {clip: bass_off, at: 41, loop: 16, octave: -2, follow: root}
-  - {clip: bass_off, at: 57, loop: 16, octave: -2, follow: root}
+  - {clip: bass_funk, at: 57, loop: 16, octave: -2, follow: root}
   - {clip: bass_off, at: 73, loop: 4, octave: -2, follow: root}
 - name: pad
   inst:
     type: synth
-    preset: string_pad
+    preset: warm_pad
     osc: saw
-    attack: 0.35
-    decay: 1.0
-    sustain: 0.9
-    release: 0.8
+    attack: 0.8
+    decay: 1.5
+    sustain: 0.85
+    release: 1.5
   volume: 0.14
   fx:
   - {type: eq, low: -3.0, low_freq: 250.0, hp: 180.0}
@@ -310,14 +371,12 @@ tracks:
 - name: chords
   inst:
     type: synth
-    preset: stab
+    preset: house_stab
     osc: saw
     attack: 0.002
     decay: 0.22
     sustain: 0.1
     release: 0.12
-    filter:
-      cutoff: 1800.0
     mods:
     - {src: velocity, dst: cutoff, depth: 0.6}
   volume: 0.12
@@ -334,12 +393,12 @@ tracks:
 - name: lead
   inst:
     type: synth
-    preset: fm_epiano
+    preset: house_piano
     osc: fm
     voices: 6
-    attack: 0.002
-    decay: 1.2
-    sustain: 0.25
+    attack: 0.001
+    decay: 1.0
+    sustain: 0.15
     release: 0.35
   volume: 0.25
   fx:

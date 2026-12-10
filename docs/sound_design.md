@@ -267,11 +267,11 @@ EDM: pad / pwm / sweep / dark、ユーロビート: string (2 倍) / pad / choir
 
 | ジャンル | rev_crash | rev_clap | rev_kick | uplift | impact | subdrop | downlift | orch | chip_sweep | chip_fall |
 |---|---|---|---|---|---|---|---|---|---|---|
-| house | 65 | 30 | 23 | | 16 | | 27 | | | |
-| trance | 90 | 25 | 17 | 17 | 43 | 23 | 14 | | | |
-| edm | 74 | 31 | 40 | 16 | 53 | 45 | 17 | | | |
+| house | 67 | 30 | 23 | | 16 | | 27 | | | |
+| trance | 94 | 25 | 17 | 17 | 43 | 23 | 14 | | | |
+| edm | 79 | 31 | 40 | 16 | 53 | 45 | 17 | | | |
 | eurobeat | 123 | 9 | | | 45 | | 13 | 65 | | |
-| chiptune | | | | | | | | | 53 | 18 |
+| chiptune | | | | | | | | | 57 | 18 |
 
 配置の内訳 (セクション × 種類) は `cargo test --release -- transition_fx_variety --nocapture` で出る。
 
