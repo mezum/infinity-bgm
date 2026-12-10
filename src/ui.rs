@@ -2293,4 +2293,25 @@ mod tests {
         assert_eq!(d[0], (None, "OS の既定 (内蔵スピーカー)".into()));
         assert_eq!(d[2], (Some("USB DAC".into()), "USB DAC".into()));
     }
+
+    /// 明るさ: 設定の行があり、供給設定にジャンルと一緒に入る。曲情報に明るさスコアが出る
+    /// (選択肢をポインタで選ぶ操作はこの試験の仕組みでは開いた一覧を押せないので見ていない)
+    #[test]
+    fn mood_row_and_meta() {
+        let (_ui, _rx) = start(true);
+        assert!(has_text("明るさ") && has_text("おまかせ"));
+        let o = supply_options(&[false, true, true, true, true], Some(2));
+        assert_eq!((o.genres.len(), o.mood), (4, Some(2)));
+        let t = TrackStatus {
+            mood: Some(crate::score::MoodInfo {
+                setting: Some(2),
+                brightness: 1.74,
+            }),
+            ..fake_status().current.unwrap()
+        };
+        assert_eq!(
+            TrackView::new(Some(&t), "").meta,
+            "138 BPM · A minor · 明るさ +1.7"
+        );
+    }
 }
