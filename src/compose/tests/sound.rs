@@ -2087,6 +2087,144 @@ pub(super) fn bal_band(v: &[f32; 7], i: usize) -> f64 {
     }
 }
 
+/// 高域の解析の境目 (Hz、1/3 オクターブ刻み)。`Hf::above` の添字に対応
+pub(super) const HF_EDGES: [f64; 9] = [
+    2000.0, 2520.0, 3175.0, 4000.0, 5040.0, 6350.0, 8000.0, 10080.0, 12700.0,
+];
+
+/// 高域の量の解析 (モノラル): 境目ごとに 8 次の Butterworth ローパス (2 次 × 4) を通し、全体 − 通過分 = 境目より上のエネルギー
+#[derive(Clone)]
+pub(super) struct Hf {
+    lp: [[Bq; 4]; 9],
+    pub(super) above: [f64; 9],
+    total: f64,
+    /// 鳴っている 10 ms (トラックの最大の -40 dB 以上) のエネルギーの平均 (`track_hf` が埋める)
+    pub(super) active: f64,
+}
+
+impl Hf {
+    pub(super) fn new() -> Hf {
+        Hf {
+            lp: HF_EDGES.map(|f| [Bq::lp(f); 4]),
+            above: [0.0; 9],
+            total: 0.0,
+            active: 0.0,
+        }
+    }
+    pub(super) fn push(&mut self, x: f64) {
+        self.total += x * x;
+        for (f, a) in self.lp.iter_mut().zip(&mut self.above) {
+            let y = f.iter_mut().fold(x, |y, b| b.run(y));
+            *a += x * x - y * y;
+        }
+    }
+    pub(super) fn push_stereo(&mut self, pcm: &[f32]) {
+        for f in pcm.chunks(2) {
+            self.push(0.5 * (f[0] + f[1]) as f64);
+        }
+    }
+    /// `f` Hz (HF_EDGES のどれか) より上のエネルギーの全体比 (dB)
+    pub(super) fn ratio_db(&self, f: f64) -> f64 {
+        let i = HF_EDGES.iter().position(|&e| e == f).unwrap();
+        db_ratio(self.above[i].max(0.0), self.total)
+    }
+    /// 1/3 オクターブ帯 (HF_EDGES の隣り合う 2 つの間) のエネルギーの全体比 (dB)
+    pub(super) fn bands_db(&self) -> [f64; 8] {
+        std::array::from_fn(|i| db_ratio((self.above[i] - self.above[i + 1]).max(0.0), self.total))
+    }
+    /// 3.2〜8 kHz の帯 (3175〜8000 Hz の 4 帯) のうち、下の帯 (2.5〜3.2 kHz) より大きい帯の最大の差 (dB、0 以下なら山なし)
+    pub(super) fn peak_3k8k(&self) -> f64 {
+        let b = self.bands_db();
+        b[2..6].iter().map(|x| x - b[1]).fold(f64::MIN, f64::max)
+    }
+}
+
+/// 曲を最後まで描画し、名前が `names` のトラックの寄与 (volume / pan 後・マスター前) の高域を解析する。
+/// 戻り値は (トラックの添字, 解析) の組
+pub(super) fn track_hf(s: &Score, names: &[&str]) -> (Vec<usize>, Vec<Hf>) {
+    let idx: Vec<usize> = (0..s.tracks.len())
+        .filter(|&i| names.contains(&s.tracks[i].name.as_str()))
+        .collect();
+    let mut r = crate::render::Renderer::new(s).unwrap();
+    let total = r.meta().total_frames as usize;
+    let group: Vec<usize> = (0..s.tracks.len())
+        .map(|i| idx.iter().position(|&j| j == i).unwrap_or(usize::MAX))
+        .collect();
+    let block = BAL_FRAME * 20;
+    let mut out = vec![0.0; block * 2];
+    let mut st = vec![vec![0.0; block * 2]; idx.len()];
+    let mut hf = vec![Hf::new(); idx.len()];
+    let mut fr: Vec<Vec<f64>> = vec![vec![]; idx.len()];
+    let mut done = 0;
+    while done < total {
+        let k = r.render_stems(&mut out[..block.min(total - done) * 2], &group, &mut st);
+        if k == 0 {
+            break;
+        }
+        for (t, x) in st.iter().enumerate() {
+            hf[t].push_stereo(&x[..k * 2]);
+            for c in x[..k * 2].chunks(BAL_FRAME * 2) {
+                fr[t].push(c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>());
+            }
+        }
+        done += k;
+    }
+    for (h, v) in hf.iter_mut().zip(&fr) {
+        let mx = v.iter().cloned().fold(0.0, f64::max);
+        let a: Vec<f64> = v.iter().cloned().filter(|x| *x > mx * 1e-4).collect();
+        h.active = a.iter().sum::<f64>() / a.len().max(1) as f64;
+    }
+    (idx, hf)
+}
+
+/// ベル系の高音が耳に痛くない (docs/sound_design.md「ベル系の高音」): FM ベル (fm_bell) を使うトラック
+/// (ハウスの lead2・ベルのリード、EDM の keys、トランスのベルのアルペジオ) と ユーロビートの keys (euro_piano)・高い pad2
+/// (glass_pad) を曲の中で描画し、4 kHz より上が全体の `MAX_4K` dB 以下、8 kHz より上が `MAX_8K` dB 以下、
+/// 3.2〜8 kHz に 2.5〜3.2 kHz の帯より `MAX_PEAK` dB 以上大きい山が無い。リード (saw 系 −7〜−12 dB) と同程度が目安
+#[test]
+fn bell_highs() {
+    const MAX_4K: f64 = -7.0;
+    const MAX_8K: f64 = -15.0;
+    const MAX_PEAK: f64 = 0.0;
+    let jobs = [
+        (Genre::House, 1, "lead2"),
+        (Genre::House, 103, "lead"),
+        (Genre::Edm, 1, "keys"),
+        (Genre::Trance, 2, "arp"),
+        (Genre::Trance, 42, "pad2"),
+        (Genre::Eurobeat, 2, "keys"),
+    ];
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed, t)| {
+                sc.spawn(move || {
+                    let s = generate(g, seed, &Options::default());
+                    let (_, hf) = track_hf(&s, &[t]);
+                    let h = &hf[0];
+                    let (r4, r8, pk) = (h.ratio_db(4000.0), h.ratio_db(8000.0), h.peak_3k8k());
+                    let id = format!(
+                        "{g:?} {seed} {t} ({}): >4k {r4:.1} / >8k {r8:.1} / 山 {pk:+.1} dB",
+                        synth_name(&s, t).unwrap_or_default()
+                    );
+                    // 鳴っているセクション (聴き比べる場所の目安)
+                    let bars = note_bars(&s, t);
+                    let secs: Vec<String> = s
+                        .sections
+                        .iter()
+                        .filter(|x| (x.at..x.at + x.bars).any(|b| bars.contains(&b)))
+                        .map(|x| format!("{} {}–{}", x.name, x.at, x.at + x.bars - 1))
+                        .collect();
+                    println!("{id} | {}", secs.join(", "));
+                    (r4 > MAX_4K || r8 > MAX_8K || pk > MAX_PEAK).then_some(id)
+                })
+            })
+            .collect();
+        hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 1 曲をトラックごとに解析した結果 (10 ms ごと)
 pub(super) struct Stems {
     pub(super) names: Vec<String>,
