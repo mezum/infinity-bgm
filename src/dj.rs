@@ -1343,11 +1343,17 @@ impl Dj {
             .min_by(|x, y| dist(*x).total_cmp(&dist(*y)))
             .unwrap();
         let tempo_ok = (tb / m / ta - 1.0).abs() <= MAX_TEMPO_DIFF;
-        // 同じキー (相対調含む) か 5 度関係なら長く重ねても濁りにくい
-        let key_ok = matches!(
-            (b.key_class(b.meta.bars[bi]) - a.key_class(a.meta.bars[kout])).rem_euclid(12),
-            0 | 5 | 7
-        );
+        // 重ねる間は両方が同じテンポで鳴るので、B は A に対して 12·log2(m·ta/tb) 半音ずれる (テンポ差 = 音程差)。
+        // そのずれを含めて同じキー (相対調含む) か 5 度関係で、半音に丸めた残りが小さければ長く重ねても濁りにくい
+        let shift = 12.0 * (m * ta / tb).log2();
+        let cents = 100.0 * (shift - shift.round());
+        let key_ok = cents.abs() <= 20.0
+            && matches!(
+                (b.key_class(b.meta.bars[bi]) - a.key_class(a.meta.bars[kout])
+                    + shift.round() as i32)
+                    .rem_euclid(12),
+                0 | 5 | 7
+            );
         let b_beats = b.beat_at_frame(b.meta.total_frames as f64);
         let skip = self.skip;
         // roll のループ長 (小節): 重み付きで 1 / 2 / 4 の順に並べ、取れる最初のものを使う。
@@ -1440,6 +1446,14 @@ impl Dj {
                         // キーが合わないと長く重ねたときに濁る (フィルタスイープは片方が細いので気にしない)
                         if k == K::LongMix && !key_ok {
                             w *= 0.6;
+                        }
+                        // 半音の間で 30 セント以上ずれると、和音が合っていてもうなりが目立つ
+                        if cents.abs() > 30.0 {
+                            match k {
+                                K::LongMix => w *= 0.25,
+                                K::FilterSweep => w *= 0.6,
+                                _ => {}
+                            }
                         }
                         w
                     })
@@ -1903,15 +1917,19 @@ mod tests {
     }
 
     /// 作曲した曲のメタデータだけの Song (PCM 無し)。bpm を Some にするとテンポを 140〜150 から決める
-    fn composed(n: usize, bpm_140_150: bool) -> Vec<Arc<Song>> {
-        use crate::compose::{GENRES, Options, generate};
+    /// `chained` なら前の曲に合わせて作る (再生と同じ。テンポは 140〜150 BPM のランダムウォーク)、
+    /// そうでなければジャンル既定のテンポで独立に作る
+    fn composed(n: usize, chained: bool) -> Vec<Arc<Song>> {
+        use crate::compose::{After, GENRES, Options, generate};
+        let mut after: Option<After> = None;
         (0..n as u64)
             .map(|i| {
                 let opts = Options {
-                    bpm: bpm_140_150.then_some(140.0 + (i * 7 % 11) as f64),
+                    after: if chained { after.take() } else { None },
                     ..Options::default()
                 };
                 let s = generate(GENRES[i as usize % 5], i * 31 + 5, &opts);
+                after = Some(After::of(&s));
                 let r = crate::render::Renderer::new(&s).unwrap();
                 Arc::new(Song::new(s.title, s.genre, r.meta().clone(), vec![]))
             })
@@ -1940,7 +1958,7 @@ mod tests {
         (count, repeats, loops)
     }
 
-    /// 140〜150 BPM の作曲した曲 (5 ジャンル) を 500 回繋ぐ: 重なる種類が 4〜5 割、どの種類も 27% 以下、
+    /// 前の曲に合わせて作曲した曲 (5 ジャンル) を 500 回繋ぐ: 重なる種類が 4〜5 割、どの種類も 27% 以下、
     /// cut / roll は少なめ、同じ種類は続かない、roll のループ長は 1 / 2 / 4 小節が全部出る
     #[test]
     fn auto_choice_is_balanced() {
@@ -1970,7 +1988,8 @@ mod tests {
     #[test]
     #[ignore]
     fn kind_distribution() {
-        for (label, fixed) in [("ジャンル既定のテンポ", false), ("140〜150 BPM", true)] {
+        for (label, fixed) in [("独立に作曲", false), ("前の曲に合わせて作曲", true)]
+        {
             let songs = composed(50, fixed);
             let (c, rep, l) = distribution(&songs, 500);
             eprintln!("{label} (500 回、連続 {rep} 回、roll のループ 1/2/4 小節: {l:?})");

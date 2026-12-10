@@ -69,6 +69,9 @@ pub enum Command {
 pub struct SupplyOptions {
     /// 有効なジャンル (空なら全部)
     pub genres: Vec<Genre>,
+    /// 直前に用意した曲 (次の曲はこの曲と重なる)。ワーカーが曲を取るたびに入れる (キュー・スキップでも実際に
+    /// 前に鳴る曲になる)
+    pub after: Option<crate::compose::After>,
 }
 
 /// 次の曲の譜面を返す関数 (ワーカースレッドで呼ばれる)
@@ -316,6 +319,8 @@ struct Worker {
     sh: Arc<Shared>,
     tx: Sender<FromWorker>,
     saved: u64,
+    /// 直前に用意した曲の終わり
+    after: Option<crate::compose::After>,
 }
 
 impl Worker {
@@ -348,10 +353,12 @@ impl Worker {
         let score = match queued {
             Some(p) => load_score(&p)?,
             None => {
-                let opts = self.opts.lock().unwrap().clone();
+                let mut opts = self.opts.lock().unwrap().clone();
+                opts.after = self.after.clone();
                 (self.supplier)(&opts)?
             }
         };
+        self.after = Some(crate::compose::After::of(&score));
         let _ = self.tx.send(FromWorker::Started(score.title.clone()));
         match self.save(&score) {
             Ok(p) => drop(self.tx.send(FromWorker::Saved(p))),
@@ -758,6 +765,7 @@ fn run(
         sh: sh.clone(),
         tx: wtx,
         saved: 0,
+        after: None,
     };
     let worker = std::thread::Builder::new()
         .name("infinity-bgm render".into())

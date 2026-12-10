@@ -86,7 +86,8 @@ fn sound_chains() {
                 assert_eq!(reverbs, 0, "{g:?} {seed}: チップチューンにリバーブ");
             } else {
                 assert!(
-                    (3..=6).contains(&reverbs),
+                    // ダンス系はビルドのメロディ (vox) のリバーブで 1 本増えた
+                    (3..=7).contains(&reverbs),
                     "{g:?} {seed}: リバーブ {reverbs} 本"
                 );
             }
@@ -150,8 +151,9 @@ fn melody_quality() {
         // 音程の分布はフック (1 つのモチーフの反復) の型で曲ごとに大きく振れるので、
         // 1 曲ごとには外れ値だけを弾き、目安の範囲はジャンル内の平均で確かめる
         let mut sum = [0.0; 5];
-        // アウフタクト: [セクション頭の割合, それ以外の 4 小節頭の割合, モチーフ単位の割合, 1 曲の回数]
-        let mut pickup = [0.0; 4];
+        // アウフタクト: [セクション頭の割合, それ以外の 4 小節頭の割合, モチーフ単位の割合, 1 曲の回数,
+        // サビ相当の頭の割合]
+        let mut pickup = [0.0; 5];
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
@@ -162,6 +164,7 @@ fn melody_quality() {
                 m.inner_pickup_ratio,
                 m.pickup_motif_ratio,
                 m.pickup_count as f64,
+                m.main_entry_pickup_ratio,
             ]) {
                 *a += x / SEEDS.len() as f64;
             }
@@ -232,13 +235,16 @@ fn melody_quality() {
         // 同音は下限を下げ、跳躍側に寄せた範囲にしている
         let avg = [
             ("同音", sum[0], 0.06, 0.3),
-            // アウフタクト (多くは順次) を減らしたので、2 度の下限と跳躍の上限を少し広げた (0.3 → 0.28、0.3 → 0.33)
-            ("2 度", sum[1], 0.28, 0.52),
+            // アウフタクト (多くは順次) を減らし、説明できない非和声音 (2 度で動く浮いた音) をコードトーンへ
+            // 直した (tidy) ので、2 度の下限と跳躍の上限を広げた (0.3 → 0.25、0.3 → 0.33)。EDM が 0.25〜0.29 になる
+            ("2 度", sum[1], 0.25, 0.52),
             ("4 度以上", sum[3] + sum[4], 0.1, 0.33),
             ("6 度以上", sum[4], 0.0, 0.15),
             // アウフタクトは構造上の強い頭だけ: セクションの入りの半分前後、それ以外の 4 小節頭とモチーフ単位は
             // まれ、1 曲に数回〜十数回 (docs/melody.md 6.2。前回は 4 小節頭の 4〜8 割に付けていて使いすぎだった)
-            ("セクション頭の弱起", pickup[0], 0.3, 0.8),
+            // セクション頭全体には B メロ相当 (弱起を付けない) も入る
+            ("セクション頭の弱起", pickup[0], 0.15, 0.8),
+            ("サビ相当の頭の弱起", pickup[4], 0.3, 0.9),
             ("それ以外の 4 小節頭の弱起", pickup[1], 0.0, 0.2),
             ("モチーフ単位の弱起", pickup[2], 0.0, 0.2),
             ("1 曲の弱起の回数", pickup[3], 1.0, 15.0),
@@ -289,6 +295,7 @@ fn bpm_option_and_genre_parse() {
         &Options {
             bpm: Some(150.0),
             title: Some("t".into()),
+            after: None,
         },
     );
     assert_eq!(s.tempo[0].bpm, 150.0);
@@ -353,9 +360,9 @@ fn render_all() {
 #[ignore]
 fn melody_report() {
     println!(
-        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム | 弱起 (回/曲) | 弱起 (4 小節頭) | 弱起 (モチーフ) | セクション頭の弱起 | それ以外の 4 小節頭の弱起 | 弱起の長さ [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] |"
+        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム | 弱起 (回/曲) | 弱起 (4 小節頭) | 弱起 (モチーフ) | セクション頭の弱起 | サビ相当の頭の弱起 | それ以外の 4 小節頭の弱起 | 弱起の長さ [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..105).collect();
     for g in GENRES {
         let ms: Vec<MelodyStats> = seeds
@@ -371,7 +378,7 @@ fn melody_report() {
             }
         }
         println!(
-            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {lens:?} |",
+            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {lens:?} |",
             avg(&|m| m.intervals[0]),
             avg(&|m| m.intervals[1]),
             avg(&|m| m.intervals[2]),
@@ -389,6 +396,7 @@ fn melody_report() {
             avg(&|m| m.pickup_ratio),
             avg(&|m| m.pickup_motif_ratio),
             avg(&|m| m.entry_pickup_ratio),
+            avg(&|m| m.main_entry_pickup_ratio),
             avg(&|m| m.inner_pickup_ratio),
         );
     }
@@ -861,6 +869,7 @@ fn harmony_variety_and_clashes() {
     let mut colors: BTreeMap<u8, BTreeMap<&str, usize>> = BTreeMap::new();
     let mut bad = vec![];
     let mut total = Clashes::default();
+    let mut places: BTreeMap<u8, [usize; 5]> = BTreeMap::new();
     for g in GENRES {
         for seed in SEEDS.iter().copied().chain(100..130) {
             let p = plan_for(g, seed, &Options::default());
@@ -874,6 +883,14 @@ fn harmony_variety_and_clashes() {
                 continue; // 衝突の計測は 15 シードまで (時間短縮)
             }
             let s = generate(g, seed, &Options::default());
+            for (a, b) in places
+                .entry(g as u8)
+                .or_default()
+                .iter_mut()
+                .zip(color_places(&s))
+            {
+                *a += b;
+            }
             let c = clashes(&s);
             for (a, b) in [
                 (&mut total.steps, c.steps),
@@ -903,6 +920,16 @@ fn harmony_variety_and_clashes() {
     }
     for (g, c) in &colors {
         println!("彩り {g}: {c:?}");
+    }
+    // sus / dim は場所の規則 (盛り上げる直前・頂点・セクションの末尾・転調の準備) に集中する
+    for (g, p) in &places {
+        let n: usize = p.iter().sum();
+        println!(
+            "sus/dim の場所 {g}: 直前 {} / 頂点 {} / 末尾 {} / 転調 {} / それ以外 {}",
+            p[0], p[1], p[2], p[3], p[4]
+        );
+        assert!(n > 0 && p[4] * 10 <= n, "{g}: {p:?}");
+        assert!(p[1] > 0, "{g}: 頂点の sus が無い {p:?}");
     }
     let all_methods: BTreeSet<&str> = methods.values().flatten().copied().collect();
     assert!(all_methods.len() >= 5, "{all_methods:?}");
@@ -1059,6 +1086,404 @@ fn intro_outro_kinds() {
         assert!(o.len() >= 3, "{g}: {o:?}");
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A メロ相当とサビ相当の間 (ビルド・B メロ・ブリッジ) にメロディがあり、音価の中央値がサビ相当より長く、
+/// 前のメロディのあるセクション (A 相当) 以上 (シンプルなタイミング)。最後の音はサビの最初の音より低い (サビへ上がる導線)
+#[test]
+fn pre_chorus_melody() {
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in SEEDS {
+            let s = generate(g, seed, &Options::default());
+            let mut ev: Vec<stats::Ev> = MELODY_TRACKS
+                .iter()
+                .flat_map(|t| stats::expand(&s, t))
+                .collect();
+            ev.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+            let in_sec = |sec: &crate::score::Section| -> Vec<stats::Ev> {
+                let (a, b) = (
+                    (sec.at - 1) as f64 * 4.0,
+                    (sec.at + sec.bars - 1) as f64 * 4.0,
+                );
+                ev.iter()
+                    .filter(|e| e.beat >= a && e.beat < b)
+                    .copied()
+                    .collect()
+            };
+            let median = |v: &[stats::Ev]| {
+                let mut d: Vec<f64> = v.iter().map(|e| e.dur).collect();
+                d.sort_by(f64::total_cmp);
+                d[d.len() / 2]
+            };
+            for (i, sec) in s.sections.iter().enumerate() {
+                let b_like = ["build", "B melo", "bridge"]
+                    .iter()
+                    .any(|n| sec.name.starts_with(n));
+                if !b_like {
+                    continue;
+                }
+                let id = format!("{g:?} {seed} {}", sec.name);
+                let v = in_sec(sec);
+                if v.len() < 4 {
+                    bad.push(format!("{id}: メロディが {} 音", v.len()));
+                    continue;
+                }
+                let m = median(&v);
+                println!("{g:?} {seed} {}: {} 音, 中央値 {m} 拍", sec.name, v.len());
+                // 前後でメロディのあるセクション
+                let around = [
+                    s.sections[..i].iter().rev().find(|x| in_sec(x).len() >= 4),
+                    s.sections.get(i + 1),
+                ];
+                for x in around.into_iter().flatten() {
+                    let w = in_sec(x);
+                    if w.len() >= 4 {
+                        println!("    {}: 中央値 {} 拍", x.name, median(&w));
+                    }
+                    // サビ相当より長く、A 相当 (EDM のハーフタイムのヴァースなど) より短くはない
+                    let after = x.at > sec.at;
+                    if w.len() >= 4 && (median(&w) > m || (after && median(&w) >= m)) {
+                        bad.push(format!(
+                            "{id}: 音価の中央値 {m} 拍が {} ({} 拍) 以下",
+                            x.name,
+                            median(&w)
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 非和声音の分類のジャンル別の合計 (`cargo test --release -- --ignored nct_report --nocapture`)。
+/// `NCT_DEBUG=house,1` で、その曲の説明できない音を前後の音と生成時の役割つきで表示する
+#[test]
+#[ignore]
+fn nct_report() {
+    println!(
+        "| genre | 音数 | CT | 経過 | 強拍/長い経過 | 刺繍 | 倚音 | 掛留 | 先取 | 逸音 | 浮いた音 | 浮いた音の割合 | 伸ばした音の衝突 | 跳躍の連続 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        let mut t = Nct::default();
+        for seed in 1..=20 {
+            t.add(&nct(&generate(g, seed, &Options::default())));
+        }
+        println!(
+            "| {g:?} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {:.3} | {} | {} |",
+            t.total(),
+            t.chord_tone,
+            t.passing,
+            t.accented_passing,
+            t.neighbor,
+            t.appoggiatura,
+            t.suspension,
+            t.anticipation,
+            t.escape,
+            t.floating,
+            t.floating as f64 / t.total() as f64,
+            t.held_clash,
+            t.leap_chain
+        );
+    }
+    // 浮いた音の内訳 (前後の音の形と、生成時の音型・役割)
+    let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+    for g in GENRES {
+        for seed in 1..=20 {
+            let s = generate(g, seed, &Options::default());
+            let p = plan_for(g, seed, &Options::default());
+            let h = Harm::new(p.scale, &p.chords);
+            let mel = compose_melody(&p, &h, &mut Rng::new(mixed_seed(g, seed), "melody"));
+            for &name in MELODY_TRACKS {
+                let ev = stats::expand(&s, name);
+                for i in 0..ev.len() {
+                    if stats::classify(&ev, i) != NctKind::Floating {
+                        continue;
+                    }
+                    let e = ev[i];
+                    let joined = |a: &stats::Ev, b: &stats::Ev| b.beat - (a.beat + a.dur) <= 0.5;
+                    let pv = i.checked_sub(1).map(|k| ev[k]).filter(|x| joined(x, &e));
+                    let nx = ev.get(i + 1).copied().filter(|x| joined(&e, x));
+                    let shape = match (pv, nx) {
+                        (_, None) => "解決しないまま休符・フレーズの終わり",
+                        (Some(a), _) if a.midi == e.midi => {
+                            "同じ高さのままコードが変わった (連打・ペダル・伸ばし)"
+                        }
+                        (_, Some(b)) if !stats_ct(&b) => {
+                            "解決先も非和声音 (2 度の連なりがコードトーンに着かない)"
+                        }
+                        (Some(a), Some(b))
+                            if (e.midi - a.midi).abs() > 2 && (b.midi - e.midi).abs() > 2 =>
+                        {
+                            "跳躍で入って跳躍で出る"
+                        }
+                        _ => "その他 (順次で入り跳躍で出る等)",
+                    };
+                    let t = (e.beat * 4.0).round() as i32;
+                    let role = mel
+                        .tracks
+                        .get(name)
+                        .and_then(|mt| mt.notes.iter().find(|n| n.start == t))
+                        .map_or("?".to_string(), |n| format!("{:?}/{:?}", n.role, n.fig));
+                    *kinds.entry(format!("形: {shape}")).or_default() += 1;
+                    *kinds.entry(format!("生成時: {role}")).or_default() += 1;
+                }
+            }
+        }
+    }
+    for (k, n) in &kinds {
+        println!("{k}: {n}");
+    }
+    if let Ok(v) = std::env::var("NCT_DEBUG") {
+        let (g, seed) = v.split_once(',').unwrap();
+        let (g, seed): (Genre, u64) = (g.parse().unwrap(), seed.parse().unwrap());
+        let s = generate(g, seed, &Options::default());
+        // 生成時の役割 (骨格音・経過音・倚音・アウフタクト) を引けるように作り直す
+        let p = plan_for(g, seed, &Options::default());
+        let h = Harm::new(p.scale, &p.chords);
+        let mel = compose_melody(&p, &h, &mut Rng::new(mixed_seed(g, seed), "melody"));
+        for &name in MELODY_TRACKS {
+            let ev = stats::expand(&s, name);
+            for i in 0..ev.len() {
+                let k = stats::classify(&ev, i);
+                if k != NctKind::Floating && std::env::var("NCT_ALL").is_err() {
+                    continue;
+                }
+                let t = (ev[i].beat * 4.0).round() as i32;
+                let role = mel
+                    .tracks
+                    .get(name)
+                    .and_then(|mt| mt.notes.iter().find(|n| n.start == t))
+                    .map(|n| format!("{:?}/{:?}", n.role, n.fig));
+                let ctx: Vec<String> = ev[i.saturating_sub(2)..(i + 3).min(ev.len())]
+                    .iter()
+                    .map(|e| format!("{}{}", e.midi, if stats_ct(e) { "" } else { "*" }))
+                    .collect();
+                println!(
+                    "{name} 小節 {} 拍 {:.2} {:?} {} [{}] chord {:?}",
+                    t / 16 + 1,
+                    (t % 16) as f64 / 4.0 + 1.0,
+                    k,
+                    role.unwrap_or_default(),
+                    ctx.join(" "),
+                    p.chords[(t / 16) as usize]
+                );
+            }
+        }
+    }
+}
+
+fn stats_ct(e: &stats::Ev) -> bool {
+    e.mask >> e.midi.rem_euclid(12) & 1 == 1
+}
+
+/// メロディの音は「コードトーン + 経過音・刺繍音 (+ 意図した倚音・掛留)」で説明できる。説明できない浮いた音は
+/// 1% 未満 (改善前は 5〜10%)
+#[test]
+fn melody_tones_are_explained() {
+    for g in GENRES {
+        let mut t = Nct::default();
+        for seed in SEEDS {
+            t.add(&nct(&generate(g, seed, &Options::default())));
+        }
+        let r = t.floating as f64 / t.total() as f64;
+        assert!(r < 0.01, "{g:?}: 浮いた音 {r:.3} {t:?}");
+    }
+}
+
+/// 転調する曲では、転調の 2 小節以上前から予兆 (新しいキーへ近づく和音・ライザー) があり、予兆の手法が複数出る。
+/// 転調は 4 小節グリッド上
+#[test]
+fn modulation_is_foreshadowed() {
+    let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut leads: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut places = [0; 2];
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in 1..=40 {
+            let p = plan_for(g, seed, &Options::default());
+            let Some((m, _)) = p.modulation else { continue };
+            let s = generate(g, seed, &Options::default());
+            assert_eq!(
+                (m - 1) % 4,
+                0,
+                "{g:?} {seed}: 転調が 4 小節グリッドの外 ({m})"
+            );
+            places[p.secs.iter().any(|x| x.at == m) as usize] += 1;
+            for f in &p.fore {
+                *kinds.entry(f).or_default() += 1;
+            }
+            let lead = foreshadow_lead(&s).unwrap_or(0);
+            *leads.entry(lead).or_default() += 1;
+            if lead < 2 || p.fore.is_empty() {
+                bad.push(format!("{g:?} {seed}: 予兆 {lead} 小節前 {:?}", p.fore));
+            }
+        }
+    }
+    println!("予兆の手法: {kinds:?}");
+    println!("予兆の始まり (転調の何小節前: 曲数): {leads:?}");
+    println!(
+        "転調の位置: サビの途中 {} / セクションの頭 {}",
+        places[0], places[1]
+    );
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    let harmonic = ["dominant pedal", "ii-V", "rising sus", "hint"];
+    assert!(
+        harmonic.iter().filter(|k| kinds.contains_key(*k)).count() >= 3,
+        "{kinds:?}"
+    );
+    assert!(places[0] > 0 && places[1] > 0);
+}
+
+/// DJ の繋ぎ目の比較 (`cargo test --release -- --ignored dj_pairs_report --nocapture`): 前の曲に合わせて作った 201 曲の
+/// 連なり (200 組) と、独立に作った 201 曲の連なりで、テンポ差・音程のずれ (セント)・キーの関係・重なる区間の
+/// コードの半音の衝突、キーとテンポのばらつきを比べる
+#[test]
+#[ignore]
+fn dj_pairs_report() {
+    fn rot(m: u16, k: i32) -> u16 {
+        let k = k.rem_euclid(12) as u32;
+        ((m << k) | (m >> ((12 - k) % 12))) & 0xFFF
+    }
+    let class = |s: &Score, last: bool| {
+        let k = if last {
+            s.key.last().unwrap()
+        } else {
+            &s.key[0]
+        };
+        let iv = k.scale.intervals();
+        (k.root.midi
+            + if iv.contains(&3) && !iv.contains(&4) {
+                3
+            } else {
+                0
+            })
+        .rem_euclid(12)
+    };
+    for chained in [false, true] {
+        let mut z = 12345u64;
+        let mut prev: Option<Score> = None;
+        let mut songs = vec![];
+        for _ in 0..201 {
+            z = z
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let g = GENRES[(z >> 33) as usize % 5];
+            let opts = Options {
+                after: prev.as_ref().filter(|_| chained).map(After::of),
+                ..Options::default()
+            };
+            let s = generate(g, z >> 40, &opts);
+            prev = Some(s.clone());
+            songs.push(s);
+        }
+        let (mut dbpm, mut cents, mut rel) = (
+            BTreeMap::<i32, usize>::new(),
+            [0usize; 4],
+            BTreeMap::<i32, usize>::new(),
+        );
+        let (mut rub8, mut bad8, mut rub16, mut bad16) = (0u32, 0, 0u32, 0);
+        for w in songs.windows(2) {
+            let (a, b) = (&w[0], &w[1]);
+            let (ta, tb) = (a.tempo[0].bpm, b.tempo[0].bpm);
+            *dbpm.entry((tb - ta).abs().round() as i32).or_default() += 1;
+            let shift = 12.0 * (ta / tb).log2();
+            let c = (100.0 * shift).abs();
+            cents[if c <= 10.0 {
+                0
+            } else if c <= 20.0 {
+                1
+            } else if c <= 30.0 {
+                2
+            } else {
+                3
+            }] += 1;
+            let sh = shift.round() as i32;
+            *rel.entry((class(b, false) - class(a, true) + sh).rem_euclid(12))
+                .or_default() += 1;
+            let (ma, mb) = (bar_masks(a), bar_masks(b));
+            let n = ma.len();
+            for i in 0..8 {
+                let r = rubs(ma[n - 8 + i], rot(mb[i], sh));
+                rub8 += r;
+                bad8 += (r > 0) as usize;
+            }
+            for i in 0..16 {
+                let r = rubs(ma[n - 16 + i], rot(mb[i], sh));
+                rub16 += r;
+                bad16 += (r > 0) as usize;
+            }
+        }
+        let keys: BTreeSet<i32> = songs
+            .iter()
+            .map(|s| s.key[0].root.midi.rem_euclid(12))
+            .collect();
+        let mut kc = [0usize; 12];
+        for s in &songs {
+            kc[s.key[0].root.midi.rem_euclid(12) as usize] += 1;
+        }
+        let bpms: Vec<f64> = songs.iter().map(|s| s.tempo[0].bpm).collect();
+        let mut bh = BTreeMap::<i32, usize>::new();
+        for b in &bpms {
+            *bh.entry(*b as i32).or_default() += 1;
+        }
+        println!(
+            "## {}",
+            if chained {
+                "前の曲に合わせる"
+            } else {
+                "独立に作曲"
+            }
+        );
+        println!("テンポ差 (BPM: 組数) {dbpm:?}");
+        println!("音程のずれ |セント| ≤10 / ≤20 / ≤30 / >30: {cents:?}");
+        println!("キーの関係 (相対長調の主音の差 + 丸めたずれ: 組数) {rel:?}");
+        println!(
+            "コードの半音の衝突: アウトロ×イントロ 8 小節 平均 {:.2} 組/小節 (衝突のある小節 {:.0}%)、ロングミックス 16 小節 平均 {:.2} 組/小節 ({:.0}%)",
+            rub8 as f64 / 1600.0,
+            bad8 as f64 / 16.0,
+            rub16 as f64 / 3200.0,
+            bad16 as f64 / 32.0
+        );
+        println!("主音のピッチクラス {} 種: {kc:?}", keys.len());
+        println!("テンポ (BPM: 曲数) {bh:?}");
+    }
+}
+
+/// 前の曲に合わせて作ると、テンポ差は 3 BPM 以内 (140〜150 BPM)、キーは同じキー (相対調含む) か 5 度関係
+/// (テンポ差による音程のずれを半音に丸めて含める)
+#[test]
+fn follows_previous_song() {
+    let class = |k: &KeyChange| {
+        let iv = k.scale.intervals();
+        (k.root.midi
+            + if iv.contains(&3) && !iv.contains(&4) {
+                3
+            } else {
+                0
+            })
+        .rem_euclid(12)
+    };
+    let mut prev = generate(Genre::House, 1, &Options::default());
+    for i in 0..30u64 {
+        let g = GENRES[(i * 3 % 5) as usize];
+        let opts = Options {
+            after: Some(After::of(&prev)),
+            ..Options::default()
+        };
+        let s = generate(g, i + 100, &opts);
+        let (ta, tb) = (prev.tempo[0].bpm, s.tempo[0].bpm);
+        assert!(
+            (tb - ta).abs() <= 3.0 && (140.0..=150.0).contains(&tb),
+            "{g:?}: {ta} → {tb}"
+        );
+        let sh = (12.0 * (ta / tb).log2()).round() as i32;
+        let rel = (class(&s.key[0]) - class(prev.key.last().unwrap()) + sh).rem_euclid(12);
+        assert!(matches!(rel, 0 | 5 | 7), "{g:?}: キーの関係 {rel}");
+        prev = s;
+    }
 }
 
 /// 1 トラックだけの短い譜面を描画する (master は素通し・音量 1)。`clip` は clips の 1 行 (`{ notes: ... }`)
@@ -1232,6 +1657,16 @@ fn reverse_ends_on_bar() {
         }
         assert!(a == b, "{kind}: ブロックサイズで結果が変わった");
     }
+}
+
+/// アプローチノートの行き先: 臨時記号 (後置の # / b) 付きのルートは None
+#[test]
+fn bass_root_degree() {
+    use super::rhythm::root_degree;
+    assert_eq!(root_degree("5"), Some(5));
+    assert_eq!(root_degree("4(sus4)"), Some(4));
+    assert_eq!(root_degree("6b(maj)"), None);
+    assert_eq!(root_degree("4#"), None);
 }
 
 /// ベースのリズムパターン: ジャンルごとに 4 種類以上がシードとセクションで選ばれ、ジャンル間で分布が違う

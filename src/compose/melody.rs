@@ -267,7 +267,7 @@ pub(crate) static EDM: Style = Style {
     hi: 6,
     p_app: 0.1,
     p_skip: 0.35,
-    p_repeat: 0.25,
+    p_repeat: 0.12,
     max_run: 3,
     mutate: 0.4,
     bars: 1,
@@ -282,8 +282,8 @@ pub(crate) static EDM: Style = Style {
         &[Same, Seq, Same, Tail, Same, Seq, Same, Contrast],
     ],
     figures: &[
-        (Figure::Repeat, 0.4),
-        (Figure::Line, 0.4),
+        (Figure::Repeat, 0.3),
+        (Figure::Line, 0.5),
         (Figure::Arp, 0.2),
     ],
     p_oct: 0.3,
@@ -1579,11 +1579,11 @@ fn add_pickup(st: &Style, h: &Harm, line: &mut Vec<Note>, head: i32, plan: &Pick
             steps[k] = c;
         }
     }
-    // 音域とフレーズの最高音を越えない (越えるなら下から順次に切り替える)
+    // 音域とフレーズの最高音を越えず、頭の音から 6 度より下へ離れない (外れるなら下から順次に切り替える)
     let top = line.iter().map(|x| x.step).max().unwrap_or(first.step);
     if steps
         .iter()
-        .any(|&s| s > top.max(first.step + 1) || s < st.lo - 3)
+        .any(|&s| s > top.max(first.step + 1) || s < st.lo - 3 || s < first.step - 5)
     {
         for k in 0..n {
             steps[k] = first.step - (n - k).min(3) as i32;
@@ -1694,6 +1694,311 @@ pub(crate) fn vary_tail(
     place_climax(rng, st, h, &mut v, to, len);
     limit_runs(st, h, &mut v);
     v
+}
+
+/// B メロ (A メロ / ヴァースとサビの間) のシンプルなメロディ。音数を絞り、2 分・付点 4 分・全音符を中心に拍頭へ乗せ、
+/// コードトーンだけで狭い音域を少しずつ上がって、サビの最初の音 `target` (段数) の手前のコードトーンで止まる。
+/// `sparse` (ビルドアップ型のジャンル) はスネアロール・ライザーと共存するよう、全音符のロングトーンだけにする。
+/// 最後の小節は 3 拍で切って、サビのアウフタクトとフィルの場所を空ける
+pub(crate) fn pre_chorus(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    at: i32,
+    bars: i32,
+    target: i32,
+    sparse: bool,
+) -> Vec<Note> {
+    let cells: &[&str] = if sparse {
+        &["x---------------"]
+    } else {
+        &[
+            "x-------x-------",
+            "x-----------x---",
+            "x-----x-x-------",
+            "x---x---x-------",
+            "x---------------",
+        ]
+    };
+    // 2 小節ごとに同じリズムを繰り返す (問いと答えの形が聞き取れるように)
+    let mut v = vec![];
+    let mut pair: Vec<&str> = vec![];
+    for b in 0..bars {
+        let cell = if b == bars - 1 {
+            "x-----------...."
+        } else if b % 4 >= 2 && pair.len() == 2 {
+            pair[(b % 2) as usize]
+        } else {
+            let c = *rng.pick(cells);
+            if b % 4 < 2 {
+                if b % 4 == 0 {
+                    pair.clear();
+                }
+                pair.push(c);
+            }
+            c
+        };
+        v.extend(parse_cell(cell, at + b * BAR, 0));
+    }
+    // コードの変わり目をまたぐ音は変わり目で分ける (音高を決めた後、同じ高さならまた繋ぐ)
+    let mut k = 0;
+    while k < v.len() {
+        let n = v[k];
+        if let Some(c) = (n.start + 1..n.end()).find(|&t| h.chord_id(t) != h.chord_id(n.start)) {
+            v[k].len = c - n.start;
+            v.insert(
+                k + 1,
+                Note {
+                    start: c,
+                    len: n.end() - c,
+                    ..n
+                },
+            );
+        }
+        k += 1;
+    }
+    // 音域: サビの最初の音の 4〜6 段下から、その 1 段以上下まで
+    let top = (target - 1).min(st.hi);
+    let start = (target - rng.range(4, 6)).max(st.lo - 1).min(top - 2);
+    let n = v.len();
+    let mut prev = start;
+    for i in 0..n {
+        let t = v[i].start;
+        let x = if n > 1 {
+            i as f64 / (n - 1) as f64
+        } else {
+            1.0
+        };
+        let want = start as f64 + (top - start) as f64 * x;
+        // 上がる向きを保つ (前の音より 1 段を超えて下がらない)。サビの最初の音には届かない。
+        // 同じ高さは控えめに、3 回は続けない
+        let run2 = i >= 2 && v[i - 1].step == v[i - 2].step;
+        let score = |c: i32| {
+            (c as f64 - want).abs()
+                + 0.3 * (c - prev).abs() as f64
+                + if c < prev - 1 { 3.0 } else { 0.0 }
+                + if c > top { 2.0 } else { 0.0 }
+                + if c == prev {
+                    if run2 { 5.0 } else { 1.0 }
+                } else {
+                    0.0
+                }
+        };
+        let c = (start - 2..=top + 2)
+            .filter(|&c| h.is_ct(t, c))
+            .min_by(|&a, &b| score(a).total_cmp(&score(b)))
+            .unwrap_or(prev);
+        v[i].step = c;
+        v[i].acc = h.alt(t, c);
+        v[i].role = Role::Chord;
+        prev = c;
+    }
+    // 分けた音が同じ高さで続いていれば繋ぎ直す
+    let mut out: Vec<Note> = vec![];
+    for n in v {
+        match out.last_mut() {
+            Some(l)
+                if l.end() == n.start && l.step == n.step && l.acc == n.acc && n.start % 4 != 0 =>
+            {
+                l.len += n.len
+            }
+            _ => out.push(n),
+        }
+    }
+    out
+}
+
+/// 仕上げ: メロディの音を「その時点のコードの構成音 + それらを繋ぐ経過音」に整理する (docs/melody.md 6.4)。
+/// 説明のつく非和声音だけを残し、それ以外 (浮いた音) は近くのコードトーンへ動かす。残すのは
+/// - 経過音: 弱拍 (1・3 拍目以外) で 4 分以下 (コードトーンと半音でぶつかる音は 8 分に切り詰める)、前後と同じ向きの 2 度で繋がり、先がコードトーン (2 つ続く経過音も可)
+/// - 刺繍音: 経過音と同じ長さの条件で、前のコードトーンから 2 度離れて戻る
+/// - 倚音: 生成時に意図して置いたもの (`Role::Appoggiatura`) が 2 度でコードトーンへ解決するとき
+/// - 掛留: 前のコードトーンを同じ高さで保ち、2 度下のコードトーンへ解決するとき
+///
+/// また、1 拍以上伸ばしている音が途中で変わったコードと半音でぶつかるなら、変わり目で分けて後ろを近くの
+/// コードトーンへ動かす (掛留の解決の形になる)。動かした音の数を返す
+pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
+    line.sort_by_key(|n| n.start);
+    for n in line.iter_mut() {
+        n.acc = h.alt(n.start, n.step);
+    }
+    let mut moved = 0;
+    let joined = |a: &Note, b: &Note| b.start - a.end() <= 2;
+    for _ in 0..6 {
+        let mut changed = 0;
+        let n = line.len();
+        for i in 0..n {
+            let e = line[i];
+            if h.is_ct(e.start, e.step) {
+                continue;
+            }
+            let ct = |x: &Note| h.is_ct(x.start, x.step);
+            let p = (i > 0 && joined(&line[i - 1], &e)).then(|| line[i - 1]);
+            let q = (i + 1 < n && joined(&e, &line[i + 1])).then(|| line[i + 1]);
+            // 弱拍で短い (8 分以下。コードトーンと半音でぶつからない音は 4 分まで)
+            let weak = e.start % 8 != 0 && e.len <= 4;
+            let ok = match (p, q) {
+                (Some(p), Some(q)) => {
+                    let (d1, d2) = (e.step - p.step, q.step - e.step);
+                    // 2 度 (段で 1、半音で 1〜2。和声的短音階の増 2 度は跳躍とみなす)
+                    let pit = |x: &Note| h.scale.semis(x.step) + x.acc;
+                    let semis_ok = |a: &Note, b: &Note| (1..=2).contains(&(pit(a) - pit(b)).abs());
+                    let steps =
+                        d1.abs() == 1 && d2.abs() == 1 && semis_ok(&p, &e) && semis_ok(&e, &q);
+                    let after = line.get(i + 2).filter(|r| joined(&q, r));
+                    let passing = weak
+                        && steps
+                        && d1 == d2
+                        && (ct(&q) || after.is_some_and(|r| r.step - q.step == d2 && ct(r)));
+                    let neighbor = weak && steps && d1 == -d2 && ct(&p);
+                    let app = e.role == Role::Appoggiatura && d2.abs() == 1 && ct(&q);
+                    let sus = d1 == 0 && ct(&p) && d2 == -1 && ct(&q);
+                    passing || neighbor || app || sus
+                }
+                (None, Some(q)) => {
+                    e.role == Role::Appoggiatura && (q.step - e.step).abs() == 1 && ct(&q)
+                }
+                _ => false,
+            };
+            if ok {
+                // 経過音・刺繍音でも、コードトーンと半音でぶつかるなら 8 分までに短くする (伴奏と濁り続けない)
+                if e.len > 2 && e.role != Role::Appoggiatura && h.rubs(e.start, e.step) {
+                    line[i].len = 2;
+                    changed += 1;
+                }
+                continue;
+            }
+            // 近いコードトーンのうち、次の音へ近く、前の音から跳びすぎないもの
+            // 直前が 4 段以上の跳躍なら、反対向きに動く音を選ぶ (跳躍後の反行を崩さない)
+            let leap = p.and_then(|p| {
+                (i >= 2 && joined(&line[i - 2], &p))
+                    .then(|| p.step - line[i - 2].step)
+                    .filter(|l| l.abs() >= 4)
+                    .map(|l| (p.step, l))
+            });
+            let run = p.is_some_and(|p| i >= 2 && line[i - 2].step == p.step);
+            let cost = |c: i32| {
+                (c - e.step).abs() * 2
+                    + q.map_or(0, |q| (q.step - c).abs())
+                    + p.map_or(0, |p| (p.step - c).abs())
+                    + leap.map_or(0, |(ps, l)| if (c - ps) * l.signum() >= 0 { 6 } else { 0 })
+                    + if p.is_some_and(|p| p.step == c) {
+                        if run { 5 } else { 3 }
+                    } else {
+                        0
+                    }
+            };
+            // 弱拍の短い音で、前後がコードトーンなら経過音 (3 度の間を埋める) か刺繍音 (同じ音の間) に直す。
+            // 全部をコードトーンにすると 3 度ばかりになり、2 度の動きが消えるため
+            let pit = |x: &Note| h.scale.semis(x.step) + x.acc;
+            let fill = match (p, q) {
+                (Some(p), Some(q)) if weak && ct(&p) && ct(&q) => {
+                    let cands: Vec<i32> = match q.step - p.step {
+                        2 | -2 => vec![(p.step + q.step) / 2],
+                        0 => vec![p.step + 1, p.step - 1],
+                        _ => vec![],
+                    };
+                    cands.into_iter().find(|&c| {
+                        let x = Note {
+                            step: c,
+                            acc: h.alt(e.start, c),
+                            ..e
+                        };
+                        (1..=2).contains(&(pit(&x) - pit(&p)).abs())
+                            && (1..=2).contains(&(pit(&q) - pit(&x)).abs())
+                            && !h.rubs(e.start, c)
+                    })
+                }
+                _ => None,
+            };
+            if let Some(c) = fill.or_else(|| {
+                (e.step - 3..=e.step + 3)
+                    .filter(|&c| h.is_ct(e.start, c))
+                    .min_by_key(|&c| cost(c))
+            }) {
+                line[i].step = c;
+                line[i].acc = h.alt(e.start, c);
+                if line[i].role != Role::Pickup {
+                    line[i].role = if h.is_ct(e.start, c) {
+                        Role::Chord
+                    } else {
+                        Role::Passing
+                    };
+                }
+                changed += 1;
+            }
+        }
+        // 5 度以上の跳躍の次の音が同じ向き (か同音) なら、反対向きのコードトーンへ (跳躍後の反行)
+        let pit = |x: &Note| h.scale.semis(x.step) + x.acc;
+        for i in 1..n.saturating_sub(1) {
+            let (p, e, q) = (line[i - 1], line[i], line[i + 1]);
+            let a = pit(&e) - pit(&p);
+            if a.abs() < 7 || !joined(&p, &e) || !joined(&e, &q) {
+                continue;
+            }
+            let b = q.step - e.step;
+            if b != 0 && b.signum() != a.signum() {
+                continue;
+            }
+            let dir = -a.signum();
+            if let Some(c) = (1..=3)
+                .map(|k| e.step + dir * k)
+                .find(|&c| h.is_ct(q.start, c))
+            {
+                line[i + 1].step = c;
+                line[i + 1].acc = h.alt(q.start, c);
+                changed += 1;
+            }
+        }
+        moved += changed;
+        if changed == 0 {
+            break;
+        }
+    }
+    // 直した結果、同じ高さが 4 つ続いたら 4 つ目を近くの別のコードトーンへ
+    for i in 3..line.len() {
+        let st = line[i].step;
+        if line[i - 3..i].iter().all(|x| x.step == st)
+            && let Some(c) = [1, -1, 2, -2]
+                .map(|d| st + d)
+                .into_iter()
+                .find(|&c| h.is_ct(line[i].start, c))
+        {
+            line[i].step = c;
+            line[i].acc = h.alt(line[i].start, c);
+            moved += 1;
+        }
+    }
+    // 伸ばしている間に変わったコードとの半音の衝突
+    let mut i = 0;
+    while i < line.len() {
+        let e = line[i];
+        if e.len >= 4
+            && let Some(c) = (e.start + 1..e.end()).find(|&t| h.chord_id(t) != h.chord_id(e.start))
+            && !h.is_ct(c, e.step)
+            && h.rubs(c, e.step)
+            && let Some(s) = [-1, 1, -2, 2]
+                .map(|d| e.step + d)
+                .into_iter()
+                .find(|&s| h.is_ct(c, s))
+        {
+            line[i].len = c - e.start;
+            line.insert(
+                i + 1,
+                Note {
+                    start: c,
+                    len: e.end() - c,
+                    step: s,
+                    acc: h.alt(c, s),
+                    role: Role::Chord,
+                    ..e
+                },
+            );
+            moved += 1;
+        }
+        i += 1;
+    }
+    moved
 }
 
 /// 別の場所 (コードが違うかもしれない) に置いた音をコードに合わせ直す

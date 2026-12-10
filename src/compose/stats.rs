@@ -51,6 +51,8 @@ pub struct MelodyStats {
     pub pickup_motif_ratio: f64,
     /// セクションの頭に置いたメロディの配置のうち、アウフタクトで始まる割合 (サビ・ドロップの入りなど)
     pub entry_pickup_ratio: f64,
+    /// サビ相当 (`kind: drop`) のセクションの頭の配置のうち、アウフタクトで始まる割合 (主要な入り)
+    pub main_entry_pickup_ratio: f64,
     /// セクションの頭以外の 4 小節グリッドの頭の配置のうち、アウフタクトで始まる割合 (まれであるべき)
     pub inner_pickup_ratio: f64,
     /// アウフタクトの回数 (メロディの配置のうち pickup > 0 のもの)
@@ -95,11 +97,12 @@ impl fmt::Display for MelodyStats {
         )?;
         writeln!(
             f,
-            "  弱起 {} 回 / フレーズ {:.2} / モチーフ {:.2} / セクション頭 {:.2} / それ以外の 4 小節頭 {:.2} / 長さの分布 [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] {:?}",
+            "  弱起 {} 回 / フレーズ {:.2} / モチーフ {:.2} / セクション頭 {:.2} (サビ相当 {:.2}) / それ以外の 4 小節頭 {:.2} / 長さの分布 [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] {:?}",
             self.pickup_count,
             self.pickup_ratio,
             self.pickup_motif_ratio,
             self.entry_pickup_ratio,
+            self.main_entry_pickup_ratio,
             self.inner_pickup_ratio,
             self.pickup_lens
         )?;
@@ -418,6 +421,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
     let (mut units, mut with_pickup, mut entries, mut entries_pickup) = (0, 0, 0, 0);
     let (mut phrases4, mut phrases4_pickup) = (0, 0);
     let (mut inner, mut inner_pickup) = (0, 0);
+    let (mut mains, mut mains_pickup) = (0, 0);
     for t in s
         .tracks
         .iter()
@@ -434,6 +438,12 @@ pub fn analyze(s: &Score) -> MelodyStats {
             let head4 = p.at.beat == 1.0 && (p.at.bar - 1) % 4 == 0;
             phrases4 += head4 as usize;
             phrases4_pickup += (head4 && clip.pickup > 0.0) as usize;
+            let main = p.at.beat == 1.0
+                && s.sections
+                    .iter()
+                    .any(|sec| sec.at == p.at.bar && sec.kind == SectionKind::Drop);
+            mains += main as usize;
+            mains_pickup += (main && clip.pickup > 0.0) as usize;
             inner += (head4 && !entry) as usize;
             inner_pickup += (head4 && !entry && clip.pickup > 0.0) as usize;
             if clip.pickup > 0.0 {
@@ -454,6 +464,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
     st.pickup_motif_ratio = ratio(with_pickup, units);
     st.entry_pickup_ratio = ratio(entries_pickup, entries);
     st.inner_pickup_ratio = ratio(inner_pickup, inner);
+    st.main_entry_pickup_ratio = ratio(mains_pickup, mains);
     st.pickup_count = with_pickup;
     let mut counts = vec![0usize; s.bars as usize];
     for t in &s.tracks {
@@ -662,4 +673,284 @@ pub(crate) fn signature(s: &Score) -> Vec<(i32, i32)> {
             ((in_bar * 4.0).round() as i32, w[1].midi - w[0].midi)
         })
         .collect()
+}
+
+/// メロディの非和声音の分類 (音の数)。発音時点のコードで判定し、前後の音とは休符 (8 分を超える隙間) を
+/// 挟まないときだけ繋がっているとみなす
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Nct {
+    /// コードトーン
+    pub chord_tone: usize,
+    /// 経過音: 前後と同じ向きの順次 (1〜2 半音) で繋がり、弱拍・1 拍以下で、次の音がコードトーン
+    pub passing: usize,
+    /// 強拍か 1 拍を超える経過音 (順次では繋がっているが目立つ)
+    pub accented_passing: usize,
+    /// 刺繍音: 順次で離れて同じ音へ戻る
+    pub neighbor: usize,
+    /// 倚音: 跳躍 (かフレーズの頭) で入り、順次でコードトーンへ解決する
+    pub appoggiatura: usize,
+    /// 掛留: 前の音 (前のコードのコードトーン) と同じ高さのまま次のコードに入り、順次で解決する
+    pub suspension: usize,
+    /// 先取音: 短い弱拍の音で、次のコードトーンと同じ高さ
+    pub anticipation: usize,
+    /// 逸音: 順次で入り、反対向きの跳躍でコードトーンへ離れる
+    pub escape: usize,
+    /// 説明できない非和声音 (跳躍で入って跳躍で出る、解決しない、フレーズの終わりの非和声音など)
+    pub floating: usize,
+    /// コードトーンとして鳴り始め、1 拍以上伸びたまま次のコードの構成音と半音でぶつかる音
+    pub held_clash: usize,
+    /// 同じ向きの 5 半音以上の跳躍が 2 回続いた箇所
+    pub leap_chain: usize,
+}
+
+impl Nct {
+    pub fn total(&self) -> usize {
+        self.chord_tone
+            + self.passing
+            + self.accented_passing
+            + self.neighbor
+            + self.appoggiatura
+            + self.suspension
+            + self.anticipation
+            + self.escape
+            + self.floating
+    }
+    pub fn add(&mut self, o: &Nct) {
+        self.chord_tone += o.chord_tone;
+        self.passing += o.passing;
+        self.accented_passing += o.accented_passing;
+        self.neighbor += o.neighbor;
+        self.appoggiatura += o.appoggiatura;
+        self.suspension += o.suspension;
+        self.anticipation += o.anticipation;
+        self.escape += o.escape;
+        self.floating += o.floating;
+        self.held_clash += o.held_clash;
+        self.leap_chain += o.leap_chain;
+    }
+}
+
+/// 非和声音の種類 (分類の結果)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NctKind {
+    ChordTone,
+    Passing,
+    AccentedPassing,
+    Neighbor,
+    Appoggiatura,
+    Suspension,
+    Anticipation,
+    Escape,
+    Floating,
+}
+
+fn is_ct(e: &Ev) -> bool {
+    e.mask >> e.midi.rem_euclid(12) & 1 == 1
+}
+
+/// 1 本のメロディ (時刻順) の i 番目の音を分類する
+pub(crate) fn classify(ev: &[Ev], i: usize) -> NctKind {
+    let e = &ev[i];
+    if is_ct(e) {
+        return NctKind::ChordTone;
+    }
+    let joined = |a: &Ev, b: &Ev| b.beat - (a.beat + a.dur) <= 0.5 + 1e-9;
+    let p = i.checked_sub(1).map(|k| &ev[k]).filter(|p| joined(p, e));
+    let n = ev.get(i + 1).filter(|n| joined(e, n));
+    let step = |a: i32, b: i32| (1..=2).contains(&(a - b).abs());
+    let in_bar = e.beat.rem_euclid(4.0);
+    let strong = (in_bar - in_bar.round()).abs() < 1e-6 && (in_bar.round() as i32) % 2 == 0;
+    match (p, n) {
+        (Some(p), Some(n)) if step(p.midi, e.midi) && step(e.midi, n.midi) => {
+            if (e.midi - p.midi).signum() == (n.midi - e.midi).signum() {
+                if !is_ct(n) && !(i + 2 < ev.len() && is_ct(&ev[i + 2])) {
+                    NctKind::Floating
+                } else if strong || e.dur > 1.0 {
+                    NctKind::AccentedPassing
+                } else {
+                    NctKind::Passing
+                }
+            } else if p.midi == n.midi || is_ct(n) {
+                NctKind::Neighbor
+            } else {
+                NctKind::Floating
+            }
+        }
+        (Some(p), Some(n)) if p.midi == e.midi && step(e.midi, n.midi) && is_ct(n) => {
+            NctKind::Suspension
+        }
+        (_, Some(n)) if n.midi == e.midi && is_ct(n) && e.dur <= 0.5 && !strong => {
+            NctKind::Anticipation
+        }
+        (Some(p), Some(n)) if step(p.midi, e.midi) && is_ct(n) && !step(e.midi, n.midi) => {
+            if (e.midi - p.midi).signum() != (n.midi - e.midi).signum() {
+                NctKind::Escape
+            } else {
+                NctKind::Floating
+            }
+        }
+        (_, Some(n)) if step(e.midi, n.midi) && is_ct(n) => NctKind::Appoggiatura,
+        _ => NctKind::Floating,
+    }
+}
+
+/// メロディのトラック (lead / vox / keys) の非和声音を分類して数える
+pub fn nct(s: &Score) -> Nct {
+    let mut r = Nct::default();
+    let cx = Ctx::new(s);
+    for &name in MELODY_TRACKS {
+        let ev = expand(s, name);
+        for i in 0..ev.len() {
+            match classify(&ev, i) {
+                NctKind::ChordTone => r.chord_tone += 1,
+                NctKind::Passing => r.passing += 1,
+                NctKind::AccentedPassing => r.accented_passing += 1,
+                NctKind::Neighbor => r.neighbor += 1,
+                NctKind::Appoggiatura => r.appoggiatura += 1,
+                NctKind::Suspension => r.suspension += 1,
+                NctKind::Anticipation => r.anticipation += 1,
+                NctKind::Escape => r.escape += 1,
+                NctKind::Floating => r.floating += 1,
+            }
+            let e = &ev[i];
+            // 伸ばしている間に変わったコードとの半音の衝突
+            if is_ct(e) && e.dur >= 1.0 {
+                let mut t = e.beat + 0.25;
+                while t < e.beat + e.dur - 1e-9 {
+                    if let Some(c) = cx.chord(t) {
+                        let (root, scale) = cx.key(t);
+                        let croot = root + scale.semis(c.root_step) + c.acc;
+                        let mask = c.tones[..c.len]
+                            .iter()
+                            .fold(0u16, |m, &x| m | 1 << (croot + x).rem_euclid(12));
+                        let pc = e.midi.rem_euclid(12);
+                        if mask >> pc & 1 == 0
+                            && [1, 11].iter().any(|d| mask >> ((pc + d) % 12) & 1 == 1)
+                        {
+                            r.held_clash += 1;
+                            break;
+                        }
+                    }
+                    t += 0.25;
+                }
+            }
+            if i >= 2 {
+                let (a, b) = (ev[i - 1].midi - ev[i - 2].midi, e.midi - ev[i - 1].midi);
+                let joined = e.beat - (ev[i - 1].beat + ev[i - 1].dur) <= 0.5
+                    && ev[i - 1].beat - (ev[i - 2].beat + ev[i - 2].dur) <= 0.5;
+                if joined && a.abs() >= 5 && b.abs() >= 5 && a.signum() == b.signum() {
+                    r.leap_chain += 1;
+                }
+            }
+        }
+    }
+    r
+}
+
+/// sus / dim の和音 (sus2・sus4・7sus4・dim・dim7・m7b5) がどこに置かれているかの数:
+/// [盛り上げる直前 (サビ相当の直前の小節・最高音の小節の前の小節), 盛り上がりの瞬間 (サビ相当の最高音の小節),
+/// セクションの末尾 (最後の 2 小節。V → I の終止の V を含む), 転調の準備と予兆 (転調の 1〜5 小節前), それ以外]
+pub fn color_places(s: &Score) -> [usize; 5] {
+    use crate::score::Quality as Q;
+    let peaks: Vec<usize> = climax(s).drops.iter().map(|d| d.1).collect();
+    let mods: Vec<u32> = s.key.iter().skip(1).map(|k| k.at.bar).collect();
+    let mut r = [0; 5];
+    for prog in &s.chords {
+        for (bi, bar) in prog.prog.0.iter().enumerate() {
+            let b = prog.at + bi as u32; // 1 始まり
+            for c in bar {
+                if !matches!(
+                    c.quality,
+                    Some(Q::Sus2 | Q::Sus4 | Q::Dom7Sus4 | Q::Dim | Q::Dim7 | Q::M7b5)
+                ) {
+                    continue;
+                }
+                let sec_end = s.sections.iter().position(|x| x.at + x.bars - 1 == b);
+                let before_drop = sec_end
+                    .and_then(|i| s.sections.get(i + 1))
+                    .is_some_and(|x| x.kind == SectionKind::Drop);
+                let k = if mods.iter().any(|&m| b < m && b + 5 >= m) {
+                    3
+                } else if peaks.contains(&(b as usize)) {
+                    1
+                } else if before_drop || peaks.contains(&(b as usize + 1)) {
+                    0
+                } else if sec_end.is_some() || s.sections.iter().any(|x| x.at + x.bars - 2 == b) {
+                    2
+                } else {
+                    4
+                };
+                r[k] += 1;
+            }
+        }
+    }
+    r
+}
+
+/// 転調の予兆が転調の何小節前から始まるか (転調が無ければ None)。転調の 8〜1 小節前のうち、最初に次のどれかが
+/// 現れる小節を数える: 新しいキーにしか無い音を含むコード、新しいキーの V を根音にする旧キーの三和音でないコード、
+/// ライザー (転調の小節で終わるもの)。編曲の予兆 (キメ) は 1 小節なので数えない
+pub fn foreshadow_lead(s: &Score) -> Option<u32> {
+    let k = s.key.get(1)?;
+    let m = k.at.bar;
+    let (old, sc) = (s.key[0].root.midi, s.key[0].scale);
+    let semis = (k.root.midi - old).rem_euclid(12);
+    let in_scale =
+        |pc: i32, tonic: i32| (0..7).any(|d| (sc.semis(d) + tonic - pc).rem_euclid(12) == 0);
+    let cx = Ctx::new(s);
+    let mut first: Option<u32> = None;
+    for &(t, ref c) in &cx.chords {
+        let b = cx.bar_of(t) as u32 + 1;
+        if b + 8 < m || b >= m {
+            continue;
+        }
+        let root = sc.semis(c.root_step) + c.acc;
+        let new_only = c.tones[..c.len]
+            .iter()
+            .any(|&x| !in_scale(root + x, 0) && in_scale(root + x, semis));
+        // 新しいキーの V を根音にする、旧キーの三和音ではないコード (sus4 のペダルなど)
+        let r = root.rem_euclid(12);
+        let diatonic = c.acc == 0
+            && c.len == 3
+            && c.tones[1] == sc.semis(c.root_step + 2) - sc.semis(c.root_step)
+            && c.tones[2] == sc.semis(c.root_step + 4) - sc.semis(c.root_step);
+        if new_only || (r == (semis + 7) % 12 && !diatonic) {
+            first = Some(first.map_or(b, |f| f.min(b)));
+        }
+    }
+    if let Some(t) = s.tracks.iter().find(|t| t.name == "riser") {
+        for p in &t.clips {
+            let len = s.clips[&p.clip].body_len() / 4.0;
+            let end = p.at.bar as f64 + len * p.loops as f64;
+            if (end - m as f64).abs() < 0.01 && p.at.bar < m {
+                first = Some(first.map_or(p.at.bar, |f| f.min(p.at.bar)));
+            }
+        }
+    }
+    first.map(|b| m - b)
+}
+
+/// 小節ごとのコードの構成音 (絶対的なピッチクラスのビットマスク。1 小節に複数のコードがあれば合わせる)
+pub fn bar_masks(s: &Score) -> Vec<u16> {
+    let cx = Ctx::new(s);
+    let mut out = vec![0u16; s.bars as usize];
+    for &(t, ref c) in &cx.chords {
+        let (root, sc) = cx.key(t);
+        let r = root + sc.semis(c.root_step) + c.acc;
+        if let Some(m) = out.get_mut(cx.bar_of(t)) {
+            for &x in &c.tones[..c.len] {
+                *m |= 1 << (r + x).rem_euclid(12);
+            }
+        }
+    }
+    out
+}
+
+/// 2 つの構成音の間の半音の組の数 (重ねたときの濁りの目安)
+pub fn rubs(a: u16, b: u16) -> u32 {
+    let rot = |m: u16, k: u32| ((m << k) | (m >> (12 - k))) & 0xFFF;
+    (0..12)
+        .filter(|&p| a >> p & 1 == 1)
+        .map(|p| (rot(b, 1) >> p & 1) as u32 + (rot(b, 11) >> p & 1) as u32)
+        .sum()
 }

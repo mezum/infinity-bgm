@@ -17,7 +17,10 @@ mod sound;
 mod stats;
 mod transition;
 
-pub use stats::{Clashes, Climax, MELODY_TRACKS, MelodyStats, analyze, clashes, climax};
+pub use stats::{
+    Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, bar_masks, clashes, climax,
+    color_places, foreshadow_lead, nct, rubs,
+};
 
 use crate::fx::{FilterFx, FxSpec};
 use crate::score::{
@@ -40,6 +43,42 @@ pub struct Options {
     pub bpm: Option<f64>,
     /// 曲名 (省略時はシードから作る)
     pub title: Option<String>,
+    /// 前の曲 (DJ で重ねる相手)。あればテンポ・キー・イントロのコードを合わせる (README の「曲の繋ぎ目の和声」)
+    pub after: Option<After>,
+}
+
+/// 前の曲の終わりの情報。DJ で重ねたときに濁らないよう、次の曲のテンポ (前の曲から ±2 BPM 程度の
+/// ランダムウォーク)・キー (同じキーか 5 度関係)・イントロのコード (前の曲の最後の 16 小節と半音でぶつかりにくいもの) を決める
+#[derive(Debug, Clone, PartialEq)]
+pub struct After {
+    /// 最後のテンポ
+    pub bpm: f64,
+    /// 最後のキーの「相対長調の主音」のピッチクラス (短調系は主音 +3。dj の key_class と同じ)
+    pub key_class: i32,
+    /// 最後の 16 小節のコードの構成音 (絶対的なピッチクラスのビットマスク、小節ごと。足りなければ前を 0 で埋める)
+    pub bars: Vec<u16>,
+}
+
+impl After {
+    pub fn of(s: &Score) -> After {
+        let k = s.key.last().unwrap();
+        let iv = k.scale.intervals();
+        let minor = iv.contains(&3) && !iv.contains(&4);
+        let mut bars = bar_masks(s);
+        let n = bars.len();
+        bars = if n >= 16 {
+            bars.split_off(n - 16)
+        } else {
+            let mut v = vec![0; 16 - n];
+            v.extend(bars);
+            v
+        };
+        After {
+            bpm: s.tempo.last().unwrap().bpm,
+            key_class: (k.root.midi + if minor { 3 } else { 0 }).rem_euclid(12),
+            bars,
+        }
+    }
 }
 
 /// 生成できるジャンル
@@ -68,10 +107,11 @@ impl std::str::FromStr for Genre {
 }
 
 /// 無限再生用: 呼ぶたびに、有効なジャンル (空なら全ジャンル) からランダムに 1 曲作る関数を返す。
-/// 同じ `seed` と同じ呼び出し列からは同じ曲順になる
-pub fn endless(seed: u64) -> impl FnMut(&[Genre]) -> Score + Send {
+/// 同じ `seed` と同じ呼び出し列からは同じ曲順になる。
+/// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)
+pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Send {
     let mut state = seed;
-    move |genres| {
+    move |genres, after| {
         // SplitMix64
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = state;
@@ -84,7 +124,11 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre]) -> Score + Send {
             genres
         };
         let genre = pool[(z >> 32) as usize % pool.len()];
-        generate(genre, z & 0xFFFF_FFFF, &Options::default())
+        let opts = Options {
+            after: after.cloned(),
+            ..Options::default()
+        };
+        generate(genre, z & 0xFFFF_FFFF, &opts)
     }
 }
 
@@ -107,6 +151,12 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     // メロディを先に作り、ドロップの最高音の小節に編曲の山 (レイヤー・クラッシュ・フィル) を合わせる
     let mut mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
     lift_last_drop(&plan, &harm, &mut mel);
+    // 頂点の音を sus の音にしてから解決し、その前の小節に緊張する減七を置く (コードを変えるので和声を作り直す)
+    climax_colors(&mut plan, &harm, &mut mel);
+    let harm = Harm::new(plan.scale, &plan.chords);
+    for mt in mel.tracks.values_mut() {
+        melody::tidy(&harm, &mut mt.notes);
+    }
     plan.peaks = peaks(&plan, &mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
@@ -401,6 +451,26 @@ fn forms(g: Genre) -> &'static [&'static [(Part, u32)]] {
 /// 生成テンポの範囲。DJ のロングミックスでビートを合わせやすいよう、全ジャンルを 140〜150 BPM に
 /// 揃え、その中でジャンル本来のテンポの傾向 (house / EDM は遅め、euro-beat / chiptune は速め) を残す。
 /// house (本来 120〜128) と EDM (本来 126〜130) は本来より速い
+/// 前の曲のテンポからのランダムウォーク: -2〜+2 BPM (0・±1 が多い)。ジャンルの範囲の外なら 1 つ内側へ寄せ、
+/// ジャンルの範囲 ±3 と 140〜150 BPM に収める
+fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
+    let (lo, hi) = bpm_range(g);
+    let step = *rng.weighted(&[
+        (-2.0, 0.1),
+        (-1.0, 0.25),
+        (0.0, 0.3),
+        (1.0, 0.25),
+        (2.0, 0.1),
+    ]);
+    let mut t = prev.round() + step;
+    if t < lo {
+        t += 1.0;
+    } else if t > hi {
+        t -= 1.0;
+    }
+    t.clamp((lo - 3.0).max(140.0), (hi + 3.0).min(150.0))
+}
+
 fn bpm_range(g: Genre) -> (f64, f64) {
     match g {
         Genre::House => (140.0, 143.0),
@@ -591,6 +661,9 @@ struct Plan {
     kime: Option<u32>,
     /// 転調の手法 (準備のコード)
     mod_method: Option<harmony::ModMethod>,
+    /// 転調の予兆の手法 (docs/harmony.md 7 章) と、和音の予兆が始まる小節
+    fore: Vec<&'static str>,
+    fore_from: Option<u32>,
     /// 進行に入れた借用和音・変化和音の種類 (テストの集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     colors: Vec<&'static str>,
@@ -615,10 +688,15 @@ struct Kit {
 fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let mut rng = Rng::new(seed, "plan");
     let (lo, hi) = bpm_range(genre);
-    let bpm = opts
+    let mut bpm = opts
         .bpm
         .unwrap_or_else(|| (lo + rng.f() * (hi - lo)).round())
         .clamp(20.0, 400.0);
+    // 前の曲があれば、テンポはそこからのランダムウォーク (ジャンルの範囲 ±3、140〜150 BPM)。
+    // 重ねる間は両方のデッキが同じテンポで鳴るので、テンポ差がそのまま音程のずれになる (2 BPM ≒ 24 セント)
+    if let (None, Some(a)) = (opts.bpm, &opts.after) {
+        bpm = tempo_walk(&mut Rng::new(seed, "tempo"), genre, a.bpm);
+    }
     // 構成: 2:05〜2:58 に収まる型から選ぶ (無ければ 2:30 に最も近い型)
     let all = forms(genre);
     let dur = |f: &[(Part, u32)]| f.iter().map(|x| x.1).sum::<u32>() as f64 * 240.0 / bpm;
@@ -650,7 +728,19 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let bars = at - 1;
 
     let scale = *rng.weighted(scales(genre));
-    let root = 57 + rng.range(0, 11); // A3〜G#4
+    let mut root = 57 + rng.range(0, 11); // A3〜G#4
+    // 前の曲があれば、キーは同じキー (相対調を含む) か 5 度上・下。重ねる間のテンポ差による音程のずれ (半音単位に
+    // 丸めたもの) も見込む
+    let shift = opts
+        .after
+        .as_ref()
+        .map_or(0, |a| (12.0 * (a.bpm / bpm).log2()).round() as i32);
+    if let Some(a) = &opts.after {
+        let rel = *Rng::new(seed, "after").weighted(&[(0, 0.6), (7, 0.2), (5, 0.2)]);
+        let class_off = if scale.semis(2) == 3 { 3 } else { 0 };
+        let pc = a.key_class + rel - shift - class_off;
+        root = 57 + (pc - 57).rem_euclid(12);
+    }
     let mut progs = progs(&mut rng, genre, scale);
     // 借用和音・変化和音: 進行の素材に入れる (同じ素材のセクションは同じ和音になる)
     let mut hr = Rng::new(seed, "harmony");
@@ -697,7 +787,19 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         (Genre::Eurobeat, Some(i)) => Some(secs[i].at - 1),
         _ => None,
     };
-    let modulation = target.map(|i| (secs[i].at, semis));
+    // 転調する小節: セクションの頭 (前のセクションの後半で予兆 → サビの頭で転調) か、ダンス系の 16 小節のサビでは
+    // 時々 9 小節目 (サビを元のキーで 1 回 → 7〜8 小節目を繋ぎにして予兆 → 繰り返しのサビで転調)。どちらも 4 小節グリッド上
+    let mut fr = Rng::new(seed, "foreshadow");
+    let mod_bar = target.map(|i| {
+        let s = &secs[i];
+        let dance = matches!(genre, Genre::House | Genre::Trance | Genre::Edm);
+        if dance && s.bars >= 16 && fr.chance(0.4) {
+            s.at + 8
+        } else {
+            s.at
+        }
+    });
+    let modulation = mod_bar.map(|m| (m, semis));
 
     // セクションごとのコード
     let mut chords = vec![];
@@ -717,11 +819,16 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             *v.last_mut().unwrap() = if minor { "5(maj)" } else { "5" }.into();
         }
         if s.part == Outro {
+            // 次の曲と重ねる区間なので、主和音と平行調の主和音 (半音を含まない) を 2 小節ずつ
+            let rel = if minor { "3" } else { "6" };
+            v = (0..n)
+                .map(|i| if i / 2 % 2 == 0 { "1" } else { rel }.into())
+                .collect();
             let k = v.len();
             if genre == Genre::Chiptune && !minor && k >= 3 {
                 // マリオ終止 (bVI - bVII - I)
-                v[k - 3] = "-6(maj)".into();
-                v[k - 2] = "-7(maj)".into();
+                v[k - 3] = "6b(maj)".into();
+                v[k - 2] = "7b(maj)".into();
             }
             v[k - 1] = "1".into();
             if outro == ending::OutroKind::Cadence && (genre != Genre::Chiptune || minor) {
@@ -731,19 +838,68 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         }
         chords.extend(v);
     }
+    // 前の曲があれば、イントロのコードを前の曲の最後の 16 小節と半音でぶつかりにくいものにする
+    if let Some(a) = &opts.after {
+        let n = secs[0].bars as usize;
+        harmony::fit_intro(scale, root + shift, &mut chords[..n], &a.bars);
+    }
+    // 場所で決める sus / dim (盛り上げる直前・セクションの末尾)。転調の準備の小節は除く
+    let spans: Vec<(usize, usize, bool)> = secs
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let next = secs.get(i + 1);
+            (
+                s.at as usize - 1,
+                s.bars as usize,
+                next.is_some_and(|x| x.kind() == SectionKind::Drop),
+            )
+        })
+        .collect();
+    let skip = mod_bar.map(|m| m as usize - 2);
+    colors.extend(harmony::place_colors(
+        &mut hr,
+        genre,
+        scale,
+        &mut chords,
+        &spans,
+        skip,
+    ));
     // 転調の準備: 転調するセクションの直前の小節 (ユーロビートはキメの小節) に新しいキーへ導くコードを置く。
     // まだ転調前なので旧キーの度数で書く (半音 2 つ上げなら 6 度の半音上など)
-    let mod_method = target.map(|i| {
+    let mod_method = mod_bar.map(|mb| {
         let m = harmony::pick_method(&mut hr, genre);
         harmony::prepare(
             &mut chords,
-            secs[i].at as usize - 2,
+            mb as usize - 2,
             scale,
             semis,
             m,
             kime.is_some(),
         )
     });
+    // 転調の予兆: 準備の小節の前 (最大 7 小節前まで、イントロには入れない) に新しいキーへ近づく和音を置く。
+    // 編曲の予兆 (ビルド・B メロのライザー、サビ内の転調の前のライザー、ユーロビートのキメ) も名前に記録する
+    let mut fore = vec![];
+    let mut fore_from = None;
+    if let (Some(mb), Some(m)) = (mod_bar, mod_method) {
+        let last = mb as usize - 2;
+        let intro_end = secs[0].bars as usize;
+        let first = last.saturating_sub(7).max(intro_end);
+        let before = chords.clone();
+        fore = harmony::foreshadow(&mut fr, genre, scale, semis, &mut chords, first..last, m);
+        let dance = matches!(genre, Genre::House | Genre::Trance | Genre::Edm);
+        let prev = secs.iter().rfind(|x| x.end() <= mb);
+        if dance || prev.is_some_and(|x| x.part == BMelo) {
+            fore.push("riser");
+        }
+        if kime.is_some() {
+            fore.push("kime");
+        }
+        fore_from = (first..last)
+            .find(|&i| chords[i] != before[i])
+            .map(|i| i as u32 + 1);
+    }
 
     let kit = match genre {
         Genre::House => Kit {
@@ -794,6 +950,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         modulation,
         kime,
         mod_method,
+        fore,
+        fore_from,
         colors,
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
@@ -895,6 +1053,11 @@ impl Harm {
     fn chord(&self, t: i32) -> &ChordInfo {
         let i = (t.max(0) as usize).min(self.at.len() - 1);
         &self.chords[self.at[i]]
+    }
+
+    /// その時点のコードの番号 (コードの変わり目の判定用)
+    pub(crate) fn chord_id(&self, t: i32) -> usize {
+        self.at[(t.max(0) as usize).min(self.at.len() - 1)]
     }
 
     fn pc(&self, t: i32, step: i32) -> i32 {
@@ -1110,6 +1273,21 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         let track = if s.part == Outro { "lead" } else { keys };
                         mel.add(track, "tease", &shift(&v, -at, 0), at, half, 2 * BAR, oct);
                     }
+                    // ビルド (A メロ相当とドロップの間の B メロ相当): スネアロール・ライザーと共存する控えめなロングトーンで、
+                    // ドロップの最初の音の手前まで上がる。音色はリードと別の歌メロ風 (vox)
+                    Build => {
+                        let v =
+                            pre_chorus(rng, st, h, s.t(), s.bars as i32, first_step(&hook), true);
+                        mel.add(
+                            "vox",
+                            "rise",
+                            &shift(&v, -s.t(), 0),
+                            s.t(),
+                            s.bars,
+                            2 * BAR,
+                            oct,
+                        );
+                    }
                     // トランスのヴァース後半: 主題の断片で予告 (docs 2.2)
                     Verse if p.genre == Genre::Trance => {
                         let half = s.bars / 2;
@@ -1147,15 +1325,12 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 pickups(&EURO_A, h, &mut amelo, a_sec.t(), 8, &pl);
             }
             let amelo = shift(&amelo, -a_sec.t(), 0);
-            let b_sec = first(BMelo).unwrap();
-            let form = pick_form(rng, &EURO_B);
-            let (mut bmelo, _) = phrase(rng, &EURO_B, h, b_sec.t(), 8, form, None, CAD_HALF, None);
-            if let Some(pl) = plan_pickup(rng, &EURO_B, false) {
-                pickups(&EURO_B, h, &mut bmelo, b_sec.t(), 8, &pl);
-            }
-            let bmelo = shift(&bmelo, -b_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
             let (sabi, _) = theme16(rng, &EURO_SABI, sabi_sec.t(), CAD_TONIC, CAD_TONIC);
+            // B メロ: A メロ (動きがある) とサビ (フック) の間で落ち着かせてから持ち上げる、音数の少ない上行
+            let b_sec = first(BMelo).unwrap();
+            let bmelo = pre_chorus(rng, &EURO_B, h, b_sec.t(), 8, first_step(&sabi), false);
+            let bmelo = shift(&bmelo, -b_sec.t(), 0);
             for s in &p.secs {
                 match s.part {
                     Riff => mel.add("lead", "riff", &riff, s.t(), s.bars, BAR, oct),
@@ -1180,12 +1355,34 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 match s.part {
                     ThemeA => mel.add("lead", "a", &a, s.t(), s.bars, 2 * BAR, o),
                     ThemeB => mel.add("lead", "b", &b, s.t(), s.bars, 2 * BAR, o),
+                    // ブリッジ (主題 B と主題 A の再現の間): 再現の頭の音へ上がるシンプルな線。高さは再現に合わせる
+                    Bridge => {
+                        let o = oct + (p.root + 12 * oct <= 66) as i32;
+                        let v =
+                            pre_chorus(rng, &CHIP, h, s.t(), s.bars as i32, first_step(&a), false);
+                        mel.add(
+                            "lead",
+                            "bridge",
+                            &shift(&v, -s.t(), 0),
+                            s.t(),
+                            s.bars,
+                            2 * BAR,
+                            o,
+                        );
+                    }
                     _ => {}
                 }
             }
         }
     }
     mel
+}
+
+/// 素材 (相対位置) の最初の音 (アウフタクトを除く) の段数
+fn first_step(line: &[Note]) -> i32 {
+    line.iter()
+        .find(|n| n.role != melody::Role::Pickup)
+        .map_or(0, |n| n.step)
 }
 
 /// メロディの音の高さ (主音からの半音。転調後は上げ幅を足す)。比較用
@@ -1248,6 +1445,150 @@ fn lift_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) {
             return;
         }
     }
+}
+
+/// 盛り上がりの瞬間の彩り (docs/harmony.md 6 章): サビ相当のセクションごとに、メロディの最高音が小節の前半で
+/// 鳴り始めるなら、その音を 1 段上げて sus の音 (3 度の上 = 4 度 → sus4、根音の上 = 2 度 → sus2) にし、その小節の
+/// コードを前半 sus・後半もとの三和音にする。後半の頭で元の音へ解決させる (4→3 / 2→1)。さらに、最高音の小節の前の
+/// 小節 (同じセクション内) の後半に、最高音の小節のコードへ半音下から迫る減七を置く (クライマックス直前の緊張)。
+/// 頂点の音を 1 段上げるので、山も少し高くなる
+fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
+    let drops: Vec<Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.kind() == SectionKind::Drop)
+        .cloned()
+        .collect();
+    for mt in mel.tracks.values_mut() {
+        mt.notes.sort_by_key(|n| n.start);
+    }
+    for s in drops {
+        let range = s.t()..s.t() + s.bars as i32 * BAR;
+        let top = mel
+            .tracks
+            .iter()
+            .flat_map(|(&k, mt)| mt.notes.iter().enumerate().map(move |(i, n)| (k, mt, i, n)))
+            .filter(|(_, _, _, n)| range.contains(&n.start) && n.role != melody::Role::Pickup)
+            .max_by_key(|(_, mt, _, n)| (mel_pitch(p, mt, n), -n.start))
+            .map(|(k, _, i, n)| (k, i, *n));
+        let Some((name, i, n)) = top else { continue };
+        let bar = (n.start / BAR) as usize;
+        let half = bar as i32 * BAR + BAR / 2;
+        let cur = p.chords[bar].clone();
+        let Some(deg) = cur.split_once('(').map_or(Some(cur.as_str()), |(d, q)| {
+            matches!(q, "maj)" | "min)" | "7)").then_some(d)
+        }) else {
+            continue;
+        };
+        // 転調の予兆と準備の小節には入れない
+        let fore = p
+            .modulation
+            .map(|(m, _)| p.fore_from.unwrap_or(m - 1).min(m - 1) as usize - 1..m as usize - 1);
+        if cur.contains(' ')
+            || n.start >= half
+            || n.start % BAR >= BAR / 2
+            || fore.as_ref().is_some_and(|r| r.contains(&bar))
+        {
+            continue;
+        }
+        // 3 度 → 4 度 (sus4)、根音 → 2 度 (sus2) へ 1 段上げる。5 度ならそのまま (sus のコードの構成音なので、
+        // 伴奏だけが浮遊して後半で解決する。ダンス系は sus2、それ以外は sus4)
+        let dance = matches!(p.genre, Genre::Trance | Genre::Edm | Genre::House);
+        let (q, lift) = match h.tone_index(n.start, n.step) {
+            Some(1) => ("sus4", true),
+            Some(0) => ("sus2", true),
+            Some(2) if dance => ("sus2", false),
+            Some(2) => ("sus4", false),
+            _ => continue,
+        };
+        // 1 段上がスケールの中で sus の音 (根音から 5 半音 / 2 半音) になるか
+        let c = h.chord(n.start);
+        let up = (p.scale.semis(n.step + 1) - c.root).rem_euclid(12);
+        if lift && up != if q == "sus4" { 5 } else { 2 } {
+            continue;
+        }
+        // セクション内の音域は 2 オクターブまで (lift_last_drop と同じ)
+        let low = mel
+            .tracks
+            .values()
+            .flat_map(|mt| mt.notes.iter().map(move |x| (mt, x)))
+            .filter(|(_, x)| range.contains(&x.start))
+            .map(|(mt, x)| mel_pitch(p, mt, x))
+            .min()
+            .unwrap_or(0);
+        let mt = &mel.tracks[name];
+        let raised = melody::Note {
+            step: n.step + lift as i32,
+            acc: 0,
+            ..n
+        };
+        if mel_pitch(p, mt, &raised) - low > 24 {
+            continue;
+        }
+        let deg = deg.to_string();
+        p.chords[bar] = format!("{deg}({q}) {cur}");
+        let mt = mel.tracks.get_mut(name).unwrap();
+        let orig = n.step;
+        mt.notes[i].len = mt.notes[i].len.min(half - n.start);
+        if lift {
+            mt.notes[i].step += 1;
+            mt.notes[i].acc = 0;
+        }
+        // 後半の頭で解決する (次の音が後半の頭なら、その音を解決の音にする。無ければ足す)
+        let next = mt.notes.get(i + 1).copied();
+        match next {
+            _ if !lift => {}
+            Some(x) if x.start == half => {
+                mt.notes[i + 1].step = orig;
+                mt.notes[i + 1].role = melody::Role::Chord;
+            }
+            _ => {
+                let end = next.map_or(half + 4, |x| x.start.min(half + 8));
+                if end - half >= 2 {
+                    mt.notes.insert(
+                        i + 1,
+                        melody::Note {
+                            start: half,
+                            len: end - half,
+                            step: orig,
+                            role: melody::Role::Chord,
+                            ..n
+                        },
+                    );
+                }
+            }
+        }
+        p.colors.push(if q == "sus4" {
+            "climax sus4"
+        } else {
+            "climax sus2"
+        });
+        // 直前の小節 (セクション内) の後半に、頂点のコードへ半音下から迫る減七
+        let pb = bar.wrapping_sub(1);
+        if bar > 0
+            && pb + 1 >= s.at as usize
+            && !p.chords[pb].contains(' ')
+            && !fore.as_ref().is_some_and(|r| r.contains(&pb))
+        {
+            let r = harmony_root(p.scale, &deg);
+            let prev_root = harmony_root(p.scale, &p.chords[pb]);
+            let d = (r + 11).rem_euclid(12);
+            if d != prev_root {
+                p.chords[pb] = format!(
+                    "{} {}(dim7)",
+                    p.chords[pb],
+                    harmony::degree_name(p.scale, d, false)
+                );
+                p.colors.push("pre-peak dim7");
+            }
+        }
+    }
+}
+
+/// コード表記の根音 (主音からの半音)
+fn harmony_root(scale: Scale, c: &str) -> i32 {
+    let rc = Chord::parse(c).unwrap().resolve(scale);
+    (scale.semis(rc.root_step) + rc.acc).rem_euclid(12)
 }
 
 /// ドロップ (開始小節) ごとのメロディの最高音の小節 (同じ高さなら最初)
@@ -1343,13 +1684,12 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                 .filter(|n| n.role == melody::Role::Pickup && (m - BAR..m).contains(&n.start))
             {
                 (n.step, n.acc) = respell(p.scale, n.step, n.acc, semis);
-                // 準備のコード (新しいキーの V など) の上で拍頭や長い音がコードトーンから外れたら近くの構成音へ
+                // 準備のコード (新しいキーの V など) の上でコードトーンから外れたら近くの構成音へ (浮いた音を残さない)
                 let t = n.start;
                 let ct = |s: i32, a: i32| {
                     h.chord(t).mask >> (p.scale.semis(s) + a).rem_euclid(12) & 1 == 1
                 };
                 if !ct(n.step, n.acc)
-                    && (t % 4 == 0 || n.len >= 2)
                     && let Some(s) = [-1, 1, -2, 2]
                         .map(|d| n.step + d)
                         .into_iter()
@@ -1380,9 +1720,15 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
             let (name, transpose) = match seen.iter().find(|x| x.0 == material && x.1 == key) {
                 Some(x) => (x.2.clone(), s0 - x.3),
                 None => {
+                    // 名前はトラックをまたいで一意にする (イントロ・アウトロの tease とヴァースの tease など)
                     let c = count.entry(material).or_insert(0);
-                    *c += 1;
-                    let name = format!("{material}{c}");
+                    let name = loop {
+                        *c += 1;
+                        let name = format!("{material}{c}");
+                        if !b.clips.contains_key(&name) {
+                            break name;
+                        }
+                    };
                     b.clips.insert(
                         name.clone(),
                         Clip {
@@ -1718,6 +2064,11 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.put("crash", "hit", a, 1);
             if n > 8 {
                 b.put("crash", "hit", a + 8, 1);
+            }
+            // サビの途中の転調: 繋ぎの 2 小節にライザー (リバースシンバルの代わり)。転調の頭は上のクラッシュ
+            if let Some((m, _)) = p.modulation.filter(|&(m, _)| m > a && m < e) {
+                let r = riser(b, 2);
+                b.put("riser", &r, m - 2, 1);
             }
             if g == Genre::Trance || g == Genre::Edm {
                 b.put("fall", "hit", a, 1);
@@ -2180,11 +2531,17 @@ impl Builder {
                 .map(|s| Section {
                     kind: s.kind(),
                     name: match p.modulation {
-                        // 転調するセクションの名前に、上げ幅と手法を書いておく (譜面で読めるように)
-                        Some((bar, semis)) if bar == s.at => format!(
-                            "{} (key +{semis}: {})",
+                        // 転調するセクションの名前に、上げ幅・手法・予兆を書いておく (譜面で読めるように)
+                        Some((bar, semis)) if (s.at..s.end()).contains(&bar) => format!(
+                            "{} (key +{semis}{}: {}; foreshadow: {})",
                             s.name(p.genre),
-                            p.mod_method.map_or("", |m| m.label())
+                            if bar == s.at {
+                                String::new()
+                            } else {
+                                format!(" from bar {}", bar - s.at + 1)
+                            },
+                            p.mod_method.map_or("", |m| m.label()),
+                            p.fore.join(" + ")
                         ),
                         // イントロ・アウトロの型も名前に書く
                         _ if s.part == Intro => {

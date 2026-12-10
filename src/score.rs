@@ -295,6 +295,7 @@ impl Score {
     /// YAML を読み、構造的な検証まで行う。エラーには行・列 (YAML 構文/型エラー) か
     /// フィールドのパス (意味的エラー) が入る。
     pub fn from_yaml(s: &str) -> Result<Score, String> {
+        check_lost_accidentals(s)?;
         let score: Score = serde_saphyr::from_str(s).map_err(|e| e.to_string())?;
         score.validate()?;
         Ok(score)
@@ -431,6 +432,84 @@ impl Score {
         }
         Ok(())
     }
+}
+
+/// 臨時記号は度数の後ろ (`4#`) に書くので `#` の前は空白にならず、YAML のコメントにはならない。
+/// ただし前置で `#4` と書くと、引用符なしのスカラーでは「空白 + `#`」以降がコメントになり音が黙って
+/// 消える (`notes: 1 #4 5` は `1` だけになる)。`#` の直後が数字か `#` で始まるコメントはこの事故と
+/// みなしてエラーにする (本当のコメントは `# ` と空白を空ければよい)。
+/// ブロックスカラー (`|` / `>`) と引用符の中の `#` は文字なので対象外。
+fn check_lost_accidentals(src: &str) -> Result<(), String> {
+    let mut block: Option<usize> = None; // ブロックスカラーを始めた行の字下げ
+    let mut quote: Option<char> = None; // 開いている引用符 (複数行に渡りうる)
+    for (ln, line) in src.lines().enumerate() {
+        let indent = line.len() - line.trim_start().len();
+        if let Some(b) = block {
+            if line.trim().is_empty() || indent > b {
+                continue;
+            }
+            block = None;
+        }
+        let start_indent = indent;
+        let mut code_end = line.len();
+        let (mut prev, mut prev_raw) = (None::<char>, ' '); // 直前の空白以外の文字 / 直前の文字
+        let mut it = line.char_indices().peekable();
+        while let Some((i, c)) = it.next() {
+            match quote {
+                Some('"') if c == '\\' => {
+                    it.next();
+                }
+                Some('"') if c == '"' => quote = None,
+                Some('\'') if c == '\'' => {
+                    // '' は引用符内の ' (閉じない)
+                    if it.next_if(|&(_, n)| n == '\'').is_none() {
+                        quote = None;
+                    }
+                }
+                Some(_) => {}
+                None if c == '#' && prev_raw.is_whitespace() => {
+                    let body = &line[i + 1..];
+                    if body
+                        .trim_start_matches('#')
+                        .starts_with(|d: char| d.is_ascii_digit())
+                    {
+                        let word = line[i..].split_whitespace().next().unwrap_or("");
+                        return Err(format!(
+                            "{} 行目: '{word}' 以降が YAML のコメントとして読み飛ばされます。\
+                             臨時記号は度数の後ろに書いてください (例: 4#)。\
+                             コメントなら # の後に空白を入れてください",
+                            ln + 1
+                        ));
+                    }
+                    code_end = i;
+                    break;
+                }
+                // 引用符はスカラーの先頭でだけ開く (5' のようなオクターブ記号は文字)
+                None if (c == '"' || c == '\'')
+                    && matches!(prev, None | Some(':' | '-' | '[' | '{' | ',' | '?')) =>
+                {
+                    quote = Some(c)
+                }
+                None => {}
+            }
+            prev_raw = c;
+            if !c.is_whitespace() {
+                prev = Some(c);
+            }
+        }
+        if quote.is_none() {
+            // `key: |` / `- >-` のようなブロックスカラーの開始
+            let code = line[..code_end].trim_end();
+            let h = code.trim_end_matches(|c: char| c == '-' || c == '+' || c.is_ascii_digit());
+            if let Some(before) = h.strip_suffix(['|', '>']) {
+                let before = before.trim_end();
+                if before.is_empty() || before.ends_with([':', '-']) {
+                    block = Some(start_indent);
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -663,7 +742,7 @@ impl Scale {
 // コード
 // ---------------------------------------------------------------------------
 
-/// コード (例: "6", "-7", "5(dom7)", "4(sus2)")。
+/// コード (例: "6", "7b", "5(dom7)", "4#(dim)")。
 /// 度数 1〜7 + 任意の臨時記号。品質省略時はスケール上のダイアトニック三和音。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chord {
@@ -730,19 +809,13 @@ pub struct ResolvedChord {
 impl Chord {
     pub fn parse(s: &str) -> Result<Chord, String> {
         let err = |m: &str| format!("コード '{s}': {m}");
-        // コードの臨時記号は + / - のほか、慣用の # / b も受け付ける (b6 = -6 = 同主調から借りた bVI)
-        let n_acc = s.chars().take_while(|c| "+-#b".contains(*c)).count();
-        let acc = s[..n_acc]
-            .chars()
-            .map(|c| if c == '+' || c == '#' { 1 } else { -1 })
-            .sum();
-        let rest = &s[n_acc..];
-        let mut it = rest.char_indices();
-        let degree = match it.next() {
-            Some((_, c @ '1'..='7')) => c as i32 - '0' as i32,
+        // 臨時記号は度数の後ろに # / b (6b = 同主調から借りた bVI)。
+        // 旧表記の前置 + / - と、一時期の前置 # / b も読む
+        let (acc, digits, rest) = parse_acc(s, b"+-#b").map_err(|e| err(&e))?;
+        let degree = match digits {
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" => digits.parse().unwrap(),
             _ => return Err(err("度数 1〜7 が必要です")),
         };
-        let rest = &rest[1..];
         let quality = if rest.is_empty() {
             None
         } else {
@@ -799,8 +872,8 @@ impl Chord {
 
 impl fmt::Display for Chord {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write_acc(f, self.acc)?;
         write!(f, "{}", self.degree)?;
+        write_acc(f, self.acc)?;
         if let Some(q) = self.quality {
             write!(f, "({})", QUALITIES.iter().find(|x| x.1 == q).unwrap().0)?;
         }
@@ -995,14 +1068,35 @@ fn parse_token(t: &str, dur: &mut f64) -> Result<Token, String> {
     })
 }
 
-fn count_acc(s: &str) -> i32 {
-    let up = s.chars().take_while(|&c| c == '+').count() as i32;
-    let down = s.chars().take_while(|&c| c == '-').count() as i32;
-    up - down
+/// 先頭から `set` に含まれる臨時記号 (`#` `+` = 半音上、`b` `-` = 半音下、複数可) を読み、
+/// (半音数, バイト数) を返す。
+fn take_acc(s: &str, set: &[u8]) -> (i32, usize) {
+    let n = s.bytes().take_while(|c| set.contains(c)).count();
+    let acc = s
+        .bytes()
+        .take(n)
+        .map(|c| if c == b'#' || c == b'+' { 1 } else { -1 })
+        .sum();
+    (acc, n)
 }
 
+/// 度数の臨時記号を読む: 度数の後ろの `#` / `b` (新表記) か、前の `pre` (旧表記) のどちらか一方。
+/// 戻り値は (半音数, 度数の前の臨時記号のバイト数, 度数の後ろの臨時記号の直後からの残り)。
+/// 音長の `b` (拍) は `:` の後ろにしか現れないので、度数の後ろの `b` とは衝突しない (`7b:3b`)。
+fn parse_acc<'a>(s: &'a str, pre: &[u8]) -> Result<(i32, &'a str, &'a str), String> {
+    let (a, n) = take_acc(s, pre);
+    let body = &s[n..];
+    let nd = body.bytes().take_while(u8::is_ascii_digit).count();
+    let (b, m) = take_acc(&body[nd..], b"#b");
+    if n > 0 && m > 0 {
+        return Err("臨時記号は度数の前と後ろの一方だけに書いてください".into());
+    }
+    Ok((a + b, &body[..nd], &body[nd + m..]))
+}
+
+/// 臨時記号は主音 (F#, Bb) と同じく度数の後ろに # / b で書く
 fn write_acc(f: &mut fmt::Formatter, acc: i32) -> fmt::Result {
-    let c = if acc > 0 { "+" } else { "-" };
+    let c = if acc > 0 { "#" } else { "b" };
     f.write_str(&c.repeat(acc.unsigned_abs() as usize))
 }
 
@@ -1010,17 +1104,21 @@ fn parse_pitch(s: &str) -> Result<Pitch, String> {
     if s == "x" {
         return Ok(Pitch::Hit);
     }
-    let acc = count_acc(s);
-    let s2 = &s[acc.unsigned_abs() as usize..];
-    let nd = s2.chars().take_while(|c| c.is_ascii_digit()).count();
-    let deg: i32 = s2[..nd]
+    if s.starts_with(['#', 'b']) {
+        return Err(format!(
+            "音高 '{s}': 臨時記号は度数の後ろに書きます (例: 4#, 7b)"
+        ));
+    }
+    // ノート列の前置は旧表記の + / - だけ (前置の # は YAML のコメントになりやすいので受け付けない)
+    let (acc, digits, rest) = parse_acc(s, b"+-").map_err(|e| format!("音高 '{s}': {e}"))?;
+    let deg: i32 = digits
         .parse()
         .map_err(|_| format!("音高 '{s}': 度数 (1 以上の数字) か x が必要です"))?;
     if deg < 1 {
         return Err(format!("音高 '{s}': 度数は 1 から"));
     }
     let mut oct = 0;
-    for c in s2[nd..].chars() {
+    for c in rest.chars() {
         match c {
             '\'' => oct += 1,
             ',' => oct -= 1,
@@ -1081,8 +1179,8 @@ impl fmt::Display for Pitch {
         match *self {
             Pitch::Hit => f.write_str("x"),
             Pitch::Degree { deg, acc, oct } => {
-                write_acc(f, acc)?;
                 write!(f, "{deg}")?;
+                write_acc(f, acc)?;
                 let c = if oct > 0 { "'" } else { "," };
                 f.write_str(&c.repeat(oct.unsigned_abs() as usize))
             }
@@ -1232,7 +1330,7 @@ mod tests {
 
     #[test]
     fn notation_roundtrip() {
-        let src = "1:8 3 5' +4,@90~ 4 | [1 3 5]:2. . x:16t -7:3b r:4";
+        let src = "1:8 3 5' 4#,@90~ 4 | [1 3 5]:2. . x:16t 7b:3b r:4";
         let seq = NoteSeq::parse(src).unwrap();
         assert_eq!(seq.0.len(), 11);
         assert_eq!(
@@ -1281,16 +1379,17 @@ mod tests {
         assert!(NoteSeq::parse("1:3").is_err());
         assert_eq!(
             ChordBars::parse("6 | % | -7 5(dom7)").unwrap().to_string(),
-            "6 | 6 | -7 5(dom7)"
+            "6 | 6 | 7b 5(dom7)"
         );
-        // 借用和音の慣用表記 (b / #) は + / - と同じ。新しい品質 (6, m6, 7sus4)
+        // 借用和音は度数の後ろに # / b で書き出す (旧表記の前置 + / - と前置 # / b も読む)。
+        // 品質 (6, m6, 7sus4)
         assert_eq!(
-            ChordBars::parse("b6 | #4(dim7) | 1(6) 4(m6) | 5(7sus4)")
+            ChordBars::parse("b6 | +4(dim7) | 1(6) 4(m6) | 5(7sus4) 6b 4#(dim)")
                 .unwrap()
                 .to_string(),
-            "-6 | +4(dim7) | 1(6) 4(m6) | 5(7sus4)"
+            "6b | 4#(dim7) | 1(6) 4(m6) | 5(7sus4) 6b 4#(dim)"
         );
-        let c = Chord::parse("b7(maj)").unwrap().resolve(Scale::Major);
+        let c = Chord::parse("7b(maj)").unwrap().resolve(Scale::Major);
         assert_eq!(
             (c.root_step, c.acc, c.tones[..c.len].to_vec()),
             (6, -1, vec![0, 4, 7])
@@ -1314,8 +1413,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let tf = Transform::default();
-        // A マイナー: 1=A4, 3=C5, 7=G5, +7=G#5, 8=A5, 5,=E4
-        let m: Vec<i32> = n("1 3 7 +7 8 5,")
+        // A マイナー: 1=A4, 3=C5, 7=G5, 7#=G#5, 8=A5, 5,=E4
+        let m: Vec<i32> = n("1 3 7 7# 8 5,")
             .into_iter()
             .map(|p| degree_to_midi(p, a, Scale::Minor, None, tf))
             .collect();
@@ -1342,7 +1441,7 @@ mod tests {
             follow: Follow::Root,
             ..tf
         };
-        let c = Chord::parse("-7(maj)").unwrap().resolve(Scale::Major);
+        let c = Chord::parse("7b(maj)").unwrap().resolve(Scale::Major);
         assert_eq!(
             degree_to_midi(n("5")[0], 60, Scale::Major, Some(&c), root),
             77
@@ -1353,5 +1452,132 @@ mod tests {
             80
         );
         assert!((midi_to_hz(69.0) - 440.0).abs() < 1e-3);
+    }
+
+    /// 臨時記号: 度数の後ろの # / b で書き出し、旧表記の前置 + / - も同じ意味で読む
+    #[test]
+    fn accidentals_sharp_flat() {
+        let p = |s: &str| NoteSeq::parse(s).unwrap();
+        let new = p("4# 7b 1## 3bb' [1 3# 5b]:8 4#,:3b 2b:2.@90~ 7b:8t x . r 7#,:8. 3b'@90~");
+        let old = p("+4 -7 ++1 --3' [1 +3 -5]:8 +4,:3b -2:2.@90~ -7:8t x . r +7,:8. -3'@90~");
+        assert_eq!(new, old);
+        assert_eq!(
+            old.to_string(),
+            "4# 7b 1## 3bb' [1 3# 5b]:8 4#,:2. 2b@90~ 7b:8t x . . 7#,:8. 3b'@90~"
+        );
+        // 音長の b (拍) は : の後ろだけ: 7b = ♭7、7:3b = 7 度を 3 拍、7b:3b = ♭7 を 3 拍
+        let deg = |deg, acc| Pitch::Degree { deg, acc, oct: 0 };
+        let note = |t: &Token| match t {
+            Token::Note { pitches, dur, .. } => (pitches[0], *dur),
+            _ => unreachable!(),
+        };
+        let v = p("7b 7:3b 7b:3b 7b 7#:8 x 7b");
+        let got: Vec<_> = v.0.iter().map(note).collect();
+        assert_eq!(
+            got,
+            [
+                (deg(7, -1), 1.0),
+                (deg(7, 0), 3.0),
+                (deg(7, -1), 3.0),
+                (deg(7, -1), 3.0), // 音長は直前の 3 拍を引き継ぐ
+                (deg(7, 1), 0.5),
+                (Pitch::Hit, 0.5),
+                (deg(7, -1), 0.5),
+            ]
+        );
+        assert_eq!(v.to_string(), "7b 7:2. 7b 7b 7#:8 x 7b");
+        // 曖昧・不正なもの: 前置 # / b (ノート列では受け付けない)、前置と後置の混在、
+        // 音長より後ろの臨時記号、度数の無い臨時記号、打撃・休符への臨時記号
+        for bad in [
+            "#4", "b7", "-7b", "+4#", "7,b", "7:8b#", "b", "#", "xb", ".b", "r#", "7:b",
+        ] {
+            assert!(NoteSeq::parse(bad).is_err(), "{bad}");
+        }
+        // コード: 旧表記・前置 # / b は読めて、後置に正規化。前置と後置の混在はエラー
+        assert_eq!(
+            ChordBars::parse("+4 | -7 --3 | #4 b6 | 6bb")
+                .unwrap()
+                .to_string(),
+            "4# | 7b 3bb | 4# 6b | 6bb"
+        );
+        for bad in ["b7b", "#4#", "+4b", "7b5", "b", "8b"] {
+            assert!(Chord::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    fn mini_score(notes: &str, prog: &str) -> String {
+        format!(
+            "title: t\ngenre: house\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
+             key: [{{ at: 1, root: F#, scale: minor }}]\nchords:\n  - {{ at: 1, prog: {prog} }}\n\
+             clips:\n  a:\n    notes: {notes}\ntracks:\n  - name: t\n    \
+             inst: {{ type: synth }}\n    clips: [{{ clip: a, at: 1 }}]\n"
+        )
+    }
+
+    /// 後置の # は直前が空白にならないので、引用符なしのプレーンスカラー (フロー形式 {...} の中も)
+    /// のまま欠けずに往復する
+    #[test]
+    fn yaml_roundtrip_with_sharps() {
+        let notes = "1 4# | 3#:8. [1 3# 5b]:8 2## 7b:5b 7#,:8.";
+        let prog = "4#(dim7) 7b | 1#";
+        let s = Score::from_yaml(&mini_score(notes, prog)).unwrap();
+        assert_eq!(s.clips["a"].notes.as_ref().unwrap().to_string(), notes);
+        assert_eq!(s.chords[0].prog.to_string(), prog);
+        let y = s.to_yaml().unwrap();
+        assert!(
+            y.contains("4#(dim7) 7b | 1#") && y.contains("1 4# | 3#:8."),
+            "{y}"
+        );
+        let back = Score::from_yaml(&y).unwrap_or_else(|e| panic!("{e}\n{y}"));
+        assert_eq!(back, s);
+        // 引用符付き・ブロック形式でも同じ
+        let q = mini_score(&format!("'{notes}'"), &format!("\"{prog}\""));
+        assert_eq!(Score::from_yaml(&q).unwrap(), s);
+        let block = mini_score(&format!("|\n      {notes}\n"), prog);
+        assert_eq!(Score::from_yaml(&block).unwrap(), s);
+        // 旧表記の譜面を読んで書き出すと後置に正規化され、意味は変わらない
+        let old = Score::from_yaml(&mini_score(
+            "1 +4 | +3:8. [1 +3 -5]:8 ++2 -7:5b +7,:8.",
+            "\"+4(dim7) -7 | +1\"",
+        ))
+        .unwrap();
+        assert_eq!(old, s);
+    }
+
+    /// 前置で「空白 + #」と書くとコメントとして音が消えるので、読み込み時にエラーにする
+    #[test]
+    fn lost_accidental_is_error() {
+        for (notes, prog) in [
+            ("1 #4 5", "1"),
+            ("1 5 3", "1 #4 | 5"),
+            ("1 ##4", "1"),
+            ("1", "#4"),
+        ] {
+            let e = Score::from_yaml(&mini_score(notes, prog)).unwrap_err();
+            assert!(e.contains("コメント"), "{notes} / {prog}: {e}");
+        }
+        // 引用符の中・普通のコメント・オクターブ記号の ' は誤検出しない
+        let ok = mini_score("1 5' 4# # コメント", "'#4 | b7'");
+        Score::from_yaml(&ok).unwrap();
+        let ok = mini_score("7b 3 #コメント", "\"1 | #4 it''s\" ");
+        assert!(!Score::from_yaml(&ok).unwrap_err().contains("コメント"));
+    }
+
+    /// 同梱の examples がすべて読め、書き出し → 再読込で変わらない
+    #[test]
+    fn examples_load_and_roundtrip() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples");
+        let mut n = 0;
+        for e in std::fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            if path.extension().is_some_and(|x| x == "yaml") {
+                let s = Score::from_yaml(&std::fs::read_to_string(&path).unwrap())
+                    .unwrap_or_else(|e| panic!("{path:?}: {e}"));
+                let y = s.to_yaml().unwrap();
+                assert_eq!(Score::from_yaml(&y).unwrap(), s, "{path:?}");
+                n += 1;
+            }
+        }
+        assert!(n >= 3);
     }
 }

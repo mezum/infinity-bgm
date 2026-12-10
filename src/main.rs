@@ -14,7 +14,7 @@ const USAGE: &str = "使い方:
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--stop-after トランジション数] [--seed N] [--skip-every 秒]
   infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4]
-  infinity-bgm generate [--genre house|trance|edm|eurobeat|chiptune] [--seed N] [--bpm N] [--title T] [-o song.yaml] [--stats]
+  infinity-bgm generate [--genre house|trance|edm|eurobeat|chiptune] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [-o song.yaml] [--stats]
 
 トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll";
 
@@ -174,7 +174,7 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
             } else {
                 &genres
             };
-            return Ok(compose_next(genres));
+            return Ok(compose_next(genres, opts.after.as_ref()));
         }
         let f = &files[i % files.len()];
         i += 1;
@@ -448,6 +448,13 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
             "--seed" => seed = Some(val()?.parse::<u64>().map_err(|e| format!("--seed: {e}"))?),
             "--bpm" => opts.bpm = Some(val()?.parse::<f64>().map_err(|e| format!("--bpm: {e}"))?),
             "--title" => opts.title = Some(val()?),
+            // 前の曲の譜面に合わせる (テンポ・キー・イントロのコード)
+            "--after" => {
+                let f = val()?;
+                let y = std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?;
+                let prev = infinity_bgm::Score::from_yaml(&y).map_err(|e| format!("{f}: {e}"))?;
+                opts.after = Some(compose::After::of(&prev));
+            }
             "-o" | "--output" => output = Some(val()?),
             "--stats" => stats = true,
             _ => return Err(format!("不明な引数 '{a}'\n{USAGE}")),

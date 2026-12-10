@@ -1640,7 +1640,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         ],
         (Follow::None, lo),
     );
-    // ユーロビートの歌メロ代わり: 矩形波 + ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)、プレート風の短いリバーブ
+    // ユーロビートの歌メロ代わり (ダンス系はビルドのメロディ): 矩形波 + ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)、プレート風の短いリバーブ
     b.track(
         "vox",
         synth(None, |s| {
@@ -1649,7 +1649,8 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
             (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 3500.0);
             vibrato(s, 5.5, 0.2, 0.2);
         }),
-        0.17,
+        // ダンス系はビルドの控えめなロングトーン (スネアロール・ライザーの下) だけに使うので小さめ
+        if g == Genre::Eurobeat { 0.17 } else { 0.12 },
         0.0,
         vec![
             presence(250.0),
