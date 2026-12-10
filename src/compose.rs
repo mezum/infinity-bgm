@@ -1041,6 +1041,14 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         s.at
     });
     let modulation = mod_bar.map(|m| (m, semis));
+    // 転調の直前にはギャップを作らない (準備の和音のベースが途中で止まり、転調が唐突に聞こえる。docs/structure.md 3.7)。
+    // 乱数は form で引き終えているので、転調しない曲は変わらない
+    if let Some(i) = target
+        && i > 0
+        && matches!(secs[i - 1].var, form::Var::Gap(_))
+    {
+        secs[i - 1].var = form::Var::Plain;
+    }
 
     // セクションごとのコード
     let mut chords = vec![];
@@ -2328,6 +2336,8 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
 const PATTERNS: &[(&str, &str)] = &[
     ("four", "x x x x"),
     ("four_stop", "x x x ."),
+    // 転調の直前の小節にベースが無いとき (ビルドの後半・落ちサビ): 準備の和音の根音を 4 分で最後の拍まで
+    ("mod_bass", "1:4 1 1 1"),
     ("downbeat", "x . . ."),
     ("hit", "x:1"),
     ("backbeat", ". x . x"),
@@ -3069,7 +3079,7 @@ impl Builder {
         self.defaults.insert(name.into(), def);
     }
 
-    /// `bar` から `bars` 小節を clip のループで埋める。キメの小節は飛ばす (スネア・クラッシュ以外)
+    /// `bar` から `bars` 小節を clip のループで埋める。キメの小節は飛ばす (スネア・クラッシュ・キメの clip 以外)
     fn put(&mut self, track: &str, clip: &str, bar: u32, bars: u32) {
         if bars == 0 {
             return;
@@ -3078,6 +3088,7 @@ impl Builder {
             && k >= bar
             && k < bar + bars
             && !matches!(track, "snare" | "crash" | "riser")
+            && !clip.ends_with("kime")
         {
             self.put(track, clip, bar, k - bar);
             self.put(track, clip, k + 1, bar + bars - k - 1);

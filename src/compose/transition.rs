@@ -191,6 +191,24 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
             b.put("snare", "fill", m - 1, 1);
         }
         b.replace_bar("kick", m - 1, "four_stop", &["four"]);
+        // ベースが抜けている (ビルドの後半・落ちサビ) なら、直前の小節で準備の和音の根音を最後の拍まで鳴らして
+        // 新しいキーの頭へ繋ぐ (ベースが鳴っていないと転調が唐突に聞こえる)
+        let bass = if g == Genre::Chiptune { "tri" } else { "bass" };
+        let playing = b.tracks.iter().filter(|t| t.name == bass).any(|t| {
+            t.clips.iter().any(|pl| {
+                let len = (b.clips[&pl.clip].body_len() / 4.0).ceil() as u32 * pl.loops;
+                pl.param.is_none() && pl.at.bar < m && pl.at.bar + len >= m
+            })
+        });
+        if !playing && b.has(bass) {
+            b.put(bass, "mod_bass", m - 1, 1);
+        }
+    } else if let Some((m, _)) = p.modulation {
+        // ユーロビートのキメ: 全休止にせず、キック・ベース・パッドが同じリズム (3+3+2) で準備の和音 (新しいキーの V) を
+        // 打ち、ベースが最後の拍まで鳴る
+        b.put("kick", "kime", m - 1, 1);
+        b.put("bass", "bass_kime", m - 1, 1);
+        b.put("pad", "chord_kime", m - 1, 1);
     }
 }
 
