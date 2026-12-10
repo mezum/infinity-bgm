@@ -28,6 +28,8 @@ pub mod fx;
 pub mod render;
 pub mod score;
 pub mod synth;
+/// GUI (AntiWebUI)
+pub mod ui;
 
 pub use render::{RenderMeta, Rendered, Renderer, SAMPLE_RATE, render};
 pub use score::Score;

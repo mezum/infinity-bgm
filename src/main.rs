@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
+  infinity-bgm [gui] [--device 名|null] [--volume 0〜1] [--no-viz] [--quit-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
   infinity-bgm play <score.yaml>... [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--stop-after トランジション数] [--seed N]
@@ -22,6 +23,8 @@ fn main() -> ExitCode {
         Some("render") => cmd_render(&args[1..]),
         Some("mix") => cmd_mix(&args[1..]),
         Some("play") => cmd_play(&args[1..]),
+        None => infinity_bgm::ui::run(&[]),
+        Some("gui") => infinity_bgm::ui::run(&args[1..]),
         _ => Err(USAGE.to_string()),
     };
     match result {
