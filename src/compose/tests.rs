@@ -15,7 +15,7 @@ fn generate_roundtrip_and_structure() {
             // 決定的
             assert_eq!(generate(g, seed, &Options::default()), s);
             let bpm = s.tempo[0].bpm;
-            assert!((120.0..=160.0).contains(&bpm), "{g:?} {seed}: bpm {bpm}");
+            assert!((140.0..=150.0).contains(&bpm), "{g:?} {seed}: bpm {bpm}");
             let secs = s.bars as f64 * 240.0 / bpm;
             assert!((120.0..=180.0).contains(&secs), "{g:?} {seed}: {secs} 秒");
             // DJ 用の intro / outro (4〜8 小節) が先頭と末尾にあり、セクションが隙間なく並ぶ
@@ -59,24 +59,49 @@ fn generate_roundtrip_and_structure() {
     }
 }
 
-/// メロディの品質指標 (docs/genres.md 7.4 の検証項目)
+/// メロディの品質指標 (docs/genres.md 7.4 と docs/melody.md 5 章の目安)
 #[test]
 fn melody_quality() {
+    let mut bad = vec![];
     for g in GENRES {
+        // 音程の分布はフック (1 つのモチーフの反復) の型で曲ごとに大きく振れるので、
+        // 1 曲ごとには外れ値だけを弾き、目安の範囲はジャンル内の平均で確かめる
+        let mut sum = [0.0; 5];
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
             let id = format!("{g:?} seed {seed}: {m}");
-            assert!(m.notes > 60, "{id}");
-            assert!(m.strong_chord_tone >= 0.85, "{id}");
-            // 1 セクション内は 2 オクターブ (ユーロビートのリフ) まで
-            assert!(m.section_range <= 24, "{id}");
-            assert!(m.highest <= 96 && m.lowest >= 52, "{id}");
-            assert!(m.max_same_run <= 4, "{id}");
-            assert!(m.same_pitch_ratio <= 0.25, "{id}");
-            assert!(m.leap_recovery >= 0.7, "{id}");
-            assert!(m.top_rhythm_share <= 0.5, "{id}");
-            assert!(m.distinct_rhythms >= 5, "{id}");
+            let iv = m.intervals;
+            for (a, x) in sum.iter_mut().zip(iv) {
+                *a += x / SEEDS.len() as f64;
+            }
+            let checks = [
+                ("音数", m.notes > 60),
+                // 強拍の倚音 (2 度上から解決する非和声音) を意図して入れるので 1 割強は許す
+                ("強拍のコードトーン率", m.strong_chord_tone >= 0.8),
+                // 1 セクション内は 2 オクターブ (ユーロビートのリフ) まで
+                ("セクション内の音域", m.section_range <= 24),
+                ("音域", m.highest <= 96 && m.lowest >= 52),
+                ("同音連続", m.max_same_run <= 4),
+                ("同音の割合", iv[0] <= 0.35),
+                // なだらかすぎ (旧実装は 1 曲あたり 0.55〜0.75) と、順次がほぼ無い乱高下の両方を弾く
+                ("2 度の割合", (0.1..=0.6).contains(&iv[1])),
+                ("6 度以上の割合", iv[4] <= 0.25),
+                (
+                    "音階の連続",
+                    m.max_scale_run <= 8 && m.scale_run_ratio <= 0.15,
+                ),
+                // 跳躍が 2〜3 回しか無い曲もあるので、1 曲ごとには緩めにする
+                ("跳躍後の反行率", m.leap_recovery >= 0.5),
+                ("音価の種類", m.dur_kinds >= 5),
+                ("最頻リズムの割合", m.top_rhythm_share <= 0.5),
+                ("リズムの種類", m.distinct_rhythms >= 5),
+            ];
+            for (what, ok) in checks {
+                if !ok {
+                    bad.push(format!("{what}: {id}"));
+                }
+            }
             // ドロップ (サビ) が最も厚い
             let max_drop = m
                 .density
@@ -92,7 +117,24 @@ fn melody_quality() {
                 assert!(d.2 < max_drop * 0.6, "{id}");
             }
         }
+        // ジャンル平均の目安 (docs/melody.md 5 章)。歌曲コーパスは同音 20% / 2 度 49% / 3 度 16% /
+        // 4〜5 度 11% / 6 度以上 4%。器楽は声楽より同音が少なくオクターブが多い (docs/melody.md 1 章) ので、
+        // 同音は下限を下げ、跳躍側に寄せた範囲にしている
+        let avg = [
+            ("同音", sum[0], 0.06, 0.3),
+            ("2 度", sum[1], 0.3, 0.52),
+            ("4 度以上", sum[3] + sum[4], 0.1, 0.3),
+            ("6 度以上", sum[4], 0.0, 0.15),
+        ];
+        for (what, x, lo, hi) in avg {
+            if !(lo..=hi).contains(&x) {
+                bad.push(format!(
+                    "{g:?} 平均の{what}の割合 {x:.2} が {lo}〜{hi} の外"
+                ));
+            }
+        }
     }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// シードが違えばメロディが十分に違う (リズム位置と音程の 3-gram の Jaccard 係数)

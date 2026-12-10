@@ -40,7 +40,7 @@ pub struct MelodyStats {
     pub scale_run_ratio: f64,
     /// 異なる音価 (16 分単位、タイでまとめた後) の数
     pub dur_kinds: usize,
-    /// 8 小節フレーズ (メロディのあるもの) の最高音の位置 (フレーズ内の割合) の平均
+    /// ドロップ (サビ・主題の 2 周目) の 8 小節フレーズの最高音の位置 (フレーズ内の割合) の平均
     pub climax_pos: f64,
     /// セクションごとの 1 小節あたりの発音数 (全トラック)
     pub density: Vec<(SectionKind, String, f64)>,
@@ -291,9 +291,9 @@ pub fn analyze(s: &Score) -> MelodyStats {
             if let (Some(lo), Some(hi)) = (ms.clone().min(), ms.max()) {
                 st.section_range = st.section_range.max(hi - lo);
             }
-            // 8 小節ごとの最高音 (最初に現れた位置) の位置
+            // ドロップ (サビ・主題) の 8 小節ごとの最高音 (最初に現れた位置) の位置
             let mut w0 = b0;
-            while w0 < b1 {
+            while w0 < b1 && sec.kind == SectionKind::Drop {
                 let w1 = (w0 + 32.0).min(b1);
                 let w: Vec<&Ev> = ev.iter().filter(|e| e.beat >= w0 && e.beat < w1).collect();
                 if w.len() >= 8 {

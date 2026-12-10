@@ -1,13 +1,13 @@
 //! 作曲アルゴリズム: ジャンルと乱数シードから 1 曲分の譜面 ([`Score`]) を決定的に生成する。
 //!
 //! 手順:
-//! 1. 計画: テンポ (ジャンルの範囲)、曲構成 (2〜3 分に収まる型を選ぶ)、キーとスケール、コード進行、転調
+//! 1. 計画: テンポ (全ジャンル 140〜150 BPM の中でジャンルごとの範囲)、曲構成 (2〜3 分に収まる型を選ぶ)、キーとスケール、コード進行、転調
 //! 2. メロディ (`melody.rs`): モチーフのリズム骨格 → コードに沿った音高 → 変形してフレーズに展開
 //! 3. 編曲: セクションごとにパートを抜き差しし、フィル・ライザー・フィルタのオートメーション・
 //!    サイドチェイン・空間系を付ける。伴奏は短い clip を `follow: root` / `follow: chord` で
 //!    コード進行に追従させて使い回す
 //!
-//! ジャンルごとの規則の根拠は docs/genres.md (【確】= 出典あり、【補】= 補完)。
+//! ジャンルごとの規則の根拠は docs/genres.md、メロディの作法は docs/melody.md (【確】= 出典あり、【補】= 補完)。
 
 mod melody;
 mod stats;
@@ -139,7 +139,7 @@ impl Rng {
     pub(crate) fn pick<'a, T>(&mut self, xs: &'a [T]) -> &'a T {
         &xs[self.below(xs.len())]
     }
-    fn weighted<'a, T>(&mut self, xs: &'a [(T, f64)]) -> &'a T {
+    pub(crate) fn weighted<'a, T>(&mut self, xs: &'a [(T, f64)]) -> &'a T {
         let mut r = self.f() * xs.iter().map(|x| x.1).sum::<f64>();
         for x in xs {
             if r < x.1 {
@@ -257,6 +257,18 @@ fn forms(g: Genre) -> &'static [&'static [(Part, u32)]] {
                 (Verse, 8),
                 (Outro, 8),
             ],
+            // 140 BPM 台で 2:30 前後になる長めの型
+            &[
+                (Intro, 8),
+                (Verse, 16),
+                (Build, 4),
+                (Drop, 16),
+                (Break, 8),
+                (Build, 4),
+                (Drop, 16),
+                (Verse, 8),
+                (Outro, 8),
+            ],
         ],
         Genre::Trance => &[
             &[
@@ -327,6 +339,19 @@ fn forms(g: Genre) -> &'static [&'static [(Part, u32)]] {
                 (Drop, 16),
                 (Outro, 8),
             ],
+            // 2 番まであり、最後のサビを繰り返さない型 (146〜150 BPM で 2:34〜2:38)
+            &[
+                (Intro, 8),
+                (Riff, 8),
+                (AMelo, 8),
+                (BMelo, 8),
+                (Drop, 16),
+                (Riff, 8),
+                (AMelo, 8),
+                (BMelo, 8),
+                (Drop, 16),
+                (Outro, 8),
+            ],
         ],
         Genre::Chiptune => &[
             &[
@@ -351,13 +376,16 @@ fn forms(g: Genre) -> &'static [&'static [(Part, u32)]] {
     }
 }
 
+/// 生成テンポの範囲。DJ のロングミックスでビートを合わせやすいよう、全ジャンルを 140〜150 BPM に
+/// 揃え、その中でジャンル本来のテンポの傾向 (house / EDM は遅め、euro-beat / chiptune は速め) を残す。
+/// house (本来 120〜128) と EDM (本来 126〜130) は本来より速い
 fn bpm_range(g: Genre) -> (f64, f64) {
     match g {
-        Genre::House => (120.0, 128.0),
-        Genre::Trance => (134.0, 142.0),
-        Genre::Edm => (126.0, 130.0),
-        Genre::Eurobeat => (148.0, 158.0),
-        Genre::Chiptune => (140.0, 160.0),
+        Genre::House => (140.0, 143.0),
+        Genre::Edm => (140.0, 145.0),
+        Genre::Trance => (142.0, 148.0),
+        Genre::Chiptune => (144.0, 150.0),
+        Genre::Eurobeat => (146.0, 150.0),
     }
 }
 
@@ -1013,12 +1041,13 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             let b_sec = first(ThemeB).unwrap();
             let (b, _) = theme16(rng, &CHIP, b_sec.t(), CAD_HALF, CAD_HALF);
             for s in &p.secs {
-                // 2 周目の主題 A は 1 オクターブ上 (docs 5.2 A')。高くなりすぎるキーでは上げない
-                let up = s.part == ThemeA && s.idx > 0 && p.root + 12 * oct <= 66;
+                // 2 周目は 1 オクターブ上 (docs 5.2 A')。B' も上げて、A' から B' のアウフタクトで
+                // 2 オクターブ近く落ちないようにする。高くなりすぎるキーでは上げない
+                let up = s.idx > 0 && p.root + 12 * oct <= 66;
                 let o = oct + up as i32;
                 match s.part {
                     ThemeA => mel.add("lead", "a", &a, s.t(), s.bars, 2 * BAR, o),
-                    ThemeB => mel.add("lead", "b", &b, s.t(), s.bars, 2 * BAR, oct),
+                    ThemeB => mel.add("lead", "b", &b, s.t(), s.bars, 2 * BAR, o),
                     _ => {}
                 }
             }
@@ -1832,16 +1861,8 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         Verse => {
             b.put("kick", "four", a, n);
             b.put(backbeat, "backbeat", a, n);
-            b.put(
-                "hat",
-                if g == Genre::House {
-                    "sixteenths"
-                } else {
-                    "eighths"
-                },
-                a,
-                n,
-            );
+            // ハウスも 140 BPM 台では 16 分のハットが忙しいので、ヴァースは 8 分 (16 分はシェイカーに任せる)
+            b.put("hat", "eighths", a, n);
             b.put("ohat", "offbeat", a, n);
             let pa = if n > 8 { a + 8 } else { a };
             b.put("perc", k.perc, pa, e - pa);
