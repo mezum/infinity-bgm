@@ -331,6 +331,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     layer_copies(&mut b, &plan);
     sound::instruments(&mut b, &plan);
     sound::stereo(&mut b, &plan);
+    sound::balance(&mut b, &plan);
     sound::groove(&mut b, &plan);
     form::gaps(&mut b, &plan);
     let mut score = b.finish(&plan);
@@ -3315,10 +3316,10 @@ impl Builder {
 /// マスター音量 (ジャンル間で RMS を揃える。検証用テストの数値を見て決めた)
 fn master_volume(g: Genre) -> f32 {
     match g {
-        Genre::House => 1.1,
-        Genre::Trance => 1.12,
-        Genre::Edm => 1.1,
-        Genre::Eurobeat => 1.05,
+        Genre::House => 1.15,
+        Genre::Trance => 1.15,
+        Genre::Edm => 1.15,
+        Genre::Eurobeat => 1.09,
         Genre::Chiptune => 0.9,
     }
 }

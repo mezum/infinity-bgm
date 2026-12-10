@@ -773,6 +773,63 @@ impl Renderer {
         frames
     }
 
+    /// 計測用 (テスト専用): `render_block` と同じ出力を `out` に書き、トラック `ti` の寄与 (volume / pan 後・マスター前)
+    /// を `stems[group[ti]]` (インターリーブ L/R、`out` と同じ長さ) に足す。`group[ti]` が `stems.len()` 以上なら捨てる。
+    /// マスター前の合計は全トラックを同じグループにすれば得られる
+    #[cfg(test)]
+    pub(crate) fn render_stems(
+        &mut self,
+        out: &mut [f32],
+        group: &[usize],
+        stems: &mut [Vec<f32>],
+    ) -> usize {
+        let _ftz = FtzGuard::new();
+        let frames = ((out.len() / 2) as u64).min(self.meta.total_frames - self.pos) as usize;
+        for s in stems.iter_mut() {
+            s[..frames * 2].fill(0.0);
+        }
+        let mut done = 0;
+        while done < frames {
+            let n = (CTRL - (self.pos as usize % CTRL)).min(frames - done);
+            if self.pos.is_multiple_of(CTRL as u64) {
+                self.control();
+            }
+            self.ctx.frame = self.pos;
+            let (mut ml, mut mr) = ([0f32; CTRL], [0f32; CTRL]);
+            for &ti in &self.order {
+                self.tracks[ti].process(self.pos, n, &self.ctx, &mut self.sc, ti);
+            }
+            for (ti, (t, b)) in self.tracks.iter_mut().zip(&self.sc).enumerate() {
+                // 0 + x = x なので、トラックごとに足してから合計に足しても PCM は render_block と同じ
+                let (mut tl, mut tr) = ([0f32; CTRL], [0f32; CTRL]);
+                t.mix(n, b, &mut tl, &mut tr);
+                for i in 0..n {
+                    ml[i] += tl[i];
+                    mr[i] += tr[i];
+                }
+                if let Some(s) = stems.get_mut(group[ti]) {
+                    for i in 0..n {
+                        s[(done + i) * 2] += tl[i];
+                        s[(done + i) * 2 + 1] += tr[i];
+                    }
+                }
+            }
+            for fx in &mut self.master_fx {
+                fx.process_sc(&mut ml[..n], &mut mr[..n], &self.sc, &self.ctx);
+            }
+            for i in 0..n {
+                self.master_gain += (self.master_vol - self.master_gain) * 0.004;
+                let (mut l, mut r) = (ml[i] * self.master_gain, mr[i] * self.master_gain);
+                self.limiter.process(&mut l, &mut r, self.ceiling);
+                out[(done + i) * 2] = l;
+                out[(done + i) * 2 + 1] = r;
+            }
+            self.pos += n as u64;
+            done += n;
+        }
+        frames
+    }
+
     /// 制御レート処理: テンポ情報の更新とオートメーションの適用
     fn control(&mut self) {
         let (beat, bpm) = self.tl.at_frame(self.pos);

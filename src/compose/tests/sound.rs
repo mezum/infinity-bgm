@@ -1201,3 +1201,517 @@ fn euro_thick_lead() {
     );
     assert!(t.mono_db > -1.0 && t.corr > 0.8, "{t:?}");
 }
+
+// ---------------------------------------------------------------------------
+// リードのアタック (docs/sound_design.md「ユーロビートのリード」のアタック)
+// ---------------------------------------------------------------------------
+
+/// 16 分のリフ 2 小節 + 休み 1 小節 (145 BPM で 1 音 103 ms)
+pub(super) const RIFF16: &str = "1':16 3' 5' 8' 5' 3' 1' 3' 5' 3' 1' 3' 5' 8' 5' 3' | 1':16 3' 5' 8' 5' 3' 1' 3' 5' 3' 1' 3' 5' 8' 5' 3' | .:1";
+
+/// アタックの指標 (16 分の各音の平均。最初の音は除く)
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Attack {
+    /// 頭 0〜25 ms と 25〜80 ms の RMS の差 (dB)。大きいほど頭が立つ
+    pub(super) head_db: f64,
+    /// 発音から、1 ms の RMS が頭 40 ms の最大の -3 dB に届くまで (ms)
+    pub(super) rise_ms: f64,
+    /// 鳴っている 2 小節の RMS (dBFS)
+    pub(super) rms: f64,
+}
+
+pub(super) fn attack_of(pcm: &[f32]) -> Attack {
+    let mono: Vec<f64> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1]) as f64).collect();
+    let step = 60.0 / 145.0 / 4.0 * 48000.0;
+    let ms = 48usize;
+    let pow = |a: usize, b: usize| {
+        mono[a..b.min(mono.len())]
+            .iter()
+            .map(|v| v * v)
+            .sum::<f64>()
+            / (b - a) as f64
+    };
+    let (mut head, mut rise, mut n) = (0.0, 0.0, 0);
+    for k in 1..32 {
+        let on = (k as f64 * step) as usize;
+        head += 10.0 * (pow(on, on + 25 * ms) / pow(on + 25 * ms, on + 80 * ms).max(1e-20)).log10();
+        let w: Vec<f64> = (0..40)
+            .map(|i| pow(on + i * ms, on + (i + 1) * ms))
+            .collect();
+        let mx = w.iter().cloned().fold(0.0, f64::max);
+        rise += w.iter().position(|&p| p >= mx * 0.5).unwrap_or(40) as f64;
+        n += 1;
+    }
+    let end = (32.0 * step) as usize;
+    Attack {
+        head_db: head / n as f64,
+        rise_ms: rise / n as f64,
+        rms: 10.0 * pow(0, end).max(1e-20).log10(),
+    }
+}
+
+/// 曲の lead トラック (音源・チェーン・音量) で `RIFF16` を 145 BPM で描画する。`kick` なら 4 つ打ちのキック
+/// (音量 0、サイドチェインの検出元) を置いてサイドチェインを効かせ、そうでなければサイドチェインを外す
+pub(super) fn lead_riff(s: &Score, kick: bool) -> Option<Vec<f32>> {
+    let mut x = s.clone();
+    let mut lead = x.tracks.iter().find(|t| t.name == "lead")?.clone();
+    if !kick {
+        lead.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+    }
+    lead.pan = 0.0;
+    lead.clips = vec![Placement {
+        clip: "riff".into(),
+        at: Pos::START,
+        loops: 1,
+        transpose: 0,
+        octave: s
+            .tracks
+            .iter()
+            .find(|t| t.name == "lead")?
+            .clips
+            .iter()
+            .find(|c| c.param.is_none())?
+            .octave,
+        follow: Follow::None,
+        param: None,
+    }];
+    let mut tracks = vec![];
+    if kick {
+        let mut k = x.tracks.iter().find(|t| t.name == "kick")?.clone();
+        k.volume = 0.0;
+        k.clips = vec![Placement {
+            clip: "four".into(),
+            at: Pos::START,
+            loops: 3,
+            transpose: 0,
+            octave: 0,
+            follow: Follow::None,
+            param: None,
+        }];
+        tracks.push(k);
+    }
+    tracks.push(lead);
+    x.bars = 3;
+    x.tempo = vec![TempoChange {
+        at: Pos::START,
+        bpm: 145.0,
+    }];
+    x.key.truncate(1);
+    x.chords = vec![ChordProg {
+        at: 1,
+        prog: ChordBars::parse("1 | 6 | 1").unwrap(),
+    }];
+    x.sections.clear();
+    let clip = |t: &str| Clip {
+        pickup: 0.0,
+        notes: Some(NoteSeq::parse(t).unwrap()),
+        env: None,
+        curve: Curve::Lin,
+    };
+    x.clips = BTreeMap::from([
+        ("riff".to_string(), clip(RIFF16)),
+        ("four".to_string(), clip("x:4 x x x")),
+    ]);
+    x.tracks = tracks;
+    x.master.fx.clear();
+    x.master.clips.clear();
+    x.master.volume = 1.0;
+    Some(crate::render(&x).unwrap().pcm)
+}
+
+/// ユーロビートのリフ・主旋律のアタック: 曲の lead (チェーン・サイドチェイン込み) で 16 分のリフを描画し、頭 25 ms が
+/// 25〜80 ms より 2.5 dB 以上大きく (修正前 1.0〜1.8 dB)、立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。
+/// 短い音でも音量が保たれる)。リードの音源 4 種がどれも出る 12 曲で見る
+#[test]
+fn euro_lead_attack() {
+    let mut bad = vec![];
+    let mut kinds = BTreeSet::new();
+    for seed in 1..=12 {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        kinds.insert(synth_name(&s, "lead").unwrap_or_default());
+        let a = attack_of(&lead_riff(&s, true).unwrap());
+        if a.head_db < 2.5 || a.rise_ms > 2.0 || a.rms < -26.5 {
+            bad.push(format!("seed {seed} {:?}: {a:?}", synth_name(&s, "lead")));
+        }
+    }
+    assert!(kinds.len() >= 3, "{kinds:?}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// 主役と伴奏のバランス (docs/sound_design.md「主役の聞き取りやすさ」)
+// ---------------------------------------------------------------------------
+
+/// 計測のフレーム (10 ms)
+pub(super) const BAL_FRAME: usize = 480;
+/// 帯域の境目 (Hz): <200 / 200–500 / 500–1k / 1k–5k / >5k
+pub(super) const BAL_EDGES: [f64; 4] = [200.0, 500.0, 1000.0, 5000.0];
+/// 主役の候補 (この順に、セクションの半分以上の小節でノートがあるトラックを主役とみなす)
+pub(super) const MAIN_ORDER: &[&str] = &[
+    "lead", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr", "pad", "pad2",
+];
+/// 主旋律と同じ旋律を重ねるレイヤー (伴奏にもマスキングにも数えず、主役との差だけ見る)
+pub(super) const LAYERS: &[&str] = &["lead2", "gtr_lead"];
+/// 伴奏 (ドラム・ベース・変わり目の FX を除く上物。主役になったトラックは除いて数える)
+pub(super) const ACCOMP: &[&str] = &[
+    "lead", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr", "gtr2", "pad",
+    "pad2", "pulse2",
+];
+pub(super) const BASSES: &[&str] = &["bass", "sub", "tri"];
+/// 打楽器。変わり目の FX (ライザー・インパクトなど) は伴奏にもドラムにも数えない
+pub(super) const DRUMS: &[&str] = &[
+    "kick", "clap", "snare", "hat", "ohat", "perc", "shaker", "crash", "ride",
+];
+
+/// 2 次の IIR (転置直接形 II)
+#[derive(Clone, Copy)]
+struct Bq([f64; 5], f64, f64);
+
+impl Bq {
+    fn run(&mut self, x: f64) -> f64 {
+        let [b0, b1, b2, a1, a2] = self.0;
+        let y = b0 * x + self.1;
+        self.1 = b1 * x - a1 * y + self.2;
+        self.2 = b2 * x - a2 * y;
+        y
+    }
+    /// Butterworth のローパス (Q = 1/√2、48 kHz)
+    fn lp(fc: f64) -> Bq {
+        let w = std::f64::consts::TAU * fc / 48_000.0;
+        let (s, c) = w.sin_cos();
+        let al = s / std::f64::consts::SQRT_2;
+        let a0 = 1.0 + al;
+        let b = (1.0 - c) / 2.0 / a0;
+        Bq([b, 2.0 * b, b, -2.0 * c / a0, (1.0 - al) / a0], 0.0, 0.0)
+    }
+}
+
+/// 1 系統の解析: 10 ms ごとに [<200, <500, <1k, <5k を通したエネルギー, 全体, K 特性, Side] (Mid = (L+R)/2)
+#[derive(Clone)]
+struct Chan {
+    lp: [[Bq; 2]; 4],
+    k: [Bq; 2],
+    acc: [f64; 7],
+}
+
+impl Chan {
+    fn new() -> Chan {
+        Chan {
+            lp: BAL_EDGES.map(|f| [Bq::lp(f); 2]),
+            // ITU-R BS.1770 の K 特性 (48 kHz の係数): 高域のシェルフ (+4 dB) + 38 Hz のハイパス
+            k: [
+                Bq(
+                    [
+                        1.535_124_859_586_97,
+                        -2.691_696_189_406_38,
+                        1.198_392_810_852_85,
+                        -1.690_659_293_182_41,
+                        0.732_480_774_215_85,
+                    ],
+                    0.0,
+                    0.0,
+                ),
+                Bq(
+                    [1.0, -2.0, 1.0, -1.990_047_454_833_98, 0.990_072_250_366_21],
+                    0.0,
+                    0.0,
+                ),
+            ],
+            acc: [0.0; 7],
+        }
+    }
+    fn push(&mut self, l: f32, r: f32) {
+        let (m, s) = (0.5 * (l + r) as f64, 0.5 * (l - r) as f64);
+        for (i, f) in self.lp.iter_mut().enumerate() {
+            let y = f[0].run(m);
+            let y = f[1].run(y);
+            self.acc[i] += y * y;
+        }
+        self.acc[4] += m * m;
+        let k = self.k[0].run(m);
+        let k = self.k[1].run(k);
+        self.acc[5] += k * k;
+        self.acc[6] += s * s;
+    }
+    fn take(&mut self) -> [f32; 7] {
+        let v = self.acc.map(|x| x as f32);
+        self.acc = [0.0; 7];
+        v
+    }
+}
+
+/// 帯域 (0: <200, 1: 200–500, 2: 500–1k, 3: 1k–5k, 4: >5k) のエネルギー。5: K 特性、6: Side
+pub(super) fn bal_band(v: &[f32; 7], i: usize) -> f64 {
+    match i {
+        1..=4 => (v[i] as f64 - v[i - 1] as f64).max(0.0),
+        _ => v[i] as f64,
+    }
+}
+
+/// 1 曲をトラックごとに解析した結果 (10 ms ごと)
+pub(super) struct Stems {
+    pub(super) names: Vec<String>,
+    /// [トラック][フレーム] (`Chan` の 7 値)
+    pub(super) e: Vec<Vec<[f32; 7]>>,
+    /// マスター前の合計とマスター後の出力
+    pub(super) pre: Vec<[f32; 7]>,
+    pub(super) out: Vec<[f32; 7]>,
+    pub(super) meta: crate::render::RenderMeta,
+    pub(super) peak: f32,
+    /// 描画した区間の RMS (dBFS)
+    pub(super) rms_db: f64,
+}
+
+/// 曲を `until` フレームまで描画し、トラックごとの寄与 (volume / pan 後・マスター前) を 10 ms ごとに解析する
+pub(super) fn stems(s: &Score, until: Option<u64>) -> Stems {
+    let mut r = crate::render::Renderer::new(s).unwrap();
+    let meta = r.meta().clone();
+    let total = until.unwrap_or(meta.total_frames).min(meta.total_frames) as usize;
+    let n = s.tracks.len();
+    let group: Vec<usize> = (0..n).collect();
+    let block = BAL_FRAME * 20;
+    let mut out = vec![0.0; block * 2];
+    let mut st = vec![vec![0.0; block * 2]; n];
+    let mut ch = vec![Chan::new(); n + 2];
+    let mut res = vec![vec![]; n + 2];
+    let (mut peak, mut sq, mut done) = (0f32, 0f64, 0usize);
+    while done < total {
+        let want = block.min(total - done);
+        let k = r.render_stems(&mut out[..want * 2], &group, &mut st);
+        if k == 0 {
+            break;
+        }
+        for i in 0..k {
+            let (mut pl, mut pr) = (0f32, 0f32);
+            for (t, x) in st.iter().enumerate() {
+                let (l, rr) = (x[i * 2], x[i * 2 + 1]);
+                ch[t].push(l, rr);
+                pl += l;
+                pr += rr;
+            }
+            let (l, rr) = (out[i * 2], out[i * 2 + 1]);
+            ch[n].push(pl, pr);
+            ch[n + 1].push(l, rr);
+            peak = peak.max(l.abs()).max(rr.abs());
+            sq += (l as f64).powi(2) + (rr as f64).powi(2);
+            if (done + i + 1) % BAL_FRAME == 0 {
+                for (c, v) in ch.iter_mut().zip(res.iter_mut()) {
+                    v.push(c.take());
+                }
+            }
+        }
+        done += k;
+    }
+    let out_e = res.pop().unwrap();
+    let pre = res.pop().unwrap();
+    Stems {
+        names: s.tracks.iter().map(|t| t.name.clone()).collect(),
+        e: res,
+        pre,
+        out: out_e,
+        meta,
+        peak,
+        rms_db: 10.0 * (sq / (2 * done.max(1)) as f64).max(1e-20).log10(),
+    }
+}
+
+/// トラックのノートがある小節 (1 始まり。小節頭に向けたアウフタクトは前の小節から)
+pub(super) fn note_bars(s: &Score, track: &str) -> BTreeSet<u32> {
+    let mut bars = BTreeSet::new();
+    let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
+        return bars;
+    };
+    for pl in t.clips.iter().filter(|p| p.param.is_none()) {
+        let c = &s.clips[&pl.clip];
+        let pk = (c.pickup / 4.0).ceil() as u32;
+        let n = ((pl.loops as f64 * c.body_len() + c.pickup) / 4.0).ceil() as u32;
+        let a = pl.at.bar.saturating_sub(pk).max(1);
+        bars.extend(a..a + n.max(1));
+    }
+    bars
+}
+
+/// セクションの種類の名前 (セクション名の数字の前まで: "drop"・"synth riff"・"sabi"・"theme A" など)
+pub(super) fn sec_label(name: &str) -> String {
+    name.split(|c: char| c.is_ascii_digit() || c == '(')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+/// 1 セクションの主役と伴奏のバランス
+#[derive(Clone, Debug, Default)]
+pub(super) struct SecBal {
+    pub(super) label: String,
+    pub(super) bar: u32,
+    pub(super) main: String,
+    /// 主役 − 伴奏 (ドラム・ベース・レイヤー・FX を除く上物の合計) の K 特性のエネルギー (dB、主役が鳴っている 10 ms)
+    pub(super) d_acc: f64,
+    /// 主役 − ドラムとベースの合計 (dB、K 特性)
+    pub(super) d_db: f64,
+    /// 帯域ごとの主役 − それ以外 (伴奏 + ドラム + ベース) (dB)。3 が 1k–5k (明瞭度の帯域)
+    pub(super) bands: [f64; 5],
+    /// 1k–5k で主役がそれ以外より小さい 50 ms の割合
+    pub(super) masked: f64,
+    /// 主役の Side / Mid (dB)
+    pub(super) side: f64,
+    /// トラックごとの主役との差 (dB、K 特性。ドラム・FX を含む全トラック)
+    pub(super) rel: Vec<(String, f64)>,
+    /// キックの鳴っている 10 ms のマスターのゲインの落ち (dB、キックの無い 10 ms との差)
+    pub(super) master_gr: f64,
+}
+
+pub(super) fn db_ratio(a: f64, b: f64) -> f64 {
+    (10.0 * (a.max(1e-20) / b.max(1e-20)).log10()).clamp(-60.0, 60.0)
+}
+
+/// 曲のセクションごとに主役を決めてバランスを測る (主役のいないセクション・描画していないセクションは飛ばす)
+pub(super) fn balance(s: &Score, st: &Stems) -> Vec<SecBal> {
+    let idx = |n: &str| st.names.iter().position(|x| x == n);
+    let frames = st.pre.len();
+    let fr_of = |f: u64| (f as usize / BAL_FRAME).min(frames);
+    let mut out = vec![];
+    for sec in &st.meta.sections {
+        let (a, e) = (fr_of(sec.start), fr_of(sec.end));
+        if e < a + 100 || (sec.end as usize) > frames * BAL_FRAME + BAL_FRAME {
+            continue;
+        }
+        let in_sec = |bars: &BTreeSet<u32>| bars.range(sec.bar..sec.bar + sec.bars).count();
+        let Some(main) = MAIN_ORDER
+            .iter()
+            .filter(|n| idx(n).is_some())
+            .find(|n| in_sec(&note_bars(s, n)) * 2 >= sec.bars as usize)
+        else {
+            continue;
+        };
+        let mi = idx(main).unwrap();
+        let mb = note_bars(s, main);
+        // 主役のノートがある小節の 10 ms のうち、主役が最大の -30 dB 以上で鳴っているもの
+        let bar_of = |f: usize| st.meta.bar_at((f * BAL_FRAME) as u64);
+        let cand: Vec<usize> = (a..e).filter(|&f| mb.contains(&bar_of(f))).collect();
+        let mx = cand.iter().map(|&f| st.e[mi][f][5]).fold(0f32, f32::max);
+        let act: Vec<usize> = cand
+            .into_iter()
+            .filter(|&f| st.e[mi][f][5] > mx * 1e-3)
+            .collect();
+        if act.len() < 50 {
+            continue;
+        }
+        let of = |names: &[&str], k: usize, f: usize| -> f64 {
+            st.names
+                .iter()
+                .enumerate()
+                .filter(|(t, n)| *t != mi && names.contains(&n.as_str()))
+                .map(|(t, _)| bal_band(&st.e[t][f], k))
+                .sum()
+        };
+        let others = |k: usize, f: usize| of(ACCOMP, k, f) + of(DRUMS, k, f) + of(BASSES, k, f);
+        let sum = |g: &dyn Fn(usize) -> f64| act.iter().map(|&f| g(f)).sum::<f64>();
+        let me = |k: usize| sum(&|f| bal_band(&st.e[mi][f], k));
+        let mut b = SecBal {
+            label: sec_label(&sec.name),
+            bar: sec.bar,
+            main: main.to_string(),
+            d_acc: db_ratio(me(5), sum(&|f| of(ACCOMP, 5, f))),
+            d_db: db_ratio(me(5), sum(&|f| of(DRUMS, 5, f) + of(BASSES, 5, f))),
+            side: db_ratio(me(6), sum(&|f| st.e[mi][f][4] as f64)),
+            ..Default::default()
+        };
+        for (k, band) in b.bands.iter_mut().enumerate() {
+            *band = db_ratio(me(k), sum(&|f| others(k, f)));
+        }
+        let (mut win, mut masked) = (0usize, 0usize);
+        for w in act.chunks(5) {
+            let m: f64 = w.iter().map(|&f| bal_band(&st.e[mi][f], 3)).sum();
+            let o: f64 = w.iter().map(|&f| others(3, f)).sum();
+            win += 1;
+            masked += (m < o) as usize;
+        }
+        b.masked = masked as f64 / win.max(1) as f64;
+        for (t, n) in st.names.iter().enumerate() {
+            let x = sum(&|f| st.e[t][f][5] as f64);
+            if t != mi && x > 0.0 {
+                b.rel.push((n.clone(), db_ratio(x, me(5))));
+            }
+        }
+        // マスターのコンプ / リミッタのゲイン (出力 / マスター前) の、キックが鳴っている 10 ms とそれ以外の差
+        if let Some(k) = idx("kick") {
+            let kmax = (a..e).map(|f| st.e[k][f][4]).fold(0f32, f32::max);
+            let g = |f: usize| db_ratio(st.out[f][4] as f64, st.pre[f][4] as f64);
+            let (mut on, mut off) = ((0.0, 0), (0.0, 0));
+            for f in (a..e).filter(|&f| st.pre[f][4] > 0.0) {
+                if st.e[k][f][4] > kmax * 0.1 {
+                    on = (on.0 + g(f), on.1 + 1);
+                } else if st.e[k][f][4] < kmax * 1e-3 {
+                    off = (off.0 + g(f), off.1 + 1);
+                }
+            }
+            if on.1 > 0 && off.1 > 0 {
+                b.master_gr = on.0 / on.1 as f64 - off.0 / off.1 as f64;
+            }
+        }
+        out.push(b);
+    }
+    out
+}
+
+/// 主役が伴奏に埋もれない (docs/sound_design.md「主役の聞き取りやすさ」の基準): 5 ジャンル × 2 曲を最初のドロップ相当
+/// (drop / sabi / theme A) の終わりまで描画し、主旋律 (lead・keys) が主役のセクションで
+/// 主役 − 伴奏 ≥ `MIN_ACC` dB、1k–5k の主役 − それ以外 (ドラム・ベース込み) ≥ `MIN_PRESENCE` dB、伴奏のどのトラックも
+/// 主役より 4 dB 以上小さく、主旋律の重ね (lead2・gtr_lead) は 2.5 dB 以上小さい。vox (ビルドのロングトーン) が主役の
+/// セクションは 主役 − 伴奏 ≥ 0 dB、伴奏のどのトラックも 2 dB 以上小さい
+#[test]
+fn lead_stands_out() {
+    const MIN_ACC: f64 = 2.0;
+    const MIN_PRESENCE: f64 = -4.5;
+    let jobs: Vec<(Genre, u64)> = GENRES.into_iter().flat_map(|g| [(g, 1), (g, 2)]).collect();
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                sc.spawn(move || {
+                    let s = generate(g, seed, &Options::default());
+                    let end = s
+                        .sections
+                        .iter()
+                        .find(|x| {
+                            matches!(sec_label(&x.name).as_str(), "drop" | "sabi" | "theme A")
+                        })
+                        .map(|x| x.at + x.bars)
+                        .unwrap();
+                    let meta = crate::render::Renderer::new(&s).unwrap().meta().clone();
+                    let st = stems(&s, Some(meta.bars[end as usize - 1]));
+                    let mut bad = vec![];
+                    for b in balance(&s, &st) {
+                        let id = format!("{g:?} {seed} {} ({}): {b:?}", b.label, b.main);
+                        let melody = matches!(b.main.as_str(), "lead" | "keys");
+                        if melody && (b.d_acc < MIN_ACC || b.bands[3] < MIN_PRESENCE) {
+                            bad.push(id.clone());
+                        }
+                        if b.main == "vox" && b.d_acc < 0.0 {
+                            bad.push(id.clone());
+                        }
+                        if melody || b.main == "vox" {
+                            for (t, x) in &b.rel {
+                                let lim = match (LAYERS.contains(&t.as_str()), melody) {
+                                    (true, _) => -2.5,
+                                    (false, true) => -4.0,
+                                    (false, false) => -2.0,
+                                };
+                                if (ACCOMP.contains(&t.as_str()) || LAYERS.contains(&t.as_str()))
+                                    && *x > lim
+                                {
+                                    bad.push(format!("{g:?} {seed} {}: {t} {x:+.1} dB", b.label));
+                                }
+                            }
+                        }
+                    }
+                    bad
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
