@@ -550,6 +550,8 @@ pub(super) fn colorize(
             ("secondary dominant", 0.4),
         ],
         Genre::Eurobeat => &[("secondary dominant", 0.7), ("V+", 0.3)],
+        // テクノはサビの素材に彩りを入れない (plan の n_hook が 0)。ビルドの素材 (rising でしか使わない) 用
+        Genre::Techno => &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
         Genre::Chiptune => &[
             ("borrowed bVI-bVII", 0.3),
             ("secondary dominant", 0.3),
@@ -613,6 +615,7 @@ pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
         Genre::Edm => 0.1,
         Genre::Eurobeat => 0.08,
         Genre::Chiptune => 0.15,
+        Genre::Techno => 0.05,
     };
     rng.chance(p) as usize
 }
@@ -907,6 +910,15 @@ pub(super) fn builds(
             ("subdominant hold", 0.1),
             ("fifths", 0.1),
             ("cliche", 0.1),
+        ],
+        // テクノ: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループを引き継ぐ
+        Genre::Techno => &[
+            ("tonic pedal", 0.22),
+            ("hold", 0.22),
+            ("drop loop", 0.2),
+            ("subdominant hold", 0.14),
+            ("short loop", 0.14),
+            ("dominant pedal", 0.08),
         ],
         Genre::Chiptune => &[
             ("rising", 0.3),

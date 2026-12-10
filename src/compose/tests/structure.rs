@@ -573,9 +573,10 @@ fn setup_percussion_and_bass() {
         }
     }
     println!(
-        "セットアップの最後の小節のアウフタクト: {pickups} / 300 曲、ベース {basses} / 300 曲"
+        "セットアップの最後の小節のアウフタクト: {pickups} / {n} 曲、ベース {basses} / {n} 曲",
+        n = GENRES.len() * 60
     );
-    assert_eq!(basses, 300);
+    assert_eq!(basses, GENRES.len() * 60);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 

@@ -78,8 +78,11 @@ fn harmony_variety_and_clashes() {
         assert!(methods[&(g as u8)].len() >= 2, "{g:?}");
     }
     for g in GENRES {
+        // テクノは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする。
+        // docs/genres.md「テクノ」) ので、彩りは場所で決める sus / dim だけ
+        let min = if g == Genre::Techno { 1 } else { 3 };
         assert!(
-            colors[&(g as u8)].len() >= 3,
+            colors[&(g as u8)].len() >= min,
             "{g:?}: {:?}",
             colors[&(g as u8)]
         );
@@ -482,7 +485,9 @@ fn build_progressions() {
                 "{g:?}: 上昇系 (型 {rising_kind:.2} / 動き {rising:.2})"
             ));
         }
-        if kinds.len() < 5 || shapes.len() < 25 {
+        // テクノは和音の停滞 (1〜2 コード) が様式なので、根音の列の種類は少なくてよい (docs/genres.md「テクノ」)
+        let min_shapes = if g == Genre::Techno { 15 } else { 25 };
+        if kinds.len() < 5 || shapes.len() < min_shapes {
             bad.push(format!(
                 "{g:?}: 型 {} 種・根音の列 {} 種",
                 kinds.len(),

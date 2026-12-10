@@ -3097,7 +3097,9 @@ mod tests {
             );
             let minor = s.key[0].scale.semis(2) == 3;
             keys.push((s.key[0].root.midi.rem_euclid(12), minor));
-            let first = (s.key[0].root.midi + if minor { 3 } else { 0 }).rem_euclid(12);
+            // 相対長調の主音 (フリギアは +8 など。作曲側と同じ class_offset)
+            let first =
+                (s.key[0].root.midi + crate::compose::class_offset(s.key[0].scale)).rem_euclid(12);
             let diff = after.as_ref().map_or(0, |a| {
                 let shift = (12.0 * (a.bpm / s.tempo[0].bpm).log2()).round() as i32;
                 (first - a.key_class + shift).rem_euclid(12)

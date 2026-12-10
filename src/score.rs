@@ -96,14 +96,16 @@ pub enum Genre {
     #[serde(alias = "euro-beat")]
     Eurobeat,
     Chiptune,
+    Techno,
 }
 
 impl Genre {
     /// 生成できるジャンルの一覧 (CLI のヘルプ・エラーメッセージ・GUI のトグルの並び)。ジャンルを足すときは
     /// enum の末尾に足し (enum の番号は乱数の種に混ぜているので、途中に入れると既存のジャンルの曲が変わる)、
     /// ここには表示したい位置に入れる
-    pub const ALL: [Genre; 5] = [
+    pub const ALL: [Genre; 6] = [
         Genre::House,
+        Genre::Techno,
         Genre::Trance,
         Genre::Edm,
         Genre::Eurobeat,
@@ -118,6 +120,7 @@ impl Genre {
             Genre::Edm => "edm",
             Genre::Eurobeat => "eurobeat",
             Genre::Chiptune => "chiptune",
+            Genre::Techno => "techno",
         }
     }
 
@@ -129,6 +132,7 @@ impl Genre {
             Genre::Edm => "EDM",
             Genre::Eurobeat => "Euro Beat",
             Genre::Chiptune => "Chiptune",
+            Genre::Techno => "Techno",
         }
     }
 }

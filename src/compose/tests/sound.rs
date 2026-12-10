@@ -14,9 +14,11 @@ fn sound_chains() {
             let s = generate(g, seed, &Options::default());
             // オートメーション先 (fx.reverb.mix など) とサイドチェインの参照を描画側で検証する
             crate::render::Renderer::new(&s).unwrap_or_else(|e| panic!("{g:?} {seed}: {e}"));
+            // テクノのランブルのリバーブ (100% wet でキックを伸ばす音作り。空間ではない) は数えない
             let reverbs = s
                 .tracks
                 .iter()
+                .filter(|t| t.name != "rumble")
                 .flat_map(|t| &t.fx)
                 .filter(|f| matches!(f, FxSpec::Reverb(_)))
                 .count();

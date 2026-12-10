@@ -1,0 +1,350 @@
+//! テクノの音色とメロディの語法 (docs/genres.md「テクノ」、docs/sound_design.md「テクノ」)。
+//!
+//! ジャンル間で音源を共有しない方針なので、音程のあるパート (ベース・ランブル・ドローン・スタブ・アルペジオ・
+//! リード・鍵盤・ロングトーン) はここで全部作る。ドラム・変わり目の FX は sound.rs の共通の作り方にキット
+//! `techno` を当てる。新しいジャンルを足すときも、このファイルと同じ形 (`tracks` と `Style`) にすると、
+//! sound.rs の各関数に腕を足さずに済む。
+
+use super::{duck, sidechain};
+use crate::compose::melody::{Contour, Figure, Op::*, Style};
+use crate::compose::{Builder, Plan, Rng};
+use crate::fx::FxSpec;
+use crate::score::{Follow, Instrument};
+use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
+
+/// 短いモチーフの反復 (スタブのリズム・2 小節のリフ)。音数は少なく、同音とペダルが多い
+pub(crate) static TECHNO: Style = Style {
+    cells: &[
+        "x-.x-.x.........",
+        "x.x...x.x.......",
+        "..x..x..x..x....",
+        "x--x--x-........",
+        "x.....x...x.x...",
+        "..x-..x-..x-....",
+        "x-.x-.x-..x-....",
+        "x--x....x--x-x..",
+        "..x-x-..x-..x...",
+    ],
+    tails: &["x--x--x---------", "x-.x-.x---------", "..x..x..x-------"],
+    notes: (3, 5),
+    strong: &[0, 8],
+    max_leap: 4,
+    lo: -2,
+    hi: 5,
+    p_app: 0.0,
+    p_skip: 0.2,
+    p_repeat: 0.1,
+    max_run: 2,
+    mutate: 0.55,
+    bars: 2,
+    // 弱起はセクションの頭だけ (pickup_mid 0)
+    pickup: 0.6,
+    pickup_unit: 2,
+    pickup_lens: &[(2, 0.5), (4, 0.5)],
+    pickup_mid: 0.0,
+    contours: &[Contour::Wave, Contour::Wave, Contour::Arch],
+    climax: (0.5, 0.85),
+    forms: &[
+        &[Same, Same, Same, Tail],
+        &[Same, Seq, Same, Contrast],
+        &[Same, Tail, Same, Tail],
+    ],
+    figures: &[
+        (Figure::Pedal, 0.2),
+        (Figure::Repeat, 0.15),
+        (Figure::Line, 0.5),
+        (Figure::Arp, 0.15),
+    ],
+    p_oct: 0.1,
+};
+
+fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
+    let mut s = Preset::base(Some(preset));
+    s.preset = Some(preset);
+    f(&mut s);
+    Instrument::Synth(s)
+}
+
+fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
+    fx!(Delay {
+        time: time,
+        feedback: feedback,
+        mix: mix,
+        lowcut: lowcut
+    })
+}
+
+/// テクノの音程のあるパートのトラック。`kick_tune` はキックの音程 (ランブルを同じ高さにする)、`ghost` はゴーストキックの有無
+pub(super) fn tracks(b: &mut Builder, p: &Plan, kick_tune: f32, ghost: bool) {
+    let mut rng = Rng::new(p.seed, "techno-sound");
+    let lo = p.lead_oct;
+    let src = if ghost { "kick_sc" } else { "kick" };
+    // ディレイ: 3/16 (0.75 拍) が基本、時々 8 分
+    let dt = *rng.pick(&[0.75, 0.75, 0.5]);
+
+    // ベース: アシッドのパターンなら 303 風、それ以外は saw + サブの短いベース。キックと重ならない裏の音なので浅めのサイドチェイン
+    let acid = p.kit.bass == "bass_acid";
+    let bass_cut = (220.0 + 80.0 * rng.f()).round() as f32;
+    let (inst, vol, fx) = if acid {
+        (
+            synth(Preset::TechnoAcid, |s| {
+                s.sub = 0.35;
+                s.filter.cutoff = bass_cut + 60.0;
+            }),
+            0.22,
+            vec![
+                fx!(Drive {
+                    amount: 2.5,
+                    mix: 0.4
+                }),
+                fx!(Eq {
+                    hp: 40.0,
+                    mid: -3.0,
+                    mid_freq: 300.0
+                }),
+                sidechain(9.0, 8.0, 1.0, 90.0),
+                delay(0.75, 0.3, 0.1, 500.0),
+            ],
+        )
+    } else {
+        (
+            synth(Preset::TechnoBass, |s| s.filter.cutoff = bass_cut),
+            0.3,
+            vec![
+                fx!(Drive {
+                    amount: 1.6,
+                    mix: 0.25
+                }),
+                fx!(Eq {
+                    hp: 38.0,
+                    mid: -3.0,
+                    mid_freq: 300.0
+                }),
+                sidechain(6.0, 8.0, 1.0, 90.0),
+            ],
+        )
+    };
+    let vol = if crate::compose::rhythm::legato(p.kit.bass) {
+        vol * 0.8
+    } else {
+        vol
+    };
+    b.track("bass", inst, vol, 0.0, fx, (Follow::Root, -2));
+
+    // ランブル: 減衰の長いキックをリバーブに通して残響だけ (dry 0) を低域で鳴らし、キックで深く下げて裏で膨らませる。
+    // リバーブの幅 0 でモノラル (低域は中央)。曲の 3/4 で使う
+    if rng.chance(0.75) {
+        let size = ((0.82 + 0.1 * rng.f()) * 100.0).round() as f32 / 100.0;
+        let lp = (110.0 + 50.0 * rng.f()).round() as f32;
+        b.track(
+            "rumble",
+            Instrument::Drum(crate::synth::DrumParams {
+                kind: DrumKind::Kick,
+                kit: DrumKit::Techno,
+                tune: kick_tune,
+                decay: 2.5,
+                tone: 0.0,
+                ..Default::default()
+            }),
+            0.16,
+            0.0,
+            vec![
+                fx!(Reverb {
+                    size: size,
+                    damp: 0.7,
+                    mix: 1.0,
+                    width: 0.0,
+                    predelay: 10.0,
+                    dry: 0.0
+                }),
+                fx!(Eq {
+                    hp: 32.0,
+                    lp: lp,
+                    low: 2.0,
+                    low_freq: 70.0
+                }),
+                duck("kick", 0.92, 0.45),
+            ],
+            (Follow::None, 0),
+        );
+    }
+
+    // ドローン / パッド: 暗いローパスを 16 拍でゆっくり揺らし、キックで軽くポンピング
+    b.track(
+        "pad",
+        synth(Preset::TechnoDrone, |s| {
+            s.filter.lfo_period = *rng.pick(&[16.0, 16.0, 8.0]);
+        }),
+        0.1,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 180.0,
+                low: -3.0,
+                low_freq: 250.0,
+                lp: 6000.0
+            }),
+            fx!(Reverb {
+                size: 0.85,
+                mix: 0.28,
+                predelay: 30.0,
+                lowcut: 200.0,
+                highcut: 6000.0
+            }),
+            duck(src, 0.5, 0.9),
+            fx!(Width { amount: 1.3 }),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    // スタブ: 短いマイナーコードのヒットを 3/16 のディレイで飛ばす (帰還多め)。カットオフは曲ごとに
+    let stab_cut = (750.0 + 450.0 * rng.f()).round() as f32;
+    b.track(
+        "chords",
+        synth(Preset::TechnoStab, |s| s.filter.cutoff = stab_cut),
+        0.13,
+        -0.15,
+        vec![
+            fx!(Eq {
+                hp: 200.0,
+                mid2: -2.0,
+                mid2_freq: 3500.0
+            }),
+            sidechain(5.0, 4.0, 2.0, 150.0),
+            // リバーブは使わない (1 曲のリバーブの本数を抑える。空間はディレイで)
+            delay(dt, 0.5, 0.28, 400.0),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    // アルペジオ: プラック + ディレイ (セクションでフィルタを開く)
+    b.track(
+        "arp",
+        synth(Preset::TechnoPluck, |_| {}),
+        0.12,
+        0.0,
+        vec![
+            fx!(Eq { hp: 250.0 }),
+            fx!(Notepan {
+                mode: crate::fx::NotepanMode::Alternate,
+                depth: 0.35
+            }),
+            sidechain(4.0, 4.0, 2.0, 120.0),
+            delay(dt, 0.45, 0.25, 400.0),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    // リード: 曲ごとにパルスのリード / アシッドのリフ / スタブの単音
+    let presence = |hp: f32| {
+        fx!(Eq {
+            hp: hp,
+            mid2: 2.0,
+            mid2_freq: 3000.0
+        })
+    };
+    let hall = |mix: f32| {
+        fx!(Reverb {
+            size: 0.8,
+            mix: mix,
+            predelay: 20.0,
+            lowcut: 250.0,
+            highcut: 7000.0
+        })
+    };
+    let (inst, vol, drive) = match rng.below(3) {
+        0 => (synth(Preset::TechnoLead, |_| {}), 0.3, 0.0),
+        1 => (
+            synth(Preset::TechnoAcid, |s| {
+                (s.voices, s.glide) = (2, 0.0);
+                (s.filter.cutoff, s.filter.reso, s.filter.env) = (700.0, 0.6, 2.5);
+                s.release = 0.1;
+            }),
+            0.26,
+            2.0,
+        ),
+        _ => (
+            synth(Preset::TechnoStab, |s| {
+                s.voices = 2;
+                (s.decay, s.sustain, s.release) = (0.3, 0.35, 0.15);
+                s.filter.cutoff = 1500.0;
+            }),
+            0.3,
+            0.0,
+        ),
+    };
+    let mut fx = vec![presence(220.0)];
+    if drive > 0.0 {
+        fx.push(fx!(Drive {
+            amount: drive,
+            mix: 0.35
+        }));
+    }
+    fx.extend([
+        sidechain(3.0, 3.0, 5.0, 150.0),
+        delay(dt, 0.35, 0.2, 400.0),
+        hall(0.16),
+    ]);
+    b.track("lead", inst, vol, 0.0, fx, (Follow::None, lo));
+
+    // オクターブ上のレイヤー (最後のドロップ): 明るいプラックを薄く
+    b.track(
+        "lead2",
+        synth(Preset::TechnoPluck, |s| {
+            s.filter.cutoff = 2400.0;
+            s.decay = 0.25;
+        }),
+        0.1,
+        0.25,
+        vec![
+            fx!(Eq {
+                hp: 400.0,
+                high: -2.0,
+                high_freq: 8000.0
+            }),
+            sidechain(3.0, 3.0, 5.0, 150.0),
+            delay(0.5, 0.3, 0.2, 500.0),
+        ],
+        (Follow::None, lo),
+    );
+
+    // 鍵盤 (ブレイクの主題・予告)
+    b.track(
+        "keys",
+        synth(Preset::TechnoKeys, |_| {}),
+        0.3,
+        -0.1,
+        vec![
+            fx!(Eq {
+                hp: 150.0,
+                mid2: -2.0,
+                mid2_freq: 600.0
+            }),
+            sidechain(3.0, 3.0, 5.0, 150.0),
+            delay(dt, 0.4, 0.25, 400.0),
+            hall(0.3),
+        ],
+        (Follow::None, lo),
+    );
+
+    // ビルドのロングトーン
+    b.track(
+        "vox",
+        synth(Preset::TechnoVox, |_| {}),
+        0.13,
+        0.0,
+        vec![
+            presence(250.0),
+            sidechain(3.0, 3.0, 5.0, 150.0),
+            delay(0.75, 0.3, 0.18, 400.0),
+            fx!(Reverb {
+                size: 0.7,
+                damp: 0.3,
+                mix: 0.2,
+                predelay: 10.0,
+                lowcut: 300.0
+            }),
+        ],
+        (Follow::None, lo),
+    );
+}

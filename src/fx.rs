@@ -140,7 +140,10 @@ fx_params!(
         width: f32 = 1.0,
         predelay: f32 = 0.0,
         lowcut: f32 = 0.0,
-        highcut: f32 = 0.0
+        highcut: f32 = 0.0,
+        /// 元の音 (ドライ) の量。1 で従来どおり (ドライはそのまま残り、mix は送りの量)、0 で残響だけ
+        /// (キックの残響だけを低域に残すテクノのランブルなど)
+        dry: f32 = 1.0
     }
 );
 fx_params!(
@@ -292,7 +295,8 @@ params!(Reverb {
     width,
     predelay,
     lowcut,
-    highcut
+    highcut,
+    dry
 });
 params!(Autopan { period, depth });
 params!(Width { amount });
@@ -759,6 +763,10 @@ impl Fx {
                         rv.pw = (rv.pw + 1) % n;
                     }
                     let (yl, yr) = rv.process(x);
+                    if p.dry != 1.0 {
+                        l[i] *= p.dry;
+                        r[i] *= p.dry;
+                    }
                     l[i] += (yl * w1 + yr * w2) * p.mix;
                     r[i] += (yr * w1 + yl * w2) * p.mix;
                 }

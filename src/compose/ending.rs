@@ -72,6 +72,13 @@ pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
             (I::DrumsFirst, 0.25),
             (I::FilterOpen, 0.25),
         ],
+        // テクノ: フィルタを開いていく入りとドラムから積む入りが多い (レイヤーの出入りとフィルタで展開する)
+        Genre::Techno => &[
+            (I::Standard, 0.2),
+            (I::DrumsFirst, 0.35),
+            (I::FilterOpen, 0.35),
+            (I::Teaser, 0.1),
+        ],
         _ => &[
             (I::Standard, 0.3),
             (I::DrumsFirst, 0.25),
@@ -94,6 +101,13 @@ pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
             (O::FilterClose, 0.25),
             (O::Motif, 0.15),
             (O::Ambient, 0.15),
+        ],
+        // テクノ: ビートを保って抜いていく (キメ・ハーフタイムで終わらない。DJ が次の曲を重ねやすい)
+        Genre::Techno => &[
+            (O::Strip, 0.25),
+            (O::FilterClose, 0.3),
+            (O::BeatOnly, 0.3),
+            (O::Motif, 0.15),
         ],
         _ => &[
             (O::Strip, 0.15),
@@ -172,7 +186,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
     });
     // 次のセクションの頭にベースが無いとき (今の型には無い) は従来のジャンルの定番
     let fallback = match p.genre {
-        Genre::House | Genre::Eurobeat => "bass_off",
+        Genre::House | Genre::Eurobeat | Genre::Techno => "bass_off",
         Genre::Trance => "bass_roll",
         Genre::Edm => "bass_sus",
         Genre::Chiptune => "bass_oct",

@@ -119,6 +119,13 @@ pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
         true,
         Some("1:16 1@70 8@120~ 7 1 . 5,@120 1 . 1@70 8~ 10@120 . 8 . ."),
     ),
+    // テクノのローリング (各拍の 2・3 番目の 16 分、2 発目を弱く): .11..11..11..11.
+    (
+        "bass_techno",
+        ".:16 1 1@75 . . 1 1@75 . . 1 1@75 . . 1 1@75 .",
+        false,
+        Some(".:16 1 1@75 . . 1 1@75 . . 1 1@75 . . . . ."),
+    ),
     // --- チップチューン (三角波) ---
     (
         "tri_arp",
@@ -188,6 +195,15 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_oct16",
         ],
         Genre::Chiptune => &["bass_oct", "tri_arp", "tri_root5", "tri_walk"],
+        // テクノ: 裏打ち・ローリング (16 分の裏)、時々アシッド
+        Genre::Techno => &[
+            "bass_off",
+            "bass_techno",
+            "bass_techno",
+            "bass_roll",
+            "bass_acid",
+            "bass_acid",
+        ],
     }
 }
 
@@ -199,6 +215,7 @@ fn sparse(g: Genre) -> &'static [&'static str] {
         Genre::Edm => &["bass_off", "bass_dot8", "bass_dot4"],
         Genre::Eurobeat => &["bass_off", "bass_off", "bass_pump"],
         Genre::Chiptune => &["tri_arp", "tri_walk", "tri_root5"],
+        Genre::Techno => &["bass_techno", "bass_off"],
     }
 }
 
@@ -210,6 +227,7 @@ fn dense(g: Genre, main: &str) -> &'static str {
         Genre::Edm => ("bass_electro", "bass_dot8"),
         Genre::Eurobeat => ("bass_oct16", "bass_gallop"),
         Genre::Chiptune => ("bass_oct", "tri_arp"),
+        Genre::Techno => ("bass_techno", "bass_acid"),
     };
     if main != a { a } else { b }
 }
@@ -263,6 +281,8 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
         Genre::Edm => 0.35,
         Genre::Eurobeat => 0.7,
         Genre::Chiptune => 0.5,
+        // テクノはベースの動きを少なく (反復が主体)
+        Genre::Techno => 0.3,
     };
     let blocks = bars / 4;
     let use_fill = matches!(
@@ -379,6 +399,8 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
     let scale = match g {
         Genre::House | Genre::Chiptune => 0.8,
         Genre::Edm => 1.15,
+        // テクノは 4 つ打ちを崩さない (リズムの変化は控えめ)
+        Genre::Techno => 0.5,
         _ => 1.0,
     };
     let weights: &[(&str, f64)] = match g {
@@ -387,6 +409,7 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
         Genre::Edm => &[("332", 0.3), ("dot8", 0.2), ("stop", 0.3), ("8th", 0.2)],
         Genre::Eurobeat => &[("8th", 0.35), ("332", 0.35), ("half332", 0.3)],
         Genre::Chiptune => &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
+        Genre::Techno => &[("stop", 0.5), ("332", 0.3), ("8th", 0.2)],
     };
     let mut done = 0;
     for (i, s) in p.secs.iter().enumerate() {

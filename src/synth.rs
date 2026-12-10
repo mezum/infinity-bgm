@@ -180,6 +180,14 @@ pub enum Preset {
     ChipPwmLead,
     ChipPwmSweep,
     ChipDutyCycle,
+    TechnoBass,
+    TechnoAcid,
+    TechnoStab,
+    TechnoDrone,
+    TechnoPluck,
+    TechnoLead,
+    TechnoKeys,
+    TechnoVox,
     /// 以下は楽器系 (鍵盤・ストリングス・ギター)
     Rhodes,
     Wurli,
@@ -1057,6 +1065,74 @@ impl Preset {
                 (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.001, 1.2, 0.0, 0.15);
                 (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 6000.0, 0.1);
             }
+            // --- テクノ (docs/sound_design.md「テクノ」) ---
+            Preset::TechnoBass => {
+                // 裏打ち / ローリングのベース: saw + サイン (サブ)、低いローパスを短いエンベロープで弾く
+                (s.sub, s.voices) = (0.55, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 0.14, 0.35, 0.04);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 260.0, 0.35, 1.6, 0.11);
+                route(&mut s, ModSrc::Velocity, ModDst::Cutoff, 0.7);
+            }
+            Preset::TechnoAcid => {
+                // 303 風 (acid と別の値): レゾナンスはやや控えめ、エンベロープは深く短い。スライドは glide
+                (s.voices, s.glide) = (1, 0.05);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 0.22, 0.45, 0.05);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 300.0, 0.72, 3.0, 0.2);
+                route(&mut s, ModSrc::Velocity, ModDst::Cutoff, 1.2);
+            }
+            Preset::TechnoStab => {
+                // 短いマイナーコードのヒット (ダブテクノ風): saw × 2 + 1 オクターブ上の矩形波を薄く、ローパスを一瞬開く
+                (s.unison, s.detune, s.spread) = (2, 0.07, 0.5);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.15, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (9, 0.001, 0.18, 0.0, 0.12);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) = (FilterMode::Lp, 950.0, 0.3, 1.5, 0.1);
+            }
+            Preset::TechnoDrone => {
+                // 暗いドローン / パッド: saw × 3 + ノイズの床、低めのローパスを 16 拍の LFO でゆっくり揺らす
+                (s.unison, s.detune, s.spread) = (3, 0.12, 0.8);
+                (s.noise, s.noise_floor, s.noise_decay) = (0.05, 1.0, 0.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.8, 1.0, 0.9, 1.2);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 700.0, 0.25);
+                (f.lfo_depth, f.lfo_period) = (0.6, 16.0);
+            }
+            Preset::TechnoPluck => {
+                // アルペジオのプラック: saw + 1 オクターブ上の三角波、短い減衰
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Triangle, 0.5, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.18, 0.0, 0.12);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1400.0, 0.25, 2.0, 0.1);
+            }
+            Preset::TechnoLead => {
+                // 短いモチーフのリード: 細いパルス × 2 の薄いデチューン、中域のローパス
+                (s.osc, s.duty) = (Wave::Pulse, 0.4);
+                (s.unison, s.detune, s.spread) = (2, 0.05, 0.4);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (2, 0.002, 0.3, 0.35, 0.15);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 2200.0, 0.2, 1.2, 0.15);
+            }
+            Preset::TechnoKeys => {
+                // 鍵盤 (ブレイクの主題): 比 2 の FM の柔らかいベル + 減衰の長い胴
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 2.0, 0.5);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.002, 1.0, 0.15, 0.45);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.3,
+                    sustain: 0.0,
+                    release: 0.1,
+                };
+                (f.mode, f.cutoff) = (FilterMode::Lp, 4500.0);
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 1.5);
+            }
+            Preset::TechnoVox => {
+                // ビルドのロングトーン: 三角波 + わずかにずらした saw とノイズの息、ゆっくり立ち上がる
+                s.osc = Wave::Triangle;
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.25, 0.08);
+                (s.noise, s.noise_floor) = (0.03, 1.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.08, 0.5, 0.85, 0.4);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 2500.0, 0.15);
+            }
         }
         s
     }
@@ -1204,6 +1280,8 @@ pub enum DrumKit {
     Euro,
     /// チップチューン: 三角波 (4 bit) のキック・タム、純粋なノイズのハット
     Chip,
+    /// テクノ: 909 風の硬く短いキック (クリック強め)、暗く金属的なハット・ライド、薄いクラップ
+    Techno,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1262,6 +1340,7 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
         K::Bigroom => (900.0, 0.2, 0.036, 0.012, 0.2, 0.8, 0.85),
         K::Euro => (1500.0, 0.45, 0.012, 0.006, 0.07, 0.6, 1.15),
         K::Chip => (2000.0, 0.1, 0.01, 0.01, 0.05, 0.9, 0.7),
+        K::Techno => (1150.0, 0.35, 0.028, 0.009, 0.13, 0.55, 0.9),
     }
 }
 
@@ -2213,6 +2292,7 @@ impl Drum {
                     K::Bigroom => (50.0, 6.0, 0.02, 0.24, 1.0, 0.004, 3.5, false, 0.45),
                     K::Euro => (58.0, 5.0, 0.012, 0.11, 1.2, 0.002, 2.0, false, 1.0),
                     K::Chip => (50.0, 3.0, 0.04, 0.15, 0.0, 0.002, 1.0, true, 1.0),
+                    K::Techno => (50.0, 4.5, 0.02, 0.12, 0.9, 0.0025, 1.8, false, 0.9),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * sw;
@@ -2236,6 +2316,7 @@ impl Drum {
                     // シンセタム (大きく落ちる)
                     K::Euro => (140.0, 1.0, 0.07, 0.16, 0.2, false),
                     K::Chip => (140.0, 1.5, 0.05, 0.12, 0.0, true),
+                    K::Techno => (100.0, 0.9, 0.05, 0.14, 0.2, false),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * drop;
@@ -2254,6 +2335,7 @@ impl Drum {
                     K::Bigroom => (175.0, 160.0, 0.012, 0.08, 0.8, 0.5, 0.15, 1200.0, false),
                     K::Euro => (230.0, 150.0, 0.006, 0.035, 0.55, 0.5, 0.06, 2500.0, false),
                     K::Chip => (220.0, 200.0, 0.02, 0.03, 0.25, 0.6, 0.06, 800.0, true),
+                    K::Techno => (195.0, 130.0, 0.009, 0.04, 0.4, 0.5, 0.09, 2000.0, false),
                 };
                 v.f_end = f * tm;
                 v.fd = sw * tm;
@@ -2289,6 +2371,7 @@ impl Drum {
                     K::Bigroom => (0.85, if ride { 0.6 } else { 0.25 }, 0.93, 1.1, 1.0),
                     K::Euro => (1.0, if ride { 0.9 } else { 0.6 }, 1.3, 0.85, 1.0),
                     K::Chip => (1.0, 0.0, 1.0, 0.6, if ride { 0.35 } else { 0.9 }),
+                    K::Techno => (0.9, if ride { 0.85 } else { 0.45 }, 1.15, 1.0, 1.0),
                 };
                 v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
                 v.acoef = tau(t * tmul * dm);

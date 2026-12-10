@@ -22,7 +22,9 @@ fn mood_limits() {
             Genre::Trance => 0.9,
             Genre::Eurobeat => 0.8,
             Genre::Chiptune => 0.32,
-            _ => 0.55,
+            // テクノは短調系が基本 (docs/genres.md「テクノ」)。長調系はミクソリディアの 1 割
+            Genre::Techno => 0.9,
+            Genre::House | Genre::Edm => 0.55,
         };
         println!("{g:?}: 短調 {minor:.2} (上限 {hi})");
         if minor > hi {

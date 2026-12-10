@@ -48,6 +48,13 @@ fn melody_quality() {
             for (a, x) in sum.iter_mut().zip(iv) {
                 *a += x / SEEDS.len() as f64;
             }
+            // テクノは 1〜2 コードの停滞の上で短いモチーフを反復する様式 (docs/genres.md「テクノ」) なので、
+            // 同音と同じリズムの割合を 1 割ほど広く見る
+            let (same_hi, rhythm_hi) = if g == Genre::Techno {
+                (0.42, 0.6)
+            } else {
+                (0.35, 0.5)
+            };
             let checks = [
                 ("音数", m.notes > 60),
                 // 強拍の倚音 (2 度上から解決する非和声音) を意図して入れるので 1 割強は許す
@@ -56,7 +63,7 @@ fn melody_quality() {
                 ("セクション内の音域", m.section_range <= 24),
                 ("音域", m.highest <= 96 && m.lowest >= 52),
                 ("同音連続", m.max_same_run <= 4),
-                ("同音の割合", iv[0] <= 0.35),
+                ("同音の割合", iv[0] <= same_hi),
                 // 順次がほぼ無い乱高下と、ほぼ順次だけの曲を弾く。音数の少ないフック (3 3 5 4 3 / 4 3 2 など) は
                 // 2 度が 6 割を超えても自然なので、なだらかさは下のジャンル平均で見る (旧実装は平均 0.62〜0.68)
                 ("2 度の割合", (0.1..=0.7).contains(&iv[1])),
@@ -68,7 +75,7 @@ fn melody_quality() {
                 // 跳躍が 2〜3 回しか無い曲もあるので、1 曲ごとには緩めにする
                 ("跳躍後の反行率", m.leap_recovery >= 0.5),
                 ("音価の種類", m.dur_kinds >= 5),
-                ("最頻リズムの割合", m.top_rhythm_share <= 0.5),
+                ("最頻リズムの割合", m.top_rhythm_share <= rhythm_hi),
                 ("リズムの種類", m.distinct_rhythms >= 5),
             ];
             for (what, ok) in checks {

@@ -92,6 +92,8 @@ fn head(r: &mut Rng, g: Genre, early: bool) -> Vec<Spec> {
     let (none, i8, i16) = match g {
         Genre::House | Genre::Trance => (0.2, 0.5, 0.3),
         Genre::Edm => (0.3, 0.5, 0.2),
+        // テクノは DJ 向けにイントロを長めに (16 小節が多い)
+        Genre::Techno => (0.1, 0.4, 0.5),
         Genre::Eurobeat => (0.15, 0.6, 0.25),
         Genre::Chiptune => (0.3, 0.6, 0.1),
     };
@@ -127,6 +129,8 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
             (Rising, 0.15),
             (Epic, 0.3),
         ],
+        // テクノ: サビ頭は無し (ドロップは「戻ってくる」もの)。長い溜めと山 2〜3 つ
+        Genre::Techno => &[(Two, 0.35), (Three, 0.25), (Rising, 0.15), (Epic, 0.25)],
         _ => &[
             (Two, 0.3),
             (Three, 0.2),
@@ -145,6 +149,8 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
     };
     let p_build16 = match g {
         Genre::Trance => 0.35,
+        // テクノはビルドが長い (16 小節を多めに)
+        Genre::Techno => 0.4,
         Genre::Edm => 0.15,
         _ => 0.1,
     };
@@ -252,6 +258,11 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
                 ));
                 false
             }
+            // テクノはブリッジ (歌メロのハーフタイム) を使わない
+            1 if g == Genre::Techno => {
+                f.push((Break, 16, Var::Plain));
+                false
+            }
             1 => {
                 f.push((Bridge, 8, Var::Plain));
                 f.push((Quiet, len(r, 0.5), Var::Plain));
@@ -267,6 +278,7 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
     // 最後の山の前は時々落ちサビ (主題を鍵盤で) にする
     let p_quiet = match g {
         Genre::House => 0.25,
+        Genre::Techno => 0.1,
         Genre::Trance => 0.15,
         _ => 0.2,
     };
@@ -306,6 +318,14 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
             (V::Br32, 0.1),
             (V::Bridge8, 0.12),
             (V::Bridge16, 0.08),
+            (V::FakeBuild, 0.1),
+        ],
+        // テクノ: ブレイクは短め、グルーヴのまま谷にすることも多い。ハーフタイムのブリッジ (歌メロ) は使わない
+        Genre::Techno => &[
+            (V::Br8, 0.4),
+            (V::Br16, 0.15),
+            (V::Groove8, 0.25),
+            (V::Groove16, 0.1),
             (V::FakeBuild, 0.1),
         ],
         _ => &[
@@ -472,6 +492,7 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
         Genre::House => 0.25,
         Genre::Eurobeat => 0.25,
         Genre::Chiptune => 0.12,
+        Genre::Techno => 0.2,
     };
     // ユーロビートの最後のサビの前はキメ (全休止) があるので除く
     let last_drop = f.iter().rposition(|x| x.0 == Drop);
@@ -617,6 +638,11 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                 (GapFill::Swell, 0.25),
             ],
             Genre::Eurobeat => &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],
+            Genre::Techno => &[
+                (GapFill::Kick, 0.3),
+                (GapFill::Snare, 0.3),
+                (GapFill::Swell, 0.4),
+            ],
             Genre::Chiptune => &[
                 (GapFill::Snare, 0.5),
                 (GapFill::Kick, 0.3),

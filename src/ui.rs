@@ -1958,7 +1958,7 @@ mod tests {
 
         click(&mut ui, "House");
         let without_house = SupplyOptions {
-            genres: vec![Genre::Trance, Genre::Edm, Genre::Eurobeat, Genre::Chiptune],
+            genres: GENRES.into_iter().filter(|&g| g != Genre::House).collect(),
             after: None,
             mood: None,
         };
@@ -2421,8 +2421,8 @@ mod tests {
     fn mood_row_and_meta() {
         let (_ui, _rx) = start(true);
         assert!(has_text("明るさ") && has_text("おまかせ"));
-        let o = supply_options(&[false, true, true, true, true], Some(2));
-        assert_eq!((o.genres.len(), o.mood), (4, Some(2)));
+        let o = supply_options(&GENRES.map(|g| g != Genre::House), Some(2));
+        assert_eq!((o.genres.len(), o.mood), (GENRES.len() - 1, Some(2)));
         let t = TrackStatus {
             mood: Some(crate::score::MoodInfo {
                 setting: Some(2),

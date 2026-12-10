@@ -201,7 +201,7 @@ pub(crate) enum Family {
 
 pub(crate) fn family(g: Genre) -> Family {
     match g {
-        Genre::House | Genre::Trance | Genre::Edm => Family::Dance,
+        Genre::House | Genre::Trance | Genre::Edm | Genre::Techno => Family::Dance,
         Genre::Eurobeat => Family::Euro,
         Genre::Chiptune => Family::Chip,
     }
@@ -553,6 +553,7 @@ pub fn bpm_range(g: Genre) -> (f64, f64) {
     match g {
         Genre::House => (120.0, 128.0),
         Genre::Edm => (126.0, 132.0),
+        Genre::Techno => (124.0, 132.0),
         Genre::Trance => (134.0, 142.0),
         Genre::Chiptune => (140.0, 160.0),
         Genre::Eurobeat => (150.0, 160.0),
@@ -569,6 +570,13 @@ fn scales(g: Genre) -> &'static [(Scale, f64)] {
         ],
         Genre::Trance => &[(Scale::Minor, 0.8), (Scale::Major, 0.2)],
         Genre::Edm => &[(Scale::Minor, 0.45), (Scale::Major, 0.55)],
+        // テクノは短調系が基本 (docs/genres.md「テクノ」)。フリギアは暗すぎるので 1 割、ミクソリディアで少し明るい曲も
+        Genre::Techno => &[
+            (Scale::Minor, 0.5),
+            (Scale::Dorian, 0.3),
+            (Scale::Phrygian, 0.1),
+            (Scale::Mixolydian, 0.1),
+        ],
         Genre::Eurobeat => &[(Scale::Minor, 0.7), (Scale::Major, 0.3)],
         Genre::Chiptune => &[
             (Scale::Major, 0.6),
@@ -593,6 +601,8 @@ fn mood_scales(g: Genre, m: i8) -> Vec<(Scale, f64)> {
         Genre::House => &[Lydian, Major, Mixolydian, Dorian, Minor],
         Genre::Trance => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
         Genre::Edm => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
+        // テクノは長調系をミクソリディアと長調まで (リディアの浮遊感は合わない)
+        Genre::Techno => &[Major, Mixolydian, Dorian, Minor, Phrygian],
         Genre::Eurobeat => &[Major, Mixolydian, Dorian, Minor],
         Genre::Chiptune => &[Lydian, Major, Mixolydian, Dorian, Minor],
     };
@@ -681,6 +691,24 @@ fn pair(p: &Pair) -> Vec<String> {
 fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
     let minor = matches!(scale, Scale::Minor | Scale::Dorian | Scale::Phrygian);
     let hooks: &[Pair] = match (g, minor) {
+        // テクノ: 1〜2 和音の停滞 (各和音 2 小節以上)。頭は主和音、答えの最後はドロップの頭 (主和音) へ自然に入る和音
+        (Genre::Techno, _) if scale == Scale::Phrygian => &[
+            ("1 | 1 | 2 | 2", "1 | 1 | 2 | 1"),
+            ("1 | 1 | 1 | 1", "2 | 2 | 1 | 1"),
+            ("1 | 1 | 7 | 7", "1 | 1 | 2 | 2"),
+        ],
+        (Genre::Techno, true) => &[
+            ("1 | 1 | 6 | 6", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 7 | 7", "1 | 1 | 7 | 7"),
+            ("1 | 1 | 1 | 1", "6 | 6 | 7 | 7"),
+            ("1 | 1 | 4 | 4", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 6 | 6", "7 | 7 | 1 | 1"),
+        ],
+        (Genre::Techno, false) => &[
+            ("1 | 1 | 4 | 4", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 7 | 7", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 6 | 6", "4 | 4 | 1 | 1"),
+        ],
         // フリギア (明るさの設定が「とても暗い」のトランス・EDM だけ): bII → i の終止 (フリギア終止) を使う
         _ if scale == Scale::Phrygian => &[
             ("1 | 2 | 1 | 2", "1 | 2 | 7 | 1"),
@@ -1009,7 +1037,9 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     // 基本はダイアトニック。彩りは要所だけ (docs/harmony.md 8 章: 以前はサビに 1〜2 個、A/B メロに 6 割、ビルドに 5 割)
     let n_hook = match genre {
         Genre::House | Genre::Eurobeat | Genre::Chiptune => hr.chance(0.6) as usize,
-        _ => hr.chance(0.4) as usize,
+        // テクノは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする)
+        Genre::Techno => 0,
+        Genre::Trance | Genre::Edm => hr.chance(0.4) as usize,
     };
     let mut colors = harmony::colorize(&mut hr, genre, scale, &mut progs.hook, n_hook, lean);
     let n = hr.chance(0.3) as usize;
@@ -1055,7 +1085,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::Trance | Genre::Edm if drops > 1 && rng.chance(up(0.25)) => {
             secs.iter().rposition(|s| s.part == Drop)
         }
-        _ => None,
+        // テクノは転調しない (同じキーの反復とフィルタの開閉で展開する)
+        Genre::House | Genre::Trance | Genre::Edm | Genre::Techno => None,
     };
     let dance = family(genre) == Family::Dance;
     // ダンス系でドロップが続く (ダブルドロップ) ときは、続きの 2 つ目ではなく最初のドロップの頭 (ビルドの後) で上げる
@@ -1266,6 +1297,12 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             chords: "brass",
             arp: "harp",
             perc: "backbeat",
+        },
+        Genre::Techno => Kit {
+            bass: rng.pick(rhythm::main_choices(genre)),
+            chords: rng.pick(&["tstab_dub", "tstab_off", "tstab_332"]),
+            arp: rng.pick(&["arp_pedal", "arp_techno", "arp_oct"]),
+            perc: rng.pick(&["perc_techno", "ride_eighths"]),
         },
         Genre::Chiptune => Kit {
             bass: rng.pick(rhythm::main_choices(genre)),
@@ -1525,10 +1562,11 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         (shift(&line, -at, 0), base)
     };
     match p.genre {
-        Genre::Trance | Genre::Edm | Genre::House => {
+        Genre::Trance | Genre::Edm | Genre::House | Genre::Techno => {
             let st: &Style = match p.genre {
                 Genre::Trance => &TRANCE,
                 Genre::Edm => &EDM,
+                Genre::Techno => &sound::techno::TECHNO,
                 _ => &HOUSE,
             };
             let cad = if p.genre == Genre::House {
@@ -2154,6 +2192,10 @@ fn climax_block(b: &mut Builder, p: &Plan, s: &Sec) -> Option<u32> {
     if b.has("pad2") {
         b.put("pad2", "pad", cb, end - cb);
     }
+    // テクノは高域のパッドの代わりにシェイカーの 16 分を足す
+    if p.genre == Genre::Techno {
+        b.put("shaker", "shaker", cb, end - cb);
+    }
     if family(p.genre) != Family::Chip {
         let (open, back) = if family(p.genre) == Family::Euro {
             (6500.0, 4000.0)
@@ -2300,7 +2342,7 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
 
 /// 低域とサイドチェインのレイヤー: ゴーストキック (kick_sc) にキックの配置を写し、サブベース (sub) に
 /// ベースの配置を写す。サブは、ベースが裏拍だけのパターンなら持続音 (bass_sus) にしてキックでうねらせる
-fn layer_low(b: &mut Builder, _p: &Plan) {
+fn layer_low(b: &mut Builder, p: &Plan) {
     let copy = |b: &Builder, from: &str| -> Vec<Placement> {
         b.tracks
             .iter()
@@ -2317,6 +2359,23 @@ fn layer_low(b: &mut Builder, _p: &Plan) {
     if b.has("kick_sc") {
         for pl in copy(b, "kick") {
             b.place("kick_sc", pl);
+        }
+    }
+    // テクノのランブル: ベースの鳴るヴァース・ビルド・ドロップだけ、キックの配置を写す (セットアップ・イントロ・
+    // アウトロは前後の曲と重ねるので低域を薄く保つ)
+    if b.has("rumble") {
+        let on = |bar: u32| {
+            p.secs.iter().any(|s| {
+                matches!(s.part, Verse | Build | Drop)
+                    && s.var != form::Var::HalfTime
+                    && s.at <= bar
+                    && bar < s.end()
+            })
+        };
+        for pl in copy(b, "kick") {
+            if on(pl.at.bar) {
+                b.place("rumble", pl);
+            }
         }
     }
     if b.has("sub") {
@@ -2380,6 +2439,18 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
                 let last = p.secs.iter().rposition(|x| x.part == Drop)
                     == p.secs.iter().position(|x| std::ptr::eq(x, s));
                 let from = if last { s.at } else { s.at + s.bars / 2 };
+                // テクノは同じモチーフを繰り返し (loop) で置くので、後半の頭をまたぐ繰り返しは後半の分だけ重ねる
+                if p.genre == Genre::Techno {
+                    for pl in lead.iter().filter(|pl| pl.at.bar < from && pl.loops > 1) {
+                        let len = (b.clips[&pl.clip].body_len() / 4.0).round() as u32;
+                        let skip = (from - pl.at.bar).div_ceil(len.max(1));
+                        if len > 0 && skip < pl.loops && pl.at.bar + skip * len == from {
+                            let mut c = pl.clone();
+                            (c.at.bar, c.loops, c.octave) = (from, pl.loops - skip, c.octave + 1);
+                            b.place("lead2", c);
+                        }
+                    }
+                }
                 for pl in lead.iter().filter(|pl| in_range(pl, from, s.end())) {
                     let mut c = pl.clone();
                     c.octave += 1;
@@ -2486,6 +2557,21 @@ const PATTERNS: &[(&str, &str)] = &[
     ("arp_pedal", "1:16 5 1 8 1 5 1 3 1 5 1 8 1 5 1 3"),
     ("arp_oct", "1:16 8 5 8 1 8 5 8 1 8 5 8 1 8 5 8"),
     ("harp", "1:16 5 8 10 8 5 1 5 8 10 8 5 1 5 8 10"),
+    // --- テクノ ---
+    // スタブ (follow: chord の三和音を 16 分で短く。ディレイで飛ばす): 裏の 16 分 2 発 / 8 分の裏 / 3-3 の 2 発
+    (
+        "tstab_dub",
+        ".:16 . [1 3 5] . . . . . . . [1 3 5] . . . . .",
+    ),
+    ("tstab_off", ".:8 [1 3 5]:16 . .:8 . . [1 3 5]:16 . .:8 ."),
+    (
+        "tstab_332",
+        "[1 3 5]:16 . . [1 3 5] . . . . . . . . . . . .",
+    ),
+    ("arp_techno", "1:16 8 5 3 1 8 5 3 1 8 5 3 1 8 5 3"),
+    // パーカッション: 3/16 の周期のリム・タム / 8 分のライド (表を弱く)
+    ("perc_techno", "x:16 . . x . . x . . x . . x . . ."),
+    ("ride_eighths", "x:8@60 x x@60 x x@60 x x@60 x"),
 ];
 
 fn filter(mode: FilterMode, cutoff: f32) -> FxSpec {
@@ -2663,6 +2749,13 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             rhythm::put_bass(b, p, s, "bass", a, n);
             match g {
                 Genre::House => b.put("chords", k.chords, a, n),
+                // テクノ: ドローンのフィルタを開きながら、後半からスタブを足す (レイヤーの出入りとフィルタで展開)
+                Genre::Techno => {
+                    b.put("pad", pad, a, n);
+                    b.sweep("pad", "filter.cutoff", a, n, 500.0, 2200.0);
+                    b.put("chords", k.chords, a + half, n - half);
+                    b.sweep("chords", "filter.cutoff", a + half, n - half, 500.0, 1300.0);
+                }
                 Genre::Trance => {
                     b.put("arp", k.arp, a, n);
                     b.sweep("arp", "filter.cutoff", a, n, 500.0, 4000.0);
@@ -2698,7 +2791,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             if e <= p.bars {
                 b.hold("pad", "fx.reverb.mix", e, 0.28);
             }
-            if g == Genre::Trance || g == Genre::Edm {
+            if matches!(g, Genre::Trance | Genre::Edm | Genre::Techno) {
                 b.put("arp", k.arp, a, n);
                 b.sweep("arp", "filter.cutoff", a, n, 1500.0, 7000.0);
                 // アルペジオのディレイも増やしていく
@@ -2717,6 +2810,14 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.sweep("riser", "fx.phaser.freq", e - 4, 4, 400.0, 6000.0);
             } else {
                 kick_fade_in(b, p, s);
+                // テクノ: ビルドでスタブのフィルタを開き、アシッドのベースも開いていく
+                if g == Genre::Techno {
+                    b.put("chords", k.chords, a, n);
+                    b.sweep("chords", "filter.cutoff", a, n, 400.0, 2500.0);
+                    if k.bass == "bass_acid" {
+                        b.sweep("bass", "filter.cutoff", a, half.max(1), 250.0, 900.0);
+                    }
+                }
                 // スネアロール (4 分 → 8 分 → 16 分 → 32 分) + クレッシェンド + HPF を開く + ピッチを上げる (docs 1.4 / 2.4)
                 // 16 小節のビルドは前半をロール無しの溜めにして、ロールとライザーは最後の 8 小節 (docs/structure.md)
                 let (a, n) = (e - n.min(8), n.min(8));
@@ -2774,6 +2875,30 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                     b.put("chords", k.chords, a, n);
                     b.put("arp", k.arp, a, n);
                     b.hold("arp", "filter.cutoff", a, 5000.0);
+                }
+                // テクノ: スタブは頭から。アルペジオは後半から (最後のドロップは頭から)、フィルタを開いていく。
+                // アシッドのベースはドロップの間に少しずつ開く
+                Genre::Techno => {
+                    let last = p
+                        .secs
+                        .iter()
+                        .rfind(|x| x.part == Drop)
+                        .is_some_and(|x| x.at == a);
+                    b.put("chords", k.chords, a, n);
+                    b.hold("chords", "filter.cutoff", a, 1600.0);
+                    let ca = if last {
+                        a
+                    } else {
+                        cb.map_or(a + half, |c| c.min(a + half))
+                    };
+                    b.put("arp", k.arp, ca, e - ca);
+                    b.sweep("arp", "filter.cutoff", ca, e - ca, 1200.0, 4500.0);
+                    if k.bass == "bass_acid" {
+                        b.sweep("bass", "filter.cutoff", a, n, 300.0, 1100.0);
+                        if e <= p.bars {
+                            b.hold("bass", "filter.cutoff", e, 300.0);
+                        }
+                    }
                 }
                 Genre::Edm => {
                     // 後半から入れる (最高音が前半にあればそのブロックから)。最後のドロップは頭から (最も厚い山にする)
@@ -2848,7 +2973,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                     if g == Genre::House { 0.2 } else { 0.3 },
                 );
             }
-            if g == Genre::House {
+            if matches!(g, Genre::House | Genre::Techno) {
                 b.put("hat", "offbeat", a + half, n - half);
             }
         }
@@ -3421,6 +3546,7 @@ fn master_volume(g: Genre) -> f32 {
         Genre::Edm => 1.15,
         Genre::Eurobeat => 1.09,
         Genre::Chiptune => 0.9,
+        Genre::Techno => 1.15,
     }
 }
 

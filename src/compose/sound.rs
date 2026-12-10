@@ -34,6 +34,8 @@ const SHAKER_VOL: f32 = 0.16;
 /// サイドチェインの検出元 (キック) のピーク (dBFS)。キックの eq 通過後の実測値
 const KICK_PEAK_DB: f32 = 0.0;
 
+pub(super) mod techno;
+
 /// キックで `gr` dB 下がるサイドチェインコンプ (閾値は整数 dB に丸める)
 fn sidechain(gr: f32, ratio: f32, attack: f32, release: f32) -> FxSpec {
     sidechain_from("kick", gr, ratio, attack, release)
@@ -290,6 +292,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
             Lead::SawSquare,
         ],
         Chiptune => &[Lead::Chip],
+        Techno => &[Lead::Supersaw], // 使わない (テクノは techno.rs で作る)
     });
     let bass = *rng.pick(match g {
         // オルガンベース・FM ベースが主 (鋸歯状波のプラックは時々。アシッドはパターンで決まる)
@@ -306,6 +309,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Edm => &[Bass::Growl, Bass::Reese, Bass::SawDrive],
         Eurobeat => &[Bass::Octave, Bass::Octave, Bass::Fm],
         Chiptune => &[Bass::Octave], // 使わない
+        Techno => &[Bass::SawPluck], // 使わない
     });
     let chords = *rng.pick(match g {
         // リードと同じ鍵盤にならないようにする
@@ -316,6 +320,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Edm => &[Chords::Pluck, Chords::BigroomPluck, Chords::BigroomPluck],
         Eurobeat => &[Chords::Brass],
         Chiptune => &[Chords::Pluck], // 使わない (チップチューンは chip() で別に作る)
+        Techno => &[Chords::Stab],    // 使わない
     });
     let arp = *rng.pick(match g {
         Trance => &[Arp::Pluck, Arp::Pluck, Arp::Bell][..],
@@ -361,19 +366,21 @@ fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
         Edm => &[DarkPad, GlassPad],
         Eurobeat => &[StringPad, StringPad, ChoirPad],
         Chiptune => &[Pad], // 使わない
+        Techno => &[Pad],   // 使わない
     });
     let highs: Vec<Preset> = [AirPad, GlassPad, ChoirPad, StringPad]
         .into_iter()
         .filter(|&x| x != sd.pad)
         .collect();
     let p2 = match g {
-        Chiptune => 0.0,
+        // テクノは高域のパッドを重ねない (ドローンだけで暗く保つ)
+        Chiptune | Techno => 0.0,
         House => 0.5,
         _ => 0.75,
     };
     sd.pad2 = rng.chance(p2).then(|| *rng.pick(&highs));
     sd.sub = matches!(g, House | Trance | Edm) && rng.chance(0.4);
-    sd.ghost = matches!(g, Trance | Edm) && rng.chance(0.5);
+    sd.ghost = matches!(g, Trance | Edm | Techno) && rng.chance(0.5);
 }
 
 /// トラックの定義 (名前, 音源, 音量, パン, エフェクト, follow, オクターブ)。
@@ -404,6 +411,11 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
             (Follow::None, 0),
         );
     }
+    if g == Genre::Techno {
+        let tune = techno_tune(p);
+        techno::tracks(b, p, tune, sd.ghost);
+        return;
+    }
     bass(b, g, &sd, p);
     pad(b, g, &sd);
     chords(b, g, &sd);
@@ -419,7 +431,13 @@ pub(super) fn kit_of(g: Genre) -> DrumKit {
         Genre::Edm => DrumKit::Bigroom,
         Genre::Eurobeat => DrumKit::Euro,
         Genre::Chiptune => DrumKit::Chip,
+        Genre::Techno => DrumKit::Techno,
     }
+}
+
+/// テクノのキック (とランブル) の音程: キットのキックの終点 50 Hz から主音の音名へ最短で (±6 半音)
+fn techno_tune(p: &Plan) -> f32 {
+    ((p.root as f32 - 31.35 + 6.0).rem_euclid(12.0) - 6.0).round()
 }
 
 /// キック (kick と kick_sc で同じ音にする)。big room は曲のキーの主音に合わせて音程を付ける
@@ -432,6 +450,8 @@ fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         Genre::Edm => ((p.root as f32 - 31.35 + 6.0).rem_euclid(12.0) - 6.0).round(),
         Genre::Eurobeat => *rng.pick(&[0.0, 1.0, 2.0]),
         Genre::Chiptune => 0.0,
+        // テクノも主音に合わせる (ランブルが同じ高さで鳴る)
+        Genre::Techno => techno_tune(p),
     };
     drum(DrumKind::Kick, |d| {
         d.kit = kit_of(g);
@@ -816,7 +836,8 @@ fn fx_tracks(b: &mut Builder, g: Genre) {
         Genre::House => (10, 19.0, -2.0, 1.0, 0.3),
         Genre::Trance => (14, 24.0, 0.0, 1.4, 0.25),
         Genre::Edm => (12, 26.0, 2.0, 0.9, 0.35),
-        _ => (16, 22.0, 3.0, 0.8, 0.2),
+        Genre::Techno => (8, 14.0, -5.0, 1.2, 0.35),
+        Genre::Eurobeat | Genre::Chiptune => (16, 22.0, 3.0, 0.8, 0.2),
     };
     for (name, dir) in [("chime_up", ChimeDir::Up), ("chime_down", ChimeDir::Down)] {
         b.track(
@@ -867,6 +888,14 @@ fn perc_inst(g: Genre, rng: &mut Rng) -> Instrument {
         (Genre::Edm, 2) => drum(DrumKind::Rim, |d| (d.tune, d.tone) = (-2.0, 0.4)),
         (Genre::Edm, _) => drum(DrumKind::Tom, |d| {
             (d.kit, d.tune, d.decay) = (kit, -3.0, 0.5)
+        }),
+        // テクノ: 8 分のライド / 低いリム / 短い低いタム
+        (Genre::Techno, 0) => drum(DrumKind::Ride, |d| {
+            (d.kit, d.decay, d.tone) = (kit, 0.7, 0.45)
+        }),
+        (Genre::Techno, 1) => drum(DrumKind::Rim, |d| (d.tune, d.tone) = (-4.0, 0.3)),
+        (Genre::Techno, _) => drum(DrumKind::Tom, |d| {
+            (d.kit, d.tune, d.decay) = (kit, -5.0, 0.35)
         }),
         // ユーロビート: タンバリン風の金属的なハット / カウベル
         (Genre::Eurobeat, 0) => drum(DrumKind::Cowbell, |d| (d.tune, d.decay) = (2.0, 0.6)),
@@ -2297,6 +2326,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
             }
         }
         Genre::Chiptune => {} // チップ音源の統一感を保つ
+        Genre::Techno => {}   // 合成の音だけ (楽器系は足さない)
     }
 }
 
