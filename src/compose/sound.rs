@@ -865,19 +865,22 @@ fn fx_tracks(b: &mut Builder, g: Genre) {
         );
     }
     // ウインドチャイム: 上昇 (小節頭に向けて鳴らす) と下降 (小節頭から)。棒の数・音域・高さ・余韻をジャンルで変える
+    // 高さは以前 (house -2 / trance 0 / EDM 2 / techno -5 / euro 3) から 4 半音下げた (一番高い棒が 4〜6 kHz に収まり、
+    // 耳に痛い 6 kHz 以上に基音が出ない)
     let (grains, range, tune, decay, jitter) = match g {
-        Genre::House => (10, 19.0, -2.0, 1.0, 0.3),
-        Genre::Trance => (14, 24.0, 0.0, 1.4, 0.25),
-        Genre::Edm => (12, 26.0, 2.0, 0.9, 0.35),
-        Genre::Techno => (8, 14.0, -5.0, 1.2, 0.35),
-        Genre::Eurobeat | Genre::Chiptune => (16, 22.0, 3.0, 0.8, 0.2),
+        Genre::House => (10, 19.0, -6.0, 1.0, 0.3),
+        Genre::Trance => (14, 24.0, -4.0, 1.4, 0.25),
+        Genre::Edm => (12, 26.0, -2.0, 0.9, 0.35),
+        Genre::Techno => (8, 14.0, -9.0, 1.2, 0.35),
+        Genre::Eurobeat | Genre::Chiptune => (16, 22.0, -1.0, 0.8, 0.2),
     };
     for (name, dir) in [("chime_up", ChimeDir::Up), ("chime_down", ChimeDir::Down)] {
         b.track(
             name,
+            // tone 0.3: 上のモード (2.756 / 5.404 倍。4 kHz 以上に出る) を既定の 6 割に (ベル系の高音が耳に痛くないように)
             drum(DrumKind::WindChime, |d| {
-                (d.grains, d.range, d.tune, d.decay, d.jitter, d.dir) =
-                    (grains, range, tune, decay, jitter, dir)
+                (d.grains, d.range, d.tune, d.decay, d.jitter, d.dir, d.tone) =
+                    (grains, range, tune, decay, jitter, dir, 0.3)
             }),
             if family(g) == Family::Euro {
                 0.15
@@ -885,12 +888,21 @@ fn fx_tracks(b: &mut Builder, g: Genre) {
                 0.22
             },
             0.0,
+            // 高域を抑え (6 kHz のローパスと 5 kHz を中心に 3〜8 kHz を -6 dB)、ディレイの代わりに長めのリバーブで粒をなじませる。
+            // リバーブは eq の後なので高域は既に削れている。damp 0.5 で尾を少し暗くする
             vec![
-                fx!(Eq { hp: 1200.0 }),
-                fx!(Delay {
-                    time: 0.5,
-                    feedback: 0.3,
-                    mix: 0.2,
+                fx!(Eq {
+                    hp: 1200.0,
+                    lp: 6000.0,
+                    mid2: -6.0,
+                    mid2_freq: 5000.0,
+                    mid2_q: 0.7
+                }),
+                fx!(Reverb {
+                    size: 0.8,
+                    damp: 0.5,
+                    mix: 0.4,
+                    predelay: 20.0,
                     lowcut: 1500.0
                 }),
                 fx!(Width { amount: 1.5 }),
