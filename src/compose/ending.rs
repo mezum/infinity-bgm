@@ -36,14 +36,15 @@ impl OutroKind {
     }
 }
 
-/// イントロの型 (どれも 1 小節目 (セットアップ) からキックとハットを鳴らす)
+/// イントロの型 (どれも 1 小節目 (セットアップ) からキックとハットを鳴らす。ベースはセットアップから続けて
+/// イントロの頭から鳴らす)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum IntroKind {
-    /// キック・ハット・パッドで始め、後半でベースとスネアを足す (従来の型)
+    /// ドラム・ベースとパッドで始め、パッドのフィルタを開く (従来の型)
     Standard,
-    /// 前半はドラムだけ、後半でベースとパッドを入れる (アウトロの逆回し)
+    /// 前半はドラム (パーカッション入り) とベース、後半でパッドを入れる (アウトロの逆回し)
     DrumsFirst,
-    /// 最初からベースも鳴らし、ベースとパッドのローパスを 8 小節かけて開く
+    /// ベースとパッドのローパスを開く (ベースはセットアップから閉じたまま鳴らす)
     FilterOpen,
     /// 従来の型に、後半で主題の断片を予告する
     Teaser,
@@ -130,31 +131,95 @@ pub(super) fn pick_setup_bass(rng: &mut Rng, tail: bool) -> SetupBass {
     ])
 }
 
-/// セットアップの簡素なベース: 主音 (とオクターブ) だけのジャンルの定番を `track` に置く (コードはセットアップの間
-/// 主和音なので `follow: root` で主音になる)。ハウス・ユーロビートは 8 分裏、トランスはローリング、EDM は全音符の
-/// サブ、チップチューンは三角波の 8 分のオクターブ
-fn setup_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str) {
-    let clip = match p.genre {
+/// ベースのパターンを主音とオクターブだけにする (リズム・強弱・スライドはそのまま。オクターブ上 (8 以上) は 8、
+/// それ以外の度数は 1)
+fn tonic_only(text: &str) -> String {
+    let tok = |t: &str| {
+        let d = t.find(|c: char| !c.is_ascii_digit()).unwrap_or(t.len());
+        let Ok(deg) = t[..d].parse::<u32>() else {
+            return t.to_string();
+        };
+        let rest = t[d..].trim_start_matches([',', '\'']);
+        format!("{}{rest}", if deg >= 8 { 8 } else { 1 })
+    };
+    text.split_whitespace()
+        .map(tok)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// セットアップのベース (次のセクションのベースの前触れ)。各セクションを置いた後に呼ぶ。
+/// パターンは次のセクションの頭のベース (イントロは 8 分裏、チップチューンは 8 分のオクターブ) を主音とオクターブだけに
+/// したもの (コードはセットアップの間主和音なので `follow: root` で主音になる)。同じトラック・同じ音域で、
+/// 次のセクションの最初のコードのルートが違えば、最後の小節の最後の 8 分にスケール上の 1 音下からのアプローチを置く。
+/// フィルタを開くイントロの前は、イントロの頭と同じ閉じたフィルタ (150 Hz) で鳴らし、そのままイントロで開く
+pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
+    use super::rhythm::{BASS, approach, next_root};
+    let s = &p.secs[0];
+    let track = if p.genre == Genre::Chiptune {
+        "tri"
+    } else {
+        "bass"
+    };
+    let next = p.secs.get(1);
+    let head = next.and_then(|x| {
+        let t = b.tracks.iter().find(|t| t.name == track)?;
+        let pl = t
+            .clips
+            .iter()
+            .find(|c| c.param.is_none() && c.at == crate::score::Pos::bar(x.at))?;
+        Some(pl.clip.trim_end_matches("_f").to_string())
+    });
+    // 次のセクションの頭にベースが無いとき (今の型には無い) は従来のジャンルの定番
+    let fallback = match p.genre {
         Genre::House | Genre::Eurobeat => "bass_off",
         Genre::Trance => "bass_roll",
         Genre::Edm => "bass_sus",
         Genre::Chiptune => "bass_oct",
     };
-    let (a, n) = (s.at, s.bars);
-    match p.setup_bass {
-        SetupBass::Head => b.put(track, clip, a, n),
-        SetupBass::Half => b.put(track, clip, a + n / 2, n - n / 2),
-        SetupBass::Swell => {
-            b.put(track, clip, a, n);
-            if let Some(v) = b.tracks.iter().find(|t| t.name == track).map(|t| t.volume) {
-                b.ramp(track, "volume", a, n, v * 0.3, v, false);
-                b.hold(track, "volume", a + n, v);
-            }
+    let &(pat, text, _, fill) = BASS
+        .iter()
+        .find(|x| Some(x.0) == head.as_deref())
+        .or_else(|| BASS.iter().find(|x| x.0 == fallback))
+        .unwrap();
+    let clip = b.notes(&format!("{pat}_setup"), &tonic_only(text));
+    let (n, last) = (s.bars, s.end() - 1);
+    let a = match p.setup_bass {
+        SetupBass::Half => s.at + n / 2,
+        _ => s.at,
+    };
+    // アプローチの音 (次のルートのスケール上の 1 音下) が重ねる繋ぎの前の曲と半音でぶつかるなら置かない
+    let clear = |t: i32| {
+        let pc = (p.root + p.scale.semis(t - 2)).rem_euclid(12);
+        super::rubs(p.setup_avoid, 1 << pc) == 0
+    };
+    match next.and_then(|_| next_root(p, last)).filter(|&t| clear(t)) {
+        Some(t) => {
+            b.put(track, &clip, a, last - a);
+            // 最後の 8 分を空けた版 (無いパターンは付点 2 分) + アプローチ
+            let f = tonic_only(fill.unwrap_or("1:2. .:4"));
+            let f = b.notes(&format!("{pat}_setup_f"), &f);
+            b.put(track, &f, last, 1);
+            approach(b, track, last, Some(t));
         }
+        None => b.put(track, &clip, a, s.end() - a),
+    }
+    if p.setup_bass == SetupBass::Swell
+        && let Some(v) = b.tracks.iter().find(|t| t.name == track).map(|t| t.volume)
+    {
+        b.ramp(track, "volume", s.at, n, v * 0.3, v, false);
+        b.hold(track, "volume", s.end(), v);
+    }
+    // イントロの FilterOpen は頭の 150 Hz から開くので、セットアップも 150 Hz に揃える (次のオートメーションの点も 150 Hz なので保たれる)
+    if p.intro == IntroKind::FilterOpen
+        && p.genre != Genre::Chiptune
+        && next.is_some_and(|x| x.part == super::Part::Intro)
+    {
+        b.hold(track, "filter.cutoff", s.at, 150.0);
     }
 }
 
-/// ダンス系のセットアップ (曲頭の 8 小節、DJ のミックスイン用): 打楽器と主音だけの簡素なベース。和声とメロディは鳴らさない。
+/// ダンス系のセットアップ (曲頭の 8 小節、DJ のミックスイン用): 打楽器と主音だけの簡素なベース ([`setup_bass`])。和声とメロディは鳴らさない。
 /// キックとハットは 1 小節目から、後半でオープンハット (とバックビート) を足す。ドラムから始める型はパーカッションも
 pub(super) fn dance_setup(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str) {
     let (a, n) = (s.at, s.bars);
@@ -169,17 +234,15 @@ pub(super) fn dance_setup(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str) {
         }
         _ => {}
     }
-    setup_bass(b, p, s, "bass");
 }
 
-/// チップチューンのセットアップ: キック・裏のハット、後半にスネア、三角波の主音のベース
-pub(super) fn chip_setup(b: &mut Builder, p: &Plan, s: &Sec) {
+/// チップチューンのセットアップ: キック・裏のハット、後半にスネア (三角波のベースは [`setup_bass`])
+pub(super) fn chip_setup(b: &mut Builder, s: &Sec) {
     let (a, n) = (s.at, s.bars);
     let half = n / 2;
     b.put("kick", "four", a, n);
     b.put("hat", "offbeat", a, n);
     b.put("snare", "backbeat", a + half, n - half);
-    setup_bass(b, p, s, "tri");
 }
 
 /// ダンス系のイントロ (セットアップの後、曲としての導入。ドラムは最初から揃っている)
@@ -194,7 +257,8 @@ pub(super) fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pa
     }
     match p.intro {
         IntroKind::Standard | IntroKind::Teaser => {
-            b.put("bass", "bass_off", a + half, n - half);
+            // セットアップから続くので頭から (途中で抜いて入れ直すと途切れて聞こえる)
+            b.put("bass", "bass_off", a, n);
             b.put("pad", pad, a, n);
             b.sweep("pad", "filter.cutoff", a, n, 300.0, 2500.0);
         }

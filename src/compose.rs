@@ -878,6 +878,9 @@ struct Plan {
     outro: ending::OutroKind,
     /// セットアップのベースの入り方
     setup_bass: ending::SetupBass,
+    /// 重ねる繋ぎで、セットアップの最後の小節に重なる前の曲の音 (この曲のキーでのピッチクラスのビットマスク。
+    /// 8 小節の繋ぎと 16 小節のロングミックスの両方。重ねない繋ぎは 0)。ここと半音でぶつかるアプローチの音は置かない
+    setup_avoid: u16,
 }
 
 /// 伴奏パターンの選択 (clip 名)
@@ -1087,6 +1090,17 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             chords[..secs[0].bars as usize].fill("5".into());
         }
     }
+    // セットアップの最後の小節は、8 小節の繋ぎで A の最後の小節、16 小節のロングミックスで A の最後から 9 小節目に重なる
+    let setup_avoid = opts
+        .after
+        .as_ref()
+        .filter(|a| a.link == Link::Overlap)
+        .map_or(0, |a| {
+            let m = a.bars[7] | a.bars[15];
+            (0..12)
+                .filter(|&x| m >> (x + shift).rem_euclid(12) & 1 == 1)
+                .fold(0u16, |acc, x| acc | 1 << x)
+        });
     if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Overlap)
         && let Some(i) = secs.get(1).filter(|s| s.part == Intro)
     {
@@ -1204,6 +1218,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         arc,
         intro,
         setup_bass,
+        setup_avoid,
         outro,
         // 曲名は曲ができてから決める (generate)
         title: opts.title.clone().unwrap_or_default(),
@@ -2222,6 +2237,8 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
             dance_section(b, p, s, next, rng);
         }
     }
+    // セットアップのベースは次のセクションのベースに合わせるので、それを置いた後に
+    ending::setup_bass(b, p);
     form::vary(b, p);
     transition::transitions(b, p);
     rhythm::accents(b, p);
@@ -2603,7 +2620,7 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
     let (a, n, e) = (s.at, s.bars, s.end());
     let half = n / 2;
     match s.part {
-        Setup => ending::chip_setup(b, p, s),
+        Setup => ending::chip_setup(b, s),
         Intro => {
             b.put("kick", "four", a, n);
             b.put("hat", "offbeat", a, n);

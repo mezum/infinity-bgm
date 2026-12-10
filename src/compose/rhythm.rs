@@ -139,7 +139,8 @@ pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
 
 /// キックと同じ拍に音があるパターンか (4 小節版・未知の名前は true)
 pub(super) fn on_kick(clip: &str) -> bool {
-    let base = clip.strip_suffix("_f").unwrap_or(clip);
+    // 4 小節版 (`_f`)・セットアップの簡素版 (`_setup`、最後の小節は `_setup_f`) は元のパターンで判定する
+    let base = clip.trim_end_matches("_f").trim_end_matches("_setup");
     BASS.iter().find(|x| x.0 == base).is_none_or(|x| x.2)
 }
 
@@ -282,37 +283,48 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
     let filled = (blocks - 1) * 4;
     b.put(track, &name, at, filled);
     b.put(track, pat, at + filled, bars - filled);
-    let (_, octave) = b.defaults.get(track).copied().unwrap_or_default();
     for k in 0..blocks - 1 {
         let last = at + k * 4 + 3;
-        let next = last + 1;
-        let cur = root_degree(&p.chords[(last - 1) as usize]);
-        let tgt = root_degree(&p.chords[(next - 1) as usize]);
-        let modulates = p.modulation.is_some_and(|(m, _)| m == next);
-        let (clip, follow, transpose) = match (cur, tgt) {
-            (Some(c), Some(t)) if c != t && !modulates => {
-                // 7, (主音の下の 7 度) を (t - 1) 度ずらす = 次のルートの 1 音下
-                (
-                    b.notes("fill_bass_appr", ".:2. .:8 7,:8"),
-                    Follow::None,
-                    t - 1,
-                )
-            }
-            _ => (b.notes("fill_bass_pop", ".:2. .:8 5:8"), Follow::Root, 0),
-        };
-        b.place(
-            track,
-            Placement {
-                clip,
-                at: Pos::bar(last),
-                loops: 1,
-                transpose,
-                octave,
-                follow,
-                param: None,
-            },
-        );
+        approach(b, track, last, next_root(p, last));
     }
+}
+
+/// `last` 小節の次の小節でコードのルートが変わるなら、次のルートの度数 (同じ・臨時記号付き・転調の直前は None)
+pub(super) fn next_root(p: &Plan, last: u32) -> Option<i32> {
+    let cur = root_degree(&p.chords[(last - 1) as usize]);
+    let tgt = root_degree(&p.chords[last as usize]);
+    let modulates = p.modulation.is_some_and(|(m, _)| m == last + 1);
+    match (cur, tgt) {
+        (Some(c), Some(t)) if c != t && !modulates => Some(t),
+        _ => None,
+    }
+}
+
+/// `last` 小節 (最後の 8 分を空けた版を置いた小節) の最後の 8 分に、次のルート `tgt` の 1 音下 (スケール上) からの
+/// アプローチを置く。None なら 5 度で跳ねる
+pub(super) fn approach(b: &mut Builder, track: &str, last: u32, tgt: Option<i32>) {
+    let (_, octave) = b.defaults.get(track).copied().unwrap_or_default();
+    let (clip, follow, transpose) = match tgt {
+        // 7, (主音の下の 7 度) を (t - 1) 度ずらす = 次のルートの 1 音下
+        Some(t) => (
+            b.notes("fill_bass_appr", ".:2. .:8 7,:8"),
+            Follow::None,
+            t - 1,
+        ),
+        None => (b.notes("fill_bass_pop", ".:2. .:8 5:8"), Follow::Root, 0),
+    };
+    b.place(
+        track,
+        Placement {
+            clip,
+            at: Pos::bar(last),
+            loops: 1,
+            transpose,
+            octave,
+            follow,
+            param: None,
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------
