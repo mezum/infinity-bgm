@@ -1382,15 +1382,16 @@ pub fn degree_to_midi(
             } else {
                 croot + scale.semis(c.root_step + idx) - scale.semis(c.root_step)
             };
-            // 分数コード: 1 度 (8, 15 …) はベース音。ほかの度数は同じ音名をベース音から上の
-            // 1 オクターブに置く (ベース音を最低音とするパターンの形を保つ)
+            // 分数コード: 1 度 (8, 15 …) はベース音。ほかの度数はルート位置と同じ音 (ベース音がルートから
+            // オクターブ近く離れたとき (link_basses) は、ルートをベース音に最も近づけるオクターブだけ動かす)。
+            // パターンの 5, や 7, がベース音の 1 オクターブ下まで落ちない
             if c.bass.is_some() {
                 let b = root + c.bass_semis(scale);
-                (if idx == 0 {
-                    b
+                if idx == 0 {
+                    b + 12 * o
                 } else {
-                    b + (p - b).rem_euclid(12)
-                }) + 12 * o
+                    p + b - croot + (croot - b + 6).rem_euclid(12) - 6 + 12 * o
+                }
             } else {
                 p + 12 * o
             }
@@ -1669,7 +1670,7 @@ mod tests {
         };
         let pats = "1 3 5 8 5, 7,";
         // C3 メジャー: ベースは度数で書いたコードのルートと同じ高さ (5/7 の B は 7 の B2)。
-        // 1 / 8 はベース音、ほかはコードの構成音をベース音から上の 1 オクターブに置く
+        // 1 / 8 はベース音、ほかはルート位置と同じ音 (4/1 の 5 は C4、5, は C3 = ベース音)
         assert_eq!(
             at("5/7", Follow::Root, pats, Scale::Major),
             [59, 59, 62, 71, 50, 53]
@@ -1680,7 +1681,7 @@ mod tests {
         );
         assert_eq!(
             at("4/1", Follow::Root, pats, Scale::Major),
-            [48, 57, 48, 60, 36, 52 - 12]
+            [48, 57, 60, 60, 48, 52]
         );
         // 7b/1 (コード外のベース)、5(maj)/7# in A マイナー相当 (C マイナーの B)
         assert_eq!(
