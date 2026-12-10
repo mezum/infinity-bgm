@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
-  infinity-bgm [gui] [--device 名|null] [--volume 0〜1] [--no-viz] [--quit-after 秒]   (GUI)
+  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--transition 種類|auto] [--no-viz] [--quit-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--stop-after トランジション数] [--seed N]

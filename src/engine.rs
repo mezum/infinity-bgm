@@ -10,7 +10,7 @@
 //!
 //! 保持する PCM は「再生中の曲 + 次の曲」の 2 曲分と、トランジション後に作り始める 3 曲目だけ。
 
-use crate::dj::{Dj, Song, TransitionInfo, TransitionKind};
+use crate::dj::{DeckView, Dj, Song, TransitionInfo, TransitionKind};
 use crate::render::{Renderer, SAMPLE_RATE};
 use crate::score::{Genre, Score};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -55,7 +55,7 @@ pub enum Command {
     Enqueue(PathBuf),
     /// 出力デバイスを切り替える (None = OS の既定、[`NULL_DEVICE`] = 音を出さない)
     SetDevice(Option<String>),
-    /// 可視化データ (波形・スペクトラム) を計算するか
+    /// 可視化データ (デッキの波形表示用の位置) を作るか
     SetVisualizer(bool),
     /// 供給関数に渡す設定
     SetSupply(SupplyOptions),
@@ -148,12 +148,13 @@ pub struct TrackStatus {
     pub bar: u32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// 波形表示用のデッキの状態 (Status と一緒に約 20 Hz で更新。波形データは Arc で共有)
+#[derive(Debug, Clone)]
 pub struct Viz {
-    /// 直近 1024 サンプル (L+R) を 256 点に間引いた波形 (-1〜1)
-    pub wave: Vec<f32>,
-    /// 40 Hz〜20 kHz を対数で 32 帯域に分けたレベル (dBFS)
-    pub spectrum: Vec<f32>,
+    /// 位置がいつの時点のものか。表示側は「位置 + 経過時間 × 速度」で補間できる
+    pub at: Instant,
+    /// デッキ A (再生中) / B (次の曲)。位置は出力の遅延 (リングバッファ分) を差し引いた、聞こえている位置
+    pub decks: [Option<DeckView>; 2],
 }
 
 /// 再生エンジン。drop すると終了する
@@ -370,12 +371,12 @@ impl Worker {
                 std::thread::sleep(busy.mul_f64(1.0 / RENDER_DUTY - 1.0));
             }
         }
-        Ok(Some(Song {
-            title: score.title.clone(),
-            genre: score.genre,
-            meta: r.meta().clone(),
+        Ok(Some(Song::new(
+            score.title.clone(),
+            score.genre,
+            r.meta().clone(),
             pcm,
-        }))
+        )))
     }
 
     /// 日時 (UTC) + 連番 + タイトルのファイル名で YAML 保存する
@@ -620,34 +621,20 @@ impl Resampler {
 // メーターと可視化
 // ---------------------------------------------------------------------------
 
+#[derive(Default)]
 struct Meter {
     peak: [f32; 2],
     sum: [f64; 2],
     n: usize,
-    /// 直近 1024 フレームの L+R (循環)
-    hist: Vec<f32>,
-    w: usize,
 }
 
 impl Meter {
-    fn new() -> Meter {
-        Meter {
-            peak: [0.0; 2],
-            sum: [0.0; 2],
-            n: 0,
-            hist: vec![0.0; 1024],
-            w: 0,
-        }
-    }
-
     fn feed(&mut self, l: f32, r: f32) {
         for (c, x) in [l, r].into_iter().enumerate() {
             self.peak[c] = self.peak[c].max(x.abs());
             self.sum[c] += (x * x) as f64;
         }
         self.n += 1;
-        self.hist[self.w] = (l + r) * 0.5;
-        self.w = (self.w + 1) % self.hist.len();
     }
 
     /// (peak, rms) を返してリセットする
@@ -657,78 +644,6 @@ impl Meter {
         let peak = self.peak;
         (self.peak, self.sum, self.n) = ([0.0; 2], [0.0; 2], 0);
         (peak, rms)
-    }
-
-    fn viz(&self, rate: u32) -> Viz {
-        let len = self.hist.len();
-        let x: Vec<f32> = (0..len).map(|i| self.hist[(self.w + i) % len]).collect();
-        // 波形: 4 サンプルごとに絶対値が最大のもの
-        let wave = x
-            .chunks(4)
-            .map(|c| {
-                c.iter()
-                    .fold(0f32, |m, &v| if v.abs() > m.abs() { v } else { m })
-            })
-            .collect();
-        // スペクトラム: ハン窓 + 1024 点 FFT → 対数 32 帯域
-        let mut re: Vec<f32> = x
-            .iter()
-            .enumerate()
-            .map(|(i, v)| v * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / len as f32).cos()))
-            .collect();
-        let mut im = vec![0f32; len];
-        fft(&mut re, &mut im);
-        let bin_hz = rate as f32 / len as f32;
-        let edges: Vec<f32> = (0..=32)
-            .map(|i| 40.0 * 500f32.powf(i as f32 / 32.0))
-            .collect();
-        let spectrum = edges
-            .windows(2)
-            .map(|e| {
-                let (a, b) = ((e[0] / bin_hz) as usize, ((e[1] / bin_hz) as usize).max(1));
-                let p = (a..b.max(a + 1).min(len / 2))
-                    .map(|k| re[k] * re[k] + im[k] * im[k])
-                    .fold(0f32, f32::max);
-                // 窓の利得 (0.5) と片側スペクトラムで正弦波の振幅に換算
-                10.0 * (p.max(1e-12) * (4.0 / len as f32).powi(2)).log10()
-            })
-            .collect();
-        Viz { wave, spectrum }
-    }
-}
-
-/// インプレースの基数 2 FFT (長さは 2 の冪)
-fn fft(re: &mut [f32], im: &mut [f32]) {
-    let n = re.len();
-    let mut j = 0;
-    for i in 1..n {
-        let mut bit = n >> 1;
-        while j & bit != 0 {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j |= bit;
-        if i < j {
-            re.swap(i, j);
-            im.swap(i, j);
-        }
-    }
-    let mut len = 2;
-    while len <= n {
-        let ang = -std::f32::consts::TAU / len as f32;
-        for s in (0..n).step_by(len) {
-            for k in 0..len / 2 {
-                let (wi, wr) = (ang * k as f32).sin_cos();
-                let (a, b) = (s + k, s + k + len / 2);
-                let tr = re[b] * wr - im[b] * wi;
-                let ti = re[b] * wi + im[b] * wr;
-                re[b] = re[a] - tr;
-                im[b] = im[a] - ti;
-                re[a] += tr;
-                im[a] += ti;
-            }
-        }
-        len <<= 1;
     }
 }
 
@@ -760,6 +675,23 @@ fn track_status(song: &Song, frame: f64) -> TrackStatus {
             }),
         bar: m.bar_at(f),
     }
+}
+
+/// 出力フレーム `at` (いま聞こえている位置) のデッキの状態。それより古い記録は捨てる
+fn heard(
+    hist: &mut VecDeque<(u64, [Option<DeckView>; 2])>,
+    at: f64,
+) -> Option<[Option<DeckView>; 2]> {
+    let i = hist.partition_point(|h| h.0 as f64 <= at).checked_sub(1)?;
+    hist.drain(..i);
+    let (stamp, decks) = &hist[0];
+    let mut decks = decks.clone();
+    for d in decks.iter_mut().flatten() {
+        if !d.jumpy {
+            d.frame += (at - *stamp as f64) * d.speed;
+        }
+    }
+    Some(decks)
 }
 
 fn run(
@@ -817,7 +749,9 @@ fn run(
     dj.set_transition(cfg.transition);
     let mut requested = false;
     let mut viz_on = false;
-    let mut meter = Meter::new();
+    let mut meter = Meter::default();
+    // 波形表示用: ミキサーのブロックごとの (出力フレーム, デッキの状態)。遅延を差し引いた位置を引くため
+    let mut hist: VecDeque<(u64, [Option<DeckView>; 2])> = VecDeque::new();
     let mut buf = vec![0f32; CHUNK * 2];
     let mut res_buf = Vec::with_capacity(CHUNK * 4);
     let (mut last_status, mut last_cpu) = (Instant::now(), Instant::now());
@@ -840,7 +774,10 @@ fn run(
                     out = None;
                     retry_at = Some(Instant::now());
                 }
-                Command::SetVisualizer(on) => viz_on = on,
+                Command::SetVisualizer(on) => {
+                    viz_on = on;
+                    hist.clear();
+                }
                 Command::SetSupply(o) => *opts.lock().unwrap() = o,
                 Command::Quit => {
                     sh.quit.store(true, Relaxed);
@@ -912,6 +849,12 @@ fn run(
             let mut budget = if null { 64 } else { usize::MAX };
             while o.prod.slots() >= need && budget > 0 && !wait(&dj) {
                 budget -= 1;
+                if viz_on {
+                    hist.push_back((dj.frames_out(), dj.view()));
+                    if hist.len() > 64 {
+                        hist.pop_front();
+                    }
+                }
                 let t = Instant::now();
                 dj.process(&mut buf);
                 let data = match &mut o.resampler {
@@ -979,7 +922,11 @@ fn run(
             st.transitions = dj.completed();
             st.peak = peak;
             st.rms = rms;
-            st.viz = viz_on.then(|| meter.viz(rate.max(1)));
+            st.viz = if viz_on {
+                heard(&mut hist, dj.frames_out() as f64 - lat).map(|decks| Viz { at: now, decks })
+            } else {
+                None
+            };
             st.underruns = sh.underruns.load(Relaxed);
             st.xruns = sh.xruns.load(Relaxed);
             st.render_cpu = render_cpu;
@@ -1036,7 +983,7 @@ mod tests {
         assert_eq!(st.forced_transition, Some(TransitionKind::EchoOut));
         assert!(st.current.is_some() && st.error.is_none(), "{st:?}");
         let v = st.viz.unwrap();
-        assert_eq!((v.wave.len(), v.spectrum.len()), (256, 32));
+        assert!(v.decks[0].is_some(), "{v:?}");
         // キューの譜面は 1 回だけ使われ、あとは供給関数の曲。全部保存されている
         let saved: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
@@ -1046,6 +993,31 @@ mod tests {
         assert_eq!(count("_Neon_Highway.yaml"), 1, "{saved:?}");
         assert!(count("_Sunset_Drive.yaml") >= 2, "{saved:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn heard_picks_deck_state_at_output_position() {
+        let w = Arc::new(crate::dj::Waveform::default());
+        let d = |frame, jumpy| {
+            Some(DeckView {
+                wave: w.clone(),
+                frame,
+                speed: 0.5,
+                jumpy,
+                cues: vec![],
+            })
+        };
+        let mut h = VecDeque::from([
+            (0, [d(100.0, false), None]),
+            (1024, [d(612.0, false), d(5.0, true)]),
+            (2048, [d(1124.0, false), None]),
+        ]);
+        let v = heard(&mut h, 1500.0).unwrap();
+        // 1024 フレーム目の記録から 476 フレーム進める (位置が飛ぶデッキは進めない)
+        assert_eq!(v[0].as_ref().unwrap().frame, 612.0 + 476.0 * 0.5);
+        assert_eq!(v[1].as_ref().unwrap().frame, 5.0);
+        assert_eq!(h.len(), 2);
+        assert!(heard(&mut h, 10.0).is_none());
     }
 
     #[test]
@@ -1077,24 +1049,5 @@ mod tests {
         );
         let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
         assert!((0.97..=1.0).contains(&peak), "{peak}");
-    }
-
-    #[test]
-    fn fft_finds_sine() {
-        let mut m = Meter::new();
-        for i in 0..1024 {
-            let x = 0.5 * (std::f32::consts::TAU * 1000.0 * i as f32 / 48_000.0).sin();
-            m.feed(x, x);
-        }
-        let v = m.viz(48_000);
-        let (band, db) = v
-            .spectrum
-            .iter()
-            .enumerate()
-            .fold((0, -999f32), |b, (i, &d)| if d > b.1 { (i, d) } else { b });
-        // 1 kHz は 40 Hz × 500^(i/32) の帯域 16 付近、振幅 0.5 ≒ -6 dBFS
-        assert!((15..=17).contains(&band), "{band}");
-        assert!((-9.0..=-4.0).contains(&db), "{db}");
-        assert_eq!(v.wave.len(), 256);
     }
 }

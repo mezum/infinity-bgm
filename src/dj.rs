@@ -41,18 +41,26 @@ pub struct Song {
     pub meta: RenderMeta,
     /// インターリーブのステレオ PCM
     pub pcm: Vec<f32>,
+    /// 波形表示用のデータ (GUI と共有する)
+    pub wave: Arc<Waveform>,
 }
 
 impl Song {
+    pub fn new(title: String, genre: Genre, meta: RenderMeta, pcm: Vec<f32>) -> Song {
+        let wave = Arc::new(Waveform::new(&pcm, &meta));
+        Song {
+            title,
+            genre,
+            meta,
+            pcm,
+            wave,
+        }
+    }
+
     /// 譜面を一括レンダリングする
     pub fn render(score: &Score) -> Result<Song, String> {
         let r = render(score)?;
-        Ok(Song {
-            title: score.title.clone(),
-            genre: score.genre,
-            meta: r.meta,
-            pcm: r.pcm,
-        })
+        Ok(Song::new(score.title.clone(), score.genre, r.meta, r.pcm))
     }
 
     pub fn bars(&self) -> usize {
@@ -154,6 +162,64 @@ impl Song {
         let iv = k.scale.intervals();
         let minor = iv.contains(&3) && !iv.contains(&4);
         (k.root.midi + if minor { 3 } else { 0 }).rem_euclid(12)
+    }
+}
+
+/// 波形のピーク 1 点あたりのフレーム数 (約 10.7 ms)
+pub const WAVE_STEP: usize = 512;
+
+/// 曲全体の波形 (CDJ 風の表示用)。2 分半の曲で約 110 KB
+#[derive(Debug, Default)]
+pub struct Waveform {
+    /// [`WAVE_STEP`] フレームごとの [全体のピーク, 低域 (約 150 Hz 以下) のピーク]。曲の最大ピークを 1 とする
+    pub peaks: Vec<[f32; 2]>,
+    pub total_frames: u64,
+    /// 拍・小節頭・セクション頭のフレーム位置
+    pub beats: Vec<u64>,
+    pub bars: Vec<u64>,
+    pub sections: Vec<u64>,
+}
+
+impl Waveform {
+    pub fn new(pcm: &[f32], meta: &RenderMeta) -> Waveform {
+        // 低域は 1 次ローパス 2 段 (150 Hz)
+        let k = 1.0 - (-std::f32::consts::TAU * 150.0 / SR as f32).exp();
+        let (mut y1, mut y2) = (0f32, 0f32);
+        let mut peaks: Vec<[f32; 2]> = pcm
+            .chunks(WAVE_STEP * 2)
+            .map(|c| {
+                c.as_chunks::<2>().0.iter().fold([0f32; 2], |p, f| {
+                    let x = (f[0] + f[1]) * 0.5;
+                    y1 += (x - y1) * k;
+                    y2 += (y1 - y2) * k;
+                    [p[0].max(f[0].abs()).max(f[1].abs()), p[1].max(y2.abs())]
+                })
+            })
+            .collect();
+        let max = peaks.iter().fold(1e-6f32, |m, p| m.max(p[0]));
+        for p in &mut peaks {
+            *p = p.map(|v| (v / max).min(1.0));
+        }
+        Waveform {
+            peaks,
+            total_frames: meta.total_frames,
+            beats: meta.beats.clone(),
+            bars: meta.bars.clone(),
+            sections: meta.sections.iter().map(|s| s.start).collect(),
+        }
+    }
+
+    /// フレーム範囲 [f0, f1) のピーク (曲の外は 0)
+    pub fn peak(&self, f0: f64, f1: f64) -> [f32; 2] {
+        let n = self.peaks.len() as f64;
+        let s = WAVE_STEP as f64;
+        let (i0, i1) = ((f0 / s).floor().max(0.0), (f1 / s).ceil().min(n));
+        if i1 <= i0 {
+            return [0.0; 2];
+        }
+        self.peaks[i0 as usize..i1 as usize]
+            .iter()
+            .fold([0f32; 2], |m, p| [m[0].max(p[0]), m[1].max(p[1])])
     }
 }
 
@@ -281,6 +347,21 @@ pub struct TransitionRecord {
     pub end: u64,
     /// テンポ (A の開始時, B の本来)
     pub bpm: (f64, f64),
+}
+
+/// 波形表示用のデッキの状態 ([`Dj::view`])
+#[derive(Debug, Clone)]
+pub struct DeckView {
+    pub wave: Arc<Waveform>,
+    /// 現在位置 (曲のフレーム、小数可)。次の曲がまだ鳴っていない間は、予定どおりに進んだ場合の仮想位置
+    /// (トランジションで B が入る瞬間にミックスイン点になる。曲頭より前は負)
+    pub frame: f64,
+    /// 見かけの再生速度 (曲のフレーム / 出力フレーム)。テンポ合わせの可変速は含み、スクラッチの前後の動きは含まない
+    pub speed: f64,
+    /// 位置が飛ぶ・逆行する (スクラッチ / ロール中)。表示側で位置を補間しない
+    pub jumpy: bool,
+    /// CUE マーカー (曲のフレーム, ラベル)
+    pub cues: Vec<(f64, &'static str)>,
 }
 
 // ---------------------------------------------------------------------------
@@ -432,21 +513,12 @@ impl Transition {
         pos: f64,
         dj: &Dj,
     ) -> Transition {
-        let a0 = a.bar_beat(bar);
-        let bl = match a.bar_beat(bar + 1) - a0 {
-            d if bar < a.bars() && d > 0.0 => d,
-            _ => 4.0,
-        };
+        let (a0, bl, mut enter, mut end) = span(kind, &a, bar, len);
+        if kind == TransitionKind::Roll {
+            // B が届くまでは決まらない ([`attach`](Self::attach) で決める)
+            (enter, end) = (NEVER, NEVER);
+        }
         let t0 = a.meta.bpm_at(a.meta.bars[bar.min(a.bars())]);
-        let (enter, end) = match kind {
-            TransitionKind::Cut => (0.0, 2.0 * FADE),
-            TransitionKind::LongMix | TransitionKind::FilterSweep => {
-                (0.0, a.bar_beat(bar + len) - a0)
-            }
-            TransitionKind::EchoOut | TransitionKind::ReverbOut => (bl, 3.0 * bl),
-            TransitionKind::Scratch => (bl, bl + 2.0 * FADE),
-            TransitionKind::Roll => (NEVER, NEVER),
-        };
         let ctx = Ctx {
             sr: SR as f32,
             spb: (60.0 / t0 * SR) as f32,
@@ -744,6 +816,43 @@ impl Transition {
     }
 }
 
+/// トランジションの拍の配置: (開始小節頭の A の拍位置 a0, 1 小節の拍数, B が入る x, 終わる x)。
+/// x は開始からの A の拍数。Roll は B が開始時に届いている場合の値
+fn span(kind: TransitionKind, a: &Song, bar: usize, len: usize) -> (f64, f64, f64, f64) {
+    let a0 = a.bar_beat(bar);
+    let bl = match a.bar_beat(bar + 1) - a0 {
+        d if bar < a.bars() && d > 0.0 => d,
+        _ => 4.0,
+    };
+    let (enter, end) = match kind {
+        TransitionKind::Cut => (0.0, 2.0 * FADE),
+        TransitionKind::LongMix | TransitionKind::FilterSweep => (0.0, a.bar_beat(bar + len) - a0),
+        TransitionKind::EchoOut | TransitionKind::ReverbOut => (bl, 3.0 * bl),
+        TransitionKind::Scratch => (bl, bl + 2.0 * FADE),
+        TransitionKind::Roll => (3.0 * bl, 3.0 * bl + 2.0 * FADE),
+    };
+    (a0, bl, enter, end)
+}
+
+/// A の CUE マーカー (曲のフレーム): OUT = トランジション開始、END = A が抜ける位置
+/// (重なる種類は終了、エコー / リバーブは B が入る位置。位置が飛ぶスクラッチ / ロールとカットは無し)
+fn out_cues(
+    kind: TransitionKind,
+    a: &Song,
+    a0: f64,
+    enter: f64,
+    end: f64,
+) -> Vec<(f64, &'static str)> {
+    let mut v = vec![(a.frame_at_beat(a0), "OUT")];
+    let to = match kind {
+        _ if kind.overlaps() => end,
+        TransitionKind::EchoOut | TransitionKind::ReverbOut => enter,
+        _ => return v,
+    };
+    v.push((a.frame_at_beat(a0 + to), "END"));
+    v
+}
+
 /// スクラッチの動き (4/4 の 1 小節を u = 0〜4 拍で表す)。戻り値は掴んだ位置からのずれ (拍)
 fn scratch(u: f64) -> f64 {
     use std::f64::consts::TAU;
@@ -917,6 +1026,57 @@ impl Dj {
             progress: 0.0,
             starts_in: ((p.at - self.pos) / SR).max(0.0),
         })
+    }
+
+    /// 波形表示用のデッキ A (再生中) / B (次の曲) の状態。
+    /// B の位置は「予定どおりに進めば B が入る瞬間にミックスイン点に来る」実時間の位置関係で返す
+    pub fn view(&self) -> [Option<DeckView>; 2] {
+        let deck_b = |b: &Arc<Song>, b0: f64, beat: f64, tempo: f64, m: f64| {
+            let frame = b.frame_at_beat(beat);
+            DeckView {
+                wave: b.wave.clone(),
+                frame,
+                speed: m * tempo / b.meta.bpm_at(frame.max(0.0) as u64),
+                jumpy: false,
+                cues: vec![(b.frame_at_beat(b0), "IN")],
+            }
+        };
+        if let Some(t) = &self.tr {
+            let tempo = t.tempo();
+            let a = DeckView {
+                wave: t.a.wave.clone(),
+                frame: t.fa,
+                speed: tempo / t.a.meta.bpm_at(t.fa.max(0.0) as u64),
+                jumpy: matches!(t.kind, TransitionKind::Scratch | TransitionKind::Roll),
+                cues: out_cues(t.kind, &t.a, t.a0, t.enter, t.end),
+            };
+            let b =
+                t.b.as_ref()
+                    .map(|b| deck_b(b, t.b0, t.b0 + t.m * (t.x - t.enter), tempo, t.m));
+            return [Some(a), b];
+        }
+        let Some(a) = &self.cur else {
+            return [None, None];
+        };
+        let mut da = DeckView {
+            wave: a.wave.clone(),
+            frame: self.pos,
+            speed: 1.0,
+            jumpy: false,
+            cues: vec![],
+        };
+        let db = match (&self.next, self.plan) {
+            (Some(b), Some(p)) => {
+                let (a0, _, enter, end) = span(p.kind, a, p.bar, p.len);
+                da.cues = out_cues(p.kind, a, a0, enter, end);
+                let b0 = b.bar_beat(b.mix_in_bar());
+                let x = a.beat_at_frame(self.pos) - a0;
+                let tempo = a.meta.bpm_at(self.pos as u64);
+                Some(deck_b(b, b0, b0 + p.m * (x - enter), tempo, p.m))
+            }
+            _ => None,
+        };
+        [Some(da), db]
     }
 
     /// 完了したトランジションの数
@@ -1324,11 +1484,10 @@ mod tests {
     fn dummy(bpm: f64, bars: usize) -> Arc<Song> {
         let spb = (60.0 * SR / bpm).round() as u64;
         let total = spb * 4 * bars as u64;
-        Arc::new(Song {
-            title: format!("{bpm}"),
-            genre: Genre::House,
-            pcm: vec![],
-            meta: RenderMeta {
+        Arc::new(Song::new(
+            format!("{bpm}"),
+            Genre::House,
+            RenderMeta {
                 sample_rate: SAMPLE_RATE,
                 total_frames: total,
                 bars: (0..=bars as u64).map(|i| i * spb * 4).collect(),
@@ -1348,7 +1507,8 @@ mod tests {
                     scale: crate::score::Scale::Minor,
                 }],
             },
-        })
+            vec![],
+        ))
     }
 
     fn planned(a: f64, b: f64, forced: Option<TransitionKind>, seed: u64) -> Plan {
@@ -1505,6 +1665,111 @@ mod tests {
         }
         eprintln!("{} 回、{} 種類: {seen:?}", dj.completed(), seen.len());
         assert!(seen.len() >= 6);
+    }
+
+    #[test]
+    fn waveform_peaks_and_low_band() {
+        // 0.5 秒の 50 Hz (振幅 0.5) → 0.5 秒の 5 kHz (振幅 0.25)
+        let n: usize = 48_000;
+        let pcm: Vec<f32> = (0..n)
+            .flat_map(|i| {
+                let t = i as f32 / SR as f32;
+                let x = if i < n / 2 {
+                    0.5 * (std::f32::consts::TAU * 50.0 * t).sin()
+                } else {
+                    0.25 * (std::f32::consts::TAU * 5000.0 * t).sin()
+                };
+                [x, x]
+            })
+            .collect();
+        let w = Waveform::new(&pcm, &dummy(120.0, 8).meta);
+        assert_eq!(w.peaks.len(), n.div_ceil(WAVE_STEP));
+        let lo = w.peak(4000.0, 20_000.0);
+        let hi = w.peak(30_000.0, 46_000.0);
+        assert!(lo[0] > 0.99 && lo[1] > 0.8, "{lo:?}");
+        assert!((hi[0] - 0.5).abs() < 0.01 && hi[1] < 0.02, "{hi:?}");
+        assert_eq!(w.peak(-5000.0, -1.0), [0.0; 2]);
+        assert_eq!(w.peak(1e7, 2e7), [0.0; 2]);
+    }
+
+    /// 波形表示のデッキ A / B が実時間で揃う: トランジション開始前は A の OUT (エコー系は END) と
+    /// B の IN が同じ時間後に再生ヘッドへ来る、トランジション中は両デッキの拍が同じ時刻に来る、
+    /// 完了後は B がそのまま A になる
+    #[test]
+    fn deck_views_line_up_in_real_time() {
+        use TransitionKind as K;
+        for (ta, tb, kind) in [
+            (128.0, 132.0, K::LongMix),
+            (140.0, 72.0, K::LongMix),
+            (128.0, 132.0, K::FilterSweep),
+            (128.0, 132.0, K::Cut),
+            (128.0, 132.0, K::EchoOut),
+        ] {
+            let (a, b) = (dummy(ta, 64), dummy(tb, 64));
+            let mut dj = Dj::new(1);
+            dj.set_transition(Some(kind));
+            dj.push(a.clone());
+            dj.seek(a.meta.bars[44] as f64);
+            dj.push(b.clone());
+            let mut buf = vec![0f32; 2 * 1024];
+            dj.process(&mut buf);
+            // 秒に直した「再生ヘッドに来るまでの時間」
+            let secs = |d: &DeckView, f: f64| (f - d.frame) / d.speed / SR;
+            let (mut before, mut during, mut last_b) = (0, 0, None::<DeckView>);
+            while dj.completed() == 0 {
+                let [Some(va), vb] = dj.view() else { panic!() };
+                let vb = vb.expect("B の予定");
+                let info = dj.transition_info().unwrap();
+                assert_eq!(info.kind, kind);
+                let lines_up = if matches!(kind, K::EchoOut) { 1 } else { 0 };
+                if !info.active {
+                    let t_out = secs(&va, va.cues[lines_up].0);
+                    let t_in = secs(&vb, vb.cues[0].0);
+                    assert!((t_out - t_in).abs() < 1e-3, "{kind} {t_out} {t_in}");
+                    if lines_up == 0 {
+                        assert!((t_out - info.starts_in).abs() < 0.03, "{t_out} {info:?}");
+                    }
+                    before += 1;
+                } else if vb.frame > 0.0 {
+                    // B の再生ヘッド前後 4 拍の各拍に、同じ時刻の A の拍がある (倍テンポなら 1 つおき)
+                    for &fb in vb
+                        .wave
+                        .beats
+                        .iter()
+                        .filter(|&&f| (f as f64 - vb.frame).abs() < 4.0 * 60.0 * SR / tb)
+                    {
+                        let t = secs(&vb, fb as f64);
+                        if va.frame + t * va.speed * SR > *va.wave.beats.last().unwrap() as f64 {
+                            continue; // A の曲の終わりより先
+                        }
+                        let near = va
+                            .wave
+                            .beats
+                            .iter()
+                            .map(|&f| (secs(&va, f as f64) - t).abs())
+                            .fold(f64::INFINITY, f64::min);
+                        assert!(near < 0.002, "{kind}: {near} 秒ずれ");
+                    }
+                    during += 1;
+                }
+                last_b = Some(vb);
+                dj.process(&mut buf);
+            }
+            assert!(
+                before > 100 && (during > 100 || !kind.overlaps()),
+                "{kind} {before} {during}"
+            );
+            // 完了後: B が A に繰り上がり、位置は続いている
+            let [Some(va), _] = dj.view() else { panic!() };
+            let lb = last_b.unwrap();
+            assert!(Arc::ptr_eq(&va.wave, &b.wave));
+            let expect = lb.frame + 1024.0 * lb.speed;
+            assert!(
+                (va.frame - expect).abs() < 1024.0 * 0.1,
+                "{kind} {} {expect}",
+                va.frame
+            );
+        }
     }
 
     #[test]

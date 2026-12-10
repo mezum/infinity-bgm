@@ -1,31 +1,42 @@
 //! GUI (AntiWebUI)。配信の横に置いておく小さな操作・表示ウィンドウ。
 //!
 //! - エンジンとは [`Command`] の送信と [`Engine::status`] (約 20 Hz で更新) の読み出しだけでやり取りする
-//! - 状態の取り込みは UI スレッドのタイマー 1 本 ([`poll`])。可視化 ON で 15 Hz、OFF で 4 Hz。
+//! - 状態の取り込みは UI スレッドのタイマー 1 本 ([`poll`])。可視化 ON で [`VIZ_PERIOD`]、OFF で 4 Hz。
 //!   テキストは 4 Hz に間引き、値が変わった signal だけ set する (AntiWebUI は変化があったときだけ描く)
-//! - 再生位置・進捗のバーは `progress_bar` (200 ms のアニメ付き) を使わず素の div
+//! - 可視化は L/R メーターと、CDJ 風の 2 デッキの拡大波形 + 全体波形 (SVG の path で可視範囲だけ描く)。
+//!   エンジンの位置は約 20 Hz なので、描くたびに「位置 + 経過時間 × 速度」で補間する
+//! - 進捗のバーは `progress_bar` (200 ms のアニメ付き) を使わず素の div
 //! - 窓が隠れている間 (macOS の occlusionState) は AntiWebUI 側が描画しない
 #![allow(unknown_lints, float_literal_f32_fallback)]
 
-use crate::dj::{TransitionInfo, TransitionKind};
+use crate::dj::{DeckView, TransitionInfo, TransitionKind, Waveform};
 use crate::engine::{self, Command, Config, Engine, NULL_DEVICE, Status, Supplier, TrackStatus};
+use crate::render::SAMPLE_RATE;
 use crate::score::Genre;
+use anti_webui::prelude::svg::Transform;
 use anti_webui::prelude::svg::kurbo::BezPath;
 use anti_webui::prelude::*;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// 可視化 ON のときの取り込み周期 (15 Hz)
-const VIZ_PERIOD: Duration = Duration::from_millis(66);
+/// 可視化 ON のときの取り込み・描画の周期 (30 Hz)
+const VIZ_PERIOD: Duration = Duration::from_millis(33);
 /// 可視化 OFF のときの取り込み周期 (4 Hz)。テキストは常にこの頻度
 const TEXT_PERIOD: Duration = Duration::from_millis(250);
 /// 可視化 ON のとき、テキストを更新するのは何回に 1 回か
-const TEXT_EVERY: u32 = 4;
-const BANDS: usize = 32;
-const WAVE_W: f32 = 440.0;
-const WAVE_H: f32 = 64.0;
-const METER_H: f32 = 96.0;
+const TEXT_EVERY: u32 = 8;
+/// 拡大波形の幅・高さと、全体波形の高さ (px)
+const WAVE_W: f64 = 790.0;
+const WAVE_H: f64 = 60.0;
+const OVER_H: f64 = 14.0;
+/// 拡大波形の幅に入る実時間 (秒)。128 BPM で約 7.5 小節
+const WINDOW_SECS: f64 = 14.0;
+/// 拡大波形の 1 列の幅 (px)
+const COL: f64 = 2.0;
+const METER_H: f32 = (2.0 * (WAVE_H + 4.0 + OVER_H) + 8.0) as f32;
+const SR: f64 = SAMPLE_RATE as f64;
 
 /// GUI に出すジャンルの順番と表示名
 pub const GENRES: [(Genre, &str); 5] = [
@@ -94,8 +105,6 @@ struct TrackView {
     place: String,
     /// 経過 / 全長
     time: String,
-    /// 再生位置 (0〜1、1/1000 に丸める)
-    pos: f32,
 }
 
 impl TrackView {
@@ -112,7 +121,6 @@ impl TrackView {
             meta: format!("{:.0} BPM · {}", t.bpm, t.key),
             place: format!("{} · {} 小節目", t.section.as_deref().unwrap_or("-"), t.bar),
             time: format!("{} / {}", mmss(t.position), mmss(t.length)),
-            pos: quant(t.position / t.length.max(1e-9), 1000.0),
         }
     }
 }
@@ -167,9 +175,96 @@ fn meter_unit(x: f32) -> f32 {
     quant(((20.0 * (x + 1e-9).log10() + 60.0) / 60.0) as f64, 200.0)
 }
 
-/// スペクトラムの dBFS → 高さ (-70〜-10 dBFS を 0〜1)
-fn spectrum_unit(db: f32) -> f32 {
-    quant(((db + 70.0) / 60.0) as f64, 100.0)
+// ---------------------------------------------------------------------------
+// 波形の図形 (純粋関数)
+// ---------------------------------------------------------------------------
+
+/// 拡大波形での曲のフレーム位置 → 横位置 (px)。デッキの現在位置が中央、幅が [`WINDOW_SECS`] 秒の実時間
+fn deck_x(d: &DeckView, frame: f64) -> f64 {
+    WAVE_W / 2.0 + (frame - d.frame) / (d.speed.max(1e-3) * SR) / WINDOW_SECS * WAVE_W
+}
+
+/// [`deck_x`] の逆
+fn deck_frame(d: &DeckView, x: f64) -> f64 {
+    d.frame + (x - WAVE_W / 2.0) / WAVE_W * WINDOW_SECS * d.speed.max(1e-3) * SR
+}
+
+/// 上下対称の塗りの波形。`amp(i)` が列 i (0..n) の振幅 (0〜1)
+fn envelope(n: usize, col: f64, h: f64, amp: impl Fn(usize) -> f32) -> BezPath {
+    let mut p = BezPath::new();
+    let a: Vec<f64> = (0..n).map(|i| amp(i) as f64 * 0.92 * h / 2.0).collect();
+    p.move_to((0.0, h / 2.0));
+    for (i, v) in a.iter().enumerate() {
+        p.line_to((i as f64 * col, h / 2.0 - v));
+        p.line_to(((i + 1) as f64 * col, h / 2.0 - v));
+    }
+    for (i, v) in a.iter().enumerate().rev() {
+        p.line_to(((i + 1) as f64 * col, h / 2.0 + v));
+        p.line_to((i as f64 * col, h / 2.0 + v));
+    }
+    p.close_path();
+    p
+}
+
+/// 拡大波形 (band 0 = 全体, 1 = 低域)
+fn deck_envelope(d: &DeckView, band: usize) -> BezPath {
+    let n = (WAVE_W / COL) as usize;
+    envelope(n, COL, WAVE_H, |i| {
+        let x = i as f64 * COL;
+        let (f0, f1) = (deck_frame(d, x), deck_frame(d, x + COL));
+        d.wave.peak(f0.min(f1), f0.max(f1))[band]
+    })
+}
+
+/// 拡大波形の可視範囲にある縦線 (拍・小節・セクション)
+fn deck_lines(d: &DeckView, frames: &[u64]) -> BezPath {
+    let (a, b) = (deck_frame(d, 0.0), deck_frame(d, WAVE_W));
+    let (lo, hi) = (a.min(b), a.max(b));
+    let i0 = frames.partition_point(|&f| (f as f64) < lo);
+    let mut p = BezPath::new();
+    for &f in frames[i0..].iter().take_while(|&&f| f as f64 <= hi) {
+        let x = deck_x(d, f as f64).round() + 0.5;
+        p.move_to((x, 0.0));
+        p.line_to((x, WAVE_H));
+    }
+    p
+}
+
+/// 全体波形の横位置
+fn over_x(w: &Waveform, frame: f64) -> f64 {
+    (frame / w.total_frames.max(1) as f64).clamp(0.0, 1.0) * WAVE_W
+}
+
+/// 全体波形 (1 px 1 列)
+fn over_envelope(w: &Waveform) -> BezPath {
+    let per = w.total_frames as f64 / WAVE_W;
+    envelope(WAVE_W as usize, 1.0, OVER_H, |i| {
+        w.peak(i as f64 * per, (i + 1) as f64 * per)[0]
+    })
+}
+
+/// 全体波形のセクション区切りと CUE 位置
+fn over_lines(w: &Waveform, frames: impl IntoIterator<Item = f64>) -> BezPath {
+    let mut p = BezPath::new();
+    for f in frames {
+        let x = over_x(w, f).round() + 0.5;
+        p.move_to((x, 0.0));
+        p.line_to((x, OVER_H));
+    }
+    p
+}
+
+/// エンジンの位置を時刻 `now` まで進める (一時停止中、スクラッチ / ロール中は進めない。最大 0.25 秒)
+fn extrapolate(v: &engine::Viz, now: Instant, paused: bool) -> [Option<DeckView>; 2] {
+    let dt = now.saturating_duration_since(v.at).as_secs_f64().min(0.25);
+    v.decks.clone().map(|d| {
+        d.map(|mut d| {
+            if !paused && !d.jumpy {
+                d.frame += dt * SR * d.speed;
+            }
+            d
+        })
+    })
 }
 
 /// 出力デバイスの選択肢。list_devices の "* 名前" (既定) / "  名前" から作る
@@ -204,7 +299,6 @@ struct TrackSignals {
     meta: Signal<String>,
     place: Signal<String>,
     time: Signal<String>,
-    pos: Signal<f32>,
 }
 
 impl TrackSignals {
@@ -216,7 +310,6 @@ impl TrackSignals {
             meta: signal(v.meta),
             place: signal(v.place),
             time: signal(v.time),
-            pos: signal(v.pos),
         }
     }
 
@@ -226,7 +319,6 @@ impl TrackSignals {
         set_if(self.meta, v.meta);
         set_if(self.place, v.place);
         set_if(self.time, v.time);
-        set_if(self.pos, v.pos);
     }
 }
 
@@ -244,8 +336,10 @@ struct Sigs {
     viz: Signal<bool>,
     /// peak L, peak R, rms L, rms R (0〜1)
     level: Signal<[f32; 4]>,
-    spectrum: Signal<[f32; BANDS]>,
-    wave: Signal<Vec<f32>>,
+    /// デッキ A / B (補間した位置。描くたびに更新)
+    decks: Signal<[Option<DeckView>; 2]>,
+    /// デッキ A / B の曲の波形 (曲が変わったときだけ更新。全体波形用)
+    waves: Signal<[Option<Arc<Waveform>>; 2]>,
 }
 
 impl Sigs {
@@ -261,8 +355,8 @@ impl Sigs {
             error: signal(None),
             viz: signal(viz),
             level: signal([0.0; 4]),
-            spectrum: signal([0.0; BANDS]),
-            wave: signal(vec![0.0; 256]),
+            decks: signal([None, None]),
+            waves: signal([None, None]),
         }
     }
 
@@ -283,37 +377,31 @@ impl Sigs {
         );
     }
 
-    fn update_viz(&self, s: &Status) {
+    fn update_viz(&self, st: &Status) {
         set_if(
             self.level,
             [
-                meter_unit(s.peak[0]),
-                meter_unit(s.peak[1]),
-                meter_unit(s.rms[0]),
-                meter_unit(s.rms[1]),
+                meter_unit(st.peak[0]),
+                meter_unit(st.peak[1]),
+                meter_unit(st.rms[0]),
+                meter_unit(st.rms[1]),
             ],
         );
-        if let Some(v) = &s.viz {
-            let mut spec = [0.0; BANDS];
-            for (o, db) in spec.iter_mut().zip(&v.spectrum) {
-                *o = spectrum_unit(*db);
-            }
-            set_if(self.spectrum, spec);
-            // 波形は音量適用後なので、小音量でも形が見えるよう最大 100 倍まで自動で拡大する
-            let max = v.wave.iter().fold(0f32, |m, x| m.max(x.abs()));
-            let gain = if max > 1e-4 {
-                (0.9 / max).min(100.0)
-            } else {
-                1.0
-            };
-            set_if(
-                self.wave,
-                v.wave
-                    .iter()
-                    .map(|x| quant((x * gain) as f64 * 0.5 + 0.5, 128.0))
-                    .collect(),
-            );
+        let decks = st
+            .viz
+            .as_ref()
+            .map_or([None, None], |v| extrapolate(v, Instant::now(), st.paused));
+        let waves = decks.each_ref().map(|d| d.as_ref().map(|d| d.wave.clone()));
+        let same = self.waves.with_untracked(|o| {
+            o.iter().zip(&waves).all(|(a, b)| match (a, b) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (a, b) => a.is_none() && b.is_none(),
+            })
+        });
+        if !same {
+            self.waves.set(waves);
         }
+        self.decks.set(decks);
     }
 }
 
@@ -411,61 +499,159 @@ fn meter(level: Signal<[f32; 4]>, ch: usize) -> Div {
         )
 }
 
-fn viz_panel(s: Sigs) -> Div {
-    let spectrum = div()
-        .flex()
-        .flex_row()
-        .items_end()
-        .gap(2.0)
-        .h(METER_H)
-        .children((0..BANDS).map(move |i| {
-            div()
-                .w(9.0)
-                .bg(rgb(0x388bfd))
-                .dyn_style(move |st| st.h(pct(s.spectrum.with(|v| v[i]) * 100.0)))
-        }));
-    let wave = svg()
-        .w(WAVE_W)
-        .h(WAVE_H)
-        .view_box(0.0, 0.0, WAVE_W, WAVE_H)
-        .bg(rgb(0x0d1117))
+const WAVE_BG: Color = rgb(0x0d1117);
+/// デッキ A の CUE (OUT / END) とデッキ B の CUE (IN) の色
+const CUE_COLOR: [Color; 2] = [rgb(0xf85149), rgb(0x3fb950)];
+
+/// デッキ i の状態から作る path (デッキが無ければ空)
+fn deck_path(s: Sigs, i: usize, f: fn(&DeckView) -> BezPath) -> svg::Shape {
+    svg::path(move || s.decks.with(|d| d[i].as_ref().map_or_else(BezPath::new, f)))
+}
+
+/// 1 デッキ分: 拡大波形 (再生ヘッドは中央の固定線、波形が右から左へ流れる) と全体波形
+fn deck_panel(s: Sigs, i: usize) -> Div {
+    let color = CUE_COLOR[i];
+    // CUE マーカー: 縦線 + ラベル。位置は transform だけで動かす
+    let cue = move |k: usize, label: &'static str| {
+        svg::group()
+            .dyn_transform(move || {
+                let x = s.decks.with(|d| {
+                    d[i].as_ref()
+                        .and_then(|d| d.cues.get(k).map(|c| deck_x(d, c.0)))
+                        .filter(|x| (-40.0..WAVE_W + 2.0).contains(x))
+                        .unwrap_or(-100.0)
+                });
+                Transform::translation(x.round(), 0.0)
+            })
+            .child(
+                svg::line(0.0, 0.0, 0.0, WAVE_H)
+                    .stroke(color)
+                    .stroke_width(2.0),
+            )
+            .child(svg::rect(1.0, 0.0, 26.0, 12.0).fill(color))
+            .child(
+                svg::text(label)
+                    .at(3.0, 10.0)
+                    .text_size(9.0)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .fill(WAVE_BG),
+            )
+    };
+    let cues: Vec<_> = if i == 0 {
+        vec![cue(0, "OUT"), cue(1, "END")]
+    } else {
+        vec![cue(0, "IN")]
+    };
+    let zoom = svg()
+        .w(WAVE_W as f32)
+        .h(WAVE_H as f32)
+        .view_box(0.0, 0.0, WAVE_W as f32, WAVE_H as f32)
+        .bg(WAVE_BG)
+        .child(deck_path(s, i, |d| deck_envelope(d, 0)).fill(rgb(0x2f81f7)))
+        .child(deck_path(s, i, |d| deck_envelope(d, 1)).fill(rgb(0xf0883e)))
+        .child(
+            deck_path(s, i, |d| deck_lines(d, &d.wave.beats))
+                .stroke(rgba(0xffffff30))
+                .stroke_width(1.0),
+        )
+        .child(
+            deck_path(s, i, |d| deck_lines(d, &d.wave.bars))
+                .stroke(rgba(0xffffffa0))
+                .stroke_width(1.0),
+        )
+        .child(
+            deck_path(s, i, |d| deck_lines(d, &d.wave.sections))
+                .stroke(rgb(0xd29922))
+                .stroke_width(2.0),
+        )
+        .children(cues)
+        .child(
+            svg::line(WAVE_W / 2.0, 0.0, WAVE_W / 2.0, WAVE_H)
+                .stroke(rgb(0xffffff))
+                .stroke_width(2.0),
+        )
+        .child(
+            svg::text(if i == 0 { "A" } else { "B" })
+                .at(4.0, WAVE_H as f32 - 4.0)
+                .text_size(11.0)
+                .font_weight(FontWeight::SEMIBOLD)
+                .fill(rgb(0xe6edf3)),
+        )
+        .child(
+            // 次の曲がまだ無いとき
+            svg::text(move || {
+                if i == 1 && s.waves.with(|w| w[1].is_none()) {
+                    let r = s.render.with(|r| r.0.clone());
+                    format!("次の曲: {}", if r.is_empty() { "待機中".into() } else { r })
+                } else {
+                    String::new()
+                }
+            })
+            .at(WAVE_W as f32 / 2.0 + 12.0, WAVE_H as f32 / 2.0 + 4.0)
+            .text_size(12.0)
+            .fill(rgb(0x8b949e)),
+        );
+    let over = svg()
+        .w(WAVE_W as f32)
+        .h(OVER_H as f32)
+        .view_box(0.0, 0.0, WAVE_W as f32, OVER_H as f32)
+        .bg(WAVE_BG)
         .child(
             svg::path(move || {
-                s.wave.with(|w| {
-                    let mut p = BezPath::new();
-                    let (wf, hf) = (WAVE_W as f64, WAVE_H as f64);
-                    for (i, v) in w.iter().enumerate() {
-                        let pt = (
-                            i as f64 * wf / (w.len().max(2) - 1) as f64,
-                            hf * (1.0 - *v as f64),
-                        );
-                        if i == 0 { p.move_to(pt) } else { p.line_to(pt) }
-                    }
-                    p
+                s.waves
+                    .with(|w| w[i].as_deref().map_or_else(BezPath::new, over_envelope))
+            })
+            .fill(rgb(0x6e7681)),
+        )
+        .child(
+            svg::path(move || {
+                s.waves.with(|w| {
+                    w[i].as_deref().map_or_else(BezPath::new, |w| {
+                        over_lines(w, w.sections.iter().map(|&f| f as f64))
+                    })
                 })
             })
             .stroke(rgb(0xd29922))
-            .stroke_width(1.2)
-            .fill_none(),
+            .stroke_width(1.0),
+        )
+        .child(
+            deck_path(s, i, |d| over_lines(&d.wave, d.cues.iter().map(|c| c.0)))
+                .stroke(color)
+                .stroke_width(2.0),
+        )
+        .child(
+            deck_path(s, i, |d| over_lines(&d.wave, [d.frame]))
+                .stroke(rgb(0xffffff))
+                .stroke_width(2.0),
         );
+    div().flex().flex_col().gap(4.0).child(zoom).child(over)
+}
+
+fn viz_panel(s: Sigs) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(8.0)
+        .gap(6.0)
         .child(
             div()
                 .flex()
                 .flex_row()
                 .gap(4.0)
-                .items_end()
+                .items_start()
                 .child(meter(s.level, 0))
                 .child(meter(s.level, 1))
-                .child(div().w(10.0))
-                .child(spectrum),
+                .child(div().w(6.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(8.0)
+                        .child(deck_panel(s, 0))
+                        .child(deck_panel(s, 1)),
+                ),
         )
-        .child(wave)
         .child(muted(
-            "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 40 Hz〜20 kHz · 波形は自動拡大",
+            "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 線 細 = 拍 / 白 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド",
         ))
 }
 
@@ -478,6 +664,8 @@ pub struct ViewOptions {
     pub viz: bool,
     pub volume: f32,
     pub device: Option<String>,
+    /// 固定するトランジションの種類 (None = 自動)
+    pub transition: Option<TransitionKind>,
     /// 起動時のエラー (エンジンのエラーが無いときに表示する)
     pub startup_error: Option<String>,
 }
@@ -514,23 +702,15 @@ fn view(
                 .child(now_card(s))
                 .child(controls_card(s, &send, opts.volume)),
         )
+        .child(viz_card(s, &send))
         .child(
             div()
                 .flex()
                 .flex_row()
                 .gap(8.0)
                 .items_start()
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(8.0)
-                        .w(330.0)
-                        .flex_none()
-                        .child(next_card(s))
-                        .child(dj_card(s, &send)),
-                )
-                .child(viz_card(s, &send)),
+                .child(next_card(s))
+                .child(dj_card(s, &send, opts.transition)),
         )
         .child(settings_card(s, &send, devices, opts.device))
         .child(footer(s))
@@ -552,7 +732,6 @@ fn now_card(s: Sigs) -> View {
             move || format!("{} · {}", s.cur.meta.get(), s.cur.place.get()),
             13.0,
         ))
-        .child(hbar(move || s.cur.pos.get(), rgb(0x1f6feb), 6.0))
         .child(muted(move || s.cur.time.get()))
         .into_view()
 }
@@ -624,6 +803,7 @@ fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
 
 fn next_card(s: Sigs) -> View {
     section("次の曲")
+        .flex_1()
         .child(
             div()
                 .flex()
@@ -639,9 +819,9 @@ fn next_card(s: Sigs) -> View {
         .into_view()
 }
 
-fn dj_card(s: Sigs, send: &Send) -> View {
+fn dj_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> View {
     let send = send.clone();
-    let transition = signal(None::<TransitionKind>);
+    let transition = signal(transition);
     let mut kinds = vec![(None, "自動".to_string())];
     kinds.extend(TransitionKind::ALL.map(|k| (Some(k), kind_label(k).to_string())));
     let pick = select(
@@ -656,6 +836,7 @@ fn dj_card(s: Sigs, send: &Send) -> View {
     )
     .w(180.0);
     section("DJ (つなぎ)")
+        .flex_1()
         .child(line(move || s.transition.with(|t| t.0.clone()), 13.0))
         .child(hbar(move || s.transition.with(|t| t.1), rgb(0xd29922), 4.0))
         .child(
@@ -691,7 +872,7 @@ fn viz_card(s: Sigs, send: &Send) -> View {
                 .child(line(
                     move || {
                         if s.viz.get() {
-                            "ON (15 Hz)"
+                            "ON (30 Hz) · A = 再生中 / B = 次の曲。B は A の OUT と同時に IN が中央に来る位置で流れる"
                         } else {
                             "OFF (計算も停止)"
                         }
@@ -827,13 +1008,14 @@ fn footer(s: Sigs) -> View {
 // 起動
 // ---------------------------------------------------------------------------
 
-/// `infinity-bgm [gui] [--device 名|null] [--volume 0〜1] [--no-viz] [--quit-after 秒]`
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--no-viz] [--quit-after 秒]`。
+/// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
         seed: engine::time_seed(), // 起動のたびに違う曲順
         ..Config::default()
     };
-    let (mut viz, mut quit_after) = (true, None);
+    let (mut viz, mut quit_after, mut files) = (true, None, vec![]);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
@@ -841,6 +1023,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--device" => cfg.device = Some(val()?),
             "--volume" => cfg.volume = val()?.parse().map_err(|e| format!("--volume: {e}"))?,
             "--no-viz" => viz = false,
+            "--transition" => {
+                let v = val()?;
+                cfg.transition = match v.as_str() {
+                    "auto" => None,
+                    _ => Some(TransitionKind::parse(&v).ok_or(format!("不明な種類 '{v}'"))?),
+                }
+            }
             "--quit-after" => {
                 quit_after = Some(
                     val()?
@@ -848,11 +1037,24 @@ pub fn run(args: &[String]) -> Result<(), String> {
                         .map_err(|e| format!("--quit-after: {e}"))?,
                 )
             }
+            _ if !a.starts_with("--") => files.push(a.clone()),
             _ => return Err(format!("不明な引数 '{a}'")),
         }
     }
+    // 指定の譜面を先に使い、尽きたら作曲する
+    let sup = |seed| -> Supplier {
+        let mut files = files.clone().into_iter();
+        let mut compose = supplier(seed);
+        Box::new(move |o| match files.next() {
+            Some(f) => {
+                let y = std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?;
+                crate::Score::from_yaml(&y).map_err(|e| format!("{f}: {e}"))
+            }
+            None => compose(o),
+        })
+    };
     // 出力デバイスを開けなくても GUI は開く (音を出さずに動かし、画面でデバイスを選び直せる)
-    let (engine, startup_error) = match Engine::start(cfg.clone(), supplier(cfg.seed)) {
+    let (engine, startup_error) = match Engine::start(cfg.clone(), sup(cfg.seed)) {
         Ok(e) => (e, None),
         Err(e) => {
             let null = Config {
@@ -860,7 +1062,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 ..cfg.clone()
             };
             let msg = format!("{e}。音を出さずに動かしています (出力を選び直してください)");
-            (Engine::start(null, supplier(cfg.seed))?, Some(msg))
+            (Engine::start(null, sup(cfg.seed))?, Some(msg))
         }
     };
     let tx = engine.sender();
@@ -870,11 +1072,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
         viz,
         volume: cfg.volume,
         device: cfg.device.clone(),
+        transition: cfg.transition,
         startup_error,
     };
     let result = App::new()
         .title("infinity-bgm")
-        .size(880, 600)
+        .size(880, 720)
         .run(move || {
             set_theme(Theme::dark());
             if let Some(secs) = quit_after {
@@ -938,12 +1141,13 @@ mod tests {
                     viz,
                     volume: 0.5,
                     device: None,
+                    transition: None,
                     startup_error: None,
                 },
             )
         });
         ui.handle_event(WindowEvent::Resized {
-            size: SizeI::new(880, 600),
+            size: SizeI::new(880, 720),
             scale: Scale::ONE,
         });
         ui.handle_event(WindowEvent::Focused(true));
@@ -1060,6 +1264,43 @@ mod tests {
         // 毎回違う曲になる
         let all = SupplyOptions::default();
         assert_ne!(sup(&all).unwrap().to_yaml(), sup(&all).unwrap().to_yaml());
+    }
+
+    #[test]
+    fn deck_geometry() {
+        let mut d = DeckView {
+            wave: Arc::new(Waveform {
+                peaks: vec![[0.5, 0.25]; 1000],
+                total_frames: 512_000,
+                beats: (0..100).map(|i| i * 24_000).collect(),
+                ..Waveform::default()
+            }),
+            frame: 240_000.0,
+            speed: 1.0,
+            jumpy: false,
+            cues: vec![],
+        };
+        // 現在位置が中央、幅が WINDOW_SECS 秒。速度が上がると同じ時間に多くのフレームが入る
+        assert_eq!(deck_x(&d, d.frame), WAVE_W / 2.0);
+        assert!((deck_x(&d, d.frame + WINDOW_SECS * SR / 2.0) - WAVE_W).abs() < 1e-9);
+        assert!((deck_frame(&d, deck_x(&d, 123_456.0)) - 123_456.0).abs() < 1e-6);
+        // 拍の線は可視範囲 (中央 ± 7 秒 = ±336000 フレーム) の分だけ
+        let lines = |d: &DeckView| {
+            deck_lines(d, &d.wave.beats)
+                .elements()
+                .iter()
+                .filter(|e| matches!(e, svg::kurbo::PathEl::MoveTo(_)))
+                .count()
+        };
+        assert_eq!(lines(&d), 25); // 0〜576000 のうち 0〜24 拍目 (曲頭から)
+        d.speed = 0.5;
+        assert_eq!(lines(&d), 15); // 72000〜408000: 3〜17 拍目
+        // 塗りは 1 列 2 点 × 上下 + 始点
+        let n = deck_envelope(&d, 0).elements().len();
+        assert_eq!(n, 1 + 4 * (WAVE_W / COL) as usize + 1);
+        let w = over_envelope(&d.wave);
+        assert_eq!(w.elements().len(), 1 + 4 * WAVE_W as usize + 1);
+        assert_eq!(over_x(&d.wave, -10.0), 0.0);
     }
 
     #[test]
