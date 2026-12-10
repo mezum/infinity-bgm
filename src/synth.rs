@@ -140,6 +140,15 @@ pub enum Preset {
     KsPluck,
     ChipSquare,
     ChipLead,
+    /// 以下はパッド系 (pad の変種)
+    WarmPad,
+    StringPad,
+    ChoirPad,
+    GlassPad,
+    SweepPad,
+    DarkPad,
+    PwmPad,
+    AirPad,
 }
 
 // ---------------------------------------------------------------------------
@@ -501,6 +510,84 @@ impl Preset {
                 (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.25, 1);
                 (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.15, 0.7, 0.05);
                 vib(&mut s, 6.0, 0.2, 0.3);
+            }
+            // パッド系。ボイス 6・ユニゾン 3〜5 までにして負荷を pad と同程度に抑える
+            Preset::WarmPad => {
+                // ローパス強めの saw ユニゾン、遅いアタック
+                (s.unison, s.detune, s.spread) = (5, 0.1, 0.8);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.8, 1.5, 0.85, 1.5);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 1100.0, 0.1);
+                (f.lfo_depth, f.lfo_period) = (0.2, 16.0);
+            }
+            Preset::StringPad => {
+                // ストリングス風: saw ユニゾン + 中域のローパス + ディレイビブラート
+                (s.unison, s.detune, s.spread) = (4, 0.08, 0.9);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.35, 1.0, 0.9, 0.8);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 3200.0, 0.1);
+                vib(&mut s, 5.0, 0.4, 0.08);
+            }
+            Preset::ChoirPad => {
+                // 声 (アー) 風: パルス波をバンドパス (第 1・第 2 フォルマントの間) で絞り、オクターブ上の三角波で明るさを足す
+                (s.osc, s.duty, s.unison, s.detune) = (Wave::Pulse, 0.35, 3, 0.07);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Triangle, 0.35, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.5, 1.0, 0.9, 1.0);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Bp, 1100.0, 0.35);
+                (f.lfo_depth, f.lfo_period) = (0.25, 4.0);
+                vib(&mut s, 5.5, 0.3, 0.1);
+            }
+            Preset::GlassPad => {
+                // FM の鐘のような倍音 (比 2) が長く残る。env2 で変調を少しずつ減らす
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 2.0, 0.6);
+                (s.unison, s.detune, s.spread) = (3, 0.05, 0.9);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.15, 2.0, 0.6, 2.0);
+                s.env2 = EnvParams {
+                    attack: 0.01,
+                    decay: 1.5,
+                    sustain: 0.3,
+                    release: 1.0,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Fm,
+                    depth: 1.5,
+                });
+            }
+            Preset::SweepPad => {
+                // フィルタエンベロープでゆっくり開き、16 拍周期の LFO で開閉し続ける
+                (s.unison, s.detune, s.spread) = (5, 0.14, 0.9);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.6, 1.0, 0.85, 1.2);
+                (f.mode, f.cutoff, f.reso, f.env) = (FilterMode::Lp, 500.0, 0.35, 2.5);
+                (f.attack, f.decay, f.sustain, f.release) = (2.0, 3.0, 0.4, 1.0);
+                (f.lfo_depth, f.lfo_period) = (0.8, 16.0);
+            }
+            Preset::DarkPad => {
+                // 三角波 + サブの暗い持続音 (低域担当。高域のエア系と重ねる)
+                (s.osc, s.unison, s.detune, s.sub) = (Wave::Triangle, 3, 0.08, 0.3);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.9, 1.5, 0.9, 1.5);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 900.0, 0.1);
+            }
+            Preset::PwmPad => {
+                // パルス幅を遅い LFO で揺らす (ユニゾン無しでも厚い)
+                (s.osc, s.duty, s.unison, s.detune) = (Wave::Pulse, 0.5, 2, 0.06);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.4, 1.0, 0.85, 1.0);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 2600.0, 0.15);
+                s.lfo2 = LfoParams {
+                    rate: 0.4,
+                    wave: LfoWave::Triangle,
+                    ..Default::default()
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Lfo2,
+                    dst: ModDst::Pw,
+                    depth: 0.35,
+                });
+            }
+            Preset::AirPad => {
+                // ノイズ混じりの高域 (息・空気感)。ハイパスで低域を持たない
+                (s.unison, s.detune, s.spread, s.noise) = (4, 0.12, 1.0, 0.35);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 1.0, 1.5, 1.0, 2.0);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Hp, 300.0, 0.1);
+                (f.lfo_depth, f.lfo_period) = (0.4, 8.0);
             }
         }
         s

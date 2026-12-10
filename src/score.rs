@@ -687,6 +687,11 @@ pub enum Quality {
     Dim7,
     Add9,
     Power,
+    /// 6 の和音 (I6、クリシェの終着点など)
+    Sixth,
+    MinSixth,
+    /// sus4 + 短 7 度 (ドミナントの前の浮遊感)
+    Dom7Sus4,
 }
 
 const QUALITIES: &[(&str, Quality, &[i32])] = &[
@@ -704,6 +709,9 @@ const QUALITIES: &[(&str, Quality, &[i32])] = &[
     ("dim7", Quality::Dim7, &[0, 3, 6, 9]),
     ("add9", Quality::Add9, &[0, 4, 7, 14]),
     ("5", Quality::Power, &[0, 7]),
+    ("6", Quality::Sixth, &[0, 4, 7, 9]),
+    ("m6", Quality::MinSixth, &[0, 3, 7, 9]),
+    ("7sus4", Quality::Dom7Sus4, &[0, 5, 7, 10]),
 ];
 
 /// キーに対して解決済みのコード
@@ -720,8 +728,13 @@ pub struct ResolvedChord {
 impl Chord {
     pub fn parse(s: &str) -> Result<Chord, String> {
         let err = |m: &str| format!("コード '{s}': {m}");
-        let acc = count_acc(s);
-        let rest = &s[acc.unsigned_abs() as usize..];
+        // コードの臨時記号は + / - のほか、慣用の # / b も受け付ける (b6 = -6 = 同主調から借りた bVI)
+        let n_acc = s.chars().take_while(|c| "+-#b".contains(*c)).count();
+        let acc = s[..n_acc]
+            .chars()
+            .map(|c| if c == '+' || c == '#' { 1 } else { -1 })
+            .sum();
+        let rest = &s[n_acc..];
         let mut it = rest.char_indices();
         let degree = match it.next() {
             Some((_, c @ '1'..='7')) => c as i32 - '0' as i32,
@@ -1180,7 +1193,18 @@ pub fn degree_to_midi(
     let step = deg - 1 + tf.transpose;
     let base = match (tf.follow, chord) {
         (Follow::None, _) | (_, None) => root + scale.semis(step),
-        (Follow::Root, Some(c)) => root + scale.semis(c.root_step + step) + c.acc,
+        // 3 / 5 / 7 度はコードの構成音 (品質を明示したコードや借用和音ではスケールの音と違う) を使う。
+        // コードに無い度数 (2 / 4 / 6 度、7 度の無いコードの 7 度) はルートからスケールの音程で数える。
+        // ダイアトニックのコードではスケールの音と構成音が一致するので、従来と同じ音になる
+        (Follow::Root, Some(c)) => {
+            let (idx, o) = (step.rem_euclid(7), step.div_euclid(7));
+            let croot = root + scale.semis(c.root_step) + c.acc;
+            if idx % 2 == 0 && ((idx / 2) as usize) < c.len {
+                croot + c.tones[(idx / 2) as usize] + 12 * o
+            } else {
+                croot + scale.semis(c.root_step + idx) - scale.semis(c.root_step) + 12 * o
+            }
+        }
         (Follow::Chord, Some(c)) => {
             let (idx, o) = (step.rem_euclid(7), step.div_euclid(7));
             let croot = root + scale.semis(c.root_step) + c.acc;
@@ -1257,6 +1281,18 @@ mod tests {
             ChordBars::parse("6 | % | -7 5(dom7)").unwrap().to_string(),
             "6 | 6 | -7 5(dom7)"
         );
+        // 借用和音の慣用表記 (b / #) は + / - と同じ。新しい品質 (6, m6, 7sus4)
+        assert_eq!(
+            ChordBars::parse("b6 | #4(dim7) | 1(6) 4(m6) | 5(7sus4)")
+                .unwrap()
+                .to_string(),
+            "-6 | +4(dim7) | 1(6) 4(m6) | 5(7sus4)"
+        );
+        let c = Chord::parse("b7(maj)").unwrap().resolve(Scale::Major);
+        assert_eq!(
+            (c.root_step, c.acc, c.tones[..c.len].to_vec()),
+            (6, -1, vec![0, 4, 7])
+        );
     }
 
     #[test]
@@ -1299,6 +1335,21 @@ mod tests {
         // 和声的なドミナント: 5(maj) の 3 度は G#
         let c = Chord::parse("5(maj)").unwrap().resolve(Scale::Minor);
         assert_eq!(degree_to_midi(n("3")[0], a, Scale::Minor, Some(&c), tf), 80);
+        // follow: root でも 3 / 5 度はコードの構成音: C メジャーの bVII (Bb) の 5 度は F、V(maj) in Am の 3 度は G#
+        let root = Transform {
+            follow: Follow::Root,
+            ..tf
+        };
+        let c = Chord::parse("-7(maj)").unwrap().resolve(Scale::Major);
+        assert_eq!(
+            degree_to_midi(n("5")[0], 60, Scale::Major, Some(&c), root),
+            77
+        );
+        let c = Chord::parse("5(maj)").unwrap().resolve(Scale::Minor);
+        assert_eq!(
+            degree_to_midi(n("3")[0], a, Scale::Minor, Some(&c), root),
+            80
+        );
         assert!((midi_to_hz(69.0) - 440.0).abs() < 1e-3);
     }
 }

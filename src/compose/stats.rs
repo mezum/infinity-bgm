@@ -44,6 +44,15 @@ pub struct MelodyStats {
     pub climax_pos: f64,
     /// セクションごとの 1 小節あたりの発音数 (全トラック)
     pub density: Vec<(SectionKind, String, f64)>,
+    /// メロディのフレーズ (4 小節グリッド上の頭から始まるメロディの配置。問い・答えの 4 小節) のうち、
+    /// アウフタクト (`pickup` > 0) で始まる割合
+    pub pickup_ratio: f64,
+    /// メロディの clip 配置 (= モチーフ 1 個分の単位) のうち、アウフタクトで始まる割合
+    pub pickup_motif_ratio: f64,
+    /// セクションの頭に置いたメロディの配置のうち、アウフタクトで始まる割合 (サビ・ドロップの入りなど)
+    pub entry_pickup_ratio: f64,
+    /// アウフタクトの長さの分布 (回数): [8 分 1 つ以下, 1 拍以下, 1 拍半以下, 2 拍以下, 2 拍超]
+    pub pickup_lens: [usize; 5],
 }
 
 impl fmt::Display for MelodyStats {
@@ -77,6 +86,11 @@ impl fmt::Display for MelodyStats {
             self.scale_run_ratio,
             self.dur_kinds,
             self.climax_pos
+        )?;
+        writeln!(
+            f,
+            "  弱起 フレーズ {:.2} / モチーフ {:.2} / セクション頭 {:.2} / 長さの分布 [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] {:?}",
+            self.pickup_ratio, self.pickup_motif_ratio, self.entry_pickup_ratio, self.pickup_lens
         )?;
         write!(f, "  密度 (発音数/小節):")?;
         for (k, name, d) in &self.density {
@@ -390,6 +404,40 @@ pub fn analyze(s: &Score) -> MelodyStats {
         st.lowest = 0;
         st.highest = 0;
     }
+    let (mut units, mut with_pickup, mut entries, mut entries_pickup) = (0, 0, 0, 0);
+    let (mut phrases4, mut phrases4_pickup) = (0, 0);
+    for t in s
+        .tracks
+        .iter()
+        .filter(|t| MELODY_TRACKS.contains(&t.name.as_str()))
+    {
+        for p in t.clips.iter().filter(|p| p.param.is_none()) {
+            let clip = &s.clips[&p.clip];
+            if clip.notes.is_none() {
+                continue;
+            }
+            let entry = p.at.beat == 1.0 && s.sections.iter().any(|sec| sec.at == p.at.bar);
+            units += p.loops as usize;
+            entries += entry as usize;
+            let head4 = p.at.beat == 1.0 && (p.at.bar - 1) % 4 == 0;
+            phrases4 += head4 as usize;
+            phrases4_pickup += (head4 && clip.pickup > 0.0) as usize;
+            if clip.pickup > 0.0 {
+                with_pickup += 1;
+                entries_pickup += entry as usize;
+                st.pickup_lens[match (clip.pickup * 4.0).round() as i32 {
+                    ..=2 => 0,
+                    3..=4 => 1,
+                    5..=6 => 2,
+                    7..=8 => 3,
+                    _ => 4,
+                }] += 1;
+            }
+        }
+    }
+    st.pickup_ratio = ratio(phrases4_pickup, phrases4);
+    st.pickup_motif_ratio = ratio(with_pickup, units);
+    st.entry_pickup_ratio = ratio(entries_pickup, entries);
     let mut counts = vec![0usize; s.bars as usize];
     for t in &s.tracks {
         onsets(s, t, &cx, &mut counts);
@@ -404,6 +452,187 @@ pub fn analyze(s: &Score) -> MelodyStats {
         })
         .collect();
     st
+}
+
+/// メロディの最高音と編曲の厚みの対応
+#[derive(Debug, Clone, Default)]
+pub struct Climax {
+    /// ドロップごとの (最高音の MIDI, 最高音の小節 (1 始まり), 鳴っているトラック数の小節平均,
+    /// 最高音を含む 4 小節ブロックのトラック数の平均 / ドロップ全体の平均)
+    pub drops: Vec<(i32, usize, f64, f64)>,
+    /// 最後のドロップの最高音が曲全体のメロディの最高音か
+    pub last_highest: bool,
+    /// 最後のドロップの厚み (トラック数の平均) が他のドロップ以上か
+    pub last_thickest: bool,
+}
+
+impl Climax {
+    /// 最高音のブロックの厚みの比の平均
+    pub fn block_ratio(&self) -> f64 {
+        self.drops.iter().map(|d| d.3).sum::<f64>() / self.drops.len().max(1) as f64
+    }
+}
+
+/// ドロップ (`kind: drop`) ごとにメロディの最高音の位置と、その小節を含む 4 小節ブロックの厚み
+/// (音が鳴っているトラックの数。音量 0 のトラックとメロディ自身は除く) を比べる
+pub fn climax(s: &Score) -> Climax {
+    use crate::score::SectionKind;
+    let cx = Ctx::new(s);
+    let nb = s.bars as usize;
+    let mut layers = vec![0usize; nb];
+    for t in &s.tracks {
+        if t.volume <= 0.0 || MELODY_TRACKS.contains(&t.name.as_str()) {
+            continue;
+        }
+        let mut on = vec![false; nb];
+        for e in expand(s, &t.name) {
+            let a = cx.bar_of(e.beat.max(0.0)).min(nb - 1);
+            let b = cx.bar_of((e.beat + e.dur - 1e-3).max(0.0)).min(nb - 1);
+            for x in &mut on[a..=b] {
+                *x = true;
+            }
+        }
+        for (l, o) in layers.iter_mut().zip(on) {
+            *l += o as usize;
+        }
+    }
+    let mut mel: Vec<Ev> = vec![];
+    for &name in MELODY_TRACKS {
+        mel.extend(expand(s, name));
+    }
+    let top = mel.iter().map(|e| e.midi).max().unwrap_or(0);
+    let mut r = Climax::default();
+    for sec in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
+        let (from, to) = (sec.at as usize - 1, (sec.at + sec.bars) as usize - 1);
+        let Some(peak) = mel
+            .iter()
+            .filter(|e| (from..to).contains(&cx.bar_of(e.beat)))
+            .max_by_key(|e| (e.midi, -(e.beat * 4.0) as i64))
+        else {
+            continue;
+        };
+        let bar = cx.bar_of(peak.beat);
+        let mean = |a: usize, b: usize| layers[a..b].iter().sum::<usize>() as f64 / (b - a) as f64;
+        let blk = from + (bar - from) / 4 * 4;
+        let all = mean(from, to);
+        r.drops.push((
+            peak.midi,
+            bar + 1,
+            all,
+            mean(blk, (blk + 4).min(to)) / all.max(1e-9),
+        ));
+    }
+    if let Some((last, rest)) = r.drops.split_last() {
+        r.last_highest = last.0 >= top;
+        r.last_thickest = rest.iter().all(|d| last.2 >= d.2);
+    }
+    r
+}
+
+/// 和音の衝突の計測結果
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Clashes {
+    /// 2 音以上の持続音が同時に鳴っている 16 分の数 (全体 / 彩りの和音・転調の準備の小節)
+    pub steps: usize,
+    pub colored_steps: usize,
+    /// そのうち、半音 (短 2 度・長 7 度・短 9 度) でぶつかる組があり、少なくとも一方がコードトーンでない 16 分の数
+    pub clashes: usize,
+    pub colored_clashes: usize,
+}
+
+impl Clashes {
+    pub fn rate(&self) -> f64 {
+        self.clashes as f64 / self.steps.max(1) as f64
+    }
+    pub fn colored_rate(&self) -> f64 {
+        self.colored_clashes as f64 / self.colored_steps.max(1) as f64
+    }
+}
+
+/// 同時に鳴る音どうしの半音の衝突を数える (シンセのトラック全部。8 分より長い音だけを見て、
+/// メロディの経過音のような短い非和声音は除く)。コード構成音どうしの半音 (maj7 の 7 度と根音など) は数えない。
+/// 「彩りの小節」は、臨時記号付きの度数か、dom7 / dim / dim7 / aug / sus / 6 の品質のコードを含む小節
+pub fn clashes(s: &Score) -> Clashes {
+    use crate::score::{Instrument, Quality};
+    let cx = Ctx::new(s);
+    let mut colored = vec![false; s.bars as usize];
+    for prog in &s.chords {
+        for (bi, bar) in prog.prog.0.iter().enumerate() {
+            colored[(prog.at - 1) as usize + bi] = bar.iter().any(|c| {
+                c.acc != 0
+                    || matches!(
+                        c.quality,
+                        Some(
+                            Quality::Dom7
+                                | Quality::Dim
+                                | Quality::Dim7
+                                | Quality::Aug
+                                | Quality::Sus2
+                                | Quality::Sus4
+                                | Quality::Sixth
+                                | Quality::MinSixth
+                                | Quality::Dom7Sus4
+                        )
+                    )
+            });
+        }
+    }
+    let mut ev: Vec<(Ev, usize)> = vec![];
+    for (ti, t) in s.tracks.iter().enumerate() {
+        // pulse2 (チップチューン) はリードの 3 ステップ遅れのエコーを含むので除く (ディレイと同じで、重なりは意図したもの)
+        if matches!(t.inst, Instrument::Synth(_)) && t.volume > 0.0 && t.name != "pulse2" {
+            ev.extend(
+                expand(s, &t.name)
+                    .into_iter()
+                    .filter(|e| e.dur > 0.5)
+                    .map(|e| (e, ti)),
+            );
+        }
+    }
+    let total = cx.bar_start[s.bars as usize];
+    let steps = (total * 4.0).round() as usize;
+    let mut on: Vec<Vec<(i32, bool, usize)>> = vec![vec![]; steps];
+    for (e, ti) in &ev {
+        let a = (e.beat * 4.0).round().max(0.0) as usize;
+        let b = (((e.beat + e.dur) * 4.0).round() as usize).min(steps);
+        for x in &mut on[a.min(steps)..b] {
+            x.push((e.midi, e.mask >> e.midi.rem_euclid(12) & 1 == 1, *ti));
+        }
+    }
+    let mut r = Clashes::default();
+    for (i, notes) in on.iter().enumerate() {
+        if notes.len() < 2 {
+            continue;
+        }
+        let bar = cx.bar_of(i as f64 / 4.0).min(s.bars as usize - 1);
+        let hit = notes.iter().enumerate().any(|(j, a)| {
+            notes[j + 1..].iter().any(|b| {
+                let ic = (a.0 - b.0).rem_euclid(12);
+                (ic == 1 || ic == 11) && !(a.1 && b.1)
+            })
+        });
+        if hit && std::env::var("CLASH_DEBUG").is_ok() {
+            let names: Vec<String> = notes
+                .iter()
+                .map(|n| {
+                    format!(
+                        "{}:{}{}",
+                        s.tracks[n.2].name,
+                        n.0,
+                        if n.1 { "" } else { "*" }
+                    )
+                })
+                .collect();
+            eprintln!("bar {} step {}: {}", bar + 1, i % 16, names.join(" "));
+        }
+        r.steps += 1;
+        r.clashes += hit as usize;
+        if colored[bar] {
+            r.colored_steps += 1;
+            r.colored_clashes += hit as usize;
+        }
+    }
+    r
 }
 
 #[cfg(test)]

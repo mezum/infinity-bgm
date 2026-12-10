@@ -32,14 +32,34 @@ const KICK_PEAK_DB: f32 = 0.0;
 
 /// キックで `gr` dB 下がるサイドチェインコンプ (閾値は整数 dB に丸める)
 fn sidechain(gr: f32, ratio: f32, attack: f32, release: f32) -> FxSpec {
+    sidechain_from("kick", gr, ratio, attack, release)
+}
+
+/// 検出元を指定したサイドチェインコンプ (ゴーストキック `kick_sc` など)
+fn sidechain_from(source: &str, gr: f32, ratio: f32, attack: f32, release: f32) -> FxSpec {
     FxSpec::Comp(Comp {
         threshold: (KICK_PEAK_DB - gr / (1.0 - 1.0 / ratio)).round(),
         ratio,
         attack,
         release,
-        source: "kick".into(),
+        source: source.into(),
         ..Default::default()
     })
+}
+
+/// キックのノート頭で決まった形に下げるダッキング (`depth` = 下げる割合、`release` = 戻るまでの拍)。
+/// 持続音 (パッド・サブベース) を拍に合わせて「うねらせる」ときに使う
+fn duck(source: &str, depth: f32, release: f32) -> FxSpec {
+    fx!(Duck {
+        source: source.into(),
+        depth: depth,
+        release: release
+    })
+}
+
+/// キックと同じ拍に音がある (重なる) ベースのパターン。裏拍だけのパターンはキックと重ならない
+pub(super) fn bass_on_kick(pattern: &str) -> bool {
+    !matches!(pattern, "bass_off" | "bass_roll")
 }
 
 fn synth(preset: Option<Preset>, f: impl FnOnce(&mut SynthParams)) -> Instrument {
@@ -189,6 +209,13 @@ struct Sound {
     scoop: bool,
     /// チップチューン: ビットクラッシュのビット数
     bits: f32,
+    /// パッドの音色 (低め・主役) と、ブレイクと最後のドロップに重ねる高域のパッド (無しもある)
+    pad: Preset,
+    pad2: Option<Preset>,
+    /// ベースをサブ (サイン波、深くダッキング) とミッド (倍音、浅いサイドチェイン) の 2 トラックに分ける
+    sub: bool,
+    /// 無音のゴーストキック (`kick_sc`) を検出元にして、キックが抜けるブレイクでもパッドをポンピングさせる
+    ghost: bool,
 }
 
 fn choose(g: Genre, rng: &mut Rng) -> Sound {
@@ -238,21 +265,66 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         hall: *rng.pick(&[0.78, 0.85, 0.92]),
         scoop: rng.chance(0.5),
         bits: *rng.pick(&[6.0, 7.0, 8.0]),
+        pad: Preset::Pad,
+        pad2: None,
+        sub: false,
+        ghost: false,
     }
+}
+
+/// パッドとベースの構成の選択 (既存の選択の乱数列を変えないよう、後から別に引く)
+fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
+    use Genre::*;
+    use Preset::*;
+    sd.pad = *rng.pick(match g {
+        House => &[WarmPad, StringPad, PwmPad, Pad][..],
+        Trance => &[Pad, SweepPad, StringPad, WarmPad],
+        Edm => &[Pad, PwmPad, SweepPad, DarkPad],
+        Eurobeat => &[StringPad, StringPad, Pad, ChoirPad, PwmPad],
+        Chiptune => &[Pad], // 使わない
+    });
+    let highs: Vec<Preset> = [AirPad, GlassPad, ChoirPad, StringPad]
+        .into_iter()
+        .filter(|&x| x != sd.pad)
+        .collect();
+    let p2 = match g {
+        Chiptune => 0.0,
+        House => 0.5,
+        _ => 0.75,
+    };
+    sd.pad2 = rng.chance(p2).then(|| *rng.pick(&highs));
+    sd.sub = matches!(g, House | Trance | Edm) && rng.chance(0.4);
+    sd.ghost = matches!(g, Trance | Edm) && rng.chance(0.5);
 }
 
 /// トラックの定義 (名前, 音源, 音量, パン, エフェクト, follow, オクターブ)。
 /// 音量は mix_report (tests.rs) の RMS・帯域バランスを見ながら決めた
 pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
     let g = p.genre;
-    let sd = choose(g, &mut Rng::new(p.seed, "sound"));
+    let mut sd = choose(g, &mut Rng::new(p.seed, "sound"));
+    choose_layers(g, &mut Rng::new(p.seed, "layers"), &mut sd);
     drums(b, g);
     if g == Genre::Chiptune {
         chip(b, p, &sd);
         return;
     }
-    bass(b, g, &sd);
-    pad(b, &sd);
+    if sd.ghost {
+        // ゴーストキック: キックと同じ音色で音量 0。サイドチェインの検出元にだけ使う (配置は compose 側)
+        b.track(
+            "kick_sc",
+            drum(DrumKind::Kick, |d| d.tune = 0.0),
+            0.0,
+            0.0,
+            vec![fx!(Eq {
+                low: 2.0,
+                low_freq: 80.0,
+                hp: 30.0
+            })],
+            (Follow::None, 0),
+        );
+    }
+    bass(b, g, &sd, p);
+    pad(b, g, &sd);
     chords(b, g, &sd);
     arp(b, g, &sd);
     leads(b, p, &sd);
@@ -552,16 +624,29 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     );
 }
 
-fn bass(b: &mut Builder, g: Genre, sd: &Sound) {
-    // 低域の整理: 35 Hz 以下を切り、300 Hz の濁りを削る。キックで 8〜10 dB 下げる (アタック 1 ms)
+fn bass(b: &mut Builder, g: Genre, sd: &Sound, p: &Plan) {
+    // 低域の整理: 35 Hz 以下を切り、300 Hz の濁りを削る。サブを分けるときはミッドの基音 (110 Hz 以下) を切る
+    let hp_mid = if sd.sub { 110.0 } else { 0.0 };
     let tidy = |hp: f32| {
         fx!(Eq {
-            hp: hp,
+            hp: hp.max(hp_mid),
             mid: -3.0,
             mid_freq: 300.0
         })
     };
-    let duck = |gr: f32| sidechain(gr, 8.0, 1.0, 120.0);
+    // サイドチェイン: リリースはテンポに合わせる。キックと同じ拍に音があるパターンは 1 拍の 0.35 倍
+    // (時定数。次のキックまでに 95% 戻る) で深く、裏拍のパターンはキックと重ならないので浅く短く。
+    // サブを分けたときのミッドは浅め (倍音はキックの帯域とあまり重ならない)
+    let beat_ms = 60_000.0 / p.bpm as f32;
+    let on_kick = bass_on_kick(p.kit.bass);
+    let sc = |gr: f32| {
+        let gr = if sd.sub { gr * 0.5 } else { gr };
+        if on_kick {
+            sidechain(gr + 2.0, 8.0, 1.0, (0.35 * beat_ms).round())
+        } else {
+            sidechain(gr * 0.6, 8.0, 1.0, (0.25 * beat_ms).round())
+        }
+    };
     let (inst, vol, fx) = match sd.bass {
         Bass::SawPluck => (
             synth(None, |s| {
@@ -579,7 +664,7 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound) {
                     mix: 0.3
                 }),
                 tidy(35.0),
-                duck(10.0),
+                sc(10.0),
             ],
         ),
         Bass::Acid => (
@@ -595,7 +680,7 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound) {
                     mix: 0.5
                 }),
                 tidy(40.0),
-                duck(9.0),
+                sc(9.0),
                 fx!(Delay {
                     time: 0.75,
                     feedback: 0.3,
@@ -609,7 +694,7 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound) {
                 adsr(s, 0.002, 0.25, 0.6, 0.05);
             }),
             0.3,
-            vec![tidy(35.0), duck(9.0)],
+            vec![tidy(35.0), sc(9.0)],
         ),
         Bass::Reese => (
             synth(Some(Preset::Reese), |s| {
@@ -633,7 +718,7 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound) {
                     depth: 1.0,
                     mix: 0.3
                 }),
-                duck(12.0),
+                sc(12.0),
             ],
         ),
         Bass::SawDrive => (
@@ -651,7 +736,7 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound) {
                     mix: 0.5
                 }),
                 tidy(35.0),
-                duck(12.0),
+                sc(12.0),
             ],
         ),
         Bass::Octave => (
@@ -663,21 +748,58 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound) {
             }),
             0.28,
             // ユーロビートのサイドチェインは浅め (docs 4.7)
-            vec![tidy(40.0), sidechain(4.0, 4.0, 1.0, 100.0)],
+            vec![
+                tidy(40.0),
+                sidechain(6.0, 4.0, 1.0, (0.3 * beat_ms).round()),
+            ],
         ),
     };
     b.track("bass", inst, vol, 0.0, fx, (Follow::Root, -2));
+    if sd.sub {
+        // サブベース: サイン波で最低域だけを持ち、キックのノート頭で深く下げて 1 拍かけて戻す (うねり)。
+        // 倍音が無いので drive や EQ のブーストは掛けない
+        b.track(
+            "sub",
+            synth(Some(Preset::SubBass), |s| {
+                adsr(s, 0.005, 0.2, 1.0, 0.08);
+                s.voices = 1;
+            }),
+            0.24,
+            0.0,
+            vec![
+                fx!(Eq {
+                    hp: 30.0,
+                    lp: 200.0
+                }),
+                duck("kick", 0.85, 0.8),
+            ],
+            (Follow::Root, -2),
+        );
+    }
 }
 
 /// パッド: EQ で低域を整理 → 揺れ物 → サイドチェイン → ホール → ステレオ幅。
+/// 音色は曲ごとに選ぶ (warm / strings / choir / sweep / dark / PWM / 素の pad)。サイドチェインはキックの
+/// ノート頭で決まった形に下げる duck (持続音を拍に合わせてうねらせる)。深さはジャンルで変える。
+/// ブレイクと最後のドロップには高域のパッド (pad2: air / glass / choir / strings) を重ねる。
 /// オートメーション: filter.cutoff (セクションごと)、fx.reverb.mix (ブレイクで深く)、fx.width.amount
-fn pad(b: &mut Builder, sd: &Sound) {
+fn pad(b: &mut Builder, g: Genre, sd: &Sound) {
+    let src = if sd.ghost { "kick_sc" } else { "kick" };
+    // ポンピングの深さ: EDM が最も深く、ユーロビートは浅い (docs/sound_design.md)
+    let depth = match g {
+        Genre::Edm => 0.7,
+        Genre::Trance => 0.6,
+        Genre::House => 0.45,
+        _ => 0.3,
+    };
     b.track(
         "pad",
-        synth(Some(Preset::Pad), |s| {
-            adsr(s, 0.5, 1.0, 0.8, 1.0);
+        synth(Some(sd.pad), |s| {
+            if sd.pad == Preset::Pad {
+                adsr(s, 0.5, 1.0, 0.8, 1.0);
+                s.filter.cutoff = 3000.0;
+            }
             s.voices = 6;
-            s.filter.cutoff = 3000.0;
         }),
         0.14,
         0.0,
@@ -688,7 +810,6 @@ fn pad(b: &mut Builder, sd: &Sound) {
                 low_freq: 250.0
             }),
             sd.motion.fx(0.8),
-            sidechain(6.0, 4.0, 5.0, 200.0),
             fx!(Reverb {
                 size: sd.hall,
                 mix: 0.28,
@@ -696,10 +817,37 @@ fn pad(b: &mut Builder, sd: &Sound) {
                 lowcut: 200.0,
                 highcut: 7000.0
             }),
+            // ダッキングはリバーブの後に掛けて、残響ごとポンピングさせる (前に掛けると残響で埋まって効かない)
+            duck(src, depth, 0.9),
             fx!(Width { amount: 1.3 }),
         ],
         (Follow::Chord, 0),
     );
+    if let Some(p2) = sd.pad2 {
+        // 高域のパッド: 低域をしっかり切って 1 オクターブ上で鳴らす。リバーブの本数を増やさないよう、
+        // 長いリリースとコーラス・幅で広げる
+        b.track(
+            "pad2",
+            synth(Some(p2), |s| s.voices = 6),
+            0.08,
+            0.1,
+            vec![
+                fx!(Eq {
+                    hp: 400.0,
+                    high: -2.0,
+                    high_freq: 9000.0
+                }),
+                fx!(Chorus {
+                    sync: 8.0,
+                    mix: 0.3,
+                    phase: 0.5
+                }),
+                duck(src, depth * 0.7, 0.9),
+                fx!(Width { amount: 1.6 }),
+            ],
+            (Follow::Chord, 1),
+        );
+    }
 }
 
 fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
