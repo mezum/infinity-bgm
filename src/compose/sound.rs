@@ -497,7 +497,12 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         "ohat",
         // ユーロビートは 16 分 1 つ分で切れる短いオープン (C C O - の休みを聞かせる。-20 dB まで約 110 ms)
         drum(DrumKind::OpenHat, |d| {
-            d.decay = if g == Genre::Eurobeat { 0.25 } else { 0.5 };
+            // (148 BPM で決めた長さ。速いテンポでも 16 分 1 つに収まるよう縮める)
+            d.decay = if g == Genre::Eurobeat {
+                0.25 * (148.0 / p.bpm as f32).min(1.0)
+            } else {
+                0.5
+            };
             d.noise = noise;
             d.kit = kit;
         }),
@@ -932,7 +937,8 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound, p: &Plan) {
     // サイドチェイン: リリースはテンポに合わせる。キックと同じ拍に音があるパターンは 1 拍の 0.35 倍
     // (時定数。次のキックまでに 95% 戻る) で深く、裏拍のパターンはキックと重ならないので浅く短く。
     // サブを分けたときのミッドは浅め (倍音はキックの帯域とあまり重ならない)
-    let beat_ms = 60_000.0 / p.bpm as f32;
+    // (リリースは SOUND_BPM での値で書き、compose.rs でテンポに合わせて伸縮する)
+    let beat_ms = 60_000.0 / super::SOUND_BPM as f32;
     let on_kick = bass_on_kick(p.kit.bass);
     let sc = |gr: f32| {
         let gr = if sd.sub { gr * 0.5 } else { gr };

@@ -1060,16 +1060,23 @@ pub fn foreshadow_lead(s: &Score) -> Option<u32> {
 pub fn bar_masks(s: &Score) -> Vec<u16> {
     let cx = Ctx::new(s);
     let mut out = vec![0u16; s.bars as usize];
+    // セットアップは和声楽器が鳴らず、ベース (チップチューンは三角波) が主音 (とオクターブ) を鳴らす小節だけ主音を数える
+    let bass: std::collections::BTreeSet<usize> = ["bass", "tri"]
+        .iter()
+        .flat_map(|t| expand(s, t))
+        .map(|e| cx.bar_of(e.beat))
+        .collect();
     for &(t, ref c) in &cx.chords {
         let (root, sc) = cx.key(t);
         let r = root + sc.semis(c.root_step) + c.acc;
-        let bar = cx.bar_of(t) as u32 + 1;
-        // セットアップは和声楽器が鳴らない (コードは形だけ)
-        let setup = s
-            .sections
-            .iter()
-            .any(|x| x.kind == SectionKind::Setup && (x.at..x.at + x.bars).contains(&bar));
+        let bar = cx.bar_of(t);
+        let setup = s.sections.iter().any(|x| {
+            x.kind == SectionKind::Setup && (x.at..x.at + x.bars).contains(&(bar as u32 + 1))
+        });
         if setup {
+            if bass.contains(&bar) {
+                out[bar] |= 1 << r.rem_euclid(12);
+            }
             continue;
         }
         if let Some(m) = out.get_mut(cx.bar_of(t)) {

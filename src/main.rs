@@ -477,8 +477,25 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
             .unwrap_or_default();
         t.as_nanos() as u64 % 1_000_000_000
     });
-    let genre = genre.unwrap_or(GENRES[(seed % GENRES.len() as u64) as usize]);
+    // ジャンルの省略時: --after があれば前の曲のテンポに近いジャンルから (重ねる繋ぎの前提)、無ければシードから
+    let genre = genre.unwrap_or_else(|| match &opts.after {
+        Some(a) => compose::next_genre(&GENRES, Some(a), &[], (seed % 1000) as f64 / 1000.0),
+        None => GENRES[(seed % GENRES.len() as u64) as usize],
+    });
+    let (lo, hi) = compose::bpm_range(genre);
+    if let Some(b) = opts.bpm.filter(|b| !(lo..=hi).contains(b)) {
+        eprintln!("注意: {b} BPM は {genre:?} の範囲 ({lo}〜{hi}) の外です (そのまま使います)");
+    }
     let score = compose::generate(genre, seed, &opts);
+    if let Some(a) = &opts.after
+        && (score.tempo[0].bpm - a.bpm).abs() > compose::OVERLAP_STEP
+    {
+        eprintln!(
+            "注意: 前の曲 ({} BPM) と {} BPM 離れていて、拍を重ねる繋ぎに向きません ({genre:?} の範囲 {lo}〜{hi})",
+            a.bpm,
+            (score.tempo[0].bpm - a.bpm).abs()
+        );
+    }
     let yaml = score.to_yaml()?;
     match &output {
         Some(o) => std::fs::write(o, &yaml).map_err(|e| format!("{o}: {e}"))?,

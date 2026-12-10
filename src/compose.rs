@@ -1,7 +1,7 @@
 //! 作曲アルゴリズム: ジャンルと乱数シードから 1 曲分の譜面 ([`Score`]) を決定的に生成する。
 //!
 //! 手順:
-//! 1. 計画: テンポ (全ジャンル 140〜150 BPM の中でジャンルごとの範囲)、曲構成 (2〜5 分に収まるように生成する。form.rs、docs/structure.md)、キーとスケール、コード進行、転調
+//! 1. 計画: テンポ (ジャンルごとの典型的な範囲。docs/genres.md)、曲構成 (2〜5 分に収まるように生成する。form.rs、docs/structure.md)、キーとスケール、コード進行、転調
 //! 2. メロディ (`melody.rs`): モチーフのリズム骨格 → コードに沿った音高 → 変形してフレーズに展開
 //! 3. 編曲: セクションごとにパートを抜き差しし、フィル・ライザー・フィルタのオートメーション・
 //!    サイドチェイン・空間系を付ける。伴奏は短い clip を `follow: root` / `follow: chord` で
@@ -57,8 +57,8 @@ pub struct Options {
 /// 前の曲からこの曲への繋ぎの区分。DJ が作曲前に決める ([`crate::dj::Dj::next_link`])
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
-    /// 拍を重ねる (long_mix / filter_sweep)。テンポは前の曲から ±2 BPM 程度、キーは同じキーか近親調、
-    /// イントロのコードを前の曲の終わりと半音でぶつかりにくくする
+    /// 拍を重ねる (long_mix / filter_sweep)。ジャンルは前の曲のテンポの近くを範囲に含むもの ([`endless`])、
+    /// テンポは前の曲から ±3 BPM 以内、キーは同じキーか近親調、イントロのコードを前の曲の終わりと半音でぶつかりにくくする
     Overlap,
     /// 前の曲の余韻が次の曲の頭に重なる (echo_out / reverb_out)。テンポ・キーとも自由 (余韻になる小節 ([`After::tail`]) は
     /// 次の曲のセットアップ (打楽器だけ) の上に乗るので、和声は合わせない)
@@ -77,6 +77,8 @@ pub struct After {
     pub tail: u16,
     /// 最後のテンポ
     pub bpm: f64,
+    /// 前の曲のジャンル (重ねる繋ぎで次のジャンルを選ぶときに使う)
+    pub genre: Genre,
     /// 最後のキーの「相対長調の主音」のピッチクラス (短調系は主音 +3。dj の key_class と同じ)
     pub key_class: i32,
     /// 最後の 16 小節のコードの構成音 (絶対的なピッチクラスのビットマスク、小節ごと。足りなければ前を 0 で埋める)
@@ -109,6 +111,7 @@ impl After {
             link: Link::Overlap,
             tail,
             bpm: s.tempo.last().unwrap().bpm,
+            genre: s.genre,
             key_class: (k.root.midi + if minor { 3 } else { 0 }).rem_euclid(12),
             bars,
         }
@@ -140,14 +143,16 @@ impl std::str::FromStr for Genre {
     }
 }
 
-/// 無限再生用: 呼ぶたびに、有効なジャンル (空なら全ジャンル) からランダムに 1 曲作る関数を返す。
+/// 無限再生用: 呼ぶたびに、有効なジャンル (空なら全ジャンル) から 1 曲作る関数を返す。
 /// 同じ `seed` と同じ呼び出し列からは同じ曲順になる。
-/// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)
+/// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)。ジャンルは [`next_genre`] で選ぶ
 pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Send {
     let mut state = seed;
     // 直近の曲名の単語 (同じ単語が近くで続かないように、次の曲名ではこれを避ける)
     let mut recent: std::collections::VecDeque<String> = Default::default();
     let mut titles: std::collections::VecDeque<String> = Default::default();
+    // 直近 10 曲のジャンル (比率の偏りを戻す。next_genre)
+    let mut history: std::collections::VecDeque<Genre> = Default::default();
     move |genres, after| {
         // SplitMix64
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -160,7 +165,16 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
         } else {
             genres
         };
-        let genre = pool[(z >> 32) as usize % pool.len()];
+        let genre = next_genre(
+            pool,
+            after,
+            history.make_contiguous(),
+            (z >> 11) as f64 / (1u64 << 53) as f64,
+        );
+        history.push_back(genre);
+        if history.len() > 10 {
+            history.pop_front();
+        }
         let opts = Options {
             after: after.cloned(),
             avoid_words: recent.iter().cloned().collect(),
@@ -180,6 +194,54 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
         }
         s
     }
+}
+
+/// 次の曲のジャンル (`r` は [0, 1) の乱数、`recent` は直近の曲のジャンル)。重ねる繋ぎ ([`Link::Overlap`]) なら、
+/// 前の曲のテンポから [`OVERLAP_STEP`] 以内を範囲に含むジャンルだけから選ぶ (前の曲と同じジャンルは常に入る)。
+/// 重ねない繋ぎ・最初の曲は `pool` 全部から選ぶ。
+///
+/// 重ねるときの重みは、前の曲と違うジャンルがそれぞれ 1 / |pool|、残りを前の曲と同じジャンルにする (重ねられる関係が
+/// 対称なら遷移が二重確率行列になり、比率が一様になる)。ただしテンポ域の幅と重なり方が違うので関係は対称ではなく、
+/// 広い域や真ん中の域 (chiptune・trance) に寄り、端の域 (house・eurobeat) が減る。そこで全ての重みに
+/// 1 / (1 + 直近の曲数) を掛けて、出ていないジャンルを選びやすくする (docs/metrics.md の「テンポとジャンル」)
+pub fn next_genre(pool: &[Genre], after: Option<&After>, recent: &[Genre], r: f64) -> Genre {
+    let w: Vec<f64> = match after.filter(|a| a.link == Link::Overlap) {
+        Some(a) => {
+            let near = |g: Genre| {
+                let (lo, hi) = bpm_range(g);
+                a.bpm >= lo - OVERLAP_STEP && a.bpm <= hi + OVERLAP_STEP
+            };
+            let n = pool.len() as f64;
+            let others = pool.iter().filter(|&&g| g != a.genre && near(g)).count() as f64;
+            pool.iter()
+                .map(|&g| match g {
+                    _ if g == a.genre && near(g) => 1.0 - others / n,
+                    _ if near(g) => 1.0 / n,
+                    _ => 0.0,
+                })
+                .collect()
+        }
+        None => vec![1.0; pool.len()],
+    };
+    // 近いジャンルが無い (前の曲が範囲外のテンポの譜面ファイルなど): 全部から。テンポが離れていれば DJ が重ねない種類にする
+    let w = if w.iter().sum::<f64>() > 0.0 {
+        w
+    } else {
+        vec![1.0; pool.len()]
+    };
+    let w: Vec<f64> = pool
+        .iter()
+        .zip(w)
+        .map(|(g, w)| w / (1 + recent.iter().filter(|&r| r == g).count()) as f64)
+        .collect();
+    let mut x = r * w.iter().sum::<f64>();
+    for (g, w) in pool.iter().zip(&w) {
+        if x < *w {
+            return *g;
+        }
+        x -= w;
+    }
+    *pool.iter().zip(&w).rfind(|p| *p.1 > 0.0).unwrap().0
 }
 
 /// ジャンルが違えば同じシードでも別の曲になるよう、乱数の種にジャンルを混ぜる
@@ -371,11 +433,14 @@ impl Sec {
     }
 }
 
-/// 生成テンポの範囲。DJ のロングミックスでビートを合わせやすいよう、全ジャンルを 140〜150 BPM に
-/// 揃え、その中でジャンル本来のテンポの傾向 (house / EDM は遅め、euro-beat / chiptune は速め) を残す。
-/// house (本来 120〜128) と EDM (本来 126〜130) は本来より速い
-/// 前の曲のテンポからのランダムウォーク: -2〜+2 BPM (0・±1 が多い)。ジャンルの範囲の外なら 1 つ内側へ寄せ、
-/// ジャンルの範囲 ±3 と 140〜150 BPM に収める
+/// 重ねる繋ぎで、前の曲のテンポから次の曲のテンポまでの差の上限 (BPM)。前の曲のテンポがこの差の内側に
+/// 範囲がかかるジャンルへは重ねて繋げる ([`next_genre`])。3 BPM は 120 BPM で 2.5% (43 セント) で、
+/// 可変速で寄せる分の音程のずれは半音単位でキーに見込み、残りは DJ がキー相性で見る
+pub const OVERLAP_STEP: f64 = 3.0;
+
+/// 重ねる繋ぎのテンポ: 前の曲から -2〜+2 BPM (0・±1 が多い) のランダムウォークを、ジャンルの範囲に収める。
+/// 1 割は範囲の中央の側へ 1 BPM。
+/// 前の曲が別のジャンル (範囲の外) なら範囲の端に寄る ([`OVERLAP_STEP`] 以内)
 fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
     let (lo, hi) = bpm_range(g);
     let step = *rng.weighted(&[
@@ -385,22 +450,31 @@ fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
         (1.0, 0.25),
         (2.0, 0.1),
     ]);
-    let mut t = prev.round() + step;
-    if t < lo {
-        t += 1.0;
-    } else if t > hi {
-        t -= 1.0;
-    }
-    t.clamp((lo - 3.0).max(140.0), (hi + 3.0).min(150.0))
+    // 範囲の中央の側へ 1 割ずつ寄せる (広い範囲の端に張り付かず、典型的なテンポへ戻る。重ねる種類に固定していても、
+    // 中央を通って隣のジャンルの域へ届く)
+    let toward = if prev.round() < (lo + hi) / 2.0 {
+        1.0
+    } else {
+        -1.0
+    };
+    let step = if rng.chance(0.1) { toward } else { step };
+    (prev.round() + step).clamp(lo, hi)
 }
 
-fn bpm_range(g: Genre) -> (f64, f64) {
+/// 音色・エフェクトの ms 指定の値を決めたときのテンポ (以前の生成テンポ 140〜150 の中央)。ms 指定のうち拍に
+/// 合わせるべきもの (サイドチェインのリリースなど) はこのテンポとの比で伸縮する
+pub(crate) const SOUND_BPM: f64 = 145.0;
+
+/// ジャンルごとの生成テンポの範囲 (BPM)。ジャンルの典型的なテンポ (出典は docs/genres.md の「生成テンポ」)。
+/// 以前は DJ のロングミックスのため全ジャンル 140〜150 BPM に揃えていたが、テンポもキーも重ねない繋ぎで
+/// 大きく変えられるので、ジャンル本来のテンポにした。テンポ域が離れたジャンルの間は重ねない繋ぎになる ([`next_genre`])
+pub fn bpm_range(g: Genre) -> (f64, f64) {
     match g {
-        Genre::House => (140.0, 143.0),
-        Genre::Edm => (140.0, 145.0),
-        Genre::Trance => (142.0, 148.0),
-        Genre::Chiptune => (144.0, 150.0),
-        Genre::Eurobeat => (146.0, 150.0),
+        Genre::House => (120.0, 128.0),
+        Genre::Edm => (126.0, 132.0),
+        Genre::Trance => (134.0, 142.0),
+        Genre::Chiptune => (140.0, 160.0),
+        Genre::Eurobeat => (150.0, 160.0),
     }
 }
 
@@ -639,6 +713,8 @@ struct Plan {
     /// イントロとアウトロの型
     intro: ending::IntroKind,
     outro: ending::OutroKind,
+    /// セットアップのベースの入り方
+    setup_bass: ending::SetupBass,
 }
 
 /// 伴奏パターンの選択 (clip 名)
@@ -652,11 +728,13 @@ struct Kit {
 fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let mut rng = Rng::new(seed, "plan");
     let (lo, hi) = bpm_range(genre);
+    // 範囲の中で中央に寄せる (2 つの一様乱数の平均 = 三角分布)。典型的なテンポが多く、端も出る
+    let u = (rng.f() + Rng::new(seed, "bpm").f()) / 2.0;
     let mut bpm = opts
         .bpm
-        .unwrap_or_else(|| (lo + rng.f() * (hi - lo)).round())
+        .unwrap_or_else(|| (lo + u * (hi - lo)).round())
         .clamp(20.0, 400.0);
-    // 前の曲に重ねて入るなら、テンポはそこからのランダムウォーク (ジャンルの範囲 ±3、140〜150 BPM)。
+    // 前の曲に重ねて入るなら、テンポはそこからのランダムウォーク (ジャンルの範囲に収める)。
     // 重ねる間は両方のデッキが同じテンポで鳴るので、テンポ差がそのまま音程のずれになる (2 BPM ≒ 24 セント)。
     // 重ねない繋ぎ (カット・エコーアウトなど) は B が自分のテンポで入るので、ジャンルの範囲から新しく選ぶ
     if let (None, Some(a)) = (opts.bpm, &opts.after)
@@ -702,6 +780,10 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     // 借用和音・変化和音: 進行の素材に入れる (同じ素材のセクションは同じ和音になる)
     let mut hr = Rng::new(seed, "harmony");
     let (intro, outro) = ending::pick(&mut Rng::new(seed, "ending"), genre);
+    let setup_bass = ending::pick_setup_bass(
+        &mut Rng::new(seed, "setup-bass"),
+        opts.after.as_ref().is_some_and(|a| a.link == Link::Tail),
+    );
     // 基本はダイアトニック。彩りは要所だけ (docs/harmony.md 8 章: 以前はサビに 1〜2 個、A/B メロに 6 割、ビルドに 5 割)
     let n_hook = match genre {
         Genre::House | Genre::Eurobeat | Genre::Chiptune => hr.chance(0.6) as usize,
@@ -779,7 +861,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     for s in &secs {
         let n = s.bars;
         let mut v = match s.part {
-            // 和声楽器は鳴らない (形だけ主和音)
+            // コード楽器は鳴らない。ベースが主音を鳴らす (follow: root)
             Setup => vec!["1".into(); n as usize],
             Build => builds.lay(scale, s.idx, n),
             Bridge if genre == Genre::Chiptune => builds.lay(scale, s.idx, n),
@@ -815,9 +897,17 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         chords.extend(v);
     }
     // 前の曲と重ねる繋ぎなら、イントロ (セットアップの後) のコードを前の曲の最後の 8 小節と半音でぶつかりにくいものにする。
-    // 16 小節のロングミックスは B のセットアップ (和声無し) が A のアウトロの前の 8 小節、B のイントロの最初の 8 小節が
+    // 16 小節のロングミックスは B のセットアップ (主音のベースだけ) が A のアウトロの前の 8 小節、B のイントロの最初の 8 小節が
     // A の最後の 8 小節と重なる。8 小節の繋ぎ (フィルタスイープ・8 小節のロングミックス) はセットアップだけが重なる。
-    // 余韻が残る繋ぎ (エコー / リバーブアウト) の余韻 (2 小節) もセットアップの上なので、キーは合わせない
+    // セットアップのベースの主音が前の曲の最後の 16 小節のどこかと半音でぶつかり、5 度ならぶつからなければ 5 度にする。
+    // 余韻が残る繋ぎ (エコー / リバーブアウト) の余韻 (2 小節) はセットアップの前半 (ベース無し) の上なので、キーは合わせない
+    if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Overlap) {
+        let prev = a.bars.iter().fold(0, |m, x| m | x);
+        let note = |d: i32| 1u16 << (root + shift + d).rem_euclid(12);
+        if rubs(prev, note(0)) > 0 && rubs(prev, note(7)) == 0 {
+            chords[..secs[0].bars as usize].fill("5".into());
+        }
+    }
     if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Overlap)
         && let Some(i) = secs.get(1).filter(|s| s.part == Intro)
     {
@@ -934,6 +1024,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         peaks: BTreeMap::new(),
         arc,
         intro,
+        setup_bass,
         outro,
         // 曲名は曲ができてから決める (generate)
         title: opts.title.clone().unwrap_or_default(),
@@ -1932,6 +2023,17 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         b.notes(name, text);
     }
     sound::define_tracks(b, p);
+    // サイドチェインコンプのリリース (ms) は音作りをした SOUND_BPM での値。拍に対する戻り方が同じになるよう
+    // テンポで伸縮する (120 BPM で 1.2 倍、160 BPM で 0.9 倍)
+    for t in &mut b.tracks {
+        for f in &mut t.fx {
+            if let FxSpec::Comp(c) = f
+                && !c.source.is_empty()
+            {
+                c.release = (c.release * (SOUND_BPM / p.bpm) as f32).round();
+            }
+        }
+    }
     for (i, s) in p.secs.iter().enumerate() {
         let next = p.secs.get(i + 1).map(|x| x.part);
         if p.genre == Genre::Chiptune {
@@ -2066,7 +2168,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         Verse => {
             b.put("kick", "four", a, n);
             b.put(backbeat, "backbeat", a, n);
-            // ハウスも 140 BPM 台では 16 分のハットが忙しいので、ヴァースは 8 分 (16 分はシェイカーに任せる)
+            // ヴァースのハットは 8 分 (ハウスは 16 分をシェイカーが刻む。120 BPM 台のハウスの定番の組み合わせ)
             b.put("hat", "eighths", a, n);
             b.put("ohat", "offbeat", a, n);
             let pa = if n > 8 { a + 8 } else { a };
@@ -2321,7 +2423,7 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
     let (a, n, e) = (s.at, s.bars, s.end());
     let half = n / 2;
     match s.part {
-        Setup => ending::chip_setup(b, s),
+        Setup => ending::chip_setup(b, p, s),
         Intro => {
             b.put("kick", "four", a, n);
             b.put("hat", "offbeat", a, n);
