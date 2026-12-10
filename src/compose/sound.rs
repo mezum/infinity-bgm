@@ -481,18 +481,28 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     let none = (Follow::None, 0);
     let kick = kick_inst(g, p, rng);
     // キック: サイドチェインの検出元。低域を少し持ち上げ、箱鳴り (350 Hz) を削る。中央・ドライ
+    let mut kick_fx = vec![fx!(Eq {
+        low: 2.0,
+        low_freq: 80.0,
+        mid: -3.0,
+        mid_freq: 350.0,
+        hp: 30.0
+    })];
+    if chip {
+        // チップチューンのキックは DPCM のサンプル風: 7 bit・16 kHz (補間なしのサンプルホールド) で鳴らす。
+        // 三角波のチャンネルはベースが使うので、キックは別のチャンネル (DMC) の音にする (docs/sound_design.md「チップチューン」)
+        kick_fx.push(fx!(Crush {
+            bits: 7.0,
+            downsample: 3.0,
+            mix: 1.0
+        }));
+    }
     b.track(
         "kick",
         kick.clone(),
         if chip { 0.45 } else { 0.5 },
         0.0,
-        vec![fx!(Eq {
-            low: 2.0,
-            low_freq: 80.0,
-            mid: -3.0,
-            mid_freq: 350.0,
-            hp: 30.0
-        })],
+        kick_fx,
         none,
     );
     // クラップ: 胴鳴りを切ってルームリバーブ
@@ -957,7 +967,8 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
         feedback: 0.25,
         mix: 0.18,
         pingpong: false,
-        damp: 0.5
+        // 実機のエコーは別のチャンネルで小さく鳴らし直すだけ (こもらない)
+        damp: 0.0
     });
     b.track(
         "lead",
