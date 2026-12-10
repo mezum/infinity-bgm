@@ -20,6 +20,7 @@ mod transition;
 pub use stats::{
     ChordColors, Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, bar_masks,
     chord_colors, clashes, climax, color_places, foreshadow_lead, kick_beats, nct, rubs,
+    sus_places,
 };
 
 use crate::fx::{FilterFx, FxSpec};
@@ -48,9 +49,13 @@ pub struct Options {
 }
 
 /// 前の曲の終わりの情報。DJ で重ねたときに濁らないよう、次の曲のテンポ (前の曲から ±2 BPM 程度の
-/// ランダムウォーク)・キー (同じキーか 5 度関係)・イントロのコード (前の曲の最後の 16 小節と半音でぶつかりにくいもの) を決める
+/// ランダムウォーク)・キー (同じキーか 5 度関係)・イントロのコード (前の曲の最後の 16 小節と半音でぶつかりにくいもの) を決める。
+/// 重ねない繋ぎ (`overlap == false`) なら可変速で寄せないので、テンポはジャンルの範囲から新しく選ぶ
 #[derive(Debug, Clone, PartialEq)]
 pub struct After {
+    /// 前の曲からこの曲へ拍を重ねる繋ぎ (long_mix / filter_sweep) で入るか。DJ が作曲前に決める
+    /// ([`crate::dj::Dj::next_overlaps`])。[`After::of`] は true (従来どおり小さいテンポ差)
+    pub overlap: bool,
     /// 最後のテンポ
     pub bpm: f64,
     /// 最後のキーの「相対長調の主音」のピッチクラス (短調系は主音 +3。dj の key_class と同じ)
@@ -74,6 +79,7 @@ impl After {
             v
         };
         After {
+            overlap: true,
             bpm: s.tempo.last().unwrap().bpm,
             key_class: (k.root.midi + if minor { 3 } else { 0 }).rem_euclid(12),
             bars,
@@ -689,9 +695,12 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         .bpm
         .unwrap_or_else(|| (lo + rng.f() * (hi - lo)).round())
         .clamp(20.0, 400.0);
-    // 前の曲があれば、テンポはそこからのランダムウォーク (ジャンルの範囲 ±3、140〜150 BPM)。
-    // 重ねる間は両方のデッキが同じテンポで鳴るので、テンポ差がそのまま音程のずれになる (2 BPM ≒ 24 セント)
-    if let (None, Some(a)) = (opts.bpm, &opts.after) {
+    // 前の曲に重ねて入るなら、テンポはそこからのランダムウォーク (ジャンルの範囲 ±3、140〜150 BPM)。
+    // 重ねる間は両方のデッキが同じテンポで鳴るので、テンポ差がそのまま音程のずれになる (2 BPM ≒ 24 セント)。
+    // 重ねない繋ぎ (カット・エコーアウトなど) は B が自分のテンポで入るので、ジャンルの範囲から新しく選ぶ
+    if let (None, Some(a)) = (opts.bpm, &opts.after)
+        && a.overlap
+    {
         bpm = tempo_walk(&mut Rng::new(seed, "tempo"), genre, a.bpm);
     }
     // 構成: 2:00〜5:00 に収まる型から選ぶ (無ければ 3:00 に最も近い型)。型によって 2〜5 分にばらつく
@@ -724,11 +733,12 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
 
     let scale = *rng.weighted(scales(genre));
     let mut root = 57 + rng.range(0, 11); // A3〜G#4
-    // 前の曲があれば、キーは同じキー (相対調を含む) か 5 度上・下。重ねる間のテンポ差による音程のずれ (半音単位に
-    // 丸めたもの) も見込む
+    // 前の曲があれば、キーは同じキー (相対調を含む) か 5 度上・下。重ねる繋ぎなら、重ねる間のテンポ差による
+    // 音程のずれ (半音単位に丸めたもの) も見込む (重ねない繋ぎは可変速しないのでずれない)
     let shift = opts
         .after
         .as_ref()
+        .filter(|a| a.overlap)
         .map_or(0, |a| (12.0 * (a.bpm / bpm).log2()).round() as i32);
     if let Some(a) = &opts.after {
         let rel = *Rng::new(seed, "after").weighted(&[(0, 0.6), (7, 0.2), (5, 0.2)]);
