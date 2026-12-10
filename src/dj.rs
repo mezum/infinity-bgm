@@ -9,6 +9,7 @@
 //! 拍は常に揃い、T を A のテンポから B のテンポへ寄せるとターンテーブルの可変速と同じく
 //! ピッチも一緒に変わる。トランジションが終わると B は等速 (本来のテンポ) で再生される。
 
+use crate::compose::Link;
 use crate::fx::{Delay, FilterFx, Fx, FxSpec, Limiter, Reverb};
 use crate::render::{Ctx, RenderMeta, SAMPLE_RATE, render};
 use crate::score::{Genre, Score};
@@ -21,11 +22,14 @@ const SR: f64 = SAMPLE_RATE as f64;
 pub const CEILING: f32 = 0.966;
 /// テンポを寄せてミックスできる BPM 差の上限 (倍 / 半テンポ関係も考慮した比で)。重ねる間は可変速で
 /// テンポを寄せるので、差がそのまま音程のずれになる。自動の作曲では、重ねる繋ぎの組は前の曲から ±4 BPM 以内
-/// ([`Dj::next_overlaps`] と [`crate::compose::After`])。この上限は譜面ファイルや種類の固定で重ねる場合のもの
+/// ([`Dj::next_link`] と [`crate::compose::After`])。この上限は譜面ファイルや種類の固定で重ねる場合のもの
 pub const MAX_TEMPO_DIFF: f64 = 0.08;
-/// 自動選択で、次の繋ぎを重ねる種類 (long_mix / filter_sweep) にする割合 ([`Dj::next_overlaps`])。
+/// 自動選択で、次の繋ぎを重ねる種類 (long_mix / filter_sweep) にする割合 ([`Dj::next_link`])。
 /// 区分を決めずに全種類から選んでいたときの重なる種類の割合 (4〜5 割) に合わせる
 const OVERLAP_SHARE: f64 = 0.5;
+/// 同、余韻が残る種類 (echo_out / reverb_out) にする割合。残りは切る種類 (cut / scratch / roll)。
+/// 重ねない種類の中の重み (余韻 1.6 + 1.4、切る 0.7 + 1.3 + 1.0) が同じなので半々
+const TAIL_SHARE: f64 = 0.25;
 /// オートメーションの更新間隔 (サンプル)
 const CTRL: u32 = 32;
 /// オートメーション値の追従係数 (約 1 ms の一次遅れ。ゲインの段差によるクリックを防ぐ)
@@ -301,6 +305,15 @@ impl TransitionKind {
         Self::ALL
             .into_iter()
             .find(|k| k.name() == s || k.name().split('_').next() == Some(&s))
+    }
+
+    /// 繋ぎの区分 (作曲で次の曲のテンポ・キーをどこまで合わせるか)
+    pub fn link(self) -> Link {
+        match self {
+            TransitionKind::LongMix | TransitionKind::FilterSweep => Link::Overlap,
+            TransitionKind::EchoOut | TransitionKind::ReverbOut => Link::Tail,
+            _ => Link::Clean,
+        }
     }
 
     /// 2 曲が重なって鳴る (テンポを寄せる) 種類か
@@ -987,8 +1000,8 @@ pub struct Dj {
     hold_bar: usize,
     rng: u64,
     last_kind: Option<TransitionKind>,
-    /// 次の繋ぎを重ねる種類にするか (作曲前に [`next_overlaps`](Self::next_overlaps) で決める。None なら全種類から)
-    class: Option<bool>,
+    /// 次の繋ぎの区分 (作曲前に [`next_link`](Self::next_link) で決める。None なら全種類から)
+    class: Option<Link>,
     limiter: Limiter,
     out: u64,
     completed: u64,
@@ -1064,16 +1077,21 @@ impl Dj {
         }
     }
 
-    /// 次の曲を作曲する前に呼ぶ: 今の曲から次の曲への繋ぎを、拍を重ねる種類 (long_mix / filter_sweep) にするか。
-    /// 重ねるなら作曲は前の曲に近いテンポにし、重ねないならテンポを大きく変えてよい ([`crate::compose::After`])。
-    /// 種類を固定していればその種類の区分、自動なら [`OVERLAP_SHARE`] の割合で重ねる。決めた区分は
-    /// [`choose`](Self::choose) が種類を選ぶときに使う (その区分の種類が成立しなければ全種類から)
-    pub fn next_overlaps(&mut self) -> bool {
+    /// 次の曲を作曲する前に呼ぶ: 今の曲から次の曲への繋ぎの区分 (拍を重ねる / 余韻が残る / 切る) を決める。
+    /// 重ねるなら作曲は前の曲に近いテンポ・近親調にし、重ねないならテンポ・キーを大きく変えてよい
+    /// ([`crate::compose::After`])。種類を固定していればその種類の区分、自動なら [`OVERLAP_SHARE`] /
+    /// [`TAIL_SHARE`] の割合。決めた区分は [`choose`](Self::choose) が種類を選ぶときに使う (その区分の種類が
+    /// 成立しなければ全種類から。重ねない前提で作った曲へは、重ねる種類に固定していても重ねない)
+    pub fn next_link(&mut self) -> Link {
         let c = match (self.forced, &self.tr) {
-            (Some(k), _) => k.overlaps(),
+            (Some(k), _) => k.link(),
             // B を待ってループで延長している (繋ぎはそのままロール)
-            (None, Some(t)) if t.b.is_none() => false,
-            _ => self.rand() < OVERLAP_SHARE,
+            (None, Some(t)) if t.b.is_none() => Link::Clean,
+            _ => match self.rand() {
+                r if r < OVERLAP_SHARE => Link::Overlap,
+                r if r < OVERLAP_SHARE + TAIL_SHARE => Link::Tail,
+                _ => Link::Clean,
+            },
         };
         self.class = Some(c);
         c
@@ -1431,10 +1449,16 @@ impl Dj {
             .filter_map(|k| start(k).map(|(s, n)| (k, s, n)))
             .collect();
         // 指定された種類が成立しなければ近い種類へ (例: テンポ差が大きいロングミックス → リバーブアウト)
+        // 次の曲が重ねない前提 (テンポ・キーが離れている) で作られていれば、重ねる種類に固定していても重ねない
+        // (固定は次の次の曲から効く。表示は「… の代わり」)
+        let no_overlap = self.class.is_some_and(|c| c != Link::Overlap);
         let forced = self.forced.and_then(|f| {
             let mut k = f;
             loop {
-                if let Some(&c) = cands.iter().find(|c| c.0 == k) {
+                if let Some(&c) = cands
+                    .iter()
+                    .find(|c| c.0 == k && !(no_overlap && k.overlaps()))
+                {
                     return Some(c);
                 }
                 if k == K::Cut {
@@ -1449,8 +1473,8 @@ impl Dj {
                 // 自動選択は作曲前に決めた区分 (重ねる / 重ねない) の種類だけから。成立する種類が無ければ全種類から
                 // (種類を固定しているときは区分より固定を優先する)
                 let cands: Vec<_> = match self.class {
-                    Some(c) if cands.iter().any(|x| x.0.overlaps() == c) => {
-                        cands.into_iter().filter(|x| x.0.overlaps() == c).collect()
+                    Some(c) if cands.iter().any(|x| x.0.link() == c) => {
+                        cands.into_iter().filter(|x| x.0.link() == c).collect()
                     }
                     _ => cands,
                 };
@@ -2420,24 +2444,38 @@ mod tests {
         assert_eq!(rec.start, a.meta.bars[1]);
     }
 
-    /// 再生と同じ手順で n 曲を作曲して繋ぐ: 次の曲を作る前に繋ぎの区分を決め ([`Dj::next_overlaps`])、
+    /// 再生と同じ手順で n 曲を作曲して繋ぐ: 次の曲を作る前に繋ぎの区分を決め ([`Dj::next_link`])、
     /// 前の曲に合わせて作曲し、種類を選ぶ。`legacy` なら区分を決めない (改善前: 常に前の曲から ±2 BPM で、
-    /// 種類は全種類から)。戻り値は各曲のテンポと、繋ぎごとの (種類, テンポ差)
+    /// 種類は全種類から。キーは常に同じキーか近親調)。戻り値は各曲のテンポ、繋ぎごとの (種類, テンポ差,
+    /// キーの差 (相対長調の主音の差の半音数 0〜11。テンポ差による音程のずれを含む。0 / 5 / 7 が同じキー・相対調・5 度関係))、
+    /// 各曲の (主音のピッチクラス, 短調か)
+    #[allow(clippy::type_complexity)]
     fn chain(
         n: usize,
         forced: Option<TransitionKind>,
         seed: u64,
         legacy: bool,
-    ) -> (Vec<f64>, Vec<(TransitionKind, f64)>) {
+    ) -> (Vec<f64>, Vec<(TransitionKind, f64, i32)>, Vec<(i32, bool)>) {
         use crate::compose::{After, endless};
         let mut next = endless(seed);
         let mut dj = Dj::new(seed);
         dj.set_transition(forced);
         let (mut after, mut prev): (Option<After>, Option<Arc<Song>>) = (None, None);
-        let (mut bpms, mut pairs) = (vec![], vec![]);
+        let (mut bpms, mut pairs, mut keys) = (vec![], vec![], vec![]);
         for _ in 0..n {
-            let overlap = legacy || dj.next_overlaps();
-            let s = next(&[], after.map(|a| After { overlap, ..a }).as_ref());
+            let link = if legacy {
+                crate::compose::Link::Overlap
+            } else {
+                dj.next_link()
+            };
+            let s = next(&[], after.clone().map(|a| After { link, ..a }).as_ref());
+            let minor = s.key[0].scale.semis(2) == 3;
+            keys.push((s.key[0].root.midi.rem_euclid(12), minor));
+            let first = (s.key[0].root.midi + if minor { 3 } else { 0 }).rem_euclid(12);
+            let diff = after.as_ref().map_or(0, |a| {
+                let shift = (12.0 * (a.bpm / s.tempo[0].bpm).log2()).round() as i32;
+                (first - a.key_class + shift).rem_euclid(12)
+            });
             after = Some(After::of(&s));
             let r = crate::render::Renderer::new(&s).unwrap();
             let song = Arc::new(Song::new(s.title, s.genre, r.meta().clone(), vec![]));
@@ -2450,11 +2488,20 @@ mod tests {
                 let p = dj.choose(a, &song);
                 dj.last_kind = Some(p.kind);
                 dj.class = None;
-                pairs.push((p.kind, song.meta.bpm_at(0) - a.meta.bpm_at(0)));
+                pairs.push((p.kind, song.meta.bpm_at(0) - a.meta.bpm_at(0), diff));
             }
             prev = Some(song);
         }
-        (bpms, pairs)
+        (bpms, pairs, keys)
+    }
+
+    /// 主音のピッチクラスごとの曲数 (C から) と、長調系 / 短調系が前の曲から切り替わった回数
+    fn key_stats(keys: &[(i32, bool)]) -> ([usize; 12], usize) {
+        let mut h = [0; 12];
+        for k in keys {
+            h[k.0 as usize] += 1;
+        }
+        (h, keys.windows(2).filter(|w| w[0].1 != w[1].1).count())
     }
 
     /// 平均と標準偏差、1 BPM ごとのヒストグラム (140〜150)
@@ -2475,7 +2522,7 @@ mod tests {
     #[test]
     fn tempo_spreads_over_range() {
         use TransitionKind as K;
-        let (bpms, pairs) = chain(200, None, 11, false);
+        let (bpms, pairs, _) = chain(200, None, 11, false);
         let (_, sd, h) = tempo_stats(&bpms);
         assert!(sd >= 2.5, "{sd} {h:?}");
         assert!(h.iter().all(|&c| c >= 4), "{h:?}");
@@ -2494,19 +2541,61 @@ mod tests {
         assert!(pairs.iter().any(|p| !p.0.overlaps() && p.1.abs() >= 5.0));
     }
 
+    /// 200 曲の連続再生: 重ねない繋ぎではキーも大きく変わる (前の曲とのキーの差が 12 通りのうち 10 通り以上、
+    /// 主音は 12 音とも 5 曲以上)。重ねる繋ぎの組は同じキー・相対調か 5 度関係のまま
+    #[test]
+    fn keys_spread_with_cut_transitions() {
+        let (_, pairs, keys) = chain(200, None, 11, false);
+        let (roots, _) = key_stats(&keys);
+        assert!(roots.iter().all(|&n| n >= 5), "{roots:?}");
+        let (ov, cut): (Vec<&(TransitionKind, f64, i32)>, Vec<_>) =
+            pairs.iter().partition(|p| p.0.overlaps());
+        assert!(ov.iter().all(|p| matches!(p.2, 0 | 5 | 7)), "{ov:?}");
+        let diffs: std::collections::BTreeSet<i32> = cut.iter().map(|p| p.2).collect();
+        assert!(diffs.len() >= 10, "{diffs:?}");
+    }
+
+    /// 重ねない前提で作った曲へは、作曲の後に重ねる種類へ固定し直しても重ねない (近い種類にして「… の代わり」)。
+    /// 固定は次の曲の作曲から効く
+    #[test]
+    fn forced_overlap_respects_composed_link() {
+        use TransitionKind as K;
+        for (class, want) in [
+            (Some(Link::Clean), K::ReverbOut),
+            (Some(Link::Tail), K::ReverbOut),
+            (Some(Link::Overlap), K::LongMix),
+            (None, K::LongMix),
+        ] {
+            let mut dj = Dj::new(1);
+            dj.push(dummy(140.0, 64));
+            dj.push(dummy(141.0, 64));
+            dj.class = class;
+            dj.set_transition(Some(K::LongMix));
+            let (a, b) = (dj.cur.clone().unwrap(), dj.next.clone().unwrap());
+            let p = dj.choose(&a, &b);
+            assert_eq!(p.kind, want, "{class:?}");
+            assert_eq!(p.wanted, (want != K::LongMix).then_some(K::LongMix));
+            assert_eq!(dj.next_link(), Link::Overlap);
+        }
+    }
+
     /// 種類を固定したとき: 重ねる種類に固定ならテンポ差は小さく、その種類のまま。重ねない種類に固定なら
     /// テンポを大きく変えてよい
     #[test]
     fn forced_kind_sets_tempo_class() {
         use TransitionKind as K;
         for k in [K::LongMix, K::FilterSweep] {
-            let (_, pairs) = chain(40, Some(k), 3, false);
+            let (_, pairs, _) = chain(40, Some(k), 3, false);
             assert!(
-                pairs.iter().all(|p| p.0 == k && p.1.abs() <= 4.0),
+                pairs
+                    .iter()
+                    .all(|p| p.0 == k && p.1.abs() <= 4.0 && matches!(p.2, 0 | 5 | 7)),
                 "{pairs:?}"
             );
         }
-        let (bpms, pairs) = chain(60, Some(K::Cut), 3, false);
+        let (bpms, pairs, _) = chain(60, Some(K::Cut), 3, false);
+        let diffs: std::collections::BTreeSet<i32> = pairs.iter().map(|p| p.2).collect();
+        assert!(diffs.len() >= 10, "{diffs:?}");
         assert!(pairs.iter().all(|p| p.0 == K::Cut));
         assert!(
             pairs.iter().filter(|p| p.1.abs() >= 5.0).count() >= 6,
@@ -2528,7 +2617,7 @@ mod tests {
             ("cut 固定", Some(TransitionKind::Cut), false),
         ] {
             for seed in [11, 12, 13] {
-                let (bpms, pairs) = chain(n, forced, seed, legacy);
+                let (bpms, pairs, keys) = chain(n, forced, seed, legacy);
                 let (mean, sd, h) = tempo_stats(&bpms);
                 let max = |o: bool| {
                     pairs
@@ -2546,6 +2635,21 @@ mod tests {
                      最大差 (重ねる {} / 重ねない {}) 種類 {c:?}",
                     max(true),
                     max(false)
+                );
+                let (roots, switches) = key_stats(&keys);
+                let diffs = |o: bool| {
+                    let mut h = [0; 12];
+                    for p in pairs.iter().filter(|p| p.0.overlaps() == o) {
+                        h[p.2 as usize] += 1;
+                    }
+                    h
+                };
+                eprintln!(
+                    "{:<12}   主音 C..B {roots:?} 長調/短調の切り替え {switches} 回 \
+                     キーの差 0..11 (重ねる {:?} / 重ねない {:?})",
+                    "",
+                    diffs(true),
+                    diffs(false)
                 );
             }
         }

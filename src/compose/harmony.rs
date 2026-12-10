@@ -359,6 +359,16 @@ pub(super) fn foreshadow(
     used
 }
 
+/// 1 小節のコード (度数表記、空白区切りで複数可) の構成音のピッチクラス (ビットマスク)。`tonic` は主音
+pub(super) fn bar_mask(scale: Scale, tonic: i32, bar: &str) -> u16 {
+    bar.split_whitespace().fold(0, |m, c| {
+        let (r, tones) = info(scale, c);
+        tones
+            .iter()
+            .fold(m, |m, &x| m | 1 << (tonic + r + x).rem_euclid(12))
+    })
+}
+
 /// 前の曲と重ねるイントロのコード: 小節ごとに、前の曲の最後の 16 小節のうち重なる 2 小節 (ロングミックス 16 小節では
 /// アウトロの前の 8 小節、フィルタースイープ・8 小節のミックスではアウトロ) と半音でぶつかる組が最も少ないダイアトニックの
 /// 三和音を選ぶ (同じなら元のコード、主和音、平行調の主和音の順)。`tonic` は重ねる間の主音 (音程のずれを含む)
