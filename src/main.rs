@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
-  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--skip-after 秒] [--scrub-after 秒]   (GUI)
+  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--scrub-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto]
@@ -175,8 +175,8 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
     }
     let save_dir = cfg
         .save_dir
-        .clone()
-        .unwrap_or_else(engine::default_save_dir);
+        .get_or_insert_with(engine::default_save_dir)
+        .clone();
     let mut i = 0;
     // 譜面ファイルの指定が無ければ作曲し続ける
     let mut compose_next = infinity_bgm::compose::endless(cfg.seed);
@@ -316,6 +316,14 @@ fn status_line(s: &Status) -> String {
         s.xruns,
         s.render_cpu * 100.0,
         s.mixer_cpu * 100.0
+    );
+    // 出力の遅延の見積もり: リングバッファ + デバイス側 (コールバック 1 回のフレーム数, その先頭が鳴るまで)
+    line += &format!(
+        " | 遅延 {:.1}+{:.1} ms (cb {} fr, {:.1} ms)",
+        s.latency.0 * 1e3,
+        s.latency.1 * 1e3,
+        s.callback.0,
+        s.callback.1 * 1e3
     );
     if let Some(e) = &s.error {
         line += &format!(" | エラー: {e}");
