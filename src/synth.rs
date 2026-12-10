@@ -167,8 +167,13 @@ pub enum Preset {
     EuroOrchHit,
     EuroBass,
     EuroLead,
+    EuroHyperSaw,
+    EuroPiano,
     ChipTri,
     ChipPulse12,
+    ChipPwmLead,
+    ChipPwmSweep,
+    ChipDutyCycle,
 }
 
 // ---------------------------------------------------------------------------
@@ -284,6 +289,9 @@ patch_struct!(
         osc: Wave = Wave::Saw,
         /// pulse のデューティ比 (0.05〜0.95)
         duty: f32 = 0.5,
+        /// デューティ比の段階 (0 = 連続)。N なら変調後のデューティ比を 1/N 刻みに丸め、主オシレータの周期の頭で
+        /// 切り替える (NES 風の段階的なデューティ切り替え。8 で 12.5 / 25 / 50 / 75 % を含む 1/8 刻み)
+        pw_steps: u32 = 0,
         /// ユニゾン数 (1〜16)。saw + unison 7 程度で supersaw
         unison: u32 = 1,
         /// ユニゾンのデチューン幅 (半音、両端の差の半分)
@@ -758,6 +766,39 @@ impl Preset {
                 (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 7000.0, 0.1);
                 vib(&mut s, 5.5, 0.25, 0.15);
             }
+            Preset::EuroHyperSaw => {
+                // ユーロビートのシンセリフ用: saw × 7 を広くデチューン + 1 オクターブ上の矩形波 + ノイズ (息・ざらつき)。
+                // アタックは即座、フィルタエンベロープで頭を明るく弾き、短い減衰とリリースで 16 分の粒を立てる (歪みはチェーンの drive)
+                (s.unison, s.detune, s.spread, s.uni_mix) = (7, 0.24, 0.9, 0.85);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.3, 12.0);
+                s.noise = 0.08;
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.15, 0.6, 0.05);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 4500.0, 0.15, 1.3, 0.08);
+            }
+            Preset::EuroPiano => {
+                // 明るい FM ピアノ (落ちサビの鍵盤): 比 2 の FM で中空の硬い倍音を頭に出してすぐ減らし、
+                // 1 オクターブ上の三角波で輪郭を足す (fm_epiano の比 1 より硬く明るい)
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 2.0, 0.6);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Triangle, 0.2, 12.0);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 1.2, 0.2, 0.4);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.35,
+                    sustain: 0.0,
+                    release: 0.2,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Fm,
+                    depth: 2.5,
+                });
+                s.mods.push(ModRoute {
+                    src: ModSrc::Velocity,
+                    dst: ModDst::Fm,
+                    depth: 0.8,
+                });
+            }
             // --- チップチューン ---
             Preset::ChipTri => {
                 // 2A03 の三角波チャンネル: 4 bit の階段状の三角波、音量は一定 (アクセントは音長で)
@@ -768,6 +809,49 @@ impl Preset {
                 // デューティ 12.5% の細いパルス (アルペジオ・和音の高速アルペジオ向け)
                 (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.125, 1);
                 (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.08, 0.6, 0.02);
+            }
+            Preset::ChipPwmLead => {
+                // PWM のリード: 25% を中心に 2 拍周期の三角波 LFO でデューティを 10〜40% に揺らす (うねる厚み)
+                // + 遅れて掛かるビブラート
+                (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.25, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.15, 0.7, 0.05);
+                s.lfo2 = LfoParams {
+                    sync: 2.0,
+                    wave: LfoWave::Triangle,
+                    ..Default::default()
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Lfo2,
+                    dst: ModDst::Pw,
+                    depth: 0.15,
+                });
+                vib(&mut s, 6.0, 0.2, 0.25);
+            }
+            Preset::ChipPwmSweep => {
+                // 発音ごとのデューティの掃引: 50% で鳴り始め、env2 で 1/8 刻みに 12.5% まで細くなる (NES の音色エンベロープ風)
+                (s.osc, s.duty, s.voices, s.pw_steps) = (Wave::Pulse, 0.125, 1, 8);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.12, 0.6, 0.03);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.08,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Pw,
+                    depth: 0.375,
+                });
+            }
+            Preset::ChipDutyCycle => {
+                // ノートごとにデューティを 1/8 刻みで切り替える (12.5〜62.5%。乱数はノートごとに決定的)
+                (s.osc, s.duty, s.voices, s.pw_steps) = (Wave::Pulse, 0.375, 1, 8);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.1, 0.7, 0.03);
+                s.mods.push(ModRoute {
+                    src: ModSrc::Random,
+                    dst: ModDst::Pw,
+                    depth: 0.25,
+                });
             }
         }
         s
@@ -892,7 +976,7 @@ pub enum DrumKit {
     House,
     /// 長くサブの効いたキック、長めのテールのクラップとスネア
     Trance,
-    /// big room: 硬く歪んで音程の残るキック、厚いクラップ (5 連)、低いトライバルタム
+    /// big room: 硬く歪んで音程の残るキック、厚いクラップ (前打ち 3 + 主バースト、長い余韻)、低いトライバルタム
     Bigroom,
     /// ユーロビート: 速く硬いアタックの短いキック、金属的なハット、シンセドラムのクラップ
     Euro,
@@ -930,6 +1014,31 @@ impl Default for DrumParams {
             attack: 0.0,
             kit: DrumKit::Basic,
             reverse: false,
+        }
+    }
+}
+
+/// クラップの形: (バンドパス Hz, レゾナンス, 前打ちの区間 (秒), 間隔, 余韻の時定数, 余韻の音量, 音量)
+fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
+    use DrumKit as K;
+    match kit {
+        K::Basic => (1100.0, 0.35, 0.03, 0.01, 0.1, 0.7, 1.0),
+        K::House => (1250.0, 0.4, 0.032, 0.008, 0.12, 0.6, 1.0),
+        K::Trance => (1000.0, 0.3, 0.033, 0.011, 0.16, 0.7, 0.95),
+        K::Bigroom => (900.0, 0.2, 0.036, 0.012, 0.2, 0.8, 0.85),
+        K::Euro => (1500.0, 0.45, 0.012, 0.006, 0.07, 0.6, 1.15),
+        K::Chip => (2000.0, 0.1, 0.01, 0.01, 0.05, 0.9, 0.7),
+    }
+}
+
+impl DrumParams {
+    /// ノートの拍より前に鳴らし始める長さ (秒)。クラップは前打ちのバーストを拍の前に置き、主バースト
+    /// (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンをこの分だけ早める。譜面上は拍の上のまま)
+    pub fn preroll(&self) -> f32 {
+        if self.kind == DrumKind::Clap && !self.reverse {
+            clap_shape(self.kit).2
+        } else {
+            0.0
         }
     }
 }
@@ -1234,10 +1343,19 @@ impl Inst {
     }
 
     /// midi が None なら音高なしの打撃 (`x`)。len はノートの長さ (サンプル)
-    pub fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32) {
+    /// pre: ドラムのノートオンを拍より早めたサンプル数 (`DrumParams::preroll`)
+    pub fn note_on(
+        &mut self,
+        id: u32,
+        midi: Option<f32>,
+        vel: f32,
+        legato: bool,
+        len: u32,
+        pre: u32,
+    ) {
         match self {
             Inst::Synth(s) => s.note_on(id, midi.unwrap_or(60.0), vel, legato),
-            Inst::Drum(d) => d.note_on(midi, vel, len),
+            Inst::Drum(d) => d.note_on(midi, vel, len, pre),
         }
     }
 
@@ -1302,8 +1420,11 @@ struct Voice {
     inc: [f32; MAX_UNI],
     gl: [f32; MAX_UNI],
     gr: [f32; MAX_UNI],
-    /// モジュレーション後のデューティ比・FM 変調指数
+    /// モジュレーション後のデューティ比・FM 変調指数。pw_steps のときは次の周期の頭で duty_next に切り替える
     duty: f32,
+    duty_next: f32,
+    /// 段階的なデューティのときの直流の補正に使うデューティ比 (切り替えの直流の段差を 2 ms かけて均す)
+    dc: f32,
     fm_idx: f32,
     /// 基音の位相増分 (FM モジュレータ・KS 用)
     base_inc: f32,
@@ -1382,6 +1503,8 @@ impl Synth {
             v.ph2 = 0.0;
             v.mph = 0.0;
             v.duty = duty;
+            v.duty_next = duty;
+            v.dc = duty;
             v.mg = [1.0; 2];
             v.mgs = [0.0; 2];
             for i in 0..n {
@@ -1497,11 +1620,19 @@ impl Synth {
             v.base_inc = (hz / sr).min(0.45);
             v.inc2 = (hz * osc2_ratio / sr).min(0.45);
             v.sub_inc = hz * 0.5 / sr;
-            v.duty = if m[1] != 0.0 {
+            let duty = if m[1] != 0.0 {
                 (p.duty + m[1]).clamp(0.05, 0.95)
             } else {
                 p.duty
             };
+            if p.pw_steps > 0 {
+                let k = p.pw_steps as f32;
+                v.duty_next = ((duty * k).round() / k)
+                    .clamp(1.0 / k, 1.0 - 1.0 / k)
+                    .clamp(0.05, 0.95);
+            } else {
+                v.duty = duty;
+            }
             v.fm_idx = (p.fm_index + m[5]).max(0.0);
             if f.mode != FilterMode::Off {
                 let fc = f.cutoff * (f.env * v.fenv.level + f.lfo_depth * self.lfo + m[2]).exp2();
@@ -1524,6 +1655,12 @@ impl Synth {
         let (amp_pan, env2) = (self.amp_pan, self.env2);
         let p = &self.p;
         let n = self.unison();
+        let stepped = p.pw_steps > 0;
+        let slew = if stepped {
+            1.0 - (-1.0 / (0.002 * self.sr)).exp()
+        } else {
+            0.0
+        };
         let (mut ol, mut or) = (0.0, 0.0);
         for v in self.voices.iter_mut() {
             if v.amp.stage == Stage::Idle {
@@ -1572,11 +1709,22 @@ impl Synth {
                     }
                 }
                 w => {
+                    // 段階的なデューティ: osc の直流の補正 (幅で決まる) を、均したデューティ比の値に置き換える
+                    let dc = if stepped && w == Wave::Pulse {
+                        v.dc += (v.duty - v.dc) * slew;
+                        2.0 * (v.duty - v.dc)
+                    } else {
+                        0.0
+                    };
                     for i in 0..n {
-                        let s = osc(w, v.ph[i], v.inc[i], v.duty);
+                        let s = osc(w, v.ph[i], v.inc[i], v.duty) + dc;
                         v.ph[i] += v.inc[i];
                         if v.ph[i] >= 1.0 {
                             v.ph[i] -= 1.0;
+                            // 段階的なデューティは周期の頭 (立ち上がり) で切り替える (途中で幅が跳ぶとクリックになる)
+                            if i == 0 && stepped {
+                                v.duty = v.duty_next;
+                            }
                         }
                         l += s * v.gl[i];
                         r += s * v.gr[i];
@@ -1703,7 +1851,8 @@ impl Drum {
         }
     }
 
-    fn note_on(&mut self, midi: Option<f32>, vel: f32, len: u32) {
+    /// pre: ノートオンを拍より早めたサンプル数 (`preroll` から曲頭で切り詰めたもの)
+    fn note_on(&mut self, midi: Option<f32>, vel: f32, len: u32, pre: u32) {
         self.clock += 1;
         let vi = self
             .voices
@@ -1801,17 +1950,13 @@ impl Drum {
                 (v.mix, v.tri) = (body, tri);
             }
             DrumKind::Clap => {
-                // (バンドパス Hz, レゾナンス, バースト区間, 間隔, 余韻の時定数, 余韻の音量, 音量)
-                let (bp, q, win, gap, tail, lev, gain) = match kit {
-                    K::Basic => (1100.0, 0.35, 0.03, 0.01, 0.1, 0.7, 1.0),
-                    K::House => (1250.0, 0.4, 0.032, 0.008, 0.12, 0.6, 1.0),
-                    K::Trance => (1000.0, 0.3, 0.033, 0.011, 0.16, 0.7, 0.95),
-                    K::Bigroom => (900.0, 0.2, 0.06, 0.012, 0.2, 0.8, 0.85),
-                    K::Euro => (1500.0, 0.45, 0.012, 0.006, 0.07, 0.6, 1.15),
-                    K::Chip => (2000.0, 0.1, 0.01, 0.01, 0.05, 0.9, 0.7),
-                };
+                let (bp, q, win, gap, tail, lev, gain) = clap_shape(kit);
                 v.svf.set(bp * tm, q, sr);
                 (v.cwin, v.cgap, v.ctail, v.clev, v.gain) = (win, gap, tail, lev, gain);
+                if !p.reverse {
+                    // 前打ちを曲頭で切り詰めた分は飛ばす (主バーストは拍の上のまま)
+                    v.t = ((win * sr) as u32).saturating_sub(pre);
+                }
             }
             DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash | DrumKind::Ride => {
                 let (fc, t) = match p.kind {
@@ -1992,11 +2137,13 @@ fn tick(v: &mut DrumVoice, p: &DrumParams, sr: f32) -> f32 {
             }
         }
         DrumKind::Clap => {
-            // 間隔 cgap のバーストを cwin まで + 残響
+            // 間隔 cgap の前打ちのバースト (0.7) を cwin まで → 主バースト (1.0) + 余韻。cwin が拍の位置
             let e = if t < v.cwin {
-                (-(t % v.cgap) / 0.003).exp()
+                0.7 * (-(t % v.cgap) / 0.003).exp()
             } else {
-                (-(t - v.cwin) / (v.ctail * p.decay.max(0.05))).exp() * v.clev
+                let u = t - v.cwin;
+                (-u / 0.003).exp() * (1.0 - v.clev)
+                    + (-u / (v.ctail * p.decay.max(0.05))).exp() * v.clev
             };
             if t > v.cwin && e < 1e-4 {
                 v.active = false;

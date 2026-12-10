@@ -289,24 +289,28 @@ pub(crate) static EDM: Style = Style {
     p_oct: 0.3,
 };
 
+/// シンセリフ: 16 分の粒を 8 分休符・16 分休符で区切る (docs/genres.md 4.6)。8 分は区切りの前だけ
 pub(crate) static EURO_RIFF: Style = Style {
     cells: &[
         "xxxx.xx.xx.xxxx.",
-        "x-xxx-xxx-x-xxxx",
-        "xxxx-xxx-x-x-x--",
-        "x-x-xxxxx-x-xxx-",
+        "xxx.xxx.xxx.xx.x",
+        "xx.xxx.xxx.xxxx.",
+        "xxxxxx.xxx.xxx.x",
+        "x.xxx.xxxxxx.xx.",
+        "x-xxx.xxxxx.xxx.",
     ],
-    tails: &["xxxx.xx.x-x-x---"],
-    notes: (8, 16),
+    tails: &["xxxx.xx.xxx.x---", "xx.xxx.xxxx.x---"],
+    notes: (10, 16),
     strong: &[0, 4, 8, 12],
     max_leap: 7,
     lo: -4,
     hi: 9,
     p_app: 0.15,
     p_skip: 0.45,
-    p_repeat: 0.0,
-    max_run: 2,
-    mutate: 0.3,
+    // 同音連打 (リフのリズムのフック) を少し
+    p_repeat: 0.15,
+    max_run: 3,
+    mutate: 0.15,
     bars: 1,
     pickup: 0.5,
     pickup_unit: 1,
@@ -316,9 +320,10 @@ pub(crate) static EURO_RIFF: Style = Style {
     climax: (0.4, 0.6),
     forms: &[&[Same, Seq, Same, Tail, Same, Seq, Same, Contrast]],
     figures: &[
-        (Figure::Pedal, 0.35),
-        (Figure::Arp, 0.35),
-        (Figure::Line, 0.3),
+        (Figure::Pedal, 0.3),
+        (Figure::Arp, 0.3),
+        (Figure::Line, 0.25),
+        (Figure::Repeat, 0.15),
     ],
     p_oct: 0.3,
 };
@@ -1771,8 +1776,9 @@ pub(crate) fn pre_chorus(
         };
         let want = start as f64 + (top - start) as f64 * x;
         // 上がる向きを保つ (前の音より 1 段を超えて下がらない)。サビの最初の音には届かない。
-        // 同じ高さは控えめに、3 回は続けない
-        let run2 = i >= 2 && v[i - 1].step == v[i - 2].step;
+        // 同じ高さは控えめに、3 回は続けない。最後の音は次のセクションのアウフタクトと同音連続になりやすいので
+        // 前の音と同じ高さにしない
+        let run2 = (i >= 2 && v[i - 1].step == v[i - 2].step) || (i > 0 && i == n - 1);
         let score = |c: i32| {
             (c as f64 - want).abs()
                 + 0.3 * (c - prev).abs() as f64

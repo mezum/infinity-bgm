@@ -1080,3 +1080,150 @@ pub fn rubs(a: u16, b: u16) -> u32 {
         .map(|p| (rot(b, 1) >> p & 1) as u32 + (rot(b, 11) >> p & 1) as u32)
         .sum()
 }
+
+/// 1 つの sus / dim の和音の使われ方 (docs/harmony.md 10 章)
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Debug, Clone)]
+pub struct Spice {
+    /// 小節 (1 始まり) と小節内の拍 (0 始まり)、セクション名
+    pub bar: u32,
+    pub beat: f64,
+    pub section: String,
+    /// "sus2" / "sus4" / "7sus4" / "dim" / "dim7" / "m7b5"
+    pub kind: &'static str,
+    /// 長さ (拍)
+    pub beats: f64,
+    /// 前・自分・次の和音の根音 (主音からの半音、0〜11) と構成音 (根音からの半音)
+    pub prev: Option<(i32, Vec<i32>)>,
+    pub this: (i32, Vec<i32>),
+    pub next: Option<(i32, Vec<i32>)>,
+    /// sus: 次の和音が同じ根音で 3 度を含む (4 → 3 / 2 → 1 の解決)
+    pub resolved: bool,
+    /// sus: 鳴っている間にメロディが同じ根音の 3 度 (長・短) を鳴らす (sus の音とぶつかる)
+    pub melody_third: bool,
+    /// sus: メロディが sus の音 (4 度 / 2 度) を鳴らす
+    pub melody_sus: bool,
+    /// dim: 次の和音の根音へ半音上行で繋ぐ / 前の和音の根音から半音か全音の上行で来る
+    pub to_next_semitone: bool,
+    pub from_prev_step: bool,
+    /// dim: ベースが dim の根音を鳴らす
+    pub bass_root: bool,
+    /// 鳴っている間のメロディの音のうち、この和音の構成音でも次の和音の構成音でもないものの数
+    pub melody_foreign: usize,
+    /// 鳴っている間のベースの音 (主音からの半音、0〜11)
+    pub bass: Vec<i32>,
+    /// 鳴っている間のメロディの音 (主音からの半音、0〜11)
+    pub melody: Vec<i32>,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+/// 曲中の sus / dim の和音をすべて調べる (`chord_colors` と同じ構成音による判定)
+pub fn spices(s: &Score) -> Vec<Spice> {
+    let cx = Ctx::new(s);
+    let end = *cx.bar_start.last().unwrap();
+    let rel = |t: f64, c: &ResolvedChord| {
+        let (_, sc) = cx.key(t);
+        (sc.semis(c.root_step) + c.acc).rem_euclid(12)
+    };
+    let tonic = |t: f64| cx.key(t).0;
+    let mel: Vec<Ev> = MELODY_TRACKS.iter().flat_map(|n| expand(s, n)).collect();
+    let bass: Vec<Ev> = ["bass", "tri"].iter().flat_map(|n| expand(s, n)).collect();
+    let during = |v: &[Ev], t0: f64, t1: f64, t: f64| -> Vec<i32> {
+        v.iter()
+            .filter(|e| e.beat < t1 - 1e-9 && e.beat + e.dur > t0 + 1e-9)
+            .map(|e| (e.midi - tonic(t)).rem_euclid(12))
+            .collect()
+    };
+    let mut out = vec![];
+    for (i, (t, c)) in cx.chords.iter().enumerate() {
+        let tones = c.tones[..c.len].to_vec();
+        let kind = match tones.as_slice() {
+            [0, 2, 7] => "sus2",
+            [0, 5, 7] => "sus4",
+            [0, 5, 7, 10] => "7sus4",
+            [0, 3, 6] => "dim",
+            [0, 3, 6, 9] => "dim7",
+            [0, 3, 6, 10] => "m7b5",
+            _ => continue,
+        };
+        let t1 = cx.chords.get(i + 1).map_or(end, |x| x.0);
+        let info = |j: usize| {
+            cx.chords
+                .get(j)
+                // 転調をまたいでも比べられるよう、この和音の時点の主音からの半音にする
+                .map(|(tt, cc)| {
+                    let abs = tonic(*tt) + rel(*tt, cc);
+                    (
+                        (abs - tonic(*t)).rem_euclid(12),
+                        cc.tones[..cc.len].to_vec(),
+                    )
+                })
+        };
+        let this = (rel(*t, c), tones.clone());
+        let prev = if i > 0 { info(i - 1) } else { None };
+        let next = info(i + 1);
+        let root = this.0;
+        let m = during(&mel, *t, t1, *t);
+        let b = during(&bass, *t, t1, *t);
+        let third = |pc: i32| matches!((pc - root).rem_euclid(12), 3 | 4);
+        let resolved = next
+            .as_ref()
+            .is_some_and(|(r, nt)| *r == root && (nt.contains(&3) || nt.contains(&4)));
+        let sus_tone = if kind == "sus2" { 2 } else { 5 };
+        let is_tone = |pc: i32, (r, tt): &(i32, Vec<i32>)| {
+            tt.iter().any(|x| (r + x - pc).rem_euclid(12) == 0)
+        };
+        let bar = cx.bar_of(*t);
+        let section = s
+            .sections
+            .iter()
+            .rfind(|x| x.at as usize <= bar + 1)
+            .map_or(String::new(), |x| x.name.clone());
+        out.push(Spice {
+            bar: bar as u32 + 1,
+            beat: t - cx.bar_start[bar],
+            section,
+            kind,
+            beats: t1 - t,
+            resolved,
+            melody_third: m.iter().any(|&pc| third(pc)),
+            melody_sus: m.iter().any(|&pc| (pc - root).rem_euclid(12) == sus_tone),
+            to_next_semitone: next
+                .as_ref()
+                .is_some_and(|n| (n.0 - root).rem_euclid(12) == 1),
+            from_prev_step: prev
+                .as_ref()
+                .is_some_and(|p| matches!((root - p.0).rem_euclid(12), 1 | 2)),
+            bass_root: b.contains(&root),
+            melody_foreign: m
+                .iter()
+                .filter(|&&pc| {
+                    !is_tone(pc, &this) && !next.as_ref().is_some_and(|n| is_tone(pc, n))
+                })
+                .count(),
+            bass: b,
+            melody: m,
+            prev,
+            this,
+            next,
+        });
+    }
+    out
+}
+
+/// 曲のコードの並び: (小節 (1 始まり), 主音からの根音 (0〜11), 構成音, その時点のスケールに無い音を含むか)
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn chord_seq(s: &Score) -> Vec<(u32, i32, Vec<i32>, bool)> {
+    let cx = Ctx::new(s);
+    cx.chords
+        .iter()
+        .map(|(t, c)| {
+            let (_, sc) = cx.key(*t);
+            let r = (sc.semis(c.root_step) + c.acc).rem_euclid(12);
+            let in_key = |pc: i32| (0..7).any(|d| (sc.semis(d) - pc).rem_euclid(12) == 0);
+            let tones = c.tones[..c.len].to_vec();
+            let chroma = tones.iter().any(|&x| !in_key(r + x));
+            (cx.bar_of(*t) as u32 + 1, r, tones, chroma)
+        })
+        .collect()
+}

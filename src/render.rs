@@ -242,6 +242,8 @@ enum Ev {
         vel: f32,
         legato: bool,
         len: u32,
+        /// 音源の preroll で拍より早めたサンプル数 (frame は早めた後の位置)
+        pre: u32,
     },
     Off {
         id: u32,
@@ -465,6 +467,7 @@ impl Resolved<'_> {
                                 vel: n.vel,
                                 legato: n.legato,
                                 len,
+                                pre: 0,
                             },
                         });
                         evs.push(Event {
@@ -617,7 +620,7 @@ impl Renderer {
             tracks.push(TrackRt {
                 inst,
                 fx,
-                events: all_events[ti].clone(),
+                events: preroll(&all_events[ti], &t.inst, sr),
                 ei: 0,
                 lanes,
                 volume: t.volume,
@@ -892,6 +895,35 @@ fn process_order(tracks: &[TrackRt], score: &Score) -> Result<Vec<usize>, String
     Ok(out)
 }
 
+/// 音源が拍より前から鳴る分 (クラップの前打ち) だけノートオンを早める (曲頭より前には出さず、早めた量を
+/// `pre` で音源に伝える)。fx のトリガー (duck など) は早めない元のイベントを使う
+fn preroll(evs: &[Event], inst: &crate::score::Instrument, sr: f32) -> Vec<Event> {
+    let crate::score::Instrument::Drum(d) = inst else {
+        return evs.to_vec();
+    };
+    let n = (d.preroll() * sr) as u64;
+    if n == 0 {
+        return evs.to_vec();
+    }
+    let mut out: Vec<Event> = evs
+        .iter()
+        .map(|e| match e.ev {
+            Ev::On { .. } => {
+                let k = n.min(e.frame);
+                let mut e = *e;
+                e.frame -= k;
+                if let Ev::On { pre, .. } = &mut e.ev {
+                    *pre = k as u32;
+                }
+                e
+            }
+            Ev::Off { .. } => *e,
+        })
+        .collect();
+    out.sort_by_key(|e| (e.frame, matches!(e.ev, Ev::Off { .. })));
+    out
+}
+
 impl TrackRt {
     /// 音源 → fx を通し、結果を sc[me] に書く (volume / pan は mix で掛ける)
     fn process(&mut self, pos: u64, n: usize, ctx: &Ctx, sc: &mut [ScBuf], me: usize) {
@@ -909,7 +941,8 @@ impl TrackRt {
                         vel,
                         legato,
                         len,
-                    } => self.inst.note_on(id, midi, vel, legato, len),
+                        pre,
+                    } => self.inst.note_on(id, midi, vel, legato, len, pre),
                     Ev::Off { id } => self.inst.note_off(id),
                 }
                 self.ei += 1;
@@ -1296,6 +1329,77 @@ mod tests {
                 s.tracks.len(),
                 t_heavy * 180.0 / len
             );
+        }
+    }
+
+    /// 打楽器 1 発の拍からの位置 (ms): (主アタック = 5 ms 窓 (中心) の RMS が最大の -3 dB に最初に達する位置, 立ち上がり = 1 ms 窓の RMS が
+    /// 最大の -20 dB を最初に超える位置, 重心 = 拍の 80 ms 前から 150 ms 後までのエネルギーの 50% に達する位置。どれも拍の 80 ms 前から探す)。
+    /// 2 小節の譜面の 1 小節目 2 拍目 (と block が Some なら同じブロックサイズで) に 1 発置いて描画する
+    pub(crate) fn hit_timing(kind: &str, kit: &str, block: Option<usize>) -> (f64, f64, f64) {
+        let y = format!(
+            "title: t\ngenre: house\nseed: 1\nbars: 2\ntempo: [{{ at: 1, bpm: 140 }}]\n\
+             key: [{{ at: 1, root: C, scale: minor }}]\nclips: {{ hit: {{ notes: \". x . .\" }} }}\n\
+             tracks:\n  - name: d\n    inst: {{ type: drum, kind: {kind}, kit: {kit} }}\n    volume: 0.3\n    clips: [{{ clip: hit, at: 1 }}]\n"
+        );
+        let s = Score::from_yaml(&y).unwrap();
+        let mut r = Renderer::new(&s).unwrap();
+        let beat = r.meta().beats[1] as usize;
+        let mut x = vec![];
+        let mut buf = vec![0.0; 2 * block.unwrap_or(CTRL * 64)];
+        while let n @ 1.. = r.render_block(&mut buf) {
+            x.extend(buf[..n * 2].iter().step_by(2).map(|v| *v as f64));
+        }
+        let sr = SAMPLE_RATE as f64;
+        let ms = |i: usize| (i as f64 - beat as f64) / sr * 1000.0;
+        let (a, b) = (beat - (0.08 * sr) as usize, beat + (0.15 * sr) as usize);
+        let win =
+            |w: usize, i: usize| -> f64 { x[i - w / 2..i + w / 2].iter().map(|v| v * v).sum() };
+        let w5 = (0.005 * sr) as usize;
+        let m5 = (a..b).map(|i| win(w5, i)).fold(0.0, f64::max);
+        let main = (a..b).find(|&i| win(w5, i) >= m5 * 0.5).unwrap();
+        let w1 = (0.001 * sr) as usize;
+        let m1 = (a..b).map(|i| win(w1, i)).fold(0.0, f64::max);
+        let onset = (a..b).find(|&i| win(w1, i) > m1 * 0.01).unwrap();
+        let tot: f64 = x[a..b].iter().map(|v| v * v).sum();
+        let mut acc = 0.0;
+        let half = (a..b)
+            .find(|&i| {
+                acc += x[i] * x[i];
+                acc >= tot / 2.0
+            })
+            .unwrap();
+        (ms(main), ms(onset), ms(half))
+    }
+
+    /// どのキットでもクラップ・スネアの主アタックが拍から ±3 ms、キックから ±3 ms 以内。ブロックサイズで変わらない
+    #[test]
+    fn hits_on_the_beat() {
+        let mut bad = vec![];
+        for kit in ["basic", "house", "trance", "bigroom", "euro", "chip"] {
+            let kick = hit_timing("kick", kit, None).0;
+            for kind in ["clap", "snare"] {
+                let t = hit_timing(kind, kit, None);
+                if t.0.abs() > 3.0 || (t.0 - kick).abs() > 3.0 {
+                    bad.push(format!("{kit} {kind}: {:.1} ms (キック {kick:.1})", t.0));
+                }
+                if hit_timing(kind, kit, Some(77)) != t {
+                    bad.push(format!("{kit} {kind}: ブロックサイズで変わった"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// キット別のキック・クラップ・スネアの拍からの位置。`--ignored --nocapture` で表を出す
+    #[test]
+    #[ignore]
+    fn hit_timing_report() {
+        println!("| kit | 音 | 主アタック (ms) | 立ち上がり (ms) | エネルギー 50% (ms) |");
+        for kit in ["basic", "house", "trance", "bigroom", "euro", "chip"] {
+            for kind in ["kick", "clap", "snare"] {
+                let (m, o, h) = hit_timing(kind, kit, None);
+                println!("| {kit} | {kind} | {m:.1} | {o:.1} | {h:.1} |");
+            }
         }
     }
 }

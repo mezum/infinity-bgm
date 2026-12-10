@@ -218,9 +218,10 @@ fn one_u32() -> u32 {
     1
 }
 
-/// トラックの音源。
+/// トラックの音源。トラックに 1 つだけで数も少ないので、Synth のパラメータを Box にせず持つ
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
+#[allow(clippy::large_enum_variant)]
 pub enum Instrument {
     Synth(SynthParams),
     Drum(DrumParams),
