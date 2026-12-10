@@ -769,6 +769,8 @@ pub struct Chord {
     pub quality: Option<Quality>,
     /// 分数コードのベース音 (キーの度数, 臨時記号)
     pub bass: Option<(i32, i32)>,
+    /// ルート位置のベースのオクターブ (後置の `'` / `,`。`6,` = ベースを度数どおりの帯の 1 オクターブ下に)
+    pub oct: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -828,13 +830,15 @@ pub struct ResolvedChord {
     /// `resolve` は度数で書いたコードのルートと同じ帯 (主音から上の 1 オクターブ) に置き、
     /// `link_basses` が直前のベース音に最も近いオクターブへ動かす
     pub bass: Option<i32>,
+    /// ルート位置のベースのオクターブ (`Chord::oct`)
+    pub oct: i32,
 }
 
 impl ResolvedChord {
-    /// ベース音の主音からの半音数 (分数コードでなければルート)
+    /// ベース音の主音からの半音数 (分数コードでなければルート。オクターブ記号の分を含む)
     pub fn bass_semis(&self, scale: Scale) -> i32 {
         self.bass
-            .unwrap_or_else(|| scale.semis(self.root_step) + self.acc)
+            .unwrap_or_else(|| scale.semis(self.root_step) + self.acc + 12 * self.oct)
     }
 }
 
@@ -858,6 +862,16 @@ pub fn link_basses(chords: &mut [(f64, ResolvedChord)], key: impl Fn(f64) -> (i3
 impl Chord {
     pub fn parse(s: &str) -> Result<Chord, String> {
         let err = |m: &str| format!("コード '{s}': {m}");
+        // 後置のオクターブ記号 (ルート位置のベースの高さ)
+        let body = s.trim_end_matches(['\'', ',']);
+        let marks = &s[body.len()..];
+        let oct = marks.matches('\'').count() as i32 - marks.matches(',').count() as i32;
+        if !marks.is_empty() && body.contains('/') {
+            return Err(err(
+                "分数コードのベース音は直前のベース音に最も近い高さに置かれるので、オクターブ記号は書けません",
+            ));
+        }
+        let s = body;
         let (s, bass) = match s.split_once('/') {
             None => (s, None),
             Some((c, b)) => {
@@ -909,6 +923,7 @@ impl Chord {
             degree,
             quality,
             bass,
+            oct,
         })
     }
 
@@ -940,6 +955,7 @@ impl Chord {
             tones,
             len,
             bass,
+            oct: self.oct,
         }
     }
 }
@@ -955,7 +971,8 @@ impl fmt::Display for Chord {
             write!(f, "/{d}")?;
             write_acc(f, a)?;
         }
-        Ok(())
+        let mark = if self.oct > 0 { "'" } else { "," };
+        write!(f, "{}", mark.repeat(self.oct.unsigned_abs() as usize))
     }
 }
 
@@ -1393,7 +1410,7 @@ pub fn degree_to_midi(
                     p + b - croot + (croot - b + 6).rem_euclid(12) - 6 + 12 * o
                 }
             } else {
-                p + 12 * o
+                p + 12 * (o + c.oct)
             }
         }
         (Follow::Chord, Some(c)) => {
@@ -1731,6 +1748,22 @@ mod tests {
         );
         // 折り返しはルート位置の側で起きる (I – V/7 – vi は B1 → A2)
         assert_eq!(line("1 5/7 6", Scale::Major), [48, 47, 57]);
+        // ルート位置のオクターブ記号: 6, で帯の 1 オクターブ下 (I – V/7 – vi, は C B A と下降)。
+        // パターンのほかの度数も一緒に動く。次の分数コードは記号の付いた高さに寄せる
+        assert_eq!(line("1 5/7 6, 4/5", Scale::Major), [48, 47, 45, 43]);
+        assert_eq!(
+            at("6,", Follow::Root, pats, Scale::Major),
+            at("6", Follow::Root, pats, Scale::Major)
+                .iter()
+                .map(|x| x - 12)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(line("1 4'", Scale::Major), [48, 65]);
+        let c = Chord::parse("5(7),").unwrap();
+        assert_eq!((c.oct, c.to_string()), (-1, "5(7),".to_string()));
+        assert_eq!(Chord::parse("2''").unwrap().to_string(), "2''");
+        // 分数コードはベース音を直前に寄せるので記号は書けない
+        assert!(Chord::parse("1/3,").is_err());
         // ルートと同じベース (1/1) は分数コードでないのと同じ
         assert_eq!(
             at("1/1", Follow::Root, pats, Scale::Major),

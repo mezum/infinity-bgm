@@ -323,6 +323,11 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     }
     // ベースが跳ぶところを転回形で順次進行にする (コードの構成音は変えないのでメロディはそのまま)
     plan.inversions = inversion::apply(&mut plan, &mel, &mut Rng::new(mixed, "inversion"));
+    // ルート位置のベースも直前のベース音に近いオクターブへ (docs/harmony.md 12.6)
+    plan.bass_oct = inversion::bass_line(&plan)
+        .iter()
+        .map(|v| v.iter().map(|x| x.1).collect())
+        .collect();
     plan.peaks = peaks(&plan, &mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
@@ -869,6 +874,8 @@ struct Plan {
     /// 転回形にした (小節, コード) (docs/harmony.md 12 章。集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     inversions: Vec<(u32, String)>,
+    /// 小節ごと・コードごとのルート位置のベースのオクターブ (譜面のコードのオクターブ記号。`inversion::bass_line`)
+    bass_oct: Vec<Vec<i32>>,
     /// メロディ用トラックのオクターブ
     lead_oct: i32,
     kit: Kit,
@@ -885,6 +892,31 @@ struct Plan {
     /// 重ねる繋ぎで、セットアップの最後の小節に重なる前の曲の音 (この曲のキーでのピッチクラスのビットマスク。
     /// 8 小節の繋ぎと 16 小節のロングミックスの両方。重ねない繋ぎは 0)。ここと半音でぶつかるアプローチの音は置かない
     setup_avoid: u16,
+}
+
+impl Plan {
+    /// 譜面に書く小節 i (0 始まり) のコード。ルート位置のベースのオクターブ記号 (`6,`) を付ける
+    fn chord_text(&self, i: usize) -> String {
+        self.chords[i]
+            .split_whitespace()
+            .enumerate()
+            .map(|(k, t)| {
+                let o = self.bass_oct_at(i, k);
+                let mark = if o > 0 { "'" } else { "," };
+                format!("{t}{}", mark.repeat(o.unsigned_abs() as usize))
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// 小節 i (0 始まり) の k 番目のコードのベースのオクターブ (オクターブ記号の数)
+    fn bass_oct_at(&self, i: usize, k: usize) -> i32 {
+        self.bass_oct
+            .get(i)
+            .and_then(|v| v.get(k))
+            .copied()
+            .unwrap_or(0)
+    }
 }
 
 /// 伴奏パターンの選択 (clip 名)
@@ -1248,6 +1280,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         build_kinds: builds.kinds(),
         sus_left,
         inversions: vec![],
+        bass_oct: vec![],
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
     }
@@ -1986,6 +2019,17 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 let lp = pitch(&n);
                 // ピッチクラスは主音基準 (コードの構成音 c.mask と同じ)
                 let lead_pc = h.pc(n.start, n.step);
+                // 分数コードのベース音 (転回形の 3 度・5 度・7 度) は重ねない (第 1 転回の 3 度の重複を避ける。docs/harmony.md 12.6)
+                let slash_pc = {
+                    let toks: Vec<&str> = p.chords[(n.start / BAR) as usize]
+                        .split_whitespace()
+                        .collect();
+                    let k = (n.start % BAR) as usize * toks.len() / BAR as usize;
+                    Chord::parse(toks[k])
+                        .ok()
+                        .and_then(|c| c.bass)
+                        .map(|(d, a)| (p.scale.semis(d - 1) + a).rem_euclid(12))
+                };
                 let ok = |d: i32, triad: bool| {
                     let st = n.step + d;
                     let hn = Note {
@@ -2002,6 +2046,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                         && ([3, 4, 7, 8, 9, 12].contains(&iv) || (triad && iv == 5))
                         && hp >= HARM_FLOOR
                         && !near(lead_pc)
+                        && slash_pc != Some(hpc)
                         && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(pc))
                 };
                 let Some(&d1) = prefs.iter().find(|&&d| ok(d, false)) else {
@@ -3279,7 +3324,10 @@ impl Builder {
             let mut bar = s.at;
             while bar < s.end() {
                 let to = (bar + 8).min(s.end());
-                let text = p.chords[(bar - 1) as usize..(to - 1) as usize].join(" | ");
+                let text = ((bar - 1) as usize..(to - 1) as usize)
+                    .map(|i| p.chord_text(i))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
                 chords.push(ChordProg {
                     at: bar,
                     prog: ChordBars::parse(&text).unwrap(),

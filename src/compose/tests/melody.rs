@@ -391,6 +391,19 @@ fn lead_harmony() {
                 if e.mask >> pc & 1 == 0 {
                     bad.push(format!("{at}: コードトーンでない"));
                 }
+                // 分数コードのベース音 (転回形の 3 度など) を重ねない (docs/harmony.md 12.6)
+                let bar = (e.beat / 4.0) as u32 + 1;
+                let slash = s.chords.iter().find_map(|c| {
+                    let toks = c.prog.0.get(bar.checked_sub(c.at)? as usize)?;
+                    let k = ((e.beat / 4.0).fract() * toks.len() as f64) as usize;
+                    let key = s.key.iter().rfind(|k| k.at.bar <= bar)?;
+                    toks[k]
+                        .bass
+                        .map(|(d, a)| key.root.midi + key.scale.semis(d - 1) + a)
+                });
+                if slash.is_some_and(|b| (b - pc).rem_euclid(12) == 0) {
+                    bad.push(format!("{at}: 分数コードのベース音を重ねた"));
+                }
                 let semi = |x: i32| [1, 11].contains(&(pc - x).rem_euclid(12));
                 let sounding = bass
                     .iter()
@@ -472,6 +485,29 @@ fn bass_pattern_distribution() {
                     let c = &s.clips[&p.clip];
                     if p.clip.starts_with("fill_") {
                         fills += 1;
+                        // 次のルートへのアプローチは、次のコードのベース音 (オクターブ記号の高さ) の 1〜2 半音下
+                        if p.clip == "fill_bass_appr" {
+                            let beat = (p.at.bar - 1) as f64 * 4.0 + 3.5;
+                            let a = stats::expand(&s, &t.name)
+                                .into_iter()
+                                .find(|e| (e.beat - beat).abs() < 1e-6)
+                                .map(|e| e.midi);
+                            let oct = t
+                                .clips
+                                .iter()
+                                .find(|q| q.param.is_none() && !q.clip.starts_with("fill_"))
+                                .map_or(0, |q| q.octave);
+                            let tgt = stats::bass_line(&s)
+                                .into_iter()
+                                .find(|b| b.bar == p.at.bar + 1)
+                                .map(|b| b.midi + 12 * oct);
+                            if !a.zip(tgt).is_some_and(|(a, t)| (1..=2).contains(&(t - a))) {
+                                bad.push(format!(
+                                    "{g:?} {seed} 小節 {}: アプローチ {a:?} → {tgt:?}",
+                                    p.at.bar
+                                ));
+                            }
+                        }
                         continue;
                     }
                     let name = p.clip.strip_suffix("_f").unwrap_or(&p.clip).to_string();
