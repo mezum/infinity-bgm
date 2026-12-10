@@ -113,6 +113,8 @@ pub enum ModDst {
     Pan,
     /// FM の変調指数 (fm_index に加算)
     Fm,
+    /// 音量エンベロープの decay の長さ (オクターブ: decay × 2^(depth × 入力))。keytrack で低音ほど長く
+    Decay,
 }
 
 /// モジュレーション割り当て 1 本 (`{ src: lfo1, dst: pitch, depth: 0.3 }`)
@@ -174,6 +176,19 @@ pub enum Preset {
     ChipPwmLead,
     ChipPwmSweep,
     ChipDutyCycle,
+    /// 以下は楽器系 (鍵盤・ストリングス・ギター)
+    Rhodes,
+    Wurli,
+    GrandPiano,
+    SoftPiano,
+    StringStac,
+    StringLegato,
+    StringPizz,
+    StringTrem,
+    GtrPower,
+    GtrMute,
+    GtrLead,
+    GtrClean,
 }
 
 // ---------------------------------------------------------------------------
@@ -323,6 +338,8 @@ patch_struct!(
         osc2_pitch: f32 = 0.0,
         /// ホワイトノイズの音量
         noise: f32 = 0.0,
+        /// ノイズの減衰 (秒、-35 dB まで)。0 なら一定 (従来)。ハンマーやピックの打撃音
+        noise_decay: f32 = 0.0,
         /// osc: fm のモジュレータ周波数比
         fm_ratio: f32 = 1.0,
         /// osc: fm の変調指数 (ラジアン)
@@ -396,6 +413,10 @@ impl<'de> Deserialize<'de> for SynthParams {
         v.apply(p);
         Ok(v)
     }
+}
+
+fn route(s: &mut SynthParams, src: ModSrc, dst: ModDst, depth: f32) {
+    s.mods.push(ModRoute { src, dst, depth });
 }
 
 impl Preset {
@@ -853,6 +874,142 @@ impl Preset {
                     depth: 0.25,
                 });
             }
+            // --- 鍵盤 (docs/sound_design.md「楽器系の音源」) ---
+            Preset::Rhodes => {
+                // Rhodes 風: サインの胴 + 比 14 の FM で頭だけ鳴る柔らかいトーンバーの鐘 (13 / 15 倍音)。
+                // 強く弾くほど鐘が明るい。高音は変調を減らして折り返しを避け、減衰も短く
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 14.0, 0.0);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.12, 12.0);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 2.5, 0.12, 0.35);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.18,
+                    sustain: 0.0,
+                    release: 0.1,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 0.8);
+                route(&mut s, ModSrc::Velocity, ModDst::Fm, 0.5);
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.3);
+                route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.4);
+                route(&mut s, ModSrc::Keytrack, ModDst::Pan, 0.1);
+            }
+            Preset::Wurli => {
+                // Wurlitzer 風: FM (比 1) を深めに残したリードっぽい倍音 + 同じ高さの矩形波を少し (リードの鳴り)。
+                // ベロシティで頭が吠える。歪みとトレモロはチェーン (drive / tremolo) で
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 1.0, 1.1);
+                (s.osc2, s.osc2_level) = (Wave::Square, 0.1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 1.4, 0.3, 0.2);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 3800.0, 0.1);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.3,
+                    sustain: 0.0,
+                    release: 0.1,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 1.2);
+                route(&mut s, ModSrc::Velocity, ModDst::Fm, 0.8);
+                route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.3);
+            }
+            Preset::GrandPiano | Preset::SoftPiano => {
+                // グランドピアノ風: saw × 3 (2) をわずかにずらした複数弦 + 少し高い (伸びた) 1 オクターブ上のサイン
+                // (インハーモニシティ風のうなり) + ハンマーのノイズ (25 ms で消える)。フィルタエンベロープで頭の高次倍音を
+                // 速く減衰させ、高い音・強い音ほど明るく、低い音ほど長く鳴る (keytrack → decay)。低音が左・高音が右 (keytrack → pan)
+                let soft = p == Preset::SoftPiano;
+                (s.unison, s.detune, s.spread) = if soft {
+                    (2, 0.025, 0.5)
+                } else {
+                    (3, 0.03, 0.4)
+                };
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.22, 12.06);
+                (s.noise, s.noise_decay) = if soft { (0.12, 0.02) } else { (0.3, 0.025) };
+                s.voices = 10;
+                (s.attack, s.decay, s.sustain, s.release) =
+                    (0.001, if soft { 4.5 } else { 3.5 }, 0.0, 0.3);
+                (f.mode, f.cutoff, f.reso, f.env) = if soft {
+                    (FilterMode::Lp, 700.0, 0.05, 2.2)
+                } else {
+                    (FilterMode::Lp, 1100.0, 0.05, 2.8)
+                };
+                (f.attack, f.decay, f.sustain, f.release) =
+                    (0.001, if soft { 0.7 } else { 0.5 }, 0.0, 0.3);
+                route(&mut s, ModSrc::Keytrack, ModDst::Cutoff, 0.9);
+                route(
+                    &mut s,
+                    ModSrc::Velocity,
+                    ModDst::Cutoff,
+                    if soft { 1.2 } else { 1.0 },
+                );
+                route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.6);
+                // 奏者から見た配置: 低音が左、高音が右 (C2 で -0.3、C6 で +0.3)
+                route(&mut s, ModSrc::Keytrack, ModDst::Pan, 0.15);
+            }
+            // --- ストリングス ---
+            Preset::StringStac => {
+                // スタッカート / スピッカート: saw × 4、速いアタックと短い減衰、弓の擦れ (ノイズ) を頭に少し
+                (s.unison, s.detune, s.spread) = (4, 0.1, 0.8);
+                (s.noise, s.noise_decay) = (0.05, 0.04);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.004, 0.14, 0.0, 0.08);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 2600.0, 0.1, 1.2, 0.08);
+                route(&mut s, ModSrc::Velocity, ModDst::Cutoff, 0.6);
+            }
+            Preset::StringLegato => {
+                // セクションのレガート: saw × 5、string_pad より速いアタックと明るさ、遅れて掛かる深めのビブラート
+                // (ソロは unison: 1 で)
+                (s.unison, s.detune, s.spread) = (5, 0.09, 0.9);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.12, 1.0, 0.9, 0.35);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 3800.0, 0.1);
+                vib(&mut s, 5.2, 0.45, 0.15);
+            }
+            Preset::StringPizz => {
+                // ピチカート: 撥弦 (KS) を強めにダンピングして短く減衰させ、ローパスで胴の丸さ
+                (s.osc, s.ks_damp) = (Wave::Ks, 0.45);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.001, 0.45, 0.0, 0.1);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 3000.0, 0.1);
+            }
+            Preset::StringTrem => {
+                // トレモロ (弓の速い往復): saw × 4 の持続音の音量を 12.5 Hz の三角波で揺らす
+                (s.unison, s.detune, s.spread) = (4, 0.1, 0.9);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.15, 1.0, 0.9, 0.3);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 3200.0, 0.1);
+                s.lfo2 = LfoParams {
+                    rate: 12.5,
+                    wave: LfoWave::Triangle,
+                    ..Default::default()
+                };
+                route(&mut s, ModSrc::Lfo2, ModDst::Amp, 0.45);
+            }
+            // --- エレキギター (KS の弦 + ピックのノイズ。歪みとキャビネットはチェーンで) ---
+            Preset::GtrPower => {
+                // 歪ませる前提のパワーコード: 明るく長く鳴る弦、歪みの前で 4.5 kHz 以上を落とす (折り返し対策)
+                (s.osc, s.ks_damp) = (Wave::Ks, 0.2);
+                (s.noise, s.noise_decay) = (0.25, 0.015);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.001, 1.0, 1.0, 0.08);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 4500.0, 0.1);
+            }
+            Preset::GtrMute => {
+                // パームミュートの刻み: 強いダンピング・短い減衰・ローパス 1.8 kHz + 1 オクターブ下のサイン (胴鳴りの「ズン」)
+                (s.osc, s.ks_damp, s.sub) = (Wave::Ks, 0.6, 0.35);
+                (s.noise, s.noise_decay) = (0.2, 0.008);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.001, 0.18, 0.0, 0.04);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 1800.0, 0.1);
+            }
+            Preset::GtrLead => {
+                // リード: モノ (タイでレガート、グライドでスライド)、サステインの長い弦 + ディレイビブラート
+                (s.osc, s.ks_damp) = (Wave::Ks, 0.15);
+                (s.noise, s.noise_decay) = (0.15, 0.01);
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.05, 0.002, 1.0, 1.0, 0.15);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 4000.0, 0.1);
+                vib(&mut s, 5.5, 0.3, 0.3);
+            }
+            Preset::GtrClean => {
+                // クリーンのカッティング / アルペジオ: 中くらいのダンピング、1.2 秒で減衰 (コーラスはチェーンで)
+                (s.osc, s.ks_damp) = (Wave::Ks, 0.35);
+                (s.noise, s.noise_decay) = (0.12, 0.006);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.001, 1.2, 0.0, 0.15);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 6000.0, 0.1);
+            }
         }
         s
     }
@@ -873,6 +1030,7 @@ params!(SynthParams {
     osc2_level,
     osc2_pitch,
     noise,
+    noise_decay,
     fm_ratio,
     fm_index,
     ks_damp
@@ -952,6 +1110,21 @@ pub enum DrumKind {
     Uplifter,
     /// ダウンリフター (ノイズの下降スイープ + 2 オクターブ下降するトーン)
     Downlifter,
+    /// ウインドチャイム: 金属の短い棒 (非整数倍音) を音長のあいだに `grains` 本、高音域で順に鳴らすグリッサンド。
+    /// 最初の粒が音長の頭、最後の粒が音長の終わり。粒ごとに左右へ振る
+    WindChime,
+}
+
+/// ウインドチャイムのグリッサンドの向き
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChimeDir {
+    /// 低い棒から高い棒へ
+    #[default]
+    Up,
+    Down,
+    /// 順不同 (風で揺れた感じ)
+    Random,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1001,6 +1174,14 @@ pub struct DrumParams {
     pub kit: DrumKit,
     /// 逆再生: ノートの音長ぶんを先に合成し、後ろから読む (音長の終わりにアタックが来て、ちょうど切れる)
     pub reverse: bool,
+    /// wind_chime: 粒 (棒を鳴らす回数) の数 (1〜24)
+    pub grains: u32,
+    /// wind_chime: 一番低い棒から一番高い棒までの幅 (半音)
+    pub range: f32,
+    /// wind_chime: グリッサンドの向き
+    pub dir: ChimeDir,
+    /// wind_chime: 時刻・音程・強さ・パンのばらつき (0〜1)
+    pub jitter: f32,
 }
 
 impl Default for DrumParams {
@@ -1014,6 +1195,10 @@ impl Default for DrumParams {
             attack: 0.0,
             kit: DrumKit::Basic,
             reverse: false,
+            grains: 12,
+            range: 24.0,
+            dir: ChimeDir::Up,
+            jitter: 0.3,
         }
     }
 }
@@ -1051,13 +1236,19 @@ serialize_non_default!(DrumParams {
     noise,
     attack,
     kit,
-    reverse
+    reverse,
+    grains,
+    range,
+    dir,
+    jitter
 });
 params!(DrumParams {
     tune,
     decay,
     tone,
-    attack
+    attack,
+    range,
+    jitter
 });
 
 // ---------------------------------------------------------------------------
@@ -1329,6 +1520,8 @@ impl Inst {
                         .iter()
                         .any(|m| matches!(m.dst, ModDst::Amp | ModDst::Pan)),
                     env2: p.mods.iter().any(|m| m.src == ModSrc::Env2),
+                    decay_mod: p.mods.iter().any(|m| m.dst == ModDst::Decay),
+                    nz_c: 1.0,
                 }))
             }
             crate::score::Instrument::Drum(p) => Inst::Drum(Box::new(Drum::new(p, seed, sr))),
@@ -1403,6 +1596,10 @@ pub(crate) struct Synth {
     /// amp / pan への割り当てがあるか、env2 を使うか (mods の構成は途中で変わらない)
     amp_pan: bool,
     env2: bool,
+    /// decay への割り当てがある (ボイスごとの音量エンベロープの係数 `Voice::amp_c` を使う)
+    decay_mod: bool,
+    /// ノイズの減衰の 1 サンプルあたりの係数 (noise_decay > 0 のとき)
+    nz_c: f32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1448,6 +1645,10 @@ struct Voice {
     ks: Vec<f32>,
     ks_w: usize,
     ks_prev: f32,
+    /// ボイスごとの音量エンベロープの係数 (decay への割り当てがあるとき)
+    amp_c: EnvC,
+    /// ノイズの音量 (noise_decay > 0 のとき発音ごとに 1 から減衰)
+    nz: f32,
 }
 
 impl Synth {
@@ -1491,6 +1692,8 @@ impl Synth {
         v.age = self.clock;
         v.vel = vel;
         v.t = 0;
+        v.nz = 1.0;
+        v.amp_c = self.amp_c;
         if !(mono && was_held && self.p.glide > 0.0) {
             v.midi = midi;
         }
@@ -1552,6 +1755,10 @@ impl Synth {
         let p = &self.p;
         let sr = self.sr;
         self.amp_c = EnvC::new(p.attack, p.decay, p.sustain, p.release, sr, p.curve);
+        if p.noise_decay > 0.0 {
+            self.nz_c = (-4.0 / (p.noise_decay * sr)).exp();
+        }
+        let decay_mod = self.decay_mod;
         let f = &p.filter;
         self.filt_c = EnvC::new(f.attack, f.decay, f.sustain, f.release, sr, p.curve);
         let e = &p.env2;
@@ -1593,8 +1800,8 @@ impl Synth {
             } else {
                 p.arp[(v.t as f32 / sr * p.arp_rate) as usize % p.arp.len()]
             };
-            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm]
-            let mut m = [0f32; 6];
+            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm, decay]
+            let mut m = [0f32; 7];
             for r in &p.mods {
                 let fade = |l: &LfoParams| {
                     if l.delay > 0.0 {
@@ -1634,6 +1841,10 @@ impl Synth {
                 v.duty = duty;
             }
             v.fm_idx = (p.fm_index + m[5]).max(0.0);
+            if decay_mod {
+                let d = p.decay * m[6].clamp(-6.0, 6.0).exp2();
+                v.amp_c = EnvC::new(p.attack, d, p.sustain, p.release, sr, p.curve);
+            }
             if f.mode != FilterMode::Off {
                 let fc = f.cutoff * (f.env * v.fenv.level + f.lfo_depth * self.lfo + m[2]).exp2();
                 v.fl.set(fc, f.reso, sr);
@@ -1741,7 +1952,11 @@ impl Synth {
                 r += s;
             }
             if p.noise > 0.0 {
-                let s = rand(&mut v.noise) * p.noise;
+                let mut s = rand(&mut v.noise) * p.noise;
+                if p.noise_decay > 0.0 {
+                    s *= v.nz;
+                    v.nz *= self.nz_c;
+                }
                 l += s;
                 r += s;
             }
@@ -1766,7 +1981,12 @@ impl Synth {
             if env2 {
                 v.env2.next(&self.env2_c);
             }
-            let a = v.amp.next(&self.amp_c) * v.vel;
+            let c = if self.decay_mod {
+                &v.amp_c
+            } else {
+                &self.amp_c
+            };
+            let a = v.amp.next(c) * v.vel;
             v.t += 1;
             ol += l * a;
             or += r * a;
@@ -1794,6 +2014,24 @@ const METAL: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
 
 /// 逆再生で合成する長さの上限 (秒)。これより長いノートは頭が無音になる (終わりの位置は変わらない)
 const REV_MAX_SEC: f32 = 8.0;
+
+/// ウインドチャイムの粒の上限
+const MAX_GRAINS: usize = 24;
+
+/// ウインドチャイムの棒の振動モード (両端自由の棒の 1〜3 次: 1 : 2.756 : 5.404) と相対音量
+const CHIME_MODES: [(f32, f32); 3] = [(1.0, 1.0), (2.756, 0.5), (5.404, 0.25)];
+
+/// ウインドチャイムの 1 粒 (棒を 1 回鳴らす)。モードごとに減衰する回転 (coupled form) で正弦波を作る
+#[derive(Debug, Clone, Copy, Default)]
+struct Grain {
+    /// 鳴り始め (ノートオンからのサンプル数) と鳴っている長さ
+    start: u32,
+    life: u32,
+    gl: f32,
+    gr: f32,
+    /// モードごとの [x, y, cos, sin, 減衰]。出力は y
+    m: [[f32; 5]; 3],
+}
 
 #[derive(Debug, Clone, Default)]
 struct DrumVoice {
@@ -1837,6 +2075,10 @@ struct DrumVoice {
     fmul: f32,
     /// 逆再生中 (rev バッファを後ろから読む)
     rev: bool,
+    /// ウインドチャイムの粒と数、鳴り終わる位置
+    grains: [Grain; MAX_GRAINS],
+    ng: usize,
+    end: u32,
 }
 
 impl Drum {
@@ -2012,9 +2254,31 @@ impl Drum {
                 v.fmul = ((if up { 2.0 } else { -2.0 }) / v.len as f32).exp2();
                 v.mix = 0.6 * p.tone;
             }
+            DrumKind::WindChime => chime_setup(&mut v, p, sr),
             DrumKind::Riser | DrumKind::Fall => {}
         }
-        if p.reverse {
+        let chime = p.kind == DrumKind::WindChime;
+        if p.reverse && chime {
+            // ステレオ (L, R 交互) で音長ぶんを合成して後ろから読む
+            let n = (v.len as usize).min((REV_MAX_SEC * sr) as usize);
+            let mut fwd = v.clone();
+            let buf = &mut self.rev[vi];
+            buf.clear();
+            buf.reserve(2 * n);
+            for _ in 0..n {
+                let (l, r) = if fwd.active {
+                    chime_tick(&mut fwd)
+                } else {
+                    (0.0, 0.0)
+                };
+                buf.extend([l, r]);
+            }
+            let fade = ((0.03 * sr) as usize).min(n / 2).max(1);
+            for (i, x) in buf.chunks_mut(2).rev().take(fade).enumerate() {
+                x.iter_mut().for_each(|x| *x *= i as f32 / fade as f32);
+            }
+            v.rev = true;
+        } else if p.reverse {
             // 音長ぶん (上限 REV_MAX_SEC) を先に合成しておき、後ろから読む
             let n = (v.len as usize).min((REV_MAX_SEC * sr) as usize);
             let mut fwd = v.clone();
@@ -2053,6 +2317,28 @@ impl Drum {
     fn next(&mut self) -> (f32, f32) {
         let p = &self.p;
         let sr = self.sr;
+        if p.kind == DrumKind::WindChime {
+            let (mut ol, mut or) = (0.0, 0.0);
+            for (v, buf) in self.voices.iter_mut().zip(&self.rev).filter(|x| x.0.active) {
+                let (l, r) = if v.rev {
+                    let i = (v.len - v.t) as usize;
+                    v.t += 1;
+                    if v.t >= v.len {
+                        v.active = false;
+                    }
+                    if i <= buf.len() / 2 {
+                        (buf[2 * i - 2], buf[2 * i - 1])
+                    } else {
+                        (0.0, 0.0)
+                    }
+                } else {
+                    chime_tick(v)
+                };
+                ol += l * v.vel;
+                or += r * v.vel;
+            }
+            return (ol, or);
+        }
         let mut out = 0.0;
         for (v, buf) in self.voices.iter_mut().zip(&self.rev).filter(|x| x.0.active) {
             let s = if v.rev {
@@ -2087,6 +2373,103 @@ fn sweep_ctrl(v: &mut DrumVoice, k: DrumKind, sr: f32) {
         1.0 - x
     };
     v.svf.set(400.0 * v.tm * 20f32.powf(x), 0.5, sr);
+}
+
+/// ウインドチャイムの粒を決める (時刻・棒の音程・強さ・パン)。乱数はボイスの種 (シード + 発音の通し番号) から
+fn chime_setup(v: &mut DrumVoice, p: &DrumParams, sr: f32) {
+    let n = (p.grains as usize).clamp(1, MAX_GRAINS);
+    let j = p.jitter.clamp(0.0, 1.0);
+    let mut rng = v.noise ^ 0x2545_f491;
+    // 演奏順 → 棒の番号 (低い順)
+    let mut order: [usize; MAX_GRAINS] = std::array::from_fn(|i| i);
+    match p.dir {
+        ChimeDir::Up => {}
+        ChimeDir::Down => order[..n].reverse(),
+        ChimeDir::Random => {
+            for i in (1..n).rev() {
+                let k = ((rand(&mut rng) * 0.5 + 0.5) * (i + 1) as f32) as usize;
+                order.swap(i, k.min(i));
+            }
+        }
+    }
+    // 一番低い棒 1.6 kHz (tune と音高で移調)。高い棒・高いモードほど短く鳴る
+    let base = 1600.0 * v.tm;
+    let step = if n > 1 {
+        v.len as f32 / (n - 1) as f32
+    } else {
+        0.0
+    };
+    let tau0 = 0.45 * p.decay.max(0.05);
+    let mut end = 0;
+    for k in 0..n {
+        let tube = order[k];
+        let x = if n > 1 {
+            tube as f32 / (n - 1) as f32
+        } else {
+            0.5
+        };
+        // 両端の粒は音長の頭と終わりに合わせ、間の粒だけ時刻を揺らす
+        let dt = if k == 0 || k == n - 1 {
+            0.0
+        } else {
+            rand(&mut rng) * 0.45 * j * step
+        };
+        let start = (k as f32 * step + dt).max(0.0) as u32;
+        let f = base * ((p.range * x + rand(&mut rng) * 0.6 * j) / 12.0).exp2();
+        let amp = 1.0 - 0.45 * j * (rand(&mut rng) * 0.5 + 0.5);
+        let pan = ((x * 2.0 - 1.0) * 0.7 + rand(&mut rng) * 0.25 * j).clamp(-1.0, 1.0);
+        let tau = tau0 * (2000.0 / f).powf(0.3);
+        let g = &mut v.grains[k];
+        g.start = start;
+        g.life = (tau * 9.2 * sr) as u32;
+        (g.gl, g.gr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
+        for (m, &(ratio, a)) in g.m.iter_mut().zip(&CHIME_MODES) {
+            let fm = f * ratio;
+            // 明るさ (tone) で上のモードの量を変える。ナイキストに近いモードは鳴らさない
+            let a = if fm < 0.42 * sr {
+                amp * a * if ratio > 1.0 { 2.0 * p.tone } else { 1.0 }
+            } else {
+                0.0
+            };
+            let w = TAU * fm / sr;
+            *m = [
+                a,
+                0.0,
+                w.cos(),
+                w.sin(),
+                (-1.0 / (tau / ratio.powf(0.7) * sr)).exp(),
+            ];
+        }
+        end = end.max(start + g.life);
+    }
+    v.ng = n;
+    v.end = end.max(1);
+}
+
+/// ウインドチャイムを 1 サンプル進める (L, R)
+#[inline]
+fn chime_tick(v: &mut DrumVoice) -> (f32, f32) {
+    let t = v.t;
+    let (mut l, mut r) = (0.0, 0.0);
+    for g in v.grains[..v.ng].iter_mut() {
+        if t < g.start || t >= g.start + g.life {
+            continue;
+        }
+        let mut s = 0.0;
+        for m in g.m.iter_mut() {
+            let [x, y, c, sn, d] = *m;
+            m[0] = d * (x * c - y * sn);
+            m[1] = d * (x * sn + y * c);
+            s += m[1];
+        }
+        l += s * g.gl;
+        r += s * g.gr;
+    }
+    v.t += 1;
+    if v.t >= v.end {
+        v.active = false;
+    }
+    (l * 0.3, r * 0.3)
 }
 
 /// 胴の波形 (サインか 4 bit の三角波)。位相 0 で 0 から上がる
@@ -2204,6 +2587,8 @@ fn tick(v: &mut DrumVoice, p: &DrumParams, sr: f32) -> f32 {
             }
             s * a
         }
+        // ステレオなので chime_tick で鳴らす (ここには来ない)
+        DrumKind::WindChime => 0.0,
         DrumKind::Riser | DrumKind::Fall | DrumKind::Uplifter | DrumKind::Downlifter => {
             let x = v.t as f32 / v.len as f32;
             let up = matches!(p.kind, DrumKind::Riser | DrumKind::Uplifter);
@@ -2240,6 +2625,7 @@ fn tick(v: &mut DrumVoice, p: &DrumParams, sr: f32) -> f32 {
                 | DrumKind::Downlifter
                 | DrumKind::SubDrop
                 | DrumKind::Impact
+                | DrumKind::WindChime
         )
     {
         v.active = false;

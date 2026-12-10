@@ -325,6 +325,8 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     layer_low(&mut b, &plan);
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
+    sound::instruments(&mut b, &plan);
+    sound::stereo(&mut b, &plan);
     let mut score = b.finish(&plan);
     score.mood = Some(crate::score::MoodInfo {
         setting: opts.mood,

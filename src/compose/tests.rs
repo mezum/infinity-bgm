@@ -4245,6 +4245,348 @@ fn spice_rules() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+// ---------------------------------------------------------------------------
+// 楽器系の音源 (鍵盤・ストリングス・ギター・ウインドチャイム)
+// ---------------------------------------------------------------------------
+
+/// 追加した楽器系のプリセットと、比べる同じ役割の既存プリセット
+const INSTRUMENT_PRESETS: [(&str, &str); 12] = [
+    ("rhodes", "fm_epiano"),
+    ("wurli", "fm_epiano"),
+    ("grand_piano", "house_piano"),
+    ("soft_piano", "fm_epiano"),
+    ("string_stac", "stab"),
+    ("string_legato", "string_pad"),
+    ("string_pizz", "pluck"),
+    ("string_trem", "string_pad"),
+    ("gtr_power", "ks_pluck"),
+    ("gtr_mute", "pluck"),
+    ("gtr_lead", "ks_pluck"),
+    ("gtr_clean", "ks_pluck"),
+];
+
+const INST_PHRASE: &str = "1:8 3 5 8 5 3 1:4 | [1 3 5]:1";
+/// 音域の両端 (2 オクターブ下の和音と 2〜3 オクターブ上の速い音)
+const INST_EXTREMES: &str = "[1,, 5,,]:2 1,,:2 | 1'':16 3'' 5'' 1''' 5'' 3'' 1'':8 .:4.";
+
+/// 譜面をブロックサイズ block で描画する
+fn render_blocks(s: &Score, block: usize) -> Vec<f32> {
+    let mut rr = crate::render::Renderer::new(s).unwrap();
+    let mut y = vec![];
+    let mut buf = vec![0.0; 2 * block];
+    while let n @ 1.. = rr.render_block(&mut buf) {
+        y.extend_from_slice(&buf[..n * 2]);
+    }
+    y
+}
+
+fn one_score(inst: &str, notes: &str, bars: u32) -> Score {
+    let y = format!(
+        "title: t\ngenre: trance\nbars: {bars}\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nchords: [{{at: 1, prog: \"1\"}}]\nclips:\n  c: {{ notes: \"{notes}\" }}\ntracks:\n  - name: p\n    volume: 0.25\n    inst: {inst}\n    clips: [{{clip: c, at: 1}}]\nmaster: {{volume: 1.0}}\n"
+    );
+    Score::from_yaml(&y).unwrap_or_else(|e| panic!("{inst}: {e}"))
+}
+
+fn rms_lin(x: &[f32]) -> f64 {
+    (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64).sqrt()
+}
+
+/// 楽器系のプリセットとウインドチャイムを単体で描画: NaN/Inf なし・クリップしない・同じ役割の既存の音色と ±6 dB・
+/// ブロックサイズ非依存・音域の両端で破綻しない (有限・無音でない・ピーク 0.95 以下)。チャイムは左右に広がる
+#[test]
+fn instrument_presets_sane() {
+    let mut bad = vec![];
+    let peak = |x: &[f32]| x.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let finite = |x: &[f32]| x.iter().all(|v| v.is_finite());
+    for (p, base) in INSTRUMENT_PRESETS {
+        let inst = format!("{{type: synth, preset: {p}}}");
+        let s = one_score(&inst, INST_PHRASE, 3);
+        let x = crate::render(&s).unwrap().pcm;
+        let xb = crate::render(&one_score(
+            &format!("{{type: synth, preset: {base}}}"),
+            INST_PHRASE,
+            3,
+        ))
+        .unwrap()
+        .pcm;
+        let (r, rb) = (rms_db(&x), rms_db(&xb));
+        println!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {:.2}", peak(&x));
+        if !finite(&x) || peak(&x) > 0.88 || (r - rb).abs() > 6.0 {
+            bad.push(format!(
+                "{p}: RMS {r:.1} ({base} {rb:.1}) peak {:.2}",
+                peak(&x)
+            ));
+        }
+        if render_blocks(&s, 77) != x {
+            bad.push(format!("{p}: ブロックサイズで結果が変わった"));
+        }
+        let e = crate::render(&one_score(&inst, INST_EXTREMES, 3))
+            .unwrap()
+            .pcm;
+        let half = e.len() / 3;
+        let (lo, hi) = (rms_db(&e[..half]), rms_db(&e[half..2 * half]));
+        println!(
+            "  両端: 低音 {lo:.1} / 高音 {hi:.1} dB, peak {:.2}",
+            peak(&e)
+        );
+        if !finite(&e) || peak(&e) > 0.95 || lo < -60.0 || hi < -60.0 {
+            bad.push(format!(
+                "{p}: 両端 低音 {lo:.1} 高音 {hi:.1} peak {:.2}",
+                peak(&e)
+            ));
+        }
+    }
+    // ウインドチャイム: 向き・粒の数・ばらつき・逆再生
+    let crash = rms_db(
+        &crate::render(&one_score("{type: drum, kind: crash}", "x:1", 3))
+            .unwrap()
+            .pcm,
+    );
+    for inst in [
+        "{type: drum, kind: wind_chime}",
+        "{type: drum, kind: wind_chime, dir: down, grains: 20, jitter: 0.8}",
+        "{type: drum, kind: wind_chime, dir: random, tune: 7, decay: 2}",
+        "{type: drum, kind: wind_chime, reverse: true}",
+    ] {
+        let s = one_score(inst, "x:1", 3);
+        let x = crate::render(&s).unwrap().pcm;
+        let r = rms_db(&x);
+        let (l, rr): (Vec<f32>, Vec<f32>) = x.chunks(2).map(|f| (f[0], f[1])).unzip();
+        let corr = l.iter().zip(&rr).map(|(a, b)| (a * b) as f64).sum::<f64>()
+            / (rms_lin(&l) * rms_lin(&rr) * l.len() as f64).max(1e-20);
+        println!(
+            "{inst}: RMS {r:.1} (crash {crash:.1}) peak {:.2} 左右の相関 {corr:.2}",
+            peak(&x)
+        );
+        if !finite(&x) || peak(&x) > 0.88 || (r - crash).abs() > 6.0 || corr > 0.9 {
+            bad.push(format!(
+                "{inst}: RMS {r:.1} peak {:.2} corr {corr:.2}",
+                peak(&x)
+            ));
+        }
+        if render_blocks(&s, 77) != x {
+            bad.push(format!("{inst}: ブロックサイズで結果が変わった"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 楽器系の音源の使い方: 25 曲 × ジャンルの使用数と、同じ役割の既存の音との音量差。
+/// (トラック or 差し替えたトラック = プリセット, 比べる役割)。曲の中でそのトラックだけを鳴らし、ノートのある小節の RMS を比べる
+const INSTRUMENT_USES: [(&str, &str); 14] = [
+    ("ep", "chords"),
+    ("pno", "chords"),
+    ("gtr", "chords"),
+    ("gtr2", "chords"),
+    ("pizz", "arp"),
+    ("gtr_lead", "lead"),
+    ("chime_up", "crash"),
+    ("chime_down", "crash"),
+    ("chords=GrandPiano", "chords"),
+    ("keys=SoftPiano", "keys"),
+    ("keys=GrandPiano", "keys"),
+    ("vox=StringLegato", "vox"),
+    ("str=StringTrem", "pad"),
+    ("str=StringStac", "chords"),
+];
+
+/// 曲の中でトラック `track` だけを鳴らし (他トラックを参照するサイドチェインは外す)、ノートを置いた小節での RMS
+fn active_rms(s: &Score, track: &str) -> Option<f64> {
+    let mut x = s.clone();
+    x.tracks.retain(|t| t.name == track);
+    let t = x.tracks.first_mut()?;
+    t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+    let mut bars = BTreeSet::new();
+    for pl in t.clips.iter().filter(|p| p.param.is_none()) {
+        // 小節頭に向けて鳴らす clip (pickup) は前の小節から
+        let c = &x.clips[&pl.clip];
+        let pk = (c.pickup / 4.0).ceil() as u32;
+        let n = ((pl.loops as f64 * c.body_len() + c.pickup) / 4.0).ceil() as u32;
+        let a = pl.at.bar.saturating_sub(pk).max(1);
+        bars.extend(a..a + n.max(1));
+    }
+    x.master.fx.clear();
+    x.master.clips.clear();
+    x.master.volume = 1.0;
+    let r = crate::render(&x).ok()?;
+    let fr = &r.meta.bars;
+    let mut acc = (0.0, 0usize);
+    for &b in bars.iter().filter(|&&b| (b as usize) < fr.len()) {
+        let (a, e) = (fr[b as usize - 1] as usize * 2, fr[b as usize] as usize * 2);
+        acc.0 += r.pcm[a..e.min(r.pcm.len())]
+            .iter()
+            .map(|v| (*v as f64).powi(2))
+            .sum::<f64>();
+        acc.1 += e - a;
+    }
+    (acc.1 > 0).then(|| 10.0 * (acc.0 / acc.1 as f64).max(1e-20).log10())
+}
+
+fn preset_of(s: &Score, track: &str) -> Option<String> {
+    match &s.tracks.iter().find(|t| t.name == track)?.inst {
+        crate::score::Instrument::Synth(p) => p.preset.map(|p| format!("{p:?}")),
+        _ => None,
+    }
+}
+
+/// 楽器系の音源の使用数 (25 曲 × ジャンル) と音量: 使うジャンルでは 25 曲中 1 曲以上、チップチューンは 0。
+/// 音量は同じ役割の既存の音 (同じ曲の役割のトラック、差し替えは差し替えていない曲の同じトラック) と平均で ±6 dB 以内。
+/// 曲全体を描画するので重い (約 3 分)。`cargo test --release -- --ignored instrument_usage_and_levels --nocapture`
+#[test]
+#[ignore]
+fn instrument_usage_and_levels() {
+    let mut bad = vec![];
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    println!("| ジャンル | 音源 | 使用 (/25) | RMS (dB) | 比べる既存 (dB) |");
+    println!("|---|---|---|---|---|");
+    // 新しいトラックの音源 (プリセット・全パラメータ) をジャンル間で共有しない
+    let mut insts: BTreeMap<String, Vec<(Genre, String)>> = BTreeMap::new();
+    for g in GENRES {
+        let songs: Vec<Score> = seeds
+            .iter()
+            .map(|&s| generate(g, s, &Options::default()))
+            .collect();
+        for s in &songs {
+            for t in &s.tracks {
+                let inst = format!("{:?}", t.inst);
+                let new = ["GrandPiano", "SoftPiano", "StringLegato", "Rhodes"];
+                if INSTRUMENT_USES.iter().any(|u| u.0 == t.name)
+                    || new.iter().any(|n| inst.contains(n))
+                {
+                    insts.entry(inst).or_default().push((g, t.name.clone()));
+                }
+            }
+        }
+        for (key, role) in INSTRUMENT_USES {
+            let (track, want) = key
+                .split_once('=')
+                .map_or((key, None), |(t, p)| (t, Some(p)));
+            let uses = |s: &Score| match want {
+                Some(p) => preset_of(s, track).as_deref() == Some(p),
+                None => s.tracks.iter().any(|t| t.name == track),
+            };
+            let used: Vec<&Score> = songs.iter().filter(|s| uses(s)).collect();
+            if used.is_empty() {
+                continue;
+            }
+            if g == Genre::Chiptune {
+                bad.push(format!("{g:?}: {key} を使った"));
+            }
+            let avg = |v: Vec<f64>| v.iter().sum::<f64>() / v.len().max(1) as f64;
+            let r = avg(used.iter().filter_map(|s| active_rms(s, track)).collect());
+            // 比べる既存: 新しいトラックは同じ曲の役割のトラック、差し替えは差し替えていない曲の同じトラック
+            let refs: Vec<f64> = if matches!(track, "chords" | "keys" | "vox") {
+                let new = ["GrandPiano", "SoftPiano", "StringLegato"];
+                songs
+                    .iter()
+                    .filter(|s| preset_of(s, track).is_none_or(|p| !new.contains(&p.as_str())))
+                    .filter_map(|s| active_rms(s, role))
+                    .collect()
+            } else {
+                used.iter().filter_map(|s| active_rms(s, role)).collect()
+            };
+            let rr = avg(refs.clone());
+            println!(
+                "| {g:?} | {key} | {} | {r:.1} | {role} {rr:.1} |",
+                used.len()
+            );
+            if !refs.is_empty() && (r - rr).abs() > 6.0 {
+                bad.push(format!("{g:?} {key}: {r:.1} dB ({role} {rr:.1} dB)"));
+            }
+        }
+    }
+    for (inst, v) in &insts {
+        if v.iter().any(|x| x.0 != v[0].0) {
+            bad.push(format!("ジャンル間で共有: {v:?} {inst}"));
+        }
+    }
+    println!(
+        "新しい音源 {} 種、ジャンル間の共有 0 であること",
+        insts.len()
+    );
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 楽器系のプリセットの特徴量 (同じフレーズを単体で描画): RMS・帯域・スペクトル重心の近似 (Hz)・最初の音が -20 dB に
+/// 落ちるまでの時間・描画時間 (比べる既存の音との比)。`cargo test --release -- --ignored instrument_report --nocapture`
+#[test]
+#[ignore]
+fn instrument_report() {
+    let feats = |pcm: &[f32]| {
+        let m = measure(pcm);
+        let centers = [60.0f64, 250.0, 1000.0, 4000.0, 12000.0];
+        let w: Vec<f64> = m.bands.iter().map(|d| 10f64.powf(d / 10.0)).collect();
+        let c = w
+            .iter()
+            .zip(centers)
+            .map(|(w, c)| w * c.log2())
+            .sum::<f64>()
+            / w.iter().sum::<f64>().max(1e-12);
+        let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+        let fr: Vec<f64> = mono
+            .chunks(480)
+            .map(|c| c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / c.len() as f64)
+            .collect();
+        let (pi, pk) = fr[..40]
+            .iter()
+            .enumerate()
+            .fold((0, 0.0), |a, (i, v)| if *v > a.1 { (i, *v) } else { a });
+        let t20 = fr[pi..]
+            .iter()
+            .position(|v| *v < pk * 0.01)
+            .unwrap_or(fr.len() - pi);
+        (m, 2f64.powf(c), t20 as f64 * 0.01)
+    };
+    let time = |s: &Score| {
+        let t = std::time::Instant::now();
+        for _ in 0..5 {
+            crate::render(s).unwrap();
+        }
+        t.elapsed().as_secs_f64()
+    };
+    println!(
+        "| preset | RMS | 帯域 <120/500/2k/8k/> (dB) | 重心 Hz | -20 dB (秒) | 描画 (比べる音との比) |"
+    );
+    println!("|---|---|---|---|---|---|");
+    // 1 音 (C4 の 4 分) の減衰と、フレーズの重心
+    for (p, base) in INSTRUMENT_PRESETS {
+        let inst = format!("{{type: synth, preset: {p}}}");
+        let s = one_score(&inst, INST_PHRASE, 3);
+        let x = crate::render(&s).unwrap().pcm;
+        let (m, c, _) = feats(&x);
+        let one = crate::render(&one_score(&inst, "1:1 | .:1", 3))
+            .unwrap()
+            .pcm;
+        let (_, _, t20) = feats(&one);
+        let sb = one_score(&format!("{{type: synth, preset: {base}}}"), INST_PHRASE, 3);
+        let ratio = time(&s) / time(&sb);
+        println!(
+            "| {p} | {:.1} | {:.0} / {:.0} / {:.0} / {:.0} / {:.0} | {c:.0} | {t20:.2} | {ratio:.2} ({base}) |",
+            m.rms_db, m.bands[0], m.bands[1], m.bands[2], m.bands[3], m.bands[4]
+        );
+    }
+    // 音域で変わる減衰 (keytrack → decay): グランドピアノの C2 / C4 / C6
+    for p in ["grand_piano", "rhodes", "gtr_power"] {
+        let v: Vec<String> = ["1,,", "1", "1''"]
+            .iter()
+            .map(|n| {
+                let x = crate::render(&one_score(
+                    &format!("{{type: synth, preset: {p}}}"),
+                    &format!("{n}:1~ {n}:1~ {n}:1~ {n}:1"),
+                    5,
+                ))
+                .unwrap()
+                .pcm;
+                format!("{:.2}", feats(&x).2)
+            })
+            .collect();
+        println!(
+            "{p}: 押さえたままで -20 dB まで (A1 / A3 / A5) {}",
+            v.join(" / ")
+        );
+    }
+}
+
 /// セットアップ (曲頭の 8 小節、DJ のミックスイン用): 全ジャンル × 60 シードで先頭のセクションが `setup` でちょうど 8 小節、
 /// 鳴るのは打楽器 (キック・サイドチェイン用のゴーストキック・ハット・クラップ / スネア・パーカッション)、変わり目の FX
 /// (リバースのクラッシュ / キック / クラップ・アップリフター)、主音 (とオクターブ) だけのベース (チップチューンは三角波) だけ。
@@ -4729,6 +5071,225 @@ fn mood_changes_in_endless_chain() {
             }
         }
         after = Some(After::of(&s));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// ステレオの広がり (docs/sound_design.md「ステレオの広がり」)
+// ---------------------------------------------------------------------------
+
+/// ミックス全体のステレオの指標
+#[derive(Clone, Copy, Default, Debug)]
+struct Stereo {
+    /// Side / Mid のエネルギー比 (dB)。M = (L+R)/2、S = (L-R)/2。-∞ がモノラル、0 で M と S が同じ
+    sm_db: f64,
+    /// 帯域別の L/R 相関 (<150 Hz / 150 Hz〜2 kHz / >2 kHz)
+    corr: [f64; 3],
+    /// L と R の RMS の差 (dB、正 = 左が大きい)。曲全体
+    bal_db: f64,
+    /// セクション単位の L/R の差の絶対値の最大 (dB) とそのセクションの名前
+    bal_sec_db: f64,
+    bal_sec: &'static str,
+    /// モノラル (M) にしたときの RMS の変化 (dB、ステレオの RMS 比。0 に近いほどモノラル互換)
+    mono_db: f64,
+    /// 時間方向の動き: 1 拍ごとの L/R の差 (dB) の標準偏差
+    move_db: f64,
+    /// セクションの種類別の Side / Mid (dB): ヴァース系 (verse / build / break) とドロップ
+    sm_verse: f64,
+    sm_drop: f64,
+}
+
+fn stereo_of(r: &crate::Rendered) -> Stereo {
+    let pcm = &r.pcm;
+    let (l, rr): (Vec<f32>, Vec<f32>) = pcm.chunks(2).map(|f| (f[0], f[1])).unzip();
+    let e = |a: &[f32], b: &[f32]| {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| *x as f64 * *y as f64)
+            .sum::<f64>()
+    };
+    let corr = |a: &[f32], b: &[f32]| e(a, b) / (e(a, a) * e(b, b)).sqrt().max(1e-20);
+    let (l150, r150) = (lowpass(&l, 150.0), lowpass(&rr, 150.0));
+    let (l2k, r2k) = (lowpass(&l, 2000.0), lowpass(&rr, 2000.0));
+    let sub = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x - y).collect::<Vec<f32>>();
+    let (lm, rm) = (sub(&l2k, &l150), sub(&r2k, &r150));
+    let (lh, rh) = (sub(&l, &l2k), sub(&rr, &r2k));
+    let sm = |a: usize, b: usize| {
+        let (mut m, mut s) = (0.0, 0.0);
+        for i in a..b {
+            let (x, y) = (l[i] as f64, rr[i] as f64);
+            m += (x + y).powi(2);
+            s += (x - y).powi(2);
+        }
+        10.0 * (s.max(1e-20) / m.max(1e-20)).log10()
+    };
+    let bal = |a: usize, b: usize| {
+        10.0 * (e(&l[a..b], &l[a..b]).max(1e-20) / e(&rr[a..b], &rr[a..b]).max(1e-20)).log10()
+    };
+    let n = l.len();
+    let (ee_l, ee_r) = (e(&l, &l), e(&rr, &rr));
+    let mono = l
+        .iter()
+        .zip(&rr)
+        .map(|(x, y)| (0.5 * (*x as f64 + *y as f64)).powi(2))
+        .sum::<f64>();
+    let mut st = Stereo {
+        sm_db: sm(0, n),
+        corr: [corr(&l150, &r150), corr(&lm, &rm), corr(&lh, &rh)],
+        bal_db: bal(0, n),
+        mono_db: 10.0 * (mono / (0.5 * (ee_l + ee_r))).log10(),
+        ..Default::default()
+    };
+    let (mut vs, mut ds) = ((0.0, 0.0), (0.0, 0.0));
+    for sec in &r.meta.sections {
+        let (a, b) = (sec.start as usize, (sec.end as usize).min(n));
+        if b <= a {
+            continue;
+        }
+        if bal(a, b).abs() > st.bal_sec_db {
+            st.bal_sec_db = bal(a, b).abs();
+            st.bal_sec = sec.name.clone().leak();
+        }
+        let (m, s) = l[a..b]
+            .iter()
+            .zip(&rr[a..b])
+            .fold((0.0, 0.0), |acc, (x, y)| {
+                let (x, y) = (*x as f64, *y as f64);
+                (acc.0 + (x + y).powi(2), acc.1 + (x - y).powi(2))
+            });
+        match sec.kind {
+            SectionKind::Drop => (ds.0, ds.1) = (ds.0 + m, ds.1 + s),
+            SectionKind::Verse | SectionKind::Build | SectionKind::Break => {
+                (vs.0, vs.1) = (vs.0 + m, vs.1 + s)
+            }
+            _ => {}
+        }
+    }
+    let db = |x: (f64, f64)| 10.0 * (x.1.max(1e-20) / x.0.max(1e-20)).log10();
+    (st.sm_verse, st.sm_drop) = (db(vs), db(ds));
+    let beats: Vec<f64> = r
+        .meta
+        .beats
+        .windows(2)
+        .filter(|w| (w[1] as usize) <= n && w[1] > w[0])
+        .map(|w| bal(w[0] as usize, w[1] as usize))
+        .filter(|b| b.abs() < 30.0)
+        .collect();
+    let mean = beats.iter().sum::<f64>() / beats.len().max(1) as f64;
+    st.move_db =
+        (beats.iter().map(|b| (b - mean).powi(2)).sum::<f64>() / beats.len().max(1) as f64).sqrt();
+    st
+}
+
+/// トラックのパンの一覧 (固定のパン・notepan・width・autopan / tremolo の位相・ピンポンのディレイ)
+fn pan_layout(s: &Score) -> String {
+    use crate::fx::FxSpec;
+    let mut v = vec![];
+    for t in &s.tracks {
+        let mut x = format!("{} {:+.2}", t.name, t.pan);
+        for f in &t.fx {
+            match f {
+                FxSpec::Notepan(n) => x += &format!(" notepan {:?} {:.2}", n.mode, n.depth),
+                FxSpec::Width(w) => x += &format!(" width {:.1}", w.amount),
+                FxSpec::Autopan(a) => x += &format!(" autopan {:.2}", a.depth),
+                FxSpec::Delay(d) if d.pingpong => x += " pingpong",
+                FxSpec::Chorus(_) => x += " chorus",
+                _ => {}
+            }
+        }
+        if let crate::score::Instrument::Synth(p) = &t.inst {
+            if p.unison > 1 {
+                x += &format!(" uni {}×{:.1}", p.unison, p.spread);
+            }
+            if p.mods.iter().any(|m| m.dst == crate::synth::ModDst::Pan) {
+                x += " modpan";
+            }
+        }
+        v.push(x);
+    }
+    v.join(" / ")
+}
+
+/// ステレオの広がりの計測表: 全ジャンル × `STEREO_SEEDS` (既定 1,2,3)。
+/// `cargo test --release -- --ignored stereo_report --nocapture`。`STEREO_LAYOUT=1` でトラックごとのパンも出す
+#[test]
+#[ignore]
+fn stereo_report() {
+    let seeds: Vec<u64> = std::env::var("STEREO_SEEDS")
+        .ok()
+        .map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect())
+        .unwrap_or(vec![1, 2, 3]);
+    println!(
+        "| ジャンル | seed | S/M (dB) | ヴァース系 / ドロップ | 相関 <150 / 150–2k / >2k | L−R (dB) | セクション最大 | モノラル化 (dB) | 1 拍の動き (dB) |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        for &seed in &seeds {
+            let s = generate(g, seed, &Options::default());
+            let r = crate::render(&s).unwrap();
+            let x = stereo_of(&r);
+            println!(
+                "| {g:?} | {seed} | {:.1} | {:.1} / {:.1} | {:.3} / {:.2} / {:.2} | {:+.2} | {:.2} ({}) | {:.2} | {:.2} |",
+                x.sm_db,
+                x.sm_verse,
+                x.sm_drop,
+                x.corr[0],
+                x.corr[1],
+                x.corr[2],
+                x.bal_db,
+                x.bal_sec_db,
+                x.bal_sec,
+                x.mono_db,
+                x.move_db
+            );
+            if std::env::var("STEREO_LAYOUT").is_ok() {
+                println!("  {}", pan_layout(&s));
+            }
+        }
+    }
+}
+
+/// ステレオの広がりの回帰 (各ジャンル 1 曲): 広がり (Side / Mid) が一定以上、モノラルにしたときの RMS の低下が
+/// 1.5 dB 以内、150 Hz 以下の L/R 相関 0.9 以上、L/R の RMS の差が曲全体で ±1 dB・セクション単位で ±2.5 dB 以内。
+/// 主要パート (キック・ベース・リード) はモノラルで消えないよう中央 (パン 0、notepan / width / haas なし)
+#[test]
+fn stereo_width_and_mono() {
+    use crate::fx::FxSpec;
+    let mut bad = vec![];
+    for g in GENRES {
+        let s = generate(g, 2, &Options::default());
+        let id = format!("{g:?}");
+        for t in &s.tracks {
+            let wide = t.fx.iter().any(|f| {
+                matches!(
+                    f,
+                    FxSpec::Notepan(_) | FxSpec::Width(_) | FxSpec::Haas(_) | FxSpec::Autopan(_)
+                )
+            });
+            if matches!(t.name.as_str(), "kick" | "bass" | "lead" | "tri") && (t.pan != 0.0 || wide)
+            {
+                bad.push(format!("{id}: {} が中央にない", t.name));
+            }
+        }
+        let x = stereo_of(&crate::render(&s).unwrap());
+        // 改善前 (パンが控えめ) は dance 系 -12.4〜-7.0 dB、チップチューン -26 dB
+        let min_sm = if g == Genre::Chiptune { -24.0 } else { -10.5 };
+        if x.sm_db < min_sm {
+            bad.push(format!("{id}: S/M {:.1} dB < {min_sm}", x.sm_db));
+        }
+        if x.mono_db < -1.5 {
+            bad.push(format!("{id}: モノラル化 {:.2} dB", x.mono_db));
+        }
+        if x.corr[0] < 0.9 {
+            bad.push(format!("{id}: 150 Hz 以下の相関 {:.3}", x.corr[0]));
+        }
+        if x.bal_db.abs() > 1.0 || x.bal_sec_db > 2.5 {
+            bad.push(format!(
+                "{id}: L−R {:+.2} dB、セクション最大 {:.2} dB ({})",
+                x.bal_db, x.bal_sec_db, x.bal_sec
+            ));
+        }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
