@@ -1,45 +1,60 @@
-title: Silver Circuit
+title: Cyber Boost
 genre: house
-seed: 1
-bars: 80
+seed: 25
+bars: 96
 tempo:
-- {at: 1, bpm: 142.0}
+- {at: 1, bpm: 140.0}
 meter:
 - {at: 1, sig: 4/4}
 key:
-- {at: 1, root: Ab, scale: minor}
+- {at: 1, root: C, scale: major}
+- {at: 73, root: D, scale: major}
 chords:
-- {at: 1, prog: 1(7) | 4(7) | 1(7) | 4(7) | 1(7) | 4(maj) | 6(7) | 7}
-- {at: 9, prog: 1(7) | 4(7) | 1(7) | 4(7) | 1(7) | 4(maj) | 6(7) | 7}
-- {at: 17, prog: 1(7) | 4(7) | 1(7) | 4(7) | 1(7) | 4(maj) | 6(7) | 7}
-- {at: 25, prog: 1(7) | 1(7) | 4(7) | 4(7) | 1(7) | 1(7) | 4(7) | 4(7)}
-- {at: 33, prog: 4 | 4 | 5 | 5 | 6 | 6 | 7 | 7 7#(dim7)}
-- {at: 41, prog: 1(7) | 4(7) | 1(7) | 4(7) | 1(7) | 4(maj) | 6(7) | 7}
-- {at: 49, prog: 1(7) | 4(7) | 1(7) | 4(7) | 1(7) | 4(maj) | 6(7) | 7 7#(dim7)}
-- {at: 57, prog: 1(7) | 4(7) | 1(7) | 4(7) | 1(7) | 4(maj) | 6(7) | 7}
-- {at: 65, prog: 1(7) | 4(7) | 1(7) | 4(7) | 1(7) | 4(maj) | 6(7) | 7 7#(dim7)}
-- {at: 73, prog: 1 | 1 | 3 | 3 | 1 | 1 | 3 | 1}
+- {at: 1, prog: 2(7) | 5(7) | 1(7) 3(dom7) | 6(7) | 2(7) | 5(7) | 1(7) | 1(7)}
+- {at: 9, prog: 2(7) | 5(7) | 1(7) 3(dom7) | 6(7) | 2(7) | 5(7) | 1(7) | 1(7)}
+- {at: 17, prog: 2(7) | 5(7) | 1(7) 3(dom7) | 6(7) | 2(7) | 5(7) | 1(7) | 1(7)}
+- {at: 25, prog: 4 | 4 | 5 | 5 | 4 | 4 | 5 | 5(sus4) 5}
+- {at: 33, prog: 2(7) | 5(7) | 1(7) 3(dom7) | 6(7) 1#(dim7) | 2(sus2) 2(7) | 5(7) | 1(7) | 1(7)}
+- {at: 41, prog: 2(7) | 5(7) | 1(7) 3(dom7) | 6(7) | 2(7) | 5(7) | 1(7) | 1(7)}
+- {at: 49, prog: 2(7) | 2(7) | 5(7) | 5(7) | 1(7) 3(dom7) | 1(7) 3(dom7) | 6(7) | 6(7)}
+- {at: 57, prog: 4 | 4 | 5 | 5 | 4 | 4 | 5 | 5(sus4) 5}
+- {at: 65, prog: 2(7) | 5(7) | 1(7) 3(dom7) | 6(7) | 2(7) | 7(min) | 3(min) 6(dom7) | 1(maj) 1#(dim7)}
+- {at: 73, prog: 2(7) | 5(7) | 1(7) 3(dom7) | 6(7) 1#(dim7) | 2(sus2) 2(7) | 5(7) | 1(7) | 1(7) 1#(dim7)}
+- {at: 81, prog: 2(7) | 5(7) | 1(7) 3(dom7) | 6(7) | 2(7) | 5(7) | 1(7) | 1(7)}
+- {at: 89, prog: 1 | 1 | 6 | 6 | 1 | 1 | 6 | 1}
 sections:
 - {kind: intro, name: intro 1 (drums first), at: 1, bars: 8}
 - {kind: verse, name: verse 1, at: 9, bars: 16}
-- {kind: break, name: break 1, at: 25, bars: 8}
-- {kind: build, name: build 1, at: 33, bars: 8}
-- {kind: drop, name: drop 1, at: 41, bars: 16}
-- {kind: verse, name: verse 2, at: 57, bars: 16}
-- {kind: outro, name: outro 1 (beat only), at: 73, bars: 8}
+- {kind: build, name: build 1, at: 25, bars: 8}
+- {kind: drop, name: drop 1, at: 33, bars: 16}
+- {kind: break, name: break 1, at: 49, bars: 8}
+- {kind: build, name: build 2, at: 57, bars: 8}
+- {kind: drop, name: "drop 2 (key +2 from bar 9: chromatic; foreshadow: ii-V + riser)", at: 65, bars: 16}
+- {kind: verse, name: verse 2, at: 81, bars: 8}
+- {kind: outro, name: outro 1 (motif + echo), at: 89, bars: 8}
 clips:
   backbeat:
     notes: . x . x
-  bass_funk:
-    notes: 1:16 . . 1@55 . . 8 . . 1@55 1 . 7, . 5, .
+  bass_hit:
+    notes: 1:2 .
   bass_off:
     notes: .:8 1 . 1 . 1 . 1
+  bass_pump:
+    notes: 1:8 1@80 1 1@80 1 1@80 1 1@80
+  bass_pump_f:
+    notes: >-
+      1:8 1@80 1 1@80 1 1@80 1 1@80 | 1 1@80 1 1@80 1 1@80 1 1@80 | 1 1@80 1 1@80 1
+      1@80 1 1@80 | 1 1@80 1 1@80 1 1@80 1 .
+  bass_sus:
+    notes: "1:1"
   bass_tresillo:
     notes: 1:8. 1@85 8:8 1:8. 1@85 5:8
   bass_tresillo_f:
     notes: >-
       1:8. 1@85 8:8 1:8. 1@85 5:8 | 1:8. 1@85 8:8 1:8. 1@85 5:8 | 1:8. 1@85 8:8 1:8.
       1@85 5:8 | 1:8. 1@85 8:8 1:8. 1@85 .:8
+  chord_hit:
+    notes: "[1 3 5]:2 ."
   delay_throw:
     env: 0=0.2 2=0.2 2=0.5 4=0.5
   eighths:
@@ -48,18 +63,20 @@ clips:
     notes: .:2 x:16 x@80 x@90 x@100 x@90 x@105 x@115 x@127
   fill_bass_appr:
     notes: .:2. .:8 7,
+  fill_bass_pop:
+    notes: .:2. .:8 5
   four:
     notes: x x x x
   four_stop:
     notes: x x x .
-  fx_hit_8:
-    notes: x:8b
-  fx_in_1:
-    pickup: 1.0
-    notes: x
+  fx_hit_4:
+    notes: x:1
   fx_in_2:
     pickup: 2.0
     notes: x:2
+  fx_in_4:
+    pickup: 4.0
+    notes: x:1
   hit:
     notes: x:1
   hold_0:
@@ -87,19 +104,19 @@ clips:
   hold_5500:
     env: 0=5500 1=5500
   hook1:
-    pickup: 1.0
-    notes: 2:8 2 | 3:4. 5:16 6@82 5:8. 5:4~ 5:16 | 3:8. 3 2:8 1:2
+    notes: .:8 4:8. 3:8 4:4 4:8 3 .:16 | 2:8. 2 7,:4~ 7,:16 2:4~ 2:16
   hook2:
-    notes: 3:4. 5:16 6@82 5:8. 5:4~ 5:16 | 6:8. 4 3:2~ 3:8
+    notes: .:8 3:8. 3:8 5:4 5#:8 3:8. | 1 1 3:2~ 3:8
   hook3:
-    notes: 3:4. 4:16 3@82 5:8. 5:4~ 5:16 | 4:8. 4 1:8 1:2
+    notes: .:8 6:8. 5:8 6:16@82 .:8. 4:8 3 .:16 | 2:8. 2 7,:4~ 7,:16 2:4~ 2:16
   hook4:
-    notes: 3:4. 6:16 7@82 1':8. 5:4~ 5:16 | 2:8. 4 3:8 2:4 .
+    notes: .:8 1:8. 2:8 3:4 2:8 1:8. | 3 1 5:4~ 5:16 3:4~ 3:16
   hook5:
-    pickup: 1.0
-    notes: 1:8 2 | 3:4. 5:16 6@82 5:8. 5:4~ 5:16 | 3:8. 3 2:8 1:2
+    notes: .:8 4:8. 5:8 6:4 4:8 3 .:16 | 2:8. 2 7,:4~ 7,:16 2:4~ 2:16
   hook6:
-    notes: 3:4. 6:16 7@82 1':8. 5:4~ 5:16 | .:8 2:4. 7#,:2
+    notes: .:8 1:8. 2:8 3:4 2:8 1:8. | 5:4. 4:8 3:2
+  hook7:
+    notes: .:8 1 .:16 2:8 3:4 2:8 1#:8. | 3 1 5:4~ 5:16 3:4~ 3:16
   offbeat:
     notes: .:8 x . x . x . x
   pad7:
@@ -115,9 +132,15 @@ clips:
   ramp_0_7_8:
     env: 0=0 32=7
   rise1:
-    notes: 6,:1 | 6,
+    notes: 6,:1 | 1
   rise2:
-    notes: 2:1 | 2:2 4:4 .
+    notes: 1:1 | 4
+  rise3:
+    notes: 5:1 | 5:2 2:4 .
+  rise4:
+    notes: 1:1 | 1
+  riser2:
+    notes: x:1..
   riser8:
     notes: x:31b
   roll8:
@@ -135,6 +158,9 @@ clips:
   sweep_1200_7000_8:
     env: 0=1200 32=7000
     curve: exp
+  sweep_3000_400_8:
+    env: 0=3000 32=400
+    curve: exp
   sweep_300_2500_4:
     env: 0=300 16=2500
     curve: exp
@@ -147,25 +173,32 @@ clips:
   sweep_400_6000_8:
     env: 0=400 32=6000
     curve: exp
+  tease1:
+    notes: .:8 3:8. 3:8 5:4 5:8 3:8.~ | 3:16 .:2. .:8.
+  tease2:
+    notes: .:8 3:8. 2:8 3:4 3:8 3:8.~ | 3:16 .:2. .:8.
   theme1:
-    notes: 3:2. 5:8 6 | 5:4. 5:2~ 5:8 | 3:4. 3 1:4 | 1:1
+    notes: . 4:4. 4:4 4:8~ | 4:4. 2:4 2:4. | 2 7, 7,:4~ | 7,:4. 2:2~ 2:8
   theme2:
-    notes: 3:2. 5:8 6 | 5:4. 5:2~ 5:8 | 6:4. 4 3:4~ | 3:1
+    notes: . 3:4. 3:4 5#:8~ | 5#:4. 5:4 3:4. | 1 1 3:4~ | 3:1
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, tune: -1.0, kit: house}
+  inst: {type: drum, kind: kick, tune: 1.0, kit: house}
   volume: 0.5
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
   clips:
   - {clip: four, at: 1, loop: 8}
   - {clip: four, at: 9, loop: 16}
-  - {clip: four, at: 33, loop: 7}
-  - {clip: four_stop, at: 40}
-  - {clip: four, at: 41, loop: 16}
-  - {clip: four, at: 57, loop: 16}
-  - {clip: four, at: 73, loop: 7}
-  - {clip: hit, at: 80}
+  - {clip: four, at: 25, loop: 7}
+  - {clip: four_stop, at: 32}
+  - {clip: four, at: 33, loop: 16}
+  - {clip: four, at: 57, loop: 7}
+  - {clip: four_stop, at: 64}
+  - {clip: four, at: 65, loop: 16}
+  - {clip: four, at: 81, loop: 8}
+  - {clip: four, at: 89, loop: 7}
+  - {clip: hit, at: 96}
 - name: clap
   inst: {type: drum, kind: clap, kit: house}
   volume: 0.32
@@ -175,9 +208,10 @@ tracks:
   clips:
   - {clip: backbeat, at: 5, loop: 4}
   - {clip: backbeat, at: 9, loop: 16}
-  - {clip: backbeat, at: 41, loop: 16}
-  - {clip: backbeat, at: 57, loop: 16}
-  - {clip: backbeat, at: 73, loop: 7}
+  - {clip: backbeat, at: 33, loop: 16}
+  - {clip: backbeat, at: 65, loop: 16}
+  - {clip: backbeat, at: 81, loop: 8}
+  - {clip: backbeat, at: 89, loop: 4}
 - name: snare
   inst: {type: drum, kind: snare, tone: 0.6, kit: house}
   volume: 0.26
@@ -186,17 +220,27 @@ tracks:
   - {type: reverb, size: 0.45, damp: 0.6, mix: 0.15, predelay: 12.0, lowcut: 300.0, highcut: 8000.0}
   clips:
   - {clip: fill, at: 24}
-  - {clip: roll8, at: 33}
-  - {clip: fill, at: 44}
-  - {clip: fill, at: 64}
-  - {clip: ramp_0.06_0.32_8, at: 33, param: volume}
-  - {clip: sweep_300_4000_8, at: 33, param: fx.filter.cutoff}
-  - {clip: ramp_0_7_8, at: 33, param: tune}
-  - {clip: ramp_0.1_0.35_8, at: 33, param: fx.reverb.mix}
-  - {clip: hold_0.26, at: 41, param: volume}
-  - {clip: hold_200, at: 41, param: fx.filter.cutoff}
-  - {clip: hold_0, at: 41, param: tune}
-  - {clip: hold_0.15, at: 41, param: fx.reverb.mix}
+  - {clip: roll8, at: 25}
+  - {clip: fill, at: 36}
+  - {clip: fill, at: 40}
+  - {clip: roll8, at: 57}
+  - {clip: fill, at: 76}
+  - {clip: ramp_0.06_0.32_8, at: 25, param: volume}
+  - {clip: sweep_300_4000_8, at: 25, param: fx.filter.cutoff}
+  - {clip: ramp_0_7_8, at: 25, param: tune}
+  - {clip: ramp_0.1_0.35_8, at: 25, param: fx.reverb.mix}
+  - {clip: hold_0.26, at: 33, param: volume}
+  - {clip: hold_200, at: 33, param: fx.filter.cutoff}
+  - {clip: hold_0, at: 33, param: tune}
+  - {clip: hold_0.15, at: 33, param: fx.reverb.mix}
+  - {clip: ramp_0.06_0.32_8, at: 57, param: volume}
+  - {clip: sweep_300_4000_8, at: 57, param: fx.filter.cutoff}
+  - {clip: ramp_0_7_8, at: 57, param: tune}
+  - {clip: ramp_0.1_0.35_8, at: 57, param: fx.reverb.mix}
+  - {clip: hold_0.26, at: 65, param: volume}
+  - {clip: hold_200, at: 65, param: fx.filter.cutoff}
+  - {clip: hold_0, at: 65, param: tune}
+  - {clip: hold_0.15, at: 65, param: fx.reverb.mix}
 - name: hat
   inst: {type: drum, kind: hat, tone: 0.7, attack: 0.001, kit: house}
   volume: 0.16
@@ -207,12 +251,13 @@ tracks:
   clips:
   - {clip: eighths, at: 1, loop: 8}
   - {clip: eighths, at: 9, loop: 16}
-  - {clip: offbeat, at: 29, loop: 4}
-  - {clip: sixteenths, at: 37, loop: 4}
-  - {clip: sixteenths, at: 41, loop: 16}
-  - {clip: eighths, at: 57, loop: 16}
-  - {clip: sixteenths, at: 73, loop: 4}
-  - {clip: eighths, at: 77, loop: 3}
+  - {clip: sixteenths, at: 29, loop: 4}
+  - {clip: sixteenths, at: 33, loop: 16}
+  - {clip: offbeat, at: 53, loop: 4}
+  - {clip: sixteenths, at: 61, loop: 4}
+  - {clip: sixteenths, at: 65, loop: 16}
+  - {clip: eighths, at: 81, loop: 8}
+  - {clip: eighths, at: 89, loop: 7}
 - name: ohat
   inst: {type: drum, kind: open_hat, decay: 0.5, kit: house}
   volume: 0.17
@@ -222,10 +267,12 @@ tracks:
   clips:
   - {clip: offbeat, at: 5, loop: 4}
   - {clip: offbeat, at: 9, loop: 16}
-  - {clip: offbeat, at: 33, loop: 4}
-  - {clip: offbeat, at: 41, loop: 16}
-  - {clip: offbeat, at: 57, loop: 16}
-  - {clip: offbeat, at: 73, loop: 7}
+  - {clip: offbeat, at: 25, loop: 4}
+  - {clip: offbeat, at: 33, loop: 16}
+  - {clip: offbeat, at: 57, loop: 4}
+  - {clip: offbeat, at: 65, loop: 16}
+  - {clip: offbeat, at: 81, loop: 8}
+  - {clip: offbeat, at: 89, loop: 4}
 - name: perc
   inst: {type: drum, kind: cowbell, decay: 0.8}
   volume: 0.16
@@ -236,9 +283,9 @@ tracks:
   clips:
   - {clip: perc_house, at: 1, loop: 4}
   - {clip: perc_house, at: 17, loop: 4}
-  - {clip: perc_house, at: 41, loop: 8}
-  - {clip: perc_house, at: 65, loop: 4}
-  - {clip: perc_house, at: 73, loop: 3}
+  - {clip: perc_house, at: 33, loop: 8}
+  - {clip: perc_house, at: 65, loop: 8}
+  - {clip: perc_house, at: 81, loop: 4}
 - name: shaker
   inst: {type: drum, kind: hat, decay: 0.4, tone: 0.9, kit: house}
   volume: 0.13
@@ -248,8 +295,9 @@ tracks:
   - {type: comp, threshold: -5.0, ratio: 3.0, attack: 1.0, release: 100.0, source: kick}
   clips:
   - {clip: shaker, at: 9, loop: 16}
-  - {clip: shaker, at: 41, loop: 16}
-  - {clip: shaker, at: 57, loop: 16}
+  - {clip: shaker, at: 33, loop: 16}
+  - {clip: shaker, at: 65, loop: 16}
+  - {clip: shaker, at: 81, loop: 8}
 - name: crash
   inst: {type: drum, kind: crash, kit: house}
   volume: 0.18
@@ -258,10 +306,13 @@ tracks:
   - {type: eq, high: -2.0, high_freq: 9000.0, hp: 300.0}
   - {type: width, amount: 1.4}
   clips:
+  - {clip: hit, at: 33}
+  - {clip: hit, at: 37}
   - {clip: hit, at: 41}
-  - {clip: hit, at: 45}
-  - {clip: hit, at: 49}
-  - {clip: hit, at: 80}
+  - {clip: hit, at: 65}
+  - {clip: hit, at: 73}
+  - {clip: hit, at: 77}
+  - {clip: hit, at: 96}
 - name: riser
   inst: {type: drum, kind: riser}
   volume: 0.16
@@ -271,8 +322,11 @@ tracks:
   - {type: delay, time: 0.5, feedback: 0.3, mix: 0.2, lowcut: 400.0}
   - {type: reverb, size: 0.9, mix: 0.3, predelay: 20.0, lowcut: 300.0}
   clips:
-  - {clip: riser8, at: 33}
-  - {clip: sweep_400_6000_8, at: 33, param: fx.phaser.freq}
+  - {clip: riser8, at: 25}
+  - {clip: riser8, at: 57}
+  - {clip: riser2, at: 71}
+  - {clip: sweep_400_6000_8, at: 25, param: fx.phaser.freq}
+  - {clip: sweep_400_6000_8, at: 57, param: fx.phaser.freq}
 - name: rev_crash
   inst: {type: drum, kind: crash, decay: 3.0, kit: house, reverse: true}
   volume: 0.2
@@ -281,27 +335,18 @@ tracks:
   - {type: eq, high: -2.0, high_freq: 9000.0, hp: 300.0}
   - {type: width, amount: 1.5}
   clips:
-  - {clip: fx_in_2, at: 9}
+  - {clip: fx_in_4, at: 33}
   - {clip: fx_in_2, at: 57}
-- name: rev_clap
-  inst: {type: drum, kind: clap, decay: 4.0, kit: house, reverse: true}
-  volume: 0.22
+  - {clip: fx_in_4, at: 65}
+  - {clip: fx_in_4, at: 73}
+- name: impact
+  inst: {type: drum, kind: impact}
+  volume: 0.3
   fx:
-  - {type: eq, hp: 300.0}
-  - {type: width, amount: 1.3}
+  - {type: eq, hp: 25.0, lp: 8000.0}
+  - {type: delay, time: 1.0, feedback: 0.35, mix: 0.2, lowcut: 300.0}
   clips:
-  - {clip: fx_in_1, at: 33}
-  - {clip: fx_in_2, at: 41}
-- name: downlift
-  inst: {type: drum, kind: downlifter}
-  volume: 0.1
-  fx:
-  - {type: eq, hp: 200.0}
-  - {type: delay, time: 1.0, feedback: 0.35, lowcut: 300.0}
-  - {type: width, amount: 1.5}
-  clips:
-  - {clip: fx_hit_8, at: 25}
-  - {clip: fx_hit_8, at: 73}
+  - {clip: fx_hit_4, at: 33}
 - name: bass
   inst:
     type: synth
@@ -323,51 +368,101 @@ tracks:
   volume: 0.28
   fx:
   - {type: drive, mix: 0.3}
-  - {type: eq, mid: -3.0, mid_freq: 300.0, hp: 35.0}
-  - {type: comp, threshold: -7.0, ratio: 8.0, attack: 1.0, release: 106.0, source: kick}
+  - {type: eq, mid: -3.0, mid_freq: 300.0, hp: 110.0}
+  - {type: comp, threshold: -8.0, ratio: 8.0, attack: 1.0, release: 150.0, source: kick}
   clips:
   - {clip: bass_off, at: 5, loop: 4, octave: -2, follow: root}
-  - {clip: bass_tresillo_f, at: 9, loop: 3, octave: -2, follow: root}
-  - {clip: fill_bass_appr, at: 12, octave: -2}
-  - {clip: fill_bass_appr, at: 16, octave: -2}
-  - {clip: fill_bass_appr, at: 20, octave: -2}
-  - {clip: bass_tresillo, at: 21, loop: 4, octave: -2, follow: root}
-  - {clip: bass_off, at: 33, loop: 4, octave: -2, follow: root}
-  - {clip: bass_off, at: 41, loop: 16, octave: -2, follow: root}
-  - {clip: bass_funk, at: 57, loop: 16, octave: -2, follow: root}
-  - {clip: bass_off, at: 73, loop: 4, octave: -2, follow: root}
+  - {clip: bass_tresillo, at: 9, loop: 16, octave: -2, follow: root}
+  - {clip: bass_tresillo, at: 25, loop: 4, octave: -2, follow: root}
+  - {clip: bass_tresillo_f, at: 33, loop: 3, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 36, transpose: 1, octave: -2}
+  - {clip: fill_bass_appr, at: 40, transpose: 1, octave: -2}
+  - {clip: fill_bass_appr, at: 44, transpose: 1, octave: -2}
+  - {clip: bass_tresillo, at: 45, loop: 4, octave: -2, follow: root}
+  - {clip: bass_tresillo, at: 57, loop: 4, octave: -2, follow: root}
+  - {clip: bass_pump_f, at: 65, loop: 3, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 68, transpose: 1, octave: -2}
+  - {clip: fill_bass_pop, at: 72, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 76, transpose: 1, octave: -2}
+  - {clip: bass_pump, at: 77, loop: 4, octave: -2, follow: root}
+  - {clip: bass_off, at: 81, loop: 8, octave: -2, follow: root}
+  - {clip: bass_tresillo, at: 89, loop: 4, octave: -2, follow: root}
+  - {clip: bass_off, at: 93, loop: 3, octave: -2, follow: root}
+  - {clip: bass_hit, at: 96, octave: -2, follow: root}
+- name: sub
+  inst:
+    type: synth
+    preset: sub_bass
+    osc: sine
+    attack: 0.005
+    decay: 0.2
+    sustain: 1.0
+    release: 0.08
+  volume: 0.24
+  fx:
+  - {type: eq, hp: 30.0, lp: 200.0}
+  - {type: duck, depth: 0.85, release: 0.8}
+  clips:
+  - {clip: bass_sus, at: 5, loop: 4, octave: -2, follow: root}
+  - {clip: bass_tresillo, at: 9, loop: 16, octave: -2, follow: root}
+  - {clip: bass_tresillo, at: 25, loop: 4, octave: -2, follow: root}
+  - {clip: bass_tresillo_f, at: 33, loop: 3, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 36, transpose: 1, octave: -2}
+  - {clip: fill_bass_appr, at: 40, transpose: 1, octave: -2}
+  - {clip: fill_bass_appr, at: 44, transpose: 1, octave: -2}
+  - {clip: bass_tresillo, at: 45, loop: 4, octave: -2, follow: root}
+  - {clip: bass_tresillo, at: 57, loop: 4, octave: -2, follow: root}
+  - {clip: bass_pump_f, at: 65, loop: 3, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 68, transpose: 1, octave: -2}
+  - {clip: fill_bass_pop, at: 72, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 76, transpose: 1, octave: -2}
+  - {clip: bass_pump, at: 77, loop: 4, octave: -2, follow: root}
+  - {clip: bass_sus, at: 81, loop: 8, octave: -2, follow: root}
+  - {clip: bass_tresillo, at: 89, loop: 4, octave: -2, follow: root}
+  - {clip: bass_sus, at: 93, loop: 3, octave: -2, follow: root}
+  - {clip: bass_hit, at: 96, octave: -2, follow: root}
 - name: pad
   inst:
     type: synth
-    preset: warm_pad
-    osc: saw
-    attack: 0.8
-    decay: 1.5
+    preset: pwm_pad
+    osc: pulse
+    attack: 0.4
+    decay: 1.0
     sustain: 0.85
-    release: 1.5
+    release: 1.0
   volume: 0.14
   fx:
   - {type: eq, low: -3.0, low_freq: 250.0, hp: 180.0}
-  - {type: chorus, mix: 0.4, sync: 4.0, phase: 0.5}
-  - {type: reverb, size: 0.78, mix: 0.28, predelay: 30.0, lowcut: 200.0, highcut: 7000.0}
+  - {type: phaser, freq: 900.0, sync: 8.0, mix: 0.4}
+  - {type: reverb, size: 0.92, mix: 0.28, predelay: 30.0, lowcut: 200.0, highcut: 7000.0}
   - {type: duck, depth: 0.45, release: 0.9}
   - {type: width, amount: 1.3}
   clips:
   - {clip: pad7, at: 5, loop: 4, follow: chord}
   - {clip: pad7, at: 25, loop: 8, follow: chord}
-  - {clip: pad7, at: 33, loop: 8, follow: chord}
-  - {clip: pad7, at: 41, loop: 16, follow: chord}
+  - {clip: pad7, at: 33, loop: 16, follow: chord}
+  - {clip: pad7, at: 49, loop: 8, follow: chord}
+  - {clip: pad7, at: 57, loop: 8, follow: chord}
+  - {clip: pad7, at: 65, loop: 16, follow: chord}
+  - {clip: pad7, at: 89, loop: 7, follow: chord}
+  - {clip: chord_hit, at: 96, follow: chord}
   - {clip: sweep_300_2500_4, at: 5, param: filter.cutoff}
-  - {clip: sweep_300_3500_8, at: 25, param: filter.cutoff}
-  - {clip: hold_0.45, at: 25, param: fx.reverb.mix}
-  - {clip: hold_1.7, at: 25, param: fx.width.amount}
-  - {clip: hold_1.3, at: 33, param: fx.width.amount}
-  - {clip: sweep_1200_7000_8, at: 33, param: filter.cutoff}
-  - {clip: ramp_0.28_0.45_8, at: 33, param: fx.reverb.mix}
-  - {clip: hold_0.28, at: 41, param: fx.reverb.mix}
+  - {clip: sweep_1200_7000_8, at: 25, param: filter.cutoff}
+  - {clip: ramp_0.28_0.45_8, at: 25, param: fx.reverb.mix}
+  - {clip: hold_0.28, at: 33, param: fx.reverb.mix}
+  - {clip: hold_3000, at: 33, param: filter.cutoff}
+  - {clip: hold_5500, at: 37, param: filter.cutoff}
   - {clip: hold_3000, at: 41, param: filter.cutoff}
-  - {clip: hold_5500, at: 45, param: filter.cutoff}
-  - {clip: hold_3000, at: 49, param: filter.cutoff}
+  - {clip: sweep_300_3500_8, at: 49, param: filter.cutoff}
+  - {clip: hold_0.45, at: 49, param: fx.reverb.mix}
+  - {clip: hold_1.7, at: 49, param: fx.width.amount}
+  - {clip: hold_1.3, at: 57, param: fx.width.amount}
+  - {clip: sweep_1200_7000_8, at: 57, param: filter.cutoff}
+  - {clip: ramp_0.28_0.45_8, at: 57, param: fx.reverb.mix}
+  - {clip: hold_0.28, at: 65, param: fx.reverb.mix}
+  - {clip: hold_3000, at: 65, param: filter.cutoff}
+  - {clip: hold_5500, at: 77, param: filter.cutoff}
+  - {clip: sweep_3000_400_8, at: 89, param: filter.cutoff}
 - name: chords
   inst:
     type: synth
@@ -383,13 +478,14 @@ tracks:
   pan: -0.15
   fx:
   - {type: eq, hp: 200.0}
-  - {type: chorus, mix: 0.35, sync: 4.0, phase: 0.5}
+  - {type: phaser, freq: 900.0, sync: 8.0, mix: 0.35}
   - {type: comp, threshold: -7.0, attack: 2.0, release: 150.0, source: kick}
   - {type: delay, feedback: 0.3, mix: 0.15, lowcut: 400.0}
   clips:
   - {clip: stab, at: 9, loop: 16, follow: chord}
-  - {clip: stab, at: 41, loop: 16, follow: chord}
-  - {clip: stab, at: 57, loop: 16, follow: chord}
+  - {clip: stab, at: 33, loop: 16, follow: chord}
+  - {clip: stab, at: 65, loop: 16, follow: chord}
+  - {clip: stab, at: 81, loop: 8, follow: chord}
 - name: lead
   inst:
     type: synth
@@ -405,23 +501,36 @@ tracks:
   - {type: eq, high: 2.0, mid2: -2.0, mid2_freq: 600.0, hp: 150.0}
   - {type: tremolo, depth: 0.2, sync: 2.0, phase: 0.5}
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 150.0, source: kick}
-  - {type: delay, time: 0.5, feedback: 0.35, mix: 0.2, lowcut: 400.0}
-  - {type: reverb, size: 0.78, mix: 0.2, lowcut: 250.0, highcut: 8000.0}
+  - {type: delay, time: 1.5, feedback: 0.35, mix: 0.2, lowcut: 400.0}
+  - {type: reverb, size: 0.92, mix: 0.2, lowcut: 250.0, highcut: 8000.0}
   clips:
-  - {clip: theme1, at: 25}
-  - {clip: theme2, at: 29}
-  - {clip: hook1, at: 41}
-  - {clip: hook2, at: 43}
-  - {clip: hook3, at: 45}
-  - {clip: hook4, at: 47}
-  - {clip: hook5, at: 49}
-  - {clip: hook2, at: 51}
-  - {clip: hook3, at: 53}
-  - {clip: hook6, at: 55}
-  - {clip: hold_0.38, at: 25, param: fx.reverb.mix}
-  - {clip: hold_0.2, at: 33, param: fx.reverb.mix}
-  - {clip: hold_0.2, at: 41, param: fx.delay.mix}
-  - {clip: delay_throw, at: 56, param: fx.delay.mix}
+  - {clip: hook1, at: 33, octave: 1}
+  - {clip: hook2, at: 35, octave: 1}
+  - {clip: hook3, at: 37, octave: 1}
+  - {clip: hook4, at: 39, octave: 1}
+  - {clip: hook1, at: 41, octave: 1}
+  - {clip: hook2, at: 43, octave: 1}
+  - {clip: hook5, at: 45, octave: 1}
+  - {clip: hook6, at: 47, octave: 1}
+  - {clip: theme1, at: 49, octave: 1}
+  - {clip: theme2, at: 53, octave: 1}
+  - {clip: hook1, at: 65, octave: 1}
+  - {clip: hook2, at: 67, octave: 1}
+  - {clip: hook5, at: 69, octave: 1}
+  - {clip: hook7, at: 71, octave: 1}
+  - {clip: hook1, at: 73, octave: 1}
+  - {clip: hook2, at: 75, octave: 1}
+  - {clip: hook3, at: 77, octave: 1}
+  - {clip: hook6, at: 79, octave: 1}
+  - {clip: tease1, at: 89, octave: 1}
+  - {clip: tease2, at: 91, octave: 1}
+  - {clip: hold_0.2, at: 33, param: fx.delay.mix}
+  - {clip: delay_throw, at: 48, param: fx.delay.mix}
+  - {clip: hold_0.38, at: 49, param: fx.reverb.mix}
+  - {clip: hold_0.2, at: 57, param: fx.reverb.mix}
+  - {clip: hold_0.2, at: 65, param: fx.delay.mix}
+  - {clip: delay_throw, at: 80, param: fx.delay.mix}
+  - {clip: delay_throw, at: 92, param: fx.delay.mix}
 - name: lead2
   inst:
     type: synth
@@ -447,14 +556,18 @@ tracks:
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 150.0, source: kick}
   - {type: delay, time: 0.5, feedback: 0.3, mix: 0.2, lowcut: 500.0}
   clips:
-  - {clip: hook1, at: 41, octave: 1}
-  - {clip: hook2, at: 43, octave: 1}
-  - {clip: hook3, at: 45, octave: 1}
-  - {clip: hook4, at: 47, octave: 1}
-  - {clip: hook5, at: 49, octave: 1}
-  - {clip: hook2, at: 51, octave: 1}
-  - {clip: hook3, at: 53, octave: 1}
-  - {clip: hook6, at: 55, octave: 1}
+  - {clip: hook1, at: 41, octave: 2}
+  - {clip: hook2, at: 43, octave: 2}
+  - {clip: hook5, at: 45, octave: 2}
+  - {clip: hook6, at: 47, octave: 2}
+  - {clip: hook1, at: 65, octave: 2}
+  - {clip: hook2, at: 67, octave: 2}
+  - {clip: hook5, at: 69, octave: 2}
+  - {clip: hook7, at: 71, octave: 2}
+  - {clip: hook1, at: 73, octave: 2}
+  - {clip: hook2, at: 75, octave: 2}
+  - {clip: hook3, at: 77, octave: 2}
+  - {clip: hook6, at: 79, octave: 2}
 - name: vox
   inst:
     type: synth
@@ -481,10 +594,14 @@ tracks:
   - {type: delay, feedback: 0.3, mix: 0.18, lowcut: 400.0}
   - {type: reverb, size: 0.6, damp: 0.15, mix: 0.15, predelay: 5.0, lowcut: 300.0}
   clips:
-  - {clip: rise1, at: 33}
-  - {clip: rise1, at: 35, transpose: 1}
-  - {clip: rise1, at: 37, transpose: 2}
-  - {clip: rise2, at: 39}
+  - {clip: rise1, at: 25, octave: 1}
+  - {clip: rise1, at: 27, transpose: 1, octave: 1}
+  - {clip: rise2, at: 29, octave: 1}
+  - {clip: rise3, at: 31, octave: 1}
+  - {clip: rise4, at: 57, octave: 1}
+  - {clip: rise4, at: 59, transpose: 1, octave: 1}
+  - {clip: rise2, at: 61, octave: 1}
+  - {clip: rise3, at: 63, octave: 1}
 master:
   volume: 1.1
   ceiling: -1.0
