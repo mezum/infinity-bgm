@@ -167,6 +167,8 @@ pub struct Status {
     pub error: Option<String>,
     /// 波形をつかんで動かせる位置の上限 (再生中の曲のフレーム、[`Dj::scrub_limit`])
     pub scrub_limit: f64,
+    /// 波形をつかんでいる (離して 1 倍速へ戻している途中を含む)
+    pub scrubbing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1106,7 +1108,9 @@ fn run(
             let need = (CHUNK as f64 * o.rate as f64 / SAMPLE_RATE as f64) as usize * 2 + 8;
             // 音を出さない出力では実時間より速く回すが、次の曲が届くまでは待つ (ループ延長にしない)。
             // コマンドやワーカーの結果も見たいので 1 回に回す量を区切る
-            let wait = |dj: &Dj| null && requested && dj.secs_until_needed() < 1.0;
+            // ただし波形をつかんでいる間は回す (待っている位置でつかんでも動かせるように)
+            let wait =
+                |dj: &Dj| null && requested && dj.secs_until_needed() < 1.0 && !dj.scrubbing();
             let mut budget = if null { 64 } else { usize::MAX };
             // つかんでいる間は先行を短くして、手の動きが早く聞こえるようにする
             let lead = |o: &Output, dj: &Dj| {
@@ -1188,6 +1192,7 @@ fn run(
             st.skip_waiting = dj.skip_waiting();
             st.forced_transition = dj.forced_transition();
             st.scrub_limit = dj.scrub_limit();
+            st.scrubbing = dj.scrubbing();
             st.transitions = dj.completed();
             st.last_transition = dj.last_transition();
             st.peak = peak;
@@ -1205,7 +1210,8 @@ fn run(
             *status.lock().unwrap() = st.clone();
         }
 
-        if !(null && !idle) {
+        // 音を出さない出力でつかんでいる間は、全速で無音を回し続けないよう休む
+        if !(null && !idle) || (null && dj.scrubbing()) {
             std::thread::sleep(Duration::from_millis(if null { 1 } else { 5 }));
         }
     }
@@ -1269,7 +1275,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 波形をつかむ → 動かす → 離す: つかんでいる間は時間が進まず、動かした分だけ位置が変わり、離すと進み出す
+    /// 波形をつかむ → 動かす → 離す: つかんでいる間は時間が進まず、動かした分だけ位置が変わり、離すと進み出す。
+    /// 音を出さない出力が「次の曲のレンダリング待ち」で止まっている位置でつかんでも動かせる
+    /// (2 曲目の作曲をわざと止めて、必ずその状態でつかむ)。待ちは固定の時間ではなく条件で (高負荷でも安定するように)
     #[test]
     fn grab_and_scrub_headless() {
         let dir = std::env::temp_dir().join(format!("infinity-bgm-scrub-{}", std::process::id()));
@@ -1279,40 +1287,66 @@ mod tests {
             save_dir: Some(dir.clone()),
             ..Config::default()
         };
-        let e = Engine::start(cfg, Box::new(move |_| Ok(sunset.clone()))).unwrap();
-        let pos = || {
+        // 2 曲目以降は go が立つまで返さない (テストが失敗しても終了を待たせないよう 90 秒で諦める)
+        let go = Arc::new(AtomicBool::new(false));
+        let (go2, mut calls) = (go.clone(), 0);
+        let sup: Supplier = Box::new(move |_| {
+            calls += 1;
+            let t0 = Instant::now();
+            while calls > 1 && !go2.load(Relaxed) && t0.elapsed() < Duration::from_secs(90) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(sunset.clone())
+        });
+        let e = Engine::start(cfg, sup).unwrap();
+        let wait = |what: &str, f: &dyn Fn(&Status) -> bool| {
             let t0 = Instant::now();
             loop {
-                if let Some(c) = e.status().current {
-                    return c.position;
+                let st = e.status();
+                if f(&st) {
+                    return st;
                 }
-                assert!(t0.elapsed() < Duration::from_secs(60));
+                assert!(t0.elapsed() < Duration::from_secs(60), "{what}: {st:?}");
                 std::thread::sleep(Duration::from_millis(10));
             }
         };
-        // 曲の 10 秒あたりまで進める (音を出さない出力は実時間より速い)
-        while pos() < 10.0 {
-            std::thread::sleep(Duration::from_millis(5));
+        let pos = |st: &Status| st.current.as_ref().map_or(-1.0, |c| c.position);
+        // 次の曲の締切の 1 秒前で止まる (同じ位置が 0.2 秒続く)
+        let st = wait("曲が始まる", &|st| pos(st) > 5.0 && st.next.is_none());
+        let mut last = (pos(&st), Instant::now());
+        loop {
+            std::thread::sleep(Duration::from_millis(50));
+            let p = pos(&e.status());
+            if p == last.0 && last.1.elapsed() > Duration::from_millis(200) {
+                break;
+            }
+            if p != last.0 {
+                last = (p, Instant::now());
+            }
+            assert!(last.1.elapsed() < Duration::from_secs(60));
         }
+        let p0 = last.0;
         e.send(Command::Grab);
-        std::thread::sleep(Duration::from_millis(200));
-        let p0 = pos();
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(
-            (pos() - p0).abs() < 0.01,
-            "つかんでいる間に進んだ {p0} {}",
-            pos()
-        );
-        assert!(e.status().scrub_limit > p0 * SAMPLE_RATE as f64);
+        let st = wait("つかむ", &|st| st.scrubbing);
+        assert!((pos(&st) - p0).abs() < 0.01, "{p0} {st:?}");
+        assert!(st.scrub_limit > p0 * SAMPLE_RATE as f64);
         for _ in 0..10 {
             e.send(Command::ScrubBy(-0.5 * SAMPLE_RATE as f64));
         }
-        std::thread::sleep(Duration::from_millis(500));
-        let p1 = pos();
-        assert!((p1 - (p0 - 5.0)).abs() < 0.01, "{p0} {p1}");
+        let st = wait("5 秒戻る", &|st| (pos(st) - (p0 - 5.0)).abs() < 0.01);
+        let p1 = pos(&st);
+        // つかんだまま止めている間は進まない (ミキサーは回っている)
+        std::thread::sleep(Duration::from_millis(200));
+        let st = e.status();
+        assert!((pos(&st) - p1).abs() < 0.01 && st.scrubbing, "{p1} {st:?}");
         e.send(Command::Release);
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(pos() > p1 + 0.5, "離しても進まない {p1} {}", pos());
+        wait("離すと進み出す", &|st| {
+            !st.scrubbing && pos(st) > p1 + 0.5
+        });
+        go.store(true, Relaxed);
+        wait("次の曲が届く", &|st| {
+            st.next.is_some() || st.transitions > 0
+        });
         e.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

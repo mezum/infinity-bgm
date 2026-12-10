@@ -2036,8 +2036,13 @@ mod tests {
         assert!(sent(&rx).is_empty());
         // つなぎ中は断ってメッセージを出す
         busy.set(true);
-        // テキスト (busy を含む) は 4 Hz で取り込む
-        for _ in 0..40 {
+        // テキスト (busy を含む) は 4 Hz で取り込む。つなぎの表示が変わるまで待つ (固定の時間ではなく。高負荷でも安定するように)
+        let t0 = Instant::now();
+        while !has_text("カット 進行中 50%") {
+            assert!(
+                t0.elapsed() < Duration::from_secs(30),
+                "つなぎの表示が変わらない"
+            );
             std::thread::sleep(Duration::from_millis(10));
             ui.tick(Instant::now());
             ui.update();
