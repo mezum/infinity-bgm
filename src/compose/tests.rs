@@ -18,11 +18,13 @@ fn generate_roundtrip_and_structure() {
             assert!((140.0..=150.0).contains(&bpm), "{g:?} {seed}: bpm {bpm}");
             let secs = s.bars as f64 * 240.0 / bpm;
             assert!((120.0..=300.0).contains(&secs), "{g:?} {seed}: {secs} 秒");
-            // DJ 用の intro / outro (4〜8 小節) が先頭と末尾にあり、セクションが隙間なく並ぶ
+            // DJ 用の setup (8 小節) / outro が先頭と末尾にあり、セクションが隙間なく並ぶ
             let first = &s.sections[0];
             let last = s.sections.last().unwrap();
-            assert_eq!((first.kind, first.at), (SectionKind::Intro, 1));
-            assert!((4..=8).contains(&first.bars));
+            assert_eq!(
+                (first.kind, first.at, first.bars, first.name.as_str()),
+                (SectionKind::Setup, 1, 8, "setup")
+            );
             assert_eq!(last.kind, SectionKind::Outro);
             assert!((4..=16).contains(&last.bars));
             assert_eq!(last.at + last.bars - 1, s.bars);
@@ -997,30 +999,43 @@ fn dim_and_sus_places() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 曲構成の種類と長さ (docs/structure.md): ジャンルごとに 5 種以上 (チップチューンは 4 種以上) の構成が出て、
-/// 長さは 2〜5 分の間にばらつく (最短が 2:30 未満、最長が 4:00 超)。型はイントロ 8 小節・アウトロ 8 か 16 小節で、
-/// セクションは 8 か 16 小節
+/// 曲構成の種類と長さ (docs/structure.md): 60 シードでジャンルごとに 15 種以上の並びが出て、変奏 (ギャップ・ハーフタイム・
+/// フェイクドロップ・引き算) も付く。長さは 2〜5 分の間にばらつく (最短が 2:30 未満、最長が 4:00 超)。先頭はセットアップ
+/// 8 小節、イントロは無いか 8 / 16 小節 (3 通りとも出る)、アウトロは 8 か 16 小節、セクションは 8 / 16 / 32 小節
 #[test]
 fn forms_variety_and_length() {
     let mut durs = vec![];
+    let mut vars = BTreeSet::new();
     for g in GENRES {
-        for f in forms(g) {
-            let v = parse_form(f);
-            assert_eq!(v[0], (Intro, 8), "{f}");
-            assert!(matches!(v.last(), Some((Outro, 8 | 16))), "{f}");
-            assert!(v.iter().all(|x| x.1 == 8 || x.1 == 16), "{f}");
-        }
-        let mut kinds = BTreeSet::new();
+        let (mut kinds, mut intros) = (BTreeSet::new(), BTreeSet::new());
         for seed in 1..=60 {
             let p = plan_for(g, seed, &Options::default());
-            kinds.insert(p.secs.iter().map(|s| (s.part, s.bars)).collect::<Vec<_>>());
+            let v: Vec<(Part, u32)> = p.secs.iter().map(|s| (s.part, s.bars)).collect();
+            assert_eq!(v[0], (Setup, 8), "{g:?} {seed}: {v:?}");
+            intros.insert(match v[1] {
+                (Intro, n) => n,
+                _ => 0,
+            });
+            assert!(v[2..].iter().all(|x| !matches!(x.0, Setup | Intro)));
+            assert!(
+                matches!(v.last(), Some((Outro, 8 | 16))),
+                "{g:?} {seed}: {v:?}"
+            );
+            assert!(v.iter().all(|x| [8, 16, 32].contains(&x.1)), "{v:?}");
+            vars.extend(
+                p.secs
+                    .iter()
+                    .map(|s| format!("{:?}", s.var).chars().take(3).collect::<String>()),
+            );
+            kinds.insert(v);
             let d = p.bars as f64 * 240.0 / p.bpm;
             assert!((120.0..=300.0).contains(&d), "{g:?} {seed}: {d} 秒");
             durs.push(d);
         }
-        let need = if g == Genre::Chiptune { 4 } else { 5 };
-        assert!(kinds.len() >= need, "{g:?}: 構成 {} 種", kinds.len());
+        assert!(kinds.len() >= 15, "{g:?}: 構成 {} 種", kinds.len());
+        assert_eq!(intros.len(), 3, "{g:?}: イントロの長さ {intros:?}");
     }
+    assert_eq!(vars.len(), 5, "変奏の種類 {}", vars.len());
     let (lo, hi) = durs
         .iter()
         .fold((f64::MAX, 0f64), |(a, b), &d| (a.min(d), b.max(d)));
@@ -1226,7 +1241,7 @@ fn intro_outro_kinds() {
                 let a = (sec.at as i64 - 1) * 4;
                 let n = sec.bars as i64 * 4;
                 let check = match sec.kind {
-                    crate::score::SectionKind::Intro => a..a + n,
+                    crate::score::SectionKind::Setup | crate::score::SectionKind::Intro => a..a + n,
                     crate::score::SectionKind::Outro if p.outro == ending::OutroKind::HalfTime => {
                         a..a + n / 2
                     }
@@ -2347,7 +2362,7 @@ fn examples_report() {
                 5.0
             };
         let k = &s.key[0];
-        // 構成の型: セクション名を forms() の記号 (I V Bu D Br C O R A B TA TB Q) + 小節数に縮める
+        // 構成の型: セクション名を構成の記号 (I V Bu D Br C O R A B TA TB Q) + 小節数に縮める
         let form: Vec<String> = s
             .sections
             .iter()
@@ -2443,6 +2458,176 @@ fn examples_report() {
             println!("| {seed} {l}");
         }
     }
+}
+
+/// セクションごとの密度: 1 小節あたりの鳴っているトラック数 (音量 0・メロディ・変わり目の FX は除く。4/4 拍子の譜面用)
+fn section_density(s: &Score) -> Vec<f64> {
+    let nb = s.bars as usize;
+    let mut layers = vec![0usize; nb];
+    let fx = [
+        "rev_", "uplift", "impact", "subdrop", "downlift", "orch", "chip_", "riser", "fall",
+        "crash",
+    ];
+    for t in &s.tracks {
+        if t.volume <= 0.0
+            || MELODY_TRACKS.contains(&t.name.as_str())
+            || fx.iter().any(|p| t.name.starts_with(p))
+        {
+            continue;
+        }
+        let mut on = vec![false; nb];
+        for e in stats::expand(s, &t.name) {
+            let a = ((e.beat.max(0.0) / 4.0) as usize).min(nb - 1);
+            let b = (((e.beat + e.dur - 1e-3).max(0.0) / 4.0) as usize).min(nb - 1);
+            for x in &mut on[a..=b] {
+                *x = true;
+            }
+        }
+        for (l, o) in layers.iter_mut().zip(on) {
+            *l += o as usize;
+        }
+    }
+    s.sections
+        .iter()
+        .map(|x| {
+            let r = x.at as usize - 1..(x.at + x.bars) as usize - 1;
+            layers[r.clone()].iter().sum::<usize>() as f64 / r.len() as f64
+        })
+        .collect()
+}
+
+/// 構成の集計 (`cargo test --release -- --ignored form_report --nocapture`、`FORM_SEEDS` 既定 60)。
+/// ジャンルごとの構成の種類数・長さの分布・エネルギーカーブの型 (生成側の Arc と、密度から測った形)・変奏の数、
+/// 先頭 3 シードのセクションごとの密度、構成ごとの曲数を出す
+#[test]
+#[ignore]
+fn form_report() {
+    let n: u64 = std::env::var("FORM_SEEDS").map_or(60, |v| v.parse().unwrap());
+    for g in GENRES {
+        let mut forms: BTreeMap<String, usize> = BTreeMap::new();
+        let mut arcs: BTreeMap<String, usize> = BTreeMap::new();
+        let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
+        let mut vars: BTreeMap<String, usize> = BTreeMap::new();
+        let mut durs = vec![];
+        let mut ex: Vec<String> = vec![];
+        for seed in 1..=n {
+            let p = plan_for(g, seed, &Options::default());
+            let s = generate(g, seed, &Options::default());
+            let form: Vec<String> = p
+                .secs
+                .iter()
+                .map(|x| format!("{:?}{}", x.part, x.bars))
+                .collect();
+            *forms.entry(form.join(" ")).or_default() += 1;
+            *arcs.entry(format!("{:?}", p.arc)).or_default() += 1;
+            let d = section_density(&s);
+            *shapes.entry(form::curve_shape(&d)).or_default() += 1;
+            for x in &p.secs {
+                if let Some(l) = x.var.label() {
+                    *vars.entry(l).or_default() += 1;
+                }
+            }
+            durs.push(s.bars as f64 * 240.0 / s.tempo[0].bpm);
+            if seed <= 3 {
+                let row: Vec<String> = s
+                    .sections
+                    .iter()
+                    .zip(&d)
+                    .map(|(x, d)| format!("{} {d:.1}", x.name))
+                    .collect();
+                ex.push(format!("  seed {seed} ({:?}): {}", p.arc, row.join(" / ")));
+            }
+        }
+        durs.sort_by(f64::total_cmp);
+        let mmss = |x: f64| format!("{}:{:02}", x as u32 / 60, x as u32 % 60);
+        let q = |f: f64| mmss(durs[((durs.len() - 1) as f64 * f) as usize]);
+        println!(
+            "\n### {g:?}: 構成 {} 種 / 長さ 最短 {} ・ 25% {} ・ 中央 {} ・ 75% {} ・ 最長 {}",
+            forms.len(),
+            q(0.0),
+            q(0.25),
+            q(0.5),
+            q(0.75),
+            q(1.0)
+        );
+        println!("カーブの型 (生成) {arcs:?}");
+        println!("カーブの形 (密度から) {shapes:?}");
+        println!("変奏 {vars:?}");
+        for e in ex {
+            println!("{e}");
+        }
+        for (k, v) in &forms {
+            println!("  {v:3} {k}");
+        }
+    }
+}
+
+/// エネルギーカーブ (docs/structure.md): ジャンルごとにカーブの型が 4 種以上 (チップは 3 種以上) 出る。
+/// 最後の山 (kind: drop の最後) の密度が他の山以上 (差 0.25 トラックまでは同じとみなす) の曲が 9 割以上、
+/// フェイクドロップは最後の山より薄い。
+/// ギャップはマスター音量のオートメーションで、ドロップの直前の小節に置かれ、次のセクションの頭で元の音量に戻る
+#[test]
+fn form_energy_curve() {
+    let mut bad = vec![];
+    for g in GENRES {
+        let mut arcs = BTreeSet::new();
+        let (mut ok, mut n) = (0, 0);
+        for seed in 1..=60 {
+            let p = plan_for(g, seed, &Options::default());
+            let s = generate(g, seed, &Options::default());
+            arcs.insert(format!("{:?}", p.arc));
+            let d = section_density(&s);
+            let peaks: Vec<usize> = (0..s.sections.len())
+                .filter(|&i| s.sections[i].kind == SectionKind::Drop)
+                .collect();
+            let last = *peaks.last().unwrap();
+            n += 1;
+            // 0.25 トラックの差 (フィル 1 つ程度) は同じとみなす
+            let fine = peaks.iter().all(|&i| d[last] + 0.25 >= d[i]);
+            ok += fine as usize;
+            if !fine {
+                let v: Vec<String> = peaks
+                    .iter()
+                    .map(|&i| format!("{} {:.2}", s.sections[i].name, d[i]))
+                    .collect();
+                println!("{g:?} {seed}: {}", v.join(" / "));
+            }
+            for (i, x) in p.secs.iter().enumerate() {
+                match x.var {
+                    form::Var::Fake if d[i] >= d[last] => bad.push(format!(
+                        "{g:?} {seed}: {} {:.1} >= {:.1}",
+                        s.sections[i].name, d[i], d[last]
+                    )),
+                    form::Var::Gap(_) => {
+                        let next = &p.secs[i + 1];
+                        assert!(matches!(next.part, Drop | ThemeA | ThemeB), "{g:?} {seed}");
+                        let at = |c: &Placement| c.at.bar;
+                        assert!(
+                            s.master
+                                .clips
+                                .iter()
+                                .any(|c| at(c) == x.end() - 1
+                                    && c.param.as_deref() == Some("volume")),
+                            "{g:?} {seed}: ギャップが無い"
+                        );
+                        // DJ の繋ぎ区間に掛からない: B として重なる最初の 16 小節 (イントロ + 続き) と、A として重なる
+                        // アウトロとその前の 8 小節 (ロングミックス 16 小節・エコー系の 1 小節前) より外
+                        let outro = p.secs.last().unwrap().at;
+                        let bar = x.end() - 1;
+                        assert!(
+                            bar > 16 && bar + 8 < outro,
+                            "{g:?} {seed}: ギャップが繋ぎの区間 ({bar} 小節、アウトロ {outro})"
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let need = if g == Genre::Chiptune { 3 } else { 4 };
+        assert!(arcs.len() >= need, "{g:?}: {arcs:?}");
+        assert!(ok * 10 >= n * 9, "{g:?}: 最後の山が最も厚い {ok}/{n}");
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// ユーロビートの形の集計: ハットの基本形・ベースのパターン・リフの音価・リードの音色
@@ -2904,8 +3089,11 @@ fn trance_kick_fade() {
     let w = s
         .sections
         .windows(2)
-        .find(|w| w[0].name.starts_with("break") && w[1].name.starts_with("build"))
-        .filter(|w| auto_at(&s, "kick", "fx.eq.hp", w[1].at).is_some())
+        .find(|w| {
+            w[0].name.starts_with("break")
+                && w[1].name.starts_with("build")
+                && auto_at(&s, "kick", "fx.eq.hp", w[1].at).is_some()
+        })
         .unwrap();
     let bar_rms = |bar: u32| {
         let (a, b) = (r.meta.bars[bar as usize - 1], r.meta.bars[bar as usize]);
@@ -3219,9 +3407,47 @@ fn mood_limits() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 構成の変奏 (ギャップ・ハーフタイム・フェイクドロップ・引き算) を含む曲を描画して、NaN が無く RMS が -17〜-14 dBFS に
+/// 収まることを確かめる。描画時間は曲の長さとの比を表示する (他の処理と並ぶと遅くなるので assert しない。
+/// 1/15 の検査は render_all)。`cargo test --release -- --ignored form_render --nocapture`
+#[test]
+#[ignore]
+fn form_render() {
+    let seeds: Vec<u64> = std::env::var("FORM_RENDER_SEEDS").map_or(vec![1, 2, 3], |v| {
+        v.split(',').map(|x| x.parse().unwrap()).collect()
+    });
+    for g in GENRES {
+        for &seed in &seeds {
+            let s = generate(g, seed, &Options::default());
+            let t0 = std::time::Instant::now();
+            let r = crate::render(&s).unwrap();
+            let el = t0.elapsed().as_secs_f64();
+            let secs = r.pcm.len() as f64 / 2.0 / 48000.0;
+            let nan = r.pcm.iter().filter(|x| !x.is_finite()).count();
+            let rms = 10.0
+                * (r.pcm.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / r.pcm.len() as f64)
+                    .log10();
+            let vars: Vec<String> = s
+                .sections
+                .iter()
+                .filter_map(|x| x.name.split_once(" (").map(|v| v.1.to_string()))
+                .filter(|v| !v.starts_with("key"))
+                .collect();
+            println!(
+                "{g:?} {seed}: {}:{:02} RMS {rms:.1} NaN {nan} 描画 {el:.1} 秒 (1/{:.1}) {vars:?}",
+                secs as u32 / 60,
+                secs as u32 % 60,
+                secs / el
+            );
+            assert_eq!(nan, 0);
+            assert!((-17.0..=-14.0).contains(&rms), "{g:?} {seed}: RMS {rms:.1}");
+        }
+    }
+}
+
 /// 重ねない繋ぎのキーの自由度と、エコー / リバーブの余韻との半音の衝突 (docs/harmony.md「曲の繋ぎ目の和声」。
 /// `cargo test --release -- --ignored tail_clash_report --nocapture`)。前の曲のアウトロ直前の小節 (余韻になる小節) と、
-/// 次の曲のイントロ 1〜2 小節のコードの半音の組を、繋ぎの区分ごとに 200 組で数える
+/// 次の曲の 1〜2 小節 (セットアップなので和声は無く、半音の組は 0 になる) のコードの半音の組を、繋ぎの区分ごとに 200 組で数える
 #[test]
 #[ignore]
 fn tail_clash_report() {
@@ -3268,9 +3494,8 @@ fn tail_clash_report() {
     }
 }
 
-/// 繋ぎの区分ごとのキーの決め方: 余韻が残る繋ぎ (Link::Tail) は、余韻の小節と次の曲の最初の 2 小節の半音の組が
-/// 自由に選んだ場合 (Link::Clean) の半分以下で、重ねる繋ぎと同程度 (1 組あたり 1.2 以下)。
-/// 重ねない繋ぎは主音を前の曲に合わせない (主音の差が Clean で 10 通り以上、Tail で 7 通り以上)
+/// 重ねない繋ぎのキー: 余韻が残る繋ぎ (Link::Tail) の余韻 (2 小節) は次の曲のセットアップ (和声無し) の上に乗るので、
+/// 余韻の小節と次の曲の最初の 2 小節の半音の組は 0。キーは前の曲に合わせない (主音の差が 10 通り以上)
 #[test]
 fn tail_link_avoids_semitone_clash() {
     let mut z = 99u64;
@@ -3280,7 +3505,6 @@ fn tail_link_avoids_semitone_clash() {
             .wrapping_add(1442695040888963407);
         (GENRES[(z >> 33) as usize % 5], z >> 40)
     };
-    let mut cost = BTreeMap::new();
     for link in [Link::Tail, Link::Clean] {
         let (mut total, mut diffs) = (0, BTreeSet::new());
         for _ in 0..60 {
@@ -3303,13 +3527,9 @@ fn tail_link_avoids_semitone_clash() {
             total += rubs(after.tail, m[0]) + rubs(after.tail, m[1]);
             diffs.insert((b.key[0].root.midi - a.key.last().unwrap().root.midi).rem_euclid(12));
         }
-        // 余韻とぶつからない主音は前の曲に近い関係に寄りやすいので、Tail は 7 通り以上
-        let need = if link == Link::Tail { 7 } else { 10 };
-        assert!(diffs.len() >= need, "{link:?}: {diffs:?}");
-        cost.insert(link as u8, total as f64 / 60.0);
+        assert!(diffs.len() >= 10, "{link:?}: {diffs:?}");
+        assert_eq!(total, 0, "{link:?}");
     }
-    let (tail, clean) = (cost[&(Link::Tail as u8)], cost[&(Link::Clean as u8)]);
-    assert!(tail <= 1.2 && tail * 2.0 <= clean, "{tail} {clean}");
 }
 
 /// 連続再生の 1000 曲の曲名と、その集計 (曲名の重複率、最頻の単語の割合、レース系の単語を含む割合、型の数)
@@ -4344,6 +4564,112 @@ fn instrument_report() {
         println!(
             "{p}: 押さえたままで -20 dB まで (A1 / A3 / A5) {}",
             v.join(" / ")
+        );
+    }
+}
+
+/// セットアップ (曲頭の 8 小節、DJ のミックスイン用): 全ジャンル × 60 シードで先頭のセクションが `setup` でちょうど 8 小節、
+/// 鳴るのは打楽器 (キック・サイドチェイン用のゴーストキック・ハット・クラップ / スネア・パーカッション) と変わり目の FX
+/// (リバースのクラッシュ / キック / クラップ・アップリフター) だけ。和声楽器 (ベース・三角波・パッド・コード・アルペジオ) は
+/// 鳴らない。メロディ (lead / keys / vox) は次のセクションへのアウフタクトとして最後の小節 (29 拍目以降) だけ許す
+#[test]
+fn setup_is_percussion_only() {
+    const PERC: &[&str] = &[
+        "kick", "kick_sc", "hat", "ohat", "clap", "snare", "perc", "shaker", "crash",
+    ];
+    let mut bad = vec![];
+    let mut pickups = 0;
+    for g in GENRES {
+        for seed in 1..=60 {
+            let s = generate(g, seed, &Options::default());
+            let first = &s.sections[0];
+            assert_eq!(
+                (first.kind, first.at, first.bars, first.name.as_str()),
+                (SectionKind::Setup, 1, 8, "setup"),
+                "{g:?} {seed}"
+            );
+            assert!(s.meter.iter().all(|m| m.sig == s.meter[0].sig));
+            let end = 32.0;
+            for t in &s.tracks {
+                let ev: Vec<f64> = stats::expand(&s, &t.name)
+                    .iter()
+                    .map(|e| e.beat)
+                    .filter(|&b| b < end)
+                    .collect();
+                if ev.is_empty() {
+                    continue;
+                }
+                let name = t.name.as_str();
+                let ok = PERC.contains(&name)
+                    || name.starts_with("rev_")
+                    || name == "uplift"
+                    || (matches!(name, "lead" | "keys" | "vox") && ev.iter().all(|&b| b >= 28.0));
+                if !ok {
+                    bad.push(format!("{g:?} {seed}: {name} {:?}", &ev[..ev.len().min(4)]));
+                } else if !PERC.contains(&name) && !name.starts_with("rev_") && name != "uplift" {
+                    pickups += 1;
+                }
+            }
+        }
+    }
+    println!("セットアップの最後の小節のアウフタクト: {pickups} / 300 曲");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 重ねる繋ぎ (ロングミックス) で B の和声が A と重なる小節の半音の組 (`cargo test --release -- --ignored setup_mix_clash_report --nocapture`)。
+/// 16 小節のロングミックス (B の setup + intro が 16 小節以上のときだけ) は B のイントロの最初の 8 小節が A の最後の 8 小節と重なる。
+/// 8 小節の繋ぎ (フィルタスイープ・8 小節のロングミックス) は B の setup (和声無し) だけが重なるので 0。
+/// 重ねる区分 (fit_intro あり) と、キーを合わせない区分 (Clean) を 200 組ずつ比べる
+#[test]
+#[ignore]
+fn setup_mix_clash_report() {
+    for (label, link) in [
+        ("重ねる (fit_intro)", Link::Overlap),
+        ("合わせない", Link::Clean),
+    ] {
+        let mut z = 4242u64;
+        let mut next = || {
+            z = z
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (GENRES[(z >> 33) as usize % 5], z >> 40)
+        };
+        let (mut long, mut bars, mut rub, mut hit_bars, mut setup_rub) = (0, 0, 0, 0, 0);
+        for _ in 0..200 {
+            let (ga, sa) = next();
+            let (gb, sb) = next();
+            let a = generate(ga, sa, &Options::default());
+            let after = After {
+                link,
+                ..After::of(&a)
+            };
+            let b = generate(
+                gb,
+                sb,
+                &Options {
+                    after: Some(after.clone()),
+                    ..Options::default()
+                },
+            );
+            let mb = bar_masks(&b);
+            // setup の 8 小節 × A の最後の 8 小節 (8 小節の繋ぎ)
+            setup_rub += (0..8).map(|j| rubs(after.bars[8 + j], mb[j])).sum::<u32>();
+            let intro = b.sections.get(1).filter(|x| x.kind == SectionKind::Intro);
+            if intro.is_some_and(|x| x.bars >= 8) {
+                long += 1;
+                for j in 0..8 {
+                    let r = rubs(after.bars[8 + j], mb[8 + j]);
+                    bars += 1;
+                    rub += r;
+                    hit_bars += (r > 0) as usize;
+                }
+            }
+        }
+        println!(
+            "{label}: 8 小節の繋ぎ (setup) の半音の組 {setup_rub}。16 小節のミックスが取れる組 {long}/200、\
+             重なる 8 小節の半音の組 {:.2}/小節、半音の組がある小節 {:.0}%",
+            rub as f64 / bars.max(1) as f64,
+            100.0 * hit_bars as f64 / bars.max(1) as f64
         );
     }
 }

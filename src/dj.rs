@@ -144,13 +144,46 @@ impl Song {
         (kout.min(nb.saturating_sub(n)) / 8 * 8).min(kout - 1)
     }
 
-    /// ミックスイン位置 (0 始まりの小節番号): intro の頭、無ければ曲頭
+    /// ミックスイン位置 (0 始まりの小節番号): setup (無ければ intro) の頭、どちらも無ければ曲頭
     pub fn mix_in_bar(&self) -> usize {
+        use crate::score::SectionKind as K;
         self.meta
             .sections
             .iter()
-            .find(|s| s.kind == crate::score::SectionKind::Intro)
+            .find(|s| matches!(s.kind, K::Setup | K::Intro))
             .map_or(0, |s| s.bar as usize - 1)
+    }
+
+    /// ミックスイン位置から続く setup と intro の小節数 (重ねてよい長さ。無ければ曲の長さ)。
+    /// これより長く重ねると B のドロップ・ヴァースが A と重なる
+    pub fn mix_in_len(&self) -> usize {
+        use crate::score::SectionKind as K;
+        let bi = self.mix_in_bar();
+        let end = self
+            .meta
+            .sections
+            .iter()
+            .filter(|s| s.bar as usize > bi)
+            .find(|s| !matches!(s.kind, K::Setup | K::Intro))
+            .map_or(self.bars(), |s| s.bar as usize - 1);
+        end - bi
+    }
+
+    /// B が入る位置 (0 始まりの小節番号)。重ねる種類・エコー / リバーブ (余韻が B の頭に重なる) はミックスイン位置
+    /// (setup の頭)。切る種類 (カット・スクラッチ・ロール) は打楽器だけの setup を飛ばして、その次のセクションの頭から
+    pub fn entry_bar(&self, kind: TransitionKind) -> usize {
+        let bi = self.mix_in_bar();
+        match kind {
+            TransitionKind::Cut | TransitionKind::Scratch | TransitionKind::Roll => self
+                .meta
+                .sections
+                .iter()
+                .find(|s| s.kind == crate::score::SectionKind::Setup && s.bar as usize - 1 == bi)
+                .map(|s| bi + s.bars as usize)
+                .filter(|&b| b < self.bars())
+                .unwrap_or(bi),
+            _ => bi,
+        }
     }
 
     /// 4 点エルミート補間でフレーム位置 f のサンプルを読む (曲の外は無音)
@@ -693,7 +726,7 @@ impl Transition {
 
     /// B を割り当てる (Roll で待っていた場合は、次のループの頭から、待ちで聞かせた長さの半分からロールを始める)
     fn attach(&mut self, b: Arc<Song>) {
-        let bi = b.mix_in_bar();
+        let bi = b.entry_bar(self.kind);
         self.b0 = b.bar_beat(bi);
         self.t1 = b.meta.bpm_at(b.meta.bars[bi]) / self.m;
         if self.kind == TransitionKind::Roll {
@@ -1227,7 +1260,7 @@ impl Dj {
             (Some(b), Some(p)) => {
                 let (a0, _, enter, end) = span(p.kind, a, p.bar, p.len);
                 da.cues = out_cues(p.kind, a, a0, enter, end);
-                let b0 = b.bar_beat(b.mix_in_bar());
+                let b0 = b.bar_beat(b.entry_bar(p.kind));
                 let x = a.beat_at_frame(self.pos) - a0;
                 let tempo = a.meta.bpm_at(self.pos as u64);
                 Some(deck_b(b, b0, b0 + p.m * (x - enter), tempo, p.m))
@@ -1253,6 +1286,8 @@ impl Dj {
 
     /// `out` (インターリーブ L/R) を埋める。曲が無い間は無音
     pub fn process(&mut self, out: &mut [f32]) {
+        // エコー / リバーブ / フィルタの帰還が無音で非正規化数に張り付くと x86 で遅くなる
+        let _ftz = crate::render::FtzGuard::new();
         for fr in out.as_chunks_mut::<2>().0 {
             let (mut l, mut r) = self.tick();
             self.limiter.process(&mut l, &mut r, CEILING);
@@ -1418,7 +1453,8 @@ impl Dj {
         let start = |k: K| -> Option<(usize, usize)> {
             let lens: &[usize] = match k {
                 K::LongMix | K::FilterSweep if skip => skip_lens,
-                K::LongMix if nb >= 48 => &[16, 8],
+                // B の setup + intro より長くは重ねない (setup だけなら 8 小節)
+                K::LongMix if nb >= 48 && b.mix_in_len() >= 16 => &[16, 8],
                 K::LongMix | K::FilterSweep => &[8],
                 K::Roll => &loops,
                 _ => &[0],
@@ -2968,6 +3004,70 @@ mod tests {
                     diffs(false)
                 );
             }
+        }
+    }
+
+    /// セクションを指定したダミー曲 ((種類, 開始小節 (1 始まり), 小節数))
+    fn sectioned(bpm: f64, secs: &[(crate::score::SectionKind, u32, u32)]) -> Arc<Song> {
+        let d = dummy(
+            bpm,
+            secs.iter().map(|s| (s.1 + s.2 - 1) as usize).max().unwrap(),
+        );
+        let mut meta = d.meta.clone();
+        meta.sections = secs
+            .iter()
+            .map(|&(kind, bar, bars)| SectionMark {
+                kind,
+                name: String::new(),
+                bar,
+                bars,
+                start: meta.bars[bar as usize - 1],
+                end: meta.bars[(bar + bars - 1) as usize],
+            })
+            .collect();
+        Arc::new(Song::new(d.title.clone(), Genre::House, meta, vec![]))
+    }
+
+    /// セットアップ (8 小節) のある曲: ミックスインはセットアップの頭、切る種類はセットアップを飛ばしてその次から入る。
+    /// ロングミックスは B のセットアップ + イントロの長さまで (イントロが無ければ 8 小節、8 小節以上あれば 16 小節)
+    #[test]
+    fn setup_entry_and_long_mix_length() {
+        use crate::score::SectionKind as S;
+        use TransitionKind as K;
+        let a = sectioned(
+            140.0,
+            &[(S::Setup, 1, 8), (S::Drop, 9, 48), (S::Outro, 57, 8)],
+        );
+        let with_intro = sectioned(
+            140.0,
+            &[
+                (S::Setup, 1, 8),
+                (S::Intro, 9, 8),
+                (S::Drop, 17, 40),
+                (S::Outro, 57, 8),
+            ],
+        );
+        let no_intro = sectioned(
+            140.0,
+            &[(S::Setup, 1, 8), (S::Drop, 9, 48), (S::Outro, 57, 8)],
+        );
+        for (b, len) in [(with_intro, 16), (no_intro.clone(), 8)] {
+            assert_eq!(b.mix_in_bar(), 0);
+            assert_eq!(b.mix_in_len(), len);
+            for k in [K::LongMix, K::FilterSweep, K::EchoOut, K::ReverbOut] {
+                assert_eq!(b.entry_bar(k), 0, "{k:?}");
+            }
+            for k in [K::Cut, K::Scratch, K::Roll] {
+                assert_eq!(b.entry_bar(k), 8, "{k:?}");
+            }
+            let mut dj = Dj::new(1);
+            dj.push(a.clone());
+            dj.push(b.clone());
+            dj.set_transition(Some(K::LongMix));
+            let (x, y) = (dj.cur.clone().unwrap(), dj.next.clone().unwrap());
+            let p = dj.choose(&x, &y);
+            assert_eq!((p.kind, p.len, p.bar % 8), (K::LongMix, len, 0));
+            assert!(p.bar + p.len <= x.bars());
         }
     }
 }

@@ -2211,7 +2211,7 @@ fn swap(b: &mut Builder, track: &str, inst: Instrument, volume: f32, fx: Vec<FxS
     }
 }
 
-/// `from` のノートの配置のうち `parts` のセクションで始まるものを `to` に写す (`mv` なら `from` から消す)。
+/// `from` のノートの配置のうち `parts` のセクションで始まるもの (セットアップに掛かる pickup を除く) を `to` に写す (`mv` なら `from` から消す)。
 /// clip を `clip` に差し替えるときは長さの違いを loop の数で合わせる。follow はそのまま、オクターブは
 /// 2 つのトラックの既定のオクターブの差だけずらす
 fn copy_notes(
@@ -2228,14 +2228,23 @@ fn copy_notes(
             .iter()
             .any(|s| parts.contains(&s.part) && s.at <= bar && bar < s.end())
     };
+    let in_setup = |bar: u32| {
+        p.secs
+            .iter()
+            .any(|s| s.part == super::Part::Setup && s.at <= bar && bar < s.end())
+    };
     let oct = |t: &str| b.defaults.get(t).map_or(0, |d| d.1);
     let shift = oct(to) - oct(from);
+    let clips = &b.clips;
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == from) else {
         return;
     };
     let mut hit = vec![];
     t.clips.retain(|pl| {
-        let h = pl.param.is_none() && in_parts(pl.at.bar);
+        // セットアップ (打楽器だけの曲頭) に掛かるアウフタクト (pickup) は写さない
+        let h = pl.param.is_none()
+            && in_parts(pl.at.bar)
+            && (clips[&pl.clip].pickup == 0.0 || !in_setup(pl.at.bar - 1));
         if h {
             hit.push(pl.clone());
         }

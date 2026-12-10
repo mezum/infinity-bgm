@@ -36,7 +36,7 @@ impl OutroKind {
     }
 }
 
-/// イントロの型 (どれも 1 小節目からキックとハットを鳴らす)
+/// イントロの型 (どれも 1 小節目 (セットアップ) からキックとハットを鳴らす)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum IntroKind {
     /// キック・ハット・パッドで始め、後半でベースとスネアを足す (従来の型)
@@ -107,15 +107,41 @@ pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
     (intro, outro)
 }
 
-/// ダンス系のイントロ
-pub(super) fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pad: &str) {
+/// ダンス系のセットアップ (曲頭の 8 小節、DJ のミックスイン用): 打楽器だけで、和声とメロディは鳴らさない。
+/// キックとハットは 1 小節目から、後半でオープンハット (とバックビート) を足す。ドラムから始める型はパーカッションも
+pub(super) fn dance_setup(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str) {
     let (a, n) = (s.at, s.bars);
     let half = n / 2;
     b.put("kick", "four", a, n);
     b.put("hat", "eighths", a, n);
     b.put("ohat", "offbeat", a + half, n - half);
+    match p.intro {
+        IntroKind::DrumsFirst => b.put("perc", p.kit.perc, a, n),
+        IntroKind::FilterOpen if p.genre != Genre::Trance => {
+            b.put(backbeat, "backbeat", a + half, n - half)
+        }
+        _ => {}
+    }
+}
+
+/// チップチューンのセットアップ: キック・裏のハット、後半にスネア (三角波のベースはイントロから)
+pub(super) fn chip_setup(b: &mut Builder, s: &Sec) {
+    let (a, n) = (s.at, s.bars);
+    let half = n / 2;
+    b.put("kick", "four", a, n);
+    b.put("hat", "offbeat", a, n);
+    b.put("snare", "backbeat", a + half, n - half);
+}
+
+/// ダンス系のイントロ (セットアップの後、曲としての導入。ドラムは最初から揃っている)
+pub(super) fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pad: &str) {
+    let (a, n) = (s.at, s.bars);
+    let half = n / 2;
+    b.put("kick", "four", a, n);
+    b.put("hat", "eighths", a, n);
+    b.put("ohat", "offbeat", a, n);
     if p.genre != Genre::Trance {
-        b.put(backbeat, "backbeat", a + half, n - half);
+        b.put(backbeat, "backbeat", a, n);
     }
     match p.intro {
         IntroKind::Standard | IntroKind::Teaser => {
@@ -125,7 +151,7 @@ pub(super) fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pa
         }
         IntroKind::DrumsFirst => {
             b.put("perc", p.kit.perc, a, n);
-            b.put("bass", "bass_off", a + half, n - half);
+            b.put("bass", "bass_off", a, n);
             b.put("pad", pad, a + half, n - half);
             b.sweep("pad", "filter.cutoff", a + half, n - half, 300.0, 2500.0);
         }

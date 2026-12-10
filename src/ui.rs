@@ -1536,7 +1536,7 @@ fn set_min_window_size(w: f64, h: f64) {
 #[cfg(not(target_os = "macos"))]
 fn set_min_window_size(_w: f64, _h: f64) {}
 
-/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--no-viz] [--quit-after 秒] [--size 幅x高さ]`。
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--priority low|normal] [--no-viz] [--quit-after 秒] [--size 幅x高さ]`。
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
@@ -1553,6 +1553,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         match a.as_str() {
             "--device" => cfg.device = Some(val()?),
             "--volume" => cfg.volume = val()?.parse().map_err(|e| format!("--volume: {e}"))?,
+            "--priority" => {
+                let v = val()?;
+                cfg.priority = crate::engine::Priority::parse(&v)
+                    .ok_or(format!("--priority は low か normal ('{v}')"))?
+            }
             "--no-viz" => viz = false,
             "--size" => size = parse_size(&val()?)?,
             "--transition" => {
@@ -1622,10 +1627,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
         volume: cfg.volume,
         device: cfg.device.clone(),
         transition: cfg.transition,
-        startup_error,
+        // デバッグビルドの警告は他のエラーが無いときの下端の赤い行に出し続ける (窓のタイトルにも出す)
+        startup_error: startup_error.or(crate::DEBUG_BUILD_WARNING.map(String::from)),
     };
     let result = App::new()
-        .title("infinity-bgm")
+        .title(if crate::DEBUG_BUILD_WARNING.is_some() {
+            "infinity-bgm [デバッグビルド: 遅い。--release で実行してください]"
+        } else {
+            "infinity-bgm"
+        })
         .size(size.0, size.1)
         .run(move || {
             set_theme(Theme::dark());
