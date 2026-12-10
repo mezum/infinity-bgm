@@ -6,7 +6,7 @@
 //! 曲の長さ (2:00〜5:00) を満たすまで引き直す。セクションは 8 / 16 / 32 小節だけなので、開始小節は常に 8 の倍数 + 1。
 //! 変奏の音は [`vary`] が編曲の後に付ける (セクション内の装飾だけで、セクションの境界は変えない)
 
-use super::{Builder, Genre, Part, Part::*, Plan, Rng};
+use super::{Builder, Family, Genre, Part, Part::*, Plan, Rng, family};
 use crate::fx::FxSpec;
 use crate::score::{Placement, Pos};
 use std::collections::BTreeMap;
@@ -491,7 +491,7 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
 
 /// 変奏の音を付ける (編曲の後、変わり目の FX とリズム変化の前)
 pub(super) fn vary(b: &mut Builder, p: &Plan) {
-    let backbeat = if p.genre == Genre::Eurobeat {
+    let backbeat = if family(p.genre) == Family::Euro {
         "snare"
     } else {
         "clap"
@@ -592,7 +592,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
             open.insert(t.name.clone(), 4.0 - pk);
         }
     }
-    let swell = if p.genre == Genre::Chiptune {
+    let swell = if family(p.genre) == Family::Chip {
         Fx::ChipSweep
     } else {
         Fx::RevCrash

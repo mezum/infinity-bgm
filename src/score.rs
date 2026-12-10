@@ -98,6 +98,41 @@ pub enum Genre {
     Chiptune,
 }
 
+impl Genre {
+    /// 生成できるジャンルの一覧 (CLI のヘルプ・エラーメッセージ・GUI のトグルの並び)。ジャンルを足すときは
+    /// enum の末尾に足し (enum の番号は乱数の種に混ぜているので、途中に入れると既存のジャンルの曲が変わる)、
+    /// ここには表示したい位置に入れる
+    pub const ALL: [Genre; 5] = [
+        Genre::House,
+        Genre::Trance,
+        Genre::Edm,
+        Genre::Eurobeat,
+        Genre::Chiptune,
+    ];
+
+    /// CLI・譜面での名前 (serde の名前と同じ)
+    pub fn name(self) -> &'static str {
+        match self {
+            Genre::House => "house",
+            Genre::Trance => "trance",
+            Genre::Edm => "edm",
+            Genre::Eurobeat => "eurobeat",
+            Genre::Chiptune => "chiptune",
+        }
+    }
+
+    /// GUI の表示名
+    pub fn label(self) -> &'static str {
+        match self {
+            Genre::House => "House",
+            Genre::Trance => "Trance",
+            Genre::Edm => "EDM",
+            Genre::Eurobeat => "Euro Beat",
+            Genre::Chiptune => "Chiptune",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TempoChange {

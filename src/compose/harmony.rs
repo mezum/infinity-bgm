@@ -6,7 +6,7 @@
 //! コードトーン判定・経過音の臨時記号もその和音 (スケール外の構成音を含む) に合わせられる。
 //! 根拠と頻度は docs/harmony.md。
 
-use super::Rng;
+use super::{Family, Rng, family};
 use crate::score::{Chord, Genre, Scale};
 
 /// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、
@@ -920,7 +920,7 @@ pub(super) fn builds(
     let head = hook[0].split_whitespace().next().unwrap().to_string();
     let first = *rng.weighted(weights);
     // ユーロビートの B メロはメロディを使い回すので同じ型
-    let second = if g == Genre::Eurobeat || rng.chance(0.5) {
+    let second = if family(g) == Family::Euro || rng.chance(0.5) {
         first
     } else {
         let rest: Vec<(&str, f64)> = weights.iter().copied().filter(|w| w.0 != first).collect();
@@ -948,7 +948,7 @@ fn material(
 ) -> (Vec<String>, Layout) {
     let minor = scale.semis(2) == 3;
     // ユーロビートの B メロは 1 小節 1 コード (A メロと同じ和声リズム)、他は 2 小節ずつ
-    let per_bar = g == Genre::Eurobeat;
+    let per_bar = family(g) == Family::Euro;
     let lay = if per_bar {
         Layout::Cycle
     } else {

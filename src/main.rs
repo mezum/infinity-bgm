@@ -15,10 +15,15 @@ const USAGE: &str = "使い方:
                     [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto]
   infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4]
   infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--no-ftz] [--no-fx]
-  infinity-bgm generate [--genre house|trance|edm|eurobeat|chiptune] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats]
+  infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats]
 
 トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll
 明るさ (--mood): 1 = very-dark (とても暗い), 2 = dark, 3 = neutral (中間), 4 = bright, 5 = very-bright (とても明るい), auto (おまかせ、既定)";
+
+/// 使い方 (ジャンルの一覧は compose::GENRES から作る)
+fn usage() -> String {
+    USAGE.replace("GENRES", &infinity_bgm::compose::genre_names("|"))
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -34,7 +39,7 @@ fn main() -> ExitCode {
         Some("gui") => infinity_bgm::ui::run(&args[1..]),
         None => infinity_bgm::ui::run(&args),
         Some(a) if a.starts_with("--") => infinity_bgm::ui::run(&args),
-        _ => Err(USAGE.to_string()),
+        _ => Err(usage()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -59,11 +64,11 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
                     .ok_or("--bits は 16 か 24")?
             }
             _ if input.is_none() => input = Some(a.clone()),
-            _ => return Err(format!("不明な引数 '{a}'\n{USAGE}")),
+            _ => return Err(format!("不明な引数 '{a}'\n{}", usage())),
         }
     }
     let (Some(input), Some(output)) = (input, output) else {
-        return Err(USAGE.to_string());
+        return Err(usage());
     };
     let text = std::fs::read_to_string(&input).map_err(|e| format!("{input}: {e}"))?;
     let score = Score::from_yaml(&text).map_err(|e| format!("{input}: {e}"))?;
@@ -359,7 +364,7 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
         }
     }
     let ([fa, fb], Some(output)) = (&files[..], output) else {
-        return Err(USAGE.to_string());
+        return Err(usage());
     };
     let (sa, sb) = (load(fa)?, load(fb)?);
     let a = Arc::new(Song::render(&sa).map_err(|e| format!("{fa}: {e}"))?);
@@ -481,7 +486,7 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
             }
             "-o" | "--output" => output = Some(val()?),
             "--stats" => stats = true,
-            _ => return Err(format!("不明な引数 '{a}'\n{USAGE}")),
+            _ => return Err(format!("不明な引数 '{a}'\n{}", usage())),
         }
     }
     // 省略時は時刻から決める (表示するので同じ曲を再生成できる)
@@ -568,7 +573,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
             }
             "--no-ftz" => FLUSH_DENORMALS.store(false, Relaxed),
             "--no-fx" => fx = false,
-            _ => return Err(format!("不明な引数 '{a}'\n{USAGE}")),
+            _ => return Err(format!("不明な引数 '{a}'\n{}", usage())),
         }
     }
     if genres.is_empty() {

@@ -169,27 +169,41 @@ pub fn class_offset(scale: Scale) -> i32 {
 }
 
 /// 生成できるジャンル
-pub const GENRES: [Genre; 5] = [
-    Genre::House,
-    Genre::Trance,
-    Genre::Edm,
-    Genre::Eurobeat,
-    Genre::Chiptune,
-];
+pub const GENRES: [Genre; Genre::ALL.len()] = Genre::ALL;
+
+/// ジャンルの名前を区切りで繋いだもの (ヘルプ・エラーメッセージ用)
+pub fn genre_names(sep: &str) -> String {
+    GENRES.map(Genre::name).join(sep)
+}
 
 impl std::str::FromStr for Genre {
     type Err = String;
     fn from_str(s: &str) -> Result<Genre, String> {
-        match s.to_ascii_lowercase().as_str() {
-            "house" => Ok(Genre::House),
-            "trance" => Ok(Genre::Trance),
-            "edm" => Ok(Genre::Edm),
-            "eurobeat" | "euro-beat" => Ok(Genre::Eurobeat),
-            "chiptune" => Ok(Genre::Chiptune),
-            _ => Err(format!(
-                "未知のジャンル '{s}' (house / trance / edm / eurobeat / chiptune)"
-            )),
-        }
+        let l = s.to_ascii_lowercase();
+        let l = if l == "euro-beat" { "eurobeat" } else { &l };
+        GENRES
+            .into_iter()
+            .find(|g| g.name() == l)
+            .ok_or_else(|| format!("未知のジャンル '{s}' ({})", genre_names(" / ")))
+    }
+}
+
+/// ジャンルの系統 (編曲の骨組み)。`g == Genre::X` で「その他」に落とさず、新しいジャンルは系統を 1 回選ぶ
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Family {
+    /// 4 つ打ちのダンス系 (`dance_section` の編曲、`form::dance` の構成)
+    Dance,
+    /// ユーロビート (A / B / サビの構成、キメ、必ずの転調)
+    Euro,
+    /// チップチューン (主題 A / B、`chip_section` の編曲)
+    Chip,
+}
+
+pub(crate) fn family(g: Genre) -> Family {
+    match g {
+        Genre::House | Genre::Trance | Genre::Edm => Family::Dance,
+        Genre::Eurobeat => Family::Euro,
+        Genre::Chiptune => Family::Chip,
     }
 }
 
@@ -674,7 +688,7 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
             ("1 | 7 | 6 | 2", "1 | 7 | 6 2 | 1"),
         ],
         // ミクソリディア (明るさの設定があるときのチップチューン以外): bVII を使う
-        _ if scale == Scale::Mixolydian && g != Genre::Chiptune => &[
+        _ if scale == Scale::Mixolydian && family(g) != Family::Chip => &[
             ("1 | 7 | 4 | 1", "1 | 7 | 4 5 | 1"),
             ("1 | 4 | 7 | 4", "1 | 4 | 7 | 1"),
             ("4 | 7 | 1 | 1", "4 | 7 | 4 | 1"),
@@ -818,7 +832,7 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
         },
         build: bars_of(choose(rng, build, lean, |x| tilt(scale, &bars_of(x)))),
     };
-    p.bridge = if g == Genre::Chiptune {
+    p.bridge = if family(g) == Family::Chip {
         p.b.clone()
     } else {
         pair(choose(rng, bridges, lean, tp))
@@ -1013,12 +1027,10 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         &progs.hook,
         rising,
     );
-    if matches!(genre, Genre::House | Genre::Trance | Genre::Edm)
-        && builds.kinds().contains(&"rising")
-    {
+    if family(genre) == Family::Dance && builds.kinds().contains(&"rising") {
         colors.extend(c);
     }
-    if genre == Genre::Eurobeat {
+    if family(genre) == Family::Euro {
         progs.b = builds.lay(scale, 0, 8);
     }
     for v in [&mut progs.a, &mut progs.b] {
@@ -1045,7 +1057,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         }
         _ => None,
     };
-    let dance = matches!(genre, Genre::House | Genre::Trance | Genre::Edm);
+    let dance = family(genre) == Family::Dance;
     // ダンス系でドロップが続く (ダブルドロップ) ときは、続きの 2 つ目ではなく最初のドロップの頭 (ビルドの後) で上げる
     let target = target.map(|mut i| {
         while dance && i > 0 && secs[i - 1].part == Drop {
@@ -1092,7 +1104,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             // コード楽器は鳴らない。ベースが主音を鳴らす (follow: root)
             Setup => vec!["1".into(); n as usize],
             Build => builds.lay(scale, s.idx, n),
-            Bridge if genre == Genre::Chiptune => builds.lay(scale, s.idx, n),
+            Bridge if family(genre) == Family::Chip => builds.lay(scale, s.idx, n),
             Break => stretch(&progs.hook, 2, n),
             Verse if genre == Genre::Edm => stretch(&progs.hook, 2, n),
             AMelo => cycle(&progs.a, n),
@@ -1111,13 +1123,13 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
                 .map(|i| if i / 2 % 2 == 0 { "1" } else { rel }.into())
                 .collect();
             let k = v.len();
-            if genre == Genre::Chiptune && !minor && k >= 3 {
+            if family(genre) == Family::Chip && !minor && k >= 3 {
                 // マリオ終止 (bVI - bVII - I)
                 v[k - 3] = "6b(maj)".into();
                 v[k - 2] = "7b(maj)".into();
             }
             v[k - 1] = "1".into();
-            if outro == ending::OutroKind::Cadence && (genre != Genre::Chiptune || minor) {
+            if outro == ending::OutroKind::Cadence && (family(genre) != Family::Chip || minor) {
                 // キメの小節は IV-V (短調は iv-V) で、最後の小節の I へ終止する
                 v[k - 2] = if minor { "4 5(maj)" } else { "4 5" }.into();
             }
@@ -1853,7 +1865,7 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
         }
         // 3 度 → 4 度 (sus4)、根音 → 2 度 (sus2) へ 1 段上げる。5 度ならそのまま (sus のコードの構成音なので、
         // 伴奏だけが浮遊して後半で解決する。ダンス系は sus2、それ以外は sus4)
-        let dance = matches!(p.genre, Genre::Trance | Genre::Edm | Genre::House);
+        let dance = family(p.genre) == Family::Dance;
         let (q, lift) = match h.tone_index(n.start, n.step) {
             Some(1) => ("sus4", true),
             Some(0) => ("sus2", true),
@@ -1950,7 +1962,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     if sp.voices < 2 {
         return;
     }
-    let chip = p.genre == Genre::Chiptune;
+    let chip = family(p.genre) == Family::Chip;
     let triad_ok = sp.voices >= 3 && !chip;
     // ユニゾン・デチューンの濃い音色は 3 度で濁りやすいので 6 度・オクターブ・5 度を先に試す。
     // ビッグルームはオクターブと 5 度 (パワーコード風)、チップチューンは 3 度・6 度の 2 声だけ (Pulse の 2 声)
@@ -2142,8 +2154,8 @@ fn climax_block(b: &mut Builder, p: &Plan, s: &Sec) -> Option<u32> {
     if b.has("pad2") {
         b.put("pad2", "pad", cb, end - cb);
     }
-    if p.genre != Genre::Chiptune {
-        let (open, back) = if p.genre == Genre::Eurobeat {
+    if family(p.genre) != Family::Chip {
+        let (open, back) = if family(p.genre) == Family::Euro {
             (6500.0, 4000.0)
         } else {
             (5500.0, 3000.0)
@@ -2506,7 +2518,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     }
     for (i, s) in p.secs.iter().enumerate() {
         let next = p.secs.get(i + 1).map(|x| x.part);
-        if p.genre == Genre::Chiptune {
+        if family(p.genre) == Family::Chip {
             chip_section(b, p, s, next, rng);
         } else {
             dance_section(b, p, s, next, rng);
@@ -2620,7 +2632,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
     let k = &p.kit;
     let (a, n, e) = (s.at, s.bars, s.end());
     let half = n / 2;
-    let backbeat = if g == Genre::Eurobeat {
+    let backbeat = if family(g) == Family::Euro {
         "snare"
     } else {
         "clap"
@@ -2628,7 +2640,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
     let pad = if g == Genre::House { "pad7" } else { "pad" };
     // ハットの刻み: ユーロビートはクローズ 2 つ + オープン + 休み (C C O -) が基本形、落ち着かせる所は
     // 拍頭のクローズ + 裏のオープン (8 分)。他のジャンルは 16 分 / 8 分の連打
-    let (hat16, hat8) = if g == Genre::Eurobeat {
+    let (hat16, hat8) = if family(g) == Family::Euro {
         ("euro_hat", "four")
     } else {
         ("sixteenths", "eighths")
@@ -2750,7 +2762,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.put("shaker", "shaker", a, n);
             }
             rhythm::put_bass(b, p, s, "bass", a, n);
-            if g != Genre::Eurobeat {
+            if family(g) != Family::Euro {
                 // コードを支える薄いパッド (キックでポンピング)
                 b.put("pad", pad, a, n);
                 b.hold("pad", "filter.cutoff", a, 3000.0);

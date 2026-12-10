@@ -12,7 +12,7 @@
 // fx! マクロは全フィールドを書いたときも `..Default::default()` を付ける
 #![allow(clippy::needless_update)]
 
-use super::{Builder, Plan, Rng};
+use super::{Builder, Family, Plan, Rng, family};
 use crate::fx::{Comp, FxSpec};
 use crate::score::{Follow, Genre, Instrument};
 use crate::synth::{
@@ -385,7 +385,7 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
     choose_layers(g, &mut Rng::new(p.seed, "layers"), &mut sd);
     let kick = drums(b, g, p, &mut Rng::new(p.seed, "kit"));
     fx_tracks(b, g);
-    if g == Genre::Chiptune {
+    if family(g) == Family::Chip {
         chip(b, p, &sd);
         return;
     }
@@ -424,7 +424,7 @@ pub(super) fn kit_of(g: Genre) -> DrumKit {
 
 /// キック (kick と kick_sc で同じ音にする)。big room は曲のキーの主音に合わせて音程を付ける
 fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
-    let chip = g == Genre::Chiptune;
+    let chip = family(g) == Family::Chip;
     let tune = match g {
         Genre::House => *rng.pick(&[-1.0, -1.0, 0.0, 1.0]),
         Genre::Trance => *rng.pick(&[0.0, -1.0, -2.0]),
@@ -442,7 +442,7 @@ fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
 }
 
 fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
-    let chip = g == Genre::Chiptune;
+    let chip = family(g) == Family::Chip;
     let house = g == Genre::House;
     let kit = kit_of(g);
     let noise = if chip {
@@ -539,7 +539,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         // ユーロビートは 16 分 1 つ分で切れる短いオープン (C C O - の休みを聞かせる。-20 dB まで約 110 ms)
         drum(DrumKind::OpenHat, |d| {
             // (148 BPM で決めた長さ。速いテンポでも 16 分 1 つに収まるよう縮める)
-            d.decay = if g == Genre::Eurobeat {
+            d.decay = if family(g) == Family::Euro {
                 0.25 * (148.0 / p.bpm as f32).min(1.0)
             } else {
                 0.5
@@ -547,7 +547,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             d.noise = noise;
             d.kit = kit;
         }),
-        if g == Genre::Eurobeat { 0.2 } else { 0.17 },
+        if family(g) == Family::Euro { 0.2 } else { 0.17 },
         -0.2,
         vec![fx!(Eq {
             hp: 400.0,
@@ -667,7 +667,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
 fn fx_tracks(b: &mut Builder, g: Genre) {
     let none = (Follow::None, 0);
     let kit = kit_of(g);
-    if g == Genre::Chiptune {
+    if family(g) == Family::Chip {
         for (name, kind) in [
             ("chip_sweep", DrumKind::Riser),
             ("chip_fall", DrumKind::Fall),
@@ -790,7 +790,7 @@ fn fx_tracks(b: &mut Builder, g: Genre) {
         ],
         none,
     );
-    if g == Genre::Eurobeat {
+    if family(g) == Family::Euro {
         // オーケストラヒット: 和音を複数オクターブで 1 発 (follow: chord)
         b.track(
             "orch",
@@ -825,7 +825,11 @@ fn fx_tracks(b: &mut Builder, g: Genre) {
                 (d.grains, d.range, d.tune, d.decay, d.jitter, d.dir) =
                     (grains, range, tune, decay, jitter, dir)
             }),
-            if g == Genre::Eurobeat { 0.15 } else { 0.22 },
+            if family(g) == Family::Euro {
+                0.15
+            } else {
+                0.22
+            },
             0.0,
             vec![
                 fx!(Eq { hp: 1200.0 }),
@@ -1477,7 +1481,7 @@ fn arp(b: &mut Builder, g: Genre, sd: &Sound) {
                 lowcut: 400.0
             }),
         ],
-        (Follow::Chord, if g == Genre::Eurobeat { 1 } else { 0 }),
+        (Follow::Chord, if family(g) == Family::Euro { 1 } else { 0 }),
     );
 }
 
@@ -1615,11 +1619,11 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 (s.unison, s.detune) = (9, 0.25);
                 (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.3, 12.0);
                 s.filter.cutoff = 5000.0;
-                if g == Genre::Eurobeat {
+                if family(g) == Family::Euro {
                     punch(s);
                 }
             }),
-            if g == Genre::Eurobeat {
+            if family(g) == Family::Euro {
                 0.18 * PUNCH_GAIN
             } else {
                 0.18
@@ -1888,7 +1892,11 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 3500.0);
                 vibrato(s, 5.5, 0.2, 0.2);
             }),
-            if g == Genre::Eurobeat { 0.17 } else { 0.12 },
+            if family(g) == Family::Euro {
+                0.17
+            } else {
+                0.12
+            },
         ),
     };
     b.track(
@@ -1925,7 +1933,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
 /// コンプは 2:1・アタック 10 ms で、ピークを 2〜3 dB 均す程度に留める (ポンピングや歪みを出さない)
 pub(super) fn master_fx(g: Genre) -> Vec<FxSpec> {
     vec![
-        if g == Genre::Chiptune {
+        if family(g) == Family::Chip {
             fx!(Eq {
                 hp: 25.0,
                 mid: -1.0,
@@ -2363,7 +2371,7 @@ fn copy_notes(
 /// 主旋律 (lead・鍵盤の主題・vox のロングトーン) が鳴るセクションだけ伴奏の音量を下げる (dB)。
 /// 主役のいないセクション (イントロ・アウトロのパッドなど) は元の音量のまま
 fn accomp_cut(g: Genre, track: &str) -> f32 {
-    if g == Genre::Chiptune {
+    if family(g) == Family::Chip {
         return 0.0; // 主旋律が伴奏より 10 dB 以上大きい (balance_report)
     }
     match track {
@@ -2478,7 +2486,7 @@ pub(super) fn stereo(b: &mut Builder, p: &Plan) {
     } else {
         -1.0
     };
-    let chip = p.genre == Genre::Chiptune;
+    let chip = family(p.genre) == Family::Chip;
     // 掛け合いの相手がいないギター (EDM のパワーコード) は左右逆相のコーラスで左右に重ねる (ダブリング風。
     // Haas はモノラルで櫛形になるので使わない)
     let lone_gtr = !b.has("gtr2");

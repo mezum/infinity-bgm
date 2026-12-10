@@ -2390,7 +2390,7 @@ mod tests {
                 };
                 let g = match &opts.after {
                     Some(a) => next_genre(&GENRES, Some(a), &[], (i as f64 * 0.618).fract()),
-                    None => GENRES[i as usize % 5],
+                    None => GENRES[i as usize % GENRES.len()],
                 };
                 let s = generate(g, i * 31 + 5, &opts);
                 after = Some(After::of(&s));
@@ -3131,9 +3131,9 @@ mod tests {
     }
 
     /// ジャンルの出現比率 ([`GENRES`] の順) と、同じジャンルが続く長さの平均・最大
-    fn genre_stats(songs: &[(Genre, f64)]) -> ([f64; 5], f64, usize) {
+    fn genre_stats(songs: &[(Genre, f64)]) -> ([f64; crate::compose::GENRES.len()], f64, usize) {
         use crate::compose::GENRES;
-        let mut share = [0.0; 5];
+        let mut share = [0.0; GENRES.len()];
         for s in songs {
             share[GENRES.iter().position(|&g| g == s.0).unwrap()] += 1.0 / songs.len() as f64;
         }

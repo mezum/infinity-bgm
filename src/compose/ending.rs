@@ -1,7 +1,7 @@
 //! イントロとアウトロの型。DJ のミックスに合わせ、イントロは 1 小節目から、アウトロは前半の間は
 //! キックで拍を出し続ける (ビートの無い型も、キックを抜くのは最後の 2 小節だけ)。根拠は docs/endings.md
 
-use super::{Builder, Genre, Plan, Rng, Sec};
+use super::{Builder, Family, Genre, Plan, Rng, Sec, family};
 
 /// アウトロの型
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -156,7 +156,7 @@ fn tonic_only(text: &str) -> String {
 pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
     use super::rhythm::{BASS, approach, next_root};
     let s = &p.secs[0];
-    let track = if p.genre == Genre::Chiptune {
+    let track = if family(p.genre) == Family::Chip {
         "tri"
     } else {
         "bass"
@@ -212,7 +212,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
     }
     // イントロの FilterOpen は頭の 150 Hz から開くので、セットアップも 150 Hz に揃える (次のオートメーションの点も 150 Hz なので保たれる)
     if p.intro == IntroKind::FilterOpen
-        && p.genre != Genre::Chiptune
+        && family(p.genre) != Family::Chip
         && next.is_some_and(|x| x.part == super::Part::Intro)
     {
         b.hold(track, "filter.cutoff", s.at, 150.0);

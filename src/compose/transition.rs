@@ -8,7 +8,7 @@
 //!   ドラム音源の `reverse: true` は音長ぶんを合成して後ろから読むので、音長の終わりのサンプルでちょうど切れる
 //! - clip 名は `fx_` で始める (4 小節グリッドの検査では飾りとして扱う)
 
-use super::{Builder, Part, Plan, Rng};
+use super::{Builder, Family, Part, Plan, Rng, family};
 use crate::score::{Clip, Curve, Follow, Genre, NoteSeq, Placement, Pos};
 
 /// 変わり目の FX の種類
@@ -135,7 +135,7 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
         let a = s.at;
         // キメ (全休止) の直後には吸い込み系を置かない
         let after_kime = p.kime == Some(a - 1);
-        if g == Genre::Chiptune {
+        if family(g) == Family::Chip {
             chip(b, &mut rng, s.part, s.idx, a);
             continue;
         }
@@ -149,7 +149,7 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
             while bar < s.end() {
                 match rng.below(10) {
                     0..=2 => fx_at(b, Fx::RevCrash, bar, 2.0),
-                    3 | 4 if g != Genre::Eurobeat => fx_at(b, Fx::RevClap, bar, 1.0),
+                    3 | 4 if family(g) != Family::Euro => fx_at(b, Fx::RevClap, bar, 1.0),
                     _ => {}
                 }
                 bar += 8;
@@ -162,7 +162,7 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
     if let Some((m, _)) = p.modulation
         && p.kime != Some(m - 1)
     {
-        let fx = if g == Genre::Chiptune {
+        let fx = if family(g) == Family::Chip {
             Fx::ChipSweep
         } else {
             Fx::RevCrash
@@ -193,7 +193,11 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
         b.replace_bar("kick", m - 1, "four_stop", &["four"]);
         // ベースが抜けている (ビルドの後半・落ちサビ) なら、直前の小節で準備の和音の根音を最後の拍まで鳴らして
         // 新しいキーの頭へ繋ぐ (ベースが鳴っていないと転調が唐突に聞こえる)
-        let bass = if g == Genre::Chiptune { "tri" } else { "bass" };
+        let bass = if family(g) == Family::Chip {
+            "tri"
+        } else {
+            "bass"
+        };
         let playing = b.tracks.iter().filter(|t| t.name == bass).any(|t| {
             t.clips.iter().any(|pl| {
                 let len = (b.clips[&pl.clip].body_len() / 4.0).ceil() as u32 * pl.loops;

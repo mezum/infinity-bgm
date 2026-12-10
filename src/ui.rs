@@ -12,7 +12,6 @@
 use crate::dj::{DeckView, TransitionInfo, TransitionKind, WAVE_STEP, Waveform};
 use crate::engine::{self, Command, Config, Engine, NULL_DEVICE, Status, Supplier, TrackStatus};
 use crate::render::SAMPLE_RATE;
-use crate::score::Genre;
 use anti_webui::prelude::svg::Transform;
 use anti_webui::prelude::svg::kurbo::BezPath;
 use anti_webui::prelude::*;
@@ -44,18 +43,10 @@ const OVER_H: f64 = 14.0;
 pub const MIN_WINDOW: (f32, f32) = (400.0, 200.0);
 const SR: f64 = SAMPLE_RATE as f64;
 
-/// GUI に出すジャンルの順番と表示名
-pub const GENRES: [(Genre, &str); 5] = [
-    (Genre::House, "House"),
-    (Genre::Trance, "Trance"),
-    (Genre::Edm, "EDM"),
-    (Genre::Eurobeat, "Euro Beat"),
-    (Genre::Chiptune, "Chiptune"),
-];
-
-fn genre_name(g: Genre) -> &'static str {
-    GENRES.iter().find(|(x, _)| *x == g).map_or("?", |(_, n)| n)
-}
+/// GUI に出すジャンルの順番 (表示名は [`Genre::label`])
+pub use crate::compose::GENRES;
+/// ジャンルごとの ON/OFF ([`GENRES`] の順)
+pub type GenreToggles = [bool; GENRES.len()];
 
 fn kind_label(k: TransitionKind) -> &'static str {
     match k {
@@ -80,13 +71,13 @@ pub fn supplier(seed: u64) -> Supplier {
 }
 
 /// ジャンルの ON/OFF と明るさの設定 → 供給設定。全 OFF は空 (= 全ジャンル扱い)
-pub fn supply_options(on: &[bool; 5], mood: Option<i8>) -> engine::SupplyOptions {
+pub fn supply_options(on: &GenreToggles, mood: Option<i8>) -> engine::SupplyOptions {
     engine::SupplyOptions {
         genres: GENRES
             .iter()
             .zip(on)
             .filter(|(_, on)| **on)
-            .map(|((g, _), _)| *g)
+            .map(|(g, _)| *g)
             .collect(),
         after: None,
         mood,
@@ -125,7 +116,7 @@ impl TrackView {
         };
         TrackView {
             title: t.title.clone(),
-            genre: genre_name(t.genre).into(),
+            genre: t.genre.label().into(),
             meta: match t.mood {
                 Some(m) => format!("{:.0} BPM · {} · 明るさ {:+.1}", t.bpm, t.key, m.brightness),
                 None => format!("{:.0} BPM · {}", t.bpm, t.key),
@@ -1429,11 +1420,11 @@ fn viz_card(s: Sigs, send: &Send) -> View {
         .into_view()
 }
 
-fn genre_row(send: &Send, genres: Signal<[bool; 5]>, mood: Signal<Option<i8>>) -> View {
+fn genre_row(send: &Send, genres: Signal<GenreToggles>, mood: Signal<Option<i8>>) -> View {
     let toggles: Vec<View> = GENRES
         .iter()
         .enumerate()
-        .map(|(i, (_, name))| {
+        .map(|(i, g)| {
             let send = send.clone();
             toggle_button(
                 Binding::new(
@@ -1446,7 +1437,7 @@ fn genre_row(send: &Send, genres: Signal<[bool; 5]>, mood: Signal<Option<i8>>) -
                         send(Command::SetSupply(supply_options(&g, mood.get())));
                     },
                 ),
-                *name,
+                g.label(),
             )
             .into_view()
         })
@@ -1470,7 +1461,7 @@ fn genre_row(send: &Send, genres: Signal<[bool; 5]>, mood: Signal<Option<i8>>) -
 }
 
 /// 明るさの設定 (おまかせ + 5 段階)。次に作曲する曲から効く (再生中の曲と、作曲済み・レンダリング中の次の曲は変わらない)
-fn mood_row(s: Sigs, send: &Send, genres: Signal<[bool; 5]>, mood: Signal<Option<i8>>) -> View {
+fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Option<i8>>) -> View {
     let send = send.clone();
     let pick = select(
         Binding::new(
@@ -1559,7 +1550,7 @@ fn settings_card(
     mood: Option<i8>,
     display_offset: f64,
 ) -> View {
-    let genres = signal([true; 5]);
+    let genres = signal([true; GENRES.len()]);
     // 起動時の設定は Config::supply でエンジンに渡してある
     let mood = signal(mood);
     section("設定")
@@ -1838,6 +1829,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::engine::SupplyOptions;
+    use crate::score::Genre;
     use anti_webui::core::Ui;
     use anti_webui::core::event::{Modifiers, PointerButton, WindowEvent};
     use anti_webui::core::geometry::{PointF, Scale, SizeI};
@@ -2236,10 +2228,17 @@ mod tests {
 
     #[test]
     fn all_genres_off_means_all() {
-        assert!(supply_options(&[false; 5], None).genres.is_empty());
-        assert_eq!(supply_options(&[true; 5], None).genres.len(), 5);
+        assert!(
+            supply_options(&[false; GENRES.len()], None)
+                .genres
+                .is_empty()
+        );
         assert_eq!(
-            supply_options(&[false, false, false, true, false], None).genres,
+            supply_options(&[true; GENRES.len()], None).genres.len(),
+            GENRES.len()
+        );
+        assert_eq!(
+            supply_options(&GENRES.map(|g| g == Genre::Eurobeat), None).genres,
             vec![Genre::Eurobeat]
         );
     }
