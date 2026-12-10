@@ -2730,3 +2730,187 @@ fn mood_limits() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+// ---------------------------------------------------------------------------
+// ビルド (サビ / ドロップ直前の盛り上げ区間) のコード進行 (docs/harmony.md 9 章)
+// ---------------------------------------------------------------------------
+
+/// ビルド相当のセクション: ダンス系のビルド、ユーロビートの B メロ、チップチューンのブリッジ (主題 A の再現の前)
+fn build_like(g: Genre, s: &Sec) -> bool {
+    matches!(s.part, Build | BMelo) || (g == Genre::Chiptune && s.part == Bridge)
+}
+
+/// コードの根音 (主音からの半音、0〜11)
+fn chord_root(scale: Scale, c: &str) -> i32 {
+    let rc = crate::score::Chord::parse(c).unwrap().resolve(scale);
+    (scale.semis(rc.root_step) + rc.acc).rem_euclid(12)
+}
+
+/// 1 つのビルドのコードとその分類
+struct BuildObs {
+    /// 小節ごとのコード (計画のまま)
+    bars: Vec<String>,
+    /// 根音の列 (経過的な減七を除き、同じ根音が続くものはまとめる)
+    roots: Vec<i32>,
+    /// 根音の動きの型: static (1 つの根音) / rising / falling / fifths / mixed
+    contour: &'static str,
+    /// 最後のコードの種類 (V / sus4 / IV / bVII / I / other)
+    last: &'static str,
+    /// 次のセクションの最初のコードの根音 − 最後のコードの根音 (半音、0〜11)。転調する場合は None
+    link: Option<i32>,
+    /// 1 小節あたりのコードの数 (経過和音を除く) の前半 / 後半
+    rate: (f64, f64),
+}
+
+fn observe_builds(g: Genre, seed: u64) -> Vec<BuildObs> {
+    let p = plan_for(g, seed, &Options::default());
+    let mut out = vec![];
+    for (i, s) in p.secs.iter().enumerate() {
+        let Some(next) = p.secs.get(i + 1) else {
+            continue;
+        };
+        if !build_like(g, s) {
+            continue;
+        }
+        let bars: Vec<String> = p.chords[s.at as usize - 1..(s.end() - 1) as usize].to_vec();
+        let toks = |b: &str| -> Vec<String> {
+            b.split_whitespace()
+                .filter(|c| !c.contains("(dim7)"))
+                .map(String::from)
+                .collect()
+        };
+        let mut roots: Vec<i32> = vec![];
+        for b in &bars {
+            for c in toks(b) {
+                let r = chord_root(p.scale, &c);
+                if roots.last() != Some(&r) {
+                    roots.push(r);
+                }
+            }
+        }
+        let moves: Vec<i32> = roots
+            .windows(2)
+            .map(|w| {
+                let d = (w[1] - w[0]).rem_euclid(12);
+                if d > 6 { d - 12 } else { d }
+            })
+            .collect();
+        let (up, down) = (
+            moves.iter().filter(|&&d| (1..=2).contains(&d)).count(),
+            moves.iter().filter(|&&d| (-2..=-1).contains(&d)).count(),
+        );
+        let fifths = moves.iter().filter(|&&d| d.abs() >= 5).count();
+        let m = moves.len();
+        let contour = if m == 0 {
+            "static"
+        } else if 2 * up >= m && up > down {
+            "rising"
+        } else if 2 * down >= m && down > up {
+            "falling"
+        } else if 2 * fifths >= m {
+            "fifths"
+        } else {
+            "mixed"
+        };
+        let last_bar = toks(bars.last().unwrap());
+        let lc = last_bar.last().unwrap().clone();
+        let lr = chord_root(p.scale, &lc);
+        let last = if lc.contains("sus") {
+            "sus4"
+        } else {
+            match lr {
+                7 => "V",
+                5 => "IV",
+                10 => "bVII",
+                0 => "I",
+                _ => "other",
+            }
+        };
+        let modulated = p.modulation.is_some_and(|(m, _)| m == next.at);
+        let head = p.chords[next.at as usize - 1]
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .to_string();
+        let link = (!modulated).then(|| (chord_root(p.scale, &head) - lr).rem_euclid(12));
+        let n = bars.len();
+        let count = |r: std::ops::Range<usize>| {
+            let mut c = 0;
+            let mut prev: Option<String> = None;
+            for b in &bars[r.clone()] {
+                for x in toks(b) {
+                    if prev.as_ref() != Some(&x) {
+                        c += 1;
+                    }
+                    prev = Some(x);
+                }
+            }
+            c as f64 / r.len() as f64
+        };
+        out.push(BuildObs {
+            rate: (count(0..n / 2), count(n / 2..n)),
+            bars,
+            roots,
+            contour,
+            last,
+            link,
+        });
+    }
+    out
+}
+
+/// ビルドのコード進行の偏りを表にする (docs/harmony.md 9 章。
+/// `cargo test --release -- --ignored build_report --nocapture`、シード数は BUILD_SEEDS (既定 100))
+#[test]
+#[ignore]
+fn build_report() {
+    let n: u64 = std::env::var("BUILD_SEEDS").map_or(100, |v| v.parse().unwrap());
+    for g in GENRES {
+        let obs: Vec<BuildObs> = (1..=n).flat_map(|s| observe_builds(g, s)).collect();
+        let total = obs.len() as f64;
+        let hist = |f: &dyn Fn(&BuildObs) -> String| {
+            let mut c: BTreeMap<String, usize> = BTreeMap::new();
+            for o in &obs {
+                *c.entry(f(o)).or_default() += 1;
+            }
+            let mut v: Vec<(String, usize)> = c.into_iter().collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1));
+            v
+        };
+        let fmt = |v: &[(String, usize)], k: usize| {
+            v.iter()
+                .take(k)
+                .map(|(s, c)| format!("{s} {:.0}%", 100.0 * *c as f64 / total))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let progs = hist(&|o| o.bars.join(" | "));
+        let shapes = hist(&|o| format!("{:?}", o.roots));
+        println!("## {g:?}: ビルド {} 個 ({n} 曲)", obs.len());
+        println!(
+            "- 進行の種類 (計画のまま) {}、根音の列の種類 {}",
+            progs.len(),
+            shapes.len()
+        );
+        println!("- 多い根音の列: {}", fmt(&shapes, 4));
+        println!(
+            "- 根音の動き: {}",
+            fmt(&hist(&|o| o.contour.to_string()), 9)
+        );
+        println!("- 最後のコード: {}", fmt(&hist(&|o| o.last.to_string()), 9));
+        println!(
+            "- 次のセクションの頭への根音の動き (半音): {}",
+            fmt(
+                &hist(&|o| o.link.map_or("転調".into(), |d| d.to_string())),
+                12
+            )
+        );
+        let avg = |f: &dyn Fn(&BuildObs) -> f64| obs.iter().map(f).sum::<f64>() / total;
+        println!(
+            "- 1 小節あたりのコード数 前半 / 後半: {:.2} / {:.2}",
+            avg(&|o| o.rate.0),
+            avg(&|o| o.rate.1)
+        );
+        println!();
+    }
+}
