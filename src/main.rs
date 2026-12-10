@@ -23,8 +23,9 @@ fn main() -> ExitCode {
         Some("render") => cmd_render(&args[1..]),
         Some("mix") => cmd_mix(&args[1..]),
         Some("play") => cmd_play(&args[1..]),
-        None => infinity_bgm::ui::run(&[]),
         Some("gui") => infinity_bgm::ui::run(&args[1..]),
+        None => infinity_bgm::ui::run(&args),
+        Some(a) if a.starts_with("--") => infinity_bgm::ui::run(&args),
         _ => Err(USAGE.to_string()),
     };
     match result {
