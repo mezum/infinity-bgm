@@ -3,7 +3,7 @@ genre: edm
 seed: 1
 bars: 76
 tempo:
-- {at: 1, bpm: 129.0}
+- {at: 1, bpm: 143.0}
 meter:
 - {at: 1, sig: 4/4}
 key:
@@ -65,15 +65,22 @@ clips:
   hold_4000:
     env: 0=4000 1=4000
   hook1:
-    notes: 3~ 3:16 4:8. 3:8 1:4.
+    notes: 3:4. 3:4 1:4.
   hook2:
-    notes: 4~ 4:16 5:8. 4:8 1:4.
+    notes: 4:4. 4:4 1:4.
   hook3:
-    notes: .:8 +7,:8. 1:8 2:4~ 2:16 2:4
+    notes: +7,:8 1:8. 1 2:8 5:4.
   hook4:
-    notes: 3~ 3:16 1:8. 2:8 +7,:4.
+    notes: 4:4. 6:4 1:4.
   hook5:
-    notes: 3~ 3:16 7:8. 5:2
+    notes: 3:4. 3:4 +7,:4.
+  hook6:
+    notes: 3:4. 3:8 5:4 .
+  hook7:
+    pickup: 1.0
+    notes: 6,:16 7, 1 2 | 3:4. 3:4 1:4.
+  hook8:
+    notes: 3:4. 3:8 1:2
   offbeat:
     notes: .:8 x . x . x . x
   pad:
@@ -134,11 +141,11 @@ clips:
     env: 0=300 32=4000
     curve: exp
   theme1:
-    notes: 3:2~ 3:8 4:4. | 3:4 1:2.
+    notes: 3:2. 3:4~ | 3 1:2.
   theme2:
-    notes: 4:2~ 4:8 5:4. | 4:4 1:2.
+    notes: 4:2. 4:4~ | 4 1:2.
   theme3:
-    notes: . +7,:4. 1:4 2:8~ | 2:2 2
+    notes: +7, 1:4. 1 | 2:4 5:2.
 tracks:
 - name: kick
   inst: {type: drum, kind: kick}
@@ -400,33 +407,33 @@ tracks:
   - {clip: hook1, at: 27, octave: 1}
   - {clip: hook3, at: 28, octave: 1}
   - {clip: hook1, at: 29, octave: 1}
-  - {clip: hook2, at: 30, octave: 1}
-  - {clip: hook4, at: 31, octave: 1}
-  - {clip: hook5, at: 32, octave: 1}
-  - {clip: hook1, at: 33, octave: 1}
+  - {clip: hook4, at: 30, octave: 1}
+  - {clip: hook5, at: 31, octave: 1}
+  - {clip: hook6, at: 32, octave: 1}
+  - {clip: hook7, at: 33, octave: 1}
   - {clip: hook2, at: 34, octave: 1}
   - {clip: hook1, at: 35, octave: 1}
   - {clip: hook3, at: 36, octave: 1}
   - {clip: hook1, at: 37, octave: 1}
-  - {clip: hook2, at: 38, octave: 1}
-  - {clip: hook4, at: 39, octave: 1}
-  - {clip: hook5, at: 40, octave: 1}
+  - {clip: hook4, at: 38, octave: 1}
+  - {clip: hook5, at: 39, octave: 1}
+  - {clip: hook8, at: 40, octave: 1}
   - {clip: hook1, at: 53, octave: 1}
   - {clip: hook2, at: 54, octave: 1}
   - {clip: hook1, at: 55, octave: 1}
   - {clip: hook3, at: 56, octave: 1}
   - {clip: hook1, at: 57, octave: 1}
-  - {clip: hook2, at: 58, octave: 1}
-  - {clip: hook4, at: 59, octave: 1}
-  - {clip: hook5, at: 60, octave: 1}
-  - {clip: hook1, at: 61, octave: 1}
+  - {clip: hook4, at: 58, octave: 1}
+  - {clip: hook5, at: 59, octave: 1}
+  - {clip: hook6, at: 60, octave: 1}
+  - {clip: hook7, at: 61, octave: 1}
   - {clip: hook2, at: 62, octave: 1}
   - {clip: hook1, at: 63, octave: 1}
   - {clip: hook3, at: 64, octave: 1}
   - {clip: hook1, at: 65, octave: 1}
-  - {clip: hook2, at: 66, octave: 1}
-  - {clip: hook4, at: 67, octave: 1}
-  - {clip: hook5, at: 68, octave: 1}
+  - {clip: hook4, at: 66, octave: 1}
+  - {clip: hook5, at: 67, octave: 1}
+  - {clip: hook8, at: 68, octave: 1}
   - {clip: hold_0.2, at: 25, param: fx.delay.mix}
   - {clip: delay_throw, at: 40, param: fx.delay.mix}
   - {clip: hold_0.2, at: 53, param: fx.delay.mix}
@@ -448,30 +455,30 @@ tracks:
   - {type: delay, time: 0.5, feedback: 0.3, mix: 0.2}
   - {type: duck, depth: 0.3, release: 0.4}
   clips:
-  - {clip: hook1, at: 33, octave: 2}
+  - {clip: hook7, at: 33, octave: 2}
   - {clip: hook2, at: 34, octave: 2}
   - {clip: hook1, at: 35, octave: 2}
   - {clip: hook3, at: 36, octave: 2}
   - {clip: hook1, at: 37, octave: 2}
-  - {clip: hook2, at: 38, octave: 2}
-  - {clip: hook4, at: 39, octave: 2}
-  - {clip: hook5, at: 40, octave: 2}
+  - {clip: hook4, at: 38, octave: 2}
+  - {clip: hook5, at: 39, octave: 2}
+  - {clip: hook8, at: 40, octave: 2}
   - {clip: hook1, at: 53, octave: 2}
   - {clip: hook2, at: 54, octave: 2}
   - {clip: hook1, at: 55, octave: 2}
   - {clip: hook3, at: 56, octave: 2}
   - {clip: hook1, at: 57, octave: 2}
-  - {clip: hook2, at: 58, octave: 2}
-  - {clip: hook4, at: 59, octave: 2}
-  - {clip: hook5, at: 60, octave: 2}
-  - {clip: hook1, at: 61, octave: 2}
+  - {clip: hook4, at: 58, octave: 2}
+  - {clip: hook5, at: 59, octave: 2}
+  - {clip: hook6, at: 60, octave: 2}
+  - {clip: hook7, at: 61, octave: 2}
   - {clip: hook2, at: 62, octave: 2}
   - {clip: hook1, at: 63, octave: 2}
   - {clip: hook3, at: 64, octave: 2}
   - {clip: hook1, at: 65, octave: 2}
-  - {clip: hook2, at: 66, octave: 2}
-  - {clip: hook4, at: 67, octave: 2}
-  - {clip: hook5, at: 68, octave: 2}
+  - {clip: hook4, at: 66, octave: 2}
+  - {clip: hook5, at: 67, octave: 2}
+  - {clip: hook8, at: 68, octave: 2}
 - name: keys
   inst:
     type: synth
