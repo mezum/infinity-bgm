@@ -21,8 +21,9 @@ const SR: f64 = SAMPLE_RATE as f64;
 /// 最終段リミッタの上限 (約 -0.3 dBFS)
 pub const CEILING: f32 = 0.966;
 /// テンポを寄せてミックスできる BPM 差の上限 (倍 / 半テンポ関係も考慮した比で)。重ねる間は可変速で
-/// テンポを寄せるので、差がそのまま音程のずれになる。自動の作曲では、重ねる繋ぎの組は前の曲から ±4 BPM 以内
-/// ([`Dj::next_link`] と [`crate::compose::After`])。この上限は譜面ファイルや種類の固定で重ねる場合のもの
+/// テンポを寄せるので、差がそのまま音程のずれになる。自動の作曲では、重ねる繋ぎの組は前の曲から ±3 BPM 以内
+/// ([`Dj::next_link`]、[`crate::compose::next_genre`]、[`crate::compose::OVERLAP_STEP`])。この上限は譜面ファイルや
+/// 作曲後に種類を固定し直して重ねる場合のもの。ジャンルごとのテンポ域 (120〜160 BPM) をまたぐ組の多くはこれを超える
 pub const MAX_TEMPO_DIFF: f64 = 0.08;
 /// 自動選択で、次の繋ぎを重ねる種類 (long_mix / filter_sweep) にする割合 ([`Dj::next_link`])。
 /// 区分を決めずに全種類から選んでいたときの重なる種類の割合 (4〜5 割) に合わせる
@@ -1110,7 +1111,8 @@ impl Dj {
     }
 
     /// 次の曲を作曲する前に呼ぶ: 今の曲から次の曲への繋ぎの区分 (拍を重ねる / 余韻が残る / 切る) を決める。
-    /// 重ねるなら作曲は前の曲に近いテンポ・近親調にし、重ねないならテンポ・キーを大きく変えてよい
+    /// 区分 → ジャンル → テンポの順に決める: 重ねるなら作曲は前の曲のテンポの近くを範囲に含むジャンル
+    /// ([`crate::compose::next_genre`]) で、近いテンポ・近親調にし、重ねないならジャンル・テンポ・キーを大きく変えてよい
     /// ([`crate::compose::After`])。種類を固定していればその種類の区分、自動なら [`OVERLAP_SHARE`] /
     /// [`TAIL_SHARE`] の割合。決めた区分は [`choose`](Self::choose) が種類を選ぶときに使う (その区分の種類が
     /// 成立しなければ全種類から。重ねない前提で作った曲へは、重ねる種類に固定していても重ねない)
@@ -1506,7 +1508,11 @@ impl Dj {
                 if k == K::Cut {
                     return None;
                 }
-                k = k.fallback();
+                // テンポが離れていれば (重ねられない理由がテンポ) エコーよりリバーブ (下の重み付けと同じ理由)
+                k = match k {
+                    K::FilterSweep if !tempo_ok => K::ReverbOut,
+                    _ => k.fallback(),
+                };
             }
         });
         let pick = match forced {
@@ -1531,6 +1537,14 @@ impl Dj {
                         // キーが合わないと長く重ねたときに濁る (フィルタスイープは片方が細いので気にしない)
                         if k == K::LongMix && !key_ok {
                             w *= 0.6;
+                        }
+                        // テンポ差が大きいと、A のテンポで刻むエコーが B の拍とずれて 1〜2 小節鳴る。リバーブで抜く方を優先
+                        if !tempo_ok {
+                            match k {
+                                K::EchoOut => w *= 0.4,
+                                K::ReverbOut => w *= 1.5,
+                                _ => {}
+                            }
                         }
                         // 半音の間で 30 セント以上ずれると、和音が合っていてもうなりが目立つ
                         if cents.abs() > 30.0 {
@@ -2163,11 +2177,11 @@ mod tests {
         assert!(seen.len() >= 6);
     }
 
-    /// 作曲した曲のメタデータだけの Song (PCM 無し)。bpm を Some にするとテンポを 140〜150 から決める
-    /// `chained` なら前の曲に合わせて作る (再生と同じ。テンポは 140〜150 BPM のランダムウォーク)、
-    /// そうでなければジャンル既定のテンポで独立に作る
+    /// 作曲した曲のメタデータだけの Song (PCM 無し)。
+    /// `chained` なら前の曲に重ねる前提で作る (ジャンルは前の曲のテンポに近いもの ([`crate::compose::next_genre`])、
+    /// テンポは前の曲からのランダムウォーク)、そうでなければジャンルを順に回してジャンルの範囲のテンポで独立に作る
     fn composed(n: usize, chained: bool) -> Vec<Arc<Song>> {
-        use crate::compose::{After, GENRES, Options, generate};
+        use crate::compose::{After, GENRES, Options, generate, next_genre};
         let mut after: Option<After> = None;
         (0..n as u64)
             .map(|i| {
@@ -2175,7 +2189,11 @@ mod tests {
                     after: if chained { after.take() } else { None },
                     ..Options::default()
                 };
-                let s = generate(GENRES[i as usize % 5], i * 31 + 5, &opts);
+                let g = match &opts.after {
+                    Some(a) => next_genre(&GENRES, Some(a), &[], (i as f64 * 0.618).fract()),
+                    None => GENRES[i as usize % 5],
+                };
+                let s = generate(g, i * 31 + 5, &opts);
                 after = Some(After::of(&s));
                 let r = crate::render::Renderer::new(&s).unwrap();
                 Arc::new(Song::new(s.title, s.genre, r.meta().clone(), vec![]))
@@ -2521,8 +2539,9 @@ mod tests {
             (p.kind, p.wanted, p.bar),
             (K::ReverbOut, Some(K::LongMix), 11)
         );
+        // フィルタスイープの代わりは、テンポが離れているのでエコー (A のテンポで刻む) ではなくリバーブ
         let p = plan(140.0, 100.0, K::FilterSweep, 10.5);
-        assert_eq!((p.kind, p.wanted), (K::EchoOut, Some(K::FilterSweep)));
+        assert_eq!((p.kind, p.wanted), (K::ReverbOut, Some(K::FilterSweep)));
         // 合っていれば曲の後半でも重ねる。残りが 8 小節に足りなければ 4 小節
         let p = plan(128.0, 132.0, K::LongMix, 58.2);
         assert_eq!((p.kind, p.len, p.bar, p.wanted), (K::LongMix, 4, 59, None));
@@ -2797,30 +2816,35 @@ mod tests {
     }
 
     /// 再生と同じ手順で n 曲を作曲して繋ぐ: 次の曲を作る前に繋ぎの区分を決め ([`Dj::next_link`])、
-    /// 前の曲に合わせて作曲し、種類を選ぶ。`legacy` なら区分を決めない (改善前: 常に前の曲から ±2 BPM で、
-    /// 種類は全種類から。キーは常に同じキーか近親調)。戻り値は各曲のテンポ、繋ぎごとの (種類, テンポ差,
+    /// 前の曲に合わせて (ジャンルの集合 `genres` から) 作曲し、種類を選ぶ。`legacy` なら区分を決めない (常に重ねる前提で
+    /// 作曲し、種類は全種類から)。戻り値は各曲の (ジャンル, テンポ)、繋ぎごとの (種類, テンポ差,
     /// キーの差 (相対長調の主音の差の半音数 0〜11。テンポ差による音程のずれを含む。0 / 5 / 7 が同じキー・相対調・5 度関係))、
     /// 各曲の (主音のピッチクラス, 短調か)
     #[allow(clippy::type_complexity)]
     fn chain(
         n: usize,
+        genres: &[Genre],
         forced: Option<TransitionKind>,
         seed: u64,
         legacy: bool,
-    ) -> (Vec<f64>, Vec<(TransitionKind, f64, i32)>, Vec<(i32, bool)>) {
+    ) -> (
+        Vec<(Genre, f64)>,
+        Vec<(TransitionKind, f64, i32)>,
+        Vec<(i32, bool)>,
+    ) {
         use crate::compose::{After, endless};
         let mut next = endless(seed);
         let mut dj = Dj::new(seed);
         dj.set_transition(forced);
         let (mut after, mut prev): (Option<After>, Option<Arc<Song>>) = (None, None);
-        let (mut bpms, mut pairs, mut keys) = (vec![], vec![], vec![]);
+        let (mut songs, mut pairs, mut keys) = (vec![], vec![], vec![]);
         for _ in 0..n {
             let link = if legacy {
                 crate::compose::Link::Overlap
             } else {
                 dj.next_link()
             };
-            let s = next(&[], after.clone().map(|a| After { link, ..a }).as_ref());
+            let s = next(genres, after.clone().map(|a| After { link, ..a }).as_ref());
             let minor = s.key[0].scale.semis(2) == 3;
             keys.push((s.key[0].root.midi.rem_euclid(12), minor));
             let first = (s.key[0].root.midi + if minor { 3 } else { 0 }).rem_euclid(12);
@@ -2831,7 +2855,7 @@ mod tests {
             after = Some(After::of(&s));
             let r = crate::render::Renderer::new(&s).unwrap();
             let song = Arc::new(Song::new(s.title, s.genre, r.meta().clone(), vec![]));
-            bpms.push(song.meta.bpm_at(0));
+            songs.push((s.genre, song.meta.bpm_at(0)));
             if let Some(a) = &prev {
                 if legacy {
                     dj.class = None;
@@ -2844,7 +2868,7 @@ mod tests {
             }
             prev = Some(song);
         }
-        (bpms, pairs, keys)
+        (songs, pairs, keys)
     }
 
     /// 主音のピッチクラスごとの曲数 (C から) と、長調系 / 短調系が前の曲から切り替わった回数
@@ -2856,48 +2880,81 @@ mod tests {
         (h, keys.windows(2).filter(|w| w[0].1 != w[1].1).count())
     }
 
-    /// 平均と標準偏差、1 BPM ごとのヒストグラム (140〜150)
-    fn tempo_stats(bpms: &[f64]) -> (f64, f64, [usize; 11]) {
-        let n = bpms.len() as f64;
-        let mean = bpms.iter().sum::<f64>() / n;
-        let sd = (bpms.iter().map(|b| (b - mean).powi(2)).sum::<f64>() / n).sqrt();
-        let mut h = [0; 11];
-        for b in bpms {
-            h[(b.round() as usize).clamp(140, 150) - 140] += 1;
+    /// ジャンルの出現比率 ([`GENRES`] の順) と、同じジャンルが続く長さの平均・最大
+    fn genre_stats(songs: &[(Genre, f64)]) -> ([f64; 5], f64, usize) {
+        use crate::compose::GENRES;
+        let mut share = [0.0; 5];
+        for s in songs {
+            share[GENRES.iter().position(|&g| g == s.0).unwrap()] += 1.0 / songs.len() as f64;
         }
-        (mean, sd, h)
+        let runs: Vec<usize> = songs.chunk_by(|a, b| a.0 == b.0).map(|c| c.len()).collect();
+        let mean = runs.iter().sum::<usize>() as f64 / runs.len() as f64;
+        (share, mean, *runs.iter().max().unwrap())
     }
 
-    /// 200 曲の連続再生: テンポが 140〜150 BPM に広く散る (重ねない繋ぎでテンポを変える)。
-    /// 重ねる繋ぎの組はテンポ差 4 BPM 以内 (改善前と同じ)。種類の分布は改善前と同程度 (重なる種類 4〜5 割、
-    /// どの種類も 27% 以下、同じ種類は続かない)
+    /// 300 曲の連続再生 (全ジャンル): テンポは各ジャンルの範囲に収まり、範囲の中で散る (範囲の半分以上の値が出る)。
+    /// 重ねる繋ぎの組はテンポ差 3 BPM 以内、ジャンルの比率はほぼ一様 (各 12〜28%)。種類の分布は従来どおり
+    /// (重なる種類 3.5〜5.5 割、どの種類も 27% 以下、同じ種類は続かない)。重ねない繋ぎではテンポが大きく変わる
     #[test]
-    fn tempo_spreads_over_range() {
+    fn tempo_follows_genre() {
+        use crate::compose::{GENRES, OVERLAP_STEP, bpm_range};
         use TransitionKind as K;
-        let (bpms, pairs, _) = chain(200, None, 11, false);
-        let (_, sd, h) = tempo_stats(&bpms);
-        assert!(sd >= 2.5, "{sd} {h:?}");
-        assert!(h.iter().all(|&c| c >= 4), "{h:?}");
+        let (songs, pairs, _) = chain(300, &[], None, 11, false);
+        for g in GENRES {
+            let (lo, hi) = bpm_range(g);
+            let b: std::collections::BTreeSet<i64> = songs
+                .iter()
+                .filter(|s| s.0 == g)
+                .map(|s| s.1 as i64)
+                .collect();
+            assert!(
+                b.iter().all(|&x| (lo as i64..=hi as i64).contains(&x)),
+                "{g:?} {b:?}"
+            );
+            assert!(b.len() as f64 > (hi - lo) / 2.0, "{g:?} {b:?}");
+        }
+        let (share, _, _) = genre_stats(&songs);
+        assert!(share.iter().all(|s| (0.12..=0.28).contains(s)), "{share:?}");
         let ov: Vec<f64> = pairs
             .iter()
             .filter(|p| p.0.overlaps())
             .map(|p| p.1.abs())
             .collect();
-        assert!(ov.iter().all(|&d| d <= 4.0), "{ov:?}");
-        let share = |k: K| pairs.iter().filter(|p| p.0 == k).count() as f64 / pairs.len() as f64;
+        assert!(ov.iter().all(|&d| d <= OVERLAP_STEP), "{ov:?}");
+        let kind_share =
+            |k: K| pairs.iter().filter(|p| p.0 == k).count() as f64 / pairs.len() as f64;
         let overlap = ov.len() as f64 / pairs.len() as f64;
         assert!((0.35..=0.55).contains(&overlap), "{overlap}");
-        assert!(K::ALL.iter().all(|&k| (0.03..=0.27).contains(&share(k))));
+        assert!(
+            K::ALL
+                .iter()
+                .all(|&k| (0.03..=0.27).contains(&kind_share(k)))
+        );
         assert!(pairs.windows(2).all(|w| w[0].0 != w[1].0));
-        // 重ねない繋ぎでは大きく変わることがある
-        assert!(pairs.iter().any(|p| !p.0.overlaps() && p.1.abs() >= 5.0));
+        assert!(pairs.iter().any(|p| !p.0.overlaps() && p.1.abs() >= 25.0));
+    }
+
+    /// テンポ域が重ならない 2 ジャンル (house + eurobeat) だけを選ぶと、ジャンルをまたぐ繋ぎは必ず重ねない種類になり、
+    /// 重ねるのは同じジャンルが続くときだけ。比率は偏らない (各 35〜65%)。1 ジャンルだけでも重ねる繋ぎは選ばれる
+    #[test]
+    fn disjoint_genres_never_overlap_across() {
+        let (songs, pairs, _) = chain(300, &[Genre::House, Genre::Eurobeat], None, 5, false);
+        for (w, p) in songs.windows(2).zip(&pairs) {
+            assert!(w[0].0 == w[1].0 || !p.0.overlaps(), "{w:?} {p:?}");
+        }
+        let (share, _, _) = genre_stats(&songs);
+        assert!((0.35..=0.65).contains(&share[0]), "{share:?}");
+        assert!(pairs.iter().filter(|p| p.0.overlaps()).count() >= 75);
+        let (songs, pairs, _) = chain(30, &[Genre::Trance], None, 5, false);
+        assert!(songs.iter().all(|s| s.0 == Genre::Trance));
+        assert!(pairs.iter().any(|p| p.0.overlaps()));
     }
 
     /// 200 曲の連続再生: 重ねない繋ぎではキーも大きく変わる (前の曲とのキーの差が 12 通りのうち 10 通り以上、
     /// 主音は 12 音とも 5 曲以上)。重ねる繋ぎの組は同じキー・相対調か 5 度関係のまま
     #[test]
     fn keys_spread_with_cut_transitions() {
-        let (_, pairs, keys) = chain(200, None, 11, false);
+        let (_, pairs, keys) = chain(200, &[], None, 11, false);
         let (roots, _) = key_stats(&keys);
         assert!(roots.iter().all(|&n| n >= 5), "{roots:?}");
         let (ov, cut): (Vec<&(TransitionKind, f64, i32)>, Vec<_>) =
@@ -2937,7 +2994,7 @@ mod tests {
     fn forced_kind_sets_tempo_class() {
         use TransitionKind as K;
         for k in [K::LongMix, K::FilterSweep] {
-            let (_, pairs, _) = chain(40, Some(k), 3, false);
+            let (_, pairs, _) = chain(40, &[], Some(k), 3, false);
             assert!(
                 pairs
                     .iter()
@@ -2945,7 +3002,7 @@ mod tests {
                 "{pairs:?}"
             );
         }
-        let (bpms, pairs, _) = chain(60, Some(K::Cut), 3, false);
+        let (songs, pairs, _) = chain(60, &[], Some(K::Cut), 3, false);
         let diffs: std::collections::BTreeSet<i32> = pairs.iter().map(|p| p.2).collect();
         assert!(diffs.len() >= 10, "{diffs:?}");
         assert!(pairs.iter().all(|p| p.0 == K::Cut));
@@ -2953,57 +3010,88 @@ mod tests {
             pairs.iter().filter(|p| p.1.abs() >= 5.0).count() >= 6,
             "{pairs:?}"
         );
-        assert!(tempo_stats(&bpms).1 >= 2.5);
+        assert!(pairs.iter().any(|p| p.1.abs() >= 20.0), "{songs:?}");
     }
 
-    /// `cargo test --release -- --ignored --nocapture tempo_report` で連続再生のテンポの分布を出す
-    /// (改善前 = 常に前の曲から ±2 BPM のランダムウォークと比べる)。曲数は TEMPO_SONGS (既定 200)
+    /// `cargo test --release -- --ignored --nocapture tempo_report` で連続再生のテンポ・ジャンル・繋ぎの分布を出す
+    /// (docs/metrics.md)。曲数は TEMPO_SONGS (既定 300)
     #[test]
     #[ignore]
     fn tempo_report() {
-        let n = std::env::var("TEMPO_SONGS").map_or(200, |v| v.parse().unwrap());
-        for (label, forced, legacy) in [
-            ("改善前", None, true),
-            ("自動", None, false),
-            ("long_mix 固定", Some(TransitionKind::LongMix), false),
-            ("cut 固定", Some(TransitionKind::Cut), false),
+        use crate::compose::{GENRES, bpm_range};
+        use std::collections::BTreeMap;
+        let n = std::env::var("TEMPO_SONGS").map_or(300, |v| v.parse().unwrap());
+        let (h, e) = (Genre::House, Genre::Eurobeat);
+        for (label, genres, forced) in [
+            ("全ジャンル 自動", vec![], None),
+            (
+                "全ジャンル long_mix 固定",
+                vec![],
+                Some(TransitionKind::LongMix),
+            ),
+            ("全ジャンル cut 固定", vec![], Some(TransitionKind::Cut)),
+            ("house のみ", vec![h], None),
+            ("house + edm (重なる)", vec![h, Genre::Edm], None),
+            ("house + eurobeat (重ならない)", vec![h, e], None),
         ] {
-            for seed in [11, 12, 13] {
-                let (bpms, pairs, keys) = chain(n, forced, seed, legacy);
-                let (mean, sd, h) = tempo_stats(&bpms);
-                let max = |o: bool| {
-                    pairs
-                        .iter()
-                        .filter(|p| p.0.overlaps() == o)
-                        .map(|p| p.1.abs())
-                        .fold(0.0, f64::max)
-                };
-                let mut c = [0; 7];
-                for p in &pairs {
-                    c[TransitionKind::ALL.iter().position(|&k| k == p.0).unwrap()] += 1;
+            let (songs, pairs, _) = chain(n, &genres, forced, 11, false);
+            eprintln!("## {label} ({n} 曲)");
+            for g in GENRES {
+                let b: Vec<f64> = songs.iter().filter(|s| s.0 == g).map(|s| s.1).collect();
+                if b.is_empty() {
+                    continue;
                 }
+                let (lo, hi) = bpm_range(g);
+                let mut hist = vec![0; (hi - lo) as usize + 1];
+                let top = hist.len() - 1;
+                for x in &b {
+                    hist[((x - lo).round() as usize).min(top)] += 1;
+                }
+                let mean = b.iter().sum::<f64>() / b.len() as f64;
                 eprintln!(
-                    "{label:<12} seed {seed}: 平均 {mean:.1} 標準偏差 {sd:.2} 140..150 {h:?} \
-                     最大差 (重ねる {} / 重ねない {}) 種類 {c:?}",
-                    max(true),
-                    max(false)
-                );
-                let (roots, switches) = key_stats(&keys);
-                let diffs = |o: bool| {
-                    let mut h = [0; 12];
-                    for p in pairs.iter().filter(|p| p.0.overlaps() == o) {
-                        h[p.2 as usize] += 1;
-                    }
-                    h
-                };
-                eprintln!(
-                    "{:<12}   主音 C..B {roots:?} 長調/短調の切り替え {switches} 回 \
-                     キーの差 0..11 (重ねる {:?} / 重ねない {:?})",
-                    "",
-                    diffs(true),
-                    diffs(false)
+                    "{g:?}: {} 曲 平均 {mean:.1} 範囲 {lo}..{hi} の 1 BPM ごと {hist:?}",
+                    b.len()
                 );
             }
+            let (share, mean_run, max_run) = genre_stats(&songs);
+            let mut runs = [0; 8];
+            for c in songs.chunk_by(|a, b| a.0 == b.0) {
+                runs[c.len().min(8) - 1] += 1;
+            }
+            eprintln!(
+                "比率 {:?} 続く長さ 平均 {mean_run:.2} 最大 {max_run} 1..8+ {runs:?}",
+                share.map(|x| (x * 1000.0).round() / 10.0)
+            );
+            let mut by: BTreeMap<&str, [usize; 7]> = BTreeMap::new();
+            for (w, p) in songs.windows(2).zip(&pairs) {
+                let near = |g: Genre| {
+                    let (lo, hi) = bpm_range(g);
+                    w[0].1 >= lo - 3.0 && w[0].1 <= hi + 3.0
+                };
+                let key = if w[0].0 == w[1].0 {
+                    "同ジャンル"
+                } else if near(w[1].0) {
+                    "別ジャンル (テンポ域が近い)"
+                } else {
+                    "別ジャンル (テンポ域が遠い)"
+                };
+                let i = TransitionKind::ALL.iter().position(|&k| k == p.0).unwrap();
+                by.entry("全体").or_default()[i] += 1;
+                by.entry(key).or_default()[i] += 1;
+            }
+            for (k, c) in &by {
+                eprintln!("種類 {k} (cut long filter echo reverb scratch roll) {c:?}");
+            }
+            let mut d = [0; 5];
+            for p in pairs.iter().filter(|p| p.0.overlaps()) {
+                d[(p.1.abs().round() as usize).min(4)] += 1;
+            }
+            let far = pairs
+                .iter()
+                .filter(|p| !p.0.overlaps())
+                .map(|p| p.1.abs())
+                .fold(0.0, f64::max);
+            eprintln!("重ねる組のテンポ差 0/1/2/3/4+ {d:?} 重ねない組の最大差 {far}");
         }
     }
 
