@@ -990,6 +990,8 @@ pub struct Dj {
     pub nudge: f64,
     /// 検証用: roll のループ長 (小節) を固定する (取れない位置なら自動)
     pub loop_bars: Option<usize>,
+    /// 波形をつかんで動かしている / 離して 1 倍速へ戻している途中 ([`Dj::grab`])
+    scrub: Option<Scrub>,
 }
 
 impl Dj {
@@ -1011,6 +1013,7 @@ impl Dj {
             last: None,
             nudge: 0.0,
             loop_bars: None,
+            scrub: None,
         }
     }
 
@@ -1071,9 +1074,9 @@ impl Dj {
     /// 今すぐ (次の小節頭から) 次の曲へ繋ぐ。種類は通常と同じ規則で選ぶ (固定していればその種類)。
     /// 次の曲がまだ無ければ、今の曲をそのまま流して待ち、届いたら次の小節頭から繋ぐ
     /// (ミックスアウト位置まで届かなければ通常どおりループで待つ)。
-    /// トランジション中と、既にスキップの予定があるときは無視する
+    /// トランジション中と、既にスキップの予定があるとき、波形をつかんでいる間は無視する
     pub fn skip(&mut self) {
-        if self.cur.is_none() || self.tr.is_some() || self.skip {
+        if self.cur.is_none() || self.tr.is_some() || self.skip || self.scrub.is_some() {
             return;
         }
         self.skip = true;
@@ -1176,7 +1179,7 @@ impl Dj {
             wave: a.wave.clone(),
             frame: self.pos,
             speed: 1.0,
-            jumpy: false,
+            jumpy: self.scrub.is_some(),
             cues: vec![],
         };
         let db = match (&self.next, self.plan) {
@@ -1227,6 +1230,9 @@ impl Dj {
                 && let Some(b) = self.next.clone()
             {
                 self.plan = Some(self.choose(&a, &b));
+            }
+            if self.scrub.is_some() {
+                return self.scrub_tick(&a);
             }
             if let Some(p) = self.plan
                 && self.pos >= p.at
@@ -1480,6 +1486,135 @@ impl Dj {
 }
 
 // ---------------------------------------------------------------------------
+// 波形をつかんで動かす (スクラッチ風のシーク)
+// ---------------------------------------------------------------------------
+
+// 触り心地の調整用 (実機で手の動きに合わせて決める)。ポインタは UI の更新周期 (約 30 Hz) でしか届かないので、
+// 位置は飛ばさず「目標を均す → 目標との差から速度を決める → 速度を均す」の 3 段で追う (段付き・クリックを出さない)
+
+/// 目標 (ポインタの位置) を均す時定数 (秒)。目標は約 33 ms ごとに段々に動くので、この程度で均さないと
+/// 速度が 30 Hz で揺れてピッチがうなる。長いほど滑らかだが手から遅れる
+const SCRUB_AIM: f64 = 0.03;
+/// 均した目標との差を何秒で詰める速さで追うか。短いほど手に吸い付くが、ポインタの段々が音に出やすい
+const SCRUB_FOLLOW: f64 = 0.02;
+/// 速度 (= ピッチ) を均す時定数 (秒)。速度の段差を丸める。SCRUB_FOLLOW の 1/4 以下なら行き過ぎない
+const SCRUB_INERTIA: f64 = 0.004;
+/// 離した後に 1 倍速へ戻る時定数 (秒)。ターンテーブルの立ち上がりのように短く
+const SCRUB_RELEASE: f64 = 0.03;
+/// 速度の上限 (倍)。ポインタを速く振りすぎたときに、補間読み出しの折り返し雑音が耳障りになるのと、
+/// 一瞬で何秒も飛んでつかんだ感じが無くなるのを抑える (スクラッチの繋ぎは最大 3 倍)
+const SCRUB_MAX_SPEED: f64 = 4.0;
+/// この速さ (倍) 未満は音量を絞る。止めていれば無音 (止まった位置のサンプル値が直流で残らない)
+const SCRUB_GATE: f64 = 0.1;
+/// つかんで動かせる範囲の終わり: 次の繋ぎ (またはループでの延長) の開始のこの秒数手前
+pub const SCRUB_MARGIN: f64 = 0.5;
+
+/// つかんでいる状態。位置そのものは [`Dj::pos`] で、速度 `vel` (倍) で進める
+struct Scrub {
+    /// ポインタが指す位置 (曲のフレーム) と、それを均したもの
+    target: f64,
+    aim: f64,
+    /// つかんでいる (false = 離して 1 倍速へ戻している)
+    held: bool,
+    vel: f64,
+    gain: f32,
+}
+
+/// 時定数 (秒) → 1 サンプルあたりの一次遅れの係数
+fn per_sample(secs: f64) -> f64 {
+    1.0 / (secs * SR)
+}
+
+impl Dj {
+    /// 再生中の曲の波形をつかむ: 通常再生を止め、以後は [`scrub_by`](Self::scrub_by) で動かした位置へ
+    /// 可変速で追従する (逆方向なら逆再生、止めれば無音)。新しくつかんだときは `back` フレーム巻き戻した位置から
+    /// (出力のバッファに先行して書いた分を捨てて、聞こえている位置に合わせるため) で、そのとき true を返す。
+    /// 離して戻している途中なら、巻き戻さずにつかみ直す (false)。
+    /// トランジション中・スキップの予定があるときは何もしない (false)
+    pub fn grab(&mut self, back: f64) -> bool {
+        if self.tr.is_some() || self.cur.is_none() || self.skip {
+            return false;
+        }
+        let fresh = self.scrub.is_none();
+        if fresh {
+            self.pos = (self.pos - back).max(0.0);
+        }
+        let s = self.scrub.get_or_insert(Scrub {
+            target: 0.0,
+            aim: 0.0,
+            held: true,
+            vel: 1.0,
+            gain: 1.0,
+        });
+        (s.target, s.aim, s.held) = (self.pos, self.pos, true);
+        fresh
+    }
+
+    /// つかんだ位置を `frames` (曲のフレーム、負 = 巻き戻し) だけ動かす。曲頭〜[`scrub_limit`](Self::scrub_limit) に収める
+    pub fn scrub_by(&mut self, frames: f64) {
+        let lim = self.scrub_limit();
+        if let Some(s) = &mut self.scrub
+            && s.held
+        {
+            s.target = (s.target + frames).min(lim).max(0.0);
+        }
+    }
+
+    /// 離す: その位置から短い時間で 1 倍速に戻して通常再生へ
+    pub fn release(&mut self) {
+        if let Some(s) = &mut self.scrub {
+            s.held = false;
+        }
+    }
+
+    /// つかんでいる、または離して 1 倍速へ戻している途中
+    pub fn scrubbing(&self) -> bool {
+        self.scrub.is_some()
+    }
+
+    /// つかんで動かせる位置の上限 (曲のフレーム): 次の繋ぎの開始 (予定が無ければループで延長する位置) の
+    /// [`SCRUB_MARGIN`] 秒手前。そこから先は離した後に通常どおり繋ぐ
+    pub fn scrub_limit(&self) -> f64 {
+        let Some(a) = &self.cur else {
+            return 0.0;
+        };
+        let hold = a.meta.bars[self.hold_bar] as f64;
+        let at = self.plan.map_or(hold, |p| p.at.min(hold));
+        (at - SCRUB_MARGIN * SR).max(0.0)
+    }
+
+    /// つかんでいる間の 1 サンプル。読み出しはスクラッチの繋ぎと同じ補間付きの可変速 ([`Song::read`])
+    fn scrub_tick(&mut self, a: &Song) -> (f32, f32) {
+        let lim = self.scrub_limit();
+        let s = self.scrub.as_mut().unwrap();
+        let (want, k) = if s.held {
+            s.aim += (s.target - s.aim) * per_sample(SCRUB_AIM);
+            let v = (s.aim - self.pos) / (SCRUB_FOLLOW * SR);
+            (v.clamp(-SCRUB_MAX_SPEED, SCRUB_MAX_SPEED), SCRUB_INERTIA)
+        } else {
+            (1.0, SCRUB_RELEASE)
+        };
+        s.vel += (want - s.vel) * per_sample(k);
+        if s.held {
+            // 繋ぎの開始の手前で止める (繋ぎの予定が変わって上限が手前に来たときも先へは進めない)
+            s.vel = s.vel.min((lim - self.pos).max(0.0));
+        }
+        let gate = (s.vel.abs() / SCRUB_GATE).min(1.0) as f32;
+        s.gain += (gate - s.gain) * 0.01; // 約 2 ms
+        let (l, r) = a.read(self.pos);
+        let g = s.gain;
+        self.pos += s.vel;
+        if self.pos < 0.0 {
+            (self.pos, s.vel) = (0.0, 0.0);
+        }
+        if !s.held && (s.vel - 1.0).abs() < 1e-4 && s.gain > 0.999 {
+            self.scrub = None;
+        }
+        (l * g, r * g)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 検証
 // ---------------------------------------------------------------------------
 
@@ -1571,10 +1706,12 @@ pub fn verify_alignment(
         kind,
         loop_bars,
         0.0,
+        &|_| {},
     )
 }
 
-/// [`verify_alignment`] の本体。`kicks` は B のキックの拍位置、`nudge` はデッキ B の読み出しをわざとずらすフレーム数
+/// [`verify_alignment`] の本体。`kicks` は B のキックの拍位置、`nudge` はデッキ B の読み出しをわざとずらすフレーム数、
+/// `prep` は 2 曲を積んだ後、トランジションまでの間に Dj に対して行う操作 (つかんで動かすなど)
 fn measure_alignment(
     sa: Arc<Song>,
     sb: Arc<Song>,
@@ -1582,6 +1719,7 @@ fn measure_alignment(
     kind: TransitionKind,
     loop_bars: Option<usize>,
     nudge: f64,
+    prep: &dyn Fn(&mut Dj),
 ) -> Result<Alignment, String> {
     let mut dj = Dj::new(1);
     dj.nudge = nudge;
@@ -1590,6 +1728,7 @@ fn measure_alignment(
     dj.push(sa.clone());
     dj.seek(sa.meta.bars[sa.mix_out_bar().saturating_sub(10)] as f64);
     dj.push(sb.clone());
+    prep(&mut dj);
     // (フレーム, 拍)。16 分のグリッドに乗るものだけ
     let kicks: Vec<(f64, f64)> = kicks
         .iter()
@@ -1834,8 +1973,16 @@ mod tests {
         let kicks = crate::compose::kick_beats(&b);
         for (kind, lb) in variants() {
             for ms in [-10.0, 10.0] {
-                let r = measure_alignment(song(&a), song(&b), &kicks, kind, lb, ms / 1000.0 * SR)
-                    .unwrap();
+                let r = measure_alignment(
+                    song(&a),
+                    song(&b),
+                    &kicks,
+                    kind,
+                    lb,
+                    ms / 1000.0 * SR,
+                    &|_| {},
+                )
+                .unwrap();
                 assert!((r.max_offset_ms - 10.0).abs() < 0.5, "{ms} ms: {r:?}");
             }
         }
@@ -2386,5 +2533,174 @@ mod tests {
         // 2 小節目の頭 (138 bpm で約 1.74 秒) で切り替わる
         let rec = dj.last_transition().unwrap();
         assert_eq!(rec.start, a.meta.bars[1]);
+    }
+
+    /// つかむ: a の 5 小節目から再生し、0.5 秒後につかんで dj を返す (次の曲 b とロングミックスの予定あり)
+    fn grabbed() -> (Dj, Vec<f32>) {
+        let (a, b) = songs();
+        let mut dj = Dj::new(5);
+        dj.set_transition(Some(TransitionKind::LongMix));
+        dj.push(a.clone());
+        dj.seek(a.meta.bars[4] as f64);
+        dj.push(b.clone());
+        let mut pcm = vec![0f32; 2 * 24_000];
+        dj.process(&mut pcm);
+        assert!(dj.grab(0.0));
+        (dj, pcm)
+    }
+
+    /// 1600 フレーム (30 Hz) ごとに `step` フレームずつ `n` 回動かし、出した PCM を足す
+    fn drag(dj: &mut Dj, pcm: &mut Vec<f32>, step: f64, n: usize) {
+        let mut buf = vec![0f32; 2 * 1600];
+        for _ in 0..n {
+            dj.scrub_by(step);
+            dj.process(&mut buf);
+            pcm.extend_from_slice(&buf);
+        }
+    }
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
+    }
+
+    /// つかむ → 戻す (逆再生) → 進める → 止める (無音) → 離す (その位置から 1 倍速)。継ぎ目にクリックが出ない
+    #[test]
+    fn scrub_follows_pointer() {
+        let (a, _) = songs();
+        let (mut dj, mut pcm) = grabbed();
+        let p0 = dj.pos;
+        // 1 秒かけて 3 秒戻す: 位置は下がり続け (逆再生)、音は鳴っている
+        let n0 = pcm.len();
+        drag(&mut dj, &mut pcm, -0.1 * SR, 30);
+        let back = dj.pos;
+        assert!(back < p0 - 2.5 * SR, "{} {}", back, p0);
+        let mid = &pcm[n0 + 2 * 8000..];
+        assert!(rms(mid) > 0.02, "逆再生が鳴っていない {}", rms(mid));
+        let mut last = f64::INFINITY;
+        let mut buf = vec![0f32; 2 * 400];
+        dj.scrub_by(-0.1 * SR);
+        for _ in 0..4 {
+            let p = dj.pos;
+            assert!(p < last, "逆向きに進んでいない");
+            last = p;
+            dj.process(&mut buf);
+            pcm.extend_from_slice(&buf);
+        }
+        // 1 秒かけて 5 秒進める (上限 4 倍速なので遅れて追いつく)
+        drag(&mut dj, &mut pcm, 5.0 / 30.0 * SR, 30);
+        // 1 秒止める: 目標に追いついて無音になる
+        drag(&mut dj, &mut pcm, 0.0, 30);
+        let target = p0 - 3.1 * SR + 5.0 * SR;
+        assert!((dj.pos - target).abs() < 1.0, "{} {target}", dj.pos);
+        let still = &pcm[pcm.len() - 2 * 9600..];
+        assert!(rms(still) < 1e-4, "止めているのに鳴っている {}", rms(still));
+        // 長くつかんだままでも無音で止まったまま
+        drag(&mut dj, &mut pcm, 0.0, 300);
+        assert!((dj.pos - target).abs() < 1.0);
+        assert!(rms(&pcm[pcm.len() - 2 * 48_000..]) < 1e-5);
+        // 離すと 1 倍速に戻り、つかみが外れる
+        dj.release();
+        drag(&mut dj, &mut pcm, 0.0, 15);
+        assert!(!dj.scrubbing());
+        let p = dj.pos;
+        drag(&mut dj, &mut pcm, 0.0, 1);
+        assert_eq!(dj.pos - p, 1600.0);
+        // 離してからの遅れは 1 倍速への立ち上がりの分 (約 SCRUB_RELEASE 秒) だけ
+        let lag = target + 16.0 * 1600.0 - dj.pos;
+        assert!((0.0..0.1 * SR).contains(&lag), "{lag}");
+        let s = pcm_stats(&pcm);
+        let src = pcm_stats(&a.pcm).click;
+        assert_eq!(s.non_finite, 0);
+        assert!(s.peak <= CEILING);
+        assert!(s.click <= src, "クリック {} (元の曲 {src})", s.click);
+    }
+
+    /// 動かせるのは曲頭〜繋ぎの開始の少し手前まで。離すと予定どおり 8 小節境界から繋ぐ
+    #[test]
+    fn scrub_range_and_transition() {
+        let (a, _) = songs();
+        let (mut dj, mut pcm) = grabbed();
+        drag(&mut dj, &mut pcm, -1e9, 60);
+        assert!(dj.pos < 1.0, "{}", dj.pos);
+        let plan = dj.plan.unwrap();
+        assert_eq!(plan.kind, TransitionKind::LongMix);
+        assert_eq!(plan.bar % 8, 0);
+        drag(&mut dj, &mut pcm, 1e9, 30 * 60);
+        let lim = dj.scrub_limit();
+        assert_eq!(lim, plan.at - SCRUB_MARGIN * SR);
+        assert!(dj.pos <= lim && dj.pos > lim - 1.0, "{} {lim}", dj.pos);
+        assert!(dj.tr.is_none());
+        // つかんでいる間は時間が進まないので、次の曲の締切もそのまま
+        assert!((dj.secs_until_needed() - f64::INFINITY).abs() < 1.0 || dj.next.is_some());
+        dj.release();
+        let mut buf = vec![0f32; 2];
+        while dj.tr.is_none() {
+            dj.process(&mut buf);
+            pcm.extend_from_slice(&buf);
+        }
+        // 予定の小節頭ちょうどから始まる
+        let t = dj.tr.as_ref().unwrap();
+        assert_eq!(t.a0, a.bar_beat(plan.bar));
+        assert!(t.x * 60.0 * SR / t.t0 < 2.0, "{}", t.x);
+        let mut buf = vec![0f32; 2 * 4800];
+        while dj.completed() == 0 {
+            dj.process(&mut buf);
+            pcm.extend_from_slice(&buf);
+        }
+        let s = pcm_stats(&pcm);
+        assert!(s.click <= pcm_stats(&a.pcm).click, "{}", s.click);
+    }
+
+    /// トランジション中・スキップの予定があるときはつかめない。つかんでいる間はスキップを受けない
+    #[test]
+    fn scrub_refused_while_busy() {
+        let (mut dj, _) = grabbed();
+        dj.skip();
+        assert!(!dj.skip);
+        dj.release();
+        let mut buf = vec![0f32; 2 * 48_000];
+        dj.process(&mut buf);
+        assert!(!dj.scrubbing());
+        dj.skip();
+        assert!(!dj.grab(0.0) && !dj.scrubbing());
+        while dj.tr.is_none() {
+            dj.process(&mut buf);
+        }
+        assert!(!dj.grab(0.0) && !dj.scrubbing());
+        dj.scrub_by(-1e6);
+        dj.release();
+        assert!(dj.tr.is_some());
+    }
+
+    /// つかんで前後に動かしてから離しても、繋ぎの拍は揃う
+    #[test]
+    fn beats_line_up_after_scrub() {
+        let (a, b) = (
+            Score::from_yaml(NEON).unwrap(),
+            Score::from_yaml(SUNSET).unwrap(),
+        );
+        let song = |s: &Score| {
+            let meta = crate::render::Renderer::new(s).unwrap().meta().clone();
+            Arc::new(Song::new(s.title.clone(), s.genre, meta, vec![]))
+        };
+        let kicks = crate::compose::kick_beats(&b);
+        let prep = |dj: &mut Dj| {
+            let mut pcm = vec![];
+            assert!(dj.grab(0.0));
+            drag(dj, &mut pcm, -0.13 * SR, 31);
+            drag(dj, &mut pcm, 0.21 * SR, 47);
+            drag(dj, &mut pcm, 0.0, 10);
+            dj.release();
+            drag(dj, &mut pcm, 0.0, 30);
+            assert!(!dj.scrubbing() && dj.tr.is_none());
+            assert!(dj.pos.fract() != 0.0, "位置が小数になる場合を試す");
+        };
+        for (kind, lb) in variants() {
+            let r = measure_alignment(song(&a), song(&b), &kicks, kind, lb, 0.0, &prep).unwrap();
+            assert!(r.max_offset_ms < 1.5, "{r:?}");
+            if kind.overlaps() {
+                assert!(r.checked >= 16, "{r:?}");
+            }
+        }
     }
 }

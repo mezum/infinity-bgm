@@ -35,6 +35,11 @@ const READY_SAFETY: f64 = 1.5;
 const RING_SECS: f64 = 0.3;
 /// ミキサーが 1 回に作るフレーム数 (48 kHz)
 const CHUNK: usize = 1024;
+/// 波形をつかんでいる間に先行して書く長さの上限 (秒)。手の動きが聞こえるまでの遅れを縮める
+/// (通常は RING_SECS まで先行する)
+const SCRUB_LEAD: f64 = 0.05;
+/// つかんだ瞬間に、先行して書いてあった音を捨てる前のフェードアウトの長さ (秒)
+const FLUSH_FADE: f32 = 0.003;
 /// 状態の更新間隔
 const STATUS_EVERY: Duration = Duration::from_millis(50);
 /// デバイスへの問い合わせ (出力に対応しているか・名前・既定のデバイス) を待つ上限。
@@ -72,6 +77,13 @@ pub enum Command {
     SetVisualizer(bool),
     /// 供給関数に渡す設定
     SetSupply(SupplyOptions),
+    /// 再生中の曲の波形をつかむ (通常再生を止め、以後は [`Command::ScrubBy`] の位置へ可変速で追従する)。
+    /// トランジション中・スキップの予定があるときは無視する
+    Grab,
+    /// つかんだ位置を動かす (曲のフレーム、負 = 巻き戻し)。曲頭〜次の繋ぎの少し手前に収める
+    ScrubBy(f64),
+    /// 離す (その位置から通常再生に戻る)
+    Release,
     Quit,
 }
 
@@ -153,6 +165,8 @@ pub struct Status {
     pub saved: Option<PathBuf>,
     /// 最後のエラー (供給・レンダリング・デバイス)
     pub error: Option<String>,
+    /// 波形をつかんで動かせる位置の上限 (再生中の曲のフレーム、[`Dj::scrub_limit`])
+    pub scrub_limit: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -348,6 +362,8 @@ struct Shared {
     underruns: AtomicU64,
     xruns: AtomicU64,
     stream_error: AtomicBool,
+    /// 先行して書いてある音を捨てる (波形をつかんだ瞬間。コールバックがフェードアウトしてから捨てる)
+    flush: AtomicBool,
     /// 次の曲が必要になるまでの秒数 (f64 のビット)。ワーカーが全速にするか決める
     need_in: AtomicU64,
     quit: AtomicBool,
@@ -678,9 +694,36 @@ fn build_output(
     let k = 1.0 - (-1.0 / (0.01 * rate as f32)).exp();
     let mut gain = 0f32;
     let mut started = false;
+    let fade = ((FLUSH_FADE * rate as f32) as usize).max(1);
     let data_cb = move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
         // リアルタイムスレッド: 確保・ロック・I/O をしない
         let frames = data.len() / ch;
+        if sh2.flush.swap(false, Relaxed) {
+            // 波形をつかんだ: 先行して書いてある音を短くフェードアウトして捨てる。
+            // 続き (エンジンが聞こえていた位置から書き直す) は音量 0 から通常のフェードで戻す
+            data.fill(0.0);
+            let n = cons.slots() / 2;
+            let m = n.min(frames).min(fade);
+            if let Ok(chunk) = cons.read_chunk(n * 2) {
+                let (a, b) = chunk.as_slices();
+                let mut it = a.iter().chain(b);
+                for (i, f) in data.chunks_mut(ch).take(m).enumerate() {
+                    let w = gain * (1.0 - i as f32 / m as f32);
+                    let (l, r) = (*it.next().unwrap() * w, *it.next().unwrap() * w);
+                    if ch == 1 {
+                        f[0] = (l + r) * 0.5;
+                    } else {
+                        f[0] = l;
+                        f[1] = r;
+                    }
+                    let _ = viz_prod.push(l);
+                    let _ = viz_prod.push(r);
+                }
+                chunk.commit_all();
+            }
+            gain = 0.0;
+            return;
+        }
         let paused = sh2.paused.load(Relaxed);
         let target = if paused {
             0.0
@@ -875,6 +918,7 @@ fn run(
         underruns: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
         stream_error: AtomicBool::new(false),
+        flush: AtomicBool::new(false),
         need_in: AtomicU64::new(0),
         quit: AtomicBool::new(false),
         render_ns: AtomicU64::new(0),
@@ -959,6 +1003,18 @@ fn run(
                     hist.clear();
                 }
                 Command::SetSupply(o) => *opts.lock().unwrap() = o,
+                Command::Grab => {
+                    // 先行して書いた分 (まだ聞こえていない) を捨て、聞こえている位置からつかむ
+                    let ahead = out.as_ref().filter(|o| o.sink.is_none()).map_or(0.0, |o| {
+                        let filled = o.prod.buffer().capacity() - o.prod.slots();
+                        filled as f64 / 2.0 * SAMPLE_RATE as f64 / o.rate as f64
+                    });
+                    if dj.grab(ahead) && ahead > 0.0 {
+                        sh.flush.store(true, Relaxed);
+                    }
+                }
+                Command::ScrubBy(f) => dj.scrub_by(f),
+                Command::Release => dj.release(),
                 Command::Quit => {
                     sh.quit.store(true, Relaxed);
                     drop(job_tx);
@@ -1048,7 +1104,13 @@ fn run(
             // コマンドやワーカーの結果も見たいので 1 回に回す量を区切る
             let wait = |dj: &Dj| null && requested && dj.secs_until_needed() < 1.0;
             let mut budget = if null { 64 } else { usize::MAX };
-            while o.prod.slots() >= need && budget > 0 && !wait(&dj) {
+            // つかんでいる間は先行を短くして、手の動きが早く聞こえるようにする
+            let lead = |o: &Output, dj: &Dj| {
+                !dj.scrubbing()
+                    || o.prod.buffer().capacity() - o.prod.slots()
+                        < (SCRUB_LEAD * o.rate as f64) as usize * 2
+            };
+            while o.prod.slots() >= need && budget > 0 && !wait(&dj) && lead(o, &dj) {
                 budget -= 1;
                 if viz_on {
                     hist.push_back((dj.frames_out(), dj.view()));
@@ -1121,6 +1183,7 @@ fn run(
             st.transition = dj.transition_info();
             st.skip_waiting = dj.skip_waiting();
             st.forced_transition = dj.forced_transition();
+            st.scrub_limit = dj.scrub_limit();
             st.transitions = dj.completed();
             st.last_transition = dj.last_transition();
             st.peak = peak;
@@ -1199,6 +1262,54 @@ mod tests {
         let count = |t: &str| saved.iter().filter(|f| f.ends_with(t)).count();
         assert_eq!(count("_Neon_Highway.yaml"), 1, "{saved:?}");
         assert!(count("_Sunset_Drive.yaml") >= 2, "{saved:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 波形をつかむ → 動かす → 離す: つかんでいる間は時間が進まず、動かした分だけ位置が変わり、離すと進み出す
+    #[test]
+    fn grab_and_scrub_headless() {
+        let dir = std::env::temp_dir().join(format!("infinity-bgm-scrub-{}", std::process::id()));
+        let sunset = Score::from_yaml(include_str!("../tests/fixtures/sunset_drive.yaml")).unwrap();
+        let cfg = Config {
+            device: Some(NULL_DEVICE.into()),
+            save_dir: Some(dir.clone()),
+            ..Config::default()
+        };
+        let e = Engine::start(cfg, Box::new(move |_| Ok(sunset.clone()))).unwrap();
+        let pos = || {
+            let t0 = Instant::now();
+            loop {
+                if let Some(c) = e.status().current {
+                    return c.position;
+                }
+                assert!(t0.elapsed() < Duration::from_secs(60));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        // 曲の 10 秒あたりまで進める (音を出さない出力は実時間より速い)
+        while pos() < 10.0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        e.send(Command::Grab);
+        std::thread::sleep(Duration::from_millis(200));
+        let p0 = pos();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            (pos() - p0).abs() < 0.01,
+            "つかんでいる間に進んだ {p0} {}",
+            pos()
+        );
+        assert!(e.status().scrub_limit > p0 * SAMPLE_RATE as f64);
+        for _ in 0..10 {
+            e.send(Command::ScrubBy(-0.5 * SAMPLE_RATE as f64));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        let p1 = pos();
+        assert!((p1 - (p0 - 5.0)).abs() < 0.01, "{p0} {p1}");
+        e.send(Command::Release);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(pos() > p1 + 0.5, "離しても進まない {p1} {}", pos());
+        e.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
