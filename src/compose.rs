@@ -2141,13 +2141,17 @@ const HARM_FLOOR: i32 = 55;
 const HARM_VEL: [u8; 2] = [60, 52];
 /// ハモリの音を入れる Mel のトラック (1 声目, 3 和音の 2 声目)。どちらもリードのトラックに置く
 const HARM_TRACKS: [&str; 2] = ["harm", "harmb"];
+/// ハモリの頭の音から、ルートを伸ばしたまま上の旋律だけ動く型にする確率 (残りは平行に動く)
+const HARM_PEDAL: f64 = 0.5;
 
 /// 盛り上がる箇所だけ、主旋律の数音に下のハモリを重ねて和音にする (docs/melody.md 6.5)。
 /// 対象はドロップ (サビ) と、チップチューンの 2 周目の主題 A (Pulse2 がハモらずエコーの区間) だけ。
 /// 8 小節フレーズごとに、山 (フレーズの最高音)・長く伸ばす音・頭や終わりの決めの音から点数の高い順に選ぶ。
 /// 数は曲の後ろほど多い (最初のドロップはセクションに 1 音、途中のドロップはフレーズに 1 音、最後のドロップは
 /// フレーズに 2 音で、山と長い音は 3 和音)。重ねる音は、そのときの三和音の構成音 (根音・3 度・5 度) で、主旋律より下
-/// (主旋律がトップノート)、主旋律がコードトーンの音だけに付ける。乱数は使わない (他の選択を変えない)
+/// (主旋律がトップノート)、主旋律がコードトーンの音だけに付ける。和音にし始めた音の後続の 1〜2 拍の音も和音のまま続け
+/// (平行に動くか、合う音が無ければ伸ばす)、確率でルートを伸ばしたまま上の旋律だけ動かす (docs/melody.md 6.10)。
+/// 乱数は専用の系列 (他の選択を変えない)
 fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     let Some(Instrument::Synth(sp)) = b.tracks.iter().find(|t| t.name == "lead").map(|t| &t.inst)
     else {
@@ -2181,6 +2185,12 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     let Some(lead) = mel.tracks.get("lead") else {
         return;
     };
+    // 主旋律との音程: 平行に動く音は 3・4・7・8・9・12 半音、伸ばしたまま主旋律だけ動く音 (斜行) は 3 半音以上で
+    // 短 2 度・増 4 度・長 7 度 (とそのオクターブ違い) 以外
+    let parallel = |iv: i32| [3, 4, 7, 8, 9, 12].contains(&iv);
+    let hold = |iv: i32| iv >= 3 && ![1, 6, 11].contains(&iv.rem_euclid(12));
+    // 乱数は専用の系列 (他の選択を変えない)
+    let mut rng = Rng::new(p.seed, "harmony-hold");
     let mut out: [Vec<Note>; 2] = [vec![], vec![]];
     for (si, s) in targets.iter().enumerate() {
         // 1: 最初のドロップ (セクションに 1 音)、2: 途中 (フレーズに 1 音)、3: 最後 (フレーズに 2 音 + 3 和音)
@@ -2208,6 +2218,35 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 continue;
             };
             let peak = ns.iter().find(|n| pitch(n) == top).map(|n| n.start);
+            // 分数コードのベース音 (転回形の 3 度・5 度・7 度) は重ねない (第 1 転回の 3 度の重複を避ける。docs/harmony.md 12.6)
+            let slash_pc = |t: i32| {
+                let toks: Vec<&str> = p.chords[(t / BAR) as usize].split_whitespace().collect();
+                let k = (t % BAR) as usize * toks.len() / BAR as usize;
+                Chord::parse(toks[k])
+                    .ok()
+                    .and_then(|c| c.bass)
+                    .map(|(d, a)| (p.scale.semis(d - 1) + a).rem_euclid(12))
+            };
+            // 主旋律の音 m の下に段 st の音を重ねられるか: そのときの三和音の構成音 (根音・3 度・5 度)、主旋律との
+            // 音程 (半音) が iv_ok、MIDI 55 以上、主旋律・構成音と半音でぶつからない、分数コードのベース音でない。
+            // ピッチクラスは主音基準 (コードの構成音 c.mask と同じ)
+            let fits = |m: &Note, st: i32, iv_ok: &dyn Fn(i32) -> bool| {
+                let c = h.chord(m.start);
+                let hp = pitch(&Note {
+                    step: st,
+                    acc: h.alt(m.start, st),
+                    ..*m
+                });
+                let hpc = h.pc(m.start, st);
+                let near = |pc: i32| [1, 11].contains(&(hpc - pc).rem_euclid(12));
+                h.is_ct(m.start, st)
+                    && h.tone_index(m.start, st).is_some_and(|k| k <= 2)
+                    && iv_ok(pitch(m) - hp)
+                    && hp >= HARM_FLOOR
+                    && !near(h.pc(m.start, m.step))
+                    && slash_pc(m.start) != Some(hpc)
+                    && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(pc))
+            };
             let mut cands: Vec<(i32, Note, Vec<i32>)> = vec![];
             for (i, &&n) in ns.iter().enumerate() {
                 let is_peak = Some(n.start) == peak;
@@ -2232,50 +2271,18 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 if len < 3 {
                     continue;
                 }
-                let lp = pitch(&n);
-                // ピッチクラスは主音基準 (コードの構成音 c.mask と同じ)
-                let lead_pc = h.pc(n.start, n.step);
-                // 分数コードのベース音 (転回形の 3 度・5 度・7 度) は重ねない (第 1 転回の 3 度の重複を避ける。docs/harmony.md 12.6)
-                let slash_pc = {
-                    let toks: Vec<&str> = p.chords[(n.start / BAR) as usize]
-                        .split_whitespace()
-                        .collect();
-                    let k = (n.start % BAR) as usize * toks.len() / BAR as usize;
-                    Chord::parse(toks[k])
-                        .ok()
-                        .and_then(|c| c.bass)
-                        .map(|(d, a)| (p.scale.semis(d - 1) + a).rem_euclid(12))
-                };
-                let ok = |d: i32, triad: bool| {
-                    let st = n.step + d;
-                    let hn = Note {
-                        step: st,
-                        acc: h.alt(n.start, st),
-                        ..n
-                    };
-                    let hp = pitch(&hn);
-                    let iv = lp - hp;
-                    let hpc = h.pc(n.start, st);
-                    let near = |pc: i32| [1, 11].contains(&(hpc - pc).rem_euclid(12));
-                    h.is_ct(n.start, st)
-                        && h.tone_index(n.start, st).is_some_and(|k| k <= 2)
-                        && ([3, 4, 7, 8, 9, 12].contains(&iv) || (triad && iv == 5))
-                        && hp >= HARM_FLOOR
-                        && !near(lead_pc)
-                        && slash_pc != Some(hpc)
-                        && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(pc))
-                };
-                let Some(&d1) = prefs.iter().find(|&&d| ok(d, false)) else {
+                let Some(&d1) = prefs.iter().find(|&&d| fits(&n, n.step + d, &parallel)) else {
                     continue;
                 };
                 let mut ds = vec![d1];
                 let long = is_peak || n.len >= 8;
                 if level == 3 && triad_ok && long {
                     let pc_of = |d: i32| h.pc(n.start, n.step + d);
-                    if let Some(&d2) = prefs
-                        .iter()
-                        .find(|&&d| d != d1 && pc_of(d) != pc_of(d1) && ok(d, true))
-                    {
+                    if let Some(&d2) = prefs.iter().find(|&&d| {
+                        d != d1
+                            && pc_of(d) != pc_of(d1)
+                            && fits(&n, n.step + d, &|iv| parallel(iv) || iv == 5)
+                    }) {
                         ds.push(d2);
                     }
                 }
@@ -2287,18 +2294,109 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 cands.push((score, Note { len, ..n }, ds));
             }
             cands.sort_by_key(|c| (-c.0, c.1.start));
-            let mut picked: Vec<i32> = vec![];
+            let mut heads: Vec<(Note, Vec<i32>)> = vec![];
             for (_, n, ds) in cands {
-                if picked.len() >= quota || picked.iter().any(|&t| (t - n.start).abs() < 8) {
+                if heads.len() >= quota || heads.iter().any(|x| (x.0.start - n.start).abs() < 8) {
                     continue;
                 }
-                picked.push(n.start);
-                for (k, d) in ds.into_iter().enumerate() {
+                heads.push((n, ds));
+            }
+            heads.sort_by_key(|x| x.0.start);
+            for (hi, (n, ds)) in heads.iter().enumerate() {
+                // 後続の 1〜2 拍の音も和音のまま (16 分を超える休符で切る)。
+                // 確率でルートを伸ばしたまま上だけ動く型 (docs/melody.md 6.10)
+                let span = if rng.chance(0.5) { 4 } else { 8 };
+                let pedal_try = rng.chance(HARM_PEDAL);
+                // t のコードが続く終わり (コードの変わり目か、4 小節ブロックの最後の 8 分 = ベースのアプローチノート)
+                let chord_end = |t: i32| {
+                    let id = h.chord_id(t);
+                    (t..e)
+                        .find(|&x| h.chord_id(x) != id || x.rem_euclid(4 * BAR) >= 4 * BAR - 2)
+                        .unwrap_or(e)
+                };
+                let ce = chord_end(n.start);
+                let head_end = ns
+                    .iter()
+                    .find(|m| m.start == n.start)
+                    .map_or(n.start + n.len, |m| m.end());
+                // 次に和音にする音の 8 分前で切る (2 つの箇所が続いて 1 つに聞こえないように)
+                let lim = heads.get(hi + 1).map_or(e, |x| x.0.start - 2);
+                let we = (head_end + span).min(lim);
+                let mut follow: Vec<Note> = vec![];
+                let mut t = head_end;
+                // 頭の音をコードの変わり目・ブロックの終わりで切ったときは続けない
+                let cut_head = n.start + n.len < head_end;
+                for &&m in ns
+                    .iter()
+                    .filter(|m| !cut_head && m.start >= head_end && m.start < we)
+                {
+                    let len = m.end().min(chord_end(m.start)).min(lim) - m.start;
+                    if m.start - t > 1 || len < 2 {
+                        break;
+                    }
+                    t = m.end();
+                    follow.push(Note { len, ..m });
+                    // 途中で切った音の後は続けない (箇所が途切れて 2 つに聞こえる)
+                    if len < m.len {
+                        break;
+                    }
+                }
+                // ルートを伸ばす型は同じコードの間だけ
+                let root = (1..=9)
+                    .map(|k| n.step - k)
+                    .find(|&st| h.tone_index(n.start, st) == Some(0) && fits(n, st, &hold));
+                let under: Vec<&Note> = follow
+                    .iter()
+                    .take_while(|m| m.start < ce && root.is_some_and(|r| fits(m, r, &hold)))
+                    .collect();
+                let mut v: Vec<Note> = vec![];
+                match root {
+                    Some(r) if pedal_try && !under.is_empty() => {
+                        let end = under.last().map_or(n.start + n.len, |m| m.start + m.len);
+                        v.push(Note {
+                            step: r,
+                            acc: h.alt(n.start, r),
+                            len: end.min(ce) - n.start,
+                            ..*n
+                        });
+                    }
+                    _ => {
+                        let mut d = ds[0];
+                        v.push(Note {
+                            step: n.step + d,
+                            acc: h.alt(n.start, n.step + d),
+                            ..*n
+                        });
+                        for m in &follow {
+                            let last = *v.last().unwrap();
+                            if let Some(&nd) = std::iter::once(&d)
+                                .chain(prefs)
+                                .find(|&&x| fits(m, m.step + x, &parallel))
+                            {
+                                d = nd;
+                                v.push(Note {
+                                    step: m.step + d,
+                                    acc: h.alt(m.start, m.step + d),
+                                    ..*m
+                                });
+                            } else if m.start == last.start + last.len
+                                && h.chord_id(m.start) == h.chord_id(last.start)
+                                && fits(m, last.step, &hold)
+                            {
+                                v.last_mut().unwrap().len += m.len;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+                out[0].extend(v);
+                if let Some(&d) = ds.get(1) {
                     let st = n.step + d;
-                    out[k].push(Note {
+                    out[1].push(Note {
                         step: st,
                         acc: h.alt(n.start, st),
-                        ..n
+                        ..*n
                     });
                 }
             }

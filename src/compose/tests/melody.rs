@@ -476,13 +476,34 @@ pub(super) fn harm_notes(
                 .iter()
                 .find(|x| (x.at..x.at + x.bars).contains(&bar))
                 .unwrap();
+            // ハモリの頭で鳴っている主旋律の音 (伸ばしたハモリの上で動く音は [`harm_groups`] の検査で見る)
             let top = lead
                 .iter()
-                .find(|l| l.beat <= e.beat + 1e-6 && l.beat + l.dur >= e.beat + e.dur - 1e-6)
+                .find(|l| l.beat <= e.beat + 1e-6 && l.beat + l.dur > e.beat + 1e-6)
                 .copied();
             (sec, e, top)
         })
         .collect()
+}
+
+/// ハモリの箇所: 時間の重なるか 16 分以内の隙間で続くハモリの音をまとめた (頭の拍, 終わりの拍, 音数) の列 (docs/melody.md 6.10。
+/// 1 箇所は頭の音と、和音のまま続く後続の 1〜2 拍の音)
+pub(super) fn harm_groups(
+    hs: &[(&crate::score::Section, stats::Ev, Option<stats::Ev>)],
+) -> Vec<(f64, f64, usize)> {
+    let mut ev: Vec<stats::Ev> = hs.iter().map(|h| h.1).collect();
+    ev.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    let mut out: Vec<(f64, f64, usize)> = vec![];
+    for e in ev {
+        match out.last_mut() {
+            Some(g) if e.beat <= g.1 + 0.25 + 1e-6 => {
+                g.1 = g.1.max(e.beat + e.dur);
+                g.2 += 1;
+            }
+            _ => out.push((e.beat, e.beat + e.dur, 1)),
+        }
+    }
+    out
 }
 
 /// 主旋律の和音 (ハモリ): 盛り上がるセクション (ドロップ・サビ・チップチューンの 2 周目) にだけ、1 セクション
@@ -500,10 +521,22 @@ fn lead_harmony() {
             let bass = stats::expand(&s, "bass");
             songs += 1;
             with += !hs.is_empty() as usize;
-            let mut onsets: BTreeSet<(u32, i64)> = BTreeSet::new();
+            let lead = stats::expand(&s, "lead");
             for (sec, e, top) in &hs {
                 let at = format!("{id} {} 拍 {}", e.beat, sec.name);
-                onsets.insert((sec.at, (e.beat * 4.0).round() as i64));
+                // 伸ばしたハモリの上で動く主旋律の音もすべて上にあり、半音でぶつからない
+                for l in lead
+                    .iter()
+                    .filter(|l| l.beat < e.beat + e.dur - 1e-6 && l.beat + l.dur > e.beat + 1e-6)
+                {
+                    let d = l.midi - e.midi;
+                    if d <= 0 || [1, 11].contains(&d.rem_euclid(12)) {
+                        bad.push(format!(
+                            "{at}: 上で動く主旋律 {} とハモリ {}",
+                            l.midi, e.midi
+                        ));
+                    }
+                }
                 if sec.kind != crate::score::SectionKind::Drop || sec.name.starts_with("synth riff")
                 {
                     bad.push(format!("{at}: 盛り上がるセクションの外"));
@@ -547,14 +580,20 @@ fn lead_harmony() {
                     ));
                 }
             }
+            // 箇所 = 頭の音と和音のまま続く音のまとまり (docs/melody.md 6.10。以前は発音ごとに数えていた)
+            let groups = harm_groups(&hs);
             for sec in &s.sections {
-                let n = onsets.iter().filter(|o| o.0 == sec.at).count();
+                let (a, e) = (
+                    (sec.at - 1) as f64 * 4.0,
+                    (sec.at + sec.bars - 1) as f64 * 4.0,
+                );
+                let n = groups.iter().filter(|g| g.0 >= a && g.0 < e).count();
                 if n > 2 * (sec.bars as usize / 8).max(1) {
                     bad.push(format!("{id} {}: ハモリ {n} 箇所", sec.name));
                 }
             }
-            if onsets.len() > 16 {
-                bad.push(format!("{id}: ハモリ {} 箇所", onsets.len()));
+            if groups.len() > 16 {
+                bad.push(format!("{id}: ハモリ {} 箇所", groups.len()));
             }
             // 合計の音量: 同時に重ねるのは 2 音まで、強さは主旋律 (100) の 6 割以下
             let mut per: std::collections::BTreeMap<i64, usize> = Default::default();
@@ -580,6 +619,64 @@ fn lead_harmony() {
         }
     }
     assert!(with * 10 >= songs * 8, "ハモリのある曲 {with} / {songs}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ハモリは頭の音だけでなく後続の 1〜2 拍も和音のまま続け、確率でルートを伸ばしたまま上だけ動く (docs/melody.md 6.10)。
+/// 6 ジャンル × 20 シードで、後続の音まで続く箇所が 4 割以上、伸ばしたハモリの上で主旋律が 2 音以上動く箇所が 5%〜7 割、
+/// 続けるのは頭の主旋律の音の後 2 拍まで
+#[test]
+fn harmony_holds() {
+    let (mut groups, mut extended, mut held, mut beats) = (0usize, 0usize, 0usize, 0.0);
+    let mut bad = vec![];
+    for g in GENRES {
+        let (mut gg, mut ge, mut gh) = (0, 0, 0);
+        for seed in 1..=20 {
+            let s = generate(g, seed, &Options::default());
+            let hs = harm_notes(&s);
+            let lead = stats::expand(&s, "lead");
+            let onsets = |a: f64, e: f64| {
+                lead.iter()
+                    .filter(|l| l.beat >= a - 1e-6 && l.beat < e - 1e-6)
+                    .count()
+            };
+            for gr in harm_groups(&hs) {
+                gg += 1;
+                beats += gr.1 - gr.0;
+                ge += (onsets(gr.0, gr.1) >= 2) as usize;
+                // 続けるのは頭の主旋律の音の後 2 拍まで
+                let he = lead
+                    .iter()
+                    .find(|l| l.beat <= gr.0 + 1e-6 && l.beat + l.dur > gr.0 + 1e-6)
+                    .map_or(gr.0, |l| l.beat + l.dur);
+                if hs.iter().any(|h| {
+                    h.1.beat >= gr.0 - 1e-6 && h.1.beat < gr.1 && h.1.beat >= he + 2.0 + 1e-6
+                }) {
+                    bad.push(format!(
+                        "{g:?} {seed} 拍 {}: 頭の音の 2 拍後より後に続く",
+                        gr.0
+                    ));
+                }
+            }
+            gh += hs
+                .iter()
+                .filter(|h| h.1.dur > 0.0 && onsets(h.1.beat, h.1.beat + h.1.dur) >= 2)
+                .count();
+        }
+        println!(
+            "{g:?}: 箇所 {gg}、後続まで続く {ge} ({:.2})、伸ばしたまま上が動く {gh} ({:.2})",
+            ge as f64 / gg.max(1) as f64,
+            gh as f64 / gg.max(1) as f64
+        );
+        (groups, extended, held) = (groups + gg, extended + ge, held + gh);
+    }
+    let (e, h) = (extended as f64 / groups as f64, held as f64 / groups as f64);
+    println!(
+        "全体: 箇所 {groups}、後続まで続く {e:.2}、伸ばしたまま {h:.2}、平均 {:.2} 拍",
+        beats / groups as f64
+    );
+    assert!(e >= 0.4, "{e}");
+    assert!((0.05..=0.7).contains(&h), "{h}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
