@@ -637,6 +637,8 @@ struct Plan {
     /// イントロとアウトロの型
     intro: ending::IntroKind,
     outro: ending::OutroKind,
+    /// セットアップのベースの入り方
+    setup_bass: ending::SetupBass,
 }
 
 /// 伴奏パターンの選択 (clip 名)
@@ -700,6 +702,10 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     // 借用和音・変化和音: 進行の素材に入れる (同じ素材のセクションは同じ和音になる)
     let mut hr = Rng::new(seed, "harmony");
     let (intro, outro) = ending::pick(&mut Rng::new(seed, "ending"), genre);
+    let setup_bass = ending::pick_setup_bass(
+        &mut Rng::new(seed, "setup-bass"),
+        opts.after.as_ref().is_some_and(|a| a.link == Link::Tail),
+    );
     // 基本はダイアトニック。彩りは要所だけ (docs/harmony.md 8 章: 以前はサビに 1〜2 個、A/B メロに 6 割、ビルドに 5 割)
     let n_hook = match genre {
         Genre::House | Genre::Eurobeat | Genre::Chiptune => hr.chance(0.6) as usize,
@@ -777,7 +783,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     for s in &secs {
         let n = s.bars;
         let mut v = match s.part {
-            // 和声楽器は鳴らない (形だけ主和音)
+            // コード楽器は鳴らない。ベースが主音を鳴らす (follow: root)
             Setup => vec!["1".into(); n as usize],
             Build => builds.lay(scale, s.idx, n),
             Bridge if genre == Genre::Chiptune => builds.lay(scale, s.idx, n),
@@ -813,9 +819,17 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         chords.extend(v);
     }
     // 前の曲と重ねる繋ぎなら、イントロ (セットアップの後) のコードを前の曲の最後の 8 小節と半音でぶつかりにくいものにする。
-    // 16 小節のロングミックスは B のセットアップ (和声無し) が A のアウトロの前の 8 小節、B のイントロの最初の 8 小節が
+    // 16 小節のロングミックスは B のセットアップ (主音のベースだけ) が A のアウトロの前の 8 小節、B のイントロの最初の 8 小節が
     // A の最後の 8 小節と重なる。8 小節の繋ぎ (フィルタスイープ・8 小節のロングミックス) はセットアップだけが重なる。
-    // 余韻が残る繋ぎ (エコー / リバーブアウト) の余韻 (2 小節) もセットアップの上なので、キーは合わせない
+    // セットアップのベースの主音が前の曲の最後の 16 小節のどこかと半音でぶつかり、5 度ならぶつからなければ 5 度にする。
+    // 余韻が残る繋ぎ (エコー / リバーブアウト) の余韻 (2 小節) はセットアップの前半 (ベース無し) の上なので、キーは合わせない
+    if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Overlap) {
+        let prev = a.bars.iter().fold(0, |m, x| m | x);
+        let note = |d: i32| 1u16 << (root + shift + d).rem_euclid(12);
+        if rubs(prev, note(0)) > 0 && rubs(prev, note(7)) == 0 {
+            chords[..secs[0].bars as usize].fill("5".into());
+        }
+    }
     if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Overlap)
         && let Some(i) = secs.get(1).filter(|s| s.part == Intro)
     {
@@ -932,6 +946,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         peaks: BTreeMap::new(),
         arc,
         intro,
+        setup_bass,
         outro,
         // 曲名は曲ができてから決める (generate)
         title: opts.title.clone().unwrap_or_default(),
@@ -2319,7 +2334,7 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
     let (a, n, e) = (s.at, s.bars, s.end());
     let half = n / 2;
     match s.part {
-        Setup => ending::chip_setup(b, s),
+        Setup => ending::chip_setup(b, p, s),
         Intro => {
             b.put("kick", "four", a, n);
             b.put("hat", "offbeat", a, n);

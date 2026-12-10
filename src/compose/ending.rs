@@ -107,7 +107,54 @@ pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
     (intro, outro)
 }
 
-/// ダンス系のセットアップ (曲頭の 8 小節、DJ のミックスイン用): 打楽器だけで、和声とメロディは鳴らさない。
+/// セットアップのベースの入り方
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SetupBass {
+    /// 1 小節目から
+    Head,
+    /// 後半 4 小節から (前の曲の余韻が残る繋ぎではこれだけ。余韻の 2 小節と重ならない)
+    Half,
+    /// 1 小節目から、音量を 3 割から 8 小節かけて上げる
+    Swell,
+}
+
+/// セットアップのベースの入り方を選ぶ。`tail` (前の曲の余韻が頭に重なる繋ぎ) なら後半からだけ
+pub(super) fn pick_setup_bass(rng: &mut Rng, tail: bool) -> SetupBass {
+    if tail {
+        return SetupBass::Half;
+    }
+    *rng.weighted(&[
+        (SetupBass::Head, 0.4),
+        (SetupBass::Half, 0.3),
+        (SetupBass::Swell, 0.3),
+    ])
+}
+
+/// セットアップの簡素なベース: 主音 (とオクターブ) だけのジャンルの定番を `track` に置く (コードはセットアップの間
+/// 主和音なので `follow: root` で主音になる)。ハウス・ユーロビートは 8 分裏、トランスはローリング、EDM は全音符の
+/// サブ、チップチューンは三角波の 8 分のオクターブ
+fn setup_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str) {
+    let clip = match p.genre {
+        Genre::House | Genre::Eurobeat => "bass_off",
+        Genre::Trance => "bass_roll",
+        Genre::Edm => "bass_sus",
+        Genre::Chiptune => "bass_oct",
+    };
+    let (a, n) = (s.at, s.bars);
+    match p.setup_bass {
+        SetupBass::Head => b.put(track, clip, a, n),
+        SetupBass::Half => b.put(track, clip, a + n / 2, n - n / 2),
+        SetupBass::Swell => {
+            b.put(track, clip, a, n);
+            if let Some(v) = b.tracks.iter().find(|t| t.name == track).map(|t| t.volume) {
+                b.ramp(track, "volume", a, n, v * 0.3, v, false);
+                b.hold(track, "volume", a + n, v);
+            }
+        }
+    }
+}
+
+/// ダンス系のセットアップ (曲頭の 8 小節、DJ のミックスイン用): 打楽器と主音だけの簡素なベース。和声とメロディは鳴らさない。
 /// キックとハットは 1 小節目から、後半でオープンハット (とバックビート) を足す。ドラムから始める型はパーカッションも
 pub(super) fn dance_setup(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str) {
     let (a, n) = (s.at, s.bars);
@@ -122,15 +169,17 @@ pub(super) fn dance_setup(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str) {
         }
         _ => {}
     }
+    setup_bass(b, p, s, "bass");
 }
 
-/// チップチューンのセットアップ: キック・裏のハット、後半にスネア (三角波のベースはイントロから)
-pub(super) fn chip_setup(b: &mut Builder, s: &Sec) {
+/// チップチューンのセットアップ: キック・裏のハット、後半にスネア、三角波の主音のベース
+pub(super) fn chip_setup(b: &mut Builder, p: &Plan, s: &Sec) {
     let (a, n) = (s.at, s.bars);
     let half = n / 2;
     b.put("kick", "four", a, n);
     b.put("hat", "offbeat", a, n);
     b.put("snare", "backbeat", a + half, n - half);
+    setup_bass(b, p, s, "tri");
 }
 
 /// ダンス系のイントロ (セットアップの後、曲としての導入。ドラムは最初から揃っている)
