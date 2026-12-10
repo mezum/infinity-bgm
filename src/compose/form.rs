@@ -72,7 +72,7 @@ pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
         // ハウスは主題をドロップと (倍の音価で) ブレイクにしか置かないので、ブレイクの無い曲はメロディのリズムが単調になる
         let ok = drops.clone().count() <= 4
             && drops.map(|x| x.1).sum::<u32>() * 2 <= f.iter().map(|x| x.1).sum::<u32>()
-            && (g != Genre::House || f.iter().any(|x| x.0 == Break));
+            && (!matches!(g, Genre::House | Genre::DeepHouse) || f.iter().any(|x| x.0 == Break));
         if ok && (120.0..=300.0).contains(&dur(&f)) {
             return (arc, f);
         }
@@ -94,6 +94,8 @@ fn head(r: &mut Rng, g: Genre, early: bool) -> Vec<Spec> {
         Genre::Edm => (0.3, 0.5, 0.2),
         // テクノは DJ 向けにイントロを長めに (16 小節が多い)
         Genre::Techno => (0.1, 0.4, 0.5),
+        // ディープハウスも DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
+        Genre::DeepHouse => (0.1, 0.5, 0.4),
         Genre::Eurobeat => (0.15, 0.6, 0.25),
         Genre::Chiptune => (0.3, 0.6, 0.1),
     };
@@ -113,7 +115,10 @@ fn len(rng: &mut Rng, p16: f64) -> u32 {
 /// house / trance / EDM
 fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
     use Arc::*;
-    let (house, trance) = (g == Genre::House, g == Genre::Trance);
+    let (house, trance) = (
+        matches!(g, Genre::House | Genre::DeepHouse),
+        g == Genre::Trance,
+    );
     let arc = *r.weighted(match g {
         Genre::House => &[
             (Two, 0.35),
@@ -131,6 +136,14 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
         ],
         // テクノ: サビ頭は無し (ドロップは「戻ってくる」もの)。長い溜めと山 2〜3 つ
         Genre::Techno => &[(Two, 0.35), (Three, 0.25), (Rising, 0.15), (Epic, 0.25)],
+        // ディープハウス: グルーヴを長く保つ。サビ頭・長い溜めは少なく、山 2 つが主
+        Genre::DeepHouse => &[
+            (Two, 0.45),
+            (Three, 0.2),
+            (Early, 0.1),
+            (Rising, 0.15),
+            (Epic, 0.1),
+        ],
         _ => &[
             (Two, 0.3),
             (Three, 0.2),
@@ -204,7 +217,7 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
         if last {
             f.push((Drop, 16, Var::Plain));
             let p_double = match g {
-                Genre::House => 0.15,
+                Genre::House | Genre::DeepHouse => 0.15,
                 Genre::Trance => 0.35,
                 _ => 0.3,
             } + if matches!(arc, Rising | Epic) {
@@ -277,7 +290,7 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
     }
     // 最後の山の前は時々落ちサビ (主題を鍵盤で) にする
     let p_quiet = match g {
-        Genre::House => 0.25,
+        Genre::House | Genre::DeepHouse => 0.25,
         Genre::Techno => 0.1,
         Genre::Trance => 0.15,
         _ => 0.2,
@@ -304,7 +317,7 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
         FakeBuild,
     }
     let v = *r.weighted(match g {
-        Genre::House => &[
+        Genre::House | Genre::DeepHouse => &[
             (V::Br8, 0.3),
             (V::Br16, 0.15),
             (V::Groove8, 0.15),
@@ -489,7 +502,7 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
     let p_gap = match g {
         Genre::Edm => 0.45,
         Genre::Trance => 0.3,
-        Genre::House => 0.25,
+        Genre::House | Genre::DeepHouse => 0.25,
         Genre::Eurobeat => 0.25,
         Genre::Chiptune => 0.12,
         Genre::Techno => 0.2,
@@ -622,7 +635,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
         GapFill::Pickup
     } else {
         let w: &[(GapFill, f64)] = match p.genre {
-            Genre::House => &[
+            Genre::House | Genre::DeepHouse => &[
                 (GapFill::Snare, 0.35),
                 (GapFill::Kick, 0.35),
                 (GapFill::Swell, 0.3),

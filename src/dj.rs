@@ -3199,7 +3199,11 @@ mod tests {
             assert!(w[0].0 == w[1].0 || !p.0.overlaps(), "{w:?} {p:?}");
         }
         let (share, _, _) = genre_stats(&songs);
-        assert!((0.35..=0.65).contains(&share[0]), "{share:?}");
+        let house = crate::compose::GENRES
+            .iter()
+            .position(|&g| g == Genre::House)
+            .unwrap();
+        assert!((0.35..=0.65).contains(&share[house]), "{share:?}");
         assert!(pairs.iter().filter(|p| p.0.overlaps()).count() >= 75);
         let (songs, pairs, _) = chain(30, &[Genre::Trance], None, 5, false);
         assert!(songs.iter().all(|s| s.0 == Genre::Trance));

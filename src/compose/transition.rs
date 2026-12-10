@@ -232,7 +232,7 @@ fn boundary(
             // ドロップの頭: 直前にリバースシンバル (長さはジャンル・シードで)、頭にインパクト・サブドロップ
             if lead_ok {
                 let p_rev = match g {
-                    House => 0.7,
+                    House | DeepHouse => 0.7,
                     Trance | Eurobeat => 0.85,
                     _ => 0.6,
                 };
@@ -248,7 +248,7 @@ fn boundary(
                 // ビルドの最後の 1 拍 (キックが止まる) をリバースキックで埋める
                 let p_kick = match g {
                     Edm => 0.55,
-                    House => 0.35,
+                    House | DeepHouse => 0.35,
                     Trance => 0.25,
                     _ => 0.0,
                 };
@@ -262,7 +262,7 @@ fn boundary(
             let (p_imp, p_sub) = match g {
                 Edm => (0.85, 0.8),
                 Trance => (0.6, 0.5),
-                House => (0.25, 0.0),
+                House | DeepHouse => (0.25, 0.0),
                 _ => (0.4, 0.0),
             };
             if rng.chance(p_imp) {
@@ -278,7 +278,7 @@ fn boundary(
         2 => {
             if part == Part::Break {
                 // ドロップの終わり (ブレイクの入り): ダウンリフター (トランス・EDM は既存の fall がある)
-                if matches!(g, House | Eurobeat) && rng.chance(0.6) {
+                if matches!(g, House | DeepHouse | Eurobeat) && rng.chance(0.6) {
                     fx_at(b, Fx::Downlift, a, 8.0);
                 } else if rng.chance(0.3) {
                     fx_at(b, Fx::Impact, a, 4.0);
@@ -338,7 +338,7 @@ fn chimes(b: &mut Builder, p: &Plan) {
                 8.0,
                 match g {
                     Trance => 0.5,
-                    House => 0.35,
+                    House | DeepHouse => 0.35,
                     Eurobeat => 0.3,
                     _ => 0.2,
                 },
@@ -349,7 +349,7 @@ fn chimes(b: &mut Builder, p: &Plan) {
                 match g {
                     Trance => 0.6,
                     Eurobeat => 0.5,
-                    House => 0.45,
+                    House | DeepHouse => 0.45,
                     _ => 0.3,
                 },
             ),

@@ -188,6 +188,11 @@ pub enum Preset {
     TechnoLead,
     TechnoKeys,
     TechnoVox,
+    DeepKeys,
+    DeepStab,
+    DeepSubBass,
+    DeepRollBass,
+    DeepPad,
     /// 以下は楽器系 (鍵盤・ストリングス・ギター)
     Rhodes,
     Wurli,
@@ -1133,6 +1138,62 @@ impl Preset {
                 (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.08, 0.5, 0.85, 0.4);
                 (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 2500.0, 0.15);
             }
+            // --- ディープハウス (docs/sound_design.md「ディープハウス」) ---
+            Preset::DeepKeys => {
+                // エレピ風 (rhodes と別の値): サインの胴 + 比 14 の FM の鐘を弱く短く (柔らかいトーンバー) +
+                // 1 オクターブ上のサインを薄く。減衰は長め、低い音ほど長く。トレモロはチェーンで
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 14.0, 0.0);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.08, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.003, 2.2, 0.2, 0.4);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 3200.0, 0.05);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.12,
+                    sustain: 0.0,
+                    release: 0.1,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 0.45);
+                route(&mut s, ModSrc::Velocity, ModDst::Fm, 0.3);
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.2);
+                route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.4);
+            }
+            Preset::DeepStab => {
+                // オルガン寄りのコードスタブ: サイン + 1 オクターブ上の矩形波を薄く + ノイズのクリック、
+                // ローパス 1.1 kHz、減衰 0.25 秒 (付点 8 分のディレイで飛ばす前提)
+                (s.osc, s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, Wave::Square, 0.2, 12.0);
+                (s.noise, s.noise_decay) = (0.1, 0.005);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (10, 0.002, 0.25, 0.0, 0.12);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1100.0, 0.1, 0.8, 0.06);
+            }
+            Preset::DeepSubBass => {
+                // 丸いサブ寄りのベース: 三角波 + サイン (サブ)、ローパス 300 Hz。モノのレガート (グライド 30 ms)
+                (s.osc, s.sub, s.voices, s.glide) = (Wave::Triangle, 0.6, 1, 0.03);
+                (s.attack, s.decay, s.sustain, s.release) = (0.005, 0.3, 0.8, 0.08);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 300.0, 0.1);
+            }
+            Preset::DeepRollBass => {
+                // テックハウスのローリングベース: saw、ローパス 300 Hz・レゾナンス 0.3、リリース 0.15 秒。
+                // 頭だけ 1 半音下からしゃくる (ピッチベンドの代わり)
+                (s.sub, s.voices) = (0.4, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 0.16, 0.45, 0.15);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 300.0, 0.3, 1.0, 0.08);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.04,
+                    sustain: 0.0,
+                    release: 0.02,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Pitch, -1.0);
+            }
+            Preset::DeepPad => {
+                // 暗いパッド: saw × 4、ローパス 400 Hz、立ち上がり 1 秒、フィルタの LFO は 16 拍
+                (s.unison, s.detune, s.spread) = (4, 0.1, 0.8);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 1.0, 1.5, 0.9, 1.5);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 400.0, 0.15);
+                (f.lfo_depth, f.lfo_period) = (0.5, 16.0);
+            }
         }
         s
     }
@@ -1282,6 +1343,8 @@ pub enum DrumKit {
     Chip,
     /// テクノ: 909 風の硬く短いキック (クリック強め)、暗く金属的なハット・ライド、薄いクラップ
     Techno,
+    /// ディープハウス: 柔らかく丸いキック (クリック弱め・歪み少なめ)、低く柔らかいクラップ、暗めのハット、コンガ風のタム
+    Deep,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1341,6 +1404,7 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
         K::Euro => (1500.0, 0.45, 0.012, 0.006, 0.07, 0.6, 1.15),
         K::Chip => (2000.0, 0.1, 0.01, 0.01, 0.05, 0.9, 0.7),
         K::Techno => (1150.0, 0.35, 0.028, 0.009, 0.13, 0.55, 0.9),
+        K::Deep => (1000.0, 0.3, 0.03, 0.011, 0.15, 0.55, 0.9),
     }
 }
 
@@ -2293,6 +2357,7 @@ impl Drum {
                     K::Euro => (58.0, 5.0, 0.012, 0.11, 1.2, 0.002, 2.0, false, 1.0),
                     K::Chip => (50.0, 3.0, 0.04, 0.15, 0.0, 0.002, 1.0, true, 1.0),
                     K::Techno => (50.0, 4.5, 0.02, 0.12, 0.9, 0.0025, 1.8, false, 0.9),
+                    K::Deep => (50.0, 3.0, 0.028, 0.15, 0.3, 0.003, 1.15, false, 1.0),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * sw;
@@ -2317,6 +2382,8 @@ impl Drum {
                     K::Euro => (140.0, 1.0, 0.07, 0.16, 0.2, false),
                     K::Chip => (140.0, 1.5, 0.05, 0.12, 0.0, true),
                     K::Techno => (100.0, 0.9, 0.05, 0.14, 0.2, false),
+                    // コンガ風 (ハウスより少し低く丸い)
+                    K::Deep => (150.0, 0.3, 0.035, 0.13, 0.04, false),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * drop;
@@ -2336,6 +2403,7 @@ impl Drum {
                     K::Euro => (230.0, 150.0, 0.006, 0.035, 0.55, 0.5, 0.06, 2500.0, false),
                     K::Chip => (220.0, 200.0, 0.02, 0.03, 0.25, 0.6, 0.06, 800.0, true),
                     K::Techno => (195.0, 130.0, 0.009, 0.04, 0.4, 0.5, 0.09, 2000.0, false),
+                    K::Deep => (190.0, 120.0, 0.01, 0.05, 0.5, 0.45, 0.08, 1800.0, false),
                 };
                 v.f_end = f * tm;
                 v.fd = sw * tm;
@@ -2372,6 +2440,7 @@ impl Drum {
                     K::Euro => (1.0, if ride { 0.9 } else { 0.6 }, 1.3, 0.85, 1.0),
                     K::Chip => (1.0, 0.0, 1.0, 0.6, if ride { 0.35 } else { 0.9 }),
                     K::Techno => (0.9, if ride { 0.85 } else { 0.45 }, 1.15, 1.0, 1.0),
+                    K::Deep => (1.0, if ride { 0.55 } else { 0.15 }, 1.0, 0.9, 1.0),
                 };
                 v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
                 v.acoef = tau(t * tmul * dm);
