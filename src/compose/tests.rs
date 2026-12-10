@@ -15,7 +15,8 @@ fn generate_roundtrip_and_structure() {
             // 決定的
             assert_eq!(generate(g, seed, &Options::default()), s);
             let bpm = s.tempo[0].bpm;
-            assert!((140.0..=150.0).contains(&bpm), "{g:?} {seed}: bpm {bpm}");
+            let (lo, hi) = bpm_range(g);
+            assert!((lo..=hi).contains(&bpm), "{g:?} {seed}: bpm {bpm}");
             let secs = s.bars as f64 * 240.0 / bpm;
             assert!((120.0..=300.0).contains(&secs), "{g:?} {seed}: {secs} 秒");
             // DJ 用の intro / outro (4〜8 小節) が先頭と末尾にあり、セクションが隙間なく並ぶ
@@ -1625,7 +1626,8 @@ fn dj_pairs_report() {
     }
 }
 
-/// 前の曲に合わせて作ると、テンポ差は 3 BPM 以内 (140〜150 BPM)、キーは同じキー (相対調含む) か 5 度関係
+/// 前の曲に重ねて作ると、ジャンルは前の曲のテンポの近くを範囲に含むものになり ([`next_genre`])、テンポ差は
+/// 3 BPM 以内でジャンルの範囲に収まる。キーは同じキー (相対調含む) か 5 度関係
 /// (テンポ差による音程のずれを半音に丸めて含める)
 #[test]
 fn follows_previous_song() {
@@ -1641,15 +1643,17 @@ fn follows_previous_song() {
     };
     let mut prev = generate(Genre::House, 1, &Options::default());
     for i in 0..30u64 {
-        let g = GENRES[(i * 3 % 5) as usize];
+        let after = After::of(&prev);
+        let g = next_genre(&GENRES, Some(&after), (i as f64 * 0.618).fract());
         let opts = Options {
-            after: Some(After::of(&prev)),
+            after: Some(after),
             ..Options::default()
         };
         let s = generate(g, i + 100, &opts);
         let (ta, tb) = (prev.tempo[0].bpm, s.tempo[0].bpm);
+        let (lo, hi) = bpm_range(g);
         assert!(
-            (tb - ta).abs() <= 3.0 && (140.0..=150.0).contains(&tb),
+            (tb - ta).abs() <= OVERLAP_STEP && (lo..=hi).contains(&tb),
             "{g:?}: {ta} → {tb}"
         );
         let sh = (12.0 * (ta / tb).log2()).round() as i32;

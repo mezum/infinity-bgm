@@ -1,7 +1,7 @@
 //! 作曲アルゴリズム: ジャンルと乱数シードから 1 曲分の譜面 ([`Score`]) を決定的に生成する。
 //!
 //! 手順:
-//! 1. 計画: テンポ (全ジャンル 140〜150 BPM の中でジャンルごとの範囲)、曲構成 (2〜5 分に収まるように生成する。form.rs、docs/structure.md)、キーとスケール、コード進行、転調
+//! 1. 計画: テンポ (ジャンルごとの典型的な範囲。docs/genres.md)、曲構成 (2〜5 分に収まるように生成する。form.rs、docs/structure.md)、キーとスケール、コード進行、転調
 //! 2. メロディ (`melody.rs`): モチーフのリズム骨格 → コードに沿った音高 → 変形してフレーズに展開
 //! 3. 編曲: セクションごとにパートを抜き差しし、フィル・ライザー・フィルタのオートメーション・
 //!    サイドチェイン・空間系を付ける。伴奏は短い clip を `follow: root` / `follow: chord` で
@@ -57,8 +57,8 @@ pub struct Options {
 /// 前の曲からこの曲への繋ぎの区分。DJ が作曲前に決める ([`crate::dj::Dj::next_link`])
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
-    /// 拍を重ねる (long_mix / filter_sweep)。テンポは前の曲から ±2 BPM 程度、キーは同じキーか近親調、
-    /// イントロのコードを前の曲の終わりと半音でぶつかりにくくする
+    /// 拍を重ねる (long_mix / filter_sweep)。ジャンルは前の曲のテンポの近くを範囲に含むもの ([`endless`])、
+    /// テンポは前の曲から ±3 BPM 以内、キーは同じキーか近親調、イントロのコードを前の曲の終わりと半音でぶつかりにくくする
     Overlap,
     /// 前の曲の余韻が次の曲の頭に重なる (echo_out / reverb_out)。テンポ・キーは自由に選び、主音だけ、余韻になる
     /// 小節 ([`After::tail`]) と次の曲の最初の 2 小節のコードが半音でぶつからないものにずらす
@@ -77,6 +77,8 @@ pub struct After {
     pub tail: u16,
     /// 最後のテンポ
     pub bpm: f64,
+    /// 前の曲のジャンル (重ねる繋ぎで次のジャンルを選ぶときに使う)
+    pub genre: Genre,
     /// 最後のキーの「相対長調の主音」のピッチクラス (短調系は主音 +3。dj の key_class と同じ)
     pub key_class: i32,
     /// 最後の 16 小節のコードの構成音 (絶対的なピッチクラスのビットマスク、小節ごと。足りなければ前を 0 で埋める)
@@ -109,6 +111,7 @@ impl After {
             link: Link::Overlap,
             tail,
             bpm: s.tempo.last().unwrap().bpm,
+            genre: s.genre,
             key_class: (k.root.midi + if minor { 3 } else { 0 }).rem_euclid(12),
             bars,
         }
@@ -140,9 +143,9 @@ impl std::str::FromStr for Genre {
     }
 }
 
-/// 無限再生用: 呼ぶたびに、有効なジャンル (空なら全ジャンル) からランダムに 1 曲作る関数を返す。
+/// 無限再生用: 呼ぶたびに、有効なジャンル (空なら全ジャンル) から 1 曲作る関数を返す。
 /// 同じ `seed` と同じ呼び出し列からは同じ曲順になる。
-/// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)
+/// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)。ジャンルは [`next_genre`] で選ぶ
 pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Send {
     let mut state = seed;
     // 直近の曲名の単語 (同じ単語が近くで続かないように、次の曲名ではこれを避ける)
@@ -160,7 +163,7 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
         } else {
             genres
         };
-        let genre = pool[(z >> 32) as usize % pool.len()];
+        let genre = next_genre(pool, after, (z >> 11) as f64 / (1u64 << 53) as f64);
         let opts = Options {
             after: after.cloned(),
             avoid_words: recent.iter().cloned().collect(),
@@ -180,6 +183,49 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
         }
         s
     }
+}
+
+/// 次の曲のジャンル (`r` は [0, 1) の乱数)。重ねる繋ぎ ([`Link::Overlap`]) なら、前の曲のテンポから
+/// [`OVERLAP_STEP`] 以内を範囲に含むジャンルだけから選ぶ (前の曲と同じジャンルは常に入る)。重ねない繋ぎ・最初の曲は
+/// `pool` から一様に選ぶ。
+///
+/// 重ねるときの重みは、前の曲と違うジャンルがそれぞれ 1 / |pool|、残りを前の曲と同じジャンルにする。
+/// 重ねられる関係は (テンポが範囲の端にあるかを除けば) 対称なので、遷移行列が対称 = 二重確率行列になり、
+/// 長く流したときのジャンルの比率は重ねる割合やテンポ域の重なり方によらず一様になる (テンポ域が孤立した
+/// ジャンルも、入りにくく出にくいことはない。続く長さが少し長くなるだけ。docs/metrics.md)
+pub fn next_genre(pool: &[Genre], after: Option<&After>, r: f64) -> Genre {
+    let w: Vec<f64> = match after.filter(|a| a.link == Link::Overlap) {
+        Some(a) => {
+            let near = |g: Genre| {
+                let (lo, hi) = bpm_range(g);
+                a.bpm >= lo - OVERLAP_STEP && a.bpm <= hi + OVERLAP_STEP
+            };
+            let n = pool.len() as f64;
+            let others = pool.iter().filter(|&&g| g != a.genre && near(g)).count() as f64;
+            pool.iter()
+                .map(|&g| match g {
+                    _ if g == a.genre && near(g) => 1.0 - others / n,
+                    _ if near(g) => 1.0 / n,
+                    _ => 0.0,
+                })
+                .collect()
+        }
+        None => vec![1.0; pool.len()],
+    };
+    // 近いジャンルが無い (前の曲が範囲外のテンポの譜面ファイルなど): 全部から。テンポが離れていれば DJ が重ねない種類にする
+    let w = if w.iter().sum::<f64>() > 0.0 {
+        w
+    } else {
+        vec![1.0; pool.len()]
+    };
+    let mut x = r * w.iter().sum::<f64>();
+    for (g, w) in pool.iter().zip(&w) {
+        if x < *w {
+            return *g;
+        }
+        x -= w;
+    }
+    *pool.iter().zip(&w).rfind(|p| *p.1 > 0.0).unwrap().0
 }
 
 /// ジャンルが違えば同じシードでも別の曲になるよう、乱数の種にジャンルを混ぜる
@@ -362,11 +408,13 @@ impl Sec {
     }
 }
 
-/// 生成テンポの範囲。DJ のロングミックスでビートを合わせやすいよう、全ジャンルを 140〜150 BPM に
-/// 揃え、その中でジャンル本来のテンポの傾向 (house / EDM は遅め、euro-beat / chiptune は速め) を残す。
-/// house (本来 120〜128) と EDM (本来 126〜130) は本来より速い
-/// 前の曲のテンポからのランダムウォーク: -2〜+2 BPM (0・±1 が多い)。ジャンルの範囲の外なら 1 つ内側へ寄せ、
-/// ジャンルの範囲 ±3 と 140〜150 BPM に収める
+/// 重ねる繋ぎで、前の曲のテンポから次の曲のテンポまでの差の上限 (BPM)。前の曲のテンポがこの差の内側に
+/// 範囲がかかるジャンルへは重ねて繋げる ([`next_genre`])。3 BPM は 120 BPM で 2.5% (43 セント) で、
+/// 可変速で寄せる分の音程のずれは半音単位でキーに見込み、残りは DJ がキー相性で見る
+pub const OVERLAP_STEP: f64 = 3.0;
+
+/// 重ねる繋ぎのテンポ: 前の曲から -2〜+2 BPM (0・±1 が多い) のランダムウォークを、ジャンルの範囲に収める。
+/// 前の曲が別のジャンル (範囲の外) なら範囲の端に寄る ([`OVERLAP_STEP`] 以内)
 fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
     let (lo, hi) = bpm_range(g);
     let step = *rng.weighted(&[
@@ -376,22 +424,19 @@ fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
         (1.0, 0.25),
         (2.0, 0.1),
     ]);
-    let mut t = prev.round() + step;
-    if t < lo {
-        t += 1.0;
-    } else if t > hi {
-        t -= 1.0;
-    }
-    t.clamp((lo - 3.0).max(140.0), (hi + 3.0).min(150.0))
+    (prev.round() + step).clamp(lo, hi)
 }
 
-fn bpm_range(g: Genre) -> (f64, f64) {
+/// ジャンルごとの生成テンポの範囲 (BPM)。ジャンルの典型的なテンポ (出典は docs/genres.md の「生成テンポ」)。
+/// 以前は DJ のロングミックスのため全ジャンル 140〜150 BPM に揃えていたが、テンポもキーも重ねない繋ぎで
+/// 大きく変えられるので、ジャンル本来のテンポにした。テンポ域が離れたジャンルの間は重ねない繋ぎになる ([`next_genre`])
+pub fn bpm_range(g: Genre) -> (f64, f64) {
     match g {
-        Genre::House => (140.0, 143.0),
-        Genre::Edm => (140.0, 145.0),
-        Genre::Trance => (142.0, 148.0),
-        Genre::Chiptune => (144.0, 150.0),
-        Genre::Eurobeat => (146.0, 150.0),
+        Genre::House => (120.0, 128.0),
+        Genre::Edm => (126.0, 132.0),
+        Genre::Trance => (134.0, 142.0),
+        Genre::Chiptune => (140.0, 160.0),
+        Genre::Eurobeat => (150.0, 160.0),
     }
 }
 
@@ -643,11 +688,13 @@ struct Kit {
 fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let mut rng = Rng::new(seed, "plan");
     let (lo, hi) = bpm_range(genre);
+    // 範囲の中で中央に寄せる (2 つの一様乱数の平均 = 三角分布)。典型的なテンポが多く、端も出る
+    let u = (rng.f() + Rng::new(seed, "bpm").f()) / 2.0;
     let mut bpm = opts
         .bpm
-        .unwrap_or_else(|| (lo + rng.f() * (hi - lo)).round())
+        .unwrap_or_else(|| (lo + u * (hi - lo)).round())
         .clamp(20.0, 400.0);
-    // 前の曲に重ねて入るなら、テンポはそこからのランダムウォーク (ジャンルの範囲 ±3、140〜150 BPM)。
+    // 前の曲に重ねて入るなら、テンポはそこからのランダムウォーク (ジャンルの範囲に収める)。
     // 重ねる間は両方のデッキが同じテンポで鳴るので、テンポ差がそのまま音程のずれになる (2 BPM ≒ 24 セント)。
     // 重ねない繋ぎ (カット・エコーアウトなど) は B が自分のテンポで入るので、ジャンルの範囲から新しく選ぶ
     if let (None, Some(a)) = (opts.bpm, &opts.after)
