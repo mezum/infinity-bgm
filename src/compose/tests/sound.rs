@@ -115,6 +115,14 @@ fn new_sounds_sane() {
         ("euro_lead", 0, "supersaw"),
         ("chip_tri", 1, "chip_square"),
         ("chip_pulse12", 0, "chip_square"),
+        ("techno_bass", 2, "fm_bass"),
+        ("techno_acid", 2, "acid"),
+        ("techno_stab", 0, "stab"),
+        ("techno_drone", 0, "pad"),
+        ("techno_pluck", 0, "pluck"),
+        ("techno_lead", 0, "supersaw"),
+        ("techno_keys", 0, "fm_epiano"),
+        ("techno_vox", 0, "pad"),
     ];
     let synth = |preset: &str, down: i32| {
         let o = ",".repeat(down as usize);

@@ -8,7 +8,47 @@
 
 ---
 
-## 0. まとめ
+## 0. 実装の状況 (2026-12)
+
+- **techno は実装済み**。仕様は [genres.md](genres.md) 5b 章、音は [sound_design.md](sound_design.md) の「テクノ」。
+- 先に 6 章の整理のうち 2 つを済ませた (既存 5 ジャンルの譜面は不変):
+  - ジャンルの一覧を `Genre::ALL` / `name` / `label` の 1 か所にした。CLI のヘルプ・エラーメッセージ・GUI のトグル・テストの配列はそこから作る。
+  - `family()` (Dance / Euro / Chip) を作り、チップ・ユーロビート・ダンス系の判定をそれで書いた。
+- リバーブの `dry` (5 章の 5) も足した (ランブルに使う。既定 1.0 で既存の譜面の音は不変)。
+- 4.3 の計画から変えた点:
+  - スケールは minor 0.5 / dorian 0.3 / phrygian 0.1 / mixolydian 0.1。転調はしない (計画は 10%)。
+  - 彩りは n_hook 0。短調の V と減和音も使わない (スタブ・アルペジオをスケール内の音だけにするため)。
+  - メロディは音数 3〜5・p_repeat 0.1・pickup 0.6。計画の値 (p_repeat 0.35・Pedal 0.45) では同音が 0.37〜0.39 になり、`melody_quality` の外れ値になった。
+  - 検査はコードで書ける形にした (`techno_shape`・`techno_sound`)。計画の「キック ≥ 95%」「明るさスコアが house より低い」は、横断のテスト (`intro_outro_kinds`・`mood_report`) で見ている。
+  - `examples/gen_techno.yaml` は作っていない (examples は別の担当が作り直すため)。
+
+### techno で実際に触った箇所
+
+| ファイル | 内容 |
+|---|---|
+| `src/score.rs` | `Genre::Techno` を enum の**末尾**に足した (乱数の種 `genre as u64 + 1` が既存のジャンルで変わらないように)。表示順は `Genre::ALL` で House の次 |
+| `src/compose.rs` | `family`・`bpm_range`・`scales`・`mood_scales`・`progs`・n_hook・転調の対象・Kit (ベース・スタブ・アルペジオ・パーカッション)・`compose_melody`・`master_volume`・PATTERNS (`tstab_*`・`arp_techno`・`perc_techno`・`ride_eighths`)・`layer_low` (ランブル)・`layer_copies` (繰り返しの途中からの lead2)・`dance_section` (ヴァース・ビルド・ドロップ・ブレイク)・短調の V を v に戻す処理 |
+| `src/compose/form.rs` | head・arc・p_build16・p_quiet・valley・Epic の中盤・p_gap・GapFill |
+| `src/compose/ending.rs` | setup のベース・イントロ / アウトロの型の重み |
+| `src/compose/harmony.rs` | colorize の重み・`dim_budget`・ビルドの型の重み (`is_dim` を pub(super) に) |
+| `src/compose/rhythm.rs` | `bass_techno`・main_choices / sparse / dense・p_fill・accents |
+| `src/compose/sound.rs` | `choose` 系の腕 (使わない仮の値)・`choose_layers`・`kit_of`・`kick_inst` (主音に tune)・ハットの EQ・パーカッション・チャイム・`instruments`・`define_tracks` で `techno::tracks` を呼ぶ |
+| `src/compose/sound/techno.rs` (新規) | 音程のあるパートのトラック (`tracks`) と `Style` TECHNO |
+| `src/synth.rs` | プリセット 8 種・キット `techno` |
+| `src/fx.rs` | Reverb の `dry` |
+| `src/ui.rs`・`src/dj.rs` (テスト) | ジャンルの数に依存した書き方を `GENRES` に |
+| テスト | 横断のテストの分岐 (docs/metrics.md 7 章)、`techno_sound`・`techno_shape`・`techno_report`、`new_sounds_sane` にテクノのプリセット |
+
+### 次のジャンルを足すときの手順 (techno での実際)
+
+1. `score.rs` の enum の**末尾**に足し、`Genre::ALL`・`name`・`label` に入れる (CLI・GUI・テストはここから作られる)。
+2. `cargo build` が示す網羅的な `match` の腕を埋める (techno では約 25 箇所)。`family()` の系統を決めると、`== / !=` の分岐の大半はそれで決まる。
+3. 音程のあるパートは `src/compose/sound/<genre>.rs` に `tracks` と `Style` を置き、`define_tracks` から呼ぶ。sound.rs の `choose` 系の腕は使わない仮の値で埋めればよい。
+4. 新しいパターンは PATTERNS に、乱数は新しいラベルで (既存の系列をずらさない)。
+5. 既存のジャンルの譜面が変わらないことを確かめる (各ジャンル 10 seed・明るさ・`--after` の生成を分岐元と `diff`、examples / fixtures の PCM のハッシュ)。
+6. 横断のテストを通す。ジャンルの性質で分ける検査は理由をコメントと metrics.md に書く。
+
+## 0. まとめ (調査時点)
 
 - **最初に足すもの** (推奨の順): **techno** → **deep house** → **synthwave** → **nu-disco / french house** → **psytrance**。
   - どれも 4 つ打ちで、既存の `dance_section` (house / trance / EDM の編曲) にそのまま乗る。
@@ -581,7 +621,7 @@ DJ の欄は、拍を重ねる繋ぎ (±3 BPM、`next_genre`) の相手になる
 - **R1 (スウィングの一般化)**: `sound::groove` のジャンルの判定を、ジャンルごとの表 `swing(g) -> Option<(&[f64], &[&str])>` (量の候補・掛けるトラック) にする。deep house の前に。
 - **R2 (`gate` エフェクト)**: `fx.rs` に `gate { threshold, hold (ms), release (ms), source }` を足す。source を書くとそのトラックのノート頭で開く。synthwave の前に。
 
-### 4.3 techno
+### 4.3 techno (実装済み。実際の値は 0 章と genres.md 5b 章)
 
 | 項目 | 計画 |
 |---|---|

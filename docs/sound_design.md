@@ -987,3 +987,32 @@ Side も下げると (幅を広げない) ユーロビートの S/M が −11〜
 - **動的 EQ (主役が鳴った瞬間だけ伴奏を削る)**: レンダラに機能が要る。セクション単位の音量と常時の浅い EQ で基準を満たした
 - **ハモリ (`harm*`) の音量**: lead トラックの中の音で、作曲側 (`harmonize`) の担当範囲。和音の合計の跳ねは `lead_harmony` で 2.5 dB 以内
 - **主旋律を 16 分で刻む**: 作曲側の変更 (別の担当)。アタックは短い音でも保たれる形にした
+
+### テクノ (2026-12 追加、`src/compose/sound/techno.rs`)
+
+音程のあるパートはすべて `techno.rs` の `tracks` で作る。ドラムと変わり目の FX は sound.rs の共通の作り方にキット `techno` を当てる。
+
+| パート | 音源 | チェーンの要点 |
+|---|---|---|
+| kick | キット techno (50 Hz で終わる短いキック、主音に tune) | 他のジャンルと同じ |
+| rumble (曲の 75%) | 長い decay (2.5) のキック、tone 0 | Reverb (size 0.82〜0.92、mix 1、dry 0、width 0) → EQ (HP 32 / LP 110〜160 Hz / 70 Hz +2 dB) → duck (kick、0.92)。音量 0.11 |
+| bass | `techno_bass` (アシッドの型のときは `techno_acid`) | カットオフ 220〜300 Hz、drive、サイドチェイン |
+| pad | `techno_drone` (16 拍の LFO でフィルタを揺らす) | 短いリバーブ、ヴァースでフィルタを開く |
+| chords (スタブ) | `techno_stab` | カットオフ 750〜1200 Hz、付点 8 分 / 8 分のディレイ (帰還 0.5、mix 0.28)。リバーブは使わない |
+| arp | `techno_pluck` | ディレイ |
+| lead | `techno_lead` / `techno_acid` + drive / `techno_stab` の単音 | ディレイ、ホール |
+| lead2 | `techno_pluck` の明るい変種 | 最後のドロップは頭から、他は後半 |
+| keys / vox | `techno_keys` / `techno_vox` | ブレイクの主題 / ビルドのロングトーン |
+| hat / ohat | キット techno | tone 0.45、3.5 kHz -3 dB、LP 9 kHz (ohat は 11 kHz、decay 0.45) |
+
+計測 (seed 1〜10):
+
+- RMS -16.5〜-14.8 dBFS、peak -1.0 dBFS、NaN 0。
+- 描画は実時間の 28〜31 倍 (Apple Silicon、1 コア)。
+- 単体 (`techno_sound`):
+  - キックは頭 268 Hz → 120 ms で 60 Hz、-20 dB まで 270 ms。
+  - ランブルは 120 Hz 以下が -0.7 dB (ほぼ全部)、-20 dB まで 755 ms。左右差 0 (モノラル)。
+  - ハットの重心 9.3 kHz → 調整後 9 kHz 以下 (ハウスは 10.5 kHz 以下)。
+  - スタブの重心 586 Hz。
+- ランブルの有無で曲の RMS が約 1.5 dB 変わる。音量 0.11 とマスター 1.08 で、ランブルのある曲も -14 dBFS を超えないようにした。
+- リバーブの本数の検査 (`sound_chains`) では、ランブルのリバーブを数えない。100% wet でキックを伸ばす音作りで、空間ではないため。

@@ -1368,3 +1368,49 @@ fn balance_report() {
         );
     }
 }
+
+/// テクノの曲ごとの作り (docs/genres.md「テクノ」): BPM・スケール・長さ・セクション・ベースの型・リードの音色・
+/// ランブルの有無を 20 曲並べ、集計する。
+/// `cargo test --release -- --ignored techno_report --nocapture`
+#[test]
+#[ignore]
+fn techno_report() {
+    use std::collections::BTreeMap;
+    let mut count: BTreeMap<String, usize> = BTreeMap::new();
+    println!("| seed | BPM | キー | 小節 | セクション | ベース | リード | ランブル |");
+    println!("|---|---|---|---|---|---|---|---|");
+    for seed in 1..=20 {
+        let s = generate(Genre::Techno, seed, &Options::default());
+        let bass = s
+            .tracks
+            .iter()
+            .find(|t| t.name == "bass")
+            .and_then(|t| t.clips.iter().find(|p| p.param.is_none() && p.at.bar > 16))
+            .map_or("-".into(), |p| p.clip.clone());
+        let lead = synth_name(&s, "lead").unwrap_or_default();
+        let rumble = s.tracks.iter().any(|t| t.name == "rumble");
+        let secs: Vec<String> = s
+            .sections
+            .iter()
+            .map(|x| format!("{:?}{}", x.kind, x.bars))
+            .collect();
+        println!(
+            "| {seed} | {} | {:?} {:?} | {} | {} | {bass} | {lead} | {} |",
+            s.tempo[0].bpm,
+            s.key[0].root,
+            s.key[0].scale,
+            s.bars,
+            secs.join(" "),
+            if rumble { "有" } else { "無" }
+        );
+        for k in [
+            format!("scale {:?}", s.key[0].scale),
+            format!("bass {bass}"),
+            format!("lead {lead}"),
+            format!("rumble {rumble}"),
+        ] {
+            *count.entry(k).or_default() += 1;
+        }
+    }
+    println!("{count:#?}");
+}
