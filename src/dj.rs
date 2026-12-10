@@ -2887,10 +2887,7 @@ mod tests {
         for s in songs {
             share[GENRES.iter().position(|&g| g == s.0).unwrap()] += 1.0 / songs.len() as f64;
         }
-        let runs: Vec<usize> = songs
-            .chunk_by(|a, b| a.0 == b.0)
-            .map(|c| c.len())
-            .collect();
+        let runs: Vec<usize> = songs.chunk_by(|a, b| a.0 == b.0).map(|c| c.len()).collect();
         let mean = runs.iter().sum::<usize>() as f64 / runs.len() as f64;
         (share, mean, *runs.iter().max().unwrap())
     }
@@ -2905,9 +2902,15 @@ mod tests {
         let (songs, pairs, _) = chain(300, &[], None, 11, false);
         for g in GENRES {
             let (lo, hi) = bpm_range(g);
-            let b: std::collections::BTreeSet<i64> =
-                songs.iter().filter(|s| s.0 == g).map(|s| s.1 as i64).collect();
-            assert!(b.iter().all(|&x| (lo as i64..=hi as i64).contains(&x)), "{g:?} {b:?}");
+            let b: std::collections::BTreeSet<i64> = songs
+                .iter()
+                .filter(|s| s.0 == g)
+                .map(|s| s.1 as i64)
+                .collect();
+            assert!(
+                b.iter().all(|&x| (lo as i64..=hi as i64).contains(&x)),
+                "{g:?} {b:?}"
+            );
             assert!(b.len() as f64 > (hi - lo) / 2.0, "{g:?} {b:?}");
         }
         let (share, _, _) = genre_stats(&songs);
@@ -2922,7 +2925,11 @@ mod tests {
             |k: K| pairs.iter().filter(|p| p.0 == k).count() as f64 / pairs.len() as f64;
         let overlap = ov.len() as f64 / pairs.len() as f64;
         assert!((0.35..=0.55).contains(&overlap), "{overlap}");
-        assert!(K::ALL.iter().all(|&k| (0.03..=0.27).contains(&kind_share(k))));
+        assert!(
+            K::ALL
+                .iter()
+                .all(|&k| (0.03..=0.27).contains(&kind_share(k)))
+        );
         assert!(pairs.windows(2).all(|w| w[0].0 != w[1].0));
         assert!(pairs.iter().any(|p| !p.0.overlaps() && p.1.abs() >= 25.0));
     }
@@ -3017,7 +3024,11 @@ mod tests {
         let (h, e) = (Genre::House, Genre::Eurobeat);
         for (label, genres, forced) in [
             ("全ジャンル 自動", vec![], None),
-            ("全ジャンル long_mix 固定", vec![], Some(TransitionKind::LongMix)),
+            (
+                "全ジャンル long_mix 固定",
+                vec![],
+                Some(TransitionKind::LongMix),
+            ),
             ("全ジャンル cut 固定", vec![], Some(TransitionKind::Cut)),
             ("house のみ", vec![h], None),
             ("house + edm (重なる)", vec![h, Genre::Edm], None),

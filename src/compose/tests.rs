@@ -1556,7 +1556,12 @@ fn dj_pairs_report() {
             let after = prev.as_ref().filter(|_| chained).map(After::of);
             // 重ねる前提なら、ジャンルは前の曲のテンポに近いものから (再生と同じ)
             let g = match &after {
-                Some(a) => next_genre(&GENRES, Some(a), &[], (z >> 11) as f64 / (1u64 << 53) as f64),
+                Some(a) => next_genre(
+                    &GENRES,
+                    Some(a),
+                    &[],
+                    (z >> 11) as f64 / (1u64 << 53) as f64,
+                ),
                 None => GENRES[(z >> 33) as usize % 5],
             };
             let opts = Options {

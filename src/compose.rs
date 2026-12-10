@@ -450,7 +450,11 @@ fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
     ]);
     // 範囲の中央の側へ 1 割ずつ寄せる (広い範囲の端に張り付かず、典型的なテンポへ戻る。重ねる種類に固定していても、
     // 中央を通って隣のジャンルの域へ届く)
-    let toward = if prev.round() < (lo + hi) / 2.0 { 1.0 } else { -1.0 };
+    let toward = if prev.round() < (lo + hi) / 2.0 {
+        1.0
+    } else {
+        -1.0
+    };
     let step = if rng.chance(0.1) { toward } else { step };
     (prev.round() + step).clamp(lo, hi)
 }
