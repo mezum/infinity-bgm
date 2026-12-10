@@ -1681,8 +1681,8 @@ mod tests {
     use crate::render::{KeyMark, SectionMark, TempoMark};
     use std::sync::OnceLock;
 
-    const NEON: &str = include_str!("../examples/neon_highway.yaml");
-    const SUNSET: &str = include_str!("../examples/sunset_drive.yaml");
+    const NEON: &str = include_str!("../tests/fixtures/neon_highway.yaml");
+    const SUNSET: &str = include_str!("../tests/fixtures/sunset_drive.yaml");
 
     /// テンポだけのダミー曲 (PCM 無し、計画のテスト用)
     fn dummy(bpm: f64, bars: usize) -> Arc<Song> {

@@ -874,7 +874,7 @@ impl TrackRt {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../examples/neon_highway.yaml");
+    const EXAMPLE: &str = include_str!("../tests/fixtures/neon_highway.yaml");
 
     #[test]
     fn yaml_roundtrip() {
