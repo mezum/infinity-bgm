@@ -1865,8 +1865,8 @@ impl Synth {
             let hz = midi_to_hz(v.midi + arp as f32 + m[0]);
             if m[7] != 0.0 {
                 let d = p.detune * (1.0 + m[7]).max(0.0);
-                for i in 0..n {
-                    v.inc[i] = (hz * (uni_off(p, i, n, d) / 12.0).exp2() / sr).min(0.45);
+                for (i, inc) in v.inc.iter_mut().enumerate().take(n) {
+                    *inc = (hz * (uni_off(p, i, n, d) / 12.0).exp2() / sr).min(0.45);
                 }
             } else {
                 for i in 0..n {

@@ -338,30 +338,39 @@ tracks:
 "#
         );
         let s = Score::from_yaml(&y).unwrap();
-        let t0 = std::time::Instant::now();
-        let mut el = 0.0;
+        // 5 回の最小値 (他の処理と並んで動く機械では平均だと揺れる。pad 自身の比が 1.3 になることがあった)
+        let mut el = f64::MAX;
         let mut pcm = vec![];
-        for _ in 0..3 {
+        for _ in 0..5 {
             let t = std::time::Instant::now();
             pcm = crate::render(&s).unwrap().pcm;
-            el += t.elapsed().as_secs_f64() / 3.0;
+            el = el.min(t.elapsed().as_secs_f64());
         }
-        let _ = t0;
         let rms = (pcm.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / pcm.len() as f64).sqrt();
         (20.0 * rms.log10(), el)
     };
-    let (base_rms, base_t) = measure("pad");
+    let (base_rms, _) = measure("pad");
+    // `PRESET_EXTRA="glass_pad, unison: 2;..."` で上書きした版も測る (負荷の原因の切り分け用。しきい値の判定には入れない)
+    let extra: Vec<String> = std::env::var("PRESET_EXTRA")
+        .map(|v| v.split(';').map(|x| x.trim().to_string()).collect())
+        .unwrap_or_default();
     println!("| preset | RMS dBFS | pad との差 | 描画秒 (13 秒分) | pad 比 |");
     println!("|---|---|---|---|---|");
     let mut bad = vec![];
-    for p in presets {
+    for p in presets
+        .iter()
+        .copied()
+        .chain(extra.iter().map(|x| x.as_str()))
+    {
+        // pad を毎回測り直して比べる (負荷の揺れを打ち消す)
         let (rms, t) = measure(p);
+        let base_t = measure("pad").1;
         println!(
             "| {p} | {rms:.1} | {:+.1} | {t:.3} | {:.2} |",
             rms - base_rms,
             t / base_t
         );
-        if (rms - base_rms).abs() > 3.0 || t > base_t * 2.0 {
+        if presets.contains(&p) && ((rms - base_rms).abs() > 3.0 || t > base_t * 2.0) {
             bad.push(p);
         }
     }
