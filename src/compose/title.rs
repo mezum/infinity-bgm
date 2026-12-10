@@ -1,237 +1,82 @@
-//! 曲名: ゲーム配信全般で違和感のない英単語の組み合わせ。語彙はテーマ (レース・RPG・宇宙・パズル・日常など) ごとに持ち、
-//! テーマを重み付きで選んでから単語を選ぶ (レース系は全体の 1 割強)。ジャンル・長調 / 短調・テンポで重みを少し変える。
-//! 実在の作品名やそれを強く連想させる語 (Apex・Sonic・Portal など) は入れない。
+//! 曲名: ゲーム配信で違和感のない英語の曲名を、曲の性質 (明暗・勢い・ジャンル) に合わせて作る。
+//!
+//! 語彙 (`title_words.txt`) の各語は品詞・テーマ・明暗・勢い・タグを持つ。曲名は先頭の語から順に選び、先頭の語の
+//! 品詞とタグで次に来られる語を絞る (連接表): 形容詞 / 自動詞の現在分詞 / 名詞の修飾語 → その語が修飾して自然な
+//! 分類の名詞、「X of」→ X が取れる分類 (場所・時間・抽象・集団・物) の語、名詞 → 単独か The + 名詞。
+//! 名詞は先頭の語と同じテーマ (か相性の良いテーマ [`LINKS`]) から選ぶ。
+//! 明るい曲には暗い語を、暗い曲には明るい語を使わない。勢いのある曲には穏やかな語を、穏やかな曲には勢いのある語を
+//! 使わない。実在の作品名やそれを強く連想させる語・組み合わせ ([`BLOCKED`]) は使わない。
 
 use super::Rng;
-use crate::score::Genre;
+use super::stats::{chord_colors, kick_beats};
+use crate::score::{Genre, Scale, Score, SectionKind};
+use std::sync::OnceLock;
 
-/// テーマの語彙: (名前, 形容詞, 名詞, 動名詞)
-pub(super) type Theme = (
-    &'static str,
-    &'static [&'static str],
-    &'static [&'static str],
-    &'static [&'static str],
-);
+/// 語彙の 1 語
+pub(crate) struct Word {
+    pub text: &'static str,
+    /// A 形容詞 / P 現在分詞 / M 名詞の修飾語 / N 名詞 / H 主名詞 (修飾語の後だけ) / O 「X of」の X / T of の後ろ
+    pub pos: char,
+    pub theme: &'static str,
+    /// 明 1 / 中立 0 / 暗 -1
+    pub mood: i8,
+    /// 勢いのある語 1 / 普通 0 / 穏やかな語 -1
+    pub energy: i8,
+    /// A / P / M / O は後に置ける分類、N / H / T は自分の分類
+    pub tags: Vec<&'static str>,
+}
 
-/// テーマごとの語彙
-pub(super) const THEMES: &[Theme] = &[
-    (
-        "race",
-        &["Turbo", "Nitro", "Rapid", "Redline", "Supercharged"],
-        &[
-            "Highway",
-            "Circuit",
-            "Drift",
-            "Overdrive",
-            "Lap",
-            "Boost",
-            "Slipstream",
-            "Speedway",
-            "Corner",
-            "Velocity",
-        ],
-        &["Racing", "Drifting"],
-    ),
-    (
-        "fantasy",
-        &[
-            "Ancient",
-            "Enchanted",
-            "Mystic",
-            "Arcane",
-            "Golden",
-            "Sacred",
-            "Forgotten",
-            "Royal",
-        ],
-        &[
-            "Fortress", "Realm", "Crown", "Sword", "Spell", "Rune", "Tower", "Guild", "Ballad",
-            "Oracle", "Citadel", "Grimoire",
-        ],
-        &["Casting", "Questing"],
-    ),
-    (
-        "action",
-        &[
-            "Blazing", "Fearless", "Mighty", "Bold", "Swift", "Burning", "Iron", "Heroic",
-        ],
-        &[
-            "Strike", "Dash", "Combo", "Showdown", "Clash", "Impact", "Duel", "Arena", "Finisher",
-            "Charge", "Uppercut",
-        ],
-        &["Chasing", "Running", "Jumping"],
-    ),
-    (
-        "space",
-        &[
-            "Cosmic", "Stellar", "Orbital", "Lunar", "Solar", "Astral", "Galactic",
-        ],
-        &[
-            "Nebula",
-            "Comet",
-            "Orbit",
-            "Starship",
-            "Asteroid",
-            "Pulsar",
-            "Satellite",
-            "Galaxy",
-            "Meteor",
-            "Quasar",
-            "Stardust",
-            "Eclipse",
-        ],
-        &["Floating", "Orbiting"],
-    ),
-    (
-        "puzzle",
-        &[
-            "Clever",
-            "Curious",
-            "Mini",
-            "Pixel",
-            "8-Bit",
-            "Colorful",
-            "Bouncy",
-            "Clockwork",
-        ],
-        &[
-            "Puzzle",
-            "Block",
-            "Maze",
-            "Cube",
-            "Riddle",
-            "Pattern",
-            "Tile",
-            "Marble",
-            "Prism",
-            "Domino",
-            "Sprite",
-            "Cartridge",
-        ],
-        &["Stacking", "Matching"],
-    ),
-    (
-        "mystery",
-        &[
-            "Hidden", "Haunted", "Misty", "Secret", "Eerie", "Phantom", "Lost", "Pale",
-        ],
-        &[
-            "Shadow",
-            "Whisper",
-            "Manor",
-            "Fog",
-            "Cipher",
-            "Echo",
-            "Labyrinth",
-            "Clue",
-            "Raven",
-            "Attic",
-            "Corridor",
-            "Lantern",
-        ],
-        &["Searching", "Whispering"],
-    ),
-    (
-        "cyber",
-        &[
-            "Neon",
-            "Cyber",
-            "Digital",
-            "Chrome",
-            "Electric",
-            "Hyper",
-            "Binary",
-            "Virtual",
-            "Synthetic",
-        ],
-        &[
-            "Grid", "Network", "Signal", "Protocol", "Firewall", "Glitch", "Server", "Data",
-            "Hologram", "Byte", "Code", "Terminal",
-        ],
-        &["Glitching", "Uploading"],
-    ),
-    (
-        "adventure",
-        &["Distant", "Endless", "Northern", "Faraway", "Brave", "Vast"],
-        &[
-            "Voyage",
-            "Expedition",
-            "Compass",
-            "Trail",
-            "Frontier",
-            "Island",
-            "Canyon",
-            "Summit",
-            "Map",
-            "Ruins",
-            "Harbor",
-            "Oasis",
-        ],
-        &["Wandering", "Exploring", "Sailing"],
-    ),
-    (
-        "sports",
-        &["Final", "Perfect", "Fast", "Winning", "Clutch"],
-        &[
-            "Goal", "Match", "Kickoff", "Champion", "Stadium", "Score", "Trophy", "Overtime",
-            "Sprint", "Slam", "Victory", "Relay",
-        ],
-        &["Sprinting", "Scoring"],
-    ),
-    (
-        "cozy",
-        &[
-            "Cozy", "Sunny", "Gentle", "Sweet", "Lazy", "Happy", "Little", "Warm", "Fluffy",
-            "Lucky",
-        ],
-        &[
-            "Cafe",
-            "Garden",
-            "Picnic",
-            "Bakery",
-            "Afternoon",
-            "Teatime",
-            "Pancake",
-            "Postcard",
-            "Window",
-            "Kitten",
-            "Notebook",
-            "Balloon",
-        ],
-        &["Dancing", "Dreaming", "Baking"],
-    ),
-    (
-        "nature",
-        &[
-            "Stormy", "Rainy", "Frozen", "Crystal", "Verdant", "Autumn", "Blue", "Breezy",
-        ],
-        &[
-            "Storm", "Rain", "Thunder", "Aurora", "River", "Forest", "Ocean", "Blossom", "Breeze",
-            "Glacier", "Rainbow", "Wave",
-        ],
-        &["Falling", "Shining", "Blooming"],
-    ),
-    (
-        "time",
-        &[
-            "Midnight", "Twilight", "Morning", "Evening", "Weekend", "Summer", "Winter",
-        ],
-        &[
-            "Dawn",
-            "Dusk",
-            "Sunrise",
-            "Sunset",
-            "Moonlight",
-            "Nightfall",
-            "Daybreak",
-            "Starlight",
-            "Skyline",
-            "Horizon",
-            "Afterglow",
-            "Mirage",
-        ],
-        &["Rising", "Waiting"],
-    ),
+/// 語彙 (`title_words.txt` を読む)
+pub(crate) fn vocab() -> &'static [Word] {
+    static V: OnceLock<Vec<Word>> = OnceLock::new();
+    V.get_or_init(|| {
+        include_str!("title_words.txt")
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(|l| {
+                let f: Vec<&str> = l.split('|').collect();
+                let m = f[3].as_bytes();
+                Word {
+                    text: f[0],
+                    pos: f[1].chars().next().unwrap(),
+                    theme: f[2],
+                    mood: match m[0] {
+                        b'B' => 1,
+                        b'D' => -1,
+                        _ => 0,
+                    },
+                    energy: match m.get(1) {
+                        Some(b'+') => 1,
+                        Some(b'-') => -1,
+                        _ => 0,
+                    },
+                    tags: f[4].split(',').filter(|t| !t.is_empty()).collect(),
+                }
+            })
+            .collect()
+    })
+}
+
+/// 先頭の語のテーマ → 続く名詞を選んでよい別のテーマ
+const LINKS: &[(&str, &str)] = &[
+    ("space", "time"),
+    ("time", "space"),
+    ("nature", "time"),
+    ("time", "nature"),
+    ("adventure", "nature"),
+    ("cyber", "race"),
+    ("cyber", "city"),
+    ("race", "city"),
+    ("city", "time"),
+    ("fantasy", "mystery"),
+    ("mystery", "fantasy"),
+    ("mystery", "time"),
+    ("cozy", "time"),
+    ("action", "sports"),
+    ("sports", "action"),
+    ("puzzle", "cyber"),
+    ("festival", "city"),
+    ("festival", "time"),
 ];
 
 /// 実在の作品名・強く連想させる組み合わせ (小文字の部分一致)。語彙からは外してあるが、組み合わせで偶然できるものを弾く
@@ -290,39 +135,99 @@ pub(crate) const BLOCKED: &[&str] = &[
     "rainbow road",
     "midnight club",
     "iron man",
+    "call of the wild",
+    "edge of glory",
+    "heart of the ocean",
+    "edge of tomorrow",
+    "silent night",
+    "lost horizon",
+    "northern lights",
 ];
 
-/// テーマの重み。レース系は控えめ (1 単語あたり約 6%、2 語の曲名で 1 割強に入る)。
-/// 短調は夜・謎寄り、長調は日常・自然寄り、チップチューンはピクセル寄り、など少しだけ傾ける
-fn weights(genre: Genre, minor: bool, bpm: f64) -> Vec<f64> {
-    THEMES
-        .iter()
-        .map(|t| {
-            let mut w = if t.0 == "race" { 0.7 } else { 1.0 };
-            let boost = match (t.0, genre) {
-                ("puzzle", Genre::Chiptune) => 1.8,
-                ("cyber", Genre::Chiptune | Genre::Edm) => 1.3,
-                ("space", Genre::Trance) => 1.5,
-                ("action", Genre::Edm) => 1.4,
-                ("race", Genre::Eurobeat) => 1.4,
-                ("cozy" | "time", Genre::House) => 1.3,
-                _ => 1.0,
-            };
-            w *= boost;
-            w *= match (t.0, minor) {
-                ("mystery", true) => 1.6,
-                ("time", true) => 1.3,
-                ("cozy", true) => 0.6,
-                ("cozy", false) => 1.3,
-                ("nature", false) => 1.2,
-                _ => 1.0,
-            };
-            if bpm >= 147.0 && matches!(t.0, "action" | "sports") {
-                w *= 1.2;
-            }
-            w
-        })
-        .collect()
+/// 曲の性質: 明暗 (-2 暗い 〜 2 明るい) と勢い (-1 穏やか 〜 1 勢いがある)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Feel {
+    pub bright: i32,
+    pub energy: i32,
+}
+
+impl Feel {
+    /// 作曲結果から求める。明暗はスケール (長調系は明、短調系は暗、ドリアンは中間) を小節数で重み付けし、
+    /// 非ダイアトニックのコード (借用・dim など) が多ければ 1 段中間へ寄せる (長調が暗、短調が明にはならない)。
+    /// 勢いはジャンル・テンポ・ドロップの割合・キックの密度から
+    pub(crate) fn of(s: &Score) -> Feel {
+        let side = |sc: Scale| match sc {
+            Scale::Major | Scale::Lydian | Scale::Mixolydian | Scale::PentatonicMajor => 2,
+            Scale::Dorian => 0,
+            _ => -2,
+        };
+        let mut sum = 0.0;
+        for (i, k) in s.key.iter().enumerate() {
+            let end = s.key.get(i + 1).map_or(s.bars + 1, |n| n.at.bar);
+            sum += side(k.scale) as f64 * (end - k.at.bar) as f64;
+        }
+        let mut bright = (sum / s.bars as f64).round() as i32;
+        let cc = chord_colors(s);
+        let odd = (cc.chromatic + cc.dims) as f64 / cc.chords.max(1) as f64;
+        if odd > 0.2 && bright.abs() == 2 {
+            bright -= bright.signum();
+        }
+        let drop: u32 = s
+            .sections
+            .iter()
+            .filter(|x| x.kind == SectionKind::Drop)
+            .map(|x| x.bars)
+            .sum();
+        let kicks = kick_beats(s).len() as f64 / s.bars as f64;
+        let mut e = match s.genre {
+            Genre::Edm | Genre::Eurobeat => 0.5,
+            Genre::House => -0.5,
+            _ => 0.0,
+        };
+        e += (s.tempo[0].bpm - 145.0) / 5.0;
+        e += (drop as f64 / s.bars as f64 - 0.3) * 4.0;
+        e += (kicks - 3.0) / 1.5;
+        let energy = if e > 0.8 {
+            1
+        } else if e < -0.8 {
+            -1
+        } else {
+            0
+        };
+        Feel { bright, energy }
+    }
+
+    /// その語を使えるか
+    fn fits(&self, w: &Word) -> bool {
+        (w.mood == 0 || w.mood as i32 * self.bright > 0) && w.energy as i32 * self.energy >= 0
+    }
+}
+
+/// テーマの重み: ジャンルの印象に合うテーマを重くする (chiptune → レトロゲーム、trance → 宇宙・空・光、
+/// euro-beat → 速さ・夜の街・熱さ、house → 都会・日常・夏、EDM → 祝祭・電気)。レース系は全体で 1 割程度に抑える
+fn theme_weight(theme: &str, genre: Genre) -> f64 {
+    match (genre, theme) {
+        (Genre::House, "city") => 3.0,
+        (Genre::House, "cozy" | "time") => 1.6,
+        (Genre::House, "nature" | "festival") => 0.8,
+        (Genre::Trance, "space") => 3.0,
+        (Genre::Trance, "time") => 2.0,
+        (Genre::Trance, "nature") => 1.5,
+        (Genre::Trance, "fantasy" | "adventure") => 1.0,
+        (Genre::Edm, "festival") => 3.0,
+        (Genre::Edm, "cyber" | "action") => 1.5,
+        (Genre::Edm, "space") => 1.0,
+        (Genre::Eurobeat, "race") => 2.2,
+        (Genre::Eurobeat, "city") => 2.0,
+        (Genre::Eurobeat, "action") => 1.5,
+        (Genre::Eurobeat, "cyber" | "sports") => 1.0,
+        (Genre::Chiptune, "puzzle") => 3.0,
+        (Genre::Chiptune, "adventure" | "fantasy") => 1.5,
+        (Genre::Chiptune, "action") => 1.0,
+        (Genre::Chiptune, "sports") => 0.8,
+        (_, "cozy" | "race") => 0.15,
+        _ => 0.25,
+    }
 }
 
 /// 曲名の単語 (比較用に小文字。of / the は除く)
@@ -334,48 +239,117 @@ pub(crate) fn words(title: &str) -> Vec<String> {
         .collect()
 }
 
-/// 曲名を作る。`avoid` の単語 (小文字) を含む候補は引き直す (連続再生で直近の曲と被らないように)
-pub(super) fn make(seed: u64, genre: Genre, minor: bool, bpm: f64, avoid: &[String]) -> String {
-    let mut rng = Rng::new(seed, "title");
-    let w = weights(genre, minor, bpm);
-    let tw: Vec<(usize, f64)> = w.iter().copied().enumerate().collect();
-    let mut best = String::new();
-    for _ in 0..30 {
-        let mut theme = || THEMES[*rng.weighted(&tw)];
-        let (t1, t2) = (theme(), theme());
-        // 型: 形容詞 + 名詞、名詞 + 名詞、名詞 of (the) 名詞、1 語、The + 名詞、動名詞 (+ the) + 名詞
-        let pattern = *rng.weighted(&[
-            (0, 0.42),
-            (1, 0.16),
-            (2, 0.12),
-            (3, 0.05),
-            (4, 0.06),
-            (5, 0.19),
+/// 曲名を作る。`words` の単語は使わず、`titles` の曲名はなるべく避ける (どちらも小文字。連続再生で直近の曲と
+/// 被らないように)
+pub(super) fn make(s: &Score, words: &[String], titles: &[String]) -> String {
+    make_parts(s, words, titles).0
+}
+
+/// 曲名と使った語。同じ単語・同じ語幹 (先頭 4 文字) が 2 回出るもの、作品名に当たるものは引き直す
+pub(crate) fn make_parts(
+    s: &Score,
+    avoid: &[String],
+    titles: &[String],
+) -> (String, Vec<&'static Word>) {
+    let feel = Feel::of(s);
+    let v = vocab();
+    let mut rng = Rng::new(super::mixed_seed(s.genre, s.seed), "title");
+    let ok: Vec<&Word> = v.iter().filter(|w| feel.fits(w)).collect();
+    // テーマは、曲に合う語の多さとジャンルで重み付けする
+    let mut names: Vec<&str> = v.iter().map(|w| w.theme).filter(|t| *t != "any").collect();
+    names.dedup();
+    let tw: Vec<(&str, f64)> = names
+        .iter()
+        .map(|&t| {
+            let all = v.iter().filter(|w| w.theme == t).count() as f64;
+            let fit = ok.iter().filter(|w| w.theme == t).count() as f64;
+            (t, theme_weight(t, s.genre) * (fit / all).powi(2))
+        })
+        .collect();
+    let mut best = (String::new(), vec![]);
+    let mut fallback = (String::new(), vec![]);
+    for _ in 0..100 {
+        let t1 = *rng.weighted(&tw);
+        // 先頭の語の品詞 (N は単独か The + 名詞)
+        let pos = *rng.weighted(&[
+            ('A', 0.32),
+            ('P', 0.12),
+            ('M', 0.14),
+            ('O', 0.17),
+            ('N', 0.25),
         ]);
-        let adj = *rng.pick(t1.1);
-        let (n1, n2) = (*rng.pick(t1.2), *rng.pick(t2.2));
-        let ger = *rng.pick(t1.3);
-        let the = rng.chance(0.5);
-        let t = match pattern {
-            0 => format!("{adj} {n2}"),
-            1 => format!("{n1} {n2}"),
-            2 if the => format!("{n1} of the {n2}"),
-            2 => format!("{n1} of {n2}"),
-            3 => n2.to_string(),
-            4 => format!("The {n2}"),
-            _ if the => format!("{ger} the {n2}"),
-            _ => format!("{ger} {n2}"),
+        let first: Vec<(&Word, f64)> = ok
+            .iter()
+            .filter(|w| w.pos == pos && (w.theme == t1 || w.theme == "any"))
+            .map(|w| (*w, if w.theme == "any" { 0.35 } else { 1.0 }))
+            .collect();
+        if first.is_empty() {
+            continue;
+        }
+        let a = *rng.weighted(&first);
+        // 続く語のテーマ: 6.5 割は同じテーマ、残りは相性の良いテーマ
+        let links: Vec<&str> = LINKS.iter().filter(|l| l.0 == t1).map(|l| l.1).collect();
+        let t2 = if !links.is_empty() && rng.chance(0.35) {
+            *rng.pick(&links)
+        } else {
+            t1
+        };
+        let follows = |w: &&&Word| w.tags.iter().any(|t| a.tags.contains(t));
+        let next: Vec<&Word> = match pos {
+            'N' => vec![],
+            'O' => ok
+                .iter()
+                .filter(|w| w.pos == 'T' && (w.theme == t2 || w.theme == "any"))
+                .filter(follows)
+                .copied()
+                .collect(),
+            _ => ok
+                .iter()
+                .filter(|w| matches!(w.pos, 'N' | 'H') && w.theme == t2)
+                .filter(follows)
+                .copied()
+                .collect(),
+        };
+        let (t, parts) = match pos {
+            // 単独の名詞: fixed / bare は The を付けない、the は必ず付ける、他は 6 割で付ける
+            'N' if a.tags.iter().any(|t| *t == "fixed" || *t == "bare")
+                || (!a.tags.contains(&"the") && rng.chance(0.4)) =>
+            {
+                (a.text.to_string(), vec![a])
+            }
+            'N' => (format!("The {}", a.text), vec![a]),
+            _ if next.is_empty() => continue,
+            'O' => {
+                let b = *rng.pick(&next);
+                (format!("{} of {}", a.text, b.text), vec![a, b])
+            }
+            _ => {
+                let b = *rng.pick(&next);
+                (format!("{} {}", a.text, b.text), vec![a, b])
+            }
         };
         let ws = words(&t);
-        let dup = ws.iter().enumerate().any(|(i, x)| ws[..i].contains(x));
+        let stem = |w: &String| w.chars().take(4).collect::<String>();
+        let dup = ws
+            .iter()
+            .enumerate()
+            .any(|(i, x)| ws[..i].iter().any(|y| y == x || stem(y) == stem(x)));
         let lower = t.to_ascii_lowercase();
-        let dup = dup || BLOCKED.iter().any(|b| lower.contains(b));
-        if !dup && !ws.iter().any(|x| avoid.contains(x)) {
-            return t;
+        if dup || BLOCKED.iter().any(|b| lower.contains(b)) {
+            continue;
         }
-        if best.is_empty() && !dup {
-            best = t;
+        // 直近の単語は使わない。曲名の繰り返しは、他に無ければ許す
+        if ws.iter().any(|x| avoid.contains(x)) {
+            if fallback.0.is_empty() {
+                fallback = (t, parts);
+            }
+        } else if titles.contains(&lower) {
+            if best.0.is_empty() {
+                best = (t, parts);
+            }
+        } else {
+            return (t, parts);
         }
     }
-    best
+    if best.0.is_empty() { fallback } else { best }
 }

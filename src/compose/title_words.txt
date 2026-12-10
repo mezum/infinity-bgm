@@ -1,0 +1,469 @@
+# 曲名の語彙 (src/compose/title.rs が読む)。1 行 1 語: 語|品詞|テーマ|明暗と勢い|タグ
+#   品詞とタグ:
+#     A 形容詞 / P 自動詞の現在分詞 / M 名詞の修飾語 (Night Drive の Night) … タグ = 後に置ける名詞の分類
+#     N 名詞 (単独・The 付き・修飾語の後) / H 主名詞 (修飾語の後だけ) … タグ = その名詞の分類。
+#       fixed は修飾も The も付けない、bare は The を付けない、the は単独なら必ず The を付ける
+#     O 「X of …」の X … タグ = 後に置ける of の後ろの分類 / T of の後ろ … タグ = その分類
+#   テーマ: any はどのテーマとも組む
+#   明暗: B 明 / N 中立 / D 暗。続く + は勢いのある語 (穏やかな曲には出さない)、- は穏やかな語 (勢いのある曲には出さない)
+# ---- 汎用 ----
+Golden|A|any|B|lamp,tod,days,hall
+Endless|A|any|N|days,nights,path,land
+Distant|A|any|N|mover,skyfield,lamp,land,moonlight
+Silent|A|any|N-|hall,land,tod,skyfield,glacier
+Quiet|A|any|N-|tod,time,land,venue
+Silver|A|any|N|mover,moonlight
+Gentle|A|any|B-|breeze,rain,tod
+Hidden|A|any|N|land,hall,object,oasis,mirror
+Secret|A|any|N|land,hall,object,oasis,mirror
+Electric|A|any|N+|lamp,heart,nights,bass,pulse
+Colorful|A|any|B|lamp,plant,event,toy
+Moonlit|A|any|N-|land,hall,path
+Ancient|A|any|N|hall,land,object
+Forgotten|A|any|D-|hall,land,object,sound
+Lost|A|any|D|hall,land,object,mirror
+Rising|P|any|B+|heart,tide
+Falling|P|any|N|mover,falls
+Drifting|P|any|N-|falls,ship
+Shining|P|any|B|mover
+Glowing|P|any|N|lamp,screen
+Fading|P|any|D-|lamp,sound
+Flickering|P|any|D|lamp,screen
+Burning|P|any|N+|heart,lamp,car
+Dancing|P|any|B|lamp,falls,creature,skyglow
+Wandering|P|any|N-|breeze,bard
+Spinning|P|any|N|toy
+Racing|P|any|N+|hearts,car
+Night|M|any|D|drive,event,venue,breeze,rain,train
+Midnight|M|any|D|drive,event,hall,venue,train,carnival,station
+Summer|M|any|B|drive,event,breeze,rain,plant,days,nights
+Weekend|M|any|B|drive,event
+Morning|M|any|B-|drive,breeze
+Echoes|O|any|N|land,hall,time,tod,abstract,arena,maze,cosmos,season,crowd
+Edge|O|any|N|land,cosmos,tod
+Heart|O|any|N|land,cosmos,city,object
+Song|O|any|N|land,time,tod,group,cosmos,season,road
+Tale|O|any|N|land,hall,group,object
+Light|O|any|B|land,time,tod,cosmos
+Spirit|O|any|N|land,abstract,group,city,road,arena
+Dreams|O|any|N-|land,time,tod,cosmos,city,home,season
+Memories|O|any|N-|land,time,city,home,season
+Secrets|O|any|D|land,hall,group,object,maze
+Colors|O|any|B|land,time,tod,city,home,season
+Return|O|any|N+|group
+Whispers|O|any|D-|land,hall,time,tod
+Keeper|O|any|N|land,hall,object
+Shadow|O|any|D|hall,time,tod
+Ballad|O|any|N-|land,group,time,tod,city,road
+Anthem|O|any|B+|group,abstract,city,crowd,arena
+Tomorrow|T|any|B|time
+Yesterday|T|any|N-|time
+# ---- レース (euro-beat) ----
+Turbo|A|race|N+|car,speed
+Nitro|A|race|N+|car,speed
+Redline|A|race|N+|speed
+Supercharged|A|race|N+|car,heart
+Overdrive|N|race|N+|speed,bare
+Slipstream|N|race|N+|bare
+Velocity|N|race|N+|velocity,bare
+Final Lap|N|race|N+|fixed
+Top Gear|N|race|N+|fixed
+Highway|N|race|N|path
+Speedway|N|race|N+|path
+Circuit|N|race|N|path
+Fast Lane|N|race|N+|fixed
+Engines|H|race|N+|car
+Wheels|H|race|N+|car
+Rush|H|race|N+|speed
+Roaring|P|race|N+|car,crowd
+Coastal|M|race|B|path,drive
+Mountain|M|race|N|path,drive
+Sunset|M|race|B|drive,path
+Cruise|H|race|B|drive
+Drive|H|race|N|drive
+Chase|H|race|D+|drive
+the Open Road|T|race|N|road
+Speed|T|race|N+|abstract
+# ---- 都会 (house / euro-beat) ----
+Urban|A|city|N|venue,drive,sound
+Velvet|A|city|N-|venue,sound,nights
+Downtown|M|city|N|drive,lamp,nights
+Rooftop|M|city|B|event
+City|M|city|N|lamp,drive
+Disco|M|city|B+|event,lamp
+Avenue|N|city|N|venue
+Boulevard|N|city|N|venue
+Skyline|N|city|N|venue
+Metro|N|city|N|venue
+Dancefloor|N|city|B+|venue
+Nightlife|N|city|D+|venue,bare
+Groove|N|city|B|sound
+Uptown|H|city|B|venue
+Rhythm|H|city|N|sound
+Lights|H|city|B|lamp
+Party|H|city|B+|event
+the City|T|city|N|city
+the Streets|T|city|N|city
+# ---- 祝祭 (EDM) ----
+Massive|A|festival|N+|event,bass,crowd
+Euphoric|A|festival|B+|event,crowd,heart
+Festival|N|festival|B+|event
+Fireworks|N|festival|B+|show,bare
+Confetti|N|festival|B+|bare
+Spotlight|N|festival|B|show
+Celebration|N|festival|B+|event
+Bassline|N|festival|N+|bass
+Encore|N|festival|B+|event
+Main Stage|N|festival|N+|fixed
+Countdown|N|festival|N+|fixed
+Laser|M|festival|N+|lamp,show
+Stage|M|festival|N+|lamp
+Crowd|H|festival|N+|crowd
+Show|H|festival|N+|show
+the Crowd|T|festival|N+|crowd
+# ---- 宇宙 (trance) ----
+Cosmic|A|space|N|path,sound
+Stellar|A|space|N|mover,ship
+Lunar|A|space|N-|lunar,station
+Solar|A|space|B|solar
+Astral|A|space|N-|skyfield,lamp
+Galactic|A|space|N+|ship
+Nebula|N|space|N|skyfield
+Galaxy|N|space|N|skyfield
+Constellation|N|space|N|skyfield
+Supernova|N|space|N+|skyfield
+Stardust|N|space|N-|skyfield,bare
+Eclipse|N|space|D|skyfield,lunar
+Comet|N|space|N|mover
+Meteor|N|space|N+|mover
+Satellite|N|space|N-|mover,ship
+Starship|N|space|N|ship
+Orbit|N|space|N|fixed
+Starlight|N|space|B|skyglow,bare
+Aurora|N|space|B|skyglow
+Stars|H|space|B|mover
+Comets|H|space|N|mover
+Wind|H|space|N|solar
+Flare|H|space|N+|solar
+Star|M|space|N|path,hall,sound,station
+Moon|M|space|N-|hall,path
+Trail|H|space|N|path
+Voyage|H|space|N|path
+Signal|H|space|N|sound
+Garden|H|space|B-|hall
+Station|H|space|N|station
+the Stars|T|space|B|cosmos
+the Cosmos|T|space|N|cosmos
+the Galaxy|T|space|N|cosmos
+Deep Space|T|space|N|cosmos
+the Moon|T|space|N-|cosmos
+# ---- 時間帯 ----
+Dawn|N|time|B|tod
+Dusk|N|time|N-|tod,bare
+Sunrise|N|time|B|tod
+Sunset|N|time|N-|tod
+Nightfall|N|time|D|tod,bare
+Daybreak|N|time|B|tod,bare
+Twilight|N|time|N-|tod
+Afterglow|N|time|N-|tod
+Horizon|N|time|N|fixed
+Golden Hour|N|time|B|fixed
+Moonlight|N|time|N-|moonlight,bare
+Sun|H|time|B|tide
+Tide|H|time|N|tide
+Days|H|time|B|days
+Nights|H|time|D|nights
+Walk|H|time|N-|drive
+Parade|H|time|B+|event
+Breeze|H|time|B-|breeze
+Midnight|T|time|D|tod
+the Dawn|T|time|B|tod
+the Night|T|time|D|tod
+Summer|T|time|B|season
+the Evening|T|time|N-|tod
+# ---- 自然 ----
+Stormy|A|nature|D+|seaplace,nights
+Frozen|A|nature|D-|land
+Crystal|A|nature|B|water,land
+Verdant|A|nature|B|land,plant
+Autumn|A|nature|N-|leaves,rain,breeze
+Misty|A|nature|N-|land
+Emerald|A|nature|B|land,water
+Wild|A|nature|N+|land,plant
+Northern|A|nature|N|land,northern,glacier
+Spring|M|nature|B|breeze,rain,plant
+Ocean|M|nature|N|breeze,waves
+Sea|M|nature|N|breeze,waves
+Forest|N|nature|N|land
+Ocean|N|nature|N|seaplace
+Meadow|N|nature|B|land
+Valley|N|nature|N|land
+River|N|nature|N|water
+Waterfall|N|nature|B|water
+Glacier|N|nature|N|glacier
+Thunder|N|nature|D+|rolling,bare
+Rainbow|N|nature|B|skyglow
+Blossom|N|nature|B|plant
+Rain|H|nature|N-|falls,rain
+Snow|H|nature|N-|falls
+Wind|H|nature|N|breeze
+Waves|H|nature|N|waves,water,rolling
+Leaves|H|nature|N-|falls,leaves
+Petals|H|nature|B|falls
+Flowers|H|nature|B|plant
+Hills|H|nature|N|rolling
+Lights|H|nature|B|northern
+Blooming|P|nature|B|plant
+Rolling|P|nature|N|rolling
+Rushing|P|nature|N+|water
+Whispering|P|nature|D-|breeze,woods
+Woods|H|nature|N|woods
+the Forest|T|nature|N|land
+the Ocean|T|nature|N|land
+the Wind|T|nature|N|land
+the Seasons|T|nature|N|season
+the Valley|T|nature|N|land
+the Wild|T|nature|N+|land
+# ---- 冒険 ----
+Faraway|A|adventure|N|land,seaplace
+Vast|A|adventure|N|land,seaplace
+Untamed|A|adventure|N+|land
+Sunken|A|adventure|D|hall,object
+Brave|A|adventure|B+|person,heart
+Frontier|N|adventure|N|land
+Island|N|adventure|N|seaplace
+Canyon|N|adventure|N|land
+Summit|N|adventure|N+|land
+Ruins|N|adventure|D|hall
+Harbor|N|adventure|N|hall
+Oasis|N|adventure|B|oasis
+Lighthouse|N|adventure|N|hall
+Temple|N|adventure|N|hall
+Expedition|N|adventure|N+|path
+Voyage|N|adventure|N|path
+Compass|N|adventure|N|object
+Treasure|N|adventure|B|object
+Traveler|N|adventure|N|person,bard,the
+Explorer|N|adventure|N|person,the
+Road|H|adventure|N|path
+Trail|H|adventure|N|path
+Sailing|P|adventure|N|ship
+Ship|H|adventure|N|ship
+Sky|M|adventure|B|path,hall,ship,seaplace
+Desert|M|adventure|N|path,breeze,oasis
+the Frontier|T|adventure|N|land
+the Islands|T|adventure|N|land
+Distant Lands|T|adventure|N|land
+the Horizon|T|adventure|N|land
+the Seven Seas|T|adventure|N|land
+the Unknown|T|adventure|D|land
+# ---- ファンタジー ----
+Enchanted|A|fantasy|B|land,hall,object,plant
+Mystic|A|fantasy|N|hall,object,lamp
+Arcane|A|fantasy|N|object,hall
+Sacred|A|fantasy|N|hall,object
+Royal|A|fantasy|N|hall,object,person,event
+Realm|N|fantasy|N|land
+Citadel|N|fantasy|N|hall,crystal
+Tower|N|fantasy|N|hall,crystal
+Sanctuary|N|fantasy|N-|hall
+Shrine|N|fantasy|N|hall,crystal,the
+Crown|N|fantasy|N|object
+Sword|N|fantasy|N+|object
+Grimoire|N|fantasy|D|object
+Runes|N|fantasy|N|object
+Knight|N|fantasy|N|person,the
+Bard|N|fantasy|N|person,bard,the
+Mage|N|fantasy|N|person,the
+Oracle|N|fantasy|N|person,the
+Princess|N|fantasy|B|person,the
+Shimmering|P|fantasy|B|lamp,hall
+Crystal|M|fantasy|N|crystal,object
+Library|H|fantasy|N-|hall
+Garden|H|fantasy|B|hall
+the Realm|T|fantasy|N|land
+the Crown|T|fantasy|N|object
+the Ancients|T|fantasy|N|group
+Legends|T|fantasy|N|abstract
+the Old Kingdom|T|fantasy|N|land
+Magic|T|fantasy|B|abstract
+# ---- ミステリー ----
+Haunted|A|mystery|D|hall,object,attic,carnival,mirror
+Eerie|A|mystery|D|hall,sound,lamp
+Phantom|A|mystery|D|hall,sound,train
+Pale|A|mystery|D-|moonlight,person
+Foggy|A|mystery|D-|hall,land
+Manor|N|mystery|D|hall
+Labyrinth|N|mystery|D|hall
+Attic|N|mystery|D|attic
+Corridor|N|mystery|D|hall
+Carnival|N|mystery|D|carnival
+Mirror|N|mystery|D|mirror
+Locket|N|mystery|N|object
+Portrait|N|mystery|D|mirror
+Raven|N|mystery|D|creature,the
+Clocktower|N|mystery|D|hall,attic
+Lanterns|H|mystery|N|lamp
+Candles|H|mystery|N|lamp
+Alley|H|mystery|D|hall
+Train|H|mystery|D|train
+Footsteps|H|mystery|D|sound
+Waltz|H|mystery|D-|sound
+the Manor|T|mystery|D|hall
+Shadows|T|mystery|D|abstract
+Mystery|T|mystery|D|abstract
+the Forgotten|T|mystery|D|group
+# ---- サイバー ----
+Neon|A|cyber|N|venue,lamp,grid,screen,drive,nights,runner
+Cyber|A|cyber|N|venue,grid
+Digital|A|cyber|N|tech,screen,sound,heart
+Chrome|A|cyber|N|car
+Hyper|A|cyber|N+|sound,velocity
+Binary|A|cyber|N|tech
+Virtual|A|cyber|N|venue
+Synthetic|A|cyber|N|sound,heart
+Grid|N|cyber|N|tech,grid
+Network|N|cyber|N|tech
+Protocol|N|cyber|N|tech
+Firewall|N|cyber|N|tech
+Glitch|N|cyber|N|tech
+Hologram|N|cyber|N|screen
+Mainframe|N|cyber|N|tech
+Frequency|N|cyber|N|bare
+Screens|H|cyber|N|screen
+Circuits|H|cyber|N|tech
+Pulse|H|cyber|N+|sound,pulse
+Runner|H|cyber|N+|runner
+Stream|H|cyber|N|data
+Data|M|cyber|N|data
+Pulsing|P|cyber|N+|lamp,sound
+the Machine|T|cyber|N|object
+the Future|T|cyber|N|time
+# ---- レトロゲーム (chiptune) ----
+Clever|A|puzzle|B|riddle
+Curious|A|puzzle|B|creature,riddle
+Pixel|A|puzzle|N|kingdom,person,creature,event,runner
+8-Bit|A|puzzle|N|person,kingdom,sound,event,creature
+Bouncy|A|puzzle|B|toy,creature
+Clockwork|A|puzzle|N|toy,kingdom,creature
+Tricky|A|puzzle|N|riddle,toy
+Blocks|N|puzzle|N|toy,bare
+Marbles|N|puzzle|B|toy,bare
+Dominoes|N|puzzle|N|toy,bare
+Gems|N|puzzle|B|toy,bare
+Cubes|N|puzzle|N|toy,bare
+Gears|N|puzzle|N|toy,bare
+Prism|N|puzzle|B|toy
+Maze|N|puzzle|N|fixed
+Riddle|N|puzzle|N|riddle
+Sprite|N|puzzle|B|creature
+Cartridge|N|puzzle|N|fixed
+Arcade|N|puzzle|B|venue
+Dungeon|N|puzzle|D|hall
+Hero|H|puzzle|B+|person
+Kingdom|H|puzzle|N|kingdom
+Town|H|puzzle|B|kingdom
+Party|H|puzzle|B+|event
+Adventure|H|puzzle|B|event
+Tumbling|P|puzzle|N|toy
+Bouncing|P|puzzle|B|toy
+Shifting|P|puzzle|N|toy
+Puzzle|M|puzzle|N|event
+the Maze|T|puzzle|N|maze
+the Arcade|T|puzzle|B|maze
+the Dungeon|T|puzzle|D|maze
+# ---- 日常 ----
+Cozy|A|cozy|B-|venue,time,event
+Sunny|A|cozy|B|time,days,day,event
+Sweet|A|cozy|B|object,days
+Lazy|A|cozy|B-|time,days,creature
+Happy|A|cozy|B|event,creature,days
+Little|A|cozy|B|object,venue,creature
+Lucky|A|cozy|B|object,day
+Sleepy|A|cozy|B-|time,creature,venue
+Cafe|N|cozy|B|venue
+Bakery|N|cozy|B|venue
+Afternoon|N|cozy|B-|time,bare
+Sunday|N|cozy|B|time,bare
+Holiday|N|cozy|B|time
+Picnic|N|cozy|B|event
+Tea Party|N|cozy|B|event
+Pancakes|N|cozy|B|object,bare
+Cookies|N|cozy|B|object,bare
+Postcard|N|cozy|B|object
+Balloons|N|cozy|B|object
+Kitten|N|cozy|B|creature,the
+Puppy|N|cozy|B|creature,the
+Garden|H|cozy|B|venue
+Day|H|cozy|B|day
+Stroll|H|cozy|B-|drive
+Market|H|cozy|B|event
+Sleeping|P|cozy|B-|creature
+Sunday|M|cozy|B|event,drive
+Coffee|M|cozy|B|venue
+Candy|M|cozy|B|venue
+Shop|H|cozy|B|venue
+Home|T|cozy|B|home
+the Garden|T|cozy|B|home
+Small Things|T|cozy|B|home
+# ---- アクション ----
+Blazing|A|action|N+|action,heart
+Fearless|A|action|B+|person,heart
+Mighty|A|action|N+|person,action
+Bold|A|action|B+|action,person,heart
+Swift|A|action|N+|strike
+Heroic|A|action|B+|person,heart
+Unstoppable|A|action|N+|person
+Final|A|action|N+|action,bout,comeback
+Strike|N|action|N+|action,strike
+Dash|N|action|N+|action,bare
+Combo|N|action|N+|action,bare
+Showdown|N|action|D+|action
+Clash|N|action|N+|action
+Impact|N|action|N+|action,bare
+Duel|N|action|D+|action
+Comeback|N|action|B+|comeback
+Rival|N|action|N+|person,the
+Challenger|N|action|N+|person,the
+Hero|H|action|B+|person
+Hearts|H|action|N+|heart,hearts
+Spirit|H|action|N+|heart
+Soul|H|action|N+|heart
+Round|H|action|N+|bout
+Thunder|M|action|N+|action
+Lightning|M|action|N+|action
+Shadow|M|action|D+|action
+Boss|M|action|N+|bout
+the Arena|T|action|N+|arena
+Courage|T|action|B+|abstract
+the Brave|T|action|B+|group
+Heroes|T|action|B+|group
+# ---- スポーツ ----
+Perfect|A|sports|B|game,day
+Winning|A|sports|B+|game
+Clutch|A|sports|N+|game
+Unbeaten|A|sports|B+|person
+Kickoff|N|sports|B+|fixed
+Overtime|N|sports|N+|fixed
+Victory|N|sports|B+|fixed
+Match Point|N|sports|N+|fixed
+Home Run|N|sports|B+|fixed
+Slam Dunk|N|sports|B+|fixed
+Relay|N|sports|N+|fixed
+Sprint|N|sports|N+|game
+Goal|N|sports|B+|game
+Champion|N|sports|B+|person,the
+Rookie|N|sports|B|person,the
+Stadium|N|sports|N+|fixed
+Shot|H|sports|N+|game
+Play|H|sports|B+|game
+Game|M|sports|N+|day
+Victory|M|sports|B+|victory
+Lap|H|sports|B+|victory
+Dance|H|sports|B|victory
+Day|H|sports|B|day
+Pounding|P|sports|N+|heart
+Victory|T|sports|B+|abstract
+Champions|T|sports|B+|group
+Glory|T|sports|B+|abstract
+the Stadium|T|sports|N+|arena
