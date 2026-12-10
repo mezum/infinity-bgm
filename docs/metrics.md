@@ -120,6 +120,7 @@ cargo test --release spice_rules -- --nocapture                       # dim / su
 | カットイン系ではキーも大きく変えてよい (要望) | 重ねない繋ぎの前の曲とのキーの差・余韻との半音の衝突 | キーの差が 12 通りのうち 10 通り以上・主音は 12 音とも 5 曲以上、重ねる組は同じキー・相対調か 5 度 (`keys_spread_with_cut_transitions`)。余韻が残る繋ぎの余韻は次の曲のセットアップ (和声無し) の上に乗るので半音の組は 0、キーも合わせない (`tail_link_avoids_semitone_clash`) |
 | (特に EDM の) ビルドのコード進行が似たような上昇系に偏っている (docs/harmony.md 9 章) | ビルドの進行の型の分布・根音の動き (2 度上行が半分以上 = rising)・根音の列の種類・ドロップの頭への繋がり (`build_report`。改善前 rising 57〜86%、改善後 24〜40%) | rising の型 40% 以下・根音の動きの rising 45% 以下、型 5 種以上・根音の列 25 種以上 (60 シード)、rising 以外の 1 つの型が 3 割以下、最後の和音が次のセクションの頭へ繋がる (4 度上・5 度上・全音上・半音上・主和音のペダル・V → IV)、2 回目のビルドが同じ型の曲 3〜8 割 (`build_progressions`) |
 | dim、sus2/4 の使うタイミングを減らした方が良い。特に euro-beat で不自然な移動の仕方を感じた。スパイスなので入れすぎると曲を変質させる (docs/harmony.md 10 章) | dim / sus のある曲の割合・1 曲あたりの数・どちらも無い曲・未解決の sus・メロディの 3 度とぶつかる sus・前後が半音で繋がらない dim (`spice_report`。改善前 eurobeat dim 45%・sus 82%・どちらも無い 12%、跳躍で入る dim 31/34、改善後 dim 3%・sus 35%・どちらも無い 65%) | 未解決の sus・3 度とぶつかる sus・半音で繋がらない dim が 0、dim のある曲 2 割以下 (eurobeat 1 割以下)、どちらも無い曲 45% 以上 (全体で半分以上)、1 曲に dim 2・sus 3 まで (`spice_rules`)。dim の無い曲 85% 以上・sus の無い曲 50% 以上 (`dim_and_sus_places`)、場所外の sus 0.3 / 曲以下 (`mood_limits`) |
+| 分数コード指定できた方が良さそう。転回形コードを使った方が収まりがいい和音がありそう (docs/harmony.md 12 章) | ベース音の隣どうしの音程の分布・4 度超の跳躍の割合・転回形で順次にできる跳躍・分数コードの数と種類と文脈 (`bass_report`・`inversion_contexts`。4 度超の跳躍 前 26〜38% → 後 26〜37%、転回形 1 曲 0.2〜3.0 個) | 転回形は前後のベースとも 2 半音以内、構成音でないベースは次の和音まで保つ、セクション頭・最後の和音・ブロックの頭 (ペダル以外) は 0、1 曲 6 個まで、量はユーロビート・チップチューン > ハウス・トランス > EDM (0.5 以下)、4 度超の跳躍が入れる前より増えない (`inversions_smooth_the_bass`) |
 | パンをもう少し大袈裟に左右に振って音空間を広く使って欲しい (docs/sound_design.md「ステレオの広がり」) | Side / Mid のエネルギー比・帯域別の L/R 相関・L/R の RMS の差 (曲全体・セクション)・モノラル化の RMS の低下・1 拍ごとの L/R の動き (`stereo_report`。改善前 S/M ダンス系 -8.3〜-11.2 dB・チップ -26.0 dB、改善後 -6.8〜-8.1 dB・-22.0 dB) | S/M ダンス系 -10.5 dB 以上・チップチューン -24 dB 以上、モノラル化 -1.5 dB 以内、150 Hz 以下の相関 0.9 以上、L−R 曲全体 ±1 dB・セクション ±2.5 dB、キック・ベース・リードは中央 (`stereo_width_and_mono`) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
@@ -222,7 +223,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 |---|---|
 | `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` |
 | `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `bass_root_degree` `bass_pattern_distribution` |
-| `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` |
+| `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` `inversions_smooth_the_bass` |
 | `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` |
 | `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
 | `mood.rs` | `mood_limits` `mood_levels_keep_limits` `mood_parse_auto_and_overlap_keys` `mood_changes_in_endless_chain` |
@@ -232,7 +233,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 |---|---|
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` |
-| `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` |
+| `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` |
 | `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/title.rs` | `title_report` |
