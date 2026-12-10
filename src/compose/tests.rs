@@ -59,6 +59,85 @@ fn generate_roundtrip_and_structure() {
     }
 }
 
+/// 音作り: チェーンとオートメーションの参照が描画側で解決でき、役割どおりのチェーンが書かれている
+#[test]
+fn sound_chains() {
+    use crate::fx::FxSpec;
+    let mut leads = BTreeSet::new();
+    for g in GENRES {
+        for seed in SEEDS.iter().copied().chain(100..110) {
+            let s = generate(g, seed, &Options::default());
+            // オートメーション先 (fx.reverb.mix など) とサイドチェインの参照を描画側で検証する
+            crate::render::Renderer::new(&s).unwrap_or_else(|e| panic!("{g:?} {seed}: {e}"));
+            let reverbs = s
+                .tracks
+                .iter()
+                .flat_map(|t| &t.fx)
+                .filter(|f| matches!(f, FxSpec::Reverb(_)))
+                .count();
+            let haas = s
+                .tracks
+                .iter()
+                .flat_map(|t| &t.fx)
+                .any(|f| matches!(f, FxSpec::Haas(_)));
+            assert!(!haas, "{g:?} {seed}: haas は使わない (モノラル互換)");
+            let y = s.to_yaml().unwrap();
+            if g == Genre::Chiptune {
+                assert_eq!(reverbs, 0, "{g:?} {seed}: チップチューンにリバーブ");
+            } else {
+                assert!(
+                    (3..=6).contains(&reverbs),
+                    "{g:?} {seed}: リバーブ {reverbs} 本"
+                );
+            }
+            for t in &s.tracks {
+                let has = |name: &str| t.fx.iter().any(|f| f.name() == name);
+                let sidechained =
+                    t.fx.iter()
+                        .any(|f| matches!(f, FxSpec::Comp(c) if c.source == "kick"));
+                match t.name.as_str() {
+                    // 低域 (キック・ベース) は中央・ドライ。他のパートは eq か filter で低域を切る
+                    "kick" | "bass" | "tri" => {
+                        assert!(!has("reverb") && t.pan == 0.0, "{g:?} {seed}: {}", t.name)
+                    }
+                    _ if g != Genre::Chiptune => {
+                        assert!(
+                            has("eq") || has("filter"),
+                            "{g:?} {seed}: {} に eq が無い",
+                            t.name
+                        )
+                    }
+                    _ => {}
+                }
+                if g != Genre::Chiptune
+                    && matches!(t.name.as_str(), "bass" | "pad" | "chords" | "lead")
+                {
+                    assert!(
+                        sidechained,
+                        "{g:?} {seed}: {} にサイドチェインが無い",
+                        t.name
+                    );
+                }
+                if t.name == "lead"
+                    && let crate::score::Instrument::Synth(p) = &t.inst
+                {
+                    leads.insert((g as u8, format!("{:?}{:?}", p.preset, p.osc2_level)));
+                }
+            }
+            // ADSR は譜面に明示される
+            assert!(
+                y.contains("attack:") && y.contains("release:"),
+                "{g:?} {seed}"
+            );
+        }
+    }
+    // 曲ごとの個性: チップチューン以外はシードによってリードの音色が変わる
+    for g in [Genre::House, Genre::Trance, Genre::Edm, Genre::Eurobeat] {
+        let n = leads.iter().filter(|x| x.0 == g as u8).count();
+        assert!(n >= 2, "{g:?}: リードの音色が 1 種類しかない");
+    }
+}
+
 /// メロディの品質指標 (docs/genres.md 7.4 と docs/melody.md 5 章の目安)
 #[test]
 fn melody_quality() {
@@ -332,7 +411,8 @@ fn measure(pcm: &[f32]) -> Mix {
 }
 
 /// ミックスの検証表: 全ジャンル × 5 シードの RMS・ピーク・リミッタ前ピーク・帯域バランス・ステレオ・描画時間。
-/// 1 シード目はトラックごとのソロでもステレオを測る。
+/// `MIX_SOLO=1` で 1 シード目をトラックごとのソロでも測る (ステレオの確認用、数分掛かる)。
+/// `MIX_SEEDS=1,2` でシードを絞れる。
 /// `cargo test --release -- --ignored mix_report --nocapture --test-threads=1`
 #[test]
 #[ignore]
@@ -342,8 +422,12 @@ fn mix_report() {
     );
     println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let mut solo_rows = vec![];
+    let seeds: Vec<u64> = std::env::var("MIX_SEEDS")
+        .map(|v| v.split(',').map(|x| x.trim().parse().unwrap()).collect())
+        .unwrap_or(SEEDS.to_vec());
+    let solo = std::env::var("MIX_SOLO").is_ok();
     for g in GENRES {
-        for seed in SEEDS {
+        for &seed in &seeds {
             let s = generate(g, seed, &Options::default());
             let s = Score::from_yaml(&s.to_yaml().unwrap()).unwrap();
             let t0 = std::time::Instant::now();
@@ -370,7 +454,7 @@ fn mix_report() {
                 m.corr,
                 m.mono_db,
             );
-            if seed != SEEDS[0] {
+            if !solo || seed != seeds[0] {
                 continue;
             }
             // トラックごとのソロ (他のトラックは volume 0。サイドチェインの検出は volume の前なので効いたまま)
@@ -393,5 +477,37 @@ fn mix_report() {
     println!("\n| genre | track | RMS | 相関 | モノ化 |\n|---|---|---|---|---|");
     for r in solo_rows {
         println!("{r}");
+    }
+}
+
+/// トラックごとの負荷の内訳 (fx を外したとき・ノートを外したときに減る描画時間)。
+/// `cargo test --release -- --ignored track_cost --nocapture --test-threads=1`
+#[test]
+#[ignore]
+fn track_cost() {
+    let time = |s: &Score| {
+        let t0 = std::time::Instant::now();
+        crate::render(s).unwrap();
+        t0.elapsed().as_secs_f64()
+    };
+    for g in [Genre::Trance, Genre::Edm, Genre::Eurobeat] {
+        let s = generate(g, 2, &Options::default());
+        let base = time(&s);
+        println!("{g:?}: 全体 {base:.2} 秒");
+        for i in 0..s.tracks.len() {
+            let mut nofx = s.clone();
+            nofx.tracks[i].fx.clear();
+            nofx.tracks[i]
+                .clips
+                .retain(|c| !c.param.as_deref().is_some_and(|p| p.starts_with("fx.")));
+            let mut nonotes = s.clone();
+            nonotes.tracks[i].clips.retain(|c| c.param.is_some());
+            println!(
+                "  {:8} fx {:.2} 秒 / 音源 {:.2} 秒",
+                s.tracks[i].name,
+                base - time(&nofx),
+                base - time(&nonotes)
+            );
+        }
     }
 }

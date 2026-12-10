@@ -310,7 +310,7 @@ tracks:
     fx:
       - { type: drive, amount: 2.5, mix: 0.4 }
       - { type: eq, hp: 35, mid: -3, mid_freq: 300 }
-      - { type: comp, source: kick, threshold: -30, ratio: 6, release: 120 }
+      - { type: comp, source: kick, threshold: -10, ratio: 6, release: 120 }
     clips:
       - { clip: offbass, at: 5, loop: 8, follow: root, octave: -2 }
       - { clip: sweep, at: 9, param: filter.cutoff }
@@ -511,7 +511,7 @@ mods:
 fx:
   - { type: eq, hp: 200, mid2: 2, mid2_freq: 3000 }        # fx[0]
   - { type: chorus, rate: 0.6, mix: 0.3 }                  # fx[1]
-  - { type: comp, source: kick, threshold: -26, ratio: 4 } # fx[2]
+  - { type: comp, source: kick, threshold: -5, ratio: 4 }  # fx[2]
   - { type: delay, time: 0.75, mix: 0.2, lowcut: 400 }     # fx[3]
   - { type: reverb, size: 0.8, mix: 0.2, predelay: 20 }    # fx[4]
 ```
@@ -563,7 +563,7 @@ fx:
 `comp` の `source` にトラック名を書くと、そのトラックの信号で検出して自分を圧縮する (キックでベースやパッドを下げる、いわゆるポンピング)。
 
 ```yaml
-- { type: comp, source: kick, threshold: -30, ratio: 8, attack: 1, release: 150 }
+- { type: comp, source: kick, threshold: -11, ratio: 8, attack: 1, release: 150 }
 ```
 
 - 検出に使うのは source トラックの **fx チェーン通過後・volume / pan の前** の信号。source の volume を 0 にしても検出は効く (聞こえないゴーストキックで揺らす技が使える)

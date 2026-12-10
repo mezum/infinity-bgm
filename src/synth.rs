@@ -249,7 +249,7 @@ macro_rules! plain_serde {
 }
 
 patch_struct!(
-    SynthParams, SynthPatch, always [osc] {
+    SynthParams, SynthPatch, always [osc, attack, decay, sustain, release] {
         /// 音色プリセット (他のプロパティの既定値を決める)
         preset: Option<Preset> = None,
         osc: Wave = Wave::Saw,

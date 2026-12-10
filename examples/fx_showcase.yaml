@@ -84,7 +84,7 @@ tracks:
     fx:
       - { type: eq, hp: 400, high: 2 }
       - { type: notepan, mode: alternate, depth: 0.4 }
-      - { type: comp, source: kick, threshold: -30, ratio: 3, release: 80 }
+      - { type: comp, source: kick, threshold: -4, ratio: 3, release: 80 }
     clips:
       - { clip: hats16, at: 5, loop: 12 }
 
@@ -93,7 +93,7 @@ tracks:
     inst: { type: synth, preset: sub_bass }
     volume: 0.35
     fx:
-      - { type: comp, source: kick, threshold: -32, ratio: 8, attack: 1, release: 150, knee: 6 }
+      - { type: comp, source: kick, threshold: -11, ratio: 8, attack: 1, release: 150, knee: 6 }
     clips:
       - { clip: sub, at: 9, loop: 8, follow: root, octave: -2 }
 
@@ -118,7 +118,7 @@ tracks:
       - { type: eq, hp: 20 }
       - { type: tremolo, depth: 0.5, sync: 0.5, wave: triangle }
       - { type: chorus, sync: 8, depth: 4, mix: 0.4, phase: 0.5 }
-      - { type: comp, source: kick, threshold: -30, ratio: 6, release: 200 }
+      - { type: comp, source: kick, threshold: -8, ratio: 6, release: 200 }
       - { type: reverb, size: 0.9, mix: 0.3, predelay: 30, lowcut: 200, highcut: 7000 }
     clips:
       - { clip: padbar, at: 1, loop: 16, follow: chord, octave: -1 }
@@ -131,7 +131,7 @@ tracks:
     pan: -0.2
     fx:
       - { type: flanger, delay: 1, depth: 3, feedback: 0.6, sync: 8, mix: 0.5 }
-      - { type: comp, source: kick, threshold: -28, ratio: 4 }
+      - { type: comp, source: kick, threshold: -7, ratio: 4 }
     clips:
       - { clip: stabs, at: 9, loop: 8, follow: chord }
 
@@ -181,7 +181,7 @@ tracks:
     fx:
       - { type: eq, hp: 200, mid2: 2, mid2_freq: 3000 }
       - { type: chorus, rate: 0.6, depth: 3, mix: 0.3 }
-      - { type: comp, source: kick, threshold: -26, ratio: 4, release: 120 }
+      - { type: comp, source: kick, threshold: -5, ratio: 4, release: 120 }
       - { type: delay, time: 0.75, feedback: 0.35, mix: 0.2, lowcut: 400 }
       - { type: reverb, size: 0.8, mix: 0.2, predelay: 20, lowcut: 250 }
     clips:

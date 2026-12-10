@@ -10,17 +10,18 @@
 //! ジャンルごとの規則の根拠は docs/genres.md、メロディの作法は docs/melody.md (【確】= 出典あり、【補】= 補完)。
 
 mod melody;
+mod sound;
 mod stats;
 
 pub use stats::{MELODY_TRACKS, MelodyStats, analyze};
 
-use crate::fx::{Autopan, Chorus, Crush, Delay, Drive, Duck, FilterFx, FxSpec, Reverb, Width};
+use crate::fx::{FilterFx, FxSpec};
 use crate::score::{
     Chord, ChordBars, ChordProg, Clip, Curve, Follow, Genre, Instrument, KeyChange, Master, Meter,
     MeterChange, NoteSeq, Placement, Pos, Root, Scale, Score, Section, SectionKind, TempoChange,
     Track,
 };
-use crate::synth::{DrumKind, DrumParams, FilterMode, NoiseKind, SynthParams, Wave};
+use crate::synth::FilterMode;
 use melody::{BAR, Note};
 use std::collections::BTreeMap;
 
@@ -1247,46 +1248,6 @@ const PATTERNS: &[(&str, &str)] = &[
     ("harp", "1:16 5 8 10 8 5 1 5 8 10 8 5 1 5 8 10"),
 ];
 
-fn synth(osc: Wave, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut p = SynthParams {
-        osc,
-        ..Default::default()
-    };
-    f(&mut p);
-    Instrument::Synth(p)
-}
-
-fn drum(kind: DrumKind, f: impl FnOnce(&mut DrumParams)) -> Instrument {
-    let mut p = DrumParams {
-        kind,
-        ..Default::default()
-    };
-    f(&mut p);
-    Instrument::Drum(p)
-}
-
-fn reverb(size: f32, mix: f32) -> FxSpec {
-    FxSpec::Reverb(Reverb {
-        size,
-        mix,
-        ..Default::default()
-    })
-}
-fn delay(time: f32, feedback: f32, mix: f32) -> FxSpec {
-    FxSpec::Delay(Delay {
-        time,
-        feedback,
-        mix,
-        ..Default::default()
-    })
-}
-fn duck(depth: f32, release: f32) -> FxSpec {
-    FxSpec::Duck(Duck {
-        depth,
-        release,
-        ..Default::default()
-    })
-}
 fn filter(mode: FilterMode, cutoff: f32) -> FxSpec {
     FxSpec::Filter(FilterFx {
         mode,
@@ -1294,523 +1255,13 @@ fn filter(mode: FilterMode, cutoff: f32) -> FxSpec {
         ..Default::default()
     })
 }
-fn chorus(mix: f32) -> FxSpec {
-    FxSpec::Chorus(Chorus {
-        mix,
-        ..Default::default()
-    })
-}
-fn width(amount: f32) -> FxSpec {
-    FxSpec::Width(Width { amount })
-}
-fn eq(low: f32, high: f32) -> FxSpec {
-    FxSpec::Eq(crate::fx::Eq {
-        low,
-        high,
-        ..Default::default()
-    })
-}
-
-/// トラックの定義 (名前, 音源, 音量, パン, エフェクト, follow, オクターブ)。
-/// 音量は全ジャンルで RMS が -18〜-12 dBFS に収まるよう検証しながら決めた
-fn define_tracks(b: &mut Builder, p: &Plan) {
-    let g = p.genre;
-    let lo = p.lead_oct;
-    let chip = g == Genre::Chiptune;
-    let noise = if chip {
-        NoiseKind::Lfsr
-    } else {
-        NoiseKind::White
-    };
-    // --- ドラム ---
-    b.track(
-        "kick",
-        drum(DrumKind::Kick, |d| {
-            d.tone = if chip { 0.15 } else { 0.5 };
-            d.decay = if chip { 0.6 } else { 1.0 };
-            d.tune = if g == Genre::House { -1.0 } else { 0.0 };
-        }),
-        if chip { 0.45 } else { 0.55 },
-        0.0,
-        vec![],
-        (Follow::None, 0),
-    );
-    b.track(
-        "clap",
-        drum(DrumKind::Clap, |_| {}),
-        0.32,
-        0.0,
-        vec![reverb(0.45, 0.18)],
-        (Follow::None, 0),
-    );
-    b.track(
-        "snare",
-        drum(DrumKind::Snare, |d| {
-            d.tone = 0.6;
-            d.noise = noise;
-        }),
-        if chip { 0.3 } else { 0.26 },
-        0.0,
-        if chip {
-            vec![filter(FilterMode::Hp, 150.0)]
-        } else {
-            vec![filter(FilterMode::Hp, 200.0), reverb(0.55, 0.2)]
-        },
-        (Follow::None, 0),
-    );
-    b.track(
-        "hat",
-        drum(DrumKind::Hat, |d| {
-            d.noise = noise;
-            d.tone = 0.7;
-        }),
-        0.16,
-        0.25,
-        vec![],
-        (Follow::None, 0),
-    );
-    b.track(
-        "ohat",
-        drum(DrumKind::OpenHat, |d| {
-            d.decay = 0.5;
-            d.noise = noise;
-        }),
-        0.18,
-        -0.15,
-        vec![],
-        (Follow::None, 0),
-    );
-    b.track(
-        "perc",
-        if g == Genre::Eurobeat {
-            drum(DrumKind::Hat, |d| {
-                d.tone = 0.95;
-                d.decay = 0.7;
-            })
-        } else {
-            drum(DrumKind::Tom, |d| {
-                d.tune = if g == Genre::Edm { -3.0 } else { 7.0 };
-                d.decay = 0.5;
-            })
-        },
-        0.16,
-        0.35,
-        vec![FxSpec::Autopan(Autopan {
-            period: 4.0,
-            depth: 0.4,
-        })],
-        (Follow::None, 0),
-    );
-    b.track(
-        "shaker",
-        drum(DrumKind::Hat, |d| {
-            d.tone = 0.9;
-            d.decay = 0.4;
-        }),
-        0.12,
-        -0.3,
-        vec![duck(0.3, 0.3)],
-        (Follow::None, 0),
-    );
-    b.track(
-        "crash",
-        drum(DrumKind::Crash, |d| d.noise = noise),
-        0.2,
-        -0.2,
-        vec![],
-        (Follow::None, 0),
-    );
-    b.track(
-        "riser",
-        drum(DrumKind::Riser, |_| {}),
-        0.16,
-        0.0,
-        vec![delay(0.5, 0.3, 0.2), reverb(0.8, 0.3)],
-        (Follow::None, 0),
-    );
-    b.track(
-        "fall",
-        drum(DrumKind::Fall, |_| {}),
-        0.14,
-        0.0,
-        vec![reverb(0.8, 0.35)],
-        (Follow::None, 0),
-    );
-
-    if chip {
-        // 2A03 風: パルス 2 本 + 三角波 + ノイズ。リバーブは使わない (docs 5.7)
-        b.track(
-            "tri",
-            synth(Wave::Triangle, |s| {
-                s.voices = 1;
-                s.attack = 0.002;
-                s.decay = 0.1;
-                s.sustain = 0.9;
-                s.release = 0.02;
-            }),
-            0.42,
-            0.0,
-            vec![duck(0.25, 0.3)],
-            (Follow::Root, -1),
-        );
-        b.track(
-            "lead",
-            synth(Wave::Pulse, |s| {
-                s.duty = 0.25;
-                s.voices = 2;
-                s.attack = 0.001;
-                s.decay = 0.12;
-                s.sustain = 0.75;
-                s.release = 0.04;
-            }),
-            0.16,
-            -0.2,
-            vec![],
-            (Follow::None, lo),
-        );
-        b.track(
-            "pulse2",
-            synth(Wave::Pulse, |s| {
-                s.duty = 0.5;
-                s.voices = 2;
-                s.attack = 0.001;
-                s.decay = 0.12;
-                s.sustain = 0.6;
-                s.release = 0.04;
-            }),
-            0.08,
-            0.3,
-            vec![],
-            (Follow::None, lo),
-        );
-        b.track(
-            "arp",
-            synth(Wave::Pulse, |s| {
-                s.duty = 0.125;
-                s.voices = 4;
-                s.attack = 0.001;
-                s.decay = 0.08;
-                s.sustain = 0.5;
-                s.release = 0.03;
-            }),
-            0.07,
-            0.1,
-            vec![FxSpec::Crush(Crush {
-                bits: 6.0,
-                downsample: 2.0,
-                mix: 0.5,
-            })],
-            (Follow::Chord, 0),
-        );
-        return;
-    }
-
-    // --- ベース ---
-    let bass = match g {
-        Genre::Eurobeat => synth(Wave::Saw, |s| {
-            s.voices = 1;
-            s.sub = 0.3;
-            s.attack = 0.002;
-            s.decay = 0.12;
-            s.sustain = 0.4;
-            s.release = 0.04;
-            s.filter.mode = FilterMode::Lp;
-            s.filter.cutoff = 900.0;
-            s.filter.env = 2.0;
-            s.filter.decay = 0.1;
-        }),
-        _ => synth(Wave::Saw, |s| {
-            s.voices = 1;
-            s.sub = 0.5;
-            s.attack = 0.003;
-            s.decay = 0.15;
-            s.sustain = 0.5;
-            s.release = 0.05;
-            s.filter.mode = FilterMode::Lp;
-            s.filter.cutoff = if g == Genre::Edm { 600.0 } else { 420.0 };
-            s.filter.reso = 0.3;
-            s.filter.env = 2.5;
-            s.filter.decay = 0.12;
-        }),
-    };
-    let bass_fx = match g {
-        Genre::Edm => vec![
-            FxSpec::Drive(Drive {
-                amount: 3.0,
-                mix: 0.5,
-            }),
-            duck(0.85, 0.4),
-        ],
-        Genre::Eurobeat => vec![duck(0.4, 0.3)],
-        _ => vec![
-            FxSpec::Drive(Drive {
-                amount: 2.0,
-                mix: 0.3,
-            }),
-            duck(0.8, 0.45),
-        ],
-    };
-    b.track("bass", bass, 0.34, 0.0, bass_fx, (Follow::Root, -2));
-
-    // --- パッド (ブレイク・イントロ・ヴァースの下地) ---
-    b.track(
-        "pad",
-        synth(Wave::Saw, |s| {
-            s.unison = 5;
-            s.detune = 0.12;
-            s.voices = 6;
-            s.attack = 0.4;
-            s.decay = 1.0;
-            s.sustain = 0.8;
-            s.release = 0.8;
-            s.filter.mode = FilterMode::Lp;
-            s.filter.cutoff = 3000.0;
-            s.filter.reso = 0.15;
-            s.filter.lfo_depth = 0.3;
-            s.filter.lfo_period = 8.0;
-        }),
-        0.1,
-        0.0,
-        vec![
-            filter(FilterMode::Hp, 180.0),
-            chorus(0.4),
-            reverb(0.85, 0.35),
-            width(1.4),
-            duck(0.6, 0.5),
-        ],
-        (Follow::Chord, 0),
-    );
-
-    // --- コードのリズム楽器 (スタブ / ゲート / pluck / ブラス) ---
-    let (chords, cvol, cfx) = match g {
-        Genre::House => (
-            synth(Wave::Saw, |s| {
-                s.unison = 3;
-                s.detune = 0.08;
-                s.voices = 8;
-                s.attack = 0.002;
-                s.decay = 0.25;
-                s.sustain = 0.15;
-                s.release = 0.12;
-                s.filter.mode = FilterMode::Lp;
-                s.filter.cutoff = 1800.0;
-                s.filter.env = 1.5;
-                s.filter.decay = 0.15;
-            }),
-            0.1,
-            vec![
-                filter(FilterMode::Hp, 200.0),
-                delay(0.75, 0.3, 0.15),
-                reverb(0.5, 0.2),
-                duck(0.5, 0.4),
-            ],
-        ),
-        Genre::Trance => (
-            synth(Wave::Saw, |s| {
-                s.unison = 5;
-                s.detune = 0.15;
-                s.voices = 8;
-                s.attack = 0.003;
-                s.decay = 0.1;
-                s.sustain = 0.7;
-                s.release = 0.04;
-                s.filter.mode = FilterMode::Lp;
-                s.filter.cutoff = 3500.0;
-            }),
-            0.07,
-            vec![filter(FilterMode::Hp, 250.0), width(1.6), duck(0.5, 0.4)],
-        ),
-        Genre::Edm => (
-            synth(Wave::Saw, |s| {
-                s.unison = 4;
-                s.detune = 0.1;
-                s.voices = 8;
-                s.attack = 0.002;
-                s.decay = 0.2;
-                s.sustain = 0.0;
-                s.release = 0.15;
-                s.filter.mode = FilterMode::Lp;
-                s.filter.cutoff = 1500.0;
-                s.filter.env = 2.5;
-                s.filter.decay = 0.18;
-            }),
-            0.11,
-            vec![
-                filter(FilterMode::Hp, 200.0),
-                delay(0.75, 0.35, 0.2),
-                reverb(0.6, 0.2),
-                duck(0.5, 0.4),
-            ],
-        ),
-        _ => (
-            // ブラス: フィルタエンベロープで立ち上がりを作る (docs 4.7)
-            synth(Wave::Saw, |s| {
-                s.unison = 3;
-                s.detune = 0.1;
-                s.voices = 6;
-                s.attack = 0.01;
-                s.decay = 0.25;
-                s.sustain = 0.5;
-                s.release = 0.1;
-                s.filter.mode = FilterMode::Lp;
-                s.filter.cutoff = 1200.0;
-                s.filter.env = 2.0;
-                s.filter.attack = 0.03;
-                s.filter.decay = 0.15;
-            }),
-            0.08,
-            vec![
-                filter(FilterMode::Hp, 200.0),
-                reverb(0.4, 0.15),
-                duck(0.3, 0.3),
-            ],
-        ),
-    };
-    b.track("chords", chords, cvol, -0.1, cfx, (Follow::Chord, 0));
-
-    // --- アルペジオ (pluck) / ハープ ---
-    b.track(
-        "arp",
-        if g == Genre::Eurobeat {
-            synth(Wave::Triangle, |s| {
-                s.voices = 4;
-                s.attack = 0.001;
-                s.decay = 0.3;
-                s.sustain = 0.0;
-                s.release = 0.3;
-            })
-        } else {
-            synth(Wave::Saw, |s| {
-                s.unison = 2;
-                s.detune = 0.06;
-                s.voices = 4;
-                s.attack = 0.001;
-                s.decay = 0.15;
-                s.sustain = 0.0;
-                s.release = 0.1;
-                s.filter.mode = FilterMode::Lp;
-                s.filter.cutoff = 1800.0;
-                s.filter.env = 2.5;
-                s.filter.decay = 0.12;
-            })
-        },
-        if g == Genre::Eurobeat { 0.13 } else { 0.1 },
-        0.3,
-        vec![
-            delay(0.75, 0.35, 0.25),
-            FxSpec::Autopan(Autopan {
-                period: 8.0,
-                depth: 0.3,
-            }),
-            duck(0.5, 0.4),
-        ],
-        (Follow::Chord, if g == Genre::Eurobeat { 1 } else { 0 }),
-    );
-
-    // --- メロディ ---
-    let lead = match g {
-        Genre::House => synth(Wave::Square, |s| {
-            // ピアノ風: 速い減衰 + フィルタエンベロープ
-            s.voices = 6;
-            s.attack = 0.002;
-            s.decay = 0.5;
-            s.sustain = 0.2;
-            s.release = 0.3;
-            s.filter.mode = FilterMode::Lp;
-            s.filter.cutoff = 1600.0;
-            s.filter.env = 2.0;
-            s.filter.decay = 0.35;
-        }),
-        _ => synth(Wave::Saw, |s| {
-            // supersaw (docs 2.7: 7 ボイス、デチューン 15〜25 セント)
-            s.unison = 7;
-            s.detune = 0.2;
-            s.spread = 0.9;
-            s.voices = 4;
-            s.attack = 0.005;
-            s.decay = 0.3;
-            s.sustain = 0.7;
-            s.release = 0.25;
-            s.filter.mode = FilterMode::Lp;
-            s.filter.cutoff = 4500.0;
-            s.filter.env = 1.0;
-            s.filter.decay = 0.25;
-        }),
-    };
-    b.track(
-        "lead",
-        lead,
-        if g == Genre::House { 0.2 } else { 0.17 },
-        0.0,
-        vec![
-            eq(-6.0, 1.5),
-            delay(0.75, 0.35, 0.2),
-            reverb(0.8, 0.2),
-            duck(0.3, 0.4),
-        ],
-        (Follow::None, lo),
-    );
-    b.track(
-        "lead2",
-        synth(Wave::Pulse, |s| {
-            s.duty = 0.3;
-            s.voices = 4;
-            s.attack = 0.005;
-            s.decay = 0.2;
-            s.sustain = 0.5;
-            s.release = 0.2;
-            s.filter.mode = FilterMode::Lp;
-            s.filter.cutoff = 5000.0;
-        }),
-        0.06,
-        0.2,
-        vec![delay(0.5, 0.3, 0.2), duck(0.3, 0.4)],
-        (Follow::None, lo),
-    );
-    b.track(
-        "keys",
-        synth(Wave::Triangle, |s| {
-            s.voices = 6;
-            s.attack = 0.002;
-            s.decay = 0.6;
-            s.sustain = 0.2;
-            s.release = 0.5;
-        }),
-        0.3,
-        -0.1,
-        vec![delay(0.75, 0.35, 0.25), reverb(0.8, 0.3), duck(0.3, 0.4)],
-        (Follow::None, lo),
-    );
-    b.track(
-        "vox",
-        synth(Wave::Pulse, |s| {
-            s.duty = 0.4;
-            s.voices = 2;
-            s.attack = 0.01;
-            s.decay = 0.2;
-            s.sustain = 0.8;
-            s.release = 0.15;
-            s.filter.mode = FilterMode::Lp;
-            s.filter.cutoff = 3500.0;
-        }),
-        0.14,
-        0.0,
-        vec![
-            chorus(0.3),
-            delay(0.75, 0.3, 0.2),
-            reverb(0.5, 0.15),
-            duck(0.25, 0.3),
-        ],
-        (Follow::None, lo),
-    );
-}
 
 /// セクションごとのパートの抜き差し・フィル・オートメーション
 fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     for &(name, text) in PATTERNS {
         b.notes(name, text);
     }
-    define_tracks(b, p);
+    sound::define_tracks(b, p);
     for (i, s) in p.secs.iter().enumerate() {
         let next = p.secs.get(i + 1).map(|x| x.part);
         if p.genre == Genre::Chiptune {
@@ -1900,9 +1351,19 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             );
             b.put("pad", pad, a, n);
             b.sweep("pad", "filter.cutoff", a, n, 1200.0, 7000.0);
+            // ビルド: パッドのリバーブを深くしていき、次のセクション (ドロップ) の頭でドライ寄りに戻す
+            b.ramp("pad", "fx.reverb.mix", a, n, 0.28, 0.45, false);
+            if e <= p.bars {
+                b.hold("pad", "fx.reverb.mix", e, 0.28);
+            }
             if g == Genre::Trance || g == Genre::Edm {
                 b.put("arp", k.arp, a, n);
                 b.sweep("arp", "filter.cutoff", a, n, 1500.0, 7000.0);
+                // アルペジオのディレイも増やしていく
+                b.ramp("arp", "fx.delay.mix", a, n, 0.22, 0.4, false);
+                if e <= p.bars {
+                    b.hold("arp", "fx.delay.mix", e, 0.22);
+                }
             }
             if s.part == BMelo {
                 b.put("snare", "backbeat", a, n - 1);
@@ -1910,6 +1371,8 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.put("snare", "fill_bar", last, 1);
                 let r = riser(b, 4);
                 b.put("riser", &r, e - 4, 1);
+                // ライザーのフェイザーを上へ掃引する
+                b.sweep("riser", "fx.phaser.freq", e - 4, 4, 400.0, 6000.0);
             } else {
                 // スネアロール (4 分 → 8 分 → 16 分 → 32 分) + クレッシェンド + HPF を開く + ピッチを上げる (docs 1.4 / 2.4)
                 let roll = roll(b, n);
@@ -1917,13 +1380,16 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.ramp("snare", "volume", a, n, 0.06, 0.32, false);
                 b.ramp("snare", "fx.filter.cutoff", a, n, 300.0, 4000.0, true);
                 b.ramp("snare", "tune", a, n, 0.0, 7.0, false);
+                b.ramp("snare", "fx.reverb.mix", a, n, 0.1, 0.35, false);
                 let r = riser(b, n);
                 b.put("riser", &r, a, 1);
+                b.sweep("riser", "fx.phaser.freq", a, n, 400.0, 6000.0);
                 // 次のセクションのフィルのために戻す
                 if e <= p.bars {
                     b.hold("snare", "volume", e, 0.26);
                     b.hold("snare", "fx.filter.cutoff", e, 200.0);
                     b.hold("snare", "tune", e, 0.0);
+                    b.hold("snare", "fx.reverb.mix", e, 0.15);
                 }
             }
         }
@@ -1987,6 +1453,21 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             }
             b.put("pad", pad, a, n);
             b.sweep("pad", "filter.cutoff", a, n, 300.0, 3500.0);
+            // ブレイク: 空間を広げる (パッドのリバーブと幅、主題を弾く鍵盤のリバーブ)。次のセクションで戻す
+            let keys = if g == Genre::House { "lead" } else { "keys" };
+            b.hold("pad", "fx.reverb.mix", a, 0.45);
+            b.hold("pad", "fx.width.amount", a, 1.7);
+            b.hold(keys, "fx.reverb.mix", a, 0.38);
+            if e <= p.bars {
+                b.hold("pad", "fx.reverb.mix", e, 0.28);
+                b.hold("pad", "fx.width.amount", e, 1.3);
+                b.hold(
+                    keys,
+                    "fx.reverb.mix",
+                    e,
+                    if g == Genre::House { 0.2 } else { 0.3 },
+                );
+            }
             if g == Genre::House {
                 b.put("hat", "offbeat", a + half, n - half);
             }
@@ -2382,7 +1863,7 @@ impl Builder {
             master: Master {
                 volume: master_volume(p.genre),
                 ceiling: -1.0,
-                fx: vec![],
+                fx: sound::master_fx(p.genre),
                 clips: vec![],
             },
         }
@@ -2392,11 +1873,11 @@ impl Builder {
 /// マスター音量 (ジャンル間で RMS を揃える。検証用テストの数値を見て決めた)
 fn master_volume(g: Genre) -> f32 {
     match g {
-        Genre::House => 0.95,
-        Genre::Trance => 0.85,
-        Genre::Edm => 0.85,
-        Genre::Eurobeat => 0.85,
-        Genre::Chiptune => 0.72,
+        Genre::House => 1.1,
+        Genre::Trance => 1.12,
+        Genre::Edm => 1.1,
+        Genre::Eurobeat => 1.05,
+        Genre::Chiptune => 0.9,
     }
 }
 
