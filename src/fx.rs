@@ -57,9 +57,10 @@ impl FxSpec {
 macro_rules! fx_params {
     ($(#[$m:meta])* $name:ident { $($(#[$fm:meta])* $f:ident : $ty:ty = $d:expr),* $(,)? }) => {
         $(#[$m])*
-        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        #[derive(Debug, Clone, PartialEq, Deserialize)]
         #[serde(default, deny_unknown_fields)]
         pub struct $name { $($(#[$fm])* pub $f: $ty),* }
+        serialize_non_default!($name { ; $($f),* });
         impl Default for $name {
             fn default() -> Self { $name { $($f: $d),* } }
         }

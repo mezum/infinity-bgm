@@ -10,9 +10,10 @@ use std::time::Instant;
 
 const USAGE: &str = "使い方:
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
-  infinity-bgm play <score.yaml>... [--device 名|null] [--list-devices] [--transition 種類|auto]
+  infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--stop-after トランジション数] [--seed N]
   infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N]
+  infinity-bgm generate [--genre house|trance|edm|eurobeat|chiptune] [--seed N] [--bpm N] [--title T] [-o song.yaml] [--stats]
 
 トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll";
 
@@ -22,6 +23,7 @@ fn main() -> ExitCode {
         Some("render") => cmd_render(&args[1..]),
         Some("mix") => cmd_mix(&args[1..]),
         Some("play") => cmd_play(&args[1..]),
+        Some("generate") => cmd_generate(&args[1..]),
         _ => Err(USAGE.to_string()),
     };
     match result {
@@ -101,9 +103,18 @@ fn load(path: &str) -> Result<Score, String> {
     Score::from_yaml(&text).map_err(|e| format!("{path}: {e}"))
 }
 
-/// ヘッドレスの無限再生。引数の譜面を巡回して供給する
+/// 時刻から作るシード (シード省略時用)
+fn time_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+}
+
+/// ヘッドレスの無限再生。譜面ファイルがあれば巡回し、無ければ作曲し続ける
 fn cmd_play(args: &[String]) -> Result<(), String> {
-    let (mut files, mut cfg, mut stop_after) = (vec![], Config::default(), None);
+    let (mut files, mut genres, mut cfg, mut stop_after) =
+        (vec![], vec![], Config::default(), None);
+    cfg.seed = time_seed(); // --seed で上書きできる
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
@@ -134,11 +145,13 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
                 )
             }
             "--seed" => cfg.seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
+            "--genre" => {
+                for g in val()?.split(',') {
+                    genres.push(g.parse::<infinity_bgm::score::Genre>()?);
+                }
+            }
             _ => files.push(a.clone()),
         }
-    }
-    if files.is_empty() {
-        return Err(format!("譜面ファイルを 1 つ以上指定してください\n{USAGE}"));
     }
     for f in &files {
         load(f)?;
@@ -148,7 +161,17 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
         .clone()
         .unwrap_or_else(engine::default_save_dir);
     let mut i = 0;
-    let supplier: Supplier = Box::new(move |_| {
+    // 譜面ファイルの指定が無ければ作曲し続ける
+    let mut compose_next = infinity_bgm::compose::endless(cfg.seed);
+    let supplier: Supplier = Box::new(move |opts| {
+        if files.is_empty() {
+            let genres = if genres.is_empty() {
+                &opts.genres
+            } else {
+                &genres
+            };
+            return Ok(compose_next(genres));
+        }
         let f = &files[i % files.len()];
         i += 1;
         load(f)
@@ -351,4 +374,54 @@ fn write_wav(path: &str, pcm: &[f32], sr: u32, bits: u16) -> std::io::Result<()>
         w.write_all(&v.to_le_bytes()[..bytes as usize])?;
     }
     w.flush()
+}
+
+/// 作曲して譜面 (YAML) を書き出す。-o を省略すると標準出力へ。--stats でメロディの品質指標を表示する
+fn cmd_generate(args: &[String]) -> Result<(), String> {
+    use infinity_bgm::compose::{self, GENRES, Options};
+    let (mut genre, mut seed, mut output, mut stats) = (None, None, None, false);
+    let mut opts = Options::default();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} に値がありません"));
+        match a.as_str() {
+            "--genre" => genre = Some(val()?.parse()?),
+            "--seed" => seed = Some(val()?.parse::<u64>().map_err(|e| format!("--seed: {e}"))?),
+            "--bpm" => opts.bpm = Some(val()?.parse::<f64>().map_err(|e| format!("--bpm: {e}"))?),
+            "--title" => opts.title = Some(val()?),
+            "-o" | "--output" => output = Some(val()?),
+            "--stats" => stats = true,
+            _ => return Err(format!("不明な引数 '{a}'\n{USAGE}")),
+        }
+    }
+    // 省略時は時刻から決める (表示するので同じ曲を再生成できる)
+    let seed = seed.unwrap_or_else(|| {
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        t.as_nanos() as u64 % 1_000_000_000
+    });
+    let genre = genre.unwrap_or(GENRES[(seed % GENRES.len() as u64) as usize]);
+    let score = compose::generate(genre, seed, &opts);
+    let yaml = score.to_yaml()?;
+    match &output {
+        Some(o) => std::fs::write(o, &yaml).map_err(|e| format!("{o}: {e}"))?,
+        None => print!("{yaml}"),
+    }
+    let secs = score.bars as f64 * 240.0 / score.tempo[0].bpm;
+    eprintln!(
+        "{} ({:?}, seed {seed}, {} BPM, {} {:?}, {} 小節, {}:{:02})",
+        score.title,
+        genre,
+        score.tempo[0].bpm,
+        score.key[0].root,
+        score.key[0].scale,
+        score.bars,
+        secs as u32 / 60,
+        secs as u32 % 60
+    );
+    if stats {
+        eprintln!("{}", compose::analyze(&score));
+    }
+    Ok(())
 }

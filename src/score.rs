@@ -25,15 +25,25 @@ pub struct Score {
     /// 曲の長さ (小節数)。レンダリング結果はちょうどこの長さになる。
     pub bars: u32,
     /// テンポ変化。先頭は必ず 1 小節目 1 拍目。
+    #[serde(serialize_with = "flow_items")]
     pub tempo: Vec<TempoChange>,
     /// 拍子変化 (小節頭のみ)。省略時は 4/4。
-    #[serde(default = "default_meter")]
+    #[serde(default = "default_meter", serialize_with = "flow_items")]
     pub meter: Vec<MeterChange>,
     /// キー / スケール (転調)。先頭は必ず 1 小節目 1 拍目。
+    #[serde(serialize_with = "flow_items")]
     pub key: Vec<KeyChange>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "flow_items"
+    )]
     pub chords: Vec<ChordProg>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "flow_items"
+    )]
     pub sections: Vec<Section>,
     /// 名前付きの断片素材。トラックから名前で参照する。
     #[serde(default)]
@@ -41,6 +51,19 @@ pub struct Score {
     pub tracks: Vec<Track>,
     #[serde(default)]
     pub master: Master,
+}
+
+/// リストの各要素を 1 行のフロー形式 (`- { at: 1, bpm: 138 }`) で書き出す。人が読みやすいように
+fn flow_items<T: Serialize, S: Serializer>(v: &[T], s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(v.iter().map(serde_saphyr::FlowMap))
+}
+
+/// ドラムはプロパティが少ないので 1 行で書き出す
+fn flow_drum<S: Serializer>(i: &Instrument, s: S) -> Result<S::Ok, S::Error> {
+    match i {
+        Instrument::Drum(_) => serde_saphyr::FlowMap(i).serialize(s),
+        Instrument::Synth(_) => i.serialize(s),
+    }
 }
 
 fn default_meter() -> Vec<MeterChange> {
@@ -171,15 +194,20 @@ fn is_default<T: Default + PartialEq>(v: &T) -> bool {
 #[serde(deny_unknown_fields)]
 pub struct Track {
     pub name: String,
+    #[serde(serialize_with = "flow_drum")]
     pub inst: Instrument,
     #[serde(default = "one")]
     pub volume: f32,
     /// -1 (左) .. 0 (中央) .. 1 (右)
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub pan: f32,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "flow_items"
+    )]
     pub fx: Vec<FxSpec>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "flow_items")]
     pub clips: Vec<Placement>,
 }
 
@@ -241,10 +269,10 @@ pub struct Master {
     pub volume: f32,
     /// リミッタの上限 (dBFS)
     pub ceiling: f32,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "flow_items")]
     pub fx: Vec<FxSpec>,
     /// env clip の配置のみ (param: volume / fx.* )
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "flow_items")]
     pub clips: Vec<Placement>,
 }
 

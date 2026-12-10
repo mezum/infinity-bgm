@@ -32,7 +32,7 @@ pub enum FilterMode {
     Bp,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SynthParams {
     pub osc: Wave,
@@ -56,7 +56,6 @@ pub struct SynthParams {
     pub release: f32,
     pub filter: FilterParams,
     /// アルペジオ (半音オフセットの列、例 [0, 4, 7])。空なら無効
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub arp: Vec<i32>,
     /// アルペジオの速さ (Hz)
     pub arp_rate: f32,
@@ -84,7 +83,7 @@ impl Default for SynthParams {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FilterParams {
     pub mode: FilterMode,
@@ -120,6 +119,43 @@ impl Default for FilterParams {
         }
     }
 }
+
+serialize_non_default!(SynthParams {
+    osc;
+    duty,
+    unison,
+    detune,
+    spread,
+    sub,
+    voices,
+    glide,
+    attack,
+    decay,
+    sustain,
+    release,
+    filter,
+    arp,
+    arp_rate
+});
+serialize_non_default!(FilterParams {
+    mode;
+    cutoff,
+    reso,
+    env,
+    attack,
+    decay,
+    sustain,
+    release,
+    lfo_depth,
+    lfo_period
+});
+serialize_non_default!(DrumParams {
+    kind;
+    tune,
+    decay,
+    tone,
+    noise
+});
 
 params!(SynthParams {
     duty,
@@ -182,7 +218,7 @@ pub enum NoiseKind {
     Lfsr,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DrumParams {
     pub kind: DrumKind,
