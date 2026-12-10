@@ -238,7 +238,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/title.rs` | `title_report` |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
 
-作曲以外のレポートは各ファイルのテストにある: `dj.rs` の `tempo_report`・`kind_distribution`・`skip_timing`・`soak`、
+作曲以外のレポートは各ファイルのテストにある: `dj.rs` の `tempo_report`・`kind_distribution`・`skip_timing`・`soak`・`loudness_report` (繋ぎの音量の跳ね。回帰テストは `tail_transitions_keep_loudness`)、
 `render.rs` の `fx_load`・`hit_timing_report`。
 
 新しい指標を足すときは、計測レポートを `reports/` の領域のファイルに、しきい値の回帰テストを領域のファイルに置き、上の表と

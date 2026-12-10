@@ -508,6 +508,8 @@ struct Auto {
     /// A のディレイ / リバーブのウェット量と、その出力のフェーダー
     wet: f32,
     post: f32,
+    /// A のディレイ / リバーブのドライの量 (ウェットを上げる間に下げて、合計の音量を保つ)
+    dry: f32,
 }
 
 const UNITY: Auto = Auto {
@@ -517,6 +519,7 @@ const UNITY: Auto = Auto {
     fw: [1.0; 2],
     wet: 0.0,
     post: 1.0,
+    dry: 1.0,
 };
 
 impl Auto {
@@ -530,8 +533,17 @@ impl Auto {
         }
         self.wet += (t.wet - self.wet) * k;
         self.post += (t.post - self.post) * k;
+        self.dry += (t.dry - self.dry) * k;
     }
 }
+
+/// reverb_out の音量の釣り合い (README「リバーブアウトの音量」)。
+/// 残響は A の最後の拍を溜めて A 自身より大きくなり、そこへ B がフル音量で入ると繋ぎの前より数 dB 上がって
+/// リミッタに当たっていた。ウェットの上限を下げ、上げる間にドライを下げ (DJ がウェットを上げながら
+/// チャンネルフェーダーを下げるのと同じ)、余韻が鳴っている間は B を下げて余韻のフェードに合わせて戻す
+const REVERB_WET: f32 = 0.3;
+const REVERB_DRY_CUT: f32 = 0.5;
+const REVERB_DUCK: f32 = 0.2;
 
 /// v が a → b を進む割合 (0〜1)
 fn ramp(v: f64, a: f64, b: f64) -> f32 {
@@ -820,9 +832,13 @@ impl Transition {
                 let echo = self.kind == TransitionKind::EchoOut;
                 let q = ramp(x, 0.0, bl);
                 u.g[0] = cut;
-                u.wet = q * q * if echo { 0.6 } else { 0.55 };
+                u.wet = q * q * if echo { 0.6 } else { REVERB_WET };
                 u.cut[0] = 20.0 * (if echo { 20f32 } else { 30.0 }).powf(q);
                 u.post = 1.0 - ramp(x, self.enter + 0.5 * bl, self.end);
+                if !echo {
+                    u.dry = 1.0 - REVERB_DRY_CUT * q * q;
+                    u.g[1] *= 1.0 - REVERB_DUCK * u.post;
+                }
             }
             TransitionKind::LongMix => {
                 u.g[1] = s(0.0, 0.25);
@@ -898,9 +914,10 @@ impl Transition {
             (al, ar) = fx1(f, al, ar, au.fw[0], &self.ctx);
         }
         if let Some(f) = &mut self.fx {
+            let (dl, dr) = (al, ar);
             (al, ar) = fx1(f, al, ar, 1.0, &self.ctx);
-            al *= au.post;
-            ar *= au.post;
+            al = (al - dl * (1.0 - au.dry)) * au.post;
+            ar = (ar - dr * (1.0 - au.dry)) * au.post;
         }
 
         // デッキ B
@@ -2087,6 +2104,162 @@ mod tests {
             assert!(r.max_offset_ms < 1.5, "{r:?}");
             if kind.overlaps() {
                 assert!(r.checked >= 16, "{r:?}");
+            }
+        }
+    }
+
+    /// 窓 `win` フレームの RMS (dB、L/R の平均パワー) の列 (10 ms おき)。[from, to) に収まる窓だけ
+    fn rms_db(pcm: &[f32], from: usize, to: usize, win: usize) -> Vec<f32> {
+        let to = to.min(pcm.len() / 2);
+        let mut acc = vec![0f64; to + 1 - from.min(to)];
+        for i in from..to {
+            let (l, r) = (pcm[i * 2] as f64, pcm[i * 2 + 1] as f64);
+            acc[i + 1 - from] = acc[i - from] + (l * l + r * r) / 2.0;
+        }
+        (0..)
+            .map(|k| k * 480)
+            .take_while(|&o| o + win < acc.len())
+            .map(|o| (10.0 * ((acc[o + win] - acc[o]) / win as f64).max(1e-12).log10()) as f32)
+            .collect()
+    }
+
+    /// 繋ぎの音量の変化 (dB): 繋ぎの区間 (開始〜終了 + B の 2 小節) の 400 ms / 50 ms 窓の RMS の最大が、
+    /// 繋ぎの前 4 小節の最大からどれだけ上がるか (跳ね)、400 ms の最小がどれだけ下がるか (落ち込み)、区間の peak
+    fn loudness_jump(pcm: &[f32], rec: &TransitionRecord) -> (f32, f32, f32, f32) {
+        let bar = |bpm: f64| (4.0 * 60.0 / bpm * SR) as usize;
+        let (s, e) = (rec.start as usize, rec.end as usize + 2 * bar(rec.bpm.1));
+        let pre = s - 4 * bar(rec.bpm.0);
+        let max = |v: Vec<f32>| v.into_iter().fold(f32::MIN, f32::max);
+        let min = |v: Vec<f32>| v.into_iter().fold(f32::MAX, f32::min);
+        let (w4, w05) = (19_200, 2_400);
+        let base = max(rms_db(pcm, pre, s, w4));
+        let peak = pcm[s * 2..(e * 2).min(pcm.len())]
+            .iter()
+            .fold(0f32, |m, x| m.max(x.abs()));
+        (
+            max(rms_db(pcm, s, e, w4)) - base,
+            max(rms_db(pcm, s, e, w05)) - max(rms_db(pcm, pre, s, w05)),
+            min(rms_db(pcm, s, e, w4)) - base,
+            peak,
+        )
+    }
+
+    /// `a` の繋ぎ (種類を固定) を、最も早い繋ぎの 6 小節前から B の 2 小節後まで回す
+    fn mix_pair(
+        a: &Arc<Song>,
+        b: &Arc<Song>,
+        kind: TransitionKind,
+        skip: bool,
+    ) -> (Vec<f32>, TransitionRecord) {
+        let mut dj = Dj::new(3);
+        dj.set_transition(Some(kind));
+        dj.push(a.clone());
+        let from = if skip {
+            a.mix_out_bar() - 20
+        } else {
+            a.earliest_mix_bar() - 6
+        };
+        dj.seek(a.meta.bars[from] as f64);
+        dj.push(b.clone());
+        let (mut pcm, mut buf, mut tail) = (vec![], vec![0f32; 1024], 0);
+        if skip {
+            // 8 小節聞かせてからスキップする
+            pcm.resize(
+                (a.meta.bars[from + 8] - a.meta.bars[from]) as usize * 2,
+                0.0,
+            );
+            dj.process(&mut pcm);
+            dj.skip();
+        }
+        let tail_len = 3 * (4.0 * 60.0 / b.meta.bpm_at(0) * SR) as usize;
+        while tail < tail_len {
+            dj.process(&mut buf);
+            pcm.extend_from_slice(&buf);
+            if dj.completed() > 0 {
+                tail += 512;
+            }
+        }
+        (pcm, dj.last_transition().unwrap())
+    }
+
+    /// 繋ぎの音量の跳ねの上限 (dB、400 ms 窓の RMS)
+    const MAX_JUMP_DB: f32 = 1.5;
+
+    /// reverb_out / echo_out の繋ぎで、余韻と B の入りが重なっても音量が跳ねない (スキップでも同じ)
+    #[test]
+    fn tail_transitions_keep_loudness() {
+        let (a, b) = songs();
+        for kind in [TransitionKind::ReverbOut, TransitionKind::EchoOut] {
+            for skip in [false, true] {
+                let (pcm, rec) = mix_pair(a, b, kind, skip);
+                assert_eq!((rec.kind, rec.skip), (kind, skip));
+                let (jump, _, _, _) = loudness_jump(&pcm, &rec);
+                assert!(jump <= MAX_JUMP_DB, "{kind} skip={skip}: +{jump:.2} dB");
+            }
+        }
+    }
+
+    /// 作曲した曲の組で、種類ごとの繋ぎの音量の変化を表にする。
+    /// `cargo test --release -- --ignored --nocapture loudness_report`
+    #[test]
+    #[ignore]
+    fn loudness_report() {
+        use crate::compose::{Options, generate};
+        use Genre::*;
+        let pairs = [
+            (House, Trance),
+            (Trance, Eurobeat),
+            (Edm, House),
+            (Eurobeat, Chiptune),
+            (Chiptune, Edm),
+            (House, Eurobeat),
+        ];
+        let made: Vec<(Arc<Song>, Arc<Song>)> = std::thread::scope(|sc| {
+            let hs: Vec<_> = pairs
+                .iter()
+                .enumerate()
+                .map(|(i, &(ga, gb))| {
+                    sc.spawn(move || {
+                        let r = |g, seed| {
+                            let s = generate(g, seed, &Options::default());
+                            Arc::new(Song::render(&s).unwrap())
+                        };
+                        (r(ga, i as u64 * 7 + 1), r(gb, i as u64 * 7 + 2))
+                    })
+                })
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let mut all = vec![songs().clone()];
+        all.extend(made);
+        println!("組 | 種類 | テンポ | 跳ね 400ms | 跳ね 50ms | 落ち込み 400ms | peak");
+        for (a, b) in &all {
+            for &kind in &TransitionKind::ALL {
+                let (pcm, rec) = mix_pair(a, b, kind, false);
+                let (j4, j05, dip, peak) = loudness_jump(&pcm, &rec);
+                println!(
+                    "{:?}→{:?} | {}{} | {:.0}→{:.0} | {j4:+.2} | {j05:+.2} | {dip:+.2} | {peak:.3}",
+                    a.genre,
+                    b.genre,
+                    rec.label(),
+                    rec.wanted
+                        .map_or(String::new(), |w| format!(" ({w} の代わり)")),
+                    rec.bpm.0,
+                    rec.bpm.1,
+                );
+                if kind == TransitionKind::ReverbOut {
+                    // 開始の 4 小節前から 0.5 秒おきの 400 ms RMS
+                    let bar = (4.0 * 60.0 / rec.bpm.0 * SR) as usize;
+                    let v = rms_db(&pcm, rec.start as usize - 4 * bar, pcm.len() / 2, 19_200);
+                    let line: Vec<String> =
+                        v.iter().step_by(50).map(|d| format!("{d:.1}")).collect();
+                    println!(
+                        "    開始 {:.1} 秒 / B 入り {:.1} 秒 (列の頭から): {}",
+                        (4 * bar) as f64 / SR,
+                        (4 * bar + (rec.enter - rec.start) as usize) as f64 / SR,
+                        line.join(" ")
+                    );
+                }
             }
         }
     }

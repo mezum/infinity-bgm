@@ -369,8 +369,25 @@ fn output_devices() -> Result<Devices, String> {
     Ok((list, def))
 }
 
-/// 譜面の既定の保存先 (OS 標準のユーザーデータ配下の infinity-bgm/scores)
+/// 譜面の既定の保存先: 起動時のカレントディレクトリの `scores`。
+/// カレントディレクトリが取れなければ警告して、以前の既定 ([`data_save_dir`]) に保存する
 pub fn default_save_dir() -> PathBuf {
+    let cwd = std::env::current_dir();
+    if let Err(e) = &cwd {
+        eprintln!(
+            "カレントディレクトリを取得できません ({e})。譜面は {} に保存します",
+            data_save_dir().display()
+        );
+    }
+    save_dir_in(cwd.ok())
+}
+
+fn save_dir_in(cwd: Option<PathBuf>) -> PathBuf {
+    cwd.map_or_else(data_save_dir, |d| d.join("scores"))
+}
+
+/// OS 標準のユーザーデータ配下の infinity-bgm/scores (以前の版の既定の保存先)
+fn data_save_dir() -> PathBuf {
     let env = |k| std::env::var_os(k).map(PathBuf::from);
     let home = env("HOME").unwrap_or_default();
     let base = if cfg!(windows) {
@@ -1395,6 +1412,13 @@ pub fn time_seed() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_save_dir_is_scores_under_cwd() {
+        let cwd = PathBuf::from("/some/where");
+        assert_eq!(save_dir_in(Some(cwd.clone())), cwd.join("scores"));
+        assert_eq!(save_dir_in(None), data_save_dir());
+    }
 
     /// 音を出さない出力でエンジン全体 (ワーカー・保存・キュー・コマンド・状態) を回す
     #[test]
