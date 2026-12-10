@@ -1,251 +1,470 @@
-# infinity-bgm サンプル譜面 (24 小節 / trance)
-# テンポ変化 (13 小節目で 138 → 140)、転調 (17 小節目で A マイナー → B マイナー)、
-# オートメーション、コード追従、アウフタクト、各種エフェクトを一通り使っている。
+# Neon Highway — 手書きの手本 (uplifting trance / 144 BPM / F メジャー → G メジャー / 88 小節 ≒ 2:27)
+#
+# 構成 (4 小節グリッド。セクション・パートの出入り・オートメーションは 1, 5, 9, ... 小節目に揃える):
+#   1  intro   8  キック + ハットから。5 小節目でクラップとベース、パッドのフィルタが開く
+#   9  verse  16  ローリング前の 8 分裏ベース、アルペジオ。IV の小節に主題の断片 (予告)
+#  25  build   8  B メロ (vox のロングトーンが主題の入りの手前まで上がる)、スネアロール + ライザー
+#  33  drop   16  主題 (2 小節モチーフ × 4 の問い + 答え)、ゲートコード、ローリングベース
+#  49  break   8  ドラムとベースを抜き、主題の前半を倍の音価 (リズム拡大) で鍵盤に
+#  57  build   8  B メロの後半を転調の準備に作り替える。61〜64 小節が転調の予兆 (ii–V + ライザー)
+#  65  drop   16  G メジャー (+2) に転調。オクターブ上のレイヤーを足し、最高音 (D6) が曲の頂点
+#  81  outro   8  4 小節ごとにパートを抜く (strip)。キックは 87 小節目まで毎拍、最後の小節は頭の 1 発
+#
+# 和声: 基本はダイアトニックで明るく。sus4 は ドロップ直前の小節 (32・64) だけ、減三和音は 24 小節目の
+# 最後の 2 拍に I → ii を半音で繋ぐ経過和音 (1#(dim) = F#dim) として 1 回だけ。
+# 転調: 61 IV → 62 V → 63 iii7 (= 新しいキーの ii7) → 64 VI7sus4 → VI7 (= 新しいキーの V7sus4 → V7) → 65 G。
+# セクションの終わり (24・48・80 小節) はキックとコードを付点 8 分のキメにしてメリハリを付ける。
 title: Neon Highway
 genre: trance
-seed: 20261210
-bars: 24
+seed: 144
+bars: 88
 
 tempo:
-  - { at: 1, bpm: 138 }
-  - { at: 13, bpm: 140 }
-
-meter:
-  - { at: 1, sig: 4/4 }
+  - { at: 1, bpm: 144 }
 
 key:
-  - { at: 1, root: A, scale: minor }
-  - { at: 17, root: B, scale: minor }
+  - { at: 1, root: F, scale: major }
+  - { at: 65, root: G, scale: major }
 
-# コードは度数で書くので転調にそのまま追従する
+# コードは度数。転調後も同じ度数のまま新しいキーに移る
 chords:
-  - { at: 1, prog: "1 | 6 | 3 | 7 | 1 | 6 | 3 | 7" }
-  - { at: 9, prog: "6 | 7 | 1 | 5(maj)" }
-  - { at: 13, prog: "1 | 6 | 3 | 7 | 1 | 6 | 3 | 7" }
-  - { at: 21, prog: "1 | 6 | 3 | 1" }
+  - { at: 1, prog: "1 | % | 6 | % | 4 | % | 5 | %" }
+  - { at: 9, prog: "1 | 5 | 6 | 4 | 1 | 5 | 6 | 4 | 1 | 5 | 6 | 4 | 1 | 5 | 4 | 1 1#(dim)" }
+  - { at: 25, prog: "2 | 3 | 4 | 5 | 2 | 3 | 4 | 5(sus4) 5" }
+  - { at: 33, prog: "4 | 5 | 3 | 6 | 4 | 5 | 1 | 1 | 4 | 5 | 3 | 6 | 4 | 5 | 1 | 1" }
+  - { at: 49, prog: "4 | % | 5 | % | 3 | % | 6 | %" }
+  - { at: 57, prog: "2 | 3 | 4 | 5 | 4 | 5 | 3(min7) | 6(7sus4) 6(dom7)" }
+  - { at: 65, prog: "4 | 5 | 3 | 6 | 4 | 5 | 1 | 1 | 4 | 5 | 3 | 6 | 4 | 5 | 1 | 1" }
+  - { at: 81, prog: "1 | % | 6 | % | 1 | % | 6 | 1" }
 
 sections:
-  - { kind: intro, at: 1, bars: 8 }
-  - { kind: build, at: 9, bars: 4 }
-  - { kind: drop, at: 13, bars: 8 }
-  - { kind: outro, at: 21, bars: 4 }
+  - { kind: intro, name: intro (drums first), at: 1, bars: 8 }
+  - { kind: verse, name: verse, at: 9, bars: 16 }
+  - { kind: build, name: build 1 (B メロ), at: 25, bars: 8 }
+  - { kind: drop, name: drop 1, at: 33, bars: 16 }
+  - { kind: break, name: break, at: 49, bars: 8 }
+  - { kind: build, name: "build 2 (key +2: sus4→V7; foreshadow: ii-V + riser)", at: 57, bars: 8 }
+  - { kind: drop, name: drop 2, at: 65, bars: 16 }
+  - { kind: outro, name: outro (strip), at: 81, bars: 8 }
 
 clips:
-  # --- リズム ---
+  # ---------------- リズム ----------------
   four:
     notes: x x x x
+  # セクション末尾のキメ: 付点 8 分 × 2 + 8 分 × 3 + 4 分。最後の 1 発は 4 拍目の頭に戻す
+  # (DJ が次の曲の拍を合わせる手掛かりになるので、ミックスアウト直前のキックは拍の上で終える)
+  kick_dot:
+    notes: x:8. x:8. x:8 x:8 x:8 x:4
+  # ビルドの最後の小節: 3 拍だけ踏んで 1 拍空ける
+  four_stop:
+    notes: x x x .
   backbeat:
     notes: . x . x
   offbeat:
     notes: .:8 x . x . x . x
   hats16:
+    notes: x:16 x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@90 x@70
+  # 8 小節目の終わりのスネアのフィル (最後の 1 拍を 16 分で)
+  fill:
+    notes: .:2. x:16 x@80 x@90 x@110
+  # スネアロール (4 分 → 8 分 → 16 分 → 32 分、最後の 1 拍は無音)
+  roll8:
     notes: |
-      x:16 x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@90 x@70
-  # スネアロール (4 分 → 8 分 → 16 分 → 32 分)。強弱は volume のオートメーションで付ける
-  roll:
-    notes: |
-      x:4 x x x | x:8 x x x x x x x | x:16 x x x x x x x x x x x x x x x
-      | x:32 x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x@127
-  long16:
-    notes: x:16b
+      x:4 x x x | x x x x | x:8 x x x x x x x | x x x x x x x x |
+      x:16 x x x x x x x x x x x x x x x | x x x x x x x x x x x x x x x x |
+      x:32 x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x |
+      x:32 x x x x x x x x x x x x x x x x x x x x x x x x .:4
+  # ボンゴ風のパーカッション (3+3+2)
+  perc:
+    notes: x:16 . . x@70 . . x . x@80 . . x@70 . . x .
   hit:
     notes: x:1
+  hit2:
+    notes: x:2
+  # 小節頭でちょうど終わる FX は clip 全体を pickup にする (配置位置 = 終わる位置)
+  rev_bar:
+    pickup: 4
+    notes: x:4b
+  # ライザーは音長 = スイープの長さ。始まる小節に置く (4 小節なら x:16b)
+  rise8:
+    notes: x:32b
+  rise4:
+    notes: x:16b
 
-  # --- 音程楽器 ---
-  # follow: root で使う。8 分裏のベース
-  offbass:
+  # ---------------- ベース (follow: root) ----------------
+  bass_off:
     notes: .:8 1 . 1 . 1 . 1
-  # follow: chord で使う。1 3 5 がコード構成音になる
+  # ローリング: 3 連打の 2・3 発目を弱く
+  bass_roll:
+    notes: .:16 1 1@75 1@85 . 1 1@75 1@85 . 1 1@75 1@85 . 1 1@75 1@85
+  bass_dot:
+    notes: 1:8. 1 1:8 1 1 .:4
+  # 新しいキーの V (= 旧キーの 6 度) のペダル。63〜64 小節の転調の予兆
+  bass_pedal:
+    notes: .:16 6 6@75 6@85 . 6 6@75 6@85 . 6 6@75 6@85 . 6 6@75 6@85
+
+  # ---------------- コード (follow: chord) ----------------
   padbar:
     notes: "[1 3 5]:1"
+  # 1 小節に 2 つのコードがある小節用 (全音符のままだと前のコードの音が残って半音でぶつかる)
+  padhalf:
+    notes: "[1 3 5]:2 [1 3 5]:2"
+  # トランスゲート (16 分)
+  gate:
+    notes: "[1 3 5]:16 . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] . [1 3 5] . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] ."
+  chord_dot:
+    notes: "[1 3 5]:8. [1 3 5]:8. [1 3 5]:8 [1 3 5]:8 [1 3 5]:8 .:4"
   arp16:
-    notes: 1:16 3 5 8 10 8 5 3 1 3 5 8 10 8 5 3
-  # 1 拍のアウフタクト付きリードメロディ (A マイナーの度数)
-  lead:
+    notes: 1:16 5 8 5 10 8 5 8 1 5 8 5 10 8 5 3
+
+  # ---------------- メロディ (度数は F メジャー。転調後は G メジャーで読む) ----------------
+  # 主題の問い (4 小節、1 拍のアウフタクト付き)。付点 8 分 2 つ + 8 分のトランスのリズム (3+3+2) を骨格に、
+  # 強拍はコードトーン、弱拍に刺繍音 (8 9 8) と経過音 (3 4 5 6) を置く
+  theme_q:
     pickup: 1
     notes: |
-      5,:8 7, |
-      1:4. 7,:8 1:4 3 | 3:4. 1:8 6,:4 1 | 5:2 3:4 5 | 7:4. 5:8 4:4 r
-  # ビルドの終わりのフィル。7# は和声的短音階の導音 (G#)
-  teaser:
+      3:8 5 |
+      6:8. 8:8. 9:8 8:4 6:4 | 7:8. 9:8. 7:8 5:2 |
+      7:8. 8:8. 7:8 5:4 3:4 | 3:8. 4:8. 5:8 6:2
+  # 答え (4 小節)。同じリズムで 2 小節目を上へずらし、7 小節目で最高音 (12 = C6) に届いて主音で終わる
+  theme_a:
     notes: |
-      1:8 3 5 8 7 5 3 1 | 7,:8 7#, 2 4 7#:2
+      6:8. 8:8. 9:8 8:4 6:4 | 7:8. 9:8. 10:8 9:2 |
+      10:8. 12:8. 10:8 8:4 10:4 | 8:2 .:2
+  # 16 小節目用の末尾変化 (最後は全音符で主音に落ち着く)
+  theme_a2:
+    notes: |
+      6:8. 8:8. 9:8 8:4 6:4 | 7:8. 9:8. 10:8 9:2 |
+      10:8. 12:8. 10:8 9:4 8:4 | 8:1
+  # ヴァースの予告: 主題の 1 小節目の頭だけ (IV の小節に置く)
+  tease:
+    notes: 6:8. 8:8. 9:8 8:4 .:4
+  # ブレイク: 主題の問いを倍の音価で (8 小節)。コードもブレイクでは 2 小節ずつなので構成音が揃う
+  theme_aug:
+    notes: |
+      6:4. 8:4. 9:4 8:2 6:2 | 7:4. 9:4. 7:4 5:1 |
+      7:4. 8:4. 7:4 5:2 3:2 | 3:4. 4:4. 5:4 6:1
+  # B メロ: 拍頭の 2 分音符でコードトーンだけ、主題の入り (6) の手前まで上がる
+  bmelo1:
+    notes: 2:2 4 | 3 5 | 4 6 | 5:1
+  bmelo2:
+    notes: 4:2 6 | 5 7 | 6 8 | 8:2 7:4 .:4
+  # 2 回目の B メロの後半 (転調の準備): Am7 の 7 → 9、D7sus4 の 9 (G) が D7 の 8# (F#) へ解決する
+  bmelo_mod:
+    notes: |
+      4:2 6 | 5 7 | 7 9 | 9 8#:4 .:4
 
-  # --- オートメーション ---
+  # ---------------- オートメーション ----------------
   pad_open:
-    env: 0=300 32=4000
+    env: 0=400 16=3000
+    curve: exp
+  arp_open:
+    env: 0=600 64=4000
+    curve: exp
+  arp_build:
+    env: 0=2000 32=7000
     curve: exp
   roll_cresc:
-    env: 0=0.06 16=0.4
-  build_open:
-    env: 0=800 16=12000
-    curve: exp
-  duty_sweep:
-    env: 0=0.125 16=0.5 32=0.125
-  pan_swing:
-    env: 0=-0.6 8=0.6 16=-0.6
+    env: 0=0.05 32=0.32
+  # ブレイクの 8 小節で残響を深くし、ビルド 2 の頭 (57 小節) で戻す
+  verb_up:
+    env: 0=0.28 28=0.5 32=0.28
   outro_close:
-    env: 0=20000 16=300
+    env: 0=3000 16=500
     curve: exp
 
 tracks:
+  # ================= ドラム (kit: trance) =================
   - name: kick
-    inst: { type: drum, kind: kick, tune: 0, decay: 1.0, tone: 0.5 }
-    volume: 0.55
+    inst: { type: drum, kind: kick, kit: trance }
+    volume: 0.5
+    fx:
+      - { type: eq, low: 2, low_freq: 80, mid: -3, mid_freq: 350, hp: 30 }
     clips:
-      - { clip: four, at: 1, loop: 12 }
-      - { clip: four, at: 13, loop: 8 }
-      - { clip: four, at: 21, loop: 3 }
+      - { clip: four, at: 1, loop: 23 }
+      - { clip: kick_dot, at: 24 }
+      - { clip: four, at: 25, loop: 7 }
+      - { clip: four_stop, at: 32 }
+      - { clip: four, at: 33, loop: 15 }
+      - { clip: kick_dot, at: 48 }
+      - { clip: four, at: 57, loop: 4 }       # ビルド 2 は前半だけ踏む
+      - { clip: four, at: 65, loop: 15 }
+      - { clip: kick_dot, at: 80 }
+      - { clip: four, at: 81, loop: 7 }
+      - { clip: hit, at: 88 }
 
   - name: clap
-    inst: { type: drum, kind: clap }
-    volume: 0.45
+    inst: { type: drum, kind: clap, kit: trance }
+    volume: 0.32
     fx:
-      - { type: reverb, size: 0.5, mix: 0.2 }
+      - { type: eq, hp: 200 }
+      - { type: reverb, size: 0.45, damp: 0.6, mix: 0.2, predelay: 12, lowcut: 300, highcut: 8000 }
     clips:
-      - { clip: backbeat, at: 5, loop: 4 }
-      - { clip: hit, at: "12:4.5" }   # ドロップ直前の 8 分裏に 1 発 (小節:拍 指定)
-      - { clip: backbeat, at: 13, loop: 8 }
-
-  - name: openhat
-    inst: { type: drum, kind: open_hat, decay: 0.5 }
-    volume: 0.3
-    pan: 0.15
-    clips:
-      - { clip: offbeat, at: 1, loop: 12 }
-      - { clip: offbeat, at: 13, loop: 8 }
-      - { clip: offbeat, at: 21, loop: 2 }
-
-  # チップチューン風 LFSR ノイズのハット。パンを左右に揺らす
-  - name: chiphat
-    inst: { type: drum, kind: hat, noise: lfsr, tone: 0.7 }
-    volume: 0.25
-    clips:
-      - { clip: hats16, at: 9, loop: 12 }
-      - { clip: pan_swing, at: 9, loop: 3, param: pan }
+      - { clip: backbeat, at: 5, loop: 20 }
+      - { clip: backbeat, at: 33, loop: 16 }
+      - { clip: backbeat, at: 65, loop: 16 }
+      - { clip: backbeat, at: 81, loop: 4 }
 
   - name: snare
-    inst: { type: drum, kind: snare, tone: 0.7 }
-    volume: 0.3
+    inst: { type: drum, kind: snare, kit: trance, tone: 0.6 }
+    volume: 0.26
     fx:
       - { type: filter, mode: hp, cutoff: 200 }
-      - { type: reverb, size: 0.6, mix: 0.15 }
+      - { type: reverb, size: 0.45, damp: 0.6, mix: 0.15, predelay: 12, lowcut: 300, highcut: 8000 }
     clips:
-      - { clip: roll, at: 9 }
-      - { clip: build_open, at: 9, param: fx.filter.cutoff }
-      - { clip: roll_cresc, at: 9, param: volume }
+      - { clip: fill, at: 16 }
+      - { clip: roll8, at: 25 }
+      - { clip: roll_cresc, at: 25, param: volume }
+      - { clip: fill, at: 40 }
+      - { clip: roll8, at: 57 }
+      - { clip: roll_cresc, at: 57, param: volume }
+      - { clip: fill, at: 72 }
 
-  - name: riser
-    inst: { type: drum, kind: riser }
-    volume: 0.3
+  - name: hat
+    inst: { type: drum, kind: hat, kit: trance, tone: 0.7, attack: 0.001 }
+    volume: 0.14
+    pan: 0.15
     fx:
-      - { type: delay, time: 0.5, feedback: 0.3, mix: 0.2 }
+      - { type: eq, hp: 500, high: -2, high_freq: 10000 }
+      - { type: notepan, mode: alternate, depth: 0.25 }
     clips:
-      - { clip: long16, at: 9 }
+      - { clip: hats16, at: 17, loop: 8 }
+      - { clip: hats16, at: 33, loop: 16 }
+      - { clip: hats16, at: 65, loop: 16 }
+
+  - name: ohat
+    inst: { type: drum, kind: open_hat, kit: trance, decay: 0.5 }
+    volume: 0.16
+    pan: -0.2
+    fx:
+      - { type: eq, hp: 400, high: -2, high_freq: 10000 }
+    clips:
+      - { clip: offbeat, at: 1, loop: 32 }
+      - { clip: offbeat, at: 33, loop: 16 }
+      - { clip: offbeat, at: 65, loop: 16 }
+      - { clip: offbeat, at: 81, loop: 8 }
+
+  - name: perc
+    inst: { type: drum, kind: tom, kit: trance, tune: 7, decay: 0.5 }
+    volume: 0.14
+    fx:
+      - { type: eq, hp: 150 }
+      - { type: notepan, mode: random, depth: 0.6 }
+      - { type: delay, time: 0.75, feedback: 0.25, mix: 0.15, lowcut: 300 }
+    clips:
+      - { clip: perc, at: 17, loop: 8 }
+      - { clip: perc, at: 41, loop: 8 }
+      - { clip: perc, at: 65, loop: 16 }
 
   - name: crash
-    inst: { type: drum, kind: crash }
-    volume: 0.35
-    pan: -0.2
-    clips:
-      - { clip: hit, at: 13 }
-      - { clip: hit, at: 17 }
-
-  - name: bass
-    inst:
-      type: synth
-      osc: saw
-      voices: 1
-      sub: 0.5
-      attack: 0.003
-      decay: 0.15
-      sustain: 0.5
-      release: 0.05
-      filter: { mode: lp, cutoff: 400, reso: 0.3, env: 2.5, decay: 0.12 }
-    volume: 0.4
+    inst: { type: drum, kind: crash, kit: trance }
+    volume: 0.18
+    pan: -0.15
     fx:
-      - { type: drive, amount: 2.5, mix: 0.4 }
-      - { type: duck, source: kick, depth: 0.8, release: 0.45 }
-    clips:
-      - { clip: offbass, at: 5, loop: 8, follow: root, octave: -2 }
-      - { clip: offbass, at: 13, loop: 8, follow: root, octave: -2 }
-      - { clip: offbass, at: 21, loop: 2, follow: root, octave: -2 }
-
-  - name: pad
-    inst:
-      type: synth
-      osc: saw
-      unison: 5
-      detune: 0.12
-      voices: 6
-      attack: 0.4
-      decay: 1.0
-      sustain: 0.8
-      release: 0.8
-      filter: { mode: lp, cutoff: 3000, reso: 0.15, lfo_depth: 0.4, lfo_period: 4 }
-    volume: 0.13
-    fx:
-      - { type: chorus, rate: 0.5, depth: 3, mix: 0.4 }
-      - { type: reverb, size: 0.85, damp: 0.5, mix: 0.35 }
+      - { type: eq, hp: 300, high: -2, high_freq: 9000 }
       - { type: width, amount: 1.4 }
-      - { type: duck, source: kick, depth: 0.6, release: 0.5 }
     clips:
-      - { clip: padbar, at: 1, loop: 12, follow: chord, octave: -1 }
-      - { clip: padbar, at: 13, loop: 8, follow: chord, octave: -1 }
-      - { clip: padbar, at: 21, loop: 4, follow: chord, octave: -1 }
+      - { clip: hit, at: 9 }
+      - { clip: hit, at: 33 }
+      - { clip: hit, at: 41 }
+      - { clip: hit, at: 65 }
+      - { clip: hit, at: 73 }
+      - { clip: hit, at: 81 }
+
+  # ================= 変わり目の FX =================
+  # ライザー: ビルド 1 は 8 小節、ビルド 2 は転調の予兆として 61〜64 小節 (転調の小節でちょうど切れる)
+  - name: riser
+    inst: { type: drum, kind: riser }
+    volume: 0.15
+    fx:
+      - { type: eq, hp: 300 }
+      - { type: phaser, freq: 600, depth: 0.5, feedback: 0.6, sync: 2 }
+      - { type: delay, time: 0.5, feedback: 0.3, mix: 0.2, lowcut: 400 }
+      - { type: reverb, size: 0.9, mix: 0.3, predelay: 20, lowcut: 300 }
+    clips:
+      - { clip: rise8, at: 25 }
+      - { clip: rise4, at: 61 }
+
+  - name: rev_crash
+    inst: { type: drum, kind: crash, kit: trance, reverse: true, decay: 3 }
+    volume: 0.2
+    pan: 0.1
+    fx:
+      - { type: eq, hp: 300, high: -2, high_freq: 9000 }
+      - { type: width, amount: 1.5 }
+    clips:
+      - { clip: rev_bar, at: 9 }
+      - { clip: rev_bar, at: 33 }
+      - { clip: rev_bar, at: 65 }
+
+  - name: impact
+    inst: { type: drum, kind: impact }
+    volume: 0.28
+    fx:
+      - { type: eq, hp: 25, lp: 8000 }
+      - { type: delay, time: 1, feedback: 0.35, mix: 0.2, lowcut: 300 }
+    clips:
+      - { clip: hit, at: 33 }
+      - { clip: hit, at: 65 }
+
+  - name: subdrop
+    inst: { type: drum, kind: sub_drop }
+    volume: 0.28
+    fx:
+      - { type: eq, hp: 25, lp: 200 }
+    clips:
+      - { clip: hit2, at: 33 }
+      - { clip: hit2, at: 65 }
+
+  # ブレイクとアウトロの入りに、下降するスイープ
+  - name: downlift
+    inst: { type: drum, kind: downlifter }
+    volume: 0.1
+    fx:
+      - { type: eq, hp: 200 }
+      - { type: delay, time: 1, feedback: 0.35, mix: 0.3, lowcut: 300 }
+    clips:
+      - { clip: hit2, at: 49 }
+      - { clip: hit2, at: 81 }
+
+  # ================= ベース =================
+  # サイドチェイン: キックの頭で約 10 dB 下げ、リリースは 1 拍の 0.35 倍 (146 ms)
+  - name: bass
+    inst: { type: synth, preset: trance_rolling_bass }
+    volume: 0.27
+    fx:
+      - { type: drive, amount: 2, mix: 0.3 }
+      - { type: eq, hp: 35, mid: -3, mid_freq: 300 }
+      - { type: comp, source: kick, threshold: -12, ratio: 8, attack: 1, release: 146 }
+    clips:
+      - { clip: bass_off, at: 5, loop: 19, follow: root, octave: -2 }
+      - { clip: bass_dot, at: 24, follow: root, octave: -2 }
+      - { clip: bass_roll, at: 25, loop: 4, follow: root, octave: -2 }   # ビルドは前半だけ
+      - { clip: bass_roll, at: 33, loop: 15, follow: root, octave: -2 }
+      - { clip: bass_dot, at: 48, follow: root, octave: -2 }
+      - { clip: bass_roll, at: 57, loop: 4, follow: root, octave: -2 }
+      - { clip: bass_pedal, at: 63, loop: 2, octave: -2 }                # 新しいキーの V のペダル
+      - { clip: bass_roll, at: 65, loop: 15, follow: root, octave: -2 }
+      - { clip: bass_dot, at: 80, follow: root, octave: -2 }
+      - { clip: bass_roll, at: 81, loop: 4, follow: root, octave: -2 }
+
+  # ================= コード・パッド =================
+  - name: pad
+    inst: { type: synth, preset: warm_pad }
+    volume: 0.15
+    fx:
+      - { type: eq, hp: 180, low: -3, low_freq: 250 }
+      - { type: chorus, rate: 0.4, depth: 3, mix: 0.35 }
+      - { type: reverb, size: 0.8, mix: 0.28, predelay: 30, lowcut: 200, highcut: 7000 }
+      - { type: duck, source: kick, depth: 0.5, release: 0.9 }
+      - { type: width, amount: 1.3 }
+    clips:
+      - { clip: padbar, at: 1, loop: 23, follow: chord }
+      - { clip: padhalf, at: 24, follow: chord }
+      - { clip: padbar, at: 25, loop: 7, follow: chord }
+      - { clip: padhalf, at: 32, follow: chord }
+      - { clip: padbar, at: 33, loop: 31, follow: chord }
+      - { clip: padhalf, at: 64, follow: chord }
+      - { clip: padbar, at: 65, loop: 24, follow: chord }
       - { clip: pad_open, at: 1, param: filter.cutoff }
+      - { clip: verb_up, at: 49, param: fx.reverb.mix }
+      - { clip: outro_close, at: 81, param: filter.cutoff }
 
+  - name: chords
+    inst: { type: synth, preset: trance_gate }
+    volume: 0.1
+    pan: -0.15
+    fx:
+      - { type: eq, hp: 250 }
+      - { type: comp, source: kick, threshold: -9, ratio: 4, attack: 2, release: 150 }
+      - { type: width, amount: 1.5 }
+    clips:
+      - { clip: gate, at: 33, loop: 15, follow: chord }
+      - { clip: chord_dot, at: 48, follow: chord }
+      - { clip: gate, at: 65, loop: 15, follow: chord }
+      - { clip: chord_dot, at: 80, follow: chord }
+
+  - name: arp
+    inst: { type: synth, preset: trance_pluck }
+    volume: 0.11
+    fx:
+      - { type: eq, hp: 250 }
+      - { type: notepan, mode: alternate, depth: 0.35 }
+      - { type: comp, source: kick, threshold: -5, ratio: 4, attack: 2, release: 120 }
+      - { type: delay, time: 0.75, feedback: 0.3, mix: 0.2, lowcut: 400 }
+    clips:
+      - { clip: arp16, at: 9, loop: 24, follow: chord, octave: -1 }
+      - { clip: arp_open, at: 9, param: filter.cutoff }
+      - { clip: arp16, at: 33, loop: 16, follow: chord, octave: -1 }
+      - { clip: arp16, at: 57, loop: 28, follow: chord, octave: -1 }
+      - { clip: arp_build, at: 57, param: filter.cutoff }
+
+  # ================= メロディ =================
   - name: lead
-    inst:
-      type: synth
-      osc: saw
-      unison: 7
-      detune: 0.2
-      spread: 0.9
-      voices: 6
-      attack: 0.005
-      decay: 0.3
-      sustain: 0.6
-      release: 0.25
-      filter: { mode: lp, cutoff: 3500, reso: 0.2, env: 1.5, decay: 0.25 }
-    volume: 0.42
+    inst: { type: synth, preset: trance_lead }
+    volume: 0.17
     fx:
-      - { type: eq, low: -6, high: 2 }
-      - { type: delay, time: 0.75, feedback: 0.35, mix: 0.25, pingpong: true }
-      - { type: reverb, size: 0.8, mix: 0.2 }
-      - { type: duck, source: kick, depth: 0.4, release: 0.4 }
+      - { type: eq, hp: 200, mid2: 2, mid2_freq: 3000 }
+      - { type: comp, source: kick, threshold: -5, ratio: 3, release: 150 }
+      - { type: delay, time: 0.75, feedback: 0.35, mix: 0.2, lowcut: 400 }
+      - { type: reverb, size: 0.78, mix: 0.2, predelay: 20, lowcut: 250, highcut: 8000 }
     clips:
-      - { clip: teaser, at: 11 }
-      - { clip: lead, at: 13, loop: 2 }
+      - { clip: theme_q, at: 33 }
+      - { clip: theme_a, at: 37 }
+      - { clip: theme_q, at: 41 }
+      - { clip: theme_a2, at: 45 }
+      - { clip: theme_q, at: 65 }
+      - { clip: theme_a, at: 69 }
+      - { clip: theme_q, at: 73 }
+      - { clip: theme_a2, at: 77 }
 
-  # チップチューン風: デューティ可変パルス + 高速アルペジオ (オクターブ往復) + ビットクラッシュ
-  - name: chiparp
-    inst:
-      type: synth
-      osc: pulse
-      duty: 0.25
-      voices: 1
-      attack: 0.001
-      decay: 0.1
-      sustain: 0.6
-      release: 0.03
-      arp: [0, 12]
-      arp_rate: 25
-    volume: 0.16
-    pan: -0.3
+  # 最後のドロップだけのオクターブ上のレイヤー (細いパルスで薄く)
+  - name: lead2
+    inst: { type: synth, preset: chip_pulse12, attack: 0.005, decay: 0.2, sustain: 0.5, release: 0.2 }
+    volume: 0.035
+    pan: 0.25
     fx:
-      - { type: crush, bits: 6, downsample: 3, mix: 0.6 }
-      - { type: autopan, period: 2, depth: 0.4 }
-      - { type: delay, time: 0.5, feedback: 0.25, mix: 0.2, pingpong: false }
+      - { type: eq, hp: 600, high: -3, high_freq: 8000 }
+      - { type: comp, source: kick, threshold: -5, ratio: 3, release: 150 }
+      - { type: delay, time: 0.5, feedback: 0.3, mix: 0.2, lowcut: 500 }
     clips:
-      - { clip: arp16, at: 13, loop: 8, follow: chord }
-      - { clip: duty_sweep, at: 13, param: duty }
+      - { clip: theme_q, at: 65, octave: 1 }
+      - { clip: theme_a, at: 69, octave: 1 }
+      - { clip: theme_q, at: 73, octave: 1 }
+      - { clip: theme_a2, at: 77, octave: 1 }
+
+  # ヴァースの予告とブレイクの拡大形を弾く鍵盤
+  - name: keys
+    inst: { type: synth, preset: fm_bell }
+    volume: 0.11
+    pan: 0.2
+    fx:
+      - { type: eq, hp: 300 }
+      - { type: delay, time: 0.75, feedback: 0.3, mix: 0.18, lowcut: 400 }
+      - { type: reverb, size: 0.85, mix: 0.3, predelay: 25, lowcut: 300 }
+    clips:
+      - { clip: tease, at: 12 }
+      - { clip: tease, at: 16 }
+      - { clip: tease, at: 20 }
+      - { clip: tease, at: 23 }
+      - { clip: theme_aug, at: 49 }
+
+  # B メロ (ロングトーン)
+  - name: vox
+    inst: { type: synth, preset: choir_pad, attack: 0.08, release: 0.4 }
+    volume: 0.16
+    fx:
+      - { type: eq, hp: 250 }
+      - { type: comp, source: kick, threshold: -5, ratio: 3, release: 150 }
+      - { type: reverb, size: 0.8, mix: 0.25, predelay: 20, lowcut: 300 }
+    clips:
+      - { clip: bmelo1, at: 25 }
+      - { clip: bmelo2, at: 29 }
+      - { clip: bmelo1, at: 57 }
+      - { clip: bmelo_mod, at: 61 }
 
 master:
-  volume: 0.9
-  ceiling: -1.0
+  volume: 1.0
   fx:
-    - { type: eq, low: 1.0, high: 1.5 }
-    - { type: filter, mode: lp, cutoff: 20000 }
-  clips:
-    - { clip: outro_close, at: 21, param: fx.filter.cutoff }
+    - { type: eq, hp: 25, mid: -1, mid_freq: 300, mid2: 1, mid2_freq: 3000 }
+    - { type: comp, threshold: -10, ratio: 2, attack: 10, release: 200 }
