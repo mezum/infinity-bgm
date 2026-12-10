@@ -760,9 +760,10 @@ fn gap_keeps_tail_and_fills() {
 /// 音量とフィルタを比べる
 #[test]
 fn setup_bass_leads_into_next() {
-    // 配置の clip 名からパターン名 (4 小節版の `_f`・setup の簡素版の `_setup` を除く)
+    // 配置の clip 名からパターン名 (スウィングを掛けた `_sw`・4 小節版の `_f`・setup の簡素版の `_setup` を除く)
     let base = |c: &str| {
-        c.trim_end_matches("_f")
+        c.trim_end_matches("_sw")
+            .trim_end_matches("_f")
             .trim_end_matches("_setup")
             .to_string()
     };

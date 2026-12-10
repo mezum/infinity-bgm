@@ -24,6 +24,8 @@ fn mood_limits() {
             Genre::Chiptune => 0.32,
             // テクノは短調系が基本 (docs/genres.md「テクノ」)。長調系はミクソリディアの 1 割
             Genre::Techno => 0.9,
+            // ディープハウスは短調・ドリアの m7 の響きが主 (docs/genres.md「ディープハウス」)。長調は 2 割
+            Genre::DeepHouse => 0.9,
             Genre::House | Genre::Edm => 0.55,
         };
         println!("{g:?}: 短調 {minor:.2} (上限 {hi})");
