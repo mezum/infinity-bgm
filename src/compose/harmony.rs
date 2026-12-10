@@ -111,12 +111,12 @@ impl ModMethod {
 pub(super) fn pick_method(rng: &mut Rng, g: Genre) -> ModMethod {
     use ModMethod::*;
     *rng.weighted(match g {
-        Genre::Eurobeat => &[(TruckDriver, 0.45), (SusDominant, 0.35), (Dominant, 0.2)][..],
+        Genre::Eurobeat => &[(TruckDriver, 0.45), (SusDominant, 0.2), (Dominant, 0.35)][..],
         Genre::Chiptune => &[
-            (FlatSix, 0.35),
-            (Dominant, 0.25),
+            (FlatSix, 0.4),
+            (Dominant, 0.3),
             (Pivot, 0.2),
-            (Chromatic, 0.2),
+            (Chromatic, 0.1),
         ],
         _ => &[
             (Dominant, 0.25),
@@ -221,9 +221,9 @@ pub(super) fn prepare(
 
 /// 転調の予兆 (docs/harmony.md 7 章)。`span` は first..last。準備のコード (`bars[last]`、`prepare` の後に呼ぶ) の前の小節 (`first` 以降) に、
 /// 新しいキーへ近づいていく和音を置く。転調の 2〜3 小節前から始まり、転調に近づくほど新しいキーの色が濃くなる:
-/// - dominant pedal: 新しいキーの V を根音にした 7sus4 (旧キーと共通の音が多い) を 1 小節置き、準備の小節で V へ
+/// - dominant pedal: 新しいキーの V7 を 1 小節置き、準備の小節の V7 へ延ばす (10 章で 7sus4 をやめた)
 /// - ii-V: 新しいキーの (vi →) ii–V7 を置き、準備の小節の V へ繋ぐ (ii–V の連鎖)
-/// - rising sus: 準備の小節の最初のコードへ、半音ずつ上がる sus4 → 長三和音の組を並べる (ベースが半音で上行する)
+/// - rising: 準備の小節の最初のコードへ、半音ずつ上がる長三和音を並べる (ベースが半音で上行する。10 章で sus4 をやめた)
 /// - hint: 転調の 4〜7 小節前の小節の後半に、新しいキーの主和音を一瞬だけ置く (先取りの一時転調)
 ///
 /// 手法はジャンルと種で選ぶ。トラックドライバー (準備なし) では和音の予兆は hint だけにする。使った手法の名前を返す
@@ -245,30 +245,26 @@ pub(super) fn foreshadow(
     let main = match method {
         ModMethod::TruckDriver => None,
         // 準備の小節が V で始まらない手法 (bVI / bVII) には V のペダルは合わない
-        // 半音で上がる sus (rising sus) は奇抜に聞こえやすいので控えめに (docs/harmony.md 8 章)
+        // 半音で上がる和音 (rising) は奇抜に聞こえやすいので控えめに (docs/harmony.md 8 章)
         ModMethod::FlatSix | ModMethod::Chromatic => Some(*rng.weighted(match g {
-            Genre::Chiptune => &[("rising sus", 0.25), ("ii-V", 0.75)][..],
-            _ => &[("rising sus", 0.3), ("ii-V", 0.7)],
+            Genre::Chiptune => &[("rising", 0.25), ("ii-V", 0.75)][..],
+            _ => &[("rising", 0.3), ("ii-V", 0.7)],
+        })),
+        // 準備が sus4 → V7 の手法では、その前に 7sus4 (dominant pedal) を置くと sus が続いて解決しないまま並ぶので使わない
+        ModMethod::SusDominant => Some(*rng.weighted(match g {
+            Genre::Chiptune => &[("rising", 0.25), ("ii-V", 0.75)][..],
+            _ => &[("rising", 0.15), ("ii-V", 0.85)],
         })),
         _ => Some(*rng.weighted(match g {
-            Genre::Eurobeat => &[("ii-V", 0.5), ("dominant pedal", 0.3), ("rising sus", 0.2)][..],
-            Genre::Chiptune => &[
-                ("rising sus", 0.25),
-                ("ii-V", 0.45),
-                ("dominant pedal", 0.3),
-            ],
-            _ => &[
-                ("dominant pedal", 0.45),
-                ("rising sus", 0.15),
-                ("ii-V", 0.4),
-            ],
+            Genre::Eurobeat => &[("ii-V", 0.5), ("dominant pedal", 0.3), ("rising", 0.2)][..],
+            Genre::Chiptune => &[("rising", 0.25), ("ii-V", 0.45), ("dominant pedal", 0.3)],
+            _ => &[("dominant pedal", 0.45), ("rising", 0.15), ("ii-V", 0.4)],
         })),
     };
-    // 予兆の長さ (準備の小節の前に何小節使うか): ii-V は 1〜2 小節、sus を使うもの (dominant pedal・rising sus) は
-    // 1 小節 (準備の sus4 → V7 と合わせても sus が続くのは 2 小節まで)
+    // 予兆の長さ (準備の小節の前に何小節使うか): ii-V は 1〜2 小節、dominant pedal・rising は 1 小節
     let k = (1 + rng.range(0, 1) as usize).min(last.saturating_sub(first));
     let k = if main == Some("ii-V") { k } else { k.min(1) };
-    // 1 小節の rising sus に新しいキーにしか無い音が無ければ予兆にならないので ii-V にする
+    // 1 小節の rising に新しいキーにしか無い音が無ければ予兆にならないので ii-V にする
     let in_key =
         |pc: i32, tonic: i32| (0..7).any(|d| (scale.semis(d) + tonic - pc).rem_euclid(12) == 0);
     let new_tone = |c: &str| {
@@ -276,22 +272,18 @@ pub(super) fn foreshadow(
         t.iter().any(|&x| !in_key(r + x, 0) && in_key(r + x, semis))
     };
     let main = match main {
-        Some("rising sus") => {
+        Some("rising") => {
             let target = info(scale, bars[last].split_whitespace().next().unwrap()).0;
             let c = chord(scale, target - 1, "maj", true);
-            let s = format!("{}(sus4)", degree_name(scale, target - 1, true));
-            if !new_tone(&c) && !new_tone(&s) {
-                Some("ii-V")
-            } else {
-                main
-            }
+            if !new_tone(&c) { Some("ii-V") } else { main }
         }
         m => m,
     };
     match main {
         Some("dominant pedal") if k > 0 => {
-            // 準備の小節 (V) の前に 7sus4 を 1 小節
-            bars[last - 1] = chord(scale, five, "7sus4", false);
+            // 準備の小節 (V7) の前に新しいキーの V7 を 1 小節 (V7 を 2 小節に延ばす)。以前は 7sus4 だったが、使い回すサビのメロディの
+            // 3 度とぶつかることがあったので sus にしない (docs/harmony.md 10 章)
+            bars[last - 1] = chord(scale, five, "dom7", false);
             used.push("dominant pedal");
         }
         Some("ii-V") if k > 0 => {
@@ -326,15 +318,14 @@ pub(super) fn foreshadow(
             }
             used.push("ii-V");
         }
-        Some("rising sus") if k > 0 => {
+        Some("rising") if k > 0 => {
             let target = info(scale, bars[last].split_whitespace().next().unwrap()).0;
+            // 以前は小節ごとに sus4 → 長三和音だったが、使い回すメロディの 3 度とぶつかることがあったので
+            // 長三和音だけにした (docs/harmony.md 10 章)
             for j in 1..=k {
-                let r = target - j as i32;
-                let c = chord(scale, r, "maj", true);
-                let d = degree_name(scale, r, true);
-                bars[last - j] = format!("{d}(sus4) {c}");
+                bars[last - j] = chord(scale, target - j as i32, "maj", true);
             }
-            used.push("rising sus");
+            used.push("rising");
         }
         _ => {}
     }
@@ -565,26 +556,27 @@ fn plain(c: &str) -> Option<&str> {
     }
 }
 
-/// 曲ごとの経過的な減七の数の上限を決める。半分以上の曲は 0 (docs/harmony.md 8 章)
+/// 曲ごとの経過的な減七の数の上限 (0 か 1)。8〜9 割の曲は 0 (docs/harmony.md 10 章)
 pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
     let p = match g {
-        Genre::House => 0.3,
-        Genre::Trance => 0.15,
-        Genre::Edm => 0.2,
-        Genre::Eurobeat => 0.45,
-        Genre::Chiptune => 0.3,
+        Genre::House => 0.15,
+        Genre::Trance => 0.08,
+        Genre::Edm => 0.1,
+        Genre::Eurobeat => 0.08,
+        Genre::Chiptune => 0.15,
     };
-    if rng.chance(p) { 1 + rng.below(2) } else { 0 }
+    rng.chance(p) as usize
 }
 
-/// 曲ごとの sus の数の上限 (盛り上げる直前・ドロップの直後・頂点で使う。転調の予兆の sus は別)。
-/// 2 割強の曲は 0
+/// 曲ごとの sus の数の上限 (盛り上げる直前・ブレイクの頭・頂点で使う。転調の予兆の sus は別)。
+/// 半分以上の曲は 0 (docs/harmony.md 10 章)
 pub(super) fn sus_budget(rng: &mut Rng, g: Genre) -> usize {
     let p = match g {
-        Genre::Trance | Genre::Edm => 0.85,
-        _ => 0.7,
+        Genre::Trance | Genre::Edm => 0.45,
+        Genre::Eurobeat => 0.3,
+        _ => 0.35,
     };
-    if rng.chance(p) { 1 + rng.below(3) } else { 0 }
+    if rng.chance(p) { 1 + rng.below(2) } else { 0 }
 }
 
 /// セクションの区切りの情報 (place_colors 用)
@@ -592,23 +584,26 @@ pub(super) struct Span {
     /// 先頭の小節番号 (0 始まり) と小節数
     pub at: usize,
     pub len: usize,
-    /// 次のセクションがサビ相当か / 前のセクションがサビ相当で、このセクションはサビ相当でないか
+    /// 次のセクションがサビ相当か / このセクションがドロップの直後のブレイクか
     pub next_drop: bool,
     pub after_drop: bool,
+    /// セクションの種類 (同じ種類のセクションはメロディを使い回すので、sus / dim の有無をそろえる)
+    pub group: usize,
 }
 
-/// 場所で決める sus / dim (docs/harmony.md 6 章・8 章)。先頭 (イントロ) と最後 (アウトロ) は除く。
+/// 場所で決める sus / dim (docs/harmony.md 10 章)。先頭 (イントロ) と最後 (アウトロ) は除く。
 /// `skip` は転調の準備に使う小節。sus は `sus_left`、減七は `dims_left` の数まで:
-/// - 盛り上げる直前 (サビ相当の直前の小節): V なら Vsus4 → V、ダンス系 (trance / EDM) はどのコードでも sus4 → 解決。
-///   sus を使わない曲では、サビの最初のコードへ半音で迫る経過的な減七を小節の後半に
-/// - ドロップの直後 (次のセクションの 1 小節目): 前半を sus2 にして後半で解決する (盛り上がりの後の一息)
-/// - それ以外のセクションの末尾: 次のセクションの最初のコードへ半音で繋ぐ減七 (小節の後半) だけ
+/// - 盛り上げる直前 (サビ相当の直前の小節): その小節が V だけなら Vsus4 → V (同じ小節の後半で 3 度へ解決し、
+///   次の小節頭のサビへ)。sus を使わない曲では、真の経過和音になる減七を小節の後半に
+/// - ドロップの直後のブレイク: 1 小節目の前半を sus2 にして後半で解決する (盛り上がりの後の一息)
+/// - それ以外のセクションの末尾: 経過和音になる減七 (小節の後半) だけ
 ///
-/// 減七はどれも 4 小節ブロックの最後の小節の後半 2 拍にあり、次のコードの根音の半音下になる。入れた種類を返す
+/// 減七は「前の和音の根音から半音上、次の和音の根音の半音下」(全音の順次進行を半音で埋める I → #I°7 → ii 型) の
+/// ときだけ置く。同じ種類のセクションには同じ判断を使う (使い回すメロディと食い違わない)。入れた種類を返す
 #[allow(clippy::too_many_arguments)]
 pub(super) fn place_colors(
     rng: &mut Rng,
-    g: Genre,
+    _g: Genre,
     scale: Scale,
     bars: &mut [String],
     secs: &[Span],
@@ -616,17 +611,20 @@ pub(super) fn place_colors(
     sus_left: &mut usize,
     dims_left: &mut usize,
 ) -> Vec<&'static str> {
-    let dance = matches!(g, Genre::Trance | Genre::Edm);
     let mut used = vec![];
     let n = secs.len();
+    // (種類, 場所) ごとの判断 (true = 入れる)
+    let mut memo: std::collections::BTreeMap<(usize, u8), bool> = Default::default();
     for sp in secs.iter().take(n.saturating_sub(1)).skip(1) {
         let (at, len, next_drop) = (sp.at, sp.len, sp.next_drop);
-        // ドロップの直後: 1 小節目の前半を sus2 (盛り上がりの後の浮遊)、後半で解決
+        // ドロップの直後のブレイク: 1 小節目の前半を sus2 (盛り上がりの後の浮遊)、後半で解決
         if sp.after_drop
             && *sus_left > 0
             && Some(at) != skip
             && let Some(d) = plain(&bars[at]).map(str::to_string)
-            && rng.chance(0.5)
+            && *memo
+                .entry((sp.group, 0))
+                .or_insert_with(|| rng.chance(0.35))
         {
             bars[at] = format!("{d}(sus2) {}", bars[at]);
             *sus_left -= 1;
@@ -645,33 +643,31 @@ pub(super) fn place_colors(
             .unwrap()
             .to_string();
         let (nr, _) = info(scale, &next);
-        // 次のコードへ半音下から迫る減七 (小節の後半)
-        let dim = |bars: &mut [String]| -> bool {
-            let r = (nr + 11).rem_euclid(12);
-            if !single || r == root {
-                return false;
-            }
-            bars[last] = format!("{cur} {}", chord(scale, r, "dim7", false));
-            true
+        // 経過的な減七: 前の和音 (この小節) の根音の半音上 = 次の和音の根音の半音下 (根音が全音で上がるところだけ)
+        let passing = single && (nr - root).rem_euclid(12) == 2;
+        let dim = |bars: &mut [String]| {
+            bars[last] = format!("{cur} {}", chord(scale, root + 1, "dim7", false));
         };
         if next_drop {
-            if !rng.chance(0.7) {
-                continue;
-            }
-            let sus = *sus_left > 0;
-            if sus && single && root == 7 {
-                bars[last] = format!("5(sus4) {cur}");
-                used.push("pre-climax sus4");
-                *sus_left -= 1;
-            } else if let Some(d) = plain(&cur).filter(|_| dance && sus) {
-                bars[last] = format!("{d}(sus4) {cur}");
-                used.push("pre-climax sus4");
-                *sus_left -= 1;
-            } else if *dims_left > 0 && dim(bars) {
+            if *sus_left > 0 && single && root == 7 {
+                if *memo.entry((sp.group, 1)).or_insert_with(|| rng.chance(0.6)) {
+                    bars[last] = format!("5(sus4) {cur}");
+                    used.push("pre-climax sus4");
+                    *sus_left -= 1;
+                }
+            } else if *dims_left > 0
+                && passing
+                && *memo.entry((sp.group, 2)).or_insert_with(|| rng.chance(0.6))
+            {
+                dim(bars);
                 used.push("pre-climax dim7");
                 *dims_left -= 1;
             }
-        } else if *dims_left > 0 && nr != root && rng.chance(0.5) && dim(bars) {
+        } else if *dims_left > 0
+            && passing
+            && *memo.entry((sp.group, 3)).or_insert_with(|| rng.chance(0.5))
+        {
+            dim(bars);
             used.push("link dim7");
             *dims_left -= 1;
         }

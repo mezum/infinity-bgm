@@ -933,7 +933,9 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
                 at: s.at as usize - 1,
                 len: s.bars as usize,
                 next_drop: next.is_some_and(drop),
-                after_drop: i > 0 && drop(&secs[i - 1]) && !drop(s),
+                // ドロップの直後の sus2 はブレイクだけ (ユーロビートのリフの後の A メロなどはメロディを使い回すので入れない)
+                after_drop: i > 0 && drop(&secs[i - 1]) && s.part == Break,
+                group: s.part as usize,
             }
         })
         .collect();
@@ -1555,10 +1557,10 @@ fn lift_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) {
 /// コードを前半 sus・後半もとの三和音にする。後半の頭で元の音へ解決させる (4→3 / 2→1)。
 /// 頂点の音を 1 段上げるので、山も少し高くなる
 fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
-    // sus は場所と量を絞る (docs/harmony.md 8 章): 最後のドロップの頂点だけ、曲の sus の上限が残っていて 4 割の曲。
+    // sus は場所と量を絞る (docs/harmony.md 8 章): 最後のドロップの頂点だけ、曲の sus の上限が残っていて 2 割の曲 (10 章)。
     // 頂点の前の小節の減七 (pre-peak dim7) は廃止した
     let mut rng = Rng::new(p.seed, "climax-sus");
-    if p.sus_left == 0 || !rng.chance(0.4) {
+    if p.sus_left == 0 || !rng.chance(0.2) {
         return;
     }
     let drops: Vec<Sec> = p

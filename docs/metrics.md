@@ -13,6 +13,9 @@ MOOD_SEEDS=300 cargo test --release -- --ignored mood_report --nocapture
 cargo test --release mood_limits -- --nocapture                       # 上限の検査 (値も表示する)
 cargo test --release -- --ignored build_report --nocapture            # ビルドの進行の型・根音の動き・ドロップへの繋がり (docs/harmony.md 9 章)
 cargo test --release build_progressions -- --nocapture                # ビルドの進行の偏りの上限
+cargo test --release -- --ignored spice_report --nocapture            # dim / sus の場所・前後の和音・メロディ・ベース (SPICE_SEEDS・SPICE_GENRE、docs/harmony.md 10 章)
+cargo test --release -- --ignored motion_report --nocapture           # 半音の連続・増 4 度の根音の動き・解決しない非ダイアトニックの長和音
+cargo test --release spice_rules -- --nocapture                       # dim / sus の必要条件と量の上限
 ```
 
 `mood_report` はシード 1〜`MOOD_SEEDS` (既定 100) をジャンルごとに作曲し (前の曲には合わせない)、最終的な譜面から数える
@@ -115,6 +118,7 @@ cargo test --release build_progressions -- --nocapture                # ビル�
 | 長く流すとテンポが 143〜146 BPM に寄って単調 (今回) | 連続再生のテンポの標準偏差・分布 | 200 曲で標準偏差 2.5 以上、140〜150 の 1 BPM ごとに 4 曲以上、重ねる繋ぎの組はテンポ差 4 BPM 以内 (`tempo_spreads_over_range`、README の「トランジション」) |
 | カットイン系ではキーも大きく変えてよい (要望) | 重ねない繋ぎの前の曲とのキーの差・余韻との半音の衝突 | キーの差が 12 通りのうち 10 通り以上・主音は 12 音とも 5 曲以上、重ねる組は同じキー・相対調か 5 度 (`keys_spread_with_cut_transitions`)。余韻が残る繋ぎの半音の組は 1 組あたり 1.2 以下かつ自由に選んだ場合の半分以下 (`tail_link_avoids_semitone_clash`) |
 | (特に EDM の) ビルドのコード進行が似たような上昇系に偏っている (docs/harmony.md 9 章) | ビルドの進行の型の分布・根音の動き (2 度上行が半分以上 = rising)・根音の列の種類・ドロップの頭への繋がり (`build_report`。改善前 rising 57〜86%、改善後 24〜40%) | rising の型 40% 以下・根音の動きの rising 45% 以下、型 5 種以上・根音の列 25 種以上 (60 シード)、rising 以外の 1 つの型が 3 割以下、最後の和音が次のセクションの頭へ繋がる (4 度上・5 度上・全音上・半音上・主和音のペダル・V → IV)、2 回目のビルドが同じ型の曲 3〜8 割 (`build_progressions`) |
+| dim、sus2/4 の使うタイミングを減らした方が良い。特に euro-beat で不自然な移動の仕方を感じた。スパイスなので入れすぎると曲を変質させる (docs/harmony.md 10 章) | dim / sus のある曲の割合・1 曲あたりの数・どちらも無い曲・未解決の sus・メロディの 3 度とぶつかる sus・前後が半音で繋がらない dim (`spice_report`。改善前 eurobeat dim 45%・sus 82%・どちらも無い 12%、跳躍で入る dim 31/34、改善後 dim 3%・sus 35%・どちらも無い 65%) | 未解決の sus・3 度とぶつかる sus・半音で繋がらない dim が 0、dim のある曲 2 割以下 (eurobeat 1 割以下)、どちらも無い曲 45% 以上 (全体で半分以上)、1 曲に dim 2・sus 3 まで (`spice_rules`)。dim の無い曲 85% 以上・sus の無い曲 50% 以上 (`dim_and_sus_places`)、場所外の sus 0.3 / 曲以下 (`mood_limits`) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
