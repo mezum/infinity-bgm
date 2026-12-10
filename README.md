@@ -1307,7 +1307,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 - 補助関数は、1 つの領域でしか使わないならその領域のファイルに置く (`pub(super)` にすればレポートから `super::super::<領域>::*` で使える)。2 つ以上の領域で使うようになったら `common.rs` へ移す
 - テスト名 (関数名) は README・docs のコマンドで使うので、変えるときは文書も直す
 - 新しい領域のファイルを作るときは `src/compose/tests/mod.rs` (レポートは `reports/mod.rs`) に `mod` を足す
-- 時間のかかるもの (1 テストで数秒を超える描画) はジャンルごとに `std::thread::scope` で並列にするか、レポートにする。`cargo test --release` の時間は最も遅いテスト 1 本でほぼ決まる (現在は全ジャンルを描画する `stereo_width_and_mono` と、トランスの曲を描画する `trance_kick_fade` で、どちらも 1 曲の描画の時間)
+- 時間のかかるもの (1 テストで数秒を超える描画) はジャンルごとに `std::thread::scope` で並列にするか、レポートにする。`cargo test --release` の時間は最も遅いテスト 1 本でほぼ決まる (現在は全ジャンルを描画する `stereo_width_and_mono` と、ダンス系 4 ジャンルの曲を並列に描画する `break_build_kick_fade` で、どちらも 1 曲の描画の時間)
 
 ### テスト用の譜面 (`tests/fixtures/`)
 

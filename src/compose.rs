@@ -3035,12 +3035,10 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
 
 /// ブレイク明けのビルドでキックをフェードインする型と重み。None のジャンルは使わない (今はトランスだけ)
 fn kick_fade_weights(g: Genre) -> Option<&'static [(KickFade, f64)]> {
-    match g {
-        Genre::Trance => Some(&[
-            (KickFade::HpVolume, 0.5),
-            (KickFade::Hp, 0.3),
-            (KickFade::Off, 0.2),
-        ]),
+    // ブレイク (キック無し) の直後のビルドは必ずフェードインする (ダンス系 4 ジャンル。ユーロビート・チップチューンは
+    // ブレイクの後にビルドが無い)。ハイパスで低域を抜いた状態から戻す型は 4 つ打ちのキックの定番
+    match family(g) {
+        Family::Dance => Some(&[(KickFade::HpVolume, 0.6), (KickFade::Hp, 0.4)]),
         _ => None,
     }
 }
@@ -3052,8 +3050,6 @@ enum KickFade {
     HpVolume,
     /// ハイパスだけ (音量はそのまま。低域が戻ってくる)
     Hp,
-    /// 従来どおり (最初から全部)
-    Off,
 }
 
 /// ブレイクの直後のビルドで、キックを高域だけの薄い音から少しずつ低域まで戻し、次のセクション (ドロップ) の頭で
@@ -3068,9 +3064,6 @@ fn kick_fade_in(b: &mut Builder, p: &Plan, s: &Sec) -> Option<KickFade> {
         return None;
     }
     let kind = *Rng::new(p.seed, &format!("kick-fade{}", s.at)).weighted(w);
-    if kind == KickFade::Off {
-        return Some(kind);
-    }
     let (a, n, e) = (s.at, s.bars, s.end());
     let back = e <= p.bars;
     let kick = b.tracks.iter().find(|t| t.name == "kick")?;
