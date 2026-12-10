@@ -160,6 +160,7 @@ pub enum Preset {
     HouseOrgan,
     HouseOrganBass,
     HouseStab,
+    HouseFmBass,
     TranceRollingBass,
     TrancePluck,
     TranceGate,
@@ -693,6 +694,21 @@ impl Preset {
                 (s.voices, s.attack, s.decay, s.sustain, s.release) = (10, 0.001, 0.2, 0.0, 0.1);
                 (f.mode, f.cutoff, f.reso, f.env, f.decay) =
                     (FilterMode::Lp, 1600.0, 0.3, 2.0, 0.12);
+            }
+            Preset::HouseFmBass => {
+                // FM ベース (DX100 "Solid Bass" / TX81Z "Lately Bass" 風): 比 1 の FM の変調指数を発音の頭だけ深くして
+                // (ベロシティでも) 「ポコッ」と弾き、すぐ丸いサインの胴に戻す。短い減衰と低い持続で歯切れ良く
+                (s.osc, s.fm_ratio, s.fm_index, s.sub) = (Wave::Fm, 1.0, 0.35, 0.25);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (1, 0.001, 0.22, 0.3, 0.04);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 2800.0, 0.1);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.08,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 3.0);
+                route(&mut s, ModSrc::Velocity, ModDst::Fm, 1.2);
             }
             // --- トランス ---
             Preset::TranceRollingBass => {

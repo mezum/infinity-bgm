@@ -99,6 +99,7 @@ fn new_sounds_sane() {
         ("house_organ", 0, "organ"),
         ("house_organ_bass", 2, "fm_bass"),
         ("house_stab", 0, "stab"),
+        ("house_fm_bass", 2, "fm_bass"),
         ("trance_rolling_bass", 2, "fm_bass"),
         ("trance_pluck", 0, "pluck"),
         ("trance_gate", 0, "supersaw"),
@@ -327,6 +328,83 @@ pub(super) const TIMBRE_PARTS: &[(&str, &str, Follow, i32)] = &[
     ("vox", "1:8 3 5 8 5 3 1 . | 5:4 3 1:2", Follow::None, 1),
 ];
 
+/// 曲のトラックの音源の呼び名 (プリセット、無ければ波形)
+pub(super) fn synth_name(s: &Score, track: &str) -> Option<String> {
+    match &s.tracks.iter().find(|t| t.name == track)?.inst {
+        crate::score::Instrument::Synth(p) => Some(
+            p.preset
+                .map_or(format!("osc {:?}", p.osc), |x| format!("{x:?}")),
+        ),
+        _ => None,
+    }
+}
+
+/// ハウスらしさ (docs/sound_design.md「ハウス」): ハット・シェイカーは 16 分のスウィング 54〜58 % (キック・クラップ・
+/// ベースはストレート)、909 風のキック (頭 120 Hz 以上から 120 ms で 45〜60 Hz、-20 dB まで 200〜450 ms)、ハットは
+/// 少し暗く (重心 10.5 kHz 以下)、シェイカーは柔らかい立ち上がりで少し長い。ベースはオルガン / FM が主 (鋸歯状波は 3 割以下)、
+/// パッド・リードのリバーブは短め (size 0.75 以下)
+#[test]
+fn house_sound() {
+    use crate::fx::FxSpec;
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..110).collect();
+    let mut bad = vec![];
+    let mut bass: BTreeMap<String, usize> = BTreeMap::new();
+    for &seed in &seeds {
+        let s = generate(Genre::House, seed, &Options::default());
+        for t in ["hat", "shaker"] {
+            let sw = swing_of(&s, t).unwrap_or(50.0);
+            if !(54.0..=58.0).contains(&sw) {
+                bad.push(format!("{seed} {t}: スウィング {sw:.1}%"));
+            }
+        }
+        for t in ["kick", "clap", "bass"] {
+            if swing_of(&s, t).is_some_and(|x| (x - 50.0).abs() > 0.1) {
+                bad.push(format!("{seed} {t}: ストレートでない"));
+            }
+        }
+        *bass.entry(synth_name(&s, "bass").unwrap()).or_default() += 1;
+        for t in s
+            .tracks
+            .iter()
+            .filter(|t| matches!(t.name.as_str(), "pad" | "lead"))
+        {
+            for f in &t.fx {
+                if let FxSpec::Reverb(r) = f
+                    && r.size > 0.75
+                {
+                    bad.push(format!("{seed} {}: リバーブ {}", t.name, r.size));
+                }
+            }
+        }
+        if seed != seeds[0] {
+            continue;
+        }
+        let one = |t: &str| hit_feats(&solo_pcm(&s, t, "x:1 | .:1", Follow::None, 0).unwrap());
+        let (k, h, sh) = (one("kick"), one("hat"), one("shaker"));
+        println!("kick {k:?}\nhat {h:?}\nshaker {sh:?}");
+        if k.f0[0] < 120.0
+            || !(45.0..=60.0).contains(&k.f0[3])
+            || !(200.0..=450.0).contains(&k.t20_ms)
+        {
+            bad.push(format!("キック {:?} / {} ms", k.f0, k.t20_ms));
+        }
+        if h.centroid > 10_500.0 {
+            bad.push(format!("ハットの重心 {:.0} Hz", h.centroid));
+        }
+        if sh.attack_ms < 1.0 || sh.t20_ms < 60.0 || sh.centroid > h.centroid {
+            bad.push(format!("シェイカー {sh:?}"));
+        }
+    }
+    let saw = bass.get("osc Saw").copied().unwrap_or(0);
+    let main = bass.get("HouseOrganBass").copied().unwrap_or(0)
+        + bass.get("HouseFmBass").copied().unwrap_or(0);
+    println!("ベース {bass:?}");
+    if saw * 10 > seeds.len() * 3 || main * 2 < seeds.len() {
+        bad.push(format!("ベース {bass:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// ユーロビートの形の集計: ハットの基本形・ベースのパターン・リフの音価・リードの音色
 #[derive(Default)]
 pub(super) struct EuroShape {
@@ -461,6 +539,21 @@ fn eurobeat_shape() {
 /// トラックを決まったフレーズ (TIMBRE_PARTS) でソロ描画した RMS (dBFS)。トラックの音量は残し、サイドチェインは外す
 pub(super) fn solo_rms(s: &Score, track: &str) -> Option<f64> {
     let &(_, text, follow, octave) = TIMBRE_PARTS.iter().find(|p| p.0 == track)?;
+    let pcm = solo_pcm(s, track, text, follow, octave)?;
+    // 鳴っている 2 小節の RMS
+    let n = (2.0 * 4.0 * 60.0 / 145.0 * 48000.0) as usize * 2;
+    Some(rms_db(&pcm[..n.min(pcm.len())]))
+}
+
+/// 曲のトラック (音源・チェーン・音量) で `text` を 145 BPM・3 小節 (コード 1 | 6 | 1) でソロ描画したステレオ PCM。
+/// サイドチェイン (他トラックを参照する comp / duck) とパンは外し、マスターは素通し
+pub(super) fn solo_pcm(
+    s: &Score,
+    track: &str,
+    text: &str,
+    follow: Follow,
+    octave: i32,
+) -> Option<Vec<f32>> {
     let mut t = s.tracks.iter().find(|t| t.name == track)?.clone();
     t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
     t.pan = 0.0;
@@ -498,10 +591,99 @@ pub(super) fn solo_rms(s: &Score, track: &str) -> Option<f64> {
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;
-    let pcm = crate::render(&x).unwrap().pcm;
-    // 鳴っている 2 小節の RMS
-    let n = (2.0 * 4.0 * 60.0 / 145.0 * 48000.0) as usize * 2;
-    Some(rms_db(&pcm[..n.min(pcm.len())]))
+    Some(crate::render(&x).unwrap().pcm)
+}
+
+/// 1 発 (または 1 フレーズの頭の音) の特徴量 (docs/sound_design.md「ジャンル別の音源の現状」)
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Hit {
+    /// 描画した区間全体の RMS (dBFS、トラックの音量込み)
+    pub(super) rms: f64,
+    /// <120 / 120–500 / 500–2k / 2k–8k / >8k Hz のエネルギー比 (dB、全体比)
+    pub(super) bands: [f64; 5],
+    /// スペクトル重心の近似 (Hz。帯域の中心の log2 をエネルギーで重み付け)
+    pub(super) centroid: f64,
+    /// 発音 (1 ms 窓でピークの -40 dB を超えた所) から、最初の音 (150 ms 以内) のピークの -6 dB に達するまで (ms)
+    pub(super) attack_ms: f64,
+    /// ピークから -20 dB / -40 dB に落ちるまで (ms、5 ms 窓)
+    pub(super) t20_ms: f64,
+    pub(super) t40_ms: f64,
+    /// 600 Hz 以下の基音の周波数 (Hz): 発音から 5 / 20 / 60 / 120 ms の位置 (上向きのゼロ交差の間隔から。キック用)
+    pub(super) f0: [f64; 4],
+}
+
+pub(super) fn hit_feats(pcm: &[f32]) -> Hit {
+    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+    let m = measure(pcm);
+    let centers = [60.0f64, 250.0, 1000.0, 4000.0, 12000.0];
+    let w: Vec<f64> = m.bands.iter().map(|d| 10f64.powf(d / 10.0)).collect();
+    let centroid = 2f64.powf(
+        w.iter()
+            .zip(centers)
+            .map(|(w, c)| w * c.log2())
+            .sum::<f64>()
+            / w.iter().sum::<f64>().max(1e-12),
+    );
+    let pw = |n: usize| -> Vec<f64> {
+        mono.chunks(n)
+            .map(|c| c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / c.len() as f64)
+            .collect()
+    };
+    let ms1 = pw(48);
+    let pk1 = ms1.iter().cloned().fold(0.0, f64::max);
+    let on = ms1.iter().position(|v| *v > pk1 * 1e-4).unwrap_or(0);
+    // 最初の音のピーク (発音から 150 ms 以内) の -6 dB まで
+    let first = &ms1[on..(on + 150).min(ms1.len())];
+    let pk = first.iter().cloned().fold(0.0, f64::max);
+    let half = first.iter().position(|v| *v > pk * 0.25).unwrap_or(0);
+    let ms5 = pw(240);
+    let (pi, pk) = ms5
+        .iter()
+        .enumerate()
+        .fold((0, 0.0), |a, (i, v)| if *v > a.1 { (i, *v) } else { a });
+    let below = |r: f64| {
+        ms5[pi..]
+            .iter()
+            .position(|v| *v < pk * r)
+            .unwrap_or(ms5.len() - pi) as f64
+            * 5.0
+    };
+    // 基音: 600 Hz のローパス (クリック・ノイズを除く) の上向きのゼロ交差 (線形補間) の間隔
+    let lo = lowpass(&mono, 600.0);
+    let start = on * 48;
+    let mut cross = vec![];
+    for i in start.max(1)..lo.len() {
+        if lo[i - 1] < 0.0 && lo[i] >= 0.0 {
+            let fr = lo[i - 1] / (lo[i - 1] - lo[i]);
+            cross.push((i as f64 - 1.0 + fr as f64 - start as f64) / 48.0);
+        }
+    }
+    let f_at = |ms: f64| {
+        cross
+            .windows(2)
+            .find(|w| w[1] >= ms)
+            .map_or(0.0, |w| 1000.0 / (w[1] - w[0]))
+    };
+    Hit {
+        rms: m.rms_db,
+        bands: m.bands,
+        centroid,
+        attack_ms: half as f64,
+        t20_ms: below(0.01),
+        t40_ms: below(1e-4),
+        f0: [f_at(5.0), f_at(20.0), f_at(60.0), f_at(120.0)],
+    }
+}
+
+/// トラックの 16 分の裏 (拍の 1/4・3/4) の音が、8 分の中のどこに来るか (%、50 = ストレート、66.7 = 3 連のシャッフル)。
+/// 16 分の裏の音が無ければ None
+pub(super) fn swing_of(s: &Score, track: &str) -> Option<f64> {
+    let v: Vec<f64> = stats::expand(s, track)
+        .iter()
+        .map(|e| (e.beat * 2.0).fract())
+        .filter(|x| (0.3..0.8).contains(x))
+        .collect();
+    (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64 * 100.0)
 }
 
 /// keys / lead2 / vox はジャンルごとに別の音源 (同一音源を共有するジャンルの組が 0) で、音量は音色を変えていない

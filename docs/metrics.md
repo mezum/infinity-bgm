@@ -126,6 +126,7 @@ cargo test --release spice_rules -- --nocapture                       # dim / su
 | 分数コード指定できた方が良さそう。転回形コードを使った方が収まりがいい和音がありそう (docs/harmony.md 12 章) | ベース音の隣どうしの音程の分布・4 度超の跳躍の割合・転回形で順次にできる跳躍・分数コードの数と種類と文脈・ベースの音域 (`bass_report`・`inversion_contexts`・`bass_range_report`。4 度超の跳躍 前 26〜38% → 分数コード 26〜37% → ルート位置も直前に寄せて 10〜11% (12.6)、転回形 1 曲 0.3〜4.9 個) | 転回形は前後のベースとも 2 半音以内、構成音でないベースは次の和音まで保つ、セクション頭・最後の和音・ブロックの頭 (ペダル以外) は 0、1 曲 6 個まで、量はユーロビート・チップチューン > ハウス・トランス > EDM (0.5 以下)、4 度超の跳躍の割合がジャンル別の上限 (0.12〜0.13) 以下、ルート位置のベースは音域の帯の中、この和音だけオクターブを変えれば避けられる跳躍が 0 (`inversions_smooth_the_bass`)。ハモリは分数コードのベース音を重ねない (`lead_harmony`)。ブロック末のアプローチは次のコードのベース音の 1〜2 半音下 (`bass_pattern_distribution`) |
 | パンをもう少し大袈裟に左右に振って音空間を広く使って欲しい (docs/sound_design.md「ステレオの広がり」) | Side / Mid のエネルギー比・帯域別の L/R 相関・L/R の RMS の差 (曲全体・セクション)・モノラル化の RMS の低下・1 拍ごとの L/R の動き (`stereo_report`。改善前 S/M ダンス系 -8.3〜-11.2 dB・チップ -26.0 dB、改善後 -6.8〜-8.1 dB・-22.0 dB) | S/M ダンス系 -10.5 dB 以上・チップチューン -24 dB 以上、モノラル化 -1.5 dB 以内、150 Hz 以下の相関 0.9 以上、L−R 曲全体 ±1 dB・セクション ±2.5 dB、キック・ベース・リードは中央 (`stereo_width_and_mono`) |
 | Euro Beat はもうちょっと厚みのあるリードや主旋律にしたい (docs/sound_design.md「ユーロビートのリード」) | リードの厚みの指標 (`lead_feats`: 200 Hz〜1 kHz の胴・2〜8 kHz の輝きのエネルギー比、全音符の持続部の倍音の密度 (最大 -40 dB 以上の帯域幅)、L/R 相関・モノラル化、立ち上がり)、曲中のサビでの lead と全体の RMS の差 (`euro_lead_report`。改善前 (euro_hyper_saw、チェーン込み) 胴 -5.4 dB・相関 0.60・サビの lead − 全体 平均 -10.6 dB、改善後 (euro_thick_lead) -3.2 dB・0.70・-10.1 dB) | 単体で胴が従来より 1.5 dB 以上・倍音の密度が 1.2 倍以上、音量 ±6 dB、L/R 相関 0.8 以上・モノラル化 -1 dB 以内、NaN なし・両端・ブロックサイズ非依存 (`euro_thick_lead`)。ユーロビートの曲の半分以上が厚いリード・従来のシンセリフ用も 2 曲以上 (`eurobeat_shape`) |
+| House の音源がちょっと House っぽくないかも。どんなパラメータの音源が使われているか調査してそれっぽさを高めたい (docs/sound_design.md「ジャンル別の音源の現状と調整」) | トラック × 音源ごとの曲数と単体の特徴量 (帯域・重心・アタック・-20 / -40 dB までの長さ・キックの基音の落ち方)、16 分の裏の位置 (スウィング)、曲全体とドロップの帯域 (`genre_sound_report`。ハウスの改善前: スウィング 50 %・ベースの 17/25 が鋸歯状波・ハットの重心 11.6 kHz・シェイカーの -20 dB まで 28 ms、改善後: 56.4 %・鋸歯状波 5/25 (FM 12・オルガン 5)・9.7 kHz・89 ms) | ハウス: ハット・シェイカーのスウィング 54〜58 % でキック・クラップ・ベースはストレート、キックの基音 (5 ms で 120 Hz 以上・120 ms で 45〜60 Hz)・-20 dB まで 200〜450 ms、ハットの重心 10.5 kHz 以下、シェイカーはアタック 1 ms 以上・-20 dB まで 60 ms 以上、ベースの鋸歯状波 3 割以下・オルガン + FM 半分以上、パッド・リードのリバーブ 0.75 以下 (`house_sound`) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -228,7 +229,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` `gap_keeps_tail_and_fills` |
 | `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `lead_harmony` `bass_root_degree` `bass_pattern_distribution` |
 | `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` `inversions_smooth_the_bass` `modulation_at_section_head_with_herald` |
-| `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` `euro_thick_lead` |
+| `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` `euro_thick_lead` `house_sound` |
 | `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
 | `mood.rs` | `mood_limits` `mood_levels_keep_limits` `mood_parse_auto_and_overlap_keys` `mood_changes_in_endless_chain` |
 | `title.rs` | `title_variety` `title_matches_mood` |
@@ -238,7 +239,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/title.rs` | `title_report` |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |

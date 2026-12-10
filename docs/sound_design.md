@@ -89,7 +89,7 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 ## ジャンル別の傾向
 
 - **trance**: supersaw リード + パッドに長いリバーブ、全パートにサイドチェイン (comp でも duck でも)。アルペジオにピンポンディレイ
-- **house**: スタブ + 裏打ちベース。フランジャーやフェイザーを薄く、ハットに notepan。リバーブは短め
+- **house**: スタブ / M1 ピアノ / オルガンのコード + オルガンベース / FM ベース。ハット・シェイカーに 16 分のスウィング (54〜58 %)、ハットは少し暗く。フランジャーやフェイザーを薄く、ハットに notepan。リバーブは短め (下の「ジャンル別の音源の現状と調整」)
 - **EDM**: reese / FM ベースに drive、ドロップのリードは supersaw + 強めのサイドチェイン (ratio 8〜10)
 - **eurobeat**: 16 分のシンセリフとサビを厚いリード (`euro_thick_lead`、時々歪ませた supersaw `euro_hyper_saw`) で、ブラス系のコード、ベースは裏打ち (時々 8 分 / 16 分のオクターブ・ギャロップ)、ハットは C C O - (16 分でクローズ 2 つ・短いオープン・休み)。リバーブは控えめ
 - **chiptune**: `chip_square` / `chip_lead` + `crush`、ドラムは `noise: lfsr`。リバーブは使わず、短いディレイと notepan / autopan で広げる。ビブラートは `lfo1` + `delay` (ディレイビブラート)、ピッチスライドは `env2` → pitch
@@ -107,7 +107,7 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 | ドラムキット (`kit`) | `house` (909 風) | `trance` | `bigroom` (キックを主音に合わせて tune) | `euro` | `chip` (三角波のキック、ハットは時々 `noise: metal`) |
 | パーカッション | コンガ / リム / カウベル | ボンゴ / コンガ風のタム | トライバルタム / リム | カウベル / タンバリン風のハット | (なし) |
 | リード | house_piano / house_organ / fm_bell | supersaw / trance_lead | bigroom_lead / FM ブラス | euro_thick_lead (6/10) / euro_hyper_saw (2/10) / euro_lead / supersaw + 矩形波 | chip_lead / chip_pwm_lead (しゃくりの有無) |
-| ベース | house_organ_bass / 鋸歯状波 + sub / acid | trance_rolling_bass / acid (トランス用に明るく) | グロウル (bigroom_growl + drive) / reese / 鋸歯状波 + drive | euro_bass / fm_bass | chip_tri (4 bit 三角波) |
+| ベース | house_organ_bass (3/7) / house_fm_bass (3/7) / 鋸歯状波 + sub (1/7) / acid (アシッドのパターン) | trance_rolling_bass / acid (トランス用に明るく) | グロウル (bigroom_growl + drive) / reese / 鋸歯状波 + drive | euro_bass / fm_bass | chip_tri (4 bit 三角波) |
 | lead2 (オクターブ上の重ね) | fm_bell | trance_pluck | 細いパルス + ビブラート (従来) | euro_lead | (なし) |
 | keys (鍵盤) | (リードが鍵盤なので使わない) | fm_epiano (従来) | fm_bell | euro_piano | (なし) |
 | vox (歌メロ・ロングトーン) | choir_pad | string_pad | glass_pad | 矩形波 + ビブラート (従来) | (なし) |
@@ -116,7 +116,8 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 | パッド | warm / pwm | pad / sweep | dark / glass | string (2 倍) / choir | (なし) |
 | 揺れ物 (パッド・コード・リード共通) | flanger / phaser / chorus | chorus / flanger / phaser | 同左 | chorus / phaser | (なし) |
 | リードのディレイ | 0.75 / 0.5 / 1.5 拍 | 同左 | 同左 | 同左 | 0.5 / 0.75 拍 (エコー) |
-| ホールの大きさ | 0.78 / 0.85 / 0.92 | 同左 | 同左 | 同左 | (リバーブなし) |
+| ホールの大きさ | 0.6 / 0.66 / 0.72 (短め) | 0.78 / 0.85 / 0.92 | 同左 | 同左 | (リバーブなし) |
+| スウィング (16 分) | ハット・シェイカー 54.7 / 56.3 / 57.8 % | (なし) | (なし) | (なし) | (なし) |
 | ビットクラッシュ | | | | | 6 / 7 / 8 bit |
 
 ベースの音色はパターンとの相性で直す: アシッドのパターン (`bass_acid`、スライド付き) は必ず acid、acid は他のパターンでは使わない。
@@ -128,9 +129,9 @@ reese は長い音のパターン (`bass_sus` / `bass_dot4`) だけで、他は�
 |---|---|---|
 | kick | `eq` (low +2 @ 80, mid -3 @ 350, hp 30) | 中央・ドライ。サイドチェインの検出元 |
 | clap / snare | `eq` (hp 200) または `filter` (hp、ビルドで開く) → `reverb` (ルーム) | 中央。ビルドのロールでリバーブを深くする |
-| hat / ohat | `eq` (hp 400〜500, high -2 @ 10 kHz) → `notepan` (hat のみ alternate 0.25)。ユーロビートのオープンは decay 0.25 (-20 dB まで約 110 ms ≒ 16 分 1 つ) で 0.2 | hat +0.15 / ohat -0.2 |
+| hat / ohat | `eq` (hp 400〜500, high -2 @ 10 kHz) → `notepan` (hat のみ alternate 0.25)。ユーロビートのオープンは decay 0.25 (-20 dB まで約 110 ms ≒ 16 分 1 つ) で 0.2。ハウスのハットは tone 0.45 + `eq` の lp 11 kHz (少し暗く)、音量 0.26 | hat +0.15 / ohat -0.2 |
 | perc | `eq` (hp 150) → `notepan` (random 0.6) → `delay` | ノートごとにランダム |
-| shaker (house) | `eq` (hp 600) → `comp` (source kick, 3 dB) | -0.35 |
+| shaker (house) | hat (tone 0.35、decay 1.4、attack 4 ms) → `eq` (hp 600, lp 9000) → `comp` (source kick, 3 dB) | -0.7 s |
 | crash | `eq` (hp 300, high -2) → `width` (1.4) | -0.15 |
 | riser | `eq` → `phaser` (掃引) → `delay` → `reverb` (0.9) | 中央 |
 | fall | `eq` → `delay` (1 拍) → `width` | 中央 |
@@ -719,3 +720,130 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 16 分 (160 BPM で 94 ms) のリリースは 60 ms (従来 50 ms) で、ボイスは 4 (前の音の余韻は次の音と別のボイスで減衰する)。
 曲全体の RMS は ユーロビート 5 曲で −15.2〜−15.5 dBFS、マスターを −6 dB にした描画のピーク (リミッタ前の目安) は従来と同じ
 (seed 3 で +0.2 dB)。
+
+## ジャンル別の音源の現状と調整 (2026-12)
+
+感想: 「House の音源がちょっと House っぽくないかも。他のジャンルも含めてどんなパラメータの音源が使われているか調査してそれっぽさを高めていきたい」。
+ジャンルごとに (1) 実際に使われる音源とパラメータを棚卸しし、(2) 定番の音作りを調べ、(3) 差の大きいものから直した。
+
+### 計測の方法 (`genre_sound_report`)
+
+`GS_GENRE=house GS_SEEDS=25 GS_MIX=5 cargo test --release -- --ignored genre_sound_report --nocapture`。
+25 曲 (SEEDS + 100〜) の各トラックを、曲の音源・チェーン・音量のまま決まったフレーズでソロ描画する (ドラムは 1 発 `x:1`、
+他は TIMBRE_PARTS のフレーズ。145 BPM、サイドチェインとパンは外す、マスターは素通し)。トラック × 音源ごとに曲数と平均を出す:
+
+- **RMS**: 描画した区間全体 (dBFS、トラックの音量込み)。**帯域**: <120 / 120–500 / 500–2k / 2k–8k / >8k Hz のエネルギー比 (dB、全体比)
+- **重心**: スペクトル重心の近似 (帯域の中心の log2 をエネルギーで重み付け。>8k は 12 kHz と見なすので、ハットは 12 kHz 近くで頭打ち)
+- **アタック**: 発音 (1 ms 窓でピークの -40 dB) から、最初の音 (150 ms 以内) のピークの -6 dB に達するまで
+- **-20 / -40 dB**: ピークから -20 / -40 dB に落ちるまで (5 ms 窓。フレーズのものは最後の音の余韻まで含む)
+- **基音**: 600 Hz のローパスの上向きのゼロ交差の間隔 (発音から 5 / 20 / 60 / 120 ms。キックのピッチの落ち方)
+- **スウィング**: 16 分の裏の音の、8 分の中の位置 (%。50 = ストレート、66.7 = 3 連)
+- **曲全体 / ドロップ**: GS_MIX 曲を描画した RMS・peak・帯域・モノラル化
+
+### ハウス
+
+#### 現状 (分岐元 0fa506f、25 曲)
+
+音源とチェーン (`src/compose/sound.rs`、`src/synth.rs`)。確率は曲ごとの選択、s は曲ごとの左右の入れ替え:
+
+| トラック | 音源 (確率) | 主なパラメータ | チェーン | 音量 / パン |
+|---|---|---|---|---|
+| kick | kick / kit house、tune −1 / −1 / 0 / +1 | 終点 52 Hz (×tune)、掃引 ×3.5 (頭 234 Hz) を時定数 22 ms で、減衰の時定数 0.13 秒、クリック 0.7 × tone 0.5 (3 ms)、歪み 1.25 | eq (low +2 @ 80, mid −3 @ 350, hp 30)。サイドチェインの検出元 | 0.5 / 0 |
+| clap | clap / kit house | バンドパス 1250 Hz (Q 0.4)、前打ち 4 (8 ms 間隔) + 主バースト、尾 0.12 秒 × 0.6 | eq (hp 200) → reverb (size 0.45, damp 0.6, mix 0.2, predelay 12) | 0.32 / 0 |
+| snare (フィル・ロール) | snare / kit house、tone 0.6 | 胴 200 Hz (掃引 140 Hz / 8 ms、0.04 秒)、ノイズ (0.07 秒、HPF 2.2 kHz) | filter (hp 200、ビルドで開く) → reverb (mix 0.15) | 0.26 / 0 |
+| hat | hat / kit house、tone 0.7 | ノイズ 80 % + 金属音 20 %、ハイパス約 10.2 kHz、減衰 27 ms。ヴァースは 8 分、ビルド後半・ドロップは 16 分 | eq (hp 500, high −2 @ 10k) → notepan (交互 0.25) | 0.16 / 0.55 s |
+| ohat | open_hat / kit house、decay 0.5 | ハイパス約 9.6 kHz、減衰 99 ms。8 分の裏 | eq (hp 400, high −2 @ 10k) | 0.17 / −0.5 s |
+| shaker | hat / kit house、tone 0.9、decay 0.4 | ハイパス約 11.6 kHz、減衰 11 ms。16 分 (`.xxx`) | eq (hp 600) → comp (kick, 3 dB) | 0.13 / −0.7 s |
+| perc | コンガ (tom、165 Hz + 5 半音) / rim / cowbell 各 1/3 | 8 分の裏 (`perc_house`) | eq (hp 150) → notepan (ランダム 0.85) → delay (0.75 拍) | 0.16 / ランダム |
+| bass | house_organ_bass 1/3、鋸歯状波 + sub のプラック 1/3 (acid がアシッド以外のパターンで選ばれたときもこれ)、acid (アシッドのパターンのとき) | 鋸歯状波: LP 380 Hz・reso 0.3・env +2.5 oct / 0.12 秒、sub 0.5、A 3 ms・D 0.15・S 0.5 | (drive 2 / 0.3) → eq (hp 35, mid −3 @ 300) → comp (kick、ratio 8、GR 9〜12 dB、リリース 0.35 / 0.25 拍) | 0.28〜0.3 / 0 |
+| sub (40 %) | sub_bass | サイン | eq (hp 30, lp 200) → duck (kick, 0.85) | 0.24 / 0 |
+| chords | house_stab (saw × 2 + 1 oct 上の矩形波、LP 1.6 kHz・env +2 oct / 0.12 秒) / house_organ / house_piano (M1 風 FM)。リードと別の鍵盤。さらに 45 % で grand_piano に差し替え | 7 和音 `[1 3 5 7]` の 16 分シンコペか 8 分裏 | eq (hp 180〜200) → 揺れ物 / tremolo → comp (5 dB) → delay (0.75 拍, 0.15) | 0.08〜0.15 / −0.2 s、width 1.6 |
+| ep (45 %) / str (30 %) | rhodes / string_stac | ヴァースのコード / ドロップの 1 oct 上 | tremolo + phaser / chorus | 0.16 / 0.35 |
+| pad | warm_pad / pwm_pad | | eq → 揺れ物 → reverb (size 0.78 / 0.85 / 0.92, mix 0.28) → duck (0.45) → width | 0.14 |
+| lead | house_piano 2/4、house_organ 1/4、fm_bell 1/4 | | eq → tremolo / chorus → comp (3 dB) → delay → reverb (size 0.78〜0.92, mix 0.18〜0.25) | 0.14〜0.25 / 0 |
+| lead2 / vox | fm_bell (全曲) / choir_pad | | | 0.09 / 0.15 |
+
+単体の特徴量 (25 曲の平均。主なもの):
+
+| トラック | 音源 (曲数) | RMS | 帯域 <120 / 500 / 2k / 8k / > | 重心 | アタック | -20 / -40 dB | 基音 5 / 20 / 60 / 120 ms |
+|---|---|---|---|---|---|---|---|
+| kick | (25) | −28.4 | −2 / −5 / −22 / −35 / −30 | 93 Hz | 0 ms | 270 / 561 ms | 184 / 122 / 66 / 52 Hz |
+| clap | (25) | −42.1 | −46 / −19 / −4 / −3 / −10 | 2.5 kHz | 0 | 278 / 628 | |
+| hat | (25) | −52.7 | −113 / −73 / −43 / −16 / −0 | 11.6 kHz | 0.1 | 65 / 128 | |
+| ohat | (25) | −44.8 | −109 / −69 / −40 / −14 / −0 | 11.5 kHz | 0 | 228 / 457 | |
+| shaker | (25) | −56.0 | −118 / −79 / −47 / −19 / −0 | 11.8 kHz | 0 | 28 / 51 | |
+| bass | 鋸歯状波 (17) | −23.6 | −4 / −3 / −11 / −23 / −42 | 161 Hz | 14 | | |
+| bass | house_organ_bass (5) | −24.4 | −4 / −3 / −18 / −29 / −49 | 137 Hz | 1.2 | | |
+| bass | acid (3) | −20.8 | −4 / −4 / −9 / −17 / −30 | 178 Hz | 12 | | |
+| chords | grand_piano 8 / house_organ 6 / house_piano 6 / house_stab 5 | −30〜−41 | | 0.6〜1.2 kHz | 1〜4 | | |
+| lead | house_piano 11 / house_organ 9 / fm_bell 5 | −21〜−26 | | 1.0〜4.6 kHz | | 2.3〜2.6 秒 (フレーズの最後まで) | |
+
+スウィングは全トラック 50 % (ストレート)。曲全体 (5 曲): RMS −15.1〜−16.0 dBFS、ドロップの帯域の平均 −4.2 / −6.3 / −5.8 / −10.4 / −16.2 dB、
+モノラル化の最悪 −1.40 dB (seed 2)。
+
+#### 調査 (出典)
+
+| 観点 | 内容 | 出典 |
+|---|---|---|
+| 909 のキック | 鋸歯状波を波形整形でほぼサインにし、ピッチ EG で下げる + LPF のノイズと短いパルスのクリック | [SOS: Practical Bass Drum Synthesis](https://www.soundonsound.com/techniques/practical-bass-drum-synthesis) |
+| | 頭 150〜250 Hz → 終点 40〜55 Hz、ピッチ EG 30〜100 ms、減衰 200〜500 ms、軽いサチュレーション。909 らしさは 808 より長いピッチ・フィルタの減衰 | [Seedj](https://www.seedj.com/learn/how-to-make-a-909-kick)、[MusicRadar](https://musicradar.com/how-to/how-to-recreate-classic-analogue-drum-sounds-in-your-daw-and-with-hardware) |
+| | 90 年代 NY / NJ のハウス: 素の 909 のキックを数半音下げ、レイヤーしない。実機の長い減衰の胴は 47 Hz 付近 [単、フォーラム] | [Attack](https://www.attackmagazine.com/?p=7290)、[Gearspace](https://gearspace.com/board/electronic-music-instruments-and-electronic-music-production/376568-tunning-kick-finding-pitch-4.html) |
+| 909 のハット・シンバル | 909 はハット・シンバルだけ 6 bit のサンプル、他はアナログ | [Wikipedia: TR-909](https://en.wikipedia.org/wiki/Roland_TR-909) |
+| | オープンハットを全部の裏に、クローズは控えめにベロシティで揺らす。90 年代風はハットの高域を削って「濁らせる」。ディープハウスは短いオープン + ゴースト + シェイカー | [Attack (90s house)](https://www.attackmagazine.com/?p=7290)、[Attack: Dusted Deep House](https://www.attackmagazine.com/technique/beat-dissected/dusted-deep-house/) |
+| スウィング | MPC: 50 % がストレート、66 % が 3 連。「54 % で 16 分がスウィングに聞こえずに緩む」。遅らせるのは 8 分の中の 2 つ目の 16 分 | [Attack: Roger Linn](https://www.attackmagazine.com/features/interview/roger-linn-swing-groove-magic-mpc-timing/) |
+| | 909 のシャッフルも偶数の 16 分を遅らせる。ソフト版 TR-909 は楽器ごとに量を変えられる (キックを 0 に) | [MusicRadar: anatomy of the TR-909](https://www.musicradar.com/how-to/anatomy-of-a-roland-tr-909-the-classic-drum-machines-features-explained)、[Roland Cloud TR-909 manual](https://www.rolandcloud.com/getmedia/a88fc05f-0b9f-4ba2-8266-b2272ba31572/TR-909-Manual-E.pdf?ext=.pdf) |
+| オルガンベース | M1 の Organ 2 (Robin S "Show Me Love")。再現: 三角波 + 矩形波 (+19 半音 = 5 度 + 1 oct)、LP 24 dB で約 300 Hz、短いフィルタエンベロープ、超短いノイズでキークリック | [MusicRadar: M1](https://www.musicradar.com/news/how-to-create-classic-house-sounds-with-the-korg-m1-and-when-to-use-them)、[MusicRadar: Show Me Love](https://www.musicradar.com/how-to/classic-house-organ-robin-s-show-me-love) |
+| FM ベース | DX100 "Solid Bass" (アルゴリズム 2、全部サイン) / TX81Z "Lately Bass"。歯切れの良い頭はフィードバックのオペレータ、ベロシティもそこだけ。フィルタなし [単] | [matrixsynth (FS1R で Solid Bass)](https://www.matrixsynth.com/2011/03/grokking-fs1r-part-4-solid-attempt-at.html) |
+| コード | M1 のピアノ (Piano 16') は「明るく安っぽい」スタブ向き。m7 を基本に 9th / 11th、ルートはベースに任せる。スタブはキックの頭を避けて裏の 16 分に。和音をサンプルして平行移動 (コードメモリー) | [MusicRadar: M1](https://www.musicradar.com/news/how-to-create-classic-house-sounds-with-the-korg-m1-and-when-to-use-them)、[Attack: deep house chords](https://www.attackmagazine.com/technique/passing-notes/passing-notes-deep-house-chords/)、[Attack: chord stabs](https://www.attackmagazine.com/technique/passing-notes/levelling-up-your-chord-stabs/) |
+| 空間・バランス | クラップに lo-fi の短いリバーブ、バスにテープ系のサチュレーションと緩いコンプ。控えめなサイドチェインの例: 2:1、リリース 0.4 秒 | [Attack (90s house)](https://www.attackmagazine.com/?p=7290)、[Computer Music](https://www.pressreader.com/australia/computer-music/20170907/283622465248954) |
+
+909 のキックの Hz・ハットの ms・ハウスのサイドチェインの dB を明記した一次資料 (Roland の仕様・開発者の発言) は見つからなかった
+(上の値は教材サイト・フォーラム。ハウスの GR 2〜4 dB 程度は推定)。
+
+#### 「らしくない」原因 (優先度順)
+
+1. **スウィングが無い**: ハット・シェイカーの 16 分が全部ストレート (50 %)。ハウスのグルーブの要 (MPC / 909 のシャッフル 54〜58 %) が無く、トランス・EDM と同じ機械的な刻みに聞こえる
+2. **ベースの音色**: 25 曲中 17 曲が鋸歯状波 + sub のフィルタプラック (トランスのローリングベースと同じ作り)。ハウスの定番のオルガンベース (M1) は 5 曲、FM ベースは無い
+3. **高域の刻みが明るく細い**: ハット (重心 11.6 kHz、ハイパス 10 kHz) とシェイカー (11.8 kHz、−20 dB まで 28 ms の「チッ」) が同じ帯域の細い粒で、16 分が 2 本重なる。シェイカーが粒の擦れる音 (柔らかい立ち上がり・少し長い減衰・ハットより低い帯域) になっていない
+4. **リバーブが大きい**: パッド・リードのホールが全ジャンル共通の 0.78〜0.92 (この文書の方針は「ハウスは短め」だったが、コードはジャンルで分けていなかった)
+5. キック (頭 184 Hz → 120 ms で 52 Hz、−20 dB まで 270 ms) とクラップ (4 連、尾 0.12 秒) は 909 の範囲に収まっているので変えない。サイドチェイン (パッドの duck 0.45、コード 5 dB) も控えめで変えない
+
+#### 直した内容
+
+| 項目 | 変更 |
+|---|---|
+| スウィング (`sound::groove`、作曲の最後) | ハット・シェイカーの 16 分の clip を `<名前>_sw` に差し替え、8 分の中の 2 つ目の 16 分を遅らせる。量は曲ごとに 35 / 36 / 36 / 37 ÷ 128 拍 (54.7 / 56.3 / 56.3 / 57.8 %。2 進で割り切れる長さでループに誤差を溜めない)。キック・クラップ・ベース・コード・パーカッション (8 分) はストレートのまま。乱数は別系列 ("groove")。記法の拍数 (`0.28125b`) で書くので、エンジンは変えていない |
+| ベース | 選択を house_organ_bass 3/7・**house_fm_bass** (新規) 3/7・鋸歯状波 1/7 に (アシッドのパターンは従来どおり acid)。オルガンベースは +19 半音の矩形波 0.14・ノイズのクリック (0.12 を 6 ms)・LP 900 Hz・D 0.2 / S 0.45 に (プリセット自体は手書きの譜面が使うので変えず、作曲の上書きで) |
+| `house_fm_bass` | FM 比 1、指数 0.35 + env2 (A 1 ms・D 80 ms) 3.0 + ベロシティ 1.2 (頭だけ「ポコッ」と明るい)、sub 0.25、A 1 ms・D 0.22・S 0.3・R 40 ms (歯切れ)、LP 2.8 kHz、モノ。ユーロビートの fm_bass (指数 1・env2 4.0 / 150 ms・S 0.6、フィルタなし) より短く丸い |
+| ハット | tone 0.7 → 0.45 (ハイパス約 10.2 → 8.7 kHz) + eq の lp 11 kHz (高域を削る)、音量 0.16 → 0.26 (RMS は −52.7 → −54.4 dB) |
+| シェイカー | tone 0.35・decay 1.4・attack 4 ms (粒の擦れ)、eq に lp 9 kHz、音量 0.13 → 0.16 (RMS −56.0 → −57.1 dB) |
+| リバーブ | ハウスのホール (パッド・リード・鍵盤) を 0.6 / 0.66 / 0.72 に (他のジャンルは 0.78 / 0.85 / 0.92 のまま。乱数の引き方は同じ) |
+
+#### 前後 (25 曲、曲全体は 5 曲)
+
+| 指標 | 修正前 | 修正後 |
+|---|---|---|
+| スウィング (hat / shaker) | 50 / 50 % | 56.4 / 56.4 % (曲ごとに 54.7〜57.8) |
+| ベースの音源 | 鋸歯状波 17・オルガン 5・acid 3 | FM 12・オルガン 5・鋸歯状波 5・acid 3 |
+| FM ベース (単体) | | RMS −26.0 dB、重心 211 Hz、アタック 1 ms、最初の音が −20 dB まで 146 ms |
+| ハット 重心 / 帯域 2k–8k / >8k | 11.6 kHz / −16 / −0 dB | 9.7 kHz / −7 / −1 dB |
+| シェイカー 重心 / アタック / −20 dB | 11.8 kHz / 0 ms / 28 ms | 9.1 kHz / 2.1 ms / 89 ms |
+| リード (house_piano) の余韻 (−20 dB) | 2.6 秒 | 2.2 秒 |
+| 曲全体の RMS | −15.1〜−16.0 dBFS | −15.3〜−16.4 dBFS (平均 −0.3 dB) |
+| ドロップの帯域 (平均) | −4.2 / −6.3 / −5.8 / −10.4 / −16.2 | −4.1 / −6.3 / −6.0 / −10.3 / −16.2 |
+| モノラル化の最悪 | −1.40 dB (seed 2) | −1.20 dB (seed 42。リバーブが短くなって Side が減った) |
+| ジャンル間の距離 (timbre_report) | ベースの最小 0.34 (house-EDM) | ベースの最小 0.40 (trance-EDM)。共有 0 のまま |
+| 描画 (`bench --priority normal --genre house --songs 3`、交互に 2 回) | 24.2 / 23.1 秒 | 24.7 / 21.9 秒 (差は揺れの内) |
+
+回帰テスト `house_sound` (15 曲): スウィング 54〜58 % (キック・クラップ・ベースはストレート)、キックの基音 (5 ms で 120 Hz 以上、120 ms で 45〜60 Hz)
+と −20 dB まで 200〜450 ms、ハットの重心 10.5 kHz 以下、シェイカーはアタック 1 ms 以上・−20 dB まで 60 ms 以上・ハットより低い重心、
+ベースは鋸歯状波 3 割以下・オルガン + FM が半分以上、パッド・リードのリバーブ 0.75 以下。
+
+#### 見送った提案
+
+- **コードメモリー (同じボイシングの平行移動)**: `follow: chord` は和音の 3 / 5 / 7 度をダイアトニックの構成音に置き換えるので、m7 / m9 の形のまま
+  平行移動する響きは出ない。ルートだけを追って半音で積むボイシングの記法が要る (作曲側の変更)
+- **9th / 11th のボイシング**: スタブの和音 `[1 3 5 7]` に 9th を足すのは作曲側 (`compose.rs` の PATTERNS) の変更で、並行作業 (分数コード) と重なるので見送り
+- **スタブを裏の 16 分に寄せる・クラップを数 ms 早める**: 作曲側のリズムの変更
+- **lead2 が全曲 fm_bell**: 曲ごとの幅が無いが、ハウスらしさへの影響は小さいので後回し
+- **909 のキット (kit house) の値の調整**: 手書きの譜面 (`examples/sunset_drive.yaml`・`genre_sounds.yaml`) が使うので変えず、トラックの上書きで調整した
