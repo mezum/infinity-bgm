@@ -12,7 +12,7 @@ const USAGE: &str = "使い方:
   infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--transition 種類|auto] [--no-viz] [--quit-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
-                    [--save-dir DIR] [--volume 0〜1] [--stop-after トランジション数] [--seed N]
+                    [--save-dir DIR] [--volume 0〜1] [--stop-after トランジション数] [--seed N] [--skip-every 秒]
   infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4]
   infinity-bgm generate [--genre house|trance|edm|eurobeat|chiptune] [--seed N] [--bpm N] [--title T] [-o song.yaml] [--stats]
 
@@ -109,8 +109,8 @@ fn load(path: &str) -> Result<Score, String> {
 
 /// ヘッドレスの無限再生。譜面ファイルがあれば巡回し、無ければ作曲し続ける
 fn cmd_play(args: &[String]) -> Result<(), String> {
-    let (mut files, mut genres, mut cfg, mut stop_after) =
-        (vec![], vec![], Config::default(), None);
+    let (mut files, mut genres, mut cfg, mut stop_after, mut skip_every) =
+        (vec![], vec![], Config::default(), None, None);
     cfg.seed = engine::time_seed(); // --seed で上書きできる
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -142,6 +142,13 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
                 )
             }
             "--seed" => cfg.seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
+            "--skip-every" => {
+                skip_every = Some(
+                    val()?
+                        .parse::<f64>()
+                        .map_err(|e| format!("--skip-every: {e}"))?,
+                )
+            }
             "--genre" => {
                 for g in val()?.split(',') {
                     genres.push(g.parse::<infinity_bgm::score::Genre>()?);
@@ -184,8 +191,15 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
     let t0 = Instant::now();
     let mut last_log = Instant::now();
     let (mut seen, mut arrived) = (0, 0.0);
+    let mut last_skip = Instant::now();
     loop {
         std::thread::sleep(std::time::Duration::from_millis(100));
+        if skip_every.is_some_and(|s| last_skip.elapsed().as_secs_f64() >= s) {
+            // 試験用: GUI のスキップボタンと同じコマンド (トランジション中は無視される)
+            last_skip = Instant::now();
+            engine.send(engine::Command::Skip);
+            println!("[{:>7.1}s] スキップ", t0.elapsed().as_secs_f64());
+        }
         let st = engine.status();
         let done = stop_after.is_some_and(|n| st.transitions >= n);
         if st.render_secs != arrived {
@@ -202,9 +216,12 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
         {
             seen = st.transitions;
             println!(
-                "[{:>7.1}s] トランジション #{seen}: {}{} {:.1}→{:.1} bpm",
+                "[{:>7.1}s] トランジション #{seen}: {}{}{}{} {:.1}→{:.1} bpm",
                 t0.elapsed().as_secs_f64(),
+                if r.skip { "スキップ " } else { "" },
                 r.label(),
+                r.wanted
+                    .map_or(String::new(), |w| format!(" ({w} の代わり)")),
                 if r.waited {
                     " (次の曲待ちの延長)"
                 } else {
@@ -253,11 +270,20 @@ fn status_line(s: &Status) -> String {
     if let Some((t, p)) = &s.rendering {
         line += &format!(" | レンダリング {t} {:.0}%", p * 100.0);
     }
+    if s.skip_waiting {
+        line += " | スキップ: 次の曲待ち";
+    }
     if let Some(t) = &s.transition {
-        let name = match t.loop_bars {
+        let mut name = match t.loop_bars {
             0 => t.kind.to_string(),
             n => format!("{} {n} 小節", t.kind),
         };
+        if t.skip {
+            name = format!("スキップ {name}");
+        }
+        if let Some(w) = t.wanted {
+            name += &format!(" ({w} の代わり)");
+        }
         line += &match (t.active, t.waiting) {
             (true, true) => format!(" | 次の曲待ち ({} 小節ループ)", t.loop_bars),
             (true, false) => format!(" | {name} {:.0}%", t.progress * 100.0),

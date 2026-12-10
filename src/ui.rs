@@ -129,24 +129,37 @@ fn quant(x: f64, steps: f64) -> f32 {
     ((x.clamp(0.0, 1.0) * steps).round() / steps) as f32
 }
 
-/// トランジションの表示 (文, 進捗 0〜1)
-fn transition_text(t: Option<&TransitionInfo>, done: u64) -> (String, f32) {
+/// トランジションの表示 (文, 進捗 0〜1)。`skip_waiting` はスキップを受けて次の曲を待っている
+fn transition_text(t: Option<&TransitionInfo>, done: u64, skip_waiting: bool) -> (String, f32) {
     let Some(t) = t else {
+        if skip_waiting {
+            return (
+                "スキップ: 次の曲のレンダリング待ち (届き次第つなぐ)".into(),
+                0.0,
+            );
+        }
         return (format!("予定なし (完了 {done} 回)"), 0.0);
     };
-    let name = match t.loop_bars {
+    let mut name = match t.loop_bars {
         n if n > 0 && !t.waiting => format!("{} {n} 小節", kind_label(t.kind)),
         _ => kind_label(t.kind).to_string(),
     };
+    if let Some(w) = t.wanted {
+        name += &format!(" ({}の代わり)", kind_label(w));
+    }
+    let head = if t.skip { "スキップ: " } else { "" };
     let p = quant(t.progress as f64, 100.0);
     match (t.active, t.waiting) {
         (true, true) => (
-            format!("次の曲待ち ({} 小節ループで延長中)", t.loop_bars),
+            format!("{head}次の曲待ち ({} 小節ループで延長中)", t.loop_bars),
             p,
         ),
-        (true, false) => (format!("{name} 進行中 {:.0}%", p * 100.0), p),
+        (true, false) => (format!("{head}{name} 進行中 {:.0}%", p * 100.0), p),
         _ => (
-            format!("次は {name} · 開始まで {:.0} 秒", t.starts_in.max(0.0)),
+            format!(
+                "{head}次は {name} · 開始まで {:.0} 秒",
+                t.starts_in.max(0.0)
+            ),
             0.0,
         ),
     }
@@ -402,7 +415,7 @@ impl Sigs {
         set_if(self.render, render_text(s));
         set_if(
             self.transition,
-            transition_text(s.transition.as_ref(), s.transitions),
+            transition_text(s.transition.as_ref(), s.transitions, s.skip_waiting),
         );
         set_if(self.paused, s.paused);
         set_if(self.queued, s.queued);
@@ -1364,9 +1377,11 @@ mod tests {
             loop_bars: 0,
             progress: 0.0,
             starts_in: 12.4,
+            wanted: None,
+            skip: false,
         };
         assert_eq!(
-            transition_text(Some(&t), 0).0,
+            transition_text(Some(&t), 0, false).0,
             "次は エコーアウト · 開始まで 12 秒"
         );
         let a = TransitionInfo {
@@ -1375,20 +1390,38 @@ mod tests {
             ..t
         };
         assert_eq!(
-            transition_text(Some(&a), 0),
+            transition_text(Some(&a), 0, false),
             ("エコーアウト 進行中 43%".into(), 0.43)
         );
-        assert_eq!(transition_text(None, 3).0, "予定なし (完了 3 回)");
+        assert_eq!(transition_text(None, 3, false).0, "予定なし (完了 3 回)");
         let r = TransitionInfo {
             kind: TransitionKind::Roll,
             loop_bars: 4,
             ..a
         };
-        assert_eq!(transition_text(Some(&r), 0).0, "ロール 4 小節 進行中 43%");
+        assert_eq!(
+            transition_text(Some(&r), 0, false).0,
+            "ロール 4 小節 進行中 43%"
+        );
         let w = TransitionInfo { waiting: true, ..r };
         assert_eq!(
-            transition_text(Some(&w), 0).0,
+            transition_text(Some(&w), 0, false).0,
             "次の曲待ち (4 小節ループで延長中)"
+        );
+        // スキップ: 指定の種類が成立しないときは代わりの種類と分かる。次の曲待ちもその旨を出す
+        let k = TransitionInfo {
+            kind: TransitionKind::ReverbOut,
+            wanted: Some(TransitionKind::LongMix),
+            skip: true,
+            ..t
+        };
+        assert_eq!(
+            transition_text(Some(&k), 0, false).0,
+            "スキップ: 次は リバーブアウト (ロングミックスの代わり) · 開始まで 12 秒"
+        );
+        assert_eq!(
+            transition_text(None, 3, true).0,
+            "スキップ: 次の曲のレンダリング待ち (届き次第つなぐ)"
         );
         assert_eq!(mmss(125.9), "2:05");
         assert_eq!(meter_unit(1.0), 1.0);

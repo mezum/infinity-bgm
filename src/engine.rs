@@ -111,6 +111,8 @@ pub struct Status {
     pub rendering: Option<(String, f32)>,
     /// 進行中または予定のトランジション
     pub transition: Option<TransitionInfo>,
+    /// スキップを受け付けて、次の曲のレンダリングを待っている (届き次第、次の小節頭から繋ぐ)
+    pub skip_waiting: bool,
     /// 外から指定している種類 (None = 自動)
     pub forced_transition: Option<TransitionKind>,
     /// 完了したトランジションの数と、最後のトランジション
@@ -939,6 +941,7 @@ fn run(
                 r.1 = f32::from_bits(sh.render_progress.load(Relaxed));
             }
             st.transition = dj.transition_info();
+            st.skip_waiting = dj.skip_waiting();
             st.forced_transition = dj.forced_transition();
             st.transitions = dj.completed();
             st.last_transition = dj.last_transition();

@@ -298,6 +298,15 @@ impl TransitionKind {
         matches!(self, TransitionKind::LongMix | TransitionKind::FilterSweep)
     }
 
+    /// 指定された種類が成立しないときに代わりに使う近い種類 (重なる種類 → 残響で抜く種類 → カット)
+    fn fallback(self) -> TransitionKind {
+        match self {
+            TransitionKind::LongMix => TransitionKind::ReverbOut,
+            TransitionKind::FilterSweep => TransitionKind::EchoOut,
+            _ => TransitionKind::Cut,
+        }
+    }
+
     /// 自動選択の基本の重み (全種類が候補なら重なる 2 種類で 5 割弱。cut / roll は少なめ)
     fn weight(self) -> f64 {
         match self {
@@ -329,6 +338,10 @@ struct Plan {
     len: usize,
     /// B の拍 / A の拍 (1, 2, 0.5)
     m: f64,
+    /// 指定された種類が成立せず近い種類にした場合の、指定された種類
+    wanted: Option<TransitionKind>,
+    /// スキップ (今すぐ繋ぐ) による予定
+    skip: bool,
 }
 
 /// 状態表示用のトランジション情報
@@ -345,6 +358,10 @@ pub struct TransitionInfo {
     pub progress: f32,
     /// 予定の開始までの秒数 (進行中は 0)
     pub starts_in: f64,
+    /// 指定された種類 (`--transition` / GUI) が成立せず近い種類にした場合の、指定された種類
+    pub wanted: Option<TransitionKind>,
+    /// スキップによるトランジション
+    pub skip: bool,
 }
 
 /// 完了したトランジションの記録 (位置は [`Dj::process`] の出力フレーム数)
@@ -361,6 +378,10 @@ pub struct TransitionRecord {
     pub waited: bool,
     /// roll のループ長 (小節)。それ以外は 0
     pub loop_bars: usize,
+    /// スキップによるトランジション
+    pub skip: bool,
+    /// 指定された種類が成立せず近い種類にした場合の、指定された種類
+    pub wanted: Option<TransitionKind>,
 }
 
 impl TransitionRecord {
@@ -526,6 +547,9 @@ struct Transition {
     entered: bool,
     /// B を待った (開始時に B が無かった)
     waited: bool,
+    /// 予定 ([`Plan`]) から引き継ぐ表示用の情報
+    wanted: Option<TransitionKind>,
+    skip: bool,
 }
 
 impl Transition {
@@ -637,6 +661,8 @@ impl Transition {
             enter_out: None,
             entered: false,
             waited: b.is_none(),
+            wanted: None,
+            skip: dj.skip,
         };
         if let Some(b) = b {
             t.attach(b);
@@ -691,7 +717,13 @@ impl Transition {
     fn a_pos(&self) -> f64 {
         let (x, bl) = (self.x, self.bl);
         match self.kind {
-            TransitionKind::Scratch if x < self.enter => self.a0 + scratch(x * 4.0 / bl) * bl / 4.0,
+            TransitionKind::Scratch if x < self.enter => {
+                // 掴む瞬間に速度が 1 → 0 へ飛ぶと、小節頭のアタックが 1 サンプルで止まってクリックになる。
+                // 最初の GRAB 拍で等速からスクラッチの動きへ滑らかに移す
+                const GRAB: f64 = 0.1;
+                let w = smooth(ramp(x, 0.0, GRAB)) as f64;
+                self.a0 + x * (1.0 - w) + w * scratch(x * 4.0 / bl) * bl / 4.0
+            }
             TransitionKind::Roll => {
                 // 直前の loop_bars 小節をループ。hold 以降はループの頭を保ったまま長さを半分ずつ詰める
                 let lb = self.loop_bars as f64;
@@ -1027,6 +1059,7 @@ impl Dj {
         match (&self.tr, &self.cur) {
             (Some(t), _) if t.b.is_none() => 0.0,
             (Some(_), _) => f64::INFINITY,
+            (None, Some(_)) if self.skip_waiting() => 0.0,
             (None, Some(a)) if self.next.is_none() => {
                 let bar = self.hold_bar.min(a.earliest_mix_bar());
                 ((a.meta.bars[bar] as f64 - self.pos) / SR).max(0.0)
@@ -1048,17 +1081,21 @@ impl Dj {
         self.forced
     }
 
-    /// 今すぐ (次の小節頭から) 次の曲へ繋ぐ。次の曲がまだ無ければ届くまでループで延長する。
-    /// トランジション中は無視する
+    /// 今すぐ (次の小節頭から) 次の曲へ繋ぐ。種類は通常と同じ規則で選ぶ (固定していればその種類)。
+    /// 次の曲がまだ無ければ、今の曲をそのまま流して待ち、届いたら次の小節頭から繋ぐ
+    /// (ミックスアウト位置まで届かなければ通常どおりループで待つ)。
+    /// トランジション中と、既にスキップの予定があるときは無視する
     pub fn skip(&mut self) {
-        let Some(a) = &self.cur else { return };
-        if self.tr.is_some() {
+        if self.cur.is_none() || self.tr.is_some() || self.skip {
             return;
         }
-        let kb = self.next_bar(a);
-        self.hold_bar = self.hold_bar.min(kb);
         self.skip = true;
         self.plan = None;
+    }
+
+    /// スキップを受け付けたが、次の曲のレンダリングを待っている
+    pub fn skip_waiting(&self) -> bool {
+        self.skip && self.tr.is_none() && self.next.is_none()
     }
 
     /// 再生位置を変える (トランジション中は無視)。検証やプレビュー用
@@ -1098,6 +1135,8 @@ impl Dj {
                     (t.x / t.end).clamp(0.0, 1.0) as f32
                 },
                 starts_in: 0.0,
+                wanted: t.wanted,
+                skip: t.skip,
             });
         }
         self.plan.map(|p| TransitionInfo {
@@ -1111,6 +1150,8 @@ impl Dj {
             },
             progress: 0.0,
             starts_in: ((p.at - self.pos) / SR).max(0.0),
+            wanted: p.wanted,
+            skip: p.skip,
         })
     }
 
@@ -1205,6 +1246,8 @@ impl Dj {
             {
                 let b = self.next.take();
                 self.begin(p.kind, a, p.bar, p.len, p.m, b);
+                let t = self.tr.as_mut().unwrap();
+                t.wanted = p.wanted;
             } else if self.pos >= a.meta.bars[self.hold_bar] as f64 {
                 // 次の曲が間に合わない: 直前の 4 小節 (フレーズ境界で取れなければ 2、1 小節) をループして待つ
                 let b = self.next.take();
@@ -1259,6 +1302,8 @@ impl Dj {
             bpm: (t.t0, t.t1 * t.m),
             waited: t.waited,
             loop_bars: t.roll_bars(),
+            skip: t.skip,
+            wanted: t.wanted,
         });
         self.cur = Some(b);
         self.skip = false;
@@ -1304,8 +1349,19 @@ impl Dj {
             0 | 5 | 7
         );
         let b_beats = b.beat_at_frame(b.meta.total_frames as f64);
-        // roll のループ長 (小節): 重み付きで 1 / 2 / 4 の順に並べ、取れる最初のものを使う
-        let mut loops = [(1, 0.3), (2, 0.35), (4, 0.35)];
+        let skip = self.skip;
+        // roll のループ長 (小節): 重み付きで 1 / 2 / 4 の順に並べ、取れる最初のものを使う。
+        // スキップは「今すぐ」の体感を優先して短いループ (1 小節を多め、4 小節は使わない)
+        let mut loops = if skip {
+            vec![(1, 0.6), (2, 0.4)]
+        } else {
+            vec![(1, 0.3), (2, 0.35), (4, 0.35)]
+        };
+        if let Some(n) = self.loop_bars
+            && !loops.iter().any(|l| l.0 == n)
+        {
+            loops.push((n, 1.0));
+        }
         for l in &mut loops {
             l.1 = if Some(l.0) == self.loop_bars {
                 -1.0
@@ -1314,11 +1370,13 @@ impl Dj {
             };
         }
         loops.sort_by(|x, y| x.1.total_cmp(&y.1));
-        let loops = loops.map(|l| l.0);
+        let loops: Vec<usize> = loops.iter().map(|l| l.0).collect();
         let ahead = |bar: usize| a.meta.bars[bar] as f64 >= self.pos;
-        let skip = self.skip;
+        // スキップで重ねる長さ: 指定なら 8 小節 (取れなければ 4)、自動なら 4 小節
+        let skip_lens: &[usize] = if self.forced.is_some() { &[8, 4] } else { &[4] };
         let start = |k: K| -> Option<(usize, usize)> {
             let lens: &[usize] = match k {
+                K::LongMix | K::FilterSweep if skip => skip_lens,
                 K::LongMix if nb >= 48 => &[16, 8],
                 K::LongMix | K::FilterSweep => &[8],
                 K::Roll => &loops,
@@ -1326,6 +1384,7 @@ impl Dj {
             };
             lens.iter().find_map(|&n| {
                 let mut s = match k {
+                    // スキップはどの種類も次の小節頭から (ビートマッチは小節頭から合う)
                     _ if skip => kb,
                     K::Cut | K::Roll => kout,
                     K::EchoOut | K::ReverbOut | K::Scratch => kout - 1,
@@ -1339,7 +1398,7 @@ impl Dj {
                     K::LongMix | K::FilterSweep => {
                         tempo_ok
                             && s + n <= nb
-                            && s <= kout
+                            && (s <= kout || skip)
                             && b.bar_beat(bi) + m * (a.bar_beat(s + n) - a.bar_beat(s)) <= b_beats
                     }
                     K::EchoOut | K::ReverbOut | K::Scratch => s < nb,
@@ -1354,21 +1413,29 @@ impl Dj {
             .into_iter()
             .filter_map(|k| start(k).map(|(s, n)| (k, s, n)))
             .collect();
-        let pick = match self.forced.and_then(|f| cands.iter().find(|c| c.0 == f)) {
-            Some(&c) => Some(c),
+        // 指定された種類が成立しなければ近い種類へ (例: テンポ差が大きいロングミックス → リバーブアウト)
+        let forced = self.forced.and_then(|f| {
+            let mut k = f;
+            loop {
+                if let Some(&c) = cands.iter().find(|c| c.0 == k) {
+                    return Some(c);
+                }
+                if k == K::Cut {
+                    return None;
+                }
+                k = k.fallback();
+            }
+        });
+        let pick = match forced {
+            Some(c) => Some(c),
             None => {
                 let mut w: Vec<f64> = cands
                     .iter()
                     .map(|&(k, _, _)| {
                         let mut w = k.weight();
-                        if k.overlaps() {
-                            // 「今すぐ」は短い繋ぎで。倍テンポのときは控えめに
-                            if skip && self.forced.is_none() {
-                                w = 0.0;
-                            }
-                            if m != 1.0 {
-                                w *= 0.5;
-                            }
+                        // 倍テンポで重ねるのは控えめに
+                        if k.overlaps() && m != 1.0 {
+                            w *= 0.5;
                         }
                         // キーが合わないと長く重ねたときに濁る (フィルタスイープは片方が細いので気にしない)
                         if k == K::LongMix && !key_ok {
@@ -1405,6 +1472,8 @@ impl Dj {
             at: a.meta.bars[bar] as f64,
             len,
             m: if kind.overlaps() { m } else { 1.0 },
+            wanted: self.forced.filter(|&f| f != kind),
+            skip,
         }
     }
 }
@@ -2021,6 +2090,256 @@ mod tests {
                 (va.frame - expect).abs() < 1024.0 * 0.1,
                 "{kind} {} {expect}",
                 va.frame
+            );
+        }
+    }
+
+    /// スキップ: A を `at` まで流してからスキップし、トランジション + B の 2 秒までを出す。
+    /// (出力, 記録, スキップした出力フレーム, 開始前のデッキ表示の OUT / IN が揃っていたか)
+    fn skip_mix(
+        kind: Option<TransitionKind>,
+        at: f64,
+        seed: u64,
+    ) -> (Vec<f32>, TransitionRecord, u64, bool) {
+        let (a, b) = songs();
+        let mut dj = Dj::new(seed);
+        dj.set_transition(kind);
+        dj.push(a.clone());
+        dj.seek(at);
+        dj.push(b.clone());
+        dj.skip();
+        let skipped = dj.frames_out();
+        let (mut pcm, mut buf, mut tail, mut lined_up) = (vec![], vec![0f32; 512], 0, true);
+        while tail < 2 * 48000 {
+            if let Some(i) = dj.transition_info()
+                && !i.active
+            {
+                // 開始前: A の OUT (エコー系は END) と B の IN が同じ時間後に再生ヘッドに来る
+                // (roll / エコー系 / スクラッチは B がループや 1 小節の後に入る分ずれる)
+                let [Some(va), Some(vb)] = dj.view() else {
+                    panic!()
+                };
+                let secs = |d: &DeckView, f: f64| (f - d.frame) / d.speed / SR;
+                let k = usize::from(matches!(
+                    i.kind,
+                    TransitionKind::EchoOut | TransitionKind::ReverbOut
+                ));
+                let p = dj.plan.unwrap();
+                let (_, _, enter, _) = span(p.kind, a, p.bar, p.len);
+                let lag = match i.kind {
+                    TransitionKind::Scratch | TransitionKind::Roll => {
+                        enter * 60.0 / a.meta.bpm_at(a.meta.bars[p.bar])
+                    }
+                    _ => 0.0,
+                };
+                lined_up &= (secs(&va, va.cues[k].0) + lag - secs(&vb, vb.cues[0].0)).abs() < 1e-3;
+                assert!(i.skip);
+            }
+            dj.process(&mut buf);
+            pcm.extend_from_slice(&buf);
+            if dj.completed() > 0 {
+                tail += 256;
+            }
+        }
+        (pcm, dj.last_transition().unwrap(), skipped, lined_up)
+    }
+
+    /// スキップでも指定した種類で繋ぐ (曲頭付近・途中・予定の開始直前)。開始は次の小節頭 (1 小節以内)、
+    /// 重なる種類はスキップ用に 8 小節。クリック・無音・クリップが無く、開始前の波形表示が揃う
+    #[test]
+    fn skip_keeps_forced_kind() {
+        use TransitionKind as K;
+        let (a, b) = songs();
+        let src = pcm_stats(&a.pcm).click.max(pcm_stats(&b.pcm).click);
+        let bar = |i: usize| a.meta.bars[i] as f64;
+        let bar_len = bar(1) - bar(0);
+        for kind in K::ALL {
+            for at in [
+                2000.0,                            // 曲頭付近
+                bar(9) + 0.37 * bar_len,           // 途中
+                bar(a.earliest_mix_bar()) - 900.0, // 通常の予定の開始直前
+            ] {
+                let (pcm, rec, skipped, lined_up) = skip_mix(Some(kind), at, 4);
+                let what = format!("{kind} @ {at}");
+                assert_eq!(
+                    (rec.kind, rec.wanted, rec.skip),
+                    (kind, None, true),
+                    "{what}"
+                );
+                assert!(!rec.waited, "{what}");
+                let wait = (rec.start - skipped) as f64;
+                assert!(wait <= bar_len, "{what}: 開始まで {wait}");
+                if kind.overlaps() {
+                    let bars = (rec.end - rec.start) as f64 / bar_len;
+                    assert!((bars - 8.0).abs() < 0.5, "{what}: {bars} 小節");
+                }
+                if kind == K::Roll {
+                    assert!(rec.loop_bars <= 2, "{what}");
+                }
+                assert!(lined_up, "{what}: 波形表示がずれている");
+                let s = pcm_stats(&pcm);
+                assert!(s.non_finite == 0 && s.peak <= CEILING, "{what}: {s:?}");
+                let lo = (rec.start.saturating_sub(48_000) - skipped) as usize * 2;
+                let hi = ((rec.end + 48_000 - skipped) as usize * 2).min(pcm.len());
+                let near = pcm_stats(&pcm[lo..hi]);
+                assert!(
+                    near.longest_quiet < 0.1,
+                    "{what}: 無音 {}",
+                    near.longest_quiet
+                );
+                assert!(
+                    near.click <= src,
+                    "{what}: クリック {} (元 {src})",
+                    near.click
+                );
+            }
+        }
+    }
+
+    /// 自動のスキップ: 通常時とほぼ同じ割合で 7 種類が出る (重なる種類も選ぶ)。同じ種類は続かず、
+    /// どれも次の小節頭 (1 小節以内) から始まり、重なる種類は 4 小節、roll は 1 / 2 小節ループ
+    #[test]
+    fn skip_auto_is_balanced() {
+        use TransitionKind as K;
+        let songs = composed(50, true);
+        let (normal, _, _) = distribution(&songs, 500);
+        let mut dj = Dj::new(7);
+        let (mut count, mut repeats, mut r) = ([0usize; 7], 0, 12345u64);
+        for i in 0..500 {
+            let (a, b) = (&songs[i % 50], &songs[(i + 1) % 50]);
+            // 予定のトランジションが始まる前のどこか
+            r = r
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let u = (r >> 11) as f64 / (1u64 << 53) as f64;
+            dj.pos = u * a.meta.bars[a.earliest_mix_bar()] as f64;
+            dj.skip = true;
+            let p = dj.choose(a, b);
+            let bar_len = (a.meta.bars[1] - a.meta.bars[0]) as f64;
+            assert!(p.at >= dj.pos && p.at - dj.pos <= bar_len * 1.01, "{p:?}");
+            assert!(p.skip && p.wanted.is_none());
+            match p.kind {
+                K::LongMix | K::FilterSweep => assert_eq!(p.len, 4),
+                K::Roll => assert!(p.len <= 2),
+                _ => {}
+            }
+            count[K::ALL.iter().position(|&x| x == p.kind).unwrap()] += 1;
+            repeats += usize::from(dj.last_kind == Some(p.kind));
+            dj.last_kind = Some(p.kind);
+        }
+        eprintln!("スキップ {count:?} / 通常 {normal:?}");
+        assert_eq!(repeats, 0);
+        for (k, (&c, &n)) in K::ALL.iter().zip(count.iter().zip(&normal)) {
+            let (c, n) = (c as f64 / 500.0, n as f64 / 500.0);
+            assert!((c - n).abs() <= 0.06, "{k}: スキップ {c} / 通常 {n}");
+        }
+    }
+
+    /// 指定の種類が本当に成立しないときだけ近い種類にする (表示用に指定された種類を残す)
+    #[test]
+    fn skip_falls_back_only_when_impossible() {
+        use TransitionKind as K;
+        let plan = |ta: f64, tb: f64, k: K, bar: f64| {
+            let mut dj = Dj::new(1);
+            dj.push(dummy(ta, 64));
+            dj.push(dummy(tb, 64));
+            dj.set_transition(Some(k));
+            let (a, b) = (dj.cur.clone().unwrap(), dj.next.clone().unwrap());
+            dj.pos = bar * (a.meta.bars[1] as f64);
+            dj.skip = true;
+            dj.choose(&a, &b)
+        };
+        // テンポが合わない (140 と 100) 重なる種類 → 残響で抜く種類
+        let p = plan(140.0, 100.0, K::LongMix, 10.5);
+        assert_eq!(
+            (p.kind, p.wanted, p.bar),
+            (K::ReverbOut, Some(K::LongMix), 11)
+        );
+        let p = plan(140.0, 100.0, K::FilterSweep, 10.5);
+        assert_eq!((p.kind, p.wanted), (K::EchoOut, Some(K::FilterSweep)));
+        // 合っていれば曲の後半でも重ねる。残りが 8 小節に足りなければ 4 小節
+        let p = plan(128.0, 132.0, K::LongMix, 58.2);
+        assert_eq!((p.kind, p.len, p.bar, p.wanted), (K::LongMix, 4, 59, None));
+        // 最後の小節: 1 小節かける種類は取れないのでカット
+        let p = plan(128.0, 132.0, K::EchoOut, 63.5);
+        assert_eq!((p.kind, p.wanted), (K::Cut, Some(K::EchoOut)));
+        // roll はどの小節頭からでも (1 小節ループ)
+        let p = plan(128.0, 132.0, K::Roll, 4.5);
+        assert_eq!((p.kind, p.bar, p.wanted), (K::Roll, 5, None));
+        assert_eq!(p.len, 1);
+    }
+
+    /// 次の曲がレンダリング中にスキップ: 今の曲をそのまま流して待ち (ループにしない)、届いたら次の小節頭から
+    /// 指定の種類で繋ぐ。トランジション中のスキップは無視する
+    #[test]
+    fn skip_while_rendering_and_during_transition() {
+        use TransitionKind as K;
+        let (a, b) = songs();
+        let mut dj = Dj::new(2);
+        dj.set_transition(Some(K::FilterSweep));
+        dj.push(a.clone());
+        dj.seek(a.meta.bars[8] as f64);
+        dj.skip();
+        assert!(dj.skip_waiting() && dj.secs_until_needed() == 0.0);
+        assert!(dj.transition_info().is_none());
+        let mut buf = vec![0f32; 2 * 48000 * 3];
+        dj.process(&mut buf);
+        assert!(
+            dj.tr.is_none() && dj.skip_waiting(),
+            "待つ間は今の曲をそのまま流す"
+        );
+        dj.push(b.clone());
+        assert!(!dj.skip_waiting());
+        let mut small = vec![0f32; 512];
+        dj.process(&mut small);
+        let i = dj.transition_info().unwrap();
+        assert!(i.skip && !i.active && i.kind == K::FilterSweep, "{i:?}");
+        assert!(i.starts_in <= 60.0 * 4.0 / 138.0 + 0.01, "{i:?}");
+        // 進行中のスキップは無視 (予定も種類も変わらない)
+        while !dj.transition_info().unwrap().active {
+            dj.process(&mut small);
+        }
+        dj.skip();
+        assert!(dj.tr.is_some() && dj.plan.is_none());
+        while dj.completed() == 0 {
+            dj.process(&mut small);
+            let s = pcm_stats(&small);
+            assert!(s.non_finite == 0 && s.peak <= CEILING);
+        }
+        let rec = dj.last_transition().unwrap();
+        assert!(
+            rec.skip && rec.kind == K::FilterSweep && !rec.waited,
+            "{rec:?}"
+        );
+        // 完了後はスキップの状態が残らない
+        assert!(!dj.skip && !dj.skip_waiting());
+    }
+
+    /// スキップを押してから B が主役になるまでの目安 (種類ごと)。
+    /// `cargo test --release -- --ignored --nocapture skip_timing` で表を出す
+    #[test]
+    #[ignore]
+    fn skip_timing() {
+        let (a, _) = songs();
+        let bar_len = (a.meta.bars[1] - a.meta.bars[0]) as f64;
+        eprintln!(
+            "A {:.0} BPM (1 小節 {:.2} 秒)",
+            a.meta.bpm_at(0),
+            bar_len / SR
+        );
+        for kind in TransitionKind::ALL {
+            let (mut wait, mut enter, mut end) = (0.0, 0.0, 0.0);
+            let n = 8;
+            for i in 0..n {
+                let at = a.meta.bars[9] as f64 + bar_len * i as f64 / n as f64;
+                let (_, rec, sk, _) = skip_mix(Some(kind), at, i);
+                wait += (rec.start - sk) as f64 / SR / n as f64;
+                enter += (rec.enter - sk) as f64 / SR / n as f64;
+                end += (rec.end - sk) as f64 / SR / n as f64;
+            }
+            eprintln!(
+                "  {:<12} 開始まで {wait:.2} 秒 / B が入るまで {enter:.2} 秒 / A が抜けるまで {end:.2} 秒",
+                kind.name()
             );
         }
     }
