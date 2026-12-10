@@ -151,8 +151,9 @@ fn melody_quality() {
         // 音程の分布はフック (1 つのモチーフの反復) の型で曲ごとに大きく振れるので、
         // 1 曲ごとには外れ値だけを弾き、目安の範囲はジャンル内の平均で確かめる
         let mut sum = [0.0; 5];
-        // アウフタクト: [セクション頭の割合, それ以外の 4 小節頭の割合, モチーフ単位の割合, 1 曲の回数]
-        let mut pickup = [0.0; 4];
+        // アウフタクト: [セクション頭の割合, それ以外の 4 小節頭の割合, モチーフ単位の割合, 1 曲の回数,
+        // サビ相当の頭の割合]
+        let mut pickup = [0.0; 5];
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
@@ -163,6 +164,7 @@ fn melody_quality() {
                 m.inner_pickup_ratio,
                 m.pickup_motif_ratio,
                 m.pickup_count as f64,
+                m.main_entry_pickup_ratio,
             ]) {
                 *a += x / SEEDS.len() as f64;
             }
@@ -240,7 +242,9 @@ fn melody_quality() {
             ("6 度以上", sum[4], 0.0, 0.15),
             // アウフタクトは構造上の強い頭だけ: セクションの入りの半分前後、それ以外の 4 小節頭とモチーフ単位は
             // まれ、1 曲に数回〜十数回 (docs/melody.md 6.2。前回は 4 小節頭の 4〜8 割に付けていて使いすぎだった)
-            ("セクション頭の弱起", pickup[0], 0.3, 0.8),
+            // セクション頭全体には B メロ相当 (弱起を付けない) も入る
+            ("セクション頭の弱起", pickup[0], 0.15, 0.8),
+            ("サビ相当の頭の弱起", pickup[4], 0.3, 0.9),
             ("それ以外の 4 小節頭の弱起", pickup[1], 0.0, 0.2),
             ("モチーフ単位の弱起", pickup[2], 0.0, 0.2),
             ("1 曲の弱起の回数", pickup[3], 1.0, 15.0),
@@ -355,9 +359,9 @@ fn render_all() {
 #[ignore]
 fn melody_report() {
     println!(
-        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム | 弱起 (回/曲) | 弱起 (4 小節頭) | 弱起 (モチーフ) | セクション頭の弱起 | それ以外の 4 小節頭の弱起 | 弱起の長さ [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] |"
+        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム | 弱起 (回/曲) | 弱起 (4 小節頭) | 弱起 (モチーフ) | セクション頭の弱起 | サビ相当の頭の弱起 | それ以外の 4 小節頭の弱起 | 弱起の長さ [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..105).collect();
     for g in GENRES {
         let ms: Vec<MelodyStats> = seeds
@@ -373,7 +377,7 @@ fn melody_report() {
             }
         }
         println!(
-            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {lens:?} |",
+            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {lens:?} |",
             avg(&|m| m.intervals[0]),
             avg(&|m| m.intervals[1]),
             avg(&|m| m.intervals[2]),
@@ -391,6 +395,7 @@ fn melody_report() {
             avg(&|m| m.pickup_ratio),
             avg(&|m| m.pickup_motif_ratio),
             avg(&|m| m.entry_pickup_ratio),
+            avg(&|m| m.main_entry_pickup_ratio),
             avg(&|m| m.inner_pickup_ratio),
         );
     }
@@ -861,6 +866,7 @@ fn harmony_variety_and_clashes() {
     let mut colors: BTreeMap<u8, BTreeMap<&str, usize>> = BTreeMap::new();
     let mut bad = vec![];
     let mut total = Clashes::default();
+    let mut places: BTreeMap<u8, [usize; 5]> = BTreeMap::new();
     for g in GENRES {
         for seed in SEEDS.iter().copied().chain(100..130) {
             let p = plan_for(g, seed, &Options::default());
@@ -874,6 +880,14 @@ fn harmony_variety_and_clashes() {
                 continue; // 衝突の計測は 15 シードまで (時間短縮)
             }
             let s = generate(g, seed, &Options::default());
+            for (a, b) in places
+                .entry(g as u8)
+                .or_default()
+                .iter_mut()
+                .zip(color_places(&s))
+            {
+                *a += b;
+            }
             let c = clashes(&s);
             for (a, b) in [
                 (&mut total.steps, c.steps),
@@ -903,6 +917,16 @@ fn harmony_variety_and_clashes() {
     }
     for (g, c) in &colors {
         println!("彩り {g}: {c:?}");
+    }
+    // sus / dim は場所の規則 (盛り上げる直前・頂点・セクションの末尾・転調の準備) に集中する
+    for (g, p) in &places {
+        let n: usize = p.iter().sum();
+        println!(
+            "sus/dim の場所 {g}: 直前 {} / 頂点 {} / 末尾 {} / 転調 {} / それ以外 {}",
+            p[0], p[1], p[2], p[3], p[4]
+        );
+        assert!(n > 0 && p[4] * 10 <= n, "{g}: {p:?}");
+        assert!(p[1] > 0, "{g}: 頂点の sus が無い {p:?}");
     }
     let all_methods: BTreeSet<&str> = methods.values().flatten().copied().collect();
     assert!(all_methods.len() >= 5, "{all_methods:?}");
@@ -1061,8 +1085,8 @@ fn intro_outro_kinds() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// A メロ相当とサビ相当の間 (ビルド・B メロ・ブリッジ) にメロディがあり、音価の中央値が前後のメロディのある
-/// セクション (A 相当・サビ相当) より長い (シンプルなタイミング)。最後の音はサビの最初の音より低い (サビへ上がる導線)
+/// A メロ相当とサビ相当の間 (ビルド・B メロ・ブリッジ) にメロディがあり、音価の中央値がサビ相当より長く、
+/// 前のメロディのあるセクション (A 相当) 以上 (シンプルなタイミング)。最後の音はサビの最初の音より低い (サビへ上がる導線)
 #[test]
 fn pre_chorus_melody() {
     let mut bad = vec![];
@@ -1114,7 +1138,9 @@ fn pre_chorus_melody() {
                     if w.len() >= 4 {
                         println!("    {}: 中央値 {} 拍", x.name, median(&w));
                     }
-                    if w.len() >= 4 && median(&w) >= m {
+                    // サビ相当より長く、A 相当 (EDM のハーフタイムのヴァースなど) より短くはない
+                    let after = x.at > sec.at;
+                    if w.len() >= 4 && (median(&w) > m || (after && median(&w) >= m)) {
                         bad.push(format!(
                             "{id}: 音価の中央値 {m} 拍が {} ({} 拍) 以下",
                             x.name,

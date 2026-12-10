@@ -51,6 +51,8 @@ pub struct MelodyStats {
     pub pickup_motif_ratio: f64,
     /// セクションの頭に置いたメロディの配置のうち、アウフタクトで始まる割合 (サビ・ドロップの入りなど)
     pub entry_pickup_ratio: f64,
+    /// サビ相当 (`kind: drop`) のセクションの頭の配置のうち、アウフタクトで始まる割合 (主要な入り)
+    pub main_entry_pickup_ratio: f64,
     /// セクションの頭以外の 4 小節グリッドの頭の配置のうち、アウフタクトで始まる割合 (まれであるべき)
     pub inner_pickup_ratio: f64,
     /// アウフタクトの回数 (メロディの配置のうち pickup > 0 のもの)
@@ -95,11 +97,12 @@ impl fmt::Display for MelodyStats {
         )?;
         writeln!(
             f,
-            "  弱起 {} 回 / フレーズ {:.2} / モチーフ {:.2} / セクション頭 {:.2} / それ以外の 4 小節頭 {:.2} / 長さの分布 [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] {:?}",
+            "  弱起 {} 回 / フレーズ {:.2} / モチーフ {:.2} / セクション頭 {:.2} (サビ相当 {:.2}) / それ以外の 4 小節頭 {:.2} / 長さの分布 [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] {:?}",
             self.pickup_count,
             self.pickup_ratio,
             self.pickup_motif_ratio,
             self.entry_pickup_ratio,
+            self.main_entry_pickup_ratio,
             self.inner_pickup_ratio,
             self.pickup_lens
         )?;
@@ -418,6 +421,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
     let (mut units, mut with_pickup, mut entries, mut entries_pickup) = (0, 0, 0, 0);
     let (mut phrases4, mut phrases4_pickup) = (0, 0);
     let (mut inner, mut inner_pickup) = (0, 0);
+    let (mut mains, mut mains_pickup) = (0, 0);
     for t in s
         .tracks
         .iter()
@@ -434,6 +438,12 @@ pub fn analyze(s: &Score) -> MelodyStats {
             let head4 = p.at.beat == 1.0 && (p.at.bar - 1) % 4 == 0;
             phrases4 += head4 as usize;
             phrases4_pickup += (head4 && clip.pickup > 0.0) as usize;
+            let main = p.at.beat == 1.0
+                && s.sections
+                    .iter()
+                    .any(|sec| sec.at == p.at.bar && sec.kind == SectionKind::Drop);
+            mains += main as usize;
+            mains_pickup += (main && clip.pickup > 0.0) as usize;
             inner += (head4 && !entry) as usize;
             inner_pickup += (head4 && !entry && clip.pickup > 0.0) as usize;
             if clip.pickup > 0.0 {
@@ -454,6 +464,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
     st.pickup_motif_ratio = ratio(with_pickup, units);
     st.entry_pickup_ratio = ratio(entries_pickup, entries);
     st.inner_pickup_ratio = ratio(inner_pickup, inner);
+    st.main_entry_pickup_ratio = ratio(mains_pickup, mains);
     st.pickup_count = with_pickup;
     let mut counts = vec![0usize; s.bars as usize];
     for t in &s.tracks {
@@ -830,6 +841,46 @@ pub fn nct(s: &Score) -> Nct {
                 if joined && a.abs() >= 5 && b.abs() >= 5 && a.signum() == b.signum() {
                     r.leap_chain += 1;
                 }
+            }
+        }
+    }
+    r
+}
+
+/// sus / dim の和音 (sus2・sus4・7sus4・dim・dim7・m7b5) がどこに置かれているかの数:
+/// [盛り上げる直前 (サビ相当の直前の小節・最高音の小節の前の小節), 盛り上がりの瞬間 (サビ相当の最高音の小節),
+/// セクションの末尾 (最後の 2 小節。V → I の終止の V を含む), 転調の準備 (転調の 1〜2 小節前), それ以外]
+pub fn color_places(s: &Score) -> [usize; 5] {
+    use crate::score::Quality as Q;
+    let peaks: Vec<usize> = climax(s).drops.iter().map(|d| d.1).collect();
+    let mods: Vec<u32> = s.key.iter().skip(1).map(|k| k.at.bar).collect();
+    let mut r = [0; 5];
+    for prog in &s.chords {
+        for (bi, bar) in prog.prog.0.iter().enumerate() {
+            let b = prog.at + bi as u32; // 1 始まり
+            for c in bar {
+                if !matches!(
+                    c.quality,
+                    Some(Q::Sus2 | Q::Sus4 | Q::Dom7Sus4 | Q::Dim | Q::Dim7 | Q::M7b5)
+                ) {
+                    continue;
+                }
+                let sec_end = s.sections.iter().position(|x| x.at + x.bars - 1 == b);
+                let before_drop = sec_end
+                    .and_then(|i| s.sections.get(i + 1))
+                    .is_some_and(|x| x.kind == SectionKind::Drop);
+                let k = if mods.iter().any(|&m| b + 1 == m || b + 2 == m) {
+                    3
+                } else if peaks.contains(&(b as usize)) {
+                    1
+                } else if before_drop || peaks.contains(&(b as usize + 1)) {
+                    0
+                } else if sec_end.is_some() || s.sections.iter().any(|x| x.at + x.bars - 2 == b) {
+                    2
+                } else {
+                    4
+                };
+                r[k] += 1;
             }
         }
     }

@@ -16,7 +16,8 @@ mod sound;
 mod stats;
 
 pub use stats::{
-    Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, clashes, climax, nct,
+    Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, clashes, climax,
+    color_places, nct,
 };
 
 use crate::fx::{FilterFx, FxSpec};
@@ -107,6 +108,9 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     // メロディを先に作り、ドロップの最高音の小節に編曲の山 (レイヤー・クラッシュ・フィル) を合わせる
     let mut mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
     lift_last_drop(&plan, &harm, &mut mel);
+    // 頂点の音を sus の音にしてから解決し、その前の小節に緊張する減七を置く (コードを変えるので和声を作り直す)
+    climax_colors(&mut plan, &harm, &mut mel);
+    let harm = Harm::new(plan.scale, &plan.chords);
     for mt in mel.tracks.values_mut() {
         melody::tidy(&harm, &mut mt.notes);
     }
@@ -734,6 +738,28 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         }
         chords.extend(v);
     }
+    // 場所で決める sus / dim (盛り上げる直前・セクションの末尾)。転調の準備の小節は除く
+    let spans: Vec<(usize, usize, bool)> = secs
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let next = secs.get(i + 1);
+            (
+                s.at as usize - 1,
+                s.bars as usize,
+                next.is_some_and(|x| x.kind() == SectionKind::Drop),
+            )
+        })
+        .collect();
+    let skip = target.map(|i| secs[i].at as usize - 2);
+    colors.extend(harmony::place_colors(
+        &mut hr,
+        genre,
+        scale,
+        &mut chords,
+        &spans,
+        skip,
+    ));
     // 転調の準備: 転調するセクションの直前の小節 (ユーロビートはキメの小節) に新しいキーへ導くコードを置く。
     // まだ転調前なので旧キーの度数で書く (半音 2 つ上げなら 6 度の半音上など)
     let mod_method = target.map(|i| {
@@ -1290,6 +1316,138 @@ fn lift_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) {
             return;
         }
     }
+}
+
+/// 盛り上がりの瞬間の彩り (docs/harmony.md 6 章): サビ相当のセクションごとに、メロディの最高音が小節の前半で
+/// 鳴り始めるなら、その音を 1 段上げて sus の音 (3 度の上 = 4 度 → sus4、根音の上 = 2 度 → sus2) にし、その小節の
+/// コードを前半 sus・後半もとの三和音にする。後半の頭で元の音へ解決させる (4→3 / 2→1)。さらに、最高音の小節の前の
+/// 小節 (同じセクション内) の後半に、最高音の小節のコードへ半音下から迫る減七を置く (クライマックス直前の緊張)。
+/// 頂点の音を 1 段上げるので、山も少し高くなる
+fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
+    let drops: Vec<Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.kind() == SectionKind::Drop)
+        .cloned()
+        .collect();
+    for mt in mel.tracks.values_mut() {
+        mt.notes.sort_by_key(|n| n.start);
+    }
+    for s in drops {
+        let range = s.t()..s.t() + s.bars as i32 * BAR;
+        let top = mel
+            .tracks
+            .iter()
+            .flat_map(|(&k, mt)| mt.notes.iter().enumerate().map(move |(i, n)| (k, mt, i, n)))
+            .filter(|(_, _, _, n)| range.contains(&n.start) && n.role != melody::Role::Pickup)
+            .max_by_key(|(_, mt, _, n)| (mel_pitch(p, mt, n), -n.start))
+            .map(|(k, _, i, n)| (k, i, *n));
+        let Some((name, i, n)) = top else { continue };
+        let bar = (n.start / BAR) as usize;
+        let half = bar as i32 * BAR + BAR / 2;
+        let cur = p.chords[bar].clone();
+        let Some(deg) = cur.split_once('(').map_or(Some(cur.as_str()), |(d, q)| {
+            matches!(q, "maj)" | "min)" | "7)").then_some(d)
+        }) else {
+            continue;
+        };
+        if cur.contains(' ') || n.start >= half || n.start % BAR >= BAR / 2 {
+            continue;
+        }
+        // 3 度 → 4 度 (sus4)、根音 → 2 度 (sus2) へ 1 段上げる。5 度ならそのまま (sus のコードの構成音なので、
+        // 伴奏だけが浮遊して後半で解決する。ダンス系は sus2、それ以外は sus4)
+        let dance = matches!(p.genre, Genre::Trance | Genre::Edm | Genre::House);
+        let (q, lift) = match h.tone_index(n.start, n.step) {
+            Some(1) => ("sus4", true),
+            Some(0) => ("sus2", true),
+            Some(2) if dance => ("sus2", false),
+            Some(2) => ("sus4", false),
+            _ => continue,
+        };
+        // 1 段上がスケールの中で sus の音 (根音から 5 半音 / 2 半音) になるか
+        let c = h.chord(n.start);
+        let up = (p.scale.semis(n.step + 1) - c.root).rem_euclid(12);
+        if lift && up != if q == "sus4" { 5 } else { 2 } {
+            continue;
+        }
+        // セクション内の音域は 2 オクターブまで (lift_last_drop と同じ)
+        let low = mel
+            .tracks
+            .values()
+            .flat_map(|mt| mt.notes.iter().map(move |x| (mt, x)))
+            .filter(|(_, x)| range.contains(&x.start))
+            .map(|(mt, x)| mel_pitch(p, mt, x))
+            .min()
+            .unwrap_or(0);
+        let mt = &mel.tracks[name];
+        let raised = melody::Note {
+            step: n.step + lift as i32,
+            acc: 0,
+            ..n
+        };
+        if mel_pitch(p, mt, &raised) - low > 24 {
+            continue;
+        }
+        let deg = deg.to_string();
+        p.chords[bar] = format!("{deg}({q}) {cur}");
+        let mt = mel.tracks.get_mut(name).unwrap();
+        let orig = n.step;
+        mt.notes[i].len = mt.notes[i].len.min(half - n.start);
+        if lift {
+            mt.notes[i].step += 1;
+            mt.notes[i].acc = 0;
+        }
+        // 後半の頭で解決する (次の音が後半の頭なら、その音を解決の音にする。無ければ足す)
+        let next = mt.notes.get(i + 1).copied();
+        match next {
+            _ if !lift => {}
+            Some(x) if x.start == half => {
+                mt.notes[i + 1].step = orig;
+                mt.notes[i + 1].role = melody::Role::Chord;
+            }
+            _ => {
+                let end = next.map_or(half + 4, |x| x.start.min(half + 8));
+                if end - half >= 2 {
+                    mt.notes.insert(
+                        i + 1,
+                        melody::Note {
+                            start: half,
+                            len: end - half,
+                            step: orig,
+                            role: melody::Role::Chord,
+                            ..n
+                        },
+                    );
+                }
+            }
+        }
+        p.colors.push(if q == "sus4" {
+            "climax sus4"
+        } else {
+            "climax sus2"
+        });
+        // 直前の小節 (セクション内) の後半に、頂点のコードへ半音下から迫る減七
+        let pb = bar.wrapping_sub(1);
+        if bar > 0 && pb + 1 >= s.at as usize && !p.chords[pb].contains(' ') {
+            let r = harmony_root(p.scale, &deg);
+            let prev_root = harmony_root(p.scale, &p.chords[pb]);
+            let d = (r + 11).rem_euclid(12);
+            if d != prev_root {
+                p.chords[pb] = format!(
+                    "{} {}(dim7)",
+                    p.chords[pb],
+                    harmony::degree_name(p.scale, d, false)
+                );
+                p.colors.push("pre-peak dim7");
+            }
+        }
+    }
+}
+
+/// コード表記の根音 (主音からの半音)
+fn harmony_root(scale: Scale, c: &str) -> i32 {
+    let rc = Chord::parse(c).unwrap().resolve(scale);
+    (scale.semis(rc.root_step) + rc.acc).rem_euclid(12)
 }
 
 /// ドロップ (開始小節) ごとのメロディの最高音の小節 (同じ高さなら最初)

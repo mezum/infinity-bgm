@@ -39,24 +39,23 @@
 進行の **素材** (ドロップの 8 小節・A/B メロ・ビルド) に入れる。同じ素材を使うセクションは同じ和音になり、使い回す
 メロディと食い違わない。メロディはこの和音の上で作るので、強拍のコードトーン判定や経過音の臨時記号もその和音に合う。
 置き場所は 8 小節の 2・3・6・7 小節目 (フレーズの途中と問いの終わり)。頭と答えの終止は変えない。隣り合う小節には入れない。
+sus2 / sus4 / 経過的な減七は、以前はここにも入れていたが、どこにでも出て「流れが不自然」になるので、6 章の場所の規則だけで
+入れるようにした。
 
 | 種類 | 書き方 (例) | 条件 |
 |---|---|---|
 | セカンダリードミナント | 小節の後半に次の和音への V7 (`6 3(dom7)` → `6`) | 次の和音が長・短三和音で主和音以外 |
 | 平行調への一時転調 | 平行調の主和音へ向かう V7 (長調の III7 → vi、短調の VII7 → III) | 上の特別な場合 (別に数える) |
-| 経過的な減七 | 小節の後半に次の和音の半音下の °7 (`4 +4(dim7)` → `5`) | 同上 |
 | 借用 iv (長調) | `4 4(min)` (IV → iv) | 長調で IV の小節 |
 | 借用 bVI–bVII (長調) | `-6(maj) -7(maj)` → `1` | 長調で次が主和音 |
 | ドリアの IV (短調) | `4(maj)` | 短調で iv の小節 |
-| sus4 → 解決 | `5(sus4) 5` | V の小節 |
-| sus2 (解決しない) | `1(sus2)`、`4(sus2)` | ダイアトニック三和音の小節 (トランス / EDM) |
 | クリシェ | `1 1(aug)` → `1(6)` | 長調で主和音の小節 (次が主和音なら I6 にする) |
 | V+ | `5 5(aug)` → `1` | 長調で V の小節、次が主和音 |
 
 1 曲あたりの数: ドロップの素材にハウス / ユーロビート / チップチューンは 1〜2 個、トランス / EDM は 0〜1 個、A/B メロに各 0〜1 個
 (60%)、ビルドに 0〜1 個 (50%)。
 
-### 3.1 計測 (5 ジャンル × 35 シード、`cargo test harmony_variety_and_clashes -- --nocapture`)
+### 3.1 計測 (5 ジャンル × 35 シード、`cargo test harmony_variety_and_clashes -- --nocapture`。6 章の変更前)
 
 | ジャンル | 転調の手法 (出たもの) | 彩り (回数) |
 |---|---|---|
@@ -80,9 +79,89 @@ dim7 / aug / sus / 6 のコードを含む小節。
 | 彩りを入れただけ | 0.020 | 0.022 |
 | `follow: root` の 3/5/7 度を構成音に (ベースの 5 度が借用和音の 5 度と合う) | 0.013 | 0.016 |
 | 借用和音の上の経過音を同主短調の音に + 4 分以上の非和声音を構成音へ寄せる (`soften`) | **0.004** | **0.004** |
+| メロディの仕上げ (`tidy`、docs/melody.md 6.4) | 0.002 | 0.004 |
+| sus / dim を場所の規則だけにする (6 章) | **0.000** | **0.000** |
 
 テスト (`harmony_variety_and_clashes`) は、1 曲ごとに全体 ≤ 0.12・彩りの小節 ≤ 0.15 (16 分 64 個以上あるとき)、全体の平均 < 0.03、
 手法が 5 種以上・ユーロビートとチップチューンで 2 種以上、彩りがジャンルごとに 3 種以上・全体で 9 種以上を確かめる。
+
+## 6. sus2 / sus4 / dim を置く場所
+
+### 6.1 調査
+
+【確】は本文で確かめたこと、(要約) は検索結果の要約だけで確かめたこと、【補】は調査からの推定 (実装の判断)。
+
+- 【確】sus4 は 4 度が 3 度へ下りて解決する和音。ポップスでは解決しないまま使うことも多い。V7sus4 は三全音を含まないので浮遊感があり、
+  sus を続けると解決を引き延ばせる [S1]
+- 【確】sus4 は sus2 より不安定。よくある使い方は終止の Vsus4 → V → I、V → Isus4 → I、IVsus2、sus2 の繰り返し (ヴァンプ) [S2]
+- 【確】メロディは 4 度を保ってから 3 度へ下りる。前の和音の共通音を伸ばして掛留にする [S1]
+- 【確】減七 vii°7 は根音の無い V7 として働く。ほかの度数の上では副次的な vii°7/x。共通音の減七 (♯ii°7 → I、♯vi°7 → V) は
+  半音上へ解決する。IV → ♯iv°7 → V、♭iii°7 の経過的な減七もある [S3]
+- (要約) 短調の iiø7 → V7 → i (半減七)
+- 【確】王道進行 IVM7 → V7 → iii7 → vi は J-POP とユーロビートで定番。III7 の変形もある [S4]
+- 【確】sus はトランスの「アンセム的・多幸的」な響き、解決しない sus は「憧れ」の感じ [S5]
+- 【確】sus4 は調が曖昧なので、転調のきっかけにも使う [S6]
+- 【補】置き場所の規則は調査からの推定: sus4 / 減七は「次へ進みたい」緊張なので、盛り上げる直前 (サビの前の小節) と
+  セクションの末尾 (半終止・終止の前) に置く。盛り上がりの瞬間は、最高音を sus の音 (4 度・2 度) にして解決を半小節遅らせ、
+  頂点を引き延ばす
+
+### 6.2 置き場所の規則 (実装)
+
+テンプレートの途中 (`harmony::colorize`) からは sus / dim を外し、次の 3 種類の場所だけに置く。伴奏 (パッド・ベース・アルペジオ) は
+コード進行を鳴らすので、メロディと同じ sus / dim になる。メロディはこのコードの上で作り、仕上げ (`tidy`) でコードトーンか経過音・
+刺繍音にそろえる。
+
+| 場所 | 種類 (plan.colors の名前) | 書き方 | 条件 |
+|---|---|---|---|
+| 盛り上げる直前 (サビ相当の直前の小節) | pre-climax sus4 | `5(sus4) 5`、ダンス系は `X(sus4) X` | V の小節、またはトランス / EDM の三和音の小節 (85%) |
+| 〃 | pre-climax dim7 | `X +Y(dim7)` (サビの最初の和音の半音下の減七を小節の後半に) | 上に当たらないとき |
+| 〃 (最高音の小節の前の小節) | pre-peak dim7 | 頂点の和音の半音下の減七を小節の後半に | 頂点の sus を入れたとき。クライマックス前の緊張のコード |
+| 盛り上がりの瞬間 (サビ相当の最高音の小節) | climax sus4 / climax sus2 | `X(sus4) X`: 前半 sus、後半で解決 | 最高音が小節の前半で鳴り始め、3 度 (→ 4 度に上げる) か根音 (→ 2 度に上げる)、または 5 度 (そのまま) のとき。後半の頭に元の音を置いて解決する。セクション内の音域 2 オクターブを越えるなら入れない |
+| セクションの末尾 | half-cadence sus4 | `5(sus4) 5` | 最後の小節が V (半終止) |
+| 〃 | cadence sus4 | 最後から 2 小節目の V を `5(sus4) 5` | V → I の終止 |
+| 〃 | section-end sus2 | `X(sus2)` (解決しない) | トランス / EDM の三和音 |
+| 〃 | link dim7 | 次のセクションの最初の和音の半音下の減七を小節の後半に | 上に当たらないとき |
+
+- イントロとアウトロ、転調の準備の小節には入れない (転調の準備は 2 章の sus4-dominant が持つ)
+- セクションの末尾は 50%、盛り上げる直前は 85% の確率で入れる
+
+### 6.3 計測 (5 ジャンル × 35 シード)
+
+`compose::color_places(&score)` は sus2 / sus4 / 7sus4 / dim / dim7 / m7b5 の和音を、盛り上げる直前 (サビ相当の直前の小節と最高音の
+小節の前の小節)・頂点 (最高音の小節)・セクションの末尾 (最後の 2 小節)・転調の準備 (転調の 1〜2 小節前)・それ以外に分けて数える。
+
+| ジャンル | 直前 | 頂点 | 末尾 | 転調の準備 | それ以外 |
+|---|---|---|---|---|---|
+| house | 24 | 8 | 16 | 0 | 0 |
+| trance | 27 | 6 | 29 | 2 | 0 |
+| EDM | 31 | 14 | 34 | 2 | 0 |
+| eurobeat | 30 | 6 | 30 | 6 | 0 |
+| chiptune | 25 | 8 | 24 | 8 | 1 |
+
+変更前は sus2 float (トランス 33・EDM 39)・passing dim7 (ハウス 19・ユーロビート 31・チップチューン 29) がフレーズの途中に
+出ていた。衝突の指標は全体 0.002 → 0.000、彩りの小節 0.004 → 0.000。テスト (`harmony_variety_and_clashes`) は、ジャンルごとに
+「それ以外」が 1 割以下で、頂点の sus が 1 回以上あることを確かめる。
+
+彩りの回数 (35 シード):
+
+| ジャンル | 彩り (回数) |
+|---|---|
+| house | secondary dominant 38、link dim7 33、pre-climax dim7 26、pre-climax sus4 21、half-cadence sus4 10、cadence sus4 7、dorian IV 7、relative tonicization 5、borrowed iv 4 |
+| trance | section-end sus2 50、pre-climax sus4 49、secondary dominant 28、cadence sus4 21、dorian IV 4、relative tonicization 4 |
+| EDM | pre-climax sus4 53、section-end sus2 52、secondary dominant 30、half-cadence sus4 12、cadence sus4 7、borrowed iv 6、borrowed bVI-bVII 5、relative tonicization 1 |
+| eurobeat | secondary dominant 98、pre-climax dim7 29、link dim7 28、pre-climax sus4 26、half-cadence sus4 17、cadence sus4 15、relative tonicization 4、V+ 3 |
+| chiptune | secondary dominant 72、pre-climax dim7 30、half-cadence sus4 27、link dim7 18、pre-climax sus4 17、relative tonicization 7、borrowed bVI-bVII 5、V+ 3、cadence sus4 3、aug cliche 2 |
+
+頂点の sus (climax sus2 / sus4) と pre-peak dim7 は作曲の後に入れるので、この表 (plan の段階) には出ない。
+
+### 6.4 参照 URL
+
+- S1 https://sleepfreaks-dtm.com/music-theory/sus-2/
+- S2 https://www.hooktheory.com/cheat-sheet/suspended-chords
+- S3 https://en.wikipedia.org/wiki/Diminished_seventh_chord
+- S4 https://en.wikipedia.org/wiki/Royal_road_progression
+- S5 https://www.musicradar.com/how-to/suspensions
+- S6 https://scrapbox.io/villagepump/転調パターン全網羅
 
 ## 4. 譜面の記法の拡張 (`src/score.rs`)
 
@@ -98,3 +177,4 @@ dim7 / aug / sus / 6 のコードを含む小節。
 - 解決先を見るのは次の小節の最初の和音だけ。2 小節先へ向かう II–V などは作らない
 - 長調向けの借用はトランス / EDM ではほぼ出ない (短調が多いため)
 - 耳での確認はしていない。sus2 の解決しない浮遊感や V+ の濁りの量は聴いて詰める余地がある
+- 頂点の sus は、最高音が小節の前半で始まり 3 度・根音・5 度のときだけなので、サビ相当の 1〜2 割にしか入らない

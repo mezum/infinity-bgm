@@ -192,14 +192,18 @@ pub(super) fn prepare(
 pub(crate) const COLORS: &[&str] = &[
     "secondary dominant",
     "relative tonicization",
-    "passing dim7",
     "borrowed iv",
     "borrowed bVI-bVII",
     "dorian IV",
-    "sus4 resolve",
-    "sus2 float",
     "aug cliche",
     "V+",
+    // 場所で決める sus / dim (place_colors。クライマックスの sus は作曲後に入れるので plan には出ない)
+    "pre-climax sus4",
+    "pre-climax dim7",
+    "half-cadence sus4",
+    "cadence sus4",
+    "section-end sus2",
+    "link dim7",
 ];
 
 /// 彩りを 1 つ入れる。`at` 小節目の和音を変える (小節の後半に入れるものは前半に元の和音を残す)。
@@ -211,7 +215,7 @@ fn apply(bars: &mut [String], at: usize, kind: &'static str, scale: Scale) -> Op
     let next = bars.get(at + 1).cloned();
     match kind {
         // 次の小節の和音 X へ向かう V7/X を小節の後半に (平行調の主和音へ向かうものは一時転調として数える)
-        "secondary dominant" | "passing dim7" => {
+        "secondary dominant" => {
             let next = next?;
             let first = next.split_whitespace().next()?;
             if !single(&cur) {
@@ -222,17 +226,13 @@ fn apply(bars: &mut [String], at: usize, kind: &'static str, scale: Scale) -> Op
             if r == 0 || !is_triad(&tones) {
                 return None;
             }
-            let (root, q) = if kind == "passing dim7" {
-                (r + 11, "dim7")
-            } else {
-                (r + 7, "dom7")
-            };
+            let (root, q) = (r + 7, "dom7");
             if root.rem_euclid(12) == r0 {
                 return None;
             }
             bars[at] = format!("{cur} {}", chord(scale, root, q, false));
             let relative = if minor { 3 } else { 9 };
-            Some(if kind == "secondary dominant" && r == relative {
+            Some(if r == relative {
                 "relative tonicization"
             } else {
                 kind
@@ -251,16 +251,6 @@ fn apply(bars: &mut [String], at: usize, kind: &'static str, scale: Scale) -> Op
         // 短調の iv → IV (ドリア)
         "dorian IV" if minor && (cur == "4" || cur == "4(7)") => {
             bars[at] = "4(maj)".into();
-            Some(kind)
-        }
-        // V を sus4 で始めて解決する
-        "sus4 resolve" if single(&cur) && info(scale, &cur).0 == 7 => {
-            bars[at] = format!("5(sus4) {cur}");
-            Some(kind)
-        }
-        // ダイアトニックの三和音を解決しない sus2 にして浮遊感を出す (トランス / EDM)
-        "sus2 float" if single(&cur) && !cur.contains('(') && !cur.starts_with(['+', '-']) => {
-            bars[at] = format!("{cur}(sus2)");
             Some(kind)
         }
         // クリシェ: I → I+ → I6 (長調で主和音が 2 小節続くところ)
@@ -294,40 +284,30 @@ pub(super) fn colorize(
     bars: &mut [String],
     n: usize,
 ) -> Vec<&'static str> {
+    // sus2 / sus4 / 経過的な減七は、ここ (テンプレートの途中) には入れず、場所の規則 (place_colors と
+    // クライマックスの sus) で入れる (docs/harmony.md 6 章)
     let weights: &[(&str, f64)] = match g {
         Genre::House => &[
-            ("secondary dominant", 0.35),
-            ("passing dim7", 0.25),
-            ("borrowed iv", 0.2),
-            ("dorian IV", 0.2),
-            ("sus4 resolve", 0.1),
+            ("secondary dominant", 0.45),
+            ("borrowed iv", 0.25),
+            ("dorian IV", 0.3),
         ],
         Genre::Trance => &[
-            ("sus2 float", 0.3),
-            ("sus4 resolve", 0.3),
-            ("borrowed bVI-bVII", 0.15),
-            ("secondary dominant", 0.15),
-            ("dorian IV", 0.1),
+            ("borrowed bVI-bVII", 0.3),
+            ("secondary dominant", 0.4),
+            ("dorian IV", 0.3),
         ],
         Genre::Edm => &[
-            ("sus4 resolve", 0.3),
-            ("sus2 float", 0.25),
-            ("borrowed iv", 0.15),
-            ("borrowed bVI-bVII", 0.15),
-            ("secondary dominant", 0.15),
-        ],
-        Genre::Eurobeat => &[
+            ("borrowed iv", 0.3),
+            ("borrowed bVI-bVII", 0.3),
             ("secondary dominant", 0.4),
-            ("passing dim7", 0.25),
-            ("sus4 resolve", 0.2),
-            ("V+", 0.15),
         ],
+        Genre::Eurobeat => &[("secondary dominant", 0.7), ("V+", 0.3)],
         Genre::Chiptune => &[
-            ("borrowed bVI-bVII", 0.25),
-            ("secondary dominant", 0.25),
+            ("borrowed bVI-bVII", 0.3),
+            ("secondary dominant", 0.3),
             ("aug cliche", 0.2),
-            ("passing dim7", 0.15),
-            ("V+", 0.15),
+            ("V+", 0.2),
         ],
     };
     let spots: Vec<usize> = if bars.len() >= 8 {
@@ -349,6 +329,99 @@ pub(super) fn colorize(
         if let Some(k) = apply(bars, at, kind, scale) {
             used.push(k);
             done.push(at);
+        }
+    }
+    used
+}
+
+/// コードの表記から品質を除いた度数の部分 (`"-7(maj)"` → `"-7"`)。品質が無いか maj / min のときだけ
+fn plain(c: &str) -> Option<&str> {
+    if c.contains(' ') {
+        return None;
+    }
+    match c.split_once('(') {
+        None => Some(c),
+        Some((d, "maj)" | "min)")) => Some(d),
+        _ => None,
+    }
+}
+
+/// 場所で決める sus / dim (docs/harmony.md 6 章)。`secs` はセクションごとの (先頭の小節番号 (0 始まり), 小節数,
+/// 次のセクションがサビ相当か)。先頭 (イントロ) と最後 (アウトロ) は除く。`skip` は転調の準備に使う小節。
+/// - 盛り上げる直前 (サビ相当の直前の小節): V なら Vsus4 → V、ダンス系 (trance / EDM) はどのコードでも sus4 → 解決、
+///   それ以外はサビの最初のコードへ半音で迫る経過的な減七を小節の後半に
+/// - セクションの末尾: 半終止の V を Vsus4 → V、V → I の終止なら V を Vsus4 → V、ダンス系は解決しない sus2、
+///   それ以外は次のセクションの最初のコードへ繋ぐ減七
+///
+/// 入れた種類を返す
+pub(super) fn place_colors(
+    rng: &mut Rng,
+    g: Genre,
+    scale: Scale,
+    bars: &mut [String],
+    secs: &[(usize, usize, bool)],
+    skip: Option<usize>,
+) -> Vec<&'static str> {
+    let dance = matches!(g, Genre::Trance | Genre::Edm);
+    let mut used = vec![];
+    let n = secs.len();
+    for &(at, len, next_drop) in secs.iter().take(n.saturating_sub(1)).skip(1) {
+        let last = at + len - 1;
+        if Some(last) == skip || last + 1 >= bars.len() {
+            continue;
+        }
+        let cur = bars[last].clone();
+        let single = !cur.contains(' ');
+        let root = info(scale, cur.split_whitespace().next().unwrap()).0;
+        let next = bars[last + 1]
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .to_string();
+        let (nr, _) = info(scale, &next);
+        // 次のコードへ半音下から迫る減七 (小節の後半)
+        let dim = |bars: &mut [String]| -> bool {
+            let r = (nr + 11).rem_euclid(12);
+            if !single || r == root {
+                return false;
+            }
+            bars[last] = format!("{cur} {}", chord(scale, r, "dim7", false));
+            true
+        };
+        if next_drop {
+            if !rng.chance(0.85) {
+                continue;
+            }
+            if single && root == 7 {
+                bars[last] = format!("5(sus4) {cur}");
+                used.push("pre-climax sus4");
+            } else if let Some(d) = plain(&cur).filter(|_| dance) {
+                bars[last] = format!("{d}(sus4) {cur}");
+                used.push("pre-climax sus4");
+            } else if dim(bars) {
+                used.push("pre-climax dim7");
+            }
+        } else {
+            if !rng.chance(0.5) {
+                continue;
+            }
+            let prev = bars[last - 1].clone();
+            if single && root == 7 {
+                bars[last] = format!("5(sus4) {cur}");
+                used.push("half-cadence sus4");
+            } else if root == 0
+                && !prev.contains(' ')
+                && info(scale, &prev).0 == 7
+                && Some(last - 1) != skip
+            {
+                bars[last - 1] = format!("5(sus4) {prev}");
+                used.push("cadence sus4");
+            } else if let Some(d) = plain(&cur).filter(|_| dance) {
+                bars[last] = format!("{d}(sus2)");
+                used.push("section-end sus2");
+            } else if nr != root && dim(bars) {
+                used.push("link dim7");
+            }
         }
     }
     used

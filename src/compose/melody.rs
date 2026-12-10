@@ -267,7 +267,7 @@ pub(crate) static EDM: Style = Style {
     hi: 6,
     p_app: 0.1,
     p_skip: 0.35,
-    p_repeat: 0.25,
+    p_repeat: 0.12,
     max_run: 3,
     mutate: 0.4,
     bars: 1,
@@ -1579,11 +1579,11 @@ fn add_pickup(st: &Style, h: &Harm, line: &mut Vec<Note>, head: i32, plan: &Pick
             steps[k] = c;
         }
     }
-    // 音域とフレーズの最高音を越えない (越えるなら下から順次に切り替える)
+    // 音域とフレーズの最高音を越えず、頭の音から 6 度より下へ離れない (外れるなら下から順次に切り替える)
     let top = line.iter().map(|x| x.step).max().unwrap_or(first.step);
     if steps
         .iter()
-        .any(|&s| s > top.max(first.step + 1) || s < st.lo - 3)
+        .any(|&s| s > top.max(first.step + 1) || s < st.lo - 3 || s < first.step - 5)
     {
         for k in 0..n {
             steps[k] = first.step - (n - k).min(3) as i32;
@@ -1810,8 +1810,8 @@ pub(crate) fn pre_chorus(
 
 /// 仕上げ: メロディの音を「その時点のコードの構成音 + それらを繋ぐ経過音」に整理する (docs/melody.md 6.4)。
 /// 説明のつく非和声音だけを残し、それ以外 (浮いた音) は近くのコードトーンへ動かす。残すのは
-/// - 経過音: 弱拍 (1・3 拍目以外) で 4 分以下、前後と同じ向きの 2 度で繋がり、先がコードトーン (2 つ続く経過音も可)
-/// - 刺繍音: 弱拍で 4 分以下、前のコードトーンから 2 度離れて戻る
+/// - 経過音: 弱拍 (1・3 拍目以外) で 4 分以下 (コードトーンと半音でぶつかる音は 8 分に切り詰める)、前後と同じ向きの 2 度で繋がり、先がコードトーン (2 つ続く経過音も可)
+/// - 刺繍音: 経過音と同じ長さの条件で、前のコードトーンから 2 度離れて戻る
 /// - 倚音: 生成時に意図して置いたもの (`Role::Appoggiatura`) が 2 度でコードトーンへ解決するとき
 /// - 掛留: 前のコードトーンを同じ高さで保ち、2 度下のコードトーンへ解決するとき
 ///
@@ -1835,6 +1835,7 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
             let ct = |x: &Note| h.is_ct(x.start, x.step);
             let p = (i > 0 && joined(&line[i - 1], &e)).then(|| line[i - 1]);
             let q = (i + 1 < n && joined(&e, &line[i + 1])).then(|| line[i + 1]);
+            // 弱拍で短い (8 分以下。コードトーンと半音でぶつからない音は 4 分まで)
             let weak = e.start % 8 != 0 && e.len <= 4;
             let ok = match (p, q) {
                 (Some(p), Some(q)) => {
@@ -1860,6 +1861,11 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
                 _ => false,
             };
             if ok {
+                // 経過音・刺繍音でも、コードトーンと半音でぶつかるなら 8 分までに短くする (伴奏と濁り続けない)
+                if e.len > 2 && e.role != Role::Appoggiatura && h.rubs(e.start, e.step) {
+                    line[i].len = 2;
+                    changed += 1;
+                }
                 continue;
             }
             // 近いコードトーンのうち、次の音へ近く、前の音から跳びすぎないもの
@@ -1947,6 +1953,20 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
         moved += changed;
         if changed == 0 {
             break;
+        }
+    }
+    // 直した結果、同じ高さが 4 つ続いたら 4 つ目を近くの別のコードトーンへ
+    for i in 3..line.len() {
+        let st = line[i].step;
+        if line[i - 3..i].iter().all(|x| x.step == st)
+            && let Some(c) = [1, -1, 2, -2]
+                .map(|d| st + d)
+                .into_iter()
+                .find(|&c| h.is_ct(line[i].start, c))
+        {
+            line[i].step = c;
+            line[i].acc = h.alt(line[i].start, c);
+            moved += 1;
         }
     }
     // 伸ばしている間に変わったコードとの半音の衝突
