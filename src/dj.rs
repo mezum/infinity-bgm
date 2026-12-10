@@ -11,8 +11,8 @@
 
 use crate::fx::{Delay, FilterFx, Fx, FxSpec, Limiter, Reverb};
 use crate::render::{Ctx, RenderMeta, SAMPLE_RATE, render};
-use crate::score::{Genre, Instrument, Score};
-use crate::synth::{DrumKind, FilterMode, Svf};
+use crate::score::{Genre, Score};
+use crate::synth::{FilterMode, Svf};
 use std::fmt;
 use std::sync::Arc;
 
@@ -545,8 +545,7 @@ struct Transition {
     au: Auto,
     target: Auto,
     n: u32,
-    flat: bool,
-    mute: [bool; 2],
+    nudge: f64,
     start_out: u64,
     enter_out: Option<u64>,
     entered: bool,
@@ -660,8 +659,7 @@ impl Transition {
             au: UNITY,
             target: UNITY,
             n: 0,
-            flat: dj.flat,
-            mute: dj.mute,
+            nudge: dj.nudge,
             start_out: dj.out,
             enter_out: None,
             entered: false,
@@ -796,19 +794,6 @@ impl Transition {
                 u.g[0] = 1.0 - s(0.75, 1.0);
             }
         }
-        if self.flat {
-            u = Auto {
-                g: [1.0, u.g[1]],
-                fw: [0.0; 2],
-                wet: 0.0,
-                ..UNITY
-            };
-        }
-        for d in 0..2 {
-            if self.mute[d] {
-                u.g[d] = 0.0;
-            }
-        }
         u
     }
 
@@ -873,7 +858,7 @@ impl Transition {
         if let Some(b) = self.b.clone()
             && self.x >= self.enter
         {
-            self.fb = b.frame_at_beat(self.b0 + self.m * (self.x - self.enter));
+            self.fb = b.frame_at_beat(self.b0 + self.m * (self.x - self.enter)) + self.nudge;
             if !self.entered {
                 // 入った瞬間に目標値を更新する。曲頭から入るなら (前は無音なので) フェードインせず頭のアタックを保つ
                 self.entered = true;
@@ -1001,10 +986,8 @@ pub struct Dj {
     out: u64,
     completed: u64,
     last: Option<TransitionRecord>,
-    /// 検証用: トランジション中のアイソレータ・フィルタ・エフェクトを止める (フェーダーは A=1, B=入ったら 1)
-    pub flat: bool,
-    /// 検証用: トランジション中のデッキ A / B を無音にする
-    pub mute: [bool; 2],
+    /// 検証用: トランジション中のデッキ B の読み出し位置をこのフレーム数ずらす (拍ずれの検出のテスト)
+    pub nudge: f64,
     /// 検証用: roll のループ長 (小節) を固定する (取れない位置なら自動)
     pub loop_bars: Option<usize>,
 }
@@ -1026,8 +1009,7 @@ impl Dj {
             out: 0,
             completed: 0,
             last: None,
-            flat: false,
-            mute: [false; 2],
+            nudge: 0.0,
             loop_bars: None,
         }
     }
@@ -1553,146 +1535,122 @@ pub fn pcm_stats(pcm: &[f32]) -> PcmStats {
     }
 }
 
-/// キック以外のトラックを外した譜面 (拍位置の検証用)
-pub fn kick_only(score: &Score) -> Score {
-    let mut s = score.clone();
-    s.tracks.retain(
-        |t| matches!(&t.inst, Instrument::Drum(d) if d.kind == DrumKind::Kick && !d.reverse),
-    );
-    s
-}
-
-/// キックのアタック位置 (フレーム)
-pub fn onsets(pcm: &[f32]) -> Vec<u64> {
-    let decay = (-1.0 / (0.03 * SR as f32)).exp();
-    let mut env = 0f32;
-    let envs: Vec<f32> = pcm
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|f| {
-            env = (f[0].abs().max(f[1].abs())).max(env * decay);
-            env
-        })
-        .collect();
-    let max = envs.iter().fold(0f32, |m, &e| m.max(e));
-    // しきい値は「この先 50 ms の山」に対する割合。全体の最大に対する固定のしきい値だと、
-    // フェード中の小さいキックでアタックではなく胴鳴りの途中を拾う。
-    // ponytail: 割合 0.5 は実測で決めた値 (big room のキックは余韻がアタックの 4 割あり、0.4 でも 0.6 でも余韻の波打ちを拾う)。キットを増やして外れたらスペクトル差分に替える
-    const AHEAD: usize = 2400;
-    const RATIO: f32 = 0.5;
-    let mut peak = vec![0f32; envs.len()];
-    let mut q = std::collections::VecDeque::new();
-    for i in (0..envs.len()).rev() {
-        while q.back().is_some_and(|&j| envs[j] <= envs[i]) {
-            q.pop_back();
-        }
-        q.push_back(i);
-        while q.front().is_some_and(|&j| j > i + AHEAD) {
-            q.pop_front();
-        }
-        peak[i] = envs[*q.front().unwrap()];
-    }
-    let mut out = vec![];
-    let mut last = 0u64;
-    for i in 1..envs.len() {
-        let i64_ = i as u64;
-        if peak[i] >= max * 0.05
-            && envs[i - 1] < peak[i - 1] * RATIO
-            && envs[i] >= peak[i] * RATIO
-            && (out.is_empty() || i64_ - last > 12_000)
-        {
-            out.push(i64_);
-            last = i64_;
-        }
-    }
-    out
-}
-
 /// 拍位置の検証結果
 #[derive(Debug, Clone, Copy)]
 pub struct Alignment {
     pub kind: TransitionKind,
-    /// 比べたキックの数 (重なる種類で、A のキックの 1/4 拍以内にあった B のキックの数)
+    /// 比べた B のキックの数
     pub checked: usize,
     /// 拍位置のずれの最大 (ms)
     pub max_offset_ms: f64,
 }
 
-/// キックだけにした 2 曲を、デッキを片方ずつ無音にして同じ計画で 2 回ミックスし、
-/// 出力上のキックのアタック位置を比べて拍が揃っているかを調べる。
-/// 重なる種類はトランジション中の B の各キックと最寄りの A のキック、
-/// それ以外は A の (加工前の) 最後のキックから B の最初のキックまでが A の拍の整数倍かを見る
-/// (`loop_bars` は roll のループ長の固定)
+/// トランジションで B のキックが A の拍のグリッドに乗っているかを、譜面のキック位置とデッキの読み出し位置から
+/// 直接調べる (音は描画しない。音からのアタック検出は、フェード中の小さいキックや余韻の長いキックで外れるのでやめた)。
+///
+/// B のキックが鳴る出力フレーム (デッキ B の読み出し位置がキックのフレームを過ぎた瞬間) での A の拍位置と、
+/// そのキックの B の拍位置 (A の拍に換算) の差を 1 拍で割った余りをずれとする。付点 8 分や 3-3-2 の裏のキックも
+/// 自分の拍位置ごと比べるので、グリッドが揃っていればずれは 0。16 分のグリッドに乗らないキック (3 連など) は数えない。
+/// A の拍位置は、重なる種類はデッキ A の読み出し位置、それ以外は開始直前の位置から A のテンポで延ばしたもの
+/// (スクラッチ・ロールで A が飛んでも元の拍で比べる)。重なる種類はトランジション中の全ての B のキックで比べる。
+/// それ以外は B が入った瞬間の B の拍位置で比べ (入った後の B は本来のテンポで鳴るので、A の拍と比べられるのはこの瞬間だけ)、ms は B のテンポで換算する (`loop_bars` は roll のループ長の固定)
 pub fn verify_alignment(
     a: &Score,
     b: &Score,
     kind: TransitionKind,
     loop_bars: Option<usize>,
 ) -> Result<Alignment, String> {
-    let (sa, sb) = (
-        Arc::new(Song::render(&kick_only(a))?),
-        Arc::new(Song::render(&kick_only(b))?),
-    );
-    let run = |mute: [bool; 2]| {
-        let mut dj = Dj::new(1);
-        dj.flat = true;
-        dj.mute = mute;
-        dj.loop_bars = loop_bars;
-        dj.set_transition(Some(kind));
-        dj.push(sa.clone());
-        dj.seek(sa.meta.bars[sa.mix_out_bar().saturating_sub(10)] as f64);
-        dj.push(sb.clone());
-        let mut pcm = vec![];
-        let mut buf = vec![0f32; 2048];
-        let mut tail = 0;
-        while tail < 4 * SAMPLE_RATE as usize {
-            dj.process(&mut buf);
-            pcm.extend_from_slice(&buf);
-            if dj.completed() > 0 {
-                tail += buf.len() / 2;
-            }
-        }
-        (pcm, dj.last_transition().unwrap())
+    let song = |s: &Score| -> Result<Arc<Song>, String> {
+        let meta = crate::render::Renderer::new(s)?.meta().clone();
+        Ok(Arc::new(Song::new(s.title.clone(), s.genre, meta, vec![])))
     };
-    let (pa, rec) = run([false, true]);
-    let (pb, _) = run([true, false]);
-    if rec.kind != kind {
-        return Err(format!("{kind} を指定したが {} になった", rec.kind));
-    }
-    let (oa, ob) = (onsets(&pa), onsets(&pb));
-    let ms = |d: f64| d / SR * 1000.0;
-    let mut worst = 0f64;
-    let mut checked = 0;
-    if kind.overlaps() {
-        for &t in ob.iter().filter(|&&t| t >= rec.enter && t < rec.end) {
-            let near = oa
-                .iter()
-                .map(|&u| (u as f64 - t as f64).abs())
-                .fold(f64::INFINITY, f64::min);
-            // A のキックが無い小節 (曲末など) は数えない。拍が大きくずれていれば checked が減る
-            if near < 0.25 * 60.0 * SR / rec.bpm.0 {
-                worst = worst.max(ms(near));
-                checked += 1;
+    measure_alignment(
+        song(a)?,
+        song(b)?,
+        &crate::compose::kick_beats(b),
+        kind,
+        loop_bars,
+        0.0,
+    )
+}
+
+/// [`verify_alignment`] の本体。`kicks` は B のキックの拍位置、`nudge` はデッキ B の読み出しをわざとずらすフレーム数
+fn measure_alignment(
+    sa: Arc<Song>,
+    sb: Arc<Song>,
+    kicks: &[f64],
+    kind: TransitionKind,
+    loop_bars: Option<usize>,
+    nudge: f64,
+) -> Result<Alignment, String> {
+    let mut dj = Dj::new(1);
+    dj.nudge = nudge;
+    dj.loop_bars = loop_bars;
+    dj.set_transition(Some(kind));
+    dj.push(sa.clone());
+    dj.seek(sa.meta.bars[sa.mix_out_bar().saturating_sub(10)] as f64);
+    dj.push(sb.clone());
+    // (フレーム, 拍)。16 分のグリッドに乗るものだけ
+    let kicks: Vec<(f64, f64)> = kicks
+        .iter()
+        .filter(|&&k| (k * 4.0 - (k * 4.0).round()).abs() < 1e-6)
+        .map(|&k| (sb.frame_at_beat(k), k))
+        .collect();
+    let mut buf = [0f32; 2];
+    // トランジション開始直前の (出力フレーム, A の拍位置, A のテンポ)
+    let mut anchor = (0u64, 0.0, 120.0);
+    // 前の出力フレームの (A の拍位置, デッキ B の読み出し位置)
+    let mut prev: Option<(f64, f64)> = None;
+    let (mut worst, mut checked) = (0f64, 0usize);
+    let limit = dj.out + 600 * SAMPLE_RATE as u64;
+    while dj.out < limit {
+        dj.process(&mut buf);
+        let o = dj.out - 1;
+        let t = match (&dj.tr, dj.completed()) {
+            (Some(t), _) => t,
+            (None, 0) => {
+                let f = dj.pos - 1.0;
+                anchor = (o, sa.beat_at_frame(f), sa.meta.bpm_at(f.max(0.0) as u64));
+                continue;
             }
+            _ => break,
+        };
+        if !t.entered {
+            continue;
         }
-    } else {
-        let ta = oa
-            .iter()
-            .rev()
-            .find(|&&t| t <= rec.start)
-            .ok_or("A のキックが見つからない")?;
-        let tb = ob
-            .iter()
-            .find(|&&t| t >= rec.enter)
-            .ok_or("B のキックが見つからない")?;
-        let spb = 60.0 * SR / rec.bpm.0;
-        let beats = (tb - ta) as f64 / spb;
-        worst = ms((beats - beats.round()).abs() * spb);
-        checked = 1;
+        let fb = t.fb;
+        if !kind.overlaps() {
+            // B が入った瞬間の B の拍位置と、開始直前から A のテンポで延ばした A の拍位置を比べる
+            let xa = anchor.1 + (o - anchor.0) as f64 * anchor.2 / (60.0 * SR);
+            let d = xa - sb.beat_at_frame(fb) / t.m;
+            // ms は B のテンポで (入った後の B は本来の速さで鳴る)
+            worst = (d - d.round()).abs() * 60.0 / t.tempo() * 1000.0;
+            checked = 1;
+            break;
+        }
+        // この出力フレームで鳴った B のキック。A の拍位置 (デッキ A の読み出し位置) をキックの瞬間に補間する。
+        // 入った瞬間のフレームのキックも含める (前のフレームは 1 フレーム前とみなす)
+        let xa = sa.beat_at_frame(t.fa);
+        let (xp, fp) = prev.unwrap_or((xa - t.tempo() / (60.0 * SR), fb - 1.0));
+        prev = Some((xa, fb));
+        let mut i = kicks.partition_point(|k| k.0 <= fp);
+        while i < kicks.len() && kicks[i].0 <= fb {
+            let (kf, kb) = kicks[i];
+            let xk = xa - (fb - kf) / (fb - fp) * (xa - xp);
+            let d = xk - kb / t.m;
+            // 1 拍のフレーム数は A の拍位置の進み方から (重なる種類はテンポが動く)
+            worst = worst.max((d - d.round()).abs() / (xa - xp) / SR * 1000.0);
+            checked += 1;
+            i += 1;
+        }
+    }
+    if dj.last_transition().is_some_and(|r| r.kind != kind)
+        || dj.tr.as_ref().is_some_and(|t| t.kind != kind)
+    {
+        return Err(format!("{kind} を指定したが別の種類になった"));
     }
     if checked == 0 {
-        return Err("比べるキックが無い".into());
+        return Err("比べる B のキックが無い".into());
     }
     Ok(Alignment {
         kind,
@@ -1858,6 +1816,27 @@ mod tests {
             assert!(r.max_offset_ms < 1.5, "{r:?}");
             if kind.overlaps() {
                 assert!(r.checked >= 16, "{r:?}");
+            }
+        }
+    }
+
+    /// デッキ B の読み出しをわざと 10 ms ずらすと、どの種類でもずれとして出る
+    #[test]
+    fn detects_shifted_entry() {
+        let (a, b) = (
+            Score::from_yaml(NEON).unwrap(),
+            Score::from_yaml(SUNSET).unwrap(),
+        );
+        let song = |s: &Score| {
+            let meta = crate::render::Renderer::new(s).unwrap().meta().clone();
+            Arc::new(Song::new(String::new(), s.genre, meta, vec![]))
+        };
+        let kicks = crate::compose::kick_beats(&b);
+        for (kind, lb) in variants() {
+            for ms in [-10.0, 10.0] {
+                let r = measure_alignment(song(&a), song(&b), &kicks, kind, lb, ms / 1000.0 * SR)
+                    .unwrap();
+                assert!((r.max_offset_ms - 10.0).abs() < 0.5, "{ms} ms: {r:?}");
             }
         }
     }

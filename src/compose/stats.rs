@@ -254,6 +254,22 @@ pub(crate) fn expand(s: &Score, track: &str) -> Vec<Ev> {
     out
 }
 
+/// キック (逆再生を除く) の拍位置 (曲頭から、昇順・重複なし)。DJ の拍ずれの検証用
+pub fn kick_beats(s: &Score) -> Vec<f64> {
+    use crate::{score::Instrument, synth::DrumKind};
+    let mut v: Vec<f64> = s
+        .tracks
+        .iter()
+        .filter(
+            |t| matches!(&t.inst, Instrument::Drum(d) if d.kind == DrumKind::Kick && !d.reverse),
+        )
+        .flat_map(|t| expand(s, &t.name).into_iter().map(|e| e.beat))
+        .collect();
+    v.sort_by(f64::total_cmp);
+    v.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
+    v
+}
+
 /// 発音数 (和音は 1 つと数える)
 fn onsets(s: &Score, track: &crate::score::Track, cx: &Ctx, counts: &mut [usize]) {
     for p in &track.clips {

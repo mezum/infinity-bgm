@@ -19,7 +19,7 @@ mod transition;
 
 pub use stats::{
     ChordColors, Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, bar_masks,
-    chord_colors, clashes, climax, color_places, foreshadow_lead, nct, rubs,
+    chord_colors, clashes, climax, color_places, foreshadow_lead, kick_beats, nct, rubs,
 };
 
 use crate::fx::{FilterFx, FxSpec};

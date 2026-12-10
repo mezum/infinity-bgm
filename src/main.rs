@@ -392,7 +392,7 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
         );
         let al = dj::verify_alignment(&sa, &sb, rec.kind, loop_bars)?;
         println!(
-            "{:<12} {:>6.1}〜{:>6.1} 秒 (B 入り {:>6.1}, {:.1}→{:.1} bpm)  peak {:.3}  NaN {}  最長無音 {:.2} 秒  クリック {:.1}  拍ずれ最大 {:.2} ms ({} 拍)  -> {path}",
+            "{:<12} {:>6.1}〜{:>6.1} 秒 (B 入り {:>6.1}, {:.1}→{:.1} bpm)  peak {:.3}  NaN {}  最長無音 {:.2} 秒  クリック {:.1}  拍ずれ最大 {:.2} ms (比べた数 {})  -> {path}",
             rec.label(),
             (rec.start - from) as f64 / sr,
             (rec.end - from) as f64 / sr,
