@@ -113,6 +113,18 @@ fn vibrato(s: &mut SynthParams, rate: f32, delay: f32, depth: f32) {
     });
 }
 
+/// ユーロビートのリフ・主旋律のアタック (docs/sound_design.md「主役の聞き取りやすさ」): 頭だけ大きくすぐ落とす
+/// (D 80 ms = 時定数 20 ms で S 0.45 へ) + フィルタエンベロープで頭を明るく (+1.8 oct、60 ms)。
+/// 持続が下がる分は音量 `PUNCH_GAIN` で戻す (頭は上がり、16 分のリフの RMS は従来の ±1 dB)
+fn punch(s: &mut SynthParams) {
+    (s.attack, s.decay, s.sustain) = (0.001, 0.08, 0.45);
+    s.filter.env = s.filter.env.max(1.8);
+    s.filter.decay = 0.06;
+}
+
+/// `punch` の持続の低下 (S 0.75 前後 → 0.45) を戻す音量の倍率 (+2.9 dB)
+const PUNCH_GAIN: f32 = 1.4;
+
 fn route(s: &mut SynthParams, src: ModSrc, dst: ModDst, depth: f32) {
     s.mods.push(ModRoute { src, dst, depth });
 }
@@ -1546,8 +1558,9 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         Lead::Euro => (
             synth(Some(Preset::EuroLead), |s| {
                 adsr(s, 0.004, 0.3, 0.8, 0.2);
+                punch(s);
             }),
-            0.19,
+            0.19 * PUNCH_GAIN,
             vec![
                 presence(220.0),
                 sd.motion.fx(0.4),
@@ -1561,8 +1574,9 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
             synth(Some(Preset::EuroHyperSaw), |s| {
                 adsr(s, 0.001, 0.15, 0.6, 0.05);
                 route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
+                punch(s);
             }),
-            0.15,
+            0.15 * PUNCH_GAIN,
             vec![
                 fx!(Drive {
                     amount: 2.5,
@@ -1579,8 +1593,9 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         Lead::Thick => (
             synth(Some(Preset::EuroThickLead), |s| {
                 route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
+                punch(s);
             }),
-            0.17,
+            0.17 * PUNCH_GAIN,
             vec![
                 fx!(Drive {
                     amount: 2.0,
@@ -1600,8 +1615,15 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 (s.unison, s.detune) = (9, 0.25);
                 (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.3, 12.0);
                 s.filter.cutoff = 5000.0;
+                if g == Genre::Eurobeat {
+                    punch(s);
+                }
             }),
-            0.18,
+            if g == Genre::Eurobeat {
+                0.18 * PUNCH_GAIN
+            } else {
+                0.18
+            },
             vec![
                 fx!(Drive {
                     amount: 1.5,
@@ -1693,7 +1715,8 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 adsr(s, 0.005, 0.2, 0.8, 0.1);
                 s.voices = 6;
             }),
-            0.14,
+            // 鍵盤のリードの中で最も小さかった (balance_report: ピアノのコードと同じ大きさのドロップがあった)
+            0.18,
             vec![
                 fx!(Eq {
                     hp: 150.0,
@@ -2330,6 +2353,113 @@ fn copy_notes(
         }
         pl.octave += shift;
         b.place(to, pl);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 主役の聞き取りやすさ (docs/sound_design.md「主役の聞き取りやすさ」)
+// ---------------------------------------------------------------------------
+
+/// 主旋律 (lead・鍵盤の主題・vox のロングトーン) が鳴るセクションだけ伴奏の音量を下げる (dB)。
+/// 主役のいないセクション (イントロ・アウトロのパッドなど) は元の音量のまま
+fn accomp_cut(g: Genre, track: &str) -> f32 {
+    if g == Genre::Chiptune {
+        return 0.0; // 主旋律が伴奏より 10 dB 以上大きい (balance_report)
+    }
+    match track {
+        "pad" => -7.0,
+        "pad2" => -4.0,
+        "arp" | "pizz" => -3.0,
+        // ハウスのコードはピアノ / スタブで、鍵盤のリードと同じ帯域でぶつかるので深めに
+        "chords" if g == Genre::House => -4.0,
+        "chords" | "ep" | "str" | "pno" | "gtr" | "gtr2" => -2.0,
+        _ => 0.0,
+    }
+}
+
+/// 編曲・楽器の割り当ての後に呼ぶ。セクションの半分以上の小節で主旋律のトラックにノートがあれば、伴奏を
+/// `accomp_cut` だけ下げた音量をセクションの頭で保持し (`hold`)、主旋律の無いセクションの頭で元に戻す
+pub(super) fn balance(b: &mut Builder, p: &Plan) {
+    let bars_of = |b: &Builder, track: &str| -> BTreeSet<u32> {
+        let mut bars = BTreeSet::new();
+        for t in b.tracks.iter().filter(|t| t.name == track) {
+            for pl in t.clips.iter().filter(|c| c.param.is_none()) {
+                let n = (pl.loops as f64 * b.clips[&pl.clip].body_len() / 4.0).ceil() as u32;
+                bars.extend(pl.at.bar..pl.at.bar + n.max(1));
+            }
+        }
+        bars
+    };
+    let melody: Vec<BTreeSet<u32>> = ["lead", "keys", "vox"]
+        .iter()
+        .map(|t| bars_of(b, t))
+        .collect();
+    // 0: 主旋律なし、1: lead / keys、2: vox だけ (ビルドのロングトーン。小さめの音色なのでパッドをさらに下げる)
+    let sung: Vec<u8> = p
+        .secs
+        .iter()
+        .map(|s| {
+            let on = |m: &BTreeSet<u32>| m.range(s.at..s.end()).count() * 2 >= s.bars as usize;
+            match (on(&melody[0]) || on(&melody[1]), on(&melody[2])) {
+                (true, _) => 1,
+                (false, true) => 2,
+                _ => 0,
+            }
+        })
+        .collect();
+    let tracks: Vec<(String, f32)> = b
+        .tracks
+        .iter()
+        .filter(|t| accomp_cut(p.genre, &t.name) != 0.0)
+        .map(|t| (t.name.clone(), t.volume))
+        .collect();
+    for (name, base) in tracks {
+        // ノートの無いトラックは finish で消えるので、オートメーションだけを残さない
+        if bars_of(b, &name).is_empty() {
+            continue;
+        }
+        // 主旋律の明瞭度の帯域 (1〜5 kHz) を伴奏から少し空ける (常時。2.5 kHz を中心に -3 dB、Q 0.7)。
+        // 最後に幅 (Side だけを上げる) を足し、下げている間も Side は元の大きさに保つ (中央だけを主役に空ける)
+        let widths = {
+            let t = b.tracks.iter_mut().find(|t| t.name == name).unwrap();
+            t.fx.push(fx!(Eq {
+                mid: -3.0,
+                mid_freq: 2500.0,
+                mid_q: 0.7
+            }));
+            t.fx.push(fx!(Width { amount: 1.0 }));
+            t.fx.iter()
+                .filter(|f| matches!(f, FxSpec::Width(_)))
+                .count()
+        };
+        let width_param = format!("fx.width{widths}.amount");
+        let round = |x: f32| (x * 1e3).round() / 1e3;
+        let cut = accomp_cut(p.genre, &name);
+        let (mut vol, mut wide) = (base, 1.0);
+        for (s, &on) in p.secs.iter().zip(&sung) {
+            let db = match on {
+                0 => 0.0,
+                2 if name == "pad" => cut - 4.0,
+                _ => cut,
+            };
+            // Side は下げない (幅を 1 倍未満にはしない)
+            let (v, w) = (
+                if db == 0.0 {
+                    base
+                } else {
+                    round(base * 10f32.powf(db / 20.0)).max(0.001)
+                },
+                round(10f32.powf(-db / 20.0).max(1.0)),
+            );
+            if v != vol {
+                b.hold(&name, "volume", s.at, v);
+                vol = v;
+            }
+            if w != wide {
+                b.hold(&name, &width_param, s.at, w);
+                wide = w;
+            }
+        }
     }
 }
 

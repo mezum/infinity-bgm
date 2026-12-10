@@ -143,6 +143,9 @@ fn four_bar_grid() {
                         // ギャップのフィル (form.rs)
                         || p.clip.starts_with("gap_fill")
                         || p.clip == "four_stop"
+                        // 転調の直前の小節のベース (ビルドの後半・落ちサビ、transition.rs)・ユーロビートのキメ
+                        || p.clip == "mod_bass"
+                        || p.clip.ends_with("kime")
                         // 最後の 2 小節の打撃・キメ (アウトロの終わり方)
                         || (p.at.bar + 1 >= s.bars
                             && (p.clip.ends_with("hit") || p.clip.ends_with("kime")));
@@ -578,7 +581,7 @@ fn setup_percussion_and_bass() {
 
 /// 譜面の [from, to] 小節を 1 小節目からの譜面にする (テストの描画を速くするため)。`from` はセクションの頭
 /// (配置はセクションをまたいで合流しないので、`from` 以降に始まる配置だけ残せばよい。`from` の弱起は除く)
-fn excerpt(s: &Score, from: u32, to: u32) -> Score {
+pub(super) fn excerpt(s: &Score, from: u32, to: u32) -> Score {
     let mut s = s.clone();
     let off = from - 1;
     let keep = |p: &mut Placement, clips: &std::collections::BTreeMap<String, Clip>| {

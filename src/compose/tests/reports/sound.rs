@@ -1142,3 +1142,229 @@ fn stereo_report() {
         }
     }
 }
+
+/// ユーロビートのリードのアタック (docs/sound_design.md「ユーロビートのリード」): 曲の lead (音源・チェーン・音量) で
+/// 16 分のリフを描画し、頭 25 ms と 25〜80 ms の差・立ち上がり・RMS を音源ごとに平均する。サイドチェイン (4 つ打ちの
+/// キック) あり / なし。`cargo test --release -- --ignored euro_attack_report --nocapture`
+#[test]
+#[ignore]
+fn euro_attack_report() {
+    let mut by: BTreeMap<String, Vec<(Attack, Attack)>> = BTreeMap::new();
+    for seed in 1..=40 {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let key = synth_name(&s, "lead").unwrap_or_default();
+        let (Some(a), Some(b)) = (lead_riff(&s, false), lead_riff(&s, true)) else {
+            continue;
+        };
+        by.entry(key)
+            .or_default()
+            .push((attack_of(&a), attack_of(&b)));
+    }
+    println!(
+        "| 音源 | 曲 | 頭 − 胴 (dB) | 立ち上がり (ms) | RMS (dBFS) | キックあり: 頭 − 胴 / RMS |"
+    );
+    println!("|---|---|---|---|---|---|");
+    for (k, v) in &by {
+        let avg =
+            |f: &dyn Fn(&(Attack, Attack)) -> f64| v.iter().map(f).sum::<f64>() / v.len() as f64;
+        println!(
+            "| {k} | {} | {:.2} | {:.1} | {:.1} | {:.2} / {:.1} |",
+            v.len(),
+            avg(&|x| x.0.head_db),
+            avg(&|x| x.0.rise_ms),
+            avg(&|x| x.0.rms),
+            avg(&|x| x.1.head_db),
+            avg(&|x| x.1.rms),
+        );
+    }
+}
+
+/// 主役 (lead の主旋律、無ければ鍵盤・vox・アルペジオ・コードの順) と伴奏のバランス (docs/sound_design.md「主役の聞き取りやすさ」)。
+/// ジャンル × セクションの種類ごとに、主役 − 伴奏 (K 特性)、主役 − ドラム + ベース、帯域ごとの主役 − それ以外、
+/// 1k–5k で主役が負ける 50 ms の割合、主役の Side / Mid、キックの瞬間のマスターのゲインの落ち、主役に近いトラックの差。
+/// リードのサイドチェインの落ちとディレイ・リバーブの量 (wet) はリードだけを描画し直して比べる。
+/// `BAL_SEEDS` (既定 10)・`BAL_GENRE` (例 house)・`BAL_TRACKS=1` (ドラムも含めトラックごとの差を全部出す)。
+/// `cargo test --release -- --ignored balance_report --nocapture`
+#[test]
+#[ignore]
+fn balance_report() {
+    use crate::fx::FxSpec;
+    let n: u64 = std::env::var("BAL_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10);
+    let only = std::env::var("BAL_GENRE").ok();
+    let all = std::env::var("BAL_TRACKS").is_ok();
+    let genres: Vec<Genre> = GENRES
+        .into_iter()
+        .filter(|g| {
+            only.as_ref()
+                .is_none_or(|o| format!("{g:?}").eq_ignore_ascii_case(o))
+        })
+        .collect();
+    let jobs: Vec<(Genre, u64)> = genres
+        .iter()
+        .flat_map(|&g| (1..=n).map(move |s| (g, s)))
+        .collect();
+    // リードだけの描画 (サイドチェインの検出元は音量 0 で残す)。サイドチェインを外し、dry ならディレイ・リバーブも外す
+    let lead_only = |s: &Score, dry: bool| {
+        let mut x = s.clone();
+        x.tracks
+            .retain(|t| matches!(t.name.as_str(), "lead" | "kick" | "kick_sc"));
+        for t in &mut x.tracks {
+            if t.name == "lead" {
+                t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+                if dry {
+                    for f in &mut t.fx {
+                        match f {
+                            FxSpec::Delay(d) => d.mix = 0.0,
+                            FxSpec::Reverb(r) => r.mix = 0.0,
+                            _ => {}
+                        }
+                    }
+                    t.clips.retain(|c| {
+                        !c.param.as_deref().is_some_and(|p| {
+                            p.starts_with("fx.delay") || p.starts_with("fx.reverb")
+                        })
+                    });
+                }
+            } else {
+                t.volume = 0.0;
+                t.clips.retain(|c| c.param.as_deref() != Some("volume"));
+            }
+        }
+        x
+    };
+    type Row = (Genre, u64, Vec<SecBal>, f64, f32, f64, f64);
+    let one = |g: Genre, seed: u64| -> Row {
+        let s = generate(g, seed, &Options::default());
+        let st = stems(&s, None);
+        let bal = balance(&s, &st);
+        // リードが主役のセクションのリードのエネルギー: そのまま / サイドチェイン無し / さらに dry
+        let frames: Vec<usize> = st
+            .meta
+            .sections
+            .iter()
+            .filter(|m| bal.iter().any(|b| b.bar == m.bar && b.main == "lead"))
+            .flat_map(|m| (m.start as usize / BAL_FRAME)..(m.end as usize / BAL_FRAME))
+            .collect();
+        let energy = |x: &Stems| {
+            let i = x.names.iter().position(|n| n == "lead").unwrap();
+            frames
+                .iter()
+                .filter(|&&f| f < x.e[i].len())
+                .map(|&f| x.e[i][f][5] as f64)
+                .sum::<f64>()
+        };
+        let (sc_db, wet_db) = if frames.is_empty() {
+            (f64::NAN, f64::NAN)
+        } else {
+            let a = energy(&st);
+            let b = energy(&stems(&lead_only(&s, false), None));
+            let c = energy(&stems(&lead_only(&s, true), None));
+            (db_ratio(a, b), db_ratio(b, c))
+        };
+        (g, seed, bal, st.rms_db, st.peak, sc_db, wet_db)
+    };
+    let rows: Vec<Row> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .chunks(jobs.len().div_ceil(8).max(1))
+            .map(|c| sc.spawn(move || c.iter().map(|&(g, s)| one(g, s)).collect::<Vec<_>>()))
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    let avg = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+    let min = |v: &[f64]| v.iter().cloned().fold(f64::INFINITY, f64::min);
+    println!(
+        "\n| ジャンル | セクション | 数 | 主役 | 主役−伴奏 平均 (最小) | 主役−ドラム+ベース | 主役−それ以外 <200 / 200–500 / 500–1k / **1k–5k** (最小) / >5k | 1k–5k で負ける割合 | 主役 S/M | マスターの落ち (キック) |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    let mut by: BTreeMap<(String, String), Vec<&SecBal>> = BTreeMap::new();
+    for r in &rows {
+        for b in &r.2 {
+            by.entry((format!("{:?}", r.0), b.label.clone()))
+                .or_default()
+                .push(b);
+        }
+    }
+    let mut rel_rows = vec![];
+    for ((g, label), v) in &by {
+        let col = |f: &dyn Fn(&SecBal) -> f64| v.iter().map(|b| f(b)).collect::<Vec<f64>>();
+        let mut mains: BTreeMap<&str, usize> = BTreeMap::new();
+        for b in v {
+            *mains.entry(&b.main).or_default() += 1;
+        }
+        let mains: Vec<String> = mains.iter().map(|(k, c)| format!("{k} {c}")).collect();
+        let d = col(&|b| b.d_acc);
+        let bands: Vec<String> = (0..5)
+            .map(|k| {
+                let c = col(&|b| b.bands[k]);
+                if k == 3 {
+                    format!("**{:.1}** ({:.1})", avg(&c), min(&c))
+                } else {
+                    format!("{:.1}", avg(&c))
+                }
+            })
+            .collect();
+        println!(
+            "| {g} | {label} | {} | {} | {:.1} ({:.1}) | {:.1} | {} | {:.2} | {:.1} | {:.1} |",
+            v.len(),
+            mains.join(", "),
+            avg(&d),
+            min(&d),
+            avg(&col(&|b| b.d_db)),
+            bands.join(" / "),
+            avg(&col(&|b| b.masked)),
+            avg(&col(&|b| b.side)),
+            avg(&col(&|b| b.master_gr)),
+        );
+        // 主役との差 (トラックごとの平均。鳴っているセクションだけ)
+        let mut rel: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+        for b in v {
+            for (t, x) in &b.rel {
+                rel.entry(t).or_default().push(*x);
+            }
+        }
+        let mut rel: Vec<(&str, f64, usize)> = rel
+            .into_iter()
+            .filter(|(t, _)| all || ACCOMP.contains(t) || LAYERS.contains(t))
+            .map(|(t, x)| (t, avg(&x), x.len()))
+            .collect();
+        rel.sort_by(|a, b| b.1.total_cmp(&a.1));
+        rel_rows.push(format!(
+            "| {g} | {label} | {} |",
+            rel.iter()
+                .take(if all { 99 } else { 6 })
+                .map(|(t, x, c)| format!("{t} {x:+.1} ({c})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    println!(
+        "\n| ジャンル | セクション | 主役との差 (dB、K 特性。大きい順、括弧は鳴っているセクション数) |"
+    );
+    println!("|---|---|---|");
+    for r in rel_rows {
+        println!("{r}");
+    }
+    println!(
+        "\n| ジャンル | 曲 | RMS (dBFS) 平均 (範囲) | peak 最大 | リードのサイドチェインの落ち (dB) | リードの wet (dB、ディレイ・リバーブ込み − dry) |"
+    );
+    println!("|---|---|---|---|---|---|");
+    for g in &genres {
+        let v: Vec<&Row> = rows.iter().filter(|r| r.0 == *g).collect();
+        let rms: Vec<f64> = v.iter().map(|r| r.3).collect();
+        let sc: Vec<f64> = v.iter().map(|r| r.5).filter(|x| x.is_finite()).collect();
+        let wet: Vec<f64> = v.iter().map(|r| r.6).filter(|x| x.is_finite()).collect();
+        println!(
+            "| {g:?} | {} | {:.1} ({:.1}〜{:.1}) | {:.1} | {:.1} | {:.1} |",
+            v.len(),
+            avg(&rms),
+            min(&rms),
+            rms.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+            20.0 * v.iter().map(|r| r.4).fold(0f32, f32::max).log10(),
+            avg(&sc),
+            avg(&wet),
+        );
+    }
+}

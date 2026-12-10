@@ -264,6 +264,41 @@ fn modulation_at_section_head_with_herald() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 転調の直前の小節ではベースを止めない (docs/harmony.md 7.6): ドロップ前のギャップ (入力ゲインを絞る) が無く、
+/// ベース (bass / sub / チップは tri) の音が小節の最後の 16 分まで鳴っている (ビルドの後半・落ちサビ・ユーロビートの
+/// キメでも、準備の和音の根音が新しいキーの頭へ繋がる)
+#[test]
+fn modulation_keeps_bass_to_the_end() {
+    let mut bad = vec![];
+    let mut n = 0;
+    for g in GENRES {
+        for seed in 1..=30 {
+            let p = plan_for(g, seed, &Options::default());
+            let Some((m, _)) = p.modulation else { continue };
+            n += 1;
+            let s = generate(g, seed, &Options::default());
+            let gated = s.tracks.iter().any(|t| {
+                t.clips
+                    .iter()
+                    .any(|c| c.param.as_deref() == Some("input") && c.at.bar == m - 1)
+            });
+            let end = (m - 1) as f64 * 4.0;
+            let sounding = ["bass", "sub", "tri"].iter().any(|t| {
+                stats::expand(&s, t)
+                    .iter()
+                    .any(|e| e.beat < end && e.beat + e.dur >= end - 0.25)
+            });
+            if gated || !sounding {
+                bad.push(format!(
+                    "{g:?} {seed}: bar {m} ギャップ {gated} ベース {sounding}"
+                ));
+            }
+        }
+    }
+    assert!(n > 60, "転調する曲 {n}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 // ---------------------------------------------------------------------------
 // ビルド (サビ / ドロップ直前の盛り上げ区間) のコード進行 (docs/harmony.md 9 章)
 // ---------------------------------------------------------------------------

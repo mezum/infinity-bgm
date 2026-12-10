@@ -337,6 +337,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     layer_copies(&mut b, &plan);
     sound::instruments(&mut b, &plan);
     sound::stereo(&mut b, &plan);
+    sound::balance(&mut b, &plan);
     sound::groove(&mut b, &plan);
     form::gaps(&mut b, &plan);
     let mut score = b.finish(&plan);
@@ -1167,6 +1168,14 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         s.at
     });
     let modulation = mod_bar.map(|m| (m, semis));
+    // 転調の直前にはギャップを作らない (準備の和音のベースが途中で止まり、転調が唐突に聞こえる。docs/structure.md 3.7)。
+    // 乱数は form で引き終えているので、転調しない曲は変わらない
+    if let Some(i) = target
+        && i > 0
+        && matches!(secs[i - 1].var, form::Var::Gap(_))
+    {
+        secs[i - 1].var = form::Var::Plain;
+    }
 
     // セクションごとのコード
     let mut chords = vec![];
@@ -2498,6 +2507,8 @@ fn no_pickup(b: &mut Builder, name: &str) -> String {
 const PATTERNS: &[(&str, &str)] = &[
     ("four", "x x x x"),
     ("four_stop", "x x x ."),
+    // 転調の直前の小節にベースが無いとき (ビルドの後半・落ちサビ): 準備の和音の根音を 4 分で最後の拍まで
+    ("mod_bass", "1:4 1 1 1"),
     ("downbeat", "x . . ."),
     ("hit", "x:1"),
     ("backbeat", ". x . x"),
@@ -3239,7 +3250,7 @@ impl Builder {
         self.defaults.insert(name.into(), def);
     }
 
-    /// `bar` から `bars` 小節を clip のループで埋める。キメの小節は飛ばす (スネア・クラッシュ以外)
+    /// `bar` から `bars` 小節を clip のループで埋める。キメの小節は飛ばす (スネア・クラッシュ・キメの clip 以外)
     fn put(&mut self, track: &str, clip: &str, bar: u32, bars: u32) {
         if bars == 0 {
             return;
@@ -3248,6 +3259,7 @@ impl Builder {
             && k >= bar
             && k < bar + bars
             && !matches!(track, "snare" | "crash" | "riser")
+            && !clip.ends_with("kime")
         {
             self.put(track, clip, bar, k - bar);
             self.put(track, clip, k + 1, bar + bars - k - 1);
@@ -3488,10 +3500,10 @@ impl Builder {
 /// マスター音量 (ジャンル間で RMS を揃える。検証用テストの数値を見て決めた)
 fn master_volume(g: Genre) -> f32 {
     match g {
-        Genre::House => 1.1,
-        Genre::Trance => 1.12,
-        Genre::Edm => 1.1,
-        Genre::Eurobeat => 1.05,
+        Genre::House => 1.15,
+        Genre::Trance => 1.15,
+        Genre::Edm => 1.15,
+        Genre::Eurobeat => 1.09,
         Genre::Chiptune => 0.9,
     }
 }
