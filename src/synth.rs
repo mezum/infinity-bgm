@@ -976,7 +976,7 @@ pub enum DrumKit {
     House,
     /// 長くサブの効いたキック、長めのテールのクラップとスネア
     Trance,
-    /// big room: 硬く歪んで音程の残るキック、厚いクラップ (5 連)、低いトライバルタム
+    /// big room: 硬く歪んで音程の残るキック、厚いクラップ (前打ち 3 + 主バースト、長い余韻)、低いトライバルタム
     Bigroom,
     /// ユーロビート: 速く硬いアタックの短いキック、金属的なハット、シンセドラムのクラップ
     Euro,
@@ -1014,6 +1014,31 @@ impl Default for DrumParams {
             attack: 0.0,
             kit: DrumKit::Basic,
             reverse: false,
+        }
+    }
+}
+
+/// クラップの形: (バンドパス Hz, レゾナンス, 前打ちの区間 (秒), 間隔, 余韻の時定数, 余韻の音量, 音量)
+fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
+    use DrumKit as K;
+    match kit {
+        K::Basic => (1100.0, 0.35, 0.03, 0.01, 0.1, 0.7, 1.0),
+        K::House => (1250.0, 0.4, 0.032, 0.008, 0.12, 0.6, 1.0),
+        K::Trance => (1000.0, 0.3, 0.033, 0.011, 0.16, 0.7, 0.95),
+        K::Bigroom => (900.0, 0.2, 0.036, 0.012, 0.2, 0.8, 0.85),
+        K::Euro => (1500.0, 0.45, 0.012, 0.006, 0.07, 0.6, 1.15),
+        K::Chip => (2000.0, 0.1, 0.01, 0.01, 0.05, 0.9, 0.7),
+    }
+}
+
+impl DrumParams {
+    /// ノートの拍より前に鳴らし始める長さ (秒)。クラップは前打ちのバーストを拍の前に置き、主バースト
+    /// (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンをこの分だけ早める。譜面上は拍の上のまま)
+    pub fn preroll(&self) -> f32 {
+        if self.kind == DrumKind::Clap && !self.reverse {
+            clap_shape(self.kit).2
+        } else {
+            0.0
         }
     }
 }
@@ -1318,10 +1343,19 @@ impl Inst {
     }
 
     /// midi が None なら音高なしの打撃 (`x`)。len はノートの長さ (サンプル)
-    pub fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32) {
+    /// pre: ドラムのノートオンを拍より早めたサンプル数 (`DrumParams::preroll`)
+    pub fn note_on(
+        &mut self,
+        id: u32,
+        midi: Option<f32>,
+        vel: f32,
+        legato: bool,
+        len: u32,
+        pre: u32,
+    ) {
         match self {
             Inst::Synth(s) => s.note_on(id, midi.unwrap_or(60.0), vel, legato),
-            Inst::Drum(d) => d.note_on(midi, vel, len),
+            Inst::Drum(d) => d.note_on(midi, vel, len, pre),
         }
     }
 
@@ -1817,7 +1851,8 @@ impl Drum {
         }
     }
 
-    fn note_on(&mut self, midi: Option<f32>, vel: f32, len: u32) {
+    /// pre: ノートオンを拍より早めたサンプル数 (`preroll` から曲頭で切り詰めたもの)
+    fn note_on(&mut self, midi: Option<f32>, vel: f32, len: u32, pre: u32) {
         self.clock += 1;
         let vi = self
             .voices
@@ -1915,17 +1950,13 @@ impl Drum {
                 (v.mix, v.tri) = (body, tri);
             }
             DrumKind::Clap => {
-                // (バンドパス Hz, レゾナンス, バースト区間, 間隔, 余韻の時定数, 余韻の音量, 音量)
-                let (bp, q, win, gap, tail, lev, gain) = match kit {
-                    K::Basic => (1100.0, 0.35, 0.03, 0.01, 0.1, 0.7, 1.0),
-                    K::House => (1250.0, 0.4, 0.032, 0.008, 0.12, 0.6, 1.0),
-                    K::Trance => (1000.0, 0.3, 0.033, 0.011, 0.16, 0.7, 0.95),
-                    K::Bigroom => (900.0, 0.2, 0.06, 0.012, 0.2, 0.8, 0.85),
-                    K::Euro => (1500.0, 0.45, 0.012, 0.006, 0.07, 0.6, 1.15),
-                    K::Chip => (2000.0, 0.1, 0.01, 0.01, 0.05, 0.9, 0.7),
-                };
+                let (bp, q, win, gap, tail, lev, gain) = clap_shape(kit);
                 v.svf.set(bp * tm, q, sr);
                 (v.cwin, v.cgap, v.ctail, v.clev, v.gain) = (win, gap, tail, lev, gain);
+                if !p.reverse {
+                    // 前打ちを曲頭で切り詰めた分は飛ばす (主バーストは拍の上のまま)
+                    v.t = ((win * sr) as u32).saturating_sub(pre);
+                }
             }
             DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash | DrumKind::Ride => {
                 let (fc, t) = match p.kind {
@@ -2106,11 +2137,13 @@ fn tick(v: &mut DrumVoice, p: &DrumParams, sr: f32) -> f32 {
             }
         }
         DrumKind::Clap => {
-            // 間隔 cgap のバーストを cwin まで + 残響
+            // 間隔 cgap の前打ちのバースト (0.7) を cwin まで → 主バースト (1.0) + 余韻。cwin が拍の位置
             let e = if t < v.cwin {
-                (-(t % v.cgap) / 0.003).exp()
+                0.7 * (-(t % v.cgap) / 0.003).exp()
             } else {
-                (-(t - v.cwin) / (v.ctail * p.decay.max(0.05))).exp() * v.clev
+                let u = t - v.cwin;
+                (-u / 0.003).exp() * (1.0 - v.clev)
+                    + (-u / (v.ctail * p.decay.max(0.05))).exp() * v.clev
             };
             if t > v.cwin && e < 1e-4 {
                 v.active = false;
