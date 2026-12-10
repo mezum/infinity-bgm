@@ -17,14 +17,14 @@ fn generate_roundtrip_and_structure() {
             let bpm = s.tempo[0].bpm;
             assert!((140.0..=150.0).contains(&bpm), "{g:?} {seed}: bpm {bpm}");
             let secs = s.bars as f64 * 240.0 / bpm;
-            assert!((120.0..=180.0).contains(&secs), "{g:?} {seed}: {secs} 秒");
+            assert!((120.0..=300.0).contains(&secs), "{g:?} {seed}: {secs} 秒");
             // DJ 用の intro / outro (4〜8 小節) が先頭と末尾にあり、セクションが隙間なく並ぶ
             let first = &s.sections[0];
             let last = s.sections.last().unwrap();
             assert_eq!((first.kind, first.at), (SectionKind::Intro, 1));
             assert!((4..=8).contains(&first.bars));
             assert_eq!(last.kind, SectionKind::Outro);
-            assert!((4..=8).contains(&last.bars));
+            assert!((4..=16).contains(&last.bars));
             assert_eq!(last.at + last.bars - 1, s.bars);
             for w in s.sections.windows(2) {
                 assert_eq!(w[0].at + w[0].bars, w[1].at);
@@ -342,13 +342,14 @@ fn render_all() {
                 rms_db
             );
             assert_eq!(nan, 0);
-            assert!((120.0..=180.0).contains(&secs));
+            assert!((120.0..=300.0).contains(&secs));
             assert!(
                 (-17.0..=-14.0).contains(&rms_db),
                 "{g:?} {seed}: RMS {rms_db:.1}"
             );
             assert!(peak <= 0.9);
-            assert!(el < 10.0);
+            // 1 コアで曲の長さの 1/15 以下 (5 分の曲で 20 秒)
+            assert!(el < secs / 15.0, "{g:?} {seed}: 描画 {el:.1} 秒");
             rms_all.push(rms_db);
         }
     }
@@ -992,6 +993,97 @@ fn dim_and_sus_places() {
     );
     assert!(chromatic as f64 / chords as f64 <= 0.12);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 曲構成の種類と長さ (docs/structure.md): ジャンルごとに 5 種以上 (チップチューンは 4 種以上) の構成が出て、
+/// 長さは 2〜5 分の間にばらつく (最短が 2:30 未満、最長が 4:00 超)。型はイントロ 8 小節・アウトロ 8 か 16 小節で、
+/// セクションは 8 か 16 小節
+#[test]
+fn forms_variety_and_length() {
+    let mut durs = vec![];
+    for g in GENRES {
+        for f in forms(g) {
+            let v = parse_form(f);
+            assert_eq!(v[0], (Intro, 8), "{f}");
+            assert!(matches!(v.last(), Some((Outro, 8 | 16))), "{f}");
+            assert!(v.iter().all(|x| x.1 == 8 || x.1 == 16), "{f}");
+        }
+        let mut kinds = BTreeSet::new();
+        for seed in 1..=60 {
+            let p = plan_for(g, seed, &Options::default());
+            kinds.insert(p.secs.iter().map(|s| (s.part, s.bars)).collect::<Vec<_>>());
+            let d = p.bars as f64 * 240.0 / p.bpm;
+            assert!((120.0..=300.0).contains(&d), "{g:?} {seed}: {d} 秒");
+            durs.push(d);
+        }
+        let need = if g == Genre::Chiptune { 4 } else { 5 };
+        assert!(kinds.len() >= need, "{g:?}: 構成 {} 種", kinds.len());
+    }
+    let (lo, hi) = durs
+        .iter()
+        .fold((f64::MAX, 0f64), |(a, b), &d| (a.min(d), b.max(d)));
+    println!("長さ {lo:.0}〜{hi:.0} 秒");
+    assert!(lo < 150.0 && hi > 240.0, "{lo} {hi}");
+}
+
+/// 展開・ループの直前のリズム変化 (rhythm::accents): 4 つ打ちのセクションの最後の小節のうち 2〜7 割でキックが
+/// 変化し (ジャンルごとに 15% 以上)、種類が 4 種以上、コード楽器も同じリズムになる曲があり、ゴーストキック
+/// (サイドチェインの検出元) にも同じ変化が写る。全部の展開で変える曲ばかりにはならない
+#[test]
+fn rhythm_accents() {
+    let mut kinds = BTreeSet::new();
+    let (mut ends, mut varied, mut chord_songs, mut all_varied) = (0, 0, 0, 0);
+    let mut by_genre = vec![];
+    for g in GENRES {
+        let (mut ge, mut gv) = (0, 0);
+        for seed in 1..=20 {
+            let s = generate(g, seed, &Options::default());
+            let find = |n: &str| s.tracks.iter().find(|t| t.name == n);
+            let acc: BTreeMap<u32, &str> = find("kick")
+                .unwrap()
+                .clips
+                .iter()
+                .filter(|c| c.clip.starts_with("acc_"))
+                .map(|c| (c.at.bar, c.clip.as_str()))
+                .collect();
+            kinds.extend(acc.values().map(|c| c.to_string()));
+            if let Some(sc) = find("kick_sc") {
+                for (bar, c) in &acc {
+                    assert!(
+                        sc.clips.iter().any(|x| x.at.bar == *bar && x.clip == *c),
+                        "{g:?} {seed}: ゴーストキックに {c} が無い ({bar} 小節)"
+                    );
+                }
+            }
+            chord_songs += find("chords")
+                .is_some_and(|t| t.clips.iter().any(|c| c.clip.starts_with("acc_")))
+                as usize;
+            let (mut e, mut v) = (0, 0);
+            for w in s.sections.windows(2) {
+                let four = matches!(w[0].kind, SectionKind::Verse | SectionKind::Drop)
+                    && !w[0].name.starts_with("quiet");
+                if four && w[1].kind != SectionKind::Outro {
+                    e += 1;
+                    v += acc.contains_key(&(w[0].at + w[0].bars - 1)) as usize;
+                }
+            }
+            all_varied += (e > 1 && v == e) as usize;
+            ge += e;
+            gv += v;
+        }
+        by_genre.push((g, gv as f64 / ge as f64));
+        ends += ge;
+        varied += gv;
+    }
+    let rate = varied as f64 / ends as f64;
+    println!(
+        "展開の直前のリズム変化 {rate:.2} {by_genre:?} 種類 {kinds:?} コードも変わる曲 {chord_songs}/100、全部の展開で変える曲 {all_varied}"
+    );
+    assert!((0.2..=0.7).contains(&rate), "{rate}");
+    assert!(by_genre.iter().all(|x| x.1 >= 0.15), "{by_genre:?}");
+    assert!(kinds.len() >= 4, "{kinds:?}");
+    assert!(chord_songs >= 20, "{chord_songs}");
+    assert!(all_varied * 4 <= 100, "{all_varied}");
 }
 
 /// 衝突の箇所を表示する (`CLASH_DEBUG=1 CLASH=chiptune,103 cargo test --release -- --ignored clash_debug --nocapture`)
@@ -2085,6 +2177,9 @@ fn chord_report() {
             let p = plan_for(g, seed, &Options::default());
             let s = generate(g, seed, &Options::default());
             let c = chord_colors(&s);
+            if c.dims_misplaced > 0 {
+                extra.push(format!("{g:?} {seed}: 場所外の dim {}", c.dims_misplaced));
+            }
             minor += (s.key[0].scale.semis(2) == 3) as usize;
             with_dim += (c.dims > 0) as usize;
             with_sus += (c.sus > 0) as usize;

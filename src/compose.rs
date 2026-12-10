@@ -235,10 +235,14 @@ enum Part {
     Riff,
     AMelo,
     BMelo,
-    /// チップチューンの主題 A / 副主題 B とブリッジ
+    /// チップチューンの主題 A / 副主題 B
     ThemeA,
     ThemeB,
+    /// ブリッジ (C メロ)。チップチューンは主題 B と再現の間、ダンス系・ユーロビートはハーフタイムのドラムで
+    /// 新しい進行と B メロ風のメロディを鳴らし、ドロップ (サビ) へ繋ぐ
     Bridge,
+    /// 落ちサビ: ドラムとベースを抜いて主題を鍵盤で鳴らし、最後のドロップ (大サビ) へ繋ぐ
+    Quiet,
 }
 use Part::*;
 
@@ -259,7 +263,8 @@ impl Sec {
     fn kind(&self) -> SectionKind {
         match self.part {
             Intro => SectionKind::Intro,
-            Verse | AMelo => SectionKind::Verse,
+            // 落ちサビはメロディが主題と同じ密度なので Break ではなく Verse 扱い (薄い伴奏)
+            Verse | AMelo | Quiet => SectionKind::Verse,
             Build | BMelo => SectionKind::Build,
             Drop | Riff => SectionKind::Drop,
             Break | Bridge => SectionKind::Break,
@@ -277,6 +282,8 @@ impl Sec {
             (ThemeA, _) => "theme A",
             (ThemeB, _) => "theme B",
             (Bridge, _) => "bridge",
+            (Quiet, Genre::Eurobeat) => "quiet sabi",
+            (Quiet, _) => "quiet drop",
             (Intro, _) => "intro",
             (Verse, _) => "verse",
             (Build, _) => "build",
@@ -292,160 +299,115 @@ impl Sec {
     }
 }
 
-/// 曲構成の型 (part, 小節数)。2〜3 分に収まるものをテンポに応じて選ぶ (docs/genres.md 各章 x.2)
-fn forms(g: Genre) -> &'static [&'static [(Part, u32)]] {
+/// 曲構成の型。記号 (I = intro, V = verse, Bu = build, D = drop / サビ, Br = break, O = outro, R = synth riff,
+/// A / B = A / B メロ, TA / TB = 主題 A / B, C = bridge (C メロ), Q = 落ちサビ) と小節数を空白で並べる。
+/// テンポに合わせて 2〜5 分に収まるものから選ぶ。調査と一覧は docs/structure.md
+///
+/// セクションの長さはすべて 8 か 16 小節にして、展開 (セクションの頭) が 4 小節 (できれば 8 小節) の
+/// グリッドに乗り、曲全体も 8 の倍数の小節数になるようにする。イントロは DJ が繋ぐ素材なので常に 8 小節、
+/// アウトロは 8 か 16 小節
+fn forms(g: Genre) -> &'static [&'static str] {
     match g {
-        // セクションの長さはすべて 8 か 16 小節にして、展開 (セクションの頭) が 4 小節 (できれば 8 小節) の
-        // グリッドに乗り、曲全体も 8 の倍数の小節数になるようにする
         Genre::House => &[
-            &[
-                (Intro, 8),
-                (Verse, 16),
-                (Break, 8),
-                (Build, 8),
-                (Drop, 16),
-                (Verse, 16),
-                (Outro, 8),
-            ],
-            &[
-                (Intro, 8),
-                (Verse, 16),
-                (Drop, 16),
-                (Break, 8),
-                (Build, 8),
-                (Drop, 16),
-                (Outro, 8),
-            ],
-            &[
-                (Intro, 8),
-                (Verse, 8),
-                (Build, 8),
-                (Drop, 16),
-                (Break, 8),
-                (Build, 8),
-                (Drop, 16),
-                (Verse, 8),
-                (Outro, 8),
-            ],
-            // 140 BPM 台で 2:40 前後になる長めの型
-            &[
-                (Intro, 8),
-                (Verse, 16),
-                (Build, 8),
-                (Drop, 16),
-                (Break, 8),
-                (Build, 8),
-                (Drop, 16),
-                (Verse, 8),
-                (Outro, 8),
-            ],
+            "I8 V16 Br8 Bu8 D16 V16 O8",
+            "I8 V16 D16 Br8 Bu8 D16 O8",
+            "I8 V8 Bu8 D16 Br8 Bu8 D16 V8 O8",
+            "I8 V16 Bu8 D16 Br8 Bu8 D16 V8 O8",
+            // いきなりサビ頭 (イントロの後すぐドロップ) + 長いアウトロ
+            "I8 D16 V16 Br8 Bu8 D16 O16",
+            // ブレイクダウン 2 回・ドロップ 3 回
+            "I8 V16 Bu8 D16 Br8 Bu8 D16 Br8 Bu8 D16 O16",
+            // ブリッジ (C メロ、ハーフタイム) から最後のドロップへ
+            "I8 V16 Bu8 D16 V8 C8 D16 O8",
+            // 落ちサビ → 大サビ
+            "I8 V16 Bu8 D16 Br8 Bu8 D16 Q8 D16 O16",
+            "I8 V16 Bu8 D16 Br16 Bu8 D16 V8 C8 Q8 D16 O16",
         ],
         Genre::Trance => &[
-            &[
-                (Intro, 8),
-                (Verse, 16),
-                (Build, 8),
-                (Drop, 16),
-                (Break, 16),
-                (Build, 8),
-                (Drop, 16),
-                (Outro, 8),
-            ],
-            &[
-                (Intro, 8),
-                (Verse, 8),
-                (Build, 8),
-                (Drop, 16),
-                (Break, 8),
-                (Build, 8),
-                (Drop, 16),
-                (Outro, 8),
-            ],
+            "I8 V16 Bu8 D16 Br16 Bu8 D16 O8",
+            "I8 V8 Bu8 D16 Br8 Bu8 D16 O8",
+            // ブレイクダウン 2 回・ドロップ 3 回、最後はダブルドロップ
+            "I8 V16 Bu8 D16 Br16 Bu8 D16 Br16 Bu8 D16 D16 O16",
+            "I8 V16 Bu8 D16 Br8 Bu8 D16 Br16 Bu8 D16 O16",
+            // 長いブレイクの後のダブルドロップ
+            "I8 V16 Bu8 D16 Br16 Bu8 D16 D16 O16",
+            // いきなりサビ頭
+            "I8 D16 Br16 Bu8 D16 O16",
+            // 落ちサビ
+            "I8 V16 Bu8 D16 Br16 Bu8 D16 Q8 D16 O8",
+            // ブリッジ (ハーフタイム) を挟む
+            "I8 V8 Bu8 D16 C8 D16 Br8 Bu8 D16 O16",
         ],
         Genre::Edm => &[
-            &[
-                (Intro, 8),
-                (Verse, 16),
-                (Build, 8),
-                (Drop, 16),
-                (Break, 8),
-                (Build, 8),
-                (Drop, 16),
-                (Outro, 8),
-            ],
-            &[
-                (Intro, 8),
-                (Verse, 8),
-                (Build, 8),
-                (Drop, 16),
-                (Break, 8),
-                (Build, 8),
-                (Drop, 16),
-                (Outro, 8),
-            ],
+            "I8 V16 Bu8 D16 Br8 Bu8 D16 O8",
+            "I8 V8 Bu8 D16 Br8 Bu8 D16 O8",
+            // ダブルドロップ (ドロップを 2 回続ける)
+            "I8 V8 Bu8 D16 D16 Br8 Bu8 D16 O8",
+            // ドロップ 3 回
+            "I8 V8 Bu8 D16 Br8 Bu8 D16 Br8 Bu8 D16 O16",
+            // いきなりサビ頭
+            "I8 D16 V8 Bu8 D16 Br8 Bu8 D16 O8",
+            // ハーフタイムのブリッジ
+            "I8 V16 Bu8 D16 C8 D16 Br8 Bu8 D16 O16",
+            // 落ちサビ
+            "I8 V8 Bu8 D16 Br8 Bu8 D16 Q8 D16 O16",
+            // 長い型: 長いブレイク・ブリッジ・ドロップ 4 回
+            "I8 V16 Bu8 D16 Br16 Bu8 D16 C8 D16 Br8 Bu8 D16 O16",
         ],
         Genre::Eurobeat => &[
-            &[
-                (Intro, 8),
-                (Riff, 8),
-                (AMelo, 8),
-                (BMelo, 8),
-                (Drop, 16),
-                (Riff, 8),
-                (BMelo, 8),
-                (Drop, 16),
-                (Outro, 8),
-            ],
-            &[
-                (Intro, 8),
-                (Riff, 8),
-                (AMelo, 8),
-                (BMelo, 8),
-                (Drop, 16),
-                (Riff, 8),
-                (AMelo, 8),
-                (BMelo, 8),
-                (Drop, 16),
-                (Drop, 16),
-                (Outro, 8),
-            ],
-            // 2 番まであり、最後のサビを繰り返さない型 (146〜150 BPM で 2:34〜2:38)
-            &[
-                (Intro, 8),
-                (Riff, 8),
-                (AMelo, 8),
-                (BMelo, 8),
-                (Drop, 16),
-                (Riff, 8),
-                (AMelo, 8),
-                (BMelo, 8),
-                (Drop, 16),
-                (Outro, 8),
-            ],
+            "I8 R8 A8 B8 D16 R8 B8 D16 O8",
+            "I8 R8 A8 B8 D16 R8 A8 B8 D16 D16 O8",
+            // 2 番まであり、最後のサビを繰り返さない型
+            "I8 R8 A8 B8 D16 R8 A8 B8 D16 O8",
+            // C メロ → 大サビ → リフ
+            "I8 R8 A8 B8 D16 R8 A8 B8 D16 C8 D16 R8 O8",
+            // 落ちサビ → 大サビ
+            "I8 R8 A8 B8 D16 R8 A8 B8 D16 Q8 D16 O16",
+            // サビ始まり
+            "I8 D16 R8 A8 B8 D16 R8 A8 B8 D16 O8",
+            // 長い型: 2 番の後にリフ・C メロ → 落ちサビ → 大サビ
+            "I8 R8 A8 B8 D16 R8 A8 B8 D16 R8 C8 Q8 D16 R8 O16",
         ],
         Genre::Chiptune => &[
             // 最後に主題 A をもう 1 回 (3 回目) 鳴らす長めの型
-            &[
-                (Intro, 8),
-                (ThemeA, 16),
-                (ThemeB, 16),
-                (Bridge, 8),
-                (ThemeA, 16),
-                (ThemeB, 16),
-                (ThemeA, 16),
-                (Outro, 8),
-            ],
-            &[
-                (Intro, 8),
-                (ThemeA, 16),
-                (ThemeB, 16),
-                (Bridge, 8),
-                (ThemeA, 16),
-                (ThemeB, 16),
-                (Outro, 8),
-            ],
+            "I8 TA16 TB16 C8 TA16 TB16 TA16 O8",
+            "I8 TA16 TB16 C8 TA16 TB16 O8",
+            // ブリッジ無しの 2 周
+            "I8 TA16 TB16 TA16 TB16 O8",
+            // 2 周目の後にブリッジ → 主題 A
+            "I8 TA16 TB16 TA16 TB16 C8 TA16 O16",
+            // ブリッジ 2 回
+            "I8 TA16 TB16 C8 TA16 TB16 C8 TA16 O8",
+            // 長い型: 3 周目まで
+            "I8 TA16 TB16 C8 TA16 TB16 C8 TA16 TB16 TA16 O16",
         ],
     }
+}
+
+/// 構成の記号を (part, 小節数) の列にする
+fn parse_form(f: &str) -> Vec<(Part, u32)> {
+    f.split_whitespace()
+        .map(|t| {
+            let i = t.find(|c: char| c.is_ascii_digit()).unwrap();
+            let part = match &t[..i] {
+                "I" => Intro,
+                "V" => Verse,
+                "Bu" => Build,
+                "D" => Drop,
+                "Br" => Break,
+                "O" => Outro,
+                "R" => Riff,
+                "A" => AMelo,
+                "B" => BMelo,
+                "TA" => ThemeA,
+                "TB" => ThemeB,
+                "C" => Bridge,
+                "Q" => Quiet,
+                x => panic!("構成の記号 {x}"),
+            };
+            (part, t[i..].parse().unwrap())
+        })
+        .collect()
 }
 
 /// 生成テンポの範囲。DJ のロングミックスでビートを合わせやすいよう、全ジャンルを 140〜150 BPM に
@@ -509,8 +471,10 @@ struct Progs {
     /// 副主題 (ユーロビートの A メロ・B メロ、チップチューンの主題 B)
     a: Vec<String>,
     b: Vec<String>,
-    /// ビルド・ブリッジ (4 小節、長さに合わせて引き伸ばす)
+    /// ビルド (4 小節、長さに合わせて引き伸ばす)
     build: Vec<String>,
+    /// ブリッジ (C メロ、8 小節)。チップチューンは副主題の B
+    bridge: Vec<String>,
 }
 
 fn bars_of(s: &str) -> Vec<String> {
@@ -621,7 +585,21 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale) -> Progs {
     } else {
         &["4 | 5 | 4 | 5", "4 | 5 | 6 | 5", "2 | 4 | 5 | 5"]
     };
+    // ブリッジ (C メロ): サビと違う和音 (IV や vi) から始め、最後は V (短調は bVII / V) でサビへ渡す
+    let bridges: &[Pair] = if minor {
+        &[
+            ("6 | 7 | 4 | 1", "6 | 7 | 4 | 5(maj)"),
+            ("4 | 6 | 7 | 1", "4 | 6 | 7 | 7"),
+        ]
+    } else {
+        &[
+            ("4 | 5 | 3 | 6", "4 | 5 | 5 | 5"),
+            ("2 | 3 | 4 | 5", "2 | 3 | 4 | 5"),
+            ("4 | 1 | 4 | 1", "6 | 4 | 5 | 5"),
+        ]
+    };
     let mut p = Progs {
+        bridge: vec![],
         hook: pair(rng.pick(hooks)),
         a: if a.is_empty() {
             vec![]
@@ -635,8 +613,13 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale) -> Progs {
         },
         build: bars_of(rng.pick(build)),
     };
+    p.bridge = if g == Genre::Chiptune {
+        p.b.clone()
+    } else {
+        pair(rng.pick(bridges))
+    };
     // スケールの上で減三和音になる度数 (ドリアの vi・ミクソリディアの iii など) は使わない
-    for v in [&mut p.hook, &mut p.a, &mut p.b, &mut p.build] {
+    for v in [&mut p.hook, &mut p.a, &mut p.b, &mut p.build, &mut p.bridge] {
         harmony::no_dim(scale, v);
     }
     p
@@ -711,18 +694,16 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     if let (None, Some(a)) = (opts.bpm, &opts.after) {
         bpm = tempo_walk(&mut Rng::new(seed, "tempo"), genre, a.bpm);
     }
-    // 構成: 2:05〜2:58 に収まる型から選ぶ (無ければ 2:30 に最も近い型)
-    let all = forms(genre);
+    // 構成: 2:00〜5:00 に収まる型から選ぶ (無ければ 3:00 に最も近い型)。型によって 2〜5 分にばらつく
+    let all: Vec<Vec<(Part, u32)>> = forms(genre).iter().map(|f| parse_form(f)).collect();
     let dur = |f: &[(Part, u32)]| f.iter().map(|x| x.1).sum::<u32>() as f64 * 240.0 / bpm;
-    let ok: Vec<&[(Part, u32)]> = all
+    let ok: Vec<&Vec<(Part, u32)>> = all
         .iter()
-        .copied()
-        .filter(|f| (125.0..=178.0).contains(&dur(f)))
+        .filter(|f| (120.0..=300.0).contains(&dur(f)))
         .collect();
     let form = if ok.is_empty() {
         all.iter()
-            .copied()
-            .min_by(|a, b| (dur(a) - 150.0).abs().total_cmp(&(dur(b) - 150.0).abs()))
+            .min_by(|a, b| (dur(a) - 180.0).abs().total_cmp(&(dur(b) - 180.0).abs()))
             .unwrap()
     } else {
         *rng.pick(&ok)
@@ -827,7 +808,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             AMelo => cycle(&progs.a, n),
             BMelo => cycle(&progs.b, n),
             ThemeB => cycle(&progs.a, n),
-            Bridge => stretch(&progs.b, 1, n),
+            Bridge => cycle(&progs.bridge, n),
             _ => cycle(&progs.hook, n),
         };
         if s.part == BMelo {
@@ -912,7 +893,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         fore = harmony::foreshadow(&mut fr, genre, scale, semis, &mut chords, first..last, m);
         let dance = matches!(genre, Genre::House | Genre::Trance | Genre::Edm);
         let prev = secs.iter().rfind(|x| x.end() <= mb);
-        if dance || prev.is_some_and(|x| x.part == BMelo) {
+        if dance || prev.is_some_and(|x| matches!(x.part, BMelo | Bridge | Quiet)) {
             fore.push("riser");
         }
         if kime.is_some() {
@@ -1244,6 +1225,22 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             for s in &p.secs {
                 match s.part {
                     Drop => mel.add("lead", "hook", &hook, s.t(), s.bars, unit, oct),
+                    // 落ちサビ: 主題をそのまま鍵盤で (ハウスはリードがピアノ)
+                    Quiet => mel.add(keys, "hook", &hook, s.t(), s.bars, unit, oct),
+                    // ブリッジ (C メロ): ビルドと同じ控えめなロングトーンで次のドロップの最初の音へ上がる
+                    Bridge => {
+                        let v =
+                            pre_chorus(rng, st, h, s.t(), s.bars as i32, first_step(&hook), true);
+                        mel.add(
+                            "vox",
+                            "cmelo",
+                            &shift(&v, -s.t(), 0),
+                            s.t(),
+                            s.bars,
+                            2 * BAR,
+                            oct,
+                        );
+                    }
                     // ブレイク: 主題を倍の音価で (リズム拡大, docs 2.6-8)
                     Break => {
                         let mut v = augment(&hook, 2, 0, s.t(), s.bars as i32 * BAR);
@@ -1360,6 +1357,29 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     AMelo => mel.add("vox", "amelo", &amelo, s.t(), s.bars, 2 * BAR, oct),
                     BMelo => mel.add("vox", "bmelo", &bmelo, s.t(), s.bars, 2 * BAR, oct),
                     Drop => mel.add("lead", "sabi", &sabi, s.t(), s.bars, 2 * BAR, oct),
+                    // 落ちサビ: サビを鍵盤で
+                    Quiet => mel.add("keys", "sabi", &sabi, s.t(), s.bars, 2 * BAR, oct),
+                    // C メロ: B メロと同じ作りで、別の進行の上をサビの最初の音へ上がる
+                    Bridge => {
+                        let v = pre_chorus(
+                            rng,
+                            &EURO_B,
+                            h,
+                            s.t(),
+                            s.bars as i32,
+                            first_step(&sabi),
+                            false,
+                        );
+                        mel.add(
+                            "vox",
+                            "cmelo",
+                            &shift(&v, -s.t(), 0),
+                            s.t(),
+                            s.bars,
+                            2 * BAR,
+                            oct,
+                        );
+                    }
                     Outro => mel.add("lead", "riff", &riff, s.t(), 4, BAR, oct),
                     _ => {}
                 }
@@ -1951,6 +1971,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         }
     }
     transition::transitions(b, p);
+    rhythm::accents(b, p);
 }
 
 /// 8 小節ブロックの終わりのフィル (docs 6: 4/8 小節単位の小技)
@@ -2182,8 +2203,42 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.hold("pad", "filter.cutoff", a, 2500.0);
             fills(b, s, next, rng, 0.5);
         }
+        // ブリッジ (C メロ): ハーフタイムのドラム (キック 1 拍目・バックビート 3 拍目) とベースの 2 分音符で
+        // 減速して聞かせ、最後の 4 小節のライザーとスネアのフィルで次のドロップへ
+        Bridge => {
+            b.put("kick", "downbeat", a, n);
+            b.put(backbeat, "on3", a, n);
+            b.put("hat", "eighths", a, n);
+            b.put("bass", "tri_half", a, n);
+            b.put("pad", pad, a, n);
+            b.hold("pad", "filter.cutoff", a, 3000.0);
+            if g == Genre::Trance || g == Genre::Edm {
+                b.put("arp", k.arp, a, n);
+                b.hold("arp", "filter.cutoff", a, 3000.0);
+            }
+            b.put("snare", "fill_bar", e - 1, 1);
+            let r = riser(b, 4);
+            b.put("riser", &r, e - 4, 1);
+            b.sweep("riser", "fx.phaser.freq", e - 4, 4, 400.0, 6000.0);
+        }
+        // 落ちサビ: キック・ベースを抜き、パッド (+ 高域のパッド) と鍵盤の主題だけ。後半にハット、最後にフィル
+        Quiet => {
+            b.put("pad", pad, a, n);
+            b.hold("pad", "filter.cutoff", a, 3500.0);
+            if b.has("pad2") {
+                b.put("pad2", "pad", a, n);
+            }
+            if b.has("kick_sc") {
+                b.put("kick_sc", "four", a, n);
+            }
+            b.put("hat", "offbeat", a + half, n - half);
+            b.put("snare", "fill_bar", e - 1, 1);
+            let r = riser(b, 4);
+            b.put("riser", &r, e - 4, 1);
+            b.sweep("riser", "fx.phaser.freq", e - 4, 4, 400.0, 6000.0);
+        }
         Outro => ending::dance_outro(b, p, s, backbeat, pad),
-        ThemeA | ThemeB | Bridge => unreachable!(),
+        ThemeA | ThemeB => unreachable!(),
     }
 }
 
@@ -2445,6 +2500,49 @@ impl Builder {
         // 1 点だけの env は長さ 0 で検証に通らないので 2 点にする
         let c = self.env(&format!("hold_{v}"), &format!("0={v} 1={v}"), false);
         self.auto(track, &c, bar, param);
+    }
+
+    /// `track` の `bar` 小節を覆う 1 小節の clip (`only` のどれか) の配置を割って、その小節だけ `clip` にする。
+    /// 覆う配置が無ければ false
+    fn replace_bar(&mut self, track: &str, bar: u32, clip: &str, only: &[&str]) -> bool {
+        let one_bar = |c: &str| (self.clips[c].body_len() - 4.0).abs() < 1e-9;
+        let Some(t) = self.tracks.iter().position(|t| t.name == track) else {
+            return false;
+        };
+        let Some(i) = self.tracks[t].clips.iter().position(|p| {
+            p.param.is_none()
+                && only.contains(&p.clip.as_str())
+                && one_bar(&p.clip)
+                && p.at.beat == 1.0
+                && p.at.bar <= bar
+                && bar < p.at.bar + p.loops
+        }) else {
+            return false;
+        };
+        let pl = self.tracks[t].clips[i].clone();
+        let (before, after) = (bar - pl.at.bar, pl.at.bar + pl.loops - bar - 1);
+        let mut v = vec![];
+        if before > 0 {
+            v.push(Placement {
+                loops: before,
+                ..pl.clone()
+            });
+        }
+        v.push(Placement {
+            clip: clip.into(),
+            at: Pos::bar(bar),
+            loops: 1,
+            ..pl.clone()
+        });
+        if after > 0 {
+            v.push(Placement {
+                at: Pos::bar(bar + 1),
+                loops: after,
+                ..pl
+            });
+        }
+        self.tracks[t].clips.splice(i..=i, v);
+        true
     }
 
     /// 配置を追加する。直前の配置の続きで同じ clip・同じ変換なら loop に合流させる

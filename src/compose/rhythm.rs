@@ -299,3 +299,128 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 展開・ループの直前のリズム変化 (キックとコード)
+// ---------------------------------------------------------------------------
+
+/// リズム変化の種類: (名前, キック, コードのリズム (`C` を和音に置き換える))。どれも 1 小節
+pub(super) const ACCENTS: &[(&str, &str, &str)] = &[
+    // 3-3-2 (付点 4 分 2 つ + 4 分)
+    ("332", "x:4. x x:4", "C:8 .:4 C:8 .:4 C:8 .:8"),
+    // 付点 8 分 (3+3+3+3+2+2)
+    (
+        "dot8",
+        "x:8. x x x x:8 x",
+        "C:16 .:8 C:16 .:8 C:16 .:8 C:16 .:8 C:16 . C:16 .",
+    ),
+    // 後半を 8 分で詰める
+    ("8th", "x:4 x x:8 x x x", "C:8 .:8 C:8 .:8 C:8 C C C"),
+    // 後半を 16 分の 3-3-2 で
+    (
+        "half332",
+        "x:4 x x:8. x x:8",
+        "C:8 .:8 C:8 .:8 C:16 .:8 C:16 .:8 C:8",
+    ),
+    // 後半 2 拍を抜く (次の頭を際立たせる)
+    ("stop", "x:4 x .:2", "C:8 .:8 C:8 .:8 .:2"),
+];
+
+/// コード楽器のパターン (1 小節) と和音の積み方
+const CHORD_CLIPS: &[(&str, &str)] = &[
+    ("stab", "[1 3 5 7]"),
+    ("stab_off", "[1 3 5 7]"),
+    ("gate", "[1 3 5]"),
+    ("pluck", "[1 3 5 8]"),
+    ("brass", "[1 3 5]"),
+];
+
+/// 展開の直前 (セクションの最後の小節) とループの直前 (8 / 4 小節ブロックの最後の小節) で、4 つ打ちのキックと
+/// コード楽器を同じリズムの変化 (3-3-2・付点 8 分・8 分・後半抜き) にする。位置の重要度 (次がドロップ相当 >
+/// 他の展開 > 8 小節 > 4 小節)・ジャンル・シードで有無と種類を変える。スネアのフィルがある小節では、後半が
+/// 細かい変化 (8 分・16 分の 3-3-2) を避ける。サイドチェインはキックの音 (と、後で配置を写すゴーストキック)
+/// から掛かるので変化に追従する。変えた小節の数を返す
+pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
+    let mut rng = Rng::new(p.seed, "accents");
+    let g = p.genre;
+    let scale = match g {
+        Genre::House | Genre::Chiptune => 0.8,
+        Genre::Edm => 1.15,
+        _ => 1.0,
+    };
+    let weights: &[(&str, f64)] = match g {
+        Genre::House => &[("332", 0.3), ("half332", 0.3), ("8th", 0.2), ("stop", 0.2)],
+        Genre::Trance => &[("dot8", 0.35), ("332", 0.25), ("8th", 0.2), ("stop", 0.2)],
+        Genre::Edm => &[("332", 0.3), ("dot8", 0.2), ("stop", 0.3), ("8th", 0.2)],
+        Genre::Eurobeat => &[("8th", 0.35), ("332", 0.35), ("half332", 0.3)],
+        Genre::Chiptune => &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
+    };
+    let mut done = 0;
+    for (i, s) in p.secs.iter().enumerate() {
+        if !matches!(
+            s.part,
+            Part::Verse | Part::Drop | Part::Riff | Part::AMelo | Part::ThemeA | Part::ThemeB
+        ) {
+            continue;
+        }
+        let next = p.secs.get(i + 1).map(|x| x.part);
+        for k in (3..s.bars).step_by(4) {
+            let bar = s.at + k;
+            let imp = if bar + 1 == s.end() {
+                match next {
+                    Some(Part::Drop | Part::Riff | Part::ThemeA | Part::ThemeB) => 3,
+                    _ => 2,
+                }
+            } else if (k + 1) % 8 == 0 {
+                1
+            } else {
+                0
+            };
+            let prob = [0.08, 0.3, 0.5, 0.6][imp] * scale;
+            // キメ・転調の直前の小節 (準備のコード・ライザー) は除く
+            if p.kime == Some(bar)
+                || p.modulation.is_some_and(|(m, _)| m == bar + 1)
+                || !rng.chance(prob)
+            {
+                continue;
+            }
+            let fill = b
+                .tracks
+                .iter()
+                .find(|t| t.name == "snare")
+                .is_some_and(|t| {
+                    t.clips
+                        .iter()
+                        .any(|c| c.clip == "fill" && c.at == Pos::bar(bar))
+                });
+            let mut kind = *rng.weighted(weights);
+            if fill && matches!(kind, "8th" | "half332") {
+                kind = "332";
+            }
+            let (_, kick, chord) = ACCENTS.iter().find(|a| a.0 == kind).unwrap();
+            let kname = b.notes(&format!("acc_{kind}"), kick);
+            if !b.replace_bar("kick", bar, &kname, &["four"]) {
+                continue;
+            }
+            done += 1;
+            // コード楽器も同じリズムに (鳴っていれば)
+            let cur = b
+                .tracks
+                .iter()
+                .find(|t| t.name == "chords")
+                .and_then(|t| {
+                    t.clips
+                        .iter()
+                        .find(|c| c.param.is_none() && c.at.bar <= bar && bar < c.at.bar + c.loops)
+                })
+                .map(|c| c.clip.clone());
+            if let Some((cname, voicing)) =
+                cur.and_then(|c| CHORD_CLIPS.iter().find(|x| x.0 == c).copied())
+            {
+                let name = b.notes(&format!("acc_{kind}_{cname}"), &chord.replace('C', voicing));
+                b.replace_bar("chords", bar, &name, &[cname]);
+            }
+        }
+    }
+    done
+}

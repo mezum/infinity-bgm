@@ -995,7 +995,8 @@ pub fn foreshadow_lead(s: &Score) -> Option<u32> {
         for p in &t.clips {
             let len = s.clips[&p.clip].body_len() / 4.0;
             let end = p.at.bar as f64 + len * p.loops as f64;
-            if (end - m as f64).abs() < 0.01 && p.at.bar < m {
+            // ライザーは最後の 1 拍を空けるので、転調の小節の 1 小節前より後に終わるものを数える
+            if end <= m as f64 + 0.01 && end > m as f64 - 1.0 && p.at.bar < m {
                 first = Some(first.map_or(p.at.bar, |f| f.min(p.at.bar)));
             }
         }

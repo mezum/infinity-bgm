@@ -198,10 +198,16 @@ pub(super) fn prepare(
             )
         }
         ModMethod::Chromatic => {
+            // 転調先の最初のコード (新しいキーの度数で書いてある) の根音へ、全音 → 半音で上がる
+            let t = bars
+                .get(last + 1)
+                .and_then(|b| b.split_whitespace().next())
+                .map_or(0, |c| info(scale, c).0)
+                + semis;
             bars[last] = format!(
                 "{} {}",
-                chord(scale, semis + 10, "maj", true),
-                chord(scale, semis + 11, "dim7", false)
+                chord(scale, t - 2, "maj", true),
+                chord(scale, t - 1, "dim7", false)
             )
         }
         ModMethod::TruckDriver => {
@@ -333,7 +339,8 @@ pub(super) fn foreshadow(
         _ => {}
     }
     // 先取りの一時転調: 転調の 4〜7 小節前の 1 つの和音の小節の後半に、新しいキーの主和音
-    let p_hint = if main.is_none() { 0.5 } else { 0.25 };
+    // トラックドライバー (和音の準備なし) では予兆がこれだけになるので必ず入れる
+    let p_hint = if main.is_none() { 1.0 } else { 0.25 };
     if rng.chance(p_hint) {
         let lo = first.max(last.saturating_sub(6));
         let hi = last.saturating_sub(k + 2);
