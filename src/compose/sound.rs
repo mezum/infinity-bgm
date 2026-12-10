@@ -308,7 +308,8 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         ][..],
         Trance => &[Bass::TranceRolling, Bass::TranceRolling, Bass::Acid],
         Edm => &[Bass::Growl, Bass::Reese, Bass::SawDrive],
-        Eurobeat => &[Bass::Octave, Bass::Octave, Bass::Fm],
+        // ユーロビートのベースは硬い FM が定番 (オクターブベースの saw と半々より FM 寄りに)
+        Eurobeat => &[Bass::Octave, Bass::Fm, Bass::Fm],
         Chiptune => &[Bass::Octave], // 使わない
         Techno => &[Bass::SawPluck], // 使わない
     });
@@ -1108,10 +1109,12 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound, p: &Plan) {
             ],
         ),
         Bass::Fm => (
+            // 裏打ちの 8 分を短く切る (ゲート 50 % 前後。D 0.25・S 0.6 では 8 分の裏が次の表まで伸びて刻みがぼやけた)。
+            // 持続が下がる分は音量で戻す
             synth(Some(Preset::FmBass), |s| {
-                adsr(s, 0.002, 0.25, 0.6, 0.05);
+                adsr(s, 0.001, 0.12, 0.4, 0.03);
             }),
-            0.3,
+            0.34,
             vec![tidy(35.0), sc(9.0)],
         ),
         Bass::Reese => (
@@ -1458,8 +1461,10 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
         ),
         // ユーロビートのブラス (JD-800 風): フィルタエンベロープで立ち上がり、明るさを足す
         Chords::Brass => (
+            // ヒットの頭を立てる: 立ち上がり 12 → 6 ms、フィルタが開くまで 40 → 20 ms (16 分 = 97 ms の刻みで遅れないよう)
             synth(Some(Preset::EuroBrass), |s| {
-                adsr(s, 0.012, 0.25, 0.5, 0.1);
+                adsr(s, 0.006, 0.25, 0.5, 0.1);
+                s.filter.attack = 0.02;
             }),
             0.1,
             vec![

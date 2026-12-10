@@ -1074,6 +1074,78 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 - **音量のエンベロープを 16 段に**: 今は crush (6〜8 bit) で近似。アンプのエンベロープを段階化する設定が要る
 - **非線形のミキサー** (パルス 2 本の合計が飽和する): マスターに専用の処理が要る
 
+### ユーロビート (リード以外)
+
+リード (`euro_thick_lead` ほか 4 種と `punch`) は「ユーロビートのリード」「主役の聞き取りやすさ」で調整済みなので対象外。
+
+#### 現状 (分岐元 c375e44、25 曲)
+
+| トラック | 音源 (曲数 / 25) | 主なパラメータ | チェーン | 音量 |
+|---|---|---|---|---|
+| kick | kit euro、tune 0 / +1 / +2 | 終点 58 Hz、掃引 ×5 を時定数 12 ms、減衰 0.11 秒、クリック 1.2、歪み 2 | eq | 0.5 |
+| snare (2・4 拍) | kit euro | 胴 230 Hz、ノイズ 0.06 秒 (HPF 2.5 kHz)、−20 dB まで 141 ms | hp → room (0.15) | 0.26 |
+| hat / ohat | kit euro | C C O 休 の刻み、オープンは −20 dB まで 106 ms (16 分 1 つ) | eq | 0.16 / 0.2 |
+| perc | タンバリン風のハット 21、カウベル 4 | | | 0.16 |
+| bass | EuroBass (saw + 1 oct 下の矩形波、S 0.35) 12、**FmBass 13** (D 0.25・S 0.6) | 裏打ち / オクターブ / 16 分 | eq → comp | 0.28 / 0.3 |
+| chords (ブラス) | EuroBrass 25 (saw × 3 + saw、フィルタ A 40 ms) | A 12 ms・D 0.25・S 0.5 | eq (+2 dB @ 1.5k) → 揺れ物 → comp (3 dB) | 0.1 |
+| orch | EuroOrchHit (全曲) | 和音を複数オクターブで 1 発 | eq → comp → delay | 0.1 |
+| gtr / gtr2 / gtr_lead | GtrMute・GtrPower 11、GtrLead 8 | ミュートの 8 分、サビのパワーコード | アンプ風の eq + drive | |
+| str / pno / keys | StringStac 9、GrandPiano 10 (B メロの刻み)、EuroPiano 9 / GrandPiano 3 | | | |
+| arp | KsPluck (ハープ) 13、三角波 12 | 1 oct 上 | | |
+| pad / pad2 | StringPad 15・ChoirPad 10 / air・glass・choir・strings | | | |
+
+単体 (25 曲): キックは頭 270 Hz → 120 ms で 62 Hz、−20 dB まで 251 ms (硬く短い)。FM ベースは立ち上がり 4.8 ms・1 フレーズの最後まで
+−20 dB 1787 ms (8 分の裏が次の表まで伸びる)、EuroBass は 158 ms。ブラスの立ち上がり 9.0 ms。曲全体 (5 曲) は RMS −15.7〜−15.0 dBFS、
+モノラル化 −0.36〜−0.79 dB。
+
+#### 調査 (出典)
+
+| 観点 | 内容 | 出典 |
+|---|---|---|
+| ドラム | 4 つ打ち、スネア (リム) / クラップは 2・4 拍で乾いた音、クローズは 16 分 2 つ組 (1 つ目を強く)、オープンは裏。タンバリン (サビでカウベル)、ラテン系のパーカッション | [masyaexample (1)](https://masyaexample.hatenablog.com/entry/2023/03/22/004056)、[masyaexample (2)](https://masyaexample.hatenablog.com/entry/2023/04/07/002209)、[i-love-eurobeat](https://ameblo.jp/i-love-eurobeat/entry-11296281454.html) [個人] |
+| ベース | FM ベースが普通。裏の 8 分で根音と 1 oct 上を行き来、16 分の型も。「短く切って裏のベロシティを上げるだけでそれらしくなる」。80〜90 年代のダンスのベースは DX 系の FM が主流 | [masyaexample (1)](https://masyaexample.hatenablog.com/entry/2023/03/22/004056)、[whitepanda924](https://whitepanda924.hatenablog.com/entry/2020/04/25/203538) [個人]、[Wikipedia: Eurobeat](https://en.wikipedia.org/wiki/Eurobeat)、[MusicRadar: synth bass history](https://www.musicradar.com/tuition/tech/a-brief-history-of-synth-bass-502097/5) |
+| ブラス・ほか | ブラスは 1 拍ほどの音に ±2 半音のベンド、16 分で動く所は薄く、4 分・8 分は 3〜4 声。ピアノは M1 / JD の明るい音、ギターはパワーコードの 8 分とパームミュート、オケヒ (Fairlight ORCH5) は要所だけ、パッドは saw + LP を奥に | [masyaexample (3)](https://masyaexample.hatenablog.com/entry/2023/06/06/182352)、[さくとく](https://sakutoku.jp/composition/eurobeat/) [個人]、[Wikipedia: Orchestra hit](https://en.wikipedia.org/wiki/Orchestra_hit) |
+| ミックス | 全パートの音長を少し詰めてタイトに、キックでベースをサイドチェイン (作例) | [masyaexample](https://masyaexample.hatenablog.com/entry/2023/03/22/004056)、[whitepanda924](https://whitepanda924.hatenablog.com/entry/2020/04/25/203538) [個人] |
+
+雑誌 (Sound On Sound・Attack) にユーロビートの記事は無く、出典はほぼ個人の DTM ブログ。ゲートリバーブのスネアがユーロビートに固有という出典は
+見つからなかった。ブラスの立ち上がりの ms は **推定**。
+
+#### 「らしくない」原因 (優先度順)
+
+1. **FM ベースが伸びる**: D 0.25・S 0.6 で 8 分の裏が次の表まで鳴り、裏打ちの「ブン・ブン」が切れない (定番は短く切る)。FM ベースの曲も半分
+2. **ブラスのヒットの頭が遅い**: 立ち上がり 12 ms + フィルタが開くまで 40 ms。16 分 (97 ms) の刻みで頭がぼやける
+3. キック・スネア・ハット (C C O 休)・オケヒ・ギター・ストリングスのスタッカート・ピアノは定番の範囲で、変えない (決定済みの仕様も多い)
+
+#### 直した内容 (`src/compose/sound.rs`)
+
+| 項目 | 変更 |
+|---|---|
+| ベースの選択 | Octave 1/3・FM 2/3 (従来 2/3・1/3) |
+| FM ベース | A 2 → 1 ms・D 0.25 → 0.12・S 0.6 → 0.4・R 50 → 30 ms、音量 0.3 → 0.34 (持続の低下を戻す)。プリセットは変えず作曲の上書きで |
+| ブラス | 立ち上がり 12 → 6 ms、フィルタのアタック 40 → 20 ms |
+
+#### 前後
+
+| 指標 | 修正前 | 修正後 |
+|---|---|---|
+| ベースの音源 (25 曲) | EuroBass 12・FmBass 13 | 7・18 |
+| FM ベース 立ち上がり / −20 dB (フレーズ) | 4.8 ms / 1787 ms | 1.0 ms / 501 ms |
+| ブラスの立ち上がり (平均) | 9.0 ms | 6.6 ms |
+| 主役 − 伴奏 (balance_report、10 曲) | サビ 3.9 (2.2)・シンセリフ 7.5 (2.7)・A メロ 15.0・B メロ 10.5 dB | 3.9 (2.2)・7.4 (2.7)・15.0・10.5 dB。サビで主役に最も近い伴奏は chords −9.4 のまま |
+| 曲全体の RMS (20 曲) | −15.7〜−14.9 (平均 −15.27) dBFS | −15.7〜−15.0 (平均 −15.29) |
+| peak (20 曲) | 全曲 −1.0 dBFS | 全曲 −1.0 |
+| モノラル化 (5 曲) | −0.36〜−0.79 dB | −0.36〜−0.83 dB |
+| 描画 (`bench --priority normal --genre eurobeat --songs 3`、交互に 2 回) | 28.6 / 28.5 秒 | 27.0 / 28.6 秒 (別の作業のビルドと重なった回は除いた) |
+
+回帰テスト `eurobeat_backing_sound` (15 曲): キックは頭 200 Hz 以上・−20 dB まで 320 ms 以内、オープンハットは 150 ms 以内、FM ベースが半分以上で
+1 発が −20 dB まで 700 ms 以内、ブラスの立ち上がり 10.5 ms 以内 (揺れ物込み)。リードのアタック (`euro_lead_attack`) と主役の差 (`lead_stands_out`) はそのまま通る。
+
+#### 見送った提案
+
+- **ブラスのピッチベンド (±2 半音、1 拍の音)**: 譜面の音ごとのベンドは作曲側の変更
+- **サビでタンバリン → カウベル**: パーカッションの差し替えはセクションごとの配置の変更 (作曲側)
+- **FM ベースの専用プリセット** (DX7 / TX81Z 風のフィードバックのオペレータ): 今の FmBass の上書きで「短く切る」は満たした。音色そのものの作り直しは次の候補
+
 ## 主役の聞き取りやすさ (2026-12)
 
 感想: 「各トラックの音量を調整して欲しい。メインとなる音が聞き取りやすくなる様に」と、「euro beat のリフや主旋律の音があまり
