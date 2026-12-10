@@ -200,7 +200,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
             let f = tonic_only(fill.unwrap_or("1:2. .:4"));
             let f = b.notes(&format!("{pat}_setup_f"), &f);
             b.put(track, &f, last, 1);
-            approach(b, track, last, Some(t));
+            approach(b, p, track, last, Some(t));
         }
         None => b.put(track, &clip, a, s.end() - a),
     }

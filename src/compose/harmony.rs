@@ -338,15 +338,16 @@ pub(super) fn foreshadow(
         let cand: Vec<usize> = (lo..=hi)
             .filter(|&i| i >= first && !bars[i].contains(' '))
             .collect();
-        // ベースの跳躍 (前の和音・次の小節の頭のベースとの音程が 5 半音を超える) が最も少ない小節から選ぶ
-        // (ベースは主音から上の 1 オクターブの帯なので、ルートの音程がそのままベースの動き)。
-        // 跳躍が出るなら入れない (トラックドライバーは予兆がこれだけなので、跳躍が最も少ない小節に入れる)
+        // ベースの跳躍 (前の和音・次の小節の頭のベースとの音程が 5 半音を超える) が最も少ない小節から選ぶ。
+        // ルート位置のベースも直前に近いオクターブに置く (inversion::bass_line) ので、跳躍になるのは根音どうしが
+        // 増 4 度 (どちらのオクターブでも 6 半音) のときだけ。跳躍が出るなら入れない (トラックドライバーは予兆が
+        // これだけなので、跳躍が最も少ない小節に入れる)
         let leaps = |i: usize| {
             let t = semis.rem_euclid(12);
             let next = bars[i + 1].split_whitespace().next().unwrap();
             [info(scale, &bars[i]).0, info(scale, next).0]
                 .iter()
-                .filter(|&&x| (x - t).abs() > 5)
+                .filter(|&&x| ((x - t + 6).rem_euclid(12) - 6).abs() > 5)
                 .count()
         };
         let least = cand.iter().map(|&i| leaps(i)).min().unwrap_or(0);

@@ -285,7 +285,7 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
     b.put(track, pat, at + filled, bars - filled);
     for k in 0..blocks - 1 {
         let last = at + k * 4 + 3;
-        approach(b, track, last, next_root(p, last));
+        approach(b, p, track, last, next_root(p, last));
     }
 }
 
@@ -302,16 +302,22 @@ pub(super) fn next_root(p: &Plan, last: u32) -> Option<i32> {
 
 /// `last` 小節 (最後の 8 分を空けた版を置いた小節) の最後の 8 分に、次のルート `tgt` の 1 音下 (スケール上) からの
 /// アプローチを置く。None なら 5 度で跳ねる
-pub(super) fn approach(b: &mut Builder, track: &str, last: u32, tgt: Option<i32>) {
+pub(super) fn approach(b: &mut Builder, p: &Plan, track: &str, last: u32, tgt: Option<i32>) {
     let (_, octave) = b.defaults.get(track).copied().unwrap_or_default();
-    let (clip, follow, transpose) = match tgt {
-        // 7, (主音の下の 7 度) を (t - 1) 度ずらす = 次のルートの 1 音下
+    let (clip, follow, transpose, octave) = match tgt {
+        // 7, (主音の下の 7 度) を (t - 1) 度ずらす = 次のルートの 1 音下。次のコードのベースのオクターブ (12.6) に合わせる
         Some(t) => (
             b.notes("fill_bass_appr", ".:2. .:8 7,:8"),
             Follow::None,
             t - 1,
+            octave + p.bass_oct_at(last as usize, 0),
         ),
-        None => (b.notes("fill_bass_pop", ".:2. .:8 5:8"), Follow::Root, 0),
+        None => (
+            b.notes("fill_bass_pop", ".:2. .:8 5:8"),
+            Follow::Root,
+            0,
+            octave,
+        ),
     };
     b.place(
         track,
