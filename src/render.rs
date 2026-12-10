@@ -1168,4 +1168,55 @@ mod tests {
             .unwrap();
         assert!((lag as f32 - 183.5).abs() <= 1.5, "{lag}");
     }
+
+    /// 負荷の実測: 生成譜面の全トラックに EQ + サイドチェインコンプ + モジュレーション系 1 つを足して比べる。
+    /// `cargo test --release -- --ignored fx_load --nocapture`
+    #[test]
+    #[ignore]
+    fn fx_load() {
+        use crate::fx::{Chorus, Comp, Eq, Flanger, Phaser, Tremolo};
+        for name in ["edm", "trance", "eurobeat", "house", "chiptune"] {
+            let path = format!("{}/examples/gen_{name}.yaml", env!("CARGO_MANIFEST_DIR"));
+            let s = Score::from_yaml(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let mut heavy = s.clone();
+            for (i, t) in heavy.tracks.iter_mut().enumerate() {
+                t.fx.insert(
+                    0,
+                    FxSpec::Eq(Eq {
+                        hp: 40.0,
+                        mid: 1.0,
+                        ..Default::default()
+                    }),
+                );
+                t.fx.insert(
+                    1,
+                    FxSpec::Comp(Comp {
+                        source: if t.name == "kick" { "" } else { "kick" }.into(),
+                        ..Default::default()
+                    }),
+                );
+                t.fx.push(match i % 4 {
+                    0 => FxSpec::Chorus(Chorus::default()),
+                    1 => FxSpec::Flanger(Flanger::default()),
+                    2 => FxSpec::Phaser(Phaser::default()),
+                    _ => FxSpec::Tremolo(Tremolo::default()),
+                });
+            }
+            let time = |s: &Score| {
+                let t0 = std::time::Instant::now();
+                let r = render(s).unwrap();
+                (
+                    t0.elapsed().as_secs_f64(),
+                    r.meta.total_frames as f64 / 48_000.0,
+                )
+            };
+            let (t_plain, len) = time(&s);
+            let (t_heavy, _) = time(&heavy);
+            println!(
+                "{name}: {len:.0} 秒, {} トラック: 既存 {t_plain:.2} 秒 / fx 追加 {t_heavy:.2} 秒 (3 分換算 {:.2} 秒)",
+                s.tracks.len(),
+                t_heavy * 180.0 / len
+            );
+        }
+    }
 }
