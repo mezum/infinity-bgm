@@ -471,6 +471,35 @@ fn form_energy_curve() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// キックがハーフタイム (`downbeat`) の小節の一覧
+pub(super) fn half_time_bars(s: &Score) -> BTreeSet<u32> {
+    let mut bars = BTreeSet::new();
+    for c in s.tracks.iter().filter(|t| t.name == "kick").flat_map(|t| &t.clips) {
+        if c.param.is_none() && c.clip == "downbeat" {
+            let body = (s.clips[&c.clip].body_len() / 4.0).ceil().max(1.0) as u32;
+            bars.extend(c.at.bar..c.at.bar + c.loops * body);
+        }
+    }
+    bars
+}
+
+/// ドロップのセクションごとに、キックがハーフタイムの小節の最長の連続 (0 はハーフタイム無し)
+pub(super) fn half_time_runs(s: &Score) -> Vec<u32> {
+    let half = half_time_bars(s);
+    s.sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop)
+        .map(|x| {
+            let (mut run, mut best) = (0, 0);
+            for bar in x.at..x.at + x.bars {
+                run = if half.contains(&bar) { run + 1 } else { 0 };
+                best = best.max(run);
+            }
+            best
+        })
+        .collect()
+}
+
 /// 入力ゲイン (`input`) のオートメーションで直接音を止めている長さ (拍) の一覧 (ギャップ 1 つにつき トラック数ぶん)
 pub(super) fn gap_lengths(s: &Score) -> Vec<f64> {
     s.tracks
@@ -486,10 +515,11 @@ pub(super) fn gap_lengths(s: &Score) -> Vec<f64> {
         .collect()
 }
 
-/// ドロップ前のギャップは最長 2 拍 (感想「1 小節の無音演出はちょっと長い。1, 2 拍までに」)。全ジャンル × 60 シード
+/// ドロップ前のギャップは最長 2 拍 (感想「1 小節の無音演出はちょっと長い。1, 2 拍までに」)、ハーフタイムのドロップは
+/// 連続 8 小節まで (感想「16 小節はちょっと長く感じた」)。全ジャンル × 60 シード。どちらも 1 回以上出ることも確かめる
 #[test]
-fn gaps_are_short() {
-    let mut gaps = 0;
+fn gaps_and_half_time_are_short() {
+    let (mut gaps, mut halves) = (0, 0);
     for g in GENRES {
         for seed in 1..=60 {
             let p = plan_for(g, seed, &Options::default());
@@ -503,9 +533,13 @@ fn gaps_are_short() {
             for len in gap_lengths(&s) {
                 assert!(len <= 2.0 + 1e-6, "{g:?} {seed}: 入力を {len} 拍閉じている");
             }
+            for run in half_time_runs(&s) {
+                assert!(run <= 8, "{g:?} {seed}: ハーフタイム {run} 小節");
+                halves += (run > 0) as usize;
+            }
         }
     }
-    assert!(gaps > 0, "ギャップ {gaps}");
+    assert!(gaps > 0 && halves > 0, "ギャップ {gaps}、ハーフタイム {halves}");
 }
 
 /// 重ねない繋ぎのキー: 余韻が残る繋ぎ (Link::Tail) の余韻 (2 小節) は次の曲のセットアップ (和声無し、ベースは後半 4 小節から)

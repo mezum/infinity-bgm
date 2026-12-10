@@ -176,9 +176,10 @@ fn form_report() {
         let mut vars: BTreeMap<String, usize> = BTreeMap::new();
         let mut durs = vec![];
         let mut ex: Vec<String> = vec![];
-        // ギャップのある曲の数と、ギャップの長さ (拍) の分布
-        let mut gap_songs = 0;
+        // ギャップ・ハーフタイムのある曲の数、ギャップで直接音を止める長さ (拍) と、ドロップのハーフタイムの連続 (小節) の分布
+        let (mut gap_songs, mut half_songs) = (0, 0);
         let mut gap_len: BTreeMap<String, usize> = BTreeMap::new();
+        let mut half_len: BTreeMap<u32, usize> = BTreeMap::new();
         for seed in 1..=n {
             let p = plan_for(g, seed, &Options::default());
             let s = generate(g, seed, &Options::default());
@@ -187,6 +188,11 @@ fn form_report() {
                 if let form::Var::Gap(b) = x.var {
                     *gap_len.entry(format!("{b} 拍")).or_default() += 1;
                 }
+            }
+            let runs: Vec<u32> = half_time_runs(&s).into_iter().filter(|&r| r > 0).collect();
+            half_songs += (!runs.is_empty()) as usize;
+            for r in runs {
+                *half_len.entry(r).or_default() += 1;
             }
             let form: Vec<String> = p
                 .secs
@@ -229,8 +235,9 @@ fn form_report() {
         println!("カーブの形 (密度から) {shapes:?}");
         println!("変奏 {vars:?}");
         println!(
-            "ギャップのある曲 {gap_songs}/{n} ({:.0}%) 長さ {gap_len:?}",
-            gap_songs as f64 * 100.0 / n as f64
+            "ギャップのある曲 {gap_songs}/{n} ({:.0}%) 長さ {gap_len:?} / ドロップのハーフタイムのある曲 {half_songs}/{n} ({:.0}%) 連続の小節数 {half_len:?}",
+            gap_songs as f64 * 100.0 / n as f64,
+            half_songs as f64 * 100.0 / n as f64
         );
         for e in ex {
             println!("{e}");

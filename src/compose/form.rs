@@ -525,7 +525,9 @@ pub(super) fn vary(b: &mut Builder, p: &Plan) {
             Var::Plain => {}
             // ギャップは全トラックが揃ってから付ける (`gaps`)
             Var::Gap(_) => {}
-            Var::HalfTime => half_time(b, backbeat, a, e),
+            // ハーフタイムは前半 8 小節だけ (16 小節続くと長い、という感想)。後半は通常のビートに戻して「全速に戻ったときに
+            // 大きく感じる」を山の途中で使う
+            Var::HalfTime => half_time(b, backbeat, a, (a + 8).min(e)),
             Var::Fake => {
                 half_time(b, backbeat, a, e);
                 for t in ["chords", "arp", "perc", "shaker"] {
@@ -779,16 +781,32 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
     }
 }
 
-/// [a, e) 小節のキックを 1 拍目だけ、バックビートを 3 拍目だけにする (BPM はそのままで半分の速さに聞かせる)
+/// [a, e) 小節のキックを 1 拍目だけ、バックビートを 3 拍目だけにする (BPM はそのままで半分の速さに聞かせる)。
+/// `e` を越えて続く配置 (1 小節の clip のループ) は `e` で割り、`e` から先は元のまま
 fn half_time(b: &mut Builder, backbeat: &str, a: u32, e: u32) {
     for (track, from, to) in [("kick", "four", "downbeat"), (backbeat, "backbeat", "on3")] {
-        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) {
-            for pl in &mut t.clips {
-                if pl.param.is_none() && pl.clip == from && (a..e).contains(&pl.at.bar) {
-                    pl.clip = to.into();
-                }
+        let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) else {
+            continue;
+        };
+        let mut out = vec![];
+        for mut pl in std::mem::take(&mut t.clips) {
+            if pl.param.is_none() && pl.clip == from && (a..e).contains(&pl.at.bar) {
+                // four / backbeat は 1 小節の clip
+                let n = e - pl.at.bar;
+                let rest = (pl.loops > n).then(|| Placement {
+                    at: Pos::bar(e),
+                    loops: pl.loops - n,
+                    ..pl.clone()
+                });
+                pl.loops = pl.loops.min(n);
+                pl.clip = to.into();
+                out.push(pl);
+                out.extend(rest);
+            } else {
+                out.push(pl);
             }
         }
+        t.clips = out;
     }
 }
 
