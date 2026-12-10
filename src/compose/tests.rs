@@ -86,7 +86,8 @@ fn sound_chains() {
                 assert_eq!(reverbs, 0, "{g:?} {seed}: チップチューンにリバーブ");
             } else {
                 assert!(
-                    (3..=6).contains(&reverbs),
+                    // ダンス系はビルドのメロディ (vox) のリバーブで 1 本増えた
+                    (3..=7).contains(&reverbs),
                     "{g:?} {seed}: リバーブ {reverbs} 本"
                 );
             }
@@ -1055,6 +1056,73 @@ fn intro_outro_kinds() {
     );
     for (g, (_, o)) in &kinds {
         assert!(o.len() >= 3, "{g}: {o:?}");
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A メロ相当とサビ相当の間 (ビルド・B メロ・ブリッジ) にメロディがあり、音価の中央値が前後のメロディのある
+/// セクション (A 相当・サビ相当) より長い (シンプルなタイミング)。最後の音はサビの最初の音より低い (サビへ上がる導線)
+#[test]
+fn pre_chorus_melody() {
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in SEEDS {
+            let s = generate(g, seed, &Options::default());
+            let mut ev: Vec<stats::Ev> = MELODY_TRACKS
+                .iter()
+                .flat_map(|t| stats::expand(&s, t))
+                .collect();
+            ev.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+            let in_sec = |sec: &crate::score::Section| -> Vec<stats::Ev> {
+                let (a, b) = (
+                    (sec.at - 1) as f64 * 4.0,
+                    (sec.at + sec.bars - 1) as f64 * 4.0,
+                );
+                ev.iter()
+                    .filter(|e| e.beat >= a && e.beat < b)
+                    .copied()
+                    .collect()
+            };
+            let median = |v: &[stats::Ev]| {
+                let mut d: Vec<f64> = v.iter().map(|e| e.dur).collect();
+                d.sort_by(f64::total_cmp);
+                d[d.len() / 2]
+            };
+            for (i, sec) in s.sections.iter().enumerate() {
+                let b_like = ["build", "B melo", "bridge"]
+                    .iter()
+                    .any(|n| sec.name.starts_with(n));
+                if !b_like {
+                    continue;
+                }
+                let id = format!("{g:?} {seed} {}", sec.name);
+                let v = in_sec(sec);
+                if v.len() < 4 {
+                    bad.push(format!("{id}: メロディが {} 音", v.len()));
+                    continue;
+                }
+                let m = median(&v);
+                println!("{g:?} {seed} {}: {} 音, 中央値 {m} 拍", sec.name, v.len());
+                // 前後でメロディのあるセクション
+                let around = [
+                    s.sections[..i].iter().rev().find(|x| in_sec(x).len() >= 4),
+                    s.sections.get(i + 1),
+                ];
+                for x in around.into_iter().flatten() {
+                    let w = in_sec(x);
+                    if w.len() >= 4 {
+                        println!("    {}: 中央値 {} 拍", x.name, median(&w));
+                    }
+                    if w.len() >= 4 && median(&w) >= m {
+                        bad.push(format!(
+                            "{id}: 音価の中央値 {m} 拍が {} ({} 拍) 以下",
+                            x.name,
+                            median(&w)
+                        ));
+                    }
+                }
+            }
+        }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

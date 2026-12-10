@@ -895,6 +895,11 @@ impl Harm {
         &self.chords[self.at[i]]
     }
 
+    /// その時点のコードの番号 (コードの変わり目の判定用)
+    pub(crate) fn chord_id(&self, t: i32) -> usize {
+        self.at[(t.max(0) as usize).min(self.at.len() - 1)]
+    }
+
     fn pc(&self, t: i32, step: i32) -> i32 {
         (self.scale.semis(step) + self.alt(t, step)).rem_euclid(12)
     }
@@ -1108,6 +1113,21 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         let track = if s.part == Outro { "lead" } else { keys };
                         mel.add(track, "tease", &shift(&v, -at, 0), at, half, 2 * BAR, oct);
                     }
+                    // ビルド (A メロ相当とドロップの間の B メロ相当): スネアロール・ライザーと共存する控えめなロングトーンで、
+                    // ドロップの最初の音の手前まで上がる。音色はリードと別の歌メロ風 (vox)
+                    Build => {
+                        let v =
+                            pre_chorus(rng, st, h, s.t(), s.bars as i32, first_step(&hook), true);
+                        mel.add(
+                            "vox",
+                            "rise",
+                            &shift(&v, -s.t(), 0),
+                            s.t(),
+                            s.bars,
+                            2 * BAR,
+                            oct,
+                        );
+                    }
                     // トランスのヴァース後半: 主題の断片で予告 (docs 2.2)
                     Verse if p.genre == Genre::Trance => {
                         let half = s.bars / 2;
@@ -1145,15 +1165,12 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 pickups(&EURO_A, h, &mut amelo, a_sec.t(), 8, &pl);
             }
             let amelo = shift(&amelo, -a_sec.t(), 0);
-            let b_sec = first(BMelo).unwrap();
-            let form = pick_form(rng, &EURO_B);
-            let (mut bmelo, _) = phrase(rng, &EURO_B, h, b_sec.t(), 8, form, None, CAD_HALF, None);
-            if let Some(pl) = plan_pickup(rng, &EURO_B, false) {
-                pickups(&EURO_B, h, &mut bmelo, b_sec.t(), 8, &pl);
-            }
-            let bmelo = shift(&bmelo, -b_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
             let (sabi, _) = theme16(rng, &EURO_SABI, sabi_sec.t(), CAD_TONIC, CAD_TONIC);
+            // B メロ: A メロ (動きがある) とサビ (フック) の間で落ち着かせてから持ち上げる、音数の少ない上行
+            let b_sec = first(BMelo).unwrap();
+            let bmelo = pre_chorus(rng, &EURO_B, h, b_sec.t(), 8, first_step(&sabi), false);
+            let bmelo = shift(&bmelo, -b_sec.t(), 0);
             for s in &p.secs {
                 match s.part {
                     Riff => mel.add("lead", "riff", &riff, s.t(), s.bars, BAR, oct),
@@ -1178,12 +1195,34 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 match s.part {
                     ThemeA => mel.add("lead", "a", &a, s.t(), s.bars, 2 * BAR, o),
                     ThemeB => mel.add("lead", "b", &b, s.t(), s.bars, 2 * BAR, o),
+                    // ブリッジ (主題 B と主題 A の再現の間): 再現の頭の音へ上がるシンプルな線。高さは再現に合わせる
+                    Bridge => {
+                        let o = oct + (p.root + 12 * oct <= 66) as i32;
+                        let v =
+                            pre_chorus(rng, &CHIP, h, s.t(), s.bars as i32, first_step(&a), false);
+                        mel.add(
+                            "lead",
+                            "bridge",
+                            &shift(&v, -s.t(), 0),
+                            s.t(),
+                            s.bars,
+                            2 * BAR,
+                            o,
+                        );
+                    }
                     _ => {}
                 }
             }
         }
     }
     mel
+}
+
+/// 素材 (相対位置) の最初の音 (アウフタクトを除く) の段数
+fn first_step(line: &[Note]) -> i32 {
+    line.iter()
+        .find(|n| n.role != melody::Role::Pickup)
+        .map_or(0, |n| n.step)
 }
 
 /// メロディの音の高さ (主音からの半音。転調後は上げ幅を足す)。比較用

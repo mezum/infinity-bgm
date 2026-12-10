@@ -1696,6 +1696,114 @@ pub(crate) fn vary_tail(
     v
 }
 
+/// B メロ (A メロ / ヴァースとサビの間) のシンプルなメロディ。音数を絞り、2 分・付点 4 分・全音符を中心に拍頭へ乗せ、
+/// コードトーンだけで狭い音域を少しずつ上がって、サビの最初の音 `target` (段数) の手前のコードトーンで止まる。
+/// `sparse` (ビルドアップ型のジャンル) はスネアロール・ライザーと共存するよう、全音符のロングトーンだけにする。
+/// 最後の小節は 3 拍で切って、サビのアウフタクトとフィルの場所を空ける
+pub(crate) fn pre_chorus(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    at: i32,
+    bars: i32,
+    target: i32,
+    sparse: bool,
+) -> Vec<Note> {
+    let cells: &[&str] = if sparse {
+        &["x---------------"]
+    } else {
+        &[
+            "x-------x-------",
+            "x-----------x---",
+            "x-----x-x-------",
+            "x---x---x-------",
+            "x---------------",
+        ]
+    };
+    // 2 小節ごとに同じリズムを繰り返す (問いと答えの形が聞き取れるように)
+    let mut v = vec![];
+    let mut pair: Vec<&str> = vec![];
+    for b in 0..bars {
+        let cell = if b == bars - 1 {
+            "x-----------...."
+        } else if b % 4 >= 2 && pair.len() == 2 {
+            pair[(b % 2) as usize]
+        } else {
+            let c = *rng.pick(cells);
+            if b % 4 < 2 {
+                if b % 4 == 0 {
+                    pair.clear();
+                }
+                pair.push(c);
+            }
+            c
+        };
+        v.extend(parse_cell(cell, at + b * BAR, 0));
+    }
+    // コードの変わり目をまたぐ音は変わり目で分ける (音高を決めた後、同じ高さならまた繋ぐ)
+    let mut k = 0;
+    while k < v.len() {
+        let n = v[k];
+        if let Some(c) = (n.start + 1..n.end()).find(|&t| h.chord_id(t) != h.chord_id(n.start)) {
+            v[k].len = c - n.start;
+            v.insert(
+                k + 1,
+                Note {
+                    start: c,
+                    len: n.end() - c,
+                    ..n
+                },
+            );
+        }
+        k += 1;
+    }
+    // 音域: サビの最初の音の 4〜6 段下から、その 1 段以上下まで
+    let top = (target - 1).min(st.hi);
+    let start = (target - rng.range(4, 6)).max(st.lo - 1).min(top - 2);
+    let n = v.len();
+    let mut prev = start;
+    for i in 0..n {
+        let t = v[i].start;
+        let x = if n > 1 {
+            i as f64 / (n - 1) as f64
+        } else {
+            1.0
+        };
+        let want = start as f64 + (top - start) as f64 * x;
+        // 上がる向きを保つ (前の音より 1 段を超えて下がらない)。サビの最初の音には届かない。
+        // 同じ高さは 2 回まで (前の 2 音と同じなら避ける)
+        let run2 = i >= 2 && v[i - 1].step == v[i - 2].step;
+        let score = |c: i32| {
+            (c as f64 - want).abs()
+                + 0.3 * (c - prev).abs() as f64
+                + if c < prev - 1 { 3.0 } else { 0.0 }
+                + if c > top { 2.0 } else { 0.0 }
+                + if run2 && c == prev { 5.0 } else { 0.0 }
+        };
+        let c = (start - 2..=top + 2)
+            .filter(|&c| h.is_ct(t, c))
+            .min_by(|&a, &b| score(a).total_cmp(&score(b)))
+            .unwrap_or(prev);
+        v[i].step = c;
+        v[i].acc = h.alt(t, c);
+        v[i].role = Role::Chord;
+        prev = c;
+    }
+    // 分けた音が同じ高さで続いていれば繋ぎ直す
+    let mut out: Vec<Note> = vec![];
+    for n in v {
+        match out.last_mut() {
+            Some(l)
+                if l.end() == n.start && l.step == n.step && l.acc == n.acc && n.start % 4 != 0 =>
+            {
+                l.len += n.len
+            }
+            _ => out.push(n),
+        }
+    }
+    out
+}
+
 /// 別の場所 (コードが違うかもしれない) に置いた音をコードに合わせ直す
 pub(crate) fn refit_line(rng: &mut Rng, st: &Style, h: &Harm, v: &mut [Note]) {
     refit(rng, st, h, v, None);
