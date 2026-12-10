@@ -914,3 +914,94 @@ fn instrument_presets_sane() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// リードの厚みの指標 (docs/metrics.md)。`LEAD_PHRASE` (16 分のリフ 1 小節 + 全音符 1 小節 (A5) + 休み 1 小節) を
+/// 描画したステレオ PCM から測る
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LeadFeats {
+    pub(super) rms: f64,
+    /// 200 Hz〜1 kHz (胴) と 2〜8 kHz (輝き) のエネルギー (全体比 dB)
+    pub(super) body: f64,
+    pub(super) air: f64,
+    /// 倍音の密度: 全音符の持続部 (8192 サンプル) のスペクトルで、100 Hz〜8 kHz のうち最大の -40 dB 以上の帯域幅 (Hz)
+    pub(super) density: f64,
+    /// L/R の相関と、モノラル化での低下 (dB)
+    pub(super) corr: f64,
+    pub(super) mono_db: f64,
+    /// 最初の音の立ち上がり (1 ms ごとのパワーが最初の 60 ms の最大の半分に届くまでの ms)
+    pub(super) rise_ms: f64,
+}
+
+pub(super) const LEAD_PHRASE: &str = "1':16 3' 5' 8' 5' 3' 1' 3' 5' 3' 1' 3' 5' 8' 5' 3' | 1'':1 | .:1";
+
+pub(super) fn lead_feats(pcm: &[f32]) -> LeadFeats {
+    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+    let e = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+    let total = e(&mono).max(1e-12);
+    let below = |f: f32| e(&lowpass(&mono, f));
+    let db = |x: f64| 10.0 * (x.max(1e-12) / total).log10();
+    let m = measure(pcm);
+    // 全音符 (2 小節目) の頭から 0.4 秒後
+    let at = (4.0 * 60.0 / 145.0 * 48000.0 + 0.4 * 48000.0) as usize;
+    let n = 8192;
+    let seg = &mono[at..at + n];
+    let df = 48000.0 / n as f64;
+    let tau = std::f64::consts::TAU;
+    let mags: Vec<f64> = ((100.0 / df) as usize..(8000.0 / df) as usize)
+        .map(|k| {
+            let w = tau * k as f64 / n as f64;
+            let (mut re, mut im) = (0f64, 0f64);
+            for (i, &x) in seg.iter().enumerate() {
+                let h = 0.5 - 0.5 * (tau * i as f64 / n as f64).cos();
+                let (s, c) = (w * i as f64).sin_cos();
+                re += x as f64 * h * c;
+                im -= x as f64 * h * s;
+            }
+            re * re + im * im
+        })
+        .collect();
+    let mx = mags.iter().cloned().fold(0.0, f64::max);
+    let density = mags.iter().filter(|&&p| p > mx * 1e-4).count() as f64 * df;
+    let fr: Vec<f64> = mono[..48 * 60].chunks(48).map(e).collect();
+    let pk = fr.iter().cloned().fold(0.0, f64::max);
+    let rise = fr.iter().position(|&p| p >= pk * 0.5).unwrap_or(0) as f64;
+    LeadFeats {
+        rms: m.rms_db,
+        body: db(below(1000.0) - below(200.0)),
+        air: db(below(8000.0) - below(2000.0)),
+        density,
+        corr: m.corr,
+        mono_db: m.mono_db,
+        rise_ms: rise,
+    }
+}
+
+/// 厚いリード (euro_thick_lead): NaN なし・音域の両端で破綻しない・ブロックサイズによらず同じ PCM・
+/// 厚みの指標 (胴・倍音の密度) が従来のシンセリフ用 (euro_hyper_saw) より上で、芯は中央 (左右の相関 0.8 以上・モノラル化で -1 dB 以内。曲のモノラル互換の余裕を食わない)
+#[test]
+fn euro_thick_lead() {
+    let peak = |x: &[f32]| x.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let one = |p: &str, notes: &str| one_score(&format!("{{type: synth, preset: {p}}}"), notes, 3);
+    let s = one("euro_thick_lead", LEAD_PHRASE);
+    let x = crate::render(&s).unwrap().pcm;
+    let old = crate::render(&one("euro_hyper_saw", LEAD_PHRASE)).unwrap().pcm;
+    let (t, h) = (lead_feats(&x), lead_feats(&old));
+    println!("thick {t:?}\nhyper {h:?}");
+    assert!(x.iter().all(|v| v.is_finite()) && peak(&x) < 0.88);
+    assert!(render_blocks(&s, 77) == x, "ブロックサイズで結果が変わった");
+    let ex = crate::render(&one("euro_thick_lead", INST_EXTREMES))
+        .unwrap()
+        .pcm;
+    let half = ex.len() / 3;
+    assert!(ex.iter().all(|v| v.is_finite()) && peak(&ex) < 0.95);
+    assert!(rms_db(&ex[..half]) > -60.0 && rms_db(&ex[half..2 * half]) > -60.0);
+    assert!((t.rms - h.rms).abs() < 6.0, "音量 {:.1} / {:.1}", t.rms, h.rms);
+    assert!(t.body > h.body + 1.5, "胴 {:.1} / {:.1}", t.body, h.body);
+    assert!(
+        t.density > h.density * 1.2,
+        "密度 {} / {}",
+        t.density,
+        h.density
+    );
+    assert!(t.mono_db > -1.0 && t.corr > 0.8, "{t:?}");
+}
