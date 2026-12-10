@@ -936,6 +936,145 @@ fn instrument_report() {
     }
 }
 
+/// 音源の呼び名 (プリセット、無ければ波形。ドラムは種類 / キット)
+fn inst_key(i: &crate::score::Instrument) -> String {
+    match i {
+        crate::score::Instrument::Synth(p) => p
+            .preset
+            .map_or(format!("osc {:?}", p.osc), |x| format!("{x:?}")),
+        crate::score::Instrument::Drum(d) => format!("{:?}/{:?}", d.kind, d.kit),
+    }
+}
+
+/// ジャンルの音源の棚卸し (docs/sound_design.md「ジャンル別の音源の現状」)。`GS_GENRE=house` (既定)、`GS_SEEDS=25` (曲数)、
+/// `GS_MIX=2` (曲全体を描画する曲数)。(1) トラック × 音源ごとの曲数と、単体の特徴量の平均 (ドラムは 1 発、他は
+/// TIMBRE_PARTS のフレーズ。サイドチェインを外したチェーン込み): 帯域・重心・アタック・-20 / -40 dB までの長さ・
+/// キックの基音 (5 / 20 / 60 / 120 ms)、(2) スウィング (16 分の裏の位置、50% = ストレート)、(3) 曲全体とドロップの RMS・帯域。
+/// `cargo test --release -- --ignored genre_sound_report --nocapture`
+#[test]
+#[ignore]
+fn genre_sound_report() {
+    let env = |k: &str, d: &str| std::env::var(k).unwrap_or(d.into());
+    let g: Genre = env("GS_GENRE", "house").parse().unwrap();
+    let n: u64 = env("GS_SEEDS", "25").parse().unwrap();
+    let nmix: usize = env("GS_MIX", "2").parse().unwrap();
+    let seeds: Vec<u64> = SEEDS
+        .iter()
+        .copied()
+        .chain(100..)
+        .take(n as usize)
+        .collect();
+    let songs: Vec<Score> = seeds
+        .iter()
+        .map(|&s| generate(g, s, &Options::default()))
+        .collect();
+    let phrase = |track: &str| -> Option<(&str, Follow, i32)> {
+        let name = match track {
+            "shaker" | "rev_kick" => "hat",
+            "ep" | "str" | "pno" | "gtr" | "gtr2" => "chords",
+            "pad2" => "pad",
+            "sub" | "tri" => "bass",
+            "pulse2" | "gtr_lead" => "lead",
+            t => t,
+        };
+        TIMBRE_PARTS
+            .iter()
+            .find(|p| p.0 == name)
+            .map(|p| (p.1, p.2, p.3))
+    };
+    // (track, 音源) → (曲数, 特徴量の和)
+    let mut inv: BTreeMap<(String, String), (usize, Vec<Hit>)> = BTreeMap::new();
+    for s in &songs {
+        for t in &s.tracks {
+            if t.clips.iter().all(|c| c.param.is_some()) {
+                continue;
+            }
+            let e = inv
+                .entry((t.name.clone(), inst_key(&t.inst)))
+                .or_insert((0, vec![]));
+            e.0 += 1;
+            if let Some((text, f, o)) = phrase(&t.name)
+                && let Some(pcm) = solo_pcm(s, &t.name, text, f, o)
+            {
+                e.1.push(hit_feats(&pcm));
+            }
+        }
+    }
+    println!("## {g:?} ({} 曲)", songs.len());
+    println!(
+        "| track | 音源 | 曲数 | RMS | <120 / 500 / 2k / 8k / > (dB) | 重心 Hz | アタック ms | -20 / -40 dB ms | 基音 5 / 20 / 60 / 120 ms (Hz) |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for ((t, k), (cnt, hs)) in &inv {
+        if hs.is_empty() {
+            println!("| {t} | {k} | {cnt} | | | | | | |");
+            continue;
+        }
+        let n = hs.len() as f64;
+        let avg = |f: &dyn Fn(&Hit) -> f64| hs.iter().map(f).sum::<f64>() / n;
+        let b: Vec<String> = (0..5)
+            .map(|i| format!("{:.0}", avg(&|h| h.bands[i])))
+            .collect();
+        let f0 = if t.contains("kick") {
+            (0..4)
+                .map(|i| format!("{:.0}", avg(&|h| h.f0[i])))
+                .collect::<Vec<_>>()
+                .join(" / ")
+        } else {
+            String::new()
+        };
+        println!(
+            "| {t} | {k} | {cnt} | {:.1} | {} | {:.0} | {:.1} | {:.0} / {:.0} | {f0} |",
+            avg(&|h| h.rms),
+            b.join(" / "),
+            avg(&|h| h.centroid),
+            avg(&|h| h.attack_ms),
+            avg(&|h| h.t20_ms),
+            avg(&|h| h.t40_ms),
+        );
+    }
+    for tr in ["hat", "ohat", "shaker", "perc", "bass", "chords"] {
+        let v: Vec<f64> = songs.iter().filter_map(|s| swing_of(s, tr)).collect();
+        if !v.is_empty() {
+            println!(
+                "スウィング {tr}: {:.1}% ({} 曲)",
+                v.iter().sum::<f64>() / v.len() as f64,
+                v.len()
+            );
+        }
+    }
+    println!(
+        "\n| seed | RMS | peak | 曲全体 <120 / 500 / 2k / 8k / > | ドロップ <120 / 500 / 2k / 8k / > | モノ化 |"
+    );
+    println!("|---|---|---|---|---|---|");
+    for (s, seed) in songs.iter().zip(&seeds).take(nmix) {
+        let r = crate::render(s).unwrap();
+        let m = measure(&r.pcm);
+        let fr = &r.meta.bars;
+        let mut drop = vec![];
+        for sec in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
+            let a = fr[sec.at as usize - 1] as usize * 2;
+            let e = fr[(sec.at + sec.bars - 1) as usize] as usize * 2;
+            drop.extend_from_slice(&r.pcm[a..e.min(r.pcm.len())]);
+        }
+        let d = measure(&drop);
+        let peak = 20.0 * r.pcm.iter().fold(0f32, |m, x| m.max(x.abs())).log10();
+        let f = |b: &[f64; 5]| {
+            b.iter()
+                .map(|x| format!("{x:.1}"))
+                .collect::<Vec<_>>()
+                .join(" / ")
+        };
+        println!(
+            "| {seed} | {:.1} | {peak:.1} | {} | {} | {:.2} |",
+            m.rms_db,
+            f(&m.bands),
+            f(&d.bands),
+            m.mono_db
+        );
+    }
+}
+
 /// トラックのパンの一覧 (固定のパン・notepan・width・autopan / tremolo の位相・ピンポンのディレイ)
 fn pan_layout(s: &Score) -> String {
     use crate::fx::FxSpec;

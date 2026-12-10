@@ -123,6 +123,7 @@ cargo test --release spice_rules -- --nocapture                       # dim / su
 | dim、sus2/4 の使うタイミングを減らした方が良い。特に euro-beat で不自然な移動の仕方を感じた。スパイスなので入れすぎると曲を変質させる (docs/harmony.md 10 章) | dim / sus のある曲の割合・1 曲あたりの数・どちらも無い曲・未解決の sus・メロディの 3 度とぶつかる sus・前後が半音で繋がらない dim (`spice_report`。改善前 eurobeat dim 45%・sus 82%・どちらも無い 12%、跳躍で入る dim 31/34、改善後 dim 3%・sus 35%・どちらも無い 65%) | 未解決の sus・3 度とぶつかる sus・半音で繋がらない dim が 0、dim のある曲 2 割以下 (eurobeat 1 割以下)、どちらも無い曲 45% 以上 (全体で半分以上)、1 曲に dim 2・sus 3 まで (`spice_rules`)。dim の無い曲 85% 以上・sus の無い曲 50% 以上 (`dim_and_sus_places`)、場所外の sus 0.3 / 曲以下 (`mood_limits`) |
 | パンをもう少し大袈裟に左右に振って音空間を広く使って欲しい (docs/sound_design.md「ステレオの広がり」) | Side / Mid のエネルギー比・帯域別の L/R 相関・L/R の RMS の差 (曲全体・セクション)・モノラル化の RMS の低下・1 拍ごとの L/R の動き (`stereo_report`。改善前 S/M ダンス系 -8.3〜-11.2 dB・チップ -26.0 dB、改善後 -6.8〜-8.1 dB・-22.0 dB) | S/M ダンス系 -10.5 dB 以上・チップチューン -24 dB 以上、モノラル化 -1.5 dB 以内、150 Hz 以下の相関 0.9 以上、L−R 曲全体 ±1 dB・セクション ±2.5 dB、キック・ベース・リードは中央 (`stereo_width_and_mono`) |
 | Euro Beat はもうちょっと厚みのあるリードや主旋律にしたい (docs/sound_design.md「ユーロビートのリード」) | リードの厚みの指標 (`lead_feats`: 200 Hz〜1 kHz の胴・2〜8 kHz の輝きのエネルギー比、全音符の持続部の倍音の密度 (最大 -40 dB 以上の帯域幅)、L/R 相関・モノラル化、立ち上がり)、曲中のサビでの lead と全体の RMS の差 (`euro_lead_report`。改善前 (euro_hyper_saw、チェーン込み) 胴 -5.4 dB・相関 0.60・サビの lead − 全体 平均 -10.6 dB、改善後 (euro_thick_lead) -3.2 dB・0.70・-10.1 dB) | 単体で胴が従来より 1.5 dB 以上・倍音の密度が 1.2 倍以上、音量 ±6 dB、L/R 相関 0.8 以上・モノラル化 -1 dB 以内、NaN なし・両端・ブロックサイズ非依存 (`euro_thick_lead`)。ユーロビートの曲の半分以上が厚いリード・従来のシンセリフ用も 2 曲以上 (`eurobeat_shape`) |
+| House の音源がちょっと House っぽくないかも。どんなパラメータの音源が使われているか調査してそれっぽさを高めたい (docs/sound_design.md「ジャンル別の音源の現状と調整」) | トラック × 音源ごとの曲数と単体の特徴量 (帯域・重心・アタック・-20 / -40 dB までの長さ・キックの基音の落ち方)、16 分の裏の位置 (スウィング)、曲全体とドロップの帯域 (`genre_sound_report`。ハウスの改善前: スウィング 50 %・ベースの 17/25 が鋸歯状波・ハットの重心 11.6 kHz・シェイカーの -20 dB まで 28 ms、改善後: 56.4 %・鋸歯状波 5/25 (FM 12・オルガン 5)・9.7 kHz・89 ms) | ハウス: ハット・シェイカーのスウィング 54〜58 % でキック・クラップ・ベースはストレート、キックの基音 (5 ms で 120 Hz 以上・120 ms で 45〜60 Hz)・-20 dB まで 200〜450 ms、ハットの重心 10.5 kHz 以下、シェイカーはアタック 1 ms 以上・-20 dB まで 60 ms 以上、ベースの鋸歯状波 3 割以下・オルガン + FM 半分以上、パッド・リードのリバーブ 0.75 以下 (`house_sound`) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -225,7 +226,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` |
 | `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `lead_harmony` `bass_root_degree` `bass_pattern_distribution` |
 | `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` |
-| `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` `euro_thick_lead` |
+| `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` `euro_thick_lead` `house_sound` |
 | `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
 | `mood.rs` | `mood_limits` `mood_levels_keep_limits` `mood_parse_auto_and_overlap_keys` `mood_changes_in_endless_chain` |
 | `title.rs` | `title_variety` `title_matches_mood` |
@@ -235,7 +236,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/title.rs` | `title_report` |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |

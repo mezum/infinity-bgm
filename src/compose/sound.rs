@@ -19,6 +19,7 @@ use crate::synth::{
     ChimeDir, DrumKind, DrumKit, DrumParams, EnvParams, FilterMode, LfoParams, LfoWave, ModDst,
     ModRoute, ModSrc, NoiseKind, Preset, SynthParams, Wave,
 };
+use std::collections::BTreeSet;
 
 /// `fx!(Eq { hp: 200.0 })` → `FxSpec::Eq(Eq { hp: 200.0, ..Default::default() })`
 macro_rules! fx {
@@ -26,6 +27,9 @@ macro_rules! fx {
         FxSpec::$t(crate::fx::$t { $($f: $v,)* ..Default::default() })
     };
 }
+
+/// シェイカー (ハウスだけ) の音量
+const SHAKER_VOL: f32 = 0.16;
 
 /// サイドチェインの検出元 (キック) のピーク (dBFS)。キックの eq 通過後の実測値
 const KICK_PEAK_DB: f32 = 0.0;
@@ -193,6 +197,8 @@ enum Bass {
     Octave,
     /// M1 オルガンベース (ハウス)
     HouseOrgan,
+    /// FM ベース (ハウス。DX100 / TX81Z 風の頭だけ明るい短いベース)
+    HouseFm,
     /// ローリングベース (トランス)
     TranceRolling,
     /// 歪ませたミッドベース (EDM、8 分でフィルタがうなる)
@@ -274,7 +280,16 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Chiptune => &[Lead::Chip],
     });
     let bass = *rng.pick(match g {
-        House => &[Bass::HouseOrgan, Bass::SawPluck, Bass::Acid][..],
+        // オルガンベース・FM ベースが主 (鋸歯状波のプラックは時々。アシッドはパターンで決まる)
+        House => &[
+            Bass::HouseOrgan,
+            Bass::HouseOrgan,
+            Bass::HouseOrgan,
+            Bass::HouseFm,
+            Bass::HouseFm,
+            Bass::HouseFm,
+            Bass::SawPluck,
+        ][..],
         Trance => &[Bass::TranceRolling, Bass::TranceRolling, Bass::Acid],
         Edm => &[Bass::Growl, Bass::Reese, Bass::SawDrive],
         Eurobeat => &[Bass::Octave, Bass::Octave, Bass::Fm],
@@ -308,7 +323,12 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         arp,
         motion,
         delay: *rng.pick(&[0.75, 0.75, 0.5, 1.5]),
-        hall: *rng.pick(&[0.78, 0.85, 0.92]),
+        // ハウスは短め (ルーム〜小さいホール)。他は大きいホール
+        hall: if g == House {
+            *rng.pick(&[0.6, 0.66, 0.72])
+        } else {
+            *rng.pick(&[0.78, 0.85, 0.92])
+        },
         scoop: rng.chance(0.5),
         bits: *rng.pick(&[6.0, 7.0, 8.0]),
         pad: Preset::Pad,
@@ -411,6 +431,7 @@ fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
 
 fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     let chip = g == Genre::Chiptune;
+    let house = g == Genre::House;
     let kit = kit_of(g);
     let noise = if chip {
         NoiseKind::Lfsr
@@ -480,17 +501,19 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             } else {
                 noise
             };
-            d.tone = 0.7;
+            // ハウスは少し暗く (90 年代のハウスのハットは高域を削った温かい音。docs/sound_design.md「ハウス」)
+            d.tone = if house { 0.45 } else { 0.7 };
             d.attack = 0.001;
             d.kit = kit;
         }),
-        0.16,
+        if house { 0.26 } else { 0.16 },
         0.15,
         vec![
             fx!(Eq {
                 hp: 500.0,
                 high: -2.0,
-                high_freq: 10000.0
+                high_freq: 10000.0,
+                lp: if house { 11000.0 } else { 0.0 }
             }),
             fx!(Notepan {
                 mode: crate::fx::NotepanMode::Alternate,
@@ -539,17 +562,22 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         ],
         none,
     );
-    // シェイカー (ハウス): キックで軽く揺らす (docs 1.7)
+    // シェイカー (ハウス): 柔らかい立ち上がり (粒が擦れる) と少し長い減衰、ハットより低い帯域。キックで軽く揺らす (docs 1.7)
     b.track(
         "shaker",
         drum(DrumKind::Hat, |d| {
-            d.tone = 0.9;
-            d.decay = 0.4;
+            (d.tone, d.decay, d.attack) = (0.35, 1.4, 0.004);
             d.kit = kit;
         }),
-        0.13,
+        SHAKER_VOL,
         -0.35,
-        vec![fx!(Eq { hp: 600.0 }), sidechain(3.0, 3.0, 1.0, 100.0)],
+        vec![
+            fx!(Eq {
+                hp: 600.0,
+                lp: 9000.0
+            }),
+            sidechain(3.0, 3.0, 1.0, 100.0),
+        ],
         none,
     );
     b.track(
@@ -1051,9 +1079,21 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound, p: &Plan) {
                 sc(12.0),
             ],
         ),
+        // M1 オルガンベース: 5 度 + 1 オクターブ上 (+19 半音) の矩形波を薄く足してドローバー風の倍音にし、ローパスを
+        // 低めに、発音の頭に短いノイズのクリック (オルガンのキークリック)。減衰は短めで歯切れ良く
         Bass::HouseOrgan => (
             synth(Some(Preset::HouseOrganBass), |s| {
-                adsr(s, 0.002, 0.25, 0.55, 0.05);
+                adsr(s, 0.002, 0.2, 0.45, 0.05);
+                (s.osc2_level, s.osc2_pitch) = (0.14, 19.0);
+                (s.noise, s.noise_decay) = (0.12, 0.006);
+                s.filter.cutoff = 900.0;
+            }),
+            0.3,
+            vec![tidy(35.0), sc(9.0)],
+        ),
+        Bass::HouseFm => (
+            synth(Some(Preset::HouseFmBass), |s| {
+                adsr(s, 0.001, 0.22, 0.3, 0.04);
             }),
             0.3,
             vec![tidy(35.0), sc(9.0)],
@@ -2419,5 +2459,72 @@ pub(super) fn stereo(b: &mut Builder, p: &Plan) {
             follow: Follow::None,
             param: Some("fx.width.amount".into()),
         });
+    }
+}
+
+// ---------------------------------------------------------------------------
+// スウィング (docs/sound_design.md「ハウス」)
+// ---------------------------------------------------------------------------
+
+/// ハウスのスウィング (MPC / TR-909 のシャッフル): ハット・シェイカーの 16 分の刻みで、8 分の中の 2 つ目の 16 分を遅らせる。
+/// 量は曲ごとに 54.7 / 56.3 / 57.8 % (8 分の中の位置。50 % がストレート、66.7 % が 3 連)。キック・クラップ・ベース・
+/// コードはストレートのまま (909 も楽器ごとに掛け外しできる)。乱数は別の系列 ("groove") なので他は変わらない。
+/// 作曲の最後に呼ぶ (clip を `<名前>_sw` に差し替える)
+pub(super) fn groove(b: &mut Builder, p: &Plan) {
+    use crate::score::Token;
+    if p.genre != Genre::House {
+        return;
+    }
+    // 2 進で割り切れる長さ (1/128 拍単位) にして、ループの長さに誤差を溜めない
+    let k = *Rng::new(p.seed, "groove").pick(&[35.0, 36.0, 36.0, 37.0]);
+    let (first, second) = (k / 128.0, (64.0 - k) / 128.0);
+    for name in ["hat", "shaker"] {
+        let Some(ti) = b.tracks.iter().position(|t| t.name == name) else {
+            continue;
+        };
+        let used: BTreeSet<String> = b.tracks[ti]
+            .clips
+            .iter()
+            .filter(|c| c.param.is_none())
+            .map(|c| c.clip.clone())
+            .collect();
+        for clip in used {
+            let Some(seq) = b.clips[&clip].notes.clone() else {
+                continue;
+            };
+            // 16 分の音・休符 (8 分の頭か裏から) と、8 分の頭から始まる 8 分の倍数の長さだけなら書き換えられる
+            let (mut pos, mut out, mut swung) = (0.0f64, vec![], false);
+            let mut ok = true;
+            for mut t in seq.0 {
+                let dur = match &mut t {
+                    Token::Note { dur, .. } | Token::Rest { dur } => dur,
+                    Token::Bar => {
+                        out.push(t);
+                        continue;
+                    }
+                };
+                let even = (pos * 2.0).fract() == 0.0;
+                let d = *dur;
+                if d == 0.25 {
+                    *dur = if even { first } else { second };
+                    swung |= !even;
+                } else if !(even && (d * 2.0).fract() == 0.0) {
+                    ok = false;
+                    break;
+                }
+                pos += d;
+                out.push(t);
+            }
+            if !ok || !swung {
+                continue;
+            }
+            let sw = format!("{clip}_sw");
+            let mut c = b.clips[&clip].clone();
+            c.notes = Some(crate::score::NoteSeq(out));
+            b.clips.insert(sw.clone(), c);
+            for pl in b.tracks[ti].clips.iter_mut().filter(|c| c.clip == clip) {
+                pl.clip = sw.clone();
+            }
+        }
     }
 }
