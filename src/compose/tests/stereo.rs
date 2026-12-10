@@ -117,8 +117,18 @@ pub(super) fn stereo_of(r: &crate::Rendered) -> Stereo {
 fn stereo_width_and_mono() {
     use crate::fx::FxSpec;
     let mut bad = vec![];
-    for g in GENRES {
-        let s = generate(g, 2, &Options::default());
+    // 描画が重い (1 曲数秒〜十数秒) ので、ジャンルごとに並列に作曲・描画する。検査は下でジャンルの順に行う
+    let songs: Vec<(Score, Stereo)> = std::thread::scope(|sc| {
+        let hs = GENRES.map(|g| {
+            sc.spawn(move || {
+                let s = generate(g, 2, &Options::default());
+                let x = stereo_of(&crate::render(&s).unwrap());
+                (s, x)
+            })
+        });
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (g, (s, x)) in GENRES.into_iter().zip(songs) {
         let id = format!("{g:?}");
         for t in &s.tracks {
             let wide = t.fx.iter().any(|f| {
@@ -132,7 +142,6 @@ fn stereo_width_and_mono() {
                 bad.push(format!("{id}: {} が中央にない", t.name));
             }
         }
-        let x = stereo_of(&crate::render(&s).unwrap());
         // 改善前 (パンが控えめ) は dance 系 -12.4〜-7.0 dB、チップチューン -26 dB
         let min_sm = if g == Genre::Chiptune { -24.0 } else { -10.5 };
         if x.sm_db < min_sm {
