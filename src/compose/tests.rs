@@ -92,12 +92,13 @@ fn sound_chains() {
             }
             for t in &s.tracks {
                 let has = |name: &str| t.fx.iter().any(|f| f.name() == name);
-                let sidechained =
-                    t.fx.iter()
-                        .any(|f| matches!(f, FxSpec::Comp(c) if c.source == "kick"));
+                let sidechained = t.fx.iter().any(|f| {
+                    matches!(f, FxSpec::Comp(c) if c.source.starts_with("kick"))
+                        || matches!(f, FxSpec::Duck(d) if d.source.starts_with("kick"))
+                });
                 match t.name.as_str() {
                     // 低域 (キック・ベース) は中央・ドライ。他のパートは eq か filter で低域を切る
-                    "kick" | "bass" | "tri" => {
+                    "kick" | "kick_sc" | "bass" | "sub" | "tri" => {
                         assert!(!has("reverb") && t.pan == 0.0, "{g:?} {seed}: {}", t.name)
                     }
                     _ if g != Genre::Chiptune => {
@@ -110,7 +111,10 @@ fn sound_chains() {
                     _ => {}
                 }
                 if g != Genre::Chiptune
-                    && matches!(t.name.as_str(), "bass" | "pad" | "chords" | "lead")
+                    && matches!(
+                        t.name.as_str(),
+                        "bass" | "sub" | "pad" | "pad2" | "chords" | "lead"
+                    )
                 {
                     assert!(
                         sidechained,
@@ -316,7 +320,7 @@ fn render_all() {
             assert_eq!(nan, 0);
             assert!((120.0..=180.0).contains(&secs));
             assert!(
-                (-18.0..=-12.0).contains(&rms_db),
+                (-17.0..=-14.0).contains(&rms_db),
                 "{g:?} {seed}: RMS {rms_db:.1}"
             );
             assert!(peak <= 0.9);
@@ -660,6 +664,9 @@ fn pump_report() {
                     }
                 }
                 let total: f64 = ed.iter().sum();
+                if total < 1e-6 {
+                    continue; // ドロップで鳴らないトラック
+                }
                 let row: Vec<String> = ew
                     .iter()
                     .zip(&ed)
@@ -754,4 +761,68 @@ fn four_bar_grid() {
     let n = bad.len();
     bad.truncate(40);
     assert!(n == 0, "{n} 件\n{}", bad.join("\n"));
+}
+
+/// パッド系プリセットの音量 (RMS) と描画負荷を、同じ和音 (3 和音 × 4 小節) で pad と比べる。
+/// 音量は pad との差が ±3 dB 以内、負荷は pad の 2 倍以内であること。
+/// `cargo test --release -- --ignored preset_report --nocapture`
+#[test]
+#[ignore]
+fn preset_report() {
+    let presets = [
+        "pad",
+        "warm_pad",
+        "string_pad",
+        "choir_pad",
+        "glass_pad",
+        "sweep_pad",
+        "dark_pad",
+        "pwm_pad",
+        "air_pad",
+    ];
+    let measure = |preset: &str| {
+        let y = format!(
+            r#"
+title: t
+genre: trance
+bars: 8
+tempo: [{{at: 1, bpm: 145}}]
+key: [{{at: 1, root: A3, scale: minor}}]
+clips:
+  c: {{ notes: "[1 3 5]:1 | [6, 1 3]:1 | [4 6 8]:1 | [5 7 9]:1" }}
+tracks:
+  - name: p
+    inst: {{ type: synth, preset: {preset} }}
+    clips: [{{clip: c, at: 1, loop: 2}}]
+"#
+        );
+        let s = Score::from_yaml(&y).unwrap();
+        let t0 = std::time::Instant::now();
+        let mut el = 0.0;
+        let mut pcm = vec![];
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            pcm = crate::render(&s).unwrap().pcm;
+            el += t.elapsed().as_secs_f64() / 3.0;
+        }
+        let _ = t0;
+        let rms = (pcm.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / pcm.len() as f64).sqrt();
+        (20.0 * rms.log10(), el)
+    };
+    let (base_rms, base_t) = measure("pad");
+    println!("| preset | RMS dBFS | pad との差 | 描画秒 (13 秒分) | pad 比 |");
+    println!("|---|---|---|---|---|");
+    let mut bad = vec![];
+    for p in presets {
+        let (rms, t) = measure(p);
+        println!(
+            "| {p} | {rms:.1} | {:+.1} | {t:.3} | {:.2} |",
+            rms - base_rms,
+            t / base_t
+        );
+        if (rms - base_rms).abs() > 3.0 || t > base_t * 2.0 {
+            bad.push(p);
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
 }

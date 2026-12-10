@@ -93,6 +93,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     let harm = Harm::new(plan.scale, &plan.chords);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
+    layer_low(&mut b, &plan);
     let mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
     emit_melody(&mut b, &plan, mel);
     layer_copies(&mut b, &plan);
@@ -685,19 +686,19 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
 
     let kit = match genre {
         Genre::House => Kit {
-            bass: rng.pick(&["bass_house", "bass_off", "bass_gallop"]),
+            bass: rng.pick(&["bass_house", "bass_off", "bass_gallop", "bass_pump"]),
             chords: rng.pick(&["stab", "stab_off"]),
             arp: "",
             perc: "perc_house",
         },
         Genre::Trance => Kit {
-            bass: rng.pick(&["bass_roll", "bass_roll", "bass_off"]),
+            bass: rng.pick(&["bass_roll", "bass_roll", "bass_off", "bass_roll16"]),
             chords: "gate",
             arp: rng.pick(&["arp_updown", "arp_up", "arp_pedal", "arp_oct"]),
             perc: "perc_trance",
         },
         Genre::Edm => Kit {
-            bass: rng.pick(&["bass_off", "bass_electro"]),
+            bass: rng.pick(&["bass_off", "bass_electro", "bass_sus"]),
             chords: "pluck",
             arp: "arp_up",
             perc: "perc_tribal",
@@ -1193,6 +1194,38 @@ fn emit_melody(b: &mut Builder, p: &Plan, mut mel: Mel) {
     }
 }
 
+/// 低域とサイドチェインのレイヤー: ゴーストキック (kick_sc) にキックの配置を写し、サブベース (sub) に
+/// ベースの配置を写す。サブは、ベースが裏拍だけのパターンなら持続音 (bass_sus) にしてキックでうねらせる
+fn layer_low(b: &mut Builder, p: &Plan) {
+    let copy = |b: &Builder, from: &str| -> Vec<Placement> {
+        b.tracks
+            .iter()
+            .find(|t| t.name == from)
+            .map(|t| {
+                t.clips
+                    .iter()
+                    .filter(|c| c.param.is_none())
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    if b.has("kick_sc") {
+        for pl in copy(b, "kick") {
+            b.place("kick_sc", pl);
+        }
+    }
+    if b.has("sub") {
+        let sus = !sound::bass_on_kick(p.kit.bass);
+        for mut pl in copy(b, "bass") {
+            if sus && (pl.clip == "bass_off" || pl.clip == p.kit.bass) {
+                pl.clip = "bass_sus".into();
+            }
+            b.place("sub", pl);
+        }
+    }
+}
+
 /// メロディのレイヤー: オクターブ上の重ね (ドロップ後半)、チップチューンのエコーと 3 度下のハーモニー
 fn layer_copies(b: &mut Builder, p: &Plan) {
     let lead: Vec<Placement> = b
@@ -1284,6 +1317,13 @@ const PATTERNS: &[(&str, &str)] = &[
     ("perc_tribal", "x:16 . . x . . x . . . x . . x . ."),
     // ベース (follow: root)
     ("bass_off", ".:8 1 . 1 . 1 . 1"),
+    // キックと同じ拍にも音がある持続的 / ローリングなベース (サイドチェインでうねらせる)
+    (
+        "bass_roll16",
+        "1:16 1@70 1@85 1@75 1 1@70 1@85 1@75 1 1@70 1@85 1@75 1 1@70 1@85 1@75",
+    ),
+    ("bass_pump", "1:8 1@80 1 1@80 1 1@80 1 1@80"),
+    ("bass_sus", "1:1"),
     (
         "bass_roll",
         ".:16 1 1@75 1@85 . 1 1@75 1@85 . 1 1@75 1@85 . 1 1@75 1@85",
@@ -1494,6 +1534,11 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.put("shaker", "shaker", a, n);
             }
             b.put("bass", k.bass, a, n);
+            if g != Genre::Eurobeat {
+                // コードを支える薄いパッド (キックでポンピング)
+                b.put("pad", pad, a, n);
+                b.hold("pad", "filter.cutoff", a, 3000.0);
+            }
             match g {
                 Genre::House => b.put("chords", k.chords, a, n),
                 Genre::Trance => {
@@ -1531,6 +1576,13 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.put("fall", "hit", a, 1);
             }
             b.put("pad", pad, a, n);
+            // ブレイク: 高域のパッドを重ねて広く明るく。ゴーストキックがあればパッドのポンピングを続ける
+            if b.has("pad2") {
+                b.put("pad2", "pad", a, n);
+            }
+            if b.has("kick_sc") {
+                b.put("kick_sc", "four", a, n);
+            }
             b.sweep("pad", "filter.cutoff", a, n, 300.0, 3500.0);
             // ブレイク: 空間を広げる (パッドのリバーブと幅、主題を弾く鍵盤のリバーブ)。次のセクションで戻す
             let keys = if g == Genre::House { "lead" } else { "keys" };
@@ -1730,6 +1782,10 @@ impl Builder {
             kime,
             starts,
         }
+    }
+
+    fn has(&self, track: &str) -> bool {
+        self.tracks.iter().any(|t| t.name == track)
     }
 
     fn notes(&mut self, name: &str, text: &str) -> String {
