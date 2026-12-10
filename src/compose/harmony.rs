@@ -290,6 +290,40 @@ pub(super) fn foreshadow(
     used
 }
 
+/// 前の曲と重ねるイントロのコード: 小節ごとに、前の曲の最後の 16 小節のうち重なる 2 小節 (ロングミックス 16 小節では
+/// アウトロの前の 8 小節、フィルタースイープ・8 小節のミックスではアウトロ) と半音でぶつかる組が最も少ないダイアトニックの
+/// 三和音を選ぶ (同じなら元のコード、主和音、平行調の主和音の順)。`tonic` は重ねる間の主音 (音程のずれを含む)
+pub(super) fn fit_intro(scale: Scale, tonic: i32, bars: &mut [String], prev: &[u16]) {
+    let minor = scale.semis(2) == 3;
+    let mask = |c: &str| -> u16 {
+        c.split_whitespace().fold(0, |m, c| {
+            let (r, tones) = info(scale, c);
+            tones
+                .iter()
+                .fold(m, |m, &x| m | 1 << (tonic + r + x).rem_euclid(12))
+        })
+    };
+    let order: &[&str] = if minor {
+        &["1", "3", "6", "4", "7", "5"]
+    } else {
+        &["1", "6", "4", "5", "2", "3"]
+    };
+    for (i, bar) in bars.iter_mut().enumerate() {
+        let (pre, out) = (prev[i % 8], prev[8 + i % 8]);
+        let cost = |c: &str| {
+            let m = mask(c);
+            crate::compose::rubs(m, pre) + crate::compose::rubs(m, out)
+        };
+        let orig = bar.clone();
+        let best = std::iter::once(orig.as_str())
+            .chain(order.iter().copied())
+            .min_by_key(|c| cost(c))
+            .unwrap()
+            .to_string();
+        *bar = best;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 借用和音・変化和音
 // ---------------------------------------------------------------------------

@@ -929,3 +929,28 @@ pub fn foreshadow_lead(s: &Score) -> Option<u32> {
     }
     first.map(|b| m - b)
 }
+
+/// 小節ごとのコードの構成音 (絶対的なピッチクラスのビットマスク。1 小節に複数のコードがあれば合わせる)
+pub fn bar_masks(s: &Score) -> Vec<u16> {
+    let cx = Ctx::new(s);
+    let mut out = vec![0u16; s.bars as usize];
+    for &(t, ref c) in &cx.chords {
+        let (root, sc) = cx.key(t);
+        let r = root + sc.semis(c.root_step) + c.acc;
+        if let Some(m) = out.get_mut(cx.bar_of(t)) {
+            for &x in &c.tones[..c.len] {
+                *m |= 1 << (r + x).rem_euclid(12);
+            }
+        }
+    }
+    out
+}
+
+/// 2 つの構成音の間の半音の組の数 (重ねたときの濁りの目安)
+pub fn rubs(a: u16, b: u16) -> u32 {
+    let rot = |m: u16, k: u32| ((m << k) | (m >> (12 - k))) & 0xFFF;
+    (0..12)
+        .filter(|&p| a >> p & 1 == 1)
+        .map(|p| (rot(b, 1) >> p & 1) as u32 + (rot(b, 11) >> p & 1) as u32)
+        .sum()
+}

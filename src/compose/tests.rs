@@ -295,6 +295,7 @@ fn bpm_option_and_genre_parse() {
         &Options {
             bpm: Some(150.0),
             title: Some("t".into()),
+            after: None,
         },
     );
     assert_eq!(s.tempo[0].bpm, 150.0);
@@ -1332,4 +1333,153 @@ fn modulation_is_foreshadowed() {
         "{kinds:?}"
     );
     assert!(places[0] > 0 && places[1] > 0);
+}
+
+/// DJ の繋ぎ目の比較 (`cargo test --release -- --ignored dj_pairs_report --nocapture`): 前の曲に合わせて作った 201 曲の
+/// 連なり (200 組) と、独立に作った 201 曲の連なりで、テンポ差・音程のずれ (セント)・キーの関係・重なる区間の
+/// コードの半音の衝突、キーとテンポのばらつきを比べる
+#[test]
+#[ignore]
+fn dj_pairs_report() {
+    fn rot(m: u16, k: i32) -> u16 {
+        let k = k.rem_euclid(12) as u32;
+        ((m << k) | (m >> ((12 - k) % 12))) & 0xFFF
+    }
+    let class = |s: &Score, last: bool| {
+        let k = if last {
+            s.key.last().unwrap()
+        } else {
+            &s.key[0]
+        };
+        let iv = k.scale.intervals();
+        (k.root.midi
+            + if iv.contains(&3) && !iv.contains(&4) {
+                3
+            } else {
+                0
+            })
+        .rem_euclid(12)
+    };
+    for chained in [false, true] {
+        let mut z = 12345u64;
+        let mut prev: Option<Score> = None;
+        let mut songs = vec![];
+        for _ in 0..201 {
+            z = z
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let g = GENRES[(z >> 33) as usize % 5];
+            let opts = Options {
+                after: prev.as_ref().filter(|_| chained).map(After::of),
+                ..Options::default()
+            };
+            let s = generate(g, z >> 40, &opts);
+            prev = Some(s.clone());
+            songs.push(s);
+        }
+        let (mut dbpm, mut cents, mut rel) = (
+            BTreeMap::<i32, usize>::new(),
+            [0usize; 4],
+            BTreeMap::<i32, usize>::new(),
+        );
+        let (mut rub8, mut bad8, mut rub16, mut bad16) = (0u32, 0, 0u32, 0);
+        for w in songs.windows(2) {
+            let (a, b) = (&w[0], &w[1]);
+            let (ta, tb) = (a.tempo[0].bpm, b.tempo[0].bpm);
+            *dbpm.entry((tb - ta).abs().round() as i32).or_default() += 1;
+            let shift = 12.0 * (ta / tb).log2();
+            let c = (100.0 * shift).abs();
+            cents[if c <= 10.0 {
+                0
+            } else if c <= 20.0 {
+                1
+            } else if c <= 30.0 {
+                2
+            } else {
+                3
+            }] += 1;
+            let sh = shift.round() as i32;
+            *rel.entry((class(b, false) - class(a, true) + sh).rem_euclid(12))
+                .or_default() += 1;
+            let (ma, mb) = (bar_masks(a), bar_masks(b));
+            let n = ma.len();
+            for i in 0..8 {
+                let r = rubs(ma[n - 8 + i], rot(mb[i], sh));
+                rub8 += r;
+                bad8 += (r > 0) as usize;
+            }
+            for i in 0..16 {
+                let r = rubs(ma[n - 16 + i], rot(mb[i], sh));
+                rub16 += r;
+                bad16 += (r > 0) as usize;
+            }
+        }
+        let keys: BTreeSet<i32> = songs
+            .iter()
+            .map(|s| s.key[0].root.midi.rem_euclid(12))
+            .collect();
+        let mut kc = [0usize; 12];
+        for s in &songs {
+            kc[s.key[0].root.midi.rem_euclid(12) as usize] += 1;
+        }
+        let bpms: Vec<f64> = songs.iter().map(|s| s.tempo[0].bpm).collect();
+        let mut bh = BTreeMap::<i32, usize>::new();
+        for b in &bpms {
+            *bh.entry(*b as i32).or_default() += 1;
+        }
+        println!(
+            "## {}",
+            if chained {
+                "前の曲に合わせる"
+            } else {
+                "独立に作曲"
+            }
+        );
+        println!("テンポ差 (BPM: 組数) {dbpm:?}");
+        println!("音程のずれ |セント| ≤10 / ≤20 / ≤30 / >30: {cents:?}");
+        println!("キーの関係 (相対長調の主音の差 + 丸めたずれ: 組数) {rel:?}");
+        println!(
+            "コードの半音の衝突: アウトロ×イントロ 8 小節 平均 {:.2} 組/小節 (衝突のある小節 {:.0}%)、ロングミックス 16 小節 平均 {:.2} 組/小節 ({:.0}%)",
+            rub8 as f64 / 1600.0,
+            bad8 as f64 / 16.0,
+            rub16 as f64 / 3200.0,
+            bad16 as f64 / 32.0
+        );
+        println!("主音のピッチクラス {} 種: {kc:?}", keys.len());
+        println!("テンポ (BPM: 曲数) {bh:?}");
+    }
+}
+
+/// 前の曲に合わせて作ると、テンポ差は 3 BPM 以内 (140〜150 BPM)、キーは同じキー (相対調含む) か 5 度関係
+/// (テンポ差による音程のずれを半音に丸めて含める)
+#[test]
+fn follows_previous_song() {
+    let class = |k: &KeyChange| {
+        let iv = k.scale.intervals();
+        (k.root.midi
+            + if iv.contains(&3) && !iv.contains(&4) {
+                3
+            } else {
+                0
+            })
+        .rem_euclid(12)
+    };
+    let mut prev = generate(Genre::House, 1, &Options::default());
+    for i in 0..30u64 {
+        let g = GENRES[(i * 3 % 5) as usize];
+        let opts = Options {
+            after: Some(After::of(&prev)),
+            ..Options::default()
+        };
+        let s = generate(g, i + 100, &opts);
+        let (ta, tb) = (prev.tempo[0].bpm, s.tempo[0].bpm);
+        assert!(
+            (tb - ta).abs() <= 3.0 && (140.0..=150.0).contains(&tb),
+            "{g:?}: {ta} → {tb}"
+        );
+        let sh = (12.0 * (ta / tb).log2()).round() as i32;
+        let rel = (class(&s.key[0]) - class(prev.key.last().unwrap()) + sh).rem_euclid(12);
+        assert!(matches!(rel, 0 | 5 | 7), "{g:?}: キーの関係 {rel}");
+        prev = s;
+    }
 }

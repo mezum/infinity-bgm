@@ -75,7 +75,7 @@ fn kind_label(k: TransitionKind) -> &'static str {
 /// 曲の供給関数。有効なジャンル (空なら全ジャンル) からランダムに 1 曲ずつ作曲する
 pub fn supplier(seed: u64) -> Supplier {
     let mut next = crate::compose::endless(seed);
-    Box::new(move |opts| Ok(next(&opts.genres)))
+    Box::new(move |opts| Ok(next(&opts.genres, opts.after.as_ref())))
 }
 
 /// ジャンルの ON/OFF → 供給設定。全 OFF は空 (= 全ジャンル扱い)
@@ -87,6 +87,7 @@ pub fn supply_options(on: &[bool; 5]) -> engine::SupplyOptions {
             .filter(|(_, on)| **on)
             .map(|((g, _), _)| *g)
             .collect(),
+        after: None,
     }
 }
 
@@ -1631,6 +1632,7 @@ mod tests {
         click(&mut ui, "House");
         let without_house = SupplyOptions {
             genres: vec![Genre::Trance, Genre::Edm, Genre::Eurobeat, Genre::Chiptune],
+            after: None,
         };
         assert_eq!(sent(&rx), vec![Command::SetSupply(without_house)]);
 
@@ -1715,6 +1717,7 @@ mod tests {
         let mut sup = supplier(1);
         let house = SupplyOptions {
             genres: vec![Genre::House],
+            after: None,
         };
         for _ in 0..3 {
             assert_eq!(sup(&house).unwrap().genre, Genre::House);

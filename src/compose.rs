@@ -16,8 +16,8 @@ mod sound;
 mod stats;
 
 pub use stats::{
-    Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, clashes, climax,
-    color_places, foreshadow_lead, nct,
+    Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, bar_masks, clashes, climax,
+    color_places, foreshadow_lead, nct, rubs,
 };
 
 use crate::fx::{FilterFx, FxSpec};
@@ -41,6 +41,42 @@ pub struct Options {
     pub bpm: Option<f64>,
     /// 曲名 (省略時はシードから作る)
     pub title: Option<String>,
+    /// 前の曲 (DJ で重ねる相手)。あればテンポ・キー・イントロのコードを合わせる (README の「曲の繋ぎ目の和声」)
+    pub after: Option<After>,
+}
+
+/// 前の曲の終わりの情報。DJ で重ねたときに濁らないよう、次の曲のテンポ (前の曲から ±2 BPM 程度の
+/// ランダムウォーク)・キー (同じキーか 5 度関係)・イントロのコード (前の曲の最後の 16 小節と半音でぶつかりにくいもの) を決める
+#[derive(Debug, Clone, PartialEq)]
+pub struct After {
+    /// 最後のテンポ
+    pub bpm: f64,
+    /// 最後のキーの「相対長調の主音」のピッチクラス (短調系は主音 +3。dj の key_class と同じ)
+    pub key_class: i32,
+    /// 最後の 16 小節のコードの構成音 (絶対的なピッチクラスのビットマスク、小節ごと。足りなければ前を 0 で埋める)
+    pub bars: Vec<u16>,
+}
+
+impl After {
+    pub fn of(s: &Score) -> After {
+        let k = s.key.last().unwrap();
+        let iv = k.scale.intervals();
+        let minor = iv.contains(&3) && !iv.contains(&4);
+        let mut bars = bar_masks(s);
+        let n = bars.len();
+        bars = if n >= 16 {
+            bars.split_off(n - 16)
+        } else {
+            let mut v = vec![0; 16 - n];
+            v.extend(bars);
+            v
+        };
+        After {
+            bpm: s.tempo.last().unwrap().bpm,
+            key_class: (k.root.midi + if minor { 3 } else { 0 }).rem_euclid(12),
+            bars,
+        }
+    }
 }
 
 /// 生成できるジャンル
@@ -69,10 +105,11 @@ impl std::str::FromStr for Genre {
 }
 
 /// 無限再生用: 呼ぶたびに、有効なジャンル (空なら全ジャンル) からランダムに 1 曲作る関数を返す。
-/// 同じ `seed` と同じ呼び出し列からは同じ曲順になる
-pub fn endless(seed: u64) -> impl FnMut(&[Genre]) -> Score + Send {
+/// 同じ `seed` と同じ呼び出し列からは同じ曲順になる。
+/// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)
+pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Send {
     let mut state = seed;
-    move |genres| {
+    move |genres, after| {
         // SplitMix64
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = state;
@@ -85,7 +122,11 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre]) -> Score + Send {
             genres
         };
         let genre = pool[(z >> 32) as usize % pool.len()];
-        generate(genre, z & 0xFFFF_FFFF, &Options::default())
+        let opts = Options {
+            after: after.cloned(),
+            ..Options::default()
+        };
+        generate(genre, z & 0xFFFF_FFFF, &opts)
     }
 }
 
@@ -408,6 +449,26 @@ fn forms(g: Genre) -> &'static [&'static [(Part, u32)]] {
 /// 生成テンポの範囲。DJ のロングミックスでビートを合わせやすいよう、全ジャンルを 140〜150 BPM に
 /// 揃え、その中でジャンル本来のテンポの傾向 (house / EDM は遅め、euro-beat / chiptune は速め) を残す。
 /// house (本来 120〜128) と EDM (本来 126〜130) は本来より速い
+/// 前の曲のテンポからのランダムウォーク: -2〜+2 BPM (0・±1 が多い)。ジャンルの範囲の外なら 1 つ内側へ寄せ、
+/// ジャンルの範囲 ±3 と 140〜150 BPM に収める
+fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
+    let (lo, hi) = bpm_range(g);
+    let step = *rng.weighted(&[
+        (-2.0, 0.1),
+        (-1.0, 0.25),
+        (0.0, 0.3),
+        (1.0, 0.25),
+        (2.0, 0.1),
+    ]);
+    let mut t = prev.round() + step;
+    if t < lo {
+        t += 1.0;
+    } else if t > hi {
+        t -= 1.0;
+    }
+    t.clamp((lo - 3.0).max(140.0), (hi + 3.0).min(150.0))
+}
+
 fn bpm_range(g: Genre) -> (f64, f64) {
     match g {
         Genre::House => (140.0, 143.0),
@@ -625,10 +686,15 @@ struct Kit {
 fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let mut rng = Rng::new(seed, "plan");
     let (lo, hi) = bpm_range(genre);
-    let bpm = opts
+    let mut bpm = opts
         .bpm
         .unwrap_or_else(|| (lo + rng.f() * (hi - lo)).round())
         .clamp(20.0, 400.0);
+    // 前の曲があれば、テンポはそこからのランダムウォーク (ジャンルの範囲 ±3、140〜150 BPM)。
+    // 重ねる間は両方のデッキが同じテンポで鳴るので、テンポ差がそのまま音程のずれになる (2 BPM ≒ 24 セント)
+    if let (None, Some(a)) = (opts.bpm, &opts.after) {
+        bpm = tempo_walk(&mut Rng::new(seed, "tempo"), genre, a.bpm);
+    }
     // 構成: 2:05〜2:58 に収まる型から選ぶ (無ければ 2:30 に最も近い型)
     let all = forms(genre);
     let dur = |f: &[(Part, u32)]| f.iter().map(|x| x.1).sum::<u32>() as f64 * 240.0 / bpm;
@@ -660,7 +726,19 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let bars = at - 1;
 
     let scale = *rng.weighted(scales(genre));
-    let root = 57 + rng.range(0, 11); // A3〜G#4
+    let mut root = 57 + rng.range(0, 11); // A3〜G#4
+    // 前の曲があれば、キーは同じキー (相対調を含む) か 5 度上・下。重ねる間のテンポ差による音程のずれ (半音単位に
+    // 丸めたもの) も見込む
+    let shift = opts
+        .after
+        .as_ref()
+        .map_or(0, |a| (12.0 * (a.bpm / bpm).log2()).round() as i32);
+    if let Some(a) = &opts.after {
+        let rel = *Rng::new(seed, "after").weighted(&[(0, 0.6), (7, 0.2), (5, 0.2)]);
+        let class_off = if scale.semis(2) == 3 { 3 } else { 0 };
+        let pc = a.key_class + rel - shift - class_off;
+        root = 57 + (pc - 57).rem_euclid(12);
+    }
     let mut progs = progs(&mut rng, genre, scale);
     // 借用和音・変化和音: 進行の素材に入れる (同じ素材のセクションは同じ和音になる)
     let mut hr = Rng::new(seed, "harmony");
@@ -739,6 +817,11 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             *v.last_mut().unwrap() = if minor { "5(maj)" } else { "5" }.into();
         }
         if s.part == Outro {
+            // 次の曲と重ねる区間なので、主和音と平行調の主和音 (半音を含まない) を 2 小節ずつ
+            let rel = if minor { "3" } else { "6" };
+            v = (0..n)
+                .map(|i| if i / 2 % 2 == 0 { "1" } else { rel }.into())
+                .collect();
             let k = v.len();
             if genre == Genre::Chiptune && !minor && k >= 3 {
                 // マリオ終止 (bVI - bVII - I)
@@ -752,6 +835,11 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             }
         }
         chords.extend(v);
+    }
+    // 前の曲があれば、イントロのコードを前の曲の最後の 16 小節と半音でぶつかりにくいものにする
+    if let Some(a) = &opts.after {
+        let n = secs[0].bars as usize;
+        harmony::fit_intro(scale, root + shift, &mut chords[..n], &a.bars);
     }
     // 場所で決める sus / dim (盛り上げる直前・セクションの末尾)。転調の準備の小節は除く
     let spans: Vec<(usize, usize, bool)> = secs
@@ -1630,9 +1718,15 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
             let (name, transpose) = match seen.iter().find(|x| x.0 == material && x.1 == key) {
                 Some(x) => (x.2.clone(), s0 - x.3),
                 None => {
+                    // 名前はトラックをまたいで一意にする (イントロ・アウトロの tease とヴァースの tease など)
                     let c = count.entry(material).or_insert(0);
-                    *c += 1;
-                    let name = format!("{material}{c}");
+                    let name = loop {
+                        *c += 1;
+                        let name = format!("{material}{c}");
+                        if !b.clips.contains_key(&name) {
+                            break name;
+                        }
+                    };
                     b.clips.insert(
                         name.clone(),
                         Clip {
