@@ -37,6 +37,7 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 | supersaw リード (trance / EDM) | `preset: supersaw` | `eq` (hp 200, mid2 +2 @ 3 kHz) → `chorus` (sync 4, mix 0.25) → `comp` (source kick, threshold -5, ratio 3) → `delay` (0.75 拍, fb 0.35, mix 0.2, lowcut 400) → `reverb` (size 0.8, mix 0.2, predelay 20, lowcut 250, highcut 8000) |
 | big room / ユーロビートのリード | `preset: supersaw`, `unison: 9`, `detune: 0.25`, `osc2: square`, `osc2_level: 0.3`, `osc2_pitch: 12` | `drive` (1.5, mix 0.3) → `eq` (hp 220, mid2 +2 @ 3 kHz) → 揺れ物 → `comp` (source kick) → `delay` → `reverb` (mix 0.16) |
 | チップのリード | `preset: chip_lead` (ディレイビブラート入り) | `crush` (bits 7, mix 0.35) → `delay` (0.5 拍, fb 0.25, mix 0.18, pingpong: false) |
+| チップの PWM | `preset: chip_pwm_lead` (LFO で 10〜40%) / `chip_pwm_sweep` (発音ごとに 50% → 12.5%、`pw_steps: 8`) / `chip_duty_cycle` (ノートごとに 1/8 刻みで切り替え) | `crush` → `delay` (リード)。下の「チップチューンの PWM」 |
 | チップのピッチスライド | `preset: chip_square` + `env2: { decay: 0.04 }` + `mods: [{ src: env2, dst: pitch, depth: -1 }]` (下からしゃくる) | (なし) |
 | FM ベル | `preset: fm_bell` | `eq` (hp 300) → `delay` (0.75 拍) → `reverb` (size 0.85, mix 0.25, predelay 30) |
 
@@ -103,10 +104,10 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 |---|---|---|---|---|---|
 | ドラムキット (`kit`) | `house` (909 風) | `trance` | `bigroom` (キックを主音に合わせて tune) | `euro` | `chip` (三角波のキック、ハットは時々 `noise: metal`) |
 | パーカッション | コンガ / リム / カウベル | ボンゴ / コンガ風のタム | トライバルタム / リム | カウベル / タンバリン風のハット | (なし) |
-| リード | house_piano / house_organ / fm_bell | supersaw / trance_lead | bigroom_lead / FM ブラス | euro_lead / supersaw + 矩形波 | chip_lead (しゃくりの有無) |
+| リード | house_piano / house_organ / fm_bell | supersaw / trance_lead | bigroom_lead / FM ブラス | euro_hyper_saw (2/3) / euro_lead / supersaw + 矩形波 | chip_lead / chip_pwm_lead (しゃくりの有無) |
 | ベース | house_organ_bass / 鋸歯状波 + sub / acid | trance_rolling_bass / acid (トランス用に明るく) | グロウル (bigroom_growl + drive) / reese / 鋸歯状波 + drive | euro_bass (オクターブ) / fm_bass | chip_tri (4 bit 三角波) |
 | コード | house_stab / house_organ / house_piano (リードと別の鍵盤) | ゲート: trance_gate / pad | pluck / bigroom_pluck | euro_brass (+ ドロップ頭のオーケストラヒット) | (なし) |
-| アルペジオ | (なし) | trance_pluck / fm_bell | pluck | ks_pluck (ハープ) / 三角波 | chip_pulse12 |
+| アルペジオ | (なし) | trance_pluck / fm_bell | pluck | ks_pluck (ハープ) / 三角波 | chip_pulse12 / chip_pwm_sweep |
 | パッド | warm / pwm | pad / sweep | dark / glass | string (2 倍) / choir | (なし) |
 | 揺れ物 (パッド・コード・リード共通) | flanger / phaser / chorus | chorus / flanger / phaser | 同左 | chorus / phaser | (なし) |
 | リードのディレイ | 0.75 / 0.5 / 1.5 拍 | 同左 | 同左 | 同左 | 0.5 / 0.75 拍 (エコー) |
@@ -172,6 +173,31 @@ EDM: pad / pwm / sweep / dark、ユーロビート: string (2 倍) / pad / choir
 | `air_pad` | saw × 4 + ノイズ、ハイパス 300 Hz (息・空気感) | -2.5 dB | 0.85 |
 
 どれも ±3 dB 以内・負荷 2 倍以内 (テストで確認)。
+
+### チップチューンの PWM
+
+パルス波のデューティ比は `mods` の `dst: pw` で変調できる (LFO・env2・random・velocity)。変調は制御レート (0.67 ms) で
+更新するので、幅を速く大きく動かす (env2 の短い decay・ノートごとの乱数) と、幅の跳びが波形の段差 (クリック) になる。
+そこで `pw_steps` (デューティ比の段階) を足した: N なら変調後の値を 1/N 刻みに丸め、主オシレータの周期の頭 (立ち上がり) で
+切り替える。幅で決まる直流の補正 (パルスの平均を 0 にする項) は 2 ms かけて均す。`pw_steps: 0` (既定) は従来と同じ計算。
+
+| preset | 変調 | 使い方 (作曲) |
+|---|---|---|
+| `chip_pwm_lead` | duty 25%、lfo2 (2 拍周期の三角波) → pw 0.15 (10〜40%)、ディレイビブラート | リード (`chip_lead` と半々)。揺れの深さ (`mods.0.depth`) をセクションで変える: 最初の主題 A 0.05 / 副主題 B 0.12 / 山 0.18 |
+| `chip_pwm_sweep` | duty 12.5%、env2 (decay 80 ms) → pw 0.375、`pw_steps: 8`: 50% → 37.5% → 25% → 12.5% | アルペジオ (`chip_pulse12` と半々) |
+| `chip_duty_cycle` | duty 37.5%、random → pw 0.25、`pw_steps: 8`: ノートごとに 12.5〜62.5% | Pulse2 (ハーモニー / エコー、40%。他は `chip_square`) |
+
+デューティの中心は従来どおりセクションで変える (A = 25%、B = 50%、A' = 12.5%、docs/genres.md 5.6)。
+選択は別の乱数系列 (`chip-pwm`) なので、他の音色・メロディは変わらない。25 曲の使用数 (テスト `chip_pwm_usage`):
+リード chip_pwm_lead 13 / chip_lead 12、アルペジオ chip_pwm_sweep 12 / chip_pulse12 13、Pulse2 chip_duty_cycle 8 / chip_square 17。
+
+同じフレーズ (16 分の上下 + 長い音) の単体描画 (テスト `chip_pwm_presets`。NaN なし・ブロックサイズ 77 と一括で同じ PCM):
+
+| preset | RMS (比べる既存) | 隣り合うサンプルの差の最大 (幅を変えない chip_square は 0.291) |
+|---|---|---|
+| `chip_pwm_lead` | -19.9 dB (chip_lead -19.7) | 0.291 |
+| `chip_pwm_sweep` | -22.3 dB (chip_pulse12 -23.5) | 0.290 (段階なし `pw_steps: 0` だと 0.369) |
+| `chip_duty_cycle` | -19.8 dB (chip_square -18.6) | 0.294 (段階なしだと 0.352) |
 
 ### キックのサイドチェインとポンピングの計測
 

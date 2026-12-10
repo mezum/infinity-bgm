@@ -171,6 +171,9 @@ pub enum Preset {
     EuroPiano,
     ChipTri,
     ChipPulse12,
+    ChipPwmLead,
+    ChipPwmSweep,
+    ChipDutyCycle,
 }
 
 // ---------------------------------------------------------------------------
@@ -286,6 +289,9 @@ patch_struct!(
         osc: Wave = Wave::Saw,
         /// pulse のデューティ比 (0.05〜0.95)
         duty: f32 = 0.5,
+        /// デューティ比の段階 (0 = 連続)。N なら変調後のデューティ比を 1/N 刻みに丸め、主オシレータの周期の頭で
+        /// 切り替える (NES 風の段階的なデューティ切り替え。8 で 12.5 / 25 / 50 / 75 % を含む 1/8 刻み)
+        pw_steps: u32 = 0,
         /// ユニゾン数 (1〜16)。saw + unison 7 程度で supersaw
         unison: u32 = 1,
         /// ユニゾンのデチューン幅 (半音、両端の差の半分)
@@ -803,6 +809,49 @@ impl Preset {
                 // デューティ 12.5% の細いパルス (アルペジオ・和音の高速アルペジオ向け)
                 (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.125, 1);
                 (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.08, 0.6, 0.02);
+            }
+            Preset::ChipPwmLead => {
+                // PWM のリード: 25% を中心に 2 拍周期の三角波 LFO でデューティを 10〜40% に揺らす (うねる厚み)
+                // + 遅れて掛かるビブラート
+                (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.25, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.15, 0.7, 0.05);
+                s.lfo2 = LfoParams {
+                    sync: 2.0,
+                    wave: LfoWave::Triangle,
+                    ..Default::default()
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Lfo2,
+                    dst: ModDst::Pw,
+                    depth: 0.15,
+                });
+                vib(&mut s, 6.0, 0.2, 0.25);
+            }
+            Preset::ChipPwmSweep => {
+                // 発音ごとのデューティの掃引: 50% で鳴り始め、env2 で 1/8 刻みに 12.5% まで細くなる (NES の音色エンベロープ風)
+                (s.osc, s.duty, s.voices, s.pw_steps) = (Wave::Pulse, 0.125, 1, 8);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.12, 0.6, 0.03);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.08,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Pw,
+                    depth: 0.375,
+                });
+            }
+            Preset::ChipDutyCycle => {
+                // ノートごとにデューティを 1/8 刻みで切り替える (12.5〜62.5%。乱数はノートごとに決定的)
+                (s.osc, s.duty, s.voices, s.pw_steps) = (Wave::Pulse, 0.375, 1, 8);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.1, 0.7, 0.03);
+                s.mods.push(ModRoute {
+                    src: ModSrc::Random,
+                    dst: ModDst::Pw,
+                    depth: 0.25,
+                });
             }
         }
         s
@@ -1337,8 +1386,11 @@ struct Voice {
     inc: [f32; MAX_UNI],
     gl: [f32; MAX_UNI],
     gr: [f32; MAX_UNI],
-    /// モジュレーション後のデューティ比・FM 変調指数
+    /// モジュレーション後のデューティ比・FM 変調指数。pw_steps のときは次の周期の頭で duty_next に切り替える
     duty: f32,
+    duty_next: f32,
+    /// 段階的なデューティのときの直流の補正に使うデューティ比 (切り替えの直流の段差を 2 ms かけて均す)
+    dc: f32,
     fm_idx: f32,
     /// 基音の位相増分 (FM モジュレータ・KS 用)
     base_inc: f32,
@@ -1417,6 +1469,8 @@ impl Synth {
             v.ph2 = 0.0;
             v.mph = 0.0;
             v.duty = duty;
+            v.duty_next = duty;
+            v.dc = duty;
             v.mg = [1.0; 2];
             v.mgs = [0.0; 2];
             for i in 0..n {
@@ -1532,11 +1586,19 @@ impl Synth {
             v.base_inc = (hz / sr).min(0.45);
             v.inc2 = (hz * osc2_ratio / sr).min(0.45);
             v.sub_inc = hz * 0.5 / sr;
-            v.duty = if m[1] != 0.0 {
+            let duty = if m[1] != 0.0 {
                 (p.duty + m[1]).clamp(0.05, 0.95)
             } else {
                 p.duty
             };
+            if p.pw_steps > 0 {
+                let k = p.pw_steps as f32;
+                v.duty_next = ((duty * k).round() / k)
+                    .clamp(1.0 / k, 1.0 - 1.0 / k)
+                    .clamp(0.05, 0.95);
+            } else {
+                v.duty = duty;
+            }
             v.fm_idx = (p.fm_index + m[5]).max(0.0);
             if f.mode != FilterMode::Off {
                 let fc = f.cutoff * (f.env * v.fenv.level + f.lfo_depth * self.lfo + m[2]).exp2();
@@ -1559,6 +1621,12 @@ impl Synth {
         let (amp_pan, env2) = (self.amp_pan, self.env2);
         let p = &self.p;
         let n = self.unison();
+        let stepped = p.pw_steps > 0;
+        let slew = if stepped {
+            1.0 - (-1.0 / (0.002 * self.sr)).exp()
+        } else {
+            0.0
+        };
         let (mut ol, mut or) = (0.0, 0.0);
         for v in self.voices.iter_mut() {
             if v.amp.stage == Stage::Idle {
@@ -1607,11 +1675,22 @@ impl Synth {
                     }
                 }
                 w => {
+                    // 段階的なデューティ: osc の直流の補正 (幅で決まる) を、均したデューティ比の値に置き換える
+                    let dc = if stepped && w == Wave::Pulse {
+                        v.dc += (v.duty - v.dc) * slew;
+                        2.0 * (v.duty - v.dc)
+                    } else {
+                        0.0
+                    };
                     for i in 0..n {
-                        let s = osc(w, v.ph[i], v.inc[i], v.duty);
+                        let s = osc(w, v.ph[i], v.inc[i], v.duty) + dc;
                         v.ph[i] += v.inc[i];
                         if v.ph[i] >= 1.0 {
                             v.ph[i] -= 1.0;
+                            // 段階的なデューティは周期の頭 (立ち上がり) で切り替える (途中で幅が跳ぶとクリックになる)
+                            if i == 0 && stepped {
+                                v.duty = v.duty_next;
+                            }
                         }
                         l += s * v.gl[i];
                         r += s * v.gr[i];

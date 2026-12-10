@@ -796,6 +796,16 @@ fn perc_inst(g: Genre, rng: &mut Rng) -> Instrument {
 /// ビットクラッシュ・短いエコー・ビブラート・パン (Pulse1 左 / Pulse2 右) で作る (docs 5.7)
 fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     let lo = p.lead_oct;
+    // PWM の変種 (別の乱数系列で引くので、他の選択は変わらない): リードは LFO の PWM、アルペジオは発音ごとの
+    // デューティ掃引、Pulse2 はノートごとの段階的なデューティ切り替え。半分前後の曲で使う
+    let mut pr = Rng::new(p.seed, "chip-pwm");
+    let lead = *pr.pick(&[Preset::ChipLead, Preset::ChipPwmLead]);
+    let arp = *pr.pick(&[Preset::ChipPulse12, Preset::ChipPwmSweep]);
+    let p2 = if pr.chance(0.4) {
+        Preset::ChipDutyCycle
+    } else {
+        Preset::ChipSquare
+    };
     b.track(
         "tri",
         synth(Some(Preset::ChipTri), |s| {
@@ -816,7 +826,7 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     });
     b.track(
         "lead",
-        synth(Some(Preset::ChipLead), |s| {
+        synth(Some(lead), |s| {
             s.voices = 2;
             adsr(s, 0.001, 0.12, 0.75, 0.04);
             vibrato(s, 6.0, 0.18, if sd.scoop { 0.25 } else { 0.35 });
@@ -844,7 +854,7 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     );
     b.track(
         "pulse2",
-        synth(Some(Preset::ChipSquare), |s| {
+        synth(Some(p2), |s| {
             s.voices = 2;
             adsr(s, 0.001, 0.12, 0.6, 0.04);
             vibrato(s, 6.0, 0.25, 0.2);
@@ -859,7 +869,7 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     );
     b.track(
         "arp",
-        synth(Some(Preset::ChipPulse12), |s| {
+        synth(Some(arp), |s| {
             s.voices = 4;
             adsr(s, 0.001, 0.08, 0.5, 0.03);
         }),

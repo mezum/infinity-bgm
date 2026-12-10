@@ -2308,6 +2308,15 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
                 _ => 0.25,
             };
             b.hold("lead", "duty", a, duty);
+            // PWM のリードは揺れの深さもセクションで変える (最初の主題 A は浅く、副主題・山で深く)
+            if let Some(i) = b.lfo_pw_route("lead") {
+                let depth = match (s.part, peak) {
+                    (ThemeA, false) => 0.05,
+                    (ThemeB, false) => 0.12,
+                    _ => 0.18,
+                };
+                b.hold("lead", &format!("mods.{i}.depth"), a, depth);
+            }
             if peak {
                 climax_block(b, p, s);
             }
@@ -2398,6 +2407,21 @@ impl Builder {
 
     fn has(&self, track: &str) -> bool {
         self.tracks.iter().any(|t| t.name == track)
+    }
+
+    /// トラックの音源の LFO → パルス幅の変調 (PWM) の mods の番号
+    fn lfo_pw_route(&self, track: &str) -> Option<usize> {
+        let t = self.tracks.iter().find(|t| t.name == track)?;
+        let Instrument::Synth(s) = &t.inst else {
+            return None;
+        };
+        s.mods.iter().position(|m| {
+            m.dst == crate::synth::ModDst::Pw
+                && matches!(
+                    m.src,
+                    crate::synth::ModSrc::Lfo1 | crate::synth::ModSrc::Lfo2
+                )
+        })
     }
 
     fn notes(&mut self, name: &str, text: &str) -> String {

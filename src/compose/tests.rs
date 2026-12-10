@@ -2716,3 +2716,95 @@ fn euro_presets_sane() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// チップチューンの PWM のプリセット: NaN なし・既存の chip 系と ±6 dB・ブロックサイズ非依存・幅の変化でクリックが
+/// 出ない (隣り合うサンプルの差の最大が、幅を変えないパルス (chip_square) の 1.1 倍以内)
+#[test]
+fn chip_pwm_presets() {
+    let mut bad = vec![];
+    let clip = "{ notes: \"1:16 3 5 8 5 3 1 3 5:8 3 1:4 | 1:2. 5:4\" }";
+    let yaml = |preset: &str| {
+        format!(
+            "title: t\ngenre: chiptune\nbars: 3\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nclips:\n  c: {clip}\ntracks:\n  - name: p\n    volume: 0.25\n    inst: {{type: synth, preset: {preset}}}\n    clips: [{{clip: c, at: 1}}]\nmaster: {{volume: 1.0}}\n"
+        )
+    };
+    let jump = |x: &[f32]| {
+        x.chunks(2)
+            .map(|f| f[0])
+            .collect::<Vec<_>>()
+            .windows(2)
+            .fold(0f32, |m, w| m.max((w[1] - w[0]).abs()))
+    };
+    let square = crate::render(&Score::from_yaml(&yaml("chip_square")).unwrap())
+        .unwrap()
+        .pcm;
+    for (p, base) in [
+        ("chip_pwm_lead", "chip_lead"),
+        ("chip_pwm_sweep", "chip_pulse12"),
+        ("chip_duty_cycle", "chip_square"),
+    ] {
+        let s = Score::from_yaml(&yaml(p)).unwrap();
+        let x = crate::render(&s).unwrap().pcm;
+        let xb = crate::render(&Score::from_yaml(&yaml(base)).unwrap())
+            .unwrap()
+            .pcm;
+        let (r, rb) = (rms_db(&x), rms_db(&xb));
+        let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        println!(
+            "{p}: RMS {r:.1} ({base} {rb:.1}) peak {peak:.2} 最大の段差 {:.3} (chip_square {:.3})",
+            jump(&x),
+            jump(&square)
+        );
+        if !x.iter().all(|v| v.is_finite()) || peak > 0.88 || (r - rb).abs() > 6.0 {
+            bad.push(format!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {peak:.2}"));
+        }
+        if jump(&x) > jump(&square) * 1.1 {
+            bad.push(format!("{p}: クリック {:.3}", jump(&x)));
+        }
+        let mut rr = crate::render::Renderer::new(&s).unwrap();
+        let mut y = vec![];
+        let mut buf = vec![0.0; 2 * 77];
+        while let n @ 1.. = rr.render_block(&mut buf) {
+            y.extend_from_slice(&buf[..n * 2]);
+        }
+        if x != y {
+            bad.push(format!("{p}: ブロックサイズで結果が変わった"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// チップチューンの作曲で PWM の変種を使う割合 (25 曲): リード・アルペジオ・Pulse2 のそれぞれで PWM 版も従来の音色も使う
+#[test]
+fn chip_pwm_usage() {
+    use crate::score::Instrument;
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    let mut count: BTreeMap<(&str, String), usize> = BTreeMap::new();
+    for &seed in &seeds {
+        let s = generate(Genre::Chiptune, seed, &Options::default());
+        for name in ["lead", "arp", "pulse2"] {
+            if let Some(Instrument::Synth(p)) =
+                s.tracks.iter().find(|t| t.name == name).map(|t| &t.inst)
+            {
+                *count
+                    .entry((name, format!("{:?}", p.preset.unwrap())))
+                    .or_default() += 1;
+            }
+        }
+    }
+    println!("{count:?}");
+    let n = |t: &str, p: &str| count.get(&(t, p.to_string())).copied().unwrap_or(0);
+    let total = seeds.len();
+    for (t, pwm, old) in [
+        ("lead", "ChipPwmLead", "ChipLead"),
+        ("arp", "ChipPwmSweep", "ChipPulse12"),
+        ("pulse2", "ChipDutyCycle", "ChipSquare"),
+    ] {
+        assert!(
+            n(t, pwm) * 5 >= total && n(t, old) * 5 >= total,
+            "{t}: {pwm} {} / {old} {}",
+            n(t, pwm),
+            n(t, old)
+        );
+    }
+}
