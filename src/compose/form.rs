@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 pub(super) enum Var {
     #[default]
     Plain,
-    /// 最後の n 拍を無音にする (ドロップ前のギャップ。1 / 2 / 4 拍)
+    /// 最後の n 拍を無音にする (ドロップ前のギャップ。1 / 2 拍。1 小節は長く感じるので使わない)
     Gap(u8),
     /// ハーフタイムのドロップ (キック 1 拍目・バックビート 3 拍目。他のパートはそのまま)
     HalfTime,
@@ -456,7 +456,7 @@ fn chip(r: &mut Rng) -> (Arc, Vec<Spec>) {
 }
 
 /// 変奏: 2 回目以降の 16 小節のヴァース (チップは主題 B / A の 2 回目以降で最後でないもの) の前半を引き算、
-/// ドロップ (サビ・山の主題) の直前のセクションの最後に 1 / 2 / 4 拍のギャップ
+/// ドロップ (サビ・山の主題) の直前のセクションの最後に 1 / 2 拍のギャップ
 fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
     let n = f.len();
     let last_peak = f
@@ -504,7 +504,9 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
         };
         if into_peak && !matches!(f[i].0, Setup | Intro) && f[i].2 == Var::Plain && r.chance(p_gap)
         {
-            f[i].2 = Var::Gap(*r.pick(&[1, 1, 2, 4]));
+            // 以前は 1 / 1 / 2 / 4 拍から選んでいた。1 小節 (4 拍) は長いという感想で 2 拍に (乱数の引き方は同じなので、
+            // 1 拍・2 拍の曲は以前と同じ)
+            f[i].2 = Var::Gap(*r.pick(&[1, 1, 2, 2]));
         }
     }
     f
@@ -560,7 +562,7 @@ pub(super) enum GapFill {
 }
 
 /// ギャップの長さ (拍) → フィルの長さ (拍)。1 拍のギャップは前半を残響、最後の 8 分 (時々 16 分) をフィルにする。
-/// 2 拍・1 小節は最後の 1 拍
+/// 2 拍は最後の 1 拍
 pub(super) fn gap_fill_len(beats: u8, r: &mut Rng) -> f64 {
     let short = r.chance(0.3);
     match (beats, short) {

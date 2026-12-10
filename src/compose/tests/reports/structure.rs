@@ -176,9 +176,18 @@ fn form_report() {
         let mut vars: BTreeMap<String, usize> = BTreeMap::new();
         let mut durs = vec![];
         let mut ex: Vec<String> = vec![];
+        // ギャップのある曲の数と、ギャップの長さ (拍) の分布
+        let mut gap_songs = 0;
+        let mut gap_len: BTreeMap<String, usize> = BTreeMap::new();
         for seed in 1..=n {
             let p = plan_for(g, seed, &Options::default());
             let s = generate(g, seed, &Options::default());
+            gap_songs += (!gap_lengths(&s).is_empty()) as usize;
+            for x in &p.secs {
+                if let form::Var::Gap(b) = x.var {
+                    *gap_len.entry(format!("{b} 拍")).or_default() += 1;
+                }
+            }
             let form: Vec<String> = p
                 .secs
                 .iter()
@@ -219,6 +228,10 @@ fn form_report() {
         println!("カーブの型 (生成) {arcs:?}");
         println!("カーブの形 (密度から) {shapes:?}");
         println!("変奏 {vars:?}");
+        println!(
+            "ギャップのある曲 {gap_songs}/{n} ({:.0}%) 長さ {gap_len:?}",
+            gap_songs as f64 * 100.0 / n as f64
+        );
         for e in ex {
             println!("{e}");
         }

@@ -471,6 +471,43 @@ fn form_energy_curve() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 入力ゲイン (`input`) のオートメーションで直接音を止めている長さ (拍) の一覧 (ギャップ 1 つにつき トラック数ぶん)
+pub(super) fn gap_lengths(s: &Score) -> Vec<f64> {
+    s.tracks
+        .iter()
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.param.as_deref() == Some("input"))
+        .filter_map(|c| {
+            let pts = &s.clips[&c.clip].env.as_ref()?.0;
+            let a = pts.iter().find(|p| p.1 == 0.0)?.0;
+            let e = pts.iter().rfind(|p| p.1 == 0.0)?.0;
+            Some(e - a)
+        })
+        .collect()
+}
+
+/// ドロップ前のギャップは最長 2 拍 (感想「1 小節の無音演出はちょっと長い。1, 2 拍までに」)。全ジャンル × 60 シード
+#[test]
+fn gaps_are_short() {
+    let mut gaps = 0;
+    for g in GENRES {
+        for seed in 1..=60 {
+            let p = plan_for(g, seed, &Options::default());
+            for x in &p.secs {
+                if let form::Var::Gap(n) = x.var {
+                    assert!(n <= 2, "{g:?} {seed}: ギャップ {n} 拍");
+                    gaps += 1;
+                }
+            }
+            let s = generate(g, seed, &Options::default());
+            for len in gap_lengths(&s) {
+                assert!(len <= 2.0 + 1e-6, "{g:?} {seed}: 入力を {len} 拍閉じている");
+            }
+        }
+    }
+    assert!(gaps > 0, "ギャップ {gaps}");
+}
+
 /// 重ねない繋ぎのキー: 余韻が残る繋ぎ (Link::Tail) の余韻 (2 小節) は次の曲のセットアップ (和声無し、ベースは後半 4 小節から)
 /// の上に乗るので、余韻の小節と次の曲の最初の 2 小節の半音の組は 0。キーは前の曲に合わせない (主音の差が 10 通り以上)
 #[test]
