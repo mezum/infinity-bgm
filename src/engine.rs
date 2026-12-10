@@ -324,15 +324,16 @@ struct Worker {
 }
 
 impl Worker {
-    fn run(mut self, jobs: Receiver<()>) {
+    /// `jobs` は次の曲の依頼。値は前の曲から拍を重ねて繋ぐか ([`Dj::next_overlaps`])
+    fn run(mut self, jobs: Receiver<bool>) {
         lower_priority();
-        while jobs.recv().is_ok() {
+        while let Ok(overlap) = jobs.recv() {
             // 失敗したら 1 秒おいて次の譜面で再挑戦する
             loop {
                 if self.sh.quit.load(Relaxed) {
                     return;
                 }
-                match self.next_song() {
+                match self.next_song(overlap) {
                     Ok(Some(song)) => {
                         let _ = self.tx.send(FromWorker::Done(Arc::new(song)));
                         break;
@@ -348,13 +349,16 @@ impl Worker {
     }
 
     /// 次の譜面を取って保存し、レンダリングする (終了要求なら None)
-    fn next_song(&mut self) -> Result<Option<Song>, String> {
+    fn next_song(&mut self, overlap: bool) -> Result<Option<Song>, String> {
         let queued = self.queue.lock().unwrap().pop_front();
         let score = match queued {
             Some(p) => load_score(&p)?,
             None => {
                 let mut opts = self.opts.lock().unwrap().clone();
-                opts.after = self.after.clone();
+                opts.after = self
+                    .after
+                    .clone()
+                    .map(|a| crate::compose::After { overlap, ..a });
                 (self.supplier)(&opts)?
             }
         };
@@ -833,7 +837,7 @@ fn run(
             }
         }
         if dj.needs_next() && !requested {
-            requested = job_tx.send(()).is_ok();
+            requested = job_tx.send(dj.next_overlaps()).is_ok();
             render_t0 = Instant::now();
         }
         let null = out.as_ref().is_some_and(|o| o.stream.is_none());
