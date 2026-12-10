@@ -16,8 +16,8 @@ use super::{Builder, Plan, Rng};
 use crate::fx::{Comp, FxSpec};
 use crate::score::{Follow, Genre, Instrument};
 use crate::synth::{
-    DrumKind, DrumKit, DrumParams, EnvParams, FilterMode, LfoParams, LfoWave, ModDst, ModRoute,
-    ModSrc, NoiseKind, Preset, SynthParams, Wave,
+    ChimeDir, DrumKind, DrumKit, DrumParams, EnvParams, FilterMode, LfoParams, LfoWave, ModDst,
+    ModRoute, ModSrc, NoiseKind, Preset, SynthParams, Wave,
 };
 
 /// `fx!(Eq { hp: 200.0 })` → `FxSpec::Eq(Eq { hp: 200.0, ..Default::default() })`
@@ -758,6 +758,35 @@ fn fx_tracks(b: &mut Builder, g: Genre) {
                 tail(0.75, 0.15),
             ],
             (Follow::Chord, 0),
+        );
+    }
+    // ウインドチャイム: 上昇 (小節頭に向けて鳴らす) と下降 (小節頭から)。棒の数・音域・高さ・余韻をジャンルで変える
+    let (grains, range, tune, decay, jitter) = match g {
+        Genre::House => (10, 19.0, -2.0, 1.0, 0.3),
+        Genre::Trance => (14, 24.0, 0.0, 1.4, 0.25),
+        Genre::Edm => (12, 26.0, 2.0, 0.9, 0.35),
+        _ => (16, 22.0, 3.0, 0.8, 0.2),
+    };
+    for (name, dir) in [("chime_up", ChimeDir::Up), ("chime_down", ChimeDir::Down)] {
+        b.track(
+            name,
+            drum(DrumKind::WindChime, |d| {
+                (d.grains, d.range, d.tune, d.decay, d.jitter, d.dir) =
+                    (grains, range, tune, decay, jitter, dir)
+            }),
+            if g == Genre::Eurobeat { 0.15 } else { 0.22 },
+            0.0,
+            vec![
+                fx!(Eq { hp: 1200.0 }),
+                fx!(Delay {
+                    time: 0.5,
+                    feedback: 0.3,
+                    mix: 0.2,
+                    lowcut: 1500.0
+                }),
+                fx!(Width { amount: 1.5 }),
+            ],
+            none,
         );
     }
 }
@@ -1825,4 +1854,400 @@ pub(super) fn master_fx(g: Genre) -> Vec<FxSpec> {
             release: 200.0
         }),
     ]
+}
+
+// ---------------------------------------------------------------------------
+// 楽器系の音源 (鍵盤・ストリングス・ギター) の割り当て (docs/sound_design.md「楽器系の音源」)
+// ---------------------------------------------------------------------------
+
+/// 楽器系の音源をジャンルの特徴に合わせて足す / 差し替える。編曲 (セクションごとの配置) の後に呼ぶ。
+/// 選択は別の乱数系列 ("instruments") なので、他の音色・メロディ・配置は変わらない。既存のパートの配置を
+/// セクションの種類で写す (`copy_notes`) か、既存のトラックの音源を差し替える (`swap`) だけで、配置の規則は増やさない
+pub(super) fn instruments(b: &mut Builder, p: &Plan) {
+    use super::Part::*;
+    let g = p.genre;
+    let mut rng = Rng::new(p.seed, "instruments");
+    // 判断ごとに必ず 1 回引く (ジャンルの中で判断の順が変わっても他の判断の乱数がずれない)
+    let mut roll = |x: f64| rng.chance(x);
+    let hp = |f: f32| fx!(Eq { hp: f });
+    let echo = |mix: f32| {
+        fx!(Delay {
+            time: 0.75,
+            feedback: 0.3,
+            mix: mix,
+            lowcut: 400.0
+        })
+    };
+    // ギターのキャビネット風: 歪みの前でローカット、歪みの後でローカット・ハイカット + 中域のピーク
+    let amp = |drive: f32, lp: f32| {
+        vec![
+            fx!(Eq { hp: 90.0 }),
+            fx!(Drive { amount: drive }),
+            fx!(Eq {
+                hp: 110.0,
+                lp: lp,
+                mid: 4.0,
+                mid_freq: 1600.0,
+                mid_q: 0.9,
+                mid2: -3.0,
+                mid2_freq: 400.0
+            }),
+        ]
+    };
+    let preset = |b: &Builder, track: &str| match b.tracks.iter().find(|t| t.name == track) {
+        Some(t) => match &t.inst {
+            Instrument::Synth(s) => s.preset,
+            _ => None,
+        },
+        None => None,
+    };
+    match g {
+        Genre::House => {
+            // ピアノハウスのコードスタブ: スタブ / M1 ピアノのコードをグランドピアノ風に
+            if roll(0.45)
+                && matches!(
+                    preset(b, "chords"),
+                    Some(Preset::HouseStab | Preset::HousePiano)
+                )
+            {
+                let inst = synth(Some(Preset::GrandPiano), |s| {
+                    adsr(s, 0.001, 2.5, 0.0, 0.18);
+                    s.filter.cutoff = 1400.0;
+                });
+                swap(
+                    b,
+                    "chords",
+                    inst,
+                    0.15,
+                    vec![
+                        fx!(Eq {
+                            hp: 180.0,
+                            mid2: 2.0,
+                            mid2_freq: 2500.0
+                        }),
+                        sidechain(5.0, 4.0, 2.0, 150.0),
+                        echo(0.15),
+                    ],
+                );
+            }
+            // ヴァースのコードはエレピ (Rhodes) で: 左右に揺れるトレモロ + 薄いフェイザー
+            if roll(0.45) {
+                b.track(
+                    "ep",
+                    synth(Some(Preset::Rhodes), |s| adsr(s, 0.002, 2.0, 0.12, 0.3)),
+                    0.16,
+                    -0.1,
+                    vec![
+                        fx!(Eq {
+                            hp: 150.0,
+                            mid2: -2.0,
+                            mid2_freq: 500.0
+                        }),
+                        fx!(Tremolo {
+                            depth: 0.35,
+                            sync: 1.0,
+                            phase: 0.5
+                        }),
+                        fx!(Phaser {
+                            sync: 8.0,
+                            mix: 0.25
+                        }),
+                        sidechain(5.0, 4.0, 2.0, 150.0),
+                        echo(0.15),
+                    ],
+                    (Follow::Chord, 0),
+                );
+                copy_notes(b, p, "chords", "ep", &[Verse], None, true);
+            }
+            // ドロップにストリングスのスタブ (コードと同じリズム、1 オクターブ上)
+            if roll(0.3) {
+                b.track(
+                    "str",
+                    synth(Some(Preset::StringStac), |s| adsr(s, 0.004, 0.16, 0.0, 0.1)),
+                    0.35,
+                    0.2,
+                    vec![
+                        hp(300.0),
+                        fx!(Chorus {
+                            sync: 4.0,
+                            mix: 0.3,
+                            phase: 0.5
+                        }),
+                        sidechain(5.0, 4.0, 2.0, 150.0),
+                        fx!(Width { amount: 1.3 }),
+                    ],
+                    (Follow::Chord, 1),
+                );
+                copy_notes(b, p, "chords", "str", &[Drop], None, false);
+            }
+        }
+        Genre::Trance => {
+            // ブレイクで主題を弾く鍵盤を柔らかいピアノに
+            if roll(0.45) {
+                let inst = synth(Some(Preset::SoftPiano), |s| adsr(s, 0.001, 4.5, 0.0, 0.5));
+                swap_inst(b, "keys", inst, 0.3);
+            }
+            // ロングトーン (vox) をビブラートの深いストリングスのレガートに
+            if roll(0.5) {
+                let inst = synth(Some(Preset::StringLegato), |s| {
+                    adsr(s, 0.1, 0.5, 0.9, 0.35);
+                    s.voices = 4;
+                });
+                swap_inst(b, "vox", inst, 0.2);
+            }
+            // ヴァースのアルペジオをピチカートで
+            if roll(0.35) {
+                b.track(
+                    "pizz",
+                    synth(Some(Preset::StringPizz), |s| s.voices = 4),
+                    0.3,
+                    0.0,
+                    vec![
+                        hp(200.0),
+                        fx!(Notepan {
+                            mode: crate::fx::NotepanMode::Alternate,
+                            depth: 0.3
+                        }),
+                        sidechain(4.0, 4.0, 2.0, 120.0),
+                        fx!(Delay {
+                            time: 0.5,
+                            feedback: 0.3,
+                            mix: 0.2,
+                            lowcut: 400.0
+                        }),
+                    ],
+                    (Follow::Chord, 0),
+                );
+                copy_notes(b, p, "arp", "pizz", &[Verse], None, true);
+            }
+            // ブレイクの緊張: パッドに 1 オクターブ上のストリングスのトレモロを重ねる
+            if roll(0.35) {
+                b.track(
+                    "str",
+                    synth(Some(Preset::StringTrem), |s| s.voices = 4),
+                    0.13,
+                    0.0,
+                    vec![
+                        hp(350.0),
+                        fx!(Chorus {
+                            sync: 8.0,
+                            mix: 0.3,
+                            phase: 0.5
+                        }),
+                        fx!(Width { amount: 1.5 }),
+                    ],
+                    (Follow::Chord, 1),
+                );
+                copy_notes(b, p, "pad", "str", &[Break], None, false);
+            }
+        }
+        Genre::Edm => {
+            // ブレイクの主題をピアノで (明るめ、減衰は短め)
+            if roll(0.4) {
+                let inst = synth(Some(Preset::GrandPiano), |s| {
+                    adsr(s, 0.001, 3.0, 0.0, 0.45);
+                    s.voices = 8;
+                });
+                swap_inst(b, "keys", inst, 0.3);
+            }
+            // ドロップのコードに歪んだパワーコード (ルート + 5 度 + オクターブ) のスタブを重ねる
+            if roll(0.3) && b.clips.contains_key("pluck") {
+                b.notes(
+                    "power_pluck",
+                    "[1 5 8]:8 .:16 [1 5 8]:8 .:16 [1 5 8]:8 .:8 [1 5 8]:8 .:16 [1 5 8]:8 .:16",
+                );
+                let mut fx = amp(6.0, 5000.0);
+                fx.push(sidechain(8.0, 6.0, 1.0, 180.0));
+                b.track(
+                    "gtr",
+                    synth(Some(Preset::GtrPower), |s| adsr(s, 0.001, 1.0, 1.0, 0.06)),
+                    0.05,
+                    0.0,
+                    fx,
+                    (Follow::Chord, -1),
+                );
+                copy_notes(b, p, "chords", "gtr", &[Drop], Some("power_pluck"), false);
+            }
+        }
+        Genre::Eurobeat => {
+            // ギターのバッキング: A / B メロはパームミュートの 8 分刻み、サビはブラスと同じリズムのパワーコード
+            if roll(0.55) {
+                b.notes(
+                    "chug",
+                    "[1 5]:8 [1 5]@80 [1 5] [1 5]@80 [1 5] [1 5]@80 [1 5] [1 5]@80",
+                );
+                b.notes(
+                    "power_brass",
+                    "[1 5 8]:8 . . [1 5 8] . [1 5 8]:16 [1 5 8] [1 5 8]:8 .",
+                );
+                let mut fx = amp(5.0, 4500.0);
+                fx.push(sidechain(3.0, 4.0, 2.0, 100.0));
+                b.track(
+                    "gtr",
+                    synth(Some(Preset::GtrMute), |s| adsr(s, 0.001, 0.18, 0.0, 0.04)),
+                    0.09,
+                    -0.3,
+                    fx.clone(),
+                    (Follow::Chord, -1),
+                );
+                b.track(
+                    "gtr2",
+                    synth(Some(Preset::GtrPower), |s| {
+                        adsr(s, 0.001, 1.0, 1.0, 0.08);
+                        s.ks_damp = 0.25;
+                    }),
+                    0.05,
+                    0.3,
+                    fx,
+                    (Follow::Chord, -1),
+                );
+                for s in p.secs.iter().filter(|s| matches!(s.part, AMelo | BMelo)) {
+                    let n = if s.part == BMelo { s.bars - 1 } else { s.bars };
+                    b.put("gtr", "chug", s.at, n);
+                }
+                copy_notes(b, p, "chords", "gtr2", &[Drop], Some("power_brass"), false);
+            }
+            // シンセリフのユニゾン: リフのリードを歪んだギターで 1 オクターブ下に重ねる
+            if roll(0.4) {
+                let lo = b.defaults.get("lead").map_or(0, |d| d.1);
+                let mut fx = amp(8.0, 5500.0);
+                fx.push(sidechain(3.0, 4.0, 5.0, 150.0));
+                fx.push(fx!(Delay {
+                    time: 0.75,
+                    feedback: 0.3,
+                    mix: 0.15,
+                    lowcut: 400.0
+                }));
+                b.track(
+                    "gtr_lead",
+                    synth(Some(Preset::GtrLead), |_| {}),
+                    0.05,
+                    -0.15,
+                    fx,
+                    (Follow::None, lo - 1),
+                );
+                copy_notes(b, p, "lead", "gtr_lead", &[Riff], None, false);
+            }
+            // サビの裏のストリングスのスタッカート (8 分、上の声部)
+            if roll(0.4) {
+                b.notes(
+                    "str_stac",
+                    "[3 5 8]:8 [3 5 8]@75 [3 5 8]@90 [3 5 8]@75 [3 5 8] [3 5 8]@75 [3 5 8]@90 [3 5 8]@75",
+                );
+                b.track(
+                    "str",
+                    synth(Some(Preset::StringStac), |s| {
+                        adsr(s, 0.003, 0.12, 0.0, 0.06)
+                    }),
+                    0.2,
+                    0.2,
+                    vec![
+                        hp(300.0),
+                        fx!(Chorus {
+                            sync: 4.0,
+                            mix: 0.25,
+                            phase: 0.5
+                        }),
+                        sidechain(3.0, 4.0, 2.0, 100.0),
+                        fx!(Width { amount: 1.4 }),
+                    ],
+                    (Follow::Chord, 1),
+                );
+                for s in p.secs.iter().filter(|s| s.part == Drop) {
+                    b.put("str", "str_stac", s.at, s.bars);
+                }
+            }
+            // 落ちサビの鍵盤をグランドピアノ風に + B メロの前半に 8 分のピアノの刻み (コードはまだ入らない所)
+            if roll(0.4) {
+                let piano = |vel_cut: f32| {
+                    synth(Some(Preset::GrandPiano), |s| {
+                        adsr(s, 0.001, 3.5, 0.0, 0.4);
+                        s.filter.cutoff = 1300.0;
+                        s.voices = 8;
+                        s.mods[1].depth = vel_cut;
+                    })
+                };
+                swap_inst(b, "keys", piano(1.0), 0.28);
+                b.notes(
+                    "pno_comp",
+                    "[1 3 5]:8 [3 5 8]@80 [1 3 5]@90 [3 5 8]@80 [1 3 5] [3 5 8]@80 [1 3 5]@90 [3 5 8]@80",
+                );
+                b.track(
+                    "pno",
+                    piano(1.2),
+                    0.05,
+                    0.1,
+                    vec![
+                        fx!(Eq {
+                            hp: 200.0,
+                            mid2: 2.0,
+                            mid2_freq: 2500.0
+                        }),
+                        sidechain(3.0, 4.0, 2.0, 100.0),
+                        echo(0.12),
+                    ],
+                    (Follow::Chord, 0),
+                );
+                for s in p.secs.iter().filter(|s| s.part == BMelo) {
+                    b.put("pno", "pno_comp", s.at, s.bars / 2);
+                }
+            }
+        }
+        Genre::Chiptune => {} // チップ音源の統一感を保つ
+    }
+}
+
+/// トラックの音源と音量を差し替える (チェーンはそのまま)
+fn swap_inst(b: &mut Builder, track: &str, inst: Instrument, volume: f32) {
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) {
+        (t.inst, t.volume) = (inst, volume);
+    }
+}
+
+/// トラックの音源・音量・チェーンを差し替える
+fn swap(b: &mut Builder, track: &str, inst: Instrument, volume: f32, fx: Vec<FxSpec>) {
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) {
+        (t.inst, t.volume, t.fx) = (inst, volume, fx);
+    }
+}
+
+/// `from` のノートの配置のうち `parts` のセクションで始まるものを `to` に写す (`mv` なら `from` から消す)。
+/// clip を `clip` に差し替えるときは長さの違いを loop の数で合わせる。follow はそのまま、オクターブは
+/// 2 つのトラックの既定のオクターブの差だけずらす
+fn copy_notes(
+    b: &mut Builder,
+    p: &Plan,
+    from: &str,
+    to: &str,
+    parts: &[super::Part],
+    clip: Option<&str>,
+    mv: bool,
+) {
+    let in_parts = |bar: u32| {
+        p.secs
+            .iter()
+            .any(|s| parts.contains(&s.part) && s.at <= bar && bar < s.end())
+    };
+    let oct = |t: &str| b.defaults.get(t).map_or(0, |d| d.1);
+    let shift = oct(to) - oct(from);
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == from) else {
+        return;
+    };
+    let mut hit = vec![];
+    t.clips.retain(|pl| {
+        let h = pl.param.is_none() && in_parts(pl.at.bar);
+        if h {
+            hit.push(pl.clone());
+        }
+        !(h && mv)
+    });
+    for mut pl in hit {
+        if let Some(c) = clip {
+            let ratio = b.clips[&pl.clip].body_len() / b.clips[c].body_len();
+            pl.loops = ((pl.loops as f64 * ratio).round() as u32).max(1);
+            pl.clip = c.into();
+        }
+        pl.octave += shift;
+        b.place(to, pl);
+    }
 }

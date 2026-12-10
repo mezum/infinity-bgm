@@ -4131,3 +4131,139 @@ fn instrument_presets_sane() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 楽器系の音源の使い方: 25 曲 × ジャンルの使用数と、同じ役割の既存の音との音量差。
+/// (トラック or 差し替えたトラック = プリセット, 比べる役割)。曲の中でそのトラックだけを鳴らし、ノートのある小節の RMS を比べる
+const INSTRUMENT_USES: [(&str, &str); 14] = [
+    ("ep", "chords"),
+    ("pno", "chords"),
+    ("gtr", "chords"),
+    ("gtr2", "chords"),
+    ("pizz", "arp"),
+    ("gtr_lead", "lead"),
+    ("chime_up", "crash"),
+    ("chime_down", "crash"),
+    ("chords=GrandPiano", "chords"),
+    ("keys=SoftPiano", "keys"),
+    ("keys=GrandPiano", "keys"),
+    ("vox=StringLegato", "vox"),
+    ("str=StringTrem", "pad"),
+    ("str=StringStac", "chords"),
+];
+
+/// 曲の中でトラック `track` だけを鳴らし (他トラックを参照するサイドチェインは外す)、ノートを置いた小節での RMS
+fn active_rms(s: &Score, track: &str) -> Option<f64> {
+    let mut x = s.clone();
+    x.tracks.retain(|t| t.name == track);
+    let t = x.tracks.first_mut()?;
+    t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+    let mut bars = BTreeSet::new();
+    for pl in t.clips.iter().filter(|p| p.param.is_none()) {
+        // 小節頭に向けて鳴らす clip (pickup) は前の小節から
+        let c = &x.clips[&pl.clip];
+        let pk = (c.pickup / 4.0).ceil() as u32;
+        let n = ((pl.loops as f64 * c.body_len() + c.pickup) / 4.0).ceil() as u32;
+        let a = pl.at.bar.saturating_sub(pk).max(1);
+        bars.extend(a..a + n.max(1));
+    }
+    x.master.fx.clear();
+    x.master.clips.clear();
+    x.master.volume = 1.0;
+    let r = crate::render(&x).ok()?;
+    let fr = &r.meta.bars;
+    let mut acc = (0.0, 0usize);
+    for &b in bars.iter().filter(|&&b| (b as usize) < fr.len()) {
+        let (a, e) = (fr[b as usize - 1] as usize * 2, fr[b as usize] as usize * 2);
+        acc.0 += r.pcm[a..e.min(r.pcm.len())]
+            .iter()
+            .map(|v| (*v as f64).powi(2))
+            .sum::<f64>();
+        acc.1 += e - a;
+    }
+    (acc.1 > 0).then(|| 10.0 * (acc.0 / acc.1 as f64).max(1e-20).log10())
+}
+
+fn preset_of(s: &Score, track: &str) -> Option<String> {
+    match &s.tracks.iter().find(|t| t.name == track)?.inst {
+        crate::score::Instrument::Synth(p) => p.preset.map(|p| format!("{p:?}")),
+        _ => None,
+    }
+}
+
+/// 楽器系の音源の使用数 (25 曲 × ジャンル) と音量: 使うジャンルでは 25 曲中 1 曲以上、チップチューンは 0。
+/// 音量は同じ役割の既存の音 (同じ曲の役割のトラック、差し替えは差し替えていない曲の同じトラック) と平均で ±6 dB 以内。
+/// 曲全体を描画するので重い (約 3 分)。`cargo test --release -- --ignored instrument_usage_and_levels --nocapture`
+#[test]
+#[ignore]
+fn instrument_usage_and_levels() {
+    let mut bad = vec![];
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    println!("| ジャンル | 音源 | 使用 (/25) | RMS (dB) | 比べる既存 (dB) |");
+    println!("|---|---|---|---|---|");
+    // 新しいトラックの音源 (プリセット・全パラメータ) をジャンル間で共有しない
+    let mut insts: BTreeMap<String, Vec<(Genre, String)>> = BTreeMap::new();
+    for g in GENRES {
+        let songs: Vec<Score> = seeds
+            .iter()
+            .map(|&s| generate(g, s, &Options::default()))
+            .collect();
+        for s in &songs {
+            for t in &s.tracks {
+                let inst = format!("{:?}", t.inst);
+                let new = ["GrandPiano", "SoftPiano", "StringLegato", "Rhodes"];
+                if INSTRUMENT_USES.iter().any(|u| u.0 == t.name)
+                    || new.iter().any(|n| inst.contains(n))
+                {
+                    insts.entry(inst).or_default().push((g, t.name.clone()));
+                }
+            }
+        }
+        for (key, role) in INSTRUMENT_USES {
+            let (track, want) = key
+                .split_once('=')
+                .map_or((key, None), |(t, p)| (t, Some(p)));
+            let uses = |s: &Score| match want {
+                Some(p) => preset_of(s, track).as_deref() == Some(p),
+                None => s.tracks.iter().any(|t| t.name == track),
+            };
+            let used: Vec<&Score> = songs.iter().filter(|s| uses(s)).collect();
+            if used.is_empty() {
+                continue;
+            }
+            if g == Genre::Chiptune {
+                bad.push(format!("{g:?}: {key} を使った"));
+            }
+            let avg = |v: Vec<f64>| v.iter().sum::<f64>() / v.len().max(1) as f64;
+            let r = avg(used.iter().filter_map(|s| active_rms(s, track)).collect());
+            // 比べる既存: 新しいトラックは同じ曲の役割のトラック、差し替えは差し替えていない曲の同じトラック
+            let refs: Vec<f64> = if matches!(track, "chords" | "keys" | "vox") {
+                let new = ["GrandPiano", "SoftPiano", "StringLegato"];
+                songs
+                    .iter()
+                    .filter(|s| preset_of(s, track).is_none_or(|p| !new.contains(&p.as_str())))
+                    .filter_map(|s| active_rms(s, role))
+                    .collect()
+            } else {
+                used.iter().filter_map(|s| active_rms(s, role)).collect()
+            };
+            let rr = avg(refs.clone());
+            println!(
+                "| {g:?} | {key} | {} | {r:.1} | {role} {rr:.1} |",
+                used.len()
+            );
+            if !refs.is_empty() && (r - rr).abs() > 6.0 {
+                bad.push(format!("{g:?} {key}: {r:.1} dB ({role} {rr:.1} dB)"));
+            }
+        }
+    }
+    for (inst, v) in &insts {
+        if v.iter().any(|x| x.0 != v[0].0) {
+            bad.push(format!("ジャンル間で共有: {v:?} {inst}"));
+        }
+    }
+    println!(
+        "新しい音源 {} 種、ジャンル間の共有 0 であること",
+        insts.len()
+    );
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

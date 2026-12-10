@@ -34,6 +34,10 @@ pub(super) enum Fx {
     ChipSweep,
     /// チップチューンの下降ノイズ (LFSR、小節頭から)
     ChipFall,
+    /// ウインドチャイムの上昇グリッサンド (最後の棒が小節頭に来る)
+    ChimeUp,
+    /// ウインドチャイムの下降グリッサンド (小節頭から)
+    ChimeDown,
 }
 
 impl Fx {
@@ -49,6 +53,8 @@ impl Fx {
             Fx::OrchHit => "orch",
             Fx::ChipSweep => "chip_sweep",
             Fx::ChipFall => "chip_fall",
+            Fx::ChimeUp => "chime_up",
+            Fx::ChimeDown => "chime_down",
         }
     }
 
@@ -56,7 +62,7 @@ impl Fx {
     pub(super) fn lead_in(self) -> bool {
         matches!(
             self,
-            Fx::RevCrash | Fx::RevKick | Fx::RevClap | Fx::Uplift | Fx::ChipSweep
+            Fx::RevCrash | Fx::RevKick | Fx::RevClap | Fx::Uplift | Fx::ChipSweep | Fx::ChimeUp
         )
     }
 }
@@ -150,6 +156,7 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
             }
         }
     }
+    chimes(b, p);
     // 転調の予兆: 転調する小節の頭に向けて 1 小節の吸い込み (キメの直後は除く)。境界の FX で既に
     // 置いたものがあればそのまま。チップはノイズのスイープ
     if let Some((m, _)) = p.modulation
@@ -279,5 +286,44 @@ fn chip(b: &mut Builder, rng: &mut Rng, part: Part, idx: usize, a: u32) {
             }
         }
         _ => {}
+    }
+}
+
+/// ウインドチャイム (別の乱数系列なので他の FX の配置は変わらない): ブレイクの入りは下降 (2 小節)、落ちサビと
+/// ブリッジ (静かなセクション) の頭には上昇 (1 小節かけて頭に向けて)。毎回ではなく、重要度とジャンルで確率を変える
+fn chimes(b: &mut Builder, p: &Plan) {
+    use Genre::*;
+    let mut rng = Rng::new(p.seed, "chime");
+    let g = p.genre;
+    for s in p.secs.iter().skip(1) {
+        let after_kime = p.kime == Some(s.at - 1);
+        let (fx, beats, prob) = match s.part {
+            Part::Break => (
+                Fx::ChimeDown,
+                8.0,
+                match g {
+                    Trance => 0.5,
+                    House => 0.35,
+                    Eurobeat => 0.3,
+                    _ => 0.2,
+                },
+            ),
+            Part::Quiet => (
+                Fx::ChimeUp,
+                4.0,
+                match g {
+                    Trance => 0.6,
+                    Eurobeat => 0.5,
+                    House => 0.45,
+                    _ => 0.3,
+                },
+            ),
+            Part::Bridge => (Fx::ChimeUp, 4.0, 0.25),
+            _ => continue,
+        };
+        // 判断ごとに必ず 1 回引く
+        if rng.chance(prob) && !(fx.lead_in() && after_kime) {
+            fx_at(b, fx, s.at, beats);
+        }
     }
 }
