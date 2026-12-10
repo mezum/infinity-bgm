@@ -13,7 +13,7 @@ const USAGE: &str = "使い方:
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--stop-after トランジション数] [--seed N]
-  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N]
+  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4]
   infinity-bgm generate [--genre house|trance|edm|eurobeat|chiptune] [--seed N] [--bpm N] [--title T] [-o song.yaml] [--stats]
 
 トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll";
@@ -183,10 +183,37 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
     );
     let t0 = Instant::now();
     let mut last_log = Instant::now();
+    let (mut seen, mut arrived) = (0, 0.0);
     loop {
         std::thread::sleep(std::time::Duration::from_millis(100));
         let st = engine.status();
         let done = stop_after.is_some_and(|n| st.transitions >= n);
+        if st.render_secs != arrived {
+            arrived = st.render_secs;
+            println!(
+                "[{:>7.1}s] 次の曲が届いた: 作曲+レンダリング {:.1} 秒、必要になるまで残り {:.1} 秒",
+                t0.elapsed().as_secs_f64(),
+                st.render_secs,
+                st.render_lead
+            );
+        }
+        if st.transitions > seen
+            && let Some(r) = st.last_transition
+        {
+            seen = st.transitions;
+            println!(
+                "[{:>7.1}s] トランジション #{seen}: {}{} {:.1}→{:.1} bpm",
+                t0.elapsed().as_secs_f64(),
+                r.label(),
+                if r.waited {
+                    " (次の曲待ちの延長)"
+                } else {
+                    ""
+                },
+                r.bpm.0,
+                r.bpm.1
+            );
+        }
         if last_log.elapsed().as_secs_f64() >= 2.0 || done {
             last_log = Instant::now();
             println!(
@@ -227,10 +254,14 @@ fn status_line(s: &Status) -> String {
         line += &format!(" | レンダリング {t} {:.0}%", p * 100.0);
     }
     if let Some(t) = &s.transition {
+        let name = match t.loop_bars {
+            0 => t.kind.to_string(),
+            n => format!("{} {n} 小節", t.kind),
+        };
         line += &match (t.active, t.waiting) {
-            (true, true) => format!(" | {} (次の曲待ち)", t.kind),
-            (true, false) => format!(" | {} {:.0}%", t.kind, t.progress * 100.0),
-            _ => format!(" | {} まで {:.1}s", t.kind, t.starts_in),
+            (true, true) => format!(" | 次の曲待ち ({} 小節ループ)", t.loop_bars),
+            (true, false) => format!(" | {name} {:.0}%", t.progress * 100.0),
+            _ => format!(" | {name} まで {:.1}s", t.starts_in),
         };
     }
     line += &format!(
@@ -254,6 +285,7 @@ fn status_line(s: &Status) -> String {
 /// 2 曲をオフラインで繋いで WAV に書き出し、検証結果を表示する
 fn cmd_mix(args: &[String]) -> Result<(), String> {
     let (mut files, mut output, mut kinds, mut excerpt, mut seed) = (vec![], None, vec![], None, 1);
+    let mut loop_bars = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
@@ -271,6 +303,9 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
             }
             "--excerpt" => excerpt = Some(val()?.parse::<f64>().map_err(|e| e.to_string())?),
             "--seed" => seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
+            "--loop-bars" => {
+                loop_bars = Some(val()?.parse().map_err(|e| format!("--loop-bars: {e}"))?)
+            }
             _ => files.push(a.clone()),
         }
     }
@@ -297,6 +332,7 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
     for kind in runs {
         let mut dj = Dj::new(seed);
         dj.set_transition(kind);
+        dj.loop_bars = loop_bars;
         dj.push(a.clone());
         dj.push(b.clone());
         // B のミックスアウト位置 (次の曲待ちのループが始まるところ) まで回す
@@ -328,10 +364,10 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
             &pcm[rec.start.saturating_sub(48_000) as usize * 2
                 ..((rec.end + 48_000) as usize * 2).min(pcm.len())],
         );
-        let al = dj::verify_alignment(&sa, &sb, rec.kind)?;
+        let al = dj::verify_alignment(&sa, &sb, rec.kind, loop_bars)?;
         println!(
             "{:<12} {:>6.1}〜{:>6.1} 秒 (B 入り {:>6.1}, {:.1}→{:.1} bpm)  peak {:.3}  NaN {}  最長無音 {:.2} 秒  クリック {:.1}  拍ずれ最大 {:.2} ms ({} 拍)  -> {path}",
-            rec.kind.name(),
+            rec.label(),
             (rec.start - from) as f64 / sr,
             (rec.end - from) as f64 / sr,
             (rec.enter - from) as f64 / sr,
