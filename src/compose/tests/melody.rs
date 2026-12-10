@@ -284,6 +284,126 @@ fn pre_chorus_melody() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// ビルドのメロディのロール (docs/melody.md 6.9): 直前のセクションの最後の 2 小節に主旋律 (lead / keys) があるビルドには、
+/// 同じトラックでその断片のロールがあり、無いビルドには無い (ユーロビート・チップチューンはビルドが無いので無し、
+/// テクノは対象外)。
+/// ロールの音はコードトーン (スケール内)、最後の 1 拍は空き、繰り返しの間隔は後ろほど短く (最後の 2 小節は半拍以下)、
+/// 強さはビルドの頭から終わりへ上がる
+#[test]
+fn build_roll() {
+    use crate::score::Token;
+    let mut bad = vec![];
+    let mut rates = vec![];
+    for g in GENRES {
+        let (mut builds, mut rolled, mut songs) = (0, 0, 0);
+        for seed in 1..=20 {
+            let s = generate(g, seed, &Options::default());
+            let id = format!("{g:?} {seed}");
+            let mut any = false;
+            for (i, sec) in s.sections.iter().enumerate() {
+                let (a, e) = (
+                    (sec.at - 1) as f64 * 4.0,
+                    (sec.at + sec.bars - 1) as f64 * 4.0,
+                );
+                let roll: Vec<stats::Ev> = ["lead", "keys"]
+                    .iter()
+                    .flat_map(|t| stats::expand_roll(&s, t))
+                    .filter(|x| x.beat >= a - 1e-6 && x.beat < e)
+                    .collect();
+                if !sec.name.starts_with("build") {
+                    if !roll.is_empty() {
+                        bad.push(format!("{id} {}: ビルドの外にロール", sec.name));
+                    }
+                    continue;
+                }
+                builds += 1;
+                let prev = &s.sections[i - 1];
+                // テクノはビルドにメロディを置かない様式なので対象外
+                let melody = g != Genre::Techno
+                    && ["lead", "keys"]
+                        .iter()
+                        .flat_map(|t| stats::expand(&s, t))
+                        .any(|x| {
+                            x.beat >= a - 8.0 - 1e-6
+                                && x.beat < a
+                                && prev.kind != SectionKind::Setup
+                        });
+                if melody != !roll.is_empty() {
+                    bad.push(format!(
+                        "{id} {}: 直前の主旋律 {melody}・ロール {}",
+                        sec.name,
+                        roll.len()
+                    ));
+                    continue;
+                }
+                if roll.is_empty() {
+                    continue;
+                }
+                rolled += 1;
+                any = true;
+                let mut roll = roll;
+                roll.sort_by(|x, y| x.beat.total_cmp(&y.beat));
+                for x in &roll {
+                    if x.mask >> x.midi.rem_euclid(12) & 1 == 0 {
+                        bad.push(format!(
+                            "{id} {} 拍 {}: コードトーンでない",
+                            sec.name, x.beat
+                        ));
+                    }
+                    if x.beat + x.dur > e - 1.0 + 1e-6 {
+                        bad.push(format!(
+                            "{id} {} 拍 {}: 最後の 1 拍に掛かる",
+                            sec.name, x.beat
+                        ));
+                    }
+                }
+                // 繰り返しの間隔: ロールの区間 (最後の 8 小節) の最初の 2 小節と最後の 2 小節の発音間隔の中央値
+                let ioi = |from: f64, to: f64| {
+                    let b: Vec<f64> = roll
+                        .iter()
+                        .map(|x| x.beat)
+                        .filter(|&x| x >= from && x < to)
+                        .collect();
+                    let mut d: Vec<f64> = b.windows(2).map(|w| w[1] - w[0]).collect();
+                    d.sort_by(f64::total_cmp);
+                    d.get(d.len() / 2).copied()
+                };
+                let (first, last) = (ioi(e - 32.0, e - 24.0), ioi(e - 8.0, e));
+                if !matches!((first, last), (Some(f), Some(l)) if l <= 0.5 + 1e-6 && l <= f) {
+                    bad.push(format!("{id} {}: 間隔 {first:?} → {last:?}", sec.name));
+                }
+            }
+            // 強さ: ロールの clip ごとに上がっていき、最後は 100 以上
+            for t in s
+                .tracks
+                .iter()
+                .filter(|t| t.name == "lead" || t.name == "keys")
+            {
+                for pl in t.clips.iter().filter(|p| stats::is_roll(&p.clip)) {
+                    let v: Vec<u8> = s.clips[&pl.clip]
+                        .notes
+                        .iter()
+                        .flat_map(|n| &n.0)
+                        .filter_map(|x| match x {
+                            Token::Note { vel, .. } => *vel,
+                            _ => None,
+                        })
+                        .collect();
+                    if v.windows(2).any(|w| w[1] < w[0]) || v.is_empty() {
+                        bad.push(format!("{id} {}: 強さ {v:?}", pl.clip));
+                    }
+                }
+            }
+            songs += any as usize;
+        }
+        println!("{g:?}: ロールのあるビルド {rolled} / {builds}、曲 {songs} / 20");
+        rates.push((g, rolled, builds));
+    }
+    // ハウス・トランス・EDM のどれでも出る
+    assert!(rates.iter().filter(|r| r.1 > 0).count() >= 3, "{rates:?}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// メロディの音は「コードトーン + 経過音・刺繍音 (+ 意図した倚音・掛留)」で説明できる。説明できない浮いた音は
 /// 1% 未満 (改善前は 5〜10%)
 #[test]

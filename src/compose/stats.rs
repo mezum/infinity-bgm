@@ -201,9 +201,9 @@ impl Ctx {
 }
 
 /// トラックのノートを展開する (タイで繋がった同じ高さの音は 1 音にまとめる)
-/// ハモリは除く ([`is_harm`]。主旋律の指標は和音のトップノート = 主旋律で数える)
+/// ハモリ ([`is_harm`]。主旋律の指標は和音のトップノート = 主旋律で数える) とビルドのロール ([`is_roll`]) は除く
 pub(crate) fn expand(s: &Score, track: &str) -> Vec<Ev> {
-    expand_sel(s, track, false, false)
+    expand_sel(s, track, Sel::Main, false)
 }
 
 /// ハモリ (主旋律の盛り上がる数音に重ねた下の音) の clip の名前の接頭辞。リードのトラックに主旋律と重ねて
@@ -216,24 +216,52 @@ pub fn is_harm(clip: &str) -> bool {
 
 /// トラックのハモリの clip の音だけを展開する
 pub(crate) fn expand_harm(s: &Score, track: &str) -> Vec<Ev> {
-    expand_sel(s, track, true, false)
+    expand_sel(s, track, Sel::Harm, false)
+}
+
+/// ビルドのメロディのロール (直前の主旋律の断片を詰めながら繰り返す飾り。docs/melody.md 6.9) の clip の名前の接頭辞。
+/// 同じ音の反復なので主旋律の指標 ([`expand`]・発音数・アウフタクト) からは除き、スケール・半音の衝突の検査
+/// ([`scale_outs`]・[`chromatic_rubs`]・[`clashes`]) には含める
+pub const ROLL_PREFIX: &str = "melroll";
+
+pub fn is_roll(clip: &str) -> bool {
+    clip.starts_with(ROLL_PREFIX)
+}
+
+/// トラックのビルドのロールの clip の音だけを展開する
+pub(crate) fn expand_roll(s: &Score, track: &str) -> Vec<Ev> {
+    expand_sel(s, track, Sel::Roll, false)
+}
+
+/// 展開する clip の種類 (主旋律・ハモリ・ビルドのロール)
+#[derive(Clone, Copy, PartialEq)]
+enum Sel {
+    Main,
+    Harm,
+    Roll,
 }
 
 /// トラックの `follow: chord` の配置のうち、単音で鳴らす音だけを展開する (和音のトークンは飛ばす)。
 /// コードの構成音を分散して鳴らす伴奏 (アルペジオなど) のスケール外の音を数える用
 pub(crate) fn expand_chord_mono(s: &Score, track: &str) -> Vec<Ev> {
-    expand_sel(s, track, false, true)
+    expand_sel(s, track, Sel::Main, true)
 }
 
-fn expand_sel(s: &Score, track: &str, harm: bool, chord_mono: bool) -> Vec<Ev> {
+fn expand_sel(s: &Score, track: &str, sel: Sel, chord_mono: bool) -> Vec<Ev> {
     let cx = Ctx::new(s);
     let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
         return vec![];
     };
     let mut out: Vec<Ev> = vec![];
     for p in t.clips.iter().filter(|p| {
-        is_harm(&p.clip) == harm
-            && (!chord_mono || matches!(p.follow, Follow::Chord | Follow::ChordScale))
+        let kind = if is_harm(&p.clip) {
+            Sel::Harm
+        } else if is_roll(&p.clip) {
+            Sel::Roll
+        } else {
+            Sel::Main
+        };
+        kind == sel && (!chord_mono || matches!(p.follow, Follow::Chord | Follow::ChordScale))
     }) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
@@ -314,7 +342,11 @@ pub fn kick_beats(s: &Score) -> Vec<f64> {
 
 /// 発音数 (和音は 1 つと数える)
 fn onsets(s: &Score, track: &crate::score::Track, cx: &Ctx, counts: &mut [usize]) {
-    for p in track.clips.iter().filter(|p| !is_harm(&p.clip)) {
+    for p in track
+        .clips
+        .iter()
+        .filter(|p| !is_harm(&p.clip) && !is_roll(&p.clip))
+    {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
         let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
@@ -497,7 +529,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
         for p in t
             .clips
             .iter()
-            .filter(|p| p.param.is_none() && !is_harm(&p.clip))
+            .filter(|p| p.param.is_none() && !is_harm(&p.clip) && !is_roll(&p.clip))
         {
             let clip = &s.clips[&p.clip];
             if clip.notes.is_none() {
@@ -684,6 +716,7 @@ pub fn clashes(s: &Score) -> Clashes {
                 expand(s, &t.name)
                     .into_iter()
                     .chain(expand_harm(s, &t.name))
+                    .chain(expand_roll(s, &t.name))
                     .filter(|e| e.dur > 0.5)
                     .map(|e| (e, ti)),
             );
@@ -960,7 +993,11 @@ pub fn scale_outs<'a>(s: &Score, tracks: &[&'a str]) -> (Vec<OutNote<'a>>, usize
     let harm = tracks
         .contains(&"lead")
         .then(|| ("harm", expand_harm(s, "lead")));
-    let tracks = tracks.iter().map(|&t| (t, expand(s, t))).chain(harm);
+    let tracks = tracks
+        .iter()
+        .map(|&t| (t, expand(s, t)))
+        .chain(harm)
+        .chain(tracks.iter().map(|&t| ("roll", expand_roll(s, t))));
     outs_of(s, tracks)
 }
 
@@ -1055,7 +1092,11 @@ fn outs_of<'a>(
 pub fn chromatic_rubs(s: &Score) -> Vec<(&'static str, f64, i32, f64)> {
     let cx = Ctx::new(s);
     let harm = ("harm", expand_harm(s, "lead"));
-    let tracks = LINE_TRACKS.iter().map(|&t| (t, expand(s, t))).chain([harm]);
+    let tracks = LINE_TRACKS
+        .iter()
+        .map(|&t| (t, expand(s, t)))
+        .chain([harm])
+        .chain(LINE_TRACKS.iter().map(|&t| ("roll", expand_roll(s, t))));
     let mut out = vec![];
     for (track, ev) in tracks {
         for e in ev {

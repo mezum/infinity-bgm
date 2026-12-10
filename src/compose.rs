@@ -332,8 +332,11 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     // 頂点の音を sus の音にしてから解決し、その前の小節に緊張する減七を置く (コードを変えるので和声を作り直す)
     climax_colors(&mut plan, &harm, &mut mel);
     let harm = Harm::new(plan.scale, &plan.chords);
-    for mt in mel.tracks.values_mut() {
-        melody::tidy(&harm, &mut mt.notes);
+    // ビルドのロールはコードトーンだけで作ってあり、同じ音の反復を崩さないよう仕上げを掛けない
+    for (name, mt) in mel.tracks.iter_mut() {
+        if !ROLL_TRACKS.iter().any(|r| r.0 == *name) {
+            melody::tidy(&harm, &mut mt.notes);
+        }
     }
     // ベースが跳ぶところを転回形で順次進行にする (コードの構成音は変えないのでメロディはそのまま)
     plan.inversions = inversion::apply(&mut plan, &mel, &mut Rng::new(mixed, "inversion"));
@@ -1777,6 +1780,42 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                             2 * BAR,
                             oct,
                         );
+                        // 直前のセクションに主旋律 (lead / keys) があれば、その断片をスネアロールのように詰めながら
+                        // 鳴らし続けてドロップへ繋ぐ (docs/melody.md 6.9)。clip は 8 小節ごと (強さはビルドの位置で決める)
+                        // テクノはビルドをスタブのフィルタとロールで溜める様式で、主旋律 (短いモチーフ) を持ち込まない
+                        let Some(prev) = p.secs.iter().rfind(|x| x.end() == s.at) else {
+                            continue;
+                        };
+                        if p.genre == Genre::Techno {
+                            continue;
+                        }
+                        let pe = prev.t() + prev.bars as i32 * BAR;
+                        let tail = |t: &str| {
+                            mel.tracks.get(t).map_or(0, |mt| {
+                                mt.notes
+                                    .iter()
+                                    .filter(|n| n.role != Role::Pickup)
+                                    .filter(|n| (pe - 2 * BAR..pe).contains(&n.start))
+                                    .count()
+                            })
+                        };
+                        let Some(&(rt, src)) = ROLL_TRACKS
+                            .iter()
+                            .filter(|r| tail(r.1) > 0)
+                            .max_by_key(|r| tail(r.1))
+                        else {
+                            continue;
+                        };
+                        let v = build_roll(h, &mel.tracks[src].notes, pe, s.t(), s.bars as i32);
+                        mel.add(
+                            rt,
+                            ROLL_MATERIAL,
+                            &shift(&v, -s.t(), 0),
+                            s.t(),
+                            s.bars,
+                            8 * BAR,
+                            oct,
+                        );
                     }
                     // トランスのヴァース後半: 主題の断片で予告 (docs 2.2)
                     Verse if p.genre == Genre::Trance => {
@@ -2086,6 +2125,15 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
     }
 }
 
+/// ビルドのメロディのロール ([`melody::build_roll`]) を入れる Mel のトラックと、鳴らすトラック (元の主旋律と同じ音色)
+const ROLL_TRACKS: [(&str, &str); 2] = [("rlead", "lead"), ("rkeys", "keys")];
+/// ロールの clip の素材名 (= clip 名の接頭辞。[`stats::is_roll`])
+const ROLL_MATERIAL: &str = stats::ROLL_PREFIX;
+/// ロールの強さ (ビルドの頭 → 終わり)。音源の音量は強さに比例する (-3.1 dB → +0.8 dB)
+const ROLL_VEL: (f64, f64) = (70.0, 110.0);
+/// ロールのあるビルドの vox (ロングトーン) の強さ (-3.1 dB。ロールを主役にする)
+const ROLL_VOX_VEL: u8 = 70;
+
 /// ハモリの最低音 (MIDI)。これより下は厚いリードで濁るので重ねない
 const HARM_FLOOR: i32 = 55;
 /// ハモリの音の強さ (主旋律は既定の 100)。1 声目 / 3 和音の 2 声目。合計の音量の跳ねは 2 和音で約 +1.3 dB、
@@ -2354,10 +2402,27 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
             }
         }
     }
+    // ロールのあるビルドの区間。そこでは vox のロングトーンを弱めてロールを主役にする
+    let rolled: Vec<(i32, i32)> = p
+        .secs
+        .iter()
+        .map(|x| (x.t(), x.t() + x.bars as i32 * BAR))
+        .filter(|&(a, e)| {
+            ROLL_TRACKS.iter().any(|r| {
+                mel.tracks
+                    .get(r.0)
+                    .is_some_and(|mt| mt.notes.iter().any(|n| (a..e).contains(&n.start)))
+            })
+        })
+        .collect();
     for (track, mut mt) in mel.tracks {
         // ハモリはリードのトラックに、弱い音で重ねる
         let harm = HARM_TRACKS.iter().position(|&x| x == track);
-        let track = if harm.is_some() { "lead" } else { track };
+        let track = match ROLL_TRACKS.iter().find(|r| r.0 == track) {
+            Some(r) => r.1,
+            None if harm.is_some() => "lead",
+            None => track,
+        };
         if let Some((bar, semis)) = p.modulation {
             // 転調するセクションへのアウフタクトは旧キーの区間で鳴るので、新しいキーの高さになるよう書き直す
             let m = (bar as i32 - 1) * BAR;
@@ -2403,7 +2468,12 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                 continue;
             }
             let (key, s0) = melody::shape(pickup, &notes);
-            let (name, transpose) = match seen.iter().find(|x| x.0 == material && x.1 == key) {
+            // ロールは位置で強さが変わるので使い回さない
+            let reuse = material != ROLL_MATERIAL;
+            let (name, transpose) = match seen
+                .iter()
+                .find(|x| reuse && x.0 == material && x.1 == key)
+            {
                 Some(x) => (x.2.clone(), s0 - x.3),
                 None => {
                     // 名前はトラックをまたいで一意にする (イントロ・アウトロの tease とヴァースの tease など)
@@ -2420,6 +2490,34 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                         for t in &mut seq.0 {
                             if let crate::score::Token::Note { vel, .. } = t {
                                 *vel = Some(HARM_VEL[k]);
+                            }
+                        }
+                    }
+                    if track == "vox" && rolled.iter().any(|&(a, e)| (a..e).contains(&start)) {
+                        for t in &mut seq.0 {
+                            if let crate::score::Token::Note { vel, .. } = t {
+                                *vel = Some(ROLL_VOX_VEL);
+                            }
+                        }
+                    }
+                    // ロールはビルドの頭から終わりへ強くする (スネアロールのクレッシェンドに合わせる)
+                    if material == ROLL_MATERIAL
+                        && let Some(sec) = p
+                            .secs
+                            .iter()
+                            .find(|x| (x.t()..x.t() + x.bars as i32 * BAR).contains(&start))
+                    {
+                        let (a, l) = ((start - sec.t()) as f64 / 4.0, sec.bars as f64 * 4.0);
+                        let mut b = 0.0;
+                        for t in &mut seq.0 {
+                            match t {
+                                crate::score::Token::Note { vel, dur, .. } => {
+                                    let x = (a + b) / l;
+                                    *vel = Some((ROLL_VEL.0 + (ROLL_VEL.1 - ROLL_VEL.0) * x) as u8);
+                                    b += *dur;
+                                }
+                                crate::score::Token::Rest { dur } => b += *dur,
+                                crate::score::Token::Bar => {}
                             }
                         }
                     }
