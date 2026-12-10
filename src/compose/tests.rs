@@ -2014,6 +2014,9 @@ const TIMBRE_PARTS: &[(&str, &str, Follow, i32)] = &[
         0,
     ),
     ("lead", "1:8 3 5 8 5 3 1 . | 5:4 3 1:2", Follow::None, 1),
+    ("lead2", "1:8 3 5 8 5 3 1 . | 5:4 3 1:2", Follow::None, 1),
+    ("keys", "1:8 3 5 8 5 3 1 . | 5:4 3 1:2", Follow::None, 1),
+    ("vox", "1:8 3 5 8 5 3 1 . | 5:4 3 1:2", Follow::None, 1),
 ];
 
 /// 生成した曲のトラック (音源とチェーン) を、決まったフレーズでソロ描画して特徴量を測る。
@@ -2615,6 +2618,492 @@ fn form_energy_curve() {
         let need = if g == Genre::Chiptune { 3 } else { 4 };
         assert!(arcs.len() >= need, "{g:?}: {arcs:?}");
         assert!(ok * 10 >= n * 9, "{g:?}: 最後の山が最も厚い {ok}/{n}");
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ユーロビートの形の集計: ハットの基本形・ベースのパターン・リフの音価・リードの音色
+#[derive(Default)]
+struct EuroShape {
+    /// サビ・リフの拍のうち、ハットが 16 分の 1・2 つ目、オープンが 3 つ目、4 つ目が休みの拍の割合
+    hat_basic: f64,
+    /// ベースが鳴る小節のパターン別の割合
+    bass: BTreeMap<String, f64>,
+    /// リフ (lead のシンセリフ区間) の音価別の音数の割合
+    riff_len: BTreeMap<String, f64>,
+    /// リード (lead トラック) の音色別の曲数
+    lead: BTreeMap<String, usize>,
+    /// サビ (lead) の 16 分音符の割合 (歌メロ相当は 16 分主体にしない)
+    sabi16: f64,
+}
+
+fn euro_shape(seeds: &[u64]) -> EuroShape {
+    use crate::score::Instrument;
+    let mut r = EuroShape::default();
+    let (mut beats, mut basic) = (0usize, 0usize);
+    let (mut sabi_n, mut sabi16, mut riff_n) = (0usize, 0usize, 0usize);
+    for &seed in seeds {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let hat = stats::expand(&s, "hat");
+        let ohat = stats::expand(&s, "ohat");
+        let lead = stats::expand(&s, "lead");
+        let at_beat = |v: &[stats::Ev], b: f64| -> Vec<f64> {
+            v.iter()
+                .filter(|e| e.beat >= b - 1e-6 && e.beat < b + 1.0 - 1e-6)
+                .map(|e| ((e.beat - b) * 4.0).round())
+                .collect()
+        };
+        for sec in &s.sections {
+            let riff = sec.name.starts_with("synth riff");
+            let sabi = sec.name.starts_with("sabi");
+            if !riff && !sabi {
+                continue;
+            }
+            let b0 = (sec.at - 1) as f64 * 4.0;
+            let b1 = b0 + sec.bars as f64 * 4.0;
+            for k in 0..sec.bars * 4 {
+                let b = b0 + k as f64;
+                let (h, o) = (at_beat(&hat, b), at_beat(&ohat, b));
+                if h.is_empty() && o.is_empty() {
+                    continue; // キメ
+                }
+                beats += 1;
+                basic += (h == [0.0, 1.0] && o == [2.0]) as usize;
+            }
+            for e in lead.iter().filter(|e| e.beat >= b0 && e.beat < b1) {
+                let q = (e.dur * 4.0).round() as i32;
+                if riff {
+                    riff_n += 1;
+                    let k = match q {
+                        1 => "16 分",
+                        2 => "8 分",
+                        3 => "付点 8 分",
+                        4 => "4 分",
+                        _ => "それより長い",
+                    };
+                    *r.riff_len.entry(k.into()).or_default() += 1.0;
+                } else {
+                    sabi_n += 1;
+                    sabi16 += (q == 1) as usize;
+                }
+            }
+        }
+        let t = s.tracks.iter().find(|t| t.name == "bass").unwrap();
+        for p in t.clips.iter().filter(|p| p.param.is_none()) {
+            if p.clip.starts_with("fill_") {
+                continue;
+            }
+            let name = p.clip.strip_suffix("_f").unwrap_or(&p.clip).to_string();
+            *r.bass.entry(name).or_default() += p.loops as f64 * s.clips[&p.clip].body_len() / 4.0;
+        }
+        let l = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+        let name = match &l.inst {
+            Instrument::Synth(p) => p.preset.map_or("(なし)".into(), |x| format!("{x:?}")),
+            _ => "?".into(),
+        };
+        *r.lead.entry(name).or_default() += 1;
+    }
+    r.hat_basic = basic as f64 / beats.max(1) as f64;
+    let tb: f64 = r.bass.values().sum();
+    r.bass.values_mut().for_each(|v| *v /= tb);
+    r.riff_len
+        .values_mut()
+        .for_each(|v| *v /= riff_n.max(1) as f64);
+    r.sabi16 = sabi16 as f64 / sabi_n.max(1) as f64;
+    r
+}
+
+/// `cargo test --release -- --ignored euro_report --nocapture`
+#[test]
+#[ignore]
+fn euro_report() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    let r = euro_shape(&seeds);
+    let pct = |m: &BTreeMap<String, f64>| {
+        let mut v: Vec<_> = m.iter().collect();
+        v.sort_by(|a, b| b.1.total_cmp(a.1));
+        v.iter()
+            .map(|(k, x)| format!("{k} {:.0}%", *x * 100.0))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    println!(
+        "ハットの基本形 (サビ・リフの拍): {:.0}%",
+        r.hat_basic * 100.0
+    );
+    println!("ベース: {}", pct(&r.bass));
+    println!("リフの音価: {}", pct(&r.riff_len));
+    println!("サビの 16 分: {:.0}%", r.sabi16 * 100.0);
+    println!("リード: {:?}", r.lead);
+}
+
+/// ユーロビートの形 (25 曲): サビ・リフのハットは C C O - の基本形、ベースは裏打ちが主でオクターブ系も残る、
+/// リフは 16 分主体でサビ (歌メロ相当) は 16 分主体にしない、リードは既定の歪んだ supersaw が多数で他も使う
+#[test]
+fn eurobeat_shape() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    let r = euro_shape(&seeds);
+    let b = |k: &str| r.bass.get(k).copied().unwrap_or(0.0);
+    let hyper = r.lead.get("EuroHyperSaw").copied().unwrap_or(0);
+    let others = seeds.len() - hyper;
+    let checks = [
+        ("ハットの基本形", r.hat_basic >= 0.9),
+        ("裏打ちベース", b("bass_off") >= 0.5),
+        (
+            "オクターブ系のベース",
+            b("bass_oct") > 0.0 && b("bass_gallop") > 0.0 && b("bass_oct16") > 0.0,
+        ),
+        (
+            "リフの 16 分",
+            r.riff_len.get("16 分").copied().unwrap_or(0.0) >= 0.75,
+        ),
+        ("サビの 16 分", r.sabi16 <= 0.2),
+        ("新リードの使用率", hyper * 2 > seeds.len() && others >= 3),
+    ];
+    let bad: Vec<_> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(
+        bad.is_empty(),
+        "{bad:?}: hat {:.2} bass {:?} riff {:?} sabi16 {:.2} lead {:?}",
+        r.hat_basic,
+        r.bass,
+        r.riff_len,
+        r.sabi16,
+        r.lead
+    );
+}
+
+/// トラックを決まったフレーズ (TIMBRE_PARTS) でソロ描画した RMS (dBFS)。トラックの音量は残し、サイドチェインは外す
+fn solo_rms(s: &Score, track: &str) -> Option<f64> {
+    let &(_, text, follow, octave) = TIMBRE_PARTS.iter().find(|p| p.0 == track)?;
+    let mut t = s.tracks.iter().find(|t| t.name == track)?.clone();
+    t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+    t.pan = 0.0;
+    t.clips = vec![Placement {
+        clip: "c".into(),
+        at: Pos::START,
+        loops: 1,
+        transpose: 0,
+        octave,
+        follow,
+        param: None,
+    }];
+    let mut x = s.clone();
+    x.bars = 3;
+    x.tempo = vec![TempoChange {
+        at: Pos::START,
+        bpm: 145.0,
+    }];
+    x.key.truncate(1);
+    x.chords = vec![ChordProg {
+        at: 1,
+        prog: ChordBars::parse("1 | 6 | 1").unwrap(),
+    }];
+    x.sections.clear();
+    x.clips = BTreeMap::from([(
+        "c".to_string(),
+        Clip {
+            pickup: 0.0,
+            notes: Some(NoteSeq::parse(text).unwrap()),
+            env: None,
+            curve: Curve::Lin,
+        },
+    )]);
+    x.tracks = vec![t];
+    x.master.fx.clear();
+    x.master.clips.clear();
+    x.master.volume = 1.0;
+    let pcm = crate::render(&x).unwrap().pcm;
+    // 鳴っている 2 小節の RMS
+    let n = (2.0 * 4.0 * 60.0 / 145.0 * 48000.0) as usize * 2;
+    Some(rms_db(&pcm[..n.min(pcm.len())]))
+}
+
+/// keys / lead2 / vox はジャンルごとに別の音源 (同一音源を共有するジャンルの組が 0) で、音量は音色を変えていない
+/// ジャンル (keys: トランス、lead2: EDM、vox: ユーロビート) の同じパートと ±6 dB 以内。vox はダンス系を元から
+/// ユーロビートより 3 dB 小さく (0.12 / 0.17) しているので、その差を引いた値と比べる
+#[test]
+fn melody_parts_per_genre() {
+    let mut bad = vec![];
+    let dance_vox = 20.0 * (0.12f64 / 0.17).log10();
+    for (part, reference, offset) in [
+        ("keys", Genre::Trance, 0.0),
+        ("lead2", Genre::Edm, 0.0),
+        ("vox", Genre::Eurobeat, dance_vox),
+    ] {
+        let mut insts: Vec<(Genre, BTreeSet<String>)> = vec![];
+        let mut rms: Vec<(Genre, f64)> = vec![];
+        for g in GENRES {
+            let mut set = BTreeSet::new();
+            for seed in SEEDS {
+                let s = generate(g, seed, &Options::default());
+                if let Some(t) = s.tracks.iter().find(|t| t.name == part) {
+                    set.insert(format!("{:?}", t.inst));
+                    if rms.iter().all(|r| r.0 != g) {
+                        rms.push((g, solo_rms(&s, part).unwrap()));
+                    }
+                }
+            }
+            insts.push((g, set));
+        }
+        for i in 0..insts.len() {
+            for j in i + 1..insts.len() {
+                if !insts[i].1.is_disjoint(&insts[j].1) {
+                    bad.push(format!(
+                        "{part}: {:?} と {:?} が同じ音源",
+                        insts[i].0, insts[j].0
+                    ));
+                }
+            }
+        }
+        let r0 = rms.iter().find(|r| r.0 == reference).unwrap().1;
+        println!("{part}: {rms:.1?}");
+        for (g, r) in &rms {
+            let want = if *g == reference { r0 } else { r0 + offset };
+            if (r - want).abs() > 6.0 {
+                bad.push(format!(
+                    "{part}: {g:?} {r:.1} dB ({reference:?} {r0:.1} dB)"
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 追加したプリセット (euro_hyper_saw / euro_piano) を単体で描画: 無音でない・クリップしない・NaN なし・
+/// 同じ役割の既存の音色と ±6 dB 以内
+#[test]
+fn euro_presets_sane() {
+    let mut bad = vec![];
+    let one = |preset: &str| {
+        render_one(
+            &format!("{{type: synth, preset: {preset}}}"),
+            "{ notes: \"1:16 3 5 8 5 3 1 3 5:8 3 1:4 | [1 3 5]:1\" }",
+            "1",
+            "none",
+            3,
+        )
+        .pcm
+    };
+    for (p, base) in [("euro_hyper_saw", "supersaw"), ("euro_piano", "fm_epiano")] {
+        let x = one(p);
+        let (r, rb) = (rms_db(&x), rms_db(&one(base)));
+        let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        println!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {peak:.2}");
+        if !x.iter().all(|v| v.is_finite()) || r < -45.0 || peak > 0.88 || (r - rb).abs() > 6.0 {
+            bad.push(format!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {peak:.2}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// チップチューンの PWM のプリセット: NaN なし・既存の chip 系と ±6 dB・ブロックサイズ非依存・幅の変化でクリックが
+/// 出ない (隣り合うサンプルの差の最大が、幅を変えないパルス (chip_square) の 1.1 倍以内)
+#[test]
+fn chip_pwm_presets() {
+    let mut bad = vec![];
+    let clip = "{ notes: \"1:16 3 5 8 5 3 1 3 5:8 3 1:4 | 1:2. 5:4\" }";
+    let yaml = |preset: &str| {
+        format!(
+            "title: t\ngenre: chiptune\nbars: 3\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nclips:\n  c: {clip}\ntracks:\n  - name: p\n    volume: 0.25\n    inst: {{type: synth, preset: {preset}}}\n    clips: [{{clip: c, at: 1}}]\nmaster: {{volume: 1.0}}\n"
+        )
+    };
+    let jump = |x: &[f32]| {
+        x.chunks(2)
+            .map(|f| f[0])
+            .collect::<Vec<_>>()
+            .windows(2)
+            .fold(0f32, |m, w| m.max((w[1] - w[0]).abs()))
+    };
+    let square = crate::render(&Score::from_yaml(&yaml("chip_square")).unwrap())
+        .unwrap()
+        .pcm;
+    for (p, base) in [
+        ("chip_pwm_lead", "chip_lead"),
+        ("chip_pwm_sweep", "chip_pulse12"),
+        ("chip_duty_cycle", "chip_square"),
+    ] {
+        let s = Score::from_yaml(&yaml(p)).unwrap();
+        let x = crate::render(&s).unwrap().pcm;
+        let xb = crate::render(&Score::from_yaml(&yaml(base)).unwrap())
+            .unwrap()
+            .pcm;
+        let (r, rb) = (rms_db(&x), rms_db(&xb));
+        let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        println!(
+            "{p}: RMS {r:.1} ({base} {rb:.1}) peak {peak:.2} 最大の段差 {:.3} (chip_square {:.3})",
+            jump(&x),
+            jump(&square)
+        );
+        if !x.iter().all(|v| v.is_finite()) || peak > 0.88 || (r - rb).abs() > 6.0 {
+            bad.push(format!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {peak:.2}"));
+        }
+        if jump(&x) > jump(&square) * 1.1 {
+            bad.push(format!("{p}: クリック {:.3}", jump(&x)));
+        }
+        let mut rr = crate::render::Renderer::new(&s).unwrap();
+        let mut y = vec![];
+        let mut buf = vec![0.0; 2 * 77];
+        while let n @ 1.. = rr.render_block(&mut buf) {
+            y.extend_from_slice(&buf[..n * 2]);
+        }
+        if x != y {
+            bad.push(format!("{p}: ブロックサイズで結果が変わった"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// チップチューンの作曲で PWM の変種を使う割合 (25 曲): リード・アルペジオ・Pulse2 のそれぞれで PWM 版も従来の音色も使う
+#[test]
+fn chip_pwm_usage() {
+    use crate::score::Instrument;
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    let mut count: BTreeMap<(&str, String), usize> = BTreeMap::new();
+    for &seed in &seeds {
+        let s = generate(Genre::Chiptune, seed, &Options::default());
+        for name in ["lead", "arp", "pulse2"] {
+            if let Some(Instrument::Synth(p)) =
+                s.tracks.iter().find(|t| t.name == name).map(|t| &t.inst)
+            {
+                *count
+                    .entry((name, format!("{:?}", p.preset.unwrap())))
+                    .or_default() += 1;
+            }
+        }
+    }
+    println!("{count:?}");
+    let n = |t: &str, p: &str| count.get(&(t, p.to_string())).copied().unwrap_or(0);
+    let total = seeds.len();
+    for (t, pwm, old) in [
+        ("lead", "ChipPwmLead", "ChipLead"),
+        ("arp", "ChipPwmSweep", "ChipPulse12"),
+        ("pulse2", "ChipDutyCycle", "ChipSquare"),
+    ] {
+        assert!(
+            n(t, pwm) * 5 >= total && n(t, old) * 5 >= total,
+            "{t}: {pwm} {} / {old} {}",
+            n(t, pwm),
+            n(t, old)
+        );
+    }
+}
+
+/// 配置した track の param のオートメーションの、`bar` 小節目の頭から始まる env の (最初の値, 最後の値)
+fn auto_at(s: &Score, track: &str, param: &str, bar: u32) -> Option<(f32, f32)> {
+    let t = s.tracks.iter().find(|t| t.name == track)?;
+    let p = t
+        .clips
+        .iter()
+        .find(|c| c.param.as_deref() == Some(param) && c.at == Pos::bar(bar))?;
+    let env = s.clips[&p.clip].env.as_ref()?;
+    Some((env.0.first()?.1, env.0.last()?.1))
+}
+
+/// トランスのブレイク明けのビルド: 多くはキックがハイパス (+ 音量) でフェードインし、次のセクションの頭で元の
+/// ハイパス・音量・ダッキングの深さに戻る。ハウス・EDM には入れない。
+/// `--nocapture` で型の数と、フェードした曲の描画の RMS を出す
+#[test]
+fn trance_kick_fade() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
+    let (mut builds, mut faded, mut with_vol) = (0, 0, 0);
+    let mut bad = vec![];
+    let mut sample = None;
+    for &seed in &seeds {
+        let s = generate(Genre::Trance, seed, &Options::default());
+        let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
+        let hp0 = kick
+            .fx
+            .iter()
+            .find_map(|f| match f {
+                crate::fx::FxSpec::Eq(q) => Some(q.hp),
+                _ => None,
+            })
+            .unwrap();
+        for w in s.sections.windows(2) {
+            if !(w[0].name.starts_with("break") && w[1].name.starts_with("build")) {
+                continue;
+            }
+            builds += 1;
+            let (a, e) = (w[1].at, w[1].at + w[1].bars);
+            let Some((from, to)) = auto_at(&s, "kick", "fx.eq.hp", a) else {
+                continue;
+            };
+            faded += 1;
+            sample.get_or_insert(seed);
+            if from < 300.0 || (to - hp0).abs() > 1e-3 {
+                bad.push(format!("{seed}: ハイパス {from} → {to}"));
+            }
+            if auto_at(&s, "kick", "fx.eq.hp", e) != Some((hp0, hp0)) {
+                bad.push(format!("{seed}: {e} 小節目でハイパスが戻らない"));
+            }
+            if auto_at(&s, "kick", "volume", a).is_some() {
+                with_vol += 1;
+                if auto_at(&s, "kick", "volume", e) != Some((kick.volume, kick.volume)) {
+                    bad.push(format!("{seed}: {e} 小節目で音量が戻らない"));
+                }
+            }
+            if let Some(pad) = s.tracks.iter().find(|t| t.name == "pad") {
+                let d = pad.fx.iter().find_map(|f| match f {
+                    crate::fx::FxSpec::Duck(d) => Some(d.depth),
+                    _ => None,
+                });
+                if let Some(d) = d
+                    && auto_at(&s, "pad", "fx.duck.depth", e).map(|x| x.1) != Some(d)
+                {
+                    bad.push(format!("{seed}: パッドのダッキングが戻らない"));
+                }
+            }
+        }
+    }
+    println!("ブレイク明けのビルド {builds}、フェード {faded} (音量も {with_vol})");
+    if builds == 0 || faded * 10 < builds * 6 || faded == builds {
+        bad.push(format!("フェードの割合 {faded}/{builds}"));
+    }
+    for g in [Genre::House, Genre::Edm] {
+        for seed in SEEDS {
+            let s = generate(g, seed, &Options::default());
+            let k = s.tracks.iter().find(|t| t.name == "kick").unwrap();
+            if k.clips
+                .iter()
+                .any(|c| c.param.as_deref() == Some("fx.eq.hp"))
+            {
+                bad.push(format!("{g:?} {seed}: キックのフェードがある"));
+            }
+        }
+    }
+    // フェードした曲を描画: NaN なし・RMS -17〜-14 dBFS
+    let s = generate(Genre::Trance, sample.unwrap(), &Options::default());
+    let pcm = crate::render(&s).unwrap().pcm;
+    // キックだけの小節ごとの RMS (ビルドの頭 → 終わり → ドロップ)
+    let mut k = s.clone();
+    k.tracks.retain(|t| t.name == "kick");
+    let r = crate::render(&k).unwrap();
+    let w = s
+        .sections
+        .windows(2)
+        .find(|w| {
+            w[0].name.starts_with("break")
+                && w[1].name.starts_with("build")
+                && auto_at(&s, "kick", "fx.eq.hp", w[1].at).is_some()
+        })
+        .unwrap();
+    let bar_rms = |bar: u32| {
+        let (a, b) = (r.meta.bars[bar as usize - 1], r.meta.bars[bar as usize]);
+        rms_db(&r.pcm[a as usize * 2..b as usize * 2])
+    };
+    let (a, e) = (w[1].at, w[1].at + w[1].bars);
+    println!(
+        "キックの RMS: ビルド 1 小節目 {:.1} / {} 小節目 {:.1} / 最後の 1 つ前 {:.1} / ドロップ頭 {:.1} dB",
+        bar_rms(a),
+        a + w[1].bars / 2,
+        bar_rms(a + w[1].bars / 2),
+        bar_rms(e - 2),
+        bar_rms(e)
+    );
+    let r = rms_db(&pcm);
+    println!("seed {}: RMS {r:.1} dBFS", sample.unwrap());
+    if !pcm.iter().all(|v| v.is_finite()) || !(-17.0..=-14.0).contains(&r) {
+        bad.push(format!("RMS {r:.1}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

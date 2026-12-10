@@ -1,4 +1,4 @@
-title: Burning Grid
+title: Curious Kitten
 genre: edm
 seed: 27
 bars: 88
@@ -672,13 +672,14 @@ tracks:
 - name: keys
   inst:
     type: synth
-    preset: fm_epiano
+    preset: fm_bell
     osc: fm
     voices: 6
-    attack: 0.002
+    attack: 0.001
     decay: 1.0
-    sustain: 0.2
-    release: 0.5
+    sustain: 0.1
+    release: 0.6
+    fm_index: 1.0
   volume: 0.3
   pan: -0.1
   fx:
@@ -705,22 +706,14 @@ tracks:
 - name: vox
   inst:
     type: synth
-    osc: pulse
-    duty: 0.4
-    voices: 2
-    attack: 0.01
-    decay: 0.2
-    sustain: 0.8
-    release: 0.15
-    filter:
-      mode: lp
-      cutoff: 3500.0
-    lfo1:
-      rate: 5.5
-      delay: 0.2
-    mods:
-    - {src: lfo1, dst: pitch, depth: 0.2}
-  volume: 0.12
+    preset: glass_pad
+    osc: fm
+    voices: 4
+    attack: 0.04
+    decay: 0.8
+    sustain: 0.7
+    release: 0.4
+  volume: 0.14
   fx:
   - {type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 250.0}
   - {type: chorus, mix: 0.25, phase: 0.5}

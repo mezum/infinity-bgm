@@ -36,7 +36,9 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 |---|---|---|
 | supersaw リード (trance / EDM) | `preset: supersaw` | `eq` (hp 200, mid2 +2 @ 3 kHz) → `chorus` (sync 4, mix 0.25) → `comp` (source kick, threshold -5, ratio 3) → `delay` (0.75 拍, fb 0.35, mix 0.2, lowcut 400) → `reverb` (size 0.8, mix 0.2, predelay 20, lowcut 250, highcut 8000) |
 | big room / ユーロビートのリード | `preset: supersaw`, `unison: 9`, `detune: 0.25`, `osc2: square`, `osc2_level: 0.3`, `osc2_pitch: 12` | `drive` (1.5, mix 0.3) → `eq` (hp 220, mid2 +2 @ 3 kHz) → 揺れ物 → `comp` (source kick) → `delay` → `reverb` (mix 0.16) |
+| ユーロビートのシンセリフ (16 分) | `preset: euro_hyper_saw` (saw × 7 + 1 oct 上の矩形波 + ノイズ、A 1 ms・D 150 ms・S 0.6・R 50 ms、フィルタエンベロープ +1.3 oct / 80 ms)、ベロシティ → カットオフ | `drive` (2.5, mix 0.45) → `eq` (hp 250, mid2 +2 @ 3 kHz) → 揺れ物 (0.35) → `comp` (source kick, 3 dB) → `delay` → `reverb` (mix 0.12, predelay 10) |
 | チップのリード | `preset: chip_lead` (ディレイビブラート入り) | `crush` (bits 7, mix 0.35) → `delay` (0.5 拍, fb 0.25, mix 0.18, pingpong: false) |
+| チップの PWM | `preset: chip_pwm_lead` (LFO で 10〜40%) / `chip_pwm_sweep` (発音ごとに 50% → 12.5%、`pw_steps: 8`) / `chip_duty_cycle` (ノートごとに 1/8 刻みで切り替え) | `crush` → `delay` (リード)。下の「チップチューンの PWM」 |
 | チップのピッチスライド | `preset: chip_square` + `env2: { decay: 0.04 }` + `mods: [{ src: env2, dst: pitch, depth: -1 }]` (下からしゃくる) | (なし) |
 | FM ベル | `preset: fm_bell` | `eq` (hp 300) → `delay` (0.75 拍) → `reverb` (size 0.85, mix 0.25, predelay 30) |
 
@@ -88,7 +90,7 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 - **trance**: supersaw リード + パッドに長いリバーブ、全パートにサイドチェイン (comp でも duck でも)。アルペジオにピンポンディレイ
 - **house**: スタブ + 裏打ちベース。フランジャーやフェイザーを薄く、ハットに notepan。リバーブは短め
 - **EDM**: reese / FM ベースに drive、ドロップのリードは supersaw + 強めのサイドチェイン (ratio 8〜10)
-- **eurobeat**: supersaw / ブラス系リードにディレイ、ベースは 8 分のオクターブ。リバーブは控えめ
+- **eurobeat**: 16 分のシンセリフを歪ませた supersaw (`euro_hyper_saw`) で、ブラス系のコード、ベースは裏打ち (時々 8 分 / 16 分のオクターブ・ギャロップ)、ハットは C C O - (16 分でクローズ 2 つ・短いオープン・休み)。リバーブは控えめ
 - **chiptune**: `chip_square` / `chip_lead` + `crush`、ドラムは `noise: lfsr`。リバーブは使わず、短いディレイと notepan / autopan で広げる。ビブラートは `lfo1` + `delay` (ディレイビブラート)、ピッチスライドは `env2` → pitch
 
 ---
@@ -103,10 +105,13 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 |---|---|---|---|---|---|
 | ドラムキット (`kit`) | `house` (909 風) | `trance` | `bigroom` (キックを主音に合わせて tune) | `euro` | `chip` (三角波のキック、ハットは時々 `noise: metal`) |
 | パーカッション | コンガ / リム / カウベル | ボンゴ / コンガ風のタム | トライバルタム / リム | カウベル / タンバリン風のハット | (なし) |
-| リード | house_piano / house_organ / fm_bell | supersaw / trance_lead | bigroom_lead / FM ブラス | euro_lead / supersaw + 矩形波 | chip_lead (しゃくりの有無) |
-| ベース | house_organ_bass / 鋸歯状波 + sub / acid | trance_rolling_bass / acid (トランス用に明るく) | グロウル (bigroom_growl + drive) / reese / 鋸歯状波 + drive | euro_bass (オクターブ) / fm_bass | chip_tri (4 bit 三角波) |
+| リード | house_piano / house_organ / fm_bell | supersaw / trance_lead | bigroom_lead / FM ブラス | euro_hyper_saw (2/3) / euro_lead / supersaw + 矩形波 | chip_lead / chip_pwm_lead (しゃくりの有無) |
+| ベース | house_organ_bass / 鋸歯状波 + sub / acid | trance_rolling_bass / acid (トランス用に明るく) | グロウル (bigroom_growl + drive) / reese / 鋸歯状波 + drive | euro_bass / fm_bass | chip_tri (4 bit 三角波) |
+| lead2 (オクターブ上の重ね) | fm_bell | trance_pluck | 細いパルス + ビブラート (従来) | euro_lead | (なし) |
+| keys (鍵盤) | (リードが鍵盤なので使わない) | fm_epiano (従来) | fm_bell | euro_piano | (なし) |
+| vox (歌メロ・ロングトーン) | choir_pad | string_pad | glass_pad | 矩形波 + ビブラート (従来) | (なし) |
 | コード | house_stab / house_organ / house_piano (リードと別の鍵盤) | ゲート: trance_gate / pad | pluck / bigroom_pluck | euro_brass (+ ドロップ頭のオーケストラヒット) | (なし) |
-| アルペジオ | (なし) | trance_pluck / fm_bell | pluck | ks_pluck (ハープ) / 三角波 | chip_pulse12 |
+| アルペジオ | (なし) | trance_pluck / fm_bell | pluck | ks_pluck (ハープ) / 三角波 | chip_pulse12 / chip_pwm_sweep |
 | パッド | warm / pwm | pad / sweep | dark / glass | string (2 倍) / choir | (なし) |
 | 揺れ物 (パッド・コード・リード共通) | flanger / phaser / chorus | chorus / flanger / phaser | 同左 | chorus / phaser | (なし) |
 | リードのディレイ | 0.75 / 0.5 / 1.5 拍 | 同左 | 同左 | 同左 | 0.5 / 0.75 拍 (エコー) |
@@ -122,7 +127,7 @@ reese は長い音のパターン (`bass_sus` / `bass_dot4`) だけで、他は�
 |---|---|---|
 | kick | `eq` (low +2 @ 80, mid -3 @ 350, hp 30) | 中央・ドライ。サイドチェインの検出元 |
 | clap / snare | `eq` (hp 200) または `filter` (hp、ビルドで開く) → `reverb` (ルーム) | 中央。ビルドのロールでリバーブを深くする |
-| hat / ohat | `eq` (hp 400〜500, high -2 @ 10 kHz) → `notepan` (hat のみ alternate 0.25) | hat +0.15 / ohat -0.2 |
+| hat / ohat | `eq` (hp 400〜500, high -2 @ 10 kHz) → `notepan` (hat のみ alternate 0.25)。ユーロビートのオープンは decay 0.25 (-20 dB まで約 110 ms ≒ 16 分 1 つ) で 0.2 | hat +0.15 / ohat -0.2 |
 | perc | `eq` (hp 150) → `notepan` (random 0.6) → `delay` | ノートごとにランダム |
 | shaker (house) | `eq` (hp 600) → `comp` (source kick, 3 dB) | -0.35 |
 | crash | `eq` (hp 300, high -2) → `width` (1.4) | -0.15 |
@@ -136,9 +141,9 @@ reese は長い音のパターン (`bass_sus` / `bass_dot4`) だけで、他は�
 | chords | `eq` (hp 200〜250) → 揺れ物 / `tremolo` → `comp` (3〜9 dB) → `delay` (0.75 拍) または `width` (ゲート) | -0.15 |
 | arp | `eq` → `notepan` (alternate 0.35) → `comp` (4 dB) → `delay` (ピンポン) | ビルドでディレイを深く |
 | lead | `eq` (hp 150〜300, mid2 +2 @ 3 kHz) → (`drive` / `crush` / `tremolo`) → 揺れ物 → `comp` (3〜5 dB) → `delay` (ピンポン) → `reverb` | 中央。ドロップ最後の小節でディレイを投げる |
-| lead2 | `eq` (hp 400, high -2) → `comp` → `delay` (0.5 拍) | +0.25 |
-| keys | `eq` → `chorus` → `comp` → `delay` → `reverb` (mix 0.3、ブレイクで 0.38) | -0.1 |
-| vox (eurobeat) | `eq` → `chorus` → `comp` → `delay` → `reverb` (プレート風) | 中央 |
+| lead2 | ジャンル別の音源 (上の表) → `eq` (hp 400, high -2) → `comp` → `delay` (0.5 拍) | +0.25 |
+| keys | ジャンル別の音源 → `eq` → `chorus` → `comp` → `delay` → `reverb` (mix 0.3、ブレイクで 0.38) | -0.1 |
+| vox | ジャンル別の音源 → `eq` → `chorus` → `comp` → `delay` → `reverb` (プレート風) | 中央 |
 | rev_crash / rev_clap | `reverse: true` のクラッシュ (decay 3) / クラップ (decay 4) → `eq` (hp 300) → `width` | 小節頭でちょうど切れる |
 | rev_kick | `reverse: true` のキック (decay 2.5、キットは曲と同じ) → `eq` (hp 40) | 中央 |
 | uplift / downlift | `uplifter` / `downlifter` → `eq` (hp 200〜250) → (downlift は `delay` 1 拍) → `width` | |
@@ -173,13 +178,58 @@ EDM: pad / pwm / sweep / dark、ユーロビート: string (2 倍) / pad / choir
 
 どれも ±3 dB 以内・負荷 2 倍以内 (テストで確認)。
 
+### トランスのブレイク明けのキックのフェードイン
+
+ブレイクの直後のビルドで、キックを「高域だけの薄い音」から少しずつ低域まで戻し、ドロップの頭で元の音にする
+(`kick_fade_in`、`src/compose.rs`)。キックのトラックのオートメーションで書く:
+
+| 型 (重み) | オートメーション (ビルドの頭 → 終わり、ビルドの長さに合わせる) | ドロップの頭 |
+|---|---|---|
+| ハイパス + 音量 (50%) | `fx.eq.hp` 400 → 30 Hz (指数)、`volume` 0.2 → 0.5 (直線) | `hold` で 30 Hz / 0.5 |
+| ハイパスのみ (30%) | `fx.eq.hp` 400 → 30 Hz | 30 Hz |
+| 従来どおり (20%) | (なし) | |
+
+サイドチェインとの関係: `comp` (ベース・アルペジオ・リードなど) はキックのトラックのチェーン通過後 (volume の前) で
+検出するので、ハイパスで低域が無い間は検出のピークが下がり、自然に浅くなる (キックの大きさと揃う)。`duck` (パッド・
+サブ・pad2・サブドロップ) はキックのノート頭で決まった形に下げるので、そのままだと「キックが聞こえないのにパッドだけ深く
+うねる」。そこで同じ区間で `fx.duck.depth` を元の深さの 35% → 100% に上げ、ドロップの頭で戻す。
+
+関数はジャンルの設定 (`kick_fade_weights`) で有効にする形で、今はトランスだけ (ハウス・EDM は None)。25 曲のブレイク明けの
+ビルド 32 回のうち 24 回でフェード (うち音量も 15 回)。seed 1 のキックだけの小節ごとの RMS: ビルド 1 小節目 -41.0 dB →
+5 小節目 -24.1 dB → 7 小節目 -18.7 dB → ドロップ頭 -16.3 dB (テスト `trance_kick_fade`、曲全体の RMS -15.5 dBFS)。
+
+### チップチューンの PWM
+
+パルス波のデューティ比は `mods` の `dst: pw` で変調できる (LFO・env2・random・velocity)。変調は制御レート (0.67 ms) で
+更新するので、幅を速く大きく動かす (env2 の短い decay・ノートごとの乱数) と、幅の跳びが波形の段差 (クリック) になる。
+そこで `pw_steps` (デューティ比の段階) を足した: N なら変調後の値を 1/N 刻みに丸め、主オシレータの周期の頭 (立ち上がり) で
+切り替える。幅で決まる直流の補正 (パルスの平均を 0 にする項) は 2 ms かけて均す。`pw_steps: 0` (既定) は従来と同じ計算。
+
+| preset | 変調 | 使い方 (作曲) |
+|---|---|---|
+| `chip_pwm_lead` | duty 25%、lfo2 (2 拍周期の三角波) → pw 0.15 (10〜40%)、ディレイビブラート | リード (`chip_lead` と半々)。揺れの深さ (`mods.0.depth`) をセクションで変える: 最初の主題 A 0.05 / 副主題 B 0.12 / 山 0.18 |
+| `chip_pwm_sweep` | duty 12.5%、env2 (decay 80 ms) → pw 0.375、`pw_steps: 8`: 50% → 37.5% → 25% → 12.5% | アルペジオ (`chip_pulse12` と半々) |
+| `chip_duty_cycle` | duty 37.5%、random → pw 0.25、`pw_steps: 8`: ノートごとに 12.5〜62.5% | Pulse2 (ハーモニー / エコー、40%。他は `chip_square`) |
+
+デューティの中心は従来どおりセクションで変える (A = 25%、B = 50%、A' = 12.5%、docs/genres.md 5.6)。
+選択は別の乱数系列 (`chip-pwm`) なので、他の音色・メロディは変わらない。25 曲の使用数 (テスト `chip_pwm_usage`):
+リード chip_pwm_lead 13 / chip_lead 12、アルペジオ chip_pwm_sweep 12 / chip_pulse12 13、Pulse2 chip_duty_cycle 8 / chip_square 17。
+
+同じフレーズ (16 分の上下 + 長い音) の単体描画 (テスト `chip_pwm_presets`。NaN なし・ブロックサイズ 77 と一括で同じ PCM):
+
+| preset | RMS (比べる既存) | 隣り合うサンプルの差の最大 (幅を変えない chip_square は 0.291) |
+|---|---|---|
+| `chip_pwm_lead` | -19.9 dB (chip_lead -19.7) | 0.291 |
+| `chip_pwm_sweep` | -22.3 dB (chip_pulse12 -23.5) | 0.290 (段階なし `pw_steps: 0` だと 0.369) |
+| `chip_duty_cycle` | -19.8 dB (chip_square -18.6) | 0.294 (段階なしだと 0.352) |
+
 ### キックのサイドチェインとポンピングの計測
 
 `cargo test --release -- --ignored pump_report --nocapture` (`PUMP_SEEDS` で曲数): ドロップのキックの直後から 1/8 拍ごとに、
 トラックのチェーンありとサイドチェインを外したもののレベル差 (dB) を平均する。
 
 ベースの `comp` のリリースはテンポから決める: キックと同じ拍に音があるパターン (8 分・16 分・持続音) は 1 拍の 0.35 倍、
-裏打ちだけのパターンは 0.25 倍で浅め (裏打ちはそもそもキックと重ならない)。ユーロビートのオクターブベースは 0.3 倍。
+裏打ちだけのパターンは 0.25 倍で浅め (裏打ちはそもそもキックと重ならない)。ユーロビートのオクターブ系 (キックと重なる) は 0.3 倍で、裏打ちは他のジャンルと同じ浅い設定。
 
 | トラック | 変更前 (キックの直後 / 1/8 拍 / 7/8 拍) | 変更後 |
 |---|---|---|
@@ -201,12 +251,12 @@ EDM: pad / pwm / sweep / dark、ユーロビート: string (2 倍) / pad / choir
 
 | kit | キック | スネア / クラップ | ハット | タム | 根拠 |
 |---|---|---|---|---|---|
-| `basic` | 48 Hz、掃引 ×4 / 30 ms、減衰 0.15 秒 | 185 Hz の胴 / 3 連 (10 ms 間隔) | 金属音 40% | 110 Hz | 従来の音 (既定) |
-| `house` | 52 Hz、掃引 ×3.5 / 22 ms、0.13 秒、クリック多め・歪み少なめ (丸く短い 909 風) | 200 Hz・ノイズ多め・HPF 2.2 kHz / 4 連 (8 ms) | 金属音 20%・明るい (909 のハットはノイズ寄り) | 165 Hz・落ちが小さい (コンガ風) | genres.md 1.4・1.7、[Perfect Circuit][pc]: 909 のキックはピッチエンベロープの VCO + 短いクリックの経路 |
+| `basic` | 48 Hz、掃引 ×4 / 30 ms、減衰 0.15 秒 | 185 Hz の胴 / 前打ち 3 (10 ms 間隔) + 主バースト | 金属音 40% | 110 Hz | 従来の音 (既定) |
+| `house` | 52 Hz、掃引 ×3.5 / 22 ms、0.13 秒、クリック多め・歪み少なめ (丸く短い 909 風) | 200 Hz・ノイズ多め・HPF 2.2 kHz / 前打ち 4 (8 ms) + 主バースト | 金属音 20%・明るい (909 のハットはノイズ寄り) | 165 Hz・落ちが小さい (コンガ風) | genres.md 1.4・1.7、[Perfect Circuit][pc]: 909 のキックはピッチエンベロープの VCO + 短いクリックの経路 |
 | `trance` | 44 Hz、掃引 ×5 / 35 ms、0.2 秒 (長めでサブ) | 長いテール (0.12 秒) / 0.16 秒の尾 | 少し長く明るい | 125 Hz | genres.md 2.4・2.7 |
-| `bigroom` | 50 Hz、掃引 ×6 / 20 ms、0.24 秒、歪み 3.5 (音程の残る硬いキック)。作曲は曲の主音に tune を合わせる | 胴が太い / 5 連・0.2 秒の尾 (厚いレイヤー) | 暗め | 85 Hz・大きく落ちる (トライバル) | genres.md 3.4、[Splice][spl]: big room のキックは音程の付いた低域を伴う、[WA][wa] |
-| `euro` | 58 Hz、掃引 ×5 / 12 ms、0.11 秒、クリック最大 (速く硬いアタック) | 230 Hz・短い / 2 連・短い (シンセドラム) | 金属音 60%・周波数 ×1.3 (ライド寄り) | 140 Hz・大きく落ちる (シンセタム) | genres.md 4.4・4.7 |
-| `chip` | 4 bit の三角波、50 Hz、掃引 ×3 / 40 ms | 三角波の胴を少し + ノイズ / 1 発 | 金属音なし (純ノイズ。`noise: lfsr` / `metal`) | 三角波 | genres.md 5.4・5.7、[NESdev][nes]: ノイズの短周期モード (93 / 31 ステップ) |
+| `bigroom` | 50 Hz、掃引 ×6 / 20 ms、0.24 秒、歪み 3.5 (音程の残る硬いキック)。作曲は曲の主音に tune を合わせる | 胴が太い / 前打ち 3 (12 ms) + 主バースト・0.2 秒の尾 (厚いレイヤー) | 暗め | 85 Hz・大きく落ちる (トライバル) | genres.md 3.4、[Splice][spl]: big room のキックは音程の付いた低域を伴う、[WA][wa] |
+| `euro` | 58 Hz、掃引 ×5 / 12 ms、0.11 秒、クリック最大 (速く硬いアタック) | 230 Hz・短い / 前打ち 2 + 主バースト・短い (シンセドラム) | 金属音 60%・周波数 ×1.3 (ライド寄り) | 140 Hz・大きく落ちる (シンセタム) | genres.md 4.4・4.7 |
+| `chip` | 4 bit の三角波、50 Hz、掃引 ×3 / 40 ms | 三角波の胴を少し + ノイズ / 前打ち 1 + 主バースト | 金属音なし (純ノイズ。`noise: lfsr` / `metal`) | 三角波 | genres.md 5.4・5.7、[NESdev][nes]: ノイズの短周期モード (93 / 31 ステップ) |
 
 [pc]: https://perfectcircuit.com/signal/kick-drum-synthesis
 [spl]: https://splice.com/blog/spinnin-records-big-room-house/
@@ -215,6 +265,50 @@ EDM: pad / pwm / sweep / dark、ユーロビート: string (2 倍) / pad / choir
 
 追加した種類: `rim` (ハウスのパーカッション)、`cowbell` (ハウス・ユーロビート)、`impact`・`sub_drop`・`uplifter`・`downlifter` (変わり目の FX)。
 キットは basic の同じ種類と 1 発の RMS が ±5 dB 以内 (タムは ±7 dB)。big room のキックは長く歪むぶん gain を 0.45 に下げた (曲全体で RMS が -14 dBFS を超えないように)。
+
+### 打楽器の拍からの位置 (クラップの遅れの補正)
+
+EDM のクラップが拍より遅く聞こえる、という指摘を受けて、1 発ずつ描画して拍からの位置を測った (`render::tests::hit_timing`。
+140 BPM・2 拍目に 1 発、マスターは既定)。指標 (どれも拍の 80 ms 前から 150 ms 後までで探す):
+
+- **主アタック**: 5 ms 窓 (中心) の RMS が、その最大の -3 dB に最初に達する位置。聞こえるアタック (最も大きいバーストの頭) の目安
+- **立ち上がり**: 1 ms 窓の RMS が、その最大の -20 dB を最初に超える位置 (最初に音が出る位置)
+- **エネルギー 50%**: 上の区間のエネルギーの累積が半分に達する位置 (重心。余韻が長いほど遅い)
+
+従来のクラップは「間隔 gap のバーストを cwin まで並べ、cwin から余韻」で、余韻の頭 (最も大きい部分) が cwin (10〜60 ms) 遅れていた。
+big room は 5 連 (60 ms) の後に音量 0.8 の長い余韻が来るので、主アタックが 61 ms 遅れていた。
+直し方: バーストを「前打ち (0.7) を拍の前に並べ、主バースト (1.0、3 ms で減衰) + 余韻を拍の上に」とし、レンダラがクラップの
+ノートオンを前打ちの長さ (`DrumParams::preroll`) だけ早める (譜面上は拍の上のまま。曲頭より前には出さず、その分の前打ちを
+飛ばす。duck などのトリガーは早めない元のノート頭を使う)。big room の前打ちは 5 連 (60 ms) だと拍の前に長く出すぎるので 3 つ
+(36 ms) にした。スネアは胴とノイズが 0 ms から鳴るので変えていない。
+
+| kit | 音 | 主アタック (ms) | 立ち上がり (ms) | エネルギー 50% (ms) | 補正前 (主アタック / 立ち上がり / 50%) |
+|---|---|---|---|---|---|
+| basic | kick | 0.4 | -0.3 | 51.6 | (変更なし) |
+| basic | clap | -0.9 | -30.4 | 27.8 | 18.4 / -0.4 / 54.7 |
+| basic | snare | 0.1 | -0.4 | 22.1 | 0.1 / -0.4 / 22.1 |
+| house | kick | 0.4 | -0.3 | 45.3 | (変更なし) |
+| house | clap | -0.5 | -32.4 | 29.7 | 9.7 / -0.4 / 55.3 |
+| house | snare | -0.0 | -0.4 | 20.8 | -0.0 / -0.4 / 20.8 |
+| trance | kick | 0.3 | -0.4 | 58.3 | (変更なし) |
+| trance | clap | -0.2 | -33.4 | 37.4 | 21.6 / -0.4 / 65.5 |
+| trance | snare | 0.1 | -0.4 | 30.7 | 0.1 / -0.4 / 30.7 |
+| bigroom | kick | -0.2 | -0.5 | 69.4 | (変更なし) |
+| bigroom | clap | 0.4 | -36.4 | 43.1 | 60.8 / -0.4 / 85.2 |
+| bigroom | snare | 0.0 | -0.4 | 33.5 | 0.0 / -0.4 / 33.5 |
+| euro | kick | -0.0 | -0.4 | 48.2 | (変更なし) |
+| euro | clap | -1.1 | -12.4 | 18.3 | 0.5 / -0.4 / 30.0 |
+| euro | snare | -0.1 | -0.4 | 17.2 | -0.1 / -0.4 / 17.2 |
+| chip | kick | 0.6 | -0.2 | 48.2 | (変更なし) |
+| chip | clap | -0.4 | -10.4 | 17.2 | 9.7 / -0.5 / 27.1 |
+| chip | snare | 0.2 | -0.5 | 20.2 | 0.2 / -0.5 / 20.2 |
+
+補正後はクラップ・スネアの主アタックが全キットで拍から ±1.1 ms、キックとの差 ±1.5 ms (テスト `hits_on_the_beat`: ±3 ms、
+ブロックサイズ 77 でも同じ値)。キット (basic を含む) のクラップは全部 10 ms 以上遅れていた (basic 18 ms・trance 22 ms) ので、
+kit を書かない譜面のクラップも変わる (手書きの examples・`tests/fixtures/` のクラップの音の位置が変わる。テストは通る)。
+
+サイドチェイン: クラップのトラックは `eq` → `reverb` (predelay 12 ms はウェットだけ) で、キックを検出元にする `comp` / `duck` は
+掛けていない。マスターのグルーコンプ (attack 10 ms、ratio 2、自己検出) はクラップ・キックに共通で、前後関係は変わらない。
 
 ### ジャンル間の音色の使い回し (計測)
 
@@ -236,8 +330,18 @@ EDM: pad / pwm / sweep / dark、ユーロビート: string (2 倍) / pad / choir
 | chords | 0 | 1.81 / 0.54 | 0 | 1.86 / 0.76 (trance-euro) |
 | pad | 6 | 0.73 / 0.25 | 0 | 0.70 / 0.30 (trance-euro) |
 | arp | 1 | 1.94 / 1.32 | 0 | 3.27 / 1.72 (euro-chip) |
-| lead | 3 | 0.93 / 0.26 | 0 | 1.05 / 0.28 (trance-euro) |
-| 計 | 47 | 1.42 | 0 | 2.03 |
+| lead | 3 | 0.93 / 0.26 | 0 | 1.05 / 0.28 (trance-euro) → euro_hyper_saw の追加後 1.03 / 0.33 (trance-euro) |
+| lead2 | 6 (4 ジャンル全部が同じ) | 0.00 / 0.00 | 0 | 3.60 / 0.49 (EDM-euro) |
+| keys | 3 (3 ジャンル全部が同じ) | 0.00 / 0.00 | 0 | 2.24 / 1.30 (trance-euro) |
+| vox | 6 (4 ジャンル全部が同じ) | 0.00 / 0.00 | 0 | 1.31 / 0.62 (trance-euro) |
+| 計 | 47 (lead2 / keys / vox を含めると 62) | 1.42 | 0 | 2.03 (15 パートで 2.14) |
+
+lead2 / keys / vox は改善前、使うジャンル全部で全く同じ音源 (パルス + ビブラート / fm_epiano / パルス + ビブラート) だった
+(音量だけ vox のダンス系 0.12 とユーロビート 0.17 で違う)。改善後はジャンルごとに別の音源で、音量は音色を変えていない
+ジャンル (keys: トランス、lead2: EDM、vox: ユーロビートからダンス系の -3 dB を引いた値) と同じフレーズで ±6 dB 以内
+(テスト `melody_parts_per_genre`。RMS: keys トランス -18.7 / EDM -20.4 / ユーロビート -19.2 dB、lead2 ハウス -32.3 / トランス -33.9 /
+EDM -31.2 / ユーロビート -32.7 dB、vox ハウス -25.9 / トランス -26.0 / EDM -26.6 / ユーロビート -21.4 dB)。
+vox の EDM は最初 PWM パッドにしたが、ユーロビートの矩形波と距離 0.21 と近かったので FM のガラス (glass_pad) にした (0.62 以上)。
 
 ベース・パッドの平均距離はほぼ変わらない (同じ役割の音は帯域の形が似る) が、同一音源の共有は無くなった。
 パッドの最小 (trance-euro 0.30) とリードの最小 (0.28) は、どちらも supersaw 系・ストリングス系で近い。
@@ -310,7 +414,7 @@ EDM: pad / pwm / sweep / dark、ユーロビート: string (2 倍) / pad / choir
 | house | house / off / tresillo / funk / pump / acid | off / tresillo / funk |
 | trance | roll ×2 / off / roll16 / gallop16 / acid | off / gallop16 |
 | edm | off / electro / sus / dot8 / dot4 | off / dot8 / dot4 |
-| eurobeat | oct ×2 / gallop / oct16 | pump / oct |
+| eurobeat | off ×6 / oct / gallop / oct16 (裏打ちが 2/3) | off ×2 / pump |
 | chiptune | oct / tri_arp / tri_root5 / tri_walk | tri_arp / tri_walk / tri_root5 |
 
 **アプローチノート**: ヴァース・ドロップでは確率 (house 60% / trance 40% / EDM 35% / euro 70% / chip 50%) で、4 小節ブロックの
@@ -329,8 +433,8 @@ EDM: pad / pwm / sweep / dark、ユーロビート: string (2 倍) / pad / choir
 | house | off 28%, funk 20%, tresillo 19%, pump 15%, house 11%, acid 5%, (hit / sus 各 1%) | 132 回 |
 | trance | roll16 23%, gallop16 22%, off 21%, roll 19%, acid 11%, pump 2% | 56 回 |
 | edm | off 33%, electro 32%, dot8 18%, dot4 8%, sus 5%, pump 3% | 69 回 |
-| eurobeat | oct 37%, gallop 28%, oct16 15%, pump 11%, off 7% | 159 回 |
+| eurobeat | off 55%, gallop 13%, oct16 13%, pump 10%, oct 7% (裏打ちにする前: oct 39%, oct16 26%, gallop 16%, pump 10%, off 7%) | 212 回 |
 | chiptune | tri_walk 25%, tri_root5 23%, tri_arp 22%, oct 19%, tri_half 10% | 174 回 |
 
-ジャンル間の分布の全変動距離は 0.68 (house-EDM) 〜 0.99 (チップと他)。改善前は 1 曲 1 パターン (ブレイク以外の全セクションで同じ) で、
+ジャンル間の分布の全変動距離は 0.68 (house-EDM) 〜 0.99 (チップと他)。ユーロビートを裏打ち主体にした後は house-euro 0.59 が最小 (他は 0.64 以上)。改善前は 1 曲 1 パターン (ブレイク以外の全セクションで同じ) で、
 ジャンルごとの候補は 2〜4 種類だった。

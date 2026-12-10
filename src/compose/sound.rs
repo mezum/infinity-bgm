@@ -171,6 +171,8 @@ enum Lead {
     Bigroom,
     /// ユーロビートの明るい saw リード
     Euro,
+    /// ユーロビートのシンセリフ: 強いアタック・短いリリースの supersaw + ノイズ + 歪み (ユーロビートの既定)
+    Hyper,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -254,7 +256,15 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         // ジャンル間で同じ音色を使い回さない (big room の矩形波重ねはユーロビートだけ、チップ風はチップチューンだけ)
         Trance => &[Lead::Supersaw, Lead::Supersaw, Lead::Trance],
         Edm => &[Lead::Bigroom, Lead::Bigroom, Lead::FmBrass],
-        Eurobeat => &[Lead::Euro, Lead::Euro, Lead::SawSquare],
+        // 既定はシンセリフ用の歪んだ supersaw (2/3)。明るい saw リード・矩形波重ねは時々
+        Eurobeat => &[
+            Lead::Hyper,
+            Lead::Hyper,
+            Lead::Hyper,
+            Lead::Hyper,
+            Lead::Euro,
+            Lead::SawSquare,
+        ],
         Chiptune => &[Lead::Chip],
     });
     let bass = *rng.pick(match g {
@@ -485,12 +495,13 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     );
     b.track(
         "ohat",
+        // ユーロビートは 16 分 1 つ分で切れる短いオープン (C C O - の休みを聞かせる。-20 dB まで約 110 ms)
         drum(DrumKind::OpenHat, |d| {
-            d.decay = 0.5;
+            d.decay = if g == Genre::Eurobeat { 0.25 } else { 0.5 };
             d.noise = noise;
             d.kit = kit;
         }),
-        0.17,
+        if g == Genre::Eurobeat { 0.2 } else { 0.17 },
         -0.2,
         vec![fx!(Eq {
             hp: 400.0,
@@ -785,6 +796,16 @@ fn perc_inst(g: Genre, rng: &mut Rng) -> Instrument {
 /// ビットクラッシュ・短いエコー・ビブラート・パン (Pulse1 左 / Pulse2 右) で作る (docs 5.7)
 fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     let lo = p.lead_oct;
+    // PWM の変種 (別の乱数系列で引くので、他の選択は変わらない): リードは LFO の PWM、アルペジオは発音ごとの
+    // デューティ掃引、Pulse2 はノートごとの段階的なデューティ切り替え。半分前後の曲で使う
+    let mut pr = Rng::new(p.seed, "chip-pwm");
+    let lead = *pr.pick(&[Preset::ChipLead, Preset::ChipPwmLead]);
+    let arp = *pr.pick(&[Preset::ChipPulse12, Preset::ChipPwmSweep]);
+    let p2 = if pr.chance(0.4) {
+        Preset::ChipDutyCycle
+    } else {
+        Preset::ChipSquare
+    };
     b.track(
         "tri",
         synth(Some(Preset::ChipTri), |s| {
@@ -805,7 +826,7 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     });
     b.track(
         "lead",
-        synth(Some(Preset::ChipLead), |s| {
+        synth(Some(lead), |s| {
             s.voices = 2;
             adsr(s, 0.001, 0.12, 0.75, 0.04);
             vibrato(s, 6.0, 0.18, if sd.scoop { 0.25 } else { 0.35 });
@@ -833,7 +854,7 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     );
     b.track(
         "pulse2",
-        synth(Some(Preset::ChipSquare), |s| {
+        synth(Some(p2), |s| {
             s.voices = 2;
             adsr(s, 0.001, 0.12, 0.6, 0.04);
             vibrato(s, 6.0, 0.25, 0.2);
@@ -848,7 +869,7 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     );
     b.track(
         "arp",
-        synth(Some(Preset::ChipPulse12), |s| {
+        synth(Some(arp), |s| {
             s.voices = 4;
             adsr(s, 0.001, 0.08, 0.5, 0.03);
         }),
@@ -1035,10 +1056,14 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound, p: &Plan) {
                 adsr(s, 0.001, 0.1, 0.35, 0.03);
             }),
             0.28,
-            // ユーロビートのサイドチェインは浅め (docs 4.7)
+            // ユーロビートのサイドチェインは浅め (docs 4.7)。裏打ちはキックと重ならないので他と同じ浅い設定
             vec![
                 tidy(40.0),
-                sidechain(6.0, 4.0, 1.0, (0.3 * beat_ms).round()),
+                if on_kick {
+                    sidechain(6.0, 4.0, 1.0, (0.3 * beat_ms).round())
+                } else {
+                    sc(10.0)
+                },
             ],
         ),
     };
@@ -1450,6 +1475,25 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 hall(0.14, 10.0),
             ],
         ),
+        // 16 分の粒を立てる: drive で倍音を足し、リバーブは控えめ (ディレイで広げる)
+        Lead::Hyper => (
+            synth(Some(Preset::EuroHyperSaw), |s| {
+                adsr(s, 0.001, 0.15, 0.6, 0.05);
+                route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
+            }),
+            0.15,
+            vec![
+                fx!(Drive {
+                    amount: 2.5,
+                    mix: 0.45
+                }),
+                presence(250.0),
+                sd.motion.fx(0.35),
+                sidechain(3.0, 4.0, 5.0, 150.0),
+                delay,
+                hall(0.12, 10.0),
+            ],
+        ),
         Lead::SawSquare => (
             synth(Some(Preset::Supersaw), |s| {
                 adsr(s, 0.005, 0.35, 0.7, 0.25);
@@ -1582,16 +1626,45 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         ),
     };
     b.track("lead", inst, vol, 0.0, fx, (Follow::None, lo));
-    // オクターブ上のレイヤー: 細いパルス。リードと被らないよう少し右に置き、短いディレイだけ
+    // オクターブ上のレイヤー: リードと被らないよう少し右に置き、短いディレイだけ。音色はジャンルごとに別
+    // (ハウス: ベル、トランス: プラック、EDM: 細いパルス、ユーロビート: 明るい saw リード)
+    let (l2, l2_vol) = match g {
+        Genre::House => (
+            synth(Some(Preset::FmBell), |s| {
+                adsr(s, 0.001, 0.8, 0.0, 0.4);
+                (s.voices, s.fm_index) = (4, 1.2);
+            }),
+            0.09,
+        ),
+        Genre::Trance => (
+            synth(Some(Preset::TrancePluck), |s| {
+                adsr(s, 0.001, 0.25, 0.0, 0.15);
+                s.voices = 4;
+                s.filter.cutoff = 2000.0;
+            }),
+            0.18,
+        ),
+        Genre::Eurobeat => (
+            synth(Some(Preset::EuroLead), |s| {
+                adsr(s, 0.004, 0.25, 0.7, 0.15);
+                s.voices = 3;
+            }),
+            0.09,
+        ),
+        _ => (
+            synth(None, |s| {
+                (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.3, 4);
+                adsr(s, 0.005, 0.2, 0.5, 0.2);
+                (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 5000.0);
+                vibrato(s, 5.5, 0.25, 0.1);
+            }),
+            0.07,
+        ),
+    };
     b.track(
         "lead2",
-        synth(None, |s| {
-            (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.3, 4);
-            adsr(s, 0.005, 0.2, 0.5, 0.2);
-            (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 5000.0);
-            vibrato(s, 5.5, 0.25, 0.1);
-        }),
-        0.07,
+        l2,
+        l2_vol,
         0.25,
         vec![
             fx!(Eq {
@@ -1609,14 +1682,35 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         ],
         (Follow::None, lo),
     );
-    // 鍵盤 (ブレイクの主題・ヴァースの予告): ブレイクで空間を広げるので大きめのホール
+    // 鍵盤 (ブレイクの主題・ヴァースの予告・落ちサビ): ブレイクで空間を広げるので大きめのホール。
+    // 音色はジャンルごとに別 (トランス: FM エレピ、EDM: ベル、ユーロビート: 明るい FM ピアノ。ハウスはリードが鍵盤)
+    let (keys, keys_vol) = match g {
+        Genre::Edm => (
+            synth(Some(Preset::FmBell), |s| {
+                adsr(s, 0.001, 1.0, 0.1, 0.6);
+                (s.voices, s.fm_index) = (6, 1.0);
+            }),
+            0.3,
+        ),
+        Genre::Eurobeat => (
+            synth(Some(Preset::EuroPiano), |s| {
+                adsr(s, 0.001, 1.2, 0.2, 0.4);
+                s.voices = 6;
+            }),
+            0.28,
+        ),
+        _ => (
+            synth(Some(Preset::FmEpiano), |s| {
+                adsr(s, 0.002, 1.0, 0.2, 0.5);
+                s.voices = 6;
+            }),
+            0.3,
+        ),
+    };
     b.track(
         "keys",
-        synth(Some(Preset::FmEpiano), |s| {
-            adsr(s, 0.002, 1.0, 0.2, 0.5);
-            s.voices = 6;
-        }),
-        0.3,
+        keys,
+        keys_vol,
         -0.1,
         vec![
             fx!(Eq {
@@ -1640,17 +1734,45 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         ],
         (Follow::None, lo),
     );
-    // ユーロビートの歌メロ代わり (ダンス系はビルドのメロディ): 矩形波 + ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)、プレート風の短いリバーブ
+    // ユーロビートの歌メロ代わり (ダンス系はビルド・ブリッジのロングトーン): プレート風の短いリバーブ。
+    // 音色はジャンルごとに別 (ユーロビート: 矩形波 + ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)、
+    // ハウス: クワイア (声のアー)、トランス: ストリングス、EDM: FM のガラス)。ダンス系は控えめな音量
+    let (vox, vox_vol) = match g {
+        Genre::House => (
+            synth(Some(Preset::ChoirPad), |s| {
+                adsr(s, 0.06, 0.5, 0.9, 0.3);
+                s.voices = 4;
+            }),
+            0.15,
+        ),
+        Genre::Trance => (
+            synth(Some(Preset::StringPad), |s| {
+                adsr(s, 0.08, 0.5, 0.9, 0.3);
+                s.voices = 4;
+            }),
+            0.2,
+        ),
+        Genre::Edm => (
+            synth(Some(Preset::GlassPad), |s| {
+                adsr(s, 0.04, 0.8, 0.7, 0.4);
+                s.voices = 4;
+            }),
+            0.14,
+        ),
+        _ => (
+            synth(None, |s| {
+                (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.4, 2);
+                adsr(s, 0.01, 0.2, 0.8, 0.15);
+                (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 3500.0);
+                vibrato(s, 5.5, 0.2, 0.2);
+            }),
+            if g == Genre::Eurobeat { 0.17 } else { 0.12 },
+        ),
+    };
     b.track(
         "vox",
-        synth(None, |s| {
-            (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.4, 2);
-            adsr(s, 0.01, 0.2, 0.8, 0.15);
-            (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 3500.0);
-            vibrato(s, 5.5, 0.2, 0.2);
-        }),
-        // ダンス系はビルドの控えめなロングトーン (スネアロール・ライザーの下) だけに使うので小さめ
-        if g == Genre::Eurobeat { 0.17 } else { 0.12 },
+        vox,
+        vox_vol,
         0.0,
         vec![
             presence(250.0),

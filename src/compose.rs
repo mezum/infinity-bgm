@@ -1862,6 +1862,8 @@ const PATTERNS: &[(&str, &str)] = &[
         "sixteenths",
         "x:16 x@55 x@80 x@55 x x@55 x@80 x@55 x x@55 x@80 x@55 x x@55 x@90 x@60",
     ),
+    // ユーロビートのハット: 1 拍に 16 分でクローズ 2 つ・(オープンは ohat の offbeat)・休み (docs/genres.md 4.4)
+    ("euro_hat", "x:16 x@75 . . x x@75 . . x x@75 . . x x@75 . ."),
     (
         "shaker",
         ".:16 x@70 x@95 x@80 . x@70 x@95 x@80 . x@70 x@95 x@80 . x@70 x@95 x@80",
@@ -1943,6 +1945,89 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     rhythm::accents(b, p);
 }
 
+/// ブレイク明けのビルドでキックをフェードインする型と重み。None のジャンルは使わない (今はトランスだけ)
+fn kick_fade_weights(g: Genre) -> Option<&'static [(KickFade, f64)]> {
+    match g {
+        Genre::Trance => Some(&[
+            (KickFade::HpVolume, 0.5),
+            (KickFade::Hp, 0.3),
+            (KickFade::Off, 0.2),
+        ]),
+        _ => None,
+    }
+}
+
+/// キックのフェードインの型
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum KickFade {
+    /// ハイパスを開き (400 Hz → 元の 30 Hz) ながら音量も上げる (4 割 → 元の音量)
+    HpVolume,
+    /// ハイパスだけ (音量はそのまま。低域が戻ってくる)
+    Hp,
+    /// 従来どおり (最初から全部)
+    Off,
+}
+
+/// ブレイクの直後のビルドで、キックを高域だけの薄い音から少しずつ低域まで戻し、次のセクション (ドロップ) の頭で
+/// 元の音に戻す (キックの `fx.eq.hp` と `volume` のオートメーション。ビルドの長さに合わせる)。
+/// キックを検出元にする `comp` はハイパス後の信号で検出するので自然に浅くなるが、`duck` (キック・ゴーストキックの
+/// ノート頭で決まった形に下げる) はキックの大きさに依らないので、同じ区間で深さも 35% → 元の深さに上げる。
+/// 型はシードで選ぶ (`kick_fade_weights`)。使った型を返す
+fn kick_fade_in(b: &mut Builder, p: &Plan, s: &Sec) -> Option<KickFade> {
+    let w = kick_fade_weights(p.genre)?;
+    let i = p.secs.iter().position(|x| x.at == s.at)?;
+    if i == 0 || p.secs[i - 1].part != Break {
+        return None;
+    }
+    let kind = *Rng::new(p.seed, &format!("kick-fade{}", s.at)).weighted(w);
+    if kind == KickFade::Off {
+        return Some(kind);
+    }
+    let (a, n, e) = (s.at, s.bars, s.end());
+    let back = e <= p.bars;
+    let kick = b.tracks.iter().find(|t| t.name == "kick")?;
+    let vol = kick.volume;
+    let hp = kick
+        .fx
+        .iter()
+        .find_map(|f| match f {
+            FxSpec::Eq(q) => Some(q.hp),
+            _ => None,
+        })
+        .unwrap_or(30.0);
+    b.sweep("kick", "fx.eq.hp", a, n, 400.0, hp);
+    if back {
+        b.hold("kick", "fx.eq.hp", e, hp);
+    }
+    if kind == KickFade::HpVolume {
+        b.ramp("kick", "volume", a, n, vol * 0.4, vol, false);
+        if back {
+            b.hold("kick", "volume", e, vol);
+        }
+    }
+    let ducks: Vec<(String, f32)> = b
+        .tracks
+        .iter()
+        .filter_map(|t| {
+            t.fx.iter().find_map(|f| match f {
+                FxSpec::Duck(d) if matches!(d.source.as_str(), "kick" | "kick_sc") => {
+                    Some((t.name.clone(), d.depth))
+                }
+                _ => None,
+            })
+        })
+        .collect();
+    let r3 = |x: f32| (x * 1000.0).round() / 1000.0;
+    for (t, d) in ducks {
+        let d = r3(d);
+        b.ramp(&t, "fx.duck.depth", a, n, r3(d * 0.35), d, false);
+        if back {
+            b.hold(&t, "fx.duck.depth", e, d);
+        }
+    }
+    Some(kind)
+}
+
 /// 8 小節ブロックの終わりのフィル (docs 6: 4/8 小節単位の小技)
 fn fills(b: &mut Builder, s: &Sec, next: Option<Part>, rng: &mut Rng, p: f64) {
     let mut bar = s.at + 7;
@@ -1967,6 +2052,13 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         "clap"
     };
     let pad = if g == Genre::House { "pad7" } else { "pad" };
+    // ハットの刻み: ユーロビートはクローズ 2 つ + オープン + 休み (C C O -) が基本形、落ち着かせる所は
+    // 拍頭のクローズ + 裏のオープン (8 分)。他のジャンルは 16 分 / 8 分の連打
+    let (hat16, hat8) = if g == Genre::Eurobeat {
+        ("euro_hat", "four")
+    } else {
+        ("sixteenths", "eighths")
+    };
     match s.part {
         // DJ 用: 1 小節目からキックとハットでビートを明示する
         Intro => ending::dance_intro(b, p, s, backbeat, pad),
@@ -2002,7 +2094,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             let last = e - 1;
             b.put("kick", "four", a, n - 1);
             b.put("kick", "four_stop", last, 1);
-            b.put("hat", "sixteenths", a + half, n - half);
+            b.put("hat", hat16, a + half, n - half);
             b.put("ohat", "offbeat", a, half);
             rhythm::put_bass(
                 b,
@@ -2037,6 +2129,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 // ライザーのフェイザーを上へ掃引する
                 b.sweep("riser", "fx.phaser.freq", e - 4, 4, 400.0, 6000.0);
             } else {
+                kick_fade_in(b, p, s);
                 // スネアロール (4 分 → 8 分 → 16 分 → 32 分) + クレッシェンド + HPF を開く + ピッチを上げる (docs 1.4 / 2.4)
                 // 16 小節のビルドは前半をロール無しの溜めにして、ロールとライザーは最後の 8 小節 (docs/structure.md)
                 let (a, n) = (e - n.min(8), n.min(8));
@@ -2073,7 +2166,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             }
             b.put("kick", "four", a, n);
             b.put(backbeat, "backbeat", a, n);
-            b.put("hat", "sixteenths", a, n);
+            b.put("hat", hat16, a, n);
             b.put("ohat", "offbeat", a, n);
             let pa = if g == Genre::House || n <= 8 {
                 a
@@ -2176,7 +2269,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         AMelo => {
             b.put("kick", "four", a, n);
             b.put("snare", "backbeat", a, n);
-            b.put("hat", "eighths", a, n);
+            b.put("hat", hat8, a, n);
             b.put("ohat", "offbeat", a, n);
             rhythm::put_bass(b, p, s, "bass", a, n);
             b.put("pad", pad, a, n);
@@ -2188,7 +2281,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         Bridge => {
             b.put("kick", "downbeat", a, n);
             b.put(backbeat, "on3", a, n);
-            b.put("hat", "eighths", a, n);
+            b.put("hat", hat8, a, n);
             b.put("bass", "tri_half", a, n);
             b.put("pad", pad, a, n);
             b.hold("pad", "filter.cutoff", a, 3000.0);
@@ -2280,6 +2373,15 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
                 _ => 0.25,
             };
             b.hold("lead", "duty", a, duty);
+            // PWM のリードは揺れの深さもセクションで変える (最初の主題 A は浅く、副主題・山で深く)
+            if let Some(i) = b.lfo_pw_route("lead") {
+                let depth = match (s.part, peak) {
+                    (ThemeA, false) => 0.05,
+                    (ThemeB, false) => 0.12,
+                    _ => 0.18,
+                };
+                b.hold("lead", &format!("mods.{i}.depth"), a, depth);
+            }
             if peak {
                 climax_block(b, p, s);
             }
@@ -2373,6 +2475,21 @@ impl Builder {
 
     fn has(&self, track: &str) -> bool {
         self.tracks.iter().any(|t| t.name == track)
+    }
+
+    /// トラックの音源の LFO → パルス幅の変調 (PWM) の mods の番号
+    fn lfo_pw_route(&self, track: &str) -> Option<usize> {
+        let t = self.tracks.iter().find(|t| t.name == track)?;
+        let Instrument::Synth(s) = &t.inst else {
+            return None;
+        };
+        s.mods.iter().position(|m| {
+            m.dst == crate::synth::ModDst::Pw
+                && matches!(
+                    m.src,
+                    crate::synth::ModSrc::Lfo1 | crate::synth::ModSrc::Lfo2
+                )
+        })
     }
 
     fn notes(&mut self, name: &str, text: &str) -> String {

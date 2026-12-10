@@ -1,4 +1,4 @@
-title: Hyper Slipstream
+title: Swift Starlight
 genre: house
 seed: 22
 bars: 88
@@ -580,22 +580,15 @@ tracks:
 - name: lead2
   inst:
     type: synth
-    osc: pulse
-    duty: 0.3
+    preset: fm_bell
+    osc: fm
     voices: 4
-    attack: 0.005
-    decay: 0.2
-    sustain: 0.5
-    release: 0.2
-    filter:
-      mode: lp
-      cutoff: 5000.0
-    lfo1:
-      rate: 5.5
-      delay: 0.25
-    mods:
-    - {src: lfo1, dst: pitch, depth: 0.1}
-  volume: 0.07
+    attack: 0.001
+    decay: 0.8
+    sustain: 0.0
+    release: 0.4
+    fm_index: 1.2
+  volume: 0.09
   pan: 0.25
   fx:
   - {type: eq, high: -2.0, high_freq: 8000.0, hp: 400.0}
@@ -617,22 +610,14 @@ tracks:
 - name: vox
   inst:
     type: synth
+    preset: choir_pad
     osc: pulse
-    duty: 0.4
-    voices: 2
-    attack: 0.01
-    decay: 0.2
-    sustain: 0.8
-    release: 0.15
-    filter:
-      mode: lp
-      cutoff: 3500.0
-    lfo1:
-      rate: 5.5
-      delay: 0.2
-    mods:
-    - {src: lfo1, dst: pitch, depth: 0.2}
-  volume: 0.12
+    voices: 4
+    attack: 0.06
+    decay: 0.5
+    sustain: 0.9
+    release: 0.3
+  volume: 0.15
   fx:
   - {type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 250.0}
   - {type: chorus, mix: 0.25, phase: 0.5}

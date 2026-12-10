@@ -5,10 +5,13 @@
 #   5〜8 小節のアップリフター、9 小節目の頭にインパクト + サブドロップ、13 小節目の頭にダウンリフター
 #   小節頭で終わる FX は clip 全体を pickup にして、配置位置 = 終わる位置にする
 # - 4 小節目の最後の 8 分は次のコード (6) のルートへのアプローチノート
+# - 17〜24 小節: チップチューンの PWM (chip_pwm_lead の LFO の PWM と、その揺れの深さ (mods.0.depth) を
+#   21 小節目で深くするオートメーション、chip_pwm_sweep の発音ごとの 50% → 12.5% の段階的な掃引、
+#   chip_duty_cycle のノートごとのデューティ切り替え)
 title: Genre Sounds
 genre: edm
 seed: 3
-bars: 16
+bars: 24
 
 tempo:
   - { at: 1, bpm: 145 }
@@ -17,11 +20,12 @@ key:
   - { at: 1, root: A3, scale: minor }
 
 chords:
-  - { at: 1, prog: "1 | 6 | 3 | 7 | 6 | 7 | 1 | 1 | 1 | 6 | 3 | 7 | 1 | 6 | 4 | 5" }
+  - { at: 1, prog: "1 | 6 | 3 | 7 | 6 | 7 | 1 | 1 | 1 | 6 | 3 | 7 | 1 | 6 | 4 | 5 | 1 | 6 | 7 | 1 | 1 | 6 | 7 | 1" }
 
 sections:
   - { kind: verse, at: 1, bars: 8 }
   - { kind: drop, at: 9, bars: 8 }
+  - { kind: drop, name: chip pwm, at: 17, bars: 8 }
 
 clips:
   four:
@@ -66,6 +70,15 @@ clips:
     notes: x:1
   drop_long:
     notes: x:2
+  chip_theme:
+    notes: |
+      5:8 5 3:16 5 8:8 7:4 5:4 | 3:8 1 3 5 6:4 5:4 | 4:8 5 7 8 9:4 8:8 7 | 8:2. .:4
+  chip_arp:
+    notes: 1:16 3 5 8 1 3 5 8 1 3 5 8 1 3 5 8
+  chip_harm:
+    notes: 3:8 5 3 5 6:4 5:4
+  depth_up:
+    env: "0=0.18 1=0.18"
 
 tracks:
   # --- ドラム: 同じ kind でもキットで音が変わる ---
@@ -222,6 +235,37 @@ tracks:
       - { type: delay, time: 1, feedback: 0.35, mix: 0.3, lowcut: 300 }
     clips:
       - { clip: drop_long, at: 13 }
+
+  # --- チップチューンの PWM (17〜24 小節) ---
+  - name: chip_kick
+    inst: { type: drum, kind: kick, kit: chip, noise: lfsr, tone: 0.15, decay: 0.6 }
+    volume: 0.45
+    clips:
+      - { clip: four, at: 17, loop: 8 }
+  - name: chip_lead
+    inst: { type: synth, preset: chip_pwm_lead }
+    volume: 0.18
+    pan: -0.2
+    fx:
+      - { type: crush, bits: 7, mix: 0.35 }
+      - { type: delay, time: 0.75, feedback: 0.25, mix: 0.18, pingpong: false, damp: 0.5 }
+    clips:
+      - { clip: chip_theme, at: 17, loop: 2, octave: 1 }
+      - { clip: depth_up, at: 21, param: mods.0.depth }
+  - name: chip_arp
+    inst: { type: synth, preset: chip_pwm_sweep }
+    volume: 0.07
+    fx:
+      - { type: crush, bits: 6, downsample: 2, mix: 0.5 }
+      - { type: notepan, mode: alternate, depth: 0.4 }
+    clips:
+      - { clip: chip_arp, at: 21, loop: 4, follow: chord }
+  - name: chip_pulse2
+    inst: { type: synth, preset: chip_duty_cycle }
+    volume: 0.08
+    pan: 0.3
+    clips:
+      - { clip: chip_harm, at: 17, loop: 8 }
 
 master:
   volume: 1.0
