@@ -1,0 +1,230 @@
+# infinity-bgm サンプル譜面: ジャンル別のドラムキット・プリセット・変わり目の FX (16 小節 / edm)
+# - 1〜8 小節: ハウス (kit: house、house_organ_bass のトレシーロ、house_stab の 9th、リムショット)
+# - 9〜16 小節: big room (kit: bigroom、bigroom_lead のピッチダイブ、bigroom_growl の付点 8 分、トライバルタム)
+# - 変わり目: 9 小節目の頭でちょうど終わるリバースシンバル (1 小節) とリバースキック (1 拍)、
+#   5〜8 小節のアップリフター、9 小節目の頭にインパクト + サブドロップ、13 小節目の頭にダウンリフター
+#   小節頭で終わる FX は clip 全体を pickup にして、配置位置 = 終わる位置にする
+# - 4 小節目の最後の 8 分は次のコード (6) のルートへのアプローチノート
+title: Genre Sounds
+genre: edm
+seed: 3
+bars: 16
+
+tempo:
+  - { at: 1, bpm: 145 }
+
+key:
+  - { at: 1, root: A3, scale: minor }
+
+chords:
+  - { at: 1, prog: "1 | 6 | 3 | 7 | 6 | 7 | 1 | 1 | 1 | 6 | 3 | 7 | 1 | 6 | 4 | 5" }
+
+sections:
+  - { kind: verse, at: 1, bars: 8 }
+  - { kind: drop, at: 9, bars: 8 }
+
+clips:
+  four:
+    notes: x x x x
+  backbeat:
+    notes: . x . x
+  offhat:
+    notes: .:8 x . x . x . x
+  hats16:
+    notes: x:16 x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@90 x@70
+  rim:
+    notes: .:16 . . x . . x . . . x . . . x .
+  tribal:
+    notes: x:16 . . x . . x . . . x . . x . .
+  # トレシーロ (3+3+2 の 16 分 × 2)
+  tresillo:
+    notes: 1:8. 1@85 8:8 1:8. 1@85 5:8
+  # 4 小節目の最後の 8 分を空けた版 + アプローチノート (7, を transpose で次のルートの 1 音下へ)
+  tresillo_f:
+    notes: 1:8. 1@85 8:8 1:8. 1@85 .:8
+  approach:
+    notes: .:2. .:8 7,:8
+  # 付点 8 分 (3+3+3+3+2+2)
+  dot8:
+    notes: 1:8. 1@85 1 1@85 1:8 8@90
+  stab9:
+    notes: .:8 [1 3 5 7 9] . . .:8 [1 3 5 7 9] .:4
+  lead:
+    notes: |
+      1:8 1 . 1 8:4 5:8 7 | 1:8 1 . 1 3:4 1:4 | 1:8 1 . 1 8:4 5:8 7 | 10:4. 8:8 7:2
+  # 小節頭で終わる FX (全体が pickup)
+  rev_bar:
+    pickup: 4
+    notes: x:4b
+  rev_beat:
+    pickup: 1
+    notes: x:1b
+  rise4:
+    pickup: 16
+    notes: x:16b
+  hit:
+    notes: x:1
+  drop_long:
+    notes: x:2
+
+tracks:
+  # --- ドラム: 同じ kind でもキットで音が変わる ---
+  - name: kick
+    inst: { type: drum, kind: kick, kit: house, tune: -1 }
+    volume: 0.5
+    fx:
+      - { type: eq, low: 2, low_freq: 80, mid: -3, mid_freq: 350, hp: 30 }
+    clips:
+      - { clip: four, at: 1, loop: 8 }
+  - name: kick_br
+    inst: { type: drum, kind: kick, kit: bigroom }
+    volume: 0.5
+    fx:
+      - { type: eq, low: 2, low_freq: 80, mid: -3, mid_freq: 350, hp: 30 }
+    clips:
+      - { clip: four, at: 9, loop: 8 }
+  - name: clap
+    inst: { type: drum, kind: clap, kit: house }
+    volume: 0.3
+    fx:
+      - { type: eq, hp: 200 }
+      - { type: reverb, size: 0.45, damp: 0.6, mix: 0.2, predelay: 12, lowcut: 300 }
+    clips:
+      - { clip: backbeat, at: 1, loop: 8 }
+  - name: clap_br
+    inst: { type: drum, kind: clap, kit: bigroom }
+    volume: 0.3
+    fx:
+      - { type: eq, hp: 200 }
+    clips:
+      - { clip: backbeat, at: 9, loop: 8 }
+  - name: ohat
+    inst: { type: drum, kind: open_hat, kit: house, decay: 0.5 }
+    volume: 0.16
+    pan: -0.2
+    fx:
+      - { type: eq, hp: 400, high: -2, high_freq: 10000 }
+    clips:
+      - { clip: offhat, at: 1, loop: 16 }
+  - name: hat
+    inst: { type: drum, kind: hat, kit: bigroom, tone: 0.7 }
+    volume: 0.14
+    pan: 0.15
+    fx:
+      - { type: eq, hp: 500 }
+    clips:
+      - { clip: hats16, at: 9, loop: 8 }
+  - name: rim
+    inst: { type: drum, kind: rim, tone: 0.6 }
+    volume: 0.15
+    fx:
+      - { type: eq, hp: 300 }
+      - { type: notepan, mode: random, depth: 0.5 }
+    clips:
+      - { clip: rim, at: 1, loop: 8 }
+  - name: tom
+    inst: { type: drum, kind: tom, kit: bigroom, tune: -3, decay: 0.5 }
+    volume: 0.16
+    fx:
+      - { type: eq, hp: 120 }
+    clips:
+      - { clip: tribal, at: 13, loop: 4 }
+
+  # --- ベース ---
+  - name: bass
+    inst: { type: synth, preset: house_organ_bass }
+    volume: 0.3
+    fx:
+      - { type: eq, hp: 35, mid: -3, mid_freq: 300 }
+      - { type: comp, source: kick, threshold: -11, ratio: 8, attack: 1, release: 140 }
+    clips:
+      - { clip: tresillo, at: 1, loop: 3, follow: root, octave: -2 }
+      - { clip: tresillo_f, at: 4, follow: root, octave: -2 }
+      - { clip: approach, at: 4, transpose: 5, octave: -2 }
+      - { clip: tresillo, at: 5, loop: 4, follow: root, octave: -2 }
+  - name: growl
+    inst: { type: synth, preset: bigroom_growl }
+    volume: 0.19
+    fx:
+      - { type: drive, amount: 4, mix: 0.6 }
+      - { type: eq, hp: 35, lp: 6000, mid: -3, mid_freq: 300 }
+      - { type: comp, source: kick_br, threshold: -14, ratio: 8, attack: 1, release: 140 }
+    clips:
+      - { clip: dot8, at: 9, loop: 8, follow: root, octave: -2 }
+
+  # --- 上もの ---
+  - name: stab
+    inst: { type: synth, preset: house_stab }
+    volume: 0.12
+    pan: -0.15
+    fx:
+      - { type: eq, hp: 200 }
+      - { type: comp, source: kick, threshold: -7, ratio: 4, attack: 2, release: 150 }
+      - { type: delay, time: 0.75, feedback: 0.3, mix: 0.15, lowcut: 400 }
+    clips:
+      - { clip: stab9, at: 1, loop: 8, follow: chord }
+  - name: lead
+    inst: { type: synth, preset: bigroom_lead }
+    volume: 0.16
+    fx:
+      - { type: drive, amount: 2, mix: 0.35 }
+      - { type: eq, hp: 250, mid2: 2, mid2_freq: 3000 }
+      - { type: comp, source: kick_br, threshold: -7, ratio: 4, attack: 5, release: 150 }
+      - { type: delay, time: 0.75, feedback: 0.35, mix: 0.2, lowcut: 400 }
+      - { type: reverb, size: 0.85, mix: 0.16, predelay: 15, lowcut: 250, highcut: 8000 }
+    clips:
+      - { clip: lead, at: 9, loop: 2 }
+
+  # --- 変わり目の FX ---
+  - name: rev_crash
+    inst: { type: drum, kind: crash, kit: bigroom, reverse: true, decay: 3 }
+    volume: 0.2
+    fx:
+      - { type: eq, hp: 300, high: -2, high_freq: 9000 }
+      - { type: width, amount: 1.5 }
+    clips:
+      - { clip: rev_bar, at: 9 }
+  - name: rev_kick
+    inst: { type: drum, kind: kick, kit: bigroom, reverse: true, decay: 2.5 }
+    volume: 0.3
+    fx:
+      - { type: eq, hp: 40 }
+    clips:
+      - { clip: rev_beat, at: 9 }
+  - name: uplift
+    inst: { type: drum, kind: uplifter }
+    volume: 0.1
+    fx:
+      - { type: eq, hp: 250 }
+      - { type: width, amount: 1.4 }
+    clips:
+      - { clip: rise4, at: 9 }
+  - name: impact
+    inst: { type: drum, kind: impact }
+    volume: 0.3
+    fx:
+      - { type: eq, hp: 25, lp: 8000 }
+      - { type: delay, time: 1, feedback: 0.35, mix: 0.2, lowcut: 300 }
+    clips:
+      - { clip: hit, at: 9 }
+  - name: subdrop
+    inst: { type: drum, kind: sub_drop }
+    volume: 0.3
+    fx:
+      - { type: eq, hp: 25, lp: 200 }
+    clips:
+      - { clip: drop_long, at: 9 }
+  - name: downlift
+    inst: { type: drum, kind: downlifter }
+    volume: 0.1
+    fx:
+      - { type: eq, hp: 200 }
+      - { type: delay, time: 1, feedback: 0.35, mix: 0.3, lowcut: 300 }
+    clips:
+      - { clip: drop_long, at: 13 }
+
+master:
+  volume: 1.0
+  fx:
+    - { type: eq, hp: 25, mid: -1, mid_freq: 300, mid2: 1, mid2_freq: 3000 }
+    - { type: comp, threshold: -10, ratio: 2, attack: 10, release: 200 }
