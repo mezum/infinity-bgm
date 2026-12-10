@@ -10,66 +10,76 @@ key:
 - {at: 1, root: F#, scale: major}
 - {at: 49, root: Ab, scale: major}
 chords:
-- {at: 1, prog: 1 | 4 | 5 | 1 | 6 | 4 2(dom7) | 5 | 1}
-- {at: 9, prog: 1 | 4 | 5 | 1 | 6 | 4 2(dom7) | 5 | 1}
-- {at: 17, prog: 1 | 4 | 5 | 1 | 6 | 4 2(dom7) | 5 | 1}
+- {at: 1, prog: 1 | 4 | 5 | 1 | 6 | 4 | -6(maj) -7(maj) | 1}
+- {at: 9, prog: 1 | 4 | 5 | 1 | 6 | 4 | -6(maj) -7(maj) | 1}
+- {at: 17, prog: 1 | 4 | 5 | 1 | 6 | 4 | -6(maj) -7(maj) | 1 3(dim7)}
 - {at: 25, prog: 4 | 5 | 3 | 6 | 4 | 5 | 6 | 5}
 - {at: 33, prog: 4 | 5 | 3 | 6 | 4 | 5 | 6 | 5}
-- {at: 41, prog: 4 | 4 | 5 | 5 | 4 | 4 +4(dim7) | 5 | -7(maj) 1(maj)}
-- {at: 49, prog: 1 | 4 | 5 | 1 | 6 | 4 2(dom7) | 5 | 1}
-- {at: 57, prog: 1 | 4 | 5 | 1 | 6 | 4 2(dom7) | 5 | 1}
+- {at: 41, prog: 4 | 4 2(maj) | 5 | 5 | 4 | 4 | 7(sus4) 7(maj) | 1(maj) +1(dim7)}
+- {at: 49, prog: 1 | 4 | 5 | 1 | 6 3(dim7) | 4(sus4) 4 | -6(maj) -7(maj) | 1}
+- {at: 57, prog: 1 | 4 | 5 | 1 | 6 | 4 | -6(maj) -7(maj) | 1 3(dim7)}
 - {at: 65, prog: 4 | 5 | 3 | 6 | 4 | 5 | 6 | 5}
-- {at: 73, prog: 4 | 5 | 3 | 6 | 4 | 5 | 6 | 5}
-- {at: 81, prog: 1 | 4 | 5 | 1 | 6 | 4 2(dom7) | 5 | 1}
-- {at: 89, prog: 1 | 4 | 5 | 1 | 6 | 4 2(dom7) | 5 | 1}
-- {at: 97, prog: 1 | 4 | 5 | 1 | 6 | -6(maj) | -7(maj) | 1}
+- {at: 73, prog: 4 | 5 | 3 | 6 | 4 | 5 | 6 | 5(sus4) 5}
+- {at: 81, prog: 1 | 4 | 5 | 1 | 6 3(dim7) | 4(sus4) 4 | -6(maj) -7(maj) | 1}
+- {at: 89, prog: 1 | 4 | 5 | 1 | 6 | 4 | -6(maj) -7(maj) | 1}
+- {at: 97, prog: 1 | 1 | 6 | 6 | 1 | -6(maj) | -7(maj) | 1}
 sections:
 - {kind: intro, name: intro 1 (standard), at: 1, bars: 8}
 - {kind: verse, name: theme A 1, at: 9, bars: 16}
 - {kind: verse, name: theme B 1, at: 25, bars: 16}
 - {kind: break, name: bridge 1, at: 41, bars: 8}
-- {kind: drop, name: "theme A 2 (key +2: bVI-bVII)", at: 49, bars: 16}
+- {kind: drop, name: "theme A 2 (key +2: chromatic; foreshadow: rising sus + hint)", at: 49, bars: 16}
 - {kind: drop, name: theme B 2, at: 65, bars: 16}
 - {kind: drop, name: theme A 3, at: 81, bars: 16}
 - {kind: outro, name: outro 1 (half time), at: 97, bars: 8}
 clips:
   a1:
-    notes: 1:8 2:16 1:8 2:16@82 2:8 3:4 6:8 5 | 6 4:16 5@82 6:8 7 6:2
+    notes: 1:8 2:16 1:8 3:16@82 2:8 3:4 6:8 5 | 6 4:16 5@82 6:8 7 6:2
   a2:
-    notes: 7,:8 1:16 7,:8 1:16@82 3:8 2:4 6:8 5 | 5 5:16 6@82 3:8 3 3:2
+    notes: 7,:8 1:16 7,:8 2:16@82 3:8 2:4 6:8 5 | 5 5:16 3@82 3:8 3 5:2
   a3:
-    notes: 6 6:8 3:16 1@82 3:4 3 | 1':8 1:16 6,@82 1:8 4 2:2
+    notes: 6 6:8 3:16 1@82 3:4 3 | 1':8 1:16 4@82 1:8 6, 1:2
   a4:
-    notes: 2:8 1:16 7,:8 1:16@82 7,:8 2:4 6:8 5 | 5 6:16 7@82 5:8 6 5:2
+    notes: 1:8 -3:16 2:8 -3:16@82 -6:8 4:4 5:8 4 | 5 5:16 6@82 5:8 6 5:2
   a5:
-    notes: 6 6:8 3:16 1@82 3:4 3 | 1':8 1:16 2@82 1:8 4 2:2
+    notes: 6 6:8 3:16 1@82 3:4 3 | 1':8 1:16 2@82 1:8 6, 1:2
   a6:
-    notes: 2:8 1:16 7,:8 1:16@82 7,:8 2:4 6:8 5 | 5:8. 7, 1:16 1:8. .:4.
+    notes: 1:8 -3:16 2:8 -3:16@82 -6:8 4:4 5:8 4 | 5:8. 1 2:8 3 .:4.
   a7:
-    notes: 2:8 1:16 7,:8 1:16@82 7,:8 2:4 6:8 5 | 5:8. 7, 1:16 1:2~ 1:16
+    notes: 6 6:8 3:16 1@82 3:4 3 | 1':8 1:16 4@82 1:8 +6, 1:2
+  a8:
+    notes: 1:8 -3:16 2:8 -3:16@82 -6:8 4:4 5:8 4 | 5:8. 1 2:8 3:2
   arp_updown:
     notes: 1:16 3 5 8 5 3 1 3 5 8 5 3 1 3 5 8
   b1:
     pickup: 1.5
-    notes: 3,:8 5,:16 1 1:8 | 1:8. 4 1':8 6 1' 4 5 | 2:8. 7, 5,:8 7,:2
+    notes: 3,:8 5,:16 -7, -2:8 | 1:8. 4 1':8 6 1' 4 6 | 2:8. 5 5,:8 7,:2
   b2:
-    notes: 7,:8. 3 7:8 5 7 3 4 | 1:8. 6, 4,:8 6, .:4.
+    notes: 7,:8. 3 7:8 5 7 3 5 | 1:8. 3 6,:8 1:2
   b3:
-    pickup: 1.5
-    notes: 3:8 6:16 1' 1':8 | 1':8. 1 2:8 4 6 4 6 | 7:8. 1' 7:8 2':2
+    notes: 1':8. 1 4:8 4 6 4 6 | 7:8. 1':8 .:16 7:8 2':2
   b4:
-    notes: 1:8. 3 1:8 6 5 3 1 | 7, 1:16 7,@82 2:8 1 2 .:4.
+    notes: 1:8. 3 1:8 6 3 3 1 | 7, 1:16 7,@82 2:8 1 2:2
   b5:
-    pickup: 1.5
-    notes: 2,:8 5,:16 1 1:8 | 1:8. 4 1':8 6 1' 4 5 | 2:8. 7, 5,:8 7,:2
+    notes: 1:8. 4 1':8 6 1' 4 6 | 2:8. 5 5,:8 7,:2
   b6:
-    notes: 1:8. 3 1:8 6 5 3 1 | 7,:8. 7, 7,:8 2:2
+    notes: 1:8. 3 1:8 6 3 3 1 | 7,:8. 7, 7,:8 2:2
+  b7:
+    notes: 1:8. 3 1:8 6 3 3 1 | 1:8. 2 3:8 2:2
   backbeat:
     notes: . x . x
   bass_hit:
     notes: 1:2 .
   bass_oct:
     notes: 1:8 8 1 8 1 8 1 8
+  bridge1:
+    notes: 4, 6, 6,:2 | 6,:4. 4,:8 +4,:2
+  bridge2:
+    notes: 5, 5, 7,:2 | 7,:4. 5,:8 5,:2
+  bridge3:
+    notes: 6,:2 1 | 6,:1
+  bridge4:
+    notes: 7,:2 +2 | 1 -7,:4 .
   chord_hit:
     notes: "[1 3 5]:2 ."
   downbeat:
@@ -240,9 +250,13 @@ tracks:
   - {clip: b2, at: 35}
   - {clip: b3, at: 37}
   - {clip: b6, at: 39}
+  - {clip: bridge1, at: 41, octave: 1}
+  - {clip: bridge2, at: 43, octave: 1}
+  - {clip: bridge3, at: 45, octave: 1}
+  - {clip: bridge4, at: 47, octave: 1}
   - {clip: a1, at: 49, octave: 1}
   - {clip: a2, at: 51, octave: 1}
-  - {clip: a3, at: 53, octave: 1}
+  - {clip: a7, at: 53, octave: 1}
   - {clip: a4, at: 55, octave: 1}
   - {clip: a1, at: 57, octave: 1}
   - {clip: a2, at: 59, octave: 1}
@@ -255,15 +269,15 @@ tracks:
   - {clip: b5, at: 73, octave: 1}
   - {clip: b2, at: 75, octave: 1}
   - {clip: b3, at: 77, octave: 1}
-  - {clip: b6, at: 79, octave: 1}
+  - {clip: b7, at: 79, octave: 1}
   - {clip: a1, at: 81, octave: 1}
   - {clip: a2, at: 83, octave: 1}
-  - {clip: a3, at: 85, octave: 1}
+  - {clip: a7, at: 85, octave: 1}
   - {clip: a4, at: 87, octave: 1}
   - {clip: a1, at: 89, octave: 1}
   - {clip: a2, at: 91, octave: 1}
   - {clip: a5, at: 93, octave: 1}
-  - {clip: a7, at: 95, octave: 1}
+  - {clip: a8, at: 95, octave: 1}
   - {clip: hold_0.25, at: 9, param: duty}
   - {clip: hold_0.5, at: 25, param: duty}
   - {clip: hold_0.125, at: 49, param: duty}
@@ -299,7 +313,7 @@ tracks:
   - {clip: b6, at: "39:1.75"}
   - {clip: a1, at: "49:1.75", octave: 1}
   - {clip: a2, at: "51:1.75", octave: 1}
-  - {clip: a3, at: "53:1.75", octave: 1}
+  - {clip: a7, at: "53:1.75", octave: 1}
   - {clip: a4, at: "55:1.75", octave: 1}
   - {clip: a1, at: "57:1.75", octave: 1}
   - {clip: a2, at: "59:1.75", octave: 1}
@@ -312,15 +326,15 @@ tracks:
   - {clip: b5, at: 73, transpose: -2, octave: 1}
   - {clip: b2, at: 75, transpose: -2, octave: 1}
   - {clip: b3, at: 77, transpose: -2, octave: 1}
-  - {clip: b6, at: 79, transpose: -2, octave: 1}
+  - {clip: b7, at: 79, transpose: -2, octave: 1}
   - {clip: a1, at: "81:1.75", octave: 1}
   - {clip: a2, at: "83:1.75", octave: 1}
-  - {clip: a3, at: "85:1.75", octave: 1}
+  - {clip: a7, at: "85:1.75", octave: 1}
   - {clip: a4, at: "87:1.75", octave: 1}
   - {clip: a1, at: "89:1.75", octave: 1}
   - {clip: a2, at: "91:1.75", octave: 1}
   - {clip: a5, at: "93:1.75", octave: 1}
-  - {clip: a7, at: "95:1.75", octave: 1}
+  - {clip: a8, at: "95:1.75", octave: 1}
 - name: arp
   inst:
     type: synth
