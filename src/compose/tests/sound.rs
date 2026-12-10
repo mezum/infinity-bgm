@@ -1625,7 +1625,7 @@ fn break_build_kick_fade() {
                         bar_rms(e - 2),
                         bar_rms(e)
                     );
-                    if !(bar_rms(a) < bar_rms(e) - 3.0) {
+                    if bar_rms(a) >= bar_rms(e) - 3.0 {
                         bad.push(format!("{g:?} {seed}: キックがビルドの頭で小さくない"));
                     }
                     if !pcm.iter().all(|v| v.is_finite()) || !(-17.0..=-14.0).contains(&rms) || peak > -0.9 {
