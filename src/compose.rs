@@ -355,6 +355,9 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     sound::groove(&mut b, &plan);
     form::gaps(&mut b, &plan);
     let mut score = b.finish(&plan);
+    if genre == Genre::Techno {
+        sound::techno::level_rumble(&mut score);
+    }
     scale_safe_arps(&mut score);
     quiet_pulse2_rubs(&mut score);
     score.mood = Some(crate::score::MoodInfo {
@@ -3655,7 +3658,7 @@ fn master_volume(g: Genre) -> f32 {
         Genre::Edm => 1.15,
         Genre::Eurobeat => 1.09,
         Genre::Chiptune => 0.9,
-        Genre::Techno => 1.08,
+        Genre::Techno => 1.21,
     }
 }
 
