@@ -2177,11 +2177,11 @@ mod tests {
         assert!(seen.len() >= 6);
     }
 
-    /// 作曲した曲のメタデータだけの Song (PCM 無し)。bpm を Some にするとテンポを 140〜150 から決める
-    /// `chained` なら前の曲に合わせて作る (再生と同じ。テンポは 140〜150 BPM のランダムウォーク)、
-    /// そうでなければジャンル既定のテンポで独立に作る
+    /// 作曲した曲のメタデータだけの Song (PCM 無し)。
+    /// `chained` なら前の曲に重ねる前提で作る (ジャンルは前の曲のテンポに近いもの ([`crate::compose::next_genre`])、
+    /// テンポは前の曲からのランダムウォーク)、そうでなければジャンルを順に回してジャンルの範囲のテンポで独立に作る
     fn composed(n: usize, chained: bool) -> Vec<Arc<Song>> {
-        use crate::compose::{After, GENRES, Options, generate};
+        use crate::compose::{After, GENRES, Options, generate, next_genre};
         let mut after: Option<After> = None;
         (0..n as u64)
             .map(|i| {
@@ -2189,7 +2189,11 @@ mod tests {
                     after: if chained { after.take() } else { None },
                     ..Options::default()
                 };
-                let s = generate(GENRES[i as usize % 5], i * 31 + 5, &opts);
+                let g = match &opts.after {
+                    Some(a) => next_genre(&GENRES, Some(a), (i as f64 * 0.618).fract()),
+                    None => GENRES[i as usize % 5],
+                };
+                let s = generate(g, i * 31 + 5, &opts);
                 after = Some(After::of(&s));
                 let r = crate::render::Renderer::new(&s).unwrap();
                 Arc::new(Song::new(s.title, s.genre, r.meta().clone(), vec![]))
@@ -2535,8 +2539,9 @@ mod tests {
             (p.kind, p.wanted, p.bar),
             (K::ReverbOut, Some(K::LongMix), 11)
         );
+        // フィルタスイープの代わりは、テンポが離れているのでエコー (A のテンポで刻む) ではなくリバーブ
         let p = plan(140.0, 100.0, K::FilterSweep, 10.5);
-        assert_eq!((p.kind, p.wanted), (K::EchoOut, Some(K::FilterSweep)));
+        assert_eq!((p.kind, p.wanted), (K::ReverbOut, Some(K::FilterSweep)));
         // 合っていれば曲の後半でも重ねる。残りが 8 小節に足りなければ 4 小節
         let p = plan(128.0, 132.0, K::LongMix, 58.2);
         assert_eq!((p.kind, p.len, p.bar, p.wanted), (K::LongMix, 4, 59, None));
@@ -2926,13 +2931,13 @@ mod tests {
     /// 重ねるのは同じジャンルが続くときだけ。比率は偏らない (各 35〜65%)。1 ジャンルだけでも重ねる繋ぎは選ばれる
     #[test]
     fn disjoint_genres_never_overlap_across() {
-        let (songs, pairs, _) = chain(120, &[Genre::House, Genre::Eurobeat], None, 5, false);
+        let (songs, pairs, _) = chain(300, &[Genre::House, Genre::Eurobeat], None, 5, false);
         for (w, p) in songs.windows(2).zip(&pairs) {
             assert!(w[0].0 == w[1].0 || !p.0.overlaps(), "{w:?} {p:?}");
         }
         let (share, _, _) = genre_stats(&songs);
         assert!((0.35..=0.65).contains(&share[0]), "{share:?}");
-        assert!(pairs.iter().filter(|p| p.0.overlaps()).count() >= 30);
+        assert!(pairs.iter().filter(|p| p.0.overlaps()).count() >= 75);
         let (songs, pairs, _) = chain(30, &[Genre::Trance], None, 5, false);
         assert!(songs.iter().all(|s| s.0 == Genre::Trance));
         assert!(pairs.iter().any(|p| p.0.overlaps()));
