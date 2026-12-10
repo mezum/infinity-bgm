@@ -224,7 +224,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `bass_root_degree` `bass_pattern_distribution` |
 | `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` |
 | `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` |
-| `stereo.rs` | `stereo_width_and_mono` |
+| `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
 | `mood.rs` | `mood_limits` `mood_levels_keep_limits` `mood_parse_auto_and_overlap_keys` `mood_changes_in_endless_chain` |
 | `title.rs` | `title_variety` `title_matches_mood` |
 
