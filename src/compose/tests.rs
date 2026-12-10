@@ -297,6 +297,7 @@ fn bpm_option_and_genre_parse() {
             title: Some("t".into()),
             after: None,
             avoid_words: vec![],
+            avoid_titles: vec![],
         },
     );
     assert_eq!(s.tempo[0].bpm, 150.0);
@@ -2827,6 +2828,7 @@ fn tail_link_avoids_semitone_clash() {
 
 /// 連続再生の 1000 曲の曲名と、その集計 (曲名の重複率、最頻の単語の割合、レース系の単語を含む割合、型の数)
 fn title_stats(n: usize) -> (Vec<String>, f64, (String, f64), f64) {
+    use std::collections::BTreeMap;
     let mut next = endless(2026);
     let titles: Vec<String> = (0..n).map(|_| next(&[], None).title).collect();
     let uniq: BTreeSet<&String> = titles.iter().collect();
@@ -2841,11 +2843,18 @@ fn title_stats(n: usize) -> (Vec<String>, f64, (String, f64), f64) {
     }
     let top = words.iter().max_by_key(|x| x.1).unwrap();
     let top = (top.0.clone(), *top.1 as f64 / total as f64);
-    let race: BTreeSet<String> = title::THEMES
-        .iter()
-        .filter(|t| t.0 == "race")
-        .flat_map(|t| t.1.iter().chain(t.2).chain(t.3))
-        .flat_map(|w| title::words(w))
+    // レース系: レースのテーマにしか無い単語
+    let of = |race: bool| -> BTreeSet<String> {
+        title::vocab()
+            .iter()
+            .filter(|w| (w.theme == "race") == race)
+            .flat_map(|w| title::words(w.text))
+            .collect()
+    };
+    let others = of(false);
+    let race: BTreeSet<String> = of(true)
+        .into_iter()
+        .filter(|w| !others.contains(w))
         .collect();
     let race = titles
         .iter()
@@ -2892,31 +2901,96 @@ fn title_variety() {
     assert_eq!(generate(Genre::House, 5, &opts).title, "Fixed");
 }
 
-/// 曲名の例と分布 (`cargo test --release -- --ignored title_report --nocapture`、曲数は TITLE_SONGS (既定 1000))
+const TITLE_GENRES: [Genre; 5] = [
+    Genre::House,
+    Genre::Trance,
+    Genre::Edm,
+    Genre::Eurobeat,
+    Genre::Chiptune,
+];
+
+/// 曲名と曲の明暗: 長調の曲の曲名に暗い語が無く、短調の曲の曲名に明るい語が無い。勢いのある曲に穏やかな語、
+/// 穏やかな曲に勢いのある語も無い。曲名は曲の中身を変えない (曲名を固定しても曲は同じ)
+#[test]
+fn title_matches_mood() {
+    let (mut major, mut minor) = (0, 0);
+    for g in TITLE_GENRES {
+        for seed in 0..40 {
+            let s = generate(g, seed, &Options::default());
+            let (t, parts) = title::make_parts(&s, &[], &[]);
+            assert_eq!(t, s.title);
+            let feel = title::Feel::of(&s);
+            let sc = s.key[0].scale;
+            for w in &parts {
+                match sc {
+                    Scale::Major => assert!(w.mood >= 0, "{g:?} {seed} {sc:?} {t}"),
+                    Scale::Minor => assert!(w.mood <= 0, "{g:?} {seed} {sc:?} {t}"),
+                    _ => {}
+                }
+                assert!(
+                    w.energy as i32 * feel.energy >= 0,
+                    "{g:?} {seed} {feel:?} {t}"
+                );
+            }
+            major += (sc == Scale::Major) as usize;
+            minor += (sc == Scale::Minor) as usize;
+            if seed % 10 == 0 {
+                let opts = Options {
+                    title: Some("Fixed".into()),
+                    ..Options::default()
+                };
+                let mut f = generate(g, seed, &opts);
+                f.title = s.title.clone();
+                assert!(f == s, "{g:?} {seed}");
+            }
+        }
+    }
+    assert!(major >= 40 && minor >= 40, "{major} {minor}");
+}
+
+/// 曲名の例と分布 (`cargo test --release -- --ignored title_report --nocapture`、曲数は TITLE_SONGS (既定 1000)、
+/// 表示する数は TITLE_SHOW (既定 30))。続けてジャンル × 明暗ごとに TITLE_EACH (既定 20) 曲の曲名をキー・BPM 付きで出す
 #[test]
 #[ignore]
 fn title_report() {
     let n = std::env::var("TITLE_SONGS").map_or(1000, |v| v.parse().unwrap());
     let (titles, dup, top, race) = title_stats(n);
     println!("重複 {dup:.3} 最頻の単語 {top:?} レース系 {race:.3}");
-    let mut themes: BTreeMap<&str, usize> = BTreeMap::new();
-    for t in &titles {
-        for w in title::words(t) {
-            for th in title::THEMES {
-                if th
-                    .1
-                    .iter()
-                    .chain(th.2)
-                    .chain(th.3)
-                    .any(|x| title::words(x).contains(&w))
-                {
-                    *themes.entry(th.0).or_default() += 1;
+    let k = std::env::var("TITLE_SHOW").map_or(30, |v| v.parse().unwrap());
+    for t in titles.iter().take(k) {
+        println!("  {t}");
+    }
+    // ジャンルごとのテーマの割合 (曲名の最後の語のテーマ)
+    for g in TITLE_GENRES {
+        let mut th: std::collections::BTreeMap<&str, usize> = Default::default();
+        for seed in 0..200 {
+            let s = generate(g, seed, &Options::default());
+            let (_, parts) = title::make_parts(&s, &[], &[]);
+            *th.entry(parts.last().unwrap().theme).or_default() += 1;
+        }
+        println!("{g:?} {th:?}");
+    }
+    let each = std::env::var("TITLE_EACH").map_or(20, |v| v.parse().unwrap());
+    for g in TITLE_GENRES {
+        for bright in [true, false] {
+            println!("{g:?} {}", if bright { "明" } else { "暗" });
+            let mut got = 0;
+            for seed in 0.. {
+                if got == each {
+                    break;
                 }
+                let s = generate(g, seed, &Options::default());
+                let feel = title::Feel::of(&s);
+                if (feel.bright > 0) != bright || feel.bright == 0 {
+                    continue;
+                }
+                got += 1;
+                let key = &s.key[0];
+                println!(
+                    "  {:<28} {} {:?} {:.0} BPM 明暗 {} 勢い {}",
+                    s.title, key.root, key.scale, s.tempo[0].bpm, feel.bright, feel.energy
+                );
             }
         }
-    }
-    println!("テーマ別の単語数 {themes:?}");
-    for t in titles.iter().take(30) {
-        println!("  {t}");
     }
 }

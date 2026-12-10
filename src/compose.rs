@@ -45,8 +45,10 @@ pub struct Options {
     pub bpm: Option<f64>,
     /// 曲名 (省略時はシードから作る)
     pub title: Option<String>,
-    /// 曲名に使わない単語 (小文字)。連続再生で直近の曲と同じ単語が続かないように [`endless`] が入れる
+    /// 曲名に使わない単語と、なるべく避ける曲名 (どちらも小文字)。連続再生で直近の曲と同じ単語・同じ曲名が
+    /// 続かないように [`endless`] が入れる
     pub avoid_words: Vec<String>,
+    pub avoid_titles: Vec<String>,
     /// 前の曲 (DJ で重ねる相手)。あればテンポ・キー・イントロのコードを合わせる (README の「曲の繋ぎ目の和声」)
     pub after: Option<After>,
 }
@@ -144,6 +146,7 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
     let mut state = seed;
     // 直近の曲名の単語 (同じ単語が近くで続かないように、次の曲名ではこれを避ける)
     let mut recent: std::collections::VecDeque<String> = Default::default();
+    let mut titles: std::collections::VecDeque<String> = Default::default();
     move |genres, after| {
         // SplitMix64
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -160,13 +163,19 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
         let opts = Options {
             after: after.cloned(),
             avoid_words: recent.iter().cloned().collect(),
+            avoid_titles: titles.iter().cloned().collect(),
             ..Options::default()
         };
         let s = generate(genre, z & 0xFFFF_FFFF, &opts);
         recent.extend(title::words(&s.title));
-        // 直近 4 曲分程度 (1 曲 1〜2 語)
-        while recent.len() > 8 {
+        // 直近 4 曲分 (1 曲 1〜3 語)
+        while recent.len() > 12 {
             recent.pop_front();
+        }
+        // 同じ曲名は直近 1000 曲で繰り返さない
+        titles.push_back(s.title.to_ascii_lowercase());
+        if titles.len() > 1000 {
+            titles.pop_front();
         }
         s
     }
@@ -203,7 +212,12 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     layer_low(&mut b, &plan);
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
-    b.finish(&plan)
+    let mut score = b.finish(&plan);
+    // 曲名は曲の性質 (明暗・勢い) が決まってから付ける。乱数は曲名専用なので曲の中身は変わらない
+    if opts.title.is_none() {
+        score.title = title::make(&score, &opts.avoid_words, &opts.avoid_titles);
+    }
+    score
 }
 
 // ---------------------------------------------------------------------------
@@ -1007,9 +1021,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         peaks: BTreeMap::new(),
         intro,
         outro,
-        title: opts.title.clone().unwrap_or_else(|| {
-            title::make(seed, genre, scale.semis(2) == 3, bpm, &opts.avoid_words)
-        }),
+        // 曲名は曲ができてから決める (generate)
+        title: opts.title.clone().unwrap_or_default(),
         bpm,
         scale,
         root,
