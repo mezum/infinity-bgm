@@ -12,6 +12,7 @@
 mod ending;
 mod form;
 mod harmony;
+mod inversion;
 mod melody;
 mod rhythm;
 mod sound;
@@ -319,6 +320,8 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     for mt in mel.tracks.values_mut() {
         melody::tidy(&harm, &mut mt.notes);
     }
+    // ベースが跳ぶところを転回形で順次進行にする (コードの構成音は変えないのでメロディはそのまま)
+    plan.inversions = inversion::apply(&mut plan, &mel, &mut Rng::new(mixed, "inversion"));
     plan.peaks = peaks(&plan, &mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
@@ -859,6 +862,9 @@ struct Plan {
     build_kinds: [&'static str; 2],
     /// 頂点の sus に使える残りの数 (曲ごとの sus の上限から place_colors の分を引いたもの)
     sus_left: usize,
+    /// 転回形にした (小節, コード) (docs/harmony.md 12 章。集計用)
+    #[cfg_attr(not(test), allow(dead_code))]
+    inversions: Vec<(u32, String)>,
     /// メロディ用トラックのオクターブ
     lead_oct: i32,
     kit: Kit,
@@ -1215,6 +1221,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         colors,
         build_kinds: builds.kinds(),
         sus_left,
+        inversions: vec![],
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
     }
