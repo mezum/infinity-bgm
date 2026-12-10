@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-/// 可視化 ON のときの取り込み・描画の周期 (30 Hz)
+/// 可視化 ON のときの取り込み・描画の周期 (30 Hz。60 Hz 表示の 2 回に 1 回で間隔が揃う)
 const VIZ_PERIOD: Duration = Duration::from_millis(33);
 /// 可視化 OFF のときの取り込み周期 (4 Hz)。テキストは常にこの頻度
 const TEXT_PERIOD: Duration = Duration::from_millis(250);
@@ -34,7 +34,7 @@ const OVER_H: f64 = 14.0;
 /// 拡大波形の幅に入る実時間 (秒)。128 BPM で約 7.5 小節
 const WINDOW_SECS: f64 = 14.0;
 /// 拡大波形の 1 列の幅 (px)
-const COL: f64 = 2.0;
+const COL: f64 = 3.0;
 const METER_H: f32 = (2.0 * (WAVE_H + 4.0 + OVER_H) + 8.0) as f32;
 const SR: f64 = SAMPLE_RATE as f64;
 
@@ -193,14 +193,14 @@ fn deck_frame(d: &DeckView, x: f64) -> f64 {
 fn envelope(n: usize, col: f64, h: f64, amp: impl Fn(usize) -> f32) -> BezPath {
     let mut p = BezPath::new();
     let a: Vec<f64> = (0..n).map(|i| amp(i) as f64 * 0.92 * h / 2.0).collect();
+    let x = |i: usize| (i as f64 + 0.5) * col;
     p.move_to((0.0, h / 2.0));
     for (i, v) in a.iter().enumerate() {
-        p.line_to((i as f64 * col, h / 2.0 - v));
-        p.line_to(((i + 1) as f64 * col, h / 2.0 - v));
+        p.line_to((x(i), h / 2.0 - v));
     }
+    p.line_to((n as f64 * col, h / 2.0));
     for (i, v) in a.iter().enumerate().rev() {
-        p.line_to(((i + 1) as f64 * col, h / 2.0 + v));
-        p.line_to((i as f64 * col, h / 2.0 + v));
+        p.line_to((x(i), h / 2.0 + v));
     }
     p.close_path();
     p
@@ -216,16 +216,46 @@ fn deck_envelope(d: &DeckView, band: usize) -> BezPath {
     })
 }
 
-/// 拡大波形の可視範囲にある縦線 (拍・小節・セクション)
-fn deck_lines(d: &DeckView, frames: &[u64]) -> BezPath {
+/// 拡大波形の可視範囲にある位置 (曲のフレーム → 横位置)
+fn visible(d: &DeckView, frames: &[u64]) -> impl Iterator<Item = (u64, f64)> {
     let (a, b) = (deck_frame(d, 0.0), deck_frame(d, WAVE_W));
     let (lo, hi) = (a.min(b), a.max(b));
     let i0 = frames.partition_point(|&f| (f as f64) < lo);
+    frames[i0..]
+        .iter()
+        .take_while(move |&&f| f as f64 <= hi)
+        .map(|&f| (f, deck_x(d, f as f64).round()))
+}
+
+/// 縦線 (セクション)
+fn deck_lines(d: &DeckView, frames: &[u64]) -> BezPath {
     let mut p = BezPath::new();
-    for &f in frames[i0..].iter().take_while(|&&f| f as f64 <= hi) {
-        let x = deck_x(d, f as f64).round() + 0.5;
-        p.move_to((x, 0.0));
-        p.line_to((x, WAVE_H));
+    for (_, x) in visible(d, frames) {
+        p.move_to((x + 0.5, 0.0));
+        p.line_to((x + 0.5, WAVE_H));
+    }
+    p
+}
+
+/// ビートグリッド: 小節頭は全高の線、それ以外の拍は上下の短い目盛り。
+/// path の数が描画の固定費に効くので 1 本の塗りにまとめる
+fn deck_grid(d: &DeckView) -> BezPath {
+    const TICK: f64 = 7.0;
+    let mut p = BezPath::new();
+    let mut rect = |x: f64, y0: f64, y1: f64| {
+        p.move_to((x, y0));
+        p.line_to((x + 1.0, y0));
+        p.line_to((x + 1.0, y1));
+        p.line_to((x, y1));
+        p.close_path();
+    };
+    for (f, x) in visible(d, &d.wave.beats) {
+        if d.wave.bars.binary_search(&f).is_ok() {
+            rect(x, 0.0, WAVE_H);
+        } else {
+            rect(x, 0.0, TICK);
+            rect(x, WAVE_H - TICK, WAVE_H);
+        }
     }
     p
 }
@@ -537,11 +567,18 @@ fn deck_panel(s: Sigs, i: usize) -> Div {
                     .fill(WAVE_BG),
             )
     };
-    let cues: Vec<_> = if i == 0 {
+    let cue_marks: Vec<_> = if i == 0 {
         vec![cue(0, "OUT"), cue(1, "END")]
     } else {
         vec![cue(0, "IN")]
     };
+    // 全体波形の CUE 位置 (変わったときだけ描き直す)
+    let cues = memo(move || {
+        s.decks.with(|d| {
+            d[i].as_ref()
+                .map_or(vec![], |d| d.cues.iter().map(|c| c.0).collect::<Vec<f64>>())
+        })
+    });
     let zoom = svg()
         .w(WAVE_W as f32)
         .h(WAVE_H as f32)
@@ -549,22 +586,13 @@ fn deck_panel(s: Sigs, i: usize) -> Div {
         .bg(WAVE_BG)
         .child(deck_path(s, i, |d| deck_envelope(d, 0)).fill(rgb(0x2f81f7)))
         .child(deck_path(s, i, |d| deck_envelope(d, 1)).fill(rgb(0xf0883e)))
-        .child(
-            deck_path(s, i, |d| deck_lines(d, &d.wave.beats))
-                .stroke(rgba(0xffffff30))
-                .stroke_width(1.0),
-        )
-        .child(
-            deck_path(s, i, |d| deck_lines(d, &d.wave.bars))
-                .stroke(rgba(0xffffffa0))
-                .stroke_width(1.0),
-        )
+        .child(deck_path(s, i, deck_grid).fill(rgba(0xffffffa0)))
         .child(
             deck_path(s, i, |d| deck_lines(d, &d.wave.sections))
                 .stroke(rgb(0xd29922))
                 .stroke_width(2.0),
         )
-        .children(cues)
+        .children(cue_marks)
         .child(
             svg::line(WAVE_W / 2.0, 0.0, WAVE_W / 2.0, WAVE_H)
                 .stroke(rgb(0xffffff))
@@ -615,14 +643,31 @@ fn deck_panel(s: Sigs, i: usize) -> Div {
             .stroke_width(1.0),
         )
         .child(
-            deck_path(s, i, |d| over_lines(&d.wave, d.cues.iter().map(|c| c.0)))
-                .stroke(color)
-                .stroke_width(2.0),
+            svg::path(move || {
+                cues.with(|c| {
+                    s.waves.with_untracked(|w| {
+                        w[i].as_deref()
+                            .map_or_else(BezPath::new, |w| over_lines(w, c.iter().copied()))
+                    })
+                })
+            })
+            .stroke(color)
+            .stroke_width(2.0),
         )
         .child(
-            deck_path(s, i, |d| over_lines(&d.wave, [d.frame]))
-                .stroke(rgb(0xffffff))
-                .stroke_width(2.0),
+            // 現在位置 (transform だけで動かす)
+            svg::group()
+                .dyn_transform(move || {
+                    let x = s
+                        .decks
+                        .with(|d| d[i].as_ref().map_or(-10.0, |d| over_x(&d.wave, d.frame)));
+                    Transform::translation(x.round(), 0.0)
+                })
+                .child(
+                    svg::line(0.5, 0.0, 0.5, OVER_H)
+                        .stroke(rgb(0xffffff))
+                        .stroke_width(2.0),
+                ),
         );
     div().flex().flex_col().gap(4.0).child(zoom).child(over)
 }
@@ -651,7 +696,7 @@ fn viz_panel(s: Sigs) -> Div {
                 ),
         )
         .child(muted(
-            "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 線 細 = 拍 / 白 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド",
+            "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド",
         ))
 }
 
@@ -1286,20 +1331,21 @@ mod tests {
         assert!((deck_frame(&d, deck_x(&d, 123_456.0)) - 123_456.0).abs() < 1e-6);
         // 拍の線は可視範囲 (中央 ± 7 秒 = ±336000 フレーム) の分だけ
         let lines = |d: &DeckView| {
-            deck_lines(d, &d.wave.beats)
+            deck_grid(d)
                 .elements()
                 .iter()
                 .filter(|e| matches!(e, svg::kurbo::PathEl::MoveTo(_)))
                 .count()
         };
-        assert_eq!(lines(&d), 25); // 0〜576000 のうち 0〜24 拍目 (曲頭から)
+        // 小節頭は 1 つ、それ以外の拍は上下 2 つの矩形
+        assert_eq!(lines(&d), 2 * 25); // 0〜576000 のうち 0〜24 拍目 (曲頭から)
         d.speed = 0.5;
-        assert_eq!(lines(&d), 15); // 72000〜408000: 3〜17 拍目
-        // 塗りは 1 列 2 点 × 上下 + 始点
+        assert_eq!(lines(&d), 2 * 15); // 72000〜408000: 3〜17 拍目
+        // 塗りは列ごとに上下 1 点ずつ + 始点・折り返し点・閉じ
         let n = deck_envelope(&d, 0).elements().len();
-        assert_eq!(n, 1 + 4 * (WAVE_W / COL) as usize + 1);
+        assert_eq!(n, 2 * (WAVE_W / COL) as usize + 3);
         let w = over_envelope(&d.wave);
-        assert_eq!(w.elements().len(), 1 + 4 * WAVE_W as usize + 1);
+        assert_eq!(w.elements().len(), 2 * WAVE_W as usize + 3);
         assert_eq!(over_x(&d.wave, -10.0), 0.0);
     }
 
