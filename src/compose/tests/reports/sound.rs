@@ -685,6 +685,39 @@ fn euro_lead_report() {
     for r in rows {
         println!("{r}");
     }
+    // 描画負荷: 最初の厚いリードの曲で、lead トラックだけ (サイドチェインを外す) の描画時間 (5 回の最小値) を
+    // 従来の lead と比べ、曲全体 (2 回の最小値) に対する増分を見積もる (機械の負荷で bench の壁時計が揺れるため)
+    let best = |s: &Score, n: usize| {
+        (0..n)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                crate::render(s).unwrap();
+                t.elapsed().as_secs_f64()
+            })
+            .fold(f64::MAX, f64::min)
+    };
+    let s = songs
+        .iter()
+        .find(|s| preset_of(s, "lead").as_deref() == Some("EuroThickLead"))
+        .unwrap();
+    let lead_only = |s: &Score, inst: Option<&Track>| {
+        let mut x = s.clone();
+        x.tracks.retain(|t| t.name == "lead");
+        let t = &mut x.tracks[0];
+        if let Some(d) = inst {
+            (t.inst, t.volume, t.fx) = (d.inst.clone(), d.volume, d.fx.clone());
+        }
+        t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+        best(&x, 5)
+    };
+    let (new, old) = (lead_only(s, None), lead_only(s, Some(&donor)));
+    let full = best(s, 2);
+    println!(
+        "描画負荷 (seed {}): lead だけ 従来 {old:.2} 秒 → 厚い {new:.2} 秒 ({:.2} 倍)、曲全体 {full:.2} 秒 → 従来比 {:.3} 倍",
+        s.seed,
+        new / old,
+        full / (full - new + old)
+    );
 }
 
 /// 楽器系の音源の使い方: 25 曲 × ジャンルの使用数と、同じ役割の既存の音との音量差。
