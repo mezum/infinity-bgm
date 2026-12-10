@@ -26,6 +26,7 @@ pub(crate) static TECHNO: Style = Style {
         "..x-x-..x-..x...",
     ],
     tails: &["x--x--x---------", "x-.x-.x---------", "..x..x..x-------"],
+    ends: &[],
     notes: (3, 5),
     strong: &[0, 8],
     max_leap: 4,
