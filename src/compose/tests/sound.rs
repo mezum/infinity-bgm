@@ -551,6 +551,34 @@ fn trance_sound() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// EDM (big room) らしい音 (docs/sound_design.md「EDM」): キックは頭 200 Hz 以上から 120 ms で終点に落ち
+/// (曲の主音に合わせて ±6 半音。36〜65 Hz)、−20 dB まで 450 ms 以上の長いテール (主音に合わせた音程が聞こえる)。ドロップのリードは big room のリード
+/// (頭のピッチのダイブ) が 6 割以上、ブレイクの鍵盤はピアノが半分以上
+#[test]
+fn edm_sound() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..110).collect();
+    let mut bad = vec![];
+    let (mut big, mut piano) = (0, 0);
+    for &seed in &seeds {
+        let s = generate(Genre::Edm, seed, &Options::default());
+        big += (synth_name(&s, "lead").as_deref() == Some("BigroomLead")) as usize;
+        piano += (synth_name(&s, "keys").as_deref() == Some("GrandPiano")) as usize;
+        if seed != seeds[0] {
+            continue;
+        }
+        let k = hit_feats(&solo_pcm(&s, "kick", "x:1 | .:1", Follow::None, 0).unwrap());
+        println!("kick {k:?}");
+        if k.f0[0] < 200.0 || !(36.0..=65.0).contains(&k.f0[3]) || k.t20_ms < 450.0 {
+            bad.push(format!("キック {:?} / {} ms", k.f0, k.t20_ms));
+        }
+    }
+    println!("big room のリード {big} / {}、ピアノ {piano}", seeds.len());
+    if big * 10 < seeds.len() * 6 || piano * 2 < seeds.len() {
+        bad.push(format!("リード {big}、ピアノ {piano}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// テクノの形 (20 曲、docs/genres.md「テクノ」): 124〜132 BPM、短調系 (3 度が短い) が 8 割以上、転調しない、
 /// セットアップ 8 小節と 8 小節単位のセクション、ベース・スタブ・アルペジオはスケール内の音だけ、
 /// ランブルはヴァース・ビルド・ドロップだけ (前後の曲と重ねるセットアップ・イントロ・アウトロには無い)、

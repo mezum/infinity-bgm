@@ -931,6 +931,79 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 - **ドロップのライド (8 分の裏 / 4 分)**: 出典で確かめられず (推定)。パーカッションの候補に足すのは作曲側の変更
 - **リードの層 (+1 oct・ノイズ)**: 描画負荷が増える。今の TranceLead (−1 oct の saw) で厚みは足りている
 
+### EDM
+
+#### 現状 (分岐元 c375e44、25 曲)
+
+| トラック | 音源 (曲数 / 25) | 主なパラメータ | チェーン | 音量 |
+|---|---|---|---|---|
+| kick | kick / kit bigroom、曲の主音に tune (±6 半音) | 終点 50 Hz、掃引 ×6 を時定数 20 ms、減衰 0.24 秒、クリック 1.0、歪み 3.5 | eq | 0.5 |
+| clap / snare | kit bigroom | クラップ: バンドパス 900 Hz・尾 0.2 秒。スネアはビルドのロール | room | 0.32 / 0.26 |
+| hat / ohat | kit bigroom | ハイパス約 8.5 kHz | eq | 0.16 / 0.17 |
+| perc | 低いタム (トライバル) 17、リム 8 | `perc_tribal` | eq → notepan → delay | 0.16 |
+| bass | Growl (saw × 2 + sub、LP 450 Hz・8 分の LFO) 11、saw + drive 13、reese 1 (+ sub 40 %) | | drive → eq → comp (GR 12〜14 dB) | 0.19〜0.26 |
+| chords | BigroomPluck (saw × 5・env +4.5 oct) 18、Pluck 7 | ドロップの後半 (最後のドロップは頭から) | eq → comp (9 dB) → delay → width | 0.11 / 0.13 |
+| arp | Pluck (saw × 2) 25 | | | 0.12 |
+| lead | **BigroomLead 16** (saw × 9 ±0.28 + 1 oct 上の矩形波、頭のピッチのダイブ +4 半音 / 70 ms、A 3 ms・S 0.8)、**FM ブラス 9** (A 20 ms・明るさの山 40 ms・ビブラート) | | drive → presence → comp (5 dB) → delay → hall | 0.16 / 0.2 |
+| keys (ブレイクの主題) | FmBell 15、GrandPiano 10 (40 %) | | | 0.3 |
+| lead2 / vox / pad | パルス 30 % / GlassPad / DarkPad・GlassPad | | | |
+
+単体 (25 曲): キックは頭 303 Hz → 120 ms で 53 Hz、−20 dB まで 558 ms (長いテール)。big room のリードの重心 1.8 kHz、FM ブラスは
+立ち上がり 21 ms。曲全体 (5 曲) は RMS −16.1〜−14.8 dBFS、モノラル化の最悪 −1.45 dB (seed 20261210)。
+
+#### 調査 (出典)
+
+| 観点 | 内容 | 出典 |
+|---|---|---|
+| 形 | big room は 126〜132 BPM、長いビルドとミニマルなドロップ、大きいホール、supersaw | [Wikipedia: Big room house](https://en.wikipedia.org/wiki/Big_room_house) |
+| キック | 「big room のキックは音程の付いたベースを伴う」。12 半音ぶんのキックから曲のキーのものを選ぶ。60 Hz 以下の基音はベースの音として聞こえるので音程を合わせる。909 は歪みと相性が良い | [Splice: Spinnin' big room](https://splice.com/blog/spinnin-records-big-room-house/)、[Ableton: kick](https://www.ableton.com/en/blog/drop-it-kick-electronic-music/)、[Attack: big room](https://www.attackmagazine.com/technique/beat-dissected/big-room-house/) |
+| ドロップのリード | 抜ける単音のリード + デチューンした saw の重ね + 1 oct 上 + リバーブの層。頭のピッチエンベロープ (decay 約 80 ms) で粒を立てる | [Splice](https://splice.com/blog/spinnin-records-big-room-house/)、[Attack: festival leads (Drift)](https://www.attackmagazine.com/technique/synth-secrets/detuned-festival-leads-with-ableton-drift/) |
+| サイドチェイン | ポンピングは 4:1・速いアタック / リリース、次のキックの直前に戻す | [EDMProd: sidechain](https://www.edmprod.com/sidechain-compression/)、[EDMProd: progressive house](https://www.edmprod.com/how-to-make-progressive-house/) |
+| ブレイク | 明るいピアノ (一部の音を 1 oct 上げる、ハイパス・サイドチェイン・ディレイ・リバーブ)、プラックのコード | [EDMProd: progressive house](https://www.edmprod.com/how-to-make-progressive-house/) |
+| ベース | big room はドロップの低域をキックのテールが担い、ベースの処理はエレクトロハウスより少ない | [Splice](https://splice.com/blog/spinnin-records-big-room-house/)、[Wikipedia](https://en.wikipedia.org/wiki/Big_room_house) |
+
+リードのダイブの半音数・刻みの減衰の ms、グロウルの作りは一次資料が見つからず **推定**。
+
+#### 「らしくない」原因 (優先度順)
+
+1. **ドロップのリードの 36 % が FM ブラス**: 立ち上がり 20 ms・ビブラート付きのブラスで、ドロップの刻みが遅れてぼやける (big room のドロップは頭の立った短い粒)
+2. **big room のリードの持続が高い** (S 0.8): 頭のダイブの後もほぼ同じ大きさで伸び、粒が立たない
+3. **ブレイクの主題が 6 割の曲で FM ベル** (重心 5.1 kHz): EDM のブレイクの定番のピアノは 4 割
+4. キック (音程の付いた長いテール、歪み 3.5)・プラックのコード・深いサイドチェイン・トライバルのタム・スネアのビルドは定番の範囲で、変えない
+
+#### 直した内容 (`src/compose/sound.rs`)
+
+| 項目 | 変更 |
+|---|---|
+| リードの選択 | BigroomLead 3/4・FM ブラス 1/4 (従来 2/3・1/3) |
+| BigroomLead | A 3 → 2 ms・D 0.3 → 0.25・S 0.8 → 0.6・R 0.2 → 0.15、音量 0.16 → 0.18 (持続の低下を戻す)。プリセットは変えず作曲の上書きで |
+| FM ブラス | 立ち上がり 20 → 5 ms、明るさ (env2) の山 40 → 10 ms |
+| ブレイクの鍵盤 | ピアノへの差し替え 40 → 70 %、ピアノの音量 0.3 → 0.36 (ベルより K 特性で小さく、ヴァースで主役とパッドの差が縮んだため) |
+
+#### 前後
+
+| 指標 | 修正前 | 修正後 |
+|---|---|---|
+| リードの音源 (25 曲) | BigroomLead 16・FM ブラス 9 | 20・5 |
+| 鍵盤の音源 (25 曲) | FmBell 15・GrandPiano 10 | 9・16 |
+| big room のリードの立ち上がり / −20 dB (フレーズ) | 2.2 ms / 2071 ms | 1.2 ms / 2094 ms |
+| 主役 − 伴奏 (balance_report、10 曲) | ドロップ 8.5 (最小 4.7)・ヴァース 6.9 (1.8)・ブレイク 8.6 (4.7)・ビルド 6.3 | 8.2 (5.6)・6.5 (3.4)・9.1 (6.3)・6.3。ヴァースの 1k–5k −0.3 → −0.1 dB |
+| 曲全体の RMS (20 曲) | −16.4〜−14.5 (平均 −15.65) dBFS | −16.4〜−14.5 (平均 −15.67) |
+| peak (20 曲) | −1.3〜−1.0 dBFS | 全曲 −1.0 |
+| モノラル化の最悪 (5 曲) | −1.45 dB | −1.38 dB |
+| ジャンル間の共有 (timbre_report) | 0 | 0 (鍵盤の最小距離 0.78 EDM-ユーロビート) |
+| 描画 (`bench --priority normal --genre edm --songs 3`、交互に 2 回) | 22.8 / 22.8 秒 | 22.6 / 22.6 秒 |
+
+回帰テスト `edm_sound` (15 曲): キックは頭 200 Hz 以上・120 ms で 36〜65 Hz・−20 dB まで 450 ms 以上、big room のリードが 6 割以上、
+ブレイクのピアノが半分以上。
+
+#### 見送った提案
+
+- **ドロップのベースをキックのテールに任せる (big room の型)**: ベースのパターン・サブの有無は作曲側の構成の変更。今はキックの長いテールの上に
+  ベース (GR 12 dB 以上のサイドチェイン) が乗る。曲ごとに「ベース無しのドロップ」を選べるようにするのが次の候補
+- **クラップの重ね (2〜3 枚) とスネアの層**: トランスと同じ理由 (別トラックが要る)
+- **リードのダイブを深く (+12 半音など)**: 出典の値 (ピッチ 8 %・80 ms) が Drift の単位で、半音数に直せない。推定で変えるのは見送り
+
 ## 主役の聞き取りやすさ (2026-12)
 
 感想: 「各トラックの音量を調整して欲しい。メインとなる音が聞き取りやすくなる様に」と、「euro beat のリフや主旋律の音があまり

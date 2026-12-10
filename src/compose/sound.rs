@@ -277,7 +277,8 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         House => &[Lead::Epiano, Lead::Epiano, Lead::Organ, Lead::Bell][..],
         // ジャンル間で同じ音色を使い回さない (big room の矩形波重ねはユーロビートだけ、チップ風はチップチューンだけ)
         Trance => &[Lead::Supersaw, Lead::Supersaw, Lead::Trance],
-        Edm => &[Lead::Bigroom, Lead::Bigroom, Lead::FmBrass],
+        // EDM のドロップは big room のリードが主 (FM ブラスは時々)
+        Edm => &[Lead::Bigroom, Lead::Bigroom, Lead::Bigroom, Lead::FmBrass],
         // 既定は厚いリード (6/10)。従来のシンセリフ用の歪んだ supersaw・明るい saw リード・矩形波重ねは時々
         Eurobeat => &[
             Lead::Thick,
@@ -1606,10 +1607,11 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
             ],
         ),
         Lead::Bigroom => (
+            // 頭 (ピッチのダイブ) を立て、持続を下げてドロップの短い刻みの粒を出す (持続の低下は音量で戻す)
             synth(Some(Preset::BigroomLead), |s| {
-                adsr(s, 0.003, 0.3, 0.8, 0.2);
+                adsr(s, 0.002, 0.25, 0.6, 0.15);
             }),
-            0.16,
+            0.18,
             vec![
                 fx!(Drive {
                     amount: 2.0,
@@ -1731,9 +1733,10 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
             synth(None, |s| {
                 (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 1.0, 1.2);
                 (s.unison, s.detune, s.voices) = (3, 0.08, 4);
-                adsr(s, 0.02, 0.3, 0.75, 0.2);
+                // ドロップの刻みで遅れないよう立ち上がりを速く (20 → 5 ms、明るさの山 40 → 10 ms)
+                adsr(s, 0.005, 0.3, 0.75, 0.2);
                 s.env2 = EnvParams {
-                    attack: 0.04,
+                    attack: 0.01,
                     decay: 0.3,
                     sustain: 0.3,
                     release: 0.2,
@@ -2207,13 +2210,14 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
             }
         }
         Genre::Edm => {
-            // ブレイクの主題をピアノで (明るめ、減衰は短め)
-            if roll(0.4) {
+            // ブレイクの主題をピアノで (明るめ、減衰は短め。EDM のブレイクの定番なので 7 割)
+            if roll(0.7) {
                 let inst = synth(Some(Preset::GrandPiano), |s| {
                     adsr(s, 0.001, 3.0, 0.0, 0.45);
                     s.voices = 8;
                 });
-                swap_inst(b, "keys", inst, 0.3);
+                // ベルより K 特性で小さいので +1.6 dB (ヴァース・ブレイクで主役とパッドの差を保つ。balance_report)
+                swap_inst(b, "keys", inst, 0.36);
             }
             // ドロップのコードに歪んだパワーコード (ルート + 5 度 + オクターブ) のスタブを重ねる
             if roll(0.3) && b.clips.contains_key("pluck") {
