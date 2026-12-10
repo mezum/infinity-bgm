@@ -1461,27 +1461,15 @@ impl Dj {
             );
         let b_beats = b.beat_at_frame(b.meta.total_frames as f64);
         let skip = self.skip;
-        // roll のループ長 (小節): 重み付きで 1 / 2 / 4 の順に並べ、取れる最初のものを使う。
-        // スキップは「今すぐ」の体感を優先して短いループ (1 小節を多め、4 小節は使わない)
-        let mut loops = if skip {
-            vec![(1, 0.6), (2, 0.4)]
-        } else {
-            vec![(1, 0.3), (2, 0.35), (4, 0.35)]
-        };
-        if let Some(n) = self.loop_bars
-            && !loops.iter().any(|l| l.0 == n)
-        {
-            loops.push((n, 1.0));
+        // roll のループ長 (小節): 2 小節 (2 → 1 → 1/2 → … と詰める)。1 小節ループ (1 → 1/2 → …) は急に変わって聞こえるので、
+        // 2 小節が取れない位置 (スキップで奇数小節から・B のセットアップが短い) だけ。`--loop-bars` の固定は最優先
+        let loops: Vec<usize> = self.loop_bars.into_iter().chain([2, 1]).collect();
+        // 以前はループ長 (1 / 2 / 4、スキップは 1 / 2) を乱数で選んでいた。種類の自動選択の並びを変えないよう、乱数は同じ回数だけ進める
+        for &n in if skip { &[1, 2][..] } else { &[1, 2, 4] } {
+            if Some(n) != self.loop_bars {
+                self.rand();
+            }
         }
-        for l in &mut loops {
-            l.1 = if Some(l.0) == self.loop_bars {
-                -1.0
-            } else {
-                -self.rand().ln() / l.1 // 指数分布の到着時刻が小さい順 = 重み付きの非復元抽出
-            };
-        }
-        loops.sort_by(|x, y| x.1.total_cmp(&y.1));
-        let loops: Vec<usize> = loops.iter().map(|l| l.0).collect();
         let ahead = |bar: usize| a.meta.bars[bar] as f64 >= self.pos;
         // スキップで重ねる長さ: 指定なら 8 小節 (取れなければ 4)、自動なら 4 小節
         let skip_lens: &[usize] = if self.forced.is_some() { &[8, 4] } else { &[4] };
@@ -2146,6 +2134,19 @@ mod tests {
         assert_eq!(enter, bl);
     }
 
+    /// ロールは 2 小節のループから (2 → 1 → 1/2 → 1/4 → … 小節)。2 小節が取れない位置だけ 1 小節
+    #[test]
+    fn roll_starts_from_two_bars() {
+        use TransitionKind as K;
+        for seed in 0..20 {
+            assert_eq!(planned(128.0, 132.0, Some(K::Roll), seed).len, 2);
+        }
+        let lens: Vec<f64> = roll_phases(2, false).iter().map(|p| p.0).collect();
+        assert_eq!(lens, [2.0, 1.0, 0.5, 0.25, 0.125, 0.0625]);
+        let (_, rec) = mix(K::Roll, None);
+        assert_eq!(rec.loop_bars, 2);
+    }
+
     #[test]
     fn beats_line_up() {
         let (a, b) = (
@@ -2480,7 +2481,7 @@ mod tests {
     }
 
     /// 前の曲に合わせて作曲した曲 (5 ジャンル) を 500 回繋ぐ: 重なる種類が 4〜5 割、どの種類も 27% 以下、
-    /// cut / roll は少なめ、同じ種類は続かない、roll のループ長は 1 / 2 / 4 小節が全部出る
+    /// cut / roll は少なめ、同じ種類は続かない、roll のループ長は 2 小節
     #[test]
     fn auto_choice_is_balanced() {
         use TransitionKind as K;
@@ -2502,7 +2503,7 @@ mod tests {
                 dj.choose(&songs[i % 50], &songs[(i + 1) % 50]).len
             })
             .collect();
-        assert_eq!(lens.into_iter().collect::<Vec<_>>(), [1, 2, 4]);
+        assert_eq!(lens.into_iter().collect::<Vec<_>>(), [2]);
     }
 
     /// `cargo test --release -- --ignored --nocapture kind_distribution` で分布の表を出す
