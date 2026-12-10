@@ -8,10 +8,14 @@
 # - 17〜24 小節: チップチューンの PWM (chip_pwm_lead の LFO の PWM と、その揺れの深さ (mods.0.depth) を
 #   21 小節目で深くするオートメーション、chip_pwm_sweep の発音ごとの 50% → 12.5% の段階的な掃引、
 #   chip_duty_cycle のノートごとのデューティ切り替え)
+# - 25〜32 小節: 楽器系の音源 (25〜28: grand_piano のピアノハウスのスタブ・rhodes のコード (トレモロ)・
+#   string_legato のディレイビブラート・string_pizz のアルペジオ、29〜32: gtr_mute の刻み → gtr_power の
+#   パワーコード (ルート + 5 度 + オクターブを歪ませる)・gtr_lead のリード (タイでスライド)・string_stac・string_trem)。
+#   ウインドチャイム: 25 小節目の頭から 2 小節かけて下降、29 小節目の頭に向けて上昇 (pickup)、32 小節目の頭で切れる逆再生
 title: Genre Sounds
 genre: edm
 seed: 3
-bars: 24
+bars: 32
 
 tempo:
   - { at: 1, bpm: 145 }
@@ -20,12 +24,13 @@ key:
   - { at: 1, root: A3, scale: minor }
 
 chords:
-  - { at: 1, prog: "1 | 6 | 3 | 7 | 6 | 7 | 1 | 1 | 1 | 6 | 3 | 7 | 1 | 6 | 4 | 5 | 1 | 6 | 7 | 1 | 1 | 6 | 7 | 1" }
+  - { at: 1, prog: "1 | 6 | 3 | 7 | 6 | 7 | 1 | 1 | 1 | 6 | 3 | 7 | 1 | 6 | 4 | 5 | 1 | 6 | 7 | 1 | 1 | 6 | 7 | 1 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5" }
 
 sections:
   - { kind: verse, at: 1, bars: 8 }
   - { kind: drop, at: 9, bars: 8 }
   - { kind: drop, name: chip pwm, at: 17, bars: 8 }
+  - { kind: break, name: instruments, at: 25, bars: 8 }
 
 clips:
   four:
@@ -79,6 +84,27 @@ clips:
     notes: 3:8 5 3 5 6:4 5:4
   depth_up:
     env: "0=0.18 1=0.18"
+  # --- 楽器系 (25〜32 小節) ---
+  piano_stab:
+    notes: "[1 3 5 7]:8 .:16 [1 3 5 7]:8 .:16 [1 3 5 7]:8. .:16 [1 3 5 7]:8 .:16 [1 3 5 7]:8 .:16"
+  whole:
+    notes: "[1 3 5]:1"
+  pizz_arp:
+    notes: 1:8 5 8 10 8 5 3 5
+  chug:
+    notes: "[1 5]:8 [1 5]@80 [1 5] [1 5]@80 [1 5] [1 5]@80 [1 5] [1 5]@80"
+  power:
+    notes: "[1 5 8]:4. [1 5 8]:8 .:8 [1 5 8]:4."
+  gtr_line:
+    notes: |
+      5:4. 6:8~ 7:4 8:4 | 8:2~ 7:8 6 5:4
+  stac:
+    notes: "[3 5 8]:8 [3 5 8]@75 [3 5 8]@90 [3 5 8]@75 [3 5 8] [3 5 8]@75 [3 5 8]@90 [3 5 8]@75"
+  chime_in:
+    pickup: 4
+    notes: x:4b
+  chime_bar2:
+    notes: x:8b
 
 tracks:
   # --- ドラム: 同じ kind でもキットで音が変わる ---
@@ -266,6 +292,115 @@ tracks:
     pan: 0.3
     clips:
       - { clip: chip_harm, at: 17, loop: 8 }
+
+  # --- 楽器系の音源 (25〜32 小節) ---
+  - name: piano
+    inst: { type: synth, preset: grand_piano, attack: 0.001, decay: 2.5, sustain: 0, release: 0.18 }
+    volume: 0.15
+    pan: -0.2
+    fx:
+      - { type: eq, hp: 180, mid2: 2, mid2_freq: 2500 }
+      - { type: delay, time: 0.75, feedback: 0.3, mix: 0.15, lowcut: 400 }
+    clips:
+      - { clip: piano_stab, at: 25, loop: 4, follow: chord }
+  - name: rhodes
+    inst: { type: synth, preset: rhodes }
+    volume: 0.14
+    pan: 0.2
+    fx:
+      - { type: eq, hp: 150, mid2: -2, mid2_freq: 500 }
+      - { type: tremolo, depth: 0.35, sync: 1, phase: 0.5 }
+      - { type: phaser, sync: 8, mix: 0.25 }
+    clips:
+      - { clip: whole, at: 25, loop: 4, follow: chord, octave: -1 }
+  - name: strings
+    inst: { type: synth, preset: string_legato }
+    volume: 0.1
+    fx:
+      - { type: eq, hp: 250 }
+      - { type: chorus, sync: 4, mix: 0.3, phase: 0.5 }
+      - { type: reverb, size: 0.85, mix: 0.25, predelay: 25, lowcut: 250 }
+    clips:
+      - { clip: whole, at: 25, loop: 4, follow: chord, octave: 1 }
+  - name: pizz
+    inst: { type: synth, preset: string_pizz }
+    volume: 0.3
+    fx:
+      - { type: eq, hp: 200 }
+      - { type: notepan, mode: alternate, depth: 0.4 }
+    clips:
+      - { clip: pizz_arp, at: 25, loop: 4, follow: chord }
+  - name: gtr_mute
+    inst: { type: synth, preset: gtr_mute }
+    volume: 0.09
+    pan: -0.4
+    fx:
+      - { type: eq, hp: 90 }
+      - { type: drive, amount: 5 }
+      - { type: eq, hp: 110, lp: 4500, mid: 4, mid_freq: 1600, mid_q: 0.9, mid2: -3, mid2_freq: 400 }
+    clips:
+      - { clip: chug, at: 29, loop: 2, follow: chord, octave: -1 }
+  - name: gtr_power
+    inst: { type: synth, preset: gtr_power }
+    volume: 0.05
+    pan: 0.4
+    fx:
+      - { type: eq, hp: 90 }
+      - { type: drive, amount: 6 }
+      - { type: eq, hp: 110, lp: 5000, mid: 4, mid_freq: 1600, mid_q: 0.9, mid2: -3, mid2_freq: 400 }
+    clips:
+      - { clip: power, at: 31, loop: 2, follow: chord, octave: -1 }
+  - name: gtr_lead
+    inst: { type: synth, preset: gtr_lead }
+    volume: 0.05
+    fx:
+      - { type: eq, hp: 90 }
+      - { type: drive, amount: 8 }
+      - { type: eq, hp: 110, lp: 5500, mid: 4, mid_freq: 1600, mid_q: 0.9, mid2: -3, mid2_freq: 400 }
+      - { type: delay, time: 0.75, feedback: 0.3, mix: 0.2, lowcut: 400 }
+    clips:
+      - { clip: gtr_line, at: 29, loop: 2 }
+  - name: stac
+    inst: { type: synth, preset: string_stac }
+    volume: 0.2
+    pan: 0.25
+    fx:
+      - { type: eq, hp: 300 }
+      - { type: chorus, sync: 4, mix: 0.25, phase: 0.5 }
+    clips:
+      - { clip: stac, at: 29, loop: 4, follow: chord, octave: 1 }
+  - name: trem
+    inst: { type: synth, preset: string_trem }
+    volume: 0.1
+    fx:
+      - { type: eq, hp: 350 }
+      - { type: width, amount: 1.5 }
+    clips:
+      - { clip: whole, at: 31, loop: 2, follow: chord, octave: 1 }
+  - name: chime_up
+    inst: { type: drum, kind: wind_chime, grains: 14, range: 24, dir: up }
+    volume: 0.22
+    fx:
+      - { type: eq, hp: 1200 }
+      - { type: delay, time: 0.5, feedback: 0.3, mix: 0.2, lowcut: 1500 }
+      - { type: width, amount: 1.5 }
+    clips:
+      - { clip: chime_in, at: 29 }
+  - name: chime_down
+    inst: { type: drum, kind: wind_chime, grains: 16, range: 22, dir: down, jitter: 0.5, tune: 2 }
+    volume: 0.22
+    fx:
+      - { type: eq, hp: 1200 }
+      - { type: width, amount: 1.5 }
+    clips:
+      - { clip: chime_bar2, at: 25 }
+  - name: chime_rev
+    inst: { type: drum, kind: wind_chime, grains: 12, dir: random, reverse: true }
+    volume: 0.2
+    fx:
+      - { type: eq, hp: 1200 }
+    clips:
+      - { clip: chime_in, at: 32 }
 
 master:
   volume: 1.0

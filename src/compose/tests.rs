@@ -4267,3 +4267,83 @@ fn instrument_usage_and_levels() {
     );
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 楽器系のプリセットの特徴量 (同じフレーズを単体で描画): RMS・帯域・スペクトル重心の近似 (Hz)・最初の音が -20 dB に
+/// 落ちるまでの時間・描画時間 (比べる既存の音との比)。`cargo test --release -- --ignored instrument_report --nocapture`
+#[test]
+#[ignore]
+fn instrument_report() {
+    let feats = |pcm: &[f32]| {
+        let m = measure(pcm);
+        let centers = [60.0f64, 250.0, 1000.0, 4000.0, 12000.0];
+        let w: Vec<f64> = m.bands.iter().map(|d| 10f64.powf(d / 10.0)).collect();
+        let c = w
+            .iter()
+            .zip(centers)
+            .map(|(w, c)| w * c.log2())
+            .sum::<f64>()
+            / w.iter().sum::<f64>().max(1e-12);
+        let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+        let fr: Vec<f64> = mono
+            .chunks(480)
+            .map(|c| c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / c.len() as f64)
+            .collect();
+        let (pi, pk) = fr[..40]
+            .iter()
+            .enumerate()
+            .fold((0, 0.0), |a, (i, v)| if *v > a.1 { (i, *v) } else { a });
+        let t20 = fr[pi..]
+            .iter()
+            .position(|v| *v < pk * 0.01)
+            .unwrap_or(fr.len() - pi);
+        (m, 2f64.powf(c), t20 as f64 * 0.01)
+    };
+    let time = |s: &Score| {
+        let t = std::time::Instant::now();
+        for _ in 0..5 {
+            crate::render(s).unwrap();
+        }
+        t.elapsed().as_secs_f64()
+    };
+    println!(
+        "| preset | RMS | 帯域 <120/500/2k/8k/> (dB) | 重心 Hz | -20 dB (秒) | 描画 (比べる音との比) |"
+    );
+    println!("|---|---|---|---|---|---|");
+    // 1 音 (C4 の 4 分) の減衰と、フレーズの重心
+    for (p, base) in INSTRUMENT_PRESETS {
+        let inst = format!("{{type: synth, preset: {p}}}");
+        let s = one_score(&inst, INST_PHRASE, 3);
+        let x = crate::render(&s).unwrap().pcm;
+        let (m, c, _) = feats(&x);
+        let one = crate::render(&one_score(&inst, "1:1 | .:1", 3))
+            .unwrap()
+            .pcm;
+        let (_, _, t20) = feats(&one);
+        let sb = one_score(&format!("{{type: synth, preset: {base}}}"), INST_PHRASE, 3);
+        let ratio = time(&s) / time(&sb);
+        println!(
+            "| {p} | {:.1} | {:.0} / {:.0} / {:.0} / {:.0} / {:.0} | {c:.0} | {t20:.2} | {ratio:.2} ({base}) |",
+            m.rms_db, m.bands[0], m.bands[1], m.bands[2], m.bands[3], m.bands[4]
+        );
+    }
+    // 音域で変わる減衰 (keytrack → decay): グランドピアノの C2 / C4 / C6
+    for p in ["grand_piano", "rhodes", "gtr_power"] {
+        let v: Vec<String> = ["1,,", "1", "1''"]
+            .iter()
+            .map(|n| {
+                let x = crate::render(&one_score(
+                    &format!("{{type: synth, preset: {p}}}"),
+                    &format!("{n}:1~ {n}:1~ {n}:1~ {n}:1"),
+                    5,
+                ))
+                .unwrap()
+                .pcm;
+                format!("{:.2}", feats(&x).2)
+            })
+            .collect();
+        println!(
+            "{p}: 押さえたままで -20 dB まで (A1 / A3 / A5) {}",
+            v.join(" / ")
+        );
+    }
+}
