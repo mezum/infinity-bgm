@@ -29,7 +29,7 @@ pub const NULL_DEVICE: &str = "null";
 const RENDER_DUTY: f64 = 0.15;
 /// 次の曲は「必要になる時刻 − READY_MARGIN 秒」までの残り時間を READY_SAFETY で割った時間で作り終える
 /// ペースにする (ここまでの実測の速さから毎ブロック計算し直す。遅いコアに回されても追従する)
-const READY_MARGIN: f64 = 8.0;
+const READY_MARGIN: f64 = 15.0;
 const READY_SAFETY: f64 = 1.5;
 /// リングバッファの長さ (秒)
 const RING_SECS: f64 = 0.3;
@@ -1046,7 +1046,7 @@ mod tests {
     fn render_duty_meets_deadline() {
         // 余裕があれば下限、足りなければ必要な分だけ上げ、間に合わなければ全速
         assert_eq!(render_duty(5.0, 120.0), RENDER_DUTY);
-        let d = render_duty(30.0, 98.0);
+        let d = render_duty(30.0, 105.0);
         assert!((d - 0.5).abs() < 1e-9, "{d}");
         assert_eq!(render_duty(30.0, 20.0), 1.0);
         assert_eq!(render_duty(1.0, 0.0), 1.0);
