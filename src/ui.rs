@@ -134,10 +134,16 @@ fn transition_text(t: Option<&TransitionInfo>, done: u64) -> (String, f32) {
     let Some(t) = t else {
         return (format!("予定なし (完了 {done} 回)"), 0.0);
     };
-    let name = kind_label(t.kind);
+    let name = match t.loop_bars {
+        n if n > 0 && !t.waiting => format!("{} {n} 小節", kind_label(t.kind)),
+        _ => kind_label(t.kind).to_string(),
+    };
     let p = quant(t.progress as f64, 100.0);
     match (t.active, t.waiting) {
-        (true, true) => (format!("{name}: 次の曲待ち (ループで延長中)"), p),
+        (true, true) => (
+            format!("次の曲待ち ({} 小節ループで延長中)", t.loop_bars),
+            p,
+        ),
         (true, false) => (format!("{name} 進行中 {:.0}%", p * 100.0), p),
         _ => (
             format!("次は {name} · 開始まで {:.0} 秒", t.starts_in.max(0.0)),
@@ -1355,6 +1361,7 @@ mod tests {
             kind: TransitionKind::EchoOut,
             active: false,
             waiting: false,
+            loop_bars: 0,
             progress: 0.0,
             starts_in: 12.4,
         };
@@ -1372,6 +1379,17 @@ mod tests {
             ("エコーアウト 進行中 43%".into(), 0.43)
         );
         assert_eq!(transition_text(None, 3).0, "予定なし (完了 3 回)");
+        let r = TransitionInfo {
+            kind: TransitionKind::Roll,
+            loop_bars: 4,
+            ..a
+        };
+        assert_eq!(transition_text(Some(&r), 0).0, "ロール 4 小節 進行中 43%");
+        let w = TransitionInfo { waiting: true, ..r };
+        assert_eq!(
+            transition_text(Some(&w), 0).0,
+            "次の曲待ち (4 小節ループで延長中)"
+        );
         assert_eq!(mmss(125.9), "2:05");
         assert_eq!(meter_unit(1.0), 1.0);
         assert_eq!(meter_unit(0.0), 0.0);

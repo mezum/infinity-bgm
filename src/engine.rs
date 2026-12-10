@@ -2,7 +2,8 @@
 //!
 //! スレッド構成:
 //! - **ワーカー**: 供給関数 (作曲) から次の曲の譜面を受け取って保存し、スロットリングしながら
-//!   レンダリングする。残りを平常速度で作ると間に合わないときだけ全速。macOS では QoS を utility に下げる
+//!   レンダリングする。次の曲が必要になる時刻 (最も早いトランジションの開始) に余裕を持って間に合う
+//!   ペースに CPU 割合を調整する (下限 15%)。macOS では QoS を utility に下げる
 //! - **エンジン (ミキサー)**: コマンド処理、[`Dj`] で最終 PCM を作ってリングバッファへ先行書き込み、
 //!   メーター・可視化・状態スナップショットの更新、ストリームの (再) オープン
 //! - **cpal のコールバック**: リングバッファから読んで音量を掛けるだけ (確保・ロック・I/O なし)
@@ -10,7 +11,7 @@
 //!
 //! 保持する PCM は「再生中の曲 + 次の曲」の 2 曲分と、トランジション後に作り始める 3 曲目だけ。
 
-use crate::dj::{DeckView, Dj, Song, TransitionInfo, TransitionKind};
+use crate::dj::{DeckView, Dj, Song, TransitionInfo, TransitionKind, TransitionRecord};
 use crate::render::{Renderer, SAMPLE_RATE};
 use crate::score::{Genre, Score};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -24,11 +25,12 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// 音を出さずに実時間より速く回す出力 (長時間の安定性確認用)
 pub const NULL_DEVICE: &str = "null";
-/// ワーカーが平常時に使う CPU の割合 (1 コアに対して)
+/// ワーカーが使う CPU の割合 (1 コアに対して) の下限。間に合うならこの速さで作る
 const RENDER_DUTY: f64 = 0.15;
-/// 平常速度で作り終える見込みにこの倍率 + 余裕秒を掛けても間に合わないなら全速にする
-const URGENT_FACTOR: f64 = 1.5;
-const URGENT_MARGIN: f64 = 3.0;
+/// 次の曲は「必要になる時刻 − READY_MARGIN 秒」までの残り時間を READY_SAFETY で割った時間で作り終える
+/// ペースにする (ここまでの実測の速さから毎ブロック計算し直す。遅いコアに回されても追従する)
+const READY_MARGIN: f64 = 8.0;
+const READY_SAFETY: f64 = 1.5;
 /// リングバッファの長さ (秒)
 const RING_SECS: f64 = 0.3;
 /// ミキサーが 1 回に作るフレーム数 (48 kHz)
@@ -111,8 +113,13 @@ pub struct Status {
     pub transition: Option<TransitionInfo>,
     /// 外から指定している種類 (None = 自動)
     pub forced_transition: Option<TransitionKind>,
-    /// 完了したトランジションの数
+    /// 完了したトランジションの数と、最後のトランジション
     pub transitions: u64,
+    pub last_transition: Option<TransitionRecord>,
+    /// 最後に届いた曲: 作曲開始から届くまでの秒数と、届いた時点で次の曲が必要になるまでの残り秒数
+    /// (0 = 間に合わずループで待っていた)
+    pub render_secs: f64,
+    pub render_lead: f64,
     /// 出力レベル (L, R。リニア。直近 50 ms)
     pub peak: [f32; 2],
     pub rms: [f32; 2],
@@ -364,11 +371,10 @@ impl Worker {
             self.sh.render_ns.fetch_add(busy.as_nanos() as u64, Relaxed);
             let p = r.progress() as f64;
             self.sh.render_progress.store((p as f32).to_bits(), Relaxed);
-            // ここまでの速さから、残りを平常速度 (RENDER_DUTY) で作る時間を見積もる
-            let rest = busy_total.as_secs_f64() / p * (1.0 - p) / RENDER_DUTY;
             let need_in = f64::from_bits(self.sh.need_in.load(Relaxed));
-            if need_in > rest * URGENT_FACTOR + URGENT_MARGIN {
-                std::thread::sleep(busy.mul_f64(1.0 / RENDER_DUTY - 1.0));
+            let duty = render_duty(busy_total.as_secs_f64() / p * (1.0 - p), need_in);
+            if duty < 1.0 {
+                std::thread::sleep(busy.mul_f64(1.0 / duty - 1.0));
             }
         }
         Ok(Some(Song::new(
@@ -402,6 +408,17 @@ impl Worker {
         ));
         std::fs::write(&path, score.to_yaml()?).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(path)
+    }
+}
+
+/// レンダリングの CPU 割合: 残りの計算時間 `rest` 秒 (全速で) を、次の曲が必要になるまでの `need_in` 秒から
+/// 余裕を引いた時間で作り終えられる割合。下限 [`RENDER_DUTY`]、余裕が無ければ全速 (1.0)
+fn render_duty(rest: f64, need_in: f64) -> f64 {
+    let avail = (need_in - READY_MARGIN) / READY_SAFETY;
+    if avail <= 0.0 {
+        1.0
+    } else {
+        (rest / avail).clamp(RENDER_DUTY, 1.0)
     }
 }
 
@@ -759,6 +776,7 @@ fn run(
     let (mut render_cpu, mut mixer_cpu) = (0f32, 0f32);
     let mut retry_at: Option<Instant> = None;
     let mut st = Status::default();
+    let mut render_t0 = Instant::now();
 
     loop {
         // コマンド
@@ -795,6 +813,8 @@ fn run(
                 FromWorker::Started(t) => st.rendering = Some((t, 0.0)),
                 FromWorker::Saved(p) => st.saved = Some(p),
                 FromWorker::Done(song) => {
+                    st.render_secs = render_t0.elapsed().as_secs_f64();
+                    st.render_lead = dj.secs_until_needed();
                     dj.push(song);
                     requested = false;
                     st.rendering = None;
@@ -804,6 +824,7 @@ fn run(
         }
         if dj.needs_next() && !requested {
             requested = job_tx.send(()).is_ok();
+            render_t0 = Instant::now();
         }
         let null = out.as_ref().is_some_and(|o| o.stream.is_none());
         let need_in = if null { 0.0 } else { dj.secs_until_needed() };
@@ -920,6 +941,7 @@ fn run(
             st.transition = dj.transition_info();
             st.forced_transition = dj.forced_transition();
             st.transitions = dj.completed();
+            st.last_transition = dj.last_transition();
             st.peak = peak;
             st.rms = rms;
             st.viz = if viz_on {
@@ -1018,6 +1040,17 @@ mod tests {
         assert_eq!(v[1].as_ref().unwrap().frame, 5.0);
         assert_eq!(h.len(), 2);
         assert!(heard(&mut h, 10.0).is_none());
+    }
+
+    #[test]
+    fn render_duty_meets_deadline() {
+        // 余裕があれば下限、足りなければ必要な分だけ上げ、間に合わなければ全速
+        assert_eq!(render_duty(5.0, 120.0), RENDER_DUTY);
+        let d = render_duty(30.0, 98.0);
+        assert!((d - 0.5).abs() < 1e-9, "{d}");
+        assert_eq!(render_duty(30.0, 20.0), 1.0);
+        assert_eq!(render_duty(1.0, 0.0), 1.0);
+        assert_eq!(render_duty(1.0, f64::INFINITY), RENDER_DUTY);
     }
 
     #[test]
