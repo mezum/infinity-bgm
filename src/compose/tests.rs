@@ -826,3 +826,99 @@ tracks:
     }
     assert!(bad.is_empty(), "{bad:?}");
 }
+
+/// 転調の手法・借用和音の種類がシードとジャンルで複数出て、その箇所で各パートの音がコードとぶつからない
+/// (同時に鳴る持続音どうしの半音の衝突の割合。彩りの小節が全体より極端に多くない)
+#[test]
+fn harmony_variety_and_clashes() {
+    use std::collections::BTreeMap;
+    let mut methods: BTreeMap<u8, BTreeSet<&str>> = BTreeMap::new();
+    let mut colors: BTreeMap<u8, BTreeMap<&str, usize>> = BTreeMap::new();
+    let mut bad = vec![];
+    let mut total = Clashes::default();
+    for g in GENRES {
+        for seed in SEEDS.iter().copied().chain(100..130) {
+            let p = plan_for(g, seed, &Options::default());
+            if let Some(m) = p.mod_method {
+                methods.entry(g as u8).or_default().insert(m.label());
+            }
+            for c in &p.colors {
+                *colors.entry(g as u8).or_default().entry(c).or_default() += 1;
+            }
+            if !SEEDS.contains(&seed) && seed >= 110 {
+                continue; // 衝突の計測は 15 シードまで (時間短縮)
+            }
+            let s = generate(g, seed, &Options::default());
+            let c = clashes(&s);
+            for (a, b) in [
+                (&mut total.steps, c.steps),
+                (&mut total.clashes, c.clashes),
+                (&mut total.colored_steps, c.colored_steps),
+                (&mut total.colored_clashes, c.colored_clashes),
+            ] {
+                *a += b;
+            }
+            if c.rate() > 0.12 || (c.colored_steps >= 64 && c.colored_rate() > 0.15) {
+                bad.push(format!(
+                    "{g:?} {seed}: 衝突 {:.3} (彩りの小節 {:.3}, {} 16 分)",
+                    c.rate(),
+                    c.colored_rate(),
+                    c.colored_steps
+                ));
+            }
+        }
+    }
+    println!(
+        "衝突: 全体 {:.3} / 彩りの小節 {:.3}",
+        total.rate(),
+        total.colored_rate()
+    );
+    for (g, m) in &methods {
+        println!("転調 {g}: {m:?}");
+    }
+    for (g, c) in &colors {
+        println!("彩り {g}: {c:?}");
+    }
+    let all_methods: BTreeSet<&str> = methods.values().flatten().copied().collect();
+    assert!(all_methods.len() >= 5, "{all_methods:?}");
+    for g in [Genre::Eurobeat, Genre::Chiptune] {
+        assert!(methods[&(g as u8)].len() >= 2, "{g:?}");
+    }
+    for g in GENRES {
+        assert!(
+            colors[&(g as u8)].len() >= 3,
+            "{g:?}: {:?}",
+            colors[&(g as u8)]
+        );
+    }
+    let kinds: BTreeSet<&str> = colors.values().flat_map(|c| c.keys().copied()).collect();
+    assert!(kinds.len() >= harmony::COLORS.len() - 1, "{kinds:?}");
+    assert!(total.rate() < 0.03 && total.colored_rate() < total.rate() * 2.0 + 0.02);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 衝突の箇所を表示する (`CLASH_DEBUG=1 CLASH=chiptune,103 cargo test --release -- --ignored clash_debug --nocapture`)
+#[test]
+#[ignore]
+fn clash_debug() {
+    let v = std::env::var("CLASH").unwrap_or("chiptune,103".into());
+    let (g, seed) = v.split_once(',').unwrap();
+    let s = generate(
+        g.parse().unwrap(),
+        seed.parse().unwrap(),
+        &Options::default(),
+    );
+    println!("{:?}", clashes(&s));
+    println!(
+        "{}",
+        s.to_yaml()
+            .unwrap()
+            .lines()
+            .take_while(|l| !l.starts_with("clips"))
+            .collect::<Vec<_>>()
+            .join(
+                "
+"
+            )
+    );
+}

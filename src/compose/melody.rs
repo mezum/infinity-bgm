@@ -1250,10 +1250,37 @@ fn set_cadence(st: &Style, h: &Harm, v: &mut [Note], cad: &[i32]) {
 
 /// フレーズ全体の仕上げ: 最高音の位置、跳躍後の反行、同音連打の上限
 fn polish(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32, len: i32) {
+    soften(h, line);
     recover_leaps(st, h, line);
     break_scales(h, line);
     place_climax(rng, st, h, line, at, len);
     limit_runs(st, h, line);
+}
+
+/// 4 分音符以上の長さの非和声音がコードトーンと半音でぶつかるなら、近くのコードトーンへ動かす
+/// (伴奏が持続音を鳴らすので、短 2 度・長 7 度で濁り続ける)。倚音とアウフタクトは意図した非和声音なので除く
+fn soften(h: &Harm, line: &mut [Note]) {
+    for i in 0..line.len() {
+        let n = line[i];
+        if n.len < 4
+            || matches!(n.role, Role::Appoggiatura | Role::Pickup)
+            || h.is_ct(n.start, n.step)
+            || !h.rubs(n.start, n.step)
+        {
+            continue;
+        }
+        let toward = line.get(i + 1).map_or(0, |x| (x.step - n.step).signum());
+        let cand = [toward, -toward, 1, -1, 2, -2]
+            .into_iter()
+            .filter(|&d| d != 0)
+            .map(|d| n.step + d)
+            .find(|&c| h.is_ct(n.start, c));
+        if let Some(c) = cand {
+            line[i].step = c;
+            line[i].acc = h.alt(n.start, c);
+            line[i].role = Role::Chord;
+        }
+    }
 }
 
 /// 最高音をフレーズ内の st.climax の範囲に 1 回だけ置く
@@ -1550,14 +1577,14 @@ fn add_pickup(st: &Style, h: &Harm, line: &mut Vec<Note>, head: i32, plan: &Pick
     // 強拍 (1・3 拍目) に来る音はそのコードのコードトーンへ寄せる
     for k in 0..n {
         let t = times[k];
-        if t.rem_euclid(8) == 0 && !h.is_ct(t, steps[k]) {
-            if let Some(c) = [-1, 1, -2, 2]
+        if t.rem_euclid(8) == 0
+            && !h.is_ct(t, steps[k])
+            && let Some(c) = [-1, 1, -2, 2]
                 .iter()
                 .map(|d| steps[k] + d)
                 .find(|&c| h.is_ct(t, c))
-            {
-                steps[k] = c;
-            }
+        {
+            steps[k] = c;
         }
     }
     // 音域とフレーズの最高音を越えない (越えるなら下から順次に切り替える)
@@ -1669,6 +1696,7 @@ pub(crate) fn vary_tail(
         .collect();
     let prev = v.last().map(|n| n.step);
     v.extend(tail_change(rng, st, h, &base, cut, prev, Some(cad)));
+    soften(h, &mut v);
     recover_leaps(st, h, &mut v);
     break_scales(h, &mut v);
     place_climax(rng, st, h, &mut v, to, len);
@@ -1679,6 +1707,7 @@ pub(crate) fn vary_tail(
 /// 別の場所 (コードが違うかもしれない) に置いた音をコードに合わせ直す
 pub(crate) fn refit_line(rng: &mut Rng, st: &Style, h: &Harm, v: &mut [Note]) {
     refit(rng, st, h, v, None);
+    soften(h, v);
     recover_leaps(st, h, v);
     limit_runs(st, h, v);
 }
