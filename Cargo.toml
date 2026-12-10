@@ -11,6 +11,12 @@ rtrb = "0.4"
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.0.0"
 
+# 窓の最小サイズを付けるため (AntiWebUI に API が無い)。AntiWebUI の macOS 版が既に使っている版
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSGeometry"] }
+
 # GUI (AntiWebUI) が使う wgpu のフォーク。Windows (DX12 の adapter_filter) では必須、macOS では無くてもビルドできる。
 # AntiWebUI 本体の Cargo.lock は利用側に効かないので rev で固定する (docs/antiwebui.md)。
 # rev を変えたら `cargo update -p wgpu` で lock を切り替えること (しないと黙って無視される)。

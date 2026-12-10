@@ -27,15 +27,20 @@ const VIZ_PERIOD: Duration = Duration::from_millis(33);
 const TEXT_PERIOD: Duration = Duration::from_millis(250);
 /// 可視化 ON のとき、テキストを更新するのは何回に 1 回か
 const TEXT_EVERY: u32 = 8;
-/// 拡大波形の幅・高さと、全体波形の高さ (px)
-const WAVE_W: f64 = 790.0;
-const WAVE_H: f64 = 60.0;
-const OVER_H: f64 = 14.0;
-/// 拡大波形の幅に入る実時間 (秒)。128 BPM で約 7.5 小節
-const WINDOW_SECS: f64 = 14.0;
-/// 拡大波形の 1 列の幅 (px)
+/// 拡大波形の縮尺: 既定の窓 (880×720) での幅 790 px に 14 秒 (128 BPM で約 7.5 小節)
+const PX_PER_SEC: f64 = 790.0 / 14.0;
+/// 拡大波形に入る実時間の範囲 (秒)。これを外れる幅では縮尺を変える
+const MIN_SECS: f64 = 6.0;
+const MAX_SECS: f64 = 24.0;
+/// 拡大波形の 1 列の幅 (px) と、1 本の path の列数の上限 (極端に広い窓で点数が増えすぎないように)
 const COL: f64 = 3.0;
-const METER_H: f32 = (2.0 * (WAVE_H + 4.0 + OVER_H) + 8.0) as f32;
+const MAX_COLS: usize = 640;
+/// 全体波形の列数の上限 (1 px 1 列。これより広い窓では 1 列を広げる)
+const MAX_OVER_COLS: usize = 1200;
+/// 全体波形の高さ (px。大きい窓では [`Layout::zoom`] 倍)
+const OVER_H: f64 = 14.0;
+/// 窓の最小の大きさ (論理 px)。macOS は窓の最小サイズとして、それ以外はレイアウトの最小として使う
+pub const MIN_WINDOW: (f32, f32) = (400.0, 200.0);
 const SR: f64 = SAMPLE_RATE as f64;
 
 /// GUI に出すジャンルの順番と表示名
@@ -198,14 +203,34 @@ fn meter_unit(x: f32) -> f32 {
 // 波形の図形 (純粋関数)
 // ---------------------------------------------------------------------------
 
-/// 拡大波形での曲のフレーム位置 → 横位置 (px)。デッキの現在位置が中央、幅が [`WINDOW_SECS`] 秒の実時間
-fn deck_x(d: &DeckView, frame: f64) -> f64 {
-    WAVE_W / 2.0 + (frame - d.frame) / (d.speed.max(1e-3) * SR) / WINDOW_SECS * WAVE_W
+/// 拡大波形の大きさ (論理 px)。窓の大きさに合わせて変わる ([`deck_panel`] の on_resized)
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Geo {
+    w: f64,
+    h: f64,
+}
+
+impl Geo {
+    /// 幅に入る実時間 (秒)。既定の幅 (790 px で 14 秒) と同じ縮尺で、広いほど長く見せる。
+    /// [`MIN_SECS`]〜[`MAX_SECS`] の外は縮尺の方を変える (広い窓では細かく、狭い窓では粗く)
+    fn secs(&self) -> f64 {
+        (self.w / PX_PER_SEC).clamp(MIN_SECS, MAX_SECS)
+    }
+
+    /// 拡大波形の 1 列の幅 (px)。[`COL`] px、列数が [`MAX_COLS`] を超える幅ではそれに収まる幅
+    fn col(&self) -> f64 {
+        COL.max(self.w / MAX_COLS as f64)
+    }
+}
+
+/// 拡大波形での曲のフレーム位置 → 横位置 (px)。デッキの現在位置が中央、幅が [`Geo::secs`] 秒の実時間
+fn deck_x(d: &DeckView, frame: f64, g: Geo) -> f64 {
+    g.w / 2.0 + (frame - d.frame) / (d.speed.max(1e-3) * SR) / g.secs() * g.w
 }
 
 /// [`deck_x`] の逆
-fn deck_frame(d: &DeckView, x: f64) -> f64 {
-    d.frame + (x - WAVE_W / 2.0) / WAVE_W * WINDOW_SECS * d.speed.max(1e-3) * SR
+fn deck_frame(d: &DeckView, x: f64, g: Geo) -> f64 {
+    d.frame + (x - g.w / 2.0) / g.w.max(1.0) * g.secs() * d.speed.max(1e-3) * SR
 }
 
 /// 上下対称の塗りの波形。`amp(i)` が列 i (0..n) の振幅 (0〜1)
@@ -226,40 +251,41 @@ fn envelope(n: usize, col: f64, h: f64, amp: impl Fn(usize) -> f32) -> BezPath {
 }
 
 /// 拡大波形 (band 0 = 全体, 1 = 低域)
-fn deck_envelope(d: &DeckView, band: usize) -> BezPath {
-    let n = (WAVE_W / COL) as usize;
-    envelope(n, COL, WAVE_H, |i| {
-        let x = i as f64 * COL;
-        let (f0, f1) = (deck_frame(d, x), deck_frame(d, x + COL));
+fn deck_envelope(d: &DeckView, band: usize, g: Geo) -> BezPath {
+    let col = g.col();
+    let n = (g.w / col).ceil() as usize;
+    envelope(n, col, g.h, |i| {
+        let x = i as f64 * col;
+        let (f0, f1) = (deck_frame(d, x, g), deck_frame(d, x + col, g));
         d.wave.peak(f0.min(f1), f0.max(f1))[band]
     })
 }
 
 /// 拡大波形の可視範囲にある位置 (曲のフレーム → 横位置)
-fn visible(d: &DeckView, frames: &[u64]) -> impl Iterator<Item = (u64, f64)> {
-    let (a, b) = (deck_frame(d, 0.0), deck_frame(d, WAVE_W));
+fn visible(d: &DeckView, frames: &[u64], g: Geo) -> impl Iterator<Item = (u64, f64)> {
+    let (a, b) = (deck_frame(d, 0.0, g), deck_frame(d, g.w, g));
     let (lo, hi) = (a.min(b), a.max(b));
     let i0 = frames.partition_point(|&f| (f as f64) < lo);
     frames[i0..]
         .iter()
         .take_while(move |&&f| f as f64 <= hi)
-        .map(|&f| (f, deck_x(d, f as f64).round()))
+        .map(move |&f| (f, deck_x(d, f as f64, g).round()))
 }
 
 /// 縦線 (セクション)
-fn deck_lines(d: &DeckView, frames: &[u64]) -> BezPath {
+fn deck_lines(d: &DeckView, frames: &[u64], g: Geo) -> BezPath {
     let mut p = BezPath::new();
-    for (_, x) in visible(d, frames) {
+    for (_, x) in visible(d, frames, g) {
         p.move_to((x + 0.5, 0.0));
-        p.line_to((x + 0.5, WAVE_H));
+        p.line_to((x + 0.5, g.h));
     }
     p
 }
 
 /// ビートグリッド: 小節頭は全高の線、それ以外の拍は上下の短い目盛り。
 /// path の数が描画の固定費に効くので 1 本の塗りにまとめる
-fn deck_grid(d: &DeckView) -> BezPath {
-    const TICK: f64 = 7.0;
+fn deck_grid(d: &DeckView, g: Geo) -> BezPath {
+    let tick = (g.h * 0.12).clamp(4.0, 12.0);
     let mut p = BezPath::new();
     let mut rect = |x: f64, y0: f64, y1: f64| {
         p.move_to((x, y0));
@@ -268,37 +294,46 @@ fn deck_grid(d: &DeckView) -> BezPath {
         p.line_to((x, y1));
         p.close_path();
     };
-    for (f, x) in visible(d, &d.wave.beats) {
+    for (f, x) in visible(d, &d.wave.beats, g) {
         if d.wave.bars.binary_search(&f).is_ok() {
-            rect(x, 0.0, WAVE_H);
+            rect(x, 0.0, g.h);
         } else {
-            rect(x, 0.0, TICK);
-            rect(x, WAVE_H - TICK, WAVE_H);
+            rect(x, 0.0, tick);
+            rect(x, g.h - tick, g.h);
         }
     }
     p
 }
 
-/// 全体波形の横位置
-fn over_x(w: &Waveform, frame: f64) -> f64 {
-    (frame / w.total_frames.max(1) as f64).clamp(0.0, 1.0) * WAVE_W
+/// 縦線 1 本 (再生ヘッド、CUE。高さは拡大波形に合わせる)
+fn vline(x: f64, h: f64) -> BezPath {
+    let mut p = BezPath::new();
+    p.move_to((x, 0.0));
+    p.line_to((x, h));
+    p
 }
 
-/// 全体波形 (1 px 1 列)
-fn over_envelope(w: &Waveform) -> BezPath {
-    let per = w.total_frames as f64 / WAVE_W;
-    envelope(WAVE_W as usize, 1.0, OVER_H, |i| {
-        w.peak(i as f64 * per, (i + 1) as f64 * per)[0]
+/// 全体波形の横位置 (幅 w)
+fn over_x(wave: &Waveform, frame: f64, w: f64) -> f64 {
+    (frame / wave.total_frames.max(1) as f64).clamp(0.0, 1.0) * w
+}
+
+/// 全体波形 (幅 w、高さ h)。1 px 1 列、ただし [`MAX_OVER_COLS`] 列まで
+fn over_envelope(wave: &Waveform, w: f64, h: f64) -> BezPath {
+    let n = (w.max(0.0) as usize).min(MAX_OVER_COLS);
+    let per = wave.total_frames as f64 / n.max(1) as f64;
+    envelope(n, w / n.max(1) as f64, h, |i| {
+        wave.peak(i as f64 * per, (i + 1) as f64 * per)[0]
     })
 }
 
 /// 全体波形のセクション区切りと CUE 位置
-fn over_lines(w: &Waveform, frames: impl IntoIterator<Item = f64>) -> BezPath {
+fn over_lines(wave: &Waveform, frames: impl IntoIterator<Item = f64>, w: f64, h: f64) -> BezPath {
     let mut p = BezPath::new();
     for f in frames {
-        let x = over_x(w, f).round() + 0.5;
+        let x = over_x(wave, f, w).round() + 0.5;
         p.move_to((x, 0.0));
-        p.line_to((x, OVER_H));
+        p.line_to((x, h));
     }
     p
 }
@@ -389,6 +424,10 @@ struct Sigs {
     decks: Signal<[Option<DeckView>; 2]>,
     /// デッキ A / B の曲の波形 (曲が変わったときだけ更新。全体波形用)
     waves: Signal<[Option<Arc<Waveform>>; 2]>,
+    /// デッキ A / B の拡大波形の大きさ (窓の大きさで変わる)
+    geo: [Signal<Geo>; 2],
+    /// スキップを受け付けない (トランジション中、スキップの予定・次の曲待ちがある)
+    busy: Signal<bool>,
 }
 
 impl Sigs {
@@ -406,6 +445,8 @@ impl Sigs {
             level: signal([0.0; 4]),
             decks: signal([None, None]),
             waves: signal([None, None]),
+            geo: [signal(Geo::default()), signal(Geo::default())],
+            busy: signal(false),
         }
     }
 
@@ -416,6 +457,10 @@ impl Sigs {
         set_if(
             self.transition,
             transition_text(s.transition.as_ref(), s.transitions, s.skip_waiting),
+        );
+        set_if(
+            self.busy,
+            s.skip_waiting || s.transition.is_some_and(|t| t.active || t.skip),
         );
         set_if(self.paused, s.paused);
         set_if(self.queued, s.queued);
@@ -471,6 +516,66 @@ fn poll(status: Rc<dyn Fn() -> Status>, s: Sigs, startup_error: Rc<Option<String
 }
 
 // ---------------------------------------------------------------------------
+// レイアウト (窓の大きさによる切り替え)
+// ---------------------------------------------------------------------------
+
+/// 窓の大きさから決める画面の構成。AntiWebUI にメディアクエリは無いので、ページの `on_resized` で
+/// 窓の大きさを受け取り、境目をまたいだときだけ変わるこの値を signal に入れて `dyn_style` で切り替える
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Layout {
+    /// 幅が狭い: カードを縦に積む
+    narrow: bool,
+    /// 高さが低い: 次の曲・DJ・設定のカード、凡例、カードの見出しを隠し、つなぎの状態は再生中のカードに 1 行で出す
+    compact: bool,
+    /// 横長の細い帯: 左に曲名と操作、右に可視化を並べる (compact の隠し方も含む)
+    strip: bool,
+    /// strip の左の列の幅
+    side: f32,
+    /// 設定カードと凡例を出す
+    settings: bool,
+    /// 文字・余白・全体波形の高さの倍率 (大きい窓で 1.25)
+    zoom: f32,
+}
+
+impl Layout {
+    fn of(w: f32, h: f32) -> Layout {
+        let strip = h < 320.0;
+        let narrow = w < 720.0;
+        let compact = !strip && h < 560.0;
+        Layout {
+            narrow,
+            compact,
+            strip,
+            side: if w < 640.0 { 200.0 } else { 300.0 },
+            settings: !strip && !compact && h >= if narrow { 980.0 } else { 680.0 },
+            zoom: if w >= 1400.0 && h >= 900.0 { 1.25 } else { 1.0 },
+        }
+    }
+
+    /// 優先度の低いもの (見出し、次の曲・DJ のカード、負荷の表示) を隠す
+    fn small(&self) -> bool {
+        self.strip || self.compact
+    }
+}
+
+thread_local! {
+    /// いまの画面構成 ([`view`] で作る)。部品の関数から引数なしで読めるように置く
+    static LAYOUT: std::cell::Cell<Option<Signal<Layout>>> = const { std::cell::Cell::new(None) };
+}
+
+/// いまの画面構成 (読んだ effect は構成が変わったときに走り直す)
+fn layout() -> Layout {
+    LAYOUT
+        .with(|l| l.get())
+        .map_or(Layout::of(880.0, 720.0), |s| s.get())
+}
+
+/// `small` な構成では隠す
+fn hide_if_small(s: Style) -> Style {
+    if layout().small() { s.hidden() } else { s }
+}
+
+// ---------------------------------------------------------------------------
 // 部品
 // ---------------------------------------------------------------------------
 
@@ -492,18 +597,31 @@ fn hbar(v: impl Fn() -> f32 + 'static, color: Color, h: f32) -> Div {
         )
 }
 
-/// 1 行に収めるテキスト (はみ出しは切る)
+/// 1 行に収めるテキスト (はみ出しは切る)。大きい窓では [`Layout::zoom`] 倍
 fn line(t: impl IntoTextSource, size: f32) -> Div {
     div()
         .min_w(0.0)
         .overflow_hidden()
         .whitespace_nowrap()
         .text_size(size)
+        .dyn_style(move |s| s.text_size(size * layout().zoom))
         .child(text(t))
 }
 
 fn muted(t: impl IntoTextSource) -> Div {
     line(t, 12.0).dyn_style(|s| s.text_color(theme().text_muted))
+}
+
+/// 折り返す説明文 (狭い窓でも切れない)
+fn note(t: impl IntoTextSource) -> Div {
+    div()
+        .min_w(0.0)
+        .text_size(12.0)
+        .dyn_style(|s| {
+            s.text_size(12.0 * layout().zoom)
+                .text_color(theme().text_muted)
+        })
+        .child(text(t))
 }
 
 /// ジャンルのバッジ (曲が無いときは出さない)
@@ -514,21 +632,34 @@ fn genre_badge(g: Signal<String>) -> View {
     })
 }
 
+/// カード。見出しは small な構成では隠し、余白も詰める
 fn section(title: &str) -> Div {
-    card().gap(6.0).p(10.0).min_w(0.0).child(
-        div()
-            .text_size(11.0)
-            .font_weight(FontWeight::SEMIBOLD)
-            .dyn_style(|s| s.text_color(theme().text_muted))
-            .child(text(title.to_string())),
-    )
+    card()
+        .gap(6.0)
+        .p(10.0)
+        .min_w(0.0)
+        .dyn_style(|s| {
+            let l = layout();
+            let p = if l.small() { 8.0 } else { 10.0 * l.zoom };
+            s.p(p).gap(6.0 * l.zoom)
+        })
+        .child(
+            div()
+                .text_size(11.0)
+                .font_weight(FontWeight::SEMIBOLD)
+                .dyn_style(|s| {
+                    hide_if_small(s)
+                        .text_size(11.0 * layout().zoom)
+                        .text_color(theme().text_muted)
+                })
+                .child(text(title.to_string())),
+        )
 }
 
-/// L/R の縦メーター。外側が peak (暗い色)、内側が RMS (明るい色)
+/// L/R の縦メーター。外側が peak (暗い色)、内側が RMS (明るい色)。高さは並ぶ波形に合わせて伸びる
 fn meter(level: Signal<[f32; 4]>, ch: usize) -> Div {
     div()
         .w(10.0)
-        .h(METER_H)
         .bg(BAR_BG)
         .flex()
         .flex_col()
@@ -553,27 +684,36 @@ const WAVE_BG: Color = rgb(0x0d1117);
 const CUE_COLOR: [Color; 2] = [rgb(0xf85149), rgb(0x3fb950)];
 
 /// デッキ i の状態から作る path (デッキが無ければ空)
-fn deck_path(s: Sigs, i: usize, f: fn(&DeckView) -> BezPath) -> svg::Shape {
-    svg::path(move || s.decks.with(|d| d[i].as_ref().map_or_else(BezPath::new, f)))
+fn deck_path(s: Sigs, i: usize, f: fn(&DeckView, Geo) -> BezPath) -> svg::Shape {
+    let geo = s.geo[i];
+    svg::path(move || {
+        let g = geo.get();
+        s.decks
+            .with(|d| d[i].as_ref().map_or_else(BezPath::new, |d| f(d, g)))
+    })
 }
 
-/// 1 デッキ分: 拡大波形 (再生ヘッドは中央の固定線、波形が右から左へ流れる) と全体波形
+/// 1 デッキ分: 拡大波形 (再生ヘッドは中央の固定線、波形が右から左へ流れる) と全体波形。
+/// どちらも幅いっぱい、拡大波形は高さも余りに合わせて伸びる。大きさは on_resized で受け取り、
+/// SVG の座標 (view_box 無し = 論理 px) をその大きさで作る
 fn deck_panel(s: Sigs, i: usize) -> Div {
     let color = CUE_COLOR[i];
+    let geo = s.geo[i];
     // CUE マーカー: 縦線 + ラベル。位置は transform だけで動かす
     let cue = move |k: usize, label: &'static str| {
         svg::group()
             .dyn_transform(move || {
+                let g = geo.get();
                 let x = s.decks.with(|d| {
                     d[i].as_ref()
-                        .and_then(|d| d.cues.get(k).map(|c| deck_x(d, c.0)))
-                        .filter(|x| (-40.0..WAVE_W + 2.0).contains(x))
+                        .and_then(|d| d.cues.get(k).map(|c| deck_x(d, c.0, g)))
+                        .filter(|x| (-40.0..g.w + 2.0).contains(x))
                         .unwrap_or(-100.0)
                 });
                 Transform::translation(x.round(), 0.0)
             })
             .child(
-                svg::line(0.0, 0.0, 0.0, WAVE_H)
+                svg::path(move || vline(0.0, geo.get().h))
                     .stroke(color)
                     .stroke_width(2.0),
             )
@@ -598,63 +738,92 @@ fn deck_panel(s: Sigs, i: usize) -> Div {
                 .map_or(vec![], |d| d.cues.iter().map(|c| c.0).collect::<Vec<f64>>())
         })
     });
+    let over_h = move || OVER_H * layout().zoom as f64;
     let zoom = svg()
-        .w(WAVE_W as f32)
-        .h(WAVE_H as f32)
-        .view_box(0.0, 0.0, WAVE_W as f32, WAVE_H as f32)
+        .w_full()
+        .flex_1()
+        .min_h(16.0)
         .bg(WAVE_BG)
-        .child(deck_path(s, i, |d| deck_envelope(d, 0)).fill(rgb(0x2f81f7)))
-        .child(deck_path(s, i, |d| deck_envelope(d, 1)).fill(rgb(0xf0883e)))
+        .on_resized(move |w, h| {
+            set_if(
+                geo,
+                Geo {
+                    w: w as f64,
+                    h: h as f64,
+                },
+            )
+        })
+        .child(deck_path(s, i, |d, g| deck_envelope(d, 0, g)).fill(rgb(0x2f81f7)))
+        .child(deck_path(s, i, |d, g| deck_envelope(d, 1, g)).fill(rgb(0xf0883e)))
         .child(deck_path(s, i, deck_grid).fill(rgba(0xffffffa0)))
         .child(
-            deck_path(s, i, |d| deck_lines(d, &d.wave.sections))
+            deck_path(s, i, |d, g| deck_lines(d, &d.wave.sections, g))
                 .stroke(rgb(0xd29922))
                 .stroke_width(2.0),
         )
         .children(cue_marks)
         .child(
-            svg::line(WAVE_W / 2.0, 0.0, WAVE_W / 2.0, WAVE_H)
-                .stroke(rgb(0xffffff))
-                .stroke_width(2.0),
+            svg::path(move || {
+                let g = geo.get();
+                vline(g.w / 2.0, g.h)
+            })
+            .stroke(rgb(0xffffff))
+            .stroke_width(2.0),
         )
         .child(
-            svg::text(if i == 0 { "A" } else { "B" })
-                .at(4.0, WAVE_H as f32 - 4.0)
-                .text_size(11.0)
-                .font_weight(FontWeight::SEMIBOLD)
-                .fill(rgb(0xe6edf3)),
+            svg::group()
+                .dyn_transform(move || Transform::translation(0.0, geo.get().h))
+                .child(
+                    svg::text(if i == 0 { "A" } else { "B" })
+                        .at(4.0, -4.0)
+                        .text_size(11.0)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .fill(rgb(0xe6edf3)),
+                ),
         )
         .child(
             // 次の曲がまだ無いとき
-            svg::text(move || {
-                if i == 1 && s.waves.with(|w| w[1].is_none()) {
-                    let r = s.render.with(|r| r.0.clone());
-                    format!("次の曲: {}", if r.is_empty() { "待機中".into() } else { r })
-                } else {
-                    String::new()
-                }
-            })
-            .at(WAVE_W as f32 / 2.0 + 12.0, WAVE_H as f32 / 2.0 + 4.0)
-            .text_size(12.0)
-            .fill(rgb(0x8b949e)),
+            svg::group()
+                .dyn_transform(move || {
+                    let g = geo.get();
+                    Transform::translation((g.w / 2.0 + 12.0).round(), (g.h / 2.0 + 4.0).round())
+                })
+                .child(
+                    svg::text(move || {
+                        if i == 1 && s.waves.with(|w| w[1].is_none()) {
+                            let r = s.render.with(|r| r.0.clone());
+                            format!("次の曲: {}", if r.is_empty() { "待機中".into() } else { r })
+                        } else {
+                            String::new()
+                        }
+                    })
+                    .text_size(12.0)
+                    .fill(rgb(0x8b949e)),
+                ),
         );
+    // 全体波形の幅は拡大波形と同じ (同じ列に w_full で並ぶ)
+    let ow = move || geo.get().w;
     let over = svg()
-        .w(WAVE_W as f32)
+        .w_full()
         .h(OVER_H as f32)
-        .view_box(0.0, 0.0, WAVE_W as f32, OVER_H as f32)
+        .dyn_style(move |st| st.h(over_h() as f32))
         .bg(WAVE_BG)
         .child(
             svg::path(move || {
-                s.waves
-                    .with(|w| w[i].as_deref().map_or_else(BezPath::new, over_envelope))
+                let (w, h) = (ow(), over_h());
+                s.waves.with(|v| {
+                    v[i].as_deref()
+                        .map_or_else(BezPath::new, |v| over_envelope(v, w, h))
+                })
             })
             .fill(rgb(0x6e7681)),
         )
         .child(
             svg::path(move || {
-                s.waves.with(|w| {
-                    w[i].as_deref().map_or_else(BezPath::new, |w| {
-                        over_lines(w, w.sections.iter().map(|&f| f as f64))
+                let (w, h) = (ow(), over_h());
+                s.waves.with(|v| {
+                    v[i].as_deref().map_or_else(BezPath::new, |v| {
+                        over_lines(v, v.sections.iter().map(|&f| f as f64), w, h)
                     })
                 })
             })
@@ -663,10 +832,11 @@ fn deck_panel(s: Sigs, i: usize) -> Div {
         )
         .child(
             svg::path(move || {
+                let (w, h) = (ow(), over_h());
                 cues.with(|c| {
-                    s.waves.with_untracked(|w| {
-                        w[i].as_deref()
-                            .map_or_else(BezPath::new, |w| over_lines(w, c.iter().copied()))
+                    s.waves.with_untracked(|v| {
+                        v[i].as_deref()
+                            .map_or_else(BezPath::new, |v| over_lines(v, c.iter().copied(), w, h))
                     })
                 })
             })
@@ -677,31 +847,45 @@ fn deck_panel(s: Sigs, i: usize) -> Div {
             // 現在位置 (transform だけで動かす)
             svg::group()
                 .dyn_transform(move || {
+                    let w = ow();
                     let x = s
                         .decks
-                        .with(|d| d[i].as_ref().map_or(-10.0, |d| over_x(&d.wave, d.frame)));
+                        .with(|d| d[i].as_ref().map_or(-10.0, |d| over_x(&d.wave, d.frame, w)));
                     Transform::translation(x.round(), 0.0)
                 })
                 .child(
-                    svg::line(0.5, 0.0, 0.5, OVER_H)
+                    svg::path(move || vline(0.5, over_h()))
                         .stroke(rgb(0xffffff))
                         .stroke_width(2.0),
                 ),
         );
-    div().flex().flex_col().gap(4.0).child(zoom).child(over)
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(0.0)
+        .gap(4.0)
+        .child(zoom)
+        .child(over)
 }
 
+/// メーター + 2 デッキ + 凡例。余った高さはすべて波形とメーターが使う
 fn viz_panel(s: Sigs) -> Div {
     div()
         .flex()
         .flex_col()
+        .flex_1()
+        .min_h(0.0)
         .gap(6.0)
+        .dyn_style(move |st| if s.viz.get() { st } else { st.hidden() })
         .child(
             div()
                 .flex()
                 .flex_row()
+                .flex_1()
+                .min_h(0.0)
                 .gap(4.0)
-                .items_start()
+                .items_stretch()
                 .child(meter(s.level, 0))
                 .child(meter(s.level, 1))
                 .child(div().w(6.0))
@@ -709,14 +893,21 @@ fn viz_panel(s: Sigs) -> Div {
                     div()
                         .flex()
                         .flex_col()
+                        .flex_1()
+                        .min_w(0.0)
+                        .min_h(0.0)
                         .gap(8.0)
+                        .dyn_style(|st| st.gap(if layout().small() { 4.0 } else { 8.0 }))
                         .child(deck_panel(s, 0))
                         .child(deck_panel(s, 1)),
                 ),
         )
-        .child(muted(
-            "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド",
-        ))
+        .child(
+            note(
+                "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド",
+            )
+            .dyn_style(|st| if layout().settings { st } else { st.hidden() }),
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -738,7 +929,10 @@ pub struct ViewOptions {
 type Send = Rc<dyn Fn(Command)>;
 
 /// 画面全体。`tx` にコマンドを送り、`status` で状態を読む。`devices` は出力デバイスの列挙。
-/// Div は 1 つ数 KB あるので、カードごとに関数を分けてスタックを小さく保つ
+/// Div は 1 つ数 KB あるので、カードごとに関数を分けてスタックを小さく保つ。
+///
+/// レスポンシブ: ページの on_resized で窓の大きさを受け取り [`Layout`] を決める。構成が変わっても
+/// 部品は作り直さず (音量やジャンルの状態を保つ)、`dyn_style` で並びの向き・表示・大きさだけを変える
 fn view(
     tx: Sender<Command>,
     status: impl Fn() -> Status + 'static,
@@ -746,6 +940,8 @@ fn view(
     opts: ViewOptions,
 ) -> Div {
     let s = Sigs::new(opts.viz);
+    let lay = signal(Layout::of(880.0, 720.0));
+    LAYOUT.with(|l| l.set(Some(lay)));
     let send: Send = Rc::new(move |c| {
         let _ = tx.send(c);
     });
@@ -758,11 +954,34 @@ fn view(
         .flex_col()
         .gap(8.0)
         .p(10.0)
+        .min_w(MIN_WINDOW.0)
+        .min_h(MIN_WINDOW.1)
+        .overflow_hidden()
+        .on_resized(move |w, h| set_if(lay, Layout::of(w, h)))
+        .dyn_style(|st| {
+            let l = layout();
+            let g = if l.small() { 6.0 } else { 8.0 * l.zoom };
+            let st = st.gap(g).p(g + 2.0);
+            if l.strip { st.flex_row() } else { st }
+        })
         .child(
+            // 再生中 + 操作。狭い窓では縦に積む。帯では左の列になる
             div()
                 .flex()
                 .flex_row()
                 .gap(8.0)
+                .flex_none()
+                .dyn_style(|st| {
+                    let l = layout();
+                    let st = st.gap(if l.small() { 6.0 } else { 8.0 * l.zoom });
+                    if l.strip {
+                        st.flex_col().w(l.side)
+                    } else if l.narrow {
+                        st.flex_col()
+                    } else {
+                        st
+                    }
+                })
                 .child(now_card(s))
                 .child(controls_card(s, &send, opts.volume)),
         )
@@ -773,6 +992,18 @@ fn view(
                 .flex_row()
                 .gap(8.0)
                 .items_start()
+                .flex_none()
+                .dyn_style(|st| {
+                    let l = layout();
+                    let st = st.gap(8.0 * l.zoom);
+                    if l.small() {
+                        st.hidden()
+                    } else if l.narrow {
+                        st.flex_col().items_stretch()
+                    } else {
+                        st
+                    }
+                })
                 .child(next_card(s))
                 .child(dj_card(s, &send, opts.transition)),
         )
@@ -783,20 +1014,39 @@ fn view(
 fn now_card(s: Sigs) -> View {
     section("再生中")
         .flex_1()
+        .dyn_style(|st| if layout().strip { st.flex_none() } else { st })
         .child(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(8.0)
-                .child(line(move || s.cur.title.get(), 20.0).font_weight(FontWeight::SEMIBOLD))
+                .child(
+                    line(move || s.cur.title.get(), 20.0)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .dyn_style(|st| {
+                            if layout().strip {
+                                st.text_size(16.0)
+                            } else {
+                                st
+                            }
+                        }),
+                )
                 .child(genre_badge(s.cur.genre)),
         )
         .child(line(
             move || format!("{} · {}", s.cur.meta.get(), s.cur.place.get()),
             13.0,
         ))
-        .child(muted(move || s.cur.time.get()))
+        .child(
+            muted(move || s.cur.time.get())
+                .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
+        )
+        // DJ のカードを隠す構成では、つなぎの状態をここに 1 行で出す
+        .child(
+            muted(move || format!("つなぎ: {}", s.transition.with(|t| t.0.clone())))
+                .dyn_style(|st| if layout().small() { st } else { st.hidden() }),
+        )
         .into_view()
 }
 
@@ -816,7 +1066,10 @@ fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
         s.paused.set(p);
         send1(Command::SetPaused(p));
     });
-    let skip = button("スキップ").on_click(move |_| send2(Command::Skip));
+    // トランジション中・スキップの予定があるときは押せない (押しても無視される)
+    let skip = button("スキップ")
+        .disabled(move || s.busy.get())
+        .on_click(move |_| send2(Command::Skip));
     let vol = slider(
         Binding::new(
             move || volume.get(),
@@ -842,6 +1095,14 @@ fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
     section("操作")
         .w(260.0)
         .flex_none()
+        .dyn_style(|st| {
+            let l = layout();
+            if l.narrow || l.strip {
+                st.w_full()
+            } else {
+                st.w(260.0 * l.zoom)
+            }
+        })
         .child(div().flex().flex_row().gap(8.0).child(pause).child(skip))
         .child(
             div()
@@ -851,7 +1112,11 @@ fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
                 .gap(8.0)
                 .child(line("音量", 12.0))
                 .child(vol)
-                .child(line(move || format!("{:.0}%", volume.get() * 100.0), 12.0).w(36.0)),
+                .child(
+                    line(move || format!("{:.0}%", volume.get() * 100.0), 12.0)
+                        .w(36.0)
+                        .flex_none(),
+                ),
         )
         .child(
             div()
@@ -859,6 +1124,14 @@ fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
                 .flex_row()
                 .items_center()
                 .gap(8.0)
+                .dyn_style(|st| {
+                    let l = layout();
+                    if l.strip || (l.compact && l.narrow) {
+                        st.hidden()
+                    } else {
+                        st
+                    }
+                })
                 .child(open)
                 .child(muted(move || format!("キュー {} 曲", s.queued.get()))),
         )
@@ -909,7 +1182,7 @@ fn dj_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> View {
                 .flex_row()
                 .items_center()
                 .gap(8.0)
-                .child(line("次のつなぎ", 12.0))
+                .child(line("次のつなぎ", 12.0).flex_none())
                 .child(pick),
         )
         .into_view()
@@ -925,32 +1198,32 @@ fn viz_card(s: Sigs, send: &Send) -> View {
         },
     ));
     section("可視化")
-        .flex_1()
+        .min_h(0.0)
+        // 可視化 ON なら余った高さ (帯では幅) を全部使う
+        .dyn_style(move |st| if s.viz.get() { st.flex_1() } else { st })
         .child(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(8.0)
+                .flex_none()
                 .child(toggle)
                 .child(line(
                     move || {
-                        if s.viz.get() {
-                            "ON (30 Hz) · A = 再生中 / B = 次の曲。B は A の OUT と同時に IN が中央に来る位置で流れる"
-                        } else {
+                        let l = layout();
+                        if !s.viz.get() {
                             "OFF (計算も停止)"
+                        } else if l.narrow || l.small() {
+                            "ON (30 Hz)"
+                        } else {
+                            "ON (30 Hz) · A = 再生中 / B = 次の曲。B は A の OUT と同時に IN が中央に来る位置で流れる"
                         }
                     },
                     12.0,
                 )),
         )
-        .child(dyn_view(move || {
-            if s.viz.get() {
-                viz_panel(s).into_view()
-            } else {
-                div().into_view()
-            }
-        }))
+        .child(viz_panel(s))
         .into_view()
 }
 
@@ -980,6 +1253,7 @@ fn genre_row(send: &Send) -> View {
     div()
         .flex()
         .flex_row()
+        .flex_wrap()
         .items_center()
         .gap(6.0)
         .child(line("ジャンル", 12.0).w(56.0))
@@ -1013,24 +1287,30 @@ fn device_row(
         .flex_row()
         .items_center()
         .gap(6.0)
-        .child(line("出力", 12.0).w(56.0))
-        // 選択肢は再列挙のたびに作り直す
-        .child(dyn_view(move || {
-            let send = send.clone();
-            select(
-                Binding::new(
-                    move || device.get(),
-                    move |d| {
-                        device.set(d.clone());
-                        send(Command::SetDevice(d));
-                    },
-                ),
-                list.with(|l| device_options(l)),
-            )
-            .w(300.0)
-            .into_view()
-        }))
-        .child(button("再列挙").on_click(move |_| enumerate()))
+        .child(line("出力", 12.0).w(56.0).flex_none())
+        // 選択肢は再列挙のたびに作り直す。狭い窓では縮む
+        .child(
+            div()
+                .flex_1()
+                .min_w(0.0)
+                .max_w(300.0)
+                .child(dyn_view(move || {
+                    let send = send.clone();
+                    select(
+                        Binding::new(
+                            move || device.get(),
+                            move |d| {
+                                device.set(d.clone());
+                                send(Command::SetDevice(d));
+                            },
+                        ),
+                        list.with(|l| device_options(l)),
+                    )
+                    .w_full()
+                    .into_view()
+                })),
+        )
+        .child(button("再列挙").flex_none().on_click(move |_| enumerate()))
         .into_view()
 }
 
@@ -1041,19 +1321,23 @@ fn settings_card(
     device: Option<String>,
 ) -> View {
     section("設定")
+        .flex_none()
+        .dyn_style(|st| if layout().settings { st } else { st.hidden() })
         .child(genre_row(send))
         .child(device_row(s, send, devices, device))
         .into_view()
 }
 
-/// 負荷・エラー
+/// 負荷・エラー (負荷は small な構成では隠す。エラーは常に出す)
 fn footer(s: Sigs) -> View {
     div()
         .flex()
         .flex_col()
+        .flex_none()
         .gap(2.0)
         .px(4.0)
-        .child(muted(move || s.load.get()))
+        .dyn_style(|st| if layout().strip { st.hidden() } else { st })
+        .child(note(move || s.load.get()).dyn_style(hide_if_small))
         .child(
             line(
                 move || {
@@ -1063,7 +1347,14 @@ fn footer(s: Sigs) -> View {
                 },
                 12.0,
             )
-            .dyn_style(|st| st.text_color(theme().danger_text)),
+            .dyn_style(move |st| {
+                let st = st.text_color(theme().danger_text);
+                if s.error.with(Option::is_none) {
+                    st.hidden()
+                } else {
+                    st
+                }
+            }),
         )
         .into_view()
 }
@@ -1072,7 +1363,36 @@ fn footer(s: Sigs) -> View {
 // 起動
 // ---------------------------------------------------------------------------
 
-/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--no-viz] [--quit-after 秒]`。
+/// `幅x高さ` (論理 px)。[`MIN_WINDOW`] より小さい値はそこまで広げる
+fn parse_size(v: &str) -> Result<(i32, i32), String> {
+    let bad = || format!("--size: '{v}' (例: 880x720)");
+    let (w, h) = v.split_once(['x', 'X', '×']).ok_or_else(bad)?;
+    let (w, h): (i32, i32) = (
+        w.trim().parse().map_err(|_| bad())?,
+        h.trim().parse().map_err(|_| bad())?,
+    );
+    Ok((w.max(MIN_WINDOW.0 as i32), h.max(MIN_WINDOW.1 as i32)))
+}
+
+/// 窓の最小サイズ。AntiWebUI に API が無いので macOS は AppKit を直接呼ぶ。
+/// それ以外の OS では何もしない (ページの min_w / min_h で、それより小さい窓では右下が切れる)
+#[cfg(target_os = "macos")]
+fn set_min_window_size(w: f64, h: f64) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::NSSize;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    for win in NSApplication::sharedApplication(mtm).windows().iter() {
+        win.setContentMinSize(NSSize::new(w, h));
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_min_window_size(_w: f64, _h: f64) {}
+
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--no-viz] [--quit-after 秒] [--size 幅x高さ]`。
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
@@ -1080,6 +1400,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ..Config::default()
     };
     let (mut viz, mut quit_after, mut files) = (true, None, vec![]);
+    let mut size = (880, 720);
+    let mut skip_after = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
@@ -1087,6 +1409,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--device" => cfg.device = Some(val()?),
             "--volume" => cfg.volume = val()?.parse().map_err(|e| format!("--volume: {e}"))?,
             "--no-viz" => viz = false,
+            "--size" => size = parse_size(&val()?)?,
             "--transition" => {
                 let v = val()?;
                 cfg.transition = match v.as_str() {
@@ -1099,6 +1422,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     val()?
                         .parse::<f64>()
                         .map_err(|e| format!("--quit-after: {e}"))?,
+                )
+            }
+            // 試験用: 指定秒後にスキップボタンと同じコマンドを送る
+            "--skip-after" => {
+                skip_after = Some(
+                    val()?
+                        .parse::<f64>()
+                        .map_err(|e| format!("--skip-after: {e}"))?,
                 )
             }
             _ if !a.starts_with("--") => files.push(a.clone()),
@@ -1141,11 +1472,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     let result = App::new()
         .title("infinity-bgm")
-        .size(880, 720)
+        .size(size.0, size.1)
         .run(move || {
             set_theme(Theme::dark());
+            // 窓が開いてから (root を作った後) 最小サイズを付ける
+            set_timeout(Duration::ZERO, || {
+                set_min_window_size(MIN_WINDOW.0 as f64, MIN_WINDOW.1 as f64)
+            });
             if let Some(secs) = quit_after {
                 set_timeout(Duration::from_secs_f64(secs), close_window);
+            }
+            if let Some(secs) = skip_after {
+                let tx = tx.clone();
+                set_timeout(Duration::from_secs_f64(secs), move || {
+                    let _ = tx.send(Command::Skip);
+                });
             }
             view(tx, move || e.status(), engine::list_devices, opts)
         })
@@ -1299,6 +1640,59 @@ mod tests {
         assert!(has_text("OS の既定 (内蔵スピーカー)"));
     }
 
+    /// 見えている部分の矩形 (隠れていれば幅 0)
+    fn shown(s: &str) -> (i32, i32, i32, i32) {
+        with_doc(|d| {
+            let id = d
+                .nodes
+                .iter()
+                .find_map(|(id, n)| match &n.kind {
+                    NodeKind::Text(t) if t.text == s => Some(id),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("テキスト {s} がありません"));
+            if !d.nodes[id].visible {
+                return (0, 0, 0, 0);
+            }
+            let r = d.visible_window_rect(id).expect("配置");
+            (r.x, r.y, r.width, r.height)
+        })
+    }
+
+    /// 窓の大きさで構成が変わる: どの大きさでも曲名・スキップ・一時停止が窓の中に見え、
+    /// 狭い / 低い窓では優先度の低いもの (設定、次の曲のカード) を隠す。拡大波形は幅いっぱいに伸びる
+    #[test]
+    fn layout_follows_window_size() {
+        let (mut ui, _rx) = start(true);
+        for (w, h, settings, next) in [
+            (880, 720, true, true),
+            (1600, 1000, true, true),
+            (480, 360, false, false),
+            (900, 220, false, false),
+            (420, 800, false, true),
+            (400, 200, false, false),
+        ] {
+            ui.handle_event(WindowEvent::Resized {
+                size: SizeI::new(w, h),
+                scale: Scale::ONE,
+            });
+            ui.update();
+            let _ = ui.paint(Instant::now());
+            for t in ["Neon Highway", "スキップ", "一時停止"] {
+                let (x, y, rw, rh) = shown(t);
+                assert!(
+                    rw > 0 && rh > 0 && x >= 0 && y >= 0 && x + rw <= w && y + rh <= h,
+                    "{w}x{h}: {t} が見えない {:?}",
+                    (x, y, rw, rh)
+                );
+            }
+            assert_eq!(shown("出力").2 > 0, settings, "{w}x{h}: 設定");
+            assert_eq!(shown("次の曲").2 > 0, next, "{w}x{h}: 次の曲");
+            let lay = LAYOUT.with(|l| l.get()).unwrap().get_untracked();
+            assert_eq!(lay, Layout::of(w as f32, h as f32));
+        }
+    }
+
     #[test]
     fn viz_off_sends_nothing_at_start() {
         let (_ui, rx) = start(false);
@@ -1344,28 +1738,63 @@ mod tests {
             jumpy: false,
             cues: vec![],
         };
-        // 現在位置が中央、幅が WINDOW_SECS 秒。速度が上がると同じ時間に多くのフレームが入る
-        assert_eq!(deck_x(&d, d.frame), WAVE_W / 2.0);
-        assert!((deck_x(&d, d.frame + WINDOW_SECS * SR / 2.0) - WAVE_W).abs() < 1e-9);
-        assert!((deck_frame(&d, deck_x(&d, 123_456.0)) - 123_456.0).abs() < 1e-6);
+        // 既定の幅 (790 px = 14 秒): 現在位置が中央。速度が上がると同じ時間に多くのフレームが入る
+        let g = Geo { w: 790.0, h: 60.0 };
+        assert!((g.secs() - 14.0).abs() < 1e-9 && g.col() == COL);
+        assert_eq!(deck_x(&d, d.frame, g), g.w / 2.0);
+        assert!((deck_x(&d, d.frame + 7.0 * SR, g) - g.w).abs() < 1e-9);
+        assert!((deck_frame(&d, deck_x(&d, 123_456.0, g), g) - 123_456.0).abs() < 1e-6);
         // 拍の線は可視範囲 (中央 ± 7 秒 = ±336000 フレーム) の分だけ
-        let lines = |d: &DeckView| {
-            deck_grid(d)
+        let lines = |d: &DeckView, g: Geo| {
+            deck_grid(d, g)
                 .elements()
                 .iter()
                 .filter(|e| matches!(e, svg::kurbo::PathEl::MoveTo(_)))
                 .count()
         };
         // 小節頭は 1 つ、それ以外の拍は上下 2 つの矩形
-        assert_eq!(lines(&d), 2 * 25); // 0〜576000 のうち 0〜24 拍目 (曲頭から)
+        assert_eq!(lines(&d, g), 2 * 25); // 0〜576000 のうち 0〜24 拍目 (曲頭から)
         d.speed = 0.5;
-        assert_eq!(lines(&d), 2 * 15); // 72000〜408000: 3〜17 拍目
+        assert_eq!(lines(&d, g), 2 * 15); // 72000〜408000: 3〜17 拍目
         // 塗りは列ごとに上下 1 点ずつ + 始点・折り返し点・閉じ
-        let n = deck_envelope(&d, 0).elements().len();
-        assert_eq!(n, 2 * (WAVE_W / COL) as usize + 3);
-        let w = over_envelope(&d.wave);
-        assert_eq!(w.elements().len(), 2 * WAVE_W as usize + 3);
-        assert_eq!(over_x(&d.wave, -10.0), 0.0);
+        let n = deck_envelope(&d, 0, g).elements().len();
+        assert_eq!(n, 2 * (g.w / COL).ceil() as usize + 3);
+        let w = over_envelope(&d.wave, g.w, OVER_H);
+        assert_eq!(w.elements().len(), 2 * g.w as usize + 3);
+        assert_eq!(over_x(&d.wave, -10.0, g.w), 0.0);
+        assert_eq!(over_x(&d.wave, 1e9, 300.0), 300.0);
+        d.speed = 1.0;
+
+        // 幅に追従: 縮尺 (px / 秒) を保ったまま見える時間が伸び縮みする。
+        // 1354 px (24 秒) より広いと縮尺の方を細かくし、列の幅 3 px と列数の上限を守る
+        for (w, secs) in [
+            (400.0, 7.09),
+            (1200.0, 21.27),
+            (1600.0, 24.0),
+            (3840.0, 24.0),
+        ] {
+            let g = Geo { w, h: 100.0 };
+            assert!((g.secs() - secs).abs() < 0.01, "{w}: {}", g.secs());
+            assert_eq!(deck_x(&d, d.frame, g), w / 2.0);
+            assert!((deck_x(&d, d.frame + g.secs() / 2.0 * SR, g) - w).abs() < 1e-6);
+            assert!((deck_frame(&d, 0.0, g) - (d.frame - g.secs() / 2.0 * SR)).abs() < 1e-6);
+            let cols = (deck_envelope(&d, 0, g).elements().len() - 3) / 2;
+            assert!(cols <= MAX_COLS && g.col() >= COL, "{w}: {cols}");
+            assert!(
+                (cols as f64 * g.col() - w).abs() < g.col(),
+                "{w}: 幅いっぱい"
+            );
+            let over = (over_envelope(&d.wave, w, OVER_H).elements().len() - 3) / 2;
+            assert_eq!(over, (w as usize).min(MAX_OVER_COLS));
+            // 拍の線は可視範囲の拍の数だけ (拍は 24000 フレームごと、0 拍目から)
+            let (lo, hi) = (deck_frame(&d, 0.0, g), deck_frame(&d, w, g));
+            let beats = (0..100)
+                .filter(|i| (lo..=hi).contains(&(*i as f64 * 24_000.0)))
+                .count();
+            assert_eq!(lines(&d, g), 2 * beats, "{w}");
+        }
+        // 大きさがまだ無い (0×0) ときは空
+        assert_eq!(deck_envelope(&d, 0, Geo::default()).elements().len(), 3);
     }
 
     #[test]
