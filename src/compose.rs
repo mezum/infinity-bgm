@@ -214,6 +214,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
     sound::instruments(&mut b, &plan);
+    sound::stereo(&mut b, &plan);
     let mut score = b.finish(&plan);
     // 曲名は曲の性質 (明暗・勢い) が決まってから付ける。乱数は曲名専用なので曲の中身は変わらない
     if opts.title.is_none() {

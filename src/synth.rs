@@ -891,6 +891,7 @@ impl Preset {
                 route(&mut s, ModSrc::Velocity, ModDst::Fm, 0.5);
                 route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.3);
                 route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.4);
+                route(&mut s, ModSrc::Keytrack, ModDst::Pan, 0.1);
             }
             Preset::Wurli => {
                 // Wurlitzer 風: FM (比 1) を深めに残したリードっぽい倍音 + 同じ高さの矩形波を少し (リードの鳴り)。
@@ -912,7 +913,7 @@ impl Preset {
             Preset::GrandPiano | Preset::SoftPiano => {
                 // グランドピアノ風: saw × 3 (2) をわずかにずらした複数弦 + 少し高い (伸びた) 1 オクターブ上のサイン
                 // (インハーモニシティ風のうなり) + ハンマーのノイズ (25 ms で消える)。フィルタエンベロープで頭の高次倍音を
-                // 速く減衰させ、高い音・強い音ほど明るく、低い音ほど長く鳴る (keytrack → decay)
+                // 速く減衰させ、高い音・強い音ほど明るく、低い音ほど長く鳴る (keytrack → decay)。低音が左・高音が右 (keytrack → pan)
                 let soft = p == Preset::SoftPiano;
                 (s.unison, s.detune, s.spread) = if soft {
                     (2, 0.025, 0.5)
@@ -939,6 +940,8 @@ impl Preset {
                     if soft { 1.2 } else { 1.0 },
                 );
                 route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.6);
+                // 奏者から見た配置: 低音が左、高音が右 (C2 で -0.3、C6 で +0.3)
+                route(&mut s, ModSrc::Keytrack, ModDst::Pan, 0.15);
             }
             // --- ストリングス ---
             Preset::StringStac => {

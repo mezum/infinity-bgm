@@ -1847,6 +1847,8 @@ pub(super) fn master_fx(g: Genre) -> Vec<FxSpec> {
                 mid2_freq: 3000.0
             })
         },
+        // ステレオ幅 (セクションで動かす。`stereo`)
+        fx!(Width { amount: 1.0 }),
         fx!(Comp {
             threshold: -10.0,
             ratio: 2.0,
@@ -2258,5 +2260,134 @@ fn copy_notes(
         }
         pl.octave += shift;
         b.place(to, pl);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ステレオの配置 (docs/sound_design.md「ステレオの広がり」)
+// ---------------------------------------------------------------------------
+
+/// パンとステレオ幅をジャンルの型で決める。作曲の最後に呼ぶ (別の乱数系列 "stereo" で左右の入れ替えだけ引く)。
+/// 中央: キック・ベース・スネア / クラップ・主旋律 (低域はモノラルのまま)。大きく振る: ハット・シェイカー・
+/// パーカッション (50〜85%)、掛け合いの上物 (lead2 と keys / ギター 2 本 / ピアノとストリングスを逆の側に
+/// 45〜65%)。パッド・コードは幅を広く、変わり目の FX はオートパンで左右に流す。チップチューンはハードパン寄り
+/// (L / C / R)。マスターの幅はドロップで広げる
+pub(super) fn stereo(b: &mut Builder, p: &Plan) {
+    let s = if Rng::new(p.seed, "stereo").chance(0.5) {
+        1.0
+    } else {
+        -1.0
+    };
+    let chip = p.genre == Genre::Chiptune;
+    // 掛け合いの相手がいないギター (EDM のパワーコード) は左右逆相のコーラスで左右に重ねる (ダブリング風。
+    // Haas はモノラルで櫛形になるので使わない)
+    let lone_gtr = !b.has("gtr2");
+    for t in &mut b.tracks {
+        let fx = &mut t.fx;
+        let mut widen = |w: f32| match fx.iter_mut().find_map(|f| match f {
+            FxSpec::Width(x) => Some(x),
+            _ => None,
+        }) {
+            Some(x) => x.amount = x.amount.max(w),
+            None => fx.push(fx!(Width { amount: w })),
+        };
+        let pan = match t.name.as_str() {
+            "lead" | "tri" => Some(0.0),
+            "pulse2" if chip => Some(0.8 * s),
+            "arp" if chip => {
+                fx.retain(|f| !matches!(f, FxSpec::Notepan(_)));
+                Some(-0.8 * s)
+            }
+            "hat" => Some(if chip { -0.5 * s } else { 0.55 * s }),
+            "ohat" => Some(-0.5 * s),
+            "shaker" => Some(-0.7 * s),
+            "lead2" => Some(0.6 * s),
+            "keys" | "orch" => Some(-0.55 * s),
+            "gtr" if lone_gtr => {
+                fx.push(fx!(Chorus {
+                    mix: 0.5,
+                    phase: 0.5
+                }));
+                Some(0.3 * s)
+            }
+            "gtr" => Some(-0.65 * s),
+            "gtr2" => Some(0.65 * s),
+            "gtr_lead" => Some(-0.4 * s),
+            "ep" | "pno" => Some(0.45 * s),
+            "str" => {
+                widen(1.5);
+                Some(-0.5 * s)
+            }
+            "chords" => {
+                widen(1.6);
+                Some(-0.2 * s)
+            }
+            "pad" | "pad2" | "vox" => {
+                widen(1.7);
+                None
+            }
+            "riser" | "downlift" | "uplift" | "fall" | "rev_crash" | "impact" | "chime_up"
+            | "chime_down" => {
+                // 2 小節で左右を 1 往復 (拍に同期)
+                fx.push(fx!(Autopan {
+                    period: 8.0,
+                    depth: 0.6
+                }));
+                None
+            }
+            _ => None,
+        };
+        let deep = match t.name.as_str() {
+            "perc" => 0.85,
+            "arp" => 0.7,
+            "pizz" => 0.6,
+            _ => 0.0,
+        };
+        for f in fx.iter_mut() {
+            if let FxSpec::Notepan(n) = f {
+                n.depth = n.depth.max(deep);
+            }
+        }
+        if let Some(x) = pan {
+            t.pan = x;
+        }
+    }
+    // ブレイク・落ちサビ (鍵盤が主題で、左右の相手がいない) は鍵盤を中央に寄せる
+    let end = p.secs.last().map_or(0, |x| x.end());
+    // ノートの無い keys (finish で消える) にオートメーションを置くと残ってしまう
+    let keys = b
+        .tracks
+        .iter()
+        .any(|t| t.name == "keys" && t.clips.iter().any(|c| c.param.is_none()));
+    for sec in p
+        .secs
+        .iter()
+        .filter(|x| matches!(x.part, super::Part::Quiet | super::Part::Break))
+    {
+        if keys {
+            b.hold("keys", "pan", sec.at, 0.0);
+            if sec.end() < end {
+                b.hold("keys", "pan", sec.end(), -0.55 * s);
+            }
+        }
+    }
+    // マスターの幅: ドロップで広げ、ヴァース・ビルド・ブレイクは少し狭める (セットアップ・イントロ・アウトロはそのまま)
+    for sec in &p.secs {
+        use crate::score::SectionKind as K;
+        let w = match sec.kind() {
+            K::Drop => 1.35,
+            K::Verse | K::Build | K::Break => 0.85,
+            _ => 1.0,
+        };
+        let clip = b.env(&format!("hold_{w}"), &format!("0={w} 1={w}"), false);
+        b.master.push(crate::score::Placement {
+            clip,
+            at: crate::score::Pos::bar(sec.at),
+            loops: 1,
+            transpose: 0,
+            octave: 0,
+            follow: Follow::None,
+            param: Some("fx.width.amount".into()),
+        });
     }
 }
