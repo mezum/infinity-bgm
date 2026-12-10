@@ -255,6 +255,12 @@ fn pump_report() {
                                 !matches!(f, FxSpec::Comp(c) if c.source.starts_with("kick"))
                                     && !matches!(f, FxSpec::Duck(_))
                             });
+                            // 外した duck へのオートメーション (トランスのキックのフェードの fx.duck.depth) も外す
+                            t.clips.retain(|c| {
+                                !c.param
+                                    .as_deref()
+                                    .is_some_and(|p| p.starts_with("fx.duck."))
+                            });
                         }
                     }
                     let pcm = crate::render(&x).unwrap().pcm;
@@ -571,6 +577,105 @@ fn euro_report() {
     println!("リフの音価: {}", pct(&r.riff_len));
     println!("サビの 16 分: {:.0}%", r.sabi16 * 100.0);
     println!("リード: {:?}", r.lead);
+}
+
+/// ユーロビートのリードの厚み (docs/sound_design.md「ユーロビートのリード」)。厚いリード (euro_thick_lead) の曲ごとに、
+/// lead トラックを従来のシンセリフ用 (euro_hyper_saw の曲の lead トラック: 音源・音量・チェーン) に差し替えた版と比べる。
+/// (1) 単体: チェーン込みで LEAD_PHRASE をソロ描画した厚みの指標、(2) 曲中: サビ (ドロップ) の小節での
+/// lead だけの RMS と曲全体の RMS の差、曲全体の RMS・peak・モノラル化での低下。
+/// `cargo test --release -- --ignored euro_lead_report --nocapture`
+#[test]
+#[ignore]
+fn euro_lead_report() {
+    let songs: Vec<Score> = SEEDS
+        .iter()
+        .copied()
+        .chain(100..110)
+        .map(|seed| generate(Genre::Eurobeat, seed, &Options::default()))
+        .collect();
+    let donor = songs
+        .iter()
+        .find(|s| preset_of(s, "lead").as_deref() == Some("EuroHyperSaw"))
+        .and_then(|s| s.tracks.iter().find(|t| t.name == "lead"))
+        .unwrap()
+        .clone();
+    let solo = |s: &Score| {
+        let mut t = s.tracks.iter().find(|t| t.name == "lead").unwrap().clone();
+        t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+        t.pan = 0.0;
+        t.clips = vec![Placement {
+            clip: "c".into(),
+            at: Pos::START,
+            loops: 1,
+            transpose: 0,
+            octave: 0,
+            follow: Follow::None,
+            param: None,
+        }];
+        let mut x = one_score("{type: synth}", LEAD_PHRASE, 3);
+        x.tracks = vec![t];
+        lead_feats(&crate::render(&x).unwrap().pcm)
+    };
+    // サビの小節での lead だけの RMS - 曲全体の RMS、曲全体の RMS・peak・モノラル化
+    let in_song = |s: &Score| {
+        let r = crate::render(s).unwrap();
+        let mut only = s.clone();
+        for t in only.tracks.iter_mut().filter(|t| t.name != "lead") {
+            t.volume = 0.0;
+            t.clips.retain(|c| c.param.as_deref() != Some("volume"));
+        }
+        let l = crate::render(&only).unwrap();
+        let fr = &r.meta.bars;
+        let (mut a, mut b, mut n) = (0f64, 0f64, 0usize);
+        for sec in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
+            let (i, e) = (
+                fr[sec.at as usize - 1] as usize * 2,
+                fr[(sec.at + sec.bars - 1) as usize] as usize * 2,
+            );
+            a += l.pcm[i..e].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+            b += r.pcm[i..e].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+            n += e - i;
+        }
+        let m = measure(&r.pcm);
+        let peak = 20.0 * r.pcm.iter().fold(0f32, |m, x| m.max(x.abs())).log10();
+        (10.0 * (a / b).log10(), m.rms_db, peak, m.mono_db, n)
+    };
+    println!(
+        "| seed | 版 | RMS | 胴 200–1k | 輝き 2–8k | 密度 Hz | 相関 | モノ化 | 立ち上がり ms | サビの lead − 全体 | 曲 RMS | peak | 曲のモノ化 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let rows: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = songs
+            .iter()
+            .filter(|s| preset_of(s, "lead").as_deref() == Some("EuroThickLead"))
+            .map(|s| {
+                let donor = donor.clone();
+                let solo = &solo;
+                let in_song = &in_song;
+                sc.spawn(move || {
+                    let mut old = s.clone();
+                    let t = old.tracks.iter_mut().find(|t| t.name == "lead").unwrap();
+                    (t.inst, t.volume, t.fx) = (donor.inst, donor.volume, donor.fx);
+                    [("厚い", s), ("従来", &old)]
+                        .iter()
+                        .map(|(k, x)| {
+                            let f = solo(x);
+                            let (d, rms, pk, mono, _) = in_song(x);
+                            format!(
+                                "| {} | {k} | {:.1} | {:.1} | {:.1} | {:.0} | {:.2} | {:.2} | {:.0} | {d:.1} | {rms:.1} | {pk:.1} | {mono:.2} |",
+                                s.seed, f.rms, f.body, f.air, f.density, f.corr, f.mono_db, f.rise_ms
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for r in rows {
+        println!("{r}");
+    }
 }
 
 /// 楽器系の音源の使い方: 25 曲 × ジャンルの使用数と、同じ役割の既存の音との音量差。

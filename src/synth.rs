@@ -811,7 +811,7 @@ impl Preset {
                 // 内側に寄った配分でデチューン (中央を残す mix) + 1 オクターブ下の saw (胴) + 1 オクターブ上の矩形波 (輝き)。
                 // 発音の頭だけピッチを 1 オクターブ上から落としデチューンを広げ (抜け)、ノイズは頭の息 + 薄い持続
                 (s.unison, s.detune, s.detune_shape) = (9, 0.2, 1.45);
-                (s.spread, s.uni_mix) = (0.85, 0.7);
+                (s.spread, s.uni_mix) = (0.9, 0.75);
                 (s.sub, s.sub_wave) = (0.45, Wave::Saw);
                 (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.22, 12.0);
                 (s.noise, s.noise_decay, s.noise_floor) = (0.14, 0.03, 0.3);

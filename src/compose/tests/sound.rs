@@ -418,14 +418,16 @@ pub(super) fn euro_shape(seeds: &[u64]) -> EuroShape {
 }
 
 /// ユーロビートの形 (25 曲): サビ・リフのハットは C C O - の基本形、ベースは裏打ちが主でオクターブ系も残る、
-/// リフは 16 分主体でサビ (歌メロ相当) は 16 分主体にしない、リードは既定の歪んだ supersaw が多数で他も使う
+/// リフは 16 分主体でサビ (歌メロ相当) は 16 分主体にしない、リードは既定の厚いリード (euro_thick_lead) が多数で、
+/// 従来のシンセリフ用 (euro_hyper_saw) ほかも使う
 #[test]
 fn eurobeat_shape() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
     let r = euro_shape(&seeds);
     let b = |k: &str| r.bass.get(k).copied().unwrap_or(0.0);
+    let thick = r.lead.get("EuroThickLead").copied().unwrap_or(0);
     let hyper = r.lead.get("EuroHyperSaw").copied().unwrap_or(0);
-    let others = seeds.len() - hyper;
+    let others = seeds.len() - thick;
     let checks = [
         ("ハットの基本形", r.hat_basic >= 0.9),
         ("裏打ちベース", b("bass_off") >= 0.5),
@@ -438,7 +440,10 @@ fn eurobeat_shape() {
             r.riff_len.get("16 分").copied().unwrap_or(0.0) >= 0.75,
         ),
         ("サビの 16 分", r.sabi16 <= 0.2),
-        ("新リードの使用率", hyper * 2 > seeds.len() && others >= 3),
+        (
+            "厚いリードの使用率",
+            thick * 2 > seeds.len() && hyper >= 2 && others >= 5,
+        ),
     ];
     let bad: Vec<_> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(
@@ -932,7 +937,8 @@ pub(super) struct LeadFeats {
     pub(super) rise_ms: f64,
 }
 
-pub(super) const LEAD_PHRASE: &str = "1':16 3' 5' 8' 5' 3' 1' 3' 5' 3' 1' 3' 5' 8' 5' 3' | 1'':1 | .:1";
+pub(super) const LEAD_PHRASE: &str =
+    "1':16 3' 5' 8' 5' 3' 1' 3' 5' 3' 1' 3' 5' 8' 5' 3' | 1'':1 | .:1";
 
 pub(super) fn lead_feats(pcm: &[f32]) -> LeadFeats {
     let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
@@ -984,7 +990,9 @@ fn euro_thick_lead() {
     let one = |p: &str, notes: &str| one_score(&format!("{{type: synth, preset: {p}}}"), notes, 3);
     let s = one("euro_thick_lead", LEAD_PHRASE);
     let x = crate::render(&s).unwrap().pcm;
-    let old = crate::render(&one("euro_hyper_saw", LEAD_PHRASE)).unwrap().pcm;
+    let old = crate::render(&one("euro_hyper_saw", LEAD_PHRASE))
+        .unwrap()
+        .pcm;
     let (t, h) = (lead_feats(&x), lead_feats(&old));
     println!("thick {t:?}\nhyper {h:?}");
     assert!(x.iter().all(|v| v.is_finite()) && peak(&x) < 0.88);
@@ -995,7 +1003,12 @@ fn euro_thick_lead() {
     let half = ex.len() / 3;
     assert!(ex.iter().all(|v| v.is_finite()) && peak(&ex) < 0.95);
     assert!(rms_db(&ex[..half]) > -60.0 && rms_db(&ex[half..2 * half]) > -60.0);
-    assert!((t.rms - h.rms).abs() < 6.0, "音量 {:.1} / {:.1}", t.rms, h.rms);
+    assert!(
+        (t.rms - h.rms).abs() < 6.0,
+        "音量 {:.1} / {:.1}",
+        t.rms,
+        h.rms
+    );
     assert!(t.body > h.body + 1.5, "胴 {:.1} / {:.1}", t.body, h.body);
     assert!(
         t.density > h.density * 1.2,

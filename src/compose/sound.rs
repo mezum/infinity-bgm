@@ -258,8 +258,9 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         // ジャンル間で同じ音色を使い回さない (big room の矩形波重ねはユーロビートだけ、チップ風はチップチューンだけ)
         Trance => &[Lead::Supersaw, Lead::Supersaw, Lead::Trance],
         Edm => &[Lead::Bigroom, Lead::Bigroom, Lead::FmBrass],
-        // 既定は厚いリード (5/9)。従来のシンセリフ用の歪んだ supersaw・明るい saw リード・矩形波重ねは時々
+        // 既定は厚いリード (6/10)。従来のシンセリフ用の歪んだ supersaw・明るい saw リード・矩形波重ねは時々
         Eurobeat => &[
+            Lead::Thick,
             Lead::Thick,
             Lead::Thick,
             Lead::Thick,
@@ -1539,7 +1540,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
             synth(Some(Preset::EuroThickLead), |s| {
                 route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
             }),
-            0.13,
+            0.17,
             vec![
                 fx!(Drive {
                     amount: 2.0,
