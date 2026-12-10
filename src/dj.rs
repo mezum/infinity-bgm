@@ -2190,7 +2190,7 @@ mod tests {
                     ..Options::default()
                 };
                 let g = match &opts.after {
-                    Some(a) => next_genre(&GENRES, Some(a), (i as f64 * 0.618).fract()),
+                    Some(a) => next_genre(&GENRES, Some(a), &[], (i as f64 * 0.618).fract()),
                     None => GENRES[i as usize % 5],
                 };
                 let s = generate(g, i * 31 + 5, &opts);

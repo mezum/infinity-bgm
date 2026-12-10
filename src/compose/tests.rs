@@ -1652,7 +1652,7 @@ fn follows_previous_song() {
     let mut prev = generate(Genre::House, 1, &Options::default());
     for i in 0..30u64 {
         let after = After::of(&prev);
-        let g = next_genre(&GENRES, Some(&after), (i as f64 * 0.618).fract());
+        let g = next_genre(&GENRES, Some(&after), &[], (i as f64 * 0.618).fract());
         let opts = Options {
             after: Some(after),
             ..Options::default()

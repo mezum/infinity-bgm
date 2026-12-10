@@ -151,6 +151,8 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
     // 直近の曲名の単語 (同じ単語が近くで続かないように、次の曲名ではこれを避ける)
     let mut recent: std::collections::VecDeque<String> = Default::default();
     let mut titles: std::collections::VecDeque<String> = Default::default();
+    // 直近 10 曲のジャンル (比率の偏りを戻す。next_genre)
+    let mut history: std::collections::VecDeque<Genre> = Default::default();
     move |genres, after| {
         // SplitMix64
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -163,7 +165,16 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
         } else {
             genres
         };
-        let genre = next_genre(pool, after, (z >> 11) as f64 / (1u64 << 53) as f64);
+        let genre = next_genre(
+            pool,
+            after,
+            history.make_contiguous(),
+            (z >> 11) as f64 / (1u64 << 53) as f64,
+        );
+        history.push_back(genre);
+        if history.len() > 10 {
+            history.pop_front();
+        }
         let opts = Options {
             after: after.cloned(),
             avoid_words: recent.iter().cloned().collect(),
@@ -185,15 +196,15 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
     }
 }
 
-/// 次の曲のジャンル (`r` は [0, 1) の乱数)。重ねる繋ぎ ([`Link::Overlap`]) なら、前の曲のテンポから
-/// [`OVERLAP_STEP`] 以内を範囲に含むジャンルだけから選ぶ (前の曲と同じジャンルは常に入る)。重ねない繋ぎ・最初の曲は
-/// `pool` から一様に選ぶ。
+/// 次の曲のジャンル (`r` は [0, 1) の乱数、`recent` は直近の曲のジャンル)。重ねる繋ぎ ([`Link::Overlap`]) なら、
+/// 前の曲のテンポから [`OVERLAP_STEP`] 以内を範囲に含むジャンルだけから選ぶ (前の曲と同じジャンルは常に入る)。
+/// 重ねない繋ぎ・最初の曲は `pool` 全部から選ぶ。
 ///
-/// 重ねるときの重みは、前の曲と違うジャンルがそれぞれ 1 / |pool|、残りを前の曲と同じジャンルにする。
-/// 重ねられる関係は (テンポが範囲の端にあるかを除けば) 対称なので、遷移行列が対称 = 二重確率行列になり、
-/// 長く流したときのジャンルの比率は重ねる割合やテンポ域の重なり方によらず一様になる (テンポ域が孤立した
-/// ジャンルも、入りにくく出にくいことはない。続く長さが少し長くなるだけ。docs/metrics.md)
-pub fn next_genre(pool: &[Genre], after: Option<&After>, r: f64) -> Genre {
+/// 重ねるときの重みは、前の曲と違うジャンルがそれぞれ 1 / |pool|、残りを前の曲と同じジャンルにする (重ねられる関係が
+/// 対称なら遷移が二重確率行列になり、比率が一様になる)。ただしテンポ域の幅と重なり方が違うので関係は対称ではなく、
+/// 広い域や真ん中の域 (chiptune・trance) に寄り、端の域 (house・eurobeat) が減る。そこで全ての重みに
+/// 1 / (1 + 直近の曲数) を掛けて、出ていないジャンルを選びやすくする (docs/metrics.md の「テンポとジャンル」)
+pub fn next_genre(pool: &[Genre], after: Option<&After>, recent: &[Genre], r: f64) -> Genre {
     let w: Vec<f64> = match after.filter(|a| a.link == Link::Overlap) {
         Some(a) => {
             let near = |g: Genre| {
@@ -218,6 +229,11 @@ pub fn next_genre(pool: &[Genre], after: Option<&After>, r: f64) -> Genre {
     } else {
         vec![1.0; pool.len()]
     };
+    let w: Vec<f64> = pool
+        .iter()
+        .zip(w)
+        .map(|(g, w)| w / (1 + recent.iter().filter(|&r| r == g).count()) as f64)
+        .collect();
     let mut x = r * w.iter().sum::<f64>();
     for (g, w) in pool.iter().zip(&w) {
         if x < *w {
@@ -421,6 +437,7 @@ impl Sec {
 pub const OVERLAP_STEP: f64 = 3.0;
 
 /// 重ねる繋ぎのテンポ: 前の曲から -2〜+2 BPM (0・±1 が多い) のランダムウォークを、ジャンルの範囲に収める。
+/// 1 割は範囲の中央の側へ 1 BPM。
 /// 前の曲が別のジャンル (範囲の外) なら範囲の端に寄る ([`OVERLAP_STEP`] 以内)
 fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
     let (lo, hi) = bpm_range(g);
@@ -431,6 +448,10 @@ fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
         (1.0, 0.25),
         (2.0, 0.1),
     ]);
+    // 範囲の中央の側へ 1 割ずつ寄せる (広い範囲の端に張り付かず、典型的なテンポへ戻る。重ねる種類に固定していても、
+    // 中央を通って隣のジャンルの域へ届く)
+    let toward = if prev.round() < (lo + hi) / 2.0 { 1.0 } else { -1.0 };
+    let step = if rng.chance(0.1) { toward } else { step };
     (prev.round() + step).clamp(lo, hi)
 }
 
