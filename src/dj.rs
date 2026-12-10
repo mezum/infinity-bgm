@@ -787,7 +787,7 @@ impl Transition {
                 // 最初の GRAB 拍で等速からスクラッチの動きへ滑らかに移す
                 const GRAB: f64 = 0.1;
                 let w = smooth(ramp(x, 0.0, GRAB)) as f64;
-                self.a0 + x * (1.0 - w) + w * scratch(x * 4.0 / bl) * bl / 4.0
+                self.a0 + x * (1.0 - w) + w * scratch(x, bl)
             }
             TransitionKind::Roll => {
                 // 開始小節 (次のセクションの頭) から loop_bars 小節をループ。hold 以降はループの頭を保ったまま長さを半分ずつ詰める
@@ -1012,19 +1012,41 @@ fn out_cues(
     v
 }
 
-/// スクラッチの動き (4/4 の 1 小節を u = 0〜4 拍で表す)。戻り値は掴んだ位置からのずれ (拍)
-fn scratch(u: f64) -> f64 {
+/// スクラッチの最後の回転 (逆に弾いたレコードが止まるまで) の長さ (A の拍)。
+/// 16 分のこすりの山 (速度 0) から始まるように 1/32 拍単位で 1.1 拍に近い値
+const SPIN: f64 = 1.125;
+/// 最後の回転の弾いた瞬間の速さ (倍、負 = 逆回転)。ここから 0 まで落ちる
+const SPIN_SPEED: f64 = -3.0;
+
+/// スクラッチの動き。x = 掴んでからの A の拍、bl = 1 小節の拍数。戻り値は掴んだ位置からのずれ (拍)。
+/// 小節の最後の [`SPIN`] 拍が最後の回転で、それより前はこすり ([`rub`]) をそのまま使う
+fn scratch(x: f64, bl: f64) -> f64 {
+    let rub = |x: f64| rub(x * 4.0 / bl) * bl / 4.0;
+    let s = (bl - SPIN).max(0.0);
+    if x < s {
+        rub(x)
+    } else {
+        rub(s) + SPIN * spin((x - s) / SPIN)
+    }
+}
+
+/// こすり (4/4 の 1 小節を u = 0〜4 拍で表す)。戻り値は掴んだ位置からのずれ (拍)
+fn rub(u: f64) -> f64 {
     use std::f64::consts::TAU;
     if u < 2.0 {
         // 8 分ごとのベイビースクラッチ (前後に 1/4 拍、最大 1.6 倍速)
         0.25 * (1.0 - (TAU * u / 0.5).cos()) / 2.0
-    } else if u < 3.0 {
+    } else {
         // 16 分で細かく
         0.125 * (1.0 - (TAU * u / 0.25).cos()) / 2.0
-    } else {
-        // 最後の 1 拍は加速しながら巻き戻す (最後は 3 倍速の逆再生)
-        -1.5 * (u - 3.0).powi(2)
     }
+}
+
+/// 最後の回転の進み (p = 0〜1 は回転の中の割合、戻り値は SPIN 拍あたりの拍)。
+/// 速さは SPIN_SPEED から 0 へ直線で落ちる (一定の摩擦で止まるターンテーブルの減速。音程も直線で下がる)
+fn spin(p: f64) -> f64 {
+    let p = p.clamp(0.0, 1.0);
+    SPIN_SPEED * (p - p * p / 2.0)
 }
 
 // ---------------------------------------------------------------------------
@@ -2091,6 +2113,37 @@ mod tests {
                 near.click
             );
         }
+    }
+
+    /// スクラッチの最後の回転: 小節の最後の約 1.1 拍で、逆に弾いた速さが直線で 0 まで落ち、止まった所で B が入る。
+    /// それより前のこすりは変わらない
+    #[test]
+    fn scratch_last_spin_slows_to_stop() {
+        let speed = |x: f64, bl: f64| (scratch(x + 1e-6, bl) - scratch(x - 1e-6, bl)) / 2e-6;
+        for bl in [4.0, 3.0] {
+            let s = bl - SPIN;
+            assert!((1.05..=1.15).contains(&SPIN));
+            // こすりの最後は山 (速度 0) で、そこから弾く
+            if bl == 4.0 {
+                assert!(speed(s - 1e-4, bl).abs() < 0.01);
+                for i in 0..280 {
+                    let x = i as f64 * 0.01;
+                    assert_eq!(scratch(x, bl), rub(x), "{x}");
+                }
+            }
+            assert!((speed(s + 1e-4, bl) - SPIN_SPEED).abs() < 0.01);
+            let mut last = f64::MAX;
+            for i in 1..=100 {
+                let v = speed(s + SPIN * i as f64 / 100.0 - 1e-5, bl).abs();
+                assert!(v < last, "{bl}: {i}");
+                last = v;
+            }
+            assert!(last < 0.01, "{bl}: 最後の速さ {last}");
+        }
+        // B は小節頭 (A が止まった所) で入る
+        let (a, _) = songs();
+        let (_, bl, enter, _) = span(TransitionKind::Scratch, a, a.mix_out_bar() - 1, 0);
+        assert_eq!(enter, bl);
     }
 
     #[test]
