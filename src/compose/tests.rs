@@ -266,3 +266,132 @@ fn melody_report() {
         );
     }
 }
+
+/// ミックスの計測値 (帯域ごとのエネルギー比、L/R 相関、モノラル化での低下)
+struct Mix {
+    rms_db: f64,
+    /// <120 / 120–500 / 500–2k / 2k–8k / >8k Hz の割合 (dB、全体比)
+    bands: [f64; 5],
+    /// L/R の相関係数
+    corr: f64,
+    /// (L+R)/2 の RMS とステレオ RMS の差 (dB、0 に近いほどモノラル互換)
+    mono_db: f64,
+}
+
+const BAND_EDGES: [f32; 4] = [120.0, 500.0, 2000.0, 8000.0];
+
+/// 2 段の Butterworth ローパス (24 dB/oct) を通したエネルギーの差で帯域ごとのエネルギーを近似する
+fn measure(pcm: &[f32]) -> Mix {
+    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+    let energy = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+    let lowpass = |x: &[f32], fc: f32| -> Vec<f32> {
+        let w = std::f32::consts::TAU * fc / 48_000.0;
+        let (s, c) = w.sin_cos();
+        let al = s / std::f32::consts::SQRT_2;
+        let a0 = 1.0 + al;
+        let (b0, b1, a1, a2) = (
+            (1.0 - c) / 2.0 / a0,
+            (1.0 - c) / a0,
+            -2.0 * c / a0,
+            (1.0 - al) / a0,
+        );
+        let mut y = x.to_vec();
+        for _ in 0..2 {
+            let (mut x1, mut x2, mut y1, mut y2) = (0f32, 0f32, 0f32, 0f32);
+            for v in y.iter_mut() {
+                let out = b0 * *v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+                (x2, x1, y2, y1) = (x1, *v, y1, out);
+                *v = out;
+            }
+        }
+        y
+    };
+    let total = energy(&mono).max(1e-12);
+    let below: Vec<f64> = BAND_EDGES
+        .iter()
+        .map(|&f| energy(&lowpass(&mono, f)))
+        .collect();
+    let mut bands = [0.0; 5];
+    let mut prev = 0.0;
+    for (i, b) in below.iter().chain([total].iter()).enumerate() {
+        bands[i] = 10.0 * ((b - prev).max(1e-12) / total).log10();
+        prev = *b;
+    }
+    let (mut ll, mut rr, mut lr) = (0f64, 0f64, 0f64);
+    for f in pcm.chunks(2) {
+        let (l, r) = (f[0] as f64, f[1] as f64);
+        (ll, rr, lr) = (ll + l * l, rr + r * r, lr + l * r);
+    }
+    let n = pcm.len() as f64;
+    Mix {
+        rms_db: 10.0 * (energy(pcm) / n).log10(),
+        bands,
+        corr: lr / (ll * rr).sqrt().max(1e-12),
+        mono_db: 10.0 * (total / (n / 2.0) / (energy(pcm) / n)).log10(),
+    }
+}
+
+/// ミックスの検証表: 全ジャンル × 5 シードの RMS・ピーク・リミッタ前ピーク・帯域バランス・ステレオ・描画時間。
+/// 1 シード目はトラックごとのソロでもステレオを測る。
+/// `cargo test --release -- --ignored mix_report --nocapture --test-threads=1`
+#[test]
+#[ignore]
+fn mix_report() {
+    println!(
+        "| genre | seed | 長さ | RMS | peak | リミッタ前 | <120 | 120–500 | 500–2k | 2k–8k | >8k | 相関 | モノ化 | 描画秒 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let mut solo_rows = vec![];
+    for g in GENRES {
+        for seed in SEEDS {
+            let s = generate(g, seed, &Options::default());
+            let s = Score::from_yaml(&s.to_yaml().unwrap()).unwrap();
+            let t0 = std::time::Instant::now();
+            let r = crate::render(&s).unwrap();
+            let el = t0.elapsed().as_secs_f64();
+            assert!(r.pcm.iter().all(|x| x.is_finite()), "{g:?} {seed}: NaN");
+            let secs = r.pcm.len() as f64 / 2.0 / 48000.0;
+            let peak = 20.0 * r.pcm.iter().fold(0f32, |m, x| m.max(x.abs())).log10();
+            let mut quiet = s.clone();
+            quiet.master.volume *= 0.5;
+            let rq = crate::render(&quiet).unwrap();
+            let pre = 20.0 * rq.pcm.iter().fold(0f32, |m, x| m.max(x.abs())).log10() + 6.02;
+            let m = measure(&r.pcm);
+            println!(
+                "| {g:?} | {seed} | {}:{:02} | {:.1} | {peak:.1} | {pre:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.2} | {:.1} | {el:.2} |",
+                secs as u32 / 60,
+                secs as u32 % 60,
+                m.rms_db,
+                m.bands[0],
+                m.bands[1],
+                m.bands[2],
+                m.bands[3],
+                m.bands[4],
+                m.corr,
+                m.mono_db,
+            );
+            if seed != SEEDS[0] {
+                continue;
+            }
+            // トラックごとのソロ (他のトラックは volume 0。サイドチェインの検出は volume の前なので効いたまま)
+            for i in 0..s.tracks.len() {
+                let mut solo = s.clone();
+                for (j, t) in solo.tracks.iter_mut().enumerate() {
+                    if j != i {
+                        t.volume = 0.0;
+                        t.clips.retain(|c| c.param.as_deref() != Some("volume"));
+                    }
+                }
+                let m = measure(&crate::render(&solo).unwrap().pcm);
+                solo_rows.push(format!(
+                    "| {g:?} | {} | {:.1} | {:.2} | {:.1} |",
+                    s.tracks[i].name, m.rms_db, m.corr, m.mono_db
+                ));
+            }
+        }
+    }
+    println!("\n| genre | track | RMS | 相関 | モノ化 |\n|---|---|---|---|---|");
+    for r in solo_rows {
+        println!("{r}");
+    }
+}
