@@ -756,7 +756,7 @@ fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, rema
             .unwrap_or(want);
     }
     if d.abs() >= 2 {
-        if d.abs() >= 3 && rng.chance(st.p_skip) {
+        if d.abs() >= 3 && rng.chance(st.p_skip.max(0.4)) {
             // 和音の跳躍 (アルペジオ)。目標を越えない範囲のコードトーン
             if let Some(x) = (2..d.abs())
                 .map(|k| c + d.signum() * k)
@@ -771,7 +771,12 @@ fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, rema
         return c;
     }
     if d == 0 {
-        return c + if rng.chance(0.6) { 1 } else { -1 };
+        // 刺繍音 (2 度の往復) ばかりにならないよう、4 割は 3 度上下のコードトーンに跳んで戻る
+        let d = if rng.chance(0.6) { 1 } else { -1 };
+        if rng.chance(0.4) && h.is_ct(t, c + 2 * d) {
+            return c + 2 * d;
+        }
+        return c + d;
     }
     if remaining == 1 {
         // 目標の隣 (c と反対側) から入るか、c の反対側の刺繍音
@@ -842,8 +847,29 @@ fn assign(
         }
         fig = *rng.weighted(st.figures);
     }
-    for n in ns.iter_mut() {
-        n.fig = fig;
+    // 骨格音の間ごとに、3 割は別の音型を混ぜる (分散和音と順次の混合。1 つの音型だけだと
+    // 3 度ばかり・2 度ばかりの単調な線になる)
+    let n = ns.len();
+    let mut k = 0;
+    while k < n {
+        if ns[k].anchor() {
+            ns[k].fig = fig;
+            k += 1;
+            continue;
+        }
+        let j = (k..n).find(|&x| ns[x].anchor()).unwrap_or(n);
+        let f = if rng.chance(0.3) {
+            match *rng.weighted(st.figures) {
+                Figure::Pedal => Figure::Line,
+                f => f,
+            }
+        } else {
+            fig
+        };
+        for x in &mut ns[k..j] {
+            x.fig = f;
+        }
+        k = j;
     }
     if fig == Figure::Pedal {
         set_pedal(rng, st, h, ns);
@@ -870,8 +896,8 @@ fn set_pedal(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note]) {
         lo - 5..=lo - 1
     };
     let best = range
-        // どの骨格音からも 1 オクターブ以内 (それより離れると無意味な乱高下になる)
-        .filter(|&c| c >= st.lo - 3 && c <= st.hi + 3 && c - lo <= 7 && hi - c <= 7)
+        // どの骨格音からも 6 度以内 (7 度以上の往復は無意味な乱高下に聞こえる)
+        .filter(|&c| c >= st.lo - 3 && c <= st.hi + 3 && c - lo <= 5 && hi - c <= 5)
         .max_by_key(|&c| {
             let fit = weak.iter().filter(|&&i| h.is_ct(ns[i].start, c)).count() as i32;
             // 主音と 5 度を好む
@@ -884,10 +910,10 @@ fn set_pedal(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note]) {
                 ns[i].step = p;
             }
         }
-        // 置ける音が無ければ順次で埋める
+        // 置ける音が無い (骨格音の幅が広い) ときは分散和音で埋める
         None => {
             for n in ns.iter_mut() {
-                n.fig = Figure::Line;
+                n.fig = Figure::Arp;
             }
         }
     }
