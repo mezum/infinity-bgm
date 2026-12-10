@@ -16,8 +16,8 @@ use super::{Builder, Plan, Rng};
 use crate::fx::{Comp, FxSpec};
 use crate::score::{Follow, Genre, Instrument};
 use crate::synth::{
-    DrumKind, DrumParams, EnvParams, FilterMode, LfoParams, LfoWave, ModDst, ModRoute, ModSrc,
-    NoiseKind, Preset, SynthParams, Wave,
+    DrumKind, DrumKit, DrumParams, EnvParams, FilterMode, LfoParams, LfoWave, ModDst, ModRoute,
+    ModSrc, NoiseKind, Preset, SynthParams, Wave,
 };
 
 /// `fx!(Eq { hp: 200.0 })` → `FxSpec::Eq(Eq { hp: 200.0, ..Default::default() })`
@@ -59,7 +59,19 @@ fn duck(source: &str, depth: f32, release: f32) -> FxSpec {
 
 /// キックと同じ拍に音がある (重なる) ベースのパターン。裏拍だけのパターンはキックと重ならない
 pub(super) fn bass_on_kick(pattern: &str) -> bool {
-    !matches!(pattern, "bass_off" | "bass_roll")
+    super::rhythm::on_kick(pattern)
+}
+
+/// ベースの音色とパターンの相性: アシッドのパターン (スライド付き) は acid で、acid は他のパターンでは使わない。
+/// reese は長い音のパターンだけ (短く刻むと唸りが出ない)
+fn fit_bass(g: Genre, pattern: &str, bass: Bass) -> Bass {
+    match bass {
+        _ if pattern == "bass_acid" => Bass::Acid,
+        Bass::Acid if g == Genre::Trance => Bass::TranceRolling,
+        Bass::Acid => Bass::SawPluck,
+        Bass::Reese if !super::rhythm::legato(pattern) => Bass::Growl,
+        b => b,
+    }
 }
 
 fn synth(preset: Option<Preset>, f: impl FnOnce(&mut SynthParams)) -> Instrument {
@@ -153,6 +165,12 @@ enum Lead {
     Organ,
     /// FM ベル (ハウス)
     Bell,
+    /// supersaw + 1 オクターブ下の saw (トランス)
+    Trance,
+    /// big room リード (広いデチューン + 矩形波 + 頭のピッチダイブ)
+    Bigroom,
+    /// ユーロビートの明るい saw リード
+    Euro,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -167,8 +185,14 @@ enum Bass {
     Reese,
     /// 鋸歯状波 + ドライブ (EDM)
     SawDrive,
-    /// オクターブベース (ユーロビート)
+    /// オクターブベース (ユーロビート、鋸歯状波 + 1 オクターブ下の矩形波)
     Octave,
+    /// M1 オルガンベース (ハウス)
+    HouseOrgan,
+    /// ローリングベース (トランス)
+    TranceRolling,
+    /// 歪ませたミッドベース (EDM、8 分でフィルタがうなる)
+    Growl,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -181,12 +205,17 @@ enum Chords {
     /// トランスのゲート: パッド系 (柔らかい)
     GatePad,
     Pluck,
+    /// big room の広いプラックコード
+    BigroomPluck,
     Brass,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Arp {
+    /// トランスのプラック
     Pluck,
+    /// 素の pluck (EDM)
+    EdmPluck,
     Bell,
     /// 撥弦 (ハープ / ギター風)
     Ks,
@@ -222,15 +251,16 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
     use Genre::*;
     let lead = *rng.pick(match g {
         House => &[Lead::Epiano, Lead::Epiano, Lead::Organ, Lead::Bell][..],
-        Trance => &[Lead::Supersaw, Lead::Supersaw, Lead::SawSquare],
-        Edm => &[Lead::SawSquare, Lead::Chip, Lead::FmBrass],
-        Eurobeat => &[Lead::SawSquare, Lead::Supersaw],
+        // ジャンル間で同じ音色を使い回さない (big room の矩形波重ねはユーロビートだけ、チップ風はチップチューンだけ)
+        Trance => &[Lead::Supersaw, Lead::Supersaw, Lead::Trance],
+        Edm => &[Lead::Bigroom, Lead::Bigroom, Lead::FmBrass],
+        Eurobeat => &[Lead::Euro, Lead::Euro, Lead::SawSquare],
         Chiptune => &[Lead::Chip],
     });
     let bass = *rng.pick(match g {
-        House => &[Bass::SawPluck, Bass::Acid, Bass::Fm][..],
-        Trance => &[Bass::SawPluck, Bass::SawPluck, Bass::Fm],
-        Edm => &[Bass::Reese, Bass::SawDrive, Bass::Fm],
+        House => &[Bass::HouseOrgan, Bass::SawPluck, Bass::Acid][..],
+        Trance => &[Bass::TranceRolling, Bass::TranceRolling, Bass::Acid],
+        Edm => &[Bass::Growl, Bass::Reese, Bass::SawDrive],
         Eurobeat => &[Bass::Octave, Bass::Octave, Bass::Fm],
         Chiptune => &[Bass::Octave], // 使わない
     });
@@ -240,13 +270,13 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         House if lead == Lead::Epiano => &[Chords::Stab, Chords::Stab, Chords::Organ],
         House => &[Chords::Stab, Chords::Organ, Chords::Epiano],
         Trance => &[Chords::GateSaw, Chords::GatePad],
-        Edm => &[Chords::Pluck, Chords::Pluck, Chords::Stab],
+        Edm => &[Chords::Pluck, Chords::BigroomPluck, Chords::BigroomPluck],
         Eurobeat => &[Chords::Brass],
         Chiptune => &[Chords::Pluck], // 使わない (チップチューンは chip() で別に作る)
     });
     let arp = *rng.pick(match g {
         Trance => &[Arp::Pluck, Arp::Pluck, Arp::Bell][..],
-        Edm => &[Arp::Pluck, Arp::Bell],
+        Edm => &[Arp::EdmPluck, Arp::EdmPluck],
         Eurobeat => &[Arp::Ks, Arp::Tri],
         _ => &[Arp::Pluck],
     });
@@ -277,10 +307,11 @@ fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
     use Genre::*;
     use Preset::*;
     sd.pad = *rng.pick(match g {
-        House => &[WarmPad, StringPad, PwmPad, Pad][..],
-        Trance => &[Pad, SweepPad, StringPad, WarmPad],
-        Edm => &[Pad, PwmPad, SweepPad, DarkPad],
-        Eurobeat => &[StringPad, StringPad, Pad, ChoirPad, PwmPad],
+        // ジャンルごとに重ならないようにする (ユーロビートはストリングス、ハウスは暖かい / PWM)
+        House => &[WarmPad, PwmPad][..],
+        Trance => &[Pad, SweepPad],
+        Edm => &[DarkPad, GlassPad],
+        Eurobeat => &[StringPad, StringPad, ChoirPad],
         Chiptune => &[Pad], // 使わない
     });
     let highs: Vec<Preset> = [AirPad, GlassPad, ChoirPad, StringPad]
@@ -302,8 +333,10 @@ fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
 pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
     let g = p.genre;
     let mut sd = choose(g, &mut Rng::new(p.seed, "sound"));
+    sd.bass = fit_bass(g, p.kit.bass, sd.bass);
     choose_layers(g, &mut Rng::new(p.seed, "layers"), &mut sd);
-    drums(b, g);
+    let kick = drums(b, g, p, &mut Rng::new(p.seed, "kit"));
+    fx_tracks(b, g);
     if g == Genre::Chiptune {
         chip(b, p, &sd);
         return;
@@ -312,7 +345,7 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
         // ゴーストキック: キックと同じ音色で音量 0。サイドチェインの検出元にだけ使う (配置は compose 側)
         b.track(
             "kick_sc",
-            drum(DrumKind::Kick, |d| d.tune = 0.0),
+            kick,
             0.0,
             0.0,
             vec![fx!(Eq {
@@ -330,22 +363,50 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
     leads(b, p, &sd);
 }
 
-fn drums(b: &mut Builder, g: Genre) {
+/// ジャンルのドラムキット (docs/sound_design.md「ドラムキット」)
+pub(super) fn kit_of(g: Genre) -> DrumKit {
+    match g {
+        Genre::House => DrumKit::House,
+        Genre::Trance => DrumKit::Trance,
+        Genre::Edm => DrumKit::Bigroom,
+        Genre::Eurobeat => DrumKit::Euro,
+        Genre::Chiptune => DrumKit::Chip,
+    }
+}
+
+/// キック (kick と kick_sc で同じ音にする)。big room は曲のキーの主音に合わせて音程を付ける
+fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     let chip = g == Genre::Chiptune;
+    let tune = match g {
+        Genre::House => *rng.pick(&[-1.0, -1.0, 0.0, 1.0]),
+        Genre::Trance => *rng.pick(&[0.0, -1.0, -2.0]),
+        // キットのキックの終点 50 Hz (≒ MIDI 31.35) から、主音の音名へ最短で (±6 半音)
+        Genre::Edm => ((p.root as f32 - 31.35 + 6.0).rem_euclid(12.0) - 6.0).round(),
+        Genre::Eurobeat => *rng.pick(&[0.0, 1.0, 2.0]),
+        Genre::Chiptune => 0.0,
+    };
+    drum(DrumKind::Kick, |d| {
+        d.kit = kit_of(g);
+        d.tone = if chip { 0.15 } else { 0.5 };
+        d.decay = if chip { 0.6 } else { 1.0 };
+        d.tune = tune;
+    })
+}
+
+fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
+    let chip = g == Genre::Chiptune;
+    let kit = kit_of(g);
     let noise = if chip {
         NoiseKind::Lfsr
     } else {
         NoiseKind::White
     };
     let none = (Follow::None, 0);
+    let kick = kick_inst(g, p, rng);
     // キック: サイドチェインの検出元。低域を少し持ち上げ、箱鳴り (350 Hz) を削る。中央・ドライ
     b.track(
         "kick",
-        drum(DrumKind::Kick, |d| {
-            d.tone = if chip { 0.15 } else { 0.5 };
-            d.decay = if chip { 0.6 } else { 1.0 };
-            d.tune = if g == Genre::House { -1.0 } else { 0.0 };
-        }),
+        kick.clone(),
         if chip { 0.45 } else { 0.5 },
         0.0,
         vec![fx!(Eq {
@@ -370,7 +431,7 @@ fn drums(b: &mut Builder, g: Genre) {
     };
     b.track(
         "clap",
-        drum(DrumKind::Clap, |_| {}),
+        drum(DrumKind::Clap, |d| d.kit = kit),
         0.32,
         0.0,
         vec![fx!(Eq { hp: 200.0 }), room(0.2)],
@@ -382,6 +443,7 @@ fn drums(b: &mut Builder, g: Genre) {
         drum(DrumKind::Snare, |d| {
             d.tone = 0.6;
             d.noise = noise;
+            d.kit = kit;
         }),
         if chip { 0.3 } else { 0.26 },
         0.0,
@@ -396,9 +458,15 @@ fn drums(b: &mut Builder, g: Genre) {
     b.track(
         "hat",
         drum(DrumKind::Hat, |d| {
-            d.noise = noise;
+            // チップのハットは時々 LFSR の短周期モード (金属的)
+            d.noise = if chip && rng.chance(0.4) {
+                NoiseKind::Metal
+            } else {
+                noise
+            };
             d.tone = 0.7;
             d.attack = 0.001;
+            d.kit = kit;
         }),
         0.16,
         0.15,
@@ -420,6 +488,7 @@ fn drums(b: &mut Builder, g: Genre) {
         drum(DrumKind::OpenHat, |d| {
             d.decay = 0.5;
             d.noise = noise;
+            d.kit = kit;
         }),
         0.17,
         -0.2,
@@ -433,17 +502,7 @@ fn drums(b: &mut Builder, g: Genre) {
     // パーカッション: ノートごとにランダムなパン + 短いディレイで隙間を埋める
     b.track(
         "perc",
-        if g == Genre::Eurobeat {
-            drum(DrumKind::Hat, |d| {
-                d.tone = 0.95;
-                d.decay = 0.7;
-            })
-        } else {
-            drum(DrumKind::Tom, |d| {
-                d.tune = if g == Genre::Edm { -3.0 } else { 7.0 };
-                d.decay = 0.5;
-            })
-        },
+        perc_inst(g, rng),
         0.16,
         0.0,
         vec![
@@ -464,6 +523,7 @@ fn drums(b: &mut Builder, g: Genre) {
         drum(DrumKind::Hat, |d| {
             d.tone = 0.9;
             d.decay = 0.4;
+            d.kit = kit;
         }),
         0.13,
         -0.35,
@@ -472,7 +532,10 @@ fn drums(b: &mut Builder, g: Genre) {
     );
     b.track(
         "crash",
-        drum(DrumKind::Crash, |d| d.noise = noise),
+        drum(DrumKind::Crash, |d| {
+            d.noise = noise;
+            d.kit = kit;
+        }),
         0.18,
         -0.15,
         vec![
@@ -533,6 +596,189 @@ fn drums(b: &mut Builder, g: Genre) {
         ],
         none,
     );
+    kick
+}
+
+/// 変わり目の FX のトラック (配置は transition.rs)。リバーブは使わない (1 曲のリバーブの本数を増やさない):
+/// 逆再生はそれ自体が膨らむ形なので幅だけ、インパクト・リフターはディレイで尾を引かせる。
+/// チップチューンは LFSR ノイズのスイープだけ
+fn fx_tracks(b: &mut Builder, g: Genre) {
+    let none = (Follow::None, 0);
+    let kit = kit_of(g);
+    if g == Genre::Chiptune {
+        for (name, kind) in [
+            ("chip_sweep", DrumKind::Riser),
+            ("chip_fall", DrumKind::Fall),
+        ] {
+            b.track(
+                name,
+                drum(kind, |d| d.noise = NoiseKind::Lfsr),
+                0.12,
+                0.0,
+                vec![
+                    fx!(Eq { hp: 300.0 }),
+                    fx!(Crush {
+                        bits: 6.0,
+                        mix: 0.4
+                    }),
+                ],
+                none,
+            );
+        }
+        return;
+    }
+    let tail = |time: f32, mix: f32| {
+        fx!(Delay {
+            time: time,
+            feedback: 0.35,
+            mix: mix,
+            lowcut: 300.0
+        })
+    };
+    // リバースシンバル: 長く減衰するクラッシュを逆再生 (decay を伸ばして、膨らみが長さ全体に掛かるようにする)
+    b.track(
+        "rev_crash",
+        drum(DrumKind::Crash, |d| {
+            (d.kit, d.reverse, d.decay) = (kit, true, 3.0)
+        }),
+        0.2,
+        0.1,
+        vec![
+            fx!(Eq {
+                hp: 300.0,
+                high: -2.0,
+                high_freq: 9000.0
+            }),
+            fx!(Width { amount: 1.5 }),
+        ],
+        none,
+    );
+    // リバースキック: 減衰を長くしたキックを逆再生 (サブの膨らみが吸い込むように立ち上がる)
+    b.track(
+        "rev_kick",
+        drum(DrumKind::Kick, |d| {
+            (d.kit, d.reverse, d.decay) = (kit, true, 2.5)
+        }),
+        0.3,
+        0.0,
+        vec![fx!(Eq {
+            hp: 40.0,
+            mid: -3.0,
+            mid_freq: 350.0
+        })],
+        none,
+    );
+    b.track(
+        "rev_clap",
+        drum(DrumKind::Clap, |d| {
+            (d.kit, d.reverse, d.decay) = (kit, true, 4.0)
+        }),
+        0.22,
+        0.0,
+        vec![fx!(Eq { hp: 300.0 }), fx!(Width { amount: 1.3 })],
+        none,
+    );
+    b.track(
+        "uplift",
+        drum(DrumKind::Uplifter, |_| {}),
+        0.1,
+        0.0,
+        vec![fx!(Eq { hp: 250.0 }), fx!(Width { amount: 1.4 })],
+        none,
+    );
+    // インパクト: 低域のヒットに 1 拍のディレイで尾を付ける
+    b.track(
+        "impact",
+        drum(DrumKind::Impact, |_| {}),
+        0.3,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 25.0,
+                lp: 8000.0
+            }),
+            tail(1.0, 0.2),
+        ],
+        none,
+    );
+    // サブドロップ: キックとぶつかる帯域なのでキックで軽くダッキング
+    b.track(
+        "subdrop",
+        drum(DrumKind::SubDrop, |_| {}),
+        0.3,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 25.0,
+                lp: 200.0
+            }),
+            duck("kick", 0.5, 0.5),
+        ],
+        none,
+    );
+    b.track(
+        "downlift",
+        drum(DrumKind::Downlifter, |_| {}),
+        0.1,
+        0.0,
+        vec![
+            fx!(Eq { hp: 200.0 }),
+            tail(1.0, 0.3),
+            fx!(Width { amount: 1.5 }),
+        ],
+        none,
+    );
+    if g == Genre::Eurobeat {
+        // オーケストラヒット: 和音を複数オクターブで 1 発 (follow: chord)
+        b.track(
+            "orch",
+            synth(Some(Preset::EuroOrchHit), |s| {
+                adsr(s, 0.001, 0.3, 0.0, 0.15);
+            }),
+            0.1,
+            0.0,
+            vec![
+                fx!(Eq {
+                    hp: 150.0,
+                    mid2: 2.0,
+                    mid2_freq: 2000.0
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                tail(0.75, 0.15),
+            ],
+            (Follow::Chord, 0),
+        );
+    }
+}
+
+/// パーカッション (ジャンルごとの候補からシードで選ぶ)
+fn perc_inst(g: Genre, rng: &mut Rng) -> Instrument {
+    let kit = kit_of(g);
+    match (g, rng.below(3)) {
+        // ハウス: コンガ / リムショット / カウベル
+        (Genre::House, 0) => drum(DrumKind::Tom, |d| {
+            (d.kit, d.tune, d.decay, d.tone) = (kit, 5.0, 0.7, 0.2)
+        }),
+        (Genre::House, 1) => drum(DrumKind::Rim, |d| d.tone = 0.6),
+        (Genre::House, _) => drum(DrumKind::Cowbell, |d| d.decay = 0.8),
+        // トランス: ボンゴ / コンガ風のタム
+        (Genre::Trance, 0) => drum(DrumKind::Tom, |d| {
+            (d.kit, d.tune, d.decay) = (kit, 12.0, 0.4)
+        }),
+        (Genre::Trance, _) => drum(DrumKind::Tom, |d| {
+            (d.kit, d.tune, d.decay) = (kit, 7.0, 0.5)
+        }),
+        // EDM: トライバルの低いタム / リム
+        (Genre::Edm, 2) => drum(DrumKind::Rim, |d| (d.tune, d.tone) = (-2.0, 0.4)),
+        (Genre::Edm, _) => drum(DrumKind::Tom, |d| {
+            (d.kit, d.tune, d.decay) = (kit, -3.0, 0.5)
+        }),
+        // ユーロビート: タンバリン風の金属的なハット / カウベル
+        (Genre::Eurobeat, 0) => drum(DrumKind::Cowbell, |d| (d.tune, d.decay) = (2.0, 0.6)),
+        _ => drum(DrumKind::Hat, |d| {
+            (d.kit, d.tone, d.decay) = (kit, 0.95, 0.7)
+        }),
+    }
 }
 
 /// チップチューン: 2A03 風 (パルス 2 本 + 三角波 + ノイズ)。リバーブとサイドチェインは使わず、
@@ -541,8 +787,7 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     let lo = p.lead_oct;
     b.track(
         "tri",
-        synth(None, |s| {
-            s.osc = Wave::Triangle;
+        synth(Some(Preset::ChipTri), |s| {
             s.voices = 1;
             adsr(s, 0.002, 0.1, 0.9, 0.02);
         }),
@@ -603,8 +848,8 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
     );
     b.track(
         "arp",
-        synth(None, |s| {
-            (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.125, 4);
+        synth(Some(Preset::ChipPulse12), |s| {
+            s.voices = 4;
             adsr(s, 0.001, 0.08, 0.5, 0.03);
         }),
         0.07,
@@ -671,7 +916,12 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound, p: &Plan) {
             synth(Some(Preset::Acid), |s| {
                 adsr(s, 0.002, 0.25, 0.5, 0.05);
                 s.sub = 0.4;
-                s.filter.cutoff = 320.0;
+                // トランスのアシッドはやや明るく、レゾナンスを抑えて長めに鳴らす (ローリングの代わり)
+                if g == Genre::Trance {
+                    (s.filter.cutoff, s.filter.reso, s.decay) = (420.0, 0.75, 0.3);
+                } else {
+                    s.filter.cutoff = 320.0;
+                }
             }),
             0.25,
             vec![
@@ -739,12 +989,50 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound, p: &Plan) {
                 sc(12.0),
             ],
         ),
+        Bass::HouseOrgan => (
+            synth(Some(Preset::HouseOrganBass), |s| {
+                adsr(s, 0.002, 0.25, 0.55, 0.05);
+            }),
+            0.3,
+            vec![tidy(35.0), sc(9.0)],
+        ),
+        Bass::TranceRolling => (
+            synth(Some(Preset::TranceRollingBass), |s| {
+                adsr(s, 0.002, 0.14, 0.4, 0.03);
+                route(s, ModSrc::Velocity, ModDst::Cutoff, 0.8);
+            }),
+            0.27,
+            vec![
+                fx!(Drive {
+                    amount: 1.5,
+                    mix: 0.25
+                }),
+                tidy(35.0),
+                sc(10.0),
+            ],
+        ),
+        Bass::Growl => (
+            synth(Some(Preset::BigroomGrowl), |s| {
+                adsr(s, 0.003, 0.2, 0.9, 0.06);
+            }),
+            0.19,
+            vec![
+                fx!(Drive {
+                    amount: 4.0,
+                    mix: 0.6
+                }),
+                fx!(Eq {
+                    hp: hp_mid.max(35.0),
+                    lp: 6000.0,
+                    mid: -3.0,
+                    mid_freq: 300.0
+                }),
+                sc(12.0),
+            ],
+        ),
         Bass::Octave => (
-            synth(None, |s| {
-                (s.osc, s.voices, s.sub) = (Wave::Saw, 1, 0.3);
-                adsr(s, 0.002, 0.12, 0.4, 0.04);
-                let f = &mut s.filter;
-                (f.mode, f.cutoff, f.env, f.decay) = (FilterMode::Lp, 900.0, 2.0, 0.1);
+            synth(Some(Preset::EuroBass), |s| {
+                adsr(s, 0.001, 0.1, 0.35, 0.03);
             }),
             0.28,
             // ユーロビートのサイドチェインは浅め (docs 4.7)
@@ -753,6 +1041,12 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound, p: &Plan) {
                 sidechain(6.0, 4.0, 1.0, (0.3 * beat_ms).round()),
             ],
         ),
+    };
+    // 長い音のパターン (持続音・付点 4 分) は低域のエネルギーが多いので 2 dB 下げる
+    let vol = if super::rhythm::legato(p.kit.bass) {
+        vol * 0.8
+    } else {
+        vol
     };
     b.track("bass", inst, vol, 0.0, fx, (Follow::Root, -2));
     if sd.sub {
@@ -863,9 +1157,8 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
     let (inst, vol, fx) = match sd.chords {
         // ハウスのスタブ: 揺れ物 (フランジャー等) を薄く、キックで揺らす、付点 8 分のディレイ
         Chords::Stab => (
-            synth(Some(Preset::Stab), |s| {
+            synth(Some(Preset::HouseStab), |s| {
                 adsr(s, 0.002, 0.22, 0.1, 0.12);
-                s.filter.cutoff = if g == Genre::Edm { 1500.0 } else { 1800.0 };
                 route(s, ModSrc::Velocity, ModDst::Cutoff, 0.6);
             }),
             0.12,
@@ -877,8 +1170,8 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
             ],
         ),
         Chords::Organ => (
-            synth(Some(Preset::Organ), |s| {
-                adsr(s, 0.005, 0.15, 0.8, 0.08);
+            synth(Some(Preset::HouseOrgan), |s| {
+                adsr(s, 0.002, 0.3, 0.7, 0.08);
                 s.voices = 8;
             }),
             0.08,
@@ -899,8 +1192,8 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
             ],
         ),
         Chords::Epiano => (
-            synth(Some(Preset::FmEpiano), |s| {
-                adsr(s, 0.002, 0.8, 0.2, 0.25);
+            synth(Some(Preset::HousePiano), |s| {
+                adsr(s, 0.001, 0.8, 0.15, 0.25);
             }),
             0.14,
             vec![
@@ -916,11 +1209,9 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
         ),
         // トランスのゲート: 短く刻むので空間系は入れず、幅で広げる
         Chords::GateSaw => (
-            synth(Some(Preset::Supersaw), |s| {
-                adsr(s, 0.003, 0.1, 0.7, 0.04);
+            synth(Some(Preset::TranceGate), |s| {
+                adsr(s, 0.003, 0.1, 0.8, 0.03);
                 (s.unison, s.detune) = (5, 0.15);
-                s.filter.cutoff = 3500.0;
-                s.filter.env = 0.0;
             }),
             0.1,
             vec![
@@ -961,15 +1252,24 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
                 fx!(Width { amount: 1.3 }),
             ],
         ),
-        // ユーロビートのブラス: フィルタエンベロープで立ち上がり、明るさを足す
+        // big room の広いプラックコード: 深いサイドチェイン + ディレイ
+        Chords::BigroomPluck => (
+            synth(Some(Preset::BigroomPluck), |s| {
+                adsr(s, 0.001, 0.35, 0.0, 0.2);
+                route(s, ModSrc::Velocity, ModDst::Cutoff, 0.8);
+            }),
+            0.11,
+            vec![
+                hp(220.0),
+                sidechain(9.0, 6.0, 1.0, 180.0),
+                echo(0.2),
+                fx!(Width { amount: 1.4 }),
+            ],
+        ),
+        // ユーロビートのブラス (JD-800 風): フィルタエンベロープで立ち上がり、明るさを足す
         Chords::Brass => (
-            synth(None, |s| {
-                (s.osc, s.unison, s.detune, s.voices) = (Wave::Saw, 3, 0.1, 6);
-                adsr(s, 0.01, 0.25, 0.5, 0.1);
-                let f = &mut s.filter;
-                (f.mode, f.cutoff, f.env, f.attack, f.decay) =
-                    (FilterMode::Lp, 1200.0, 2.0, 0.03, 0.15);
-                route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
+            synth(Some(Preset::EuroBrass), |s| {
+                adsr(s, 0.012, 0.25, 0.5, 0.1);
             }),
             0.1,
             vec![
@@ -990,6 +1290,16 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
 fn arp(b: &mut Builder, g: Genre, sd: &Sound) {
     let (inst, vol, hp) = match sd.arp {
         Arp::Pluck => (
+            synth(Some(Preset::TrancePluck), |s| {
+                adsr(s, 0.001, 0.15, 0.0, 0.1);
+                s.voices = 4;
+                s.filter.cutoff = 1500.0;
+                s.filter.decay = 0.1;
+            }),
+            0.12,
+            250.0,
+        ),
+        Arp::EdmPluck => (
             synth(Some(Preset::Pluck), |s| {
                 adsr(s, 0.001, 0.15, 0.0, 0.1);
                 (s.unison, s.detune, s.voices) = (2, 0.06, 4);
@@ -1097,6 +1407,49 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 hall(0.2, 20.0),
             ],
         ),
+        Lead::Trance => (
+            synth(Some(Preset::TranceLead), |s| {
+                adsr(s, 0.008, 0.5, 0.75, 0.35);
+                route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
+            }),
+            0.19,
+            vec![
+                presence(200.0),
+                sd.motion.fx(0.5),
+                sidechain(3.0, 3.0, 5.0, 150.0),
+                delay,
+                hall(0.22, 25.0),
+            ],
+        ),
+        Lead::Bigroom => (
+            synth(Some(Preset::BigroomLead), |s| {
+                adsr(s, 0.003, 0.3, 0.8, 0.2);
+            }),
+            0.16,
+            vec![
+                fx!(Drive {
+                    amount: 2.0,
+                    mix: 0.35
+                }),
+                presence(250.0),
+                sidechain(5.0, 4.0, 5.0, 150.0),
+                delay,
+                hall(0.16, 15.0),
+            ],
+        ),
+        Lead::Euro => (
+            synth(Some(Preset::EuroLead), |s| {
+                adsr(s, 0.004, 0.3, 0.8, 0.2);
+            }),
+            0.19,
+            vec![
+                presence(220.0),
+                sd.motion.fx(0.4),
+                sidechain(3.0, 4.0, 5.0, 150.0),
+                delay,
+                hall(0.14, 10.0),
+            ],
+        ),
         Lead::SawSquare => (
             synth(Some(Preset::Supersaw), |s| {
                 adsr(s, 0.005, 0.35, 0.7, 0.25);
@@ -1170,8 +1523,8 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         ),
         // ハウスの鍵盤リード: 150 Hz 以下を切り、付点 8 分ディレイ + 小さめのホール (docs 1.7)
         Lead::Epiano => (
-            synth(Some(Preset::FmEpiano), |s| {
-                adsr(s, 0.002, 1.2, 0.25, 0.35);
+            synth(Some(Preset::HousePiano), |s| {
+                adsr(s, 0.001, 1.0, 0.15, 0.35);
                 s.voices = 6;
             }),
             0.25,
@@ -1193,7 +1546,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
             ],
         ),
         Lead::Organ => (
-            synth(Some(Preset::Organ), |s| {
+            synth(Some(Preset::HouseOrgan), |s| {
                 adsr(s, 0.005, 0.2, 0.8, 0.1);
                 s.voices = 6;
             }),

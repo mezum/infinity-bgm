@@ -1,0 +1,298 @@
+//! ベースのリズムパターン: ジャンル別の定番 (オフビート・ローリング・ギャロップ・8 分のオクターブ・付点・
+//! トレシーロ・休符を活かしたファンク・アシッドのスライド・三角波のアルペジオ等) と、セクションごとの選び方
+//! (ヴァースは疎、ドロップは主パターン、2 回目以降のドロップは時々密に、ビルドは時々 8 分で押す)、
+//! 4 小節ブロックの終わりのアプローチノート (次の小節のコードのルートへ下から 1 音で近づく)。
+//!
+//! パターンは 1 小節・16 分グリッドで、度数は `follow: root` で読む (1 = コードのルート、8 = オクターブ上、
+//! 5 = 5 度、7, = 下の 7 度)。キックと同じ拍に音があるか (`on_kick`) でサイドチェインの深さが変わる
+//! (sound.rs、docs/sound_design.md)。一覧と割り当ては docs/sound_design.md「ベースのリズムパターン」
+
+use super::{Builder, Part, Plan, Rng, Sec};
+use crate::score::{Follow, Genre, Placement, Pos};
+
+/// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
+pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
+    // 8 分裏 (ハウス・トランス・プログレッシブ): ..1...1...1...1.
+    (
+        "bass_off",
+        ".:8 1 . 1 . 1 . 1",
+        false,
+        Some(".:8 1 . 1 . 1 . ."),
+    ),
+    // ローリング (トランス): .111.111.111.111 (3 連打の 2・3 発目を弱く)
+    (
+        "bass_roll",
+        ".:16 1 1@75 1@85 . 1 1@75 1@85 . 1 1@75 1@85 . 1 1@75 1@85",
+        false,
+        Some(".:16 1 1@75 1@85 . 1 1@75 1@85 . 1 1@75 1@85 . 1 . ."),
+    ),
+    // 16 分を全部 (サイドチェインでうねらせる)
+    (
+        "bass_roll16",
+        "1:16 1@70 1@85 1@75 1 1@70 1@85 1@75 1 1@70 1@85 1@75 1 1@70 1@85 1@75",
+        true,
+        Some("1:16 1@70 1@85 1@75 1 1@70 1@85 1@75 1 1@70 1@85 1@75 1 1@70 . ."),
+    ),
+    // 8 分のルート連打 (アクセントは表。ハウスのポンプ・ユーロビートのストレート)
+    (
+        "bass_pump",
+        "1:8 1@80 1 1@80 1 1@80 1 1@80",
+        true,
+        Some("1:8 1@80 1 1@80 1 1@80 1 ."),
+    ),
+    ("bass_sus", "1:1", true, None),
+    // シンコペ A (ハウス): 1..1..b7.1...5..
+    (
+        "bass_house",
+        "1:8 .:16 1:8 .:16 7,:8 1:8 . 5,:8 .",
+        true,
+        Some("1:8 .:16 1:8 .:16 7,:8 1:8 . . ."),
+    ),
+    // ギャロップ (8 分 + 16 分 2 つ): 1.88 1.88 1.88 1.88
+    (
+        "bass_gallop",
+        "1:8 8:16 8 1:8 8:16 8 1:8 8:16 8 1:8 8:16 8",
+        true,
+        Some("1:8 8:16 8 1:8 8:16 8 1:8 8:16 8 1:8 .:8"),
+    ),
+    // 8 分のオクターブ交互 (ディスコ・ユーロビート): 1.8.1.8.
+    (
+        "bass_oct",
+        "1:8 8 1 8 1 8 1 8",
+        true,
+        Some("1:8 8 1 8 1 8 1 ."),
+    ),
+    // エレクトロ (ルートとオクターブのシンコペ): 1.81.8..1..8.1..
+    (
+        "bass_electro",
+        "1:16 . 8 1 . 8 . . 1 . . 8 . 1 . .",
+        true,
+        Some("1:16 . 8 1 . 8 . . 1 . . 8 . . . ."),
+    ),
+    // --- 追加 ---
+    // トレシーロ (3+3+2 の 16 分を 2 回、ハウス・プログレッシブ): 1..1..8.1..1..5.
+    (
+        "bass_tresillo",
+        "1:8. 1@85 8:8 1:8. 1@85 5:8",
+        true,
+        Some("1:8. 1@85 8:8 1:8. 1@85 .:8"),
+    ),
+    // 付点 8 分の刻み (16 分 3 つ周期: 3+3+3+3+2+2、EDM のシンコペーション)
+    (
+        "bass_dot8",
+        "1:8. 1@85 1 1@85 1:8 8@90",
+        true,
+        Some("1:8. 1@85 1 1@85 1:8 .:8"),
+    ),
+    // 付点 4 分のロングトーン (3+3+2 の 8 分。reese・グロウル向け)
+    (
+        "bass_dot4",
+        "1:4. 1:4. 1:4",
+        true,
+        Some("1:4. 1:4. 1:8 .:8"),
+    ),
+    // 休符とゴーストノートのファンク (ハウス): 1..g..8..g1.7.5.
+    (
+        "bass_funk",
+        "1:16 . . 1@55 . . 8 . . 1@55 1 . 7, . 5, .",
+        true,
+        Some("1:16 . . 1@55 . . 8 . . 1@55 1 . 7, . . ."),
+    ),
+    // 16 分の裏のギャロップ (トランス): ..11..11..11..11
+    (
+        "bass_gallop16",
+        ".:16 . 1 1@80 . . 1 1@80 . . 1 1@80 . . 1 1@80",
+        false,
+        Some(".:16 . 1 1@80 . . 1 1@80 . . 1 1@80 . . . ."),
+    ),
+    // 16 分のオクターブ交互 (ユーロビート): 1818 1818 …
+    (
+        "bass_oct16",
+        "1:16 8@80 1 8@80 1 8@80 1 8@80 1 8@80 1 8@80 1 8@80 1 8@80",
+        true,
+        Some("1:16 8@80 1 8@80 1 8@80 1 8@80 1 8@80 1 8@80 1 8@80 . ."),
+    ),
+    // アシッド (303): アクセント (@120) とスライド (~、モノのレガート + グライド)
+    (
+        "bass_acid",
+        "1:16 1@70 8@120~ 7 1 . 5,@120 1 . 1@70 8~ 10@120 . 8 1@70 3",
+        true,
+        Some("1:16 1@70 8@120~ 7 1 . 5,@120 1 . 1@70 8~ 10@120 . 8 . ."),
+    ),
+    // --- チップチューン (三角波) ---
+    (
+        "tri_arp",
+        "1:8 5 8 5 1 5 8 5",
+        true,
+        Some("1:8 5 8 5 1 5 8 ."),
+    ),
+    // ルート + 5 度
+    (
+        "tri_root5",
+        "1:8 5, 1 5, 1 5, 1 5,",
+        true,
+        Some("1:8 5, 1 5, 1 5, 1 ."),
+    ),
+    // 4 分のウォーキング (1 3 5 6)
+    ("tri_walk", "1:4 3 5 6", true, Some("1:4 3 5 6:8 .:8")),
+];
+
+/// キックと同じ拍に音があるパターンか (4 小節版・未知の名前は true)
+pub(super) fn on_kick(clip: &str) -> bool {
+    let base = clip.strip_suffix("_f").unwrap_or(clip);
+    BASS.iter().find(|x| x.0 == base).is_none_or(|x| x.2)
+}
+
+/// 長い音のパターン (reese など持続音のベースに合う)
+pub(super) fn legato(clip: &str) -> bool {
+    matches!(clip, "bass_sus" | "bass_dot4")
+}
+
+/// 曲の主パターン (ドロップ) の候補。plan() で 1 回だけ引く
+pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
+    match g {
+        Genre::House => &[
+            "bass_house",
+            "bass_off",
+            "bass_tresillo",
+            "bass_funk",
+            "bass_pump",
+            "bass_acid",
+        ],
+        Genre::Trance => &[
+            "bass_roll",
+            "bass_roll",
+            "bass_off",
+            "bass_roll16",
+            "bass_gallop16",
+            "bass_acid",
+        ],
+        Genre::Edm => &[
+            "bass_off",
+            "bass_electro",
+            "bass_sus",
+            "bass_dot8",
+            "bass_dot4",
+        ],
+        Genre::Eurobeat => &["bass_oct", "bass_oct", "bass_gallop", "bass_oct16"],
+        Genre::Chiptune => &["bass_oct", "tri_arp", "tri_root5", "tri_walk"],
+    }
+}
+
+/// ヴァース (と A メロ・副主題) の疎なパターンの候補
+fn sparse(g: Genre) -> &'static [&'static str] {
+    match g {
+        Genre::House => &["bass_off", "bass_tresillo", "bass_funk"],
+        Genre::Trance => &["bass_off", "bass_gallop16"],
+        Genre::Edm => &["bass_off", "bass_dot8", "bass_dot4"],
+        Genre::Eurobeat => &["bass_pump", "bass_oct"],
+        Genre::Chiptune => &["tri_arp", "tri_walk", "tri_root5"],
+    }
+}
+
+/// 2 回目以降のドロップで時々使う密なパターン
+fn dense(g: Genre, main: &str) -> &'static str {
+    let (a, b) = match g {
+        Genre::House => ("bass_pump", "bass_house"),
+        Genre::Trance => ("bass_roll16", "bass_roll"),
+        Genre::Edm => ("bass_electro", "bass_dot8"),
+        Genre::Eurobeat => ("bass_oct16", "bass_gallop"),
+        Genre::Chiptune => ("bass_oct", "tri_arp"),
+    };
+    if main != a { a } else { b }
+}
+
+/// セクションのベースパターン
+pub(super) fn section_bass(p: &Plan, s: &Sec) -> &'static str {
+    let mut rng = Rng::new(p.seed, &format!("bass{}", s.at));
+    let g = p.genre;
+    let main = p.kit.bass;
+    match s.part {
+        Part::Verse | Part::AMelo => rng.pick(sparse(g)),
+        Part::ThemeA if s.idx == 0 => main,
+        Part::ThemeB => {
+            let alts: Vec<&str> = sparse(g).iter().copied().filter(|x| *x != main).collect();
+            rng.pick(&alts)
+        }
+        // ビルドは時々 8 分のルート連打で押す (アシッドはそのまま)
+        Part::Build | Part::BMelo if main != "bass_acid" && rng.chance(0.35) => "bass_pump",
+        Part::Drop | Part::Riff | Part::ThemeA if s.idx > 0 && rng.chance(0.35) => dense(g, main),
+        _ => main,
+    }
+}
+
+/// コード名 (度数表記) の先頭のルート度数。臨時記号付き (借用和音など) は None
+fn root_degree(chord: &str) -> Option<i32> {
+    let c = chord.split_whitespace().next()?;
+    let digits: String = c.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+    digits.parse().ok()
+}
+
+/// セクションのベースを置く。4 小節ブロックの終わり (セクション最後のブロックを除く) では、確率で
+/// 最後の 8 分を空けた 4 小節版にして、次の小節のコードのルートの 1 音下 (スケール上) からアプローチする。
+/// 次のコードのルートが同じか、臨時記号付き・転調の直前なら 5 度で跳ねる
+pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32, bars: u32) {
+    if bars == 0 {
+        return;
+    }
+    let pat = section_bass(p, s);
+    let entry = BASS.iter().find(|x| x.0 == pat);
+    let mut rng = Rng::new(p.seed, &format!("fill{}{track}", s.at));
+    let p_fill = match p.genre {
+        Genre::House => 0.6,
+        Genre::Trance => 0.4,
+        Genre::Edm => 0.35,
+        Genre::Eurobeat => 0.7,
+        Genre::Chiptune => 0.5,
+    };
+    let blocks = bars / 4;
+    let use_fill = matches!(
+        s.part,
+        Part::Verse | Part::Drop | Part::Riff | Part::AMelo | Part::ThemeA | Part::ThemeB
+    ) && blocks >= 2
+        && entry.is_some_and(|e| e.3.is_some())
+        && p.kime.is_none_or(|k| k < at || k >= at + bars)
+        && rng.chance(p_fill);
+    if !use_fill {
+        b.put(track, pat, at, bars);
+        return;
+    }
+    let (_, text, _, fill) = entry.unwrap();
+    let name = format!("{pat}_f");
+    let body = format!("{text} | {text} | {text} | {}", fill.unwrap());
+    b.notes(&name, &body);
+    let filled = (blocks - 1) * 4;
+    b.put(track, &name, at, filled);
+    b.put(track, pat, at + filled, bars - filled);
+    let (_, octave) = b.defaults.get(track).copied().unwrap_or_default();
+    for k in 0..blocks - 1 {
+        let last = at + k * 4 + 3;
+        let next = last + 1;
+        let cur = root_degree(&p.chords[(last - 1) as usize]);
+        let tgt = root_degree(&p.chords[(next - 1) as usize]);
+        let modulates = p.modulation.is_some_and(|(m, _)| m == next);
+        let (clip, follow, transpose) = match (cur, tgt) {
+            (Some(c), Some(t)) if c != t && !modulates => {
+                // 7, (主音の下の 7 度) を (t - 1) 度ずらす = 次のルートの 1 音下
+                (
+                    b.notes("fill_bass_appr", ".:2. .:8 7,:8"),
+                    Follow::None,
+                    t - 1,
+                )
+            }
+            _ => (b.notes("fill_bass_pop", ".:2. .:8 5:8"), Follow::Root, 0),
+        };
+        b.place(
+            track,
+            Placement {
+                clip,
+                at: Pos::bar(last),
+                loops: 1,
+                transpose,
+                octave,
+                follow,
+                param: None,
+            },
+        );
+    }
+}

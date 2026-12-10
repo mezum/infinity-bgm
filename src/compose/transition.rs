@@ -1,0 +1,263 @@
+//! 展開の変わり目の FX: リバースシンバル・リバースキック・リバースクラップ・アップリフター (小節頭に向けて膨らみ、
+//! 小節頭でちょうど切れる)、インパクト・サブドロップ・ダウンリフター・オーケストラヒット (小節頭から鳴る)。
+//!
+//! - 音源とチェーンは `sound::fx_tracks` が定義する (トラック名 = [`Fx::track`])。曲で使わなかったトラックは消える
+//! - 「この小節頭に向けて FX を置く」汎用の関数 [`fx_at`] を、セクション境界の配置 [`transitions`] から使う。
+//!   転調の前兆など、他の箇所からも同じ関数で置ける (ジャンルに無い FX は何もしない)
+//! - 小節頭で終わる FX は clip 全体を pickup にして (`{ pickup: 4, notes: "x:4b" }`)、配置位置 = 終わる位置にする。
+//!   ドラム音源の `reverse: true` は音長ぶんを合成して後ろから読むので、音長の終わりのサンプルでちょうど切れる
+//! - clip 名は `fx_` で始める (4 小節グリッドの検査では飾りとして扱う)
+
+use super::{Builder, Part, Plan, Rng};
+use crate::score::{Clip, Curve, Follow, Genre, NoteSeq, Placement, Pos};
+
+/// 変わり目の FX の種類
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Fx {
+    /// リバースシンバル (小節頭で終わる)
+    RevCrash,
+    /// リバースキック (吸い込むような立ち上がり、小節頭で終わる)
+    RevKick,
+    /// リバースクラップ (小節頭で終わる)
+    RevClap,
+    /// アップリフター (ノイズ + 上昇するトーン、小節頭で終わる)
+    Uplift,
+    /// インパクト (低域のヒット + ノイズの尾、小節頭から)
+    Impact,
+    /// サブドロップ (下降するサイン、小節頭から)
+    SubDrop,
+    /// ダウンリフター (ノイズ + 下降するトーン、小節頭から)
+    Downlift,
+    /// オーケストラヒット (ユーロビート、小節頭に 1 発)
+    OrchHit,
+    /// チップチューンのノイズスイープ (LFSR、小節頭で終わる)
+    ChipSweep,
+    /// チップチューンの下降ノイズ (LFSR、小節頭から)
+    ChipFall,
+}
+
+impl Fx {
+    pub(super) fn track(self) -> &'static str {
+        match self {
+            Fx::RevCrash => "rev_crash",
+            Fx::RevKick => "rev_kick",
+            Fx::RevClap => "rev_clap",
+            Fx::Uplift => "uplift",
+            Fx::Impact => "impact",
+            Fx::SubDrop => "subdrop",
+            Fx::Downlift => "downlift",
+            Fx::OrchHit => "orch",
+            Fx::ChipSweep => "chip_sweep",
+            Fx::ChipFall => "chip_fall",
+        }
+    }
+
+    /// 小節頭で終わる (配置位置より前に鳴る) 種類か
+    pub(super) fn lead_in(self) -> bool {
+        matches!(
+            self,
+            Fx::RevCrash | Fx::RevKick | Fx::RevClap | Fx::Uplift | Fx::ChipSweep
+        )
+    }
+}
+
+/// `bar` 小節の頭に FX を置く。lead-in 系は `beats` 拍かけて膨らみ `bar` の頭でちょうど終わる。
+/// それ以外は `bar` の頭から `beats` 拍鳴る。曲にそのトラックが無ければ (ジャンルに合わない FX) 何もしない
+pub(super) fn fx_at(b: &mut Builder, fx: Fx, bar: u32, beats: f64) {
+    if !b.has(fx.track()) || bar == 0 {
+        return;
+    }
+    let (name, text, pickup, follow) = match fx {
+        Fx::OrchHit => (
+            "fx_orch_hit".to_string(),
+            "[1 5 8 10]:4 .:2.".to_string(),
+            0.0,
+            Follow::Chord,
+        ),
+        _ if fx.lead_in() => (
+            format!("fx_in_{beats}"),
+            format!("x:{beats}b"),
+            beats,
+            Follow::None,
+        ),
+        _ => (
+            format!("fx_hit_{beats}"),
+            format!("x:{beats}b"),
+            0.0,
+            Follow::None,
+        ),
+    };
+    if fx.lead_in() && bar == 1 {
+        return; // 曲頭より前には鳴らせない
+    }
+    b.clips.entry(name.clone()).or_insert_with(|| Clip {
+        pickup,
+        notes: Some(NoteSeq::parse(&text).unwrap()),
+        env: None,
+        curve: Curve::Lin,
+    });
+    b.place(
+        fx.track(),
+        Placement {
+            clip: name,
+            at: Pos::bar(bar),
+            loops: 1,
+            transpose: 0,
+            octave: 0,
+            follow,
+            param: None,
+        },
+    );
+}
+
+/// 境界の重要度: 3 = ドロップ (サビ) の頭、2 = ブレイクの入り・ブレイク明け、1 = その他のセクション頭、
+/// 0 = セクション内の 8 小節フレーズの頭
+fn importance(prev: Option<Part>, cur: Part) -> u8 {
+    match (prev, cur) {
+        (_, Part::Drop | Part::Riff) => 3,
+        (_, Part::Break) | (Some(Part::Break), _) => 2,
+        _ => 1,
+    }
+}
+
+/// セクションの境界に、重要度・ジャンル・シードで種類と有無を変えて FX を置く (配置の一覧は docs/sound_design.md)
+pub(super) fn transitions(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "transition");
+    let g = p.genre;
+    for (i, s) in p.secs.iter().enumerate() {
+        let prev = i.checked_sub(1).map(|j| p.secs[j].part);
+        let a = s.at;
+        // キメ (全休止) の直後には吸い込み系を置かない
+        let after_kime = p.kime == Some(a - 1);
+        if g == Genre::Chiptune {
+            chip(b, &mut rng, s.part, s.idx, a);
+            continue;
+        }
+        if i > 0 {
+            let imp = importance(prev, s.part);
+            boundary(b, &mut rng, g, imp, s.part, a, after_kime);
+        }
+        // ドロップ内の 8 小節フレーズの頭: 短いリバースシンバルかリバースクラップを時々
+        if matches!(s.part, Part::Drop | Part::Riff) {
+            let mut bar = a + 8;
+            while bar < s.end() {
+                match rng.below(10) {
+                    0..=2 => fx_at(b, Fx::RevCrash, bar, 2.0),
+                    3 | 4 if g != Genre::Eurobeat => fx_at(b, Fx::RevClap, bar, 1.0),
+                    _ => {}
+                }
+                bar += 8;
+            }
+        }
+    }
+}
+
+fn boundary(
+    b: &mut Builder,
+    rng: &mut Rng,
+    g: Genre,
+    imp: u8,
+    part: Part,
+    a: u32,
+    after_kime: bool,
+) {
+    use Genre::*;
+    let lead_ok = !after_kime;
+    match imp {
+        3 => {
+            // ドロップの頭: 直前にリバースシンバル (長さはジャンル・シードで)、頭にインパクト・サブドロップ
+            if lead_ok {
+                let p_rev = match g {
+                    House => 0.7,
+                    Trance | Eurobeat => 0.85,
+                    _ => 0.6,
+                };
+                if rng.chance(p_rev) {
+                    let beats = match g {
+                        Trance => *rng.pick(&[8.0, 4.0, 4.0]),
+                        _ => *rng.pick(&[4.0, 4.0, 2.0]),
+                    };
+                    fx_at(b, Fx::RevCrash, a, beats);
+                } else {
+                    fx_at(b, Fx::RevClap, a, 2.0);
+                }
+                // ビルドの最後の 1 拍 (キックが止まる) をリバースキックで埋める
+                let p_kick = match g {
+                    Edm => 0.55,
+                    House => 0.35,
+                    Trance => 0.25,
+                    _ => 0.0,
+                };
+                if rng.chance(p_kick) {
+                    fx_at(b, Fx::RevKick, a, 1.0);
+                }
+                if matches!(g, Trance | Edm) && rng.chance(0.4) {
+                    fx_at(b, Fx::Uplift, a, 16.0);
+                }
+            }
+            let (p_imp, p_sub) = match g {
+                Edm => (0.85, 0.8),
+                Trance => (0.6, 0.5),
+                House => (0.25, 0.0),
+                _ => (0.4, 0.0),
+            };
+            if rng.chance(p_imp) {
+                fx_at(b, Fx::Impact, a, 4.0);
+            }
+            if rng.chance(p_sub) {
+                fx_at(b, Fx::SubDrop, a, 4.0);
+            }
+            if g == Eurobeat && rng.chance(0.7) {
+                fx_at(b, Fx::OrchHit, a, 1.0);
+            }
+        }
+        2 => {
+            if part == Part::Break {
+                // ドロップの終わり (ブレイクの入り): ダウンリフター (トランス・EDM は既存の fall がある)
+                if matches!(g, House | Eurobeat) && rng.chance(0.6) {
+                    fx_at(b, Fx::Downlift, a, 8.0);
+                } else if rng.chance(0.3) {
+                    fx_at(b, Fx::Impact, a, 4.0);
+                }
+            } else if lead_ok {
+                // ブレイク明け: リバースキックかリバースクラップで吸い込む
+                match rng.below(3) {
+                    0 => fx_at(b, Fx::RevKick, a, 1.0),
+                    1 => fx_at(b, Fx::RevClap, a, 1.0),
+                    _ => fx_at(b, Fx::RevCrash, a, 2.0),
+                }
+            }
+        }
+        _ => {
+            if part == Part::Outro {
+                if rng.chance(0.5) {
+                    fx_at(b, Fx::Downlift, a, 8.0);
+                }
+            } else if lead_ok && rng.chance(0.4) {
+                fx_at(b, Fx::RevCrash, a, 2.0);
+            }
+        }
+    }
+}
+
+/// チップチューン: 現代的な FX は使わず、LFSR ノイズのスイープ (山の主題の前) と下降 (ブリッジの頭) だけ
+fn chip(b: &mut Builder, rng: &mut Rng, part: Part, idx: usize, a: u32) {
+    match part {
+        Part::ThemeA | Part::ThemeB if idx > 0 => {
+            if rng.chance(0.7) {
+                fx_at(b, Fx::ChipSweep, a, 4.0);
+            }
+        }
+        Part::ThemeB => {
+            if rng.chance(0.3) {
+                fx_at(b, Fx::ChipSweep, a, 2.0);
+            }
+        }
+        Part::Bridge => {
+            if rng.chance(0.6) {
+                fx_at(b, Fx::ChipFall, a, 4.0);
+            }
+        }
+        _ => {}
+    }
+}

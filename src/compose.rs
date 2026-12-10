@@ -12,8 +12,10 @@
 mod ending;
 mod harmony;
 mod melody;
+mod rhythm;
 mod sound;
 mod stats;
+mod transition;
 
 pub use stats::{Clashes, Climax, MELODY_TRACKS, MelodyStats, analyze, clashes, climax};
 
@@ -745,31 +747,31 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
 
     let kit = match genre {
         Genre::House => Kit {
-            bass: rng.pick(&["bass_house", "bass_off", "bass_gallop", "bass_pump"]),
+            bass: rng.pick(rhythm::main_choices(genre)),
             chords: rng.pick(&["stab", "stab_off"]),
             arp: "",
             perc: "perc_house",
         },
         Genre::Trance => Kit {
-            bass: rng.pick(&["bass_roll", "bass_roll", "bass_off", "bass_roll16"]),
+            bass: rng.pick(rhythm::main_choices(genre)),
             chords: "gate",
             arp: rng.pick(&["arp_updown", "arp_up", "arp_pedal", "arp_oct"]),
             perc: "perc_trance",
         },
         Genre::Edm => Kit {
-            bass: rng.pick(&["bass_off", "bass_electro", "bass_sus"]),
+            bass: rng.pick(rhythm::main_choices(genre)),
             chords: "pluck",
             arp: "arp_up",
             perc: "perc_tribal",
         },
         Genre::Eurobeat => Kit {
-            bass: rng.pick(&["bass_oct", "bass_oct", "bass_gallop"]),
+            bass: rng.pick(rhythm::main_choices(genre)),
             chords: "brass",
             arp: "harp",
             perc: "backbeat",
         },
         Genre::Chiptune => Kit {
-            bass: rng.pick(&["bass_oct", "tri_arp"]),
+            bass: rng.pick(rhythm::main_choices(genre)),
             chords: "",
             arp: rng.pick(&["arp_up", "arp_updown"]),
             perc: "",
@@ -1412,7 +1414,7 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
 
 /// 低域とサイドチェインのレイヤー: ゴーストキック (kick_sc) にキックの配置を写し、サブベース (sub) に
 /// ベースの配置を写す。サブは、ベースが裏拍だけのパターンなら持続音 (bass_sus) にしてキックでうねらせる
-fn layer_low(b: &mut Builder, p: &Plan) {
+fn layer_low(b: &mut Builder, _p: &Plan) {
     let copy = |b: &Builder, from: &str| -> Vec<Placement> {
         b.tracks
             .iter()
@@ -1432,9 +1434,10 @@ fn layer_low(b: &mut Builder, p: &Plan) {
         }
     }
     if b.has("sub") {
-        let sus = !sound::bass_on_kick(p.kit.bass);
         for mut pl in copy(b, "bass") {
-            if sus && (pl.clip == "bass_off" || pl.clip == p.kit.bass) {
+            // 裏拍だけのパターン (4 小節版も) は持続音にする。ループ回数は小節数が同じになるように直す
+            if pl.clip.starts_with("bass_") && !rhythm::on_kick(&pl.clip) {
+                pl.loops = (pl.loops as f64 * b.clips[&pl.clip].body_len() / 4.0).round() as u32;
                 pl.clip = "bass_sus".into();
             }
             b.place("sub", pl);
@@ -1531,24 +1534,7 @@ const PATTERNS: &[(&str, &str)] = &[
     ("perc_house", ".:8 . . x . . x . | .:8 . . . . x . x"),
     ("perc_trance", ".:16 . . x . . . . . . x . . . x ."),
     ("perc_tribal", "x:16 . . x . . x . . . x . . x . ."),
-    // ベース (follow: root)
-    ("bass_off", ".:8 1 . 1 . 1 . 1"),
-    // キックと同じ拍にも音がある持続的 / ローリングなベース (サイドチェインでうねらせる)
-    (
-        "bass_roll16",
-        "1:16 1@70 1@85 1@75 1 1@70 1@85 1@75 1 1@70 1@85 1@75 1 1@70 1@85 1@75",
-    ),
-    ("bass_pump", "1:8 1@80 1 1@80 1 1@80 1 1@80"),
-    ("bass_sus", "1:1"),
-    (
-        "bass_roll",
-        ".:16 1 1@75 1@85 . 1 1@75 1@85 . 1 1@75 1@85 . 1 1@75 1@85",
-    ),
-    ("bass_house", "1:8 .:16 1:8 .:16 7,:8 1:8 . 5,:8 ."),
-    ("bass_gallop", "1:8 8:16 8 1:8 8:16 8 1:8 8:16 8 1:8 8:16 8"),
-    ("bass_oct", "1:8 8 1 8 1 8 1 8"),
-    ("bass_electro", "1:16 . 8 1 . 8 . . 1 . . 8 . 1 . ."),
-    ("tri_arp", "1:8 5 8 5 1 5 8 5"),
+    // ベース (follow: root)。リズムパターンの本体は rhythm.rs の BASS
     ("tri_half", "1:2 5,"),
     ("bass_hit", "1:2 .:2"),
     // コード (follow: chord)
@@ -1600,6 +1586,9 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     for &(name, text) in PATTERNS {
         b.notes(name, text);
     }
+    for &(name, text, ..) in rhythm::BASS {
+        b.notes(name, text);
+    }
     sound::define_tracks(b, p);
     for (i, s) in p.secs.iter().enumerate() {
         let next = p.secs.get(i + 1).map(|x| x.part);
@@ -1609,6 +1598,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
             dance_section(b, p, s, next, rng);
         }
     }
+    transition::transitions(b, p);
 }
 
 /// 8 小節ブロックの終わりのフィル (docs 6: 4/8 小節単位の小技)
@@ -1649,7 +1639,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             if g == Genre::House {
                 b.put("shaker", "shaker", a, n);
             }
-            b.put("bass", k.bass, a, n);
+            rhythm::put_bass(b, p, s, "bass", a, n);
             match g {
                 Genre::House => b.put("chords", k.chords, a, n),
                 Genre::Trance => {
@@ -1672,9 +1662,11 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.put("kick", "four_stop", last, 1);
             b.put("hat", "sixteenths", a + half, n - half);
             b.put("ohat", "offbeat", a, half);
-            b.put(
+            rhythm::put_bass(
+                b,
+                p,
+                s,
                 "bass",
-                k.bass,
                 a,
                 if s.part == BMelo { n - 1 } else { half },
             );
@@ -1745,7 +1737,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             if g == Genre::House {
                 b.put("shaker", "shaker", a, n);
             }
-            b.put("bass", k.bass, a, n);
+            rhythm::put_bass(b, p, s, "bass", a, n);
             if g != Genre::Eurobeat {
                 // コードを支える薄いパッド (キックでポンピング)
                 b.put("pad", pad, a, n);
@@ -1828,7 +1820,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.put("snare", "backbeat", a, n);
             b.put("hat", "eighths", a, n);
             b.put("ohat", "offbeat", a, n);
-            b.put("bass", k.bass, a, n);
+            rhythm::put_bass(b, p, s, "bass", a, n);
             b.put("pad", pad, a, n);
             b.hold("pad", "filter.cutoff", a, 2500.0);
             fills(b, s, next, rng, 0.5);
@@ -1870,12 +1862,7 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
                 a,
                 n,
             );
-            b.put(
-                "tri",
-                if s.part == ThemeA { k.bass } else { "tri_arp" },
-                a,
-                n,
-            );
+            rhythm::put_bass(b, p, s, "tri", a, n);
             let aa = if peak && (s.part == ThemeB || last) {
                 a
             } else if peak {

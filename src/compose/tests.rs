@@ -751,6 +751,8 @@ fn four_bar_grid() {
                     let deco = p.clip.starts_with("fill")
                         || p.clip.starts_with("roll")
                         || p.clip.starts_with("riser")
+                        // 変わり目の FX (リバースシンバル・インパクト等、transition.rs)
+                        || p.clip.starts_with("fx_")
                         || p.clip == "four_stop"
                         // 最後の 2 小節の打撃・キメ (アウトロの終わり方)
                         || (p.at.bar + 1 >= s.bars
@@ -1059,6 +1061,316 @@ fn intro_outro_kinds() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 1 トラックだけの短い譜面を描画する (master は素通し・音量 1)。`clip` は clips の 1 行 (`{ notes: ... }`)
+fn render_one(inst: &str, clip: &str, at: &str, follow: &str, bars: u32) -> crate::Rendered {
+    let y = format!(
+        r#"
+title: t
+genre: trance
+bars: {bars}
+tempo: [{{at: 1, bpm: 145}}]
+key: [{{at: 1, root: A3, scale: minor}}]
+chords: [{{at: 1, prog: "1"}}]
+clips:
+  c: {clip}
+tracks:
+  - name: p
+    volume: 0.25
+    inst: {inst}
+    clips: [{{clip: c, at: "{at}", follow: {follow}}}]
+master: {{volume: 1.0}}
+"#
+    );
+    let s = Score::from_yaml(&y).unwrap_or_else(|e| panic!("{inst}: {e}"));
+    crate::render(&s).unwrap()
+}
+
+fn rms_db(x: &[f32]) -> f64 {
+    10.0 * (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64)
+        .max(1e-20)
+        .log10()
+}
+
+/// 追加したプリセット・ドラムキット・FX 音源を単体で描画して、無音でない・クリップしない・NaN なし・
+/// 音量が揃っている (同じ役割の既存の音色やキットとの差) を確かめる
+#[test]
+fn new_sounds_sane() {
+    let mut bad = vec![];
+    // (プリセット, オクターブ下げ, 比べる既存プリセット)
+    let presets = [
+        ("house_piano", 0, "fm_epiano"),
+        ("house_organ", 0, "organ"),
+        ("house_organ_bass", 2, "fm_bass"),
+        ("house_stab", 0, "stab"),
+        ("trance_rolling_bass", 2, "fm_bass"),
+        ("trance_pluck", 0, "pluck"),
+        ("trance_gate", 0, "supersaw"),
+        ("trance_lead", 0, "supersaw"),
+        ("bigroom_lead", 0, "supersaw"),
+        ("bigroom_pluck", 0, "pluck"),
+        ("bigroom_growl", 2, "reese"),
+        ("euro_brass", 0, "supersaw"),
+        ("euro_orch_hit", 0, "stab"),
+        ("euro_bass", 2, "fm_bass"),
+        ("euro_lead", 0, "supersaw"),
+        ("chip_tri", 1, "chip_square"),
+        ("chip_pulse12", 0, "chip_square"),
+    ];
+    let synth = |preset: &str, down: i32| {
+        let o = ",".repeat(down as usize);
+        let clip =
+            format!("{{ notes: \"1{o}:8 3{o} 5{o} 8{o} 5{o} 3{o} 1{o}:4 | [1{o} 3{o} 5{o}]:1\" }}");
+        render_one(
+            &format!("{{type: synth, preset: {preset}}}"),
+            &clip,
+            "1",
+            "none",
+            3,
+        )
+        .pcm
+    };
+    for (p, down, base) in presets {
+        let x = synth(p, down);
+        let r = rms_db(&x);
+        let rb = rms_db(&synth(base, down));
+        let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        if !x.iter().all(|v| v.is_finite()) || r < -45.0 || peak > 0.88 || (r - rb).abs() > 6.0 {
+            bad.push(format!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {peak:.2}"));
+        }
+    }
+    // ドラム: キットごとに 1 発。basic との差が ±5 dB 以内 (タムはコンガ風などで音域が変わるので ±7 dB)
+    let hit = |inst: String| render_one(&inst, "{ notes: \"x:1\" }", "1", "none", 2).pcm;
+    for kind in [
+        "kick", "snare", "clap", "hat", "open_hat", "tom", "crash", "ride",
+    ] {
+        let base = rms_db(&hit(format!("{{type: drum, kind: {kind}}}")));
+        for kit in ["house", "trance", "bigroom", "euro", "chip"] {
+            let noise = if kit == "chip" { "lfsr" } else { "white" };
+            let x = hit(format!(
+                "{{type: drum, kind: {kind}, kit: {kit}, noise: {noise}}}"
+            ));
+            let r = rms_db(&x);
+            let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+            let tol = if kind == "tom" { 7.0 } else { 5.0 };
+            if !x.iter().all(|v| v.is_finite()) || peak > 0.88 || (r - base).abs() > tol {
+                bad.push(format!(
+                    "{kind}/{kit}: RMS {r:.1} (basic {base:.1}) peak {peak:.2}"
+                ));
+            }
+        }
+    }
+    // 新しい種類 (長さのある FX は 1 小節)
+    for kind in [
+        "rim",
+        "cowbell",
+        "impact",
+        "sub_drop",
+        "uplifter",
+        "downlifter",
+    ] {
+        let x = render_one(
+            &format!("{{type: drum, kind: {kind}}}"),
+            "{ notes: \"x:1\" }",
+            "1",
+            "none",
+            2,
+        )
+        .pcm;
+        let r = rms_db(&x);
+        let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        if !x.iter().all(|v| v.is_finite()) || r < -50.0 || peak > 0.88 {
+            bad.push(format!("{kind}: RMS {r:.1} peak {peak:.2}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 逆再生: 配置位置 (小節頭) で終わる clip (pickup = 長さ) に置いた reverse のドラムが、小節頭のサンプルで
+/// ちょうど切れ、後半ほど大きい (膨らむ)。ブロックサイズに依らず同じ PCM になる
+#[test]
+fn reverse_ends_on_bar() {
+    for (kind, beats) in [
+        ("crash", 4.0f64),
+        ("kick", 1.0),
+        ("clap", 2.0),
+        ("snare", 0.5),
+    ] {
+        let inst = format!("{{type: drum, kind: {kind}, reverse: true, decay: 3}}");
+        let clip = format!("{{ pickup: {beats}, notes: \"x:{beats}b\" }}");
+        let y_at = "3";
+        let r = render_one(&inst, &clip, y_at, "none", 4);
+        let end = r.meta.bars[2] as usize; // 3 小節目の頭
+        let start = end - (beats * 48_000.0 * 60.0 / 145.0).round() as usize;
+        let mono: Vec<f32> = r.pcm.chunks(2).map(|f| f[0].abs()).collect();
+        let last = mono.iter().rposition(|v| *v > 1e-6).unwrap();
+        let first = mono.iter().position(|v| *v > 1e-6).unwrap();
+        // 最後の音は小節頭の 1 サンプル前 (誤差 0)、最初の音は配置の開始以降
+        assert_eq!(
+            last + 1,
+            end,
+            "{kind}: 終わりが {} サンプルずれた",
+            last as i64 + 1 - end as i64
+        );
+        assert!(first + 1 >= start, "{kind}: 開始より前に鳴った");
+        let half = (start + end) / 2;
+        let e = |a: usize, b: usize| mono[a..b].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+        assert!(
+            e(half, end) > e(start, half),
+            "{kind}: 後半が前半より小さい"
+        );
+        // ブロックサイズ非依存
+        let s = Score::from_yaml(&format!(
+            "title: t\ngenre: trance\nbars: 4\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nclips:\n  c: {clip}\ntracks:\n  - name: p\n    inst: {inst}\n    clips: [{{clip: c, at: 3}}]\n"
+        ))
+        .unwrap();
+        let a = crate::render(&s).unwrap().pcm;
+        let mut rr = crate::render::Renderer::new(&s).unwrap();
+        let mut b = vec![];
+        let mut buf = vec![0.0; 2 * 77];
+        while let n @ 1.. = rr.render_block(&mut buf) {
+            b.extend_from_slice(&buf[..n * 2]);
+        }
+        assert!(a == b, "{kind}: ブロックサイズで結果が変わった");
+    }
+}
+
+/// ベースのリズムパターン: ジャンルごとに 4 種類以上がシードとセクションで選ばれ、ジャンル間で分布が違う
+/// (小節数の割合の全変動距離が 0.3 以上)。アプローチノートが入る。`--nocapture` で分布を出す
+#[test]
+fn bass_pattern_distribution() {
+    let mut dist: Vec<BTreeMap<String, f64>> = vec![];
+    let mut bad = vec![];
+    for g in GENRES {
+        let mut m: BTreeMap<String, f64> = BTreeMap::new();
+        let mut fills = 0;
+        for seed in SEEDS.iter().copied().chain(100..120) {
+            let s = generate(g, seed, &Options::default());
+            for t in s
+                .tracks
+                .iter()
+                .filter(|t| t.name == "bass" || t.name == "tri")
+            {
+                for p in t.clips.iter().filter(|p| p.param.is_none()) {
+                    let c = &s.clips[&p.clip];
+                    if p.clip.starts_with("fill_") {
+                        fills += 1;
+                        continue;
+                    }
+                    let name = p.clip.strip_suffix("_f").unwrap_or(&p.clip).to_string();
+                    *m.entry(name).or_default() += p.loops as f64 * c.body_len() / 4.0;
+                }
+            }
+        }
+        let total: f64 = m.values().sum();
+        m.values_mut().for_each(|v| *v /= total);
+        let mut row: Vec<(String, f64)> = m.iter().map(|(k, v)| (k.clone(), *v)).collect();
+        row.sort_by(|a, b| b.1.total_cmp(&a.1));
+        println!(
+            "{g:?} (アプローチ {fills} 回): {}",
+            row.iter()
+                .map(|(k, v)| format!("{k} {:.0}%", v * 100.0))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        // アウトロの締め (bass_hit / bass_kime) と持続音を除いて 4 種類以上
+        let kinds = m
+            .keys()
+            .filter(|k| !matches!(k.as_str(), "bass_hit" | "bass_kime" | "tri_half"))
+            .count();
+        if kinds < 4 {
+            bad.push(format!("{g:?}: {kinds} 種類"));
+        }
+        if fills == 0 {
+            bad.push(format!("{g:?}: アプローチノートが無い"));
+        }
+        dist.push(m);
+    }
+    for i in 0..dist.len() {
+        for j in i + 1..dist.len() {
+            let keys: BTreeSet<&String> = dist[i].keys().chain(dist[j].keys()).collect();
+            let tv: f64 = keys
+                .iter()
+                .map(|k| (dist[i].get(*k).unwrap_or(&0.0) - dist[j].get(*k).unwrap_or(&0.0)).abs())
+                .sum::<f64>()
+                / 2.0;
+            println!("{:?}-{:?}: {tv:.2}", GENRES[i], GENRES[j]);
+            if tv < 0.3 {
+                bad.push(format!(
+                    "{:?}-{:?}: 分布が近い {tv:.2}",
+                    GENRES[i], GENRES[j]
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 変わり目の FX トラック
+const FX_TRACKS: [&str; 10] = [
+    "rev_crash",
+    "rev_kick",
+    "rev_clap",
+    "uplift",
+    "impact",
+    "subdrop",
+    "downlift",
+    "orch",
+    "chip_sweep",
+    "chip_fall",
+];
+
+/// 変わり目の FX: ジャンルごとに種類が偏らず (4 種類以上、1 種類が 6 割以下)、チップチューンは LFSR の
+/// スイープだけ。小節頭で終わる FX は配置位置 (小節頭) で終わり、どれもセクション頭か 8 小節フレーズの頭にある。
+/// `--nocapture` で配置の一覧 (ジャンル × 種類 × 境界) を出す
+#[test]
+fn transition_fx_variety() {
+    let mut bad = vec![];
+    for g in GENRES {
+        let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut at_kind: BTreeMap<(&str, String), usize> = BTreeMap::new();
+        for seed in SEEDS.iter().copied().chain(100..120) {
+            let s = generate(g, seed, &Options::default());
+            for t in s
+                .tracks
+                .iter()
+                .filter(|t| FX_TRACKS.contains(&t.name.as_str()))
+            {
+                for p in &t.clips {
+                    let name = FX_TRACKS.iter().find(|n| **n == t.name).unwrap();
+                    *count.entry(name).or_default() += 1;
+                    let sec = s.sections.iter().rfind(|x| x.at <= p.at.bar).unwrap();
+                    let head = if sec.at == p.at.bar {
+                        format!("{:?} 頭", sec.kind)
+                    } else {
+                        format!("{:?} 内", sec.kind)
+                    };
+                    *at_kind.entry((name, head)).or_default() += 1;
+                    if p.at.beat != 1.0 || (p.at.bar - 1) % 4 != 0 {
+                        bad.push(format!("{g:?} {seed}: {} at {}", t.name, p.at));
+                    }
+                    let c = &s.clips[&p.clip];
+                    if t.name.starts_with("rev_") && c.pickup != c.len() {
+                        bad.push(format!("{g:?} {seed}: {} が小節頭で終わらない", p.clip));
+                    }
+                }
+            }
+        }
+        let total: usize = count.values().sum();
+        println!("{g:?}: {count:?}");
+        for ((k, h), n) in &at_kind {
+            println!("  {k} @ {h}: {n}");
+        }
+        if g == Genre::Chiptune {
+            if count.keys().any(|k| !k.starts_with("chip_")) || total == 0 {
+                bad.push(format!("{g:?}: {count:?}"));
+            }
+        } else if count.len() < 4 || count.values().any(|&n| n * 10 > total * 6) {
+            bad.push(format!("{g:?}: 偏り {count:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 音色の特徴量 (同じパートを決まったフレーズでソロ描画したもの)
 #[derive(Clone, Copy, Default)]
 struct Timbre {
@@ -1180,9 +1492,7 @@ fn timbre_dist(a: &Timbre, b: &Timbre) -> f64 {
         .sum::<f64>()
         / 5.0)
         .sqrt();
-    bd / 6.0
-        + (a.centroid - b.centroid).abs()
-        + (a.t20.max(0.01) / b.t20.max(0.01)).log2().abs()
+    bd / 6.0 + (a.centroid - b.centroid).abs() + (a.t20.max(0.01) / b.t20.max(0.01)).log2().abs()
 }
 
 /// ジャンル間の音色の使い回しと似ている度合い。パートごとに、(1) 全く同じ音源 (プリセット・パラメータ) を
@@ -1248,7 +1558,10 @@ fn timbre_report() {
             for j in i + 1..GENRES.len() {
                 shared += (!insts[i].is_disjoint(&insts[j])) as usize;
                 if let (Some(a), Some(b)) = (&feats[i], &feats[j]) {
-                    ds.push((timbre_dist(a, b), format!("{:?}-{:?}", GENRES[i], GENRES[j])));
+                    ds.push((
+                        timbre_dist(a, b),
+                        format!("{:?}-{:?}", GENRES[i], GENRES[j]),
+                    ));
                 }
             }
         }
@@ -1258,7 +1571,10 @@ fn timbre_report() {
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .cloned()
             .unwrap_or_default();
-        println!("| {part} | {shared} | {mean:.2} | {:.2} ({}) |", min.0, min.1);
+        println!(
+            "| {part} | {shared} | {mean:.2} | {:.2} ({}) |",
+            min.0, min.1
+        );
         tot_shared += shared;
         tot_mean += mean;
     }
