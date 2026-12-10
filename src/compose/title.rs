@@ -169,7 +169,9 @@ impl Feel {
             Genre::House => -0.5,
             _ => 0.0,
         };
-        e += (s.tempo[0].bpm - 145.0) / 5.0;
+        // テンポはジャンルの範囲の中での位置 (中央 0、端 ±1)
+        let (lo, hi) = super::bpm_range(s.genre);
+        e += (s.tempo[0].bpm - (lo + hi) / 2.0) / ((hi - lo) / 2.0);
         e += (drop as f64 / s.bars as f64 - 0.3) * 4.0;
         e += (kicks - 3.0) / 1.5;
         let energy = if e > 0.8 {

@@ -15,7 +15,8 @@ fn generate_roundtrip_and_structure() {
             // 決定的
             assert_eq!(generate(g, seed, &Options::default()), s);
             let bpm = s.tempo[0].bpm;
-            assert!((140.0..=150.0).contains(&bpm), "{g:?} {seed}: bpm {bpm}");
+            let (lo, hi) = bpm_range(g);
+            assert!((lo..=hi).contains(&bpm), "{g:?} {seed}: bpm {bpm}");
             let secs = s.bars as f64 * 240.0 / bpm;
             assert!((120.0..=300.0).contains(&secs), "{g:?} {seed}: {secs} 秒");
             // DJ 用の setup (8 小節) / outro が先頭と末尾にあり、セクションが隙間なく並ぶ
@@ -1033,6 +1034,7 @@ fn forms_variety_and_length() {
             assert!((120.0..=300.0).contains(&d), "{g:?} {seed}: {d} 秒");
             durs.push(d);
         }
+        println!("{g:?}: 構成 {} 種", kinds.len());
         assert!(kinds.len() >= 15, "{g:?}: 構成 {} 種", kinds.len());
         assert_eq!(intros.len(), 3, "{g:?}: イントロの長さ {intros:?}");
     }
@@ -1552,9 +1554,19 @@ fn dj_pairs_report() {
             z = z
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
-            let g = GENRES[(z >> 33) as usize % 5];
+            let after = prev.as_ref().filter(|_| chained).map(After::of);
+            // 重ねる前提なら、ジャンルは前の曲のテンポに近いものから (再生と同じ)
+            let g = match &after {
+                Some(a) => next_genre(
+                    &GENRES,
+                    Some(a),
+                    &[],
+                    (z >> 11) as f64 / (1u64 << 53) as f64,
+                ),
+                None => GENRES[(z >> 33) as usize % 5],
+            };
             let opts = Options {
-                after: prev.as_ref().filter(|_| chained).map(After::of),
+                after,
                 ..Options::default()
             };
             let s = generate(g, z >> 40, &opts);
@@ -1634,7 +1646,8 @@ fn dj_pairs_report() {
     }
 }
 
-/// 前の曲に合わせて作ると、テンポ差は 3 BPM 以内 (140〜150 BPM)、キーは同じキー (相対調含む) か 5 度関係
+/// 前の曲に重ねて作ると、ジャンルは前の曲のテンポの近くを範囲に含むものになり ([`next_genre`])、テンポ差は
+/// 3 BPM 以内でジャンルの範囲に収まる。キーは同じキー (相対調含む) か 5 度関係
 /// (テンポ差による音程のずれを半音に丸めて含める)
 #[test]
 fn follows_previous_song() {
@@ -1650,15 +1663,17 @@ fn follows_previous_song() {
     };
     let mut prev = generate(Genre::House, 1, &Options::default());
     for i in 0..30u64 {
-        let g = GENRES[(i * 3 % 5) as usize];
+        let after = After::of(&prev);
+        let g = next_genre(&GENRES, Some(&after), &[], (i as f64 * 0.618).fract());
         let opts = Options {
-            after: Some(After::of(&prev)),
+            after: Some(after),
             ..Options::default()
         };
         let s = generate(g, i + 100, &opts);
         let (ta, tb) = (prev.tempo[0].bpm, s.tempo[0].bpm);
+        let (lo, hi) = bpm_range(g);
         assert!(
-            (tb - ta).abs() <= 3.0 && (140.0..=150.0).contains(&tb),
+            (tb - ta).abs() <= OVERLAP_STEP && (lo..=hi).contains(&tb),
             "{g:?}: {ta} → {tb}"
         );
         let sh = (12.0 * (ta / tb).log2()).round() as i32;
@@ -3495,8 +3510,8 @@ fn tail_clash_report() {
     }
 }
 
-/// 重ねない繋ぎのキー: 余韻が残る繋ぎ (Link::Tail) の余韻 (2 小節) は次の曲のセットアップ (和声無し) の上に乗るので、
-/// 余韻の小節と次の曲の最初の 2 小節の半音の組は 0。キーは前の曲に合わせない (主音の差が 10 通り以上)
+/// 重ねない繋ぎのキー: 余韻が残る繋ぎ (Link::Tail) の余韻 (2 小節) は次の曲のセットアップ (和声無し、ベースは後半 4 小節から)
+/// の上に乗るので、余韻の小節と次の曲の最初の 2 小節の半音の組は 0。キーは前の曲に合わせない (主音の差が 10 通り以上)
 #[test]
 fn tail_link_avoids_semitone_clash() {
     let mut z = 99u64;
@@ -3529,7 +3544,10 @@ fn tail_link_avoids_semitone_clash() {
             diffs.insert((b.key[0].root.midi - a.key.last().unwrap().root.midi).rem_euclid(12));
         }
         assert!(diffs.len() >= 10, "{link:?}: {diffs:?}");
-        assert_eq!(total, 0, "{link:?}");
+        // 切る種類 (Clean) は B のセットアップを飛ばして入るので、余韻と重なるのは Tail だけ
+        if link == Link::Tail {
+            assert_eq!(total, 0, "{link:?}");
+        }
     }
 }
 
@@ -4228,16 +4246,17 @@ fn spice_rules() {
 }
 
 /// セットアップ (曲頭の 8 小節、DJ のミックスイン用): 全ジャンル × 60 シードで先頭のセクションが `setup` でちょうど 8 小節、
-/// 鳴るのは打楽器 (キック・サイドチェイン用のゴーストキック・ハット・クラップ / スネア・パーカッション) と変わり目の FX
-/// (リバースのクラッシュ / キック / クラップ・アップリフター) だけ。和声楽器 (ベース・三角波・パッド・コード・アルペジオ) は
-/// 鳴らない。メロディ (lead / keys / vox) は次のセクションへのアウフタクトとして最後の小節 (29 拍目以降) だけ許す
+/// 鳴るのは打楽器 (キック・サイドチェイン用のゴーストキック・ハット・クラップ / スネア・パーカッション)、変わり目の FX
+/// (リバースのクラッシュ / キック / クラップ・アップリフター)、主音 (とオクターブ) だけのベース (チップチューンは三角波) だけ。
+/// コード楽器 (パッド・コード・アルペジオ) は鳴らない。メロディ (lead / keys / vox) は次のセクションへのアウフタクトとして
+/// 最後の小節 (29 拍目以降) だけ許す
 #[test]
-fn setup_is_percussion_only() {
+fn setup_percussion_and_bass() {
     const PERC: &[&str] = &[
         "kick", "kick_sc", "hat", "ohat", "clap", "snare", "perc", "shaker", "crash",
     ];
     let mut bad = vec![];
-    let mut pickups = 0;
+    let (mut pickups, mut basses) = (0, 0);
     for g in GENRES {
         for seed in 1..=60 {
             let s = generate(g, seed, &Options::default());
@@ -4249,16 +4268,25 @@ fn setup_is_percussion_only() {
             );
             assert!(s.meter.iter().all(|m| m.sig == s.meter[0].sig));
             let end = 32.0;
+            let tonic = s.key[0].root.midi.rem_euclid(12);
+            let mut has_bass = false;
             for t in &s.tracks {
-                let ev: Vec<f64> = stats::expand(&s, &t.name)
-                    .iter()
-                    .map(|e| e.beat)
-                    .filter(|&b| b < end)
+                let notes: Vec<_> = stats::expand(&s, &t.name)
+                    .into_iter()
+                    .filter(|e| e.beat < end)
                     .collect();
+                let ev: Vec<f64> = notes.iter().map(|e| e.beat).collect();
                 if ev.is_empty() {
                     continue;
                 }
                 let name = t.name.as_str();
+                if matches!(name, "bass" | "sub" | "tri") {
+                    has_bass = true;
+                    if notes.iter().any(|e| e.midi.rem_euclid(12) != tonic) {
+                        bad.push(format!("{g:?} {seed}: {name} が主音以外"));
+                    }
+                    continue;
+                }
                 let ok = PERC.contains(&name)
                     || name.starts_with("rev_")
                     || name == "uplift"
@@ -4269,15 +4297,20 @@ fn setup_is_percussion_only() {
                     pickups += 1;
                 }
             }
+            basses += has_bass as usize;
         }
     }
-    println!("セットアップの最後の小節のアウフタクト: {pickups} / 300 曲");
+    println!(
+        "セットアップの最後の小節のアウフタクト: {pickups} / 300 曲、ベース {basses} / 300 曲"
+    );
+    assert_eq!(basses, 300);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// 重ねる繋ぎ (ロングミックス) で B の和声が A と重なる小節の半音の組 (`cargo test --release -- --ignored setup_mix_clash_report --nocapture`)。
 /// 16 小節のロングミックス (B の setup + intro が 16 小節以上のときだけ) は B のイントロの最初の 8 小節が A の最後の 8 小節と重なる。
-/// 8 小節の繋ぎ (フィルタスイープ・8 小節のロングミックス) は B の setup (和声無し) だけが重なるので 0。
+/// 8 小節の繋ぎ (フィルタスイープ・8 小節のロングミックス) は B の setup (和声無し、主音のベースだけ) が重なる。
+/// setup のベースは DJ の低域の入れ替え (8 小節の繋ぎの中間点 = setup の 5 小節目) まで聞こえないので、前半と後半に分けて数える。
 /// 重ねる区分 (fit_intro あり) と、キーを合わせない区分 (Clean) を 200 組ずつ比べる
 #[test]
 #[ignore]
@@ -4293,7 +4326,9 @@ fn setup_mix_clash_report() {
                 .wrapping_add(1442695040888963407);
             (GENRES[(z >> 33) as usize % 5], z >> 40)
         };
-        let (mut long, mut bars, mut rub, mut hit_bars, mut setup_rub) = (0, 0, 0, 0, 0);
+        let (mut long, mut bars, mut rub, mut hit_bars) = (0, 0, 0, 0);
+        // setup のベースの小節: [前半, 後半] の (小節数, 半音の組, 半音の組がある小節)
+        let mut sb_ = [(0, 0, 0); 2];
         for _ in 0..200 {
             let (ga, sa) = next();
             let (gb, sb) = next();
@@ -4312,7 +4347,11 @@ fn setup_mix_clash_report() {
             );
             let mb = bar_masks(&b);
             // setup の 8 小節 × A の最後の 8 小節 (8 小節の繋ぎ)
-            setup_rub += (0..8).map(|j| rubs(after.bars[8 + j], mb[j])).sum::<u32>();
+            for j in (0..8).filter(|&j| mb[j] != 0) {
+                let r = rubs(after.bars[8 + j], mb[j]);
+                let h = &mut sb_[j / 4];
+                *h = (h.0 + 1, h.1 + r, h.2 + (r > 0) as u32);
+            }
             let intro = b.sections.get(1).filter(|x| x.kind == SectionKind::Intro);
             if intro.is_some_and(|x| x.bars >= 8) {
                 long += 1;
@@ -4325,8 +4364,15 @@ fn setup_mix_clash_report() {
             }
         }
         println!(
-            "{label}: 8 小節の繋ぎ (setup) の半音の組 {setup_rub}。16 小節のミックスが取れる組 {long}/200、\
+            "{label}: 8 小節の繋ぎで setup のベースが鳴る小節 前半 {} / 後半 {}、半音の組 前半 {:.2} / 後半 {:.2} 組/小節 \
+             (ある小節 {:.0}% / {:.0}%)。16 小節のミックスが取れる組 {long}/200、\
              重なる 8 小節の半音の組 {:.2}/小節、半音の組がある小節 {:.0}%",
+            sb_[0].0,
+            sb_[1].0,
+            sb_[0].1 as f64 / sb_[0].0.max(1) as f64,
+            sb_[1].1 as f64 / sb_[1].0.max(1) as f64,
+            100.0 * sb_[0].2 as f64 / sb_[0].0.max(1) as f64,
+            100.0 * sb_[1].2 as f64 / sb_[1].0.max(1) as f64,
             rub as f64 / bars.max(1) as f64,
             100.0 * hit_bars as f64 / bars.max(1) as f64
         );
@@ -4639,4 +4685,50 @@ fn mood_parse_auto_and_overlap_keys() {
         }
     }
     println!("重ねる繋ぎのキーの差 (相対長調の主音の差): {diffs:?}");
+}
+
+/// 連続再生で明るさの設定を曲ごとに変えても (ジャンルは `next_genre`、全部重ねる繋ぎ)、キーは同じ音の集合か 5 度、
+/// テンポ差は OVERLAP_STEP 以内、セットアップのベースは減三和音の上に乗らない (フリギアで 5 度にしない)。
+/// 曲ごとの設定がスケールの選び方に効いている
+#[test]
+fn mood_changes_in_endless_chain() {
+    let mut next = endless(77);
+    let mut after: Option<After> = None;
+    let mut bad = vec![];
+    let moods = [Some(-2), Some(2), None, Some(0), Some(-1), Some(1)];
+    for i in 0..120 {
+        let m = moods[i % moods.len()];
+        let s = next(&[], after.as_ref(), m);
+        assert_eq!(s.mood.unwrap().setting, m);
+        if let Some(a) = &after {
+            let k = &s.key[0];
+            let shift = (12.0 * (a.bpm / s.tempo[0].bpm).log2()).round() as i32;
+            let d = (k.root.midi + class_offset(k.scale) - a.key_class + shift).rem_euclid(12);
+            if ![0, 5, 7].contains(&d) || (s.tempo[0].bpm - a.bpm).abs() > OVERLAP_STEP {
+                bad.push(format!(
+                    "{i}: {:?} {:?} → {:?} {:?} キー差 {d} テンポ {} → {}",
+                    a.genre, m, s.genre, k.scale, a.bpm, s.tempo[0].bpm
+                ));
+            }
+        }
+        let setup = s.sections[0].bars as usize;
+        if s.chords[0].prog.0[..setup]
+            .iter()
+            .flatten()
+            .any(|c| harmony::is_dim(s.key[0].scale, &c.to_string()))
+        {
+            bad.push(format!(
+                "{i}: セットアップに減三和音 ({:?})",
+                s.key[0].scale
+            ));
+        }
+        if let Some(m) = m {
+            let b = mode_brightness(s.key[0].scale);
+            if (m > 0 && b < 0.0) || (m < 0 && b > 0.0) {
+                bad.push(format!("{i}: 設定 {m} に {:?}", s.key[0].scale));
+            }
+        }
+        after = Some(After::of(&s));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
