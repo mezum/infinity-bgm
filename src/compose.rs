@@ -228,14 +228,16 @@ impl Sec {
 /// 曲構成の型 (part, 小節数)。2〜3 分に収まるものをテンポに応じて選ぶ (docs/genres.md 各章 x.2)
 fn forms(g: Genre) -> &'static [&'static [(Part, u32)]] {
     match g {
+        // セクションの長さはすべて 8 か 16 小節にして、展開 (セクションの頭) が 4 小節 (できれば 8 小節) の
+        // グリッドに乗り、曲全体も 8 の倍数の小節数になるようにする
         Genre::House => &[
             &[
                 (Intro, 8),
                 (Verse, 16),
                 (Break, 8),
-                (Build, 4),
+                (Build, 8),
                 (Drop, 16),
-                (Verse, 8),
+                (Verse, 16),
                 (Outro, 8),
             ],
             &[
@@ -243,29 +245,29 @@ fn forms(g: Genre) -> &'static [&'static [(Part, u32)]] {
                 (Verse, 16),
                 (Drop, 16),
                 (Break, 8),
-                (Build, 4),
+                (Build, 8),
                 (Drop, 16),
                 (Outro, 8),
             ],
             &[
                 (Intro, 8),
                 (Verse, 8),
-                (Build, 4),
+                (Build, 8),
                 (Drop, 16),
                 (Break, 8),
-                (Build, 4),
+                (Build, 8),
                 (Drop, 16),
                 (Verse, 8),
                 (Outro, 8),
             ],
-            // 140 BPM 台で 2:30 前後になる長めの型
+            // 140 BPM 台で 2:40 前後になる長めの型
             &[
                 (Intro, 8),
                 (Verse, 16),
-                (Build, 4),
+                (Build, 8),
                 (Drop, 16),
                 (Break, 8),
-                (Build, 4),
+                (Build, 8),
                 (Drop, 16),
                 (Verse, 8),
                 (Outro, 8),
@@ -310,7 +312,7 @@ fn forms(g: Genre) -> &'static [&'static [(Part, u32)]] {
                 (Build, 8),
                 (Drop, 16),
                 (Break, 8),
-                (Build, 4),
+                (Build, 8),
                 (Drop, 16),
                 (Outro, 8),
             ],
@@ -355,13 +357,15 @@ fn forms(g: Genre) -> &'static [&'static [(Part, u32)]] {
             ],
         ],
         Genre::Chiptune => &[
+            // 最後に主題 A をもう 1 回 (3 回目) 鳴らす長めの型
             &[
-                (Intro, 4),
+                (Intro, 8),
                 (ThemeA, 16),
                 (ThemeB, 16),
                 (Bridge, 8),
                 (ThemeA, 16),
                 (ThemeB, 16),
+                (ThemeA, 16),
                 (Outro, 8),
             ],
             &[
@@ -639,11 +643,12 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::House => 2,
         _ => *rng.pick(&[1, 2]),
     };
+    // キメ (全休止) は転調するセクションの直前の 1 小節。転調そのものはセクションの頭 (4 小節グリッド上) で行う
     let kime = match (genre, target) {
         (Genre::Eurobeat, Some(i)) => Some(secs[i].at - 1),
         _ => None,
     };
-    let modulation = target.map(|i| (kime.unwrap_or(secs[i].at), semis));
+    let modulation = target.map(|i| (secs[i].at, semis));
 
     // セクションごとのコード
     let mut chords = vec![];
@@ -674,8 +679,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         chords.extend(v);
     }
     if let Some(k) = kime {
-        // キメの小節は新しいキーのドミナント
-        chords[k as usize - 1] = "5(maj)".into();
+        // キメの小節は新しいキーのドミナント。まだ転調前なので旧キーの度数で書く (半音 2 つ上げなら 6 度の半音上など)
+        chords[k as usize - 1] = format!("{}(maj)", degree_name(scale, 7 + semis));
     }
 
     let kit = match genre {
@@ -752,6 +757,27 @@ fn title(rng: &mut Rng) -> String {
         "Mirage",
     ];
     format!("{} {}", rng.pick(A), rng.pick(B))
+}
+
+/// 主音から `semis` 半音上の音の度数表記 (スケールに無ければ半音上げの `+` を付ける)
+fn degree_name(scale: Scale, semis: i32) -> String {
+    let pc = semis.rem_euclid(12);
+    let find = |d: i32| (0..7).find(|&k| (scale.semis(k) + d).rem_euclid(12) == pc);
+    match (find(0), find(1)) {
+        (Some(k), _) => format!("{}", k + 1),
+        (None, Some(k)) => format!("+{}", k + 1),
+        _ => unreachable!("7 音のスケールなら半音上げで必ず届く"),
+    }
+}
+
+/// 度数 (段, 臨時記号) で書いた音を、主音が `semis` 半音高いキーの度数で読んだ音として書き直す
+/// (転調の直前に鳴るアウフタクトを、まだ旧キーの区間で正しい高さにするため)
+fn respell(scale: Scale, step: i32, acc: i32, semis: i32) -> (i32, i32) {
+    let target = scale.semis(step) + acc + semis;
+    (step - 1..=step + 2)
+        .map(|k| (k, target - scale.semis(k)))
+        .min_by_key(|&(_, d)| (d.abs(), d < 0))
+        .unwrap()
 }
 
 /// 主音の表記 (オクターブ 4 以外は数字を付ける)
@@ -1060,6 +1086,17 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
 /// メロディを clip に切り出して配置する。同じ形 (移調で一致するものを含む) の clip は使い回す
 fn emit_melody(b: &mut Builder, p: &Plan, mel: Mel) {
     for (track, mut mt) in mel.tracks {
+        if let Some((bar, semis)) = p.modulation {
+            // 転調するセクションへのアウフタクトは旧キーの区間で鳴るので、新しいキーの高さになるよう書き直す
+            let m = (bar as i32 - 1) * BAR;
+            for n in mt
+                .notes
+                .iter_mut()
+                .filter(|n| n.role == melody::Role::Pickup && (m - BAR..m).contains(&n.start))
+            {
+                (n.step, n.acc) = respell(p.scale, n.step, n.acc, semis);
+            }
+        }
         mt.notes.sort_by_key(|n| n.start);
         // 重なり (アウフタクトが前のフレーズの末尾に食い込む等) は前の音を切り詰める
         for i in 1..mt.notes.len() {
@@ -1111,7 +1148,6 @@ fn emit_melody(b: &mut Builder, p: &Plan, mel: Mel) {
             );
         }
     }
-    let _ = p;
 }
 
 /// メロディのレイヤー: オクターブ上の重ね (ドロップ後半)、チップチューンのエコーと 3 度下のハーモニー

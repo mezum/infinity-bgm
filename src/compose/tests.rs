@@ -316,9 +316,9 @@ fn render_all() {
 #[ignore]
 fn melody_report() {
     println!(
-        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム |"
+        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム | 弱起 | セクション頭の弱起 | 弱起の長さ [≤8分 ≤1拍 ≤1.5拍 ≤2拍 >2拍] |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..105).collect();
     for g in GENRES {
         let ms: Vec<MelodyStats> = seeds
@@ -327,8 +327,14 @@ fn melody_report() {
             .collect();
         let n = ms.len() as f64;
         let avg = |f: &dyn Fn(&MelodyStats) -> f64| ms.iter().map(f).sum::<f64>() / n;
+        let mut lens = [0; 5];
+        for m in &ms {
+            for (a, b) in lens.iter_mut().zip(m.pickup_lens) {
+                *a += b;
+            }
+        }
         println!(
-            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} |",
+            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} | {:.2} | {:.2} | {lens:?} |",
             avg(&|m| m.intervals[0]),
             avg(&|m| m.intervals[1]),
             avg(&|m| m.intervals[2]),
@@ -342,6 +348,8 @@ fn melody_report() {
             avg(&|m| m.strong_chord_tone),
             avg(&|m| m.distinct_rhythms as f64),
             avg(&|m| m.top_rhythm_share),
+            avg(&|m| m.pickup_ratio),
+            avg(&|m| m.entry_pickup_ratio),
         );
     }
 }
@@ -359,32 +367,34 @@ struct Mix {
 
 const BAND_EDGES: [f32; 4] = [120.0, 500.0, 2000.0, 8000.0];
 
+/// 2 段の Butterworth ローパス (24 dB/oct、48 kHz のモノ信号)
+fn lowpass(x: &[f32], fc: f32) -> Vec<f32> {
+    let w = std::f32::consts::TAU * fc / 48_000.0;
+    let (s, c) = w.sin_cos();
+    let al = s / std::f32::consts::SQRT_2;
+    let a0 = 1.0 + al;
+    let (b0, b1, a1, a2) = (
+        (1.0 - c) / 2.0 / a0,
+        (1.0 - c) / a0,
+        -2.0 * c / a0,
+        (1.0 - al) / a0,
+    );
+    let mut y = x.to_vec();
+    for _ in 0..2 {
+        let (mut x1, mut x2, mut y1, mut y2) = (0f32, 0f32, 0f32, 0f32);
+        for v in y.iter_mut() {
+            let out = b0 * *v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+            (x2, x1, y2, y1) = (x1, *v, y1, out);
+            *v = out;
+        }
+    }
+    y
+}
+
 /// 2 段の Butterworth ローパス (24 dB/oct) を通したエネルギーの差で帯域ごとのエネルギーを近似する
 fn measure(pcm: &[f32]) -> Mix {
     let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
     let energy = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
-    let lowpass = |x: &[f32], fc: f32| -> Vec<f32> {
-        let w = std::f32::consts::TAU * fc / 48_000.0;
-        let (s, c) = w.sin_cos();
-        let al = s / std::f32::consts::SQRT_2;
-        let a0 = 1.0 + al;
-        let (b0, b1, a1, a2) = (
-            (1.0 - c) / 2.0 / a0,
-            (1.0 - c) / a0,
-            -2.0 * c / a0,
-            (1.0 - al) / a0,
-        );
-        let mut y = x.to_vec();
-        for _ in 0..2 {
-            let (mut x1, mut x2, mut y1, mut y2) = (0f32, 0f32, 0f32, 0f32);
-            for v in y.iter_mut() {
-                let out = b0 * *v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
-                (x2, x1, y2, y1) = (x1, *v, y1, out);
-                *v = out;
-            }
-        }
-        y
-    };
     let total = energy(&mono).max(1e-12);
     let below: Vec<f64> = BAND_EDGES
         .iter()
@@ -547,4 +557,184 @@ fn track_cost() {
             );
         }
     }
+}
+
+/// サイドチェインのポンピングの計測: ドロップ (サビ) のキックの頭から 1 拍を 8 分割し、
+/// 対象トラックの低域 (<120 Hz、ベース以外は全帯域) のエネルギーを、キックのサイドチェイン
+/// (`comp` の `source: kick` と `duck`) を外した場合と比べる (dB、負 = 下がっている)。
+/// 「重なり」はサイドチェインを外した場合のエネルギーのうち、キックの頭から 1/8 拍に入る割合
+/// (裏拍のベースは小さい)。キックとベース等だけを描画するので速い。
+/// `cargo test --release -- --ignored pump_report --nocapture`
+#[test]
+#[ignore]
+fn pump_report() {
+    use crate::fx::FxSpec;
+    let seeds: Vec<u64> = std::env::var("PUMP_SEEDS")
+        .map(|v| v.split(',').map(|x| x.trim().parse().unwrap()).collect())
+        .unwrap_or(SEEDS.to_vec());
+    println!("| genre | seed | track | 重なり | 0 | 1/8 | 2/8 | 3/8 | 4/8 | 5/8 | 6/8 | 7/8 拍 |");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        if g == Genre::Chiptune {
+            continue;
+        }
+        for &seed in &seeds {
+            let s = generate(g, seed, &Options::default());
+            let bpm = s.tempo[0].bpm;
+            let fpb = 48_000.0 * 60.0 / bpm; // 1 拍のフレーム数
+            let drops: Vec<(f64, f64)> = s
+                .sections
+                .iter()
+                .filter(|x| x.kind == SectionKind::Drop)
+                .map(|x| ((x.at - 1) as f64 * 4.0, (x.at - 1 + x.bars) as f64 * 4.0))
+                .collect();
+            let kicks: Vec<f64> = stats::expand(&s, "kick")
+                .iter()
+                .map(|e| e.beat)
+                .filter(|b| drops.iter().any(|d| *b >= d.0 && *b + 1.0 <= d.1))
+                .collect();
+            let targets: Vec<String> = s
+                .tracks
+                .iter()
+                .filter(|t| {
+                    t.fx.iter().any(|f| {
+                        matches!(f, FxSpec::Comp(c) if c.source.starts_with("kick"))
+                            || matches!(f, FxSpec::Duck(_))
+                    }) && matches!(t.name.as_str(), "bass" | "sub" | "pad" | "pad2" | "chords")
+                })
+                .map(|t| t.name.clone())
+                .collect();
+            for name in targets {
+                // キック (と検出元のゴーストキック) と対象だけを残す
+                let only = |dry: bool| {
+                    let mut x = s.clone();
+                    x.tracks
+                        .retain(|t| t.name.starts_with("kick") || t.name == name);
+                    for t in x.tracks.iter_mut() {
+                        if t.name.starts_with("kick") {
+                            t.volume = 0.0;
+                        } else if dry {
+                            t.fx.retain(|f| {
+                                !matches!(f, FxSpec::Comp(c) if c.source.starts_with("kick"))
+                                    && !matches!(f, FxSpec::Duck(_))
+                            });
+                        }
+                    }
+                    let pcm = crate::render(&x).unwrap().pcm;
+                    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+                    if name == "bass" || name == "sub" {
+                        lowpass(&mono, 120.0)
+                    } else {
+                        mono
+                    }
+                };
+                let (wet, dry) = (only(false), only(true));
+                let mut ew = [0f64; 8];
+                let mut ed = [0f64; 8];
+                for &k in &kicks {
+                    let f0 = k * fpb;
+                    for (bin, (w, d)) in ew.iter_mut().zip(ed.iter_mut()).enumerate() {
+                        let a = (f0 + bin as f64 * fpb / 8.0) as usize;
+                        let b = ((f0 + (bin + 1) as f64 * fpb / 8.0) as usize).min(wet.len());
+                        for i in a..b {
+                            *w += (wet[i] as f64).powi(2);
+                            *d += (dry[i] as f64).powi(2);
+                        }
+                    }
+                }
+                let total: f64 = ed.iter().sum();
+                let row: Vec<String> = ew
+                    .iter()
+                    .zip(&ed)
+                    .map(|(w, d)| format!("{:.1}", 10.0 * (w.max(1e-12) / d.max(1e-12)).log10()))
+                    .collect();
+                println!(
+                    "| {g:?} | {seed} | {name} | {:.2} | {} |",
+                    ed[0] / total.max(1e-12),
+                    row.join(" | ")
+                );
+            }
+        }
+    }
+}
+
+/// 展開 (セクション・パートの入りと抜け・メロディの入り・転調・コード進行の切り替え) が 4 小節グリッド
+/// (1, 5, 9, … 小節目の頭) に乗っている。展開の直前を飾る要素 (フィル・スネアロール・ライザー・
+/// キックを止める 1 小節・ディレイを投げる 1 小節・曲の最後の 1 発) と、アウフタクト (配置位置より前に
+/// 鳴る pickup)、チップチューンのエコー (3 ステップ遅れの写し) は除く
+#[test]
+fn four_bar_grid() {
+    let on_grid = |beat: f64| (beat / 16.0 - (beat / 16.0).round()).abs() < 1e-9;
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in SEEDS.iter().copied().chain(100..120) {
+            let s = generate(g, seed, &Options::default());
+            let id = format!("{g:?} {seed}");
+            assert_eq!(s.bars % 8, 0, "{id}: 全体 {} 小節", s.bars);
+            for sec in &s.sections {
+                if (sec.at - 1) % 4 != 0 || sec.bars % 4 != 0 {
+                    bad.push(format!(
+                        "{id}: section {} at {} bars {}",
+                        sec.name, sec.at, sec.bars
+                    ));
+                }
+            }
+            for k in &s.key {
+                if !on_grid(beat_of(k.at)) {
+                    bad.push(format!("{id}: 転調 {:?}", k.at));
+                }
+            }
+            for c in &s.chords {
+                if (c.at - 1) % 4 != 0 {
+                    bad.push(format!("{id}: コード進行 at {}", c.at));
+                }
+            }
+            assert!(s.tempo.len() == 1 && s.meter.len() == 1);
+            for t in &s.tracks {
+                // 配置を時刻順に並べ、隙間なく続く配置をまとめた「連なり」の頭と終わりを見る
+                // (頭, 終わり, 1 発だけの打撃 = 終わりを見ない)
+                let mut runs: Vec<(f64, f64, bool)> = vec![];
+                let mut ps: Vec<&Placement> = t.clips.iter().collect();
+                ps.sort_by(|a, b| beat_of(a.at).total_cmp(&beat_of(b.at)));
+                for p in ps {
+                    let clip = &s.clips[&p.clip];
+                    let mut at = beat_of(p.at);
+                    if let Some(param) = &p.param {
+                        if p.clip != "delay_throw" && !on_grid(at) {
+                            bad.push(format!("{id}: {} の {param} が {:?}", t.name, p.at));
+                        }
+                        continue;
+                    }
+                    let deco = p.clip.starts_with("fill")
+                        || p.clip.starts_with("roll")
+                        || p.clip.starts_with("riser")
+                        || p.clip == "four_stop"
+                        || (p.at.bar == s.bars && p.clip.ends_with("hit"));
+                    if t.name == "pulse2" && p.at.beat != 1.0 {
+                        at -= 0.75; // エコー
+                    }
+                    let end = at + p.loops as f64 * clip.body_len();
+                    match runs.last_mut() {
+                        Some(r) if (r.1 - at).abs() < 1e-9 => r.1 = end,
+                        _ if deco => {}
+                        _ => runs.push((at, end, p.clip.ends_with("hit"))),
+                    }
+                }
+                for (a, e, oneshot) in runs {
+                    // 抜けは展開の 1 小節前 (ドロップ前のブレイク・キメ) までは許す
+                    if !on_grid(a) || !(oneshot || on_grid(e) || on_grid(e + 4.0)) {
+                        bad.push(format!(
+                            "{id}: {} の連なり {}〜{} 小節",
+                            t.name,
+                            a / 4.0 + 1.0,
+                            e / 4.0 + 1.0
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    let n = bad.len();
+    bad.truncate(40);
+    assert!(n == 0, "{n} 件\n{}", bad.join("\n"));
 }
