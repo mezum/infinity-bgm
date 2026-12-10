@@ -2,7 +2,23 @@
 
 対象: Rust 製アルゴリズム作曲ツール。合成音のみ、1 曲 2〜3 分 (後に 2〜5 分へ広げた。docs/structure.md)、120〜160 BPM、レースゲーム配信 BGM。
 
-(注: 後に DJ のビートマッチのため、生成テンポは全ジャンル 140〜150 BPM に揃えた。下の各章のテンポはジャンル本来の値。メロディの作法の追加調査は [melody.md](melody.md))
+(注: 一時期 DJ のビートマッチのため生成テンポを全ジャンル 140〜150 BPM に揃えていたが、2026-12 にジャンルごとの典型的なテンポへ戻した (下の「生成テンポ」)。メロディの作法の追加調査は [melody.md](melody.md))
+
+## 生成テンポ (2026-12 改訂)
+
+テンポもキーも重ねない繋ぎ (カット・エコーアウトなど) で大きく変えられるようになったので、各ジャンルを典型的なテンポで作る (`compose::bpm_range`)。範囲の中では中央に寄せる (2 つの一様乱数の平均 = 三角分布。典型的なテンポが多く、端も出る)。出典は本文を読んで確かめたもの (T1〜T18、末尾の「生成テンポの出典」)。
+
+| ジャンル | 生成範囲 (中央) | 出典での値 |
+|---|---|---|
+| house | 120〜128 (124) | 115〜130 / 120〜130 (Wikipedia [T1])、classic 120〜130・deep 110〜125・progressive 124〜130 [T2]、115〜130 [T3][T4]、120〜130 (deep 約 125) [T5]。既存の [5] も 120〜128 |
+| EDM (big room / electro house) | 126〜132 (129) | big room 126〜132 (Wikipedia [T6]、[T2])、electro house 125〜135 [T7][T4]・125〜130 [T2]。128 が基準 (既存の [6][8]) |
+| trance (uplifting) | 134〜142 (138) | uplifting 135〜140 (Wikipedia [T8])、uplifting 136〜140・tech trance 135〜142 [T9]、trance 全体 120〜150 [T10]・135〜150 [T2]。既存の [3] は uplifting 138〜142・tech 140〜145、典型 138 |
+| chiptune | 140〜160 (150) | ジャンルとしての決まりは無い (Wikipedia [T11] に数値なし、[T2] は「さまざま」、MusicRadar [T12] は「速いテンポが普通」)。生成 AI サイト [T13] で NES 120〜160・platformer 145・shooter 160 (信頼度低)、FamiTracker の既定の速度では 150 が区切りの良い値 [T14]。本ツールは疾走感のあるゲーム BGM なので速め |
+| euro-beat (Super Eurobeat) | 150〜160 (155) | 120〜160 前後、1980 年代は 125 前後、90 年代後半以降の日本のものは 140 以上が多い (日本語版 Wikipedia [T15])、150〜160 [T16]・Super Eurobeat 150〜165 [T17]。avex 公式 [T18] は「高速 BPM」と書くだけで数値なし。本ツールのユーロビートは 16 分のハットとリフ・裏打ちベースなので速めの側 |
+
+DJ との関係 (README の「トランジション」): 拍を重ねる繋ぎ (long_mix / filter_sweep) は、前の曲のテンポから 3 BPM 以内を範囲に含むジャンルへだけ (`compose::next_genre`)。house ↔ EDM、EDM の上限 ↔ trance の下限、trance ↔ chiptune、chiptune ↔ euro-beat は重ねられ、house ↔ euro-beat (124 ↔ 155) のように離れた組は必ず重ねない繋ぎになる。
+
+テンポに依存する音作り: 音価・ディレイ・ダッキング・ロール・ライザー・ギャップは拍単位なのでそのまま。ms 指定のうちサイドチェインコンプのリリースは、音作りをした 145 BPM との比で伸縮する。ユーロビートの短いオープンハットは 148 BPM で 16 分に収まる長さにしてあり、それより速いと縮める。エンベロープ (ADSR) の ms はそのまま (120〜160 BPM の幅 (±14%) では音色の印象として扱う)。
 
 ## 凡例
 
@@ -622,3 +638,24 @@ fn variant(m, op) -> Motif = match op {
 - ユーロビートの BPM、コード、ドラムやベースの細部について、信頼できる一次的な作曲解説は見つからなかった。Wikipedia は構成と音色のみ。数値の多くは【補】。2026-12 に再調査しても、ハットの刻み・スネアの位置・リフの音価・リードの音色の作りの出典は見つからず、C C O - のハット・裏打ちのベース・16 分のリフ・歪んだ supersaw は聴いた人の要望に基づく実装 (出典があるのは 8 分のオクターブベース・シンセリフの位置・ブラスとハープ・テンポの範囲)。
 - EDM のドロップリードやハウスのリフの「16 分グリッド」を明記した文献は見つからなかった (LANDR は MIDI 画像のみ)。グリッドの多くは【補】で、一般的な実践を記述したもの。
 - 「検索要約経由」と書いた出典は、ページ本文を直接読まず検索結果の要約で確認したもの。ルールの最終確定前に原文を確認することを推奨する。
+
+## 生成テンポの出典 (2026-12、本文を確認)
+
+- T1 https://en.wikipedia.org/wiki/House_music — "a typical tempo of 115–130 beats per minute"、Characteristics 節は 120〜130
+- T2 https://www.londonsoundacademy.com/blog/list-of-electronic-dance-music-genres — classic house 120〜130、deep 110〜125、progressive 124〜130、big room 126〜132、electro house 125〜130、trance 135〜150、8-bit / chiptune は「さまざま」
+- T3 https://learningmusic.ableton.com/make-beats/tempo-and-genre.html — House 115〜130、Techno/trance 120〜140
+- T4 https://dj.studio/blog/tempos-bpms-edm — House 115〜130、Electro House 125〜135
+- T5 https://digitaldjpool.com/blog/dj-bpm-guide/ — House 120〜130、deep house 約 125
+- T6 https://en.wikipedia.org/wiki/Big_room_house — "between 126 and 132 BPM"
+- T7 https://en.wikipedia.org/wiki/Electro_house — "usually between 125 and 135"
+- T8 https://en.wikipedia.org/wiki/Uplifting_trance — "trance beats are in the range of 135–140 BPM"
+- T9 https://splice.com/blog/what-is-trance-music/ — trance 126〜140、uplifting 136〜140、tech trance 135〜142
+- T10 https://en.wikipedia.org/wiki/Trance_music — 120〜150
+- T11 https://en.wikipedia.org/wiki/Chiptune — テンポの数値なし
+- T12 https://www.musicradar.com/tutorials/many-games-were-replete-with-quirky-arpeggios-an-abundance-of-pulse-wave-based-lead-melodies-and-generally-frantic-delivery-exploring-the-retro-video-game-inspired-chiptune-universe — "Classic video game music is usually uptempo"
+- T13 https://www.tunee.ai/music-generator/8-bit — NES 120〜160、modern chiptune 120〜180 (生成 AI の宣伝ページで信頼度は低い)
+- T14 https://itch.io/post/11037480 — FamiTracker の曲は 30 の倍数 (120 / 150 / 180) になりやすい
+- T15 https://ja.wikipedia.org/wiki/ユーロビート — 「120〜160前後のテンポ」、1980 年代は 125 前後、90 年代後半以降の日本のものは 140 以上が多い
+- T16 https://www.melodigging.com/genre/eurobeat — "around 150–160 BPM"
+- T17 https://www.melodigging.com/genre/super-eurobeat — "around 150 to 165 BPM"
+- T18 https://avex.jp/eurobeat/about/english.php — 数値なし ("high-speed BPM Eurobeat")

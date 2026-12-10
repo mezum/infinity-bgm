@@ -1033,6 +1033,7 @@ fn forms_variety_and_length() {
             assert!((120.0..=300.0).contains(&d), "{g:?} {seed}: {d} 秒");
             durs.push(d);
         }
+        println!("{g:?}: 構成 {} 種", kinds.len());
         assert!(kinds.len() >= 15, "{g:?}: 構成 {} 種", kinds.len());
         assert_eq!(intros.len(), 3, "{g:?}: イントロの長さ {intros:?}");
     }
@@ -1552,9 +1553,14 @@ fn dj_pairs_report() {
             z = z
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
-            let g = GENRES[(z >> 33) as usize % 5];
+            let after = prev.as_ref().filter(|_| chained).map(After::of);
+            // 重ねる前提なら、ジャンルは前の曲のテンポに近いものから (再生と同じ)
+            let g = match &after {
+                Some(a) => next_genre(&GENRES, Some(a), &[], (z >> 11) as f64 / (1u64 << 53) as f64),
+                None => GENRES[(z >> 33) as usize % 5],
+            };
             let opts = Options {
-                after: prev.as_ref().filter(|_| chained).map(After::of),
+                after,
                 ..Options::default()
             };
             let s = generate(g, z >> 40, &opts);
