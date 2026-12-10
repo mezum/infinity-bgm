@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 pub(super) enum Var {
     #[default]
     Plain,
-    /// 最後の n 拍を無音にする (ドロップ前のギャップ。1 / 2 / 4 拍)
+    /// 最後の n 拍を無音にする (ドロップ前のギャップ。1 / 2 拍。1 小節は長く感じるので使わない)
     Gap(u8),
     /// ハーフタイムのドロップ (キック 1 拍目・バックビート 3 拍目。他のパートはそのまま)
     HalfTime,
@@ -469,7 +469,7 @@ fn chip(r: &mut Rng) -> (Arc, Vec<Spec>) {
 }
 
 /// 変奏: 2 回目以降の 16 小節のヴァース (チップは主題 B / A の 2 回目以降で最後でないもの) の前半を引き算、
-/// ドロップ (サビ・山の主題) の直前のセクションの最後に 1 / 2 / 4 拍のギャップ
+/// ドロップ (サビ・山の主題) の直前のセクションの最後に 1 / 2 拍のギャップ
 fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
     let n = f.len();
     let last_peak = f
@@ -517,7 +517,9 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
         };
         if into_peak && !matches!(f[i].0, Setup | Intro) && f[i].2 == Var::Plain && r.chance(p_gap)
         {
-            f[i].2 = Var::Gap(*r.pick(&[1, 1, 2, 4]));
+            // 以前は 1 / 1 / 2 / 4 拍から選んでいた。1 小節 (4 拍) は長いという感想で 2 拍に (乱数の引き方は同じなので、
+            // 1 拍・2 拍の曲は以前と同じ)
+            f[i].2 = Var::Gap(*r.pick(&[1, 1, 2, 2]));
         }
     }
     f
@@ -536,7 +538,9 @@ pub(super) fn vary(b: &mut Builder, p: &Plan) {
             Var::Plain => {}
             // ギャップは全トラックが揃ってから付ける (`gaps`)
             Var::Gap(_) => {}
-            Var::HalfTime => half_time(b, backbeat, a, e),
+            // ハーフタイムは前半 8 小節だけ (16 小節続くと長い、という感想)。後半は通常のビートに戻して「全速に戻ったときに
+            // 大きく感じる」を山の途中で使う
+            Var::HalfTime => half_time(b, backbeat, a, (a + 8).min(e)),
             Var::Fake => {
                 half_time(b, backbeat, a, e);
                 for t in ["chords", "arp", "perc", "shaker"] {
@@ -573,7 +577,7 @@ pub(super) enum GapFill {
 }
 
 /// ギャップの長さ (拍) → フィルの長さ (拍)。1 拍のギャップは前半を残響、最後の 8 分 (時々 16 分) をフィルにする。
-/// 2 拍・1 小節は最後の 1 拍
+/// 2 拍は最後の 1 拍
 pub(super) fn gap_fill_len(beats: u8, r: &mut Rng) -> f64 {
     let short = r.chance(0.3);
     match (beats, short) {
@@ -790,16 +794,32 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
     }
 }
 
-/// [a, e) 小節のキックを 1 拍目だけ、バックビートを 3 拍目だけにする (BPM はそのままで半分の速さに聞かせる)
+/// [a, e) 小節のキックを 1 拍目だけ、バックビートを 3 拍目だけにする (BPM はそのままで半分の速さに聞かせる)。
+/// `e` を越えて続く配置 (1 小節の clip のループ) は `e` で割り、`e` から先は元のまま
 fn half_time(b: &mut Builder, backbeat: &str, a: u32, e: u32) {
     for (track, from, to) in [("kick", "four", "downbeat"), (backbeat, "backbeat", "on3")] {
-        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) {
-            for pl in &mut t.clips {
-                if pl.param.is_none() && pl.clip == from && (a..e).contains(&pl.at.bar) {
-                    pl.clip = to.into();
-                }
+        let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) else {
+            continue;
+        };
+        let mut out = vec![];
+        for mut pl in std::mem::take(&mut t.clips) {
+            if pl.param.is_none() && pl.clip == from && (a..e).contains(&pl.at.bar) {
+                // four / backbeat は 1 小節の clip
+                let n = e - pl.at.bar;
+                let rest = (pl.loops > n).then(|| Placement {
+                    at: Pos::bar(e),
+                    loops: pl.loops - n,
+                    ..pl.clone()
+                });
+                pl.loops = pl.loops.min(n);
+                pl.clip = to.into();
+                out.push(pl);
+                out.extend(rest);
+            } else {
+                out.push(pl);
             }
         }
+        t.clips = out;
     }
 }
 
