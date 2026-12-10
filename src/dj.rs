@@ -779,9 +779,9 @@ impl Transition {
                 self.a0 + x * (1.0 - w) + w * scratch(x * 4.0 / bl) * bl / 4.0
             }
             TransitionKind::Roll => {
-                // 直前の loop_bars 小節をループ。hold 以降はループの頭を保ったまま長さを半分ずつ詰める
+                // 開始小節 (次のセクションの頭) から loop_bars 小節をループ。hold 以降はループの頭を保ったまま長さを半分ずつ詰める
                 let lb = self.loop_bars as f64;
-                let ls = self.a0 - lb * bl;
+                let ls = self.a0;
                 if x < self.hold {
                     return ls + x.rem_euclid(lb * bl);
                 }
@@ -960,8 +960,8 @@ fn span(kind: TransitionKind, a: &Song, bar: usize, len: usize) -> (f64, f64, f6
 }
 
 /// ループロールの段階 (ループ長 (小節), 回数)。L 小節 → L/2 → … → 1/16 小節とループの頭を保ったまま詰める。
-/// 1 小節以上は 1 回ずつ、その先は L = 1 なら 2 小節分 (1/2 ×1, 1/4 ×2, 1/8 ×4, 1/16 ×8)、
-/// L ≥ 2 なら間延びしないよう 1 小節分 (1/2, 1/4, 1/8 ×1, 1/16 ×2)。合計は整数小節 (L=1: 3, 2: 4, 4: 8)。
+/// 1 小節以上は 1 回ずつ、その先は 1 小節分 (1/2, 1/4, 1/8 ×1, 1/16 ×2)。合計は 2L 小節 (L=1: 2, 2: 4, 4: 8) で、
+/// B はセットアップの最後の 2L 小節を無音で走らせた位置 (= 9 小節目の 2L 小節前) にいて、ロールの終わりに 9 小節目の頭が来る。
 /// `waited` なら待ちのループで L 小節を聞かせ済みなので L/2 から
 fn roll_phases(l: usize, waited: bool) -> Vec<(f64, f64)> {
     let mut v = vec![];
@@ -970,11 +970,7 @@ fn roll_phases(l: usize, waited: bool) -> Vec<(f64, f64)> {
         v.push((len, 1.0));
         len /= 2.0;
     }
-    if l == 1 {
-        v.extend([(0.5, 1.0), (0.25, 2.0), (0.125, 4.0), (0.0625, 8.0)]);
-    } else {
-        v.extend([(0.5, 1.0), (0.25, 1.0), (0.125, 1.0), (0.0625, 2.0)]);
-    }
+    v.extend([(0.5, 1.0), (0.25, 1.0), (0.125, 1.0), (0.0625, 2.0)]);
     if waited {
         v.remove(0);
     }
@@ -1318,12 +1314,12 @@ impl Dj {
                 let t = self.tr.as_mut().unwrap();
                 t.wanted = p.wanted;
             } else if self.pos >= a.meta.bars[self.hold_bar] as f64 {
-                // 次の曲が間に合わない: 直前の 4 小節 (フレーズ境界で取れなければ 2、1 小節) をループして待つ
+                // 次の曲が間に合わない: ミックスアウト位置から 4 小節 (フレーズ境界で取れなければ 2、1 小節) をループして待つ
                 let b = self.next.take();
                 let s = self.hold_bar;
                 let l = [4, 2, 1]
                     .into_iter()
-                    .find(|&l| s >= l && s.is_multiple_of(l))
+                    .find(|&l| s.is_multiple_of(l) && s + l <= a.bars())
                     .unwrap_or(1);
                 self.begin(TransitionKind::Roll, a, s, l, 1.0, b);
             } else {
@@ -1480,8 +1476,12 @@ impl Dj {
                     }
                     K::EchoOut | K::ReverbOut | K::Scratch => s < nb,
                     K::Cut => s <= nb,
-                    // ループする区間 (直前の n 小節) がフレーズ境界に揃う
-                    K::Roll => s >= n && s.is_multiple_of(n),
+                    // ループする区間 (開始小節からの n 小節) がフレーズ境界に揃い、ロール全体 (2n 小節) が
+                    // B のセットアップに収まる (B は 9 小節目の 2n 小節前から無音で走らせたことにする)
+                    K::Roll => {
+                        let room = b.entry_bar(K::Roll) - bi;
+                        s.is_multiple_of(n) && s + n <= nb && (room == 0 || 2 * n <= room)
+                    }
                 };
                 ok.then_some((s, n))
             })
@@ -2306,7 +2306,7 @@ mod tests {
                 if !info.active {
                     let t_out = secs(&va, va.cues[lines_up].0);
                     let t_in = secs(&vb, vb.cues[0].0);
-                    // roll は OUT からループ (4 → 2 → 1 → 1 小節分の詰め) の 8 小節後に B が入る
+                    // roll は OUT (次のセクションの頭) から 4 小節ループ (4 → 2 → 1 → 1 小節分の詰め) の 8 小節後に B が入る
                     let lag = if kind == K::Roll {
                         assert_eq!(info.loop_bars, 4);
                         8.0 * 4.0 * 60.0 / ta
@@ -3068,6 +3068,71 @@ mod tests {
             let p = dj.choose(&x, &y);
             assert_eq!((p.kind, p.len, p.bar % 8), (K::LongMix, len, 0));
             assert!(p.bar + p.len <= x.bars());
+        }
+    }
+
+    /// roll は A のミックスアウト位置 (アウトロ = 次のセクションの頭) から L 小節をループして詰め、全体 2L 小節。
+    /// B は 9 小節目の 2L 小節前 (セットアップの途中) から無音で走らせた位置にいて、ロールの終わりにイントロ
+    /// (サビ頭の曲はドロップ) の頭 = 9 小節目の頭から入る。テンポが違っても (切る種類はテンポ自由) 同じ
+    #[test]
+    fn roll_from_section_head_until_b_entry() {
+        use crate::score::SectionKind as S;
+        use TransitionKind as K;
+        let a = sectioned(
+            140.0,
+            &[(S::Setup, 1, 8), (S::Drop, 9, 48), (S::Outro, 57, 8)],
+        );
+        let with_intro = sectioned(
+            140.0,
+            &[
+                (S::Setup, 1, 8),
+                (S::Intro, 9, 8),
+                (S::Drop, 17, 40),
+                (S::Outro, 57, 8),
+            ],
+        );
+        let drop_head = sectioned(
+            150.0,
+            &[(S::Setup, 1, 8), (S::Drop, 9, 48), (S::Outro, 57, 8)],
+        );
+        for b in [with_intro, drop_head] {
+            for l in [1usize, 2, 4] {
+                let mut dj = Dj::new(1);
+                dj.loop_bars = Some(l);
+                dj.set_transition(Some(K::Roll));
+                dj.push(a.clone());
+                dj.seek(a.meta.bars[a.mix_out_bar() - 2] as f64);
+                dj.push(b.clone());
+                let (out, bar) = (a.mix_out_bar(), a.meta.bars.clone());
+                let mut buf = [0f32; 256];
+                let (mut lo, mut hi, mut started) = (f64::MAX, 0f64, false);
+                while dj.completed() == 0 {
+                    dj.process(&mut buf);
+                    let Some(t) = &dj.tr else { continue };
+                    if !started {
+                        started = true;
+                        assert_eq!((t.loop_bars, t.a0), (l, a.bar_beat(out)), "{l}");
+                        // ロール全体は 2L 小節、B は 9 小節目の 2L 小節前にいる (波形表示)
+                        assert!((t.enter - 2.0 * l as f64 * t.bl).abs() < 1e-9, "{l}");
+                        let vb = dj.view()[1].clone().unwrap();
+                        let want = b.frame_at_beat(b.bar_beat(8 - 2 * l));
+                        assert!((vb.frame - want).abs() < 300.0, "{l}: {} {want}", vb.frame);
+                    }
+                    if !t.entered {
+                        // A は開始小節から L 小節の中だけを読む
+                        lo = lo.min(t.fa);
+                        hi = hi.max(t.fa);
+                    } else if t.fb < b.meta.bars[9] as f64 {
+                        // B は 9 小節目の頭から
+                        assert!(t.fb >= b.meta.bars[8] as f64 - 1.0, "{l}");
+                    }
+                }
+                let (s, e) = (bar[out] as f64, bar[out + l] as f64);
+                assert!(
+                    lo >= s - 1.0 && hi <= e && hi > e - 2000.0,
+                    "{l}: {lo} {hi}"
+                );
+            }
         }
     }
 }
