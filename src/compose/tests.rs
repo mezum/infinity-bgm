@@ -2342,15 +2342,48 @@ fn examples_report() {
                 5.0
             };
         let k = &s.key[0];
+        // 構成の型: セクション名を forms() の記号 (I V Bu D Br C O R A B TA TB Q) + 小節数に縮める
+        let form: Vec<String> = s
+            .sections
+            .iter()
+            .map(|x| {
+                let n = x.name.split(" (").next().unwrap_or("");
+                let n = n.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ');
+                let t = match n {
+                    "intro" => "I",
+                    "verse" => "V",
+                    "build" => "Bu",
+                    "drop" | "sabi" => "D",
+                    "break" => "Br",
+                    "bridge" => "C",
+                    "outro" => "O",
+                    "synth riff" => "R",
+                    "A melo" => "A",
+                    "B melo" => "B",
+                    "theme A" => "TA",
+                    "theme B" => "TB",
+                    _ if n.starts_with("quiet") => "Q",
+                    _ => n,
+                };
+                format!("{t}{}", x.bars)
+            })
+            .collect();
+        let secs = s.bars as f64 * 240.0 / s.tempo[0].bpm;
+        let cc = chord_colors(s);
         let line = format!(
-            "| {:.2} | {} {:?} | {:.1}/{:.1} | {} | {} | {} | {} | {} | {} | {:.2}/{:.2}/{:.2} | {:.2} | {:.2} | {:.3} | {:.3} | {} | {:.1} | {:.1} | {nan} |",
+            "| {:.2} | {} {:?} | {}/{} | {:.1}/{:.1} | {} | {} ({}:{:02}) | {} | {} | {} | {} | {} | {:.2}/{:.2}/{:.2} | {:.2} | {:.2} | {:.3} | {:.3} | {} | {:.1} | {:.1} | {nan} |",
             score,
             k.root.name,
             k.scale,
+            cc.dims,
+            cc.sus,
             per8(color),
             per8(borrowed),
             s.tempo[0].bpm,
             s.bars,
+            secs as u32 / 60,
+            secs as u32 % 60,
+            form.join(" "),
             modu,
             fs.map_or("-".into(), |x| x.to_string()),
             outro,
@@ -2368,8 +2401,8 @@ fn examples_report() {
         );
         (score, line)
     }
-    let head = "| 点 | キー | sus・dim/借用 (8 小節あたり) | BPM | 小節 | 転調 | 予兆 (小節前) | アウトロ | ドロップのベース | 同音/2度/6度以上 | 跳躍後の反行 | 非和声音 | 浮いた音 | 半音衝突 | 最後のドロップが最高音 | RMS | peak | NaN |";
-    let sep = "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|";
+    let head = "| 点 | キー | dim/sus (数) | sus・dim/借用 (8 小節あたり) | BPM | 小節 (長さ) | 構成の型 | 転調 | 予兆 (小節前) | アウトロ | ドロップのベース | 同音/2度/6度以上 | 跳躍後の反行 | 非和声音 | 浮いた音 | 半音衝突 | 最後のドロップが最高音 | RMS | peak | NaN |";
+    let sep = "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|";
     if let Ok(files) = std::env::var("EX_FILES") {
         println!("| 譜面 |{}\n|---{sep}", &head[1..]);
         for f in files.split(',') {
