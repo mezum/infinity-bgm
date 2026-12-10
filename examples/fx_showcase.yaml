@@ -1,0 +1,196 @@
+# infinity-bgm サンプル譜面: 音色プリセットとエフェクトチェーンの見本 (16 小節 / edm)
+# - 音色プリセット (supersaw / acid / fm_epiano / ks_pluck / chip_lead / pad / sub_bass) と個別上書き
+# - モジュレーション割り当て (ビブラート、ピッチエンベロープ、ベロシティ → カットオフ)
+# - トラックごとのエフェクトチェーン (EQ → コンプ → モジュレーション系 → 空間系 の順に直列)
+# - キックをサイドチェインにしたコンプ、マスターの EQ → コンプ → (リミッタ)
+# - オートメーションでのスロット指定 (fx.eq2.hp、mods.0.depth)
+title: FX Showcase
+genre: edm
+seed: 7
+bars: 16
+
+tempo:
+  - { at: 1, bpm: 128 }
+
+key:
+  - { at: 1, root: F, scale: minor }
+
+chords:
+  - { at: 1, prog: "1 | 6 | 3 | 7 | 1 | 6 | 3 | 7 | 1 | 6 | 3 | 7 | 1 | 6 | 4 | 5" }
+
+sections:
+  - { kind: intro, at: 1, bars: 4 }
+  - { kind: build, at: 5, bars: 4 }
+  - { kind: drop, at: 9, bars: 8 }
+
+clips:
+  four:
+    notes: x x x x
+  backbeat:
+    notes: . x . x
+  hats16:
+    notes: x:16 x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@90 x@70
+  offbass:
+    notes: .:8 1 . 1 . 1 . 1
+  # acid: @120 がアクセント (ベロシティでフィルタが開く)、~ はスライド
+  acid:
+    notes: 1:16 1' 1@120 3~ 4 1 -7,@120 1 1:16 5 1@120 1 3'~ 1' -7 5,
+  sub:
+    notes: 1:1
+  padbar:
+    notes: "[1 3 5]:1"
+  stabs:
+    notes: .:8 [1 3 5] . [1 3 5] .:4 [1 3 5]:8 .
+  keys:
+    notes: "[1 3 5 8]:2 [1 3 5 8]:4. [1 3 5 8]:8"
+  pluck:
+    notes: 1:8 5 8 5 3 5 8 10
+  chip:
+    notes: 5:4. 3:8 1:4 3 | 5:2 8:2
+  lead:
+    notes: |
+      1:4. 3:8 5:4 8 | 7:4. 5:8 3:2 | 1:4. 3:8 5:4 10 | 8:1
+  # オートメーション
+  open:
+    env: 0=1500 32=6000
+    curve: exp
+  hp_sweep:
+    env: 0=20 16=800
+    curve: exp
+  vib:
+    env: 0=0 8=0.4
+
+tracks:
+  - name: kick
+    inst: { type: drum, kind: kick }
+    volume: 0.6
+    fx:
+      - { type: eq, low: 2, mid: -3, mid_freq: 350, hp: 30 }
+    clips:
+      - { clip: four, at: 1, loop: 16 }
+
+  - name: clap
+    inst: { type: drum, kind: clap }
+    volume: 0.4
+    fx:
+      - { type: reverb, size: 0.4, damp: 0.6, mix: 0.25, predelay: 15, lowcut: 300 }
+    clips:
+      - { clip: backbeat, at: 5, loop: 12 }
+
+  # ノートごとに左右へ交互に振るハット + 短い Haas で広げる
+  - name: hat
+    inst: { type: drum, kind: hat, tone: 0.7, attack: 0.001 }
+    volume: 0.22
+    fx:
+      - { type: eq, hp: 400, high: 2 }
+      - { type: notepan, mode: alternate, depth: 0.4 }
+      - { type: comp, source: kick, threshold: -30, ratio: 3, release: 80 }
+    clips:
+      - { clip: hats16, at: 5, loop: 12 }
+
+  # サブベース: キックでサイドチェインコンプ (信号で検出)
+  - name: sub
+    inst: { type: synth, preset: sub_bass }
+    volume: 0.35
+    fx:
+      - { type: comp, source: kick, threshold: -32, ratio: 8, attack: 1, release: 150, knee: 6 }
+    clips:
+      - { clip: sub, at: 9, loop: 8, follow: root, octave: -2 }
+
+  # acid: プリセット + 個別上書き、ドライブ → EQ → フェイザー → ディレイ
+  - name: acid
+    inst: { type: synth, preset: acid, filter: { cutoff: 350 } }
+    volume: 0.22
+    fx:
+      - { type: drive, amount: 3, mix: 0.6 }
+      - { type: eq, hp: 80, mid: 2, mid_freq: 1200 }
+      - { type: phaser, stages: 6, freq: 900, depth: 1.5, feedback: 0.5, sync: 4, mix: 0.4 }
+      - { type: delay, time: 0.75, feedback: 0.45, mix: 0.2, lowcut: 300 }
+    clips:
+      - { clip: acid, at: 5, loop: 12, follow: root, octave: -1 }
+
+  # パッド: 2 つめの eq (eq2) の hp をオートメーション、トレモロ (8 分同期)
+  - name: pad
+    inst: { type: synth, preset: pad, curve: lin }
+    volume: 0.12
+    fx:
+      - { type: eq, low: -4, low_freq: 250 }
+      - { type: eq, hp: 20 }
+      - { type: tremolo, depth: 0.5, sync: 0.5, wave: triangle }
+      - { type: chorus, sync: 8, depth: 4, mix: 0.4, phase: 0.5 }
+      - { type: comp, source: kick, threshold: -30, ratio: 6, release: 200 }
+      - { type: reverb, size: 0.9, mix: 0.3, predelay: 30, lowcut: 200, highcut: 7000 }
+    clips:
+      - { clip: padbar, at: 1, loop: 16, follow: chord, octave: -1 }
+      - { clip: hp_sweep, at: 5, param: fx.eq2.hp }
+
+  # stab: 2 オシレータ (saw + square) のプリセット、フランジャー
+  - name: stab
+    inst: { type: synth, preset: stab }
+    volume: 0.14
+    pan: -0.2
+    fx:
+      - { type: flanger, delay: 1, depth: 3, feedback: 0.6, sync: 8, mix: 0.5 }
+      - { type: comp, source: kick, threshold: -28, ratio: 4 }
+    clips:
+      - { clip: stabs, at: 9, loop: 8, follow: chord }
+
+  # FM エレピ: ベロシティと env2 で変調指数が変わる、リングモジュレーターを薄く
+  - name: keys
+    inst: { type: synth, preset: fm_epiano }
+    volume: 0.16
+    pan: 0.25
+    fx:
+      - { type: ringmod, freq: 1200, mix: 0.08 }
+      - { type: eq, hp: 150, mid2: -2, mid2_freq: 600 }
+      - { type: reverb, size: 0.6, mix: 0.2 }
+    clips:
+      - { clip: keys, at: 1, loop: 8, follow: chord }
+
+  # Karplus-Strong の撥弦 + Haas
+  - name: pluck
+    inst: { type: synth, preset: ks_pluck, ks_damp: 0.3 }
+    volume: 0.2
+    fx:
+      - { type: haas, time: 14 }
+      - { type: delay, time: 0.5, feedback: 0.3, mix: 0.2 }
+    clips:
+      - { clip: pluck, at: 5, loop: 8, follow: chord }
+
+  # チップチューン: ディレイビブラート (lfo1 → pitch) の深さをオートメーション、ピッチエンベロープ
+  - name: chip
+    inst:
+      type: synth
+      preset: chip_lead
+      env2: { decay: 0.04 }
+      mods:
+        - { src: lfo1, dst: pitch, depth: 0.3 }
+        - { src: env2, dst: pitch, depth: 5 }
+    volume: 0.12
+    pan: 0.3
+    fx:
+      - { type: crush, bits: 7, mix: 0.5 }
+    clips:
+      - { clip: chip, at: 9, loop: 4, octave: 1 }
+      - { clip: vib, at: 9, param: mods.0.depth }
+
+  # supersaw リード: EQ ハイパス → コーラス → サイドチェインコンプ → ディレイ → リバーブ
+  - name: lead
+    inst: { type: synth, preset: supersaw }
+    volume: 0.2
+    fx:
+      - { type: eq, hp: 200, mid2: 2, mid2_freq: 3000 }
+      - { type: chorus, rate: 0.6, depth: 3, mix: 0.3 }
+      - { type: comp, source: kick, threshold: -26, ratio: 4, release: 120 }
+      - { type: delay, time: 0.75, feedback: 0.35, mix: 0.2, lowcut: 400 }
+      - { type: reverb, size: 0.8, mix: 0.2, predelay: 20, lowcut: 250 }
+    clips:
+      - { clip: lead, at: 9, loop: 2 }
+      - { clip: open, at: 9, param: filter.cutoff }
+
+master:
+  volume: 0.9
+  ceiling: -1.0
+  fx:
+    - { type: eq, low: 1, high: 1, hp: 25 }
+    - { type: comp, threshold: -12, ratio: 2, attack: 10, release: 200, knee: 6 }

@@ -5,7 +5,7 @@
 //! 制御レート処理 (オートメーション・係数更新) は絶対サンプル位置の 32 サンプル境界で行うので、
 //! ブロックサイズに関係なく同じ譜面からは同じ PCM が出る。
 
-use crate::fx::{Fx, FxSpec, Limiter};
+use crate::fx::{Fx, FxSpec, Limiter, ScBuf};
 use crate::score::{
     Curve, KeyChange, Placement, Pos, ResolvedChord, Root, Scale, Score, SectionKind, Token,
     Transform, degree_to_midi,
@@ -239,13 +239,8 @@ fn parse_target(param: &str, fx: &[FxSpec], inst: Option<&mut Inst>) -> Result<T
         let (sel, name) = rest.split_once('.').ok_or_else(|| {
             format!("param '{param}': fx.<種類|番号>.<名前> の形で書いてください")
         })?;
-        let idx = match sel.parse::<usize>() {
-            Ok(i) if i < fx.len() => i,
-            _ => fx
-                .iter()
-                .position(|f| f.name() == sel)
-                .ok_or_else(|| format!("param '{param}': fx '{sel}' がありません"))?,
-        };
+        let idx =
+            fx_index(fx, sel).ok_or_else(|| format!("param '{param}': fx '{sel}' がありません"))?;
         if !fx[idx].clone().set(name, 0.0) {
             return Err(format!(
                 "param '{param}': {} に数値プロパティ '{name}' はありません",
@@ -262,6 +257,24 @@ fn parse_target(param: &str, fx: &[FxSpec], inst: Option<&mut Inst>) -> Result<T
             "param '{param}': オートメーションできないプロパティです"
         ))
     }
+}
+
+/// オートメーションの fx 指定 → チェーン内の位置。
+/// `3` = 0 始まりの位置、`eq` = 最初の eq、`eq2` = 2 つめの eq (1 始まり)
+fn fx_index(fx: &[FxSpec], sel: &str) -> Option<usize> {
+    if let Ok(i) = sel.parse::<usize>() {
+        return (i < fx.len()).then_some(i);
+    }
+    let digits = sel.len() - sel.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    let (name, nth) = match sel.split_at(sel.len() - digits) {
+        (n, "") => (n, 1),
+        (n, k) => (n, k.parse::<usize>().ok().filter(|&k| k >= 1)?),
+    };
+    fx.iter()
+        .enumerate()
+        .filter(|(_, f)| f.name() == name)
+        .nth(nth - 1)
+        .map(|(i, _)| i)
 }
 
 /// トラック 1 本分の実行時状態
@@ -458,6 +471,10 @@ pub struct Renderer {
     tl: Timeline,
     meta: RenderMeta,
     tracks: Vec<TrackRt>,
+    /// トラックの処理順 (サイドチェインの検出元を先に処理する)
+    order: Vec<usize>,
+    /// 各トラックの現在のサブブロックの信号 (fx 通過後・volume 前)。サイドチェインの検出に使う
+    sc: Vec<ScBuf>,
     master_fx: Vec<Fx>,
     master_lanes: Vec<Lane>,
     master_vol: f32,
@@ -530,7 +547,7 @@ impl Renderer {
                 ^ (score.seed >> 32) as u32
                 ^ (ti as u32 + 1).wrapping_mul(0x9E37_79B9);
             let mut inst = Inst::new(&t.inst, seed, sr);
-            let fx = build_fx(&t.fx, score, &all_events, sr, &path)?;
+            let fx = build_fx(&t.fx, score, &all_events, sr, &path, Some(ti))?;
             let lanes = res.lanes(&t.clips, &t.fx, Some(&mut inst), &path)?;
             let inst = Inst::new(&t.inst, seed, sr); // 検証で書き換えた値を戻す
             tracks.push(TrackRt {
@@ -548,7 +565,8 @@ impl Renderer {
         for t in &mut tracks {
             (t.gl, t.gr) = balance(t.volume, t.pan);
         }
-        let master_fx = build_fx(&score.master.fx, score, &all_events, sr, "master")?;
+        let master_fx = build_fx(&score.master.fx, score, &all_events, sr, "master", None)?;
+        let order = process_order(&tracks, score)?;
         let master_lanes = res.lanes(&score.master.clips, &score.master.fx, None, "master")?;
 
         // メタデータ
@@ -600,7 +618,9 @@ impl Renderer {
         Ok(Renderer {
             tl: res.tl,
             meta,
+            sc: vec![[[0.0; CTRL]; 2]; tracks.len()],
             tracks,
+            order,
             master_fx,
             master_lanes,
             master_vol: score.master.volume,
@@ -646,11 +666,15 @@ impl Renderer {
             }
             self.ctx.frame = self.pos;
             let (mut ml, mut mr) = ([0f32; CTRL], [0f32; CTRL]);
-            for t in &mut self.tracks {
-                t.process(self.pos, n, &self.ctx, &mut ml, &mut mr);
+            for &ti in &self.order {
+                self.tracks[ti].process(self.pos, n, &self.ctx, &mut self.sc, ti);
+            }
+            // 合計は常に譜面の順 (処理順に依らず同じ PCM にする)
+            for (t, b) in self.tracks.iter_mut().zip(&self.sc) {
+                t.mix(n, b, &mut ml, &mut mr);
             }
             for fx in &mut self.master_fx {
-                fx.process(&mut ml[..n], &mut mr[..n], &self.ctx);
+                fx.process_sc(&mut ml[..n], &mut mr[..n], &self.sc, &self.ctx);
             }
             for i in 0..n {
                 self.master_gain += (self.master_vol - self.master_gain) * 0.004;
@@ -709,29 +733,43 @@ fn balance(vol: f32, pan: f32) -> (f32, f32) {
     (vol * (1.0 - pan).min(1.0), vol * (1.0 + pan).min(1.0))
 }
 
+/// エフェクトを作り、source の参照 (duck / notepan のトリガー、comp のサイドチェイン) を解決する。
+/// me はそのチェーンを持つトラック (マスターなら None)
 fn build_fx(
     specs: &[FxSpec],
     score: &Score,
     events: &[Vec<Event>],
     sr: f32,
     path: &str,
+    me: Option<usize>,
 ) -> Result<Vec<Fx>, String> {
     specs
         .iter()
         .enumerate()
         .map(|(i, spec)| {
+            let src = match spec.source() {
+                None => None,
+                Some("") => match spec {
+                    FxSpec::Notepan(_) => Some(me.ok_or_else(|| {
+                        format!("{path}.fx[{i}]: マスターの notepan には source が必要です")
+                    })?),
+                    _ => None, // comp: 自分の入力で検出
+                },
+                Some(name) => Some(
+                    score
+                        .tracks
+                        .iter()
+                        .position(|t| t.name == name)
+                        .ok_or_else(|| {
+                            format!(
+                                "{path}.fx[{i}]: {} の source トラック '{name}' がありません",
+                                spec.name()
+                            )
+                        })?,
+                ),
+            };
             let mut trig = vec![];
-            if let FxSpec::Duck(d) = spec {
-                let ti = score
-                    .tracks
-                    .iter()
-                    .position(|t| t.name == d.source)
-                    .ok_or_else(|| {
-                        format!(
-                            "{path}.fx[{i}]: duck の source トラック '{}' がありません",
-                            d.source
-                        )
-                    })?;
+            if let (Some(ti), FxSpec::Duck(_) | FxSpec::Notepan(_)) = (src, spec) {
                 trig = events[ti]
                     .iter()
                     .filter(|e| matches!(e.ev, Ev::On { .. }))
@@ -739,21 +777,60 @@ fn build_fx(
                     .collect();
                 trig.dedup();
             }
-            Ok(Fx::new(spec, sr, trig))
+            let mut fx = Fx::new(spec, sr, trig);
+            if let FxSpec::Comp(_) = spec {
+                if src.is_some() && src == me {
+                    return Err(format!(
+                        "{path}.fx[{i}]: comp の source に自分自身は指定できません (省略すると自分の入力で検出します)"
+                    ));
+                }
+                fx.sc = src;
+            }
+            Ok(fx)
         })
         .collect()
 }
 
+/// サイドチェインの検出元が先に処理されるようなトラックの順序 (循環はエラー)
+fn process_order(tracks: &[TrackRt], score: &Score) -> Result<Vec<usize>, String> {
+    // 0 = 未訪問, 1 = 訪問中, 2 = 済み
+    fn visit(
+        i: usize,
+        tracks: &[TrackRt],
+        score: &Score,
+        mark: &mut [u8],
+        out: &mut Vec<usize>,
+    ) -> Result<(), String> {
+        match mark[i] {
+            2 => return Ok(()),
+            1 => {
+                return Err(format!(
+                    "tracks[{i}] ({}): comp のサイドチェインが循環しています",
+                    score.tracks[i].name
+                ));
+            }
+            _ => {}
+        }
+        mark[i] = 1;
+        for d in tracks[i].fx.iter().filter_map(|f| f.sc) {
+            visit(d, tracks, score, mark, out)?;
+        }
+        mark[i] = 2;
+        out.push(i);
+        Ok(())
+    }
+    let mut mark = vec![0u8; tracks.len()];
+    let mut out = vec![];
+    for i in 0..tracks.len() {
+        visit(i, tracks, score, &mut mark, &mut out)?;
+    }
+    Ok(out)
+}
+
 impl TrackRt {
-    fn process(
-        &mut self,
-        pos: u64,
-        n: usize,
-        ctx: &Ctx,
-        out_l: &mut [f32; CTRL],
-        out_r: &mut [f32; CTRL],
-    ) {
-        let (mut bl, mut br) = ([0f32; CTRL], [0f32; CTRL]);
+    /// 音源 → fx を通し、結果を sc[me] に書く (volume / pan は mix で掛ける)
+    fn process(&mut self, pos: u64, n: usize, ctx: &Ctx, sc: &mut [ScBuf], me: usize) {
+        let [mut bl, mut br] = [[0f32; CTRL]; 2];
         for i in 0..n {
             let f = pos + i as u64;
             while let Some(e) = self.events.get(self.ei) {
@@ -775,15 +852,20 @@ impl TrackRt {
             (bl[i], br[i]) = self.inst.next();
         }
         for fx in &mut self.fx {
-            fx.process(&mut bl[..n], &mut br[..n], ctx);
+            fx.process_sc(&mut bl[..n], &mut br[..n], sc, ctx);
         }
+        sc[me] = [bl, br];
+    }
+
+    /// volume / pan を掛けてマスターに足す
+    fn mix(&mut self, n: usize, b: &ScBuf, out_l: &mut [f32; CTRL], out_r: &mut [f32; CTRL]) {
         let (tl, tr) = balance(self.volume, self.pan);
         for i in 0..n {
             // 音量・パンの変化は ~5ms で滑らかに追従
             self.gl += (tl - self.gl) * 0.004;
             self.gr += (tr - self.gr) * 0.004;
-            out_l[i] += bl[i] * self.gl;
-            out_r[i] += br[i] * self.gr;
+            out_l[i] += b[0][i] * self.gl;
+            out_r[i] += b[1][i] * self.gr;
         }
     }
 }
@@ -915,5 +997,175 @@ mod tests {
         pad.fx.retain(|f| f.name() != "duck");
         let plain = rms(&s);
         assert!(ducked < plain * 0.95, "{ducked} {plain}");
+    }
+
+    const SHOWCASE: &str = include_str!("../examples/fx_showcase.yaml");
+
+    fn rms_of(p: &[f32]) -> f32 {
+        (p.iter().map(|x| x * x).sum::<f32>() / p.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn showcase_is_deterministic_and_sane() {
+        let s = Score::from_yaml(SHOWCASE).unwrap();
+        let a = render(&s).unwrap();
+        // ブロックサイズ (制御ブロックの途中で切れる大きさ) を変えても同じ PCM
+        let mut r = Renderer::new(&s).unwrap();
+        let mut b = vec![];
+        let mut buf = vec![0.0; 2 * 777];
+        while let n @ 1.. = r.render_block(&mut buf) {
+            b.extend_from_slice(&buf[..n * 2]);
+        }
+        assert!(a.pcm == b, "ブロックサイズで結果が変わった");
+        assert!(a.pcm.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+        assert!(rms_of(&a.pcm) > 0.05);
+        // YAML の往復でプリセット名と上書き分が保たれる
+        let yaml = s.to_yaml().unwrap();
+        assert!(yaml.contains("preset: acid"), "{yaml}");
+        assert_eq!(Score::from_yaml(&yaml).unwrap(), s);
+    }
+
+    /// 1 トラックだけの譜面 (C4 を 1 小節鳴らす)
+    fn one_track(inst: &str, fx: &str) -> Score {
+        Score::from_yaml(&format!(
+            "title: t\ngenre: house\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
+             key: [{{ at: 1, root: C, scale: major }}]\n\
+             clips: {{ n: {{ notes: \"1@127 . . .\" }}, k: {{ notes: x x x x }} }}\n\
+             tracks:\n\
+             - {{ name: kick, inst: {{ type: drum }}, volume: 0, clips: [{{ clip: k, at: 1, loop: 2 }}] }}\n\
+             - {{ name: a, inst: {inst}, fx: [{fx}], clips: [{{ clip: n, at: 1 }}] }}\n"
+        ))
+        .unwrap()
+    }
+
+    /// トラック a の 1 拍目の L チャンネル
+    fn first_beat(s: &Score) -> Vec<f32> {
+        render(s)
+            .unwrap()
+            .pcm
+            .iter()
+            .step_by(2)
+            .take(24_000)
+            .copied()
+            .collect()
+    }
+
+    fn zero_crossings(x: &[f32]) -> usize {
+        x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
+    }
+
+    #[test]
+    fn chain_order_changes_output() {
+        let a = first_beat(&one_track(
+            "{ type: synth }",
+            "{ type: drive, amount: 8 }, { type: eq, lp: 500 }",
+        ));
+        let b = first_beat(&one_track(
+            "{ type: synth }",
+            "{ type: eq, lp: 500 }, { type: drive, amount: 8 }",
+        ));
+        let d: Vec<f32> = a.iter().zip(&b).map(|(x, y)| x - y).collect();
+        assert!(rms_of(&d) > 0.1 * rms_of(&a), "順番を入れ替えても同じ");
+    }
+
+    #[test]
+    fn sidechain_comp_uses_source_track_signal() {
+        // kick は volume 0 でも、fx 通過後・volume 前の信号で検出する
+        let comp = "{ type: comp, source: kick, threshold: -30, ratio: 10 }";
+        let ducked = rms_of(&first_beat(&one_track("{ type: synth, osc: sine }", comp)));
+        let plain = rms_of(&first_beat(&one_track("{ type: synth, osc: sine }", "")));
+        assert!(ducked < plain * 0.7, "{ducked} {plain}");
+        // 循環と自分自身はエラー
+        let mut s = one_track("{ type: synth }", comp);
+        s.tracks[0].fx = s.tracks[1].fx.clone();
+        if let FxSpec::Comp(c) = &mut s.tracks[0].fx[0] {
+            c.source = "a".into();
+        }
+        assert!(Renderer::new(&s).err().unwrap().contains("循環"));
+        let s = one_track("{ type: synth }", "{ type: comp, source: a }");
+        assert!(Renderer::new(&s).is_err());
+    }
+
+    #[test]
+    fn fx_slot_selection() {
+        let s = one_track(
+            "{ type: synth }",
+            "{ type: eq }, { type: drive }, { type: eq, hp: 100 }",
+        );
+        let fx = &s.tracks[1].fx;
+        assert_eq!(fx_index(fx, "eq"), Some(0));
+        assert_eq!(fx_index(fx, "eq1"), Some(0));
+        assert_eq!(fx_index(fx, "eq2"), Some(2));
+        assert_eq!(fx_index(fx, "eq3"), None);
+        assert_eq!(fx_index(fx, "1"), Some(1));
+        assert_eq!(fx_index(fx, "eq0"), None);
+        assert_eq!(fx_index(fx, "reverb"), None);
+        assert!(parse_target("fx.eq2.hp", fx, None).is_ok());
+        assert!(parse_target("fx.eq2.cutoff", fx, None).is_err());
+    }
+
+    #[test]
+    fn mod_routing_changes_pitch() {
+        let plain = first_beat(&one_track("{ type: synth, osc: sine }", ""));
+        // ベロシティ 127 → +12 半音 ≒ 1 オクターブ上
+        let up = first_beat(&one_track(
+            "{ type: synth, osc: sine, mods: [{ src: velocity, dst: pitch, depth: 12 }] }",
+            "",
+        ));
+        let (zp, zu) = (zero_crossings(&plain), zero_crossings(&up));
+        assert!((zp as i32 - 131).abs() <= 2, "{zp}"); // C4 ≒ 261.6 Hz × 0.5 秒
+        assert!((zu as f32 / zp as f32 - 2.0).abs() < 0.05, "{zp} {zu}");
+        // ビブラートで波形が変わる
+        let vib = first_beat(&one_track(
+            "{ type: synth, osc: sine, lfo1: { rate: 6 }, mods: [{ src: lfo1, dst: pitch, depth: 0.5 }] }",
+            "",
+        ));
+        let d: Vec<f32> = vib.iter().zip(&plain).map(|(a, b)| a - b).collect();
+        assert!(rms_of(&d) > 0.1 * rms_of(&plain));
+    }
+
+    #[test]
+    fn presets_render_and_can_be_overridden() {
+        use crate::synth::Preset;
+        let all = [
+            "supersaw",
+            "pad",
+            "pluck",
+            "stab",
+            "reese",
+            "acid",
+            "sub_bass",
+            "fm_epiano",
+            "fm_bell",
+            "fm_bass",
+            "organ",
+            "ks_pluck",
+            "chip_square",
+            "chip_lead",
+        ];
+        for p in all {
+            let x = first_beat(&one_track(&format!("{{ type: synth, preset: {p} }}"), ""));
+            assert!(x.iter().all(|v| v.is_finite()), "{p}");
+            assert!(rms_of(&x) > 0.01, "{p} がほぼ無音");
+        }
+        // 上書きしたものだけが変わる (フィルタは部分上書き)
+        let s = one_track("{ type: synth, preset: acid, filter: { cutoff: 900 } }", "");
+        let crate::score::Instrument::Synth(p) = &s.tracks[1].inst else {
+            panic!()
+        };
+        let base = Preset::base(Some(Preset::Acid));
+        assert_eq!(p.filter.cutoff, 900.0);
+        assert_eq!(p.filter.reso, base.filter.reso);
+        assert_eq!(p.glide, base.glide);
+        // Karplus-Strong の音程
+        let ks = first_beat(&one_track("{ type: synth, preset: ks_pluck }", ""));
+        // 自己相関が最大になる周期 ≒ 48000 / 261.6 = 183.5 サンプル
+        let w = &ks[4800..9600];
+        let corr =
+            |lag: usize| -> f32 { w.iter().zip(&ks[4800 + lag..]).map(|(a, b)| a * b).sum() };
+        let lag = (100..300)
+            .max_by(|&a, &b| corr(a).total_cmp(&corr(b)))
+            .unwrap();
+        assert!((lag as f32 - 183.5).abs() <= 1.5, "{lag}");
     }
 }

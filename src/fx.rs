@@ -1,7 +1,11 @@
-//! エフェクト。トラック / マスターの `fx:` に並べた順に直列で掛かる。
+//! エフェクト。トラック / マスターの `fx:` に **書いた順に直列で** 掛かる (同じ種類を何個でも挿せる)。
+//! トラックの信号の流れ: 音源 → fx[0] → fx[1] → … → volume / pan → マスターの fx → リミッタ。
+//!
+//! 係数の更新は制御レート (`control`、32 サンプルごと) で行い、LFO の値は制御ブロック内で直線補間する。
+//! 状態は全てサンプル単位で進むので、ブロックサイズに関係なく同じ入力からは同じ出力になる。
 
-use crate::render::Ctx;
-use crate::synth::{FilterMode, Svf};
+use crate::render::{CTRL, Ctx};
+use crate::synth::{FilterMode, Lfo, LfoWave, Svf, rand, read_frac};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::{PI, TAU};
 
@@ -19,40 +23,35 @@ pub enum FxSpec {
     Autopan(Autopan),
     Width(Width),
     Duck(Duck),
+    Comp(Comp),
+    Flanger(Flanger),
+    Phaser(Phaser),
+    Tremolo(Tremolo),
+    Ringmod(Ringmod),
+    Haas(Haas),
+    Notepan(Notepan),
 }
 
-impl FxSpec {
-    /// `type:` に書く名前
-    pub fn name(&self) -> &'static str {
-        match self {
-            FxSpec::Filter(_) => "filter",
-            FxSpec::Eq(_) => "eq",
-            FxSpec::Drive(_) => "drive",
-            FxSpec::Crush(_) => "crush",
-            FxSpec::Chorus(_) => "chorus",
-            FxSpec::Delay(_) => "delay",
-            FxSpec::Reverb(_) => "reverb",
-            FxSpec::Autopan(_) => "autopan",
-            FxSpec::Width(_) => "width",
-            FxSpec::Duck(_) => "duck",
+macro_rules! fx_spec_dispatch {
+    ($($v:ident => $n:literal),* $(,)?) => {
+        impl FxSpec {
+            /// `type:` に書く名前
+            pub fn name(&self) -> &'static str {
+                match self { $(FxSpec::$v(_) => $n,)* }
+            }
+            /// 数値プロパティを名前で書き換える (未知の名前なら false)
+            pub fn set(&mut self, name: &str, v: f32) -> bool {
+                match self { $(FxSpec::$v(p) => p.set(name, v),)* }
+            }
         }
-    }
-
-    pub fn set(&mut self, name: &str, v: f32) -> bool {
-        match self {
-            FxSpec::Filter(p) => p.set(name, v),
-            FxSpec::Eq(p) => p.set(name, v),
-            FxSpec::Drive(p) => p.set(name, v),
-            FxSpec::Crush(p) => p.set(name, v),
-            FxSpec::Chorus(p) => p.set(name, v),
-            FxSpec::Delay(p) => p.set(name, v),
-            FxSpec::Reverb(p) => p.set(name, v),
-            FxSpec::Autopan(p) => p.set(name, v),
-            FxSpec::Width(p) => p.set(name, v),
-            FxSpec::Duck(p) => p.set(name, v),
-        }
-    }
+    };
 }
+fx_spec_dispatch!(
+    Filter => "filter", Eq => "eq", Drive => "drive", Crush => "crush", Chorus => "chorus",
+    Delay => "delay", Reverb => "reverb", Autopan => "autopan", Width => "width", Duck => "duck",
+    Comp => "comp", Flanger => "flanger", Phaser => "phaser", Tremolo => "tremolo",
+    Ringmod => "ringmod", Haas => "haas", Notepan => "notepan",
+);
 
 macro_rules! fx_params {
     ($(#[$m:meta])* $name:ident { $($(#[$fm:meta])* $f:ident : $ty:ty = $d:expr),* $(,)? }) => {
@@ -76,7 +75,8 @@ fx_params!(
     }
 );
 fx_params!(
-    /// 3 バンド EQ (dB)。low/high はシェルフ、mid はピーキング
+    /// パラメトリック EQ (RBJ biquad)。low / high はシェルフ、mid / mid2 はピーキング (dB)。
+    /// hp / lp は 12 dB/oct のハイパス / ローパス (Hz、0 で無効)
     Eq {
         low: f32 = 0.0,
         mid: f32 = 0.0,
@@ -84,7 +84,12 @@ fx_params!(
         low_freq: f32 = 150.0,
         mid_freq: f32 = 1000.0,
         high_freq: f32 = 6000.0,
-        mid_q: f32 = 0.8
+        mid_q: f32 = 0.8,
+        mid2: f32 = 0.0,
+        mid2_freq: f32 = 2500.0,
+        mid2_q: f32 = 1.0,
+        hp: f32 = 0.0,
+        lp: f32 = 0.0
     }
 );
 fx_params!(
@@ -103,31 +108,39 @@ fx_params!(
     }
 );
 fx_params!(
-    /// コーラス。rate は Hz、depth / delay は ms
+    /// コーラス。rate は Hz (sync > 0 なら sync 拍周期)、depth / delay は ms、phase は左右の位相差 (周期 1)
     Chorus {
         rate: f32 = 0.8,
         depth: f32 = 3.0,
         delay: f32 = 12.0,
-        mix: f32 = 0.5
+        mix: f32 = 0.5,
+        sync: f32 = 0.0,
+        wave: LfoWave = LfoWave::Sine,
+        phase: f32 = 0.25
     }
 );
 fx_params!(
-    /// テンポ同期ディレイ。time は拍 (0.75 = 付点 8 分)
+    /// テンポ同期ディレイ。time は拍 (0.75 = 付点 8 分)。帰還路に damp (ローパス) と lowcut (Hz、0 で無効)
     Delay {
         time: f32 = 0.75,
         feedback: f32 = 0.4,
         mix: f32 = 0.3,
         pingpong: bool = true,
-        damp: f32 = 0.3
+        damp: f32 = 0.3,
+        lowcut: f32 = 0.0
     }
 );
 fx_params!(
-    /// リバーブ (Freeverb 系)。size / damp / width は 0〜1
+    /// リバーブ (Freeverb 系)。size / damp / width は 0〜1。predelay は ms、lowcut / highcut は
+    /// 残響への入力に掛けるフィルタ (Hz、0 で無効)
     Reverb {
         size: f32 = 0.7,
         damp: f32 = 0.4,
         mix: f32 = 0.25,
-        width: f32 = 1.0
+        width: f32 = 1.0,
+        predelay: f32 = 0.0,
+        lowcut: f32 = 0.0,
+        highcut: f32 = 0.0
     }
 );
 fx_params!(
@@ -149,6 +162,92 @@ fx_params!(
         release: f32 = 0.5
     }
 );
+fx_params!(
+    /// コンプレッサー (ピーク検出、ステレオリンク)。threshold / knee / makeup は dB、attack / release は ms。
+    /// source にトラック名を書くと、そのトラックの信号 (fx 通過後・volume 前) で検出する (サイドチェイン)
+    Comp {
+        threshold: f32 = -18.0,
+        ratio: f32 = 4.0,
+        attack: f32 = 5.0,
+        release: f32 = 120.0,
+        knee: f32 = 6.0,
+        makeup: f32 = 0.0,
+        mix: f32 = 1.0,
+        source: String = String::new()
+    }
+);
+fx_params!(
+    /// フランジャー。delay / depth は ms (delay〜delay+depth を往復)、feedback は -0.95〜0.95
+    Flanger {
+        delay: f32 = 1.0,
+        depth: f32 = 2.0,
+        feedback: f32 = 0.5,
+        rate: f32 = 0.25,
+        sync: f32 = 0.0,
+        wave: LfoWave = LfoWave::Triangle,
+        phase: f32 = 0.25,
+        mix: f32 = 0.5
+    }
+);
+fx_params!(
+    /// フェイザー (1 次オールパスの直列)。freq を中心に ±depth オクターブ掃引する
+    Phaser {
+        stages: u32 = 4,
+        freq: f32 = 800.0,
+        depth: f32 = 1.5,
+        feedback: f32 = 0.4,
+        rate: f32 = 0.3,
+        sync: f32 = 0.0,
+        wave: LfoWave = LfoWave::Sine,
+        phase: f32 = 0.25,
+        mix: f32 = 0.5
+    }
+);
+fx_params!(
+    /// トレモロ。depth 0〜1 (1 で無音まで下がる)。phase 0.5 で左右逆相 = オートパン
+    Tremolo {
+        depth: f32 = 0.5,
+        rate: f32 = 4.0,
+        sync: f32 = 0.0,
+        wave: LfoWave = LfoWave::Sine,
+        phase: f32 = 0.0
+    }
+);
+fx_params!(
+    /// リングモジュレーター。入力に freq Hz のキャリアを掛ける
+    Ringmod {
+        freq: f32 = 440.0,
+        wave: LfoWave = LfoWave::Sine,
+        mix: f32 = 0.5
+    }
+);
+fx_params!(
+    /// Haas 効果。片チャンネルを time ms 遅らせて広げる (正で右、負で左を遅らせる)
+    Haas {
+        time: f32 = 12.0,
+        mix: f32 = 1.0
+    }
+);
+
+/// ノートごとのパン位置の決め方
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotepanMode {
+    /// ノートごとにランダム (-depth〜depth、決定的)
+    #[default]
+    Random,
+    /// 右左右左…と交互
+    Alternate,
+}
+
+fx_params!(
+    /// ノートごとにパン位置を変える。source を省略するとそのトラック自身のノートで切り替える
+    Notepan {
+        mode: NotepanMode = NotepanMode::Random,
+        depth: f32 = 0.5,
+        source: String = String::new()
+    }
+);
 
 params!(FilterFx { cutoff, reso });
 params!(Eq {
@@ -158,7 +257,12 @@ params!(Eq {
     low_freq,
     mid_freq,
     high_freq,
-    mid_q
+    mid_q,
+    mid2,
+    mid2_freq,
+    mid2_q,
+    hp,
+    lp
 });
 params!(Drive { amount, mix });
 params!(Crush {
@@ -170,37 +274,101 @@ params!(Chorus {
     rate,
     depth,
     delay,
-    mix
+    mix,
+    sync,
+    phase
 });
 params!(Delay {
     time,
     feedback,
     mix,
-    damp
+    damp,
+    lowcut
 });
 params!(Reverb {
     size,
     damp,
     mix,
-    width
+    width,
+    predelay,
+    lowcut,
+    highcut
 });
 params!(Autopan { period, depth });
 params!(Width { amount });
 params!(Duck { depth, release });
+params!(Comp {
+    threshold,
+    ratio,
+    attack,
+    release,
+    knee,
+    makeup,
+    mix
+});
+params!(Flanger {
+    delay,
+    depth,
+    feedback,
+    rate,
+    sync,
+    phase,
+    mix
+});
+params!(Phaser {
+    freq,
+    depth,
+    feedback,
+    rate,
+    sync,
+    phase,
+    mix
+});
+params!(Tremolo {
+    depth,
+    rate,
+    sync,
+    phase
+});
+params!(Ringmod { freq, mix });
+params!(Haas { time, mix });
+params!(Notepan { depth });
+
+impl FxSpec {
+    /// 検出信号やトリガーに使う他トラック名 (comp / duck / notepan の source)。空ならそのトラック自身
+    pub fn source(&self) -> Option<&str> {
+        match self {
+            FxSpec::Comp(p) => Some(&p.source),
+            FxSpec::Duck(p) => Some(&p.source),
+            FxSpec::Notepan(p) => Some(&p.source),
+            _ => None,
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // 実行時
 // ---------------------------------------------------------------------------
 
+/// サイドチェイン用に各トラックが書き出す 1 サブブロック分の信号 (fx 通過後・volume 前)
+pub(crate) type ScBuf = [[f32; CTRL]; 2];
+
+const MAX_STAGES: usize = 12;
+
 /// 実行時のエフェクト (パラメータ + 状態)
 pub(crate) struct Fx {
     pub spec: FxSpec,
+    /// comp のサイドチェイン検出元 (トラック番号)。None なら自分の入力で検出
+    pub sc: Option<usize>,
     st: State,
 }
 
 enum State {
     Filter([Svf; 2]),
-    Eq([[Biquad; 3]; 2]),
+    Eq {
+        bq: Box<[[Biquad; 6]; 2]>,
+        prev: Option<Eq>,
+    },
     None,
     Crush {
         hold: [f32; 2],
@@ -210,11 +378,14 @@ enum State {
         buf: [Vec<f32>; 2],
         w: usize,
         ph: f32,
+        lfo: Lfo,
     },
     Delay {
         buf: [Vec<f32>; 2],
         w: usize,
         lp: [f32; 2],
+        /// lowcut の 1 次ハイパス (x1, y1)
+        hp: [[f32; 2]; 2],
     },
     Reverb(Box<Freeverb>),
     Autopan {
@@ -227,14 +398,82 @@ enum State {
         gain: f32,
         rel: f32,
     },
+    Comp {
+        env: f32,
+        c: CompC,
+    },
+    /// LFO を使うもの共通: 制御ブロック先頭と末尾の LFO 値 [ch][0/1]
+    Flanger {
+        buf: [Vec<f32>; 2],
+        w: usize,
+        lfo: Lfo,
+        v: [[f32; 2]; 2],
+    },
+    Phaser {
+        ap: [[f32; MAX_STAGES]; 2],
+        last: [f32; 2],
+        lfo: Lfo,
+        /// オールパス係数 [ch][先頭/末尾]
+        a: [[f32; 2]; 2],
+    },
+    Tremolo {
+        lfo: Lfo,
+        v: [[f32; 2]; 2],
+    },
+    Ringmod {
+        ph: f32,
+    },
+    Haas {
+        buf: Vec<f32>,
+        w: usize,
+    },
+    Notepan {
+        triggers: Vec<u64>,
+        i: usize,
+        pan: f32,
+        target: f32,
+        rng: u32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct CompC {
+    att: f32,
+    rel: f32,
+    /// これ未満のピークは計算せずゲインリダクション 0 (ニーの下端)
+    lin_lo: f32,
+    makeup_lin: f32,
+}
+
+/// デノーマル対策: 帰還路の極小値を 0 にする
+#[inline]
+fn flush(x: f32) -> f32 {
+    if x.abs() < 1e-15 { 0.0 } else { x }
+}
+
+/// コンプの静特性: 入力レベル x (dBFS) → ゲインリダクション (dB、0 以上)。ソフトニー
+fn comp_gr(p: &Comp, x: f32) -> f32 {
+    let over = x - p.threshold;
+    let w = p.knee.max(0.0);
+    let k = 1.0 - 1.0 / p.ratio.max(1.0);
+    if 2.0 * over <= -w {
+        0.0
+    } else if w > 0.0 && 2.0 * over.abs() <= w {
+        k * (over + w / 2.0).powi(2) / (2.0 * w)
+    } else {
+        k * over
+    }
 }
 
 impl Fx {
-    /// duck_triggers は Duck の source トラックのノート開始位置 (サンプル、昇順)
-    pub fn new(spec: &FxSpec, sr: f32, duck_triggers: Vec<u64>) -> Fx {
+    /// triggers は duck / notepan の source トラックのノート開始位置 (サンプル、昇順)
+    pub fn new(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Fx {
         let st = match spec {
             FxSpec::Filter(_) => State::Filter([Svf::default(); 2]),
-            FxSpec::Eq(_) => State::Eq([[Biquad::default(); 3]; 2]),
+            FxSpec::Eq(_) => State::Eq {
+                bq: Box::new([[Biquad::default(); 6]; 2]),
+                prev: None,
+            },
             FxSpec::Crush(_) => State::Crush {
                 hold: [0.0; 2],
                 n: 0.0,
@@ -246,6 +485,7 @@ impl Fx {
                 ],
                 w: 0,
                 ph: 0.0,
+                lfo: Lfo::default(),
             },
             // ディレイは最大 4 秒
             FxSpec::Delay(_) => State::Delay {
@@ -255,19 +495,58 @@ impl Fx {
                 ],
                 w: 0,
                 lp: [0.0; 2],
+                hp: [[0.0; 2]; 2],
             },
             FxSpec::Reverb(_) => State::Reverb(Box::new(Freeverb::new(sr))),
             FxSpec::Autopan(_) => State::Autopan { gl: 1.0, gr: 1.0 },
             FxSpec::Duck(_) => State::Duck {
-                triggers: duck_triggers,
+                triggers,
                 i: 0,
                 gain: 1.0,
                 rel: 1.0,
+            },
+            FxSpec::Comp(_) => State::Comp {
+                env: 0.0,
+                c: CompC::default(),
+            },
+            // フランジャーは最大 25 ms
+            FxSpec::Flanger(_) => State::Flanger {
+                buf: [
+                    vec![0.0; (sr * 0.025) as usize],
+                    vec![0.0; (sr * 0.025) as usize],
+                ],
+                w: 0,
+                lfo: Lfo::default(),
+                v: [[0.0; 2]; 2],
+            },
+            FxSpec::Phaser(_) => State::Phaser {
+                ap: [[0.0; MAX_STAGES]; 2],
+                last: [0.0; 2],
+                lfo: Lfo::default(),
+                a: [[0.0; 2]; 2],
+            },
+            FxSpec::Tremolo(_) => State::Tremolo {
+                lfo: Lfo::default(),
+                v: [[0.0; 2]; 2],
+            },
+            FxSpec::Ringmod(_) => State::Ringmod { ph: 0.0 },
+            // Haas は最大 40 ms
+            FxSpec::Haas(_) => State::Haas {
+                buf: vec![0.0; (sr * 0.04) as usize],
+                w: 0,
+            },
+            FxSpec::Notepan(_) => State::Notepan {
+                triggers,
+                i: 0,
+                pan: 0.0,
+                target: 0.0,
+                rng: 0x2545_f491,
             },
             FxSpec::Drive(_) | FxSpec::Width(_) => State::None,
         };
         Fx {
             spec: spec.clone(),
+            sc: None,
             st,
         }
     }
@@ -275,16 +554,31 @@ impl Fx {
     /// 制御レートでの係数更新
     pub fn control(&mut self, ctx: &Ctx) {
         let sr = ctx.sr;
+        // LFO 値を制御ブロックの先頭と末尾で求める (ch ごとに phase ずらす)
+        let ends = |lfo: &Lfo, w: LfoWave, phase: f32| {
+            [0, 1].map(|ch| {
+                let off = ch as f32 * phase;
+                [lfo.at(w, 0.0, off), lfo.at(w, CTRL as f32, off)]
+            })
+        };
         match (&self.spec, &mut self.st) {
             (FxSpec::Filter(p), State::Filter(f)) => {
                 f.iter_mut().for_each(|f| f.set(p.cutoff, p.reso, sr))
             }
-            (FxSpec::Eq(p), State::Eq(bq)) => {
+            (FxSpec::Eq(p), State::Eq { bq, prev }) => {
+                // 係数の計算は重いので、パラメータが変わったときだけ
+                if prev.as_ref() == Some(p) {
+                    return;
+                }
                 for ch in bq.iter_mut() {
                     ch[0] = Biquad::shelf(p.low_freq, p.low, sr, false).keep_state(&ch[0]);
                     ch[1] = Biquad::peak(p.mid_freq, p.mid, p.mid_q, sr).keep_state(&ch[1]);
                     ch[2] = Biquad::shelf(p.high_freq, p.high, sr, true).keep_state(&ch[2]);
+                    ch[3] = Biquad::peak(p.mid2_freq, p.mid2, p.mid2_q, sr).keep_state(&ch[3]);
+                    ch[4] = Biquad::pass(p.hp, sr, true).keep_state(&ch[4]);
+                    ch[5] = Biquad::pass(p.lp, sr, false).keep_state(&ch[5]);
                 }
+                *prev = Some(p.clone());
             }
             (FxSpec::Reverb(p), State::Reverb(r)) => {
                 r.feedback = 0.7 + 0.28 * p.size.clamp(0.0, 1.0);
@@ -297,12 +591,48 @@ impl Fx {
                 *gr = (1.0 + pan).min(1.0);
             }
             (FxSpec::Duck(p), State::Duck { rel, .. }) => *rel = p.release.max(0.01) * ctx.spb,
+            (FxSpec::Comp(p), State::Comp { c, .. }) => {
+                let tc = |ms: f32| (-1.0 / (ms.max(0.05) * 0.001 * sr)).exp();
+                *c = CompC {
+                    att: tc(p.attack),
+                    rel: tc(p.release),
+                    lin_lo: db_to_lin(p.threshold - p.knee.max(0.0) / 2.0),
+                    makeup_lin: db_to_lin(p.makeup),
+                };
+            }
+            (FxSpec::Chorus(p), State::Chorus { lfo, .. }) => lfo.control(p.rate, p.sync, ctx),
+            (FxSpec::Flanger(p), State::Flanger { lfo, v, .. }) => {
+                lfo.control(p.rate, p.sync, ctx);
+                *v = ends(lfo, p.wave, p.phase);
+            }
+            (FxSpec::Tremolo(p), State::Tremolo { lfo, v }) => {
+                lfo.control(p.rate, p.sync, ctx);
+                *v = ends(lfo, p.wave, p.phase);
+            }
+            (FxSpec::Phaser(p), State::Phaser { lfo, a, .. }) => {
+                lfo.control(p.rate, p.sync, ctx);
+                let coef = |x: f32| {
+                    let f = (p.freq * (p.depth * x).exp2()).clamp(20.0, sr * 0.45);
+                    let t = (PI * f / sr).tan();
+                    (t - 1.0) / (t + 1.0)
+                };
+                *a = ends(lfo, p.wave, p.phase).map(|e| e.map(coef));
+            }
             _ => {}
         }
     }
 
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32], ctx: &Ctx) {
+        self.process_sc(l, r, &[], ctx);
+    }
+
+    /// sc は各トラックのサイドチェイン信号 (comp の source 用)
+    pub fn process_sc(&mut self, l: &mut [f32], r: &mut [f32], sc: &[ScBuf], ctx: &Ctx) {
         let sr = ctx.sr;
+        // 制御ブロック内での位置 (LFO の補間用)
+        let off = (ctx.frame % CTRL as u64) as usize;
+        let lerp = |v: [f32; 2], i: usize| v[0] + (v[1] - v[0]) * ((off + i) as f32 / CTRL as f32);
+        let key = self.sc.and_then(|i| sc.get(i));
         match (&self.spec, &mut self.st) {
             (FxSpec::Filter(p), State::Filter(f)) => {
                 for i in 0..l.len() {
@@ -310,13 +640,20 @@ impl Fx {
                     r[i] = f[1].process(r[i], p.mode);
                 }
             }
-            (FxSpec::Eq(_), State::Eq(bq)) => {
+            (FxSpec::Eq(p), State::Eq { bq, .. }) => {
+                let extra = [p.mid2 != 0.0, p.hp > 0.0, p.lp > 0.0];
                 for i in 0..l.len() {
-                    for b in bq[0].iter_mut() {
+                    for b in bq[0][..3].iter_mut() {
                         l[i] = b.process(l[i]);
                     }
-                    for b in bq[1].iter_mut() {
+                    for b in bq[1][..3].iter_mut() {
                         r[i] = b.process(r[i]);
+                    }
+                    for (k, on) in extra.iter().enumerate() {
+                        if *on {
+                            l[i] = bq[0][3 + k].process(l[i]);
+                            r[i] = bq[1][3 + k].process(r[i]);
+                        }
                     }
                 }
             }
@@ -339,40 +676,57 @@ impl Fx {
                     r[i] += (hold[1] - r[i]) * p.mix;
                 }
             }
-            (FxSpec::Chorus(p), State::Chorus { buf, w, ph }) => {
+            (FxSpec::Chorus(p), State::Chorus { buf, w, ph, lfo }) => {
                 let len = buf[0].len();
+                let sync = p.sync > 0.0;
                 for i in 0..l.len() {
                     buf[0][*w] = l[i];
                     buf[1][*w] = r[i];
-                    // 左右で LFO の位相を 90° ずらす
+                    // sync なら拍に揃えた位相、そうでなければ自走する位相
+                    let base = if sync {
+                        lfo.ph0 + lfo.inc * (off + i) as f32
+                    } else {
+                        *ph
+                    };
                     for (ch, x) in [&mut l[i], &mut r[i]].into_iter().enumerate() {
-                        let lfo = (TAU * (*ph + ch as f32 * 0.25)).sin();
-                        let d =
-                            ((p.delay + p.depth * lfo) * 0.001 * sr).clamp(1.0, len as f32 - 2.0);
+                        let v = p.wave.at(base + ch as f32 * p.phase);
+                        let d = ((p.delay + p.depth * v) * 0.001 * sr).clamp(1.0, len as f32 - 2.0);
                         let y = read_frac(&buf[ch], *w, d);
                         *x += (y - *x) * p.mix;
                     }
                     *w = (*w + 1) % len;
-                    *ph = (*ph + p.rate / sr).fract();
+                    if !sync {
+                        *ph = (*ph + p.rate / sr).fract();
+                    }
                 }
             }
-            (FxSpec::Delay(p), State::Delay { buf, w, lp }) => {
+            (FxSpec::Delay(p), State::Delay { buf, w, lp, hp }) => {
                 let len = buf[0].len();
                 let d = ((p.time * ctx.spb) as usize).clamp(1, len - 1);
                 let damp = p.damp.clamp(0.0, 0.99);
                 let fb = p.feedback.clamp(0.0, 0.95);
+                let hc = (p.lowcut > 0.0).then(|| (-TAU * p.lowcut.min(sr * 0.45) / sr).exp());
                 for i in 0..l.len() {
                     let ri = (*w + len - d) % len;
                     let (yl, yr) = (buf[0][ri], buf[1][ri]);
                     lp[0] += (yl - lp[0]) * (1.0 - damp);
                     lp[1] += (yr - lp[1]) * (1.0 - damp);
+                    let mut f = *lp;
+                    if let Some(a) = hc {
+                        for ch in 0..2 {
+                            let [x1, y1] = hp[ch];
+                            let y = flush(a * (y1 + f[ch] - x1));
+                            hp[ch] = [f[ch], y];
+                            f[ch] = y;
+                        }
+                    }
                     if p.pingpong {
                         // 入力は左へ、帰還は左右を交差
-                        buf[0][*w] = (l[i] + r[i]) * 0.5 + lp[1] * fb;
-                        buf[1][*w] = lp[0] * fb;
+                        buf[0][*w] = (l[i] + r[i]) * 0.5 + f[1] * fb;
+                        buf[1][*w] = f[0] * fb;
                     } else {
-                        buf[0][*w] = l[i] + lp[0] * fb;
-                        buf[1][*w] = r[i] + lp[1] * fb;
+                        buf[0][*w] = l[i] + f[0] * fb;
+                        buf[1][*w] = r[i] + f[1] * fb;
                     }
                     l[i] += yl * p.mix;
                     r[i] += yr * p.mix;
@@ -382,8 +736,29 @@ impl Fx {
             (FxSpec::Reverb(p), State::Reverb(rv)) => {
                 let w = p.width.clamp(0.0, 1.0);
                 let (w1, w2) = (0.5 + w * 0.5, 0.5 - w * 0.5);
+                let pre = (p.predelay.clamp(0.0, 250.0) * 0.001 * sr) as usize;
+                let pre = pre.min(rv.pre.len() - 1);
+                let lc = (p.lowcut > 0.0).then(|| (-TAU * p.lowcut.min(sr * 0.45) / sr).exp());
+                let hc = (p.highcut > 0.0).then(|| (-TAU * p.highcut.min(sr * 0.45) / sr).exp());
                 for i in 0..l.len() {
-                    let (yl, yr) = rv.process(l[i] + r[i]);
+                    let mut x = l[i] + r[i];
+                    if let Some(a) = lc {
+                        let [x1, y1] = rv.lc;
+                        let y = flush(a * (y1 + x - x1));
+                        rv.lc = [x, y];
+                        x = y;
+                    }
+                    if let Some(a) = hc {
+                        rv.hc = flush(x + (rv.hc - x) * a);
+                        x = rv.hc;
+                    }
+                    if pre > 0 {
+                        let n = rv.pre.len();
+                        rv.pre[rv.pw] = x;
+                        x = rv.pre[(rv.pw + n - pre) % n];
+                        rv.pw = (rv.pw + 1) % n;
+                    }
+                    let (yl, yr) = rv.process(x);
                     l[i] += (yl * w1 + yr * w2) * p.mix;
                     r[i] += (yr * w1 + yl * w2) * p.mix;
                 }
@@ -427,19 +802,130 @@ impl Fx {
                     r[i] *= *gain;
                 }
             }
+            (FxSpec::Comp(p), State::Comp { env, c }) => {
+                let mix = p.mix.clamp(0.0, 1.0);
+                for i in 0..l.len() {
+                    let (kl, kr) = match key {
+                        Some(k) => (k[0][i], k[1][i]),
+                        None => (l[i], r[i]),
+                    };
+                    let pk = kl.abs().max(kr.abs());
+                    let gr = if pk <= c.lin_lo {
+                        0.0
+                    } else {
+                        comp_gr(p, 20.0 * pk.log10())
+                    };
+                    let co = if gr > *env { c.att } else { c.rel };
+                    *env = gr + (*env - gr) * co;
+                    if *env < 1e-6 {
+                        *env = 0.0;
+                    }
+                    let g = if *env == 0.0 {
+                        c.makeup_lin
+                    } else {
+                        db_to_lin(p.makeup - *env)
+                    };
+                    l[i] += (l[i] * g - l[i]) * mix;
+                    r[i] += (r[i] * g - r[i]) * mix;
+                }
+            }
+            (FxSpec::Flanger(p), State::Flanger { buf, w, v, .. }) => {
+                let len = buf[0].len() as f32;
+                let fb = p.feedback.clamp(-0.95, 0.95);
+                for i in 0..l.len() {
+                    for (ch, x) in [&mut l[i], &mut r[i]].into_iter().enumerate() {
+                        let m = 0.5 + 0.5 * lerp(v[ch], i);
+                        let d = ((p.delay + p.depth * m) * 0.001 * sr).clamp(1.0, len - 2.0);
+                        let y = read_frac(&buf[ch], *w, d);
+                        buf[ch][*w] = flush(*x + y * fb);
+                        *x += (y - *x) * p.mix;
+                    }
+                    *w = (*w + 1) % buf[0].len();
+                }
+            }
+            (FxSpec::Phaser(p), State::Phaser { ap, last, a, .. }) => {
+                let n = (p.stages as usize).clamp(1, MAX_STAGES);
+                let fb = p.feedback.clamp(-0.9, 0.9);
+                for i in 0..l.len() {
+                    for (ch, x) in [&mut l[i], &mut r[i]].into_iter().enumerate() {
+                        let c = lerp(a[ch], i);
+                        let mut u = *x + last[ch] * fb;
+                        for s in ap[ch][..n].iter_mut() {
+                            let y = c * u + *s;
+                            *s = flush(u - c * y);
+                            u = y;
+                        }
+                        last[ch] = flush(u);
+                        *x += (u - *x) * p.mix;
+                    }
+                }
+            }
+            (FxSpec::Tremolo(p), State::Tremolo { v, .. }) => {
+                let depth = p.depth.clamp(0.0, 1.0);
+                for i in 0..l.len() {
+                    l[i] *= 1.0 - depth * (0.5 + 0.5 * lerp(v[0], i));
+                    r[i] *= 1.0 - depth * (0.5 + 0.5 * lerp(v[1], i));
+                }
+            }
+            (FxSpec::Ringmod(p), State::Ringmod { ph }) => {
+                let inc = (p.freq / sr).clamp(0.0, 0.5);
+                for i in 0..l.len() {
+                    let c = p.wave.at(*ph);
+                    *ph = (*ph + inc).fract();
+                    l[i] += (l[i] * c - l[i]) * p.mix;
+                    r[i] += (r[i] * c - r[i]) * p.mix;
+                }
+            }
+            (FxSpec::Haas(p), State::Haas { buf, w }) => {
+                let len = buf.len();
+                let d = (p.time.abs() * 0.001 * sr).min(len as f32 - 2.0);
+                if d < 1.0 {
+                    return;
+                }
+                let ch = if p.time > 0.0 { &mut *r } else { &mut *l };
+                for x in ch.iter_mut() {
+                    buf[*w] = *x;
+                    // 書き込んだ位置から d サンプル前を読む
+                    let y = read_frac(buf, (*w + 1) % len, d + 1.0);
+                    *x += (y - *x) * p.mix;
+                    *w = (*w + 1) % len;
+                }
+            }
+            (
+                FxSpec::Notepan(p),
+                State::Notepan {
+                    triggers,
+                    i: ti,
+                    pan,
+                    target,
+                    rng,
+                },
+            ) => {
+                let smooth = 1.0 - (-1.0 / (0.003 * sr)).exp(); // 3ms で移動 (クリック防止)
+                for i in 0..l.len() {
+                    let pos = ctx.frame + i as u64;
+                    while *ti < triggers.len() && triggers[*ti] <= pos {
+                        *ti += 1;
+                        let d = p.depth.clamp(0.0, 1.0);
+                        *target = match p.mode {
+                            NotepanMode::Random => d * rand(rng),
+                            NotepanMode::Alternate if *ti % 2 == 1 => d,
+                            NotepanMode::Alternate => -d,
+                        };
+                    }
+                    *pan += (*target - *pan) * smooth;
+                    l[i] *= (1.0 - *pan).min(1.0);
+                    r[i] *= (1.0 + *pan).min(1.0);
+                }
+            }
             _ => {}
         }
     }
 }
 
 #[inline]
-fn read_frac(buf: &[f32], w: usize, d: f32) -> f32 {
-    let len = buf.len();
-    let di = d as usize;
-    let fr = d - di as f32;
-    let a = buf[(w + len - di) % len];
-    let b = buf[(w + len - di - 1) % len];
-    a + (b - a) * fr
+fn db_to_lin(db: f32) -> f32 {
+    (db * (std::f32::consts::LN_10 / 20.0)).exp()
 }
 
 /// RBJ biquad
@@ -482,6 +968,19 @@ impl Biquad {
             [1.0 + al * a, -2.0 * c, 1.0 - al * a],
             [1.0 + al / a, -2.0 * c, 1.0 - al / a],
         )
+    }
+
+    /// Butterworth (Q = 0.707) のハイパス / ローパス
+    fn pass(f: f32, sr: f32, high: bool) -> Biquad {
+        let w = 2.0 * PI * f.clamp(10.0, sr * 0.45) / sr;
+        let (s, c) = w.sin_cos();
+        let al = s / (2.0 * std::f32::consts::FRAC_1_SQRT_2);
+        let a = [1.0 + al, -2.0 * c, 1.0 - al];
+        if high {
+            Biquad::norm([(1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0], a)
+        } else {
+            Biquad::norm([(1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0], a)
+        }
     }
 
     fn shelf(f: f32, db: f32, sr: f32, high: bool) -> Biquad {
@@ -529,12 +1028,16 @@ impl Biquad {
     }
 }
 
-/// Freeverb (コム 8 本 + オールパス 4 本 × 左右)
+/// Freeverb (コム 8 本 + オールパス 4 本 × 左右) + 入力側のプリディレイ / ローカット / ハイカット
 struct Freeverb {
     combs: [[(Vec<f32>, usize, f32); 8]; 2],
     aps: [[(Vec<f32>, usize); 4]; 2],
     feedback: f32,
     damp: f32,
+    pre: Vec<f32>,
+    pw: usize,
+    lc: [f32; 2],
+    hc: f32,
 }
 
 impl Freeverb {
@@ -548,6 +1051,10 @@ impl Freeverb {
             aps: [0, 1].map(|ch| A.map(|n| (vec![0.0; len(n, ch)], 0))),
             feedback: 0.84,
             damp: 0.2,
+            pre: vec![0.0; (sr * 0.25) as usize + 1],
+            pw: 0,
+            lc: [0.0; 2],
+            hc: 0.0,
         }
     }
 
@@ -599,5 +1106,264 @@ impl Limiter {
         self.gain = self.gain.min(target);
         *l = (*l * self.gain).clamp(-ceiling, ceiling);
         *r = (*r * self.gain).clamp(-ceiling, ceiling);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: f32 = 48_000.0;
+
+    /// 120 bpm で制御レートを模して fx を掛ける。key は comp のサイドチェイン入力 (トラック 0 扱い)
+    fn run(fx: &mut Fx, l: &mut [f32], r: &mut [f32], key: Option<&[f32]>) {
+        let mut f = 0;
+        while f < l.len() {
+            let n = CTRL.min(l.len() - f);
+            let ctx = Ctx {
+                sr: SR,
+                spb: 24_000.0,
+                beat: f as f64 / 24_000.0,
+                frame: f as u64,
+            };
+            fx.control(&ctx);
+            let mut sc = [[0f32; CTRL]; 2];
+            if let Some(k) = key {
+                sc[0][..n].copy_from_slice(&k[f..f + n]);
+                sc[1][..n].copy_from_slice(&k[f..f + n]);
+            }
+            fx.process_sc(&mut l[f..f + n], &mut r[f..f + n], &[sc], &ctx);
+            f += n;
+        }
+    }
+
+    fn sine(hz: f32, secs: f32, amp: f32) -> Vec<f32> {
+        (0..(secs * SR) as usize)
+            .map(|i| amp * (TAU * hz * i as f32 / SR).sin())
+            .collect()
+    }
+
+    fn noise(secs: f32) -> Vec<f32> {
+        let mut s = 1u32;
+        (0..(secs * SR) as usize)
+            .map(|_| rand(&mut s) * 0.5)
+            .collect()
+    }
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    fn db(x: f32) -> f32 {
+        20.0 * x.log10()
+    }
+
+    /// 定常状態 (後半) でのゲイン (dB)
+    fn gain_db(spec: FxSpec, hz: f32) -> f32 {
+        let x = sine(hz, 0.5, 0.25);
+        let (mut l, mut r) = (x.clone(), x.clone());
+        run(&mut Fx::new(&spec, SR, vec![]), &mut l, &mut r, None);
+        let h = x.len() / 2;
+        db(rms(&l[h..]) / rms(&x[h..]))
+    }
+
+    #[test]
+    fn eq_frequency_response() {
+        let peak = FxSpec::Eq(Eq {
+            mid: 6.0,
+            mid_freq: 1000.0,
+            ..Default::default()
+        });
+        assert!((gain_db(peak.clone(), 1000.0) - 6.0).abs() < 0.3);
+        assert!(gain_db(peak, 100.0).abs() < 0.5);
+        let shelf = FxSpec::Eq(Eq {
+            low: -6.0,
+            low_freq: 200.0,
+            ..Default::default()
+        });
+        assert!((gain_db(shelf.clone(), 40.0) + 6.0).abs() < 0.5);
+        assert!(gain_db(shelf, 5000.0).abs() < 0.3);
+        let mid2 = FxSpec::Eq(Eq {
+            mid2: -9.0,
+            mid2_freq: 3000.0,
+            ..Default::default()
+        });
+        assert!((gain_db(mid2, 3000.0) + 9.0).abs() < 0.3);
+        // 12 dB/oct: 2 オクターブ下で約 -24 dB、カットオフで -3 dB
+        let hp = FxSpec::Eq(Eq {
+            hp: 200.0,
+            ..Default::default()
+        });
+        assert!(gain_db(hp.clone(), 50.0) < -20.0);
+        assert!((gain_db(hp.clone(), 200.0) + 3.0).abs() < 0.5);
+        assert!(gain_db(hp, 3000.0).abs() < 0.2);
+        let lp = FxSpec::Eq(Eq {
+            lp: 2000.0,
+            ..Default::default()
+        });
+        assert!(gain_db(lp.clone(), 8000.0) < -20.0);
+        assert!(gain_db(lp, 200.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn comp_gain_reduction() {
+        // -6 dBFS のサイン、threshold -18 / ratio 4 / ハードニー → 出力 -15 dBFS (9 dB 圧縮)
+        let spec = |makeup: f32| {
+            FxSpec::Comp(Comp {
+                threshold: -18.0,
+                ratio: 4.0,
+                knee: 0.0,
+                attack: 1.0,
+                release: 1000.0,
+                makeup,
+                ..Default::default()
+            })
+        };
+        let out = |s: FxSpec, amp: f32| {
+            let x = sine(1000.0, 1.0, amp);
+            let (mut l, mut r) = (x.clone(), x.clone());
+            run(&mut Fx::new(&s, SR, vec![]), &mut l, &mut r, None);
+            let h = l.len() / 2;
+            db(l[h..].iter().fold(0f32, |m, v| m.max(v.abs())))
+        };
+        let o = out(spec(0.0), 0.5);
+        assert!((o + 15.0).abs() < 0.5, "{o}");
+        let o = out(spec(6.0), 0.5);
+        assert!((o + 9.0).abs() < 0.5, "{o}");
+        // -12 dBFS → (-12 - -18) × (1 - 1/4) = 4.5 dB 圧縮
+        let o = out(spec(0.0), 0.25);
+        assert!((o + 16.5).abs() < 0.5, "{o}");
+        // しきい値 (ニー下端) より小さい信号には掛からない
+        let below = FxSpec::Comp(Comp {
+            threshold: -6.0,
+            ..Default::default()
+        });
+        assert!(gain_db(below, 1000.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn comp_sidechain_follows_key() {
+        // 入力は一定のサイン。検出信号 (キー) が大きい区間だけ下がる
+        let x = sine(220.0, 1.0, 0.1);
+        let mut key = vec![0f32; x.len()];
+        key[..x.len() / 2].iter_mut().for_each(|v| *v = 0.9);
+        let mut fx = Fx::new(
+            &FxSpec::Comp(Comp {
+                threshold: -20.0,
+                ratio: 10.0,
+                release: 30.0,
+                source: "kick".into(),
+                ..Default::default()
+            }),
+            SR,
+            vec![],
+        );
+        fx.sc = Some(0);
+        let (mut l, mut r) = (x.clone(), x.clone());
+        run(&mut fx, &mut l, &mut r, Some(&key));
+        let q = x.len() / 4;
+        let loud = db(rms(&l[q..2 * q]) / rms(&x[q..2 * q]));
+        let quiet = db(rms(&l[3 * q..]) / rms(&x[3 * q..]));
+        assert!(loud < -12.0, "{loud}");
+        assert!(quiet.abs() < 0.1, "{quiet}");
+    }
+
+    #[test]
+    fn all_effects_stay_finite_and_change_signal() {
+        let specs = [
+            FxSpec::Flanger(Flanger {
+                feedback: 0.95,
+                ..Default::default()
+            }),
+            FxSpec::Flanger(Flanger {
+                feedback: -0.95,
+                sync: 1.0,
+                ..Default::default()
+            }),
+            FxSpec::Phaser(Phaser {
+                feedback: 0.9,
+                stages: 12,
+                ..Default::default()
+            }),
+            FxSpec::Chorus(Chorus {
+                sync: 2.0,
+                wave: LfoWave::Square,
+                ..Default::default()
+            }),
+            FxSpec::Tremolo(Tremolo::default()),
+            FxSpec::Ringmod(Ringmod::default()),
+            FxSpec::Haas(Haas::default()),
+            FxSpec::Delay(Delay {
+                feedback: 0.95,
+                lowcut: 300.0,
+                ..Default::default()
+            }),
+            FxSpec::Reverb(Reverb {
+                size: 1.0,
+                predelay: 40.0,
+                lowcut: 200.0,
+                highcut: 6000.0,
+                ..Default::default()
+            }),
+            FxSpec::Comp(Comp::default()),
+            FxSpec::Eq(Eq {
+                hp: 100.0,
+                lp: 8000.0,
+                mid2: 6.0,
+                ..Default::default()
+            }),
+        ];
+        let x = noise(4.0);
+        for s in specs {
+            let (mut l, mut r) = (x.clone(), x.clone());
+            run(&mut Fx::new(&s, SR, vec![]), &mut l, &mut r, None);
+            assert!(
+                l.iter().chain(&r).all(|v| v.is_finite() && v.abs() < 50.0),
+                "{s:?} が発散した"
+            );
+            let diff: Vec<f32> = l
+                .iter()
+                .chain(&r)
+                .zip(x.iter().chain(&x))
+                .map(|(a, b)| a - b)
+                .collect();
+            assert!(rms(&diff) > 0.02 * rms(&x), "{s:?} が信号を変えていない");
+        }
+    }
+
+    #[test]
+    fn modulation_lfo_is_tempo_synced() {
+        // sync 1 拍のトレモロ (depth 1): 拍頭 (位相 0) で 0.5 倍、LFO が最大の 1/4 拍で 0 倍、3/4 拍で 1 倍
+        let x = vec![1f32; 48_000];
+        let (mut l, mut r) = (x.clone(), x.clone());
+        let spec = FxSpec::Tremolo(Tremolo {
+            depth: 1.0,
+            sync: 1.0,
+            ..Default::default()
+        });
+        run(&mut Fx::new(&spec, SR, vec![]), &mut l, &mut r, None);
+        assert!((l[24_000] - 0.5).abs() < 0.01, "{}", l[24_000]);
+        assert!(l[24_000 + 6_000] < 0.01, "{}", l[30_000]);
+        assert!(l[24_000 + 18_000] > 0.99, "{}", l[42_000]);
+    }
+
+    #[test]
+    fn notepan_alternates() {
+        let x = vec![1f32; 48_000];
+        let (mut l, mut r) = (x.clone(), x.clone());
+        let spec = FxSpec::Notepan(Notepan {
+            mode: NotepanMode::Alternate,
+            depth: 1.0,
+            ..Default::default()
+        });
+        run(
+            &mut Fx::new(&spec, SR, vec![0, 24_000]),
+            &mut l,
+            &mut r,
+            None,
+        );
+        // 1 つめのノートは右、2 つめは左
+        assert!(l[20_000] < 0.01 && r[20_000] > 0.99);
+        assert!(l[40_000] > 0.99 && r[40_000] < 0.01);
     }
 }

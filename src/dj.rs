@@ -560,6 +560,7 @@ impl Transition {
                     mix: 0.0,
                     pingpong: true,
                     damp: 0.35,
+                    ..Default::default()
                 }),
                 &ctx,
             )),
@@ -569,6 +570,7 @@ impl Transition {
                     damp: 0.3,
                     mix: 0.0,
                     width: 1.0,
+                    ..Default::default()
                 }),
                 &ctx,
             )),
