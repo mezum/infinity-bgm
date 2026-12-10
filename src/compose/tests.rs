@@ -921,15 +921,12 @@ fn harmony_variety_and_clashes() {
     for (g, c) in &colors {
         println!("彩り {g}: {c:?}");
     }
-    // sus / dim は場所の規則 (盛り上げる直前・頂点・セクションの末尾・転調の準備) に集中する
+    // sus / dim の場所と量は dim_and_sus_places で確かめる
     for (g, p) in &places {
-        let n: usize = p.iter().sum();
         println!(
             "sus/dim の場所 {g}: 直前 {} / 頂点 {} / 末尾 {} / 転調 {} / それ以外 {}",
             p[0], p[1], p[2], p[3], p[4]
         );
-        assert!(n > 0 && p[4] * 10 <= n, "{g}: {p:?}");
-        assert!(p[1] > 0, "{g}: 頂点の sus が無い {p:?}");
     }
     let all_methods: BTreeSet<&str> = methods.values().flatten().copied().collect();
     assert!(all_methods.len() >= 5, "{all_methods:?}");
@@ -946,6 +943,54 @@ fn harmony_variety_and_clashes() {
     let kinds: BTreeSet<&str> = colors.values().flat_map(|c| c.keys().copied()).collect();
     assert!(kinds.len() >= harmony::COLORS.len() - 1, "{kinds:?}");
     assert!(total.rate() < 0.03 && total.colored_rate() < total.rate() * 2.0 + 0.02);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// dim と sus の場所と量 (docs/harmony.md 8 章): 減三和音を含むコードは 4 小節ブロックの最後の小節の後半 2 拍で
+/// 次のコードの根音へ半音で繋ぐものだけ、1 曲に 3 個まで。dim の無い曲が全体の半分以上 (ジャンルごとに 4 割以上)。
+/// sus は 1 曲に 5 個まで、続くのは 2 小節まで、sus の無い曲もある。ダイアトニックでないコードは全体の 12% 以下
+#[test]
+fn dim_and_sus_places() {
+    let mut bad = vec![];
+    let (mut no_dim_all, mut no_sus_all, mut total) = (0, 0, 0);
+    let (mut chords, mut chromatic) = (0, 0);
+    for g in GENRES {
+        let mut no_dim = 0;
+        let n = 40;
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            let c = chord_colors(&s);
+            let id = format!("{g:?} {seed}");
+            if c.dims_misplaced > 0 || c.dims > 3 {
+                bad.push(format!(
+                    "{id}: dim {} (場所外 {})",
+                    c.dims, c.dims_misplaced
+                ));
+            }
+            if c.sus > 5 || c.sus_run > 2 {
+                bad.push(format!("{id}: sus {} (続く {} 小節)", c.sus, c.sus_run));
+            }
+            no_dim += (c.dims == 0) as usize;
+            no_sus_all += (c.sus == 0) as usize;
+            chords += c.chords;
+            chromatic += c.chromatic;
+        }
+        if no_dim * 10 < n as usize * 4 {
+            bad.push(format!("{g:?}: dim の無い曲 {no_dim}/{n}"));
+        }
+        no_dim_all += no_dim;
+        total += n as usize;
+    }
+    println!(
+        "dim の無い曲 {no_dim_all}/{total}、sus の無い曲 {no_sus_all}/{total}、非ダイアトニック {:.3}",
+        chromatic as f64 / chords as f64
+    );
+    assert!(no_dim_all * 2 >= total, "dim の無い曲 {no_dim_all}/{total}");
+    assert!(
+        no_sus_all * 10 >= total,
+        "sus の無い曲 {no_sus_all}/{total}"
+    );
+    assert!(chromatic as f64 / chords as f64 <= 0.12);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -2017,4 +2062,81 @@ fn timbre_report() {
         "| 合計 / 平均 | {tot_shared} | {:.2} | |",
         tot_mean / TIMBRE_PARTS.len() as f64
     );
+}
+
+/// コードの彩り・構成・長さのジャンル別の集計 (docs/harmony.md 8 章、docs/structure.md。
+/// `cargo test --release -- --ignored chord_report --nocapture`)
+#[test]
+#[ignore]
+fn chord_report() {
+    let n = 60u64;
+    println!(
+        "| genre | 短調 | dim のある曲 | dim/曲 | 場所外の dim/曲 | sus のある曲 | sus/曲 | sus 拍/曲 | sus の最長 (小節) | 非ダイアトニック/曲 (割合) | 転調 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|");
+    let mut extra = vec![];
+    for g in GENRES {
+        let mut t = ChordColors::default();
+        let (mut minor, mut with_dim, mut with_sus, mut modu) = (0, 0, 0, 0);
+        let mut colors: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut forms: BTreeMap<String, usize> = BTreeMap::new();
+        let mut durs = vec![];
+        for seed in 1..=n {
+            let p = plan_for(g, seed, &Options::default());
+            let s = generate(g, seed, &Options::default());
+            let c = chord_colors(&s);
+            minor += (s.key[0].scale.semis(2) == 3) as usize;
+            with_dim += (c.dims > 0) as usize;
+            with_sus += (c.sus > 0) as usize;
+            modu += (s.key.len() > 1) as usize;
+            t.chords += c.chords;
+            t.dims += c.dims;
+            t.dims_misplaced += c.dims_misplaced;
+            t.sus += c.sus;
+            t.sus_beats += c.sus_beats;
+            t.sus_run = t.sus_run.max(c.sus_run);
+            t.chromatic += c.chromatic;
+            for k in p.colors.iter().chain(&p.fore) {
+                *colors.entry(k).or_default() += 1;
+            }
+            let form: Vec<String> = p
+                .secs
+                .iter()
+                .map(|x| format!("{:?}{}", x.part, x.bars))
+                .collect();
+            *forms.entry(form.join(" ")).or_default() += 1;
+            durs.push(s.bars as f64 * 240.0 / s.tempo[0].bpm);
+        }
+        let f = n as f64;
+        let pct = |x: usize| format!("{:.0}%", 100.0 * x as f64 / f);
+        println!(
+            "| {g:?} | {} | {} | {:.2} | {:.2} | {} | {:.2} | {:.1} | {} | {:.1} ({:.2}) | {} |",
+            pct(minor),
+            pct(with_dim),
+            t.dims as f64 / f,
+            t.dims_misplaced as f64 / f,
+            pct(with_sus),
+            t.sus as f64 / f,
+            t.sus_beats / f,
+            t.sus_run,
+            t.chromatic as f64 / f,
+            t.chromatic as f64 / t.chords as f64,
+            pct(modu)
+        );
+        durs.sort_by(f64::total_cmp);
+        let mmss = |x: f64| format!("{}:{:02}", x as u32 / 60, x as u32 % 60);
+        extra.push(format!(
+            "{g:?}: 彩り {colors:?}\n  構成 {} 種 / 長さ {} / {} / {} (最短 / 中央 / 最長)",
+            forms.len(),
+            mmss(durs[0]),
+            mmss(durs[durs.len() / 2]),
+            mmss(durs[durs.len() - 1])
+        ));
+        for (k, v) in &forms {
+            extra.push(format!("  {v:3} {k}"));
+        }
+    }
+    for e in extra {
+        println!("{e}");
+    }
 }

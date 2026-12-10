@@ -18,8 +18,8 @@ mod stats;
 mod transition;
 
 pub use stats::{
-    Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, bar_masks, clashes, climax,
-    color_places, foreshadow_lead, nct, rubs,
+    ChordColors, Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, bar_masks,
+    chord_colors, clashes, climax, color_places, foreshadow_lead, nct, rubs,
 };
 
 use crate::fx::{FilterFx, FxSpec};
@@ -481,19 +481,20 @@ fn bpm_range(g: Genre) -> (f64, f64) {
     }
 }
 
+/// スケールの重み。全体が暗く偏らないよう、トランスとユーロビート以外は長調系を半分以上にする (docs/harmony.md 8 章)
 fn scales(g: Genre) -> &'static [(Scale, f64)] {
     match g {
         Genre::House => &[
-            (Scale::Minor, 0.35),
-            (Scale::Dorian, 0.25),
-            (Scale::Major, 0.4),
-        ],
-        Genre::Trance => &[(Scale::Minor, 1.0)],
-        Genre::Edm => &[(Scale::Minor, 0.6), (Scale::Major, 0.4)],
-        Genre::Eurobeat => &[(Scale::Minor, 0.75), (Scale::Major, 0.25)],
-        Genre::Chiptune => &[
-            (Scale::Major, 0.55),
             (Scale::Minor, 0.25),
+            (Scale::Dorian, 0.2),
+            (Scale::Major, 0.55),
+        ],
+        Genre::Trance => &[(Scale::Minor, 0.8), (Scale::Major, 0.2)],
+        Genre::Edm => &[(Scale::Minor, 0.45), (Scale::Major, 0.55)],
+        Genre::Eurobeat => &[(Scale::Minor, 0.7), (Scale::Major, 0.3)],
+        Genre::Chiptune => &[
+            (Scale::Major, 0.6),
+            (Scale::Minor, 0.2),
             (Scale::Mixolydian, 0.2),
         ],
     }
@@ -535,7 +536,13 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale) -> Progs {
             ("2(7) | 5(7) | 1(7) | 6(7)", "2(7) | 5(7) | 1(7) | 1(7)"),
             ("1(7) | 6(7) | 4(7) | 5", "1(7) | 6(7) | 4(7) 5 | 1(7)"),
         ],
-        (Genre::Trance, _) => &[
+        // 長調のトランス (アップリフティング)
+        (Genre::Trance, false) => &[
+            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
+            ("1 | 5 | 6 | 4", "1 | 5 | 4 | 1"),
+            ("4 | 1 | 5 | 6", "4 | 1 | 5 | 1"),
+        ],
+        (Genre::Trance, true) => &[
             ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
             ("1 | 6 | 7 | 1", "1 | 6 | 7 5(maj) | 1"),
             ("6 | 7 | 1 | 1", "6 | 7 | 5(maj) | 1"),
@@ -614,7 +621,7 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale) -> Progs {
     } else {
         &["4 | 5 | 4 | 5", "4 | 5 | 6 | 5", "2 | 4 | 5 | 5"]
     };
-    Progs {
+    let mut p = Progs {
         hook: pair(rng.pick(hooks)),
         a: if a.is_empty() {
             vec![]
@@ -627,7 +634,12 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale) -> Progs {
             pair(rng.pick(b))
         },
         build: bars_of(rng.pick(build)),
+    };
+    // スケールの上で減三和音になる度数 (ドリアの vi・ミクソリディアの iii など) は使わない
+    for v in [&mut p.hook, &mut p.a, &mut p.b, &mut p.build] {
+        harmony::no_dim(scale, v);
     }
+    p
 }
 
 fn cycle(v: &[String], n: u32) -> Vec<String> {
@@ -667,6 +679,8 @@ struct Plan {
     /// 進行に入れた借用和音・変化和音の種類 (テストの集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     colors: Vec<&'static str>,
+    /// 頂点の sus に使える残りの数 (曲ごとの sus の上限から place_colors の分を引いたもの)
+    sus_left: usize,
     /// メロディ用トラックのオクターブ
     lead_oct: i32,
     kit: Kit,
@@ -745,18 +759,19 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     // 借用和音・変化和音: 進行の素材に入れる (同じ素材のセクションは同じ和音になる)
     let mut hr = Rng::new(seed, "harmony");
     let (intro, outro) = ending::pick(&mut Rng::new(seed, "ending"), genre);
+    // 基本はダイアトニック。彩りは要所だけ (docs/harmony.md 8 章: 以前はサビに 1〜2 個、A/B メロに 6 割、ビルドに 5 割)
     let n_hook = match genre {
-        Genre::House | Genre::Eurobeat | Genre::Chiptune => 1 + hr.chance(0.5) as usize,
-        _ => hr.chance(0.75) as usize,
+        Genre::House | Genre::Eurobeat | Genre::Chiptune => hr.chance(0.6) as usize,
+        _ => hr.chance(0.4) as usize,
     };
     let mut colors = harmony::colorize(&mut hr, genre, scale, &mut progs.hook, n_hook);
     for v in [&mut progs.a, &mut progs.b] {
         if !v.is_empty() {
-            let n = hr.chance(0.6) as usize;
+            let n = hr.chance(0.35) as usize;
             colors.extend(harmony::colorize(&mut hr, genre, scale, v, n));
         }
     }
-    let n = hr.chance(0.5) as usize;
+    let n = hr.chance(0.3) as usize;
     colors.extend(harmony::colorize(
         &mut hr,
         genre,
@@ -844,19 +859,24 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         harmony::fit_intro(scale, root + shift, &mut chords[..n], &a.bars);
     }
     // 場所で決める sus / dim (盛り上げる直前・セクションの末尾)。転調の準備の小節は除く
-    let spans: Vec<(usize, usize, bool)> = secs
+    let spans: Vec<harmony::Span> = secs
         .iter()
         .enumerate()
         .map(|(i, s)| {
             let next = secs.get(i + 1);
-            (
-                s.at as usize - 1,
-                s.bars as usize,
-                next.is_some_and(|x| x.kind() == SectionKind::Drop),
-            )
+            let drop = |x: &Sec| x.kind() == SectionKind::Drop;
+            harmony::Span {
+                at: s.at as usize - 1,
+                len: s.bars as usize,
+                next_drop: next.is_some_and(drop),
+                after_drop: i > 0 && drop(&secs[i - 1]) && !drop(s),
+            }
         })
         .collect();
     let skip = mod_bar.map(|m| m as usize - 2);
+    let mut br = Rng::new(seed, "color-budget");
+    let mut sus_left = harmony::sus_budget(&mut br, genre);
+    let mut dims_left = harmony::dim_budget(&mut br, genre);
     colors.extend(harmony::place_colors(
         &mut hr,
         genre,
@@ -864,6 +884,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         &mut chords,
         &spans,
         skip,
+        &mut sus_left,
+        &mut dims_left,
     ));
     // 転調の準備: 転調するセクションの直前の小節 (ユーロビートはキメの小節) に新しいキーへ導くコードを置く。
     // まだ転調前なので旧キーの度数で書く (半音 2 つ上げなら 6 度の半音上など)
@@ -953,6 +975,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         fore,
         fore_from,
         colors,
+        sus_left,
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
     }
@@ -1453,11 +1476,18 @@ fn lift_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) {
 /// 小節 (同じセクション内) の後半に、最高音の小節のコードへ半音下から迫る減七を置く (クライマックス直前の緊張)。
 /// 頂点の音を 1 段上げるので、山も少し高くなる
 fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
+    // sus は場所と量を絞る (docs/harmony.md 8 章): 最後のドロップの頂点だけ、曲の sus の上限が残っていて 4 割の曲。
+    // 頂点の前の小節の減七 (pre-peak dim7) は廃止した
+    let mut rng = Rng::new(p.seed, "climax-sus");
+    if p.sus_left == 0 || !rng.chance(0.4) {
+        return;
+    }
     let drops: Vec<Sec> = p
         .secs
         .iter()
-        .filter(|s| s.kind() == SectionKind::Drop)
+        .rfind(|s| s.kind() == SectionKind::Drop)
         .cloned()
+        .into_iter()
         .collect();
     for mt in mel.tracks.values_mut() {
         mt.notes.sort_by_key(|n| n.start);
@@ -1563,32 +1593,8 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
         } else {
             "climax sus2"
         });
-        // 直前の小節 (セクション内) の後半に、頂点のコードへ半音下から迫る減七
-        let pb = bar.wrapping_sub(1);
-        if bar > 0
-            && pb + 1 >= s.at as usize
-            && !p.chords[pb].contains(' ')
-            && !fore.as_ref().is_some_and(|r| r.contains(&pb))
-        {
-            let r = harmony_root(p.scale, &deg);
-            let prev_root = harmony_root(p.scale, &p.chords[pb]);
-            let d = (r + 11).rem_euclid(12);
-            if d != prev_root {
-                p.chords[pb] = format!(
-                    "{} {}(dim7)",
-                    p.chords[pb],
-                    harmony::degree_name(p.scale, d, false)
-                );
-                p.colors.push("pre-peak dim7");
-            }
-        }
+        p.sus_left -= 1;
     }
-}
-
-/// コード表記の根音 (主音からの半音)
-fn harmony_root(scale: Scale, c: &str) -> i32 {
-    let rc = Chord::parse(c).unwrap().resolve(scale);
-    (scale.semis(rc.root_step) + rc.acc).rem_euclid(12)
 }
 
 /// ドロップ (開始小節) ごとのメロディの最高音の小節 (同じ高さなら最初)

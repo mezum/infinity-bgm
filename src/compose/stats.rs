@@ -887,6 +887,79 @@ pub fn color_places(s: &Score) -> [usize; 5] {
     r
 }
 
+/// 1 曲のコードの彩りの量 (docs/harmony.md 8 章)。品質の名前ではなく構成音で数えるので、スケールの上で
+/// 減三和音になる度数 (長調の vii・短調の ii・ドリアの vi) も dim に入る
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChordColors {
+    /// コードの数 (1 小節に 2 つなら 2)
+    pub chords: usize,
+    /// 減三和音を含むコード (dim / dim7 / m7b5) の数と、そのうち許可した場所 (4 小節ブロックの最後の小節の
+    /// 後半 2 拍で、次のコードの根音へ半音で繋ぐ) 以外にあるものの数
+    pub dims: usize,
+    pub dims_misplaced: usize,
+    /// sus2 / sus4 / 7sus4 の数、鳴る拍数の合計、sus が続く最長の小節数
+    pub sus: usize,
+    pub sus_beats: f64,
+    pub sus_run: usize,
+    /// その時点のキーのスケールに無い音を含むコード (借用和音・セカンダリードミナント・転調の準備など) の数
+    pub chromatic: usize,
+}
+
+/// コードの彩りを数える
+pub fn chord_colors(s: &Score) -> ChordColors {
+    let cx = Ctx::new(s);
+    let mut r = ChordColors::default();
+    let end = *cx.bar_start.last().unwrap();
+    let abs_root = |t: f64, c: &ResolvedChord| {
+        let (tonic, sc) = cx.key(t);
+        tonic + sc.semis(c.root_step) + c.acc
+    };
+    let mut sus_bars = std::collections::BTreeSet::new();
+    for (i, (t, c)) in cx.chords.iter().enumerate() {
+        r.chords += 1;
+        let tones = &c.tones[..c.len];
+        let next_t = cx.chords.get(i + 1).map_or(end, |x| x.0);
+        let bar = cx.bar_of(*t);
+        let (tonic, sc) = cx.key(*t);
+        let root = abs_root(*t, c);
+        if tones.contains(&3) && tones.contains(&6) {
+            r.dims += 1;
+            let b0 = cx.bar_start[bar];
+            let b1 = cx.bar_start[bar + 1];
+            let next = cx.chords.get(i + 1).map(|x| abs_root(x.0, &x.1));
+            let ok = (bar + 1) % 4 == 0
+                && *t >= b1 - 2.0 - 1e-9
+                && *t > b0 + 1e-9
+                && (next_t - b1).abs() < 1e-9
+                && next.is_some_and(|n| matches!((n - root).rem_euclid(12), 1 | 11));
+            if !ok {
+                r.dims_misplaced += 1;
+            }
+        }
+        if tones == [0, 2, 7] || tones == [0, 5, 7] || tones == [0, 5, 7, 10] {
+            r.sus += 1;
+            r.sus_beats += next_t - t;
+            sus_bars.insert(bar);
+        }
+        let in_key = |pc: i32| (0..7).any(|d| (sc.semis(d) + tonic - pc).rem_euclid(12) == 0);
+        if tones.iter().any(|&x| !in_key(root + x)) {
+            r.chromatic += 1;
+        }
+    }
+    let mut run = 0;
+    let mut prev = None;
+    for &b in &sus_bars {
+        run = if prev.is_some_and(|p| p + 1 == b) {
+            run + 1
+        } else {
+            1
+        };
+        r.sus_run = r.sus_run.max(run);
+        prev = Some(b);
+    }
+    r
+}
+
 /// 転調の予兆が転調の何小節前から始まるか (転調が無ければ None)。転調の 8〜1 小節前のうち、最初に次のどれかが
 /// 現れる小節を数える: 新しいキーにしか無い音を含むコード、新しいキーの V を根音にする旧キーの三和音でないコード、
 /// ライザー (転調の小節で終わるもの)。編曲の予兆 (キメ) は 1 小節なので数えない
