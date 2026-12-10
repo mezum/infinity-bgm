@@ -120,4 +120,4 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 
 新しい計算はデッキの位置 (DJ エンジンの拍の計算) を見るので、描画した PCM の中でキックが譜面どおりの位置に鳴っているかは見ない (そこは render のテストで見る)。
 
-注: 曲名の語彙を変えたため (`src/compose/title.rs`)、上のシードから今の版で生成すると `title:` の 1 行だけが `examples/` の譜面と違う (曲の中身は同じ。gen_house 37 は Cyber Drift → Final Firewall など)。`examples/` は再生成するまで旧い曲名のまま。
+注: 曲名の決め方を変えたため (`src/compose/title.rs`、曲ができてから明暗・勢い・ジャンルに合わせて付ける)、上のシードから今の版で生成すると `title:` の 1 行だけが `examples/` の譜面と違う (曲の中身は同じ)。`examples/` は再生成するまで旧い曲名のまま。

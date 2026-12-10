@@ -67,8 +67,10 @@ pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
         let f = variations(rng, g, f);
         // 同じ主題の山ばかりにしない: ドロップ (サビ) は 4 回まで、曲の半分まで
         let drops = f.iter().filter(|x| x.0 == Drop);
+        // ハウスは主題をドロップと (倍の音価で) ブレイクにしか置かないので、ブレイクの無い曲はメロディのリズムが単調になる
         let ok = drops.clone().count() <= 4
-            && drops.map(|x| x.1).sum::<u32>() * 2 <= f.iter().map(|x| x.1).sum::<u32>();
+            && drops.map(|x| x.1).sum::<u32>() * 2 <= f.iter().map(|x| x.1).sum::<u32>()
+            && (g != Genre::House || f.iter().any(|x| x.0 == Break));
         if ok && (120.0..=300.0).contains(&dur(&f)) {
             return (arc, f);
         }
