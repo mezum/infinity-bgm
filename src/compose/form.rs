@@ -53,7 +53,8 @@ pub(super) enum Arc {
 
 pub(super) type Spec = (Part, u32, Var);
 
-/// テンポ `bpm` で 2:00〜5:00 に収まる構成を作る (引き直し 60 回で収まらなければ 3:00 に最も近いもの)
+/// テンポ `bpm` で 2:00〜5:00 に収まり、ドロップ (サビ) が 4 回まで・曲の半分までの構成を作る
+/// (引き直し 60 回で収まらなければ 3:00 に最も近いもの)
 pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
     let dur = |f: &[Spec]| f.iter().map(|x| x.1).sum::<u32>() as f64 * 240.0 / bpm;
     let mut best: Option<(Arc, Vec<Spec>)> = None;
@@ -64,7 +65,11 @@ pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
             _ => dance(rng, g),
         };
         let f = variations(rng, g, f);
-        if (120.0..=300.0).contains(&dur(&f)) {
+        // 同じ主題の山ばかりにしない: ドロップ (サビ) は 4 回まで、曲の半分まで
+        let drops = f.iter().filter(|x| x.0 == Drop);
+        let ok = drops.clone().count() <= 4
+            && drops.map(|x| x.1).sum::<u32>() * 2 <= f.iter().map(|x| x.1).sum::<u32>();
+        if ok && (120.0..=300.0).contains(&dur(&f)) {
             return (arc, f);
         }
         if best
@@ -114,7 +119,12 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
         len(r, if house || trance { 0.4 } else { 0.25 }),
         Var::Plain,
     )];
-    let peaks = if matches!(arc, Three | Rising) { 3 } else { 2 };
+    let peaks = match arc {
+        Three | Rising => 3,
+        // サビ頭は、ヴァースを挟んだ 2 つ目の山で終わるか、さらに谷を挟んで 3 つ目まで
+        Early => 2 + r.chance(0.5) as usize,
+        _ => 2,
+    };
     let p_build16 = match g {
         Genre::Trance => 0.35,
         Genre::Edm => 0.15,
@@ -123,6 +133,7 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
     for k in 0..peaks {
         let last = k + 1 == peaks;
         // 山の前 (A 相当 / 谷)
+        let mut faked = false;
         let direct = if k == 0 {
             if arc == Early {
                 // サビ頭: イントロの直後にドロップ、ヴァースは 2 番目の山の前
@@ -135,6 +146,9 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
                 len(r, if g == Genre::Edm { 0.4 } else { 0.7 }),
                 Var::Plain,
             ));
+            false
+        } else if arc == Early && k == 1 {
+            // サビ頭の後のヴァースが谷を兼ねる
             false
         } else {
             valley(r, g, arc, last, &mut f)
@@ -152,8 +166,14 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
                 // フェイクドロップ: ビルド → 薄いドロップ (8) → もう一度ビルド → 本当のドロップ
                 f.push((Build, 8, Var::Plain));
                 f.push((Drop, 8, Var::Fake));
+                faked = true;
             }
-            let b16 = if arc == Epic && last { 0.7 } else { p_build16 };
+            // 2 つ目以降のビルドは短めに (2 回目のビルドは短くするか捻る)。長い溜めの型の最後は長く
+            let b16 = match (arc, k) {
+                (Epic, _) if last => 0.7,
+                (_, 0) => p_build16 * 1.5,
+                _ => p_build16 * 0.6,
+            };
             f.push((Build, len(r, b16), Var::Plain));
         }
         // 山
@@ -172,7 +192,8 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
                 f.push((Drop, 16, Var::Plain));
             }
         } else {
-            let short = arc == Rising && k == 0;
+            // 右肩上がりの最初の山は 8 小節 (フェイクドロップを挟んだら本当のドロップは 16)
+            let short = arc == Rising && k == 0 && !faked;
             let p_half = match g {
                 Genre::Edm => 0.3,
                 Genre::Trance => 0.12,
@@ -302,7 +323,8 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
 /// ユーロビート: イントロ → リフ → A → B → サビ → リフ → 2 番 (A B / B だけ / A A B) → サビ → (C メロ / 落ちサビ / 間奏) → 大サビ → リフ
 fn euro(r: &mut Rng) -> (Arc, Vec<Spec>) {
     let p = Var::Plain;
-    let mut f: Vec<Spec> = vec![(Intro, len(r, 0.25), p)];
+    // ユーロビートのイントロは 16〜32 小節も多い (docs/structure.md)
+    let mut f: Vec<Spec> = vec![(Intro, len(r, 0.4), p)];
     let early = r.chance(0.2);
     if early {
         f.push((Drop, 16, p));

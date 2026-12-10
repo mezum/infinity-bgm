@@ -2349,7 +2349,7 @@ fn examples_report() {
                 5.0
             };
         let k = &s.key[0];
-        // 構成の型: セクション名を forms() の記号 (I V Bu D Br C O R A B TA TB Q) + 小節数に縮める
+        // 構成の型: セクション名を構成の記号 (I V Bu D Br C O R A B TA TB Q) + 小節数に縮める
         let form: Vec<String> = s
             .sections
             .iter()
