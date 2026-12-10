@@ -331,3 +331,83 @@ fn motion_report() {
         }
     }
 }
+
+/// 転調の位置と直前の演出の集計 (docs/harmony.md 7 章。`MOD_SEEDS` 既定 120、`MOD_VERBOSE=1` で曲ごと。
+/// `cargo test --release -- --ignored modulation_report --nocapture`)
+#[test]
+#[ignore]
+fn modulation_report() {
+    let n: u64 = std::env::var("MOD_SEEDS").map_or(120, |v| v.parse().unwrap());
+    let verbose = std::env::var("MOD_VERBOSE").is_ok();
+    println!(
+        "| genre | 転調 | セクションの頭 | セクションの途中 | 直前のセクション | 直前 2 小節に新しいキーの V | スネアのロール・フィル | ライザー・吸い込み | キックを抜く・キメ |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        let (mut total, mut head, mut mid) = (0, 0, 0);
+        let mut prevs: BTreeMap<String, usize> = BTreeMap::new();
+        let (mut has_v, mut snare, mut fx, mut stop) = (0, 0, 0, 0);
+        for seed in 1..=n {
+            let p = plan_for(g, seed, &Options::default());
+            let Some((m, semis)) = p.modulation else {
+                continue;
+            };
+            let s = generate(g, seed, &Options::default());
+            total += 1;
+            let i = p
+                .secs
+                .iter()
+                .position(|x| x.at <= m && m < x.end())
+                .unwrap();
+            let at_head = p.secs[i].at == m;
+            let prev = if at_head {
+                format!("{:?}", p.secs[i - 1].part)
+            } else {
+                format!("{:?} の途中", p.secs[i].part)
+            };
+            if at_head {
+                head += 1;
+            } else {
+                mid += 1;
+            }
+            *prevs.entry(prev.clone()).or_default() += 1;
+            // 直前 2 小節のコード (旧キーの度数) に新しいキーの V を根音にするものがあるか
+            let v_root = (semis + 7).rem_euclid(12);
+            let two: Vec<String> = (m - 2..m)
+                .map(|b| p.chords[b as usize - 1].clone())
+                .collect();
+            let v = two.iter().any(|b| {
+                b.split_whitespace()
+                    .any(|c| super::super::harmony::chord_root(p.scale, c) == v_root)
+            });
+            has_v += v as usize;
+            let sn: Vec<String> = (m - 2..m)
+                .flat_map(|b| clips_over(&s, "snare", b))
+                .collect();
+            let rolled = sn
+                .iter()
+                .any(|c| c.starts_with("roll") || c.starts_with("fill"));
+            snare += rolled as usize;
+            let riser: usize = ["riser", "rev_crash", "chip_sweep", "uplift"]
+                .iter()
+                .map(|t| clips_over(&s, t, m - 1).len())
+                .sum();
+            fx += (riser > 0) as usize;
+            let kick = clips_over(&s, "kick", m - 1);
+            let stopped = p.kime == Some(m - 1) || !kick.iter().any(|c| c == "four");
+            stop += stopped as usize;
+            if verbose {
+                println!(
+                    "{g:?} {seed}: bar {m} +{semis} {prev} | {} | snare {sn:?} | fx {riser} | kick {kick:?} | {:?}",
+                    two.join(" | "),
+                    p.fore
+                );
+            }
+        }
+        let prevs: Vec<String> = prevs.iter().map(|(k, v)| format!("{k} {v}")).collect();
+        println!(
+            "| {g:?} | {total}/{n} | {head} | {mid} | {} | {has_v} | {snare} | {fx} | {stop} |",
+            prevs.join("、")
+        );
+    }
+}

@@ -179,7 +179,89 @@ fn modulation_is_foreshadowed() {
         harmonic.iter().filter(|k| kinds.contains_key(*k)).count() >= 3,
         "{kinds:?}"
     );
-    assert!(places[0] > 0 && places[1] > 0);
+    // 転調はセクションの頭だけ (以前はダンス系の 16 小節のサビの 9 小節目もあった)
+    assert!(places[0] == 0 && places[1] > 0, "{places:?}");
+}
+
+/// `track` の `bar` 小節に掛かる音の配置の clip 名 (オートメーションを除く)
+pub(super) fn clips_over(s: &Score, track: &str, bar: u32) -> Vec<String> {
+    let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
+        return vec![];
+    };
+    t.clips
+        .iter()
+        .filter(|p| p.param.is_none())
+        .filter(|p| {
+            let c = &s.clips[&p.clip];
+            let len = c.body_len() / 4.0 * p.loops as f64;
+            let a = p.at.bar as f64 + (p.at.beat - 1.0) / 4.0 - c.pickup / 4.0;
+            a < bar as f64 + 1.0 && a + len + c.pickup / 4.0 > bar as f64
+        })
+        .map(|p| p.clip.clone())
+        .collect()
+}
+
+/// 転調はセクションの境界 (新しい展開の頭) でだけ起き、直前のセクションの最後の 1〜2 小節に予兆がある:
+/// 和音 (新しいキーの V を根音にするか、新しいキーにしか無い音を含むコード)、ドラム (最後の小節のスネアのロール・フィルか
+/// ユーロビートのキメ)、吸い込み (転調の小節頭へ向かうライザー・リバースシンバル・ノイズのスイープか、キメ)。
+/// 和音はトラックドライバー (準備なしで上げる手法) では問わない。
+/// ダンス系はダブルドロップの 2 つ目では上げない (最初のドロップの頭)。チップチューンは最後の主題 A
+#[test]
+fn modulation_at_section_head_with_herald() {
+    let mut bad = vec![];
+    let mut n = 0;
+    for g in GENRES {
+        for seed in 1..=40 {
+            let p = plan_for(g, seed, &Options::default());
+            let Some((m, semis)) = p.modulation else {
+                continue;
+            };
+            n += 1;
+            let s = generate(g, seed, &Options::default());
+            let id = format!("{g:?} {seed}: bar {m}");
+            let Some(i) = p.secs.iter().position(|x| x.at == m) else {
+                bad.push(format!("{id}: セクションの途中"));
+                continue;
+            };
+            let prev = &p.secs[i - 1];
+            if matches!(g, Genre::House | Genre::Trance | Genre::Edm) && prev.part == Drop {
+                bad.push(format!("{id}: ダブルドロップの 2 つ目"));
+            }
+            if g == Genre::Chiptune && p.secs.iter().rposition(|x| x.part == ThemeA) != Some(i) {
+                bad.push(format!("{id}: 最後の主題 A ではない"));
+            }
+            let kime = p.kime == Some(m - 1);
+            // 和音: 直前 2 小節 (旧キーの度数) に新しいキーの V の根音か、新しいキーにしか無い音
+            let v_root = (semis + 7).rem_euclid(12);
+            let in_scale =
+                |pc: i32, t: i32| (0..7).any(|d| (p.scale.semis(d) + t - pc).rem_euclid(12) == 0);
+            let chord = (m - 2..m).any(|b| {
+                p.chords[b as usize - 1].split_whitespace().any(|c| {
+                    let rc = crate::score::Chord::parse(c).unwrap().resolve(p.scale);
+                    let r = p.scale.semis(rc.root_step) + rc.acc;
+                    r.rem_euclid(12) == v_root
+                        || rc.tones[..rc.len]
+                            .iter()
+                            .any(|&x| !in_scale(r + x, 0) && in_scale(r + x, semis))
+                })
+            });
+            let drums = kime
+                || clips_over(&s, "snare", m - 1)
+                    .iter()
+                    .any(|c| c.starts_with("roll") || c.starts_with("fill"));
+            let fx = kime
+                || ["riser", "rev_crash", "chip_sweep", "uplift"]
+                    .iter()
+                    .any(|t| !clips_over(&s, t, m - 1).is_empty());
+            // トラックドライバー (準備なしの転調) は和音の予兆を持たない (ダンス系の 1 割)。ドラムと吸い込みで知らせる
+            let truck = p.mod_method == Some(harmony::ModMethod::TruckDriver);
+            if !((chord || truck) && drums && fx) {
+                bad.push(format!("{id}: 和音 {chord} ドラム {drums} 吸い込み {fx}"));
+            }
+        }
+    }
+    assert!(n > 100, "転調する曲 {n}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 // ---------------------------------------------------------------------------

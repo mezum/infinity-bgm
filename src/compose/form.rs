@@ -421,7 +421,7 @@ fn chip(r: &mut Rng) -> (Arc, Vec<Spec>) {
             _ => f.extend([(ThemeB, 16, p), (ThemeA, 16, p)]),
         }
     }
-    // 主題 A の 2 回目 (転調の場所) を必ず作る
+    // 主題 A の再現 (2 回目以降。最後の主題 A が転調の場所) を必ず作る
     if f.iter().filter(|x| x.0 == ThemeA).count() < 2 {
         f.push((ThemeA, 16, p));
     }

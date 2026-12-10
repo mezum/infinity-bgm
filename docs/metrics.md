@@ -121,6 +121,7 @@ cargo test --release spice_rules -- --nocapture                       # dim / su
 | (特に EDM の) ビルドのコード進行が似たような上昇系に偏っている (docs/harmony.md 9 章) | ビルドの進行の型の分布・根音の動き (2 度上行が半分以上 = rising)・根音の列の種類・ドロップの頭への繋がり (`build_report`。改善前 rising 57〜86%、改善後 24〜40%) | rising の型 40% 以下・根音の動きの rising 45% 以下、型 5 種以上・根音の列 25 種以上 (60 シード)、rising 以外の 1 つの型が 3 割以下、最後の和音が次のセクションの頭へ繋がる (4 度上・5 度上・全音上・半音上・主和音のペダル・V → IV)、2 回目のビルドが同じ型の曲 3〜8 割 (`build_progressions`) |
 | dim、sus2/4 の使うタイミングを減らした方が良い。特に euro-beat で不自然な移動の仕方を感じた。スパイスなので入れすぎると曲を変質させる (docs/harmony.md 10 章) | dim / sus のある曲の割合・1 曲あたりの数・どちらも無い曲・未解決の sus・メロディの 3 度とぶつかる sus・前後が半音で繋がらない dim (`spice_report`。改善前 eurobeat dim 45%・sus 82%・どちらも無い 12%、跳躍で入る dim 31/34、改善後 dim 3%・sus 35%・どちらも無い 65%) | 未解決の sus・3 度とぶつかる sus・半音で繋がらない dim が 0、dim のある曲 2 割以下 (eurobeat 1 割以下)、どちらも無い曲 45% 以上 (全体で半分以上)、1 曲に dim 2・sus 3 まで (`spice_rules`)。dim の無い曲 85% 以上・sus の無い曲 50% 以上 (`dim_and_sus_places`)、場所外の sus 0.3 / 曲以下 (`mood_limits`) |
 | 1 拍だけボリュームを絞るパターンは 1 拍丸ごと無音だと事故った様に聞こえる。リバーブで残響を作り、無音を抜ける直前にアウフタクトで最大 1 拍分フィルした方が良い (docs/structure.md 3.7、2026-12) | ギャップの直前の 1 拍・余韻・同じ区間の直接音 (リバーブ・ディレイを外した描画)・最後の 16 分の直接音・ドロップの 2 拍目に残る尾 (`gap_keeps_tail_and_fills --nocapture`。改善前はマスター音量で全部 0) | 直接音が直前より 40 dB 以上下がる、余韻が直接音より 6 dB 以上大きく直前から 45 dB 以内、「間」として直前より 6 dB 以上小さい、最後の 16 分の直接音がギャップより 20 dB 以上大きい (弱起で埋まる曲は弱起が鳴る)、ドロップの 2 拍目の尾が直前より 30 dB 以上下がる (`gap_keeps_tail_and_fills`) |
+| 転調は直前の展開が終わる最後の 1, 2 小節で予感をコードやスネアロールで演出した方が良い。今は中途半端な位置で転調している (docs/harmony.md 7.5、2026-12) | 転調の位置 (セクションの頭 / 途中)・直前のセクション・直前 2 小節の新しいキーの V・最後の小節のスネアのロール / フィル・吸い込み・キックの抜き (`modulation_report`。改善前 ダンス系 33 / 91 曲がドロップの途中、9 曲がダブルドロップの 2 つ目、チップは主題 A の 2 回目) | 転調はセクションの頭だけ、ダンス系はダブルドロップの 2 つ目で上げない、チップは最後の主題 A、直前 2 小節に和音の予兆 (トラックドライバーを除く)・最後の小節にスネアのロール / フィルかキメ・吸い込みかキメ (`modulation_at_section_head_with_herald`)、サビの途中の転調 0 (`modulation_is_foreshadowed`) |
 | パンをもう少し大袈裟に左右に振って音空間を広く使って欲しい (docs/sound_design.md「ステレオの広がり」) | Side / Mid のエネルギー比・帯域別の L/R 相関・L/R の RMS の差 (曲全体・セクション)・モノラル化の RMS の低下・1 拍ごとの L/R の動き (`stereo_report`。改善前 S/M ダンス系 -8.3〜-11.2 dB・チップ -26.0 dB、改善後 -6.8〜-8.1 dB・-22.0 dB) | S/M ダンス系 -10.5 dB 以上・チップチューン -24 dB 以上、モノラル化 -1.5 dB 以内、150 Hz 以下の相関 0.9 以上、L−R 曲全体 ±1 dB・セクション ±2.5 dB、キック・ベース・リードは中央 (`stereo_width_and_mono`) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
@@ -223,7 +224,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 |---|---|
 | `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` `gap_keeps_tail_and_fills` |
 | `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `bass_root_degree` `bass_pattern_distribution` |
-| `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` |
+| `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `modulation_at_section_head_with_herald` `build_progressions` `spice_rules` |
 | `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `trance_kick_fade` `instrument_presets_sane` |
 | `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
 | `mood.rs` | `mood_limits` `mood_levels_keep_limits` `mood_parse_auto_and_overlap_keys` `mood_changes_in_endless_chain` |
@@ -233,7 +234,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 |---|---|
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` |
-| `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` |
+| `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `modulation_report` |
 | `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/title.rs` | `title_report` |
