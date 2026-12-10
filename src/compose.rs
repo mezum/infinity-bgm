@@ -825,8 +825,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             let k = v.len();
             if genre == Genre::Chiptune && !minor && k >= 3 {
                 // マリオ終止 (bVI - bVII - I)
-                v[k - 3] = "-6(maj)".into();
-                v[k - 2] = "-7(maj)".into();
+                v[k - 3] = "6b(maj)".into();
+                v[k - 2] = "7b(maj)".into();
             }
             v[k - 1] = "1".into();
             if outro == ending::OutroKind::Cadence && (genre != Genre::Chiptune || minor) {

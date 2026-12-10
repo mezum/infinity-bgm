@@ -9,17 +9,17 @@
 use super::Rng;
 use crate::score::{Chord, Genre, Scale};
 
-/// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`-`)、
-/// そうでなければ半音上げ (`+`) で書く
+/// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、
+/// そうでなければ半音上げ (`#`) で書く
 pub(super) fn degree_name(scale: Scale, semis: i32, flat: bool) -> String {
     let pc = semis.rem_euclid(12);
     let find = |d: i32| (0..7).find(|&k| (scale.semis(k) + d).rem_euclid(12) == pc);
     let (up, down) = (find(1), find(-1));
     match (find(0), up, down) {
         (Some(k), _, _) => format!("{}", k + 1),
-        (None, _, Some(k)) if flat => format!("-{}", k + 1),
-        (None, Some(k), _) => format!("+{}", k + 1),
-        (None, None, Some(k)) => format!("-{}", k + 1),
+        (None, _, Some(k)) if flat => format!("{}b", k + 1),
+        (None, Some(k), _) => format!("{}#", k + 1),
+        (None, None, Some(k)) => format!("{}b", k + 1),
         _ => unreachable!("7 音のスケールなら半音で必ず届く"),
     }
 }
@@ -386,7 +386,7 @@ fn apply(bars: &mut [String], at: usize, kind: &'static str, scale: Scale) -> Op
         }
         // 長調で主和音の前を bVI → bVII にする
         "borrowed bVI-bVII" if !minor && next.as_deref() == Some("1") && single(&cur) => {
-            bars[at] = "-6(maj) -7(maj)".into();
+            bars[at] = "6b(maj) 7b(maj)".into();
             Some(kind)
         }
         // 短調の iv → IV (ドリア)
@@ -475,7 +475,7 @@ pub(super) fn colorize(
     used
 }
 
-/// コードの表記から品質を除いた度数の部分 (`"-7(maj)"` → `"-7"`)。品質が無いか maj / min のときだけ
+/// コードの表記から品質を除いた度数の部分 (`"7b(maj)"` → `"7b"`)。品質が無いか maj / min のときだけ
 fn plain(c: &str) -> Option<&str> {
     if c.contains(' ') {
         return None;
@@ -574,10 +574,10 @@ mod tests {
 
     #[test]
     fn names() {
-        // A マイナー: E (7) = 5、F# (9) = +6、Bb (1) = -2 (flat) / +1
+        // A マイナー: E (7) = 5、F# (9) = 6#、Bb (1) = 2b (flat) / 1#
         assert_eq!(degree_name(Scale::Minor, 7, false), "5");
-        assert_eq!(degree_name(Scale::Minor, 9, false), "+6");
-        assert_eq!(degree_name(Scale::Minor, 1, true), "-2");
+        assert_eq!(degree_name(Scale::Minor, 9, false), "6#");
+        assert_eq!(degree_name(Scale::Minor, 1, true), "2b");
         // C メジャー → D メジャー (+2) のピボット: Em (iii) = D の ii か G (V) = D の IV
         let p = pivot(Scale::Major, 2).unwrap();
         assert!(p == "3" || p == "5", "{p}");
@@ -588,6 +588,6 @@ mod tests {
         // C → D (+2) の bVI-bVII: Bb と C
         let mut v: Vec<String> = ["1", "4", "5", "1"].map(String::from).to_vec();
         prepare(&mut v, 3, Scale::Major, 2, ModMethod::FlatSix, false);
-        assert_eq!(v[3], "-7(maj) 1(maj)");
+        assert_eq!(v[3], "7b(maj) 1(maj)");
     }
 }

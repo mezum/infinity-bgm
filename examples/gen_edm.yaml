@@ -13,11 +13,11 @@ chords:
 - {at: 1, prog: 1 | 4 | 6 2(dom7) | 5(maj) | 1 | 4 | 6 5(maj) | 1}
 - {at: 9, prog: 1 | 1 | 4 | 4 | 6 2(dom7) | 6 2(dom7) | 5(maj) | 5(maj)}
 - {at: 17, prog: 4 | 4 | 5 | 5 | 6 4(dom7) | 6 4(dom7) | 7 | 7(sus4) 7}
-- {at: 25, prog: 1 | 4 | 6 2(dom7) | 5(maj) | 1 +3(dim7) | 4(sus4) 4 | 6 5(maj) | 1}
+- {at: 25, prog: 1 | 4 | 6 2(dom7) | 5(maj) | 1 3#(dim7) | 4(sus4) 4 | 6 5(maj) | 1}
 - {at: 33, prog: 1 | 4 | 6 2(dom7) | 5(maj) | 1 | 4 | 6 5(maj) | 1}
 - {at: 41, prog: 1 | 1 | 4 | 4 | 6 2(dom7) | 6 2(dom7) | 5(maj) | 5(sus4) 5(maj)}
-- {at: 49, prog: 4 | 4 -2(min) | 5 | 5 | 4(sus4) 4(maj) | -5(sus4) -5(maj) | 5(sus4) 5(maj) | 6(dom7)}
-- {at: 57, prog: 1 | 4 | 6 2(dom7) | 5(maj) | 1 +3(dim7) | 4(sus4) 4 | 6 5(maj) | 1}
+- {at: 49, prog: 4 | 4 2b(min) | 5 | 5 | 4(sus4) 4(maj) | 5b(sus4) 5b(maj) | 5(sus4) 5(maj) | 6(dom7)}
+- {at: 57, prog: 1 | 4 | 6 2(dom7) | 5(maj) | 1 3#(dim7) | 4(sus4) 4 | 6 5(maj) | 1}
 - {at: 65, prog: 1 | 4 | 6 2(dom7) | 5(maj) | 1 | 4 | 6 5(maj) | 1}
 - {at: 73, prog: 1 | 1 | 3 | 3 | 1 | 1 | 3 | 1}
 sections:
@@ -103,13 +103,13 @@ clips:
   hook3:
     notes: 3:4. 3:8 2 1:4.
   hook4:
-    notes: +7,:8 2:8. 3:8 .:16 2:8 5:4.
+    notes: 7#,:8 2:8. 3:8 .:16 2:8 5:4.
   hook5:
-    notes: 3:4. 3:4 -2:4.
+    notes: 3:4. 3:4 2b:4.
   hook6:
     notes: 4:4. 7:8 6 1:4.
   hook7:
-    notes: 3:4. 3:8 2 +7,:4.
+    notes: 3:4. 3:8 2 7#,:4.
   hook8:
     notes: 3:4. 3:8 3:4~ 3:16 .:8.
   hook9:
@@ -144,7 +144,7 @@ clips:
   rise5:
     notes: 7,:1 | 7,
   rise6:
-    notes: 1:2 1 | +7, -2
+    notes: 1:2 1 | 7#, 2b
   rise7:
     notes: 1:2 2 | 1:2. .:4
   riser8:
@@ -188,12 +188,12 @@ clips:
   theme3:
     notes: 3:2 2:4 2 | 1 1:2.
   theme4:
-    notes: +7, +7,:4. +7, | 2:4 5:2.
+    notes: 7#, 7#,:4. 7#, | 2:4 5:2.
   theme5:
     pickup: 1.0
     notes: 1:8 1:16 2 | 3:2. 3:4~ | 3 1:2.
   theme6:
-    notes: +7, 2:4. 2 | 2:4 5:2.
+    notes: 7#, 2:4. 2 | 2:4 5:2.
 tracks:
 - name: kick
   inst: {type: drum, kind: kick}
