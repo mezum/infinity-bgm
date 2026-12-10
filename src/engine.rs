@@ -37,6 +37,17 @@ const RING_SECS: f64 = 0.3;
 const CHUNK: usize = 1024;
 /// 状態の更新間隔
 const STATUS_EVERY: Duration = Duration::from_millis(50);
+/// デバイスへの問い合わせ (出力に対応しているか・名前・既定のデバイス) を待つ上限。
+/// 仮想デバイス (macOS の Steam Streaming Speakers など) はドライバの中で返ってこないことがある。
+/// 正常なデバイスは数 ms で返るので、これを超えたら「応答なし」として一覧から外す
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// 出力を開く処理全体 (デバイスの検索 + 設定の問い合わせ + ストリームの作成・開始) を待つ上限。
+/// Bluetooth の機器の起こしなどで数秒かかることがあるので PROBE_TIMEOUT より長め
+const OPEN_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_secs(1)
+} else {
+    Duration::from_secs(8)
+};
 
 // ---------------------------------------------------------------------------
 // 公開 API
@@ -187,7 +198,7 @@ impl Engine {
             .name("infinity-bgm engine".into())
             .spawn(move || run(cfg, supplier, rx, st, ready_tx))
             .map_err(|e| e.to_string())?;
-        // ドライバによってはストリームを開く処理が戻ってこないことがある (その場合スレッドは残る)
+        // 出力を開く処理は OPEN_TIMEOUT で諦める (open_output) ので、ここは念のための上限
         match ready_rx.recv_timeout(Duration::from_secs(15)) {
             Ok(Ok(())) => Ok(Engine {
                 tx,
@@ -234,14 +245,12 @@ impl Drop for Engine {
     }
 }
 
-/// 出力デバイス名の一覧 (先頭に * が付いたものが既定)
+/// 出力デバイス名の一覧 (先頭に * が付いたものが既定)。応答しないデバイスは含めない
 pub fn list_devices() -> Result<Vec<String>, String> {
-    let host = cpal::default_host();
-    let def = host.default_output_device().map(|d| d.to_string());
-    let devs = host.output_devices().map_err(|e| e.to_string())?;
+    let (devs, def) = output_devices()?;
     Ok(devs
-        .map(|d| {
-            let name = d.to_string();
+        .into_iter()
+        .map(|(_, name)| {
             let mark = if Some(&name) == def.as_ref() {
                 "*"
             } else {
@@ -250,6 +259,69 @@ pub fn list_devices() -> Result<Vec<String>, String> {
             format!("{mark} {name}")
         })
         .collect())
+}
+
+type Job<R> = Box<dyn FnOnce() -> R + Send>;
+
+/// 固まりうる処理を 1 件ずつ別スレッドで並行に実行し、`timeout` までに返った結果を返す (返らなければ None)。
+/// 全件が返った時点で戻るので、正常なものだけなら待ち時間は増えない。
+/// 返らなかったスレッドは止める手段が無いので放置する (join しない。Rust のスレッドはプロセスの終了を妨げない)
+// ponytail: 固まったスレッドは問い合わせのたびに 1 本ずつ残る。気になればデバイスごとに結果を覚える
+fn run_with_timeout<R: Send + 'static>(jobs: Vec<Job<R>>, timeout: Duration) -> Vec<Option<R>> {
+    let deadline = Instant::now() + timeout;
+    let (tx, rx) = mpsc::channel();
+    let mut out: Vec<Option<R>> = jobs.iter().map(|_| None).collect();
+    for (i, job) in jobs.into_iter().enumerate() {
+        let tx = tx.clone();
+        let _ = std::thread::Builder::new()
+            .name("infinity-bgm device probe".into())
+            .spawn(move || {
+                let _ = tx.send((i, job()));
+            });
+    }
+    drop(tx);
+    for _ in 0..out.len() {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok((i, r)) => out[i] = Some(r),
+            Err(_) => break,
+        }
+    }
+    out
+}
+
+/// 応答した出力デバイスと名前、既定のデバイスの名前。
+/// `host.output_devices()` は全デバイスに設定を問い合わせる (そこで固まりうる) ので使わず、
+/// `devices()` (ID の列挙だけ) からデバイスごとに PROBE_TIMEOUT 付きで問い合わせる
+type Devices = (Vec<(cpal::Device, String)>, Option<String>);
+fn output_devices() -> Result<Devices, String> {
+    let host = cpal::default_host();
+    let devs = host.devices().map_err(|e| e.to_string())?;
+    // (出力デバイス (既定の問い合わせでは None), 名前)。出力に対応しないデバイスは None
+    type Probe = Option<(Option<cpal::Device>, String)>;
+    let mut jobs: Vec<Job<Probe>> = vec![Box::new(|| {
+        let d = cpal::default_host().default_output_device()?;
+        Some((None, d.to_string()))
+    })];
+    for d in devs {
+        jobs.push(Box::new(move || {
+            let name = d.to_string();
+            d.supports_output().then_some((Some(d), name))
+        }));
+    }
+    let mut res = run_with_timeout(jobs, PROBE_TIMEOUT).into_iter();
+    let def = res.next().flatten().flatten().map(|(_, n)| n);
+    let (mut list, mut hung) = (vec![], 0);
+    for r in res {
+        match r {
+            None => hung += 1,
+            Some(Some((Some(d), n))) => list.push((d, n)),
+            Some(_) => {}
+        }
+    }
+    if hung > 0 {
+        eprintln!("応答しないオーディオデバイスを {hung} 件除外しました");
+    }
+    Ok((list, def))
 }
 
 /// 譜面の既定の保存先 (OS 標準のユーザーデータ配下の infinity-bgm/scores)
@@ -324,15 +396,16 @@ struct Worker {
 }
 
 impl Worker {
-    fn run(mut self, jobs: Receiver<()>) {
+    /// `jobs` は次の曲の依頼。値は前の曲からの繋ぎの区分 ([`Dj::next_link`])
+    fn run(mut self, jobs: Receiver<crate::compose::Link>) {
         lower_priority();
-        while jobs.recv().is_ok() {
+        while let Ok(link) = jobs.recv() {
             // 失敗したら 1 秒おいて次の譜面で再挑戦する
             loop {
                 if self.sh.quit.load(Relaxed) {
                     return;
                 }
-                match self.next_song() {
+                match self.next_song(link) {
                     Ok(Some(song)) => {
                         let _ = self.tx.send(FromWorker::Done(Arc::new(song)));
                         break;
@@ -348,13 +421,16 @@ impl Worker {
     }
 
     /// 次の譜面を取って保存し、レンダリングする (終了要求なら None)
-    fn next_song(&mut self) -> Result<Option<Song>, String> {
+    fn next_song(&mut self, link: crate::compose::Link) -> Result<Option<Song>, String> {
         let queued = self.queue.lock().unwrap().pop_front();
         let score = match queued {
             Some(p) => load_score(&p)?,
             None => {
                 let mut opts = self.opts.lock().unwrap().clone();
-                opts.after = self.after.clone();
+                opts.after = self
+                    .after
+                    .clone()
+                    .map(|a| crate::compose::After { link, ..a });
                 (self.supplier)(&opts)?
             }
         };
@@ -465,8 +541,9 @@ fn utc_stamp(t: SystemTime) -> String {
 // ---------------------------------------------------------------------------
 
 struct Output {
-    /// None なら音を出さない (NULL_DEVICE)。cpal の Stream は Send でないことがあるのでこのスレッドで持つ
-    stream: Option<cpal::Stream>,
+    /// 出力スレッドへの合図。落とすと出力スレッドがストリームを閉じて終わる (None = NULL_DEVICE)。
+    /// cpal の Stream は Send でないプラットフォームがあるので、作った出力スレッドで持ち続ける
+    keep: Option<Sender<()>>,
     prod: rtrb::Producer<f32>,
     /// NULL_DEVICE のときはエンジン自身が読み捨てる
     sink: Option<rtrb::Consumer<f32>>,
@@ -476,35 +553,101 @@ struct Output {
     resampler: Option<Resampler>,
 }
 
-fn open_output(name: Option<&str>, sh: &Arc<Shared>) -> Result<Output, String> {
+/// テスト用: 開く処理が返ってこないデバイスを模す名前
+#[cfg(test)]
+const HANG_DEVICE: &str = "__hang__";
+
+/// 出力を開く。ドライバの中で固まることがある (macOS の Steam Streaming Speakers など) ので、
+/// デバイスの検索からストリームの開始までを出力スレッドで行い、結果をチャネルで返す。
+/// 呼び出し側は OPEN_TIMEOUT まで待ち、返らなければ諦めて受信口を捨てる。固まった出力スレッドは
+/// 回収できないので放置になる (join しない)。後から開けても送信に失敗するので、その場でストリームを閉じて終わる
+fn open_output(name: Option<String>, sh: Arc<Shared>) -> Receiver<Result<Output, String>> {
+    let (tx, rx) = mpsc::sync_channel(1);
+    let spawned = std::thread::Builder::new()
+        .name("infinity-bgm output".into())
+        .spawn(move || {
+            #[cfg(test)]
+            if name.as_deref() == Some(HANG_DEVICE) {
+                std::thread::sleep(Duration::from_secs(3600));
+            }
+            let (keep, closed) = mpsc::channel();
+            match build_output(name.as_deref(), &sh) {
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                }
+                Ok((stream, mut out)) => {
+                    out.keep = stream.is_some().then_some(keep);
+                    // 送れなかった (呼び出し側が諦めた) ときは out と一緒に keep も落ちるので、すぐ閉じる
+                    let _ = tx.send(Ok(out));
+                    let _ = closed.recv();
+                    drop(stream);
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let _ = tx.send(Err(format!("出力スレッドを起動できません: {e}")));
+        return rx;
+    }
+    rx
+}
+
+/// 待たせる時間の付いた open_output (起動時用)
+fn open_output_blocking(name: Option<String>, sh: Arc<Shared>) -> Result<Output, String> {
+    let label = name.clone().unwrap_or_else(|| "(既定)".into());
+    open_output(name, sh)
+        .recv_timeout(OPEN_TIMEOUT)
+        .unwrap_or_else(|_| Err(not_responding(&label)))
+}
+
+fn not_responding(label: &str) -> String {
+    format!(
+        "出力デバイス {label} が {} 秒以内に応答しません",
+        OPEN_TIMEOUT.as_secs()
+    )
+}
+
+/// 出力スレッドの本体。NULL_DEVICE ならストリームは None
+fn build_output(
+    name: Option<&str>,
+    sh: &Arc<Shared>,
+) -> Result<(Option<cpal::Stream>, Output), String> {
     let ring = |rate: u32| rtrb::RingBuffer::<f32>::new((rate as f64 * RING_SECS) as usize * 2);
     if name == Some(NULL_DEVICE) {
         let (prod, cons) = ring(SAMPLE_RATE);
         let (_, viz) = rtrb::RingBuffer::new(2);
-        return Ok(Output {
-            stream: None,
-            prod,
-            sink: Some(cons),
-            viz,
-            name: NULL_DEVICE.into(),
-            rate: SAMPLE_RATE,
-            resampler: None,
-        });
+        return Ok((
+            None,
+            Output {
+                keep: None,
+                prod,
+                sink: Some(cons),
+                viz,
+                name: NULL_DEVICE.into(),
+                rate: SAMPLE_RATE,
+                resampler: None,
+            },
+        ));
     }
-    let host = cpal::default_host();
     let dev = match name {
-        None => host.default_output_device(),
+        None => cpal::default_host().default_output_device(),
         Some(n) => {
-            let devs: Vec<_> = host.output_devices().map_err(|e| e.to_string())?.collect();
+            // 応答しないデバイスは output_devices が除いている
+            let mut devs = output_devices()?.0;
             let lower = n.to_lowercase();
-            let pos = devs.iter().position(|d| d.to_string() == n).or_else(|| {
+            let pos = devs.iter().position(|(_, d)| d == n).or_else(|| {
                 devs.iter()
-                    .position(|d| d.to_string().to_lowercase().contains(&lower))
+                    .position(|(_, d)| d.to_lowercase().contains(&lower))
             });
-            pos.map(|i| devs.into_iter().nth(i).unwrap())
+            pos.map(|i| devs.swap_remove(i).0)
         }
     }
-    .ok_or_else(|| format!("出力デバイス {} が見つかりません", name.unwrap_or("(既定)")))?;
+    .ok_or_else(|| {
+        format!(
+            "出力デバイス {} が見つからないか応答しません",
+            name.unwrap_or("(既定)")
+        )
+    })?;
     let dev_name = dev.to_string();
 
     // 48 kHz / f32 を優先。無ければ f32 の既定レートで開き、簡易リサンプルする
@@ -591,15 +734,18 @@ fn open_output(name: Option<&str>, sh: &Arc<Shared>) -> Result<Output, String> {
         .build_output_stream::<f32, _, _>(config, data_cb, err_cb, Some(Duration::from_secs(5)))
         .map_err(|e| format!("{dev_name}: {e}"))?;
     stream.play().map_err(|e| format!("{dev_name}: {e}"))?;
-    Ok(Output {
-        stream: Some(stream),
-        prod,
-        sink: None,
-        viz,
-        name: dev_name,
-        rate,
-        resampler: (rate != SAMPLE_RATE).then(|| Resampler::new(rate)),
-    })
+    Ok((
+        Some(stream),
+        Output {
+            keep: None,
+            prod,
+            sink: None,
+            viz,
+            name: dev_name,
+            rate,
+            resampler: (rate != SAMPLE_RATE).then(|| Resampler::new(rate)),
+        },
+    ))
 }
 
 /// 48 kHz → デバイスのレートへの線形補間リサンプラ
@@ -739,7 +885,7 @@ fn run(
         render_progress: AtomicU32::new(0),
     });
     let mut device = cfg.device.clone();
-    let mut out = match open_output(device.as_deref(), &sh) {
+    let mut out = match open_output_blocking(device.clone(), sh.clone()) {
         Ok(o) => Some(o),
         Err(e) => {
             let _ = ready.send(Err(e));
@@ -785,6 +931,15 @@ fn run(
     let (mut mix_ns, mut render_ns_prev) = (0u64, 0u64);
     let (mut render_cpu, mut mixer_cpu) = (0f32, 0f32);
     let mut retry_at: Option<Instant> = None;
+    // 開いている途中の出力: (結果の受信口, 諦める時刻, 開こうとしているデバイス, 指定のデバイスが失敗した理由)。
+    // エンジンのループは止めずに待つ (固まるデバイスでもコマンドや終了に応じられるように)
+    type Opening = (
+        Receiver<Result<Output, String>>,
+        Instant,
+        Option<String>,
+        Option<String>,
+    );
+    let mut opening: Option<Opening> = None;
     let mut st = Status::default();
     let mut render_t0 = Instant::now();
 
@@ -800,6 +955,7 @@ fn run(
                 Command::SetDevice(d) => {
                     device = d;
                     out = None;
+                    opening = None;
                     retry_at = Some(Instant::now());
                 }
                 Command::SetVisualizer(on) => {
@@ -833,40 +989,58 @@ fn run(
             }
         }
         if dj.needs_next() && !requested {
-            requested = job_tx.send(()).is_ok();
+            requested = job_tx.send(dj.next_link()).is_ok();
             render_t0 = Instant::now();
         }
-        let null = out.as_ref().is_some_and(|o| o.stream.is_none());
-        let need_in = if null { 0.0 } else { dj.secs_until_needed() };
-        sh.need_in.store(need_in.to_bits(), Relaxed);
-
         // ストリームの異常 (切断など) → 作り直す
         if sh.stream_error.swap(false, Relaxed) {
             st.error = Some("出力ストリームのエラー。開き直します".into());
             out = None;
             retry_at = Some(Instant::now());
         }
-        if out.is_none() && retry_at.is_some_and(|t| Instant::now() >= t) {
-            // 指定のデバイスが開けなければ OS の既定デバイスで続ける (配信を止めないため)
-            let opened = match open_output(device.as_deref(), &sh) {
-                Err(e) if device.is_some() => open_output(None, &sh)
-                    .inspect(|o| {
-                        st.error = Some(format!("{e}。既定のデバイス {} で再生します", o.name));
-                    })
-                    .map_err(|e2| format!("{e} / {e2}")),
-                r => r,
-            };
-            match opened {
-                Ok(o) => {
-                    out = Some(o);
-                    retry_at = None;
+        if out.is_none() && opening.is_none() && retry_at.is_some_and(|t| Instant::now() >= t) {
+            let rx = open_output(device.clone(), sh.clone());
+            opening = Some((rx, Instant::now() + OPEN_TIMEOUT, device.clone(), None));
+        }
+        if let Some((rx, deadline, target, failed)) = &opening {
+            let label = || target.clone().unwrap_or_else(|| "(既定)".into());
+            let result = match rx.try_recv() {
+                Ok(r) => Some(r),
+                Err(mpsc::TryRecvError::Empty) if Instant::now() < *deadline => None,
+                Err(mpsc::TryRecvError::Empty) => Some(Err(not_responding(&label()))),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Err(format!("出力デバイス {} を開けません", label())))
                 }
-                Err(e) => {
-                    st.error = Some(e);
+            };
+            match (result, failed) {
+                (None, _) => {}
+                (Some(Ok(o)), f) => {
+                    if let Some(e) = f {
+                        st.error = Some(format!("{e}。既定のデバイス {} で再生します", o.name));
+                    }
+                    out = Some(o);
+                    (opening, retry_at) = (None, None);
+                }
+                // 指定のデバイスが開けなければ OS の既定デバイスで続ける (配信を止めないため)
+                (Some(Err(e)), None) if target.is_some() => {
+                    let rx = open_output(None, sh.clone());
+                    opening = Some((rx, Instant::now() + OPEN_TIMEOUT, None, Some(e)));
+                }
+                (Some(Err(e)), f) => {
+                    st.error = Some(match f {
+                        Some(f) => format!("{f} / {e}"),
+                        None => e,
+                    });
+                    opening = None;
                     retry_at = Some(Instant::now() + Duration::from_secs(2));
                 }
             }
         }
+
+        // 上で開き直した直後の出力も見るよう、ここで判定する (音を出さない出力を全速で回し続けないため)
+        let null = out.as_ref().is_some_and(|o| o.sink.is_some());
+        let need_in = if null { 0.0 } else { dj.secs_until_needed() };
+        sh.need_in.store(need_in.to_bits(), Relaxed);
 
         // ミキサー: リングバッファに空きがある限り先行して書く
         let mut idle = true;
@@ -1029,6 +1203,81 @@ mod tests {
         let count = |t: &str| saved.iter().filter(|f| f.ends_with(t)).count();
         assert_eq!(count("_Neon_Highway.yaml"), 1, "{saved:?}");
         assert!(count("_Sunset_Drive.yaml") >= 2, "{saved:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 返らない問い合わせは PROBE のタイムアウトで外れ、ほかは結果が取れる。全部返れば待たない
+    #[test]
+    fn probe_skips_hung_jobs() {
+        let job = |ms: u64, v: u32| -> Job<u32> {
+            Box::new(move || {
+                std::thread::sleep(Duration::from_millis(ms));
+                v
+            })
+        };
+        let t0 = Instant::now();
+        let r = run_with_timeout(
+            vec![job(0, 1), job(60_000, 2), job(10, 3)],
+            Duration::from_millis(300),
+        );
+        let dt = t0.elapsed();
+        assert_eq!(r, vec![Some(1), None, Some(3)]);
+        assert!(
+            dt >= Duration::from_millis(300) && dt < Duration::from_secs(1),
+            "{dt:?}"
+        );
+        let t0 = Instant::now();
+        let r = run_with_timeout(vec![job(0, 1), job(10, 2)], Duration::from_secs(10));
+        assert_eq!(r, vec![Some(1), Some(2)]);
+        assert!(t0.elapsed() < Duration::from_millis(500));
+    }
+
+    /// 開く処理が返らないデバイス: 起動ならエラー、再生中の切り替えならエンジンは止まらずにエラーを出し、
+    /// 別のデバイスに切り替えられ、終了も待たされない
+    #[test]
+    fn hung_device_does_not_stall_engine() {
+        let sunset = Score::from_yaml(include_str!("../tests/fixtures/sunset_drive.yaml")).unwrap();
+        let dir = std::env::temp_dir().join(format!("infinity-bgm-hang-{}", std::process::id()));
+        let cfg = |d: &str| Config {
+            device: Some(d.into()),
+            save_dir: Some(dir.clone()),
+            volume: 0.0, // 既定のデバイスに戻ったときに音を出さない
+            ..Config::default()
+        };
+        let sup = || -> Supplier {
+            let s = sunset.clone();
+            Box::new(move |_| Ok(s.clone()))
+        };
+        let t0 = Instant::now();
+        let err = Engine::start(cfg(HANG_DEVICE), sup()).err().unwrap();
+        assert!(err.contains("応答しません"), "{err}");
+        assert!(t0.elapsed() < OPEN_TIMEOUT + Duration::from_secs(1));
+
+        let e = Engine::start(cfg(NULL_DEVICE), sup()).unwrap();
+        e.send(Command::SetDevice(Some(HANG_DEVICE.into())));
+        let wait = |f: &dyn Fn(&Status) -> bool| {
+            let t0 = Instant::now();
+            loop {
+                let st = e.status();
+                if f(&st) {
+                    return st;
+                }
+                assert!(t0.elapsed() < Duration::from_secs(20), "{st:?}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        // 既定のデバイスに戻る (この環境に出力が無ければそのエラーも並ぶ)
+        let st = wait(&|st| {
+            st.error
+                .as_deref()
+                .is_some_and(|e| e.contains("応答しません"))
+        });
+        assert!(t0.elapsed() < Duration::from_secs(20), "{st:?}");
+        e.send(Command::SetDevice(Some(NULL_DEVICE.into())));
+        wait(&|st| st.device == NULL_DEVICE);
+        let t0 = Instant::now();
+        e.shutdown();
+        assert!(t0.elapsed() < Duration::from_secs(2));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

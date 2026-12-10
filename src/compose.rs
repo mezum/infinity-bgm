@@ -16,11 +16,13 @@ mod melody;
 mod rhythm;
 mod sound;
 mod stats;
+mod title;
 mod transition;
 
 pub use stats::{
     ChordColors, Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, bar_masks,
     chord_colors, clashes, climax, color_places, foreshadow_lead, kick_beats, nct, rubs,
+    sus_places,
 };
 
 use crate::fx::{FilterFx, FxSpec};
@@ -44,14 +46,33 @@ pub struct Options {
     pub bpm: Option<f64>,
     /// 曲名 (省略時はシードから作る)
     pub title: Option<String>,
+    /// 曲名に使わない単語 (小文字)。連続再生で直近の曲と同じ単語が続かないように [`endless`] が入れる
+    pub avoid_words: Vec<String>,
     /// 前の曲 (DJ で重ねる相手)。あればテンポ・キー・イントロのコードを合わせる (README の「曲の繋ぎ目の和声」)
     pub after: Option<After>,
 }
 
-/// 前の曲の終わりの情報。DJ で重ねたときに濁らないよう、次の曲のテンポ (前の曲から ±2 BPM 程度の
-/// ランダムウォーク)・キー (同じキーか 5 度関係)・イントロのコード (前の曲の最後の 16 小節と半音でぶつかりにくいもの) を決める
+/// 前の曲からこの曲への繋ぎの区分。DJ が作曲前に決める ([`crate::dj::Dj::next_link`])
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    /// 拍を重ねる (long_mix / filter_sweep)。テンポは前の曲から ±2 BPM 程度、キーは同じキーか近親調、
+    /// イントロのコードを前の曲の終わりと半音でぶつかりにくくする
+    Overlap,
+    /// 前の曲の余韻が次の曲の頭に重なる (echo_out / reverb_out)。テンポ・キーは自由に選び、主音だけ、余韻になる
+    /// 小節 ([`After::tail`]) と次の曲の最初の 2 小節のコードが半音でぶつからないものにずらす
+    Tail,
+    /// 切って繋ぐ (cut / scratch / roll)。テンポ・キーとも自由
+    Clean,
+}
+
+/// 前の曲の終わりの情報。次の曲のテンポ・キー・イントロのコードを、繋ぎの区分 ([`Link`]) に応じて合わせる
+/// (README の「曲の繋ぎ目の和声」)
 #[derive(Debug, Clone, PartialEq)]
 pub struct After {
+    /// 前の曲からこの曲への繋ぎの区分。[`After::of`] は [`Link::Overlap`] (従来どおり最も強く合わせる)
+    pub link: Link,
+    /// アウトロの直前の小節のコードの構成音 (エコーアウト / リバーブアウトで余韻になる小節。ビットマスク)
+    pub tail: u16,
     /// 最後のテンポ
     pub bpm: f64,
     /// 最後のキーの「相対長調の主音」のピッチクラス (短調系は主音 +3。dj の key_class と同じ)
@@ -74,7 +95,17 @@ impl After {
             v.extend(bars);
             v
         };
+        // エコー / リバーブアウトはミックスアウト位置 (アウトロの頭) の 1 小節前の小節を余韻にする
+        let tail = s
+            .sections
+            .iter()
+            .rfind(|x| x.kind == SectionKind::Outro)
+            .map_or(s.bars, |x| x.at - 1)
+            .clamp(1, s.bars);
+        let tail = bar_masks(s)[tail as usize - 1];
         After {
+            link: Link::Overlap,
+            tail,
             bpm: s.tempo.last().unwrap().bpm,
             key_class: (k.root.midi + if minor { 3 } else { 0 }).rem_euclid(12),
             bars,
@@ -112,6 +143,8 @@ impl std::str::FromStr for Genre {
 /// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)
 pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Send {
     let mut state = seed;
+    // 直近の曲名の単語 (同じ単語が近くで続かないように、次の曲名ではこれを避ける)
+    let mut recent: std::collections::VecDeque<String> = Default::default();
     move |genres, after| {
         // SplitMix64
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -127,9 +160,16 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
         let genre = pool[(z >> 32) as usize % pool.len()];
         let opts = Options {
             after: after.cloned(),
+            avoid_words: recent.iter().cloned().collect(),
             ..Options::default()
         };
-        generate(genre, z & 0xFFFF_FFFF, &opts)
+        let s = generate(genre, z & 0xFFFF_FFFF, &opts);
+        recent.extend(title::words(&s.title));
+        // 直近 4 曲分程度 (1 曲 1〜2 語)
+        while recent.len() > 8 {
+            recent.pop_front();
+        }
+        s
     }
 }
 
@@ -590,9 +630,12 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         .bpm
         .unwrap_or_else(|| (lo + rng.f() * (hi - lo)).round())
         .clamp(20.0, 400.0);
-    // 前の曲があれば、テンポはそこからのランダムウォーク (ジャンルの範囲 ±3、140〜150 BPM)。
-    // 重ねる間は両方のデッキが同じテンポで鳴るので、テンポ差がそのまま音程のずれになる (2 BPM ≒ 24 セント)
-    if let (None, Some(a)) = (opts.bpm, &opts.after) {
+    // 前の曲に重ねて入るなら、テンポはそこからのランダムウォーク (ジャンルの範囲 ±3、140〜150 BPM)。
+    // 重ねる間は両方のデッキが同じテンポで鳴るので、テンポ差がそのまま音程のずれになる (2 BPM ≒ 24 セント)。
+    // 重ねない繋ぎ (カット・エコーアウトなど) は B が自分のテンポで入るので、ジャンルの範囲から新しく選ぶ
+    if let (None, Some(a)) = (opts.bpm, &opts.after)
+        && a.link == Link::Overlap
+    {
         bpm = tempo_walk(&mut Rng::new(seed, "tempo"), genre, a.bpm);
     }
     // 構成: エネルギーカーブの型 × ジャンルの文法 × 変奏の規則から、2:00〜5:00 に収まるものを作る (form.rs)。
@@ -616,13 +659,14 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
 
     let scale = *rng.weighted(scales(genre));
     let mut root = 57 + rng.range(0, 11); // A3〜G#4
-    // 前の曲があれば、キーは同じキー (相対調を含む) か 5 度上・下。重ねる間のテンポ差による音程のずれ (半音単位に
-    // 丸めたもの) も見込む
+    // 前の曲があれば、キーは同じキー (相対調を含む) か 5 度上・下。重ねる繋ぎなら、重ねる間のテンポ差による
+    // 音程のずれ (半音単位に丸めたもの) も見込む (重ねない繋ぎは可変速しないのでずれない)
     let shift = opts
         .after
         .as_ref()
+        .filter(|a| a.link == Link::Overlap)
         .map_or(0, |a| (12.0 * (a.bpm / bpm).log2()).round() as i32);
-    if let Some(a) = &opts.after {
+    if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Overlap) {
         let rel = *Rng::new(seed, "after").weighted(&[(0, 0.6), (7, 0.2), (5, 0.2)]);
         let class_off = if scale.semis(2) == 3 { 3 } else { 0 };
         let pc = a.key_class + rel - shift - class_off;
@@ -727,9 +771,29 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         chords.extend(v);
     }
     // 前の曲があれば、イントロのコードを前の曲の最後の 16 小節と半音でぶつかりにくいものにする
-    if let Some(a) = &opts.after {
+    if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Overlap) {
         let n = secs[0].bars as usize;
         harmony::fit_intro(scale, root + shift, &mut chords[..n], &a.bars);
+    }
+    // 前の曲の余韻が頭に重なる繋ぎなら、主音を余韻の小節と最初の 2 小節が半音でぶつからないものにずらす
+    // (コードは変えない。ずらし方はシードで決めた順に試し、全部ぶつかるなら最も少ないもの)
+    if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Tail) {
+        let mut order: Vec<i32> = (1..12).collect();
+        let mut tr = Rng::new(seed, "tail");
+        for i in (1..order.len()).rev() {
+            order.swap(i, tr.below(i + 1));
+        }
+        let cost = |c: i32| {
+            chords[..2]
+                .iter()
+                .map(|b| rubs(a.tail, harmony::bar_mask(scale, root + c, b)))
+                .sum::<u32>()
+        };
+        let c = std::iter::once(0)
+            .chain(order)
+            .min_by_key(|&c| cost(c))
+            .unwrap();
+        root = 57 + (root + c - 57).rem_euclid(12);
     }
     // 場所で決める sus / dim (盛り上げる直前・セクションの末尾)。転調の準備の小節は除く
     let spans: Vec<harmony::Span> = secs
@@ -836,7 +900,9 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         arc,
         intro,
         outro,
-        title: opts.title.clone().unwrap_or_else(|| title(&mut rng)),
+        title: opts.title.clone().unwrap_or_else(|| {
+            title::make(seed, genre, scale.semis(2) == 3, bpm, &opts.avoid_words)
+        }),
         bpm,
         scale,
         root,
@@ -853,32 +919,6 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
     }
-}
-
-fn title(rng: &mut Rng) -> String {
-    const A: &[&str] = &[
-        "Neon", "Turbo", "Midnight", "Crimson", "Hyper", "Electric", "Solar", "Phantom", "Chrome",
-        "Nitro", "Silver", "Cyber", "Rapid", "Lunar", "Final", "Burning",
-    ];
-    const B: &[&str] = &[
-        "Highway",
-        "Circuit",
-        "Drift",
-        "Overdrive",
-        "Horizon",
-        "Lap",
-        "Boost",
-        "Apex",
-        "Slipstream",
-        "Grid",
-        "Rush",
-        "Corner",
-        "Skyline",
-        "Thunder",
-        "Velocity",
-        "Mirage",
-    ];
-    format!("{} {}", rng.pick(A), rng.pick(B))
 }
 
 /// 度数 (段, 臨時記号) で書いた音を、主音が `semis` 半音高いキーの度数で読んだ音として書き直す
