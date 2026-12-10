@@ -22,9 +22,9 @@ mod transition;
 
 pub use stats::{
     Brightness, ChordColors, Clashes, Climax, LINE_TRACKS, MELODY_TRACKS, MelodyStats, Nct,
-    NctKind, OutKind, OutNote, analyze, bar_masks, brightness, chord_colors, chromatic_rubs,
-    clashes, climax, color_places, foreshadow_lead, kick_beats, mode_brightness, nct, rubs,
-    scale_outs, sus_places,
+    NctKind, OutKind, OutNote, analyze, bar_masks, brightness, chord_colors, chord_follow_tracks,
+    chord_mono_outs, chromatic_rubs, clashes, climax, color_places, foreshadow_lead, kick_beats,
+    mode_brightness, nct, rubs, scale_outs, sus_places,
 };
 
 use crate::fx::{FilterFx, FxSpec};
@@ -340,6 +340,8 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     sound::groove(&mut b, &plan);
     form::gaps(&mut b, &plan);
     let mut score = b.finish(&plan);
+    scale_safe_arps(&mut score);
+    quiet_pulse2_rubs(&mut score);
     score.mood = Some(crate::score::MoodInfo {
         setting: opts.mood,
         brightness: (brightness(&score).score * 100.0).round() / 100.0,
@@ -349,6 +351,97 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
         score.title = title::make(&score, &opts.avoid_words, &opts.avoid_titles);
     }
     score
+}
+
+/// 旋律のように聞こえる単音の伴奏 (アルペジオ `arp` と、その音を写すピチカート `pizz`) は、dim / sus 以外の
+/// 非ダイアトニックなコードの上でスケール外の構成音を鳴らさない (`follow: chord_scale`。近くのスケール内の構成音に
+/// 置き換える。docs/melody.md 6.8)。和音として同時に鳴らす clip (コードのヒット・キメ) は借用和音の色を残すので
+/// `follow: chord` のまま
+fn scale_safe_arps(score: &mut Score) {
+    let clips = &score.clips;
+    let mono = |name: &str| {
+        clips[name].notes.as_ref().is_some_and(|n| {
+            n.0.iter().all(
+                |t| !matches!(t, crate::score::Token::Note { pitches, .. } if pitches.len() > 1),
+            )
+        })
+    };
+    for t in score
+        .tracks
+        .iter_mut()
+        .filter(|t| t.name == "arp" || t.name == "pizz")
+    {
+        for p in &mut t.clips {
+            if p.param.is_none() && p.follow == Follow::Chord && mono(&p.clip) {
+                p.follow = Follow::ChordScale;
+            }
+        }
+    }
+}
+
+/// チップチューンの Pulse2 (主旋律の 3 度下・遅れのエコーのコピー) が、彩りの和音 (dim / sus 以外の非ダイアトニック)
+/// の上の強拍か 1 拍以上の音で構成音と半音でぶつかる箇所 ([`chromatic_rubs`]) だけ休ませる。該当する配置だけ
+/// clip を複製して (`<名前>_q<番号>`)、その音 (とタイで続く音) を休符にする (docs/melody.md 6.8)
+fn quiet_pulse2_rubs(score: &mut Score) {
+    use crate::score::Token;
+    let rubs: Vec<f64> = chromatic_rubs(score)
+        .into_iter()
+        .filter(|r| r.0 == "pulse2")
+        .map(|r| r.1)
+        .collect();
+    let Some(ti) = score.tracks.iter().position(|t| t.name == "pulse2") else {
+        return;
+    };
+    let mut n = 0;
+    for pi in 0..score.tracks[ti].clips.len() {
+        let p = score.tracks[ti].clips[pi].clone();
+        let clip = &score.clips[&p.clip];
+        let (Some(seq), None) = (&clip.notes, &p.param) else {
+            continue;
+        };
+        let mut hit = std::collections::BTreeSet::new();
+        for k in 0..p.loops {
+            let mut b = beat_of(p.at) + k as f64 * clip.body_len() - clip.pickup;
+            let mut tied = false;
+            for (i, t) in seq.0.iter().enumerate() {
+                match t {
+                    Token::Rest { dur } => {
+                        b += dur;
+                        tied = false;
+                    }
+                    Token::Note { dur, tie, .. } => {
+                        let rub = rubs.iter().any(|&r| (r - b).abs() < 1e-6);
+                        if rub || tied {
+                            hit.insert(i);
+                        }
+                        tied = (rub || tied) && *tie;
+                        b += dur;
+                    }
+                    Token::Bar => {}
+                }
+            }
+        }
+        if hit.is_empty() {
+            continue;
+        }
+        let mut c = clip.clone();
+        if let Some(seq) = &mut c.notes {
+            for &i in &hit {
+                if let Token::Note { dur, .. } = seq.0[i] {
+                    seq.0[i] = Token::Rest { dur };
+                }
+            }
+        }
+        let name = loop {
+            n += 1;
+            let name = format!("{}_q{n}", p.clip);
+            if !score.clips.contains_key(&name) {
+                break name;
+            }
+        };
+        score.clips.insert(name.clone(), c);
+        score.tracks[ti].clips[pi].clip = name;
+    }
 }
 
 // ---------------------------------------------------------------------------

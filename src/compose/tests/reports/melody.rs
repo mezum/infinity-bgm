@@ -282,7 +282,6 @@ fn harmony_notes_report() {
 fn scale_report() {
     use stats::OutKind as K;
     use std::collections::BTreeMap;
-    const ARPS: &[&str] = &["arp", "pizz", "gtr", "gtr2", "orch"];
     let n: u64 = std::env::var("SCALE_SEEDS").map_or(100, |v| v.parse().unwrap());
     let show = std::env::var("SCALE_GENRE").ok();
     let names = [
@@ -305,6 +304,8 @@ fn scale_report() {
         let mut tracks: BTreeMap<&str, usize> = BTreeMap::new();
         let mut per_seed: Vec<(u64, usize)> = vec![];
         let (mut arp, mut arp_hi, mut rubs, mut rubs_p2) = (0, 0, 0, 0);
+        // follow: chord の伴奏の単音のトラック別 [音数, スケール外, うち C4 以上, うち C5 以上]
+        let mut follow: BTreeMap<String, [usize; 4]> = BTreeMap::new();
         let mut examples = vec![];
         let shown = show
             .as_deref()
@@ -363,9 +364,30 @@ fn scale_report() {
                     ));
                 }
             }
-            let (ao, _, _) = stats::scale_outs(&s, ARPS);
-            arp += ao.len();
-            arp_hi += ao.iter().filter(|o| o.midi >= 72).count();
+            for t in stats::chord_follow_tracks(&s) {
+                let (ao, nt, _) = stats::chord_mono_outs(&s, &[t]);
+                if nt == 0 {
+                    continue;
+                }
+                let e = follow.entry(t.to_string()).or_default();
+                e[0] += nt;
+                e[1] += ao.len();
+                e[2] += ao.iter().filter(|o| o.midi >= 60).count();
+                e[3] += ao.iter().filter(|o| o.midi >= 72).count();
+                arp += ao.len();
+                arp_hi += ao.iter().filter(|o| o.midi >= 72).count();
+                if shown {
+                    for o in &ao {
+                        examples.push(format!(
+                            "seed {seed} 小節 {} 拍 {:.2} {t} {}: {:?}",
+                            (o.beat / 4.0).floor() + 1.0,
+                            o.beat % 4.0 + 1.0,
+                            name(o.midi),
+                            o.kind
+                        ));
+                    }
+                }
+            }
         }
         let k = |x: K| by.get(&x).copied().unwrap_or(0);
         let outs: usize = by.values().sum();
@@ -379,6 +401,14 @@ fn scale_report() {
             k(K::Secondary),
             k(K::Borrowed),
             k(K::Diatonic),
+        );
+        let f: Vec<String> = follow
+            .iter()
+            .map(|(t, v)| format!("{t} {}/{} (C4 以上 {}, C5 以上 {})", v[1], v[0], v[2], v[3]))
+            .collect();
+        println!(
+            "    follow: chord の単音の伴奏 (スケール外/音数): {}",
+            f.join("、")
         );
         if outs > 0 {
             per_seed.sort_by_key(|x| std::cmp::Reverse(x.1));

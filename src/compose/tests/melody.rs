@@ -295,8 +295,10 @@ fn melody_tones_are_explained() {
 /// スケール外の音は、明確に dim / sus のコードが鳴っている間のその構成音だけ (docs/melody.md 6.6。改善前は
 /// 曲の 5〜9 割に、短調の V の導音・セカンダリードミナント・借用和音・転調の準備の構成音として出ていた)。
 /// 転調の直前の小節は、新しいキーのスケールで書いた転調先へのアウフタクトも許す。
+/// 旋律のように聞こえる単音の伴奏 (`follow: chord` / `chord_scale` のアルペジオ・ピチカートの単音) も同じ
+/// (docs/melody.md 6.8。改善前は 100 シードでトランス 2006・EDM 1844・ユーロビート 979・チップチューン 2304 音)。
 /// また、彩りの和音 (dim / sus 以外の非ダイアトニック) の上で、強拍か 1 拍以上の音が構成音と半音でぶつからない
-/// (Pulse2 は主旋律の 3 度下・遅れのコピーなので除く)。おまかせ 20 シードと、明るさの各段階 4 シード
+/// (Pulse2 を含む。改善前は Pulse2 だけ 100 シードで 339 音)。おまかせ 20 シードと、明るさの各段階 4 シード
 #[test]
 fn melody_stays_in_scale() {
     let mut bad = vec![];
@@ -312,7 +314,8 @@ fn melody_stays_in_scale() {
                 ..Options::default()
             };
             let s = generate(g, seed, &opts);
-            let (outs, _, _) = stats::scale_outs(&s, stats::LINE_TRACKS);
+            let (mut outs, _, _) = stats::scale_outs(&s, stats::LINE_TRACKS);
+            outs.extend(stats::chord_mono_outs(&s, &stats::chord_follow_tracks(&s)).0);
             for o in outs {
                 if !(matches!(o.kind, stats::OutKind::Dim | stats::OutKind::Sus) && o.chord_tone) {
                     bad.push(format!(
@@ -322,11 +325,9 @@ fn melody_stays_in_scale() {
                 }
             }
             for (t, beat, midi, dur) in stats::chromatic_rubs(&s) {
-                if t != "pulse2" {
-                    bad.push(format!(
-                        "{g:?} {mood:?} {seed}: {t} 拍 {beat} の {midi} ({dur} 拍) が彩りの和音と半音でぶつかる"
-                    ));
-                }
+                bad.push(format!(
+                    "{g:?} {mood:?} {seed}: {t} 拍 {beat} の {midi} ({dur} 拍) が彩りの和音と半音でぶつかる"
+                ));
             }
         }
     }
