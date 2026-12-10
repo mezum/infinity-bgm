@@ -555,6 +555,8 @@ struct Sigs {
     scrub_limit: Signal<f64>,
     /// つかもうとして断った (つなぎ中など)。少しの間メッセージを出す
     refused: Signal<bool>,
+    /// 出力の遅延の見積もり (秒、[`Status::latency`])。ms 単位に丸めて持つ (表示用)
+    latency: Signal<(f64, f64)>,
 }
 
 impl Sigs {
@@ -578,6 +580,7 @@ impl Sigs {
             scrub: signal(None),
             scrub_limit: signal(0.0),
             refused: signal(false),
+            latency: signal((0.0, 0.0)),
         }
     }
 
@@ -595,6 +598,13 @@ impl Sigs {
         );
         set_if(self.paused, s.paused);
         set_if(self.queued, s.queued);
+        set_if(
+            self.latency,
+            (
+                (s.latency.0 * 1000.0).round() / 1000.0,
+                (s.latency.1 * 1000.0).round() / 1000.0,
+            ),
+        );
         set_if(self.load, load_text(s));
         set_if(
             self.error,
@@ -1088,6 +1098,8 @@ pub struct ViewOptions {
     pub startup_error: Option<String>,
     /// 起動時の明るさの設定 (None = おまかせ)
     pub mood: Option<i8>,
+    /// 表示の遅れの微調整 (秒、[`Config::display_offset`])
+    pub display_offset: f64,
 }
 
 /// コマンドの送信口 (エンジンが止まっていても UI は落とさない)
@@ -1190,7 +1202,14 @@ fn view(
                 .child(next_card(s))
                 .child(dj_card(s, &send, opts.transition)),
         )
-        .child(settings_card(s, &send, devices, opts.device, opts.mood))
+        .child(settings_card(
+            s,
+            &send,
+            devices,
+            opts.device,
+            opts.mood,
+            opts.display_offset,
+        ))
         .child(footer(s))
 }
 
@@ -1538,6 +1557,7 @@ fn settings_card(
     devices: fn() -> Result<Vec<String>, String>,
     device: Option<String>,
     mood: Option<i8>,
+    display_offset: f64,
 ) -> View {
     let genres = signal([true; 5]);
     // 起動時の設定は Config::supply でエンジンに渡してある
@@ -1548,6 +1568,45 @@ fn settings_card(
         .child(genre_row(send, genres, mood))
         .child(mood_row(s, send, genres, mood))
         .child(device_row(s, send, devices, device))
+        .child(offset_row(s, send, display_offset))
+        .into_view()
+}
+
+/// 表示の遅れの微調整 (ms)。波形・再生位置の表示を、出力の遅延の見積もり (右に表示) よりさらに遅らせる量。
+/// 音より表示が早ければ + へ、遅ければ − へ動かす
+fn offset_row(s: Sigs, send: &Send, init: f64) -> View {
+    let send = send.clone();
+    let ms = signal((init * 1000.0) as f32);
+    let max = (engine::MAX_DISPLAY_OFFSET * 1000.0) as f32;
+    let pick = slider(
+        Binding::new(
+            move || ms.get(),
+            move |v: f32| {
+                let v = (v / 5.0).round() * 5.0;
+                ms.set(v);
+                send(Command::SetDisplayOffset(v as f64 / 1000.0));
+            },
+        ),
+        -max / 2.0,
+        max,
+    )
+    .flex_1()
+    .max_w(300.0);
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(6.0)
+        .child(line("表示遅れ", 12.0).w(56.0).flex_none())
+        .child(pick)
+        .child(muted(move || {
+            let (ring, dev) = s.latency.get();
+            format!(
+                "{:+.0} ms (自動の見積もり {:.0} ms)",
+                ms.get(),
+                (ring + dev) * 1000.0
+            )
+        }))
         .into_view()
 }
 
@@ -1615,7 +1674,7 @@ fn set_min_window_size(w: f64, h: f64) {
 #[cfg(not(target_os = "macos"))]
 fn set_min_window_size(_w: f64, _h: f64) {}
 
-/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--priority low|normal] [--no-viz] [--quit-after 秒] [--size 幅x高さ]`。
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--priority low|normal] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
@@ -1641,6 +1700,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--no-viz" => viz = false,
             "--mood" => mood = crate::compose::parse_mood(&val()?)?,
             "--size" => size = parse_size(&val()?)?,
+            "--display-offset" => {
+                let ms: f64 = val()?
+                    .parse()
+                    .map_err(|e| format!("--display-offset: {e}"))?;
+                cfg.display_offset = ms / 1000.0;
+            }
             "--transition" => {
                 let v = val()?;
                 cfg.transition = match v.as_str() {
@@ -1712,6 +1777,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         // デバッグビルドの警告は他のエラーが無いときの下端の赤い行に出し続ける (窓のタイトルにも出す)
         startup_error: startup_error.or(crate::DEBUG_BUILD_WARNING.map(String::from)),
         mood,
+        display_offset: cfg.display_offset,
     };
     let result = App::new()
         .title(if crate::DEBUG_BUILD_WARNING.is_some() {
@@ -1815,6 +1881,7 @@ mod tests {
                     transition: None,
                     startup_error: None,
                     mood: None,
+                    display_offset: 0.0,
                 },
             )
         });
@@ -2068,6 +2135,7 @@ mod tests {
                     transition: None,
                     startup_error: None,
                     mood: None,
+                    display_offset: 0.0,
                 },
             )
         });
