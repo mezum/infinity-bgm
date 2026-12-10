@@ -3,7 +3,7 @@
 //! スレッド構成:
 //! - **ワーカー**: 供給関数 (作曲) から次の曲の譜面を受け取って保存し、スロットリングしながら
 //!   レンダリングする。次の曲が必要になる時刻 (最も早いトランジションの開始) に余裕を持って間に合う
-//!   ペースに CPU 割合を調整する (下限 15%)。macOS では QoS を utility に下げる
+//!   ペースに CPU 割合を調整する (下限 15%)。優先度は [`Config::priority`] ([`set_thread_priority`])
 //! - **エンジン (ミキサー)**: コマンド処理、[`Dj`] で最終 PCM を作ってリングバッファへ先行書き込み、
 //!   メーター・可視化・状態スナップショットの更新、ストリームの (再) オープン
 //! - **cpal のコールバック**: リングバッファから読んで音量を掛けるだけ (確保・ロック・I/O なし)
@@ -110,6 +110,8 @@ pub struct Config {
     pub volume: f32,
     /// トランジション選択の乱数シード
     pub seed: u64,
+    /// ワーカー (作曲 + レンダリング) の優先度
+    pub priority: Priority,
 }
 
 impl Default for Config {
@@ -120,6 +122,7 @@ impl Default for Config {
             transition: None,
             volume: 0.8,
             seed: 1,
+            priority: Priority::default(),
         }
     }
 }
@@ -385,20 +388,102 @@ enum FromWorker {
 // ワーカー (作曲 + レンダリング)
 // ---------------------------------------------------------------------------
 
-#[cfg(target_os = "macos")]
-fn lower_priority() {
-    // QOS_CLASS_UTILITY: バックグラウンド処理向け。OBS やゲームに CPU を譲る
-    unsafe extern "C" {
-        fn pthread_set_qos_class_self_np(qos: u32, relative: i32) -> i32;
+/// ワーカー (作曲 + レンダリング) のスレッドの優先度
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Priority {
+    /// 配信・ゲームに CPU を譲る (既定)。macOS は QoS utility、Windows は BELOW_NORMAL
+    #[default]
+    Low,
+    /// OS の既定のまま (Windows は電力スロットリングの除外だけ行う)
+    Normal,
+}
+
+impl Priority {
+    pub fn parse(s: &str) -> Option<Priority> {
+        match s {
+            "low" => Some(Priority::Low),
+            "normal" => Some(Priority::Normal),
+            _ => None,
+        }
     }
-    unsafe {
-        pthread_set_qos_class_self_np(0x11, 0);
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Priority::Low => "low",
+            Priority::Normal => "normal",
+        }
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-fn lower_priority() {
-    // ponytail: Windows / Linux では優先度を下げていない (スロットリングだけ)。必要なら SetThreadPriority / nice を追加
+/// 呼んだスレッドの優先度を設定する
+#[cfg(target_os = "macos")]
+pub fn set_thread_priority(p: Priority) {
+    // QOS_CLASS_UTILITY: バックグラウンド処理向け。OBS やゲームに CPU を譲る
+    // (Apple Silicon では効率コアに回るので、P コアの全速より数倍遅い。締切までのペース配分で吸収する)
+    unsafe extern "C" {
+        fn pthread_set_qos_class_self_np(qos: u32, relative: i32) -> i32;
+    }
+    if p == Priority::Low {
+        unsafe {
+            pthread_set_qos_class_self_np(0x11, 0);
+        }
+    }
+}
+
+/// 呼んだスレッドの優先度を設定する。
+///
+/// - 低: THREAD_PRIORITY_BELOW_NORMAL (-1)。同じ優先度クラスの通常スレッド (ゲーム・OBS) が CPU を
+///   使い切っている間は後回しになるが、空けば普通に回る。THREAD_MODE_BACKGROUND_BEGIN や IDLE は使わない
+///   (前者は I/O とメモリの優先度まで下がり、後者はゲームと配信が CPU を使い切っているとほとんど実行されず
+///   次の曲が締切に間に合わなくなる)
+/// - どちらでも電力スロットリング (EcoQoS) を明示的に外す。Windows 11 は EcoQoS のスレッドを
+///   ハイブリッド CPU の E コアに寄せ、クロックも下げるので、締切に間に合う速さが読めなくなる
+///   (ペース配分は自前で [`render_duty`] が行う)。優先度を下げるだけなら P コアにも載る
+#[cfg(windows)]
+pub fn set_thread_priority(p: Priority) {
+    #[repr(C)]
+    struct PowerThrottlingState {
+        version: u32,
+        control_mask: u32,
+        state_mask: u32,
+    }
+    unsafe extern "system" {
+        fn GetCurrentThread() -> isize;
+        fn SetThreadPriority(thread: isize, priority: i32) -> i32;
+        fn SetThreadInformation(thread: isize, class: i32, info: *const u8, size: u32) -> i32;
+    }
+    const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+    const THREAD_PRIORITY_NORMAL: i32 = 0;
+    // THREAD_INFORMATION_CLASS::ThreadPowerThrottling
+    const THREAD_POWER_THROTTLING: i32 = 3;
+    // THREAD_POWER_THROTTLING_CURRENT_VERSION / THREAD_POWER_THROTTLING_EXECUTION_SPEED
+    let state = PowerThrottlingState {
+        version: 1,
+        control_mask: 1,
+        state_mask: 0, // 0 = 制御するが無効 (常に全速のクロック)
+    };
+    unsafe {
+        let t = GetCurrentThread();
+        SetThreadPriority(
+            t,
+            match p {
+                Priority::Low => THREAD_PRIORITY_BELOW_NORMAL,
+                Priority::Normal => THREAD_PRIORITY_NORMAL,
+            },
+        );
+        // 古い Windows 10 では失敗するだけ (無視してよい)
+        SetThreadInformation(
+            t,
+            THREAD_POWER_THROTTLING,
+            &state as *const _ as *const u8,
+            size_of::<PowerThrottlingState>() as u32,
+        );
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub fn set_thread_priority(_: Priority) {
+    // ponytail: Linux では優先度を変えていない (スロットリングだけ)。必要なら nice を追加
 }
 
 struct Worker {
@@ -411,12 +496,13 @@ struct Worker {
     saved: u64,
     /// 直前に用意した曲の終わり
     after: Option<crate::compose::After>,
+    priority: Priority,
 }
 
 impl Worker {
     /// `jobs` は次の曲の依頼。値は前の曲からの繋ぎの区分 ([`Dj::next_link`])
     fn run(mut self, jobs: Receiver<crate::compose::Link>) {
-        lower_priority();
+        set_thread_priority(self.priority);
         while let Ok(link) = jobs.recv() {
             // 失敗したら 1 秒おいて次の譜面で再挑戦する
             loop {
@@ -958,6 +1044,7 @@ fn run(
         tx: wtx,
         saved: 0,
         after: None,
+        priority: cfg.priority,
     };
     let worker = std::thread::Builder::new()
         .name("infinity-bgm render".into())

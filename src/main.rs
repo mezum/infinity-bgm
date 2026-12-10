@@ -9,22 +9,27 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
-  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--transition 種類|auto] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--skip-after 秒] [--scrub-after 秒]   (GUI)
+  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--transition 種類|auto] [--priority low|normal] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--skip-after 秒] [--scrub-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
-                    [--save-dir DIR] [--volume 0〜1] [--stop-after トランジション数] [--seed N] [--skip-every 秒]
+                    [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--stop-after トランジション数] [--seed N] [--skip-every 秒]
   infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4]
+  infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--no-ftz] [--no-fx]
   infinity-bgm generate [--genre house|trance|edm|eurobeat|chiptune] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [-o song.yaml] [--stats]
 
 トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(w) = infinity_bgm::DEBUG_BUILD_WARNING {
+        eprintln!("\n*** 警告: {w} ***\n");
+    }
     let result = match args.first().map(String::as_str) {
         Some("render") => cmd_render(&args[1..]),
         Some("mix") => cmd_mix(&args[1..]),
         Some("play") => cmd_play(&args[1..]),
         Some("generate") => cmd_generate(&args[1..]),
+        Some("bench") => cmd_bench(&args[1..]),
         Some("gui") => infinity_bgm::ui::run(&args[1..]),
         None => infinity_bgm::ui::run(&args),
         Some(a) if a.starts_with("--") => infinity_bgm::ui::run(&args),
@@ -133,6 +138,11 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
                 }
             }
             "--save-dir" => cfg.save_dir = Some(val()?.into()),
+            "--priority" => {
+                let v = val()?;
+                cfg.priority = engine::Priority::parse(&v)
+                    .ok_or(format!("--priority は low か normal ('{v}')"))?
+            }
             "--volume" => cfg.volume = val()?.parse().map_err(|e| format!("--volume: {e}"))?,
             "--stop-after" => {
                 stop_after = Some(
@@ -490,4 +500,215 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
         eprintln!("{}", compose::analyze(&score));
     }
     Ok(())
+}
+
+/// レンダリング速度の計測。作曲 → レンダリングを数曲行い、曲の長さ・レンダリング時間・実時間比を出す。
+/// 続けて、エフェクトごとに 1 音のあと無音を長く流し、音のある区間と無音の区間の速さを比べる
+/// (非正規化数で遅くなっていれば無音の区間が遅い)。配信中 (OBS + ゲーム) に実行して余裕を見る用
+fn cmd_bench(args: &[String]) -> Result<(), String> {
+    use infinity_bgm::compose::{GENRES, Options, generate};
+    use infinity_bgm::engine::{Priority, set_thread_priority};
+    use infinity_bgm::render::FLUSH_DENORMALS;
+    use std::sync::atomic::Ordering::Relaxed;
+    let (mut songs, mut genres, mut seed) = (5usize, vec![], 1u64);
+    let (mut priority, mut fx) = (Priority::Low, true);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
+        match a.as_str() {
+            "--songs" => {
+                songs = val()?
+                    .parse::<usize>()
+                    .map_err(|e| format!("--songs: {e}"))?
+                    .max(1)
+            }
+            "--seed" => seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
+            "--genre" => {
+                for g in val()?.split(',') {
+                    genres.push(g.parse::<infinity_bgm::score::Genre>()?);
+                }
+            }
+            "--priority" => {
+                let v = val()?;
+                priority =
+                    Priority::parse(&v).ok_or(format!("--priority は low か normal ('{v}')"))?
+            }
+            "--no-ftz" => FLUSH_DENORMALS.store(false, Relaxed),
+            "--no-fx" => fx = false,
+            _ => return Err(format!("不明な引数 '{a}'\n{USAGE}")),
+        }
+    }
+    if genres.is_empty() {
+        genres = GENRES.to_vec();
+    }
+    let ftz = if !cfg!(target_arch = "x86_64") {
+        "対象外 (x86-64 以外は不要)"
+    } else if FLUSH_DENORMALS.load(Relaxed) {
+        "ON"
+    } else {
+        "OFF (--no-ftz)"
+    };
+    println!(
+        "CPU: {} ({} 論理コア)",
+        cpu_name(),
+        std::thread::available_parallelism().map_or(0, |n| n.get())
+    );
+    println!(
+        "ビルド: {}, {} {}, SIMD: {}",
+        if cfg!(debug_assertions) {
+            "debug (遅い!)"
+        } else {
+            "release"
+        },
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        target_features()
+    );
+    println!(
+        "FTZ/DAZ: {ftz}, 計測スレッドの優先度: {} (再生中のワーカーと同じ。1 スレッド、間引きなしの全速)",
+        priority.label()
+    );
+    // 再生中のワーカーと同じく、優先度を設定した別スレッドで回す
+    std::thread::scope(|sc| {
+        sc.spawn(|| {
+            set_thread_priority(priority);
+            let (mut total_len, mut total_time) = (0.0, 0.0);
+            println!("\nジャンル    シード   長さ  レンダリング  実時間比  曲名");
+            for i in 0..songs {
+                let g = genres[i % genres.len()];
+                let sd = seed + i as u64;
+                let score = generate(g, sd, &Options::default());
+                let t0 = Instant::now();
+                let r = render(&score).expect("生成した譜面はレンダリングできる");
+                let t = t0.elapsed().as_secs_f64();
+                let len = r.meta.total_frames as f64 / infinity_bgm::SAMPLE_RATE as f64;
+                (total_len, total_time) = (total_len + len, total_time + t);
+                println!(
+                    "{:<10} {sd:>6} {:>3}:{:02} {t:>9.2} 秒 {:>8.1}x  {}",
+                    format!("{g:?}"),
+                    len as u64 / 60,
+                    len as u64 % 60,
+                    len / t,
+                    score.title
+                );
+            }
+            println!(
+                "合計: 曲 {total_len:.0} 秒を {total_time:.1} 秒 (実時間比 {:.1}x、3 分の曲あたり {:.1} 秒)",
+                total_len / total_time,
+                180.0 * total_time / total_len
+            );
+            if fx {
+                bench_fx_silence();
+            }
+        });
+    });
+    if let Some(w) = infinity_bgm::DEBUG_BUILD_WARNING {
+        println!("\n*** 警告: {w} ***");
+    }
+    Ok(())
+}
+
+/// エフェクトごとに、1 音 (1 小節) のあと 60 秒の無音を流し、音のある区間と無音の区間で音声 1 秒あたりの
+/// 処理時間を比べる。無音の区間の出力に残る非正規化数の数も数える (状態が非正規化数に張り付いている目安)
+fn bench_fx_silence() {
+    let fxs = [
+        ("(なし)", ""),
+        ("reverb", "{ type: reverb, mix: 0.5 }"),
+        ("delay", "{ type: delay, feedback: 0.6, lowcut: 200 }"),
+        ("eq", "{ type: eq, hp: 80, lp: 8000, mid: 3 }"),
+        ("filter", "{ type: filter, cutoff: 800, reso: 0.7 }"),
+        ("phaser", "{ type: phaser }"),
+        ("flanger", "{ type: flanger, feedback: 0.7 }"),
+        ("comp", "{ type: comp, threshold: -30 }"),
+    ];
+    println!(
+        "\n無音での負荷 (パッド 8 トラック × fx。1 音のあと 60 秒の無音。音声 1 秒あたりの処理時間):"
+    );
+    println!("fx            音あり      無音     比  無音中の非正規化数");
+    // 120 BPM で 1 小節 = 2 秒。1 小節目だけ鳴らし、11 小節目以降 (60 秒) を無音の区間として測る
+    const BAR: u64 = 96_000;
+    for (name, spec) in fxs {
+        let tracks: String = (0..8)
+            .map(|i| {
+                format!(
+                    "- {{ name: t{i}, inst: {{ type: synth, preset: pad }}, fx: [{spec}], clips: [{{ clip: n, at: 1 }}] }}\n"
+                )
+            })
+            .collect();
+        let yaml = format!(
+            "title: t\ngenre: house\nbars: 41\ntempo: [{{ at: 1, bpm: 120 }}]\n\
+             key: [{{ at: 1, root: C, scale: major }}]\n\
+             clips: {{ n: {{ notes: \"1 3 5 1\" }} }}\ntracks:\n{tracks}"
+        );
+        let score = Score::from_yaml(&yaml).expect("bench の譜面");
+        let mut r = infinity_bgm::Renderer::new(&score).expect("bench の譜面");
+        let mut buf = vec![0f32; 4096 * 2];
+        let (mut t_sound, mut len_sound, mut t_quiet, mut subnormal) = (0.0, 0, 0.0, 0usize);
+        while !r.is_done() {
+            let at = r.position();
+            let t0 = Instant::now();
+            let n = r.render_block(&mut buf);
+            let t = t0.elapsed().as_secs_f64();
+            if at < BAR {
+                (t_sound, len_sound) = (t_sound + t, len_sound + n);
+            } else if at >= 10 * BAR {
+                t_quiet += t;
+                subnormal += buf[..n * 2].iter().filter(|x| x.is_subnormal()).count();
+            }
+        }
+        let quiet_len = (r.total_frames() - 10 * BAR) as f64 / 48_000.0;
+        let a = t_sound / (len_sound as f64 / 48_000.0) * 1e3;
+        let b = t_quiet / quiet_len * 1e3;
+        println!(
+            "{name:<10} {a:>8.2}ms {b:>8.2}ms {:>5.1}x {subnormal:>10}",
+            b / a
+        );
+    }
+}
+
+/// CPU 名 (取れなければ "不明")
+fn cpu_name() -> String {
+    let run = |cmd: &str, args: &[&str]| {
+        std::process::Command::new(cmd)
+            .args(args)
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let name = if cfg!(target_os = "macos") {
+        run("sysctl", &["-n", "machdep.cpu.brand_string"])
+    } else if cfg!(windows) {
+        run(
+            "reg",
+            &[
+                "query",
+                r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+                "/v",
+                "ProcessorNameString",
+            ],
+        )
+        .and_then(|s| s.split("REG_SZ").nth(1).map(str::to_string))
+    } else {
+        std::fs::read_to_string("/proc/cpuinfo").ok().and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("model name"))
+                .and_then(|l| l.split(':').nth(1).map(str::to_string))
+        })
+    };
+    name.map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "不明".into())
+}
+
+/// コンパイル時に有効な SIMD 拡張 (target-cpu の目安)
+fn target_features() -> &'static str {
+    if cfg!(target_feature = "avx2") {
+        "AVX2 まで (x86-64-v3 以上)"
+    } else if cfg!(target_feature = "sse4.2") {
+        "SSE4.2 まで (x86-64-v2)"
+    } else if cfg!(target_feature = "neon") {
+        "NEON"
+    } else {
+        "既定 (SSE2 まで)"
+    }
 }
