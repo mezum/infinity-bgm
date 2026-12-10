@@ -2748,6 +2748,8 @@ fn chord_root(scale: Scale, c: &str) -> i32 {
 
 /// 1 つのビルドのコードとその分類
 struct BuildObs {
+    /// 進行の型 (harmony::BUILD_KINDS)
+    kind: &'static str,
     /// 小節ごとのコード (計画のまま)
     bars: Vec<String>,
     /// 根音の列 (経過的な減七を除き、同じ根音が続くものはまとめる)
@@ -2760,10 +2762,30 @@ struct BuildObs {
     link: Option<i32>,
     /// 1 小節あたりのコードの数 (経過和音を除く) の前半 / 後半
     rate: (f64, f64),
+    /// メロディ (ダンス系・ユーロビートは vox、チップチューンは lead) とベース (チップチューンは tri) の音の高さの種類
+    mel: usize,
+    bass: usize,
+}
+
+/// `track` の [from, to) 小節 (1 始まり) の音の高さの種類
+fn pitches(score: &Score, track: &str, from: u32, to: u32) -> usize {
+    let r = (from - 1) as f64 * 4.0..(to - 1) as f64 * 4.0;
+    stats::expand(score, track)
+        .iter()
+        .filter(|e| r.contains(&e.beat))
+        .map(|e| e.midi)
+        .collect::<BTreeSet<_>>()
+        .len()
 }
 
 fn observe_builds(g: Genre, seed: u64) -> Vec<BuildObs> {
     let p = plan_for(g, seed, &Options::default());
+    let score = generate(g, seed, &Options::default());
+    let (mel_track, bass_track) = if g == Genre::Chiptune {
+        ("lead", "tri")
+    } else {
+        ("vox", "bass")
+    };
     let mut out = vec![];
     for (i, s) in p.secs.iter().enumerate() {
         let Some(next) = p.secs.get(i + 1) else {
@@ -2847,7 +2869,15 @@ fn observe_builds(g: Genre, seed: u64) -> Vec<BuildObs> {
             }
             c as f64 / r.len() as f64
         };
+        let kind = p.build_kinds[if g == Genre::Eurobeat {
+            0
+        } else {
+            s.idx.min(1)
+        }];
         out.push(BuildObs {
+            mel: pitches(&score, mel_track, s.at, s.end()),
+            bass: pitches(&score, bass_track, s.at, s.end()),
+            kind,
             rate: (count(0..n / 2), count(n / 2..n)),
             bars,
             roots,
@@ -2874,7 +2904,7 @@ fn build_report() {
                 *c.entry(f(o)).or_default() += 1;
             }
             let mut v: Vec<(String, usize)> = c.into_iter().collect();
-            v.sort_by(|a, b| b.1.cmp(&a.1));
+            v.sort_by_key(|x| std::cmp::Reverse(x.1));
             v
         };
         let fmt = |v: &[(String, usize)], k: usize| {
@@ -2892,6 +2922,7 @@ fn build_report() {
             progs.len(),
             shapes.len()
         );
+        println!("- 型: {}", fmt(&hist(&|o| o.kind.to_string()), 12));
         println!("- 多い根音の列: {}", fmt(&shapes, 4));
         println!(
             "- 根音の動き: {}",
@@ -2906,6 +2937,22 @@ fn build_report() {
             )
         );
         let avg = |f: &dyn Fn(&BuildObs) -> f64| obs.iter().map(f).sum::<f64>() / total;
+        // 型ごとの例 (最初に出た進行) と、メロディ・ベースの音の高さの種類の平均
+        let mut kinds: Vec<&str> = obs.iter().map(|o| o.kind).collect();
+        kinds.sort();
+        kinds.dedup();
+        for k in kinds {
+            let v: Vec<&BuildObs> = obs.iter().filter(|o| o.kind == k).collect();
+            let m = |f: &dyn Fn(&BuildObs) -> usize| {
+                v.iter().map(|o| f(o) as f64).sum::<f64>() / v.len() as f64
+            };
+            println!(
+                "  - {k}: 例 {} / メロディ {:.1} 音・ベース {:.1} 音",
+                v[0].bars.join(" | "),
+                m(&|o| o.mel),
+                m(&|o| o.bass)
+            );
+        }
         println!(
             "- 1 小節あたりのコード数 前半 / 後半: {:.2} / {:.2}",
             avg(&|o| o.rate.0),
@@ -2913,4 +2960,72 @@ fn build_report() {
         );
         println!();
     }
+}
+
+/// ビルドの進行が上昇系に偏らず、型が十分にばらけ、ドロップ (次のセクション) の頭へ自然に繋がる (docs/harmony.md 9 章)
+#[test]
+fn build_progressions() {
+    let mut bad = vec![];
+    for g in GENRES {
+        let obs: Vec<BuildObs> = (1..=60).flat_map(|s| observe_builds(g, s)).collect();
+        let n = obs.len() as f64;
+        let share = |f: &dyn Fn(&BuildObs) -> bool| obs.iter().filter(|o| f(o)).count() as f64 / n;
+        let kinds: BTreeSet<&str> = obs.iter().map(|o| o.kind).collect();
+        let shapes: BTreeSet<&Vec<i32>> = obs.iter().map(|o| &o.roots).collect();
+        let (rising_kind, rising) = (
+            share(&|o| o.kind == "rising"),
+            share(&|o| o.contour == "rising"),
+        );
+        println!(
+            "{g:?}: 型 {} 種・根音の列 {} 種、rising の型 {rising_kind:.2}・上昇の動き {rising:.2}",
+            kinds.len(),
+            shapes.len()
+        );
+        assert!(kinds.iter().all(|k| harmony::BUILD_KINDS.contains(k)));
+        if rising_kind > 0.4 || rising > 0.45 {
+            bad.push(format!(
+                "{g:?}: 上昇系 (型 {rising_kind:.2} / 動き {rising:.2})"
+            ));
+        }
+        if kinds.len() < 5 || shapes.len() < 25 {
+            bad.push(format!(
+                "{g:?}: 型 {} 種・根音の列 {} 種",
+                kinds.len(),
+                shapes.len()
+            ));
+        }
+        // 1 つの型が 3 割を超えない
+        for k in &kinds {
+            let x = share(&|o| o.kind == *k);
+            if x > 0.3 && *k != "rising" {
+                bad.push(format!("{g:?}: {k} {x:.2}"));
+            }
+        }
+        // ドロップの頭への繋がり (転調するものは準備の和音なので除く)
+        for o in &obs {
+            if let Some(d) = o.link {
+                let to = (o.roots.last().unwrap() + d).rem_euclid(12);
+                if !harmony::links(*o.roots.last().unwrap(), to) {
+                    bad.push(format!("{g:?}: {} → 頭 (+{d})", o.bars.join(" | ")));
+                }
+            }
+        }
+    }
+    // 2 回目以降のビルド: 同じ型と変奏の両方が出る
+    let (mut same, mut all) = (0, 0);
+    for g in [Genre::House, Genre::Trance, Genre::Edm] {
+        for s in 1..=60 {
+            let p = plan_for(g, s, &Options::default());
+            if p.secs.iter().filter(|x| x.part == Build).count() > 1 {
+                all += 1;
+                same += (p.build_kinds[0] == p.build_kinds[1]) as usize;
+            }
+        }
+    }
+    let r = same as f64 / all as f64;
+    println!("2 回目のビルドが同じ型: {same} / {all}");
+    if !(0.3..=0.8).contains(&r) {
+        bad.push(format!("2 回目のビルドが同じ型 {r:.2}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

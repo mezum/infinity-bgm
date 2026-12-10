@@ -668,6 +668,9 @@ struct Plan {
     /// 進行に入れた借用和音・変化和音の種類 (テストの集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     colors: Vec<&'static str>,
+    /// ビルドの進行の型 (1 回目・2 回目以降。docs/harmony.md 9 章)
+    #[cfg_attr(not(test), allow(dead_code))]
+    build_kinds: [&'static str; 2],
     /// 頂点の sus に使える残りの数 (曲ごとの sus の上限から place_colors の分を引いたもの)
     sus_left: usize,
     /// メロディ用トラックのオクターブ
@@ -756,20 +759,35 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         _ => hr.chance(0.4) as usize,
     };
     let mut colors = harmony::colorize(&mut hr, genre, scale, &mut progs.hook, n_hook);
+    let n = hr.chance(0.3) as usize;
+    let c = harmony::colorize(&mut hr, genre, scale, &mut progs.build, n);
+    // ビルド (B メロ相当) の進行の型 (docs/harmony.md 9 章)。従来の上昇系はユーロビートの B メロ・チップチューンのブリッジ・ダンス系のビルドの素材
+    let rising = match genre {
+        Genre::Eurobeat => &progs.b,
+        Genre::Chiptune => &progs.bridge,
+        _ => &progs.build,
+    };
+    let builds = harmony::builds(
+        &mut Rng::new(seed, "build"),
+        genre,
+        scale,
+        &progs.hook,
+        rising,
+    );
+    if matches!(genre, Genre::House | Genre::Trance | Genre::Edm)
+        && builds.kinds().contains(&"rising")
+    {
+        colors.extend(c);
+    }
+    if genre == Genre::Eurobeat {
+        progs.b = builds.lay(scale, 0, 8);
+    }
     for v in [&mut progs.a, &mut progs.b] {
         if !v.is_empty() {
             let n = hr.chance(0.35) as usize;
             colors.extend(harmony::colorize(&mut hr, genre, scale, v, n));
         }
     }
-    let n = hr.chance(0.3) as usize;
-    colors.extend(harmony::colorize(
-        &mut hr,
-        genre,
-        scale,
-        &mut progs.build,
-        n,
-    ));
     let minor = matches!(scale, Scale::Minor | Scale::Dorian);
 
     // 転調: ユーロビートは最後のサビ、チップチューンは主題 A の 2 回目で必ず上げる。他は時々 (docs 1.3 / 2.3 / 3.3)
@@ -812,7 +830,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     for s in &secs {
         let n = s.bars;
         let mut v = match s.part {
-            Build => stretch(&progs.build, (n / 4).max(1), n),
+            Build => builds.lay(scale, s.idx, n),
+            Bridge if genre == Genre::Chiptune => builds.lay(scale, s.idx, n),
             Break => stretch(&progs.hook, 2, n),
             Verse if genre == Genre::Edm => stretch(&progs.hook, 2, n),
             AMelo => cycle(&progs.a, n),
@@ -966,6 +985,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         fore,
         fore_from,
         colors,
+        build_kinds: builds.kinds(),
         sus_left,
         lead_oct: if root < 64 { 1 } else { 0 },
         kit,
