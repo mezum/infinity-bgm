@@ -1608,6 +1608,8 @@ const SCRUB_RELEASE: f64 = 0.03;
 /// 速度の上限 (倍)。ポインタを速く振りすぎたときに、補間読み出しの折り返し雑音が耳障りになるのと、
 /// 一瞬で何秒も飛んでつかんだ感じが無くなるのを抑える (スクラッチの繋ぎは最大 3 倍)
 const SCRUB_MAX_SPEED: f64 = 4.0;
+/// 離したときに目標位置との差がこの秒数を超えていれば、目標位置へ飛ぶ ([`Dj::release`])
+const SCRUB_SNAP: f64 = 0.002;
 /// この速さ (倍) 未満は音量を絞る。止めていれば無音 (止まった位置のサンプル値が直流で残らない)
 const SCRUB_GATE: f64 = 0.1;
 /// つかんで動かせる範囲の終わり: 次の繋ぎ (またはループでの延長) の開始のこの秒数手前
@@ -1622,6 +1624,9 @@ struct Scrub {
     held: bool,
     vel: f64,
     gain: f32,
+    /// 離した瞬間に目標位置へ飛んだときの、元の位置の読み出し (位置, 速度, クロスフェードの進み 0〜1)。
+    /// [`SCRUB_RELEASE`] 秒でこちらを消し、目標位置の音を出す
+    jump: Option<(f64, f64, f64)>,
 }
 
 /// 時定数 (秒) → 1 サンプルあたりの一次遅れの係数
@@ -1649,6 +1654,7 @@ impl Dj {
             held: true,
             vel: 1.0,
             gain: 1.0,
+            jump: None,
         });
         (s.target, s.aim, s.held) = (self.pos, self.pos, true);
         fresh
@@ -1664,10 +1670,20 @@ impl Dj {
         }
     }
 
-    /// 離す: その位置から短い時間で 1 倍速に戻して通常再生へ
+    /// 離す: 離した瞬間の目標位置 (ポインタが指す位置) から通常再生へ。追従が追いついていなければ
+    /// (すぐ離した、速く動かしていた) 目標位置へ [`SCRUB_RELEASE`] 秒のクロスフェードで飛んで 1 倍速で続ける。
+    /// 追いついていれば (止めてから離した) その位置から短い時間で 1 倍速に戻す
     pub fn release(&mut self) {
-        if let Some(s) = &mut self.scrub {
+        let lim = self.scrub_limit();
+        if let Some(s) = &mut self.scrub
+            && s.held
+        {
             s.held = false;
+            let to = s.target.min(lim).max(0.0);
+            if (to - self.pos).abs() > SCRUB_SNAP * SR {
+                s.jump = Some((self.pos, s.vel, 0.0));
+                (self.pos, s.vel) = (to, 1.0);
+            }
         }
     }
 
@@ -1705,13 +1721,24 @@ impl Dj {
         }
         let gate = (s.vel.abs() / SCRUB_GATE).min(1.0) as f32;
         s.gain += (gate - s.gain) * 0.01; // 約 2 ms
-        let (l, r) = a.read(self.pos);
+        let (mut l, mut r) = a.read(self.pos);
+        if let Some((p, v, t)) = &mut s.jump {
+            // 離す前の位置の音を消しながら、飛んだ先の音を出す
+            *t += per_sample(SCRUB_RELEASE);
+            let w = t.min(1.0) as f32;
+            let (ol, or) = a.read(*p);
+            (l, r) = (ol + (l - ol) * w, or + (r - or) * w);
+            *p += *v;
+            if *t >= 1.0 {
+                s.jump = None;
+            }
+        }
         let g = s.gain;
         self.pos += s.vel;
         if self.pos < 0.0 {
             (self.pos, s.vel) = (0.0, 0.0);
         }
-        if !s.held && (s.vel - 1.0).abs() < 1e-4 && s.gain > 0.999 {
+        if !s.held && (s.vel - 1.0).abs() < 1e-4 && s.gain > 0.999 && s.jump.is_none() {
             self.scrub = None;
         }
         (l * g, r * g)
@@ -2725,6 +2752,52 @@ mod tests {
         assert!(s.click <= src, "クリック {} (元の曲 {src})", s.click);
     }
 
+    /// つかんで大きく動かし、すぐ (50 / 100 / 200 ms) 離す: 追従が追いついていなくても、離した瞬間の目標位置
+    /// (± 20 ms) から 1 倍速で再開する。継ぎ目にクリックが出ない
+    #[test]
+    fn quick_release_resumes_at_target() {
+        let (a, _) = songs();
+        let src = pcm_stats(&a.pcm).click;
+        for ms in [50.0, 100.0, 200.0] {
+            for dir in [1.0, -1.0] {
+                let (mut dj, mut pcm) = grabbed();
+                let target = dj.pos + dir * 1.5 * SR;
+                // ドラッグ量は 30 Hz で届く。最後の移動量は離す直前に届く (UI と同じ順)
+                let n = (ms * 48.0) as usize;
+                let k = n.div_ceil(1600);
+                let mut buf = vec![0f32; 2 * 1600];
+                for i in 0..k {
+                    dj.scrub_by(dir * 1.5 * SR / k as f64);
+                    let m = (n - i * 1600).min(1600);
+                    dj.process(&mut buf[..2 * m]);
+                    pcm.extend_from_slice(&buf[..2 * m]);
+                }
+                dj.release();
+                let mut after = 0.0;
+                let mut buf = vec![0f32; 2 * 160];
+                while dj.scrubbing() {
+                    assert!(after < SR, "{ms} ms: 離した後に通常再生へ戻らない");
+                    dj.process(&mut buf);
+                    pcm.extend_from_slice(&buf);
+                    after += 160.0;
+                }
+                let lag = target + after - dj.pos;
+                assert!(
+                    lag.abs() < 0.02 * SR,
+                    "{ms} ms {dir}: ずれ {} ms",
+                    lag / 48.0
+                );
+                let s = pcm_stats(&pcm);
+                assert_eq!(s.non_finite, 0);
+                assert!(
+                    s.click <= src,
+                    "{ms} ms {dir}: クリック {} (元の曲 {src})",
+                    s.click
+                );
+            }
+        }
+    }
+
     /// 動かせるのは曲頭〜繋ぎの開始の少し手前まで。離すと予定どおり 8 小節境界から繋ぐ
     #[test]
     fn scrub_range_and_transition() {
@@ -2798,7 +2871,8 @@ mod tests {
             let mut pcm = vec![];
             assert!(dj.grab(0.0));
             drag(dj, &mut pcm, -0.13 * SR, 31);
-            drag(dj, &mut pcm, 0.21 * SR, 47);
+            // 離すと目標位置へ飛ぶので、目標位置そのものを小数にする
+            drag(dj, &mut pcm, 0.2101 * SR, 47);
             drag(dj, &mut pcm, 0.0, 10);
             dj.release();
             drag(dj, &mut pcm, 0.0, 30);
