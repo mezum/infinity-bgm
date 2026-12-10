@@ -657,3 +657,69 @@ fn inversion_contexts() {
         println!("{g:?} ({total}): {}", top.join(" / "));
     }
 }
+
+/// ベースラインの跳躍の内訳と音域 (docs/harmony.md 12.6。`BASS_SEEDS=100 cargo test --release -- --ignored bass_range_report --nocapture`)。
+/// 4 度超 (6 半音〜) の跳躍のうち、オクターブを変えれば 5 半音以内になるもの・セクション頭 / ブロック頭へのもの、
+/// コードのベース音の主音からの範囲、鳴るベース (bass・sub・tri) の音域 (MIDI。括弧は 5% / 95% 点)
+#[test]
+#[ignore]
+fn bass_range_report() {
+    use super::super::harmony::bass_songs;
+    let n: u64 = std::env::var("BASS_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    println!(
+        "| genre | 動き | 4 度超 | うちオクターブで 5 半音以内にできる | セクション頭への 4 度超 | ブロック頭への 4 度超 | 主音からの範囲 | bass の音域 | sub の音域 | tri の音域 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    let pct = |v: &mut Vec<i32>| -> String {
+        if v.is_empty() {
+            return "-".into();
+        }
+        v.sort();
+        let q = |f: f64| v[((v.len() - 1) as f64 * f) as usize];
+        format!("{}〜{} ({} / {})", v[0], v[v.len() - 1], q(0.05), q(0.95))
+    };
+    for (g, v) in bass_songs(n) {
+        let (mut moves, mut leaps, mut oct, mut head, mut strong) = (0, 0, 0, 0, 0);
+        for line in &v {
+            for i in 1..line.len() {
+                let d = line[i].midi - line[i - 1].midi;
+                moves += 1;
+                if d.abs() > 5 {
+                    leaps += 1;
+                    oct += (((d + 6).rem_euclid(12) - 6).abs() <= 5) as usize;
+                    head += line[i].head as usize;
+                    strong += (line[i].strong && !line[i].head) as usize;
+                }
+            }
+        }
+        let (mut rel, mut bass, mut sub, mut tri) = (vec![], vec![], vec![], vec![]);
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            for b in stats::bass_line(&s) {
+                if b.kind == SectionKind::Setup {
+                    continue;
+                }
+                let k = s.key.iter().rfind(|k| k.at.bar <= b.bar).unwrap();
+                rel.push(b.midi - k.root.midi);
+            }
+            for (name, out) in [("bass", &mut bass), ("sub", &mut sub), ("tri", &mut tri)] {
+                out.extend(stats::expand(&s, name).iter().map(|e| e.midi));
+            }
+        }
+        let p = |x: usize| format!("{:.1}%", 100.0 * x as f64 / moves.max(1) as f64);
+        println!(
+            "| {g:?} | {moves} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            p(leaps),
+            p(oct),
+            p(head),
+            p(strong),
+            pct(&mut rel),
+            pct(&mut bass),
+            pct(&mut sub),
+            pct(&mut tri),
+        );
+    }
+}
