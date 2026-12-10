@@ -24,6 +24,8 @@ pub enum Wave {
     Fm,
     /// Karplus-Strong の撥弦 (ノイズを短いディレイループで減衰させる)
     Ks,
+    /// 4 bit (16 段) の階段状の三角波 (2A03 の三角波チャンネル風)
+    Tri4,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -149,6 +151,24 @@ pub enum Preset {
     DarkPad,
     PwmPad,
     AirPad,
+    /// 以下はジャンル特化 (名前の頭がジャンル)
+    HousePiano,
+    HouseOrgan,
+    HouseOrganBass,
+    HouseStab,
+    TranceRollingBass,
+    TrancePluck,
+    TranceGate,
+    TranceLead,
+    BigroomLead,
+    BigroomPluck,
+    BigroomGrowl,
+    EuroBrass,
+    EuroOrchHit,
+    EuroBass,
+    EuroLead,
+    ChipTri,
+    ChipPulse12,
 }
 
 // ---------------------------------------------------------------------------
@@ -589,6 +609,166 @@ impl Preset {
                 (f.mode, f.cutoff, f.reso) = (FilterMode::Hp, 300.0, 0.1);
                 (f.lfo_depth, f.lfo_period) = (0.4, 8.0);
             }
+            // --- ハウス ---
+            Preset::HousePiano => {
+                // M1 ピアノ風: FM (比 1) のアタックを強く明るく、すぐ減衰させる + 1 オクターブ上のサインで硬さを足す
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 1.0, 0.5);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.25, 12.0);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.9, 0.12, 0.3);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.25,
+                    sustain: 0.1,
+                    release: 0.2,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Fm,
+                    depth: 3.0,
+                });
+                s.mods.push(ModRoute {
+                    src: ModSrc::Velocity,
+                    dst: ModDst::Fm,
+                    depth: 1.0,
+                });
+            }
+            Preset::HouseOrgan => {
+                // M1 オルガン風: サイン + 1 オクターブ上の矩形波 (奇数倍音の硬さ) + sub、発音の頭にフィルタのクリック
+                (s.osc, s.osc2, s.osc2_level, s.osc2_pitch, s.sub) =
+                    (Wave::Sine, Wave::Square, 0.22, 12.0, 0.4);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 0.4, 0.75, 0.08);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 2600.0, 0.1, 1.5, 0.08);
+            }
+            Preset::HouseOrganBass => {
+                // M1 オルガンベース: サイン + 1 オクターブ上の矩形波を少し。短いフィルタのクリックで「ポン」と鳴る
+                (s.osc, s.osc2, s.osc2_level, s.osc2_pitch, s.sub) =
+                    (Wave::Sine, Wave::Square, 0.18, 12.0, 0.5);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (1, 0.002, 0.25, 0.55, 0.05);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1500.0, 0.15, 1.2, 0.06);
+            }
+            Preset::HouseStab => {
+                // サンプラー風のコードスタブ (7th / 9th の和音を短く): saw × 2 + 1 オクターブ上の矩形波、短いフィルタ
+                (s.unison, s.detune, s.spread) = (2, 0.08, 0.6);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.3, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (10, 0.001, 0.2, 0.0, 0.1);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1600.0, 0.3, 2.0, 0.12);
+            }
+            // --- トランス ---
+            Preset::TranceRollingBass => {
+                // ローリングベース: 鋸歯状波 + sub、ゲート 60% 程度の短い音、フィルタエンベロープで弾く
+                (s.voices, s.sub) = (1, 0.45);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 0.14, 0.4, 0.03);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 360.0, 0.25, 2.2, 0.09);
+            }
+            Preset::TrancePluck => {
+                // プラック: saw × 3 + 1 オクターブ上の矩形波、レゾナンス強めのフィルタを素早く閉じる
+                (s.unison, s.detune, s.spread) = (3, 0.08, 0.8);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.25, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.001, 0.2, 0.0, 0.15);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 700.0, 0.4, 3.5, 0.11);
+            }
+            Preset::TranceGate => {
+                // トランスゲート用の持続音: supersaw 7 本をゲート (16 分の刻み) で切る前提で、アタック・リリースを短く
+                (s.unison, s.detune, s.spread, s.uni_mix) = (7, 0.2, 1.0, 0.85);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.003, 0.1, 0.8, 0.03);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 3800.0, 0.15);
+            }
+            Preset::TranceLead => {
+                // supersaw + 1 オクターブ下の saw (厚み) + 遅いビブラート
+                (s.unison, s.detune, s.spread, s.uni_mix) = (7, 0.2, 0.9, 0.8);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.35, -12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.008, 0.5, 0.75, 0.35);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 4800.0, 0.15, 0.8, 0.4);
+                vib(&mut s, 5.0, 0.35, 0.12);
+            }
+            // --- EDM (big room) ---
+            Preset::BigroomLead => {
+                // big room リード: saw × 9 を広くデチューン + 1 オクターブ上の矩形波。発音の頭で上からピッチが落ちる (ダイブ)
+                (s.unison, s.detune, s.spread, s.uni_mix) = (9, 0.28, 1.0, 0.9);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.35, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.003, 0.3, 0.8, 0.2);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 6500.0, 0.1);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.07,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Pitch,
+                    depth: 4.0,
+                });
+            }
+            Preset::BigroomPluck => {
+                // 広いプラックコード: saw × 5 + 少しのノイズ、フィルタエンベロープを深く
+                (s.unison, s.detune, s.spread, s.noise) = (5, 0.2, 1.0, 0.04);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.001, 0.35, 0.0, 0.2);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) = (FilterMode::Lp, 600.0, 0.2, 4.5, 0.2);
+            }
+            Preset::BigroomGrowl => {
+                // 歪ませる前提のミッドベース: saw × 2 + sub、レゾナンスの強いローパスを 8 分で開閉 (うなり)
+                (s.unison, s.detune, s.spread, s.sub) = (2, 0.1, 0.3, 0.5);
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.02, 0.003, 0.2, 0.9, 0.06);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 450.0, 0.55);
+                (f.lfo_depth, f.lfo_period) = (1.6, 0.5);
+            }
+            // --- ユーロビート ---
+            Preset::EuroBrass => {
+                // シンセブラス (JD-800 風): saw × 3 + わずかにずらした saw、フィルタが 40 ms かけて開いて少し閉じる
+                (s.unison, s.detune, s.spread) = (3, 0.1, 0.7);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.5, 0.07);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.012, 0.3, 0.7, 0.12);
+                (f.mode, f.cutoff, f.reso, f.env) = (FilterMode::Lp, 900.0, 0.15, 2.5);
+                (f.attack, f.decay, f.sustain, f.release) = (0.04, 0.25, 0.35, 0.15);
+                s.mods.push(ModRoute {
+                    src: ModSrc::Velocity,
+                    dst: ModDst::Cutoff,
+                    depth: 0.5,
+                });
+            }
+            Preset::EuroOrchHit => {
+                // オーケストラヒット風: saw × 3 + 1 オクターブ上の矩形波 + sub + ノイズを短く (和音を複数オクターブで重ねて使う)
+                (s.unison, s.detune, s.spread, s.sub, s.noise) = (3, 0.12, 0.8, 0.4, 0.25);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.45, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.001, 0.3, 0.0, 0.15);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 2500.0, 0.1, 1.5, 0.15);
+            }
+            Preset::EuroBass => {
+                // オクターブベース: saw + 1 オクターブ下の矩形波、ゲート 50% の歯切れ
+                (s.voices, s.sub) = (1, 0.2);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.3, -12.0);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.1, 0.35, 0.03);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1100.0, 0.2, 2.0, 0.07);
+            }
+            Preset::EuroLead => {
+                // 明るい saw リード: saw × 5 + 1 オクターブ上のパルス 30%、遅れて掛かるビブラート
+                (s.unison, s.detune, s.spread, s.uni_mix) = (5, 0.18, 0.7, 0.9);
+                (s.osc2, s.osc2_level, s.osc2_pitch, s.duty) = (Wave::Pulse, 0.25, 12.0, 0.3);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.004, 0.3, 0.8, 0.2);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 7000.0, 0.1);
+                vib(&mut s, 5.5, 0.25, 0.15);
+            }
+            // --- チップチューン ---
+            Preset::ChipTri => {
+                // 2A03 の三角波チャンネル: 4 bit の階段状の三角波、音量は一定 (アクセントは音長で)
+                (s.osc, s.voices) = (Wave::Tri4, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.1, 1.0, 0.01);
+            }
+            Preset::ChipPulse12 => {
+                // デューティ 12.5% の細いパルス (アルペジオ・和音の高速アルペジオ向け)
+                (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.125, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.08, 0.6, 0.02);
+            }
         }
         s
     }
@@ -676,6 +856,18 @@ pub enum DrumKind {
     Riser,
     /// ノイズスイープ (下降)
     Fall,
+    /// リムショット (高い 2 つのサインの短い打撃 + クリック)
+    Rim,
+    /// カウベル (808 風: 540 / 800 Hz の矩形波 2 本をバンドパス)
+    Cowbell,
+    /// インパクト (ドロップ頭の低域のヒット: 下降するサイン + ローパスしたノイズの長い尾)
+    Impact,
+    /// サブドロップ (サイン波が音長をかけて約 1.4 オクターブ下降し、音長の終わりで消える)
+    SubDrop,
+    /// アップリフター (ノイズの上昇スイープ + 2 オクターブ上昇するトーン。長さはノートの音長)
+    Uplifter,
+    /// ダウンリフター (ノイズの下降スイープ + 2 オクターブ下降するトーン)
+    Downlifter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -685,6 +877,27 @@ pub enum NoiseKind {
     White,
     /// チップチューン風 LFSR ノイズ
     Lfsr,
+    /// LFSR の短周期モード (93 ステップ。金属的で音程感のあるノイズ)
+    Metal,
+}
+
+/// ジャンル別のドラムキット。種類 (kind) ごとの合成パラメータ (音程・ピッチの掃引・減衰・クリック・歪み・
+/// ノイズの量・フィルタ) をまとめて切り替える。`basic` (既定) は従来の音
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DrumKit {
+    #[default]
+    Basic,
+    /// 909 風: 丸く短いキック、ノイズの多いハット、4 連のクラップ
+    House,
+    /// 長くサブの効いたキック、長めのテールのクラップとスネア
+    Trance,
+    /// big room: 硬く歪んで音程の残るキック、厚いクラップ (5 連)、低いトライバルタム
+    Bigroom,
+    /// ユーロビート: 速く硬いアタックの短いキック、金属的なハット、シンセドラムのクラップ
+    Euro,
+    /// チップチューン: 三角波 (4 bit) のキック・タム、純粋なノイズのハット
+    Chip,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -700,6 +913,10 @@ pub struct DrumParams {
     pub noise: NoiseKind,
     /// 立ち上がり (秒)。0 で即時 (既定)
     pub attack: f32,
+    /// ジャンル別キット
+    pub kit: DrumKit,
+    /// 逆再生: ノートの音長ぶんを先に合成し、後ろから読む (音長の終わりにアタックが来て、ちょうど切れる)
+    pub reverse: bool,
 }
 
 impl Default for DrumParams {
@@ -711,6 +928,8 @@ impl Default for DrumParams {
             tone: 0.5,
             noise: NoiseKind::White,
             attack: 0.0,
+            kit: DrumKit::Basic,
+            reverse: false,
         }
     }
 }
@@ -721,7 +940,9 @@ serialize_non_default!(DrumParams {
     decay,
     tone,
     noise,
-    attack
+    attack,
+    kit,
+    reverse
 });
 params!(DrumParams {
     tune,
@@ -808,6 +1029,8 @@ fn osc(w: Wave, t: f32, dt: f32, duty: f32) -> f32 {
         }
         // 三角波は倍音が速く減衰するので素朴な実装で十分
         Wave::Triangle => 4.0 * (t - 0.5).abs() - 1.0,
+        // 16 段に量子化 (実機も帯域制限していないので素朴なまま)
+        Wave::Tri4 => (4.0 * (t - 0.5).abs() * 8.0).floor().min(15.0) / 7.5 - 1.0,
         Wave::Noise | Wave::Lfsr | Wave::Fm | Wave::Ks => 0.0,
     }
 }
@@ -816,6 +1039,14 @@ fn osc(w: Wave, t: f32, dt: f32, duty: f32) -> f32 {
 #[inline]
 fn lfsr_step(s: &mut u32) -> f32 {
     let bit = (*s ^ (*s >> 1)) & 1;
+    *s = (*s >> 1) | (bit << 14);
+    if *s & 1 == 0 { 1.0 } else { -1.0 }
+}
+
+/// LFSR の短周期モード (帰還をビット 6 から取る。2A03 のノイズのモードフラグ)
+#[inline]
+fn lfsr_short_step(s: &mut u32) -> f32 {
+    let bit = (*s ^ (*s >> 6)) & 1;
     *s = (*s >> 1) | (bit << 14);
     if *s & 1 == 0 { 1.0 } else { -1.0 }
 }
@@ -991,13 +1222,7 @@ impl Inst {
                     env2: p.mods.iter().any(|m| m.src == ModSrc::Env2),
                 }))
             }
-            crate::score::Instrument::Drum(p) => Inst::Drum(Box::new(Drum {
-                p: p.clone(),
-                voices: vec![DrumVoice::default(); 4],
-                sr,
-                clock: 0,
-                rng: seed,
-            })),
+            crate::score::Instrument::Drum(p) => Inst::Drum(Box::new(Drum::new(p, seed, sr))),
         }
     }
 
@@ -1409,6 +1634,8 @@ impl Synth {
 pub(crate) struct Drum {
     p: DrumParams,
     voices: Vec<DrumVoice>,
+    /// 逆再生用のバッファ (ボイスごと。発音時に音長ぶんを合成して後ろから読む。容量は使い回す)
+    rev: Vec<Vec<f32>>,
     sr: f32,
     clock: u64,
     rng: u32,
@@ -1416,6 +1643,9 @@ pub(crate) struct Drum {
 
 /// 808 系メタリック音の矩形波周波数 (Hz)
 const METAL: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
+
+/// 逆再生で合成する長さの上限 (秒)。これより長いノートは頭が無音になる (終わりの位置は変わらない)
+const REV_MAX_SEC: f32 = 8.0;
 
 #[derive(Debug, Clone, Default)]
 struct DrumVoice {
@@ -1439,9 +1669,40 @@ struct DrumVoice {
     lacc: f32,
     lout: f32,
     svf: Svf,
+    /// 胴の歪み (tanh の入力倍率) と、歪みで変わる音量の補正
+    drive: f32,
+    norm: f32,
+    /// 胴を三角波 (4 bit) にする (チップ)
+    tri: bool,
+    /// スネア: 胴の量 / ハット系: 金属音の割合 / アップリフター系: トーンの割合
+    mix: f32,
+    /// ハット系: 金属音の周波数の倍率
+    mmul: f32,
+    /// クラップ: バースト区間の長さ・間隔・余韻の時定数・余韻の音量
+    cwin: f32,
+    cgap: f32,
+    ctail: f32,
+    clev: f32,
+    /// 出力の倍率 (キットごとの音量合わせ)
+    gain: f32,
+    /// サブドロップ・リフター: 1 サンプルごとの周波数の倍率
+    fmul: f32,
+    /// 逆再生中 (rev バッファを後ろから読む)
+    rev: bool,
 }
 
 impl Drum {
+    pub(crate) fn new(p: &DrumParams, seed: u32, sr: f32) -> Drum {
+        Drum {
+            p: p.clone(),
+            voices: vec![DrumVoice::default(); 4],
+            rev: vec![vec![]; 4],
+            sr,
+            clock: 0,
+            rng: seed,
+        }
+    }
+
     fn note_on(&mut self, midi: Option<f32>, vel: f32, len: u32) {
         self.clock += 1;
         let vi = self
@@ -1470,35 +1731,88 @@ impl Drum {
                 .wrapping_add((self.clock as u32).wrapping_mul(0x9E37_79B9))
                 | 1,
             lfsr: 1,
+            drive: 1.4,
+            norm: 1.0,
+            gain: 1.0,
+            mmul: 1.0,
             ..Default::default()
         };
+        use DrumKit as K;
+        let kit = p.kit;
         match p.kind {
             DrumKind::Kick => {
-                v.f_end = 48.0 * tm;
-                v.fd = v.f_end * 4.0;
-                v.pcoef = tau(0.03);
-                v.acoef = tau(0.15 * dm);
-                v.namp = 0.6 * p.tone;
-                v.ncoef = tau(0.002);
+                // (終点 Hz, 掃引の初期量 (倍), ピッチの時定数, 減衰, クリック, クリックの時定数, 歪み, 三角波, 音量)
+                let (f, sw, pt, at, click, ct, drive, tri, gain) = match kit {
+                    K::Basic => (48.0, 4.0, 0.03, 0.15, 0.6, 0.002, 1.4, false, 1.0),
+                    K::House => (52.0, 3.5, 0.022, 0.13, 0.7, 0.003, 1.25, false, 1.0),
+                    K::Trance => (44.0, 5.0, 0.035, 0.2, 0.5, 0.002, 1.6, false, 0.85),
+                    K::Bigroom => (50.0, 6.0, 0.02, 0.24, 1.0, 0.004, 3.5, false, 0.6),
+                    K::Euro => (58.0, 5.0, 0.012, 0.11, 1.2, 0.002, 2.0, false, 1.0),
+                    K::Chip => (50.0, 3.0, 0.04, 0.15, 0.0, 0.002, 1.0, true, 1.0),
+                };
+                v.f_end = f * tm;
+                v.fd = v.f_end * sw;
+                v.pcoef = tau(pt);
+                v.acoef = tau(at * dm);
+                v.namp = click * p.tone;
+                v.ncoef = tau(ct);
+                (v.drive, v.tri, v.gain) = (drive, tri, gain);
+                if kit != K::Basic {
+                    v.norm = 1.4f32.tanh() / drive.tanh();
+                }
             }
             DrumKind::Tom => {
-                v.f_end = 110.0 * tm;
-                v.fd = v.f_end * 0.8;
-                v.pcoef = tau(0.06);
-                v.acoef = tau(0.15 * dm);
-                v.namp = 0.2 * p.tone;
+                let (f, drop, pt, at, nz, tri) = match kit {
+                    K::Basic => (110.0, 0.8, 0.06, 0.15, 0.2, false),
+                    // コンガ風: 高く、ピッチの落ちが小さい
+                    K::House => (165.0, 0.35, 0.03, 0.11, 0.05, false),
+                    K::Trance => (125.0, 0.7, 0.06, 0.17, 0.15, false),
+                    // トライバルの低いタム
+                    K::Bigroom => (85.0, 1.3, 0.05, 0.22, 0.25, false),
+                    // シンセタム (大きく落ちる)
+                    K::Euro => (140.0, 1.0, 0.07, 0.16, 0.2, false),
+                    K::Chip => (140.0, 1.5, 0.05, 0.12, 0.0, true),
+                };
+                v.f_end = f * tm;
+                v.fd = v.f_end * drop;
+                v.pcoef = tau(pt);
+                v.acoef = tau(at * dm);
+                v.namp = nz * p.tone;
                 v.ncoef = tau(0.005);
+                v.tri = tri;
             }
             DrumKind::Snare => {
-                v.f_end = 185.0 * tm;
-                v.fd = 120.0 * tm;
-                v.pcoef = tau(0.01);
-                v.acoef = tau(0.05 * dm);
-                v.namp = 0.4 + 0.6 * p.tone;
-                v.ncoef = tau(0.08 * dm);
-                v.svf.set(1500.0 * tm, 0.1, sr);
+                // (胴 Hz, 掃引 Hz, ピッチの時定数, 胴の減衰, 胴の量, ノイズの基本量, ノイズの時定数, ノイズの HPF, 三角波)
+                let (f, sw, pt, at, body, nb, nt, hp, tri) = match kit {
+                    K::Basic => (185.0, 120.0, 0.01, 0.05, 0.6, 0.4, 0.08, 1500.0, false),
+                    K::House => (200.0, 140.0, 0.008, 0.04, 0.45, 0.5, 0.07, 2200.0, false),
+                    K::Trance => (190.0, 120.0, 0.01, 0.06, 0.5, 0.45, 0.12, 1800.0, false),
+                    K::Bigroom => (175.0, 160.0, 0.012, 0.08, 0.8, 0.5, 0.15, 1200.0, false),
+                    K::Euro => (230.0, 150.0, 0.006, 0.035, 0.55, 0.5, 0.06, 2500.0, false),
+                    K::Chip => (220.0, 200.0, 0.02, 0.03, 0.25, 0.6, 0.06, 800.0, true),
+                };
+                v.f_end = f * tm;
+                v.fd = sw * tm;
+                v.pcoef = tau(pt);
+                v.acoef = tau(at * dm);
+                v.namp = nb + 0.6 * p.tone;
+                v.ncoef = tau(nt * dm);
+                v.svf.set(hp * tm, 0.1, sr);
+                (v.mix, v.tri) = (body, tri);
             }
-            DrumKind::Clap => v.svf.set(1100.0 * tm, 0.35, sr),
+            DrumKind::Clap => {
+                // (バンドパス Hz, レゾナンス, バースト区間, 間隔, 余韻の時定数, 余韻の音量, 音量)
+                let (bp, q, win, gap, tail, lev, gain) = match kit {
+                    K::Basic => (1100.0, 0.35, 0.03, 0.01, 0.1, 0.7, 1.0),
+                    K::House => (1250.0, 0.4, 0.032, 0.008, 0.12, 0.6, 1.0),
+                    K::Trance => (1000.0, 0.3, 0.033, 0.011, 0.16, 0.7, 0.95),
+                    K::Bigroom => (900.0, 0.2, 0.06, 0.012, 0.2, 0.8, 0.85),
+                    K::Euro => (1500.0, 0.45, 0.012, 0.006, 0.07, 0.6, 1.15),
+                    K::Chip => (2000.0, 0.1, 0.01, 0.01, 0.05, 0.9, 0.7),
+                };
+                v.svf.set(bp * tm, q, sr);
+                (v.cwin, v.cgap, v.ctail, v.clev, v.gain) = (win, gap, tail, lev, gain);
+            }
             DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash | DrumKind::Ride => {
                 let (fc, t) = match p.kind {
                     DrumKind::Hat => (7000.0, 0.03),
@@ -1506,10 +1820,78 @@ impl Drum {
                     DrumKind::Crash => (4500.0, 0.9),
                     _ => (5500.0, 0.6),
                 };
-                v.svf.set(fc * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
-                v.acoef = tau(t * dm);
+                let ride = p.kind == DrumKind::Ride;
+                // (フィルタの倍率, 金属音の割合, 金属音の周波数の倍率, 減衰の倍率, 音量)
+                let (fm, mix, mm, tmul, gain) = match kit {
+                    K::Basic => (1.0, if ride { 0.8 } else { 0.4 }, 1.0, 1.0, 1.0),
+                    K::House => (1.25, if ride { 0.6 } else { 0.2 }, 1.0, 0.9, 1.0),
+                    K::Trance => (1.1, if ride { 0.7 } else { 0.35 }, 1.08, 1.25, 1.0),
+                    K::Bigroom => (0.85, if ride { 0.6 } else { 0.25 }, 0.93, 1.1, 1.0),
+                    K::Euro => (1.0, if ride { 0.9 } else { 0.6 }, 1.3, 0.85, 1.0),
+                    K::Chip => (1.0, 0.0, 1.0, 0.6, if ride { 0.35 } else { 0.9 }),
+                };
+                v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
+                v.acoef = tau(t * tmul * dm);
+                (v.mix, v.mmul, v.gain) = (mix, mm, gain);
+            }
+            DrumKind::Rim => {
+                v.f_end = 1700.0 * tm;
+                v.acoef = tau(0.018 * dm);
+                v.namp = 0.5 * p.tone;
+                v.ncoef = tau(0.003);
+                v.svf.set(2500.0 * tm, 0.3, sr);
+            }
+            DrumKind::Cowbell => {
+                v.acoef = tau(0.12 * dm);
+                v.svf.set(800.0 * tm, 0.35, sr);
+            }
+            DrumKind::Impact => {
+                v.f_end = 35.0 * tm;
+                v.fd = 85.0 * tm;
+                v.pcoef = tau(0.08);
+                v.acoef = tau(0.7 * dm);
+                v.namp = 0.9 * p.tone;
+                v.ncoef = tau(0.25 * dm);
+                v.svf.set(1500.0 * tm, 0.1, sr);
+                v.drive = 2.0;
+                v.norm = 1.4f32.tanh() / 2f32.tanh();
+            }
+            DrumKind::SubDrop => {
+                // 80 Hz から音長をかけて 1.4 オクターブ下げる
+                v.f_end = 80.0 * tm;
+                v.fmul = (-1.4 / v.len as f32).exp2();
+            }
+            DrumKind::Uplifter | DrumKind::Downlifter => {
+                let up = p.kind == DrumKind::Uplifter;
+                v.f_end = if up { 250.0 } else { 1000.0 } * tm;
+                v.fmul = ((if up { 2.0 } else { -2.0 }) / v.len as f32).exp2();
+                v.mix = 0.6 * p.tone;
             }
             DrumKind::Riser | DrumKind::Fall => {}
+        }
+        if p.reverse {
+            // 音長ぶん (上限 REV_MAX_SEC) を先に合成しておき、後ろから読む
+            let n = (v.len as usize).min((REV_MAX_SEC * sr) as usize);
+            let mut fwd = v.clone();
+            let buf = &mut self.rev[vi];
+            buf.clear();
+            buf.reserve(n);
+            for i in 0..n {
+                if i % CTRL == 0 {
+                    sweep_ctrl(&mut fwd, p.kind, sr);
+                }
+                buf.push(if fwd.active {
+                    tick(&mut fwd, p, sr)
+                } else {
+                    0.0
+                });
+            }
+            // 逆再生の頭 (= 順方向の尾の切れ目) を 30 ms でフェードインしてクリックを消す
+            let fade = ((0.03 * sr) as usize).min(n / 2).max(1);
+            for (i, x) in buf.iter_mut().rev().take(fade).enumerate() {
+                *x *= i as f32 / fade as f32;
+            }
+            v.rev = true;
         }
         self.voices[vi] = v;
     }
@@ -1517,13 +1899,8 @@ impl Drum {
     fn control(&mut self) {
         let sr = self.sr;
         let k = self.p.kind;
-        if !matches!(k, DrumKind::Riser | DrumKind::Fall) {
-            return;
-        }
-        for v in self.voices.iter_mut().filter(|v| v.active) {
-            let x = v.t as f32 / v.len as f32;
-            let x = if k == DrumKind::Riser { x } else { 1.0 - x };
-            v.svf.set(400.0 * v.tm * 20f32.powf(x), 0.5, sr);
+        for v in self.voices.iter_mut().filter(|v| v.active && !v.rev) {
+            sweep_ctrl(v, k, sr);
         }
     }
 
@@ -1532,93 +1909,194 @@ impl Drum {
         let p = &self.p;
         let sr = self.sr;
         let mut out = 0.0;
-        for v in self.voices.iter_mut().filter(|v| v.active) {
-            let noise = match p.noise {
-                NoiseKind::White => rand(&mut v.noise),
-                NoiseKind::Lfsr => {
-                    v.lacc += 16000.0 * v.tm / sr;
-                    while v.lacc >= 1.0 {
-                        v.lacc -= 1.0;
-                        v.lout = lfsr_step(&mut v.lfsr);
-                    }
-                    v.lout
+        for (v, buf) in self.voices.iter_mut().zip(&self.rev).filter(|x| x.0.active) {
+            let s = if v.rev {
+                // 音長の終わりから buf.len() サンプル前に始まり、音長ちょうどで切れる
+                let i = (v.len - v.t) as usize;
+                v.t += 1;
+                if v.t >= v.len {
+                    v.active = false;
                 }
-            };
-            let t = v.t as f32 / sr;
-            let s = match p.kind {
-                DrumKind::Kick | DrumKind::Tom | DrumKind::Snare => {
-                    let body = (v.ph * TAU).sin() * v.amp;
-                    v.ph = (v.ph + (v.f_end + v.fd) / sr).fract();
-                    v.fd *= v.pcoef;
-                    let n = noise * v.namp;
-                    v.namp *= v.ncoef;
-                    if p.kind == DrumKind::Snare {
-                        let n = v.svf.process(n, FilterMode::Hp);
-                        if v.amp < 1e-4 && v.namp < 1e-4 {
-                            v.active = false;
-                        }
-                        body * 0.6 + n
-                    } else {
-                        (body * 1.4).tanh() + n
-                    }
-                }
-                DrumKind::Clap => {
-                    // 10ms 間隔の 3 連バースト + 残響
-                    let e = if t < 0.03 {
-                        (-(t % 0.01) / 0.003).exp()
-                    } else {
-                        (-(t - 0.03) / (0.1 * p.decay.max(0.05))).exp() * 0.7
-                    };
-                    if t > 0.03 && e < 1e-4 {
-                        v.active = false;
-                    }
-                    v.svf.process(noise, FilterMode::Bp) * e * 3.0
-                }
-                DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash | DrumKind::Ride => {
-                    let mut m = 0.0;
-                    for (ph, f) in v.mph.iter_mut().zip(METAL) {
-                        *ph = (*ph + f * v.tm / sr).fract();
-                        m += if *ph < 0.5 { 1.0 } else { -1.0 };
-                    }
-                    let mix = if p.kind == DrumKind::Ride { 0.8 } else { 0.4 };
-                    let x = m / 6.0 * mix + noise * (1.0 - mix);
-                    let mode = if p.kind == DrumKind::Ride {
-                        FilterMode::Bp
-                    } else {
-                        FilterMode::Hp
-                    };
-                    v.svf.process(x, mode) * v.amp * 1.5
-                }
-                DrumKind::Riser | DrumKind::Fall => {
-                    let x = v.t as f32 / v.len as f32;
-                    let a = if p.kind == DrumKind::Riser {
-                        x * x
-                    } else {
-                        (1.0 - x) * (1.0 - x)
-                    };
-                    if v.t + 1 >= v.len {
-                        v.active = false;
-                    }
-                    v.svf.process(noise, FilterMode::Bp) * a * 1.5
-                }
-            };
-            let s = if p.attack > 0.0 {
-                s * (t / p.attack).min(1.0)
+                if i <= buf.len() { buf[i - 1] } else { 0.0 }
             } else {
-                s
+                tick(v, p, sr)
             };
-            v.amp *= v.acoef;
-            if v.amp < 1e-4
-                && !matches!(
-                    p.kind,
-                    DrumKind::Snare | DrumKind::Clap | DrumKind::Riser | DrumKind::Fall
-                )
-            {
-                v.active = false;
-            }
-            v.t += 1;
             out += s * v.vel;
         }
         (out, out)
     }
+}
+
+/// 長さに沿って変わるフィルタ (ライザー・リフター) を制御レートで更新する
+fn sweep_ctrl(v: &mut DrumVoice, k: DrumKind, sr: f32) {
+    if !matches!(
+        k,
+        DrumKind::Riser | DrumKind::Fall | DrumKind::Uplifter | DrumKind::Downlifter
+    ) {
+        return;
+    }
+    let x = v.t as f32 / v.len as f32;
+    let x = if matches!(k, DrumKind::Riser | DrumKind::Uplifter) {
+        x
+    } else {
+        1.0 - x
+    };
+    v.svf.set(400.0 * v.tm * 20f32.powf(x), 0.5, sr);
+}
+
+/// 胴の波形 (サインか 4 bit の三角波)。位相 0 で 0 から上がる
+#[inline]
+fn body_wave(ph: f32, tri: bool) -> f32 {
+    if tri {
+        let x = 4.0 * ((ph + 0.75).fract() - 0.5).abs() - 1.0;
+        ((x + 1.0) * 8.0).floor().min(15.0) / 7.5 - 1.0
+    } else {
+        (ph * TAU).sin()
+    }
+}
+
+/// 1 ボイスを 1 サンプル進める (ベロシティを掛ける前の値)。鳴り終わったら active を落とす
+#[inline]
+fn tick(v: &mut DrumVoice, p: &DrumParams, sr: f32) -> f32 {
+    let noise = match p.noise {
+        NoiseKind::White => rand(&mut v.noise),
+        NoiseKind::Lfsr | NoiseKind::Metal => {
+            v.lacc += 16000.0 * v.tm / sr;
+            while v.lacc >= 1.0 {
+                v.lacc -= 1.0;
+                v.lout = if p.noise == NoiseKind::Lfsr {
+                    lfsr_step(&mut v.lfsr)
+                } else {
+                    lfsr_short_step(&mut v.lfsr)
+                };
+            }
+            v.lout
+        }
+    };
+    let t = v.t as f32 / sr;
+    let s = match p.kind {
+        DrumKind::Kick | DrumKind::Tom | DrumKind::Snare => {
+            let body = body_wave(v.ph, v.tri) * v.amp;
+            v.ph = (v.ph + (v.f_end + v.fd) / sr).fract();
+            v.fd *= v.pcoef;
+            let n = noise * v.namp;
+            v.namp *= v.ncoef;
+            if p.kind == DrumKind::Snare {
+                let n = v.svf.process(n, FilterMode::Hp);
+                if v.amp < 1e-4 && v.namp < 1e-4 {
+                    v.active = false;
+                }
+                body * v.mix + n
+            } else {
+                (body * v.drive).tanh() * v.norm * v.gain + n
+            }
+        }
+        DrumKind::Clap => {
+            // 間隔 cgap のバーストを cwin まで + 残響
+            let e = if t < v.cwin {
+                (-(t % v.cgap) / 0.003).exp()
+            } else {
+                (-(t - v.cwin) / (v.ctail * p.decay.max(0.05))).exp() * v.clev
+            };
+            if t > v.cwin && e < 1e-4 {
+                v.active = false;
+            }
+            v.svf.process(noise, FilterMode::Bp) * e * 3.0 * v.gain
+        }
+        DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash | DrumKind::Ride => {
+            let mut m = 0.0;
+            for (ph, f) in v.mph.iter_mut().zip(METAL) {
+                *ph = (*ph + f * v.mmul * v.tm / sr).fract();
+                m += if *ph < 0.5 { 1.0 } else { -1.0 };
+            }
+            let x = m / 6.0 * v.mix + noise * (1.0 - v.mix);
+            let mode = if p.kind == DrumKind::Ride {
+                FilterMode::Bp
+            } else {
+                FilterMode::Hp
+            };
+            v.svf.process(x, mode) * v.amp * 1.5 * v.gain
+        }
+        DrumKind::Rim => {
+            // 1.7 kHz と 0.47 倍の 2 つのサイン + バンドパスしたクリック
+            let a = (v.ph * TAU).sin() * 0.6 + (v.mph[0] * TAU).sin() * 0.5;
+            v.ph = (v.ph + v.f_end / sr).fract();
+            v.mph[0] = (v.mph[0] + v.f_end * 0.276 / sr).fract();
+            let n = v.svf.process(noise * v.namp, FilterMode::Bp);
+            v.namp *= v.ncoef;
+            (a * v.amp + n) * 1.2
+        }
+        DrumKind::Cowbell => {
+            let mut m = 0.0;
+            for (ph, f) in v.mph.iter_mut().zip([540.0, 800.0]) {
+                *ph = (*ph + f * v.tm / sr).fract();
+                m += if *ph < 0.5 { 0.5 } else { -0.5 };
+            }
+            v.svf.process(m, FilterMode::Bp) * v.amp * 2.0
+        }
+        DrumKind::Impact => {
+            let body = (v.ph * TAU).sin() * v.amp;
+            v.ph = (v.ph + (v.f_end + v.fd) / sr).fract();
+            v.fd *= v.pcoef;
+            let n = v.svf.process(noise * v.namp, FilterMode::Lp);
+            v.namp *= v.ncoef;
+            if v.amp < 1e-4 && v.namp < 1e-4 {
+                v.active = false;
+            }
+            (body * v.drive).tanh() * v.norm + n
+        }
+        DrumKind::SubDrop => {
+            // 5 ms で立ち上がり、音長の終わりで 0 になるように直線で消える
+            let x = v.t as f32 / v.len as f32;
+            let a = (t / 0.005).min(1.0) * (1.0 - x);
+            let s = (v.ph * TAU).sin();
+            v.ph = (v.ph + v.f_end / sr).fract();
+            v.f_end *= v.fmul;
+            if v.t + 1 >= v.len {
+                v.active = false;
+            }
+            s * a
+        }
+        DrumKind::Riser | DrumKind::Fall | DrumKind::Uplifter | DrumKind::Downlifter => {
+            let x = v.t as f32 / v.len as f32;
+            let up = matches!(p.kind, DrumKind::Riser | DrumKind::Uplifter);
+            let a = if up { x * x } else { (1.0 - x) * (1.0 - x) };
+            if v.t + 1 >= v.len {
+                v.active = false;
+            }
+            let n = v.svf.process(noise, FilterMode::Bp) * a * 1.5;
+            if matches!(p.kind, DrumKind::Riser | DrumKind::Fall) {
+                n
+            } else {
+                // トーン: 鋸歯状波 (素朴) を音長かけて 2 オクターブ上下させる
+                let tone = 2.0 * v.ph - 1.0;
+                v.ph = (v.ph + v.f_end / sr).fract();
+                v.f_end *= v.fmul;
+                n * (1.0 - v.mix) + tone * a * v.mix * 0.5
+            }
+        }
+    };
+    let s = if p.attack > 0.0 {
+        s * (t / p.attack).min(1.0)
+    } else {
+        s
+    };
+    v.amp *= v.acoef;
+    if v.amp < 1e-4
+        && !matches!(
+            p.kind,
+            DrumKind::Snare
+                | DrumKind::Clap
+                | DrumKind::Riser
+                | DrumKind::Fall
+                | DrumKind::Uplifter
+                | DrumKind::Downlifter
+                | DrumKind::SubDrop
+                | DrumKind::Impact
+        )
+    {
+        v.active = false;
+    }
+    v.t += 1;
+    s
 }

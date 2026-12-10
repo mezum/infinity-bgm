@@ -370,9 +370,11 @@ impl Score {
                     ));
                 }
             }
-            if c.pickup < 0.0 || c.pickup >= c.len() {
+            // notes の clip は全体を pickup にできる (配置位置でちょうど終わる素材。逆再生の FX など)
+            let max_ok = c.pickup < c.len() || (c.notes.is_some() && c.pickup == c.len());
+            if c.pickup < 0.0 || !max_ok {
                 return Err(format!(
-                    "{path}: pickup は 0 以上かつ clip の長さ未満にしてください"
+                    "{path}: pickup は 0 以上かつ clip の長さ未満 (notes なら長さ以下) にしてください"
                 ));
             }
             if c.curve == Curve::Exp
