@@ -327,6 +327,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     layer_copies(&mut b, &plan);
     sound::instruments(&mut b, &plan);
     sound::stereo(&mut b, &plan);
+    form::gaps(&mut b, &plan);
     let mut score = b.finish(&plan);
     score.mood = Some(crate::score::MoodInfo {
         setting: opts.mood,
@@ -2505,6 +2506,10 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.hold("lead", "fx.delay.mix", a, 0.2);
             let env = b.env("delay_throw", "0=0.2 2=0.2 2=0.5 4=0.5", false);
             b.auto("lead", &env, e - 1, "fx.delay.mix");
+            // 投げた後は次のセクションの頭で元に戻す (戻さないと次の配置まで直線で下がり続ける)
+            if e <= p.bars {
+                b.hold("lead", "fx.delay.mix", e, 0.2);
+            }
             fills(b, s, next, rng, 0.6);
         }
         Break => {

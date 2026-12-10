@@ -262,6 +262,8 @@ struct Event {
 enum Target {
     Volume,
     Pan,
+    /// fx の前の入力ゲイン (0〜1)。0 で直接音だけ止まり、リバーブ・ディレイの余韻は残る
+    Input,
     Inst(String),
     Fx(usize, String),
 }
@@ -296,11 +298,12 @@ impl Lane {
     }
 }
 
-/// "volume" / "pan" / "fx.<種類か番号>.<名前>" / それ以外は音源のプロパティ
+/// "volume" / "pan" / "input" / "fx.<種類か番号>.<名前>" / それ以外は音源のプロパティ
 fn parse_target(param: &str, fx: &[FxSpec], inst: Option<&mut Inst>) -> Result<Target, String> {
     match param {
         "volume" => return Ok(Target::Volume),
         "pan" if inst.is_some() => return Ok(Target::Pan),
+        "input" if inst.is_some() => return Ok(Target::Input),
         _ => {}
     }
     if let Some(rest) = param.strip_prefix("fx.") {
@@ -356,6 +359,9 @@ struct TrackRt {
     pan: f32,
     gl: f32,
     gr: f32,
+    /// fx の前の入力ゲイン (目標値と、~5ms で追従する現在値)
+    input: f32,
+    gi: f32,
 }
 
 /// 譜面を解決した結果の時間軸情報
@@ -629,6 +635,8 @@ impl Renderer {
                 pan: t.pan,
                 gl: 0.0,
                 gr: 0.0,
+                input: 1.0,
+                gi: 1.0,
             });
         }
         for t in &mut tracks {
@@ -772,6 +780,7 @@ impl Renderer {
                     match &l.target {
                         Target::Volume => t.volume = v,
                         Target::Pan => t.pan = v,
+                        Target::Input => t.input = v,
                         Target::Inst(name) => {
                             t.inst.set(name, v);
                         }
@@ -951,6 +960,14 @@ impl TrackRt {
                 self.ei += 1;
             }
             (bl[i], br[i]) = self.inst.next();
+            if self.gi != 1.0 || self.input != 1.0 {
+                self.gi += (self.input - self.gi) * 0.004;
+                if (self.gi - self.input).abs() < 1e-4 {
+                    self.gi = self.input;
+                }
+                bl[i] *= self.gi;
+                br[i] *= self.gi;
+            }
         }
         for fx in &mut self.fx {
             fx.process_sc(&mut bl[..n], &mut br[..n], sc, ctx);

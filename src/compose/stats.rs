@@ -266,9 +266,11 @@ pub fn kick_beats(s: &Score) -> Vec<f64> {
     let mut v: Vec<f64> = s
         .tracks
         .iter()
-        .filter(
-            |t| matches!(&t.inst, Instrument::Drum(d) if d.kind == DrumKind::Kick && !d.reverse),
-        )
+        // ギャップのフィルのキック (`gap_kick`、form.rs) は数えない (曲の勢いの指標を変えない)
+        .filter(|t| {
+            matches!(&t.inst, Instrument::Drum(d) if d.kind == DrumKind::Kick && !d.reverse)
+                && !t.name.starts_with("gap_")
+        })
         .flat_map(|t| expand(s, &t.name).into_iter().map(|e| e.beat))
         .collect();
     v.sort_by(f64::total_cmp);

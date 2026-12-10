@@ -7,7 +7,9 @@
 //! 変奏の音は [`vary`] が編曲の後に付ける (セクション内の装飾だけで、セクションの境界は変えない)
 
 use super::{Builder, Genre, Part, Part::*, Plan, Rng};
-use crate::score::{Follow, Placement, Pos};
+use crate::fx::FxSpec;
+use crate::score::{Placement, Pos};
+use std::collections::BTreeMap;
 
 /// セクションの変奏 (セクション内の装飾)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -498,7 +500,7 @@ pub(super) fn vary(b: &mut Builder, p: &Plan) {
         let (a, e) = (s.at, s.end());
         match s.var {
             Var::Plain => {}
-            Var::Gap(beats) if p.kime != Some(e - 1) => gap(b, p, e - 1, beats),
+            // ギャップは全トラックが揃ってから付ける (`gaps`)
             Var::Gap(_) => {}
             Var::HalfTime => half_time(b, backbeat, a, e),
             Var::Fake => {
@@ -523,22 +525,230 @@ pub(super) fn vary(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// `bar` 小節の最後の `beats` 拍を無音にする (マスター音量のオートメーション。次の小節頭で戻す)。
-/// リバーブの尾もマスターで切る (ギャップの後のドロップの頭が強く当たる)
+/// ギャップのフィルの種類
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GapFill {
+    /// 次のセクションのメロディの弱起 (アウフタクト) がフィルの役をする
+    Pickup,
+    /// スネアの 16 分 (32 分) の連打
+    Snare,
+    /// キックの 16 分の連打
+    Kick,
+    /// リバースのクラッシュ (チップはノイズのスイープ) がドロップの頭へ膨らむ
+    Swell,
+}
+
+/// ギャップの長さ (拍) → フィルの長さ (拍)。1 拍のギャップは前半を残響、最後の 8 分 (時々 16 分) をフィルにする。
+/// 2 拍・1 小節は最後の 1 拍
+pub(super) fn gap_fill_len(beats: u8, r: &mut Rng) -> f64 {
+    let short = r.chance(0.3);
+    match (beats, short) {
+        (1, true) => 0.25,
+        (1, false) => 0.5,
+        _ => 1.0,
+    }
+}
+
+/// ドロップ前のギャップ (`Var::Gap`) の音を付ける。全トラックが揃った後 (`generate` の最後) に呼ぶ。
+///
+/// - 残響: マスター音量ではなく、各トラックの fx の前の入力ゲイン (`input`) を絞る。直接音は止まり、
+///   トラックのリバーブ・ディレイの余韻は鳴り続ける。リバーブの `size` をギャップの間に 0 へ下げて余韻を
+///   ドロップの頭までに減衰させ、ドロップの頭の半拍は `size` 0・ディレイの帰還 0 のままにして余韻を消し、
+///   ドロップの 1 拍目のキックとベースを濁らせない
+/// - フィル: 最後の 1 拍 (1 拍のギャップは最後の 8 分か 16 分) をアウフタクトのフィルにする。
+///   次のセクションのメロディに弱起があればそれがフィル (そのトラックは弱起の頭で開ける)。無ければジャンルと
+///   シードでスネア / キックの連打 (元のトラックを写した専用のトラック `gap_snare` / `gap_kick`) か、
+///   リバースのクラッシュ (FX のトラックをフィルの頭で開ける) を選ぶ。変わり目の吸い込み系の FX (リバースの
+///   クラッシュ・キック・クラップ) はフィルがリバースのときだけフィルの頭から鳴らし、他はギャップの間は止める
+pub(super) fn gaps(b: &mut Builder, p: &Plan) {
+    for s in &p.secs {
+        let Var::Gap(beats) = s.var else { continue };
+        let bar = s.end() - 1;
+        if p.kime == Some(bar) {
+            continue;
+        }
+        gap(b, p, bar, beats);
+    }
+}
+
+/// `bar` 小節の最後の `beats` 拍のギャップ
 fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
-    let v = super::master_volume(p.genre);
-    let s = 4.0 - beats as f64;
-    let text = format!("0={v} {s}={v} {}=0 3.98=0 4={v}", s + 0.02);
-    let clip = b.env(&format!("gap_{beats}_{v}"), &text, false);
-    b.master.push(Placement {
-        clip,
-        at: Pos::bar(bar),
-        loops: 1,
-        transpose: 0,
-        octave: 0,
-        follow: Follow::None,
-        param: Some("volume".into()),
-    });
+    use super::transition::{Fx, fx_at};
+    let mut r = Rng::new(p.seed, &format!("gap{bar}"));
+    let drop = bar + 1;
+    let start = 4.0 - beats as f64;
+    let flen = gap_fill_len(beats, &mut r);
+    // 次のセクションの頭に弱起のある配置 (メロディ・その写し)。弱起の頭 (ギャップの小節の拍)
+    let mut open: BTreeMap<String, f64> = BTreeMap::new();
+    for t in &b.tracks {
+        let pk = t
+            .clips
+            .iter()
+            // 変わり目の FX の吸い込み (`fx_in_*`) は弱起に数えない
+            .filter(|c| c.param.is_none() && c.at == Pos::bar(drop) && !c.clip.starts_with("fx_"))
+            .map(|c| b.clips[&c.clip].pickup)
+            .fold(0.0, f64::max);
+        if pk > 0.0 {
+            open.insert(t.name.clone(), 4.0 - pk);
+        }
+    }
+    let swell = if p.genre == Genre::Chiptune {
+        Fx::ChipSweep
+    } else {
+        Fx::RevCrash
+    };
+    let kind = if !open.is_empty() {
+        GapFill::Pickup
+    } else {
+        let w: &[(GapFill, f64)] = match p.genre {
+            Genre::House => &[
+                (GapFill::Snare, 0.35),
+                (GapFill::Kick, 0.35),
+                (GapFill::Swell, 0.3),
+            ],
+            Genre::Trance => &[
+                (GapFill::Snare, 0.5),
+                (GapFill::Kick, 0.2),
+                (GapFill::Swell, 0.3),
+            ],
+            Genre::Edm => &[
+                (GapFill::Snare, 0.4),
+                (GapFill::Kick, 0.35),
+                (GapFill::Swell, 0.25),
+            ],
+            Genre::Eurobeat => &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],
+            Genre::Chiptune => &[
+                (GapFill::Snare, 0.5),
+                (GapFill::Kick, 0.3),
+                (GapFill::Swell, 0.2),
+            ],
+        };
+        let k = *r.weighted(w);
+        match k {
+            GapFill::Swell if !b.has(swell.track()) => GapFill::Snare,
+            GapFill::Kick if !b.has("kick") => GapFill::Snare,
+            _ => k,
+        }
+    };
+    let fill_at = 4.0 - flen;
+    match kind {
+        GapFill::Pickup => {}
+        GapFill::Swell => {
+            // 既に同じ小節頭へ向かう吸い込みがあれば、その最後の部分がフィルになる
+            let placed = b
+                .tracks
+                .iter()
+                .filter(|t| t.name == swell.track())
+                .flat_map(|t| &t.clips)
+                .any(|pl| pl.param.is_none() && pl.at == Pos::bar(drop));
+            if !placed {
+                fx_at(b, swell, drop, flen);
+            }
+            // 吸い込み系の FX はフィルの頭から鳴らす
+            for fx in [
+                Fx::RevCrash,
+                Fx::RevKick,
+                Fx::RevClap,
+                Fx::Uplift,
+                Fx::ChipSweep,
+            ] {
+                open.insert(fx.track().into(), fill_at);
+            }
+        }
+        GapFill::Snare | GapFill::Kick => {
+            let (src, name) = if kind == GapFill::Kick {
+                ("kick", "gap_kick")
+            } else {
+                ("snare", "gap_snare")
+            };
+            if let Some(t) = b.tracks.iter().find(|t| t.name == src).cloned() {
+                if !b.has(name) {
+                    // サイドチェインの検出元を参照する fx と、リバーブ・ディレイ (フィルの尾をドロップに残さない) は写さない
+                    let fx =
+                        t.fx.into_iter()
+                            .filter(|f| {
+                                f.source().is_none_or(str::is_empty)
+                                    && !matches!(f, FxSpec::Reverb(_) | FxSpec::Delay(_))
+                            })
+                            .collect();
+                    let def = b.defaults.get(src).copied().unwrap_or_default();
+                    b.track(name, t.inst, t.volume, t.pan, fx, def);
+                }
+                let text = match (kind, flen) {
+                    (GapFill::Kick, 1.0) => "x:16@75 x@85 x@100 x@120",
+                    (GapFill::Kick, 0.5) => "x:16@95 x@120",
+                    (GapFill::Kick, _) => "x:32@100 x@120",
+                    (_, 1.0) => "x:16@70 x@85 x@100 x@120",
+                    (_, 0.5) => "x:16@95 x@120",
+                    _ => "x:32@105 x@125",
+                };
+                let clip = b.notes(&format!("gap_fill_{}_{flen}", src), text);
+                let (follow, octave) = b.defaults.get(src).copied().unwrap_or_default();
+                b.place(
+                    name,
+                    Placement {
+                        clip,
+                        at: Pos {
+                            bar,
+                            beat: fill_at + 1.0,
+                        },
+                        loops: 1,
+                        transpose: 0,
+                        octave,
+                        follow,
+                        param: None,
+                    },
+                );
+            }
+        }
+    }
+    // 入力ゲイン: ギャップの頭で閉じ、ドロップの頭 (弱起・フィルのトラックはその頭) の少し前で開く。
+    // フィルの専用トラック (`gap_*`) は閉じない
+    let f = |x: f64| (x * 1000.0).round() / 1000.0;
+    let names: Vec<String> = b
+        .tracks
+        .iter()
+        .filter(|t| t.clips.iter().any(|c| c.param.is_none()))
+        .map(|t| t.name.clone())
+        .collect();
+    for name in names {
+        let at = open.get(&name).copied().unwrap_or(4.0);
+        // 弱起がギャップの頭より前から鳴るトラックも閉じない
+        if !name.starts_with("gap_") && at > start + 0.01 {
+            let o = f(at - 0.02).max(start);
+            let c = b.env(
+                &format!("gap_in_{start}_{o}"),
+                &format!("0=1 {start}=1 {start}=0 {o}=0 {o}=1 4=1"),
+                false,
+            );
+            b.auto(&name, &c, bar, "input");
+        }
+        // 余韻: ギャップの間にリバーブの size を 0 へ下げていき (尾がだんだん短くなってドロップの頭で消える)、
+        // ドロップの頭の半拍はリバーブを短く (size 0)・ディレイの帰還を 0 にしたまま、その後で元に戻す。
+        // 長いパッドのリバーブ (size 0.9 以上) をそのまま鳴らすとギャップが洗い流されて「間」にならない
+        let t = b.tracks.iter().find(|t| t.name == name).unwrap();
+        let size = t.fx.iter().find_map(|x| match x {
+            FxSpec::Reverb(r) => Some(r.size),
+            _ => None,
+        });
+        let fb = t.fx.iter().find_map(|x| match x {
+            FxSpec::Delay(d) => Some(d.feedback),
+            _ => None,
+        });
+        for (v, param, from) in [
+            (size, "fx.reverb.size", start),
+            (fb, "fx.delay.feedback", 4.0),
+        ] {
+            if let Some(v) = v {
+                let c = b.env(
+                    &format!("gap_tail_{from}_{v}"),
+                    &format!("0={v} {from}={v} 4=0 4.5=0 4.5={v}"),
+                    false,
+                );
+                b.auto(&name, &c, bar, param);
+            }
+        }
+    }
 }
 
 /// [a, e) 小節のキックを 1 拍目だけ、バックビートを 3 拍目だけにする (BPM はそのままで半分の速さに聞かせる)
