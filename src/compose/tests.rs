@@ -187,3 +187,39 @@ fn render_all() {
         }
     }
 }
+
+/// メロディ指標のジャンル別平均を表にする (改善前後の比較用:
+/// `cargo test --release -- --ignored melody_report --nocapture`)
+#[test]
+#[ignore]
+fn melody_report() {
+    println!(
+        "| genre | 同音 | 2 度 | 3 度 | 4〜5 度 | 6 度以上 | 音階の連続 最長 | 連続の割合 | 音価の種類 | 最高音の位置 | 強拍 CT | リズムの種類 | 最頻リズム |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..105).collect();
+    for g in GENRES {
+        let ms: Vec<MelodyStats> = seeds
+            .iter()
+            .map(|&seed| analyze(&generate(g, seed, &Options::default())))
+            .collect();
+        let n = ms.len() as f64;
+        let avg = |f: &dyn Fn(&MelodyStats) -> f64| ms.iter().map(f).sum::<f64>() / n;
+        println!(
+            "| {g:?} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.1} (最大 {}) | {:.2} | {:.1} | {:.2} | {:.2} | {:.1} | {:.2} |",
+            avg(&|m| m.intervals[0]),
+            avg(&|m| m.intervals[1]),
+            avg(&|m| m.intervals[2]),
+            avg(&|m| m.intervals[3]),
+            avg(&|m| m.intervals[4]),
+            avg(&|m| m.max_scale_run as f64),
+            ms.iter().map(|m| m.max_scale_run).max().unwrap(),
+            avg(&|m| m.scale_run_ratio),
+            avg(&|m| m.dur_kinds as f64),
+            avg(&|m| m.climax_pos),
+            avg(&|m| m.strong_chord_tone),
+            avg(&|m| m.distinct_rhythms as f64),
+            avg(&|m| m.top_rhythm_share),
+        );
+    }
+}
