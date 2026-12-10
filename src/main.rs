@@ -9,15 +9,16 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
-  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--transition 種類|auto] [--priority low|normal] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--skip-after 秒] [--scrub-after 秒]   (GUI)
+  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--skip-after 秒] [--scrub-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
-                    [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--stop-after トランジション数] [--seed N] [--skip-every 秒]
+                    [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto]
   infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4]
   infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--no-ftz] [--no-fx]
-  infinity-bgm generate [--genre house|trance|edm|eurobeat|chiptune] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [-o song.yaml] [--stats]
+  infinity-bgm generate [--genre house|trance|edm|eurobeat|chiptune] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats]
 
-トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll";
+トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll
+明るさ (--mood): 1 = very-dark (とても暗い), 2 = dark, 3 = neutral (中間), 4 = bright, 5 = very-bright (とても明るい), auto (おまかせ、既定)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -116,6 +117,7 @@ fn load(path: &str) -> Result<Score, String> {
 fn cmd_play(args: &[String]) -> Result<(), String> {
     let (mut files, mut genres, mut cfg, mut stop_after, mut skip_every) =
         (vec![], vec![], Config::default(), None, None);
+    let mut mood = None;
     cfg.seed = engine::time_seed(); // --seed で上書きできる
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -164,6 +166,7 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
                     genres.push(g.parse::<infinity_bgm::score::Genre>()?);
                 }
             }
+            "--mood" => mood = infinity_bgm::compose::parse_mood(&val()?)?,
             _ => files.push(a.clone()),
         }
     }
@@ -184,7 +187,7 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
             } else {
                 &genres
             };
-            return Ok(compose_next(genres, opts.after.as_ref()));
+            return Ok(compose_next(genres, opts.after.as_ref(), mood));
         }
         let f = &files[i % files.len()];
         i += 1;
@@ -263,14 +266,16 @@ fn status_line(s: &Status) -> String {
     let mmss = |t: f64| format!("{}:{:02}", t as u64 / 60, t as u64 % 60);
     let mut line = match &s.current {
         Some(c) => format!(
-            "{} {}/{} {} 小節{} {:.0}bpm {}",
+            "{} {}/{} {} 小節{} {:.0}bpm {}{}",
             c.title,
             mmss(c.position),
             mmss(c.length),
             c.section.as_deref().unwrap_or("-"),
             c.bar,
             c.bpm,
-            c.key
+            c.key,
+            c.mood
+                .map_or(String::new(), |m| format!(" 明るさ {:+.2}", m.brightness))
         ),
         None => "(準備中)".into(),
     };
@@ -458,6 +463,7 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
             "--seed" => seed = Some(val()?.parse::<u64>().map_err(|e| format!("--seed: {e}"))?),
             "--bpm" => opts.bpm = Some(val()?.parse::<f64>().map_err(|e| format!("--bpm: {e}"))?),
             "--title" => opts.title = Some(val()?),
+            "--mood" => opts.mood = compose::parse_mood(&val()?)?,
             // 前の曲の譜面に合わせる (テンポ・キー・イントロのコード)
             "--after" => {
                 let f = val()?;
@@ -486,7 +492,7 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
     }
     let secs = score.bars as f64 * 240.0 / score.tempo[0].bpm;
     eprintln!(
-        "{} ({:?}, seed {seed}, {} BPM, {} {:?}, {} 小節, {}:{:02})",
+        "{} ({:?}, seed {seed}, {} BPM, {} {:?}, {} 小節, {}:{:02}, 明るさ {:+.2} ({}))",
         score.title,
         genre,
         score.tempo[0].bpm,
@@ -494,7 +500,9 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
         score.key[0].scale,
         score.bars,
         secs as u32 / 60,
-        secs as u32 % 60
+        secs as u32 % 60,
+        score.mood.map_or(0.0, |m| m.brightness),
+        compose::mood_label(opts.mood)
     );
     if stats {
         eprintln!("{}", compose::analyze(&score));

@@ -110,6 +110,8 @@ pub struct RenderMeta {
     pub tempo: Vec<TempoMark>,
     /// キー変化点 (先頭は 0)
     pub keys: Vec<KeyMark>,
+    /// 明るさ (譜面のメタ情報。表示用)
+    pub mood: Option<crate::score::MoodInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -675,6 +677,7 @@ impl Renderer {
                     scale: k.scale,
                 })
                 .collect(),
+            mood: score.mood,
         };
         let ctx = Ctx {
             sr,

@@ -211,12 +211,10 @@ impl Song {
         )
     }
 
-    /// キーの「相対長調の主音」のピッチクラス (短調系は +3 半音)
+    /// キーの「相対長調の主音」のピッチクラス (短調系は +3 半音。[`crate::compose::class_offset`])
     fn key_class(&self, frame: u64) -> i32 {
         let k = self.meta.key_at(frame);
-        let iv = k.scale.intervals();
-        let minor = iv.contains(&3) && !iv.contains(&4);
-        (k.root.midi + if minor { 3 } else { 0 }).rem_euclid(12)
+        (k.root.midi + crate::compose::class_offset(k.scale)).rem_euclid(12)
     }
 }
 
@@ -1925,6 +1923,7 @@ mod tests {
                     root: crate::score::Root::parse("A").unwrap(),
                     scale: crate::score::Scale::Minor,
                 }],
+                mood: None,
             },
             vec![],
         ))
@@ -2820,7 +2819,11 @@ mod tests {
             } else {
                 dj.next_link()
             };
-            let s = next(&[], after.clone().map(|a| After { link, ..a }).as_ref());
+            let s = next(
+                &[],
+                after.clone().map(|a| After { link, ..a }).as_ref(),
+                None,
+            );
             let minor = s.key[0].scale.semis(2) == 3;
             keys.push((s.key[0].root.midi.rem_euclid(12), minor));
             let first = (s.key[0].root.midi + if minor { 3 } else { 0 }).rem_euclid(12);

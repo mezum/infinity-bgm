@@ -20,9 +20,9 @@ mod title;
 mod transition;
 
 pub use stats::{
-    ChordColors, Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze, bar_masks,
-    chord_colors, clashes, climax, color_places, foreshadow_lead, kick_beats, nct, rubs,
-    sus_places,
+    Brightness, ChordColors, Clashes, Climax, MELODY_TRACKS, MelodyStats, Nct, NctKind, analyze,
+    bar_masks, brightness, chord_colors, clashes, climax, color_places, foreshadow_lead,
+    kick_beats, mode_brightness, nct, rubs, sus_places,
 };
 
 use crate::fx::{FilterFx, FxSpec};
@@ -52,6 +52,44 @@ pub struct Options {
     pub avoid_titles: Vec<String>,
     /// 前の曲 (DJ で重ねる相手)。あればテンポ・キー・イントロのコードを合わせる (README の「曲の繋ぎ目の和声」)
     pub after: Option<After>,
+    /// 明るさの設定 (-2 とても暗い 〜 2 とても明るい、None = おまかせ)。スケール・進行・借用和音・転調の選び方を
+    /// 寄せる (docs/harmony.md 11 章)。おまかせでは従来と同じ乱数の使い方をするので、同じシードから同じ曲になる
+    pub mood: Option<i8>,
+}
+
+/// 明るさの設定の名前 (GUI・CLI・表示用)。None はおまかせ
+pub const MOODS: [(Option<i8>, &str, &str); 6] = [
+    (None, "auto", "おまかせ"),
+    (Some(-2), "very-dark", "とても暗い"),
+    (Some(-1), "dark", "暗い"),
+    (Some(0), "neutral", "中間"),
+    (Some(1), "bright", "明るい"),
+    (Some(2), "very-bright", "とても明るい"),
+];
+
+/// 明るさの設定の日本語名
+pub fn mood_label(m: Option<i8>) -> &'static str {
+    MOODS.iter().find(|x| x.0 == m).map_or("?", |x| x.2)
+}
+
+/// `--mood` の値: 1〜5 (1 = とても暗い、5 = とても明るい)、名前 (very-dark / dark / neutral / bright / very-bright)、
+/// auto (おまかせ)
+pub fn parse_mood(v: &str) -> Result<Option<i8>, String> {
+    let v = v.trim().to_ascii_lowercase().replace('_', "-");
+    if let Ok(n) = v.parse::<i8>()
+        && (1..=5).contains(&n)
+    {
+        return Ok(Some(n - 3));
+    }
+    let v = match v.as_str() {
+        "mid" | "middle" | "normal" => "neutral",
+        "verydark" => "very-dark",
+        "verybright" => "very-bright",
+        x => x,
+    };
+    MOODS.iter().find(|x| x.1 == v).map(|x| x.0).ok_or(format!(
+        "--mood: '{v}' (1〜5、very-dark / dark / neutral / bright / very-bright、auto)"
+    ))
 }
 
 /// 前の曲からこの曲への繋ぎの区分。DJ が作曲前に決める ([`crate::dj::Dj::next_link`])
@@ -86,8 +124,6 @@ pub struct After {
 impl After {
     pub fn of(s: &Score) -> After {
         let k = s.key.last().unwrap();
-        let iv = k.scale.intervals();
-        let minor = iv.contains(&3) && !iv.contains(&4);
         let mut bars = bar_masks(s);
         let n = bars.len();
         bars = if n >= 16 {
@@ -109,9 +145,21 @@ impl After {
             link: Link::Overlap,
             tail,
             bpm: s.tempo.last().unwrap().bpm,
-            key_class: (k.root.midi + if minor { 3 } else { 0 }).rem_euclid(12),
+            key_class: (k.root.midi + class_offset(k.scale)).rem_euclid(12),
             bars,
         }
+    }
+}
+
+/// キーの「相対長調の主音」の主音からの半音 ([`After::key_class`]・DJ のキーの比較)。3 度が短い旋法は +3
+/// (短調・ドリア。ドリアは従来どおり平行短調と同じ扱い)、リディアは +7、フリギアは +8 (同じ音の長調の主音)
+pub fn class_offset(scale: Scale) -> i32 {
+    let iv = scale.intervals();
+    match scale {
+        Scale::Lydian => 7,
+        Scale::Phrygian => 8,
+        _ if iv.contains(&3) && !iv.contains(&4) => 3,
+        _ => 0,
     }
 }
 
@@ -142,13 +190,13 @@ impl std::str::FromStr for Genre {
 
 /// 無限再生用: 呼ぶたびに、有効なジャンル (空なら全ジャンル) からランダムに 1 曲作る関数を返す。
 /// 同じ `seed` と同じ呼び出し列からは同じ曲順になる。
-/// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)
-pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Send {
+/// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)、`mood` は明るさの設定 ([`Options::mood`])
+pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>, Option<i8>) -> Score + Send {
     let mut state = seed;
     // 直近の曲名の単語 (同じ単語が近くで続かないように、次の曲名ではこれを避ける)
     let mut recent: std::collections::VecDeque<String> = Default::default();
     let mut titles: std::collections::VecDeque<String> = Default::default();
-    move |genres, after| {
+    move |genres, after, mood| {
         // SplitMix64
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = state;
@@ -165,6 +213,7 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>) -> Score + Sen
             after: after.cloned(),
             avoid_words: recent.iter().cloned().collect(),
             avoid_titles: titles.iter().cloned().collect(),
+            mood,
             ..Options::default()
         };
         let s = generate(genre, z & 0xFFFF_FFFF, &opts);
@@ -214,6 +263,10 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
     let mut score = b.finish(&plan);
+    score.mood = Some(crate::score::MoodInfo {
+        setting: opts.mood,
+        brightness: (brightness(&score).score * 100.0).round() / 100.0,
+    });
     // 曲名は曲の性質 (明暗・勢い) が決まってから付ける。乱数は曲名専用なので曲の中身は変わらない
     if opts.title.is_none() {
         score.title = title::make(&score, &opts.avoid_words, &opts.avoid_titles);
@@ -421,6 +474,81 @@ fn scales(g: Genre) -> &'static [(Scale, f64)] {
     }
 }
 
+/// 明るさの設定の段階ごとのスケールの重み (docs/harmony.md 11 章)。ジャンルの文法で成立するスケールだけ残す
+/// (フリギアはトランス・EDM、リディアはユーロビート以外)
+fn mood_scales(g: Genre, m: i8) -> Vec<(Scale, f64)> {
+    use Scale::*;
+    let level: &[(Scale, f64)] = match m.clamp(-2, 2) {
+        2 => &[(Lydian, 0.4), (Major, 0.6)],
+        1 => &[(Major, 0.5), (Mixolydian, 0.5)],
+        0 => &[(Mixolydian, 0.5), (Dorian, 0.5)],
+        -1 => &[(Dorian, 0.5), (Minor, 0.5)],
+        _ => &[(Minor, 0.6), (Phrygian, 0.4)],
+    };
+    let ok: &[Scale] = match g {
+        Genre::House => &[Lydian, Major, Mixolydian, Dorian, Minor],
+        Genre::Trance => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
+        Genre::Edm => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
+        Genre::Eurobeat => &[Major, Mixolydian, Dorian, Minor],
+        Genre::Chiptune => &[Lydian, Major, Mixolydian, Dorian, Minor],
+    };
+    level
+        .iter()
+        .copied()
+        .filter(|x| ok.contains(&x.0))
+        .collect()
+}
+
+/// 進行・借用和音・転調をどちらの明るさへ寄せるか (正 = 明るく)。おまかせは None。中間の設定では、選んだスケールと
+/// 逆の向き (長調系なら暗く、短調系なら明るく) へ寄せて中間に近づける
+fn lean(scale: Scale, mood: Option<i8>) -> Option<f64> {
+    mood.map(|m| match m {
+        0 => -2.0 * mode_brightness(scale),
+        1 | -1 => 0.5 * m as f64,
+        _ => m as f64,
+    })
+}
+
+/// 進行の素材の明暗の傾き (-1〜1): 長三和音 +1・短三和音と減三和音 -1 の平均。最初の和音 (vi 始まりは陰る) と
+/// 主和音は 2 倍に数える。長調でも vi・iii が多いと低く、短調でも bVI・bVII・bIII が多いと高くなる
+fn tilt(scale: Scale, bars: &[String]) -> f64 {
+    let (mut sum, mut w) = (0.0, 0.0);
+    for (i, bar) in bars.iter().enumerate() {
+        let cs: Vec<&str> = bar.split_whitespace().collect();
+        for c in &cs {
+            let rc = Chord::parse(c).unwrap().resolve(scale);
+            let t = &rc.tones[..rc.len];
+            let q = match (t.get(1), t.get(2)) {
+                (Some(4), Some(7)) => 1.0,
+                (Some(3), Some(6 | 7)) => -1.0,
+                _ => 0.0,
+            };
+            let tonic = (scale.semis(rc.root_step) + rc.acc).rem_euclid(12) == 0;
+            let k =
+                if i == 0 { 2.0 } else { 1.0 } * if tonic { 2.0 } else { 1.0 } / cs.len() as f64;
+            sum += q * k;
+            w += k;
+        }
+    }
+    if w > 0.0 { sum / w } else { 0.0 }
+}
+
+/// 進行の素材を選ぶ。おまかせ (`lean` が None) は従来どおり一様に選ぶ。設定があれば、素材の明暗の傾き ([`tilt`]) が
+/// `lean` の向きのものを重くする (どちらも乱数を 1 回使う)
+fn choose<'a, T>(rng: &mut Rng, xs: &'a [T], lean: Option<f64>, tilt: impl Fn(&T) -> f64) -> &'a T {
+    let Some(l) = lean else {
+        return rng.pick(xs);
+    };
+    let t: Vec<f64> = xs.iter().map(tilt).collect();
+    let mean = t.iter().sum::<f64>() / t.len() as f64;
+    let w: Vec<(usize, f64)> = t
+        .iter()
+        .enumerate()
+        .map(|(i, x)| (i, (2.5 * l * (x - mean)).exp()))
+        .collect();
+    &xs[*rng.weighted(&w)]
+}
+
 type Pair = (&'static str, &'static str);
 
 /// コード進行の素材。(問い 4 小節, 答え 4 小節) の組は、答えの最後が主音を含むコードになるようにした
@@ -446,9 +574,21 @@ fn pair(p: &Pair) -> Vec<String> {
     v
 }
 
-fn progs(rng: &mut Rng, g: Genre, scale: Scale) -> Progs {
-    let minor = matches!(scale, Scale::Minor | Scale::Dorian);
+fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
+    let minor = matches!(scale, Scale::Minor | Scale::Dorian | Scale::Phrygian);
     let hooks: &[Pair] = match (g, minor) {
+        // フリギア (明るさの設定が「とても暗い」のトランス・EDM だけ): bII → i の終止 (フリギア終止) を使う
+        _ if scale == Scale::Phrygian => &[
+            ("1 | 2 | 1 | 2", "1 | 2 | 7 | 1"),
+            ("1 | 6 | 2 | 1", "1 | 6 | 7 2 | 1"),
+            ("1 | 7 | 6 | 2", "1 | 7 | 6 2 | 1"),
+        ],
+        // ミクソリディア (明るさの設定があるときのチップチューン以外): bVII を使う
+        _ if scale == Scale::Mixolydian && g != Genre::Chiptune => &[
+            ("1 | 7 | 4 | 1", "1 | 7 | 4 5 | 1"),
+            ("1 | 4 | 7 | 4", "1 | 4 | 7 | 1"),
+            ("4 | 7 | 1 | 1", "4 | 7 | 4 | 1"),
+        ],
         (Genre::House, true) => &[
             ("1(7) | 4(7) | 1(7) | 4(7)", "1(7) | 4(7) | 6(7) | 7"),
             ("1(7) | 7 | 6(7) | 7", "1(7) | 7 | 6(7) | 1(7)"),
@@ -494,7 +634,7 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale) -> Progs {
         ],
         (Genre::Chiptune, _) => match scale {
             Scale::Mixolydian => &[("1 | 7 | 4 | 1", "1 | 7 | 4 5 | 1")],
-            Scale::Minor => &[
+            Scale::Minor | Scale::Dorian => &[
                 ("1 | 7 | 6 | 7", "1 | 4 | 5(maj) | 1"),
                 ("1 | 6 | 7 | 1", "4 | 5 | 6 7 | 1"),
             ],
@@ -505,6 +645,21 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale) -> Progs {
             ],
         },
     };
+    // 明るさの設定があるときだけ足す素材 (おまかせの選び方を変えないよう、従来の一覧には入れない)。
+    // 短調の i–iv–v (自然短音階の v。導音が無い) は最も暗く、長調の I–IV–V だけの進行は最も明るい
+    let extra: &[Pair] = match lean {
+        Some(l) if l < 0.0 && minor && scale != Scale::Phrygian => &[
+            ("1 | 4 | 1 | 5", "1 | 4 | 5 | 1"),
+            ("1 | 4 | 6 | 5", "1 | 4 | 5 | 1"),
+        ],
+        Some(l) if l > 0.0 && matches!(scale, Scale::Major | Scale::Lydian) => &[
+            ("1 | 4 | 5 | 4", "1 | 4 | 5 | 1"),
+            ("1 | 5 | 4 | 5", "1 | 5 | 4 5 | 1"),
+        ],
+        _ => &[],
+    };
+    let hooks: Vec<Pair> = hooks.iter().chain(extra).copied().collect();
+    let hooks = &hooks[..];
     let (a, b): (&[Pair], &[Pair]) = match (g, minor) {
         (Genre::Eurobeat, true) => (
             &[
@@ -557,25 +712,26 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale) -> Progs {
             ("4 | 1 | 4 | 1", "6 | 4 | 5 | 5"),
         ]
     };
+    let tp = |p: &Pair| tilt(scale, &pair(p));
     let mut p = Progs {
         bridge: vec![],
-        hook: pair(rng.pick(hooks)),
+        hook: pair(choose(rng, hooks, lean, tp)),
         a: if a.is_empty() {
             vec![]
         } else {
-            pair(rng.pick(a))
+            pair(choose(rng, a, lean, tp))
         },
         b: if b.is_empty() {
             vec![]
         } else {
-            pair(rng.pick(b))
+            pair(choose(rng, b, lean, tp))
         },
-        build: bars_of(rng.pick(build)),
+        build: bars_of(choose(rng, build, lean, |x| tilt(scale, &bars_of(x)))),
     };
     p.bridge = if g == Genre::Chiptune {
         p.b.clone()
     } else {
-        pair(rng.pick(bridges))
+        pair(choose(rng, bridges, lean, tp))
     };
     // スケールの上で減三和音になる度数 (ドリアの vi・ミクソリディアの iii など) は使わない
     for v in [&mut p.hook, &mut p.a, &mut p.b, &mut p.build, &mut p.bridge] {
@@ -681,7 +837,12 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     }
     let bars = at - 1;
 
-    let scale = *rng.weighted(scales(genre));
+    // 明るさの設定があれば、その段階のスケールの重み (乱数は同じく 1 回)
+    let scale = match opts.mood {
+        None => *rng.weighted(scales(genre)),
+        Some(m) => *rng.weighted(&mood_scales(genre, m)),
+    };
+    let lean = lean(scale, opts.mood);
     let mut root = 57 + rng.range(0, 11); // A3〜G#4
     // 前の曲があれば、キーは同じキー (相対調を含む) か 5 度上・下。重ねる繋ぎなら、重ねる間のテンポ差による
     // 音程のずれ (半音単位に丸めたもの) も見込む (重ねない繋ぎは可変速しないのでずれない)
@@ -692,11 +853,11 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         .map_or(0, |a| (12.0 * (a.bpm / bpm).log2()).round() as i32);
     if let Some(a) = opts.after.as_ref().filter(|a| a.link == Link::Overlap) {
         let rel = *Rng::new(seed, "after").weighted(&[(0, 0.6), (7, 0.2), (5, 0.2)]);
-        let class_off = if scale.semis(2) == 3 { 3 } else { 0 };
+        let class_off = class_offset(scale);
         let pc = a.key_class + rel - shift - class_off;
         root = 57 + (pc - 57).rem_euclid(12);
     }
-    let mut progs = progs(&mut rng, genre, scale);
+    let mut progs = progs(&mut rng, genre, scale, lean);
     // 借用和音・変化和音: 進行の素材に入れる (同じ素材のセクションは同じ和音になる)
     let mut hr = Rng::new(seed, "harmony");
     let (intro, outro) = ending::pick(&mut Rng::new(seed, "ending"), genre);
@@ -705,9 +866,9 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::House | Genre::Eurobeat | Genre::Chiptune => hr.chance(0.6) as usize,
         _ => hr.chance(0.4) as usize,
     };
-    let mut colors = harmony::colorize(&mut hr, genre, scale, &mut progs.hook, n_hook);
+    let mut colors = harmony::colorize(&mut hr, genre, scale, &mut progs.hook, n_hook, lean);
     let n = hr.chance(0.3) as usize;
-    let c = harmony::colorize(&mut hr, genre, scale, &mut progs.build, n);
+    let c = harmony::colorize(&mut hr, genre, scale, &mut progs.build, n, lean);
     // ビルド (B メロ相当) の進行の型 (docs/harmony.md 9 章)。従来の上昇系はユーロビートの B メロ・チップチューンのブリッジ・ダンス系のビルドの素材
     let rising = match genre {
         Genre::Eurobeat => &progs.b,
@@ -732,18 +893,22 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     for v in [&mut progs.a, &mut progs.b] {
         if !v.is_empty() {
             let n = hr.chance(0.35) as usize;
-            colors.extend(harmony::colorize(&mut hr, genre, scale, v, n));
+            colors.extend(harmony::colorize(&mut hr, genre, scale, v, n, lean));
         }
     }
-    let minor = matches!(scale, Scale::Minor | Scale::Dorian);
+    let minor = matches!(scale, Scale::Minor | Scale::Dorian | Scale::Phrygian);
+    // 上げる転調は明るく聞こえるので、明るさの設定でダンス系の転調の確率を変える (とても暗いでは上げない)
+    let up = |p: f64| lean.map_or(p, |l| (p * (1.0 + 0.5 * l)).clamp(0.0, 0.6));
 
     // 転調: ユーロビートは最後のサビ、チップチューンは主題 A の 2 回目で必ず上げる。他は時々 (docs 1.3 / 2.3 / 3.3)
     let drops = secs.iter().filter(|s| s.part == Drop).count();
     let target = match genre {
         Genre::Eurobeat => secs.iter().rposition(|s| s.part == Drop),
         Genre::Chiptune => secs.iter().position(|s| s.part == ThemeA && s.idx == 1),
-        Genre::House if drops > 1 && rng.chance(0.15) => secs.iter().rposition(|s| s.part == Drop),
-        Genre::Trance | Genre::Edm if drops > 1 && rng.chance(0.25) => {
+        Genre::House if drops > 1 && rng.chance(up(0.15)) => {
+            secs.iter().rposition(|s| s.part == Drop)
+        }
+        Genre::Trance | Genre::Edm if drops > 1 && rng.chance(up(0.25)) => {
             secs.iter().rposition(|s| s.part == Drop)
         }
         _ => None,
@@ -809,8 +974,14 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
                 // キメの小節は IV-V (短調は iv-V) で、最後の小節の I へ終止する
                 v[k - 2] = if minor { "4 5(maj)" } else { "4 5" }.into();
             }
+            // リディアの IV は減三和音なので II にする (他のスケールでは何もしない)
+            harmony::no_dim(scale, &mut v);
         }
         chords.extend(v);
+    }
+    // 明るくする向きでは、ビルドの素材のサブドミナントマイナー (IV → iv) を IV のままにする
+    if lean.is_some_and(|l| l > 0.0) && !minor {
+        harmony::no_minor_iv(&mut chords);
     }
     // 前の曲と重ねる繋ぎなら、イントロ (セットアップの後) のコードを前の曲の最後の 8 小節と半音でぶつかりにくいものにする。
     // 16 小節のロングミックスは B のセットアップ (和声無し) が A のアウトロの前の 8 小節、B のイントロの最初の 8 小節が
@@ -2723,6 +2894,7 @@ impl Builder {
             title: p.title.clone(),
             genre: p.genre,
             seed: p.seed,
+            mood: None,
             bars: p.bars,
             tempo: vec![TempoChange {
                 at: Pos::START,

@@ -22,6 +22,9 @@ pub struct Score {
     pub genre: Genre,
     #[serde(default)]
     pub seed: u64,
+    /// 明るさ (作曲時の設定と、曲から求めたスコア)。表示用で、レンダリングには使わない
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mood: Option<MoodInfo>,
     /// 曲の長さ (小節数)。レンダリング結果はちょうどこの長さになる。
     pub bars: u32,
     /// テンポ変化。先頭は必ず 1 小節目 1 拍目。
@@ -51,6 +54,17 @@ pub struct Score {
     pub tracks: Vec<Track>,
     #[serde(default)]
     pub master: Master,
+}
+
+/// 曲の明るさ (README の「明るさ」、docs/metrics.md 6 章)
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoodInfo {
+    /// 作曲時の明るさの設定 (-2 とても暗い 〜 2 とても明るい。無ければおまかせ)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<i8>,
+    /// 曲から求めた明るさスコア (-2 暗い 〜 2 明るい。`compose::brightness`)
+    pub brightness: f64,
 }
 
 /// リストの各要素を 1 行のフロー形式 (`- { at: 1, bpm: 138 }`) で書き出す。人が読みやすいように

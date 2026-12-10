@@ -8,8 +8,8 @@
 //! 使わない。実在の作品名やそれを強く連想させる語・組み合わせ ([`BLOCKED`]) は使わない。
 
 use super::Rng;
-use super::stats::{chord_colors, kick_beats};
-use crate::score::{Genre, Scale, Score, SectionKind};
+use super::stats::{brightness, kick_beats};
+use crate::score::{Genre, Score, SectionKind};
 use std::sync::OnceLock;
 
 /// 語彙の 1 語
@@ -152,26 +152,11 @@ pub(crate) struct Feel {
 }
 
 impl Feel {
-    /// 作曲結果から求める。明暗はスケール (長調系は明、短調系は暗、ドリアンは中間) を小節数で重み付けし、
-    /// 非ダイアトニックのコード (借用・dim など) が多ければ 1 段中間へ寄せる (長調が暗、短調が明にはならない)。
+    /// 作曲結果から求める。明暗は明るさスコア ([`brightness`]: スケール・和音の長短・メロディの長短の音程。
+    /// docs/metrics.md 6 章) を丸めたもの (-0.5〜0.5 は中立)。
     /// 勢いはジャンル・テンポ・ドロップの割合・キックの密度から
     pub(crate) fn of(s: &Score) -> Feel {
-        let side = |sc: Scale| match sc {
-            Scale::Major | Scale::Lydian | Scale::Mixolydian | Scale::PentatonicMajor => 2,
-            Scale::Dorian => 0,
-            _ => -2,
-        };
-        let mut sum = 0.0;
-        for (i, k) in s.key.iter().enumerate() {
-            let end = s.key.get(i + 1).map_or(s.bars + 1, |n| n.at.bar);
-            sum += side(k.scale) as f64 * (end - k.at.bar) as f64;
-        }
-        let mut bright = (sum / s.bars as f64).round() as i32;
-        let cc = chord_colors(s);
-        let odd = (cc.chromatic + cc.dims) as f64 / cc.chords.max(1) as f64;
-        if odd > 0.2 && bright.abs() == 2 {
-            bright -= bright.signum();
-        }
+        let bright = brightness(s).score.round().clamp(-2.0, 2.0) as i32;
         let drop: u32 = s
             .sections
             .iter()

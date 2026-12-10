@@ -1236,3 +1236,88 @@ pub fn chord_seq(s: &Score) -> Vec<(u32, i32, Vec<i32>, bool)> {
         })
         .collect()
 }
+
+/// 明るさスコアの内訳 (docs/metrics.md 6 章)。`mode`・`chords`・`melody` は -1 (暗い) 〜 1 (明るい)、`score` は -2〜2
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Brightness {
+    /// スケール (旋法) の明るさを小節数で重み付けした平均
+    pub mode: f64,
+    /// 和音の長短: 長三和音 (属七・長七を含む) +1、短三和音・減三和音 -1、それ以外 (sus・増) 0 を、鳴る長さで重み付けした平均。
+    /// 主和音 (根音が主音) は 2 倍に数える
+    pub chords: f64,
+    /// メロディが主音から長 3 度・長 6 度・長 7 度の音を踏む長さと、短 3 度・短 6 度・短 7 度を踏む長さの差 / 和
+    pub melody: f64,
+    /// 2 × (0.4 × mode + 0.35 × chords + 0.25 × melody)
+    pub score: f64,
+}
+
+/// 旋法の明るさ (-1〜1)。明るい順に lydian > major > mixolydian > dorian > minor > phrygian (#4 から 1 音ずつ
+/// 半音下げた順。docs/harmony.md 11 章)。3 度が長 / 短で分かれるところ (mixolydian と dorian の間) を広く空ける
+pub fn mode_brightness(sc: Scale) -> f64 {
+    match sc {
+        Scale::Lydian => 1.0,
+        Scale::Major | Scale::PentatonicMajor => 0.75,
+        Scale::Mixolydian => 0.35,
+        Scale::Dorian | Scale::MelodicMinor => -0.35,
+        Scale::Minor | Scale::HarmonicMinor | Scale::PentatonicMinor | Scale::Blues => -0.75,
+        Scale::Phrygian | Scale::Locrian => -1.0,
+    }
+}
+
+/// 曲の明るさスコア。セットアップ (和声の無い曲頭の 8 小節) の和音は数えない
+pub fn brightness(s: &Score) -> Brightness {
+    let cx = Ctx::new(s);
+    let end = *cx.bar_start.last().unwrap();
+    let mut mode = 0.0;
+    for (i, k) in cx.keys.iter().enumerate() {
+        let to = cx.keys.get(i + 1).map_or(end, |n| n.0);
+        mode += mode_brightness(k.2) * (to - k.0);
+    }
+    mode /= end.max(1e-9);
+    let from = s
+        .sections
+        .iter()
+        .find(|x| x.kind == SectionKind::Setup)
+        .map_or(0.0, |x| cx.bar_start[(x.at + x.bars - 1) as usize]);
+    let (mut sum, mut w) = (0.0, 0.0);
+    for (i, (t, c)) in cx.chords.iter().enumerate() {
+        if *t < from - 1e-9 {
+            continue;
+        }
+        let dur = cx.chords.get(i + 1).map_or(end, |x| x.0) - t;
+        let tones = &c.tones[..c.len];
+        let q = match (tones.get(1), tones.get(2)) {
+            (Some(4), Some(7)) => 1.0,
+            (Some(3), Some(7 | 6)) => -1.0,
+            _ => 0.0,
+        };
+        let (_, sc) = cx.key(*t);
+        let tonic = (sc.semis(c.root_step) + c.acc).rem_euclid(12) == 0;
+        let k = if tonic { 2.0 } else { 1.0 } * dur;
+        sum += q * k;
+        w += k;
+    }
+    let chords = if w > 0.0 { sum / w } else { 0.0 };
+    let (mut major, mut minor) = (0.0, 0.0);
+    for &name in MELODY_TRACKS {
+        for e in expand(s, name) {
+            let (tonic, _) = cx.key(e.beat);
+            match (e.midi - tonic).rem_euclid(12) {
+                4 | 9 | 11 => major += e.dur,
+                3 | 8 | 10 => minor += e.dur,
+                _ => {}
+            }
+        }
+    }
+    let melody = if major + minor > 0.0 {
+        (major - minor) / (major + minor)
+    } else {
+        0.0
+    };
+    Brightness {
+        mode,
+        chords,
+        melody,
+        score: 2.0 * (0.4 * mode + 0.35 * chords + 0.25 * melody),
+    }
+}

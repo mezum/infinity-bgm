@@ -300,6 +300,7 @@ fn bpm_option_and_genre_parse() {
             after: None,
             avoid_words: vec![],
             avoid_titles: vec![],
+            mood: None,
         },
     );
     assert_eq!(s.tempo[0].bpm, 150.0);
@@ -3536,7 +3537,7 @@ fn tail_link_avoids_semitone_clash() {
 fn title_stats(n: usize) -> (Vec<String>, f64, (String, f64), f64) {
     use std::collections::BTreeMap;
     let mut next = endless(2026);
-    let titles: Vec<String> = (0..n).map(|_| next(&[], None).title).collect();
+    let titles: Vec<String> = (0..n).map(|_| next(&[], None, None).title).collect();
     let uniq: BTreeSet<&String> = titles.iter().collect();
     let dup = 1.0 - uniq.len() as f64 / n as f64;
     let mut words: BTreeMap<String, usize> = BTreeMap::new();
@@ -4330,4 +4331,312 @@ fn setup_mix_clash_report() {
             100.0 * hit_bars as f64 / bars.max(1) as f64
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 明るさの設定 (docs/harmony.md 11 章、docs/metrics.md 6 章)
+// ---------------------------------------------------------------------------
+
+/// 明るさの設定の 5 段階
+const MOOD_LEVELS: [i8; 5] = [-2, -1, 0, 1, 2];
+
+/// 段階 × ジャンルごとに n 曲作曲する
+fn mood_songs(n: u64) -> Vec<(i8, Genre, Vec<Score>)> {
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = MOOD_LEVELS
+            .iter()
+            .flat_map(|&m| GENRES.iter().map(move |&g| (m, g)))
+            .map(|(m, g)| {
+                sc.spawn(move || {
+                    let opts = Options {
+                        mood: Some(m),
+                        ..Options::default()
+                    };
+                    (m, g, (1..=n).map(|s| generate(g, s, &opts)).collect())
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+/// 低い段階の曲のスコアが高い段階の曲以上になる組の割合 (分布の重なり。0 = 完全に分かれる、0.5 = 区別できない)
+fn mood_overlap(lo: &[f64], hi: &[f64]) -> f64 {
+    let n = lo
+        .iter()
+        .map(|a| hi.iter().filter(|b| a >= *b).count())
+        .sum::<usize>();
+    n as f64 / (lo.len() * hi.len()) as f64
+}
+
+fn quantile(v: &[f64], q: f64) -> f64 {
+    let mut v = v.to_vec();
+    v.sort_by(f64::total_cmp);
+    v[((v.len() - 1) as f64 * q).round() as usize]
+}
+
+/// 段階 × ジャンルの曲のスコア
+fn mood_scores(songs: &[(i8, Genre, Vec<Score>)], m: i8, g: Option<Genre>) -> Vec<f64> {
+    songs
+        .iter()
+        .filter(|x| x.0 == m && g.is_none_or(|g| x.1 == g))
+        .flat_map(|x| x.2.iter().map(|s| s.mood.unwrap().brightness))
+        .collect()
+}
+
+/// 段階 × ジャンルの明るさスコアの分布 (`cargo test --release -- --ignored brightness_report --nocapture`、
+/// 曲数は MOOD_SEEDS (既定 100))。平均 (10〜90 パーセンタイル)、おまかせの分布、隣の段階との重なり、スケールの内訳
+#[test]
+#[ignore]
+fn brightness_report() {
+    let n: u64 = std::env::var("MOOD_SEEDS").map_or(100, |v| v.parse().unwrap());
+    let songs = mood_songs(n);
+    let row = |v: &[f64]| {
+        format!(
+            "{:+.2} ({:+.2}〜{:+.2})",
+            v.iter().sum::<f64>() / v.len() as f64,
+            quantile(v, 0.1),
+            quantile(v, 0.9)
+        )
+    };
+    println!(
+        "| 段階 | {} | 全体 |",
+        GENRES.map(|g| format!("{g:?}")).join(" | ")
+    );
+    println!("|---|{}---|", "---|".repeat(GENRES.len()));
+    for &m in &MOOD_LEVELS {
+        let cells: Vec<String> = GENRES
+            .iter()
+            .map(|&g| row(&mood_scores(&songs, m, Some(g))))
+            .collect();
+        println!(
+            "| {} | {} | {} |",
+            mood_label(Some(m)),
+            cells.join(" | "),
+            row(&mood_scores(&songs, m, None))
+        );
+    }
+    let auto: Vec<Vec<f64>> = GENRES
+        .iter()
+        .map(|&g| {
+            (1..=n)
+                .map(|s| generate(g, s, &Options::default()).mood.unwrap().brightness)
+                .collect()
+        })
+        .collect();
+    let cells: Vec<String> = auto.iter().map(|v| row(v)).collect();
+    println!(
+        "| おまかせ | {} | {} |",
+        cells.join(" | "),
+        row(&auto.concat())
+    );
+    println!("\n隣の段階との重なり (低い段階の曲が高い段階の曲以上になる組の割合):");
+    for g in GENRES.iter().copied().map(Some).chain([None]) {
+        let mut line = format!("- {}:", g.map_or("全体".into(), |g| format!("{g:?}")));
+        for w in MOOD_LEVELS.windows(2) {
+            line += &format!(
+                " {}→{} {:.2}",
+                w[0],
+                w[1],
+                mood_overlap(&mood_scores(&songs, w[0], g), &mood_scores(&songs, w[1], g))
+            );
+        }
+        println!("{line}");
+    }
+    println!("\nスケールの内訳と、スコアの内訳 (旋法 / 和音 / メロディ):");
+    for &m in &MOOD_LEVELS {
+        for g in GENRES {
+            let v = &songs.iter().find(|x| x.0 == m && x.1 == g).unwrap().2;
+            let mut c: BTreeMap<String, usize> = BTreeMap::new();
+            let mut parts = [0.0; 3];
+            for s in v {
+                *c.entry(format!("{:?}", s.key[0].scale)).or_default() += 1;
+                let b = brightness(s);
+                parts[0] += b.mode / v.len() as f64;
+                parts[1] += b.chords / v.len() as f64;
+                parts[2] += b.melody / v.len() as f64;
+            }
+            println!(
+                "- {} {g:?}: {c:?} {:+.2} / {:+.2} / {:+.2}、転調 {}",
+                mood_label(Some(m)),
+                parts[0],
+                parts[1],
+                parts[2],
+                v.iter().filter(|s| s.key.len() > 1).count()
+            );
+        }
+    }
+}
+
+/// 明るさの設定: どの段階でも既存の上限 (`mood_limits`・`spice_rules`・浮いた音・衝突・セクションの長さ・曲の長さ) を守り、
+/// 段階が上がるほど明るさスコアの平均が上がり、隣の段階と分布が重なりすぎない (5 段階 × 5 ジャンル × 12 シード)。
+/// 曲名の語の明暗はスコアの向きに合う
+#[test]
+fn mood_levels_keep_limits() {
+    let songs = mood_songs(12);
+    let mut bad = vec![];
+    // 半音の衝突 (段階ごと): 全ジャンルの平均は 0.03 未満 (`harmony_variety_and_clashes` と同じ)。曲ごとに 0.12 を超える曲は、
+    // チップチューンの短調ではおまかせでも 1% ほどある (三角波のベースの経過音とリードの持続音。docs/metrics.md 6 章) ので、
+    // 段階ごとに 60 曲中 1 曲まで
+    let mut loud: BTreeMap<i8, (usize, f64)> = BTreeMap::new();
+    for (m, g, v) in &songs {
+        let id = format!("{} {g:?}", mood_label(Some(*m)));
+        let cc: Vec<ChordColors> = v.iter().map(chord_colors).collect();
+        let sum = |f: &dyn Fn(&ChordColors) -> usize| cc.iter().map(f).sum::<usize>() as f64;
+        let bars: f64 = v.iter().map(|s| s.bars as f64).sum();
+        let ms: Vec<MelodyStats> = v.iter().map(analyze).collect();
+        let avg = |f: &dyn Fn(&MelodyStats) -> f64| ms.iter().map(f).sum::<f64>() / ms.len() as f64;
+        let sus_out = v.iter().map(|s| sus_places(s)[4]).sum::<usize>() as f64 / v.len() as f64;
+        for (what, x, hi) in [
+            (
+                "非ダイアトニック和音の割合",
+                sum(&|c| c.chromatic) / sum(&|c| c.chords),
+                0.15,
+            ),
+            (
+                "彩りの和音 (8 小節あたり)",
+                sum(&|c| c.chromatic - c.major_v) * 8.0 / bars,
+                0.9,
+            ),
+            ("メロディの半音進行", avg(&|m| m.semitone), 0.15),
+            ("メロディの増音程", avg(&|m| m.augmented), 0.04),
+            ("場所外の sus (1 曲)", sus_out, 0.3),
+        ] {
+            if x > hi {
+                bad.push(format!("{id}: {what} {x:.3} > {hi}"));
+            }
+        }
+        for (i, s) in v.iter().enumerate() {
+            let id = format!("{id} {}", i + 1);
+            let sp = stats::spices(s);
+            let dims = sp.iter().filter(|x| !x.kind.contains("sus")).count();
+            if dims > 2 || sp.len() - dims > 3 || cc[i].dims_misplaced > 0 {
+                bad.push(format!("{id}: dim {dims}・sus {}", sp.len() - dims));
+            }
+            for x in &sp {
+                let ok = if x.kind.contains("sus") {
+                    x.resolved && !x.melody_third
+                } else {
+                    x.to_next_semitone && x.from_prev_step
+                };
+                if !ok {
+                    bad.push(format!("{id}: 小節 {} {}", x.bar, x.kind));
+                }
+            }
+            let n = nct(s);
+            if n.floating * 100 >= n.total().max(1) {
+                bad.push(format!("{id}: 浮いた音 {}/{}", n.floating, n.total()));
+            }
+            let c = clashes(s).rate();
+            loud.entry(*m).or_default().1 += c / 60.0;
+            if c > 0.12 {
+                loud.entry(*m).or_default().0 += 1;
+            }
+            if s.key.len() > 2 {
+                bad.push(format!("{id}: 転調 {} 回", s.key.len() - 1));
+            }
+            if s.sections.iter().any(|x| ![8, 16, 32].contains(&x.bars)) {
+                bad.push(format!("{id}: 8 / 16 / 32 小節以外のセクション"));
+            }
+            let secs = s.bars as f64 * 240.0 / s.tempo[0].bpm;
+            if !(120.0..=300.0).contains(&secs) {
+                bad.push(format!("{id}: 曲の長さ {secs:.0} 秒"));
+            }
+            let feel = title::Feel::of(s);
+            let (t, parts) = title::make_parts(s, &[], &[]);
+            if parts
+                .iter()
+                .any(|w| w.mood != 0 && w.mood as i32 * feel.bright <= 0)
+            {
+                bad.push(format!("{id}: 曲名 {t} と明るさ {feel:?}"));
+            }
+            assert_eq!(s.mood.unwrap().setting, Some(*m));
+        }
+    }
+    for (m, (n, avg)) in &loud {
+        println!(
+            "{}: 半音の衝突 平均 {avg:.4}、0.12 を超える曲 {n}",
+            mood_label(Some(*m))
+        );
+        if *n > 1 || *avg >= 0.03 {
+            bad.push(format!(
+                "{}: 半音の衝突 平均 {avg:.4}・0.12 を超える曲 {n}",
+                mood_label(Some(*m))
+            ));
+        }
+    }
+    for g in GENRES.iter().copied().map(Some).chain([None]) {
+        let mean = |m: i8| {
+            let v = mood_scores(&songs, m, g);
+            v.iter().sum::<f64>() / v.len() as f64
+        };
+        for w in MOOD_LEVELS.windows(2) {
+            let (lo, hi) = (mood_scores(&songs, w[0], g), mood_scores(&songs, w[1], g));
+            let ov = mood_overlap(&lo, &hi);
+            println!(
+                "{g:?} {}→{}: 平均 {:+.2} → {:+.2}、重なり {ov:.2}",
+                w[0],
+                w[1],
+                mean(w[0]),
+                mean(w[1])
+            );
+            // ジャンルごとは 12 曲ずつなので緩め、全体 (60 曲ずつ) は 0.3 以下
+            let limit = if g.is_some() { 0.4 } else { 0.3 };
+            if mean(w[0]) >= mean(w[1]) || ov > limit {
+                bad.push(format!("{g:?} {}→{}: 重なり {ov:.2}", w[0], w[1]));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// おまかせは従来の乱数の使い方のまま (Options::default と同じ曲)。--mood の値の書き方。前の曲が暗く次を明るくする
+/// (設定を変えた直後) でも、重ねる繋ぎでは同じキーか近親調 (相対調を含む) になる
+#[test]
+fn mood_parse_auto_and_overlap_keys() {
+    assert_eq!(parse_mood("1"), Ok(Some(-2)));
+    assert_eq!(parse_mood("5"), Ok(Some(2)));
+    assert_eq!(parse_mood("very-bright"), Ok(Some(2)));
+    assert_eq!(parse_mood("Very_Dark"), Ok(Some(-2)));
+    assert_eq!(parse_mood("neutral"), Ok(Some(0)));
+    assert_eq!(parse_mood("auto"), Ok(None));
+    assert!(parse_mood("6").is_err() && parse_mood("x").is_err());
+    let auto = Options {
+        mood: None,
+        ..Options::default()
+    };
+    assert!(generate(Genre::House, 3, &auto) == generate(Genre::House, 3, &Options::default()));
+    let mut diffs: BTreeMap<i32, usize> = BTreeMap::new();
+    for g in GENRES {
+        for seed in 1..=20 {
+            for (a, b) in [(-2, 2), (2, -2), (0, 2)] {
+                let opts = |m: i8| Options {
+                    mood: Some(m),
+                    ..Options::default()
+                };
+                let prev = generate(g, seed, &opts(a));
+                let after = After::of(&prev);
+                let s = generate(
+                    g,
+                    seed + 100,
+                    &Options {
+                        after: Some(after.clone()),
+                        ..opts(b)
+                    },
+                );
+                let k = &s.key[0];
+                let shift = (12.0 * (after.bpm / s.tempo[0].bpm).log2()).round() as i32;
+                let d =
+                    (k.root.midi + class_offset(k.scale) - after.key_class + shift).rem_euclid(12);
+                *diffs.entry(d).or_default() += 1;
+                assert!(
+                    [0, 5, 7].contains(&d),
+                    "{g:?} {seed} {a}→{b}: {:?} → {:?} {d}",
+                    prev.key.last().unwrap().scale,
+                    k.scale
+                );
+            }
+        }
+    }
+    println!("重ねる繋ぎのキーの差 (相対長調の主音の差): {diffs:?}");
 }

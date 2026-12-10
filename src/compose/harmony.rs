@@ -475,14 +475,43 @@ fn apply(bars: &mut [String], at: usize, kind: &'static str, scale: Scale) -> Op
     }
 }
 
+/// 明るさの設定 (`lean`、正 = 明るく) による彩りの重みの倍率 (docs/harmony.md 11 章)。サブドミナントマイナー (iv) と
+/// bVI-bVII は同主短調から借りるので陰り、ドリアの IV (短調の iv → IV) は短調を明るくする。明るくする向きでは iv を
+/// 入れず、暗くする向きではドリアの IV を入れない
+fn mood_weight(kind: &str, lean: f64) -> f64 {
+    match kind {
+        "borrowed iv" if lean > 0.0 => 0.0,
+        "borrowed iv" | "borrowed bVI-bVII" => (-0.5 * lean).exp(),
+        "dorian IV" if lean < 0.0 => 0.0,
+        "dorian IV" | "secondary dominant" => (0.5 * lean).exp(),
+        _ => 1.0,
+    }
+}
+
+/// 長調系の進行のサブドミナントマイナー (`4(min)`) を IV に戻す (明るくする向きの設定。ビルドの素材の IV → iv など)
+pub(super) fn no_minor_iv(bars: &mut [String]) {
+    for bar in bars.iter_mut() {
+        if bar.split_whitespace().any(|c| c == "4(min)") {
+            let mut v: Vec<&str> = bar
+                .split_whitespace()
+                .map(|c| if c == "4(min)" { "4" } else { c })
+                .collect();
+            v.dedup();
+            *bar = v.join(" ");
+        }
+    }
+}
+
 /// 進行の素材 (8 小節か 4 小節) に彩りを最大 `n` 個入れる。置き場所はフレーズの途中と問いの終わり
-/// (8 小節なら 2・3・6・7 小節目)。答えの最後 (主和音の終止) と頭は変えない。入れた種類を返す
+/// (8 小節なら 2・3・6・7 小節目)。答えの最後 (主和音の終止) と頭は変えない。`lean` は明るさの設定の向き
+/// (None = おまかせ。従来の重み)。入れた種類を返す
 pub(super) fn colorize(
     rng: &mut Rng,
     g: Genre,
     scale: Scale,
     bars: &mut [String],
     n: usize,
+    lean: Option<f64>,
 ) -> Vec<&'static str> {
     // sus2 / sus4 / 経過的な減七は、ここ (テンプレートの途中) には入れず、場所の規則 (place_colors と
     // クライマックスの sus) で入れる (docs/harmony.md 6 章)
@@ -509,6 +538,18 @@ pub(super) fn colorize(
             ("aug cliche", 0.2),
             ("V+", 0.2),
         ],
+    };
+    let tuned: Vec<(&str, f64)>;
+    let weights = match lean {
+        None => weights,
+        Some(l) => {
+            tuned = weights
+                .iter()
+                .map(|&(k, w)| (k, w * mood_weight(k, l)))
+                .filter(|x| x.1 > 0.0)
+                .collect();
+            &tuned[..]
+        }
     };
     let spots: Vec<usize> = if bars.len() >= 8 {
         vec![1, 2, 5, 6]

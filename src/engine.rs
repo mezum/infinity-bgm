@@ -95,6 +95,8 @@ pub struct SupplyOptions {
     /// 直前に用意した曲 (次の曲はこの曲と重なる)。ワーカーが曲を取るたびに入れる (キュー・スキップでも実際に
     /// 前に鳴る曲になる)
     pub after: Option<crate::compose::After>,
+    /// 明るさの設定 (-2〜2、None = おまかせ。[`crate::compose::Options::mood`])。変えると次に作曲する曲から効く
+    pub mood: Option<i8>,
 }
 
 /// 次の曲の譜面を返す関数 (ワーカースレッドで呼ばれる)
@@ -112,6 +114,8 @@ pub struct Config {
     pub seed: u64,
     /// ワーカー (作曲 + レンダリング) の優先度
     pub priority: Priority,
+    /// 供給関数に渡す設定の初期値 (以後は [`Command::SetSupply`] で変える)
+    pub supply: SupplyOptions,
 }
 
 impl Default for Config {
@@ -123,6 +127,7 @@ impl Default for Config {
             volume: 0.8,
             seed: 1,
             priority: Priority::default(),
+            supply: SupplyOptions::default(),
         }
     }
 }
@@ -188,6 +193,8 @@ pub struct TrackStatus {
     pub section: Option<String>,
     /// 現在の小節 (1 始まり)
     pub bar: u32,
+    /// 明るさ (譜面に書いてあれば。作曲時の設定とスコア)
+    pub mood: Option<crate::score::MoodInfo>,
 }
 
 /// 波形表示用のデッキの状態 (Status と一緒に約 20 Hz で更新。波形データは Arc で共有)
@@ -977,6 +984,7 @@ fn track_status(song: &Song, frame: f64) -> TrackStatus {
                 }
             }),
         bar: m.bar_at(f),
+        mood: m.mood,
     }
 }
 
@@ -1031,7 +1039,7 @@ fn run(
     let _ = ready.send(Ok(()));
 
     // ワーカー
-    let opts = Arc::new(Mutex::new(SupplyOptions::default()));
+    let opts = Arc::new(Mutex::new(cfg.supply.clone()));
     let queue = Arc::new(Mutex::new(VecDeque::new()));
     let (job_tx, job_rx) = mpsc::channel();
     let (wtx, wrx) = mpsc::channel();

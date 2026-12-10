@@ -76,11 +76,11 @@ fn kind_label(k: TransitionKind) -> &'static str {
 /// 曲の供給関数。有効なジャンル (空なら全ジャンル) からランダムに 1 曲ずつ作曲する
 pub fn supplier(seed: u64) -> Supplier {
     let mut next = crate::compose::endless(seed);
-    Box::new(move |opts| Ok(next(&opts.genres, opts.after.as_ref())))
+    Box::new(move |opts| Ok(next(&opts.genres, opts.after.as_ref(), opts.mood)))
 }
 
-/// ジャンルの ON/OFF → 供給設定。全 OFF は空 (= 全ジャンル扱い)
-pub fn supply_options(on: &[bool; 5]) -> engine::SupplyOptions {
+/// ジャンルの ON/OFF と明るさの設定 → 供給設定。全 OFF は空 (= 全ジャンル扱い)
+pub fn supply_options(on: &[bool; 5], mood: Option<i8>) -> engine::SupplyOptions {
     engine::SupplyOptions {
         genres: GENRES
             .iter()
@@ -89,6 +89,7 @@ pub fn supply_options(on: &[bool; 5]) -> engine::SupplyOptions {
             .map(|((g, _), _)| *g)
             .collect(),
         after: None,
+        mood,
     }
 }
 
@@ -125,7 +126,10 @@ impl TrackView {
         TrackView {
             title: t.title.clone(),
             genre: genre_name(t.genre).into(),
-            meta: format!("{:.0} BPM · {}", t.bpm, t.key),
+            meta: match t.mood {
+                Some(m) => format!("{:.0} BPM · {} · 明るさ {:+.1}", t.bpm, t.key, m.brightness),
+                None => format!("{:.0} BPM · {}", t.bpm, t.key),
+            },
             place: format!("{} · {} 小節目", t.section.as_deref().unwrap_or("-"), t.bar),
             time: format!("{} / {}", mmss(t.position), mmss(t.length)),
         }
@@ -1049,6 +1053,8 @@ pub struct ViewOptions {
     pub transition: Option<TransitionKind>,
     /// 起動時のエラー (エンジンのエラーが無いときに表示する)
     pub startup_error: Option<String>,
+    /// 起動時の明るさの設定 (None = おまかせ)
+    pub mood: Option<i8>,
 }
 
 /// コマンドの送信口 (エンジンが止まっていても UI は落とさない)
@@ -1151,7 +1157,7 @@ fn view(
                 .child(next_card(s))
                 .child(dj_card(s, &send, opts.transition)),
         )
-        .child(settings_card(s, &send, devices, opts.device))
+        .child(settings_card(s, &send, devices, opts.device, opts.mood))
         .child(footer(s))
 }
 
@@ -1371,8 +1377,7 @@ fn viz_card(s: Sigs, send: &Send) -> View {
         .into_view()
 }
 
-fn genre_row(send: &Send) -> View {
-    let genres = signal([true; 5]);
+fn genre_row(send: &Send, genres: Signal<[bool; 5]>, mood: Signal<Option<i8>>) -> View {
     let toggles: Vec<View> = GENRES
         .iter()
         .enumerate()
@@ -1386,7 +1391,7 @@ fn genre_row(send: &Send) -> View {
                             g[i] = on;
                             *g
                         });
-                        send(Command::SetSupply(supply_options(&g)));
+                        send(Command::SetSupply(supply_options(&g, mood.get())));
                     },
                 ),
                 *name,
@@ -1407,6 +1412,42 @@ fn genre_row(send: &Send) -> View {
                 "全 OFF = 全ジャンル"
             } else {
                 ""
+            }
+        }))
+        .into_view()
+}
+
+/// 明るさの設定 (おまかせ + 5 段階)。次に作曲する曲から効く (再生中の曲と、作曲済み・レンダリング中の次の曲は変わらない)
+fn mood_row(s: Sigs, send: &Send, genres: Signal<[bool; 5]>, mood: Signal<Option<i8>>) -> View {
+    let send = send.clone();
+    let pick = select(
+        Binding::new(
+            move || mood.get(),
+            move |m| {
+                mood.set(m);
+                send(Command::SetSupply(supply_options(&genres.get(), m)));
+            },
+        ),
+        crate::compose::MOODS
+            .iter()
+            .map(|x| (x.0, x.2.to_string()))
+            .collect(),
+    )
+    .w(150.0);
+    div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(6.0)
+        .child(line("明るさ", 12.0).w(56.0).flex_none())
+        .child(pick)
+        .child(muted(move || {
+            let next = s.next.title.with(|t| t != "(未定)") || s.render.with(|r| !r.0.is_empty());
+            if next {
+                "次の次の曲から反映"
+            } else {
+                "次の曲から反映"
             }
         }))
         .into_view()
@@ -1463,11 +1504,16 @@ fn settings_card(
     send: &Send,
     devices: fn() -> Result<Vec<String>, String>,
     device: Option<String>,
+    mood: Option<i8>,
 ) -> View {
+    let genres = signal([true; 5]);
+    // 起動時の設定は Config::supply でエンジンに渡してある
+    let mood = signal(mood);
     section("設定")
         .flex_none()
         .dyn_style(|st| if layout().settings { st } else { st.hidden() })
-        .child(genre_row(send))
+        .child(genre_row(send, genres, mood))
+        .child(mood_row(s, send, genres, mood))
         .child(device_row(s, send, devices, device))
         .into_view()
 }
@@ -1545,6 +1591,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     let (mut viz, mut quit_after, mut files) = (true, None, vec![]);
     let mut size = (880, 720);
+    let mut mood = None;
     let mut skip_after = None;
     let mut scrub_after = None;
     let mut it = args.iter();
@@ -1559,6 +1606,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     .ok_or(format!("--priority は low か normal ('{v}')"))?
             }
             "--no-viz" => viz = false,
+            "--mood" => mood = crate::compose::parse_mood(&val()?)?,
             "--size" => size = parse_size(&val()?)?,
             "--transition" => {
                 let v = val()?;
@@ -1595,6 +1643,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             _ => return Err(format!("不明な引数 '{a}'")),
         }
     }
+    cfg.supply.mood = mood;
     // 指定の譜面を先に使い、尽きたら作曲する
     let sup = |seed| -> Supplier {
         let mut files = files.clone().into_iter();
@@ -1629,6 +1678,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         transition: cfg.transition,
         // デバッグビルドの警告は他のエラーが無いときの下端の赤い行に出し続ける (窓のタイトルにも出す)
         startup_error: startup_error.or(crate::DEBUG_BUILD_WARNING.map(String::from)),
+        mood,
     };
     let result = App::new()
         .title(if crate::DEBUG_BUILD_WARNING.is_some() {
@@ -1705,6 +1755,7 @@ mod tests {
                 position: 83.0 / 2.0,
                 section: Some("drop A".into()),
                 bar: 13,
+                mood: None,
             }),
             device: "テスト出力".into(),
             sample_rate: 48_000,
@@ -1730,6 +1781,7 @@ mod tests {
                     device: None,
                     transition: None,
                     startup_error: None,
+                    mood: None,
                 },
             )
         });
@@ -1814,6 +1866,7 @@ mod tests {
         let without_house = SupplyOptions {
             genres: vec![Genre::Trance, Genre::Edm, Genre::Eurobeat, Genre::Chiptune],
             after: None,
+            mood: None,
         };
         assert_eq!(sent(&rx), vec![Command::SetSupply(without_house)]);
 
@@ -1981,6 +2034,7 @@ mod tests {
                     device: None,
                     transition: None,
                     startup_error: None,
+                    mood: None,
                 },
             )
         });
@@ -2079,10 +2133,10 @@ mod tests {
 
     #[test]
     fn all_genres_off_means_all() {
-        assert!(supply_options(&[false; 5]).genres.is_empty());
-        assert_eq!(supply_options(&[true; 5]).genres.len(), 5);
+        assert!(supply_options(&[false; 5], None).genres.is_empty());
+        assert_eq!(supply_options(&[true; 5], None).genres.len(), 5);
         assert_eq!(
-            supply_options(&[false, false, false, true, false]).genres,
+            supply_options(&[false, false, false, true, false], None).genres,
             vec![Genre::Eurobeat]
         );
     }
@@ -2093,6 +2147,7 @@ mod tests {
         let house = SupplyOptions {
             genres: vec![Genre::House],
             after: None,
+            mood: None,
         };
         for _ in 0..3 {
             assert_eq!(sup(&house).unwrap().genre, Genre::House);
