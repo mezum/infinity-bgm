@@ -1063,6 +1063,15 @@ pub fn bar_masks(s: &Score) -> Vec<u16> {
     for &(t, ref c) in &cx.chords {
         let (root, sc) = cx.key(t);
         let r = root + sc.semis(c.root_step) + c.acc;
+        let bar = cx.bar_of(t) as u32 + 1;
+        // セットアップは和声楽器が鳴らない (コードは形だけ)
+        let setup = s
+            .sections
+            .iter()
+            .any(|x| x.kind == SectionKind::Setup && (x.at..x.at + x.bars).contains(&bar));
+        if setup {
+            continue;
+        }
         if let Some(m) = out.get_mut(cx.bar_of(t)) {
             for &x in &c.tones[..c.len] {
                 *m |= 1 << (r + x).rem_euclid(12);

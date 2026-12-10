@@ -130,6 +130,8 @@ pub struct Section {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SectionKind {
+    /// 曲頭の 8 小節の DJ のミックスイン用の素材 (打楽器だけ。和声とメロディは無い)
+    Setup,
     Intro,
     Verse,
     Build,
