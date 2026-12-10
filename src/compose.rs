@@ -9,6 +9,7 @@
 //!
 //! ジャンルごとの規則の根拠は docs/genres.md、メロディの作法は docs/melody.md (【確】= 出典あり、【補】= 補完)。
 
+mod ending;
 mod harmony;
 mod melody;
 mod sound;
@@ -596,6 +597,9 @@ struct Plan {
     kit: Kit,
     /// ドロップ (開始小節) ごとのメロディの最高音の小節
     peaks: BTreeMap<u32, u32>,
+    /// イントロとアウトロの型
+    intro: ending::IntroKind,
+    outro: ending::OutroKind,
 }
 
 /// 伴奏パターンの選択 (clip 名)
@@ -648,6 +652,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let mut progs = progs(&mut rng, genre, scale);
     // 借用和音・変化和音: 進行の素材に入れる (同じ素材のセクションは同じ和音になる)
     let mut hr = Rng::new(seed, "harmony");
+    let (intro, outro) = ending::pick(&mut Rng::new(seed, "ending"), genre);
     let n_hook = match genre {
         Genre::House | Genre::Eurobeat | Genre::Chiptune => 1 + hr.chance(0.5) as usize,
         _ => hr.chance(0.75) as usize,
@@ -717,6 +722,10 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
                 v[k - 2] = "-7(maj)".into();
             }
             v[k - 1] = "1".into();
+            if outro == ending::OutroKind::Cadence && (genre != Genre::Chiptune || minor) {
+                // キメの小節は IV-V (短調は iv-V) で、最後の小節の I へ終止する
+                v[k - 2] = if minor { "4 5(maj)" } else { "4 5" }.into();
+            }
         }
         chords.extend(v);
     }
@@ -771,6 +780,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         genre,
         seed,
         peaks: BTreeMap::new(),
+        intro,
+        outro,
         title: opts.title.clone().unwrap_or_else(|| title(&mut rng)),
         bpm,
         scale,
@@ -1078,6 +1089,24 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                             2 * BAR,
                             oct,
                         );
+                    }
+                    // イントロ後半の予告 / アウトロ前半のモチーフ (主題の断片)。乱数は別系列にして、
+                    // 他のセクションのメロディを変えない
+                    Intro | Outro
+                        if (s.part == Intro && p.intro == ending::IntroKind::Teaser)
+                            || (s.part == Outro && p.outro == ending::OutroKind::Motif) =>
+                    {
+                        let half = s.bars / 2;
+                        let at = s.t()
+                            + if s.part == Intro {
+                                half as i32 * BAR
+                            } else {
+                                0
+                            };
+                        let mut r = Rng::new(p.seed, "ending-melody");
+                        let v = tease(&mut r, st, h, &base, BAR, at, half as i32);
+                        let track = if s.part == Outro { "lead" } else { keys };
+                        mel.add(track, "tease", &shift(&v, -at, 0), at, half, 2 * BAR, oct);
                     }
                     // トランスのヴァース後半: 主題の断片で予告 (docs 2.2)
                     Verse if p.genre == Genre::Trance => {
@@ -1546,6 +1575,10 @@ const PATTERNS: &[(&str, &str)] = &[
         "[1 3 5]:8 . . [1 3 5] . [1 3 5]:16 [1 3 5] [1 3 5]:8 .",
     ),
     ("chord_hit", "[1 3 5]:2 .:2"),
+    // アウトロのキメ (3+3+2)
+    ("kime", "x:4. x x:4"),
+    ("bass_kime", "1:4. 1 1:4"),
+    ("chord_kime", "[1 3 5]:4. [1 3 5] [1 3 5]:4"),
     // アルペジオ (follow: chord, docs 2.6)
     ("arp_up", "1:16 3 5 8 1 3 5 8 1 3 5 8 1 3 5 8"),
     ("arp_updown", "1:16 3 5 8 5 3 1 3 5 8 5 3 1 3 5 8"),
@@ -1603,18 +1636,8 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
     };
     let pad = if g == Genre::House { "pad7" } else { "pad" };
     match s.part {
-        Intro => {
-            // DJ 用: 1 小節目からキックとハットでビートを明示する
-            b.put("kick", "four", a, n);
-            b.put("hat", "eighths", a, n);
-            b.put("ohat", "offbeat", a + half, n - half);
-            if g != Genre::Trance {
-                b.put(backbeat, "backbeat", a + half, n - half);
-            }
-            b.put("bass", "bass_off", a + half, n - half);
-            b.put("pad", pad, a, n);
-            b.sweep("pad", "filter.cutoff", a, n, 300.0, 2500.0);
-        }
+        // DJ 用: 1 小節目からキックとハットでビートを明示する
+        Intro => ending::dance_intro(b, p, s, backbeat, pad),
         Verse => {
             b.put("kick", "four", a, n);
             b.put(backbeat, "backbeat", a, n);
@@ -1810,22 +1833,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.hold("pad", "filter.cutoff", a, 2500.0);
             fills(b, s, next, rng, 0.5);
         }
-        Outro => {
-            let last = e - 1;
-            b.put("kick", "four", a, n - 1);
-            b.put("hat", "eighths", a, n - 1);
-            b.put("ohat", "offbeat", a, half);
-            b.put(backbeat, "backbeat", a, half);
-            b.put("bass", k.bass, a, half);
-            b.put("bass", "bass_off", a + half, half - 1);
-            b.put("pad", pad, a, n - 1);
-            b.sweep("pad", "filter.cutoff", a, n, 3000.0, 400.0);
-            // 最後の小節は頭の 1 発だけにして余韻を残す (PCM は bars ちょうどで切れるため)
-            b.put("kick", "hit", last, 1);
-            b.put("crash", "hit", last, 1);
-            b.put("pad", "chord_hit", last, 1);
-            b.put("bass", "bass_hit", last, 1);
-        }
+        Outro => ending::dance_outro(b, p, s, backbeat, pad),
         ThemeA | ThemeB | Bridge => unreachable!(),
     }
 }
@@ -1902,18 +1910,7 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
             b.put("arp", k.arp, a, n);
             b.put("snare", "fill_bar", e - 1, 1);
         }
-        Outro => {
-            let last = e - 1;
-            b.put("kick", "four", a, n - 1);
-            b.put("hat", "offbeat", a, n - 1);
-            b.put("snare", "backbeat", a, half);
-            b.put("tri", k.bass, a, half);
-            b.put("arp", k.arp, a, half);
-            b.put("kick", "hit", last, 1);
-            b.put("crash", "hit", last, 1);
-            b.put("arp", "chord_hit", last, 1);
-            b.put("tri", "bass_hit", last, 1);
-        }
+        Outro => ending::chip_outro(b, p, s),
         _ => unreachable!(),
     }
 }
@@ -2202,6 +2199,13 @@ impl Builder {
                             s.name(p.genre),
                             p.mod_method.map_or("", |m| m.label())
                         ),
+                        // イントロ・アウトロの型も名前に書く
+                        _ if s.part == Intro => {
+                            format!("{} ({})", s.name(p.genre), p.intro.label())
+                        }
+                        _ if s.part == Outro => {
+                            format!("{} ({})", s.name(p.genre), p.outro.label())
+                        }
                         _ => s.name(p.genre),
                     },
                     at: s.at,

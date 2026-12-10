@@ -733,7 +733,9 @@ fn four_bar_grid() {
                         || p.clip.starts_with("roll")
                         || p.clip.starts_with("riser")
                         || p.clip == "four_stop"
-                        || (p.at.bar == s.bars && p.clip.ends_with("hit"));
+                        // 最後の 2 小節の打撃・キメ (アウトロの終わり方)
+                        || (p.at.bar + 1 >= s.bars
+                            && (p.clip.ends_with("hit") || p.clip.ends_with("kime")));
                     if t.name == "pulse2" && p.at.beat != 1.0 {
                         at -= 0.75; // エコー
                     }
@@ -745,8 +747,10 @@ fn four_bar_grid() {
                     }
                 }
                 for (a, e, oneshot) in runs {
-                    // 抜けは展開の 1 小節前 (ドロップ前のブレイク・キメ) までは許す
-                    if !on_grid(a) || !(oneshot || on_grid(e) || on_grid(e + 4.0)) {
+                    // 抜けは展開の 1 小節前 (ドロップ前のブレイク・キメ) までと、曲の最後の 2 小節 (アウトロの
+                    // 終わり方) では許す
+                    let tail = e >= (s.bars as f64 - 2.0) * 4.0 - 1e-9;
+                    if !on_grid(a) || !(oneshot || tail || on_grid(e) || on_grid(e + 4.0)) {
                         bad.push(format!(
                             "{id}: {} の連なり {}〜{} 小節",
                             t.name,
@@ -980,4 +984,58 @@ fn climax_alignment() {
             assert!(hi * 5 >= n * 4, "{g:?}: 最後のドロップが最高音 {hi}/{n}");
         }
     }
+}
+
+/// イントロ・アウトロの型がシードとジャンルで複数出る。DJ のミックスのため、イントロは 1 小節目から、
+/// アウトロは最後の 2 小節を除いてキックが毎拍鳴る (最後の 2 小節だけはキメ・残響で抜けてよい)。
+/// ハーフタイムの型は後半のキックが 1 拍目だけなので、前半だけ毎拍を見る
+#[test]
+fn intro_outro_kinds() {
+    use std::collections::BTreeMap;
+    let mut kinds: BTreeMap<u8, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in SEEDS.iter().copied().chain(100..125) {
+            let p = plan_for(g, seed, &Options::default());
+            let k = kinds.entry(g as u8).or_default();
+            k.0.insert(p.intro.label());
+            k.1.insert(p.outro.label());
+            if seed >= 110 {
+                continue;
+            }
+            let s = generate(g, seed, &Options::default());
+            let kicks: BTreeSet<i64> = stats::expand(&s, "kick")
+                .iter()
+                .map(|e| (e.beat * 4.0).round() as i64)
+                .collect();
+            for sec in &s.sections {
+                let a = (sec.at as i64 - 1) * 4;
+                let n = sec.bars as i64 * 4;
+                let check = match sec.kind {
+                    crate::score::SectionKind::Intro => a..a + n,
+                    crate::score::SectionKind::Outro if p.outro == ending::OutroKind::HalfTime => {
+                        a..a + n / 2
+                    }
+                    crate::score::SectionKind::Outro => a..a + n - 8,
+                    _ => continue,
+                };
+                if let Some(b) = check.clone().find(|b| !kicks.contains(&(b * 4))) {
+                    bad.push(format!("{g:?} {seed} {}: 拍 {b} にキックが無い", sec.name));
+                }
+            }
+        }
+    }
+    for (g, (i, o)) in &kinds {
+        println!("{g}: イントロ {i:?} / アウトロ {o:?}");
+    }
+    let outros: BTreeSet<&str> = kinds.values().flat_map(|k| k.1.iter().copied()).collect();
+    let intros: BTreeSet<&str> = kinds.values().flat_map(|k| k.0.iter().copied()).collect();
+    assert!(
+        outros.len() >= 7 && intros.len() >= 4,
+        "{intros:?} {outros:?}"
+    );
+    for (g, (_, o)) in &kinds {
+        assert!(o.len() >= 3, "{g}: {o:?}");
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

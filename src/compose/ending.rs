@@ -1,0 +1,282 @@
+//! イントロとアウトロの型。DJ のミックスに合わせ、イントロは 1 小節目から、アウトロは前半の間は
+//! キックで拍を出し続ける (ビートの無い型も、キックを抜くのは最後の 2 小節だけ)。根拠は docs/endings.md
+
+use super::{Builder, Genre, Plan, Rng, Sec};
+
+/// アウトロの型
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum OutroKind {
+    /// パートを順に抜き、パッドのフィルタを閉じていく (従来の型)
+    Strip,
+    /// 全パートを残したまま、後半でベース・コード・パッドのローパスを閉じる
+    FilterClose,
+    /// ドラムだけを残す (DJ ツール型。ベースは前半まで)
+    BeatOnly,
+    /// 主題の断片 (モチーフ) を前半で鳴らし、最後の音をディレイで投げる (エコースロー)
+    Motif,
+    /// 最後から 2 小節目を IV-V のキメ (3+3+2 の全員の打撃) にして、最後の小節の I で終止する
+    Cadence,
+    /// キックを最後の 2 小節で抜き、パッドとリバーブの残響で終える (アンビエント)
+    Ambient,
+    /// 後半をハーフタイム (キック 1 拍目・スネア 3 拍目・ベースは全音符) にして減速して聞かせる
+    HalfTime,
+}
+
+impl OutroKind {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            OutroKind::Strip => "strip",
+            OutroKind::FilterClose => "filter close",
+            OutroKind::BeatOnly => "beat only",
+            OutroKind::Motif => "motif + echo",
+            OutroKind::Cadence => "cadence kime",
+            OutroKind::Ambient => "ambient",
+            OutroKind::HalfTime => "half time",
+        }
+    }
+}
+
+/// イントロの型 (どれも 1 小節目からキックとハットを鳴らす)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum IntroKind {
+    /// キック・ハット・パッドで始め、後半でベースとスネアを足す (従来の型)
+    Standard,
+    /// 前半はドラムだけ、後半でベースとパッドを入れる (アウトロの逆回し)
+    DrumsFirst,
+    /// 最初からベースも鳴らし、ベースとパッドのローパスを 8 小節かけて開く
+    FilterOpen,
+    /// 従来の型に、後半で主題の断片を予告する
+    Teaser,
+}
+
+impl IntroKind {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            IntroKind::Standard => "standard",
+            IntroKind::DrumsFirst => "drums first",
+            IntroKind::FilterOpen => "filter open",
+            IntroKind::Teaser => "teaser",
+        }
+    }
+}
+
+/// 曲ごとにイントロとアウトロの型を選ぶ
+pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
+    use IntroKind as I;
+    use OutroKind as O;
+    let intro = *rng.weighted(match g {
+        Genre::Chiptune => &[(I::Standard, 1.0)][..],
+        Genre::Eurobeat => &[
+            (I::Standard, 0.5),
+            (I::DrumsFirst, 0.25),
+            (I::FilterOpen, 0.25),
+        ],
+        _ => &[
+            (I::Standard, 0.3),
+            (I::DrumsFirst, 0.25),
+            (I::FilterOpen, 0.25),
+            (I::Teaser, 0.2),
+        ],
+    });
+    let outro = *rng.weighted(match g {
+        Genre::Chiptune => &[(O::Strip, 0.4), (O::Cadence, 0.35), (O::HalfTime, 0.25)][..],
+        // ユーロビートはリフで終わる (Motif 相当は常に入る) ので、キメと抜きを多めに
+        Genre::Eurobeat => &[
+            (O::Strip, 0.25),
+            (O::Cadence, 0.35),
+            (O::FilterClose, 0.2),
+            (O::HalfTime, 0.2),
+        ],
+        Genre::House => &[
+            (O::Strip, 0.2),
+            (O::BeatOnly, 0.25),
+            (O::FilterClose, 0.25),
+            (O::Motif, 0.15),
+            (O::Ambient, 0.15),
+        ],
+        _ => &[
+            (O::Strip, 0.15),
+            (O::FilterClose, 0.2),
+            (O::BeatOnly, 0.1),
+            (O::Motif, 0.2),
+            (O::Ambient, 0.15),
+            (O::Cadence, 0.1),
+            (O::HalfTime, 0.1),
+        ],
+    });
+    (intro, outro)
+}
+
+/// ダンス系のイントロ
+pub(super) fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pad: &str) {
+    let (a, n) = (s.at, s.bars);
+    let half = n / 2;
+    b.put("kick", "four", a, n);
+    b.put("hat", "eighths", a, n);
+    b.put("ohat", "offbeat", a + half, n - half);
+    if p.genre != Genre::Trance {
+        b.put(backbeat, "backbeat", a + half, n - half);
+    }
+    match p.intro {
+        IntroKind::Standard | IntroKind::Teaser => {
+            b.put("bass", "bass_off", a + half, n - half);
+            b.put("pad", pad, a, n);
+            b.sweep("pad", "filter.cutoff", a, n, 300.0, 2500.0);
+        }
+        IntroKind::DrumsFirst => {
+            b.put("perc", p.kit.perc, a, n);
+            b.put("bass", "bass_off", a + half, n - half);
+            b.put("pad", pad, a + half, n - half);
+            b.sweep("pad", "filter.cutoff", a + half, n - half, 300.0, 2500.0);
+        }
+        IntroKind::FilterOpen => {
+            b.put("bass", "bass_off", a, n);
+            b.sweep("bass", "filter.cutoff", a, n, 150.0, 1200.0);
+            b.put("pad", pad, a, n);
+            b.sweep("pad", "filter.cutoff", a, n, 200.0, 2500.0);
+        }
+    }
+}
+
+/// ダンス系のアウトロ。前半はキック・ハット・ベースで拍を保つ
+pub(super) fn dance_outro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pad: &str) {
+    let k = &p.kit;
+    let (a, n, e) = (s.at, s.bars, s.end());
+    let (half, last) = (n / 2, e - 1);
+    // 最後の小節は頭の 1 発だけにして余韻を残す (PCM は bars ちょうどで切れるため)
+    let final_hit = |b: &mut Builder, pad_hit: bool| {
+        b.put("kick", "hit", last, 1);
+        b.put("crash", "hit", last, 1);
+        if pad_hit {
+            b.put("pad", "chord_hit", last, 1);
+        }
+        b.put("bass", "bass_hit", last, 1);
+    };
+    match p.outro {
+        OutroKind::Strip | OutroKind::Motif => {
+            b.put("kick", "four", a, n - 1);
+            b.put("hat", "eighths", a, n - 1);
+            b.put("ohat", "offbeat", a, half);
+            b.put(backbeat, "backbeat", a, half);
+            b.put("bass", k.bass, a, half);
+            b.put("bass", "bass_off", a + half, half - 1);
+            b.put("pad", pad, a, n - 1);
+            b.sweep("pad", "filter.cutoff", a, n, 3000.0, 400.0);
+            if p.outro == OutroKind::Motif {
+                // 主題の断片の最後の小節でリードのディレイを深くして投げる
+                let env = b.env("delay_throw", "0=0.2 2=0.2 2=0.5 4=0.5", false);
+                b.auto("lead", &env, a + half - 1, "fx.delay.mix");
+            }
+            final_hit(b, true);
+        }
+        OutroKind::FilterClose => {
+            b.put("kick", "four", a, n - 1);
+            b.put("hat", "eighths", a, n - 1);
+            b.put("ohat", "offbeat", a, n - 1);
+            b.put(backbeat, "backbeat", a, n - 1);
+            b.put("bass", k.bass, a, n - 1);
+            b.put("pad", pad, a, n - 1);
+            b.put("chords", k.chords, a, half);
+            b.sweep("bass", "filter.cutoff", a + half, half, 1500.0, 150.0);
+            b.sweep("pad", "filter.cutoff", a, n, 3000.0, 250.0);
+            final_hit(b, true);
+        }
+        OutroKind::BeatOnly => {
+            b.put("kick", "four", a, n - 1);
+            b.put("hat", "sixteenths", a, half);
+            b.put("hat", "eighths", a + half, half - 1);
+            b.put("ohat", "offbeat", a, n - 1);
+            b.put(backbeat, "backbeat", a, n - 1);
+            b.put("perc", k.perc, a, n - 1);
+            b.put("bass", k.bass, a, half);
+            b.put("kick", "hit", last, 1);
+            b.put("crash", "hit", last, 1);
+        }
+        OutroKind::Cadence => {
+            let kime = e - 2;
+            b.put("kick", "four", a, n - 2);
+            b.put("hat", "eighths", a, n - 2);
+            b.put("ohat", "offbeat", a, half);
+            b.put(backbeat, "backbeat", a, n - 2);
+            b.put("bass", k.bass, a, n - 2);
+            b.put("pad", pad, a, n - 2);
+            b.put("chords", k.chords, a + half, half - 2);
+            // 3+3+2 のキメ (全員で同じリズム)。コードは plan が IV-V (短調は iv-V) にしてある
+            b.put("kick", "kime", kime, 1);
+            b.put("crash", "kime", kime, 1);
+            b.put("bass", "bass_kime", kime, 1);
+            b.put("pad", "chord_kime", kime, 1);
+            final_hit(b, true);
+        }
+        OutroKind::Ambient => {
+            // キックは最後の 2 小節で抜く (それまでは拍を保つ)
+            b.put("kick", "four", a, n - 2);
+            b.put("hat", "eighths", a, half);
+            b.put(backbeat, "backbeat", a, half);
+            b.put("bass", k.bass, a, half);
+            b.put("bass", "bass_sus", a + half, half - 2);
+            b.put("pad", pad, a, n);
+            if b.has("pad2") {
+                b.put("pad2", "pad", a + half, half);
+            }
+            b.ramp("pad", "fx.reverb.mix", a + half, half, 0.28, 0.6, false);
+            b.sweep("pad", "filter.cutoff", a, n, 3000.0, 900.0);
+            b.put("crash", "hit", e - 2, 1);
+        }
+        OutroKind::HalfTime => {
+            b.put("kick", "four", a, half);
+            b.put("hat", "eighths", a, half);
+            b.put(backbeat, "backbeat", a, half);
+            b.put("bass", k.bass, a, half);
+            // 後半: キック 1 拍目・スネア 3 拍目・ベースは全音符 (音価を長くして減速して聞かせる)
+            b.put("kick", "downbeat", a + half, half - 1);
+            b.put("snare", "on3", a + half, half - 1);
+            b.put("ohat", "offbeat", a + half, half - 1);
+            b.put("bass", "bass_sus", a + half, half - 1);
+            b.put("pad", pad, a, n - 1);
+            b.sweep("pad", "filter.cutoff", a, n, 3000.0, 600.0);
+            final_hit(b, true);
+        }
+    }
+}
+
+/// チップチューンのアウトロ
+pub(super) fn chip_outro(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n, e) = (s.at, s.bars, s.end());
+    let (half, last) = (n / 2, e - 1);
+    match p.outro {
+        OutroKind::Cadence => {
+            b.put("kick", "four", a, n - 2);
+            b.put("hat", "offbeat", a, n - 2);
+            b.put("snare", "backbeat", a, n - 2);
+            b.put("tri", k.bass, a, n - 2);
+            b.put("arp", k.arp, a, half);
+            b.put("kick", "kime", e - 2, 1);
+            b.put("snare", "kime", e - 2, 1);
+            b.put("tri", "bass_kime", e - 2, 1);
+            b.put("arp", "chord_kime", e - 2, 1);
+        }
+        OutroKind::HalfTime => {
+            b.put("kick", "four", a, half);
+            b.put("hat", "offbeat", a, n - 1);
+            b.put("snare", "backbeat", a, half);
+            b.put("tri", k.bass, a, half);
+            b.put("arp", k.arp, a, half);
+            b.put("kick", "downbeat", a + half, half - 1);
+            b.put("snare", "on3", a + half, half - 1);
+            b.put("tri", "tri_half", a + half, half - 1);
+        }
+        _ => {
+            b.put("kick", "four", a, n - 1);
+            b.put("hat", "offbeat", a, n - 1);
+            b.put("snare", "backbeat", a, half);
+            b.put("tri", k.bass, a, half);
+            b.put("arp", k.arp, a, half);
+        }
+    }
+    b.put("kick", "hit", last, 1);
+    b.put("crash", "hit", last, 1);
+    b.put("arp", "chord_hit", last, 1);
+    b.put("tri", "bass_hit", last, 1);
+}
