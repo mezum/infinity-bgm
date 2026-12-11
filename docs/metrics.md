@@ -381,6 +381,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/expression.rs` | `expression_report` |
 | `reports/presets.rs` | `new_preset_report` |
 | `reports/title.rs` | `title_report` |
+| `reports/sameness.rs` | `sameness_report` (曲どうしの似かより: 次元ごとの選択肢の数とエントロピー・組の数・一致率・連続再生。docs/variety.md) |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
 
 作曲以外のレポートは各ファイルのテストにある: `dj.rs` の `tempo_report`・`kind_distribution`・`skip_timing`・`soak`・`loudness_report` (繋ぎの音量の跳ね。回帰テストは `tail_transitions_keep_loudness`)、
