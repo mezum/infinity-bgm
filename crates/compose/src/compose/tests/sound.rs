@@ -3377,6 +3377,7 @@ pub(super) const LAYERS: &[&str] = &[
     "lead_wide",
     "lead_pluck",
     "lead_click",
+    "lead_5th",
 ];
 /// 主旋律の層 (`sound::lead_layers`。ドロップ / サビの lead と同じ音符)
 pub(super) const LEAD_LAYERS: &[&str] = &[
@@ -3385,6 +3386,7 @@ pub(super) const LEAD_LAYERS: &[&str] = &[
     "lead_wide",
     "lead_pluck",
     "lead_click",
+    "lead_5th",
 ];
 
 /// lead と、曲にある主旋律の層

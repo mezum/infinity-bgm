@@ -164,7 +164,8 @@ fn measure_combo(
 
 /// 主旋律の層の全組み合わせ (ジャンル × 芯 × 重ねる層 × アタックの層、相性の表で除いたものを除く) を `LEAD_PHRASE` で
 /// 1 回ずつ描画し: NaN なし・peak 0.95 未満、合計の RMS が基準の組 (今までの音) と ±1.5 dB、層のソロの RMS が目標
-/// (`Layer::db`) ±3 dB、2〜8 kHz の割合が芯だけより 3 dB 以上増えない (刺さらない)、モノラル化で -1.5 dB 以内
+/// (`Layer::db`) ±3 dB、2〜8 kHz の割合が芯だけより 3 dB 以上増えない (刺さらない)、モノラル化で -1.5 dB 以内 (芯だけで
+/// 下回るものは芯より悪くしない)
 #[test]
 fn lead_layers_sane() {
     let mut bad = vec![];
@@ -200,7 +201,8 @@ fn lead_layers_sane() {
                 c.feats.air, c.core_feats.air
             ));
         }
-        if c.feats.mono_db < -1.5 {
+        // 芯だけで -1.5 dB を下回るもの (トランスの trance_lead・EDM の FM ブラス) は芯より悪くしない
+        if c.feats.mono_db < (-1.5f64).min(c.core_feats.mono_db) - 0.1 {
             bad.push(format!("{id}: モノラル化 {:.2} dB", c.feats.mono_db));
         }
     }

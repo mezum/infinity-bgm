@@ -33,8 +33,8 @@ pub(crate) struct Layer {
 /// 芯の候補 (ジャンルの既存の芯に足すもの)
 pub(crate) struct Core {
     pub(crate) inst: fn() -> Instrument,
-    /// 既存の芯に対する音量の倍率 (同じフレーズのソロの RMS を揃える)
-    pub(crate) gain: f32,
+    /// トラックの音量 (既存の芯の音量は芯ごとに揃えてあるので、置き換える芯も絶対値で。同じフレーズのソロの RMS を揃える)
+    pub(crate) vol: f32,
 }
 
 /// ジャンルの候補
@@ -182,9 +182,189 @@ static EURO_CLICK: Layer = Layer {
     inst: fm_click,
 };
 
+/// 短いノイズの粒 (ハイハットより短い 10 ms の「チッ」)
+fn noise_tick() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.noise, s.noise_decay, s.voices) = (Wave::Sine, 1.0, 0.01, 4);
+        adsr(s, 0.001, 0.02, 0.0, 0.02);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 5000.0);
+    })
+}
+
+/// 層の音色を 1 行で: プリセット + 書き換え
+fn layer_inst(p: Preset, f: fn(&mut SynthParams)) -> Instrument {
+    synth(Some(p), f)
+}
+
+const fn layer(
+    track: &'static str,
+    oct: i32,
+    db: f32,
+    gain: f32,
+    inst: fn() -> Instrument,
+) -> Layer {
+    Layer {
+        track,
+        oct,
+        db,
+        gain,
+        inst,
+    }
+}
+
+// トランス: スーパーソーの族の中で
+fn trance_up() -> Instrument {
+    layer_inst(Preset::Supersaw, |s| {
+        (s.unison, s.detune, s.voices) = (7, 0.3, 4);
+        adsr(s, 0.002, 0.1, 0.6, 0.15);
+        s.filter.cutoff = 6000.0;
+    })
+}
+fn trance_wide() -> Instrument {
+    layer_inst(Preset::Supersaw, |s| {
+        (s.unison, s.detune, s.spread, s.uni_mix, s.voices) = (9, 0.45, 1.0, 1.0, 4);
+        adsr(s, 0.01, 0.2, 0.7, 0.2);
+        s.filter.cutoff = 5000.0;
+    })
+}
+fn trance_pluck() -> Instrument {
+    layer_inst(Preset::TrancePluck, |s| s.voices = 4)
+}
+// EDM: 1 オクターブ上の saw と 5 度 (big room の重ね)
+fn edm_up() -> Instrument {
+    layer_inst(Preset::Supersaw, |s| {
+        (s.unison, s.detune, s.voices) = (5, 0.2, 4);
+        adsr(s, 0.002, 0.1, 0.6, 0.15);
+        s.filter.cutoff = 6000.0;
+    })
+}
+fn edm_5th() -> Instrument {
+    layer_inst(Preset::BigroomLead, |s| {
+        (s.voices, s.arp) = (4, vec![7]);
+    })
+}
+// テクノ: パルスの 1 オクターブ上、ダブテクノの 5 度、短いプラック (楽器系の音源は使わない)
+fn techno_up() -> Instrument {
+    layer_inst(Preset::TechnoLead, |s| s.voices = 2)
+}
+fn techno_5th() -> Instrument {
+    layer_inst(Preset::TechnoStab, |s| {
+        (s.voices, s.arp) = (2, vec![7]);
+        (s.decay, s.sustain, s.release) = (0.3, 0.35, 0.15);
+        s.filter.cutoff = 1500.0;
+    })
+}
+fn techno_pluck() -> Instrument {
+    layer_inst(Preset::TechnoPluck, |s| {
+        (s.voices, s.decay) = (2, 0.12);
+    })
+}
+// ディープハウス: Wurli の胴・1 オクターブ上のビブラフォン風
+fn deep_wurli() -> Instrument {
+    // 芯 (deep_keys) は暗いので、明るくならないようローパスを 1.4 kHz に
+    layer_inst(Preset::Wurli, |s| {
+        s.voices = 6;
+        s.filter.cutoff = 1400.0;
+    })
+}
+/// ディープハウス: 1 オクターブ上の撥弦を暗く (減衰を速く)
+fn deep_ks() -> Instrument {
+    layer_inst(Preset::KsPluck, |s| {
+        adsr(s, 0.001, 0.2, 0.0, 0.08);
+        (s.voices, s.ks_damp) = (6, 0.8);
+    })
+}
+fn deep_vibes() -> Instrument {
+    layer_inst(Preset::FmBell, |s| {
+        s.fm_index *= 0.5;
+        s.filter.cutoff = 3500.0;
+        adsr(s, 0.001, 1.8, 0.0, 0.6);
+        s.voices = 6;
+    })
+}
+// ダブステップ: 1 オクターブ上の同じリード・広げた saw
+fn dub_up() -> Instrument {
+    layer_inst(Preset::DubLead, |_| {})
+}
+fn dub_wide() -> Instrument {
+    layer_inst(Preset::Supersaw, |s| {
+        (s.unison, s.detune, s.spread, s.voices) = (7, 0.3, 1.0, 3);
+        adsr(s, 0.01, 0.4, 0.7, 0.25);
+        s.filter.cutoff = 2400.0;
+    })
+}
+// シンセウェーブ: 1 オクターブ上のパルス (アルペジオの音)・同じ高さのポリシンセのブラス
+fn synth_up() -> Instrument {
+    layer_inst(Preset::SynthArp, |s| {
+        (s.decay, s.sustain, s.release) = (0.3, 0.5, 0.15);
+    })
+}
+fn synth_brass() -> Instrument {
+    layer_inst(Preset::SynthBrass, |s| s.voices = 4)
+}
+
+static TR_UP: Layer = layer("lead_oct", 1, -10.0, 1.85, trance_up);
+static TR_WIDE: Layer = layer("lead_dbl", 0, -6.0, 1.41, trance_wide);
+static TR_PLUCK: Layer = layer("lead_pluck", 1, -9.0, 1.45, trance_pluck);
+static TR_CLICK: Layer = layer("lead_click", 0, -10.0, 2.1, fm_click);
+static ED_UP: Layer = layer("lead_oct", 1, -10.0, 1.82, edm_up);
+static ED_5TH: Layer = layer("lead_5th", 0, -9.0, 1.0, edm_5th);
+static ED_PLUCK: Layer = layer("lead_pluck", 1, -9.0, 2.11, saw_pluck);
+static ED_CLICK: Layer = layer("lead_click", 0, -10.0, 2.14, fm_click);
+static TE_UP: Layer = layer("lead_oct", 1, -10.0, 1.0, techno_up);
+static TE_5TH: Layer = layer("lead_5th", 0, -9.0, 1.82, techno_5th);
+static TE_PLUCK: Layer = layer("lead_pluck", 1, -9.0, 1.64, techno_pluck);
+static TE_TICK: Layer = layer("lead_click", 0, -10.0, 2.93, noise_tick);
+static DH_DBL: Layer = layer("lead_dbl", 0, -11.0, 2.08, deep_wurli);
+static DH_UP: Layer = layer("lead_oct", 1, -15.0, 1.12, deep_vibes);
+static DH_PLUCK: Layer = layer("lead_pluck", 1, -15.0, 5.08, deep_ks);
+// ディープハウスは芯 (deep_keys) が暗いので、どの層も小さめ (2〜8 kHz が芯 + 3 dB を超えない)
+static DH_CLICK: Layer = layer("lead_click", 0, -14.0, 3.02, fm_click);
+static DS_UP: Layer = layer("lead_oct", 1, -10.0, 1.36, dub_up);
+static DS_WIDE: Layer = layer("lead_dbl", 0, -7.0, 1.75, dub_wide);
+static DS_PLUCK: Layer = layer("lead_pluck", 1, -9.0, 2.24, saw_pluck);
+static DS_CLICK: Layer = layer("lead_click", 0, -10.0, 2.3, fm_click);
+static SW_UP: Layer = layer("lead_oct", 1, -10.0, 1.98, synth_up);
+static SW_BRASS: Layer = layer("lead_dbl", 0, -7.0, 2.17, synth_brass);
+static SW_PLUCK: Layer = layer("lead_pluck", 1, -9.0, 3.51, saw_pluck);
+static SW_CLICK: Layer = layer("lead_click", 0, -10.0, 3.59, fm_click);
+
 // ---------------------------------------------------------------------------
 // 芯の候補
 // ---------------------------------------------------------------------------
+
+fn dub_hollow() -> Instrument {
+    // 1 オクターブ下を三角波から矩形波に (中空の胴)
+    layer_inst(Preset::DubLead, |s| {
+        (s.osc2, s.osc2_level) = (Wave::Square, 0.3);
+    })
+}
+fn dub_core_wide() -> Instrument {
+    // saw × 5 を広く (デチューン 0.18・広がり 0.8)
+    layer_inst(Preset::DubLead, |s| {
+        (s.unison, s.detune, s.spread) = (5, 0.18, 0.8);
+    })
+}
+fn synth_oct_saw() -> Instrument {
+    // 矩形波のうなりを 1 オクターブ上の saw に (明るいアナログのリード)
+    layer_inst(Preset::SynthLead, |s| {
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.35, 12.0);
+    })
+}
+static DUB_CORES: [Core; 2] = [
+    Core {
+        inst: dub_hollow,
+        vol: 0.26,
+    },
+    Core {
+        inst: dub_core_wide,
+        vol: 0.26,
+    },
+];
+static SYNTH_CORES: [Core; 1] = [Core {
+    inst: synth_oct_saw,
+    vol: 0.33,
+}];
 
 /// ユーロビートのサビの芯 (`euro_split_riff` が使う今までの芯): 厚いリード (euro_thick_lead) のユニゾンを狭く寄せ
 /// (5 声・広がり 0.4)、1 オクターブ上の矩形波 (薄い輝きの層) と 1 オクターブ下の saw (胴) はそのまま。頭は 1 ms で
@@ -221,7 +401,7 @@ fn euro_core_wide() -> Instrument {
 // 「明るい」・25 % のパルスにした「鼻声」・サブを矩形波にした「中空」・euro_hyper_saw / euro_lead から作ったもの
 static EURO_CORES: [Core; 1] = [Core {
     inst: euro_core_wide,
-    gain: 0.89,
+    vol: super::EURO_SABI_VOL * 0.89,
 }];
 
 // ---------------------------------------------------------------------------
@@ -253,11 +433,109 @@ static EURO: Table = Table {
     bad: euro_bad,
 };
 
+fn never(_core: &str, _body: &[&Layer], _attack: Option<&Layer>) -> bool {
+    false
+}
+
+static TRANCE: Table = Table {
+    cores: &[],
+    bodies: &[&[], &[&TR_UP], &[&TR_WIDE]],
+    attacks: &[None, Some(&TR_PLUCK), Some(&TR_CLICK)],
+    base: 0.0,
+    bad: never,
+};
+static EDM: Table = Table {
+    cores: &[],
+    bodies: &[&[], &[&ED_UP], &[&ED_5TH]],
+    attacks: &[None, Some(&ED_PLUCK), Some(&ED_CLICK)],
+    base: 0.0,
+    bad: never,
+};
+static TECHNO: Table = Table {
+    cores: &[],
+    bodies: &[&[], &[&TE_UP], &[&TE_5TH]],
+    attacks: &[None, Some(&TE_PLUCK), Some(&TE_TICK)],
+    base: 0.0,
+    bad: never,
+};
+static DEEP: Table = Table {
+    cores: &[],
+    bodies: &[&[], &[&DH_DBL], &[&DH_UP]],
+    attacks: &[None, Some(&DH_PLUCK), Some(&DH_CLICK)],
+    base: 0.0,
+    bad: never,
+};
+static DUB: Table = Table {
+    cores: &DUB_CORES,
+    bodies: &[&[], &[&DS_UP], &[&DS_WIDE]],
+    attacks: &[None, Some(&DS_PLUCK), Some(&DS_CLICK)],
+    base: 0.0,
+    bad: never,
+};
+static SYNTHWAVE: Table = Table {
+    cores: &SYNTH_CORES,
+    bodies: &[&[], &[&SW_UP], &[&SW_BRASS]],
+    attacks: &[None, Some(&SW_PLUCK), Some(&SW_CLICK)],
+    base: 0.0,
+    bad: never,
+};
+/// チップチューン: 層のトラックは足さない (2A03 のチャンネル数)。芯の作りを `chip` で選ぶ
+static CHIP: Table = Table {
+    cores: &[],
+    bodies: &[&[]],
+    attacks: &[None],
+    base: 0.0,
+    bad: never,
+};
+
 pub(crate) fn table(g: Genre) -> Option<&'static Table> {
     match g {
         Genre::House => Some(&HOUSE),
         Genre::Eurobeat => Some(&EURO),
+        Genre::Trance => Some(&TRANCE),
+        Genre::Edm => Some(&EDM),
+        Genre::Techno => Some(&TECHNO),
+        Genre::DeepHouse => Some(&DEEP),
+        Genre::Dubstep => Some(&DUB),
+        Genre::Synthwave => Some(&SYNTHWAVE),
+        Genre::Chiptune => Some(&CHIP),
+        // ジャンルを足したとき (表を作るまで層なし)
+        #[allow(unreachable_patterns)]
         _ => None,
+    }
+}
+
+/// チップチューンの芯の作り (2A03 の範囲): デューティ (12.5 / 25 / 50 %) × ビブラート × 頭の装飾 (アルペジオ風の
+/// 1 オクターブ / 5 度の跳ね上げ)。それぞれ `lead-core`・`lead-body`・`lead-attack` の系列。PWM のリードはデューティを
+/// 変えない。音量はパルスの RMS で揃える
+fn chip(s: &mut SynthParams, vol: &mut f32, seed: u64) {
+    let duty = *Rng::new(seed, "lead-core").pick(&[None, Some(0.125), Some(0.5)]);
+    if let Some(d) = duty
+        && s.preset == Some(Preset::ChipLead)
+    {
+        // パルスの RMS (2√(d(1−d))) で 25 % に揃える
+        let rms = |d: f32| 2.0 * (d * (1.0 - d)).sqrt();
+        *vol *= rms(s.duty) / rms(d);
+        s.duty = d;
+    }
+    if let Some((rate, delay, depth)) =
+        *Rng::new(seed, "lead-body").pick(&[None, Some((7.5, 0.1, 0.15)), Some((4.5, 0.35, 0.5))])
+    {
+        super::vibrato(s, rate, delay, depth);
+    }
+    if let Some((st, dec)) =
+        *Rng::new(seed, "lead-attack").pick(&[None, Some((12.0, 0.03)), Some((7.0, 0.04))])
+    {
+        // 頭だけ上から落とす (しゃくりの代わり)
+        s.mods
+            .retain(|m| !(m.src == ModSrc::Env2 && m.dst == ModDst::Pitch));
+        s.env2 = EnvParams {
+            attack: 0.001,
+            decay: dec,
+            sustain: 0.0,
+            release: 0.02,
+        };
+        route(s, ModSrc::Env2, ModDst::Pitch, st);
     }
 }
 
@@ -282,6 +560,24 @@ pub(crate) fn sig(inst: &Instrument) -> String {
     }
     if s.duty != base.duty {
         x += &format!(" duty {}", s.duty);
+    }
+    if s.arp != base.arp {
+        x += &format!(" arp {:?}", s.arp);
+    }
+    // チップチューンの作り (`chip`): ビブラートの速さ・頭の音程の装飾
+    let pitch = |s: &SynthParams, src| {
+        s.mods
+            .iter()
+            .find(|m| m.src == src && m.dst == ModDst::Pitch)
+            .map(|m| m.depth)
+    };
+    if s.lfo1.rate != base.lfo1.rate && pitch(s, ModSrc::Lfo1).is_some() {
+        x += &format!(" vib{}", s.lfo1.rate);
+    }
+    if let Some(d) = pitch(s, ModSrc::Env2)
+        && pitch(&base, ModSrc::Env2) != Some(d)
+    {
+        x += &format!(" orn{d:+}");
     }
     x
 }
@@ -348,11 +644,20 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     let Some(li) = b.tracks.iter().position(|x| x.name == "lead") else {
         return;
     };
+    if p.genre == Genre::Chiptune
+        && let Track {
+            inst: Instrument::Synth(s),
+            volume,
+            ..
+        } = &mut b.tracks[li]
+    {
+        chip(s, volume, p.seed);
+    }
     let (k, body, attack) = choose(t, p.seed, &b.tracks[li].inst);
     if let Some(i) = k {
         let c = &t.cores[i];
         let lead = &mut b.tracks[li];
-        (lead.inst, lead.volume) = ((c.inst)(), lead.volume * c.gain);
+        (lead.inst, lead.volume) = ((c.inst)(), c.vol);
     }
     let lead = b.tracks[li].clone();
     let layers: Vec<&Layer> = body.iter().copied().chain(attack).collect();
