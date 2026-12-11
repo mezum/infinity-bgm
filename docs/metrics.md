@@ -315,6 +315,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 - `sound.rs`
   - `sound_chains`
   - `new_sounds_sane`
+  - `new_presets_level_matched`
   - `reverse_ends_on_bar`
   - `rev_crash_lengths`
   - `transition_fx_variety`
@@ -353,6 +354,9 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `euro_sabi_vs_riff`
   - `lead_alt_switch`
   - `orch_hit_sound`
+- `expression.rs`
+  - `velocity_has_dynamics`
+  - `filter_moves_in_songs`
 - `stereo.rs`
   - `stereo_width_and_mono`
   - `holds_step_at_section_heads`
@@ -374,6 +378,8 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
 | `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
+| `reports/expression.rs` | `expression_report` |
+| `reports/presets.rs` | `new_preset_report` |
 | `reports/title.rs` | `title_report` |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
 

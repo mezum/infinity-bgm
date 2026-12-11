@@ -762,6 +762,13 @@ mods:
 | `synth_lead` | アナログのリード: saw + 0.08 半音ずらした矩形波、LP 3 kHz、glide 60 ms、0.3 秒後から 5 Hz ±0.25 半音のビブラート、モノ |
 | `synth_keys` | DX7 風のエレピ: FM 比 14 の鐘を頭だけ + サインの胴、LP 4 kHz |
 | `chip_duty_cycle` | ノートごとにデューティを 1/8 刻みで切り替える (`random` → `pw`、12.5〜62.5%) |
+| `synth_saw_bass` | シンセウェーブのプラックベース (`synth_bass` の別案): saw × 2 + サインのサブ、LP 450 Hz・reso 0.35 を深いエンベロープ (2.2 oct、120 ms) で弾く、S 0.3、モノ |
+| `synth_poly_pad` | シンセウェーブのポリパッド (`synth_pad` の別案、OB 風): saw × 2 + パルス 0.4、LP 900 Hz をフィルタエンベロープで 1.2 秒かけて開く、立ち上がり 0.5 秒 |
+| `synth_square_lead` | シンセウェーブの矩形波のリード (`synth_lead` の別案): パルス 0.45 + 1 オクターブ下の矩形波、LP 2.6 kHz、glide 40 ms、遅れて掛かるビブラート、モノ |
+| `deep_string_pad` | ディープハウスのストリングマシン風のパッド (`deep_pad` の別案): saw × 3 + 1 オクターブ上の saw を薄く、LP 700 Hz、立ち上がり 0.7 秒、アンサンブルの揺れ (4.5 Hz ±0.08 半音) |
+| `techno_pulse_drone` | テクノのパルスのドローン (`techno_drone` の別案): パルス 0.3 × 2、LP 600 Hz・reso 0.35 を 32 拍の LFO で 0.8 oct 開閉 (ノイズ無しの細く硬い芯) |
+| `techno_fm_pluck` | テクノの FM のプラック (`techno_pluck` の別案): 比 2 の FM を頭 60 ms だけ深くした金属的な粒、LP 3 kHz、減衰 0.2 秒 |
+| `dub_bell_keys` | ダブステップのベルの鍵盤 (`dub_keys` の別案): 比 4 の FM の鐘を頭 250 ms で深く + 1 オクターブ上のサイン、LP 2.4 kHz、減衰 2 秒 |
 
 楽器系 (鍵盤・ストリングス・エレキギター。合成だけの「それっぽい」音。作り方と計測は [docs/sound_design.md](docs/sound_design.md) の「楽器系の音源」):
 
@@ -1020,6 +1027,7 @@ setup と outro はビートが明確で DJ ミックスしやすい作り (setu
 - **マスター**: `eq` (hp 25、300 Hz -1 dB。ブーストしない) → `comp` (2:1、-10 dB、アタック 10 ms) → 帯域制限 (20 Hz〜20 kHz、レンダラが常に) → リミッタ
 - **主旋律の一時的な音色替え**: lead がサビ / ドロップ以外でも弾くジャンル (ハウス・ディープハウス・チップチューン) では、曲ごとに 5 割でイントロ・ヴァース・ビルド・ブレイクの主旋律を別の音色 (`lead_alt`: エレピ・オルガン・ベル・Wurli・デューティ違いの矩形波など) に替え、サビ / ドロップで元の音色に戻す ([docs/sound_design.md](docs/sound_design.md)「主旋律の一時的な音色替え」)
 - **曲ごとの音色の揺らぎ**: 選んだプリセットとチェーンの値 (減衰・リリース・カットオフ・デチューン・リバーブ・ディレイ・揺れ物・EQ の傾き (カットだけ) など) を、トラックごとの専用の乱数で役割ごとの範囲だけ揺らす。同じ seed なら同じ値で、ノートは揺らぎ無しと同じ。キック・ベースの低域・サブ・サイドチェインとジャンルの型 (ユーロビートの punch・トランスのゲートなど) は揺らさない ([docs/sound_design.md](docs/sound_design.md)「曲ごとの音色の揺らぎ」)
+- **強弱とフィルタの動き**: 音符はそのままで、役割ごとにベロシティの強弱 (拍の表裏・高い音 / 長い音・ベースのオクターブ上・小さな揺らぎ。clip ごとに 2 乗平均は保つ) とベロシティ → カットオフを付け、パッド・コード・アルペジオ・ベースに拍に同期したゆっくりのフィルタの LFO をセクションごとに掛ける (ビルドとスイープのあるセクションは除く。チップチューンは音量の 16 段、シンセウェーブは控えめ) ([docs/sound_design.md](docs/sound_design.md)「強弱とフィルタの動き」)
 - **ジャンル別の音色**: リード・ベース・コード・アルペジオ・パッドに加えて、鍵盤 (keys)・オクターブ上の重ね (lead2)・歌メロ / ロングトーン (vox) もジャンルごとに別の音源 (keys: トランス fm_epiano / EDM fm_bell / ユーロビート euro_piano、lead2: ハウス fm_bell / トランス trance_pluck / EDM パルス / ユーロビート euro_lead、vox: ハウス choir_pad / トランス string_pad / EDM glass_pad / ユーロビート 矩形波)。ジャンルごとにドラムキット (`kit`: house / deep / techno / trance / dub / retro / bigroom / euro / chip) と、ジャンル特化のプリセット (`house_piano`・`trance_rolling_bass`・`bigroom_lead`・`euro_brass`・`chip_tri` など) から選び、ジャンル間で同じ音色を使い回さない (共有するのはサブベース・ゴーストキックなど意図したものだけ)。big room のキックは曲の主音に合わせて tune する。パーカッションはハウス = コンガ / リム / カウベル、トランス = ボンゴ / コンガ、EDM = トライバルタム / リム、ユーロビート = カウベル / タンバリン風、テクノ = 8 分のライド / リム / 低いタム、ディープハウス = リム / コンガ風のタム。テクノの音程のあるパートは `crates/compose/src/compose/sound/techno.rs` で作り、楽器系の音源は使わない ([docs/sound_design.md](docs/sound_design.md)「テクノ」)。ディープハウスも同じく `crates/compose/src/compose/sound/deephouse.rs` (「ディープハウス」)、ダブステップは `crates/compose/src/compose/sound/dubstep.rs` (「ダブステップ」。パーカッションはリム / 低いタム)、シンセウェーブは `crates/compose/src/compose/sound/synthwave.rs` (「シンセウェーブ」。パーカッションはタンバリン風、フィルはシンセタム)
 - **曲ごとの個性**: リード・ベース・コード・アルペジオ・パッドの音色、パーカッションの種類、揺れ物の種類、ディレイタイム、ホールの大きさを、ジャンルごとの候補からシードで選ぶ。ベースの音色はパターンとの相性で直す (アシッドのパターンは acid、reese は長い音のパターンだけ)。メロディとは別の乱数系列なので、音作りを変えてもメロディは変わらない
 - **ベースのリズム** (`crates/compose/src/compose/rhythm.rs`): ジャンルごとに 4〜6 種類の主パターン (オフビート・ローリング・16 分の裏のギャロップ・8 分のルート連打・トレシーロ (3+3+2)・付点 8 分 (3+3+3+3+2+2)・休符とゴーストのファンク・アシッドのスライド・エレクトロ・8 分 / 16 分のオクターブ・ギャロップ・三角波のアルペジオ / ルート + 5 度 / ウォーキング) から曲ごとに選び、ヴァースは疎なパターン、2 回目以降のドロップは時々密なパターン、ビルドは時々 8 分で押す。4 小節ブロックの終わりに、次のコードのルートへ 1 音下から近づくアプローチノートを入れる。一覧と分布は [docs/sound_design.md](docs/sound_design.md)
@@ -1397,6 +1405,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 | `crates/compose/src/compose/tests/harmony.rs` | 和声 (転調と借用和音の衝突、dim / sus の場所と量、転調の予兆、ビルドの進行、分数コードとベースライン) |
 | `crates/compose/src/compose/tests/sound.rs` | 音作り (チェーン、プリセット・楽器系の音源・ドラムキットの単体描画、変わり目の FX、ユーロビート / チップチューン / トランス / テクノ / ディープハウス / ダブステップ / シンセウェーブの固有の音) |
 | `crates/compose/src/compose/tests/stereo.rs` | ステレオの広がり |
+| `crates/compose/src/compose/tests/expression.rs` | 強弱 (ベロシティ) とフィルタの動き |
 | `crates/compose/src/compose/tests/mood.rs` | 「暗さ・奇抜さ」の上限 (`mood_limits`) と明るさの設定 (`--mood`) |
 | `crates/compose/src/compose/tests/title.rs` | 曲名 |
 | `crates/compose/src/compose/tests/common.rs` | 複数のファイルで使う補助 (`SEEDS`、帯域の計測 `measure`、1 トラックの描画 `render_one`、`rms_db`、暗さ・奇抜さの指標 `mood`) |

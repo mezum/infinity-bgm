@@ -107,6 +107,9 @@ pub(crate) fn master_trim(p: &Plan) -> f32 {
     if p.kit.bass == "bass_tech" { 1.08 } else { 1.0 }
 }
 
+/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
+pub(crate) const STRING_PAD_GAIN: f32 = 0.79;
+
 /// ディープハウスの音程のあるパートのトラック
 pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "deephouse-sound");
@@ -150,13 +153,18 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     };
     b.track("bass", inst, vol, 0.0, fx, (Follow::Root, -2));
 
-    // パッド: 暗いローパス (セクションで少し開く) を 16 拍の LFO で揺らし、キックで軽くうねらせる
+    // パッド: 暗いローパス (セクションで少し開く) を 16 拍の LFO で揺らし、キックで軽くうねらせる。
+    // 音色は deep_pad かストリングマシン風 (専用の乱数。倍率はソロの RMS を揃える音量)
+    let (pad_p, pad_g) = *Rng::new(p.seed, "preset:deephouse").pick(&[
+        (Preset::DeepPad, 1.0),
+        (Preset::DeepStringPad, STRING_PAD_GAIN),
+    ]);
     b.track(
         "pad",
-        synth(Preset::DeepPad, |s| {
+        synth(pad_p, |s| {
             s.filter.lfo_period = *rng.pick(&[16.0, 16.0, 8.0]);
         }),
-        0.13,
+        0.13 * pad_g,
         0.0,
         vec![
             fx!(Eq {
