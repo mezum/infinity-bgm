@@ -1869,11 +1869,13 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         );
                         // 直前のセクションに主旋律 (lead / keys) があれば、その断片をスネアロールのように詰めながら
                         // 鳴らし続けてドロップへ繋ぐ (docs/melody.md 6.9)。clip は 8 小節ごと (強さはビルドの位置で決める)
-                        // テクノはビルドをスタブのフィルタとロールで溜める様式で、主旋律 (短いモチーフ) を持ち込まない
+                        // テクノはビルドをスタブのフィルタとロールで溜める様式で、主旋律 (短いモチーフ) を持ち込まない。
+                        // ダブステップ (メロディック寄り) もビルドはパッド・ボーカルとスネアで溜め、ドロップで主旋律を出す
+                        // (リードの付点 8 分のディレイとホールが、詰めたロールの後のギャップを埋めて「間」が消える)
                         let Some(prev) = p.secs.iter().rfind(|x| x.end() == s.at) else {
                             continue;
                         };
-                        if p.genre == Genre::Techno {
+                        if matches!(p.genre, Genre::Techno | Genre::Dubstep) {
                             continue;
                         }
                         let pe = prev.t() + prev.bars as i32 * BAR;

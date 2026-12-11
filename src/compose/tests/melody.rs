@@ -318,8 +318,8 @@ fn build_roll() {
                 }
                 builds += 1;
                 let prev = &s.sections[i - 1];
-                // テクノはビルドにメロディを置かない様式なので対象外
-                let melody = g != Genre::Techno
+                // テクノ・ダブステップはビルドにメロディを置かない様式なので対象外 (ロールが無いことを確かめる)
+                let melody = !matches!(g, Genre::Techno | Genre::Dubstep)
                     && ["lead", "keys"]
                         .iter()
                         .flat_map(|t| stats::expand(&s, t))
