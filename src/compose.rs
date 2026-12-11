@@ -3368,6 +3368,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     // ダブステップ: 4 つ打ちで組んだ後、展開直前のリズム変化 (acc_*) を残してハーフタイムに差し替える
     if p.genre == Genre::Dubstep {
         sound::dubstep::half_time(b, p);
+        sound::dubstep::bass_form(b, p);
         sound::dubstep::wobble(b, p);
         sound::dubstep::jungle(b, p);
         sound::dubstep::dub_fx(b, p);

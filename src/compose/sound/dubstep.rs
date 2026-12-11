@@ -123,9 +123,20 @@ pub(crate) fn segments(pat: &str) -> Vec<(f32, f32)> {
     v
 }
 
-/// ウォブルの深さ (オクターブ): ドロップ / ビルド / それ以外 (ヴァース・イントロ・アウトロは浅く遅く)
+/// ヴァース・ブリッジの 4 小節ごとのレートの並び: 遅いレート (1/4・1/4T・1/8) だけ、小節か半小節で切り替える
+/// (ドロップで速く細かくなる対比)。4T を含むので 1 拍では区切らない
+pub(crate) const VERSE_RATES: &[&str] = &[
+    "4|4|8|4T",
+    "4T|4T|4|8",
+    "8|4|8|4T",
+    "4|4T 8|4|8",
+    "4T|4|4T|8 4",
+];
+
+/// ウォブルの深さ (オクターブ): ドロップ / ビルド / ヴァース・ブリッジ (控えめ) / それ以外 (イントロ・アウトロは浅く遅く)
 const DEPTH_DROP: f32 = 2.6;
 const DEPTH_BUILD: f32 = 2.0;
+const DEPTH_VERSE: f32 = 1.6;
 const DEPTH_CALM: f32 = 1.0;
 
 /// 4 つ打ちのまま残すセクション以外の 1 小節のキック `four` をハーフタイムのキック、バックビート `backbeat`
@@ -296,9 +307,10 @@ pub(crate) fn dub_fx(b: &mut Builder, p: &Plan) {
 
 /// ウォブルベースのフィルタの LFO の周期と深さをセクションごと (ドロップは 4 小節ごと) に置く。
 /// ドロップは 4 小節ごとのレートの並び ([`DROP_RATES`]。小節・半小節・1 拍で切り替わる) を、
-/// ビルドは 1/4 → 1/8 → 1/8T → 1/16 → 1/16T → 1/32 と速める
+/// ビルドは 1/4 → 1/8 → 1/8T → 1/16 → 1/16T → 1/32 と速める。ヴァース・ブリッジは遅いレート ([`VERSE_RATES`]) で浅く
 pub(crate) fn wobble(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "wobble");
+    let mut vrng = Rng::new(p.seed, "wobble-verse");
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
@@ -320,10 +332,70 @@ pub(crate) fn wobble(b: &mut Builder, p: &Plan) {
                 let c = steps(b, &segs);
                 b.auto("bass", &c, a, "filter.lfo_period");
             }
+            // ヴァース・ブリッジ: 控えめなウォブル (遅いレート・浅い・休符で間を空ける)。音量は下げない
+            Part::Verse | Part::Bridge => {
+                b.hold("bass", "filter.lfo_depth", a, DEPTH_VERSE);
+                for k in (0..n).step_by(4) {
+                    let pat = *vrng.pick(VERSE_RATES);
+                    let c = steps(b, &segments(pat));
+                    b.auto("bass", &c, a + k, "filter.lfo_period");
+                }
+            }
             _ => {
                 b.hold("bass", "filter.lfo_depth", a, DEPTH_CALM);
                 b.hold("bass", "filter.lfo_period", a, 2.0);
             }
+        }
+    }
+}
+
+/// ドロップのベースの型を曲構造に合わせて差し替える (docs/genres.md 5d.2)。`wobble` の前に呼ぶ
+/// (ヴァースの呼びかけと応答のウォブルは `rhythm::sparse` が選ぶ)。
+/// - 16 小節のドロップ: 前半 8 小節 (A) と後半 8 小節 (B) で型を変える。2 回目以降のドロップは A と B を入れ替えた変形
+///   (8 小節のドロップは 1 回目が A、2 回目以降が B)
+pub(crate) fn bass_form(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "dub-bass-form");
+    let mut drops = 0;
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
+    {
+        let (a, n, e) = (s.at, s.bars, s.end());
+        drops += 1;
+        // 型の配置だけ (キメなどの飾りは残す)
+        let inside = |pl: &crate::score::Placement| {
+            pl.param.is_none() && (a..e).contains(&pl.at.bar) && pl.clip.starts_with("bass_wob")
+        };
+        let t = b.tracks.iter_mut().find(|t| t.name == "bass").unwrap();
+        let Some(main) = t
+            .clips
+            .iter()
+            .find(|pl| inside(pl))
+            .map(|pl| pl.clip.clone())
+        else {
+            continue;
+        };
+        // B の型: 刻みの多い dub_wob_chop か、今の型と違うウォブル
+        let alt = *rng.pick(&[
+            "dub_wob_chop",
+            "dub_wob_chop",
+            "bass_wob_gap",
+            "bass_wob_oct",
+        ]);
+        let alt = if alt == main { "dub_wob_chop" } else { alt };
+        let (first, second) = if drops == 1 {
+            (main.as_str(), alt)
+        } else {
+            (alt, main.as_str())
+        };
+        let (first, second) = (first.to_string(), second.to_string());
+        t.clips.retain(|pl| !inside(pl));
+        if n >= 16 {
+            b.put("bass", &first, a, 8);
+            b.put("bass", &second, a + 8, n - 8);
+        } else {
+            b.put("bass", &first, a, n);
         }
     }
 }
