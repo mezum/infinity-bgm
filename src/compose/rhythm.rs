@@ -352,7 +352,7 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
 pub(super) fn next_root(p: &Plan, last: u32) -> Option<i32> {
     let cur = root_degree(&p.chords[(last - 1) as usize]);
     let tgt = root_degree(&p.chords[last as usize]);
-    let modulates = p.modulation.is_some_and(|(m, _)| m == last + 1);
+    let modulates = p.mod_at(last + 1).is_some();
     match (cur, tgt) {
         (Some(c), Some(t)) if c != t && !modulates => Some(t),
         _ => None,
@@ -479,10 +479,7 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
             };
             let prob = [0.08, 0.3, 0.5, 0.6][imp] * scale;
             // キメ・転調の直前の小節 (準備のコード・ライザー) は除く
-            if p.kime == Some(bar)
-                || p.modulation.is_some_and(|(m, _)| m == bar + 1)
-                || !rng.chance(prob)
-            {
+            if p.kime == Some(bar) || p.mod_at(bar + 1).is_some() || !rng.chance(prob) {
                 continue;
             }
             let fill = b

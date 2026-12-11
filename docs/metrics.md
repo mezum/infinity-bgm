@@ -38,7 +38,7 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | 短調の V | 短調系の V の長三和音・属七 (和声的短音階のドミナント)。非ダイアトニックに数えるが普通の和音 | (参考) |
 | 場所外の dim / sus | dim は許可した場所 (4 小節ブロックの最後の小節の後半 2 拍で次の根音へ半音で繋ぐ) 以外、sus は「盛り上げる直前・頂点・セクションの末尾・転調の準備」以外 (多くはドロップの直後の sus2) の数 / 曲 | 唐突さ |
 | sus が続く最長 | sus のある小節が続く最長の小節数 | 浮遊感が続く |
-| 転調 | 1 曲の転調の回数と手法 (`ModMethod`) の分布 | 奇抜さ (ユーロビート・チップチューンは定番) |
+| 転調 | 1 曲の転調の回数と手法 (`ModMethod`) の分布。型 (上げる転調・一時転調) ごとの割合と行き先は `modulation_kinds_and_rates` (docs/modulation.md) | 奇抜さ (ユーロビート・チップチューンは定番) |
 | メロディの半音進行 | 休符を挟まない隣り合う音のうち 1 半音で動く割合 (lead / vox / keys) | 半音が多いと不安定・暗い |
 | メロディの増音程 | 同、三全音 (6 半音) と、3 半音でどちらかの音がその時点のスケールに無いもの (増 2 度) の割合 | 不自然・奇抜 |
 | メロディの跳躍 | 同、4 度以上 (5 半音以上) / 6 度以上 (8 半音以上) の割合 | 少ないと「なだらか」、多いと乱高下 |
@@ -116,7 +116,8 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | 同上 | 非ダイアトニック和音の割合 | 全体 0.12 以下 (`dim_and_sus_places`)、ジャンルごとに 0.15 以下 (`mood_limits`) |
 | 同上 | 彩りの和音 (借用・変化和音・セカンダリードミナント。短調の V は除く) の 8 小節あたりの数 | ジャンル平均 0.9 以下 (`mood_limits`) |
 | 同上 (暗さ) | 短調の曲の割合 | ハウス・EDM 55% 以下、チップチューン 32% 以下、トランス・テクノ 90% 以下、ユーロビート 80% 以下 (200 シード、`mood_limits`) |
-| 同上 (奇抜さ) | 転調の回数 | 1 曲 1 回まで (`mood_limits`) |
+| 同上 (奇抜さ) | 転調の回数 | 上げる転調 1 回 + 一時転調 1 回 (行きと戻り) まで (`mood_limits`。以前は 1 回まで。一時転調を入れたので緩めた、docs/modulation.md) |
+| 転調は上に上がるパターン以外に別の調に変わるパターンも欲しい (docs/modulation.md、2026-12) | 型ごとの割合 (上げる転調・一時転調)・一時転調の行き先・転調後の主音の範囲・終わりのキー (`modulation_kinds_and_rates`。改善前は上げる転調 +1 / +2 だけ) | 一時転調は house / trance / edm / eurobeat / chiptune で 5〜40%、行き先は上下とも 3 種以上、1 セクションだけで次のセクションの頭で戻る、主音 57 以上・メロディのオクターブ込み 77 以下、テクノ・ディープハウス・ダブステップは転調しない (`modulation_kinds_and_rates`)。一時転調する曲のスケール外の音 0・アウトロのキーが繋ぎのキーに渡る・明るさの段階と行き先の向き (`away_modulation_in_scale_and_end_key`) |
 | 同上 (濁り) | 半音の衝突 | 全体 0.03 未満・曲ごとに 0.12 以下 (`harmony_variety_and_clashes`) |
 | 4 小節や 12 小節で展開が切り替わると、急に変わった感じがする (docs/structure.md 3.5) | 8 / 16 / 32 小節以外のセクション・開始小節 | 0 個、開始小節は 8 の倍数 + 1 (`sections_on_eight_bar_grid`) |
 | 同上 | 展開直前のリズム変化 | 全体 0.2〜0.7、ジャンルごとに 0.15 以上、全部の展開で変える曲は 1/4 以下 (`rhythm_accents`) |
@@ -253,7 +254,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 |---|---|
 | `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `last_drop_climbs` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` `gap_keeps_tail_and_fills` `gaps_and_half_time_are_short` |
 | `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `melody_stays_in_scale` `eurobeat_chorus_chops` `lead_harmony` `build_roll` `harmony_holds` `bass_root_degree` `bass_pattern_distribution` |
-| `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` `inversions_smooth_the_bass` `modulation_at_section_head_with_herald` `modulation_keeps_bass_to_the_end` |
+| `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` `inversions_smooth_the_bass` `modulation_at_section_head_with_herald` `modulation_keeps_bass_to_the_end` `modulation_kinds_and_rates` `away_modulation_in_scale_and_end_key` |
 | `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `break_build_kick_fade` `instrument_presets_sane` `wind_chime_is_smooth` `euro_thick_lead` `house_sound` `trance_sound` `edm_sound` `chiptune_sound` `eurobeat_backing_sound` `euro_lead_attack` `lead_stands_out` `techno_sound` `techno_shape` `techno_loudness` `deephouse_sound` `deephouse_shape` `deephouse_loudness` `dubstep_sound` `dubstep_shape` `dubstep_loudness` `bell_highs` `orch_hit_sound` |
 | `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
 | `mood.rs` | `mood_limits` `mood_levels_keep_limits` `mood_parse_auto_and_overlap_keys` `mood_changes_in_endless_chain` |

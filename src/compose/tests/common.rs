@@ -161,7 +161,7 @@ pub(super) fn mood(g: Genre, seed: u64) -> Mood {
         cc: chord_colors(&s),
         sus_out: sus_places(&s)[4],
         mods: s.key.len() - 1,
-        method: p.mod_method.map(|m| m.label()),
+        method: p.mods.last().map(|m| m.method.label()),
         m: analyze(&s),
         nct: nct(&s),
         clash: clashes(&s).rate(),
