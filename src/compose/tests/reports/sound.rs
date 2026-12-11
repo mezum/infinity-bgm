@@ -1966,6 +1966,13 @@ fn euro_sabi_report() {
         // EURO_FAST=1 なら曲の描画 (区間の寄与) を省く
         let fast = std::env::var("EURO_FAST").is_ok();
         let st = (!fast).then(|| stems(&s, None));
+        if let Some(st) = &st {
+            println!(
+                "seed {seed}: 曲の RMS {:.2} dB、peak {:.2} dB",
+                st.rms_db,
+                20.0 * (st.peak as f64).max(1e-9).log10()
+            );
+        }
         let riff = if s.tracks.iter().any(|t| t.name == "riff") {
             "riff"
         } else {

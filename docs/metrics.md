@@ -161,6 +161,7 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | 配信中にベル系の高音が耳痛かったと意見があり、自分もそう思ったので、今の音にローパスかけた方が良いかも (docs/sound_design.md「ベル系の高音」) | ベル系・金属系の候補のトラックの曲中の 4 kHz / 8 kHz より上のエネルギー比・3.2〜8 kHz の 1/3 オクターブ帯の山・音域・lead との音量と >4 kHz の量の差 (`bell_report`。改善前 fm_bell >4k −0.8〜−3.5 dB・山 −1.5〜+8.0 dB、改善後 −7.7〜−10.8 dB・山 −0.6〜−2.3 dB。目安のリードは −7〜−12 dB)、曲全体の RMS・peak (`bell_loudness`) | ハウスの lead2・ベルのリード、EDM の keys、トランスのベルのアルペジオ・pad2、ユーロビートの keys で >4 kHz −5.5 dB 以下・>8 kHz −14 dB 以下・山 0 dB 以下 (`bell_highs`。2026-12 の「高域の戻し」で −7 / −15 dB から緩めた) |
 | 全体的に高音域が必要以上に抑えられていてエッジの聞いた音がなくなっている。マスターのイコライザはブースト入れない様にしたい。余分な波形が出ない様に 20Hz 未満と 20kHz 以上はカットオフしたい (docs/sound_design.md「高域の戻し」) | マスターの帯域ごとのエネルギー比 (<20〜>22k の 9 帯) と 1 オクターブ帯の傾き (`master_spectrum_report`。マスターの EQ のブースト無しで 4〜22 kHz は前と ±0.2 dB、>22k −20〜−26 → −30〜−38 dB)、トラックごとの >4k / >8k の内訳 (`master_highs_by_track`。トランスの lead +1.1 / +2.2 dB、暗いジャンルのオープンハット +1.6〜+2.3 dB)、帯域制限の周波数特性 | 8 ジャンル × 3 曲のマスターで 4〜22 kHz が −15.9 dB 以上・>22 kHz が −25 dB 以下 (`master_highs`)、マスターの eq が 0 dB 以下 (`master_eq_no_boost`)、帯域制限の 10 Hz・22 kHz −10 dB 以下・40 Hz −0.3 dB 以内・18 kHz −1 dB 以内・2 段で 40 Hz −0.6 dB 以内・キックのピーク ±1 dB (`band_limit_response`) |
 | 同じジャンルの曲が同じ音色に聞こえる。音源とエフェクトの値を曲ごとに揺らす (docs/sound_design.md「曲ごとの音色の揺らぎ」) | 10 曲の中で違う値の組の数 (`variety_report`。多くのトラックで 1〜3 → 9〜10 通り)、音色の特徴量の曲間の距離 (`timbre_spread_report`)、8 ジャンル × 10 曲の RMS・peak・帯域 | 同じ seed で同じ値・seed 1 と 2 で pad・lead の値が違う(`timbre_varies_per_seed`)。音量・幅・主旋律の基準は既存のテスト (`*_loudness`・`lead_stands_out`・`stereo_width_and_mono`・`*_sound`) |
+| euro-beat の主旋律がアタック弱くてかつリフとほぼ同じで聞き取りづらい。リフよりもより厚い音にしたい (docs/sound_design.md「ユーロビートのサビの主旋律」) | リフ (riff) とサビ (lead + lead_wide) の倍音の密度・胴・輝き・左右の相関、16 分のリフでの頭 − 胴と立ち上がり、曲中の区間での曲との差 (K 特性)・帯域・Side − Mid、曲の RMS・peak (`euro_sabi_report`) | リフの区間のノートが riff にあり lead に無い・音源が違う・サビの層の密度がリフ以上・芯の頭 − 胴 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内 (`euro_sabi_vs_riff`)、リフのアタック (`euro_lead_attack`、riff で見る) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -336,6 +337,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `master_highs`
   - `master_eq_no_boost`
   - `timbre_varies_per_seed`
+  - `euro_sabi_vs_riff`
   - `orch_hit_sound`
 - `stereo.rs`
   - `stereo_width_and_mono`
@@ -356,7 +358,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` `lead_rhythm_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/title.rs` | `title_report` |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
