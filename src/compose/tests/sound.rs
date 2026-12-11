@@ -3201,7 +3201,7 @@ fn master_highs() {
         let hs: Vec<_> = jobs
             .iter()
             .map(|&(g, seed)| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let pcm = crate::render(&generate(g, seed, &Options::default()))
                         .unwrap()
                         .pcm;
@@ -3237,6 +3237,33 @@ fn master_eq_no_boost() {
                 ] {
                     assert!(v <= 0.0, "{g:?}: マスターの eq の {name} が +{v} dB");
                 }
+            }
+        }
+    }
+}
+
+/// 曲ごとの音色の揺らぎ (docs/sound_design.md「曲ごとの音色の揺らぎ」): 同じ seed なら同じ値、seed が違えば
+/// pad・lead の音源かチェーンの値が違う
+#[test]
+fn timbre_varies_per_seed() {
+    let key = |s: &Score, name: &str| {
+        s.tracks
+            .iter()
+            .find(|t| t.name == name)
+            .map(|t| format!("{:?}{:?}", t.inst, t.fx))
+    };
+    for g in GENRES {
+        let a = generate(g, 1, &Options::default());
+        let a2 = generate(g, 1, &Options::default());
+        let b = generate(g, 2, &Options::default());
+        for name in ["pad", "lead"] {
+            assert_eq!(
+                key(&a, name),
+                key(&a2, name),
+                "{g:?} {name}: 同じ seed で値が違う"
+            );
+            if let (Some(x), Some(y)) = (key(&a, name), key(&b, name)) {
+                assert_ne!(x, y, "{g:?} {name}: seed 1 と 2 で同じ値");
             }
         }
     }
