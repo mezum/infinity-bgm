@@ -437,8 +437,12 @@ fn chip(b: &mut Builder, rng: &mut Rng, part: Part, idx: usize, a: u32) {
     }
 }
 
-/// ウインドチャイム (別の乱数系列なので他の FX の配置は変わらない): ブレイクの入りは下降 (2 小節)、落ちサビと
-/// ブリッジ (静かなセクション) の頭には上昇 (1 小節かけて頭に向けて)。毎回ではなく、重要度とジャンルで確率を変える
+/// ウインドチャイムの粒を鳴らす長さ (拍)。粒の連なりを短くまとめ、0.5 拍以内にはっきり鳴らし始めて、後はリバーブの尾を
+/// 約 1 小節響かせる (感想「0.5 拍以内に鳴らし始めて残響音を 1 小節分ほど響かせる」。以前は下降 8 拍・上昇 4 拍)
+const CHIME_BEATS: f64 = 0.75;
+
+/// ウインドチャイム (別の乱数系列なので他の FX の配置は変わらない): ブレイクの入りは下降 (頭から)、落ちサビと
+/// ブリッジ (静かなセクション) の頭には上昇 (頭に向けて)。毎回ではなく、重要度とジャンルで確率を変える
 fn chimes(b: &mut Builder, p: &Plan) {
     use Genre::*;
     let mut rng = Rng::new(p.seed, "chime");
@@ -448,7 +452,7 @@ fn chimes(b: &mut Builder, p: &Plan) {
         let (fx, beats, prob) = match s.part {
             Part::Break => (
                 Fx::ChimeDown,
-                8.0,
+                CHIME_BEATS,
                 match g {
                     Trance => 0.5,
                     House | DeepHouse => 0.35,
@@ -458,7 +462,7 @@ fn chimes(b: &mut Builder, p: &Plan) {
             ),
             Part::Quiet => (
                 Fx::ChimeUp,
-                4.0,
+                CHIME_BEATS,
                 match g {
                     Trance => 0.6,
                     Eurobeat => 0.5,
@@ -466,7 +470,7 @@ fn chimes(b: &mut Builder, p: &Plan) {
                     _ => 0.3,
                 },
             ),
-            Part::Bridge => (Fx::ChimeUp, 4.0, 0.25),
+            Part::Bridge => (Fx::ChimeUp, CHIME_BEATS, 0.25),
             _ => continue,
         };
         // 判断ごとに必ず 1 回引く
