@@ -115,10 +115,14 @@ clips:
     env: 0=0.06 1=0.06
   hold_0.06_31.9375:
     env: 0=0.06 31.9375=0.06
-  hold_0.085_255.9375:
-    env: 0=0.085 255.9375=0.085
-  hold_0.085_63.9375:
-    env: 0=0.085 63.9375=0.085
+  hold_0.076_255.9375:
+    env: 0=0.076 255.9375=0.076
+  hold_0.076_63.9375:
+    env: 0=0.076 63.9375=0.076
+  hold_0.108:
+    env: 0=0.108 1=0.108
+  hold_0.108_31.9375:
+    env: 0=0.108 31.9375=0.108
   hold_0.116_255.9375:
     env: 0=0.116 255.9375=0.116
   hold_0.116_63.9375:
@@ -692,10 +696,10 @@ tracks:
   volume: 0.1456
   pan: -0.2
   fx:
-  - {type: eq, mid2: -2.0, mid2_freq: 3000.0, hp: 197.0}
+  - {type: eq, mid2: -2.0, mid2_freq: 3000.0, hp: 197.0, lp: 8000.0}
   - {type: chorus, depth: 2.54, mix: 0.33, sync: 8.0, phase: 0.5}
   - {type: comp, threshold: -7.0, attack: 2.0, release: 198.0, source: kick}
-  - {type: delay, feedback: 0.27, mix: 0.21, lowcut: 400.0}
+  - {type: delay, time: 0.5, feedback: 0.27, mix: 0.21, lowcut: 400.0}
   - {type: width, amount: 1.6}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
@@ -725,10 +729,11 @@ tracks:
       cutoff: 1422.0
       reso: 0.16
       env: 1.09
-  volume: 0.12
+  volume: 0.108
   fx:
   - {type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 289.0}
   - {type: notepan, mode: alternate, depth: 0.7}
+  - {type: drive, amount: 1.5, mix: 0.2}
   - {type: comp, threshold: -5.0, attack: 2.0, release: 158.0, source: kick}
   - {type: delay, feedback: 0.43, mix: 0.28, lowcut: 400.0}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
@@ -740,20 +745,20 @@ tracks:
   - {clip: arp_up, at: 49, loop: 16, follow: chord_scale}
   - {clip: arp_up, at: 81, loop: 8, follow: chord_scale}
   - {clip: arp_up, at: 89, loop: 16, follow: chord_scale}
-  - {clip: hold_0.085_63.9375, at: 17, param: volume}
+  - {clip: hold_0.076_63.9375, at: 17, param: volume}
   - {clip: hold_1.413_63.9375, at: 17, param: fx.width1.amount}
   - {clip: sweep_900_3500_8, at: 33, param: filter.cutoff}
-  - {clip: hold_0.12_31.9375, at: 33, param: volume}
+  - {clip: hold_0.108_31.9375, at: 33, param: volume}
   - {clip: hold_1_31.9375, at: 33, param: fx.width1.amount}
   - {clip: sweep_1500_7000_8, at: 41, param: filter.cutoff}
   - {clip: ramp_0.22_0.4_8, at: 41, param: fx.delay.mix}
-  - {clip: hold_0.085_255.9375, at: 41, param: volume}
+  - {clip: hold_0.076_255.9375, at: 41, param: volume}
   - {clip: hold_1.413_255.9375, at: 41, param: fx.width1.amount}
   - {clip: hold_0.22_127.9375, at: 49, param: fx.delay.mix}
   - {clip: sweep_1500_7000_8, at: 81, param: filter.cutoff}
   - {clip: ramp_0.22_0.4_8, at: 81, param: fx.delay.mix}
   - {clip: hold_0.22, at: 89, param: fx.delay.mix}
-  - {clip: hold_0.12, at: 105, param: volume}
+  - {clip: hold_0.108, at: 105, param: volume}
   - {clip: hold_1, at: 105, param: fx.width1.amount}
 - name: lead
   inst:
@@ -879,11 +884,11 @@ tracks:
     - {src: keytrack, dst: fm, depth: -0.3}
     - {src: keytrack, dst: decay, depth: -0.3}
     - {src: velocity, dst: cutoff, depth: 0.6}
-  volume: 0.26
+  volume: 0.234
   pan: -0.55
   fx:
   - {type: eq, mid2: -2.0, mid2_freq: 3000.0, hp: 143.0}
-  - {type: chorus, depth: 3.27, mix: 0.32, sync: 4.0, phase: 0.5}
+  - {type: drive, amount: 1.5, mix: 0.2}
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 198.0, source: kick}
   - {type: delay, feedback: 0.34, mix: 0.21, lowcut: 400.0}
   - {type: reverb, size: 0.85, damp: 0.35, mix: 0.32, predelay: 25.0, lowcut: 300.0, highcut: 7000.0}

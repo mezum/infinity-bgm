@@ -129,8 +129,6 @@ clips:
     env: 0=0.66 2=0.66 4=0 4.5=0 4.5=0.66
   gap_tail_2_0.9:
     env: 0=0.9 2=0.9 4=0 4.5=0 4.5=0.9
-  gap_tail_4_0.19:
-    env: 0=0.19 4=0.19 4=0 4.5=0 4.5=0.19
   gap_tail_4_0.22:
     env: 0=0.22 4=0.22 4=0 4.5=0 4.5=0.22
   gap_tail_4_0.27:
@@ -851,7 +849,7 @@ tracks:
   volume: 0.12
   fx:
   - {type: eq, low: -2.0, low_freq: 300.0, hp: 228.0}
-  - {type: reverb, size: 0.66, damp: 0.48, predelay: 25.0, lowcut: 300.0, highcut: 7000.0}
+  - {type: reverb, size: 0.66, damp: 0.48, mix: 0.2, predelay: 25.0, lowcut: 300.0, highcut: 7000.0}
   - {type: duck, depth: 0.5, release: 0.9}
   - {type: width, amount: 1.7}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
@@ -1000,9 +998,7 @@ tracks:
   fx:
   - {type: filter, cutoff: 16000.0}
   - {type: eq, mid2: -2.0, mid2_freq: 3000.0, hp: 186.0}
-  - {type: phaser, freq: 686.0, depth: 0.33, feedback: 0.38, sync: 8.0, mix: 0.22}
   - {type: comp, threshold: -8.0, attack: 2.0, release: 189.0, source: kick}
-  - {type: delay, time: 0.5, feedback: 0.22, mix: 0.13, lowcut: 400.0}
   - {type: width, amount: 1.6}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
@@ -1024,7 +1020,6 @@ tracks:
   - {clip: hold_0.35_95.9375, at: 49, param: filter.lfo_depth}
   - {clip: hold_0_31.9375, at: 73, param: filter.lfo_depth}
   - {clip: gap_in_2_3.98, at: 80, param: input}
-  - {clip: gap_tail_4_0.22, at: 80, param: fx.delay.feedback}
   - {clip: hold_16000_63.9375, at: 81, param: fx.filter.cutoff}
   - {clip: hold_0.35_63.9375, at: 81, param: filter.lfo_depth}
   - {clip: sweep_700_9000_8, at: 97, param: fx.filter.cutoff}
@@ -1059,7 +1054,6 @@ tracks:
   - {type: filter, cutoff: 16000.0}
   - {type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 280.0}
   - {type: comp, threshold: -5.0, attack: 2.0, release: 151.0, source: kick}
-  - {type: delay, feedback: 0.19, mix: 0.12, lowcut: 500.0}
   - {type: chorus, phase: 0.5}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
@@ -1076,7 +1070,6 @@ tracks:
   - {clip: hold_16000_63.9375, at: 33, param: fx.filter.cutoff}
   - {clip: hold_16000_127.9375, at: 49, param: fx.filter.cutoff}
   - {clip: gap_in_2_3.98, at: 80, param: input}
-  - {clip: gap_tail_4_0.19, at: 80, param: fx.delay.feedback}
   - {clip: hold_16000_63.9375, at: 81, param: fx.filter.cutoff}
   - {clip: sweep_900_9000_8, at: 97, param: fx.filter.cutoff}
   - {clip: hold_0.12_31.9375, at: 97, param: volume}
@@ -1287,9 +1280,10 @@ tracks:
   pan: 0.55
   fx:
   - {type: eq, mid2: -2.0, mid2_freq: 3000.0, hp: 144.0}
+  - {type: phaser, freq: 900.0, sync: 8.0, mix: 0.2}
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 189.0, source: kick}
   - {type: delay, feedback: 0.32, mix: 0.17, lowcut: 400.0}
-  - {type: reverb, size: 0.62, damp: 0.39, mix: 0.23, predelay: 20.0, lowcut: 250.0, highcut: 7000.0}
+  - {type: reverb, size: 0.62, damp: 0.39, mix: 0.18, predelay: 20.0, lowcut: 250.0, highcut: 7000.0}
   clips:
   - {clip: theme1, at: 65}
   - {clip: theme2, at: 69}

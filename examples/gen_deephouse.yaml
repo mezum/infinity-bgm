@@ -103,10 +103,10 @@ clips:
     env: 0=1 2=1 2=0 2.98=0 2.98=1 4=1
   gap_in_2_3.98:
     env: 0=1 2=1 2=0 3.98=0 3.98=1 4=1
+  gap_tail_2_0.4425:
+    env: 0=0.4425 2=0.4425 4=0 4.5=0 4.5=0.4425
   gap_tail_2_0.46:
     env: 0=0.46 2=0.46 4=0 4.5=0 4.5=0.46
-  gap_tail_2_0.59:
-    env: 0=0.59 2=0.59 4=0 4.5=0 4.5=0.59
   gap_tail_2_0.67:
     env: 0=0.67 2=0.67 4=0 4.5=0 4.5=0.67
   gap_tail_2_0.7:
@@ -728,7 +728,7 @@ tracks:
   volume: 0.114
   fx:
   - {type: eq, low: -3.0, low_freq: 250.0, hp: 194.0}
-  - {type: chorus, depth: 2.81, mix: 0.34, sync: 8.0, phase: 0.5}
+  - {type: chorus, mix: 0.34, sync: 4.0, phase: 0.5}
   - {type: reverb, size: 0.72, damp: 0.38, mix: 0.3, predelay: 30.0, lowcut: 200.0, highcut: 6000.0}
   - {type: duck, depth: 0.4, release: 0.9}
   - {type: width, amount: 1.7}
@@ -862,7 +862,7 @@ tracks:
   fx:
   - {type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 201.0}
   - {type: comp, threshold: -7.0, attack: 2.0, release: 181.0, source: kick}
-  - {type: delay, time: 0.5, mix: 0.25, lowcut: 400.0}
+  - {type: delay, mix: 0.25, lowcut: 400.0}
   - {type: width, amount: 1.6}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
@@ -1026,7 +1026,7 @@ tracks:
   - {type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 227.0}
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 181.0, source: kick}
   - {type: delay, feedback: 0.26, mix: 0.2, lowcut: 400.0}
-  - {type: reverb, size: 0.59, damp: 0.22, mix: 0.18, predelay: 10.0, lowcut: 300.0}
+  - {type: reverb, size: 0.4425, damp: 0.15, mix: 0.15, lowcut: 300.0}
   - {type: width, amount: 1.7}
   clips:
   - {clip: rise1, at: 33, octave: 1}
@@ -1042,10 +1042,10 @@ tracks:
   - {clip: rise3, at: 93, octave: 1}
   - {clip: rise4, at: 95, octave: 1}
   - {clip: gap_in_2_3.98, at: 64, param: input}
-  - {clip: gap_tail_2_0.59, at: 64, param: fx.reverb.size}
+  - {clip: gap_tail_2_0.4425, at: 64, param: fx.reverb.size}
   - {clip: gap_tail_4_0.26, at: 64, param: fx.delay.feedback}
   - {clip: gap_in_2_3.98, at: 96, param: input}
-  - {clip: gap_tail_2_0.59, at: 96, param: fx.reverb.size}
+  - {clip: gap_tail_2_0.4425, at: 96, param: fx.reverb.size}
   - {clip: gap_tail_4_0.26, at: 96, param: fx.delay.feedback}
 - name: lead_alt
   inst:

@@ -646,8 +646,8 @@ tracks:
   volume: 0.1484
   fx:
   - {type: eq, low: -3.0, low_freq: 250.0, hp: 194.0}
-  - {type: chorus, depth: 2.63, mix: 0.42, sync: 4.0, phase: 0.5}
-  - {type: reverb, size: 0.6, damp: 0.46, mix: 0.29, predelay: 30.0, lowcut: 200.0, highcut: 7000.0}
+  - {type: chorus, mix: 0.42, sync: 4.0, phase: 0.5}
+  - {type: reverb, size: 0.6, damp: 0.46, mix: 0.23, predelay: 30.0, lowcut: 200.0, highcut: 7000.0}
   - {type: duck, depth: 0.45, release: 0.9}
   - {type: width, amount: 1.7}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
@@ -722,10 +722,10 @@ tracks:
   volume: 0.12
   pan: -0.2
   fx:
-  - {type: eq, hp: 211.0}
-  - {type: chorus, depth: 3.53, mix: 0.35, sync: 4.0, phase: 0.5}
+  - {type: eq, hp: 211.0, lp: 8000.0}
+  - {type: chorus, mix: 0.35, sync: 4.0, phase: 0.5}
   - {type: comp, threshold: -7.0, attack: 2.0, release: 174.0, source: kick}
-  - {type: delay, time: 0.5, feedback: 0.26, mix: 0.15, lowcut: 400.0}
+  - {type: delay, feedback: 0.26, mix: 0.15, lowcut: 400.0}
   - {type: width, amount: 1.6}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
@@ -864,7 +864,7 @@ tracks:
   - {type: chorus, rate: 0.85, depth: 3.69, mix: 0.21, phase: 0.5}
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 174.0, source: kick}
   - {type: delay, feedback: 0.23, mix: 0.18, lowcut: 400.0}
-  - {type: reverb, size: 0.57, damp: 0.1, mix: 0.17, predelay: 5.0, lowcut: 300.0}
+  - {type: reverb, size: 0.4275, damp: 0.15, mix: 0.14, lowcut: 300.0}
   - {type: width, amount: 1.7}
   clips:
   - {clip: rise1, at: 25}

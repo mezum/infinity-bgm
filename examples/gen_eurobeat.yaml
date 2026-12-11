@@ -206,12 +206,12 @@ clips:
     env: 0=0.09 1=0.09
   hold_0.105:
     env: 0=0.105 1=0.105
-  hold_0.135_511.9375:
-    env: 0=0.135 511.9375=0.135
+  hold_0.121_511.9375:
+    env: 0=0.121 511.9375=0.121
   hold_0.1484:
     env: 0=0.1484 1=0.1484
-  hold_0.19:
-    env: 0=0.19 1=0.19
+  hold_0.171:
+    env: 0=0.171 1=0.171
   hold_0.2:
     env: 0=0.2 1=0.2
   hold_0.28:
@@ -827,7 +827,7 @@ tracks:
   volume: 0.1484
   fx:
   - {type: eq, low: -3.0, low_freq: 250.0, hp: 166.0}
-  - {type: phaser, freq: 1019.0, depth: 1.51, feedback: 0.31, sync: 8.0, mix: 0.37}
+  - {type: chorus, mix: 0.37, sync: 4.0, phase: 0.5}
   - {type: reverb, size: 0.75, damp: 0.49, predelay: 30.0, lowcut: 200.0, highcut: 7000.0}
   - {type: duck, depth: 0.3, release: 0.9}
   - {type: width, amount: 1.7}
@@ -911,7 +911,7 @@ tracks:
   pan: -0.2
   fx:
   - {type: eq, mid2: 2.0, mid2_freq: 1500.0, hp: 201.0}
-  - {type: phaser, freq: 1048.0, depth: 1.44, feedback: 0.41, sync: 8.0, mix: 0.24}
+  - {type: tremolo, depth: 0.25, sync: 1.0, phase: 0.5}
   - {type: comp, threshold: -4.0, attack: 2.0, release: 94.0, source: kick}
   - {type: width, amount: 1.6}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
@@ -958,12 +958,13 @@ tracks:
     ks_damp: 0.3
     mods:
     - {src: velocity, dst: cutoff, depth: 0.6}
-  volume: 0.19
+  volume: 0.171
   fx:
   - {type: eq, hp: 202.0}
   - {type: notepan, mode: alternate, depth: 0.7}
+  - {type: drive, amount: 1.5, mix: 0.2}
   - {type: comp, threshold: -5.0, attack: 2.0, release: 112.0, source: kick}
-  - {type: delay, feedback: 0.38, mix: 0.23, lowcut: 400.0}
+  - {type: delay, time: 0.5, feedback: 0.38, mix: 0.23, lowcut: 400.0}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
   clips:
@@ -972,9 +973,9 @@ tracks:
   - {clip: harp, at: 105, loop: 15, octave: 1, follow: chord_scale}
   - {clip: harp, at: 121, loop: 16, octave: 1, follow: chord_scale}
   - {clip: hold_0.4, at: 1, param: filter.lfo_depth}
-  - {clip: hold_0.135_511.9375, at: 17, param: volume}
+  - {clip: hold_0.121_511.9375, at: 17, param: volume}
   - {clip: hold_1.413_511.9375, at: 17, param: fx.width1.amount}
-  - {clip: hold_0.19, at: 145, param: volume}
+  - {clip: hold_0.171, at: 145, param: volume}
   - {clip: hold_1, at: 145, param: fx.width1.amount}
 - name: lead
   inst:
@@ -1172,10 +1173,9 @@ tracks:
   pan: -0.55
   fx:
   - {type: eq, mid2: -2.0, mid2_freq: 600.0, hp: 157.0}
-  - {type: chorus, depth: 2.29, mix: 0.28, sync: 4.0, phase: 0.5}
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 140.0, source: kick}
   - {type: delay, feedback: 0.33, mix: 0.2, lowcut: 400.0}
-  - {type: reverb, size: 0.79, damp: 0.47, mix: 0.31, predelay: 25.0, lowcut: 250.0, highcut: 10000.0}
+  - {type: reverb, size: 0.79, damp: 0.47, predelay: 25.0, lowcut: 250.0, highcut: 10000.0}
   clips:
   - {clip: sabi1, at: 97}
   - {clip: sabi2, at: 99}
@@ -1209,7 +1209,7 @@ tracks:
   - {type: chorus, rate: 0.68, depth: 2.53, mix: 0.29, phase: 0.5}
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 140.0, source: kick}
   - {type: delay, feedback: 0.27, mix: 0.18, lowcut: 400.0}
-  - {type: reverb, size: 0.59, damp: 0.21, mix: 0.17, predelay: 5.0, lowcut: 300.0}
+  - {type: reverb, size: 0.4425, damp: 0.15, mix: 0.17, lowcut: 300.0}
   - {type: width, amount: 1.7}
   clips:
   - {clip: under_v1_rep, at: 25}
@@ -1249,7 +1249,7 @@ tracks:
     type: synth
     preset: euro_lead
     osc: saw
-    detune: 0.21
+    detune: 0.19
     attack: 0.001
     decay: 0.05
     sustain: 0.35
@@ -1265,7 +1265,7 @@ tracks:
   - {type: phaser, freq: 1009.0, depth: 1.42, feedback: 0.45, sync: 8.0, mix: 0.22}
   - {type: comp, threshold: -4.0, release: 140.0, source: kick}
   - {type: delay, feedback: 0.39, mix: 0.18, lowcut: 400.0}
-  - {type: reverb, size: 0.75, damp: 0.34, mix: 0.15, predelay: 10.0, lowcut: 250.0, highcut: 10000.0}
+  - {type: reverb, size: 0.75, damp: 0.34, mix: 0.11, predelay: 10.0, lowcut: 250.0, highcut: 10000.0}
   clips:
   - {clip: riff1, at: 17}
   - {clip: under1, at: 17}
@@ -1353,6 +1353,7 @@ tracks:
   - {type: eq, hp: 98.0}
   - {type: drive, amount: 5.21}
   - {type: eq, mid: 4.0, mid_freq: 1600.0, mid_q: 0.9, mid2: -3.0, mid2_freq: 400.0, hp: 119.0, lp: 4350.0}
+  - {type: tremolo, depth: 0.25, sync: 1.0, phase: 0.5}
   - {type: comp, threshold: -4.0, attack: 2.0, release: 100.0, source: kick}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
@@ -1389,6 +1390,7 @@ tracks:
   - {type: eq, hp: 99.0}
   - {type: drive, amount: 4.25, mix: 0.98}
   - {type: eq, mid: 4.0, mid_freq: 1600.0, mid_q: 0.9, mid2: -3.0, mid2_freq: 400.0, hp: 107.0, lp: 4628.0}
+  - {type: tremolo, depth: 0.25, sync: 1.0, phase: 0.5}
   - {type: comp, threshold: -4.0, attack: 2.0, release: 100.0, source: kick}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
