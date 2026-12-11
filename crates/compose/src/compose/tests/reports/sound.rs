@@ -1553,6 +1553,95 @@ fn orch_hit_report() {
     }
 }
 
+/// 展開の直前の合いの手 (`transition::orch_fills`) の音量と帯域: ユーロビート・EDM・トランス・ニューディスコ × 5 曲を、合いの手と
+/// その後の頭の 1 発を外した版と描画し、曲全体の RMS・peak と、合いの手の小節 + 次の小節の 1 拍目の区間の帯域 (<120 / 120–500 /
+/// 500–2k / 2k–8k / >8k の増え方、dB)・4 kHz より上の比・3.2〜8 kHz の山 (`Hf::peak_3k8k`)・モノラル化での低下を前後で出す。
+/// `cargo test --release -- --ignored orch_fill_report --nocapture`
+#[test]
+#[ignore]
+fn orch_fill_report() {
+    println!(
+        "| genre | seed | RMS 前 → 後 | peak 後 | か所 | 帯域の増え方 <120 / 120–500 / 500–2k / 2k–8k / >8k | >4k 前 → 後 | 3–8k の山 前 → 後 | モノラル 前 → 後 | 1 発の RMS |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    let jobs: Vec<(Genre, u64)> = [Genre::Eurobeat, Genre::Edm, Genre::Trance, Genre::NuDisco]
+        .into_iter()
+        .flat_map(|g| SEEDS.map(|s| (g, s)))
+        .collect();
+    let rows: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                crate::test_jobs::spawn(sc, move || {
+                    let s = generate(g, seed, &Options::default());
+                    let fills: Vec<u32> = s
+                        .tracks
+                        .iter()
+                        .filter(|t| t.name == "orch")
+                        .flat_map(|t| &t.clips)
+                        .filter(|c| c.clip.starts_with("fx_orch_fill"))
+                        .map(|c| c.at.bar)
+                        .collect();
+                    if fills.is_empty() {
+                        return None;
+                    }
+                    let mut s0 = s.clone();
+                    for t in s0.tracks.iter_mut().filter(|t| t.name == "orch") {
+                        t.clips.retain(|c| {
+                            !c.clip.starts_with("fx_orch_fill")
+                                && !(c.clip == "fx_orch_hit" && fills.contains(&(c.at.bar - 1)))
+                        });
+                    }
+                    let a = crate::render(&s).unwrap().pcm;
+                    let b = crate::render(&s0).unwrap().pcm;
+                    let bar = (4.0 * 60.0 / s.tempo[0].bpm * 48_000.0) as usize * 2;
+                    let win = |pcm: &[f32]| -> Vec<f32> {
+                        fills
+                            .iter()
+                            .flat_map(|&x| {
+                                let st = (x as usize - 1) * bar;
+                                // 合いの手の小節 + 次の小節の 1 拍目 (ステレオの組を崩さない長さ)
+                                let e = st + bar / 2 * 5 / 4 * 2;
+                                pcm[st.min(pcm.len())..e.min(pcm.len())].to_vec()
+                            })
+                            .collect()
+                    };
+                    let (wa, wb) = (win(&a), win(&b));
+                    let (ma, mb) = (measure(&wa), measure(&wb));
+                    let (mut ha, mut hb) = (Hf::new(), Hf::new());
+                    ha.push_stereo(&wa);
+                    hb.push_stereo(&wb);
+                    let band = |m: &Mix, i: usize| m.rms_db + m.bands[i];
+                    let peak = a.iter().fold(0f32, |m, x| m.max(x.abs()));
+                    let one = solo_pcm(&s, "orch", transition::ORCH_HIT, Follow::Chord, 0)
+                        .map_or(f64::NAN, |x| rms_db(&x));
+                    Some(format!(
+                        "| {g:?} | {seed} | {:.1} → {:.1} | {:.1} | {} | {} | {:.1} → {:.1} | {:.1} → {:.1} | {:.2} → {:.2} | {one:.1} |",
+                        rms_db(&b),
+                        rms_db(&a),
+                        20.0 * (peak as f64).log10(),
+                        fills.len(),
+                        (0..5)
+                            .map(|i| format!("{:+.1}", band(&ma, i) - band(&mb, i)))
+                            .collect::<Vec<_>>()
+                            .join(" / "),
+                        hb.ratio_db(4000.0),
+                        ha.ratio_db(4000.0),
+                        hb.peak_3k8k(),
+                        ha.peak_3k8k(),
+                        mb.mono_db,
+                        ma.mono_db
+                    ))
+                })
+            })
+            .collect();
+        hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
+    });
+    for r in rows {
+        println!("{r}");
+    }
+}
+
 /// ビルドのロールがあるジャンル (ハウス・ディープハウス・トランス・EDM) × 3 曲の RMS と peak (dBFS)。
 /// `cargo test --release -- --ignored roll_loudness --nocapture`
 #[test]

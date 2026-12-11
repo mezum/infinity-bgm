@@ -984,6 +984,51 @@ fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
             ],
             (Follow::Chord, 0),
         );
+    } else if matches!(g, Genre::Edm | Genre::Trance) {
+        // EDM・トランス: 展開の直前の合いの手 (transition::orch_fills) だけ。90 年代のレイヴ / トランスのスタブ (ORCH5 の
+        // サンプルそのもの) として同じ音源と crush を使う。中域の持ち上げ (mid2) は無し。1 発の RMS はユーロビートと同じくらい
+        b.track(
+            "orch",
+            synth(Some(Preset::OrchHit), |_| {}),
+            0.14,
+            0.0,
+            vec![
+                fx!(Crush {
+                    bits: 8.0,
+                    downsample: 2.0,
+                    mix: 0.5
+                }),
+                fx!(Eq {
+                    hp: 70.0,
+                    lp: 5000.0
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                tail(0.75, 0.15),
+            ],
+            (Follow::Chord, 0),
+        );
+    } else if g == Genre::NuDisco {
+        // ニューディスコ: ストリングスのヒット (ディスコの定番のスタブ)。パッドと同じストリングスマシンを立ち上がり 5 ms・
+        // 減衰 0.15 秒・サステイン 0 の短いスタッカートにし、1 オクターブ下の根音の濁りはハイパスで抜く。1 発の RMS は
+        // ユーロビートのオケヒと揃える (0.12 では 6 dB 小さく、合いの手の小節の帯域がほぼ増えなかった)
+        b.track(
+            "orch",
+            synth(Some(Preset::DiscoStrings), |s| {
+                (s.attack, s.decay, s.sustain, s.release) = (0.005, 0.15, 0.0, 0.12);
+            }),
+            0.22,
+            0.0,
+            vec![
+                fx!(Eq {
+                    hp: 200.0,
+                    mid2: -2.0,
+                    mid2_freq: 3500.0
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                tail(0.75, 0.15),
+            ],
+            (Follow::Chord, 0),
+        );
     }
     // ウインドチャイム: 上昇 (小節頭に向けて鳴らす) と下降 (小節頭から)。棒の数・音域・高さ・余韻をジャンルで変える
     // 高さは以前 (house -2 / trance 0 / EDM 2 / techno -5 / deep house -4 / euro 3) から 4 半音下げた (一番高い棒が 4〜6 kHz に収まり、
