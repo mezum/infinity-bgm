@@ -1152,8 +1152,10 @@ fn euro_attack_report() {
     let mut by: BTreeMap<String, Vec<(Attack, Attack)>> = BTreeMap::new();
     for seed in 1..=40 {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
-        let key = synth_name(&s, "lead").unwrap_or_default();
-        let (Some(a), Some(b)) = (lead_riff(&s, false), lead_riff(&s, true)) else {
+        // リフは `riff` トラック (euro_split_riff)
+        let key = synth_name(&s, "riff").unwrap_or_default();
+        let (Some(a), Some(b)) = (track_riff(&s, "riff", false), track_riff(&s, "riff", true))
+        else {
             continue;
         };
         by.entry(key)
@@ -1945,5 +1947,61 @@ fn master_highs_by_track() {
     });
     for (g, v) in rows {
         println!("{g:?}: {}", v.join(", "));
+    }
+}
+
+/// ユーロビートのリフとサビの主旋律 (docs/sound_design.md「ユーロビートのサビの主旋律」): `SEEDS` の曲ごとに、リフを弾く
+/// トラック (`riff`、無ければ `lead`) とサビの `lead` の (1) 音源とチェーンを `LEAD_PHRASE` でソロ描画した厚み、
+/// (2) 16 分のリフでのアタック (キックあり)、(3) 曲中の区間 (synth riff / sabi) での曲との差・帯域・Side − Mid。
+/// `cargo test --release -- --ignored euro_sabi_report --nocapture`
+#[test]
+#[ignore]
+fn euro_sabi_report() {
+    println!(
+        "| seed | 区間 | トラック | 音源 | RMS | 胴 | 輝き | 密度 Hz | 相関 | 頭 − 胴 | 立ち上がり ms | 曲との差 (K) | <200 / 200–500 / 500–1k / 1k–5k / >5k | S − M |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for seed in SEEDS {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        // EURO_FAST=1 なら曲の描画 (区間の寄与) を省く
+        let fast = std::env::var("EURO_FAST").is_ok();
+        let st = (!fast).then(|| stems(&s, None));
+        let riff = if s.tracks.iter().any(|t| t.name == "riff") {
+            "riff"
+        } else {
+            "lead"
+        };
+        let sabi: Vec<&str> = ["lead", "lead_wide"]
+            .into_iter()
+            .filter(|n| s.tracks.iter().any(|t| t.name == *n))
+            .collect();
+        for (label, name, stack) in [
+            ("synth riff", riff, vec![riff]),
+            ("sabi", "lead", sabi.clone()),
+        ] {
+            let f = track_feats(&s, &stack).unwrap();
+            let a = attack_of(&track_riff(&s, name, true).unwrap());
+            let (d, b, w) = st
+                .as_ref()
+                .and_then(|st| track_in_secs(&s, st, &stack, label))
+                .unwrap_or_default();
+            println!(
+                "| {seed} | {label} | {} | {} | {:.1} | {:.1} | {:.1} | {:.0} | {:.2} | {:.1} | {:.1} | {d:.1} | {:.1} / {:.1} / {:.1} / {:.1} / {:.1} | {w:.1} |",
+                stack.join("+"),
+                synth_name(&s, name).unwrap_or_default(),
+                f.rms,
+                f.body,
+                f.air,
+                f.density,
+                f.corr,
+                a.head_db,
+                a.rise_ms,
+                b[0],
+                b[1],
+                b[2],
+                b[3],
+                b[4],
+            );
+        }
     }
 }

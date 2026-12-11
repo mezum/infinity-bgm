@@ -43,7 +43,8 @@ pub(crate) fn role(name: &str) -> (Role, &str) {
         "clap" | "snare" | "perc" => (Drum, name),
         "hat" | "ohat" | "shaker" | "crash" | "ride" => (Cymbal, name),
         "bass" => (Bass, name),
-        "lead" | "rlead" => (Lead, "lead"),
+        // ユーロビートのリフ (`riff`) は lead から分けたトラックなので lead と同じ系列 (分ける前と同じ値)
+        "lead" | "rlead" | "riff" => (Lead, "lead"),
         "lead2" | "gtr_lead" | "vox" => (Lead, name),
         "keys" | "rkeys" => (Keys, "keys"),
         "ep" | "pno" | "pno_comp" => (Keys, name),

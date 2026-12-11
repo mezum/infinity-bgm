@@ -2370,6 +2370,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
             }
         }
         Genre::Eurobeat => {
+            euro_split_riff(b, p);
             // ギターのバッキング: A / B メロはパームミュートの 8 分刻み、サビはブラスと同じリズムのパワーコード
             if roll(0.55) {
                 b.notes(
@@ -2409,7 +2410,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
             }
             // シンセリフのユニゾン: リフのリードを歪んだギターで 1 オクターブ下に重ねる
             if roll(0.4) {
-                let lo = b.defaults.get("lead").map_or(0, |d| d.1);
+                let lo = b.defaults.get("riff").map_or(0, |d| d.1);
                 let mut fx = amp(8.0, 5500.0);
                 fx.push(sidechain(3.0, 4.0, 5.0, 150.0));
                 fx.push(fx!(Delay {
@@ -2426,7 +2427,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
                     fx,
                     (Follow::None, lo - 1),
                 );
-                copy_notes(b, p, "lead", "gtr_lead", &[Riff], None, false);
+                copy_notes(b, p, "riff", "gtr_lead", &[Riff], None, false);
             }
             // サビの裏のストリングスのスタッカート (8 分、上の声部)
             if roll(0.4) {
@@ -2512,6 +2513,72 @@ fn swap(b: &mut Builder, track: &str, inst: Instrument, volume: f32, fx: Vec<FxS
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) {
         (t.inst, t.volume, t.fx) = (inst, volume, fx);
     }
+}
+
+/// ユーロビートのサビの主旋律の音量 (`euro_sabi_report` の LEAD_PHRASE の RMS をリフの厚いリードに揃える)
+const EURO_SABI_VOL: f32 = 0.24;
+
+/// ユーロビート: リフ (synth riff・アウトロ) を今の lead の音色のまま別のトラック `riff` に移し、lead (サビの主旋律) は
+/// 層にした厚い音色に替える (docs/sound_design.md「ユーロビートのサビの主旋律」)。リフとサビが同じ音色で区間を変えて
+/// 鳴っていたので、サビがリフの続きに聞こえた。乱数は使わない (他の音色の選択は変わらない)
+fn euro_split_riff(b: &mut Builder, p: &Plan) {
+    use super::Part::{Outro, Riff};
+    let Some(lead) = b.tracks.iter().find(|t| t.name == "lead").cloned() else {
+        return;
+    };
+    let def = b.defaults.get("lead").copied().unwrap_or((Follow::None, 0));
+    b.track("riff", lead.inst, lead.volume, lead.pan, lead.fx, def);
+    // リフの区間 (synth riff・アウトロ) の配置を全部移す: ノート (セットアップに掛かるアウフタクト付きの頭も)、
+    // オートメーション (ディレイを投げる・ギャップ前の保持)
+    let in_riff = |bar: u32| {
+        p.secs
+            .iter()
+            .any(|s| matches!(s.part, Riff | Outro) && s.at <= bar && bar < s.end())
+    };
+    let mut moved = vec![];
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead") {
+        t.clips.retain(|pl| {
+            let mv = in_riff(pl.at.bar);
+            if mv {
+                moved.push(pl.clone());
+            }
+            !mv
+        });
+    }
+    for pl in moved {
+        b.place("riff", pl);
+    }
+    // 層 1 (lead): 中央の芯。厚いリード (euro_thick_lead) のユニゾンを狭く寄せ (5 声・広がり 0.4)、1 オクターブ上の
+    // 矩形波 (薄い輝きの層) と 1 オクターブ下の saw (胴) はそのまま。頭は 1 ms で立ち上げ、フィルタのエンベロープを速く
+    // 深く (+3 oct、40 ms)、ピッチの落ち (1 オクターブ・30 ms) とノイズのクリック (20 ms) で 1 音ずつ粒を立てる。
+    // 持続はリフ (`punch` の 0.35) より残す (サビの長い音が痩せない)
+    let core = synth(Some(Preset::EuroThickLead), |s| {
+        (s.unison, s.detune, s.spread) = (5, 0.15, 0.4);
+        (s.osc2_level, s.noise, s.noise_decay) = (0.3, 0.3, 0.02);
+        adsr(s, 0.001, 0.05, 0.35, 0.06);
+        let f = &mut s.filter;
+        (f.cutoff, f.env, f.decay) = (9000.0, 3.0, 0.04);
+        route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
+    });
+    // 層 2 のチェーンは lead と同じ (残響は lead のホールに任せて外す)
+    let mut fx = b
+        .tracks
+        .iter()
+        .find(|t| t.name == "lead")
+        .map(|t| t.fx.clone())
+        .unwrap_or_default();
+    fx.retain(|f| !matches!(f, FxSpec::Reverb(_)));
+    swap_inst(b, "lead", core, EURO_SABI_VOL);
+    // 層 2 (lead_wide): 左右いっぱいに広げたデチューンの saw (スーパーソー)。芯より 6 dB 小さく、頭は芯に任せて
+    // 少し遅らせる (2 ms)
+    let wide = synth(Some(Preset::Supersaw), |s| {
+        (s.unison, s.detune, s.detune_shape) = (9, 0.35, 1.45);
+        (s.spread, s.uni_mix, s.voices) = (1.0, 1.0, 4);
+        adsr(s, 0.002, 0.1, 0.5, 0.1);
+        s.filter.cutoff = 7000.0;
+    });
+    b.track("lead_wide", wide, EURO_SABI_VOL * 0.6, 0.0, fx, def);
+    copy_notes(b, p, "lead", "lead_wide", &[super::Part::Drop], None, false);
 }
 
 /// `from` のノートの配置のうち `parts` のセクションで始まるもの (セットアップに掛かる pickup を除く) を `to` に写す (`mv` なら `from` から消す)。
@@ -2613,9 +2680,10 @@ pub(super) fn balance(b: &mut Builder, p: &Plan) {
         }
         bars
     };
-    let melody: Vec<BTreeSet<u32>> = ["lead", "keys", "vox"]
+    // ユーロビートのリフ (`riff`) も主旋律と同じに扱う (`euro_split_riff` で lead から分けた)
+    let melody: Vec<BTreeSet<u32>> = [["lead", "riff"], ["keys", "keys"], ["vox", "vox"]]
         .iter()
-        .map(|t| bars_of(b, t))
+        .map(|t| &bars_of(b, t[0]) | &bars_of(b, t[1]))
         .collect();
     // 0: 主旋律なし、1: lead / keys、2: vox だけ (ビルドのロングトーン。小さめの音色なのでパッドをさらに下げる)
     let sung: Vec<u8> = p
