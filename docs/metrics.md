@@ -375,6 +375,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/title.rs` | `title_report` |
+| `reports/sameness.rs` | `sameness_report` (曲どうしの似かより: 次元ごとの選択肢の数とエントロピー・組の数・一致率・連続再生。docs/variety.md) |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
 
 作曲以外のレポートは各ファイルのテストにある: `dj.rs` の `tempo_report`・`kind_distribution`・`skip_timing`・`soak`・`loudness_report` (繋ぎの音量の跳ね。回帰テストは `tail_transitions_keep_loudness`)、
