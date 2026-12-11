@@ -79,7 +79,7 @@ fn dj_pairs_report() {
                     &[],
                     (z >> 11) as f64 / (1u64 << 53) as f64,
                 ),
-                None => GENRES[(z >> 33) as usize % 5],
+                None => GENRES[(z >> 33) as usize % GENRES.len()],
             };
             let opts = Options {
                 after,
@@ -297,7 +297,7 @@ fn tail_clash_report() {
         z = z
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
-        (GENRES[(z >> 33) as usize % 5], z >> 40)
+        (GENRES[(z >> 33) as usize % GENRES.len()], z >> 40)
     };
     for (label, link) in [
         ("重ねる (同じキーか近親調)", Link::Overlap),
@@ -352,7 +352,7 @@ fn setup_mix_clash_report() {
             z = z
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
-            (GENRES[(z >> 33) as usize % 5], z >> 40)
+            (GENRES[(z >> 33) as usize % GENRES.len()], z >> 40)
         };
         let (mut long, mut bars, mut rub, mut hit_bars) = (0, 0, 0, 0);
         // setup のベースの小節: [前半, 後半] の (小節数, 半音の組, 半音の組がある小節)

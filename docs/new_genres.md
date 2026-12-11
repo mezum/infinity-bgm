@@ -48,6 +48,15 @@
   - 計画の検査のうち「A メロにキックの無い拍がある」はヴァースのキックの位置 (0・8・15 の 16 分) で見る。ベースの 16 分の強さの均一はパターンに強さを書かないこと (`@` が無い) で見る。
   - 見送り: 和音のピッチベンド・FM のフィードバック (5 章の 8・9)、テープの揺れ、速いアウトラン (128〜140)。
 
+- **nu-disco も実装済み** (`--genre nudisco`、別名 `nu-disco`・`disco`)。この文書の候補には無かったジャンルで、調査は [genres.md](genres.md) 5f 章の D1〜D6 (本文を読んだのは D1〜D4)。音は [sound_design.md](sound_design.md) の「ニューディスコ」。既存 9 ジャンルの譜面と examples / fixtures の PCM は不変。
+  - テンポは 112〜122。出典は 110〜130 だが、DJ で synthwave (〜116) と deep house (118〜) の間を埋め、synthwave・deep house・house・techno の端と拍を重ねる繋ぎができる帯にした。
+  - 構成は `form::dance`、系統は Dance。ブレイクか落ちサビを必ず入れる (house はブレイク必須。ブレイクだけにすると落ちサビが 40 曲に 0 曲になり、`wind_chime_is_smooth` の上昇のチャイムが出なかった)。ヴァースとドロップの上物だけ `nudisco::verse`・`nudisco::drop` で置く。
+  - フレンチ・タッチのフィルタのループ: 鍵盤の刻みとギターのチェーンの頭に固定のローパスを置き、ヴァースでカットオフを開く (エンジンの追加なし。`fx.filter.cutoff` のオートメーション)。
+  - 9 度の和音は `deephouse::safe_ninths` を接頭辞の引数で共用した。`chord_near` の 9 度は内声の `2` で書く (度数 9 だとトップノートが跳ぶ)。
+  - プリセット 6 種 (`disco_bass`・`disco_strings`・`disco_clav`・`disco_keys`・`disco_gtr`・`disco_vox`) とキット `disco`。検査は `nudisco_sound`・`nudisco_shape`・`nudisco_loudness`。
+  - 横断のテストで直したのは: 長調系を半分以上 (`mood_limits`。major 0.45 → 0.55)、ベースの 4 度超の跳躍 (5 度圏の進行を減らした)、同音の連続 (ビルドの「IV に留まる」を外した)、弱起 (モチーフの頭を 1 拍目に)、ハモリのある曲の割合 (リードを 3 声に)、4 小節の格子 (駆け上がりの clip を `fill_` で始めて飾り扱い)、単体の音量 (`new_sounds_sane`: ギターをバンドパスからレゾナンスのローパスのオートワウに、クラビのサステインを下げた)、ロングトーンの音量 (`melody_parts_per_genre`: vox 0.15 → 0.22)、上昇のチャイム (`wind_chime_is_smooth`: 落ちサビを残す・チャイムの確率をハウスと同じに)。
+  - 見送り: トークボックス・声ネタ、ストリングスのヒット、`lead_alt` (サビ以外で lead が鳴らない)。
+
 ### techno で実際に触った箇所
 
 | ファイル | 内容 |

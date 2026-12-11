@@ -4,6 +4,8 @@
 
 現在の生成例は 2026-12-11 の作曲アルゴリズム (和音化、転回形 `chord_near`、ロール、転調の型、可変長リバースシンバル、チャイム、音色の揺らぎ、ユーロビートの `riff` / `lead_wide`、主旋律の音色替え `lead_alt`、ダブステップの構成、マスターの EQ のブーストなし の後) で、9 ジャンルすべてを各 12 シードから選び直したもの。techno・deephouse・dubstep の例はこのとき初めて作った。作曲アルゴリズムを変えたら、下の手順で選び直す。
 
+10 ジャンルの `gen_*.yaml` は、強弱の処理 (`sound/expression.rs`) と展開の直前の合いの手のオケヒ (docs/sound_design.md「展開の直前の合いの手」) の後に、同じ seed (下の表) で書き出し直した (選び直してはいない。下の表の数値は選んだ時のもの)。
+
 ## 選び直す手順
 
 ```sh
@@ -11,7 +13,7 @@ cargo build --release
 # 1. 各ジャンル N シードを作曲・描画して、点数の高い順に表にする (ジャンルごとに並列。ジャンル数 × N 曲を描画する)
 EX_SEEDS=12 cargo test --release -- --ignored examples_report --nocapture > report.md
 #    または、generate で書き出した譜面をまとめて同じ表にする (2026-12-11 はこちら。9 ジャンル × 12 シード)
-for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave; do
+for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave nudisco; do
   for n in $(seq 1 12); do ./target/release/infinity-bgm generate --genre $g --seed $n -o /tmp/ex/${g}_$n.yaml; done
 done
 EX_FILES=$(ls /tmp/ex/*.yaml | paste -sd, -) cargo test --release -- --ignored examples_report --nocapture
@@ -89,10 +91,23 @@ techno・deephouse・dubstep は転調しない (genres.md) ので、転調と�
 | gen_chiptune | Colorful Marbles | 1 | 4.48 (1 位) | F♯ major | 156 | 152 (3:53) | ブリッジ 2 回: setup8 I8 TA16 TB16 C16 TA16 TB16 C16 TA16 TB16 O8 | 一時転調 −3 ドミナント (ii-V + ヒント、7 小節前) | half time | (三角波 oct) | chip_fall・lead_alt | 0 / 0 | 0.0 / 0.3 | 0.15 / 0.31 / 0.07 | 0.13 / 0.000 | 0.000 | ○ | -15.9 / -1.0 |
 | gen_eurobeat | Song of the Future | 12 | 4.14 (3 位) | G minor | 155 | 160 (4:07) | 落ちサビ → 大サビ: setup8 I8 R8 A8 B8 D16 R8 A8 B8 D16 Q8 D16 D16 R8 O16 | 一時転調 −2 ピボット (ii-V、2 小節前) | cadence kime | oct16 | riff・lead_wide・gtr / gtr2 / gtr_lead・keys | 0 / 0 | 0.0 / 0.1 | 0.20 / 0.32 / 0.03 | 0.13 / 0.000 | 0.000 | ○ | -15.6 / -1.0 |
 | gen_synthwave | Colors of the Streets | 7 | 4.19 (1 位) | D♭ mixolydian | 110 | 120 (4:21) | サビ頭: setup8 I8 D16 V8 Bu8 D16 Br16 Bu8 D16 O16 | +2 ピボット (ii-V + ライザー、8 小節前) | strip | sw16 | toms・keys・subdrop | 0 / 1 | 0.1 / 0.1 | 0.04 / 0.27 / 0.16 | 0.10 / 0.000 | 0.000 | ○ | -16.1 / -1.0 |
+| gen_nudisco | Ballad of the Streets | 8 | 4.36 (1 位) | E major | 115 | 136 (4:43) | setup8 I8 V8 Bu8 D8 Bu8 D16 Br8 Bu8 D16 V8 Bu8 D16 O8 | +1 ドミナント (ドミナントペダル + ライザー、8 小節前) | beat only | disco | gtr・lead2・keys・subdrop | 0 / 0 | 0.0 / 0.1 | 0.24 / 0.26 / 0.03 | 0.09 / 0.000 | 0.000 | ○ | -15.4 / -1.0 |
 | pair_a | Boulevard | house 22 | 4.80 | E major → F♯ major | 124 | 128 (4:07) | setup8 I8 V16 Bu8 D8 V8 Bu8 D16 Br8 Bu8 D16 O16 | +2 トラックドライバー (ヒント + ライザー、8 小節前) | filter close | off | | 0 / 0 | 0.0 / 0.0 | 0.08 / 0.41 / 0.00 | 0.09 / 0.000 | 0.000 | ○ | -15.1 / -1.0 |
 | pair_b | Sanctuary | techno 2 (`--after pair_a`) | 2.34 (10 シード中 1 位) | E♭ minor (= F♯ major の平行調) | 124 | 128 (4:07) | ダブルドロップ: setup8 I16 V16 Bu16 D16 Br8 Bu8 D16 D16 O8 | なし | motif + echo | techno | rumble | 0 / 0 | 0.0 / 0.0 | 0.11 / 0.40 / 0.00 | 0.11 / 0.000 | 0.000 | ○ | -16.1 / -1.0 |
 
 12 シード × 9 ジャンル (108 曲) はすべて NaN 0・peak -1.0 dBFS・RMS -16.5〜-14.1 dBFS・半音衝突 0 だった。RMS / peak は `render` の表示と `examples_report` で同じ値。
+
+### gen_nudisco (2026-12、ニューディスコの追加時)
+
+ニューディスコを足したときに、上の手順の 1・2 だけ nudisco の 12 シードで行った (他の 9 ジャンルの例は選び直していない。譜面も PCM も変わらない)。12 曲はすべて NaN 0・peak -1.0 dBFS・RMS -16.0〜-15.4 dBFS・半音衝突 0・浮いた音 0・最後のドロップが最高音。
+
+上位は seed 8 (4.36)・4 (4.13)・3 (4.03)・9 (4.02)・1 (3.94)。seed 8 を選んだ理由:
+
+- 点数が 1 位で、sus・dim / 借用が少ない (0.0 / 0.1)。長調 (E major) で明るい。
+- 転調 (+1 ドミナント) の予兆が 8 小節前からある。フェイクドロップ (D8) を含む山 3 つの構成で、ヴァースに戻ってから最後のドロップ (グルーヴに戻る型)。
+- ドロップのベースがニューディスコ特有の `bass_disco` (16 分のシンコペーションでオクターブを跳ねる)。seed 4 (2 位) は `bass_oct` で 2 度が 0.20 と少なく、seed 3 はドリアンで暗め、seed 9 は sus が 2 個。
+- キー E major は gen_dubstep と同じだが、テンポ (115 / 141)・構成・ベースが違うので見本として被らない。アウトロ (beat only) は house・trance の例と同じ。
+
 
 選んだ理由:
 
@@ -119,6 +134,7 @@ techno・deephouse・dubstep は転調しない (genres.md) ので、転調と�
 
 RMS / peak は 2026-12-11 の `render` の値 (マスターの EQ を直した後)。機能見本の 2 曲は fx_showcase -15.9 / -1.6、genre_sounds -18.1 / -1.8
 (genre_sounds は音の聴き比べを並べた見本で、直す前から -18.0。-17 dBFS を下回るが、曲ではないので音量は揃えていない)。
+2026-12 (ニューディスコの追加時) に genre_sounds も揃えた: 41〜48 小節にニューディスコの音色を足し (-18.1 → -17.6 dBFS、peak -1.6)、マスターの音量を 1.0 → 1.2 にして天井 (`ceiling: -1.0`) を付けた → RMS -16.1 / peak -1.0 dBFS (ニューディスコの 8 小節だけでは -14.7)。EQ は上げていない。
 
 - マスターの EQ (2026-12-11): 決まり「マスターの EQ はブーストしない」(sound_design.md) に合わせ、手書きの 4 曲のマスターの eq からブーストを外した。
   neon_highway・sunset_drive・genre_sounds は `mid2: 1, mid2_freq: 3000` (3 kHz +1 dB) を、fx_showcase は `low: 1, high: 1` を削った (hp 25 Hz と

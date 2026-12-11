@@ -310,7 +310,7 @@ fn lfo_of(name: &str) -> Option<(f32, f32)> {
 
 /// パッド・コード・アルペジオ・ベースに、セクションの頭で切り替えるフィルタの LFO を足す。周期はセクションの区切り
 /// (4 小節の格子) の倍数で、曲頭に位相を揃えるので、深さを切り替える時点の LFO は 0 (段差が出ない)。
-/// ビルドと、カットオフを動かすオートメーションが始まるセクションは 0 (既存のスイープを揺らさない)
+/// ビルドと、カットオフ (音源かチェーンの頭のフィルタ) を動かすオートメーションが始まるセクションは 0 (既存のスイープを揺らさない)
 fn filter_lfo(b: &mut Builder, p: &Plan) {
     let g = p.genre;
     let mut puts = vec![];
@@ -334,11 +334,17 @@ fn filter_lfo(b: &mut Builder, p: &Plan) {
         if !plays || s.filter.mode == FilterMode::Off || s.filter.lfo_depth != 0.0 || lfo_mod {
             continue;
         }
-        // カットオフが動く配置の拍
+        // カットオフが動く配置の拍 (音源のフィルタと、チェーンの頭のフィルタ。ニューディスコの鍵盤はヴァースで
+        // `fx.filter.cutoff` を開いていくので、そこに LFO を重ねない)
         let sweeps: Vec<f64> = t
             .clips
             .iter()
-            .filter(|c| c.param.as_deref() == Some("filter.cutoff"))
+            .filter(|c| {
+                matches!(
+                    c.param.as_deref(),
+                    Some("filter.cutoff" | "fx.filter.cutoff")
+                )
+            })
             .filter(|c| {
                 b.clips[&c.clip]
                     .env

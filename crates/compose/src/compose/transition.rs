@@ -82,7 +82,8 @@ const P_ORCH_RIFF: f64 = 0.4;
 /// ドロップ頭以外のオーケストラヒット (orch トラックのある曲だけ。今はユーロビート): キメの小節の 3+3+2、サビの途中の
 /// 8 小節フレーズの頭、シンセリフの 4・8 小節目の 4 拍目 (モチーフの終わりの音への合いの手)。乱数は専用の系列
 pub(super) fn orch_hits(b: &mut Builder, p: &Plan) {
-    if !b.has(Fx::OrchHit.track()) {
+    // EDM・トランス・ニューディスコの orch トラックは合いの手 (`orch_fills`) とその後の頭の 1 発だけ
+    if !b.has(Fx::OrchHit.track()) || p.genre != Genre::Eurobeat {
         return;
     }
     let mut rng = Rng::new(p.seed, "orch");
@@ -108,6 +109,147 @@ pub(super) fn orch_hits(b: &mut Builder, p: &Plan) {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// 展開の直前の合いの手の形 (1 小節の clip。`H` を和音 `[1, 1 5 8 10]` に置き換える): 8 分 × 4 (後半の 2 拍)、
+/// 付点 8 分 × 2 + 8 分 (後半の 2 拍の 3+3+2)、付点 4 分 × 2 + 4 分 (1 小節の 3+3+2) と重み
+const ORCH_FILLS: &[(&str, &str, f64)] = &[
+    ("fx_orch_fill8", ".:2 H:8 H H H", 0.4),
+    ("fx_orch_filldot", ".:2 H:8. H H:8", 0.35),
+    ("fx_orch_fill332", "H:8 .:4 H:8 .:4 H:8 .:8", 0.25),
+];
+
+/// 吸い込み系の FX・スネアのフィルと同じ小節になる候補の重みの倍率
+const P_ORCH_SOFT: f64 = 0.5;
+
+/// 合いの手を入れる曲の割合 (曲ごとに 2〜4 か所)
+fn p_orch_fill(g: Genre) -> f64 {
+    match g {
+        Genre::Eurobeat => 0.85,
+        Genre::NuDisco => 0.6,
+        _ => 0.5,
+    }
+}
+
+/// `x` 小節で鳴っている配置か (アウフタクト込み)
+fn sounds_in(b: &Builder, pl: &Placement, x: u32) -> bool {
+    let c = &b.clips[&pl.clip];
+    let at = super::beat_of(pl.at);
+    let (s, e) = (at - c.pickup, at + c.body_len() * pl.loops as f64);
+    s < (x * 4) as f64 && e > ((x - 1) * 4) as f64
+}
+
+/// 展開の直前の合いの手のオーケストラヒット (orch トラックのある曲: ユーロビート・EDM・トランス・ニューディスコ)。
+/// セクションの変わり目 (と、サビ・リフの途中の 8 小節フレーズの頭) の直前の 1 小節で、ギャップ・キメ・ロール・
+/// チャイム・既存のオケヒ・後半を抜くリズム変化 (`acc_stop`) の無いところから曲ごとに 2〜4 か所を選び (吸い込み系の FX・
+/// スネアのフィルのある所は重みを下げる)、最後の打を次の小節の頭の 1 発に繋ぐ。キックのリズム変化 (`acc_*`) がある小節は同じ
+/// リズムにする。主旋律・ロールを置いた後 (`emit_melody` の後) に呼ぶ。乱数は専用の系列 (既存のオケヒは変わらない)
+pub(super) fn orch_fills(b: &mut Builder, p: &Plan) {
+    use Part::*;
+    if !b.has(Fx::OrchHit.track()) {
+        return;
+    }
+    let mut rng = Rng::new(p.seed, "orch_fill");
+    if !rng.chance(p_orch_fill(p.genre)) {
+        return;
+    }
+    let fx_tracks = [
+        Fx::Impact,
+        Fx::SubDrop,
+        Fx::Downlift,
+        Fx::OrchHit,
+        Fx::ChimeUp,
+        Fx::ChimeDown,
+    ]
+    .map(Fx::track);
+    // 変わり目の直前の小節 `a - 1` で鳴っているものが `f(トラック, clip)` に当たるか
+    let sounding = |a: u32, f: &dyn Fn(&str, &str) -> bool| {
+        b.tracks.iter().any(|t| {
+            t.clips
+                .iter()
+                .any(|pl| pl.param.is_none() && sounds_in(b, pl, a - 1) && f(&t.name, &pl.clip))
+        })
+    };
+    // 入れない: ギャップ (無音を壊す)・キメ・ロール (濁る)・チャイム・既存のオケヒ・後半を抜くリズム変化
+    let busy = |a: u32| {
+        let gap = p
+            .secs
+            .iter()
+            .any(|s| s.end() == a && matches!(s.var, super::form::Var::Gap(_)));
+        gap || p.kime == Some(a - 1)
+            || sounding(a, &|t, c| {
+                fx_tracks.contains(&t)
+                    || super::stats::is_roll(c)
+                    || (t == "snare" && c.starts_with("roll"))
+                    || (t == "kick" && c == "acc_stop")
+            })
+    };
+    // 避けたい (重みを下げる): 吸い込み系の FX (リバースシンバル・キック・クラップ、アップリフター) とスネアのフィル。
+    // ユーロビートのリフ・サビの頭の前はほぼ必ずどちらかがあるので、外さずに重みだけ下げる
+    let soft = |a: u32| {
+        sounding(a, &|t, c| {
+            t.starts_with("rev_") || t == "uplift" || (t == "snare" && c.starts_with("fill"))
+        })
+    };
+    // 候補 (変わり目の小節, 重み): ドロップ・リフの頭を重く、サビ・リフの途中のフレーズの頭を軽く
+    let mut cand: Vec<(u32, f64)> = vec![];
+    for (i, s) in p.secs.iter().enumerate().skip(1) {
+        let prev = p.secs[i - 1].part;
+        if !matches!(prev, Setup | Break | Quiet)
+            && matches!(s.part, Drop | Riff | AMelo | BMelo | Verse | Build)
+        {
+            cand.push((
+                s.at,
+                if matches!(s.part, Drop | Riff) {
+                    3.0
+                } else {
+                    2.0
+                },
+            ));
+        }
+        if matches!(s.part, Drop | Riff) {
+            cand.extend((s.at + 8..s.end()).step_by(8).map(|a| (a, 1.0)));
+        }
+    }
+    cand.retain(|&(a, _)| !busy(a));
+    for c in &mut cand {
+        if soft(c.0) {
+            c.1 *= P_ORCH_SOFT;
+        }
+    }
+    let n = 2 + rng.below(3);
+    for _ in 0..n.min(cand.len()) {
+        let a = *rng.weighted(&cand);
+        cand.retain(|c| c.0 != a);
+        // キックのリズム変化がある小節は同じリズムに (3-3-2 → 1 小節の 3+3+2、後半の 3-3-2・付点 8 分 → 付点 8 分 × 2 + 8 分、
+        // 後半の 8 分 → 8 分 × 4)
+        let acc = b
+            .tracks
+            .iter()
+            .filter(|t| t.name == "kick")
+            .flat_map(|t| &t.clips)
+            .find(|pl| pl.at == Pos::bar(a - 1) && pl.clip.starts_with("acc_"))
+            .map(|pl| pl.clip.clone());
+        let w: Vec<(usize, f64)> = ORCH_FILLS.iter().map(|f| f.2).enumerate().collect();
+        let pick = *rng.weighted(&w);
+        let k = match acc.as_deref() {
+            Some("acc_332") => 2,
+            Some("acc_half332" | "acc_dot8") => 1,
+            Some("acc_8th") => 0,
+            _ => pick,
+        };
+        let (name, text, _) = ORCH_FILLS[k];
+        orch_clip(b, name, &text.replace('H', "[1, 1 5 8 10]"), a - 1);
+        let hit = b
+            .tracks
+            .iter()
+            .filter(|t| t.name == Fx::OrchHit.track())
+            .flat_map(|t| &t.clips)
+            .any(|pl| pl.at == Pos::bar(a));
+        if !hit {
+            fx_at(b, Fx::OrchHit, a, 1.0);
         }
     }
 }
@@ -455,7 +597,7 @@ fn chimes(b: &mut Builder, p: &Plan) {
                 CHIME_BEATS,
                 match g {
                     Trance => 0.5,
-                    House | DeepHouse => 0.35,
+                    House | DeepHouse | NuDisco => 0.35,
                     Eurobeat => 0.3,
                     _ => 0.2,
                 },
@@ -466,7 +608,7 @@ fn chimes(b: &mut Builder, p: &Plan) {
                 match g {
                     Trance => 0.6,
                     Eurobeat => 0.5,
-                    House | DeepHouse => 0.45,
+                    House | DeepHouse | NuDisco => 0.45,
                     _ => 0.3,
                 },
             ),

@@ -37,6 +37,7 @@ const KICK_PEAK_DB: f32 = 0.0;
 pub(super) mod deephouse;
 pub(super) mod dubstep;
 pub(super) mod expression;
+pub(super) mod nudisco;
 pub(super) mod lead_layers;
 pub(super) mod synthwave;
 pub(super) mod techno;
@@ -318,6 +319,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         DeepHouse => &[Lead::Epiano], // 使わない (ディープハウスは deephouse.rs で作る)
         Dubstep => &[Lead::Supersaw], // 使わない (ダブステップは dubstep.rs で作る)
         Synthwave => &[Lead::Supersaw], // 使わない (シンセウェーブは synthwave.rs で作る)
+        NuDisco => &[Lead::Supersaw], // 使わない (ニューディスコは nudisco.rs で作る)
     });
     let bass = *rng.pick(match g {
         // オルガンベース・FM ベースが主 (鋸歯状波のプラックは時々。アシッドはパターンで決まる)
@@ -339,6 +341,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         DeepHouse => &[Bass::SawPluck], // 使わない
         Dubstep => &[Bass::SawPluck],   // 使わない
         Synthwave => &[Bass::SawPluck], // 使わない
+        NuDisco => &[Bass::SawPluck],   // 使わない
     });
     let chords = *rng.pick(match g {
         // リードと同じ鍵盤にならないようにする
@@ -359,6 +362,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         DeepHouse => &[Chords::Stab], // 使わない
         Dubstep => &[Chords::Stab],   // 使わない
         Synthwave => &[Chords::Stab], // 使わない
+        NuDisco => &[Chords::Stab],   // 使わない
     });
     let arp = *rng.pick(match g {
         Trance => &[Arp::Pluck, Arp::Pluck, Arp::Bell][..],
@@ -408,6 +412,7 @@ fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
         DeepHouse => &[Pad], // 使わない
         Dubstep => &[Pad],   // 使わない
         Synthwave => &[Pad], // 使わない
+        NuDisco => &[Pad],   // 使わない
     });
     let highs: Vec<Preset> = [AirPad, GlassPad, ChoirPad, StringPad]
         .into_iter()
@@ -415,7 +420,7 @@ fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
         .collect();
     let p2 = match g {
         // テクノは高域のパッドを重ねない (ドローンだけで暗く保つ)
-        Chiptune | Techno | DeepHouse | Dubstep | Synthwave => 0.0,
+        Chiptune | Techno | DeepHouse | Dubstep | Synthwave | NuDisco => 0.0,
         House => 0.5,
         _ => 0.75,
     };
@@ -469,6 +474,10 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
         synthwave::tracks(b, p);
         return;
     }
+    if g == Genre::NuDisco {
+        nudisco::tracks(b, p);
+        return;
+    }
     bass(b, g, &sd, p);
     pad(b, g, &sd);
     chords(b, g, &sd);
@@ -488,6 +497,7 @@ pub(super) fn kit_of(g: Genre) -> DrumKit {
         Genre::DeepHouse => DrumKit::Deep,
         Genre::Dubstep => DrumKit::Dub,
         Genre::Synthwave => DrumKit::Retro,
+        Genre::NuDisco => DrumKit::Disco,
     }
 }
 
@@ -513,6 +523,7 @@ fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         // ダブステップ: キットのキックの終点 46 Hz (≒ MIDI 29.9) から主音へ (サブベースと同じ高さで鳴る)
         Genre::Dubstep => ((p.root as f32 - 29.9 + 6.0).rem_euclid(12.0) - 6.0).round(),
         Genre::Synthwave => *rng.pick(&[-1.0, 0.0, 0.0, 1.0]),
+        Genre::NuDisco => *rng.pick(&[-1.0, 0.0, 0.0, 1.0]),
     };
     drum(DrumKind::Kick, |d| {
         d.kit = kit_of(g);
@@ -973,6 +984,51 @@ fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
             ],
             (Follow::Chord, 0),
         );
+    } else if matches!(g, Genre::Edm | Genre::Trance) {
+        // EDM・トランス: 展開の直前の合いの手 (transition::orch_fills) だけ。90 年代のレイヴ / トランスのスタブ (ORCH5 の
+        // サンプルそのもの) として同じ音源と crush を使う。中域の持ち上げ (mid2) は無し。1 発の RMS はユーロビートと同じくらい
+        b.track(
+            "orch",
+            synth(Some(Preset::OrchHit), |_| {}),
+            0.14,
+            0.0,
+            vec![
+                fx!(Crush {
+                    bits: 8.0,
+                    downsample: 2.0,
+                    mix: 0.5
+                }),
+                fx!(Eq {
+                    hp: 70.0,
+                    lp: 5000.0
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                tail(0.75, 0.15),
+            ],
+            (Follow::Chord, 0),
+        );
+    } else if g == Genre::NuDisco {
+        // ニューディスコ: ストリングスのヒット (ディスコの定番のスタブ)。パッドと同じストリングスマシンを立ち上がり 5 ms・
+        // 減衰 0.15 秒・サステイン 0 の短いスタッカートにし、1 オクターブ下の根音の濁りはハイパスで抜く。1 発の RMS は
+        // ユーロビートのオケヒと揃える (0.12 では 6 dB 小さく、合いの手の小節の帯域がほぼ増えなかった)
+        b.track(
+            "orch",
+            synth(Some(Preset::DiscoStrings), |s| {
+                (s.attack, s.decay, s.sustain, s.release) = (0.005, 0.15, 0.0, 0.12);
+            }),
+            0.22,
+            0.0,
+            vec![
+                fx!(Eq {
+                    hp: 200.0,
+                    mid2: -2.0,
+                    mid2_freq: 3500.0
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                tail(0.75, 0.15),
+            ],
+            (Follow::Chord, 0),
+        );
     }
     // ウインドチャイム: 上昇 (小節頭に向けて鳴らす) と下降 (小節頭から)。棒の数・音域・高さ・余韻をジャンルで変える
     // 高さは以前 (house -2 / trance 0 / EDM 2 / techno -5 / deep house -4 / euro 3) から 4 半音下げた (一番高い棒が 4〜6 kHz に収まり、
@@ -985,6 +1041,7 @@ fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
         Genre::DeepHouse => (9, 16.0, -8.0, 1.1, 0.3),
         Genre::Dubstep => (10, 18.0, -6.0, 1.0, 0.3),
         Genre::Synthwave => (12, 20.0, -5.0, 1.0, 0.3),
+        Genre::NuDisco => (11, 18.0, -4.0, 1.0, 0.3),
         Genre::Eurobeat | Genre::Chiptune => (16, 22.0, -1.0, 0.9, 0.2),
     };
     // 譜面に書く値なので 2 桁に丸める
@@ -1074,6 +1131,14 @@ fn perc_inst(g: Genre, rng: &mut Rng) -> Instrument {
         (Genre::Synthwave, _) => drum(DrumKind::Hat, |d| {
             (d.kit, d.tone, d.decay) = (kit, 0.8, 1.6)
         }),
+        // ニューディスコ: コンガ / タンバリン風 (金属音の多いハットを長めに) / カウベル
+        (Genre::NuDisco, 0) => drum(DrumKind::Tom, |d| {
+            (d.kit, d.tune, d.decay, d.tone) = (kit, 2.0, 0.8, 0.2)
+        }),
+        (Genre::NuDisco, 1) => drum(DrumKind::Hat, |d| {
+            (d.kit, d.tone, d.decay) = (kit, 0.75, 1.8)
+        }),
+        (Genre::NuDisco, _) => drum(DrumKind::Cowbell, |d| (d.tune, d.decay) = (-2.0, 0.7)),
         // ユーロビート: タンバリン風の金属的なハット / カウベル
         (Genre::Eurobeat, 0) => drum(DrumKind::Cowbell, |d| (d.tune, d.decay) = (2.0, 0.6)),
         _ => drum(DrumKind::Hat, |d| {
@@ -2543,6 +2608,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
         Genre::DeepHouse => {} // 鍵盤・スタブは deephouse.rs の合成の音色で作る
         Genre::Dubstep => {}   // 鍵盤・パッドは dubstep.rs の合成の音色で作る
         Genre::Synthwave => {} // 鍵盤・ブラスは synthwave.rs の合成の音色で作る
+        Genre::NuDisco => {}   // 鍵盤・ギター・ストリングスは nudisco.rs の合成の音色で作る
     }
     lead_alt(b, p);
     lead_layers::apply(b, p);
@@ -3039,6 +3105,9 @@ fn swing(g: Genre) -> Option<(&'static [f64], &'static [&'static str])> {
         Genre::House => Some((&[35.0, 36.0, 36.0, 37.0], &["hat", "shaker"])),
         // ディープハウス: 強め (59.4 / 60.9 %)。ベース・パーカッション (リム・コンガ)・スタブにも同じグルーヴを掛ける
         Genre::DeepHouse => Some((&[38.0, 39.0], &["hat", "shaker", "perc", "bass", "chords"])),
+        // ニューディスコ: 軽め (54.7 / 56.3 %)。16 分のハット・パーカッション・ギターのカッティング (ベースとキックは
+        // ストレート)
+        Genre::NuDisco => Some((&[35.0, 36.0], &["hat", "perc", "gtr"])),
         _ => None,
     }
 }

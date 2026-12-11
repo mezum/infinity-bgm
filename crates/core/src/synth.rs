@@ -208,6 +208,12 @@ pub enum Preset {
     SynthArp,
     SynthLead,
     SynthKeys,
+    DiscoBass,
+    DiscoStrings,
+    DiscoClav,
+    DiscoKeys,
+    DiscoGtr,
+    DiscoVox,
     /// 候補が 1 つだった役割の追加 (docs/sound_design.md「プリセットの追加 (候補が 1〜2 個の役割)」)
     SynthSawBass,
     SynthPolyPad,
@@ -1397,6 +1403,75 @@ impl Preset {
                 route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.3);
                 route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.3);
             }
+            // --- ニューディスコ (docs/sound_design.md「ニューディスコ」) ---
+            Preset::DiscoBass => {
+                // ファンクのベース: 矩形波 + 薄い saw + サインのサブ、ローパス 450 Hz に 2 オクターブのフィルタエンベロープ
+                // (0.1 秒で閉じる) で「ボン」と弾く。頭に短いノイズ (スラップ風のアタック)。オクターブの跳躍が滲まないよう
+                // グライド無しのモノ
+                (s.osc, s.duty, s.osc2, s.osc2_level, s.sub) =
+                    (Wave::Pulse, 0.5, Wave::Saw, 0.3, 0.35);
+                (s.noise, s.noise_decay) = (0.08, 0.012);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (1, 0.002, 0.18, 0.5, 0.06);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) = (FilterMode::Lp, 450.0, 0.3, 2.0, 0.1);
+            }
+            Preset::DiscoStrings => {
+                // ストリングスマシン風: saw × 4 (デチューン 0.1) を広く、ローパス 2.8 kHz、立ち上がり 0.25 秒、
+                // 遅れて掛かる浅いビブラート (白玉で揺れる)
+                (s.unison, s.detune, s.spread) = (4, 0.1, 0.8);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.25, 1.0, 0.85, 0.6);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 2800.0, 0.1);
+                vib(&mut s, 5.5, 0.4, 0.08);
+            }
+            Preset::DiscoClav => {
+                // クラビ風: 細いパルス (0.25) の短い減衰、フィルタエンベロープで頭をはじく (レゾナンスで「ペチッ」)
+                (s.osc, s.duty) = (Wave::Pulse, 0.25);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.001, 0.25, 0.1, 0.08);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1500.0, 0.3, 2.0, 0.06);
+            }
+            Preset::DiscoKeys => {
+                // エレピ (ディスコの鍵盤): 比 1 の FM + 三角波の胴。頭だけ変調を深く (打鍵の「コン」)、強く弾くほど明るい。
+                // rhodes・deep_keys・synth_keys より柔らかく、ローパス 3.2 kHz
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 1.0, 0.5);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Triangle, 0.3, 0.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.002, 1.2, 0.3, 0.35);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 3200.0, 0.05);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.3,
+                    sustain: 0.0,
+                    release: 0.2,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 1.2);
+                route(&mut s, ModSrc::Velocity, ModDst::Fm, 0.8);
+            }
+            Preset::DiscoGtr => {
+                // カッティングのギター: 撥弦 (ks、明るく長く鳴る弦) + ピックのノイズを、レゾナンスの強いローパス 1.5 kHz に
+                // 通し、1 拍周期の LFO でカットオフを ±1 oct 動かす (オートワウ。バンドパスは音量が出なかった)。音の短さは
+                // 譜面の 16 分の音価とリリース 50 ms で切る。
+                // ミュートの刻みは弱いベロシティで (チェーンで鳴らし分ける)
+                (s.osc, s.ks_damp) = (Wave::Ks, 0.05);
+                (s.noise, s.noise_decay) = (0.12, 0.006);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.001, 0.4, 0.35, 0.05);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 1500.0, 0.6);
+                (f.lfo_depth, f.lfo_period) = (1.0, 1.0);
+            }
+            Preset::DiscoVox => {
+                // ボーカルチョップ風のリード: saw + わずかにずらした矩形波 (+0.1 半音のうなり) をレゾナンスの強い
+                // ローパス 1.4 kHz (0.55) に通し、env2 でカットオフを頭だけ 1 oct 上げて「ワゥ」と言わせる (トークボックスの
+                // 代用。バンドパスは高域の裾が残り、4 kHz より上が出すぎた)。短く切れる音で、サンプルを切り貼りした
+                // チョップのように 3 声 (最後のドロップのハモリを重ねられる)
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.35, 0.1);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (3, 0.005, 0.2, 0.6, 0.08);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 1400.0, 0.55);
+                s.env2 = EnvParams {
+                    attack: 0.04,
+                    decay: 0.15,
+                    sustain: 0.0,
+                    release: 0.1,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Cutoff, 1.0);
+            }
             // --- 候補が 1 つだった役割の追加 (docs/sound_design.md「プリセットの追加」) ---
             Preset::SynthSawBass => {
                 // シンセウェーブのプラックベース (synth_bass の別案): saw × 2 の薄いデチューン + サインのサブ、
@@ -1638,6 +1713,8 @@ pub enum DrumKit {
     /// シンセウェーブ (LinnDrum 風): 短く締まったキック、ゲートリバーブのスネア (ノイズの尾を保って急に切る)、
     /// 大きく音程の落ちるシンセタム
     Retro,
+    /// ニューディスコ: 乾いた短いキック、ドライなクラップ、明るいハット、コンガ
+    Disco,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1705,6 +1782,7 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
         K::Deep => (1000.0, 0.3, 0.03, 0.011, 0.15, 0.55, 0.9),
         K::Dub => (1000.0, 0.28, 0.034, 0.011, 0.18, 0.7, 0.95),
         K::Retro => (1200.0, 0.35, 0.025, 0.01, 0.12, 0.6, 1.0),
+        K::Disco => (1300.0, 0.4, 0.03, 0.009, 0.1, 0.55, 1.0),
     }
 }
 
@@ -2673,6 +2751,7 @@ impl Drum {
                     K::Deep => (50.0, 3.0, 0.028, 0.15, 0.3, 0.003, 1.15, false, 1.0),
                     K::Dub => (46.0, 4.5, 0.03, 0.2, 0.55, 0.003, 1.5, false, 0.9),
                     K::Retro => (54.0, 3.5, 0.02, 0.12, 0.8, 0.003, 1.3, false, 1.0),
+                    K::Disco => (55.0, 3.2, 0.018, 0.12, 0.6, 0.003, 1.2, false, 1.0),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * sw;
@@ -2702,6 +2781,8 @@ impl Drum {
                     K::Dub => (115.0, 0.7, 0.05, 0.16, 0.12, false),
                     // シンセタム (Simmons 風: 大きく落ちる)
                     K::Retro => (150.0, 1.2, 0.08, 0.2, 0.15, false),
+                    // コンガ風 (高く、ピッチの落ちが小さく短い)
+                    K::Disco => (175.0, 0.3, 0.03, 0.1, 0.05, false),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * drop;
@@ -2726,6 +2807,7 @@ impl Drum {
                     K::Dub => (180.0, 140.0, 0.012, 0.08, 0.7, 0.5, 0.16, 1400.0, false),
                     // ゲートリバーブ: ノイズの尾をほとんど減衰させず (0.5 秒)、GATE_SEC で急に切る
                     K::Retro => (195.0, 130.0, 0.01, 0.07, 0.55, 0.45, 0.5, 1000.0, false),
+                    K::Disco => (205.0, 140.0, 0.008, 0.05, 0.5, 0.5, 0.09, 2000.0, false),
                 };
                 if kit == K::Retro {
                     v.gate = (GATE_SEC * dm * sr) as u32;
@@ -2769,6 +2851,7 @@ impl Drum {
                     K::Deep => (1.0, if ride { 0.55 } else { 0.15 }, 1.0, 0.9, 1.0),
                     K::Dub => (0.9, if ride { 0.6 } else { 0.2 }, 1.0, 1.0, 1.0),
                     K::Retro => (1.0, if ride { 0.6 } else { 0.3 }, 1.0, 0.9, 1.0),
+                    K::Disco => (1.15, if ride { 0.55 } else { 0.25 }, 1.0, 0.85, 1.0),
                 };
                 v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
                 // 膨らみのカーブを使う逆再生は、減衰を音長ぶん伸ばす (形は swell で付ける)

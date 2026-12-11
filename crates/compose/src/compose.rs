@@ -195,7 +195,8 @@ pub(crate) fn family(g: Genre) -> Family {
         | Genre::Techno
         | Genre::DeepHouse
         | Genre::Dubstep
-        | Genre::Synthwave => Family::Dance,
+        | Genre::Synthwave
+        | Genre::NuDisco => Family::Dance,
         Genre::Eurobeat => Family::Euro,
         Genre::Chiptune => Family::Chip,
     }
@@ -359,7 +360,10 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
     if genre == Genre::DeepHouse {
-        sound::deephouse::safe_ninths(&mut b, &plan);
+        sound::deephouse::safe_ninths(&mut b, &plan, "dstab_");
+    }
+    if genre == Genre::NuDisco {
+        sound::deephouse::safe_ninths(&mut b, &plan, "nd9_");
     }
     layer_low(&mut b, &plan);
     harmonize(&b, &plan, &harm, &mut mel);
@@ -368,6 +372,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     underpin(&plan, &harm, &mut mel);
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
+    transition::orch_fills(&mut b, &plan);
     sound::instruments(&mut b, &plan);
     sound::vary::apply(&mut b, &plan);
     sound::stereo(&mut b, &plan);
@@ -682,6 +687,10 @@ pub fn bpm_range(g: Genre) -> (f64, f64) {
         // シンセウェーブ: 本来 80〜118 (Wikipedia・Mode Audio)。DJ で繋ぐため速めの帯に。上端 115〜116 は
         // ディープハウス (118〜) と OVERLAP_STEP 以内で重なる (docs/genres.md「シンセウェーブ」)
         Genre::Synthwave => (104.0, 116.0),
+        // ニューディスコ: 本来 110〜124 (例は 115・121)。シンセウェーブとディープハウスの間を埋める帯にした。
+        // 下端 112〜119 はシンセウェーブ、上端 115〜122 はディープハウス、117〜122 はハウスと OVERLAP_STEP 以内で重なる
+        // (docs/genres.md「ニューディスコ」)
+        Genre::NuDisco => (112.0, 122.0),
         Genre::Chiptune => (140.0, 160.0),
         Genre::Eurobeat => (150.0, 160.0),
     }
@@ -728,6 +737,12 @@ fn scales(g: Genre) -> &'static [(Scale, f64)] {
             (Scale::Major, 0.3),
             (Scale::Mixolydian, 0.15),
         ],
+        // ニューディスコ: 明るい長調が主 (長調系を半分以上)。ドリアの m7 の響き (ファンク) と短調も
+        Genre::NuDisco => &[
+            (Scale::Major, 0.55),
+            (Scale::Dorian, 0.3),
+            (Scale::Minor, 0.15),
+        ],
     }
 }
 
@@ -743,7 +758,9 @@ fn mood_scales(g: Genre, m: i8) -> Vec<(Scale, f64)> {
         _ => &[(Minor, 0.6), (Phrygian, 0.4)],
     };
     let ok: &[Scale] = match g {
-        Genre::House | Genre::DeepHouse => &[Lydian, Major, Mixolydian, Dorian, Minor],
+        Genre::House | Genre::DeepHouse | Genre::NuDisco => {
+            &[Lydian, Major, Mixolydian, Dorian, Minor]
+        }
         // ダブステップはリディアの浮遊感を使わない (暗い側はフリギアまで)
         Genre::Dubstep => &[Major, Mixolydian, Dorian, Minor, Phrygian],
         // シンセウェーブもリディアは使わない。暗い側は短調まで (フリギアの不穏さは合わない)
@@ -907,6 +924,20 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
             ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
             ("4 | 5 | 3 | 6", "4 | 5 | 1 | 1"),
             ("1 | 6 | 4 | 5", "1 | 6 | 4 5 | 1"),
+        ],
+        // ニューディスコ: 7 度の和音を主にした 1 小節ずつの循環 (ii7–V–Imaj7、i7–iv のヴァンプ)。彩りの入る小節は
+        // 三和音 (借用和音・副次和音に替えられる)。短調・ドリアでは vi (ドリアで減三和音) を使わない
+        (Genre::NuDisco, true) => &[
+            ("1(7) | 4 | 1(7) | 4(7)", "1(7) | 4 | 7 | 1(7)"),
+            ("1(7) | 7 | 4 | 7", "1(7) | 7 | 4 | 1(7)"),
+            ("4(7) | 4 | 1(7) | 1(7)", "4(7) | 7 | 1(7) | 1(7)"),
+            ("1(7) | 3 | 4 | 7", "1(7) | 3 | 4 7 | 1(7)"),
+        ],
+        (Genre::NuDisco, false) => &[
+            ("2(7) | 5 | 1(7) | 6", "2(7) | 5 | 1(7) | 1(7)"),
+            ("1(7) | 6 | 4 | 5", "1(7) | 6 | 4 5 | 1(7)"),
+            ("4(7) | 3 | 2(7) | 1(7)", "4(7) | 3 | 2 5 | 1(7)"),
+            ("1(7) | 4 | 1(7) | 4", "6(7) | 4 | 5 | 1(7)"),
         ],
         (Genre::House, true) => &[
             ("1(7) | 4(7) | 1(7) | 4(7)", "1(7) | 4(7) | 6(7) | 7"),
@@ -1238,9 +1269,12 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::House | Genre::Eurobeat | Genre::Chiptune => hr.chance(0.6) as usize,
         // テクノは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする)
         Genre::Techno => 0,
-        Genre::Trance | Genre::Edm | Genre::DeepHouse | Genre::Dubstep | Genre::Synthwave => {
-            hr.chance(0.4) as usize
-        }
+        Genre::Trance
+        | Genre::Edm
+        | Genre::DeepHouse
+        | Genre::Dubstep
+        | Genre::Synthwave
+        | Genre::NuDisco => hr.chance(0.4) as usize,
     };
     let mut colors = harmony::colorize(&mut hr, genre, scale, &mut progs.hook, n_hook, lean);
     let n = hr.chance(0.3) as usize;
@@ -1280,7 +1314,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::Eurobeat => secs.iter().rposition(|s| s.part == Drop),
         // 最後の主題 A (再現) の頭。以前は主題 A の 2 回目で、曲の前半で上がることがあった
         Genre::Chiptune => secs.iter().rposition(|s| s.part == ThemeA),
-        Genre::House if drops > 1 && rng.chance(up(0.15)) => {
+        // ニューディスコも最後のドロップで時々上げる (ディスコの転調)
+        Genre::House | Genre::NuDisco if drops > 1 && rng.chance(up(0.15)) => {
             secs.iter().rposition(|s| s.part == Drop)
         }
         // シンセウェーブも最後のサビで上げる (80 年代のポップの転調)
@@ -1295,7 +1330,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         | Genre::Techno
         | Genre::DeepHouse
         | Genre::Dubstep
-        | Genre::Synthwave => None,
+        | Genre::Synthwave
+        | Genre::NuDisco => None,
     };
     let dance = family(genre) == Family::Dance;
     // ダンス系でドロップが続く (ダブルドロップ) ときは、続きの 2 つ目ではなく最初のドロップの頭 (ビルドの後) で上げる
@@ -1330,7 +1366,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let away_p = match genre {
         Genre::House => 0.15,
         Genre::Trance | Genre::Edm => 0.2,
-        Genre::Synthwave => 0.15,
+        Genre::Synthwave | Genre::NuDisco => 0.15,
         Genre::Eurobeat => 0.3,
         Genre::Chiptune => 0.25,
         Genre::Techno | Genre::DeepHouse | Genre::Dubstep => 0.0,
@@ -1602,6 +1638,13 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             chords: rng.pick(&["swstab_push", "swstab_eight", "brass"]),
             arp: rng.pick(&["arp_up", "arp_up", "arp_sw8"]),
             perc: rng.pick(&["perc_sw", "perc_sw2"]),
+        },
+        // ニューディスコ: クラビ / エレピの刻み (裏・16 分・9 度の押し)、ストリングスの駆け上がり、コンガ / タンバリン
+        Genre::NuDisco => Kit {
+            bass: rng.pick(rhythm::main_choices(genre)),
+            chords: rng.pick(&["nd_comp_off", "nd_comp_16", "nd9_push"]),
+            arp: rng.pick(&["fill_nd_run", "fill_nd_run32"]),
+            perc: rng.pick(&["perc_disco", "perc_disco2", "perc_house"]),
         },
         Genre::House => Kit {
             bass: rng.pick(rhythm::main_choices(genre)),
@@ -1902,9 +1945,11 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         | Genre::Techno
         | Genre::DeepHouse
         | Genre::Dubstep
-        | Genre::Synthwave => {
+        | Genre::Synthwave
+        | Genre::NuDisco => {
             let st: &Style = match p.genre {
                 Genre::Trance => &TRANCE,
+                Genre::NuDisco => &sound::nudisco::DISCO,
                 Genre::Synthwave => &sound::synthwave::SYNTHWAVE,
                 Genre::Dubstep => &sound::dubstep::DUB,
                 Genre::Edm => &EDM,
@@ -2224,6 +2269,7 @@ fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
         Genre::DeepHouse => &sound::deephouse::DEEP,
         Genre::Dubstep => &sound::dubstep::DUB,
         Genre::Synthwave => &sound::synthwave::SYNTHWAVE,
+        Genre::NuDisco => &sound::nudisco::DISCO,
         Genre::Eurobeat => &melody::EURO_SABI,
         Genre::Chiptune => &melody::CHIP,
     };
@@ -3632,7 +3678,7 @@ const PATTERNS: &[(&str, &str)] = &[
     ("perc_dub_trip", ".:2. x:8t@70 x@85 x"),
 ];
 
-fn filter(mode: FilterMode, cutoff: f32) -> FxSpec {
+pub(crate) fn filter(mode: FilterMode, cutoff: f32) -> FxSpec {
     FxSpec::Filter(FilterFx {
         mode,
         cutoff,
@@ -3838,6 +3884,9 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                     let ca = if n > 8 { a + half } else { a };
                     b.put("chords", k.chords, ca, e - ca);
                 }
+                // ニューディスコ: ストリングスの白玉を薄く敷き、鍵盤の刻みとギターのカッティングをフィルタで開いていく
+                // (フレンチ・タッチのフィルタのループ)。ギターは後半から (8 小節のヴァースは頭から)
+                Genre::NuDisco => sound::nudisco::verse(b, p, s),
                 // テクノ: ドローンのフィルタを開きながら、後半からスタブを足す (レイヤーの出入りとフィルタで展開)
                 Genre::Techno => {
                     b.put("pad", pad, a, n);
@@ -3891,6 +3940,10 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 if e <= p.bars {
                     b.hold("arp", "fx.delay.mix", e, 0.22);
                 }
+            }
+            // ニューディスコ: ビルドの最後の小節の後半でストリングスが駆け上がってドロップへ
+            if g == Genre::NuDisco {
+                b.put("arp", k.arp, last, 1);
             }
             if s.part == BMelo {
                 b.put("snare", "backbeat", a, n - 1);
@@ -3966,6 +4019,9 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             let cb = climax_block(b, p, s);
             match g {
                 Genre::House => b.put("chords", k.chords, a, n),
+                // ニューディスコ: 鍵盤の刻みとギターを開き切ったフィルタで頭から、ストリングスの白玉 (最後のドロップは
+                // 駆け上がりも)
+                Genre::NuDisco => sound::nudisco::drop(b, p, s, cb),
                 // ダブステップ: まばらなコードは頭から。パッドは少し暗く (山のブロックだけ climax_block が開く)
                 Genre::Dubstep => {
                     b.put("chords", k.chords, a, n);
@@ -4077,7 +4133,10 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.hold("pad", "fx.width.amount", e, 1.3);
                 b.hold(keys, "fx.reverb.mix", e, if house { 0.2 } else { 0.3 });
             }
-            if matches!(g, Genre::House | Genre::Techno | Genre::DeepHouse) {
+            if matches!(
+                g,
+                Genre::House | Genre::Techno | Genre::DeepHouse | Genre::NuDisco
+            ) {
                 b.put("hat", "offbeat", a + half, n - half);
             }
         }
@@ -4649,6 +4708,7 @@ fn master_volume(g: Genre) -> f32 {
         Genre::DeepHouse => 1.15,
         Genre::Dubstep => 1.0,
         Genre::Synthwave => 1.0,
+        Genre::NuDisco => 1.15,
     }
 }
 
