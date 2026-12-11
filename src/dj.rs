@@ -2019,12 +2019,14 @@ pub struct Alignment {
 /// 自分の拍位置ごと比べるので、グリッドが揃っていればずれは 0。16 分のグリッドに乗らないキック (3 連など) は数えない。
 /// A の拍位置は、重なる種類はデッキ A の読み出し位置、それ以外は開始直前の位置から A のテンポで延ばしたもの
 /// (スクラッチ・ロールで A が飛んでも元の拍で比べる)。重なる種類はトランジション中の全ての B のキックで比べる。
-/// それ以外は B が入った瞬間の B の拍位置で比べ (入った後の B は本来のテンポで鳴るので、A の拍と比べられるのはこの瞬間だけ)、ms は B のテンポで換算する (`loop_bars` は roll のループ長の固定)
+/// それ以外は B が入った瞬間の B の拍位置で比べ (入った後の B は本来のテンポで鳴るので、A の拍と比べられるのはこの瞬間だけ)、ms は B のテンポで換算する (`loop_bars` は roll のループ長の固定)。
+/// `tempo` が [`TempoMode::Off`] 以外なら、伸縮して A の曲頭から回す (`mix` と同じ)
 pub fn verify_alignment(
     a: &Score,
     b: &Score,
     kind: TransitionKind,
     loop_bars: Option<usize>,
+    tempo: TempoMode,
 ) -> Result<Alignment, String> {
     let song = |s: &Score| -> Result<Arc<Song>, String> {
         let meta = crate::render::Renderer::new(s)?.meta().clone();
@@ -2037,7 +2039,13 @@ pub fn verify_alignment(
         kind,
         loop_bars,
         0.0,
-        &|_| {},
+        &|dj| {
+            dj.tempo = tempo;
+            // 伸縮するなら `mix` と同じく曲頭から (次の曲へ寄せた後の実テンポで種類が決まるため)
+            if tempo != TempoMode::Off {
+                dj.seek(0.0);
+            }
+        },
     )
 }
 
@@ -2331,7 +2339,7 @@ mod tests {
             Score::from_yaml(SUNSET).unwrap(),
         );
         for (kind, lb) in variants() {
-            let r = verify_alignment(&a, &b, kind, lb).unwrap();
+            let r = verify_alignment(&a, &b, kind, lb, TempoMode::Auto).unwrap();
             assert!(r.max_offset_ms < 1.5, "{r:?}");
             if kind.overlaps() {
                 assert!(r.checked >= 16, "{r:?}");

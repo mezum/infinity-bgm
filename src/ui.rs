@@ -117,9 +117,16 @@ impl TrackView {
         TrackView {
             title: t.title.clone(),
             genre: t.genre.label().into(),
-            meta: match t.mood {
-                Some(m) => format!("{:.0} BPM · {} · 明るさ {:+.1}", t.bpm, t.key, m.brightness),
-                None => format!("{:.0} BPM · {}", t.bpm, t.key),
+            meta: {
+                // 実際のテンポ。伸縮・可変速で本来のテンポから 0.05% 以上ずれていれば倍率も出す
+                let bpm = match t.speed {
+                    v if (v - 1.0).abs() < 0.0005 => format!("{:.0} BPM", t.bpm),
+                    v => format!("{:.1} BPM ({:+.1}%)", t.bpm, (v - 1.0) * 100.0),
+                };
+                match t.mood {
+                    Some(m) => format!("{bpm} · {} · 明るさ {:+.1}", t.key, m.brightness),
+                    None => format!("{bpm} · {}", t.key),
+                }
             },
             place: format!("{} · {} 小節目", t.section.as_deref().unwrap_or("-"), t.bar),
             time: format!("{} / {}", mmss(t.position), mmss(t.length)),
@@ -1882,6 +1889,7 @@ mod tests {
                 title: "Neon Highway".into(),
                 genre: Genre::Trance,
                 bpm: 138.0,
+                speed: 1.0,
                 key: "A minor".into(),
                 length: 60.0,
                 position: 83.0 / 2.0,
@@ -2485,6 +2493,16 @@ mod tests {
         assert_eq!(
             TrackView::new(Some(&t), "").meta,
             "138 BPM · A minor · 明るさ +1.7"
+        );
+        // 伸縮しているときは実際のテンポと倍率
+        let t = TrackStatus {
+            bpm: 138.0 * 1.031,
+            speed: 1.031,
+            ..fake_status().current.unwrap()
+        };
+        assert_eq!(
+            TrackView::new(Some(&t), "").meta,
+            "142.3 BPM (+3.1%) · A minor"
         );
     }
 

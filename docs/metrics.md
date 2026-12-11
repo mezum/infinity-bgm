@@ -118,6 +118,7 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | 4 小節や 12 小節で展開が切り替わると、急に変わった感じがする (docs/structure.md 3.5) | 8 / 16 / 32 小節以外のセクション・開始小節 | 0 個、開始小節は 8 の倍数 + 1 (`sections_on_eight_bar_grid`) |
 | 同上 | 展開直前のリズム変化 | 全体 0.2〜0.7、ジャンルごとに 0.15 以上、全部の展開で変える曲は 1/4 以下 (`rhythm_accents`) |
 | 繋ぐと 2 曲の間で展開がずれる (docs/structure.md 3.5) | 拍ずれ (デッキの読み出し位置から計算) | 1.5 ms 未満 (`beats_line_up`)、10 ms ずらすと 10 ms と出る (`detects_shifted_entry`) |
+| カットインで大きくテンポが変わると急に感じる。次の曲へ気づかれないほどゆっくり寄せたい (docs/tempo_stretch.md) | 伸縮後の音程・キックの着地のずれ・二重打ち・スペクトル差・負荷 (`stretch_report`)、倍率の推移 | 音程 3 セント未満 (`stretch_keeps_pitch`)、寄せは 1 小節 0.1% 以下 (`stretch_drifts_toward_next_song`)、歩み寄りは片側 4% まで・B は 4 小節で戻る (`cut_approach_meets_halfway`)、伸縮中の拍ずれ 1.5 ms 未満 (`beats_line_up_while_stretched`)、倍率 1 でビット一致 (`stretch_unity_is_bit_exact`・`stretch_unity_mixer_is_bit_exact`) |
 | アウフタクト使いすぎかも。強拍のところだけ使う程度が良い (docs/melody.md 6.2) | アウフタクトの回数・4 小節頭の割合・1 拍目以外へのもの | 1 曲 1〜15 回 (ジャンル平均)、セクション頭以外の 4 小節頭・モチーフ単位は 0.2 以下、1 拍目以外は 0 (`melody_quality`) |
 | メロディがなだらかな変化が多くて、ちょっと不自然 (docs/melody.md) | 2 度の割合・音階の連続・跳躍 | 2 度はジャンル平均 0.25〜0.52 (曲ごとに 0.1〜0.7)、音階の連続 最長 8・割合 0.15 以下、4 度以上 0.1〜0.33 (`melody_quality`) |
 | 同上 (不自然) | 浮いた音 | 1% 未満 (`melody_tones_are_explained`) |
@@ -264,7 +265,9 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
 
 作曲以外のレポートは各ファイルのテストにある: `dj.rs` の `tempo_report`・`kind_distribution`・`skip_timing`・`soak`・`loudness_report` (繋ぎの音量の跳ね。回帰テストは `tail_transitions_keep_loudness`)、
-`render.rs` の `fx_load`・`hit_timing_report`。
+`render.rs` の `fx_load`・`hit_timing_report`、`stretch.rs` の `stretch_report` (音程を保ったテンポの変更の品質と負荷。docs/tempo_stretch.md)。
+伸縮の回帰テストは `stretch.rs` の `stretch_unity_is_bit_exact`・`stretch_returns_to_lock`・`stretch_keeps_pitch`・`stretch_continuous_change_is_clean` と、
+`dj.rs` の `stretch_unity_mixer_is_bit_exact`・`stretch_drifts_toward_next_song`・`cut_approach_meets_halfway`・`drift_widens_overlap`・`beats_line_up_while_stretched`。
 
 テクノ (2026-12) で、横断のテストのうちジャンルの性質で分けたもの (理由は各テストのコメント):
 
