@@ -176,23 +176,6 @@ pub fn genre_names(sep: &str) -> String {
     GENRES.map(Genre::name).join(sep)
 }
 
-impl std::str::FromStr for Genre {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Genre, String> {
-        let l = s.to_ascii_lowercase();
-        let l = match l.as_str() {
-            "euro-beat" => "eurobeat",
-            "deep-house" => "deephouse",
-            "outrun" | "retrowave" => "synthwave",
-            x => x,
-        };
-        GENRES
-            .into_iter()
-            .find(|g| g.name() == l)
-            .ok_or_else(|| format!("未知のジャンル '{s}' ({})", genre_names(" / ")))
-    }
-}
-
 /// ジャンルの系統 (編曲の骨組み)。`g == Genre::X` で「その他」に落とさず、新しいジャンルは系統を 1 回選ぶ
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Family {

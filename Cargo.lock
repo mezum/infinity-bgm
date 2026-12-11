@@ -705,6 +705,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ibgm-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde-saphyr",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -877,6 +885,7 @@ version = "0.1.0"
 dependencies = [
  "anti-webui",
  "cpal",
+ "ibgm-core",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

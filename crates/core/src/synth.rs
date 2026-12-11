@@ -1657,7 +1657,8 @@ params!(DrumParams {
 
 /// 状態変数フィルタ (Simper の TPT SVF)
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Svf {
+#[doc(hidden)] // DJ のミキサー (ibgm-player) 用
+pub struct Svf {
     ic1: f32,
     ic2: f32,
     a1: f32,

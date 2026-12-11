@@ -360,7 +360,8 @@ pub(crate) type ScBuf = [[f32; CTRL]; 2];
 const MAX_STAGES: usize = 12;
 
 /// 実行時のエフェクト (パラメータ + 状態)
-pub(crate) struct Fx {
+#[doc(hidden)] // DJ のミキサー (ibgm-player) 用
+pub struct Fx {
     pub spec: FxSpec,
     /// comp のサイドチェイン検出元 (トラック番号)。None なら自分の入力で検出
     pub sc: Option<usize>,
@@ -1096,7 +1097,8 @@ impl Freeverb {
 /// 鳴き (Q 1.3 の段) で DJ のスクラッチのクリックが増え、ハイパスの位相の回りが大きくなるので 2 次に留めた。
 /// 20 Hz の極は f32 だと係数が 1 に近く丸めが効くので f64 で計算する。
 /// 48 kHz で 10 Hz −12 dB・40 Hz −0.26 dB・16 kHz −0.2 dB・18 kHz −0.7 dB・22 kHz −12 dB
-pub(crate) struct BandLimit {
+#[doc(hidden)] // DJ のミキサー (ibgm-player) 用
+pub struct BandLimit {
     /// [ハイパス, ローパス] の係数 (b0, b1, b2, a1, a2)
     co: [[f64; 5]; 2],
     /// [チャンネル][段] の状態 (transposed direct form II)
@@ -1144,7 +1146,8 @@ impl BandLimit {
 }
 
 /// 簡易ピークリミッタ (ルックアヘッド無し、瞬時アタック)。出力は必ず ceiling 以下。
-pub(crate) struct Limiter {
+#[doc(hidden)] // DJ のミキサー (ibgm-player) 用
+pub struct Limiter {
     gain: f32,
     rel: f32,
 }

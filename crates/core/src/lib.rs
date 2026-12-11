@@ -1,0 +1,56 @@
+//! ibgm-core: 譜面モデル・音源・エフェクト・レンダラ (infinity-bgm のワークスペースの土台)。
+//!
+//! - `score`: 譜面データ (YAML)
+//! - `synth` / `fx`: 音源とエフェクト (プロパティは譜面から指定)
+//! - `render`: 譜面 → 48 kHz ステレオ PCM + DJ 用メタデータ
+
+/// f32 フィールドを名前でオートメーションできるようにする `set(name, value) -> bool` を生やす
+macro_rules! params {
+    ($t:ty { $($f:ident),* $(,)? }) => {
+        impl $t {
+            /// 名前で数値プロパティを書き換える (未知の名前なら false)
+            pub fn set(&mut self, name: &str, v: f32) -> bool {
+                match name {
+                    $(stringify!($f) => self.$f = v,)*
+                    _ => return false,
+                }
+                true
+            }
+        }
+    };
+}
+
+/// 既定値と同じフィールドを書き出さない Serialize を生やす (生成した譜面を読みやすくするため)。
+/// `[...]` の前のフィールドは常に書き出す
+macro_rules! serialize_non_default {
+    ($t:ty { $($a:ident),* ; $($f:ident),* $(,)? }) => {
+        impl serde::Serialize for $t {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                use serde::ser::SerializeStruct;
+                let d = <$t>::default();
+                let mut m = s.serialize_struct(stringify!($t), [$(stringify!($a),)* $(stringify!($f)),*].len())?;
+                $(m.serialize_field(stringify!($a), &self.$a)?;)*
+                $(
+                    if self.$f != d.$f {
+                        m.serialize_field(stringify!($f), &self.$f)?;
+                    } else {
+                        m.skip_field(stringify!($f))?;
+                    }
+                )*
+                m.end()
+            }
+        }
+    };
+}
+
+pub mod fx;
+pub mod render;
+pub mod score;
+pub mod synth;
+/// テストの中の重い並列処理の同時実行数の上限 (他のクレートのテストは feature `test-util` で使う)
+#[cfg(any(test, feature = "test-util"))]
+#[doc(hidden)]
+pub mod test_jobs;
+
+pub use render::{RenderMeta, Rendered, Renderer, SAMPLE_RATE, render};
+pub use score::Score;

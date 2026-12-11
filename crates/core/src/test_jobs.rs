@@ -21,7 +21,7 @@ fn limit() -> usize {
 }
 
 /// 枠が空くまで待ってから `f` を実行する。`f` が panic しても枠は返す
-pub(crate) fn with_slot<T>(f: impl FnOnce() -> T) -> T {
+pub fn with_slot<T>(f: impl FnOnce() -> T) -> T {
     struct Slot;
     impl Drop for Slot {
         fn drop(&mut self) {
@@ -41,7 +41,7 @@ pub(crate) fn with_slot<T>(f: impl FnOnce() -> T) -> T {
 }
 
 /// `sc.spawn(f)` と同じだが、本体を [`with_slot`] の中で動かす
-pub(crate) fn spawn<'s, T: Send + 's>(
+pub fn spawn<'s, T: Send + 's>(
     sc: &'s Scope<'s, '_>,
     f: impl FnOnce() -> T + Send + 's,
 ) -> ScopedJoinHandle<'s, T> {

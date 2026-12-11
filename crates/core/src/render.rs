@@ -27,7 +27,7 @@ pub static FLUSH_DENORMALS: std::sync::atomic::AtomicBool =
 /// リバーブは以後ずっとこの状態になる。Apple Silicon (aarch64) は非正規化数をハードウェアで全速に処理するので
 /// 何もしない (FPCR.FZ を立てると Mac の出力が変わるだけで速くならない)。
 ///
-/// MXCSR はスレッドごとなので、レンダリング ([`Renderer::render_block`]) と DJ のミキサー ([`crate::dj::Dj::process`])
+/// MXCSR はスレッドごとなので、レンダリング ([`Renderer::render_block`]) と DJ のミキサー (`dj::Dj::process`)
 /// の入口で毎回立てる (呼び出し側のスレッドの設定を汚さない)。出力が変わるのは非正規化数 (|x| < 1.2e-38、
 /// -758 dBFS) になる値だけで、聞こえる差は無い。同じ機械・同じ設定なら決定的なまま。
 pub struct FtzGuard {
@@ -82,7 +82,8 @@ pub(crate) const CTRL: usize = 32;
 
 /// 制御レートで音源・エフェクトに渡す状態
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Ctx {
+#[doc(hidden)] // DJ のミキサー (ibgm-player) 用
+pub struct Ctx {
     pub sr: f32,
     /// 1 拍 (4 分音符) のサンプル数
     pub spb: f32,
@@ -780,8 +781,9 @@ impl Renderer {
     /// 計測用 (テスト専用): `render_block` と同じ出力を `out` に書き、トラック `ti` の寄与 (volume / pan 後・マスター前)
     /// を `stems[group[ti]]` (インターリーブ L/R、`out` と同じ長さ) に足す。`group[ti]` が `stems.len()` 以上なら捨てる。
     /// マスター前の合計は全トラックを同じグループにすれば得られる
-    #[cfg(test)]
-    pub(crate) fn render_stems(
+    #[cfg(any(test, feature = "test-util"))]
+    #[doc(hidden)]
+    pub fn render_stems(
         &mut self,
         out: &mut [f32],
         group: &[usize],
@@ -1059,7 +1061,7 @@ impl TrackRt {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!("../tests/fixtures/neon_highway.yaml");
+    const EXAMPLE: &str = include_str!("../../../tests/fixtures/neon_highway.yaml");
 
     #[test]
     fn ftz_guard_flushes_only_while_alive_on_x86() {
@@ -1198,7 +1200,7 @@ mod tests {
         assert!(ducked < plain * 0.95, "{ducked} {plain}");
     }
 
-    const SHOWCASE: &str = include_str!("../examples/fx_showcase.yaml");
+    const SHOWCASE: &str = include_str!("../../../examples/fx_showcase.yaml");
 
     fn rms_of(p: &[f32]) -> f32 {
         (p.iter().map(|x| x * x).sum::<f32>() / p.len() as f32).sqrt()
@@ -1375,7 +1377,10 @@ mod tests {
     fn fx_load() {
         use crate::fx::{Chorus, Comp, Eq, Flanger, Phaser, Tremolo};
         for name in ["edm", "trance", "eurobeat", "house", "chiptune"] {
-            let path = format!("{}/examples/gen_{name}.yaml", env!("CARGO_MANIFEST_DIR"));
+            let path = format!(
+                "{}/../../examples/gen_{name}.yaml",
+                env!("CARGO_MANIFEST_DIR")
+            );
             let s = Score::from_yaml(&std::fs::read_to_string(path).unwrap()).unwrap();
             let mut heavy = s.clone();
             for (i, t) in heavy.tracks.iter_mut().enumerate() {

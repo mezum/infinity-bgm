@@ -1,0 +1,12 @@
+[package]
+name = "ibgm-core"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+# 他のクレートのテストが使う共有コード (test_jobs・render_stems)。dev-dependencies からだけ有効にする
+test-util = []
+
+[dependencies]
+serde.workspace = true
+serde-saphyr.workspace = true

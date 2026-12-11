@@ -151,6 +151,29 @@ impl Genre {
     }
 }
 
+// orphan rule のため Genre と同じクレートに置く (中身は compose::genre_names と同じ並び)
+impl std::str::FromStr for Genre {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Genre, String> {
+        let l = s.to_ascii_lowercase();
+        let l = match l.as_str() {
+            "euro-beat" => "eurobeat",
+            "deep-house" => "deephouse",
+            "outrun" | "retrowave" => "synthwave",
+            x => x,
+        };
+        Genre::ALL
+            .into_iter()
+            .find(|g| g.name() == l)
+            .ok_or_else(|| {
+                format!(
+                    "未知のジャンル '{s}' ({})",
+                    Genre::ALL.map(Genre::name).join(" / ")
+                )
+            })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TempoChange {
@@ -1962,7 +1985,7 @@ mod tests {
     /// 同梱の examples がすべて読め、書き出し → 再読込で変わらない
     #[test]
     fn examples_load_and_roundtrip() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples");
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
         let mut n = 0;
         for e in std::fs::read_dir(dir).unwrap() {
             let path = e.unwrap().path();

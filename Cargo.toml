@@ -5,13 +5,28 @@ edition = "2024"
 # src/bin/live.rs (監視コマンド) があるので、`cargo run` の既定をアプリにする
 default-run = "infinity-bgm"
 
+# crates/ 以下のライブラリ (docs/crate_split.md)。アプリ (ui・resume・live・main) はこのルートのパッケージ
+[workspace]
+members = ["crates/*"]
+# ルートで cargo build / cargo test したときに全クレートを対象にする (無いとルートのアプリだけになる)
+default-members = [".", "crates/*"]
+
+[workspace.dependencies]
+ibgm-core = { path = "crates/core" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde-saphyr = "3.0.0"
+
 [dependencies]
+ibgm-core.workspace = true
 anti-webui = { git = "https://github.com/bea4dev/AntiWebUI", rev = "92f70e2", version = "0.1.0", default-features = false, features = ["macos", "windows"] }
 cpal = "0.18"
 rfd = "0.18.0"
 rtrb = "0.4"
-serde = { version = "1.0.230", features = ["derive"] }
-serde-saphyr = "3.0.0"
+serde.workspace = true
+serde-saphyr.workspace = true
+
+[dev-dependencies]
+ibgm-core = { workspace = true, features = ["test-util"] }
 
 # 窓の最小サイズを付けるため (AntiWebUI に API が無い)。AntiWebUI の macOS 版が既に使っている版
 [target.'cfg(target_os = "macos")'.dependencies]
