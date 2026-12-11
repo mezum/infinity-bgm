@@ -37,6 +37,7 @@ const KICK_PEAK_DB: f32 = 0.0;
 pub(super) mod deephouse;
 pub(super) mod dubstep;
 pub(super) mod techno;
+pub(super) mod vary;
 
 /// キックで `gr` dB 下がるサイドチェインコンプ (閾値は整数 dB に丸める)
 fn sidechain(gr: f32, ratio: f32, attack: f32, release: f32) -> FxSpec {
