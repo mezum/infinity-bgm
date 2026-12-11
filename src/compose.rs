@@ -205,9 +205,12 @@ pub(crate) enum Family {
 
 pub(crate) fn family(g: Genre) -> Family {
     match g {
-        Genre::House | Genre::Trance | Genre::Edm | Genre::Techno | Genre::DeepHouse => {
-            Family::Dance
-        }
+        Genre::House
+        | Genre::Trance
+        | Genre::Edm
+        | Genre::Techno
+        | Genre::DeepHouse
+        | Genre::Dubstep => Family::Dance,
         Genre::Eurobeat => Family::Euro,
         Genre::Chiptune => Family::Chip,
     }
@@ -669,6 +672,8 @@ pub fn bpm_range(g: Genre) -> (f64, f64) {
         Genre::Edm => (126.0, 132.0),
         Genre::Techno => (124.0, 132.0),
         Genre::Trance => (134.0, 142.0),
+        // ダブステップ: 140 前後 (ハーフタイムで 70 に聞こえる)。トランスと重なり、重ねる繋ぎの相手になる
+        Genre::Dubstep => (136.0, 144.0),
         Genre::Chiptune => (140.0, 160.0),
         Genre::Eurobeat => (150.0, 160.0),
     }
@@ -703,6 +708,12 @@ fn scales(g: Genre) -> &'static [(Scale, f64)] {
             (Scale::Minor, 0.2),
             (Scale::Mixolydian, 0.2),
         ],
+        // ダブステップ (メロディック寄り): 短調が主。長調の曲も 3 割 (docs/genres.md「ダブステップ」)
+        Genre::Dubstep => &[
+            (Scale::Minor, 0.6),
+            (Scale::Dorian, 0.1),
+            (Scale::Major, 0.3),
+        ],
     }
 }
 
@@ -719,6 +730,8 @@ fn mood_scales(g: Genre, m: i8) -> Vec<(Scale, f64)> {
     };
     let ok: &[Scale] = match g {
         Genre::House | Genre::DeepHouse => &[Lydian, Major, Mixolydian, Dorian, Minor],
+        // ダブステップはリディアの浮遊感を使わない (暗い側はフリギアまで)
+        Genre::Dubstep => &[Major, Mixolydian, Dorian, Minor, Phrygian],
         Genre::Trance => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
         Genre::Edm => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
         // テクノは長調系をミクソリディアと長調まで (リディアの浮遊感は合わない)
@@ -853,6 +866,18 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
             ("2(7) | 5(7) | 1(7) | 6(7)", "2(7) | 5(7) | 1(7) | 1(7)"),
             ("1(7) | 1(7) | 4(7) | 4(7)", "1(7) | 1(7) | 4(7) | 4(7)"),
             ("1(7) | 6(7) | 2(7) | 5(7)", "1(7) | 6(7) | 4(7) | 1(7)"),
+        ],
+        // ダブステップ (メロディック寄り): 1 小節ずつの 4 和音の循環 (i–VI–III–VII など)。ウォブルベースが根音を追う
+        (Genre::Dubstep, true) => &[
+            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
+            ("1 | 6 | 4 | 7", "1 | 6 | 7 | 7"),
+            ("6 | 4 | 1 | 7", "6 | 4 | 7 | 1"),
+            ("1 | 4 | 6 | 7", "1 | 4 | 7 | 1"),
+        ],
+        (Genre::Dubstep, false) => &[
+            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
+            ("1 | 5 | 6 | 4", "1 | 5 | 4 | 1"),
+            ("4 | 1 | 5 | 6", "4 | 1 | 5 | 1"),
         ],
         (Genre::House, true) => &[
             ("1(7) | 4(7) | 1(7) | 4(7)", "1(7) | 4(7) | 6(7) | 7"),
@@ -1175,7 +1200,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::House | Genre::Eurobeat | Genre::Chiptune => hr.chance(0.6) as usize,
         // テクノは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする)
         Genre::Techno => 0,
-        Genre::Trance | Genre::Edm | Genre::DeepHouse => hr.chance(0.4) as usize,
+        Genre::Trance | Genre::Edm | Genre::DeepHouse | Genre::Dubstep => hr.chance(0.4) as usize,
     };
     let mut colors = harmony::colorize(&mut hr, genre, scale, &mut progs.hook, n_hook, lean);
     let n = hr.chance(0.3) as usize;
@@ -1221,8 +1246,14 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::Trance | Genre::Edm if drops > 1 && rng.chance(up(0.25)) => {
             secs.iter().rposition(|s| s.part == Drop)
         }
-        // テクノ・ディープハウスは転調しない (同じキーの反復とフィルタの開閉で展開する)
-        Genre::House | Genre::Trance | Genre::Edm | Genre::Techno | Genre::DeepHouse => None,
+        // テクノ・ディープハウスは転調しない (同じキーの反復とフィルタの開閉で展開する)。ダブステップも
+        // (ウォブルとサブのベースの高さを曲の間で変えない)
+        Genre::House
+        | Genre::Trance
+        | Genre::Edm
+        | Genre::Techno
+        | Genre::DeepHouse
+        | Genre::Dubstep => None,
     };
     let dance = family(genre) == Family::Dance;
     // ダンス系でドロップが続く (ダブルドロップ) ときは、続きの 2 つ目ではなく最初のドロップの頭 (ビルドの後) で上げる
@@ -1431,6 +1462,13 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     }
 
     let kit = match genre {
+        // ダブステップ: まばらなコード (1 拍目 / 1 拍目と 2 拍目の裏)、リムの裏打ち / 3 連。アルペジオは使わない
+        Genre::Dubstep => Kit {
+            bass: rng.pick(rhythm::main_choices(genre)),
+            chords: rng.pick(&["dchord_one", "dchord_push"]),
+            arp: "",
+            perc: rng.pick(&["perc_dub", "perc_dub_trip"]),
+        },
         Genre::House => Kit {
             bass: rng.pick(rhythm::main_choices(genre)),
             chords: rng.pick(&["stab", "stab_off"]),
@@ -1727,9 +1765,15 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         (shift(&line, -at, 0), base)
     };
     match p.genre {
-        Genre::Trance | Genre::Edm | Genre::House | Genre::Techno | Genre::DeepHouse => {
+        Genre::Trance
+        | Genre::Edm
+        | Genre::House
+        | Genre::Techno
+        | Genre::DeepHouse
+        | Genre::Dubstep => {
             let st: &Style = match p.genre {
                 Genre::Trance => &TRANCE,
+                Genre::Dubstep => &sound::dubstep::DUB,
                 Genre::Edm => &EDM,
                 Genre::Techno => &sound::techno::TECHNO,
                 Genre::DeepHouse => &sound::deephouse::DEEP,
@@ -1829,11 +1873,13 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         );
                         // 直前のセクションに主旋律 (lead / keys) があれば、その断片をスネアロールのように詰めながら
                         // 鳴らし続けてドロップへ繋ぐ (docs/melody.md 6.9)。clip は 8 小節ごと (強さはビルドの位置で決める)
-                        // テクノはビルドをスタブのフィルタとロールで溜める様式で、主旋律 (短いモチーフ) を持ち込まない
+                        // テクノはビルドをスタブのフィルタとロールで溜める様式で、主旋律 (短いモチーフ) を持ち込まない。
+                        // ダブステップ (メロディック寄り) もビルドはパッド・ボーカルとスネアで溜め、ドロップで主旋律を出す
+                        // (リードの付点 8 分のディレイとホールが、詰めたロールの後のギャップを埋めて「間」が消える)
                         let Some(prev) = p.secs.iter().rfind(|x| x.end() == s.at) else {
                             continue;
                         };
-                        if p.genre == Genre::Techno {
+                        if matches!(p.genre, Genre::Techno | Genre::Dubstep) {
                             continue;
                         }
                         let pe = prev.t() + prev.bars as i32 * BAR;
@@ -2049,6 +2095,7 @@ fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
         Genre::House => &melody::HOUSE,
         Genre::Techno => &sound::techno::TECHNO,
         Genre::DeepHouse => &sound::deephouse::DEEP,
+        Genre::Dubstep => &sound::dubstep::DUB,
         Genre::Eurobeat => &melody::EURO_SABI,
         Genre::Chiptune => &melody::CHIP,
     };
@@ -3142,6 +3189,18 @@ const PATTERNS: &[(&str, &str)] = &[
     // パーカッション: リムの 3-3-4 (16 分。スウィングが掛かる)
     ("perc_deep", ".:16 . . x . . x . . . x . . . x@70 ."),
     ("ride_eighths", "x:8@60 x x@60 x x@60 x x@60 x"),
+    // --- ダブステップ (docs/genres.md「ダブステップ」) ---
+    // ハーフタイムのキック: 1 拍目 + 3 拍目の裏の「遅れた」キック / 4 拍目の裏 (`dubstep::half_time` が four と差し替える)
+    ("dub_kick", "x:16 . . . . . . . . . x@85 . . . . ."),
+    ("dub_kick4", "x:16 . . . . . . . . . . . . . x@80 ."),
+    // 裏のオープンハット (4 拍目の裏だけ。ハウスの 8 分裏の代わり)
+    ("dub_ohat", ".:2. .:8 x:8"),
+    // まばらなコード (follow: chord): 1 拍目だけ / 1 拍目と 2 拍目の裏
+    ("dchord_one", "[1 3 5 8]:4. .:8 .:2"),
+    ("dchord_push", "[1 3 5 8]:8 .:8 .:8 [1 3 5 8]:8 .:2"),
+    // パーカッション: リムの 2・4 拍目の裏 / 4 拍目の 3 連
+    ("perc_dub", ".:16 . . . . . x . . . . . . . x@80 ."),
+    ("perc_dub_trip", ".:2. x:8t@70 x@85 x"),
 ];
 
 fn filter(mode: FilterMode, cutoff: f32) -> FxSpec {
@@ -3186,6 +3245,11 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     transition::transitions(b, p);
     transition::orch_hits(b, p);
     rhythm::accents(b, p);
+    // ダブステップ: 4 つ打ちで組んだ後、展開直前のリズム変化 (acc_*) を残してハーフタイムに差し替える
+    if p.genre == Genre::Dubstep {
+        sound::dubstep::half_time(b, p);
+        sound::dubstep::wobble(b, p);
+    }
 }
 
 /// ブレイク明けのビルドでキックをフェードインする型と重み。None のジャンルは使わない (今はトランスだけ)
@@ -3321,6 +3385,13 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                     let ca = if n > 8 { a + half } else { a };
                     b.put("chords", k.chords, ca, e - ca);
                 }
+                // ダブステップ: 暗いパッドを敷いて、まばらなコードは後半から (8 小節のヴァースは頭から)
+                Genre::Dubstep => {
+                    b.put("pad", pad, a, n);
+                    b.hold("pad", "filter.cutoff", a, 1200.0);
+                    let ca = if n > 8 { a + half } else { a };
+                    b.put("chords", k.chords, ca, e - ca);
+                }
                 // テクノ: ドローンのフィルタを開きながら、後半からスタブを足す (レイヤーの出入りとフィルタで展開)
                 Genre::Techno => {
                     b.put("pad", pad, a, n);
@@ -3446,6 +3517,13 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             let cb = climax_block(b, p, s);
             match g {
                 Genre::House => b.put("chords", k.chords, a, n),
+                // ダブステップ: まばらなコードは頭から。パッドは少し暗く (山のブロックだけ climax_block が開く)
+                Genre::Dubstep => {
+                    b.put("chords", k.chords, a, n);
+                    if cb != Some(a) {
+                        b.hold("pad", "filter.cutoff", a, 2000.0);
+                    }
+                }
                 // ディープハウス: スタブは頭から。パッドは暗いまま (山のブロックだけ climax_block が開く)
                 Genre::DeepHouse => {
                     b.put("chords", k.chords, a, n);
@@ -4125,6 +4203,7 @@ fn master_volume(g: Genre) -> f32 {
         Genre::Chiptune => 0.9,
         Genre::Techno => 1.21,
         Genre::DeepHouse => 1.15,
+        Genre::Dubstep => 1.0,
     }
 }
 

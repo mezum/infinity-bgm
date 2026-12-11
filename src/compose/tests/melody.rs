@@ -318,8 +318,8 @@ fn build_roll() {
                 }
                 builds += 1;
                 let prev = &s.sections[i - 1];
-                // テクノはビルドにメロディを置かない様式なので対象外
-                let melody = g != Genre::Techno
+                // テクノ・ダブステップはビルドにメロディを置かない様式なので対象外 (ロールが無いことを確かめる)
+                let melody = !matches!(g, Genre::Techno | Genre::Dubstep)
                     && ["lead", "keys"]
                         .iter()
                         .flat_map(|t| stats::expand(&s, t))
@@ -934,12 +934,12 @@ fn bass_pattern_distribution() {
                 .join(", ")
         );
         // 4 分間隔だけで刻む小節 (8 分裏の `bass_off` など) に偏らない (感想「4 分音符のみのパターン以外が欲しい」)。
-        // ユーロビートの 8 分の裏打ちとチップチューンのウォーキングは様式なので除く。改善前はダンス系で全体 28〜38%、
+        // ユーロビートの 8 分の裏打ちとチップチューンのウォーキングは様式なので除く (ダブステップは別の担当の範囲で除く)。改善前はダンス系で全体 28〜38%、
         // イントロ 100%・セットアップ 72〜100%
         let intro = quarter
             .get("Intro")
             .map_or(0.0, |x| x.0 as f64 / x.1.max(1) as f64);
-        if !matches!(g, Genre::Eurobeat | Genre::Chiptune)
+        if !matches!(g, Genre::Eurobeat | Genre::Chiptune | Genre::Dubstep)
             && (q as f64 > 0.3 * n as f64 || intro > 0.5)
         {
             bad.push(format!(

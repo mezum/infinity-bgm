@@ -1,6 +1,6 @@
 //! infinity-bgm CLI。サブコマンドは今後 generate / play / gui などを追加する前提。
 
-use infinity_bgm::dj::{self, Dj, Song, TransitionKind};
+use infinity_bgm::dj::{self, Dj, Song, TempoMode, TransitionKind};
 use infinity_bgm::engine::{self, Config, Engine, Status, Supplier};
 use infinity_bgm::{Score, render};
 use std::io::Write;
@@ -12,13 +12,35 @@ const USAGE: &str = "使い方:
   infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--scrub-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
-                    [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto]
-  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4]
+                    [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto] [--stretch auto|off]
+  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率]
   infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--no-ftz] [--no-fx]
   infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats]
 
 トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll
+テンポの伸縮 (--stretch): auto = 次の曲へゆっくり寄せ、カットイン系で歩み寄る (既定)、off = 伸縮しない、
+  倍率 (0.92〜1.08、mix のみ) = 再生中の曲を常にその倍率で鳴らす (検証用)
 明るさ (--mood): 1 = very-dark (とても暗い), 2 = dark, 3 = neutral (中間), 4 = bright, 5 = very-bright (とても明るい), auto (おまかせ、既定)";
+
+/// `--stretch` の値
+fn parse_tempo(v: &str, fixed: bool) -> Result<TempoMode, String> {
+    match v {
+        "auto" => Ok(TempoMode::Auto),
+        "off" => Ok(TempoMode::Off),
+        _ if fixed => v
+            .parse::<f64>()
+            .ok()
+            .filter(|r| (r - 1.0).abs() <= infinity_bgm::stretch::MAX_STRETCH + 1e-9)
+            .map(TempoMode::Fixed)
+            .ok_or(format!("--stretch は auto / off / 0.92〜1.08 ('{v}')")),
+        _ => Err(format!("--stretch は auto か off ('{v}')")),
+    }
+}
+
+/// 伸縮の倍率の表示 (例 "+3.1%")
+fn pct(r: f64) -> String {
+    format!("{:+.1}%", (r - 1.0) * 100.0)
+}
 
 /// 使い方 (ジャンルの一覧は compose::GENRES から作る)
 fn usage() -> String {
@@ -172,6 +194,7 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
                 }
             }
             "--mood" => mood = infinity_bgm::compose::parse_mood(&val()?)?,
+            "--stretch" => cfg.tempo = parse_tempo(&val()?, false)?,
             _ => files.push(a.clone()),
         }
     }
@@ -234,7 +257,7 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
         {
             seen = st.transitions;
             println!(
-                "[{:>7.1}s] トランジション #{seen}: {}{}{}{} {:.1}→{:.1} bpm",
+                "[{:>7.1}s] トランジション #{seen}: {}{}{}{} {:.1}→{:.1} bpm (伸縮 A {} / B {})",
                 t0.elapsed().as_secs_f64(),
                 if r.skip { "スキップ " } else { "" },
                 r.label(),
@@ -246,7 +269,9 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
                     ""
                 },
                 r.bpm.0,
-                r.bpm.1
+                r.bpm.1,
+                pct(r.stretch.0),
+                pct(r.stretch.1)
             );
         }
         if last_log.elapsed().as_secs_f64() >= 2.0 || done {
@@ -271,13 +296,14 @@ fn status_line(s: &Status) -> String {
     let mmss = |t: f64| format!("{}:{:02}", t as u64 / 60, t as u64 % 60);
     let mut line = match &s.current {
         Some(c) => format!(
-            "{} {}/{} {} 小節{} {:.0}bpm {}{}",
+            "{} {}/{} {} 小節{} {:.1}bpm ({}) {}{}",
             c.title,
             mmss(c.position),
             mmss(c.length),
             c.section.as_deref().unwrap_or("-"),
             c.bar,
             c.bpm,
+            pct(c.speed),
             c.key,
             c.mood
                 .map_or(String::new(), |m| format!(" 明るさ {:+.2}", m.brightness))
@@ -340,6 +366,7 @@ fn status_line(s: &Status) -> String {
 fn cmd_mix(args: &[String]) -> Result<(), String> {
     let (mut files, mut output, mut kinds, mut excerpt, mut seed) = (vec![], None, vec![], None, 1);
     let mut loop_bars = None;
+    let mut tempo = TempoMode::Auto;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
@@ -360,6 +387,7 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
             "--loop-bars" => {
                 loop_bars = Some(val()?.parse().map_err(|e| format!("--loop-bars: {e}"))?)
             }
+            "--stretch" => tempo = parse_tempo(&val()?, true)?,
             _ => files.push(a.clone()),
         }
     }
@@ -387,6 +415,7 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
         let mut dj = Dj::new(seed);
         dj.set_transition(kind);
         dj.loop_bars = loop_bars;
+        dj.tempo = tempo;
         dj.push(a.clone());
         dj.push(b.clone());
         // B のミックスアウト位置 (次の曲待ちのループが始まるところ) まで回す
@@ -418,15 +447,17 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
             &pcm[rec.start.saturating_sub(48_000) as usize * 2
                 ..((rec.end + 48_000) as usize * 2).min(pcm.len())],
         );
-        let al = dj::verify_alignment(&sa, &sb, rec.kind, loop_bars)?;
+        let al = dj::verify_alignment(&sa, &sb, rec.kind, loop_bars, tempo)?;
         println!(
-            "{:<12} {:>6.1}〜{:>6.1} 秒 (B 入り {:>6.1}, {:.1}→{:.1} bpm)  peak {:.3}  NaN {}  最長無音 {:.2} 秒  クリック {:.1}  拍ずれ最大 {:.2} ms (比べた数 {})  -> {path}",
+            "{:<12} {:>6.1}〜{:>6.1} 秒 (B 入り {:>6.1}, {:.1}→{:.1} bpm, 伸縮 A {} / B {})  peak {:.3}  NaN {}  最長無音 {:.2} 秒  クリック {:.1}  拍ずれ最大 {:.2} ms (比べた数 {})  -> {path}",
             rec.label(),
             (rec.start - from) as f64 / sr,
             (rec.end - from) as f64 / sr,
             (rec.enter - from) as f64 / sr,
             rec.bpm.0,
             rec.bpm.1,
+            pct(rec.stretch.0),
+            pct(rec.stretch.1),
             st.peak,
             st.non_finite,
             near.longest_quiet,

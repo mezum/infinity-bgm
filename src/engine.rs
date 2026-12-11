@@ -11,7 +11,7 @@
 //!
 //! 保持する PCM は「再生中の曲 + 次の曲」の 2 曲分と、トランジション後に作り始める 3 曲目だけ。
 
-use crate::dj::{DeckView, Dj, Song, TransitionInfo, TransitionKind, TransitionRecord};
+use crate::dj::{DeckView, Dj, Song, TempoMode, TransitionInfo, TransitionKind, TransitionRecord};
 use crate::render::{Renderer, SAMPLE_RATE};
 use crate::score::{Genre, Score};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -115,6 +115,8 @@ pub struct Config {
     /// 供給された譜面の保存先 (None = [`default_save_dir`])
     pub save_dir: Option<PathBuf>,
     pub transition: Option<TransitionKind>,
+    /// 再生テンポの倍率 (音程を保つ伸縮) の決め方 ([`Dj::tempo`])
+    pub tempo: TempoMode,
     pub volume: f32,
     /// トランジション選択の乱数シード
     pub seed: u64,
@@ -134,6 +136,7 @@ impl Default for Config {
             device: None,
             save_dir: None,
             transition: None,
+            tempo: TempoMode::Auto,
             volume: 0.8,
             seed: 1,
             priority: Priority::default(),
@@ -202,7 +205,10 @@ pub struct Status {
 pub struct TrackStatus {
     pub title: String,
     pub genre: Genre,
+    /// 実際のテンポ (曲本来のテンポ × [`speed`](Self::speed))
     pub bpm: f64,
+    /// 再生速度の倍率 (伸縮・重ねる繋ぎの可変速を含む。1 = 曲本来のテンポ)
+    pub speed: f64,
     /// 例 "A minor"
     pub key: String,
     /// 長さと現在位置 (秒)。位置は出力の遅延の見積もり ([`Status::latency`]) を差し引いた、聞こえている位置
@@ -1022,14 +1028,15 @@ impl Meter {
 // エンジンスレッド
 // ---------------------------------------------------------------------------
 
-fn track_status(song: &Song, frame: f64) -> TrackStatus {
+fn track_status(song: &Song, frame: f64, speed: f64) -> TrackStatus {
     let m = &song.meta;
     let f = frame.max(0.0) as u64;
     let key = m.key_at(f);
     TrackStatus {
         title: song.title.clone(),
         genre: song.genre,
-        bpm: m.bpm_at(f),
+        bpm: m.bpm_at(f) * speed,
+        speed,
         key: format!("{} {}", key.root, format!("{:?}", key.scale).to_lowercase()),
         length: song.secs(),
         position: frame.max(0.0) / SAMPLE_RATE as f64,
@@ -1129,6 +1136,7 @@ fn run(
 
     let mut dj = Dj::new(cfg.seed);
     dj.set_transition(cfg.transition);
+    dj.tempo = cfg.tempo;
     let mut requested = false;
     let mut viz_on = false;
     let mut meter = Meter::default();
@@ -1366,10 +1374,13 @@ fn run(
             st.volume = f32::from_bits(sh.volume.load(Relaxed));
             st.device = out.as_ref().map_or(String::new(), |o| o.name.clone());
             st.sample_rate = rate;
-            st.current = dj.now_playing().map(|(s, f)| track_status(s, f - lat));
+            let speed = dj.speeds();
+            st.current = dj
+                .now_playing()
+                .map(|(s, f)| track_status(s, f - lat, speed[0]));
             st.next = dj
                 .upcoming()
-                .map(|(s, f)| track_status(s, f.map_or(0.0, |f| f - lat)));
+                .map(|(s, f)| track_status(s, f.map_or(0.0, |f| f - lat), speed[1]));
             if let Some(r) = &mut st.rendering {
                 r.1 = f32::from_bits(sh.render_progress.load(Relaxed));
             }

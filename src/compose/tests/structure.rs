@@ -217,7 +217,8 @@ fn forms_variety_and_length() {
         assert!(kinds.len() >= 15, "{g:?}: 構成 {} 種", kinds.len());
         assert_eq!(intros.len(), 3, "{g:?}: イントロの長さ {intros:?}");
     }
-    assert_eq!(vars.len(), 5, "変奏の種類 {}", vars.len());
+    // Plain・Gap・Fake・Strip (本物のドロップのハーフタイム `HalfTime` は廃止。docs/structure.md 3.10)
+    assert_eq!(vars.len(), 4, "変奏の種類 {}", vars.len());
     let (lo, hi) = durs
         .iter()
         .fold((f64::MAX, 0f64), |(a, b), &d| (a.min(d), b.max(d)));

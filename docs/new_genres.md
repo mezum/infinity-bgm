@@ -31,6 +31,14 @@
   - コードメモリー (形のまま半音で平行移動) と声ネタは見送った (記法の追加が要る / 合成では難しい)。
   - 横断のテストで直したのは 3 つ (docs/metrics.md 7 章)。検査は `deephouse_sound`・`deephouse_shape`・`deephouse_loudness`。
 
+- **dubstep も実装済み** (メロディック / チルステップ寄り、`--genre dubstep`)。仕様は [genres.md](genres.md) 5d 章、音は [sound_design.md](sound_design.md) の「ダブステップ」。既存 7 ジャンルの譜面と examples / fixtures の PCM は不変。
+  - 見積もり: 「入れやすい」と判断した。5 章の 2 (ビートの系統) を作らずに済んだ。編曲は 4 つ打ちの `dance_section` で組み、編曲の最後に `dubstep::half_time` がビルド・セットアップ・イントロ・アウトロ以外のキック・バックビート・裏のオープンハットをハーフタイムの clip に差し替える (1 小節の clip の名前を替えるだけ)。4 つ打ちを前提にした処理 (four_stop・展開直前のリズム変化・ギャップ) はそのまま働く。
+  - LFO のテンポ同期とレートの切り替えはエンジンに既にあった (フィルタの LFO は周期が拍で、位相は曲頭からの拍。`filter.lfo_period` をオートメーションで書き換えられる)。エンジンは変えていない。
+  - 計画から変えた点: テンポは 136〜144 (計画 138〜142)。スケールは minor 0.6 / major 0.3 / dorian 0.1 (配信向けに長調も)。転調しない。ドロップのキックは 1 拍目 + 3 拍目か 4 拍目の裏。スウィングは掛けない。
+  - 重ねる繋ぎ (trance・chiptune と重なる): 重ねる区間はセットアップ・イントロ・アウトロだけなので、そこを 4 つ打ちのまま残し、繋ぎの種類は絞らなかった (`Genre::family()` は Dance)。
+  - プリセット 5 種 (`dub_wobble`・`dub_sub`・`dub_pad`・`dub_lead`・`dub_keys`) とキット `dub`。検査は `dubstep_sound`・`dubstep_shape`・`dubstep_loudness`。
+  - 見送り: フォルマント (ヨイ)・24 dB/oct・LFO のサンプル&ホールド (5 章の 7・10・12)、ブロステップのグロウル (配信の方針)、`examples/gen_dubstep.yaml`。
+
 ### techno で実際に触った箇所
 
 | ファイル | 内容 |

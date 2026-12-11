@@ -148,6 +148,11 @@ pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
         true,
         Some("1:16 . . . 1 . . . 1 . . 1@85 . . . ."),
     ),
+    // ダブステップのウォブルベース (follow: root)。長い音の中をフィルタの LFO (テンポ同期) が刻むので、音符は少なく長い。
+    // 付点 2 分 + 4 拍目の打ち直し / 3 拍目 (スネア) を空ける / 3 拍目でオクターブ上へ
+    ("bass_wob", "1:2. 1:4", true, None),
+    ("bass_wob_gap", "1:4. 1:8 .:8 1:8 1:4", true, None),
+    ("bass_wob_oct", "1:2 8:4 1:4", true, None),
     // --- チップチューン (三角波) ---
     (
         "tri_arp",
@@ -240,6 +245,8 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_tech",
             "bass_off16",
         ],
+        // ダブステップ: ウォブルの長い音 (打ち直しの位置とオクターブの跳躍で 3 種)
+        Genre::Dubstep => &["bass_wob", "bass_wob", "bass_wob_gap", "bass_wob_oct"],
     }
 }
 
@@ -253,15 +260,18 @@ fn sparse(g: Genre) -> &'static [&'static str] {
         Genre::Chiptune => &["tri_arp", "tri_walk", "tri_root5"],
         Genre::Techno => &["bass_techno", "bass_off", "bass_off16"],
         Genre::DeepHouse => &["bass_off", "bass_deep", "bass_off16"],
+        // ダブステップのヴァース: 持続音 (ウォブルを浅く遅く。dubstep::wobble)
+        Genre::Dubstep => &["bass_sus", "bass_wob"],
     }
 }
 
 /// ダンス系のイントロのベース (セットアップはこのリズムを主音で鳴らす)。以前は全曲 8 分裏 (`bass_off`) で、
-/// 4 分間隔だけの刻みが曲頭の 16〜24 小節続いていた。ユーロビートは 8 分の裏打ちが様式なのでそのまま。
+/// 4 分間隔だけの刻みが曲頭の 16〜24 小節続いていた。ユーロビートは 8 分の裏打ちが様式なのでそのまま (ダブステップも変えない)。
 /// 乱数は専用の系列 (他の選択を変えない)
 pub(super) fn intro_bass(p: &Plan) -> &'static str {
     let w: &[(&str, f64)] = match p.genre {
-        Genre::Eurobeat | Genre::Chiptune => return "bass_off",
+        // ダブステップのイントロはジャンルの追加時のまま (ハーフタイムのビートの上の 8 分裏)
+        Genre::Eurobeat | Genre::Chiptune | Genre::Dubstep => return "bass_off",
         // テクノは 16 分の裏のローリング、EDM は裏の 16 分 2 つ (どちらも 4 分間隔にならない)
         Genre::Techno => &[("bass_off", 0.4), ("bass_off16", 0.3), ("bass_techno", 0.3)],
         Genre::Edm => &[("bass_off", 0.5), ("bass_gallop16", 0.5)],
@@ -271,7 +281,7 @@ pub(super) fn intro_bass(p: &Plan) -> &'static str {
             ("bass_gallop16", 0.2),
         ],
     };
-    *Rng::new(p.seed, "intro-bass").weighted(w)
+    Rng::new(p.seed, "intro-bass").weighted(w)
 }
 
 /// 2 回目以降のドロップで時々使う密なパターン
@@ -284,6 +294,7 @@ fn dense(g: Genre, main: &str) -> &'static str {
         Genre::Chiptune => ("bass_oct", "tri_arp"),
         Genre::Techno => ("bass_techno", "bass_acid"),
         Genre::DeepHouse => ("bass_tech", "bass_deep"),
+        Genre::Dubstep => ("bass_wob_gap", "bass_wob_oct"),
     };
     if main != a { a } else { b }
 }
@@ -340,6 +351,8 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
         // テクノはベースの動きを少なく (反復が主体)
         Genre::Techno => 0.3,
         Genre::DeepHouse => 0.5,
+        // ダブステップのウォブルには 4 小節目の終わりを空けた版が無い (アプローチノートは付けない)
+        Genre::Dubstep => 0.0,
     };
     let blocks = bars / 4;
     let use_fill = matches!(
@@ -457,6 +470,8 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
         Genre::House | Genre::Chiptune => 0.8,
         // ディープハウスは 4 つ打ちを崩さない (リズムの変化は控えめ)
         Genre::DeepHouse => 0.5,
+        // ダブステップ: ハーフタイムの中のフィル (dubstep::half_time は変えた小節をそのまま残す)
+        Genre::Dubstep => 0.8,
         Genre::Edm => 1.15,
         // テクノは 4 つ打ちを崩さない (リズムの変化は控えめ)
         Genre::Techno => 0.5,
@@ -470,6 +485,7 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
         Genre::Chiptune => &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
         Genre::Techno => &[("stop", 0.5), ("332", 0.3), ("8th", 0.2)],
         Genre::DeepHouse => &[("half332", 0.4), ("stop", 0.35), ("332", 0.25)],
+        Genre::Dubstep => &[("stop", 0.35), ("332", 0.35), ("half332", 0.3)],
     };
     let mut done = 0;
     for (i, s) in p.secs.iter().enumerate() {
