@@ -2872,12 +2872,9 @@ fn layer_low(b: &mut Builder, p: &Plan) {
     // アウトロは前後の曲と重ねるので低域を薄く保つ)
     if b.has("rumble") {
         let on = |bar: u32| {
-            p.secs.iter().any(|s| {
-                matches!(s.part, Verse | Build | Drop)
-                    && s.var != form::Var::HalfTime
-                    && s.at <= bar
-                    && bar < s.end()
-            })
+            p.secs
+                .iter()
+                .any(|s| matches!(s.part, Verse | Build | Drop) && s.at <= bar && bar < s.end())
         };
         for pl in copy(b, "kick") {
             if on(pl.at.bar) {

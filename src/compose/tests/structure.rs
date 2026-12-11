@@ -607,7 +607,8 @@ pub(super) fn gap_lengths(s: &Score) -> Vec<f64> {
 }
 
 /// ドロップ前のギャップは最長 2 拍 (感想「1 小節の無音演出はちょっと長い。1, 2 拍までに」)、ハーフタイムのドロップは
-/// 連続 8 小節まで (感想「16 小節はちょっと長く感じた」)。全ジャンル × 60 シード。どちらも 1 回以上出ることも確かめる
+/// 連続 8 小節まで (感想「16 小節はちょっと長く感じた」)。ハーフタイムはフェイクドロップ (全体) だけで、本物のドロップには無い
+/// (感想「本物の drop に繋げるなら half time を無くしたい」)。全ジャンル × 60 シード。どちらも 1 回以上出ることも確かめる
 #[test]
 fn gaps_and_half_time_are_short() {
     let (mut gaps, mut halves) = (0, 0);
@@ -627,6 +628,20 @@ fn gaps_and_half_time_are_short() {
             for run in half_time_runs(&s) {
                 assert!(run <= 8, "{g:?} {seed}: ハーフタイム {run} 小節");
                 halves += (run > 0) as usize;
+            }
+            // ハーフタイムはフェイクドロップだけ。本物のドロップ (ビルドから入るものも) は頭から通常のビート
+            let half = half_time_bars(&s);
+            for x in p.secs.iter().filter(|x| x.part == Part::Drop) {
+                let n = (x.at..x.end()).filter(|b| half.contains(b)).count();
+                if x.var == form::Var::Fake {
+                    assert_eq!(
+                        n, x.bars as usize,
+                        "{g:?} {seed}: フェイクドロップ {}",
+                        x.at
+                    );
+                } else {
+                    assert_eq!(n, 0, "{g:?} {seed}: 本物のドロップ {} にハーフタイム", x.at);
+                }
             }
         }
     }
