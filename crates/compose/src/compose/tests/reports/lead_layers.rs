@@ -9,18 +9,25 @@ use crate::compose::GENRES;
 #[ignore]
 fn lead_layers_report() {
     println!(
-        "| genre | 芯 | 層 | RMS 差 dB | 層の大きさ dB (目標) | 重心 Hz | アタック ms | 減衰 ms | 広がり | 2〜8 kHz dB (芯) | 密度 Hz (芯) | モノラル化 dB |\n|---|---|---|---|---|---|---|---|---|---|---|---|"
+        "| genre | 芯 | 芯 dBFS | 層 | RMS 差 dB | 層の大きさ dB (目標) | 重心 Hz | アタック ms | 減衰 ms | 広がり | 2〜8 kHz dB (芯) | 密度 Hz (芯) | モノラル化 dB |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|"
     );
-    for c in combos(&GENRES) {
+    // `LEVEL_GENRES=house,eurobeat` で絞る
+    let want = std::env::var("LEVEL_GENRES").unwrap_or_default();
+    let gs: Vec<_> = GENRES
+        .into_iter()
+        .filter(|g| want.is_empty() || want.split(',').any(|w| w.parse().ok() == Some(*g)))
+        .collect();
+    for c in combos(&gs) {
         let rel: Vec<String> = c
             .rel
             .iter()
             .map(|(n, r, w)| format!("{n} {r:+.1} ({w:+.0})"))
             .collect();
         println!(
-            "| {:?} | {} | {} | {:+.1} | {} | {:.0} | {:.0} | {:.0} | {:.2} | {:.1} ({:.1}) | {:.0} ({:.0}) | {:.2} |",
+            "| {:?} | {} | {:.1} | {} | {:+.1} | {} | {:.0} | {:.0} | {:.0} | {:.2} | {:.1} ({:.1}) | {:.0} ({:.0}) | {:.2} |",
             c.genre,
             c.core,
+            c.core_feats.rms,
             c.layers,
             c.d_rms,
             rel.join(", "),

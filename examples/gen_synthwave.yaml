@@ -155,6 +155,14 @@ clips:
     env: 0=0.2 95.9375=0.2
   hold_0.3:
     env: 0=0.3 1=0.3
+  hold_0.3146_63.9375:
+    env: 0=0.3146 63.9375=0.3146
+  hold_0.33:
+    env: 0=0.33 1=0.33
+  hold_0.33_63.9375:
+    env: 0=0.33 63.9375=0.33
+  hold_0.33_95.9375:
+    env: 0=0.33 95.9375=0.33
   hold_0.38_63.9375:
     env: 0=0.38 63.9375=0.38
   hold_0.45:
@@ -740,20 +748,23 @@ tracks:
 - name: lead
   inst:
     type: synth
-    preset: synth_square_lead
-    osc: pulse
-    attack: 0.005
-    decay: 0.557
-    sustain: 0.7
+    preset: synth_lead
+    osc: saw
+    attack: 0.007
+    decay: 0.446
+    sustain: 0.75
     release: 0.194
     filter:
-      cutoff: 1534.0
-      reso: 0.13
-    osc2_level: 0.32
+      cutoff: 1770.0
+      reso: 0.18
+      env: 0.49
+    osc2: saw
+    osc2_level: 0.38
+    osc2_pitch: 12.0
     mods:
-    - {src: lfo1, dst: pitch, depth: 0.2}
+    - {src: lfo1, dst: pitch, depth: 0.25}
     - {src: velocity, dst: cutoff, depth: 0.6}
-  volume: 0.18239999
+  volume: 0.33
   fx:
   - {type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 256.0}
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 198.0, source: kick}
@@ -785,14 +796,20 @@ tracks:
   - {clip: hook6, at: 101, octave: 1}
   - {clip: hook7, at: 103, octave: 1}
   - {clip: hold_0.2_59.9375, at: 17, param: fx.delay.mix}
+  - {clip: hold_0.3146_63.9375, at: 17, param: volume}
   - {clip: delay_throw, at: 32, param: fx.delay.mix}
   - {clip: hold_0.2_63.9375, at: 33, param: fx.delay.mix}
+  - {clip: hold_0.33_63.9375, at: 33, param: volume}
   - {clip: hold_0.2_59.9375, at: 49, param: fx.delay.mix}
+  - {clip: hold_0.3146_63.9375, at: 49, param: volume}
   - {clip: delay_throw, at: 64, param: fx.delay.mix}
   - {clip: hold_0.2_95.9375, at: 65, param: fx.delay.mix}
+  - {clip: hold_0.33_95.9375, at: 65, param: volume}
   - {clip: hold_0.2_59.9375, at: 89, param: fx.delay.mix}
+  - {clip: hold_0.3146_63.9375, at: 89, param: volume}
   - {clip: delay_throw, at: 104, param: fx.delay.mix}
   - {clip: hold_0.2, at: 105, param: fx.delay.mix}
+  - {clip: hold_0.33, at: 105, param: volume}
 - name: lead2
   inst:
     type: synth
@@ -914,6 +931,98 @@ tracks:
   clips:
   - {clip: fill_sw_tom, at: 24}
   - {clip: fill_sw_tom, at: 32}
+- name: lead_oct
+  inst:
+    type: synth
+    preset: synth_arp
+    osc: pulse
+    attack: 0.002
+    decay: 0.272
+    sustain: 0.5
+    release: 0.132
+    filter:
+      cutoff: 1019.0
+      reso: 0.18
+      env: 1.07
+    mods:
+    - {src: velocity, dst: cutoff, depth: 0.6}
+  volume: 0.19700752
+  fx:
+  - {type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 275.0}
+  - {type: comp, threshold: -5.0, ratio: 3.0, release: 198.0, source: kick}
+  - {type: delay, time: 1.0, feedback: 0.33, mix: 0.19, lowcut: 400.0}
+  clips:
+  - {clip: hook1, at: 17, octave: 2}
+  - {clip: hook2, at: 19, octave: 2}
+  - {clip: hook3, at: 21, octave: 2}
+  - {clip: hook4, at: 23, octave: 2}
+  - {clip: hook1, at: 25, octave: 2}
+  - {clip: hook2, at: 27, octave: 2}
+  - {clip: hook3, at: 29, octave: 2}
+  - {clip: hook5, at: 31, octave: 2}
+  - {clip: hook1, at: 49, octave: 2}
+  - {clip: hook2, at: 51, octave: 2}
+  - {clip: hook3, at: 53, octave: 2}
+  - {clip: hook4, at: 55, octave: 2}
+  - {clip: hook1, at: 57, octave: 2}
+  - {clip: hook2, at: 59, octave: 2}
+  - {clip: hook3, at: 61, octave: 2}
+  - {clip: hook5, at: 63, octave: 2}
+  - {clip: hook1, at: 89, octave: 2}
+  - {clip: hook2, at: 91, octave: 2}
+  - {clip: hook3, at: 93, octave: 2}
+  - {clip: hook4, at: 95, octave: 2}
+  - {clip: hook1, at: 97, octave: 2}
+  - {clip: hook2, at: 99, octave: 2}
+  - {clip: hook6, at: 101, octave: 2}
+  - {clip: hook7, at: 103, octave: 2}
+- name: lead_pluck
+  inst:
+    type: synth
+    preset: pluck
+    osc: saw
+    detune: 0.09
+    voices: 4
+    attack: 0.001
+    decay: 0.133
+    sustain: 0.0
+    release: 0.056
+    filter:
+      cutoff: 355.0
+      reso: 0.22
+      env: 4.01
+    mods:
+    - {src: velocity, dst: cutoff, depth: 0.6}
+  volume: 0.3918544
+  fx:
+  - {type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 229.0}
+  - {type: comp, threshold: -5.0, ratio: 3.0, release: 198.0, source: kick}
+  - {type: delay, time: 1.0, feedback: 0.39, mix: 0.17, lowcut: 400.0}
+  clips:
+  - {clip: hook1, at: 17, octave: 2}
+  - {clip: hook2, at: 19, octave: 2}
+  - {clip: hook3, at: 21, octave: 2}
+  - {clip: hook4, at: 23, octave: 2}
+  - {clip: hook1, at: 25, octave: 2}
+  - {clip: hook2, at: 27, octave: 2}
+  - {clip: hook3, at: 29, octave: 2}
+  - {clip: hook5, at: 31, octave: 2}
+  - {clip: hook1, at: 49, octave: 2}
+  - {clip: hook2, at: 51, octave: 2}
+  - {clip: hook3, at: 53, octave: 2}
+  - {clip: hook4, at: 55, octave: 2}
+  - {clip: hook1, at: 57, octave: 2}
+  - {clip: hook2, at: 59, octave: 2}
+  - {clip: hook3, at: 61, octave: 2}
+  - {clip: hook5, at: 63, octave: 2}
+  - {clip: hook1, at: 89, octave: 2}
+  - {clip: hook2, at: 91, octave: 2}
+  - {clip: hook3, at: 93, octave: 2}
+  - {clip: hook4, at: 95, octave: 2}
+  - {clip: hook1, at: 97, octave: 2}
+  - {clip: hook2, at: 99, octave: 2}
+  - {clip: hook6, at: 101, octave: 2}
+  - {clip: hook7, at: 103, octave: 2}
 master:
   volume: 1.0
   ceiling: -1.0
