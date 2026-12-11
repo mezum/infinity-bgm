@@ -272,7 +272,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
         vec![
             fx!(Eq {
                 hp: 200.0,
-                high: -3.0,
+                high: -2.0, // -3 → -2 (高域の戻し)
                 high_freq: 6000.0
             }),
             fx!(Chorus {
@@ -327,7 +327,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
                 hp: 220.0,
                 mid2: -2.0,
                 mid2_freq: 3000.0,
-                high: -3.0,
+                high: -2.0, // -3 → -2 (高域の戻し)
                 high_freq: 6000.0
             }),
             sidechain(4.0, 4.0, 2.0, 150.0),
@@ -357,8 +357,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
                 hp: 250.0,
                 mid2: -2.0,
                 mid2_freq: 3500.0,
-                high: -4.0,
-                high_freq: 6000.0
+                // 6 kHz から上のシェルフ (-4 dB) は外した (高域の戻し)
             }),
             sidechain(3.0, 3.0, 5.0, 150.0),
             delay(dly, 0.35, 0.2, 400.0),
@@ -398,7 +397,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
                 hp: 150.0,
                 mid2: -2.0,
                 mid2_freq: 3000.0,
-                high: -3.0,
+                high: -2.0, // -3 → -2 (高域の戻し)
                 high_freq: 6000.0
             }),
             sidechain(3.0, 3.0, 5.0, 150.0),
@@ -420,7 +419,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
         vec![
             fx!(Eq {
                 hp: 250.0,
-                high: -3.0,
+                high: -2.0, // -3 → -2 (高域の戻し)
                 high_freq: 6000.0
             }),
             sidechain(3.0, 3.0, 5.0, 150.0),

@@ -10,7 +10,7 @@
 //! ピッチも一緒に変わる。トランジションが終わると B は等速 (本来のテンポ) で再生される。
 
 use crate::compose::Link;
-use crate::fx::{Delay, FilterFx, Fx, FxSpec, Limiter, Reverb};
+use crate::fx::{BandLimit, Delay, FilterFx, Fx, FxSpec, Limiter, Reverb};
 use crate::render::{Ctx, RenderMeta, SAMPLE_RATE, render};
 use crate::score::{Genre, Score};
 use crate::stretch::{MAX_STRETCH, Onset, Stretcher};
@@ -1139,6 +1139,8 @@ pub struct Dj {
     last_kind: Option<TransitionKind>,
     /// 次の繋ぎの区分 (作曲前に [`next_link`](Self::next_link) で決める。None なら全種類から)
     class: Option<Link>,
+    /// リミッタの前の帯域制限 (伸縮・スクラッチ・DJ のエフェクトの後の 20 Hz〜20 kHz)
+    band: BandLimit,
     limiter: Limiter,
     out: u64,
     completed: u64,
@@ -1173,6 +1175,7 @@ impl Dj {
             rng: seed ^ 0x9E37_79B9_7F4A_7C15,
             last_kind: None,
             class: None,
+            band: BandLimit::new(SR as f32),
             limiter: Limiter::new(SR as f32),
             out: 0,
             completed: 0,
@@ -1413,6 +1416,7 @@ impl Dj {
         let _ftz = crate::render::FtzGuard::new();
         for fr in out.as_chunks_mut::<2>().0 {
             let (mut l, mut r) = self.tick();
+            self.band.process(&mut l, &mut r);
             self.limiter.process(&mut l, &mut r, CEILING);
             fr[0] = l;
             fr[1] = r;

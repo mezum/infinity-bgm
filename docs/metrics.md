@@ -158,7 +158,8 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | House の音源がちょっと House っぽくないかも。どんなパラメータの音源が使われているか調査してそれっぽさを高めたい (docs/sound_design.md「ジャンル別の音源の現状と調整」) | トラック × 音源ごとの曲数と単体の特徴量 (帯域・重心・アタック・-20 / -40 dB までの長さ・キックの基音の落ち方)、16 分の裏の位置 (スウィング)、曲全体とドロップの帯域 (`genre_sound_report`。ハウスの改善前: スウィング 50 %・ベースの 17/25 が鋸歯状波・ハットの重心 11.6 kHz・シェイカーの -20 dB まで 28 ms、改善後: 56.4 %・鋸歯状波 5/25 (FM 12・オルガン 5)・9.7 kHz・89 ms) | ハウス: ハット・シェイカーのスウィング 54〜58 % でキック・クラップ・ベースはストレート、キックの基音 (5 ms で 120 Hz 以上・120 ms で 45〜60 Hz)・-20 dB まで 200〜450 ms、ハットの重心 10.5 kHz 以下、シェイカーはアタック 1 ms 以上・-20 dB まで 60 ms 以上、ベースの鋸歯状波 3 割以下・オルガン + FM 半分以上、パッド・リードのリバーブ 0.75 以下 (`house_sound`)。トランス: supersaw のゲートが 6 割以上・ゲートの深さ 15 dB 以上・キック・リードのユニゾン 7 本以上とホール 0.78 以上 (`trance_sound`)。EDM: キックの長いテール (−20 dB まで 450 ms 以上)・big room のリード 6 割以上・ブレイクのピアノ半分以上 (`edm_sound`)。チップチューン: パルス・三角波だけでユニゾン無し、リバーブ・サイドチェイン無し、エコーはこもらせない、キックは DPCM 風 (`chiptune_sound`)。ユーロビートの伴奏: 硬く短いキック・16 分で切れるオープンハット・FM ベース半分以上で短く切る・ブラスの立ち上がり 10.5 ms 以内 (`eurobeat_backing_sound`) |
 | 各トラックの音量を調整して欲しい。メインとなる音が聞き取りやすくなる様に (docs/sound_design.md「主役の聞き取りやすさ」) | セクションごとの主役 (lead → keys → vox → … の順で半分以上の小節に音があるもの) と伴奏の K 特性のエネルギー差・帯域ごとの主役 − それ以外・1k–5k で負ける割合・トラックごとの主役との差・主役の S/M・リードのサイドチェイン / wet・マスターの落ち (`balance_report`。改善前: トランスのドロップ −1.8 dB・負ける割合 0.93、ユーロビートのサビ −1.5 dB、ハウスのビルド (vox) −6.2 dB でパッドが +6.1 dB 上、改善後 +4.3 / +3.7 / +5.0 dB) | 5 ジャンル × 2 曲の最初のドロップ相当まで: 主旋律 (lead・keys) が主役なら主役 − 伴奏 +2 dB 以上・1k–5k の主役 − それ以外 −4.5 dB 以上・伴奏のどのトラックも −4 dB 以下・重ね (lead2・gtr_lead) −2.5 dB 以下、vox が主役なら 0 dB 以上・伴奏 −2 dB 以下 (`lead_stands_out`) |
 | euro beat のリフや主旋律の音があまり目立っていないので、もう少しアタックが強めになる様にして欲しい (docs/sound_design.md「主役の聞き取りやすさ」) | 16 分のリフ (145 BPM) の各音の頭 0〜25 ms と 25〜80 ms の RMS の差・立ち上がり (頭 40 ms の最大の −3 dB まで)・RMS、キックのサイドチェインあり / なし (`euro_attack_report`。改善前 頭 − 胴 1.0〜1.8 dB・立ち上がり 0.9〜3.8 ms、改善後 3.2〜3.7 dB・0.9〜1.1 ms) | ユーロビート 12 曲の lead で頭 − 胴 2.5 dB 以上・立ち上がり 2 ms 以内・RMS −26.5 dBFS 以上 (キックあり)、lead の音源 3 種以上 (`euro_lead_attack`) |
-| 配信中にベル系の高音が耳痛かったと意見があり、自分もそう思ったので、今の音にローパスかけた方が良いかも (docs/sound_design.md「ベル系の高音」) | ベル系・金属系の候補のトラックの曲中の 4 kHz / 8 kHz より上のエネルギー比・3.2〜8 kHz の 1/3 オクターブ帯の山・音域・lead との音量と >4 kHz の量の差 (`bell_report`。改善前 fm_bell >4k −0.8〜−3.5 dB・山 −1.5〜+8.0 dB、改善後 −7.7〜−10.8 dB・山 −0.6〜−2.3 dB。目安のリードは −7〜−12 dB)、曲全体の RMS・peak (`bell_loudness`) | ハウスの lead2・ベルのリード、EDM の keys、トランスのベルのアルペジオ・pad2、ユーロビートの keys で >4 kHz −7 dB 以下・>8 kHz −15 dB 以下・山 0 dB 以下 (`bell_highs`) |
+| 配信中にベル系の高音が耳痛かったと意見があり、自分もそう思ったので、今の音にローパスかけた方が良いかも (docs/sound_design.md「ベル系の高音」) | ベル系・金属系の候補のトラックの曲中の 4 kHz / 8 kHz より上のエネルギー比・3.2〜8 kHz の 1/3 オクターブ帯の山・音域・lead との音量と >4 kHz の量の差 (`bell_report`。改善前 fm_bell >4k −0.8〜−3.5 dB・山 −1.5〜+8.0 dB、改善後 −7.7〜−10.8 dB・山 −0.6〜−2.3 dB。目安のリードは −7〜−12 dB)、曲全体の RMS・peak (`bell_loudness`) | ハウスの lead2・ベルのリード、EDM の keys、トランスのベルのアルペジオ・pad2、ユーロビートの keys で >4 kHz −5.5 dB 以下・>8 kHz −14 dB 以下・山 0 dB 以下 (`bell_highs`。2026-12 の「高域の戻し」で −7 / −15 dB から緩めた) |
+| 全体的に高音域が必要以上に抑えられていてエッジの聞いた音がなくなっている。マスターのイコライザはブースト入れない様にしたい。余分な波形が出ない様に 20Hz 未満と 20kHz 以上はカットオフしたい (docs/sound_design.md「高域の戻し」) | マスターの帯域ごとのエネルギー比 (<20〜>22k の 9 帯) と 1 オクターブ帯の傾き (`master_spectrum_report`。マスターの EQ のブースト無しで 4〜22 kHz は前と ±0.2 dB、>22k −20〜−26 → −30〜−38 dB)、トラックごとの >4k / >8k の内訳 (`master_highs_by_track`。トランスの lead +1.1 / +2.2 dB、暗いジャンルのオープンハット +1.6〜+2.3 dB)、帯域制限の周波数特性 | 8 ジャンル × 3 曲のマスターで 4〜22 kHz が −15.9 dB 以上・>22 kHz が −25 dB 以下 (`master_highs`)、マスターの eq が 0 dB 以下 (`master_eq_no_boost`)、帯域制限の 10 Hz・22 kHz −10 dB 以下・40 Hz −0.3 dB 以内・18 kHz −1 dB 以内・2 段で 40 Hz −0.6 dB 以内・キックのピーク ±1 dB (`band_limit_response`) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -331,6 +332,8 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `dubstep_shape`
   - `dubstep_loudness`
   - `bell_highs`
+  - `master_highs`
+  - `master_eq_no_boost`
   - `orch_hit_sound`
 - `stereo.rs`
   - `stereo_width_and_mono`
@@ -349,7 +352,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` `lead_rhythm_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/title.rs` | `title_report` |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |

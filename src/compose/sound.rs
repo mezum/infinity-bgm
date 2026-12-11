@@ -128,6 +128,16 @@ fn punch(s: &mut SynthParams) {
     s.filter.decay = 0.04;
 }
 
+/// 作曲で使う fm_bell のローパス (Hz)。プリセットの 2.5 kHz (ベル系の高音の対処) から少し開く (高域の戻し。
+/// 3.2〜8 kHz の山はテスト `bell_highs` で見る)。プリセットは手書きの譜面が使うので変えない
+const BELL_LP: f32 = 3500.0;
+
+/// トランス・ユーロビートの saw 系のリードのカットオフの倍率 (+7 半音。docs/sound_design.md「高域の戻し」)
+const LEAD_OPEN: f32 = 1.5;
+
+/// リードのホールの残響に入れる高域の上限 (Hz。8 kHz から開いた。高域の戻し)
+const LEAD_HALL_HIGHCUT: f32 = 10000.0;
+
 /// `punch` の持続の低下 (S 0.75 前後 → 0.35) を戻す音量の倍率 (+4.9 dB)
 const PUNCH_GAIN: f32 = 1.75;
 
@@ -549,7 +559,8 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             mix: mix,
             predelay: 12.0,
             lowcut: 300.0,
-            highcut: 8000.0
+            // 8 kHz から開いた (高域の戻し)
+            highcut: 12000.0
         })
     };
     if dub {
@@ -562,7 +573,8 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             vec![
                 fx!(Eq {
                     hp: 150.0,
-                    high: -3.0,
+                    // -3 → -1.5 (高域の戻し)
+                    high: -1.5,
                     high_freq: 7000.0
                 }),
                 room(0.28),
@@ -609,6 +621,8 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             // ハウスは少し暗く (90 年代のハウスのハットは高域を削った温かい音。docs/sound_design.md「ハウス」)
             // テクノも暗め (909 のハットの 3〜4 kHz の共鳴を削る。docs/sound_design.md「テクノ」)
             // ダブステップも暗め (4 kHz 以上を出しすぎない)
+            // (高域の戻しで 10 kHz のシェルフのカットを外した。テクノは外さない。tone・ローパスはハットの重心の型
+            // (`house_sound` 10.5 kHz 以下・`techno_sound` 9 kHz 以下) のためそのまま)
             d.tone = if house || techno || dub { 0.45 } else { 0.7 };
             d.attack = 0.001;
             d.kit = kit;
@@ -618,7 +632,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         vec![
             fx!(Eq {
                 hp: 500.0,
-                high: -2.0,
+                high: if techno { -2.0 } else { 0.0 },
                 high_freq: 10000.0,
                 lp: if techno {
                     9000.0
@@ -661,9 +675,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         -0.2,
         vec![fx!(Eq {
             hp: 400.0,
-            high: -2.0,
-            high_freq: 10000.0,
-            lp: if techno { 11000.0 } else { 0.0 },
+            lp: if techno { 13000.0 } else { 0.0 },
             mid2: if techno { -3.0 } else { 0.0 },
             mid2_freq: if techno { 3500.0 } else { 2500.0 }
         })],
@@ -713,14 +725,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         }),
         0.18,
         -0.15,
-        vec![
-            fx!(Eq {
-                hp: 300.0,
-                high: -2.0,
-                high_freq: 9000.0
-            }),
-            fx!(Width { amount: 1.4 }),
-        ],
+        vec![fx!(Eq { hp: 300.0 }), fx!(Width { amount: 1.4 })],
         none,
     );
     // ライザー: フェイザーの掃引 (ビルドで freq をオートメーション) → ディレイ → 大きいリバーブ
@@ -1499,7 +1504,7 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
                 adsr(s, 0.003, 0.1, 0.8, 0.012);
                 // JP-8000 の Super Saw: 7 本、内側のボイスを中央に寄せる (docs/sound_design.md「トランス」)
                 (s.unison, s.detune, s.detune_shape) = (7, 0.2, 1.45);
-                s.filter.cutoff = 5000.0;
+                s.filter.cutoff = 6000.0;
             }),
             // 明るくした分、主役 (リード) との差を保つよう 1 dB 下げる (balance_report)
             0.09,
@@ -1614,6 +1619,7 @@ fn arp(b: &mut Builder, g: Genre, sd: &Sound) {
         ),
         Arp::Bell => (
             synth(Some(Preset::FmBell), |s| {
+                s.filter.cutoff = BELL_LP;
                 adsr(s, 0.001, 0.35, 0.0, 0.2);
                 s.voices = 4;
                 s.fm_index = 1.0;
@@ -1642,8 +1648,8 @@ fn arp(b: &mut Builder, g: Genre, sd: &Sound) {
         ),
     };
     // ベルはシンセのフィルタをセクションのオートメーション (〜7 kHz) が開けてしまうので、チェーンの EQ でも
-    // 3 kHz のローパスを掛ける (docs/sound_design.md「ベル系の高音」)。他の音色は掛けない (0 = 無効)
-    let lp = if sd.arp == Arp::Bell { 3000.0 } else { 0.0 };
+    // 4 kHz のローパスを掛ける (3 kHz から戻した。高域の戻し) (docs/sound_design.md「ベル系の高音」)。他の音色は掛けない (0 = 無効)
+    let lp = if sd.arp == Arp::Bell { 4000.0 } else { 0.0 };
     b.track(
         "arp",
         inst,
@@ -1684,7 +1690,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
             mix: mix,
             predelay: predelay,
             lowcut: 250.0,
-            highcut: 8000.0
+            highcut: LEAD_HALL_HIGHCUT
         })
     };
     let presence = |hp: f32| {
@@ -1926,6 +1932,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         ),
         Lead::Bell => (
             synth(Some(Preset::FmBell), |s| {
+                s.filter.cutoff = BELL_LP;
                 adsr(s, 0.001, 1.2, 0.0, 0.8);
                 s.voices = 6;
             }),
@@ -1938,12 +1945,21 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
             ],
         ),
     };
+    // 暗めのジャンル (トランス・ユーロビート) の saw 系の主役はフィルタを開く (高域の戻し)
+    let mut inst = inst;
+    if let Instrument::Synth(s) = &mut inst
+        && matches!(g, Genre::Trance | Genre::Eurobeat)
+        && sd.lead != Lead::Bell
+    {
+        s.filter.cutoff = (s.filter.cutoff * LEAD_OPEN).round();
+    }
     b.track("lead", inst, vol, 0.0, fx, (Follow::None, lo));
     // オクターブ上のレイヤー: リードと被らないよう少し右に置き、短いディレイだけ。音色はジャンルごとに別
     // (ハウス: ベル、トランス: プラック、EDM: 細いパルス、ユーロビート: 明るい saw リード)
     let (l2, l2_vol) = match g {
         Genre::House => (
             synth(Some(Preset::FmBell), |s| {
+                s.filter.cutoff = BELL_LP;
                 adsr(s, 0.001, 0.8, 0.0, 0.4);
                 (s.voices, s.fm_index) = (4, 1.2);
             }),
@@ -2000,6 +2016,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
     let (keys, keys_vol) = match g {
         Genre::Edm => (
             synth(Some(Preset::FmBell), |s| {
+                s.filter.cutoff = BELL_LP;
                 adsr(s, 0.001, 1.0, 0.1, 0.6);
                 (s.voices, s.fm_index) = (6, 1.0);
             }),
@@ -2116,25 +2133,16 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
     );
 }
 
-/// マスター: 超低域を切り、中低域の濁りを少し削って中高域 (存在感) を少し足す → 緩いグルーコンプ → (リミッタ)。
+/// マスター: 超低域を切り、中低域の濁りを少し削る → 緩いグルーコンプ → (帯域制限 → リミッタ はレンダラが常に)。
+/// マスターの EQ はカットだけ (ブーストしない。docs/sound_design.md「高域の戻し」)。明るさはトラック側のカットを緩めて出す。
 /// コンプは 2:1・アタック 10 ms で、ピークを 2〜3 dB 均す程度に留める (ポンピングや歪みを出さない)
-pub(super) fn master_fx(g: Genre) -> Vec<FxSpec> {
+pub(super) fn master_fx() -> Vec<FxSpec> {
     vec![
-        if family(g) == Family::Chip {
-            fx!(Eq {
-                hp: 25.0,
-                mid: -1.0,
-                mid_freq: 300.0
-            })
-        } else {
-            fx!(Eq {
-                hp: 25.0,
-                mid: -1.0,
-                mid_freq: 300.0,
-                mid2: 1.0,
-                mid2_freq: 3000.0
-            })
-        },
+        fx!(Eq {
+            hp: 25.0,
+            mid: -1.0,
+            mid_freq: 300.0
+        }),
         // ステレオ幅 (セクションで動かす。`stereo`)
         fx!(Width { amount: 1.0 }),
         fx!(Comp {
@@ -2583,6 +2591,9 @@ fn accomp_cut(g: Genre, track: &str) -> f32 {
     }
 }
 
+/// 伴奏の明瞭度の帯域 (2.5 kHz) の常時のカット (dB)。-3 から戻した (高域の戻し)
+const ACCOMP_CLARITY_CUT: f32 = -2.0;
+
 /// 編曲・楽器の割り当ての後に呼ぶ。セクションの半分以上の小節で主旋律のトラックにノートがあれば、伴奏を
 /// `accomp_cut` だけ下げた音量をセクションの頭で保持し (`hold`)、主旋律の無いセクションの頭で元に戻す
 pub(super) fn balance(b: &mut Builder, p: &Plan) {
@@ -2634,7 +2645,7 @@ pub(super) fn balance(b: &mut Builder, p: &Plan) {
         let widths = {
             let t = b.tracks.iter_mut().find(|t| t.name == name).unwrap();
             t.fx.push(fx!(Eq {
-                mid: -3.0,
+                mid: ACCOMP_CLARITY_CUT,
                 mid_freq: 2500.0,
                 mid_q: 0.7
             }));

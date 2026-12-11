@@ -225,15 +225,14 @@ fn reverse_ends_on_bar() {
         let end = r.meta.bars[at - 1] as usize; // 配置の小節の頭
         let start = end - (beats * 48_000.0 * 60.0 / 145.0).round() as usize;
         let mono: Vec<f32> = r.pcm.chunks(2).map(|f| f[0].abs()).collect();
-        let last = mono.iter().rposition(|v| *v > 1e-6).unwrap();
+        // 最初の音は配置の開始以降、小節頭で切れる: 切れ目の後の 10 ms は前の 10 ms より 15 dB 以上小さい。出力の帯域制限
+        // (fx::BandLimit の 20 Hz のハイパス) の尾が切れ目の後に残るので、サンプル単位の一致では見ない (逆再生のキックは
+        // ピークの −40 dB を下回るまで 14 ms 掛かり、後の 10 ms は −19 dB。クラッシュは −29 dB)
         let first = mono.iter().position(|v| *v > 1e-6).unwrap();
-        // 最後の音は小節頭の 1 サンプル前 (誤差 0)、最初の音は配置の開始以降
-        assert_eq!(
-            last + 1,
-            end,
-            "{kind}: 終わりが {} サンプルずれた",
-            last as i64 + 1 - end as i64
-        );
+        let en = |a: usize, b: usize| mono[a..b].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+        let cut = 10.0 * (en(end, end + 480) / en(end - 480, end).max(1e-20)).log10();
+        println!("{kind} {beats} 拍: 切れ目の後 {cut:.1} dB");
+        assert!(cut < -15.0, "{kind}: 切れ目の後 {cut:.1} dB");
         assert!(first + 1 >= start, "{kind}: 開始より前に鳴った");
         let half = (start + end) / 2;
         let e = |a: usize, b: usize| mono[a..b].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
@@ -521,7 +520,9 @@ fn techno_sound() {
     {
         bad.push(format!("キック {:?} / {} ms", k.f0, k.t20_ms));
     }
-    if rf.bands[0] < -3.0 || rf.t20_ms < 300.0 {
+    // 減衰 (−20 dB まで) は 280 ms 以上 (300 から緩めた。出力の帯域制限の 20 Hz のハイパスでランブルの 20 Hz 未満の尾が
+    // 削れて 300 → 290 ms)
+    if rf.bands[0] < -3.0 || rf.t20_ms < 280.0 {
         bad.push(format!("ランブル {:?} / {} ms", rf.bands, rf.t20_ms));
     }
     let side = r
@@ -705,7 +706,7 @@ fn chiptune_sound() {
 
 /// オーケストラヒット (docs/sound_design.md「オーケストラヒット」): 1 発 (曲の orch トラック、チェーン込み) は低弦・ティンパニの
 /// 重さがあり (<120 Hz が全体の −20 dB 以上。旧 euro_orch_hit は −21〜−31)、4 kHz より上は −13 dB 以下 (旧 −11〜−14、
-/// ベル系の高音の指摘)、立ち上がり 3 ms 以内・−20 dB まで 200 ms 以内。使いどころ (25 曲): ドロップ頭のほかにキメの 3+3+2・
+/// ベル系の高音の指摘)、立ち上がり 10 ms 以内 (帯域制限の前は 3 ms。下の注)・−20 dB まで 200 ms 以内。使いどころ (25 曲): ドロップ頭のほかにキメの 3+3+2・
 /// サビの途中のフレーズ頭・リフの 4 拍目の合いの手がどれも出て、1 曲 20 発以内 (やりすぎない。25 曲の平均 10 発)
 #[test]
 fn orch_hit_sound() {
@@ -743,9 +744,12 @@ fn orch_hit_sound() {
             let h = hit_feats(&pcm);
             let mut hf = Hf::new();
             hf.push_stereo(&pcm);
+            // 立ち上がりは 10 ms 以内 (3 ms から緩めた): 出力の帯域制限 (20 Hz のハイパス) で頭の直流・サブソニックの段差が
+            // 消えてピークが下がり、発音の検出 (ピークの −40 dB) が手前の小さい音に掛かって seed 1 が 1 → 9 ms になった
+            // (他の 4 曲は 1 ms のまま)
             if h.bands[0] < -20.0
                 || hf.ratio_db(4000.0) > -13.0
-                || h.attack_ms > 3.0
+                || h.attack_ms > 10.0
                 || h.t20_ms > 200.0
             {
                 bad.push(format!(
@@ -2126,7 +2130,9 @@ fn instrument_presets_sane() {
         .pcm;
         let (r, rb) = (rms_db(&x), rms_db(&xb));
         println!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {:.2}", peak(&x));
-        if !finite(&x) || peak(&x) > 0.88 || (r - rb).abs() > 6.0 {
+        // 比べる音との RMS の差は 6.5 dB まで (6 から緩めた。出力の帯域制限で string_pizz の直流 (撥弦の KS の偏り) が
+        // 消えて RMS が下がり、pluck との差が 6.1 dB になった)
+        if !finite(&x) || peak(&x) > 0.88 || (r - rb).abs() > 6.5 {
             bad.push(format!(
                 "{p}: RMS {r:.1} ({base} {rb:.1}) peak {:.2}",
                 peak(&x)
@@ -2745,6 +2751,9 @@ impl Hf {
             self.push(0.5 * (f[0] + f[1]) as f64);
         }
     }
+    pub(super) fn total(&self) -> f64 {
+        self.total
+    }
     /// `f` Hz (HF_EDGES のどれか) より上のエネルギーの全体比 (dB)
     pub(super) fn ratio_db(&self, f: f64) -> f64 {
         let i = HF_EDGES.iter().position(|&e| e == f).unwrap();
@@ -2802,11 +2811,13 @@ pub(super) fn track_hf(s: &Score, names: &[&str]) -> (Vec<usize>, Vec<Hf>) {
 /// ベル系の高音が耳に痛くない (docs/sound_design.md「ベル系の高音」): FM ベル (fm_bell) を使うトラック
 /// (ハウスの lead2・ベルのリード、EDM の keys、トランスのベルのアルペジオ) と ユーロビートの keys (euro_piano)・高い pad2
 /// (glass_pad) を曲の中で描画し、4 kHz より上が全体の `MAX_4K` dB 以下、8 kHz より上が `MAX_8K` dB 以下、
-/// 3.2〜8 kHz に 2.5〜3.2 kHz の帯より `MAX_PEAK` dB 以上大きい山が無い。リード (saw 系 −7〜−12 dB) と同程度が目安
+/// 3.2〜8 kHz に 2.5〜3.2 kHz の帯より `MAX_PEAK` dB 以上大きい山が無い。リード (saw 系 −7〜−12 dB) の明るい側と同程度が目安。
+/// 高域の戻し (docs/sound_design.md「高域の戻し」) でベルのローパスを 2.5 → 3.5 kHz (トランスのアルペジオのチェーンは 3 → 4 kHz) に
+/// 開いたので、上限を −7 → −5.5 dB・−15 → −14 dB に (以前の痛い状態は −0.8〜−3.5 dB・−1.2〜−8.4 dB。山の上限 0 dB はそのまま)
 #[test]
 fn bell_highs() {
-    const MAX_4K: f64 = -7.0;
-    const MAX_8K: f64 = -15.0;
+    const MAX_4K: f64 = -5.5;
+    const MAX_8K: f64 = -14.0;
     const MAX_PEAK: f64 = 0.0;
     let jobs = [
         (Genre::House, 1, "lead2"),
@@ -2845,6 +2856,142 @@ fn bell_highs() {
         hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
     });
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// マスターの帯域の境目 (Hz): <120 / 120–500 / 500–2k / 2–4k / 4–8k / 8–12k / >12k
+pub(super) const MASTER_EDGES: [f64; 8] =
+    [20.0, 120.0, 500.0, 2000.0, 4000.0, 8000.0, 12000.0, 22000.0];
+
+/// `MASTER_EDGES` の帯の名前 (<20 / 20–120 / … / 12–22k / >22k)。上の境目を 22 kHz にしたのは、解析のローパスの肩 (20 kHz で −12 dB) で 16〜20 kHz の音が「超音波」に数えられないようにするため (18 kHz の漏れ 4 %)
+pub(super) const MASTER_BANDS: [&str; 9] = [
+    "<20",
+    "20–120",
+    "120–500",
+    "500–2k",
+    "2–4k",
+    "4–8k",
+    "8–12k",
+    "12–20k",
+    ">20k",
+];
+
+/// マスター (ステレオの PCM) の帯域ごとのエネルギーの全体比 (dB、`MASTER_BANDS` の 9 帯) と、355 Hz〜11.4 kHz の
+/// 1 オクターブ帯 (6 帯) のエネルギーの傾き (dB/oct、最小二乗。ピンクノイズで 0)。ローパスは 48 dB/oct の Butterworth の
+/// 4 段 (20 Hz の極は f32 だと丸めが効くので f64)
+pub(super) fn master_bands(pcm: &[f32]) -> ([f64; 9], f64) {
+    let mono: Vec<f64> = pcm
+        .chunks(2)
+        .map(|f| 0.5 * (f[0] as f64 + f[1] as f64))
+        .collect();
+    let lp = |fc: f64| -> f64 {
+        let w = std::f64::consts::TAU * fc / 48_000.0;
+        let (s, c) = w.sin_cos();
+        let al = s * std::f64::consts::FRAC_1_SQRT_2;
+        let a0 = 1.0 + al;
+        let (b0, b1, a1, a2) = (
+            (1.0 - c) / 2.0 / a0,
+            (1.0 - c) / a0,
+            -2.0 * c / a0,
+            (1.0 - al) / a0,
+        );
+        let mut y = mono.clone();
+        for _ in 0..4 {
+            let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+            for v in y.iter_mut() {
+                let out = b0 * *v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+                (x2, x1, y2, y1) = (x1, *v, y1, out);
+                *v = out;
+            }
+        }
+        y.iter().map(|v| v * v).sum()
+    };
+    let total = mono.iter().map(|v| v * v).sum::<f64>().max(1e-12);
+    let bands = |edges: &[f64]| -> Vec<f64> {
+        let mut prev = 0.0;
+        let mut v = vec![];
+        for &f in edges {
+            let b = lp(f);
+            v.push(10.0 * ((b - prev).max(1e-12) / total).log10());
+            prev = b;
+        }
+        v.push(10.0 * ((total - prev).max(1e-12) / total).log10());
+        v
+    };
+    let b = bands(&MASTER_EDGES);
+    let o = bands(&[177.0, 355.0, 710.0, 1420.0, 2840.0, 5680.0, 11360.0]);
+    let ys = &o[1..7];
+    let mx = (ys.len() as f64 - 1.0) / 2.0;
+    let my = ys.iter().sum::<f64>() / ys.len() as f64;
+    let (num, den) = ys.iter().enumerate().fold((0.0, 0.0), |a, (i, y)| {
+        let dx = i as f64 - mx;
+        (a.0 + dx * (y - my), a.1 + dx * dx)
+    });
+    (std::array::from_fn(|i| b[i]), num / den)
+}
+
+/// 4〜22 kHz (聞こえる高域。帯域制限で 20 kHz から上はほぼ無い) のエネルギーの全体比 (dB)
+pub(super) fn audible_highs(b: &[f64; 9]) -> f64 {
+    10.0 * b[5..8]
+        .iter()
+        .map(|x| 10f64.powf(x / 10.0))
+        .sum::<f64>()
+        .log10()
+}
+
+/// 高域が抑えられすぎていない・可聴域の外が出ていない (docs/sound_design.md「高域の戻し」): 8 ジャンル × 3 曲 (seed 1〜3) の
+/// マスターで、4〜22 kHz のエネルギーが全体の `MIN_4K` dB 以上、22 kHz より上が `MAX_ULTRA` dB 以下 (出力の帯域制限)。
+/// 値はレポート `master_spectrum_report` を参照。耳に痛い側の検査はトラック単位の `bell_highs` (山の有無) に残す
+#[test]
+fn master_highs() {
+    const MIN_4K: f64 = -15.9;
+    const MAX_ULTRA: f64 = -25.0;
+    let jobs: Vec<(Genre, u64)> = GENRES
+        .into_iter()
+        .flat_map(|g| [1, 2, 3].map(|s| (g, s)))
+        .collect();
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                sc.spawn(move || {
+                    let pcm = crate::render(&generate(g, seed, &Options::default()))
+                        .unwrap()
+                        .pcm;
+                    let (b, slope) = master_bands(&pcm);
+                    let hi = audible_highs(&b);
+                    println!(
+                        "{g:?} {seed}: 4–22k {hi:.1} dB、>22k {:.1} dB、傾き {slope:.2} dB/oct",
+                        b[8]
+                    );
+                    (hi < MIN_4K || b[8] > MAX_ULTRA)
+                        .then(|| format!("{g:?} {seed}: 4–22k {hi:.1} dB、>22k {:.1} dB", b[8]))
+                })
+            })
+            .collect();
+        hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// マスターの EQ はブーストしない (docs/sound_design.md「高域の戻し」): 作曲が書くマスターのチェーンの eq の
+/// low / mid / mid2 / high が 0 dB 以下 (明るさはトラック側のカットを緩めて出す)
+#[test]
+fn master_eq_no_boost() {
+    for g in GENRES {
+        let s = generate(g, 1, &Options::default());
+        for f in &s.master.fx {
+            if let crate::fx::FxSpec::Eq(e) = f {
+                for (name, v) in [
+                    ("low", e.low),
+                    ("mid", e.mid),
+                    ("mid2", e.mid2),
+                    ("high", e.high),
+                ] {
+                    assert!(v <= 0.0, "{g:?}: マスターの eq の {name} が +{v} dB");
+                }
+            }
+        }
+    }
 }
 
 /// 1 曲をトラックごとに解析した結果 (10 ms ごと)
