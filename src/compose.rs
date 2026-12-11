@@ -350,6 +350,21 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
             melody::tidy(&harm, &mut mt.notes);
         }
     }
+    // ロールは作曲時の直前 2 小節の主旋律から作るが、仕上げで転調の準備の遠いコードの上の音が消えると元が無くなる
+    // (一時転調から戻るビルドの前)。元が残っていないビルドのロールは外す (`build_roll_after_away_return`)
+    for &(rt, src) in &ROLL_TRACKS {
+        for s in plan.secs.iter().filter(|s| s.part == Part::Build) {
+            let (t, e) = (s.t(), s.t() + s.bars as i32 * BAR);
+            let left = mel.tracks.get(src).is_some_and(|mt| {
+                mt.notes
+                    .iter()
+                    .any(|n| n.role != melody::Role::Pickup && (t - 2 * BAR..t).contains(&n.start))
+            });
+            if !left && let Some(mt) = mel.tracks.get_mut(rt) {
+                mt.notes.retain(|n| !(t..e).contains(&n.start));
+            }
+        }
+    }
     // ベースが跳ぶところを転回形で順次進行にする (コードの構成音は変えないのでメロディはそのまま)
     plan.inversions = inversion::apply(&mut plan, &mel, &mut Rng::new(mixed, "inversion"));
     // ルート位置のベースも直前のベース音に近いオクターブへ (docs/harmony.md 12.6)

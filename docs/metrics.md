@@ -291,6 +291,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `eurobeat_chorus_chops`
   - `lead_harmony`
   - `build_roll`
+  - `build_roll_after_away_return`
   - `harmony_holds`
   - `harmony_beat_aligned`
   - `bass_root_degree`
@@ -411,9 +412,11 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   (`modulation_at_section_head_with_herald`)、ギャップの吸い込みのリバースシンバルは半拍以上 (`rev_crash_lengths`。1 拍の
   ギャップの短いフィル 16 分 + 吸い込みの組み合わせ。他のジャンルの譜面を変えないためシンセウェーブだけで直した)、
   メロディの弱起 0.6 → 0.4・連打 2 → 1 音 (`melody_quality` のサビ頭の弱起の割合と同音連続)。
-- 未解決 (共通の処理): 一時転調から戻るビルドの前で、弱起に場所を譲って消える主旋律からロールを作ることがある
-  (`build_roll` が「直前の主旋律 false・ロール あり」で落ちる。作曲の調整前のシンセウェーブ seed 12 で出た。ロールを入れるか
-  の判定 `tail` が弱起の後処理の前の音で数えるため)。今の 20 seed では出ない。
+- 共通の処理の修正 (シンセウェーブの追加時に見つけたもの): 一時転調から戻るビルドの前で、転調の準備の遠いコードの上の主旋律が
+  仕上げ (`melody::tidy`) で消えるのに、作曲時に有ったその音からビルドのロールを作っていた (ロールの判定が仕上げの前)。
+  仕上げの後に元の音が残っていないビルドのロールを外す (`generate`)。回帰テスト `build_roll_after_away_return`
+  (全ジャンル 300 曲 + 修正前に食い違った house 3198・trance 1553 / 2824・synthwave 962 / 1196)。5000 seed の走査で
+  既存のジャンルの譜面が変わるのは house 1 曲・trance 7 曲 (どれもそのビルドのロールが無くなるだけ)。
 
 ジャンルの数に依存していた書き方 (`setup_percussion_and_bass` の 300 曲、`dj.rs` のキーの差の計算、`ui.rs` のトグルの配列) は、
 `GENRES` と作曲側と同じ `class_offset` を使う形に直した (閾値は変えていない)。
