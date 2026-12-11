@@ -111,7 +111,7 @@ fn new_sounds_sane() {
         ("bigroom_pluck", 0, "pluck"),
         ("bigroom_growl", 2, "reese"),
         ("euro_brass", 0, "supersaw"),
-        ("euro_orch_hit", 0, "stab"),
+        ("orch_hit", 0, "stab"),
         ("euro_bass", 2, "fm_bass"),
         ("euro_lead", 0, "supersaw"),
         ("chip_tri", 1, "chip_square"),
@@ -284,7 +284,14 @@ fn transition_fx_variety() {
                 .filter(|t| FX_TRACKS.contains(&t.name.as_str()))
             {
                 // オートメーション (ギャップの入力ゲイン) は数えない
-                for p in t.clips.iter().filter(|p| p.param.is_none()) {
+                // オートメーションと、オーケストラヒットの編曲上の使いどころ (キメの 3+3+2・リフの 4 拍目の合いの手。
+                // 変わり目の FX ではないので小節の途中にある) は数えない
+                let arranged = |c: &str| c.starts_with("fx_orch_") && c != "fx_orch_hit";
+                for p in t
+                    .clips
+                    .iter()
+                    .filter(|p| p.param.is_none() && !arranged(&p.clip))
+                {
                     let name = FX_TRACKS.iter().find(|n| **n == t.name).unwrap();
                     *count.entry(name).or_default() += 1;
                     let sec = s.sections.iter().rfind(|x| x.at <= p.at.bar).unwrap();
@@ -629,6 +636,75 @@ fn chiptune_sound() {
             .any(|f| matches!(f, FxSpec::Crush(c) if c.downsample >= 2.0 && c.bits <= 8.0))
         {
             bad.push(format!("{seed} キックが DPCM 風でない"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// オーケストラヒット (docs/sound_design.md「オーケストラヒット」): 1 発 (曲の orch トラック、チェーン込み) は低弦・ティンパニの
+/// 重さがあり (<120 Hz が全体の −20 dB 以上。旧 euro_orch_hit は −21〜−31)、4 kHz より上は −13 dB 以下 (旧 −11〜−14、
+/// ベル系の高音の指摘)、立ち上がり 3 ms 以内・−20 dB まで 200 ms 以内。使いどころ (25 曲): ドロップ頭のほかにキメの 3+3+2・
+/// サビの途中のフレーズ頭・リフの 4 拍目の合いの手がどれも出て、1 曲 20 発以内 (やりすぎない。25 曲の平均 10 発)
+#[test]
+fn orch_hit_sound() {
+    let mut bad = vec![];
+    let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+    for seed in SEEDS.iter().copied().chain(100..120) {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let Some(t) = s.tracks.iter().find(|t| t.name == "orch") else {
+            continue;
+        };
+        let mut n = 0;
+        for p in t.clips.iter().filter(|p| p.param.is_none()) {
+            let hits = s.clips[&p.clip].notes.as_ref().map_or(0, |q| {
+                q.0.iter()
+                    .filter(|x| matches!(x, crate::score::Token::Note { .. }))
+                    .count()
+            });
+            n += hits;
+            let mid = p.at.bar > 1
+                && s.sections
+                    .iter()
+                    .all(|x| x.at != p.at.bar || p.clip != "fx_orch_hit");
+            let kind = match p.clip.as_str() {
+                "fx_orch_hit" if mid => "フレーズ頭",
+                "fx_orch_hit" => "セクション頭",
+                k => k,
+            };
+            *kinds.entry(kind.into()).or_default() += 1;
+        }
+        if n > 20 {
+            bad.push(format!("seed {seed}: {n} 発"));
+        }
+        if SEEDS.contains(&seed) {
+            let pcm = solo_pcm(&s, "orch", transition::ORCH_HIT, Follow::Chord, 0).unwrap();
+            let h = hit_feats(&pcm);
+            let mut hf = Hf::new();
+            hf.push_stereo(&pcm);
+            if h.bands[0] < -20.0
+                || hf.ratio_db(4000.0) > -13.0
+                || h.attack_ms > 3.0
+                || h.t20_ms > 200.0
+            {
+                bad.push(format!(
+                    "seed {seed}: <120 {:.1} dB / >4k {:.1} dB / 立ち上がり {} ms / -20 dB {} ms",
+                    h.bands[0],
+                    hf.ratio_db(4000.0),
+                    h.attack_ms,
+                    h.t20_ms
+                ));
+            }
+        }
+    }
+    println!("{kinds:?}");
+    for k in [
+        "セクション頭",
+        "フレーズ頭",
+        "fx_orch_kime",
+        "fx_orch_beat4",
+    ] {
+        if !kinds.contains_key(k) {
+            bad.push(format!("{k} が無い: {kinds:?}"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -1260,7 +1336,7 @@ pub(super) struct EuroShape {
     pub(super) riff_len: BTreeMap<String, f64>,
     /// リード (lead トラック) の音色別の曲数
     pub(super) lead: BTreeMap<String, usize>,
-    /// サビ (lead) の 16 分音符の割合 (歌メロ相当は 16 分主体にしない)
+    /// サビ (lead) の鳴っている粒のうち 16 分の割合 (連打は 1 打ずつ数える)
     pub(super) sabi16: f64,
 }
 
@@ -1273,7 +1349,8 @@ pub(super) fn euro_shape(seeds: &[u64]) -> EuroShape {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         let hat = stats::expand(&s, "hat");
         let ohat = stats::expand(&s, "ohat");
-        let lead = stats::expand(&s, "lead");
+        // サビの連打を 1 打ずつ数える
+        let lead = stats::expand_hits(&s, "lead");
         let at_beat = |v: &[stats::Ev], b: f64| -> Vec<f64> {
             v.iter()
                 .filter(|e| e.beat >= b - 1e-6 && e.beat < b + 1.0 - 1e-6)
@@ -1341,7 +1418,7 @@ pub(super) fn euro_shape(seeds: &[u64]) -> EuroShape {
 }
 
 /// ユーロビートの形 (25 曲): サビ・リフのハットは C C O - の基本形、ベースは裏打ちが主でオクターブ系も残る、
-/// リフは 16 分主体でサビ (歌メロ相当) は 16 分主体にしない、リードは既定の厚いリード (euro_thick_lead) が多数で、
+/// リフは 16 分主体、サビも長い音を同じ高さの連打にして 16 分主体 (鳴っている粒の 8 割以上。docs/melody.md 6.12)、リードは既定の厚いリード (euro_thick_lead) が多数で、
 /// 従来のシンセリフ用 (euro_hyper_saw) ほかも使う
 #[test]
 fn eurobeat_shape() {
@@ -1362,7 +1439,7 @@ fn eurobeat_shape() {
             "リフの 16 分",
             r.riff_len.get("16 分").copied().unwrap_or(0.0) >= 0.75,
         ),
-        ("サビの 16 分", r.sabi16 <= 0.2),
+        ("サビの 16 分", r.sabi16 >= 0.8),
         (
             "厚いリードの使用率",
             thick * 2 > seeds.len() && hyper >= 2 && others >= 5,
@@ -2368,7 +2445,8 @@ pub(super) fn lead_riff(s: &Score, kick: bool) -> Option<Vec<f32>> {
 }
 
 /// ユーロビートのリフ・主旋律のアタック: 曲の lead (チェーン・サイドチェイン込み) で 16 分のリフを描画し、頭 25 ms が
-/// 25〜80 ms より 2.5 dB 以上大きく (修正前 1.0〜1.8 dB)、立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。
+/// 25〜80 ms より 3.5 dB 以上大きく (最初の修正前 1.0〜1.8 dB、`punch` の D 80 ms・S 0.45 で音源ごとの平均 3.2〜3.7、
+/// D 50 ms・S 0.35・リリース 40 ms で 4.3〜5.2)、立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。
 /// 短い音でも音量が保たれる)。リードの音源 4 種がどれも出る 12 曲で見る
 #[test]
 fn euro_lead_attack() {
@@ -2378,7 +2456,7 @@ fn euro_lead_attack() {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         kinds.insert(synth_name(&s, "lead").unwrap_or_default());
         let a = attack_of(&lead_riff(&s, true).unwrap());
-        if a.head_db < 2.5 || a.rise_ms > 2.0 || a.rms < -26.5 {
+        if a.head_db < 3.5 || a.rise_ms > 2.0 || a.rms < -26.5 {
             bad.push(format!("seed {seed} {:?}: {a:?}", synth_name(&s, "lead")));
         }
     }

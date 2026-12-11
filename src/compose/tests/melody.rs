@@ -295,7 +295,7 @@ fn build_roll() {
     let mut bad = vec![];
     let mut rates = vec![];
     for g in GENRES {
-        let (mut builds, mut rolled, mut songs) = (0, 0, 0);
+        let (mut builds, mut rolled, mut songs, mut thirty2) = (0, 0, 0, 0);
         for seed in 1..=20 {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} {seed}");
@@ -372,6 +372,21 @@ fn build_roll() {
                 if !matches!((first, last), (Some(f), Some(l)) if l <= 0.5 + 1e-6 && l <= f) {
                     bad.push(format!("{id} {}: 間隔 {first:?} → {last:?}", sec.name));
                 }
+                // 最後は 32 分まで細かくなる: 最後の小節 (最後の 1 拍は空き) の発音間隔の最小が 32 分
+                // (転調の準備の和音の上で休むビルドは最後の小節が空のことがあるので、割合で見る)
+                let tail: Vec<f64> = roll
+                    .iter()
+                    .map(|x| x.beat)
+                    .filter(|&x| x >= e - 4.0 - 1e-6)
+                    .collect();
+                let min = tail
+                    .windows(2)
+                    .map(|w| w[1] - w[0])
+                    .fold(f64::MAX, f64::min);
+                thirty2 += ((min - 0.125).abs() < 1e-6) as usize;
+                if min < 0.125 - 1e-6 {
+                    bad.push(format!("{id} {}: 32 分より細かい {min}", sec.name));
+                }
             }
             // 強さ: ロールの clip ごとに上がっていき、最後は 100 以上
             for t in s
@@ -396,7 +411,14 @@ fn build_roll() {
             }
             songs += any as usize;
         }
-        println!("{g:?}: ロールのあるビルド {rolled} / {builds}、曲 {songs} / 20");
+        println!(
+            "{g:?}: ロールのあるビルド {rolled} / {builds}、曲 {songs} / 20、32 分まで {thirty2}"
+        );
+        if thirty2 * 10 < rolled * 8 {
+            bad.push(format!(
+                "{g:?}: 32 分まで細かくなるロール {thirty2} / {rolled}"
+            ));
+        }
         rates.push((g, rolled, builds));
     }
     // ハウス・トランス・EDM のどれでも出る
@@ -812,7 +834,8 @@ impl LeadRhythm {
         s: &crate::score::Score,
         pick: impl Fn(&crate::score::Section) -> bool,
     ) {
-        let ev = stats::expand(s, "lead");
+        // 鳴っている粒で数える (ユーロビートのサビの 16 分の連打は 1 打ずつ)
+        let ev = stats::expand_hits(s, "lead");
         for sec in s.sections.iter().filter(|x| pick(x)) {
             let (a, b) = (
                 (sec.at - 1) as f64 * 4.0,
@@ -872,29 +895,61 @@ pub(super) fn is_sabi(x: &crate::score::Section) -> bool {
     x.name.starts_with("sabi")
 }
 
-/// ユーロビートのサビの主旋律はリフのように刻む (docs/melody.md 6.7): 8 分以下の音が 8 割以上、1 小節に 6 音以上、
-/// 2 拍以上伸ばす音はフレーズ末 (4 小節単位の最後の小節) だけ。B メロ (vox) はサビより音数が少ない (対比を残す)。
-/// 改善前は 8 分以下 51%・1 小節 5.0 音・2 拍以上の音の 54% がフレーズ末以外
+/// ユーロビートのサビの主旋律はシンセリフのように 16 分で刻み、長い音は同じ高さの連打にする (docs/melody.md 6.12):
+/// 鳴っている粒の `MIN_16TH` 以上が 16 分、1 小節 `MIN_PER_BAR` 打以上、隣どうしが同じ高さの対が `MIN_SAME` 以上、
+/// 2 小節ごとの切れ目の直前 16 分が休符の割合 `MIN_BREATH` 以上 (連打が切れ目なく続かない)、連打の強弱が 3 種類以上。
+/// B メロ (vox) はサビより音数が少ない (対比を残す)。改善前 (6.7 の 8 分主体) は 16 分 0.18・1 小節 7.4 音・同じ高さ 0.19
 #[test]
 fn eurobeat_chorus_chops() {
+    const MIN_16TH: f64 = 0.8;
+    const MIN_PER_BAR: f64 = 10.0;
+    const MIN_SAME: f64 = 0.4;
+    const MIN_BREATH: f64 = 0.7;
     let mut bad = vec![];
     for seed in SEEDS.iter().copied().chain(100..120) {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         let mut r = LeadRhythm::default();
         r.add(&s, is_sabi);
         let id = format!("seed {seed}");
-        if r.short() < 0.8 {
-            bad.push(format!("{id}: 8 分以下の音 {:.2}", r.short()));
-        }
-        if r.per_bar() < 6.0 {
-            bad.push(format!("{id}: 1 小節 {:.1} 音", r.per_bar()));
-        }
-        if r.long.0 != r.long.1 {
+        let same = r.same.0 as f64 / r.same.1.max(1) as f64;
+        if r.share(0) < MIN_16TH || r.per_bar() < MIN_PER_BAR || same < MIN_SAME {
             bad.push(format!(
-                "{id}: 2 拍以上の音 {} のうちフレーズ末以外 {}",
-                r.long.0,
-                r.long.0 - r.long.1
+                "{id}: 16 分 {:.2} / 1 小節 {:.1} 打 / 同じ高さの連打 {same:.2}",
+                r.share(0),
+                r.per_bar()
             ));
+        }
+        // 2 小節ごとの切れ目の直前 16 分に鳴っている粒が無い割合
+        let hits = stats::expand_hits(&s, "lead");
+        let (mut cuts, mut rests) = (0, 0);
+        for x in s.sections.iter().filter(|x| is_sabi(x)) {
+            let a = (x.at - 1) as f64 * 4.0;
+            for k in 1..=x.bars / 2 {
+                let b = a + k as f64 * 8.0;
+                cuts += 1;
+                rests += !hits
+                    .iter()
+                    .any(|e| e.beat < b - 1e-9 && e.beat + e.dur > b - 0.25 + 1e-9)
+                    as usize;
+            }
+        }
+        let breath = rests as f64 / cuts.max(1) as f64;
+        if breath < MIN_BREATH {
+            bad.push(format!("{id}: 2 小節の切れ目の休符 {breath:.2}"));
+        }
+        // 連打の強弱 (3+3+2 のアクセント): 刻んだ clip のベロシティが 3 種類以上
+        let vels: BTreeSet<Option<u8>> = s
+            .clips
+            .iter()
+            .filter(|(k, _)| stats::is_chop(k) && !stats::is_harm(k))
+            .flat_map(|(_, c)| c.notes.iter().flat_map(|n| n.0.iter()))
+            .filter_map(|t| match t {
+                crate::score::Token::Note { vel, .. } => Some(*vel),
+                _ => None,
+            })
+            .collect();
+        if vels.len() < 3 {
+            bad.push(format!("{id}: 連打のベロシティ {vels:?}"));
         }
         let vox = stats::expand(&s, "vox");
         let bmelo: f64 = s

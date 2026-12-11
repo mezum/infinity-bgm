@@ -37,7 +37,15 @@ pub(crate) enum Role {
     Appoggiatura,
     /// アウフタクト
     Pickup,
+    /// 長い音を 16 分の連打に刻んだ 2 打目以降 (ユーロビートのサビ。`chop_sabi`)
+    Repeat,
+    /// ビルドのロールの最後の段: 16 分の枠を 32 分 2 打で鳴らす (`build_roll`・`to_seq`)
+    Roll32,
 }
+
+/// 連打 (`Role::Repeat`) のベロシティ (半小節 8 つの 16 分の位置ごと)。3+3+2 の頭 (0・3・6) を強く、
+/// 8 分の表をやや強く、16 分の裏を弱くして、機械的な均一の連打にしない。音の変わり目 (連打の 1 打目) は既定の強さ
+const REPEAT_VEL: [u8; 8] = [96, 70, 80, 92, 76, 70, 92, 74];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Note {
@@ -1697,7 +1705,8 @@ pub(crate) fn tease(
 }
 
 /// ビルドのメロディのロール (docs/melody.md 6.9): 直前のセクションの主旋律の最後の 2 小節から断片を取り、
-/// スネアロールと同じ段 (ビルドの最後の 8 小節を 4 段) で繰り返しの単位を 1 小節 → 2 拍 → 1 拍 → 半拍と詰める。
+/// ビルドの最後の 8 小節で繰り返しの単位を 1 小節 (2 小節分) → 2 拍 (2 小節) → 1 拍 → 半拍 → 16 分 → 32 分 (各 1 小節) と
+/// スネアロールのように詰める (4 小節のビルドは各段が半分)。
 /// 16 小節のビルドの前半 (ロール無しの溜め) は 2 小節の断片をそのまま繰り返す。最後の 1 拍はドロップの弱起と
 /// フィルのために空ける。音はビルドのコードに合わせ、すべて近いコードトーン (±3 段) へ寄せる (無ければ休む。
 /// 速い反復の中の経過音は和声的に浮くので残さない)。断片が無ければ空
@@ -1722,17 +1731,24 @@ pub(crate) fn build_roll(h: &Harm, src: &[Note], src_end: i32, at: i32, bars: i3
     let one = shift(&one, -o, 0);
     let two = frag(last2, 2 * BAR);
     let rb = bars.min(8);
-    let q = (rb / 4).max(1);
     let end = at + bars * BAR - 4;
     let head = at + (bars - rb) * BAR;
-    let mut stages = vec![(at, head, &two, 2 * BAR)];
-    for (k, unit) in [BAR, 8, 4, 2].into_iter().enumerate() {
-        let s = head + k as i32 * q * BAR;
-        let e = if k == 3 { end } else { s + q * BAR };
-        stages.push((s, e, &one, unit));
+    let mut stages = vec![(at, head, &two, 2 * BAR, Role::Chord)];
+    // ロールの区間 (8 小節) の割り振り: 1 小節 2 小節分 → 2 拍 2 小節 → 1 拍・半拍・16 分 各 1 小節 → 32 分 (最後の小節、
+    // 最後の 1 拍は空き)。4 小節のビルドは半分ずつ。32 分の段は 16 分の枠に `Role::Roll32` を置き、`to_seq` が 2 打にする
+    let mut s = head;
+    for (unit, w) in [(BAR, 2), (8, 2), (4, 1), (2, 1), (1, 1), (1, 1)] {
+        let e = s + w * rb * BAR / 8;
+        let role = if s + w * rb * BAR / 8 >= head + rb * BAR {
+            Role::Roll32
+        } else {
+            Role::Chord
+        };
+        stages.push((s, e.min(end), &one, unit, role));
+        s = e;
     }
     let mut out = vec![];
-    for (s, e, piece, unit) in stages {
+    for (s, e, piece, unit, role) in stages {
         let mut t = s;
         while t < e {
             for n in piece.iter().filter(|n| n.start < unit && t + n.start < e) {
@@ -1740,7 +1756,7 @@ pub(crate) fn build_roll(h: &Harm, src: &[Note], src_end: i32, at: i32, bars: i3
                 out.push(Note {
                     start,
                     len: n.len.min(unit - n.start).min(e - start),
-                    role: Role::Chord,
+                    role,
                     ..*n
                 });
             }
@@ -2211,6 +2227,26 @@ pub(crate) fn to_seq(pickup: i32, notes: &[Note], len: i32) -> NoteSeq {
                     toks.push(Token::Bar);
                 }
                 let dur = p as f64 / 4.0;
+                // ロールの 32 分の段: 16 分の枠ごとに 32 分 2 打。音の長さは半分 (64 分 + 64 分休符) にして、
+                // 前の打の尾で次の打の頭が埋もれないようにする
+                if let Some(n) = n.filter(|n| n.role == Role::Roll32) {
+                    let pitches = vec![Pitch::Degree {
+                        deg: n.step.rem_euclid(7) + 1,
+                        acc: n.acc,
+                        oct: n.step.div_euclid(7),
+                    }];
+                    for _ in 0..2 * p {
+                        toks.push(Token::Note {
+                            pitches: pitches.clone(),
+                            dur: 1.0 / 16.0,
+                            vel: None,
+                            tie: false,
+                        });
+                        toks.push(Token::Rest { dur: 1.0 / 16.0 });
+                    }
+                    s += p;
+                    continue;
+                }
                 toks.push(match n {
                     Some(n) => Token::Note {
                         pitches: vec![Pitch::Degree {
@@ -2220,7 +2256,10 @@ pub(crate) fn to_seq(pickup: i32, notes: &[Note], len: i32) -> NoteSeq {
                         }],
                         dur,
                         // 16 分裏の短い音 (経過音など) だけ弱く
-                        vel: if n.start.rem_euclid(2) == 1 && n.len == 1 && n.role != Role::Pickup {
+                        vel: if n.role == Role::Repeat {
+                            Some(REPEAT_VEL[n.start.rem_euclid(8) as usize])
+                        } else if n.start.rem_euclid(2) == 1 && n.len == 1 && n.role != Role::Pickup
+                        {
                             Some(82)
                         } else {
                             None
@@ -2254,7 +2293,11 @@ pub(crate) fn shape(pickup: i32, notes: &[Note]) -> (Shape, i32) {
     let s0 = notes.first().map_or(0, |n| n.step);
     let v = notes
         .iter()
-        .map(|n| (n.start, n.len, n.step - s0, n.acc))
+        // 連打の 2 打目以降は強弱が音の変わり目と違うので、同じ高さの音の変わり目とは別の形にする
+        .map(|n| {
+            let rep = 100 * (n.role == Role::Repeat) as i32;
+            (n.start, n.len, n.step - s0, n.acc + rep)
+        })
         .collect();
     ((pickup, v), s0)
 }

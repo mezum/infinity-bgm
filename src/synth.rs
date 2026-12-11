@@ -169,7 +169,9 @@ pub enum Preset {
     BigroomPluck,
     BigroomGrowl,
     EuroBrass,
-    EuroOrchHit,
+    /// オーケストラヒット (どのジャンルでも使える共通の音色。旧名 `euro_orch_hit` でも読める)
+    #[serde(alias = "euro_orch_hit")]
+    OrchHit,
     EuroBass,
     EuroLead,
     EuroHyperSaw,
@@ -817,13 +819,28 @@ impl Preset {
                     depth: 0.5,
                 });
             }
-            Preset::EuroOrchHit => {
-                // オーケストラヒット風: saw × 3 + 1 オクターブ上の矩形波 + sub + ノイズを短く (和音を複数オクターブで重ねて使う)
-                (s.unison, s.detune, s.spread, s.sub, s.noise) = (3, 0.12, 0.8, 0.4, 0.25);
-                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.45, 12.0);
-                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.001, 0.3, 0.0, 0.15);
+            Preset::OrchHit => {
+                // オーケストラヒット (Fairlight CMI の ORCH5 風。docs/sound_design.md「オーケストラヒット」): 弦・金管・打楽器が
+                // 同時に鳴る 1 発。弦 = saw × 5 を広めにデチューン、金管 = 同じ高さの細いパルス (鼻にかかった倍音)、
+                // 低弦・ティンパニの胴 = 1 オクターブ下の saw、打楽器 = 頭 40 ms のノイズの打撃。フィルタは頭だけ開いて
+                // すぐ閉じる (金管の「パッ」、4 kHz より上は出しすぎない)。速い減衰 (D 300 ms・S 0) と、頭が 0.5 半音高く
+                // 200 ms で落ちるピッチ (サンプラーで低く移調した録音の打撃の揺れ)。和音を 2 オクターブ半に重ねて使う。
+                // 8 bit の粗さはチェーンの crush で足す
+                (s.unison, s.detune, s.spread, s.uni_mix) = (5, 0.16, 0.8, 0.8);
+                (s.sub, s.sub_wave) = (0.55, Wave::Saw);
+                (s.osc2, s.osc2_level, s.osc2_pitch, s.duty) = (Wave::Pulse, 0.35, 0.0, 0.25);
+                (s.noise, s.noise_decay) = (0.5, 0.04);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (12, 0.001, 0.3, 0.0, 0.08);
                 (f.mode, f.cutoff, f.reso, f.env, f.decay) =
-                    (FilterMode::Lp, 2500.0, 0.1, 1.5, 0.15);
+                    (FilterMode::Lp, 1600.0, 0.15, 1.8, 0.08);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.2,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Pitch, 0.5);
+                route(&mut s, ModSrc::Env2, ModDst::Detune, 0.8);
             }
             Preset::EuroBass => {
                 // オクターブベース: saw + 1 オクターブ下の矩形波、ゲート 50% の歯切れ

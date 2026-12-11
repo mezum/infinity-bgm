@@ -117,17 +117,22 @@ fn vibrato(s: &mut SynthParams, rate: f32, delay: f32, depth: f32) {
     });
 }
 
-/// ユーロビートのリフ・主旋律のアタック (docs/sound_design.md「主役の聞き取りやすさ」): 頭だけ大きくすぐ落とす
-/// (D 80 ms = 時定数 20 ms で S 0.45 へ) + フィルタエンベロープで頭を明るく (+1.8 oct、60 ms)。
-/// 持続が下がる分は音量 `PUNCH_GAIN` で戻す (頭は上がり、16 分のリフの RMS は従来の ±1 dB)
+/// ユーロビートのリフ・主旋律のアタック (docs/sound_design.md「主役の聞き取りやすさ」「ユーロビートのリード」): 頭だけ大きく
+/// すぐ落とす (D 50 ms で S 0.35 へ) + フィルタエンベロープで頭を明るく (+2.2 oct、40 ms)、リリースは 40 ms までに縮める
+/// (サビの 16 分の連打の粒が前の音の尾で埋まらない。2026-12 に D 80 ms・S 0.45・+1.8 oct 60 ms・リリースは音源のまま
+/// から変更)。持続が下がる分は音量 `PUNCH_GAIN` で戻す
 fn punch(s: &mut SynthParams) {
-    (s.attack, s.decay, s.sustain) = (0.001, 0.08, 0.45);
-    s.filter.env = s.filter.env.max(1.8);
-    s.filter.decay = 0.06;
+    (s.attack, s.decay, s.sustain) = (0.001, 0.05, 0.35);
+    s.release = s.release.min(0.04);
+    s.filter.env = s.filter.env.max(2.2);
+    s.filter.decay = 0.04;
 }
 
-/// `punch` の持続の低下 (S 0.75 前後 → 0.45) を戻す音量の倍率 (+2.9 dB)
-const PUNCH_GAIN: f32 = 1.4;
+/// `punch` の持続の低下 (S 0.75 前後 → 0.35) を戻す音量の倍率 (+4.9 dB)
+const PUNCH_GAIN: f32 = 1.75;
+
+/// リリースの長い音源 (euro_lead 200 ms・supersaw 250 ms) は `punch` で 40 ms に縮めた分の尾も無くなるので、さらに +0.8 dB
+const CUT_GAIN: f32 = 1.1;
 
 fn route(s: &mut SynthParams, src: ModSrc, dst: ModDst, depth: f32) {
     s.mods.push(ModRoute { src, dst, depth });
@@ -899,19 +904,26 @@ fn fx_tracks(b: &mut Builder, g: Genre) {
         none,
     );
     if family(g) == Family::Euro {
-        // オーケストラヒット: 和音を複数オクターブで 1 発 (follow: chord)
+        // オーケストラヒット: 和音を 2 オクターブ半に重ねて 1 発 (follow: chord)。古い 8 bit サンプラーの粗さを crush で
+        // 足し (8 bit・2 サンプルのホールド = 24 kHz 相当を半分混ぜる)、その後のローパスで 4 kHz より上の量化ノイズを抑える。
+        // 共通の音色なので他のジャンルでも同じチェーンで使える
         b.track(
             "orch",
-            synth(Some(Preset::EuroOrchHit), |s| {
-                adsr(s, 0.001, 0.3, 0.0, 0.15);
-            }),
-            0.1,
+            synth(Some(Preset::OrchHit), |_| {}),
+            // 旧 euro_orch_hit (0.1) と 1 発の RMS を揃える (低域が増え、減衰が速くなった分)
+            0.14,
             0.0,
             vec![
+                fx!(Crush {
+                    bits: 8.0,
+                    downsample: 2.0,
+                    mix: 0.5
+                }),
                 fx!(Eq {
-                    hp: 150.0,
+                    hp: 70.0,
                     mid2: 2.0,
-                    mid2_freq: 2000.0
+                    mid2_freq: 1500.0,
+                    lp: 5000.0
                 }),
                 sidechain(3.0, 4.0, 2.0, 100.0),
                 tail(0.75, 0.15),
@@ -1728,7 +1740,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 adsr(s, 0.004, 0.3, 0.8, 0.2);
                 punch(s);
             }),
-            0.19 * PUNCH_GAIN,
+            0.19 * PUNCH_GAIN * CUT_GAIN,
             vec![
                 presence(220.0),
                 sd.motion.fx(0.4),
@@ -1788,7 +1800,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 }
             }),
             if family(g) == Family::Euro {
-                0.18 * PUNCH_GAIN
+                0.18 * PUNCH_GAIN * CUT_GAIN
             } else {
                 0.18
             },

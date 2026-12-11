@@ -201,9 +201,24 @@ impl Ctx {
 }
 
 /// トラックのノートを展開する (タイで繋がった同じ高さの音は 1 音にまとめる)
-/// ハモリ ([`is_harm`]。主旋律の指標は和音のトップノート = 主旋律で数える) とビルドのロール ([`is_roll`]) は除く
+/// ハモリ ([`is_harm`]。主旋律の指標は和音のトップノート = 主旋律で数える) とビルドのロール ([`is_roll`]) は除く。
+/// 16 分の連打に刻んだ clip ([`is_chop`]) は、続けて鳴る同じ高さの音を 1 音にまとめる (旋律の線として数える)
 pub(crate) fn expand(s: &Score, track: &str) -> Vec<Ev> {
     expand_sel(s, track, Sel::Main, false)
+}
+
+/// ユーロビートのサビで長い音を 16 分の連打に刻んだ clip の名前の接尾辞 (docs/melody.md 6.12)。
+/// 旋律の指標 ([`expand`] ほか) は連打を 1 音にまとめ、鳴っている粒 (リズム) は [`expand_hits`] で数える
+pub const CHOP_SUFFIX: &str = "_rep";
+
+pub fn is_chop(clip: &str) -> bool {
+    clip.ends_with(CHOP_SUFFIX)
+}
+
+/// [`expand`] と同じだが、連打に刻んだ clip ([`is_chop`]) の音を 1 打ずつ数える (リズムの指標用)
+#[cfg(test)]
+pub(crate) fn expand_hits(s: &Score, track: &str) -> Vec<Ev> {
+    expand_opt(s, track, Sel::Main, false, false)
 }
 
 /// ハモリ (主旋律の盛り上がる数音に重ねた下の音) の clip の名前の接頭辞。リードのトラックに主旋律と重ねて
@@ -248,6 +263,10 @@ pub(crate) fn expand_chord_mono(s: &Score, track: &str) -> Vec<Ev> {
 }
 
 fn expand_sel(s: &Score, track: &str, sel: Sel, chord_mono: bool) -> Vec<Ev> {
+    expand_opt(s, track, sel, chord_mono, true)
+}
+
+fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bool) -> Vec<Ev> {
     let cx = Ctx::new(s);
     let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
         return vec![];
@@ -265,6 +284,7 @@ fn expand_sel(s: &Score, track: &str, sel: Sel, chord_mono: bool) -> Vec<Ev> {
     }) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
+        let chop = merge_chop && is_chop(&p.clip);
         let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
         let tf = Transform {
             transpose: p.transpose,
@@ -301,7 +321,10 @@ fn expand_sel(s: &Score, track: &str, sel: Sel, chord_mono: bool) -> Vec<Ev> {
                                 .iter()
                                 .fold(0u16, |m, &x| m | 1 << (croot + x).rem_euclid(12))
                         });
-                        if tied && out.last().is_some_and(|l| l.midi == midi) {
+                        let joined = out.last().is_some_and(|l| {
+                            l.midi == midi && (tied || (chop && (l.beat + l.dur - b).abs() < 1e-9))
+                        });
+                        if joined {
                             out.last_mut().unwrap().dur += dur;
                         } else {
                             out.push(Ev {
