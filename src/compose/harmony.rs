@@ -640,6 +640,12 @@ pub(super) fn colorize(
             ("borrowed iv", 0.35),
             ("secondary dominant", 0.25),
         ],
+        // シンセウェーブ: 借用の bVI–bVII (80 年代の映画・ポップの明るい陰り) が主
+        Genre::Synthwave => &[
+            ("borrowed bVI-bVII", 0.45),
+            ("borrowed iv", 0.25),
+            ("secondary dominant", 0.3),
+        ],
         // テクノはサビの素材に彩りを入れない (plan の n_hook が 0)。ビルドの素材 (rising でしか使わない) 用
         Genre::Techno => &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
         // ディープハウス: 短調系のサブドミナント (ドリアの IV・借用の iv) の色が主。属和音の副次和音は少なめ
@@ -715,6 +721,7 @@ pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
         Genre::Techno => 0.0,
         Genre::DeepHouse => 0.1,
         Genre::Dubstep => 0.08,
+        Genre::Synthwave => 0.08,
     };
     rng.chance(p) as usize
 }
@@ -976,6 +983,15 @@ pub(super) fn builds(
             ("short loop", 0.1),
             ("subdominant hold", 0.1),
             ("descending", 0.1),
+        ],
+        // シンセウェーブ: プリコーラスらしく上がる・下がる進行が主 (歌もの風)。ドロップのループの引き継ぎも
+        Genre::Synthwave => &[
+            ("rising", 0.3),
+            ("drop loop", 0.2),
+            ("descending", 0.15),
+            ("subdominant hold", 0.15),
+            ("contrast", 0.1),
+            ("hold", 0.1),
         ],
         // EDM: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループをそのまま・短くして使う
         Genre::Edm => &[

@@ -100,13 +100,16 @@ pub enum Genre {
     #[serde(alias = "deep-house")]
     DeepHouse,
     Dubstep,
+    #[serde(alias = "outrun", alias = "retrowave")]
+    Synthwave,
 }
 
 impl Genre {
     /// 生成できるジャンルの一覧 (CLI のヘルプ・エラーメッセージ・GUI のトグルの並び)。ジャンルを足すときは
     /// enum の末尾に足し (enum の番号は乱数の種に混ぜているので、途中に入れると既存のジャンルの曲が変わる)、
     /// ここには表示したい位置に入れる (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)
-    pub const ALL: [Genre; 8] = [
+    pub const ALL: [Genre; 9] = [
+        Genre::Synthwave,
         Genre::DeepHouse,
         Genre::House,
         Genre::Techno,
@@ -128,6 +131,7 @@ impl Genre {
             Genre::Techno => "techno",
             Genre::DeepHouse => "deephouse",
             Genre::Dubstep => "dubstep",
+            Genre::Synthwave => "synthwave",
         }
     }
 
@@ -142,6 +146,7 @@ impl Genre {
             Genre::Techno => "Techno",
             Genre::DeepHouse => "Deep House",
             Genre::Dubstep => "Dubstep",
+            Genre::Synthwave => "Synthwave",
         }
     }
 }

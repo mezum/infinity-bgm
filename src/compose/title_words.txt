@@ -467,3 +467,25 @@ Victory|T|sports|B+|abstract
 Champions|T|sports|B+|group
 Glory|T|sports|B+|abstract
 the Stadium|T|sports|N+|arena
+# ---- レトロ (synthwave。他のジャンルの重みは 0) ----
+Retro|A|retro|N|cruise,tape
+Analog|A|retro|N|tape,glow,dreams
+Pastel|A|retro|B|glow,coast
+Crimson|A|retro|N|glow,coast
+Sunset|M|retro|B|cruise,coast
+Cassette|M|retro|N|dreams
+Palm|M|retro|B|coast
+Laser|M|retro|N+|glow
+Highway|N|retro|N|cruise,the
+Coastline|N|retro|B|coast,the
+Afterglow|N|retro|N|glow
+Horizon|N|retro|N|glow,coast,the
+Dreams|H|retro|N|dreams
+Memories|H|retro|N-|dreams
+Cruise|H|retro|N|cruise
+Glow|H|retro|N|glow
+Tapes|H|retro|N|tape
+Echoes|O|retro|N-|era
+Memories|O|retro|N-|era
+the Eighties|T|retro|N|era
+Tomorrow|T|retro|B|era

@@ -91,6 +91,8 @@ fn head(r: &mut Rng, g: Genre, early: bool) -> Vec<Spec> {
         Genre::Edm => (0.3, 0.5, 0.2),
         // ダブステップ: 重ねる繋ぎに使えるよう、イントロは 8 小節が主
         Genre::Dubstep => (0.2, 0.55, 0.25),
+        // シンセウェーブ: 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)
+        Genre::Synthwave => (0.25, 0.6, 0.15),
         // テクノは DJ 向けにイントロを長めに (16 小節が多い)
         Genre::Techno => (0.1, 0.4, 0.5),
         // ディープハウスも DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
@@ -502,6 +504,7 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
         Genre::Chiptune => 0.12,
         Genre::Techno => 0.2,
         Genre::Dubstep => 0.25,
+        Genre::Synthwave => 0.25,
     };
     // ユーロビートの最後のサビの前はキメ (全休止) があるので除く
     let last_drop = f.iter().rposition(|x| x.0 == Drop);
@@ -649,7 +652,8 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                 (GapFill::Swell, 0.25),
             ],
             Genre::Eurobeat => &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],
-            Genre::Dubstep => &[
+            // シンセウェーブ: ゲートリバーブのスネア / タムで埋める (Snare のフィル)
+            Genre::Dubstep | Genre::Synthwave => &[
                 (GapFill::Snare, 0.45),
                 (GapFill::Kick, 0.2),
                 (GapFill::Swell, 0.35),
@@ -684,7 +688,14 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                 .flat_map(|t| &t.clips)
                 .any(|pl| pl.param.is_none() && pl.at == Pos::bar(drop));
             if !placed {
-                fx_at(b, swell, drop, flen);
+                // 16 分のリバースシンバルは吸い込みに聞こえないので半拍以上に (ギャップは閉じたまま、
+                // 吸い込みが半拍前から鳴る)。ponytail: シンセウェーブだけ (他のジャンルの譜面を変えないため)
+                let len = if p.genre == Genre::Synthwave {
+                    flen.max(0.5)
+                } else {
+                    flen
+                };
+                fx_at(b, swell, drop, len);
             }
             // 吸い込み系の FX はフィルの頭から鳴らす
             for fx in [

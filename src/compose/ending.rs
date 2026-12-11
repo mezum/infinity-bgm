@@ -201,6 +201,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
         Genre::House | Genre::Eurobeat | Genre::Techno | Genre::DeepHouse => "bass_off",
         Genre::Trance => "bass_roll",
         Genre::Edm | Genre::Dubstep => "bass_sus",
+        Genre::Synthwave => "bass_sw16",
         Genre::Chiptune => "bass_oct",
     };
     let &(pat, text, _, fill) = BASS

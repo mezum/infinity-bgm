@@ -169,6 +169,8 @@ impl Feel {
             Genre::House => -0.5,
             // ディープハウスは落ち着いた曲 (勢いは低め)
             Genre::DeepHouse => -0.8,
+            // シンセウェーブは中くらいのテンポで流す曲 (勢いは少し低め)
+            Genre::Synthwave => -0.3,
             _ => 0.0,
         };
         // テンポはジャンルの範囲の中での位置 (中央 0、端 ±1)
@@ -218,6 +220,13 @@ fn theme_weight(theme: &str, genre: Genre) -> f64 {
         (Genre::Chiptune, "adventure" | "fantasy") => 1.5,
         (Genre::Chiptune, "action") => 1.0,
         (Genre::Chiptune, "sports") => 0.8,
+        // シンセウェーブ: 80 年代の懐かしさ (レトロ)・夜の都会・ネオン・時間
+        (Genre::Synthwave, "retro") => 3.0,
+        (Genre::Synthwave, "city") => 1.5,
+        (Genre::Synthwave, "cyber" | "time") => 1.0,
+        (Genre::Synthwave, "race") => 0.4,
+        // レトロの語彙はシンセウェーブだけ (他のジャンルの曲名の選び方を変えない)
+        (_, "retro") => 0.0,
         (_, "cozy" | "race") => 0.15,
         _ => 0.25,
     }

@@ -28,6 +28,8 @@ fn mood_limits() {
             Genre::DeepHouse => 0.9,
             // ダブステップ (メロディック寄り) は短調が主 (docs/genres.md「ダブステップ」)。長調は 3 割
             Genre::Dubstep => 0.85,
+            // シンセウェーブは短調の哀愁が主 (docs/genres.md「シンセウェーブ」)。長調・ミクソリディアは 4.5 割
+            Genre::Synthwave => 0.8,
             Genre::House | Genre::Edm => 0.55,
         };
         println!("{g:?}: 短調 {minor:.2} (上限 {hi})");

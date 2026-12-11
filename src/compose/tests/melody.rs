@@ -284,6 +284,70 @@ fn pre_chorus_melody() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 一時転調から戻る (と行く) ビルドのロール: 転調のセクションへの弱起は消す (`emit_melody`) が、消える弱起が前の
+/// フレーズの末尾を削って直前の 2 小節の主旋律が消え、作曲時には有ったその主旋律からロールを作っていた
+/// (シンセウェーブの追加中の seed 12 の break 1 → build 2 (key +3 home)。今の作曲では house 3198・trance 1553 など)。
+/// 全ジャンルの 300 曲と修正前に食い違った曲で、直前の 2 小節の主旋律の有無とロールの有無が一致する
+#[test]
+fn build_roll_after_away_return() {
+    use crate::compose::harmony::ModKind;
+    let (mut n, mut bad) = (0, vec![]);
+    // 修正前に食い違った曲 (5000 seed の走査で見つけたもの) + 全ジャンルの 300 曲
+    let known = [
+        (Genre::Synthwave, 962),
+        (Genre::Synthwave, 1196),
+        (Genre::House, 3198),
+        (Genre::Trance, 1553),
+        (Genre::Trance, 2824),
+    ];
+    let songs = GENRES
+        .into_iter()
+        .flat_map(|g| (1..=300).map(move |s| (g, s)))
+        .chain(known);
+    {
+        for (g, seed) in songs {
+            let p = plan_for(g, seed, &Options::default());
+            let ats: Vec<u32> = p
+                .mods
+                .iter()
+                .filter(|x| x.kind != ModKind::Lift)
+                .map(|x| x.bar)
+                .collect();
+            if ats.is_empty() {
+                continue;
+            }
+            let s = generate(g, seed, &Options::default());
+            for sec in s.sections.iter().filter(|x| ats.contains(&x.at)) {
+                if !sec.name.starts_with("build") || matches!(g, Genre::Techno | Genre::Dubstep) {
+                    continue;
+                }
+                n += 1;
+                let (a, e) = (
+                    (sec.at - 1) as f64 * 4.0,
+                    (sec.at + sec.bars - 1) as f64 * 4.0,
+                );
+                let roll = ["lead", "keys"]
+                    .iter()
+                    .flat_map(|t| stats::expand_roll(&s, t))
+                    .any(|x| x.beat >= a - 1e-6 && x.beat < e);
+                let melody = ["lead", "keys"]
+                    .iter()
+                    .flat_map(|t| stats::expand(&s, t))
+                    .any(|x| x.beat >= a - 8.0 - 1e-6 && x.beat < a);
+                if melody != roll {
+                    bad.push(format!(
+                        "{g:?} {seed} {}: 直前の主旋律 {melody}・ロール {roll}",
+                        sec.name
+                    ));
+                }
+            }
+        }
+    }
+    println!("一時転調のビルド {n}");
+    assert!(n >= 20, "{n}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// ビルドのメロディのロール (docs/melody.md 6.9): 直前のセクションの最後の 2 小節に主旋律 (lead / keys) があるビルドには、
 /// 同じトラックでその断片のロールがあり、無いビルドには無い (ユーロビート・チップチューンはビルドが無いので無し、
 /// テクノは対象外)。

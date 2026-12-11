@@ -202,6 +202,12 @@ pub enum Preset {
     DubKeys,
     DubReese,
     DubSiren,
+    SynthBass,
+    SynthPad,
+    SynthBrass,
+    SynthArp,
+    SynthLead,
+    SynthKeys,
     /// 以下は楽器系 (鍵盤・ストリングス・ギター)
     Rhodes,
     Wurli,
@@ -1318,6 +1324,71 @@ impl Preset {
                 };
                 route(&mut s, ModSrc::Lfo1, ModDst::Pitch, 5.0);
             }
+            // --- シンセウェーブ (docs/sound_design.md「シンセウェーブ」) ---
+            Preset::SynthBass => {
+                // アナログのシーケンスベース: saw + 1 オクターブ下の矩形波 (サブ)、ローパス 700 Hz に 1 オクターブの
+                // フィルタエンベロープ (80 ms) で「ブッ」と頭を立てる。16 分の連打で切れるよう短め (D 0.1 S 0.6)。モノ
+                (s.sub, s.sub_wave, s.voices) = (0.5, Wave::Square, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 0.1, 0.6, 0.05);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 700.0, 0.25, 1.0, 0.08);
+            }
+            Preset::SynthPad => {
+                // Juno 風のパッド: saw × 4 (デチューン 0.12) + 薄い矩形波、ローパス 2 kHz、立ち上がり 0.3 秒。
+                // 広がりはチェーンのコーラス (Juno のコーラス) で付ける
+                (s.unison, s.detune, s.spread) = (4, 0.12, 0.7);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.25, 0.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.3, 1.0, 0.85, 0.9);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 2000.0, 0.1);
+            }
+            Preset::SynthBrass => {
+                // ポリシンセのブラス (OB 風): saw × 2 + パルス 0.35、フィルタが 60 ms かけて開いて少し閉じる。
+                // euro_brass (40 ms・saw × 3 + saw) より遅く柔らかい
+                (s.unison, s.detune, s.spread) = (2, 0.09, 0.6);
+                (s.osc2, s.osc2_level, s.osc2_pitch, s.duty) = (Wave::Pulse, 0.45, 0.0, 0.35);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.02, 0.35, 0.6, 0.18);
+                (f.mode, f.cutoff, f.reso, f.env) = (FilterMode::Lp, 800.0, 0.12, 2.0);
+                (f.attack, f.decay, f.sustain, f.release) = (0.06, 0.3, 0.4, 0.15);
+            }
+            Preset::SynthArp => {
+                // アルペジオのプラック: パルス 0.3、減衰 0.15 秒、フィルタを頭だけ開く (ディレイで飛ばす前提)
+                (s.osc, s.duty) = (Wave::Pulse, 0.3);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.002, 0.15, 0.0, 0.1);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1600.0, 0.2, 1.2, 0.07);
+            }
+            Preset::SynthLead => {
+                // アナログのリード: saw + わずかにずらした矩形波 (osc2 +0.08 半音のうなり)、ローパス 3 kHz、
+                // モノのグライド 60 ms、遅れて掛かるビブラート (5 Hz ±0.25 半音、0.3 秒後)
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.5, 0.08);
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.06, 0.008, 0.4, 0.75, 0.2);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 3000.0, 0.15, 0.5, 0.15);
+                s.lfo1 = LfoParams {
+                    rate: 5.0,
+                    delay: 0.3,
+                    ..Default::default()
+                };
+                route(&mut s, ModSrc::Lfo1, ModDst::Pitch, 0.25);
+            }
+            Preset::SynthKeys => {
+                // DX7 風のエレピ (「ガラス」の音): FM 比 14 の鐘を頭だけ + 比 1 の胴。rhodes・fm_epiano より硬く明るい。
+                // 鐘の高い側帯波は高い音ほど浅く、ローパス 4 kHz で刺さらせない
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 14.0, 0.0);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.35, 0.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.002, 1.4, 0.2, 0.4);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 4000.0, 0.05);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.08,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 0.6);
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.3);
+                route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.3);
+            }
         }
         s
     }
@@ -1471,6 +1542,9 @@ pub enum DrumKit {
     Deep,
     /// ダブステップ: 深く少し長いキック、太い胴と長いノイズの尾のスネア、少し暗いハット
     Dub,
+    /// シンセウェーブ (LinnDrum 風): 短く締まったキック、ゲートリバーブのスネア (ノイズの尾を保って急に切る)、
+    /// 大きく音程の落ちるシンセタム
+    Retro,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1537,6 +1611,7 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
         K::Techno => (1150.0, 0.35, 0.028, 0.009, 0.13, 0.55, 0.9),
         K::Deep => (1000.0, 0.3, 0.03, 0.011, 0.15, 0.55, 0.9),
         K::Dub => (1000.0, 0.28, 0.034, 0.011, 0.18, 0.7, 0.95),
+        K::Retro => (1200.0, 0.35, 0.025, 0.01, 0.12, 0.6, 1.0),
     }
 }
 
@@ -2364,6 +2439,9 @@ const METAL: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
 /// 逆再生で合成する長さの上限 (秒)。これより長いノートは頭が無音になる (終わりの位置は変わらない)
 const REV_MAX_SEC: f32 = 8.0;
 
+/// ゲートリバーブのスネア (キット retro) のゲートが閉じるまでの長さ (秒、decay で伸縮)。80 年代の定番は 150〜250 ms
+pub(crate) const GATE_SEC: f32 = 0.2;
+
 /// ウインドチャイムの粒の上限
 const MAX_GRAINS: usize = 24;
 
@@ -2429,6 +2507,9 @@ struct DrumVoice {
     fmul: f32,
     /// 逆再生中 (rev バッファを後ろから読む)
     rev: bool,
+    /// ゲートリバーブのスネア: ゲートが閉じ始めるサンプル (0 は無し) と、閉じた後の減衰の係数
+    gate: u32,
+    gcoef: f32,
     /// ウインドチャイムの粒と数、鳴り終わる位置
     grains: [Grain; MAX_GRAINS],
     ng: usize,
@@ -2497,6 +2578,7 @@ impl Drum {
                     K::Techno => (50.0, 4.5, 0.02, 0.12, 0.9, 0.0025, 1.8, false, 0.9),
                     K::Deep => (50.0, 3.0, 0.028, 0.15, 0.3, 0.003, 1.15, false, 1.0),
                     K::Dub => (46.0, 4.5, 0.03, 0.2, 0.55, 0.003, 1.5, false, 0.9),
+                    K::Retro => (54.0, 3.5, 0.02, 0.12, 0.8, 0.003, 1.3, false, 1.0),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * sw;
@@ -2524,6 +2606,8 @@ impl Drum {
                     // コンガ風 (ハウスより少し低く丸い)
                     K::Deep => (150.0, 0.3, 0.035, 0.13, 0.04, false),
                     K::Dub => (115.0, 0.7, 0.05, 0.16, 0.12, false),
+                    // シンセタム (Simmons 風: 大きく落ちる)
+                    K::Retro => (150.0, 1.2, 0.08, 0.2, 0.15, false),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * drop;
@@ -2546,7 +2630,13 @@ impl Drum {
                     K::Deep => (190.0, 120.0, 0.01, 0.05, 0.5, 0.45, 0.08, 1800.0, false),
                     // 胴を太く長く、ノイズの尾を長く (ハーフタイムの 3 拍目の 1 発で空間を埋める)
                     K::Dub => (180.0, 140.0, 0.012, 0.08, 0.7, 0.5, 0.16, 1400.0, false),
+                    // ゲートリバーブ: ノイズの尾をほとんど減衰させず (0.5 秒)、GATE_SEC で急に切る
+                    K::Retro => (195.0, 130.0, 0.01, 0.07, 0.55, 0.45, 0.5, 1000.0, false),
                 };
+                if kit == K::Retro {
+                    v.gate = (GATE_SEC * dm * sr) as u32;
+                    v.gcoef = tau(0.012);
+                }
                 v.f_end = f * tm;
                 v.fd = sw * tm;
                 v.pcoef = tau(pt);
@@ -2584,6 +2674,7 @@ impl Drum {
                     K::Techno => (0.9, if ride { 0.85 } else { 0.45 }, 1.15, 1.0, 1.0),
                     K::Deep => (1.0, if ride { 0.55 } else { 0.15 }, 1.0, 0.9, 1.0),
                     K::Dub => (0.9, if ride { 0.6 } else { 0.2 }, 1.0, 1.0, 1.0),
+                    K::Retro => (1.0, if ride { 0.6 } else { 0.3 }, 1.0, 0.9, 1.0),
                 };
                 v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
                 // 膨らみのカーブを使う逆再生は、減衰を音長ぶん伸ばす (形は swell で付ける)
@@ -2903,6 +2994,10 @@ fn tick(v: &mut DrumVoice, p: &DrumParams, sr: f32) -> f32 {
             let n = noise * v.namp;
             v.namp *= v.ncoef;
             if p.kind == DrumKind::Snare {
+                if v.gate > 0 && v.t >= v.gate {
+                    v.namp *= v.gcoef;
+                    v.amp *= v.gcoef;
+                }
                 let n = v.svf.process(n, FilterMode::Hp);
                 if v.amp < 1e-4 && v.namp < 1e-4 {
                     v.active = false;
