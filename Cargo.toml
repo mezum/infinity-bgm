@@ -27,9 +27,6 @@ rfd = "0.18.0"
 serde.workspace = true
 serde-saphyr.workspace = true
 
-[dev-dependencies]
-ibgm-core = { workspace = true, features = ["test-util"] }
-
 # 窓の最小サイズを付けるため (AntiWebUI に API が無い)。AntiWebUI の macOS 版が既に使っている版
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
