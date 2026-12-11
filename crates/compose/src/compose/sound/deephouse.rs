@@ -110,6 +110,7 @@ pub(crate) fn master_trim(p: &Plan) -> f32 {
 
 /// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
 pub(crate) const STRING_PAD_GAIN: f32 = 0.79;
+pub(crate) const CHORD_STAB_GAIN: f32 = 1.88;
 
 /// ディープハウスの音程のあるパートのトラック
 pub(super) fn tracks(b: &mut Builder, p: &Plan) {
@@ -219,10 +220,19 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
 
     // スタブ: m9 / maj9 のオルガン寄りのヒットを付点 8 分のディレイで飛ばす (リバーブは使わない。空間はディレイで)
     let stab_cut = (950.0 + 300.0 * rng.f()).round() as f32;
+    // (またはコードメモリー風の saw のスタブ。候補の乱数は役割ごとの専用の系列。曲ごとのカットオフは deep_stab の
+    // 1.1 kHz 比で)
+    let (stab_p, stab_g) = *Rng::new(p.seed, "preset:deephouse:chords").pick(&[
+        (Preset::DeepStab, 1.0),
+        (Preset::DeepStab, 1.0),
+        (Preset::DeepChordStab, CHORD_STAB_GAIN),
+    ]);
     b.track(
         "chords",
-        synth(Preset::DeepStab, |s| s.filter.cutoff = stab_cut),
-        0.15,
+        synth(stab_p, |s| {
+            s.filter.cutoff = (s.filter.cutoff * stab_cut / 1100.0).round()
+        }),
+        0.15 * stab_g,
         -0.15,
         vec![
             fx!(Eq {

@@ -40,6 +40,7 @@ pub(super) mod expression;
 pub(super) mod nudisco;
 pub(super) mod synthwave;
 pub(super) mod techno;
+pub(crate) mod uppers;
 pub(super) mod vary;
 
 /// キックで `gr` dB 下がるサイドチェインコンプ (閾値は整数 dB に丸める)

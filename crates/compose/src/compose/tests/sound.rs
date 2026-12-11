@@ -159,6 +159,11 @@ fn new_sounds_sane() {
         ("techno_pulse_drone", 0, "techno_drone"),
         ("techno_fm_pluck", 0, "techno_pluck"),
         ("dub_bell_keys", 0, "dub_keys"),
+        ("synth_poly_stab", 0, "synth_brass"),
+        ("disco_synth_stab", 0, "disco_clav"),
+        ("techno_perc_stab", 0, "techno_stab"),
+        ("deep_chord_stab", 0, "deep_stab"),
+        ("dub_air_pad", 0, "dub_pad"),
     ];
     let synth = |preset: &str, down: i32| {
         let o = ",".repeat(down as usize);
@@ -232,7 +237,7 @@ fn new_sounds_sane() {
 }
 
 /// (追加したプリセット, オクターブ下げ, 比べる既存のプリセット = 同じトラックのもう一方の候補)
-pub(super) const NEW_PRESETS: [(&str, i32, &str); 7] = [
+pub(super) const NEW_PRESETS: [(&str, i32, &str); 12] = [
     ("synth_saw_bass", 2, "synth_bass"),
     ("synth_poly_pad", 0, "synth_pad"),
     ("synth_square_lead", 0, "synth_lead"),
@@ -240,6 +245,11 @@ pub(super) const NEW_PRESETS: [(&str, i32, &str); 7] = [
     ("techno_pulse_drone", 0, "techno_drone"),
     ("techno_fm_pluck", 0, "techno_pluck"),
     ("dub_bell_keys", 0, "dub_keys"),
+    ("synth_poly_stab", 0, "synth_brass"),
+    ("disco_synth_stab", 0, "disco_clav"),
+    ("techno_perc_stab", 0, "techno_stab"),
+    ("deep_chord_stab", 0, "deep_stab"),
+    ("dub_air_pad", 0, "dub_pad"),
 ];
 
 /// 1 音色のソロ (`new_sounds_sane` と同じフレーズ: 8 分の上下 + 全音符の和音)
@@ -299,8 +309,13 @@ pub(super) fn traits(x: &[f32]) -> (f64, f64, f64, f64, f64) {
 /// もう一方の候補と ±1.5 dB 以内 (曲の中で音色が替わっても音量が揃う)
 #[test]
 fn new_presets_level_matched() {
-    use crate::compose::sound::{deephouse, dubstep, synthwave, techno};
+    use crate::compose::sound::{deephouse, dubstep, nudisco, synthwave, techno};
     let gain = |p: &str| match p {
+        "synth_poly_stab" => synthwave::POLY_STAB_GAIN,
+        "disco_synth_stab" => nudisco::SYNTH_STAB_GAIN,
+        "techno_perc_stab" => techno::PERC_STAB_GAIN,
+        "deep_chord_stab" => deephouse::CHORD_STAB_GAIN,
+        "dub_air_pad" => dubstep::AIR_PAD_GAIN,
         "synth_saw_bass" => synthwave::SAW_BASS_GAIN,
         "synth_poly_pad" => synthwave::POLY_PAD_GAIN,
         "synth_square_lead" => synthwave::SQUARE_LEAD_GAIN,
@@ -318,6 +333,63 @@ fn new_presets_level_matched() {
             bad.push(format!("{p}: {base} との差 {d:+.1} dB"));
         }
     }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 上物の型 (`sound::uppers`) を当てたソロ (`phrase` と同じフレーズ。ベースは 2 オクターブ下)。`shape` が None なら元の音
+pub(super) fn shape_phrase(
+    track: &str,
+    preset: crate::synth::Preset,
+    shape: Option<&crate::compose::sound::uppers::Shape>,
+) -> Vec<f32> {
+    let o = if matches!(track, "bass" | "sub") {
+        ",,"
+    } else {
+        ""
+    };
+    let notes = format!("1{o}:8 3{o} 5{o} 8{o} 5{o} 3{o} 1{o}:4 | [1{o} 3{o} 5{o}]:1");
+    let mut sc = one_score("{type: synth, preset: pad}", &notes, 3);
+    let mut sp = crate::synth::Preset::base(Some(preset));
+    sp.preset = Some(preset);
+    if let Some(x) = shape {
+        (x.f)(&mut sp);
+    }
+    sc.tracks[0].inst = crate::score::Instrument::Synth(sp);
+    crate::render(&sc).unwrap().pcm
+}
+
+/// 上物の型 (`sound::uppers::TABLE`) をすべて 1 回ずつ描画: NaN なし・無音でない・倍率後の peak が 0.88 か元の音 (素) の peak の大きい方以下・
+/// 型の音量の倍率を掛けると同じフレーズのソロの RMS が元の音 (素) と ±1.5 dB 以内 (曲ごとに型が替わっても音量が揃う)
+#[test]
+fn upper_shapes_sane() {
+    use crate::compose::sound::uppers::TABLE;
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = TABLE
+            .iter()
+            .flat_map(|(t, p, xs)| xs.iter().map(move |x| (*t, *p, x)))
+            .map(|(t, p, x)| {
+                crate::test_jobs::spawn(sc, move || {
+                    let y = shape_phrase(t, p, Some(x));
+                    let r = rms_db(&y) + 20.0 * (x.gain as f64).log10();
+                    let z = shape_phrase(t, p, None);
+                    let base = rms_db(&z);
+                    let pk = |v: &[f32]| v.iter().fold(0f32, |m, v| m.max(v.abs()));
+                    let (peak, bp) = (pk(&y) * x.gain, pk(&z));
+                    let ok = y.iter().all(|v| v.is_finite())
+                        && r > -45.0
+                        && peak <= bp.max(0.88)
+                        && (r - base).abs() <= 1.5;
+                    (!ok).then(|| {
+                        format!(
+                            "{t} {p:?} {}: RMS {r:.1} (素 {base:.1}) peak {peak:.2} (素 {bp:.2})",
+                            x.name
+                        )
+                    })
+                })
+            })
+            .collect();
+        hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
+    });
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 

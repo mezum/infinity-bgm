@@ -235,6 +235,12 @@ pub enum Preset {
     GtrMute,
     GtrLead,
     GtrClean,
+    /// 上物の候補の追加 (docs/sound_design.md「上物の音色の候補」)
+    SynthPolyStab,
+    DiscoSynthStab,
+    TechnoPercStab,
+    DeepChordStab,
+    DubAirPad,
 }
 
 // ---------------------------------------------------------------------------
@@ -1556,6 +1562,58 @@ impl Preset {
                 route(&mut s, ModSrc::Env2, ModDst::Fm, 0.8);
                 route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.3);
                 route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.3);
+            }
+            // --- 上物の候補の追加 (docs/sound_design.md「上物の音色の候補」) ---
+            Preset::SynthPolyStab => {
+                // シンセウェーブのポリシンセのスタブ (synth_brass の別案、Juno 風): saw × 3 だけ (パルス無し) を
+                // ローパス 1.4 kHz + 速いフィルタエンベロープ (40 ms で閉じる) で頭だけ弾く。ブラスより細く乾いた刻み
+                (s.unison, s.detune, s.spread) = (3, 0.07, 0.7);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.003, 0.25, 0.5, 0.12);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1400.0, 0.2, 1.6, 0.04);
+            }
+            Preset::DiscoSynthStab => {
+                // ニューディスコのフレンチタッチのスタブ (disco_clav の別案): saw × 2 + 1 オクターブ下の矩形波を薄く、
+                // レゾナンスのあるローパス 1 kHz を 120 ms のフィルタエンベロープで開いて閉じる。クラビより太く丸い
+                (s.unison, s.detune, s.spread) = (2, 0.08, 0.6);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.25, -12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.002, 0.3, 0.2, 0.1);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1000.0, 0.35, 1.5, 0.12);
+            }
+            Preset::TechnoPercStab => {
+                // テクノのパーカッシブなスタブ (techno_stab の別案): 比 1.41 (非整数) の FM を頭だけ深くした金属的な
+                // 和音のヒット + 三角波の胴、ローパス 1.8 kHz、減衰 0.15 秒。saw のスタブより硬く鳴りが短い
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 1.41, 0.3);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Triangle, 0.4, 0.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (9, 0.001, 0.15, 0.0, 0.1);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 1800.0, 0.15);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.04,
+                    sustain: 0.0,
+                    release: 0.03,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 2.5);
+            }
+            Preset::DeepChordStab => {
+                // ディープハウスのコードメモリー風のスタブ (deep_stab の別案、シカゴ / デトロイトの saw のコード):
+                // saw × 2 の薄いデチューン、ローパス 800 Hz をフィルタエンベロープ (80 ms) で少し開く、減衰 0.3 秒。
+                // サインのオルガン寄りのスタブより倍音が多いので、高域は開きすぎない
+                (s.unison, s.detune, s.spread) = (2, 0.06, 0.5);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (10, 0.002, 0.3, 0.0, 0.15);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 800.0, 0.2, 1.0, 0.08);
+            }
+            Preset::DubAirPad => {
+                // ダブステップの息のパッド (dub_pad の別案): 三角波 × 3 の広いデチューン + 1 オクターブ上のサインを薄く +
+                // ノイズの床 (息)、ローパス 1.8 kHz、立ち上がり 0.9 秒。saw のパッドより柔らかく倍音が少ない
+                s.osc = Wave::Triangle;
+                (s.unison, s.detune, s.spread) = (3, 0.14, 0.9);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.2, 12.0);
+                (s.noise, s.noise_floor) = (0.04, 1.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.9, 1.2, 0.9, 1.4);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 1800.0, 0.1);
             }
         }
         s

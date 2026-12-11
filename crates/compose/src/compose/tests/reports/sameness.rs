@@ -65,6 +65,7 @@ fn is_melody_track(name: &str) -> bool {
 }
 
 /// 音色の呼び名: シンセはプリセット (無ければ発振器)、ドラムは種類 / キット。揺らぎ (`vary`) の値の違いは数えない
+/// (上物の型は呼び出し側で足す)
 fn timbre(inst: &Instrument) -> String {
     match inst {
         Instrument::Synth(p) => p
@@ -108,6 +109,12 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
     };
 
     // 音色・エフェクトのチェーン・リズム (トラックごと。繋ぎの効果音は「構成」の組で数える)
+    let shapes: BTreeMap<&String, Option<&str>> = s
+        .tracks
+        .iter()
+        .map(|t| &t.name)
+        .zip(crate::compose::sound::uppers::labels(seed, &s.tracks))
+        .collect();
     let mut drums = vec![];
     for t in s
         .tracks
@@ -115,7 +122,12 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         // ゴーストキック (`kick_sc`) は鳴らないサイドチェインの検出元なので数えない
         .filter(|t| !t.name.starts_with("gap_") && t.name != "kick_sc" && !is_fx_track(&t.name))
     {
-        dims.push(("音色", t.name.clone(), timbre(&t.inst)));
+        // 上物の型 (`sound::uppers`) は別の音色として数える
+        let tm = match shapes.get(&t.name) {
+            Some(Some(x)) => format!("{}/{x}", timbre(&t.inst)),
+            _ => timbre(&t.inst),
+        };
+        dims.push(("音色", t.name.clone(), tm));
         let chain: Vec<&str> = t.fx.iter().map(|f| f.name()).collect();
         let chain = if chain.is_empty() {
             "なし".into()
