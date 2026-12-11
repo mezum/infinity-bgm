@@ -360,6 +360,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     }
     layer_low(&mut b, &plan);
     harmonize(&b, &plan, &harm, &mut mel);
+    chop_sabi(&plan, &mut mel);
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
     sound::instruments(&mut b, &plan);
@@ -2560,6 +2561,54 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     }
 }
 
+/// ユーロビートのサビ (ドロップ) の主旋律とハモリを、シンセリフのように 16 分の連打に刻む (docs/melody.md 6.12)。
+/// 音高の線 (骨格音・経過音・フレーズ末の長音) はそのままで、8 分以上の音を同じ高さの 16 分の連打にする。
+/// 付点 8 分以上の音は最後の 16 分を休符にしてリフのように区切り、セクション頭から 2 小節ごとの切れ目の前は 16 分、
+/// 4 小節ごとの切れ目の前は 8 分を休む (連打が切れ目なく続かない)。アウフタクトは 8 分のまま。
+/// 連打の 2 打目以降は `Role::Repeat` (強弱は `melody::to_seq`)。ハモリも同じ規則で刻むので、和音のまま連打になる
+fn chop_sabi(p: &Plan, mel: &mut Mel) {
+    if p.genre != Genre::Eurobeat {
+        return;
+    }
+    let drops: Vec<(i32, i32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Drop)
+        .map(|s| (s.t(), s.t() + s.bars as i32 * BAR))
+        .collect();
+    for name in ["lead", HARM_TRACKS[0], HARM_TRACKS[1]] {
+        let Some(mt) = mel.tracks.get_mut(name) else {
+            continue;
+        };
+        let mut out = Vec::with_capacity(mt.notes.len() * 3);
+        for n in &mt.notes {
+            let sec = drops.iter().find(|d| (d.0..d.1).contains(&n.start));
+            let Some(&(a, _)) = sec.filter(|_| n.role != melody::Role::Pickup && n.len >= 2) else {
+                out.push(*n);
+                continue;
+            };
+            let mut end = n.end() - (n.len >= 3) as i32;
+            let cut = a + ((n.start - a) / (2 * BAR) + 1) * 2 * BAR;
+            if cut <= n.end() {
+                end = end.min(cut - if (cut - a) % (4 * BAR) == 0 { 2 } else { 1 });
+            }
+            for t in n.start..end.max(n.start + 1) {
+                out.push(Note {
+                    start: t,
+                    len: 1,
+                    role: if t == n.start {
+                        n.role
+                    } else {
+                        melody::Role::Repeat
+                    },
+                    ..*n
+                });
+            }
+        }
+        mt.notes = out;
+    }
+}
+
 /// ドロップ (開始小節) ごとのメロディの最高音の小節 (同じ高さなら最初)
 fn peaks(p: &Plan, mel: &Mel) -> BTreeMap<u32, u32> {
     let mut out = BTreeMap::new();
@@ -2722,10 +2771,13 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                 Some(x) => (x.2.clone(), s0 - x.3),
                 None => {
                     // 名前はトラックをまたいで一意にする (イントロ・アウトロの tease とヴァースの tease など)
+                    // 16 分の連打に刻んだ clip (chop_sabi) は名前の末尾で区別する (指標は連打を 1 音にまとめて数える)
+                    let chop = notes.iter().any(|n| n.role == melody::Role::Repeat);
+                    let suffix = if chop { stats::CHOP_SUFFIX } else { "" };
                     let c = count.entry(material).or_insert(0);
                     let name = loop {
                         *c += 1;
-                        let name = format!("{material}{c}");
+                        let name = format!("{material}{c}{suffix}");
                         if !b.clips.contains_key(&name) {
                             break name;
                         }
@@ -3090,6 +3142,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     ending::setup_bass(b, p);
     form::vary(b, p);
     transition::transitions(b, p);
+    transition::orch_hits(b, p);
     rhythm::accents(b, p);
 }
 

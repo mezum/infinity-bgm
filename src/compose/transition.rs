@@ -67,6 +67,72 @@ impl Fx {
     }
 }
 
+/// オーケストラヒットの 1 発 (follow: chord の度数で和音を 2 オクターブ半に重ねる。1 オクターブ下の根音が
+/// 低弦・ティンパニの重さ、上の 3 度が金管・高弦の輝き。docs/sound_design.md「オーケストラヒット」)
+pub(super) const ORCH_HIT: &str = "[1, 1 5 8 10]:4 .:2.";
+/// 小節の 4 拍目の 1 発 (リフの 4 小節のモチーフの終わりの音に重ねる合いの手)
+const ORCH_BEAT4: &str = ".:2. [1, 1 5 8 10]:4";
+/// キメの小節の 3+3+2 (キック・ベース・パッドの `kime` と同じリズム)
+const ORCH_KIME: &str = "[1, 1 5 8 10]:8 .:4 [1, 1 5 8 10]:8 .:4 [1, 1 5 8 10]:8 .:8";
+/// 使いどころごとの確率 (ドロップ頭の 1 発は `boundary` の 0.7)
+const P_ORCH_KIME: f64 = 0.6;
+const P_ORCH_PHRASE: f64 = 0.3;
+const P_ORCH_RIFF: f64 = 0.4;
+
+/// ドロップ頭以外のオーケストラヒット (orch トラックのある曲だけ。今はユーロビート): キメの小節の 3+3+2、サビの途中の
+/// 8 小節フレーズの頭、シンセリフの 4・8 小節目の 4 拍目 (モチーフの終わりの音への合いの手)。乱数は専用の系列
+pub(super) fn orch_hits(b: &mut Builder, p: &Plan) {
+    if !b.has(Fx::OrchHit.track()) {
+        return;
+    }
+    let mut rng = Rng::new(p.seed, "orch");
+    if let Some(k) = p.kime
+        && rng.chance(P_ORCH_KIME)
+    {
+        orch_clip(b, "fx_orch_kime", ORCH_KIME, k);
+    }
+    for s in &p.secs {
+        match s.part {
+            Part::Drop => {
+                for bar in (s.at + 8..s.end()).step_by(8) {
+                    if p.kime != Some(bar) && rng.chance(P_ORCH_PHRASE) {
+                        fx_at(b, Fx::OrchHit, bar, 1.0);
+                    }
+                }
+            }
+            Part::Riff if rng.chance(P_ORCH_RIFF) => {
+                for bar in (s.at + 3..s.end()).step_by(4) {
+                    if p.kime != Some(bar) {
+                        orch_clip(b, "fx_orch_beat4", ORCH_BEAT4, bar);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn orch_clip(b: &mut Builder, name: &str, text: &str, bar: u32) {
+    b.clips.entry(name.into()).or_insert_with(|| Clip {
+        pickup: 0.0,
+        notes: Some(NoteSeq::parse(text).unwrap()),
+        env: None,
+        curve: Curve::Lin,
+    });
+    b.place(
+        Fx::OrchHit.track(),
+        Placement {
+            clip: name.into(),
+            at: Pos::bar(bar),
+            loops: 1,
+            transpose: 0,
+            octave: 0,
+            follow: Follow::Chord,
+            param: None,
+        },
+    );
+}
+
 /// `bar` 小節の頭に FX を置く。lead-in 系は `beats` 拍かけて膨らみ `bar` の頭でちょうど終わる。
 /// それ以外は `bar` の頭から `beats` 拍鳴る。曲にそのトラックが無ければ (ジャンルに合わない FX) 何もしない
 pub(super) fn fx_at(b: &mut Builder, fx: Fx, bar: u32, beats: f64) {
@@ -76,7 +142,7 @@ pub(super) fn fx_at(b: &mut Builder, fx: Fx, bar: u32, beats: f64) {
     let (name, text, pickup, follow) = match fx {
         Fx::OrchHit => (
             "fx_orch_hit".to_string(),
-            "[1 5 8 10]:4 .:2.".to_string(),
+            ORCH_HIT.to_string(),
             0.0,
             Follow::Chord,
         ),
