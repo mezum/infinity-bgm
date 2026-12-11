@@ -1285,11 +1285,13 @@ pub fn chord_colors(s: &Score) -> ChordColors {
 
 /// 転調の予兆が転調の何小節前から始まるか (転調が無ければ None)。転調の 8〜1 小節前のうち、最初に次のどれかが
 /// 現れる小節を数える: 新しいキーにしか無い音を含むコード、新しいキーの V を根音にする旧キーの三和音でないコード、
-/// ライザー (転調の小節で終わるもの)。編曲の予兆 (キメ) は 1 小節なので数えない
-pub fn foreshadow_lead(s: &Score) -> Option<u32> {
-    let k = s.key.get(1)?;
+/// ライザー (転調の小節で終わるもの)。編曲の予兆 (キメ) は 1 小節なので数えない。`i` は何番目のキーへの転調か (1 始まり)。
+/// 前の転調より前の小節は数えない
+pub fn foreshadow_lead(s: &Score, i: usize) -> Option<u32> {
+    let k = s.key.get(i)?;
     let m = k.at.bar;
-    let (old, sc) = (s.key[0].root.midi, s.key[0].scale);
+    let (old, sc) = (s.key[i - 1].root.midi, s.key[i - 1].scale);
+    let from = s.key[i - 1].at.bar;
     let semis = (k.root.midi - old).rem_euclid(12);
     let in_scale =
         |pc: i32, tonic: i32| (0..7).any(|d| (sc.semis(d) + tonic - pc).rem_euclid(12) == 0);
@@ -1297,7 +1299,7 @@ pub fn foreshadow_lead(s: &Score) -> Option<u32> {
     let mut first: Option<u32> = None;
     for &(t, ref c) in &cx.chords {
         let b = cx.bar_of(t) as u32 + 1;
-        if b + 8 < m || b >= m {
+        if b + 8 < m || b >= m || b < from {
             continue;
         }
         let root = sc.semis(c.root_step) + c.acc;

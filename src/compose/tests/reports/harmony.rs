@@ -64,7 +64,7 @@ fn chord_report() {
             t.sus_beats += c.sus_beats;
             t.sus_run = t.sus_run.max(c.sus_run);
             t.chromatic += c.chromatic;
-            for k in p.colors.iter().chain(&p.fore) {
+            for k in p.colors.iter().chain(p.mods.iter().flat_map(|x| &x.fore)) {
                 *colors.entry(k).or_default() += 1;
             }
             let form: Vec<String> = p
@@ -349,9 +349,11 @@ fn modulation_report() {
         let (mut has_v, mut snare, mut fx, mut stop) = (0, 0, 0, 0);
         for seed in 1..=n {
             let p = plan_for(g, seed, &Options::default());
-            let Some((m, semis)) = p.modulation else {
+            // 上げる転調 (無ければ最後の転調)
+            let Some(&crate::compose::harmony::Mod { bar: m, semis, .. }) = p.mods.last() else {
                 continue;
             };
+            let fore = &p.mods.last().unwrap().fore;
             let s = generate(g, seed, &Options::default());
             total += 1;
             let i = p
@@ -400,7 +402,7 @@ fn modulation_report() {
                 println!(
                     "{g:?} {seed}: bar {m} +{semis} {prev} | {} | snare {sn:?} | fx {riser} | kick {kick:?} | {:?}",
                     two.join(" | "),
-                    p.fore
+                    fore
                 );
             }
         }
@@ -425,7 +427,9 @@ fn modulation_bass_report() {
         let mut beat4: Vec<f64> = vec![];
         for seed in 1..=n {
             let p = plan_for(g, seed, &Options::default());
-            let Some((m, _)) = p.modulation else { continue };
+            let Some(m) = p.mods.last().map(|x| x.bar) else {
+                continue;
+            };
             let s = generate(g, seed, &Options::default());
             total += 1;
             let prev = p.secs.iter().rfind(|x| x.end() == m).unwrap();

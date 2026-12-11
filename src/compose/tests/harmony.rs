@@ -17,8 +17,8 @@ fn harmony_variety_and_clashes() {
     for g in GENRES {
         for seed in SEEDS.iter().copied().chain(100..130) {
             let p = plan_for(g, seed, &Options::default());
-            if let Some(m) = p.mod_method {
-                methods.entry(g as u8).or_default().insert(m.label());
+            for m in &p.mods {
+                methods.entry(g as u8).or_default().insert(m.method.label());
             }
             for c in &p.colors {
                 *colors.entry(g as u8).or_default().entry(c).or_default() += 1;
@@ -152,21 +152,29 @@ fn modulation_is_foreshadowed() {
     for g in GENRES {
         for seed in 1..=40 {
             let p = plan_for(g, seed, &Options::default());
-            let Some((m, _)) = p.modulation else { continue };
-            let s = generate(g, seed, &Options::default());
-            assert_eq!(
-                (m - 1) % 4,
-                0,
-                "{g:?} {seed}: 転調が 4 小節グリッドの外 ({m})"
-            );
-            places[p.secs.iter().any(|x| x.at == m) as usize] += 1;
-            for f in &p.fore {
-                *kinds.entry(f).or_default() += 1;
+            if p.mods.is_empty() {
+                continue;
             }
-            let lead = foreshadow_lead(&s).unwrap_or(0);
-            *leads.entry(lead).or_default() += 1;
-            if lead < 2 || p.fore.is_empty() {
-                bad.push(format!("{g:?} {seed}: 予兆 {lead} 小節前 {:?}", p.fore));
+            let s = generate(g, seed, &Options::default());
+            for (k, x) in p.mods.iter().enumerate() {
+                let m = x.bar;
+                assert_eq!(
+                    (m - 1) % 4,
+                    0,
+                    "{g:?} {seed}: 転調が 4 小節グリッドの外 ({m})"
+                );
+                places[p.secs.iter().any(|x| x.at == m) as usize] += 1;
+                for f in &x.fore {
+                    *kinds.entry(f).or_default() += 1;
+                }
+                let lead = foreshadow_lead(&s, k + 1).unwrap_or(0);
+                *leads.entry(lead).or_default() += 1;
+                if lead < 2 || x.fore.is_empty() {
+                    bad.push(format!(
+                        "{g:?} {seed}: bar {m} 予兆 {lead} 小節前 {:?}",
+                        x.fore
+                    ));
+                }
             }
         }
     }
@@ -216,50 +224,61 @@ fn modulation_at_section_head_with_herald() {
     for g in GENRES {
         for seed in 1..=40 {
             let p = plan_for(g, seed, &Options::default());
-            let Some((m, semis)) = p.modulation else {
+            if p.mods.is_empty() {
                 continue;
-            };
-            n += 1;
+            }
             let s = generate(g, seed, &Options::default());
-            let id = format!("{g:?} {seed}: bar {m}");
-            let Some(i) = p.secs.iter().position(|x| x.at == m) else {
-                bad.push(format!("{id}: セクションの途中"));
-                continue;
-            };
-            let prev = &p.secs[i - 1];
-            if matches!(g, Genre::House | Genre::Trance | Genre::Edm) && prev.part == Drop {
-                bad.push(format!("{id}: ダブルドロップの 2 つ目"));
-            }
-            if g == Genre::Chiptune && p.secs.iter().rposition(|x| x.part == ThemeA) != Some(i) {
-                bad.push(format!("{id}: 最後の主題 A ではない"));
-            }
-            let kime = p.kime == Some(m - 1);
-            // 和音: 直前 2 小節 (旧キーの度数) に新しいキーの V の根音か、新しいキーにしか無い音
-            let v_root = (semis + 7).rem_euclid(12);
-            let in_scale =
-                |pc: i32, t: i32| (0..7).any(|d| (p.scale.semis(d) + t - pc).rem_euclid(12) == 0);
-            let chord = (m - 2..m).any(|b| {
-                p.chords[b as usize - 1].split_whitespace().any(|c| {
-                    let rc = crate::score::Chord::parse(c).unwrap().resolve(p.scale);
-                    let r = p.scale.semis(rc.root_step) + rc.acc;
-                    r.rem_euclid(12) == v_root
-                        || rc.tones[..rc.len]
-                            .iter()
-                            .any(|&x| !in_scale(r + x, 0) && in_scale(r + x, semis))
-                })
-            });
-            let drums = kime
-                || clips_over(&s, "snare", m - 1)
-                    .iter()
-                    .any(|c| c.starts_with("roll") || c.starts_with("fill"));
-            let fx = kime
-                || ["riser", "rev_crash", "chip_sweep", "uplift"]
-                    .iter()
-                    .any(|t| !clips_over(&s, t, m - 1).is_empty());
-            // トラックドライバー (準備なしの転調) は和音の予兆を持たない (ダンス系の 1 割)。ドラムと吸い込みで知らせる
-            let truck = p.mod_method == Some(harmony::ModMethod::TruckDriver);
-            if !((chord || truck) && drums && fx) {
-                bad.push(format!("{id}: 和音 {chord} ドラム {drums} 吸い込み {fx}"));
+            for x in &p.mods {
+                let (m, semis) = (x.bar, x.semis);
+                n += 1;
+                let id = format!("{g:?} {seed}: bar {m}");
+                let Some(i) = p.secs.iter().position(|x| x.at == m) else {
+                    bad.push(format!("{id}: セクションの途中"));
+                    continue;
+                };
+                let prev = &p.secs[i - 1];
+                let lift = x.kind == harmony::ModKind::Lift;
+                if lift
+                    && matches!(g, Genre::House | Genre::Trance | Genre::Edm)
+                    && prev.part == Drop
+                {
+                    bad.push(format!("{id}: ダブルドロップの 2 つ目"));
+                }
+                if lift
+                    && g == Genre::Chiptune
+                    && p.secs.iter().rposition(|x| x.part == ThemeA) != Some(i)
+                {
+                    bad.push(format!("{id}: 最後の主題 A ではない"));
+                }
+                let kime = p.kime == Some(m - 1);
+                // 和音: 直前 2 小節 (旧キーの度数) に新しいキーの V の根音か、新しいキーにしか無い音
+                let v_root = (semis + 7).rem_euclid(12);
+                let in_scale = |pc: i32, t: i32| {
+                    (0..7).any(|d| (p.scale.semis(d) + t - pc).rem_euclid(12) == 0)
+                };
+                let chord = (m - 2..m).any(|b| {
+                    p.chords[b as usize - 1].split_whitespace().any(|c| {
+                        let rc = crate::score::Chord::parse(c).unwrap().resolve(p.scale);
+                        let r = p.scale.semis(rc.root_step) + rc.acc;
+                        r.rem_euclid(12) == v_root
+                            || rc.tones[..rc.len]
+                                .iter()
+                                .any(|&x| !in_scale(r + x, 0) && in_scale(r + x, semis))
+                    })
+                });
+                let drums = kime
+                    || clips_over(&s, "snare", m - 1)
+                        .iter()
+                        .any(|c| c.starts_with("roll") || c.starts_with("fill"));
+                let fx = kime
+                    || ["riser", "rev_crash", "chip_sweep", "uplift"]
+                        .iter()
+                        .any(|t| !clips_over(&s, t, m - 1).is_empty());
+                // トラックドライバー (準備なしの転調) は和音の予兆を持たない (ダンス系の 1 割)。ドラムと吸い込みで知らせる
+                let truck = x.method == harmony::ModMethod::TruckDriver;
+                if !((chord || truck) && drums && fx) {
+                    bad.push(format!("{id}: 和音 {chord} ドラム {drums} 吸い込み {fx}"));
+                }
             }
         }
     }
@@ -277,28 +296,215 @@ fn modulation_keeps_bass_to_the_end() {
     for g in GENRES {
         for seed in 1..=30 {
             let p = plan_for(g, seed, &Options::default());
-            let Some((m, _)) = p.modulation else { continue };
-            n += 1;
+            if p.mods.is_empty() {
+                continue;
+            }
             let s = generate(g, seed, &Options::default());
-            let gated = s.tracks.iter().any(|t| {
-                t.clips
-                    .iter()
-                    .any(|c| c.param.as_deref() == Some("input") && c.at.bar == m - 1)
-            });
-            let end = (m - 1) as f64 * 4.0;
-            let sounding = ["bass", "sub", "tri"].iter().any(|t| {
-                stats::expand(&s, t)
-                    .iter()
-                    .any(|e| e.beat < end && e.beat + e.dur >= end - 0.25)
-            });
-            if gated || !sounding {
-                bad.push(format!(
-                    "{g:?} {seed}: bar {m} ギャップ {gated} ベース {sounding}"
-                ));
+            for m in p.mods.iter().map(|x| x.bar) {
+                n += 1;
+                let gated = s.tracks.iter().any(|t| {
+                    t.clips
+                        .iter()
+                        .any(|c| c.param.as_deref() == Some("input") && c.at.bar == m - 1)
+                });
+                let end = (m - 1) as f64 * 4.0;
+                let sounding = ["bass", "sub", "tri"].iter().any(|t| {
+                    stats::expand(&s, t)
+                        .iter()
+                        .any(|e| e.beat < end && e.beat + e.dur >= end - 0.25)
+                });
+                if gated || !sounding {
+                    bad.push(format!(
+                        "{g:?} {seed}: bar {m} ギャップ {gated} ベース {sounding}"
+                    ));
+                }
             }
         }
     }
     assert!(n > 60, "転調する曲 {n}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// 転調の型 (docs/modulation.md)
+// ---------------------------------------------------------------------------
+
+/// 転調の型ごとの出現率: テクノ・ディープハウス・ダブステップは転調しない。上げる転調 (lift) は 1 回まで、一時転調 (away) は
+/// 1 回までで、必ず次のセクションの頭で戻る (home) か上げる転調へ繋がる。一時転調はダンス系 (house / trance / edm)・
+/// ユーロビート・チップチューンで出て、行き先が 3 種以上 (上下とも) ある。上げる転調の短 3 度上 (+3) も出る。
+/// スケールは変えず、転調後の主音はベース・リードの範囲 (57 以上、メロディ用トラックのオクターブ込みで 77 以下) に収まる。
+/// 曲の終わりのキーは上げる転調の後のキー (無ければ曲頭のキー)
+#[test]
+fn modulation_kinds_and_rates() {
+    use crate::compose::harmony::ModKind;
+    use std::collections::BTreeMap;
+    let n = 200;
+    let mut bad = vec![];
+    let mut rates: BTreeMap<String, [usize; 3]> = BTreeMap::new();
+    let mut offs: BTreeSet<i32> = BTreeSet::new();
+    let mut lifts: BTreeSet<i32> = BTreeSet::new();
+    // (ジャンル, 型, 曲頭からの半音) ごとの (曲数, 最初の例 (seed, 小節, 区間))
+    let mut kinds: BTreeMap<(String, &str, i32), (usize, String)> = BTreeMap::new();
+    for g in GENRES {
+        for seed in 1..=n {
+            let p = plan_for(g, seed, &Options::default());
+            let id = format!("{g:?} {seed}");
+            let count = |k: ModKind| p.mods.iter().filter(|x| x.kind == k).count();
+            let (lift, away, home) = (
+                count(ModKind::Lift),
+                count(ModKind::Away),
+                count(ModKind::Home),
+            );
+            let r = rates.entry(format!("{g:?}")).or_default();
+            r[0] += 1;
+            r[1] += lift;
+            r[2] += away;
+            if matches!(g, Genre::Techno | Genre::DeepHouse | Genre::Dubstep) && !p.mods.is_empty()
+            {
+                bad.push(format!("{id}: 転調しないジャンルで転調"));
+            }
+            if lift > 1 || away > 1 || home > away {
+                bad.push(format!("{id}: lift {lift} away {away} home {home}"));
+            }
+            for (i, x) in p.mods.iter().enumerate() {
+                let off = p.key_off(x.bar);
+                let sec = p.secs.iter().find(|s| s.at == x.bar).unwrap();
+                let e = kinds
+                    .entry((format!("{g:?}"), x.kind.label(), off))
+                    .or_insert((
+                        0,
+                        format!("seed {seed} bar {}-{} {:?}", x.bar, sec.end() - 1, sec.part),
+                    ));
+                e.0 += 1;
+                if x.semis == 0 || p.root + off < 57 || p.root + 12 * p.lead_oct + off > 77 {
+                    bad.push(format!(
+                        "{id}: bar {} {:+} (曲頭から {off:+})",
+                        x.bar, x.semis
+                    ));
+                }
+                match x.kind {
+                    ModKind::Away => {
+                        offs.insert(off);
+                        // 次の転調 (戻り・上げる転調) は次のセクションの頭
+                        let sec = p.secs.iter().find(|s| s.at == x.bar).unwrap();
+                        if p.mods.get(i + 1).is_none_or(|y| y.bar != sec.end()) {
+                            bad.push(format!("{id}: bar {} の一時転調が戻らない", x.bar));
+                        }
+                    }
+                    ModKind::Home if off != 0 => bad.push(format!("{id}: 戻りが元のキーでない")),
+                    ModKind::Lift => {
+                        lifts.insert(off);
+                    }
+                    _ => {}
+                }
+            }
+            let end = p.key_off(p.bars);
+            let want = p
+                .mods
+                .iter()
+                .find(|x| x.kind == ModKind::Lift)
+                .map_or(0, |x| p.key_off(x.bar));
+            if end != want {
+                bad.push(format!("{id}: 終わりのキー {end:+} (上げる転調 {want:+})"));
+            }
+        }
+    }
+    println!("転調 (曲数, lift, away): {rates:?}");
+    println!("一時転調の行き先: {offs:?} / 上げる転調: {lifts:?}");
+    for ((g, k, off), (c, ex)) in &kinds {
+        println!("{g} {k} {off:+}: {c} 曲 (例 {ex})");
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    for g in ["House", "Trance", "Edm", "Eurobeat", "Chiptune"] {
+        let r = rates[g];
+        let rate = r[2] as f64 / r[0] as f64;
+        assert!((0.05..=0.4).contains(&rate), "{g}: 一時転調 {rate:.2}");
+    }
+    assert!(
+        offs.len() >= 3 && offs.iter().any(|&x| x < 0) && offs.iter().any(|&x| x > 0),
+        "{offs:?}"
+    );
+    assert!(lifts.contains(&3), "{lifts:?}");
+}
+
+/// 一時転調する曲: 譜面のキーの並びが計画どおりで (スケールは全て同じ)、旋律・伴奏はその時点のキーのスケールの音だけ
+/// (dim / sus の構成音を除く)、曲の終わり (アウトロ) のキーが繋ぎのキー ([`After::of`]) に渡る。明るさの設定が
+/// 暗い側なら下へ、明るい側なら上へだけ行く
+#[test]
+fn away_modulation_in_scale_and_end_key() {
+    use crate::compose::harmony::ModKind;
+    let mut bad = vec![];
+    let mut n = 0;
+    let genres = [
+        Genre::House,
+        Genre::Trance,
+        Genre::Edm,
+        Genre::Eurobeat,
+        Genre::Chiptune,
+    ];
+    for g in genres {
+        let mut k = 0;
+        for seed in 1..=80 {
+            let p = plan_for(g, seed, &Options::default());
+            if !p.mods.iter().any(|x| x.kind == ModKind::Away) || k >= 5 {
+                continue;
+            }
+            k += 1;
+            n += 1;
+            let s = generate(g, seed, &Options::default());
+            let id = format!("{g:?} {seed}");
+            if s.key.len() != p.mods.len() + 1 || s.key.iter().any(|k| k.scale != p.scale) {
+                bad.push(format!("{id}: キー {:?}", s.key));
+            }
+            for (k, x) in s.key.iter().skip(1).zip(&p.mods) {
+                if k.at.bar != x.bar || k.root.midi != p.root + p.key_off(x.bar) {
+                    bad.push(format!("{id}: bar {} {}", k.at.bar, k.root.name));
+                }
+            }
+            let outro = s
+                .sections
+                .iter()
+                .rfind(|x| x.kind == SectionKind::Outro)
+                .unwrap();
+            let last = s.key.last().unwrap();
+            if last.at.bar > outro.at {
+                bad.push(format!("{id}: アウトロの途中で転調"));
+            }
+            let a = After::of(&s);
+            let want = (p.root + p.key_off(s.bars) + class_offset(p.scale)).rem_euclid(12);
+            if a.key_class != want {
+                bad.push(format!("{id}: 繋ぎのキー {} (計画 {want})", a.key_class));
+            }
+            let (mut outs, _, _) = stats::scale_outs(&s, stats::LINE_TRACKS);
+            outs.extend(stats::chord_mono_outs(&s, &stats::chord_follow_tracks(&s)).0);
+            for o in outs {
+                if !(matches!(o.kind, stats::OutKind::Dim | stats::OutKind::Sus) && o.chord_tone) {
+                    bad.push(format!(
+                        "{id}: {} 拍 {} の {} がスケール外 ({:?})",
+                        o.track, o.beat, o.midi, o.kind
+                    ));
+                }
+            }
+        }
+    }
+    assert!(n >= 20, "一時転調する曲 {n}");
+    // 明るさ: とても暗い・暗いは下へ、明るい・とても明るいは上へだけ
+    for (mood, down) in [(-2i8, true), (-1, true), (1, false), (2, false)] {
+        for g in [Genre::Trance, Genre::Eurobeat, Genre::Chiptune] {
+            for seed in 1..=60 {
+                let opts = Options {
+                    mood: Some(mood),
+                    ..Options::default()
+                };
+                let p = plan_for(g, seed, &opts);
+                for x in p.mods.iter().filter(|x| x.kind == ModKind::Away) {
+                    if (x.semis < 0) != down {
+                        bad.push(format!("{g:?} mood {mood} {seed}: 一時転調 {:+}", x.semis));
+                    }
+                }
+            }
+        }
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -419,7 +625,7 @@ pub(super) fn observe_builds(g: Genre, seed: u64) -> Vec<BuildObs> {
                 _ => "other",
             }
         };
-        let modulated = p.modulation.is_some_and(|(m, _)| m == next.at);
+        let modulated = p.mod_at(next.at).is_some();
         let head = p.chords[next.at as usize - 1]
             .split_whitespace()
             .next()

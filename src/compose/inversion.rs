@@ -42,9 +42,7 @@ pub(super) fn bass_line(p: &Plan) -> Vec<Vec<(i32, i32)>> {
     // (小節, 度数どおりの高さ, 分数コードか, 頭か, ブロックの頭か)
     let mut slots = vec![];
     for (b, bar) in p.chords.iter().enumerate() {
-        let tonic = p.root
-            + p.modulation
-                .map_or(0, |(m, s)| if b + 1 >= m as usize { s } else { 0 });
+        let tonic = p.root + p.key_off(b as u32 + 1);
         let sec = p
             .secs
             .iter()
@@ -166,17 +164,20 @@ pub(super) fn apply(p: &mut Plan, mel: &Mel, rng: &mut Rng) -> Vec<(u32, String)
     let tok = |p: &Plan, (b, k, ..): (usize, usize, usize, usize)| -> String {
         p.chords[b].split_whitespace().nth(k).unwrap().to_string()
     };
-    let up = |b: usize| {
-        p.modulation
-            .map_or(0, |(m, s)| if b + 1 >= m as usize { s } else { 0 })
+    let mods = &p.mods;
+    let up = |b: usize| -> i32 {
+        mods.iter()
+            .filter(|m| m.bar as usize <= b + 1)
+            .map(|m| m.semis)
+            .sum()
     };
     // ベース音の高さ (ルート位置も直前に寄せた高さ。bass_line)
     let mut line = bass_line(p);
     // 転調の準備・予兆の小節 (0 始まり) は触らない
     let frozen = |b: usize| {
-        p.modulation.is_some_and(|(m, _)| {
-            let from = p.fore_from.unwrap_or(m).min(m.saturating_sub(2));
-            (from as usize - 1..m as usize).contains(&b)
+        p.mods.iter().any(|x| {
+            let from = x.fore_from.unwrap_or(x.bar).min(x.bar.saturating_sub(2));
+            (from as usize - 1..x.bar as usize).contains(&b)
         })
     };
     let notes: Vec<(i32, i32, i32)> = mel

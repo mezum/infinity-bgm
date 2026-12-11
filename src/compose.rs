@@ -1055,15 +1055,10 @@ struct Plan {
     bars: u32,
     /// 小節ごとのコード (度数表記、1 小節に複数なら空白区切り)
     chords: Vec<String>,
-    /// 転調 (開始小節, 半音)
-    modulation: Option<(u32, i32)>,
+    /// 転調 (小節順。docs/modulation.md): 上げて最後まで (lift)、一時転調 (away) とその戻り (home)
+    mods: Vec<harmony::Mod>,
     /// 全パートを止める「キメ」の小節 (ユーロビートの転調前)
     kime: Option<u32>,
-    /// 転調の手法 (準備のコード)
-    mod_method: Option<harmony::ModMethod>,
-    /// 転調の予兆の手法 (docs/harmony.md 7 章) と、和音の予兆が始まる小節
-    fore: Vec<&'static str>,
-    fore_from: Option<u32>,
     /// 進行に入れた借用和音・変化和音の種類 (テストの集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     colors: Vec<&'static str>,
@@ -1099,6 +1094,20 @@ struct Plan {
 }
 
 impl Plan {
+    /// 小節 `bar` (1 始まり) の主音の、曲頭の主音からの半音 (転調の幅の和)
+    fn key_off(&self, bar: u32) -> i32 {
+        self.mods
+            .iter()
+            .filter(|m| m.bar <= bar)
+            .map(|m| m.semis)
+            .sum()
+    }
+
+    /// 小節 `bar` (1 始まり) の頭で起きる転調
+    fn mod_at(&self, bar: u32) -> Option<&harmony::Mod> {
+        self.mods.iter().find(|m| m.bar == bar)
+    }
+
     /// 譜面に書く小節 i (0 始まり) のコード。ルート位置のベースのオクターブ記号 (`6,`) を付ける
     fn chord_text(&self, i: usize) -> String {
         self.chords[i]
@@ -1268,6 +1277,72 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::House => 2,
         _ => *rng.pick(&[1, 2]),
     };
+    let lead_oct = if root < 64 { 1 } else { 0 };
+    // 転調後の主音の範囲: ベースが低くなりすぎない (主音 A3 = 57 以上。inversion::BAND の下限) ・リードが上がりすぎない
+    // (メロディ用トラックのオクターブを含めた主音が、従来の最も高い場合 = D#4 の 1 オクターブ上 + 全音 = 77 まで)
+    let fits = |off: i32| root + off >= 57 && root + 12 * lead_oct + off <= 77;
+    // 短 3 度上げる (アニソンの定番。docs/modulation.md): ユーロビート・チップチューン・トランスの 2 割。乱数は専用の系列
+    let semis = match genre {
+        Genre::Eurobeat | Genre::Chiptune | Genre::Trance
+            if Rng::new(seed, "lift-m3").chance(0.2) && fits(3) =>
+        {
+            3
+        }
+        _ => semis,
+    };
+    // 一時転調 (docs/modulation.md 3 章): ブレイクダウン・C メロ・落ちサビ・主題 B のどれか 1 つだけ別のキーへ行き、
+    // 次のセクションの頭で戻る (次が上げる転調のセクションなら、そこへ直接)。スケールは変えない (長調 ↔ 短調にしない)。
+    // テクノ・ディープハウス・ダブステップは転調しない。とても暗い / 暗いでは下へ、明るい / とても明るいでは上へだけ行く
+    let mut ar = Rng::new(seed, "away");
+    let away_p = match genre {
+        Genre::House => 0.15,
+        Genre::Trance | Genre::Edm => 0.2,
+        Genre::Eurobeat => 0.3,
+        Genre::Chiptune => 0.25,
+        Genre::Techno | Genre::DeepHouse | Genre::Dubstep => 0.0,
+    };
+    let away = if ar.chance(away_p) {
+        let cand: Vec<usize> = (2..secs.len().saturating_sub(1))
+            .filter(|&i| {
+                let ok = match family(genre) {
+                    Family::Dance => secs[i].part == Break,
+                    Family::Euro => matches!(secs[i].part, Bridge | Quiet),
+                    Family::Chip => secs[i].part == ThemeB,
+                };
+                ok && target.is_none_or(|t| i < t)
+                    && !matches!(secs[i - 1].part, Setup | Intro)
+                    && secs[i + 1].part != Outro
+            })
+            .collect();
+        (!cand.is_empty()).then(|| *ar.pick(&cand)).and_then(|i| {
+            let last = target == Some(i + 1);
+            let offs: Vec<(i32, f64)> = harmony::away_offsets(genre, secs[i].part, last)
+                .iter()
+                .copied()
+                .filter(|&(x, _)| {
+                    fits(x)
+                        && !(last && x == semis)
+                        && opts
+                            .mood
+                            .is_none_or(|m| (m >= 0 || x < 0) && (m <= 0 || x > 0))
+                })
+                .collect();
+            (!offs.is_empty()).then(|| (i, *ar.weighted(&offs)))
+        })
+    } else {
+        None
+    };
+    // 転調するセクション (番号, 曲頭からの半音, 型) の並び
+    let mut keys: Vec<(usize, i32, harmony::ModKind)> = vec![];
+    if let Some((i, x)) = away {
+        keys.push((i, x, harmony::ModKind::Away));
+        if target != Some(i + 1) {
+            keys.push((i + 1, 0, harmony::ModKind::Home));
+        }
+    }
+    if let Some(t) = target {
+        keys.push((t, semis, harmony::ModKind::Lift));
+    }
     // キメ (全休止) は転調するセクションの直前の 1 小節。転調そのものはセクションの頭 (8 小節の倍数 + 1 小節目) で行う
     let kime = match (genre, target) {
         (Genre::Eurobeat, Some(i)) => Some(secs[i].at - 1),
@@ -1277,21 +1352,27 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     // 以前はダンス系の 16 小節のサビで 40% を 9 小節目 (サビの途中) にしていたが、中途半端な位置に聞こえるのでやめた。
     // 予兆の乱数の系列をずらさないため、その判定の分は引いておく
     let mut fr = Rng::new(seed, "foreshadow");
-    let mod_bar = target.map(|i| {
-        let s = &secs[i];
-        if dance && s.bars >= 16 {
+    for &(i, ..) in &keys {
+        if dance && secs[i].bars >= 16 {
             fr.chance(0.4);
         }
-        s.at
-    });
-    let modulation = mod_bar.map(|m| (m, semis));
+    }
+    // (転調する小節, 直前のキーからの半音, 型)
+    let mut prev_off = 0;
+    let key_bars: Vec<(u32, i32, harmony::ModKind)> = keys
+        .iter()
+        .map(|&(i, off, kind)| {
+            let rel = off - prev_off;
+            prev_off = off;
+            (secs[i].at, rel, kind)
+        })
+        .collect();
     // 転調の直前にはギャップを作らない (準備の和音のベースが途中で止まり、転調が唐突に聞こえる。docs/structure.md 3.7)。
     // 乱数は form で引き終えているので、転調しない曲は変わらない
-    if let Some(i) = target
-        && i > 0
-        && matches!(secs[i - 1].var, form::Var::Gap(_))
-    {
-        secs[i - 1].var = form::Var::Plain;
+    for &(i, ..) in &keys {
+        if i > 0 && matches!(secs[i - 1].var, form::Var::Gap(_)) {
+            secs[i - 1].var = form::Var::Plain;
+        }
     }
 
     // セクションごとのコード
@@ -1396,7 +1477,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             }
         })
         .collect();
-    let skip = mod_bar.map(|m| m as usize - 2);
+    let skip: Vec<usize> = key_bars.iter().map(|k| k.0 as usize - 2).collect();
     let mut br = Rng::new(seed, "color-budget");
     let mut sus_left = harmony::sus_budget(&mut br, genre);
     let mut dims_left = harmony::dim_budget(&mut br, genre);
@@ -1406,46 +1487,57 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         scale,
         &mut chords,
         &spans,
-        skip,
+        &skip,
         &mut sus_left,
         &mut dims_left,
     ));
     // 転調の準備: 転調するセクションの直前の小節 (ユーロビートはキメの小節) に新しいキーへ導くコードを置く。
     // まだ転調前なので旧キーの度数で書く (半音 2 つ上げなら 6 度の半音上など)
-    let mod_method = mod_bar.map(|mb| {
-        let m = harmony::pick_method(&mut hr, genre);
-        harmony::prepare(
-            &mut chords,
-            mb as usize - 2,
-            scale,
-            semis,
-            m,
-            kime.is_some(),
-        )
-    });
-    // 転調の予兆: 準備の小節の前 (最大 7 小節前まで、イントロには入れない) に新しいキーへ近づく和音を置く。
-    // 編曲の予兆 (ビルド・B メロのライザー、サビ内の転調の前のライザー、ユーロビートのキメ) も名前に記録する
-    let mut fore = vec![];
-    let mut fore_from = None;
-    if let (Some(mb), Some(m)) = (mod_bar, mod_method) {
+    // 一時転調 (行き・戻り) は和音で導く手法だけ (harmony::pick_away_method)。キメはユーロビートの上げる転調だけ
+    let mut mods: Vec<harmony::Mod> = vec![];
+    for &(mb, rel, kind) in &key_bars {
+        let lift = kind == harmony::ModKind::Lift;
+        let k = lift && kime.is_some();
+        let m = if lift {
+            harmony::pick_method(&mut hr, genre)
+        } else {
+            harmony::pick_away_method(&mut ar, genre)
+        };
+        let method = harmony::prepare(&mut chords, mb as usize - 2, scale, rel, m, k);
+        // 転調の予兆: 準備の小節の前 (最大 7 小節前まで、イントロと、前の転調の後の 2 小節には入れない) に新しいキーへ
+        // 近づく和音を置く。編曲の予兆 (ビルド・B メロのライザー、サビ内の転調の前のライザー、ユーロビートのキメ) も名前に記録する
         let last = mb as usize - 2;
         let intro_end = secs
             .iter()
             .find(|x| !matches!(x.part, Setup | Intro))
             .map_or(0, |x| x.at as usize - 1);
-        let first = last.saturating_sub(7).max(intro_end);
+        let after_prev = mods.last().map_or(0, |x| x.bar as usize + 1);
+        let first = last
+            .saturating_sub(7)
+            .max(intro_end)
+            .max(after_prev)
+            .min(last);
         let before = chords.clone();
-        fore = harmony::foreshadow(&mut fr, genre, scale, semis, &mut chords, first..last, m);
+        let mut fore =
+            harmony::foreshadow(&mut fr, genre, scale, rel, &mut chords, first..last, method);
         let prev = secs.iter().rfind(|x| x.end() <= mb);
         if dance || prev.is_some_and(|x| matches!(x.part, BMelo | Bridge | Quiet)) {
             fore.push("riser");
         }
-        if kime.is_some() {
+        if k {
             fore.push("kime");
         }
-        fore_from = (first..last)
+        let fore_from = (first..last)
             .find(|&i| chords[i] != before[i])
             .map(|i| i as u32 + 1);
+        mods.push(harmony::Mod {
+            bar: mb,
+            semis: rel,
+            kind,
+            method,
+            fore,
+            fore_from,
+        });
     }
     // テクノはスタブ・アルペジオ・ベースをスケール内の音だけにする: 短調の V (和声的短音階の長三和音) を
     // 自然短音階の v に戻す (ビルドの終わり・ドロップへの繋ぎで作られる)
@@ -1532,17 +1624,14 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         secs,
         bars,
         chords,
-        modulation,
+        mods,
         kime,
-        mod_method,
-        fore,
-        fore_from,
         colors,
         build_kinds: builds.kinds(),
         sus_left,
         inversions: vec![],
         bass_oct: vec![],
-        lead_oct: if root < 64 { 1 } else { 0 },
+        lead_oct,
         kit,
     }
 }
@@ -1551,7 +1640,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
 /// (転調の直前に鳴るアウフタクトを、まだ旧キーの区間で正しい高さにするため)
 fn respell(scale: Scale, step: i32, acc: i32, semis: i32) -> (i32, i32) {
     let target = scale.semis(step) + acc + semis;
-    (step - 1..=step + 2)
+    (step - 4..=step + 4)
         .map(|k| (k, target - scale.semis(k)))
         .min_by_key(|&(_, d)| (d.abs(), d < 0))
         .unwrap()
@@ -2037,13 +2126,7 @@ fn mel_pitch(p: &Plan, mt: &MelTrack, n: &Note) -> i32 {
         .iter()
         .find(|u| (u.0 - BAR..u.0 + u.1).contains(&n.start))
         .map_or(0, |u| u.3);
-    let up = p.modulation.map_or(0, |(bar, semis)| {
-        if n.start >= (bar as i32 - 1) * BAR {
-            semis
-        } else {
-            0
-        }
-    });
+    let up = p.key_off((n.start.max(0) / BAR) as u32 + 1);
     p.scale.semis(n.step) + n.acc + 12 * oct + up
 }
 
@@ -2238,13 +2321,14 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
             continue;
         };
         // 転調の予兆と準備の小節には入れない
-        let fore = p
-            .modulation
-            .map(|(m, _)| p.fore_from.unwrap_or(m - 1).min(m - 1) as usize - 1..m as usize - 1);
+        let fore = |x: &harmony::Mod| {
+            (x.fore_from.unwrap_or(x.bar - 1).min(x.bar - 1) as usize - 1..x.bar as usize - 1)
+                .contains(&bar)
+        };
         if cur.contains(' ')
             || n.start >= half
             || n.start % BAR >= BAR / 2
-            || fore.as_ref().is_some_and(|r| r.contains(&bar))
+            || p.mods.iter().any(fore)
         {
             continue;
         }
@@ -2809,9 +2893,20 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
             None if harm.is_some() => "lead",
             None => track,
         };
-        if let Some((bar, semis)) = p.modulation {
+        for &harmony::Mod {
+            bar, semis, kind, ..
+        } in &p.mods
+        {
             // 転調するセクションへのアウフタクトは旧キーの区間で鳴るので、新しいキーの高さになるよう書き直す
             let m = (bar as i32 - 1) * BAR;
+            // 一時転調 (行き・戻り) のセクションには弱起を付けない (下がる転調・戻りの弱起は前のセクションの音域の外へ
+            // 跳ぶ。準備の和音の後、転調の頭で入る)
+            if kind != harmony::ModKind::Lift {
+                mt.notes.retain(|n| {
+                    !(n.role == melody::Role::Pickup && (m - BAR..m).contains(&n.start))
+                });
+                continue;
+            }
             for n in mt
                 .notes
                 .iter_mut()
@@ -3013,15 +3108,14 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
                 let echo = (s.part == ThemeA) == (s.idx > 0);
                 for pl in lead.iter().filter(|pl| in_range(pl, from, to)) {
                     let mut c = pl.clone();
+                    // 転調するセクションへのアウフタクトは旧キーの区間で新しいキーの高さに書き直してある
+                    // (emit_melody) ので、遅らせて転調の後に鳴るエコーは高さがずれ、3 度下のハモリは準備の和音と
+                    // ぶつかる。どちらも重ねない
+                    if p.mod_at(pl.at.bar).is_some() && b.clips[&pl.clip].pickup > 0.0 {
+                        c.clip = no_pickup(b, &pl.clip);
+                    }
                     if echo {
                         c.at = pos(beat_of(c.at) + 0.75);
-                        // 転調するセクションへのアウフタクトは旧キーの区間で新しいキーの高さに書き直してある
-                        // (emit_melody) ので、遅らせて転調の後に鳴るエコーは高さがずれる。エコーしない
-                        if p.modulation.is_some_and(|m| m.0 == pl.at.bar)
-                            && b.clips[&pl.clip].pickup > 0.0
-                        {
-                            c.clip = no_pickup(b, &pl.clip);
-                        }
                     } else {
                         c.transpose -= 2;
                     }
@@ -4115,10 +4209,10 @@ impl Builder {
             root: root_name(p.root),
             scale: p.scale,
         }];
-        if let Some((bar, semis)) = p.modulation {
+        for m in &p.mods {
             key.push(KeyChange {
-                at: Pos::bar(bar),
-                root: root_name(p.root + semis),
+                at: Pos::bar(m.bar),
+                root: root_name(p.root + p.key_off(m.bar)),
                 scale: p.scale,
             });
         }
@@ -4160,14 +4254,9 @@ impl Builder {
                 .iter()
                 .map(|s| Section {
                     kind: s.kind(),
-                    name: match p.modulation {
-                        // 転調するセクションの名前に、上げ幅・手法・予兆を書いておく (譜面で読めるように)
-                        Some((bar, semis)) if bar == s.at => format!(
-                            "{} (key +{semis}: {}; foreshadow: {})",
-                            s.name(p.genre),
-                            p.mod_method.map_or("", |m| m.label()),
-                            p.fore.join(" + ")
-                        ),
+                    name: match p.mod_at(s.at) {
+                        // 転調するセクションの名前に、幅・型・手法・予兆を書いておく (譜面で読めるように。harmony::Mod::label)
+                        Some(m) => format!("{} ({})", s.name(p.genre), m.label()),
                         // イントロ・アウトロの型も名前に書く
                         _ if s.part == Intro => {
                             format!("{} ({})", s.name(p.genre), p.intro.label())
