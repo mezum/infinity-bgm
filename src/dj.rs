@@ -3203,7 +3203,7 @@ mod tests {
     }
 
     /// 300 曲の連続再生 (全ジャンル): テンポは各ジャンルの範囲に収まり、範囲の中で散る (範囲の半分以上の値が出る)。
-    /// 重ねる繋ぎの組はテンポ差 3 BPM 以内、ジャンルの比率はほぼ一様 (各 12〜28%)。種類の分布は従来どおり
+    /// 重ねる繋ぎの組はテンポ差 3 BPM 以内、ジャンルの比率はほぼ一様 (各 一様の 0.6〜1.4 倍。5 ジャンルのときの 12〜28% と同じ幅)。種類の分布は従来どおり
     /// (重なる種類 3.5〜5.5 割、どの種類も 27% 以下、同じ種類は続かない)。重ねない繋ぎではテンポが大きく変わる
     #[test]
     fn tempo_follows_genre() {
@@ -3224,7 +3224,11 @@ mod tests {
             assert!(b.len() as f64 > (hi - lo) / 2.0, "{g:?} {b:?}");
         }
         let (share, _, _) = genre_stats(&songs);
-        assert!(share.iter().all(|s| (0.12..=0.28).contains(s)), "{share:?}");
+        let u = 1.0 / GENRES.len() as f64;
+        assert!(
+            share.iter().all(|s| (0.6 * u..=1.4 * u).contains(s)),
+            "{share:?}"
+        );
         let ov: Vec<f64> = pairs
             .iter()
             .filter(|p| p.0.overlaps())

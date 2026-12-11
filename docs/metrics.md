@@ -287,6 +287,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 
 - `mood_limits`: 短調の上限を 85% に (短調 6 割 + ドリア 1 割が基本。100 曲で 68%)。
 - `new_sounds_sane`: ダブステップのプリセット 5 種とキット `dub` を足した (しきい値はそのまま)。
+- `dj::tests::tempo_follows_genre`: ジャンルの比率の範囲を固定の 12〜28% から一様 (1 / ジャンル数) の 0.6〜1.4 倍に (5 ジャンルで書いた幅と同じ比。8 ジャンルの一様 12.5% に 12% の下限は近すぎ、300 曲の揺れで deephouse 10.3% が落ちた)。
 - ほかの横断のテスト (`intro_outro_kinds` の全拍のキック、`four_bar_grid`、`rhythm_accents`、`lead_harmony`、`stereo_width_and_mono`) は
   テストを変えずに作曲側で合わせた: セットアップ・イントロ・アウトロ・ビルドは 4 つ打ちのまま (重ねる繋ぎの相手とキックが揃う)、
   ウォブルの周期は 4 小節の段の env、展開直前のリズム変化はハーフタイムの中に残す、リードは 3 ボイス、ウォブルの広がりとパッドの幅で S/M を確保。
