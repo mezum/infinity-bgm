@@ -36,6 +36,7 @@ const KICK_PEAK_DB: f32 = 0.0;
 
 pub(super) mod deephouse;
 pub(super) mod dubstep;
+pub(super) mod expression;
 pub(super) mod synthwave;
 pub(super) mod techno;
 pub(super) mod vary;
