@@ -1,11 +1,11 @@
 //! infinity-bgm: アルゴリズム作曲 BGM の作曲・描画・DJ 再生と GUI。
 //!
 //! - `score` / `synth` / `fx` / `render`: 譜面・音源・エフェクト・レンダラ (クレート `ibgm-core` の再エクスポート)
+//! - `compose`: アルゴリズム作曲 (クレート `ibgm-compose` の再エクスポート)
 //! - `stretch`: 描画済みの PCM を音程を保ったまま伸縮して読む (DJ のテンポ合わせ)
 //! - `dj`: DJ ミキサー (2 曲をビートマッチして繋ぐ。cpal に依存しない決定的な処理)
 //! - `engine`: 再生エンジン (ワーカー / ミキサー / cpal 出力のスレッド構成と GUI 向け API)
 
-pub mod compose;
 pub mod dj;
 pub mod engine;
 /// 自動更新して再起動する `live` コマンド (git fetch → ビルド → 再起動)
@@ -28,5 +28,6 @@ pub const DEBUG_BUILD_WARNING: Option<&str> = if cfg!(debug_assertions) {
     None
 };
 
-// 中のコードの `crate::score::…`・`crate::render(…)` をそのまま通すための再エクスポート
+// 中のコードの `crate::score::…`・`crate::render(…)`・`crate::compose::…` をそのまま通すための再エクスポート
+pub use ibgm_compose as compose;
 pub use ibgm_core::{RenderMeta, Rendered, Renderer, SAMPLE_RATE, Score, fx, render, score, synth};

@@ -705,6 +705,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ibgm-compose"
+version = "0.1.0"
+dependencies = [
+ "ibgm-core",
+]
+
+[[package]]
 name = "ibgm-core"
 version = "0.1.0"
 dependencies = [
@@ -885,6 +892,7 @@ version = "0.1.0"
 dependencies = [
  "anti-webui",
  "cpal",
+ "ibgm-compose",
  "ibgm-core",
  "objc2",
  "objc2-app-kit",

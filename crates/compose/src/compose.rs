@@ -94,7 +94,7 @@ pub fn parse_mood(v: &str) -> Result<Option<i8>, String> {
     ))
 }
 
-/// 前の曲からこの曲への繋ぎの区分。DJ が作曲前に決める ([`crate::dj::Dj::next_link`])
+/// 前の曲からこの曲への繋ぎの区分。DJ が作曲前に決める (`dj::Dj::next_link`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
     /// 拍を重ねる (long_mix / filter_sweep)。ジャンルは前の曲のテンポの近くを範囲に含むもの ([`endless`])、

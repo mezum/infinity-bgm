@@ -1,0 +1,11 @@
+[package]
+name = "ibgm-compose"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ibgm-core.workspace = true
+
+[dev-dependencies]
+# test_jobs と render_stems
+ibgm-core = { workspace = true, features = ["test-util"] }
