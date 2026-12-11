@@ -21,9 +21,9 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 ```
 
 `mood_report` はシード 1〜`MOOD_SEEDS` (既定 100) をジャンルごとに作曲し (前の曲には合わせない)、最終的な譜面から数える
-(描画はしない)。行が指標、列がジャンル。コードは `src/compose/tests/` (`Mood` / `mood` は `common.rs`、`mood_report` は
+(描画はしない)。行が指標、列がジャンル。コードは `crates/compose/src/compose/tests/` (`Mood` / `mood` は `common.rs`、`mood_report` は
 `reports/mood.rs`、`mood_limits` は `mood.rs`。全体の置き場所は 7 章)、
-数え方は `src/compose/stats.rs` (`chord_colors`・`sus_places`・`analyze`・`nct`・`clashes`・`climax`)。
+数え方は `crates/compose/src/compose/stats.rs` (`chord_colors`・`sus_places`・`analyze`・`nct`・`clashes`・`climax`)。
 
 ## 2. 指標の意味
 
@@ -229,7 +229,7 @@ house のみ 32 / 76 / 20 / 0 / 0、house + EDM 23 / 70 / 28 / 7 / 0、house + e
 
 ## 6. 明るさスコア (明るさの設定)
 
-明るさの設定 (docs/harmony.md 11 章) の効き方を見るための連続値。`compose::brightness` (`src/compose/stats.rs`)、譜面の
+明るさの設定 (docs/harmony.md 11 章) の効き方を見るための連続値。`compose::brightness` (`crates/compose/src/compose/stats.rs`)、譜面の
 `mood: { setting, brightness }` と GUI の曲情報 (「明るさ +1.4」)、`generate` の標準エラーにも出す。
 
 | 内訳 | 数え方 | 範囲 |
@@ -258,7 +258,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 
 ## 7. テストとレポートの置き場所
 
-作曲のテストは `src/compose/tests/` に、目的別に分けて置いている (README の「開発 (テスト)」)。回帰テストは領域ごとのファイル、
+作曲のテストは `crates/compose/src/compose/tests/` に、目的別に分けて置いている (README の「開発 (テスト)」)。回帰テストは領域ごとのファイル、
 `#[ignore]` の計測レポートは `reports/` の同じ名前のファイル、複数の領域で使う補助 (`SEEDS`・`measure`・`render_one`・`rms_db`・
 `Mood` / `mood`) は `common.rs`。実行はどれも関数名で指定する (`cargo test --release -- --ignored <名前> --nocapture`、
 回帰テストは `cargo test --release <名前> -- --nocapture`)。
@@ -360,7 +360,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 - `title.rs`
   - `title_variety`
   - `title_matches_mood`
-- `dj.rs` (src/dj.rs のテスト。ここに足したものだけ)
+- `dj.rs` (crates/player/src/dj.rs のテスト。ここに足したものだけ)
   - `long_mix_swaps_low_high_mid`
 
 | ファイル | レポート (`#[ignore]`) |

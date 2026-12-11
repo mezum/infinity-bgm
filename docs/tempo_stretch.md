@@ -8,7 +8,7 @@ DJ 用に、描画済みの PCM を再生時に音程を保ったままテンポ
 実テンポに合わせて入って、繋ぎの後にゆっくり本来のテンポへ戻る (A と B が差を半分ずつ受け持つ)。重ねる繋ぎ (long_mix /
 filter_sweep) の可否は、A・B を寄せた後に残る差が 0.25 BPM 以内か (`dj::OVERLAP_TOLERANCE_BPM`、5.1)。
 
-コードは `src/stretch.rs` (伸縮器)、`src/dj.rs` (デッキへの組み込み・寄せ方)。
+コードは `crates/player/src/stretch.rs` (伸縮器)、`crates/player/src/dj.rs` (デッキへの組み込み・寄せ方)。
 
 ## 1. 方式の比較と選んだ理由
 

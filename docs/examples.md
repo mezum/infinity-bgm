@@ -29,11 +29,11 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 ./target/release/infinity-bgm mix examples/pair_a.yaml examples/pair_b.yaml --transition all --excerpt 8 -o /tmp/pair.wav
 ```
 
-`EX_FILES=a.yaml,b.yaml` を付けると、作曲せずにその譜面 (手書き含む) を同じ指標で出す。実装は `src/compose/tests/reports/examples.rs` の `examples_report`。
+`EX_FILES=a.yaml,b.yaml` を付けると、作曲せずにその譜面 (手書き含む) を同じ指標で出す。実装は `crates/compose/src/compose/tests/reports/examples.rs` の `examples_report`。
 
 ## 指標と点数
 
-表の列 (どれも最終的な譜面から計算する。`src/compose/stats.rs`):
+表の列 (どれも最終的な譜面から計算する。`crates/compose/src/compose/stats.rs`):
 
 | 列 | 中身 |
 |---|---|

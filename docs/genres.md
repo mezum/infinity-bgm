@@ -489,7 +489,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5b. Techno (peak-time / melodic、2026-12 追加)
 
-実装は `src/compose/sound/techno.rs` (音程のあるパートの音源と `Style` TECHNO) と、各表の `Genre::Techno` の腕。調査の出典は [new_genres.md](new_genres.md) の「techno」と 9 章。
+実装は `crates/compose/src/compose/sound/techno.rs` (音程のあるパートの音源と `Style` TECHNO) と、各表の `Genre::Techno` の腕。調査の出典は [new_genres.md](new_genres.md) の「techno」と 9 章。
 
 ### 5b.1 テンポ・拍子・キー
 
@@ -550,7 +550,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5c. Deep House (+ tech house 寄り、2026-12 追加)
 
-実装は `src/compose/sound/deephouse.rs` (音程のあるパートの音源・`Style` DEEP・9 度の安全化・マスターの補正) と、各表の `Genre::DeepHouse` の腕。house とは別のジャンル (`--genre deephouse`)。調査の出典は [new_genres.md](new_genres.md) の「deep house」。
+実装は `crates/compose/src/compose/sound/deephouse.rs` (音程のあるパートの音源・`Style` DEEP・9 度の安全化・マスターの補正) と、各表の `Genre::DeepHouse` の腕。house とは別のジャンル (`--genre deephouse`)。調査の出典は [new_genres.md](new_genres.md) の「deep house」。
 
 ### 5c.1 テンポ・拍子・キー
 
@@ -602,7 +602,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5d. Dubstep (メロディック / チルステップ寄り、2026-12 追加)
 
-実装は `src/compose/sound/dubstep.rs` (音程のあるパートの音源・`Style` DUB・ハーフタイムへの差し替え・ウォブルのレート) と、各表の `Genre::Dubstep` の腕。`--genre dubstep`。調査の出典は [new_genres.md](new_genres.md) の「dubstep」。
+実装は `crates/compose/src/compose/sound/dubstep.rs` (音程のあるパートの音源・`Style` DUB・ハーフタイムへの差し替え・ウォブルのレート) と、各表の `Genre::Dubstep` の腕。`--genre dubstep`。調査の出典は [new_genres.md](new_genres.md) の「dubstep」。
 配信の BGM なので、攻撃的なブロステップ (金属的なグロウルの連続) ではなく、メロディとコードのある控えめな方向にした (統括の判断。ユーザー未確認)。
 
 ### 5d.1 テンポ・拍子・キー
@@ -665,7 +665,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5e. Synthwave (アウトラン / レトロウェーブ、2026-12 追加)
 
-実装は `src/compose/sound/synthwave.rs` (音程のあるパートとシンセタムの音源・`Style` SYNTHWAVE・ヴァースのビートの差し替え) と、各表の `Genre::Synthwave` の腕。`--genre synthwave` (別名 `outrun`・`retrowave`)。調査の出典は [new_genres.md](new_genres.md) の「synthwave / outrun」と下の S1〜S4。
+実装は `crates/compose/src/compose/sound/synthwave.rs` (音程のあるパートとシンセタムの音源・`Style` SYNTHWAVE・ヴァースのビートの差し替え) と、各表の `Genre::Synthwave` の腕。`--genre synthwave` (別名 `outrun`・`retrowave`)。調査の出典は [new_genres.md](new_genres.md) の「synthwave / outrun」と下の S1〜S4。
 
 ### 5e.1 テンポ・拍子・キー
 

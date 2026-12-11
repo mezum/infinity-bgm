@@ -52,24 +52,24 @@
 
 | ファイル | 内容 |
 |---|---|
-| `src/score.rs` | `Genre::Techno` を enum の**末尾**に足した (乱数の種 `genre as u64 + 1` が既存のジャンルで変わらないように)。表示順は `Genre::ALL` で House の次 |
-| `src/compose.rs` | `family`・`bpm_range`・`scales`・`mood_scales`・`progs`・n_hook・転調の対象・Kit (ベース・スタブ・アルペジオ・パーカッション)・`compose_melody`・`master_volume`・PATTERNS (`tstab_*`・`arp_techno`・`perc_techno`・`ride_eighths`)・`layer_low` (ランブル)・`layer_copies` (繰り返しの途中からの lead2)・`dance_section` (ヴァース・ビルド・ドロップ・ブレイク)・短調の V を v に戻す処理 |
-| `src/compose/form.rs` | head・arc・p_build16・p_quiet・valley・Epic の中盤・p_gap・GapFill |
-| `src/compose/ending.rs` | setup のベース・イントロ / アウトロの型の重み |
-| `src/compose/harmony.rs` | colorize の重み・`dim_budget`・ビルドの型の重み (`is_dim` を pub(super) に) |
-| `src/compose/rhythm.rs` | `bass_techno`・main_choices / sparse / dense・p_fill・accents |
-| `src/compose/sound.rs` | `choose` 系の腕 (使わない仮の値)・`choose_layers`・`kit_of`・`kick_inst` (主音に tune)・ハットの EQ・パーカッション・チャイム・`instruments`・`define_tracks` で `techno::tracks` を呼ぶ |
-| `src/compose/sound/techno.rs` (新規) | 音程のあるパートのトラック (`tracks`) と `Style` TECHNO |
-| `src/synth.rs` | プリセット 8 種・キット `techno` |
-| `src/fx.rs` | Reverb の `dry` |
-| `src/ui.rs`・`src/dj.rs` (テスト) | ジャンルの数に依存した書き方を `GENRES` に |
+| `crates/core/src/score.rs` | `Genre::Techno` を enum の**末尾**に足した (乱数の種 `genre as u64 + 1` が既存のジャンルで変わらないように)。表示順は `Genre::ALL` で House の次 |
+| `crates/compose/src/compose.rs` | `family`・`bpm_range`・`scales`・`mood_scales`・`progs`・n_hook・転調の対象・Kit (ベース・スタブ・アルペジオ・パーカッション)・`compose_melody`・`master_volume`・PATTERNS (`tstab_*`・`arp_techno`・`perc_techno`・`ride_eighths`)・`layer_low` (ランブル)・`layer_copies` (繰り返しの途中からの lead2)・`dance_section` (ヴァース・ビルド・ドロップ・ブレイク)・短調の V を v に戻す処理 |
+| `crates/compose/src/compose/form.rs` | head・arc・p_build16・p_quiet・valley・Epic の中盤・p_gap・GapFill |
+| `crates/compose/src/compose/ending.rs` | setup のベース・イントロ / アウトロの型の重み |
+| `crates/compose/src/compose/harmony.rs` | colorize の重み・`dim_budget`・ビルドの型の重み (`is_dim` を pub(super) に) |
+| `crates/compose/src/compose/rhythm.rs` | `bass_techno`・main_choices / sparse / dense・p_fill・accents |
+| `crates/compose/src/compose/sound.rs` | `choose` 系の腕 (使わない仮の値)・`choose_layers`・`kit_of`・`kick_inst` (主音に tune)・ハットの EQ・パーカッション・チャイム・`instruments`・`define_tracks` で `techno::tracks` を呼ぶ |
+| `crates/compose/src/compose/sound/techno.rs` (新規) | 音程のあるパートのトラック (`tracks`) と `Style` TECHNO |
+| `crates/core/src/synth.rs` | プリセット 8 種・キット `techno` |
+| `crates/core/src/fx.rs` | Reverb の `dry` |
+| `src/ui.rs`・`crates/player/src/dj.rs` (テスト) | ジャンルの数に依存した書き方を `GENRES` に |
 | テスト | 横断のテストの分岐 (docs/metrics.md 7 章)、`techno_sound`・`techno_shape`・`techno_report`、`new_sounds_sane` にテクノのプリセット |
 
 ### 次のジャンルを足すときの手順 (techno での実際)
 
 1. `score.rs` の enum の**末尾**に足し、`Genre::ALL`・`name`・`label` に入れる (CLI・GUI・テストはここから作られる)。
 2. `cargo build` が示す網羅的な `match` の腕を埋める (techno では約 25 箇所)。`family()` の系統を決めると、`== / !=` の分岐の大半はそれで決まる。
-3. 音程のあるパートは `src/compose/sound/<genre>.rs` に `tracks` と `Style` を置き、`define_tracks` から呼ぶ。sound.rs の `choose` 系の腕は使わない仮の値で埋めればよい。
+3. 音程のあるパートは `crates/compose/src/compose/sound/<genre>.rs` に `tracks` と `Style` を置き、`define_tracks` から呼ぶ。sound.rs の `choose` 系の腕は使わない仮の値で埋めればよい。
 4. 新しいパターンは PATTERNS に、乱数は新しいラベルで (既存の系列をずらさない)。
 5. 既存のジャンルの譜面が変わらないことを確かめる (各ジャンル 10 seed・明るさ・`--after` の生成を分岐元と `diff`、examples / fixtures の PCM のハッシュ)。
 6. 横断のテストを通す。ジャンルの性質で分ける検査は理由をコメントと metrics.md に書く。
@@ -104,7 +104,7 @@
 
 ## 1. 部品の棚卸し (今あるもの / 無いもの)
 
-### 1.1 合成エンジン (`src/synth.rs`、`src/fx.rs`)
+### 1.1 合成エンジン (`crates/core/src/synth.rs`、`crates/core/src/fx.rs`)
 
 | 分類 | 今あるもの | 無いもの |
 |---|---|---|
@@ -118,7 +118,7 @@
 | エフェクト | filter, eq, drive (tanh), crush (ビット数・ダウンサンプル), chorus, flanger, phaser, tremolo, ringmod, delay (テンポ同期・ピンポン・帰還のフィルタ), reverb (Freeverb 系・プリディレイ・ハイカット / ローカット), autopan, notepan, width, haas, comp (サイドチェイン可), duck (ノート同期) | gate (ゲートリバーブ)、ハードクリップ・ウェーブフォルダ、トランジェントシェイパー、テープの揺れ・レコードのノイズ専用 (コーラスの mix 1 で揺れだけは作れる)、リバーブのドライを消す設定 (`mix` は送り量で、ドライは常に残る) |
 | 譜面 | 3 連符 (`8t`)、付点、タイ、拍数指定 (`0.28125b` のような任意の長さ)、オートメーション、拍子の変更 (`meter`)、テンポの変更 (`tempo`) | |
 
-### 1.2 作曲側 (`src/compose.rs`、`src/compose/*.rs`)
+### 1.2 作曲側 (`crates/compose/src/compose.rs`、`crates/compose/src/compose/*.rs`)
 
 - **スウィング**: `sound::groove` が clip のハット・シェイカーの 16 分を書き換える (54.7〜57.8 %)。今は house だけ。仕組みはジャンルを問わず使える。
 - **3 連符**: 記法にはあるが、メロディの生成は 16 分のグリッドだけ (`melody::Style::cells`)。ドラムのパターンなら 3 連を書ける。
@@ -161,20 +161,20 @@
 
 | ファイル | `Genre::` の出現 | `match` (genre) | 主な関数 |
 |---|---|---|---|
-| `src/score.rs` | enum 定義 | | `Genre` (serde の名前・別名) |
-| `src/compose.rs` | 108 | 20 | `GENRES`, `FromStr`, `bpm_range`, `scales`, `mood_scales`, `progs` (サビ・A/B・ビルド・ブリッジの進行), `plan` (彩りの数・転調の対象と幅・キメ・`Kit`), `Sec::name`, `compose_melody` (ジャンルごとの主題の組み立て), `layer_copies`, `arrange` (チップか、それ以外は `dance_section` か), `dance_section` (`g == House` などの細かい分岐), `kick_fade_weights`, `master_volume` |
-| `src/compose/sound.rs` | 58 | 16 | `choose` / `choose_layers` (音色の候補), `kit_of`, `kick_inst`, `drums`, `fx_tracks`, `perc_inst`, `bass`, `pad`, `chords`, `arp`, `leads`, `master_fx`, `instruments` (楽器系), `stereo`, `groove` (スウィングは house だけ) |
-| `src/compose/form.rs` | 46 | 14 | `generate` (文法の選択), `head` (イントロの長さ), `dance` (カーブの重み・長さの確率), 変奏の確率, `vary` |
-| `src/compose/rhythm.rs` | 27 | 6 | `main_choices`, `sparse`, `dense` (ベースのパターン), フィルの確率, `accents` の種類 |
-| `src/compose/harmony.rs` | 26 | 8 | 転調の手法, ビルドの進行の型, 彩り (借用和音) の候補, sus / dim の予算 |
-| `src/compose/title.rs` | 20 | 2 | 曲名のテーマの重み, 勢い |
-| `src/compose/ending.rs` | 13 | 3 | イントロ・アウトロの型の重み, setup のベースの既定 |
-| `src/compose/transition.rs` | 5 | 6 | 変わり目の FX |
-| `src/compose/inversion.rs` | 5 | 1 | 転回形の文法 |
+| `crates/core/src/score.rs` | enum 定義 | | `Genre` (serde の名前・別名) |
+| `crates/compose/src/compose.rs` | 108 | 20 | `GENRES`, `FromStr`, `bpm_range`, `scales`, `mood_scales`, `progs` (サビ・A/B・ビルド・ブリッジの進行), `plan` (彩りの数・転調の対象と幅・キメ・`Kit`), `Sec::name`, `compose_melody` (ジャンルごとの主題の組み立て), `layer_copies`, `arrange` (チップか、それ以外は `dance_section` か), `dance_section` (`g == House` などの細かい分岐), `kick_fade_weights`, `master_volume` |
+| `crates/compose/src/compose/sound.rs` | 58 | 16 | `choose` / `choose_layers` (音色の候補), `kit_of`, `kick_inst`, `drums`, `fx_tracks`, `perc_inst`, `bass`, `pad`, `chords`, `arp`, `leads`, `master_fx`, `instruments` (楽器系), `stereo`, `groove` (スウィングは house だけ) |
+| `crates/compose/src/compose/form.rs` | 46 | 14 | `generate` (文法の選択), `head` (イントロの長さ), `dance` (カーブの重み・長さの確率), 変奏の確率, `vary` |
+| `crates/compose/src/compose/rhythm.rs` | 27 | 6 | `main_choices`, `sparse`, `dense` (ベースのパターン), フィルの確率, `accents` の種類 |
+| `crates/compose/src/compose/harmony.rs` | 26 | 8 | 転調の手法, ビルドの進行の型, 彩り (借用和音) の候補, sus / dim の予算 |
+| `crates/compose/src/compose/title.rs` | 20 | 2 | 曲名のテーマの重み, 勢い |
+| `crates/compose/src/compose/ending.rs` | 13 | 3 | イントロ・アウトロの型の重み, setup のベースの既定 |
+| `crates/compose/src/compose/transition.rs` | 5 | 6 | 変わり目の FX |
+| `crates/compose/src/compose/inversion.rs` | 5 | 1 | 転回形の文法 |
 | `src/ui.rs` | 10 | 1 | `GENRES` (表示名), `[bool; 5]` のトグル, `genre_badge` |
 | `src/main.rs` | | | ヘルプの文字列 (`--genre house|trance|...`) |
-| `src/dj.rs` | 8 | 0 | テストだけ (`genre_stats` が `[f64; 5]`) |
-| `src/synth.rs` | | | ジャンルのキット (`DrumKit`、`clap_shape`、`Drum::note_on` のキットごとの数値) |
+| `crates/player/src/dj.rs` | 8 | 0 | テストだけ (`genre_stats` が `[f64; 5]`) |
+| `crates/core/src/synth.rs` | | | ジャンルのキット (`DrumKit`、`clap_shape`、`Drum::note_on` のキットごとの数値) |
 
 `== / != Genre::` は 63 箇所あり、多くは「チップか、それ以外か」と「ユーロビートか、それ以外か」。
 新しい 4 つ打ちのジャンルは、そのままでも `dance_section` と house / trance / EDM の「それ以外」の扱いに乗る。

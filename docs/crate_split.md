@@ -1,6 +1,6 @@
 # クレート分割の案 (`crates/` 以下のワークスペース)
 
-この文書は案だけで、コードはまだ動かしていない。ユーザーが 5 章の項目を決めてから、4 章の手順で別途実施する。
+**2026-12-11 に推奨案 A (4 クレート) で実施済み (6 章)**。1〜5 章は実施前の案で、`src/…` のパスと行数は分割前のもの。
 計測日: 2026-12-11、Apple M4 (10 コア)、cargo 1.100.1。行数は 2026-12-11 の main (ff29f12) 時点。
 
 ## 1. 現状
@@ -340,3 +340,83 @@ $B bench --songs 6              # 実時間比が ±3% 以内 (負荷の揺れ�
 | 最適化の設定 | 今のまま (`lto = false`) / `lto = "thin"` | **今のまま**。段 3 の bench で dj のミキサーに差が出たら `#[inline]`、それでも駄目なら thin |
 | いつ実施するか | 段 1〜3 を一気に / 段ごとに区切りで | **作曲の担当が手の空く区切り**に段 1〜3 を続けて (合計半日程度)。段 2 の間だけ作曲の作業を止めてもらう |
 | docs・README のパスの書き換え | 段と同時 / 最後にまとめて | **最後にまとめて** (段 5) |
+
+## 6. 実施の記録 (2026-12-11、案 A)
+
+5 章はすべて推奨のとおり (`ibgm-*`、アプリはルート、`crate::…` は残す、feature `test-util`、stretch は player、最適化の設定は今のまま、docs は最後にまとめて)。
+main d92f6a9 (synthwave・examples の作り直し・テンポの歩み寄りの後) から、段 1〜4 を「`git mv` だけのコミット」と「中身の変更のコミット」に分けて実施した。
+
+### 6.1 実際の構成
+
+| クレート | 場所 | 中身 | 行数 (うち `compose/tests/`) | 依存 |
+|---|---|---|---:|---|
+| `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render`・`test_jobs` (feature `test-util`)・マクロ 2 つ | 8229 | serde, serde-saphyr |
+| `ibgm-compose` | `crates/compose` | `compose` (`compose.rs`・`compose/`。lib.rs は再エクスポートだけ) | 30750 (12615) | ibgm-core |
+| `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` | 6716 | ibgm-core, ibgm-compose, cpal, rtrb |
+| `infinity-bgm` | ルート (`src/`) | `ui`・`resume`・`live`・`main.rs`・`bin/live.rs`。lib.rs は 3 クレートの再エクスポート + `DEBUG_BUILD_WARNING` | 4309 | 上の 3 つ, anti-webui, rfd, serde, serde-saphyr, objc2 (macOS) |
+
+compose・player のテストは dev-dependencies で core の `test-util` を有効にする (`test_jobs`・`render_stems`)。ルートのテストは `test_jobs` を使わないので付けない。
+`[workspace.dependencies]` は ibgm-* の 3 つと serde・serde-saphyr (2 か所以上で使うもの)。cpal・rtrb は player だけなので player の Cargo.toml に直接書いた。
+
+### 6.2 案から変えた点・案に無かった変更
+
+- **`impl FromStr for Genre` を `compose.rs` から `score.rs` へ移した**。`Genre` が core の型になり、compose での impl は orphan rule で通らないため。
+  中身は同じ (`GENRES` → `Genre::ALL`、エラー文の列挙も `compose::genre_names` と同じ並び)。`compose::genre_names` はそのまま残した。
+- **`pub(crate)` → `pub` は 2.1 の見込み (20 か所程度) より少なく、型 5 つ + 関数 3 つ**: `fx::{Fx, BandLimit, Limiter}`・`synth::Svf`・`render::Ctx`
+  (型に `#[doc(hidden)]`、メソッド・フィールドは元から `pub` だった)、`render_stems` (`cfg(any(test, feature = "test-util"))`)、`test_jobs::{with_slot, spawn}`。
+  `ScBuf`・`CTRL`・`synth::rand`・`Lfo` などはクレートの外から使われていなかったので `pub(crate)` のまま。compose・player の中は変更なし。
+- **`examples_report` の `EX_FILES`** の相対パスを、リポジトリのルート (`CARGO_MANIFEST_DIR/../..`) から読むようにした。
+  `cargo test` はテストの作業ディレクトリをパッケージのディレクトリ (`crates/compose`) にするため (`EX_FILES=examples/gen_house.yaml` がそのまま使える)。
+- doc リンク 2 つ (`render` → `crate::dj::Dj::process`、`compose` → `crate::dj::Dj::next_link`) はリンク無しの文字にした (別クレートの下流なのでリンクできない)。
+- compose の lib.rs の `Rendered` は `#[cfg(test)]` の `use` に入れた (テストだけが `crate::Rendered` を使う。無いと未使用の警告)。
+- `#[inline]`・`lto = "thin"` は不要だった (6.4)。
+
+### 6.3 確認
+
+- **ビット一致**: 各段の後に、9 ジャンル × シード 1・2・42 の `generate` の YAML (27)、`examples/*.yaml` (15) と `tests/fixtures/*.yaml` (4) の `render --bits 24` の PCM、
+  `mix examples/pair_a.yaml examples/pair_b.yaml --transition all --seed 1` の 7 種類 × 伸縮 auto / `--stretch off` の PCM、合計 60 ファイルの shasum が分割前の main と全部一致。
+- **テスト**: 分割前 lib 187 passed・63 ignored (bin のテストは 0) → 分割後 core 29 (2)・compose 90 (55)・player 51 (6)・ルート 17 (0) = 187 passed・63 ignored。
+  `--list` のテスト名 250 個も同じ (モジュールのパスは `compose::tests::…`・`dj::tests::…` のまま)。
+- `cargo clippy --workspace --all-targets` 警告 0、`cargo check --workspace --all-targets --target x86_64-pc-windows-msvc` が通る。
+- `play --device null --stop-after 3`: トランジション 3 回、underrun 0・xrun 0。GUI を `gui --device null --quit-after 20` で起動して正常終了 (アンダーラン 0)。
+- `cargo live`: `.cargo/config.toml` の alias、監視のビルド (`cargo build --release --bin infinity-bgm`)、`target/release/infinity-bgm`、
+  監視側のソースの判定 (`src/live.rs`・`src/bin/live.rs`) はどれも分割後もそのまま正しい (アプリがルートに残るため)。`live::` のテスト 3 本が通る。実際の `cargo live` の起動はしていない。
+
+### 6.4 計測 (分割の前後、同じ日・同じ機械。負荷は `uptime` の 1 分平均)
+
+速さ (`bench --priority normal --genre house,techno,dubstep --songs 3`、分割前と後のバイナリを交互に 2 回ずつ、負荷 3 前後):
+
+| | 1 回目 | 2 回目 |
+|---|---:|---:|
+| 分割前 | 26.7 秒 (26.9x) | 26.8 秒 (26.8x) |
+| 分割後 | 26.5 秒 (27.0x) | 26.5 秒 (27.1x) |
+
+`bench` は描画 (core の中) だけなので、DJ のミキサー (player → core の `Fx`・`Svf`・`Limiter`・`BandLimit` をクレートをまたいで呼ぶ) は
+`mix … --transition all` の実時間で比べた: 分割前 25.03 s・25.28 s、分割後 25.09 s・25.12 s。どちらも差は 1% 未満なので、`#[inline]`・`lto = "thin"` は入れていない。
+
+ビルド (1 行足して測り、戻す。分割前は d92f6a9 を `git archive` で取り出した別ディレクトリ。どちらも負荷 10 前後 = macOS の syspolicyd 等):
+
+| 変える場所 | 分割前 build / `cargo test --release --no-run` | 分割後 build / `cargo test --release --no-run` | 3.2 の見込み |
+|---|---|---|---|
+| compose (`melody.rs`) | 11.5 s / 17.4 s | **5.8 s / 13.8 s** (`-p ibgm-compose --no-run` だけなら 9.6 s) | build 13〜17 s、`-p ibgm-compose` 20〜25 s |
+| dj (`dj.rs`) | 11.7 s / 17.8 s | **3.6 s / 5.3 s** | build 7〜9 s |
+| ui (`ui.rs`) | 11.9 s / 18.3 s | **3.0 s / 3.5 s** | build 4〜6 s |
+| synth (`synth.rs`) | 12.1 s / 17.5 s | 9.3 s / 20.9 s | 今と同じか 1〜3 s 遅い |
+| 何も無い状態から作曲のテストだけ | `cargo test --release --no-run` 68.7 s (168 クレート) | `cargo test --release -p ibgm-compose --no-run` **20.4 s** (28 クレート) | 30〜45 s |
+| 何も無い状態からの `cargo build --release` | 50.4 s | 55.9 s (負荷 12〜15) | — |
+
+3 章の計測 (負荷 20 前後で 21 s / 41 s) より今回は負荷が低いので、分割前の値も 3 章より小さい。比べるのは同じ表の左右。
+見込みより全体に速く、core (synth など) を変えたときのテスト用のビルドだけ遅くなった (下流の compose・player・アプリのテストを全部作り直すため。見込みどおり)。
+
+### 6.5 分割後のテストの流し方
+
+```sh
+IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3   # 作曲を触ったとき
+IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # stretch・dj・engine を触ったとき
+cargo test --release -p ibgm-core                                           # score・synth・fx・render (下流も影響するのでマージ前は全体)
+cargo test --release -p infinity-bgm                                        # ui・resume・live
+IBGM_TEST_JOBS=5 cargo test --release -- --test-threads=4                   # 全体 (マージ前に 1 回。クレートの実行ファイルが順に走る)
+cargo test --release -p ibgm-compose -- --ignored mood_report --nocapture   # 計測レポート (-p 無しでも名前で絞れる)
+```
+
+`IBGM_TEST_JOBS` のセマフォ (`test_jobs`) は core にあり、テストの実行ファイルごと (= クレートごと) に 1 つ。`cargo test` は実行ファイルを順に走らせるので、上限の意味は今までと同じ。
