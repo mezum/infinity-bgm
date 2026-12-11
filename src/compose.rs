@@ -2438,6 +2438,7 @@ const HARM_FULL: f64 = 0.25;
 /// (主旋律がトップノート)、主旋律がコードトーンの音だけに付ける。和音にし始めた音の後続の 1〜2 拍の音も和音のまま続け
 /// (平行に動くか、合う音が無ければ伸ばす)、確率でルートを伸ばしたまま上の旋律だけ動かす (docs/melody.md 6.10)。
 /// 確率 [`HARM_FULL`] で、最後のドロップは選んだ音だけでなく主旋律のほぼ全部の音を和音にする (docs/melody.md 6.13)。
+/// 和音にする範囲は拍に揃える: 対象の音から遡って直近の拍の頭〜次の拍の直前の音も和音にする (docs/melody.md 6.14)。
 /// 乱数は専用の系列 (他の選択を変えない)
 fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     let Some(Instrument::Synth(sp)) = b.tracks.iter().find(|t| t.name == "lead").map(|t| &t.inst)
@@ -2536,6 +2537,8 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     && slash_pc(m.start) != Some(hpc)
                     && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(pc))
             };
+            // t の次の拍の頭 (拍の頭ならその位置。和音の区間を拍に揃える。docs/melody.md 6.14)
+            let up = |t: i32| (t + 3) / 4 * 4;
             // t のコードが続く終わり (コードの変わり目か、4 小節ブロックの最後の 8 分 = ベースのアプローチノート)
             let chord_end = |t: i32| {
                 let id = h.chord_id(t);
@@ -2543,15 +2546,20 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     .find(|&x| h.chord_id(x) != id || x.rem_euclid(4 * BAR) >= 4 * BAR - 2)
                     .unwrap_or(e)
             };
-            // 最後のドロップを丸ごと和音にする型: 8 分以上の主旋律の音すべてに、前の音と同じ段数の下 (無ければ優先順) の
+            // 最後のドロップを丸ごと和音にする型: 8 分以上の主旋律の音と、その音から遡って直近の拍の頭〜音の終わりの次の拍の
+            // 直前にある音 (16 分を含む。docs/melody.md 6.14) すべてに、前の音と同じ段数の下 (無ければ優先順) の
             // ハモリを平行に付ける。合う音が無ければ同じコードの間は前のハモリを伸ばし、それも無理なら単音のまま。
             // 3 和音の 2 声目は重ねない (連打のユーロビートで重くなりすぎない)。スケール外の音は重ねない
             if level == 3 && full {
+                let in_beats = |t: i32| {
+                    ns.iter()
+                        .any(|m| m.len >= 2 && m.start / 4 * 4 <= t && t < up(m.end()))
+                };
                 let mut v: Vec<Note> = vec![];
                 let mut d = prefs[0];
                 for &&m in &ns {
                     let len = m.end().min(chord_end(m.start)) - m.start;
-                    if len < 2 {
+                    if len < 1 || !in_beats(m.start) {
                         continue;
                     }
                     let m = Note { len, ..m };
@@ -2644,9 +2652,10 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     .iter()
                     .find(|m| m.start == n.start)
                     .map_or(n.start + n.len, |m| m.end());
-                // 次に和音にする音の 8 分前で切る (2 つの箇所が続いて 1 つに聞こえないように)
-                let lim = heads.get(hi + 1).map_or(e, |x| x.0.start - 2);
-                let we = (head_end + span).min(lim);
+                // 次に和音にする音の 1 拍前で切る (2 つの箇所が続いて 1 つに聞こえないように)。続ける範囲の終わりは
+                // 拍の境目に揃える (docs/melody.md 6.14)
+                let lim = heads.get(hi + 1).map_or(e, |x| x.0.start - 4);
+                let we = up(head_end + span).min(lim);
                 let mut follow: Vec<Note> = vec![];
                 let mut t = head_end;
                 // 頭の音をコードの変わり目・ブロックの終わりで切ったときは続けない
@@ -2656,7 +2665,8 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     .filter(|m| !cut_head && m.start >= head_end && m.start < we)
                 {
                     let len = m.end().min(chord_end(m.start)).min(lim) - m.start;
-                    if m.start - t > 1 || len < 2 {
+                    // 16 分を超える休符で止めるのは次の拍に入ってから (同じ拍の中の音は和音にする)
+                    if (m.start - t > 1 && m.start >= up(t)) || len < 1 {
                         break;
                     }
                     t = m.end();
@@ -2675,9 +2685,12 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     .take_while(|m| m.start < ce && root.is_some_and(|r| fits(m, r, &hold)))
                     .collect();
                 let mut v: Vec<Note> = vec![];
+                // 和音にした主旋律の終わり
+                let mut covered = n.start + n.len;
                 match root {
                     Some(r) if pedal_try && !under.is_empty() => {
                         let end = under.last().map_or(n.start + n.len, |m| m.start + m.len);
+                        covered = end.min(ce);
                         v.push(Note {
                             step: r,
                             acc: h.alt(n.start, r),
@@ -2712,7 +2725,19 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                             } else {
                                 break;
                             }
+                            covered = m.end();
                         }
+                    }
+                }
+                // 拍の途中で止まって同じ拍に和音にしない音が残るときは、その拍の頭まで戻す (頭の音のハモリは残す)
+                if ns
+                    .iter()
+                    .any(|m| m.start >= covered && m.start < up(covered))
+                {
+                    let cut = (covered / 4 * 4).max(n.start + n.len);
+                    v.retain(|x| x.start < cut);
+                    for x in &mut v {
+                        x.len = x.len.min(cut - x.start);
                     }
                 }
                 out[0].extend(v);
