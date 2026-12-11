@@ -5,6 +5,7 @@ mod examples;
 mod harmony;
 mod melody;
 mod mood;
+mod sameness;
 mod sound;
 mod structure;
 mod title;
