@@ -8,6 +8,7 @@ mod lead_layers;
 mod melody;
 mod mood;
 mod presets;
+mod reroll;
 mod sameness;
 mod sound;
 mod structure;

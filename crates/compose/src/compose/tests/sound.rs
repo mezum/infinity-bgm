@@ -3986,24 +3986,13 @@ fn lead_alt_switch() {
 pub(super) const BAL_FRAME: usize = 480;
 /// 帯域の境目 (Hz): <200 / 200–500 / 500–1k / 1k–5k / >5k
 pub(super) const BAL_EDGES: [f64; 4] = [200.0, 500.0, 1000.0, 5000.0];
-/// 主役の候補 (この順に、セクションの半分以上の小節でノートがあるトラックを主役とみなす)
-pub(super) const MAIN_ORDER: &[&str] = &[
-    "lead", "riff", "lead_alt", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr",
-    "pad", "pad2",
-];
+/// 主役の候補 (この順に、セクションの半分以上の小節でノートがあるトラックを主役とみなす) と、主旋律の層
+/// (`sound::lead_layers`。ドロップ / サビの lead と同じ音符)。曲の指紋 (`fingerprint`) と同じ並び
+pub(super) use crate::compose::fingerprint::{LEAD_LAYERS, MAIN_ORDER};
 /// 主旋律と同じ旋律を重ねるレイヤー (伴奏にもマスキングにも数えず、主役との差だけ見る)
 pub(super) const LAYERS: &[&str] = &[
     "lead2",
     "gtr_lead",
-    "lead_oct",
-    "lead_dbl",
-    "lead_wide",
-    "lead_pluck",
-    "lead_click",
-    "lead_5th",
-];
-/// 主旋律の層 (`sound::lead_layers`。ドロップ / サビの lead と同じ音符)
-pub(super) const LEAD_LAYERS: &[&str] = &[
     "lead_oct",
     "lead_dbl",
     "lead_wide",

@@ -2,8 +2,8 @@
 //! 2 曲の一致率、連続再生で直近の曲と同じものが来る割合を、ジャンルごとに数える (譜面だけ。描画はしない)。
 //! `cargo test --release -p ibgm-compose -- --ignored --nocapture sameness_report` (曲数は `SAMENESS_SEEDS`、既定 100)
 
-use super::super::sound::{LAYERS, LEAD_LAYERS, MAIN_ORDER};
-use crate::compose::transition::Fx;
+use super::super::sound::LAYERS;
+use crate::compose::fingerprint::{drops, first_drop, is_fx_track, main_track, onsets};
 use crate::compose::*;
 use crate::score::{Instrument, SectionKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,36 +25,11 @@ const TOO_CLOSE: f64 = 0.8;
 const RUN: usize = 20;
 const RECENT: usize = 5;
 
-/// 1 曲の指紋。`dims` は (分類, 次元の名前, 値)。値 "-" はそのトラック・要素が無い
+/// 1 曲の指紋。`dims` は (分類, 次元の名前, 値)。値 "-" はそのトラック・要素が無い。
+/// 連続再生の比較用の主旋律の音色・ドラムの型・進行・ドラムの音色の組は本体の指紋 ([`Fingerprint`]) の値
 struct Song {
     dims: Vec<(&'static str, String, String)>,
-    /// 連続再生の比較用: 主旋律の音色・ドラムの型 (打楽器のリズムの組)・進行
-    lead: String,
-    drums: String,
-    prog: String,
-    /// ドラムの音色の組 (kick・clap・snare・hat・ohat の種類 / キット / 部品の変種)
-    kit: String,
-}
-
-/// 繋ぎの効果音のトラック (`transition::Fx::track`) とビルドのライザー。音色・チェーンは数えるがリズムは数えない
-fn is_fx_track(name: &str) -> bool {
-    [
-        Fx::RevCrash,
-        Fx::RevKick,
-        Fx::RevClap,
-        Fx::Uplift,
-        Fx::Impact,
-        Fx::SubDrop,
-        Fx::Downlift,
-        Fx::OrchHit,
-        Fx::ChipSweep,
-        Fx::ChipFall,
-        Fx::ChimeUp,
-        Fx::ChimeDown,
-    ]
-    .iter()
-    .any(|f| f.track() == name)
-        || matches!(name, "riser" | "fall" | "crash")
+    fp: Fingerprint,
 }
 
 /// 主旋律とその重ね (曲ごとに作るフレーズなので「リズム」ではなく「旋律」で数える)
@@ -75,42 +50,17 @@ fn timbre(inst: &Instrument) -> String {
     }
 }
 
-/// 区間 [from, to) (拍) の音の頭の 16 分位置 (区間の頭から)
-fn onsets(ev: &[stats::Ev], from: f64, to: f64) -> String {
-    let v: Vec<String> = ev
-        .iter()
-        .filter(|e| (from..to).contains(&e.beat))
-        .map(|e| ((e.beat - from) * 4.0).round().to_string())
-        .collect();
-    if v.is_empty() {
-        "休み".into()
-    } else {
-        v.join(",")
-    }
-}
-
 fn fingerprint(g: Genre, seed: u64) -> Song {
     let p = plan_for(g, seed, &Options::default());
     let s = generate(g, seed, &Options::default());
+    let fp = Fingerprint::of(&s);
     let mut dims: Vec<(&'static str, String, String)> = vec![];
     let start = |bar: u32| (bar - 1) as f64 * 4.0;
-    let drops: Vec<(f64, f64)> = s
-        .sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop)
-        .map(|x| (start(x.at), start(x.at + x.bars)))
-        .collect();
+    let drops = drops(&s);
     // トラックがドロップ相当で鳴る最初の区間の、頭から 4 小節
-    let first_drop = |ev: &[stats::Ev]| {
-        drops
-            .iter()
-            .find(|d| ev.iter().any(|e| (d.0..d.0 + 16.0).contains(&e.beat)))
-            .copied()
-    };
+    let first_drop = |ev: &[stats::Ev]| first_drop(&drops, ev);
 
     // 音色・エフェクトのチェーン・リズム (トラックごと。繋ぎの効果音は「構成」の組で数える)
-    let mut drums = vec![];
-    let mut kit = vec![];
     for t in s
         .tracks
         .iter()
@@ -118,9 +68,6 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         .filter(|t| !t.name.starts_with("gap_") && t.name != "kick_sc" && !is_fx_track(&t.name))
     {
         dims.push(("音色", t.name.clone(), timbre(&t.inst)));
-        if ["kick", "clap", "snare", "hat", "ohat"].contains(&t.name.as_str()) {
-            kit.push(format!("{}={}", t.name, timbre(&t.inst)));
-        }
         let chain: Vec<&str> = t.fx.iter().map(|f| f.name()).collect();
         let chain = if chain.is_empty() {
             "なし".into()
@@ -133,9 +80,6 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         }
         let ev = stats::expand(&s, &t.name);
         let r = first_drop(&ev).map_or("-".into(), |d| onsets(&ev, d.0, d.0 + 16.0));
-        if matches!(t.inst, Instrument::Drum(_)) {
-            drums.push(format!("{}={r}", t.name));
-        }
         dims.push(("リズム", t.name.clone(), r));
     }
     // 伴奏のパターンの選択 (plan.kit の clip 名。上の音の頭の位置では区別できないアルペジオの上下などを含む)
@@ -163,30 +107,10 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
     let key = &s.key[0];
     dims.push(("和声", "スケール".into(), format!("{:?}", key.scale)));
     dims.push(("和声", "主音".into(), (key.root.midi % 12).to_string()));
-    // 最初のドロップ相当の頭から 7 小節 (最後の小節は sus / dim の彩りが入りやすいので除く)。転回形・オクターブ記号は除く
-    let bar_chords: Vec<String> = s
-        .chords
-        .iter()
-        .flat_map(|c| c.prog.0.iter())
-        .map(|bar| {
-            bar.iter()
-                .map(|c| {
-                    let t = c.to_string();
-                    t.split('/').next().unwrap().replace([',', '\''], "")
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .collect();
-    let d0 = s
-        .sections
-        .iter()
-        .find(|x| x.kind == SectionKind::Drop)
-        .map_or(0, |x| x.at as usize - 1);
-    let hook = &bar_chords[d0..(d0 + 7).min(bar_chords.len())];
-    let prog = hook.join(" | ");
-    let roots: Vec<String> = hook
-        .iter()
+    // 進行: 本体の指紋 (最初のドロップ相当の頭から 7 小節) と、その根音だけ
+    let roots: Vec<String> = fp
+        .prog
+        .split(" | ")
         .map(|b| {
             b.split(' ')
                 .map(|c| c.split('(').next().unwrap())
@@ -194,7 +118,7 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
                 .join(" ")
         })
         .collect();
-    dims.push(("和声", "進行 (和音)".into(), prog.clone()));
+    dims.push(("和声", "進行 (和音)".into(), fp.prog.clone()));
     dims.push(("和声", "進行 (根音)".into(), roots.join(" | ")));
     dims.push(("和声", "ビルドの型".into(), p.build_kinds.join("/")));
     let mods: Vec<String> = p
@@ -212,29 +136,9 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         },
     ));
 
-    // 旋律 (主旋律 = lead、無ければ MAIN_ORDER の順で最初に鳴るトラック)
-    let (lead_name, mel) = MAIN_ORDER
-        .iter()
-        .map(|&n| (n, stats::expand(&s, n)))
-        .find(|(_, ev)| first_drop(ev).is_some())
-        .unwrap_or(("-", vec![]));
-    let lead = s
-        .tracks
-        .iter()
-        .find(|t| t.name == lead_name)
-        .map_or("-".into(), |t| format!("{lead_name} {}", timbre(&t.inst)));
-    // 主旋律の層 (`sound::lead_layers`。lead に重ねるトラック) も主旋律の音色に含める
-    let layers: Vec<String> = LEAD_LAYERS
-        .iter()
-        .filter_map(|n| s.tracks.iter().find(|t| t.name == *n))
-        .map(|t| format!(" + {} {}", t.name, timbre(&t.inst)))
-        .collect();
-    let lead = if lead_name == "lead" {
-        lead + &layers.concat()
-    } else {
-        lead
-    };
-    dims.push(("旋律", "主旋律の音色".into(), lead.clone()));
+    // 旋律 (主旋律 = lead、無ければ MAIN_ORDER の順で最初に鳴るトラック。音色は層を含めて本体の指紋)
+    let mel = main_track(&s, &drops).map_or(vec![], |m| m.1);
+    dims.push(("旋律", "主旋律の音色".into(), fp.lead.clone()));
     if let Some(d) = first_drop(&mel) {
         dims.push((
             "旋律",
@@ -325,13 +229,7 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         format!("{lo}–{}", lo + 3),
     ));
 
-    Song {
-        dims,
-        lead,
-        drums: drums.join(" "),
-        prog,
-        kit: kit.join(" "),
-    }
+    Song { dims, fp }
 }
 
 /// 1 つの次元: (分類, 名前, 曲ごとの値)
@@ -634,8 +532,12 @@ fn sameness_report() {
             product(&fxc),
         );
         let keys = |f: &dyn Fn(&Song) -> &str| songs.iter().map(f).collect::<Vec<&str>>();
-        let (lk, dk, pk) = (keys(&|s| &s.lead), keys(&|s| &s.drums), keys(&|s| &s.prog));
-        let kk = keys(&|s| &s.kit);
+        let (lk, dk, pk) = (
+            keys(&|s| &s.fp.lead),
+            keys(&|s| &s.fp.drums),
+            keys(&|s| &s.fp.prog),
+        );
+        let kk = keys(&|s| &s.fp.kit);
         println!(
             "案 (e) {n} 曲を続けて、直近 {RECENT} 曲と同じなら先の seed から選び直す (最大 8 回): 主旋律の音色 {} → {}、ドラムの型 {} → {}、進行 {} → {}",
             pct(recent_rate(&lk, n)),
@@ -654,9 +556,9 @@ fn sameness_report() {
                     m += 1;
                     let i = r * RUN + k;
                     hit += (i.saturating_sub(RECENT).max(r * RUN)..i).any(|j| {
-                        songs[j].lead == songs[i].lead
-                            || songs[j].drums == songs[i].drums
-                            || songs[j].prog == songs[i].prog
+                        songs[j].fp.lead == songs[i].fp.lead
+                            || songs[j].fp.drums == songs[i].fp.drums
+                            || songs[j].fp.prog == songs[i].fp.prog
                     }) as usize;
                 }
             }

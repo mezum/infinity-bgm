@@ -47,6 +47,27 @@ pub fn path(save_dir: &Path) -> PathBuf {
     save_dir.join(FILE)
 }
 
+/// 再開する曲 `score` の前に鳴った曲の譜面 (同じ保存先で名前がそれより前の .yaml のうち最後の `n` 個、古い順)。
+/// 保存の名前は日時 (UTC) + 連番なので名前順 = 鳴った順。連続再生の選び直しの履歴に使う (状態ファイルの形式は変えない)
+pub fn before(score: &Path, n: usize) -> Vec<PathBuf> {
+    let (Some(dir), Some(name)) = (score.parent(), score.file_name()) else {
+        return vec![];
+    };
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.extension().is_some_and(|x| x == "yaml")
+                        && p.file_name().is_some_and(|f| f < name)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v.split_off(v.len().saturating_sub(n))
+}
+
 /// 書く。一時ファイルに書いてから置き換えるので、途中で落ちても前の内容か新しい内容のどちらかが残る
 pub fn write(path: &Path, st: &ResumeState) -> Result<(), String> {
     let text = serde_saphyr::to_string(st).map_err(|e| e.to_string())?;
@@ -108,6 +129,34 @@ mod tests {
         write(&p, &ResumeState::default()).unwrap();
         assert_eq!(read(&p).unwrap(), ResumeState::default());
         assert!(!p.with_extension("state.tmp").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn scores_before_the_resumed_one() {
+        let d = tmp_dir("before");
+        std::fs::create_dir_all(&d).unwrap();
+        for f in [
+            "20261210-235959Z-998_A.yaml",
+            "20261211-000000Z-999_B.yaml",
+            "20261211-000001Z-000_C.yaml",
+            "20261211-000002Z-001_D.yaml",
+            "20261211-000003Z-002_E.yaml",
+            "resume.state",
+        ] {
+            std::fs::write(d.join(f), "").unwrap();
+        }
+        let names = |v: Vec<PathBuf>| -> Vec<String> {
+            v.iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(
+            names(before(&d.join("20261211-000002Z-001_D.yaml"), 2)),
+            ["20261211-000000Z-999_B.yaml", "20261211-000001Z-000_C.yaml"]
+        );
+        assert!(before(&d.join("20261210-235959Z-998_A.yaml"), 4).is_empty());
+        assert!(before(&d.join("nosuchdir/x.yaml"), 4).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 
