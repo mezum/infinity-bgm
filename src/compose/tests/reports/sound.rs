@@ -1763,10 +1763,13 @@ fn variety_report() {
     }
 }
 
+/// (パート, 曲の数, 音源とチェーンが全く同じ組の割合, 特徴量の曲間の距離の平均)
+pub(super) type Spread = (&'static str, usize, f64, f64);
+
 /// 同じジャンルの曲どうしの音色の似ている度合い (docs/metrics.md「音色の曲間のばらつき」)。`seeds` の曲で、
 /// TIMBRE_PARTS のパートごとに (パート, 曲の数, 音源とチェーンが全く同じ組の割合, 特徴量の曲間の距離の平均) を返す。
 /// 距離は `timbre_dist` (帯域バランス・重心・減衰の長さ)。チップチューンはベース = tri、コード = pulse2
-pub(super) fn timbre_spread(g: Genre, seeds: &[u64]) -> Vec<(&'static str, usize, f64, f64)> {
+pub(super) fn timbre_spread(g: Genre, seeds: &[u64]) -> Vec<Spread> {
     let songs: Vec<Score> = seeds
         .iter()
         .map(|&s| generate(g, s, &Options::default()))
@@ -1813,7 +1816,7 @@ pub(super) fn timbre_spread(g: Genre, seeds: &[u64]) -> Vec<(&'static str, usize
 #[ignore]
 fn timbre_spread_report() {
     let seeds: Vec<u64> = (1..=10).collect();
-    let rows: Vec<(Genre, Vec<(&str, usize, f64, f64)>)> = std::thread::scope(|sc| {
+    let rows: Vec<(Genre, Vec<Spread>)> = std::thread::scope(|sc| {
         let hs: Vec<_> = GENRES
             .iter()
             .map(|&g| {
