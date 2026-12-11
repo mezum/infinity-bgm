@@ -2729,11 +2729,13 @@ pub(super) fn track_hf(s: &Score, names: &[&str]) -> (Vec<usize>, Vec<Hf>) {
 /// ベル系の高音が耳に痛くない (docs/sound_design.md「ベル系の高音」): FM ベル (fm_bell) を使うトラック
 /// (ハウスの lead2・ベルのリード、EDM の keys、トランスのベルのアルペジオ) と ユーロビートの keys (euro_piano)・高い pad2
 /// (glass_pad) を曲の中で描画し、4 kHz より上が全体の `MAX_4K` dB 以下、8 kHz より上が `MAX_8K` dB 以下、
-/// 3.2〜8 kHz に 2.5〜3.2 kHz の帯より `MAX_PEAK` dB 以上大きい山が無い。リード (saw 系 −7〜−12 dB) と同程度が目安
+/// 3.2〜8 kHz に 2.5〜3.2 kHz の帯より `MAX_PEAK` dB 以上大きい山が無い。リード (saw 系 −7〜−12 dB) の明るい側と同程度が目安。
+/// 高域の戻し (docs/sound_design.md「高域の戻し」) でベルのローパスを 2.5 → 3.5 kHz (トランスのアルペジオのチェーンは 3 → 4 kHz) に
+/// 開いたので、上限を −7 → −5.5 dB・−15 → −14 dB に (以前の痛い状態は −0.8〜−3.5 dB・−1.2〜−8.4 dB。山の上限 0 dB はそのまま)
 #[test]
 fn bell_highs() {
-    const MAX_4K: f64 = -7.0;
-    const MAX_8K: f64 = -15.0;
+    const MAX_4K: f64 = -5.5;
+    const MAX_8K: f64 = -14.0;
     const MAX_PEAK: f64 = 0.0;
     let jobs = [
         (Genre::House, 1, "lead2"),
@@ -2766,6 +2768,73 @@ fn bell_highs() {
                         .collect();
                     println!("{id} | {}", secs.join(", "));
                     (r4 > MAX_4K || r8 > MAX_8K || pk > MAX_PEAK).then_some(id)
+                })
+            })
+            .collect();
+        hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// マスターの帯域の境目 (Hz): <120 / 120–500 / 500–2k / 2–4k / 4–8k / 8–12k / >12k
+pub(super) const MASTER_EDGES: [f32; 6] = [120.0, 500.0, 2000.0, 4000.0, 8000.0, 12000.0];
+
+/// マスター (ステレオの PCM) の帯域ごとのエネルギーの全体比 (dB、`MASTER_EDGES` の 7 帯) と、355 Hz〜11.4 kHz の
+/// 1 オクターブ帯 (6 帯) のエネルギーの傾き (dB/oct、最小二乗。ピンクノイズで 0)。ローパスは 48 dB/oct
+pub(super) fn master_bands(pcm: &[f32]) -> ([f64; 7], f64) {
+    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+    let en = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+    let total = en(&mono).max(1e-12);
+    let bands = |edges: &[f32]| -> Vec<f64> {
+        let mut prev = 0.0;
+        let mut v = vec![];
+        for &f in edges {
+            let b = en(&lowpass(&lowpass(&mono, f), f));
+            v.push(10.0 * ((b - prev).max(1e-12) / total).log10());
+            prev = b;
+        }
+        v.push(10.0 * ((total - prev).max(1e-12) / total).log10());
+        v
+    };
+    let b = bands(&MASTER_EDGES);
+    let o = bands(&[177.0, 355.0, 710.0, 1420.0, 2840.0, 5680.0, 11360.0]);
+    let ys = &o[1..7];
+    let mx = (ys.len() as f64 - 1.0) / 2.0;
+    let my = ys.iter().sum::<f64>() / ys.len() as f64;
+    let (num, den) = ys.iter().enumerate().fold((0.0, 0.0), |a, (i, y)| {
+        let dx = i as f64 - mx;
+        (a.0 + dx * (y - my), a.1 + dx * dx)
+    });
+    (std::array::from_fn(|i| b[i]), num / den)
+}
+
+/// 高域が抑えられすぎていない (docs/sound_design.md「高域の戻し」): 8 ジャンル × 3 曲 (seed 1〜3) のマスターで、4 kHz より上の
+/// エネルギーが全体の `MIN_4K` dB 以上。戻す前は 24 曲中 4 曲が下回っていた (deep house 3 −15.5、eurobeat 1 −15.0、trance 3 −15.0、
+/// techno 1 −14.9)。戻した後は −8.0〜−13.9 dB。耳に痛い側の検査はトラック単位の `bell_highs` (山の有無) に残す
+#[test]
+fn master_highs() {
+    const MIN_4K: f64 = -14.8;
+    let jobs: Vec<(Genre, u64)> = GENRES
+        .into_iter()
+        .flat_map(|g| [1, 2, 3].map(|s| (g, s)))
+        .collect();
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                sc.spawn(move || {
+                    let pcm = crate::render(&generate(g, seed, &Options::default()))
+                        .unwrap()
+                        .pcm;
+                    let (b, slope) = master_bands(&pcm);
+                    let hi = 10.0
+                        * b[4..]
+                            .iter()
+                            .map(|x| 10f64.powf(x / 10.0))
+                            .sum::<f64>()
+                            .log10();
+                    println!("{g:?} {seed}: >4k {hi:.1} dB、傾き {slope:.2} dB/oct");
+                    (hi < MIN_4K).then(|| format!("{g:?} {seed}: >4k {hi:.1} dB"))
                 })
             })
             .collect();

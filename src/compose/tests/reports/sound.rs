@@ -1841,3 +1841,61 @@ fn timbre_spread_report() {
         println!("{s}");
     }
 }
+
+/// マスターのスペクトル (docs/sound_design.md「高域の戻し」): ジャンル × 5 曲 (`SEEDS`) の帯域ごとのエネルギーの全体比
+/// (<120 / 120–500 / 500–2k / 2–4k / 4–8k / 8–12k / >12k、dB)、1 オクターブごとの傾き (dB/oct、ピンクノイズで 0)、RMS・peak と、
+/// ジャンルの平均。`cargo test --release -- --ignored master_spectrum_report --nocapture`
+#[test]
+#[ignore]
+fn master_spectrum_report() {
+    let jobs: Vec<(Genre, u64)> = GENRES
+        .into_iter()
+        .flat_map(|g| SEEDS.map(|s| (g, s)))
+        .collect();
+    let rows: Vec<([f64; 7], f64, f64, f64)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                sc.spawn(move || {
+                    let pcm = crate::render(&generate(g, seed, &Options::default()))
+                        .unwrap()
+                        .pcm;
+                    let (b, slope) = master_bands(&pcm);
+                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+                    (b, slope, rms_db(&pcm), 20.0 * (peak as f64).log10())
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!(
+        "| genre | seed | <120 | 120–500 | 500–2k | 2–4k | 4–8k | 8–12k | >12k | 傾き | RMS | peak |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for ((g, seed), (b, slope, r, p)) in jobs.iter().zip(&rows) {
+        let bs: Vec<String> = b.iter().map(|x| format!("{x:.1}")).collect();
+        println!(
+            "| {g:?} | {seed} | {} | {slope:.2} | {r:.2} | {p:.2} |",
+            bs.join(" | ")
+        );
+    }
+    println!("\n| genre | 2–4k | 4–8k | 8–12k | >12k | 傾き |\n|---|---|---|---|---|---|");
+    for g in GENRES {
+        let v: Vec<_> = jobs
+            .iter()
+            .zip(&rows)
+            .filter(|x| x.0.0 == g)
+            .map(|x| x.1)
+            .collect();
+        let n = v.len() as f64;
+        let m = |i: usize| v.iter().map(|r| r.0[i]).sum::<f64>() / n;
+        println!(
+            "| {g:?} | {:.1} | {:.1} | {:.1} | {:.1} | {:.2} |",
+            m(3),
+            m(4),
+            m(5),
+            m(6),
+            v.iter().map(|r| r.1).sum::<f64>() / n
+        );
+    }
+}

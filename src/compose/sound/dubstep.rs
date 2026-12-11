@@ -323,7 +323,8 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
                 hp: 250.0,
                 mid2: -2.0,
                 mid2_freq: 3500.0,
-                high: -4.0,
+                // 6 kHz から上は -2 dB (-4 から戻した。高域の戻し)
+                high: -2.0,
                 high_freq: 6000.0
             }),
             sidechain(3.0, 3.0, 5.0, 150.0),
