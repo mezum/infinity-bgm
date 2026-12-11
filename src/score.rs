@@ -331,6 +331,13 @@ pub enum Follow {
     /// 旋律のように聞こえる単音の伴奏 (アルペジオ) 用 (docs/melody.md 6.8)
     #[serde(rename = "chord_scale")]
     ChordScale,
+    /// `chord` と同じ構成音を、主音から上の 1 オクターブの帯に最低音が入る転回形で鳴らす (三和音を密集の
+    /// 積み方のまま回す: 1 = 最低音、3 = その上の構成音、5 = さらに上、8 = 最低音のオクターブ上。4 つ目の
+    /// 構成音 (7 度) は最低音から上の 1 オクターブの内声)。帯がコードごとに独立に決まるので、
+    /// 隣り合う和音が近くなり (共通音が残り、トップノートの跳躍が小さい)、曲のどこから描画しても同じ音になる。
+    /// 鍵盤・パッドなど和音を弾くパート用 (docs/harmony.md 13 章)
+    #[serde(rename = "chord_near")]
+    ChordNear,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1474,6 +1481,30 @@ pub fn degree_to_midi(
                 p + 12 * (o + c.oct)
             }
         }
+        (Follow::ChordNear, Some(c)) => {
+            let (idx, o) = (step.rem_euclid(7), step.div_euclid(7));
+            let croot = root + scale.semis(c.root_step) + c.acc;
+            // 回すのは三和音 (先頭 3 音まで)。密集の積み方で k 番目の音 (0 = ルート位置の根音、負は下のオクターブ)
+            let n = c.len.min(3) as i32;
+            let tone = |k: i32| croot + c.tones[k.rem_euclid(n) as usize] + 12 * k.div_euclid(n);
+            // 最低音 (1 度) は主音以上で最も低い構成音。3 / 5 度はその上に積む。8 度 (三和音の 7 度も) は最低音のオクターブ上
+            let mut j = -2 * n;
+            while tone(j) < root {
+                j += 1;
+            }
+            if idx % 2 == 0 && (idx / 2 < n || (idx == 6 && c.len == 3)) {
+                tone(j + idx / 2 + n * o)
+            } else if idx == 6 && c.len == 4 {
+                // 4 つ目の構成音 (7 度・6 度・add9 の 9 度) は最低音から上の 1 オクターブ (密集の内声。
+                // 最低音は三和音の音なので、7 度が一番下に来ることはない)
+                let b = tone(j);
+                b + (croot + c.tones[3] - b).rem_euclid(12) + 12 * o
+            } else {
+                // 構成音でない度数 (2 / 4 / 6 度、9 度) は最低音から上の 1 オクターブに置く
+                let b = tone(j) + 12 * o;
+                b + (root + scale.semis(c.root_step + idx) + c.acc - b).rem_euclid(12)
+            }
+        }
         (Follow::Chord | Follow::ChordScale, Some(c)) => {
             let (idx, o) = (step.rem_euclid(7), step.div_euclid(7));
             let croot = root + scale.semis(c.root_step) + c.acc;
@@ -1656,6 +1687,43 @@ mod tests {
             80
         );
         assert!((midi_to_hz(69.0) - 440.0).abs() < 1e-3);
+    }
+
+    /// follow: chord_near: 主音から上の 1 オクターブに最低音が入る転回形 (密集の積み方のまま回す)。
+    /// 長 7 度を含むコードはルート位置
+    #[test]
+    fn chord_near_voicing() {
+        let at = |c: &str, notes: &str, scale: Scale| -> Vec<i32> {
+            let c = Chord::parse(c).unwrap().resolve(scale);
+            let tf = Transform {
+                follow: Follow::ChordNear,
+                ..Transform::default()
+            };
+            let Token::Note { pitches, .. } = &NoteSeq::parse(notes).unwrap().0[0] else {
+                unreachable!()
+            };
+            pitches
+                .iter()
+                .map(|&p| degree_to_midi(p, 60, scale, Some(&c), tf))
+                .collect()
+        };
+        // C メジャー: I = C E G (ルート位置のまま)、IV = C F A、V = D G B、vi = C E A、ii = D F A
+        let tri = "[1 3 5]";
+        assert_eq!(at("1", tri, Scale::Major), [60, 64, 67]);
+        assert_eq!(at("4", tri, Scale::Major), [60, 65, 69]);
+        assert_eq!(at("5", tri, Scale::Major), [62, 67, 71]);
+        assert_eq!(at("6", tri, Scale::Major), [60, 64, 69]);
+        assert_eq!(at("2", tri, Scale::Major), [62, 65, 69]);
+        // 8 (と三和音の 7) は最低音のオクターブ上、構成音でない 2 / 9 度は最低音から上の 1 オクターブ・その上
+        assert_eq!(at("4", "[1 3 5 8 7]", Scale::Major), [60, 65, 69, 72, 72]);
+        assert_eq!(at("4", "[1 2 9]", Scale::Major), [60, 67, 79]);
+        // 4 和音は三和音を回して 7 度を最低音から上の 1 オクターブ (内声) に: V7 = D F G B、IVmaj7 = C E F A
+        assert_eq!(at("5(7)", "[1 3 5 7]", Scale::Major), [62, 67, 71, 65]);
+        assert_eq!(at("4(maj7)", "[1 3 5 7]", Scale::Major), [60, 65, 69, 64]);
+        // 4 和音の上で三和音の clip は三和音だけ (7 度を足さない)
+        assert_eq!(at("1(maj7)", "[1 3 5]", Scale::Major), [60, 64, 67]);
+        // 借用和音 bVII (Bb D F) は D F Bb。オクターブ記号はそのまま効く
+        assert_eq!(at("7b(maj)", "[1 3 5,]", Scale::Major), [62, 65, 58]);
     }
 
     /// 臨時記号: 度数の後ろの # / b で書き出し、旧表記の前置 + / - も同じ意味で読む

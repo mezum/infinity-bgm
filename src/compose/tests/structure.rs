@@ -51,7 +51,7 @@ fn generate_roundtrip_and_structure() {
                 s.tracks
                     .iter()
                     .flat_map(|t| &t.clips)
-                    .any(|p| p.follow == Follow::Chord)
+                    .any(|p| matches!(p.follow, Follow::Chord | Follow::ChordNear))
             );
             assert!(
                 s.tracks

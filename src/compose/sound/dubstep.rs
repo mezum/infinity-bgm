@@ -422,7 +422,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
             duck("kick", 0.4, 2.0),
             fx!(Width { amount: 1.9 }),
         ],
-        (Follow::Chord, 0),
+        (Follow::ChordNear, 0),
     );
 
     // 高域のパッド (ブレイク・落ちサビ): 同じ音色を 1 オクターブ上で薄く (リバーブは足さない)
@@ -445,7 +445,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
             duck("kick", 0.3, 2.0),
             fx!(Width { amount: 1.9 }),
         ],
-        (Follow::Chord, 1),
+        (Follow::ChordNear, 1),
     );
 
     // まばらなコード: 鍵盤の和音を 1 拍目 (+ 2 拍目の裏) に置き、付点 8 分のディレイで余韻を伸ばす
@@ -465,7 +465,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
             sidechain(4.0, 4.0, 2.0, 150.0),
             delay(0.75, 0.35, 0.22, 400.0),
         ],
-        (Follow::Chord, 0),
+        (Follow::ChordNear, 0),
     );
 
     let hall = |mix: f32| {

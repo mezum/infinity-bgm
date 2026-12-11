@@ -960,3 +960,66 @@ fn inversions_smooth_the_bass() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+// ---------------------------------------------------------------------------
+// コードのパートの和音の並べ方 (ボイスリーディング。docs/harmony.md 13 章)
+// ---------------------------------------------------------------------------
+
+/// コードのパートの、和音の変わり目 (構成音のピッチクラスの集合が変わるところ) ごとの
+/// (拍, トップノートの跳躍 (半音、絶対値), 各声部の移動量の平均 (後の和音の各音から前の和音の最も近い音まで))
+pub(super) fn voice_moves(s: &Score, track: &str) -> Vec<(f64, i32, f64)> {
+    let v = stats::chord_voicings(s, track);
+    let pcs = |x: &[i32]| x.iter().fold(0u16, |m, &n| m | 1 << n.rem_euclid(12));
+    v.windows(2)
+        .filter(|w| pcs(&w[0].1) != pcs(&w[1].1))
+        .map(|w| {
+            let (a, b) = (&w[0].1, &w[1].1);
+            let mv = b
+                .iter()
+                .map(|&n| a.iter().map(|&m| (n - m).abs()).min().unwrap())
+                .sum::<i32>() as f64
+                / b.len() as f64;
+            (w[1].0, (b[b.len() - 1] - a[a.len() - 1]).abs(), mv)
+        })
+        .collect()
+}
+
+/// 和音を弾くパート (`follow: chord_near`) は、和音の変わり目でトップノートの跳躍が小さい (転調の前後も含む):
+/// ジャンルごとに平均 3 半音以下・最大 8 半音以下 (voicing_report、20 シード。前 (follow: chord) は平均 4.9〜6.3・
+/// 最大 10〜14、後は平均 1.1〜2.6・最大 3〜8)。ハウスのスタブ・ユーロのブラスなど平行に動かすのが型のパートは
+/// follow: chord のまま。和音のパートのある曲は全部 chord_near を使う (チップチューン以外)
+#[test]
+fn chord_parts_move_smoothly() {
+    let mut bad = vec![];
+    for g in GENRES {
+        let (mut sum, mut k, mut max) = (0, 0, 0);
+        for seed in SEEDS {
+            let s = generate(g, seed, &Options::default());
+            let near: Vec<&str> = s
+                .tracks
+                .iter()
+                .filter(|t| t.clips.iter().any(|p| p.follow == Follow::ChordNear))
+                .map(|t| t.name.as_str())
+                .collect();
+            if near.is_empty() && g != Genre::Chiptune {
+                bad.push(format!("{g:?} {seed}: chord_near のトラックが無い"));
+            }
+            for t in near {
+                for (beat, top, _) in voice_moves(&s, t) {
+                    if top > 8 {
+                        bad.push(format!(
+                            "{g:?} {seed} {t} 拍 {beat}: トップノート {top} 半音"
+                        ));
+                    }
+                    (sum, k, max) = (sum + top, k + 1, max.max(top));
+                }
+            }
+        }
+        let mean = sum as f64 / k.max(1) as f64;
+        println!("{g:?}: 変わり目 {k} トップノートの跳躍 平均 {mean:.2} 最大 {max}");
+        if mean > 3.0 {
+            bad.push(format!("{g:?}: 平均 {mean:.2}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
