@@ -774,6 +774,9 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     kick
 }
 
+/// リバースシンバルの膨らみのカーブ (DrumParams::swell)
+const REV_SWELL: f32 = 1.5;
+
 /// 変わり目の FX のトラック (配置は transition.rs)。リバーブは使わない (1 曲のリバーブの本数を増やさない):
 /// 逆再生はそれ自体が膨らむ形なので幅だけ、インパクト・リフターはディレイで尾を引かせる。
 /// チップチューンは LFSR ノイズのスイープだけ
@@ -810,11 +813,12 @@ fn fx_tracks(b: &mut Builder, g: Genre) {
             lowcut: 300.0
         })
     };
-    // リバースシンバル: 長く減衰するクラッシュを逆再生 (decay を伸ばして、膨らみが長さ全体に掛かるようにする)
+    // リバースシンバル: クラッシュを逆再生。長さは 2 拍〜4 小節 (transition.rs の rev_lens) なので、どの長さでも同じ形に
+    // なるよう膨らみのカーブ (swell: 位置 x で x^1.5 倍、減衰は音長ぶん伸ばす) で後半に立ち上げる
     b.track(
         "rev_crash",
         drum(DrumKind::Crash, |d| {
-            (d.kit, d.reverse, d.decay) = (kit, true, 3.0)
+            (d.kit, d.reverse, d.decay, d.swell) = (kit, true, 3.0, REV_SWELL)
         }),
         0.2,
         0.1,

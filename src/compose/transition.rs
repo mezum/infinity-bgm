@@ -207,7 +207,8 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
         }
         if i > 0 {
             let imp = importance(prev, s.part);
-            boundary(b, &mut rng, g, imp, s.part, a, after_kime);
+            let prev_bars = p.secs[i - 1].bars;
+            boundary(b, &mut rng, g, imp, s.part, a, after_kime, prev_bars);
         }
         // ドロップ内の 8 小節フレーズの頭: 短いリバースシンバルかリバースクラップを時々
         if matches!(s.part, Part::Drop | Part::Riff) {
@@ -282,6 +283,24 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// リバースシンバルの長さ (拍) の候補と重み。向かう先の重要度 `imp` と直前のセクションの小節数 `prev` で決める:
+/// ドロップ (サビ) の頭へは長め (直前が 16 小節以上なら 4 小節もある)、ブレイク明けは 1〜2 小節、小さな変わり目は
+/// 2 拍〜1 小節。候補が 1 つのときは乱数を引かない (境界の FX の乱数系列を変えない)。
+/// 長くても間延びしないよう、音源の `swell` で後半に立ち上がる形にする (sound.rs の rev_crash)
+fn rev_lens(g: Genre, imp: u8, prev: u32) -> &'static [(f64, f64)] {
+    match (imp, prev) {
+        (3, 16..) if g == Genre::Trance => &[(16.0, 0.45), (8.0, 0.35), (4.0, 0.2)],
+        (3, 16..) => &[(16.0, 0.3), (8.0, 0.4), (4.0, 0.3)],
+        (3, 8..) => &[(8.0, 0.5), (4.0, 0.4), (2.0, 0.1)],
+        (3, _) => &[(4.0, 0.7), (2.0, 0.3)],
+        (2, 16..) => &[(8.0, 1.0)],
+        (2, _) => &[(4.0, 1.0)],
+        (_, 16..) => &[(4.0, 1.0)],
+        _ => &[(2.0, 1.0)],
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn boundary(
     b: &mut Builder,
     rng: &mut Rng,
@@ -290,7 +309,9 @@ fn boundary(
     part: Part,
     a: u32,
     after_kime: bool,
+    prev_bars: u32,
 ) {
+    let lens = rev_lens(g, imp, prev_bars);
     use Genre::*;
     let lead_ok = !after_kime;
     match imp {
@@ -303,11 +324,7 @@ fn boundary(
                     _ => 0.6,
                 };
                 if rng.chance(p_rev) {
-                    let beats = match g {
-                        Trance => *rng.pick(&[8.0, 4.0, 4.0]),
-                        _ => *rng.pick(&[4.0, 4.0, 2.0]),
-                    };
-                    fx_at(b, Fx::RevCrash, a, beats);
+                    fx_at(b, Fx::RevCrash, a, *rng.weighted(lens));
                 } else {
                     fx_at(b, Fx::RevClap, a, 2.0);
                 }
@@ -354,7 +371,7 @@ fn boundary(
                 match rng.below(3) {
                     0 => fx_at(b, Fx::RevKick, a, 1.0),
                     1 => fx_at(b, Fx::RevClap, a, 1.0),
-                    _ => fx_at(b, Fx::RevCrash, a, 2.0),
+                    _ => fx_at(b, Fx::RevCrash, a, lens[0].0),
                 }
             }
         }
@@ -364,7 +381,7 @@ fn boundary(
                     fx_at(b, Fx::Downlift, a, 8.0);
                 }
             } else if lead_ok && rng.chance(0.4) {
-                fx_at(b, Fx::RevCrash, a, 2.0);
+                fx_at(b, Fx::RevCrash, a, lens[0].0);
             }
         }
     }
