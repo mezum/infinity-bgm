@@ -1,6 +1,7 @@
 //! 音作り (チェーン・プリセット・楽器系の音源・変わり目の FX・ジャンル固有の音色) の回帰テスト
 
 use super::common::*;
+use crate::compose::sound::REV_SWELL;
 use crate::compose::*;
 use std::collections::BTreeSet;
 
@@ -205,7 +206,8 @@ fn new_sounds_sane() {
 }
 
 /// 逆再生: 配置位置 (小節頭) で終わる clip (pickup = 長さ) に置いた reverse のドラムが、小節頭のサンプルで
-/// ちょうど切れ、後半ほど大きい (膨らむ)。ブロックサイズに依らず同じ PCM になる
+/// ちょうど切れ、後半ほど大きい (膨らむ)。リバースシンバルの膨らみのカーブ (`REV_SWELL`) は 2 拍〜4 小節で同じ形 (前半はほぼ聞こえず、
+/// 中盤からなめらかに大きくなる。`--nocapture` で全長を 10 等分した各点の大きさ)。ブロックサイズに依らず同じ PCM になる
 #[test]
 fn reverse_ends_on_bar() {
     for (kind, beats, swell) in [
@@ -214,8 +216,10 @@ fn reverse_ends_on_bar() {
         ("clap", 2.0, 0.0),
         ("snare", 0.5, 0.0),
         // 膨らみのカーブ付き (リバースシンバルの rev_crash)。4 小節も同じ形で小節頭に終わる
-        ("crash", 16.0, 1.5),
-        ("crash", 2.0, 1.5),
+        ("crash", 16.0, REV_SWELL),
+        ("crash", 8.0, REV_SWELL),
+        ("crash", 4.0, REV_SWELL),
+        ("crash", 2.0, REV_SWELL),
     ] {
         let inst = format!("{{type: drum, kind: {kind}, reverse: true, decay: 3, swell: {swell}}}");
         let clip = format!("{{ pickup: {beats}, notes: \"x:{beats}b\" }}");
@@ -240,6 +244,29 @@ fn reverse_ends_on_bar() {
             e(half, end) > e(start, half),
             "{kind}: 後半が前半より小さい"
         );
+        // 膨らみのカーブ: 全長を 10 等分した各点 (その点で終わる 20 ms) の大きさ (最大との差 dB)
+        if swell > 0.0 {
+            let w = 960;
+            let pts: Vec<f64> = (1..=10)
+                .map(|i| {
+                    let b = start + (end - start) * i / 10;
+                    10.0 * (e(b - w, b) / w as f64).max(1e-20).log10()
+                })
+                .collect();
+            let mx = pts.iter().cloned().fold(-200.0, f64::max);
+            let prof: Vec<String> = pts.iter().map(|v| format!("{:.1}", v - mx)).collect();
+            println!("{kind} {beats} 拍 swell {swell}: {}", prof.join(" / "));
+            // 感想「前半もう少し小さくして中盤はもう少しなだらかに大きく」: 全長の 30% の点は最大の -20 dB 以下、単調に増え、
+            // -30 dB より上では隣り合う点の差が 8 dB 以内 (急に聞こえ始める点が無い)、80% の点で -10 dB 以上 (最後の 2 割で最大へ)
+            let d: Vec<f64> = pts.iter().map(|v| v - mx).collect();
+            let steep = d
+                .windows(2)
+                .any(|w| w[1] > -30.0 && w[1] - w[0].max(-30.0) > 8.0);
+            assert!(
+                d[2] <= -20.0 && d.windows(2).all(|w| w[1] > w[0]) && !steep && d[7] >= -10.0,
+                "{kind} {beats} 拍: 膨らみの形 {prof:?}"
+            );
+        }
         // 膨らみのカーブ: 長さに依らず前半は後半より 9 dB 以上小さい (間延びしない)
         if swell > 0.0 {
             assert!(

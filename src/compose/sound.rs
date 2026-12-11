@@ -780,7 +780,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
 }
 
 /// リバースシンバルの膨らみのカーブ (DrumParams::swell)
-const REV_SWELL: f32 = 1.5;
+pub(super) const REV_SWELL: f32 = 3.0;
 
 /// 変わり目の FX のトラック (配置は transition.rs)。リバーブは使わない (1 曲のリバーブの本数を増やさない):
 /// 逆再生はそれ自体が膨らむ形なので幅だけ、インパクト・リフターはディレイで尾を引かせる。
@@ -819,7 +819,8 @@ fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
         })
     };
     // リバースシンバル: クラッシュを逆再生。長さは 2 拍〜4 小節 (transition.rs の rev_lens) なので、どの長さでも同じ形に
-    // なるよう膨らみのカーブ (swell: 位置 x で x^1.5 倍、減衰は音長ぶん伸ばす) で後半に立ち上げる
+    // なるよう膨らみのカーブ (swell: 位置 x で x^3 倍、減衰は音長ぶん伸ばす) で後半に立ち上げる。前半はほぼ聞こえず (30% で -34 dB)、
+    // 中盤からなめらかに大きくなる (以前の 1.5 は頭で急に立ち上がり、半分で -12 dB と前半から聞こえていた)
     b.track(
         "rev_crash",
         drum(DrumKind::Crash, |d| {
