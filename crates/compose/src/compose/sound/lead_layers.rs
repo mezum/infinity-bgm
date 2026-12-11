@@ -10,7 +10,7 @@
 //!   層の音色側で合わせてあるので、層ごとの寄与 (非相関の和) から計算できる (組み合わせの表は持たない)。
 //!   全組み合わせのソロの RMS はテスト `lead_layers_sane` で見る
 
-use super::{adsr, copy_notes, route, synth};
+use super::{adsr, route, synth};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::{Follow, Genre, Instrument, Track};
@@ -329,9 +329,54 @@ static SW_BRASS: Layer = layer("lead_dbl", 0, -7.0, 2.17, synth_brass);
 static SW_PLUCK: Layer = layer("lead_pluck", 1, -9.0, 3.51, saw_pluck);
 static SW_CLICK: Layer = layer("lead_click", 0, -10.0, 3.59, fm_click);
 
+// ニューディスコ: ストリングスマシンのユニゾン・1 オクターブ上のフィルタの saw (フレンチ・タッチ)・1 オクターブ上の
+// クラビの粒 (同じ高さのパルスは芯の矩形波と打ち消し合って合計が 1.6 dB 下がった)
+fn disco_strings() -> Instrument {
+    layer_inst(Preset::DiscoStrings, |s| {
+        (s.voices, s.attack) = (4, 0.03);
+    })
+}
+fn disco_saw_up() -> Instrument {
+    synth(None, |s| {
+        (s.unison, s.detune, s.voices) = (2, 0.08, 3);
+        adsr(s, 0.003, 0.2, 0.5, 0.1);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 2500.0);
+    })
+}
+fn disco_clav() -> Instrument {
+    layer_inst(Preset::DiscoClav, |s| s.voices = 4)
+}
+static ND_DBL: Layer = layer("lead_dbl", 0, -8.0, 1.19, disco_strings);
+static ND_UP: Layer = layer("lead_oct", 1, -11.0, 2.45, disco_saw_up);
+static ND_CLAV: Layer = layer("lead_pluck", 1, -9.0, 0.84, disco_clav);
+static ND_CLICK: Layer = layer("lead_click", 0, -10.0, 2.33, fm_click);
+
 // ---------------------------------------------------------------------------
 // 芯の候補
 // ---------------------------------------------------------------------------
+
+fn disco_vox_bright() -> Instrument {
+    // うなりの矩形波を 1 オクターブ上の saw に (明るいトークボックス)
+    layer_inst(Preset::DiscoVox, |s| {
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.3, 12.0);
+    })
+}
+fn disco_vox_fat() -> Instrument {
+    // saw × 3 を少し広げる (厚いチョップ)
+    layer_inst(Preset::DiscoVox, |s| {
+        (s.unison, s.detune, s.spread) = (3, 0.12, 0.6);
+    })
+}
+static DISCO_CORES: [Core; 2] = [
+    Core {
+        inst: disco_vox_bright,
+        vol: 0.26,
+    },
+    Core {
+        inst: disco_vox_fat,
+        vol: 0.26,
+    },
+];
 
 fn dub_hollow() -> Instrument {
     // 1 オクターブ下を三角波から矩形波に (中空の胴)
@@ -479,6 +524,13 @@ static SYNTHWAVE: Table = Table {
     base: 0.0,
     bad: never,
 };
+static DISCO: Table = Table {
+    cores: &DISCO_CORES,
+    bodies: &[&[], &[&ND_DBL], &[&ND_UP]],
+    attacks: &[None, Some(&ND_CLAV), Some(&ND_CLICK)],
+    base: 0.0,
+    bad: never,
+};
 /// チップチューン: 層のトラックは足さない (2A03 のチャンネル数)。芯の作りを `chip` で選ぶ
 static CHIP: Table = Table {
     cores: &[],
@@ -499,6 +551,7 @@ pub(crate) fn table(g: Genre) -> Option<&'static Table> {
         Genre::Dubstep => Some(&DUB),
         Genre::Synthwave => Some(&SYNTHWAVE),
         Genre::Chiptune => Some(&CHIP),
+        Genre::NuDisco => Some(&DISCO),
         // ジャンルを足したとき (表を作るまで層なし)
         #[allow(unreachable_patterns)]
         _ => None,
@@ -673,7 +726,23 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
             tr.fx,
             (fol, lo + l.oct),
         );
-        copy_notes(b, p, "lead", l.track, &[Part::Drop], None, false);
+        // ドロップ / サビの lead の配置を写す (下支えは写さない)。`copy_notes` と違い、セットアップに掛かる
+        // アウフタクトも写す (lead と同じに鳴る層なので、ドロップの頭の 1 小節が抜けて 4 小節の格子から外れないように)
+        for mut pl in lead
+            .clips
+            .iter()
+            .filter(|pl| {
+                pl.param.is_none()
+                    && !crate::compose::stats::is_under(&pl.clip)
+                    && p.secs
+                        .iter()
+                        .any(|s| s.part == Part::Drop && s.at <= pl.at.bar && pl.at.bar < s.end())
+            })
+            .cloned()
+        {
+            pl.octave += l.oct;
+            b.place(l.track, pl);
+        }
     }
     // ドロップ / サビの間だけ芯を下げる (層の無い区間の lead の音量は変えない)
     if (n - 1.0).abs() > 1e-3 {

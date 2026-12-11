@@ -1209,6 +1209,7 @@ tracks:
   - {type: comp, threshold: -7.0, release: 169.0, source: kick}
   - {type: delay, feedback: 0.27, mix: 0.21, lowcut: 400.0}
   clips:
+  - {clip: hook1, at: 9, octave: 2}
   - {clip: hook2, at: 10, octave: 2}
   - {clip: hook3, at: 11, octave: 2}
   - {clip: hook4, at: 12, octave: 2}

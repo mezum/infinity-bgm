@@ -3574,7 +3574,15 @@ fn euro_lead_attack() {
 fn euro_sabi_vs_riff() {
     use std::collections::BTreeSet;
     let mut bad = vec![];
-    for seed in SEEDS {
+    // `SABI_SEEDS=40` で seed 1〜40 (既定は `SEEDS`)
+    let seeds: Vec<u64> = match std::env::var("SABI_SEEDS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+    {
+        Some(n) => (1..=n).collect(),
+        None => SEEDS.to_vec(),
+    };
+    for seed in seeds {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         let inst = |n: &str| {
             s.tracks
