@@ -496,7 +496,7 @@ clips:
       3,@50 3,@50 . | 2,:2@50 .
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, decay: 0.94, kit: euro}
+  inst: {type: drum, kind: kick, decay: 0.94, kit: euro, var: 2}
   volume: 0.5
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
@@ -566,7 +566,7 @@ tracks:
   - {clip: backbeat, at: 137, loop: 8}
   - {clip: backbeat, at: 145, loop: 14}
 - name: hat
-  inst: {type: drum, kind: hat, decay: 0.88, tone: 0.68, attack: 0.001, kit: euro}
+  inst: {type: drum, kind: hat, decay: 0.88, tone: 0.68, attack: 0.001, kit: euro, var: 1}
   volume: 0.16
   pan: 0.55
   fx:
@@ -589,7 +589,7 @@ tracks:
   - {clip: euro_hat, at: 137, loop: 8}
   - {clip: eighths, at: 145, loop: 14}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.23, kit: euro}
+  inst: {type: drum, kind: open_hat, decay: 0.23, kit: euro, var: 1}
   volume: 0.2
   pan: -0.5
   fx:

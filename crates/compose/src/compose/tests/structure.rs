@@ -773,7 +773,8 @@ fn setup_percussion_and_bass() {
                 let ok = PERC.contains(&name)
                     || name.starts_with("rev_")
                     || name == "uplift"
-                    || (matches!(name, "lead" | "riff" | "lead_alt" | "keys" | "vox")
+                    // 主旋律の層 (lead_oct など) は lead のアウフタクトをそのまま写す
+                    || ((matches!(name, "lead" | "riff" | "keys" | "vox") || name.starts_with("lead_"))
                         && ev.iter().all(|&b| b >= 28.0));
                 if !ok {
                     bad.push(format!("{g:?} {seed}: {name} {:?}", &ev[..ev.len().min(4)]));

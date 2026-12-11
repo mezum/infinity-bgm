@@ -121,6 +121,8 @@ clips:
     env: 0=0.25 4=0.25 4=0 4.5=0 4.5=0.25
   gap_tail_4_0.26:
     env: 0=0.26 4=0.26 4=0 4.5=0 4.5=0.26
+  gap_tail_4_0.27:
+    env: 0=0.27 4=0.27 4=0 4.5=0 4.5=0.27
   gap_tail_4_0.3:
     env: 0=0.3 4=0.3 4=0 4.5=0 4.5=0.3
   gap_tail_4_0.31:
@@ -169,6 +171,10 @@ clips:
     env: 0=0.15 95.9375=0.15
   hold_0.2:
     env: 0=0.2 1=0.2
+  hold_0.256_31.9375:
+    env: 0=0.256 31.9375=0.256
+  hold_0.256_63.9375:
+    env: 0=0.256 63.9375=0.256
   hold_0.26:
     env: 0=0.26 1=0.26
   hold_0.26_63.9375:
@@ -383,7 +389,7 @@ tracks:
   - {clip: hold_30, at: 65, param: fx.eq.hp}
   - {clip: gap_in_2_3.98, at: 96, param: input}
 - name: clap
-  inst: {type: drum, kind: clap, decay: 1.02, tone: 0.51, kit: deep}
+  inst: {type: drum, kind: clap, decay: 1.02, tone: 0.51, kit: deep, var: 1}
   volume: 0.32
   fx:
   - {type: eq, hp: 181.0}
@@ -469,7 +475,7 @@ tracks:
   - {clip: gap_in_2_3.98, at: 64, param: input}
   - {clip: gap_in_2_3.98, at: 96, param: input}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.44, tone: 0.52, kit: deep}
+  inst: {type: drum, kind: open_hat, decay: 0.44, tone: 0.52, kit: deep, var: 2}
   volume: 0.12
   pan: -0.5
   fx:
@@ -926,17 +932,23 @@ tracks:
   - {clip: hook3, at: 109, octave: 1}
   - {clip: hook5, at: 111, octave: 1}
   - {clip: hold_0.2_27.9375, at: 41, param: fx.delay.mix}
+  - {clip: hold_0.256_31.9375, at: 41, param: volume}
   - {clip: delay_throw, at: 48, param: fx.delay.mix}
+  - {clip: hold_0.26_63.9375, at: 49, param: volume}
   - {clip: gap_in_2_3.98, at: 64, param: input}
   - {clip: gap_tail_2_0.7, at: 64, param: fx.reverb.size}
   - {clip: gap_tail_4_0.31, at: 64, param: fx.delay.feedback}
   - {clip: hold_0.2_59.9375, at: 65, param: fx.delay.mix}
+  - {clip: hold_0.256_63.9375, at: 65, param: volume}
   - {clip: delay_throw, at: 80, param: fx.delay.mix}
+  - {clip: hold_0.26_63.9375, at: 81, param: volume}
   - {clip: gap_in_2_3.98, at: 96, param: input}
   - {clip: gap_tail_2_0.7, at: 96, param: fx.reverb.size}
   - {clip: gap_tail_4_0.31, at: 96, param: fx.delay.feedback}
   - {clip: hold_0.2_59.9375, at: 97, param: fx.delay.mix}
+  - {clip: hold_0.256_63.9375, at: 97, param: volume}
   - {clip: delay_throw, at: 112, param: fx.delay.mix}
+  - {clip: hold_0.26, at: 113, param: volume}
 - name: lead2
   inst:
     type: synth
@@ -1054,6 +1066,111 @@ tracks:
   - {clip: gap_tail_2_0.67, at: 96, param: fx.reverb.size}
   - {clip: gap_tail_4_0.38, at: 96, param: fx.delay.feedback}
   - {clip: hold_0.2, at: 113, param: fx.delay.mix}
+- name: lead_oct
+  inst:
+    type: synth
+    preset: fm_bell
+    osc: fm
+    voices: 6
+    attack: 0.001
+    decay: 1.816
+    sustain: 0.0
+    release: 0.572
+    filter:
+      cutoff: 2143.0
+      env: 1.05
+    fm_index: 0.7
+    mods:
+    - {src: env2, dst: fm, depth: 3.0}
+    - {src: keytrack, dst: fm, depth: -1.0}
+    - {src: velocity, dst: cutoff, depth: 0.6}
+  volume: 0.05098365
+  fx:
+  - {type: eq, mid2: 2.0, hp: 185.0}
+  - {type: tremolo, depth: 0.15, sync: 1.0, phase: 0.5}
+  - {type: comp, threshold: -5.0, ratio: 3.0, release: 181.0, source: kick}
+  - {type: delay, mix: 0.22, lowcut: 400.0}
+  clips:
+  - {clip: harm1, at: 41, octave: 2}
+  - {clip: hook1, at: 41, octave: 2}
+  - {clip: hook2, at: 43, octave: 2}
+  - {clip: hook3, at: 45, octave: 2}
+  - {clip: hook4, at: 47, octave: 2}
+  - {clip: harm1, at: 65, octave: 2}
+  - {clip: hook1, at: 65, octave: 2}
+  - {clip: hook2, at: 67, octave: 2}
+  - {clip: hook3, at: 69, octave: 2}
+  - {clip: hook4, at: 71, octave: 2}
+  - {clip: harm1, at: 73, octave: 2}
+  - {clip: hook1, at: 73, octave: 2}
+  - {clip: hook2, at: 75, octave: 2}
+  - {clip: hook3, at: 77, octave: 2}
+  - {clip: hook5, at: 79, octave: 2}
+  - {clip: harm1, at: 97, octave: 2}
+  - {clip: hook1, at: 97, octave: 2}
+  - {clip: hook2, at: 99, octave: 2}
+  - {clip: harm2, at: 101, octave: 2}
+  - {clip: hook6, at: 101, octave: 2}
+  - {clip: hook4, at: 103, octave: 2}
+  - {clip: harm1, at: 105, octave: 2}
+  - {clip: hook1, at: 105, octave: 2}
+  - {clip: hook2, at: 107, octave: 2}
+  - {clip: harm2, at: 109, octave: 2}
+  - {clip: hook3, at: 109, octave: 2}
+  - {clip: hook5, at: 111, octave: 2}
+  - {clip: gap_in_2_3.98, at: 64, param: input}
+  - {clip: gap_tail_4_0.4, at: 64, param: fx.delay.feedback}
+  - {clip: gap_in_2_3.98, at: 96, param: input}
+  - {clip: gap_tail_4_0.4, at: 96, param: fx.delay.feedback}
+- name: lead_pluck
+  inst:
+    type: synth
+    preset: ks_pluck
+    osc: ks
+    voices: 6
+    attack: 0.001
+    decay: 0.196
+    sustain: 0.0
+    release: 0.075
+    ks_damp: 0.85
+  volume: 0.23124726
+  fx:
+  - {type: eq, mid2: 2.0, hp: 185.0}
+  - {type: tremolo, depth: 0.15, sync: 1.0, phase: 0.5}
+  - {type: comp, threshold: -5.0, ratio: 3.0, release: 181.0, source: kick}
+  - {type: delay, feedback: 0.27, mix: 0.18, lowcut: 400.0}
+  clips:
+  - {clip: harm1, at: 41, octave: 2}
+  - {clip: hook1, at: 41, octave: 2}
+  - {clip: hook2, at: 43, octave: 2}
+  - {clip: hook3, at: 45, octave: 2}
+  - {clip: hook4, at: 47, octave: 2}
+  - {clip: harm1, at: 65, octave: 2}
+  - {clip: hook1, at: 65, octave: 2}
+  - {clip: hook2, at: 67, octave: 2}
+  - {clip: hook3, at: 69, octave: 2}
+  - {clip: hook4, at: 71, octave: 2}
+  - {clip: harm1, at: 73, octave: 2}
+  - {clip: hook1, at: 73, octave: 2}
+  - {clip: hook2, at: 75, octave: 2}
+  - {clip: hook3, at: 77, octave: 2}
+  - {clip: hook5, at: 79, octave: 2}
+  - {clip: harm1, at: 97, octave: 2}
+  - {clip: hook1, at: 97, octave: 2}
+  - {clip: hook2, at: 99, octave: 2}
+  - {clip: harm2, at: 101, octave: 2}
+  - {clip: hook6, at: 101, octave: 2}
+  - {clip: hook4, at: 103, octave: 2}
+  - {clip: harm1, at: 105, octave: 2}
+  - {clip: hook1, at: 105, octave: 2}
+  - {clip: hook2, at: 107, octave: 2}
+  - {clip: harm2, at: 109, octave: 2}
+  - {clip: hook3, at: 109, octave: 2}
+  - {clip: hook5, at: 111, octave: 2}
+  - {clip: gap_in_2_3.98, at: 64, param: input}
+  - {clip: gap_tail_4_0.27, at: 64, param: fx.delay.feedback}
+  - {clip: gap_in_2_3.98, at: 96, param: input}
+  - {clip: gap_tail_4_0.27, at: 96, param: fx.delay.feedback}
 - name: gap_snare
   inst: {type: drum, kind: snare, tone: 0.58, kit: deep}
   volume: 0.26

@@ -121,8 +121,8 @@ clips:
     env: 0=0.42 2=0.42 4=0 4.5=0 4.5=0.42
   gap_tail_2_0.45:
     env: 0=0.45 2=0.45 4=0 4.5=0 4.5=0.45
-  gap_tail_2_0.5:
-    env: 0=0.5 2=0.5 4=0 4.5=0 4.5=0.5
+  gap_tail_2_0.59:
+    env: 0=0.59 2=0.59 4=0 4.5=0 4.5=0.59
   gap_tail_2_0.62:
     env: 0=0.62 2=0.62 4=0 4.5=0 4.5=0.62
   gap_tail_2_0.66:
@@ -133,12 +133,14 @@ clips:
     env: 0=0.19 4=0.19 4=0 4.5=0 4.5=0.19
   gap_tail_4_0.22:
     env: 0=0.22 4=0.22 4=0 4.5=0 4.5=0.22
-  gap_tail_4_0.23:
-    env: 0=0.23 4=0.23 4=0 4.5=0 4.5=0.23
+  gap_tail_4_0.27:
+    env: 0=0.27 4=0.27 4=0 4.5=0 4.5=0.27
   gap_tail_4_0.28:
     env: 0=0.28 4=0.28 4=0 4.5=0 4.5=0.28
   gap_tail_4_0.3:
     env: 0=0.3 4=0.3 4=0 4.5=0 4.5=0.3
+  gap_tail_4_0.31:
+    env: 0=0.31 4=0.31 4=0 4.5=0 4.5=0.31
   gap_tail_4_0.32:
     env: 0=0.32 4=0.32 4=0 4.5=0 4.5=0.32
   gap_tail_4_0.34:
@@ -468,7 +470,7 @@ clips:
     notes: 1@108 1@99 . 4@99 | 4:4.@105 6:2@95~ 6:8@93 | 2:4.@103 5@93 7,:4@99~ | 7,:1@105
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, tune: -1.0, decay: 1.03, kit: disco}
+  inst: {type: drum, kind: kick, tune: -1.0, decay: 1.03, kit: disco, var: 1}
   volume: 0.5
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
@@ -518,7 +520,7 @@ tracks:
   - {clip: gap_in_2_3.98, at: 80, param: input}
   - {clip: gap_tail_2_0.45, at: 80, param: fx.reverb.size}
 - name: snare
-  inst: {type: drum, kind: snare, decay: 0.97, tone: 0.56, kit: disco}
+  inst: {type: drum, kind: snare, decay: 0.97, tone: 0.56, kit: disco, var: 2}
   volume: 0.26
   fx:
   - {type: filter, mode: hp, cutoff: 200.0}
@@ -592,7 +594,7 @@ tracks:
   - {clip: eighths, at: 133, loop: 3}
   - {clip: gap_in_2_3.98, at: 80, param: input}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.49, tone: 0.54, kit: disco}
+  inst: {type: drum, kind: open_hat, decay: 0.49, tone: 0.54, kit: disco, var: 1}
   volume: 0.17
   pan: 0.5
   fx:
@@ -1136,22 +1138,25 @@ tracks:
     type: synth
     preset: disco_vox
     osc: saw
+    unison: 3
+    detune: 0.13
+    spread: 0.6
     attack: 0.005
     decay: 0.194
     sustain: 0.6
     release: 0.072
     filter:
       cutoff: 868.0
-    osc2_level: 0.39
+    osc2_level: 0.37
     mods:
     - {src: env2, dst: cutoff, depth: 1.0}
     - {src: velocity, dst: cutoff, depth: 0.6}
   volume: 0.26
   fx:
-  - {type: eq, mid2: -2.0, mid2_freq: 4000.0, hp: 241.0, lp: 4729.0}
+  - {type: eq, mid2: -2.0, mid2_freq: 4000.0, hp: 229.0, lp: 4665.0}
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 189.0, source: kick}
-  - {type: delay, time: 0.5, feedback: 0.23, mix: 0.19, lowcut: 400.0}
-  - {type: reverb, size: 0.5, damp: 0.49, mix: 0.13, predelay: 15.0, lowcut: 300.0, highcut: 7000.0}
+  - {type: delay, time: 0.5, feedback: 0.31, mix: 0.15, lowcut: 400.0}
+  - {type: reverb, size: 0.59, damp: 0.34, mix: 0.17, predelay: 15.0, lowcut: 300.0, highcut: 7000.0}
   clips:
   - {clip: hook1, at: 33}
   - {clip: hook2, at: 35}
@@ -1202,8 +1207,8 @@ tracks:
   - {clip: delay_throw, at: 64, param: fx.delay.mix}
   - {clip: hold_0.2_63.9375, at: 65, param: fx.delay.mix}
   - {clip: gap_in_2_2.48, at: 80, param: input}
-  - {clip: gap_tail_2_0.5, at: 80, param: fx.reverb.size}
-  - {clip: gap_tail_4_0.23, at: 80, param: fx.delay.feedback}
+  - {clip: gap_tail_2_0.59, at: 80, param: fx.reverb.size}
+  - {clip: gap_tail_4_0.31, at: 80, param: fx.delay.feedback}
   - {clip: hold_0.2_59.9375, at: 81, param: fx.delay.mix}
   - {clip: delay_throw, at: 96, param: fx.delay.mix}
   - {clip: hold_0.2_63.9375, at: 97, param: fx.delay.mix}
@@ -1331,6 +1336,77 @@ tracks:
   - {clip: rise8, at: 111}
   - {clip: gap_in_2_3.98, at: 80, param: input}
   - {clip: gap_tail_4_0.28, at: 80, param: fx.delay.feedback}
+- name: lead_click
+  inst:
+    type: synth
+    osc: fm
+    voices: 4
+    attack: 0.001
+    decay: 0.037
+    sustain: 0.0
+    release: 0.034
+    filter:
+      mode: lp
+      cutoff: 4970.0
+      reso: 0.16
+    fm_ratio: 3.0
+    fm_index: 0.0
+    env2:
+      attack: 0.001
+      decay: 0.02
+      release: 0.02
+    mods:
+    - {src: env2, dst: fm, depth: 5.0}
+    - {src: velocity, dst: cutoff, depth: 0.6}
+  volume: 0.19157076
+  fx:
+  - {type: eq, mid2: -2.0, mid2_freq: 4000.0, hp: 241.0, lp: 5035.0}
+  - {type: comp, threshold: -5.0, ratio: 3.0, release: 189.0, source: kick}
+  - {type: delay, time: 0.5, feedback: 0.27, mix: 0.17, lowcut: 400.0}
+  clips:
+  - {clip: hook1, at: 33}
+  - {clip: hook2, at: 35}
+  - {clip: hook3, at: 37}
+  - {clip: harm1, at: 39}
+  - {clip: hook4, at: 39}
+  - {clip: hook5, at: 49}
+  - {clip: hook2, at: 51}
+  - {clip: hook3, at: 53}
+  - {clip: harm2, at: 55}
+  - {clip: hook4, at: 55}
+  - {clip: hook6, at: 57}
+  - {clip: hook2, at: 59}
+  - {clip: hook7, at: 61}
+  - {clip: harm3, at: 63}
+  - {clip: hook8, at: 63}
+  - {clip: hook5, at: 81}
+  - {clip: hook2, at: 83}
+  - {clip: hook3, at: 85}
+  - {clip: harm2, at: 87}
+  - {clip: hook4, at: 87}
+  - {clip: hook6, at: 89}
+  - {clip: hook2, at: 91}
+  - {clip: hook7, at: 93}
+  - {clip: harm3, at: 95}
+  - {clip: hook9, at: 95}
+  - {clip: harm4, at: 113}
+  - {clip: hook10, at: 113}
+  - {clip: harm5, at: 115}
+  - {clip: hook2, at: 115}
+  - {clip: harm6, at: 117}
+  - {clip: hook3, at: 117}
+  - {clip: harm7, at: 119}
+  - {clip: hook4, at: 119}
+  - {clip: harm8, at: 121}
+  - {clip: hook6, at: 121}
+  - {clip: harm5, at: 123}
+  - {clip: hook2, at: 123}
+  - {clip: harm9, at: 125}
+  - {clip: hook7, at: 125}
+  - {clip: harm10, at: 127}
+  - {clip: hook9, at: 127}
+  - {clip: gap_in_2_2.48, at: 80, param: input}
+  - {clip: gap_tail_4_0.27, at: 80, param: fx.delay.feedback}
 master:
   volume: 1.15
   ceiling: -1.0
