@@ -208,17 +208,21 @@ fn new_sounds_sane() {
 /// ちょうど切れ、後半ほど大きい (膨らむ)。ブロックサイズに依らず同じ PCM になる
 #[test]
 fn reverse_ends_on_bar() {
-    for (kind, beats) in [
-        ("crash", 4.0f64),
-        ("kick", 1.0),
-        ("clap", 2.0),
-        ("snare", 0.5),
+    for (kind, beats, swell) in [
+        ("crash", 4.0f64, 0.0),
+        ("kick", 1.0, 0.0),
+        ("clap", 2.0, 0.0),
+        ("snare", 0.5, 0.0),
+        // 膨らみのカーブ付き (リバースシンバルの rev_crash)。4 小節も同じ形で小節頭に終わる
+        ("crash", 16.0, 1.5),
+        ("crash", 2.0, 1.5),
     ] {
-        let inst = format!("{{type: drum, kind: {kind}, reverse: true, decay: 3}}");
+        let inst = format!("{{type: drum, kind: {kind}, reverse: true, decay: 3, swell: {swell}}}");
         let clip = format!("{{ pickup: {beats}, notes: \"x:{beats}b\" }}");
-        let y_at = "3";
-        let r = render_one(&inst, &clip, y_at, "none", 4);
-        let end = r.meta.bars[2] as usize; // 3 小節目の頭
+        // 配置 (終わる位置) は弱起が曲頭より後になる小節 (4 拍までは 3 小節目の頭)
+        let at = 2 + (beats / 4.0).ceil() as usize;
+        let r = render_one(&inst, &clip, &at.to_string(), "none", at as u32 + 1);
+        let end = r.meta.bars[at - 1] as usize; // 配置の小節の頭
         let start = end - (beats * 48_000.0 * 60.0 / 145.0).round() as usize;
         let mono: Vec<f32> = r.pcm.chunks(2).map(|f| f[0].abs()).collect();
         let last = mono.iter().rposition(|v| *v > 1e-6).unwrap();
@@ -237,9 +241,17 @@ fn reverse_ends_on_bar() {
             e(half, end) > e(start, half),
             "{kind}: 後半が前半より小さい"
         );
+        // 膨らみのカーブ: 長さに依らず前半は後半より 9 dB 以上小さい (間延びしない)
+        if swell > 0.0 {
+            assert!(
+                e(half, end) > 8.0 * e(start, half),
+                "{kind} {beats} 拍: 前半が大きすぎる"
+            );
+        }
         // ブロックサイズ非依存
         let s = Score::from_yaml(&format!(
-            "title: t\ngenre: trance\nbars: 4\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nclips:\n  c: {clip}\ntracks:\n  - name: p\n    inst: {inst}\n    clips: [{{clip: c, at: 3}}]\n"
+            "title: t\ngenre: trance\nbars: {}\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nclips:\n  c: {clip}\ntracks:\n  - name: p\n    inst: {inst}\n    clips: [{{clip: c, at: {at}}}]\n",
+            at + 1
         ))
         .unwrap();
         let a = crate::render(&s).unwrap().pcm;
@@ -251,6 +263,56 @@ fn reverse_ends_on_bar() {
         }
         assert!(a == b, "{kind}: ブロックサイズで結果が変わった");
     }
+}
+
+/// リバースシンバルの長さ (docs/sound_design.md「変わり目の FX」): 2 拍・1 小節・2 小節・4 小節 (ギャップのフィルは半拍・1 拍) のどれかで、曲頭より前から
+/// 鳴らない。2 小節以上はドロップ (サビ) の頭かブレイク明けだけ、4 小節は直前のセクションが 16 小節以上のときだけ、
+/// 長さは直前のセクションを超えない。ジャンルごとに 2 小節以上が出る。音源は膨らみのカーブ付き (swell)
+#[test]
+fn rev_crash_lengths() {
+    use crate::score::Instrument;
+    let mut bad = vec![];
+    for g in GENRES.into_iter().filter(|&g| g != Genre::Chiptune) {
+        let mut long = 0;
+        for seed in SEEDS.iter().copied().chain(100..110) {
+            let p = plan_for(g, seed, &Options::default());
+            let s = generate(g, seed, &Options::default());
+            let Some(t) = s.tracks.iter().find(|t| t.name == "rev_crash") else {
+                continue;
+            };
+            if !matches!(&t.inst, Instrument::Drum(d) if d.reverse && d.swell > 0.0) {
+                bad.push(format!("{g:?} {seed}: swell が無い"));
+            }
+            for pl in t.clips.iter().filter(|c| c.param.is_none()) {
+                let beats = s.clips[&pl.clip].len();
+                let bar = pl.at.bar;
+                let id = format!("{g:?} {seed}: {beats} 拍 → {bar}");
+                if ![0.5, 1.0, 2.0, 4.0, 8.0, 16.0].contains(&beats)
+                    || (bar - 1) as f64 * 4.0 < beats
+                {
+                    bad.push(id.clone());
+                }
+                if beats < 8.0 {
+                    continue;
+                }
+                long += 1;
+                let i = p.secs.iter().position(|x| x.at == bar);
+                let ok = i.filter(|&i| i > 0).is_some_and(|i| {
+                    let prev = &p.secs[i - 1];
+                    let big = matches!(p.secs[i].part, Part::Drop | Part::Riff)
+                        || prev.part == Part::Break;
+                    big && prev.bars as f64 * 4.0 >= beats && (beats < 16.0 || prev.bars >= 16)
+                });
+                if !ok {
+                    bad.push(format!("{id}: 長いリバースシンバルの置き場所"));
+                }
+            }
+        }
+        if long == 0 {
+            bad.push(format!("{g:?}: 2 小節以上のリバースシンバルが無い"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// 変わり目の FX トラック
