@@ -13,6 +13,7 @@ use crate::compose::Link;
 use crate::fx::{Delay, FilterFx, Fx, FxSpec, Limiter, Reverb};
 use crate::render::{Ctx, RenderMeta, SAMPLE_RATE, render};
 use crate::score::{Genre, Score};
+use crate::stretch::{MAX_STRETCH, Onset, Stretcher};
 use crate::synth::{FilterMode, Svf};
 use std::fmt;
 use std::sync::Arc;
@@ -40,6 +41,58 @@ const FADE: f64 = 0.03;
 /// まだ決まっていない位置 (拍)
 const NEVER: f64 = 1e12;
 
+// 音程を保ったテンポの変更 (伸縮、[`crate::stretch`])。数値の根拠は docs/tempo_stretch.md
+
+/// 次の曲へゆっくり寄せる速さ (1 小節あたりの倍率の変化、0.1%)。テンポの弁別閾 (数 %) よりずっと小さく、
+/// 8 小節かけても 0.8% にしかならない
+pub const DRIFT_PER_BAR: f64 = 0.001;
+/// カットインの歩み寄り: (寄せた後の) テンポ差がこれ (対数、約 4%) 以上のときだけ
+pub const CUT_MIN_GAP: f64 = 0.04;
+/// 同、片側の寄せの上限 (対数、約 4%。テンポ差の半分まで)
+pub const CUT_STEP: f64 = 0.04;
+/// 同、A を寄せる小節数 (繋ぎの開始の前) と、切り替え後に B を元のテンポへ戻す小節数
+const CUT_RAMP_BARS: usize = 2;
+const B_RETURN_BARS: f64 = 4.0;
+
+/// 再生テンポの倍率 (音程を保つ伸縮) の決め方
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TempoMode {
+    /// 次の曲へゆっくり寄せ、カットイン系ではお互いに歩み寄る (既定)
+    Auto,
+    /// 伸縮しない (以前と同じ PCM)
+    Off,
+    /// 検証用: 再生中の曲を常にこの倍率で鳴らす
+    Fixed(f64),
+}
+
+/// 倍率を伸縮の範囲 (1 ± [`MAX_STRETCH`]) に収める
+fn clamp_stretch(s: f64) -> f64 {
+    s.clamp(1.0 - MAX_STRETCH, 1.0 + MAX_STRETCH)
+}
+
+/// 倍 / 半テンポ関係も含めて、テンポ tb の曲がテンポ ta に最も近く聞こえる拍の対応 (B の拍 / A の拍)
+fn tempo_relation(ta: f64, tb: f64) -> f64 {
+    let dist = |m: f64| (tb / m / ta).ln().abs();
+    [1.0, 2.0, 0.5]
+        .into_iter()
+        .min_by(|x, y| dist(*x).total_cmp(&dist(*y)))
+        .unwrap()
+}
+
+/// カットインの歩み寄りの片側の量 (対数)。テンポ差 g (対数) が小さければ 0
+fn approach_step(g: f64) -> f64 {
+    if g.abs() < CUT_MIN_GAP {
+        0.0
+    } else {
+        CUT_STEP.min(g.abs() / 2.0)
+    }
+}
+
+/// v を target へ最大 step だけ近づける
+fn toward(v: f64, target: f64, step: f64) -> f64 {
+    v + (target - v).clamp(-step, step)
+}
+
 // ---------------------------------------------------------------------------
 // 曲
 // ---------------------------------------------------------------------------
@@ -53,17 +106,21 @@ pub struct Song {
     pub pcm: Vec<f32>,
     /// 波形表示用のデータ (GUI と共有する)
     pub wave: Arc<Waveform>,
+    /// 立ち上がり ([`crate::stretch::onsets`]。伸縮でキックを二重にしない・拍をずらさないため)
+    pub onsets: Vec<Onset>,
 }
 
 impl Song {
     pub fn new(title: String, genre: Genre, meta: RenderMeta, pcm: Vec<f32>) -> Song {
         let wave = Arc::new(Waveform::new(&pcm, &meta));
+        let onsets = crate::stretch::onsets(&pcm);
         Song {
             title,
             genre,
             meta,
             pcm,
             wave,
+            onsets,
         }
     }
 
@@ -190,26 +247,13 @@ impl Song {
     /// 4 点エルミート補間でフレーム位置 f のサンプルを読む (曲の外は無音)
     #[inline]
     fn read(&self, f: f64) -> (f32, f32) {
-        let fi = f.floor();
-        let t = (f - fi) as f32;
-        let i = fi as i64;
-        let n = (self.pcm.len() / 2) as i64;
-        let s = |k: i64| {
-            if (0..n).contains(&k) {
-                let k = k as usize * 2;
-                (self.pcm[k], self.pcm[k + 1])
-            } else {
-                (0.0, 0.0)
-            }
-        };
-        if t == 0.0 {
-            return s(i);
-        }
-        let (y0, y1, y2, y3) = (s(i - 1), s(i), s(i + 1), s(i + 2));
-        (
-            hermite(y0.0, y1.0, y2.0, y3.0, t),
-            hermite(y0.1, y1.1, y2.1, y3.1, t),
-        )
+        crate::stretch::read(&self.pcm, f)
+    }
+
+    /// 伸縮器 `st` で、公称位置 f を伸縮の倍率 s で読む (s = 1 で伸縮していなければ [`read`](Self::read) と同じ)
+    #[inline]
+    fn read_stretched(&self, st: &mut Stretcher, f: f64, s: f64) -> (f32, f32) {
+        st.next(&self.pcm, &self.onsets, f, s)
     }
 
     /// キーの「相対長調の主音」のピッチクラス (短調系は +3 半音。[`crate::compose::class_offset`])
@@ -275,14 +319,6 @@ impl Waveform {
             .iter()
             .fold([0f32; 2], |m, p| [m[0].max(p[0]), m[1].max(p[1])])
     }
-}
-
-#[inline]
-fn hermite(y0: f32, y1: f32, y2: f32, y3: f32, t: f32) -> f32 {
-    let c1 = 0.5 * (y2 - y0);
-    let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
-    let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
-    ((c3 * t + c2) * t + c1) * t + y1
 }
 
 // ---------------------------------------------------------------------------
@@ -397,6 +433,10 @@ struct Plan {
     wanted: Option<TransitionKind>,
     /// スキップ (今すぐ繋ぐ) による予定
     skip: bool,
+    /// A をゆっくり寄せる先の倍率 (B のテンポ / A のテンポ。伸縮の範囲に収める)
+    drift: f64,
+    /// カットイン系の歩み寄り: 開始の [`CUT_RAMP_BARS`] 小節前から A を寄せる先の倍率
+    cut: Option<f64>,
 }
 
 /// 状態表示用のトランジション情報
@@ -437,6 +477,8 @@ pub struct TransitionRecord {
     pub skip: bool,
     /// 指定された種類が成立せず近い種類にした場合の、指定された種類
     pub wanted: Option<TransitionKind>,
+    /// 伸縮の倍率 (A の繋ぎの間, B の入った時)。1 = 伸縮なし
+    pub stretch: (f64, f64),
 }
 
 impl TransitionRecord {
@@ -616,6 +658,13 @@ struct Transition {
     /// 予定 ([`Plan`]) から引き継ぐ表示用の情報
     wanted: Option<TransitionKind>,
     skip: bool,
+    /// 伸縮の倍率: A (繋ぎの間は一定。テンポ t0 はこれを含む) と、入った後の B (t1 はこれを含む)
+    sa: f64,
+    sb: f64,
+    /// A / B の伸縮器 (A は再生中の曲のものを引き継ぎ、B は終わったら再生中の曲のものになる)
+    st: [Stretcher; 2],
+    /// B の倍率の決め方 ([`Dj::tempo`])
+    mode: TempoMode,
 }
 
 impl Transition {
@@ -635,7 +684,9 @@ impl Transition {
             // B が届くまでは決まらない ([`attach`](Self::attach) で決める)
             (enter, end) = (NEVER, NEVER);
         }
-        let t0 = a.meta.bpm_at(a.meta.bars[bar.min(a.bars())]);
+        // A のテンポは伸縮の倍率を含む (拍クロックが進む速さ。A はこの速さで、音程を保って読む)
+        let sa = dj.stretch;
+        let t0 = a.meta.bpm_at(a.meta.bars[bar.min(a.bars())]) * sa;
         let ctx = Ctx {
             sr: SR as f32,
             spb: (60.0 / t0 * SR) as f32,
@@ -694,7 +745,7 @@ impl Transition {
             _ => None,
         };
         // 開始小節の頭をわずかに過ぎた位置から始まることがある (前のトランジション後は小数位置)
-        let x = ((pos - a.frame_at_beat(a0)) / (60.0 * SR / t0)).max(0.0);
+        let x = ((pos - a.frame_at_beat(a0)) / (60.0 * SR * sa / t0)).max(0.0);
         let mut t = Transition {
             kind,
             a,
@@ -728,6 +779,10 @@ impl Transition {
             waited: b.is_none(),
             wanted: None,
             skip: dj.skip,
+            sa,
+            sb: 1.0,
+            st: Default::default(),
+            mode: dj.tempo,
         };
         if let Some(b) = b {
             t.attach(b);
@@ -739,7 +794,17 @@ impl Transition {
     fn attach(&mut self, b: Arc<Song>) {
         let bi = b.entry_bar(self.kind);
         self.b0 = b.bar_beat(bi);
-        self.t1 = b.meta.bpm_at(b.meta.bars[bi]) / self.m;
+        let tb = b.meta.bpm_at(b.meta.bars[bi]);
+        // カットイン系の歩み寄り: B は A のテンポへ寄せて入り、終わった後に元のテンポへ戻す
+        // (重ねる種類は今までどおり A のテンポから B のテンポへ可変速で寄せるので、B は伸縮しない)
+        self.sb = match self.mode {
+            TempoMode::Auto if !self.kind.overlaps() => {
+                let g = (tb / tempo_relation(self.t0, tb) / self.t0).ln();
+                (-g.signum() * approach_step(g)).exp()
+            }
+            _ => 1.0,
+        };
+        self.t1 = tb * self.sb / self.m;
         if self.kind == TransitionKind::Roll {
             let ll = self.loop_bars as f64 * self.bl;
             self.hold = if self.x <= 0.0 {
@@ -895,7 +960,12 @@ impl Transition {
         }
         self.last_pa = pa;
         self.fa = self.a.frame_at_beat(pa);
-        let (mut al, mut ar) = self.a.read(self.fa);
+        // 伸縮していなければ今までどおり (ループの継ぎ目は下のクロスフェード)。伸縮中は伸縮器が飛びを継ぐ
+        let plain = self.sa == 1.0 && self.st[0].is_locked();
+        let (mut al, mut ar) = self.a.read_stretched(&mut self.st[0], self.fa, self.sa);
+        if !plain {
+            self.xf = None;
+        }
         if let Some((off, x0)) = self.xf {
             let w = ((self.x - x0) / FADE) as f32;
             if w >= 1.0 {
@@ -934,7 +1004,7 @@ impl Transition {
                     self.au.g[1] = self.target.g[1];
                 }
             }
-            (bl, br) = b.read(self.fb);
+            (bl, br) = b.read_stretched(&mut self.st[1], self.fb, self.sb);
             bl *= au.g[1];
             br *= au.g[1];
             bl = self.iso[1].process(bl, 0, au.iso[1]);
@@ -1079,6 +1149,14 @@ pub struct Dj {
     pub loop_bars: Option<usize>,
     /// 波形をつかんで動かしている / 離して 1 倍速へ戻している途中 ([`Dj::grab`])
     scrub: Option<Scrub>,
+    /// 再生テンポの倍率の決め方 (既定は [`TempoMode::Auto`])
+    pub tempo: TempoMode,
+    /// cur の伸縮の倍率 (音程を保ったテンポの倍率。cur の位置は 1 出力フレームにこれだけ進む)
+    stretch: f64,
+    /// cur の伸縮器
+    st: Stretcher,
+    /// カットイン系の繋ぎの後で B を元のテンポへ戻している: (戻し終える cur のフレーム位置, 1 小節あたりの変化)
+    ret: Option<(f64, f64)>,
 }
 
 impl Dj {
@@ -1102,6 +1180,10 @@ impl Dj {
             nudge: 0.0,
             loop_bars: None,
             scrub: None,
+            tempo: TempoMode::Auto,
+            stretch: 1.0,
+            st: Stretcher::new(),
+            ret: None,
         }
     }
 
@@ -1116,6 +1198,7 @@ impl Dj {
             self.hold_bar = song.mix_out_bar();
             self.cur = Some(song);
             self.pos = 0.0;
+            self.st = Stretcher::new();
         } else {
             self.next = Some(song);
             self.plan = None;
@@ -1140,7 +1223,7 @@ impl Dj {
             (None, Some(_)) if self.skip_waiting() => 0.0,
             (None, Some(a)) if self.next.is_none() => {
                 let bar = self.hold_bar.min(a.earliest_mix_bar());
-                ((a.meta.bars[bar] as f64 - self.pos) / SR).max(0.0)
+                ((a.meta.bars[bar] as f64 - self.pos) / SR / self.stretch).max(0.0)
             }
             (None, Some(_)) => f64::INFINITY,
             (None, None) => 0.0,
@@ -1202,6 +1285,7 @@ impl Dj {
         if self.tr.is_none() {
             self.pos = frame.max(0.0);
             self.plan = None;
+            self.st = Stretcher::new();
         }
     }
 
@@ -1248,7 +1332,7 @@ impl Dj {
                 0
             },
             progress: 0.0,
-            starts_in: ((p.at - self.pos) / SR).max(0.0),
+            starts_in: ((p.at - self.pos) / SR / self.stretch).max(0.0),
             wanted: p.wanted,
             skip: p.skip,
         })
@@ -1287,7 +1371,11 @@ impl Dj {
         let mut da = DeckView {
             wave: a.wave.clone(),
             frame: self.pos,
-            speed: 1.0,
+            speed: if self.scrub.is_some() {
+                1.0
+            } else {
+                self.stretch
+            },
             jumpy: self.scrub.is_some(),
             cues: vec![],
         };
@@ -1297,7 +1385,7 @@ impl Dj {
                 da.cues = out_cues(p.kind, a, a0, enter, end);
                 let b0 = b.bar_beat(b.entry_bar(p.kind));
                 let x = a.beat_at_frame(self.pos) - a0;
-                let tempo = a.meta.bpm_at(self.pos as u64);
+                let tempo = a.meta.bpm_at(self.pos as u64) * self.stretch;
                 Some(deck_b(b, b0, b0 + p.m * (x - enter), tempo, p.m))
             }
             _ => None,
@@ -1362,8 +1450,9 @@ impl Dj {
                     .unwrap_or(1);
                 self.begin(TransitionKind::Roll, a, s, l, 1.0, b);
             } else {
-                let s = a.read(self.pos);
-                self.pos += 1.0;
+                self.stretch_step(&a);
+                let s = a.read_stretched(&mut self.st, self.pos, self.stretch);
+                self.pos += self.stretch;
                 return s;
             }
         }
@@ -1387,8 +1476,10 @@ impl Dj {
         m: f64,
         b: Option<Arc<Song>>,
     ) {
-        let t = Transition::new(kind, a, bar, len, m, b, self.pos, self);
+        let mut t = Transition::new(kind, a, bar, len, m, b, self.pos, self);
+        t.st[0] = std::mem::take(&mut self.st);
         self.tr = Some(Box::new(t));
+        self.ret = None;
         self.class = None;
         self.cur = None;
         self.plan = None;
@@ -1409,11 +1500,69 @@ impl Dj {
             loop_bars: t.roll_bars(),
             skip: t.skip,
             wanted: t.wanted,
+            stretch: (t.sa, t.sb),
+        });
+        // B は入った時の倍率のまま続け、歩み寄っていれば B_RETURN_BARS 小節で元のテンポへ戻す
+        let mut t = t;
+        self.st = std::mem::take(&mut t.st[1]);
+        self.stretch = t.sb;
+        self.ret = (t.sb != 1.0).then(|| {
+            let bar = 4.0 * 60.0 * SR / b.meta.bpm_at(self.pos.max(0.0) as u64);
+            (
+                self.pos + B_RETURN_BARS * bar,
+                (t.sb - 1.0).abs() / B_RETURN_BARS,
+            )
         });
         self.cur = Some(b);
         self.skip = false;
         self.last_kind = Some(t.kind);
         self.completed += 1;
+    }
+
+    /// 通常再生の 1 フレームごとに、cur の伸縮の倍率を目標へ近づける。
+    /// 次の曲が決まっていれば B のテンポへ [`DRIFT_PER_BAR`] でゆっくり寄せ、カットイン系の歩み寄りがあれば開始の
+    /// [`CUT_RAMP_BARS`] 小節前から速く寄せる。歩み寄って入った B は [`B_RETURN_BARS`] 小節で元のテンポへ戻す
+    fn stretch_step(&mut self, a: &Song) {
+        if self.ret.is_some_and(|(until, _)| self.pos >= until) {
+            self.ret = None;
+        }
+        let (target, per_bar) = match self.tempo {
+            TempoMode::Off => (1.0, f64::INFINITY),
+            TempoMode::Fixed(r) => (clamp_stretch(r), f64::INFINITY),
+            TempoMode::Auto => match (self.ret, self.plan) {
+                (Some((_, rate)), _) => (1.0, rate),
+                (_, Some(p)) => match p.cut {
+                    Some(c)
+                        if self.pos >= a.meta.bars[p.bar.saturating_sub(CUT_RAMP_BARS)] as f64 =>
+                    {
+                        (c, CUT_STEP / CUT_RAMP_BARS as f64)
+                    }
+                    _ => (p.drift, DRIFT_PER_BAR),
+                },
+                _ => (1.0, DRIFT_PER_BAR),
+            },
+        };
+        if self.stretch != target {
+            let bar = 4.0 * 60.0 * SR / a.meta.bpm_at(self.pos.max(0.0) as u64);
+            self.stretch = toward(self.stretch, target, per_bar * self.stretch / bar);
+        }
+    }
+
+    /// 再生速度の倍率 (曲のフレーム / 出力フレーム): [再生中の曲 (トランジション中は A), 鳴っている B]。
+    /// 通常再生は伸縮の倍率、トランジション中は拍クロックのテンポから (重ねる種類の可変速を含む)
+    pub fn speeds(&self) -> [f64; 2] {
+        match &self.tr {
+            Some(t) => {
+                let tempo = t.tempo();
+                let a = tempo / t.a.meta.bpm_at(t.fa.max(0.0) as u64);
+                let b =
+                    t.b.as_ref()
+                        .filter(|_| t.x >= t.enter)
+                        .map_or(1.0, |b| t.m * tempo / b.meta.bpm_at(t.fb.max(0.0) as u64));
+                [a, b]
+            }
+            None => [self.stretch, 1.0],
+        }
     }
 
     /// 現在位置より後の最初の小節頭 (0 始まり、1 以上)
@@ -1442,15 +1591,24 @@ impl Dj {
         let ta = a.meta.bpm_at(a.meta.bars[kout]);
         let tb = b.meta.bpm_at(b.meta.bars[bi]);
         // 倍 / 半テンポ関係も含めて一番近い拍の対応を取る
-        let dist = |m: f64| (tb / m / ta).ln().abs();
-        let m = [1.0, 2.0, 0.5]
-            .into_iter()
-            .min_by(|x, y| dist(*x).total_cmp(&dist(*y)))
-            .unwrap();
-        let tempo_ok = (tb / m / ta - 1.0).abs() <= MAX_TEMPO_DIFF;
-        // 重ねる間は両方が同じテンポで鳴るので、B は A に対して 12·log2(m·ta/tb) 半音ずれる (テンポ差 = 音程差)。
-        // そのずれを含めて同じキー (相対調含む) か 5 度関係で、半音に丸めた残りが小さければ長く重ねても濁りにくい
-        let shift = 12.0 * (m * ta / tb).log2();
+        let m = tempo_relation(ta, tb);
+        // A は今から B のテンポへゆっくり寄せる (伸縮、音程は変わらない)。bar の頭に来たときの A の倍率の見込み
+        let drift = clamp_stretch(tb / m / ta);
+        let (mode, pos, s_now) = (self.tempo, self.pos, self.stretch);
+        let s_at = move |bar: usize| match mode {
+            TempoMode::Auto => {
+                let bars = (a.meta.bars[bar] as f64 - pos).max(0.0) / (4.0 * 60.0 * SR / ta);
+                toward(s_now, drift, DRIFT_PER_BAR * bars)
+            }
+            _ => s_now,
+        };
+        // 重ねてよいかは寄せた後の実テンポで判定する (重ねる間の残りの差は今までどおり可変速で寄せる)
+        let tempo_ok_at = |bar: usize| (tb / m / (ta * s_at(bar)) - 1.0).abs() <= MAX_TEMPO_DIFF;
+        let tempo_ok = tempo_ok_at(kout);
+        // 重ねる間は両方が同じテンポで鳴るので、B は A に対して 12·log2(m·ta'/tb) 半音ずれる (ta' は寄せた後の A の
+        // テンポ。テンポ差 = 音程差)。そのずれを含めて同じキー (相対調含む) か 5 度関係で、半音に丸めた残りが小さければ
+        // 長く重ねても濁りにくい
+        let shift = 12.0 * (m * ta * s_at(kout) / tb).log2();
         let cents = 100.0 * (shift - shift.round());
         let key_ok = cents.abs() <= 20.0
             && matches!(
@@ -1496,7 +1654,7 @@ impl Dj {
                 }
                 let ok = match k {
                     K::LongMix | K::FilterSweep => {
-                        tempo_ok
+                        tempo_ok_at(s)
                             && s + n <= nb
                             && (s <= kout || skip)
                             && b.bar_beat(bi) + m * (a.bar_beat(s + n) - a.bar_beat(s)) <= b_beats
@@ -1604,7 +1762,19 @@ impl Dj {
             }
         };
         let (kind, bar, len) = pick.unwrap_or((K::Cut, kb, 0));
+        // カットイン系の歩み寄り: 寄せた後でもテンポ差が大きければ、開始の前に A をさらに B の方へ寄せる
+        let cut = match self.tempo {
+            TempoMode::Auto if !kind.overlaps() => {
+                let s0 = s_at(bar);
+                let g = (tb / m / (ta * s0)).ln();
+                let d = approach_step(g);
+                (d > 0.0).then(|| clamp_stretch(s0 * (g.signum() * d).exp()))
+            }
+            _ => None,
+        };
         Plan {
+            drift,
+            cut,
             kind,
             bar,
             at: a.meta.bars[bar] as f64,
@@ -1673,7 +1843,10 @@ impl Dj {
         }
         let fresh = self.scrub.is_none();
         if fresh {
-            self.pos = (self.pos - back).max(0.0);
+            // 伸縮中は実際に読んでいる位置 (公称位置からずれている) からつかむ (音が途切れないように)。
+            // つかんでいる間は可変速の読み出しで、離した後は今の位置から伸縮し直す
+            self.pos = (self.pos + self.st.deviation() - back).max(0.0);
+            self.st = Stretcher::new();
         }
         let s = self.scrub.get_or_insert(Scrub {
             target: 0.0,
@@ -1906,8 +2079,12 @@ fn measure_alignment(
         let t = match (&dj.tr, dj.completed()) {
             (Some(t), _) => t,
             (None, 0) => {
-                let f = dj.pos - 1.0;
-                anchor = (o, sa.beat_at_frame(f), sa.meta.bpm_at(f.max(0.0) as u64));
+                let f = dj.pos - dj.stretch;
+                anchor = (
+                    o,
+                    sa.beat_at_frame(f),
+                    sa.meta.bpm_at(f.max(0.0) as u64) * dj.stretch,
+                );
                 continue;
             }
             _ => break,
@@ -2584,7 +2761,7 @@ mod tests {
                     // roll は OUT (次のセクションの頭) から 4 小節ループ (4 → 2 → 1 → 1 小節分の詰め) の 8 小節後に B が入る
                     let lag = if kind == K::Roll {
                         assert_eq!(info.loop_bars, 4);
-                        8.0 * 4.0 * 60.0 / ta
+                        8.0 * 4.0 * 60.0 / (ta * va.speed)
                     } else {
                         0.0
                     };
@@ -2669,7 +2846,7 @@ mod tests {
                 let (_, _, enter, _) = span(p.kind, a, p.bar, p.len);
                 let lag = match i.kind {
                     TransitionKind::Scratch | TransitionKind::Roll => {
-                        enter * 60.0 / a.meta.bpm_at(a.meta.bars[p.bar])
+                        enter * 60.0 / (a.meta.bpm_at(a.meta.bars[p.bar]) * va.speed)
                     }
                     _ => 0.0,
                 };
@@ -2728,8 +2905,10 @@ mod tests {
                     "{what}: 無音 {}",
                     near.longest_quiet
                 );
+                // 重ねる種類では A が伸縮で数サンプル (公称位置から 0.1 ms 程度) ずれて B と重なるので、元の曲の立ち上がりの
+                // 段差の比がわずかに変わる (継ぎ目のクリックは数倍になる)。2% の余裕を見る
                 assert!(
-                    near.click <= src,
+                    near.click <= src * 1.02,
                     "{what}: クリック {} (元 {src})",
                     near.click
                 );
@@ -2890,6 +3069,8 @@ mod tests {
     fn skip_switches_at_next_bar() {
         let (a, b) = songs();
         let mut dj = Dj::new(9);
+        // 出力フレームで比べるため伸縮しない (伸縮すると A は歩み寄りで速くなり、早く着く)
+        dj.tempo = TempoMode::Off;
         dj.set_transition(Some(TransitionKind::Cut));
         dj.push(a.clone());
         dj.push(b.clone());
@@ -2972,7 +3153,8 @@ mod tests {
         assert!(!dj.scrubbing());
         let p = dj.pos;
         drag(&mut dj, &mut pcm, 0.0, 1);
-        assert_eq!(dj.pos - p, 1600.0);
+        // (伸縮の倍率は次の曲へゆっくり寄せている分だけ 1 からずれている)
+        assert!((dj.pos - p - 1600.0 * dj.stretch).abs() < 0.05);
         // 離してからの遅れは 1 倍速への立ち上がりの分 (約 SCRUB_RELEASE 秒) だけ
         let lag = target + 16.0 * 1600.0 - dj.pos;
         assert!((0.0..0.1 * SR).contains(&lag), "{lag}");
@@ -3062,7 +3244,8 @@ mod tests {
             pcm.extend_from_slice(&buf);
         }
         let s = pcm_stats(&pcm);
-        assert!(s.click <= pcm_stats(&a.pcm).click, "{}", s.click);
+        // A は次の曲へゆっくり寄せて伸縮している (skip_keeps_forced_kind と同じ 2% の余裕)
+        assert!(s.click <= pcm_stats(&a.pcm).click * 1.02, "{}", s.click);
     }
 
     /// トランジション中・スキップの予定があるときはつかめない。つかんでいる間はスキップを受けない
@@ -3534,6 +3717,191 @@ mod tests {
                     lo >= s - 1.0 && hi <= e && hi > e - 2000.0,
                     "{l}: {lo} {hi}"
                 );
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // 音程を保ったテンポの変更 (伸縮)
+    // -----------------------------------------------------------------------
+
+    /// a → b を `mode` で、A の `from` 小節目から繋ぎ終えて B の `after` 秒後まで回す。
+    /// (出力, 出力フレームごとの cur / A の伸縮の倍率)
+    fn run_mode(
+        a: &Arc<Song>,
+        b: &Arc<Song>,
+        kind: TransitionKind,
+        mode: TempoMode,
+        from: usize,
+        after: f64,
+    ) -> (Vec<f32>, Vec<f64>, TransitionRecord) {
+        let mut dj = Dj::new(3);
+        dj.tempo = mode;
+        dj.set_transition(Some(kind));
+        dj.push(a.clone());
+        dj.seek(a.meta.bars[from] as f64);
+        dj.push(b.clone());
+        let (mut pcm, mut ratio, mut buf) = (vec![], vec![], [0f32; 2]);
+        let mut tail = 0.0;
+        while tail < after * SR {
+            dj.process(&mut buf);
+            pcm.extend_from_slice(&buf);
+            ratio.push(match &dj.tr {
+                Some(t) => t.sa,
+                None => dj.stretch,
+            });
+            if dj.completed() > 0 {
+                tail += 1.0;
+            }
+        }
+        (pcm, ratio, dj.last_transition().unwrap())
+    }
+
+    /// 倍率が 1 のままなら (同じテンポの曲へ繋ぐ) 伸縮しない場合とビット一致する (繋ぎを含めて)
+    #[test]
+    fn stretch_unity_mixer_is_bit_exact() {
+        // sunset_drive はテンポが一定 (132 bpm)
+        let (_, a) = songs();
+        for kind in [
+            TransitionKind::Cut,
+            TransitionKind::LongMix,
+            TransitionKind::Roll,
+        ] {
+            let from = a.mix_out_bar() - 10;
+            let (x, r, _) = run_mode(a, a, kind, TempoMode::Auto, from, 2.0);
+            let (y, _, _) = run_mode(a, a, kind, TempoMode::Off, from, 2.0);
+            assert!(r.iter().all(|&s| s == 1.0));
+            assert!(x == y, "{kind}");
+        }
+    }
+
+    /// 次の曲へゆっくり寄せる: 1 小節あたり 0.1% 以下で B のテンポへ近づき、行き過ぎない。
+    /// 差が 8% を超えても ±8% で止まる
+    #[test]
+    fn stretch_drifts_toward_next_song() {
+        for (tb, want) in [(132.0, 132.0 / 128.0), (150.0, 1.0 + MAX_STRETCH)] {
+            let (a, b) = (dummy(128.0, 96), dummy(tb, 64));
+            let mut dj = Dj::new(1);
+            dj.push(a.clone());
+            dj.push(b.clone());
+            let bar = 4 * (60.0 * SR / 128.0).round() as usize;
+            let mut buf = vec![0f32; 2 * bar];
+            let mut last = 1.0;
+            for i in 0..80 {
+                dj.process(&mut buf);
+                if dj.tr.is_some() {
+                    break;
+                }
+                let d = dj.stretch - last;
+                // 1 小節あたりの変化は 0.1% (曲の小節あたり。出力の小節では寄せた分だけわずかに多い)
+                assert!(
+                    (0.0..=DRIFT_PER_BAR * dj.stretch * 1.0001).contains(&d),
+                    "{i}: {d}"
+                );
+                assert!(dj.stretch <= want + 1e-12);
+                if i == 9 {
+                    assert!((dj.stretch - 1.01).abs() < 0.0005, "{}", dj.stretch);
+                }
+                last = dj.stretch;
+            }
+            // 寄せ切った (B が 3% 差なら約 31 小節で届く)
+            assert!((last - want).abs() < 1e-9 || want > 1.05, "{tb}: {last}");
+        }
+    }
+
+    /// カットインの歩み寄り: テンポ差が大きいと、開始の 2 小節前から A を B の方へ寄せ (切り替えの時点で
+    /// ゆっくり寄せた分と合わせて ±8% 以内)、B は A の方へ寄せて入り、4 小節で元のテンポへ戻る。
+    /// 差が小さいときは歩み寄らない
+    #[test]
+    fn cut_approach_meets_halfway() {
+        use TransitionKind as K;
+        let bar_b = |tb: f64| 4.0 * 60.0 * SR / tb;
+        for kind in [K::Cut, K::EchoOut, K::ReverbOut, K::Scratch, K::Roll] {
+            let (a, b) = (dummy(140.0, 64), dummy(100.0, 64));
+            let (_, ratio, rec) =
+                run_mode(&a, &b, kind, TempoMode::Auto, 40, 8.0 * bar_b(100.0) / SR);
+            let (sa, sb) = rec.stretch;
+            // A: 16 小節ぶんゆっくり寄せた (1.6%) 上に、歩み寄りの 4%
+            assert!(
+                sa < 0.985 - 0.035 && sa >= 1.0 - MAX_STRETCH,
+                "{kind}: A {sa}"
+            );
+            // B: A の方へ 4% (= e^0.04) 寄せて入る
+            assert!((sb - 0.04f64.exp()).abs() < 1e-9, "{kind}: B {sb}");
+            // B は入った後 4 小節で 1 に戻る (その後は次の曲が無いので 1 のまま)
+            let end = rec.end as usize;
+            let back = ratio[end..].iter().position(|&s| s == 1.0).unwrap() as f64;
+            assert!(
+                (back / bar_b(100.0) * sb - 4.0).abs() < 0.3,
+                "{kind}: {back}"
+            );
+            // 倍率の変化は 1 小節あたり 2% 以下 (歩み寄り) で、段差が無い
+            let max_step = ratio
+                .windows(2)
+                .filter(|w| w[0] != 0.0)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0, f64::max);
+            assert!(
+                max_step < 0.03 / bar_b(100.0) || max_step == (sb - sa).abs(),
+                "{kind}: {max_step}"
+            );
+        }
+        // 差が 4% 未満 (138 → 134) なら歩み寄らない (ゆっくり寄せるだけ)
+        let (a, b) = (dummy(138.0, 64), dummy(134.0, 64));
+        let (_, _, rec) = run_mode(&a, &b, K::Cut, TempoMode::Auto, 40, 1.0);
+        assert_eq!(rec.stretch.1, 1.0);
+        assert!(rec.stretch.0 < 1.0 && rec.stretch.0 > 0.98);
+        // 伸縮しない設定では何もしない
+        let (a, b) = (dummy(140.0, 64), dummy(100.0, 64));
+        let (_, _, rec) = run_mode(&a, &b, K::Cut, TempoMode::Off, 40, 1.0);
+        assert_eq!(rec.stretch, (1.0, 1.0));
+    }
+
+    /// テンポ差が 8% を超えても、ゆっくり寄せた後の実テンポで 8% 以内なら重ねる繋ぎにできる
+    /// (伸縮しない設定では重ねない)。重ねても拍はずれない
+    #[test]
+    fn drift_widens_overlap() {
+        use TransitionKind as K;
+        let (a, b) = (dummy(120.0, 64), dummy(135.0, 64));
+        let kicks: Vec<f64> = (0..256).map(|i| i as f64).collect();
+        let plan = |mode| {
+            let mut dj = Dj::new(1);
+            dj.tempo = mode;
+            dj.push(a.clone());
+            dj.push(b.clone());
+            dj.set_transition(Some(K::LongMix));
+            let (x, y) = (dj.cur.clone().unwrap(), dj.next.clone().unwrap());
+            dj.choose(&x, &y)
+        };
+        assert_eq!(plan(TempoMode::Off).kind, K::ReverbOut);
+        let p = plan(TempoMode::Auto);
+        assert_eq!((p.kind, p.cut), (K::LongMix, None));
+        let r = measure_alignment(a.clone(), b.clone(), &kicks, K::LongMix, None, 0.0, &|dj| {
+            dj.seek(0.0)
+        })
+        .unwrap();
+        assert!(r.max_offset_ms < 0.1 && r.checked >= 16, "{r:?}");
+    }
+
+    /// 伸縮中もトランジションの拍は揃う (全種類。A は固定の倍率 0.95 / 1.05)
+    #[test]
+    fn beats_line_up_while_stretched() {
+        let (a, b) = (
+            Score::from_yaml(NEON).unwrap(),
+            Score::from_yaml(SUNSET).unwrap(),
+        );
+        let song = |s: &Score| {
+            let meta = crate::render::Renderer::new(s).unwrap().meta().clone();
+            Arc::new(Song::new(String::new(), s.genre, meta, vec![]))
+        };
+        let kicks = crate::compose::kick_beats(&b);
+        for r in [0.95, 1.05] {
+            for (kind, lb) in variants() {
+                let al = measure_alignment(song(&a), song(&b), &kicks, kind, lb, 0.0, &|dj| {
+                    dj.tempo = TempoMode::Fixed(r)
+                })
+                .unwrap();
+                assert!(al.max_offset_ms < 1.5, "x{r} {al:?}");
             }
         }
     }

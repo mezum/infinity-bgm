@@ -133,6 +133,10 @@ pub struct Stretcher {
     v: f64,
     /// クロスフェード中の古い読み出し (位置, 進んだフレーム数)
     xf: Option<(f64, usize)>,
+    /// クロスフェードの途中で飛んだときの、それまでの古い読み出し (位置, 残りの重み)。[`XF`] フレームで消す
+    tail: Option<(f64, f32)>,
+    /// 前のフレームで飛んだ
+    jumped: bool,
     /// 前の継ぎ目からのフレーム数
     since: u32,
     /// 合わせ終えた (または読み終えた) 立ち上がりの位置。これより後の立ち上がりだけを見る
@@ -156,6 +160,8 @@ impl Stretcher {
             prev_p: 0.0,
             v: 1.0,
             xf: None,
+            tail: None,
+            jumped: false,
             since: 0,
             done: f64::NEG_INFINITY,
             splices: [0; 3],
@@ -189,7 +195,9 @@ impl Stretcher {
     /// 公称位置 p (曲のフレーム)、伸縮の倍率 s (1 = 伸縮なし。テンポは p の進みで決まり、s はそのうち
     /// 音程を保って伸縮する分) で 1 フレーム読む
     pub fn next(&mut self, pcm: &[f32], onsets: &[Onset], p: f64, s: f64) -> (f32, f32) {
+        // 飛んだ次のフレームは、飛ぶ前の速さと比べない (飛んだ量を速さとみなさない)
         let v = if self.fresh { s } else { p - self.prev_p };
+        let after_jump = std::mem::take(&mut self.jumped);
         self.fresh = false;
         self.prev_p = p;
         if self.locked {
@@ -199,17 +207,28 @@ impl Stretcher {
             }
             // 伸縮を始める: 今の位置から (伸縮しない読み出しとそのまま続く)
             self.locked = false;
-            (self.r, self.xf, self.since, self.done) = (p, None, 0, f64::NEG_INFINITY);
-        } else if (v - self.v).abs() > JUMP {
-            // 飛んだ: 飛ぶ前の続きから新しい位置へ
-            self.xf = Some((self.r + self.v / s, 0));
+            (self.r, self.xf, self.tail) = (p, None, None);
+            (self.since, self.done) = (0, f64::NEG_INFINITY);
+        } else if !after_jump && (v - self.v).abs() > JUMP {
+            // 飛んだ: 飛ぶ前の続きから新しい位置へ。クロスフェードの途中なら、古い方は別に消していく
+            let q0 = self.v / s;
+            if let Some((ro, k)) = self.xf {
+                self.tail = Some((ro + q0, 1.0 - xf_gain(k)));
+            }
+            self.xf = Some((self.r + q0, 0));
             (self.r, self.since, self.done) = (p, 0, f64::NEG_INFINITY);
             self.splices[2] += 1;
+            self.v = v;
+            self.jumped = true;
+            return self.output(pcm, p, s);
         } else {
             let q = v / s;
             self.r += q;
             if let Some(x) = &mut self.xf {
                 x.0 += q;
+            }
+            if let Some(t) = &mut self.tail {
+                t.0 += q;
             }
         }
         self.v = v;
@@ -217,10 +236,15 @@ impl Stretcher {
         if self.xf.is_none() && v > 0.0 && (q - 1.0).abs() < SPLICE_Q {
             self.plan(pcm, onsets, p, v, q, s);
         }
+        self.output(pcm, p, s)
+    }
+
+    /// 今の読み出し (とクロスフェード) の 1 フレーム
+    fn output(&mut self, pcm: &[f32], p: f64, s: f64) -> (f32, f32) {
         self.since = self.since.saturating_add(1);
         let (mut l, mut r) = read(pcm, self.r);
         if let Some((ro, k)) = &mut self.xf {
-            let w = 0.5 - 0.5 * (PI * *k as f32 / XF as f32).cos();
+            let w = xf_gain(*k);
             let (ol, or) = read(pcm, *ro);
             l = ol + (l - ol) * w;
             r = or + (r - or) * w;
@@ -229,7 +253,16 @@ impl Stretcher {
                 self.xf = None;
             }
         }
-        if s == 1.0 && self.xf.is_none() && (self.r - p).abs() < 1e-6 {
+        if let Some((tp, g)) = &mut self.tail {
+            let (tl, tr) = read(pcm, *tp);
+            l = tl + (l - tl) * (1.0 - *g);
+            r = tr + (r - tr) * (1.0 - *g);
+            *g -= 1.0 / XF as f32;
+            if *g <= 0.0 {
+                self.tail = None;
+            }
+        }
+        if s == 1.0 && self.xf.is_none() && self.tail.is_none() && (self.r - p).abs() < 1e-6 {
             self.locked = true;
         }
         (l, r)
@@ -292,6 +325,12 @@ impl Stretcher {
         self.since = 0;
         self.splices[kind] += 1;
     }
+}
+
+/// クロスフェードの k フレーム目の新しい読み出しの重み (0 → 1、二乗余弦)
+#[inline]
+fn xf_gain(k: usize) -> f32 {
+    0.5 - 0.5 * (PI * k as f32 / XF as f32).cos()
 }
 
 /// 相関を取る長さ (クロスフェードの長さ)
