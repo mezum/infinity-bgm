@@ -163,6 +163,7 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | euro beat のリフや主旋律の音があまり目立っていないので、もう少しアタックが強めになる様にして欲しい (docs/sound_design.md「主役の聞き取りやすさ」) | 16 分のリフ (145 BPM) の各音の頭 0〜25 ms と 25〜80 ms の RMS の差・立ち上がり (頭 40 ms の最大の −3 dB まで)・RMS、キックのサイドチェインあり / なし (`euro_attack_report`。改善前 頭 − 胴 1.0〜1.8 dB・立ち上がり 0.9〜3.8 ms、改善後 3.2〜3.7 dB・0.9〜1.1 ms) | ユーロビート 12 曲の lead で頭 − 胴 2.5 dB 以上・立ち上がり 2 ms 以内・RMS −26.5 dBFS 以上 (キックあり)、lead の音源 3 種以上 (`euro_lead_attack`) |
 | 配信中にベル系の高音が耳痛かったと意見があり、自分もそう思ったので、今の音にローパスかけた方が良いかも (docs/sound_design.md「ベル系の高音」) | ベル系・金属系の候補のトラックの曲中の 4 kHz / 8 kHz より上のエネルギー比・3.2〜8 kHz の 1/3 オクターブ帯の山・音域・lead との音量と >4 kHz の量の差 (`bell_report`。改善前 fm_bell >4k −0.8〜−3.5 dB・山 −1.5〜+8.0 dB、改善後 −7.7〜−10.8 dB・山 −0.6〜−2.3 dB。目安のリードは −7〜−12 dB)、曲全体の RMS・peak (`bell_loudness`) | ハウスの lead2・ベルのリード、EDM の keys、トランスのベルのアルペジオ・pad2、ユーロビートの keys で >4 kHz −5.5 dB 以下・>8 kHz −14 dB 以下・山 0 dB 以下 (`bell_highs`。2026-12 の「高域の戻し」で −7 / −15 dB から緩めた) |
 | 全体的に高音域が必要以上に抑えられていてエッジの聞いた音がなくなっている。マスターのイコライザはブースト入れない様にしたい。余分な波形が出ない様に 20Hz 未満と 20kHz 以上はカットオフしたい (docs/sound_design.md「高域の戻し」) | マスターの帯域ごとのエネルギー比 (<20〜>22k の 9 帯) と 1 オクターブ帯の傾き (`master_spectrum_report`。マスターの EQ のブースト無しで 4〜22 kHz は前と ±0.2 dB、>22k −20〜−26 → −30〜−38 dB)、トラックごとの >4k / >8k の内訳 (`master_highs_by_track`。トランスの lead +1.1 / +2.2 dB、暗いジャンルのオープンハット +1.6〜+2.3 dB)、帯域制限の周波数特性 | 8 ジャンル × 3 曲のマスターで 4〜22 kHz が −15.9 dB 以上・>22 kHz が −25 dB 以下 (`master_highs`)、マスターの eq が 0 dB 以下 (`master_eq_no_boost`)、帯域制限の 10 Hz・22 kHz −10 dB 以下・40 Hz −0.3 dB 以内・18 kHz −1 dB 以内・2 段で 40 Hz −0.6 dB 以内・キックのピーク ±1 dB (`band_limit_response`) |
+| 同じジャンルの曲が同じ音色に聞こえる。音源とエフェクトの値を曲ごとに揺らす (docs/sound_design.md「曲ごとの音色の揺らぎ」) | 10 曲の中で違う値の組の数 (`variety_report`。多くのトラックで 1〜3 → 9〜10 通り)、音色の特徴量の曲間の距離 (`timbre_spread_report`)、8 ジャンル × 10 曲の RMS・peak・帯域 | 同じ seed で同じ値・seed 1 と 2 で pad・lead の値が違う(`timbre_varies_per_seed`)。音量・幅・主旋律の基準は既存のテスト (`*_loudness`・`lead_stands_out`・`stereo_width_and_mono`・`*_sound`) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -341,6 +342,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `bell_highs`
   - `master_highs`
   - `master_eq_no_boost`
+  - `timbre_varies_per_seed`
   - `orch_hit_sound`
 - `stereo.rs`
   - `stereo_width_and_mono`

@@ -369,6 +369,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
     sound::instruments(&mut b, &plan);
+    sound::vary::apply(&mut b, &plan);
     sound::stereo(&mut b, &plan);
     sound::balance(&mut b, &plan);
     sound::groove(&mut b, &plan);

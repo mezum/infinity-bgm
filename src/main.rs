@@ -19,7 +19,7 @@ const USAGE: &str = "使い方:
 
 トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll
 テンポの伸縮 (--stretch): auto = 次の曲へゆっくり寄せ、カットイン系で歩み寄る (既定)、off = 伸縮しない、
-  倍率 (0.92〜1.08、mix のみ) = 再生中の曲を常にその倍率で鳴らす (検証用)
+  倍率 (0.95〜1.05、mix のみ) = 再生中の曲を常にその倍率で鳴らす (検証用)
 明るさ (--mood): 1 = very-dark (とても暗い), 2 = dark, 3 = neutral (中間), 4 = bright, 5 = very-bright (とても明るい), auto (おまかせ、既定)";
 
 /// `--stretch` の値
@@ -30,9 +30,9 @@ fn parse_tempo(v: &str, fixed: bool) -> Result<TempoMode, String> {
         _ if fixed => v
             .parse::<f64>()
             .ok()
-            .filter(|r| (r - 1.0).abs() <= infinity_bgm::stretch::MAX_STRETCH + 1e-9)
+            .filter(|r| (r - 1.0).abs() <= dj::MAX_DJ_STRETCH + 1e-9)
             .map(TempoMode::Fixed)
-            .ok_or(format!("--stretch は auto / off / 0.92〜1.08 ('{v}')")),
+            .ok_or(format!("--stretch は auto / off / 0.95〜1.05 ('{v}')")),
         _ => Err(format!("--stretch は auto か off ('{v}')")),
     }
 }

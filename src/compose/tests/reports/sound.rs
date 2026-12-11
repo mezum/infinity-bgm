@@ -1860,7 +1860,7 @@ fn master_spectrum_report() {
         let hs: Vec<_> = jobs
             .iter()
             .map(|&(g, seed)| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let pcm = crate::render(&generate(g, seed, &Options::default()))
                         .unwrap()
                         .pcm;
@@ -1922,7 +1922,7 @@ fn master_highs_by_track() {
         let hs: Vec<_> = GENRES
             .into_iter()
             .map(|g| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let s = generate(g, 1, &Options::default());
                     let names: Vec<&str> = s.tracks.iter().map(|t| t.name.as_str()).collect();
                     let (idx, hf) = track_hf(&s, &names);
