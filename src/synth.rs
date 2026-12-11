@@ -193,6 +193,11 @@ pub enum Preset {
     DeepSubBass,
     DeepRollBass,
     DeepPad,
+    DubWobble,
+    DubSub,
+    DubPad,
+    DubLead,
+    DubKeys,
     /// 以下は楽器系 (鍵盤・ストリングス・ギター)
     Rhodes,
     Wurli,
@@ -1209,6 +1214,61 @@ impl Preset {
                 (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 400.0, 0.15);
                 (f.lfo_depth, f.lfo_period) = (0.5, 16.0);
             }
+            // --- ダブステップ (docs/sound_design.md「ダブステップ」) ---
+            Preset::DubWobble => {
+                // ウォブルベース: saw × 2 (狭いデチューン・少し左右へ) + 1 オクターブ下の矩形波を、レゾナンスの強い
+                // ローパス (220 Hz) に入れ、テンポ同期のフィルタの LFO (既定 8 分、深さ 2.6 oct) で開閉する。
+                // 最低域はサブ (dub_sub) が持つので sub は無し。モノのレガート
+                (s.unison, s.detune, s.spread) = (2, 0.08, 0.8);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.5, -12.0);
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.03, 0.004, 0.3, 0.9, 0.08);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 220.0, 0.45);
+                (f.lfo_depth, f.lfo_period) = (2.6, 0.5);
+            }
+            Preset::DubSub => {
+                // サブベース: サインに 2 倍音をわずかに (小さいスピーカーでも高さが分かる)、モノのレガート
+                (s.osc, s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, Wave::Sine, 0.12, 12.0);
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.03, 0.006, 0.3, 1.0, 0.1);
+            }
+            Preset::DubPad => {
+                // 柔らかいパッド: saw × 4 を広く、ローパス 1.5 kHz、立ち上がり 0.6 秒、フィルタの LFO は 8 拍
+                (s.unison, s.detune, s.spread) = (4, 0.12, 0.9);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.6, 1.2, 0.85, 1.2);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 1500.0, 0.1);
+                (f.lfo_depth, f.lfo_period) = (0.3, 8.0);
+            }
+            Preset::DubLead => {
+                // メロディック・ダブステップのリード: saw × 3 の狭いデチューン + 三角波 1 オクターブ下、ローパス 2.4 kHz、
+                // 頭だけ少し明るく、遅いビブラート (歌うように)。ハモリを重ねられるよう 3 ボイス
+                (s.unison, s.detune, s.spread) = (3, 0.1, 0.5);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Triangle, 0.4, -12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (3, 0.01, 0.4, 0.7, 0.25);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 2400.0, 0.15, 0.8, 0.2);
+                s.lfo1 = LfoParams {
+                    rate: 5.0,
+                    delay: 0.3,
+                    ..Default::default()
+                };
+                route(&mut s, ModSrc::Lfo1, ModDst::Pitch, 0.12);
+            }
+            Preset::DubKeys => {
+                // 柔らかい鍵盤 (イントロ・落ちサビの主題): 三角波 + サインの胴、比 3 の FM を頭だけ弱く。減衰は長め
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 3.0, 0.0);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Triangle, 0.5, 0.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.004, 1.6, 0.15, 0.5);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 2600.0, 0.05);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.15,
+                    sustain: 0.0,
+                    release: 0.1,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 0.35);
+                route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.3);
+            }
         }
         s
     }
@@ -1360,6 +1420,8 @@ pub enum DrumKit {
     Techno,
     /// ディープハウス: 柔らかく丸いキック (クリック弱め・歪み少なめ)、低く柔らかいクラップ、暗めのハット、コンガ風のタム
     Deep,
+    /// ダブステップ: 深く少し長いキック、太い胴と長いノイズの尾のスネア、少し暗いハット
+    Dub,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1420,6 +1482,7 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
         K::Chip => (2000.0, 0.1, 0.01, 0.01, 0.05, 0.9, 0.7),
         K::Techno => (1150.0, 0.35, 0.028, 0.009, 0.13, 0.55, 0.9),
         K::Deep => (1000.0, 0.3, 0.03, 0.011, 0.15, 0.55, 0.9),
+        K::Dub => (1000.0, 0.28, 0.034, 0.011, 0.18, 0.7, 0.95),
     }
 }
 
@@ -2378,6 +2441,7 @@ impl Drum {
                     K::Chip => (50.0, 3.0, 0.04, 0.15, 0.0, 0.002, 1.0, true, 1.0),
                     K::Techno => (50.0, 4.5, 0.02, 0.12, 0.9, 0.0025, 1.8, false, 0.9),
                     K::Deep => (50.0, 3.0, 0.028, 0.15, 0.3, 0.003, 1.15, false, 1.0),
+                    K::Dub => (46.0, 4.5, 0.03, 0.2, 0.55, 0.003, 1.5, false, 0.9),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * sw;
@@ -2404,6 +2468,7 @@ impl Drum {
                     K::Techno => (100.0, 0.9, 0.05, 0.14, 0.2, false),
                     // コンガ風 (ハウスより少し低く丸い)
                     K::Deep => (150.0, 0.3, 0.035, 0.13, 0.04, false),
+                    K::Dub => (115.0, 0.7, 0.05, 0.16, 0.12, false),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * drop;
@@ -2424,6 +2489,8 @@ impl Drum {
                     K::Chip => (220.0, 200.0, 0.02, 0.03, 0.25, 0.6, 0.06, 800.0, true),
                     K::Techno => (195.0, 130.0, 0.009, 0.04, 0.4, 0.5, 0.09, 2000.0, false),
                     K::Deep => (190.0, 120.0, 0.01, 0.05, 0.5, 0.45, 0.08, 1800.0, false),
+                    // 胴を太く長く、ノイズの尾を長く (ハーフタイムの 3 拍目の 1 発で空間を埋める)
+                    K::Dub => (180.0, 140.0, 0.012, 0.08, 0.7, 0.5, 0.16, 1400.0, false),
                 };
                 v.f_end = f * tm;
                 v.fd = sw * tm;
@@ -2461,6 +2528,7 @@ impl Drum {
                     K::Chip => (1.0, 0.0, 1.0, 0.6, if ride { 0.35 } else { 0.9 }),
                     K::Techno => (0.9, if ride { 0.85 } else { 0.45 }, 1.15, 1.0, 1.0),
                     K::Deep => (1.0, if ride { 0.55 } else { 0.15 }, 1.0, 0.9, 1.0),
+                    K::Dub => (0.9, if ride { 0.6 } else { 0.2 }, 1.0, 1.0, 1.0),
                 };
                 v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
                 v.acoef = tau(t * tmul * dm);

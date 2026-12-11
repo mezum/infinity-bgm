@@ -92,6 +92,8 @@ fn head(r: &mut Rng, g: Genre, early: bool) -> Vec<Spec> {
     let (none, i8, i16) = match g {
         Genre::House | Genre::Trance => (0.2, 0.5, 0.3),
         Genre::Edm => (0.3, 0.5, 0.2),
+        // ダブステップ: 重ねる繋ぎに使えるよう、イントロは 8 小節が主
+        Genre::Dubstep => (0.2, 0.55, 0.25),
         // テクノは DJ 向けにイントロを長めに (16 小節が多い)
         Genre::Techno => (0.1, 0.4, 0.5),
         // ディープハウスも DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
@@ -236,7 +238,8 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
                 Genre::Trance => 0.12,
                 _ => 0.1,
             } + if arc == Rising { 0.2 } else { 0.0 };
-            let v = if !short && r.chance(p_half) {
+            // ダブステップは元からハーフタイム (dubstep::half_time)。他ジャンル用のハーフタイムの演出は使わない
+            let v = if !short && g != Genre::Dubstep && r.chance(p_half) {
                 Var::HalfTime
             } else {
                 Var::Plain
@@ -506,6 +509,7 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
         Genre::Eurobeat => 0.25,
         Genre::Chiptune => 0.12,
         Genre::Techno => 0.2,
+        Genre::Dubstep => 0.25,
     };
     // ユーロビートの最後のサビの前はキメ (全休止) があるので除く
     let last_drop = f.iter().rposition(|x| x.0 == Drop);
@@ -655,6 +659,11 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                 (GapFill::Swell, 0.25),
             ],
             Genre::Eurobeat => &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],
+            Genre::Dubstep => &[
+                (GapFill::Snare, 0.45),
+                (GapFill::Kick, 0.2),
+                (GapFill::Swell, 0.35),
+            ],
             Genre::Techno => &[
                 (GapFill::Kick, 0.3),
                 (GapFill::Snare, 0.3),

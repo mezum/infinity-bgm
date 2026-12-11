@@ -35,6 +35,7 @@ const SHAKER_VOL: f32 = 0.16;
 const KICK_PEAK_DB: f32 = 0.0;
 
 pub(super) mod deephouse;
+pub(super) mod dubstep;
 pub(super) mod techno;
 
 /// キックで `gr` dB 下がるサイドチェインコンプ (閾値は整数 dB に丸める)
@@ -296,6 +297,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Chiptune => &[Lead::Chip],
         Techno => &[Lead::Supersaw], // 使わない (テクノは techno.rs で作る)
         DeepHouse => &[Lead::Epiano], // 使わない (ディープハウスは deephouse.rs で作る)
+        Dubstep => &[Lead::Supersaw], // 使わない (ダブステップは dubstep.rs で作る)
     });
     let bass = *rng.pick(match g {
         // オルガンベース・FM ベースが主 (鋸歯状波のプラックは時々。アシッドはパターンで決まる)
@@ -315,6 +317,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Chiptune => &[Bass::Octave],    // 使わない
         Techno => &[Bass::SawPluck],    // 使わない
         DeepHouse => &[Bass::SawPluck], // 使わない
+        Dubstep => &[Bass::SawPluck],   // 使わない
     });
     let chords = *rng.pick(match g {
         // リードと同じ鍵盤にならないようにする
@@ -333,6 +336,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Chiptune => &[Chords::Pluck], // 使わない (チップチューンは chip() で別に作る)
         Techno => &[Chords::Stab],    // 使わない
         DeepHouse => &[Chords::Stab], // 使わない
+        Dubstep => &[Chords::Stab],   // 使わない
     });
     let arp = *rng.pick(match g {
         Trance => &[Arp::Pluck, Arp::Pluck, Arp::Bell][..],
@@ -380,6 +384,7 @@ fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
         Chiptune => &[Pad],  // 使わない
         Techno => &[Pad],    // 使わない
         DeepHouse => &[Pad], // 使わない
+        Dubstep => &[Pad],   // 使わない
     });
     let highs: Vec<Preset> = [AirPad, GlassPad, ChoirPad, StringPad]
         .into_iter()
@@ -387,7 +392,7 @@ fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
         .collect();
     let p2 = match g {
         // テクノは高域のパッドを重ねない (ドローンだけで暗く保つ)
-        Chiptune | Techno | DeepHouse => 0.0,
+        Chiptune | Techno | DeepHouse | Dubstep => 0.0,
         House => 0.5,
         _ => 0.75,
     };
@@ -433,6 +438,10 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
         deephouse::tracks(b, p);
         return;
     }
+    if g == Genre::Dubstep {
+        dubstep::tracks(b, p);
+        return;
+    }
     bass(b, g, &sd, p);
     pad(b, g, &sd);
     chords(b, g, &sd);
@@ -450,6 +459,7 @@ pub(super) fn kit_of(g: Genre) -> DrumKit {
         Genre::Chiptune => DrumKit::Chip,
         Genre::Techno => DrumKit::Techno,
         Genre::DeepHouse => DrumKit::Deep,
+        Genre::Dubstep => DrumKit::Dub,
     }
 }
 
@@ -472,6 +482,8 @@ fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         Genre::Techno => techno_tune(p),
         // ディープハウスは少し低め (丸く深い)
         Genre::DeepHouse => *rng.pick(&[-2.0, -1.0, -1.0, 0.0]),
+        // ダブステップ: キットのキックの終点 46 Hz (≒ MIDI 29.9) から主音へ (サブベースと同じ高さで鳴る)
+        Genre::Dubstep => ((p.root as f32 - 29.9 + 6.0).rem_euclid(12.0) - 6.0).round(),
     };
     drum(DrumKind::Kick, |d| {
         d.kit = kit_of(g);
@@ -485,6 +497,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     let chip = family(g) == Family::Chip;
     let house = matches!(g, Genre::House | Genre::DeepHouse);
     let techno = g == Genre::Techno;
+    let dub = g == Genre::Dubstep;
     let kit = kit_of(g);
     let noise = if chip {
         NoiseKind::Lfsr
@@ -513,7 +526,12 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     b.track(
         "kick",
         kick.clone(),
-        if chip { 0.45 } else { 0.5 },
+        // ダブステップのキックは 1 小節に 1〜2 発なので大きめ (ウォブルとサブの持続音の上で頭を立てる)
+        match g {
+            _ if chip => 0.45,
+            Genre::Dubstep => 0.6,
+            _ => 0.5,
+        },
         0.0,
         kick_fx,
         none,
@@ -529,14 +547,33 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             highcut: 8000.0
         })
     };
-    b.track(
-        "clap",
-        drum(DrumKind::Clap, |d| d.kit = kit),
-        0.32,
-        0.0,
-        vec![fx!(Eq { hp: 200.0 }), room(0.2)],
-        none,
-    );
+    if dub {
+        // ダブステップの 3 拍目 (clap のトラック): 太いスネア。高域を少し丸め、ルームを深めに
+        b.track(
+            "clap",
+            drum(DrumKind::Snare, |d| (d.kit, d.tone) = (kit, 0.5)),
+            0.34,
+            0.0,
+            vec![
+                fx!(Eq {
+                    hp: 150.0,
+                    high: -3.0,
+                    high_freq: 7000.0
+                }),
+                room(0.28),
+            ],
+            none,
+        );
+    } else {
+        b.track(
+            "clap",
+            drum(DrumKind::Clap, |d| d.kit = kit),
+            0.32,
+            0.0,
+            vec![fx!(Eq { hp: 200.0 }), room(0.2)],
+            none,
+        );
+    }
     // スネア: HPF (ビルドで開く) → ルームリバーブ (ビルドで深くする)
     b.track(
         "snare",
@@ -566,7 +603,8 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             };
             // ハウスは少し暗く (90 年代のハウスのハットは高域を削った温かい音。docs/sound_design.md「ハウス」)
             // テクノも暗め (909 のハットの 3〜4 kHz の共鳴を削る。docs/sound_design.md「テクノ」)
-            d.tone = if house || techno { 0.45 } else { 0.7 };
+            // ダブステップも暗め (4 kHz 以上を出しすぎない)
+            d.tone = if house || techno || dub { 0.45 } else { 0.7 };
             d.attack = 0.001;
             d.kit = kit;
         }),
@@ -579,7 +617,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
                 high_freq: 10000.0,
                 lp: if techno {
                     9000.0
-                } else if house {
+                } else if house || dub {
                     11000.0
                 } else {
                     0.0
@@ -612,7 +650,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         // ディープハウスの裏のオープンハットは弱く (ベロシティ 70 相当。docs/new_genres.md 4.4)
         match g {
             _ if family(g) == Family::Euro => 0.2,
-            Genre::DeepHouse => 0.12,
+            Genre::DeepHouse | Genre::Dubstep => 0.12,
             _ => 0.17,
         },
         -0.2,
@@ -890,6 +928,7 @@ fn fx_tracks(b: &mut Builder, g: Genre) {
         Genre::Edm => (12, 26.0, -2.0, 0.9, 0.35),
         Genre::Techno => (8, 14.0, -9.0, 1.2, 0.35),
         Genre::DeepHouse => (9, 16.0, -8.0, 1.3, 0.3),
+        Genre::Dubstep => (10, 18.0, -6.0, 1.3, 0.3),
         Genre::Eurobeat | Genre::Chiptune => (16, 22.0, -1.0, 0.8, 0.2),
     };
     for (name, dir) in [("chime_up", ChimeDir::Up), ("chime_down", ChimeDir::Down)] {
@@ -968,6 +1007,11 @@ fn perc_inst(g: Genre, rng: &mut Rng) -> Instrument {
         (Genre::DeepHouse, _) => drum(DrumKind::Rim, |d| {
             (d.tune, d.decay, d.tone) = (5.0, 1.3, 0.15)
         }),
+        // ダブステップ: 乾いたリム / 低いタム
+        (Genre::Dubstep, 2) => drum(DrumKind::Tom, |d| {
+            (d.kit, d.tune, d.decay, d.tone) = (kit, 2.0, 0.5, 0.2)
+        }),
+        (Genre::Dubstep, _) => drum(DrumKind::Rim, |d| (d.tune, d.tone) = (-3.0, 0.3)),
         // ユーロビート: タンバリン風の金属的なハット / カウベル
         (Genre::Eurobeat, 0) => drum(DrumKind::Cowbell, |d| (d.tune, d.decay) = (2.0, 0.6)),
         _ => drum(DrumKind::Hat, |d| {
@@ -2421,6 +2465,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
         Genre::Chiptune => {}  // チップ音源の統一感を保つ
         Genre::Techno => {}    // 合成の音だけ (楽器系は足さない)
         Genre::DeepHouse => {} // 鍵盤・スタブは deephouse.rs の合成の音色で作る
+        Genre::Dubstep => {}   // 鍵盤・パッドは dubstep.rs の合成の音色で作る
     }
 }
 

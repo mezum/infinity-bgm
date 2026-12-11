@@ -129,6 +129,11 @@ fn new_sounds_sane() {
         ("deep_sub_bass", 2, "fm_bass"),
         ("deep_roll_bass", 2, "fm_bass"),
         ("deep_pad", 0, "pad"),
+        ("dub_wobble", 2, "reese"),
+        ("dub_sub", 2, "fm_bass"),
+        ("dub_pad", 0, "pad"),
+        ("dub_lead", 0, "supersaw"),
+        ("dub_keys", 0, "fm_epiano"),
     ];
     let synth = |preset: &str, down: i32| {
         let o = ",".repeat(down as usize);
@@ -158,7 +163,7 @@ fn new_sounds_sane() {
         "kick", "snare", "clap", "hat", "open_hat", "tom", "crash", "ride",
     ] {
         let base = rms_db(&hit(format!("{{type: drum, kind: {kind}}}")));
-        for kit in ["house", "trance", "bigroom", "euro", "chip", "deep"] {
+        for kit in ["house", "trance", "bigroom", "euro", "chip", "deep", "dub"] {
             let noise = if kit == "chip" { "lfsr" } else { "white" };
             let x = hit(format!(
                 "{{type: drum, kind: {kind}, kit: {kit}, noise: {noise}}}"
@@ -1041,6 +1046,205 @@ fn deephouse_loudness() {
     );
     if hi - lo > 1.5 || d.abs() > 0.5 {
         bad.push(format!("ばらつき {:.2} dB、差 {d:+.2} dB", hi - lo));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 小節の中の拍位置 (0〜4) ごとの、`track` の発音の有無を、`kinds` のセクションの小節について集める (拍位置 → 回数, 小節数)
+/// 展開直前のリズム変化 (キックの `acc_*`) の小節は除く
+fn beat_hist(
+    s: &Score,
+    track: &str,
+    kinds: &[crate::score::SectionKind],
+) -> (BTreeMap<u32, usize>, usize) {
+    let acc: BTreeSet<u32> = s
+        .tracks
+        .iter()
+        .filter(|t| t.name == "kick")
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.clip.starts_with("acc_"))
+        .map(|c| c.at.bar)
+        .collect();
+    let bars: BTreeSet<u32> = s
+        .sections
+        .iter()
+        .filter(|x| kinds.contains(&x.kind))
+        .flat_map(|x| x.at..x.at + x.bars)
+        .filter(|b| !acc.contains(b))
+        .collect();
+    let mut h = BTreeMap::new();
+    for e in stats::expand(s, track) {
+        let bar = (e.beat / 4.0) as u32 + 1;
+        if bars.contains(&bar) {
+            // 16 分単位の位置
+            *h.entry(((e.beat % 4.0) * 4.0).round() as u32).or_insert(0) += 1;
+        }
+    }
+    (h, bars.len())
+}
+
+/// ダブステップらしい音 (docs/sound_design.md「ダブステップ」): ドロップのキックはハーフタイム (1 拍目は毎小節、2・4 拍目の
+/// 頭には無い)、3 拍目のスネア (clap のトラック) は毎小節で他の拍には無い。ビルドは 4 つ打ち (全拍にキック) のまま。
+/// ウォブルベースのフィルタの LFO の周期は 1/4・1/8・1/8T・1/16 (と静かな所の 2 拍) だけで、ドロップでは 2 種類以上を
+/// 切り替え、1/8T か 1/16 を含む。ウォブル・リードの 4 kHz 以上は全体の -12 dB 以下 (中高域を刺さらせない)
+#[test]
+fn dubstep_sound() {
+    use crate::score::SectionKind as K;
+    let mut bad = vec![];
+    for &seed in &SEEDS {
+        let s = generate(Genre::Dubstep, seed, &Options::default());
+        let (kick, n) = beat_hist(&s, "kick", &[K::Drop]);
+        if kick.get(&0) != Some(&n) || kick.contains_key(&4) || kick.contains_key(&12) {
+            bad.push(format!("{seed}: ドロップのキック {kick:?} / {n} 小節"));
+        }
+        let (snare, n) = beat_hist(&s, "clap", &[K::Drop]);
+        if snare.get(&8) != Some(&n) || snare.len() != 1 {
+            bad.push(format!("{seed}: ドロップのスネア {snare:?} / {n} 小節"));
+        }
+        let (bk, n) = beat_hist(&s, "kick", &[K::Build]);
+        if n > 0
+            && [0, 4, 8]
+                .iter()
+                .any(|b| bk.get(b).is_none_or(|&c| c + 1 < n))
+        {
+            bad.push(format!("{seed}: ビルドのキック {bk:?} / {n} 小節"));
+        }
+        // ドロップに置いた周期の env の値 (4 小節ごとの段)
+        let mut rates = BTreeSet::new();
+        let t = s.tracks.iter().find(|t| t.name == "bass").unwrap();
+        for c in t
+            .clips
+            .iter()
+            .filter(|c| c.param.as_deref() == Some("filter.lfo_period"))
+        {
+            if s.sections
+                .iter()
+                .any(|x| x.kind == K::Drop && (x.at..x.at + x.bars).contains(&c.at.bar))
+            {
+                for (_, v) in &s.clips[&c.clip].env.as_ref().unwrap().0 {
+                    rates.insert((v * 1000.0).round() as i32);
+                }
+            }
+        }
+        let ok = [1000, 500, 333, 250];
+        if rates.len() < 2
+            || rates.iter().any(|r| !ok.contains(r))
+            || !rates.iter().any(|r| [333, 250].contains(r))
+        {
+            bad.push(format!("{seed}: ドロップのウォブルの周期 {rates:?}"));
+        }
+    }
+    let s = generate(Genre::Dubstep, SEEDS[0], &Options::default());
+    let (_, hf) = track_hf(&s, &["bass", "lead"]);
+    for (t, h) in ["bass", "lead"].iter().zip(&hf) {
+        let r4 = h.ratio_db(4000.0);
+        println!("{t}: >4k {r4:.1} dB");
+        if r4 > -12.0 {
+            bad.push(format!("{t}: 4 kHz 以上 {r4:.1} dB"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ダブステップの形 (20 曲、docs/genres.md「ダブステップ」): 136〜144 BPM、短調系 (3 度が短い) が 5 割以上、転調しない、
+/// セットアップ 8 小節と 8 小節単位のセクション。他ジャンル用のハーフタイムの演出 (ドロップの half time・アウトロの half time)
+/// は使わない。ドロップのベースはウォブルのパターン、最後のドロップにリード・コード・パッド・サブが揃う
+#[test]
+fn dubstep_shape() {
+    use crate::score::SectionKind;
+    let mut bad = vec![];
+    let mut minor = 0;
+    let n = 20;
+    for seed in 1..=n {
+        let s = generate(Genre::Dubstep, seed, &Options::default());
+        let bpm = s.tempo[0].bpm;
+        if !(136.0..=144.0).contains(&bpm) {
+            bad.push(format!("{seed}: {bpm} BPM"));
+        }
+        minor += (s.key[0].scale.semis(2) == 3) as u64;
+        if s.key.len() != 1 {
+            bad.push(format!("{seed}: 転調 {}", s.key.len() - 1));
+        }
+        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+            bad.push(format!("{seed}: セクションの長さ"));
+        }
+        if let Some(x) = s.sections.iter().find(|x| x.name.contains("half time")) {
+            bad.push(format!("{seed}: ハーフタイムの演出 {}", x.name));
+        }
+        let wob: BTreeSet<String> = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "bass")
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.param.is_none())
+            .filter(|c| {
+                s.sections
+                    .iter()
+                    .any(|x| x.kind == SectionKind::Drop && x.at == c.at.bar)
+            })
+            .map(|c| c.clip.clone())
+            .collect();
+        if wob.iter().any(|c| !c.starts_with("bass_wob")) {
+            bad.push(format!("{seed}: ドロップのベース {wob:?}"));
+        }
+        let last = s
+            .sections
+            .iter()
+            .rfind(|x| x.kind == SectionKind::Drop)
+            .unwrap();
+        for t in ["lead", "chords", "pad", "sub"] {
+            let lo = (last.at - 1) as f64 * 4.0;
+            let hi = lo + last.bars as f64 * 4.0;
+            if !stats::expand(&s, t)
+                .iter()
+                .any(|e| (lo..hi).contains(&e.beat))
+            {
+                bad.push(format!("{seed}: 最後のドロップに {t} が無い"));
+            }
+        }
+    }
+    println!("短調系 {minor} / {n}");
+    if minor * 10 < n * 5 {
+        bad.push(format!("短調系 {minor} / {n}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ダブステップの曲全体の音量 (docs/sound_design.md「ダブステップ」): 10 曲を描画し、RMS が -17〜-14 dBFS、peak が
+/// リミッタの天井 (-1 dBFS) の近く (-1.5 dBFS 以上。ウォブル・サブの持続音が主で波高率の小さい短い曲は天井に届く手前で
+/// RMS の上限に近づくので、他のジャンルの -1.3 より 0.2 dB 緩い)。ウォブルとサブで曲ごとにばらつきやすいので、
+/// 最大 − 最小を 1.5 dB 以内に
+#[test]
+fn dubstep_loudness() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 6, 10, 12, 17]).collect();
+    let res: Vec<(u64, f64, f64)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = seeds
+            .iter()
+            .map(|&seed| {
+                sc.spawn(move || {
+                    let pcm = crate::render(&generate(Genre::Dubstep, seed, &Options::default()))
+                        .unwrap()
+                        .pcm;
+                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+                    (seed, rms_db(&pcm), 20.0 * (peak as f64).log10())
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut bad = vec![];
+    for &(seed, rms, peak) in &res {
+        println!("seed {seed}: RMS {rms:.1} / peak {peak:.1} dBFS");
+        if !(-17.0..=-14.0).contains(&rms) || peak < -1.5 {
+            bad.push(format!("seed {seed}: RMS {rms:.1} / peak {peak:.1}"));
+        }
+    }
+    let (lo, hi) = res
+        .iter()
+        .fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x.1), a.1.max(x.1)));
+    println!("ばらつき {:.2} dB", hi - lo);
+    if hi - lo > 1.5 {
+        bad.push(format!("ばらつき {:.2} dB", hi - lo));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
