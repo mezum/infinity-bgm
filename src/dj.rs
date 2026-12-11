@@ -21,11 +21,11 @@ use std::sync::Arc;
 const SR: f64 = SAMPLE_RATE as f64;
 /// 最終段リミッタの上限 (約 -0.3 dBFS)
 pub const CEILING: f32 = 0.966;
-/// テンポを寄せてミックスできる BPM 差の上限 (倍 / 半テンポ関係も考慮した比で)。重ねる間は可変速で
-/// テンポを寄せるので、差がそのまま音程のずれになる (音程を保つ伸縮 [`MAX_DJ_STRETCH`] とは別。差は A を伸縮で
-/// 寄せた後の実テンポで比べるので、伸縮しない組の差では最大 約 1.05 × 1.08 − 1 = 13.4% まで重ねられる)。自動の作曲では、重ねる繋ぎの組は前の曲から ±3 BPM 以内
-/// ([`Dj::next_link`]、[`crate::compose::next_genre`]、[`crate::compose::OVERLAP_STEP`])。この上限は譜面ファイルや
-/// 作曲後に種類を固定し直して重ねる場合のもの。ジャンルごとのテンポ域 (120〜160 BPM) をまたぐ組の多くはこれを超える
+/// 伸縮しない設定 (`--stretch off`・倍率の固定) で、重ねる間に可変速で寄せてミックスできる BPM 差の上限 (倍 / 半テンポ
+/// 関係も考慮した比で)。差がそのまま音程のずれになる。伸縮するとき (既定) の重ねる繋ぎの可否は [`OVERLAP_TOLERANCE_BPM`]。
+/// 伸縮するときも、A を寄せた後の差がこれを超える組は「テンポ差が大きい」として echo_out の重みを下げる。自動の作曲では、
+/// 重ねる繋ぎの組は前の曲から ±3 BPM 以内 ([`Dj::next_link`]、[`crate::compose::next_genre`]、
+/// [`crate::compose::OVERLAP_STEP`])。ジャンルごとのテンポ域 (120〜160 BPM) をまたぐ組の多くはこれを超える
 pub const MAX_TEMPO_DIFF: f64 = 0.08;
 /// 自動選択で、次の繋ぎを重ねる種類 (long_mix / filter_sweep) にする割合 ([`Dj::next_link`])。
 /// 区分を決めずに全種類から選んでいたときの重なる種類の割合 (4〜5 割) に合わせる
@@ -48,6 +48,10 @@ const NEVER: f64 = 1e12;
 /// これで埋まらないテンポ差は合わせない (重ねない繋ぎは残りの差の分だけテンポが切り替わる)。伸縮器自体は
 /// [`crate::stretch::MAX_STRETCH`] (± 8%) まで対応する
 pub const MAX_DJ_STRETCH: f64 = 0.05;
+/// A・B をそれぞれ伸縮 (±5%) で寄せた後に残るテンポの差 (BPM、A の拍で) がこれ以内なら、重ねる繋ぎ (long_mix / filter_sweep)
+/// にできる (`--stretch auto`)。残りの差は重ねる間の可変速で寄せる (音程の変化は 130 BPM で 3.3 セント以下、拍はずれない)。
+/// 伸縮しない設定 (off / 倍率の固定) では今までどおり [`MAX_TEMPO_DIFF`] まで可変速で寄せる
+pub const OVERLAP_TOLERANCE_BPM: f64 = 0.25;
 /// 次の曲へゆっくり寄せる速さ (1 小節あたりの倍率の変化、0.1%)。テンポの弁別閾 (数 %) よりずっと小さく、
 /// 8 小節かけても 0.8% にしかならない
 pub const DRIFT_PER_BAR: f64 = 0.001;
@@ -440,7 +444,7 @@ struct Plan {
     skip: bool,
     /// A をゆっくり寄せる先の倍率 (B のテンポ / A のテンポ。伸縮の範囲に収める)
     drift: f64,
-    /// カットイン系の歩み寄り: 開始の [`CUT_RAMP_BARS`] 小節前から A を寄せる先の倍率
+    /// 開始の [`CUT_RAMP_BARS`] 小節前から A を速く寄せる先の倍率 (カットイン系の歩み寄り、重ねる種類は [`Plan::drift`])
     cut: Option<f64>,
 }
 
@@ -800,10 +804,12 @@ impl Transition {
         let bi = b.entry_bar(self.kind);
         self.b0 = b.bar_beat(bi);
         let tb = b.meta.bpm_at(b.meta.bars[bi]);
-        // カットイン系の歩み寄り: B は A のテンポへ寄せて入り、終わった後に元のテンポへ戻す
-        // (重ねる種類は今までどおり A のテンポから B のテンポへ可変速で寄せるので、B は伸縮しない)
+        // カットイン系の歩み寄り: B は A のテンポへ寄せて入り、終わった後に元のテンポへ戻す。
+        // 重ねる種類は B を A のテンポへ ±5% の範囲で寄せて入り (残りの差は重ねる間に可変速で寄せる)、終わった後は
+        // ゆっくり (DRIFT_PER_BAR) 元のテンポへ戻す。伸縮しない設定では今までどおり B は伸縮しない
         self.sb = match self.mode {
-            TempoMode::Auto if !self.kind.overlaps() => {
+            TempoMode::Auto if self.kind.overlaps() => clamp_stretch(self.m * self.t0 / tb),
+            TempoMode::Auto => {
                 let g = (tb / tempo_relation(self.t0, tb) / self.t0).ln();
                 clamp_stretch((-g.signum() * approach_step(g)).exp())
             }
@@ -1511,11 +1517,12 @@ impl Dj {
             wanted: t.wanted,
             stretch: (t.sa, t.sb),
         });
-        // B は入った時の倍率のまま続け、歩み寄っていれば B_RETURN_BARS 小節で元のテンポへ戻す
+        // B は入った時の倍率のまま続け、カットイン系で歩み寄っていれば B_RETURN_BARS 小節で元のテンポへ戻す
+        // (重ねる種類の後は stretch_step が 1 小節あたり DRIFT_PER_BAR で戻す、次の曲が決まればそちらへ寄せる)
         let mut t = t;
         self.st = std::mem::take(&mut t.st[1]);
         self.stretch = t.sb;
-        self.ret = (t.sb != 1.0).then(|| {
+        self.ret = (t.sb != 1.0 && !t.kind.overlaps()).then(|| {
             let bar = 4.0 * 60.0 * SR / b.meta.bpm_at(self.pos.max(0.0) as u64);
             (
                 self.pos + B_RETURN_BARS * bar,
@@ -1611,13 +1618,41 @@ impl Dj {
             }
             _ => s_now,
         };
-        // 重ねてよいかは寄せた後の実テンポで判定する (重ねる間の残りの差は今までどおり可変速で寄せる)
-        let tempo_ok_at = |bar: usize| (tb / m / (ta * s_at(bar)) - 1.0).abs() <= MAX_TEMPO_DIFF;
-        let tempo_ok = tempo_ok_at(kout);
-        // 重ねる間は両方が同じテンポで鳴るので、B は A に対して 12·log2(m·ta'/tb) 半音ずれる (ta' は寄せた後の A の
-        // テンポ。テンポ差 = 音程差)。そのずれを含めて同じキー (相対調含む) か 5 度関係で、半音に丸めた残りが小さければ
-        // 長く重ねても濁りにくい
-        let shift = 12.0 * (m * ta * s_at(kout) / tb).log2();
+        // テンポ差が大きいか (エコーの重み・固定した種類の代わりの選び方に使う。寄せた後の実テンポで比べる)
+        let tempo_ok = (tb / m / (ta * s_at(kout)) - 1.0).abs() <= MAX_TEMPO_DIFF;
+        // 重ねる繋ぎの開始 (bar の頭) での A と B の伸縮の倍率の見込み。伸縮するときは、A は開始の CUT_RAMP_BARS 小節前
+        // から速く寄せ (stretch_step)、B は A のテンポへ ±5% の範囲で寄せて入る (Transition::attach)。伸縮しないときは
+        // A は今の倍率のまま、B は 1
+        let meet = |bar: usize| match mode {
+            TempoMode::Auto => {
+                let at = a.meta.bars[bar] as f64;
+                let from =
+                    (a.meta.bars[bar.saturating_sub(CUT_RAMP_BARS)] as f64).clamp(pos, at.max(pos));
+                let bar_len = 4.0 * 60.0 * SR / ta;
+                let s0 = toward(s_now, drift, DRIFT_PER_BAR * (from - pos) / bar_len);
+                let sa = toward(
+                    s0,
+                    drift,
+                    CUT_STEP / CUT_RAMP_BARS as f64 * (at - from).max(0.0) / bar_len,
+                );
+                (sa, clamp_stretch(m * ta * sa / tb))
+            }
+            _ => (s_at(bar), 1.0),
+        };
+        // 重ねてよいか: 伸縮するときは、両方を伸縮で寄せた後に残る差が OVERLAP_TOLERANCE_BPM 以内。伸縮しないときは
+        // 今までどおり差 MAX_TEMPO_DIFF まで。どちらも重ねる間の残りの差は可変速で寄せる
+        let overlap_ok_at = |bar: usize| {
+            let (sa, sb) = meet(bar);
+            match mode {
+                TempoMode::Auto => (tb * sb / m - ta * sa).abs() <= OVERLAP_TOLERANCE_BPM,
+                _ => (tb / m / (ta * sa) - 1.0).abs() <= MAX_TEMPO_DIFF,
+            }
+        };
+        // 重ねる間は両方が同じテンポで鳴るので、B は A に対して 12·log2(m·ta'/tb') 半音ずれる (ta'・tb' は伸縮で
+        // 寄せた後の A・B のテンポ。残りの差は可変速なので音程差になる)。そのずれを含めて同じキー (相対調含む) か
+        // 5 度関係で、半音に丸めた残りが小さければ長く重ねても濁りにくい
+        let (sa, sb) = meet(kout);
+        let shift = 12.0 * (m * ta * sa / (tb * sb)).log2();
         let cents = 100.0 * (shift - shift.round());
         let key_ok = cents.abs() <= 20.0
             && matches!(
@@ -1663,7 +1698,7 @@ impl Dj {
                 }
                 let ok = match k {
                     K::LongMix | K::FilterSweep => {
-                        tempo_ok_at(s)
+                        overlap_ok_at(s)
                             && s + n <= nb
                             && (s <= kout || skip)
                             && b.bar_beat(bi) + m * (a.bar_beat(s + n) - a.bar_beat(s)) <= b_beats
@@ -1771,9 +1806,11 @@ impl Dj {
             }
         };
         let (kind, bar, len) = pick.unwrap_or((K::Cut, kb, 0));
-        // カットイン系の歩み寄り: 寄せた後でもテンポ差が大きければ、開始の前に A をさらに B の方へ寄せる
+        // カットイン系の歩み寄り: 寄せた後でもテンポ差が大きければ、開始の前に A をさらに B の方へ寄せる。
+        // 重ねる種類は、ゆっくり寄せ切れていない分 (スキップなど) を開始の前に速く寄せる
         let cut = match self.tempo {
-            TempoMode::Auto if !kind.overlaps() => {
+            TempoMode::Auto if kind.overlaps() => Some(drift),
+            TempoMode::Auto => {
                 let s0 = s_at(bar);
                 let g = (tb / m / (ta * s0)).ln();
                 let d = approach_step(g);
@@ -2222,7 +2259,7 @@ mod tests {
                 .map(|s| planned(a, b, None, s).kind)
                 .collect::<Vec<_>>()
         };
-        // ±8% 以内: ロングミックスも選ばれ、フレーズ (8 小節) 境界から始まり、8 小節境界で終わる
+        // 差 3% (伸縮で寄せ切れる): ロングミックスも選ばれ、フレーズ (8 小節) 境界から始まり、8 小節境界で終わる
         // (作曲のセクションは 8 / 16 / 32 小節なので、A の繋ぎの始まり・終わりと B の入りのフレーズが揃う)
         let k = kinds(128.0, 132.0);
         assert!(k.contains(&K::LongMix) && k.contains(&K::Cut));
@@ -2910,15 +2947,23 @@ mod tests {
             ] {
                 let (pcm, rec, skipped, lined_up) = skip_mix(Some(kind), at, 4);
                 let what = format!("{kind} @ {at}");
+                // 開始直前のスキップでは A を寄せる時間が無く、140 → 132 BPM は A・B の伸縮 (±5%) で 0.25 BPM 以内に
+                // 寄らないので重ねない (近い種類にする)
+                let late = at == bar(a.earliest_mix_bar()) - 900.0;
+                let want = match kind {
+                    K::LongMix if late => (K::ReverbOut, Some(kind)),
+                    K::FilterSweep if late => (K::EchoOut, Some(kind)),
+                    _ => (kind, None),
+                };
                 assert_eq!(
                     (rec.kind, rec.wanted, rec.skip),
-                    (kind, None, true),
+                    (want.0, want.1, true),
                     "{what}"
                 );
                 assert!(!rec.waited, "{what}");
                 let wait = (rec.start - skipped) as f64;
                 assert!(wait <= bar_len, "{what}: 開始まで {wait}");
-                if kind.overlaps() {
+                if rec.kind.overlaps() {
                     let bars = (rec.end - rec.start) as f64 / bar_len;
                     assert!((bars - 8.0).abs() < 0.5, "{what}: {bars} 小節");
                 }
@@ -3028,6 +3073,9 @@ mod tests {
         use TransitionKind as K;
         let (a, b) = songs();
         let mut dj = Dj::new(2);
+        // 待ちの動きを見る。伸縮すると、届いてすぐ繋ぐ 140 → 132 BPM は寄せる時間が無く重ねられない
+        // (skip_keeps_forced_kind)
+        dj.tempo = TempoMode::Off;
         dj.set_transition(Some(K::FilterSweep));
         dj.push(a.clone());
         dj.seek(a.meta.bars[8] as f64);
@@ -3939,30 +3987,50 @@ mod tests {
         assert_eq!(rec.stretch, (1.0, 1.0));
     }
 
-    /// テンポ差が 8% を超えても、ゆっくり寄せた (±5% まで) 後の実テンポで 8% 以内なら重ねる繋ぎにできる
-    /// (伸縮しない設定では重ねない)。重ねても拍はずれない
+    /// A・B をそれぞれ伸縮 (±5% まで) で寄せた後の差が 0.25 BPM 以内なら重ねる繋ぎにでき、超えれば重ねない
+    /// (120 → 132.8 は A 126・B 126.16 で差 0.16、133.2 は 126.54 で 0.54)。伸縮しない設定では今までどおり差 8% まで
+    /// 可変速で重ねる。残りの差は可変速で寄せるので、重ねても拍はずれない (拍ずれの最大 0.1 ms 未満)。
+    /// B は −5% で入り、終わった後は 1 小節あたり 0.1% で元のテンポへ戻る
     #[test]
     fn drift_widens_overlap() {
         use TransitionKind as K;
-        let (a, b) = (dummy(120.0, 64), dummy(135.0, 64));
+        let a = dummy(120.0, 64);
         let kicks: Vec<f64> = (0..256).map(|i| i as f64).collect();
-        let plan = |mode| {
+        let plan = |tb, mode| {
             let mut dj = Dj::new(1);
             dj.tempo = mode;
             dj.push(a.clone());
-            dj.push(b.clone());
+            dj.push(dummy(tb, 64));
             dj.set_transition(Some(K::LongMix));
             let (x, y) = (dj.cur.clone().unwrap(), dj.next.clone().unwrap());
             dj.choose(&x, &y)
         };
-        assert_eq!(plan(TempoMode::Off).kind, K::ReverbOut);
-        let p = plan(TempoMode::Auto);
-        assert_eq!((p.kind, p.cut), (K::LongMix, None));
-        let r = measure_alignment(a.clone(), b.clone(), &kicks, K::LongMix, None, 0.0, &|dj| {
-            dj.seek(0.0)
-        })
-        .unwrap();
-        assert!(r.max_offset_ms < 0.1 && r.checked >= 16, "{r:?}");
+        let p = plan(132.8, TempoMode::Auto);
+        assert_eq!((p.kind, p.cut), (K::LongMix, Some(1.0 + MAX_DJ_STRETCH)));
+        assert!(!plan(133.2, TempoMode::Auto).kind.overlaps());
+        assert_eq!(plan(126.4, TempoMode::Off).kind, K::LongMix);
+        assert_eq!(plan(132.8, TempoMode::Off).kind, K::ReverbOut);
+        for kind in [K::LongMix, K::FilterSweep] {
+            let r = measure_alignment(
+                a.clone(),
+                dummy(132.8, 64),
+                &kicks,
+                kind,
+                None,
+                0.0,
+                &|dj| dj.seek(0.0),
+            )
+            .unwrap();
+            assert!(r.max_offset_ms < 0.1 && r.checked >= 16, "{kind}: {r:?}");
+        }
+        // 倍率: A は +5%、B は −5% で入り、終わった後はゆっくり 1 へ戻る
+        let (_, ratio, rec) = run_mode(&a, &dummy(132.8, 64), K::LongMix, TempoMode::Auto, 0, 8.0);
+        assert!((rec.stretch.0 - 1.05).abs() < 1e-9, "{:?}", rec.stretch);
+        assert!((rec.stretch.1 - 0.95).abs() < 1e-9, "{:?}", rec.stretch);
+        let after = &ratio[rec.end as usize + 1..];
+        assert!(after.windows(2).all(|w| w[1] >= w[0] && w[1] <= 1.0));
+        let last = *after.last().unwrap();
+        assert!(last > 0.95 && last < 0.96, "{last}");
     }
 
     /// 伸縮中もトランジションの拍は揃う (全種類。A は固定の倍率 0.95 / 1.05)
