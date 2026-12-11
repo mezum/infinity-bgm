@@ -531,7 +531,7 @@ impl Preset {
                 (s.attack, s.decay, s.sustain, s.release) = (0.001, 2.5, 0.0, 2.0);
                 s.env2 = EnvParams {
                     attack: 0.001,
-                    decay: 1.5,
+                    decay: 0.5,
                     sustain: 0.0,
                     release: 1.0,
                 };
@@ -540,6 +540,13 @@ impl Preset {
                     dst: ModDst::Fm,
                     depth: 3.0,
                 });
+                // 耳に痛い高音を抑える (docs/sound_design.md「ベル系の高音」): 比 3.5 の側帯波は 20 倍音近くまで
+                // 伸びるので、変調の減衰を 1.5 → 0.5 秒に縮め (高い倍音ほど早く消える本物の鐘に近い)、高い音ほど変調を
+                // 浅くし (C4 から 1 オクターブごとに −0.8)、ローパス 3 kHz で 4 kHz より上を削る。頭の 60 ms だけ
+                // 1 オクターブ開いてアタックのきらめきを残す
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 2500.0, 0.1, 1.0, 0.05);
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -1.0);
             }
             Preset::FmBass => {
                 (s.osc, s.fm_ratio, s.fm_index, s.sub) = (Wave::Fm, 1.0, 1.0, 0.3);
@@ -623,6 +630,10 @@ impl Preset {
                     dst: ModDst::Fm,
                     depth: 1.5,
                 });
+                // 高い音域 (pad2 の C6 前後) で鐘の倍音が耳に痛くならないよう、高い音ほど変調を浅くする
+                // (C4 から 1 オクターブごとに −0.25。docs/sound_design.md「ベル系の高音」)。フィルタは足さない
+                // (主役の pad になったときのカットオフのオートメーションが効き始めて音が変わるため)
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.25);
             }
             Preset::SweepPad => {
                 // フィルタエンベロープでゆっくり開き、16 拍周期の LFO で開閉し続ける
@@ -879,6 +890,10 @@ impl Preset {
                     dst: ModDst::Fm,
                     depth: 0.8,
                 });
+                // 高い音の頭が耳に痛くならないよう、高い音ほど変調を浅くし (C4 から 1 オクターブごとに −0.5)、
+                // 6 kHz のローパスを掛ける (docs/sound_design.md「ベル系の高音」)
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 6000.0, 0.1);
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.5);
             }
             // --- チップチューン ---
             Preset::ChipTri => {
@@ -1045,7 +1060,7 @@ impl Preset {
                 (s.osc, s.ks_damp) = (Wave::Ks, 0.2);
                 (s.noise, s.noise_decay) = (0.25, 0.015);
                 (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.001, 1.0, 1.0, 0.08);
-                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 4500.0, 0.1);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 6000.0, 0.1);
             }
             Preset::GtrMute => {
                 // パームミュートの刻み: 強いダンピング・短い減衰・ローパス 1.8 kHz + 1 オクターブ下のサイン (胴鳴りの「ズン」)

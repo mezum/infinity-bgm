@@ -1551,7 +1551,6 @@ fn arp(b: &mut Builder, g: Genre, sd: &Sound) {
                 adsr(s, 0.001, 0.35, 0.0, 0.2);
                 s.voices = 4;
                 s.fm_index = 1.0;
-                (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 4000.0);
             }),
             0.14,
             300.0,
@@ -1576,13 +1575,16 @@ fn arp(b: &mut Builder, g: Genre, sd: &Sound) {
             200.0,
         ),
     };
+    // ベルはシンセのフィルタをセクションのオートメーション (〜7 kHz) が開けてしまうので、チェーンの EQ でも
+    // 3 kHz のローパスを掛ける (docs/sound_design.md「ベル系の高音」)。他の音色は掛けない (0 = 無効)
+    let lp = if sd.arp == Arp::Bell { 3000.0 } else { 0.0 };
     b.track(
         "arp",
         inst,
         vol,
         0.0,
         vec![
-            fx!(Eq { hp: hp }),
+            fx!(Eq { hp: hp, lp: lp }),
             fx!(Notepan {
                 mode: crate::fx::NotepanMode::Alternate,
                 depth: 0.35

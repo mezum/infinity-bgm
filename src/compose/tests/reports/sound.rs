@@ -1414,3 +1414,98 @@ fn techno_report() {
     }
     println!("{count:#?}");
 }
+
+/// ベル系・金属系の高音の量 (docs/sound_design.md「ベル系の高音」): 候補のトラックを曲の中で描画し (トラックの音量・チェーン込み、
+/// マスター前)、音域、4 kHz / 8 kHz より上のエネルギー比、3.2〜8 kHz の山 (2.5〜3.2 kHz の帯との差)、鳴っている所の
+/// 音量 (lead との差) と >4 kHz の量 (lead の >4 kHz との差) を出す。
+/// `cargo test --release -- --ignored bell_report --nocapture`
+#[test]
+#[ignore]
+fn bell_report() {
+    const NAMES: &[&str] = &[
+        "lead", "lead2", "keys", "arp", "vox", "pad", "pad2", "pluck", "perc",
+    ];
+    let jobs: Vec<(Genre, u64)> = GENRES
+        .into_iter()
+        .flat_map(|g| {
+            let extra = matches!(g, Genre::House | Genre::Trance) as u64 * 6;
+            SEEDS
+                .into_iter()
+                .chain(100..100 + extra)
+                .map(move |s| (g, s))
+        })
+        .collect();
+    let rows: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| sc.spawn(move || bell_rows(g, seed, NAMES)))
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    println!(
+        "| genre | seed | track | 音源 | MIDI | 音量 (lead 比) | >4k | >8k | 3.2–8k の山 | >4k の量 (lead 比) |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    for r in rows {
+        println!("{r}");
+    }
+}
+
+/// ベル系の音色を変えたジャンル (ハウス・トランス・EDM・ユーロビート) × 5 曲の RMS と peak (dBFS)。
+/// `cargo test --release -- --ignored bell_loudness --nocapture`
+#[test]
+#[ignore]
+fn bell_loudness() {
+    let jobs: Vec<(Genre, u64)> = [Genre::House, Genre::Trance, Genre::Edm, Genre::Eurobeat]
+        .into_iter()
+        .flat_map(|g| SEEDS.map(|s| (g, s)))
+        .collect();
+    let rows: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                sc.spawn(move || {
+                    let pcm = crate::render(&generate(g, seed, &Options::default()))
+                        .unwrap()
+                        .pcm;
+                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+                    format!(
+                        "| {g:?} | {seed} | {:.1} | {:.1} |",
+                        rms_db(&pcm),
+                        20.0 * peak.log10()
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!("| genre | seed | RMS dBFS | peak dBFS |\n|---|---|---|---|");
+    for r in rows {
+        println!("{r}");
+    }
+}
+
+fn bell_rows(g: Genre, seed: u64, names: &[&str]) -> Vec<String> {
+    let s = generate(g, seed, &Options::default());
+    let (idx, hf) = track_hf(&s, names);
+    let lead = idx.iter().position(|&i| s.tracks[i].name == "lead");
+    let (lead_lv, lead_hi) = lead.map_or((1.0, 1.0), |l| (hf[l].active, hf[l].above[3]));
+    idx.iter()
+        .enumerate()
+        .map(|(t, &i)| {
+            let name = &s.tracks[i].name;
+            let (lo, hi) = stats::expand(&s, name)
+                .iter()
+                .fold((i32::MAX, i32::MIN), |a, e| (a.0.min(e.midi), a.1.max(e.midi)));
+            let src = synth_name(&s, name).unwrap_or_else(|| "drum".into());
+            format!(
+                "| {g:?} | {seed} | {name} | {src} | {lo}–{hi} | {:+.1} | {:.1} | {:.1} | {:+.1} | {:+.1} |",
+                db_ratio(hf[t].active, lead_lv),
+                hf[t].ratio_db(4000.0),
+                hf[t].ratio_db(8000.0),
+                hf[t].peak_3k8k(),
+                db_ratio(hf[t].above[3], lead_hi),
+            )
+        })
+        .collect()
+}
