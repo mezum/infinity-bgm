@@ -44,29 +44,33 @@ clips:
   acc_stop:
     notes: x x .:2
   arp_up:
-    notes: 1:16 3 5 8 1 3 5 8 1 3 5 8 1 3 5 8
+    notes: >-
+      1:16@106 3@94 5@103 8@97 1@102 3@94 5@104 8 1@104 3@96 5@103 8@98 1@103 3@94
+      5@103 8@99
   backbeat:
     notes: . x . x
   bass_hit:
     notes: 1:2 .
   bass_oct16:
-    notes: 1:16 8@80 1 8@80 1 8@80 1 8@80 1 8@80 1 8@80 1 8@80 1 8@80
+    notes: 1:16@102 8@82 1@101 8@77 1@102 8@79 1 8@80 1@98 8@78 1 8@79 1@98 8@82 1@101 8@82
   bass_off:
-    notes: .:8 1 . 1 . 1 . 1
+    notes: .:8 1@99 . 1@102 . 1@97 . 1@102
   bass_off_setup:
-    notes: .:8 1 . 1 . 1 . 1
+    notes: .:8 1@99 . 1 . 1@99 . 1@102
   bass_pump:
-    notes: 1:8 1@80 1 1@80 1 1@80 1 1@80
+    notes: 1:8@102 1@81 1@101 1@80 1@99 1@78 1@97 1@82
   bass_sw16:
-    notes: 1:16 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+    notes: >-
+      1:16@105 1@98 1@103 1@99 1@103 1@96 1@101 1@97 1@108 1@97 1@101 1@93 1@104 1@95
+      1@98 1@99
   bass_sw8:
-    notes: 1:8 1 1 1 1 1 1 1
+    notes: 1:8@103 1 1@102 1@97 1@102 1@99 1@101 1@97
   chord_hit:
     notes: "[1 3 5]:2 ."
   delay_throw:
     env: 0=0.2 2=0.2 2=0.5 4=0.5
   eighths:
-    notes: x:8 x@70 x x@70 x x@70 x x@70
+    notes: x:8@99 x@69 x@103 x@72 x@99 x@69 x@98 x@70
   fill:
     notes: .:2 x:16 x@80 x@90 x@100 x@90 x@105 x@115 x@127
   fill_sw_tom:
@@ -210,19 +214,19 @@ clips:
   hold_5500_31.9375:
     env: 0=5500 31.9375=5500
   hook1:
-    notes: 1:8 3:4 2:8 3:2 | 1:8 6, 4:2.
+    notes: 1:8@99 3:4@103 2:8@96 3:2@103 | 1:8@98 6,@95 4:2.@105
   hook2:
-    notes: 2:8 7,:4 7,:8 4:2 | 1:8 6, 4:2.
+    notes: 2:8@102 7,:4@98 7,:8@95 4:2@106 | 1:8@97 6,@96 4:2.@106
   hook3:
-    notes: 1:8 3:4 2:8 3:2 | 1:8 6, 6:2.
+    notes: 1:8@98 3:4@99 2:8@96 3:2@105 | 1:8@99 6,@92 6:2.@110
   hook4:
-    notes: 7,:8 2:4 1:8 2:2 | 5:16 4@82 5:8 4 3:2~ 3:8
+    notes: 7,:8@103 2:4@98 1:8@98 2:2@99 | 5:16@101 4@81 5:8 4@99 3:2@102~ 3:8
   hook5:
-    notes: 7,:8 2':4 7,:8 2:2 | 5:8. 1':2.~ 1':16
+    notes: 7,:8@93 2':4@102 7,:8@95 2:2@101 | 5:8.@103 1':2.@108~ 1':16@97
   hook6:
-    notes: 3:8 5:4 1:8 5:2 | 4:8 1 1':2.
+    notes: 3:8 5:4@101 1:8@95 5:2@106 | 4:8@97 1@95 1':2.@105
   hook7:
-    notes: 2:8 4':4 2:8 4:2 | 5:8. 1':2.~ 1':16
+    notes: 2:8@97 4':4@101 2:8@93 4:2@102 | 5:8.@101 1':2.@105~ 1':16
   melroll1:
     notes: >-
       5:8@70 5@70 5:4@71 3@72 5@73 | 6:8@75 4@75 6:4@76 4@77 6@78 | 4:8@80 4@80
@@ -232,13 +236,13 @@ clips:
       5@105 5@105 5@105 5:64@106 . 5@106 . 5@106 . 5@106 . 5@106 . 5@107 . 5@107 .
       5@107 . 5@107 . 5@107 . 5@107 . 5@107 . 5@108 . 5@108 . 5@108 . 5@108 . .:4
   mod_bass:
-    notes: 1 1 1 1
+    notes: 1@98 1 1@101 1@101
   offbeat:
-    notes: .:8 x . x . x . x
+    notes: .:8 x@102 . x@101 . x . x@97
   pad:
     notes: "[1 3 5]:1"
   perc_sw2:
-    notes: .:8 x@70 . x . x@70 . x
+    notes: .:8 x@69 . x . x@70 . x@101
   ramp_0.06_0.32_8:
     env: 0=0.06 32=0.32
   ramp_0.105_0.3_8:
@@ -258,13 +262,13 @@ clips:
   ramp_0_7_8:
     env: 0=0 32=7
   rise1:
-    notes: 3,:1 | 4,
+    notes: 3,:1@97 | 4,@103
   rise2:
-    notes: 4,:1 | 6,
+    notes: 4,:1@98 | 6,@102
   rise3:
-    notes: 7,:1 | 1:2. .:4
+    notes: 7,:1@98 | 1:2.@102 .:4
   rise4:
-    notes: 5,:1@70 | 2@70
+    notes: 5,:1@69 | 2@71
   rise5:
     notes: 1:2@70 6,@70 | 5,:2.@70 .:4
   riser8:
@@ -277,8 +281,9 @@ clips:
       x x .:4
   sw_hat:
     notes: >-
-      x:16 x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@85 x@60 | x x@60
-      x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x:32@55 x@65 x@80 x@95
+      x:16@102 x@61 x@80 x@61 x@97 x@59 x@79 x@61 x@97 x@61 x@82 x@60 x@98 x@58 x@84
+      x@61 | x@102 x@61 x@81 x@61 x@98 x@60 x@82 x@59 x@102 x@59 x@80 x@58 x@101 x@59
+      x:32@56 x@65 x@78 x@97
   sw_kick:
     notes: x:16 . . . . . . . x . . . . . . x@80
   sweep_1200_7000_8:
@@ -312,15 +317,15 @@ clips:
     env: 0=900 32=3500
     curve: exp
   swstab_eight:
-    notes: "[1 3 5 8]:8 . . [1 3 5 8] . . [1 3 5 8] ."
+    notes: "[1 3 5 8]:8@103 . . [1 3 5 8]@97 . . [1 3 5 8] ."
   theme1:
-    notes: 1 2:2 1:4 | 3:1 | 1:4 6, 4:2~ | 4:1
+    notes: 1 2:2@98 1:4@102 | 3:1 | 1:4 6,@99 4:2@97~ | 4:1@104
   theme2:
-    notes: 2 7,:2 2:4 | 4:1 | 1:4 6, 4:2~ | 4:1
+    notes: 2@104 7,:2@99 2:4@97 | 4:1@99 | 1:4@103 6,@99 4:2@98~ | 4:1@101
   theme3:
-    notes: 1 3:2 2:4 | 3:1 | 1:4 6, 6:2~ | 6:1
+    notes: 1 3:2@98 2:4@97 | 3:1@103 | 1:4@104 6, 6:2@98~ | 6:1@99
   theme4:
-    notes: 7, 2:2 7,:4 | 2:1 | 5:8 4 5:4 3 5~ | 5:1
+    notes: 7,@102 2:2@97 7,:4@99 | 2:1@101 | 5:8@103 4@94 5:4 3@98 5@101~ | 5:1@103
 tracks:
 - name: kick
   inst: {type: drum, kind: kick, tune: 1.0, decay: 1.05, kit: retro}
@@ -508,17 +513,17 @@ tracks:
 - name: bass
   inst:
     type: synth
-    preset: synth_bass
+    preset: synth_saw_bass
     osc: saw
     attack: 0.002
-    decay: 0.088
-    sustain: 0.6
-    release: 0.054
+    decay: 0.176
+    sustain: 0.3
+    release: 0.065
     filter:
-      cutoff: 821.0
-      reso: 0.23
-      env: 0.98
-  volume: 0.36
+      cutoff: 528.0
+      reso: 0.33
+      env: 2.15
+  volume: 0.6948
   fx:
   - {type: eq, mid: -2.0, mid_freq: 300.0, hp: 35.0}
   - {type: comp, threshold: -10.0, ratio: 6.0, attack: 1.0, release: 163.0, source: kick}
@@ -661,9 +666,11 @@ tracks:
     sustain: 0.6
     release: 0.191
     filter:
-      cutoff: 749.0
+      cutoff: 540.0
       env: 1.84
     osc2_level: 0.52
+    mods:
+    - {src: velocity, dst: cutoff, depth: 0.6}
   volume: 0.13
   pan: -0.2
   fx:
@@ -733,18 +740,20 @@ tracks:
 - name: lead
   inst:
     type: synth
-    preset: synth_lead
-    osc: saw
-    attack: 0.007
-    decay: 0.446
-    sustain: 0.75
+    preset: synth_square_lead
+    osc: pulse
+    attack: 0.005
+    decay: 0.557
+    sustain: 0.7
     release: 0.194
     filter:
-      cutoff: 2456.0
-      reso: 0.18
-      env: 0.49
-    osc2_level: 0.54
-  volume: 0.24
+      cutoff: 1534.0
+      reso: 0.13
+    osc2_level: 0.32
+    mods:
+    - {src: lfo1, dst: pitch, depth: 0.2}
+    - {src: velocity, dst: cutoff, depth: 0.6}
+  volume: 0.18239999
   fx:
   - {type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 256.0}
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 198.0, source: kick}
@@ -794,9 +803,14 @@ tracks:
     sustain: 0.0
     release: 0.412
     filter:
-      cutoff: 4573.0
+      cutoff: 3296.0
       reso: 0.06
     osc2_level: 0.29
+    mods:
+    - {src: env2, dst: fm, depth: 0.6}
+    - {src: keytrack, dst: fm, depth: -0.3}
+    - {src: keytrack, dst: decay, depth: -0.3}
+    - {src: velocity, dst: cutoff, depth: 0.6}
   volume: 0.1
   pan: 0.6
   fx:
@@ -830,9 +844,14 @@ tracks:
     sustain: 0.2
     release: 0.373
     filter:
-      cutoff: 4265.0
+      cutoff: 3074.0
       reso: 0.07
     osc2_level: 0.39
+    mods:
+    - {src: env2, dst: fm, depth: 0.6}
+    - {src: keytrack, dst: fm, depth: -0.3}
+    - {src: keytrack, dst: decay, depth: -0.3}
+    - {src: velocity, dst: cutoff, depth: 0.6}
   volume: 0.26
   pan: -0.55
   fx:
@@ -863,10 +882,12 @@ tracks:
     sustain: 0.6
     release: 0.466
     filter:
-      cutoff: 1608.0
+      cutoff: 1159.0
       reso: 0.08
       env: 2.27
     osc2_level: 0.43
+    mods:
+    - {src: velocity, dst: cutoff, depth: 0.6}
   volume: 0.15
   fx:
   - {type: eq, high: -2.6, hp: 255.0}
