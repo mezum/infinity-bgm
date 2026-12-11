@@ -46,6 +46,8 @@ pub(crate) fn role(name: &str) -> (Role, &str) {
         // ユーロビートのリフ (`riff`) は lead から分けたトラックなので lead と同じ系列 (分ける前と同じ値)
         "lead" | "rlead" | "riff" => (Lead, "lead"),
         "lead2" | "gtr_lead" | "vox" | "lead_alt" => (Lead, name),
+        // 主旋律の層 (lead_layers)。ユーロビートの今までの層 `lead_wide` は揺らさない (サビの厚みの基準。Fixed のまま)
+        "lead_oct" | "lead_dbl" | "lead_sub" | "lead_pluck" | "lead_click" => (Lead, name),
         "keys" | "rkeys" => (Keys, "keys"),
         "ep" | "pno" | "pno_comp" => (Keys, name),
         "pad" | "pad2" | "str" => (Pad, name),
