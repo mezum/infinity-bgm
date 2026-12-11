@@ -200,6 +200,8 @@ pub enum Preset {
     DubPad,
     DubLead,
     DubKeys,
+    DubReese,
+    DubSiren,
     /// 以下は楽器系 (鍵盤・ストリングス・ギター)
     Rhodes,
     Wurli,
@@ -1234,13 +1236,14 @@ impl Preset {
             // --- ダブステップ (docs/sound_design.md「ダブステップ」) ---
             Preset::DubWobble => {
                 // ウォブルベース: saw × 2 (狭いデチューン・少し左右へ) + 1 オクターブ下の矩形波を、レゾナンスの強い
-                // ローパス (220 Hz) に入れ、テンポ同期のフィルタの LFO (既定 8 分、深さ 2.6 oct) で開閉する。
+                // ローパス (280 Hz) に入れ、テンポ同期のフィルタの LFO (既定 8 分、深さ 2.6 oct) で開閉する。
                 // 最低域はサブ (dub_sub) が持つので sub は無し。モノのレガート
                 (s.unison, s.detune, s.spread) = (2, 0.08, 0.8);
                 (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.5, -12.0);
                 (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
                     (1, 0.03, 0.004, 0.3, 0.9, 0.08);
-                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 220.0, 0.45);
+                // レゾナンスは強め (0.6): 開閉のたびに山が 200 Hz〜2 kHz を通り「うなり」が聞こえる
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 280.0, 0.6);
                 (f.lfo_depth, f.lfo_period) = (2.6, 0.5);
             }
             Preset::DubSub => {
@@ -1285,6 +1288,35 @@ impl Preset {
                 };
                 route(&mut s, ModSrc::Env2, ModDst::Fm, 0.35);
                 route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.3);
+            }
+            Preset::DubReese => {
+                // リースベース (ジャングル・ドラムンベース由来): saw × 3 を広めにデチューンしてうなりを出し、ローパス 420 Hz。
+                // 遅い LFO (約 7 秒) でカットオフを ±0.5 oct ゆっくり動かす。フィルタの LFO (ウォブル) も dub_wobble と同じに
+                // 掛けられる。最低域はサブが持つ。広がりは狭く (モノラル互換)。モノのレガート
+                (s.unison, s.detune, s.spread) = (3, 0.3, 0.35);
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.04, 0.006, 0.3, 0.95, 0.1);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 420.0, 0.35);
+                (f.lfo_depth, f.lfo_period) = (2.0, 0.5);
+                s.lfo2 = LfoParams {
+                    rate: 0.15,
+                    wave: LfoWave::Triangle,
+                    ..Default::default()
+                };
+                route(&mut s, ModSrc::Lfo2, ModDst::Cutoff, 0.5);
+            }
+            Preset::DubSiren => {
+                // ダブサイレン: 矩形波 + 1 オクターブ上のサインを、三角波の LFO (1 拍同期) で ±5 半音上下させる。
+                // ローパス 1.8 kHz で角を落とす (チェーンの深いディレイで飛ばす前提)
+                (s.osc, s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, Wave::Sine, 0.4, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (1, 0.02, 0.5, 0.8, 0.3);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 1800.0, 0.15);
+                s.lfo1 = LfoParams {
+                    sync: 1.0,
+                    wave: LfoWave::Triangle,
+                    ..Default::default()
+                };
+                route(&mut s, ModSrc::Lfo1, ModDst::Pitch, 5.0);
             }
         }
         s
