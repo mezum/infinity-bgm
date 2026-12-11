@@ -10,6 +10,7 @@
 //! ジャンルごとの規則の根拠は docs/genres.md、メロディの作法は docs/melody.md (【確】= 出典あり、【補】= 補完)。
 
 mod ending;
+mod fingerprint;
 mod form;
 mod harmony;
 mod inversion;
@@ -34,6 +35,7 @@ use crate::score::{
     Track,
 };
 use crate::synth::FilterMode;
+pub use fingerprint::{Fingerprint, TOO_SIMILAR};
 use melody::{BAR, Note};
 use std::collections::BTreeMap;
 
@@ -202,59 +204,135 @@ pub(crate) fn family(g: Genre) -> Family {
     }
 }
 
-/// 無限再生用: 呼ぶたびに、有効なジャンル (空なら全ジャンル) から 1 曲作る関数を返す。
-/// 同じ `seed` と同じ呼び出し列からは同じ曲順になる。
-/// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)。ジャンルは [`next_genre`] で選ぶ。
-/// `mood` は明るさの設定 ([`Options::mood`])
-pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>, Option<i8>) -> Score + Send {
-    let mut state = seed;
-    // 直近の曲名の単語 (同じ単語が近くで続かないように、次の曲名ではこれを避ける)
-    let mut recent: std::collections::VecDeque<String> = Default::default();
-    let mut titles: std::collections::VecDeque<String> = Default::default();
-    // 直近 10 曲のジャンル (比率の偏りを戻す。next_genre)
-    let mut history: std::collections::VecDeque<Genre> = Default::default();
-    move |genres, after, mood| {
-        // SplitMix64
-        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^= z >> 31;
+/// SplitMix64 の 1 段 (状態を進めた値から出力を作る)
+fn splitmix(state: u64) -> u64 {
+    let mut z = state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// 選び直しで振り返る直近の曲数と、1 曲あたりの作曲の上限 (最初の候補 + 選び直し)
+pub const REROLL_RECENT: usize = 5;
+pub const REROLL_TRIES: usize = 8;
+
+/// 無限再生の作曲: [`Endless::next`] を呼ぶたびに、有効なジャンル (空なら全ジャンル) から 1 曲作る。
+/// 同じ `seed`・同じ呼び出し列 (と [`Endless::note`]) からは同じ曲順になる。
+///
+/// 直近 [`REROLL_RECENT`] 曲と似た曲 ([`Fingerprint::closeness`]) は、作曲 (譜面の生成。描画の前) を最大 [`REROLL_TRIES`] 回
+/// 試し、似ていない最初の候補 (無ければいちばん似ていない候補) を採る (docs/variety.md 10 章)。選び直しの候補の
+/// seed・ジャンルの乱数は元の乱数から決定的に導き、ジャンルは同じ条件 ([`next_genre`]: 有効なジャンル・重ねる繋ぎの
+/// テンポ) で選び直すので、ジャンル固定なら同じジャンルの中、おまかせならジャンルも含めて選び直す
+pub struct Endless {
+    state: u64,
+    /// 直近の曲名の単語 (同じ単語が近くで続かないように、次の曲名ではこれを避ける)
+    words: std::collections::VecDeque<String>,
+    titles: std::collections::VecDeque<String>,
+    /// 直近 10 曲のジャンル (比率の偏りを戻す。next_genre)
+    genres: std::collections::VecDeque<Genre>,
+    /// 直近の曲の指紋 (作った曲と [`Endless::note`] で知らせた曲)
+    recent: std::collections::VecDeque<Fingerprint>,
+    /// 1 曲あたりの選び直しの上限 (既定 [`REROLL_TRIES`] − 1、0 = 選び直さない)
+    pub max_rerolls: usize,
+    /// 直前の [`Endless::next`] で選び直した回数 (表示用)
+    pub rerolls: usize,
+}
+
+impl Endless {
+    pub fn new(seed: u64) -> Endless {
+        Endless {
+            state: seed,
+            words: Default::default(),
+            titles: Default::default(),
+            genres: Default::default(),
+            recent: Default::default(),
+            max_rerolls: REROLL_TRIES - 1,
+            rerolls: 0,
+        }
+    }
+
+    /// 作曲せずに鳴らす曲 (再開した曲・譜面ファイル) を直近の曲に入れる (次の曲がこれと似ないように)
+    pub fn note(&mut self, s: &Score) {
+        self.remember(Fingerprint::of(s));
+    }
+
+    fn remember(&mut self, f: Fingerprint) {
+        self.recent.push_back(f);
+        if self.recent.len() > REROLL_RECENT {
+            self.recent.pop_front();
+        }
+    }
+
+    /// 次の曲。`after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)、`mood` は明るさの設定 ([`Options::mood`])
+    pub fn next(&mut self, genres: &[Genre], after: Option<&After>, mood: Option<i8>) -> Score {
+        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let z = splitmix(self.state);
         let pool = if genres.is_empty() {
             &GENRES[..]
         } else {
             genres
         };
-        let genre = next_genre(
-            pool,
-            after,
-            history.make_contiguous(),
-            (z >> 11) as f64 / (1u64 << 53) as f64,
-        );
-        history.push_back(genre);
-        if history.len() > 10 {
-            history.pop_front();
-        }
         let opts = Options {
             after: after.cloned(),
-            avoid_words: recent.iter().cloned().collect(),
-            avoid_titles: titles.iter().cloned().collect(),
+            avoid_words: self.words.iter().cloned().collect(),
+            avoid_titles: self.titles.iter().cloned().collect(),
             mood,
             ..Options::default()
         };
-        let s = generate(genre, z & 0xFFFF_FFFF, &opts);
-        recent.extend(title::words(&s.title));
+        let recent = self.recent.make_contiguous().to_vec();
+        let mut best: Option<(Score, Fingerprint, (usize, f64), usize)> = None;
+        for k in 0..=self.max_rerolls {
+            // 最初の候補は選び直しを入れる前と同じ乱数 (同じ seed から同じ曲順)。k 回目は元の乱数から導く
+            let z = if k == 0 {
+                z
+            } else {
+                splitmix(z ^ (k as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93))
+            };
+            let genre = next_genre(
+                pool,
+                after,
+                self.genres.make_contiguous(),
+                (z >> 11) as f64 / (1u64 << 53) as f64,
+            );
+            let s = generate(genre, z & 0xFFFF_FFFF, &opts);
+            let f = Fingerprint::of(&s);
+            let c = f.closeness(&recent);
+            let better = best
+                .as_ref()
+                .is_none_or(|b| c.0 < b.2.0 || (c.0 == b.2.0 && c.1 < b.2.1));
+            if better {
+                best = Some((s, f, c, k));
+            }
+            let b = &best.as_ref().unwrap().2;
+            if b.0 == 0 && b.1 < TOO_SIMILAR {
+                break;
+            }
+        }
+        let (s, f, _, k) = best.unwrap();
+        self.rerolls = k;
+        self.remember(f);
+        self.genres.push_back(s.genre);
+        if self.genres.len() > 10 {
+            self.genres.pop_front();
+        }
+        self.words.extend(title::words(&s.title));
         // 直近 4 曲分 (1 曲 1〜3 語)
-        while recent.len() > 12 {
-            recent.pop_front();
+        while self.words.len() > 12 {
+            self.words.pop_front();
         }
         // 同じ曲名は直近 1000 曲で繰り返さない
-        titles.push_back(s.title.to_ascii_lowercase());
-        if titles.len() > 1000 {
-            titles.pop_front();
+        self.titles.push_back(s.title.to_ascii_lowercase());
+        if self.titles.len() > 1000 {
+            self.titles.pop_front();
         }
         s
     }
+}
+
+/// [`Endless`] を関数にしたもの (選び直しの回数・[`Endless::note`] を使わない呼び出し元用)
+pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>, Option<i8>) -> Score + Send {
+    let mut e = Endless::new(seed);
+    move |genres, after, mood| e.next(genres, after, mood)
 }
 
 /// 次の曲のジャンル (`r` は [0, 1) の乱数、`recent` は直近の曲のジャンル)。重ねる繋ぎ ([`Link::Overlap`]) なら、

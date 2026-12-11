@@ -64,10 +64,34 @@ fn kind_label(k: TransitionKind) -> &'static str {
 // 曲の供給
 // ---------------------------------------------------------------------------
 
-/// 曲の供給関数。有効なジャンル (空なら全ジャンル) からランダムに 1 曲ずつ作曲する
-pub fn supplier(seed: u64) -> Supplier {
-    let mut next = crate::compose::endless(seed);
-    Box::new(move |opts| Ok(next(&opts.genres, opts.after.as_ref(), opts.mood)))
+/// 曲の供給関数。指定の譜面 `files` を先に使い、尽きたら有効なジャンル (空なら全ジャンル) からランダムに 1 曲ずつ作曲する。
+/// `history` (前回までに鳴った曲の譜面。古い順) と `files` の曲は、作曲する曲が直近の曲と似ないように覚えておく
+/// ([`crate::compose::Endless::note`])。読めない履歴は飛ばす
+pub fn supplier(seed: u64, files: Vec<String>, history: Vec<std::path::PathBuf>) -> Supplier {
+    let mut compose = crate::compose::Endless::new(seed);
+    let mut files = files.into_iter();
+    let mut history = Some(history);
+    Box::new(move |o| {
+        for p in history.take().into_iter().flatten() {
+            if let Ok(s) = engine::load_score(&p) {
+                compose.note(&s);
+            }
+        }
+        if let Some(f) = files.next() {
+            let y = std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?;
+            let s = crate::Score::from_yaml(&y).map_err(|e| format!("{f}: {e}"))?;
+            compose.note(&s);
+            return Ok(s);
+        }
+        let s = compose.next(&o.genres, o.after.as_ref(), o.mood);
+        if compose.rerolls > 0 {
+            eprintln!(
+                "直近の曲と似ないよう選び直した: {} 回 ({})",
+                compose.rerolls, s.title
+            );
+        }
+        Ok(s)
+    })
 }
 
 /// ジャンルの ON/OFF と明るさの設定 → 供給設定。全 OFF は空 (= 全ジャンル扱い)
@@ -2018,6 +2042,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let state_file = crate::resume::path(cfg.save_dir.get_or_insert_with(engine::default_save_dir));
     let mut genres = [true; GENRES.len()];
+    // 前回までに鳴った曲 (再開した曲の前。次の曲が直近の曲と似ないように覚えておく)
+    let mut history = vec![];
     if resume {
         // 前回の続き: 音量・ミュート・つなぎ・ジャンル・明るさは状態ファイルの値 (引数より優先)。
         // 曲は保存した譜面から描画し直し、その位置を含む小節の頭から始める
@@ -2033,6 +2059,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                         eprintln!("前回の続きから: {} の {:.0} 秒付近", rs.title, rs.position);
                         files.insert(0, p.display().to_string());
                         cfg.resume_at = Some(rs.position);
+                        history = crate::resume::before(p, crate::compose::REROLL_RECENT - 1);
                     }
                     Some((_, Err(e))) => {
                         eprintln!("前回の曲を読めないので新しい曲から始めます: {e}")
@@ -2046,17 +2073,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     cfg.supply.mood = mood;
     cfg.supply.genres = supply_options(&genres, mood).genres;
     // 指定の譜面を先に使い、尽きたら作曲する
-    let sup = |seed| -> Supplier {
-        let mut files = files.clone().into_iter();
-        let mut compose = supplier(seed);
-        Box::new(move |o| match files.next() {
-            Some(f) => {
-                let y = std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?;
-                crate::Score::from_yaml(&y).map_err(|e| format!("{f}: {e}"))
-            }
-            None => compose(o),
-        })
-    };
+    let sup = |seed| supplier(seed, files.clone(), history.clone());
     // 出力デバイスを開けなくても GUI は開く (音を出さずに動かし、画面でデバイスを選び直せる)
     let (engine, startup_error) = match Engine::start(cfg.clone(), sup(cfg.seed)) {
         Ok(e) => (e, None),
@@ -2688,7 +2705,7 @@ mod tests {
 
     #[test]
     fn supplier_follows_genres() {
-        let mut sup = supplier(1);
+        let mut sup = supplier(1, vec![], vec![]);
         let house = SupplyOptions {
             genres: vec![Genre::House],
             after: None,
@@ -2700,6 +2717,24 @@ mod tests {
         // 毎回違う曲になる
         let all = SupplyOptions::default();
         assert_ne!(sup(&all).unwrap().to_yaml(), sup(&all).unwrap().to_yaml());
+    }
+
+    /// 再開の履歴 (前回までに鳴った曲) を覚えて、それと同じ曲は作らない (選び直す)
+    #[test]
+    fn supplier_avoids_resumed_history() {
+        let house = SupplyOptions {
+            genres: vec![Genre::House],
+            after: None,
+            mood: None,
+        };
+        let first = supplier(3, vec![], vec![])(&house).unwrap();
+        let d = std::env::temp_dir().join(format!("infinity-bgm-history-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("20261211-000000Z-001_A.yaml");
+        std::fs::write(&p, first.to_yaml().unwrap()).unwrap();
+        let next = supplier(3, vec![], vec![p, d.join("missing.yaml")])(&house).unwrap();
+        assert_ne!(next.to_yaml(), first.to_yaml());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

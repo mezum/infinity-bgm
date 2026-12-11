@@ -2773,6 +2773,7 @@ RMS の差は倍率を掛ける前 (→ 型の倍率)。重心・アタック・
 - 似かより (`sameness_report`、100 曲、main 9634dba → 後): 音色の組の種類 / 最頻の組の曲数は synthwave 20 / 12 → 100 / 1、
   nu-disco 3 / 36 → 100 / 1、deep house 42 / 8 → 100 / 1、techno 71 / 4 → 99 / 2、dubstep 26 / 14 → 97 / 2、chiptune 23 / 9 → 64 / 5、
   EDM 96 / 3 → 100 / 1、trance 99 / 2 → 100 / 1 (house・euro-beat は前から 100 / 1)。役割ごとのエントロピーは docs/variety.md 8 章
+- main ecc9bcc (ドラムの部品の変種・主旋律の層の残り) を取り込んだ後: 音色の組は 10 ジャンルとも 100 / 1。上物の役割ごとのエントロピーは取り込みの前後で同じ
 - 曲全体 (`uppers_mix_report`、10 ジャンル × `SEEDS` の 5 曲): RMS −16.5〜−14.3 dBFS (前 −16.5〜−14.3)、peak は全曲 −1.00 dBFS、
   曲ごとの RMS の差は最大 0.31 dB (house seed 20261210)。120–500 Hz の割合の変化は −0.6〜+0.2 dB (濁りは増えない)、
   モノラル化の低下の変化は ±0.35 dB 以内
@@ -2848,7 +2849,7 @@ deep-house・techno・dubstep) はパッドのチェーンが全曲同じだっ�
 
 - チェーンの組の種類 / 最頻の組の曲数 (`sameness_report`、100 曲): synthwave 38 / 14 → 100 / 1、nu-disco 25 / 16 → 100 / 1、
   deep-house 14 / 20 → 100 / 1、techno 76 / 5 → 100 / 1、dubstep 37 / 10 → 100 / 1、edm 92 / 3 → 100 / 1、trance 94 / 2 → 100 / 1、
-  house 100 / 1・eurobeat 99 / 2 → 100 / 1、chiptune 4 / 41 (変えていない)。役割ごとのエントロピーは docs/variety.md 10 章
+  house 100 / 1・eurobeat 99 / 2 → 100 / 1、chiptune 4 / 41 (変えていない)。役割ごとのエントロピーは docs/variety.md 11 章
 - 曲全体 (`uppers_mix_report`、10 ジャンル × 5 曲、前 = チェーンの型なし): RMS −16.8〜−14.7 dBFS (曲ごとの差 −0.40〜+0.21 dB)、
   peak −1.00、120–500 Hz の割合の差 −0.18〜+0.08 dB、モノラル化の低下は最大 −1.40 dB (edm)
 - 負荷 (`bench --priority normal`): 合計 45.9 秒 → 46.1 秒 (実時間比 26.7x → 26.6x)。段を足すのは質感の Drive / Crush と揺れ物 1 つまで

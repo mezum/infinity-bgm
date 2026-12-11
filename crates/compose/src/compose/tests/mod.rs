@@ -12,6 +12,7 @@ mod lead_layers;
 mod melody;
 mod mood;
 mod reports;
+mod reroll;
 mod sound;
 mod stereo;
 mod structure;

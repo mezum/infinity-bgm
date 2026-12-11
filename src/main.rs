@@ -207,7 +207,8 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
         .clone();
     let mut i = 0;
     // 譜面ファイルの指定が無ければ作曲し続ける
-    let mut compose_next = infinity_bgm::compose::endless(cfg.seed);
+    let mut compose_next = infinity_bgm::compose::Endless::new(cfg.seed);
+    let t0 = Instant::now();
     let supplier: Supplier = Box::new(move |opts| {
         if files.is_empty() {
             let genres = if genres.is_empty() {
@@ -215,7 +216,16 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
             } else {
                 &genres
             };
-            return Ok(compose_next(genres, opts.after.as_ref(), mood));
+            let s = compose_next.next(genres, opts.after.as_ref(), mood);
+            if compose_next.rerolls > 0 {
+                println!(
+                    "[{:>7.1}s] 直近の曲と似ないよう選び直した: {} 回 ({})",
+                    t0.elapsed().as_secs_f64(),
+                    compose_next.rerolls,
+                    s.title
+                );
+            }
+            return Ok(s);
         }
         let f = &files[i % files.len()];
         i += 1;
@@ -229,7 +239,6 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
         st.sample_rate,
         save_dir.display()
     );
-    let t0 = Instant::now();
     let mut last_log = Instant::now();
     let (mut seen, mut arrived) = (0, 0.0);
     let mut last_skip = Instant::now();

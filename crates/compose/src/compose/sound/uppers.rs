@@ -626,7 +626,6 @@ fn preset_of(inst: &Instrument) -> Option<Preset> {
 }
 
 /// トラックごとの型の名前 (元の音・表に無いトラックは None)。似かよりの指紋で型ごとに別の音色として数える
-#[cfg(test)]
 pub(crate) fn labels(seed: u64, tracks: &[crate::score::Track]) -> Vec<Option<&'static str>> {
     let ts: Vec<_> = tracks
         .iter()
