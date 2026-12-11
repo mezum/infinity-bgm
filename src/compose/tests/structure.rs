@@ -125,8 +125,12 @@ fn four_bar_grid() {
                     let clip = &s.clips[&p.clip];
                     let mut at = beat_of(p.at);
                     if let Some(param) = &p.param {
-                        // ディレイの投げとギャップ (セクションの最後の小節) のオートメーションは小節単位
-                        if p.clip != "delay_throw" && !p.clip.starts_with("gap_") && !on_grid(at) {
+                        // ディレイの投げとギャップ (セクションの最後の小節) のオートメーションは小節単位。
+                        // ダブステップのコードの飛ばし (`dub_throw_*`) は 4 小節の区切りの最後の小節の後半で上げ、
+                        // 次の区切りの頭 (格子の上) の hold で戻す 4 小節目の中の装飾
+                        let throw = p.clip == "delay_throw"
+                            || (p.clip.starts_with("dub_throw_") && on_grid(at + 4.0));
+                        if !throw && !p.clip.starts_with("gap_") && !on_grid(at) {
                             bad.push(format!("{id}: {} の {param} が {:?}", t.name, p.at));
                         }
                         continue;

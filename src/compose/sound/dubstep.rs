@@ -7,12 +7,12 @@
 //! (キック 1 拍目 + 裏の遅れたキック、スネア 3 拍目) に差し替える。他ジャンル用のハーフタイムの演出
 //! (`form::Var::HalfTime`・アウトロの half time) はダブステップでは使わない。
 
-use super::{duck, sidechain};
+use super::{drum, duck, sidechain};
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::{Follow, Instrument};
-use crate::synth::{Preset, SynthParams};
+use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 
 /// ドロップの主旋律: 8 分・4 分の長めの音で歌う (リードはグライド付きの単音)。音数は少なめ
 pub(crate) static DUB: Style = Style {
@@ -135,17 +135,7 @@ const DEPTH_CALM: f32 = 1.0;
 /// 編曲の最後 (`rhythm::accents` の後) に呼ぶ。展開直前のリズム変化 (`acc_*`) の小節はそのまま残る
 pub(crate) fn half_time(b: &mut Builder, p: &Plan) {
     let kick = *Rng::new(p.seed, "dub-kick").pick(&["dub_kick", "dub_kick", "dub_kick4"]);
-    let keep: Vec<(u32, u32)> = p
-        .secs
-        .iter()
-        .filter(|s| {
-            matches!(
-                s.part,
-                Part::Build | Part::BMelo | Part::Setup | Part::Intro | Part::Outro
-            )
-        })
-        .map(|s| (s.at, s.end()))
-        .collect();
+    let keep = four_floor(p);
     let swaps = [
         ("kick", "four", kick),
         ("kick_sc", "four", kick),
@@ -167,6 +157,140 @@ pub(crate) fn half_time(b: &mut Builder, p: &Plan) {
                 pl.clip = to.into();
             }
         }
+    }
+}
+
+/// 4 つ打ちのまま残すセクション (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロ) の (開始, 終了) 小節
+fn four_floor(p: &Plan) -> Vec<(u32, u32)> {
+    p.secs
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.part,
+                Part::Build | Part::BMelo | Part::Setup | Part::Intro | Part::Outro
+            )
+        })
+        .map(|s| (s.at, s.end()))
+        .collect()
+}
+
+/// 展開直前のリズム変化 (キックの `acc_*`。止め・3-3-2 など) の小節
+fn accent_bars(b: &Builder) -> Vec<u32> {
+    b.tracks
+        .iter()
+        .filter(|t| t.name == "kick")
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.clip.starts_with("acc_"))
+        .map(|c| c.at.bar)
+        .collect()
+}
+
+/// `a` から `n` 小節を clip で埋める。`skip` の小節は飛ばす
+fn put_except(b: &mut Builder, track: &str, clip: &str, a: u32, n: u32, skip: &[u32]) {
+    let mut from = a;
+    for bar in a..a + n {
+        if skip.contains(&bar) {
+            b.put(track, clip, from, bar - from);
+            from = bar + 1;
+        }
+    }
+    b.put(track, clip, from, a + n - from);
+}
+
+/// ジャングルの要素 (docs/sound_design.md「ダブステップ」): ハーフタイムの骨組み (キック 1 拍目・3 拍目のスネア) は
+/// そのままに、ブレイクのスネア (`brk`) のゴーストノート、4・8 小節目のブレイクビーツ風のフィル、16 分のシャッフル
+/// (ハット・ボンゴ) を足す。ドロップの一部 (16 小節のドロップの後半 8 小節 1/2、2 回目以降の 8 小節のドロップの
+/// 最後の 4 小節 0.35) はブレイクビーツ寄りの密な刻み (`dub_brk`) に替える。展開直前のリズム変化の小節には置かない
+pub(crate) fn jungle(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "jungle");
+    let shuffle = rng.chance(0.6);
+    let ghost = *rng.pick(&["dub_ghost", "dub_ghost2"]);
+    let skip = accent_bars(b);
+    let keep = four_floor(p);
+    let mut drops = 0;
+    for s in &p.secs {
+        let (a, n, e) = (s.at, s.bars, s.end());
+        let (from, dense) = match s.part {
+            Part::Drop | Part::Riff => {
+                drops += 1;
+                let dense = if n >= 16 && rng.chance(0.5) {
+                    a + 8
+                } else if drops > 1 && n >= 8 && rng.chance(0.35) {
+                    e - 4
+                } else {
+                    e
+                };
+                let bongo = if shuffle { "dub_shuffle" } else { "dub_bongo" };
+                put_except(b, "bongo", bongo, a + n / 2, n - n / 2, &skip);
+                (a, dense)
+            }
+            // ヴァースは後半だけゴーストノート (8 小節のヴァースは頭から)
+            Part::Verse => (if n > 8 { a + n / 2 } else { a }, e),
+            _ => continue,
+        };
+        put_except(b, "brk", ghost, from, dense - from, &skip);
+        put_except(b, "brk", "dub_brk", dense, e - dense, &skip);
+        for k in (a + 3..dense).step_by(4) {
+            if k >= from && !skip.contains(&k) && rng.chance(0.5) {
+                b.put("brk", "fill_dub_brk", k, 1);
+            }
+        }
+    }
+    // 16 分のハットをシャッフルに (ハーフタイムの区間だけ。ビルド・DJ 用の区間はまっすぐのまま)
+    if shuffle {
+        let t = b.tracks.iter_mut().find(|t| t.name == "hat").unwrap();
+        for pl in t.clips.iter_mut() {
+            let bar = pl.at.bar;
+            if pl.param.is_none()
+                && pl.clip == "sixteenths"
+                && !keep.iter().any(|&(a, e)| (a..e).contains(&bar))
+            {
+                pl.clip = "dub_hat_shuf".into();
+            }
+        }
+    }
+}
+
+/// ダブの要素: コードの一部の小節だけディレイを深くして飛ばす (4 小節ごとの最後の小節の後半、0.4)、
+/// ダブサイレン (ブレイク・落ちサビの頭、ドロップ明けのヴァースの頭、各 0.5)
+pub(crate) fn dub_fx(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "dub-fx");
+    let mix = b.env("dub_throw_mix", "0=0.22 2=0.22 2=0.55 4=0.55", false);
+    let fb = b.env("dub_throw_fb", "0=0.35 2=0.35 2=0.62 4=0.62", false);
+    let chords: Vec<(u32, u32)> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "chords")
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.param.is_none())
+        .map(|c| {
+            (
+                c.at.bar,
+                c.at.bar + c.loops * (b.clips[&c.clip].body_len() / 4.0) as u32,
+            )
+        })
+        .collect();
+    let mut prev = None;
+    for s in &p.secs {
+        let (a, e) = (s.at, s.end());
+        if matches!(s.part, Part::Drop | Part::Riff | Part::Verse) {
+            for k in (a + 3..e).step_by(4) {
+                if chords.iter().any(|&(x, y)| (x..y).contains(&k)) && rng.chance(0.4) {
+                    b.auto("chords", &mix, k, "fx.delay.mix");
+                    b.auto("chords", &fb, k, "fx.delay.feedback");
+                    if k < p.bars {
+                        b.hold("chords", "fx.delay.mix", k + 1, 0.22);
+                        b.hold("chords", "fx.delay.feedback", k + 1, 0.35);
+                    }
+                }
+            }
+        }
+        let siren = matches!(s.part, Part::Break | Part::Quiet)
+            || (s.part == Part::Verse && matches!(prev, Some(Part::Drop | Part::Riff)));
+        if siren && rng.chance(0.5) {
+            b.put("siren", "fx_dub_siren", a, 1);
+        }
+        prev = Some(s.part);
     }
 }
 
@@ -221,25 +345,33 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     let lo = p.lead_oct;
     let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;
 
-    // ウォブルベース: 中低域 (90 Hz〜3 kHz) だけを持つ。最低域はサブ。刺さる帯域 (2〜5 kHz) は削り、
-    // 4 kHz 以上はほぼ出さない。中央 (モノ) に置き、キックで軽く下げる
-    let cut = (200.0 + 40.0 * rng.f()).round() as f32;
+    // ウォブルベース: 中低域 (110 Hz〜4 kHz) を持ち、200 Hz〜2 kHz の「うなり」を前に出す (レゾナンス 0.6 の山が
+    // 開閉で中音域を通る + ドライブの倍音)。最低域はサブ。刺さる帯域 (2.5 kHz) は少し削るが高域は抑えすぎない
+    // (5 kHz の高域シェルフ -3 dB・LP 5 kHz)。3 曲に 1 曲はリース (デチューンした saw のうなり) にする。
+    // 中央 (モノ) に置き、キックで軽く下げる
+    let reese = Rng::new(p.seed, "dub-reese").chance(0.3);
+    let cut = (260.0 + 40.0 * rng.f()).round() as f32;
+    let (preset, cut) = if reese {
+        (Preset::DubReese, cut + 140.0)
+    } else {
+        (Preset::DubWobble, cut)
+    };
     b.track(
         "bass",
-        synth(Preset::DubWobble, |s| s.filter.cutoff = cut),
-        0.3,
+        synth(preset, |s| s.filter.cutoff = cut),
+        0.37,
         0.0,
         vec![
             fx!(Drive {
-                amount: 1.6,
-                mix: 0.3
+                amount: 2.4,
+                mix: 0.45
             }),
             fx!(Eq {
-                hp: 90.0,
-                lp: 3500.0,
-                mid2: -3.0,
+                hp: 110.0,
+                lp: 5000.0,
+                mid2: -2.0,
                 mid2_freq: 2500.0,
-                high: -6.0,
+                high: -3.0,
                 high_freq: 5000.0
             }),
             sidechain(6.0, 4.0, 1.0, (0.3 * beat_ms).round()),
@@ -251,7 +383,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     b.track(
         "sub",
         synth(Preset::DubSub, |_| {}),
-        0.3,
+        0.25,
         0.0,
         vec![
             fx!(Eq {
@@ -427,4 +559,108 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
         ],
         (Follow::None, lo),
     );
+
+    // --- ジャングル・ダブの要素 (`jungle`・`dub_fx` が置く) ---
+    let none = (Follow::None, 0);
+    // ブレイクのスネア: キット dub のスネアを高く短く明るく (ブレイクビーツの乾いたスネア)。ゴーストノート・フィル・
+    // ブレイクビーツ寄りの刻みをこのトラックで鳴らす (3 拍目の太いスネアは clap のまま)
+    b.track(
+        "brk",
+        drum(DrumKind::Snare, |d| {
+            (d.kit, d.tune, d.decay, d.tone) = (DrumKit::Dub, 4.0, 0.45, 0.55)
+        }),
+        0.22,
+        0.1,
+        vec![
+            // ノイズの 4〜6 kHz の山を削る (刺さらせない。8 kHz より上は残す)
+            fx!(Eq {
+                hp: 180.0,
+                mid2: -5.0,
+                mid2_freq: 5000.0
+            }),
+            fx!(Reverb {
+                size: 0.3,
+                damp: 0.6,
+                mix: 0.12,
+                predelay: 8.0,
+                lowcut: 300.0,
+                highcut: 9000.0
+            }),
+        ],
+        none,
+    );
+    // コンガ / ボンゴ風: キット dub のタムを高く短く (16 分のシャッフル)。ノートごとにパンを散らす
+    b.track(
+        "bongo",
+        drum(DrumKind::Tom, |d| {
+            (d.kit, d.tune, d.decay, d.tone) = (DrumKit::Dub, 14.0, 0.35, 0.3)
+        }),
+        0.13,
+        0.0,
+        vec![fx!(Eq { hp: 200.0 }), fx!(Notepan { depth: 0.5 })],
+        none,
+    );
+    // ダブサイレン: 深いディレイ (付点 8 分、帰還 0.6) で飛ばす (リバーブは足さない)。控えめな音量で左へ
+    b.track(
+        "siren",
+        synth(Preset::DubSiren, |_| {}),
+        0.06,
+        -0.3,
+        vec![
+            fx!(Eq {
+                hp: 300.0,
+                high: -3.0,
+                high_freq: 5000.0
+            }),
+            delay(0.75, 0.6, 0.45, 500.0),
+        ],
+        (Follow::None, lo),
+    );
+    for &(name, text) in PATTERNS {
+        b.notes(name, text);
+    }
 }
+
+/// ジャングル・ダブの要素のパターン (16 分の位置。8 = 3 拍目は clap の太いスネア)
+const PATTERNS: &[(&str, &str)] = &[
+    // スネアのゴーストノート (弱い 16 分の裏。3 拍目には置かない) 2 種
+    (
+        "dub_ghost",
+        ".:16 . . x@38 . . x@32 . . . . . . x@42 . x@30",
+    ),
+    (
+        "dub_ghost2",
+        ".:16 . x@34 . . . . x@30 . . . . x@40 . . x@34",
+    ),
+    // ブレイクビーツ寄りの密な刻み (アーメン風に 16 分で刻むが、強いのは 3 拍目だけ。倍のテンポには聞かせない)
+    (
+        "dub_brk",
+        ".:16 x@35 x@55 . x@45 . x@60 x@35 x@95 . x@50 x@70 . x@45 x@60 x@40",
+    ),
+    // 4・8 小節目のブレイクビーツ風のフィル (後半 2 拍を 16 分で刻み、最後を強く。名前の fill_ は 4 小節の格子の検査で飾り扱い)
+    (
+        "fill_dub_brk",
+        ".:2 x:16@60 x@40 x@85 x@45 x@70 x@95 x@80 x@115",
+    ),
+    // 16 分のシャッフル (8 分の 3 連の 1・3 つ目 = 長短の 16 分) / まっすぐな 16 分の裏
+    (
+        "dub_shuffle",
+        "x:8t@55 . x@35 x@65 . x@35 x@50 . x@35 x@65 . x@40",
+    ),
+    (
+        "dub_bongo",
+        ".:16 . x@45 . . x@40 . x@55 . . x@40 . . x@50 . .",
+    ),
+    // 16 分のシャッフルのハット (8 分の 3 連の 1・3 つ目)
+    (
+        "dub_hat_shuf",
+        "x:8t@90 . x@55 x@80 . x@55 x@90 . x@55 x@80 . x@60",
+    ),
+    // スカンク: ハーフタイムの裏拍 (2・4 拍目) の短い和音 (follow: chord)
+    (
+        "dchord_skank",
+        ".:4 [1 3 5 8]:16 .:16 .:8 .:4 [1 3 5 8]:16 .:16 .:8",
+    ),
+    // ダブサイレン (2 拍鳴らしてディレイで飛ばす。名前の fx_ は変わり目の FX と同じ飾り扱い)
+    ("fx_dub_siren", "8:2 .:2"),
+];

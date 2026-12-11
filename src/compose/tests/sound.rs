@@ -134,6 +134,8 @@ fn new_sounds_sane() {
         ("dub_pad", 0, "pad"),
         ("dub_lead", 0, "supersaw"),
         ("dub_keys", 0, "fm_epiano"),
+        ("dub_reese", 2, "reese"),
+        ("dub_siren", 0, "chip_square"),
     ];
     let synth = |preset: &str, down: i32| {
         let o = ",".repeat(down as usize);
@@ -1350,12 +1352,48 @@ fn dubstep_sound() {
         }
     }
     let s = generate(Genre::Dubstep, SEEDS[0], &Options::default());
-    let (_, hf) = track_hf(&s, &["bass", "lead"]);
-    for (t, h) in ["bass", "lead"].iter().zip(&hf) {
+    let (idx, hf) = track_hf(
+        &s,
+        &[
+            "bass", "sub", "lead", "brk", "bongo", "chords", "clap", "hat",
+        ],
+    );
+    let of = |t: &str| &hf[idx.iter().position(|&i| s.tracks[i].name == t).unwrap()];
+    let (bass, sub) = (of("bass"), of("sub"));
+    println!(
+        "bass: 200 Hz〜2 kHz {:.1} dB (全体比)、sub との比 {:+.1} dB、<200 {:.1} dB",
+        db_ratio(bass.mid(), bass.total),
+        db_ratio(bass.mid(), sub.total),
+        db_ratio(bass.below200, bass.total)
+    );
+    // ウォブルの中音域 (うなり) はサブの全体より 5 dB 以上小さくしない (前は -7.4 dB)
+    if db_ratio(bass.mid(), sub.total) < -5.0 {
+        bad.push(format!(
+            "bass の中音域 {:.1} dB",
+            db_ratio(bass.mid(), sub.total)
+        ));
+    }
+    for t in ["brk", "bongo", "chords", "clap", "hat"] {
+        let h = of(t);
+        println!(
+            "{t}: >4k {:.1} / 3.2〜8k の山 {:+.1} dB",
+            h.ratio_db(4000.0),
+            h.peak_3k8k()
+        );
+    }
+    for t in ["bass", "lead"] {
+        let h = of(t);
         let r4 = h.ratio_db(4000.0);
-        println!("{t}: >4k {r4:.1} dB");
-        if r4 > -12.0 {
-            bad.push(format!("{t}: 4 kHz 以上 {r4:.1} dB"));
+        println!(
+            "{t}: >4k {r4:.1} / >2k {:.1} / 3.2〜8k の山 {:+.1} dB",
+            h.ratio_db(2000.0),
+            h.peak_3k8k()
+        );
+        if r4 > -12.0 || h.peak_3k8k() > 0.0 {
+            bad.push(format!(
+                "{t}: 4 kHz 以上 {r4:.1} dB、山 {:+.1} dB",
+                h.peak_3k8k()
+            ));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -1363,12 +1401,15 @@ fn dubstep_sound() {
 
 /// ダブステップの形 (20 曲、docs/genres.md「ダブステップ」): 136〜144 BPM、短調系 (3 度が短い) が 5 割以上、転調しない、
 /// セットアップ 8 小節と 8 小節単位のセクション。他ジャンル用のハーフタイムの演出 (ドロップの half time・アウトロの half time)
-/// は使わない。ドロップのベースはウォブルのパターン、最後のドロップにリード・コード・パッド・サブが揃う
+/// は使わない。ドロップのベースはウォブルのパターン、最後のドロップにリード・コード・パッド・サブが揃う。
+/// ジャングル・ダブの要素: どの曲もドロップにスネアのゴーストノート、ブレイクビーツ風のフィル・ボンゴ・コードの飛ばしは
+/// 15 曲以上、確率で入る要素 (密な刻み・シャッフル・スカンク・サイレン・リース) は 2 曲以上
 #[test]
 fn dubstep_shape() {
     use crate::score::SectionKind;
     let mut bad = vec![];
     let mut minor = 0;
+    let mut seen: BTreeMap<&str, u64> = BTreeMap::new();
     let n = 20;
     for seed in 1..=n {
         let s = generate(Genre::Dubstep, seed, &Options::default());
@@ -1402,6 +1443,51 @@ fn dubstep_shape() {
         if wob.iter().any(|c| !c.starts_with("bass_wob")) {
             bad.push(format!("{seed}: ドロップのベース {wob:?}"));
         }
+        // ジャングル・ダブの要素の clip (トラック, clip の名前の頭) → 曲数
+        let used = |t: &str, c: &str| {
+            s.tracks
+                .iter()
+                .filter(|x| x.name == t)
+                .flat_map(|x| &x.clips)
+                .any(|x| x.param.is_none() && x.clip.starts_with(c))
+        };
+        let in_drop = |t: &str, c: &str| {
+            s.tracks
+                .iter()
+                .filter(|x| x.name == t)
+                .flat_map(|x| &x.clips)
+                .filter(|x| x.param.is_none() && x.clip == c)
+                .any(|x| {
+                    s.sections.iter().any(|d| {
+                        d.kind == SectionKind::Drop && (d.at..d.at + d.bars).contains(&x.at.bar)
+                    })
+                })
+        };
+        if !in_drop("brk", "dub_ghost") && !in_drop("brk", "dub_ghost2") {
+            bad.push(format!("{seed}: ドロップにゴーストノートが無い"));
+        }
+        let throw = s
+            .tracks
+            .iter()
+            .filter(|x| x.name == "chords")
+            .flat_map(|x| &x.clips)
+            .any(|x| x.clip == "dub_throw_mix");
+        let reese = synth_name(&s, "bass").as_deref() == Some("DubReese");
+        for (k, on) in [
+            ("フィル", in_drop("brk", "fill_dub_brk")),
+            ("密な刻み", in_drop("brk", "dub_brk")),
+            ("シャッフル", used("hat", "dub_hat_shuf")),
+            (
+                "ボンゴ",
+                in_drop("bongo", "dub_shuffle") || in_drop("bongo", "dub_bongo"),
+            ),
+            ("スカンク", used("chords", "dchord_skank")),
+            ("飛ばし", throw),
+            ("サイレン", used("siren", "fx_dub_siren")),
+            ("リース", reese),
+        ] {
+            *seen.entry(k).or_insert(0) += on as u64;
+        }
         let last = s
             .sections
             .iter()
@@ -1421,6 +1507,17 @@ fn dubstep_shape() {
     println!("短調系 {minor} / {n}");
     if minor * 10 < n * 5 {
         bad.push(format!("短調系 {minor} / {n}"));
+    }
+    // 確率で入る要素は 20 曲のうち 2 曲以上 (フィル・ボンゴ・飛ばしはほぼ毎曲)
+    println!("{seen:?}");
+    for (k, &c) in &seen {
+        let lo = match *k {
+            "フィル" | "ボンゴ" | "飛ばし" => 15,
+            _ => 2,
+        };
+        if c < lo {
+            bad.push(format!("{k} {c} / {n} 曲"));
+        }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
@@ -2725,6 +2822,9 @@ pub(super) const HF_EDGES: [f64; 9] = [
 pub(super) struct Hf {
     lp: [[Bq; 4]; 9],
     pub(super) above: [f64; 9],
+    /// 200 Hz より下のエネルギー (中音域 200 Hz〜2 kHz の量を出すため)
+    lo: [Bq; 4],
+    pub(super) below200: f64,
     total: f64,
     /// 鳴っている 10 ms (トラックの最大の -40 dB 以上) のエネルギーの平均 (`track_hf` が埋める)
     pub(super) active: f64,
@@ -2735,6 +2835,8 @@ impl Hf {
         Hf {
             lp: HF_EDGES.map(|f| [Bq::lp(f); 4]),
             above: [0.0; 9],
+            lo: [Bq::lp(200.0); 4],
+            below200: 0.0,
             total: 0.0,
             active: 0.0,
         }
@@ -2745,6 +2847,12 @@ impl Hf {
             let y = f.iter_mut().fold(x, |y, b| b.run(y));
             *a += x * x - y * y;
         }
+        let y = self.lo.iter_mut().fold(x, |y, b| b.run(y));
+        self.below200 += y * y;
+    }
+    /// 200 Hz〜2 kHz のエネルギー
+    pub(super) fn mid(&self) -> f64 {
+        (self.total - self.below200 - self.above[0]).max(0.0)
     }
     pub(super) fn push_stereo(&mut self, pcm: &[f32]) {
         for f in pcm.chunks(2) {
