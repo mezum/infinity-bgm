@@ -127,18 +127,40 @@ pub(crate) fn verse_beat(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
+pub(crate) const SAW_BASS_GAIN: f32 = 1.93;
+pub(crate) const POLY_PAD_GAIN: f32 = 0.98;
+pub(crate) const SQUARE_LEAD_GAIN: f32 = 0.76;
+
 /// シンセウェーブの音程のあるパートとシンセタムのトラック
 pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "synthwave-sound");
     let lo = p.lead_oct;
     let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;
+    // 音色の候補 (専用の乱数。既存の乱数の並びは変えない)。倍率は同じフレーズのソロの RMS を揃える音量
+    let mut alt = Rng::new(p.seed, "preset:synthwave");
+    let (bass_p, bass_g) = *alt.pick(&[
+        (Preset::SynthBass, 1.0),
+        (Preset::SynthSawBass, SAW_BASS_GAIN),
+    ]);
+    let (pad_p, pad_g) = *alt.pick(&[
+        (Preset::SynthPad, 1.0),
+        (Preset::SynthPolyPad, POLY_PAD_GAIN),
+    ]);
+    let (lead_p, lead_g) = *alt.pick(&[
+        (Preset::SynthLead, 1.0),
+        (Preset::SynthSquareLead, SQUARE_LEAD_GAIN),
+    ]);
 
     // ベース: 16 分のシーケンスベース。キックで深めにうねらせる (サイドチェインのポンプ)
     let cut = (600.0 + 200.0 * rng.f()).round() as f32;
     b.track(
         "bass",
-        synth(Preset::SynthBass, |s| s.filter.cutoff = cut),
-        0.36,
+        // 曲ごとのカットオフ (600〜800 Hz) は synth_bass の 700 Hz に対する比で掛ける
+        synth(bass_p, |s| {
+            s.filter.cutoff = (s.filter.cutoff * cut / 700.0).round()
+        }),
+        0.36 * bass_g,
         0.0,
         vec![
             fx!(Eq {
@@ -154,8 +176,8 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     // パッド: Juno 風のコーラスで広げ、ホールを薄く。キックでうねらせる
     b.track(
         "pad",
-        synth(Preset::SynthPad, |_| {}),
-        0.12,
+        synth(pad_p, |_| {}),
+        0.12 * pad_g,
         0.0,
         vec![
             fx!(Eq {
@@ -250,8 +272,8 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     let dly = *rng.pick(&[0.75, 0.75, 1.0]);
     b.track(
         "lead",
-        synth(Preset::SynthLead, |_| {}),
-        0.24,
+        synth(lead_p, |_| {}),
+        0.24 * lead_g,
         0.0,
         vec![
             fx!(Eq {

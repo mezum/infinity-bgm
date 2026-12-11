@@ -135,6 +135,10 @@ pub(crate) fn level_rumble(s: &mut Score) {
     s.tracks[ri].volume = ((v * 1000.0).round() / 1000.0) as f32;
 }
 
+/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
+pub(crate) const PULSE_DRONE_GAIN: f32 = 0.68;
+pub(crate) const FM_PLUCK_GAIN: f32 = 0.72;
+
 /// テクノの音程のあるパートのトラック。`kick_tune` はキックの音程 (ランブルを同じ高さにする)、`ghost` はゴーストキックの有無
 pub(super) fn tracks(b: &mut Builder, p: &Plan, kick_tune: f32, ghost: bool) {
     let mut rng = Rng::new(p.seed, "techno-sound");
@@ -230,13 +234,23 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan, kick_tune: f32, ghost: bool) {
         );
     }
 
-    // ドローン / パッド: 暗いローパスを 16 拍でゆっくり揺らし、キックで軽くポンピング
+    // ドローン / パッド: 暗いローパスを 16 拍でゆっくり揺らし、キックで軽くポンピング。
+    // 音色の候補は専用の乱数 (既存の乱数の並びは変えない)。倍率はソロの RMS を揃える音量
+    let mut alt = Rng::new(p.seed, "preset:techno");
+    let (drone_p, drone_g) = *alt.pick(&[
+        (Preset::TechnoDrone, 1.0),
+        (Preset::TechnoPulseDrone, PULSE_DRONE_GAIN),
+    ]);
+    let (arp_p, arp_g) = *alt.pick(&[
+        (Preset::TechnoPluck, 1.0),
+        (Preset::TechnoFmPluck, FM_PLUCK_GAIN),
+    ]);
     b.track(
         "pad",
-        synth(Preset::TechnoDrone, |s| {
+        synth(drone_p, |s| {
             s.filter.lfo_period = *rng.pick(&[16.0, 16.0, 8.0]);
         }),
-        0.1,
+        0.1 * drone_g,
         0.0,
         vec![
             fx!(Eq {
@@ -281,8 +295,8 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan, kick_tune: f32, ghost: bool) {
     // アルペジオ: プラック + ディレイ (セクションでフィルタを開く)
     b.track(
         "arp",
-        synth(Preset::TechnoPluck, |_| {}),
-        0.12,
+        synth(arp_p, |_| {}),
+        0.12 * arp_g,
         0.0,
         vec![
             fx!(Eq { hp: 250.0 }),

@@ -18,7 +18,7 @@ cargo test --release -- --ignored motion_report --nocapture           # 半音�
 cargo test --release spice_rules -- --nocapture                       # dim / sus の必要条件と量の上限
 cargo test --release -- --ignored scale_report --nocapture            # メロディのスケール外の音とそのときのコード (SCALE_SEEDS・SCALE_GENRE、docs/melody.md 6.6)
 cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋律 (lead) のリズム: リフ・サビ・ドロップの音価・音数・同音・休符・食い (LEAD_SEEDS、docs/melody.md 6.7)
-cargo test --release -- --ignored euro_lines_report --nocapture       # ユーロビートのセクション × 主旋律のトラックの打数・音の長さ・和音の割合 (docs/melody.md 6.15)
+cargo test --release -- --ignored euro_lines_report --nocapture       # ユーロビートのセクション × 主旋律のトラックの打数・音の長さ・和音・分散和音の割合 (EURO_LINES_SEEDS、docs/melody.md 6.15)
 ```
 
 `mood_report` はシード 1〜`MOOD_SEEDS` (既定 100) をジャンルごとに作曲し (前の曲には合わせない)、最終的な譜面から数える
@@ -136,6 +136,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | euro beat のリフや主旋律の音があまり目立っていないので、もう少しアタックが強めになる様にして欲しい。主旋律もリフの様に刻んで欲しい (docs/melody.md 6.7、2026-12。アタックは音色側) | ユーロビートのサビの主旋律の音価の分布・1 小節の音数・2 拍以上の音の位置・同音の連続・休符・シンコペーション・発音位置 (`lead_rhythm_report`。改善前 8 分以下 51%・1 小節 5.0 音・2 拍以上の音の 54% がフレーズの途中、改善後 91%・7.4 音・0%) | 8 分以下の音 8 割以上、1 小節 6 音以上、2 拍以上の音はフレーズ末 (4 小節単位の最後の小節) だけ、B メロの音数はサビ未満 (`eurobeat_chorus_chops`、25 シード)。サビの 16 分 ≤ 0.2 (`eurobeat_shape`、リフとの対比)。下の 6.12 で置き換え |
 | euro-beat の主旋律はリフと同じ様な 16 分に刻みつつ元々長音にしていた部分を同じ音程で連打で鳴らすのが良いかも。音ももう少しアタック強めのリリース短めにするとより良いかも (docs/melody.md 6.12、docs/sound_design.md「ユーロビートのリード」、2026-12) | サビの鳴っている粒の音価・1 小節の打数・隣どうしが同じ高さの対・休符 (`lead_rhythm_report`、粒で数える。前 16 分 0.18・7.4 音・同じ高さ 0.19・休符 0.04、後 0.99・14.5 打・0.59・0.09)。リードの頭 − 胴・立ち上がり・16 分のリフの RMS (`euro_attack_report`。前 3.2〜3.7 dB、後 4.3〜5.2 dB) | 粒の 16 分 8 割以上・1 小節 10 打以上・同じ高さの対 4 割以上・2 小節の切れ目の直前 16 分が休符 7 割以上・連打のベロシティ 3 種類以上・B メロはサビ未満 (`eurobeat_chorus_chops`、25 シード)。サビの 16 分 ≥ 0.8 (`eurobeat_shape`)。頭 − 胴 3.5 dB 以上・立ち上がり 2 ms 以内・RMS −26.5 dBFS 以上 (`euro_lead_attack`) |
 | euro-beat はインスト系を想定しているので、ボーカルに対応するリードも 16 分で刻んで欲しい。それぞれのリードも下支えする低音を足した和音を利用して厚みを出したい (docs/melody.md 6.15、2026-12) | セクション × 主旋律のトラックの打数/小節・音の長さの分布・和音の打の割合 (`euro_lines_report`。A メロ 5.8 → 12.8 打・16 分 0.11 → 0.98、B メロ 1.8 → 11.2 打、和音の打 vox 0 → 0.94〜1.00・サビ 0.09 → 0.89・リフ 0 → 0.40)。曲の RMS・peak・<120 / 120–500 / 2k–8k / >8k・モノラル化 (`euro_loudness`。差は 0.16 dB 以内) | A / B / C メロの vox の粒の 16 分 8 割以上・1 小節 8 打以上でサビ未満、落ちサビは刻まない (`eurobeat_verse_chops`)。下支えは主旋律の打と同時・3〜9 半音下・構成音・MIDI 52 以上・主旋律より弱い、和音の打 サビ・vox 6 割以上・リフ 2.5 割以上 (`eurobeat_underpin`) |
+| euro-beat のリードは下支えの音に加えてアルペジオ化しても良いかもしれない (docs/melody.md 6.15 の追記、2026-12) | 分散和音の出る曲の割合・セクションごとの分散和音の打の割合・伴奏の arp と同時に鳴る打と音域の差 (`euro_lines_report`、`EURO_LINES_SEEDS=40`。16 / 40 曲、arp と 1 オクターブ以内 7%)。曲の RMS・peak・帯域・モノラル化 (`euro_loudness`。差 0.19 dB 以内) | 出る曲 3〜7 割、分散した音は拍の頭に来ない・旋律の 3〜9 半音下・構成音・MIDI 52 以上・旋律より弱い、拍の頭は旋律の打 (`eurobeat_spread`) |
 | euro-beat とかのために orchestra hit 音源が欲しいかも (docs/sound_design.md「オーケストラヒット」、2026-12) | 1 発の帯域 (<120 / 120–500 / 500–2k / 2k–8k / >8k)・重心・4 kHz / 8 kHz より上・立ち上がり・−20 dB までの時間 (`orch_hit_report`。旧 <120 −21〜−31 dB・>4k −11〜−14 dB・−20 dB まで 150〜175 ms、新 −12〜−17・−15〜−19・130〜165 ms)、使いどころごとの数 | <120 Hz −20 dB 以上・>4 kHz −13 dB 以下・立ち上がり 3 ms 以内・−20 dB まで 200 ms 以内、ドロップ頭・フレーズ頭・キメ・リフの合いの手がどれも出る、1 曲 20 発以内 (`orch_hit_sound`、25 曲) |
 | メインメロディは盛り上がるところは数音だけ和音にできると良いかも (docs/melody.md 6.5) | ハモリの数・位置 (セクション)・音程の分布・3 和音の割合 (`harmony_notes_report`。1 曲 6 箇所前後、最後のドロップが最も多い) | 盛り上がるセクション (ドロップ相当、リフを除く) の外に 0、1 セクション 8 小節あたり 2 箇所・1 曲 16 箇所まで、主旋律がトップノート、コードトーン、主旋律・構成音・ベースと半音の衝突 0、合計の音量の跳ね 2.5 dB 以内、ハモリのある曲 8 割以上 (`lead_harmony`)。主旋律の指標はハモリを除いて数える |
 | (盛り上がり) | 最後のドロップが最高音 | ハウス・トランス・EDM は 8 割以上 (`climax_alignment`) |
@@ -296,6 +297,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `eurobeat_chorus_chops`
   - `eurobeat_verse_chops`
   - `eurobeat_underpin`
+  - `eurobeat_spread`
   - `lead_harmony`
   - `build_roll`
   - `build_roll_after_away_return`
@@ -318,6 +320,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 - `sound.rs`
   - `sound_chains`
   - `new_sounds_sane`
+  - `new_presets_level_matched`
   - `reverse_ends_on_bar`
   - `rev_crash_lengths`
   - `transition_fx_variety`
@@ -359,6 +362,9 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `euro_sabi_vs_riff`
   - `lead_alt_switch`
   - `orch_hit_sound`
+- `expression.rs`
+  - `velocity_has_dynamics`
+  - `filter_moves_in_songs`
 - `stereo.rs`
   - `stereo_width_and_mono`
   - `holds_step_at_section_heads`
@@ -380,7 +386,10 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
 | `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
+| `reports/expression.rs` | `expression_report` |
+| `reports/presets.rs` | `new_preset_report` |
 | `reports/title.rs` | `title_report` |
+| `reports/sameness.rs` | `sameness_report` (曲どうしの似かより: 次元ごとの選択肢の数とエントロピー・組の数・一致率・連続再生。docs/variety.md) |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
 
 作曲以外のレポートは各ファイルのテストにある: `dj.rs` の `tempo_report`・`kind_distribution`・`skip_timing`・`soak`・`loudness_report` (繋ぎの音量の跳ね。回帰テストは `tail_transitions_keep_loudness`)、

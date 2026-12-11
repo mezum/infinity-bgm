@@ -151,6 +151,14 @@ fn new_sounds_sane() {
         ("disco_keys", 0, "fm_epiano"),
         ("disco_gtr", 0, "pluck"),
         ("disco_vox", 0, "supersaw"),
+        // 候補が 1 つだった役割の追加 (同じトラックのもう一方の候補と比べる)
+        ("synth_saw_bass", 2, "synth_bass"),
+        ("synth_poly_pad", 0, "synth_pad"),
+        ("synth_square_lead", 0, "synth_lead"),
+        ("deep_string_pad", 0, "deep_pad"),
+        ("techno_pulse_drone", 0, "techno_drone"),
+        ("techno_fm_pluck", 0, "techno_pluck"),
+        ("dub_bell_keys", 0, "dub_keys"),
     ];
     let synth = |preset: &str, down: i32| {
         let o = ",".repeat(down as usize);
@@ -218,6 +226,96 @@ fn new_sounds_sane() {
         let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
         if !x.iter().all(|v| v.is_finite()) || r < -50.0 || peak > 0.88 {
             bad.push(format!("{kind}: RMS {r:.1} peak {peak:.2}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// (追加したプリセット, オクターブ下げ, 比べる既存のプリセット = 同じトラックのもう一方の候補)
+pub(super) const NEW_PRESETS: [(&str, i32, &str); 7] = [
+    ("synth_saw_bass", 2, "synth_bass"),
+    ("synth_poly_pad", 0, "synth_pad"),
+    ("synth_square_lead", 0, "synth_lead"),
+    ("deep_string_pad", 0, "deep_pad"),
+    ("techno_pulse_drone", 0, "techno_drone"),
+    ("techno_fm_pluck", 0, "techno_pluck"),
+    ("dub_bell_keys", 0, "dub_keys"),
+];
+
+/// 1 音色のソロ (`new_sounds_sane` と同じフレーズ: 8 分の上下 + 全音符の和音)
+pub(super) fn phrase(preset: &str, down: i32) -> Vec<f32> {
+    let o = ",".repeat(down as usize);
+    let clip =
+        format!("{{ notes: \"1{o}:8 3{o} 5{o} 8{o} 5{o} 3{o} 1{o}:4 | [1{o} 3{o} 5{o}]:1\" }}");
+    render_one(
+        &format!("{{type: synth, preset: {preset}}}"),
+        &clip,
+        "1",
+        "none",
+        3,
+    )
+    .pcm
+}
+
+/// (RMS dB, スペクトルの重心の目安 Hz, アタック ms, 和音の減衰 ms, 広がり = 1 − L/R 相関)
+pub(super) fn traits(x: &[f32]) -> (f64, f64, f64, f64, f64) {
+    let m = measure(x);
+    // `MASTER_BANDS` の 20 Hz 以上の 8 帯の中心 (Hz、対数の中点) を帯のエネルギーで重み付けした対数の平均
+    let centers = [
+        49.0f64, 245.0, 1000.0, 2830.0, 5660.0, 9800.0, 15500.0, 22000.0,
+    ];
+    let w: Vec<f64> = master_bands(x).0[1..]
+        .iter()
+        .map(|b| 10f64.powf(b / 10.0))
+        .collect();
+    let c =
+        (w.iter().zip(centers).map(|(w, c)| w * c.ln()).sum::<f64>() / w.iter().sum::<f64>()).exp();
+    // 5 ms ごとの RMS の包絡
+    let hop = 240;
+    let env: Vec<f64> = x
+        .chunks(hop * 2)
+        .map(|f| (f.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / f.len() as f64).sqrt())
+        .collect();
+    let ms = |i: usize| i as f64 * 5.0;
+    // 最初の音: 頭から 1 音 (8 分 = 0.207 秒) の中の最大の -3 dB に届くまで
+    let first = &env[..41];
+    let pk = first.iter().cloned().fold(0.0, f64::max);
+    let att = first.iter().position(|&v| v >= pk * 0.708).map_or(0.0, ms);
+    // 和音 (2 小節目の頭 = 1.655 秒) の最大から -20 dB まで (小節の終わりまでに落ちなければ小節の長さ)
+    let (a, e) = (331, 662.min(env.len()));
+    let ch = &env[a..e];
+    let (ip, cp) = ch
+        .iter()
+        .enumerate()
+        .fold((0, 0.0), |m, (i, &v)| if v > m.1 { (i, v) } else { m });
+    let dec = ch[ip..]
+        .iter()
+        .position(|&v| v < cp * 0.1)
+        .map_or(ms(e - a - ip), ms);
+    (m.rms_db, c, att, dec, 1.0 - m.corr)
+}
+
+/// 追加したプリセット (候補が 1 つだった役割の別案) は、作曲の音量の倍率を掛けると同じフレーズのソロの RMS が
+/// もう一方の候補と ±1.5 dB 以内 (曲の中で音色が替わっても音量が揃う)
+#[test]
+fn new_presets_level_matched() {
+    use crate::compose::sound::{deephouse, dubstep, synthwave, techno};
+    let gain = |p: &str| match p {
+        "synth_saw_bass" => synthwave::SAW_BASS_GAIN,
+        "synth_poly_pad" => synthwave::POLY_PAD_GAIN,
+        "synth_square_lead" => synthwave::SQUARE_LEAD_GAIN,
+        "deep_string_pad" => deephouse::STRING_PAD_GAIN,
+        "techno_pulse_drone" => techno::PULSE_DRONE_GAIN,
+        "techno_fm_pluck" => techno::FM_PLUCK_GAIN,
+        "dub_bell_keys" => dubstep::BELL_KEYS_GAIN,
+        _ => unreachable!(),
+    };
+    let mut bad = vec![];
+    for (p, down, base) in NEW_PRESETS {
+        let d = rms_db(&phrase(p, down)) + 20.0 * (gain(p) as f64).log10()
+            - rms_db(&phrase(base, down));
+        if d.abs() > 1.5 {
+            bad.push(format!("{p}: {base} との差 {d:+.1} dB"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -1736,8 +1834,10 @@ fn synthwave_sound() {
         }
         match &s.tracks.iter().find(|t| t.name == "lead").unwrap().inst {
             crate::score::Instrument::Synth(p)
-                if p.preset == Some(crate::synth::Preset::SynthLead)
-                    && p.voices == 1
+                if matches!(
+                    p.preset,
+                    Some(crate::synth::Preset::SynthLead | crate::synth::Preset::SynthSquareLead)
+                ) && p.voices == 1
                     && p.glide > 0.0 => {}
             _ => bad.push(format!("{seed}: リードがモノのグライドでない")),
         }
