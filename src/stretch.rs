@@ -17,7 +17,7 @@
 
 use std::f32::consts::PI;
 
-/// 伸縮の範囲 (倍率 1 ± 8%)
+/// 伸縮器が対応する範囲 (倍率 1 ± 8%)。DJ が実際に使うのはこれより狭い [`crate::dj::MAX_DJ_STRETCH`] (± 5%)
 pub const MAX_STRETCH: f64 = 0.08;
 /// 継ぎ目のクロスフェードの長さ (フレーム、約 8 ms)
 pub const XF: usize = 384;
