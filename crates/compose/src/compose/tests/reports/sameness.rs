@@ -2,7 +2,7 @@
 //! 2 曲の一致率、連続再生で直近の曲と同じものが来る割合を、ジャンルごとに数える (譜面だけ。描画はしない)。
 //! `cargo test --release -p ibgm-compose -- --ignored --nocapture sameness_report` (曲数は `SAMENESS_SEEDS`、既定 100)
 
-use super::super::sound::{LAYERS, MAIN_ORDER};
+use super::super::sound::{LAYERS, LEAD_LAYERS, MAIN_ORDER};
 use crate::compose::transition::Fx;
 use crate::compose::*;
 use crate::score::{Instrument, SectionKind};
@@ -66,12 +66,11 @@ fn is_melody_track(name: &str) -> bool {
     ) || LAYERS.contains(&name)
 }
 
-/// 音色の呼び名: シンセはプリセット (無ければ発振器)、ドラムは種類 / キット。揺らぎ (`vary`) の値の違いは数えない
+/// 音色の呼び名: シンセはプリセット (無ければ発振器) と作りの違い (ユニゾンの数・サブ・osc2・デューティ。
+/// `lead_layers::sig`。同じプリセットから作った芯の候補を区別する)、ドラムは種類 / キット / 部品の変種。揺らぎ (`vary`) の値の違いは数えない
 fn timbre(inst: &Instrument) -> String {
     match inst {
-        Instrument::Synth(p) => p
-            .preset
-            .map_or(format!("osc {:?}", p.osc), |x| format!("{x:?}")),
+        Instrument::Synth(_) => crate::compose::sound::lead_layers::sig(inst),
         Instrument::Drum(d) => format!("{:?}/{:?}/{}", d.kind, d.kit, d.var),
     }
 }
@@ -224,6 +223,17 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         .iter()
         .find(|t| t.name == lead_name)
         .map_or("-".into(), |t| format!("{lead_name} {}", timbre(&t.inst)));
+    // 主旋律の層 (`sound::lead_layers`。lead に重ねるトラック) も主旋律の音色に含める
+    let layers: Vec<String> = LEAD_LAYERS
+        .iter()
+        .filter_map(|n| s.tracks.iter().find(|t| t.name == *n))
+        .map(|t| format!(" + {} {}", t.name, timbre(&t.inst)))
+        .collect();
+    let lead = if lead_name == "lead" {
+        lead + &layers.concat()
+    } else {
+        lead
+    };
     dims.push(("旋律", "主旋律の音色".into(), lead.clone()));
     if let Some(d) = first_drop(&mel) {
         dims.push((

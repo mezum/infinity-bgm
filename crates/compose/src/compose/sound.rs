@@ -37,6 +37,7 @@ const KICK_PEAK_DB: f32 = 0.0;
 pub(super) mod deephouse;
 pub(super) mod dubstep;
 pub(super) mod expression;
+pub(super) mod lead_layers;
 pub(super) mod nudisco;
 pub(super) mod synthwave;
 pub(super) mod techno;
@@ -1015,6 +1016,51 @@ fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
                     mid2: 2.0,
                     mid2_freq: 1500.0,
                     lp: 5000.0
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                tail(0.75, 0.15),
+            ],
+            (Follow::Chord, 0),
+        );
+    } else if matches!(g, Genre::Edm | Genre::Trance) {
+        // EDM・トランス: 展開の直前の合いの手 (transition::orch_fills) だけ。90 年代のレイヴ / トランスのスタブ (ORCH5 の
+        // サンプルそのもの) として同じ音源と crush を使う。中域の持ち上げ (mid2) は無し。1 発の RMS はユーロビートと同じくらい
+        b.track(
+            "orch",
+            synth(Some(Preset::OrchHit), |_| {}),
+            0.14,
+            0.0,
+            vec![
+                fx!(Crush {
+                    bits: 8.0,
+                    downsample: 2.0,
+                    mix: 0.5
+                }),
+                fx!(Eq {
+                    hp: 70.0,
+                    lp: 5000.0
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                tail(0.75, 0.15),
+            ],
+            (Follow::Chord, 0),
+        );
+    } else if g == Genre::NuDisco {
+        // ニューディスコ: ストリングスのヒット (ディスコの定番のスタブ)。パッドと同じストリングスマシンを立ち上がり 5 ms・
+        // 減衰 0.15 秒・サステイン 0 の短いスタッカートにし、1 オクターブ下の根音の濁りはハイパスで抜く。1 発の RMS は
+        // ユーロビートのオケヒと揃える (0.12 では 6 dB 小さく、合いの手の小節の帯域がほぼ増えなかった)
+        b.track(
+            "orch",
+            synth(Some(Preset::DiscoStrings), |s| {
+                (s.attack, s.decay, s.sustain, s.release) = (0.005, 0.15, 0.0, 0.12);
+            }),
+            0.22,
+            0.0,
+            vec![
+                fx!(Eq {
+                    hp: 200.0,
+                    mid2: -2.0,
+                    mid2_freq: 3500.0
                 }),
                 sidechain(3.0, 4.0, 2.0, 100.0),
                 tail(0.75, 0.15),
@@ -2603,6 +2649,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
         Genre::NuDisco => {}   // 鍵盤・ギター・ストリングスは nudisco.rs の合成の音色で作る
     }
     lead_alt(b, p);
+    lead_layers::apply(b, p);
 }
 
 /// `from` の配置 (ノート・オートメーション) のうち、`pick` のセクションの小節で始まるものを `to` に移す。
@@ -2774,37 +2821,10 @@ fn euro_split_riff(b: &mut Builder, p: &Plan) {
     move_secs(b, p, "lead", "riff", true, |s| {
         matches!(s.part, Riff | Outro)
     });
-    // 層 1 (lead): 中央の芯。厚いリード (euro_thick_lead) のユニゾンを狭く寄せ (5 声・広がり 0.4)、1 オクターブ上の
-    // 矩形波 (薄い輝きの層) と 1 オクターブ下の saw (胴) はそのまま。頭は 1 ms で立ち上げ、フィルタのエンベロープを速く
-    // 深く (+3 oct、40 ms)、ピッチの落ち (1 オクターブ・30 ms) とノイズのクリック (20 ms) で 1 音ずつ粒を立てる。
-    // 持続はリフ (`punch` の 0.35) より残す (サビの長い音が痩せない)
-    let core = synth(Some(Preset::EuroThickLead), |s| {
-        (s.unison, s.detune, s.spread) = (5, 0.15, 0.4);
-        (s.osc2_level, s.noise, s.noise_decay) = (0.3, 0.3, 0.02);
-        adsr(s, 0.001, 0.05, 0.35, 0.06);
-        let f = &mut s.filter;
-        (f.cutoff, f.env, f.decay) = (9000.0, 3.0, 0.04);
-        route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
-    });
-    // 層 2 のチェーンは lead と同じ (残響は lead のホールに任せて外す)
-    let mut fx = b
-        .tracks
-        .iter()
-        .find(|t| t.name == "lead")
-        .map(|t| t.fx.clone())
-        .unwrap_or_default();
-    fx.retain(|f| !matches!(f, FxSpec::Reverb(_)));
+    // 層 1 (lead): 中央の芯。厚いリードを狭く寄せ、頭を立てたもの (`lead_layers::euro_thick_core`)
+    let core = lead_layers::euro_thick_core();
     swap_inst(b, "lead", core, EURO_SABI_VOL);
-    // 層 2 (lead_wide): 左右いっぱいに広げたデチューンの saw (スーパーソー)。芯より 6 dB 小さく、頭は芯に任せて
-    // 少し遅らせる (2 ms)
-    let wide = synth(Some(Preset::Supersaw), |s| {
-        (s.unison, s.detune, s.detune_shape) = (9, 0.35, 1.45);
-        (s.spread, s.uni_mix, s.voices) = (1.0, 1.0, 4);
-        adsr(s, 0.002, 0.1, 0.5, 0.1);
-        s.filter.cutoff = 7000.0;
-    });
-    b.track("lead_wide", wide, EURO_SABI_VOL * 0.6, 0.0, fx, def);
-    copy_notes(b, p, "lead", "lead_wide", &[super::Part::Drop], None, false);
+    // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ (今までの左右いっぱいのスーパーソー `lead_wide` も候補の 1 つ)
 }
 
 /// `from` のノートの配置のうち `parts` のセクションで始まるもの (セットアップに掛かる pickup を除く) を `to` に写す (`mv` なら `from` から消す)。

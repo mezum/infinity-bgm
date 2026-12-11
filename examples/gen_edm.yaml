@@ -38,33 +38,36 @@ clips:
   acc_332:
     notes: x:4. x x:4
   acc_332_pluck:
-    notes: "[1 3 5 8]:8 .:4 [1 3 5 8]:8 .:4 [1 3 5 8]:8 ."
+    notes: "[1 3 5 8]:8@106 .:4 [1 3 5 8]:8@93 .:4 [1 3 5 8]:8@101 ."
   acc_dot8:
     notes: x:8. x x x x:8 x
   acc_dot8_pluck:
-    notes: "[1 3 5 8]:16 .:8 [1 3 5 8]:16 .:8 [1 3 5 8]:16 .:8 [1 3 5 8]:16 .:8 [1 3 5 8]:16 . [1 3 5 8] ."
+    notes: "[1 3 5 8]:16@111 .:8 [1 3 5 8]:16@93 .:8 [1 3 5 8]:16@99 .:8 [1 3 5 8]:16@91 .:8 [1 3 5 8]:16@106 . [1 3 5 8]@99 ."
   acc_stop:
     notes: x x .:2
   acc_stop_pluck:
-    notes: "[1 3 5 8]:8 . [1 3 5 8] . .:2"
+    notes: "[1 3 5 8]:8@101 . [1 3 5 8]@99 . .:2"
   arp_up:
-    notes: 1:16 3 5 8 1 3 5 8 1 3 5 8 1 3 5 8
+    notes: >-
+      1:16@113 3@91 5@104 8@99 1@102 3@89 5 8@102 1@103 3@91 5@101 8 1@105 3@93 5@104
+      8
   backbeat:
-    notes: . x . x
+    notes: . x@99 . x@101
   bass_dot4:
-    notes: 1:4. 1 1:4
+    notes: 1:4.@106 1@92 1:4@102
   bass_electro:
-    notes: 1:16 . 8 1 . 8 . . 1 . . 8 . 1 . .
+    notes: 1:16@116 . 8@95 1@97 . 8@88 . . 1@114 . . 8@87 . 1@98 . .
   bass_electro_f:
     notes: >-
-      1:16 . 8 1 . 8 . . 1 . . 8 . 1 . . | 1 . 8 1 . 8 . . 1 . . 8 . 1 . . | 1 . 8 1
-      . 8 . . 1 . . 8 . 1 . . | 1 . 8 1 . 8 . . 1 . . 8 . . . .
+      1:16@122 . 8@97 1@96 . 8@84 . . 1@114 . . 8@88 . 1@97 . . | 1@119 . 8@95 1@93 .
+      8@88 . . 1@114 . . 8@88 . 1@96 . . | 1@121 . 8@94 1@94 . 8@87 . . 1@111 . . 8@87
+      . 1@95 . . | 1@118 . 8@97 1@97 . 8@88 . . 1@112 . . 8@88 . . . .
   bass_gallop16:
-    notes: .:16 . 1 1@80 . . 1 1@80 . . 1 1@80 . . 1 1@80
+    notes: .:16 . 1@101 1@78 . . 1@102 1@80 . . 1@97 1@81 . . 1@102 1@80
   bass_gallop16_setup:
-    notes: .:16 . 1 1@80 . . 1 1@80 . . 1 1@80 . . 1 1@80
+    notes: .:16 . 1@99 1@78 . . 1@101 1@82 . . 1@98 1@82 . . 1@102 1@79
   bass_gallop16_setup_f:
-    notes: .:16 . 1 1@80 . . 1 1@80 . . 1 1@80 . . . .
+    notes: .:16 . 1@99 1@79 . . 1 1@79 . . 1@103 1@80 . . . .
   bass_hit:
     notes: 1:2 .
   chord_hit:
@@ -72,7 +75,7 @@ clips:
   delay_throw:
     env: 0=0.2 2=0.2 2=0.5 4=0.5
   eighths:
-    notes: x:8 x@70 x x@70 x x@70 x x@70
+    notes: x:8 x@69 x@99 x@72 x x@72 x@98 x@69
   fill:
     notes: .:2 x:16 x@80 x@90 x@100 x@90 x@105 x@115 x@127
   fill_bass_appr:
@@ -100,6 +103,12 @@ clips:
   fx_in_8:
     pickup: 8.0
     notes: x:8b
+  fx_orch_fill8:
+    notes: .:2 [1, 1 5 8 10]:8 [1, 1 5 8 10] [1, 1 5 8 10] [1, 1 5 8 10]
+  fx_orch_filldot:
+    notes: .:2 [1, 1 5 8 10]:8. [1, 1 5 8 10] [1, 1 5 8 10]:8
+  fx_orch_hit:
+    notes: "[1, 1 5 8 10] .:2."
   gap_in_3_3.98:
     env: 0=1 3=1 3=0 3.98=0 3.98=1 4=1
   gap_tail_3_0.45:
@@ -184,18 +193,34 @@ clips:
     env: 0=0.28 1=0.28
   hold_0.28_63.9375:
     env: 0=0.28 63.9375=0.28
+  hold_0.2_127.9375:
+    env: 0=0.2 127.9375=0.2
   hold_0.2_59.9375:
     env: 0=0.2 59.9375=0.2
   hold_0.2_63.9375:
     env: 0=0.2 63.9375=0.2
+  hold_0.2_95.9375:
+    env: 0=0.2 95.9375=0.2
   hold_0.3:
     env: 0=0.3 1=0.3
+  hold_0.35:
+    env: 0=0.35 1=0.35
+  hold_0.35_127.9375:
+    env: 0=0.35 127.9375=0.35
+  hold_0.35_95.9375:
+    env: 0=0.35 95.9375=0.35
   hold_0.38_31.9375:
     env: 0=0.38 31.9375=0.38
+  hold_0.4:
+    env: 0=0.4 1=0.4
   hold_0.45_31.9375:
     env: 0=0.45 31.9375=0.45
   hold_0.49:
     env: 0=0.49 1=0.49
+  hold_0.4_127.9375:
+    env: 0=0.4 127.9375=0.4
+  hold_0.4_95.9375:
+    env: 0=0.4 95.9375=0.4
   hold_0.5:
     env: 0=0.5 1=0.5
   hold_0.7:
@@ -246,30 +271,30 @@ clips:
     env: 0=5500 31.9375=5500
   hook1:
     pickup: 1.0
-    notes: 3:16 3 4 5 | 6:8. 5 4:8 3 3 1:4
+    notes: 3:16@89 3@91 4@96 5@96 | 6:8.@116 5@112 4:8@99 3 3@99 1:4@98
   hook10:
     pickup: 1.0
-    notes: 2:16 3 4 5 | 6:8. 5 4:8 3 3 1:4
+    notes: 2:16@89 3@92 4@94 5@101 | 6:8.@116 5@110 4:8@104 3@98 3@97 1:4@97
   hook11:
     pickup: 1.0
-    notes: 2#:16 4 4# 5# | 6:8. 5 4:8 3 3 1:4
+    notes: 2#:16@87 4@98 4#@97 5# | 6:8.@115 5@108 4:8 3@97 3@98 1:4@97
   hook2:
-    notes: 4:8. 3:8 .:16 2:8 1 1 6,:4
+    notes: 4:8.@114 3:8@103 .:16 2:8@99 1@93 1@93 6,:4@96
   hook3:
-    notes: 5:8. 3 2:8 3 2 1:4
+    notes: 5:8.@111 3@104 2:8@90 3@97 2@93 1:4@103
   hook4:
-    notes: 5:8. 4 5:8 2:2
+    notes: 5:8.@103 4 5:8@97 2:2
   hook5:
-    notes: 1':8. 6 3:8 3 3 1:4
+    notes: 1':8.@113 6@107 3:8@96 3@91 3@91 1:4@99
   hook6:
-    notes: 5:8. 4 3:8 2 2 7,:4
+    notes: 5:8.@113 4@108 3:8@94 2@92 2@94 7,:4@97
   hook7:
-    notes: 1:8. 3 1:8 5 4:16 5:8 .:8.
+    notes: 1:8. 3@102 1:8@92 5@107 4:16@94 5:8@104 .:8.
   hook8:
     pickup: 0.75
-    notes: 1:16 3 5 | 6:8. 5 4:8 3 3 1:4
+    notes: 1:16@86 3@92 5@97 | 6:8.@116 5@110 4:8@99 3@99 3@98 1:4
   hook9:
-    notes: 1:8. 3 1:8 1:2
+    notes: 1:8.@99 3@107 1:8@91 1:2@102
   melroll1:
     notes: >-
       6:4.@70 4@71 6:4@73 | 6:4.@75 4@76 6:4@78 | 5:4.@80 5:8@81 5:4.@82 5:8@84 |
@@ -287,15 +312,15 @@ clips:
       . 5@106 . 5@107 . 5@107 . 5@107 . 5@107 . 5@107 . 5@107 . 5@107 . 5@108 . 5@108 .
       5@108 . 5@108 . .:4
   mod_bass:
-    notes: 1 1 1 1
+    notes: 1@101 1@101 1@98 1
   offbeat:
-    notes: .:8 x . x . x . x
+    notes: .:8 x . x@102 . x@97 . x@101
   pad:
     notes: "[1 3 5]:1"
   perc_tribal:
-    notes: x:16 . . x . . x . . . x . . x . .
+    notes: x:16@117 . . x@90 . . x@101 . . . x@99 . . x@91 . .
   pluck:
-    notes: "[1 3 5 8]:8 .:16 [1 3 5 8]:8 .:16 [1 3 5 8]:8 . [1 3 5 8] .:16 [1 3 5 8]:8 .:16"
+    notes: "[1 3 5 8]:8@113 .:16 [1 3 5 8]:8@96 .:16 [1 3 5 8]:8@97 . [1 3 5 8]@99 .:16 [1 3 5 8]:8@94 .:16"
   ramp_0.06_0.32_8:
     env: 0=0.06 32=0.32
   ramp_0.172_0.49_8:
@@ -315,13 +340,13 @@ clips:
   rise1:
     notes: 6,:1@70 | 1@70
   rise2:
-    notes: 2:1@70 | 2@70
+    notes: 2:1@72 | 2@68
   rise3:
-    notes: 6:1@70 | 6:2@70 5:4@70 .
+    notes: 6:1@71 | 6:2@69 5:4@70 .
   rise4:
-    notes: 3:1@70 | 3:2@70 4@70
+    notes: 3:1@69 | 3:2@70 4@71
   rise5:
-    notes: 5:1@70 | 7:2.@70 .:4
+    notes: 5:1@71 | 7:2.@69 .:4
   riser8:
     notes: x:31b
   roll8:
@@ -331,7 +356,9 @@ clips:
       x x x x x x x x x x x x x x x x x x | x x x x x x x x x x x x x x x x x x x x x x
       x x .:4
   sixteenths:
-    notes: x:16 x@55 x@80 x@55 x x@55 x@80 x@55 x x@55 x@80 x@55 x x@55 x@90 x@60
+    notes: >-
+      x:16@103 x@54 x@81 x@56 x@97 x@54 x@79 x@57 x@98 x@55 x@82 x@57 x@98 x@54 x@93
+      x@59
   sweep_1200_7000_8:
     env: 0=1200 32=7000
     curve: exp
@@ -357,13 +384,13 @@ clips:
     env: 0=400 32=6000
     curve: exp
   theme1:
-    notes: 6:4. 3 3:4 | 3 1 1:2
+    notes: 6:4.@104 3@93 3:4@101 | 3@102 1 1:2@99
   theme2:
-    notes: 4:4. 4 1:4 | 1 1 6,:2
+    notes: 4:4.@106 4@92 1:4@98 | 1@106 1 6,:2@97
   theme3:
-    notes: 5:4. 3 2:4 | 3 2 1:2
+    notes: 5:4.@108 3@91 2:4@97 | 3@107 2@97 1:2@99
   theme4:
-    notes: 5:4. 2 5:4 | 2:1
+    notes: 5:4.@102 2@93 5:4@99 | 2:1@105
 tracks:
 - name: kick
   inst: {type: drum, kind: kick, tune: 2.0, decay: 1.01, kit: bigroom}
@@ -613,6 +640,46 @@ tracks:
   - {clip: fx_hit_8, at: 89}
   - {clip: gap_in_3_3.98, at: 40, param: input}
   - {clip: gap_tail_4_0.35, at: 40, param: fx.delay.feedback}
+- name: orch
+  inst:
+    type: synth
+    preset: orch_hit
+    osc: saw
+    attack: 0.001
+    decay: 0.29
+    sustain: 0.0
+    release: 0.071
+    filter:
+      cutoff: 1210.0
+      env: 1.59
+      lfo_period: 32.0
+    osc2_level: 0.41
+    noise: 0.35
+    mods:
+    - {src: env2, dst: pitch, depth: 0.5}
+    - {src: env2, dst: detune, depth: 0.8}
+    - {src: velocity, dst: cutoff, depth: 0.6}
+  volume: 0.14
+  pan: -0.55
+  fx:
+  - {type: crush, downsample: 2.0, mix: 0.5}
+  - {type: eq, hp: 65.0, lp: 5169.0}
+  - {type: comp, threshold: -4.0, attack: 2.0, release: 112.0, source: kick}
+  - {type: delay, time: 0.5, feedback: 0.29, mix: 0.15, lowcut: 300.0}
+  clips:
+  - {clip: fx_orch_fill8, at: 16, follow: chord}
+  - {clip: fx_orch_hit, at: 17, follow: chord}
+  - {clip: fx_orch_filldot, at: 24, follow: chord}
+  - {clip: fx_orch_hit, at: 25, follow: chord}
+  - {clip: fx_orch_filldot, at: 48, follow: chord}
+  - {clip: fx_orch_hit, at: 49, follow: chord}
+  - {clip: hold_0.35_127.9375, at: 1, param: filter.lfo_depth}
+  - {clip: hold_0_31.9375, at: 33, param: filter.lfo_depth}
+  - {clip: gap_in_3_3.98, at: 40, param: input}
+  - {clip: gap_tail_4_0.29, at: 40, param: fx.delay.feedback}
+  - {clip: hold_0.35_95.9375, at: 41, param: filter.lfo_depth}
+  - {clip: hold_0_31.9375, at: 65, param: filter.lfo_depth}
+  - {clip: hold_0.35, at: 73, param: filter.lfo_depth}
 - name: kick_sc
   inst: {type: drum, kind: kick, tune: 2.0, decay: 1.01, kit: bigroom}
   volume: 0.0
@@ -654,6 +721,7 @@ tracks:
       reso: 0.33
       env: 2.44
       decay: 0.12
+      lfo_period: 32.0
   volume: 0.26
   fx:
   - {type: drive, amount: 2.79, mix: 0.53}
@@ -678,7 +746,13 @@ tracks:
   - {clip: bass_gallop16, at: 73, loop: 16, octave: -2, follow: root}
   - {clip: bass_gallop16, at: 89, loop: 7, octave: -2, follow: root}
   - {clip: bass_hit, at: 96, octave: -2, follow: root}
+  - {clip: hold_0.2_127.9375, at: 1, param: filter.lfo_depth}
+  - {clip: hold_0_31.9375, at: 33, param: filter.lfo_depth}
   - {clip: gap_in_3_3.98, at: 40, param: input}
+  - {clip: hold_0.2_95.9375, at: 41, param: filter.lfo_depth}
+  - {clip: hold_0_31.9375, at: 65, param: filter.lfo_depth}
+  - {clip: hold_0.2_63.9375, at: 73, param: filter.lfo_depth}
+  - {clip: hold_0, at: 89, param: filter.lfo_depth}
   - {clip: sweep_1500_150_4, at: 93, param: filter.cutoff}
 - name: pad
   inst:
@@ -792,6 +866,7 @@ tracks:
       cutoff: 930.0
       reso: 0.21
       env: 2.53
+      lfo_period: 32.0
     mods:
     - {src: velocity, dst: cutoff, depth: 0.8}
   volume: 0.13
@@ -815,10 +890,15 @@ tracks:
   - {clip: acc_stop_pluck, at: 80, follow: chord_near}
   - {clip: pluck, at: 81, loop: 8, follow: chord_near}
   - {clip: pluck, at: 89, loop: 4, follow: chord_near}
+  - {clip: hold_0.35_127.9375, at: 1, param: filter.lfo_depth}
   - {clip: hold_0.103_319.9375, at: 9, param: volume}
   - {clip: hold_1.259_319.9375, at: 9, param: fx.width2.amount}
+  - {clip: hold_0_31.9375, at: 33, param: filter.lfo_depth}
   - {clip: gap_in_3_3.98, at: 40, param: input}
   - {clip: gap_tail_4_0.3, at: 40, param: fx.delay.feedback}
+  - {clip: hold_0.35_95.9375, at: 41, param: filter.lfo_depth}
+  - {clip: hold_0_31.9375, at: 65, param: filter.lfo_depth}
+  - {clip: hold_0.35, at: 73, param: filter.lfo_depth}
   - {clip: hold_0.13, at: 89, param: volume}
   - {clip: hold_1, at: 89, param: fx.width2.amount}
 - name: arp
@@ -838,6 +918,7 @@ tracks:
       reso: 0.28
       env: 2.51
       decay: 0.12
+      lfo_period: 16.0
   volume: 0.12
   fx:
   - {type: eq, hp: 238.0}
@@ -852,19 +933,24 @@ tracks:
   - {clip: arp_up, at: 41, loop: 16, follow: chord_scale}
   - {clip: arp_up, at: 65, loop: 8, follow: chord_scale}
   - {clip: arp_up, at: 73, loop: 16, follow: chord_scale}
+  - {clip: hold_0.4_127.9375, at: 1, param: filter.lfo_depth}
   - {clip: hold_4000_95.9375, at: 9, param: filter.cutoff}
   - {clip: hold_0.085_319.9375, at: 9, param: volume}
   - {clip: hold_1.413_319.9375, at: 9, param: fx.width1.amount}
   - {clip: sweep_1500_7000_8, at: 33, param: filter.cutoff}
   - {clip: ramp_0.22_0.4_8, at: 33, param: fx.delay.mix}
+  - {clip: hold_0_31.9375, at: 33, param: filter.lfo_depth}
   - {clip: gap_in_3_3.98, at: 40, param: input}
   - {clip: gap_tail_4_0.36, at: 40, param: fx.delay.feedback}
   - {clip: hold_0.22_95.9375, at: 41, param: fx.delay.mix}
   - {clip: hold_4000_95.9375, at: 41, param: filter.cutoff}
+  - {clip: hold_0.4_95.9375, at: 41, param: filter.lfo_depth}
   - {clip: sweep_1500_7000_8, at: 65, param: filter.cutoff}
   - {clip: ramp_0.22_0.4_8, at: 65, param: fx.delay.mix}
+  - {clip: hold_0_31.9375, at: 65, param: filter.lfo_depth}
   - {clip: hold_0.22, at: 73, param: fx.delay.mix}
   - {clip: hold_4000, at: 73, param: filter.cutoff}
+  - {clip: hold_0.4, at: 73, param: filter.lfo_depth}
   - {clip: hold_0.12, at: 89, param: volume}
   - {clip: hold_1, at: 89, param: fx.width1.amount}
 - name: lead
@@ -878,9 +964,12 @@ tracks:
     sustain: 0.6
     release: 0.164
     filter:
-      cutoff: 6282.0
+      cutoff: 4528.0
       reso: 0.11
     osc2_level: 0.37
+    mods:
+    - {src: env2, dst: pitch, depth: 4.0}
+    - {src: velocity, dst: cutoff, depth: 0.6}
   volume: 0.18
   fx:
   - {type: drive, amount: 2.3, mix: 0.41}
@@ -971,13 +1060,14 @@ tracks:
     release: 0.199
     filter:
       mode: lp
-      cutoff: 5443.0
+      cutoff: 3923.0
       reso: 0.15
     lfo1:
       rate: 5.5
       delay: 0.25
     mods:
     - {src: lfo1, dst: pitch, depth: 0.1}
+    - {src: velocity, dst: cutoff, depth: 0.6}
   volume: 0.07
   pan: 0.6
   fx:

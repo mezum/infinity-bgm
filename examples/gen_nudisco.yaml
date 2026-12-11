@@ -109,6 +109,10 @@ clips:
   fx_in_8:
     pickup: 8.0
     notes: x:8b
+  fx_orch_filldot:
+    notes: .:2 [1, 1 5 8 10]:8. [1, 1 5 8 10] [1, 1 5 8 10]:8
+  fx_orch_hit:
+    notes: "[1, 1 5 8 10] .:2."
   gap_in_2_2.48:
     env: 0=1 2=1 2=0 2.48=0 2.48=1 4=1
   gap_in_2_3.98:
@@ -141,6 +145,8 @@ clips:
     env: 0=0.34 4=0.34 4=0 4.5=0 4.5=0.34
   gap_tail_4_0.35:
     env: 0=0.35 4=0.35 4=0 4.5=0 4.5=0.35
+  gap_tail_4_0.36:
+    env: 0=0.36 4=0.36 4=0 4.5=0 4.5=0.36
   harm1:
     notes: .:2. 7,:4@60 | 3:8.@60 5@60 5,:2@60 .:8
   harm10:
@@ -721,6 +727,44 @@ tracks:
   - {clip: fx_hit_8, at: 129}
   - {clip: gap_in_2_3.98, at: 80, param: input}
   - {clip: gap_tail_4_0.35, at: 80, param: fx.delay.feedback}
+- name: orch
+  inst:
+    type: synth
+    preset: disco_strings
+    osc: saw
+    attack: 0.006
+    decay: 0.171
+    sustain: 0.0
+    release: 0.122
+    filter:
+      cutoff: 1669.0
+      reso: 0.09
+      lfo_period: 32.0
+    mods:
+    - {src: lfo1, dst: pitch, depth: 0.08}
+    - {src: velocity, dst: cutoff, depth: 0.6}
+  volume: 0.22
+  pan: 0.55
+  fx:
+  - {type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 205.0}
+  - {type: comp, threshold: -4.0, attack: 2.0, release: 126.0, source: kick}
+  - {type: delay, feedback: 0.36, mix: 0.13, lowcut: 300.0}
+  clips:
+  - {clip: fx_orch_filldot, at: 24, follow: chord}
+  - {clip: fx_orch_hit, at: 25, follow: chord}
+  - {clip: fx_orch_filldot, at: 40, follow: chord}
+  - {clip: fx_orch_hit, at: 41, follow: chord}
+  - {clip: hold_0.35_95.9375, at: 1, param: filter.lfo_depth}
+  - {clip: hold_0_31.9375, at: 25, param: filter.lfo_depth}
+  - {clip: hold_0.35_31.9375, at: 33, param: filter.lfo_depth}
+  - {clip: hold_0_31.9375, at: 41, param: filter.lfo_depth}
+  - {clip: hold_0.35_95.9375, at: 49, param: filter.lfo_depth}
+  - {clip: hold_0_31.9375, at: 73, param: filter.lfo_depth}
+  - {clip: gap_in_2_3.98, at: 80, param: input}
+  - {clip: gap_tail_4_0.36, at: 80, param: fx.delay.feedback}
+  - {clip: hold_0.35_95.9375, at: 81, param: filter.lfo_depth}
+  - {clip: hold_0_31.9375, at: 105, param: filter.lfo_depth}
+  - {clip: hold_0.35, at: 113, param: filter.lfo_depth}
 - name: bass
   inst:
     type: synth

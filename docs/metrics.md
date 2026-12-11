@@ -138,6 +138,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | euro-beat はインスト系を想定しているので、ボーカルに対応するリードも 16 分で刻んで欲しい。それぞれのリードも下支えする低音を足した和音を利用して厚みを出したい (docs/melody.md 6.15、2026-12) | セクション × 主旋律のトラックの打数/小節・音の長さの分布・和音の打の割合 (`euro_lines_report`。A メロ 5.8 → 12.8 打・16 分 0.11 → 0.98、B メロ 1.8 → 11.2 打、和音の打 vox 0 → 0.94〜1.00・サビ 0.09 → 0.89・リフ 0 → 0.40)。曲の RMS・peak・<120 / 120–500 / 2k–8k / >8k・モノラル化 (`euro_loudness`。差は 0.16 dB 以内) | A / B / C メロの vox の粒の 16 分 8 割以上・1 小節 8 打以上でサビ未満、落ちサビは刻まない (`eurobeat_verse_chops`)。下支えは主旋律の打と同時・3〜9 半音下・構成音・MIDI 52 以上・主旋律より弱い、和音の打 サビ・vox 6 割以上・リフ 2.5 割以上 (`eurobeat_underpin`) |
 | euro-beat のリードは下支えの音に加えてアルペジオ化しても良いかもしれない (docs/melody.md 6.15 の追記、2026-12) | 分散和音の出る曲の割合・セクションごとの分散和音の打の割合・伴奏の arp と同時に鳴る打と音域の差 (`euro_lines_report`、`EURO_LINES_SEEDS=40`。16 / 40 曲、arp と 1 オクターブ以内 7%)。曲の RMS・peak・帯域・モノラル化 (`euro_loudness`。差 0.19 dB 以内) | 出る曲 3〜7 割、分散した音は拍の頭に来ない・旋律の 3〜9 半音下・構成音・MIDI 52 以上・旋律より弱い、拍の頭は旋律の打 (`eurobeat_spread`) |
 | euro-beat とかのために orchestra hit 音源が欲しいかも (docs/sound_design.md「オーケストラヒット」、2026-12) | 1 発の帯域 (<120 / 120–500 / 500–2k / 2k–8k / >8k)・重心・4 kHz / 8 kHz より上・立ち上がり・−20 dB までの時間 (`orch_hit_report`。旧 <120 −21〜−31 dB・>4k −11〜−14 dB・−20 dB まで 150〜175 ms、新 −12〜−17・−15〜−19・130〜165 ms)、使いどころごとの数 | <120 Hz −20 dB 以上・>4 kHz −13 dB 以下・立ち上がり 3 ms 以内・−20 dB まで 200 ms 以内、ドロップ頭・フレーズ頭・キメ・リフの合いの手がどれも出る、1 曲 20 発以内 (`orch_hit_sound`、25 曲) |
+| euro-beat など、オケヒが入っても問題ないジャンルで展開直前の 0.5 〜 1 小節の間に 8 分 4 回とか付点リズムで鳴らす合いの手オケヒ (docs/sound_design.md「展開の直前の合いの手」、2026-12) | 合いの手のある曲の割合・1 曲のか所数・形・変わり目の種類・ロール / フィル / 吸い込み系の FX / ギャップ / チャイム / キメ / 既存のオケヒと同じ小節の数 (`orch_fill_places --nocapture`。前は 0、後 20 曲でユーロビート 19・EDM 16・トランス 16・ニューディスコ 17 曲、1 曲 2.9〜3.1 か所)。曲の RMS・peak、合いの手の小節の帯域・>4k・3〜8 kHz の山・モノラル化の前後 (`orch_fill_report`。500 Hz〜2 kHz だけ +0.1〜+0.5 dB、他は ±0.1 dB) | 変わり目 (セクションの頭か、サビ・リフの途中の 8 小節フレーズの頭) の直前の 1 小節、1 曲 4 か所以下、次の小節の頭に 1 発、ロール・ギャップ・チャイム・キメ・既存のオケヒと同じ小節に無い、出る曲 ユーロビート 6 割・他 3 割以上、対象外の 6 ジャンルに orch トラックが無い (`orch_fill_places`、20 曲)。オケヒの 1 曲 20 発の上限は合いの手を数えない (`orch_hit_sound`) |
 | メインメロディは盛り上がるところは数音だけ和音にできると良いかも (docs/melody.md 6.5) | ハモリの数・位置 (セクション)・音程の分布・3 和音の割合 (`harmony_notes_report`。1 曲 6 箇所前後、最後のドロップが最も多い) | 盛り上がるセクション (ドロップ相当、リフを除く) の外に 0、1 セクション 8 小節あたり 2 箇所・1 曲 16 箇所まで、主旋律がトップノート、コードトーン、主旋律・構成音・ベースと半音の衝突 0、合計の音量の跳ね 2.5 dB 以内、ハモリのある曲 8 割以上 (`lead_harmony`)。主旋律の指標はハモリを除いて数える |
 | (盛り上がり) | 最後のドロップが最高音 | ハウス・トランス・EDM は 8 割以上 (`climax_alignment`) |
 | build の前にメロディがあったら少しずつロールしていく様にメロディを build においた方が良い。急にメロディがなくなるから盛り下がる (docs/melody.md 6.9、2026-12) | ロールのあるビルドの数・直前の主旋律との対応・ロールの音のコードトーン率・発音間隔の詰まり方・強さの変化 (`build_roll --nocapture`。改善前 0、改善後 ハウス 20 / 42・トランス 39 / 39・EDM 44 / 44 ビルド) | 直前の最後の 2 小節に主旋律があるビルドにだけロール (テクノは無し)、コードトーン、最後の 1 拍は空き、最後の 2 小節の発音間隔は半拍以下、最後の小節は 32 分まで詰まる (8 割以上。2026-12 の要望「ロール中のメロディの最後の方は 32 分間隔まで細かくなる様にして欲しいかも」)、強さは単調に上がる (`build_roll`)。ロールのあるビルドでロール (主役) − 伴奏 +2 dB 以上 (`lead_stands_out`) |
@@ -174,6 +175,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | 主旋律の音源がずっと一緒だと耳が疲れてしまうので、サビ以外のところで一時的に変えておく展開も用意すると良いかも (docs/sound_design.md「主旋律の一時的な音色替え」) | 1 曲の中で主旋律が使う音色の数と同じ音色が続く最長の時間 (`lead_timbre_report`)、替えた音色と lead のソロの RMS の差 (`lead_alt_report`) | 3 ジャンル × 20 曲で lead_alt が 5〜15 曲・音源が lead と違う・ドロップ / サビ・アウトロで始まる配置が無い・RMS ±2.5 dB、ほかのジャンルには入らない (`lead_alt_switch`) |
 | キックの音が重低音を抑えて低音〜中音域のアタックを追加した方がキレが上がるかも (docs/sound_design.md「キックのキレ」) | キック 1 発の帯域 (<60 / 60–120 / 120–500 / 500–2k / >2k)・ピークまでの時間・最初の 10 / 30 ms の割合・30 ms の 100 Hz〜2 kHz・120 Hz 未満の余韻 (-20 dB まで)・基音の下がり方・クレスト・DJ の低域カットで残る量、曲中のドロップ 8 小節のキック、曲全体の RMS / peak・120 Hz 未満・モノラル化・4〜22 kHz (`kick_report`)、ポンピング (`pump_report`) | ジャンルごとに seed 1〜3 の 1 発で 60 Hz 未満が上限以下・30 ms の 100 Hz〜2 kHz が下限以上・余韻が上限以下 (`kick_punch`)。big room の長い尾は `edm_sound` (450 ms 以上) |
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: ドラムの部品の変種 (docs/sound_design.md「ドラムの部品の変種」) | 部品ごと・変種ごとの 1 発の RMS / peak の差・重心・余韻 (`drum_var_report`)、100 曲のドラムの音色の組の数と直近 5 曲に同じ組の割合 (`sameness_report`)、変種を固定したポンピング (`PUMP_KICK_VAR=0〜2 pump_report`) | 10 ジャンル × 243 通りのループで有限・peak が標準の組 + 1 dB 以下・8 kHz より上が標準 + 2 dB 以下・クラップが埋もれない (`drum_var_combos`。相性の表で弾く組は除く)、キックの全変種で `kick_punch` |
+| 今の音源数だと似たパターンが多くて曲のバリエーションが広くないから、組み合わせ爆発を意図的に起こしてマンネリ感を消したい (主旋律の音色。docs/sound_design.md「主旋律の層」) | 主旋律の音色 (lead + 層) の種類と直近 5 曲に同じ主旋律の音色がある割合 (`sameness_report`)、全組み合わせのソロの RMS・層の大きさ・帯域・モノラル化 (`lead_layers_report`)、曲の RMS・peak (`song_levels_report`) | 全組み合わせのソロ: NaN なし・peak 0.95 未満・RMS が基準の組 ±1.5 dB・層の大きさが目標 ±3 dB・2〜8 kHz が芯 + 3 dB 以内・モノラル化 -1.5 dB 以内 (`lead_layers_sane`) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -366,6 +368,9 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `euro_sabi_vs_riff`
   - `lead_alt_switch`
   - `orch_hit_sound`
+  - `orch_fill_places`
+- `lead_layers.rs`
+  - `lead_layers_sane`
 - `expression.rs`
   - `velocity_has_dynamics`
   - `filter_moves_in_songs`
@@ -388,10 +393,11 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` `lead_rhythm_report` `euro_lines_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` `drum_var_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` `drum_var_report` `orch_fill_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/expression.rs` | `expression_report` |
 | `reports/presets.rs` | `new_preset_report` |
+| `reports/lead_layers.rs` | `lead_layers_report` (主旋律の層の全組み合わせのソロの特徴量) `song_levels_report` (ジャンル × `SEEDS` の曲の RMS・peak) |
 | `reports/title.rs` | `title_report` |
 | `reports/sameness.rs` | `sameness_report` (曲どうしの似かより: 次元ごとの選択肢の数とエントロピー・組の数・一致率・連続再生。docs/variety.md) |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
