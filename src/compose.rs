@@ -3142,6 +3142,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     ending::setup_bass(b, p);
     form::vary(b, p);
     transition::transitions(b, p);
+    transition::orch_hits(b, p);
     rhythm::accents(b, p);
 }
 

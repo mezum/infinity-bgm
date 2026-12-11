@@ -399,7 +399,7 @@ OHat   ..x...x...x...x.   (短い減衰で 4 つ目の休みを聞かせる)
 docs/melody.md 6.12)。音色は新プリセット `euro_hyper_saw` (saw × 7 + 1 オクターブ上の矩形波 + ノイズ、アタック 1 ms・リリース 50 ms、`drive` を重ねる) を既定 (2/3 の曲) にし、従来の `euro_lead`・supersaw + 矩形波も時々使う。`euro_lead` は 2 回目以降のリフとサビ後半のオクターブ上の重ね (lead2) に使う。
 
 ### 4.7 音色・編成
-- 【補】トラック: Kick / Snare+Clap / Hats / Tamb / Crash / オクターブベース (鋸歯状波、短いエンベロープ、LPF 1.2 kHz) / Synth lead (supersaw 7 ボイス+矩形波 1 オクターブ上) / Brass stab (鋸歯状波 3 osc、A 10 ms、フィルタエンベロープでブラス的な立ち上がり) / Harp (三角波+短い減衰の pluck) / Strings pad / Orchestra hit (鋸歯状波とノイズの和音を 1 発、ディケイ 300 ms) / 歌メロ代用リード (矩形波 + ビブラート 5.5 Hz、深さ ±20 セント、遅延 200 ms)。
+- 【補】トラック: Kick / Snare+Clap / Hats / Tamb / Crash / オクターブベース (鋸歯状波、短いエンベロープ、LPF 1.2 kHz) / Synth lead (supersaw 7 ボイス+矩形波 1 オクターブ上) / Brass stab (鋸歯状波 3 osc、A 10 ms、フィルタエンベロープでブラス的な立ち上がり) / Harp (三角波+短い減衰の pluck) / Strings pad / Orchestra hit (鋸歯状波とノイズの和音を 1 発、ディケイ 300 ms。本ツールは弦・金管・打楽器を重ねた共通の `orch_hit` で、ドロップ頭・キメ・サビのフレーズ頭・リフの合いの手に。docs/sound_design.md「オーケストラヒット」) / 歌メロ代用リード (矩形波 + ビブラート 5.5 Hz、深さ ±20 セント、遅延 200 ms)。
 - 【補】リードは 1/8 付点ディレイ (フィードバック 25%) を左右に振り分ける。リバーブは短め (プレート 1.2 s)。サイドチェインはハウスより浅く (−3〜−4 dB)。
 
 ### 4.8 単調さ回避

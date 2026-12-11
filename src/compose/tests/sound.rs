@@ -111,7 +111,7 @@ fn new_sounds_sane() {
         ("bigroom_pluck", 0, "pluck"),
         ("bigroom_growl", 2, "reese"),
         ("euro_brass", 0, "supersaw"),
-        ("euro_orch_hit", 0, "stab"),
+        ("orch_hit", 0, "stab"),
         ("euro_bass", 2, "fm_bass"),
         ("euro_lead", 0, "supersaw"),
         ("chip_tri", 1, "chip_square"),
@@ -279,7 +279,14 @@ fn transition_fx_variety() {
                 .filter(|t| FX_TRACKS.contains(&t.name.as_str()))
             {
                 // オートメーション (ギャップの入力ゲイン) は数えない
-                for p in t.clips.iter().filter(|p| p.param.is_none()) {
+                // オートメーションと、オーケストラヒットの編曲上の使いどころ (キメの 3+3+2・リフの 4 拍目の合いの手。
+                // 変わり目の FX ではないので小節の途中にある) は数えない
+                let arranged = |c: &str| c.starts_with("fx_orch_") && c != "fx_orch_hit";
+                for p in t
+                    .clips
+                    .iter()
+                    .filter(|p| p.param.is_none() && !arranged(&p.clip))
+                {
                     let name = FX_TRACKS.iter().find(|n| **n == t.name).unwrap();
                     *count.entry(name).or_default() += 1;
                     let sec = s.sections.iter().rfind(|x| x.at <= p.at.bar).unwrap();
@@ -624,6 +631,75 @@ fn chiptune_sound() {
             .any(|f| matches!(f, FxSpec::Crush(c) if c.downsample >= 2.0 && c.bits <= 8.0))
         {
             bad.push(format!("{seed} キックが DPCM 風でない"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// オーケストラヒット (docs/sound_design.md「オーケストラヒット」): 1 発 (曲の orch トラック、チェーン込み) は低弦・ティンパニの
+/// 重さがあり (<120 Hz が全体の −20 dB 以上。旧 euro_orch_hit は −21〜−31)、4 kHz より上は −13 dB 以下 (旧 −11〜−14、
+/// ベル系の高音の指摘)、立ち上がり 3 ms 以内・−20 dB まで 200 ms 以内。使いどころ (25 曲): ドロップ頭のほかにキメの 3+3+2・
+/// サビの途中のフレーズ頭・リフの 4 拍目の合いの手がどれも出て、1 曲 20 発以内 (やりすぎない。25 曲の平均 10 発)
+#[test]
+fn orch_hit_sound() {
+    let mut bad = vec![];
+    let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+    for seed in SEEDS.iter().copied().chain(100..120) {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let Some(t) = s.tracks.iter().find(|t| t.name == "orch") else {
+            continue;
+        };
+        let mut n = 0;
+        for p in t.clips.iter().filter(|p| p.param.is_none()) {
+            let hits = s.clips[&p.clip].notes.as_ref().map_or(0, |q| {
+                q.0.iter()
+                    .filter(|x| matches!(x, crate::score::Token::Note { .. }))
+                    .count()
+            });
+            n += hits;
+            let mid = p.at.bar > 1
+                && s.sections
+                    .iter()
+                    .all(|x| x.at != p.at.bar || p.clip != "fx_orch_hit");
+            let kind = match p.clip.as_str() {
+                "fx_orch_hit" if mid => "フレーズ頭",
+                "fx_orch_hit" => "セクション頭",
+                k => k,
+            };
+            *kinds.entry(kind.into()).or_default() += 1;
+        }
+        if n > 20 {
+            bad.push(format!("seed {seed}: {n} 発"));
+        }
+        if SEEDS.contains(&seed) {
+            let pcm = solo_pcm(&s, "orch", transition::ORCH_HIT, Follow::Chord, 0).unwrap();
+            let h = hit_feats(&pcm);
+            let mut hf = Hf::new();
+            hf.push_stereo(&pcm);
+            if h.bands[0] < -20.0
+                || hf.ratio_db(4000.0) > -13.0
+                || h.attack_ms > 3.0
+                || h.t20_ms > 200.0
+            {
+                bad.push(format!(
+                    "seed {seed}: <120 {:.1} dB / >4k {:.1} dB / 立ち上がり {} ms / -20 dB {} ms",
+                    h.bands[0],
+                    hf.ratio_db(4000.0),
+                    h.attack_ms,
+                    h.t20_ms
+                ));
+            }
+        }
+    }
+    println!("{kinds:?}");
+    for k in [
+        "セクション頭",
+        "フレーズ頭",
+        "fx_orch_kime",
+        "fx_orch_beat4",
+    ] {
+        if !kinds.contains_key(k) {
+            bad.push(format!("{k} が無い: {kinds:?}"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
