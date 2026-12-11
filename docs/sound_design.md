@@ -406,7 +406,8 @@ vox の EDM は最初 PWM パッドにしたが、ユーロビートの矩形波
 | `bass_off` | `..1...1...1...1.` | ルート | × | 全ダンス (ヴァース) |
 | `bass_roll` | `.111.111.111.111` (2・3 発目を弱く) | ルート | × | トランス |
 | `bass_roll16` | `1111111111111111` | ルート | ○ | トランス |
-| `bass_gallop16` | `..11..11..11..11` | ルート | × | トランス |
+| `bass_gallop16` | `..11..11..11..11` | ルート | × | トランス・EDM・ハウス系のイントロ |
+| `bass_off16` | `..1...11..1...11` (8 分裏と裏の 16 分 2 つの交互) | ルート | × | ハウス・ディープハウス・トランス・テクノ (イントロ・ヴァース・ドロップ) |
 | `bass_pump` | `1.1.1.1.` (8 分、表にアクセント) | ルート | ○ | ハウス・ビルド・ユーロビートの A メロ |
 | `bass_house` | `1..1..b7.1...5..` | ルート・♭7・5 | ○ | ハウス |
 | `bass_tresillo` | `1..1..8.1..1..5.` (3+3+2 × 2) | ルート・オクターブ・5 | ○ | ハウス |
@@ -429,9 +430,9 @@ vox の EDM は最初 PWM パッドにしたが、ユーロビートの矩形波
 
 | ジャンル | 主パターンの候補 | 疎なパターンの候補 |
 |---|---|---|
-| house | house / off / tresillo / funk / pump / acid | off / tresillo / funk |
-| trance | roll ×2 / off / roll16 / gallop16 / acid | off / gallop16 |
-| edm | off / electro / sus / dot8 / dot4 | off / dot8 / dot4 |
+| house | house / off / tresillo / funk / pump / acid / off16 | off / tresillo / funk / off16 |
+| trance | roll ×2 / off / roll16 / gallop16 / acid / off16 | off / gallop16 / off16 |
+| edm | off / electro / sus / dot8 / dot4 / gallop16 | off / dot8 / dot4 / gallop16 |
 | eurobeat | off ×6 / oct / gallop / oct16 (裏打ちが 2/3) | off ×2 / pump |
 | chiptune | oct / tri_arp / tri_root5 / tri_walk | tri_arp / tri_walk / tri_root5 |
 

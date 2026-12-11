@@ -722,8 +722,38 @@ fn bass_root_degree() {
     assert_eq!(root_degree("4#"), None);
 }
 
+/// ベース (チップチューンは三角波) の小節ごとのリズムを、セクションの種類ごとに (4 分間隔だけで刻む小節, 音が 2 つ以上ある小節)
+/// にまとめる。4 分間隔だけ = 小節内の発音の間隔がすべて 1 拍 (8 分裏の `bass_off`・4 分のウォーキングなど)
+pub(super) fn quarter_bass_bars(s: &crate::score::Score) -> Vec<(String, usize, usize)> {
+    let name = if s.genre == Genre::Chiptune {
+        "tri"
+    } else {
+        "bass"
+    };
+    let ev = stats::expand(s, name);
+    let mut out: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for sec in &s.sections {
+        for bar in sec.at..sec.at + sec.bars {
+            let a = (bar - 1) as f64 * 4.0;
+            let on: Vec<f64> = ev
+                .iter()
+                .filter(|e| e.beat >= a - 1e-6 && e.beat < a + 4.0 - 1e-6)
+                .map(|e| e.beat)
+                .collect();
+            if on.len() < 2 {
+                continue;
+            }
+            let q = on.windows(2).all(|w| (w[1] - w[0] - 1.0).abs() < 1e-6);
+            let e = out.entry(format!("{:?}", sec.kind)).or_default();
+            (e.0, e.1) = (e.0 + q as usize, e.1 + 1);
+        }
+    }
+    out.into_iter().map(|(k, (q, n))| (k, q, n)).collect()
+}
+
 /// ベースのリズムパターン: ジャンルごとに 4 種類以上がシードとセクションで選ばれ、ジャンル間で分布が違う
-/// (小節数の割合の全変動距離が 0.3 以上)。アプローチノートが入る。`--nocapture` で分布を出す
+/// (小節数の割合の全変動距離が 0.3 以上)。アプローチノートが入る。ダンス系は 4 分間隔だけで刻む小節が 3 割以下
+/// (イントロは 5 割以下)。`--nocapture` で分布とセクションの種類ごとの 4 分間隔だけの小節の割合を出す
 #[test]
 fn bass_pattern_distribution() {
     let mut dist: Vec<BTreeMap<String, f64>> = vec![];
@@ -731,8 +761,14 @@ fn bass_pattern_distribution() {
     for g in GENRES {
         let mut m: BTreeMap<String, f64> = BTreeMap::new();
         let mut fills = 0;
+        // セクションの種類ごとの (4 分間隔だけの小節, ベースのある小節)
+        let mut quarter: BTreeMap<String, (usize, usize)> = BTreeMap::new();
         for seed in SEEDS.iter().copied().chain(100..120) {
             let s = generate(g, seed, &Options::default());
+            for (sec, q, n) in quarter_bass_bars(&s) {
+                let e = quarter.entry(sec).or_default();
+                (e.0, e.1) = (e.0 + q, e.1 + n);
+            }
             for t in s
                 .tracks
                 .iter()
@@ -783,6 +819,31 @@ fn bass_pattern_distribution() {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+        let (q, n) = quarter
+            .values()
+            .fold((0, 0), |a, (q, n)| (a.0 + q, a.1 + n));
+        println!(
+            "  4 分間隔だけの小節 {:.0}% ({})",
+            100.0 * q as f64 / n.max(1) as f64,
+            quarter
+                .iter()
+                .map(|(k, (q, n))| format!("{k} {:.0}%", 100.0 * *q as f64 / (*n).max(1) as f64))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        // 4 分間隔だけで刻む小節 (8 分裏の `bass_off` など) に偏らない (感想「4 分音符のみのパターン以外が欲しい」)。
+        // ユーロビートの 8 分の裏打ちとチップチューンのウォーキングは様式なので除く。改善前はダンス系で全体 28〜38%、
+        // イントロ 100%・セットアップ 72〜100%
+        let intro = quarter
+            .get("Intro")
+            .map_or(0.0, |x| x.0 as f64 / x.1.max(1) as f64);
+        if !matches!(g, Genre::Eurobeat | Genre::Chiptune)
+            && (q as f64 > 0.3 * n as f64 || intro > 0.5)
+        {
+            bad.push(format!(
+                "{g:?}: 4 分間隔だけの小節 {q} / {n}、イントロ {intro:.2}"
+            ));
+        }
         // アウトロの締め (bass_hit / bass_kime) と持続音を除いて 4 種類以上
         let kinds = m
             .keys()

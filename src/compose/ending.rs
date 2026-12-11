@@ -328,6 +328,7 @@ pub(super) fn chip_setup(b: &mut Builder, s: &Sec) {
 /// ダンス系のイントロ (セットアップの後、曲としての導入。ドラムは最初から揃っている)
 pub(super) fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pad: &str) {
     let (a, n) = (s.at, s.bars);
+    let bass = super::rhythm::intro_bass(p);
     let half = n / 2;
     b.put("kick", "four", a, n);
     b.put("hat", "eighths", a, n);
@@ -338,18 +339,18 @@ pub(super) fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pa
     match p.intro {
         IntroKind::Standard | IntroKind::Teaser => {
             // セットアップから続くので頭から (途中で抜いて入れ直すと途切れて聞こえる)
-            b.put("bass", "bass_off", a, n);
+            b.put("bass", bass, a, n);
             b.put("pad", pad, a, n);
             b.sweep("pad", "filter.cutoff", a, n, 300.0, 2500.0);
         }
         IntroKind::DrumsFirst => {
             b.put("perc", p.kit.perc, a, n);
-            b.put("bass", "bass_off", a, n);
+            b.put("bass", bass, a, n);
             b.put("pad", pad, a + half, n - half);
             b.sweep("pad", "filter.cutoff", a + half, n - half, 300.0, 2500.0);
         }
         IntroKind::FilterOpen => {
-            b.put("bass", "bass_off", a, n);
+            b.put("bass", bass, a, n);
             b.sweep("bass", "filter.cutoff", a, n, 150.0, 1200.0);
             b.put("pad", pad, a, n);
             b.sweep("pad", "filter.cutoff", a, n, 200.0, 2500.0);
