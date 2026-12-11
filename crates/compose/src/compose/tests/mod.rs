@@ -8,6 +8,7 @@
 mod common;
 mod expression;
 mod harmony;
+mod lead_layers;
 mod melody;
 mod mood;
 mod reports;

@@ -1984,10 +1984,7 @@ fn euro_sabi_report() {
         } else {
             "lead"
         };
-        let sabi: Vec<&str> = ["lead", "lead_wide"]
-            .into_iter()
-            .filter(|n| s.tracks.iter().any(|t| t.name == *n))
-            .collect();
+        let sabi = super::super::sound::lead_stack(&s);
         for (label, name, stack) in [
             ("synth riff", riff, vec![riff]),
             ("sabi", "lead", sabi.clone()),

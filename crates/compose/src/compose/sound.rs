@@ -37,6 +37,7 @@ const KICK_PEAK_DB: f32 = 0.0;
 pub(super) mod deephouse;
 pub(super) mod dubstep;
 pub(super) mod expression;
+pub(super) mod lead_layers;
 pub(super) mod synthwave;
 pub(super) mod techno;
 pub(super) mod vary;
@@ -2544,6 +2545,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
         Genre::Synthwave => {} // 鍵盤・ブラスは synthwave.rs の合成の音色で作る
     }
     lead_alt(b, p);
+    lead_layers::apply(b, p);
 }
 
 /// `from` の配置 (ノート・オートメーション) のうち、`pick` のセクションの小節で始まるものを `to` に移す。
@@ -2715,37 +2717,10 @@ fn euro_split_riff(b: &mut Builder, p: &Plan) {
     move_secs(b, p, "lead", "riff", true, |s| {
         matches!(s.part, Riff | Outro)
     });
-    // 層 1 (lead): 中央の芯。厚いリード (euro_thick_lead) のユニゾンを狭く寄せ (5 声・広がり 0.4)、1 オクターブ上の
-    // 矩形波 (薄い輝きの層) と 1 オクターブ下の saw (胴) はそのまま。頭は 1 ms で立ち上げ、フィルタのエンベロープを速く
-    // 深く (+3 oct、40 ms)、ピッチの落ち (1 オクターブ・30 ms) とノイズのクリック (20 ms) で 1 音ずつ粒を立てる。
-    // 持続はリフ (`punch` の 0.35) より残す (サビの長い音が痩せない)
-    let core = synth(Some(Preset::EuroThickLead), |s| {
-        (s.unison, s.detune, s.spread) = (5, 0.15, 0.4);
-        (s.osc2_level, s.noise, s.noise_decay) = (0.3, 0.3, 0.02);
-        adsr(s, 0.001, 0.05, 0.35, 0.06);
-        let f = &mut s.filter;
-        (f.cutoff, f.env, f.decay) = (9000.0, 3.0, 0.04);
-        route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
-    });
-    // 層 2 のチェーンは lead と同じ (残響は lead のホールに任せて外す)
-    let mut fx = b
-        .tracks
-        .iter()
-        .find(|t| t.name == "lead")
-        .map(|t| t.fx.clone())
-        .unwrap_or_default();
-    fx.retain(|f| !matches!(f, FxSpec::Reverb(_)));
+    // 層 1 (lead): 中央の芯。厚いリードを狭く寄せ、頭を立てたもの (`lead_layers::euro_thick_core`)
+    let core = lead_layers::euro_thick_core();
     swap_inst(b, "lead", core, EURO_SABI_VOL);
-    // 層 2 (lead_wide): 左右いっぱいに広げたデチューンの saw (スーパーソー)。芯より 6 dB 小さく、頭は芯に任せて
-    // 少し遅らせる (2 ms)
-    let wide = synth(Some(Preset::Supersaw), |s| {
-        (s.unison, s.detune, s.detune_shape) = (9, 0.35, 1.45);
-        (s.spread, s.uni_mix, s.voices) = (1.0, 1.0, 4);
-        adsr(s, 0.002, 0.1, 0.5, 0.1);
-        s.filter.cutoff = 7000.0;
-    });
-    b.track("lead_wide", wide, EURO_SABI_VOL * 0.6, 0.0, fx, def);
-    copy_notes(b, p, "lead", "lead_wide", &[super::Part::Drop], None, false);
+    // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ (今までの左右いっぱいのスーパーソー `lead_wide` も候補の 1 つ)
 }
 
 /// `from` のノートの配置のうち `parts` のセクションで始まるもの (セットアップに掛かる pickup を除く) を `to` に写す (`mv` なら `from` から消す)。
