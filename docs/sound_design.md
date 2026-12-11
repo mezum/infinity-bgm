@@ -1832,7 +1832,9 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
 (どちらもカット) だけ。明るさ・存在感はトラック側 (カットを緩める・音源のフィルタを開く) で出す。回帰テスト `master_eq_no_boost`
 (マスターの eq の low / mid / mid2 / high が 0 dB 以下)。初版の「高域の戻し」で足した 5 kHz から上 +2 dB のシェルフと、以前からあった
 3 kHz +1 dB (mid2) をどちらも外した。保存済みの譜面 (`examples/gen_*.yaml` など) のマスターの mid2 +1 dB は書き換えていない
-(手書き・保存済みの譜面は譜面どおりに鳴らす)。
+(手書き・保存済みの譜面は譜面どおりに鳴らす)。その後 (2026-12-11) `examples/` の生成例と 2 曲組は今の作曲で作り直し、手書きの例
+(`neon_highway`・`sunset_drive`・`genre_sounds`・`fx_showcase`) はマスターの eq のブーストを外した ([examples.md](examples.md))。
+`tests/fixtures/*.yaml` はテストが PCM に依存するのでそのまま (`neon_highway.yaml` のマスターに `low: 1.0, high: 1.5` が残る)。
 
 ### 出力の帯域制限 (20 Hz〜20 kHz)
 

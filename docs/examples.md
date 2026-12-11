@@ -2,30 +2,34 @@
 
 `examples/` の生成例 (`gen_*.yaml`)・2 曲組 (`pair_a` / `pair_b`)・手書きの手本 (`neon_highway` / `sunset_drive`) をどう選び、どの数値で確かめたかの記録。耳では聴いていないので、「良い」の根拠は全て下の指標。
 
-現在の生成例は、dim / sus の置き場所の制限・展開前のリズム変化・構成の型の追加・8 / 16 / 32 小節のセクション (2026-12-10) の後のアルゴリズムで選び直したもの。作曲アルゴリズムを変えたら、下の手順で選び直す。
-
-その後の音作りの変更 (ユーロビートのハット・裏打ちベース・16 分のリフと新リード、keys / lead2 / vox のジャンル別の音色、チップチューンの PWM、トランスのブレイク明けのキックのフェードイン、クラップの遅れの補正) の後、ユーロビートとチップチューンは新しい音が入る seed に選び直した (下の「選んだ理由」)。他は同じ seed で書き出し直した (譜面は変わらず、RMS はクラップの補正の後の値)。gen_trance (seed 14) は 105〜112 小節、pair_b は 73〜80 小節のブレイク明けのビルドでキックがフェードインする。
+現在の生成例は 2026-12-11 の作曲アルゴリズム (和音化、転回形 `chord_near`、ロール、転調の型、可変長リバースシンバル、チャイム、音色の揺らぎ、ユーロビートの `riff` / `lead_wide`、主旋律の音色替え `lead_alt`、ダブステップの構成、マスターの EQ のブーストなし の後) で、9 ジャンルすべてを各 12 シードから選び直したもの。techno・deephouse・dubstep の例はこのとき初めて作った。作曲アルゴリズムを変えたら、下の手順で選び直す。
 
 ## 選び直す手順
 
 ```sh
 cargo build --release
-# 1. 各ジャンル N シードを作曲・描画して、点数の高い順に表にする (5 ジャンル並列。40 シードで約 10 分)
-EX_SEEDS=40 cargo test --release -- --ignored examples_report --nocapture > report.md
+# 1. 各ジャンル N シードを作曲・描画して、点数の高い順に表にする (ジャンルごとに並列。ジャンル数 × N 曲を描画する)
+EX_SEEDS=12 cargo test --release -- --ignored examples_report --nocapture > report.md
+#    または、generate で書き出した譜面をまとめて同じ表にする (2026-12-11 はこちら。9 ジャンル × 12 シード)
+for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave; do
+  for n in $(seq 1 12); do ./target/release/infinity-bgm generate --genre $g --seed $n -o /tmp/ex/${g}_$n.yaml; done
+done
+EX_FILES=$(ls /tmp/ex/*.yaml | paste -sd, -) cargo test --release -- --ignored examples_report --nocapture
 # 2. 表を見て、ジャンルごとに 1 曲選ぶ (下の「基準」)。決めたら書き出す
-./target/release/infinity-bgm generate --genre house --seed 37 -o examples/gen_house.yaml   # 他のジャンルも同様
+./target/release/infinity-bgm generate --genre house --seed 1 -o examples/gen_house.yaml   # 他のジャンルも同様
 # 3. 2 曲組: pair_a を決め、--after で pair_b の候補を数シード作って同じ表で比べる
 ./target/release/infinity-bgm generate --genre house --seed 22 -o examples/pair_a.yaml
 for n in 1 2 3 4 5 6 7 8 9 10; do
-  ./target/release/infinity-bgm generate --genre trance --seed $n --after examples/pair_a.yaml -o /tmp/pb_$n.yaml
+  ./target/release/infinity-bgm generate --genre techno --seed $n --after examples/pair_a.yaml -o /tmp/pb_$n.yaml
 done
 EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored examples_report --nocapture
-./target/release/infinity-bgm generate --genre trance --seed 9 --after examples/pair_a.yaml -o examples/pair_b.yaml
+./target/release/infinity-bgm generate --genre techno --seed 2 --after examples/pair_a.yaml -o examples/pair_b.yaml
 # 4. 検証 (下の「検証」)
+./target/release/infinity-bgm render examples/gen_house.yaml -o /tmp/gen_house.wav    # peak / rms / NaN を表示
 ./target/release/infinity-bgm mix examples/pair_a.yaml examples/pair_b.yaml --transition all --excerpt 8 -o /tmp/pair.wav
 ```
 
-`EX_FILES=a.yaml,b.yaml` を付けると、作曲せずにその譜面 (手書き含む) を同じ指標で出す。実装は `src/compose/tests.rs` の `examples_report`。
+`EX_FILES=a.yaml,b.yaml` を付けると、作曲せずにその譜面 (手書き含む) を同じ指標で出す。実装は `src/compose/tests/reports/examples.rs` の `examples_report`。
 
 ## 指標と点数
 
@@ -60,40 +64,49 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 ```
 
 2 度・同音の目標値は README の「検証」にあるジャンル平均の目安の中央。点数は候補を絞るためのもので、最後は人が表を見て決める。
+techno・deephouse・dubstep は転調しない (genres.md) ので、転調と予兆の 2 点が入らず、点数は 1〜3 点台になる。点数はジャンルの中で比べる。
 
 ## 基準
 
-1. 点数の上位から (各ジャンルの上位 5〜7 曲)
+1. 点数の上位から (各ジャンルの上位 3〜5 曲)
 2. **素直な進行**: sus・dim / 借用が少ない (目安 8 小節あたり合わせて 1 未満)
-3. **暗すぎない**: 長調か、短調なら借用の少ない明るい進行 (トランス・ユーロビートは短調が基本なので短調も可)
-4. 最後のドロップが最高音、転調と 2 小節以上前からの予兆、RMS -17〜-14 dBFS、浮いた音 1% 未満、半音衝突 0 に近い
-5. 5 曲でキー・テンポ・転調の手法・構成の型・長さ・アウトロの型・ドロップのベースがなるべく被らない。新しい構成の型 (サビ頭・ダブルドロップ・ブリッジ・落ちサビ) を見本として含め、長さは 2 分台〜4 分台を混ぜる
-7. 暗すぎない組: 5 曲のうち長調を多めに (3 曲以上)
-6. ジャンルらしいベース (ハウス = トレシーロ / シンコペ / ポンプ、トランス = ローリング / オフビート、EDM = エレクトロ / 付点 8 分、ユーロビート = 裏打ち (時々オクターブ / ギャロップ)、チップチューン = 三角波)
+3. **暗すぎない**: 長調か、短調なら借用の少ない明るい進行 (トランス・ユーロビート・テクノ・ディープハウスは短調が基本なので短調も可)
+4. 最後のドロップが最高音、転調と 2 小節以上前からの予兆 (転調するジャンルだけ)、RMS -17〜-14 dBFS・peak -1.0 dBFS、NaN 0、浮いた音 1% 未満、半音衝突 0 に近い
+5. 例の間でキー・テンポ・転調の手法・構成の型・長さ・アウトロの型・ドロップのベースがなるべく被らない。新しい構成の型 (サビ頭・ダブルドロップ・ブリッジ・落ちサビ) を見本として含め、長さは 2 分台〜4 分台を混ぜる
+6. ジャンルらしいベース (ハウス = トレシーロ / シンコペ / ポンプ、トランス = ローリング / オフビート、EDM = エレクトロ / 付点 / ギャロップ、ユーロビート = 裏打ち (時々オクターブ / ギャロップ)、チップチューン = 三角波、テクノ = `bass_techno` / アシッド + ランブル、ディープハウス = 裏打ち / キックの間、ダブステップ = ワブル)
+7. **編成が一通り入っている**: そのジャンルの特徴的なトラックがあるもの (チャイム `chime_up` / `chime_down`、主旋律の音色替え `lead_alt`、ユーロビートの `riff` / `lead_wide`、テクノの `rumble`、ダブステップの `siren`・`sub`、チップチューンの `chip_fall` など。どの seed にも入るものは見ない)
 
-## 結果 (2026-12-10 の作曲アルゴリズム、各ジャンル 40 シード)
+## 結果 (2026-12-11 の作曲アルゴリズム、各ジャンル 12 シード)
 
-| ファイル | seed | 点 | キー | dim / sus (数) | sus・dim / 借用 | BPM | 小節 (長さ) | 構成の型 | 転調 (予兆) | アウトロ | ドロップのベース | 同音 / 2 度 / 6 度以上 | 非和声音 / 浮いた音 | 半音衝突 | 最高音 | RMS |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| gen_house | 37 | 4.41 (3 位) | D♭ major | 2 / 1 | 0.3 / 0.2 | 143 | 88 (2:27) | サビ頭: I8 D16 V16 Br8 Bu8 D16 O16 | +2 sus4→V7 (ii-V + ライザー、8 小節前) | motif + echo | pump | 0.17 / 0.29 / 0.03 | 0.11 / 0.000 | 0.000 | ○ | -15.4 |
-| gen_trance | 14 | 4.17 (4 位) | F minor | 0 / 1 | 0.1 / 0.0 | 147 | 160 (4:21) | ダブルドロップ: I8 V16 Bu8 D16 Br16 Bu8 D16 Br16 Bu8 D16 D16 O16 | +1 ドミナント (上がる sus + ライザー、3 小節前) | half time | roll | 0.16 / 0.34 / 0.03 | 0.13 / 0.000 | 0.000 | ○ | -15.2 |
-| gen_edm | 27 | 4.79 (2 位) | E major | 0 / 1 | 0.1 / 0.0 | 145 | 88 (2:25) | 基本形: I8 V16 Bu8 D16 Br8 Bu8 D16 O8 | +2 ピボット (ドミナントペダル + ライザー、8 小節前) | motif + echo | electro | 0.17 / 0.46 / 0.07 | 0.20 / 0.000 | 0.000 | ○ | -16.0 |
-| gen_eurobeat | 37 | 4.41 (新リード + 裏打ちの 18 曲中 1 位) | G minor | 0 / 1 | 0.1 / 0.1 | 150 | 152 (4:03) | C メロ → 落ちサビ → 大サビ: I8 R8 A8 B8 D16 R8 A8 B8 D16 R8 C8 Q8 D16 R8 O16 | +1 トラックドライバー (ヒント + ライザー + キメ、6 小節前) | cadence kime | off | 0.18 / 0.40 / 0.01 | 0.17 / 0.000 | 0.000 | ○ | -15.7 |
-| gen_chiptune | 2 | 4.37 (PWM の変種 2 つ以上の 15 曲中 4 位) | A♭ major | 0 / 1 | 0.1 / 0.2 | 148 | 112 (3:01) | ブリッジ 2 回: I8 TA16 TB16 C8 TA16 TB16 C8 TA16 O8 | +2 ♭VI–♭VII (ii-V + ヒント + ライザー、5 小節前) | strip | (三角波 walk) | 0.10 / 0.31 / 0.10 | 0.13 / 0.000 | 0.000 | ○ | -16.1 |
-| gen_synthwave | 7 | 4.19 (12 シード中 1 位) | D♭ mixolydian | 0 / 1 | 0.1 / 0.1 | 110 | 120 (4:21) | サビ頭: I8 D16 V8 Bu8 D16 Br16 Bu8 D16 O16 | +2 ピボット (ii-V + ライザー、8 小節前) | strip | sw16 | 0.04 / 0.27 / 0.16 | 0.10 / 0.000 | 0.000 | ○ | -16.2 |
-| pair_a | house 22 | 4.62 (2 位) | E major → F♯ major | 1 / 1 | 0.2 / 0.1 | 140 | 88 (2:30) | I8 V8 Bu8 D16 Br8 Bu8 D16 V8 O8 | +2 クロマチック (上がる sus + ライザー、8 小節前) | filter close | off | 0.09 / 0.39 / 0.00 | 0.09 / 0.000 | 0.000 | ○ | -14.8 |
-| pair_b | trance 9 (`--after pair_a`) | 3.46 | E♭ minor (= F♯ major の平行調) | 0 / 0 | 0.0 / 0.1 | 142 | 112 (3:09) | ブリッジ: I8 V8 Bu8 D16 C8 D16 Br8 Bu8 D16 O16 | +2 ピボット (ii-V + ライザー、8 小節前) | motif + echo | roll | 0.21 / 0.11 / 0.03 | 0.02 / 0.000 | 0.000 | ○ | -14.3 |
+| ファイル | 曲名 | seed | 点 (順位) | キー | BPM | 小節 (長さ) | 構成の型 | 転調 (予兆) | アウトロ | ドロップのベース | 特徴的なトラック | dim / sus (数) | sus・dim / 借用 | 同音 / 2 度 / 6 度以上 | 非和声音 / 浮いた音 | 半音衝突 | 最高音 | RMS / peak (dBFS) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| gen_house | Burning Candles | 1 | 4.29 (2 位) | A♭ dorian | 125 | 112 (3:35) | setup8 I8 V8 Bu8 D8 Br8 Bu8 D16 Br8 Bu8 D16 O8 | +2 ドミナント (ドミナントペダル + ヒント + ライザー、8 小節前) | beat only | pump | chime_down・lead_alt | 1 / 0 | 0.1 / 0.1 | 0.24 / 0.42 / 0.02 | 0.12 / 0.000 | 0.000 | ○ | -15.9 / -1.0 |
+| gen_deephouse | Whispers of the Night | 5 | 2.17 (2 位) | E♭ minor | 120 | 128 (4:16) | setup8 I8 V16 Bu8 D8 Br8 Bu8 D16 V8 Bu8 D16 V8 O8 | なし | beat only | off | chime_down・lead_alt・gap_snare | 0 / 0 | 0.0 / 0.0 | 0.13 / 0.33 / 0.01 | 0.10 / 0.000 | 0.000 | ○ | -15.2 / -1.0 |
+| gen_techno | Countdown | 3 | 2.22 (2 位) | B♭ minor | 127 | 120 (3:46) | ダブルドロップ: setup8 V16 Bu8 D16 Br16 Bu16 D16 D16 O8 | なし | filter close | techno | chime_down・rumble・kick_sc | 0 / 0 | 0.0 / 0.0 | 0.16 / 0.33 / 0.01 | 0.13 / 0.000 | 0.000 | ○ | -15.7 / -1.0 |
+| gen_edm | Data Stream | 2 | 4.78 (1 位) | A major | 129 | 96 (2:58) | サビ頭: setup8 D16 V8 Bu8 D16 Br8 Bu8 D16 O8 | +1 トラックドライバー (ヒント + ライザー、8 小節前) | filter close | gallop16 | uplift・kick_sc | 0 / 0 | 0.0 / 0.1 | 0.17 / 0.42 / 0.06 | 0.23 / 0.006 | 0.000 | ○ | -14.7 / -1.0 |
+| gen_trance | Tale of the Valley | 5 | 4.07 (1 位) | A minor | 137 | 104 (3:02) | setup8 I8 V8 Bu16 D16 Br16 Bu8 D16 O8 | +2 ピボット (ii-V + ライザー、8 小節前) | beat only | roll | chime_down・str | 0 / 1 | 0.1 / 0.2 | 0.20 / 0.33 / 0.05 | 0.13 / 0.000 | 0.000 | ○ | -15.8 / -1.0 |
+| gen_dubstep | Shimmering Sanctuary | 6 | 2.75 (1 位) | E major | 141 | 120 (3:24) | サビ頭: setup8 I8 D16 V16 Bu16 D16 Br8 Bu8 D16 O8 | なし | motif + echo | dub_wob_chop | siren・sub・keys | 0 / 0 | 0.0 / 0.0 | 0.07 / 0.41 / 0.08 | 0.18 / 0.000 | 0.000 | ○ | -15.2 / -1.0 |
+| gen_chiptune | Colorful Marbles | 1 | 4.48 (1 位) | F♯ major | 156 | 152 (3:53) | ブリッジ 2 回: setup8 I8 TA16 TB16 C16 TA16 TB16 C16 TA16 TB16 O8 | 一時転調 −3 ドミナント (ii-V + ヒント、7 小節前) | half time | (三角波 oct) | chip_fall・lead_alt | 0 / 0 | 0.0 / 0.3 | 0.15 / 0.31 / 0.07 | 0.13 / 0.000 | 0.000 | ○ | -15.9 / -1.0 |
+| gen_eurobeat | Song of the Future | 12 | 4.14 (3 位) | G minor | 155 | 160 (4:07) | 落ちサビ → 大サビ: setup8 I8 R8 A8 B8 D16 R8 A8 B8 D16 Q8 D16 D16 R8 O16 | 一時転調 −2 ピボット (ii-V、2 小節前) | cadence kime | oct16 | riff・lead_wide・gtr / gtr2 / gtr_lead・keys | 0 / 0 | 0.0 / 0.1 | 0.20 / 0.32 / 0.03 | 0.13 / 0.000 | 0.000 | ○ | -15.6 / -1.0 |
+| gen_synthwave | Colors of the Streets | 7 | 4.19 (1 位) | D♭ mixolydian | 110 | 120 (4:21) | サビ頭: setup8 I8 D16 V8 Bu8 D16 Br16 Bu8 D16 O16 | +2 ピボット (ii-V + ライザー、8 小節前) | strip | sw16 | toms・keys・subdrop | 0 / 1 | 0.1 / 0.1 | 0.04 / 0.27 / 0.16 | 0.10 / 0.000 | 0.000 | ○ | -16.1 / -1.0 |
+| pair_a | Boulevard | house 22 | 4.80 | E major → F♯ major | 124 | 128 (4:07) | setup8 I8 V16 Bu8 D8 V8 Bu8 D16 Br8 Bu8 D16 O16 | +2 トラックドライバー (ヒント + ライザー、8 小節前) | filter close | off | | 0 / 0 | 0.0 / 0.0 | 0.08 / 0.41 / 0.00 | 0.09 / 0.000 | 0.000 | ○ | -15.1 / -1.0 |
+| pair_b | Sanctuary | techno 2 (`--after pair_a`) | 2.34 (10 シード中 1 位) | E♭ minor (= F♯ major の平行調) | 124 | 128 (4:07) | ダブルドロップ: setup8 I16 V16 Bu16 D16 Br8 Bu8 D16 D16 O8 | なし | motif + echo | techno | rumble | 0 / 0 | 0.0 / 0.0 | 0.11 / 0.40 / 0.00 | 0.11 / 0.000 | 0.000 | ○ | -16.1 / -1.0 |
+
+12 シード × 9 ジャンル (108 曲) はすべて NaN 0・peak -1.0 dBFS・RMS -16.5〜-14.1 dBFS・半音衝突 0 だった。RMS / peak は `render` の表示と `examples_report` で同じ値。
 
 選んだ理由:
 
-- シンセウェーブ (2026-12 追加、seed 1〜12 を `EX_FILES` で比べた): 最上位の seed 7。16 分のベース `bass_sw16`、転調あり、長さ 4:21。12 曲の RMS は -16.4〜-15.7 dBFS・peak は全曲 -1.0。他の生成例は変えていない
-- 長調 3 曲 (ハウス・EDM・チップチューン)、短調 2 曲 (トランス・ユーロビート)。dim / sus は 5 曲で合わせて dim 2・sus 4 (dim はハウスの 2 つだけで、どちらもブロック末尾の後半 2 拍の経過和音)。借用は 8 小節あたり 0.2 以下
-- 5 曲でキー (D♭ / F / E / G / A♭)・転調の手法 (sus4→V7 / ドミナント / ピボット / トラックドライバー / ♭VI–♭VII)・ドロップのベース (pump / roll / electro / off / 三角波) が全部違う。アウトロは motif + echo が 2 曲 (ハウス・EDM)
-- 新しい構成の型を見本として入れた: サビ頭 (ハウス)、ダブルドロップ (トランス)、C メロ → 落ちサビ → 大サビ (ユーロビート)、ブリッジ (pair_b)。長さは 2:25〜4:21 (2 分台 2 曲・3 分台 1 曲・4 分台 2 曲)。チップチューンはブリッジ (C) が 2 回入る型
-- 各ジャンルの上位を採らなかったもの: ハウス 1 位の seed 40 (F major、ブリッジ + 落ちサビ、4:05) はトランスの F minor と主音が同じ、2 位の seed 22 は 2 曲組の A に回した (EDM と同じ E major)。ハウス 5 位の seed 39 (F major、サビ頭、dim / sus 0) も F で被る。トランス 1〜3 位 (seed 20 / 38 / 35) は sus が 2〜3 (seed 14 は 1)。seed 20 はピボットで EDM と被り、38 / 35 は seed 14 と同じドミナントで、ダブルドロップの見本にならない。EDM 1 位の seed 2 (A major、ドミナント) はトランスと手法が被る。ユーロビート 1 位の seed 19 (F major) と 2 位の seed 3 (F♯ major、sus4→V7、dim 2 / sus 2) はキーか手法が被る
-- ユーロビート (選び直し、seed 1〜40): 新リード `euro_hyper_saw` を使う 27 曲から、ドロップのベースが裏打ち (`bass_off`) で、最後のサビが最高音のもの (ハットの C C O - と 16 分のリフはどの seed でも入る)。最上位の seed 37 (4.41) は前の見本と同じ C メロ → 落ちサビ → 大サビの型で、キー G minor が他の 4 曲と被らない。seed 19 (4.67、F major) はトランスと主音が被り、seed 32 (4.27、F♯ minor) は C メロだけで落ちサビが無い
-- チップチューン (選び直し、seed 1〜40): PWM の変種 (`chip_pwm_lead` / `chip_pwm_sweep` / `chip_duty_cycle`) を 2 つ以上使う 15 曲から。seed 2 はリード `chip_pwm_lead`・Pulse2 `chip_duty_cycle`。上位の seed 35 (4.59、F♯ major、80 小節) と seed 8 (4.43、G major) はブリッジが無く、seed 9 (4.55) は dim が 3 つ。seed 2 は唯一 ♭VI–♭VII の転調でブリッジが 2 回入り、キー A♭ が他と被らない
-- 2 曲組の B は、`--after` の 10 シードのうち転調がある 3 曲 (seed 5 / 8 / 9) から、A の手法 (クロマチック) と被らず、dim / sus が 0 のもの。キーは A の最後のキー (F♯ major) の平行調、テンポ差 2 BPM
+- 全体: 長調系 4 曲 (EDM・ダブステップ・チップチューン・シンセウェーブ)、dorian 1 曲 (ハウス)、短調 4 曲 (ディープハウス・テクノ・トランス・ユーロビート。どれも短調が基本のジャンル)。dim / sus は 9 曲で合わせて dim 1・sus 2、借用は 8 小節あたり 0.3 以下。キーは 9 曲で A♭ / E♭ / B♭ / A / A / E / F♯ / G / D♭ (EDM の A major とトランスの A minor だけ主音が同じ)。長さは 2:58〜4:21。転調する 6 曲の手法はドミナント・トラックドライバー・ピボット (2 曲)・一時転調 (チップチューン −3 ドミナント・ユーロビート −2 ピボット)
+- ハウス (seed 1): 1 位の seed 9 (4.38、B♭ major、落ちサビ) はドロップのベースが `bass_off16` でハウスの型 (トレシーロ / シンコペ / ポンプ) でなく、キーもテクノの B♭ と被る。seed 1 はポンプのベース、チャイム・`lead_alt` が入り、8 小節前からの予兆付きの転調。dim 1 は経過和音
+- ディープハウス (seed 5): 点数は 1〜4 位が 2.14〜2.21 で差が小さい。1 位の seed 1 (A♭ minor、4:32) はハウスと主音が同じ。seed 5 は裏打ちのベース、チャイム・`lead_alt`・ギャップのスネアが入り、ヴァースを挟む長い構成 (4:16)
+- テクノ (seed 3): 1 位の seed 2 (B♭ minor) は同じキー・同じベースで、チャイムと `kick_sc` が無い。seed 3 はランブル・チャイム・キックのサイドチェインが揃い、ダブルドロップ (D16 D16) とブレイク 16 小節が入る
+- EDM (seed 2): 1 位。長調、サビ頭、トラックドライバーの転調、アップリフター。浮いた音 0.6% (1% 未満)。ギャロップのベース
+- トランス (seed 5): 12 シードで転調があるのは 3 曲 (seed 5 / 8 / 9)。seed 5 が 1 位で、ローリングベース・チャイム・ストリングス。seed 8 (sus 2)・seed 9 (跳躍後の反行 0.88、2 度 0.11) より素直
+- ダブステップ (seed 6): 1 位。長調 (配信向け)、サビ頭、`dub_wob_chop` のワブル、サイレン・サブ・keys。2 位の seed 8 (A major、落ちサビ) は 2:42 と短く 2 度が 0.51 と多い。落ちサビとダブルドロップの両方がある seed 3 (C minor、4:18) は 10 位
+- チップチューン (seed 1): 1 位 (seed 6 と同点)。ブリッジ (C16) が 2 回入る型、`chip_fall`・`lead_alt`、一時転調 (−3 に行って戻る)。seed 6 は `lead_alt` が無い。前の例の seed 2 は今の版では `lead_alt` が入らない
+- ユーロビート (seed 12): 1 位の seed 10 (E minor、サビ頭) と 2 位の seed 6 (B minor) は落ちサビが無い。seed 12 は落ちサビ → 大サビ 2 回 (Q8 D16 D16) の型で、`riff`・`lead_wide`・ギター 3 本・keys が揃う (`riff` / `lead_wide` はどの seed にも入る)
+- シンセウェーブ (seed 7): 前回 (seed 1〜12 から選んだ) と同じ手順で確かめ、今も 1 位。譜面は前回の書き出しとバイト単位で同じなので書き換えていない
+- 2 曲組: ジャンルごとのテンポ域 (house 120〜128・trance 134〜142) の後は house → trance の組が重ねる繋ぎにならない (`--after` で 10 BPM 離れている注意が出る) ので、B を techno (124〜132) にした。A は前回と同じ house seed 22 (今の版では E major → F♯ major のトラックドライバー、4:07)。B は `--after` の 10 シード (どれも転調なし) の 1 位 seed 2。キーは A の最後のキー (F♯ major) の平行調、テンポ差 0 BPM
 
 ## 手書きの曲
 
@@ -101,8 +114,17 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 
 | ファイル | 点 | キー | dim / sus (数) | sus・dim / 借用 | BPM | 小節 (長さ) | 構成の型 | 転調 (予兆) | アウトロ | ドロップのベース | 同音 / 2 度 / 6 度以上 | 跳躍後の反行 | 非和声音 / 浮いた音 | 半音衝突 | 最高音 | RMS / peak |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| neon_highway | 4.32 | F major → G major | 1 / 2 | 0.3 / 0.1 | 144 | 88 (2:26) | I8 V16 Bu8 D16 Br8 Bu8 D16 O8 | +2 sus4→V7 (ii–V + V のペダル + ライザー、4 小節前) | strip | roll | 0.07 / 0.47 / 0.01 | 1.00 | 0.17 / 0.005 | 0.000 | ○ | -16.3 / -2.2 |
-| sunset_drive | 2.66 | B♭ major | 0 / 2 | 0.2 / 0.0 | 142 | 80 (2:15) | I8 V16 Bu8 D16 Br8 D16 O8 | なし | motif + echo | tresillo | 0.07 / 0.41 / 0.00 | 1.00 | 0.14 / 0.000 | 0.000 | ○ | -16.1 / -1.0 |
+| neon_highway | 4.32 | F major → G major | 1 / 2 | 0.3 / 0.1 | 144 | 88 (2:26) | I8 V16 Bu8 D16 Br8 Bu8 D16 O8 | +2 sus4→V7 (ii–V + V のペダル + ライザー、4 小節前) | strip | roll | 0.07 / 0.47 / 0.01 | 1.00 | 0.17 / 0.005 | 0.000 | ○ | -16.5 / -1.5 |
+| sunset_drive | 2.66 | B♭ major | 0 / 2 | 0.2 / 0.0 | 142 | 80 (2:15) | I8 V16 Bu8 D16 Br8 D16 O8 | なし | motif + echo | tresillo | 0.07 / 0.41 / 0.00 | 1.00 | 0.14 / 0.000 | 0.000 | ○ | -16.2 / -1.0 |
+
+RMS / peak は 2026-12-11 の `render` の値 (マスターの EQ を直した後)。機能見本の 2 曲は fx_showcase -15.9 / -1.6、genre_sounds -18.1 / -1.8
+(genre_sounds は音の聴き比べを並べた見本で、直す前から -18.0。-17 dBFS を下回るが、曲ではないので音量は揃えていない)。
+
+- マスターの EQ (2026-12-11): 決まり「マスターの EQ はブーストしない」(sound_design.md) に合わせ、手書きの 4 曲のマスターの eq からブーストを外した。
+  neon_highway・sunset_drive・genre_sounds は `mid2: 1, mid2_freq: 3000` (3 kHz +1 dB) を、fx_showcase は `low: 1, high: 1` を削った (hp 25 Hz と
+  300 Hz −1 dB のカットは残す)。RMS の変化は −0.1〜−0.4 dB (fx_showcase -15.5 → -15.9、genre_sounds -18.0 → -18.1、neon_highway -16.4 → -16.5、
+  sunset_drive -16.2 → -16.2)。トラックの eq のブースト (リードの 3 kHz +2 dB など) は決まりの対象外なので残した。
+  `tests/fixtures/neon_highway.yaml` のマスター (`low: 1.0, high: 1.5`) は、render / dj のテストが PCM の値に依存するので直していない
 
 - 新しい決まり (セクションは 8 / 16 / 32 小節で 8 の倍数 + 1 小節目から、dim は 4 小節ブロックの最後の小節の後半 2 拍の経過和音だけ、sus はドロップ・サビの前後だけ) に、2 曲とも直さずに合っている。セクションはどちらも 8 / 16 小節で、1・9・25・33・49・57 (・65・81 / 73) 小節目から
 - 和音の彩りは、neon_highway が 24 小節目の最後の 2 拍の経過和音 `1#(dim)` (I → ii を半音で繋ぐ) と、ドロップ直前の sus4 (32 小節目、64 小節目の転調の準備 `6(7sus4) 6(dom7)`) だけ。sunset_drive は dim なし、sus4 はドロップ直前の 2 小節 (32・56) の前半だけ
@@ -111,9 +133,10 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 
 ## 検証 (この版)
 
-- 生成例・2 曲組・手書き (8 曲) は上の表のとおり NaN 0、RMS -16.3〜-14.2 dBFS、半音衝突 0、浮いた音は neon_highway の 0.5% 以外 0
-- `mix` で生成例 5 曲を順に (house → trance → edm → eurobeat → chiptune) と pair_a → pair_b を `--transition all --excerpt 8`: 全 35 回で NaN 0、peak 0.77〜0.97 (クリップなし)、拍ずれ 0.00 ms (重なる種類は 32〜66 個のキックで比べた最大、カット系は B の入り)
-- `mix neon_highway sunset_drive --transition all --excerpt 8`: 全 7 種で拍ずれ 0.00 ms (以前の音からの検出では long_mix が 103 ms と出ていた。下記)
+- 生成例 9 曲・2 曲組・手書き 2 曲 (13 曲) は上の表のとおり NaN 0、RMS -16.5〜-14.7 dBFS、半音衝突 0、浮いた音は neon_highway の 0.5%・gen_edm の 0.6% 以外 0。生成例と 2 曲組の peak は全曲 -1.0 dBFS
+- `mix pair_a pair_b --transition all --excerpt 8` (2026-12-11): 全 7 種で NaN 0、peak 0.881 (クリップなし)、拍ずれ 0.00 ms (long_mix は 64 個・filter_sweep は 32 個のキックで比べた最大、カット系は B の入り)。テンポは 124 → 124 BPM で伸縮なし
+- `mix neon_highway sunset_drive --transition all --excerpt 8` (2026-12-11、マスターの EQ を直した後): 全 7 種で NaN 0、peak 0.689、拍ずれ 0.00 ms (以前の音からの検出では long_mix が 103 ms と出ていた。下記)
+- 生成例を順に繋ぐ `mix` (以前は 5 曲で 35 回) は、2026-12-11 には測っていない
 
 ### 拍ずれの指標
 
@@ -126,4 +149,3 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 
 新しい計算はデッキの位置 (DJ エンジンの拍の計算) を見るので、描画した PCM の中でキックが譜面どおりの位置に鳴っているかは見ない (そこは render のテストで見る)。
 
-注: 作曲の変更 (ビルドの進行、dim / sus の絞り込み、曲名の決め方) が続いたので、上のシードから今の版で生成すると `examples/` の譜面とは一致しない。`examples/` は一連の変更が落ち着いた後に選び直す。

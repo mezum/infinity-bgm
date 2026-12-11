@@ -286,8 +286,8 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 | [`sunset_drive.yaml`](examples/sunset_drive.yaml) | 手書きの手本 1 曲 (piano house、142 BPM、B♭ メジャー、2:15)。ダイアトニックの 7th だけの進行、ピアノリフ、motif + echo のアウトロ |
 | [`fx_showcase.yaml`](examples/fx_showcase.yaml) | 機能見本: 音色プリセット・モジュレーション・エフェクトチェーン (サイドチェイン含む) |
 | [`genre_sounds.yaml`](examples/genre_sounds.yaml) | 機能見本: ジャンル別のドラムキット・プリセット・逆再生などの変わり目の FX、ユーロビートのリードの聴き比べ (33〜40 小節: euro_hyper_saw → euro_thick_lead) |
-| `gen_{house,trance,edm,eurobeat,chiptune}.yaml` | 作曲アルゴリズムの生成例 (指標で選んだシード)。house 37 (D♭ メジャー、サビ頭、2:27)、trance 14 (F マイナー、ダブルドロップ、4:21)、edm 27 (E メジャー、2:25)、eurobeat 37 (G マイナー、C メロ → 落ちサビ → 大サビ、新リード euro_hyper_saw・裏打ちベース、4:03)、chiptune 2 (A♭ メジャー、ブリッジ 2 回、PWM リード・デューティ切り替えの Pulse2、3:01)。転調の手法は 5 曲で全て違う |
-| `pair_a.yaml` / `pair_b.yaml` | `--after` で前の曲 (pair_a) に追従させた 2 曲組 (house 22 E → F♯ メジャー、trance 9 E♭ マイナー = F♯ メジャーの平行調)。`mix` で繋ぎを確かめる用 |
+| `gen_<ジャンル>.yaml` (9 ジャンル) | 作曲アルゴリズムの生成例 (各ジャンル 12 シードから指標で選んだもの)。deephouse 5 (E♭ マイナー、120 BPM、4:16)、house 1 (A♭ ドリアン、125 BPM、ポンプのベース、3:35)、techno 3 (B♭ マイナー、127 BPM、ダブルドロップ・ランブル、3:46)、edm 2 (A メジャー、129 BPM、サビ頭・トラックドライバー、2:58)、trance 5 (A マイナー、137 BPM、ピボット転調、3:02)、dubstep 6 (E メジャー、141 BPM、サビ頭、3:24)、chiptune 1 (F♯ メジャー、156 BPM、ブリッジ 2 回・一時転調、3:53)、eurobeat 12 (G マイナー、155 BPM、落ちサビ → 大サビ、4:07)、synthwave 7 (D♭ ミクソリディアン、110 BPM、サビ頭、4:21) |
+| `pair_a.yaml` / `pair_b.yaml` | `--after` で前の曲 (pair_a) に追従させた 2 曲組 (house 22 E → F♯ メジャー 124 BPM、techno 2 E♭ マイナー = F♯ メジャーの平行調 124 BPM)。`mix` で繋ぎを確かめる用 |
 
 シード・選定の基準と指標は [docs/examples.md](docs/examples.md)。render / dj / engine のテストは長さやトラック構成に依存するので、`examples/` ではなく `tests/fixtures/` の固定譜面 (旧版の neon_highway / sunset_drive) を使う。
 

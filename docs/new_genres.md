@@ -20,7 +20,7 @@
   - 彩りは n_hook 0。短調の V と減和音も使わない (スタブ・アルペジオをスケール内の音だけにするため)。
   - メロディは音数 3〜5・p_repeat 0.1・pickup 0.6。計画の値 (p_repeat 0.35・Pedal 0.45) では同音が 0.37〜0.39 になり、`melody_quality` の外れ値になった。
   - 検査はコードで書ける形にした (`techno_shape`・`techno_sound`)。計画の「キック ≥ 95%」「明るさスコアが house より低い」は、横断のテスト (`intro_outro_kinds`・`mood_report`) で見ている。
-  - `examples/gen_techno.yaml` は作っていない (examples は別の担当が作り直すため)。
+  - `examples/gen_techno.yaml` は実装の時点では作らず、2026-12-11 に examples を作り直したときに足した ([examples.md](examples.md))。
 
 - **deep house も実装済み** (house と別のジャンル、`--genre deephouse`)。仕様は [genres.md](genres.md) 5c 章、音は [sound_design.md](sound_design.md) の「ディープハウス」。既存 6 ジャンルの譜面と examples / fixtures の PCM は不変。
   - テンポは 118〜125 (計画の 120〜128 より house の下に寄せた)。スケールは minor 0.4 / dorian 0.4 / major 0.2、転調しない。
@@ -37,7 +37,7 @@
   - 計画から変えた点: テンポは 136〜144 (計画 138〜142)。スケールは minor 0.6 / major 0.3 / dorian 0.1 (配信向けに長調も)。転調しない。ドロップのキックは 1 拍目 + 3 拍目か 4 拍目の裏。スウィングは掛けない。
   - 重ねる繋ぎ (trance・chiptune と重なる): 重ねる区間はセットアップ・イントロ・アウトロだけなので、そこを 4 つ打ちのまま残し、繋ぎの種類は絞らなかった (`Genre::family()` は Dance)。
   - プリセット 7 種 (`dub_wobble`・`dub_reese`・`dub_sub`・`dub_pad`・`dub_lead`・`dub_keys`・`dub_siren`) とキット `dub`。検査は `dubstep_sound`・`dubstep_shape`・`dubstep_loudness`。
-  - 見送り: フォルマント (ヨイ)・24 dB/oct・LFO のサンプル&ホールド (5 章の 7・10・12)、ブロステップのグロウル (配信の方針)、`examples/gen_dubstep.yaml`。
+  - 見送り: フォルマント (ヨイ)・24 dB/oct・LFO のサンプル&ホールド (5 章の 7・10・12)、ブロステップのグロウル (配信の方針)。`examples/gen_dubstep.yaml` は 2026-12-11 に examples を作り直したときに足した。
 
 - **synthwave も実装済み** (`--genre synthwave`、別名 `outrun`・`retrowave`)。仕様は [genres.md](genres.md) 5e 章、音は [sound_design.md](sound_design.md) の「シンセウェーブ」。既存 8 ジャンルの譜面と examples / fixtures の PCM は不変。
   - テンポは 104〜116 (計画 100〜118)。DJ の繋がりのため遅い帯の上側にした: 上端 115〜116 は deep house (118〜) と重ねる繋ぎができる。それより下は重ねない繋ぎ。

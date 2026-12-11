@@ -192,5 +192,5 @@ master:
   volume: 0.9
   ceiling: -1.0
   fx:
-    - { type: eq, low: 1, high: 1, hp: 25 }
+    - { type: eq, hp: 25 }
     - { type: comp, threshold: -12, ratio: 2, attack: 10, release: 200, knee: 6 }

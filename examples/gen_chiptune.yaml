@@ -1,76 +1,90 @@
-title: Fearless Domino
+title: Colorful Marbles
 genre: chiptune
-seed: 2
-bars: 112
+seed: 1
+mood:
+  brightness: 1.58
+bars: 152
 tempo:
-- {at: 1, bpm: 148.0}
+- {at: 1, bpm: 156.0}
 meter:
 - {at: 1, sig: 4/4}
 key:
-- {at: 1, root: Ab, scale: major}
-- {at: 49, root: Bb, scale: major}
+- {at: 1, root: F#, scale: major}
+- {at: 81, root: Eb, scale: major}
+- {at: 97, root: F#, scale: major}
+- {at: 113, root: Ab, scale: major}
 chords:
-- {at: 1, prog: 1 | 5 | 6 1(dom7) | 4 | 1 | 5 | 4 5 | 1}
-- {at: 9, prog: 1 | 5 | 6 1(dom7) | 4 | 1 | 5 | 4 5 | 1}
-- {at: 17, prog: 1 | 5 | 6 1(dom7) | 4 | 1 | 5 | 4 5 | 1}
-- {at: 25, prog: 4 | 5 | 3 | 6 | 4 | 5 | 6 | 5}
-- {at: 33, prog: 4 | 5 | 3 | 6 | 4 | 5 | 6 | 5}
-- {at: 41, prog: 4 | 4 | 5 | 5 2(maj) | 4 | 7(min) | 3(min) 6(dom7) | 7b(maj) 1(maj)}
-- {at: 49, prog: 1 | 5 | 6 1(dom7) | 4 | 1 | 5 | 4 5 | 1}
-- {at: 57, prog: 1 | 5 | 6 1(dom7) | 4 | 1 | 5 | 4 5 | 1}
-- {at: 65, prog: 4 | 5 | 3 | 6 | 4 | 5 | 6 | 5}
-- {at: 73, prog: 4 | 5 | 3 | 6 | 4 | 5 | 6 | 5}
-- {at: 81, prog: 4(sus2) 4 | 4 | 5 | 5 | 4 | 4 | 5 | 5}
-- {at: 89, prog: 1 | 5 | 6 1(dom7) | 4 | 1 | 5 | 4 5 | 1}
-- {at: 97, prog: 1 | 5 | 6 1(dom7) | 4 | 1 | 5 | 4 5 | 1}
-- {at: 105, prog: 1 | 1 | 6 | 6 | 1 | 6b(maj) | 7b(maj) | 1}
+- {at: 1, prog: 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1}
+- {at: 9, prog: "1 | 4 | 5 | 1 | 6, | 4, | 5, | 1"}
+- {at: 17, prog: "1 | 4 | 5 | 1 | 6, | 4, | 5, | 1"}
+- {at: 25, prog: "1 | 4 | 5 | 1 | 6, | 4, | 5, | 1"}
+- {at: 33, prog: 4 | 5 | 3/5 | 6 | 4 | 5 3(dom7)/5# | 6 | 5}
+- {at: 41, prog: 4 | 5 | 3 | 6 | 4 | 5 3(dom7) | 6 | 5}
+- {at: 49, prog: 4 | 4 | 5 | 5 | 4 | 4 | 5 | 5}
+- {at: 57, prog: 4 | 4 | 5 | 5 | 4 | 4 | 5 | 4/5 5}
+- {at: 65, prog: "1 | 4 | 5 | 1 | 6, | 4, | 5, | 1"}
+- {at: 73, prog: "1 | 4 6(maj) | 5 | 1 | 6, | 4, | 7(min), 3(dom7) | 3(dom7)"}
+- {at: 81, prog: 4 | 5 | 3 | 6 | 4 | 5 3(dom7) | 6 | 5}
+- {at: 89, prog: 4 | 5 | 3/5 | 6 | 4 | 5 3(dom7) | 4(min) 6#(dom7) | 6#(dom7)}
+- {at: 97, prog: 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4}
+- {at: 105, prog: "4 | 4 | 4 | 4 | 5 2(maj) | 5, | 6(maj), | 7b(maj), 1(maj)"}
+- {at: 113, prog: "1 | 4 | 5 | 1 | 6, | 4, | 5, | 1"}
+- {at: 121, prog: "1 | 4 | 5 | 1 | 6, | 4, | 5, | 1"}
+- {at: 129, prog: 4 | 5 | 3/5 | 6 | 4 | 5 3(dom7)/5# | 6 | 5}
+- {at: 137, prog: 4 | 5 | 3 | 6 | 4 | 5 3(dom7) | 6 | 5}
+- {at: 145, prog: "1 | 1 | 6, | 6, | 1 | 6b(maj), | 7b(maj), | 1"}
 sections:
-- {kind: intro, name: intro 1 (standard), at: 1, bars: 8}
-- {kind: verse, name: theme A 1, at: 9, bars: 16}
-- {kind: verse, name: theme B 1, at: 25, bars: 16}
-- {kind: break, name: bridge 1, at: 41, bars: 8}
-- {kind: drop, name: "theme A 2 (key +2: bVI-bVII; foreshadow: ii-V + hint + riser)", at: 49, bars: 16}
-- {kind: drop, name: theme B 2, at: 65, bars: 16}
-- {kind: break, name: bridge 2, at: 81, bars: 8}
-- {kind: drop, name: theme A 3, at: 89, bars: 16}
-- {kind: outro, name: outro 1 (strip), at: 105, bars: 8}
+- {kind: setup, name: setup, at: 1, bars: 8}
+- {kind: intro, name: intro 1 (standard), at: 9, bars: 8}
+- {kind: verse, name: theme A 1, at: 17, bars: 16}
+- {kind: verse, name: theme B 1, at: 33, bars: 16}
+- {kind: break, name: bridge 1, at: 49, bars: 16}
+- {kind: drop, name: theme A 2, at: 65, bars: 16}
+- {kind: drop, name: "theme B 2 (key -3 away: dominant; foreshadow: ii-V + hint)", at: 81, bars: 16}
+- {kind: break, name: "bridge 2 (key +3 home: dominant; foreshadow: ii-V)", at: 97, bars: 16}
+- {kind: drop, name: "theme A 3 (key +2: bVI-bVII; foreshadow: rising + hint + riser)", at: 113, bars: 16}
+- {kind: drop, name: theme B 3, at: 129, bars: 16}
+- {kind: outro, name: outro 1 (half time), at: 145, bars: 8}
 clips:
   a1:
-    pickup: 0.75
-    notes: 3,:16 5,:8 | 1 1':16 5@82 3:8. 5 3:16 5:4~ 5:16 | 7:8. 7, 2:8 5:2
+    notes: 1:8 2:16 1:8 3:16@82 2:8 3:4 6:8 5 | 6 4:16 5@82 6:8 7 6:2
   a2:
-    notes: 1:8 1':16 6@82 3:8. 2 3:16 5:4~ 5:16 | 1:8 4:16 6@82 4:8 5 6:2
+    notes: 7,:8 1:16 7,:8 2:16@82 3:8 2:4 6:8 5 | 5 5:16 3@82 3:8 3 5:2
   a3:
-    notes: 1:8. 2:8 1:16@82 7,:8 1:4 3:8 3:16 3@82 | 2:8 2:16 5@82 2':8 5 7:2
+    notes: 6 6:8 3:16 1@82 3:4 3 | 1':8 1:16 4@82 1:8 6, 1:2
   a4:
-    notes: 1:8 4:16 6@82 4:8. 1 2:16 5:4~ 5:16 | 1':8. 5 3:8 5:2
+    notes: 2:8 1:16 7,:8 1:16@82 7,:8 2:4 6:8 5 | 5 1':16 5@82 5:8 6 5:2
   a5:
-    notes: 1:8 1':16 5@82 3:8. 5 3:16 5:4~ 5:16 | 7:8. 7, 2:8 5:2
+    notes: 6 6:8 3:16 1@82 3:4 3 | 1':8 1:16 2@82 1:8 6, 1:2
   a6:
-    notes: 1:8 4:16 6@82 4:8. 1 2:16 5:4~ 5:16 | 1:8 3:16 1@82 5:8 3 5:4 1'
+    notes: 2:8 1:16 7,:8 1:16@82 7,:8 2:4 6:8 5 | 5:8. 1 3:16 1:8. .:4.
   a7:
-    pickup: 0.75
-    notes: 5,:16 7,:8 | 1 1':16 5@82 3:8. 5 3:16 5:4~ 5:16 | 7:8. 7, 2:8 5:2
-  a8:
-    notes: 1:8. 2:8 1:16@82 7,:8 1:4 3:8 3:16 3@82 | 2:8 2:16 5@82 5':8 5 7:2
+    notes: 2:8 1:16 7,:8 1:16@82 7,:8 2:4 3:8 3 | 2:8. 7, 2:16 7,:8. .:4.
+  a7_q1:
+    notes: 2:8 1:16 7,:8 .:16 7,:8 2:4 3:8 3 | 2:8. 7, 2:16 7,:8. .:4.
   acc_332:
     notes: x:4. x x:4
   acc_8th:
     notes: x x x:8 x x x
-  acc_stop:
-    notes: x x .:2
-  arp_up:
-    notes: 1:16 3 5 8 1 3 5 8 1 3 5 8 1 3 5 8
+  arp_updown:
+    notes: 1:16 3 5 8 5 3 1 3 5 8 5 3 1 3 5 8
   b1:
-    notes: 1:8. 2 3:8 4 4 6 1' | 7:8. 5 4:8 5:2
+    pickup: 1.5
+    notes: 3,:8 5,:16 1 1:8 | 1:8. 4 1':8 6 1' 4 6 | 2:8. 5 5,:8 7,:2
   b2:
-    notes: 7,:8. 1:8 .:16 2:8 3 3 5 5 | 6:8. 5 4:8 3:2
+    notes: 7,:8. 3 7:8 5 7 3 5 | 1:8. 3 6,:8 1:2
   b3:
-    notes: 1':8. 6 5:8 4 5 4 3 | 2:8. 2 5:8 2':2
+    notes: 1':8. 1 4:8 4 6 4 6 | 7:8. 1':8 .:16 7:8 2':2
   b4:
-    notes: 1:8. 3 4:8 3 6 6 3 | 7,:8. 2:4~ 2:16 5:2
+    notes: 1:8. 3 1:8 6 3 3 1 | 7, 1:16 7,@82 2:8 1 2:2
   b5:
-    notes: 1:8. 3 4:8 3 6 6 3 | 7,:8. 7 6:8 5:2
+    notes: 1:8. 4 1':8 6 1' 4 6 | 2:8. 5 5,:8 7,:2
+  b6:
+    notes: 1:8. 3 1:8 6 3 3 1 | 7,:8. 7, 7,:8 2:2
+  b7:
+    notes: 1:8. 2 1:8 4 4 2 2 | 2:8. 4 1:8 2:2
+  b7_q2:
+    notes: .:8. 2 1:8 4 4 2 2 | .:8. 4 1:8 .:2
   backbeat:
     notes: . x . x
   bass_hit:
@@ -79,22 +93,38 @@ clips:
     notes: 1:8 8 1 8 1 8 1 8
   bass_oct_f:
     notes: 1:8 8 1 8 1 8 1 8 | 1 8 1 8 1 8 1 8 | 1 8 1 8 1 8 1 8 | 1 8 1 8 1 8 1 .
+  bass_oct_setup:
+    notes: 1:8 8 1 8 1 8 1 8
   bridge1:
-    notes: 4, 6, 6,:2 | 6,:2. 4,:4
+    notes: 4, 6, 6,:2 | 6,:4. 4,:8 4,:2
+  bridge10:
+    notes: 4, 4, 6,:2 | 6, 4,
+  bridge11:
+    notes: 4, 6, 6,:2 | 4, 6,
+  bridge12:
+    notes: 6,:2. 4,:4 | 6,:2 1
+  bridge13:
+    notes: 6,:2. 6,:4 | 1:4. 6,:8 6,:2
+  bridge14:
+    notes: 7,:2 6, | 7,:2. 7,:4
+  bridge15:
+    notes: 6,:1 | 2:2 1:4 .
   bridge2:
-    notes: 5, 5, 7,:2 | 7, 6,:4 6,
+    notes: 5, 5, 7,:2 | 7,:4. 5,:8 5,:2
   bridge3:
-    notes: 1:1 | 7,:2 7,
+    notes: 4,:2 6, | 6,:1
   bridge4:
-    notes: 5,:2 6, | 7b, 1:4 .
+    notes: 6,:1 | 6,:4. 1:8 6,:2
   bridge5:
-    notes: 4, 5, 4,:2 | 4,:4. 6,:8 6,:2
+    notes: 5,:1 | 7,:2 5,
   bridge6:
-    notes: 5, 5, 7,:2 | 7,:4. 5,:8 7,:2
+    notes: 6,:1 | 6,
   bridge7:
-    notes: 6,:2 6, | 1:2. 6,:4
+    notes: 7,:1 | 6,:2 7,:4 .
   bridge8:
-    notes: 7,:2 7, | 2:2. .:4
+    notes: 4,:2. 6,:4 | 6,:2. 6,:4
+  bridge9:
+    notes: 4,:2. 4,:4 | 6,:2. 6,:4
   chord_hit:
     notes: "[1 3 5]:2 ."
   downbeat:
@@ -113,25 +143,44 @@ clips:
     notes: .:2. .:8 5
   four:
     notes: x x x x
+  four_stop:
+    notes: x x x .
   fx_hit_4:
     notes: x:1
+  fx_in_2:
+    pickup: 2.0
+    notes: x:2
   fx_in_4:
     pickup: 4.0
     notes: x:1
+  harm1:
+    notes: .:1 | .:2 3:4.@60 .:8
+  harm2:
+    notes: .:1 | .:2 4@60
+  harm3:
+    notes: 5,:8.@60 5,:8@60 7,:16@60 5,:8@60 .:2 | .:1
+  harm4:
+    notes: 5,:8.@60 5,:16@60 .:2. | .:2 3:4.@60 .:8
   hit:
     notes: x:1
-  hold_0.05:
-    env: 0=0.05 1=0.05
-  hold_0.12:
-    env: 0=0.12 1=0.12
-  hold_0.125:
-    env: 0=0.125 1=0.125
-  hold_0.18:
-    env: 0=0.18 1=0.18
+  hold_0.125_63.9375:
+    env: 0=0.125 63.9375=0.125
   hold_0.25:
     env: 0=0.25 1=0.25
-  hold_0.5:
-    env: 0=0.5 1=0.5
+  hold_0.25_127.9375:
+    env: 0=0.25 127.9375=0.25
+  hold_0.25_63.9375:
+    env: 0=0.25 63.9375=0.25
+  hold_0.5_127.9375:
+    env: 0=0.5 127.9375=0.5
+  hold_0.85_63.9375:
+    env: 0=0.85 63.9375=0.85
+  hold_1:
+    env: 0=1 1=1
+  hold_1.35_63.9375:
+    env: 0=1.35 63.9375=1.35
+  hold_1_31.9375:
+    env: 0=1 31.9375=1
   offbeat:
     notes: .:8 x . x . x . x
   on3:
@@ -140,88 +189,103 @@ clips:
     notes: x:16 x@55 x@80 x@55 x x@55 x@80 x@55 x x@55 x@80 x@55 x x@55 x@90 x@60
   tri_arp:
     notes: 1:8 5 8 5 1 5 8 5
-  tri_arp_f:
-    notes: 1:8 5 8 5 1 5 8 5 | 1 5 8 5 1 5 8 5 | 1 5 8 5 1 5 8 5 | 1 5 8 5 1 5 8 .
   tri_half:
     notes: 1:2 5,
   tri_root5:
     notes: 1:8 5, 1 5, 1 5, 1 5,
-  tri_walk:
-    notes: 1 3 5 6
-  tri_walk_f:
-    notes: 1 3 5 6 | 1 3 5 6 | 1 3 5 6 | 1 3 5 6:8 .
+  tri_root5_f:
+    notes: >-
+      1:8 5, 1 5, 1 5, 1 5, | 1 5, 1 5, 1 5, 1 5, | 1 5, 1 5, 1 5, 1 5, | 1 5, 1 5, 1
+      5, 1 .
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, decay: 0.6, tone: 0.15, kit: chip}
+  inst: {type: drum, kind: kick, decay: 0.62, tone: 0.15, kit: chip}
   volume: 0.45
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
+  - {type: crush, bits: 7.0, downsample: 3.0}
   clips:
   - {clip: four, at: 1, loop: 8}
-  - {clip: four, at: 9, loop: 16}
-  - {clip: four, at: 25, loop: 15}
-  - {clip: acc_332, at: 40}
-  - {clip: downbeat, at: 41, loop: 8}
-  - {clip: four, at: 49, loop: 7}
-  - {clip: acc_8th, at: 56}
-  - {clip: four, at: 57, loop: 8}
-  - {clip: four, at: 65, loop: 16}
-  - {clip: downbeat, at: 81, loop: 8}
-  - {clip: four, at: 89, loop: 15}
-  - {clip: acc_stop, at: 104}
-  - {clip: four, at: 105, loop: 7}
-  - {clip: hit, at: 112}
+  - {clip: four, at: 9, loop: 8}
+  - {clip: four, at: 17, loop: 15}
+  - {clip: acc_8th, at: 32}
+  - {clip: four, at: 33, loop: 16}
+  - {clip: downbeat, at: 49, loop: 16}
+  - {clip: four, at: 65, loop: 15}
+  - {clip: four_stop, at: 80}
+  - {clip: four, at: 81, loop: 7}
+  - {clip: acc_332, at: 88}
+  - {clip: four, at: 89, loop: 3}
+  - {clip: acc_332, at: 92}
+  - {clip: four, at: 93, loop: 3}
+  - {clip: four_stop, at: 96}
+  - {clip: downbeat, at: 97, loop: 16}
+  - {clip: four, at: 113, loop: 16}
+  - {clip: four, at: 129, loop: 15}
+  - {clip: acc_332, at: 144}
+  - {clip: four, at: 145, loop: 4}
+  - {clip: downbeat, at: 149, loop: 3}
+  - {clip: hit, at: 152}
 - name: snare
-  inst: {type: drum, kind: snare, tone: 0.6, noise: lfsr, kit: chip}
+  inst: {type: drum, kind: snare, decay: 1.11, tone: 0.58, noise: lfsr, kit: chip}
   volume: 0.3
   fx:
   - {type: filter, mode: hp, cutoff: 150.0}
   clips:
   - {clip: backbeat, at: 5, loop: 4}
-  - {clip: backbeat, at: 9, loop: 16}
-  - {clip: fill, at: 16}
-  - {clip: backbeat, at: 25, loop: 16}
-  - {clip: fill, at: 32}
-  - {clip: fill, at: 40}
-  - {clip: on3, at: 41, loop: 8}
-  - {clip: fill_bar, at: 48}
-  - {clip: backbeat, at: 49, loop: 16}
-  - {clip: fill, at: 64}
+  - {clip: backbeat, at: 9, loop: 8}
+  - {clip: backbeat, at: 17, loop: 16}
+  - {clip: fill, at: 24}
+  - {clip: backbeat, at: 33, loop: 16}
+  - {clip: fill, at: 48}
+  - {clip: on3, at: 49, loop: 16}
+  - {clip: fill_bar, at: 64}
   - {clip: backbeat, at: 65, loop: 16}
+  - {clip: fill, at: 72}
   - {clip: fill, at: 80}
-  - {clip: on3, at: 81, loop: 8}
-  - {clip: fill_bar, at: 88}
-  - {clip: backbeat, at: 89, loop: 16}
+  - {clip: backbeat, at: 81, loop: 16}
+  - {clip: fill, at: 88}
   - {clip: fill, at: 96}
-  - {clip: backbeat, at: 105, loop: 4}
+  - {clip: on3, at: 97, loop: 16}
+  - {clip: fill_bar, at: 112}
+  - {clip: backbeat, at: 113, loop: 16}
+  - {clip: fill, at: 120}
+  - {clip: fill, at: 128}
+  - {clip: backbeat, at: 129, loop: 16}
+  - {clip: fill, at: 144}
+  - {clip: backbeat, at: 145, loop: 4}
+  - {clip: on3, at: 149, loop: 3}
 - name: hat
-  inst: {type: drum, kind: hat, tone: 0.7, noise: metal, attack: 0.001, kit: chip}
+  inst: {type: drum, kind: hat, decay: 0.89, tone: 0.75, noise: metal, attack: 0.001, kit: chip}
   volume: 0.16
-  pan: 0.15
+  pan: -0.5
   fx:
-  - {type: eq, high: -2.0, high_freq: 10000.0, hp: 500.0}
+  - {type: eq, high_freq: 10000.0, hp: 486.0}
   - {type: notepan, mode: alternate, depth: 0.25}
   clips:
   - {clip: offbeat, at: 1, loop: 8}
-  - {clip: offbeat, at: 9, loop: 16}
-  - {clip: eighths, at: 25, loop: 16}
-  - {clip: sixteenths, at: 49, loop: 16}
+  - {clip: offbeat, at: 9, loop: 8}
+  - {clip: offbeat, at: 17, loop: 16}
+  - {clip: eighths, at: 33, loop: 16}
   - {clip: sixteenths, at: 65, loop: 16}
-  - {clip: sixteenths, at: 89, loop: 16}
-  - {clip: offbeat, at: 105, loop: 7}
+  - {clip: sixteenths, at: 81, loop: 16}
+  - {clip: sixteenths, at: 113, loop: 16}
+  - {clip: sixteenths, at: 129, loop: 16}
+  - {clip: offbeat, at: 145, loop: 7}
 - name: crash
-  inst: {type: drum, kind: crash, noise: lfsr, kit: chip}
+  inst: {type: drum, kind: crash, decay: 1.13, noise: lfsr, kit: chip}
   volume: 0.18
   pan: -0.15
   fx:
-  - {type: eq, high: -2.0, high_freq: 9000.0, hp: 300.0}
-  - {type: width, amount: 1.4}
+  - {type: eq, hp: 329.0}
+  - {type: width, amount: 1.38}
   clips:
-  - {clip: hit, at: 49}
   - {clip: hit, at: 65}
-  - {clip: hit, at: 89}
-  - {clip: hit, at: 97}
-  - {clip: hit, at: 112}
+  - {clip: hit, at: 81}
+  - {clip: hit, at: 113}
+  - {clip: hit, at: 129}
+  - {clip: hit, at: 137}
+  - {clip: hit, at: 152}
 - name: chip_sweep
   inst: {type: drum, kind: riser, noise: lfsr}
   volume: 0.12
@@ -229,9 +293,12 @@ tracks:
   - {type: eq, hp: 300.0}
   - {type: crush, bits: 6.0, mix: 0.4}
   clips:
-  - {clip: fx_in_4, at: 49}
+  - {clip: fx_in_2, at: 33}
   - {clip: fx_in_4, at: 65}
-  - {clip: fx_in_4, at: 89}
+  - {clip: fx_in_4, at: 81}
+  - {clip: fx_in_4, at: 97}
+  - {clip: fx_in_4, at: 113}
+  - {clip: fx_in_4, at: 129}
 - name: chip_fall
   inst: {type: drum, kind: fall, noise: lfsr}
   volume: 0.12
@@ -239,8 +306,7 @@ tracks:
   - {type: eq, hp: 300.0}
   - {type: crush, bits: 6.0, mix: 0.4}
   clips:
-  - {clip: fx_hit_4, at: 41}
-  - {clip: fx_hit_4, at: 81}
+  - {clip: fx_hit_4, at: 49}
 - name: tri
   inst:
     type: synth
@@ -254,107 +320,102 @@ tracks:
   fx:
   - {type: eq, hp: 35.0}
   clips:
-  - {clip: bass_oct, at: 5, loop: 4, octave: -1, follow: root}
-  - {clip: tri_walk_f, at: 9, loop: 3, octave: -1, follow: root}
-  - {clip: fill_bass_appr, at: 12, octave: -1}
-  - {clip: fill_bass_pop, at: 16, octave: -1, follow: root}
-  - {clip: fill_bass_appr, at: 20, octave: -1}
-  - {clip: tri_walk, at: 21, loop: 4, octave: -1, follow: root}
-  - {clip: tri_root5, at: 25, loop: 16, octave: -1, follow: root}
-  - {clip: tri_half, at: 41, loop: 8, octave: -1, follow: root}
-  - {clip: bass_oct_f, at: 49, loop: 3, octave: -1, follow: root}
-  - {clip: fill_bass_appr, at: 52, octave: -1}
-  - {clip: fill_bass_pop, at: 56, octave: -1, follow: root}
-  - {clip: fill_bass_appr, at: 60, octave: -1}
-  - {clip: bass_oct, at: 61, loop: 4, octave: -1, follow: root}
-  - {clip: tri_arp_f, at: 65, loop: 3, octave: -1, follow: root}
-  - {clip: fill_bass_appr, at: 68, transpose: 3, octave: -1}
-  - {clip: fill_bass_appr, at: 72, transpose: 3, octave: -1}
-  - {clip: fill_bass_appr, at: 76, transpose: 3, octave: -1}
-  - {clip: tri_arp, at: 77, loop: 4, octave: -1, follow: root}
-  - {clip: tri_half, at: 81, loop: 8, octave: -1, follow: root}
-  - {clip: tri_walk, at: 89, loop: 16, octave: -1, follow: root}
-  - {clip: tri_walk, at: 105, loop: 4, octave: -1, follow: root}
-  - {clip: bass_hit, at: 112, octave: -1, follow: root}
+  - {clip: bass_oct_setup, at: 1, loop: 3, octave: -1, follow: root}
+  - {clip: bass_oct_setup, at: 4, transpose: 3, octave: -1}
+  - {clip: bass_oct_setup, at: 5, loop: 3, octave: -1, follow: root}
+  - {clip: bass_oct_setup, at: 8, transpose: 3, octave: -1}
+  - {clip: bass_oct, at: 9, loop: 8, octave: -1, follow: root}
+  - {clip: bass_oct_f, at: 17, loop: 3, octave: -1, follow: root}
+  - {clip: fill_bass_appr, at: 20, transpose: 5, octave: -2}
+  - {clip: fill_bass_pop, at: 24, octave: -1, follow: root}
+  - {clip: fill_bass_appr, at: 28, transpose: 5, octave: -2}
+  - {clip: bass_oct, at: 29, loop: 4, octave: -1, follow: root}
+  - {clip: tri_root5_f, at: 33, loop: 3, octave: -1, follow: root}
+  - {clip: fill_bass_appr, at: 36, transpose: 3, octave: -1}
+  - {clip: fill_bass_appr, at: 40, transpose: 3, octave: -1}
+  - {clip: fill_bass_appr, at: 44, transpose: 3, octave: -1}
+  - {clip: tri_root5, at: 45, loop: 4, octave: -1, follow: root}
+  - {clip: tri_half, at: 49, loop: 16, octave: -1, follow: root}
+  - {clip: bass_oct_f, at: 65, loop: 3, octave: -1, follow: root}
+  - {clip: fill_bass_appr, at: 68, transpose: 5, octave: -2}
+  - {clip: fill_bass_pop, at: 72, octave: -1, follow: root}
+  - {clip: fill_bass_appr, at: 76, transpose: 5, octave: -2}
+  - {clip: bass_oct, at: 77, loop: 4, octave: -1, follow: root}
+  - {clip: tri_root5, at: 81, loop: 16, octave: -1, follow: root}
+  - {clip: tri_half, at: 97, loop: 16, octave: -1, follow: root}
+  - {clip: bass_oct, at: 113, loop: 16, octave: -1, follow: root}
+  - {clip: tri_arp, at: 129, loop: 16, octave: -1, follow: root}
+  - {clip: bass_oct, at: 145, loop: 4, octave: -1, follow: root}
+  - {clip: tri_half, at: 149, loop: 3, octave: -1, follow: root}
+  - {clip: bass_hit, at: 152, octave: -1, follow: root}
 - name: lead
   inst:
     type: synth
-    preset: chip_pwm_lead
+    preset: chip_lead
     osc: pulse
     voices: 2
     attack: 0.001
-    decay: 0.12
+    decay: 0.135
     sustain: 0.75
-    release: 0.04
+    release: 0.044
+    env2:
+      attack: 0.001
+      decay: 0.04
+      release: 0.02
     lfo1:
       delay: 0.18
     mods:
-    - {src: lfo2, dst: pw, depth: 0.15}
-    - {src: lfo1, dst: pitch, depth: 0.35}
+    - {src: lfo1, dst: pitch, depth: 0.25}
+    - {src: env2, dst: pitch, depth: -1.0}
   volume: 0.18
-  pan: -0.2
   fx:
-  - {type: crush, bits: 6.0, mix: 0.35}
-  - {type: delay, feedback: 0.25, mix: 0.18, pingpong: false, damp: 0.5}
+  - {type: crush, mix: 0.35}
+  - {type: delay, time: 0.5, feedback: 0.28, mix: 0.2, pingpong: false, damp: 0.0}
   clips:
-  - {clip: a1, at: 9}
-  - {clip: a2, at: 11}
-  - {clip: a3, at: 13}
-  - {clip: a4, at: 15}
-  - {clip: a5, at: 17}
-  - {clip: a2, at: 19}
-  - {clip: a3, at: 21}
-  - {clip: a6, at: 23}
-  - {clip: b1, at: 25}
-  - {clip: b2, at: 27}
-  - {clip: b3, at: 29}
-  - {clip: b4, at: 31}
-  - {clip: b1, at: 33}
-  - {clip: b2, at: 35}
-  - {clip: b3, at: 37}
-  - {clip: b5, at: 39}
-  - {clip: bridge1, at: 41}
-  - {clip: bridge2, at: 43}
-  - {clip: bridge3, at: 45}
-  - {clip: bridge4, at: 47}
-  - {clip: a1, at: 49}
-  - {clip: a2, at: 51}
-  - {clip: a3, at: 53}
-  - {clip: a4, at: 55}
-  - {clip: a5, at: 57}
-  - {clip: a2, at: 59}
-  - {clip: a3, at: 61}
-  - {clip: a6, at: 63}
-  - {clip: b1, at: 65}
-  - {clip: b2, at: 67}
-  - {clip: b3, at: 69}
-  - {clip: b4, at: 71}
-  - {clip: b1, at: 73}
-  - {clip: b2, at: 75}
-  - {clip: b3, at: 77}
-  - {clip: b5, at: 79}
-  - {clip: bridge5, at: 81}
-  - {clip: bridge6, at: 83}
-  - {clip: bridge7, at: 85}
-  - {clip: bridge8, at: 87}
-  - {clip: a7, at: 89}
-  - {clip: a2, at: 91}
-  - {clip: a8, at: 93}
-  - {clip: a4, at: 95}
-  - {clip: a5, at: 97}
-  - {clip: a2, at: 99}
-  - {clip: a3, at: 101}
-  - {clip: a6, at: 103}
-  - {clip: hold_0.25, at: 9, param: duty}
-  - {clip: hold_0.05, at: 9, param: mods.0.depth}
-  - {clip: hold_0.5, at: 25, param: duty}
-  - {clip: hold_0.12, at: 25, param: mods.0.depth}
-  - {clip: hold_0.125, at: 49, param: duty}
-  - {clip: hold_0.18, at: 49, param: mods.0.depth}
-  - {clip: hold_0.25, at: 65, param: duty}
-  - {clip: hold_0.18, at: 65, param: mods.0.depth}
-  - {clip: hold_0.125, at: 89, param: duty}
-  - {clip: hold_0.18, at: 89, param: mods.0.depth}
+  - {clip: a1, at: 65, octave: 1}
+  - {clip: a2, at: 67, octave: 1}
+  - {clip: a3, at: 69, octave: 1}
+  - {clip: a4, at: 71, octave: 1}
+  - {clip: a1, at: 73, octave: 1}
+  - {clip: harm1, at: 75, octave: 1}
+  - {clip: a2, at: 75, octave: 1}
+  - {clip: a5, at: 77, octave: 1}
+  - {clip: a7, at: 79, octave: 1}
+  - {clip: b5, at: 81, octave: 1}
+  - {clip: b2, at: 83, octave: 1}
+  - {clip: b3, at: 85, octave: 1}
+  - {clip: b4, at: 87, octave: 1}
+  - {clip: b5, at: 89, octave: 1}
+  - {clip: b2, at: 91, octave: 1}
+  - {clip: b3, at: 93, octave: 1}
+  - {clip: b7, at: 95, octave: 1}
+  - {clip: harm2, at: 113, octave: 1}
+  - {clip: a1, at: 113, octave: 1}
+  - {clip: harm3, at: 115, octave: 1}
+  - {clip: a2, at: 115, octave: 1}
+  - {clip: a3, at: 117, octave: 1}
+  - {clip: harm1, at: 119, octave: 1}
+  - {clip: a4, at: 119, octave: 1}
+  - {clip: harm2, at: 121, octave: 1}
+  - {clip: a1, at: 121, octave: 1}
+  - {clip: harm4, at: 123, octave: 1}
+  - {clip: a2, at: 123, octave: 1}
+  - {clip: a5, at: 125, octave: 1}
+  - {clip: a6, at: 127, octave: 1}
+  - {clip: b1, at: 129, octave: 1}
+  - {clip: b2, at: 131, octave: 1}
+  - {clip: b3, at: 133, octave: 1}
+  - {clip: b4, at: 135, octave: 1}
+  - {clip: b5, at: 137, octave: 1}
+  - {clip: b2, at: 139, octave: 1}
+  - {clip: b3, at: 141, octave: 1}
+  - {clip: b6, at: 143, octave: 1}
+  - {clip: hold_0.25_63.9375, at: 17, param: duty}
+  - {clip: hold_0.5_127.9375, at: 33, param: duty}
+  - {clip: hold_0.125_63.9375, at: 65, param: duty}
+  - {clip: hold_0.25_127.9375, at: 81, param: duty}
+  - {clip: hold_0.125_63.9375, at: 113, param: duty}
+  - {clip: hold_0.25, at: 129, param: duty}
 - name: pulse2
   inst:
     type: synth
@@ -362,9 +423,9 @@ tracks:
     osc: pulse
     voices: 2
     attack: 0.001
-    decay: 0.12
+    decay: 0.117
     sustain: 0.6
-    release: 0.04
+    release: 0.041
     lfo1:
       rate: 6.0
       delay: 0.25
@@ -372,42 +433,50 @@ tracks:
     - {src: random, dst: pw, depth: 0.25}
     - {src: lfo1, dst: pitch, depth: 0.2}
   volume: 0.08
-  pan: 0.3
+  pan: 0.8
   fx:
-  - {type: crush, bits: 6.0, mix: 0.35}
+  - {type: crush, mix: 0.35}
   clips:
-  - {clip: a5, at: 17, transpose: -2}
-  - {clip: a2, at: 19, transpose: -2}
-  - {clip: a3, at: 21, transpose: -2}
-  - {clip: a6, at: 23, transpose: -2}
-  - {clip: b1, at: "33:1.75"}
-  - {clip: b2, at: "35:1.75"}
-  - {clip: b3, at: "37:1.75"}
-  - {clip: b5, at: "39:1.75"}
-  - {clip: a1, at: "49:1.75"}
-  - {clip: a2, at: "51:1.75"}
-  - {clip: a3, at: "53:1.75"}
-  - {clip: a4, at: "55:1.75"}
-  - {clip: a5, at: "57:1.75"}
-  - {clip: a2, at: "59:1.75"}
-  - {clip: a3, at: "61:1.75"}
-  - {clip: a6, at: "63:1.75"}
-  - {clip: b1, at: 65, transpose: -2}
-  - {clip: b2, at: 67, transpose: -2}
-  - {clip: b3, at: 69, transpose: -2}
-  - {clip: b4, at: 71, transpose: -2}
-  - {clip: b1, at: 73, transpose: -2}
-  - {clip: b2, at: 75, transpose: -2}
-  - {clip: b3, at: 77, transpose: -2}
-  - {clip: b5, at: 79, transpose: -2}
-  - {clip: a7, at: "89:1.75"}
-  - {clip: a2, at: "91:1.75"}
-  - {clip: a8, at: "93:1.75"}
-  - {clip: a4, at: "95:1.75"}
-  - {clip: a5, at: "97:1.75"}
-  - {clip: a2, at: "99:1.75"}
-  - {clip: a3, at: "101:1.75"}
-  - {clip: a6, at: "103:1.75"}
+  - {clip: a1, at: 25, transpose: -2}
+  - {clip: a2, at: 27, transpose: -2}
+  - {clip: a5, at: 29, transpose: -2}
+  - {clip: a6, at: 31, transpose: -2}
+  - {clip: b5, at: "41:1.75"}
+  - {clip: b2, at: "43:1.75"}
+  - {clip: b3, at: "45:1.75"}
+  - {clip: b6, at: "47:1.75"}
+  - {clip: a1, at: "65:1.75", octave: 1}
+  - {clip: a2, at: "67:1.75", octave: 1}
+  - {clip: a3, at: "69:1.75", octave: 1}
+  - {clip: a4, at: "71:1.75", octave: 1}
+  - {clip: a1, at: "73:1.75", octave: 1}
+  - {clip: a2, at: "75:1.75", octave: 1}
+  - {clip: a5, at: "77:1.75", octave: 1}
+  - {clip: a7_q1, at: "79:1.75", octave: 1}
+  - {clip: b5, at: 81, transpose: -2, octave: 1}
+  - {clip: b2, at: 83, transpose: -2, octave: 1}
+  - {clip: b3, at: 85, transpose: -2, octave: 1}
+  - {clip: b4, at: 87, transpose: -2, octave: 1}
+  - {clip: b5, at: 89, transpose: -2, octave: 1}
+  - {clip: b2, at: 91, transpose: -2, octave: 1}
+  - {clip: b3, at: 93, transpose: -2, octave: 1}
+  - {clip: b7_q2, at: 95, transpose: -2, octave: 1}
+  - {clip: a1, at: "113:1.75", octave: 1}
+  - {clip: a2, at: "115:1.75", octave: 1}
+  - {clip: a3, at: "117:1.75", octave: 1}
+  - {clip: a4, at: "119:1.75", octave: 1}
+  - {clip: a1, at: "121:1.75", octave: 1}
+  - {clip: a2, at: "123:1.75", octave: 1}
+  - {clip: a5, at: "125:1.75", octave: 1}
+  - {clip: a6, at: "127:1.75", octave: 1}
+  - {clip: b1, at: 129, transpose: -2, octave: 1}
+  - {clip: b2, at: 131, transpose: -2, octave: 1}
+  - {clip: b3, at: 133, transpose: -2, octave: 1}
+  - {clip: b4, at: 135, transpose: -2, octave: 1}
+  - {clip: b5, at: 137, transpose: -2, octave: 1}
+  - {clip: b2, at: 139, transpose: -2, octave: 1}
+  - {clip: b3, at: 141, transpose: -2, octave: 1}
+  - {clip: b6, at: 143, transpose: -2, octave: 1}
 - name: arp
   inst:
     type: synth
@@ -415,25 +484,86 @@ tracks:
     osc: pulse
     voices: 4
     attack: 0.001
-    decay: 0.08
+    decay: 0.07
     sustain: 0.5
     release: 0.03
   volume: 0.07
+  pan: -0.8
   fx:
-  - {type: crush, bits: 5.0, downsample: 2.0, mix: 0.5}
-  - {type: notepan, mode: alternate, depth: 0.4}
+  - {type: crush, bits: 7.0, downsample: 2.0, mix: 0.5}
   clips:
-  - {clip: arp_up, at: 33, loop: 8, follow: chord}
-  - {clip: arp_up, at: 41, loop: 8, follow: chord}
-  - {clip: arp_up, at: 49, loop: 16, follow: chord}
-  - {clip: arp_up, at: 65, loop: 16, follow: chord}
-  - {clip: arp_up, at: 81, loop: 8, follow: chord}
-  - {clip: arp_up, at: 89, loop: 16, follow: chord}
-  - {clip: arp_up, at: 105, loop: 4, follow: chord}
-  - {clip: chord_hit, at: 112, follow: chord}
+  - {clip: arp_updown, at: 41, loop: 8, follow: chord_scale}
+  - {clip: arp_updown, at: 49, loop: 16, follow: chord_scale}
+  - {clip: arp_updown, at: 65, loop: 16, follow: chord_scale}
+  - {clip: arp_updown, at: 81, loop: 16, follow: chord_scale}
+  - {clip: arp_updown, at: 97, loop: 16, follow: chord_scale}
+  - {clip: arp_updown, at: 113, loop: 16, follow: chord_scale}
+  - {clip: arp_updown, at: 129, loop: 16, follow: chord_scale}
+  - {clip: arp_updown, at: 145, loop: 4, follow: chord_scale}
+  - {clip: chord_hit, at: 152, follow: chord}
+- name: lead_alt
+  inst:
+    type: synth
+    preset: chip_pulse12
+    osc: pulse
+    attack: 0.002
+    decay: 0.176
+    sustain: 0.7
+    release: 0.132
+  volume: 0.24846917
+  pan: -0.2
+  fx:
+  - {type: crush, mix: 0.35}
+  - {type: delay, time: 0.5, feedback: 0.21, mix: 0.17, pingpong: false, damp: 0.0}
+  clips:
+  - {clip: a1, at: 17}
+  - {clip: a2, at: 19}
+  - {clip: a3, at: 21}
+  - {clip: a4, at: 23}
+  - {clip: a1, at: 25}
+  - {clip: a2, at: 27}
+  - {clip: a5, at: 29}
+  - {clip: a6, at: 31}
+  - {clip: b1, at: 33}
+  - {clip: b2, at: 35}
+  - {clip: b3, at: 37}
+  - {clip: b4, at: 39}
+  - {clip: b5, at: 41}
+  - {clip: b2, at: 43}
+  - {clip: b3, at: 45}
+  - {clip: b6, at: 47}
+  - {clip: bridge1, at: 49, octave: 1}
+  - {clip: bridge2, at: 51, octave: 1}
+  - {clip: bridge3, at: 53, octave: 1}
+  - {clip: bridge3, at: 55, transpose: 1, octave: 1}
+  - {clip: bridge4, at: 57, octave: 1}
+  - {clip: bridge5, at: 59, octave: 1}
+  - {clip: bridge6, at: 61, octave: 1}
+  - {clip: bridge7, at: 63, octave: 1}
+  - {clip: bridge8, at: 97, octave: 1}
+  - {clip: bridge9, at: 99, octave: 1}
+  - {clip: bridge10, at: 101, octave: 1}
+  - {clip: bridge11, at: 103, octave: 1}
+  - {clip: bridge12, at: 105, octave: 1}
+  - {clip: bridge13, at: 107, octave: 1}
+  - {clip: bridge14, at: 109, octave: 1}
+  - {clip: bridge15, at: 111, octave: 1}
 master:
   volume: 0.9
   ceiling: -1.0
   fx:
   - {type: eq, mid: -1.0, mid_freq: 300.0, hp: 25.0}
+  - {type: width}
   - {type: comp, threshold: -10.0, ratio: 2.0, attack: 10.0, release: 200.0}
+  clips:
+  - {clip: hold_1_31.9375, at: 1, param: fx.width.amount}
+  - {clip: hold_1_31.9375, at: 9, param: fx.width.amount}
+  - {clip: hold_0.85_63.9375, at: 17, param: fx.width.amount}
+  - {clip: hold_0.85_63.9375, at: 33, param: fx.width.amount}
+  - {clip: hold_0.85_63.9375, at: 49, param: fx.width.amount}
+  - {clip: hold_1.35_63.9375, at: 65, param: fx.width.amount}
+  - {clip: hold_1.35_63.9375, at: 81, param: fx.width.amount}
+  - {clip: hold_0.85_63.9375, at: 97, param: fx.width.amount}
+  - {clip: hold_1.35_63.9375, at: 113, param: fx.width.amount}
+  - {clip: hold_1.35_63.9375, at: 129, param: fx.width.amount}
+  - {clip: hold_1, at: 145, param: fx.width.amount}
