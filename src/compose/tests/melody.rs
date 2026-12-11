@@ -693,7 +693,7 @@ fn lead_harmony() {
 
 /// ハモリは頭の音だけでなく後続の 1〜2 拍も和音のまま続け、確率でルートを伸ばしたまま上だけ動く (docs/melody.md 6.10)。
 /// 6 ジャンル × 20 シードで、後続の音まで続く箇所が 4 割以上、伸ばしたハモリの上で主旋律が 2 音以上動く箇所が 5%〜7 割、
-/// 続けるのは頭の主旋律の音の後 2 拍まで
+/// 続けるのは頭の主旋律の音の後 2 拍 (の次の拍の頭。6.14) まで
 #[test]
 fn harmony_holds() {
     let (mut groups, mut extended, mut held, mut beats) = (0usize, 0usize, 0usize, 0.0);
@@ -718,16 +718,18 @@ fn harmony_holds() {
                 gg += 1;
                 beats += gr.1 - gr.0;
                 ge += (onsets(gr.0, gr.1) >= 2) as usize;
-                // 続けるのは頭の主旋律の音の後 2 拍まで
+                // 続けるのは頭の主旋律の音の後 2 拍の次の拍の頭まで (拍に揃える。docs/melody.md 6.14)
                 let he = lead
                     .iter()
                     .find(|l| l.beat <= gr.0 + 1e-6 && l.beat + l.dur > gr.0 + 1e-6)
                     .map_or(gr.0, |l| l.beat + l.dur);
                 if hs.iter().any(|h| {
-                    h.1.beat >= gr.0 - 1e-6 && h.1.beat < gr.1 && h.1.beat >= he + 2.0 + 1e-6
+                    h.1.beat >= gr.0 - 1e-6
+                        && h.1.beat < gr.1
+                        && h.1.beat >= (he + 2.0).ceil() - 1e-6
                 }) {
                     bad.push(format!(
-                        "{g:?} {seed} 拍 {}: 頭の音の 2 拍後より後に続く",
+                        "{g:?} {seed} 拍 {}: 頭の音の 2 拍後の次の拍より後に続く",
                         gr.0
                     ));
                 }
@@ -812,6 +814,57 @@ fn last_drop_full_harmony() {
     assert!((0.15..=0.4).contains(&rate), "{rate}");
     assert!(cover / full as f64 >= 0.9, "{}", cover / full as f64);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 和音の区間は拍に揃える (docs/melody.md 6.14): ハモリの箇所 (`harm_groups`) の頭から遡って直近の拍の頭までと、
+/// 終わりから次の拍の直前までに、和音にならない主旋律の音が無い。例外は 4 小節ブロックの最後の 8 分 (ベースのアプローチ
+/// ノートで切る) と、決まり (コードトーン・半音・音程) を満たすハモリが無い音。8 ジャンル × 5 シードで頭・終わりとも 9 割以上。
+/// `--nocapture` でジャンルごとの和音の音の割合・区間の長さの分布・拍に揃った割合を出す
+#[test]
+fn harmony_beat_aligned() {
+    let (mut all_g, mut all_s, mut all_e) = (0, 0, 0);
+    for g in GENRES {
+        let (mut on, mut total, mut gs, mut ss, mut es) = (0, 0, 0, 0, 0);
+        let mut lens = [0usize; 5];
+        for seed in SEEDS {
+            let s = generate(g, seed, &Options::default());
+            let hs = harm_notes(&s);
+            let lead = stats::expand(&s, "lead");
+            let covered = |b: f64| {
+                hs.iter()
+                    .any(|h| h.1.beat <= b + 1e-6 && h.1.beat + h.1.dur > b + 1e-6)
+            };
+            total += lead.len();
+            on += lead.iter().filter(|l| covered(l.beat)).count();
+            // 区間の外側の、同じ拍の中に和音にならない主旋律の音があるか
+            let gap = |a: f64, e: f64| {
+                lead.iter()
+                    .any(|l| l.beat >= a - 1e-6 && l.beat < e - 1e-6 && !covered(l.beat))
+            };
+            for gr in harm_groups(&hs) {
+                gs += 1;
+                let len = gr.1 - gr.0;
+                lens[[1.0, 2.0, 3.0, 4.0]
+                    .iter()
+                    .take_while(|&&x| len > x + 1e-6)
+                    .count()] += 1;
+                ss += !gap(gr.0.floor(), gr.0) as usize;
+                // 4 小節ブロックの最後の 8 分で切った終わりは揃っているとみなす
+                let block = (gr.1 + 0.5) % 16.0 < 1e-6;
+                es += (block || !gap(gr.1, gr.1.ceil())) as usize;
+            }
+        }
+        println!(
+            "{g:?}: 和音の音 {on}/{total} ({:.3})、箇所 {gs}、長さ ≤1/≤2/≤3/≤4/>4 拍 {lens:?}、頭が拍 {:.3}、終わりが拍 {:.3}",
+            on as f64 / total.max(1) as f64,
+            ss as f64 / gs.max(1) as f64,
+            es as f64 / gs.max(1) as f64
+        );
+        (all_g, all_s, all_e) = (all_g + gs, all_s + ss, all_e + es);
+    }
+    let (s, e) = (all_s as f64 / all_g as f64, all_e as f64 / all_g as f64);
+    println!("全体: 箇所 {all_g}、頭が拍 {s:.3}、終わりが拍 {e:.3}");
+    assert!(s >= 0.9 && e >= 0.9, "{s:.3} {e:.3}");
 }
 
 /// アプローチノートの行き先: 臨時記号 (後置の # / b) 付きのルートは None
