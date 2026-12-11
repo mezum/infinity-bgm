@@ -602,6 +602,23 @@ fn new_fx(spec: FxSpec, ctx: &Ctx) -> Fx {
     f
 }
 
+/// ロングミックスのアイソレータ (A, B) の [低, 中, 高] の倍率。p = 進み (0〜1)、sw = 1 拍の長さ (p の単位)。
+/// 入れ替えは 低 → 高 → 中 の順:
+/// - 開始〜p 0.5: B は低域と中域を切り、高域を 1/4 で入る (2 曲のキック・ベースが重ならない)
+/// - p 0.5 (8 小節なら 5 小節目の頭): 1 拍で低域を入れ替える (キックの受け渡し。作曲側もこの位置を前提にしている)
+/// - p 0.625〜0.75: 高域を入れ替える
+/// - p 0.875〜1: 中域 (メロディ) を入れ替えて終わり。メロディ同士が重なる時間を短くする。
+///   A はこの時点で中域しか残っていないので、A の中域はフェーダー (戻り値の 2 つ目) で下げる
+///   (2 曲が重なる間のヘッドルームもフェーダーに合わせて戻る)
+fn long_mix_eq(p: f64, sw: f64) -> ([[f32; 3]; 2], f32) {
+    let s = |a: f64, b: f64| smooth(ramp(p, a, b));
+    let (lo, hi, mid) = (s(0.5, 0.5 + sw), s(0.625, 0.75), s(0.875, 1.0));
+    (
+        [[1.0 - lo, 1.0, 1.0 - hi], [lo, mid, 0.25 + 0.75 * hi]],
+        1.0 - mid,
+    )
+}
+
 /// 1 サンプルにエフェクトを掛け、掛かり具合 w でドライと混ぜる
 #[inline]
 fn fx1(f: &mut Fx, l: f32, r: f32, w: f32, ctx: &Ctx) -> (f32, f32) {
@@ -907,13 +924,7 @@ impl Transition {
             }
             TransitionKind::LongMix => {
                 u.g[1] = s(0.0, 0.25);
-                u.iso[1] = [s(0.5, 0.5 + sw), s(0.0, 0.5), 0.25 + 0.75 * s(0.0, 0.375)];
-                u.iso[0] = [
-                    1.0 - s(0.5, 0.5 + sw),
-                    1.0 - s(0.5, 0.875),
-                    1.0 - s(0.625, 1.0),
-                ];
-                u.g[0] = 1.0 - s(0.75, 1.0);
+                (u.iso, u.g[0]) = long_mix_eq(p, sw);
             }
             TransitionKind::FilterSweep => {
                 u.g[1] = s(0.0, 0.25);
@@ -1014,8 +1025,15 @@ impl Transition {
             }
         }
 
-        // 2 曲が重なる間はヘッドルームを取る (最終段にもリミッタがある)
-        let h = 1.0 - 0.3 * au.g[0].min(au.g[1]);
+        // 2 曲が重なる間はヘッドルームを取る (最終段にもリミッタがある)。
+        // ロングミックスは帯域ごとにどちらか一方しか出ない時間が長いので、重なっている帯域の割合だけ取る
+        let ov = match self.kind {
+            TransitionKind::LongMix => {
+                (0..3).map(|b| au.iso[0][b].min(au.iso[1][b])).sum::<f32>() / 3.0
+            }
+            _ => 1.0,
+        };
+        let h = 1.0 - 0.3 * au.g[0].min(au.g[1]) * ov;
         self.x += dx;
         ((al + bl) * h, (ar + br) * h)
     }
@@ -2450,6 +2468,54 @@ mod tests {
                 assert!(jump <= MAX_JUMP_DB, "{kind} skip={skip}: +{jump:.2} dB");
             }
         }
+    }
+
+    /// ロングミックスの EQ は 低 → 高 → 中 の順に入れ替え、2 曲の低域が同時に出るのは 1 拍以内。
+    /// 中域の入れ替えが終わると A は無音 (繋ぎの完了)
+    #[test]
+    fn long_mix_swaps_low_high_mid() {
+        let sw = 1.0 / 32.0; // 8 小節の 1 拍
+        let steps = 10_000;
+        let at = |i: usize| i as f64 / steps as f64;
+        // 帯域ごとの (A, B) の実効の倍率 (フェーダー込み)
+        let gains = |p: f64, b: usize| {
+            let (iso, g0) = long_mix_eq(p, sw);
+            (iso[0][b] * g0, iso[1][b] * smooth(ramp(p, 0.0, 0.25)))
+        };
+        let cross = |b: usize| {
+            let i = (0..=steps).find(|&i| {
+                let (a, bb) = gains(at(i), b);
+                bb >= a
+            });
+            at(i.unwrap())
+        };
+        let (lo, mid, hi) = (cross(0), cross(1), cross(2));
+        assert!(lo < hi && hi < mid, "低 {lo} 高 {hi} 中 {mid}");
+        assert!((0.5..=0.5 + sw).contains(&lo), "低域は中間点で {lo}");
+        assert!(mid >= 0.875, "中域は最後 {mid}");
+        let both_low = (0..=steps)
+            .filter(|&i| {
+                let (a, b) = gains(at(i), 0);
+                a > 0.1 && b > 0.1
+            })
+            .count() as f64
+            / steps as f64;
+        assert!(both_low <= sw, "低域の重なり {both_low}");
+        // 開始時の B は低域・中域が無く、高域は控えめ
+        let (iso, _) = long_mix_eq(0.0, sw);
+        assert_eq!((iso[1][0], iso[1][1]), (0.0, 0.0));
+        assert!(iso[1][2] <= 0.25);
+        for b in 0..3 {
+            assert_eq!(gains(1.0, b).0, 0.0);
+        }
+        // 繋ぎの区間の音量 (400 ms 窓の RMS) が前の 4 小節から大きく跳ねたり落ちたりしない
+        let (a, b) = songs();
+        let (pcm, rec) = mix_pair(a, b, TransitionKind::LongMix, false);
+        let (jump, _, dip, _) = loudness_jump(&pcm, &rec);
+        println!("long_mix: 跳ね {jump:+.2} dB / 落ち込み {dip:+.2} dB");
+        assert!(jump <= MAX_JUMP_DB, "+{jump:.2} dB");
+        // 旧い順 (B が中高域から入る) で -5.9 dB。中域を最後にしてヘッドルームを固定のままにすると -9.2 dB だった
+        assert!(dip >= -7.0, "{dip:.2} dB");
     }
 
     /// 作曲した曲の組で、種類ごとの繋ぎの音量の変化を表にする。
