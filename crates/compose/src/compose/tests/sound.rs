@@ -2918,6 +2918,200 @@ fn break_build_kick_fade() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// キック 1 発の特徴 (docs/sound_design.md「キックのキレ」)。モノラル 48 kHz、発音から 1 秒を見る
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct KickFeats {
+    /// <60 / 60–120 / 120–500 / 500–2k / >2k Hz のエネルギーの全体比 (dB)
+    pub(super) bands: [f64; 5],
+    /// 発音からピーク (|x| の最大) までの時間 (ms)
+    pub(super) peak_ms: f64,
+    /// 最初の 10 / 30 ms のエネルギーの全体比 (%)
+    pub(super) e10: f64,
+    pub(super) e30: f64,
+    /// 最初の 30 ms の 100 Hz〜2 kHz のエネルギーの全体比 (dB)。打った瞬間の「ドッ」の量
+    pub(super) mid30: f64,
+    /// 120 Hz 未満の 5 ms 窓のエネルギーが、そのピークから -20 dB に落ちるまで (ms)
+    pub(super) low_t20: f64,
+    /// 基音 (Hz、600 Hz のローパスの上向きのゼロ交差の間隔): 発音から 3 / 10 / 100 ms
+    pub(super) f0: [f64; 3],
+    /// 基音が 100 ms の値の 1.2 倍まで下がるまで (ms)
+    pub(super) fall_ms: f64,
+    /// クレストファクタ (peak / RMS、dB、発音から 500 ms)
+    pub(super) crest: f64,
+    /// (発音から 500 ms) DJ の繋ぎで低域を切ったとき (入力 − LP 220 Hz、`dj::Iso` の低域 0) に残るエネルギー / ピーク (dB、元との比)
+    pub(super) dj: (f64, f64),
+}
+
+/// <60 / 60–120 / 120–500 / 500–2k / >2k Hz のエネルギーの全体比 (dB。24 dB/oct のローパスの差)
+pub(super) fn kick_bands(x: &[f32]) -> [f64; 5] {
+    let total = rms_lin(x).powi(2).max(1e-20);
+    let mut b = [0.0; 5];
+    let mut prev = 0.0;
+    for (i, f) in [60.0, 120.0, 500.0, 2000.0, f32::INFINITY]
+        .into_iter()
+        .enumerate()
+    {
+        let e = if f.is_finite() {
+            rms_lin(&lowpass(x, f)).powi(2)
+        } else {
+            total
+        };
+        b[i] = 10.0 * ((e - prev).max(1e-20) / total).log10();
+        prev = e;
+    }
+    b
+}
+
+/// クレストファクタ (dB) と、DJ の低域カット (入力 − LP 220 Hz) で残るエネルギー / ピーク (dB)
+pub(super) fn kick_crest_dj(x: &[f32]) -> (f64, (f64, f64)) {
+    let peak = |y: &[f32]| y.iter().fold(0f32, |m, v| m.max(v.abs())) as f64;
+    let mut lp = crate::synth::Svf::default();
+    lp.set(220.0, 0.0, 48_000.0);
+    let cut: Vec<f32> = x
+        .iter()
+        .map(|&v| v - lp.process(v, crate::synth::FilterMode::Lp))
+        .collect();
+    let db = |a: f64, b: f64| 20.0 * (a / b.max(1e-12)).log10();
+    (
+        db(peak(x), rms_lin(x)),
+        (db(rms_lin(&cut), rms_lin(x)), db(peak(&cut), peak(x))),
+    )
+}
+
+/// キック 1 発 (モノラル) の特徴。先頭の無音は飛ばす
+pub(super) fn kick_feats(x: &[f32]) -> KickFeats {
+    let pk = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let on = x.iter().position(|v| v.abs() > pk * 1e-3).unwrap_or(0);
+    let x = &x[on..(on + 48_000).min(x.len())];
+    let e = |y: &[f32]| y.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+    let total = e(x).max(1e-20);
+    let pct = |n: usize| 100.0 * e(&x[..n.min(x.len())]) / total;
+    let peak_i = x
+        .iter()
+        .enumerate()
+        .fold(
+            (0, 0f32),
+            |a, (i, v)| if v.abs() > a.1 { (i, v.abs()) } else { a },
+        )
+        .0;
+    // 100 Hz〜2 kHz: 2 kHz のローパスに 100 Hz の 2 次のハイパス (Butterworth) を 2 段
+    let mut mid = lowpass(x, 2000.0);
+    let w0 = std::f32::consts::TAU * 100.0 / 48_000.0;
+    let (sn, cs) = w0.sin_cos();
+    let al = sn / std::f32::consts::SQRT_2;
+    let a0 = 1.0 + al;
+    let (b0, b1, a1, a2) = (
+        (1.0 + cs) / 2.0 / a0,
+        -(1.0 + cs) / a0,
+        -2.0 * cs / a0,
+        (1.0 - al) / a0,
+    );
+    for _ in 0..2 {
+        let (mut x1, mut x2, mut y1, mut y2) = (0f32, 0f32, 0f32, 0f32);
+        for v in mid.iter_mut() {
+            let out = b0 * *v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+            (x2, x1, y2, y1) = (x1, *v, y1, out);
+            *v = out;
+        }
+    }
+    let low = lowpass(x, 120.0);
+    let w: Vec<f64> = low.chunks(240).map(e).collect();
+    let (wi, wp) = w
+        .iter()
+        .enumerate()
+        .fold((0, 0.0), |a, (i, v)| if *v > a.1 { (i, *v) } else { a });
+    let t20 = w[wi..]
+        .iter()
+        .position(|v| *v < wp * 0.01)
+        .unwrap_or(w.len() - wi) as f64
+        * 5.0;
+    let lo6 = lowpass(x, 600.0);
+    let mut cross = vec![];
+    for i in 1..lo6.len() {
+        if lo6[i - 1] < 0.0 && lo6[i] >= 0.0 {
+            let fr = lo6[i - 1] / (lo6[i - 1] - lo6[i]);
+            cross.push((i as f64 - 1.0 + fr as f64) / 48.0);
+        }
+    }
+    let f_at = |ms: f64| {
+        cross
+            .windows(2)
+            .find(|w| w[1] >= ms)
+            .map_or(0.0, |w| 1000.0 / (w[1] - w[0]))
+    };
+    let f0 = [f_at(3.0), f_at(10.0), f_at(100.0)];
+    let fall_ms = cross
+        .windows(2)
+        .find(|w| 1000.0 / (w[1] - w[0]) <= f0[2] * 1.2)
+        .map_or(0.0, |w| w[1]);
+    let (crest, dj) = kick_crest_dj(&x[..24_000.min(x.len())]);
+    KickFeats {
+        bands: kick_bands(x),
+        peak_ms: peak_i as f64 / 48.0,
+        e10: pct(480),
+        e30: pct(1440),
+        mid30: 10.0 * (e(&mid[..1440.min(mid.len())]) / total).max(1e-20).log10(),
+        low_t20: t20,
+        f0,
+        fall_ms,
+        crest,
+        dj,
+    }
+}
+
+/// 曲 (generate の既定) の kick トラックを 1 発だけソロで描画したモノラル (トラックのチェーン・音量込み、145 BPM)
+pub(super) fn kick_hit(g: Genre, seed: u64) -> Vec<f32> {
+    let s = generate(g, seed, &Options::default());
+    let pcm = solo_pcm(&s, "kick", "x:1 | .:1", Follow::None, 0).unwrap();
+    pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect()
+}
+
+/// キックのキレ (docs/sound_design.md「キックのキレ」): ジャンルごとに seed 1〜3 の kick トラックの 1 発で、
+/// 60 Hz 未満の割合が上限以下・最初の 30 ms の 100 Hz〜2 kHz が下限以上・120 Hz 未満の余韻 (-20 dB まで) が上限以下。
+/// 基準は変更前と変更後の間 (重低音を戻す・アタックを削ると落ちる)
+#[test]
+fn kick_punch() {
+    // (ジャンル, <60 Hz の上限 dB, 30 ms の 100 Hz〜2 kHz の下限 dB, 余韻の上限 ms)。
+    // 変更前 → 後 (seed 1): <60 / 100–2k / 余韻 はコメントの値。EDM・ダブステップの <60 は主音に合わせた tune で曲ごとに大きく違う
+    const LIMITS: [(Genre, f64, f64, f64); 9] = [
+        // -6.4 → -8.1、-9.1 → -6.2、245 → 225
+        (Genre::Synthwave, -7.3, -7.5, 232.0),
+        // -5.1 → -6.2、-10.3 → -7.5、270 → 245
+        (Genre::DeepHouse, -5.7, -8.8, 258.0),
+        // -6.0 → -7.9、-9.3 → -6.2、315 → 245
+        (Genre::House, -7.0, -7.6, 275.0),
+        // 控えめ: -10.9 → -10.8、-8.6 → -8.1、295 → 265
+        (Genre::Techno, -8.2, -8.4, 280.0),
+        // 控えめ (big room は主音の聞こえる長い尾が型。`edm_sound` が 450 ms 以上を見る): -2.5 → -2.6、-13.5 → -12.4、520 → 470
+        (Genre::Edm, -2.1, -12.9, 560.0),
+        // -5.0 → -7.5、-10.5 → -7.2、380 → 315
+        (Genre::Trance, -6.3, -8.7, 345.0),
+        // 控えめ: -6.3 → -6.4、-10.4 → -9.2、415 → 340
+        (Genre::Dubstep, -3.0, -9.9, 355.0),
+        // 変更なし (2A03 の三角波のキック)
+        (Genre::Chiptune, -10.2, -7.0, 240.0),
+        // -7.1 → -8.8、-9.8 → -7.6、255 → 205
+        (Genre::Eurobeat, -8.0, -8.6, 225.0),
+    ];
+    let mut bad = vec![];
+    for (g, sub, mid, t20) in LIMITS {
+        for seed in 1..=3 {
+            let k = kick_feats(&kick_hit(g, seed));
+            println!(
+                "{g:?} {seed}: <60 {:.1} dB、30 ms の 100–2k {:.1} dB、余韻 {:.0} ms",
+                k.bands[0], k.mid30, k.low_t20
+            );
+            if k.bands[0] > sub || k.mid30 < mid || k.low_t20 > t20 {
+                bad.push(format!(
+                    "{g:?} {seed}: <60 {:.1} (上限 {sub})、100–2k {:.1} (下限 {mid})、余韻 {:.0} (上限 {t20})",
+                    k.bands[0], k.mid30, k.low_t20
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 // ---------------------------------------------------------------------------
 // 楽器系の音源 (鍵盤・ストリングス・ギター・ウインドチャイム)
 // ---------------------------------------------------------------------------

@@ -1786,6 +1786,23 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
     }
 }
 
+/// キックのアタックの歪み (docs/sound_design.md「キックのキレ」): (打った瞬間に drive へ上乗せする倍率, その時定数 秒)。
+/// 胴が矩形に近づいて奇数倍音 (掃引中の 200〜400 Hz の 3・5 倍 = 中域) が出る。tanh なのでピークはほぼ増えない。0 で無し
+fn kick_punch(kit: DrumKit) -> (f32, f32) {
+    use DrumKit as K;
+    match kit {
+        K::Basic | K::Chip | K::Disco => (0.0, 0.0),
+        K::House => (3.0, 0.012),
+        K::Trance => (3.0, 0.014),
+        K::Bigroom => (3.0, 0.015),
+        K::Euro => (3.0, 0.01),
+        K::Techno => (1.0, 0.008),
+        K::Deep => (1.5, 0.01),
+        K::Dub => (1.0, 0.01),
+        K::Retro => (3.0, 0.012),
+    }
+}
+
 impl DrumParams {
     /// ノートの拍より前に鳴らし始める長さ (秒)。クラップは前打ちのバーストを拍の前に置き、主バースト
     /// (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンをこの分だけ早める。譜面上は拍の上のまま)
@@ -2682,6 +2699,9 @@ struct DrumVoice {
     /// ゲートリバーブのスネア: ゲートが閉じ始めるサンプル (0 は無し) と、閉じた後の減衰の係数
     gate: u32,
     gcoef: f32,
+    /// キックの打った瞬間に足す歪み (drive に対する倍率の上乗せ) と、その減衰の係数
+    kdrv: f32,
+    kdc: f32,
     /// ウインドチャイムの粒と数、鳴り終わる位置
     grains: [Grain; MAX_GRAINS],
     ng: usize,
@@ -2742,15 +2762,15 @@ impl Drum {
                 // (終点 Hz, 掃引の初期量 (倍), ピッチの時定数, 減衰, クリック, クリックの時定数, 歪み, 三角波, 音量)
                 let (f, sw, pt, at, click, ct, drive, tri, gain) = match kit {
                     K::Basic => (48.0, 4.0, 0.03, 0.15, 0.6, 0.002, 1.4, false, 1.0),
-                    K::House => (52.0, 3.5, 0.022, 0.13, 0.7, 0.003, 1.25, false, 1.0),
-                    K::Trance => (44.0, 5.0, 0.035, 0.2, 0.5, 0.002, 1.6, false, 0.85),
-                    K::Bigroom => (50.0, 6.0, 0.02, 0.24, 1.0, 0.004, 3.5, false, 0.45),
-                    K::Euro => (58.0, 5.0, 0.012, 0.11, 1.2, 0.002, 2.0, false, 1.0),
+                    K::House => (56.0, 6.0, 0.018, 0.11, 0.7, 0.003, 1.25, false, 1.0),
+                    K::Trance => (50.0, 8.0, 0.025, 0.13, 0.5, 0.002, 1.6, false, 0.85),
+                    K::Bigroom => (50.0, 9.0, 0.016, 0.21, 1.0, 0.004, 3.5, false, 0.45),
+                    K::Euro => (62.0, 8.0, 0.01, 0.09, 1.2, 0.002, 2.0, false, 1.0),
                     K::Chip => (50.0, 3.0, 0.04, 0.15, 0.0, 0.002, 1.0, true, 1.0),
-                    K::Techno => (50.0, 4.5, 0.02, 0.12, 0.9, 0.0025, 1.8, false, 0.9),
-                    K::Deep => (50.0, 3.0, 0.028, 0.15, 0.3, 0.003, 1.15, false, 1.0),
-                    K::Dub => (46.0, 4.5, 0.03, 0.2, 0.55, 0.003, 1.5, false, 0.9),
-                    K::Retro => (54.0, 3.5, 0.02, 0.12, 0.8, 0.003, 1.3, false, 1.0),
+                    K::Techno => (50.0, 5.5, 0.018, 0.12, 0.9, 0.0025, 1.8, false, 0.9),
+                    K::Deep => (52.0, 4.0, 0.024, 0.13, 0.3, 0.003, 1.15, false, 1.0),
+                    K::Dub => (46.0, 5.5, 0.026, 0.18, 0.55, 0.003, 1.5, false, 0.9),
+                    K::Retro => (57.0, 6.0, 0.017, 0.105, 0.8, 0.003, 1.3, false, 1.0),
                     K::Disco => (55.0, 3.2, 0.018, 0.12, 0.6, 0.003, 1.2, false, 1.0),
                 };
                 v.f_end = f * tm;
@@ -2763,6 +2783,10 @@ impl Drum {
                 if kit != K::Basic {
                     v.norm = 1.4f32.tanh() / drive.tanh();
                 }
+                // アタックの歪み (docs/sound_design.md「キックのキレ」): 量は tone 0.5 で 1 倍 (tone 0 のランブルには付かない)
+                let (kd, kt) = kick_punch(kit);
+                v.kdrv = kd * 2.0 * p.tone;
+                v.kdc = tau(kt);
             }
             DrumKind::Tom => {
                 let (f, drop, pt, at, nz, tri) = match kit {
@@ -3181,7 +3205,10 @@ fn tick(v: &mut DrumVoice, p: &DrumParams, sr: f32) -> f32 {
                 }
                 body * v.mix + n
             } else {
-                (body * v.drive).tanh() * v.norm * v.gain + n
+                // 打った瞬間だけ歪みを深くして胴を矩形に近づける (倍音で中域のアタック。tom は kdrv 0)
+                let drive = v.drive * (1.0 + v.kdrv);
+                v.kdrv *= v.kdc;
+                (body * drive).tanh() * v.norm * v.gain + n
             }
         }
         DrumKind::Clap => {
