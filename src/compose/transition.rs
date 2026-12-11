@@ -67,6 +67,9 @@ impl Fx {
     }
 }
 
+/// オーケストラヒットの 1 発 (follow: chord の度数で和音を複数オクターブに重ねる)
+pub(super) const ORCH_HIT: &str = "[1 5 8 10]:4 .:2.";
+
 /// `bar` 小節の頭に FX を置く。lead-in 系は `beats` 拍かけて膨らみ `bar` の頭でちょうど終わる。
 /// それ以外は `bar` の頭から `beats` 拍鳴る。曲にそのトラックが無ければ (ジャンルに合わない FX) 何もしない
 pub(super) fn fx_at(b: &mut Builder, fx: Fx, bar: u32, beats: f64) {
@@ -76,7 +79,7 @@ pub(super) fn fx_at(b: &mut Builder, fx: Fx, bar: u32, beats: f64) {
     let (name, text, pickup, follow) = match fx {
         Fx::OrchHit => (
             "fx_orch_hit".to_string(),
-            "[1 5 8 10]:4 .:2.".to_string(),
+            ORCH_HIT.to_string(),
             0.0,
             Follow::Chord,
         ),

@@ -1056,7 +1056,7 @@ pub(super) struct EuroShape {
     pub(super) riff_len: BTreeMap<String, f64>,
     /// リード (lead トラック) の音色別の曲数
     pub(super) lead: BTreeMap<String, usize>,
-    /// サビ (lead) の 16 分音符の割合 (歌メロ相当は 16 分主体にしない)
+    /// サビ (lead) の鳴っている粒のうち 16 分の割合 (連打は 1 打ずつ数える)
     pub(super) sabi16: f64,
 }
 
@@ -1069,7 +1069,8 @@ pub(super) fn euro_shape(seeds: &[u64]) -> EuroShape {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         let hat = stats::expand(&s, "hat");
         let ohat = stats::expand(&s, "ohat");
-        let lead = stats::expand(&s, "lead");
+        // サビの連打を 1 打ずつ数える
+        let lead = stats::expand_hits(&s, "lead");
         let at_beat = |v: &[stats::Ev], b: f64| -> Vec<f64> {
             v.iter()
                 .filter(|e| e.beat >= b - 1e-6 && e.beat < b + 1.0 - 1e-6)
@@ -1137,7 +1138,7 @@ pub(super) fn euro_shape(seeds: &[u64]) -> EuroShape {
 }
 
 /// ユーロビートの形 (25 曲): サビ・リフのハットは C C O - の基本形、ベースは裏打ちが主でオクターブ系も残る、
-/// リフは 16 分主体でサビ (歌メロ相当) は 16 分主体にしない、リードは既定の厚いリード (euro_thick_lead) が多数で、
+/// リフは 16 分主体、サビも長い音を同じ高さの連打にして 16 分主体 (鳴っている粒の 8 割以上。docs/melody.md 6.12)、リードは既定の厚いリード (euro_thick_lead) が多数で、
 /// 従来のシンセリフ用 (euro_hyper_saw) ほかも使う
 #[test]
 fn eurobeat_shape() {
@@ -1158,7 +1159,7 @@ fn eurobeat_shape() {
             "リフの 16 分",
             r.riff_len.get("16 分").copied().unwrap_or(0.0) >= 0.75,
         ),
-        ("サビの 16 分", r.sabi16 <= 0.2),
+        ("サビの 16 分", r.sabi16 >= 0.8),
         (
             "厚いリードの使用率",
             thick * 2 > seeds.len() && hyper >= 2 && others >= 5,
@@ -2164,7 +2165,8 @@ pub(super) fn lead_riff(s: &Score, kick: bool) -> Option<Vec<f32>> {
 }
 
 /// ユーロビートのリフ・主旋律のアタック: 曲の lead (チェーン・サイドチェイン込み) で 16 分のリフを描画し、頭 25 ms が
-/// 25〜80 ms より 2.5 dB 以上大きく (修正前 1.0〜1.8 dB)、立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。
+/// 25〜80 ms より 3.5 dB 以上大きく (最初の修正前 1.0〜1.8 dB、`punch` の D 80 ms・S 0.45 で音源ごとの平均 3.2〜3.7、
+/// D 50 ms・S 0.35・リリース 40 ms で 4.3〜5.2)、立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。
 /// 短い音でも音量が保たれる)。リードの音源 4 種がどれも出る 12 曲で見る
 #[test]
 fn euro_lead_attack() {
@@ -2174,7 +2176,7 @@ fn euro_lead_attack() {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         kinds.insert(synth_name(&s, "lead").unwrap_or_default());
         let a = attack_of(&lead_riff(&s, true).unwrap());
-        if a.head_db < 2.5 || a.rise_ms > 2.0 || a.rms < -26.5 {
+        if a.head_db < 3.5 || a.rise_ms > 2.0 || a.rms < -26.5 {
             bad.push(format!("seed {seed} {:?}: {a:?}", synth_name(&s, "lead")));
         }
     }

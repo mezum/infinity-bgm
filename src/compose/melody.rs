@@ -37,7 +37,13 @@ pub(crate) enum Role {
     Appoggiatura,
     /// アウフタクト
     Pickup,
+    /// 長い音を 16 分の連打に刻んだ 2 打目以降 (ユーロビートのサビ。`chop_sabi`)
+    Repeat,
 }
+
+/// 連打 (`Role::Repeat`) のベロシティ (半小節 8 つの 16 分の位置ごと)。3+3+2 の頭 (0・3・6) を強く、
+/// 8 分の表をやや強く、16 分の裏を弱くして、機械的な均一の連打にしない。音の変わり目 (連打の 1 打目) は既定の強さ
+const REPEAT_VEL: [u8; 8] = [96, 70, 80, 92, 76, 70, 92, 74];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Note {
@@ -2220,7 +2226,10 @@ pub(crate) fn to_seq(pickup: i32, notes: &[Note], len: i32) -> NoteSeq {
                         }],
                         dur,
                         // 16 分裏の短い音 (経過音など) だけ弱く
-                        vel: if n.start.rem_euclid(2) == 1 && n.len == 1 && n.role != Role::Pickup {
+                        vel: if n.role == Role::Repeat {
+                            Some(REPEAT_VEL[n.start.rem_euclid(8) as usize])
+                        } else if n.start.rem_euclid(2) == 1 && n.len == 1 && n.role != Role::Pickup
+                        {
                             Some(82)
                         } else {
                             None
@@ -2254,7 +2263,11 @@ pub(crate) fn shape(pickup: i32, notes: &[Note]) -> (Shape, i32) {
     let s0 = notes.first().map_or(0, |n| n.step);
     let v = notes
         .iter()
-        .map(|n| (n.start, n.len, n.step - s0, n.acc))
+        // 連打の 2 打目以降は強弱が音の変わり目と違うので、同じ高さの音の変わり目とは別の形にする
+        .map(|n| {
+            let rep = 100 * (n.role == Role::Repeat) as i32;
+            (n.start, n.len, n.step - s0, n.acc + rep)
+        })
         .collect();
     ((pickup, v), s0)
 }

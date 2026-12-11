@@ -1509,3 +1509,70 @@ fn bell_rows(g: Genre, seed: u64, names: &[&str]) -> Vec<String> {
         })
         .collect()
 }
+
+/// オーケストラヒット (orch トラック) の 1 発の特徴: 曲の orch トラック (音源・チェーン・音量) で `transition::ORCH_HIT` を
+/// 145 BPM・コード 1 でソロ描画し、帯域 (<120 / 120–500 / 500–2k / 2k–8k / >8k、dB)・重心・立ち上がり・-20 dB までの時間・
+/// 4 kHz / 8 kHz より上の比を出す。`cargo test --release -- --ignored orch_hit_report --nocapture`
+#[test]
+#[ignore]
+fn orch_hit_report() {
+    println!(
+        "| seed | 音源 | RMS | <120 | 120–500 | 500–2k | 2k–8k | >8k | 重心 Hz | 立ち上がり ms | -20 dB ms | >4k | >8k |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for seed in SEEDS.iter().copied().chain(100..105) {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let Some(pcm) = solo_pcm(&s, "orch", transition::ORCH_HIT, Follow::Chord, 0) else {
+            continue;
+        };
+        let h = hit_feats(&pcm);
+        let mut hf = Hf::new();
+        hf.push_stereo(&pcm);
+        let b = h.bands;
+        println!(
+            "| {seed} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.0} | {:.1} | {:.0} | {:.1} | {:.1} |",
+            synth_name(&s, "orch").unwrap_or_default(),
+            h.rms,
+            b[0],
+            b[1],
+            b[2],
+            b[3],
+            b[4],
+            h.centroid,
+            h.attack_ms,
+            h.t20_ms,
+            hf.ratio_db(4000.0),
+            hf.ratio_db(8000.0)
+        );
+    }
+}
+
+/// ユーロビート 10 曲の RMS と peak (dBFS)。`cargo test --release -- --ignored euro_loudness --nocapture`
+#[test]
+#[ignore]
+fn euro_loudness() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..105).collect();
+    let rows: Vec<(u64, f64, f64)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = seeds
+            .iter()
+            .map(|&seed| {
+                sc.spawn(move || {
+                    let s = generate(Genre::Eurobeat, seed, &Options::default());
+                    let pcm = crate::render(&s).unwrap().pcm;
+                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+                    (seed, rms_db(&pcm), 20.0 * (peak as f64).log10())
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!("| seed | RMS dBFS | peak dBFS |\n|---|---|---|");
+    for (seed, r, p) in &rows {
+        println!("| {seed} | {r:.2} | {p:.2} |");
+    }
+    let (lo, hi) = rows
+        .iter()
+        .fold((f64::MAX, f64::MIN), |a, r| (a.0.min(r.1), a.1.max(r.1)));
+    let mean = rows.iter().map(|r| r.1).sum::<f64>() / rows.len() as f64;
+    println!("RMS {lo:.2}〜{hi:.2} (幅 {:.2}、平均 {mean:.2})", hi - lo);
+}
