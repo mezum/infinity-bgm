@@ -102,14 +102,17 @@ pub enum Genre {
     Dubstep,
     #[serde(alias = "outrun", alias = "retrowave")]
     Synthwave,
+    #[serde(alias = "nu-disco", alias = "disco")]
+    NuDisco,
 }
 
 impl Genre {
     /// 生成できるジャンルの一覧 (CLI のヘルプ・エラーメッセージ・GUI のトグルの並び)。ジャンルを足すときは
     /// enum の末尾に足し (enum の番号は乱数の種に混ぜているので、途中に入れると既存のジャンルの曲が変わる)、
     /// ここには表示したい位置に入れる (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)
-    pub const ALL: [Genre; 9] = [
+    pub const ALL: [Genre; 10] = [
         Genre::Synthwave,
+        Genre::NuDisco,
         Genre::DeepHouse,
         Genre::House,
         Genre::Techno,
@@ -132,6 +135,7 @@ impl Genre {
             Genre::DeepHouse => "deephouse",
             Genre::Dubstep => "dubstep",
             Genre::Synthwave => "synthwave",
+            Genre::NuDisco => "nudisco",
         }
     }
 
@@ -147,6 +151,7 @@ impl Genre {
             Genre::DeepHouse => "Deep House",
             Genre::Dubstep => "Dubstep",
             Genre::Synthwave => "Synthwave",
+            Genre::NuDisco => "Nu-Disco",
         }
     }
 }
@@ -160,6 +165,7 @@ impl std::str::FromStr for Genre {
             "euro-beat" => "eurobeat",
             "deep-house" => "deephouse",
             "outrun" | "retrowave" => "synthwave",
+            "nu-disco" | "disco" => "nudisco",
             x => x,
         };
         Genre::ALL

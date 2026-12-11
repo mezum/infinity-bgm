@@ -15,20 +15,24 @@
 # - 33〜40 小節: ユーロビートのリードの聴き比べ (155 BPM、キック + 裏打ちのハットの上で、16 分のシンセリフ 2 小節 +
 #   サビ風の長めの旋律 2 小節)。33〜36: 従来の euro_hyper_saw、37〜40: 厚いリード euro_thick_lead
 #   (saw × 9 の JP-8000 風の配分 + 1 オクターブ下の saw + 頭のピッチの落とし + ノイズ)
+# - 41〜48 小節: ニューディスコ (117 BPM、kit: disco の 4 つ打ち + 裏のオープンハット、disco_bass のオクターブを跳ねる
+#   16 分のベース、disco_clav の 7th の刻み (chord_near)、disco_gtr のワウのカッティング、disco_strings の白玉と
+#   駆け上がり、disco_vox のボーカルチョップ風のリード)。鍵盤とギターは 41〜44 小節でチェーンの頭のローパスを開いていく
 title: Genre Sounds
 genre: edm
 seed: 3
-bars: 40
+bars: 48
 
 tempo:
   - { at: 1, bpm: 145 }
   - { at: 33, bpm: 155 }
+  - { at: 41, bpm: 117 }
 
 key:
   - { at: 1, root: A3, scale: minor }
 
 chords:
-  - { at: 1, prog: "1 | 6 | 3 | 7 | 6 | 7 | 1 | 1 | 1 | 6 | 3 | 7 | 1 | 6 | 4 | 5 | 1 | 6 | 7 | 1 | 1 | 6 | 7 | 1 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5" }
+  - { at: 1, prog: "1 | 6 | 3 | 7 | 6 | 7 | 1 | 1 | 1 | 6 | 3 | 7 | 1 | 6 | 4 | 5 | 1 | 6 | 7 | 1 | 1 | 6 | 7 | 1 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5 | 1 | 6 | 4 | 5 | 1(7) | 4 | 1(7) | 4(7) | 1(7) | 4 | 7 | 1(7)" }
 
 sections:
   - { kind: verse, at: 1, bars: 8 }
@@ -36,6 +40,7 @@ sections:
   - { kind: drop, name: chip pwm, at: 17, bars: 8 }
   - { kind: break, name: instruments, at: 25, bars: 8 }
   - { kind: drop, name: euro lead, at: 33, bars: 8 }
+  - { kind: drop, name: nu-disco, at: 41, bars: 8 }
 
 clips:
   four:
@@ -115,6 +120,22 @@ clips:
     notes: 1':16 1'' 7' 1'' 5' 1'' 3' 5' 1':16 1'' 7' 1'' 8' 7' 5' 3' | 4':16 4'' 3'' 4'' 1'' 4'' 6' 1'' 5':16 5'' 4'' 5'' 2'' 7' 5' 7'
   euro_sabi:
     notes: 5':8 5' 6':8. 5':16 3':4 1':8 3' | 4':8. 3':16 4':8 5' 5':2
+  # --- ニューディスコ (41〜48 小節) ---
+  nd_comp:
+    notes: ".:8 [1 3 5 7]:8 .:8 [1 3 5 7]:16 [1 3 5 7]:16 .:8 [1 3 5 7]:8 .:8 [1 3 5 7]:8"
+  nd_gtr:
+    notes: "[3 5 8]:16@45 [3 5 8]@45 [3 5 8]@110 [3 5 8]@45 [3 5 8]@45 [3 5 8]@45 [3 5 8]@110 [3 5 8]@60 [3 5 8]@45 [3 5 8]@45 [3 5 8]@110 [3 5 8]@45 [3 5 8]@45 [3 5 8]@60 [3 5 8]@110 [3 5 8]@45"
+  nd_bass:
+    notes: 1:16 . 8 . . 1 8 . 1 . 8 . . 1 8 8@70
+  nd_run:
+    notes: .:2 1:16 3 5 8 10 12 15 17
+  nd_vox:
+    notes: |
+      5:16 . 5 . 7 . 5 . 3:8 . 1:8 3 | 5:16 . 5 . 8 . 7 . 5:4 .:4
+  sweep_open:
+    env: "0=700 16=9000"
+  hold_open:
+    env: "0=16000 1=16000"
 
 tracks:
   # --- ドラム: 同じ kind でもキットで音が変わる ---
@@ -451,8 +472,94 @@ tracks:
       - { clip: euro_riff, at: 37 }
       - { clip: euro_sabi, at: 39 }
 
+  # --- 41〜48 小節: ニューディスコ ---
+  - name: nd_kick
+    inst: { type: drum, kind: kick, kit: disco }
+    volume: 0.5
+    fx:
+      - { type: eq, low: 2, low_freq: 80, mid: -3, mid_freq: 350, hp: 30 }
+    clips:
+      - { clip: four, at: 41, loop: 8 }
+  - name: nd_clap
+    inst: { type: drum, kind: clap, kit: disco }
+    volume: 0.3
+    fx:
+      - { type: eq, hp: 200 }
+    clips:
+      - { clip: backbeat, at: 41, loop: 8 }
+  - name: nd_ohat
+    inst: { type: drum, kind: open_hat, kit: disco, decay: 0.5 }
+    volume: 0.14
+    pan: -0.2
+    fx:
+      - { type: eq, hp: 400, high: -2, high_freq: 10000 }
+    clips:
+      - { clip: offhat, at: 41, loop: 8 }
+  - name: nd_bass
+    inst: { type: synth, preset: disco_bass }
+    volume: 0.36
+    fx:
+      - { type: eq, hp: 35, mid: -2, mid_freq: 300 }
+      - { type: comp, source: nd_kick, threshold: -7, ratio: 6, attack: 1, release: 150 }
+    clips:
+      - { clip: nd_bass, at: 41, loop: 8, follow: root, octave: -2 }
+  - name: nd_strings
+    inst: { type: synth, preset: disco_strings }
+    volume: 0.12
+    fx:
+      - { type: eq, hp: 220, low: -2, low_freq: 300 }
+      - { type: reverb, size: 0.7, mix: 0.22, predelay: 25, lowcut: 300, highcut: 7000 }
+    clips:
+      - { clip: whole, at: 41, loop: 8, follow: chord_near }
+  - name: nd_clav
+    inst: { type: synth, preset: disco_clav }
+    volume: 0.13
+    pan: -0.15
+    fx:
+      - { type: filter, cutoff: 16000 }
+      - { type: eq, hp: 200, mid2: -2, mid2_freq: 3000 }
+      - { type: phaser, freq: 800, depth: 0.4, feedback: 0.3, sync: 8, mix: 0.25 }
+      - { type: comp, source: nd_kick, threshold: -6, ratio: 4, attack: 2, release: 150 }
+    clips:
+      - { clip: nd_comp, at: 41, loop: 8, follow: chord_near }
+      - { clip: sweep_open, at: 41, param: fx.filter.cutoff }
+      - { clip: hold_open, at: 45, param: fx.filter.cutoff }
+  - name: nd_gtr
+    inst: { type: synth, preset: disco_gtr }
+    volume: 0.12
+    pan: 0.3
+    fx:
+      - { type: filter, cutoff: 16000 }
+      - { type: eq, hp: 300, mid2: -2, mid2_freq: 3500 }
+      - { type: chorus, mix: 0.3 }
+      - { type: comp, source: nd_kick, threshold: -4, ratio: 4, attack: 2, release: 120 }
+    clips:
+      - { clip: nd_gtr, at: 41, loop: 8, follow: chord_near, octave: 1 }
+      - { clip: sweep_open, at: 41, param: fx.filter.cutoff }
+      - { clip: hold_open, at: 45, param: fx.filter.cutoff }
+  - name: nd_run
+    inst: { type: synth, preset: disco_strings, attack: 0.01, release: 0.25 }
+    volume: 0.1
+    fx:
+      - { type: eq, hp: 250, mid2: -2, mid2_freq: 3500 }
+    clips:
+      - { clip: nd_run, at: 44, follow: chord }
+      - { clip: nd_run, at: 48, follow: chord }
+  - name: nd_vox
+    inst: { type: synth, preset: disco_vox }
+    volume: 0.26
+    fx:
+      - { type: eq, hp: 250, mid2: -2, mid2_freq: 4000, lp: 5000 }
+      - { type: comp, source: nd_kick, threshold: -3, ratio: 3, attack: 5, release: 150 }
+      - { type: delay, time: 0.75, feedback: 0.3, mix: 0.18, lowcut: 400 }
+      - { type: reverb, size: 0.55, mix: 0.15, predelay: 15, lowcut: 300, highcut: 7000 }
+    clips:
+      - { clip: nd_vox, at: 45, loop: 2 }
+
 master:
-  volume: 1.0
+  # 全体の RMS を他の見本 (-16 dBFS 前後) に揃える (1.0 では -17.6 dBFS、1.2 で -16.1 dBFS)。EQ は上げない。リミッタの天井 -1 dBFS
+  volume: 1.2
+  ceiling: -1.0
   fx:
     - { type: eq, hp: 25, mid: -1, mid_freq: 300 }
     - { type: comp, threshold: -10, ratio: 2, attack: 10, release: 200 }

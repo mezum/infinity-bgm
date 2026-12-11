@@ -1376,12 +1376,21 @@ mod tests {
     #[ignore]
     fn fx_load() {
         use crate::fx::{Chorus, Comp, Eq, Flanger, Phaser, Tremolo};
-        for name in ["edm", "trance", "eurobeat", "house", "chiptune"] {
-            let path = format!(
-                "{}/../../examples/gen_{name}.yaml",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let s = Score::from_yaml(&std::fs::read_to_string(path).unwrap()).unwrap();
+        // examples/ の生成例 (gen_*.yaml) を全部 (ジャンルを足しても直さなくてよいように)
+        let dir = format!("{}/../../examples", env!("CARGO_MANIFEST_DIR"));
+        let mut paths: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("gen_") && n.ends_with(".yaml"))
+            })
+            .collect();
+        paths.sort();
+        for path in paths {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let s = Score::from_yaml(&std::fs::read_to_string(&path).unwrap()).unwrap();
             let mut heavy = s.clone();
             for (i, t) in heavy.tracks.iter_mut().enumerate() {
                 t.fx.insert(
@@ -1463,11 +1472,17 @@ mod tests {
         (ms(main), ms(onset), ms(half))
     }
 
+    /// 全キット (`DrumKit` の serde 名。キットを足したらここにも足す)
+    const KITS: [&str; 11] = [
+        "basic", "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub", "retro",
+        "disco",
+    ];
+
     /// どのキットでもクラップ・スネアの主アタックが拍から ±3 ms、キックから ±3 ms 以内。ブロックサイズで変わらない
     #[test]
     fn hits_on_the_beat() {
         let mut bad = vec![];
-        for kit in ["basic", "house", "trance", "bigroom", "euro", "chip"] {
+        for kit in KITS {
             let kick = hit_timing("kick", kit, None).0;
             for kind in ["clap", "snare"] {
                 let t = hit_timing(kind, kit, None);
@@ -1487,7 +1502,7 @@ mod tests {
     #[ignore]
     fn hit_timing_report() {
         println!("| kit | 音 | 主アタック (ms) | 立ち上がり (ms) | エネルギー 50% (ms) |");
-        for kit in ["basic", "house", "trance", "bigroom", "euro", "chip"] {
+        for kit in KITS {
             for kind in ["kick", "clap", "snare"] {
                 let (m, o, h) = hit_timing(kind, kit, None);
                 println!("| {kit} | {kind} | {m:.1} | {o:.1} | {h:.1} |");

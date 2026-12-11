@@ -225,6 +225,11 @@ fn theme_weight(theme: &str, genre: Genre) -> f64 {
         (Genre::Synthwave, "city") => 1.5,
         (Genre::Synthwave, "cyber" | "time") => 1.0,
         (Genre::Synthwave, "race") => 0.4,
+        // ニューディスコ: 夜の都会のダンスフロア (祝祭)・夜・くつろぎ
+        (Genre::NuDisco, "city") => 2.5,
+        (Genre::NuDisco, "festival") => 2.0,
+        (Genre::NuDisco, "time") => 1.2,
+        (Genre::NuDisco, "cozy") => 0.8,
         // レトロの語彙はシンセウェーブだけ (他のジャンルの曲名の選び方を変えない)
         (_, "retro") => 0.0,
         (_, "cozy" | "race") => 0.15,

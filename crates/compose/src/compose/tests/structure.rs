@@ -668,7 +668,7 @@ fn tail_link_avoids_semitone_clash() {
         z = z
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
-        (GENRES[(z >> 33) as usize % 5], z >> 40)
+        (GENRES[(z >> 33) as usize % GENRES.len()], z >> 40)
     };
     for link in [Link::Tail, Link::Clean] {
         let (mut total, mut diffs) = (0, BTreeSet::new());

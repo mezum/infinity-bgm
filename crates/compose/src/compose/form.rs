@@ -67,9 +67,13 @@ pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
         // 同じ主題の山ばかりにしない: ドロップ (サビ) は 4 回まで、曲の半分まで
         let drops = f.iter().filter(|x| x.0 == Drop);
         // ハウスは主題をドロップと (倍の音価で) ブレイクにしか置かないので、ブレイクの無い曲はメロディのリズムが単調になる
+        // ニューディスコは主題を鍵盤が弾く落ちサビもブレイクと同じ役 (主題・ストリングスの白玉) なので、どちらかが
+        // あればよい (山 2 つの型の唯一の谷が落ちサビになる曲を捨てない)
+        let valley_ok = f.iter().any(|x| x.0 == Break)
+            || (g == Genre::NuDisco && f.iter().any(|x| x.0 == Quiet));
         let ok = drops.clone().count() <= 4
             && drops.map(|x| x.1).sum::<u32>() * 2 <= f.iter().map(|x| x.1).sum::<u32>()
-            && (!matches!(g, Genre::House | Genre::DeepHouse) || f.iter().any(|x| x.0 == Break));
+            && (!matches!(g, Genre::House | Genre::DeepHouse | Genre::NuDisco) || valley_ok);
         if ok && (120.0..=300.0).contains(&dur(&f)) {
             return (arc, f);
         }
@@ -93,6 +97,8 @@ fn head(r: &mut Rng, g: Genre, early: bool) -> Vec<Spec> {
         Genre::Dubstep => (0.2, 0.55, 0.25),
         // シンセウェーブ: 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)
         Genre::Synthwave => (0.25, 0.6, 0.15),
+        // ニューディスコ: DJ で繋ぐディスコ・ハウスなので 8 / 16 小節のイントロ (フィルタで開いていく入りが多い)
+        Genre::NuDisco => (0.15, 0.55, 0.3),
         // テクノは DJ 向けにイントロを長めに (16 小節が多い)
         Genre::Techno => (0.1, 0.4, 0.5),
         // ディープハウスも DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
@@ -505,6 +511,7 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
         Genre::Techno => 0.2,
         Genre::Dubstep => 0.25,
         Genre::Synthwave => 0.25,
+        Genre::NuDisco => 0.25,
     };
     // ユーロビートの最後のサビの前はキメ (全休止) があるので除く
     let last_drop = f.iter().rposition(|x| x.0 == Drop);
@@ -636,7 +643,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
         GapFill::Pickup
     } else {
         let w: &[(GapFill, f64)] = match p.genre {
-            Genre::House | Genre::DeepHouse => &[
+            Genre::House | Genre::DeepHouse | Genre::NuDisco => &[
                 (GapFill::Snare, 0.35),
                 (GapFill::Kick, 0.35),
                 (GapFill::Swell, 0.3),
