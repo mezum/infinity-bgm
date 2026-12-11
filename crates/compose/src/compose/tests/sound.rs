@@ -850,7 +850,8 @@ fn chiptune_sound() {
 /// オーケストラヒット (docs/sound_design.md「オーケストラヒット」): 1 発 (曲の orch トラック、チェーン込み) は低弦・ティンパニの
 /// 重さがあり (<120 Hz が全体の −20 dB 以上。旧 euro_orch_hit は −21〜−31)、4 kHz より上は −13 dB 以下 (旧 −11〜−14、
 /// ベル系の高音の指摘)、立ち上がり 10 ms 以内 (帯域制限の前は 3 ms。下の注)・−20 dB まで 200 ms 以内。使いどころ (25 曲): ドロップ頭のほかにキメの 3+3+2・
-/// サビの途中のフレーズ頭・リフの 4 拍目の合いの手がどれも出て、1 曲 20 発以内 (やりすぎない。25 曲の平均 10 発)
+/// サビの途中のフレーズ頭・リフの 4 拍目の合いの手がどれも出て、1 曲 20 発以内 (やりすぎない。25 曲の平均 10 発。展開の直前の
+/// 合いの手の連打は数えない)
 #[test]
 fn orch_hit_sound() {
     let mut bad = vec![];
@@ -867,7 +868,10 @@ fn orch_hit_sound() {
                     .filter(|x| matches!(x, crate::score::Token::Note { .. }))
                     .count()
             });
-            n += hits;
+            // 展開の直前の合いの手 (1 曲 4 か所以下) は orch_fill_places で数える
+            if !p.clip.starts_with("fx_orch_fill") {
+                n += hits;
+            }
             let mid = p.at.bar > 1
                 && s.sections
                     .iter()
@@ -914,6 +918,125 @@ fn orch_hit_sound() {
     ] {
         if !kinds.contains_key(k) {
             bad.push(format!("{k} が無い: {kinds:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 展開の直前の合いの手のオーケストラヒット (`transition::orch_fills`。docs/sound_design.md「オーケストラヒット」): ユーロビート・
+/// EDM・トランス・ニューディスコの 20 曲で、合いの手は変わり目 (セクションの頭か、サビ・リフの途中の 8 小節フレーズの頭) の
+/// 直前の 1 小節に収まり、1 曲 4 か所以下、次の小節の頭に 1 発があり、ロール・ギャップ・チャイム・キメ・既存のオケヒと
+/// 同じ小節に無い (吸い込み系の FX・スネアのフィルと同じ小節の数は表に出す)。出る曲の割合はユーロビート 6 割・他 3 割以上。対象外の 6 ジャンルには
+/// orch トラックが無い。`--nocapture` で表 (割合・か所数・形・変わり目・同じ小節の効果) を出す
+#[test]
+fn orch_fill_places() {
+    let mut bad = vec![];
+    for g in GENRES {
+        let target = matches!(
+            g,
+            Genre::Eurobeat | Genre::Edm | Genre::Trance | Genre::NuDisco
+        );
+        let (mut songs, mut places) = (0, 0);
+        let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
+        let mut wheres: BTreeMap<String, usize> = BTreeMap::new();
+        let mut with: BTreeMap<&str, usize> = BTreeMap::new();
+        for seed in 1..=20 {
+            let s = generate(g, seed, &Options::default());
+            let Some(t) = s.tracks.iter().find(|t| t.name == "orch") else {
+                continue;
+            };
+            if !target {
+                bad.push(format!("{g:?} {seed}: orch トラックがある"));
+                continue;
+            }
+            let p = plan_for(g, seed, &Options::default());
+            let sounds = |pl: &crate::score::Placement, x: u32| {
+                let c = &s.clips[&pl.clip];
+                let at = beat_of(pl.at);
+                let (a, e) = (at - c.pickup, at + c.body_len() * pl.loops as f64);
+                pl.param.is_none() && a < (x * 4) as f64 && e > ((x - 1) * 4) as f64
+            };
+            let fills: Vec<_> = t
+                .clips
+                .iter()
+                .filter(|c| c.clip.starts_with("fx_orch_fill"))
+                .collect();
+            if fills.is_empty() {
+                continue;
+            }
+            songs += 1;
+            places += fills.len();
+            if fills.len() > 4 {
+                bad.push(format!("{g:?} {seed}: {} か所", fills.len()));
+            }
+            for f in fills {
+                *shapes.entry(f.clip.clone()).or_default() += 1;
+                let (x, a) = (f.at.bar, f.at.bar + 1);
+                let i = p.secs.iter().rposition(|x| x.at <= a).unwrap();
+                let sec = &p.secs[i];
+                let at = if sec.at == a {
+                    format!("{:?} → {:?}", p.secs[i - 1].part, sec.part)
+                } else if matches!(sec.part, Part::Drop | Part::Riff)
+                    && (a - sec.at).is_multiple_of(8)
+                {
+                    format!("{:?} の途中", sec.part)
+                } else {
+                    bad.push(format!("{g:?} {seed}: 変わり目でない {x} 小節"));
+                    "?".into()
+                };
+                *wheres.entry(at).or_default() += 1;
+                if f.at.beat != 1.0 || !t.clips.iter().any(|c| c.at == Pos::bar(a)) {
+                    bad.push(format!("{g:?} {seed}: {x} 小節の後の頭の 1 発が無い"));
+                }
+                // 吸い込み系の FX・スネアのフィルは数えるだけ (重みを下げて避ける)
+                let mut hit = |k: &'static str, on: bool| {
+                    if on {
+                        *with.entry(k).or_default() += 1;
+                        if !matches!(k, "フィル" | "吸い込み") {
+                            bad.push(format!("{g:?} {seed}: {x} 小節に {k}"));
+                        }
+                    }
+                };
+                let on = |pred: &dyn Fn(&str, &str) -> bool| {
+                    s.tracks.iter().any(|t| {
+                        t.clips
+                            .iter()
+                            .any(|c| pred(&t.name, &c.clip) && sounds(c, x))
+                    })
+                };
+                hit(
+                    "ロール",
+                    on(&|t, c| (t == "snare" && c.starts_with("roll")) || stats::is_roll(c)),
+                );
+                hit("フィル", on(&|t, c| t == "snare" && c.starts_with("fill")));
+                hit(
+                    "吸い込み",
+                    on(&|t, _| t.starts_with("rev_") || t == "uplift"),
+                );
+                hit("チャイム", on(&|t, _| t.starts_with("chime_")));
+                hit(
+                    "既存のオケヒ",
+                    on(&|t, c| t == "orch" && !c.starts_with("fx_orch_fill")),
+                );
+                hit(
+                    "ギャップ",
+                    p.secs
+                        .iter()
+                        .any(|s| s.end() == a && matches!(s.var, form::Var::Gap(_))),
+                );
+                hit("キメ", p.kime == Some(x));
+            }
+        }
+        if !target {
+            continue;
+        }
+        println!(
+            "{g:?}: 曲 {songs}/20・1 曲 {:.1} か所 / 形 {shapes:?} / 変わり目 {wheres:?} / 同じ小節 {with:?}",
+            places as f64 / songs.max(1) as f64
+        );
+        let min = if g == Genre::Eurobeat { 12 } else { 6 };
+        if songs < min {
+            bad.push(format!("{g:?}: 合いの手のある曲 {songs}/20"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
