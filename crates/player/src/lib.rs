@@ -1,0 +1,16 @@
+//! ibgm-player: DJ 再生 (時間伸縮・DJ ミキサー・再生エンジン)。
+//!
+//! - `stretch`: 描画済みの PCM を音程を保ったまま伸縮して読む (DJ のテンポ合わせ)
+//! - `dj`: DJ ミキサー (2 曲をビートマッチして繋ぐ。cpal に依存しない決定的な処理)
+//! - `engine`: 再生エンジン (ワーカー / ミキサー / cpal 出力のスレッド構成と GUI 向け API)
+
+// 中のコードの `crate::score::…`・`crate::render(…)`・`crate::compose::…` をそのまま通す
+use ibgm_compose as compose;
+#[cfg(test)]
+use ibgm_core::test_jobs;
+use ibgm_core::{fx, render, score, synth};
+
+pub mod dj;
+pub mod engine;
+/// 時間伸縮 (音程を保ったままテンポを変える)
+pub mod stretch;

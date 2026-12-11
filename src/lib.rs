@@ -2,20 +2,13 @@
 //!
 //! - `score` / `synth` / `fx` / `render`: 譜面・音源・エフェクト・レンダラ (クレート `ibgm-core` の再エクスポート)
 //! - `compose`: アルゴリズム作曲 (クレート `ibgm-compose` の再エクスポート)
-//! - `stretch`: 描画済みの PCM を音程を保ったまま伸縮して読む (DJ のテンポ合わせ)
-//! - `dj`: DJ ミキサー (2 曲をビートマッチして繋ぐ。cpal に依存しない決定的な処理)
-//! - `engine`: 再生エンジン (ワーカー / ミキサー / cpal 出力のスレッド構成と GUI 向け API)
+//! - `stretch` / `dj` / `engine`: 時間伸縮・DJ ミキサー・再生エンジン (クレート `ibgm-player` の再エクスポート)
+//! - `ui` / `resume` / `live`: GUI・再開用の状態ファイル・自動更新 (このクレート)
 
-pub mod dj;
-pub mod engine;
 /// 自動更新して再起動する `live` コマンド (git fetch → ビルド → 再起動)
 pub mod live;
 /// 前回の続きから再開するための状態ファイル
 pub mod resume;
-/// 時間伸縮 (音程を保ったままテンポを変える)
-pub mod stretch;
-#[cfg(test)]
-use ibgm_core::test_jobs;
 /// GUI (AntiWebUI)
 pub mod ui;
 
@@ -31,3 +24,4 @@ pub const DEBUG_BUILD_WARNING: Option<&str> = if cfg!(debug_assertions) {
 // 中のコードの `crate::score::…`・`crate::render(…)`・`crate::compose::…` をそのまま通すための再エクスポート
 pub use ibgm_compose as compose;
 pub use ibgm_core::{RenderMeta, Rendered, Renderer, SAMPLE_RATE, Score, fx, render, score, synth};
+pub use ibgm_player::{dj, engine, stretch};

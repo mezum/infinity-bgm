@@ -14,16 +14,16 @@ default-members = [".", "crates/*"]
 [workspace.dependencies]
 ibgm-core = { path = "crates/core" }
 ibgm-compose = { path = "crates/compose" }
+ibgm-player = { path = "crates/player" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.0.0"
 
 [dependencies]
 ibgm-core.workspace = true
 ibgm-compose.workspace = true
+ibgm-player.workspace = true
 anti-webui = { git = "https://github.com/bea4dev/AntiWebUI", rev = "92f70e2", version = "0.1.0", default-features = false, features = ["macos", "windows"] }
-cpal = "0.18"
 rfd = "0.18.0"
-rtrb = "0.4"
 serde.workspace = true
 serde-saphyr.workspace = true
 

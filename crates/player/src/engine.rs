@@ -1525,7 +1525,7 @@ mod tests {
     fn engine_runs_headless() {
         let dir = std::env::temp_dir().join(format!("infinity-bgm-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let song = Score::from_yaml(include_str!("../tests/fixtures/mini_b.yaml")).unwrap();
+        let song = Score::from_yaml(include_str!("../../../tests/fixtures/mini_b.yaml")).unwrap();
         let cfg = Config {
             device: Some(NULL_DEVICE.into()),
             save_dir: Some(dir.clone()),
@@ -1534,7 +1534,11 @@ mod tests {
         };
         let e = Engine::start(cfg, Box::new(move |_| Ok(song.clone()))).unwrap();
         e.send(Command::Enqueue(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mini_a.yaml").into(),
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../tests/fixtures/mini_a.yaml"
+            )
+            .into(),
         ));
         e.send(Command::SetVisualizer(true));
         e.send(Command::SetTransition(Some(TransitionKind::EchoOut)));
@@ -1575,7 +1579,7 @@ mod tests {
     #[test]
     fn grab_and_scrub_headless() {
         let dir = std::env::temp_dir().join(format!("infinity-bgm-scrub-{}", std::process::id()));
-        let song = Score::from_yaml(include_str!("../tests/fixtures/mini_b.yaml")).unwrap();
+        let song = Score::from_yaml(include_str!("../../../tests/fixtures/mini_b.yaml")).unwrap();
         let cfg = Config {
             device: Some(NULL_DEVICE.into()),
             save_dir: Some(dir.clone()),
@@ -1693,7 +1697,7 @@ mod tests {
     /// 別のデバイスに切り替えられ、終了も待たされない
     #[test]
     fn hung_device_does_not_stall_engine() {
-        let song = Score::from_yaml(include_str!("../tests/fixtures/mini_b.yaml")).unwrap();
+        let song = Score::from_yaml(include_str!("../../../tests/fixtures/mini_b.yaml")).unwrap();
         let dir = std::env::temp_dir().join(format!("infinity-bgm-hang-{}", std::process::id()));
         let cfg = |d: &str| Config {
             device: Some(d.into()),

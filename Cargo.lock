@@ -720,6 +720,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ibgm-player"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "ibgm-compose",
+ "ibgm-core",
+ "rtrb",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -891,14 +901,13 @@ name = "infinity-bgm"
 version = "0.1.0"
 dependencies = [
  "anti-webui",
- "cpal",
  "ibgm-compose",
  "ibgm-core",
+ "ibgm-player",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "rfd",
- "rtrb",
  "serde",
  "serde-saphyr",
 ]
