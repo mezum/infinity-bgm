@@ -105,6 +105,13 @@ pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
         false,
         Some(".:16 . 1 1@80 . . 1 1@80 . . 1 1@80 . . . ."),
     ),
+    // 8 分裏と「ン・タタ」(裏に 16 分 2 つ) の交互 (2・4 拍目で弾む。4 分間隔だけにならない裏打ち): ..1. ..11 ..1. ..11
+    (
+        "bass_off16",
+        ".:16 . 1:8 .:16 . 1 1@80 . . 1:8 .:16 . 1 1@80",
+        false,
+        Some(".:16 . 1:8 .:16 . 1 1@80 . . 1:8 .:4"),
+    ),
     // 16 分のオクターブ交互 (ユーロビート): 1818 1818 …
     (
         "bass_oct16",
@@ -186,6 +193,7 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_funk",
             "bass_pump",
             "bass_acid",
+            "bass_off16",
         ],
         Genre::Trance => &[
             "bass_roll",
@@ -194,6 +202,7 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_roll16",
             "bass_gallop16",
             "bass_acid",
+            "bass_off16",
         ],
         Genre::Edm => &[
             "bass_off",
@@ -201,6 +210,7 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_sus",
             "bass_dot8",
             "bass_dot4",
+            "bass_gallop16",
         ],
         // 裏打ち (オフビート) が基本。オクターブ系は時々
         Genre::Eurobeat => &[
@@ -223,6 +233,7 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_roll",
             "bass_acid",
             "bass_acid",
+            "bass_off16",
         ],
         // ディープハウス: キックの間のサブ寄りのベースが主。3 割はテックハウス寄りのローリング
         Genre::DeepHouse => &[
@@ -232,6 +243,7 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_funk",
             "bass_tech",
             "bass_tech",
+            "bass_off16",
         ],
         // ダブステップ: ウォブルの長い音 (打ち直しの位置とオクターブの跳躍で 3 種)
         Genre::Dubstep => &["bass_wob", "bass_wob", "bass_wob_gap", "bass_wob_oct"],
@@ -241,16 +253,35 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
 /// ヴァース (と A メロ・副主題) の疎なパターンの候補
 fn sparse(g: Genre) -> &'static [&'static str] {
     match g {
-        Genre::House => &["bass_off", "bass_tresillo", "bass_funk"],
-        Genre::Trance => &["bass_off", "bass_gallop16"],
-        Genre::Edm => &["bass_off", "bass_dot8", "bass_dot4"],
+        Genre::House => &["bass_off", "bass_tresillo", "bass_funk", "bass_off16"],
+        Genre::Trance => &["bass_off", "bass_gallop16", "bass_off16"],
+        Genre::Edm => &["bass_off", "bass_dot8", "bass_dot4", "bass_gallop16"],
         Genre::Eurobeat => &["bass_off", "bass_off", "bass_pump"],
         Genre::Chiptune => &["tri_arp", "tri_walk", "tri_root5"],
-        Genre::Techno => &["bass_techno", "bass_off"],
-        Genre::DeepHouse => &["bass_off", "bass_deep"],
+        Genre::Techno => &["bass_techno", "bass_off", "bass_off16"],
+        Genre::DeepHouse => &["bass_off", "bass_deep", "bass_off16"],
         // ダブステップのヴァース: 持続音 (ウォブルを浅く遅く。dubstep::wobble)
         Genre::Dubstep => &["bass_sus", "bass_wob"],
     }
+}
+
+/// ダンス系のイントロのベース (セットアップはこのリズムを主音で鳴らす)。以前は全曲 8 分裏 (`bass_off`) で、
+/// 4 分間隔だけの刻みが曲頭の 16〜24 小節続いていた。ユーロビートは 8 分の裏打ちが様式なのでそのまま (ダブステップも変えない)。
+/// 乱数は専用の系列 (他の選択を変えない)
+pub(super) fn intro_bass(p: &Plan) -> &'static str {
+    let w: &[(&str, f64)] = match p.genre {
+        // ダブステップのイントロはジャンルの追加時のまま (ハーフタイムのビートの上の 8 分裏)
+        Genre::Eurobeat | Genre::Chiptune | Genre::Dubstep => return "bass_off",
+        // テクノは 16 分の裏のローリング、EDM は裏の 16 分 2 つ (どちらも 4 分間隔にならない)
+        Genre::Techno => &[("bass_off", 0.4), ("bass_off16", 0.3), ("bass_techno", 0.3)],
+        Genre::Edm => &[("bass_off", 0.5), ("bass_gallop16", 0.5)],
+        _ => &[
+            ("bass_off", 0.5),
+            ("bass_off16", 0.3),
+            ("bass_gallop16", 0.2),
+        ],
+    };
+    Rng::new(p.seed, "intro-bass").weighted(w)
 }
 
 /// 2 回目以降のドロップで時々使う密なパターン

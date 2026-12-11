@@ -1,7 +1,7 @@
 //! 曲構成の生成 (docs/structure.md)。固定の型の一覧から選ぶのではなく、
 //! 1. エネルギーカーブの型 ([`Arc`]: 山 2 つ・山 3 つ・サビ頭・右肩上がり・長い溜め) を選び、
 //! 2. ジャンルの文法 (どのセクションが続けられるか・長さの候補) に沿って山と谷を並べ、
-//! 3. 変奏の規則 ([`Var`]: ドロップ前のギャップ・ハーフタイムのドロップ・フェイクドロップ・2 回目のヴァースの引き算) を付け、
+//! 3. 変奏の規則 ([`Var`]: ドロップ前のギャップ・フェイクドロップ (ハーフタイム)・2 回目のヴァースの引き算) を付け、
 //!
 //! 曲の長さ (2:00〜5:00) を満たすまで引き直す。セクションは 8 / 16 / 32 小節だけなので、開始小節は常に 8 の倍数 + 1。
 //! 変奏の音は [`vary`] が編曲の後に付ける (セクション内の装飾だけで、セクションの境界は変えない)
@@ -18,8 +18,6 @@ pub(super) enum Var {
     Plain,
     /// 最後の n 拍を無音にする (ドロップ前のギャップ。1 / 2 拍。1 小節は長く感じるので使わない)
     Gap(u8),
-    /// ハーフタイムのドロップ (キック 1 拍目・バックビート 3 拍目。他のパートはそのまま)
-    HalfTime,
     /// フェイクドロップ (8 小節): ハーフタイムでコード・アルペジオ・パーカッションを抜き、次はもう一度ビルド
     Fake,
     /// 2 回目の変化 (引き算): ベースとコード (チップチューンはドラム) を抜く。16 小節は前半 8 小節だけ抜いて後半で戻す
@@ -31,7 +29,6 @@ impl Var {
         match self {
             Var::Plain => None,
             Var::Gap(n) => Some(format!("gap {n} beats")),
-            Var::HalfTime => Some("half time".into()),
             Var::Fake => Some("fake drop".into()),
             Var::Strip => Some("stripped".into()),
         }
@@ -233,18 +230,13 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
         } else {
             // 右肩上がりの最初の山は 8 小節 (フェイクドロップを挟んだら本当のドロップは 16)
             let short = arc == Rising && k == 0 && !faked;
-            let p_half = match g {
-                Genre::Edm => 0.3,
-                Genre::Trance => 0.12,
-                _ => 0.1,
-            } + if arc == Rising { 0.2 } else { 0.0 };
-            // ダブステップは元からハーフタイム (dubstep::half_time)。他ジャンル用のハーフタイムの演出は使わない
-            let v = if !short && g != Genre::Dubstep && r.chance(p_half) {
-                Var::HalfTime
-            } else {
-                Var::Plain
-            };
-            f.push((Drop, if short { 8 } else { 16 }, v));
+            // 以前はここで確率でハーフタイムのドロップにしていた。本物のドロップは頭から通常のビートの方が盛り上がる
+            // という感想で、ハーフタイムはフェイクドロップだけにした。乱数は同じだけ引く (他の曲の構成を変えない)
+            // (ダブステップは元からハーフタイムで、ここで乱数を引いていなかった)
+            if !short && g != Genre::Dubstep {
+                r.f();
+            }
+            f.push((Drop, if short { 8 } else { 16 }, Var::Plain));
         }
     }
     // 最後の山の後の余韻: ハウスはグルーヴに戻してからアウトロ
@@ -542,9 +534,7 @@ pub(super) fn vary(b: &mut Builder, p: &Plan) {
             Var::Plain => {}
             // ギャップは全トラックが揃ってから付ける (`gaps`)
             Var::Gap(_) => {}
-            // ハーフタイムは前半 8 小節だけ (16 小節続くと長い、という感想)。後半は通常のビートに戻して「全速に戻ったときに
-            // 大きく感じる」を山の途中で使う
-            Var::HalfTime => half_time(b, backbeat, a, (a + 8).min(e)),
+            // ハーフタイムはフェイクドロップだけ (8 小節)。本物のドロップは頭から通常のビート (docs/structure.md 3.10)
             Var::Fake => {
                 half_time(b, backbeat, a, e);
                 for t in ["chords", "arp", "perc", "shaker"] {
