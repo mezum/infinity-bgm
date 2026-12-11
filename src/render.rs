@@ -5,7 +5,7 @@
 //! 制御レート処理 (オートメーション・係数更新) は絶対サンプル位置の 32 サンプル境界で行うので、
 //! ブロックサイズに関係なく同じ譜面からは同じ PCM が出る。
 
-use crate::fx::{Fx, FxSpec, Limiter, ScBuf};
+use crate::fx::{BandLimit, Fx, FxSpec, Limiter, ScBuf};
 use crate::score::{
     Curve, KeyChange, Placement, Pos, ResolvedChord, Root, Scale, Score, SectionKind, Token,
     Transform, degree_to_midi,
@@ -555,6 +555,8 @@ pub struct Renderer {
     master_vol: f32,
     master_gain: f32,
     ceiling: f32,
+    /// リミッタの前の帯域制限 (20 Hz〜20 kHz。譜面に依らず常に)
+    band: BandLimit,
     limiter: Limiter,
     pos: u64,
     ctx: Ctx,
@@ -709,6 +711,7 @@ impl Renderer {
             master_vol: score.master.volume,
             master_gain: score.master.volume,
             ceiling: 10f32.powf(score.master.ceiling.min(0.0) / 20.0),
+            band: BandLimit::new(sr),
             limiter: Limiter::new(sr),
             pos: 0,
             ctx,
@@ -763,6 +766,7 @@ impl Renderer {
             for i in 0..n {
                 self.master_gain += (self.master_vol - self.master_gain) * 0.004;
                 let (mut l, mut r) = (ml[i] * self.master_gain, mr[i] * self.master_gain);
+                self.band.process(&mut l, &mut r);
                 self.limiter.process(&mut l, &mut r, self.ceiling);
                 out[(done + i) * 2] = l;
                 out[(done + i) * 2 + 1] = r;
@@ -820,6 +824,7 @@ impl Renderer {
             for i in 0..n {
                 self.master_gain += (self.master_vol - self.master_gain) * 0.004;
                 let (mut l, mut r) = (ml[i] * self.master_gain, mr[i] * self.master_gain);
+                self.band.process(&mut l, &mut r);
                 self.limiter.process(&mut l, &mut r, self.ceiling);
                 out[(done + i) * 2] = l;
                 out[(done + i) * 2 + 1] = r;

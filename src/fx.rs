@@ -1091,6 +1091,58 @@ impl Freeverb {
     }
 }
 
+/// 出力の帯域制限: 20 Hz のハイパスと 20 kHz のローパス (どちらも 12 dB/oct の Butterworth)。曲の描画と DJ の出力の
+/// リミッタの前に常に掛け、可聴域の外 (直流・サブソニック・超音波) を出さない。4 次 (24 dB/oct) にすると、ローパスの
+/// 鳴き (Q 1.3 の段) で DJ のスクラッチのクリックが増え、ハイパスの位相の回りが大きくなるので 2 次に留めた。
+/// 20 Hz の極は f32 だと係数が 1 に近く丸めが効くので f64 で計算する。
+/// 48 kHz で 10 Hz −12 dB・40 Hz −0.26 dB・16 kHz −0.2 dB・18 kHz −0.7 dB・22 kHz −12 dB
+pub(crate) struct BandLimit {
+    /// [ハイパス, ローパス] の係数 (b0, b1, b2, a1, a2)
+    co: [[f64; 5]; 2],
+    /// [チャンネル][段] の状態 (transposed direct form II)
+    z: [[[f64; 2]; 2]; 2],
+}
+
+impl BandLimit {
+    pub const LOW: f64 = 20.0;
+    pub const HIGH: f64 = 20_000.0;
+
+    pub fn new(sr: f32) -> BandLimit {
+        let sr = sr as f64;
+        let co = |f: f64, high: bool| {
+            let w = std::f64::consts::TAU * f.min(sr * 0.45) / sr;
+            let (s, c) = w.sin_cos();
+            let al = s * std::f64::consts::FRAC_1_SQRT_2;
+            let a0 = 1.0 + al;
+            let (b0, b1) = if high {
+                ((1.0 + c) / 2.0, -(1.0 + c))
+            } else {
+                ((1.0 - c) / 2.0, 1.0 - c)
+            };
+            [b0 / a0, b1 / a0, b0 / a0, -2.0 * c / a0, (1.0 - al) / a0]
+        };
+        BandLimit {
+            co: [co(Self::LOW, true), co(Self::HIGH, false)],
+            z: [[[0.0; 2]; 2]; 2],
+        }
+    }
+
+    #[inline]
+    pub fn process(&mut self, l: &mut f32, r: &mut f32) {
+        for (ch, x) in [l, r].into_iter().enumerate() {
+            let mut v = *x as f64;
+            for (k, [b0, b1, b2, a1, a2]) in self.co.iter().enumerate() {
+                let z = &mut self.z[ch][k];
+                let y = b0 * v + z[0];
+                z[0] = b1 * v - a1 * y + z[1];
+                z[1] = b2 * v - a2 * y;
+                v = y;
+            }
+            *x = v as f32;
+        }
+    }
+}
+
 /// 簡易ピークリミッタ (ルックアヘッド無し、瞬時アタック)。出力は必ず ceiling 以下。
 pub(crate) struct Limiter {
     gain: f32,
@@ -1173,6 +1225,56 @@ mod tests {
         run(&mut Fx::new(&spec, SR, vec![]), &mut l, &mut r, None);
         let h = x.len() / 2;
         db(rms(&l[h..]) / rms(&x[h..]))
+    }
+
+    /// 出力の帯域制限 (`BandLimit`): 可聴域の外を切り、20 Hz〜20 kHz の中はほとんど変えない。サイン波の定常状態のゲインで
+    /// 10 Hz −10 dB 以下、40 Hz −0.3 dB 以内、1 kHz ±0.01 dB、18 kHz −1 dB 以内、22 kHz −10 dB 以下。
+    /// 2 つ重ねても (DJ の出力: 曲の描画と出力段の両方で掛かる) 40 Hz −0.6 dB 以内
+    #[test]
+    fn band_limit_response() {
+        let gain = |hz: f32, n: usize| {
+            let x = sine(hz, 2.0, 0.25);
+            let (mut l, mut r) = (x.clone(), x.clone());
+            for _ in 0..n {
+                let mut b = BandLimit::new(SR);
+                for (a, c) in l.iter_mut().zip(r.iter_mut()) {
+                    b.process(a, c);
+                }
+            }
+            let h = x.len() / 2;
+            assert_eq!(l, r);
+            db(rms(&l[h..]) / rms(&x[h..]))
+        };
+        for (hz, lo, hi) in [
+            (10.0, -99.0, -10.0),
+            (40.0, -0.3, 0.01),
+            (1000.0, -0.01, 0.01),
+            (18000.0, -1.0, 0.01),
+            (22000.0, -99.0, -10.0),
+        ] {
+            let g = gain(hz, 1);
+            assert!((lo..=hi).contains(&g), "{hz} Hz: {g:.3} dB");
+        }
+        let g = gain(40.0, 2);
+        assert!(g > -0.6, "2 段の 40 Hz: {g:.3} dB");
+        // キックの形 (160 → 50 Hz に 40 ms で下がるサイン、減衰 0.3 秒): ハイパスの位相の回りでピークが +0.77 dB 動く
+        // (20 Hz でも 15 Hz でもほぼ同じ。曲の peak はリミッタの前に置くので −1.0 dBFS のまま)。1 dB を超えない
+        let mut ph = 0.0f32;
+        let kick: Vec<f32> = (0..SR as usize / 2)
+            .map(|i| {
+                let t = i as f32 / SR;
+                ph += TAU * (50.0 + 110.0 * (-t / 0.04).exp()) / SR;
+                0.8 * ph.sin() * (-t / 0.3).exp()
+            })
+            .collect();
+        let (mut l, mut r) = (kick.clone(), kick.clone());
+        let mut b = BandLimit::new(SR);
+        for (a, c) in l.iter_mut().zip(r.iter_mut()) {
+            b.process(a, c);
+        }
+        let pk = |x: &[f32]| x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        let d = db(pk(&l) / pk(&kick));
+        assert!(d.abs() < 1.0, "キックのピーク {d:+.2} dB");
     }
 
     #[test]

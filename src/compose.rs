@@ -4186,7 +4186,7 @@ impl Builder {
             master: Master {
                 volume: master_volume(p.genre),
                 ceiling: -1.0,
-                fx: sound::master_fx(p.genre),
+                fx: sound::master_fx(),
                 clips: self.master,
             },
         }

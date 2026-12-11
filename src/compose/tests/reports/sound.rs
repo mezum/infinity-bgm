@@ -1843,7 +1843,7 @@ fn timbre_spread_report() {
 }
 
 /// マスターのスペクトル (docs/sound_design.md「高域の戻し」): ジャンル × 5 曲 (`SEEDS`) の帯域ごとのエネルギーの全体比
-/// (<120 / 120–500 / 500–2k / 2–4k / 4–8k / 8–12k / >12k、dB)、1 オクターブごとの傾き (dB/oct、ピンクノイズで 0)、RMS・peak と、
+/// (`MASTER_BANDS` の 9 帯、dB)、4〜20 kHz の合計、1 オクターブごとの傾き (dB/oct、ピンクノイズで 0)、RMS・peak と、
 /// ジャンルの平均。`cargo test --release -- --ignored master_spectrum_report --nocapture`
 #[test]
 #[ignore]
@@ -1852,7 +1852,7 @@ fn master_spectrum_report() {
         .into_iter()
         .flat_map(|g| SEEDS.map(|s| (g, s)))
         .collect();
-    let rows: Vec<([f64; 7], f64, f64, f64)> = std::thread::scope(|sc| {
+    let rows: Vec<([f64; 9], f64, f64, f64)> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
             .iter()
             .map(|&(g, seed)| {
@@ -1869,17 +1869,21 @@ fn master_spectrum_report() {
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
     println!(
-        "| genre | seed | <120 | 120–500 | 500–2k | 2–4k | 4–8k | 8–12k | >12k | 傾き | RMS | peak |"
+        "| genre | seed | {} | 4–22k | 傾き | RMS | peak |",
+        MASTER_BANDS.join(" | ")
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|{}---|---|---|---|", "---|".repeat(9));
     for ((g, seed), (b, slope, r, p)) in jobs.iter().zip(&rows) {
         let bs: Vec<String> = b.iter().map(|x| format!("{x:.1}")).collect();
         println!(
-            "| {g:?} | {seed} | {} | {slope:.2} | {r:.2} | {p:.2} |",
-            bs.join(" | ")
+            "| {g:?} | {seed} | {} | {:.1} | {slope:.2} | {r:.2} | {p:.2} |",
+            bs.join(" | "),
+            audible_highs(b)
         );
     }
-    println!("\n| genre | 2–4k | 4–8k | 8–12k | >12k | 傾き |\n|---|---|---|---|---|---|");
+    println!(
+        "\n| genre | <20 | 2–4k | 4–8k | 8–12k | 12–22k | >22k | 4–22k | 傾き | RMS |\n|---|---|---|---|---|---|---|---|---|---|"
+    );
     for g in GENRES {
         let v: Vec<_> = jobs
             .iter()
@@ -1890,12 +1894,52 @@ fn master_spectrum_report() {
         let n = v.len() as f64;
         let m = |i: usize| v.iter().map(|r| r.0[i]).sum::<f64>() / n;
         println!(
-            "| {g:?} | {:.1} | {:.1} | {:.1} | {:.1} | {:.2} |",
-            m(3),
+            "| {g:?} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.2} | {:.2} |",
+            m(0),
             m(4),
             m(5),
             m(6),
-            v.iter().map(|r| r.1).sum::<f64>() / n
+            m(7),
+            m(8),
+            v.iter().map(|r| audible_highs(&r.0)).sum::<f64>() / n,
+            v.iter().map(|r| r.1).sum::<f64>() / n,
+            v.iter().map(|r| r.2).sum::<f64>() / n
         );
+    }
+}
+
+/// マスターの 4 kHz より上の内訳 (docs/sound_design.md「高域の戻し」): ジャンルごとに seed 1 の曲で、トラックの寄与
+/// (volume / pan 後・マスター前) の 4 kHz / 8 kHz より上のエネルギーを全トラックの合計に対する dB で、大きい順に 12 本。
+/// `cargo test --release -- --ignored master_highs_by_track --nocapture`
+#[test]
+#[ignore]
+fn master_highs_by_track() {
+    let rows: Vec<(Genre, Vec<String>)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .into_iter()
+            .map(|g| {
+                sc.spawn(move || {
+                    let s = generate(g, 1, &Options::default());
+                    let names: Vec<&str> = s.tracks.iter().map(|t| t.name.as_str()).collect();
+                    let (idx, hf) = track_hf(&s, &names);
+                    let sum: f64 = hf.iter().map(|h| h.total()).sum();
+                    let mut v: Vec<(f64, String)> = idx
+                        .iter()
+                        .zip(&hf)
+                        .map(|(&i, h)| {
+                            let a4 = db_ratio(h.above[3].max(0.0), sum);
+                            let a8 = db_ratio(h.above[6].max(0.0), sum);
+                            (a4, format!("{} {a4:.1}/{a8:.1}", s.tracks[i].name))
+                        })
+                        .collect();
+                    v.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    (g, v.into_iter().take(12).map(|x| x.1).collect())
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (g, v) in rows {
+        println!("{g:?}: {}", v.join(", "));
     }
 }
