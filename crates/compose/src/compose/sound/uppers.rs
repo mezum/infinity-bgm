@@ -669,13 +669,13 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
         .collect();
     let picks = choose(p.seed, &ts);
     for (t, x) in b.tracks.iter_mut().zip(picks) {
-        if let (Instrument::Synth(s), Some(x)) = (&mut t.inst, x) {
-            if x.name != PLAIN.name {
-                (x.f)(s);
-                tidy(s);
-                // 譜面に短く書けるよう 4 桁に丸める (f64 で丸めてから f32 に)
-                t.volume = ((t.volume as f64 * x.gain as f64 * 1e4).round() / 1e4) as f32;
-            }
+        if let (Instrument::Synth(s), Some(x)) = (&mut t.inst, x)
+            && x.name != PLAIN.name
+        {
+            (x.f)(s);
+            tidy(s);
+            // 譜面に短く書けるよう 4 桁に丸める (f64 で丸めてから f32 に)
+            t.volume = ((t.volume as f64 * x.gain as f64 * 1e4).round() / 1e4) as f32;
         }
     }
 }
