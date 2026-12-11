@@ -98,14 +98,14 @@ clips:
     env: 0=0.03 127.9375=0.03
   hold_0.068:
     env: 0=0.068 1=0.068
-  hold_0.085_351.9375:
-    env: 0=0.085 351.9375=0.085
+  hold_0.093_351.9375:
+    env: 0=0.093 351.9375=0.093
   hold_0.103_351.9375:
     env: 0=0.103 351.9375=0.103
-  hold_0.12:
-    env: 0=0.12 1=0.12
   hold_0.13:
     env: 0=0.13 1=0.13
+  hold_0.1308:
+    env: 0=0.1308 1=0.1308
   hold_0.15:
     env: 0=0.15 1=0.15
   hold_0.15_159.9375:
@@ -552,16 +552,17 @@ tracks:
     type: synth
     preset: techno_bass
     osc: saw
+    sub: 0.7
     attack: 0.002
     decay: 0.145
     sustain: 0.35
     release: 0.035
     filter:
       cutoff: 293.0
-      reso: 0.33
-      env: 1.8
+      reso: 0.08
+      env: 1.08
       lfo_period: 32.0
-  volume: 0.3
+  volume: 0.285
   fx:
   - {type: drive, amount: 1.63, mix: 0.32}
   - {type: eq, mid: -3.0, mid_freq: 300.0, hp: 38.0}
@@ -723,17 +724,17 @@ tracks:
     sustain: 0.0
     release: 0.106
     filter:
-      cutoff: 1317.0
+      cutoff: 790.0
       reso: 0.22
       env: 1.67
       lfo_period: 16.0
-    osc2_level: 0.52
-  volume: 0.12
+    osc2_level: 0.0
+  volume: 0.1308
   fx:
-  - {type: eq, hp: 252.0}
+  - {type: eq, hp: 264.0}
   - {type: notepan, mode: alternate, depth: 0.7}
   - {type: comp, threshold: -5.0, attack: 2.0, release: 137.0, source: kick}
-  - {type: delay, time: 0.5, feedback: 0.44, mix: 0.26, lowcut: 400.0}
+  - {type: delay, time: 0.5, feedback: 0.47, mix: 0.25, lowcut: 400.0}
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
   clips:
@@ -745,7 +746,7 @@ tracks:
   - {clip: hold_0.4_95.9375, at: 1, param: filter.lfo_depth}
   - {clip: sweep_1500_7000_8, at: 25, param: filter.cutoff}
   - {clip: ramp_0.22_0.4_8, at: 25, param: fx.delay.mix}
-  - {clip: hold_0.085_351.9375, at: 25, param: volume}
+  - {clip: hold_0.093_351.9375, at: 25, param: volume}
   - {clip: hold_1.413_351.9375, at: 25, param: fx.width1.amount}
   - {clip: hold_0_95.9375, at: 25, param: filter.lfo_depth}
   - {clip: hold_0.22_127.9375, at: 33, param: fx.delay.mix}
@@ -757,7 +758,7 @@ tracks:
   - {clip: hold_0.22, at: 81, param: fx.delay.mix}
   - {clip: sweep_1200_4500_8, at: 89, param: filter.cutoff}
   - {clip: sweep_1200_4500_16, at: 97, param: filter.cutoff}
-  - {clip: hold_0.12, at: 113, param: volume}
+  - {clip: hold_0.1308, at: 113, param: volume}
   - {clip: hold_1, at: 113, param: fx.width1.amount}
   - {clip: hold_0.4, at: 113, param: filter.lfo_depth}
 - name: lead

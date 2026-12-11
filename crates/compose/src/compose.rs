@@ -3698,6 +3698,8 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         b.notes(name, text);
     }
     sound::define_tracks(b, p);
+    // 上物の音色の型 (専用の乱数。オートメーション・音量の基準を書く前に)
+    sound::uppers::apply(b, p);
     // サイドチェインコンプのリリース (ms) は音作りをした SOUND_BPM での値。拍に対する戻り方が同じになるよう
     // テンポで伸縮する (120 BPM で 1.2 倍、160 BPM で 0.9 倍)
     for t in &mut b.tracks {

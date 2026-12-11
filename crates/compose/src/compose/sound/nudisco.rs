@@ -118,6 +118,9 @@ pub(crate) fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     }
 }
 
+/// 追加の音色の音量の倍率 (同じフレーズのソロの RMS で元の音色に揃える。`new_presets_level_matched`)
+pub(crate) const SYNTH_STAB_GAIN: f32 = 1.41;
+
 /// ニューディスコの音程のあるパートのトラック
 pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "nudisco-sound");
@@ -187,10 +190,16 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     );
 
     // 鍵盤の刻み: クラビ風。ローパス (ループの開閉) → フェイザー (フレンチ・タッチ) → サイドチェイン → 薄いディレイ
+    // (またはフレンチタッチの saw のスタブ。候補の乱数は役割ごとの専用の系列)
+    let (stab_p, stab_g) = *Rng::new(p.seed, "preset:nudisco:chords").pick(&[
+        (Preset::DiscoClav, 1.0),
+        (Preset::DiscoClav, 1.0),
+        (Preset::DiscoSynthStab, SYNTH_STAB_GAIN),
+    ]);
     b.track(
         "chords",
-        synth(Preset::DiscoClav, |_| {}),
-        0.13,
+        synth(stab_p, |_| {}),
+        0.13 * stab_g,
         -0.15,
         vec![
             lp(),

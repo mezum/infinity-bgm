@@ -68,6 +68,7 @@ fn is_melody_track(name: &str) -> bool {
 
 /// 音色の呼び名: シンセはプリセット (無ければ発振器) と作りの違い (ユニゾンの数・サブ・osc2・デューティ。
 /// `lead_layers::sig`。同じプリセットから作った芯の候補を区別する)、ドラムは種類 / キット / 部品の変種。揺らぎ (`vary`) の値の違いは数えない
+/// (上物の型は呼び出し側で足す)
 fn timbre(inst: &Instrument) -> String {
     match inst {
         Instrument::Synth(_) => crate::compose::sound::lead_layers::sig(inst),
@@ -109,6 +110,12 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
     };
 
     // 音色・エフェクトのチェーン・リズム (トラックごと。繋ぎの効果音は「構成」の組で数える)
+    let shapes: BTreeMap<&String, Option<&str>> = s
+        .tracks
+        .iter()
+        .map(|t| &t.name)
+        .zip(crate::compose::sound::uppers::labels(seed, &s.tracks))
+        .collect();
     let mut drums = vec![];
     let mut kit = vec![];
     for t in s
@@ -117,7 +124,12 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         // ゴーストキック (`kick_sc`) は鳴らないサイドチェインの検出元なので数えない
         .filter(|t| !t.name.starts_with("gap_") && t.name != "kick_sc" && !is_fx_track(&t.name))
     {
-        dims.push(("音色", t.name.clone(), timbre(&t.inst)));
+        // 上物の型 (`sound::uppers`) は別の音色として数える
+        let tm = match shapes.get(&t.name) {
+            Some(Some(x)) => format!("{}/{x}", timbre(&t.inst)),
+            _ => timbre(&t.inst),
+        };
+        dims.push(("音色", t.name.clone(), tm));
         if ["kick", "clap", "snare", "hat", "ohat"].contains(&t.name.as_str()) {
             kit.push(format!("{}={}", t.name, timbre(&t.inst)));
         }

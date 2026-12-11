@@ -769,6 +769,15 @@ mods:
 | `techno_pulse_drone` | テクノのパルスのドローン (`techno_drone` の別案): パルス 0.3 × 2、LP 600 Hz・reso 0.35 を 32 拍の LFO で 0.8 oct 開閉 (ノイズ無しの細く硬い芯) |
 | `techno_fm_pluck` | テクノの FM のプラック (`techno_pluck` の別案): 比 2 の FM を頭 60 ms だけ深くした金属的な粒、LP 3 kHz、減衰 0.2 秒 |
 | `dub_bell_keys` | ダブステップのベルの鍵盤 (`dub_keys` の別案): 比 4 の FM の鐘を頭 250 ms で深く + 1 オクターブ上のサイン、LP 2.4 kHz、減衰 2 秒 |
+| `synth_poly_stab` | シンセウェーブの Juno 風のスタブ (`synth_brass` の別案): saw × 3 だけ、LP 1.4 kHz を速いエンベロープ (40 ms) で頭だけ弾く、S 0.5 |
+| `disco_synth_stab` | ニューディスコのフレンチタッチのスタブ (`disco_clav` の別案): saw × 2 + 1 オクターブ下の矩形波を薄く、LP 1 kHz・reso 0.35 を 120 ms のエンベロープで開閉 |
+| `techno_perc_stab` | テクノのパーカッシブなスタブ (`techno_stab` の別案): 比 1.41 の FM を頭 40 ms だけ深くした金属的な和音 + 三角波の胴、LP 1.8 kHz、減衰 0.15 秒 |
+| `deep_chord_stab` | ディープハウスのコードメモリー風のスタブ (`deep_stab` の別案): saw × 2 の薄いデチューン、LP 800 Hz をエンベロープ (80 ms) で少し開く、減衰 0.3 秒 |
+| `dub_air_pad` | ダブステップの息のパッド (`dub_pad` の別案): 三角波 × 3 の広いデチューン + 1 オクターブ上のサイン + ノイズの床、LP 1.8 kHz、立ち上がり 0.9 秒 |
+
+作曲は上物 (パッド・コード・アルペジオ・鍵盤・ベース) のプリセットに、曲ごとに「型」(明暗・立ち上がり・声数・減衰など。
+`crates/compose/src/compose/sound/uppers.rs`) を 1 つ当てる。譜面にはプリセット + 上書きとして書かれる
+([docs/sound_design.md](docs/sound_design.md) の「上物の音色の候補」)。
 
 楽器系 (鍵盤・ストリングス・エレキギター。合成だけの「それっぽい」音。作り方と計測は [docs/sound_design.md](docs/sound_design.md) の「楽器系の音源」):
 

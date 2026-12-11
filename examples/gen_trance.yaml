@@ -117,18 +117,18 @@ clips:
     env: 0=-0.55 1=-0.55
   hold_0:
     env: 0=0 1=0
-  hold_0.039_31.9375:
-    env: 0=0.039 31.9375=0.039
-  hold_0.039_63.9375:
-    env: 0=0.039 63.9375=0.039
+  hold_0.042_31.9375:
+    env: 0=0.042 31.9375=0.042
+  hold_0.042_63.9375:
+    env: 0=0.042 63.9375=0.042
   hold_0.05_319.9375:
     env: 0=0.05 319.9375=0.05
-  hold_0.063_127.9375:
-    env: 0=0.063 127.9375=0.063
-  hold_0.063_31.9375:
-    env: 0=0.063 31.9375=0.063
-  hold_0.063_63.9375:
-    env: 0=0.063 63.9375=0.063
+  hold_0.066_127.9375:
+    env: 0=0.066 127.9375=0.066
+  hold_0.066_31.9375:
+    env: 0=0.066 31.9375=0.066
+  hold_0.066_63.9375:
+    env: 0=0.066 63.9375=0.066
   hold_0.071_319.9375:
     env: 0=0.071 319.9375=0.071
   hold_0.08:
@@ -143,6 +143,8 @@ clips:
     env: 0=0.13 1=0.13
   hold_0.14:
     env: 0=0.14 1=0.14
+  hold_0.1484:
+    env: 0=0.1484 1=0.1484
   hold_0.15:
     env: 0=0.15 1=0.15
   hold_0.15_127.9375:
@@ -663,17 +665,17 @@ tracks:
     preset: trance_rolling_bass
     osc: saw
     attack: 0.002
-    decay: 0.142
-    sustain: 0.4
+    decay: 0.114
+    sustain: 0.2
     release: 0.031
     filter:
       cutoff: 362.0
-      reso: 0.28
-      env: 2.31
+      reso: 0.43
+      env: 3.15
       lfo_period: 32.0
     mods:
     - {src: velocity, dst: cutoff, depth: 0.8}
-  volume: 0.27
+  volume: 0.4266
   fx:
   - {type: drive, amount: 1.37, mix: 0.28}
   - {type: eq, mid: -3.0, mid_freq: 300.0, hp: 35.0}
@@ -703,8 +705,8 @@ tracks:
     type: synth
     preset: sweep_pad
     osc: saw
-    detune: 0.15
-    attack: 0.627
+    detune: 0.23
+    attack: 0.878
     decay: 1.039
     sustain: 0.85
     release: 1.126
@@ -712,7 +714,7 @@ tracks:
       cutoff: 583.0
       reso: 0.32
       env: 2.68
-  volume: 0.14
+  volume: 0.1484
   fx:
   - {type: eq, low: -3.0, low_freq: 250.0, hp: 194.0}
   - {type: chorus, depth: 2.81, mix: 0.45, sync: 4.0, phase: 0.5}
@@ -731,15 +733,15 @@ tracks:
   - {clip: pad, at: 81, loop: 16, follow: chord_near}
   - {clip: sweep_200_2500_8, at: 9, param: filter.cutoff}
   - {clip: hold_2500_31.9375, at: 17, param: filter.cutoff}
-  - {clip: hold_0.063_31.9375, at: 17, param: volume}
+  - {clip: hold_0.066_31.9375, at: 17, param: volume}
   - {clip: hold_2.239_31.9375, at: 17, param: fx.width2.amount}
   - {clip: sweep_1200_7000_16, at: 25, param: filter.cutoff}
   - {clip: ramp_0.28_0.45_16, at: 25, param: fx.reverb.mix}
-  - {clip: hold_0.039_63.9375, at: 25, param: volume}
+  - {clip: hold_0.042_63.9375, at: 25, param: volume}
   - {clip: hold_3.548_63.9375, at: 25, param: fx.width2.amount}
   - {clip: hold_0.28_63.9375, at: 41, param: fx.reverb.mix}
   - {clip: hold_5500_31.9375, at: 41, param: filter.cutoff}
-  - {clip: hold_0.063_127.9375, at: 41, param: volume}
+  - {clip: hold_0.066_127.9375, at: 41, param: volume}
   - {clip: hold_2.239_127.9375, at: 41, param: fx.width2.amount}
   - {clip: hold_3000_31.9375, at: 49, param: filter.cutoff}
   - {clip: sweep_300_3500_16, at: 57, param: filter.cutoff}
@@ -749,15 +751,15 @@ tracks:
   - {clip: sweep_1200_7000_8, at: 73, param: filter.cutoff}
   - {clip: ramp_0.28_0.45_8, at: 73, param: fx.reverb.mix}
   - {clip: ramp_0.21_0.6_8, at: 73, param: fx.duck.depth}
-  - {clip: hold_0.039_31.9375, at: 73, param: volume}
+  - {clip: hold_0.042_31.9375, at: 73, param: volume}
   - {clip: hold_3.548_31.9375, at: 73, param: fx.width2.amount}
   - {clip: hold_0.28, at: 81, param: fx.reverb.mix}
   - {clip: hold_0.6, at: 81, param: fx.duck.depth}
   - {clip: hold_5500_31.9375, at: 81, param: filter.cutoff}
-  - {clip: hold_0.063_63.9375, at: 81, param: volume}
+  - {clip: hold_0.066_63.9375, at: 81, param: volume}
   - {clip: hold_2.239_63.9375, at: 81, param: fx.width2.amount}
   - {clip: hold_3000, at: 89, param: filter.cutoff}
-  - {clip: hold_0.14, at: 97, param: volume}
+  - {clip: hold_0.1484, at: 97, param: volume}
   - {clip: hold_1, at: 97, param: fx.width2.amount}
 - name: pad2
   inst:
