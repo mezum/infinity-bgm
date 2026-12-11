@@ -157,7 +157,7 @@ fn examples_report() {
         let hs: Vec<_> = GENRES
             .iter()
             .map(|&g| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let mut v: Vec<_> = (1..=n)
                         .map(|seed| {
                             let (sc, l) = row(&generate(g, seed, &Options::default()));

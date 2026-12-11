@@ -903,7 +903,7 @@ fn techno_loudness() {
         let hs: Vec<_> = seeds
             .iter()
             .map(|&seed| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let s = generate(Genre::Techno, seed, &Options::default());
                     let rumble = s.tracks.iter().any(|t| t.name == "rumble");
                     let pcm = crate::render(&s).unwrap().pcm;
@@ -1153,7 +1153,7 @@ fn deephouse_loudness() {
         let hs: Vec<_> = seeds
             .iter()
             .map(|&seed| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let o = Options::default();
                     let tech = plan_for(Genre::DeepHouse, seed, &o).kit.bass == "bass_tech";
                     let pcm = crate::render(&generate(Genre::DeepHouse, seed, &o))
@@ -1436,7 +1436,7 @@ fn dubstep_loudness() {
         let hs: Vec<_> = seeds
             .iter()
             .map(|&seed| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let pcm = crate::render(&generate(Genre::Dubstep, seed, &Options::default()))
                         .unwrap()
                         .pcm;
@@ -2012,7 +2012,7 @@ fn break_build_kick_fade() {
         let hs: Vec<_> = samples
             .iter()
             .map(|&(g, seed)| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let mut bad = vec![];
                     // フェードした曲を描画: NaN なし・RMS -17〜-14 dBFS。キックだけの小節ごとの RMS (ビルドの頭 → 終わり → ドロップ)
                     let s = generate(g, seed, &Options::default());
@@ -2831,7 +2831,7 @@ fn bell_highs() {
         let hs: Vec<_> = jobs
             .iter()
             .map(|&(g, seed, t)| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let s = generate(g, seed, &Options::default());
                     let (_, hf) = track_hf(&s, &[t]);
                     let h = &hf[0];
@@ -3216,7 +3216,7 @@ fn lead_stands_out() {
         let hs: Vec<_> = jobs
             .iter()
             .map(|&(g, seed)| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let s = generate(g, seed, &Options::default());
                     let end = s
                         .sections

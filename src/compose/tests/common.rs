@@ -180,7 +180,11 @@ pub(super) fn moods(n: u64) -> Vec<(Genre, Vec<Mood>)> {
     std::thread::scope(|sc| {
         let hs: Vec<_> = GENRES
             .iter()
-            .map(|&g| sc.spawn(move || (g, (1..=n).map(|s| mood(g, s)).collect::<Vec<_>>())))
+            .map(|&g| {
+                crate::test_jobs::spawn(sc, move || {
+                    (g, (1..=n).map(|s| mood(g, s)).collect::<Vec<_>>())
+                })
+            })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     })

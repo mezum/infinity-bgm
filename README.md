@@ -26,6 +26,10 @@ cargo test
 
 **必ず release でビルドする** (`cargo run --release`、`cargo build --release`)。`--release` を付けない (デバッグビルド) と、レンダリングが数十倍遅くなり 1 曲に数分かかる。デバッグビルドで起動すると、CLI は標準エラーに、GUI は窓のタイトルと下端の赤い行に警告を出す。
 
+### 開発 (テスト)
+
+`cargo test --release -- --test-threads=3` の `--test-threads` は同時に走るテストの本数を絞る。テストの中で曲ごと・シードごとに並列に作曲・描画するスレッドは、プロセス全体で環境変数 `IBGM_TEST_JOBS` 本 (未設定なら CPU のコア数) までに絞る (`src/test_jobs.rs`)。複数人が同時に流すときは `IBGM_TEST_JOBS=3 cargo test --release -- --test-threads=3` のように両方を付ける。
+
 ### 速さの計測 (`bench`)
 
 ```sh

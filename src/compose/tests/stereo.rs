@@ -120,7 +120,7 @@ fn stereo_width_and_mono() {
     // 描画が重い (1 曲数秒〜十数秒) ので、ジャンルごとに並列に作曲・描画する。検査は下でジャンルの順に行う
     let songs: Vec<(Score, Stereo)> = std::thread::scope(|sc| {
         let hs = GENRES.map(|g| {
-            sc.spawn(move || {
+            crate::test_jobs::spawn(sc, move || {
                 let s = generate(g, 2, &Options::default());
                 let x = stereo_of(&crate::render(&s).unwrap());
                 (s, x)
