@@ -216,7 +216,15 @@ fn pump_report() {
             continue;
         }
         for &seed in &seeds {
-            let s = generate(g, seed, &Options::default());
+            let mut s = generate(g, seed, &Options::default());
+            // PUMP_KICK_VAR=0〜2: キック (と検出元のゴーストキック) の部品の変種を固定して比べる
+            if let Ok(v) = std::env::var("PUMP_KICK_VAR") {
+                for t in s.tracks.iter_mut().filter(|t| t.name.starts_with("kick")) {
+                    if let Instrument::Drum(d) = &mut t.inst {
+                        d.var = v.parse().unwrap();
+                    }
+                }
+            }
             let bpm = s.tempo[0].bpm;
             let fpb = 48_000.0 * 60.0 / bpm; // 1 拍のフレーム数
             let drops: Vec<(f64, f64)> = s
@@ -2236,7 +2244,7 @@ fn kick_report() {
     for g in GENRES {
         let s = generate(g, 1, &Options::default());
         let vol = s.tracks.iter().find(|t| t.name == "kick").unwrap().volume as f64;
-        let x = kick_hit(g, 1);
+        let x = kick_hit(g, 1, 0);
         let k = kick_feats(&x);
         let pk = x.iter().fold(0f32, |m, v| m.max(v.abs())) as f64;
         let b: Vec<String> = k.bands.iter().map(|v| format!("{v:.1}")).collect();
@@ -2356,5 +2364,39 @@ fn kick_report() {
             avg(|r| r.3),
             avg(|r| r.4)
         );
+    }
+}
+
+/// ドラムの部品の変種 (docs/sound_design.md「ドラムの部品の変種」): ジャンルごとに seed 1 の kick・clap・snare・hat・ohat の
+/// トラックを変種 0〜2 で 1 発ずつソロで描画し、RMS・peak (変種 0 との差 dB)・重心・-20 dB までの長さ。
+/// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --ignored drum_var_report --nocapture`
+#[test]
+#[ignore]
+fn drum_var_report() {
+    println!(
+        "| genre | part | var | RMS 差 | peak 差 | 重心 Hz | -20 dB ms |\n|---|---|---|---|---|---|---|"
+    );
+    for g in GENRES {
+        let s = generate(g, 1, &Options::default());
+        for part in DRUM_PARTS {
+            let Some(x): Option<Vec<Vec<f32>>> = (0..3).map(|v| var_hit(&s, part, v)).collect()
+            else {
+                continue;
+            };
+            let h: Vec<Hit> = x.iter().map(|x| hit_feats(x)).collect();
+            let pk: Vec<f64> = x
+                .iter()
+                .map(|x| x.iter().fold(0f32, |m, v| m.max(v.abs())) as f64)
+                .collect();
+            for v in 0..3 {
+                println!(
+                    "| {g:?} | {part} | {v} | {:+.1} | {:+.1} | {:.0} | {:.0} |",
+                    h[v].rms - h[0].rms,
+                    20.0 * (pk[v] / pk[0]).log10(),
+                    h[v].centroid,
+                    h[v].t20_ms
+                );
+            }
+        }
     }
 }
