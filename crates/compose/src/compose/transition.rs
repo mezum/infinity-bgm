@@ -455,7 +455,7 @@ fn chimes(b: &mut Builder, p: &Plan) {
                 CHIME_BEATS,
                 match g {
                     Trance => 0.5,
-                    House | DeepHouse => 0.35,
+                    House | DeepHouse | NuDisco => 0.35,
                     Eurobeat => 0.3,
                     _ => 0.2,
                 },
@@ -466,7 +466,7 @@ fn chimes(b: &mut Builder, p: &Plan) {
                 match g {
                     Trance => 0.6,
                     Eurobeat => 0.5,
-                    House | DeepHouse => 0.45,
+                    House | DeepHouse | NuDisco => 0.45,
                     _ => 0.3,
                 },
             ),

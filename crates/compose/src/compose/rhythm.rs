@@ -167,6 +167,20 @@ pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
         true,
         Some("1:8 1 1 1 1 1 1 ."),
     ),
+    // ニューディスコ: オクターブを跳ねる 16 分のシンコペーション (ファンクのベース): 1.8. .18. 1.8. .188
+    (
+        "bass_disco",
+        "1:16 . 8 . . 1 8 . 1 . 8 . . 1 8 8@70",
+        true,
+        Some("1:16 . 8 . . 1 8 . 1 . 8 . . 1 . ."),
+    ),
+    // ニューディスコ: スラップ風 (上のオクターブを強く弾き、ゴーストノートを挟む): 1.81 .18. 1.81 .58.
+    (
+        "bass_disco_slap",
+        "1:16 . 8@110 1@60 . 1 8@110 . 1 . 8@110 1@60 . 5, 8@110 .",
+        true,
+        Some("1:16 . 8@110 1@60 . 1 8@110 . 1 . 8@110 1@60 . . . ."),
+    ),
     // ダブステップのヴァースのウォブル: 長い音で呼びかけ、間を空けて短く答える (遅いレートで浅く揺らす。
     // dubstep::wobble) / ドロップの後半の刻み (dubstep::bass_form)
     ("dub_wob_call", "1:2. .:8 1:8", true, None),
@@ -274,6 +288,15 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_oct",
             "bass_oct16",
         ],
+        // ニューディスコ: オクターブを跳ねるベースが主 (8 分の交互・16 分のシンコペーション・スラップ風)、時々ファンク
+        Genre::NuDisco => &[
+            "bass_oct",
+            "bass_oct",
+            "bass_disco",
+            "bass_disco",
+            "bass_disco_slap",
+            "bass_funk",
+        ],
     }
 }
 
@@ -291,6 +314,8 @@ fn sparse(g: Genre) -> &'static [&'static str] {
         Genre::Dubstep => &["dub_wob_call", "dub_wob_call2"],
         // シンセウェーブのヴァース: 8 分の連打 / 8 分のオクターブ
         Genre::Synthwave => &["bass_sw8", "bass_sw8", "bass_oct"],
+        // ニューディスコのヴァース: 8 分のオクターブ / ファンク / 8 分裏
+        Genre::NuDisco => &["bass_oct", "bass_oct", "bass_funk", "bass_off"],
     }
 }
 
@@ -325,6 +350,7 @@ fn dense(g: Genre, main: &str) -> &'static str {
         Genre::DeepHouse => ("bass_tech", "bass_deep"),
         Genre::Dubstep => ("bass_wob_gap", "bass_wob_oct"),
         Genre::Synthwave => ("bass_oct16", "bass_sw16"),
+        Genre::NuDisco => ("bass_disco_slap", "bass_disco"),
     };
     if main != a { a } else { b }
 }
@@ -384,6 +410,7 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
         // ダブステップのウォブルには 4 小節目の終わりを空けた版が無い (アプローチノートは付けない)
         Genre::Dubstep => 0.0,
         Genre::Synthwave => 0.4,
+        Genre::NuDisco => 0.5,
     };
     let blocks = bars / 4;
     let use_fill = matches!(
@@ -519,6 +546,12 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
         Genre::Dubstep => &[("stop", 0.35), ("332", 0.35), ("half332", 0.3)],
         // シンセウェーブ: 後半抜き・8 分 (タムのフィルと重ねる)
         Genre::Synthwave => &[("stop", 0.4), ("8th", 0.35), ("332", 0.25)],
+        Genre::NuDisco => &[
+            ("332", 0.3),
+            ("8th", 0.3),
+            ("stop", 0.25),
+            ("half332", 0.15),
+        ],
     };
     let mut done = 0;
     for (i, s) in p.secs.iter().enumerate() {

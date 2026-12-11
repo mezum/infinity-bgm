@@ -30,7 +30,8 @@ fn mood_limits() {
             Genre::Dubstep => 0.85,
             // シンセウェーブは短調の哀愁が主 (docs/genres.md「シンセウェーブ」)。長調・ミクソリディアは 4.5 割
             Genre::Synthwave => 0.8,
-            Genre::House | Genre::Edm => 0.55,
+            // ニューディスコは長調が主 (docs/genres.md「ニューディスコ」)。ドリア・短調は 4.5 割
+            Genre::House | Genre::Edm | Genre::NuDisco => 0.55,
         };
         println!("{g:?}: 短調 {minor:.2} (上限 {hi})");
         if minor > hi {

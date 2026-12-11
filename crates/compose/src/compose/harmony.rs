@@ -646,6 +646,12 @@ pub(super) fn colorize(
             ("borrowed iv", 0.25),
             ("secondary dominant", 0.3),
         ],
+        // ニューディスコ: セカンダリードミナント (ii–V の連鎖) とドリアの IV・借用の iv (ファンクの m7 の色)
+        Genre::NuDisco => &[
+            ("secondary dominant", 0.4),
+            ("dorian IV", 0.3),
+            ("borrowed iv", 0.3),
+        ],
         // テクノはサビの素材に彩りを入れない (plan の n_hook が 0)。ビルドの素材 (rising でしか使わない) 用
         Genre::Techno => &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
         // ディープハウス: 短調系のサブドミナント (ドリアの IV・借用の iv) の色が主。属和音の副次和音は少なめ
@@ -722,6 +728,7 @@ pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
         Genre::DeepHouse => 0.1,
         Genre::Dubstep => 0.08,
         Genre::Synthwave => 0.08,
+        Genre::NuDisco => 0.1,
     };
     rng.chance(p) as usize
 }
@@ -1037,6 +1044,16 @@ pub(super) fn builds(
             ("contrast", 0.2),
             ("subdominant hold", 0.1),
             ("fifths", 0.1),
+            ("cliche", 0.1),
+        ],
+        // ニューディスコ: ii–V の連鎖 (5 度圏)・ドロップのループ・上昇・下降・クリシェ。ビルドでも和音を動かす
+        // (IV に留まる型は 16 小節のビルドでロングトーンが同じ音に張り付く)
+        Genre::NuDisco => &[
+            ("fifths", 0.25),
+            ("drop loop", 0.2),
+            ("rising", 0.25),
+            ("descending", 0.1),
+            ("short loop", 0.1),
             ("cliche", 0.1),
         ],
         // ディープハウス: ヴァンプを崩さない (ドロップのループ・1 和音・IV に留まる) が主

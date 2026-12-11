@@ -79,6 +79,13 @@ pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
             (I::FilterOpen, 0.35),
             (I::Teaser, 0.1),
         ],
+        // ニューディスコ: フィルタを開いていく入り (フレンチ・タッチ) が主
+        Genre::NuDisco => &[
+            (I::Standard, 0.2),
+            (I::DrumsFirst, 0.25),
+            (I::FilterOpen, 0.45),
+            (I::Teaser, 0.1),
+        ],
         _ => &[
             (I::Standard, 0.3),
             (I::DrumsFirst, 0.25),
@@ -111,6 +118,14 @@ pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
             (O::Ambient, 0.15),
         ],
         // テクノ: ビートを保って抜いていく (キメ・ハーフタイムで終わらない。DJ が次の曲を重ねやすい)
+        // ニューディスコ: フィルタを閉じていく終わりが主 (4 つ打ちを保つ。キメ・ハーフタイムで終わらない)
+        Genre::NuDisco => &[
+            (O::Strip, 0.2),
+            (O::FilterClose, 0.35),
+            (O::BeatOnly, 0.2),
+            (O::Motif, 0.1),
+            (O::Ambient, 0.15),
+        ],
         Genre::Techno => &[
             (O::Strip, 0.25),
             (O::FilterClose, 0.3),
@@ -199,6 +214,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
     // 次のセクションの頭にベースが無いとき (今の型には無い) は従来のジャンルの定番
     let fallback = match p.genre {
         Genre::House | Genre::Eurobeat | Genre::Techno | Genre::DeepHouse => "bass_off",
+        Genre::NuDisco => "bass_oct",
         Genre::Trance => "bass_roll",
         Genre::Edm | Genre::Dubstep => "bass_sus",
         Genre::Synthwave => "bass_sw16",

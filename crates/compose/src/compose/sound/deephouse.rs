@@ -80,14 +80,15 @@ fn ninth_ok(p: &Plan, chord: &str) -> bool {
     })
 }
 
-/// 9 度を積んだスタブ (`dstab_*`) の配置のうち、鳴る小節に短 9 度になる和音 (長調の iii・短調の v や V など) を
-/// 含むものを 4 和音の版 (`dstab_*7`) に差し替える。編曲の後に呼ぶ (乱数は使わない)
-pub(crate) fn safe_ninths(b: &mut Builder, p: &Plan) {
+/// 9 度を積んだスタブ (名前が `prefix` で始まる clip。ディープハウスは `dstab_*`、ニューディスコは `nd9_*`) の配置のうち、
+/// 鳴る小節に短 9 度になる和音 (長調の iii・短調の v や V など) を含むものを 4 和音の版 (`<名前>7`) に差し替える。
+/// 編曲の後に呼ぶ (乱数は使わない)
+pub(crate) fn safe_ninths(b: &mut Builder, p: &Plan, prefix: &str) {
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == "chords") else {
         return;
     };
     for pl in t.clips.iter_mut().filter(|c| c.param.is_none()) {
-        if !pl.clip.starts_with("dstab_") || pl.clip.ends_with('7') {
+        if !pl.clip.starts_with(prefix) || pl.clip.ends_with('7') {
             continue;
         }
         let bars = (pl.at.bar..pl.at.bar + pl.loops.max(1)).map(|bar| bar as usize - 1);
