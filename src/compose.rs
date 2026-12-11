@@ -1554,10 +1554,11 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     }
 
     let kit = match genre {
-        // ダブステップ: まばらなコード (1 拍目 / 1 拍目と 2 拍目の裏)、リムの裏打ち / 3 連。アルペジオは使わない
+        // ダブステップ: まばらなコード (1 拍目 / 1 拍目と 2 拍目の裏 / 裏拍のスカンク)、リムの裏打ち / 3 連。
+        // アルペジオは使わない
         Genre::Dubstep => Kit {
             bass: rng.pick(rhythm::main_choices(genre)),
-            chords: rng.pick(&["dchord_one", "dchord_push"]),
+            chords: rng.pick(&["dchord_one", "dchord_push", "dchord_skank"]),
             arp: "",
             perc: rng.pick(&["perc_dub", "perc_dub_trip"]),
         },
@@ -3368,6 +3369,8 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     if p.genre == Genre::Dubstep {
         sound::dubstep::half_time(b, p);
         sound::dubstep::wobble(b, p);
+        sound::dubstep::jungle(b, p);
+        sound::dubstep::dub_fx(b, p);
     }
 }
 
