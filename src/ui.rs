@@ -419,8 +419,7 @@ fn scrub_grab(s: Sigs, send: Send) -> impl Fn(&GrabEvent) {
                 return;
             }
             if s.busy.get_untracked() {
-                s.refused.set(true);
-                set_timeout(Duration::from_millis(1500), move || s.refused.set(false));
+                refuse(s);
                 return;
             }
             s.scrub.set(Some((d.frame, 0.0)));
@@ -465,6 +464,75 @@ fn scrub_grab(s: Sigs, send: Send) -> impl Fn(&GrabEvent) {
             s.scrub.set(None);
         }
     }
+}
+
+/// つなぎ中などでシークを断ったことを少しの間出す
+fn refuse(s: Sigs) {
+    s.refused.set(true);
+    set_timeout(Duration::from_millis(1500), move || s.refused.set(false));
+}
+
+/// 全体波形の横位置 (帯の幅に対する 0〜1) → 飛ぶ先 (曲のフレーム)。曲頭〜`limit` ([`Status::scrub_limit`]) に収める
+fn seek_frame(frac: f64, total_frames: u64, limit: f64) -> f64 {
+    (frac.clamp(0.0, 1.0) * total_frames as f64)
+        .min(limit)
+        .max(0.0)
+}
+
+/// Shift + クリックで全体波形 A の位置へ飛ぶ。つかんでいる間は何もしない。つなぎ中・スキップ待ちは断る
+/// (エンジン側も同じ条件で無視する)。飛ぶのはエンジンの [`Command::SeekTo`] (約 30 ms のクロスフェード)
+fn seek_click(s: Sigs, send: &Send, frac: f64) {
+    let Some(total) = s
+        .decks
+        .with_untracked(|d| d[0].as_ref().map(|d| d.wave.total_frames))
+    else {
+        return;
+    };
+    if s.scrub.get_untracked().is_some() {
+        return;
+    }
+    if s.busy.get_untracked() {
+        refuse(s);
+        return;
+    }
+    send(Command::SeekTo(seek_frame(
+        frac,
+        total,
+        s.scrub_limit.get_untracked(),
+    )));
+}
+
+/// 全体波形 A を包む枠: Shift + クリックで飛ぶ。Shift を押してポインタを乗せている間は、飛ぶ先に線を出す
+/// (svg にはポインタのイベントが無いので div で包む)。位置は枠の幅に対する比 (物理 px どうしなので倍率に依らない)
+fn seek_frame_box(s: Sigs, send: &Send, over: View) -> View {
+    let send = send.clone();
+    let frac = |e: &PointerEvent| (e.local.x / e.rect.width.max(1) as f32) as f64;
+    div()
+        .w_full()
+        .flex_none()
+        .child(over)
+        .on_pointer_move(move |e| {
+            set_if(s.shift, e.modifiers.shift);
+            set_if(s.seek_hover, Some(frac(e)));
+        })
+        .on_hover(move |h| {
+            if !h {
+                set_if(s.seek_hover, None);
+            }
+        })
+        .on_pointer_down(move |e| {
+            if e.modifiers.shift && e.button == Some(PointerButton::Primary) {
+                seek_click(s, &send, frac(e));
+            }
+        })
+        .dyn_style(move |st| {
+            if s.shift.get() && s.seek_hover.get().is_some() {
+                st.cursor(CursorIcon::Pointer)
+            } else {
+                st
+            }
+        })
+        .into_view()
 }
 
 /// 出力デバイスの選択肢。list_devices の "* 名前" (既定) / "  名前" から作る
@@ -546,6 +614,10 @@ struct Sigs {
     busy: Signal<bool>,
     /// スペースキーを押している (押しながら波形 A をドラッグするとシーク)
     space: Signal<bool>,
+    /// Shift キーを押している (押しながら全体波形 A をクリックすると、その位置へ飛ぶ)
+    shift: Signal<bool>,
+    /// 全体波形 A の上のポインタの横位置 (帯の幅に対する 0〜1)。外にあれば None
+    seek_hover: Signal<Option<f64>>,
     /// 波形 A をつかんでいる: (つかんだときの表示位置, そこからの移動量)。どちらも曲のフレーム。
     /// つかんでいる間はこの位置を表示する (エンジンの位置は出力の遅延の分だけ遅れて届くので、手に合わせる)
     scrub: Signal<Option<(f64, f64)>>,
@@ -575,6 +647,8 @@ impl Sigs {
             geo: [signal(Geo::default()), signal(Geo::default())],
             busy: signal(false),
             space: signal(false),
+            shift: signal(false),
+            seek_hover: signal(None),
             scrub: signal(None),
             scrub_limit: signal(0.0),
             refused: signal(false),
@@ -1023,6 +1097,29 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                 ),
         );
     let zoom = grab_frame(s, i, send, zoom.into_view());
+    let over = if i == 0 {
+        // Shift を押してポインタを乗せている間: 飛ぶ先 (上限で止めた位置) の線
+        let over = over.child(
+            svg::path(move || {
+                let (w, h) = (ow(), over_h());
+                let Some(f) = s.seek_hover.get().filter(|_| s.shift.get()) else {
+                    return BezPath::new();
+                };
+                let lim = s.scrub_limit.get();
+                s.waves.with(|v| {
+                    v[0].as_deref().map_or_else(BezPath::new, |v| {
+                        let x = over_x(v, seek_frame(f, v.total_frames, lim), w);
+                        vline(x.round() + 0.5, h)
+                    })
+                })
+            })
+            .stroke(rgb(0x58a6ff))
+            .stroke_width(2.0),
+        );
+        seek_frame_box(s, send, over.into_view())
+    } else {
+        over.into_view()
+    };
     div()
         .flex()
         .flex_col()
@@ -1093,7 +1190,7 @@ fn viz_panel(s: Sigs, send: &Send) -> Div {
         )
         .child(
             note(
-                "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド · スペース + ドラッグで A をつかんで動かす",
+                "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド · スペース + ドラッグで A をつかんで動かす · Shift + クリックで A の全体波形の位置へ飛ぶ",
             )
             .dyn_style(|st| if layout().settings { st } else { st.hidden() }),
         )
@@ -1169,6 +1266,11 @@ fn view(
         .on_resized(move |w, h| set_if(lay, Layout::of(w, h)))
         // スペースは「押しながら波形をドラッグ」に使う。フォーカスのあるボタンを押す既定の動きは止める
         .on_key_down(move |e| {
+            // Shift は全体波形 A のクリックで飛ぶ操作の表示用 (押している間、ポインタの位置に線を出す)
+            set_if(
+                s.shift,
+                e.modifiers.shift || matches!(e.key, Key::Named(NamedKey::Shift)),
+            );
             if matches!(e.key, Key::Named(NamedKey::Space)) {
                 e.prevent_default();
                 set_if(s.space, true);
@@ -1181,6 +1283,10 @@ fn view(
             }
         })
         .on_key_up(move |e| {
+            set_if(
+                s.shift,
+                e.modifiers.shift && !matches!(e.key, Key::Named(NamedKey::Shift)),
+            );
             if matches!(e.key, Key::Named(NamedKey::Space)) {
                 set_if(s.space, false);
             }
@@ -2247,10 +2353,8 @@ mod tests {
         ev(ui, x + dx * n as f32, Some(false));
     }
 
-    /// スペース + ドラッグ: 右へ動かすと縮尺どおりの量だけ巻き戻す。スペース無し・デッキ B・つなぎ中は何もしない
-    #[test]
-    fn space_drag_scrubs_deck_a() {
-        let busy = Rc::new(Cell::new(false));
+    /// デッキ A (120 秒の曲の 30 秒目、動かせる上限 100 秒) と B がある画面。`busy` を立てるとつなぎ中
+    fn start_decks(busy: Rc<Cell<bool>>) -> (Ui, mpsc::Receiver<Command>) {
         let (tx, rx) = mpsc::channel();
         let b2 = busy.clone();
         let wave = Arc::new(Waveform {
@@ -2315,6 +2419,14 @@ mod tests {
         ui.update();
         let _ = ui.paint(Instant::now());
         let _ = sent(&rx);
+        (ui, rx)
+    }
+
+    /// スペース + ドラッグ: 右へ動かすと縮尺どおりの量だけ巻き戻す。スペース無し・デッキ B・つなぎ中は何もしない
+    #[test]
+    fn space_drag_scrubs_deck_a() {
+        let busy = Rc::new(Cell::new(false));
+        let (mut ui, rx) = start_decks(busy.clone());
         // 上から 拡大 A, 全体 A, 拡大 B, 全体 B
         let r = svg_rects();
         assert!(r.len() >= 4, "{r:?}");
@@ -2387,6 +2499,83 @@ mod tests {
         space(&mut ui, true);
         space(&mut ui, false);
         assert!(sent(&rx).is_empty());
+    }
+
+    /// (x, y) を押して離す (修飾キー付き)
+    fn click_at(ui: &mut Ui, x: f32, y: f32, modifiers: Modifiers) {
+        let position = PointF::new(x, y);
+        ui.handle_event(WindowEvent::PointerMoved {
+            position,
+            modifiers,
+        });
+        for pressed in [true, false] {
+            ui.handle_event(WindowEvent::PointerButton {
+                position,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers,
+                time: 0,
+            });
+        }
+        ui.update();
+    }
+
+    /// Shift + クリック: 全体波形 A の位置へ飛ぶ (上限で止める)。Shift 無し・全体波形 B・つなぎ中は飛ばない
+    #[test]
+    fn shift_click_seeks_overview_a() {
+        let busy = Rc::new(Cell::new(false));
+        let (mut ui, rx) = start_decks(busy.clone());
+        let r = svg_rects();
+        let (oa, ob) = (r[1], r[3]);
+        let y = oa.0 as f32 + oa.3 as f32 / 2.0;
+        let x_at = |f: f32| oa.1 as f32 + oa.2 as f32 * f;
+        let shift = Modifiers::default().with_shift();
+        // 1 px あたりの曲のフレーム (120 秒の曲)
+        let per = 120.0 * SR / oa.2 as f64;
+        let seeks = |rx: &mpsc::Receiver<Command>| -> Vec<f64> {
+            sent(rx)
+                .iter()
+                .filter_map(|c| match c {
+                    Command::SeekTo(f) => Some(*f),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        click_at(&mut ui, x_at(0.25), y, Modifiers::default());
+        assert!(sent(&rx).is_empty(), "Shift 無しでは何もしない");
+        click_at(&mut ui, x_at(0.25), y, shift);
+        let s = seeks(&rx);
+        assert!(s.len() == 1 && (s[0] - 30.0 * SR).abs() <= per, "{s:?}");
+        // 上限 (100 秒) より先は上限
+        click_at(&mut ui, x_at(0.95), y, shift);
+        assert_eq!(seeks(&rx), vec![100.0 * SR]);
+        // 全体波形 B は対象外
+        click_at(&mut ui, x_at(0.5), ob.0 as f32 + ob.3 as f32 / 2.0, shift);
+        assert!(sent(&rx).is_empty());
+        // つなぎ中は断ってメッセージを出す
+        busy.set(true);
+        let t0 = Instant::now();
+        while !has_text("カット 進行中 50%") {
+            assert!(t0.elapsed() < Duration::from_secs(30));
+            std::thread::sleep(Duration::from_millis(10));
+            ui.tick(Instant::now());
+            ui.update();
+        }
+        click_at(&mut ui, x_at(0.25), y, shift);
+        assert!(sent(&rx).is_empty());
+        assert!(has_text("つなぎ中・スキップ待ちはシークできません"));
+    }
+
+    #[test]
+    fn seek_frame_clamps() {
+        let total = 48_000 * 120;
+        assert_eq!(seek_frame(0.5, total, 1e9), 60.0 * SR);
+        assert_eq!(seek_frame(0.9, total, 50.0 * SR), 50.0 * SR);
+        assert_eq!(seek_frame(-0.1, total, 1e9), 0.0);
+        assert_eq!(seek_frame(1.5, total, 1e9), 120.0 * SR);
+        // 上限が無い (曲が無い) ときは曲頭
+        assert_eq!(seek_frame(0.5, total, 0.0), 0.0);
     }
 
     #[test]

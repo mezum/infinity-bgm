@@ -88,6 +88,9 @@ pub enum Command {
     ScrubBy(f64),
     /// 離す (その位置から通常再生に戻る)
     Release,
+    /// 再生中の曲のこの位置 (曲のフレーム) へ一気に飛ぶ (約 30 ms のクロスフェード)。曲頭〜次の繋ぎの少し手前に
+    /// 収める。トランジション中・スキップの予定があるときは無視する ([`Dj::seek_to`](crate::dj::Dj::seek_to))
+    SeekTo(f64),
     /// 表示 (波形・再生位置) を出力の遅延の見積もりよりさらに遅らせる秒数 (負なら早める)。[`Config::display_offset`]
     SetDisplayOffset(f64),
     Quit,
@@ -1180,13 +1183,17 @@ fn run(
                     hist.clear();
                 }
                 Command::SetSupply(o) => *opts.lock().unwrap() = o,
-                Command::Grab => {
+                Command::Grab | Command::SeekTo(_) => {
                     // 先行して書いた分 (まだ聞こえていない) を捨て、聞こえている位置からつかむ
                     let ahead = out.as_ref().filter(|o| o.sink.is_none()).map_or(0.0, |o| {
                         let filled = o.prod.buffer().capacity() - o.prod.slots();
                         filled as f64 / 2.0 * SAMPLE_RATE as f64 / o.rate as f64
                     });
-                    if dj.grab(ahead) && ahead > 0.0 {
+                    let fresh = match c {
+                        Command::SeekTo(f) => dj.seek_to(f, ahead),
+                        _ => dj.grab(ahead),
+                    };
+                    if fresh && ahead > 0.0 {
                         sh.flush.store(true, Relaxed);
                     }
                 }
@@ -1561,6 +1568,11 @@ mod tests {
         wait("離すと進み出す", &|st| {
             !st.scrubbing && pos(st) > p1 + 0.5
         });
+        // 一気に飛ぶ: 受け付けて通常再生へ戻る (音を出さない出力は実時間より速く回るので、飛んだ先の位置は
+        // ここでは見ない。位置とクロスフェードは dj::tests::seek_to_jumps_with_crossfade)
+        e.send(Command::SeekTo(SAMPLE_RATE as f64));
+        std::thread::sleep(Duration::from_millis(100));
+        wait("飛んだ後に通常再生へ戻る", &|st| !st.scrubbing);
         go.store(true, Relaxed);
         wait("次の曲が届く", &|st| {
             st.next.is_some() || st.transitions > 0
