@@ -295,7 +295,7 @@ fn build_roll() {
     let mut bad = vec![];
     let mut rates = vec![];
     for g in GENRES {
-        let (mut builds, mut rolled, mut songs) = (0, 0, 0);
+        let (mut builds, mut rolled, mut songs, mut thirty2) = (0, 0, 0, 0);
         for seed in 1..=20 {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} {seed}");
@@ -372,6 +372,21 @@ fn build_roll() {
                 if !matches!((first, last), (Some(f), Some(l)) if l <= 0.5 + 1e-6 && l <= f) {
                     bad.push(format!("{id} {}: 間隔 {first:?} → {last:?}", sec.name));
                 }
+                // 最後は 32 分まで細かくなる: 最後の小節 (最後の 1 拍は空き) の発音間隔の最小が 32 分
+                // (転調の準備の和音の上で休むビルドは最後の小節が空のことがあるので、割合で見る)
+                let tail: Vec<f64> = roll
+                    .iter()
+                    .map(|x| x.beat)
+                    .filter(|&x| x >= e - 4.0 - 1e-6)
+                    .collect();
+                let min = tail
+                    .windows(2)
+                    .map(|w| w[1] - w[0])
+                    .fold(f64::MAX, f64::min);
+                thirty2 += ((min - 0.125).abs() < 1e-6) as usize;
+                if min < 0.125 - 1e-6 {
+                    bad.push(format!("{id} {}: 32 分より細かい {min}", sec.name));
+                }
             }
             // 強さ: ロールの clip ごとに上がっていき、最後は 100 以上
             for t in s
@@ -396,7 +411,14 @@ fn build_roll() {
             }
             songs += any as usize;
         }
-        println!("{g:?}: ロールのあるビルド {rolled} / {builds}、曲 {songs} / 20");
+        println!(
+            "{g:?}: ロールのあるビルド {rolled} / {builds}、曲 {songs} / 20、32 分まで {thirty2}"
+        );
+        if thirty2 * 10 < rolled * 8 {
+            bad.push(format!(
+                "{g:?}: 32 分まで細かくなるロール {thirty2} / {rolled}"
+            ));
+        }
         rates.push((g, rolled, builds));
     }
     // ハウス・トランス・EDM のどれでも出る
