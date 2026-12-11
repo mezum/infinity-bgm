@@ -393,6 +393,58 @@ fn upper_shapes_sane() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// エフェクトのチェーンの型 (`sound::chains`) をすべて 1 回ずつ、9 ジャンル (チップチューンは対象外) の seed 1 の曲の上物の
+/// 全トラックに当てて描画: 描画側で解決でき、NaN なし・曲の RMS が元の曲 ±1 dB・peak 1.0 以下・モノラル化 -1.5 dB 以内
+#[test]
+fn chain_types_sane() {
+    use crate::compose::sound::chains::{KINDS, force};
+    let jobs: Vec<(Genre, Option<usize>)> = GENRES
+        .into_iter()
+        .filter(|&g| g != Genre::Chiptune)
+        .flat_map(|g| {
+            std::iter::once(None)
+                .chain((0..KINDS).map(Some))
+                .map(move |k| (g, k))
+        })
+        .collect();
+    let rows: Vec<(Genre, Option<usize>, f64, f32, f64, bool)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, k)| {
+                crate::test_jobs::spawn(sc, move || {
+                    let mut s = generate(g, 1, &Options::default());
+                    if let Some(k) = k {
+                        force(&mut s.tracks, k);
+                    }
+                    let pcm = crate::render(&s).unwrap().pcm;
+                    let m = measure(&pcm);
+                    let peak = pcm.iter().fold(0f32, |a, x| a.max(x.abs()));
+                    (
+                        g,
+                        k,
+                        m.rms_db,
+                        peak,
+                        m.mono_db,
+                        pcm.iter().all(|x| x.is_finite()),
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut bad = vec![];
+    for &(g, k, rms, peak, mono, finite) in &rows {
+        let base = rows.iter().find(|r| r.0 == g && r.1.is_none()).unwrap().2;
+        println!("{g:?} 型 {k:?}: RMS {rms:.2} (元 {base:.2}) peak {peak:.3} モノラル化 {mono:.2}");
+        if !finite || (rms - base).abs() > 1.0 || peak > 1.0 || mono < -1.5 {
+            bad.push(format!(
+                "{g:?} 型 {k:?}: RMS {rms:.2} (元 {base:.2}) peak {peak:.3} モノラル化 {mono:.2}"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 逆再生: 配置位置 (小節頭) で終わる clip (pickup = 長さ) に置いた reverse のドラムが、小節頭のサンプルで
 /// ちょうど切れ、後半ほど大きい (膨らむ)。リバースシンバルの膨らみのカーブ (`REV_SWELL`) は 2 拍〜4 小節で同じ形 (前半はほぼ聞こえず、
 /// 中盤からなめらかに大きくなる。`--nocapture` で全長を 10 等分した各点の大きさ)。ブロックサイズに依らず同じ PCM になる

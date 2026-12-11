@@ -2358,3 +2358,42 @@ fn kick_report() {
         );
     }
 }
+
+/// エフェクトのチェーンの表 (docs/variety.md「エフェクトのチェーン」): ジャンル × トラックごとに、`CHAIN_SEEDS` 曲 (既定 30) で
+/// 出てきたチェーン (段の呼び名 `sound::chains::stage` の並び) の種類と最頻の並び
+#[test]
+#[ignore]
+fn chain_report() {
+    let n: u64 = std::env::var("CHAIN_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30);
+    for g in GENRES {
+        let songs: Vec<Score> = (1..=n)
+            .map(|s| generate(g, s, &Options::default()))
+            .collect();
+        println!("\n### {g:?}\n\n| トラック | 種類 | 最頻の並び (曲数) |\n|---|---:|---|");
+        let mut names: Vec<&str> = vec![];
+        for s in &songs {
+            for t in &s.tracks {
+                if !t.name.starts_with("gap_") && !names.contains(&t.name.as_str()) {
+                    names.push(&t.name);
+                }
+            }
+        }
+        for name in names {
+            let mut m: std::collections::BTreeMap<String, usize> = Default::default();
+            for s in &songs {
+                if let Some(t) = s.tracks.iter().find(|t| t.name == name) {
+                    let c: Vec<String> =
+                        t.fx.iter()
+                            .map(crate::compose::sound::chains::stage)
+                            .collect();
+                    *m.entry(c.join(" > ")).or_default() += 1;
+                }
+            }
+            let (top, k) = m.iter().max_by_key(|x| *x.1).unwrap();
+            println!("| {name} | {} | `{top}` ({k}) |", m.len());
+        }
+    }
+}

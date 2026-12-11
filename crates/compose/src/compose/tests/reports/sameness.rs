@@ -114,6 +114,12 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         .map(|t| &t.name)
         .zip(crate::compose::sound::uppers::labels(seed, &s.tracks))
         .collect();
+    let chain_types: BTreeMap<&String, Option<String>> = s
+        .tracks
+        .iter()
+        .map(|t| &t.name)
+        .zip(crate::compose::sound::chains::labels(seed, g, &s.tracks))
+        .collect();
     let mut drums = vec![];
     for t in s
         .tracks
@@ -127,11 +133,22 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
             _ => timbre(&t.inst),
         };
         dims.push(("音色", t.name.clone(), tm));
-        let chain: Vec<&str> = t.fx.iter().map(|f| f.name()).collect();
+        // 段の並びとディレイの時間・ピンポン、チェーンの型 (`sound::chains`。揺れ物・空間・質感)。揺らぎの値は見ない
+        let chain: Vec<String> =
+            t.fx.iter()
+                .map(|f| match f {
+                    crate::fx::FxSpec::Delay(_) => crate::compose::sound::chains::stage(f),
+                    _ => f.name().into(),
+                })
+                .collect();
         let chain = if chain.is_empty() {
             "なし".into()
         } else {
             chain.join(">")
+        };
+        let chain = match chain_types.get(&t.name) {
+            Some(Some(x)) => format!("{chain} [{x}]"),
+            _ => chain,
         };
         dims.push(("FX", t.name.clone(), chain));
         if is_melody_track(&t.name) {

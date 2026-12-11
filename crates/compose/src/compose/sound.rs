@@ -34,6 +34,7 @@ const SHAKER_VOL: f32 = 0.16;
 /// サイドチェインの検出元 (キック) のピーク (dBFS)。キックの eq 通過後の実測値
 const KICK_PEAK_DB: f32 = 0.0;
 
+pub(crate) mod chains;
 pub(super) mod deephouse;
 pub(super) mod dubstep;
 pub(super) mod expression;
@@ -154,12 +155,15 @@ fn route(s: &mut SynthParams, src: ModSrc, dst: ModDst, depth: f32) {
     s.mods.push(ModRoute { src, dst, depth });
 }
 
-/// 揺れ物 (リード・パッド・コードに挿すモジュレーション系)。曲ごとに 1 種類選び、全パートで揃える
-#[derive(Clone, Copy, PartialEq)]
+/// 揺れ物 (リード・パッド・コードに挿すモジュレーション系)。`choose` で曲ごとに 1 種類選んで全パートに挿し、
+/// チェーンの型 (`chains`) が役割ごとに引き直す
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Motion {
     Chorus,
     Flanger,
     Phaser,
+    /// 左右逆相のトレモロ (チェーンの型 `chains` だけが使う)
+    Tremolo,
 }
 
 impl Motion {
@@ -185,6 +189,11 @@ impl Motion {
                 feedback: 0.4,
                 sync: 8.0,
                 mix: 0.5 * amount
+            }),
+            Motion::Tremolo => fx!(Tremolo {
+                depth: ((0.15 + 0.2 * amount) * 100.0).round() / 100.0,
+                sync: 1.0,
+                phase: 0.5
             }),
         }
     }
