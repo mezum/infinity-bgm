@@ -2825,7 +2825,18 @@ fn euro_split_riff(b: &mut Builder, p: &Plan) {
         return;
     };
     let def = b.defaults.get("lead").copied().unwrap_or((Follow::None, 0));
-    b.track("riff", lead.inst, lead.volume, lead.pan, lead.fx, def);
+    // リフの空間は控えめに: ディレイの付点 4 分 (主旋律の曲ごとの選択) は付点 8 分に縮め、ホールの送りは 0.7 倍。16 分の刻みに
+    // 長いエコー・残響が重なると隣の音の高さが混ざって倍音の密度が上がり (`euro_sabi_vs_riff` の 40 曲でリフ 1.5〜3.2 kHz、
+    // 残響を外すと 1.5〜1.8 kHz)、サビの主旋律より厚く聞こえた
+    let mut fx = lead.fx;
+    for f in &mut fx {
+        match f {
+            FxSpec::Delay(d) if d.time == 1.5 => d.time = 0.75,
+            FxSpec::Reverb(r) => r.mix = ((r.mix * 0.7 * 100.0).round() / 100.0).max(0.01),
+            _ => {}
+        }
+    }
+    b.track("riff", lead.inst, lead.volume, lead.pan, fx, def);
     // リフの区間 (synth riff・アウトロ) の配置を全部移す: ノート (セットアップに掛かるアウフタクト付きの頭も)、
     // オートメーション (ディレイを投げる・ギャップ前の保持)
     move_secs(b, p, "lead", "riff", true, |s| {

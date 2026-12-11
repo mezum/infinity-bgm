@@ -3977,12 +3977,13 @@ fn euro_lead_attack() {
 /// ユーロビートのリフとサビの主旋律 (docs/sound_design.md「ユーロビートのサビの主旋律」): リフ (synth riff・アウトロ) は
 /// `riff` トラック、サビは `lead` (+ 主旋律の層 `lead_*`) で、音源が違う。lead はリフの区間にノートが無い。サビの層は
 /// `LEAD_PHRASE` の倍音の密度がリフ以上 (厚い)、16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内
+/// 対象は seed 1〜40 (`SABI_SEEDS` で変えられる。曲ごとに並列)
 #[test]
 fn euro_sabi_vs_riff() {
     let n: u64 = std::env::var("SABI_SEEDS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(20);
+        .unwrap_or(40);
     let bad: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = (1..=n)
             .map(|seed| crate::test_jobs::spawn(sc, move || sabi_vs_riff(seed)))

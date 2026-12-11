@@ -123,8 +123,7 @@ fn synth(s: &mut SynthParams, role: Role, g: Genre, name: &str, r: &mut Rng) {
     let euro_lead = family(g) == Family::Euro && role == Role::Lead;
     let gate = g == Genre::Trance && name == "chords";
     let bell = matches!(s.preset, Some(Preset::FmBell));
-    // ユーロビートのリフは密度 (倍音の帯域) に効く値 (カットオフ・デチューン・osc2・ノイズ) を狭く、暗い方だけに揺らす
-    // (サビの主旋律がリフより厚い基準 `euro_sabi_vs_riff`。広く揺らすとリフの密度が 1.6〜3.6 kHz と動き、サビを上回る曲があった)
+    // ユーロビートのリフのデチューンは狭く揺らす (広げ方が小さいと倍音の密度が上がり、サビの主旋律より厚くなる曲があった。`euro_sabi_vs_riff`)
     let riff = family(g) == Family::Euro && name == "riff";
     // チップチューン: 2A03 の制約 (波形・デューティ・ユニゾン無し) は変えず、減衰とリリースだけ
     if !euro_lead && !gate {
@@ -142,7 +141,6 @@ fn synth(s: &mut SynthParams, role: Role, g: Genre, name: &str, r: &mut Rng) {
         // 明るさは両方向 (上は下より狭く)。ベル系は上げない。ベースは低域の土台なので狭く
         let (lo, hi) = match role {
             Role::Bass => (-0.2, 0.15),
-            _ if riff => (-0.15, 0.0),
             _ if bell => (-0.3, 0.0),
             _ => (-0.3, 0.25),
         };
@@ -153,13 +151,14 @@ fn synth(s: &mut SynthParams, role: Role, g: Genre, name: &str, r: &mut Rng) {
         }
     }
     if s.unison > 1 {
-        s.detune = round(s.detune * u(r, 0.8, if riff { 1.0 } else { 1.2 }), 0.01);
+        let (lo, hi) = if riff { (0.9, 1.1) } else { (0.8, 1.2) };
+        s.detune = round(s.detune * u(r, lo, hi), 0.01);
     }
     if s.osc2_level > 0.0 {
-        s.osc2_level = round(s.osc2_level * u(r, 0.8, if riff { 1.0 } else { 1.2 }), 0.01);
+        s.osc2_level = round(s.osc2_level * u(r, 0.8, 1.2), 0.01);
     }
     if s.noise > 0.0 {
-        s.noise = round(s.noise * u(r, 0.7, if riff { 1.0 } else { 1.2 }), 0.01);
+        s.noise = round(s.noise * u(r, 0.7, 1.2), 0.01);
     }
     if s.osc == crate::synth::Wave::Fm {
         s.fm_index = round(s.fm_index * u(r, 0.85, if bell { 1.0 } else { 1.1 }), 0.01);
@@ -225,8 +224,15 @@ fn fx(f: &mut FxSpec, role: Role, g: Genre, name: &str, r: &mut Rng) {
             }
         }
         FxSpec::Drive(x) => {
-            x.amount = round(x.amount * u(r, 0.85, 1.15), 0.01);
-            x.mix = round((x.mix + u(r, -0.1, 0.1)).clamp(0.0, 1.0), 0.01);
+            // ユーロビートのサビの主旋律 (芯) は歪みを強める側に揺らさない (量・混ぜる割合とも。歪みが頭を潰して
+            // 頭 − 胴が 3.5 dB を割った: `euro_sabi_vs_riff` の seed 22)
+            let (hi, up) = if family(g) == Family::Euro && name == "lead" {
+                (1.0, 0.0)
+            } else {
+                (1.15, 0.1)
+            };
+            x.amount = round(x.amount * u(r, 0.85, hi), 0.01);
+            x.mix = round((x.mix + u(r, -0.1, up)).clamp(0.0, 1.0), 0.01);
         }
         FxSpec::Eq(x) => {
             // 傾き: 高域のシェルフ (カットがあるときだけ) を −1〜+0.75 dB 動かすが 0 dB を超えない (EQ はカットだけ。
