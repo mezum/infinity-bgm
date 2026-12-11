@@ -3890,62 +3890,74 @@ fn euro_lead_attack() {
 /// `LEAD_PHRASE` の倍音の密度がリフ以上 (厚い)、16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内
 #[test]
 fn euro_sabi_vs_riff() {
+    let n: u64 = std::env::var("SABI_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20);
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (1..=n)
+            .map(|seed| crate::test_jobs::spawn(sc, move || sabi_vs_riff(seed)))
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+fn sabi_vs_riff(seed: u64) -> Vec<String> {
     use std::collections::BTreeSet;
     let mut bad = vec![];
-    for seed in SEEDS {
-        let s = generate(Genre::Eurobeat, seed, &Options::default());
-        let inst = |n: &str| {
-            s.tracks
-                .iter()
-                .find(|t| t.name == n)
-                .map(|t| format!("{:?}", t.inst))
-        };
-        let (Some(lead), Some(riff)) = (inst("lead"), inst("riff")) else {
-            bad.push(format!("seed {seed}: lead / riff が無い"));
-            continue;
-        };
-        if lead == riff {
-            bad.push(format!("seed {seed}: lead と riff が同じ音源"));
-        }
-        let riff_bars: BTreeSet<u32> = s
-            .sections
+    let s = generate(Genre::Eurobeat, seed, &Options::default());
+    let inst = |n: &str| {
+        s.tracks
             .iter()
-            .filter(|x| sec_label(&x.name) == "synth riff")
-            .flat_map(|x| x.at..x.at + x.bars)
-            .collect();
-        let lead_bars = note_bars(&s, "lead");
-        if !note_bars(&s, "riff").iter().any(|b| riff_bars.contains(b))
-            || riff_bars.iter().any(|b| lead_bars.contains(b))
-        {
-            bad.push(format!(
-                "seed {seed}: リフの区間のノートが riff に移っていない"
-            ));
-        }
-        let fs = track_feats(&s, &lead_stack(&s)).unwrap();
-        let fr = track_feats(&s, &["riff"]).unwrap();
-        let a = attack_of(&track_riff(&s, "lead", true).unwrap());
-        let ar = attack_of(&track_riff(&s, "riff", true).unwrap());
-        println!(
-            "seed {seed} {:?} {:?} {:?}: 密度 {:.0} / {:.0}、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
-            crate::compose::sound::lead_layers::sig(
-                &s.tracks.iter().find(|t| t.name == "lead").unwrap().inst
-            ),
-            synth_name(&s, "riff"),
-            lead_stack(&s),
-            fs.density,
-            fr.density,
-            a.head_db,
-            ar.head_db,
-            a.rise_ms,
-            ar.rise_ms
-        );
-        if fs.density < fr.density || a.head_db < 3.5 || a.rise_ms > ar.rise_ms + 0.3 {
-            bad.push(format!(
-                "seed {seed}: サビ {fs:?} {a:?} / リフ {fr:?} {ar:?}"
-            ));
-        }
+            .find(|t| t.name == n)
+            .map(|t| format!("{:?}", t.inst))
+    };
+    let (Some(lead), Some(riff)) = (inst("lead"), inst("riff")) else {
+        bad.push(format!("seed {seed}: lead / riff が無い"));
+        return bad;
+    };
+    if lead == riff {
+        bad.push(format!("seed {seed}: lead と riff が同じ音源"));
     }
-    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    let riff_bars: BTreeSet<u32> = s
+        .sections
+        .iter()
+        .filter(|x| sec_label(&x.name) == "synth riff")
+        .flat_map(|x| x.at..x.at + x.bars)
+        .collect();
+    let lead_bars = note_bars(&s, "lead");
+    if !note_bars(&s, "riff").iter().any(|b| riff_bars.contains(b))
+        || riff_bars.iter().any(|b| lead_bars.contains(b))
+    {
+        bad.push(format!(
+            "seed {seed}: リフの区間のノートが riff に移っていない"
+        ));
+    }
+    let fs = track_feats(&s, &lead_stack(&s)).unwrap();
+    let fr = track_feats(&s, &["riff"]).unwrap();
+    let a = attack_of(&track_riff(&s, "lead", true).unwrap());
+    let ar = attack_of(&track_riff(&s, "riff", true).unwrap());
+    println!(
+        "seed {seed} {:?} {:?} {:?}: 密度 {:.0} / {:.0}、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
+        crate::compose::sound::lead_layers::sig(
+            &s.tracks.iter().find(|t| t.name == "lead").unwrap().inst
+        ),
+        synth_name(&s, "riff"),
+        lead_stack(&s),
+        fs.density,
+        fr.density,
+        a.head_db,
+        ar.head_db,
+        a.rise_ms,
+        ar.rise_ms
+    );
+    if fs.density < fr.density || a.head_db < 3.5 || a.rise_ms > ar.rise_ms + 0.3 {
+        bad.push(format!(
+            "seed {seed}: サビ {fs:?} {a:?} / リフ {fr:?} {ar:?}"
+        ));
+    }
+    bad
 }
 
 /// 主旋律の一時的な音色替え (docs/sound_design.md「主旋律の一時的な音色替え」): ハウス・ディープハウス・チップチューン
