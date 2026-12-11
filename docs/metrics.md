@@ -168,6 +168,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | 同じジャンルの曲が同じ音色に聞こえる。音源とエフェクトの値を曲ごとに揺らす (docs/sound_design.md「曲ごとの音色の揺らぎ」) | 10 曲の中で違う値の組の数 (`variety_report`。多くのトラックで 1〜3 → 9〜10 通り)、音色の特徴量の曲間の距離 (`timbre_spread_report`)、8 ジャンル × 10 曲の RMS・peak・帯域 | 同じ seed で同じ値・seed 1 と 2 で pad・lead の値が違う(`timbre_varies_per_seed`)。音量・幅・主旋律の基準は既存のテスト (`*_loudness`・`lead_stands_out`・`stereo_width_and_mono`・`*_sound`) |
 | euro-beat の主旋律がアタック弱くてかつリフとほぼ同じで聞き取りづらい。リフよりもより厚い音にしたい (docs/sound_design.md「ユーロビートのサビの主旋律」) | リフ (riff) とサビ (lead + lead_wide) の倍音の密度・胴・輝き・左右の相関、16 分のリフでの頭 − 胴と立ち上がり、曲中の区間での曲との差 (K 特性)・帯域・Side − Mid、曲の RMS・peak (`euro_sabi_report`) | リフの区間のノートが riff にあり lead に無い・音源が違う・サビの層の密度がリフ以上・芯の頭 − 胴 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内 (`euro_sabi_vs_riff`)、リフのアタック (`euro_lead_attack`、riff で見る) |
 | 主旋律の音源がずっと一緒だと耳が疲れてしまうので、サビ以外のところで一時的に変えておく展開も用意すると良いかも (docs/sound_design.md「主旋律の一時的な音色替え」) | 1 曲の中で主旋律が使う音色の数と同じ音色が続く最長の時間 (`lead_timbre_report`)、替えた音色と lead のソロの RMS の差 (`lead_alt_report`) | 3 ジャンル × 20 曲で lead_alt が 5〜15 曲・音源が lead と違う・ドロップ / サビ・アウトロで始まる配置が無い・RMS ±2.5 dB、ほかのジャンルには入らない (`lead_alt_switch`) |
+| キックの音が重低音を抑えて低音〜中音域のアタックを追加した方がキレが上がるかも (docs/sound_design.md「キックのキレ」) | キック 1 発の帯域 (<60 / 60–120 / 120–500 / 500–2k / >2k)・ピークまでの時間・最初の 10 / 30 ms の割合・30 ms の 100 Hz〜2 kHz・120 Hz 未満の余韻 (-20 dB まで)・基音の下がり方・クレスト・DJ の低域カットで残る量、曲中のドロップ 8 小節のキック、曲全体の RMS / peak・120 Hz 未満・モノラル化・4〜22 kHz (`kick_report`)、ポンピング (`pump_report`) | ジャンルごとに seed 1〜3 の 1 発で 60 Hz 未満が上限以下・30 ms の 100 Hz〜2 kHz が下限以上・余韻が上限以下 (`kick_punch`)。big room の長い尾は `edm_sound` (450 ms 以上) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -324,6 +325,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `chip_pwm_presets`
   - `chip_pwm_usage`
   - `break_build_kick_fade`
+  - `kick_punch`
   - `instrument_presets_sane`
   - `wind_chime_is_smooth`
   - `euro_thick_lead`
@@ -372,7 +374,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` `lead_rhythm_report` `euro_lines_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/title.rs` | `title_report` |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |

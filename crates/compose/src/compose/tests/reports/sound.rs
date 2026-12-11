@@ -2136,3 +2136,139 @@ fn lead_timbre_report() {
         );
     }
 }
+
+/// キックのキレ (docs/sound_design.md「キックのキレ」): ジャンルごとに seed 1 の kick トラックの 1 発 (`kick_feats`)、
+/// 曲の中のドロップ (最初の drop / sabi / theme) 8 小節のキックだけの帯域・クレスト・DJ の低域カットで残る量、
+/// 曲全体 (`SEEDS` の 5 曲) の RMS / peak・120 Hz 未満・モノラル化の差・4〜22 kHz。
+/// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --ignored kick_report --nocapture`
+#[test]
+#[ignore]
+fn kick_report() {
+    println!(
+        "単発 (seed 1、トラックのチェーン込み)\n| genre | <60 | 60–120 | 120–500 | 500–2k | >2k | ピーク ms | 10 ms % | 30 ms % | 30 ms 100–2k | 低域 -20 dB ms | f0 3 / 10 / 100 ms | 落ち ms | クレスト | DJ カット E / peak | eq 後 peak |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+    );
+    for g in GENRES {
+        let s = generate(g, 1, &Options::default());
+        let vol = s.tracks.iter().find(|t| t.name == "kick").unwrap().volume as f64;
+        let x = kick_hit(g, 1);
+        let k = kick_feats(&x);
+        let pk = x.iter().fold(0f32, |m, v| m.max(v.abs())) as f64;
+        let b: Vec<String> = k.bands.iter().map(|v| format!("{v:.1}")).collect();
+        println!(
+            "| {g:?} | {} | {:.1} | {:.0} | {:.0} | {:.1} | {:.0} | {:.0} / {:.0} / {:.0} | {:.0} | {:.1} | {:.1} / {:.1} | {:.1} |",
+            b.join(" | "),
+            k.peak_ms,
+            k.e10,
+            k.e30,
+            k.mid30,
+            k.low_t20,
+            k.f0[0],
+            k.f0[1],
+            k.f0[2],
+            k.fall_ms,
+            k.crest,
+            k.dj.0,
+            k.dj.1,
+            20.0 * (pk / vol).log10()
+        );
+    }
+    let drops: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .into_iter()
+            .map(|g| {
+                crate::test_jobs::spawn(sc, move || {
+                    let s = generate(g, 1, &Options::default());
+                    let sec = s
+                        .sections
+                        .iter()
+                        .find(|x| {
+                            ["drop", "sabi", "theme"]
+                                .iter()
+                                .any(|p| x.name.starts_with(p))
+                        })
+                        .unwrap();
+                    let mut k = s.clone();
+                    k.tracks.retain(|t| t.name == "kick");
+                    let r = crate::render(&k).unwrap();
+                    let (a, e) = (
+                        r.meta.bars[sec.at as usize - 1] as usize,
+                        r.meta.bars[(sec.at + 8) as usize - 1] as usize,
+                    );
+                    let x: Vec<f32> = r.pcm[a * 2..e * 2]
+                        .chunks(2)
+                        .map(|f| 0.5 * (f[0] + f[1]))
+                        .collect();
+                    let b: Vec<String> = kick_bands(&x).iter().map(|v| format!("{v:.1}")).collect();
+                    let (crest, dj) = kick_crest_dj(&x);
+                    format!(
+                        "| {g:?} | {} {}〜 | {} | {crest:.1} | {:.1} / {:.1} | {:.1} |",
+                        sec.name,
+                        sec.at,
+                        b.join(" | "),
+                        dj.0,
+                        dj.1,
+                        rms_db(&x)
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!(
+        "\n曲中 (seed 1、最初のドロップ 8 小節のキックだけ)\n| genre | 区間 | <60 | 60–120 | 120–500 | 500–2k | >2k | クレスト | DJ カット E / peak | RMS |\n|---|---|---|---|---|---|---|---|---|---|"
+    );
+    for d in drops {
+        println!("{d}");
+    }
+    let jobs: Vec<(Genre, u64)> = GENRES
+        .into_iter()
+        .flat_map(|g| SEEDS.map(|s| (g, s)))
+        .collect();
+    type Row = (f64, f64, f64, f64, f64);
+    let rows: Vec<Row> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                crate::test_jobs::spawn(sc, move || {
+                    let pcm = crate::render(&generate(g, seed, &Options::default()))
+                        .unwrap()
+                        .pcm;
+                    let m = measure(&pcm);
+                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+                    (
+                        m.rms_db,
+                        20.0 * (peak as f64).log10(),
+                        m.bands[0],
+                        m.mono_db,
+                        audible_highs(&master_bands(&pcm).0),
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!(
+        "\n曲全体 (SEEDS の 5 曲)\n| genre | RMS 平均 (最小〜最大) | peak 最大 | <120 Hz | モノラル化 | 4–22k |\n|---|---|---|---|---|---|"
+    );
+    for g in GENRES {
+        let v: Vec<Row> = jobs
+            .iter()
+            .zip(&rows)
+            .filter(|x| x.0.0 == g)
+            .map(|x| *x.1)
+            .collect();
+        let n = v.len() as f64;
+        let avg = |f: fn(&Row) -> f64| v.iter().map(f).sum::<f64>() / n;
+        let (lo, hi) = v
+            .iter()
+            .fold((f64::MAX, f64::MIN), |a, r| (a.0.min(r.0), a.1.max(r.0)));
+        println!(
+            "| {g:?} | {:.2} ({lo:.2}〜{hi:.2}) | {:.2} | {:.2} | {:.2} | {:.2} |",
+            avg(|r| r.0),
+            v.iter().map(|r| r.1).fold(f64::MIN, f64::max),
+            avg(|r| r.2),
+            avg(|r| r.3),
+            avg(|r| r.4)
+        );
+    }
+}
