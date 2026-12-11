@@ -2719,6 +2719,24 @@ mod tests {
         assert_ne!(sup(&all).unwrap().to_yaml(), sup(&all).unwrap().to_yaml());
     }
 
+    /// 再開の履歴 (前回までに鳴った曲) を覚えて、それと同じ曲は作らない (選び直す)
+    #[test]
+    fn supplier_avoids_resumed_history() {
+        let house = SupplyOptions {
+            genres: vec![Genre::House],
+            after: None,
+            mood: None,
+        };
+        let first = supplier(3, vec![], vec![])(&house).unwrap();
+        let d = std::env::temp_dir().join(format!("infinity-bgm-history-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("20261211-000000Z-001_A.yaml");
+        std::fs::write(&p, first.to_yaml().unwrap()).unwrap();
+        let next = supplier(3, vec![], vec![p, d.join("missing.yaml")])(&house).unwrap();
+        assert_ne!(next.to_yaml(), first.to_yaml());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn deck_geometry() {
         let mut d = DeckView {

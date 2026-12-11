@@ -385,6 +385,10 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 - `title.rs`
   - `title_variety`
   - `title_matches_mood`
+- `reroll.rs`
+  - `reroll_avoids_recent_sameness`
+  - `reroll_is_deterministic`
+  - `fingerprint_is_a_pure_function_of_the_score`
 - `dj.rs` (crates/player/src/dj.rs のテスト。ここに足したものだけ)
   - `long_mix_swaps_low_high_mid`
 
@@ -400,6 +404,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/lead_layers.rs` | `lead_layers_report` (主旋律の層の全組み合わせのソロの特徴量) `song_levels_report` (ジャンル × `SEEDS` の曲の RMS・peak) |
 | `reports/title.rs` | `title_report` |
 | `reports/sameness.rs` | `sameness_report` (曲どうしの似かより: 次元ごとの選択肢の数とエントロピー・組の数・一致率・連続再生。docs/variety.md) |
+| `reports/reroll.rs` | `reroll_report` (連続再生の選び直しあり / なし: 直近 5 曲に同じ主旋律の音色・ドラムの型・進行の割合、一致度、回数、作曲の時間。docs/variety.md 9 章) |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
 
 作曲以外のレポートは各ファイルのテストにある: `dj.rs` の `tempo_report`・`kind_distribution`・`skip_timing`・`soak`・`loudness_report` (繋ぎの音量の跳ね。回帰テストは `tail_transitions_keep_loudness`)、
