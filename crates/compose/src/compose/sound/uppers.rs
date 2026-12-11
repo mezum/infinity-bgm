@@ -673,8 +673,9 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
             if x.name != PLAIN.name {
                 (x.f)(s);
                 tidy(s);
+                // 譜面に短く書けるよう 4 桁に丸める (f64 で丸めてから f32 に)
+                t.volume = ((t.volume as f64 * x.gain as f64 * 1e4).round() / 1e4) as f32;
             }
-            t.volume *= x.gain;
         }
     }
 }

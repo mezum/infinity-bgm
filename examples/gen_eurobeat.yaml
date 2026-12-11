@@ -184,30 +184,30 @@ clips:
     notes: x:1
   hold_-0.55:
     env: 0=-0.55 1=-0.55
-  hold_0.039_63.9375:
-    env: 0=0.039 63.9375=0.039
+  hold_0.042_63.9375:
+    env: 0=0.042 63.9375=0.042
   hold_0.04_511.9375:
     env: 0=0.04 511.9375=0.04
   hold_0.05:
     env: 0=0.05 1=0.05
-  hold_0.063_255.9375:
-    env: 0=0.063 255.9375=0.063
-  hold_0.063_31.9375:
-    env: 0=0.063 31.9375=0.063
-  hold_0.063_95.9375:
-    env: 0=0.063 95.9375=0.063
+  hold_0.066_255.9375:
+    env: 0=0.066 255.9375=0.066
+  hold_0.066_31.9375:
+    env: 0=0.066 31.9375=0.066
+  hold_0.066_95.9375:
+    env: 0=0.066 95.9375=0.066
   hold_0.071_511.9375:
     env: 0=0.071 511.9375=0.071
-  hold_0.079_511.9375:
-    env: 0=0.079 511.9375=0.079
+  hold_0.083_511.9375:
+    env: 0=0.083 511.9375=0.083
   hold_0.09:
     env: 0=0.09 1=0.09
-  hold_0.1:
-    env: 0=0.1 1=0.1
+  hold_0.105:
+    env: 0=0.105 1=0.105
   hold_0.135_511.9375:
     env: 0=0.135 511.9375=0.135
-  hold_0.14:
-    env: 0=0.14 1=0.14
+  hold_0.1484:
+    env: 0=0.1484 1=0.1484
   hold_0.19:
     env: 0=0.19 1=0.19
   hold_0.2:
@@ -762,12 +762,13 @@ tracks:
     type: synth
     preset: fm_bass
     osc: fm
+    sub: 0.5
     attack: 0.001
     decay: 0.126
     sustain: 0.4
     release: 0.031
-    fm_index: 0.96
-  volume: 0.34
+    fm_index: 0.48
+  volume: 0.2924
   fx:
   - {type: eq, mid: -3.0, mid_freq: 300.0, hp: 35.0}
   - {type: comp, threshold: -13.0, ratio: 8.0, attack: 1.0, release: 136.0, source: kick}
@@ -812,7 +813,8 @@ tracks:
     type: synth
     preset: string_pad
     osc: saw
-    attack: 0.322
+    detune: 0.12
+    attack: 0.45
     decay: 1.145
     sustain: 0.9
     release: 0.777
@@ -820,7 +822,7 @@ tracks:
       cutoff: 3373.0
       reso: 0.08
       lfo_period: 32.0
-  volume: 0.14
+  volume: 0.1484
   fx:
   - {type: eq, low: -3.0, low_freq: 250.0, hp: 166.0}
   - {type: phaser, freq: 1019.0, depth: 1.51, feedback: 0.31, sync: 8.0, mix: 0.37}
@@ -850,31 +852,31 @@ tracks:
   - {clip: hold_0_31.9375, at: 9, param: filter.lfo_depth}
   - {clip: sweep_300_2500_4, at: 13, param: filter.cutoff}
   - {clip: hold_6500_31.9375, at: 17, param: filter.cutoff}
-  - {clip: hold_0.063_31.9375, at: 17, param: volume}
+  - {clip: hold_0.066_31.9375, at: 17, param: volume}
   - {clip: hold_2.239_31.9375, at: 17, param: fx.width2.amount}
   - {clip: hold_0.35_63.9375, at: 17, param: filter.lfo_depth}
   - {clip: hold_2500_31.9375, at: 25, param: filter.cutoff}
-  - {clip: hold_0.039_63.9375, at: 25, param: volume}
+  - {clip: hold_0.042_63.9375, at: 25, param: volume}
   - {clip: hold_3.548_63.9375, at: 25, param: fx.width2.amount}
   - {clip: sweep_1200_7000_8, at: 33, param: filter.cutoff}
   - {clip: ramp_0.28_0.45_8, at: 33, param: fx.reverb.mix}
   - {clip: hold_0_31.9375, at: 33, param: filter.lfo_depth}
   - {clip: hold_0.28_127.9375, at: 41, param: fx.reverb.mix}
   - {clip: hold_6500_31.9375, at: 41, param: filter.cutoff}
-  - {clip: hold_0.063_95.9375, at: 41, param: volume}
+  - {clip: hold_0.066_95.9375, at: 41, param: volume}
   - {clip: hold_2.239_95.9375, at: 41, param: fx.width2.amount}
   - {clip: hold_0.35_127.9375, at: 41, param: filter.lfo_depth}
   - {clip: hold_4000_31.9375, at: 49, param: filter.cutoff}
   - {clip: hold_6500_31.9375, at: 57, param: filter.cutoff}
   - {clip: hold_2500_31.9375, at: 65, param: filter.cutoff}
-  - {clip: hold_0.039_63.9375, at: 65, param: volume}
+  - {clip: hold_0.042_63.9375, at: 65, param: volume}
   - {clip: hold_3.548_63.9375, at: 65, param: fx.width2.amount}
   - {clip: sweep_1200_7000_8, at: 73, param: filter.cutoff}
   - {clip: ramp_0.28_0.45_8, at: 73, param: fx.reverb.mix}
   - {clip: hold_0_31.9375, at: 73, param: filter.lfo_depth}
   - {clip: hold_0.28, at: 81, param: fx.reverb.mix}
   - {clip: hold_6500_31.9375, at: 81, param: filter.cutoff}
-  - {clip: hold_0.063_255.9375, at: 81, param: volume}
+  - {clip: hold_0.066_255.9375, at: 81, param: volume}
   - {clip: hold_2.239_255.9375, at: 81, param: fx.width2.amount}
   - {clip: hold_0.35, at: 81, param: filter.lfo_depth}
   - {clip: hold_4000_31.9375, at: 89, param: filter.cutoff}
@@ -884,7 +886,7 @@ tracks:
   - {clip: hold_4000_31.9375, at: 121, param: filter.cutoff}
   - {clip: hold_6500_31.9375, at: 129, param: filter.cutoff}
   - {clip: hold_4000, at: 137, param: filter.cutoff}
-  - {clip: hold_0.14, at: 145, param: volume}
+  - {clip: hold_0.1484, at: 145, param: volume}
   - {clip: hold_1, at: 145, param: fx.width2.amount}
 - name: chords
   inst:
@@ -897,13 +899,13 @@ tracks:
     sustain: 0.5
     release: 0.109
     filter:
-      cutoff: 857.0
+      cutoff: 686.0
       reso: 0.12
-      env: 2.62
+      env: 1.57
       attack: 0.02
       lfo_period: 32.0
     osc2_level: 0.51
-  volume: 0.1
+  volume: 0.105
   pan: -0.2
   fx:
   - {type: eq, mid2: 2.0, mid2_freq: 1500.0, hp: 201.0}
@@ -932,9 +934,9 @@ tracks:
   - {clip: acc_332_brass, at: 136, follow: chord}
   - {clip: brass, at: 153, loop: 6, follow: chord}
   - {clip: hold_0.35, at: 1, param: filter.lfo_depth}
-  - {clip: hold_0.079_511.9375, at: 17, param: volume}
+  - {clip: hold_0.083_511.9375, at: 17, param: volume}
   - {clip: hold_1.259_511.9375, at: 17, param: fx.width2.amount}
-  - {clip: hold_0.1, at: 145, param: volume}
+  - {clip: hold_0.105, at: 145, param: volume}
   - {clip: hold_1, at: 145, param: fx.width2.amount}
 - name: arp
   inst:
@@ -977,9 +979,8 @@ tracks:
     type: synth
     preset: euro_thick_lead
     osc: saw
-    unison: 5
-    detune: 0.17
-    spread: 0.4
+    detune: 0.26
+    spread: 0.7
     attack: 0.001
     decay: 0.05
     sustain: 0.35
@@ -997,7 +998,7 @@ tracks:
     - {src: env2, dst: detune, depth: 1.5}
     - {src: lfo1, dst: pitch, depth: 0.12}
     - {src: velocity, dst: cutoff, depth: 0.5}
-  volume: 0.24
+  volume: 0.2136
   fx:
   - {type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 214.0}
   - {type: phaser, freq: 762.0, depth: 1.71, feedback: 0.43, sync: 16.0, mix: 0.22}
@@ -1327,66 +1328,6 @@ tracks:
   - {clip: hold_0.2_27.9375, at: 137, param: fx.delay.mix}
   - {clip: delay_throw, at: 144, param: fx.delay.mix}
   - {clip: hold_0.2, at: 145, param: fx.delay.mix}
-- name: lead_wide
-  inst:
-    type: synth
-    preset: supersaw
-    osc: saw
-    unison: 9
-    detune: 0.35
-    detune_shape: 1.45
-    spread: 1.0
-    voices: 4
-    attack: 0.002
-    decay: 0.1
-    sustain: 0.5
-    release: 0.1
-    filter:
-      cutoff: 7000.0
-    uni_mix: 1.0
-  volume: 0.14400001
-  fx:
-  - {type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 220.0}
-  - {type: phaser, freq: 900.0, sync: 8.0, mix: 0.2}
-  - {type: comp, threshold: -4.0, release: 140.0, source: kick}
-  - {type: delay, feedback: 0.35, mix: 0.2, lowcut: 400.0}
-  clips:
-  - {clip: sabi1_rep, at: 41}
-  - {clip: sabi2_rep, at: 43}
-  - {clip: sabi3_rep, at: 45}
-  - {clip: sabi4_rep, at: 47}
-  - {clip: sabi5_rep, at: 49}
-  - {clip: sabi2_rep, at: 51}
-  - {clip: sabi3_rep, at: 53}
-  - {clip: sabi6_rep, at: 55}
-  - {clip: sabi1_rep, at: 81}
-  - {clip: sabi2_rep, at: 83}
-  - {clip: sabi3_rep, at: 85}
-  - {clip: harm1_rep, at: 87}
-  - {clip: sabi4_rep, at: 87}
-  - {clip: sabi5_rep, at: 89}
-  - {clip: sabi2_rep, at: 91}
-  - {clip: sabi3_rep, at: 93}
-  - {clip: sabi7_rep, at: 95}
-  - {clip: sabi5_rep, at: 105}
-  - {clip: sabi2_rep, at: 107}
-  - {clip: sabi3_rep, at: 109}
-  - {clip: harm1_rep, at: 111}
-  - {clip: sabi4_rep, at: 111}
-  - {clip: sabi5_rep, at: 113}
-  - {clip: sabi2_rep, at: 115}
-  - {clip: sabi8_rep, at: 117}
-  - {clip: sabi9_rep, at: 119}
-  - {clip: sabi10_rep, at: 121}
-  - {clip: sabi2_rep, at: 123}
-  - {clip: sabi3_rep, at: 125}
-  - {clip: harm1_rep, at: 127}
-  - {clip: harmb1_rep, at: 127}
-  - {clip: sabi4_rep, at: 127}
-  - {clip: sabi5_rep, at: 129}
-  - {clip: sabi2_rep, at: 131}
-  - {clip: sabi11_rep, at: 133}
-  - {clip: sabi12_rep, at: 135}
 - name: gtr
   inst:
     type: synth
@@ -1509,6 +1450,66 @@ tracks:
   - {clip: riff2, at: 142, octave: -1}
   - {clip: riff6, at: 143, octave: -1}
   - {clip: riff7, at: 144, octave: -1}
+- name: lead_wide
+  inst:
+    type: synth
+    preset: supersaw
+    osc: saw
+    unison: 9
+    detune: 0.35
+    detune_shape: 1.45
+    spread: 1.0
+    voices: 4
+    attack: 0.002
+    decay: 0.1
+    sustain: 0.5
+    release: 0.1
+    filter:
+      cutoff: 7000.0
+    uni_mix: 1.0
+  volume: 0.12815972
+  fx:
+  - {type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 220.0}
+  - {type: phaser, freq: 900.0, sync: 8.0, mix: 0.2}
+  - {type: comp, threshold: -4.0, release: 140.0, source: kick}
+  - {type: delay, feedback: 0.35, mix: 0.2, lowcut: 400.0}
+  clips:
+  - {clip: sabi1_rep, at: 41}
+  - {clip: sabi2_rep, at: 43}
+  - {clip: sabi3_rep, at: 45}
+  - {clip: sabi4_rep, at: 47}
+  - {clip: sabi5_rep, at: 49}
+  - {clip: sabi2_rep, at: 51}
+  - {clip: sabi3_rep, at: 53}
+  - {clip: sabi6_rep, at: 55}
+  - {clip: sabi1_rep, at: 81}
+  - {clip: sabi2_rep, at: 83}
+  - {clip: sabi3_rep, at: 85}
+  - {clip: harm1_rep, at: 87}
+  - {clip: sabi4_rep, at: 87}
+  - {clip: sabi5_rep, at: 89}
+  - {clip: sabi2_rep, at: 91}
+  - {clip: sabi3_rep, at: 93}
+  - {clip: sabi7_rep, at: 95}
+  - {clip: sabi5_rep, at: 105}
+  - {clip: sabi2_rep, at: 107}
+  - {clip: sabi3_rep, at: 109}
+  - {clip: harm1_rep, at: 111}
+  - {clip: sabi4_rep, at: 111}
+  - {clip: sabi5_rep, at: 113}
+  - {clip: sabi2_rep, at: 115}
+  - {clip: sabi8_rep, at: 117}
+  - {clip: sabi9_rep, at: 119}
+  - {clip: sabi10_rep, at: 121}
+  - {clip: sabi2_rep, at: 123}
+  - {clip: sabi3_rep, at: 125}
+  - {clip: harm1_rep, at: 127}
+  - {clip: harmb1_rep, at: 127}
+  - {clip: sabi4_rep, at: 127}
+  - {clip: sabi5_rep, at: 129}
+  - {clip: sabi2_rep, at: 131}
+  - {clip: sabi11_rep, at: 133}
+  - {clip: sabi12_rep, at: 135}
 master:
   volume: 1.09
   ceiling: -1.0
