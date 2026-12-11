@@ -280,7 +280,12 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
         } else {
             Sel::Main
         };
-        kind == sel && (!chord_mono || matches!(p.follow, Follow::Chord | Follow::ChordScale))
+        kind == sel
+            && (!chord_mono
+                || matches!(
+                    p.follow,
+                    Follow::Chord | Follow::ChordScale | Follow::ChordNear
+                ))
     }) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
@@ -342,6 +347,54 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
         }
     }
     out.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    out
+}
+
+/// トラックの和音 (2 音以上のトークン) を発音の拍と音高 (昇順) で展開する。ハモリ・ロールの clip と
+/// オートメーションは除く。コードのパートの和音の並べ方 (トップノートの跳躍・各声部の移動) の計測用
+#[cfg(test)]
+pub(crate) fn chord_voicings(s: &Score, track: &str) -> Vec<(f64, Vec<i32>)> {
+    let cx = Ctx::new(s);
+    let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for p in t
+        .clips
+        .iter()
+        .filter(|p| p.param.is_none() && !is_harm(&p.clip) && !is_roll(&p.clip))
+    {
+        let clip = &s.clips[&p.clip];
+        let Some(seq) = &clip.notes else { continue };
+        let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
+        let tf = Transform {
+            transpose: p.transpose,
+            octave: p.octave,
+            follow: p.follow,
+        };
+        for k in 0..p.loops {
+            let mut b = at + k as f64 * clip.body_len() - clip.pickup;
+            for tok in &seq.0 {
+                match tok {
+                    Token::Bar => {}
+                    Token::Rest { dur } => b += dur,
+                    Token::Note { pitches, dur, .. } => {
+                        if pitches.len() > 1 {
+                            let (root, scale) = cx.key(b);
+                            let mut v: Vec<i32> = pitches
+                                .iter()
+                                .map(|&pt| degree_to_midi(pt, root, scale, cx.chord(b), tf))
+                                .collect();
+                            v.sort();
+                            out.push((b, v));
+                        }
+                        b += dur;
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
 }
 
@@ -1034,7 +1087,11 @@ pub fn chord_follow_tracks(s: &Score) -> Vec<&str> {
         })
         .filter(|t| {
             t.clips.iter().any(|p| {
-                p.param.is_none() && matches!(p.follow, Follow::Chord | Follow::ChordScale)
+                p.param.is_none()
+                    && matches!(
+                        p.follow,
+                        Follow::Chord | Follow::ChordScale | Follow::ChordNear
+                    )
             })
         })
         .map(|t| t.name.as_str())

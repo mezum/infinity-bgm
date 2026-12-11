@@ -727,3 +727,107 @@ fn bass_range_report() {
         );
     }
 }
+
+/// 和音のパートを chord_near にした前後 (同じ譜面の chord_near を chord に戻したもの = 前) の、曲全体の RMS・peak (dBFS)・
+/// 120 Hz 未満と 120–500 Hz の割合 (dB)。chord_near を使うジャンル × 5 曲
+/// (docs/harmony.md 13 章。`cargo test --release -- --ignored voicing_loudness --nocapture`)
+#[test]
+#[ignore]
+fn voicing_loudness() {
+    use super::super::common::{SEEDS, measure};
+    let jobs: Vec<(Genre, u64)> = GENRES
+        .into_iter()
+        .filter(|&g| g != Genre::Chiptune)
+        .flat_map(|g| SEEDS.map(|s| (g, s)))
+        .collect();
+    let rows: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                sc.spawn(move || {
+                    let after = generate(g, seed, &Options::default());
+                    let mut before = after.clone();
+                    for p in before.tracks.iter_mut().flat_map(|t| &mut t.clips) {
+                        if p.follow == Follow::ChordNear {
+                            p.follow = Follow::Chord;
+                        }
+                    }
+                    let m = |s: &Score| {
+                        let pcm = crate::render(s).unwrap().pcm;
+                        let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+                        let x = measure(&pcm);
+                        (x.rms_db, 20.0 * (peak as f64).log10(), x.bands[0], x.bands[1])
+                    };
+                    let (a, b) = (m(&before), m(&after));
+                    format!(
+                        "| {g:?} | {seed} | {:.2} → {:.2} | {:.2} → {:.2} | {:.2} → {:.2} | {:.2} → {:.2} |",
+                        a.0, b.0, a.1, b.1, a.2, b.2, a.3, b.3
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!("| genre | seed | RMS | peak | <120 | 120–500 |\n|---|---|---|---|---|---|");
+    for r in rows {
+        println!("{r}");
+    }
+}
+
+/// コードのパートの和音の並べ方: ジャンル × トラック × 追従のモードごとの、和音の変わり目のトップノートの跳躍
+/// (平均・90 パーセンタイル・最大・5 半音を超える割合)・各声部の移動量の平均・最低音の平均 (MIDI)
+/// (docs/harmony.md 13 章。`cargo test --release -- --ignored voicing_report --nocapture`)
+#[test]
+#[ignore]
+fn voicing_report() {
+    use super::super::harmony::voice_moves;
+    let n = 20u64;
+    println!(
+        "| genre | track | follow | 変わり目 | top 平均 | top p90 | top 最大 | top >5 | 声部の移動 | 最低音 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    for g in GENRES {
+        type Row = (Vec<i32>, f64, f64, usize);
+        let mut rows: BTreeMap<(String, String), Row> = BTreeMap::new();
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            for t in &s.tracks {
+                let Some(p) = t.clips.iter().find(|p| p.param.is_none()) else {
+                    continue;
+                };
+                let v = voice_moves(&s, &t.name);
+                if v.is_empty() {
+                    continue;
+                }
+                let vs = stats::chord_voicings(&s, &t.name);
+                // VOICING_DEBUG=<トラック名>: そのトラックの 6 半音を超えるトップノートの跳躍の箇所 (拍) を表示
+                if std::env::var("VOICING_DEBUG").is_ok_and(|x| x == t.name) {
+                    for x in v.iter().filter(|x| x.1 > 6) {
+                        let i = vs.iter().position(|y| y.0 == x.0).unwrap();
+                        println!("{g:?} {seed} 拍 {}: {:?} → {:?}", x.0, vs[i - 1].1, vs[i].1);
+                    }
+                }
+                let r = rows
+                    .entry((t.name.clone(), format!("{:?}", p.follow)))
+                    .or_default();
+                r.0.extend(v.iter().map(|x| x.1));
+                r.1 += v.iter().map(|x| x.2).sum::<f64>();
+                r.2 += vs.iter().map(|x| x.1[0] as f64).sum::<f64>() / vs.len() as f64;
+                r.3 += 1;
+            }
+        }
+        for ((t, f), (mut tops, mv, low, songs)) in rows {
+            tops.sort();
+            let k = tops.len();
+            println!(
+                "| {g:?} | {t} | {f} | {k} | {:.2} | {} | {} | {:.2} | {:.2} | {:.1} |",
+                tops.iter().sum::<i32>() as f64 / k as f64,
+                tops[k * 9 / 10],
+                tops[k - 1],
+                tops.iter().filter(|&&x| x > 5).count() as f64 / k as f64,
+                mv / k as f64,
+                low / songs as f64
+            );
+        }
+    }
+}

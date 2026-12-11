@@ -255,7 +255,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan, kick_tune: f32, ghost: bool) {
             duck(src, 0.5, 0.9),
             fx!(Width { amount: 1.3 }),
         ],
-        (Follow::Chord, 0),
+        (Follow::ChordNear, 0),
     );
 
     // スタブ: 短いマイナーコードのヒットを 3/16 のディレイで飛ばす (帰還多め)。カットオフは曲ごとに
