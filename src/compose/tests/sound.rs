@@ -34,9 +34,11 @@ fn sound_chains() {
             if g == Genre::Chiptune {
                 assert_eq!(reverbs, 0, "{g:?} {seed}: チップチューンにリバーブ");
             } else {
+                // ユーロビートはリフ (`riff`) とサビの主旋律 (lead) を分けた分 1 本多い (同時には鳴らない)
+                let max = if g == Genre::Eurobeat { 8 } else { 7 };
                 assert!(
                     // ダンス系はビルドのメロディ (vox) のリバーブで 1 本増えた
-                    (3..=7).contains(&reverbs),
+                    (3..=max).contains(&reverbs),
                     "{g:?} {seed}: リバーブ {reverbs} 本"
                 );
             }
@@ -1275,7 +1277,8 @@ fn beat_hist_where(
 /// 頭には無い)、3 拍目のスネア (clap のトラック) は毎小節で他の拍には無い。ビルドは 4 つ打ち (全拍にキック) のまま。
 /// ウォブルベースのフィルタの LFO の周期は 1/4・1/4T・1/8・1/8T・1/16・1/16T・1/32 だけで、ドロップでは 2 種類以上を
 /// 切り替え、3 連を含む。周期の切り替えはどれも前後の周期で割り切れる拍位置 (LFO の位相が飛ばない)。5 曲のドロップで
-/// 3 連・1/16 以下がそれぞれ時間の 3 割以上、小節の途中 (半小節・1 拍) の切り替えがある。
+/// 3 連・1/16 以下がそれぞれ時間の 3 割以上、小節の途中 (半小節・1 拍) の切り替えがある。ヴァースのウォブルは
+/// 1/4・1/4T・1/8 だけで、時間で平均した周期はドロップの 1.5 倍以上 (ドロップで速くなる)。
 /// ウォブル・リードの 4 kHz 以上は全体の -12 dB 以下 (中高域を刺さらせない)
 #[test]
 fn dubstep_sound() {
@@ -1283,6 +1286,7 @@ fn dubstep_sound() {
     let mut bad = vec![];
     let mut share: BTreeMap<i32, f64> = BTreeMap::new();
     let mut unit: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut vshare: BTreeMap<i32, f64> = BTreeMap::new();
     for &seed in &SEEDS {
         let s = generate(Genre::Dubstep, seed, &Options::default());
         let (kick, n) = beat_hist(&s, "kick", &[K::Drop]);
@@ -1330,6 +1334,18 @@ fn dubstep_sound() {
                 .sections
                 .iter()
                 .any(|x| x.kind == K::Drop && (x.at..x.at + x.bars).contains(&c.at.bar));
+            let verse = s.sections.iter().any(|x| {
+                // (落ちサビもヴァースの種類なので名前で分ける)
+                x.kind == K::Verse
+                    && x.name.starts_with("verse")
+                    && (x.at..x.at + x.bars).contains(&c.at.bar)
+            });
+            if verse {
+                for w in env.windows(2).filter(|w| w[1].0 > w[0].0) {
+                    let r = (w[0].1 * 1000.0).round() as i32;
+                    *vshare.entry(r).or_insert(0.0) += w[1].0 - w[0].0;
+                }
+            }
             if drop {
                 for w in env.windows(2).filter(|w| w[1].0 > w[0].0) {
                     let r = (w[0].1 * 1000.0).round() as i32;
@@ -1378,6 +1394,29 @@ fn dubstep_sound() {
         );
     }
     println!("\n切り替え {unit:?}");
+    // ヴァースのウォブル: 遅いレート (1/4・1/4T・1/8) だけで、時間で平均した周期はドロップより長い (ドロップで速くなる)
+    let vtotal: f64 = vshare.values().sum();
+    let mean = |m: &BTreeMap<i32, f64>| {
+        m.iter().map(|(r, t)| *r as f64 * t).sum::<f64>() / m.values().sum::<f64>().max(1e-9)
+    };
+    print!("ヴァース: ");
+    for (r, name) in names {
+        print!(
+            "{name}: {:.1} % ",
+            vshare.get(&r).unwrap_or(&0.0) / vtotal.max(1e-9) * 100.0
+        );
+    }
+    println!(
+        "\n平均の周期 ヴァース {:.0} / ドロップ {:.0} (1/1000 拍)",
+        mean(&vshare),
+        mean(&share)
+    );
+    if vtotal == 0.0
+        || vshare.keys().any(|r| ![1000, 667, 500].contains(r))
+        || mean(&vshare) < mean(&share) * 1.5
+    {
+        bad.push(format!("ヴァースのウォブル {vshare:?}"));
+    }
     let (trip, fast) = (pct(&[667, 333, 167]), pct(&[250, 167, 125]));
     println!(
         "3 連 {:.1} %、1/16 以下 {:.1} %",
@@ -1447,7 +1486,9 @@ fn dubstep_sound() {
 /// セットアップ 8 小節と 8 小節単位のセクション。他ジャンル用のハーフタイムの演出 (ドロップの half time・アウトロの half time)
 /// は使わない。ドロップのベースはウォブルのパターン、最後のドロップにリード・コード・パッド・サブが揃う。
 /// ジャングル・ダブの要素: どの曲もドロップにスネアのゴーストノート、ブレイクビーツ風のフィル・ボンゴ・コードの飛ばしは
-/// 15 曲以上、確率で入る要素 (密な刻み・シャッフル・スカンク・サイレン・リース) は 2 曲以上
+/// 15 曲以上、確率で入る要素 (密な刻み・シャッフル・スカンク・サイレン・リース) は 2 曲以上。
+/// 曲構造 (docs/structure.md 3.13): ヴァースのベースは呼びかけと応答のウォブル (`dub_wob_call*`、深さ 2 oct 未満) で
+/// 15 曲以上に鳴り、16 小節のドロップは前半と後半でベースの型が違う
 #[test]
 fn dubstep_shape() {
     use crate::score::SectionKind;
@@ -1484,8 +1525,51 @@ fn dubstep_shape() {
             })
             .map(|c| c.clip.clone())
             .collect();
-        if wob.iter().any(|c| !c.starts_with("bass_wob")) {
+        if wob
+            .iter()
+            .any(|c| !c.starts_with("bass_wob") && c != "dub_wob_chop")
+        {
             bad.push(format!("{seed}: ドロップのベース {wob:?}"));
+        }
+        // 曲構造に合わせたベースの型: ヴァースは呼びかけと応答のウォブル、16 小節のドロップは前半と後半で型が違う。
+        // ヴァースの深さはドロップより浅い
+        let bass_at = |bar: u32| -> Vec<String> {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == "bass")
+                .flat_map(|t| &t.clips)
+                .filter(|c| c.param.is_none() && c.at.bar == bar)
+                .map(|c| c.clip.clone())
+                .collect()
+        };
+        let depth_at = |bar: u32| -> Option<f32> {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == "bass")
+                .flat_map(|t| &t.clips)
+                .find(|c| c.param.as_deref() == Some("filter.lfo_depth") && c.at.bar == bar)
+                .map(|c| s.clips[&c.clip].env.as_ref().unwrap().0[0].1)
+        };
+        for x in &s.sections {
+            match x.kind {
+                SectionKind::Verse => {
+                    let v = bass_at(x.at);
+                    if !v.iter().all(|c| c.starts_with("dub_wob_call")) {
+                        bad.push(format!("{seed}: {} のベース {v:?}", x.name));
+                    }
+                    *seen.entry("ヴァースのウォブル").or_insert(0) += !v.is_empty() as u64;
+                    if depth_at(x.at).is_none_or(|d| d >= 2.0) {
+                        bad.push(format!("{seed}: {} の深さ {:?}", x.name, depth_at(x.at)));
+                    }
+                }
+                SectionKind::Drop if x.bars >= 16 => {
+                    let (h1, h2) = (bass_at(x.at), bass_at(x.at + 8));
+                    if h1.is_empty() || h2.is_empty() || h1 == h2 {
+                        bad.push(format!("{seed}: {} の前半 {h1:?} / 後半 {h2:?}", x.name));
+                    }
+                }
+                _ => {}
+            }
         }
         // ジャングル・ダブの要素の clip (トラック, clip の名前の頭) → 曲数
         let used = |t: &str, c: &str| {
@@ -1556,7 +1640,7 @@ fn dubstep_shape() {
     println!("{seen:?}");
     for (k, &c) in &seen {
         let lo = match *k {
-            "フィル" | "ボンゴ" | "飛ばし" => 15,
+            "フィル" | "ボンゴ" | "飛ばし" | "ヴァースのウォブル" => 15,
             _ => 2,
         };
         if c < lo {
@@ -1825,7 +1909,9 @@ pub(super) fn euro_shape(seeds: &[u64]) -> EuroShape {
         let hat = stats::expand(&s, "hat");
         let ohat = stats::expand(&s, "ohat");
         // サビの連打を 1 打ずつ数える
-        let lead = stats::expand_hits(&s, "lead");
+        // リフは `riff` トラック (euro_split_riff)
+        let mut lead = stats::expand_hits(&s, "lead");
+        lead.extend(stats::expand_hits(&s, "riff"));
         let at_beat = |v: &[stats::Ev], b: f64| -> Vec<f64> {
             v.iter()
                 .filter(|e| e.beat >= b - 1e-6 && e.beat < b + 1.0 - 1e-6)
@@ -1875,7 +1961,8 @@ pub(super) fn euro_shape(seeds: &[u64]) -> EuroShape {
             let name = p.clip.strip_suffix("_f").unwrap_or(&p.clip).to_string();
             *r.bass.entry(name).or_default() += p.loops as f64 * s.clips[&p.clip].body_len() / 4.0;
         }
-        let l = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+        // リードの音源の選択はリフ (`riff`。サビの lead は層にした厚いリードで固定) で見る
+        let l = s.tracks.iter().find(|t| t.name == "riff").unwrap();
         let name = match &l.inst {
             Instrument::Synth(p) => p.preset.map_or("(なし)".into(), |x| format!("{x:?}")),
             _ => "?".into(),
@@ -2883,11 +2970,11 @@ pub(super) fn attack_of(pcm: &[f32]) -> Attack {
     }
 }
 
-/// 曲の lead トラック (音源・チェーン・音量) で `RIFF16` を 145 BPM で描画する。`kick` なら 4 つ打ちのキック
+/// 曲のトラック `name` (音源・チェーン・音量) で `RIFF16` を 145 BPM で描画する。`kick` なら 4 つ打ちのキック
 /// (音量 0、サイドチェインの検出元) を置いてサイドチェインを効かせ、そうでなければサイドチェインを外す
-pub(super) fn lead_riff(s: &Score, kick: bool) -> Option<Vec<f32>> {
+pub(super) fn track_riff(s: &Score, name: &str, kick: bool) -> Option<Vec<f32>> {
     let mut x = s.clone();
-    let mut lead = x.tracks.iter().find(|t| t.name == "lead")?.clone();
+    let mut lead = x.tracks.iter().find(|t| t.name == name)?.clone();
     if !kick {
         lead.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
     }
@@ -2900,7 +2987,7 @@ pub(super) fn lead_riff(s: &Score, kick: bool) -> Option<Vec<f32>> {
         octave: s
             .tracks
             .iter()
-            .find(|t| t.name == "lead")?
+            .find(|t| t.name == name)?
             .clips
             .iter()
             .find(|c| c.param.is_none())?
@@ -2952,6 +3039,69 @@ pub(super) fn lead_riff(s: &Score, kick: bool) -> Option<Vec<f32>> {
     Some(crate::render(&x).unwrap().pcm)
 }
 
+/// 曲のトラック (音源・チェーン・音量。サイドチェインは外す。複数なら重ねて) で `LEAD_PHRASE` をソロ描画した厚みの指標
+pub(super) fn track_feats(s: &Score, names: &[&str]) -> Option<LeadFeats> {
+    let mut x = one_score("{type: synth}", LEAD_PHRASE, 3);
+    x.tracks.clear();
+    for name in names {
+        let mut t = s.tracks.iter().find(|t| t.name == *name)?.clone();
+        t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+        t.pan = 0.0;
+        t.clips = vec![Placement {
+            clip: "c".into(),
+            at: Pos::START,
+            loops: 1,
+            transpose: 0,
+            octave: 0,
+            follow: Follow::None,
+            param: None,
+        }];
+        x.tracks.push(t);
+    }
+    Some(lead_feats(&crate::render(&x).unwrap().pcm))
+}
+
+/// 曲中のトラック (複数なら合計) の寄与を、名前が `label` のセクション (`sec_label`) で合計する:
+/// (曲 (マスター前) との K 特性の差 dB、帯域 <200 / 200–500 / 500–1k / 1k–5k / >5k の割合 dB、Side − Mid dB)。
+/// 複数のトラックはエネルギーの和で近似する (相関は無視)
+pub(super) fn track_in_secs(
+    s: &Score,
+    st: &Stems,
+    names: &[&str],
+    label: &str,
+) -> Option<(f64, [f64; 5], f64)> {
+    let ts: Vec<usize> = names
+        .iter()
+        .filter_map(|n| st.names.iter().position(|x| x == n))
+        .collect();
+    let (mut acc, mut all) = ([0f64; 7], 0f64);
+    for sec in s.sections.iter().filter(|x| sec_label(&x.name) == label) {
+        let fr = |bar: u32| st.meta.bars[bar as usize - 1] as usize / BAL_FRAME;
+        let (a, b) = (fr(sec.at), fr(sec.at + sec.bars).min(st.pre.len()));
+        for i in a..b {
+            for &t in &ts {
+                for (k, v) in acc.iter_mut().enumerate() {
+                    *v += st.e[t][i][k] as f64;
+                }
+            }
+            all += st.pre[i][5] as f64;
+        }
+    }
+    if acc[4] <= 0.0 {
+        return None;
+    }
+    let db = |x: f64| 10.0 * x.max(1e-20).log10();
+    let mut bands = [0f64; 5];
+    for (i, b) in bands.iter_mut().enumerate() {
+        let x = match i {
+            0 => acc[0],
+            _ => (acc[i] - acc[i - 1]).max(0.0),
+        };
+        *b = db(x / acc[4]);
+    }
+    Some((db(acc[5] / all), bands, db(acc[6] / acc[4])))
+}
+
 /// ユーロビートのリフ・主旋律のアタック: 曲の lead (チェーン・サイドチェイン込み) で 16 分のリフを描画し、頭 25 ms が
 /// 25〜80 ms より 3.5 dB 以上大きく (最初の修正前 1.0〜1.8 dB、`punch` の D 80 ms・S 0.45 で音源ごとの平均 3.2〜3.7、
 /// D 50 ms・S 0.35・リリース 40 ms で 4.3〜5.2)、立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。
@@ -2962,13 +3112,123 @@ fn euro_lead_attack() {
     let mut kinds = BTreeSet::new();
     for seed in 1..=12 {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
-        kinds.insert(synth_name(&s, "lead").unwrap_or_default());
-        let a = attack_of(&lead_riff(&s, true).unwrap());
+        kinds.insert(synth_name(&s, "riff").unwrap_or_default());
+        let a = attack_of(&track_riff(&s, "riff", true).unwrap());
         if a.head_db < 3.5 || a.rise_ms > 2.0 || a.rms < -26.5 {
-            bad.push(format!("seed {seed} {:?}: {a:?}", synth_name(&s, "lead")));
+            bad.push(format!("seed {seed} {:?}: {a:?}", synth_name(&s, "riff")));
         }
     }
     assert!(kinds.len() >= 3, "{kinds:?}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ユーロビートのリフとサビの主旋律 (docs/sound_design.md「ユーロビートのサビの主旋律」): リフ (synth riff・アウトロ) は
+/// `riff` トラック、サビは `lead` (+ 層 `lead_wide`) で、音源が違う。lead はリフの区間にノートが無い。サビの層は
+/// `LEAD_PHRASE` の倍音の密度がリフ以上 (厚い)、16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内
+#[test]
+fn euro_sabi_vs_riff() {
+    use std::collections::BTreeSet;
+    let mut bad = vec![];
+    for seed in SEEDS {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let inst = |n: &str| {
+            s.tracks
+                .iter()
+                .find(|t| t.name == n)
+                .map(|t| format!("{:?}", t.inst))
+        };
+        let (Some(lead), Some(riff)) = (inst("lead"), inst("riff")) else {
+            bad.push(format!("seed {seed}: lead / riff が無い"));
+            continue;
+        };
+        if lead == riff {
+            bad.push(format!("seed {seed}: lead と riff が同じ音源"));
+        }
+        let riff_bars: BTreeSet<u32> = s
+            .sections
+            .iter()
+            .filter(|x| sec_label(&x.name) == "synth riff")
+            .flat_map(|x| x.at..x.at + x.bars)
+            .collect();
+        let lead_bars = note_bars(&s, "lead");
+        if !note_bars(&s, "riff").iter().any(|b| riff_bars.contains(b))
+            || riff_bars.iter().any(|b| lead_bars.contains(b))
+        {
+            bad.push(format!(
+                "seed {seed}: リフの区間のノートが riff に移っていない"
+            ));
+        }
+        let fs = track_feats(&s, &["lead", "lead_wide"]).unwrap();
+        let fr = track_feats(&s, &["riff"]).unwrap();
+        let a = attack_of(&track_riff(&s, "lead", true).unwrap());
+        let ar = attack_of(&track_riff(&s, "riff", true).unwrap());
+        println!(
+            "seed {seed}: 密度 {:.0} / {:.0}、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
+            fs.density, fr.density, a.head_db, ar.head_db, a.rise_ms, ar.rise_ms
+        );
+        if fs.density < fr.density || a.head_db < 3.5 || a.rise_ms > ar.rise_ms + 0.3 {
+            bad.push(format!(
+                "seed {seed}: サビ {fs:?} {a:?} / リフ {fr:?} {ar:?}"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 主旋律の一時的な音色替え (docs/sound_design.md「主旋律の一時的な音色替え」): ハウス・ディープハウス・チップチューン
+/// × 20 曲で `lead_alt` の入る曲が 5〜15 曲、lead_alt の音源は lead と違い、ノートはドロップ / サビ (kind drop) と
+/// アウトロで始まる配置が無い (曲の顔の音色は lead のまま)、`LEAD_PHRASE` のソロの RMS が lead と ±2.5 dB 以内
+/// (揺らぎ (vary) は lead と lead_alt で別々に掛かるので、音色ごとの合わせの残りと合わせて ±2.5)。
+/// ほかのジャンルには入らない
+#[test]
+fn lead_alt_switch() {
+    use crate::score::SectionKind as K;
+    let mut bad = vec![];
+    for g in GENRES {
+        let mut n = 0;
+        for seed in 1..=20u64 {
+            let s = generate(g, seed, &Options::default());
+            let Some(alt) = s.tracks.iter().find(|t| t.name == "lead_alt") else {
+                continue;
+            };
+            n += 1;
+            let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+            if format!("{:?}", alt.inst) == format!("{:?}", lead.inst) {
+                bad.push(format!("{g:?} {seed}: lead と同じ音源"));
+            }
+            let face: BTreeSet<u32> = s
+                .sections
+                .iter()
+                .filter(|x| matches!(x.kind, K::Drop | K::Outro))
+                .flat_map(|x| x.at..x.at + x.bars)
+                .collect();
+            // 配置の頭で見る (ビルドの終わりのロールはドロップの頭へ向かうアウフタクトを含む)
+            if alt
+                .clips
+                .iter()
+                .any(|pl| pl.param.is_none() && face.contains(&pl.at.bar))
+            {
+                bad.push(format!(
+                    "{g:?} {seed}: ドロップ / サビ・アウトロに lead_alt"
+                ));
+            }
+            let (a, l) = (
+                track_feats(&s, &["lead_alt"]).unwrap(),
+                track_feats(&s, &["lead"]).unwrap(),
+            );
+            if (a.rms - l.rms).abs() > 2.5 {
+                bad.push(format!(
+                    "{g:?} {seed}: RMS lead_alt {:.1} / lead {:.1}",
+                    a.rms, l.rms
+                ));
+            }
+        }
+        println!("{g:?}: lead_alt {n} / 20 曲");
+        let want = matches!(g, Genre::House | Genre::DeepHouse | Genre::Chiptune);
+        if want && !(5..=15).contains(&n) || !want && n > 0 {
+            bad.push(format!("{g:?}: lead_alt {n} / 20 曲"));
+        }
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -2982,7 +3242,8 @@ pub(super) const BAL_FRAME: usize = 480;
 pub(super) const BAL_EDGES: [f64; 4] = [200.0, 500.0, 1000.0, 5000.0];
 /// 主役の候補 (この順に、セクションの半分以上の小節でノートがあるトラックを主役とみなす)
 pub(super) const MAIN_ORDER: &[&str] = &[
-    "lead", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr", "pad", "pad2",
+    "lead", "riff", "lead_alt", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr",
+    "pad", "pad2",
 ];
 /// 主旋律と同じ旋律を重ねるレイヤー (伴奏にもマスキングにも数えず、主役との差だけ見る)
 pub(super) const LAYERS: &[&str] = &["lead2", "gtr_lead"];
@@ -3636,7 +3897,8 @@ fn lead_stands_out() {
                     let mut bad = vec![];
                     for b in balance(&s, &st) {
                         let id = format!("{g:?} {seed} {} ({}): {b:?}", b.label, b.main);
-                        let melody = matches!(b.main.as_str(), "lead" | "keys");
+                        let melody =
+                            matches!(b.main.as_str(), "lead" | "riff" | "lead_alt" | "keys");
                         if melody && (b.d_acc < MIN_ACC || b.bands[3] < MIN_PRESENCE) {
                             bad.push(id.clone());
                         }

@@ -167,6 +167,11 @@ pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
         true,
         Some("1:8 1 1 1 1 1 1 ."),
     ),
+    // ダブステップのヴァースのウォブル: 長い音で呼びかけ、間を空けて短く答える (遅いレートで浅く揺らす。
+    // dubstep::wobble) / ドロップの後半の刻み (dubstep::bass_form)
+    ("dub_wob_call", "1:2. .:8 1:8", true, None),
+    ("dub_wob_call2", "1:4. .:8 .:4 1:4", true, None),
+    ("dub_wob_chop", "1:4 .:8 1:8 .:8 1:8 8:4", true, None),
     // --- チップチューン (三角波) ---
     (
         "tri_arp",
@@ -282,8 +287,8 @@ fn sparse(g: Genre) -> &'static [&'static str] {
         Genre::Chiptune => &["tri_arp", "tri_walk", "tri_root5"],
         Genre::Techno => &["bass_techno", "bass_off", "bass_off16"],
         Genre::DeepHouse => &["bass_off", "bass_deep", "bass_off16"],
-        // ダブステップのヴァース: 持続音 (ウォブルを浅く遅く。dubstep::wobble)
-        Genre::Dubstep => &["bass_sus", "bass_wob"],
+        // ダブステップのヴァース: 呼びかけと応答のウォブル (遅いレートで浅く。dubstep::wobble)
+        Genre::Dubstep => &["dub_wob_call", "dub_wob_call2"],
         // シンセウェーブのヴァース: 8 分の連打 / 8 分のオクターブ
         Genre::Synthwave => &["bass_sw8", "bass_sw8", "bass_oct"],
     }

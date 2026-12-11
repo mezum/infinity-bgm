@@ -2408,6 +2408,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
             }
         }
         Genre::Eurobeat => {
+            euro_split_riff(b, p);
             // ギターのバッキング: A / B メロはパームミュートの 8 分刻み、サビはブラスと同じリズムのパワーコード
             if roll(0.55) {
                 b.notes(
@@ -2447,7 +2448,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
             }
             // シンセリフのユニゾン: リフのリードを歪んだギターで 1 オクターブ下に重ねる
             if roll(0.4) {
-                let lo = b.defaults.get("lead").map_or(0, |d| d.1);
+                let lo = b.defaults.get("riff").map_or(0, |d| d.1);
                 let mut fx = amp(8.0, 5500.0);
                 fx.push(sidechain(3.0, 4.0, 5.0, 150.0));
                 fx.push(fx!(Delay {
@@ -2464,7 +2465,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
                     fx,
                     (Follow::None, lo - 1),
                 );
-                copy_notes(b, p, "lead", "gtr_lead", &[Riff], None, false);
+                copy_notes(b, p, "riff", "gtr_lead", &[Riff], None, false);
             }
             // サビの裏のストリングスのスタッカート (8 分、上の声部)
             if roll(0.4) {
@@ -2537,6 +2538,144 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
         Genre::Dubstep => {}   // 鍵盤・パッドは dubstep.rs の合成の音色で作る
         Genre::Synthwave => {} // 鍵盤・ブラスは synthwave.rs の合成の音色で作る
     }
+    lead_alt(b, p);
+}
+
+/// `from` の配置 (ノート・オートメーション) のうち、`pick` のセクションの小節で始まるものを `to` に移す。
+/// `same_inst` でなければ、音源のプロパティ (duty・mods など) のオートメーションは移さない (音源が違うと当てられない。
+/// チェーン `fx.*` は同じなので移す)
+fn move_secs(
+    b: &mut Builder,
+    p: &Plan,
+    from: &str,
+    to: &str,
+    same_inst: bool,
+    pick: impl Fn(&super::Sec) -> bool,
+) {
+    let hit = |bar: u32| {
+        p.secs
+            .iter()
+            .any(|s| pick(s) && s.at <= bar && bar < s.end())
+    };
+    let mut moved = vec![];
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == from) {
+        t.clips.retain(|pl| {
+            let ok = same_inst || pl.param.as_ref().is_none_or(|x| x.starts_with("fx."));
+            let mv = ok && hit(pl.at.bar);
+            if mv {
+                moved.push(pl.clone());
+            }
+            !mv
+        });
+    }
+    for pl in moved {
+        b.place(to, pl);
+    }
+}
+
+/// 主旋律とその替えの音色を音量 1・lead のチェーンで `LEAD_PHRASE` を弾いた RMS (dB、`lead_alt_report`)
+fn lead_unit_db(g: Genre, x: Preset) -> Option<f32> {
+    use Preset::*;
+    Some(match (g, x) {
+        (Genre::House, HousePiano) => -8.6,
+        (Genre::House, HouseOrgan) => -8.8,
+        (Genre::House, FmBell) => -9.8,
+        (Genre::House, Rhodes) => -9.5,
+        (Genre::DeepHouse, DeepKeys) => -8.8,
+        (Genre::DeepHouse, DeepStab) => -9.0,
+        (Genre::DeepHouse, FmBell) => -7.3,
+        (Genre::DeepHouse, Rhodes) => -8.7,
+        (Genre::DeepHouse, Wurli) => -10.7,
+        (Genre::Chiptune, ChipLead) => -6.9,
+        (Genre::Chiptune, ChipPwmLead) => -7.2,
+        (Genre::Chiptune, ChipPulse12) => -9.7,
+        (Genre::Chiptune, ChipDutyCycle) => -6.5,
+        _ => return None,
+    })
+}
+
+/// 主旋律の一時的な音色替えが入る曲の割合 (lead がサビ / ドロップ以外でも鳴るジャンル)
+const LEAD_ALT_P: f64 = 0.5;
+
+/// 主旋律の一時的な音色替え (docs/sound_design.md「主旋律の一時的な音色替え」): サビ / ドロップ以外のセクション
+/// (イントロ・ヴァース・ビルド・ブレイク) で lead が弾く配置を、曲ごとの確率で `lead_alt` (ジャンルに合う別の音色) に
+/// 移す。サビ / ドロップとアウトロは元の音色のまま (戻ったときに映える)。切り替えはセクションの頭 (配置ごと移す)。
+/// 音色は lead と違うものから選び、音量は `LEAD_PHRASE` の RMS を lead に揃える (`lead_unit_db`)。
+/// チェーンは lead と同じ。専用の乱数なので他の判断は変わらない
+fn lead_alt(b: &mut Builder, p: &Plan) {
+    use crate::score::SectionKind as K;
+    let mut rng = Rng::new(p.seed, "lead_alt");
+    let pick = |s: &super::Sec| matches!(s.kind(), K::Intro | K::Verse | K::Build | K::Break);
+    let Some(lead) = b.tracks.iter().find(|t| t.name == "lead").cloned() else {
+        return;
+    };
+    let cur = match &lead.inst {
+        Instrument::Synth(s) => s.preset,
+        _ => None,
+    };
+    let has = lead.clips.iter().any(|pl| {
+        pl.param.is_none()
+            && p.secs
+                .iter()
+                .any(|s| pick(s) && s.at <= pl.at.bar && pl.at.bar < s.end())
+    });
+    let opts: Vec<Instrument> = match p.genre {
+        Genre::House => vec![
+            synth(Some(Preset::Rhodes), |s| s.voices = 6),
+            synth(Some(Preset::HouseOrgan), |s| {
+                adsr(s, 0.005, 0.2, 0.8, 0.1);
+                s.voices = 6;
+            }),
+            synth(Some(Preset::FmBell), |s| {
+                s.filter.cutoff = BELL_LP;
+                adsr(s, 0.001, 1.2, 0.0, 0.8);
+                s.voices = 6;
+            }),
+        ],
+        Genre::DeepHouse => vec![
+            synth(Some(Preset::Rhodes), |s| s.voices = 6),
+            synth(Some(Preset::Wurli), |s| s.voices = 6),
+            // ビブラフォン風: ベルの FM を浅く、減衰を長く
+            synth(Some(Preset::FmBell), |s| {
+                s.filter.cutoff = BELL_LP;
+                s.fm_index *= 0.5;
+                adsr(s, 0.001, 1.8, 0.0, 1.0);
+                s.voices = 6;
+            }),
+        ],
+        // 2A03 の矩形波のデューティ違い (三角波はベースのチャンネル)
+        Genre::Chiptune => vec![
+            synth(Some(Preset::ChipPulse12), |s| {
+                adsr(s, 0.002, 0.2, 0.7, 0.12);
+            }),
+            synth(Some(Preset::ChipDutyCycle), |_| {}),
+        ],
+        // ほかは lead がドロップ / サビでしか鳴らない (サビ以外の主旋律は鍵盤・vox・リフで、もう別の音色)
+        _ => vec![],
+    };
+    let opts: Vec<Instrument> = opts
+        .into_iter()
+        .filter(|i| !matches!(i, Instrument::Synth(s) if s.preset == cur && cur.is_some()))
+        .collect();
+    // 判断ごとに必ず引く (系列をずらさない)
+    let on = rng.chance(LEAD_ALT_P);
+    let k = rng.below(opts.len().max(1));
+    if !on || !has || opts.is_empty() {
+        return;
+    }
+    let inst = opts[k].clone();
+    // 音量: 音量 1 で `LEAD_PHRASE` を弾いた RMS (lead のチェーン込み、lead_alt_report) の差を lead の音量に掛ける
+    let unit = |i: &Instrument| match i {
+        Instrument::Synth(s) => s.preset.and_then(|x| lead_unit_db(p.genre, x)),
+        _ => None,
+    };
+    let gain = match (unit(&lead.inst), unit(&inst)) {
+        (Some(l), Some(a)) => 10f32.powf((l - a) / 20.0),
+        _ => 1.0,
+    };
+    let def = b.defaults.get("lead").copied().unwrap_or((Follow::None, 0));
+    b.track("lead_alt", inst, lead.volume * gain, lead.pan, lead.fx, def);
+    move_secs(b, p, "lead", "lead_alt", false, pick);
 }
 
 /// トラックの音源と音量を差し替える (チェーンはそのまま)
@@ -2551,6 +2690,57 @@ fn swap(b: &mut Builder, track: &str, inst: Instrument, volume: f32, fx: Vec<FxS
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) {
         (t.inst, t.volume, t.fx) = (inst, volume, fx);
     }
+}
+
+/// ユーロビートのサビの主旋律の音量 (`euro_sabi_report` の LEAD_PHRASE の RMS をリフの厚いリードに揃える)
+const EURO_SABI_VOL: f32 = 0.24;
+
+/// ユーロビート: リフ (synth riff・アウトロ) を今の lead の音色のまま別のトラック `riff` に移し、lead (サビの主旋律) は
+/// 層にした厚い音色に替える (docs/sound_design.md「ユーロビートのサビの主旋律」)。リフとサビが同じ音色で区間を変えて
+/// 鳴っていたので、サビがリフの続きに聞こえた。乱数は使わない (他の音色の選択は変わらない)
+fn euro_split_riff(b: &mut Builder, p: &Plan) {
+    use super::Part::{Outro, Riff};
+    let Some(lead) = b.tracks.iter().find(|t| t.name == "lead").cloned() else {
+        return;
+    };
+    let def = b.defaults.get("lead").copied().unwrap_or((Follow::None, 0));
+    b.track("riff", lead.inst, lead.volume, lead.pan, lead.fx, def);
+    // リフの区間 (synth riff・アウトロ) の配置を全部移す: ノート (セットアップに掛かるアウフタクト付きの頭も)、
+    // オートメーション (ディレイを投げる・ギャップ前の保持)
+    move_secs(b, p, "lead", "riff", true, |s| {
+        matches!(s.part, Riff | Outro)
+    });
+    // 層 1 (lead): 中央の芯。厚いリード (euro_thick_lead) のユニゾンを狭く寄せ (5 声・広がり 0.4)、1 オクターブ上の
+    // 矩形波 (薄い輝きの層) と 1 オクターブ下の saw (胴) はそのまま。頭は 1 ms で立ち上げ、フィルタのエンベロープを速く
+    // 深く (+3 oct、40 ms)、ピッチの落ち (1 オクターブ・30 ms) とノイズのクリック (20 ms) で 1 音ずつ粒を立てる。
+    // 持続はリフ (`punch` の 0.35) より残す (サビの長い音が痩せない)
+    let core = synth(Some(Preset::EuroThickLead), |s| {
+        (s.unison, s.detune, s.spread) = (5, 0.15, 0.4);
+        (s.osc2_level, s.noise, s.noise_decay) = (0.3, 0.3, 0.02);
+        adsr(s, 0.001, 0.05, 0.35, 0.06);
+        let f = &mut s.filter;
+        (f.cutoff, f.env, f.decay) = (9000.0, 3.0, 0.04);
+        route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
+    });
+    // 層 2 のチェーンは lead と同じ (残響は lead のホールに任せて外す)
+    let mut fx = b
+        .tracks
+        .iter()
+        .find(|t| t.name == "lead")
+        .map(|t| t.fx.clone())
+        .unwrap_or_default();
+    fx.retain(|f| !matches!(f, FxSpec::Reverb(_)));
+    swap_inst(b, "lead", core, EURO_SABI_VOL);
+    // 層 2 (lead_wide): 左右いっぱいに広げたデチューンの saw (スーパーソー)。芯より 6 dB 小さく、頭は芯に任せて
+    // 少し遅らせる (2 ms)
+    let wide = synth(Some(Preset::Supersaw), |s| {
+        (s.unison, s.detune, s.detune_shape) = (9, 0.35, 1.45);
+        (s.spread, s.uni_mix, s.voices) = (1.0, 1.0, 4);
+        adsr(s, 0.002, 0.1, 0.5, 0.1);
+        s.filter.cutoff = 7000.0;
+    });
+    b.track("lead_wide", wide, EURO_SABI_VOL * 0.6, 0.0, fx, def);
+    copy_notes(b, p, "lead", "lead_wide", &[super::Part::Drop], None, false);
 }
 
 /// `from` のノートの配置のうち `parts` のセクションで始まるもの (セットアップに掛かる pickup を除く) を `to` に写す (`mv` なら `from` から消す)。
@@ -2652,9 +2842,10 @@ pub(super) fn balance(b: &mut Builder, p: &Plan) {
         }
         bars
     };
-    let melody: Vec<BTreeSet<u32>> = ["lead", "keys", "vox"]
+    // ユーロビートのリフ (`riff`) と一時的に替えた主旋律 (`lead_alt`) も lead と同じに扱う (lead から分けたトラック)
+    let melody: Vec<BTreeSet<u32>> = [&["lead", "riff", "lead_alt"][..], &["keys"], &["vox"]]
         .iter()
-        .map(|t| bars_of(b, t))
+        .map(|ts| ts.iter().flat_map(|t| bars_of(b, t)).collect())
         .collect();
     // 0: 主旋律なし、1: lead / keys、2: vox だけ (ビルドのロングトーン。小さめの音色なのでパッドをさらに下げる)
     let sung: Vec<u8> = p

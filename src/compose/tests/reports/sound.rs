@@ -1152,8 +1152,10 @@ fn euro_attack_report() {
     let mut by: BTreeMap<String, Vec<(Attack, Attack)>> = BTreeMap::new();
     for seed in 1..=40 {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
-        let key = synth_name(&s, "lead").unwrap_or_default();
-        let (Some(a), Some(b)) = (lead_riff(&s, false), lead_riff(&s, true)) else {
+        // リフは `riff` トラック (euro_split_riff)
+        let key = synth_name(&s, "riff").unwrap_or_default();
+        let (Some(a), Some(b)) = (track_riff(&s, "riff", false), track_riff(&s, "riff", true))
+        else {
             continue;
         };
         by.entry(key)
@@ -1945,5 +1947,186 @@ fn master_highs_by_track() {
     });
     for (g, v) in rows {
         println!("{g:?}: {}", v.join(", "));
+    }
+}
+
+/// ユーロビートのリフとサビの主旋律 (docs/sound_design.md「ユーロビートのサビの主旋律」): `SEEDS` の曲ごとに、リフを弾く
+/// トラック (`riff`、無ければ `lead`) とサビの `lead` の (1) 音源とチェーンを `LEAD_PHRASE` でソロ描画した厚み、
+/// (2) 16 分のリフでのアタック (キックあり)、(3) 曲中の区間 (synth riff / sabi) での曲との差・帯域・Side − Mid。
+/// `cargo test --release -- --ignored euro_sabi_report --nocapture`
+#[test]
+#[ignore]
+fn euro_sabi_report() {
+    println!(
+        "| seed | 区間 | トラック | 音源 | RMS | 胴 | 輝き | 密度 Hz | 相関 | 頭 − 胴 | 立ち上がり ms | 曲との差 (K) | <200 / 200–500 / 500–1k / 1k–5k / >5k | S − M |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for seed in SEEDS {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        // EURO_FAST=1 なら曲の描画 (区間の寄与) を省く
+        let fast = std::env::var("EURO_FAST").is_ok();
+        let st = (!fast).then(|| stems(&s, None));
+        if let Some(st) = &st {
+            println!(
+                "seed {seed}: 曲の RMS {:.2} dB、peak {:.2} dB",
+                st.rms_db,
+                20.0 * (st.peak as f64).max(1e-9).log10()
+            );
+        }
+        let riff = if s.tracks.iter().any(|t| t.name == "riff") {
+            "riff"
+        } else {
+            "lead"
+        };
+        let sabi: Vec<&str> = ["lead", "lead_wide"]
+            .into_iter()
+            .filter(|n| s.tracks.iter().any(|t| t.name == *n))
+            .collect();
+        for (label, name, stack) in [
+            ("synth riff", riff, vec![riff]),
+            ("sabi", "lead", sabi.clone()),
+        ] {
+            let f = track_feats(&s, &stack).unwrap();
+            let a = attack_of(&track_riff(&s, name, true).unwrap());
+            let (d, b, w) = st
+                .as_ref()
+                .and_then(|st| track_in_secs(&s, st, &stack, label))
+                .unwrap_or_default();
+            println!(
+                "| {seed} | {label} | {} | {} | {:.1} | {:.1} | {:.1} | {:.0} | {:.2} | {:.1} | {:.1} | {d:.1} | {:.1} / {:.1} / {:.1} / {:.1} / {:.1} | {w:.1} |",
+                stack.join("+"),
+                synth_name(&s, name).unwrap_or_default(),
+                f.rms,
+                f.body,
+                f.air,
+                f.density,
+                f.corr,
+                a.head_db,
+                a.rise_ms,
+                b[0],
+                b[1],
+                b[2],
+                b[3],
+                b[4],
+            );
+        }
+    }
+}
+
+/// 主旋律の一時的な音色替え (docs/sound_design.md「主旋律の一時的な音色替え」): `lead_alt` の入った曲 (ハウス・
+/// ディープハウス・チップチューン × 20 曲) で、lead と lead_alt を `LEAD_PHRASE` でソロ描画した RMS の差 (替えた音色ごとの平均)。
+/// `cargo test --release -- --ignored lead_alt_report --nocapture`
+#[test]
+#[ignore]
+fn lead_alt_report() {
+    use std::collections::BTreeMap;
+    let mut by: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut units: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    for g in [Genre::House, Genre::DeepHouse, Genre::Chiptune] {
+        for seed in 1..=20 {
+            let s = generate(g, seed, &Options::default());
+            let (Some(a), Some(l)) = (track_feats(&s, &["lead_alt"]), track_feats(&s, &["lead"]))
+            else {
+                continue;
+            };
+            let key = format!(
+                "{g:?} {} (lead {})",
+                synth_name(&s, "lead_alt").unwrap_or_default(),
+                synth_name(&s, "lead").unwrap_or_default()
+            );
+            by.entry(key).or_default().push(a.rms - l.rms);
+            let vol = |n: &str| s.tracks.iter().find(|t| t.name == n).unwrap().volume as f64;
+            let unit = |n: &str, r: f64| {
+                (
+                    format!("{g:?} {}", synth_name(&s, n).unwrap_or_default()),
+                    r - 20.0 * vol(n).log10(),
+                )
+            };
+            for (k, x) in [unit("lead_alt", a.rms), unit("lead", l.rms)] {
+                units.entry(k).or_default().push(x);
+            }
+        }
+    }
+    for (k, v) in &units {
+        println!(
+            "音量 1 の RMS: {k} {:.1}",
+            v.iter().sum::<f64>() / v.len() as f64
+        );
+    }
+    println!("| 替えた音色 | 曲 | lead_alt − lead (dB) |");
+    println!("|---|---|---|");
+    for (k, v) in by {
+        println!(
+            "| {k} | {} | {:+.1} |",
+            v.len(),
+            v.iter().sum::<f64>() / v.len() as f64
+        );
+    }
+}
+
+/// 1 曲の中で主旋律が使う音色の数と、同じ音色が続く最長の時間 (docs/sound_design.md「主旋律の一時的な音色替え」)。
+/// セクションごとに `MAIN_ORDER` の順で半分以上の小節にノートがあるトラックを主旋律とし、音色 = (トラック, 音源の呼び名)。
+/// 前 = lead_alt を lead (元の音色) として数えた値。ジャンル × 20 曲の平均 (最長は曲ごとの最大の平均と全体の最大)。
+/// `cargo test --release -- --ignored lead_timbre_report --nocapture`
+#[test]
+#[ignore]
+fn lead_timbre_report() {
+    let stat = |s: &Score, merge: bool| -> (usize, f64) {
+        let bars: Vec<(&str, BTreeSet<u32>)> =
+            MAIN_ORDER.iter().map(|&t| (t, note_bars(s, t))).collect();
+        let alt = note_bars(s, "lead_alt");
+        let bpm = s.tempo.first().map_or(120.0, |t| t.bpm);
+        let mut seq: Vec<(Option<String>, u32)> = vec![];
+        for sec in s.sections.iter() {
+            let on = |b: &BTreeSet<u32>| {
+                (sec.at..sec.at + sec.bars)
+                    .filter(|x| b.contains(x))
+                    .count()
+                    * 2
+                    >= sec.bars as usize
+            };
+            let main = bars.iter().find(|(t, b)| {
+                if merge && *t == "lead" {
+                    on(&(b | &alt))
+                } else if merge && *t == "lead_alt" {
+                    false
+                } else {
+                    on(b)
+                }
+            });
+            let key = main.map(|(t, _)| format!("{t} {}", synth_name(s, t).unwrap_or_default()));
+            seq.push((key, sec.bars));
+        }
+        let kinds: BTreeSet<&String> = seq.iter().filter_map(|x| x.0.as_ref()).collect();
+        let (mut best, mut run, mut last) = (0u32, 0u32, None::<&String>);
+        for (k, n) in &seq {
+            let Some(k) = k else { continue };
+            run = if last == Some(k) { run + n } else { *n };
+            last = Some(k);
+            best = best.max(run);
+        }
+        (kinds.len(), best as f64 * 4.0 * 60.0 / bpm)
+    };
+    println!(
+        "| ジャンル | 音色の数 前 → 後 | 同じ音色が続く最長 (秒、平均 / 最大) 前 → 後 | lead_alt の曲 |"
+    );
+    println!("|---|---|---|---|");
+    for g in GENRES {
+        let (mut k0, mut k1, mut r0, mut r1, mut m0, mut m1, mut n) =
+            (0, 0, 0.0, 0.0, 0f64, 0f64, 0);
+        for seed in 1..=20u64 {
+            let s = generate(g, seed, &Options::default());
+            let (a, b) = (stat(&s, true), stat(&s, false));
+            (k0, k1, r0, r1) = (k0 + a.0, k1 + b.0, r0 + a.1, r1 + b.1);
+            (m0, m1) = (m0.max(a.1), m1.max(b.1));
+            n += s.tracks.iter().any(|t| t.name == "lead_alt") as usize;
+        }
+        println!(
+            "| {g:?} | {:.1} → {:.1} | {:.0} / {m0:.0} → {:.0} / {m1:.0} | {n} / 20 |",
+            k0 as f64 / 20.0,
+            k1 as f64 / 20.0,
+            r0 / 20.0,
+            r1 / 20.0
+        );
     }
 }

@@ -770,7 +770,8 @@ fn setup_percussion_and_bass() {
                 let ok = PERC.contains(&name)
                     || name.starts_with("rev_")
                     || name == "uplift"
-                    || (matches!(name, "lead" | "keys" | "vox") && ev.iter().all(|&b| b >= 28.0));
+                    || (matches!(name, "lead" | "riff" | "lead_alt" | "keys" | "vox")
+                        && ev.iter().all(|&b| b >= 28.0));
                 if !ok {
                     bad.push(format!("{g:?} {seed}: {name} {:?}", &ev[..ev.len().min(4)]));
                 } else if !PERC.contains(&name) && !name.starts_with("rev_") && name != "uplift" {
