@@ -1107,6 +1107,8 @@ fn viz_panel(s: Sigs, send: &Send) -> Div {
 pub struct ViewOptions {
     pub viz: bool,
     pub volume: f32,
+    /// ミュートで起動する
+    pub mute: bool,
     pub device: Option<String>,
     /// 固定するトランジションの種類 (None = 自動)
     pub transition: Option<TransitionKind>,
@@ -1133,6 +1135,10 @@ fn view(
     opts: ViewOptions,
 ) -> Div {
     let s = Sigs::new(opts.viz);
+    let vol = Volume {
+        level: signal(opts.volume),
+        mute: signal(opts.mute),
+    };
     let lay = signal(Layout::of(880.0, 720.0));
     LAYOUT.with(|l| l.set(Some(lay)));
     let send: Send = Rc::new(move |c| {
@@ -1141,11 +1147,15 @@ fn view(
     if opts.viz {
         send(Command::SetVisualizer(true));
     }
+    if opts.mute {
+        vol.send(&send);
+    }
     poll(Rc::new(status), s, Rc::new(opts.startup_error), 0);
     // キー入力はフォーカスのある要素から親へ伝わる (無ければ窓の根だけ)。スペースを常に受けるため、
     // ページをフォーカスできるようにして最初にフォーカスする (どこを押してもページか中の部品にフォーカスが来る)
     let page_ref = node_ref();
     set_timeout(Duration::ZERO, move || page_ref.focus());
+    let send_m = send.clone();
     page()
         .node_ref(page_ref)
         .focusable()
@@ -1162,6 +1172,12 @@ fn view(
             if matches!(e.key, Key::Named(NamedKey::Space)) {
                 e.prevent_default();
                 set_if(s.space, true);
+            } else if e.key.is_char('m')
+                && !e.repeat
+                && !(e.modifiers.ctrl || e.modifiers.alt || e.modifiers.logo)
+            {
+                // M でミュートの切り替え (⌘M などのショートカットには反応しない)
+                vol.toggle(&send_m);
             }
         })
         .on_key_up(move |e| {
@@ -1194,7 +1210,7 @@ fn view(
                     }
                 })
                 .child(now_card(s))
-                .child(controls_card(s, &send, opts.volume)),
+                .child(controls_card(s, &send, vol)),
         )
         .child(viz_card(s, &send))
         .child(
@@ -1268,9 +1284,39 @@ fn now_card(s: Sigs) -> View {
         .into_view()
 }
 
-fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
-    let volume = signal(volume);
-    let (send1, send2, send3, send4) = (send.clone(), send.clone(), send.clone(), send.clone());
+/// 音量とミュート。ミュート中は音量 0 をエンジンに送り、スライダーの値 (`level`) は保つ。
+/// フェードはエンジンの出力のゲインの均し (約 10 ms) がそのまま掛かる
+#[derive(Clone, Copy)]
+struct Volume {
+    level: Signal<f32>,
+    mute: Signal<bool>,
+}
+
+impl Volume {
+    fn send(&self, send: &Send) {
+        let v = if self.mute.get_untracked() {
+            0.0
+        } else {
+            self.level.get_untracked()
+        };
+        send(Command::SetVolume(v));
+    }
+
+    fn toggle(&self, send: &Send) {
+        self.mute.set(!self.mute.get_untracked());
+        self.send(send);
+    }
+}
+
+fn controls_card(s: Sigs, send: &Send, vol: Volume) -> View {
+    let volume = vol.level;
+    let (send1, send2, send3, send4, send5) = (
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send.clone(),
+    );
     let pause = primary_button(move || {
         if s.paused.get() {
             "再生"
@@ -1288,18 +1334,40 @@ fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
     let skip = button("スキップ")
         .disabled(move || s.busy.get())
         .on_click(move |_| send2(Command::Skip));
-    let vol = slider(
+    let level = slider(
         Binding::new(
             move || volume.get(),
             move |v| {
                 volume.set(v);
-                send3(Command::SetVolume(v));
+                vol.send(&send3);
             },
         ),
         0.0,
         1.0,
     )
     .flex_1();
+    // 音量の行の左端 (「音量」の見出しの代わり)。ミュート中は赤くして表記も変える。
+    // 再生・つなぎ・レンダリングは続く (一時停止とは別)。表記が変わってもスライダーが動かないよう幅は固定
+    let mute = toggle_button(
+        Binding::new(move || vol.mute.get(), move |_| vol.toggle(&send5)),
+        move || {
+            if vol.mute.get() {
+                "ミュート中"
+            } else {
+                "ミュート"
+            }
+        },
+    )
+    .w(92.0)
+    .flex_none()
+    .whitespace_nowrap()
+    .dyn_style(move |st| {
+        if vol.mute.get() {
+            st.bg(rgb(0xda3633)).text_color(rgb(0xffffff))
+        } else {
+            st
+        }
+    });
     let open = button("譜面を開く…").on_click(move |_| {
         // UI スレッドで同期ダイアログ (開いている間も再生は別スレッドで続く)
         let picked = rfd::FileDialog::new()
@@ -1328,8 +1396,8 @@ fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
                 .flex_row()
                 .items_center()
                 .gap(8.0)
-                .child(line("音量", 12.0))
-                .child(vol)
+                .child(mute)
+                .child(level)
                 .child(
                     line(move || format!("{:.0}%", volume.get() * 100.0), 12.0)
                         .w(36.0)
@@ -1721,7 +1789,7 @@ fn set_min_window_size(w: f64, h: f64) {
 #[cfg(not(target_os = "macos"))]
 fn set_min_window_size(_w: f64, _h: f64) {}
 
-/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--mute] [--transition 種類] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
@@ -1731,6 +1799,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let (mut viz, mut quit_after, mut files) = (true, None, vec![]);
     let mut size = (880, 720);
     let mut mood = None;
+    let mut mute = false;
     let mut skip_after = None;
     let mut scrub_after = None;
     let mut it = args.iter();
@@ -1746,6 +1815,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--save-dir" => cfg.save_dir = Some(val()?.into()),
             "--no-viz" => viz = false,
+            "--mute" => mute = true,
             "--mood" => mood = crate::compose::parse_mood(&val()?)?,
             "--size" => size = parse_size(&val()?)?,
             "--display-offset" => {
@@ -1821,6 +1891,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let opts = ViewOptions {
         viz,
         volume: cfg.volume,
+        mute,
         device: cfg.device.clone(),
         transition: cfg.transition,
         // デバッグビルドの警告は他のエラーが無いときの下端の赤い行に出し続ける (窓のタイトルにも出す)
@@ -1928,6 +1999,7 @@ mod tests {
                 ViewOptions {
                     viz,
                     volume: 0.5,
+                    mute: false,
                     device: None,
                     transition: None,
                     startup_error: None,
@@ -1990,6 +2062,20 @@ mod tests {
         ui.update();
     }
 
+    fn key_m(ui: &mut Ui, modifiers: Modifiers) {
+        use anti_webui::core::event::{Key, KeyEvent};
+        for pressed in [true, false] {
+            ui.handle_event(WindowEvent::Key(KeyEvent {
+                key: Key::Character("m".into()),
+                text: Some("m".into()),
+                modifiers,
+                pressed,
+                repeat: false,
+            }));
+        }
+        ui.update();
+    }
+
     fn sent(rx: &mpsc::Receiver<Command>) -> Vec<Command> {
         rx.try_iter().collect()
     }
@@ -2012,6 +2098,19 @@ mod tests {
 
         click(&mut ui, "スキップ");
         assert_eq!(sent(&rx), vec![Command::Skip]);
+
+        // ミュートは音量 0 を送り、解除でスライダーの音量 (0.5) に戻す。M キーでも切り替わる
+        click(&mut ui, "ミュート");
+        assert_eq!(sent(&rx), vec![Command::SetVolume(0.0)]);
+        assert!(has_text("ミュート中") && has_text("50%"));
+        click(&mut ui, "ミュート中");
+        assert_eq!(sent(&rx), vec![Command::SetVolume(0.5)]);
+        key_m(&mut ui, Modifiers::default());
+        assert_eq!(sent(&rx), vec![Command::SetVolume(0.0)]);
+        key_m(&mut ui, Modifiers::PRIMARY);
+        assert!(sent(&rx).is_empty(), "⌘M / Ctrl+M では切り替えない");
+        key_m(&mut ui, Modifiers::default());
+        assert_eq!(sent(&rx), vec![Command::SetVolume(0.5)]);
 
         click(&mut ui, "House");
         let without_house = SupplyOptions {
@@ -2068,7 +2167,7 @@ mod tests {
             });
             ui.update();
             let _ = ui.paint(Instant::now());
-            for t in ["Neon Highway", "スキップ", "一時停止"] {
+            for t in ["Neon Highway", "スキップ", "一時停止", "ミュート"] {
                 let (x, y, rw, rh) = shown(t);
                 assert!(
                     rw > 0 && rh > 0 && x >= 0 && y >= 0 && x + rw <= w && y + rh <= h,
@@ -2195,6 +2294,7 @@ mod tests {
                 ViewOptions {
                     viz: true,
                     volume: 0.5,
+                    mute: false,
                     device: None,
                     transition: None,
                     startup_error: None,
