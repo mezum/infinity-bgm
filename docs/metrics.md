@@ -348,6 +348,8 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 - `title.rs`
   - `title_variety`
   - `title_matches_mood`
+- `dj.rs` (src/dj.rs のテスト。ここに足したものだけ)
+  - `long_mix_swaps_low_high_mid`
 
 | ファイル | レポート (`#[ignore]`) |
 |---|---|
