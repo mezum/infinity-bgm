@@ -1334,7 +1334,7 @@ fn dubstep_sound() {
         trip * 100.0,
         fast * 100.0
     );
-    if trip < 0.3 || fast < 0.3 || unit.get("半小節").is_none() || unit.get("1 拍").is_none() {
+    if trip < 0.3 || fast < 0.3 || !unit.contains_key("半小節") || !unit.contains_key("1 拍") {
         bad.push(format!(
             "3 連 {trip:.2}、1/16 以下 {fast:.2}、切り替え {unit:?}"
         ));
