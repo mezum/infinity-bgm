@@ -577,7 +577,13 @@ impl Sigs {
 
     fn update_text(&self, s: &Status, startup_error: &Option<String>) {
         self.cur.set(TrackView::new(s.current.as_ref(), "(準備中)"));
-        self.next.set(TrackView::new(s.next.as_ref(), "(未定)"));
+        // 次の曲がまだ無いとき: レンダリング中ならそう書く (それ以外は「未定」)
+        let pending = if s.rendering.is_some() {
+            "(レンダリング中)"
+        } else {
+            "(未定)"
+        };
+        self.next.set(TrackView::new(s.next.as_ref(), pending));
         set_if(self.render, render_text(s));
         set_if(
             self.transition,
@@ -1498,7 +1504,11 @@ fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Opt
         .child(line("明るさ", 12.0).w(56.0).flex_none())
         .child(pick)
         .child(muted(move || {
-            let next = s.next.title.with(|t| t != "(未定)") || s.render.with(|r| !r.0.is_empty());
+            let next = s
+                .next
+                .title
+                .with(|t| t != "(未定)" && t != "(レンダリング中)")
+                || s.render.with(|r| !r.0.is_empty());
             if next {
                 "次の次の曲から反映"
             } else {
