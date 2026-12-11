@@ -93,6 +93,8 @@ clips:
   fx_in_8:
     pickup: 8.0
     notes: x:8b
+  hat_8_gap:
+    notes: x:8@102 x@69 x@101 x@70 x@97 x@70 . x@76
   hit:
     notes: x:1
   hold_-0.55:
@@ -247,6 +249,8 @@ clips:
     notes: 1@98 1 1@101 1@101
   offbeat:
     notes: .:8 x@102 . x@101 . x . x@97
+  ohat_24:
+    notes: .:8 . . x@97 . . . x@103
   pad:
     notes: "[1 3 5]:1"
   perc_sw2:
@@ -292,6 +296,10 @@ clips:
       x:16@102 x@61 x@80 x@61 x@97 x@59 x@79 x@61 x@97 x@61 x@82 x@60 x@98 x@58 x@84
       x@61 | x@102 x@61 x@81 x@61 x@98 x@60 x@82 x@59 x@102 x@59 x@80 x@58 x@101 x@59
       x:32@56 x@65 x@78 x@97
+  sw_hat_8_16:
+    notes: >-
+      x:16 . x@71 x@54 x@97 . x@68 x@56 x@101 . x@70 x@55 x@103 . x@74 x@61 | x@101 .
+      x@69 x@55 x . x@68 x@56 x@97 . x@68 x@57 x@102 . x:32@56 x@66 x@80 x@94
   sw_kick:
     notes: x:16 . . . . . . . x . . . . . . x@80
   sweep_1200_7000_8:
@@ -336,7 +344,7 @@ clips:
     notes: 7,@102 2:2@97 7,:4@99 | 2:1@101 | 5:8@103 4@94 5:4 3@98 5@101~ | 5:1@103
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, tune: 1.0, decay: 1.05, kit: retro}
+  inst: {type: drum, kind: kick, tune: 1.0, decay: 1.05, kit: retro, var: 1}
   volume: 0.5
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
@@ -377,7 +385,7 @@ tracks:
   - {clip: backbeat, at: 89, loop: 16}
   - {clip: backbeat, at: 105, loop: 8}
 - name: snare
-  inst: {type: drum, kind: snare, decay: 1.04, tone: 0.59, kit: retro}
+  inst: {type: drum, kind: snare, decay: 1.04, tone: 0.59, kit: retro, var: 1}
   volume: 0.26
   fx:
   - {type: filter, mode: hp, cutoff: 200.0}
@@ -412,15 +420,15 @@ tracks:
   clips:
   - {clip: eighths, at: 1, loop: 8}
   - {clip: eighths, at: 9, loop: 8}
-  - {clip: sw_hat, at: 17, loop: 8}
-  - {clip: eighths, at: 33, loop: 8}
+  - {clip: sw_hat_8_16, at: 17, loop: 8}
+  - {clip: hat_8_gap, at: 33, loop: 8}
   - {clip: sw_hat, at: 45, loop: 2}
-  - {clip: sw_hat, at: 49, loop: 8}
+  - {clip: sw_hat_8_16, at: 49, loop: 8}
   - {clip: sw_hat, at: 85, loop: 2}
   - {clip: sw_hat, at: 89, loop: 8}
   - {clip: eighths, at: 105, loop: 15}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.54, tone: 0.48, kit: retro}
+  inst: {type: drum, kind: open_hat, decay: 0.54, tone: 0.48, kit: retro, var: 1}
   volume: 0.17
   pan: -0.5
   fx:
@@ -428,12 +436,12 @@ tracks:
   clips:
   - {clip: offbeat, at: 5, loop: 4}
   - {clip: offbeat, at: 9, loop: 8}
-  - {clip: offbeat, at: 17, loop: 16}
-  - {clip: offbeat, at: 33, loop: 8}
+  - {clip: ohat_24, at: 17, loop: 16}
+  - {clip: ohat_24, at: 33, loop: 8}
   - {clip: offbeat, at: 41, loop: 4}
-  - {clip: offbeat, at: 49, loop: 16}
+  - {clip: ohat_24, at: 49, loop: 16}
   - {clip: offbeat, at: 81, loop: 4}
-  - {clip: offbeat, at: 89, loop: 16}
+  - {clip: ohat_24, at: 89, loop: 16}
   - {clip: offbeat, at: 105, loop: 8}
 - name: perc
   inst: {type: drum, kind: hat, decay: 1.47, tone: 0.84, kit: retro}

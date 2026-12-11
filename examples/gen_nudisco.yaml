@@ -169,6 +169,13 @@ clips:
     notes: 3:8@60 3@60 .:4 5,:8.@60 5,:4@60~ 5,:16@60 | 3,:4.@60 3,:2@60~ 3,:8@60
   harm9:
     notes: 5,:8@60 3@60 . 3@60 5:8.@60 5,:4@60~ 5,:16@60 | 1:8.@60 . 3,:2@60~ 3,:8@60
+  hat_8_gap:
+    notes: x:8 x@70 x@101 x@70 x x@70 . x@75
+  hat_skip_sw:
+    notes: >-
+      .:0.28125b x:32..@61 x:0.28125b@91 x:32..@60 .:0.28125b x:32..@59 x:0.28125b@88
+      x:32..@59 .:0.28125b x:32..@61 x:0.28125b@90 x:32..@60 .:0.28125b x:32..@59
+      x:0.28125b@96 x:32..@59
   hit:
     notes: x:1
   hold_0:
@@ -470,7 +477,7 @@ clips:
     notes: 1@108 1@99 . 4@99 | 4:4.@105 6:2@95~ 6:8@93 | 2:4.@103 5@93 7,:4@99~ | 7,:1@105
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, tune: -1.0, decay: 1.03, kit: disco}
+  inst: {type: drum, kind: kick, tune: -1.0, decay: 1.03, kit: disco, var: 1}
   volume: 0.5
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
@@ -520,7 +527,7 @@ tracks:
   - {clip: gap_in_2_3.98, at: 80, param: input}
   - {clip: gap_tail_2_0.45, at: 80, param: fx.reverb.size}
 - name: snare
-  inst: {type: drum, kind: snare, decay: 0.97, tone: 0.56, kit: disco}
+  inst: {type: drum, kind: snare, decay: 0.97, tone: 0.56, kit: disco, var: 2}
   volume: 0.26
   fx:
   - {type: filter, mode: hp, cutoff: 200.0}
@@ -579,22 +586,22 @@ tracks:
   clips:
   - {clip: eighths, at: 1, loop: 8}
   - {clip: eighths, at: 9, loop: 8}
-  - {clip: eighths, at: 17, loop: 8}
+  - {clip: hat_8_gap, at: 17, loop: 8}
   - {clip: sixteenths_sw, at: 29, loop: 4}
   - {clip: sixteenths_sw, at: 33, loop: 8}
   - {clip: sixteenths_sw, at: 45, loop: 4}
-  - {clip: sixteenths_sw, at: 49, loop: 16}
+  - {clip: hat_skip_sw, at: 49, loop: 16}
   - {clip: offbeat, at: 69, loop: 4}
   - {clip: sixteenths_sw, at: 77, loop: 4}
   - {clip: sixteenths_sw, at: 81, loop: 16}
-  - {clip: eighths, at: 97, loop: 8}
+  - {clip: hat_8_gap, at: 97, loop: 8}
   - {clip: sixteenths_sw, at: 109, loop: 4}
   - {clip: sixteenths_sw, at: 113, loop: 16}
   - {clip: sixteenths_sw, at: 129, loop: 4}
   - {clip: eighths, at: 133, loop: 3}
   - {clip: gap_in_2_3.98, at: 80, param: input}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.49, tone: 0.54, kit: disco}
+  inst: {type: drum, kind: open_hat, decay: 0.49, tone: 0.54, kit: disco, var: 1}
   volume: 0.17
   pan: 0.5
   fx:

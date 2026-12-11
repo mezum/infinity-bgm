@@ -449,7 +449,7 @@ tracks:
   - {clip: on3, at: 97, loop: 16}
   - {clip: backbeat, at: 113, loop: 4}
 - name: snare
-  inst: {type: drum, kind: snare, decay: 1.1, tone: 0.61, kit: dub}
+  inst: {type: drum, kind: snare, decay: 1.1, tone: 0.61, kit: dub, var: 2}
   volume: 0.26
   fx:
   - {type: filter, mode: hp, cutoff: 200.0}
@@ -478,7 +478,7 @@ tracks:
   - {clip: hold_0, at: 97, param: tune}
   - {clip: hold_0.15, at: 97, param: fx.reverb.mix}
 - name: hat
-  inst: {type: drum, kind: hat, decay: 0.98, attack: 0.001, kit: dub}
+  inst: {type: drum, kind: hat, decay: 0.98, attack: 0.001, kit: dub, var: 1}
   volume: 0.16
   pan: -0.55
   fx:
@@ -495,7 +495,7 @@ tracks:
   - {clip: dub_hat_shuf, at: 97, loop: 16}
   - {clip: eighths, at: 113, loop: 7}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.5, tone: 0.51, kit: dub}
+  inst: {type: drum, kind: open_hat, decay: 0.5, tone: 0.51, kit: dub, var: 1}
   volume: 0.12
   pan: 0.5
   fx:

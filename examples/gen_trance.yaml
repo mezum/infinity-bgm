@@ -60,6 +60,8 @@ clips:
     notes: 1:8@103 1@80 1@98 1@79 1@99 1@81 1 1@80
   bass_roll:
     notes: .:16 1@101 1@73 1@85 . 1@102 1@76 1@85 . 1@102 1@73 1@86 . 1@99 1@74 1@84
+  clap_push:
+    notes: .:16 . . . x@98 . . . . . . x@65 x@102 . . .
   delay_throw:
     env: 0=0.2 2=0.2 2=0.5 4=0.5
   eighths:
@@ -105,6 +107,10 @@ clips:
     notes: .:1 | .:2 6,@52
   harmb2:
     notes: .:1 | .:2 5,:4.@52 .:8
+  hat_8_16:
+    notes: x:16@102 . x@71 x@56 x@99 . x@71 x@55 x@101 . x@68 x@56 x@97 . x@74 x@59
+  hat_gallop:
+    notes: x:16@98 x@59 . x@73 x@101 x@59 . x@77 x@101 x@61 . x@77 x@98 x@60 . x@81
   hit:
     notes: x:1
   hold_-0.55:
@@ -300,6 +306,8 @@ clips:
     notes: "[1 3 5]:1"
   perc_trance:
     notes: .:16 . . x@95 . . . . . . x@102 . . . x@103 .
+  perc_trance2:
+    notes: .:16 . . x@94 . . x@104 . . . . x@96 . . x@106 .
   ramp_0.06_0.32_8:
     env: 0=0.06 32=0.32
   ramp_0.147_0.42_8:
@@ -421,15 +429,15 @@ tracks:
   - {clip: sweep_400_30_8, at: 73, param: fx.eq.hp}
   - {clip: hold_30, at: 81, param: fx.eq.hp}
 - name: clap
-  inst: {type: drum, kind: clap, decay: 1.02, tone: 0.51, kit: trance}
+  inst: {type: drum, kind: clap, decay: 1.02, tone: 0.51, kit: trance, var: 1}
   volume: 0.32
   fx:
   - {type: eq, hp: 181.0}
   - {type: reverb, size: 0.46, damp: 0.61, mix: 0.22, predelay: 12.0, lowcut: 300.0, highcut: 12000.0}
   clips:
-  - {clip: backbeat, at: 17, loop: 8}
-  - {clip: backbeat, at: 41, loop: 16}
-  - {clip: backbeat, at: 81, loop: 16}
+  - {clip: clap_push, at: 17, loop: 8}
+  - {clip: clap_push, at: 41, loop: 16}
+  - {clip: clap_push, at: 81, loop: 16}
   - {clip: backbeat, at: 97, loop: 7}
 - name: snare
   inst: {type: drum, kind: snare, tone: 0.58, kit: trance}
@@ -470,13 +478,13 @@ tracks:
   - {clip: eighths, at: 9, loop: 8}
   - {clip: eighths, at: 17, loop: 8}
   - {clip: sixteenths, at: 33, loop: 8}
-  - {clip: sixteenths, at: 41, loop: 16}
+  - {clip: hat_gallop, at: 41, loop: 16}
   - {clip: sixteenths, at: 77, loop: 4}
-  - {clip: sixteenths, at: 81, loop: 16}
+  - {clip: hat_8_16, at: 81, loop: 16}
   - {clip: sixteenths, at: 97, loop: 4}
   - {clip: eighths, at: 101, loop: 3}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.44, tone: 0.52, kit: trance}
+  inst: {type: drum, kind: open_hat, decay: 0.44, tone: 0.52, kit: trance, var: 2}
   volume: 0.17
   pan: -0.5
   fx:
@@ -498,9 +506,9 @@ tracks:
   - {type: notepan, depth: 0.85}
   - {type: delay, feedback: 0.25, mix: 0.15, lowcut: 300.0}
   clips:
-  - {clip: perc_trance, at: 17, loop: 8}
-  - {clip: perc_trance, at: 41, loop: 16}
-  - {clip: perc_trance, at: 81, loop: 16}
+  - {clip: perc_trance2, at: 17, loop: 8}
+  - {clip: perc_trance2, at: 41, loop: 16}
+  - {clip: perc_trance2, at: 81, loop: 16}
   - {clip: perc_trance, at: 97, loop: 7}
 - name: crash
   inst: {type: drum, kind: crash, decay: 1.11, tone: 0.47, kit: trance}

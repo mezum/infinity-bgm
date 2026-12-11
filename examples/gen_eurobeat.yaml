@@ -133,6 +133,8 @@ clips:
     notes: "[1 3 5]:4. [1 3 5] [1 3 5]:4"
   chug:
     notes: "[1 5]:8@101 [1 5]@79 [1 5]@99 [1 5]@79 [1 5]@99 [1 5]@82 [1 5]@102 [1 5]@78"
+  clap_push:
+    notes: .:16 . . . x@101 . . . . . . x@66 x@98 . . .
   delay_throw:
     env: 0=0.2 2=0.2 2=0.5 4=0.5
   eighths:
@@ -496,7 +498,7 @@ clips:
       3,@50 3,@50 . | 2,:2@50 .
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, decay: 0.94, kit: euro}
+  inst: {type: drum, kind: kick, decay: 0.94, kit: euro, var: 2}
   volume: 0.5
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
@@ -541,32 +543,32 @@ tracks:
   - {type: reverb, size: 0.47, damp: 0.68, mix: 0.16, predelay: 12.0, lowcut: 300.0, highcut: 12000.0}
   clips:
   - {clip: backbeat, at: 9, loop: 8}
-  - {clip: backbeat, at: 17, loop: 8}
+  - {clip: clap_push, at: 17, loop: 8}
   - {clip: fill, at: 24}
   - {clip: backbeat, at: 25, loop: 8}
   - {clip: backbeat, at: 33, loop: 7}
   - {clip: fill_bar, at: 40}
-  - {clip: backbeat, at: 41, loop: 16}
+  - {clip: clap_push, at: 41, loop: 16}
   - {clip: fill, at: 48}
   - {clip: fill, at: 56}
-  - {clip: backbeat, at: 57, loop: 8}
+  - {clip: clap_push, at: 57, loop: 8}
   - {clip: backbeat, at: 65, loop: 8}
   - {clip: fill, at: 72}
   - {clip: backbeat, at: 73, loop: 7}
   - {clip: fill_bar, at: 80}
-  - {clip: backbeat, at: 81, loop: 16}
+  - {clip: clap_push, at: 81, loop: 16}
   - {clip: fill, at: 88}
   - {clip: fill, at: 96}
   - {clip: fill_bar, at: 104}
-  - {clip: backbeat, at: 105, loop: 16}
+  - {clip: clap_push, at: 105, loop: 16}
   - {clip: fill, at: 112}
   - {clip: fill, at: 120}
-  - {clip: backbeat, at: 121, loop: 16}
+  - {clip: clap_push, at: 121, loop: 16}
   - {clip: fill, at: 136}
-  - {clip: backbeat, at: 137, loop: 8}
+  - {clip: clap_push, at: 137, loop: 8}
   - {clip: backbeat, at: 145, loop: 14}
 - name: hat
-  inst: {type: drum, kind: hat, decay: 0.88, tone: 0.68, attack: 0.001, kit: euro}
+  inst: {type: drum, kind: hat, decay: 0.88, tone: 0.68, attack: 0.001, kit: euro, var: 1}
   volume: 0.16
   pan: 0.55
   fx:
@@ -589,7 +591,7 @@ tracks:
   - {clip: euro_hat, at: 137, loop: 8}
   - {clip: eighths, at: 145, loop: 14}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.23, kit: euro}
+  inst: {type: drum, kind: open_hat, decay: 0.23, kit: euro, var: 1}
   volume: 0.2
   pan: -0.5
   fx:

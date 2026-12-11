@@ -72,6 +72,8 @@ clips:
     notes: 1:2 .
   chord_hit:
     notes: "[1 3 5]:2 ."
+  clap_drag:
+    notes: .:16 . . . x@101 . . . . . . . x . x@58 .
   delay_throw:
     env: 0=0.2 2=0.2 2=0.5 4=0.5
   eighths:
@@ -151,6 +153,10 @@ clips:
     notes: .:2 5,:4.@52 .:8
   harmb2:
     notes: 3:8.@52 .:2. .:16
+  hat_8_push:
+    notes: x:8@97 x@68 x@101 x@69 x@102 x@70 x@102 x:16@68 x@56
+  hat_skip:
+    notes: .:16 x@60 x@88 x@61 . x@59 x@90 x@60 . x@62 x@89 x@59 . x@60 x@97 x@60
   hit:
     notes: x:1
   hold_-0.55:
@@ -421,17 +427,17 @@ tracks:
   - {clip: sweep_400_30_8, at: 65, param: fx.eq.hp}
   - {clip: hold_30, at: 73, param: fx.eq.hp}
 - name: clap
-  inst: {type: drum, kind: clap, decay: 1.01, tone: 0.53, kit: bigroom}
+  inst: {type: drum, kind: clap, decay: 1.01, tone: 0.53, kit: bigroom, var: 2}
   volume: 0.32
   fx:
   - {type: eq, hp: 184.0}
   - {type: reverb, size: 0.45, damp: 0.7, mix: 0.2, predelay: 12.0, lowcut: 300.0, highcut: 12000.0}
   clips:
   - {clip: backbeat, at: 5, loop: 4}
-  - {clip: backbeat, at: 9, loop: 16}
-  - {clip: backbeat, at: 25, loop: 8}
-  - {clip: backbeat, at: 41, loop: 16}
-  - {clip: backbeat, at: 73, loop: 16}
+  - {clip: clap_drag, at: 9, loop: 16}
+  - {clip: clap_drag, at: 25, loop: 8}
+  - {clip: clap_drag, at: 41, loop: 16}
+  - {clip: clap_drag, at: 73, loop: 16}
   - {clip: backbeat, at: 89, loop: 7}
   - {clip: gap_in_3_3.98, at: 40, param: input}
   - {clip: gap_tail_3_0.45, at: 40, param: fx.reverb.size}
@@ -465,7 +471,7 @@ tracks:
   - {clip: hold_0, at: 73, param: tune}
   - {clip: hold_0.15, at: 73, param: fx.reverb.mix}
 - name: hat
-  inst: {type: drum, kind: hat, decay: 1.15, tone: 0.68, attack: 0.001, kit: bigroom}
+  inst: {type: drum, kind: hat, decay: 1.15, tone: 0.68, attack: 0.001, kit: bigroom, var: 1}
   volume: 0.16
   pan: 0.55
   fx:
@@ -474,15 +480,15 @@ tracks:
   clips:
   - {clip: eighths, at: 1, loop: 8}
   - {clip: sixteenths, at: 9, loop: 16}
-  - {clip: eighths, at: 25, loop: 8}
+  - {clip: hat_8_push, at: 25, loop: 8}
   - {clip: sixteenths, at: 37, loop: 4}
-  - {clip: sixteenths, at: 41, loop: 16}
+  - {clip: hat_skip, at: 41, loop: 16}
   - {clip: sixteenths, at: 69, loop: 4}
   - {clip: sixteenths, at: 73, loop: 16}
   - {clip: eighths, at: 89, loop: 7}
   - {clip: gap_in_3_3.98, at: 40, param: input}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.47, tone: 0.53, kit: bigroom}
+  inst: {type: drum, kind: open_hat, decay: 0.47, tone: 0.53, kit: bigroom, var: 1}
   volume: 0.17
   pan: -0.5
   fx:
