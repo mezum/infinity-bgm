@@ -550,6 +550,12 @@ pub(super) fn colorize(
             ("secondary dominant", 0.4),
         ],
         Genre::Eurobeat => &[("secondary dominant", 0.7), ("V+", 0.3)],
+        // ダブステップ (メロディック寄り): 借用の bVI–bVII と iv の陰り。属和音の副次和音は少なめ
+        Genre::Dubstep => &[
+            ("borrowed bVI-bVII", 0.4),
+            ("borrowed iv", 0.35),
+            ("secondary dominant", 0.25),
+        ],
         // テクノはサビの素材に彩りを入れない (plan の n_hook が 0)。ビルドの素材 (rising でしか使わない) 用
         Genre::Techno => &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
         // ディープハウス: 短調系のサブドミナント (ドリアの IV・借用の iv) の色が主。属和音の副次和音は少なめ
@@ -624,6 +630,7 @@ pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
         // テクノはスタブ・アルペジオをスケール内の音だけにするので減和音を入れない
         Genre::Techno => 0.0,
         Genre::DeepHouse => 0.1,
+        Genre::Dubstep => 0.08,
     };
     rng.chance(p) as usize
 }
@@ -876,6 +883,16 @@ pub(super) fn builds(
     rising: &[String],
 ) -> Builds {
     let weights: &[(&str, f64)] = match g {
+        // ダブステップ: ビルドはドロップのループを引き継ぐか、ペダル・1 和音で溜める (ドロップの頭で解放)
+        Genre::Dubstep => &[
+            ("rising", 0.15),
+            ("drop loop", 0.25),
+            ("tonic pedal", 0.15),
+            ("hold", 0.15),
+            ("short loop", 0.1),
+            ("subdominant hold", 0.1),
+            ("descending", 0.1),
+        ],
         // EDM: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループをそのまま・短くして使う
         Genre::Edm => &[
             ("rising", 0.15),

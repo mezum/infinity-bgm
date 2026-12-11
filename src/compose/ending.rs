@@ -102,6 +102,14 @@ pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
             (O::Motif, 0.15),
             (O::Ambient, 0.15),
         ],
+        // ダブステップ: 元からハーフタイムなので、他ジャンル用のハーフタイムの終わり方は使わない
+        Genre::Dubstep => &[
+            (O::Strip, 0.25),
+            (O::FilterClose, 0.25),
+            (O::BeatOnly, 0.2),
+            (O::Motif, 0.15),
+            (O::Ambient, 0.15),
+        ],
         // テクノ: ビートを保って抜いていく (キメ・ハーフタイムで終わらない。DJ が次の曲を重ねやすい)
         Genre::Techno => &[
             (O::Strip, 0.25),
@@ -188,7 +196,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
     let fallback = match p.genre {
         Genre::House | Genre::Eurobeat | Genre::Techno | Genre::DeepHouse => "bass_off",
         Genre::Trance => "bass_roll",
-        Genre::Edm => "bass_sus",
+        Genre::Edm | Genre::Dubstep => "bass_sus",
         Genre::Chiptune => "bass_oct",
     };
     let &(pat, text, _, fill) = BASS

@@ -26,6 +26,8 @@ fn mood_limits() {
             Genre::Techno => 0.9,
             // ディープハウスは短調・ドリアの m7 の響きが主 (docs/genres.md「ディープハウス」)。長調は 2 割
             Genre::DeepHouse => 0.9,
+            // ダブステップ (メロディック寄り) は短調が主 (docs/genres.md「ダブステップ」)。長調は 3 割
+            Genre::Dubstep => 0.85,
             Genre::House | Genre::Edm => 0.55,
         };
         println!("{g:?}: 短調 {minor:.2} (上限 {hi})");
