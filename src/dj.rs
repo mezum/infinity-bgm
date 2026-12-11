@@ -1887,6 +1887,20 @@ impl Dj {
         }
     }
 
+    /// `frame` (曲のフレーム) へ一気に飛ぶ: つかんで ([`grab`](Self::grab)) 目標を置いてすぐ離す
+    /// ([`release`](Self::release)) ので、離したときと同じ [`SCRUB_RELEASE`] 秒のクロスフェードで飛ぶ。
+    /// 位置は曲頭〜[`scrub_limit`](Self::scrub_limit) に収める。断る条件も grab と同じ (トランジション中・
+    /// スキップの予定があるときは何もしない)。戻り値は grab と同じ (新しくつかんで `back` 巻き戻したら true)
+    pub fn seek_to(&mut self, frame: f64, back: f64) -> bool {
+        let fresh = self.grab(back);
+        let lim = self.scrub_limit();
+        if let Some(s) = &mut self.scrub {
+            s.target = frame.min(lim).max(0.0);
+            self.release();
+        }
+        fresh
+    }
+
     /// つかんでいる、または離して 1 倍速へ戻している途中
     pub fn scrubbing(&self) -> bool {
         self.scrub.is_some()
@@ -3254,6 +3268,56 @@ mod tests {
         let s = pcm_stats(&pcm);
         // A は次の曲へゆっくり寄せて伸縮している (skip_keeps_forced_kind と同じ 2% の余裕)
         assert!(s.click <= pcm_stats(&a.pcm).click * 1.02, "{}", s.click);
+    }
+
+    /// 一気に飛ぶ (Shift + クリック): 前後どちらへも、飛んだ先から 1 倍速で続く。上限より先は上限に収める。
+    /// 継ぎ目にクリックが出ない。トランジション中・スキップの予定があるときは何もしない
+    #[test]
+    fn seek_to_jumps_with_crossfade() {
+        let (a, b) = songs();
+        let src = pcm_stats(&a.pcm).click;
+        for to in [2.0 * SR, 20.0 * SR, 1e12] {
+            let mut dj = Dj::new(5);
+            dj.set_transition(Some(TransitionKind::LongMix));
+            dj.push(a.clone());
+            dj.seek(a.meta.bars[4] as f64);
+            dj.push(b.clone());
+            let mut pcm = vec![0f32; 2 * 24_000];
+            dj.process(&mut pcm);
+            let want = to.min(dj.scrub_limit());
+            assert!(dj.seek_to(to, 0.0), "新しくつかんだ");
+            assert!(dj.scrubbing());
+            let mut after = 0.0;
+            let mut buf = vec![0f32; 2 * 160];
+            while dj.scrubbing() {
+                assert!(after < 0.2 * SR, "通常再生へ戻らない");
+                dj.process(&mut buf);
+                pcm.extend_from_slice(&buf);
+                after += 160.0;
+            }
+            // (最後のブロックの途中から伸縮の倍率で進むので、その分だけずれてよい)
+            assert!(
+                (want + after - dj.pos).abs() < 0.01 * SR,
+                "{} {want}",
+                dj.pos
+            );
+            // 通常再生 (伸縮込み) で続く
+            let p = dj.pos;
+            dj.process(&mut buf);
+            pcm.extend_from_slice(&buf);
+            assert!((dj.pos - p - 160.0 * dj.stretch).abs() < 0.05);
+            let s = pcm_stats(&pcm);
+            assert_eq!(s.non_finite, 0);
+            assert!(s.click <= src, "{to}: クリック {} (元の曲 {src})", s.click);
+        }
+        // スキップの予定があると飛ばない
+        let (mut dj, _) = grabbed();
+        dj.release();
+        let mut buf = vec![0f32; 2 * 48_000];
+        dj.process(&mut buf);
+        dj.skip();
+        let p = dj.pos;
+        assert!(!dj.seek_to(0.0, 0.0) && !dj.scrubbing() && dj.pos == p);
     }
 
     /// トランジション中・スキップの予定があるときはつかめない。つかんでいる間はスキップを受けない
