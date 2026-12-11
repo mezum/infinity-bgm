@@ -7,7 +7,7 @@
 //! 5 = 5 度、7, = 下の 7 度)。キックと同じ拍に音があるか (`on_kick`) でサイドチェインの深さが変わる
 //! (sound.rs、docs/sound_design.md)。一覧と割り当ては docs/sound_design.md「ベースのリズムパターン」
 
-use super::{Builder, Part, Plan, Rng, Sec};
+use super::{Builder, Family, Part, Plan, Rng, Sec, family};
 use crate::score::{Follow, Genre, Placement, Pos};
 
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
@@ -618,4 +618,182 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
         }
     }
     done
+}
+
+// ---------------------------------------------------------------------------
+// ドラムの刻みの変種 (docs/sound_design.md「ドラムの刻みの変種」)
+// ---------------------------------------------------------------------------
+
+/// ドロップ・ヴァースのドラムの刻みの変種 (名前, ノート, 替える前の clip)。1 小節・16 分の格子。スウィングは `sound::groove` が掛け、強弱は書いた値を
+/// `sound::expression` が保つ)
+pub(crate) const DRUMS: &[(&str, &str, &str)] = &[
+    // ハット (ドロップ): 拍頭を抜いた 16 分 (拍頭はキックに任せる) / ギャロップ (1 e . a) / 8 分 + 拍の最後の 16 分
+    (
+        "hat_skip",
+        ".:16 x@60 x@90 x@60 . x@60 x@90 x@60 . x@60 x@90 x@60 . x@60 x@95 x@60",
+        "sixteenths",
+    ),
+    (
+        "hat_gallop",
+        "x:16 x@60 . x@75 x x@60 . x@75 x x@60 . x@75 x x@60 . x@80",
+        "sixteenths",
+    ),
+    (
+        "hat_8_16",
+        "x:16 . x@70 x@55 x . x@70 x@55 x . x@70 x@55 x . x@75 x@60",
+        "sixteenths",
+    ),
+    // シンセウェーブの 2 小節周期の `sw_hat` の代わり (2 小節目の最後に 32 分のフリック)
+    (
+        "sw_hat_8_16",
+        "x:16 . x@70 x@55 x . x@70 x@55 x . x@70 x@55 x . x@75 x@60 | x:16 . x@70 x@55 x . x@70 x@55 x . x@70 x@55 x . x:32@55 x@65 x@80 x@95",
+        "sw_hat",
+    ),
+    // ハット (ヴァース): 8 分 + 小節の最後に 16 分の押し / 4 拍目の頭を抜いた 8 分
+    (
+        "hat_8_push",
+        "x:8 x@70 x x@70 x x@70 x x:16@70 x@55",
+        "eighths",
+    ),
+    ("hat_8_gap", "x:8 x@70 x x@70 x x@70 . x@75", "eighths"),
+    // クラップ・スネア (2・4 拍は必ず残す): 4 拍目の前の 16 分の装飾 / 4 拍目の後の 16 分の装飾
+    (
+        "clap_push",
+        ".:16 . . . x . . . . . . x@65 x . . .",
+        "backbeat",
+    ),
+    (
+        "clap_drag",
+        ".:16 . . . x . . . . . . . x . x@60 .",
+        "backbeat",
+    ),
+    // オープンハット: 2・4 拍の裏だけ (8 分裏の代わり。裏のオープンが型でないジャンルだけ)
+    ("ohat_24", ".:8 . . x . . . x", "offbeat"),
+    // パーカッション (各ジャンルの既定の型の対。差し替えで配置の長さが変わらないよう、元の型と同じ小節数)
+    (
+        "perc_house2",
+        ".:16 . x . . . . x . . x . . . . x | .:16 . x . . . . x . . . . x . x .",
+        "perc_house",
+    ),
+    (
+        "perc_trance2",
+        ".:16 . . x . . x . . . . x . . x .",
+        "perc_trance",
+    ),
+    (
+        "perc_tribal2",
+        "x:16 . . x . . x . x . . x . . x .",
+        "perc_tribal",
+    ),
+    (
+        "perc_euro2",
+        ".:16 . . . x . . x . . . . x . . .",
+        "backbeat",
+    ),
+];
+
+/// ジャンルごとの刻みの候補: [ドロップのハット, ヴァースのハット, クラップ / スネア, オープンハット, パーカッション]。
+/// 先頭が従来の型で、差し替えるのは先頭の clip だけ。候補 1 つの所は型として固定 (ユーロビートのハット C C O -・
+/// ニューディスコ・シンセウェーブの 2・4 拍だけのクラップ・ハウス / ディープハウス / ニューディスコ / トランス /
+/// ユーロビートの裏のオープンハット)、
+/// 空は既に曲ごとに選んでいるパーカッション
+type DrumChoices = [&'static [&'static str]; 5];
+
+fn drum_choices(g: Genre) -> Option<DrumChoices> {
+    const HAT16: &[&str] = &["sixteenths", "hat_skip", "hat_gallop", "hat_8_16"];
+    const HAT8: &[&str] = &["eighths", "hat_8_push", "hat_8_gap"];
+    const CLAP: &[&str] = &["backbeat", "clap_push", "clap_drag"];
+    const OFF: &[&str] = &["offbeat"];
+    const OFF2: &[&str] = &["offbeat", "offbeat", "ohat_24"];
+    const KEEP: &[&str] = &[];
+    const BACK: &[&str] = &["backbeat"];
+    Some(match g {
+        Genre::House => [HAT16, HAT8, CLAP, OFF, &["perc_house", "perc_house2"]],
+        Genre::DeepHouse => [HAT16, HAT8, CLAP, OFF, KEEP],
+        // ニューディスコ・シンセウェーブは 2・4 拍だけのクラップ / ゲートのスネアが型 (`nudisco_sound`・`synthwave_sound`)
+        Genre::NuDisco => [HAT16, HAT8, BACK, OFF, KEEP],
+        Genre::Trance => [HAT16, HAT8, CLAP, OFF, &["perc_trance", "perc_trance2"]],
+        Genre::Edm => [HAT16, HAT8, CLAP, OFF2, &["perc_tribal", "perc_tribal2"]],
+        Genre::Techno => [HAT16, HAT8, CLAP, OFF2, KEEP],
+        // シンセウェーブの 16 分は 2 小節周期のフリック付き (`synthwave::verse_beat` の `sw_hat`) が型なので、
+        // 8 分 + 16 分の型を 1/3 だけ
+        Genre::Synthwave => [&["sw_hat", "sw_hat", "sw_hat_8_16"], HAT8, BACK, OFF2, KEEP],
+        Genre::Eurobeat => [
+            &["euro_hat"],
+            &["four"],
+            CLAP,
+            OFF,
+            &["backbeat", "perc_euro2"],
+        ],
+        // ダブステップはハーフタイム・ジャングルの要素を曲ごとに選ぶ (`dubstep::half_time`・`jungle`)。
+        // チップチューンは 2A03 の 3 声のドラムの型 (`chip_section`)
+        Genre::Dubstep | Genre::Chiptune => return None,
+    })
+}
+
+/// ドロップ (リフ) とヴァースのハット・クラップ / スネア・オープンハット・パーカッションの刻みを、曲ごとに部品ごとの
+/// 乱数の系列 (`drum-groove-*`) で候補から選んで差し替える。2 回目以降のドロップは 3 割でハットを次の候補へ進める
+/// (後半の山で刻みが変わる)。セットアップ・イントロ・ビルド・ブレイク・アウトロと、展開直前の変化・フィルの clip は
+/// そのまま。候補は元の型と同じ小節数 (配置の長さを変えない)。編曲の最後 (`accents` とジャンル固有の差し替えの後) に呼ぶ
+pub(super) fn drum_grooves(b: &mut Builder, p: &Plan) {
+    let Some(ch) = drum_choices(p.genre) else {
+        return;
+    };
+    let pick = |i: usize, key: &str| -> Option<&'static str> {
+        (!ch[i].is_empty()).then(|| *Rng::new(p.seed, key).pick(ch[i]))
+    };
+    let hat16 = pick(0, "drum-groove-hat16");
+    let hat8 = pick(1, "drum-groove-hat8");
+    let clap = pick(2, "drum-groove-clap");
+    let ohat = pick(3, "drum-groove-ohat");
+    let perc = pick(4, "drum-groove-perc");
+    let mut later = Rng::new(p.seed, "drum-groove-later");
+    let mut drops = 0;
+    // (開始, 終了, ドロップか, ハット)
+    let mut secs: Vec<(u32, u32, bool, Option<&str>)> = vec![];
+    for s in &p.secs {
+        let (drop, h) = match s.part {
+            Part::Drop | Part::Riff => {
+                drops += 1;
+                let h = match hat16 {
+                    Some(h) if drops > 1 && later.chance(0.3) => {
+                        let i = ch[0].iter().position(|x| *x == h).unwrap_or(0);
+                        Some(ch[0][(i + 1) % ch[0].len()])
+                    }
+                    h => h,
+                };
+                (true, h)
+            }
+            Part::Verse => (false, hat8),
+            _ => continue,
+        };
+        secs.push((s.at, s.end(), drop, h));
+    }
+    let backbeat = if family(p.genre) == Family::Euro {
+        "snare"
+    } else {
+        "clap"
+    };
+    let perc_from = p.kit.perc;
+    for t in b.tracks.iter_mut() {
+        let name = t.name.clone();
+        for pl in t.clips.iter_mut().filter(|c| c.param.is_none()) {
+            let bar = pl.at.bar;
+            let Some(&(_, _, drop, h)) = secs.iter().find(|s| (s.0..s.1).contains(&bar)) else {
+                continue;
+            };
+            let first = |i: usize| ch[i].first().copied();
+            let to = match (name.as_str(), pl.clip.as_str()) {
+                ("hat", c) if drop && Some(c) == first(0) => h,
+                ("hat", c) if !drop && Some(c) == first(1) => h,
+                (n, "backbeat") if n == backbeat => clap,
+                ("ohat", "offbeat") => ohat,
+                ("perc", c) if c == perc_from => perc,
+                _ => None,
+            };
+            if let Some(to) = to {
+                pl.clip = to.into();
+            }
+        }
+    }
 }

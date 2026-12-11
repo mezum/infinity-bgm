@@ -3694,6 +3694,9 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     for &(name, text, ..) in rhythm::BASS {
         b.notes(name, text);
     }
+    for &(name, text, _) in rhythm::DRUMS {
+        b.notes(name, text);
+    }
     sound::define_tracks(b, p);
     // サイドチェインコンプのリリース (ms) は音作りをした SOUND_BPM での値。拍に対する戻り方が同じになるよう
     // テンポで伸縮する (120 BPM で 1.2 倍、160 BPM で 0.9 倍)
@@ -3733,6 +3736,8 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     if p.genre == Genre::Synthwave {
         sound::synthwave::verse_beat(b, p);
     }
+    // ドロップ・ヴァースのドラムの刻みを曲ごとに選ぶ (docs/sound_design.md「ドラムの刻みの変種」)
+    rhythm::drum_grooves(b, p);
 }
 
 /// ブレイク明けのビルドでキックをフェードインする型と重み。None のジャンルは使わない (今はトランスだけ)
