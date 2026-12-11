@@ -6,6 +6,7 @@
 //!   1 つの領域でしか使わない補助はその領域のファイルに置き、レポートからは `super::super::<領域>::*` で使う
 
 mod common;
+mod expression;
 mod harmony;
 mod melody;
 mod mood;

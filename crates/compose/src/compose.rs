@@ -364,6 +364,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     layer_low(&mut b, &plan);
     harmonize(&b, &plan, &harm, &mut mel);
     chop_euro(&plan, &mut mel);
+    spread_euro(&plan, &harm, &mut mel);
     underpin(&plan, &harm, &mut mel);
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
@@ -373,6 +374,8 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     sound::balance(&mut b, &plan);
     sound::groove(&mut b, &plan);
     form::gaps(&mut b, &plan);
+    // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)
+    sound::expression::apply(&mut b, &plan);
     let mut score = b.finish(&plan);
     if genre == Genre::Techno {
         sound::techno::level_rumble(&mut score);
@@ -2867,6 +2870,130 @@ fn chop_euro(p: &Plan, mel: &mut Mel) {
     }
 }
 
+/// ハモリ (harm・harmb) の鳴る区間 (16 分単位の [頭, 終わり))
+fn harm_spans(mel: &Mel) -> Vec<(i32, i32)> {
+    HARM_TRACKS
+        .iter()
+        .filter_map(|n| mel.tracks.get(n))
+        .flat_map(|mt| mt.notes.iter().map(|n| (n.start, n.end())))
+        .collect()
+}
+
+/// 主旋律の音 `n` の下に段 `st` の音を置けるか (下支え・分散和音で共通): そのときのコードの構成音 (dim / sus はその構成音、
+/// 借用和音のスケール外の構成音は除く)、主旋律の 3〜9 半音下 (増 4 度を除く)、[`UNDER_FLOOR`] 以上、主旋律・構成音と
+/// 半音でぶつからない、分数コードのベース音でない
+fn below_tone_ok(p: &Plan, h: &Harm, mt: &MelTrack, n: &Note, st: i32) -> bool {
+    let pitch = |x: &Note| p.root + mel_pitch(p, mt, x);
+    let top = pitch(n);
+    let hp = pitch(&Note {
+        step: st,
+        acc: h.alt(n.start, st),
+        ..*n
+    });
+    let hpc = h.pc(n.start, st);
+    let c = h.chord(n.start);
+    let near = |x: i32, y: i32| [1, 11].contains(&(x - y).rem_euclid(12));
+    let toks: Vec<&str> = p.chords[(n.start / BAR) as usize]
+        .split_whitespace()
+        .collect();
+    let k = (n.start % BAR) as usize * toks.len() / BAR as usize;
+    let slash = Chord::parse(toks[k])
+        .ok()
+        .and_then(|c| c.bass)
+        .map(|(d, a)| (p.scale.semis(d - 1) + a).rem_euclid(12));
+    h.is_ct(n.start, st)
+        && (3..=9).contains(&(top - hp))
+        && top - hp != 6
+        && hp >= UNDER_FLOOR
+        && !near(hpc, top)
+        && slash != Some(hpc)
+        && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(hpc, pc))
+}
+
+/// 連打を分散和音にする展開の出る曲の割合
+const SPREAD_CHANCE: f64 = 0.5;
+/// 分散和音の形: 拍の中の 2・3・4 番目の 16 分に置く音 (旋律の下に置ける構成音を上から 0, 1, 2 と数えた番号。
+/// 足りなければいちばん下)。折り返し (E C G C)・下行 (E C G G、3 音あれば E C A G)・1 音飛ばし (E G C G)
+const SPREAD_SHAPES: [[usize; 3]; 3] = [[0, 1, 0], [0, 1, 2], [1, 0, 1]];
+/// 分散した音の強さ (連打の弱い打 70〜74 より弱い。旋律の音がいちばん強い)
+const SPREAD_VEL: u8 = 66;
+/// 分散した音を入れる Mel のトラックと、元の主旋律の Mel のトラック (鳴らすトラックも同じ)
+const SPREAD_TRACKS: [(&str, &str); 2] = [("spread", "lead"), ("spread_v", "vox")];
+
+/// ユーロビートの連打 (`chop_euro`) の一部を分散和音にする展開 (docs/melody.md 6.15)。曲ごとに専用の乱数で
+/// [`SPREAD_CHANCE`] の曲だけ、形 ([`SPREAD_SHAPES`]) と対象 (2 回目以降のサビの lead か、A / B / C メロの vox) を決める。
+/// 拍の頭と元の音の頭は旋律の音のまま残し、拍の中の 2〜4 番目の連打だけを、旋律の下のコードの構成音
+/// ([`below_tone_ok`]。下支えと同じ選び方) に動かす。置ける構成音が 2 つ未満の拍・ハモリの鳴る所は連打のまま。
+/// 分散した音は別の clip (接頭辞 `spread`) に置き、元の clip のその打は休符になる (clip 名の末尾 `_arp_rep`)
+fn spread_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
+    if p.genre != Genre::Eurobeat {
+        return;
+    }
+    let mut rng = Rng::new(mixed_seed(p.genre, p.seed), "euro-spread");
+    if !rng.chance(SPREAD_CHANCE) {
+        return;
+    }
+    let shape = *rng.pick(&SPREAD_SHAPES);
+    let verse = rng.chance(0.5);
+    let ((name, src), parts): (_, &[Part]) = if verse {
+        (SPREAD_TRACKS[1], &[AMelo, BMelo, Bridge])
+    } else {
+        (SPREAD_TRACKS[0], &[Drop])
+    };
+    let ranges: Vec<(i32, i32)> = p
+        .secs
+        .iter()
+        .filter(|s| parts.contains(&s.part) && (verse || s.idx > 0))
+        .map(|s| (s.t(), s.t() + s.bars as i32 * BAR))
+        .collect();
+    let harm = harm_spans(mel);
+    let Some(mt) = mel.tracks.get(src) else {
+        return;
+    };
+    let mut out: Vec<Note> = vec![];
+    let mut gone = std::collections::BTreeSet::new();
+    for (i, n) in mt.notes.iter().enumerate() {
+        let pos = n.start.rem_euclid(4);
+        if n.role != melody::Role::Repeat
+            || pos == 0
+            || !ranges.iter().any(|r| (r.0..r.1).contains(&n.start))
+            || harm.iter().any(|&(a, e)| a <= n.start && n.start < e)
+        {
+            continue;
+        }
+        let tones: Vec<i32> = (1..=6)
+            .map(|d| n.step - d)
+            .filter(|&st| below_tone_ok(p, h, mt, n, st))
+            .collect();
+        if tones.len() < 2 {
+            continue;
+        }
+        let st = tones[shape[pos as usize - 1].min(tones.len() - 1)];
+        out.push(Note {
+            step: st,
+            acc: h.alt(n.start, st),
+            ..*n
+        });
+        gone.insert(i);
+    }
+    if out.is_empty() {
+        return;
+    }
+    let units = mt
+        .units
+        .iter()
+        .filter(|u| out.iter().any(|n| (u.0..u.0 + u.1).contains(&n.start)))
+        .map(|u| (u.0, u.1, name, u.3))
+        .collect();
+    let mt = mel.tracks.get_mut(src).unwrap();
+    let mut k = 0;
+    mt.notes.retain(|_| {
+        k += 1;
+        !gone.contains(&(k - 1))
+    });
+    mel.tracks.insert(name, MelTrack { notes: out, units });
+}
+
 /// 下支えの音の最低音 (MIDI)。これより下はベース・パッドの低域と濁るので重ねない (E3 = 165 Hz)
 const UNDER_FLOOR: i32 = 52;
 /// 下支えの音の強さ (主旋律は既定の 100、連打は 70〜96、ハモリは 60)。主旋律がいちばん上・いちばん強く聞こえるように
@@ -2892,19 +3019,7 @@ fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
             .iter()
             .any(|s| parts.contains(&s.part) && (s.t()..s.t() + s.bars as i32 * BAR).contains(&t))
     };
-    let slash_pc = |t: i32| {
-        let toks: Vec<&str> = p.chords[(t / BAR) as usize].split_whitespace().collect();
-        let k = (t % BAR) as usize * toks.len() / BAR as usize;
-        Chord::parse(toks[k])
-            .ok()
-            .and_then(|c| c.bass)
-            .map(|(d, a)| (p.scale.semis(d - 1) + a).rem_euclid(12))
-    };
-    let harm: Vec<(i32, i32)> = HARM_TRACKS
-        .iter()
-        .filter_map(|n| mel.tracks.get(n))
-        .flat_map(|mt| mt.notes.iter().map(|n| (n.start, n.end())))
-        .collect();
+    let harm = harm_spans(mel);
     for (name, src) in UNDER_TRACKS {
         let parts: &[Part] = if src == "lead" {
             &[Riff, Drop, Outro]
@@ -2914,7 +3029,6 @@ fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
         let Some(mt) = mel.tracks.get(src) else {
             continue;
         };
-        let pitch = |n: &Note| p.root + mel_pitch(p, mt, n);
         let mut out: Vec<Note> = vec![];
         let mut prev: Option<i32> = None;
         for (i, n) in mt.notes.iter().enumerate() {
@@ -2931,24 +3045,7 @@ fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
             {
                 continue;
             }
-            let top = pitch(n);
-            let c = h.chord(n.start);
-            let near = |x: i32, y: i32| [1, 11].contains(&(x - y).rem_euclid(12));
-            let ok = |st: i32| {
-                let hp = pitch(&Note {
-                    step: st,
-                    acc: h.alt(n.start, st),
-                    ..*n
-                });
-                let hpc = h.pc(n.start, st);
-                h.is_ct(n.start, st)
-                    && (3..=9).contains(&(top - hp))
-                    && top - hp != 6
-                    && hp >= UNDER_FLOOR
-                    && !near(hpc, top)
-                    && slash_pc(n.start) != Some(hpc)
-                    && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(hpc, pc))
-            };
+            let ok = |st: i32| below_tone_ok(p, h, mt, n, st);
             let pick = prev.filter(|&st| ok(st)).or_else(|| {
                 [0, 2, 1].into_iter().find_map(|k| {
                     (1..=6)
@@ -3079,11 +3176,20 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
             })
         })
         .collect();
+    // 分散和音の音の位置 (鳴らすトラック, 16 分)
+    let spread_at: Vec<(&str, i32)> = SPREAD_TRACKS
+        .iter()
+        .filter_map(|&(m, t)| mel.tracks.get(m).map(|mt| (t, mt)))
+        .flat_map(|(t, mt)| mt.notes.iter().map(move |n| (t, n.start)))
+        .collect();
     for (track, mut mt) in mel.tracks {
         // ハモリはリードのトラックに、弱い音で重ねる
         let harm = HARM_TRACKS.iter().position(|&x| x == track);
         // 下支え (underpin) は元の主旋律のトラックに、ハモリより弱い音で重ねる
         let under = UNDER_TRACKS.iter().find(|u| u.0 == track).map(|u| u.1);
+        // 分散和音 (spread_euro) も元の主旋律のトラックに置く
+        let spread = SPREAD_TRACKS.iter().find(|u| u.0 == track).map(|u| u.1);
+        let under = under.or(spread);
         let track = match ROLL_TRACKS.iter().find(|r| r.0 == track) {
             Some(r) => r.1,
             None if harm.is_some() => "lead",
@@ -3156,7 +3262,17 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                     // 名前はトラックをまたいで一意にする (イントロ・アウトロの tease とヴァースの tease など)
                     // 16 分の連打に刻んだ clip (chop_euro) は名前の末尾で区別する (指標は連打を 1 音にまとめて数える)
                     let chop = notes.iter().any(|n| n.role == melody::Role::Repeat);
-                    let suffix = if chop { stats::CHOP_SUFFIX } else { "" };
+                    // 連打の一部を分散和音に移した主旋律の clip は末尾 `_arp_rep` (指標は休符をまたいで同じ高さの音をまとめる)
+                    let holed = harm.is_none()
+                        && under.is_none()
+                        && spread_at
+                            .iter()
+                            .any(|&(t, x)| t == track && (start..start + len).contains(&x));
+                    let suffix = match (chop, holed) {
+                        (true, true) => stats::SPREAD_CHOP_SUFFIX,
+                        (true, false) => stats::CHOP_SUFFIX,
+                        _ => "",
+                    };
                     let c = count.entry(material).or_insert(0);
                     let name = loop {
                         *c += 1;
@@ -3166,7 +3282,13 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                         }
                     };
                     let mut seq = melody::to_seq(pickup, &notes, len);
-                    if let Some(v) = harm.map(|k| HARM_VEL[k]).or(under.map(|_| UNDER_VEL)) {
+                    let v = match (harm, spread, under) {
+                        (Some(k), ..) => Some(HARM_VEL[k]),
+                        (_, Some(_), _) => Some(SPREAD_VEL),
+                        (_, _, Some(_)) => Some(UNDER_VEL),
+                        _ => None,
+                    };
+                    if let Some(v) = v {
                         for t in &mut seq.0 {
                             if let crate::score::Token::Note { vel, .. } = t {
                                 *vel = Some(v);

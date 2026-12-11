@@ -208,6 +208,14 @@ pub enum Preset {
     SynthArp,
     SynthLead,
     SynthKeys,
+    /// 候補が 1 つだった役割の追加 (docs/sound_design.md「プリセットの追加 (候補が 1〜2 個の役割)」)
+    SynthSawBass,
+    SynthPolyPad,
+    SynthSquareLead,
+    DeepStringPad,
+    TechnoPulseDrone,
+    TechnoFmPluck,
+    DubBellKeys,
     /// 以下は楽器系 (鍵盤・ストリングス・ギター)
     Rhodes,
     Wurli,
@@ -1386,6 +1394,91 @@ impl Preset {
                     release: 0.05,
                 };
                 route(&mut s, ModSrc::Env2, ModDst::Fm, 0.6);
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.3);
+                route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.3);
+            }
+            // --- 候補が 1 つだった役割の追加 (docs/sound_design.md「プリセットの追加」) ---
+            Preset::SynthSawBass => {
+                // シンセウェーブのプラックベース (synth_bass の別案): saw × 2 の薄いデチューン + サインのサブ、
+                // レゾナンスのあるローパス 450 Hz を深いエンベロープ (120 ms) で弾く。サステインを低くして 8 分で跳ねる。モノ
+                (s.unison, s.detune, s.spread) = (2, 0.06, 0.2);
+                (s.sub, s.voices) = (0.45, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 0.2, 0.3, 0.06);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 450.0, 0.35, 2.2, 0.12);
+            }
+            Preset::SynthPolyPad => {
+                // シンセウェーブのポリパッド (synth_pad の別案、OB 風): saw × 2 + パルス 0.4、暗いローパス 900 Hz を
+                // フィルタエンベロープで 1.2 秒かけて開き、持続は半分ほど開いたまま。立ち上がり 0.5 秒
+                (s.unison, s.detune, s.spread) = (2, 0.1, 0.8);
+                (s.osc2, s.osc2_level, s.osc2_pitch, s.duty) = (Wave::Pulse, 0.4, 0.0, 0.4);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.5, 1.2, 0.85, 1.0);
+                (f.mode, f.cutoff, f.reso, f.env) = (FilterMode::Lp, 900.0, 0.15, 1.2);
+                (f.attack, f.decay, f.sustain, f.release) = (1.2, 1.5, 0.6, 1.0);
+            }
+            Preset::SynthSquareLead => {
+                // シンセウェーブの矩形波のリード (synth_lead の別案): パルス 0.45 + 1 オクターブ下の矩形波 (胴)、
+                // ローパス 2.6 kHz、モノのグライド 40 ms、遅れて掛かるビブラート (5.5 Hz ±0.2 半音、0.35 秒後)
+                (s.osc, s.duty) = (Wave::Pulse, 0.45);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.3, -12.0);
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.04, 0.006, 0.5, 0.7, 0.2);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 2600.0, 0.1, 0.4, 0.2);
+                s.lfo1 = LfoParams {
+                    rate: 5.5,
+                    delay: 0.35,
+                    ..Default::default()
+                };
+                route(&mut s, ModSrc::Lfo1, ModDst::Pitch, 0.2);
+            }
+            Preset::DeepStringPad => {
+                // ディープハウスのストリングマシン風のパッド (deep_pad の別案): saw × 3 + 1 オクターブ上の saw を薄く、
+                // ローパス 700 Hz、立ち上がり 0.7 秒、遅いビブラート (アンサンブルの揺れ)。フィルタの LFO は作曲が足す
+                (s.unison, s.detune, s.spread) = (3, 0.08, 0.9);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.2, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.7, 1.5, 0.9, 1.3);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 700.0, 0.1);
+                vib(&mut s, 4.5, 0.0, 0.08);
+            }
+            Preset::TechnoPulseDrone => {
+                // テクノのパルスのドローン (techno_drone の別案): パルス 0.3 × 2 + サブの胴、レゾナンスのあるローパス
+                // 600 Hz を 32 拍の LFO で深めに (0.8 oct) 開閉する。ノイズは無し (techno_drone より芯が細く硬い)
+                (s.osc, s.duty) = (Wave::Pulse, 0.3);
+                (s.unison, s.detune, s.spread) = (2, 0.08, 0.7);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 1.0, 1.0, 0.9, 1.2);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 600.0, 0.35);
+                (f.lfo_depth, f.lfo_period) = (0.8, 32.0);
+            }
+            Preset::TechnoFmPluck => {
+                // テクノの FM のプラック (techno_pluck の別案): 比 2 の FM を頭だけ深く (env2 60 ms) した金属的な粒、
+                // ローパス 3 kHz、減衰 0.2 秒
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 2.0, 0.2);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.2, 0.0, 0.1);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 3000.0, 0.1);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.06,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 2.0);
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.3);
+            }
+            Preset::DubBellKeys => {
+                // ダブステップのベルの鍵盤 (dub_keys の別案): 比 4 の FM の鐘を頭 (env2 250 ms) で深くして長く残す
+                // + 1 オクターブ上のサインを薄く、ローパス 2.4 kHz、減衰 2 秒。高い音ほど変調を浅く
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 4.0, 0.15);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.15, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.002, 2.0, 0.05, 0.6);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 2400.0, 0.05);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.25,
+                    sustain: 0.0,
+                    release: 0.1,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 0.8);
                 route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.3);
                 route(&mut s, ModSrc::Keytrack, ModDst::Decay, -0.3);
             }

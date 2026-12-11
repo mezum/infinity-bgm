@@ -2,9 +2,12 @@
 //! (名前と指標の対応は docs/metrics.md)。回帰テストはここに置かない
 
 mod examples;
+mod expression;
 mod harmony;
 mod melody;
 mod mood;
+mod presets;
+mod sameness;
 mod sound;
 mod structure;
 mod title;

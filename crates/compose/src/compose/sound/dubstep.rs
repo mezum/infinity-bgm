@@ -411,9 +411,17 @@ fn steps(b: &mut Builder, segs: &[(f32, f32)]) -> String {
     b.env(&format!("wob_{}", name.join("_")), &text.join(" "), false)
 }
 
+/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
+pub(crate) const BELL_KEYS_GAIN: f32 = 1.06;
+
 /// ダブステップの音程のあるパートのトラック
 pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "dubstep-sound");
+    // 鍵盤 (コード・主題) の音色: dub_keys かベルの鍵盤 (専用の乱数。倍率はソロの RMS を揃える音量)
+    let (keys_p, keys_g) = *Rng::new(p.seed, "preset:dubstep").pick(&[
+        (Preset::DubKeys, 1.0),
+        (Preset::DubBellKeys, BELL_KEYS_GAIN),
+    ]);
     let lo = p.lead_oct;
     let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;
 
@@ -523,8 +531,8 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     // まばらなコード: 鍵盤の和音を 1 拍目 (+ 2 拍目の裏) に置き、付点 8 分のディレイで余韻を伸ばす
     b.track(
         "chords",
-        synth(Preset::DubKeys, |s| s.decay = 1.2),
-        0.14,
+        synth(keys_p, |s| s.decay = 1.2),
+        0.14 * keys_g,
         -0.15,
         vec![
             fx!(Eq {
@@ -593,8 +601,8 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     // 鍵盤 (イントロの予告・落ちサビの主題)
     b.track(
         "keys",
-        synth(Preset::DubKeys, |_| {}),
-        0.28,
+        synth(keys_p, |_| {}),
+        0.28 * keys_g,
         -0.1,
         vec![
             fx!(Eq {
