@@ -237,6 +237,24 @@ pub fn is_under(clip: &str) -> bool {
     clip.starts_with(UNDER_PREFIX)
 }
 
+/// ユーロビートの連打の一部を分散和音にした音 (docs/melody.md 6.15) の clip の名前の接頭辞。旋律の線の指標
+/// ([`expand`] ほか) からは除き (元の clip の連打の続きとみなす)、鳴っている粒 ([`expand_hits`]) には数える
+pub const SPREAD_PREFIX: &str = "spread";
+
+pub fn is_spread(clip: &str) -> bool {
+    clip.starts_with(SPREAD_PREFIX)
+}
+
+/// 連打の一部を分散和音に移した主旋律の clip の名前の接尾辞 ([`is_chop`] でもある)。旋律の指標は、1 拍未満の休符
+/// (分散和音に移した打) をまたいで同じ高さの音を 1 音にまとめる
+pub const SPREAD_CHOP_SUFFIX: &str = "_arp_rep";
+
+/// トラックの分散和音の clip の音だけを展開する
+#[cfg(test)]
+pub(crate) fn expand_spread(s: &Score, track: &str) -> Vec<Ev> {
+    expand_opt(s, track, Sel::Spread, false, false)
+}
+
 /// トラックの下支えの clip の音だけを展開する
 #[cfg(test)]
 pub(crate) fn expand_under(s: &Score, track: &str) -> Vec<Ev> {
@@ -269,6 +287,7 @@ enum Sel {
     Harm,
     Roll,
     Under,
+    Spread,
 }
 
 /// トラックの `follow: chord` の配置のうち、単音で鳴らす音だけを展開する (和音のトークンは飛ばす)。
@@ -294,6 +313,8 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
             Sel::Roll
         } else if is_under(&p.clip) {
             Sel::Under
+        } else if is_spread(&p.clip) && (merge_chop || sel == Sel::Spread) {
+            Sel::Spread
         } else {
             Sel::Main
         };
@@ -307,6 +328,8 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
         let chop = merge_chop && is_chop(&p.clip);
+        // 分散和音に移した打の休符 (1 拍未満) をまたいで、同じ高さの音を 1 音にまとめる
+        let holed = merge_chop && p.clip.ends_with(SPREAD_CHOP_SUFFIX);
         let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
         let tf = Transform {
             transpose: p.transpose,
@@ -344,10 +367,16 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
                                 .fold(0u16, |m, &x| m | 1 << (croot + x).rem_euclid(12))
                         });
                         let joined = out.last().is_some_and(|l| {
-                            l.midi == midi && (tied || (chop && (l.beat + l.dur - b).abs() < 1e-9))
+                            let gap = b - (l.beat + l.dur);
+                            l.midi == midi
+                                && (tied
+                                    || (chop && gap.abs() < 1e-9)
+                                    || (holed && gap > -1e-9 && gap < 1.0 - 1e-9))
                         });
                         if joined {
-                            out.last_mut().unwrap().dur += dur;
+                            let l = out.last_mut().unwrap();
+                            // 休符をまたいでまとめたときは休符の分も伸ばす
+                            l.dur = b + dur - l.beat;
                         } else {
                             out.push(Ev {
                                 beat: b,
@@ -377,7 +406,11 @@ pub(crate) fn chord_voicings(s: &Score, track: &str) -> Vec<(f64, Vec<i32>)> {
     };
     let mut out = vec![];
     for p in t.clips.iter().filter(|p| {
-        p.param.is_none() && !is_harm(&p.clip) && !is_roll(&p.clip) && !is_under(&p.clip)
+        p.param.is_none()
+            && !is_harm(&p.clip)
+            && !is_roll(&p.clip)
+            && !is_under(&p.clip)
+            && !is_spread(&p.clip)
     }) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
@@ -433,11 +466,9 @@ pub fn kick_beats(s: &Score) -> Vec<f64> {
 
 /// 発音数 (和音は 1 つと数える)
 fn onsets(s: &Score, track: &crate::score::Track, cx: &Ctx, counts: &mut [usize]) {
-    for p in track
-        .clips
-        .iter()
-        .filter(|p| !is_harm(&p.clip) && !is_roll(&p.clip) && !is_under(&p.clip))
-    {
+    for p in track.clips.iter().filter(|p| {
+        !is_harm(&p.clip) && !is_roll(&p.clip) && !is_under(&p.clip) && !is_spread(&p.clip)
+    }) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
         let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
@@ -618,7 +649,11 @@ pub fn analyze(s: &Score) -> MelodyStats {
         .filter(|t| MELODY_TRACKS.contains(&t.name.as_str()))
     {
         for p in t.clips.iter().filter(|p| {
-            p.param.is_none() && !is_harm(&p.clip) && !is_roll(&p.clip) && !is_under(&p.clip)
+            p.param.is_none()
+                && !is_harm(&p.clip)
+                && !is_roll(&p.clip)
+                && !is_under(&p.clip)
+                && !is_spread(&p.clip)
         }) {
             let clip = &s.clips[&p.clip];
             if clip.notes.is_none() {
