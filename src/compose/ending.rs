@@ -165,10 +165,14 @@ fn tonic_only(text: &str) -> String {
 /// セットアップのベース (次のセクションのベースの前触れ)。各セクションを置いた後に呼ぶ。
 /// パターンは次のセクションの頭のベース (イントロは 8 分裏、チップチューンは 8 分のオクターブ) を主音とオクターブだけに
 /// したもの (コードはセットアップの間主和音なので `follow: root` で主音になる)。同じトラック・同じ音域で、
+/// 4 小節ごとの最後の小節 (4・8 小節目。後半から入る型は 8 小節目だけ) は、続く区間のベースに実際に出てくる 2 つ目の音
+/// (次のセクションの頭から 16 小節のコードのルートで、主音と違う最初のもの。同じ高さ) にして動きを予告する。
 /// 次のセクションの最初のコードのルートが違えば、最後の小節の最後の 8 分にスケール上の 1 音下からのアプローチを置く。
+/// 2 つ目の音とアプローチは、重ねる繋ぎで前の曲の重なる小節と半音でぶつかるなら使わない。
 /// フィルタを開くイントロの前は、イントロの頭と同じ閉じたフィルタ (150 Hz) で鳴らし、そのままイントロで開く
 pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
-    use super::rhythm::{BASS, approach, next_root};
+    use super::rhythm::{BASS, approach, next_root, root_degree};
+    use crate::score::{Follow, Placement, Pos};
     let s = &p.secs[0];
     let track = if family(p.genre) == Family::Chip {
         "tri"
@@ -181,7 +185,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
         let pl = t
             .clips
             .iter()
-            .find(|c| c.param.is_none() && c.at == crate::score::Pos::bar(x.at))?;
+            .find(|c| c.param.is_none() && c.at == Pos::bar(x.at))?;
         Some(pl.clip.trim_end_matches("_f").to_string())
     });
     // 次のセクションの頭にベースが無いとき (今の型には無い) は従来のジャンルの定番
@@ -202,21 +206,83 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
         SetupBass::Half => s.at + n / 2,
         _ => s.at,
     };
-    // アプローチの音 (次のルートのスケール上の 1 音下) が重ねる繋ぎの前の曲と半音でぶつかるなら置かない
-    let clear = |t: i32| {
-        let pc = (p.root + p.scale.semis(t - 2)).rem_euclid(12);
-        super::rubs(p.setup_avoid, 1 << pc) == 0
+    // 度数 t の音が重ねる繋ぎの前の曲の `bar` 小節目に重なる音と半音でぶつからないか
+    let clear = |t: i32, bar: u32| {
+        let pc = (p.root + p.scale.semis(t - 1)).rem_euclid(12);
+        super::rubs(p.setup_avoid[(bar - s.at) as usize], 1 << pc) == 0
     };
-    match next.and_then(|_| next_root(p, last)).filter(|&t| clear(t)) {
-        Some(t) => {
-            b.put(track, &clip, a, last - a);
-            // 最後の 8 分を空けた版 (無いパターンは付点 2 分) + アプローチ
-            let f = tonic_only(fill.unwrap_or("1:2. .:4"));
-            let f = b.notes(&format!("{pat}_setup_f"), &f);
-            b.put(track, &f, last, 1);
-            approach(b, p, track, last, Some(t));
+    // 2 つ目の音を鳴らす小節 (4 小節ごとの最後の小節で、ベースが鳴っているもの)
+    let x_bars: Vec<u32> = (s.at + 3..s.end()).step_by(4).filter(|&x| x >= a).collect();
+    // 2 つ目の音: 次のセクションの頭から 16 小節のコードのルート (度数, 小節, 小節内の位置) のうち、セットアップの音と違う
+    // 最初のもので、鳴らす小節で前の曲とぶつからないもの
+    let own = root_degree(&p.chords[s.at as usize - 1]);
+    let second = next.and_then(|x| {
+        let from = x.at as usize - 1;
+        (from..(from + 16).min(p.chords.len()))
+            .flat_map(|i| {
+                p.chords[i]
+                    .split_whitespace()
+                    .enumerate()
+                    .map(move |(k, c)| (root_degree(c), i, k))
+            })
+            .filter_map(|(t, i, k)| Some((t?, i, k)))
+            .find(|&(t, _, _)| Some(t) != own && x_bars.iter().all(|&bar| clear(t, bar)))
+    });
+    // アプローチの音 (次のルートのスケール上の 1 音下)
+    let appr = next
+        .and_then(|_| next_root(p, last))
+        .filter(|&t| clear(t - 1, last));
+    let fclip = appr.map(|_| {
+        // 最後の 8 分を空けた版 (無いパターンは付点 2 分)
+        let f = tonic_only(fill.unwrap_or("1:2. .:4"));
+        b.notes(&format!("{pat}_setup_f"), &f)
+    });
+    let (follow, octave) = b.defaults.get(track).copied().unwrap_or_default();
+    let special =
+        |bar: u32| (second.is_some() && x_bars.contains(&bar)) || (bar == last && fclip.is_some());
+    let mut bar = a;
+    while bar < s.end() {
+        if !special(bar) {
+            let k = (bar..s.end()).take_while(|&x| !special(x)).count() as u32;
+            b.put(track, &clip, bar, k);
+            bar += k;
+            continue;
         }
-        None => b.put(track, &clip, a, s.end() - a),
+        let c = match &fclip {
+            Some(f) if bar == last => f.clone(),
+            _ => clip.clone(),
+        };
+        match second {
+            // 続く区間で鳴る高さ (そのコードのルート位置のオクターブ) で、度数 t へ移す
+            Some((t, i, k)) if x_bars.contains(&bar) => b.place(
+                track,
+                Placement {
+                    clip: c,
+                    at: Pos::bar(bar),
+                    loops: 1,
+                    transpose: t - 1,
+                    octave: octave + p.bass_oct_at(i, k),
+                    follow: Follow::None,
+                    param: None,
+                },
+            ),
+            _ => b.place(
+                track,
+                Placement {
+                    clip: c,
+                    at: Pos::bar(bar),
+                    loops: 1,
+                    transpose: 0,
+                    octave,
+                    follow,
+                    param: None,
+                },
+            ),
+        }
+        bar += 1;
+    }
+    if let Some(t) = appr {
+        approach(b, p, track, last, Some(t));
     }
     if p.setup_bass == SetupBass::Swell
         && let Some(v) = b.tracks.iter().find(|t| t.name == track).map(|t| t.volume)

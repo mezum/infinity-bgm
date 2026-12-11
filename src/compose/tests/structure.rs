@@ -694,8 +694,8 @@ fn tail_link_avoids_semitone_clash() {
 
 /// セットアップ (曲頭の 8 小節、DJ のミックスイン用): 全ジャンル × 60 シードで先頭のセクションが `setup` でちょうど 8 小節、
 /// 鳴るのは打楽器 (キック・サイドチェイン用のゴーストキック・ハット・クラップ / スネア・パーカッション)、変わり目の FX
-/// (リバースのクラッシュ / キック / クラップ・アップリフター)、主音 (とオクターブ) だけのベース (チップチューンは三角波。
-/// 最後の小節は次のコードへのアプローチの音も) だけ。
+/// (リバースのクラッシュ / キック / クラップ・アップリフター)、主音 (とオクターブ) のベース (チップチューンは三角波。
+/// 4・8 小節目は続く区間のベースに同じ高さで出てくる 2 つ目の音 (曲の 9 割以上)、最後の 8 分は次のコードへのアプローチの音も) だけ。
 /// コード楽器 (パッド・コード・アルペジオ) は鳴らない。メロディ (lead / keys / vox) は次のセクションへのアウフタクトとして
 /// 最後の小節 (29 拍目以降) だけ許す
 #[test]
@@ -704,7 +704,7 @@ fn setup_percussion_and_bass() {
         "kick", "kick_sc", "hat", "ohat", "clap", "snare", "perc", "shaker", "crash",
     ];
     let mut bad = vec![];
-    let (mut pickups, mut basses) = (0, 0);
+    let (mut pickups, mut basses, mut seconds) = (0, 0, 0);
     for g in GENRES {
         for seed in 1..=60 {
             let s = generate(g, seed, &Options::default());
@@ -730,12 +730,35 @@ fn setup_percussion_and_bass() {
                 let name = t.name.as_str();
                 if matches!(name, "bass" | "sub" | "tri") {
                     has_bass = true;
-                    // 最後の小節 (29 拍目以降) は次のセクションの最初のコードのルートへのアプローチを許す
+                    // 4・8 小節目 (13〜16・29〜32 拍目) は続く区間のベースに出てくる 2 つ目の音、最後の 8 分は次のセクションの
+                    // 最初のコードのルートへのアプローチを許す。それ以外は主音 (とオクターブ)
+                    let x_bar = |b: f64| (12.0..16.0).contains(&b) || (28.0..31.5).contains(&b);
                     if notes
                         .iter()
-                        .any(|e| e.midi.rem_euclid(12) != tonic && e.beat < 28.0)
+                        .any(|e| e.midi.rem_euclid(12) != tonic && !x_bar(e.beat) && e.beat < 31.5)
                     {
                         bad.push(format!("{g:?} {seed}: {name} が主音以外"));
+                    }
+                    let xs: Vec<i32> = notes
+                        .iter()
+                        .filter(|e| x_bar(e.beat) && e.midi.rem_euclid(12) != tonic)
+                        .map(|e| e.midi)
+                        .collect();
+                    if name == "sub" {
+                        continue;
+                    }
+                    let Some(&low) = xs.iter().min() else {
+                        continue;
+                    };
+                    seconds += 1;
+                    // 2 つ目の音は 1 種類で、続く 16 小節のベースに同じ高さで出てくる
+                    let later: BTreeSet<i32> = stats::expand(&s, name)
+                        .into_iter()
+                        .filter(|e| (32.0..96.0).contains(&e.beat))
+                        .map(|e| e.midi)
+                        .collect();
+                    if xs.iter().any(|x| (x - low) % 12 != 0) || !later.contains(&low) {
+                        bad.push(format!("{g:?} {seed}: 2 つ目の音 {xs:?} が続く区間に無い"));
                     }
                     continue;
                 }
@@ -752,11 +775,12 @@ fn setup_percussion_and_bass() {
             basses += has_bass as usize;
         }
     }
+    let n = GENRES.len() * 60;
     println!(
-        "セットアップの最後の小節のアウフタクト: {pickups} / {n} 曲、ベース {basses} / {n} 曲",
-        n = GENRES.len() * 60
+        "セットアップの最後の小節のアウフタクト: {pickups} / {n} 曲、ベース {basses} / {n} 曲、2 つ目の音 {seconds} / {n} 曲"
     );
-    assert_eq!(basses, GENRES.len() * 60);
+    assert_eq!(basses, n);
+    assert!(seconds * 10 >= n * 9, "2 つ目の音 {seconds} / {n}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
