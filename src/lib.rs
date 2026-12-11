@@ -3,6 +3,7 @@
 //! - `score`: 譜面データ (YAML)
 //! - `synth` / `fx`: 音源とエフェクト (プロパティは譜面から指定)
 //! - `render`: 譜面 → 48 kHz ステレオ PCM + DJ 用メタデータ
+//! - `stretch`: 描画済みの PCM を音程を保ったまま伸縮して読む (DJ のテンポ合わせ)
 //! - `dj`: DJ ミキサー (2 曲をビートマッチして繋ぐ。cpal に依存しない決定的な処理)
 //! - `engine`: 再生エンジン (ワーカー / ミキサー / cpal 出力のスレッド構成と GUI 向け API)
 
@@ -51,6 +52,8 @@ pub mod compose;
 pub mod fx;
 pub mod render;
 pub mod score;
+/// 時間伸縮 (音程を保ったままテンポを変える)
+pub mod stretch;
 pub mod synth;
 /// GUI (AntiWebUI)
 pub mod ui;
