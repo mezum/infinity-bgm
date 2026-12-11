@@ -1292,7 +1292,7 @@ engine.shutdown();                                // drop でも終了する
 ## 開発 (テスト)
 
 ```sh
-cargo test --release                                  # 回帰テスト (159 件、10 コアで約 20 秒)
+cargo test --release                                  # 回帰テスト (160 件、10 コアで約 20 秒)
 cargo test --release -- --ignored <名前> --nocapture  # 計測レポート 1 つ (名前と指標の対応は docs/metrics.md)
 cargo test --release -- --ignored                     # 計測レポート全部 (重い。10 コアで約 35 分、最も長いのは track_cost)
 ```
