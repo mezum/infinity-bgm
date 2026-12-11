@@ -494,3 +494,80 @@ fn lead_rhythm_report() {
         println!("    {name}: {}", v.join(" "));
     }
 }
+
+/// ユーロビートの主旋律のトラックをセクションの種類ごとに数える (docs/melody.md 6.15): 打数/小節 (連打は 1 打ずつ)、
+/// 音の長さの分布 [16 分, 8 分, 付点 8 分〜4 分, それより長い]、和音になっている打の割合 (同じトラックのハモリか下支えが
+/// 鳴っている)、下支えの付いた打の割合。シード `SEEDS` の 5 曲。
+/// `cargo test --release -p ibgm-compose -- --ignored euro_lines_report --nocapture`
+#[test]
+#[ignore]
+fn euro_lines_report() {
+    use std::collections::BTreeMap;
+    // (セクション, トラック) → (打数, 小節, 長さ 4 種, 和音, 下支え)
+    type Row = (usize, u32, [usize; 4], usize, usize);
+    let mut rows: BTreeMap<(String, &str), Row> = BTreeMap::new();
+    for seed in SEEDS {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        for track in ["riff", "lead", "vox", "keys"] {
+            let ev = stats::expand_hits(&s, track);
+            let harm = stats::expand_harm(&s, track);
+            let under = stats::expand_under(&s, track);
+            let sounding = |v: &[stats::Ev], t: f64| {
+                v.iter()
+                    .any(|e| e.beat <= t + 1e-9 && t < e.beat + e.dur - 1e-9)
+            };
+            for sec in &s.sections {
+                let (a, b) = (
+                    (sec.at - 1) as f64 * 4.0,
+                    (sec.at + sec.bars - 1) as f64 * 4.0,
+                );
+                let v: Vec<&stats::Ev> = ev
+                    .iter()
+                    .filter(|e| e.beat >= a - 1e-9 && e.beat < b)
+                    .collect();
+                if v.len() < sec.bars as usize {
+                    continue;
+                }
+                // "sabi 2 (strip)" → "sabi"
+                let kind: String = sec
+                    .name
+                    .split(' ')
+                    .take_while(|w| !w.starts_with(|c: char| c.is_ascii_digit()))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let r = rows.entry((kind, track)).or_default();
+                r.1 += sec.bars;
+                for e in v {
+                    r.0 += 1;
+                    let d = (e.dur * 4.0).round() as i32;
+                    r.2[match d {
+                        ..=1 => 0,
+                        2 => 1,
+                        3 | 4 => 2,
+                        _ => 3,
+                    }] += 1;
+                    let u = sounding(&under, e.beat);
+                    r.3 += (u || sounding(&harm, e.beat)) as usize;
+                    r.4 += u as usize;
+                }
+            }
+        }
+    }
+    println!(
+        "| セクション | トラック | 打数/小節 | 16 分 | 8 分 | 付点 8 分〜4 分 | それより長い | 和音 | 下支え |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for ((kind, track), (n, bars, d, ch, un)) in rows {
+        let f = |x: usize| x as f64 / n.max(1) as f64;
+        println!(
+            "| {kind} | {track} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} |",
+            n as f64 / bars as f64,
+            f(d[0]),
+            f(d[1]),
+            f(d[2]),
+            f(d[3]),
+            f(ch),
+            f(un)
+        );
+    }
+}

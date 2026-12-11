@@ -1124,8 +1124,17 @@ impl LeadRhythm {
         s: &crate::score::Score,
         pick: impl Fn(&crate::score::Section) -> bool,
     ) {
+        self.add_track(s, "lead", pick);
+    }
+
+    pub(super) fn add_track(
+        &mut self,
+        s: &crate::score::Score,
+        track: &str,
+        pick: impl Fn(&crate::score::Section) -> bool,
+    ) {
         // 鳴っている粒で数える (ユーロビートのサビの 16 分の連打は 1 打ずつ)
-        let ev = stats::expand_hits(s, "lead");
+        let ev = stats::expand_hits(s, track);
         for sec in s.sections.iter().filter(|x| pick(x)) {
             let (a, b) = (
                 (sec.at - 1) as f64 * 4.0,
@@ -1231,7 +1240,7 @@ fn eurobeat_chorus_chops() {
         let vels: BTreeSet<Option<u8>> = s
             .clips
             .iter()
-            .filter(|(k, _)| stats::is_chop(k) && !stats::is_harm(k))
+            .filter(|(k, _)| stats::is_chop(k) && !stats::is_harm(k) && !stats::is_under(k))
             .flat_map(|(_, c)| c.notes.iter().flat_map(|n| n.0.iter()))
             .filter_map(|t| match t {
                 crate::score::Token::Note { vel, .. } => Some(*vel),
@@ -1256,6 +1265,104 @@ fn eurobeat_chorus_chops() {
                 "{id}: B メロ {bmelo:.1} 音/小節がサビ {:.1} 以上",
                 r.per_bar()
             ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ユーロビートのボーカル相当の旋律 (A / B / C メロの vox) もサビと同じ 16 分の連打に刻む (docs/melody.md 6.15):
+/// 粒の `MIN_16TH` 以上が 16 分、1 小節 `MIN_PER_BAR` 打以上で、サビより疎 (対比を残す)。落ちサビ (keys) は刻まない
+#[test]
+fn eurobeat_verse_chops() {
+    const MIN_16TH: f64 = 0.8;
+    const MIN_PER_BAR: f64 = 8.0;
+    let mut bad = vec![];
+    for seed in SEEDS.iter().copied().chain(100..110) {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let mut sabi = LeadRhythm::default();
+        sabi.add(&s, is_sabi);
+        for name in ["A melo", "B melo", "bridge"] {
+            let mut r = LeadRhythm::default();
+            r.add_track(&s, "vox", |x| x.name.starts_with(name));
+            if r.bars == 0 {
+                continue;
+            }
+            if r.share(0) < MIN_16TH || r.per_bar() < MIN_PER_BAR || r.per_bar() >= sabi.per_bar() {
+                bad.push(format!(
+                    "seed {seed} {name}: 16 分 {:.2} / 1 小節 {:.1} 打 (サビ {:.1})",
+                    r.share(0),
+                    r.per_bar(),
+                    sabi.per_bar()
+                ));
+            }
+        }
+        let mut q = LeadRhythm::default();
+        q.add_track(&s, "keys", |x| x.name.starts_with("quiet sabi"));
+        if q.bars > 0 && q.share(0) > 0.5 {
+            bad.push(format!("seed {seed} 落ちサビ: 16 分 {:.2}", q.share(0)));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ユーロビートの各主旋律 (シンセリフ・サビ・A / B / C メロ) に下支えの音が付き、旋律が最上声 (docs/melody.md 6.15):
+/// 下支えの音は同じトラックの主旋律の打と同時に始まり、主旋律の 3〜9 半音下 (増 4 度を除く)、コードの構成音、
+/// MIDI 52 以上、主旋律より弱い。主旋律の打のうち下支えかハモリで和音になる割合が、ボーカル相当・サビは
+/// `MIN_VERSE`、シンセリフ (3+3+2 の頭だけ) は `MIN_RIFF` 以上
+#[test]
+fn eurobeat_underpin() {
+    const MIN_VERSE: f64 = 0.6;
+    const MIN_RIFF: f64 = 0.25;
+    let mut bad = vec![];
+    for seed in SEEDS.iter().copied().chain(100..110) {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let id = format!("seed {seed}");
+        for (track, min) in [("riff", MIN_RIFF), ("lead", MIN_VERSE), ("vox", MIN_VERSE)] {
+            let main = stats::expand_hits(&s, track);
+            let harm = stats::expand_harm(&s, track);
+            let under = stats::expand_under(&s, track);
+            for u in &under {
+                let Some(m) = main.iter().find(|m| (m.beat - u.beat).abs() < 1e-6) else {
+                    bad.push(format!(
+                        "{id} {track}: {:.2} 拍の下支えに主旋律の打が無い",
+                        u.beat
+                    ));
+                    continue;
+                };
+                let iv = m.midi - u.midi;
+                if !(3..=9).contains(&iv)
+                    || iv == 6
+                    || u.midi < 52
+                    || u.mask >> u.midi.rem_euclid(12) & 1 == 0
+                {
+                    bad.push(format!(
+                        "{id} {track}: {:.2} 拍 主旋律 {} / 下支え {} (構成音 {:012b})",
+                        u.beat, m.midi, u.midi, u.mask
+                    ));
+                }
+            }
+            let sounding = |v: &[stats::Ev], t: f64| {
+                v.iter()
+                    .any(|e| e.beat <= t + 1e-9 && t < e.beat + e.dur - 1e-9)
+            };
+            let chord = main
+                .iter()
+                .filter(|m| sounding(&under, m.beat) || sounding(&harm, m.beat))
+                .count();
+            let share = chord as f64 / main.len().max(1) as f64;
+            if !main.is_empty() && share < min {
+                bad.push(format!("{id} {track}: 和音の打 {share:.2}"));
+            }
+        }
+        // 下支えは主旋律 (連打の弱い打 70 以上) より弱い
+        for (k, c) in s.clips.iter().filter(|(k, _)| stats::is_under(k)) {
+            for t in c.notes.iter().flat_map(|n| n.0.iter()) {
+                if let crate::score::Token::Note { vel, .. } = t
+                    && vel.is_none_or(|v| v >= 70)
+                {
+                    bad.push(format!("{id}: {k} のベロシティ {vel:?}"));
+                }
+            }
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

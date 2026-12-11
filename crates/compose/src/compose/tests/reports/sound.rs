@@ -1592,7 +1592,7 @@ fn roll_loudness() {
 #[ignore]
 fn euro_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..105).collect();
-    let rows: Vec<(u64, f64, f64)> = std::thread::scope(|sc| {
+    let rows: Vec<(u64, f64, f64, Mix)> = std::thread::scope(|sc| {
         let hs: Vec<_> = seeds
             .iter()
             .map(|&seed| {
@@ -1600,15 +1600,21 @@ fn euro_loudness() {
                     let s = generate(Genre::Eurobeat, seed, &Options::default());
                     let pcm = crate::render(&s).unwrap().pcm;
                     let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    (seed, rms_db(&pcm), 20.0 * (peak as f64).log10())
+                    let m = measure(&pcm);
+                    (seed, rms_db(&pcm), 20.0 * (peak as f64).log10(), m)
                 })
             })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    println!("| seed | RMS dBFS | peak dBFS |\n|---|---|---|");
-    for (seed, r, p) in &rows {
-        println!("| {seed} | {r:.2} | {p:.2} |");
+    println!(
+        "| seed | RMS dBFS | peak dBFS | <120 | 120–500 | 2k–8k | >8k | モノラル化 |\n|---|---|---|---|---|---|---|---|"
+    );
+    for (seed, r, p, m) in &rows {
+        println!(
+            "| {seed} | {r:.2} | {p:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} |",
+            m.bands[0], m.bands[1], m.bands[3], m.bands[4], m.mono_db
+        );
     }
     let (lo, hi) = rows
         .iter()

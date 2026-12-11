@@ -229,6 +229,20 @@ pub fn is_harm(clip: &str) -> bool {
     clip.starts_with(HARM_PREFIX)
 }
 
+/// ユーロビートの主旋律の下に足す下支えの音 (コードの構成音。docs/melody.md 6.15) の clip の名前の接頭辞。
+/// 主旋律と同じトラックに弱く重ねるので、主旋律の指標からは除き (ハモリと同じ)、ハモリの箇所の数え方にも入れない
+pub const UNDER_PREFIX: &str = "under";
+
+pub fn is_under(clip: &str) -> bool {
+    clip.starts_with(UNDER_PREFIX)
+}
+
+/// トラックの下支えの clip の音だけを展開する
+#[cfg(test)]
+pub(crate) fn expand_under(s: &Score, track: &str) -> Vec<Ev> {
+    expand_opt(s, track, Sel::Under, false, false)
+}
+
 /// トラックのハモリの clip の音だけを展開する
 pub(crate) fn expand_harm(s: &Score, track: &str) -> Vec<Ev> {
     expand_sel(s, track, Sel::Harm, false)
@@ -254,6 +268,7 @@ enum Sel {
     Main,
     Harm,
     Roll,
+    Under,
 }
 
 /// トラックの `follow: chord` の配置のうち、単音で鳴らす音だけを展開する (和音のトークンは飛ばす)。
@@ -277,6 +292,8 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
             Sel::Harm
         } else if is_roll(&p.clip) {
             Sel::Roll
+        } else if is_under(&p.clip) {
+            Sel::Under
         } else {
             Sel::Main
         };
@@ -359,11 +376,9 @@ pub(crate) fn chord_voicings(s: &Score, track: &str) -> Vec<(f64, Vec<i32>)> {
         return vec![];
     };
     let mut out = vec![];
-    for p in t
-        .clips
-        .iter()
-        .filter(|p| p.param.is_none() && !is_harm(&p.clip) && !is_roll(&p.clip))
-    {
+    for p in t.clips.iter().filter(|p| {
+        p.param.is_none() && !is_harm(&p.clip) && !is_roll(&p.clip) && !is_under(&p.clip)
+    }) {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
         let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
@@ -421,7 +436,7 @@ fn onsets(s: &Score, track: &crate::score::Track, cx: &Ctx, counts: &mut [usize]
     for p in track
         .clips
         .iter()
-        .filter(|p| !is_harm(&p.clip) && !is_roll(&p.clip))
+        .filter(|p| !is_harm(&p.clip) && !is_roll(&p.clip) && !is_under(&p.clip))
     {
         let clip = &s.clips[&p.clip];
         let Some(seq) = &clip.notes else { continue };
@@ -602,11 +617,9 @@ pub fn analyze(s: &Score) -> MelodyStats {
         .iter()
         .filter(|t| MELODY_TRACKS.contains(&t.name.as_str()))
     {
-        for p in t
-            .clips
-            .iter()
-            .filter(|p| p.param.is_none() && !is_harm(&p.clip) && !is_roll(&p.clip))
-        {
+        for p in t.clips.iter().filter(|p| {
+            p.param.is_none() && !is_harm(&p.clip) && !is_roll(&p.clip) && !is_under(&p.clip)
+        }) {
             let clip = &s.clips[&p.clip];
             if clip.notes.is_none() {
                 continue;

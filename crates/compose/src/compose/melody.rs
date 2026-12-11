@@ -37,7 +37,7 @@ pub(crate) enum Role {
     Appoggiatura,
     /// アウフタクト
     Pickup,
-    /// 長い音を 16 分の連打に刻んだ 2 打目以降 (ユーロビートのサビ。`chop_sabi`)
+    /// 長い音を 16 分の連打に刻んだ 2 打目以降 (ユーロビートのサビと A / B / C メロ。`chop_euro`)
     Repeat,
     /// ビルドのロールの最後の段: 16 分の枠を 32 分 2 打で鳴らす (`build_roll`・`to_seq`)
     Roll32,

@@ -135,8 +135,8 @@ fn four_bar_grid() {
                         }
                         continue;
                     }
-                    // ハモリ (主旋律の数音に重ねた音) はリードの配置に重ねた飾り
-                    if stats::is_harm(&p.clip) {
+                    // ハモリ (主旋律の数音に重ねた音)・下支え (主旋律の下の和音の音) はリードの配置に重ねた飾り
+                    if stats::is_harm(&p.clip) || stats::is_under(&p.clip) {
                         continue;
                     }
                     let deco = p.clip.starts_with("fill")
