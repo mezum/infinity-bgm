@@ -232,7 +232,7 @@ pub(crate) fn jungle(b: &mut Builder, p: &Plan) {
         put_except(b, "brk", "dub_brk", dense, e - dense, &skip);
         for k in (a + 3..dense).step_by(4) {
             if k >= from && !skip.contains(&k) && rng.chance(0.5) {
-                b.put("brk", "dub_brk_fill", k, 1);
+                b.put("brk", "fill_dub_brk", k, 1);
             }
         }
     }
@@ -288,7 +288,7 @@ pub(crate) fn dub_fx(b: &mut Builder, p: &Plan) {
         let siren = matches!(s.part, Part::Break | Part::Quiet)
             || (s.part == Part::Verse && matches!(prev, Some(Part::Drop | Part::Riff)));
         if siren && rng.chance(0.5) {
-            b.put("siren", "dub_siren", a, 1);
+            b.put("siren", "fx_dub_siren", a, 1);
         }
         prev = Some(s.part);
     }
@@ -638,9 +638,9 @@ const PATTERNS: &[(&str, &str)] = &[
         "dub_brk",
         ".:16 x@35 x@55 . x@45 . x@60 x@35 x@95 . x@50 x@70 . x@45 x@60 x@40",
     ),
-    // 4・8 小節目のブレイクビーツ風のフィル (後半 2 拍を 16 分で刻み、最後を強く)
+    // 4・8 小節目のブレイクビーツ風のフィル (後半 2 拍を 16 分で刻み、最後を強く。名前の fill_ は 4 小節の格子の検査で飾り扱い)
     (
-        "dub_brk_fill",
+        "fill_dub_brk",
         ".:2 x:16@60 x@40 x@85 x@45 x@70 x@95 x@80 x@115",
     ),
     // 16 分のシャッフル (8 分の 3 連の 1・3 つ目 = 長短の 16 分) / まっすぐな 16 分の裏
@@ -662,6 +662,6 @@ const PATTERNS: &[(&str, &str)] = &[
         "dchord_skank",
         ".:4 [1 3 5 8]:16 .:16 .:8 .:4 [1 3 5 8]:16 .:16 .:8",
     ),
-    // ダブサイレン (2 拍鳴らしてディレイで飛ばす)
-    ("dub_siren", "8:2 .:2"),
+    // ダブサイレン (2 拍鳴らしてディレイで飛ばす。名前の fx_ は変わり目の FX と同じ飾り扱い)
+    ("fx_dub_siren", "8:2 .:2"),
 ];

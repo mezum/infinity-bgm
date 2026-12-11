@@ -1470,7 +1470,7 @@ fn dubstep_shape() {
             .any(|x| x.clip == "dub_throw_mix");
         let reese = synth_name(&s, "bass").as_deref() == Some("DubReese");
         for (k, on) in [
-            ("フィル", in_drop("brk", "dub_brk_fill")),
+            ("フィル", in_drop("brk", "fill_dub_brk")),
             ("密な刻み", in_drop("brk", "dub_brk")),
             ("シャッフル", used("hat", "dub_hat_shuf")),
             (
@@ -1479,7 +1479,7 @@ fn dubstep_shape() {
             ),
             ("スカンク", used("chords", "dchord_skank")),
             ("飛ばし", throw),
-            ("サイレン", used("siren", "dub_siren")),
+            ("サイレン", used("siren", "fx_dub_siren")),
             ("リース", reese),
         ] {
             *seen.entry(k).or_insert(0) += on as u64;
