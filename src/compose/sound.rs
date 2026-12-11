@@ -424,7 +424,7 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
     sd.bass = fit_bass(g, p.kit.bass, sd.bass);
     choose_layers(g, &mut Rng::new(p.seed, "layers"), &mut sd);
     let kick = drums(b, g, p, &mut Rng::new(p.seed, "kit"));
-    fx_tracks(b, g);
+    fx_tracks(b, g, p.bpm);
     if family(g) == Family::Chip {
         chip(b, p, &sd);
         return;
@@ -785,7 +785,7 @@ const REV_SWELL: f32 = 1.5;
 /// 変わり目の FX のトラック (配置は transition.rs)。リバーブは使わない (1 曲のリバーブの本数を増やさない):
 /// 逆再生はそれ自体が膨らむ形なので幅だけ、インパクト・リフターはディレイで尾を引かせる。
 /// チップチューンは LFSR ノイズのスイープだけ
-fn fx_tracks(b: &mut Builder, g: Genre) {
+fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
     let none = (Follow::None, 0);
     let kit = kit_of(g);
     if family(g) == Family::Chip {
@@ -942,16 +942,18 @@ fn fx_tracks(b: &mut Builder, g: Genre) {
     }
     // ウインドチャイム: 上昇 (小節頭に向けて鳴らす) と下降 (小節頭から)。棒の数・音域・高さ・余韻をジャンルで変える
     // 高さは以前 (house -2 / trance 0 / EDM 2 / techno -5 / deep house -4 / euro 3) から 4 半音下げた (一番高い棒が 4〜6 kHz に収まり、
-    // 耳に痛い 6 kHz 以上に基音が出ない)
+    // 耳に痛い 6 kHz 以上に基音が出ない)。余韻 (decay) は 120 BPM での値で、テンポに反比例させる (粒の終わりから -40 dB まで約 1 小節)
     let (grains, range, tune, decay, jitter) = match g {
         Genre::House => (10, 19.0, -6.0, 1.0, 0.3),
-        Genre::Trance => (14, 24.0, -4.0, 1.4, 0.25),
+        Genre::Trance => (14, 24.0, -4.0, 1.1, 0.25),
         Genre::Edm => (12, 26.0, -2.0, 0.9, 0.35),
-        Genre::Techno => (8, 14.0, -9.0, 1.2, 0.35),
-        Genre::DeepHouse => (9, 16.0, -8.0, 1.3, 0.3),
-        Genre::Dubstep => (10, 18.0, -6.0, 1.3, 0.3),
-        Genre::Eurobeat | Genre::Chiptune => (16, 22.0, -1.0, 0.8, 0.2),
+        Genre::Techno => (8, 14.0, -9.0, 1.0, 0.35),
+        Genre::DeepHouse => (9, 16.0, -8.0, 1.1, 0.3),
+        Genre::Dubstep => (10, 18.0, -6.0, 1.0, 0.3),
+        Genre::Eurobeat | Genre::Chiptune => (16, 22.0, -1.0, 0.9, 0.2),
     };
+    // 譜面に書く値なので 2 桁に丸める
+    let decay = (decay * (12_000.0 / bpm) as f32).round() / 100.0;
     for (name, dir) in [("chime_up", ChimeDir::Up), ("chime_down", ChimeDir::Down)] {
         b.track(
             name,
