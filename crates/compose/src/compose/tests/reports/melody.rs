@@ -497,21 +497,43 @@ fn lead_rhythm_report() {
 
 /// ユーロビートの主旋律のトラックをセクションの種類ごとに数える (docs/melody.md 6.15): 打数/小節 (連打は 1 打ずつ)、
 /// 音の長さの分布 [16 分, 8 分, 付点 8 分〜4 分, それより長い]、和音になっている打の割合 (同じトラックのハモリか下支えが
-/// 鳴っている)、下支えの付いた打の割合。シード `SEEDS` の 5 曲。
+/// 鳴っている、または分散和音の打)、下支えの付いた打・分散和音の打の割合。シード `SEEDS` の 5 曲 (`EURO_LINES_SEEDS` で 1〜N)。
 /// `cargo test --release -p ibgm-compose -- --ignored euro_lines_report --nocapture`
 #[test]
 #[ignore]
 fn euro_lines_report() {
     use std::collections::BTreeMap;
-    // (セクション, トラック) → (打数, 小節, 長さ 4 種, 和音, 下支え)
-    type Row = (usize, u32, [usize; 4], usize, usize);
+    // (セクション, トラック) → (打数, 小節, 長さ 4 種, 和音, 下支え, 分散和音)
+    type Row = (usize, u32, [usize; 4], usize, usize, usize);
     let mut rows: BTreeMap<(String, &str), Row> = BTreeMap::new();
-    for seed in SEEDS {
+    let seeds: Vec<u64> = match std::env::var("EURO_LINES_SEEDS") {
+        Ok(n) => (1..=n.parse().unwrap()).collect(),
+        Err(_) => SEEDS.to_vec(),
+    };
+    // 分散和音の打のうち伴奏のアルペジオ (arp) が同時に鳴る数・全数、その時の arp と分散和音の音の高さの差 (半音) の合計と
+    // 1 オクターブ以内に入る数
+    let (mut with_arp, mut spread_n, mut diff, mut close) = (0, 0, 0i64, 0);
+    for seed in seeds {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let arp = stats::expand(&s, "arp");
+        for track in ["lead", "vox"] {
+            for x in stats::expand_spread(&s, track) {
+                spread_n += 1;
+                if let Some(a) = arp
+                    .iter()
+                    .rfind(|a| a.beat <= x.beat + 1e-9 && x.beat < a.beat + a.dur - 1e-9)
+                {
+                    with_arp += 1;
+                    diff += (a.midi - x.midi) as i64;
+                    close += ((a.midi - x.midi).abs() < 12) as usize;
+                }
+            }
+        }
         for track in ["riff", "lead", "vox", "keys"] {
             let ev = stats::expand_hits(&s, track);
             let harm = stats::expand_harm(&s, track);
             let under = stats::expand_under(&s, track);
+            let spread = stats::expand_spread(&s, track);
             let sounding = |v: &[stats::Ev], t: f64| {
                 v.iter()
                     .any(|e| e.beat <= t + 1e-9 && t < e.beat + e.dur - 1e-9)
@@ -547,27 +569,34 @@ fn euro_lines_report() {
                         _ => 3,
                     }] += 1;
                     let u = sounding(&under, e.beat);
-                    r.3 += (u || sounding(&harm, e.beat)) as usize;
+                    let sp = spread.iter().any(|x| (x.beat - e.beat).abs() < 1e-6);
+                    r.3 += (u || sp || sounding(&harm, e.beat)) as usize;
                     r.4 += u as usize;
+                    r.5 += sp as usize;
                 }
             }
         }
     }
     println!(
-        "| セクション | トラック | 打数/小節 | 16 分 | 8 分 | 付点 8 分〜4 分 | それより長い | 和音 | 下支え |"
+        "分散和音の打 {spread_n}、うち arp が同時に鳴る {with_arp} (arp − 分散 平均 {:+.1} 半音、1 オクターブ以内 {close})",
+        diff as f64 / with_arp.max(1) as f64
     );
-    println!("|---|---|---|---|---|---|---|---|---|");
-    for ((kind, track), (n, bars, d, ch, un)) in rows {
+    println!(
+        "| セクション | トラック | 打数/小節 | 16 分 | 8 分 | 付点 8 分〜4 分 | それより長い | 和音 | 下支え | 分散和音 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    for ((kind, track), (n, bars, d, ch, un, sp)) in rows {
         let f = |x: usize| x as f64 / n.max(1) as f64;
         println!(
-            "| {kind} | {track} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} |",
+            "| {kind} | {track} | {:.1} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} |",
             n as f64 / bars as f64,
             f(d[0]),
             f(d[1]),
             f(d[2]),
             f(d[3]),
             f(ch),
-            f(un)
+            f(un),
+            f(sp)
         );
     }
 }

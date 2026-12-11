@@ -1195,7 +1195,8 @@ pub(super) fn is_sabi(x: &crate::score::Section) -> bool {
 }
 
 /// ユーロビートのサビの主旋律はシンセリフのように 16 分で刻み、長い音は同じ高さの連打にする (docs/melody.md 6.12):
-/// 鳴っている粒の `MIN_16TH` 以上が 16 分、1 小節 `MIN_PER_BAR` 打以上、隣どうしが同じ高さの対が `MIN_SAME` 以上、
+/// 鳴っている粒の `MIN_16TH` 以上が 16 分、1 小節 `MIN_PER_BAR` 打以上、隣どうしが同じ高さの対が `MIN_SAME` 以上
+/// (連打を分散和音にした曲は `MIN_SAME_SPREAD` 以上)、
 /// 2 小節ごとの切れ目の直前 16 分が休符の割合 `MIN_BREATH` 以上 (連打が切れ目なく続かない)、連打の強弱が 3 種類以上。
 /// B メロ (vox) はサビより音数が少ない (対比を残す)。改善前 (6.7 の 8 分主体) は 16 分 0.18・1 小節 7.4 音・同じ高さ 0.19
 #[test]
@@ -1203,6 +1204,7 @@ fn eurobeat_chorus_chops() {
     const MIN_16TH: f64 = 0.8;
     const MIN_PER_BAR: f64 = 10.0;
     const MIN_SAME: f64 = 0.4;
+    const MIN_SAME_SPREAD: f64 = 0.25;
     const MIN_BREATH: f64 = 0.7;
     let mut bad = vec![];
     for seed in SEEDS.iter().copied().chain(100..120) {
@@ -1211,7 +1213,10 @@ fn eurobeat_chorus_chops() {
         r.add(&s, is_sabi);
         let id = format!("seed {seed}");
         let same = r.same.0 as f64 / r.same.1.max(1) as f64;
-        if r.share(0) < MIN_16TH || r.per_bar() < MIN_PER_BAR || same < MIN_SAME {
+        // 2 回目以降のサビの連打を分散和音にした曲 (docs/melody.md 6.15) は同じ高さの対が減る
+        let spread = !stats::expand_spread(&s, "lead").is_empty();
+        let min_same = if spread { MIN_SAME_SPREAD } else { MIN_SAME };
+        if r.share(0) < MIN_16TH || r.per_bar() < MIN_PER_BAR || same < min_same {
             bad.push(format!(
                 "{id}: 16 分 {:.2} / 1 小節 {:.1} 打 / 同じ高さの連打 {same:.2}",
                 r.share(0),
@@ -1240,7 +1245,12 @@ fn eurobeat_chorus_chops() {
         let vels: BTreeSet<Option<u8>> = s
             .clips
             .iter()
-            .filter(|(k, _)| stats::is_chop(k) && !stats::is_harm(k) && !stats::is_under(k))
+            .filter(|(k, _)| {
+                stats::is_chop(k)
+                    && !stats::is_harm(k)
+                    && !stats::is_under(k)
+                    && !stats::is_spread(k)
+            })
             .flat_map(|(_, c)| c.notes.iter().flat_map(|n| n.0.iter()))
             .filter_map(|t| match t {
                 crate::score::Token::Note { vel, .. } => Some(*vel),
@@ -1345,9 +1355,15 @@ fn eurobeat_underpin() {
                 v.iter()
                     .any(|e| e.beat <= t + 1e-9 && t < e.beat + e.dur - 1e-9)
             };
+            // 分散和音 (spread_euro) の打は和音を分けて鳴らした音として和音に数える
+            let spread = stats::expand_spread(&s, track);
             let chord = main
                 .iter()
-                .filter(|m| sounding(&under, m.beat) || sounding(&harm, m.beat))
+                .filter(|m| {
+                    sounding(&under, m.beat)
+                        || sounding(&harm, m.beat)
+                        || spread.iter().any(|x| (x.beat - m.beat).abs() < 1e-6)
+                })
                 .count();
             let share = chord as f64 / main.len().max(1) as f64;
             if !main.is_empty() && share < min {
@@ -1364,6 +1380,79 @@ fn eurobeat_underpin() {
                 }
             }
         }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ユーロビートの連打を分散和音にする展開 (docs/melody.md 6.15): 出る曲は `RATE` の範囲。分散した音は拍の頭に来ず、
+/// そのとき鳴っている旋律の音 (連打をまとめた線) の 3〜9 半音下 (増 4 度を除く)・コードの構成音・MIDI 52 以上で、
+/// 旋律の音より弱い。拍の頭は旋律の音のまま (同じ拍に分散した音があれば、拍の頭に旋律の打がある)
+#[test]
+fn eurobeat_spread() {
+    const RATE: (f64, f64) = (0.3, 0.7);
+    const SEEDS_N: u64 = 40;
+    let mut bad = vec![];
+    let mut hit = 0;
+    for seed in 1..=SEEDS_N {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let id = format!("seed {seed}");
+        let mut any = false;
+        for track in ["lead", "vox"] {
+            let spread = stats::expand_spread(&s, track);
+            any |= !spread.is_empty();
+            let line = stats::expand(&s, track);
+            let hits = stats::expand_hits(&s, track);
+            for x in &spread {
+                let head = x.beat.floor();
+                if (x.beat - head).abs() < 1e-6 {
+                    bad.push(format!("{id} {track}: {:.2} 拍の分散和音が拍の頭", x.beat));
+                }
+                // そのときの旋律の音 (直前に始まった線の音。連打の最後の拍の残りは線の音の後ろにはみ出る)
+                let Some(m) = line
+                    .iter()
+                    .rfind(|m| m.beat <= x.beat + 1e-9 && x.beat < m.beat + m.dur + 1.0 - 1e-9)
+                else {
+                    bad.push(format!(
+                        "{id} {track}: {:.2} 拍で旋律の線が鳴っていない",
+                        x.beat
+                    ));
+                    continue;
+                };
+                let iv = m.midi - x.midi;
+                if !(3..=9).contains(&iv)
+                    || iv == 6
+                    || x.midi < 52
+                    || x.mask >> x.midi.rem_euclid(12) & 1 == 0
+                {
+                    bad.push(format!(
+                        "{id} {track}: {:.2} 拍 旋律 {} / 分散 {} (構成音 {:012b})",
+                        x.beat, m.midi, x.midi, x.mask
+                    ));
+                }
+                if !hits
+                    .iter()
+                    .any(|h| (h.beat - head).abs() < 1e-6 && h.midi == m.midi)
+                    && m.beat <= head + 1e-9
+                {
+                    bad.push(format!("{id} {track}: {head} 拍の頭に旋律の打が無い"));
+                }
+            }
+        }
+        hit += any as usize;
+        for (k, c) in s.clips.iter().filter(|(k, _)| stats::is_spread(k)) {
+            for t in c.notes.iter().flat_map(|n| n.0.iter()) {
+                if let crate::score::Token::Note { vel, .. } = t
+                    && vel.is_none_or(|v| v >= 70)
+                {
+                    bad.push(format!("{id}: {k} のベロシティ {vel:?}"));
+                }
+            }
+        }
+    }
+    let rate = hit as f64 / SEEDS_N as f64;
+    println!("分散和音の出る曲 {hit} / {SEEDS_N}");
+    if rate < RATE.0 || rate > RATE.1 {
+        bad.push(format!("分散和音の出る曲 {rate:.2}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
