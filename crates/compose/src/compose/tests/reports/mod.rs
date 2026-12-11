@@ -6,6 +6,7 @@ mod expression;
 mod harmony;
 mod melody;
 mod mood;
+mod presets;
 mod sound;
 mod structure;
 mod title;

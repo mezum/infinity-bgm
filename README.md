@@ -762,6 +762,13 @@ mods:
 | `synth_lead` | アナログのリード: saw + 0.08 半音ずらした矩形波、LP 3 kHz、glide 60 ms、0.3 秒後から 5 Hz ±0.25 半音のビブラート、モノ |
 | `synth_keys` | DX7 風のエレピ: FM 比 14 の鐘を頭だけ + サインの胴、LP 4 kHz |
 | `chip_duty_cycle` | ノートごとにデューティを 1/8 刻みで切り替える (`random` → `pw`、12.5〜62.5%) |
+| `synth_saw_bass` | シンセウェーブのプラックベース (`synth_bass` の別案): saw × 2 + サインのサブ、LP 450 Hz・reso 0.35 を深いエンベロープ (2.2 oct、120 ms) で弾く、S 0.3、モノ |
+| `synth_poly_pad` | シンセウェーブのポリパッド (`synth_pad` の別案、OB 風): saw × 2 + パルス 0.4、LP 900 Hz をフィルタエンベロープで 1.2 秒かけて開く、立ち上がり 0.5 秒 |
+| `synth_square_lead` | シンセウェーブの矩形波のリード (`synth_lead` の別案): パルス 0.45 + 1 オクターブ下の矩形波、LP 2.6 kHz、glide 40 ms、遅れて掛かるビブラート、モノ |
+| `deep_string_pad` | ディープハウスのストリングマシン風のパッド (`deep_pad` の別案): saw × 3 + 1 オクターブ上の saw を薄く、LP 700 Hz、立ち上がり 0.7 秒、アンサンブルの揺れ (4.5 Hz ±0.08 半音) |
+| `techno_pulse_drone` | テクノのパルスのドローン (`techno_drone` の別案): パルス 0.3 × 2、LP 600 Hz・reso 0.35 を 32 拍の LFO で 0.8 oct 開閉 (ノイズ無しの細く硬い芯) |
+| `techno_fm_pluck` | テクノの FM のプラック (`techno_pluck` の別案): 比 2 の FM を頭 60 ms だけ深くした金属的な粒、LP 3 kHz、減衰 0.2 秒 |
+| `dub_bell_keys` | ダブステップのベルの鍵盤 (`dub_keys` の別案): 比 4 の FM の鐘を頭 250 ms で深く + 1 オクターブ上のサイン、LP 2.4 kHz、減衰 2 秒 |
 
 楽器系 (鍵盤・ストリングス・エレキギター。合成だけの「それっぽい」音。作り方と計測は [docs/sound_design.md](docs/sound_design.md) の「楽器系の音源」):
 

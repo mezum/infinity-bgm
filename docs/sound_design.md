@@ -2154,3 +2154,86 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
 - 揺らぎが clip のループごとに同じ (1 小節の clip は毎小節同じ揺らぎ = 録音したループ風)。上と同じ理由
 - ゴーストノートの追加 (音符を足すことになるので対象外。既にある弱い 16 分を弱いまま残す)
 - カットオフのオートメーションがあるトラックへのベロシティ → カットオフ (補正にオートメーションの値の書き換えが要る)
+
+## プリセットの追加 (候補が 1〜2 個の役割、2026-12)
+
+要望: 「選べる音色を増やすために、無理ない範囲でプリセットを増やしたい。特に選択肢が 1, 2 個しかないもので音作りに幅があり
+今のパラメータでも十分作れるものを増やしたい」。合成エンジンには機能を足さず、既存のパラメータの組み合わせだけで作った。
+
+### 現状 (選択のコードから。確率は 1 曲で選ばれる割合)
+
+| ジャンル | 役割 | 候補 (確率) | 数 | 増やしたか |
+|---|---|---|---|---|
+| ハウス | lead | Epiano 1/2・Organ 1/4・Bell 1/4 | 3 | — |
+| ハウス | bass | house_organ_bass 3/7・house_fm_bass 3/7・saw pluck 1/7 | 3 | — |
+| ハウス | pad | warm_pad・pwm_pad (1/2) | 2 | 見送り (既に 2、高域の pad2 が 4 種) |
+| トランス | lead・bass・chords・arp・pad | 2 ずつ (supersaw 2/3 など) | 2 | 見送り (ゲート・ローリングなど型の音色で、2 つで足りる) |
+| EDM | arp | edm pluck のみ | 1 | 見送り (ドロップの主役はリードとコード。アルペジオは控えめのパート) |
+| EDM | lead・chords・pad | 2〜3 | 2〜3 | — |
+| ユーロビート | chords | euro_brass のみ | 1 | 見送り (ブラスのスタブがジャンルの型) |
+| ユーロビート | lead | thick 6/10・hyper 2/10・euro 1/10・saw+square 1/10 | 4 | — |
+| チップチューン | tri | chip_tri のみ | 1 | 見送り (2A03 の三角波チャンネルの制約) |
+| チップチューン | lead・arp | 2 ずつ | 2 | — |
+| テクノ | pad (ドローン) | techno_drone のみ | 1 | **+1** `techno_pulse_drone` |
+| テクノ | arp | techno_pluck のみ | 1 | **+1** `techno_fm_pluck` |
+| テクノ | chords | techno_stab のみ | 1 | 見送り (ダブテクノのスタブが型。カットオフは曲ごとに揺れる) |
+| テクノ | lead | techno_lead・acid・stab の単音 (1/3 ずつ) | 3 | — |
+| ディープハウス | pad | deep_pad のみ | 1 | **+1** `deep_string_pad` |
+| ディープハウス | chords | deep_stab のみ | 1 | 見送り (オルガン寄りのスタブが型。lead がオルガン版を 3 割で使う) |
+| ディープハウス | bass | deep_sub_bass・deep_roll_bass (キットで決まる) | 2 | — |
+| ダブステップ | keys・chords | dub_keys のみ | 1 | **+1** `dub_bell_keys` (2 トラックで同じ選択) |
+| ダブステップ | pad・lead | dub_pad・dub_lead のみ | 1 | 見送り (リードはメロディック・ダブステップの声の音色、パッドは LFO の型。次の候補) |
+| ダブステップ | bass | wobble 7/10・reese 3/10 | 2 | — |
+| シンセウェーブ | bass | synth_bass のみ | 1 | **+1** `synth_saw_bass` |
+| シンセウェーブ | pad | synth_pad のみ | 1 | **+1** `synth_poly_pad` |
+| シンセウェーブ | lead | synth_lead のみ | 1 | **+1** `synth_square_lead` |
+| シンセウェーブ | chords・arp・keys | synth_brass・synth_arp・synth_keys のみ | 1 | 見送り (ブラスのスタブ・パルスのアルペジオ・DX のエレピが型) |
+
+### 作り (`crates/core/src/synth.rs` の `Preset::base`、ジャンル特化の表は README)
+
+- 選択: 各ジャンルのファイル (`sound/synthwave.rs`・`deephouse.rs`・`techno.rs`・`dubstep.rs`) で、既存の候補と半々。乱数は
+  ジャンルごとの専用の系列 (`preset:<ジャンル>`) で、既存の乱数の並び (曲ごとのカットオフ・ディレイなど) は変わらない。
+  譜面のうち変わるのは選ばれたトラックの音源・音量と、それに追従する音量のオートメーション (`balance` の hold) と、
+  強弱とフィルタの動き (前節) のフィルタの LFO の配置だけ。ノート・配置・曲名は 5 ジャンル × 10 曲で全く同じ
+- 音量: 同じフレーズのソロ (`new_sounds_sane` と同じ) の RMS をもう一方の候補に揃える倍率をトラックの音量に掛ける
+  (`*_GAIN`。回帰テスト `new_presets_level_matched` で ±1.5 dB)
+- 曲ごとの揺らぎ (`vary.rs`) はトラック名の役割で掛かるので、追加の音色にもそのまま掛かる。強弱とフィルタの動きも同じ
+  (`deep_string_pad` はプリセットに LFO が無いので、セクションごとのフィルタの LFO が掛かる)
+
+### 既存の候補との違い (`new_preset_report`、`new_sounds_sane` と同じフレーズのソロ。値は 追加 / 既存)
+
+重心は `MASTER_BANDS` の帯のエネルギーで重み付けした中心の目安 (基音の多い低い帯に引っ張られる)、アタックは最初の音が
+最大の −3 dB に届くまで、減衰は全音符の和音が最大から −20 dB に落ちるまで (小節の中で落ちなければ小節の長さ 1645 ms)、
+広がりは 1 − L/R の相関。RMS の差は倍率を掛ける前 (倍率を掛けた後は ±0.1 dB)。
+
+| 追加 | 既存 | RMS の差 → 倍率 | 重心 Hz | アタック ms | 減衰 ms | 広がり |
+|---|---|---|---|---|---|---|
+| `synth_saw_bass` | `synth_bass` | −5.7 dB → ×1.93 | 110 / 113 | 0 / 15 | 175 / 1645 | 0.02 / 0.00 |
+| `synth_poly_pad` | `synth_pad` | +0.2 dB → ×0.98 | 459 / 508 | 110 / 135 | 655 / 1025 | 0.31 / 0.17 |
+| `synth_square_lead` | `synth_lead` | +2.4 dB → ×0.76 | 490 / 586 | 5 / 55 | 1645 / 1410 | 0.00 / 0.00 |
+| `deep_string_pad` | `deep_pad` | +2.0 dB → ×0.79 | 445 / 397 | 135 / 120 | 1055 / 670 | 0.40 / 0.27 |
+| `techno_pulse_drone` | `techno_drone` | +3.3 dB → ×0.68 | 484 / 460 | 140 / 140 | 435 / 415 | 0.45 / 0.32 |
+| `techno_fm_pluck` | `techno_pluck` | +2.8 dB → ×0.72 | 437 / 635 | 0 / 0 | 105 / 105 | 0.00 / 0.00 |
+| `dub_bell_keys` | `dub_keys` | −0.5 dB → ×1.06 | 418 / 387 | 0 / 5 | 490 / 635 | 0.00 / 0.00 |
+
+- `synth_saw_bass` は 8 分で跳ねるプラック (減衰が短い)、`synth_bass` は持続するシーケンスベース
+- `synth_poly_pad` はフィルタが 1.2 秒かけて開く (暗く始まって膨らむ)、`synth_pad` は Juno 風に最初から明るい
+- `synth_square_lead` はアタックが速く (5 ms) 中域の細い矩形波、`synth_lead` は saw のうなり
+- `techno_fm_pluck` は同じ長さで重心が低い金属的な粒 (FM の側帯波)、`techno_pluck` は saw のフィルタのプラック
+- 広がりの 0 は単体の描画 (チェーン無し) の値。曲ではチェーンのコーラス・幅が掛かる
+
+### 前後
+
+- 10 曲 (seed 1〜10、`variety_report`) で各役割に出てくる音色の種類: シンセウェーブ bass・pad・lead 1 → 2、
+  ディープハウス pad 1 → 2、テクノ pad・arp 1 → 2、ダブステップ chords 1 → 2・keys 1 → 2 (keys は 7 曲に出る)。ほかは変わらない
+- マスター (`master_spectrum_report`、`SEEDS` 5 曲の平均、強弱とフィルタの動きの後 → 追加の後):
+  シンセウェーブ RMS −16.14 → −15.91 dBFS・4–22k −11.4 → −11.8 dB、ディープハウス −15.27 → −15.35・−14.9 → −14.9、
+  テクノ −15.83 → −15.83・−15.2 → −15.3、ダブステップ −15.05 → −15.06・−14.0 → −13.9。peak はどれも −1.0 dBFS。
+  曲ごとの RMS は −16.5〜−14.5 dBFS (各ジャンルの `*_loudness` の −17〜−14 の範囲)
+- `lead_stands_out`・`master_highs`・`stereo_width_and_mono` (モノラル互換)・各ジャンルの `*_sound` / `*_shape` / `*_loudness` は
+  テストを変えずに通る。`synthwave_sound` のリードの検査 (モノのグライド) は `synth_square_lead` も認めるように直した
+- 保存済みの譜面 (`examples/*.yaml`・`tests/fixtures/*.yaml`) は既存のプリセットの値を変えていないので PCM は変わらない
+
+### 見送ったもの
+
+- 上の表の「見送り」。次に増やすならダブステップのパッド (LFO の無いガラス系) と EDM のアルペジオ (FM のプラック)
