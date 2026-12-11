@@ -109,7 +109,8 @@ fn drum(d: &mut DrumParams, role: Role, g: Genre, r: &mut Rng) {
         0.2
     };
     d.decay = round(oct(r, d.decay, -0.2, up), 0.01);
-    d.tone = round((d.tone + u(r, -0.08, 0.06)).clamp(0.0, 1.0), 0.01);
+    // 暗い方は狭く (打楽器がマスターの 4 kHz より上の大半。master_highs)
+    d.tone = round((d.tone + u(r, -0.04, 0.06)).clamp(0.0, 1.0), 0.01);
 }
 
 fn synth(s: &mut SynthParams, role: Role, g: Genre, name: &str, r: &mut Rng) {
@@ -220,11 +221,16 @@ fn fx(f: &mut FxSpec, role: Role, g: Genre, name: &str, r: &mut Rng) {
             x.mix = round((x.mix + u(r, -0.1, 0.1)).clamp(0.0, 1.0), 0.01);
         }
         FxSpec::Eq(x) => {
-            // 傾き: 高域のシェルフを −1〜+0.75 dB 動かすが 0 dB を超えない (EQ はカットだけ。カットの浅い・深いで揺らす)。
-            // ローパスは上を狭く、ベースのハイパスは変えない
-            x.high = round((x.high + u(r, -1.0, 0.75)).min(0.0), 0.1);
+            // 傾き: 高域のシェルフ (カットがあるときだけ) を −1〜+0.75 dB 動かすが 0 dB を超えない (EQ はカットだけ。
+            // カットの浅い・深いで揺らす)。シェルフの無いトラックに足すと暗い方にしか動かない (曲の高域が下がる) ので足さない。
+            // 乱数は引く (系列をずらさない)。ローパスは上を狭く、打楽器 (マスターの高域の大半) は下も狭く、ベースのハイパスは変えない
+            let d = u(r, -1.0, 0.75);
+            if x.high < 0.0 {
+                x.high = round((x.high + d).min(0.0), 0.1);
+            }
+            let perc = matches!(role, Role::Drum | Role::Cymbal);
             if x.lp > 0.0 && role != Role::Bass {
-                x.lp = round(oct(r, x.lp, -0.2, 0.1), 1.0);
+                x.lp = round(oct(r, x.lp, if perc { -0.1 } else { -0.2 }, 0.1), 1.0);
             }
             if x.hp > 0.0 && role != Role::Bass {
                 x.hp = round(oct(r, x.hp, -0.15, 0.15), 1.0);
