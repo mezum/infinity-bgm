@@ -808,6 +808,7 @@ mods:
 |---|---|---|---|
 | `kind` | `kick` | | 下表 |
 | `kit` | `basic` | | ジャンル別キット (下表)。種類ごとの合成パラメータをまとめて切り替える。`basic` は従来の音 |
+| `var` | 0 | 0〜2 | キットの中の部品の変種 (kick・snare・clap・hat・open_hat。音程・長さ・明るさを少しずらす。0 が従来の音。作曲は部品ごとに曲ごとに選ぶ。[docs/sound_design.md](docs/sound_design.md)「ドラムの部品の変種」) |
 | `tune` | 0 | 半音 | 音程 |
 | `decay` | 1.0 | 倍率 | 減衰時間の倍率 |
 | `tone` | 0.5 | 0〜1 | 明るさ・ノイズ成分。kick ではクリックの量、uplifter / downlifter ではトーンの割合 |

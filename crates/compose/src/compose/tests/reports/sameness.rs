@@ -32,6 +32,8 @@ struct Song {
     lead: String,
     drums: String,
     prog: String,
+    /// ドラムの音色の組 (kick・clap・snare・hat・ohat の種類 / キット / 部品の変種)
+    kit: String,
 }
 
 /// 繋ぎの効果音のトラック (`transition::Fx::track`) とビルドのライザー。音色・チェーンは数えるがリズムは数えない
@@ -70,7 +72,7 @@ fn timbre(inst: &Instrument) -> String {
         Instrument::Synth(p) => p
             .preset
             .map_or(format!("osc {:?}", p.osc), |x| format!("{x:?}")),
-        Instrument::Drum(d) => format!("{:?}/{:?}", d.kind, d.kit),
+        Instrument::Drum(d) => format!("{:?}/{:?}/{}", d.kind, d.kit, d.var),
     }
 }
 
@@ -109,6 +111,7 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
 
     // 音色・エフェクトのチェーン・リズム (トラックごと。繋ぎの効果音は「構成」の組で数える)
     let mut drums = vec![];
+    let mut kit = vec![];
     for t in s
         .tracks
         .iter()
@@ -116,6 +119,9 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         .filter(|t| !t.name.starts_with("gap_") && t.name != "kick_sc" && !is_fx_track(&t.name))
     {
         dims.push(("音色", t.name.clone(), timbre(&t.inst)));
+        if ["kick", "clap", "snare", "hat", "ohat"].contains(&t.name.as_str()) {
+            kit.push(format!("{}={}", t.name, timbre(&t.inst)));
+        }
         let chain: Vec<&str> = t.fx.iter().map(|f| f.name()).collect();
         let chain = if chain.is_empty() {
             "なし".into()
@@ -314,6 +320,7 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         lead,
         drums: drums.join(" "),
         prog,
+        kit: kit.join(" "),
     }
 }
 
@@ -618,6 +625,7 @@ fn sameness_report() {
         );
         let keys = |f: &dyn Fn(&Song) -> &str| songs.iter().map(f).collect::<Vec<&str>>();
         let (lk, dk, pk) = (keys(&|s| &s.lead), keys(&|s| &s.drums), keys(&|s| &s.prog));
+        let kk = keys(&|s| &s.kit);
         println!(
             "案 (e) {n} 曲を続けて、直近 {RECENT} 曲と同じなら先の seed から選び直す (最大 8 回): 主旋律の音色 {} → {}、ドラムの型 {} → {}、進行 {} → {}",
             pct(recent_rate(&lk, n)),
@@ -649,7 +657,7 @@ fn sameness_report() {
         let (rc, rm) = combos(&rhythm, n);
         let (pc, pm) = combos(&prog, n);
         summary.push(format!(
-            "| {g:?} | {} | {same_pairs} | {tc} / {tm} | {rc} / {rm} | {fc} / {fm} | {pc} / {pm} | {:.2} | {:.2} | {} | {} | {} | {} | {} |",
+            "| {g:?} | {} | {same_pairs} | {tc} / {tm} | {rc} / {rm} | {fc} / {fm} | {pc} / {pm} | {:.2} | {:.2} | {} | {} | {} | {} | {} | {} / {} |",
             cols.iter().filter(|c| !c.2.iter().all(|v| v == "-")).count(),
             q(0.5),
             q(0.95),
@@ -658,6 +666,8 @@ fn sameness_report() {
             pct(recent_rate(&dk, RUN)),
             pct(recent_rate(&pk, RUN)),
             pct(any_rate),
+            kk.iter().collect::<BTreeSet<_>>().len(),
+            pct(recent_rate(&kk, RUN)),
         ));
         ents.sort_by(|a, b| a.0.total_cmp(&b.0));
         let few: Vec<String> = ents
@@ -679,9 +689,9 @@ fn sameness_report() {
     }
 
     println!(
-        "\n## まとめ\n\n| genre | 次元 | 全次元一致の組 | 音色の組 種類 / 最大 | リズムの組 種類 / 最大 | チェーンの組 種類 / 最大 | 進行 種類 / 最大 | 一致率 中央値 | 上位 5% | ≥{TOO_CLOSE} | 直近 {RECENT} 曲に同じ主旋律の音色 | 同じドラムの型 | 同じ進行 | どれか |"
+        "\n## まとめ\n\n| genre | 次元 | 全次元一致の組 | 音色の組 種類 / 最大 | リズムの組 種類 / 最大 | チェーンの組 種類 / 最大 | 進行 種類 / 最大 | 一致率 中央値 | 上位 5% | ≥{TOO_CLOSE} | 直近 {RECENT} 曲に同じ主旋律の音色 | 同じドラムの型 | 同じ進行 | どれか | ドラムの音色の組 種類 / 直近 {RECENT} 曲に同じ |"
     );
-    println!("|---|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|");
+    println!("|---|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|");
     for s in &summary {
         println!("{s}");
     }

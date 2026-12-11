@@ -16,8 +16,8 @@ use super::{Builder, Family, Plan, Rng, family};
 use crate::fx::{Comp, FxSpec};
 use crate::score::{Follow, Genre, Instrument};
 use crate::synth::{
-    ChimeDir, DrumKind, DrumKit, DrumParams, EnvParams, FilterMode, LfoParams, LfoWave, ModDst,
-    ModRoute, ModSrc, NoiseKind, Preset, SynthParams, Wave,
+    ChimeDir, DRUM_VARS, DrumKind, DrumKit, DrumParams, EnvParams, FilterMode, LfoParams, LfoWave,
+    ModDst, ModRoute, ModSrc, NoiseKind, Preset, SynthParams, Wave,
 };
 use std::collections::BTreeSet;
 
@@ -529,8 +529,40 @@ fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         d.tone = if chip { 0.15 } else { 0.5 };
         d.decay = if chip { 0.6 } else { 1.0 };
         d.tune = tune;
+        d.var = drum_vars(p)[0];
     })
 }
+
+/// ドラムの部品の変種 (docs/sound_design.md「ドラムの部品の変種」): [kick, clap, snare, hat, ohat] を部品ごとの乱数の系列で
+/// 独立に選ぶ (旋律・和声・他の音色の系列は変えない)。相性の悪い組 (`DRUM_VAR_CLASH`) は後ろの部品を次の変種へずらす
+pub(super) fn drum_vars(p: &Plan) -> [u8; 5] {
+    let mut v = [
+        "drum-kick",
+        "drum-clap",
+        "drum-snare",
+        "drum-hat",
+        "drum-ohat",
+    ]
+    .map(|k| Rng::new(p.seed, k).below(DRUM_VARS as usize) as u8);
+    for &(g, (a, va), (b, vb)) in DRUM_VAR_CLASH {
+        if g == p.genre && v[a] == va && v[b] == vb {
+            v[b] = (vb + 1) % DRUM_VARS;
+        }
+    }
+    v
+}
+
+/// (部品の番号, 変種)
+pub(super) type DrumPick = (usize, u8);
+
+/// 相性の悪い変種の組 (ジャンル, (部品, 変種), (部品, 変種))。部品は `drum_vars` の並び (0 kick・1 clap・2 snare・3 hat・4 ohat)。
+/// 全通りの検査 `drum_var_combos` で見つかったもの: タイト / 短いキックと高いスネア・短いハットは頭が重なってピークが標準の
+/// 組より +1 dB を超える (big room・トランス・チップチューン)
+pub(super) const DRUM_VAR_CLASH: &[(Genre, DrumPick, DrumPick)] = &[
+    (Genre::Edm, (0, 2), (2, 2)),
+    (Genre::Trance, (0, 2), (3, 2)),
+    (Genre::Chiptune, (0, 1), (3, 2)),
+];
 
 fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     let chip = family(g) == Family::Chip;
@@ -546,6 +578,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     };
     let none = (Follow::None, 0);
     let kick = kick_inst(g, p, rng);
+    let [_, cv, sv, hv, ov] = drum_vars(p);
     // キック: サイドチェインの検出元。低域を少し持ち上げ、箱鳴り (350 Hz) を削る。中央・ドライ
     let mut kick_fx = vec![fx!(Eq {
         low: 2.0,
@@ -592,7 +625,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         // ダブステップの 3 拍目 (clap のトラック): 太いスネア。高域を少し丸め、ルームを深めに
         b.track(
             "clap",
-            drum(DrumKind::Snare, |d| (d.kit, d.tone) = (kit, 0.5)),
+            drum(DrumKind::Snare, |d| (d.kit, d.tone, d.var) = (kit, 0.5, cv)),
             0.34,
             0.0,
             vec![
@@ -611,7 +644,9 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         // 保って GATE_SEC で切る)。小さいルームで尾をなじませる
         b.track(
             "clap",
-            drum(DrumKind::Snare, |d| (d.kit, d.tone) = (kit, 0.55)),
+            drum(DrumKind::Snare, |d| {
+                (d.kit, d.tone, d.var) = (kit, 0.55, cv)
+            }),
             0.3,
             0.0,
             vec![
@@ -627,7 +662,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     } else {
         b.track(
             "clap",
-            drum(DrumKind::Clap, |d| d.kit = kit),
+            drum(DrumKind::Clap, |d| (d.kit, d.var) = (kit, cv)),
             0.32,
             0.0,
             vec![fx!(Eq { hp: 200.0 }), room(0.2)],
@@ -641,6 +676,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             d.tone = 0.6;
             d.noise = noise;
             d.kit = kit;
+            d.var = sv;
         }),
         if chip { 0.3 } else { 0.26 },
         0.0,
@@ -669,6 +705,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             d.tone = if house || techno || dub { 0.45 } else { 0.7 };
             d.attack = 0.001;
             d.kit = kit;
+            d.var = hv;
         }),
         if house { 0.26 } else { 0.16 },
         0.15,
@@ -708,6 +745,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             };
             d.noise = noise;
             d.kit = kit;
+            d.var = ov;
         }),
         // ディープハウスの裏のオープンハットは弱く (ベロシティ 70 相当。docs/new_genres.md 4.4)
         match g {
