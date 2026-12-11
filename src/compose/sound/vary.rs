@@ -45,7 +45,7 @@ pub(crate) fn role(name: &str) -> (Role, &str) {
         "bass" => (Bass, name),
         // ユーロビートのリフ (`riff`) は lead から分けたトラックなので lead と同じ系列 (分ける前と同じ値)
         "lead" | "rlead" | "riff" => (Lead, "lead"),
-        "lead2" | "gtr_lead" | "vox" => (Lead, name),
+        "lead2" | "gtr_lead" | "vox" | "lead_alt" => (Lead, name),
         "keys" | "rkeys" => (Keys, "keys"),
         "ep" | "pno" | "pno_comp" => (Keys, name),
         "pad" | "pad2" | "str" => (Pad, name),

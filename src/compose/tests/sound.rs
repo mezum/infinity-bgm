@@ -2823,6 +2823,63 @@ fn euro_sabi_vs_riff() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 主旋律の一時的な音色替え (docs/sound_design.md「主旋律の一時的な音色替え」): ハウス・ディープハウス・チップチューン
+/// × 20 曲で `lead_alt` の入る曲が 5〜15 曲、lead_alt の音源は lead と違い、ノートはドロップ / サビ (kind drop) と
+/// アウトロで始まる配置が無い (曲の顔の音色は lead のまま)、`LEAD_PHRASE` のソロの RMS が lead と ±2.5 dB 以内
+/// (揺らぎ (vary) は lead と lead_alt で別々に掛かるので、音色ごとの合わせの残りと合わせて ±2.5)。
+/// ほかのジャンルには入らない
+#[test]
+fn lead_alt_switch() {
+    use crate::score::SectionKind as K;
+    let mut bad = vec![];
+    for g in GENRES {
+        let mut n = 0;
+        for seed in 1..=20u64 {
+            let s = generate(g, seed, &Options::default());
+            let Some(alt) = s.tracks.iter().find(|t| t.name == "lead_alt") else {
+                continue;
+            };
+            n += 1;
+            let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+            if format!("{:?}", alt.inst) == format!("{:?}", lead.inst) {
+                bad.push(format!("{g:?} {seed}: lead と同じ音源"));
+            }
+            let face: BTreeSet<u32> = s
+                .sections
+                .iter()
+                .filter(|x| matches!(x.kind, K::Drop | K::Outro))
+                .flat_map(|x| x.at..x.at + x.bars)
+                .collect();
+            // 配置の頭で見る (ビルドの終わりのロールはドロップの頭へ向かうアウフタクトを含む)
+            if alt
+                .clips
+                .iter()
+                .any(|pl| pl.param.is_none() && face.contains(&pl.at.bar))
+            {
+                bad.push(format!(
+                    "{g:?} {seed}: ドロップ / サビ・アウトロに lead_alt"
+                ));
+            }
+            let (a, l) = (
+                track_feats(&s, &["lead_alt"]).unwrap(),
+                track_feats(&s, &["lead"]).unwrap(),
+            );
+            if (a.rms - l.rms).abs() > 2.5 {
+                bad.push(format!(
+                    "{g:?} {seed}: RMS lead_alt {:.1} / lead {:.1}",
+                    a.rms, l.rms
+                ));
+            }
+        }
+        println!("{g:?}: lead_alt {n} / 20 曲");
+        let want = matches!(g, Genre::House | Genre::DeepHouse | Genre::Chiptune);
+        if want && !(5..=15).contains(&n) || !want && n > 0 {
+            bad.push(format!("{g:?}: lead_alt {n} / 20 曲"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 // ---------------------------------------------------------------------------
 // 主役と伴奏のバランス (docs/sound_design.md「主役の聞き取りやすさ」)
 // ---------------------------------------------------------------------------
@@ -2833,8 +2890,8 @@ pub(super) const BAL_FRAME: usize = 480;
 pub(super) const BAL_EDGES: [f64; 4] = [200.0, 500.0, 1000.0, 5000.0];
 /// 主役の候補 (この順に、セクションの半分以上の小節でノートがあるトラックを主役とみなす)
 pub(super) const MAIN_ORDER: &[&str] = &[
-    "lead", "riff", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr", "pad",
-    "pad2",
+    "lead", "riff", "lead_alt", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr",
+    "pad", "pad2",
 ];
 /// 主旋律と同じ旋律を重ねるレイヤー (伴奏にもマスキングにも数えず、主役との差だけ見る)
 pub(super) const LAYERS: &[&str] = &["lead2", "gtr_lead"];
@@ -3488,7 +3545,8 @@ fn lead_stands_out() {
                     let mut bad = vec![];
                     for b in balance(&s, &st) {
                         let id = format!("{g:?} {seed} {} ({}): {b:?}", b.label, b.main);
-                        let melody = matches!(b.main.as_str(), "lead" | "riff" | "keys");
+                        let melody =
+                            matches!(b.main.as_str(), "lead" | "riff" | "lead_alt" | "keys");
                         if melody && (b.d_acc < MIN_ACC || b.bands[3] < MIN_PRESENCE) {
                             bad.push(id.clone());
                         }
