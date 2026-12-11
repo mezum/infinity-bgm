@@ -1458,6 +1458,10 @@ pub struct DrumParams {
     pub kit: DrumKit,
     /// 逆再生: ノートの音長ぶんを先に合成し、後ろから読む (音長の終わりにアタックが来て、ちょうど切れる)
     pub reverse: bool,
+    /// reverse の膨らみのカーブ (0 で無効 = 従来)。音長の中の位置 x (0〜1) で音量を x^swell 倍にし、シンバル系
+    /// (hat / open_hat / crash / ride) は減衰を音長ぶん伸ばす (元の減衰で頭が消えないようにする)。どんな音長でも
+    /// 同じ形 (後半で立ち上がる) になる: swell 1.5 なら半分の位置で -9 dB、3/4 で -3.7 dB
+    pub swell: f32,
     /// wind_chime: 粒 (棒を鳴らす回数) の数 (1〜24)
     pub grains: u32,
     /// wind_chime: 一番低い棒から一番高い棒までの幅 (半音)
@@ -1479,6 +1483,7 @@ impl Default for DrumParams {
             attack: 0.0,
             kit: DrumKit::Basic,
             reverse: false,
+            swell: 0.0,
             grains: 12,
             range: 24.0,
             dir: ChimeDir::Up,
@@ -1524,6 +1529,7 @@ serialize_non_default!(DrumParams {
     attack,
     kit,
     reverse,
+    swell,
     grains,
     range,
     dir,
@@ -2548,7 +2554,13 @@ impl Drum {
                     K::Dub => (0.9, if ride { 0.6 } else { 0.2 }, 1.0, 1.0, 1.0),
                 };
                 v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
-                v.acoef = tau(t * tmul * dm);
+                // 膨らみのカーブを使う逆再生は、減衰を音長ぶん伸ばす (形は swell で付ける)
+                let stretch = if p.reverse && p.swell > 0.0 {
+                    v.len as f32 / sr
+                } else {
+                    0.0
+                };
+                v.acoef = tau(t * tmul * dm + stretch);
                 (v.mix, v.mmul, v.gain) = (mix, mm, gain);
             }
             DrumKind::Rim => {
@@ -2629,6 +2641,13 @@ impl Drum {
             let fade = ((0.03 * sr) as usize).min(n / 2).max(1);
             for (i, x) in buf.iter_mut().rev().take(fade).enumerate() {
                 *x *= i as f32 / fade as f32;
+            }
+            // 膨らみのカーブ: buf[j] は音長の中の位置 (len - j) / len で鳴る
+            if p.swell > 0.0 {
+                let len = v.len as f32;
+                for (j, x) in buf.iter_mut().enumerate() {
+                    *x *= ((len - j as f32) / len).powf(p.swell);
+                }
             }
             v.rev = true;
         }

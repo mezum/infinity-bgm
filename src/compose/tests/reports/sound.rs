@@ -1610,3 +1610,234 @@ fn euro_loudness() {
     let mean = rows.iter().map(|r| r.1).sum::<f64>() / rows.len() as f64;
     println!("RMS {lo:.2}〜{hi:.2} (幅 {:.2}、平均 {mean:.2})", hi - lo);
 }
+
+/// リバースシンバル (rev_crash) の長さの分布・高域・重なり。ジャンル × 3 曲 (seed 1〜3) で、
+/// (1) 長さ (拍) ごとの数、(2) rev_crash の寄与の >4k・>8k の全体比と、曲全体の >4k・>8k に占める割合、
+/// (3) 曲の RMS / peak、(4) 吸い込みの区間に重なるライザー・スネアのロール・メロディのロール・ウインドチャイムの数と、
+/// rev_crash の入力ゲインを絞るギャップの数を出す。`cargo test --release -- --ignored rev_crash_report --nocapture`
+#[test]
+#[ignore]
+fn rev_crash_report() {
+    let jobs: Vec<(Genre, u64)> = GENRES
+        .into_iter()
+        .filter(|&g| g != Genre::Chiptune)
+        .flat_map(|g| [1, 2, 3].map(|s| (g, s)))
+        .collect();
+    let rows: Vec<(Genre, BTreeMap<u32, usize>, String)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| sc.spawn(move || rev_crash_row(g, seed)))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!(
+        "| genre | seed | 長さ (拍×数) | rev >4k | rev >8k | 曲の >4k に占める | 曲の >8k に占める | RMS | peak | 重なり (riser/roll/mroll/chime) | ギャップ |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|");
+    let mut dist: BTreeMap<String, BTreeMap<u32, usize>> = BTreeMap::new();
+    for (g, d, r) in rows {
+        for (k, n) in d {
+            *dist
+                .entry(format!("{g:?}"))
+                .or_default()
+                .entry(k)
+                .or_default() += n;
+        }
+        println!("{r}");
+    }
+    for (g, d) in dist {
+        println!("{g}: {d:?}");
+    }
+}
+
+fn rev_crash_row(g: Genre, seed: u64) -> (Genre, BTreeMap<u32, usize>, String) {
+    let s = generate(g, seed, &Options::default());
+    let mut lens: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut ov = [0usize; 4];
+    let mut gaps = 0;
+    let bars_of = |n: &str| note_bars(&s, n);
+    let riser = bars_of("riser");
+    let mroll: BTreeSet<u32> = bars_of("rlead").union(&bars_of("rkeys")).copied().collect();
+    let chime: BTreeSet<u32> = bars_of("chime_up")
+        .union(&bars_of("chime_down"))
+        .copied()
+        .collect();
+    let roll: BTreeSet<u32> = s
+        .tracks
+        .iter()
+        .filter(|t| t.name == "snare")
+        .flat_map(|t| &t.clips)
+        .filter(|p| p.param.is_none() && p.clip.starts_with("roll"))
+        .flat_map(|p| {
+            let n = (s.clips[&p.clip].body_len() / 4.0).ceil() as u32 * p.loops;
+            p.at.bar..p.at.bar + n
+        })
+        .collect();
+    if let Some(t) = s.tracks.iter().find(|t| t.name == "rev_crash") {
+        for p in &t.clips {
+            if p.param.is_some() {
+                gaps += p.clip.starts_with("gap_in") as usize;
+                continue;
+            }
+            let beats = s.clips[&p.clip].len();
+            *lens.entry(beats as u32).or_default() += 1;
+            let from = p.at.bar - (beats / 4.0).ceil() as u32;
+            let win: Vec<u32> = (from..p.at.bar).collect();
+            for (i, set) in [&riser, &roll, &mroll, &chime].iter().enumerate() {
+                ov[i] += win.iter().any(|b| set.contains(b)) as usize;
+            }
+        }
+    }
+    let (idx, hf) = track_hf(&s, &["rev_crash"]);
+    let pcm = crate::render(&s).unwrap().pcm;
+    let mut mix = Hf::new();
+    mix.push_stereo(&pcm);
+    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+    let (r4, r8, s4, s8) = if idx.is_empty() {
+        (f64::NAN, f64::NAN, f64::NAN, f64::NAN)
+    } else {
+        let h = &hf[0];
+        (
+            h.ratio_db(4000.0),
+            h.ratio_db(8000.0),
+            db_ratio(h.above[3], mix.above[3]),
+            db_ratio(h.above[6], mix.above[6]),
+        )
+    };
+    let ls: Vec<String> = lens.iter().map(|(k, n)| format!("{k}×{n}")).collect();
+    let row = format!(
+        "| {g:?} | {seed} | {} | {r4:.1} | {r8:.1} | {s4:.1} | {s8:.1} | {:.2} | {:.2} | {}/{}/{}/{} | {gaps} |",
+        ls.join(" "),
+        rms_db(&pcm),
+        20.0 * (peak as f64).log10(),
+        ov[0],
+        ov[1],
+        ov[2],
+        ov[3]
+    );
+    (g, lens, row)
+}
+
+/// 曲ごとに何が変わるか (docs/sound_design.md「曲ごとの音色の揺らぎ」): ジャンル × 10 曲 (seed 1〜10) で、トラックごとに
+/// 出てくる曲の数と、音源の呼び名 (プリセット / ドラムの種類)・音源の全パラメータ・チェーンの並び (種類)・チェーンの全パラメータ・
+/// 音量のそれぞれの種類の数を出す。`cargo test --release -- --ignored variety_report --nocapture`
+#[test]
+#[ignore]
+fn variety_report() {
+    use crate::score::Instrument;
+    for g in GENRES {
+        let mut m: BTreeMap<String, (usize, [BTreeSet<String>; 5])> = BTreeMap::new();
+        for seed in 1..=10 {
+            let s = generate(g, seed, &Options::default());
+            for t in &s.tracks {
+                let e = m.entry(t.name.clone()).or_default();
+                e.0 += 1;
+                let name = match &t.inst {
+                    Instrument::Synth(p) => p
+                        .preset
+                        .map_or(format!("osc {:?}", p.osc), |x| format!("{x:?}")),
+                    Instrument::Drum(d) => format!("{:?}/{:?}", d.kind, d.kit),
+                };
+                let chain: Vec<&str> = t.fx.iter().map(|f| f.name()).collect();
+                e.1[0].insert(name);
+                e.1[1].insert(format!("{:?}", t.inst));
+                e.1[2].insert(chain.join(">"));
+                e.1[3].insert(format!("{:?}", t.fx));
+                e.1[4].insert(format!("{}", t.volume));
+            }
+        }
+        println!(
+            "\n### {g:?}\n| track | 曲数 | 音源の呼び名 | 音源の値 | チェーンの並び | チェーンの値 | 音量 |"
+        );
+        println!("|---|---|---|---|---|---|---|");
+        for (name, (n, s)) in m {
+            println!(
+                "| {name} | {n} | {} | {} | {} | {} | {} |",
+                s[0].len(),
+                s[1].len(),
+                s[2].len(),
+                s[3].len(),
+                s[4].len()
+            );
+        }
+    }
+}
+
+/// (パート, 曲の数, 音源とチェーンが全く同じ組の割合, 特徴量の曲間の距離の平均)
+pub(super) type Spread = (&'static str, usize, f64, f64);
+
+/// 同じジャンルの曲どうしの音色の似ている度合い (docs/metrics.md「音色の曲間のばらつき」)。`seeds` の曲で、
+/// TIMBRE_PARTS のパートごとに (パート, 曲の数, 音源とチェーンが全く同じ組の割合, 特徴量の曲間の距離の平均) を返す。
+/// 距離は `timbre_dist` (帯域バランス・重心・減衰の長さ)。チップチューンはベース = tri、コード = pulse2
+pub(super) fn timbre_spread(g: Genre, seeds: &[u64]) -> Vec<Spread> {
+    let songs: Vec<Score> = seeds
+        .iter()
+        .map(|&s| generate(g, s, &Options::default()))
+        .collect();
+    let mut out = vec![];
+    for &(part, ..) in TIMBRE_PARTS {
+        let name = match (g, part) {
+            (Genre::Chiptune, "bass") => "tri",
+            (Genre::Chiptune, "chords") => "pulse2",
+            _ => part,
+        };
+        let mut f = vec![];
+        for s in &songs {
+            let Some(t) = s.tracks.iter().find(|t| t.name == name) else {
+                continue;
+            };
+            let key = format!("{:?}{:?}", t.inst, t.fx);
+            let mut s2 = s.clone();
+            for t in s2.tracks.iter_mut().filter(|t| t.name == name) {
+                t.name = part.into();
+            }
+            if let Some(x) = timbre_of(&s2, part) {
+                f.push((key, x));
+            }
+        }
+        let (mut same, mut d, mut n) = (0, 0.0, 0);
+        for i in 0..f.len() {
+            for j in i + 1..f.len() {
+                same += (f[i].0 == f[j].0) as usize;
+                d += timbre_dist(&f[i].1, &f[j].1);
+                n += 1;
+            }
+        }
+        if n > 0 {
+            out.push((part, f.len(), same as f64 / n as f64, d / n as f64));
+        }
+    }
+    out
+}
+
+/// `timbre_spread` の表: ジャンル × 10 曲 (seed 1〜10)、パートごとの「同じ組の割合」と「距離の平均」、ジャンルの平均。
+/// `cargo test --release -- --ignored timbre_spread_report --nocapture`
+#[test]
+#[ignore]
+fn timbre_spread_report() {
+    let seeds: Vec<u64> = (1..=10).collect();
+    let rows: Vec<(Genre, Vec<Spread>)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .iter()
+            .map(|&g| {
+                let seeds = &seeds;
+                sc.spawn(move || (g, timbre_spread(g, seeds)))
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!("| genre | part | 曲数 | 同じ組 | 距離 |\n|---|---|---|---|---|");
+    let mut sum = vec![];
+    for (g, r) in &rows {
+        for (part, n, same, d) in r {
+            println!("| {g:?} | {part} | {n} | {same:.2} | {d:.3} |");
+        }
+        let k = r.len().max(1) as f64;
+        let (s, d) = r.iter().fold((0.0, 0.0), |a, x| (a.0 + x.2, a.1 + x.3));
+        sum.push(format!("| {g:?} | {:.2} | {:.3} |", s / k, d / k));
+    }
+    println!("\n| genre | 同じ組 (平均) | 距離 (平均) |\n|---|---|---|");
+    for s in sum {
+        println!("{s}");
+    }
+}
