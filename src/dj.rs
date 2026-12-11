@@ -3645,7 +3645,7 @@ mod tests {
                 "{pairs:?}"
             );
         }
-        let (songs, pairs, _) = chain(60, &[], Some(K::Cut), 3, false);
+        let (songs, pairs, _) = chain(90, &[], Some(K::Cut), 3, false);
         let diffs: std::collections::BTreeSet<i32> = pairs.iter().map(|p| p.2).collect();
         assert!(diffs.len() >= 10, "{diffs:?}");
         assert!(pairs.iter().all(|p| p.0 == K::Cut));

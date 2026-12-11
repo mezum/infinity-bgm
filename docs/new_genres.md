@@ -39,6 +39,15 @@
   - プリセット 7 種 (`dub_wobble`・`dub_reese`・`dub_sub`・`dub_pad`・`dub_lead`・`dub_keys`・`dub_siren`) とキット `dub`。検査は `dubstep_sound`・`dubstep_shape`・`dubstep_loudness`。
   - 見送り: フォルマント (ヨイ)・24 dB/oct・LFO のサンプル&ホールド (5 章の 7・10・12)、ブロステップのグロウル (配信の方針)、`examples/gen_dubstep.yaml`。
 
+- **synthwave も実装済み** (`--genre synthwave`、別名 `outrun`・`retrowave`)。仕様は [genres.md](genres.md) 5e 章、音は [sound_design.md](sound_design.md) の「シンセウェーブ」。既存 8 ジャンルの譜面と examples / fixtures の PCM は不変。
+  - テンポは 104〜116 (計画 100〜118)。DJ の繋がりのため遅い帯の上側にした: 上端 115〜116 は deep house (118〜) と重ねる繋ぎができる。それより下は重ねない繋ぎ。
+  - 構成はユーロビートの文法ではなく `form::dance` (計画の案から変えた。genres.md 5e.2)。系統は Dance。
+  - ゲートリバーブは計画の `gate` エフェクト (R2) を作らず、キット `retro` のスネアの声の中で尾を急に切る形にした (`synth.rs` の `GATE_SEC`)。
+  - ヴァースのキック (1・3 拍 + 最後の 16 分)・ハットのフリック・タムのフィルは、編曲の最後に `synthwave::verse_beat` が clip を差し替える (dubstep の `half_time` と同じ形)。
+  - プリセット 6 種 (`synth_bass`・`synth_pad`・`synth_brass`・`synth_arp`・`synth_lead`・`synth_keys`) とキット `retro`。検査は `synthwave_sound`・`synthwave_shape`・`synthwave_loudness`。
+  - 計画の検査のうち「A メロにキックの無い拍がある」はヴァースのキックの位置 (0・8・15 の 16 分) で見る。ベースの 16 分の強さの均一はパターンに強さを書かないこと (`@` が無い) で見る。
+  - 見送り: 和音のピッチベンド・FM のフィードバック (5 章の 8・9)、テープの揺れ、速いアウトラン (128〜140)。
+
 ### techno で実際に触った箇所
 
 | ファイル | 内容 |

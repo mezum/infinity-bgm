@@ -183,6 +183,7 @@ impl std::str::FromStr for Genre {
         let l = match l.as_str() {
             "euro-beat" => "eurobeat",
             "deep-house" => "deephouse",
+            "outrun" | "retrowave" => "synthwave",
             x => x,
         };
         GENRES
@@ -210,7 +211,8 @@ pub(crate) fn family(g: Genre) -> Family {
         | Genre::Edm
         | Genre::Techno
         | Genre::DeepHouse
-        | Genre::Dubstep => Family::Dance,
+        | Genre::Dubstep
+        | Genre::Synthwave => Family::Dance,
         Genre::Eurobeat => Family::Euro,
         Genre::Chiptune => Family::Chip,
     }
@@ -674,6 +676,9 @@ pub fn bpm_range(g: Genre) -> (f64, f64) {
         Genre::Trance => (134.0, 142.0),
         // ダブステップ: 140 前後 (ハーフタイムで 70 に聞こえる)。トランスと重なり、重ねる繋ぎの相手になる
         Genre::Dubstep => (136.0, 144.0),
+        // シンセウェーブ: 本来 80〜118 (Wikipedia・Mode Audio)。DJ で繋ぐため速めの帯に。上端 115〜116 は
+        // ディープハウス (118〜) と OVERLAP_STEP 以内で重なる (docs/genres.md「シンセウェーブ」)
+        Genre::Synthwave => (104.0, 116.0),
         Genre::Chiptune => (140.0, 160.0),
         Genre::Eurobeat => (150.0, 160.0),
     }
@@ -714,6 +719,12 @@ fn scales(g: Genre) -> &'static [(Scale, f64)] {
             (Scale::Dorian, 0.1),
             (Scale::Major, 0.3),
         ],
+        // シンセウェーブ: 短調の哀愁が主。長調 (シンセポップ寄り) と bVII のミクソリディアも
+        Genre::Synthwave => &[
+            (Scale::Minor, 0.55),
+            (Scale::Major, 0.3),
+            (Scale::Mixolydian, 0.15),
+        ],
     }
 }
 
@@ -732,6 +743,8 @@ fn mood_scales(g: Genre, m: i8) -> Vec<(Scale, f64)> {
         Genre::House | Genre::DeepHouse => &[Lydian, Major, Mixolydian, Dorian, Minor],
         // ダブステップはリディアの浮遊感を使わない (暗い側はフリギアまで)
         Genre::Dubstep => &[Major, Mixolydian, Dorian, Minor, Phrygian],
+        // シンセウェーブもリディアは使わない。暗い側は短調まで (フリギアの不穏さは合わない)
+        Genre::Synthwave => &[Major, Mixolydian, Dorian, Minor],
         Genre::Trance => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
         Genre::Edm => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
         // テクノは長調系をミクソリディアと長調まで (リディアの浮遊感は合わない)
@@ -878,6 +891,19 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
             ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
             ("1 | 5 | 6 | 4", "1 | 5 | 4 | 1"),
             ("4 | 1 | 5 | 6", "4 | 1 | 5 | 1"),
+        ],
+        // シンセウェーブ: 1 小節ずつの 4 和音の循環 (短調の i–VI–III–VII、i–VII–VI–VII、長調の I–V–vi–IV など)
+        (Genre::Synthwave, true) => &[
+            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
+            ("1 | 7 | 6 | 7", "1 | 7 | 6 7 | 1"),
+            ("1 | 6 | 4 | 7", "1 | 6 | 4 7 | 1"),
+            ("6 | 7 | 1 | 1", "6 | 7 | 4 | 1"),
+        ],
+        (Genre::Synthwave, false) => &[
+            ("1 | 5 | 6 | 4", "1 | 5 | 4 | 1"),
+            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
+            ("4 | 5 | 3 | 6", "4 | 5 | 1 | 1"),
+            ("1 | 6 | 4 | 5", "1 | 6 | 4 5 | 1"),
         ],
         (Genre::House, true) => &[
             ("1(7) | 4(7) | 1(7) | 4(7)", "1(7) | 4(7) | 6(7) | 7"),
@@ -1209,7 +1235,9 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::House | Genre::Eurobeat | Genre::Chiptune => hr.chance(0.6) as usize,
         // テクノは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする)
         Genre::Techno => 0,
-        Genre::Trance | Genre::Edm | Genre::DeepHouse | Genre::Dubstep => hr.chance(0.4) as usize,
+        Genre::Trance | Genre::Edm | Genre::DeepHouse | Genre::Dubstep | Genre::Synthwave => {
+            hr.chance(0.4) as usize
+        }
     };
     let mut colors = harmony::colorize(&mut hr, genre, scale, &mut progs.hook, n_hook, lean);
     let n = hr.chance(0.3) as usize;
@@ -1252,7 +1280,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::House if drops > 1 && rng.chance(up(0.15)) => {
             secs.iter().rposition(|s| s.part == Drop)
         }
-        Genre::Trance | Genre::Edm if drops > 1 && rng.chance(up(0.25)) => {
+        // シンセウェーブも最後のサビで上げる (80 年代のポップの転調)
+        Genre::Trance | Genre::Edm | Genre::Synthwave if drops > 1 && rng.chance(up(0.25)) => {
             secs.iter().rposition(|s| s.part == Drop)
         }
         // テクノ・ディープハウスは転調しない (同じキーの反復とフィルタの開閉で展開する)。ダブステップも
@@ -1262,7 +1291,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         | Genre::Edm
         | Genre::Techno
         | Genre::DeepHouse
-        | Genre::Dubstep => None,
+        | Genre::Dubstep
+        | Genre::Synthwave => None,
     };
     let dance = family(genre) == Family::Dance;
     // ダンス系でドロップが続く (ダブルドロップ) ときは、続きの 2 つ目ではなく最初のドロップの頭 (ビルドの後) で上げる
@@ -1297,6 +1327,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let away_p = match genre {
         Genre::House => 0.15,
         Genre::Trance | Genre::Edm => 0.2,
+        Genre::Synthwave => 0.15,
         Genre::Eurobeat => 0.3,
         Genre::Chiptune => 0.25,
         Genre::Techno | Genre::DeepHouse | Genre::Dubstep => 0.0,
@@ -1561,6 +1592,13 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             chords: rng.pick(&["dchord_one", "dchord_push", "dchord_skank"]),
             arp: "",
             perc: rng.pick(&["perc_dub", "perc_dub_trip"]),
+        },
+        // シンセウェーブ: ブラス / ポリシンセのスタブ、4 音の上行 / 8 分のアルペジオ、2・4 拍のタンバリン
+        Genre::Synthwave => Kit {
+            bass: rng.pick(rhythm::main_choices(genre)),
+            chords: rng.pick(&["swstab_push", "swstab_eight", "brass"]),
+            arp: rng.pick(&["arp_up", "arp_up", "arp_sw8"]),
+            perc: rng.pick(&["perc_sw", "perc_sw2"]),
         },
         Genre::House => Kit {
             bass: rng.pick(rhythm::main_choices(genre)),
@@ -1860,9 +1898,11 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         | Genre::House
         | Genre::Techno
         | Genre::DeepHouse
-        | Genre::Dubstep => {
+        | Genre::Dubstep
+        | Genre::Synthwave => {
             let st: &Style = match p.genre {
                 Genre::Trance => &TRANCE,
+                Genre::Synthwave => &sound::synthwave::SYNTHWAVE,
                 Genre::Dubstep => &sound::dubstep::DUB,
                 Genre::Edm => &EDM,
                 Genre::Techno => &sound::techno::TECHNO,
@@ -2180,6 +2220,7 @@ fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
         Genre::Techno => &sound::techno::TECHNO,
         Genre::DeepHouse => &sound::deephouse::DEEP,
         Genre::Dubstep => &sound::dubstep::DUB,
+        Genre::Synthwave => &sound::synthwave::SYNTHWAVE,
         Genre::Eurobeat => &melody::EURO_SABI,
         Genre::Chiptune => &melody::CHIP,
     };
@@ -3320,6 +3361,21 @@ const PATTERNS: &[(&str, &str)] = &[
     ("dchord_push", "[1 3 5 8]:8 .:8 .:8 [1 3 5 8]:8 .:2"),
     // パーカッション: リムの 2・4 拍目の裏 / 4 拍目の 3 連
     ("perc_dub", ".:16 . . . . . x . . . . . . . x@80 ."),
+    // --- シンセウェーブ (docs/genres.md「シンセウェーブ」) ---
+    // ヴァースのキック: 1・3 拍 + 小節の最後の 16 分 (`synthwave::verse_beat` が four と差し替える)
+    ("sw_kick", "x:16 . . . . . . . x . . . . . . x@80"),
+    // 2 小節目の終わりに 32 分のハットのフリック (16 分のハットの 2 小節周期)
+    (
+        "sw_hat",
+        "x:16 x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@85 x@60 | x:16 x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x:32@55 x@65 x@80 x@95",
+    ),
+    // コード (follow: chord): 1 拍目 + 2 拍目の裏の押し / 8 分の刻み (3+3+2)
+    ("swstab_push", "[1 3 5 8]:4. [1 3 5 8]:8 .:2"),
+    ("swstab_eight", "[1 3 5 8]:8 . . [1 3 5 8] . . [1 3 5 8] ."),
+    ("arp_sw8", "1:8 3 5 8 10 8 5 3"),
+    // パーカッション: 2・4 拍のタンバリン (16 分の装飾付き) / 8 分の裏
+    ("perc_sw", ".:4 x:16 . x@60 . .:4 x:16 . x@60 ."),
+    ("perc_sw2", ".:8 x@70 . x . x@70 . x"),
     ("perc_dub_trip", ".:2. x:8t@70 x@85 x"),
 ];
 
@@ -3371,6 +3427,11 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         sound::dubstep::wobble(b, p);
         sound::dubstep::jungle(b, p);
         sound::dubstep::dub_fx(b, p);
+    }
+    // シンセウェーブ: ヴァースのキックを 1・3 拍 + 最後の 16 分に、16 分のハットを 2 小節周期のフリック付きに、
+    // スネアのフィルの一部をタムのフィルに
+    if p.genre == Genre::Synthwave {
+        sound::synthwave::verse_beat(b, p);
     }
 }
 
@@ -3514,6 +3575,15 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                     let ca = if n > 8 { a + half } else { a };
                     b.put("chords", k.chords, ca, e - ca);
                 }
+                // シンセウェーブ: コーラスのパッドとアルペジオ (フィルタを開いていく) を敷き、スタブは後半から
+                Genre::Synthwave => {
+                    b.put("pad", pad, a, n);
+                    b.hold("pad", "filter.cutoff", a, 2200.0);
+                    b.put("arp", k.arp, a, n);
+                    b.sweep("arp", "filter.cutoff", a, n, 900.0, 3500.0);
+                    let ca = if n > 8 { a + half } else { a };
+                    b.put("chords", k.chords, ca, e - ca);
+                }
                 // テクノ: ドローンのフィルタを開きながら、後半からスタブを足す (レイヤーの出入りとフィルタで展開)
                 Genre::Techno => {
                     b.put("pad", pad, a, n);
@@ -3556,7 +3626,10 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             if e <= p.bars {
                 b.hold("pad", "fx.reverb.mix", e, 0.28);
             }
-            if matches!(g, Genre::Trance | Genre::Edm | Genre::Techno) {
+            if matches!(
+                g,
+                Genre::Trance | Genre::Edm | Genre::Techno | Genre::Synthwave
+            ) {
                 b.put("arp", k.arp, a, n);
                 b.sweep("arp", "filter.cutoff", a, n, 1500.0, 7000.0);
                 // アルペジオのディレイも増やしていく
@@ -4321,6 +4394,7 @@ fn master_volume(g: Genre) -> f32 {
         Genre::Techno => 1.21,
         Genre::DeepHouse => 1.15,
         Genre::Dubstep => 1.0,
+        Genre::Synthwave => 1.0,
     }
 }
 
