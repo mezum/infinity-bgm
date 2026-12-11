@@ -155,8 +155,14 @@ clips:
     env: 0=0.22 155.9375=0.22
   hold_0.22_171.9375:
     env: 0=0.22 171.9375=0.22
+  hold_0.2479_63.9375:
+    env: 0=0.2479 63.9375=0.2479
   hold_0.26:
     env: 0=0.26 1=0.26
+  hold_0.26_127.9375:
+    env: 0=0.26 127.9375=0.26
+  hold_0.26_63.9375:
+    env: 0=0.26 63.9375=0.26
   hold_0.26_95.9375:
     env: 0=0.26 95.9375=0.26
   hold_0.28:
@@ -443,7 +449,7 @@ tracks:
   - {clip: on3, at: 97, loop: 16}
   - {clip: backbeat, at: 113, loop: 4}
 - name: snare
-  inst: {type: drum, kind: snare, decay: 1.1, tone: 0.61, kit: dub}
+  inst: {type: drum, kind: snare, decay: 1.1, tone: 0.61, kit: dub, var: 2}
   volume: 0.26
   fx:
   - {type: filter, mode: hp, cutoff: 200.0}
@@ -472,7 +478,7 @@ tracks:
   - {clip: hold_0, at: 97, param: tune}
   - {clip: hold_0.15, at: 97, param: fx.reverb.mix}
 - name: hat
-  inst: {type: drum, kind: hat, decay: 0.98, attack: 0.001, kit: dub}
+  inst: {type: drum, kind: hat, decay: 0.98, attack: 0.001, kit: dub, var: 1}
   volume: 0.16
   pan: -0.55
   fx:
@@ -489,7 +495,7 @@ tracks:
   - {clip: dub_hat_shuf, at: 97, loop: 16}
   - {clip: eighths, at: 113, loop: 7}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.5, tone: 0.51, kit: dub}
+  inst: {type: drum, kind: open_hat, decay: 0.5, tone: 0.51, kit: dub, var: 1}
   volume: 0.12
   pan: 0.5
   fx:
@@ -863,7 +869,8 @@ tracks:
       cutoff: 1622.0
       reso: 0.17
       env: 0.67
-    osc2_level: 0.34
+    osc2: square
+    osc2_level: 0.25
     mods:
     - {src: lfo1, dst: pitch, depth: 0.12}
     - {src: velocity, dst: cutoff, depth: 0.6}
@@ -911,14 +918,20 @@ tracks:
   - {clip: tease1, at: 113}
   - {clip: tease2, at: 115}
   - {clip: hold_0.2_59.9375, at: 17, param: fx.delay.mix}
+  - {clip: hold_0.2479_63.9375, at: 17, param: volume}
   - {clip: delay_throw, at: 32, param: fx.delay.mix}
   - {clip: hold_0.2_127.9375, at: 33, param: fx.delay.mix}
+  - {clip: hold_0.26_127.9375, at: 33, param: volume}
   - {clip: hold_0.2_59.9375, at: 65, param: fx.delay.mix}
+  - {clip: hold_0.2479_63.9375, at: 65, param: volume}
   - {clip: delay_throw, at: 80, param: fx.delay.mix}
   - {clip: hold_0.2_63.9375, at: 81, param: fx.delay.mix}
+  - {clip: hold_0.26_63.9375, at: 81, param: volume}
   - {clip: hold_0.2_59.9375, at: 97, param: fx.delay.mix}
+  - {clip: hold_0.2479_63.9375, at: 97, param: volume}
   - {clip: delay_throw, at: 112, param: fx.delay.mix}
   - {clip: hold_0.2_11.9375, at: 113, param: fx.delay.mix}
+  - {clip: hold_0.26, at: 113, param: volume}
   - {clip: delay_throw, at: 116, param: fx.delay.mix}
 - name: lead2
   inst:
@@ -1074,6 +1087,63 @@ tracks:
   - {type: delay, feedback: 0.6, mix: 0.45, lowcut: 500.0}
   clips:
   - {clip: fx_dub_siren, at: 33}
+- name: lead_oct
+  inst:
+    type: synth
+    preset: dub_lead
+    osc: saw
+    detune: 0.09
+    attack: 0.008
+    decay: 0.437
+    sustain: 0.7
+    release: 0.236
+    filter:
+      cutoff: 1865.0
+      env: 0.77
+    osc2_level: 0.35
+    mods:
+    - {src: lfo1, dst: pitch, depth: 0.12}
+    - {src: velocity, dst: cutoff, depth: 0.6}
+  volume: 0.1066144
+  fx:
+  - {type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 255.0}
+  - {type: comp, threshold: -5.0, ratio: 3.0, release: 154.0, source: kick}
+  - {type: delay, time: 1.0, feedback: 0.38, mix: 0.19, lowcut: 400.0}
+  clips:
+  - {clip: hook1, at: 17, octave: 1}
+  - {clip: hook2, at: 19, octave: 1}
+  - {clip: hook3, at: 21, octave: 1}
+  - {clip: hook4, at: 23, octave: 1}
+  - {clip: hook5, at: 25, octave: 1}
+  - {clip: hook2, at: 27, octave: 1}
+  - {clip: harm1, at: 29, octave: 1}
+  - {clip: hook3, at: 29, octave: 1}
+  - {clip: hook6, at: 31, octave: 1}
+  - {clip: hook1, at: 65, octave: 1}
+  - {clip: hook2, at: 67, octave: 1}
+  - {clip: harm1, at: 69, octave: 1}
+  - {clip: hook3, at: 69, octave: 1}
+  - {clip: hook4, at: 71, octave: 1}
+  - {clip: hook5, at: 73, octave: 1}
+  - {clip: hook2, at: 75, octave: 1}
+  - {clip: harm1, at: 77, octave: 1}
+  - {clip: hook3, at: 77, octave: 1}
+  - {clip: hook6, at: 79, octave: 1}
+  - {clip: hook1, at: 97, octave: 1}
+  - {clip: hook2, at: 99, octave: 1}
+  - {clip: harm2, at: 101, octave: 1}
+  - {clip: harmb1, at: 101, octave: 1}
+  - {clip: hook7, at: 101, octave: 1}
+  - {clip: harm3, at: 103, octave: 1}
+  - {clip: hook4, at: 103, octave: 1}
+  - {clip: hook5, at: 105, octave: 1}
+  - {clip: hook2, at: 107, octave: 1}
+  - {clip: harm1, at: 109, octave: 1}
+  - {clip: harmb1, at: 109, transpose: -3, octave: 1}
+  - {clip: hook3, at: 109, octave: 1}
+  - {clip: harm4, at: 111, octave: 1}
+  - {clip: harmb2, at: 111, octave: 1}
+  - {clip: hook6, at: 111, octave: 1}
 master:
   volume: 1.0
   ceiling: -1.0

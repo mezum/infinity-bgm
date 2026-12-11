@@ -773,7 +773,8 @@ fn setup_percussion_and_bass() {
                 let ok = PERC.contains(&name)
                     || name.starts_with("rev_")
                     || name == "uplift"
-                    || (matches!(name, "lead" | "riff" | "lead_alt" | "keys" | "vox")
+                    // 主旋律の層 (lead_oct など) は lead のアウフタクトをそのまま写す
+                    || ((matches!(name, "lead" | "riff" | "keys" | "vox") || name.starts_with("lead_"))
                         && ev.iter().all(|&b| b >= 28.0));
                 if !ok {
                     bad.push(format!("{g:?} {seed}: {name} {:?}", &ev[..ev.len().min(4)]));
@@ -1102,5 +1103,86 @@ fn setup_bass_leads_into_next() {
         );
     }
     // 修正前 (setup はジャンルの定番を主音で、intro のベースは独立) は (a) 0〜38%・(b) 9〜64%・(c) 0〜29%・(d) 0〜25%
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ドラムの刻みの変種 (docs/sound_design.md「ドラムの刻みの変種」) がジャンルの型を崩さず、曲ごとに変わる:
+/// 8 ジャンル (ダブステップ・チップチューン以外) × 20 曲のドロップの小節 (セクションの最後の小節はフィルがあるので除く) で、
+/// クラップ (ユーロビートはスネア) が 2 発以上鳴る小節は 2・4 拍に音がある・裏のオープンハットが型のジャンルはオープンハットが
+/// 8 分の裏だけ (キックは差し替えない)。最初のドロップのハット・クラップ・オープンハット・パーカッションの
+/// clip の組が 20 曲で 4 通り以上
+#[test]
+fn drum_grooves_keep_type() {
+    let mut bad = vec![];
+    for g in GENRES {
+        if matches!(g, Genre::Dubstep | Genre::Chiptune) {
+            continue;
+        }
+        let backbeat = if g == Genre::Eurobeat {
+            "snare"
+        } else {
+            "clap"
+        };
+        let off = matches!(
+            g,
+            Genre::House | Genre::DeepHouse | Genre::NuDisco | Genre::Trance | Genre::Eurobeat
+        );
+        let mut kinds = BTreeSet::new();
+        for seed in 1..=20 {
+            let s = generate(g, seed, &Options::default());
+            let drops: Vec<(f64, f64)> = s
+                .sections
+                .iter()
+                .filter(|x| x.kind == SectionKind::Drop)
+                .map(|x| ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 2) as f64 * 4.0))
+                .collect();
+            let in_drop = |b: f64| drops.iter().any(|d| b >= d.0 - 1e-9 && b < d.1 - 1e-9);
+            // 小節ごとの、小節の中の位置
+            let bars = |track: &str| {
+                let mut m: std::collections::BTreeMap<i64, Vec<f64>> = Default::default();
+                for e in stats::expand_hits(&s, track) {
+                    if in_drop(e.beat) {
+                        let bar = (e.beat / 4.0 + 1e-9).floor();
+                        m.entry(bar as i64).or_default().push(e.beat - bar * 4.0);
+                    }
+                }
+                m
+            };
+            let has = |v: &[f64], x: f64| v.iter().any(|y| (y - x).abs() < 1e-6);
+            for (bar, v) in bars(backbeat) {
+                // 1 発だけの小節は従来の変化 (ハーフタイムの 3 拍目だけ等)
+                if v.len() >= 2 && (!has(&v, 1.0) || !has(&v, 3.0)) {
+                    bad.push(format!("{g:?} {seed}: {backbeat} {} 小節目 {v:?}", bar + 1));
+                }
+            }
+            if off {
+                for (bar, v) in bars("ohat") {
+                    // スウィングで 8 分の裏は動かない (16 分の裏だけ遅れる)
+                    if v.iter().any(|x| (x.fract() - 0.5).abs() > 1e-6) {
+                        bad.push(format!("{g:?} {seed}: ohat {} 小節目 {v:?}", bar + 1));
+                    }
+                }
+            }
+            let first = s
+                .sections
+                .iter()
+                .find(|x| x.kind == SectionKind::Drop)
+                .unwrap();
+            let clips: Vec<String> = ["hat", backbeat, "ohat", "perc"]
+                .iter()
+                .filter_map(|n| s.tracks.iter().find(|t| t.name == *n))
+                .flat_map(|t| {
+                    t.clips
+                        .iter()
+                        .filter(|c| c.param.is_none() && c.at.bar == first.at)
+                        .map(|c| c.clip.clone())
+                })
+                .collect();
+            kinds.insert(clips.join(" "));
+        }
+        if kinds.len() < 4 {
+            bad.push(format!("{g:?}: 最初のドロップの刻みの組 {kinds:?}"));
+        }
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

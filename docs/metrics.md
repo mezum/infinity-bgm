@@ -173,9 +173,11 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | 同じジャンルの曲が同じ音色に聞こえる。音源とエフェクトの値を曲ごとに揺らす (docs/sound_design.md「曲ごとの音色の揺らぎ」) | 10 曲の中で違う値の組の数 (`variety_report`。多くのトラックで 1〜3 → 9〜10 通り)、音色の特徴量の曲間の距離 (`timbre_spread_report`)、8 ジャンル × 10 曲の RMS・peak・帯域 | 同じ seed で同じ値・seed 1 と 2 で pad・lead の値が違う(`timbre_varies_per_seed`)。音量・幅・主旋律の基準は既存のテスト (`*_loudness`・`lead_stands_out`・`stereo_width_and_mono`・`*_sound`) |
 | euro-beat の主旋律がアタック弱くてかつリフとほぼ同じで聞き取りづらい。リフよりもより厚い音にしたい (docs/sound_design.md「ユーロビートのサビの主旋律」) | リフ (riff) とサビ (lead + lead_wide) の倍音の密度・胴・輝き・左右の相関、16 分のリフでの頭 − 胴と立ち上がり、曲中の区間での曲との差 (K 特性)・帯域・Side − Mid、曲の RMS・peak (`euro_sabi_report`) | リフの区間のノートが riff にあり lead に無い・音源が違う・サビの層の密度がリフ以上・芯の頭 − 胴 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内 (`euro_sabi_vs_riff`)、リフのアタック (`euro_lead_attack`、riff で見る) |
 | 主旋律の音源がずっと一緒だと耳が疲れてしまうので、サビ以外のところで一時的に変えておく展開も用意すると良いかも (docs/sound_design.md「主旋律の一時的な音色替え」) | 1 曲の中で主旋律が使う音色の数と同じ音色が続く最長の時間 (`lead_timbre_report`)、替えた音色と lead のソロの RMS の差 (`lead_alt_report`) | 3 ジャンル × 20 曲で lead_alt が 5〜15 曲・音源が lead と違う・ドロップ / サビ・アウトロで始まる配置が無い・RMS ±2.5 dB、ほかのジャンルには入らない (`lead_alt_switch`) |
-| 今の音源数だと似たパターンが多くて曲のバリエーションが広くないから、組み合わせ爆発を意図的に起こしてマンネリ感を消したい (主旋律の音色。docs/sound_design.md「主旋律の層」) | 主旋律の音色 (lead + 層) の種類と直近 5 曲に同じ主旋律の音色がある割合 (`sameness_report`)、全組み合わせのソロの RMS・層の大きさ・帯域・モノラル化 (`lead_layers_report`)、曲の RMS・peak (`song_levels_report`) | 全組み合わせのソロ: NaN なし・peak 0.95 未満・RMS が基準の組 ±1.5 dB・層の大きさが目標 ±3 dB・2〜8 kHz が芯 + 3 dB 以内・モノラル化 -1.5 dB 以内 (`lead_layers_sane`) |
+| 今の音源数だと似たパターンが多くて曲のバリエーションが広くないから、組み合わせ爆発を意図的に起こしてマンネリ感を消したい (主旋律の音色。docs/sound_design.md「主旋律の層」) | 主旋律の音色 (lead + 層) の種類と直近 5 曲に同じ主旋律の音色がある割合 (`sameness_report`)、全組み合わせのソロの RMS・層の大きさ・帯域・モノラル化 (`lead_layers_report`)、曲の RMS・peak (`song_levels_report`) | 全組み合わせのソロ: NaN なし・peak 0.95 未満・RMS が基準の組 ±1.5 dB・層の大きさが目標 ±3 dB・2〜8 kHz が芯 + 3 dB 以内・モノラル化 -1.5 dB 以内 (芯だけで下回るものは芯より悪くしない) (`lead_layers_sane`) |
 | 同上 (主旋律以外の上物の音色。docs/sound_design.md「上物の音色の候補」) | 上物の音色の組の種類・最頻の組の曲数・役割ごとのエントロピー (`sameness_report`。synthwave 20 / 12 → 100 / 1、nu-disco 3 / 36 → 100 / 1 など)、型ごとの元の音との RMS・重心・アタック・減衰・広がり (`upper_shape_report`)、10 ジャンル × 5 曲の RMS・peak・120–500 Hz・モノラル化 (`uppers_mix_report`) | 全ての型のソロ: NaN なし・無音でない・倍率後の RMS が元の音 ±1.5 dB・peak が 0.88 か元の音の peak 以下 (`upper_shapes_sane`)、追加のプリセットは既存の候補と ±1.5 dB (`new_presets_level_matched`)。曲の音量・主旋律・高域・モノラル互換は既存のテスト (`*_loudness`・`lead_stands_out`・`master_highs`・`stereo_width_and_mono`) |
 | キックの音が重低音を抑えて低音〜中音域のアタックを追加した方がキレが上がるかも (docs/sound_design.md「キックのキレ」) | キック 1 発の帯域 (<60 / 60–120 / 120–500 / 500–2k / >2k)・ピークまでの時間・最初の 10 / 30 ms の割合・30 ms の 100 Hz〜2 kHz・120 Hz 未満の余韻 (-20 dB まで)・基音の下がり方・クレスト・DJ の低域カットで残る量、曲中のドロップ 8 小節のキック、曲全体の RMS / peak・120 Hz 未満・モノラル化・4〜22 kHz (`kick_report`)、ポンピング (`pump_report`) | ジャンルごとに seed 1〜3 の 1 発で 60 Hz 未満が上限以下・30 ms の 100 Hz〜2 kHz が下限以上・余韻が上限以下 (`kick_punch`)。big room の長い尾は `edm_sound` (450 ms 以上) |
+| 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: ドラムの部品の変種 (docs/sound_design.md「ドラムの部品の変種」) | 部品ごと・変種ごとの 1 発の RMS / peak の差・重心・余韻 (`drum_var_report`)、100 曲のドラムの音色の組の数と直近 5 曲に同じ組の割合 (`sameness_report`)、変種を固定したポンピング (`PUMP_KICK_VAR=0〜2 pump_report`) | 10 ジャンル × 243 通りのループで有限・peak が標準の組 + 1 dB 以下・8 kHz より上が標準 + 2 dB 以下・クラップが埋もれない (`drum_var_combos`。相性の表で弾く組は除く)、キックの全変種で `kick_punch` |
+| 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: ドラムの刻みの変種 (docs/sound_design.md「ドラムの刻みの変種」) | 直近 5 曲に同じドラムの型 (最初のドロップの頭 4 小節の打楽器の音の頭) がある割合 (`sameness_report`) | 8 ジャンル × 20 曲のドロップでクラップ / スネアが 2 発以上の小節は 2・4 拍に音がある・裏のオープンハットが型のジャンルは 8 分の裏だけ・最初のドロップの刻みの組が 4 通り以上 (`drum_grooves_keep_type`)、構成・セットアップの既存のテスト (`four_bar_grid`・`setup_percussion_and_bass`・`break_build_kick_fade`・`*_shape`) |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -291,6 +293,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `setup_bass_leads_into_next`
   - `gap_keeps_tail_and_fills`
   - `gaps_and_half_time_are_short`
+  - `drum_grooves_keep_type`
 - `melody.rs`
   - `melody_quality`
   - `seeds_differ`
@@ -336,6 +339,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `chip_pwm_usage`
   - `break_build_kick_fade`
   - `kick_punch`
+  - `drum_var_combos`
   - `instrument_presets_sane`
   - `wind_chime_is_smooth`
   - `euro_thick_lead`
@@ -393,7 +397,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` `lead_rhythm_report` `euro_lines_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `orch_fill_report` `kick_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` `drum_var_report` `orch_fill_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/expression.rs` | `expression_report` |
 | `reports/presets.rs` | `new_preset_report` `upper_shape_report` `uppers_mix_report` |

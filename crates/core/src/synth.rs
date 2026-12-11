@@ -1790,6 +1790,8 @@ pub struct DrumParams {
     pub attack: f32,
     /// ジャンル別キット
     pub kit: DrumKit,
+    /// キットの中の部品の変種 (0 = キットの標準の音。`drum_var` の表)。作曲は部品ごとに独立に選ぶ
+    pub var: u8,
     /// 逆再生: ノートの音長ぶんを先に合成し、後ろから読む (音長の終わりにアタックが来て、ちょうど切れる)
     pub reverse: bool,
     /// reverse の膨らみのカーブ (0 で無効 = 従来)。音長の中の位置 x (0〜1) で音量を x^swell 倍にし、シンバル系
@@ -1816,6 +1818,7 @@ impl Default for DrumParams {
             noise: NoiseKind::White,
             attack: 0.0,
             kit: DrumKit::Basic,
+            var: 0,
             reverse: false,
             swell: 0.0,
             grains: 12,
@@ -1849,7 +1852,8 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
 fn kick_punch(kit: DrumKit) -> (f32, f32) {
     use DrumKit as K;
     match kit {
-        K::Basic | K::Chip | K::Disco => (0.0, 0.0),
+        K::Basic | K::Chip => (0.0, 0.0),
+        K::Disco => (3.0, 0.012),
         K::House => (3.0, 0.012),
         K::Trance => (3.0, 0.014),
         K::Bigroom => (3.0, 0.015),
@@ -1861,7 +1865,61 @@ fn kick_punch(kit: DrumKit) -> (f32, f32) {
     }
 }
 
+/// 部品の変種の数 (0 = キットの標準 + 変種 1・2)
+pub const DRUM_VARS: u8 = 3;
+
+/// 部品の変種 (docs/sound_design.md「ドラムの部品の変種」): (音程 半音, 減衰の倍率, tone の加算, 音量 dB)。
+/// キットの標準 (var 0) からのずれで、キットの音作り (型) は保つ。主音に合わせるキック (bigroom・techno・dub) は音程を動かさない。
+/// 音量はソロの RMS を標準に ±1 dB で揃えた値。表に無い種類・var 0 は変えない
+fn drum_var(kit: DrumKit, kind: DrumKind, var: u8) -> (f32, f32, f32, f32) {
+    use DrumKind as D;
+    use DrumKit as K;
+    let i = match var {
+        1 => 0,
+        2 => 1,
+        _ => return (0.0, 1.0, 0.0, 0.0),
+    };
+    let t: [(f32, f32, f32, f32); 2] = match (kind, kit) {
+        // チップチューン: 三角波のキックの長さ (`kick_punch` の余韻の上限があるので短い側だけ)・LFSR の周期 (音程) だけを動かす (2A03 の範囲)
+        (D::Kick, K::Chip) => [(0.0, 0.7, 0.0, 0.85), (0.0, 0.85, 0.0, 0.2)],
+        (D::Hat, K::Chip) => [(-4.0, 1.2, 0.0, -1.7), (3.0, 0.8, 0.0, 0.5)],
+        (D::Snare | D::Clap | D::OpenHat, K::Chip) => [(-4.0, 1.2, 0.0, 0.0), (3.0, 0.8, 0.0, 0.0)],
+        // 重いキックが型 (techno・dub) と主音に合わせる big room: 音程は動かさず、アタックの強弱と長さだけ。
+        // big room は長い尾が型 (`edm_sound` の 450 ms) なので短くしない
+        (D::Kick, K::Bigroom) => [(0.0, 1.0, -0.2, 0.0), (0.0, 1.0, 0.15, 0.0)],
+        (D::Kick, K::Techno | K::Dub) => [(0.0, 1.0, -0.2, 0.0), (0.0, 0.88, 0.15, 0.0)],
+        // トランスは終点を 56 Hz 以下に置く (`trance_sound`) ので音程は上げない
+        (D::Kick, K::Trance) => [(0.0, 1.02, -0.35, 0.0), (0.0, 0.85, 0.15, 0.0)],
+        // 1: 丸い (クリックとアタック弱め) / 2: 短くタイト (高め・アタック強め)。どちらも `kick_punch` の基準の中
+        (D::Kick, _) => [(0.0, 1.02, -0.35, 0.0), (1.0, 0.85, 0.15, 0.0)],
+        // 1: 低く太い (尾が長い) / 2: 高く締まる (ノイズ多め)
+        (D::Snare, _) => [(-1.5, 1.2, -0.1, 0.0), (2.0, 0.8, 0.15, -0.7)],
+        // 1: 低く広い (尾が長い) / 2: 高くタイト
+        (D::Clap, _) => [(-2.0, 1.25, 0.0, 0.0), (2.0, 0.8, 0.0, 0.0)],
+        // 1: 暗めで長い / 2: 短く締まる
+        (D::Hat, _) => [(-1.0, 1.35, -0.2, -2.3), (1.0, 0.7, 0.0, 1.2)],
+        // ユーロビートのオープンは 16 分 1 つで切れる短さが型なので伸ばさない
+        (D::OpenHat, K::Euro) => [(-1.0, 0.9, -0.1, 0.0), (1.0, 0.8, 0.1, 1.2)],
+        (D::OpenHat, _) => [(-1.0, 1.2, -0.15, -1.3), (1.0, 0.8, 0.1, 1.4)],
+        _ => return (0.0, 1.0, 0.0, 0.0),
+    };
+    t[i]
+}
+
 impl DrumParams {
+    /// 部品の変種 (`var`) を当てた値 (音程・減衰・tone) と音量の倍率。var 0 はそのまま (従来の音とビット一致)
+    fn varied(&self) -> (DrumParams, f32) {
+        let mut p = self.clone();
+        if self.var == 0 {
+            return (p, 1.0);
+        }
+        let (dt, md, dtone, db) = drum_var(self.kit, self.kind, self.var);
+        p.tune += dt;
+        p.decay *= md;
+        p.tone = (p.tone + dtone).clamp(0.0, 1.0);
+        (p, 10f32.powf(db / 20.0))
+    }
+
     /// ノートの拍より前に鳴らし始める長さ (秒)。クラップは前打ちのバーストを拍の前に置き、主バースト
     /// (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンをこの分だけ早める。譜面上は拍の上のまま)
     pub fn preroll(&self) -> f32 {
@@ -1881,6 +1939,7 @@ serialize_non_default!(DrumParams {
     noise,
     attack,
     kit,
+    var,
     reverse,
     swell,
     grains,
@@ -2790,7 +2849,8 @@ impl Drum {
                     .min_by_key(|&i| self.voices[i].age)
                     .unwrap()
             });
-        let p = &self.p;
+        let (pv, vg) = self.p.varied();
+        let p = &pv;
         let sr = self.sr;
         let tm = ((p.tune + midi.map_or(0.0, |m| m - 60.0)) / 12.0).exp2();
         let dm = p.decay.max(0.05);
@@ -2799,7 +2859,7 @@ impl Drum {
             active: true,
             age: self.clock,
             len: len.max(1),
-            vel,
+            vel: vel * vg,
             tm,
             amp: 1.0,
             noise: self
@@ -2829,7 +2889,7 @@ impl Drum {
                     K::Deep => (52.0, 4.0, 0.024, 0.13, 0.3, 0.003, 1.15, false, 1.0),
                     K::Dub => (46.0, 5.5, 0.026, 0.18, 0.55, 0.003, 1.5, false, 0.9),
                     K::Retro => (57.0, 6.0, 0.017, 0.105, 0.8, 0.003, 1.3, false, 1.0),
-                    K::Disco => (55.0, 3.2, 0.018, 0.12, 0.6, 0.003, 1.2, false, 1.0),
+                    K::Disco => (58.0, 6.0, 0.016, 0.1, 0.6, 0.003, 1.2, false, 1.0),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * sw;
@@ -2907,7 +2967,9 @@ impl Drum {
             DrumKind::Clap => {
                 let (bp, q, win, gap, tail, lev, gain) = clap_shape(kit);
                 v.svf.set(bp * tm, q, sr);
-                (v.cwin, v.cgap, v.ctail, v.clev, v.gain) = (win, gap, tail, lev, gain);
+                // 余韻の時定数は発音時の decay (変種を当てた値) で決める
+                (v.cwin, v.cgap, v.ctail, v.clev, v.gain) =
+                    (win, gap, tail * p.decay.max(0.05), lev, gain);
                 if !p.reverse {
                     // 前打ちを曲頭で切り詰めた分は飛ばす (主バーストは拍の上のまま)
                     v.t = ((win * sr) as u32).saturating_sub(pre);
@@ -3275,8 +3337,7 @@ fn tick(v: &mut DrumVoice, p: &DrumParams, sr: f32) -> f32 {
                 0.7 * (-(t % v.cgap) / 0.003).exp()
             } else {
                 let u = t - v.cwin;
-                (-u / 0.003).exp() * (1.0 - v.clev)
-                    + (-u / (v.ctail * p.decay.max(0.05))).exp() * v.clev
+                (-u / 0.003).exp() * (1.0 - v.clev) + (-u / v.ctail).exp() * v.clev
             };
             if t > v.cwin && e < 1e-4 {
                 v.active = false;

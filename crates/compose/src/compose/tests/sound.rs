@@ -1,8 +1,9 @@
 //! 音作り (チェーン・プリセット・楽器系の音源・変わり目の FX・ジャンル固有の音色) の回帰テスト
 
 use super::common::*;
-use crate::compose::sound::REV_SWELL;
+use crate::compose::sound::{DRUM_VAR_CLASH, REV_SWELL};
 use crate::compose::*;
+use crate::synth::DRUM_VARS;
 use std::collections::BTreeSet;
 
 /// 音作り: チェーンとオートメーションの参照が描画側で解決でき、役割どおりのチェーンが書かれている
@@ -3183,10 +3184,96 @@ pub(super) fn kick_feats(x: &[f32]) -> KickFeats {
     }
 }
 
-/// 曲 (generate の既定) の kick トラックを 1 発だけソロで描画したモノラル (トラックのチェーン・音量込み、145 BPM)
-pub(super) fn kick_hit(g: Genre, seed: u64) -> Vec<f32> {
-    let s = generate(g, seed, &Options::default());
-    let pcm = solo_pcm(&s, "kick", "x:1 | .:1", Follow::None, 0).unwrap();
+/// 部品の変種を選ぶドラムのトラック (`sound::drum_vars` の並び)
+pub(super) const DRUM_PARTS: [&str; 5] = ["kick", "clap", "snare", "hat", "ohat"];
+
+/// 曲のドラムのトラック `track` を変種 `var` に替えて 1 発だけソロで描画したステレオ (チェーン・音量込み、145 BPM)
+/// (トラックが無ければ None)
+pub(super) fn var_hit(s: &Score, track: &str, var: u8) -> Option<Vec<f32>> {
+    var_pcm(s, track, var, "x:1 | .:1")
+}
+
+/// `var_hit` の音符を `text` にしたもの
+pub(super) fn var_pcm(s: &Score, track: &str, var: u8, text: &str) -> Option<Vec<f32>> {
+    let mut s = s.clone();
+    let t = s.tracks.iter_mut().find(|t| t.name == track)?;
+    if let Instrument::Drum(d) = &mut t.inst {
+        d.var = var;
+    }
+    solo_pcm(&s, track, text, Follow::None, 0)
+}
+
+/// ドラムの部品の変種の全通り (docs/sound_design.md「ドラムの部品の変種」): ジャンルごとに seed 1 のドラムの 5 トラックを
+/// 変種ごとに 2 小節のループ (kick 4 つ打ち・clap 2/4 拍・snare 4 拍目の裏 2 つ・hat 8 分・ohat 裏) でソロで描画し、
+/// 3^5 通りの和 (トラックは独立に足されるので和が全体のミックス) を見る: 有限・peak が標準の組 (全部 0) + 1 dB 以下・8 kHz より上の割合が
+/// 標準 + 2 dB 以下 (ハットが刺さらない)・clap の RMS とミックスの差が標準 − 1.5 dB 以上 (2/4 拍が埋もれない)。
+/// 相性の表 (`DRUM_VAR_CLASH`) で弾く組は除く
+#[test]
+fn drum_var_combos() {
+    const LOOP: [(&str, &str); 5] = [
+        ("kick", "x:4 x x x x x x x"),
+        ("clap", ".:4 x . x . x . x"),
+        ("snare", ".:8 . . . . . x x . . . . . . x x"),
+        ("hat", "x:8 x x x x x x x x x x x x x x x"),
+        ("ohat", ".:8 x . x . x . x . x . x . x . x"),
+    ];
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .into_iter()
+            .map(|g| {
+                crate::test_jobs::spawn(sc, move || {
+                    let s = generate(g, 1, &Options::default());
+                    let n = 3 * 4 * 60 * 48_000 / 145 * 2;
+                    // [部品][変種] の PCM (トラックが無ければ無音)
+                    let pcm: Vec<Vec<Vec<f32>>> = LOOP
+                        .iter()
+                        .map(|(t, text)| {
+                            (0..DRUM_VARS)
+                                .map(|v| {
+                                    let mut x = var_pcm(&s, t, v, text).unwrap_or_default();
+                                    x.resize(n, 0.0);
+                                    x
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    let feats = |c: &[usize; 5]| {
+                        let mix: Vec<f32> =
+                            (0..n).map(|i| (0..5).map(|k| pcm[k][c[k]][i]).sum()).collect();
+                        let m = measure(&mix);
+                        let peak = mix.iter().fold(0f32, |a, x| a.max(x.abs()));
+                        let hi = m.bands[4];
+                        (mix.iter().all(|x| x.is_finite()), peak, hi, rms_db(&pcm[1][c[1]]) - m.rms_db)
+                    };
+                    let (_, peak0, hi0, clap0) = feats(&[0; 5]);
+                    let mut bad = vec![];
+                    for i in 0..3usize.pow(5) {
+                        let c: [usize; 5] = std::array::from_fn(|k| i / 3usize.pow(k as u32) % 3);
+                        // 相性の表で弾く組は作曲で出ない
+                        if DRUM_VAR_CLASH.iter().any(|&(x, (a, va), (b, vb))| {
+                            x == g && c[a] == va as usize && c[b] == vb as usize
+                        }) {
+                            continue;
+                        }
+                        let (ok, peak, hi, clap) = feats(&c);
+                        if !ok || peak > peak0 * 1.122 || hi > hi0 + 2.0 || clap < clap0 - 1.5 {
+                            bad.push(format!(
+                                "{g:?} {c:?}: peak {peak:.2}、>8k {hi:.1} (標準 {hi0:.1})、clap {clap:.1} (標準 {clap0:.1})"
+                            ));
+                        }
+                    }
+                    bad
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 曲 (generate の既定) の kick トラックを変種 `var` で 1 発だけソロで描画したモノラル (トラックのチェーン・音量込み、145 BPM)
+pub(super) fn kick_hit(g: Genre, seed: u64, var: u8) -> Vec<f32> {
+    let pcm = var_hit(&generate(g, seed, &Options::default()), "kick", var).unwrap();
     pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect()
 }
 
@@ -3197,7 +3284,7 @@ pub(super) fn kick_hit(g: Genre, seed: u64) -> Vec<f32> {
 fn kick_punch() {
     // (ジャンル, <60 Hz の上限 dB, 30 ms の 100 Hz〜2 kHz の下限 dB, 余韻の上限 ms)。
     // 変更前 → 後 (seed 1): <60 / 100–2k / 余韻 はコメントの値。EDM・ダブステップの <60 は主音に合わせた tune で曲ごとに大きく違う
-    const LIMITS: [(Genre, f64, f64, f64); 9] = [
+    const LIMITS: [(Genre, f64, f64, f64); 10] = [
         // -6.4 → -8.1、-9.1 → -6.2、245 → 225
         (Genre::Synthwave, -7.3, -7.5, 232.0),
         // -5.1 → -6.2、-10.3 → -7.5、270 → 245
@@ -3216,18 +3303,20 @@ fn kick_punch() {
         (Genre::Chiptune, -10.2, -7.0, 240.0),
         // -7.1 → -8.8、-9.8 → -7.6、255 → 205
         (Genre::Eurobeat, -8.0, -8.6, 225.0),
+        // キレの考え方を部品の変種と一緒に当てた (`disco`): 変種 0 は -8.5、-5.8、220
+        (Genre::NuDisco, -7.5, -7.0, 245.0),
     ];
     let mut bad = vec![];
     for (g, sub, mid, t20) in LIMITS {
-        for seed in 1..=3 {
-            let k = kick_feats(&kick_hit(g, seed));
+        for (seed, var) in (1..=3).flat_map(|s| (0..DRUM_VARS).map(move |v| (s, v))) {
+            let k = kick_feats(&kick_hit(g, seed, var));
             println!(
-                "{g:?} {seed}: <60 {:.1} dB、30 ms の 100–2k {:.1} dB、余韻 {:.0} ms",
+                "{g:?} {seed} 変種 {var}: <60 {:.1} dB、30 ms の 100–2k {:.1} dB、余韻 {:.0} ms",
                 k.bands[0], k.mid30, k.low_t20
             );
             if k.bands[0] > sub || k.mid30 < mid || k.low_t20 > t20 {
                 bad.push(format!(
-                    "{g:?} {seed}: <60 {:.1} (上限 {sub})、100–2k {:.1} (下限 {mid})、余韻 {:.0} (上限 {t20})",
+                    "{g:?} {seed} 変種 {var}: <60 {:.1} (上限 {sub})、100–2k {:.1} (下限 {mid})、余韻 {:.0} (上限 {t20})",
                     k.bands[0], k.mid30, k.low_t20
                 ));
             }
@@ -4039,6 +4128,7 @@ pub(super) const LAYERS: &[&str] = &[
     "lead_wide",
     "lead_pluck",
     "lead_click",
+    "lead_5th",
 ];
 /// 主旋律の層 (`sound::lead_layers`。ドロップ / サビの lead と同じ音符)
 pub(super) const LEAD_LAYERS: &[&str] = &[
@@ -4047,6 +4137,7 @@ pub(super) const LEAD_LAYERS: &[&str] = &[
     "lead_wide",
     "lead_pluck",
     "lead_click",
+    "lead_5th",
 ];
 
 /// lead と、曲にある主旋律の層

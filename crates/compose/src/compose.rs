@@ -3696,6 +3696,9 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     for &(name, text, ..) in rhythm::BASS {
         b.notes(name, text);
     }
+    for &(name, text, _) in rhythm::DRUMS {
+        b.notes(name, text);
+    }
     sound::define_tracks(b, p);
     // 上物の音色の型 (専用の乱数。オートメーション・音量の基準を書く前に)
     sound::uppers::apply(b, p);
@@ -3737,6 +3740,8 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     if p.genre == Genre::Synthwave {
         sound::synthwave::verse_beat(b, p);
     }
+    // ドロップ・ヴァースのドラムの刻みを曲ごとに選ぶ (docs/sound_design.md「ドラムの刻みの変種」)
+    rhythm::drum_grooves(b, p);
 }
 
 /// ブレイク明けのビルドでキックをフェードインする型と重み。None のジャンルは使わない (今はトランスだけ)

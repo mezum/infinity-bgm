@@ -72,6 +72,8 @@ clips:
     notes: 1:2 .
   chord_hit:
     notes: "[1 3 5]:2 ."
+  clap_drag:
+    notes: .:16 . . . x@101 . . . . . . . x . x@58 .
   delay_throw:
     env: 0=0.2 2=0.2 2=0.5 4=0.5
   eighths:
@@ -125,6 +127,8 @@ clips:
     env: 0=0.95 3=0.95 4=0 4.5=0 4.5=0.95
   gap_tail_4_0.26:
     env: 0=0.26 4=0.26 4=0 4.5=0 4.5=0.26
+  gap_tail_4_0.27:
+    env: 0=0.27 4=0.27 4=0 4.5=0 4.5=0.27
   gap_tail_4_0.28:
     env: 0=0.28 4=0.28 4=0 4.5=0 4.5=0.28
   gap_tail_4_0.29:
@@ -149,6 +153,10 @@ clips:
     notes: .:2 5,:4.@52 .:8
   harmb2:
     notes: 3:8.@52 .:2. .:16
+  hat_8_push:
+    notes: x:8@97 x@68 x@101 x@69 x@102 x@70 x@102 x:16@68 x@56
+  hat_skip:
+    notes: .:16 x@60 x@88 x@61 . x@59 x@90 x@60 . x@62 x@89 x@59 . x@60 x@97 x@60
   hit:
     notes: x:1
   hold_-0.55:
@@ -419,17 +427,17 @@ tracks:
   - {clip: sweep_400_30_8, at: 65, param: fx.eq.hp}
   - {clip: hold_30, at: 73, param: fx.eq.hp}
 - name: clap
-  inst: {type: drum, kind: clap, decay: 1.01, tone: 0.53, kit: bigroom}
+  inst: {type: drum, kind: clap, decay: 1.01, tone: 0.53, kit: bigroom, var: 2}
   volume: 0.32
   fx:
   - {type: eq, hp: 184.0}
   - {type: reverb, size: 0.45, damp: 0.7, mix: 0.2, predelay: 12.0, lowcut: 300.0, highcut: 12000.0}
   clips:
   - {clip: backbeat, at: 5, loop: 4}
-  - {clip: backbeat, at: 9, loop: 16}
-  - {clip: backbeat, at: 25, loop: 8}
-  - {clip: backbeat, at: 41, loop: 16}
-  - {clip: backbeat, at: 73, loop: 16}
+  - {clip: clap_drag, at: 9, loop: 16}
+  - {clip: clap_drag, at: 25, loop: 8}
+  - {clip: clap_drag, at: 41, loop: 16}
+  - {clip: clap_drag, at: 73, loop: 16}
   - {clip: backbeat, at: 89, loop: 7}
   - {clip: gap_in_3_3.98, at: 40, param: input}
   - {clip: gap_tail_3_0.45, at: 40, param: fx.reverb.size}
@@ -463,7 +471,7 @@ tracks:
   - {clip: hold_0, at: 73, param: tune}
   - {clip: hold_0.15, at: 73, param: fx.reverb.mix}
 - name: hat
-  inst: {type: drum, kind: hat, decay: 1.15, tone: 0.68, attack: 0.001, kit: bigroom}
+  inst: {type: drum, kind: hat, decay: 1.15, tone: 0.68, attack: 0.001, kit: bigroom, var: 1}
   volume: 0.16
   pan: 0.55
   fx:
@@ -472,15 +480,15 @@ tracks:
   clips:
   - {clip: eighths, at: 1, loop: 8}
   - {clip: sixteenths, at: 9, loop: 16}
-  - {clip: eighths, at: 25, loop: 8}
+  - {clip: hat_8_push, at: 25, loop: 8}
   - {clip: sixteenths, at: 37, loop: 4}
-  - {clip: sixteenths, at: 41, loop: 16}
+  - {clip: hat_skip, at: 41, loop: 16}
   - {clip: sixteenths, at: 69, loop: 4}
   - {clip: sixteenths, at: 73, loop: 16}
   - {clip: eighths, at: 89, loop: 7}
   - {clip: gap_in_3_3.98, at: 40, param: input}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.47, tone: 0.53, kit: bigroom}
+  inst: {type: drum, kind: open_hat, decay: 0.47, tone: 0.53, kit: bigroom, var: 1}
   volume: 0.17
   pan: -0.5
   fx:
@@ -1183,6 +1191,90 @@ tracks:
   - {clip: gap_in_3_3.98, at: 40, param: input}
   - {clip: gap_tail_3_0.61, at: 40, param: fx.reverb.size}
   - {clip: gap_tail_4_0.28, at: 40, param: fx.delay.feedback}
+- name: lead_pluck
+  inst:
+    type: synth
+    preset: pluck
+    osc: saw
+    detune: 0.08
+    voices: 4
+    attack: 0.001
+    decay: 0.131
+    sustain: 0.0
+    release: 0.055
+    filter:
+      cutoff: 301.0
+      reso: 0.24
+      env: 4.53
+    mods:
+    - {src: velocity, dst: cutoff, depth: 0.6}
+  volume: 0.13475813
+  fx:
+  - {type: drive, amount: 2.29, mix: 0.25}
+  - {type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 263.0}
+  - {type: comp, threshold: -7.0, release: 169.0, source: kick}
+  - {type: delay, feedback: 0.27, mix: 0.21, lowcut: 400.0}
+  clips:
+  - {clip: hook1, at: 9, octave: 2}
+  - {clip: hook2, at: 10, octave: 2}
+  - {clip: hook3, at: 11, octave: 2}
+  - {clip: hook4, at: 12, octave: 2}
+  - {clip: hook5, at: 13, octave: 2}
+  - {clip: hook2, at: 14, octave: 2}
+  - {clip: hook6, at: 15, octave: 2}
+  - {clip: hook7, at: 16, octave: 2}
+  - {clip: hook8, at: 17, octave: 2}
+  - {clip: hook2, at: 18, octave: 2}
+  - {clip: hook3, at: 19, octave: 2}
+  - {clip: hook4, at: 20, octave: 2}
+  - {clip: harm1, at: 21, octave: 2}
+  - {clip: hook5, at: 21, octave: 2}
+  - {clip: hook2, at: 22, octave: 2}
+  - {clip: hook6, at: 23, octave: 2}
+  - {clip: hook9, at: 24, octave: 2}
+  - {clip: hook10, at: 41, octave: 2}
+  - {clip: hook2, at: 42, octave: 2}
+  - {clip: hook3, at: 43, octave: 2}
+  - {clip: hook4, at: 44, octave: 2}
+  - {clip: harm2, at: 45, octave: 2}
+  - {clip: hook5, at: 45, octave: 2}
+  - {clip: hook2, at: 46, octave: 2}
+  - {clip: hook6, at: 47, octave: 2}
+  - {clip: hook7, at: 48, octave: 2}
+  - {clip: hook8, at: 49, octave: 2}
+  - {clip: hook2, at: 50, octave: 2}
+  - {clip: hook3, at: 51, octave: 2}
+  - {clip: hook4, at: 52, octave: 2}
+  - {clip: harm2, at: 53, octave: 2}
+  - {clip: hook5, at: 53, octave: 2}
+  - {clip: hook2, at: 54, octave: 2}
+  - {clip: hook6, at: 55, octave: 2}
+  - {clip: hook9, at: 56, octave: 2}
+  - {clip: hook11, at: 73, octave: 2}
+  - {clip: hook2, at: 74, octave: 2}
+  - {clip: hook3, at: 75, octave: 2}
+  - {clip: harm3, at: 76, octave: 2}
+  - {clip: harmb1, at: 76, octave: 2}
+  - {clip: hook4, at: 76, octave: 2}
+  - {clip: harm2, at: 77, octave: 2}
+  - {clip: harmb2, at: 77, octave: 2}
+  - {clip: hook5, at: 77, octave: 2}
+  - {clip: hook2, at: 78, octave: 2}
+  - {clip: hook6, at: 79, octave: 2}
+  - {clip: hook7, at: 80, octave: 2}
+  - {clip: hook8, at: 81, octave: 2}
+  - {clip: hook2, at: 82, octave: 2}
+  - {clip: hook3, at: 83, octave: 2}
+  - {clip: hook4, at: 84, octave: 2}
+  - {clip: harm2, at: 85, octave: 2}
+  - {clip: harmb2, at: 85, octave: 2}
+  - {clip: hook5, at: 85, octave: 2}
+  - {clip: hook2, at: 86, octave: 2}
+  - {clip: hook6, at: 87, octave: 2}
+  - {clip: harm3, at: 88, transpose: -1, octave: 2}
+  - {clip: harmb1, at: 88, transpose: -2, octave: 2}
+  - {clip: hook9, at: 88, octave: 2}
+  - {clip: gap_tail_4_0.27, at: 40, param: fx.delay.feedback}
 master:
   volume: 1.15
   ceiling: -1.0
