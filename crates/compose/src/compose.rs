@@ -374,9 +374,9 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     layer_copies(&mut b, &plan);
     transition::orch_fills(&mut b, &plan);
     sound::instruments(&mut b, &plan);
-    // エフェクトのチェーンの型 (役割ごとの専用の乱数。値の揺らぎの前に)
-    sound::chains::apply(&mut b, &plan);
     sound::vary::apply(&mut b, &plan);
+    // エフェクトのチェーンの型 (役割ごとの専用の乱数)。値の揺らぎの後に掛けて、型で替えない段の値 (揺らぎ込み) を今のまま保つ
+    sound::chains::apply(&mut b, &plan);
     sound::stereo(&mut b, &plan);
     sound::balance(&mut b, &plan);
     sound::groove(&mut b, &plan);

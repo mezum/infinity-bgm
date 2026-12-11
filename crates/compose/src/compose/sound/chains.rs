@@ -2,7 +2,8 @@
 //! 鍵盤・主旋律・歌メロ) ごとに、揺れ物・空間 (リバーブ・ディレイ)・質感の「型」を専用の乱数で引き、ジャンルで組んだ
 //! チェーンを書き換える。今までは揺れ物 1 つを曲の全上物で共有し、後から足したジャンルは固定だった。
 //!
-//! - 乱数は役割ごとの系列 (`chain:<役割>`)。音符・構成・音色・ドラムは変わらない。値の揺らぎ (`vary`) はこの後に掛かる
+//! - 乱数は役割ごとの系列 (`chain:<役割>`)。音符・構成・音色・ドラムは変わらない。値の揺らぎ (`vary`) の後に
+//!   掛けるので、型で替えない段の値は今までと同じ (段を足し引きしても揺らぎの乱数の並びがずれない)。型で足した段は揺らさない
 //! - まとまり: 揺れ物が掛かる役割は 1 曲 [`MAX_MOTION`] つまで、種類は [`MAX_KINDS`] つまで (超えた役割は揺れ物なし)
 //! - 対象外: キック・ベース・ドラム・変わり目の FX (空間系を足さない)、チップチューン (2A03 の型。エフェクトは今のまま)
 //! - ジャンルの型は保つ: シンセウェーブのパッド・コードのコーラス、トランスのゲート (トレモロを重ねない)、
@@ -45,8 +46,6 @@ enum Echo {
     Eighth,
     /// 付点 8 分
     Dotted,
-    /// 4 分
-    Quarter,
     /// ジャンルで決めた時間のまま (主旋律は曲ごとに選んでいる)
     Keep,
     /// 外す
@@ -99,11 +98,15 @@ fn motions(g: Genre, grp: &str) -> &'static [Mo] {
     match (g, grp) {
         // シンセウェーブのパッド・コードのコーラスはジャンルの型。歌メロ (vox) の揺れ物は広がりと主旋律との距離を作っているので今のまま
         (Genre::Synthwave, "pad" | "chords") | (_, "vox") => &[Keep],
-        // ユーロビートの主旋律は今までどおりコーラス寄り
-        (Genre::Eurobeat, "lead") => &[M(Chorus), M(Chorus), M(Phaser)],
-        // 後から足したジャンルの主旋律はジャンルで組んだまま (揺れ物を足すと伴奏との差が減った: techno seed 2 のドロップで 2 dB を割った)
+        // 後から足したジャンルとユーロビートの主旋律はジャンルで組んだまま (揺れ物を足すと伴奏との差が減った: techno seed 2 の
+        // ドロップで 2 dB を割った。ユーロビートはフェイザーをコーラスに替えるとサビの頭 − 胴が 3.5 dB を割った: seed 2)
         (
-            Genre::Techno | Genre::DeepHouse | Genre::Dubstep | Genre::NuDisco | Genre::Synthwave,
+            Genre::Eurobeat
+            | Genre::Techno
+            | Genre::DeepHouse
+            | Genre::Dubstep
+            | Genre::NuDisco
+            | Genre::Synthwave,
             "lead",
         ) => &[Keep],
         (_, "lead") => &[M(Chorus), M(Phaser), Off],
@@ -113,7 +116,8 @@ fn motions(g: Genre, grp: &str) -> &'static [Mo] {
         (Genre::Techno | Genre::DeepHouse | Genre::Dubstep | Genre::NuDisco, "pad") => {
             &[M(Chorus), Keep]
         }
-        (_, "pad") => &[M(Chorus), M(Phaser), M(Flanger)],
+        // フランジャーはパッドの持続音を櫛で削って間の直前が下がり、ギャップの「間」が浅くなった (eurobeat seed 4: 5.9 dB < 6)
+        (_, "pad") => &[M(Chorus), M(Phaser)],
         // ゲートの刻み・アルペジオの短い音にトレモロを重ねない
         (Genre::Trance, "chords") | (_, "arp") => &[M(Chorus), M(Phaser), M(Flanger), Off],
         _ => &[M(Chorus), M(Phaser), M(Flanger), M(Tremolo), Off],
@@ -123,9 +127,9 @@ fn motions(g: Genre, grp: &str) -> &'static [Mo] {
 fn verbs(g: Genre, grp: &str) -> &'static [Verb] {
     use Verb::*;
     match (g, grp) {
-        // トランスの主旋律は大きいホール (vary の下限 0.78)
-        // パッドはホールのまま (プレートの短い尾で曲の Side が下がる)
-        (Genre::Trance, "lead") | (_, "pad") => &[Hall],
+        // パッドはホールのまま (プレートの短い尾で曲の Side が下がる)。主旋律もホールのまま (プレートの明るい尾で
+        // 主旋律の層の 2〜8 kHz が芯より 3 dB 以上増えた: ディープハウスの deep_stab + lead_dbl)
+        (_, "lead" | "pad") => &[Hall],
         _ => &[Plate, Hall],
     }
 }
@@ -136,8 +140,11 @@ fn echoes(g: Genre, grp: &str) -> &'static [Echo] {
         // ダブのディレイ (コードのオートメーション) はジャンルの型
         (Genre::Dubstep, "chords") | (_, "lead" | "vox") => &[Keep],
         // アルペジオのディレイはオートメーションがある (外さない)
-        (_, "arp") => &[Eighth, Dotted, Quarter],
-        _ => &[Eighth, Dotted, Quarter, Off],
+        // 4 分 (1 拍) はギャップ (1〜2 拍の無音) の間にエコーが 1 つ落ちて「間」を埋めた (trance seed 2) ので入れない
+        (_, "arp") => &[Eighth, Dotted],
+        // 鍵盤の 8 分のエコーも 1 拍のギャップの余韻を持ち上げた (trance seed 2: 間 5.8 dB < 6) ので付点 8 分かなし
+        (_, "keys") => &[Dotted, Off],
+        _ => &[Eighth, Dotted, Off],
     }
 }
 
@@ -165,10 +172,11 @@ fn choose(seed: u64, g: Genre, groups: &[&str]) -> Vec<(&'static str, Pick)> {
         let mut p = Pick {
             mo: *r.pick(motions(g, grp)),
             verb: *r.pick(verbs(g, grp)),
-            send: *r.pick(if matches!(grp, "lead" | "vox") {
-                &[0.85, 1.0][..]
-            } else {
-                &[0.8, 1.0, 1.2]
+            // 増やす方 (1.2 倍) はギャップの余韻が残りすぎたので入れない。主旋律は変えない
+            send: *r.pick(match grp {
+                "lead" => &[1.0][..],
+                "vox" => &[0.85, 1.0],
+                _ => &[0.8, 1.0],
             }),
             echo: *r.pick(echoes(g, grp)),
             tex: *r.pick(textures(g, grp)),
@@ -267,10 +275,10 @@ fn default_amount(grp: &str) -> f32 {
     }
 }
 
-/// 作曲の `sound::instruments` の後 (`vary` の前) に呼ぶ
+/// 作曲の `sound::vary` の後 (`stereo`・`balance`・`gaps` の前) に呼ぶ
 pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     let g = p.genre;
-    if family(g) == Family::Chip || std::env::var("TMP_NO_CHAINS").is_ok() {
+    if family(g) == Family::Chip {
         return;
     }
     let picks = choose(
@@ -309,11 +317,11 @@ pub(crate) fn force(tracks: &mut [crate::score::Track], k: usize) {
             Verb::Hall,
             Verb::Plate,
         ][k],
-        send: [0.8, 1.0, 1.2, 1.2, 0.8][k],
+        send: [0.8, 1.0, 0.85, 1.0, 0.8][k],
         echo: [
             Echo::Eighth,
             Echo::Dotted,
-            Echo::Quarter,
+            Echo::Keep,
             Echo::Keep,
             Echo::Off,
         ][k],
@@ -330,8 +338,9 @@ pub(crate) fn force(tracks: &mut [crate::score::Track], k: usize) {
 fn rewrite(t: &mut crate::score::Track, grp: &str, pk: Pick) {
     let fx = &mut t.fx;
     // 揺れ物: 今の段を差し替える (無ければ足す)。トレモロ (楽器の揺れ) は残し、重ねない
-    if pk.mo != Mo::Keep {
-        let old = fx.iter().position(|f| motion_amount(f).is_some());
+    let old = fx.iter().position(|f| motion_amount(f).is_some());
+    // 主旋律はジャンルで揺れ物を挿した音色だけ種類を替える (無い音色に足すと lead_alt・主旋律の層との音量の釣り合いが崩れた。ハウスのベル)
+    if pk.mo != Mo::Keep && (old.is_some() || grp != "lead") {
         let amount = old.map_or(default_amount(grp), |i| motion_amount(&fx[i]).unwrap());
         let at = match old {
             Some(i) => {
@@ -358,8 +367,8 @@ fn rewrite(t: &mut crate::score::Track, grp: &str, pk: Pick) {
         match f {
             FxSpec::Reverb(x) => {
                 match pk.verb {
-                    // 大きさを詰めすぎると残響の広がり (Side) が減るので 0.85 倍に留める
-                    Verb::Plate => (x.size, x.damp, x.predelay) = (x.size * 0.85, 0.15, 0.0),
+                    // 大きさを詰めすぎると残響の広がり (Side) が減るので 0.75 倍に留める
+                    Verb::Plate => (x.size, x.damp, x.predelay) = (x.size * 0.75, 0.15, 0.0),
                     Verb::Hall => {}
                 }
                 x.mix = ((x.mix * pk.send) as f64 * 100.0).round() as f32 / 100.0;
@@ -367,7 +376,6 @@ fn rewrite(t: &mut crate::score::Track, grp: &str, pk: Pick) {
             FxSpec::Delay(x) => match pk.echo {
                 Echo::Eighth => x.time = 0.5,
                 Echo::Dotted => x.time = 0.75,
-                Echo::Quarter => x.time = 1.0,
                 Echo::Keep => {}
                 Echo::Off => drop_delay = !auto_delay,
             },
