@@ -55,6 +55,8 @@ pub mod score;
 /// 時間伸縮 (音程を保ったままテンポを変える)
 pub mod stretch;
 pub mod synth;
+#[cfg(test)]
+mod test_jobs;
 /// GUI (AntiWebUI)
 pub mod ui;
 

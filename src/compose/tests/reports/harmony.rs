@@ -744,7 +744,7 @@ fn voicing_loudness() {
         let hs: Vec<_> = jobs
             .iter()
             .map(|&(g, seed)| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let after = generate(g, seed, &Options::default());
                     let mut before = after.clone();
                     for p in before.tracks.iter_mut().flat_map(|t| &mut t.clips) {

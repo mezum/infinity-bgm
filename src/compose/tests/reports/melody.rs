@@ -433,7 +433,7 @@ fn lead_rhythm_report() {
         let hs: Vec<_> = GENRES
             .iter()
             .map(|&g| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let (mut riff, mut drop) = (LeadRhythm::default(), LeadRhythm::default());
                     // 曲全体の同音連続の最長 (melody_quality の上限 4) を超える曲の数
                     let mut over = 0;

@@ -742,7 +742,7 @@ pub(super) fn spice_songs(n: u64) -> Vec<(Genre, Vec<Vec<stats::Spice>>)> {
         let hs: Vec<_> = GENRES
             .iter()
             .map(|&g| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let v = (1..=n)
                         .map(|s| stats::spices(&generate(g, s, &Options::default())))
                         .collect();
@@ -822,7 +822,7 @@ pub(super) fn bass_songs(n: u64) -> Vec<(Genre, Vec<Vec<stats::BassNote>>)> {
         let hs: Vec<_> = GENRES
             .iter()
             .map(|&g| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let v = (1..=n)
                         .map(|s| {
                             stats::bass_line(&generate(g, s, &Options::default()))

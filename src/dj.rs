@@ -2472,7 +2472,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(i, &(ga, gb))| {
-                    sc.spawn(move || {
+                    crate::test_jobs::spawn(sc, move || {
                         let r = |g, seed| {
                             let s = generate(g, seed, &Options::default());
                             Arc::new(Song::render(&s).unwrap())

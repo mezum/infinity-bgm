@@ -661,7 +661,7 @@ fn euro_lead_report() {
                 let donor = donor.clone();
                 let solo = &solo;
                 let in_song = &in_song;
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let mut old = s.clone();
                     let t = old.tracks.iter_mut().find(|t| t.name == "lead").unwrap();
                     (t.inst, t.volume, t.fx) = (donor.inst, donor.volume, donor.fx);
@@ -1269,7 +1269,11 @@ fn balance_report() {
     let rows: Vec<Row> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
             .chunks(jobs.len().div_ceil(8).max(1))
-            .map(|c| sc.spawn(move || c.iter().map(|&(g, s)| one(g, s)).collect::<Vec<_>>()))
+            .map(|c| {
+                crate::test_jobs::spawn(sc, move || {
+                    c.iter().map(|&(g, s)| one(g, s)).collect::<Vec<_>>()
+                })
+            })
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
@@ -1438,7 +1442,7 @@ fn bell_report() {
     let rows: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
             .iter()
-            .map(|&(g, seed)| sc.spawn(move || bell_rows(g, seed, NAMES)))
+            .map(|&(g, seed)| crate::test_jobs::spawn(sc, move || bell_rows(g, seed, NAMES)))
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
@@ -1464,7 +1468,7 @@ fn bell_loudness() {
         let hs: Vec<_> = jobs
             .iter()
             .map(|&(g, seed)| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let pcm = crate::render(&generate(g, seed, &Options::default()))
                         .unwrap()
                         .pcm;
@@ -1560,7 +1564,7 @@ fn roll_loudness() {
         let hs: Vec<_> = jobs
             .iter()
             .map(|&(g, seed)| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let pcm = crate::render(&generate(g, seed, &Options::default()))
                         .unwrap()
                         .pcm;
@@ -1590,7 +1594,7 @@ fn euro_loudness() {
         let hs: Vec<_> = seeds
             .iter()
             .map(|&seed| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let s = generate(Genre::Eurobeat, seed, &Options::default());
                     let pcm = crate::render(&s).unwrap().pcm;
                     let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
@@ -1626,7 +1630,7 @@ fn rev_crash_report() {
     let rows: Vec<(Genre, BTreeMap<u32, usize>, String)> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
             .iter()
-            .map(|&(g, seed)| sc.spawn(move || rev_crash_row(g, seed)))
+            .map(|&(g, seed)| crate::test_jobs::spawn(sc, move || rev_crash_row(g, seed)))
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
@@ -1821,7 +1825,7 @@ fn timbre_spread_report() {
             .iter()
             .map(|&g| {
                 let seeds = &seeds;
-                sc.spawn(move || (g, timbre_spread(g, seeds)))
+                crate::test_jobs::spawn(sc, move || (g, timbre_spread(g, seeds)))
             })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()

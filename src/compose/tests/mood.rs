@@ -76,7 +76,7 @@ pub(super) fn mood_songs(n: u64) -> Vec<(i8, Genre, Vec<Score>)> {
             .iter()
             .flat_map(|&m| GENRES.iter().map(move |&g| (m, g)))
             .map(|(m, g)| {
-                sc.spawn(move || {
+                crate::test_jobs::spawn(sc, move || {
                     let opts = Options {
                         mood: Some(m),
                         ..Options::default()

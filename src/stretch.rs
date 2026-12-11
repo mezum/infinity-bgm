@@ -646,7 +646,7 @@ mod tests {
                 .iter()
                 .filter(|g| only.is_empty() || only.split(',').any(|o| o == format!("{g:?}")))
                 .map(|&g| {
-                    sc.spawn(move || {
+                    crate::test_jobs::spawn(sc, move || {
                         let s = generate(g, 1, &Options::default());
                         (format!("{g:?}"), crate::render(&s).unwrap().pcm)
                     })
