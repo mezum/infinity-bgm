@@ -13,7 +13,7 @@ use crate::compose::Link;
 use crate::fx::{BandLimit, Delay, FilterFx, Fx, FxSpec, Limiter, Reverb};
 use crate::render::{Ctx, RenderMeta, SAMPLE_RATE, render};
 use crate::score::{Genre, Score};
-use crate::stretch::{MAX_STRETCH, Onset, Stretcher};
+use crate::stretch::{Onset, Stretcher};
 use crate::synth::{FilterMode, Svf};
 use std::fmt;
 use std::sync::Arc;
@@ -22,7 +22,8 @@ const SR: f64 = SAMPLE_RATE as f64;
 /// 最終段リミッタの上限 (約 -0.3 dBFS)
 pub const CEILING: f32 = 0.966;
 /// テンポを寄せてミックスできる BPM 差の上限 (倍 / 半テンポ関係も考慮した比で)。重ねる間は可変速で
-/// テンポを寄せるので、差がそのまま音程のずれになる。自動の作曲では、重ねる繋ぎの組は前の曲から ±3 BPM 以内
+/// テンポを寄せるので、差がそのまま音程のずれになる (音程を保つ伸縮 [`MAX_DJ_STRETCH`] とは別。差は A を伸縮で
+/// 寄せた後の実テンポで比べるので、伸縮しない組の差では最大 約 1.05 × 1.08 − 1 = 13.4% まで重ねられる)。自動の作曲では、重ねる繋ぎの組は前の曲から ±3 BPM 以内
 /// ([`Dj::next_link`]、[`crate::compose::next_genre`]、[`crate::compose::OVERLAP_STEP`])。この上限は譜面ファイルや
 /// 作曲後に種類を固定し直して重ねる場合のもの。ジャンルごとのテンポ域 (120〜160 BPM) をまたぐ組の多くはこれを超える
 pub const MAX_TEMPO_DIFF: f64 = 0.08;
@@ -43,6 +44,10 @@ const NEVER: f64 = 1e12;
 
 // 音程を保ったテンポの変更 (伸縮、[`crate::stretch`])。数値の根拠は docs/tempo_stretch.md
 
+/// DJ が使う伸縮の倍率の上限 (1 ± 5%、1 曲あたり)。ゆっくり寄せる分とカットインの歩み寄りを合わせてもこの外に出ない。
+/// これで埋まらないテンポ差は合わせない (重ねない繋ぎは残りの差の分だけテンポが切り替わる)。伸縮器自体は
+/// [`crate::stretch::MAX_STRETCH`] (± 8%) まで対応する
+pub const MAX_DJ_STRETCH: f64 = 0.05;
 /// 次の曲へゆっくり寄せる速さ (1 小節あたりの倍率の変化、0.1%)。テンポの弁別閾 (数 %) よりずっと小さく、
 /// 8 小節かけても 0.8% にしかならない
 pub const DRIFT_PER_BAR: f64 = 0.001;
@@ -65,9 +70,9 @@ pub enum TempoMode {
     Fixed(f64),
 }
 
-/// 倍率を伸縮の範囲 (1 ± [`MAX_STRETCH`]) に収める
+/// 倍率を DJ が使う伸縮の範囲 (1 ± [`MAX_DJ_STRETCH`]) に収める
 fn clamp_stretch(s: f64) -> f64 {
-    s.clamp(1.0 - MAX_STRETCH, 1.0 + MAX_STRETCH)
+    s.clamp(1.0 - MAX_DJ_STRETCH, 1.0 + MAX_DJ_STRETCH)
 }
 
 /// 倍 / 半テンポ関係も含めて、テンポ tb の曲がテンポ ta に最も近く聞こえる拍の対応 (B の拍 / A の拍)
@@ -800,7 +805,7 @@ impl Transition {
         self.sb = match self.mode {
             TempoMode::Auto if !self.kind.overlaps() => {
                 let g = (tb / tempo_relation(self.t0, tb) / self.t0).ln();
-                (-g.signum() * approach_step(g)).exp()
+                clamp_stretch((-g.signum() * approach_step(g)).exp())
             }
             _ => 1.0,
         };
@@ -3856,10 +3861,10 @@ mod tests {
     }
 
     /// 次の曲へゆっくり寄せる: 1 小節あたり 0.1% 以下で B のテンポへ近づき、行き過ぎない。
-    /// 差が 8% を超えても ±8% で止まる
+    /// 差が 5% を超えても ±5% で止まる
     #[test]
     fn stretch_drifts_toward_next_song() {
-        for (tb, want) in [(132.0, 132.0 / 128.0), (150.0, 1.0 + MAX_STRETCH)] {
+        for (tb, want) in [(132.0, 132.0 / 128.0), (150.0, 1.0 + MAX_DJ_STRETCH)] {
             let (a, b) = (dummy(128.0, 96), dummy(tb, 64));
             let mut dj = Dj::new(1);
             dj.push(a.clone());
@@ -3885,12 +3890,12 @@ mod tests {
                 last = dj.stretch;
             }
             // 寄せ切った (B が 3% 差なら約 31 小節で届く)
-            assert!((last - want).abs() < 1e-9 || want > 1.05, "{tb}: {last}");
+            assert!((last - want).abs() < 1e-9, "{tb}: {last}");
         }
     }
 
     /// カットインの歩み寄り: テンポ差が大きいと、開始の 2 小節前から A を B の方へ寄せ (切り替えの時点で
-    /// ゆっくり寄せた分と合わせて ±8% 以内)、B は A の方へ寄せて入り、4 小節で元のテンポへ戻る。
+    /// ゆっくり寄せた分と合わせて ±5% で止まる)、B は A の方へ寄せて入り、4 小節で元のテンポへ戻る。
     /// 差が小さいときは歩み寄らない
     #[test]
     fn cut_approach_meets_halfway() {
@@ -3901,11 +3906,8 @@ mod tests {
             let (_, ratio, rec) =
                 run_mode(&a, &b, kind, TempoMode::Auto, 40, 8.0 * bar_b(100.0) / SR);
             let (sa, sb) = rec.stretch;
-            // A: 16 小節ぶんゆっくり寄せた (1.6%) 上に、歩み寄りの 4%
-            assert!(
-                (1.0 - MAX_STRETCH..0.985 - 0.035).contains(&sa),
-                "{kind}: A {sa}"
-            );
+            // A: 16 小節ぶんゆっくり寄せた (1.6%) 上に歩み寄りの 4% を足すと 5.5% なので、−5% で止まる
+            assert!((sa - (1.0 - MAX_DJ_STRETCH)).abs() < 1e-9, "{kind}: A {sa}");
             // B: A の方へ 4% (= e^0.04) 寄せて入る
             assert!((sb - 0.04f64.exp()).abs() < 1e-9, "{kind}: B {sb}");
             // B は入った後 4 小節で 1 に戻る (その後は次の曲が無いので 1 のまま)
@@ -3937,7 +3939,7 @@ mod tests {
         assert_eq!(rec.stretch, (1.0, 1.0));
     }
 
-    /// テンポ差が 8% を超えても、ゆっくり寄せた後の実テンポで 8% 以内なら重ねる繋ぎにできる
+    /// テンポ差が 8% を超えても、ゆっくり寄せた (±5% まで) 後の実テンポで 8% 以内なら重ねる繋ぎにできる
     /// (伸縮しない設定では重ねない)。重ねても拍はずれない
     #[test]
     fn drift_widens_overlap() {
