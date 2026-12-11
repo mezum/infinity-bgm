@@ -538,6 +538,35 @@ pub(super) fn harm_groups(
     out
 }
 
+/// 主旋律をほぼ全部和音にしたセクション (docs/melody.md 6.13): ドロップ相当のセクションのうち、8 分以上の主旋律の音の頭で
+/// ハモリが鳴っている割合が 6 割以上のものの (頭の拍, 終わりの拍, 割合)
+pub(super) fn full_harm_sections(
+    s: &crate::score::Score,
+    hs: &[(&crate::score::Section, stats::Ev, Option<stats::Ev>)],
+) -> Vec<(f64, f64, f64)> {
+    let lead = stats::expand(s, "lead");
+    s.sections
+        .iter()
+        .filter(|x| x.kind == crate::score::SectionKind::Drop)
+        .filter_map(|x| {
+            let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+            let ls: Vec<&stats::Ev> = lead
+                .iter()
+                .filter(|l| l.beat >= a - 1e-6 && l.beat < e - 1e-6 && l.dur >= 0.5 - 1e-6)
+                .collect();
+            let on = ls
+                .iter()
+                .filter(|l| {
+                    hs.iter()
+                        .any(|h| h.1.beat <= l.beat + 1e-6 && h.1.beat + h.1.dur > l.beat + 1e-6)
+                })
+                .count();
+            let r = on as f64 / ls.len().max(1) as f64;
+            (r >= 0.6).then_some((a, e, r))
+        })
+        .collect()
+}
+
 /// 主旋律の和音 (ハモリ): 盛り上がるセクション (ドロップ・サビ・チップチューンの 2 周目) にだけ、1 セクション
 /// 8 小節あたり 2 箇所・1 曲 16 箇所まで。主旋律がトップノートで、重ねた音はコードトーン、主旋律・コードの構成音・
 /// ベースと半音 (短 2 度 / 短 9 度) でぶつからない。合計の音量の跳ねは 2.5 dB 以内。曲の 8 割以上に入る
@@ -613,12 +642,20 @@ fn lead_harmony() {
                 }
             }
             // 箇所 = 頭の音と和音のまま続く音のまとまり (docs/melody.md 6.10。以前は発音ごとに数えていた)
-            let groups = harm_groups(&hs);
+            // 主旋律をほぼ全部和音にした最後のドロップ (docs/melody.md 6.13) は箇所の上限の外
+            let full = full_harm_sections(&s, &hs);
+            let groups: Vec<_> = harm_groups(&hs)
+                .into_iter()
+                .filter(|g| !full.iter().any(|f| g.0 >= f.0 - 1e-6 && g.0 < f.1))
+                .collect();
             for sec in &s.sections {
                 let (a, e) = (
                     (sec.at - 1) as f64 * 4.0,
                     (sec.at + sec.bars - 1) as f64 * 4.0,
                 );
+                if full.iter().any(|f| (f.0 - a).abs() < 1e-6) {
+                    continue;
+                }
                 let n = groups.iter().filter(|g| g.0 >= a && g.0 < e).count();
                 if n > 2 * (sec.bars as usize / 8).max(1) {
                     bad.push(format!("{id} {}: ハモリ {n} 箇所", sec.name));
@@ -672,7 +709,12 @@ fn harmony_holds() {
                     .filter(|l| l.beat >= a - 1e-6 && l.beat < e - 1e-6)
                     .count()
             };
-            for gr in harm_groups(&hs) {
+            // 主旋律をほぼ全部和音にした最後のドロップ (docs/melody.md 6.13) は「箇所」ではないので除く
+            let full = full_harm_sections(&s, &hs);
+            for gr in harm_groups(&hs)
+                .into_iter()
+                .filter(|g| !full.iter().any(|f| g.0 >= f.0 - 1e-6 && g.0 < f.1))
+            {
                 gg += 1;
                 beats += gr.1 - gr.0;
                 ge += (onsets(gr.0, gr.1) >= 2) as usize;
@@ -692,6 +734,11 @@ fn harmony_holds() {
             }
             gh += hs
                 .iter()
+                .filter(|h| {
+                    !full
+                        .iter()
+                        .any(|f| h.1.beat >= f.0 - 1e-6 && h.1.beat < f.1)
+                })
                 .filter(|h| h.1.dur > 0.0 && onsets(h.1.beat, h.1.beat + h.1.dur) >= 2)
                 .count();
         }
@@ -709,6 +756,61 @@ fn harmony_holds() {
     );
     assert!(e >= 0.4, "{e}");
     assert!((0.05..=0.7).contains(&h), "{h}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 最後のドロップ (サビ) の主旋律をほぼ全部和音にする型 (docs/melody.md 6.13)。7 ジャンル × 30 シードで、ハモリのある曲の
+/// 15〜40% に出て、出るのはハモリを付ける最後のセクション (最後のドロップ・サビ、チップチューンは最後の 2 周目以降の主題 A) だけ、
+/// 8 分以上の主旋律の音の 7 割以上 (全体で 9 割以上) が和音。
+/// ハモリの決まり (コードトーン・主旋律より下・半音でぶつからない・スケール内) は `lead_harmony`・`melody_stays_in_scale` で見る。
+/// `--nocapture` でジャンルごとの出現率・和音の割合・最後のドロップの崩し (6.11) と重なった曲を出す
+#[test]
+fn last_drop_full_harmony() {
+    let mut bad = vec![];
+    let (mut with, mut full, mut cover) = (0, 0, 0.0);
+    for g in GENRES {
+        let (mut gw, mut gf, mut gc, mut climbed) = (0, 0, 0.0, 0);
+        for seed in 1..=30 {
+            let s = generate(g, seed, &Options::default());
+            let hs = harm_notes(&s);
+            if hs.is_empty() {
+                continue;
+            }
+            gw += 1;
+            let f = full_harm_sections(&s, &hs);
+            let Some(&(_, _, r)) = f.first() else {
+                continue;
+            };
+            gf += 1;
+            gc += r;
+            // ハモリを付ける最後のセクション (チップチューンは 2 周目以降の主題 A の最後) だけ
+            if f.len() > 1 || hs.iter().any(|h| h.1.beat >= f[0].1 - 1e-6) {
+                bad.push(format!("{g:?} {seed}: 最後のドロップ以外 {f:?}"));
+            }
+            if r < 0.7 {
+                bad.push(format!("{g:?} {seed}: 和音の割合 {r:.2}"));
+            }
+            // 最後のドロップの崩し (docs/melody.md 6.11) と重なったか
+            let plan = plan_for(g, seed, &Options::default());
+            let harm = Harm::new(plan.scale, &plan.chords);
+            let mut mel =
+                compose_melody(&plan, &harm, &mut Rng::new(mixed_seed(g, seed), "melody"));
+            climbed += climb_last_drop(&plan, &harm, &mut mel) as usize;
+        }
+        println!(
+            "{g:?}: ハモリのある曲 {gw}、ほぼ全部和音 {gf} ({:.0}%)、和音の割合 {:.2}、崩しと重なる {climbed}",
+            100.0 * gf as f64 / gw.max(1) as f64,
+            gc / gf.max(1) as f64
+        );
+        (with, full, cover) = (with + gw, full + gf, cover + gc);
+    }
+    let rate = full as f64 / with as f64;
+    println!(
+        "全体: {full} / {with} ({rate:.2})、和音の割合 {:.2}",
+        cover / full as f64
+    );
+    assert!((0.15..=0.4).contains(&rate), "{rate}");
+    assert!(cover / full as f64 >= 0.9, "{}", cover / full as f64);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 

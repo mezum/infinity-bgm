@@ -2295,6 +2295,8 @@ const HARM_VEL: [u8; 2] = [60, 52];
 const HARM_TRACKS: [&str; 2] = ["harm", "harmb"];
 /// ハモリの頭の音から、ルートを伸ばしたまま上の旋律だけ動く型にする確率 (残りは平行に動く)
 const HARM_PEDAL: f64 = 0.5;
+/// 最後のドロップの主旋律をほぼ全部和音にする確率 (docs/melody.md 6.13)
+const HARM_FULL: f64 = 0.25;
 
 /// 盛り上がる箇所だけ、主旋律の数音に下のハモリを重ねて和音にする (docs/melody.md 6.5)。
 /// 対象はドロップ (サビ) と、チップチューンの 2 周目の主題 A (Pulse2 がハモらずエコーの区間) だけ。
@@ -2303,6 +2305,7 @@ const HARM_PEDAL: f64 = 0.5;
 /// フレーズに 2 音で、山と長い音は 3 和音)。重ねる音は、そのときの三和音の構成音 (根音・3 度・5 度) で、主旋律より下
 /// (主旋律がトップノート)、主旋律がコードトーンの音だけに付ける。和音にし始めた音の後続の 1〜2 拍の音も和音のまま続け
 /// (平行に動くか、合う音が無ければ伸ばす)、確率でルートを伸ばしたまま上の旋律だけ動かす (docs/melody.md 6.10)。
+/// 確率 [`HARM_FULL`] で、最後のドロップは選んだ音だけでなく主旋律のほぼ全部の音を和音にする (docs/melody.md 6.13)。
 /// 乱数は専用の系列 (他の選択を変えない)
 fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     let Some(Instrument::Synth(sp)) = b.tracks.iter().find(|t| t.name == "lead").map(|t| &t.inst)
@@ -2343,6 +2346,8 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     let hold = |iv: i32| iv >= 3 && ![1, 6, 11].contains(&iv.rem_euclid(12));
     // 乱数は専用の系列 (他の選択を変えない)
     let mut rng = Rng::new(p.seed, "harmony-hold");
+    // 最後のドロップの主旋律をほぼ全部和音にするか (docs/melody.md 6.13)
+    let full = Rng::new(mixed_seed(p.genre, p.seed), "harmony-full").chance(HARM_FULL);
     let mut out: [Vec<Note>; 2] = [vec![], vec![]];
     for (si, s) in targets.iter().enumerate() {
         // 1: 最初のドロップ (セクションに 1 音)、2: 途中 (フレーズに 1 音)、3: 最後 (フレーズに 2 音 + 3 和音)
@@ -2399,6 +2404,49 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     && slash_pc(m.start) != Some(hpc)
                     && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(pc))
             };
+            // t のコードが続く終わり (コードの変わり目か、4 小節ブロックの最後の 8 分 = ベースのアプローチノート)
+            let chord_end = |t: i32| {
+                let id = h.chord_id(t);
+                (t..e)
+                    .find(|&x| h.chord_id(x) != id || x.rem_euclid(4 * BAR) >= 4 * BAR - 2)
+                    .unwrap_or(e)
+            };
+            // 最後のドロップを丸ごと和音にする型: 8 分以上の主旋律の音すべてに、前の音と同じ段数の下 (無ければ優先順) の
+            // ハモリを平行に付ける。合う音が無ければ同じコードの間は前のハモリを伸ばし、それも無理なら単音のまま。
+            // 3 和音の 2 声目は重ねない (連打のユーロビートで重くなりすぎない)。スケール外の音は重ねない
+            if level == 3 && full {
+                let mut v: Vec<Note> = vec![];
+                let mut d = prefs[0];
+                for &&m in &ns {
+                    let len = m.end().min(chord_end(m.start)) - m.start;
+                    if len < 2 {
+                        continue;
+                    }
+                    let m = Note { len, ..m };
+                    let ok = |st: i32, iv: &dyn Fn(i32) -> bool| {
+                        h.alt(m.start, st) == 0 && fits(&m, st, iv)
+                    };
+                    if let Some(&nd) = std::iter::once(&d)
+                        .chain(prefs)
+                        .find(|&&x| ok(m.step + x, &parallel))
+                    {
+                        d = nd;
+                        v.push(Note {
+                            step: m.step + d,
+                            acc: 0,
+                            ..m
+                        });
+                    } else if let Some(last) = v.last_mut().filter(|l| {
+                        l.start + l.len == m.start
+                            && h.chord_id(m.start) == h.chord_id(l.start)
+                            && ok(l.step, &hold)
+                    }) {
+                        last.len += m.len;
+                    }
+                }
+                out[0].extend(v);
+                continue;
+            }
             let mut cands: Vec<(i32, Note, Vec<i32>)> = vec![];
             for (i, &&n) in ns.iter().enumerate() {
                 let is_peak = Some(n.start) == peak;
@@ -2459,13 +2507,6 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 // 確率でルートを伸ばしたまま上だけ動く型 (docs/melody.md 6.10)
                 let span = if rng.chance(0.5) { 4 } else { 8 };
                 let pedal_try = rng.chance(HARM_PEDAL);
-                // t のコードが続く終わり (コードの変わり目か、4 小節ブロックの最後の 8 分 = ベースのアプローチノート)
-                let chord_end = |t: i32| {
-                    let id = h.chord_id(t);
-                    (t..e)
-                        .find(|&x| h.chord_id(x) != id || x.rem_euclid(4 * BAR) >= 4 * BAR - 2)
-                        .unwrap_or(e)
-                };
                 let ce = chord_end(n.start);
                 let head_end = ns
                     .iter()
