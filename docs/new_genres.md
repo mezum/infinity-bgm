@@ -36,7 +36,7 @@
   - LFO のテンポ同期とレートの切り替えはエンジンに既にあった (フィルタの LFO は周期が拍で、位相は曲頭からの拍。`filter.lfo_period` をオートメーションで書き換えられる)。エンジンは変えていない。
   - 計画から変えた点: テンポは 136〜144 (計画 138〜142)。スケールは minor 0.6 / major 0.3 / dorian 0.1 (配信向けに長調も)。転調しない。ドロップのキックは 1 拍目 + 3 拍目か 4 拍目の裏。スウィングは掛けない。
   - 重ねる繋ぎ (trance・chiptune と重なる): 重ねる区間はセットアップ・イントロ・アウトロだけなので、そこを 4 つ打ちのまま残し、繋ぎの種類は絞らなかった (`Genre::family()` は Dance)。
-  - プリセット 5 種 (`dub_wobble`・`dub_sub`・`dub_pad`・`dub_lead`・`dub_keys`) とキット `dub`。検査は `dubstep_sound`・`dubstep_shape`・`dubstep_loudness`。
+  - プリセット 7 種 (`dub_wobble`・`dub_reese`・`dub_sub`・`dub_pad`・`dub_lead`・`dub_keys`・`dub_siren`) とキット `dub`。検査は `dubstep_sound`・`dubstep_shape`・`dubstep_loudness`。
   - 見送り: フォルマント (ヨイ)・24 dB/oct・LFO のサンプル&ホールド (5 章の 7・10・12)、ブロステップのグロウル (配信の方針)、`examples/gen_dubstep.yaml`。
 
 ### techno で実際に触った箇所

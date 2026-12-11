@@ -1542,14 +1542,17 @@ Side も下げると (幅を広げない) ユーロビートの S/M が −11〜
 |---|---|---|
 | kick | キット dub (46 Hz、0.2 秒)。主音へ tune。音量 0.6 (他は 0.5。1 小節に 1〜2 発なので頭を立てる) | 他のジャンルと同じ |
 | clap (3 拍目) | キット dub の**スネア** (太い胴 + 長いノイズの尾) | EQ (HP 150 Hz、7 kHz の高域シェルフ -3 dB)、ルーム (mix 0.28) |
-| bass (ウォブル) | `dub_wobble` (saw × 2 + 1 オクターブ下の矩形波、LP 200〜240 Hz・reso 0.45、フィルタの LFO 2.6 oct) | drive (1.6、mix 0.3)、EQ (HP 90 Hz・LP 3.5 kHz・2.5 kHz -3 dB・5 kHz の高域シェルフ -6 dB)、サイドチェイン 6 dB。中央 |
-| sub | `dub_sub` (サイン + 2 倍音 0.12)。ウォブルの配置を写す (`layer_low`) | EQ (HP 28・LP 150 Hz)、キックで duck 0.8 (0.6 拍)。中央・ドライ |
+| bass (ウォブル) | `dub_wobble` (saw × 2 + 1 オクターブ下の矩形波、LP 260〜300 Hz・reso 0.6、フィルタの LFO 2.6 oct)。3 曲に 1 曲は `dub_reese` (saw × 3 のデチューン、LP 400〜440 Hz・reso 0.35、0.15 Hz でカットオフを ±0.5 oct) | 音量 0.37。drive (2.4、mix 0.45)、EQ (HP 110 Hz・LP 5 kHz・2.5 kHz -2 dB・5 kHz の高域シェルフ -3 dB)、サイドチェイン 6 dB。中央 |
+| sub | `dub_sub` (サイン + 2 倍音 0.12)、音量 0.25。ウォブルの配置を写す (`layer_low`) | EQ (HP 28・LP 150 Hz)、キックで duck 0.8 (0.6 拍)。中央・ドライ |
 | pad / pad2 | `dub_pad` (saw × 4、LP 1.5 kHz、立ち上がり 0.6 秒、LFO 8 拍) / その 1 オクターブ上の明るい変種 | コーラス、リバーブ (size 0.85、mix 0.3。pad だけ)、キックで duck (2 拍で戻す)、幅 1.9 |
 | chords | `dub_keys` (減衰 1.2 秒)。1 拍目 / 1 拍目と 2 拍目の裏のまばらな和音 | 付点 8 分のディレイ (帰還 0.35、mix 0.22)。リバーブ無し |
 | lead | `dub_lead` (saw × 3 + 1 オクターブ下の三角波、LP 2.4 kHz、遅いビブラート、3 ボイス = ハモリを重ねられる) | EQ (3.5 kHz -2 dB、6 kHz の高域シェルフ -4 dB)、付点 8 分 / 4 分のディレイ、ホール (size 0.8、mix 0.22) |
 | lead2 / keys / vox | `dub_keys` の短い変種 / `dub_keys` / `dub_pad` の速い変種 | 6 kHz の高域シェルフ -3〜-4 dB |
 | hat / ohat | キット dub、tone 0.45 (暗め)・LP 11 kHz。裏のオープンハットは 4 拍目の裏だけ (0.12) | |
 | perc | リム (2/3) / 低いタム (1/3)。`perc_dub` / `perc_dub_trip` (4 拍目の 3 連) | |
+| brk | キット dub のスネアを高く短く (tune +4、decay 0.45、tone 0.55)。ゴーストノート・フィル・密な刻み | EQ (HP 180 Hz・5 kHz -5 dB)、短いルーム (mix 0.12)。音量 0.22 |
+| bongo | キット dub のタムを高く短く (tune +14、decay 0.35) = コンガ / ボンゴ風 | EQ (HP 200 Hz)、ノートごとのパン 0.5。音量 0.13 |
+| siren | `dub_siren` (矩形波 + サイン、±5 半音を 1 拍で上下) | 付点 8 分のディレイ (帰還 0.6、mix 0.45)、6 kHz 以下に。音量 0.06、左 0.3 |
 
 ウォブル (`dubstep::wobble`): フィルタの LFO はテンポ同期 (周期は拍) で、位相は曲頭からの拍で決まる (`synth.rs` の `control`)。拍位置 t で周期を a → b に切り替えるとき、t が a でも b でも割り切れれば位相 0 同士で繋がる。使う 7 種類 (1/4・1/4T・1/8・1/8T・1/16・1/16T・1/32) はどれも 2 拍を割り切るので半小節の境目は自由に、1 拍を割り切らないのは 1/4T (2/3 拍) だけなので 1 拍の境目は 1/4T 以外で切り替える (`dubstep_sound` が全曲の切り替え位置を検査)。エンジンの変更は要らなかった (周期の `filter.lfo_period` と深さの `filter.lfo_depth` をオートメーションで書き換えるだけ)。周期の切り替えは 4 小節ごとの段の env (`wob_*`、`DROP_RATES` の記法は `|` が小節、小節の中は 1 / 2 / 4 個の音価) で置く (オートメーションは 4 小節の格子)。
 
@@ -1563,8 +1566,53 @@ Side も下げると (幅を広げない) ユーロビートの S/M が −11〜
 
 - フォルマント (ヨイ) の母音フィルタ・ウェーブテーブル・24 dB/oct のフィルタ: エンジンの追加が要る (new_genres.md 5 章の 7・12)。今の 12 dB/oct の LP + レゾナンスで「ワウ」の質感は出る。
 - LFO のサンプル&ホールド・ノートごとのリトリガ: 同上。
-- スウィング (シャッフル): 本文で値を確かめられなかったので掛けない (3 連はパーカッションだけ)。
+- スウィング (シャッフル): 本文で値を確かめられなかったので掛けない (3 連はパーカッションだけ)。→ 2026-12 の追加で、スウィングではなく 8 分の 3 連の格子 (長短の 16 分) のハット・ボンゴとして足した (下の「ジャングルとダブの要素」)。
 - ブロステップのグロウル・金属的なベース: 配信 BGM の方針で使わない。
+
+#### ジャングルとダブの要素・ウォブルの細かさ (2026-12 追加)
+
+要望: 「dubstep はもっとジャングル要素とダブの中音域の音を強調した方が良さそう。」「dubstep のワブルベースのうねりはもう少し細かいものや 3 連音符の間隔も使ってもらえると嬉しい。」
+解釈 (統括): ドラムンベース寄りの速いブレイクビーツ主体にはせず、ハーフタイムの骨組み (キック 1 拍目・スネア 3 拍目) に足す。
+
+調べたこと (出典):
+
+- 初期のダブステップは UK ガラージ (2 ステップ) の実験的なリリースにドラムンベースの要素を入れたところから始まり、系譜にジャングル・テックステップ・2 ステップを持つ。ガラージより最小限で、サブベースが前に出る。リズムはシンコペーションが多く、シャッフルや連符を使うことが多い。3 拍目にスネア / クラップ ([Wikipedia: Dubstep](https://en.wikipedia.org/wiki/Dubstep))。クロイドンで UK ガラージ・グライム・ダブ・ドラムンベースを混ぜた ([Red Bull: history of dubstep music](https://www.redbull.com/gb-en/history-of-dubstep-music))。名前はダブ (リズム隊を中心にしたリミックス、リバーブとディレイの多用) から ([Splice: What is dubstep music?](https://splice.com/blog/what-is-dubstep-music))。
+- ジャングルのドラム: アーメン・ブレイク (約 136 BPM) を刻み直して並べ替え、ゴーストノートなどを作る ([Wikipedia: Amen break](https://en.wikipedia.org/wiki/Amen_break))。ドラムンベースの「シャッフル」は各小節の最初のスネアの後の 16 分の連なり ([MusicRadar: 6 jungle / DnB grooves](https://musicradar.com/how-to/program-6-different-jungle-6-dnb-grooves))。ゴーストノートは弱いスネアで、メインのスネアと別の音にするとよい ([SampleFocus: ghost notes](https://samplefocus.com/blog/how-to-produce-ghost-notes-for-organic-drums.md))。ダブステップのドラムはタンバリンなどを少しシャッフルして足す ([Sound On Sound: Dubstep Drums](https://www.soundonsound.com/techniques/dubstep-drums))。
+- リースベース: Kevin Saunderson の "Just Want Another Chance" (1988、Reese 名義) のベースで、デチューンした倍音の多い波形 (今は重ねてデチューンした saw の総称)。Renegade "Terrorist" でジャングルに広まった (それまでのジャングルのベースは倍音の少ないサインが多かった) ([Mixmag](https://mixmag.net/feature/kevin-saunderson-reese-bassline-transformed-uk-dance-music-jungle-speed-garage-drum-n-bass)、[Splice: history of the Reese bass](https://splice.com/blog/reese-bass-history/))。
+- ダブ: 楽器を抜き差しし、エコー・リバーブで処理する。1970 年代は Roland Space Echo。メロディカは Augustus Pablo ([Wikipedia: Dub music](https://en.wikipedia.org/wiki/Dub_music))。スカンクは裏拍の短いスタッカートの和音、ダブサイレンは初期のダブのサイレン・SF 的な音をまねる発音器、ディレイは暗いテープ風が合う ([zZounds: dub production](https://blog.zzounds.com/2018/06/22/beat-techniques-dub-production/)、[MusicRadar: 25 dub tips](https://www.musicradar.com/tuition/tech/25-dub-tips-34138))。
+
+作ったもの (`dubstep::wobble`・`jungle`・`dub_fx`、`synth.rs` の `dub_reese`・`dub_siren`):
+
+- ウォブルのレート (上の「ウォブル」と genres.md 5d.5): 7 種類、小節・半小節・1 拍で切り替え。5 曲のドロップの時間の割合は 1/4 5.2 %・1/4T 11.0 %・1/8 23.5 %・1/8T 22.0 %・1/16 20.6 %・1/16T 10.7 %・1/32 7.1 % (3 連 43.6 %、1/16 以下 38.4 %)。切り替えは小節 147・半小節 73・1 拍 14 回。前は 1/4 31 %・1/8 44 %・1/8T 12.5 %・1/16 12.5 % (表の割合)、小節の頭だけ。
+- ドラム・ダブの要素: genres.md 5d.4・5d.7。キットに無い音はキット dub のスネア・タムの値を変えて作った (エンジンのドラムの種類は足していない)。
+- ウォブルの中音域: レゾナンス 0.45 → 0.6、カットオフ 200〜240 → 260〜300 Hz、ドライブ 1.6 (mix 0.3) → 2.4 (0.45)、HP 90 → 110 Hz、音量 0.3 → 0.37、サブ 0.3 → 0.25。高域は EQ のブーストを使わず、カットを弱めた (LP 3.5 → 5 kHz、5 kHz の高域シェルフ -6 → -3 dB、2.5 kHz -3 → -2 dB)。
+
+計測 (`dubstep_sound`、seed 1、曲の中のトラック単体。seed 1 は後ではリースの曲になったので、前後の差には音色の違い (dub_wobble → dub_reese) も含む。ウォブルの曲だけでの前後は未計測):
+
+| | 前 | 後 |
+|---|---|---|
+| bass の 200 Hz〜2 kHz (bass 全体比) | -2.6 dB | -1.9 dB |
+| bass の 200 Hz〜2 kHz (sub 全体比) | -7.4 dB | -1.7 dB |
+| bass の 200 Hz より下 (bass 全体比) | -3.6 dB | -4.8 dB |
+| bass の >4 kHz / 3.2〜8 kHz の山 | -26.5 / -2.5 dB | -24.2 / -2.2 dB |
+| lead の >4 kHz / 山 | -17.0 / -2.3 dB | 同じ |
+| brk の >4 kHz / 山 (参考: clap -2.9 / +5.6、hat -0.0 / +16.3) | (無し) | -2.3 / +4.8 dB |
+| bongo / chords の >4 kHz | | -32.6 / -20.9 dB |
+
+ノイズのドラム (スネア・ハット) は 1/3 オクターブ帯ごとに上へ行くほどエネルギーが増えるので「山」の値が正になる。ブレイクのスネアは 5 kHz を -5 dB 削り、既存の 3 拍目のスネア (+5.6) より低くした (+7.0 → +4.8)。
+
+曲全体の音量 (`dubstep_loudness`、10 曲): 前 RMS -15.4〜-14.1 dBFS (ばらつき 1.27 dB)・peak -1.0 (seed 17 は -1.4) → 後 RMS -15.5〜-14.3 (ばらつき 1.24 dB)・peak 10 曲とも -1.0。`stereo_width_and_mono`・`lead_stands_out`・`sound_chains` (リバーブ 7 本以下。サイレンにリバーブは足さない) は通る。
+
+20 曲 (`dubstep_shape`) で入った曲数: ゴーストノート 20 (検査)・フィル 20・ボンゴ 20・コードの飛ばし 20・密な刻み 20・シャッフル 12・サイレン 12・スカンク 8・リース 4。
+
+聴く場所: seed 1 (リース) の drop 1 (49〜56 小節。52 小節にフィル)、drop 2 の後半 (81〜88 小節、密な刻み + ボンゴ)、57・89 小節のサイレン、60・64・88 小節のコードの飛ばし。seed 2 (スカンク、ウォブル) の 33〜48 小節、drop の後半 73〜80 小節の密な刻み。seed 4 (シャッフル) の drop 1 (41〜56 小節、ボンゴは 49 小節から)。
+
+見送ったもの:
+
+- メロディカ風のリード: 既存の `dub_lead` (歌う saw) を残した。足すならリードの候補に矩形波 + 息のノイズの音色。
+- スプリングリバーブ: エンジンに無い (今のリバーブは FDN)。ディレイの帰還を上げる飛ばしで代えた。
+- ブレイクビーツのサンプルの刻み直し: 合成のスネアの 16 分の強弱で近づけた (サンプルは使わない方針)。
+- テンポを倍に感じるドラムンベース寄りの刻み: 統括の解釈に沿って使わない (`dub_brk` も強いのは 3 拍目だけ)。
 
 ## ベル系の高音 (2026-12)
 
