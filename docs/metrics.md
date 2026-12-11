@@ -38,7 +38,7 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | 短調の V | 短調系の V の長三和音・属七 (和声的短音階のドミナント)。非ダイアトニックに数えるが普通の和音 | (参考) |
 | 場所外の dim / sus | dim は許可した場所 (4 小節ブロックの最後の小節の後半 2 拍で次の根音へ半音で繋ぐ) 以外、sus は「盛り上げる直前・頂点・セクションの末尾・転調の準備」以外 (多くはドロップの直後の sus2) の数 / 曲 | 唐突さ |
 | sus が続く最長 | sus のある小節が続く最長の小節数 | 浮遊感が続く |
-| 転調 | 1 曲の転調の回数と手法 (`ModMethod`) の分布 | 奇抜さ (ユーロビート・チップチューンは定番) |
+| 転調 | 1 曲の転調の回数と手法 (`ModMethod`) の分布。型 (上げる転調・一時転調) ごとの割合と行き先は `modulation_kinds_and_rates` (docs/modulation.md) | 奇抜さ (ユーロビート・チップチューンは定番) |
 | メロディの半音進行 | 休符を挟まない隣り合う音のうち 1 半音で動く割合 (lead / vox / keys) | 半音が多いと不安定・暗い |
 | メロディの増音程 | 同、三全音 (6 半音) と、3 半音でどちらかの音がその時点のスケールに無いもの (増 2 度) の割合 | 不自然・奇抜 |
 | メロディの跳躍 | 同、4 度以上 (5 半音以上) / 6 度以上 (8 半音以上) の割合 | 少ないと「なだらか」、多いと乱高下 |
@@ -116,7 +116,8 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | 同上 | 非ダイアトニック和音の割合 | 全体 0.12 以下 (`dim_and_sus_places`)、ジャンルごとに 0.15 以下 (`mood_limits`) |
 | 同上 | 彩りの和音 (借用・変化和音・セカンダリードミナント。短調の V は除く) の 8 小節あたりの数 | ジャンル平均 0.9 以下 (`mood_limits`) |
 | 同上 (暗さ) | 短調の曲の割合 | ハウス・EDM 55% 以下、チップチューン 32% 以下、トランス・テクノ 90% 以下、ユーロビート 80% 以下 (200 シード、`mood_limits`) |
-| 同上 (奇抜さ) | 転調の回数 | 1 曲 1 回まで (`mood_limits`) |
+| 同上 (奇抜さ) | 転調の回数 | 上げる転調 1 回 + 一時転調 1 回 (行きと戻り) まで (`mood_limits`。以前は 1 回まで。一時転調を入れたので緩めた、docs/modulation.md) |
+| 転調は上に上がるパターン以外に別の調に変わるパターンも欲しい (docs/modulation.md、2026-12) | 型ごとの割合 (上げる転調・一時転調)・一時転調の行き先・転調後の主音の範囲・終わりのキー (`modulation_kinds_and_rates`。改善前は上げる転調 +1 / +2 だけ) | 一時転調は house / trance / edm / eurobeat / chiptune で 5〜40%、行き先は上下とも 3 種以上、1 セクションだけで次のセクションの頭で戻る、主音 57 以上・メロディのオクターブ込み 77 以下、テクノ・ディープハウス・ダブステップは転調しない (`modulation_kinds_and_rates`)。一時転調する曲のスケール外の音 0・アウトロのキーが繋ぎのキーに渡る・明るさの段階と行き先の向き (`away_modulation_in_scale_and_end_key`) |
 | 同上 (濁り) | 半音の衝突 | 全体 0.03 未満・曲ごとに 0.12 以下 (`harmony_variety_and_clashes`) |
 | 4 小節や 12 小節で展開が切り替わると、急に変わった感じがする (docs/structure.md 3.5) | 8 / 16 / 32 小節以外のセクション・開始小節 | 0 個、開始小節は 8 の倍数 + 1 (`sections_on_eight_bar_grid`) |
 | 同上 | 展開直前のリズム変化 | 全体 0.2〜0.7、ジャンルごとに 0.15 以上、全部の展開で変える曲は 1/4 以下 (`rhythm_accents`) |
@@ -150,6 +151,7 @@ cargo test --release -- --ignored lead_rhythm_report --nocapture      # 主旋�
 | 転調は直前の展開が終わる最後の 1, 2 小節で予感をコードやスネアロールで演出した方が良い。今は中途半端な位置で転調している (docs/harmony.md 7.5、2026-12) | 転調の位置 (セクションの頭 / 途中)・直前のセクション・直前 2 小節の新しいキーの V・最後の小節のスネアのロール / フィル・吸い込み・キックの抜き (`modulation_report`。改善前 ダンス系 33 / 91 曲がドロップの途中、9 曲がダブルドロップの 2 つ目、チップは主題 A の 2 回目) | 転調はセクションの頭だけ、ダンス系はダブルドロップの 2 つ目で上げない、チップは最後の主題 A、直前 2 小節に和音の予兆 (トラックドライバーを除く)・最後の小節にスネアのロール / フィルかキメ・吸い込みかキメ (`modulation_at_section_head_with_herald`)、サビの途中の転調 0 (`modulation_is_foreshadowed`) |
 | 転調の予感を出すコード進行とブレイク (ギャップ) でベースを一時停止させる演出が被ると、転調を予告するベース音が無くなって転調が唐突になる。転調時はブレイクしない (docs/harmony.md 7.6、2026-12) | 転調の直前の小節のギャップ・最後の拍でベース (bass / sub / tri) の音符が鳴っていない曲と経路・`four_stop` の小節のベースの 4 拍目と 1〜3 拍目の差 (`modulation_bass_report`。改善前 ギャップ ハウス 8/19・トランス 12/30・EDM 11/25・チップ 5/100、ベースが止まる曲 ダンス系 70/74 (ギャップ・ビルドの後半・落ちサビ)・ユーロビート 100/100 (キメの全休止)、改善後 0) | 転調の直前の小節で入力ゲインを絞らない、ベースが小節の最後の 16 分まで鳴っている (`modulation_keeps_bass_to_the_end`)。従来の `gap_keeps_tail_and_fills` `modulation_at_section_head_with_herald` `modulation_is_foreshadowed` はそのまま |
 | 分数コード指定できた方が良さそう。転回形コードを使った方が収まりがいい和音がありそう (docs/harmony.md 12 章) | ベース音の隣どうしの音程の分布・4 度超の跳躍の割合・転回形で順次にできる跳躍・分数コードの数と種類と文脈・ベースの音域 (`bass_report`・`inversion_contexts`・`bass_range_report`。4 度超の跳躍 前 26〜38% → 分数コード 26〜37% → ルート位置も直前に寄せて 10〜11% (12.6)、転回形 1 曲 0.3〜4.9 個 (ルート位置を寄せた後)) | 転回形は前後のベースとも 2 半音以内、構成音でないベースは次の和音まで保つ、セクション頭・最後の和音・ブロックの頭 (ペダル以外) は 0、1 曲 6 個まで、量はユーロビート・チップチューン > ハウス・トランス > EDM (0.5 以下)、4 度超の跳躍の割合がジャンル別の上限 (0.12〜0.13) 以下、ルート位置のベースは音域の帯の中、この和音だけオクターブを変えれば避けられる跳躍が 0 (`inversions_smooth_the_bass`)。ハモリは分数コードのベース音を重ねない (`lead_harmony`)。ブロック末のアプローチは次のコードのベース音の 1〜2 半音下 (`bass_pattern_distribution`) |
+| やっぱり分数和音を使える様にして欲しい。House のエレクトロピアノとかで分数和音がないために急に上げ下げが起きて不自然 (docs/harmony.md 13 章、2026-12) | 和音のパートの変わり目のトップノートの跳躍 (平均・p90・最大・5 半音超)・各声部の移動量・最低音 (`voicing_report`。前 平均 4.9〜6.3・最大 10〜15、後 平均 1.1〜2.6 (eurobeat の pno 3.7)・最大 3〜8)、曲の RMS・peak・低域 (`voicing_loudness`) | 和音のパートのある曲は `follow: chord_near` のトラックがあり、トップノートの跳躍がジャンルごとに平均 3 半音以下・最大 8 半音以下 (`chord_parts_move_smoothly`)。平行移動が型のパート (スタブ・ブラス・パワーコード・ヒット) は `chord` のまま |
 | ベースの音間隔を 4 分音符のみだけのパターン以外が欲しい (例えば裏拍 16 分 2 個の繰り返しとか) (docs/structure.md 3.12、2026-12) | ベースの型の分布と、小節内の発音の間隔がすべて 1 拍の小節の割合をセクションの種類ごとに (`bass_pattern_distribution --nocapture`。ダンス系の全体 前 28〜38% → 後 14〜27%、イントロ 100% → 19〜33%) | ダンス系は 4 分間隔だけの小節が 3 割以下・イントロは 5 割以下 (ユーロビート・チップチューンは様式なので除く)、ジャンルごとに 4 種類以上・ジャンル間の分布の差 0.3 以上 (`bass_pattern_distribution`) |
 | パンをもう少し大袈裟に左右に振って音空間を広く使って欲しい (docs/sound_design.md「ステレオの広がり」) | Side / Mid のエネルギー比・帯域別の L/R 相関・L/R の RMS の差 (曲全体・セクション)・モノラル化の RMS の低下・1 拍ごとの L/R の動き (`stereo_report`。改善前 S/M ダンス系 -8.3〜-11.2 dB・チップ -26.0 dB、改善後 -6.8〜-8.1 dB・-22.0 dB) | S/M ダンス系 -10.5 dB 以上・チップチューン -24 dB 以上、モノラル化 -1.5 dB 以内、150 Hz 以下の相関 0.9 以上、L−R 曲全体 ±1 dB・セクション ±2.5 dB、キック・ベース・リードは中央 (`stereo_width_and_mono`) |
 | Euro Beat はもうちょっと厚みのあるリードや主旋律にしたい (docs/sound_design.md「ユーロビートのリード」) | リードの厚みの指標 (`lead_feats`: 200 Hz〜1 kHz の胴・2〜8 kHz の輝きのエネルギー比、全音符の持続部の倍音の密度 (最大 -40 dB 以上の帯域幅)、L/R 相関・モノラル化、立ち上がり)、曲中のサビでの lead と全体の RMS の差 (`euro_lead_report`。改善前 (euro_hyper_saw、チェーン込み) 胴 -5.4 dB・相関 0.60・サビの lead − 全体 平均 -10.6 dB、改善後 (euro_thick_lead) -3.2 dB・0.70・-10.1 dB) | 単体で胴が従来より 1.5 dB 以上・倍音の密度が 1.2 倍以上、音量 ±6 dB、L/R 相関 0.8 以上・モノラル化 -1 dB 以内、NaN なし・両端・ブロックサイズ非依存 (`euro_thick_lead`)。ユーロビートの曲の半分以上が厚いリード・従来のシンセリフ用も 2 曲以上 (`eurobeat_shape`) |
@@ -255,21 +257,101 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 `Mood` / `mood`) は `common.rs`。実行はどれも関数名で指定する (`cargo test --release -- --ignored <名前> --nocapture`、
 回帰テストは `cargo test --release <名前> -- --nocapture`)。
 
-| ファイル | 回帰テスト |
-|---|---|
-| `structure.rs` | `generate_roundtrip_and_structure` `bpm_option_and_genre_parse` `four_bar_grid` `forms_variety_and_length` `sections_on_eight_bar_grid` `climax_alignment` `last_drop_climbs` `intro_outro_kinds` `follows_previous_song` `form_energy_curve` `tail_link_avoids_semitone_clash` `setup_percussion_and_bass` `setup_bass_leads_into_next` `gap_keeps_tail_and_fills` `gaps_and_half_time_are_short` |
-| `melody.rs` | `melody_quality` `seeds_differ` `rhythm_accents` `pre_chorus_melody` `melody_tones_are_explained` `melody_stays_in_scale` `eurobeat_chorus_chops` `lead_harmony` `build_roll` `harmony_holds` `bass_root_degree` `bass_pattern_distribution` |
-| `harmony.rs` | `harmony_variety_and_clashes` `dim_and_sus_places` `modulation_is_foreshadowed` `build_progressions` `spice_rules` `inversions_smooth_the_bass` `modulation_at_section_head_with_herald` `modulation_keeps_bass_to_the_end` |
-| `sound.rs` | `sound_chains` `new_sounds_sane` `reverse_ends_on_bar` `rev_crash_lengths` `transition_fx_variety` `melody_parts_per_genre` `eurobeat_shape` `euro_presets_sane` `chip_pwm_presets` `chip_pwm_usage` `break_build_kick_fade` `instrument_presets_sane` `wind_chime_is_smooth` `euro_thick_lead` `house_sound` `trance_sound` `edm_sound` `chiptune_sound` `eurobeat_backing_sound` `euro_lead_attack` `lead_stands_out` `techno_sound` `techno_shape` `techno_loudness` `deephouse_sound` `deephouse_shape` `deephouse_loudness` `dubstep_sound` `dubstep_shape` `dubstep_loudness` `bell_highs` `master_highs` `master_eq_no_boost` `orch_hit_sound` |
-| `stereo.rs` | `stereo_width_and_mono` `holds_step_at_section_heads` |
-| `mood.rs` | `mood_limits` `mood_levels_keep_limits` `mood_parse_auto_and_overlap_keys` `mood_changes_in_endless_chain` |
-| `title.rs` | `title_variety` `title_matches_mood` |
+テスト名は 1 行に 1 つ書く (並行して足しても衝突しにくいように)。
+
+- `structure.rs`
+  - `generate_roundtrip_and_structure`
+  - `bpm_option_and_genre_parse`
+  - `four_bar_grid`
+  - `forms_variety_and_length`
+  - `sections_on_eight_bar_grid`
+  - `climax_alignment`
+  - `last_drop_climbs`
+  - `intro_outro_kinds`
+  - `follows_previous_song`
+  - `form_energy_curve`
+  - `tail_link_avoids_semitone_clash`
+  - `setup_percussion_and_bass`
+  - `setup_bass_leads_into_next`
+  - `gap_keeps_tail_and_fills`
+  - `gaps_and_half_time_are_short`
+- `melody.rs`
+  - `melody_quality`
+  - `seeds_differ`
+  - `rhythm_accents`
+  - `pre_chorus_melody`
+  - `melody_tones_are_explained`
+  - `melody_stays_in_scale`
+  - `eurobeat_chorus_chops`
+  - `lead_harmony`
+  - `build_roll`
+  - `harmony_holds`
+  - `bass_root_degree`
+  - `bass_pattern_distribution`
+- `harmony.rs`
+  - `harmony_variety_and_clashes`
+  - `dim_and_sus_places`
+  - `modulation_is_foreshadowed`
+  - `build_progressions`
+  - `spice_rules`
+  - `inversions_smooth_the_bass`
+  - `modulation_at_section_head_with_herald`
+  - `modulation_keeps_bass_to_the_end`
+  - `modulation_kinds_and_rates`
+  - `away_modulation_in_scale_and_end_key`
+  - `chord_parts_move_smoothly`
+- `sound.rs`
+  - `sound_chains`
+  - `new_sounds_sane`
+  - `reverse_ends_on_bar`
+  - `rev_crash_lengths`
+  - `transition_fx_variety`
+  - `melody_parts_per_genre`
+  - `eurobeat_shape`
+  - `euro_presets_sane`
+  - `chip_pwm_presets`
+  - `chip_pwm_usage`
+  - `break_build_kick_fade`
+  - `instrument_presets_sane`
+  - `wind_chime_is_smooth`
+  - `euro_thick_lead`
+  - `house_sound`
+  - `trance_sound`
+  - `edm_sound`
+  - `chiptune_sound`
+  - `eurobeat_backing_sound`
+  - `euro_lead_attack`
+  - `lead_stands_out`
+  - `techno_sound`
+  - `techno_shape`
+  - `techno_loudness`
+  - `deephouse_sound`
+  - `deephouse_shape`
+  - `deephouse_loudness`
+  - `dubstep_sound`
+  - `dubstep_shape`
+  - `dubstep_loudness`
+  - `bell_highs`
+  - `master_highs`
+  - `master_eq_no_boost`
+  - `orch_hit_sound`
+- `stereo.rs`
+  - `stereo_width_and_mono`
+  - `holds_step_at_section_heads`
+- `mood.rs`
+  - `mood_limits`
+  - `mood_levels_keep_limits`
+  - `mood_parse_auto_and_overlap_keys`
+  - `mood_changes_in_endless_chain`
+- `title.rs`
+  - `title_variety`
+  - `title_matches_mood`
 
 | ファイル | レポート (`#[ignore]`) |
 |---|---|
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` `lead_rhythm_report` |
-| `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` |
+| `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
 | `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/title.rs` | `title_report` |

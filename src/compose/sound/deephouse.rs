@@ -179,7 +179,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
             duck("kick", 0.4, 0.9),
             fx!(Width { amount: 1.3 }),
         ],
-        (Follow::Chord, 0),
+        (Follow::ChordNear, 0),
     );
 
     // 高域のパッド (ブレイク・落ちサビ・ドロップの山の 8 小節に重ねる): 同じ音色を 1 オクターブ上で明るく薄く。
@@ -205,7 +205,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
             duck("kick", 0.3, 0.9),
             fx!(Width { amount: 1.6 }),
         ],
-        (Follow::Chord, 1),
+        (Follow::ChordNear, 1),
     );
 
     // スタブ: m9 / maj9 のオルガン寄りのヒットを付点 8 分のディレイで飛ばす (リバーブは使わない。空間はディレイで)

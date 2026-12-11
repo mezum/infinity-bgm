@@ -1,0 +1,3 @@
+[alias]
+# 自動更新して再起動する監視コマンド (README の「自動更新して動かし続ける」)。例: cargo live -- --volume 0.5
+live = "run --release --bin live --"

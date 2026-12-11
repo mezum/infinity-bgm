@@ -22,7 +22,7 @@ fn examples_report() {
         let tot = n.total().max(1) as f64;
         let float = n.floating as f64 / tot;
         let nonchord = 1.0 - n.chord_tone as f64 / tot;
-        let fs = foreshadow_lead(s);
+        let fs = foreshadow_lead(s, 1);
         let modu = s
             .sections
             .iter()

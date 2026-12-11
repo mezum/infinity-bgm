@@ -419,8 +419,7 @@ fn scrub_grab(s: Sigs, send: Send) -> impl Fn(&GrabEvent) {
                 return;
             }
             if s.busy.get_untracked() {
-                s.refused.set(true);
-                set_timeout(Duration::from_millis(1500), move || s.refused.set(false));
+                refuse(s);
                 return;
             }
             s.scrub.set(Some((d.frame, 0.0)));
@@ -465,6 +464,75 @@ fn scrub_grab(s: Sigs, send: Send) -> impl Fn(&GrabEvent) {
             s.scrub.set(None);
         }
     }
+}
+
+/// つなぎ中などでシークを断ったことを少しの間出す
+fn refuse(s: Sigs) {
+    s.refused.set(true);
+    set_timeout(Duration::from_millis(1500), move || s.refused.set(false));
+}
+
+/// 全体波形の横位置 (帯の幅に対する 0〜1) → 飛ぶ先 (曲のフレーム)。曲頭〜`limit` ([`Status::scrub_limit`]) に収める
+fn seek_frame(frac: f64, total_frames: u64, limit: f64) -> f64 {
+    (frac.clamp(0.0, 1.0) * total_frames as f64)
+        .min(limit)
+        .max(0.0)
+}
+
+/// Shift + クリックで全体波形 A の位置へ飛ぶ。つかんでいる間は何もしない。つなぎ中・スキップ待ちは断る
+/// (エンジン側も同じ条件で無視する)。飛ぶのはエンジンの [`Command::SeekTo`] (約 30 ms のクロスフェード)
+fn seek_click(s: Sigs, send: &Send, frac: f64) {
+    let Some(total) = s
+        .decks
+        .with_untracked(|d| d[0].as_ref().map(|d| d.wave.total_frames))
+    else {
+        return;
+    };
+    if s.scrub.get_untracked().is_some() {
+        return;
+    }
+    if s.busy.get_untracked() {
+        refuse(s);
+        return;
+    }
+    send(Command::SeekTo(seek_frame(
+        frac,
+        total,
+        s.scrub_limit.get_untracked(),
+    )));
+}
+
+/// 全体波形 A を包む枠: Shift + クリックで飛ぶ。Shift を押してポインタを乗せている間は、飛ぶ先に線を出す
+/// (svg にはポインタのイベントが無いので div で包む)。位置は枠の幅に対する比 (物理 px どうしなので倍率に依らない)
+fn seek_frame_box(s: Sigs, send: &Send, over: View) -> View {
+    let send = send.clone();
+    let frac = |e: &PointerEvent| (e.local.x / e.rect.width.max(1) as f32) as f64;
+    div()
+        .w_full()
+        .flex_none()
+        .child(over)
+        .on_pointer_move(move |e| {
+            set_if(s.shift, e.modifiers.shift);
+            set_if(s.seek_hover, Some(frac(e)));
+        })
+        .on_hover(move |h| {
+            if !h {
+                set_if(s.seek_hover, None);
+            }
+        })
+        .on_pointer_down(move |e| {
+            if e.modifiers.shift && e.button == Some(PointerButton::Primary) {
+                seek_click(s, &send, frac(e));
+            }
+        })
+        .dyn_style(move |st| {
+            if s.shift.get() && s.seek_hover.get().is_some() {
+                st.cursor(CursorIcon::Pointer)
+            } else {
+                st
+            }
+        })
+        .into_view()
 }
 
 /// 出力デバイスの選択肢。list_devices の "* 名前" (既定) / "  名前" から作る
@@ -546,6 +614,10 @@ struct Sigs {
     busy: Signal<bool>,
     /// スペースキーを押している (押しながら波形 A をドラッグするとシーク)
     space: Signal<bool>,
+    /// Shift キーを押している (押しながら全体波形 A をクリックすると、その位置へ飛ぶ)
+    shift: Signal<bool>,
+    /// 全体波形 A の上のポインタの横位置 (帯の幅に対する 0〜1)。外にあれば None
+    seek_hover: Signal<Option<f64>>,
     /// 波形 A をつかんでいる: (つかんだときの表示位置, そこからの移動量)。どちらも曲のフレーム。
     /// つかんでいる間はこの位置を表示する (エンジンの位置は出力の遅延の分だけ遅れて届くので、手に合わせる)
     scrub: Signal<Option<(f64, f64)>>,
@@ -575,6 +647,8 @@ impl Sigs {
             geo: [signal(Geo::default()), signal(Geo::default())],
             busy: signal(false),
             space: signal(false),
+            shift: signal(false),
+            seek_hover: signal(None),
             scrub: signal(None),
             scrub_limit: signal(0.0),
             refused: signal(false),
@@ -1023,6 +1097,29 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                 ),
         );
     let zoom = grab_frame(s, i, send, zoom.into_view());
+    let over = if i == 0 {
+        // Shift を押してポインタを乗せている間: 飛ぶ先 (上限で止めた位置) の線
+        let over = over.child(
+            svg::path(move || {
+                let (w, h) = (ow(), over_h());
+                let Some(f) = s.seek_hover.get().filter(|_| s.shift.get()) else {
+                    return BezPath::new();
+                };
+                let lim = s.scrub_limit.get();
+                s.waves.with(|v| {
+                    v[0].as_deref().map_or_else(BezPath::new, |v| {
+                        let x = over_x(v, seek_frame(f, v.total_frames, lim), w);
+                        vline(x.round() + 0.5, h)
+                    })
+                })
+            })
+            .stroke(rgb(0x58a6ff))
+            .stroke_width(2.0),
+        );
+        seek_frame_box(s, send, over.into_view())
+    } else {
+        over.into_view()
+    };
     div()
         .flex()
         .flex_col()
@@ -1093,7 +1190,7 @@ fn viz_panel(s: Sigs, send: &Send) -> Div {
         )
         .child(
             note(
-                "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド · スペース + ドラッグで A をつかんで動かす",
+                "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド · スペース + ドラッグで A をつかんで動かす · Shift + クリックで A の全体波形の位置へ飛ぶ",
             )
             .dyn_style(|st| if layout().settings { st } else { st.hidden() }),
         )
@@ -1107,6 +1204,8 @@ fn viz_panel(s: Sigs, send: &Send) -> Div {
 pub struct ViewOptions {
     pub viz: bool,
     pub volume: f32,
+    /// ミュートで起動する
+    pub mute: bool,
     pub device: Option<String>,
     /// 固定するトランジションの種類 (None = 自動)
     pub transition: Option<TransitionKind>,
@@ -1116,6 +1215,35 @@ pub struct ViewOptions {
     pub mood: Option<i8>,
     /// 表示の遅れの微調整 (秒、[`Config::display_offset`])
     pub display_offset: f64,
+    /// 起動時のジャンルの ON/OFF
+    pub genres: GenreToggles,
+    /// 再開用の状態ファイル ([`crate::resume`])。Some なら数秒ごとに書く
+    pub state_file: Option<std::path::PathBuf>,
+}
+
+/// 再開用の状態ファイルを書く間隔
+const STATE_EVERY: Duration = Duration::from_secs(2);
+
+/// エンジンの状態と音量 → 再開用の状態
+fn resume_state(st: &Status, volume: f32, mute: bool) -> crate::resume::ResumeState {
+    crate::resume::ResumeState {
+        volume,
+        mute,
+        score: st.current_score.clone(),
+        title: st
+            .current
+            .as_ref()
+            .map_or(String::new(), |c| c.title.clone()),
+        position: st.current.as_ref().map_or(0.0, |c| c.position),
+        transition: st.forced_transition.map(|k| k.name().to_string()),
+        // 全部 ON は空 (= 全ジャンル。後でジャンルが増えてもそれも入る)
+        genres: if st.genres.len() == GENRES.len() {
+            vec![]
+        } else {
+            st.genres.clone()
+        },
+        mood: st.mood,
+    }
 }
 
 /// コマンドの送信口 (エンジンが止まっていても UI は落とさない)
@@ -1133,6 +1261,10 @@ fn view(
     opts: ViewOptions,
 ) -> Div {
     let s = Sigs::new(opts.viz);
+    let vol = Volume {
+        level: signal(opts.volume),
+        mute: signal(opts.mute),
+    };
     let lay = signal(Layout::of(880.0, 720.0));
     LAYOUT.with(|l| l.set(Some(lay)));
     let send: Send = Rc::new(move |c| {
@@ -1141,11 +1273,33 @@ fn view(
     if opts.viz {
         send(Command::SetVisualizer(true));
     }
-    poll(Rc::new(status), s, Rc::new(opts.startup_error), 0);
+    if opts.mute {
+        vol.send(&send);
+    }
+    let status: Rc<dyn Fn() -> Status> = match opts.state_file {
+        Some(path) => {
+            // 状態を取り込むたびに、前回書いてから STATE_EVERY 以上たっていれば状態ファイルを書く
+            let last = Cell::new(Instant::now() - STATE_EVERY);
+            Rc::new(move || {
+                let st = status();
+                // 曲が鳴り出すまでは書かない (再開した曲の描画中に終わっても、前回の状態を残す)
+                if st.current.is_some() && last.get().elapsed() >= STATE_EVERY {
+                    last.set(Instant::now());
+                    let rs = resume_state(&st, vol.level.get_untracked(), vol.mute.get_untracked());
+                    // ponytail: 書けなくても再生は止めない (再開できないだけ)。警告は出さない
+                    let _ = crate::resume::write(&path, &rs);
+                }
+                st
+            })
+        }
+        None => Rc::new(status),
+    };
+    poll(status, s, Rc::new(opts.startup_error), 0);
     // キー入力はフォーカスのある要素から親へ伝わる (無ければ窓の根だけ)。スペースを常に受けるため、
     // ページをフォーカスできるようにして最初にフォーカスする (どこを押してもページか中の部品にフォーカスが来る)
     let page_ref = node_ref();
     set_timeout(Duration::ZERO, move || page_ref.focus());
+    let send_m = send.clone();
     page()
         .node_ref(page_ref)
         .focusable()
@@ -1159,12 +1313,27 @@ fn view(
         .on_resized(move |w, h| set_if(lay, Layout::of(w, h)))
         // スペースは「押しながら波形をドラッグ」に使う。フォーカスのあるボタンを押す既定の動きは止める
         .on_key_down(move |e| {
+            // Shift は全体波形 A のクリックで飛ぶ操作の表示用 (押している間、ポインタの位置に線を出す)
+            set_if(
+                s.shift,
+                e.modifiers.shift || matches!(e.key, Key::Named(NamedKey::Shift)),
+            );
             if matches!(e.key, Key::Named(NamedKey::Space)) {
                 e.prevent_default();
                 set_if(s.space, true);
+            } else if e.key.is_char('m')
+                && !e.repeat
+                && !(e.modifiers.ctrl || e.modifiers.alt || e.modifiers.logo)
+            {
+                // M でミュートの切り替え (⌘M などのショートカットには反応しない)
+                vol.toggle(&send_m);
             }
         })
         .on_key_up(move |e| {
+            set_if(
+                s.shift,
+                e.modifiers.shift && !matches!(e.key, Key::Named(NamedKey::Shift)),
+            );
             if matches!(e.key, Key::Named(NamedKey::Space)) {
                 set_if(s.space, false);
             }
@@ -1194,7 +1363,7 @@ fn view(
                     }
                 })
                 .child(now_card(s))
-                .child(controls_card(s, &send, opts.volume)),
+                .child(controls_card(s, &send, vol)),
         )
         .child(viz_card(s, &send))
         .child(
@@ -1225,6 +1394,7 @@ fn view(
             opts.device,
             opts.mood,
             opts.display_offset,
+            opts.genres,
         ))
         .child(footer(s))
 }
@@ -1268,9 +1438,39 @@ fn now_card(s: Sigs) -> View {
         .into_view()
 }
 
-fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
-    let volume = signal(volume);
-    let (send1, send2, send3, send4) = (send.clone(), send.clone(), send.clone(), send.clone());
+/// 音量とミュート。ミュート中は音量 0 をエンジンに送り、スライダーの値 (`level`) は保つ。
+/// フェードはエンジンの出力のゲインの均し (約 10 ms) がそのまま掛かる
+#[derive(Clone, Copy)]
+struct Volume {
+    level: Signal<f32>,
+    mute: Signal<bool>,
+}
+
+impl Volume {
+    fn send(&self, send: &Send) {
+        let v = if self.mute.get_untracked() {
+            0.0
+        } else {
+            self.level.get_untracked()
+        };
+        send(Command::SetVolume(v));
+    }
+
+    fn toggle(&self, send: &Send) {
+        self.mute.set(!self.mute.get_untracked());
+        self.send(send);
+    }
+}
+
+fn controls_card(s: Sigs, send: &Send, vol: Volume) -> View {
+    let volume = vol.level;
+    let (send1, send2, send3, send4, send5) = (
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send.clone(),
+    );
     let pause = primary_button(move || {
         if s.paused.get() {
             "再生"
@@ -1288,18 +1488,40 @@ fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
     let skip = button("スキップ")
         .disabled(move || s.busy.get())
         .on_click(move |_| send2(Command::Skip));
-    let vol = slider(
+    let level = slider(
         Binding::new(
             move || volume.get(),
             move |v| {
                 volume.set(v);
-                send3(Command::SetVolume(v));
+                vol.send(&send3);
             },
         ),
         0.0,
         1.0,
     )
     .flex_1();
+    // 音量の行の左端 (「音量」の見出しの代わり)。ミュート中は赤くして表記も変える。
+    // 再生・つなぎ・レンダリングは続く (一時停止とは別)。表記が変わってもスライダーが動かないよう幅は固定
+    let mute = toggle_button(
+        Binding::new(move || vol.mute.get(), move |_| vol.toggle(&send5)),
+        move || {
+            if vol.mute.get() {
+                "ミュート中"
+            } else {
+                "ミュート"
+            }
+        },
+    )
+    .w(92.0)
+    .flex_none()
+    .whitespace_nowrap()
+    .dyn_style(move |st| {
+        if vol.mute.get() {
+            st.bg(rgb(0xda3633)).text_color(rgb(0xffffff))
+        } else {
+            st
+        }
+    });
     let open = button("譜面を開く…").on_click(move |_| {
         // UI スレッドで同期ダイアログ (開いている間も再生は別スレッドで続く)
         let picked = rfd::FileDialog::new()
@@ -1328,8 +1550,8 @@ fn controls_card(s: Sigs, send: &Send, volume: f32) -> View {
                 .flex_row()
                 .items_center()
                 .gap(8.0)
-                .child(line("音量", 12.0))
-                .child(vol)
+                .child(mute)
+                .child(level)
                 .child(
                     line(move || format!("{:.0}%", volume.get() * 100.0), 12.0)
                         .w(36.0)
@@ -1586,8 +1808,9 @@ fn settings_card(
     device: Option<String>,
     mood: Option<i8>,
     display_offset: f64,
+    genres: GenreToggles,
 ) -> View {
-    let genres = signal([true; GENRES.len()]);
+    let genres = signal(genres);
     // 起動時の設定は Config::supply でエンジンに渡してある
     let mood = signal(mood);
     // 楽曲 (次に作る曲に効く) とシステム (出力先・表示) を別の枠に。幅 860 以上では横に並べ、それ未満は縦に積む
@@ -1721,7 +1944,7 @@ fn set_min_window_size(w: f64, h: f64) {
 #[cfg(not(target_os = "macos"))]
 fn set_min_window_size(_w: f64, _h: f64) {}
 
-/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--transition 種類] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
@@ -1731,6 +1954,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let (mut viz, mut quit_after, mut files) = (true, None, vec![]);
     let mut size = (880, 720);
     let mut mood = None;
+    let mut mute = false;
+    let mut resume = false;
     let mut skip_after = None;
     let mut scrub_after = None;
     let mut it = args.iter();
@@ -1746,6 +1971,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--save-dir" => cfg.save_dir = Some(val()?.into()),
             "--no-viz" => viz = false,
+            "--mute" => mute = true,
+            "--resume" => resume = true,
             "--mood" => mood = crate::compose::parse_mood(&val()?)?,
             "--size" => size = parse_size(&val()?)?,
             "--display-offset" => {
@@ -1789,8 +2016,35 @@ pub fn run(args: &[String]) -> Result<(), String> {
             _ => return Err(format!("不明な引数 '{a}'")),
         }
     }
+    let state_file = crate::resume::path(cfg.save_dir.get_or_insert_with(engine::default_save_dir));
+    let mut genres = [true; GENRES.len()];
+    if resume {
+        // 前回の続き: 音量・ミュート・つなぎ・ジャンル・明るさは状態ファイルの値 (引数より優先)。
+        // 曲は保存した譜面から描画し直し、その位置を含む小節の頭から始める
+        match crate::resume::read(&state_file) {
+            Ok(rs) => {
+                (cfg.volume, mute, mood) = (rs.volume, rs.mute, rs.mood);
+                cfg.transition = rs.transition.as_deref().and_then(TransitionKind::parse);
+                if !rs.genres.is_empty() {
+                    genres = GENRES.map(|g| rs.genres.contains(&g));
+                }
+                match rs.score.as_ref().map(|p| (p, engine::load_score(p))) {
+                    Some((p, Ok(_))) => {
+                        eprintln!("前回の続きから: {} の {:.0} 秒付近", rs.title, rs.position);
+                        files.insert(0, p.display().to_string());
+                        cfg.resume_at = Some(rs.position);
+                    }
+                    Some((_, Err(e))) => {
+                        eprintln!("前回の曲を読めないので新しい曲から始めます: {e}")
+                    }
+                    None => eprintln!("前回の曲が分からないので新しい曲から始めます"),
+                }
+            }
+            Err(e) => eprintln!("前回の状態を読めないので普通に起動します: {e}"),
+        }
+    }
     cfg.supply.mood = mood;
-    cfg.save_dir.get_or_insert_with(engine::default_save_dir);
+    cfg.supply.genres = supply_options(&genres, mood).genres;
     // 指定の譜面を先に使い、尽きたら作曲する
     let sup = |seed| -> Supplier {
         let mut files = files.clone().into_iter();
@@ -1821,12 +2075,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let opts = ViewOptions {
         viz,
         volume: cfg.volume,
+        mute,
         device: cfg.device.clone(),
         transition: cfg.transition,
         // デバッグビルドの警告は他のエラーが無いときの下端の赤い行に出し続ける (窓のタイトルにも出す)
         startup_error: startup_error.or(crate::DEBUG_BUILD_WARNING.map(String::from)),
         mood,
         display_offset: cfg.display_offset,
+        genres,
+        state_file: Some(state_file),
     };
     let result = App::new()
         .title(if crate::DEBUG_BUILD_WARNING.is_some() {
@@ -1928,11 +2185,14 @@ mod tests {
                 ViewOptions {
                     viz,
                     volume: 0.5,
+                    mute: false,
                     device: None,
                     transition: None,
                     startup_error: None,
                     mood: None,
                     display_offset: 0.0,
+                    genres: [true; GENRES.len()],
+                    state_file: None,
                 },
             )
         });
@@ -1990,6 +2250,20 @@ mod tests {
         ui.update();
     }
 
+    fn key_m(ui: &mut Ui, modifiers: Modifiers) {
+        use anti_webui::core::event::{Key, KeyEvent};
+        for pressed in [true, false] {
+            ui.handle_event(WindowEvent::Key(KeyEvent {
+                key: Key::Character("m".into()),
+                text: Some("m".into()),
+                modifiers,
+                pressed,
+                repeat: false,
+            }));
+        }
+        ui.update();
+    }
+
     fn sent(rx: &mpsc::Receiver<Command>) -> Vec<Command> {
         rx.try_iter().collect()
     }
@@ -2012,6 +2286,19 @@ mod tests {
 
         click(&mut ui, "スキップ");
         assert_eq!(sent(&rx), vec![Command::Skip]);
+
+        // ミュートは音量 0 を送り、解除でスライダーの音量 (0.5) に戻す。M キーでも切り替わる
+        click(&mut ui, "ミュート");
+        assert_eq!(sent(&rx), vec![Command::SetVolume(0.0)]);
+        assert!(has_text("ミュート中") && has_text("50%"));
+        click(&mut ui, "ミュート中");
+        assert_eq!(sent(&rx), vec![Command::SetVolume(0.5)]);
+        key_m(&mut ui, Modifiers::default());
+        assert_eq!(sent(&rx), vec![Command::SetVolume(0.0)]);
+        key_m(&mut ui, Modifiers::PRIMARY);
+        assert!(sent(&rx).is_empty(), "⌘M / Ctrl+M では切り替えない");
+        key_m(&mut ui, Modifiers::default());
+        assert_eq!(sent(&rx), vec![Command::SetVolume(0.5)]);
 
         click(&mut ui, "House");
         let without_house = SupplyOptions {
@@ -2068,7 +2355,7 @@ mod tests {
             });
             ui.update();
             let _ = ui.paint(Instant::now());
-            for t in ["Neon Highway", "スキップ", "一時停止"] {
+            for t in ["Neon Highway", "スキップ", "一時停止", "ミュート"] {
                 let (x, y, rw, rh) = shown(t);
                 assert!(
                     rw > 0 && rh > 0 && x >= 0 && y >= 0 && x + rw <= w && y + rh <= h,
@@ -2148,10 +2435,8 @@ mod tests {
         ev(ui, x + dx * n as f32, Some(false));
     }
 
-    /// スペース + ドラッグ: 右へ動かすと縮尺どおりの量だけ巻き戻す。スペース無し・デッキ B・つなぎ中は何もしない
-    #[test]
-    fn space_drag_scrubs_deck_a() {
-        let busy = Rc::new(Cell::new(false));
+    /// デッキ A (120 秒の曲の 30 秒目、動かせる上限 100 秒) と B がある画面。`busy` を立てるとつなぎ中
+    fn start_decks(busy: Rc<Cell<bool>>) -> (Ui, mpsc::Receiver<Command>) {
         let (tx, rx) = mpsc::channel();
         let b2 = busy.clone();
         let wave = Arc::new(Waveform {
@@ -2195,11 +2480,14 @@ mod tests {
                 ViewOptions {
                     viz: true,
                     volume: 0.5,
+                    mute: false,
                     device: None,
                     transition: None,
                     startup_error: None,
                     mood: None,
                     display_offset: 0.0,
+                    genres: [true; GENRES.len()],
+                    state_file: None,
                 },
             )
         });
@@ -2215,6 +2503,14 @@ mod tests {
         ui.update();
         let _ = ui.paint(Instant::now());
         let _ = sent(&rx);
+        (ui, rx)
+    }
+
+    /// スペース + ドラッグ: 右へ動かすと縮尺どおりの量だけ巻き戻す。スペース無し・デッキ B・つなぎ中は何もしない
+    #[test]
+    fn space_drag_scrubs_deck_a() {
+        let busy = Rc::new(Cell::new(false));
+        let (mut ui, rx) = start_decks(busy.clone());
         // 上から 拡大 A, 全体 A, 拡大 B, 全体 B
         let r = svg_rects();
         assert!(r.len() >= 4, "{r:?}");
@@ -2287,6 +2583,83 @@ mod tests {
         space(&mut ui, true);
         space(&mut ui, false);
         assert!(sent(&rx).is_empty());
+    }
+
+    /// (x, y) を押して離す (修飾キー付き)
+    fn click_at(ui: &mut Ui, x: f32, y: f32, modifiers: Modifiers) {
+        let position = PointF::new(x, y);
+        ui.handle_event(WindowEvent::PointerMoved {
+            position,
+            modifiers,
+        });
+        for pressed in [true, false] {
+            ui.handle_event(WindowEvent::PointerButton {
+                position,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers,
+                time: 0,
+            });
+        }
+        ui.update();
+    }
+
+    /// Shift + クリック: 全体波形 A の位置へ飛ぶ (上限で止める)。Shift 無し・全体波形 B・つなぎ中は飛ばない
+    #[test]
+    fn shift_click_seeks_overview_a() {
+        let busy = Rc::new(Cell::new(false));
+        let (mut ui, rx) = start_decks(busy.clone());
+        let r = svg_rects();
+        let (oa, ob) = (r[1], r[3]);
+        let y = oa.0 as f32 + oa.3 as f32 / 2.0;
+        let x_at = |f: f32| oa.1 as f32 + oa.2 as f32 * f;
+        let shift = Modifiers::default().with_shift();
+        // 1 px あたりの曲のフレーム (120 秒の曲)
+        let per = 120.0 * SR / oa.2 as f64;
+        let seeks = |rx: &mpsc::Receiver<Command>| -> Vec<f64> {
+            sent(rx)
+                .iter()
+                .filter_map(|c| match c {
+                    Command::SeekTo(f) => Some(*f),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        click_at(&mut ui, x_at(0.25), y, Modifiers::default());
+        assert!(sent(&rx).is_empty(), "Shift 無しでは何もしない");
+        click_at(&mut ui, x_at(0.25), y, shift);
+        let s = seeks(&rx);
+        assert!(s.len() == 1 && (s[0] - 30.0 * SR).abs() <= per, "{s:?}");
+        // 上限 (100 秒) より先は上限
+        click_at(&mut ui, x_at(0.95), y, shift);
+        assert_eq!(seeks(&rx), vec![100.0 * SR]);
+        // 全体波形 B は対象外
+        click_at(&mut ui, x_at(0.5), ob.0 as f32 + ob.3 as f32 / 2.0, shift);
+        assert!(sent(&rx).is_empty());
+        // つなぎ中は断ってメッセージを出す
+        busy.set(true);
+        let t0 = Instant::now();
+        while !has_text("カット 進行中 50%") {
+            assert!(t0.elapsed() < Duration::from_secs(30));
+            std::thread::sleep(Duration::from_millis(10));
+            ui.tick(Instant::now());
+            ui.update();
+        }
+        click_at(&mut ui, x_at(0.25), y, shift);
+        assert!(sent(&rx).is_empty());
+        assert!(has_text("つなぎ中・スキップ待ちはシークできません"));
+    }
+
+    #[test]
+    fn seek_frame_clamps() {
+        let total = 48_000 * 120;
+        assert_eq!(seek_frame(0.5, total, 1e9), 60.0 * SR);
+        assert_eq!(seek_frame(0.9, total, 50.0 * SR), 50.0 * SR);
+        assert_eq!(seek_frame(-0.1, total, 1e9), 0.0);
+        assert_eq!(seek_frame(1.5, total, 1e9), 120.0 * SR);
+        // 上限が無い (曲が無い) ときは曲頭
+        assert_eq!(seek_frame(0.5, total, 0.0), 0.0);
     }
 
     #[test]

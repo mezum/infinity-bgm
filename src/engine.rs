@@ -88,6 +88,9 @@ pub enum Command {
     ScrubBy(f64),
     /// 離す (その位置から通常再生に戻る)
     Release,
+    /// 再生中の曲のこの位置 (曲のフレーム) へ一気に飛ぶ (約 30 ms のクロスフェード)。曲頭〜次の繋ぎの少し手前に
+    /// 収める。トランジション中・スキップの予定があるときは無視する ([`Dj::seek_to`](crate::dj::Dj::seek_to))
+    SeekTo(f64),
     /// 表示 (波形・再生位置) を出力の遅延の見積もりよりさらに遅らせる秒数 (負なら早める)。[`Config::display_offset`]
     SetDisplayOffset(f64),
     Quit,
@@ -128,6 +131,8 @@ pub struct Config {
     /// デバイス側の遅延) にこれを足しただけ遅らせる。見積もりに入らない遅延 (Bluetooth、仮想デバイス、
     /// 配信ソフトの仮想ケーブルなど) を合わせる用。音を出さない出力では使わない (遅延 0)
     pub display_offset: f64,
+    /// 最初の曲をこの位置 (秒、曲の時間) を含む小節の頭から、フェードインで始める (前回の続きから再開する用)
+    pub resume_at: Option<f64>,
 }
 
 impl Default for Config {
@@ -142,8 +147,20 @@ impl Default for Config {
             priority: Priority::default(),
             supply: SupplyOptions::default(),
             display_offset: 0.0,
+            resume_at: None,
         }
     }
+}
+
+/// 再開のフェードインの長さ (秒)
+const RESUME_FADE: f64 = 1.0;
+
+/// `frame` を含む小節の頭 (曲のフレーム)。`bars` は小節の頭の昇順
+pub fn bar_floor(bars: &[u64], frame: f64) -> f64 {
+    bars.iter()
+        .rev()
+        .find(|&&b| b as f64 <= frame)
+        .map_or(0.0, |&b| b as f64)
 }
 
 /// 状態のスナップショット (約 20 回 / 秒で更新)
@@ -199,6 +216,11 @@ pub struct Status {
     pub scrub_limit: f64,
     /// 波形をつかんでいる (離して 1 倍速へ戻している途中を含む)
     pub scrubbing: bool,
+    /// 再生中の曲の譜面を保存したファイル (再開用。保存できなかった曲は None)
+    pub current_score: Option<PathBuf>,
+    /// 供給の設定 (有効なジャンル・明るさ。[`Command::SetSupply`] の最後の値)
+    pub genres: Vec<Genre>,
+    pub mood: Option<i8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -445,7 +467,8 @@ impl Shared {
 enum FromWorker {
     Started(String),
     Saved(PathBuf),
-    Done(Arc<Song>),
+    /// レンダリングした曲と、その譜面を保存したファイル (保存に失敗したら None)
+    Done(Arc<Song>, Option<PathBuf>),
     Error(String),
 }
 
@@ -559,6 +582,8 @@ struct Worker {
     sh: Arc<Shared>,
     tx: Sender<FromWorker>,
     saved: u64,
+    /// いま用意している曲の譜面の保存先
+    last_saved: Option<PathBuf>,
     /// 直前に用意した曲の終わり
     after: Option<crate::compose::After>,
     priority: Priority,
@@ -576,7 +601,8 @@ impl Worker {
                 }
                 match self.next_song(link) {
                     Ok(Some(song)) => {
-                        let _ = self.tx.send(FromWorker::Done(Arc::new(song)));
+                        let path = self.last_saved.take();
+                        let _ = self.tx.send(FromWorker::Done(Arc::new(song), path));
                         break;
                     }
                     Ok(None) => return,
@@ -605,8 +631,12 @@ impl Worker {
         };
         self.after = Some(crate::compose::After::of(&score));
         let _ = self.tx.send(FromWorker::Started(score.title.clone()));
+        self.last_saved = None;
         match self.save(&score) {
-            Ok(p) => drop(self.tx.send(FromWorker::Saved(p))),
+            Ok(p) => {
+                self.last_saved = Some(p.clone());
+                drop(self.tx.send(FromWorker::Saved(p)))
+            }
             Err(e) => drop(self.tx.send(FromWorker::Error(format!("譜面の保存: {e}")))),
         }
         let mut r = Renderer::new(&score).map_err(|e| format!("{}: {e}", score.title))?;
@@ -676,7 +706,7 @@ fn render_duty(rest: f64, need_in: f64) -> f64 {
     }
 }
 
-fn load_score(p: &Path) -> Result<Score, String> {
+pub fn load_score(p: &Path) -> Result<Score, String> {
     let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
     Score::from_yaml(&text).map_err(|e| format!("{}: {e}", p.display()))
 }
@@ -1126,6 +1156,7 @@ fn run(
         sh: sh.clone(),
         tx: wtx,
         saved: 0,
+        last_saved: None,
         after: None,
         priority: cfg.priority,
     };
@@ -1138,6 +1169,10 @@ fn run(
     dj.set_transition(cfg.transition);
     dj.tempo = cfg.tempo;
     let mut requested = false;
+    // 再開する位置 (最初の曲だけ)、再開のフェードインの進み (フレーム)、譜面の保存先 (再生中の曲を引くため)
+    let mut resume_at = cfg.resume_at;
+    let mut fade_in: Option<usize> = None;
+    let mut paths: VecDeque<(Arc<Song>, PathBuf)> = VecDeque::new();
     let mut viz_on = false;
     let mut meter = Meter::default();
     // 波形表示用: ミキサーのブロックごとの (出力フレーム, デッキの状態)。遅延を差し引いた位置を引くため
@@ -1180,13 +1215,17 @@ fn run(
                     hist.clear();
                 }
                 Command::SetSupply(o) => *opts.lock().unwrap() = o,
-                Command::Grab => {
+                Command::Grab | Command::SeekTo(_) => {
                     // 先行して書いた分 (まだ聞こえていない) を捨て、聞こえている位置からつかむ
                     let ahead = out.as_ref().filter(|o| o.sink.is_none()).map_or(0.0, |o| {
                         let filled = o.prod.buffer().capacity() - o.prod.slots();
                         filled as f64 / 2.0 * SAMPLE_RATE as f64 / o.rate as f64
                     });
-                    if dj.grab(ahead) && ahead > 0.0 {
+                    let fresh = match c {
+                        Command::SeekTo(f) => dj.seek_to(f, ahead),
+                        _ => dj.grab(ahead),
+                    };
+                    if fresh && ahead > 0.0 {
                         sh.flush.store(true, Relaxed);
                     }
                 }
@@ -1210,10 +1249,26 @@ fn run(
             match m {
                 FromWorker::Started(t) => st.rendering = Some((t, 0.0)),
                 FromWorker::Saved(p) => st.saved = Some(p),
-                FromWorker::Done(song) => {
+                FromWorker::Done(song, path) => {
                     st.render_secs = render_t0.elapsed().as_secs_f64();
                     st.render_lead = dj.secs_until_needed();
+                    let first = dj.now_playing().is_none();
+                    if let Some(p) = path {
+                        paths.push_back((song.clone(), p));
+                        if paths.len() > 4 {
+                            paths.pop_front();
+                        }
+                    }
+                    let resume = resume_at
+                        .take()
+                        .filter(|_| first)
+                        .map(|secs| bar_floor(&song.meta.bars, secs * SAMPLE_RATE as f64));
                     dj.push(song);
+                    if let Some(f) = resume {
+                        // 前回の続き: 小節の頭から、フェードインで始める
+                        dj.seek(f);
+                        fade_in = Some(0);
+                    }
                     requested = false;
                     st.rendering = None;
                 }
@@ -1302,6 +1357,18 @@ fn run(
                 }
                 let t = Instant::now();
                 dj.process(&mut buf);
+                if let Some(n) = &mut fade_in {
+                    let len = (RESUME_FADE * SAMPLE_RATE as f64) as usize;
+                    for f in buf.chunks_mut(2) {
+                        let g = (*n as f32 / len as f32).min(1.0);
+                        f[0] *= g;
+                        f[1] *= g;
+                        *n += 1;
+                    }
+                    if *n >= len {
+                        fade_in = None;
+                    }
+                }
                 let data = match &mut o.resampler {
                     Some(r) => {
                         res_buf.clear();
@@ -1389,6 +1456,17 @@ fn run(
             st.forced_transition = dj.forced_transition();
             st.scrub_limit = dj.scrub_limit();
             st.scrubbing = dj.scrubbing();
+            st.current_score = dj.now_playing().and_then(|(s, _)| {
+                paths
+                    .iter()
+                    .find(|(p, _)| Arc::ptr_eq(p, s))
+                    .map(|(_, f)| f.clone())
+            });
+            {
+                let o = opts.lock().unwrap();
+                st.genres.clone_from(&o.genres);
+                st.mood = o.mood;
+            }
             st.transitions = dj.completed();
             st.last_transition = dj.last_transition();
             st.peak = peak;
@@ -1423,6 +1501,17 @@ pub fn time_seed() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 再開位置は、その位置を含む小節の頭に丸める (曲頭より前・最初の小節の前は曲頭)
+    #[test]
+    fn resume_rounds_down_to_bar() {
+        let bars = [0, 1000, 2000, 3000];
+        assert_eq!(bar_floor(&bars, 1999.0), 1000.0);
+        assert_eq!(bar_floor(&bars, 2000.0), 2000.0);
+        assert_eq!(bar_floor(&bars, 1e9), 3000.0);
+        assert_eq!(bar_floor(&bars, -5.0), 0.0);
+        assert_eq!(bar_floor(&[500, 900], 100.0), 0.0);
+    }
 
     #[test]
     fn default_save_dir_is_scores_under_cwd() {
@@ -1561,6 +1650,11 @@ mod tests {
         wait("離すと進み出す", &|st| {
             !st.scrubbing && pos(st) > p1 + 0.5
         });
+        // 一気に飛ぶ: 受け付けて通常再生へ戻る (音を出さない出力は実時間より速く回るので、飛んだ先の位置は
+        // ここでは見ない。位置とクロスフェードは dj::tests::seek_to_jumps_with_crossfade)
+        e.send(Command::SeekTo(SAMPLE_RATE as f64));
+        std::thread::sleep(Duration::from_millis(100));
+        wait("飛んだ後に通常再生へ戻る", &|st| !st.scrubbing);
         go.store(true, Relaxed);
         wait("次の曲が届く", &|st| {
             st.next.is_some() || st.transitions > 0

@@ -1405,7 +1405,7 @@ fn pad(b: &mut Builder, g: Genre, sd: &Sound) {
             duck(src, depth, 0.9),
             fx!(Width { amount: 1.3 }),
         ],
-        (Follow::Chord, 0),
+        (Follow::ChordNear, 0),
     );
     if let Some(p2) = sd.pad2 {
         // 高域のパッド: 低域をしっかり切って 1 オクターブ上で鳴らす。リバーブの本数を増やさないよう、
@@ -1429,7 +1429,7 @@ fn pad(b: &mut Builder, g: Genre, sd: &Sound) {
                 duck(src, depth * 0.7, 0.9),
                 fx!(Width { amount: 1.6 }),
             ],
-            (Follow::Chord, 1),
+            (Follow::ChordNear, 1),
         );
     }
 }
@@ -1581,7 +1581,13 @@ fn chords(b: &mut Builder, g: Genre, sd: &Sound) {
             ],
         ),
     };
-    b.track("chords", inst, vol, -0.15, fx, (Follow::Chord, 0));
+    // ハウスのスタブ・ユーロのブラスは和音の塊を平行に動かすのが型 (リフのヒット)。それ以外 (オルガン・エレピ・
+    // ゲート・プラック) は近い転回形でつなぐ (docs/harmony.md 13 章)
+    let follow = match sd.chords {
+        Chords::Stab | Chords::Brass => Follow::Chord,
+        _ => Follow::ChordNear,
+    };
+    b.track("chords", inst, vol, -0.15, fx, (follow, 0));
 }
 
 /// アルペジオ: ノートごとに左右へ振り、ピンポンディレイで広げる。filter.cutoff をセクションで開く
@@ -2247,7 +2253,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
                         sidechain(5.0, 4.0, 2.0, 150.0),
                         echo(0.15),
                     ],
-                    (Follow::Chord, 0),
+                    (Follow::ChordNear, 0),
                 );
                 copy_notes(b, p, "chords", "ep", &[Verse], None, true);
             }
@@ -2268,7 +2274,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
                         sidechain(5.0, 4.0, 2.0, 150.0),
                         fx!(Width { amount: 1.3 }),
                     ],
-                    (Follow::Chord, 1),
+                    (Follow::ChordNear, 1),
                 );
                 copy_notes(b, p, "chords", "str", &[Drop], None, false);
             }
@@ -2328,7 +2334,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
                         }),
                         fx!(Width { amount: 1.5 }),
                     ],
-                    (Follow::Chord, 1),
+                    (Follow::ChordNear, 1),
                 );
                 copy_notes(b, p, "pad", "str", &[Break], None, false);
             }
@@ -2444,7 +2450,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
                         sidechain(3.0, 4.0, 2.0, 100.0),
                         fx!(Width { amount: 1.4 }),
                     ],
-                    (Follow::Chord, 1),
+                    (Follow::ChordNear, 1),
                 );
                 for s in p.secs.iter().filter(|s| s.part == Drop) {
                     b.put("str", "str_stac", s.at, s.bars);
@@ -2479,7 +2485,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
                         sidechain(3.0, 4.0, 2.0, 100.0),
                         echo(0.12),
                     ],
-                    (Follow::Chord, 0),
+                    (Follow::ChordNear, 0),
                 );
                 for s in p.secs.iter().filter(|s| s.part == BMelo) {
                     b.put("pno", "pno_comp", s.at, s.bars / 2);
@@ -2508,8 +2514,8 @@ fn swap(b: &mut Builder, track: &str, inst: Instrument, volume: f32, fx: Vec<FxS
 }
 
 /// `from` のノートの配置のうち `parts` のセクションで始まるもの (セットアップに掛かる pickup を除く) を `to` に写す (`mv` なら `from` から消す)。
-/// clip を `clip` に差し替えるときは長さの違いを loop の数で合わせる。follow はそのまま、オクターブは
-/// 2 つのトラックの既定のオクターブの差だけずらす
+/// clip を `clip` に差し替えるときは長さの違いを loop の数で合わせる。follow はそのまま (和音の追従
+/// (chord / chord_near) は写し先のトラックの既定に合わせる)、オクターブは 2 つのトラックの既定のオクターブの差だけずらす
 fn copy_notes(
     b: &mut Builder,
     p: &Plan,
@@ -2531,6 +2537,8 @@ fn copy_notes(
     };
     let oct = |t: &str| b.defaults.get(t).map_or(0, |d| d.1);
     let shift = oct(to) - oct(from);
+    let near = |f: Follow| matches!(f, Follow::Chord | Follow::ChordNear);
+    let fol = b.defaults.get(to).map(|d| d.0).filter(|&f| near(f));
     let clips = &b.clips;
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == from) else {
         return;
@@ -2553,6 +2561,11 @@ fn copy_notes(
             pl.clip = c.into();
         }
         pl.octave += shift;
+        if let Some(f) = fol
+            && near(pl.follow)
+        {
+            pl.follow = f;
+        }
         b.place(to, pl);
     }
 }

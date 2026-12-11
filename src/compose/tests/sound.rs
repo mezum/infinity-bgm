@@ -1227,12 +1227,16 @@ fn beat_hist(
 
 /// ダブステップらしい音 (docs/sound_design.md「ダブステップ」): ドロップのキックはハーフタイム (1 拍目は毎小節、2・4 拍目の
 /// 頭には無い)、3 拍目のスネア (clap のトラック) は毎小節で他の拍には無い。ビルドは 4 つ打ち (全拍にキック) のまま。
-/// ウォブルベースのフィルタの LFO の周期は 1/4・1/8・1/8T・1/16 (と静かな所の 2 拍) だけで、ドロップでは 2 種類以上を
-/// 切り替え、1/8T か 1/16 を含む。ウォブル・リードの 4 kHz 以上は全体の -12 dB 以下 (中高域を刺さらせない)
+/// ウォブルベースのフィルタの LFO の周期は 1/4・1/4T・1/8・1/8T・1/16・1/16T・1/32 だけで、ドロップでは 2 種類以上を
+/// 切り替え、3 連を含む。周期の切り替えはどれも前後の周期で割り切れる拍位置 (LFO の位相が飛ばない)。5 曲のドロップで
+/// 3 連・1/16 以下がそれぞれ時間の 3 割以上、小節の途中 (半小節・1 拍) の切り替えがある。
+/// ウォブル・リードの 4 kHz 以上は全体の -12 dB 以下 (中高域を刺さらせない)
 #[test]
 fn dubstep_sound() {
     use crate::score::SectionKind as K;
     let mut bad = vec![];
+    let mut share: BTreeMap<i32, f64> = BTreeMap::new();
+    let mut unit: BTreeMap<&str, usize> = BTreeMap::new();
     for &seed in &SEEDS {
         let s = generate(Genre::Dubstep, seed, &Options::default());
         let (kick, n) = beat_hist(&s, "kick", &[K::Drop]);
@@ -1251,7 +1255,7 @@ fn dubstep_sound() {
         {
             bad.push(format!("{seed}: ビルドのキック {bk:?} / {n} 小節"));
         }
-        // ドロップに置いた周期の env の値 (4 小節ごとの段)
+        // ウォブルの周期の env (ドロップは 4 小節ごとの段)。切り替えの位置は前後の周期で割り切れる (位相が飛ばない)
         let mut rates = BTreeSet::new();
         let t = s.tracks.iter().find(|t| t.name == "bass").unwrap();
         for c in t
@@ -1259,21 +1263,90 @@ fn dubstep_sound() {
             .iter()
             .filter(|c| c.param.as_deref() == Some("filter.lfo_period"))
         {
-            if s.sections
+            let env = &s.clips[&c.clip].env.as_ref().unwrap().0;
+            let at = (c.at.bar - 1) as f64 * 4.0 + c.at.beat - 1.0;
+            for w in env.windows(2) {
+                let (x, y) = (w[0], w[1]);
+                let whole = |q: f32| {
+                    let r = (at + x.0) / q as f64;
+                    (r - r.round()).abs() < 1e-3
+                };
+                if x.0 == y.0 && x.1 != y.1 && !(whole(x.1) && whole(y.1)) {
+                    bad.push(format!(
+                        "{seed}: 拍 {} で {} → {} (位相が飛ぶ)",
+                        at + x.0,
+                        x.1,
+                        y.1
+                    ));
+                }
+            }
+            let drop = s
+                .sections
                 .iter()
-                .any(|x| x.kind == K::Drop && (x.at..x.at + x.bars).contains(&c.at.bar))
-            {
-                for (_, v) in &s.clips[&c.clip].env.as_ref().unwrap().0 {
-                    rates.insert((v * 1000.0).round() as i32);
+                .any(|x| x.kind == K::Drop && (x.at..x.at + x.bars).contains(&c.at.bar));
+            if drop {
+                for w in env.windows(2).filter(|w| w[1].0 > w[0].0) {
+                    let r = (w[0].1 * 1000.0).round() as i32;
+                    rates.insert(r);
+                    *share.entry(r).or_insert(0.0) += w[1].0 - w[0].0;
+                }
+                for w in env.windows(2).filter(|w| w[1].0 == w[0].0) {
+                    let pos = (at + w[0].0) % 4.0;
+                    *unit
+                        .entry(if pos == 0.0 {
+                            "小節"
+                        } else if pos == 2.0 {
+                            "半小節"
+                        } else {
+                            "1 拍"
+                        })
+                        .or_insert(0) += 1;
                 }
             }
         }
-        let ok = [1000, 500, 333, 250];
+        let ok = [1000, 667, 500, 333, 250, 167, 125];
         if rates.len() < 2
             || rates.iter().any(|r| !ok.contains(r))
-            || !rates.iter().any(|r| [333, 250].contains(r))
+            || !rates.iter().any(|r| [667, 333, 167].contains(r))
         {
             bad.push(format!("{seed}: ドロップのウォブルの周期 {rates:?}"));
+        }
+    }
+    // ドロップのレートの分布 (時間の割合): 3 連 (1/4T・1/8T・1/16T) と 1/16 以下がそれぞれ 3 割以上、
+    // 小節の途中 (半小節・1 拍) の切り替えがある
+    let total: f64 = share.values().sum();
+    let pct = |rs: &[i32]| rs.iter().map(|r| share.get(r).unwrap_or(&0.0)).sum::<f64>() / total;
+    let names = [
+        (1000, "1/4"),
+        (667, "1/4T"),
+        (500, "1/8"),
+        (333, "1/8T"),
+        (250, "1/16"),
+        (167, "1/16T"),
+        (125, "1/32"),
+    ];
+    for (r, name) in names {
+        print!(
+            "{name}: {:.1} % ",
+            share.get(&r).unwrap_or(&0.0) / total * 100.0
+        );
+    }
+    println!("\n切り替え {unit:?}");
+    let (trip, fast) = (pct(&[667, 333, 167]), pct(&[250, 167, 125]));
+    println!(
+        "3 連 {:.1} %、1/16 以下 {:.1} %",
+        trip * 100.0,
+        fast * 100.0
+    );
+    if trip < 0.3 || fast < 0.3 || !unit.contains_key("半小節") || !unit.contains_key("1 拍") {
+        bad.push(format!(
+            "3 連 {trip:.2}、1/16 以下 {fast:.2}、切り替え {unit:?}"
+        ));
+    }
+    for pat in crate::compose::sound::dubstep::DROP_RATES {
+        let segs = crate::compose::sound::dubstep::segments(pat);
+        if segs.iter().map(|x| x.0).sum::<f32>() != 16.0 {
+            bad.push(format!("{pat}: 4 小節でない"));
         }
     }
     let s = generate(Genre::Dubstep, SEEDS[0], &Options::default());

@@ -54,7 +54,8 @@ fn mood_limits() {
                 bad.push(format!("{g:?}: {what} {x:.3} > {hi}"));
             }
         }
-        if let Some(x) = v.iter().position(|x| x.mods > 1) {
+        // 上げる転調 1 回 + 一時転調 1 回 (行きと戻り) まで (docs/modulation.md)
+        if let Some(x) = v.iter().position(|x| x.mods > 3) {
             bad.push(format!("{g:?} {}: 転調 {} 回", x + 1, v[x].mods));
         }
     }
@@ -170,7 +171,8 @@ fn mood_levels_keep_limits() {
             if c > 0.12 {
                 loud.entry(*m).or_default().0 += 1;
             }
-            if s.key.len() > 2 {
+            // 上げる転調 1 回 + 一時転調 1 回 (行きと戻り) まで (docs/modulation.md)
+            if s.key.len() > 4 {
                 bad.push(format!("{id}: 転調 {} 回", s.key.len() - 1));
             }
             if s.sections.iter().any(|x| ![8, 16, 32].contains(&x.bars)) {

@@ -73,20 +73,55 @@ fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
     })
 }
 
-/// ウォブルの LFO の周期 (拍)。1/4 = 1、1/8 = 0.5、1/8 の 3 連 = 1/3、1/16 = 0.25。小節の頭はどの周期でも位相 0
-/// (位相は曲頭からの拍で決まる) なので、小節ごとに切り替えても拍とずれない
-const Q4: f32 = 1.0;
-const Q8: f32 = 0.5;
-const Q8T: f32 = 1.0 / 3.0;
-const Q16: f32 = 0.25;
+/// ウォブルの LFO の周期 (拍) を音価の名前から。LFO の位相は曲頭からの拍 / 周期の小数部 (`synth.rs` の `control`)
+/// なので、拍位置 t で周期を a → b に切り替えても、t が a と b のどちらでも割り切れれば位相 0 同士で繋がる。
+/// どの周期も 2 拍 (半小節) を割り切る。1 拍を割り切らないのは 4 分の 3 連 (2/3 拍) だけ
+pub(crate) fn period(name: &str) -> f32 {
+    match name {
+        "4" => 1.0,
+        "4T" => 2.0 / 3.0,
+        "8" => 0.5,
+        "8T" => 1.0 / 3.0,
+        "16" => 0.25,
+        "16T" => 1.0 / 6.0,
+        "32" => 0.125,
+        _ => panic!("ウォブルの周期 {name}"),
+    }
+}
 
-/// ドロップの 4 小節ごとのレートの並び (最後の小節は速くして次の 4 小節へ渡す)
-const DROP_RATES: &[[f32; 4]] = &[
-    [Q8, Q8, Q8, Q8T],
-    [Q4, Q8, Q4, Q16],
-    [Q8, Q4, Q8, Q8T],
-    [Q4, Q4, Q8, Q16],
+/// ドロップの 4 小節ごとのレートの並び。`|` で小節を区切り、1 小節は 1 / 2 / 4 個の音価 (小節・半小節・1 拍ずつ)。
+/// 最後の小節は速くして次の 4 小節へ渡す。4 分の 3 連 (4T) は半小節より細かく区切らない (1 拍の境目で位相が飛ぶ)。
+/// 3 連 (4T・8T・16T) と 1/16 以下を多めに
+pub(crate) const DROP_RATES: &[&str] = &[
+    "8|8|8 8T|16 16 16 32",
+    "4|8|4T|16",
+    "8T|8T|8|16T",
+    "8|16|8 8T|32",
+    "4T|4T|8T|16 16 16T 32",
+    "16|16 8T|16|16T",
+    "8 16|8 16|8T|16T 32",
+    "4 8|4T|8 8T|16 16 32 32",
+    "8T|16T|8T|16 16 32 16T",
+    "4T 8T|8|16|8T 16T",
 ];
+
+/// レートの並び ([`DROP_RATES`]) を (長さ (拍), 周期) の段に
+pub(crate) fn segments(pat: &str) -> Vec<(f32, f32)> {
+    let mut v: Vec<(f32, f32)> = vec![];
+    for bar in pat.split('|') {
+        let names: Vec<&str> = bar.split(' ').collect();
+        let len = 4.0 / names.len() as f32;
+        for n in names {
+            let q = period(n);
+            // 同じ周期が続く段はまとめる (境目が無い)
+            match v.last_mut() {
+                Some(l) if l.1 == q => l.0 += len,
+                _ => v.push((len, q)),
+            }
+        }
+    }
+    v
+}
 
 /// ウォブルの深さ (オクターブ): ドロップ / ビルド / それ以外 (ヴァース・イントロ・アウトロは浅く遅く)
 const DEPTH_DROP: f32 = 2.6;
@@ -135,8 +170,9 @@ pub(crate) fn half_time(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// ウォブルベースのフィルタの LFO の周期と深さをセクションごと (ドロップは小節ごと) に置く。
-/// ドロップは 4 小節ごとのレートの並び ([`DROP_RATES`]) を、ビルドは 1/4 → 1/8 → 1/8T → 1/16 と速める
+/// ウォブルベースのフィルタの LFO の周期と深さをセクションごと (ドロップは 4 小節ごと) に置く。
+/// ドロップは 4 小節ごとのレートの並び ([`DROP_RATES`]。小節・半小節・1 拍で切り替わる) を、
+/// ビルドは 1/4 → 1/8 → 1/8T → 1/16 → 1/16T → 1/32 と速める
 pub(crate) fn wobble(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "wobble");
     for s in &p.secs {
@@ -146,14 +182,18 @@ pub(crate) fn wobble(b: &mut Builder, p: &Plan) {
             Part::Drop | Part::Riff => {
                 b.hold("bass", "filter.lfo_depth", a, DEPTH_DROP);
                 for k in (0..n).step_by(4) {
-                    let rates = *rng.pick(DROP_RATES);
-                    let c = steps(b, &rates, 4.0);
+                    let pat = *rng.pick(DROP_RATES);
+                    let c = steps(b, &segments(pat));
                     b.auto("bass", &c, a + k, "filter.lfo_period");
                 }
             }
+            // 段の長さ n / 2 拍 (n は 4 の倍数) はどの周期でも割り切れる (4T は使わない)
             Part::Build | Part::BMelo => {
                 b.hold("bass", "filter.lfo_depth", a, DEPTH_BUILD);
-                let c = steps(b, &[Q4, Q8, Q8T, Q16], n as f32);
+                let rates = ["4", "4", "8", "8T", "8T", "16", "16T", "32"];
+                let segs: Vec<(f32, f32)> =
+                    rates.iter().map(|r| (n as f32 / 2.0, period(r))).collect();
+                let c = steps(b, &segs);
                 b.auto("bass", &c, a, "filter.lfo_period");
             }
             _ => {
@@ -164,21 +204,15 @@ pub(crate) fn wobble(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// 値を `beats` 拍ずつ段で並べた env の clip (段の境目は同じ時刻の 2 点で跳ぶ)
-fn steps(b: &mut Builder, vals: &[f32], beats: f32) -> String {
-    let mut text = vec![];
-    for (i, v) in vals.iter().enumerate() {
-        let t = i as f32 * beats;
-        text.push(format!("{t}={v} {}={v}", t + beats));
+/// (長さ (拍), 値) の段を並べた env の clip (段の境目は同じ時刻の 2 点で跳ぶ)
+fn steps(b: &mut Builder, segs: &[(f32, f32)]) -> String {
+    let (mut text, mut name, mut t) = (vec![], vec![], 0.0);
+    for &(len, v) in segs {
+        text.push(format!("{t}={v} {}={v}", t + len));
+        name.push(format!("{v:.3}x{len}"));
+        t += len;
     }
-    let name = format!(
-        "wob_{}_{beats}",
-        vals.iter()
-            .map(|v| format!("{v:.3}"))
-            .collect::<Vec<_>>()
-            .join("_")
-    );
-    b.env(&name, &text.join(" "), false)
+    b.env(&format!("wob_{}", name.join("_")), &text.join(" "), false)
 }
 
 /// ダブステップの音程のあるパートのトラック
@@ -256,7 +290,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
             duck("kick", 0.4, 2.0),
             fx!(Width { amount: 1.9 }),
         ],
-        (Follow::Chord, 0),
+        (Follow::ChordNear, 0),
     );
 
     // 高域のパッド (ブレイク・落ちサビ): 同じ音色を 1 オクターブ上で薄く (リバーブは足さない)
@@ -279,7 +313,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
             duck("kick", 0.3, 2.0),
             fx!(Width { amount: 1.9 }),
         ],
-        (Follow::Chord, 1),
+        (Follow::ChordNear, 1),
     );
 
     // まばらなコード: 鍵盤の和音を 1 拍目 (+ 2 拍目の裏) に置き、付点 8 分のディレイで余韻を伸ばす
@@ -299,7 +333,7 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
             sidechain(4.0, 4.0, 2.0, 150.0),
             delay(0.75, 0.35, 0.22, 400.0),
         ],
-        (Follow::Chord, 0),
+        (Follow::ChordNear, 0),
     );
 
     let hall = |mix: f32| {
