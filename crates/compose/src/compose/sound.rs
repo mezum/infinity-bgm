@@ -2134,6 +2134,10 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 adsr(s, 0.01, 0.2, 0.8, 0.15);
                 (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 3500.0);
                 vibrato(s, 5.5, 0.2, 0.2);
+                // ユーロビートは 16 分の連打と下支えの和音を弾くので、リリースを詰めて声を足す (docs/melody.md 6.15)
+                if family(g) == Family::Euro {
+                    (s.release, s.voices) = (0.05, 4);
+                }
             }),
             if family(g) == Family::Euro {
                 0.17
@@ -2776,7 +2780,9 @@ fn copy_notes(
     let mut hit = vec![];
     t.clips.retain(|pl| {
         // セットアップ (打楽器だけの曲頭) に掛かるアウフタクト (pickup) は写さない
+        // 下支え (主旋律の下の和音の音) は元のトラックだけに置き、層・ユニゾンには写さない (移すときは一緒に)
         let h = pl.param.is_none()
+            && (mv || !super::stats::is_under(&pl.clip))
             && in_parts(pl.at.bar)
             && (clips[&pl.clip].pickup == 0.0 || !in_setup(pl.at.bar - 1));
         if h {

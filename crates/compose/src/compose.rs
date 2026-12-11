@@ -363,7 +363,8 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     }
     layer_low(&mut b, &plan);
     harmonize(&b, &plan, &harm, &mut mel);
-    chop_sabi(&plan, &mut mel);
+    chop_euro(&plan, &mut mel);
+    underpin(&plan, &harm, &mut mel);
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
     sound::instruments(&mut b, &plan);
@@ -2803,29 +2804,44 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     }
 }
 
-/// ユーロビートのサビ (ドロップ) の主旋律とハモリを、シンセリフのように 16 分の連打に刻む (docs/melody.md 6.12)。
+/// ユーロビートの主旋律を、シンセリフのように 16 分の連打に刻む (docs/melody.md 6.12・6.15)。
+/// サビ (ドロップ) の主旋律とハモリ (lead・harm) と、ボーカル相当の A / B / C メロの主旋律 (vox) が対象。
 /// 音高の線 (骨格音・経過音・フレーズ末の長音) はそのままで、8 分以上の音を同じ高さの 16 分の連打にする。
 /// 付点 8 分以上の音は最後の 16 分を休符にしてリフのように区切り、セクション頭から 2 小節ごとの切れ目の前は 16 分、
 /// 4 小節ごとの切れ目の前は 8 分を休む (連打が切れ目なく続かない)。アウフタクトは 8 分のまま。
+/// A / B / C メロはサビより少し疎にする: 4 小節ごとの最後の小節で始まる 2 拍以上の音 (フレーズ末) は伸ばしたまま。
+/// 落ちサビ (keys) は静かに聴かせる所なので刻まない。
 /// 連打の 2 打目以降は `Role::Repeat` (強弱は `melody::to_seq`)。ハモリも同じ規則で刻むので、和音のまま連打になる
-fn chop_sabi(p: &Plan, mel: &mut Mel) {
+fn chop_euro(p: &Plan, mel: &mut Mel) {
     if p.genre != Genre::Eurobeat {
         return;
     }
-    let drops: Vec<(i32, i32)> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Drop)
-        .map(|s| (s.t(), s.t() + s.bars as i32 * BAR))
-        .collect();
-    for name in ["lead", HARM_TRACKS[0], HARM_TRACKS[1]] {
+    let secs = |parts: &[Part]| -> Vec<(i32, i32)> {
+        p.secs
+            .iter()
+            .filter(|s| parts.contains(&s.part))
+            .map(|s| (s.t(), s.t() + s.bars as i32 * BAR))
+            .collect()
+    };
+    let drops = secs(&[Drop]);
+    let verses = secs(&[AMelo, BMelo, Bridge]);
+    for (name, ranges, hold_end) in [
+        ("lead", &drops, false),
+        (HARM_TRACKS[0], &drops, false),
+        (HARM_TRACKS[1], &drops, false),
+        ("vox", &verses, true),
+    ] {
         let Some(mt) = mel.tracks.get_mut(name) else {
             continue;
         };
         let mut out = Vec::with_capacity(mt.notes.len() * 3);
         for n in &mt.notes {
-            let sec = drops.iter().find(|d| (d.0..d.1).contains(&n.start));
-            let Some(&(a, _)) = sec.filter(|_| n.role != melody::Role::Pickup && n.len >= 2) else {
+            let sec = ranges.iter().find(|d| (d.0..d.1).contains(&n.start));
+            let Some(&(a, _)) = sec.filter(|&&(a, _)| {
+                n.role != melody::Role::Pickup
+                    && n.len >= 2
+                    && !(hold_end && n.len >= 8 && (n.start - a) / BAR % 4 == 3)
+            }) else {
                 out.push(*n);
                 continue;
             };
@@ -2848,6 +2864,118 @@ fn chop_sabi(p: &Plan, mel: &mut Mel) {
             }
         }
         mt.notes = out;
+    }
+}
+
+/// 下支えの音の最低音 (MIDI)。これより下はベース・パッドの低域と濁るので重ねない (E3 = 165 Hz)
+const UNDER_FLOOR: i32 = 52;
+/// 下支えの音の強さ (主旋律は既定の 100、連打は 70〜96、ハモリは 60)。主旋律がいちばん上・いちばん強く聞こえるように
+const UNDER_VEL: u8 = 50;
+/// 下支えの音を入れる Mel のトラックと、元の主旋律の Mel のトラック (鳴らすトラックも同じ)
+const UNDER_TRACKS: [(&str, &str); 2] = [("under", "lead"), ("under_v", "vox")];
+
+/// ユーロビートの主旋律 (シンセリフ・サビの lead、A / B / C メロの vox) の下に、そのときのコードの構成音を 1 音足して
+/// 和音で厚くする (docs/melody.md 6.15。刻んだ後に呼ぶ)。
+/// - 付ける打: 半小節の 16 分の 3+3+2 の頭 (0・3・6 番目) で始まる音だけ (全打に付けると重い)。アウフタクトは除く。
+///   ハモリ (`harmonize`) が鳴っている所は既に和音なので足さない
+/// - 音: 主旋律の 3〜9 半音下 (短 3 度〜長 6 度。増 4 度は除く。オクターブ下はサビの芯の saw が受け持つので使わない) にある、
+///   そのときのコードの根音・5 度・3 度 (この優先順。dim / sus はその構成音)。スケール外の音 (借用和音の構成音) は使わず、
+///   主旋律・構成音と半音でぶつかる音、分数コードのベース音、[`UNDER_FLOOR`] より下は使わない。
+///   直前の下支えと同じ音が使えるならそれを続ける (下の声部が細かく跳ねない)
+/// - 強さは [`UNDER_VEL`] (主旋律より弱い)、長さは主旋律の音と同じ
+fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
+    if p.genre != Genre::Eurobeat {
+        return;
+    }
+    let in_parts = |t: i32, parts: &[Part]| {
+        p.secs
+            .iter()
+            .any(|s| parts.contains(&s.part) && (s.t()..s.t() + s.bars as i32 * BAR).contains(&t))
+    };
+    let slash_pc = |t: i32| {
+        let toks: Vec<&str> = p.chords[(t / BAR) as usize].split_whitespace().collect();
+        let k = (t % BAR) as usize * toks.len() / BAR as usize;
+        Chord::parse(toks[k])
+            .ok()
+            .and_then(|c| c.bass)
+            .map(|(d, a)| (p.scale.semis(d - 1) + a).rem_euclid(12))
+    };
+    let harm: Vec<(i32, i32)> = HARM_TRACKS
+        .iter()
+        .filter_map(|n| mel.tracks.get(n))
+        .flat_map(|mt| mt.notes.iter().map(|n| (n.start, n.end())))
+        .collect();
+    for (name, src) in UNDER_TRACKS {
+        let parts: &[Part] = if src == "lead" {
+            &[Riff, Drop, Outro]
+        } else {
+            &[AMelo, BMelo, Bridge]
+        };
+        let Some(mt) = mel.tracks.get(src) else {
+            continue;
+        };
+        let pitch = |n: &Note| p.root + mel_pitch(p, mt, n);
+        let mut out: Vec<Note> = vec![];
+        let mut prev: Option<i32> = None;
+        for (i, n) in mt.notes.iter().enumerate() {
+            // 連打 (chop_euro) の打: 2 打目以降と、連打が続く 1 打目
+            let run = n.role == melody::Role::Repeat
+                || mt
+                    .notes
+                    .get(i + 1)
+                    .is_some_and(|x| x.role == melody::Role::Repeat && x.start == n.end());
+            if n.role == melody::Role::Pickup
+                || !(run || [0, 3, 6].contains(&n.start.rem_euclid(8)))
+                || !in_parts(n.start, parts)
+                || harm.iter().any(|&(a, e)| a <= n.start && n.start < e)
+            {
+                continue;
+            }
+            let top = pitch(n);
+            let c = h.chord(n.start);
+            let near = |x: i32, y: i32| [1, 11].contains(&(x - y).rem_euclid(12));
+            let ok = |st: i32| {
+                let hp = pitch(&Note {
+                    step: st,
+                    acc: h.alt(n.start, st),
+                    ..*n
+                });
+                let hpc = h.pc(n.start, st);
+                h.is_ct(n.start, st)
+                    && (3..=9).contains(&(top - hp))
+                    && top - hp != 6
+                    && hp >= UNDER_FLOOR
+                    && !near(hpc, top)
+                    && slash_pc(n.start) != Some(hpc)
+                    && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(hpc, pc))
+            };
+            let pick = prev.filter(|&st| ok(st)).or_else(|| {
+                [0, 2, 1].into_iter().find_map(|k| {
+                    (1..=6)
+                        .map(|d| n.step - d)
+                        .find(|&st| h.tone_index(n.start, st) == Some(k) && ok(st))
+                })
+            });
+            prev = pick;
+            if let Some(st) = pick {
+                out.push(Note {
+                    step: st,
+                    acc: h.alt(n.start, st),
+                    ..*n
+                });
+            }
+        }
+        if out.is_empty() {
+            continue;
+        }
+        // 下支えの音がある単位だけ (音の無い単位で休符だけの clip を作らない)
+        let units = mt
+            .units
+            .iter()
+            .filter(|u| out.iter().any(|n| (u.0..u.0 + u.1).contains(&n.start)))
+            .map(|u| (u.0, u.1, name, u.3))
+            .collect();
+        mel.tracks.insert(name, MelTrack { notes: out, units });
     }
 }
 
@@ -2954,10 +3082,12 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
     for (track, mut mt) in mel.tracks {
         // ハモリはリードのトラックに、弱い音で重ねる
         let harm = HARM_TRACKS.iter().position(|&x| x == track);
+        // 下支え (underpin) は元の主旋律のトラックに、ハモリより弱い音で重ねる
+        let under = UNDER_TRACKS.iter().find(|u| u.0 == track).map(|u| u.1);
         let track = match ROLL_TRACKS.iter().find(|r| r.0 == track) {
             Some(r) => r.1,
             None if harm.is_some() => "lead",
-            None => track,
+            None => under.unwrap_or(track),
         };
         for &harmony::Mod {
             bar, semis, kind, ..
@@ -3024,7 +3154,7 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                 Some(x) => (x.2.clone(), s0 - x.3),
                 None => {
                     // 名前はトラックをまたいで一意にする (イントロ・アウトロの tease とヴァースの tease など)
-                    // 16 分の連打に刻んだ clip (chop_sabi) は名前の末尾で区別する (指標は連打を 1 音にまとめて数える)
+                    // 16 分の連打に刻んだ clip (chop_euro) は名前の末尾で区別する (指標は連打を 1 音にまとめて数える)
                     let chop = notes.iter().any(|n| n.role == melody::Role::Repeat);
                     let suffix = if chop { stats::CHOP_SUFFIX } else { "" };
                     let c = count.entry(material).or_insert(0);
@@ -3036,10 +3166,10 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                         }
                     };
                     let mut seq = melody::to_seq(pickup, &notes, len);
-                    if let Some(k) = harm {
+                    if let Some(v) = harm.map(|k| HARM_VEL[k]).or(under.map(|_| UNDER_VEL)) {
                         for t in &mut seq.0 {
                             if let crate::score::Token::Note { vel, .. } = t {
-                                *vel = Some(HARM_VEL[k]);
+                                *vel = Some(v);
                             }
                         }
                     }
@@ -3156,7 +3286,9 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
         .map(|t| {
             t.clips
                 .iter()
-                .filter(|c| c.param.is_none() && !stats::is_harm(&c.clip))
+                .filter(|c| {
+                    c.param.is_none() && !stats::is_harm(&c.clip) && !stats::is_under(&c.clip)
+                })
                 .cloned()
                 .collect()
         })
