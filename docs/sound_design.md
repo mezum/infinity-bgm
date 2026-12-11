@@ -2279,3 +2279,63 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
 ### 見送ったもの
 
 - 上の表の「見送り」。次に増やすならダブステップのパッド (LFO の無いガラス系) と EDM のアルペジオ (FM のプラック)
+
+## 主旋律の層 (2026-12)
+
+要望: 「今の音源数だと似たパターンが多くて曲のバリエーションが広くないから、組み合わせ爆発を意図的に起こしてマンネリ感を消したい」。
+計測 (docs/variety.md) で、主旋律の音色は全ジャンルで 1〜3 種類、続けて聴くと直近 5 曲に同じ主旋律の音色がある割合が 81〜100% だった。
+
+### 現状 (変更前。ドロップ / サビの主旋律 = `lead`)
+
+| ジャンル | 芯 (確率) | 重ね・チェーン |
+|---|---|---|
+| ハウス | house_piano 1/2・house_organ 1/4・fm_bell 1/4 (`sound::choose`) | lead2 (fm_bell、1 オクターブ上、最後のドロップ)。EQ → トレモロ / コーラス → サイドチェイン → ディレイ → ホール。サビ以外は 5 割で lead_alt |
+| トランス | supersaw 2/3・trance_lead 1/3 | lead2 (trance_pluck)。presence → 揺れ物 → サイドチェイン → ディレイ → ホール |
+| EDM | bigroom_lead 3/4・FM ブラス 1/4 | lead2 (パルス)。drive → presence → サイドチェイン → ディレイ → ホール |
+| ユーロビート | サビ: 厚いリード (euro_thick_lead を狭く) + `lead_wide` (スーパーソー、-4.4 dB) の 1 通り。リフ (`riff`) は thick 6/10・hyper 2/10・euro 1/10・saw+square 1/10 | drive → presence → 揺れ物 → サイドチェイン → ディレイ → ホール (層は残響なし) |
+| チップチューン | chip_lead・chip_pwm_lead 1/2 ずつ | pulse2 (エコー / 3 度下)。crush → エコー |
+| テクノ | techno_lead・techno_acid・techno_stab 1/3 ずつ | lead2 (techno_pluck) |
+| ディープハウス | deep_keys 0.7・deep_stab 0.3 | lead2 (deep_keys) |
+| ダブステップ | dub_lead のみ | lead2 (dub_keys) |
+| シンセウェーブ | synth_lead・synth_square_lead 1/2 ずつ | lead2 (synth_keys) |
+
+### 作り (`crates/compose/src/compose/sound/lead_layers.rs`、`sound::instruments` の最後)
+
+- 主旋律の音色 = **芯 × 重ねる層 × アタックの層**。それぞれ専用の乱数の系列 (`lead-core`・`lead-body`・`lead-attack`) で独立に選ぶ。
+  既存の乱数の並び・音符・構成・他のパートの音色は変わらない
+- 層は lead のドロップ / サビ (`Part::Drop`) のノートを写した別トラック (`lead_oct`・`lead_dbl`・`lead_wide`・`lead_pluck`・`lead_click`)。
+  音符は同じ (下支え・セットアップのアウフタクトは写さない)、チェーンは lead と同じで残響だけ外す (芯のホールに任せる)
+- 音量: 層ごとに芯との差 `db` を決め、音源の大きさの違いは `gain` で補う (層の数だけの値。組み合わせの表は持たない)。
+  重ねる層を足した分 (非相関の和 1 + Σ10^(db/10)) を、ドロップの間だけ芯と層をまとめて下げる (`hold` で lead の volume、
+  基準の組 (今までの音) の合計に揃える)。アタックの層は短く曲の RMS にほぼ足されないので数えない
+- 相性の悪い組は `Table::bad` で引き直す (アタック → 重ねる層の順に、それぞれの系列から)
+- 層のトラックは揺らぎ (`vary`) と強弱 (`expression`) で lead と同じ役割 (Lead) に入れる (同じ clip を使うトラックの付け方が揃い、
+  lead の強弱が消えない)。ユーロビートの `lead_wide` は今までどおり揺らさない (サビの厚みの基準)
+- EQ のブーストは使わない (層の明るさは音源の値で)
+
+| ジャンル | 芯 | 重ねる層 | アタックの層 | 除いた組 | 組の数 |
+|---|---|---|---|---|---|
+| ハウス | 既存 3 種 | なし / `lead_oct` (house_organ、1 オクターブ上、-9 dB) / `lead_dbl` (Rhodes、同じ高さ、-6 dB) | なし / `lead_pluck` (ks_pluck、1 オクターブ上、頭 -8 dB) / `lead_click` (FM の短い打撃、頭 -9 dB) | fm_bell + click (ベルの FM の頭に重なり 2〜8 kHz が刺さる) | 24 |
+| ユーロビート (サビ) | 今までの芯 + 「広い」(saw × 9・デチューン 0.22・広がり 0.7) | `lead_wide` / `lead_wide` + `lead_oct` (euro_lead、1 オクターブ上、-8 dB) | なし / `lead_pluck` (pluck、1 オクターブ上、頭 -9 dB) / `lead_click` (頭 -10 dB) | — | 12 |
+
+- 層の大きさ: 重ねる層は `LEAD_PHRASE` のソロの RMS の芯との差、アタックの層は 16 分の各音の頭 30 ms の RMS の差
+- ユーロビートの芯の候補 (同じフレーズのソロ、`lead_layers_report`): 今までの芯 / 広い = 重心 1775 / 1559 Hz、広がり (1 − L/R 相関) 0.21 / 0.28、
+  `lead_wide` と重ねた倍音の密度 2684 / 3059 Hz、ソロの RMS は gain 0.89 で ±0.1 dB
+- ユーロビートで見送った芯: 上の層を 1 オクターブ上の saw にした「明るい」・25% パルスの「鼻声」・サブを矩形波の「中空」・
+  euro_hyper_saw / euro_lead から作った芯。どれも `euro_sabi_vs_riff` (サビの層の倍音の密度 ≥ リフ) を下回る曲が出た
+  (40 曲で 4〜9 曲。変更前の main も 40 曲では 8 曲が下回る指標で、回帰テストの `SEEDS` の 5 曲は全部通る組だけ残した)。
+  ブラスの重ね (euro_brass、同じ高さ) もサビの密度を下げたので見送った
+
+### 前後
+
+`sameness_report` (100 曲、連続再生 20 曲 × 5 回で直近 5 曲に同じ主旋律の音色がある割合)。指紋の主旋律の音色は lead + 層のトラック
+(`lead + lead_oct HouseOrgan` など)、音色の呼び名はプリセット + 作りの違い (`lead_layers::sig`。ユニゾンの数・サブ・osc2・デューティ)。
+
+| ジャンル | 主旋律の音色の種類 前 → 後 | 直近 5 曲に同じ 前 → 後 |
+|---|---|---|
+| ハウス | 3 → 23 | 81% → 14% |
+| ユーロビート | 1 → 12 | 100% → 27% |
+
+- 全組み合わせのソロ (`lead_stands_out` 等とは別に `lead_layers_sane`): 合計の RMS が基準の組と -0.7〜+1.4 dB、層の大きさが目標 ±1.8 dB、
+  2〜8 kHz の割合の増え +2.4 dB 以下 (ハウスのオルガン + `lead_oct`)、モノラル化 -1.09 dB 以内
+- 曲全体 (`song_levels_report`、`SEEDS`): ハウス RMS -16.2〜-14.9 dBFS、ユーロビート -15.9〜-15.2 dBFS、peak -1.0

@@ -3352,8 +3352,21 @@ pub(super) fn track_riff(s: &Score, name: &str, kick: bool) -> Option<Vec<f32>> 
 pub(super) fn track_feats(s: &Score, names: &[&str]) -> Option<LeadFeats> {
     let mut x = one_score("{type: synth}", LEAD_PHRASE, 3);
     x.tracks.clear();
+    // オクターブは最初のトラックとの配置のオクターブの差 (層の 1 オクターブ上など。下支え・ハモリの配置は見ない)
+    let oct = |t: &crate::score::Track| {
+        t.clips
+            .iter()
+            .find(|c| {
+                c.param.is_none()
+                    && !crate::compose::stats::is_under(&c.clip)
+                    && !crate::compose::stats::is_harm(&c.clip)
+            })
+            .map_or(0, |c| c.octave)
+    };
+    let base = oct(s.tracks.iter().find(|t| t.name == names[0])?);
     for name in names {
         let mut t = s.tracks.iter().find(|t| t.name == *name)?.clone();
+        let o = oct(&t) - base;
         t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
         t.pan = 0.0;
         t.clips = vec![Placement {
@@ -3361,7 +3374,7 @@ pub(super) fn track_feats(s: &Score, names: &[&str]) -> Option<LeadFeats> {
             at: Pos::START,
             loops: 1,
             transpose: 0,
-            octave: 0,
+            octave: o,
             follow: Follow::None,
             param: None,
         }];
@@ -3432,7 +3445,7 @@ fn euro_lead_attack() {
 }
 
 /// ユーロビートのリフとサビの主旋律 (docs/sound_design.md「ユーロビートのサビの主旋律」): リフ (synth riff・アウトロ) は
-/// `riff` トラック、サビは `lead` (+ 層 `lead_wide`) で、音源が違う。lead はリフの区間にノートが無い。サビの層は
+/// `riff` トラック、サビは `lead` (+ 主旋律の層 `lead_*`) で、音源が違う。lead はリフの区間にノートが無い。サビの層は
 /// `LEAD_PHRASE` の倍音の密度がリフ以上 (厚い)、16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内
 #[test]
 fn euro_sabi_vs_riff() {
@@ -3467,13 +3480,23 @@ fn euro_sabi_vs_riff() {
                 "seed {seed}: リフの区間のノートが riff に移っていない"
             ));
         }
-        let fs = track_feats(&s, &["lead", "lead_wide"]).unwrap();
+        let fs = track_feats(&s, &lead_stack(&s)).unwrap();
         let fr = track_feats(&s, &["riff"]).unwrap();
         let a = attack_of(&track_riff(&s, "lead", true).unwrap());
         let ar = attack_of(&track_riff(&s, "riff", true).unwrap());
         println!(
-            "seed {seed}: 密度 {:.0} / {:.0}、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
-            fs.density, fr.density, a.head_db, ar.head_db, a.rise_ms, ar.rise_ms
+            "seed {seed} {:?} {:?} {:?}: 密度 {:.0} / {:.0}、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
+            crate::compose::sound::lead_layers::sig(
+                &s.tracks.iter().find(|t| t.name == "lead").unwrap().inst
+            ),
+            synth_name(&s, "riff"),
+            lead_stack(&s),
+            fs.density,
+            fr.density,
+            a.head_db,
+            ar.head_db,
+            a.rise_ms,
+            ar.rise_ms
         );
         if fs.density < fr.density || a.head_db < 3.5 || a.rise_ms > ar.rise_ms + 0.3 {
             bad.push(format!(
@@ -3555,7 +3578,35 @@ pub(super) const MAIN_ORDER: &[&str] = &[
     "pad", "pad2",
 ];
 /// 主旋律と同じ旋律を重ねるレイヤー (伴奏にもマスキングにも数えず、主役との差だけ見る)
-pub(super) const LAYERS: &[&str] = &["lead2", "gtr_lead"];
+pub(super) const LAYERS: &[&str] = &[
+    "lead2",
+    "gtr_lead",
+    "lead_oct",
+    "lead_dbl",
+    "lead_wide",
+    "lead_pluck",
+    "lead_click",
+];
+/// 主旋律の層 (`sound::lead_layers`。ドロップ / サビの lead と同じ音符)
+pub(super) const LEAD_LAYERS: &[&str] = &[
+    "lead_oct",
+    "lead_dbl",
+    "lead_wide",
+    "lead_pluck",
+    "lead_click",
+];
+
+/// lead と、曲にある主旋律の層
+pub(super) fn lead_stack(s: &Score) -> Vec<&'static str> {
+    std::iter::once("lead")
+        .chain(
+            LEAD_LAYERS
+                .iter()
+                .copied()
+                .filter(|n| s.tracks.iter().any(|t| t.name == *n)),
+        )
+        .collect()
+}
 /// 伴奏 (ドラム・ベース・変わり目の FX を除く上物。主役になったトラックは除いて数える)
 pub(super) const ACCOMP: &[&str] = &[
     "lead", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr", "gtr2", "pad",
