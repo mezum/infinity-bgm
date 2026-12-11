@@ -50,7 +50,11 @@ macro_rules! serialize_non_default {
 
 pub mod compose;
 pub mod fx;
+/// 自動更新して再起動する `live` コマンド (git fetch → ビルド → 再起動)
+pub mod live;
 pub mod render;
+/// 前回の続きから再開するための状態ファイル
+pub mod resume;
 pub mod score;
 /// 時間伸縮 (音程を保ったままテンポを変える)
 pub mod stretch;

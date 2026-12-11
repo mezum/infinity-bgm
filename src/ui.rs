@@ -1215,6 +1215,35 @@ pub struct ViewOptions {
     pub mood: Option<i8>,
     /// 表示の遅れの微調整 (秒、[`Config::display_offset`])
     pub display_offset: f64,
+    /// 起動時のジャンルの ON/OFF
+    pub genres: GenreToggles,
+    /// 再開用の状態ファイル ([`crate::resume`])。Some なら数秒ごとに書く
+    pub state_file: Option<std::path::PathBuf>,
+}
+
+/// 再開用の状態ファイルを書く間隔
+const STATE_EVERY: Duration = Duration::from_secs(2);
+
+/// エンジンの状態と音量 → 再開用の状態
+fn resume_state(st: &Status, volume: f32, mute: bool) -> crate::resume::ResumeState {
+    crate::resume::ResumeState {
+        volume,
+        mute,
+        score: st.current_score.clone(),
+        title: st
+            .current
+            .as_ref()
+            .map_or(String::new(), |c| c.title.clone()),
+        position: st.current.as_ref().map_or(0.0, |c| c.position),
+        transition: st.forced_transition.map(|k| k.name().to_string()),
+        // 全部 ON は空 (= 全ジャンル。後でジャンルが増えてもそれも入る)
+        genres: if st.genres.len() == GENRES.len() {
+            vec![]
+        } else {
+            st.genres.clone()
+        },
+        mood: st.mood,
+    }
 }
 
 /// コマンドの送信口 (エンジンが止まっていても UI は落とさない)
@@ -1247,7 +1276,25 @@ fn view(
     if opts.mute {
         vol.send(&send);
     }
-    poll(Rc::new(status), s, Rc::new(opts.startup_error), 0);
+    let status: Rc<dyn Fn() -> Status> = match opts.state_file {
+        Some(path) => {
+            // 状態を取り込むたびに、前回書いてから STATE_EVERY 以上たっていれば状態ファイルを書く
+            let last = Cell::new(Instant::now() - STATE_EVERY);
+            Rc::new(move || {
+                let st = status();
+                // 曲が鳴り出すまでは書かない (再開した曲の描画中に終わっても、前回の状態を残す)
+                if st.current.is_some() && last.get().elapsed() >= STATE_EVERY {
+                    last.set(Instant::now());
+                    let rs = resume_state(&st, vol.level.get_untracked(), vol.mute.get_untracked());
+                    // ponytail: 書けなくても再生は止めない (再開できないだけ)。警告は出さない
+                    let _ = crate::resume::write(&path, &rs);
+                }
+                st
+            })
+        }
+        None => Rc::new(status),
+    };
+    poll(status, s, Rc::new(opts.startup_error), 0);
     // キー入力はフォーカスのある要素から親へ伝わる (無ければ窓の根だけ)。スペースを常に受けるため、
     // ページをフォーカスできるようにして最初にフォーカスする (どこを押してもページか中の部品にフォーカスが来る)
     let page_ref = node_ref();
@@ -1347,6 +1394,7 @@ fn view(
             opts.device,
             opts.mood,
             opts.display_offset,
+            opts.genres,
         ))
         .child(footer(s))
 }
@@ -1760,8 +1808,9 @@ fn settings_card(
     device: Option<String>,
     mood: Option<i8>,
     display_offset: f64,
+    genres: GenreToggles,
 ) -> View {
-    let genres = signal([true; GENRES.len()]);
+    let genres = signal(genres);
     // 起動時の設定は Config::supply でエンジンに渡してある
     let mood = signal(mood);
     // 楽曲 (次に作る曲に効く) とシステム (出力先・表示) を別の枠に。幅 860 以上では横に並べ、それ未満は縦に積む
@@ -1895,7 +1944,7 @@ fn set_min_window_size(w: f64, h: f64) {
 #[cfg(not(target_os = "macos"))]
 fn set_min_window_size(_w: f64, _h: f64) {}
 
-/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--mute] [--transition 種類] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
@@ -1906,6 +1955,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut size = (880, 720);
     let mut mood = None;
     let mut mute = false;
+    let mut resume = false;
     let mut skip_after = None;
     let mut scrub_after = None;
     let mut it = args.iter();
@@ -1922,6 +1972,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--save-dir" => cfg.save_dir = Some(val()?.into()),
             "--no-viz" => viz = false,
             "--mute" => mute = true,
+            "--resume" => resume = true,
             "--mood" => mood = crate::compose::parse_mood(&val()?)?,
             "--size" => size = parse_size(&val()?)?,
             "--display-offset" => {
@@ -1965,8 +2016,35 @@ pub fn run(args: &[String]) -> Result<(), String> {
             _ => return Err(format!("不明な引数 '{a}'")),
         }
     }
+    let state_file = crate::resume::path(cfg.save_dir.get_or_insert_with(engine::default_save_dir));
+    let mut genres = [true; GENRES.len()];
+    if resume {
+        // 前回の続き: 音量・ミュート・つなぎ・ジャンル・明るさは状態ファイルの値 (引数より優先)。
+        // 曲は保存した譜面から描画し直し、その位置を含む小節の頭から始める
+        match crate::resume::read(&state_file) {
+            Ok(rs) => {
+                (cfg.volume, mute, mood) = (rs.volume, rs.mute, rs.mood);
+                cfg.transition = rs.transition.as_deref().and_then(TransitionKind::parse);
+                if !rs.genres.is_empty() {
+                    genres = GENRES.map(|g| rs.genres.contains(&g));
+                }
+                match rs.score.as_ref().map(|p| (p, engine::load_score(p))) {
+                    Some((p, Ok(_))) => {
+                        eprintln!("前回の続きから: {} の {:.0} 秒付近", rs.title, rs.position);
+                        files.insert(0, p.display().to_string());
+                        cfg.resume_at = Some(rs.position);
+                    }
+                    Some((_, Err(e))) => {
+                        eprintln!("前回の曲を読めないので新しい曲から始めます: {e}")
+                    }
+                    None => eprintln!("前回の曲が分からないので新しい曲から始めます"),
+                }
+            }
+            Err(e) => eprintln!("前回の状態を読めないので普通に起動します: {e}"),
+        }
+    }
     cfg.supply.mood = mood;
-    cfg.save_dir.get_or_insert_with(engine::default_save_dir);
+    cfg.supply.genres = supply_options(&genres, mood).genres;
     // 指定の譜面を先に使い、尽きたら作曲する
     let sup = |seed| -> Supplier {
         let mut files = files.clone().into_iter();
@@ -2004,6 +2082,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         startup_error: startup_error.or(crate::DEBUG_BUILD_WARNING.map(String::from)),
         mood,
         display_offset: cfg.display_offset,
+        genres,
+        state_file: Some(state_file),
     };
     let result = App::new()
         .title(if crate::DEBUG_BUILD_WARNING.is_some() {
@@ -2111,6 +2191,8 @@ mod tests {
                     startup_error: None,
                     mood: None,
                     display_offset: 0.0,
+                    genres: [true; GENRES.len()],
+                    state_file: None,
                 },
             )
         });
@@ -2404,6 +2486,8 @@ mod tests {
                     startup_error: None,
                     mood: None,
                     display_offset: 0.0,
+                    genres: [true; GENRES.len()],
+                    state_file: None,
                 },
             )
         });
