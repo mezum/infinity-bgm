@@ -3831,7 +3831,7 @@ mod tests {
             let (sa, sb) = rec.stretch;
             // A: 16 小節ぶんゆっくり寄せた (1.6%) 上に、歩み寄りの 4%
             assert!(
-                sa < 0.985 - 0.035 && sa >= 1.0 - MAX_STRETCH,
+                (1.0 - MAX_STRETCH..0.985 - 0.035).contains(&sa),
                 "{kind}: A {sa}"
             );
             // B: A の方へ 4% (= e^0.04) 寄せて入る

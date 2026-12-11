@@ -89,7 +89,7 @@ pub fn onsets(pcm: &[f32]) -> Vec<Onset> {
     let (mut pl, mut pr) = (0f32, 0f32);
     let k1 = 1.0 - (-std::f32::consts::TAU * 150.0 / 48_000.0).exp();
     let (mut y1, mut y2) = (0f32, 0f32);
-    for (k, b) in pcm.chunks_exact(BLOCK * 2).enumerate() {
+    for (k, b) in pcm.as_chunks::<{ BLOCK * 2 }>().0.iter().enumerate() {
         for f in b.as_chunks::<2>().0 {
             full[k] += f[0] * f[0] + f[1] * f[1];
             hf[k] += (f[0] - pl).powi(2) + (f[1] - pr).powi(2);
@@ -557,7 +557,7 @@ mod tests {
         const N: usize = 4096;
         let mono: Vec<f64> = x.chunks(2).map(|f| (f[0] + f[1]) as f64 * 0.5).collect();
         let mut acc = vec![0f64; N / 2];
-        for c in mono.chunks_exact(N) {
+        for c in mono.as_chunks::<N>().0 {
             let mut re: Vec<f64> = c
                 .iter()
                 .enumerate()
