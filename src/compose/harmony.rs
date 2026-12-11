@@ -107,6 +107,90 @@ impl ModMethod {
     }
 }
 
+/// 転調の型 (docs/modulation.md)。どれも長調 / 短調 (スケール) は変えず、主音だけを動かす
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ModKind {
+    /// 上げて最後まで (最後のサビ・ドロップ・主題 A の再現。半音 / 全音 / 短 3 度上)
+    Lift,
+    /// 一時転調: 1 つのセクション (ブレイク・C メロ・落ちサビ・主題 B) だけ別のキーへ行く
+    Away,
+    /// 一時転調から元のキーへ戻る (次のセクションの頭)
+    Home,
+}
+
+impl ModKind {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            ModKind::Lift => "lift",
+            ModKind::Away => "away",
+            ModKind::Home => "home",
+        }
+    }
+}
+
+/// 1 回の転調 (セクションの頭)
+#[derive(Clone, Debug)]
+pub(crate) struct Mod {
+    /// 転調する小節 (1 始まり。セクションの頭)
+    pub bar: u32,
+    /// 直前のキーからの半音 (下がるなら負)
+    pub semis: i32,
+    pub kind: ModKind,
+    /// 準備のコードの手法
+    pub method: ModMethod,
+    /// 予兆の手法 (docs/harmony.md 7 章) と、和音の予兆が始まる小節
+    pub fore: Vec<&'static str>,
+    pub fore_from: Option<u32>,
+}
+
+impl Mod {
+    /// セクションの名前に書く表記。上げて最後までは従来どおり `key +2: …`、一時転調は `key -3 away: …` / `key +3 home: …`
+    pub(crate) fn label(&self) -> String {
+        let kind = match self.kind {
+            ModKind::Lift => String::new(),
+            k => format!(" {}", k.label()),
+        };
+        format!(
+            "key {:+}{kind}: {}; foreshadow: {}",
+            self.semis,
+            self.method.label(),
+            self.fore.join(" + ")
+        )
+    }
+}
+
+/// 一時転調の行き先 (主音からの半音) の重み。`part` は行き先のセクション、`last` はその次が最後の上げる転調か
+/// (落ちサビで下げて大サビで上げる)。どれも同じスケールのまま主音だけを動かす (docs/modulation.md 3 章)
+pub(super) fn away_offsets(g: Genre, part: super::Part, last: bool) -> &'static [(i32, f64)] {
+    use super::Part::*;
+    match (g, part) {
+        // 落ちサビ → 大サビ: 落ちサビだけ下げ、大サビで上げる
+        (_, Quiet) if last => &[(-2, 0.5), (-1, 0.2), (-3, 0.3)],
+        // 主題 B を下属調 (4 度上) へ (ゲーム音楽・クラシックの定番)、または短 3 度
+        (Genre::Chiptune, _) => &[(5, 0.5), (3, 0.25), (-3, 0.25)],
+        // C メロ: 短 3 度上下 (アニソンの PR / RP)・下属調
+        (_, Bridge) => &[(3, 0.4), (-3, 0.3), (5, 0.3)],
+        // ブレイクダウン: 短 3 度上下・全音下・下属調
+        _ => &[(-3, 0.35), (3, 0.25), (-2, 0.25), (5, 0.15)],
+    }
+}
+
+/// 一時転調 (行き・戻り) の準備の手法。準備なし (トラックドライバー) は使わない (行って戻るので、どちらも和音で導く)。
+/// チップチューンは上げる転調と同じく sus4 を使わない (Pulse2 のハモリ (3 度下) が sus の構成音のスケール外の音を写して
+/// ぶつかる)
+pub(super) fn pick_away_method(rng: &mut Rng, g: Genre) -> ModMethod {
+    use ModMethod::*;
+    *rng.weighted(match g {
+        Genre::Chiptune => &[(Dominant, 0.45), (Pivot, 0.4), (Chromatic, 0.15)][..],
+        _ => &[
+            (Dominant, 0.35),
+            (SusDominant, 0.25),
+            (Pivot, 0.3),
+            (Chromatic, 0.1),
+        ],
+    })
+}
+
 /// 転調の手法を選ぶ。ユーロビートはキメの小節 (全休止) に準備のコードを置くので、ピボットは使わない
 pub(super) fn pick_method(rng: &mut Rng, g: Genre) -> ModMethod {
     use ModMethod::*;
@@ -674,7 +758,7 @@ pub(super) fn place_colors(
     scale: Scale,
     bars: &mut [String],
     secs: &[Span],
-    skip: Option<usize>,
+    skip: &[usize],
     sus_left: &mut usize,
     dims_left: &mut usize,
 ) -> Vec<&'static str> {
@@ -689,7 +773,7 @@ pub(super) fn place_colors(
         // ドロップの直後のブレイク: 1 小節目の前半を sus2 (盛り上がりの後の浮遊)、後半で解決
         if sp.after_drop
             && *sus_left > 0
-            && Some(at) != skip
+            && !skip.contains(&at)
             && let Some(d) = plain(&bars[at]).map(str::to_string)
             && *memo
                 .entry((sp.group, 0))
@@ -700,7 +784,7 @@ pub(super) fn place_colors(
             used.push("post-drop sus2");
         }
         let last = at + len - 1;
-        if Some(last) == skip || last + 1 >= bars.len() {
+        if skip.contains(&last) || last + 1 >= bars.len() {
             continue;
         }
         let cur = bars[last].clone();

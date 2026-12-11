@@ -9,7 +9,7 @@
 //! - clip 名は `fx_` で始める (4 小節グリッドの検査では飾りとして扱う)
 
 use super::{Builder, Family, Part, Plan, Rng, family};
-use crate::score::{Clip, Curve, Follow, Genre, NoteSeq, Placement, Pos};
+use crate::score::{Clip, Curve, Follow, Genre, NoteSeq, Placement, Pos, Token};
 
 /// 変わり目の FX の種類
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -224,11 +224,16 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
         }
     }
     chimes(b, p);
-    // 転調の予兆: 転調する小節の頭に向けて 1 小節の吸い込み (キメの直後は除く)。境界の FX で既に
-    // 置いたものがあればそのまま。チップはノイズのスイープ。直前の小節のスネアのフィルとキックの抜き (下)
-    if let Some((m, _)) = p.modulation
-        && p.kime != Some(m - 1)
-    {
+    // 転調 (上げる転調・一時転調の行きと戻り) ごとに予兆の編曲を置く
+    for m in p.mods.iter().map(|x| x.bar) {
+        herald(b, p, g, m);
+    }
+}
+
+/// 転調の予兆: 転調する小節 `m` の頭に向けて 1 小節の吸い込み (キメの直後は除く)。境界の FX で既に
+/// 置いたものがあればそのまま。チップはノイズのスイープ。直前の小節のスネアのフィルとキックの抜き (下)
+fn herald(b: &mut Builder, p: &Plan, g: Genre, m: u32) {
+    if p.kime != Some(m - 1) {
         let fx = if family(g) == Family::Chip {
             Fx::ChipSweep
         } else {
@@ -274,7 +279,32 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
         if !playing && b.has(bass) {
             b.put(bass, "mod_bass", m - 1, 1);
         }
-    } else if let Some((m, _)) = p.modulation {
+        // 鳴っているパターンが休符で終わる (ドロップのグルーヴの後の一時転調など) なら、最後の 8 分に準備の和音の 5 度を足して
+        // 転調の頭まで繋ぐ (rhythm::approach)
+        let rest_end = b.tracks.iter().filter(|t| t.name == bass).any(|t| {
+            t.clips.iter().any(|pl| {
+                let c = &b.clips[&pl.clip];
+                let len = (c.body_len() / 4.0).ceil() as u32 * pl.loops;
+                pl.param.is_none()
+                    && pl.at.bar < m
+                    && pl.at.bar + len == m
+                    && c.notes.as_ref().is_some_and(|n| {
+                        matches!(
+                            n.0.iter().rfind(|x| !matches!(x, Token::Bar)),
+                            Some(Token::Rest { .. })
+                        )
+                    })
+            })
+        });
+        let filled = b.tracks.iter().filter(|t| t.name == bass).any(|t| {
+            t.clips
+                .iter()
+                .any(|pl| pl.at.bar == m - 1 && pl.clip.starts_with("fill_bass"))
+        });
+        if playing && rest_end && !filled {
+            super::rhythm::approach(b, p, bass, m - 1, None);
+        }
+    } else {
         // ユーロビートのキメ: 全休止にせず、キック・ベース・パッドが同じリズム (3+3+2) で準備の和音 (新しいキーの V) を
         // 打ち、ベースが最後の拍まで鳴る
         b.put("kick", "kime", m - 1, 1);
