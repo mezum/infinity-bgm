@@ -63,7 +63,9 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
             }
             let c = b.clips.get_mut(&clip).unwrap();
             let pickup = c.pickup;
-            if let Some(seq) = &mut c.notes {
+            if let Some(seq) = &mut c.notes
+                && !keeps_shape(&clip, &seq.0)
+            {
                 velocity(&mut seq.0, off - pickup, shape, k, chip, &mut r);
             }
         }
@@ -75,6 +77,30 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     if g != Genre::Synthwave {
         filter_lfo(b, p);
     }
+}
+
+/// 強弱の形そのものが意味を持つ clip (揺らぎも掛けない): ビルドのロール・ハモリ・連打 (`_rep`)・主旋律の下支え
+/// (`under*`)・フィル・ロール・ギャップのフィル・変わり目の FX と、書いたベロシティが単調に増える / 減る clip
+/// (クレッシェンド・フェードイン)。ハモリ・連打・下支えは旋律との強さの順 (旋律 > 連打 > ハモリ > 下支え) を保つため
+fn keeps_shape(name: &str, toks: &[Token]) -> bool {
+    use crate::compose::stats::{is_chop, is_harm, is_roll};
+    let named = is_roll(name)
+        || is_harm(name)
+        || is_chop(name)
+        || ["under", "fill", "roll", "gap_fill", "fx_"]
+            .iter()
+            .any(|p| name.starts_with(p));
+    let v: Vec<u8> = toks
+        .iter()
+        .filter_map(|t| match t {
+            Token::Note { vel, .. } => *vel,
+            _ => None,
+        })
+        .collect();
+    let distinct = v.iter().collect::<BTreeSet<_>>().len();
+    let mono =
+        distinct >= 3 && (v.windows(2).all(|w| w[0] <= w[1]) || v.windows(2).all(|w| w[0] >= w[1]));
+    named || mono
 }
 
 /// 強弱の付け方
