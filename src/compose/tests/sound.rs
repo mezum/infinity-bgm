@@ -1260,7 +1260,8 @@ fn beat_hist(
 /// 頭には無い)、3 拍目のスネア (clap のトラック) は毎小節で他の拍には無い。ビルドは 4 つ打ち (全拍にキック) のまま。
 /// ウォブルベースのフィルタの LFO の周期は 1/4・1/4T・1/8・1/8T・1/16・1/16T・1/32 だけで、ドロップでは 2 種類以上を
 /// 切り替え、3 連を含む。周期の切り替えはどれも前後の周期で割り切れる拍位置 (LFO の位相が飛ばない)。5 曲のドロップで
-/// 3 連・1/16 以下がそれぞれ時間の 3 割以上、小節の途中 (半小節・1 拍) の切り替えがある。
+/// 3 連・1/16 以下がそれぞれ時間の 3 割以上、小節の途中 (半小節・1 拍) の切り替えがある。ヴァースのウォブルは
+/// 1/4・1/4T・1/8 だけで、時間で平均した周期はドロップの 1.5 倍以上 (ドロップで速くなる)。
 /// ウォブル・リードの 4 kHz 以上は全体の -12 dB 以下 (中高域を刺さらせない)
 #[test]
 fn dubstep_sound() {
@@ -1268,6 +1269,7 @@ fn dubstep_sound() {
     let mut bad = vec![];
     let mut share: BTreeMap<i32, f64> = BTreeMap::new();
     let mut unit: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut vshare: BTreeMap<i32, f64> = BTreeMap::new();
     for &seed in &SEEDS {
         let s = generate(Genre::Dubstep, seed, &Options::default());
         let (kick, n) = beat_hist(&s, "kick", &[K::Drop]);
@@ -1315,6 +1317,18 @@ fn dubstep_sound() {
                 .sections
                 .iter()
                 .any(|x| x.kind == K::Drop && (x.at..x.at + x.bars).contains(&c.at.bar));
+            let verse = s.sections.iter().any(|x| {
+                // (落ちサビもヴァースの種類なので名前で分ける)
+                x.kind == K::Verse
+                    && x.name.starts_with("verse")
+                    && (x.at..x.at + x.bars).contains(&c.at.bar)
+            });
+            if verse {
+                for w in env.windows(2).filter(|w| w[1].0 > w[0].0) {
+                    let r = (w[0].1 * 1000.0).round() as i32;
+                    *vshare.entry(r).or_insert(0.0) += w[1].0 - w[0].0;
+                }
+            }
             if drop {
                 for w in env.windows(2).filter(|w| w[1].0 > w[0].0) {
                     let r = (w[0].1 * 1000.0).round() as i32;
@@ -1363,6 +1377,29 @@ fn dubstep_sound() {
         );
     }
     println!("\n切り替え {unit:?}");
+    // ヴァースのウォブル: 遅いレート (1/4・1/4T・1/8) だけで、時間で平均した周期はドロップより長い (ドロップで速くなる)
+    let vtotal: f64 = vshare.values().sum();
+    let mean = |m: &BTreeMap<i32, f64>| {
+        m.iter().map(|(r, t)| *r as f64 * t).sum::<f64>() / m.values().sum::<f64>().max(1e-9)
+    };
+    print!("ヴァース: ");
+    for (r, name) in names {
+        print!(
+            "{name}: {:.1} % ",
+            vshare.get(&r).unwrap_or(&0.0) / vtotal.max(1e-9) * 100.0
+        );
+    }
+    println!(
+        "\n平均の周期 ヴァース {:.0} / ドロップ {:.0} (1/1000 拍)",
+        mean(&vshare),
+        mean(&share)
+    );
+    if vtotal == 0.0
+        || vshare.keys().any(|r| ![1000, 667, 500].contains(r))
+        || mean(&vshare) < mean(&share) * 1.5
+    {
+        bad.push(format!("ヴァースのウォブル {vshare:?}"));
+    }
     let (trip, fast) = (pct(&[667, 333, 167]), pct(&[250, 167, 125]));
     println!(
         "3 連 {:.1} %、1/16 以下 {:.1} %",
@@ -1432,7 +1469,9 @@ fn dubstep_sound() {
 /// セットアップ 8 小節と 8 小節単位のセクション。他ジャンル用のハーフタイムの演出 (ドロップの half time・アウトロの half time)
 /// は使わない。ドロップのベースはウォブルのパターン、最後のドロップにリード・コード・パッド・サブが揃う。
 /// ジャングル・ダブの要素: どの曲もドロップにスネアのゴーストノート、ブレイクビーツ風のフィル・ボンゴ・コードの飛ばしは
-/// 15 曲以上、確率で入る要素 (密な刻み・シャッフル・スカンク・サイレン・リース) は 2 曲以上
+/// 15 曲以上、確率で入る要素 (密な刻み・シャッフル・スカンク・サイレン・リース) は 2 曲以上。
+/// 曲構造 (docs/structure.md 3.13): ヴァースのベースは呼びかけと応答のウォブル (`dub_wob_call*`、深さ 2 oct 未満) で
+/// 15 曲以上に鳴り、16 小節のドロップは前半と後半でベースの型が違う
 #[test]
 fn dubstep_shape() {
     use crate::score::SectionKind;
@@ -1469,8 +1508,51 @@ fn dubstep_shape() {
             })
             .map(|c| c.clip.clone())
             .collect();
-        if wob.iter().any(|c| !c.starts_with("bass_wob")) {
+        if wob
+            .iter()
+            .any(|c| !c.starts_with("bass_wob") && c != "dub_wob_chop")
+        {
             bad.push(format!("{seed}: ドロップのベース {wob:?}"));
+        }
+        // 曲構造に合わせたベースの型: ヴァースは呼びかけと応答のウォブル、16 小節のドロップは前半と後半で型が違う。
+        // ヴァースの深さはドロップより浅い
+        let bass_at = |bar: u32| -> Vec<String> {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == "bass")
+                .flat_map(|t| &t.clips)
+                .filter(|c| c.param.is_none() && c.at.bar == bar)
+                .map(|c| c.clip.clone())
+                .collect()
+        };
+        let depth_at = |bar: u32| -> Option<f32> {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == "bass")
+                .flat_map(|t| &t.clips)
+                .find(|c| c.param.as_deref() == Some("filter.lfo_depth") && c.at.bar == bar)
+                .map(|c| s.clips[&c.clip].env.as_ref().unwrap().0[0].1)
+        };
+        for x in &s.sections {
+            match x.kind {
+                SectionKind::Verse => {
+                    let v = bass_at(x.at);
+                    if !v.iter().all(|c| c.starts_with("dub_wob_call")) {
+                        bad.push(format!("{seed}: {} のベース {v:?}", x.name));
+                    }
+                    *seen.entry("ヴァースのウォブル").or_insert(0) += !v.is_empty() as u64;
+                    if depth_at(x.at).is_none_or(|d| d >= 2.0) {
+                        bad.push(format!("{seed}: {} の深さ {:?}", x.name, depth_at(x.at)));
+                    }
+                }
+                SectionKind::Drop if x.bars >= 16 => {
+                    let (h1, h2) = (bass_at(x.at), bass_at(x.at + 8));
+                    if h1.is_empty() || h2.is_empty() || h1 == h2 {
+                        bad.push(format!("{seed}: {} の前半 {h1:?} / 後半 {h2:?}", x.name));
+                    }
+                }
+                _ => {}
+            }
         }
         // ジャングル・ダブの要素の clip (トラック, clip の名前の頭) → 曲数
         let used = |t: &str, c: &str| {
@@ -1541,7 +1623,7 @@ fn dubstep_shape() {
     println!("{seen:?}");
     for (k, &c) in &seen {
         let lo = match *k {
-            "フィル" | "ボンゴ" | "飛ばし" => 15,
+            "フィル" | "ボンゴ" | "飛ばし" | "ヴァースのウォブル" => 15,
             _ => 2,
         };
         if c < lo {
