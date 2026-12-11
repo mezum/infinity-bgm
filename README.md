@@ -307,7 +307,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 | [`neon_highway.yaml`](examples/neon_highway.yaml) | 手書きの手本 1 曲 (uplifting trance、144 BPM、F → G メジャー、2:27)。イントロ / ヴァース / B メロ / ドロップ / ブレイク / 転調するドロップ / アウトロ、モチーフの予告・リズム拡大、予兆付きの転調 (ii–V + sus4→V7 + ライザー)、ジャンル特化プリセット・キット・変わり目の FX・サイドチェイン。日本語のコメントで書き方を説明している |
 | [`sunset_drive.yaml`](examples/sunset_drive.yaml) | 手書きの手本 1 曲 (piano house、142 BPM、B♭ メジャー、2:15)。ダイアトニックの 7th だけの進行、ピアノリフ、motif + echo のアウトロ |
 | [`fx_showcase.yaml`](examples/fx_showcase.yaml) | 機能見本: 音色プリセット・モジュレーション・エフェクトチェーン (サイドチェイン含む) |
-| [`genre_sounds.yaml`](examples/genre_sounds.yaml) | 機能見本: ジャンル別のドラムキット・プリセット・逆再生などの変わり目の FX、ユーロビートのリードの聴き比べ (33〜40 小節: euro_hyper_saw → euro_thick_lead) |
+| [`genre_sounds.yaml`](examples/genre_sounds.yaml) | 機能見本: ジャンル別のドラムキット・プリセット・逆再生などの変わり目の FX、ユーロビートのリードの聴き比べ (33〜40 小節: euro_hyper_saw → euro_thick_lead)、ニューディスコの音色 (41〜48 小節: キット disco・disco_bass・disco_clav・disco_gtr・disco_strings・disco_vox) |
 | `gen_<ジャンル>.yaml` (10 ジャンル) | 作曲アルゴリズムの生成例 (各ジャンル 12 シードから指標で選んだもの)。deephouse 5 (E♭ マイナー、120 BPM、4:16)、house 1 (A♭ ドリアン、125 BPM、ポンプのベース、3:35)、techno 3 (B♭ マイナー、127 BPM、ダブルドロップ・ランブル、3:46)、edm 2 (A メジャー、129 BPM、サビ頭・トラックドライバー、2:58)、trance 5 (A マイナー、137 BPM、ピボット転調、3:02)、dubstep 6 (E メジャー、141 BPM、サビ頭、3:24)、chiptune 1 (F♯ メジャー、156 BPM、ブリッジ 2 回・一時転調、3:53)、eurobeat 12 (G マイナー、155 BPM、落ちサビ → 大サビ、4:07)、synthwave 7 (D♭ ミクソリディアン、110 BPM、サビ頭、4:21)、nudisco 8 (E メジャー、115 BPM、オクターブを跳ねるベース・+1 転調、4:43) |
 | `pair_a.yaml` / `pair_b.yaml` | `--after` で前の曲 (pair_a) に追従させた 2 曲組 (house 22 E → F♯ メジャー 124 BPM、techno 2 E♭ マイナー = F♯ メジャーの平行調 124 BPM)。`mix` で繋ぎを確かめる用 |
 

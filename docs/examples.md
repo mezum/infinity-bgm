@@ -132,6 +132,7 @@ techno・deephouse・dubstep は転調しない (genres.md) ので、転調と�
 
 RMS / peak は 2026-12-11 の `render` の値 (マスターの EQ を直した後)。機能見本の 2 曲は fx_showcase -15.9 / -1.6、genre_sounds -18.1 / -1.8
 (genre_sounds は音の聴き比べを並べた見本で、直す前から -18.0。-17 dBFS を下回るが、曲ではないので音量は揃えていない)。
+2026-12 (ニューディスコの追加時) に genre_sounds も揃えた: 41〜48 小節にニューディスコの音色を足し (-18.1 → -17.6 dBFS、peak -1.6)、マスターの音量を 1.0 → 1.2 にして天井 (`ceiling: -1.0`) を付けた → RMS -16.1 / peak -1.0 dBFS (ニューディスコの 8 小節だけでは -14.7)。EQ は上げていない。
 
 - マスターの EQ (2026-12-11): 決まり「マスターの EQ はブーストしない」(sound_design.md) に合わせ、手書きの 4 曲のマスターの eq からブーストを外した。
   neon_highway・sunset_drive・genre_sounds は `mid2: 1, mid2_freq: 3000` (3 kHz +1 dB) を、fx_showcase は `low: 1, high: 1` を削った (hp 25 Hz と
