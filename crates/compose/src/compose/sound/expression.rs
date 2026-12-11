@@ -12,7 +12,7 @@
 //! - 型として残すもの: キック (サイドチェインの検出元)・サブ・ダブステップのベース (ウォブル)・トランスのコード (ゲート)・
 //!   ユーロビートのリード (punch)。チップチューンは 2A03 の音量の 16 段に丸め、揺らぎとフィルタの動きは無し。
 //!   シンセウェーブはレトロさが型なので強弱を半分にし、フィルタの動きは足さない
-//! - 乱数は専用の系列 (`expression`)。既存の乱数の並びは変わらない
+//! - 乱数は専用の系列 (`expression`。ドラムの刻みの変種は `expression-groove`)。既存の乱数の並びは変わらない
 
 use super::vary::{Role, role};
 use crate::compose::{Builder, Family, Part, Plan, Rng, family};
@@ -34,11 +34,15 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
         _ => 1.0,
     };
     let mut r = Rng::new(p.seed, "expression");
+    // ドラムの刻みの変種 (`rhythm::DRUMS`) の揺らぎは別の系列で付け、`expression` の系列は変種に替える前の clip
+    // (`groove_origin`) で引いた時と同じだけ進める (曲ごとの刻みの選び方でほかのトラックの揺らぎが変わらない)
+    let mut rg = Rng::new(p.seed, "expression-groove");
     // 複数のトラックで使う clip (重ねの写し・ゴーストキック) は、使うトラックの付け方が揃うときだけ
-    let mut uses: BTreeMap<&str, BTreeSet<Option<Shape>>> = BTreeMap::new();
+    let mut uses: BTreeMap<String, BTreeSet<Option<Shape>>> = BTreeMap::new();
     for t in &b.tracks {
         for c in t.clips.iter().filter(|c| c.param.is_none()) {
-            uses.entry(&c.clip).or_default().insert(shape(g, &t.name));
+            let o = groove_origin(b, &c.clip).unwrap_or(c.clip.clone());
+            uses.entry(o).or_default().insert(shape(g, &t.name));
         }
     }
     let mut done: BTreeSet<String> = uses
@@ -58,6 +62,35 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
             .map(|c| (c.clip.clone(), c.at.beat - 1.0))
             .collect();
         for (clip, off) in names {
+            let origin = groove_origin(b, &clip);
+            // 変種に替える前ならここで元の clip を付けていた: 元の clip があれば付け、無ければ (スウィングの写しが
+            // 作られていない) 音の数だけ系列を進める
+            if let Some(o) = &origin
+                && done.insert(o.clone())
+            {
+                if let Some(c) = b.clips.get_mut(o) {
+                    let pickup = c.pickup;
+                    if let Some(seq) = &mut c.notes
+                        && !keeps_shape(o, &seq.0)
+                    {
+                        velocity(&mut seq.0, off - pickup, shape, k, chip, &mut r);
+                    }
+                } else if let Some(seq) = b
+                    .clips
+                    .get(o.trim_end_matches("_sw"))
+                    .and_then(|c| c.notes.as_ref())
+                    && !keeps_shape(o, &seq.0)
+                {
+                    let n = seq
+                        .0
+                        .iter()
+                        .filter(|t| matches!(t, Token::Note { .. }))
+                        .count();
+                    for _ in 0..n {
+                        r.f();
+                    }
+                }
+            }
             if !done.insert(clip.clone()) {
                 continue;
             }
@@ -66,7 +99,8 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
             if let Some(seq) = &mut c.notes
                 && !keeps_shape(&clip, &seq.0)
             {
-                velocity(&mut seq.0, off - pickup, shape, k, chip, &mut r);
+                let r = if origin.is_some() { &mut rg } else { &mut r };
+                velocity(&mut seq.0, off - pickup, shape, k, chip, r);
             }
         }
     }
@@ -77,6 +111,33 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     if g != Genre::Synthwave {
         filter_lfo(b, p);
     }
+}
+
+/// ドラムの刻みの変種 (`rhythm::DRUMS`。スウィングの写し `_sw` も) なら、替える前の clip の名前 (スウィングの写しは、
+/// 元の clip に 16 分があって `sound::groove` が写しを作る時だけ `_sw` を付ける)
+fn groove_origin(b: &Builder, clip: &str) -> Option<String> {
+    let (base, sw) = match clip.strip_suffix("_sw") {
+        Some(b) => (b, true),
+        None => (clip, false),
+    };
+    let o = crate::compose::rhythm::DRUMS
+        .iter()
+        .find(|d| d.0 == base)?
+        .2;
+    let sixteenth = b
+        .clips
+        .get(o)
+        .and_then(|c| c.notes.as_ref())
+        .is_some_and(|s| {
+            s.0.iter().any(
+                |t| matches!(t, Token::Note { dur, .. } | Token::Rest { dur } if *dur < 0.5 - 1e-9),
+            )
+        });
+    Some(if sw && sixteenth {
+        format!("{o}_sw")
+    } else {
+        o.to_string()
+    })
 }
 
 /// 強弱の形そのものが意味を持つ clip (揺らぎも掛けない): ビルドのロール・ハモリ・連打 (`_rep`)・主旋律の下支え

@@ -3,9 +3,11 @@
 //! `cargo test --release -p ibgm-compose -- --ignored --nocapture sameness_report` (曲数は `SAMENESS_SEEDS`、既定 100)
 
 use super::super::sound::LAYERS;
-use crate::compose::fingerprint::{drops, first_drop, is_fx_track, main_track, onsets};
+use crate::compose::fingerprint::{
+    drops, first_drop, is_fx_track, main_track, onsets, track_timbres,
+};
 use crate::compose::*;
-use crate::score::{Instrument, SectionKind};
+use crate::score::SectionKind;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// 一致率の重み (仮置き。聴いて目立つ順: 音色 > リズム > 和声・旋律 > エフェクト・構成・テンポ。docs/variety.md 2 章)
@@ -41,15 +43,6 @@ fn is_melody_track(name: &str) -> bool {
     ) || LAYERS.contains(&name)
 }
 
-/// 音色の呼び名: シンセはプリセット (無ければ発振器) と作りの違い (ユニゾンの数・サブ・osc2・デューティ。
-/// `lead_layers::sig`。同じプリセットから作った芯の候補を区別する)、ドラムは種類 / キット / 部品の変種。揺らぎ (`vary`) の値の違いは数えない
-fn timbre(inst: &Instrument) -> String {
-    match inst {
-        Instrument::Synth(_) => crate::compose::sound::lead_layers::sig(inst),
-        Instrument::Drum(d) => format!("{:?}/{:?}/{}", d.kind, d.kit, d.var),
-    }
-}
-
 fn fingerprint(g: Genre, seed: u64) -> Song {
     let p = plan_for(g, seed, &Options::default());
     let s = generate(g, seed, &Options::default());
@@ -61,13 +54,20 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
     let first_drop = |ev: &[stats::Ev]| first_drop(&drops, ev);
 
     // 音色・エフェクトのチェーン・リズム (トラックごと。繋ぎの効果音は「構成」の組で数える)
+    // トラックごとの音色の呼び名 (上物の型 (`sound::uppers`) は別の音色として数える。本体の指紋と同じ)
+    let timbres: BTreeMap<&String, String> = s
+        .tracks
+        .iter()
+        .map(|t| &t.name)
+        .zip(track_timbres(&s))
+        .collect();
     for t in s
         .tracks
         .iter()
         // ゴーストキック (`kick_sc`) は鳴らないサイドチェインの検出元なので数えない
         .filter(|t| !t.name.starts_with("gap_") && t.name != "kick_sc" && !is_fx_track(&t.name))
     {
-        dims.push(("音色", t.name.clone(), timbre(&t.inst)));
+        dims.push(("音色", t.name.clone(), timbres[&t.name].clone()));
         let chain: Vec<&str> = t.fx.iter().map(|f| f.name()).collect();
         let chain = if chain.is_empty() {
             "なし".into()

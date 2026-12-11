@@ -211,7 +211,7 @@ Bluetooth のイヤホン・スピーカー、仮想デバイス、配信ソフ�
 
 エンジン側の大半は次の曲のレンダリング (平常時 1 コアの最大 15% に抑える設定。いつ作っているかで数 % ばらつく)。窓を隠している間は描画が止まる。`ANTIWEBUI_DUMP_FRAME` を付けると毎フレーム PNG を書くので CPU が大きく上がる (計測時は外す)。
 
-曲は `compose::Endless` が有効なジャンルからランダムに 1 曲ずつ作曲して供給する (`ui::supplier()`)。直近 5 曲と主旋律の音色・進行 (・直前 2 曲とドラムの型) が同じか全体が似ている曲は、作曲を最大 8 回まで選び直す (描画の前。選び直した回数はログに出る。`--resume` では保存先の前の曲も履歴に入れる。[docs/variety.md](docs/variety.md) 9 章)。生成した譜面は全て保存ディレクトリに YAML で残る。
+曲は `compose::Endless` が有効なジャンルからランダムに 1 曲ずつ作曲して供給する (`ui::supplier()`)。直近 5 曲と主旋律の音色・進行・ドラムの型 (ユーロビートは直近 2 曲、チップチューンは比べない) が同じか全体が似ている曲は、作曲を最大 8 回まで選び直す (描画の前。選び直した回数はログに出る。`--resume` では保存先の前の曲も履歴に入れる。[docs/variety.md](docs/variety.md) 10 章)。生成した譜面は全て保存ディレクトリに YAML で残る。
 
 ### 自動更新して動かし続ける (`cargo live`)
 
@@ -769,6 +769,15 @@ mods:
 | `techno_pulse_drone` | テクノのパルスのドローン (`techno_drone` の別案): パルス 0.3 × 2、LP 600 Hz・reso 0.35 を 32 拍の LFO で 0.8 oct 開閉 (ノイズ無しの細く硬い芯) |
 | `techno_fm_pluck` | テクノの FM のプラック (`techno_pluck` の別案): 比 2 の FM を頭 60 ms だけ深くした金属的な粒、LP 3 kHz、減衰 0.2 秒 |
 | `dub_bell_keys` | ダブステップのベルの鍵盤 (`dub_keys` の別案): 比 4 の FM の鐘を頭 250 ms で深く + 1 オクターブ上のサイン、LP 2.4 kHz、減衰 2 秒 |
+| `synth_poly_stab` | シンセウェーブの Juno 風のスタブ (`synth_brass` の別案): saw × 3 だけ、LP 1.4 kHz を速いエンベロープ (40 ms) で頭だけ弾く、S 0.5 |
+| `disco_synth_stab` | ニューディスコのフレンチタッチのスタブ (`disco_clav` の別案): saw × 2 + 1 オクターブ下の矩形波を薄く、LP 1 kHz・reso 0.35 を 120 ms のエンベロープで開閉 |
+| `techno_perc_stab` | テクノのパーカッシブなスタブ (`techno_stab` の別案): 比 1.41 の FM を頭 40 ms だけ深くした金属的な和音 + 三角波の胴、LP 1.8 kHz、減衰 0.15 秒 |
+| `deep_chord_stab` | ディープハウスのコードメモリー風のスタブ (`deep_stab` の別案): saw × 2 の薄いデチューン、LP 800 Hz をエンベロープ (80 ms) で少し開く、減衰 0.3 秒 |
+| `dub_air_pad` | ダブステップの息のパッド (`dub_pad` の別案): 三角波 × 3 の広いデチューン + 1 オクターブ上のサイン + ノイズの床、LP 1.8 kHz、立ち上がり 0.9 秒 |
+
+作曲は上物 (パッド・コード・アルペジオ・鍵盤・ベース) のプリセットに、曲ごとに「型」(明暗・立ち上がり・声数・減衰など。
+`crates/compose/src/compose/sound/uppers.rs`) を 1 つ当てる。譜面にはプリセット + 上書きとして書かれる
+([docs/sound_design.md](docs/sound_design.md) の「上物の音色の候補」)。
 
 楽器系 (鍵盤・ストリングス・エレキギター。合成だけの「それっぽい」音。作り方と計測は [docs/sound_design.md](docs/sound_design.md) の「楽器系の音源」):
 
@@ -1030,7 +1039,7 @@ setup と outro はビートが明確で DJ ミックスしやすい作り (setu
 - **主旋律の層**: ドロップ / サビの主旋律を「芯 × 重ねる層 × アタックの層」の組み合わせにする。層は lead と同じ音符の別トラック (`lead_oct` 1 オクターブ上・`lead_dbl` 同じ高さの別の音色・`lead_5th` 5 度上・`lead_wide` 広げた saw・`lead_pluck` 1 オクターブ上の短いプラック・`lead_click` 頭の打撃)、芯 (lead の音源) の候補も一部のジャンルで足す。それぞれ専用の乱数で選び、相性の悪い組は除く。音量は層の数だけの値から計算して合計を揃える。チップチューンは層を足さず (2A03 のチャンネル数)、デューティ・ビブラート・頭の装飾を選ぶ。ジャンルごとの組は 12〜48 通り ([docs/sound_design.md](docs/sound_design.md)「主旋律の層」)
 - **曲ごとの音色の揺らぎ**: 選んだプリセットとチェーンの値 (減衰・リリース・カットオフ・デチューン・リバーブ・ディレイ・揺れ物・EQ の傾き (カットだけ) など) を、トラックごとの専用の乱数で役割ごとの範囲だけ揺らす。同じ seed なら同じ値で、ノートは揺らぎ無しと同じ。キック・ベースの低域・サブ・サイドチェインとジャンルの型 (ユーロビートの punch・トランスのゲートなど) は揺らさない ([docs/sound_design.md](docs/sound_design.md)「曲ごとの音色の揺らぎ」)
 - **強弱とフィルタの動き**: 音符はそのままで、役割ごとにベロシティの強弱 (拍の表裏・高い音 / 長い音・ベースのオクターブ上・小さな揺らぎ。clip ごとに 2 乗平均は保つ) とベロシティ → カットオフを付け、パッド・コード・アルペジオ・ベースに拍に同期したゆっくりのフィルタの LFO をセクションごとに掛ける (ビルドとスイープのあるセクションは除く。チップチューンは音量の 16 段、シンセウェーブは控えめ) ([docs/sound_design.md](docs/sound_design.md)「強弱とフィルタの動き」)
-- **ジャンル別の音色**: リード・ベース・コード・アルペジオ・パッドに加えて、鍵盤 (keys)・オクターブ上の重ね (lead2)・歌メロ / ロングトーン (vox) もジャンルごとに別の音源 (keys: トランス fm_epiano / EDM fm_bell / ユーロビート euro_piano、lead2: ハウス fm_bell / トランス trance_pluck / EDM パルス / ユーロビート euro_lead、vox: ハウス choir_pad / トランス string_pad / EDM glass_pad / ユーロビート 矩形波)。ジャンルごとにドラムキット (`kit`: house / deep / techno / trance / dub / retro / disco / bigroom / euro / chip) と、ジャンル特化のプリセット (`house_piano`・`trance_rolling_bass`・`bigroom_lead`・`euro_brass`・`chip_tri` など) から選び、ジャンル間で同じ音色を使い回さない (共有するのはサブベース・ゴーストキックなど意図したものだけ)。big room のキックは曲の主音に合わせて tune する。パーカッションはハウス = コンガ / リム / カウベル、トランス = ボンゴ / コンガ、EDM = トライバルタム / リム、ユーロビート = カウベル / タンバリン風、テクノ = 8 分のライド / リム / 低いタム、ディープハウス = リム / コンガ風のタム。テクノの音程のあるパートは `crates/compose/src/compose/sound/techno.rs` で作り、楽器系の音源は使わない ([docs/sound_design.md](docs/sound_design.md)「テクノ」)。ディープハウスも同じく `crates/compose/src/compose/sound/deephouse.rs` (「ディープハウス」)、ダブステップは `crates/compose/src/compose/sound/dubstep.rs` (「ダブステップ」。パーカッションはリム / 低いタム)、シンセウェーブは `crates/compose/src/compose/sound/synthwave.rs` (「シンセウェーブ」。パーカッションはタンバリン風、フィルはシンセタム)、ニューディスコは `crates/compose/src/compose/sound/nudisco.rs` (「ニューディスコ」。パーカッションはコンガ / タンバリン / カウベル)
+- **ジャンル別の音色**: リード・ベース・コード・アルペジオ・パッドに加えて、鍵盤 (keys)・オクターブ上の重ね (lead2)・歌メロ / ロングトーン (vox) もジャンルごとに別の音源 (keys: トランス fm_epiano / EDM fm_bell / ユーロビート euro_piano、lead2: ハウス fm_bell / トランス trance_pluck / EDM パルス / ユーロビート euro_lead、vox: ハウス choir_pad / トランス string_pad / EDM glass_pad / ユーロビート 矩形波)。ジャンルごとにドラムキット (`kit`: house / deep / techno / trance / dub / retro / disco / bigroom / euro / chip) と、ジャンル特化のプリセット (`house_piano`・`trance_rolling_bass`・`bigroom_lead`・`euro_brass`・`chip_tri` など) から選び、ジャンル間で同じ音色を使い回さない (共有するのはサブベース・ゴーストキックなど意図したものだけ)。big room のキックは曲の主音に合わせて tune する。パーカッションはハウス = コンガ / リム / カウベル、トランス = ボンゴ / コンガ、EDM = トライバルタム / リム、ユーロビート = カウベル / タンバリン風、テクノ = 8 分のライド / リム / 低いタム、ディープハウス = リム / コンガ風のタム。テクノの音程のあるパートは `crates/compose/src/compose/sound/techno.rs` で作り、楽器系の音源は使わない ([docs/sound_design.md](docs/sound_design.md)「テクノ」)。ディープハウスも同じく `crates/compose/src/compose/sound/deephouse.rs` (「ディープハウス」)、ダブステップは `crates/compose/src/compose/sound/dubstep.rs` (「ダブステップ」。パーカッションはリム / 低いタム)、シンセウェーブは `crates/compose/src/compose/sound/synthwave.rs` (「シンセウェーブ」。パーカッションはタンバリン風、フィルはシンセタム)、ニューディスコは `crates/compose/src/compose/sound/nudisco.rs` (「ニューディスコ」。パーカッションはコンガ / タンバリン / カウベル)。ドラムはキットの中の部品の変種 (kick・clap・snare・hat・ohat を 3 変種から) と、ドロップ・ヴァースの刻みの変種 (ハット・クラップ / スネア・オープンハット・パーカッション。ジャンルの型は残す) を曲ごとに選ぶ (docs/sound_design.md「ドラムの部品の変種」「ドラムの刻みの変種」)
 - **曲ごとの個性**: リード・ベース・コード・アルペジオ・パッドの音色、パーカッションの種類、揺れ物の種類、ディレイタイム、ホールの大きさを、ジャンルごとの候補からシードで選ぶ。ベースの音色はパターンとの相性で直す (アシッドのパターンは acid、reese は長い音のパターンだけ)。メロディとは別の乱数系列なので、音作りを変えてもメロディは変わらない
 - **ベースのリズム** (`crates/compose/src/compose/rhythm.rs`): ジャンルごとに 4〜6 種類の主パターン (オフビート・ローリング・16 分の裏のギャロップ・8 分のルート連打・トレシーロ (3+3+2)・付点 8 分 (3+3+3+3+2+2)・休符とゴーストのファンク・アシッドのスライド・エレクトロ・8 分 / 16 分のオクターブ・ギャロップ・三角波のアルペジオ / ルート + 5 度 / ウォーキング) から曲ごとに選び、ヴァースは疎なパターン、2 回目以降のドロップは時々密なパターン、ビルドは時々 8 分で押す。4 小節ブロックの終わりに、次のコードのルートへ 1 音下から近づくアプローチノートを入れる。一覧と分布は [docs/sound_design.md](docs/sound_design.md)
 - **展開・ループの直前のリズム変化** (`rhythm::accents`): 4 つ打ちのセクションの 4 小節ブロックの最後の小節で、キックとコード楽器を同じリズム (3-3-2・付点 8 分・後半 8 分・後半 16 分の 3-3-2・後半抜き) に変える。次がドロップ相当のセクションの終わりほど多く (60%)、4 小節の区切りはまれ (8%)。種類はジャンルとシードで選び、スネアのフィルがある小節では後半が細かい種類を避ける。サイドチェインはキックの音とゴーストキック (配置を写す) から掛かるので変化に追従する ([docs/structure.md](docs/structure.md) 3 章)

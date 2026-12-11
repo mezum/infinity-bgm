@@ -220,7 +220,7 @@ pub const REROLL_TRIES: usize = 8;
 /// 同じ `seed`・同じ呼び出し列 (と [`Endless::note`]) からは同じ曲順になる。
 ///
 /// 直近 [`REROLL_RECENT`] 曲と似た曲 ([`Fingerprint::closeness`]) は、作曲 (譜面の生成。描画の前) を最大 [`REROLL_TRIES`] 回
-/// 試し、似ていない最初の候補 (無ければいちばん似ていない候補) を採る (docs/variety.md 9 章)。選び直しの候補の
+/// 試し、似ていない最初の候補 (無ければいちばん似ていない候補) を採る (docs/variety.md 10 章)。選び直しの候補の
 /// seed・ジャンルの乱数は元の乱数から決定的に導き、ジャンルは同じ条件 ([`next_genre`]: 有効なジャンル・重ねる繋ぎの
 /// テンポ) で選び直すので、ジャンル固定なら同じジャンルの中、おまかせならジャンルも含めて選び直す
 pub struct Endless {
@@ -3772,7 +3772,12 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     for &(name, text, ..) in rhythm::BASS {
         b.notes(name, text);
     }
+    for &(name, text, _) in rhythm::DRUMS {
+        b.notes(name, text);
+    }
     sound::define_tracks(b, p);
+    // 上物の音色の型 (専用の乱数。オートメーション・音量の基準を書く前に)
+    sound::uppers::apply(b, p);
     // サイドチェインコンプのリリース (ms) は音作りをした SOUND_BPM での値。拍に対する戻り方が同じになるよう
     // テンポで伸縮する (120 BPM で 1.2 倍、160 BPM で 0.9 倍)
     for t in &mut b.tracks {
@@ -3811,6 +3816,8 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     if p.genre == Genre::Synthwave {
         sound::synthwave::verse_beat(b, p);
     }
+    // ドロップ・ヴァースのドラムの刻みを曲ごとに選ぶ (docs/sound_design.md「ドラムの刻みの変種」)
+    rhythm::drum_grooves(b, p);
 }
 
 /// ブレイク明けのビルドでキックをフェードインする型と重み。None のジャンルは使わない (今はトランスだけ)

@@ -1,6 +1,6 @@
 //! 曲の「指紋」: 譜面 ([`Score`]) から、聴いて目立つ次元 (主旋律の音色・ドラムの音色と型・上物の音色・進行・調・テンポ・構成) を
 //! 読み出したもの。連続再生で直近の曲と似た曲を避ける ([`super::Endless`]) のと、似かよりの計測 (`sameness_report`) に使う
-//! (docs/variety.md 9 章)。描画はしない (作曲 1 回より軽い)。値は譜面から読むので、音色・リズムの候補が増えても自動で追従する
+//! (docs/variety.md 10 章)。描画はしない (作曲 1 回より軽い)。値は譜面から読むので、音色・リズムの候補が増えても自動で追従する
 
 use super::stats::{self, Ev};
 use super::transition::Fx;
@@ -23,7 +23,7 @@ pub(crate) const LEAD_LAYERS: &[&str] = &[
 /// ドラムの音色の組に数える部品
 const KIT: &[&str] = &["kick", "clap", "snare", "hat", "ohat"];
 
-/// 似かよりの重み (聴いて目立つ順: 主旋律の音色 > ドラムの型・上物の音色 > ドラムの音色・進行 > 調・テンポ・構成・ジャンル)
+/// 似かよりの重み (聴いて目立つ順: 主旋律の音色 > ドラムの型・上物の音色 > ドラムの音色・進行 > 調・テンポ・構成・ジャンル・チェーン)
 const W_LEAD: f64 = 4.0;
 const W_DRUMS: f64 = 3.0;
 const W_UPPERS: f64 = 3.0;
@@ -33,14 +33,23 @@ const W_KEY: f64 = 1.0;
 const W_TEMPO: f64 = 1.0;
 const W_FORM: f64 = 1.0;
 const W_GENRE: f64 = 1.0;
+const W_CHAINS: f64 = 1.0;
 
 /// 全体の一致度がこれ以上なら「似ている」(連続再生の模擬 100 曲 × 11 通りの、直近 5 曲との一致度の最大の上位 5% 付近。
-/// docs/variety.md 9 章)
-pub const TOO_SIMILAR: f64 = 0.6;
+/// docs/variety.md 10 章)
+pub const TOO_SIMILAR: f64 = 0.5;
 
-/// ドラムの型を比べる直近の曲数。ドラムの型は候補が 2〜4 通りのジャンルが多く、直近 5 曲と比べると
-/// 選び直しても避けきれず毎回上限近くまで作曲するので、すぐ前の曲どうしだけ避ける (docs/variety.md 9 章)
-pub const DRUMS_RECENT: usize = 2;
+/// ドラムの型を「同じなら似ている」として比べる直近の曲数 (それより前・0 なら一致度の重みだけで見る)。
+/// チップチューンは 2A03 の 3 声のドラムの型 (`chip_section`) が 1 曲 1 つに決まっていて (直近 5 曲に同じ型 94%)、
+/// 避けようとすると毎回上限近くまで作曲するので比べない。ユーロビートは刻みの候補が少ない (ドロップで 6 通り程度。
+/// `rhythm::drum_choices`) ので直近 2 曲だけ (docs/variety.md 10 章)
+pub fn drums_recent(g: Genre) -> usize {
+    match g {
+        Genre::Chiptune => 0,
+        Genre::Eurobeat => 2,
+        _ => 5,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fingerprint {
@@ -61,6 +70,8 @@ pub struct Fingerprint {
     pub tempo: i32,
     /// 構成 (セクションの種類の並び)
     pub form: String,
+    /// エフェクトのチェーン: トラックごとの (トラック名, エフェクトの種類の並び)。繋ぎの効果音は除く
+    pub chains: Vec<(String, String)>,
 }
 
 /// 繋ぎの効果音のトラック (`transition::Fx::track`) とビルドのライザー
@@ -89,6 +100,29 @@ pub(crate) fn timbre(inst: &Instrument) -> String {
     match inst {
         Instrument::Synth(_) => super::sound::lead_layers::sig(inst),
         Instrument::Drum(d) => format!("{:?}/{:?}/{}", d.kind, d.kit, d.var),
+    }
+}
+
+/// トラックごとの音色の呼び名 ([`timbre`]。上物の型 (`sound::uppers`) があれば `<呼び名>/<型>`)。
+/// 型は譜面の seed とトラック (名前・プリセット) から決まるので、譜面から読み直せる
+pub(crate) fn track_timbres(s: &Score) -> Vec<String> {
+    s.tracks
+        .iter()
+        .zip(super::sound::uppers::labels(s.seed, &s.tracks))
+        .map(|(t, l)| match l {
+            Some(x) => format!("{}/{x}", timbre(&t.inst)),
+            None => timbre(&t.inst),
+        })
+        .collect()
+}
+
+/// 2 つの (名前, 値) の組で、同じ名前で同じ値の割合 (名前は両方の和集合で数える。どちらも空なら 1)
+fn share(a: &[(String, String)], b: &[(String, String)]) -> f64 {
+    let names: std::collections::BTreeSet<&str> = a.iter().chain(b).map(|u| u.0.as_str()).collect();
+    if names.is_empty() {
+        1.0
+    } else {
+        a.iter().filter(|u| b.contains(u)).count() as f64 / names.len() as f64
     }
 }
 
@@ -139,10 +173,14 @@ impl Fingerprint {
         let mut drums = vec![];
         let mut kit = vec![];
         let mut uppers = vec![];
-        for t in s.tracks.iter().filter(|t| {
+        let mut chains = vec![];
+        let timbres = track_timbres(s);
+        for (t, tm) in s.tracks.iter().zip(&timbres).filter(|(t, _)| {
             // 写し (`gap_*`)・鳴らないゴーストキック (`kick_sc`)・繋ぎの効果音は数えない
             !t.name.starts_with("gap_") && t.name != "kick_sc" && !is_fx_track(&t.name)
         }) {
+            let chain: Vec<&str> = t.fx.iter().map(|f| f.name()).collect();
+            chains.push((t.name.clone(), chain.join(">")));
             match t.inst {
                 Instrument::Drum(_) => {
                     if KIT.contains(&t.name.as_str()) {
@@ -155,7 +193,7 @@ impl Fingerprint {
                 }
                 Instrument::Synth(_) => {
                     if t.name != lead_name && !LEAD_LAYERS.contains(&t.name.as_str()) {
-                        uppers.push((t.name.clone(), timbre(&t.inst)));
+                        uppers.push((t.name.clone(), tm.clone()));
                     }
                 }
             }
@@ -215,6 +253,7 @@ impl Fingerprint {
                 .map(|x| format!("{:?}", x.kind))
                 .collect::<Vec<_>>()
                 .join(" "),
+            chains,
         }
     }
 
@@ -222,33 +261,32 @@ impl Fingerprint {
     /// ジャンルが違っても同じプリセット・同じ進行・同じテンポ帯なら一致に数える
     pub fn similarity(&self, o: &Fingerprint) -> f64 {
         let eq = |a: bool| a as u8 as f64;
-        let names: std::collections::BTreeSet<&str> = self
-            .uppers
-            .iter()
-            .chain(&o.uppers)
-            .map(|u| u.0.as_str())
-            .collect();
-        let uppers = if names.is_empty() {
-            1.0
-        } else {
-            self.uppers.iter().filter(|u| o.uppers.contains(u)).count() as f64 / names.len() as f64
-        };
         let sum = W_LEAD * eq(self.lead == o.lead)
             + W_DRUMS * eq(self.drums == o.drums)
-            + W_UPPERS * uppers
+            + W_UPPERS * share(&self.uppers, &o.uppers)
+            + W_CHAINS * share(&self.chains, &o.chains)
             + W_KIT * eq(self.kit == o.kit)
             + W_PROG * eq(self.prog == o.prog)
             + W_KEY * eq(self.key == o.key)
             + W_TEMPO * eq(self.tempo == o.tempo)
             + W_FORM * eq(self.form == o.form)
             + W_GENRE * eq(self.genre == o.genre);
-        sum / (W_LEAD + W_DRUMS + W_UPPERS + W_KIT + W_PROG + W_KEY + W_TEMPO + W_FORM + W_GENRE)
+        sum / (W_LEAD
+            + W_DRUMS
+            + W_UPPERS
+            + W_CHAINS
+            + W_KIT
+            + W_PROG
+            + W_KEY
+            + W_TEMPO
+            + W_FORM
+            + W_GENRE)
     }
 
-    /// 直近の曲 `recent` (古い順) に対する似かより: (主旋律の音色・進行が同じ曲と、直近 [`DRUMS_RECENT`] 曲で
+    /// 直近の曲 `recent` (古い順) に対する似かより: (主旋律の音色・進行が同じ曲と、直近 [`drums_recent`] 曲で
     /// ドラムの型が同じ曲の数, 一致度の最大)。1 つ目が 0 で 2 つ目が [`TOO_SIMILAR`] 未満なら「似ていない」
     pub fn closeness(&self, recent: &[Fingerprint]) -> (usize, f64) {
-        let near = recent.len().saturating_sub(DRUMS_RECENT);
+        let near = recent.len().saturating_sub(drums_recent(self.genre));
         let same = recent
             .iter()
             .enumerate()

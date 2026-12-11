@@ -1,4 +1,4 @@
-//! 連続再生の選び直し ([`Endless`]、docs/variety.md 9 章) の回帰テストと、その模擬 (描画なしで曲順だけ回す)
+//! 連続再生の選び直し ([`Endless`]、docs/variety.md 10 章) の回帰テストと、その模擬 (描画なしで曲順だけ回す)
 
 use crate::compose::*;
 use std::time::Instant;
@@ -71,14 +71,14 @@ fn reroll_avoids_recent_sameness() {
                 + recent_rate(&r.fps, |f| &f.prog)
         };
         assert!(
-            rate(&on) < rate(&off) * 0.7,
+            rate(&on) < rate(&off) * 0.2,
             "{genres:?}: {} → {}",
             rate(&off),
             rate(&on)
         );
         assert!(off.rerolls.iter().all(|&k| k == 0));
         let mean = on.rerolls.iter().sum::<usize>() as f64 / on.rerolls.len() as f64;
-        assert!(mean <= 3.0, "{genres:?}: 選び直しの平均 {mean:.2}");
+        assert!(mean <= 2.0, "{genres:?}: 選び直しの平均 {mean:.2}");
         // 1 曲目は直近の曲が無いので選び直さない (同じ seed で従来と同じ曲から始まる)
         assert_eq!(on.rerolls[0], 0);
         assert_eq!(on.titles[0], off.titles[0]);

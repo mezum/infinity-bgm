@@ -203,7 +203,7 @@ clips:
       5, 1 .
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, decay: 0.62, tone: 0.15, kit: chip}
+  inst: {type: drum, kind: kick, decay: 0.62, tone: 0.15, kit: chip, var: 2}
   volume: 0.45
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
@@ -231,7 +231,7 @@ tracks:
   - {clip: downbeat, at: 149, loop: 3}
   - {clip: hit, at: 152}
 - name: snare
-  inst: {type: drum, kind: snare, decay: 1.11, tone: 0.58, noise: lfsr, kit: chip}
+  inst: {type: drum, kind: snare, decay: 1.11, tone: 0.58, noise: lfsr, kit: chip, var: 1}
   volume: 0.3
   fx:
   - {type: filter, mode: hp, cutoff: 150.0}
@@ -260,7 +260,7 @@ tracks:
   - {clip: backbeat, at: 145, loop: 4}
   - {clip: on3, at: 149, loop: 3}
 - name: hat
-  inst: {type: drum, kind: hat, decay: 0.89, tone: 0.75, noise: metal, attack: 0.001, kit: chip}
+  inst: {type: drum, kind: hat, decay: 0.89, tone: 0.75, noise: metal, attack: 0.001, kit: chip, var: 1}
   volume: 0.16
   pan: -0.5
   fx:
@@ -486,12 +486,13 @@ tracks:
     type: synth
     preset: chip_pulse12
     osc: pulse
+    duty: 0.5
     voices: 4
     attack: 0.001
     decay: 0.07
     sustain: 0.5
     release: 0.03
-  volume: 0.07
+  volume: 0.0455
   pan: -0.8
   fx:
   - {type: crush, bits: 7.0, downsample: 2.0, mix: 0.5}

@@ -138,6 +138,7 @@ pub(crate) fn level_rumble(s: &mut Score) {
 /// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
 pub(crate) const PULSE_DRONE_GAIN: f32 = 0.68;
 pub(crate) const FM_PLUCK_GAIN: f32 = 0.72;
+pub(crate) const PERC_STAB_GAIN: f32 = 0.6;
 
 /// テクノの音程のあるパートのトラック。`kick_tune` はキックの音程 (ランブルを同じ高さにする)、`ghost` はゴーストキックの有無
 pub(super) fn tracks(b: &mut Builder, p: &Plan, kick_tune: f32, ghost: bool) {
@@ -274,10 +275,18 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan, kick_tune: f32, ghost: bool) {
 
     // スタブ: 短いマイナーコードのヒットを 3/16 のディレイで飛ばす (帰還多め)。カットオフは曲ごとに
     let stab_cut = (750.0 + 450.0 * rng.f()).round() as f32;
+    // (またはパーカッシブな FM のスタブ。候補の乱数は役割ごとの専用の系列。曲ごとのカットオフは techno_stab の 950 Hz 比で)
+    let (stab_p, stab_g) = *Rng::new(p.seed, "preset:techno:chords").pick(&[
+        (Preset::TechnoStab, 1.0),
+        (Preset::TechnoStab, 1.0),
+        (Preset::TechnoPercStab, PERC_STAB_GAIN),
+    ]);
     b.track(
         "chords",
-        synth(Preset::TechnoStab, |s| s.filter.cutoff = stab_cut),
-        0.13,
+        synth(stab_p, |s| {
+            s.filter.cutoff = (s.filter.cutoff * stab_cut / 950.0).round()
+        }),
+        0.13 * stab_g,
         -0.15,
         vec![
             fx!(Eq {

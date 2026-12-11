@@ -413,6 +413,7 @@ fn steps(b: &mut Builder, segs: &[(f32, f32)]) -> String {
 
 /// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
 pub(crate) const BELL_KEYS_GAIN: f32 = 1.06;
+pub(crate) const AIR_PAD_GAIN: f32 = 0.87;
 
 /// ダブステップの音程のあるパートのトラック
 pub(super) fn tracks(b: &mut Builder, p: &Plan) {
@@ -476,10 +477,13 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     );
 
     // パッド: 柔らかく広い。キックでゆっくりうねらせる (ハーフタイムなので 2 拍で戻す)
+    // (または息のパッド。候補の乱数は役割ごとの専用の系列)
+    let (pad_p, pad_g) = *Rng::new(p.seed, "preset:dubstep:pad")
+        .pick(&[(Preset::DubPad, 1.0), (Preset::DubAirPad, AIR_PAD_GAIN)]);
     b.track(
         "pad",
-        synth(Preset::DubPad, |_| {}),
-        0.12,
+        synth(pad_p, |_| {}),
+        0.12 * pad_g,
         0.0,
         vec![
             fx!(Eq {

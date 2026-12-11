@@ -61,6 +61,8 @@ clips:
     notes: .:16 . 1:8@99 .:16 . 1@98 1@79 . . 1:8@103 .:16 . 1@99 1@82
   bass_pump:
     notes: 1:8@98 1@81 1@99 1@81 1@99 1@81 1@103 1@79
+  clap_drag:
+    notes: .:16 . . . x . . . . . . . x . x@60 .
   delay_throw:
     env: 0=0.2 2=0.2 2=0.5 4=0.5
   eighths:
@@ -102,22 +104,24 @@ clips:
     notes: .:1 | .:2 1,@52
   harmb2:
     notes: .:1 | .:2 4,:4.@52 .:8
+  hat_8_gap:
+    notes: x:8@98 x@69 x@102 x@71 x@102 x@68 . x@74
   hit:
     notes: x:1
   hold_0:
     env: 0=0 1=0
-  hold_0.039_31.9375:
-    env: 0=0.039 31.9375=0.039
-  hold_0.063_63.9375:
-    env: 0=0.063 63.9375=0.063
-  hold_0.063_95.9375:
-    env: 0=0.063 95.9375=0.063
+  hold_0.042_31.9375:
+    env: 0=0.042 31.9375=0.042
+  hold_0.066_63.9375:
+    env: 0=0.066 63.9375=0.066
+  hold_0.066_95.9375:
+    env: 0=0.066 95.9375=0.066
   hold_0.076_319.9375:
     env: 0=0.076 319.9375=0.076
   hold_0.12:
     env: 0=0.12 1=0.12
-  hold_0.14:
-    env: 0=0.14 1=0.14
+  hold_0.1484:
+    env: 0=0.1484 1=0.1484
   hold_0.15:
     env: 0=0.15 1=0.15
   hold_0.15_63.9375:
@@ -336,7 +340,7 @@ clips:
       1:1@103
 tracks:
 - name: kick
-  inst: {type: drum, kind: kick, tune: -1.0, decay: 1.03, kit: house}
+  inst: {type: drum, kind: kick, tune: -1.0, decay: 1.03, kit: house, var: 2}
   volume: 0.5
   fx:
   - {type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0}
@@ -373,13 +377,13 @@ tracks:
   - {type: reverb, size: 0.42, damp: 0.62, mix: 0.19, predelay: 12.0, lowcut: 300.0, highcut: 12000.0}
   clips:
   - {clip: backbeat, at: 9, loop: 8}
-  - {clip: backbeat, at: 17, loop: 8}
-  - {clip: backbeat, at: 33, loop: 8}
-  - {clip: backbeat, at: 57, loop: 16}
-  - {clip: backbeat, at: 89, loop: 16}
+  - {clip: clap_drag, at: 17, loop: 8}
+  - {clip: clap_drag, at: 33, loop: 8}
+  - {clip: clap_drag, at: 57, loop: 16}
+  - {clip: clap_drag, at: 89, loop: 16}
   - {clip: backbeat, at: 105, loop: 7}
 - name: snare
-  inst: {type: drum, kind: snare, decay: 1.11, tone: 0.58, kit: house}
+  inst: {type: drum, kind: snare, decay: 1.11, tone: 0.58, kit: house, var: 1}
   volume: 0.26
   fx:
   - {type: filter, mode: hp, cutoff: 200.0}
@@ -415,7 +419,7 @@ tracks:
   - {clip: hold_0, at: 89, param: tune}
   - {clip: hold_0.15, at: 89, param: fx.reverb.mix}
 - name: hat
-  inst: {type: drum, kind: hat, decay: 0.89, attack: 0.001, kit: house}
+  inst: {type: drum, kind: hat, decay: 0.89, attack: 0.001, kit: house, var: 1}
   volume: 0.26
   pan: 0.55
   fx:
@@ -424,7 +428,7 @@ tracks:
   clips:
   - {clip: eighths, at: 1, loop: 8}
   - {clip: eighths, at: 9, loop: 8}
-  - {clip: eighths, at: 17, loop: 8}
+  - {clip: hat_8_gap, at: 17, loop: 8}
   - {clip: sixteenths_sw, at: 29, loop: 4}
   - {clip: sixteenths_sw, at: 33, loop: 8}
   - {clip: offbeat, at: 45, loop: 4}
@@ -436,7 +440,7 @@ tracks:
   - {clip: sixteenths_sw, at: 105, loop: 4}
   - {clip: eighths, at: 109, loop: 3}
 - name: ohat
-  inst: {type: drum, kind: open_hat, decay: 0.49, tone: 0.56, kit: house}
+  inst: {type: drum, kind: open_hat, decay: 0.49, tone: 0.56, kit: house, var: 2}
   volume: 0.17
   pan: -0.5
   fx:
@@ -631,15 +635,15 @@ tracks:
     type: synth
     preset: warm_pad
     osc: saw
-    detune: 0.09
-    attack: 0.689
+    detune: 0.14
+    attack: 0.964
     decay: 1.626
     sustain: 0.85
     release: 1.564
     filter:
       cutoff: 1015.0
       reso: 0.12
-  volume: 0.14
+  volume: 0.1484
   fx:
   - {type: eq, low: -3.0, low_freq: 250.0, hp: 194.0}
   - {type: chorus, depth: 2.63, mix: 0.42, sync: 4.0, phase: 0.5}
@@ -661,11 +665,11 @@ tracks:
   - {clip: sweep_300_2500_4, at: 13, param: filter.cutoff}
   - {clip: sweep_1200_7000_8, at: 25, param: filter.cutoff}
   - {clip: ramp_0.28_0.45_8, at: 25, param: fx.reverb.mix}
-  - {clip: hold_0.039_31.9375, at: 25, param: volume}
+  - {clip: hold_0.042_31.9375, at: 25, param: volume}
   - {clip: hold_3.548_31.9375, at: 25, param: fx.width2.amount}
   - {clip: hold_0.28_31.9375, at: 33, param: fx.reverb.mix}
   - {clip: hold_5500_31.9375, at: 33, param: filter.cutoff}
-  - {clip: hold_0.063_63.9375, at: 33, param: volume}
+  - {clip: hold_0.066_63.9375, at: 33, param: volume}
   - {clip: hold_2.239_63.9375, at: 33, param: fx.width2.amount}
   - {clip: sweep_300_3500_8, at: 41, param: filter.cutoff}
   - {clip: hold_0.45_31.9375, at: 41, param: fx.reverb.mix}
@@ -674,12 +678,12 @@ tracks:
   - {clip: sweep_1200_7000_8, at: 49, param: filter.cutoff}
   - {clip: ramp_0.28_0.45_8, at: 49, param: fx.reverb.mix}
   - {clip: ramp_0.158_0.45_8, at: 49, param: fx.duck.depth}
-  - {clip: hold_0.039_31.9375, at: 49, param: volume}
+  - {clip: hold_0.042_31.9375, at: 49, param: volume}
   - {clip: hold_3.548_31.9375, at: 49, param: fx.width2.amount}
   - {clip: hold_0.28_63.9375, at: 57, param: fx.reverb.mix}
   - {clip: hold_0.45_95.9375, at: 57, param: fx.duck.depth}
   - {clip: hold_5500_31.9375, at: 57, param: filter.cutoff}
-  - {clip: hold_0.063_95.9375, at: 57, param: volume}
+  - {clip: hold_0.066_95.9375, at: 57, param: volume}
   - {clip: hold_2.239_95.9375, at: 57, param: fx.width2.amount}
   - {clip: hold_3000_31.9375, at: 65, param: filter.cutoff}
   - {clip: sweep_300_3500_8, at: 73, param: filter.cutoff}
@@ -689,15 +693,15 @@ tracks:
   - {clip: sweep_1200_7000_8, at: 81, param: filter.cutoff}
   - {clip: ramp_0.28_0.45_8, at: 81, param: fx.reverb.mix}
   - {clip: ramp_0.158_0.45_8, at: 81, param: fx.duck.depth}
-  - {clip: hold_0.039_31.9375, at: 81, param: volume}
+  - {clip: hold_0.042_31.9375, at: 81, param: volume}
   - {clip: hold_3.548_31.9375, at: 81, param: fx.width2.amount}
   - {clip: hold_0.28, at: 89, param: fx.reverb.mix}
   - {clip: hold_0.45, at: 89, param: fx.duck.depth}
   - {clip: hold_5500_31.9375, at: 89, param: filter.cutoff}
-  - {clip: hold_0.063_63.9375, at: 89, param: volume}
+  - {clip: hold_0.066_63.9375, at: 89, param: volume}
   - {clip: hold_2.239_63.9375, at: 89, param: fx.width2.amount}
   - {clip: hold_3000, at: 97, param: filter.cutoff}
-  - {clip: hold_0.14, at: 105, param: volume}
+  - {clip: hold_0.1484, at: 105, param: volume}
   - {clip: hold_1, at: 105, param: fx.width2.amount}
 - name: chords
   inst:

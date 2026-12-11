@@ -131,6 +131,7 @@ pub(crate) fn verse_beat(b: &mut Builder, p: &Plan) {
 pub(crate) const SAW_BASS_GAIN: f32 = 1.93;
 pub(crate) const POLY_PAD_GAIN: f32 = 0.98;
 pub(crate) const SQUARE_LEAD_GAIN: f32 = 0.76;
+pub(crate) const POLY_STAB_GAIN: f32 = 1.64;
 
 /// シンセウェーブの音程のあるパートとシンセタムのトラック
 pub(super) fn tracks(b: &mut Builder, p: &Plan) {
@@ -218,11 +219,17 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
         (Follow::ChordNear, 1),
     );
 
-    // スタブ: ポリシンセのブラス。付点 8 分のディレイを薄く
+    // スタブ: ポリシンセのブラス (または Juno 風の saw のスタブ)。付点 8 分のディレイを薄く。
+    // 候補の乱数は役割ごとの専用の系列 (上の `preset:synthwave` の並びを変えない)
+    let (stab_p, stab_g) = *Rng::new(p.seed, "preset:synthwave:chords").pick(&[
+        (Preset::SynthBrass, 1.0),
+        (Preset::SynthBrass, 1.0),
+        (Preset::SynthPolyStab, POLY_STAB_GAIN),
+    ]);
     b.track(
         "chords",
-        synth(Preset::SynthBrass, |_| {}),
-        0.13,
+        synth(stab_p, |_| {}),
+        0.13 * stab_g,
         -0.15,
         vec![
             fx!(Eq {
