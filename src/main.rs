@@ -190,7 +190,7 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
             }
             "--genre" => {
                 for g in val()?.split(',') {
-                    genres.push(infinity_bgm::compose::parse_genre(g)?.genre);
+                    genres.push(infinity_bgm::compose::parse_genre(g)?.id);
                 }
             }
             "--mood" => mood = infinity_bgm::compose::parse_mood(&val()?)?,

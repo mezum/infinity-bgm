@@ -1,14 +1,71 @@
 //! ジャンルの登録簿 (docs/plugins.md の段 1)。GUI のトグル・CLI の `--genre`・再開ファイル・テストは、
 //! ジャンルの一覧・名前・表示名・別名をここから引く (`Genre` の enum の一覧を直接使わない)。
-//! いまは組み込みの 11 ジャンルの静的な表。第三者のジャンル (データ・プラグイン) は段 4 でここに足す
+//! いまは組み込みの 11 ジャンルの静的な表。第三者のジャンル (データ・プラグイン) は段 4 でここに足す。
+//! 譜面 (ibgm-core) が持つのは名前 ([`GenreId`]) だけで、作曲の中は組み込みのジャンルを enum ([`Genre`]) のまま使う
 
-use crate::score::Genre;
+pub use crate::score::GenreId;
+
+/// 組み込みのジャンル (作曲の中の分岐に使う)。enum の番号は乱数の種に混ぜている (`mixed_seed`) ので、
+/// 足すときは末尾に足す (途中に入れると既存のジャンルの曲が変わる)。一覧・名前・表示名は登録簿 ([`genres`]) が持つ
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Genre {
+    House,
+    Trance,
+    Edm,
+    Eurobeat,
+    Chiptune,
+    Techno,
+    DeepHouse,
+    Dubstep,
+    Synthwave,
+    NuDisco,
+    Psytrance,
+}
+
+impl Genre {
+    fn def(self) -> &'static GenreDef {
+        REGISTRY.iter().find(|d| d.genre == self).unwrap()
+    }
+
+    /// 登録簿の名前 (譜面の `genre:`)
+    pub fn id(self) -> GenreId {
+        self.def().id
+    }
+
+    /// CLI・譜面での名前
+    pub fn name(self) -> &'static str {
+        self.def().id.as_str()
+    }
+
+    /// GUI の表示名
+    pub fn label(self) -> &'static str {
+        self.def().label
+    }
+
+    /// 作曲した譜面のジャンル (作曲の中だけで使う。作曲した譜面は必ず組み込みのジャンル)
+    pub(crate) fn of_score(s: &crate::score::Score) -> Genre {
+        Genre::of(s.genre).expect("作曲した譜面のジャンルは登録簿にある")
+    }
+
+    /// 名前 (別名を含む) の組み込みのジャンル。登録簿に無い名前は None
+    pub fn of(id: GenreId) -> Option<Genre> {
+        find_genre(id.as_str()).map(|d| d.genre)
+    }
+}
+
+/// 名前か別名 (登録簿の [`parse_genre`])
+impl std::str::FromStr for Genre {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Genre, String> {
+        parse_genre(s).map(|d| d.genre)
+    }
+}
 
 /// 登録簿の 1 ジャンル
 #[derive(Debug)]
 pub struct GenreDef {
     /// CLI・譜面での名前 (`genre:` に書く綴り)
-    pub id: &'static str,
+    pub id: GenreId,
     /// GUI の表示名
     pub label: &'static str,
     /// 別名 (CLI の `--genre` と譜面で受け付ける)
@@ -24,7 +81,7 @@ const fn def(
     genre: Genre,
 ) -> GenreDef {
     GenreDef {
-        id,
+        id: GenreId::new(id),
         label,
         aliases,
         genre,
@@ -34,7 +91,7 @@ const fn def(
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に
 #[rustfmt::skip]
-static REGISTRY: [GenreDef; 11] = [
+const BUILTIN: [GenreDef; 11] = [
     def("synthwave", "Synthwave", &["outrun", "retrowave"], Genre::Synthwave),
     def("nudisco", "Nu-Disco", &["nu-disco", "disco"], Genre::NuDisco),
     def("deephouse", "Deep House", &["deep-house"], Genre::DeepHouse),
@@ -48,6 +105,19 @@ static REGISTRY: [GenreDef; 11] = [
     def("eurobeat", "Euro Beat", &["euro-beat"], Genre::Eurobeat),
 ];
 
+static REGISTRY: [GenreDef; BUILTIN.len()] = BUILTIN;
+
+/// 組み込みのジャンル (登録簿の順)。作曲の中とテストが回す一覧
+pub const GENRES: [Genre; BUILTIN.len()] = {
+    let mut v = [Genre::House; BUILTIN.len()];
+    let mut i = 0;
+    while i < v.len() {
+        v[i] = BUILTIN[i].genre;
+        i += 1;
+    }
+    v
+};
+
 /// 登録されているジャンル (表示の順)
 pub fn genres() -> &'static [GenreDef] {
     &REGISTRY
@@ -58,7 +128,12 @@ pub fn find_genre(name: &str) -> Option<&'static GenreDef> {
     let l = name.to_ascii_lowercase();
     REGISTRY
         .iter()
-        .find(|d| d.id == l || d.aliases.contains(&l.as_str()))
+        .find(|d| d.id.as_str() == l || d.aliases.contains(&l.as_str()))
+}
+
+/// 表示名 (登録簿に無いジャンルの譜面は名前のまま)
+pub fn genre_label(id: GenreId) -> &'static str {
+    find_genre(id.as_str()).map_or(id.as_str(), |d| d.label)
 }
 
 /// CLI の `--genre` の値。知らない名前は一覧を添えたエラー
@@ -68,7 +143,11 @@ pub fn parse_genre(s: &str) -> Result<&'static GenreDef, String> {
 
 /// ジャンルの名前を区切りで繋いだもの (ヘルプ・エラーメッセージ用)
 pub fn genre_names(sep: &str) -> String {
-    REGISTRY.iter().map(|d| d.id).collect::<Vec<_>>().join(sep)
+    REGISTRY
+        .iter()
+        .map(|d| d.id.as_str())
+        .collect::<Vec<_>>()
+        .join(sep)
 }
 
 #[cfg(test)]
@@ -78,20 +157,18 @@ mod tests {
     #[test]
     fn registry_names_and_aliases() {
         for d in genres() {
-            assert_eq!(find_genre(d.id).unwrap().id, d.id);
+            assert_eq!(find_genre(d.id.as_str()).unwrap().id, d.id);
+            assert_eq!(Genre::of(d.id), Some(d.genre));
             for a in d.aliases {
                 assert_eq!(find_genre(a).unwrap().id, d.id);
             }
         }
-        assert_eq!(find_genre("Deep-House").unwrap().id, "deephouse");
+        assert_eq!(find_genre("Deep-House").unwrap().id.as_str(), "deephouse");
+        assert_eq!(Genre::of(GenreId::new("nosuch")), None);
         let e = parse_genre("nosuch").unwrap_err();
         assert!(
             e.contains("'nosuch'") && e.contains("synthwave / nudisco / "),
             "{e}"
-        );
-        assert_eq!(
-            genres().iter().map(|d| d.genre).collect::<Vec<_>>(),
-            crate::GENRES
         );
     }
 }

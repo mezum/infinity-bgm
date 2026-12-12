@@ -11,9 +11,10 @@
 //!   全組み合わせのソロの RMS はテスト `lead_layers_sane` で見る
 
 use super::{adsr, route, synth};
+use crate::Genre;
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
-use crate::score::{Follow, Genre, Instrument, Track};
+use crate::score::{Follow, Instrument, Track};
 use crate::synth::{EnvParams, FilterMode, ModDst, ModSrc, Preset, SynthParams, Wave};
 
 /// 層 1 つ

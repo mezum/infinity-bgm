@@ -19,7 +19,7 @@ use std::fmt;
 #[serde(deny_unknown_fields)]
 pub struct Score {
     pub title: String,
-    pub genre: Genre,
+    pub genre: GenreId,
     #[serde(default)]
     pub seed: u64,
     /// 明るさ (作曲時の設定と、曲から求めたスコア)。表示用で、レンダリングには使わない
@@ -87,102 +87,56 @@ fn default_meter() -> Vec<MeterChange> {
     }]
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Genre {
-    House,
-    Trance,
-    Edm,
-    #[serde(alias = "euro-beat")]
-    Eurobeat,
-    Chiptune,
-    Techno,
-    #[serde(alias = "deep-house")]
-    DeepHouse,
-    Dubstep,
-    #[serde(alias = "outrun", alias = "retrowave")]
-    Synthwave,
-    #[serde(alias = "nu-disco", alias = "disco")]
-    NuDisco,
-    #[serde(alias = "psy", alias = "psy-trance")]
-    Psytrance,
-}
+/// ジャンルの名前 (譜面の `genre:`)。一覧・表示名・別名・作曲は ibgm-compose の登録簿 (`compose::genres`) が持つ。
+/// 譜面は登録簿に無い名前 (外したプラグインのジャンルなど) でも読める (鳴らすのに作曲は要らない。docs/plugins.md 1.5)。
+/// 綴りはそのまま持つ (別名を正規の名前に直すのは登録簿の `find_genre`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GenreId(&'static str);
 
-impl Genre {
-    /// 生成できるジャンルの一覧 (CLI のヘルプ・エラーメッセージ・GUI のトグルの並び)。ジャンルを足すときは
-    /// enum の末尾に足し (enum の番号は乱数の種に混ぜているので、途中に入れると既存のジャンルの曲が変わる)、
-    /// ここには表示したい位置に入れる (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)
-    pub const ALL: [Genre; 11] = [
-        Genre::Synthwave,
-        Genre::NuDisco,
-        Genre::DeepHouse,
-        Genre::House,
-        Genre::Techno,
-        Genre::Edm,
-        Genre::Trance,
-        Genre::Dubstep,
-        Genre::Psytrance,
-        Genre::Chiptune,
-        Genre::Eurobeat,
-    ];
+impl GenreId {
+    pub const fn new(name: &'static str) -> GenreId {
+        GenreId(name)
+    }
 
-    /// CLI・譜面での名前 (serde の名前と同じ)
-    pub fn name(self) -> &'static str {
-        match self {
-            Genre::House => "house",
-            Genre::Trance => "trance",
-            Genre::Edm => "edm",
-            Genre::Eurobeat => "eurobeat",
-            Genre::Chiptune => "chiptune",
-            Genre::Techno => "techno",
-            Genre::DeepHouse => "deephouse",
-            Genre::Dubstep => "dubstep",
-            Genre::Synthwave => "synthwave",
-            Genre::NuDisco => "nudisco",
-            Genre::Psytrance => "psytrance",
+    /// 実行時に読んだ名前 (譜面・再開ファイル)。同じ名前は 1 度だけ確保して使い回す
+    pub fn intern(name: &str) -> GenreId {
+        // ponytail: 名前ごとに 1 回リークする。種類は読んだジャンルの名前の数だけなので小さい
+        static NAMES: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+        let mut v = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+        match v.iter().find(|n| **n == name) {
+            Some(n) => GenreId(n),
+            None => {
+                let n: &'static str = Box::leak(name.into());
+                v.push(n);
+                GenreId(n)
+            }
         }
     }
 
-    /// GUI の表示名
-    pub fn label(self) -> &'static str {
-        match self {
-            Genre::House => "House",
-            Genre::Trance => "Trance",
-            Genre::Edm => "EDM",
-            Genre::Eurobeat => "Euro Beat",
-            Genre::Chiptune => "Chiptune",
-            Genre::Techno => "Techno",
-            Genre::DeepHouse => "Deep House",
-            Genre::Dubstep => "Dubstep",
-            Genre::Synthwave => "Synthwave",
-            Genre::NuDisco => "Nu-Disco",
-            Genre::Psytrance => "Psytrance",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.0
     }
 }
 
-// orphan rule のため Genre と同じクレートに置く (中身は compose::genre_names と同じ並び)
-impl std::str::FromStr for Genre {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Genre, String> {
-        let l = s.to_ascii_lowercase();
-        let l = match l.as_str() {
-            "euro-beat" => "eurobeat",
-            "deep-house" => "deephouse",
-            "outrun" | "retrowave" => "synthwave",
-            "nu-disco" | "disco" => "nudisco",
-            "psy" | "psy-trance" => "psytrance",
-            x => x,
-        };
-        Genre::ALL
-            .into_iter()
-            .find(|g| g.name() == l)
-            .ok_or_else(|| {
-                format!(
-                    "未知のジャンル '{s}' ({})",
-                    Genre::ALL.map(Genre::name).join(" / ")
-                )
-            })
+impl fmt::Display for GenreId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl Serialize for GenreId {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for GenreId {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<GenreId, D::Error> {
+        let s = String::deserialize(d)?;
+        if s.is_empty() {
+            return Err(de::Error::custom("ジャンルの名前が空です"));
+        }
+        Ok(GenreId::intern(&s))
     }
 }
 
@@ -1815,6 +1769,20 @@ mod tests {
         for bad in ["b7b", "#4#", "+4b", "7b5", "b", "8b"] {
             assert!(Chord::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    /// ジャンルは名前のまま持つ (登録簿に無い名前・別名も読めて、同じ綴りで書き出す)
+    #[test]
+    fn genre_is_an_open_name() {
+        for g in ["house", "outrun", "acme/hardstyle"] {
+            let y = mini_score("1", "1").replace("genre: house", &format!("genre: {g}"));
+            let s = Score::from_yaml(&y).unwrap();
+            assert_eq!(s.genre, GenreId::new(g));
+            assert!(s.to_yaml().unwrap().contains(&format!("\ngenre: {g}\n")));
+        }
+        assert!(
+            Score::from_yaml(&mini_score("1", "1").replace("genre: house", "genre: ''")).is_err()
+        );
     }
 
     fn mini_score(notes: &str, prog: &str) -> String {

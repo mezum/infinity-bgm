@@ -9,7 +9,8 @@
 //! - clip 名は `fx_` で始める (4 小節グリッドの検査では飾りとして扱う)
 
 use super::{Builder, Family, Part, Plan, Rng, family};
-use crate::score::{Clip, Curve, Follow, Genre, NoteSeq, Placement, Pos, Token};
+use crate::Genre;
+use crate::score::{Clip, Curve, Follow, NoteSeq, Placement, Pos, Token};
 
 /// 変わり目の FX の種類
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

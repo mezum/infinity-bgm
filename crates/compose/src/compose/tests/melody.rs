@@ -951,7 +951,7 @@ fn bass_root_degree() {
 /// ベース (チップチューンは三角波) の小節ごとのリズムを、セクションの種類ごとに (4 分間隔だけで刻む小節, 音が 2 つ以上ある小節)
 /// にまとめる。4 分間隔だけ = 小節内の発音の間隔がすべて 1 拍 (8 分裏の `bass_off`・4 分のウォーキングなど)
 pub(super) fn quarter_bass_bars(s: &crate::score::Score) -> Vec<(String, usize, usize)> {
-    let name = if s.genre == Genre::Chiptune {
+    let name = if s.genre == Genre::Chiptune.id() {
         "tri"
     } else {
         "bass"

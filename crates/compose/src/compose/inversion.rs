@@ -12,7 +12,8 @@
 //! docs/harmony.md 12.6)。セクションの頭は度数どおりの帯 (主音から上の 1 オクターブ) に戻し、音域の帯 `BAND` を出るときは折り返す
 
 use super::{BAR, Mel, Part, Plan, Rng, harmony};
-use crate::score::{Chord, Genre, Quality};
+use crate::Genre;
+use crate::score::{Chord, Quality};
 
 /// ルート位置のベースを置ける高さ (主音の MIDI + 半音。follow: root のトラックの octave を含まない。ベースは -2 で
 /// G1〜F3、チップチューンの三角波は -1 で G2〜F4)。度数どおりの帯 (A3〜G#4 の主音から上の 1 オクターブ = 57〜79) を

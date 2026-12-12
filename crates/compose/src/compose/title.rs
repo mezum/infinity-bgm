@@ -9,7 +9,8 @@
 
 use super::Rng;
 use super::stats::{brightness, kick_beats};
-use crate::score::{Genre, Score, SectionKind};
+use crate::Genre;
+use crate::score::{Score, SectionKind};
 use std::sync::OnceLock;
 
 /// 語彙の 1 語
@@ -164,7 +165,8 @@ impl Feel {
             .map(|x| x.bars)
             .sum();
         let kicks = kick_beats(s).len() as f64 / s.bars as f64;
-        let mut e = match s.genre {
+        let g = Genre::of_score(s);
+        let mut e = match g {
             Genre::Edm | Genre::Eurobeat => 0.5,
             Genre::House => -0.5,
             // ディープハウスは落ち着いた曲 (勢いは低め)
@@ -174,7 +176,7 @@ impl Feel {
             _ => 0.0,
         };
         // テンポはジャンルの範囲の中での位置 (中央 0、端 ±1)
-        let (lo, hi) = super::bpm_range(s.genre);
+        let (lo, hi) = super::bpm_range(g);
         e += (s.tempo[0].bpm - (lo + hi) / 2.0) / ((hi - lo) / 2.0);
         e += (drop as f64 / s.bars as f64 - 0.3) * 4.0;
         e += (kicks - 3.0) / 1.5;
@@ -265,7 +267,8 @@ pub(crate) fn make_parts(
 ) -> (String, Vec<&'static Word>) {
     let feel = Feel::of(s);
     let v = vocab();
-    let mut rng = Rng::new(super::mixed_seed(s.genre, s.seed), "title");
+    let g = Genre::of_score(s);
+    let mut rng = Rng::new(super::mixed_seed(g, s.seed), "title");
     let ok: Vec<&Word> = v.iter().filter(|w| feel.fits(w)).collect();
     // テーマは、曲に合う語の多さとジャンルで重み付けする
     let mut names: Vec<&str> = v.iter().map(|w| w.theme).filter(|t| *t != "any").collect();
@@ -275,7 +278,7 @@ pub(crate) fn make_parts(
         .map(|&t| {
             let all = v.iter().filter(|w| w.theme == t).count() as f64;
             let fit = ok.iter().filter(|w| w.theme == t).count() as f64;
-            (t, theme_weight(t, s.genre) * (fit / all).powi(2))
+            (t, theme_weight(t, g) * (fit / all).powi(2))
         })
         .collect();
     let mut best = (String::new(), vec![]);

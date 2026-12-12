@@ -13,9 +13,9 @@
 //! - EQ はブーストしない (質感の「暗い」は EQ のローパスを足すだけ)。マスターのチェーンは変えない
 
 use super::Motion;
+use crate::Genre;
 use crate::compose::{Builder, Family, Plan, Rng, family};
 use crate::fx::FxSpec;
-use crate::score::Genre;
 
 /// 1 曲で揺れ物が掛かる役割の数の上限
 const MAX_MOTION: usize = 3;

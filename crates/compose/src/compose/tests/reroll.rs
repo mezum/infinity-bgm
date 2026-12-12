@@ -27,7 +27,8 @@ pub(super) fn simulate(seed: u64, genres: &[Genre], n: usize, max_rerolls: usize
     };
     for _ in 0..n {
         let t = Instant::now();
-        let s = e.next(genres, after.as_ref(), None);
+        let ids: Vec<_> = genres.iter().map(|g| g.id()).collect();
+        let s = e.next(&ids, after.as_ref(), None);
         let dt = t.elapsed().as_secs_f64();
         r.secs += dt;
         r.max_secs = r.max_secs.max(dt);
@@ -98,7 +99,7 @@ fn reroll_is_deterministic() {
     let mut e = Endless::new(11);
     e.note(&s);
     let f = Fingerprint::of(&s);
-    let next = Fingerprint::of(&e.next(&[Genre::Techno], Some(&After::of(&s)), None));
+    let next = Fingerprint::of(&e.next(&[Genre::Techno.id()], Some(&After::of(&s)), None));
     assert!(e.rerolls > 0 || next.closeness(std::slice::from_ref(&f)).0 == 0);
     assert!(next.closeness(std::slice::from_ref(&f)).0 == 0 || e.rerolls == REROLL_TRIES - 1);
 }

@@ -12,7 +12,7 @@
 use crate::compose::Link;
 use crate::fx::{BandLimit, Delay, FilterFx, Fx, FxSpec, Limiter, Reverb};
 use crate::render::{Ctx, RenderMeta, SAMPLE_RATE, render};
-use crate::score::{Genre, Score};
+use crate::score::{GenreId, Score};
 use crate::stretch::{Onset, Stretcher};
 use crate::synth::{FilterMode, Svf};
 use std::fmt;
@@ -109,7 +109,7 @@ fn toward(v: f64, target: f64, step: f64) -> f64 {
 /// レンダリング済みの 1 曲
 pub struct Song {
     pub title: String,
-    pub genre: Genre,
+    pub genre: GenreId,
     pub meta: RenderMeta,
     /// インターリーブのステレオ PCM
     pub pcm: Vec<f32>,
@@ -120,7 +120,7 @@ pub struct Song {
 }
 
 impl Song {
-    pub fn new(title: String, genre: Genre, meta: RenderMeta, pcm: Vec<f32>) -> Song {
+    pub fn new(title: String, genre: GenreId, meta: RenderMeta, pcm: Vec<f32>) -> Song {
         let wave = Arc::new(Waveform::new(&pcm, &meta));
         let onsets = crate::stretch::onsets(&pcm);
         Song {
@@ -2191,6 +2191,7 @@ fn measure_alignment(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compose::Genre;
     use crate::render::{KeyMark, SectionMark, TempoMark};
     use std::sync::OnceLock;
 
@@ -2203,7 +2204,7 @@ mod tests {
         let total = spb * 4 * bars as u64;
         Arc::new(Song::new(
             format!("{bpm}"),
-            Genre::House,
+            Genre::House.id(),
             RenderMeta {
                 sample_rate: SAMPLE_RATE,
                 total_frames: total,
@@ -3490,6 +3491,7 @@ mod tests {
     ) {
         use crate::compose::{After, endless};
         let mut next = endless(seed);
+        let genres: Vec<GenreId> = genres.iter().map(|g| g.id()).collect();
         let mut dj = Dj::new(seed);
         dj.set_transition(forced);
         let (mut after, mut prev): (Option<After>, Option<Arc<Song>>) = (None, None);
@@ -3501,7 +3503,7 @@ mod tests {
                 dj.next_link()
             };
             let s = next(
-                genres,
+                &genres,
                 after.clone().map(|a| After { link, ..a }).as_ref(),
                 None,
             );
@@ -3517,7 +3519,7 @@ mod tests {
             after = Some(After::of(&s));
             let r = crate::render::Renderer::new(&s).unwrap();
             let song = Arc::new(Song::new(s.title, s.genre, r.meta().clone(), vec![]));
-            songs.push((s.genre, song.meta.bpm_at(0)));
+            songs.push((Genre::of(s.genre).unwrap(), song.meta.bpm_at(0)));
             if let Some(a) = &prev {
                 if legacy {
                     dj.class = None;
@@ -3786,7 +3788,7 @@ mod tests {
                 end: meta.bars[(bar + bars - 1) as usize],
             })
             .collect();
-        Arc::new(Song::new(d.title.clone(), Genre::House, meta, vec![]))
+        Arc::new(Song::new(d.title.clone(), Genre::House.id(), meta, vec![]))
     }
 
     /// セットアップ (8 小節) のある曲: ミックスインはセットアップの頭、切る種類はセットアップを飛ばしてその次から入る。

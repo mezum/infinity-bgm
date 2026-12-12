@@ -8,7 +8,8 @@
 //! (sound.rs、docs/sound_design.md)。一覧と割り当ては docs/sound_design.md「ベースのリズムパターン」
 
 use super::{Builder, Family, Part, Plan, Rng, Sec, family};
-use crate::score::{Follow, Genre, Placement, Pos};
+use crate::Genre;
+use crate::score::{Follow, Placement, Pos};
 
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
 pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[

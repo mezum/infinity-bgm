@@ -12,9 +12,10 @@
 //!   上げない (`bell_highs`)。EQ はブーストしない (高域のシェルフは 0 dB を超えない。上向きはカットを浅くする・
 //!   シンセのカットオフを開く方で出す)
 
+use crate::Genre;
 use crate::compose::{Builder, Family, Plan, Rng, family};
 use crate::fx::FxSpec;
-use crate::score::{Genre, Instrument};
+use crate::score::Instrument;
 use crate::synth::{DrumParams, Preset, SynthParams};
 
 /// 揺らし方の区分

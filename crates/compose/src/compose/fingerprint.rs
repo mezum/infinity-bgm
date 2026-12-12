@@ -4,7 +4,8 @@
 
 use super::stats::{self, Ev};
 use super::transition::Fx;
-use crate::score::{Genre, Instrument, Score, SectionKind};
+use crate::score::{Instrument, Score, SectionKind};
+use crate::{Genre, GenreId};
 
 /// 主役の候補 (この順に、最初のドロップ相当で鳴るトラックを主旋律とみなす)
 pub(crate) const MAIN_ORDER: &[&str] = &[
@@ -42,18 +43,19 @@ pub const TOO_SIMILAR: f64 = 0.5;
 /// ドラムの型を「同じなら似ている」として比べる直近の曲数 (それより前・0 なら一致度の重みだけで見る)。
 /// チップチューンは 2A03 の 3 声のドラムの型 (`chip_section`) が 1 曲 1 つに決まっていて (直近 5 曲に同じ型 94%)、
 /// 避けようとすると毎回上限近くまで作曲するので比べない。ユーロビートは刻みの候補が少ない (ドロップで 6 通り程度。
-/// `rhythm::drum_choices`) ので直近 2 曲だけ (docs/variety.md 10 章)
-pub fn drums_recent(g: Genre) -> usize {
-    match g {
-        Genre::Chiptune => 0,
-        Genre::Eurobeat => 2,
+/// `rhythm::drum_choices`) ので直近 2 曲だけ (docs/variety.md 10 章)。登録簿に無いジャンルの譜面は 5
+pub fn drums_recent(g: GenreId) -> usize {
+    match Genre::of(g) {
+        Some(Genre::Chiptune) => 0,
+        Some(Genre::Eurobeat) => 2,
         _ => 5,
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fingerprint {
-    pub genre: Genre,
+    /// 登録簿の名前 (別名は正規の名前に直す)
+    pub genre: GenreId,
     /// 主旋律のトラックと音色 (lead なら主旋律の層も)。無ければ "-"
     pub lead: String,
     /// ドラムの型: 打楽器のトラックごとの、最初のドロップ相当の頭 4 小節の音の頭 (16 分)
@@ -239,7 +241,7 @@ impl Fingerprint {
         let k = &s.key[0];
         let bpm = s.tempo[0].bpm.round() as i32;
         Fingerprint {
-            genre: s.genre,
+            genre: Genre::of(s.genre).map_or(s.genre, Genre::id),
             lead,
             drums: drums.join(" "),
             kit: kit.join(" "),

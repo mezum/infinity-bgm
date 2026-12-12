@@ -13,8 +13,9 @@
 #![allow(clippy::needless_update)]
 
 use super::{Builder, Family, Plan, Rng, family};
+use crate::Genre;
 use crate::fx::{Comp, FxSpec};
-use crate::score::{Follow, Genre, Instrument};
+use crate::score::{Follow, Instrument};
 use crate::synth::{
     ChimeDir, DRUM_VARS, DrumKind, DrumKit, DrumParams, EnvParams, FilterMode, LfoParams, LfoWave,
     ModDst, ModRoute, ModSrc, NoiseKind, Preset, SynthParams, Wave,

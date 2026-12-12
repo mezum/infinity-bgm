@@ -13,7 +13,7 @@
 
 use crate::dj::{DeckView, Dj, Song, TempoMode, TransitionInfo, TransitionKind, TransitionRecord};
 use crate::render::{Renderer, SAMPLE_RATE};
-use crate::score::{Genre, Score};
+use crate::score::{GenreId, Score};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -100,7 +100,7 @@ pub enum Command {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SupplyOptions {
     /// 有効なジャンル (空なら全部)
-    pub genres: Vec<Genre>,
+    pub genres: Vec<GenreId>,
     /// 直前に用意した曲 (次の曲はこの曲と重なる)。ワーカーが曲を取るたびに入れる (キュー・スキップでも実際に
     /// 前に鳴る曲になる)
     pub after: Option<crate::compose::After>,
@@ -173,7 +173,7 @@ pub struct Status {
     pub current: Option<TrackStatus>,
     pub next: Option<TrackStatus>,
     /// レンダリング中の曲 (タイトル, ジャンル, 進捗 0〜1)。作曲 (譜面) ができた時点で入る
-    pub rendering: Option<(String, Genre, f32)>,
+    pub rendering: Option<(String, GenreId, f32)>,
     /// 進行中または予定のトランジション
     pub transition: Option<TransitionInfo>,
     /// スキップを受け付けて、次の曲のレンダリングを待っている (届き次第、次の小節頭から繋ぐ)
@@ -219,14 +219,14 @@ pub struct Status {
     /// 再生中の曲の譜面を保存したファイル (再開用。保存できなかった曲は None)
     pub current_score: Option<PathBuf>,
     /// 供給の設定 (有効なジャンル・明るさ。[`Command::SetSupply`] の最後の値)
-    pub genres: Vec<Genre>,
+    pub genres: Vec<GenreId>,
     pub mood: Option<i8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrackStatus {
     pub title: String,
-    pub genre: Genre,
+    pub genre: GenreId,
     /// 実際のテンポ (曲本来のテンポ × [`speed`](Self::speed))
     pub bpm: f64,
     /// 再生速度の倍率 (伸縮・重ねる繋ぎの可変速を含む。1 = 曲本来のテンポ)
@@ -466,7 +466,7 @@ impl Shared {
 
 enum FromWorker {
     /// 譜面ができてレンダリングを始めた (タイトル, ジャンル)
-    Started(String, Genre),
+    Started(String, GenreId),
     Saved(PathBuf),
     /// レンダリングした曲と、その譜面を保存したファイル (保存に失敗したら None)
     Done(Arc<Song>, Option<PathBuf>),

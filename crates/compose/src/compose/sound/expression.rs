@@ -15,8 +15,9 @@
 //! - 乱数は専用の系列 (`expression`。ドラムの刻みの変種は `expression-groove`)。既存の乱数の並びは変わらない
 
 use super::vary::{Role, role};
+use crate::Genre;
 use crate::compose::{Builder, Family, Part, Plan, Rng, family};
-use crate::score::{Genre, Instrument, Pitch, Token};
+use crate::score::{Instrument, Pitch, Token};
 use crate::synth::{FilterMode, ModDst, ModRoute, ModSrc};
 use std::collections::{BTreeMap, BTreeSet};
 

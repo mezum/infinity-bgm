@@ -1,7 +1,7 @@
 //! 前回の続きから再開するための状態ファイル (`<保存先>/resume.state`、中身は YAML)。
 //! GUI が数秒ごとに書き、`--resume` で読む (自動更新の `live` コマンドが再起動のときに付ける)
 
-use crate::score::Genre;
+use crate::score::GenreId;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -22,8 +22,8 @@ pub struct ResumeState {
     pub position: f64,
     /// 固定したトランジションの種類 (None = 自動)
     pub transition: Option<String>,
-    /// 有効なジャンル (空なら全部)
-    pub genres: Vec<Genre>,
+    /// 有効なジャンル (登録簿の名前。空なら全部)
+    pub genres: Vec<GenreId>,
     /// 明るさの設定 (-2〜2、None = おまかせ)
     pub mood: Option<i8>,
 }
@@ -120,7 +120,7 @@ mod tests {
             title: "Neon".into(),
             position: 83.5,
             transition: Some("long_mix".into()),
-            genres: vec![Genre::House, Genre::Trance],
+            genres: vec![GenreId::new("house"), GenreId::new("trance")],
             mood: Some(-1),
         };
         write(&p, &st).unwrap();
@@ -166,15 +166,16 @@ mod tests {
         let p = path(&d);
         assert!(read(&p).is_err());
         std::fs::create_dir_all(&d).unwrap();
-        for bad in [
-            "volume: [",
-            "\u{0}\u{1}",
-            "genres: [nosuchgenre]",
-            "- 1\n- 2",
-        ] {
+        for bad in ["volume: [", "\u{0}\u{1}", "- 1\n- 2"] {
             std::fs::write(&p, bad).unwrap();
             assert!(read(&p).is_err(), "{bad:?}");
         }
+        // 登録簿に無いジャンル (外したプラグインのジャンルなど) も読める (GUI のトグルでは無視する)
+        std::fs::write(&p, "genres: [nosuchgenre, house]\n").unwrap();
+        assert_eq!(
+            read(&p).unwrap().genres,
+            [GenreId::new("nosuchgenre"), GenreId::new("house")]
+        );
         // 足りない項目は既定値、範囲外は収める
         std::fs::write(&p, "volume: 7\nposition: -3\nmood: 9\nunknown_field: 1\n").unwrap();
         let st = read(&p).unwrap();

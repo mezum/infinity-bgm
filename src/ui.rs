@@ -99,7 +99,7 @@ pub fn supply_options(on: &[bool], mood: Option<i8>) -> engine::SupplyOptions {
             .iter()
             .zip(on)
             .filter(|(_, on)| **on)
-            .map(|(d, _)| d.genre)
+            .map(|(d, _)| d.id)
             .collect(),
         after: None,
         mood,
@@ -140,7 +140,7 @@ impl TrackView {
         };
         TrackView {
             title: t.title.clone(),
-            genre: t.genre.label().into(),
+            genre: crate::compose::genre_label(t.genre).into(),
             // 実際のテンポ。伸縮・可変速で本来のテンポから 0.05% 以上ずれていれば倍率も出す
             tempo: match t.speed {
                 v if (v - 1.0).abs() < 0.0005 => format!("{:.0} bpm", t.bpm),
@@ -692,7 +692,7 @@ impl Sigs {
         self.next.set(match (&s.next, &s.rendering) {
             (None, Some((t, g, _))) => TrackView {
                 title: t.clone(),
-                genre: g.label().into(),
+                genre: crate::compose::genre_label(*g).into(),
                 ..TrackView::default()
             },
             (n, _) => TrackView::new(n.as_ref(), "(未定)"),
@@ -2068,7 +2068,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 if !rs.genres.is_empty() {
                     genres = crate::compose::genres()
                         .iter()
-                        .map(|d| rs.genres.contains(&d.genre))
+                        .map(|d| {
+                            // 別名は正規の名前に直して比べる。登録簿に無い名前 (外したジャンル) は無視
+                            rs.genres.iter().any(|g| {
+                                crate::compose::find_genre(g.as_str()).is_some_and(|x| x.id == d.id)
+                            })
+                        })
                         .collect();
                 }
                 match rs.score.as_ref().map(|p| (p, engine::load_score(p))) {
@@ -2181,9 +2186,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compose::GENRES;
+    use crate::compose::{GENRES, Genre};
     use crate::engine::SupplyOptions;
-    use crate::score::Genre;
     use anti_webui::core::Ui;
     use anti_webui::core::event::{Modifiers, PointerButton, WindowEvent};
     use anti_webui::core::geometry::{PointF, Scale, SizeI};
@@ -2195,7 +2199,7 @@ mod tests {
         Status {
             current: Some(TrackStatus {
                 title: "Neon Highway".into(),
-                genre: Genre::Trance,
+                genre: Genre::Trance.id(),
                 bpm: 138.0,
                 speed: 1.0,
                 key: "A minor".into(),
@@ -2206,7 +2210,7 @@ mod tests {
                 mood: None,
             }),
             // 次の曲は譜面ができてレンダリング中
-            rendering: Some(("Sunset Drive".into(), Genre::Techno, 0.4)),
+            rendering: Some(("Sunset Drive".into(), Genre::Techno.id(), 0.4)),
             device: "テスト出力".into(),
             sample_rate: 48_000,
             ..Status::default()
@@ -2348,7 +2352,11 @@ mod tests {
 
         click(&mut ui, "House");
         let without_house = SupplyOptions {
-            genres: GENRES.into_iter().filter(|&g| g != Genre::House).collect(),
+            genres: GENRES
+                .into_iter()
+                .filter(|&g| g != Genre::House)
+                .map(Genre::id)
+                .collect(),
             after: None,
             mood: None,
         };
@@ -2728,7 +2736,7 @@ mod tests {
         );
         assert_eq!(
             supply_options(&GENRES.map(|g| g == Genre::Eurobeat), None).genres,
-            vec![Genre::Eurobeat]
+            vec![Genre::Eurobeat.id()]
         );
     }
 
@@ -2736,12 +2744,12 @@ mod tests {
     fn supplier_follows_genres() {
         let mut sup = supplier(1, vec![], vec![]);
         let house = SupplyOptions {
-            genres: vec![Genre::House],
+            genres: vec![Genre::House.id()],
             after: None,
             mood: None,
         };
         for _ in 0..3 {
-            assert_eq!(sup(&house).unwrap().genre, Genre::House);
+            assert_eq!(sup(&house).unwrap().genre, Genre::House.id());
         }
         // 毎回違う曲になる
         let all = SupplyOptions::default();
@@ -2752,7 +2760,7 @@ mod tests {
     #[test]
     fn supplier_avoids_resumed_history() {
         let house = SupplyOptions {
-            genres: vec![Genre::House],
+            genres: vec![Genre::House.id()],
             after: None,
             mood: None,
         };

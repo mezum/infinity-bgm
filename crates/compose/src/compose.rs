@@ -31,13 +31,15 @@ pub use stats::{
 
 use crate::fx::{FilterFx, FxSpec};
 use crate::score::{
-    Chord, ChordBars, ChordProg, Clip, Curve, Follow, Genre, Instrument, KeyChange, Master, Meter,
+    Chord, ChordBars, ChordProg, Clip, Curve, Follow, Instrument, KeyChange, Master, Meter,
     MeterChange, NoteSeq, Placement, Pos, Root, Scale, Score, Section, SectionKind, TempoChange,
     Track,
 };
 use crate::synth::FilterMode;
 pub use fingerprint::{Fingerprint, TOO_SIMILAR};
-pub use genre::{GenreDef, find_genre, genre_names, genres, parse_genre};
+pub use genre::{
+    GENRES, Genre, GenreDef, GenreId, find_genre, genre_label, genre_names, genres, parse_genre,
+};
 use melody::{BAR, Note};
 use std::collections::BTreeMap;
 
@@ -121,8 +123,8 @@ pub struct After {
     pub tail: u16,
     /// 最後のテンポ
     pub bpm: f64,
-    /// 前の曲のジャンル (重ねる繋ぎで次のジャンルを選ぶときに使う)
-    pub genre: Genre,
+    /// 前の曲のジャンル (重ねる繋ぎで次のジャンルを選ぶときに使う。登録簿の名前、別名は正規の名前に直す)
+    pub genre: GenreId,
     /// 最後のキーの「相対長調の主音」のピッチクラス (短調系は主音 +3。dj の key_class と同じ)
     pub key_class: i32,
     /// 最後の 16 小節のコードの構成音 (絶対的なピッチクラスのビットマスク、小節ごと。足りなければ前を 0 で埋める)
@@ -153,7 +155,7 @@ impl After {
             link: Link::Overlap,
             tail,
             bpm: s.tempo.last().unwrap().bpm,
-            genre: s.genre,
+            genre: Genre::of(s.genre).map_or(s.genre, Genre::id),
             key_class: (k.root.midi + class_offset(k.scale)).rem_euclid(12),
             bars,
         }
@@ -171,9 +173,6 @@ pub fn class_offset(scale: Scale) -> i32 {
         _ => 0,
     }
 }
-
-/// 生成できるジャンル
-pub const GENRES: [Genre; Genre::ALL.len()] = Genre::ALL;
 
 /// ジャンルの系統 (編曲の骨組み)。`g == Genre::X` で「その他」に落とさず、新しいジャンルは系統を 1 回選ぶ
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,15 +260,13 @@ impl Endless {
         }
     }
 
-    /// 次の曲。`after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)、`mood` は明るさの設定 ([`Options::mood`])
-    pub fn next(&mut self, genres: &[Genre], after: Option<&After>, mood: Option<i8>) -> Score {
+    /// 次の曲。`genres` は有効なジャンル (登録簿の名前。空・どれも登録簿に無ければ全部)、
+    /// `after` は前の曲 (あればテンポ・キー・イントロのコードを合わせる)、`mood` は明るさの設定 ([`Options::mood`])
+    pub fn next(&mut self, genres: &[GenreId], after: Option<&After>, mood: Option<i8>) -> Score {
         self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let z = splitmix(self.state);
-        let pool = if genres.is_empty() {
-            &GENRES[..]
-        } else {
-            genres
-        };
+        let pool: Vec<Genre> = genres.iter().filter_map(|&g| Genre::of(g)).collect();
+        let pool = if pool.is_empty() { &GENRES[..] } else { &pool };
         let opts = Options {
             after: after.cloned(),
             avoid_words: self.words.iter().cloned().collect(),
@@ -309,7 +306,7 @@ impl Endless {
         let (s, f, _, k) = best.unwrap();
         self.rerolls = k;
         self.remember(f);
-        self.genres.push_back(s.genre);
+        self.genres.push_back(Genre::of_score(&s));
         if self.genres.len() > 10 {
             self.genres.pop_front();
         }
@@ -328,7 +325,7 @@ impl Endless {
 }
 
 /// [`Endless`] を関数にしたもの (選び直しの回数・[`Endless::note`] を使わない呼び出し元用)
-pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>, Option<i8>) -> Score + Send {
+pub fn endless(seed: u64) -> impl FnMut(&[GenreId], Option<&After>, Option<i8>) -> Score + Send {
     let mut e = Endless::new(seed);
     move |genres, after, mood| e.next(genres, after, mood)
 }
@@ -353,10 +350,13 @@ pub fn next_genre(pool: &[Genre], after: Option<&After>, recent: &[Genre], r: f6
                 a.bpm >= lo - OVERLAP_STEP && a.bpm <= hi + OVERLAP_STEP
             };
             let n = pool.len() as f64;
-            let others = pool.iter().filter(|&&g| g != a.genre && near(g)).count() as f64;
+            let others = pool
+                .iter()
+                .filter(|&&g| g.id() != a.genre && near(g))
+                .count() as f64;
             pool.iter()
                 .map(|&g| match g {
-                    _ if g == a.genre && near(g) => 1.0 - others / n,
+                    _ if g.id() == a.genre && near(g) => 1.0 - others / n,
                     _ if near(g) => 1.0 / n,
                     _ => 0.0,
                 })
@@ -5089,7 +5089,7 @@ impl Builder {
         }
         Score {
             title: p.title.clone(),
-            genre: p.genre,
+            genre: p.genre.id(),
             seed: p.seed,
             mood: None,
             bars: p.bars,

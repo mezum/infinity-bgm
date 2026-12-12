@@ -7,7 +7,8 @@
 //! 根拠と頻度は docs/harmony.md。
 
 use super::{Family, Rng, family};
-use crate::score::{Chord, Genre, Scale};
+use crate::Genre;
+use crate::score::{Chord, Scale};
 
 /// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、
 /// そうでなければ半音上げ (`#`) で書く
