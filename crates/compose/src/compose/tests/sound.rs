@@ -245,7 +245,7 @@ fn new_sounds_sane() {
 }
 
 /// (追加したプリセット, オクターブ下げ, 比べる既存のプリセット = 同じトラックのもう一方の候補)
-pub(super) const NEW_PRESETS: [(&str, i32, &str); 12] = [
+pub(super) const NEW_PRESETS: [(&str, i32, &str); 15] = [
     ("synth_saw_bass", 2, "synth_bass"),
     ("synth_poly_pad", 0, "synth_pad"),
     ("synth_square_lead", 0, "synth_lead"),
@@ -258,6 +258,10 @@ pub(super) const NEW_PRESETS: [(&str, i32, &str); 12] = [
     ("techno_perc_stab", 0, "techno_stab"),
     ("deep_chord_stab", 0, "deep_stab"),
     ("dub_air_pad", 0, "dub_pad"),
+    // サイの音色を他のジャンルの候補に (テクノのアルペジオ・トランスのベースとアルペジオ)
+    ("psy_acid", 0, "techno_pluck"),
+    ("psy_bass", 2, "trance_rolling_bass"),
+    ("psy_fm", 0, "trance_pluck"),
 ];
 
 /// 1 音色のソロ (`new_sounds_sane` と同じフレーズ: 8 分の上下 + 全音符の和音)
@@ -331,6 +335,9 @@ fn new_presets_level_matched() {
         "techno_pulse_drone" => techno::PULSE_DRONE_GAIN,
         "techno_fm_pluck" => techno::FM_PLUCK_GAIN,
         "dub_bell_keys" => dubstep::BELL_KEYS_GAIN,
+        "psy_acid" => techno::PSY_ACID_GAIN,
+        "psy_bass" => crate::compose::sound::PSY_ROLL_GAIN,
+        "psy_fm" => crate::compose::sound::PSY_FM_ARP_GAIN,
         _ => unreachable!(),
     };
     let mut bad = vec![];

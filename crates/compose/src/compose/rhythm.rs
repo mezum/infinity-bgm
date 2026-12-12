@@ -703,6 +703,12 @@ pub(crate) const DRUMS: &[(&str, &str, &str)] = &[
         ".:16 . x . . . . x . . x . . . . x | .:16 . x . . . . x . . . . x . x .",
         "perc_house",
     ),
+    // サイのトライバルの 16 分のシンコペーション (ハウスの型と同じ 2 小節)
+    (
+        "perc_house3",
+        ".:16 . x . . x@70 . x . . x . x@70 . x . | .:16 . x . . x@70 . x . . x . x@70 . x .",
+        "perc_house",
+    ),
     (
         "perc_trance2",
         ".:16 . . x . . x . . . . x . . x .",
@@ -736,7 +742,13 @@ fn drum_choices(g: Genre) -> Option<DrumChoices> {
     const KEEP: &[&str] = &[];
     const BACK: &[&str] = &["backbeat"];
     Some(match g {
-        Genre::House => [HAT16, HAT8, CLAP, OFF, &["perc_house", "perc_house2"]],
+        Genre::House => [
+            HAT16,
+            HAT8,
+            CLAP,
+            OFF,
+            &["perc_house", "perc_house2", "perc_house3"],
+        ],
         Genre::DeepHouse => [HAT16, HAT8, CLAP, OFF, KEEP],
         // ニューディスコ・シンセウェーブは 2・4 拍だけのクラップ / ゲートのスネアが型 (`nudisco_sound`・`synthwave_sound`)
         Genre::NuDisco => [HAT16, HAT8, BACK, OFF, KEEP],

@@ -1858,7 +1858,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             bass: rng.pick(rhythm::main_choices(genre)),
             chords: rng.pick(&["tstab_dub", "tstab_off", "tstab_332"]),
             arp: rng.pick(&["arp_pedal", "arp_techno", "arp_oct"]),
-            perc: rng.pick(&["perc_techno", "ride_eighths"]),
+            perc: rng.pick(&["perc_techno", "ride_eighths", "perc_psy"]),
         },
         // ディープハウス: 9 度を積んだスタブ (裏・付点 8 分・頭の手前の 16 分)。アルペジオは使わない
         Genre::DeepHouse => Kit {
@@ -4011,6 +4011,10 @@ const PATTERNS: &[(&str, &str)] = &[
     ("arp_techno", "1:16 8 5 3 1 8 5 3 1 8 5 3 1 8 5 3"),
     // パーカッション: 3/16 の周期のリム・タム / 8 分のライド (表を弱く)
     ("perc_techno", "x:16 . . x . . x . . x . . x . . ."),
+    // --- サイケデリックトランス (テクノのパーカッションの候補にも) ---
+    // パーカッション: トライバルの 16 分のシンコペーション / ギャロップ
+    ("perc_psy", ".:16 . x . . x@70 . x . . x . x@70 . x ."),
+    ("perc_psy2", "x:16 . x x . . x . x . x x . . x ."),
     // --- ディープハウス ---
     // スタブ (follow: chord): 9 度を積んだ m9 / maj9 (`dstab_*`) と、9 度が根音の半音上になる和音の区間用の 4 和音
     // (`dstab_*7`。編曲の後に sound::deephouse::safe_ninths が差し替える)。8 分の裏 2 発 / 3-3 の 3 発 / 次の小節への

@@ -90,6 +90,10 @@ fn fit_bass(g: Genre, pattern: &str, bass: Bass) -> Bass {
     }
 }
 
+/// 他のジャンルに足したサイの音色の音量の倍率 (同じフレーズのソロの RMS を元の候補に揃える。`new_presets_level_matched`)
+pub(crate) const PSY_ROLL_GAIN: f32 = 1.51;
+pub(crate) const PSY_FM_ARP_GAIN: f32 = 0.55;
+
 fn synth(preset: Option<Preset>, f: impl FnOnce(&mut SynthParams)) -> Instrument {
     let mut p = Preset::base(preset);
     p.preset = preset;
@@ -246,6 +250,8 @@ enum Bass {
     HouseOrgan,
     /// FM ベース (ハウス。DX100 / TX81Z 風の頭だけ明るい短いベース)
     HouseFm,
+    /// サイの短いプラックのベース (`psy_bass`。トランスのローリングの別案)
+    PsyRoll,
     /// ローリングベース (トランス)
     TranceRolling,
     /// 歪ませたミッドベース (EDM、8 分でフィルタがうなる)
@@ -278,6 +284,8 @@ enum Arp {
     Ks,
     /// 三角波の短い減衰
     Tri,
+    /// うなる FM のシーケンス (`psy_fm`。トランスのプラックの別案)
+    PsyFm,
 }
 
 /// 曲ごとの音色とチェーンの選択
@@ -344,7 +352,12 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
             Bass::HouseFm,
             Bass::SawPluck,
         ][..],
-        Trance => &[Bass::TranceRolling, Bass::TranceRolling, Bass::Acid],
+        Trance => &[
+            Bass::TranceRolling,
+            Bass::TranceRolling,
+            Bass::Acid,
+            Bass::PsyRoll,
+        ],
         Edm => &[Bass::Growl, Bass::Reese, Bass::SawDrive],
         // ユーロビートのベースは硬い FM が定番 (オクターブベースの saw と半々より FM 寄りに)
         Eurobeat => &[Bass::Octave, Bass::Fm, Bass::Fm],
@@ -379,7 +392,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Psytrance => &[Chords::Stab], // 使わない
     });
     let arp = *rng.pick(match g {
-        Trance => &[Arp::Pluck, Arp::Pluck, Arp::Bell][..],
+        Trance => &[Arp::Pluck, Arp::Pluck, Arp::Bell, Arp::PsyFm][..],
         Edm => &[Arp::EdmPluck, Arp::EdmPluck],
         Eurobeat => &[Arp::Ks, Arp::Tri],
         _ => &[Arp::Pluck],
@@ -1490,6 +1503,19 @@ fn bass(b: &mut Builder, g: Genre, sd: &Sound, p: &Plan) {
                 sc(10.0),
             ],
         ),
+        // サイの短いプラック: キックの間で切れる短い音なのでドライブは浅く。音量はトランスのローリングに揃える
+        Bass::PsyRoll => (
+            synth(Some(Preset::PsyBass), |_| {}),
+            0.27 * PSY_ROLL_GAIN,
+            vec![
+                fx!(Drive {
+                    amount: 1.5,
+                    mix: 0.2
+                }),
+                tidy(35.0),
+                sc(8.0),
+            ],
+        ),
         Bass::Growl => (
             synth(Some(Preset::BigroomGrowl), |s| {
                 adsr(s, 0.003, 0.2, 0.9, 0.06);
@@ -1838,6 +1864,12 @@ fn arp(b: &mut Builder, g: Genre, sd: &Sound) {
             }),
             0.16,
             200.0,
+        ),
+        // うなる FM のシーケンス (サイから): 4 声。音量はトランスのプラックに揃える
+        Arp::PsyFm => (
+            synth(Some(Preset::PsyFm), |s| s.voices = 4),
+            0.105 * PSY_FM_ARP_GAIN,
+            250.0,
         ),
     };
     // ベルはシンセのフィルタをセクションのオートメーション (〜7 kHz) が開けてしまうので、チェーンの EQ でも

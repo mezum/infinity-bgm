@@ -2007,6 +2007,24 @@ lead の高域の調整 (`nudisco_sound`): 最初はバンドパス 1.2 kHz + 1 
 - フリギア・ドミナント (スケールの追加が要る)、映画の台詞のサンプル (合成だけの方針)、24 dB/oct のフィルタ・LFO のサンプル&ホールド (new_genres.md 5 章の 10・12)。
 - ブレイクの後半の 8 分裏のハット (ハウス系の扱い): サイのブレイクは長く静かなのでトランスと同じく入れない。
 
+#### サイの音色の横展開 (2026-12)
+
+サイケデリックトランスで足した音を、合う既存のジャンルの候補に足した (新しい仕組みは作らず、既存の候補の表に行を足しただけ)。音量の倍率は同じフレーズのソロの RMS を元の候補に揃える (`new_presets_level_matched` の `NEW_PRESETS` に 3 行)。
+
+| ジャンル | 役割 | 足した候補 | 倍率 | 候補の表 |
+|---|---|---|---|---|
+| テクノ | アルペジオ | `psy_acid` (16 分のアシッド) | 0.62 (`techno::PSY_ACID_GAIN`、techno_pluck 比 +4.2 dB) | `techno.rs` の `preset:techno` の arp (techno_pluck / techno_fm_pluck / psy_acid) |
+| テクノ | パーカッション | `perc_psy` (トライバルの 16 分のシンコペーション) | — | `Kit` の perc (perc_techno / ride_eighths / perc_psy)。型は compose.rs の共通の表に移した |
+| トランス | ベース | `psy_bass` (`Bass::PsyRoll`、浅いドライブ・サイドチェイン 8 dB) | 1.51 (`PSY_ROLL_GAIN`、trance_rolling_bass 比 -3.6 dB) | `choose` の Trance の bass (rolling ×2 / acid / psy) |
+| トランス | アルペジオ | `psy_fm` (`Arp::PsyFm`、4 声) | 0.55 (`PSY_FM_ARP_GAIN`、trance_pluck 比 +5.2 dB) | `choose` の Trance の arp (pluck ×2 / bell / psy_fm) |
+| ハウス | パーカッション | `perc_house3` (サイのトライバルの型を 2 小節に) | — | `rhythm::drum_choices` の House のパーカッション (perc_house / perc_house2 / perc_house3) |
+
+上物の型 (`uppers::TABLE`) は psy の行が (track, preset) で引くので、テクノの arp の `psy_acid`・トランスの bass の `psy_bass`・arp の `psy_fm` にもそのまま型が付く。
+
+譜面が変わったのはハウス・テクノ・トランスだけ (10 ジャンル × seed 1・2・3・7・11・42 と明るさ 1 / 5 と --after の 90 曲で、ハウス 3・テクノ 7・トランス 4 曲が変わった。乱数の引き方は変えていないが、候補の数が増えたので選ばれる音色・型が変わる)。他の 7 ジャンルとサイの譜面、examples / fixtures の PCM は同じ。新しい音が出る曲の音量 (render): テクノ seed 2 / 11 / 42 (psy_acid) -15.6 / -15.4 / -16.6 dBFS、トランス seed 1 / 3 (psy_bass) -16.0 / -14.8・seed 2 (psy_fm) -15.8、ハウス seed 7 (perc_house3) -16.7、peak はどれも -1.0 dBFS。
+
+効果音 (`psy_zap`) は EDM・トランスには足していない: 両方とも合いの手の orch はオケヒ (`orch_hit`) が型で、ドロップに別の効果音のトラックを足すのは新しい置き場所になるため。
+
 ## ベル系の高音 (2026-12)
 
 要望: 「配信中にベル系の高音が耳痛かったと意見があり、自分もそう思ったので、今の音にローパスかけた方が良いかも。」
