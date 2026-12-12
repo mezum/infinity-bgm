@@ -138,17 +138,9 @@ clips:
     pickup: 4.0
     notes: x:1
   harm1:
-    notes: .:1 | 7:8.@60 7,@60 2:2@60~ 2:8@60
-  harm2:
-    notes: .:1 | 7:8.@60 7,@60 2:4.@60 .:4
-  harm3:
-    notes: 6,@60 6,:8.@60 1:16@60 .:2 | .:1
-  harm4:
-    notes: .:1 | .:2 3,:4.@60 .:8
+    notes: .:1 | 4:8.@60 1@60 6,:2@60 .:8
   harmb1:
-    notes: .:1 | 5:8.@52 .:2. .:16
-  harmb2:
-    notes: .:1 | .:2 5,:4.@52 .:8
+    notes: .:1 | 1:8.@52 .:2. .:16
   hit:
     notes: x:1
   hold_0:
@@ -337,6 +329,8 @@ clips:
     env: 0=2.92 63.9375=2.92
   hold_200:
     env: 0=200 1=200
+  hold_2000_31.9375:
+    env: 0=2000 31.9375=2000
   hold_200_95.9375:
     env: 0=200 95.9375=200
   hold_2_31.9375:
@@ -349,27 +343,32 @@ clips:
     env: 0=3.548 63.9375=3.548
   hold_30:
     env: 0=30 1=30
-  hold_3000_31.9375:
-    env: 0=3000 31.9375=3000
   hold_4_63.9375:
     env: 0=4 63.9375=4
   hold_5500_31.9375:
     env: 0=5500 31.9375=5500
   hook1:
     pickup: 1.0
-    notes: 5,@93 | 1:8.@94 2@92 3:4@98 6:4.@113 | 7:8.@104 6 5:2@109~ 5:8@95
+    notes: 1:8@87 2@90 | 3:8.@102 2@94 3:4@107 3:4.@107 | 4:8.@109 2@94 3:2@111~ 3:8@96
   hook2:
-    notes: 1:8.@93 4@96 4:4@99 6:4.@105 | 1':8.@104 7:8 .:16 6:2@108~ 6:8@94
+    notes: 4:8.@101 3:8@88 .:16 4:4@97 4:4.@101 | 6:8.@111 5@101 4:2@105~ 4:8@94
   hook3:
-    notes: 1:8.@94 2@89 3:4@95 6:4.@109 | 2':8.@110 5@98 7:2@109~ 7:8@93
+    notes: 3:8.@96 6@103 6:4@111 3:4.@106 | 3:8.@99 2@90 3:2@102~ 3:8@91
   hook4:
-    notes: 1@98 4:8.@96 3:8@94 .:16 4:8@95 5:4@102 | 1':8.@110 5@101 5:2@107~ 5:8@95
+    notes: >-
+      2:4.@107 1:8@93 2:8.@102 2:4~ 2:16@91 | 3:8.@111 1@91 2:4@101~ 2:16@92 3:4@111~
+      3:16@98
   hook5:
-    notes: 1:8.@93 2@92 3:4@97 6:4.@107 | 7:8.@105 6@101 5:2@108~ 5:8@96
+    notes: 3:8.@99 2@89 3:4@101 3:4.@106 | 4:8.@110 2@92 3:2@110~ 3:8@91
   hook6:
-    notes: 1@102 4:8.@106 3:8@94 .:16 4:8@98 5:4@111 | 1@98 2:8@91 3@99 1:2
+    notes: 3:8.@96 6@103 1':4@107 3:4.@101 | 5:8.@106 2@91 3:2@103~ 3:8@92
   hook7:
-    notes: 1:8.@92 2@94 3:4@95 6:4.@105 | 5':8.@110 5@96 7:2@108~ 7:8@98
+    notes: 2:4.@107 1:8@88 2:8.@103 2:4@102~ 2:16@92 | 3:4.@118 1:2@98~ 1:8@88
+  hook8:
+    pickup: 1.0
+    notes: 2:8@89 2@88 | 3:8.@104 2@94 3:4@106 3:4.@109 | 4:8.@111 2@93 3:2@108~ 3:8@95
+  hook9:
+    notes: 3:8.@99 6@99 3':4@107 3:4.@102 | 5:8.@99 2@95 3:2@106~ 3:8@92
   offbeat:
     notes: .:8 x@102 . x@99 . x@101 . x@98
   on3:
@@ -401,19 +400,19 @@ clips:
   ramp_0_7_8:
     env: 0=0 32=7
   rise1:
-    notes: 3,:1@95 | 5,@105
+    notes: 3,:1@96 | 5,@104
   rise2:
-    notes: 5,:1@104 | 3,@96
+    notes: 5,:1@95 | 1@105
   rise3:
-    notes: 5,:1@102 | 5,@98
+    notes: 1:1@104 | 5,@96
   rise4:
-    notes: 1:1@105 | 7,@95
+    notes: 7,:1@99 | 7,@101
   rise5:
-    notes: 7,:1@95 | 1@105
+    notes: 1:1@105 | 7,@95
   rise6:
-    notes: 7,:1@106 | 7,:2@97 2:4@97 .
+    notes: 7,:1@102 | 1:2@102 2:4@95 .
   rise7:
-    notes: 1:1@106 | 7,:2@96 2:4@98 .
+    notes: 1:1@104 | 1:2@98 2:4@98 .
   riser8:
     notes: x:31b
   roll8:
@@ -449,13 +448,11 @@ clips:
     env: 0=400 32=6000
     curve: exp
   tease1:
-    notes: 1:8.@90 2@92 3:4@102 5:4.@115 | .:1
-  tease2:
-    notes: 1:8.@92 2@93 3:4@101 6:4.@113 | .:1
+    notes: 3:8. 2@87 3:4@103 3:4.@109 | .:1
   theme1:
-    notes: 1:4.@107 3@93 3:4@98~ | 3@104 6:2.@102 | 7:4.@103 5@91 5:4@99~ | 5:1@103
+    notes: 3:4.@103 3@89 3:4@99~ | 3@104 1:2. | 4:4.@107 2@94 3:4@97~ | 3:1@106
   theme2:
-    notes: 1:4.@106 4@93 4:4~ | 4@105 6:2.@99 | 1':4.@105 6@92 6:4@97~ | 6:1@101
+    notes: 4:4.@106 4@90 6:4@97~ | 6@106 4:2.@97 | 6:4.@101 4@93 4:4@102~ | 4:1@106
   wob_0.167x2_0.250x2_0.500x2_0.333x2_0.250x2_0.167x1_0.125x5:
     env: >-
       0=0.16666667 2=0.16666667 2=0.25 4=0.25 4=0.5 6=0.5 6=0.33333334 8=0.33333334
@@ -629,10 +626,10 @@ tracks:
   - {type: notepan, depth: 0.85}
   - {type: delay, feedback: 0.29, mix: 0.12, lowcut: 300.0}
   clips:
-  - {clip: perc_dub_trip, at: 17, loop: 16}
+  - {clip: perc_dub_trip, at: 25, loop: 8}
   - {clip: perc_dub_trip, at: 41, loop: 8}
-  - {clip: perc_dub_trip, at: 65, loop: 16}
-  - {clip: perc_dub_trip, at: 97, loop: 16}
+  - {clip: perc_dub_trip, at: 73, loop: 8}
+  - {clip: perc_dub_trip, at: 105, loop: 8}
   - {clip: dub_mute_12-16, at: 17, param: input}
   - {clip: dub_mute_8-16, at: 73, param: input}
   - {clip: dub_mute_12-16, at: 105, param: input}
@@ -901,11 +898,11 @@ tracks:
   - {clip: pad, at: 113, loop: 7, follow: chord_near}
   - {clip: chord_hit, at: 120, follow: chord_near}
   - {clip: sweep_300_2500_8, at: 9, param: filter.cutoff}
-  - {clip: hold_5500_31.9375, at: 17, param: filter.cutoff}
+  - {clip: hold_2000_31.9375, at: 17, param: filter.cutoff}
   - {clip: hold_2.239_63.9375, at: 17, param: fx.width2.amount}
   - {clip: hold_0.038_63.9375, at: 17, param: volume}
   - {clip: dub_mute_12-16, at: 17, param: input}
-  - {clip: hold_3000_31.9375, at: 25, param: filter.cutoff}
+  - {clip: hold_5500_31.9375, at: 25, param: filter.cutoff}
   - {clip: hold_1200_63.9375, at: 33, param: filter.cutoff}
   - {clip: hold_1_63.9375, at: 33, param: fx.width2.amount}
   - {clip: hold_0.1176_63.9375, at: 33, param: volume}
@@ -914,10 +911,10 @@ tracks:
   - {clip: hold_0.033_63.9375, at: 49, param: volume}
   - {clip: hold_3.548_63.9375, at: 49, param: fx.width2.amount}
   - {clip: hold_0.28_63.9375, at: 65, param: fx.reverb.mix}
-  - {clip: hold_5500_31.9375, at: 65, param: filter.cutoff}
+  - {clip: hold_2000_31.9375, at: 65, param: filter.cutoff}
   - {clip: hold_2.239_95.9375, at: 65, param: fx.width2.amount}
   - {clip: hold_0.038_63.9375, at: 65, param: volume}
-  - {clip: hold_3000_31.9375, at: 73, param: filter.cutoff}
+  - {clip: hold_5500_31.9375, at: 73, param: filter.cutoff}
   - {clip: dub_mute_8-16, at: 73, param: input}
   - {clip: sweep_300_3500_8, at: 81, param: filter.cutoff}
   - {clip: hold_0.45_31.9375, at: 81, param: fx.reverb.mix}
@@ -931,10 +928,10 @@ tracks:
   - {clip: hold_3.548_31.9375, at: 89, param: fx.width2.amount}
   - {clip: hold_0.28, at: 97, param: fx.reverb.mix}
   - {clip: hold_0.4, at: 97, param: fx.duck.depth}
-  - {clip: hold_5500_31.9375, at: 97, param: filter.cutoff}
+  - {clip: hold_2000_31.9375, at: 97, param: filter.cutoff}
   - {clip: hold_2.239, at: 97, param: fx.width2.amount}
   - {clip: hold_0.038_63.9375, at: 97, param: volume}
-  - {clip: hold_3000_31.9375, at: 105, param: filter.cutoff}
+  - {clip: hold_5500_31.9375, at: 105, param: filter.cutoff}
   - {clip: dub_mute_12-16, at: 105, param: input}
   - {clip: sweep_3000_400_8, at: 113, param: filter.cutoff}
   - {clip: hold_0.053, at: 113, param: volume}
@@ -962,10 +959,10 @@ tracks:
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
   clips:
-  - {clip: pad, at: 17, loop: 8, octave: 1, follow: chord_near}
-  - {clip: pad, at: 65, loop: 8, octave: 1, follow: chord_near}
+  - {clip: pad, at: 25, loop: 8, octave: 1, follow: chord_near}
+  - {clip: pad, at: 73, loop: 8, octave: 1, follow: chord_near}
   - {clip: pad, at: 81, loop: 8, octave: 1, follow: chord_near}
-  - {clip: pad, at: 97, loop: 8, octave: 1, follow: chord_near}
+  - {clip: pad, at: 105, loop: 8, octave: 1, follow: chord_near}
   - {clip: hold_1.585_63.9375, at: 17, param: fx.width2.amount}
   - {clip: hold_0.026_63.9375, at: 17, param: volume}
   - {clip: dub_mute_12-16, at: 17, param: input}
@@ -1079,36 +1076,28 @@ tracks:
   - {clip: hook4, at: 23}
   - {clip: hook5, at: 25}
   - {clip: hook2, at: 27}
-  - {clip: harm1, at: 29}
-  - {clip: hook3, at: 29}
-  - {clip: hook6, at: 31}
-  - {clip: hook1, at: 65}
+  - {clip: hook6, at: 29}
+  - {clip: hook7, at: 31}
+  - {clip: hook8, at: 65}
+  - {clip: harm1, at: 67}
   - {clip: hook2, at: 67}
-  - {clip: harm1, at: 69}
   - {clip: hook3, at: 69}
   - {clip: hook4, at: 71}
   - {clip: hook5, at: 73}
   - {clip: hook2, at: 75}
-  - {clip: harm1, at: 77}
-  - {clip: hook3, at: 77}
-  - {clip: hook6, at: 79}
-  - {clip: hook1, at: 97}
+  - {clip: hook6, at: 77}
+  - {clip: hook7, at: 79}
+  - {clip: hook8, at: 97}
+  - {clip: harm1, at: 99}
+  - {clip: harmb1, at: 99}
   - {clip: hook2, at: 99}
-  - {clip: harm2, at: 101}
-  - {clip: harmb1, at: 101}
-  - {clip: hook7, at: 101}
-  - {clip: harm3, at: 103}
+  - {clip: hook3, at: 101}
   - {clip: hook4, at: 103}
   - {clip: hook5, at: 105}
   - {clip: hook2, at: 107}
-  - {clip: harm1, at: 109}
-  - {clip: harmb1, at: 109, transpose: -3}
-  - {clip: hook3, at: 109}
-  - {clip: harm4, at: 111}
-  - {clip: harmb2, at: 111}
-  - {clip: hook6, at: 111}
-  - {clip: tease1, at: 113}
-  - {clip: tease2, at: 115}
+  - {clip: hook9, at: 109}
+  - {clip: hook7, at: 111}
+  - {clip: tease1, at: 113, loop: 2}
   - {clip: hold_0.2_59.9375, at: 17, param: fx.delay.mix}
   - {clip: hold_0.208_63.9375, at: 17, param: volume}
   - {clip: dub_mute_12-16, at: 17, param: input}
@@ -1154,20 +1143,20 @@ tracks:
   clips:
   - {clip: hook5, at: 25, octave: 1}
   - {clip: hook2, at: 27, octave: 1}
-  - {clip: hook3, at: 29, octave: 1}
-  - {clip: hook6, at: 31, octave: 1}
+  - {clip: hook6, at: 29, octave: 1}
+  - {clip: hook7, at: 31, octave: 1}
   - {clip: hook5, at: 73, octave: 1}
   - {clip: hook2, at: 75, octave: 1}
-  - {clip: hook3, at: 77, octave: 1}
-  - {clip: hook6, at: 79, octave: 1}
-  - {clip: hook1, at: 97, octave: 1}
+  - {clip: hook6, at: 77, octave: 1}
+  - {clip: hook7, at: 79, octave: 1}
+  - {clip: hook8, at: 97, octave: 1}
   - {clip: hook2, at: 99, octave: 1}
-  - {clip: hook7, at: 101, octave: 1}
+  - {clip: hook3, at: 101, octave: 1}
   - {clip: hook4, at: 103, octave: 1}
   - {clip: hook5, at: 105, octave: 1}
   - {clip: hook2, at: 107, octave: 1}
-  - {clip: hook3, at: 109, octave: 1}
-  - {clip: hook6, at: 111, octave: 1}
+  - {clip: hook9, at: 109, octave: 1}
+  - {clip: hook7, at: 111, octave: 1}
   - {clip: hold_0.071_63.9375, at: 17, param: volume}
   - {clip: dub_mute_12-16, at: 17, param: input}
   - {clip: hold_0.1_127.9375, at: 33, param: volume}
@@ -1248,13 +1237,13 @@ tracks:
   - {clip: rise2, at: 51}
   - {clip: rise3, at: 53}
   - {clip: rise2, at: 55}
-  - {clip: rise3, at: 57, transpose: 2}
-  - {clip: rise4, at: 59}
-  - {clip: rise5, at: 61}
+  - {clip: rise4, at: 57}
+  - {clip: rise5, at: 59}
+  - {clip: rise4, at: 61, transpose: 1}
   - {clip: rise6, at: 63}
   - {clip: rise1, at: 89}
-  - {clip: rise3, at: 91}
-  - {clip: rise3, at: 93, transpose: 2}
+  - {clip: rise2, at: 91}
+  - {clip: rise4, at: 93}
   - {clip: rise7, at: 95}
   - {clip: hold_0.107_63.9375, at: 17, param: volume}
   - {clip: dub_mute_12-16, at: 17, param: input}
@@ -1346,34 +1335,27 @@ tracks:
   - {clip: hook4, at: 23, octave: 1}
   - {clip: hook5, at: 25, octave: 1}
   - {clip: hook2, at: 27, octave: 1}
-  - {clip: harm1, at: 29, octave: 1}
-  - {clip: hook3, at: 29, octave: 1}
-  - {clip: hook6, at: 31, octave: 1}
-  - {clip: hook1, at: 65, octave: 1}
+  - {clip: hook6, at: 29, octave: 1}
+  - {clip: hook7, at: 31, octave: 1}
+  - {clip: hook8, at: 65, octave: 1}
+  - {clip: harm1, at: 67, octave: 1}
   - {clip: hook2, at: 67, octave: 1}
-  - {clip: harm1, at: 69, octave: 1}
   - {clip: hook3, at: 69, octave: 1}
   - {clip: hook4, at: 71, octave: 1}
   - {clip: hook5, at: 73, octave: 1}
   - {clip: hook2, at: 75, octave: 1}
-  - {clip: harm1, at: 77, octave: 1}
-  - {clip: hook3, at: 77, octave: 1}
-  - {clip: hook6, at: 79, octave: 1}
-  - {clip: hook1, at: 97, octave: 1}
+  - {clip: hook6, at: 77, octave: 1}
+  - {clip: hook7, at: 79, octave: 1}
+  - {clip: hook8, at: 97, octave: 1}
+  - {clip: harm1, at: 99, octave: 1}
+  - {clip: harmb1, at: 99, octave: 1}
   - {clip: hook2, at: 99, octave: 1}
-  - {clip: harm2, at: 101, octave: 1}
-  - {clip: harmb1, at: 101, octave: 1}
-  - {clip: hook7, at: 101, octave: 1}
-  - {clip: harm3, at: 103, octave: 1}
+  - {clip: hook3, at: 101, octave: 1}
   - {clip: hook4, at: 103, octave: 1}
   - {clip: hook5, at: 105, octave: 1}
   - {clip: hook2, at: 107, octave: 1}
-  - {clip: harm1, at: 109, octave: 1}
-  - {clip: harmb1, at: 109, transpose: -3, octave: 1}
-  - {clip: hook3, at: 109, octave: 1}
-  - {clip: harm4, at: 111, octave: 1}
-  - {clip: harmb2, at: 111, octave: 1}
-  - {clip: hook6, at: 111, octave: 1}
+  - {clip: hook9, at: 109, octave: 1}
+  - {clip: hook7, at: 111, octave: 1}
   - {clip: hold_0.076_63.9375, at: 17, param: volume}
   - {clip: dub_mute_12-16, at: 17, param: input}
   - {clip: hold_0.1066144_127.9375, at: 33, param: volume}

@@ -2,7 +2,7 @@ title: Data Stream
 genre: edm
 seed: 2
 mood:
-  brightness: 1.51
+  brightness: 1.5
 bars: 96
 tempo:
 - {at: 1, bpm: 129.0}
@@ -41,16 +41,14 @@ clips:
     notes: "[1 3 5 8]:8@106 .:4 [1 3 5 8]:8@93 .:4 [1 3 5 8]:8@101 ."
   acc_dot8:
     notes: x:8. x x x x:8 x
-  acc_dot8_pluck:
-    notes: "[1 3 5 8]:16@111 .:8 [1 3 5 8]:16@93 .:8 [1 3 5 8]:16@99 .:8 [1 3 5 8]:16@91 .:8 [1 3 5 8]:16@106 . [1 3 5 8]@99 ."
   acc_stop:
     notes: x x .:2
   acc_stop_pluck:
-    notes: "[1 3 5 8]:8@101 . [1 3 5 8]@99 . .:2"
+    notes: "[1 3 5 8]:8@103 . [1 3 5 8]@97 . .:2"
   arp_up:
     notes: >-
-      1:16@113 3@91 5@104 8@99 1@102 3@89 5 8@102 1@103 3@91 5@101 8 1@105 3@93 5@104
-      8
+      1:16@114 3@90 5@103 8@101 1@102 3@93 5@104 8@98 1@106 3@92 5@101 8@97 1@102
+      3@95 5@102 8@99
   backbeat:
     notes: . x@99 . x@101
   bass_dot4:
@@ -144,19 +142,13 @@ clips:
   gap_tail_4_0.45:
     env: 0=0.45 4=0.45 4=0 4.5=0 4.5=0.45
   harm1:
-    notes: 1:8.@60 6,@60 3,:8@60 .:2
-  harm2:
-    notes: 1:8.@60 6,@60 3,:8@60 3,@60 3,@60 .:4
-  harm3:
-    notes: .:2. 1,:4@60
-  harm4:
-    notes: 4,:8.@60 6,:8@60 .:16 4,:8@60 .:2
-  harm5:
     notes: .:2 1,:4.@60 .:8
+  harm2:
+    notes: .:2. 3,:4@60
+  harm3:
+    notes: 4,:8.@60 1@60 4,:8@60 .:2
   harmb1:
-    notes: 3:8.@52 .:2. .:16
-  harmb2:
-    notes: .:2 3,:4.@52 .:8
+    notes: .:2 5,:4.@52 .:8
   hat_8_push:
     notes: x:8@97 x@68 x@101 x@69 x@102 x@70 x@102 x:16@68 x@56
   hat_skip:
@@ -282,47 +274,50 @@ clips:
   hold_5500_31.9375:
     env: 0=5500 31.9375=5500
   hook1:
-    pickup: 1.0
-    notes: 3:16@89 3@91 4@96 5@96 | 6:8.@116 5@112 4:8@99 3 3@99 1:4@98
+    pickup: 1.5
+    notes: 1:8@89 2@93 3@98 | 2:8.@104 3@106 6:8@104 5 3@96 3:4@108
   hook10:
-    pickup: 1.0
-    notes: 2:16@89 3@92 4@94 5@101 | 6:8.@116 5@110 4:8@104 3@98 3@97 1:4@97
+    notes: 4:8.@101 6@101 7:8@99 1'@102 6@97 4:4@99
   hook11:
-    pickup: 1.0
-    notes: 2#:16@87 4@98 4#@97 5# | 6:8.@115 5@108 4:8 3@97 3@98 1:4@97
+    notes: 5:8.@107 5@102 3:8@90 1:4. .:8
+  hook12:
+    pickup: 1.5
+    notes: 2:8@92 5@101 2@94 | 2:8.@102 3@103 6:8@106 5@102 3@94 3:4@104
+  hook13:
+    pickup: 1.5
+    notes: 2#:8@91 5#@105 2#@94 | 2:8.@105 3@103 6:8@103 5 3@94 3:4@105
+  hook14:
+    notes: 5:8.@103 5@102 3:8@94 1:2@101
   hook2:
-    notes: 4:8.@114 3:8@103 .:16 2:8@99 1@93 1@93 6,:4@96
+    notes: 4:8.@99 5@110 4:8@93 4@89 5@103 4:4@104
   hook3:
-    notes: 5:8.@111 3@104 2:8@90 3@97 2@93 1:4@103
+    notes: 5:8.@108 3@95 5:8@101 5 5@97 3:4@99
   hook4:
-    notes: 5:8.@103 4 5:8@97 2:2
+    notes: 2:8.@96 5@102 5:8@101 2:2@101
   hook5:
-    notes: 1':8.@113 6@107 3:8@96 3@91 3@91 1:4@99
+    notes: 3:8.@103 3@99 6:8@105 5@97 3@93 3:4@102
   hook6:
-    notes: 5:8.@113 4@108 3:8@94 2@92 2@94 7,:4@97
+    notes: 4:8.@103 5@104 4:8@91 6@106 5@95 4:4
   hook7:
-    notes: 1:8. 3@102 1:8@92 5@107 4:16@94 5:8@104 .:8.
+    notes: 5:8.@105 6@109 5:8@97 5@94 5@95 3:4
   hook8:
-    pickup: 0.75
-    notes: 1:16@86 3@92 5@97 | 6:8.@116 5@110 4:8@99 3@99 3@98 1:4
+    notes: 5:8.@106 5@105 3:4@98 3:8@88 3:4@103
   hook9:
-    notes: 1:8.@99 3@107 1:8@91 1:2@102
+    notes: 2:8.@98 3@99 6:8@103 5@101 3@93 3:4@106
   melroll1:
     notes: >-
-      6:4.@70 4@71 6:4@73 | 6:4.@75 4@76 6:4@78 | 5:4.@80 5:8@81 5:4.@82 5:8@84 |
-      5:4.@85 5:8@86 5:4.@87 5:8@89 | 5:4@90 5@91 5@92 5@93 | 5:8@95 5@95 5@96 5@96 5@97
-      5@98 5@98 5@99 | 6@100 6@100 6:16@101 6@101 6@101 6@102 6@102 6@102 6@103 6@103
-      6@103 6@104 6@104 6@104 | 6@105 6@105 6@105 6@105 6:64@106 . 6@106 . 6@106 . 6@106
-      . 6@106 . 6@107 . 6@107 . 6@107 . 5@107 . 5@107 . 5@107 . 5@107 . 5@108 . 5@108 .
-      5@108 . 5@108 . .:4
+      1:4.@70 4@71 6:4@73 | 1:4.@75 4@76 6:4@78 | 2:4.@80 2:8@81 2:4.@82 2:8@84 |
+      2:4.@85 2:8@86 2:4.@87 2:8@89 | 3:4@90 3@91 3@92 3@93 | 3:8@95 3@95 3@96 3@96 3@97
+      3@98 3@98 3@99 | 3@100 3@100 3:16@101 3@101 3@101 3@102 3@102 3@102 3@103 3@103
+      3@103 3@104 3@104 3@104 | 3@105 3@105 3@105 3@105 3:64@106 . 3@106 . 3@106 . 3@106
+      . 3@106 . 3@107 . 3@107 . 3@107 . 2@107 . 2@107 . 2@107 . 2@107 . .:4.
   melroll2:
     notes: >-
-      6:4.@70 4@71 6:4@73 | 6:4.@75 4@76 6:4@78 | 5:4.@80 5:8@81 5:4.@82 5:8@84 |
-      5:4.@85 5:8@86 4:4.@87 4:8@89 | 6:4@90 6@91 6@92 6@93 | 6:8@95 6@95 6@96 6@96 6@97
-      6@98 6@98 6@99 | 5@100 5@100 5:16@101 5@101 5@101 5@102 5@102 5@102 5@103 5@103
-      5@103 5@104 5@104 5@104 | 5@105 5@105 5@105 5@105 5:64@106 . 5@106 . 5@106 . 5@106
-      . 5@106 . 5@107 . 5@107 . 5@107 . 5@107 . 5@107 . 5@107 . 5@107 . 5@108 . 5@108 .
-      5@108 . 5@108 . .:4
+      1:4.@70 4@71 6:4@73 | 1:4.@75 4@76 6:4@78 | 3:4.@80 3:8@81 3:4.@82 3:8@84 |
+      3:4.@85 3:8@86 4:4.@87 4:8@89 | 1:4@90 1@91 1@92 1@93 | 1:8@95 1@95 1@96 1@96 1@97
+      1@98 1@98 1@99 | 2@100 2@100 2:16@101 2@101 2@101 2@102 2@102 2@102 2@103 2@103
+      2@103 2@104 2@104 2@104 | 2@105 2@105 2@105 2@105 2:64@106 . 2@106 . 2@106 . 2@106
+      . 2@106 . 2@107 . 2@107 . 2@107 . 2@107 . 2@107 . 2@107 . 2@107 . .:4.
   mod_bass:
     notes: 1@101 1@101 1@98 1
   offbeat:
@@ -350,15 +345,15 @@ clips:
   ramp_0_7_8:
     env: 0=0 32=7
   rise1:
-    notes: 6,:1@70 | 1@70
+    notes: 4,:1@68 | 4,@72
   rise2:
-    notes: 2:1@72 | 2@68
+    notes: 6,:1@70 | 1:2@71 7,:8@70 .:4.
   rise3:
-    notes: 6:1@71 | 6:2@69 5:4@70 .
+    notes: 5,:1@69 | 5,:2@70 4,@71
   rise4:
-    notes: 3:1@69 | 3:2@70 4@71
+    notes: 6,:1@69 | 1@71
   rise5:
-    notes: 5:1@71 | 7:2.@69 .:4
+    notes: 7,:1@69 | 2:2@70~ 2:8@71 .:4.
   riser8:
     notes: x:31b
   roll8:
@@ -396,13 +391,17 @@ clips:
     env: 0=400 32=6000
     curve: exp
   theme1:
-    notes: 6:4.@104 3@93 3:4@101 | 3@102 1 1:2@99
+    pickup: 0.5
+    notes: 1:8@91 | 2:4.@107 3@93 6:4@102 | 5@106 3 3:2@102
   theme2:
-    notes: 4:4.@106 4@92 1:4@98 | 1@106 1 6,:2@97
+    notes: 4:4.@106 4@90 4:4@102 | 6@103 6@97 4:2@101
   theme3:
-    notes: 5:4.@108 3@91 2:4@97 | 3@107 2@97 1:2@99
+    notes: 5:4.@103 3@93 5:4@97 | 5@106 5 3:2@101
   theme4:
-    notes: 5:4.@102 2@93 5:4@99 | 2:1@105
+    notes: 2:4.@103 5@92 5:4@102 | 2:1@102
+  theme5:
+    pickup: 0.5
+    notes: 5,:8@94 | 2:4.@104 1@93 6:4@99 | 5@105 3@102 3:2@101
 tracks:
 - name: kick
   inst: {type: drum, kind: kick, tune: 2.0, decay: 1.01, kit: bigroom}
@@ -515,10 +514,10 @@ tracks:
   - {type: notepan, depth: 0.85}
   - {type: delay, time: 0.5, feedback: 0.29, mix: 0.12, lowcut: 300.0}
   clips:
-  - {clip: perc_tribal, at: 9, loop: 16}
+  - {clip: perc_tribal, at: 17, loop: 8}
   - {clip: perc_tribal, at: 25, loop: 8}
-  - {clip: perc_tribal, at: 41, loop: 16}
-  - {clip: perc_tribal, at: 73, loop: 16}
+  - {clip: perc_tribal, at: 49, loop: 8}
+  - {clip: perc_tribal, at: 81, loop: 8}
   - {clip: gap_in_3_3.98, at: 40, param: input}
   - {clip: gap_tail_4_0.29, at: 40, param: fx.delay.feedback}
 - name: crash
@@ -794,10 +793,10 @@ tracks:
   - {clip: pad, at: 73, loop: 16, follow: chord_near}
   - {clip: pad, at: 89, loop: 7, follow: chord_near}
   - {clip: chord_hit, at: 96, follow: chord_near}
-  - {clip: hold_5500_31.9375, at: 9, param: filter.cutoff}
+  - {clip: hold_3000_31.9375, at: 9, param: filter.cutoff}
   - {clip: hold_0.061_95.9375, at: 9, param: volume}
   - {clip: hold_2.239_95.9375, at: 9, param: fx.width2.amount}
-  - {clip: hold_3000_31.9375, at: 17, param: filter.cutoff}
+  - {clip: hold_5500_31.9375, at: 17, param: filter.cutoff}
   - {clip: hold_2500_31.9375, at: 25, param: filter.cutoff}
   - {clip: sweep_1200_7000_8, at: 33, param: filter.cutoff}
   - {clip: ramp_0.28_0.45_8, at: 33, param: fx.reverb.mix}
@@ -806,10 +805,10 @@ tracks:
   - {clip: gap_in_3_3.98, at: 40, param: input}
   - {clip: gap_tail_3_0.95, at: 40, param: fx.reverb.size}
   - {clip: hold_0.28_63.9375, at: 41, param: fx.reverb.mix}
-  - {clip: hold_5500_31.9375, at: 41, param: filter.cutoff}
+  - {clip: hold_3000_31.9375, at: 41, param: filter.cutoff}
   - {clip: hold_0.061_95.9375, at: 41, param: volume}
   - {clip: hold_2.239_95.9375, at: 41, param: fx.width2.amount}
-  - {clip: hold_3000_31.9375, at: 49, param: filter.cutoff}
+  - {clip: hold_5500_31.9375, at: 49, param: filter.cutoff}
   - {clip: sweep_300_3500_8, at: 57, param: filter.cutoff}
   - {clip: hold_0.45_31.9375, at: 57, param: fx.reverb.mix}
   - {clip: hold_1.7_31.9375, at: 57, param: fx.width.amount}
@@ -821,10 +820,10 @@ tracks:
   - {clip: hold_3.548_31.9375, at: 65, param: fx.width2.amount}
   - {clip: hold_0.28, at: 73, param: fx.reverb.mix}
   - {clip: hold_0.7, at: 73, param: fx.duck.depth}
-  - {clip: hold_5500_31.9375, at: 73, param: filter.cutoff}
+  - {clip: hold_3000_31.9375, at: 73, param: filter.cutoff}
   - {clip: hold_0.061_63.9375, at: 73, param: volume}
   - {clip: hold_2.239_63.9375, at: 73, param: fx.width2.amount}
-  - {clip: hold_3000_31.9375, at: 81, param: filter.cutoff}
+  - {clip: hold_5500_31.9375, at: 81, param: filter.cutoff}
   - {clip: sweep_3000_250_8, at: 89, param: filter.cutoff}
   - {clip: hold_0.1358, at: 89, param: volume}
   - {clip: hold_1, at: 89, param: fx.width2.amount}
@@ -851,10 +850,10 @@ tracks:
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
   clips:
-  - {clip: pad, at: 9, loop: 8, octave: 1, follow: chord_near}
-  - {clip: pad, at: 41, loop: 8, octave: 1, follow: chord_near}
+  - {clip: pad, at: 17, loop: 8, octave: 1, follow: chord_near}
+  - {clip: pad, at: 49, loop: 8, octave: 1, follow: chord_near}
   - {clip: pad, at: 57, loop: 8, octave: 1, follow: chord_near}
-  - {clip: pad, at: 73, loop: 8, octave: 1, follow: chord_near}
+  - {clip: pad, at: 81, loop: 8, octave: 1, follow: chord_near}
   - {clip: hold_0.05_319.9375, at: 9, param: volume}
   - {clip: hold_1.585_319.9375, at: 9, param: fx.width2.amount}
   - {clip: gap_in_3_3.98, at: 40, param: input}
@@ -889,11 +888,9 @@ tracks:
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
   clips:
-  - {clip: pluck, at: 9, loop: 16, follow: chord_near}
+  - {clip: pluck, at: 17, loop: 8, follow: chord_near}
   - {clip: pluck, at: 25, loop: 7, follow: chord_near}
   - {clip: acc_332_pluck, at: 32, follow: chord_near}
-  - {clip: pluck, at: 41, loop: 7, follow: chord_near}
-  - {clip: acc_dot8_pluck, at: 48, follow: chord_near}
   - {clip: pluck, at: 49, loop: 7, follow: chord_near}
   - {clip: acc_332_pluck, at: 56, follow: chord_near}
   - {clip: pluck, at: 73, loop: 7, follow: chord_near}
@@ -939,9 +936,9 @@ tracks:
   - {type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7}
   - {type: width}
   clips:
-  - {clip: arp_up, at: 9, loop: 16, follow: chord_scale}
+  - {clip: arp_up, at: 17, loop: 8, follow: chord_scale}
   - {clip: arp_up, at: 33, loop: 8, follow: chord_scale}
-  - {clip: arp_up, at: 41, loop: 16, follow: chord_scale}
+  - {clip: arp_up, at: 49, loop: 8, follow: chord_scale}
   - {clip: arp_up, at: 65, loop: 8, follow: chord_scale}
   - {clip: arp_up, at: 73, loop: 16, follow: chord_scale}
   - {clip: hold_0.4_127.9375, at: 1, param: filter.lfo_depth}
@@ -994,60 +991,60 @@ tracks:
   - {clip: hook3, at: 11, octave: 1}
   - {clip: hook4, at: 12, octave: 1}
   - {clip: hook5, at: 13, octave: 1}
-  - {clip: hook2, at: 14, octave: 1}
-  - {clip: hook6, at: 15, octave: 1}
-  - {clip: hook7, at: 16, octave: 1}
-  - {clip: hook8, at: 17, octave: 1}
+  - {clip: hook6, at: 14, octave: 1}
+  - {clip: hook7, at: 15, octave: 1}
+  - {clip: hook8, at: 16, octave: 1}
+  - {clip: hook9, at: 17, octave: 1}
   - {clip: hook2, at: 18, octave: 1}
   - {clip: hook3, at: 19, octave: 1}
   - {clip: hook4, at: 20, octave: 1}
-  - {clip: harm1, at: 21, octave: 1}
   - {clip: hook5, at: 21, octave: 1}
-  - {clip: hook2, at: 22, octave: 1}
-  - {clip: hook6, at: 23, octave: 1}
-  - {clip: hook9, at: 24, octave: 1}
-  - {clip: hook10, at: 41, octave: 1}
+  - {clip: hook10, at: 22, octave: 1}
+  - {clip: hook7, at: 23, octave: 1}
+  - {clip: harm1, at: 24, octave: 1}
+  - {clip: hook11, at: 24, octave: 1}
+  - {clip: hook12, at: 41, octave: 1}
   - {clip: hook2, at: 42, octave: 1}
   - {clip: hook3, at: 43, octave: 1}
+  - {clip: harm1, at: 44, transpose: 1, octave: 1}
   - {clip: hook4, at: 44, octave: 1}
-  - {clip: harm2, at: 45, octave: 1}
   - {clip: hook5, at: 45, octave: 1}
-  - {clip: hook2, at: 46, octave: 1}
-  - {clip: hook6, at: 47, octave: 1}
-  - {clip: hook7, at: 48, octave: 1}
-  - {clip: hook8, at: 49, octave: 1}
+  - {clip: hook6, at: 46, octave: 1}
+  - {clip: hook7, at: 47, octave: 1}
+  - {clip: hook8, at: 48, octave: 1}
+  - {clip: hook9, at: 49, octave: 1}
   - {clip: hook2, at: 50, octave: 1}
   - {clip: hook3, at: 51, octave: 1}
   - {clip: hook4, at: 52, octave: 1}
-  - {clip: harm2, at: 53, octave: 1}
   - {clip: hook5, at: 53, octave: 1}
-  - {clip: hook2, at: 54, octave: 1}
-  - {clip: hook6, at: 55, octave: 1}
-  - {clip: hook9, at: 56, octave: 1}
-  - {clip: harm3, at: 73, octave: 1}
-  - {clip: hook11, at: 73, octave: 1}
-  - {clip: harm4, at: 74, octave: 1}
+  - {clip: hook10, at: 54, octave: 1}
+  - {clip: hook7, at: 55, octave: 1}
+  - {clip: harm1, at: 56, octave: 1}
+  - {clip: hook11, at: 56, octave: 1}
+  - {clip: harm2, at: 73, octave: 1}
+  - {clip: hook13, at: 73, octave: 1}
+  - {clip: harm3, at: 74, octave: 1}
   - {clip: hook2, at: 74, octave: 1}
   - {clip: hook3, at: 75, octave: 1}
+  - {clip: harm1, at: 76, transpose: 1, octave: 1}
+  - {clip: harmb1, at: 76, octave: 1}
   - {clip: hook4, at: 76, octave: 1}
-  - {clip: harm2, at: 77, octave: 1}
-  - {clip: harmb1, at: 77, octave: 1}
   - {clip: hook5, at: 77, octave: 1}
-  - {clip: hook2, at: 78, octave: 1}
-  - {clip: hook6, at: 79, octave: 1}
-  - {clip: hook7, at: 80, octave: 1}
-  - {clip: hook8, at: 81, octave: 1}
+  - {clip: hook6, at: 78, octave: 1}
+  - {clip: hook7, at: 79, octave: 1}
+  - {clip: hook8, at: 80, octave: 1}
+  - {clip: hook9, at: 81, octave: 1}
   - {clip: hook2, at: 82, octave: 1}
   - {clip: hook3, at: 83, octave: 1}
+  - {clip: harm1, at: 84, transpose: 1, octave: 1}
+  - {clip: harmb1, at: 84, octave: 1}
   - {clip: hook4, at: 84, octave: 1}
-  - {clip: harm2, at: 85, octave: 1}
-  - {clip: harmb1, at: 85, octave: 1}
   - {clip: hook5, at: 85, octave: 1}
-  - {clip: hook2, at: 86, octave: 1}
-  - {clip: hook6, at: 87, octave: 1}
-  - {clip: harm5, at: 88, octave: 1}
-  - {clip: harmb2, at: 88, octave: 1}
-  - {clip: hook9, at: 88, octave: 1}
+  - {clip: hook10, at: 86, octave: 1}
+  - {clip: hook7, at: 87, octave: 1}
+  - {clip: harm1, at: 88, octave: 1}
+  - {clip: harmb1, at: 88, transpose: -2, octave: 1}
+  - {clip: hook14, at: 88, octave: 1}
   - {clip: hold_0.2_59.9375, at: 9, param: fx.delay.mix}
   - {clip: delay_throw, at: 24, param: fx.delay.mix}
   - {clip: hold_0.2_63.9375, at: 25, param: fx.delay.mix}
@@ -1086,38 +1083,38 @@ tracks:
   - {type: comp, threshold: -5.0, ratio: 3.0, release: 169.0, source: kick}
   - {type: delay, time: 0.5, feedback: 0.26, mix: 0.18, lowcut: 500.0}
   clips:
-  - {clip: hook8, at: 17, octave: 2}
+  - {clip: hook9, at: 17, octave: 2}
   - {clip: hook2, at: 18, octave: 2}
   - {clip: hook3, at: 19, octave: 2}
   - {clip: hook4, at: 20, octave: 2}
   - {clip: hook5, at: 21, octave: 2}
-  - {clip: hook2, at: 22, octave: 2}
-  - {clip: hook6, at: 23, octave: 2}
-  - {clip: hook9, at: 24, octave: 2}
-  - {clip: hook8, at: 49, octave: 2}
+  - {clip: hook10, at: 22, octave: 2}
+  - {clip: hook7, at: 23, octave: 2}
+  - {clip: hook11, at: 24, octave: 2}
+  - {clip: hook9, at: 49, octave: 2}
   - {clip: hook2, at: 50, octave: 2}
   - {clip: hook3, at: 51, octave: 2}
   - {clip: hook4, at: 52, octave: 2}
   - {clip: hook5, at: 53, octave: 2}
-  - {clip: hook2, at: 54, octave: 2}
-  - {clip: hook6, at: 55, octave: 2}
-  - {clip: hook9, at: 56, octave: 2}
-  - {clip: hook11, at: 73, octave: 2}
+  - {clip: hook10, at: 54, octave: 2}
+  - {clip: hook7, at: 55, octave: 2}
+  - {clip: hook11, at: 56, octave: 2}
+  - {clip: hook13, at: 73, octave: 2}
   - {clip: hook2, at: 74, octave: 2}
   - {clip: hook3, at: 75, octave: 2}
   - {clip: hook4, at: 76, octave: 2}
   - {clip: hook5, at: 77, octave: 2}
-  - {clip: hook2, at: 78, octave: 2}
-  - {clip: hook6, at: 79, octave: 2}
-  - {clip: hook7, at: 80, octave: 2}
-  - {clip: hook8, at: 81, octave: 2}
+  - {clip: hook6, at: 78, octave: 2}
+  - {clip: hook7, at: 79, octave: 2}
+  - {clip: hook8, at: 80, octave: 2}
+  - {clip: hook9, at: 81, octave: 2}
   - {clip: hook2, at: 82, octave: 2}
   - {clip: hook3, at: 83, octave: 2}
   - {clip: hook4, at: 84, octave: 2}
   - {clip: hook5, at: 85, octave: 2}
-  - {clip: hook2, at: 86, octave: 2}
-  - {clip: hook6, at: 87, octave: 2}
-  - {clip: hook9, at: 88, octave: 2}
+  - {clip: hook10, at: 86, octave: 2}
+  - {clip: hook7, at: 87, octave: 2}
+  - {clip: hook14, at: 88, octave: 2}
   - {clip: gap_in_3_3.98, at: 40, param: input}
   - {clip: gap_tail_4_0.26, at: 40, param: fx.delay.feedback}
 - name: keys
@@ -1151,7 +1148,7 @@ tracks:
   - {clip: theme3, at: 29, octave: 1}
   - {clip: theme4, at: 31, octave: 1}
   - {clip: melroll1, at: 33, octave: 1}
-  - {clip: theme1, at: 57, octave: 1}
+  - {clip: theme5, at: 57, octave: 1}
   - {clip: theme2, at: 59, octave: 1}
   - {clip: theme3, at: 61, octave: 1}
   - {clip: theme4, at: 63, octave: 1}
@@ -1184,12 +1181,12 @@ tracks:
   - {type: width, amount: 1.7}
   clips:
   - {clip: rise1, at: 33, octave: 1}
-  - {clip: rise2, at: 35, octave: 1}
-  - {clip: rise2, at: 37, transpose: 1, octave: 1}
-  - {clip: rise3, at: 39, octave: 1}
-  - {clip: rise2, at: 65, transpose: -1, octave: 1}
-  - {clip: rise4, at: 67, octave: 1}
-  - {clip: rise1, at: 69, transpose: 5, octave: 1}
+  - {clip: rise1, at: 35, transpose: 1, octave: 1}
+  - {clip: rise1, at: 37, transpose: 3, octave: 1}
+  - {clip: rise2, at: 39, octave: 1}
+  - {clip: rise1, at: 65, octave: 1}
+  - {clip: rise3, at: 67, octave: 1}
+  - {clip: rise4, at: 69, octave: 1}
   - {clip: rise5, at: 71, octave: 1}
   - {clip: gap_in_3_3.98, at: 40, param: input}
   - {clip: gap_tail_3_0.61, at: 40, param: fx.reverb.size}
@@ -1223,60 +1220,60 @@ tracks:
   - {clip: hook3, at: 11, octave: 2}
   - {clip: hook4, at: 12, octave: 2}
   - {clip: hook5, at: 13, octave: 2}
-  - {clip: hook2, at: 14, octave: 2}
-  - {clip: hook6, at: 15, octave: 2}
-  - {clip: hook7, at: 16, octave: 2}
-  - {clip: hook8, at: 17, octave: 2}
+  - {clip: hook6, at: 14, octave: 2}
+  - {clip: hook7, at: 15, octave: 2}
+  - {clip: hook8, at: 16, octave: 2}
+  - {clip: hook9, at: 17, octave: 2}
   - {clip: hook2, at: 18, octave: 2}
   - {clip: hook3, at: 19, octave: 2}
   - {clip: hook4, at: 20, octave: 2}
-  - {clip: harm1, at: 21, octave: 2}
   - {clip: hook5, at: 21, octave: 2}
-  - {clip: hook2, at: 22, octave: 2}
-  - {clip: hook6, at: 23, octave: 2}
-  - {clip: hook9, at: 24, octave: 2}
-  - {clip: hook10, at: 41, octave: 2}
+  - {clip: hook10, at: 22, octave: 2}
+  - {clip: hook7, at: 23, octave: 2}
+  - {clip: harm1, at: 24, octave: 2}
+  - {clip: hook11, at: 24, octave: 2}
+  - {clip: hook12, at: 41, octave: 2}
   - {clip: hook2, at: 42, octave: 2}
   - {clip: hook3, at: 43, octave: 2}
+  - {clip: harm1, at: 44, transpose: 1, octave: 2}
   - {clip: hook4, at: 44, octave: 2}
-  - {clip: harm2, at: 45, octave: 2}
   - {clip: hook5, at: 45, octave: 2}
-  - {clip: hook2, at: 46, octave: 2}
-  - {clip: hook6, at: 47, octave: 2}
-  - {clip: hook7, at: 48, octave: 2}
-  - {clip: hook8, at: 49, octave: 2}
+  - {clip: hook6, at: 46, octave: 2}
+  - {clip: hook7, at: 47, octave: 2}
+  - {clip: hook8, at: 48, octave: 2}
+  - {clip: hook9, at: 49, octave: 2}
   - {clip: hook2, at: 50, octave: 2}
   - {clip: hook3, at: 51, octave: 2}
   - {clip: hook4, at: 52, octave: 2}
-  - {clip: harm2, at: 53, octave: 2}
   - {clip: hook5, at: 53, octave: 2}
-  - {clip: hook2, at: 54, octave: 2}
-  - {clip: hook6, at: 55, octave: 2}
-  - {clip: hook9, at: 56, octave: 2}
-  - {clip: harm3, at: 73, octave: 2}
-  - {clip: hook11, at: 73, octave: 2}
-  - {clip: harm4, at: 74, octave: 2}
+  - {clip: hook10, at: 54, octave: 2}
+  - {clip: hook7, at: 55, octave: 2}
+  - {clip: harm1, at: 56, octave: 2}
+  - {clip: hook11, at: 56, octave: 2}
+  - {clip: harm2, at: 73, octave: 2}
+  - {clip: hook13, at: 73, octave: 2}
+  - {clip: harm3, at: 74, octave: 2}
   - {clip: hook2, at: 74, octave: 2}
   - {clip: hook3, at: 75, octave: 2}
+  - {clip: harm1, at: 76, transpose: 1, octave: 2}
+  - {clip: harmb1, at: 76, octave: 2}
   - {clip: hook4, at: 76, octave: 2}
-  - {clip: harm2, at: 77, octave: 2}
-  - {clip: harmb1, at: 77, octave: 2}
   - {clip: hook5, at: 77, octave: 2}
-  - {clip: hook2, at: 78, octave: 2}
-  - {clip: hook6, at: 79, octave: 2}
-  - {clip: hook7, at: 80, octave: 2}
-  - {clip: hook8, at: 81, octave: 2}
+  - {clip: hook6, at: 78, octave: 2}
+  - {clip: hook7, at: 79, octave: 2}
+  - {clip: hook8, at: 80, octave: 2}
+  - {clip: hook9, at: 81, octave: 2}
   - {clip: hook2, at: 82, octave: 2}
   - {clip: hook3, at: 83, octave: 2}
+  - {clip: harm1, at: 84, transpose: 1, octave: 2}
+  - {clip: harmb1, at: 84, octave: 2}
   - {clip: hook4, at: 84, octave: 2}
-  - {clip: harm2, at: 85, octave: 2}
-  - {clip: harmb1, at: 85, octave: 2}
   - {clip: hook5, at: 85, octave: 2}
-  - {clip: hook2, at: 86, octave: 2}
-  - {clip: hook6, at: 87, octave: 2}
-  - {clip: harm5, at: 88, octave: 2}
-  - {clip: harmb2, at: 88, octave: 2}
-  - {clip: hook9, at: 88, octave: 2}
+  - {clip: hook10, at: 86, octave: 2}
+  - {clip: hook7, at: 87, octave: 2}
+  - {clip: harm1, at: 88, octave: 2}
+  - {clip: harmb1, at: 88, transpose: -2, octave: 2}
+  - {clip: hook14, at: 88, octave: 2}
   - {clip: gap_tail_4_0.27, at: 40, param: fx.delay.feedback}
 master:
   volume: 1.15
