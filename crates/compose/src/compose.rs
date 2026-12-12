@@ -3268,6 +3268,7 @@ const UNDER_TRACKS: [(&str, &str); 2] = [("under", "lead"), ("under_v", "vox")];
 ///   そのときのコードの根音・5 度・3 度 (この優先順。dim / sus はその構成音)。スケール外の音 (借用和音の構成音) は使わず、
 ///   主旋律・構成音と半音でぶつかる音、分数コードのベース音、[`UNDER_FLOOR`] より下は使わない。
 ///   直前の下支えと同じ音が使えるならそれを続ける (下の声部が細かく跳ねない)
+/// - 鳴らすのは選んだ音の 1 オクターブ下 (主旋律の 15〜21 半音下、MIDI は [`UNDER_FLOOR`] − 12 以上。docs/melody.md 6.18)
 /// - 強さは [`UNDER_VEL`] (主旋律より弱い)、長さは主旋律の音と同じ
 fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
     if p.genre != Genre::Eurobeat {
@@ -3313,9 +3314,10 @@ fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
                 })
             });
             prev = pick;
+            // 選んだ音の 1 オクターブ下を鳴らす (docs/melody.md 6.18。選ぶ規則は主旋律との音程・半音の衝突のまま)
             if let Some(st) = pick {
                 out.push(Note {
-                    step: st,
+                    step: st - 7,
                     acc: h.alt(n.start, st),
                     ..*n
                 });
