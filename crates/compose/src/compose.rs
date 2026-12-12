@@ -445,7 +445,7 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     }
     layer_low(&mut b, &plan);
     harmonize(&b, &plan, &harm, &mut mel);
-    chop_euro(&plan, &mut mel);
+    chop_euro(&plan, &harm, &mut mel);
     spread_euro(&plan, &harm, &mut mel);
     underpin(&plan, &harm, &mut mel);
     emit_melody(&mut b, &plan, &harm, mel);
@@ -2978,7 +2978,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
 /// A / B / C メロはサビより少し疎にする: 4 小節ごとの最後の小節で始まる 2 拍以上の音 (フレーズ末) は伸ばしたまま。
 /// 落ちサビ (keys) は静かに聴かせる所なので刻まない。
 /// 連打の 2 打目以降は `Role::Repeat` (強弱は `melody::to_seq`)。ハモリも同じ規則で刻むので、和音のまま連打になる
-fn chop_euro(p: &Plan, mel: &mut Mel) {
+fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
     if p.genre != Genre::Eurobeat {
         return;
     }
@@ -2991,6 +2991,17 @@ fn chop_euro(p: &Plan, mel: &mut Mel) {
     };
     let drops = secs(&[Drop]);
     let verses = secs(&[AMelo, BMelo, Bridge]);
+    let amelo = secs(&[AMelo]);
+    // vox の 16 分の動き方は別名の系列で選ぶ (ほかの系列を変えない)
+    let mut mr = Rng::new(mixed_seed(p.genre, p.seed), "euro-chop-motion");
+    // vox の連打を分散和音にする曲 (`spread_euro` と同じ引き方) は、そちらが 16 分の動きになるので連打のまま渡す
+    let spread_vox = {
+        let mut r = Rng::new(mixed_seed(p.genre, p.seed), "euro-spread");
+        r.chance(SPREAD_CHANCE) && {
+            r.pick(&SPREAD_SHAPES);
+            r.chance(0.5)
+        }
+    };
     for (name, ranges, hold_end) in [
         ("lead", &drops, false),
         (HARM_TRACKS[0], &drops, false),
@@ -3001,7 +3012,7 @@ fn chop_euro(p: &Plan, mel: &mut Mel) {
             continue;
         };
         let mut out = Vec::with_capacity(mt.notes.len() * 3);
-        for n in &mt.notes {
+        for (i, n) in mt.notes.iter().enumerate() {
             let sec = ranges.iter().find(|d| (d.0..d.1).contains(&n.start));
             let Some(&(a, _)) = sec.filter(|&&(a, _)| {
                 n.role != melody::Role::Pickup
@@ -3016,10 +3027,42 @@ fn chop_euro(p: &Plan, mel: &mut Mel) {
             if cut <= n.end() {
                 end = end.min(cut - if (cut - a) % (4 * BAR) == 0 { 2 } else { 1 });
             }
+            // ボーカル相当の旋律 (vox) は、刻んだ打を 16 分単位で動かす (音ごとに型を選ぶ。拍の頭は元の音)
+            // B メロ・C メロは連打のまま (サビへ向けて音価を長く聞かせる。pre_chorus_melody)
+            let shape = if name == "vox"
+                && !spread_vox
+                && amelo.iter().any(|d| (d.0..d.1).contains(&n.start))
+            {
+                *mr.weighted(&EURO_CHOP_SHAPES)
+            } else {
+                ChopShape::Repeat
+            };
+            // 次の音 (すぐ後に続くとき)。最後の打は次の音から元の音より離れない (動きが次の音への跳躍を広げない)
+            let next = mt
+                .notes
+                .get(i + 1)
+                .filter(|x| x.start <= n.end())
+                .map(|x| x.step);
+            let last = end.max(n.start + 1) - 1;
             for t in n.start..end.max(n.start + 1) {
+                let step = if t == n.start {
+                    n.step
+                } else {
+                    let s = chop_step(h, shape, n.step, t, t - n.start);
+                    match next {
+                        Some(x) if t == last && (s - x).abs() > (n.step - x).abs() => n.step,
+                        _ => s,
+                    }
+                };
                 out.push(Note {
                     start: t,
                     len: 1,
+                    step,
+                    acc: if step == n.step {
+                        n.acc
+                    } else {
+                        h.alt(t, step)
+                    },
                     role: if t == n.start {
                         n.role
                     } else {
@@ -3031,6 +3074,59 @@ fn chop_euro(p: &Plan, mel: &mut Mel) {
         }
         mt.notes = out;
     }
+}
+
+/// 刻んだ音の 16 分ごとの動き方 (ユーロビートの vox。docs/melody.md 6.16)
+#[derive(Clone, Copy, PartialEq)]
+enum ChopShape {
+    /// 同じ高さの連打 (従来)
+    Repeat,
+    /// 刺繍音: 元の音と 2 度上 (拍の後半は 2 度下) を往復する
+    Neighbor,
+    /// 隣のコードトーン: 元の音と、上の最寄りのコードトーンを往復する
+    Third,
+    /// 分散和音: 拍の中で下の構成音へ降りて戻る (元 → 下 1 → 下 2 → 下 1)
+    ArpDown,
+    /// 分散和音: 拍の中で上の構成音へ上がって戻る
+    ArpUp,
+}
+
+/// 刻んだ音の型の重み (同じ音の連打も一部に残す)
+const EURO_CHOP_SHAPES: [(ChopShape, f64); 5] = [
+    (ChopShape::Repeat, 0.15),
+    (ChopShape::Neighbor, 0.25),
+    (ChopShape::Third, 0.25),
+    (ChopShape::ArpDown, 0.2),
+    (ChopShape::ArpUp, 0.15),
+];
+
+/// 刻んだ音 (元の段 `base`) の `k` 打目 (時刻 `t`) の段。拍の頭は元の音 (輪郭を残す)。動いた先はスケールの音で、
+/// コードトーンか、前後を元の音に挟まれた 2 度の刺繍音 (構成音と半音でぶつかるなら刺繍音も使わず元の音)
+fn chop_step(h: &Harm, shape: ChopShape, base: i32, t: i32, k: i32) -> i32 {
+    let pos = t.rem_euclid(4);
+    if pos == 0 {
+        return base;
+    }
+    // base から向き d へ i 番目のコードトーン
+    let ct = |d: i32, i: usize| {
+        (1..=7)
+            .map(|x| base + d * x)
+            .filter(|&x| h.is_ct(t, x))
+            .nth(i)
+    };
+    let s = match shape {
+        ChopShape::Repeat => None,
+        ChopShape::Neighbor if k % 2 == 1 => {
+            let d = if pos < 2 { 1 } else { -1 };
+            Some(base + d).filter(|&x| h.is_ct(t, x) || !h.rubs(t, x))
+        }
+        ChopShape::Neighbor => None,
+        ChopShape::Third if k % 2 == 1 => ct(1, 0).filter(|&x| x - base <= 3),
+        ChopShape::Third => None,
+        ChopShape::ArpDown => ct(-1, if pos == 2 { 1 } else { 0 }).filter(|&x| base - x <= 4),
+        ChopShape::ArpUp => ct(1, if pos == 2 { 1 } else { 0 }).filter(|&x| x - base <= 5),
+    };
+    s.unwrap_or(base)
 }
 
 /// ハモリ (harm・harmb) の鳴る区間 (16 分単位の [頭, 終わり))

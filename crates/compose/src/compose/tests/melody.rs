@@ -1322,6 +1322,50 @@ fn eurobeat_verse_chops() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// ユーロビートのボーカル相当の旋律 (vox) の A メロの刻みは同じ高さの連打だけでなく 16 分で動く (docs/melody.md 6.17):
+/// 続く 16 分の打の対のうち同じ高さは平均 `MAX_SAME` 以下 (連打も残す: `MIN_SAME` 以上)、動きは 7 半音以内
+#[test]
+fn eurobeat_vox_moves() {
+    const MAX_SAME: f64 = 0.6;
+    const MIN_SAME: f64 = 0.2;
+    let (mut same, mut pairs) = (0, 0);
+    let mut bad = vec![];
+    for seed in SEEDS.iter().copied().chain(100..110) {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        // 分散和音 (spread_euro) の曲は連打を分散和音にするので除く
+        if !stats::expand_spread(&s, "vox").is_empty() {
+            continue;
+        }
+        let amelo: Vec<(f64, f64)> = s
+            .sections
+            .iter()
+            .filter(|x| x.name.starts_with("A melo"))
+            .map(|x| ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0))
+            .collect();
+        let v = stats::expand_hits(&s, "vox");
+        for w in v.windows(2) {
+            if (w[1].beat - w[0].beat - 0.25).abs() > 1e-6
+                || w[0].dur > 0.25 + 1e-6
+                || !amelo.iter().any(|r| (r.0..r.1).contains(&w[0].beat))
+            {
+                continue;
+            }
+            pairs += 1;
+            same += (w[0].midi == w[1].midi) as usize;
+            if (w[0].midi - w[1].midi).abs() > 7 {
+                bad.push(format!(
+                    "seed {seed}: {:.2} 拍 {} → {}",
+                    w[0].beat, w[0].midi, w[1].midi
+                ));
+            }
+        }
+    }
+    let r = same as f64 / pairs.max(1) as f64;
+    println!("vox の 16 分の対 {pairs}、同じ高さ {r:.2}");
+    assert!((MIN_SAME..=MAX_SAME).contains(&r), "同じ高さ {r:.2}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// ユーロビートの各主旋律 (シンセリフ・サビ・A / B / C メロ) に下支えの音が付き、旋律が最上声 (docs/melody.md 6.15):
 /// 下支えの音は同じトラックの主旋律の打と同時に始まり、主旋律の 3〜9 半音下 (増 4 度を除く)、コードの構成音、
 /// MIDI 52 以上、主旋律より弱い。主旋律の打のうち下支えかハモリで和音になる割合が、ボーカル相当・サビは

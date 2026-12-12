@@ -305,6 +305,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `eurobeat_chorus_chops`
   - `eurobeat_verse_chops`
   - `eurobeat_underpin`
+  - `eurobeat_vox_moves`
   - `eurobeat_spread`
   - `lead_harmony`
   - `build_roll`
