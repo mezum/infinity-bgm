@@ -1572,7 +1572,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     for s in &secs {
         let n = s.bars;
         let mut v = match s.part {
-            // コード楽器は鳴らない。ベースが主音を鳴らす (follow: root)
+            // コード楽器は鳴らない。ベースが根音を鳴らす (follow: root)。続くセクションの進行は後で写す
             Setup => vec!["1".into(); n as usize],
             Build => builds.lay(scale, s.idx, n),
             Bridge if family(genre) == Family::Chip => builds.lay(scale, s.idx, n),
@@ -1619,7 +1619,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         harmony::no_dim(scale, &mut chords);
     }
     // 前の曲と重ねる繋ぎなら、イントロ (セットアップの後) のコードを前の曲の最後の 8 小節と半音でぶつかりにくいものにする。
-    // 16 小節のロングミックスは B のセットアップ (主音のベースだけ) が A のアウトロの前の 8 小節、B のイントロの最初の 8 小節が
+    // 16 小節のロングミックスは B のセットアップ (和音の楽器無し、ベースだけ) が A のアウトロの前の 8 小節、B のイントロの最初の 8 小節が
     // A の最後の 8 小節と重なる。8 小節の繋ぎ (フィルタスイープ・8 小節のロングミックス) はセットアップだけが重なる。
     // セットアップのベースの主音が前の曲の最後の 16 小節のどこかと半音でぶつかり、5 度ならぶつからなければ 5 度にする。
     // 余韻が残る繋ぎ (エコー / リバーブアウト) の余韻 (2 小節) はセットアップの前半 (ベース無し) の上なので、キーは合わせない
@@ -1651,6 +1651,28 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         let last: Vec<u16> = a.bars[8..].iter().chain(&a.bars[8..]).copied().collect();
         let (from, n) = (i.at as usize - 1, i.bars.min(8) as usize);
         harmony::fit_intro(scale, root + shift, &mut chords[from..from + n], &last);
+    }
+    // セットアップのベースは続くセクション (イントロ) の進行の根音をなぞる (同じ小節目の和音。和音の楽器は鳴らないので
+    // ベースのルート追従だけに効く)。重ねる繋ぎで、その小節の根音が前の曲の重なる音と半音でぶつかるなら、上で決めた
+    // 主音 (か 5 度) のままにする。docs/structure.md 3.14
+    if let Some(next) = secs.get(1) {
+        let (n, from, len) = (
+            secs[0].bars as usize,
+            next.at as usize - 1,
+            next.bars as usize,
+        );
+        for k in 0..n.min(8) {
+            let c = chords[from + k % len].clone();
+            // setup_avoid は小節ごと (重ねない繋ぎは 0 なので常に通る)
+            let ok = c.split_whitespace().all(|c| {
+                let rc = Chord::parse(c).unwrap().resolve(scale);
+                let pc = (root + scale.semis(rc.root_step) + rc.acc).rem_euclid(12);
+                rubs(setup_avoid[k], 1 << pc) == 0
+            });
+            if ok {
+                chords[k] = c;
+            }
+        }
     }
     // 場所で決める sus / dim (盛り上げる直前・セクションの末尾)。転調の準備の小節は除く
     let spans: Vec<harmony::Span> = secs

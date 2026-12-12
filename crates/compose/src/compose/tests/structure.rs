@@ -702,8 +702,10 @@ fn tail_link_avoids_semitone_clash() {
 
 /// セットアップ (曲頭の 8 小節、DJ のミックスイン用): 全ジャンル × 60 シードで先頭のセクションが `setup` でちょうど 8 小節、
 /// 鳴るのは打楽器 (キック・サイドチェイン用のゴーストキック・ハット・クラップ / スネア・パーカッション)、変わり目の FX
-/// (リバースのクラッシュ / キック / クラップ・アップリフター)、主音 (とオクターブ) のベース (チップチューンは三角波。
-/// 4・8 小節目は続く区間のベースに同じ高さで出てくる 2 つ目の音 (曲の 9 割以上)、最後の 8 分は次のコードへのアプローチの音も) だけ。
+/// (リバースのクラッシュ / キック / クラップ・アップリフター)、ベース (チップチューンは三角波) だけ。ベースは続くセクションの
+/// 進行の根音をなぞる (セットアップの k 小節目のコードの根音が次のセクションの k 小節目のどれかの和音の根音。docs/structure.md 3.14) ので、
+/// 鳴らすのはその小節のコードの根音 (とオクターブ)。写した進行が 1 つの根音のままの曲だけ 4・8 小節目に続く区間のベースに
+/// 同じ高さで出てくる 2 つ目の音、最後の 8 分は次のコードへのアプローチの音も許す。ベースが 2 種類以上の音を鳴らす曲が 9 割以上。
 /// コード楽器 (パッド・コード・アルペジオ) は鳴らない。メロディ (lead / keys / vox) は次のセクションへのアウフタクトとして
 /// 最後の小節 (29 拍目以降) だけ許す
 #[test]
@@ -724,7 +726,32 @@ fn setup_percussion_and_bass() {
             );
             assert!(s.meter.iter().all(|m| m.sig == s.meter[0].sig));
             let end = 32.0;
-            let tonic = s.key[0].root.midi.rem_euclid(12);
+            // 小節 (1 始まり) のコードの根音のピッチクラス
+            let roots = |bar: u32| -> Vec<i32> {
+                let cp = s.chords.iter().rfind(|c| c.at <= bar).unwrap();
+                let k = &s.key[0];
+                cp.prog.0[(bar - cp.at) as usize]
+                    .iter()
+                    .map(|c| {
+                        let rc = c.resolve(k.scale);
+                        (k.root.midi + k.scale.semis(rc.root_step) + rc.acc).rem_euclid(12)
+                    })
+                    .collect()
+            };
+            // 次のセクションの小節には後から sus・経過的な減七・IV/5 が入ることがあるので、セットアップの根音がその中にあればよい
+            let next_at = s.sections[1].at;
+            for k in 0..8 {
+                let nr = roots(next_at + k % s.sections[1].bars);
+                if !roots(1 + k).iter().all(|r| nr.contains(r)) {
+                    bad.push(format!(
+                        "{g:?} {seed}: セットアップの {} 小節目の根音 {:?} が次のセクションの {:?} と違う",
+                        k + 1,
+                        roots(1 + k),
+                        nr
+                    ));
+                }
+            }
+            let still = (1..=8).flat_map(&roots).collect::<BTreeSet<_>>().len() == 1;
             let mut has_bass = false;
             for t in &s.tracks {
                 let notes: Vec<_> = stats::expand(&s, &t.name)
@@ -738,27 +765,36 @@ fn setup_percussion_and_bass() {
                 let name = t.name.as_str();
                 if matches!(name, "bass" | "sub" | "tri") {
                     has_bass = true;
-                    // 4・8 小節目 (13〜16・29〜32 拍目) は続く区間のベースに出てくる 2 つ目の音、最後の 8 分は次のセクションの
-                    // 最初のコードのルートへのアプローチを許す。それ以外は主音 (とオクターブ)
-                    let x_bar = |b: f64| (12.0..16.0).contains(&b) || (28.0..31.5).contains(&b);
+                    // 根音が動かない曲だけ 4・8 小節目 (13〜16・29〜32 拍目) に続く区間のベースに出てくる 2 つ目の音、
+                    // 最後の 8 分は次のセクションの最初のコードのルートへのアプローチを許す。それ以外はその小節の根音 (とオクターブ)
+                    let x_bar =
+                        |b: f64| still && ((12.0..16.0).contains(&b) || (28.0..31.5).contains(&b));
+                    let root_ok = |e: &stats::Ev| {
+                        roots((e.beat / 4.0) as u32 + 1).contains(&e.midi.rem_euclid(12))
+                    };
                     if notes
                         .iter()
-                        .any(|e| e.midi.rem_euclid(12) != tonic && !x_bar(e.beat) && e.beat < 31.5)
+                        .any(|e| !root_ok(e) && !x_bar(e.beat) && e.beat < 31.5)
                     {
-                        bad.push(format!("{g:?} {seed}: {name} が主音以外"));
+                        bad.push(format!("{g:?} {seed}: {name} がコードの根音以外"));
                     }
-                    let xs: Vec<i32> = notes
-                        .iter()
-                        .filter(|e| x_bar(e.beat) && e.midi.rem_euclid(12) != tonic)
-                        .map(|e| e.midi)
-                        .collect();
                     if name == "sub" {
                         continue;
                     }
+                    let pcs: BTreeSet<i32> = notes
+                        .iter()
+                        .filter(|e| e.beat < 31.5)
+                        .map(|e| e.midi.rem_euclid(12))
+                        .collect();
+                    seconds += (pcs.len() >= 2) as usize;
+                    let xs: Vec<i32> = notes
+                        .iter()
+                        .filter(|e| x_bar(e.beat) && !root_ok(e))
+                        .map(|e| e.midi)
+                        .collect();
                     let Some(&low) = xs.iter().min() else {
                         continue;
                     };
-                    seconds += 1;
                     // 2 つ目の音は 1 種類で、続く 16 小節のベースに同じ高さで出てくる
                     let later: BTreeSet<i32> = stats::expand(&s, name)
                         .into_iter()
@@ -787,10 +823,10 @@ fn setup_percussion_and_bass() {
     }
     let n = GENRES.len() * 60;
     println!(
-        "セットアップの最後の小節のアウフタクト: {pickups} / {n} 曲、ベース {basses} / {n} 曲、2 つ目の音 {seconds} / {n} 曲"
+        "セットアップの最後の小節のアウフタクト: {pickups} / {n} 曲、ベース {basses} / {n} 曲、2 種類以上の音 {seconds} / {n} 曲"
     );
     assert_eq!(basses, n);
-    assert!(seconds * 10 >= n * 9, "2 つ目の音 {seconds} / {n}");
+    assert!(seconds * 10 >= n * 9, "2 種類以上の音 {seconds} / {n}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -1065,14 +1101,15 @@ fn setup_bass_leads_into_next() {
                 c[3] += 1;
                 bad.push(format!("{id}: 最低音 {} → {}", lo(&before), lo(&after)));
             }
-            // (c) setup の音 (7 小節目の最初の音) と次の最初の音のピッチクラス。setup の最後の音が次の音の 2 半音以内
-            // (アプローチ、または 2 度上への順次進行) なら繋がっている
-            let held = before[0].midi;
+            // (c) setup の最後の小節の最初の音と次の最初の音のピッチクラス。setup の最後の音が次の音の 2 半音以内
+            // (アプローチ、または 2 度上への順次進行) か同じピッチクラス (setup はイントロの進行をなぞるので、最後の小節の後半の
+            // 和音が次の頭と同じ根音のことがある。docs/structure.md 3.14) なら繋がっている
+            let held = win(e - 4.0, e).first().map_or(before[0].midi, |x| x.midi);
             let first = after[0].midi;
             let last = before.last().unwrap().midi;
             if held.rem_euclid(12) != first.rem_euclid(12) {
                 c[4] += 1;
-                if (last - first).abs() > 2 {
+                if (last - first).abs() > 2 && last.rem_euclid(12) != first.rem_euclid(12) {
                     c[5] += 1;
                     bad.push(format!("{id}: 根音 {held} → {first} (最後の音 {last})"));
                 }
