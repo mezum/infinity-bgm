@@ -2002,6 +2002,87 @@ fn dubstep_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// ダブステップのベースを主役に (docs/sound_design.md「ダブステップのベースを主役に」、12 曲): ドロップのウォブルの深さは
+/// 3 oct 以上。どのドロップにも応答のベース (`bass2`) の音があり、応答の小節ではウォブルの入力ゲインを閉じる。
+/// 2 回目以降のドロップの掛け合いの型は直前のドロップと違う。どのドロップにもベースだけの場面 (上物の lead の入力ゲインを
+/// 小節頭から閉じる) があり、ドロップの頭からの位置は曲によって 3 通り以上
+#[test]
+fn dubstep_bass_lead() {
+    use crate::score::SectionKind;
+    let mut bad = vec![];
+    let mut spots = BTreeSet::new();
+    for seed in 1..=12 {
+        let s = generate(Genre::Dubstep, seed, &Options::default());
+        let track = |n: &str| s.tracks.iter().find(|t| t.name == n);
+        let autos = |n: &str, param: &str| -> Vec<(u32, String)> {
+            track(n).map_or(vec![], |t| {
+                t.clips
+                    .iter()
+                    .filter(|c| c.param.as_deref() == Some(param))
+                    .map(|c| (c.at.bar, c.clip.clone()))
+                    .collect()
+            })
+        };
+        let resp: Vec<(u32, String)> = track("bass2").map_or(vec![], |t| {
+            t.clips
+                .iter()
+                .filter(|c| c.param.is_none())
+                .flat_map(|c| (0..c.loops).map(move |k| (c.at.bar + k, c.clip.clone())))
+                .collect()
+        });
+        let bass_in = autos("bass", "input");
+        let lead_in = autos("lead", "input");
+        let depth = autos("bass", "filter.lfo_depth");
+        let mut prev: Option<BTreeSet<String>> = None;
+        for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
+            let r = x.at..x.at + x.bars;
+            let id = format!("{seed} {}", x.name);
+            let d = depth
+                .iter()
+                .find(|c| c.0 == x.at)
+                .map(|c| s.clips[&c.1].env.as_ref().unwrap().0[0].1);
+            if d.is_none_or(|d| d < 3.0) {
+                bad.push(format!("{id}: ウォブルの深さ {d:?}"));
+            }
+            let mine: Vec<&(u32, String)> = resp.iter().filter(|c| r.contains(&c.0)).collect();
+            if mine.is_empty() {
+                bad.push(format!("{id}: 応答のベースが無い"));
+            }
+            for (bar, _) in &mine {
+                if !bass_in
+                    .iter()
+                    .any(|c| c.0 == *bar && c.1.starts_with("dub_close"))
+                {
+                    bad.push(format!("{id}: {bar} 小節の応答でウォブルが閉じていない"));
+                }
+            }
+            // 型 (half / half2 は同じ型)
+            let kinds: BTreeSet<String> = mine
+                .iter()
+                .map(|c| c.1.trim_end_matches('2').to_string())
+                .collect();
+            if prev.as_ref().is_some_and(|p| *p == kinds) {
+                bad.push(format!("{id}: 掛け合いの型が前のドロップと同じ {kinds:?}"));
+            }
+            prev = Some(kinds);
+            match lead_in
+                .iter()
+                .find(|c| r.contains(&c.0) && c.1.starts_with("dub_close_0_"))
+            {
+                Some(c) => {
+                    spots.insert(c.0 - x.at);
+                }
+                None => bad.push(format!("{id}: ベースだけの場面が無い")),
+            }
+        }
+    }
+    println!("ベースだけの場面の位置 (ドロップの頭から) {spots:?}");
+    if spots.len() < 3 {
+        bad.push(format!("位置 {spots:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// ダブステップの曲全体の音量 (docs/sound_design.md「ダブステップ」): 10 曲を描画し、RMS が -17〜-14 dBFS、peak が
 /// リミッタの天井 (-1 dBFS) の近く (-1.5 dBFS 以上。ウォブル・サブの持続音が主で波高率の小さい短い曲は天井に届く手前で
 /// RMS の上限に近づくので、他のジャンルの -1.3 より 0.2 dB 緩い)。ウォブルとサブで曲ごとにばらつきやすいので、

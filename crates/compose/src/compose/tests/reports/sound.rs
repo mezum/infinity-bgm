@@ -2439,3 +2439,127 @@ fn drum_var_report() {
         }
     }
 }
+
+/// ダブステップのドロップでベースが主役か (docs/sound_design.md「ダブステップ」のベースの主役化): 6 曲のドロップの区間で、
+/// ミッドベース (bass・bass2) + サブの全体に対するエネルギーの割合と帯域別 (<120 / 120–500 / 500–2k / 2k–8k Hz) の割合、
+/// ミッドベースの「重心」(1/16 拍 (16 分音符の 1/4) ごとの RMS 周波数 = fs/2π·√(Σ差分²/Σx²)、スペクトル重心の代わり) の平均・標準偏差・
+/// 隣の枠との差の平均 (オクターブ。大きいほどうねりが深く速い)
+/// (`cargo test --release -p ibgm-compose -- --ignored dubstep_bass_report --nocapture`)
+#[test]
+#[ignore]
+fn dubstep_bass_report() {
+    use crate::score::SectionKind;
+    let seeds = [1u64, 2, 3, 4, 5, 6];
+    let rows: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = seeds
+            .iter()
+            .map(|&seed| {
+                crate::test_jobs::spawn(sc, move || {
+                    let s = generate(Genre::Dubstep, seed, &Options::default());
+                    let group: Vec<usize> = s
+                        .tracks
+                        .iter()
+                        .map(|t| match t.name.as_str() {
+                            "bass" | "bass2" => 0,
+                            "sub" => 1,
+                            _ => 2,
+                        })
+                        .collect();
+                    let mut r = crate::render::Renderer::new(&s).unwrap();
+                    let total = r.meta().total_frames as usize;
+                    let bars = r.meta().bars.clone();
+                    let block = 48_000;
+                    let mut out = vec![0.0; block * 2];
+                    let mut st = vec![vec![0.0; block * 2]; 3];
+                    let mut mono: Vec<Vec<f32>> = vec![vec![]; 3];
+                    let mut done = 0;
+                    while done < total {
+                        let k = r.render_stems(
+                            &mut out[..block.min(total - done) * 2],
+                            &group,
+                            &mut st,
+                        );
+                        if k == 0 {
+                            break;
+                        }
+                        for (m, x) in mono.iter_mut().zip(&st) {
+                            m.extend(x[..k * 2].chunks(2).map(|f| 0.5 * (f[0] + f[1])));
+                        }
+                        done += k;
+                    }
+                    // ドロップの区間だけを繋ぐ
+                    let mut d: Vec<Vec<f32>> = vec![vec![]; 3];
+                    for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
+                        let a = bars[x.at as usize - 1] as usize;
+                        let e = bars
+                            .get((x.at + x.bars - 1) as usize)
+                            .map_or(total, |&f| f as usize);
+                        for (dd, m) in d.iter_mut().zip(&mono) {
+                            dd.extend_from_slice(&m[a..e.min(m.len())]);
+                        }
+                    }
+                    let mix: Vec<f32> = (0..d[0].len())
+                        .map(|i| d[0][i] + d[1][i] + d[2][i])
+                        .collect();
+                    let low: Vec<f32> = (0..d[0].len()).map(|i| d[0][i] + d[1][i]).collect();
+                    let en = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+                    let bands = |x: &[f32]| {
+                        let mut v = vec![];
+                        let mut prev = 0.0;
+                        for &f in &BAND_EDGES {
+                            let b = en(&lowpass(x, f));
+                            v.push(b - prev);
+                            prev = b;
+                        }
+                        v.push(en(x) - prev);
+                        v
+                    };
+                    let (bm, bl) = (bands(&mix), bands(&low));
+                    let share: Vec<String> = (0..4)
+                        .map(|i| format!("{:.0}", 100.0 * bl[i] / bm[i].max(1e-12)))
+                        .collect();
+                    // ミッドベースの重心 (1/16 拍の枠。1/32 のウォブル (1/8 拍) の 1 周期に 2 枠)
+                    let bpm = s.tempo[0].bpm;
+                    let w = (48_000.0 * 60.0 / bpm / 16.0) as usize;
+                    let fr: Vec<(f64, f64)> = d[0]
+                        .chunks(w)
+                        .map(|c| {
+                            let e = en(c);
+                            let df: f64 =
+                                c.windows(2).map(|p| ((p[1] - p[0]) as f64).powi(2)).sum();
+                            (
+                                e,
+                                48_000.0 / std::f64::consts::TAU * (df / e.max(1e-20)).sqrt(),
+                            )
+                        })
+                        .collect();
+                    let mx = fr.iter().map(|x| x.0).fold(0.0, f64::max);
+                    let oc: Vec<f64> = fr
+                        .iter()
+                        .filter(|x| x.0 > mx * 1e-3)
+                        .map(|x| x.1.max(1.0).log2())
+                        .collect();
+                    let n = oc.len().max(1) as f64;
+                    let mean = oc.iter().sum::<f64>() / n;
+                    let sd = (oc.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n).sqrt();
+                    let mv = oc.windows(2).map(|p| (p[1] - p[0]).abs()).sum::<f64>() / n;
+                    format!(
+                        "| {seed} | {:.0} | {:.0} | {} | {:.0} | {sd:.2} | {mv:.2} |",
+                        100.0 * en(&low) / en(&mix),
+                        100.0 * en(&d[0]) / en(&mix),
+                        share.join(" / "),
+                        mean.exp2(),
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!(
+        "| seed | ベース計 % | ミッド % | 帯域別のベースの割合 % (<120 / 120–500 / 500–2k / 2k–8k) | 重心 Hz | 重心の標準偏差 oct | 隣との差 oct |"
+    );
+    println!("|---|---|---|---|---|---|---|");
+    for r in rows {
+        println!("{r}");
+    }
+}

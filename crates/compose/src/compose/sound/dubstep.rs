@@ -12,7 +12,9 @@ use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::{Follow, Instrument};
-use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
+use crate::synth::{
+    DrumKind, DrumKit, FilterMode, LfoParams, ModDst, ModRoute, ModSrc, Preset, SynthParams,
+};
 
 /// ドロップの主旋律: 8 分・4 分の長めの音で歌う (リードはグライド付きの単音)。音数は少なめ
 pub(crate) static DUB: Style = Style {
@@ -133,8 +135,20 @@ pub(crate) const VERSE_RATES: &[&str] = &[
     "4T|4|4T|8 4",
 ];
 
-/// ウォブルの深さ (オクターブ): ドロップ / ビルド / ヴァース・ブリッジ (控えめ) / それ以外 (イントロ・アウトロは浅く遅く)
-const DEPTH_DROP: f32 = 2.6;
+/// 2 回目以降のドロップのレートの並び (1 回目の [`DROP_RATES`] より細かい: 1 拍ごとの切り替え・1/16T・1/32 が多い)。
+/// 4 分の 3 連 (4T) は使わない (1 拍で区切っても位相が飛ばない)
+pub(crate) const DROP_RATES_B: &[&str] = &[
+    "16 8T 16 32|8T 8T 16T 16T|16 16 32 32|8T 16T 32 32",
+    "8 16|16T 16T 8T 8T|8 16|16T 32 16T 32",
+    "16|8T 16 8T 16|32 32 16 16|16T 16T 32 32",
+    "8T|16 32 16 32|8T 16T|16T 16T 32 32",
+    "16T 16T 16 16|8 8T|16 16 16T 32|32",
+    "8T 16|8T 16T|8T 16|32 32 16T 16T",
+];
+
+/// ウォブルの深さ (オクターブ): ドロップ / ビルド / ヴァース・ブリッジ (控えめ) / それ以外 (イントロ・アウトロは浅く遅く)。
+/// ドロップは 2.6 → 4.0 (カットオフが ±4 oct、280 Hz の中心から 4.5 kHz 近くまで開く。ベースを主役に)
+const DEPTH_DROP: f32 = 4.0;
 const DEPTH_BUILD: f32 = 2.0;
 const DEPTH_VERSE: f32 = 1.6;
 const DEPTH_CALM: f32 = 1.0;
@@ -311,14 +325,23 @@ pub(crate) fn dub_fx(b: &mut Builder, p: &Plan) {
 pub(crate) fn wobble(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "wobble");
     let mut vrng = Rng::new(p.seed, "wobble-verse");
+    let mut brng = Rng::new(p.seed, "wobble-b");
+    let mut drops = 0;
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
-            // 4 小節ごとに 1 つの段の env (オートメーションは 4 小節の格子に置く)
+            // 4 小節ごとに 1 つの段の env (オートメーションは 4 小節の格子に置く)。2 回目以降のドロップは
+            // 細かい並び (DROP_RATES_B、専用の乱数。元の系列も同じだけ引いて並びをずらさない)
             Part::Drop | Part::Riff => {
+                drops += 1;
                 b.hold("bass", "filter.lfo_depth", a, DEPTH_DROP);
                 for k in (0..n).step_by(4) {
                     let pat = *rng.pick(DROP_RATES);
+                    let pat = if drops > 1 {
+                        *brng.pick(DROP_RATES_B)
+                    } else {
+                        pat
+                    };
                     let c = steps(b, &segments(pat));
                     b.auto("bass", &c, a + k, "filter.lfo_period");
                 }
@@ -400,6 +423,190 @@ pub(crate) fn bass_form(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// 掛け合いの型 (ドロップごと)
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Call {
+    /// 2 小節ごとに、2 小節目の後半 2 拍を応答のベースに
+    Half,
+    /// 4 小節ごとに、4 小節目を丸ごと応答のベースに
+    Bar,
+    /// 毎小節、最後の 1 拍を応答のベースに (速い掛け合い。2 回目以降のドロップだけ)
+    Beat,
+}
+
+/// 応答のベース (bass2) のフレーズ (1 小節、follow: root)。名前の頭が型
+const RESPONSES: &[(&str, &str)] = &[
+    ("dub_resp_half", ".:2 1:8. 1:16 .:8 1:8"),
+    ("dub_resp_half2", ".:2 1:4 8:8 1:8"),
+    ("dub_resp_bar", "1:8. 1:16 .:8 1:8 1:4 8:8 1:8"),
+    ("dub_resp_beat", ".:2. 1:16 1 1 1"),
+];
+
+/// ベースだけで鳴らす場面で抜く上物のトラック
+const UPPERS: &[&str] = &[
+    "pad", "pad2", "chords", "lead", "lead2", "lead_oct", "keys", "vox", "siren", "perc", "bongo",
+];
+/// 「数拍ベースだけ」の場面で抜く打楽器
+const DRUMS: &[&str] = &[
+    "kick", "kick_sc", "clap", "snare", "hat", "ohat", "brk", "bongo", "perc",
+];
+
+/// 上物のドロップでの音量の倍率 (−3 dB) と主旋律 (−1.5 dB)、ウォブルの音量の倍率 (+1.5 dB)
+const UPPER_DROP: f32 = 0.71;
+const LEAD_DROP: f32 = 0.84;
+const BASS_DROP: f32 = 1.19;
+
+/// `track` の `bar` 小節頭で効いている音量 (それまでの最後の volume の hold。無ければトラックの音量)
+fn vol_at(b: &Builder, track: &str, bar: u32) -> Option<f32> {
+    let t = b.tracks.iter().find(|t| t.name == track)?;
+    let v = t
+        .clips
+        .iter()
+        .filter(|c| c.param.as_deref() == Some("volume") && c.at.bar <= bar && c.at.beat == 1.0)
+        .max_by_key(|c| c.at.bar)
+        .and_then(|c| b.clips[&c.clip].env.as_ref().map(|e| e.0[0].1));
+    Some(v.unwrap_or(t.volume))
+}
+
+/// `track` の入力ゲイン (fx の前) を `bar` 小節頭から数えて [x0, x1) 拍で閉じる (端は 0.03 拍で繋ぐ。リバーブ・
+/// ディレイの余韻は残る)。env は 1 で始まり 1 で終わる (前後の入力ゲインの配置との間を 1 のまま繋ぐ)
+fn close(b: &mut Builder, track: &str, bar: u32, x0: f64, x1: f64) {
+    if !b.has(track) {
+        return;
+    }
+    let r = |x: f64| (x * 1000.0).round() / 1000.0;
+    let (o0, o1) = (r(x0 + 0.03), r(x1 - 0.03));
+    let end = x1.max(4.0);
+    let c = b.env(
+        &format!("dub_close_{x0}_{x1}"),
+        &format!("0=1 {x0}=1 {o0}=0 {o1}=0 {x1}=1 {end}=1"),
+        false,
+    );
+    b.auto(track, &c, bar, "input");
+}
+
+/// ドロップでベースを主役にする (docs/sound_design.md「ダブステップ」のベースを主役に)。全トラックが揃い、ギャップの
+/// 入力ゲインを付けた後 (`form::gaps` の後) に呼ぶ。乱数は専用の系列 (`dub-call`・`dub-solo`)。
+/// - ミックス: ドロップの間だけ上物 (パッド・コード・鍵盤・重ね) を −3 dB、主旋律を −1.5 dB、ウォブルを +1.5 dB。
+///   ウォブルの歪みも少し深く (drive +0.6)
+/// - 掛け合い: ウォブル (呼びかけ) と FM のグロウル `bass2` (応答) が交互に鳴る。応答の間はウォブルの入力を閉じる
+///   (サブは鳴り続ける)。型 ([`Call`]) はドロップごとに選び、2 回目以降は前のドロップと違う型。1 回目の 16 小節の
+///   ドロップは 5 小節目から (頭の 4 小節はウォブルだけで主題を示す)。グロウルの LFO の速さもドロップごとに変える
+/// - ベースだけの場面: ドロップごとに 4 小節のまとまりの終わりの 1〜2 小節で上物を抜き、ドラム + ベースだけにする。
+///   半分の曲はその最後の 2 拍で打楽器も抜いてベースだけにする。展開直前のリズム変化・キメ・ドロップの最後の小節は避ける
+pub(crate) fn bass_lead(b: &mut Builder, p: &Plan) {
+    let mut crng = Rng::new(p.seed, "dub-call");
+    let mut srng = Rng::new(p.seed, "dub-solo");
+    for &(name, text) in RESPONSES {
+        b.notes(name, text);
+    }
+    let skip = accent_bars(b);
+    let drive = b
+        .tracks
+        .iter()
+        .find(|t| t.name == "bass")
+        .and_then(|t| {
+            t.fx.iter().find_map(|f| match f {
+                FxSpec::Drive(d) => Some(d.amount),
+                _ => None,
+            })
+        })
+        .unwrap_or(2.4);
+    let mut prev: Option<Call> = None;
+    let mut drops = 0;
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
+    {
+        let (a, n, e) = (s.at, s.bars, s.end());
+        drops += 1;
+        let back = e <= p.bars;
+        // ミックス (セクションの頭で効いている音量に掛け、終わりで元に戻す)
+        for t in UPPERS
+            .iter()
+            .copied()
+            .filter(|t| !matches!(*t, "siren" | "perc" | "bongo"))
+            .chain(["bass"])
+        {
+            let f = match t {
+                "bass" => BASS_DROP,
+                "lead" => LEAD_DROP,
+                _ => UPPER_DROP,
+            };
+            let (Some(v), Some(after)) = (vol_at(b, t, a), vol_at(b, t, e)) else {
+                continue;
+            };
+            b.hold(t, "volume", a, (v * f * 1000.0).round() / 1000.0);
+            if back {
+                b.hold(t, "volume", e, after);
+            }
+        }
+        b.hold("bass", "fx.drive.amount", a, drive + 0.6);
+        if back {
+            b.hold("bass", "fx.drive.amount", e, drive);
+        }
+        // 掛け合い
+        let w: &[(Call, f64)] = if drops == 1 {
+            &[(Call::Half, 0.6), (Call::Bar, 0.4)]
+        } else {
+            &[(Call::Half, 0.3), (Call::Bar, 0.3), (Call::Beat, 0.4)]
+        };
+        let w: Vec<(Call, f64)> = w.iter().copied().filter(|x| Some(x.0) != prev).collect();
+        let call = *crng.weighted(&w);
+        prev = Some(call);
+        let sync = *crng.pick(&[0.25, 1.0 / 6.0, 0.125]);
+        b.hold("bass2", "lfo1.sync", a, sync);
+        let from = if drops == 1 && n >= 16 { a + 4 } else { a };
+        let mut half = 0;
+        for bar in from..e - 1 {
+            let k = bar - a;
+            let (clip, x0) = match call {
+                Call::Half if k % 2 == 1 => {
+                    half += 1;
+                    let c = if half % 2 == 1 {
+                        "dub_resp_half"
+                    } else {
+                        "dub_resp_half2"
+                    };
+                    (c, 2.0)
+                }
+                Call::Bar if k % 4 == 3 => ("dub_resp_bar", 0.0),
+                Call::Beat => ("dub_resp_beat", 3.0),
+                _ => continue,
+            };
+            if skip.contains(&bar) || p.kime == Some(bar) {
+                continue;
+            }
+            b.put("bass2", clip, bar, 1);
+            close(b, "bass", bar, x0, 4.0);
+        }
+        // ベースだけの場面 (4 小節のまとまりの終わり。ドロップの最後の小節は除く)
+        let cands: Vec<u32> = (a + 3..e - 1)
+            .step_by(4)
+            .filter(|k| !skip.contains(k) && p.kime != Some(*k))
+            .collect();
+        if cands.is_empty() {
+            continue;
+        }
+        let k = *srng.pick(&cands);
+        let two = srng.chance(0.4) && !skip.contains(&(k - 1)) && p.kime != Some(k - 1);
+        let bare = srng.chance(0.5);
+        let (at, len) = if two { (k - 1, 8.0) } else { (k, 4.0) };
+        for t in UPPERS {
+            close(b, t, at, 0.0, len);
+        }
+        if bare {
+            for t in DRUMS {
+                // 上物として閉じたトラック (bongo・perc) は二重に閉じない
+                if !UPPERS.contains(t) {
+                    close(b, t, k, 2.0, 4.0);
+                }
+            }
+        }
+    }
+}
+
 /// (長さ (拍), 値) の段を並べた env の clip (段の境目は同じ時刻の 2 点で跳ぶ)
 fn steps(b: &mut Builder, segs: &[(f32, f32)]) -> String {
     let (mut text, mut name, mut t) = (vec![], vec![], 0.0);
@@ -437,9 +644,14 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
     } else {
         (Preset::DubWobble, cut)
     };
+    // レゾナンスはウォブル 0.6 → 0.7・リース 0.35 → 0.45 (開閉の山の「うなり」を強く)、800 Hz を +2 dB (中域を前へ。
+    // トラックの EQ)
     b.track(
         "bass",
-        synth(preset, |s| s.filter.cutoff = cut),
+        synth(preset, |s| {
+            s.filter.cutoff = cut;
+            s.filter.reso = ((s.filter.reso + 0.1) * 100.0).round() / 100.0;
+        }),
         0.37,
         0.0,
         vec![
@@ -450,9 +662,56 @@ pub(super) fn tracks(b: &mut Builder, p: &Plan) {
             fx!(Eq {
                 hp: 110.0,
                 lp: 5000.0,
+                mid: 2.0,
+                mid_freq: 800.0,
                 mid2: -2.0,
                 mid2_freq: 2500.0,
                 high: -3.0,
+                high_freq: 5000.0
+            }),
+            sidechain(6.0, 4.0, 1.0, (0.3 * beat_ms).round()),
+        ],
+        (Follow::Root, -2),
+    );
+
+    // 応答のベース (ドロップの掛け合い。`bass_lead` が置く): FM のグロウル。テンポ同期の LFO1 で変調指数 (うなり) と
+    // カットオフを揺らし、バンドパス (レゾナンス強め) をフィルタの LFO で動かして母音のように (yoi / yai)。
+    // 歪ませてから 4.5 kHz のローパスで尖りを取る。最低域はサブが持つので 150 Hz から上。中央 (モノ)
+    b.track(
+        "bass2",
+        synth(Preset::FmBass, |s| {
+            (s.fm_ratio, s.fm_index, s.sub) = (1.0, 2.0, 0.0);
+            (s.glide, s.decay, s.sustain, s.release) = (0.03, 0.3, 0.85, 0.06);
+            (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Bp, 750.0, 0.55);
+            (s.filter.lfo_depth, s.filter.lfo_period) = (1.4, 0.5);
+            s.lfo1 = LfoParams {
+                sync: 0.25,
+                ..Default::default()
+            };
+            s.mods.push(ModRoute {
+                src: ModSrc::Lfo1,
+                dst: ModDst::Fm,
+                depth: 2.5,
+            });
+            s.mods.push(ModRoute {
+                src: ModSrc::Lfo1,
+                dst: ModDst::Cutoff,
+                depth: 0.8,
+            });
+        }),
+        0.34,
+        0.0,
+        vec![
+            fx!(Drive {
+                amount: 3.5,
+                mix: 0.6
+            }),
+            fx!(Eq {
+                hp: 150.0,
+                lp: 4500.0,
+                mid2: -3.0,
+                mid2_freq: 2500.0,
+                high: -4.0,
                 high_freq: 5000.0
             }),
             sidechain(6.0, 4.0, 1.0, (0.3 * beat_ms).round()),

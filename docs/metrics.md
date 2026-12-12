@@ -180,6 +180,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: ドラムの刻みの変種 (docs/sound_design.md「ドラムの刻みの変種」) | 直近 5 曲に同じドラムの型 (最初のドロップの頭 4 小節の打楽器の音の頭) がある割合 (`sameness_report`) | 8 ジャンル × 20 曲のドロップでクラップ / スネアが 2 発以上の小節は 2・4 拍に音がある・裏のオープンハットが型のジャンルは 8 分の裏だけ・最初のドロップの刻みの組が 4 通り以上 (`drum_grooves_keep_type`)、構成・セットアップの既存のテスト (`four_bar_grid`・`setup_percussion_and_bass`・`break_build_kick_fade`・`*_shape`) |
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: エフェクトのチェーンの型 (docs/sound_design.md「エフェクトのチェーンの型」) | チェーンの組の種類・最頻の組の曲数・役割ごとのエントロピー (`sameness_report`。指紋は段の並び + 型の名前。組 synthwave 38 → 100・nu-disco 25 → 100・deep-house 14 → 100 など)、ジャンル × トラックのチェーンの種類と最頻の並び (`chain_report`)、10 ジャンル × 5 曲の RMS・peak・120–500 Hz・モノラル化 (`uppers_mix_report` の前後) | チップチューン以外の 9 ジャンルで全部の型を 1 回ずつ描画して NaN なし・元の曲 ±1 dB・peak 1.0 以下・モノラル化 −1.5 dB 以上 (`chain_types_sane`)、主旋律・余韻・広がりの既存のテスト (`lead_stands_out`・`lead_layers_sane`・`lead_alt_switch`・`gap_keeps_tail_and_fills`・`stereo_width_and_mono`・`master_highs`・`sound_chains`) |
 | build の時のスネアロール時に、急にベース音がなくなって違和感があるので、直前にベースがあれば、細かくしないでそのまま続けていて欲しい (docs/structure.md 3.14、2026-12) | 直前にベースのあるビルド・無いビルドの数 (`build_keeps_bass --nocapture`。10 ジャンル × 12 曲で 131 / 76) | 直前のセクションの最後の小節にベースの音があるビルドは後半もベースが鳴り、無いビルドは鳴らない (`build_keeps_bass`)。10 ジャンル × 2 曲の RMS −16.6〜−14.7 dBFS・peak −1.0 |
+| dubstep のワブルベースをもっとうねりを強めにしたい。まだベースが主役になりきれていない。ベースだけで盛り上げる場面が欲しい (docs/sound_design.md「ダブステップ」の「ベースを主役に」、2026-12) | ドロップの区間のベースのエネルギーの割合・帯域別の割合・ミッドベースの重心の揺れ (`dubstep_bass_report`。500 Hz〜2 kHz のベースの割合 13〜29 % → 39〜57 %、重心の標準偏差 0.63〜0.88 → 0.73〜1.09 oct) | ドロップのウォブルの深さ 3 oct 以上・どのドロップにも応答のベース・応答の小節でウォブルを閉じる・掛け合いの型が直前のドロップと違う・どのドロップにもベースだけの場面・その位置が 3 通り以上 (`dubstep_bass_lead`)、既存の `dubstep_sound`・`dubstep_shape`・`dubstep_loudness` |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -362,6 +363,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `deephouse_loudness`
   - `dubstep_sound`
   - `dubstep_shape`
+  - `dubstep_bass_lead`
   - `dubstep_loudness`
   - `synthwave_sound`
   - `synthwave_shape`
@@ -405,7 +407,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/structure.rs` | `form_report` `form_render` `climax_report` `dj_pairs_report` `tail_clash_report` `setup_mix_clash_report` |
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` `lead_rhythm_report` `euro_lines_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` `drum_var_report` `chain_report` `orch_fill_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` `drum_var_report` `chain_report` `orch_fill_report` `dubstep_bass_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/expression.rs` | `expression_report` |
 | `reports/presets.rs` | `new_preset_report` `upper_shape_report` `uppers_mix_report` |
