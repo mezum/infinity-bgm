@@ -194,6 +194,10 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 `cargo test --release -- --ignored --nocapture tempo_report` (シード 11、300 曲。曲数は `TEMPO_SONGS`)。テンポの範囲と出典は
 [genres.md](genres.md) の「生成テンポ」、区分 → ジャンル → テンポの決め方は README の「トランジション」。
 
+同じジャンルは続く 7 曲のうち 2 曲まで (`compose::GENRE_SPAN`・`GENRE_CAP`、`next_genre`。要望 2026-12)。重ねる繋ぎで近いテンポの
+ジャンルが全部上限なら離れたジャンルから選ぶ (伸縮で届けば重ね、届かなければ重ねない種類。300 曲で重ねる組の 3% 以下)。
+有効なジャンルが 3 つ以下で守れないときは上限を外す。検査は `genre_cap_in_recent_songs`。
+
 全ジャンル・自動: ジャンルごとのテンポ (1 BPM ごとの曲数、範囲の下端から)
 
 | ジャンル | 曲数 | 平均 | 分布 |

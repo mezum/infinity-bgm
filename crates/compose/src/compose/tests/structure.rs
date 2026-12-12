@@ -465,6 +465,30 @@ fn follows_previous_song() {
     }
 }
 
+/// 同じジャンルは続く [`GENRE_SPAN`] 曲のうち [`GENRE_CAP`] 曲まで (重ねる繋ぎで近いジャンルが上限でも守る)。
+/// 有効なジャンルが少なくて守れないときは止まらずに選ぶ
+#[test]
+fn genre_cap_in_recent_songs() {
+    let mut after = After::of(&generate(Genre::House, 1, &Options::default()));
+    after.link = Link::Overlap;
+    for (pool, capped) in [(&GENRES[..], true), (&GENRES[..3], false)] {
+        let mut seq: Vec<Genre> = Vec::new();
+        for i in 0..2000u64 {
+            let recent = &seq[seq.len().saturating_sub(10)..];
+            // 重ねる繋ぎ (前の曲は house のテンポ) と重ねない繋ぎを混ぜる
+            let a = (i % 3 != 0).then_some(&after);
+            seq.push(next_genre(pool, a, recent, (i as f64 * 0.618).fract()));
+        }
+        if capped {
+            for w in seq.windows(GENRE_SPAN) {
+                for g in w {
+                    assert!(w.iter().filter(|&x| x == g).count() <= GENRE_CAP, "{w:?}");
+                }
+            }
+        }
+    }
+}
+
 /// セクションごとの密度: 1 小節あたりの鳴っているトラック数 (音量 0・メロディ・変わり目の FX は除く。4/4 拍子の譜面用)
 pub(super) fn section_density(s: &Score) -> Vec<f64> {
     let nb = s.bars as usize;

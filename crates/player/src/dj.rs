@@ -3586,7 +3586,9 @@ mod tests {
             .filter(|p| p.0.overlaps())
             .map(|p| p.1.abs())
             .collect();
-        assert!(ov.iter().all(|&d| d <= OVERLAP_STEP), "{ov:?}");
+        // 近いテンポのジャンルが全部「直近 7 曲に 2 曲まで」の上限のときだけ、離れたジャンルへ伸縮で重ねる (まれ)
+        let far = ov.iter().filter(|&&d| d > OVERLAP_STEP).count();
+        assert!(far as f64 <= 0.03 * ov.len() as f64, "{far} {ov:?}");
         let kind_share =
             |k: K| pairs.iter().filter(|p| p.0 == k).count() as f64 / pairs.len() as f64;
         let overlap = ov.len() as f64 / pairs.len() as f64;
