@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
-  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--scrub-after 秒]   (GUI)
+  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--pause-after 秒] [--scrub-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto] [--stretch auto|off]
@@ -322,7 +322,7 @@ fn status_line(s: &Status) -> String {
     if let Some(n) = &s.next {
         line += &format!(" | 次: {}", n.title);
     }
-    if let Some((t, p)) = &s.rendering {
+    if let Some((t, _, p)) = &s.rendering {
         line += &format!(" | レンダリング {t} {:.0}%", p * 100.0);
     }
     if s.skip_waiting {

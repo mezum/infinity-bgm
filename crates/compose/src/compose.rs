@@ -465,6 +465,10 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     sound::balance(&mut b, &plan);
     sound::groove(&mut b, &plan);
     form::gaps(&mut b, &plan);
+    // ダブステップ: ドロップでベースを主役に (ミックス・掛け合い・ベースだけの場面。ギャップの入力ゲインの後)
+    if genre == Genre::Dubstep {
+        sound::dubstep::bass_lead(&mut b, &plan);
+    }
     // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)
     sound::expression::apply(&mut b, &plan);
     let mut score = b.finish(&plan);

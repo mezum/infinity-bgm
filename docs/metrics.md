@@ -183,6 +183,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: ドラムの刻みの変種 (docs/sound_design.md「ドラムの刻みの変種」) | 直近 5 曲に同じドラムの型 (最初のドロップの頭 4 小節の打楽器の音の頭) がある割合 (`sameness_report`) | 8 ジャンル × 20 曲のドロップでクラップ / スネアが 2 発以上の小節は 2・4 拍に音がある・裏のオープンハットが型のジャンルは 8 分の裏だけ・最初のドロップの刻みの組が 4 通り以上 (`drum_grooves_keep_type`)、構成・セットアップの既存のテスト (`four_bar_grid`・`setup_percussion_and_bass`・`break_build_kick_fade`・`*_shape`) |
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: エフェクトのチェーンの型 (docs/sound_design.md「エフェクトのチェーンの型」) | チェーンの組の種類・最頻の組の曲数・役割ごとのエントロピー (`sameness_report`。指紋は段の並び + 型の名前。組 synthwave 38 → 100・nu-disco 25 → 100・deep-house 14 → 100 など)、ジャンル × トラックのチェーンの種類と最頻の並び (`chain_report`)、10 ジャンル × 5 曲の RMS・peak・120–500 Hz・モノラル化 (`uppers_mix_report` の前後) | チップチューン以外の 9 ジャンルで全部の型を 1 回ずつ描画して NaN なし・元の曲 ±1 dB・peak 1.0 以下・モノラル化 −1.5 dB 以上 (`chain_types_sane`)、主旋律・余韻・広がりの既存のテスト (`lead_stands_out`・`lead_layers_sane`・`lead_alt_switch`・`gap_keeps_tail_and_fills`・`stereo_width_and_mono`・`master_highs`・`sound_chains`) |
 | build の時のスネアロール時に、急にベース音がなくなって違和感があるので、直前にベースがあれば、細かくしないでそのまま続けていて欲しい (docs/structure.md 3.14、2026-12) | 直前にベースのあるビルド・無いビルドの数 (`build_keeps_bass --nocapture`。10 ジャンル × 12 曲で 131 / 76) | 直前のセクションの最後の小節にベースの音があるビルドは後半もベースが鳴り、無いビルドは鳴らない (`build_keeps_bass`)。10 ジャンル × 2 曲の RMS −16.6〜−14.7 dBFS・peak −1.0 |
+| dubstep のワブルベースをもっとうねりを強めにしたい。まだベースが主役になりきれていない。ベースだけで盛り上げる場面が欲しい (docs/sound_design.md「ダブステップ」の「ベースを主役に」、2026-12) | ドロップの区間のベースのエネルギーの割合・帯域別の割合・ミッドベースの重心の揺れ (`dubstep_bass_report`。500 Hz〜2 kHz のベースの割合 13〜29 % → 39〜57 %、重心の標準偏差 0.63〜0.88 → 0.72〜1.07 oct) | ドロップのウォブルの深さ 3 oct 以上・どのドロップにも応答のベース・応答の拍でウォブルを閉じる・サブはドロップの全小節で鳴る・掛け合いの型が直前のドロップと違う・どのドロップにもベースだけの場面・その位置が 3 通り以上 (`dubstep_bass_lead`)、既存の `dubstep_sound`・`dubstep_shape`・`dubstep_loudness` |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -366,6 +367,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `deephouse_loudness`
   - `dubstep_sound`
   - `dubstep_shape`
+  - `dubstep_bass_lead`
   - `dubstep_loudness`
   - `synthwave_sound`
   - `synthwave_shape`
@@ -410,7 +412,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` `lead_rhythm_report` `euro_lines_report` `melody_motion_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
 | `reports/harmony.rs` | `progression_report` (サビの進行の種類・ジャンルをまたいだ重なり・和声リズムの型。docs/harmony.md 14 章) |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` `drum_var_report` `chain_report` `orch_fill_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` `drum_var_report` `chain_report` `orch_fill_report` `dubstep_bass_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/expression.rs` | `expression_report` |
 | `reports/presets.rs` | `new_preset_report` `upper_shape_report` `uppers_mix_report` |
@@ -470,3 +472,85 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 
 新しい指標を足すときは、計測レポートを `reports/` の領域のファイルに、しきい値の回帰テストを領域のファイルに置き、上の表と
 4 章の対応表に足す。
+
+## 実測値 (環境・負荷で変わる値)
+
+README から移した、機械や実行時の負荷で変わる実測値。README には仕組みと目安だけを書き、値はここに置く。測り直したら
+日付と条件を付けて行を足す (古い値は消さずに残す)。
+
+### 表示と音のずれ (出力の遅延の見積もり)
+
+README の「表示と音のずれの調整」の内訳の実測。
+
+- MacBook Air の内蔵スピーカー、48 kHz: リングバッファ 288〜299 ms、デバイス側 13〜23 ms (コールバック 512 フレーム = 10.7 ms、
+  `playback − callback` 12.9 ms)。以前はリングバッファの分しか差し引いておらず、表示がデバイス側の分 (この機械で約 13〜23 ms)
+  だけ早かった
+
+### GUI の CPU
+
+README の「可視化」の負荷を抑える作りの裏付け。
+
+実測 (Apple M4、Retina、release、窓 880×720、作曲しながら再生、30 秒間の CPU 時間から。1 コアに対する %):
+
+| 状態 | プロセス全体 (次の曲のレンダリングを含む。3 回) |
+|---|---|
+| 可視化 ON (30 Hz、2 デッキ波形) | 18〜19% |
+| 可視化 OFF (4 Hz) | 6.5〜7.5% |
+
+レスポンシブ化 (2026-12-10) 後の比較 (譜面 2 曲を流して 35 秒、レンダリングは軽い。同じ機械で前後の版を交互に 2 回ずつ。1 コアに対する %):
+
+| 版 / 窓 | プロセス全体 |
+|---|---|
+| 変更前 880×720 | 6.2 / 10.3% |
+| 変更後 880×720 | 6.3 / 6.6% |
+| 変更後 1600×1000 | 9.6 / 13.1% (描き直す面積が既定の約 1.6 倍。拡大波形の列数も 263 → 533) |
+
+- `ANTIWEBUI_FRAME_STATS` で見た 1 フレームの CPU は p50 で約 3.8 ms (両デッキ表示中)。30 Hz の UI だけで 1 コアの約 11%
+- 同じ画面を 20 Hz で描くとプロセス全体で約 16% (以前のスペクトラム + オシロ表示は 15 Hz で約 15%)
+- path 1 本の描画は 0.2 ms 前後 (1 フレームの CPU は点数より本数で増える)。全体波形の path を作り直すのは 1 本 30 µs 弱
+  (リサイズ中もデバウンスしていない理由)
+- アンダーランは全計測で 0
+
+一時停止・曲名の行の修正 (2026-12-12) の前後 (Apple M4、`--device null --priority normal`、窓 880×720、譜面 2 曲を 80 秒、
+`ANTIWEBUI_FRAME_STATS` の 1 フレームの CPU。他の作業でロードアベレージ 15〜30 の中で 1 回ずつ。プロセス全体の CPU 時間は
+レンダリングが大半で前後とも約 80 秒 / 80 秒なので比べていない):
+
+| 版 | フレーム数 | p50 | p95 | p99 |
+|---|---|---|---|---|
+| 変更前 | 2400 | 1.12 ms | 1.50 ms | 1.83 ms |
+| 変更後 | 2409 | 1.06 ms | 1.27 ms | 1.57 ms |
+
+### 連続再生の統計 (10 ジャンル化の前の値)
+
+README の「トランジション」から移した。どれも 5 ジャンル (house / trance / EDM / euro-beat / chiptune) の頃の値で、
+10 ジャンルでは測り直していない。上の「テンポとジャンル」の表も同じ 5 ジャンルの頃の `tempo_report` の結果。
+
+自動選択の分布 (前の曲に合わせて作曲した曲 50 曲 (5 ジャンル) を順に 500 回繋いだ場合。`kind_distribution`):
+
+| 種類 | 割合 |
+|---|---|
+| `long_mix` | 23.8% |
+| `filter_sweep` | 21.0% |
+| `echo_out` | 15.8% |
+| `reverb_out` | 14.6% |
+| `scratch` | 10.8% |
+| `roll` | 7.8% (ループ長は 2 小節。以前は 1 / 2 / 4 小節 = 17 / 14 / 8 回) |
+| `cut` | 6.2% |
+
+300 曲の連続再生 (`tempo_report`、シード 11):
+
+| | ジャンルの比率 (house / trance / EDM / euro / chip) | 同じジャンルが続く長さ (平均 / 最大) | 重なる種類の割合 | 重ねる組のテンポ差 0 / 1 / 2 / 3 BPM | 重ねない組の最大差 |
+|---|---|---|---|---|---|
+| 全ジャンル・自動 | 17 / 21 / 20 / 19 / 23% | 1.74 / 5 | 43% | 34 / 72 / 20 / 2 | 36 BPM |
+| 全ジャンル・`long_mix` 固定 | 0 / 9 / 0 / 40 / 51% | 4.41 / 11 | 100% | 89 / 151 / 56 / 3 | — |
+| 全ジャンル・`cut` 固定 | 17 / 22 / 19 / 22 / 20% | 1.20 / 4 | 0% | — | 36 BPM |
+| house + EDM | 49 / — / 51 / — / — | 1.92 / 7 | 43% | 23 / 70 / 28 / 7 | 10 BPM |
+| house + euro-beat | 48 / — / — / 52 / — | 3.26 / 11 | 43% (全て同ジャンルの組) | 41 / 70 / 17 / 0 | 36 BPM |
+
+繋ぎの種類の割合 (全ジャンル・自動、299 回): `long_mix` 22.4%、`filter_sweep` 20.4%、`reverb_out` 14.7%、`scratch` 14.0%、
+`echo_out` 10.4%、`roll` 10.0%、`cut` 8.0%。ジャンルの組で分けると、同じジャンルの組は重なる種類が 79%、テンポ域の近い
+別ジャンルは 46%、テンポ域の遠い別ジャンル (重ねない区分のときだけ選ばれる) は 0%。
+
+### テストの時間
+
+- 計測レポート全部 (`cargo test --release -- --ignored`): 10 コアで約 35 分 (最も長いのは `track_cost`)
