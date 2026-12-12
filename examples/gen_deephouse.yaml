@@ -11,7 +11,7 @@ meter:
 key:
 - {at: 1, root: Eb, scale: minor}
 chords:
-- {at: 1, prog: 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1}
+- {at: 1, prog: 1(7) | 1(7) | 4(7) | 4(7) | 1(7) | 1(7) | 4(7) | 4(7)}
 - {at: 9, prog: 1(7) | 1(7) | 4(7) | 4(7) | 1(7) | 1(7) | 4(7) | 4(7)}
 - {at: 17, prog: 1(7) | 1(7) | 4(7) | 4(7) | 1(7) | 1(7) | 4(7) | 4(7)}
 - {at: 25, prog: 1(7) | 1(7) | 4(7)/1 | 4(7)/1 | 1(7) | 1(7) | 4(7) | 4(7)}
@@ -63,12 +63,14 @@ clips:
       1@99 . 1 | . 1@102 . 1 . 1@98 . .
   bass_off_setup:
     notes: .:8 1@102 . 1@99 . 1@101 . 1@97
+  bass_off_setup_f:
+    notes: .:8 1@99 . 1 . 1 . .
   clap_push:
     notes: .:16 . . . x@98 . . . . . . x@65 x@102 . . .
   delay_throw:
     env: 0=0.2 2=0.2 2=0.5 4=0.5
   dstab_dot_sw:
-    notes: "[1 3 5 7 9]:0.3046875b@109 .:0.1953125b .:0.3046875b [1 3 5 7 9]:0.1953125b@93 .:0.3046875b .:0.1953125b [1 3 5 7 9]:0.3046875b@97 .:0.1953125b .:2"
+    notes: "[1 3 5 7 9]:0.3046875b@108 .:0.1953125b .:0.3046875b [1 3 5 7 9]:0.1953125b@93 .:0.3046875b .:0.1953125b [1 3 5 7 9]:0.3046875b@99 .:0.1953125b .:2"
   eighths:
     notes: x:8@101 x@69 x@98 x@68 x x@69 x@102 x@71
   fill:
@@ -282,17 +284,17 @@ clips:
   hold_900_63.9375:
     env: 0=900 63.9375=900
   hook1:
-    notes: 3:8.@99 4:8@99 3@97 5:2@113~ 5:16@99 | 3:4.@104 1:2@97~ 1:8@91
+    notes: 3:8.@101 4:8 3@93 5:2@111~ 5:16@99 | 3:4.@107 1:2@98~ 1:8@88
   hook2:
-    notes: 3:8.@104 2:8@92 3@96 4:2@113~ 4:16@95 | .:8 1:4@91 3:2@109~ 3:8@98
+    notes: 3:8.@103 2:8@90 3@95 4:2@115~ 4:16@99 | .:8 1:4@93 3:2@103~ 3:8@99
   hook3:
-    notes: 3:8.@94 5:8@93 6@101 7:2@113~ 7:16@99 | 3:4.@97 5:2@107~ 5:8@93
+    notes: 3:8.@95 5:8@97 6@97 7:2@115~ 7:16@95 | 3:4. 5:2@102~ 5:8@98
   hook4:
-    notes: 1:8.@94 3:8@90 6@104 4:2@103~ 4:16@93 | 6:4.@115 3:2@105~ 3:8@94
+    notes: 1:8.@92 3:8@95 6@105 4:2@109~ 4:16@94 | 6:4.@112 3:2~ 3:8@91
   hook5:
-    notes: 1:8.@94 3:8@93 6@102 4:2@112~ 4:16@92 | .:8 4:4@106 3:2@104~ 3:8@95
+    notes: 1:8.@97 3:8@93 6@106 4:2@108~ 4:16@94 | .:8 4:4@104 3:2@105~ 3:8@93
   hook6:
-    notes: 3:8.@95 5:8@95 7@98 1':2@116~ 1':16 | 3:4.@99 5:2@102~ 5:8@94
+    notes: 3:8.@98 5:8@96 7@99 1':2@110~ 1':16@97 | 3:4.@98 5:2@104~ 5:8@96
   melroll1:
     notes: >-
       1:2@70 3:4@72 . | 1:2@75 3:4@77 . | 1:2@80 1@82 | 1@85 1@87 | 1:4@90 1@91 1@92
@@ -325,7 +327,7 @@ clips:
   ramp_0_7_8:
     env: 0=0 32=7
   rise1:
-    notes: 5,:1@99 | 5,@101
+    notes: 5,:1 | 5,
   rise2:
     notes: 3:1 | 4:2. .:4
   rise3:
@@ -371,9 +373,9 @@ clips:
     env: 0=400 32=6000
     curve: exp
   theme1:
-    notes: 3:4.@101 4:4@101 3@93 5:8@96~ | 5:1@117 | 3:2.@105 1:4@86~ | 1:1@98
+    notes: 3:4. 4:4 3@95 5:8@95~ | 5:1@113 | 3:2.@105 1:4@91~ | 1:1@99
   theme2:
-    notes: 3:4. 3:4@97 4@98 4:8@96~ | 4:1@114 | .:4 1:2@92 3:4@96~ | 3:1@105
+    notes: 3:4.@102 3:4@95 4@99 4:8@96~ | 4:1@111 | .:4 1:2@93 3:4@97~ | 3:1@106
 tracks:
 - name: kick
   inst: {type: drum, kind: kick, tune: -2.0, decay: 1.05, kit: deep}
@@ -679,18 +681,17 @@ tracks:
   - {type: eq, mid: -2.0, mid_freq: 300.0, hp: 32.0, lp: 2500.0}
   - {type: comp, threshold: -7.0, ratio: 8.0, attack: 1.0, release: 124.0, source: kick}
   clips:
-  - {clip: bass_off_setup, at: 1, loop: 3, octave: -2, follow: root}
-  - {clip: bass_off_setup, at: 4, transpose: 3, octave: -2}
-  - {clip: bass_off_setup, at: 5, loop: 3, octave: -2, follow: root}
-  - {clip: bass_off_setup, at: 8, transpose: 3, octave: -2}
+  - {clip: bass_off_setup, at: 1, loop: 7, octave: -2, follow: root}
+  - {clip: bass_off_setup_f, at: 8, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 8, octave: -2}
   - {clip: bass_off, at: 9, loop: 8, octave: -2, follow: root}
   - {clip: bass_off16_sw, at: 17, loop: 16, octave: -2, follow: root}
-  - {clip: bass_off, at: 33, loop: 4, octave: -2, follow: root}
+  - {clip: bass_off16_sw, at: 33, loop: 8, octave: -2, follow: root}
   - {clip: bass_off, at: 41, loop: 8, octave: -2, follow: root}
   - {clip: bass_off, at: 57, loop: 4, octave: -2, follow: root}
   - {clip: bass_off, at: 65, loop: 16, octave: -2, follow: root}
   - {clip: bass_off16_sw, at: 81, loop: 8, octave: -2, follow: root}
-  - {clip: bass_off, at: 89, loop: 4, octave: -2, follow: root}
+  - {clip: bass_off16_sw, at: 89, loop: 8, octave: -2, follow: root}
   - {clip: bass_off_f, at: 97, loop: 3, octave: -2, follow: root}
   - {clip: fill_bass_pop, at: 100, octave: -2, follow: root}
   - {clip: fill_bass_appr, at: 104, octave: -2}
