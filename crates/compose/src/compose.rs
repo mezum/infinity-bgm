@@ -198,7 +198,8 @@ pub(crate) fn family(g: Genre) -> Family {
         | Genre::DeepHouse
         | Genre::Dubstep
         | Genre::Synthwave
-        | Genre::NuDisco => Family::Dance,
+        | Genre::NuDisco
+        | Genre::Psytrance => Family::Dance,
         Genre::Eurobeat => Family::Euro,
         Genre::Chiptune => Family::Chip,
     }
@@ -781,6 +782,9 @@ pub fn bpm_range(g: Genre) -> (f64, f64) {
         // 下端 112〜119 はシンセウェーブ、上端 115〜122 はディープハウス、117〜122 はハウスと OVERLAP_STEP 以内で重なる
         // (docs/genres.md「ニューディスコ」)
         Genre::NuDisco => (112.0, 122.0),
+        // サイケデリックトランス: 本来 138〜148 (full-on は 140〜148)。配信向けにプログレッシブ寄り (136〜140) を
+        // 中心にした帯。トランス・ダブステップ・チップチューンと OVERLAP_STEP 以内で重なる (docs/genres.md「サイケデリックトランス」)
+        Genre::Psytrance => (136.0, 145.0),
         Genre::Chiptune => (140.0, 160.0),
         Genre::Eurobeat => (150.0, 160.0),
     }
@@ -833,6 +837,12 @@ fn scales(g: Genre) -> &'static [(Scale, f64)] {
             (Scale::Dorian, 0.3),
             (Scale::Minor, 0.15),
         ],
+        // サイケデリックトランス: 短調とフリギア (bII の不穏さ) が主。ゴアの明るい曲として長調も少し
+        Genre::Psytrance => &[
+            (Scale::Minor, 0.5),
+            (Scale::Phrygian, 0.35),
+            (Scale::Major, 0.15),
+        ],
     }
 }
 
@@ -859,6 +869,8 @@ fn mood_scales(g: Genre, m: i8) -> Vec<(Scale, f64)> {
         Genre::Edm => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
         // テクノは長調系をミクソリディアと長調まで (リディアの浮遊感は合わない)
         Genre::Techno => &[Major, Mixolydian, Dorian, Minor, Phrygian],
+        // サイケデリックトランスも長調まで (リディアの浮遊感は合わない。docs/new_genres.md 7 の 8)
+        Genre::Psytrance => &[Major, Mixolydian, Dorian, Minor, Phrygian],
         Genre::Eurobeat => &[Major, Mixolydian, Dorian, Minor],
         Genre::Chiptune => &[Lydian, Major, Mixolydian, Dorian, Minor],
     };
@@ -966,6 +978,25 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
             ("1 | 1 | 4 | 4", "1 | 1 | 4 | 4"),
             ("1 | 1 | 7 | 7", "1 | 1 | 4 | 4"),
             ("1 | 1 | 6 | 6", "4 | 4 | 1 | 1"),
+        ],
+        // サイケデリックトランス: 1 和音の持続 (主和音のペダル) が主。動くときは bII (フリギア)・bVII・bVI へ 2 小節以上
+        (Genre::Psytrance, _) if scale == Scale::Phrygian => &[
+            ("1 | 1 | 1 | 1", "1 | 1 | 2 | 1"),
+            ("1 | 1 | 2 | 2", "1 | 1 | 2 | 1"),
+            ("1 | 1 | 7 | 7", "1 | 1 | 2 | 2"),
+            ("1 | 1 | 1 | 1", "6 | 6 | 2 | 2"),
+        ],
+        (Genre::Psytrance, true) => &[
+            ("1 | 1 | 1 | 1", "1 | 1 | 7 | 7"),
+            ("1 | 1 | 6 | 6", "1 | 1 | 7 | 7"),
+            ("1 | 1 | 7 | 7", "6 | 6 | 7 | 7"),
+            ("1 | 1 | 1 | 1", "6 | 6 | 1 | 1"),
+            ("1 | 1 | 4 | 4", "1 | 1 | 7 | 7"),
+        ],
+        (Genre::Psytrance, false) => &[
+            ("1 | 1 | 1 | 1", "4 | 4 | 1 | 1"),
+            ("1 | 1 | 6 | 6", "4 | 4 | 5 | 5"),
+            ("1 | 1 | 4 | 4", "1 | 1 | 5 | 5"),
         ],
         // フリギア (明るさの設定が「とても暗い」のトランス・EDM だけ): bII → i の終止 (フリギア終止) を使う
         _ if scale == Scale::Phrygian => &[
@@ -1393,8 +1424,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     // 基本はダイアトニック。彩りは要所だけ (docs/harmony.md 8 章: 以前はサビに 1〜2 個、A/B メロに 6 割、ビルドに 5 割)
     let n_hook = match genre {
         Genre::House | Genre::Eurobeat | Genre::Chiptune => hr.chance(0.6) as usize,
-        // テクノは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする)
-        Genre::Techno => 0,
+        // テクノ・サイケデリックトランスは借用和音を入れない (和音の停滞と、シーケンスをスケール内の音だけにする)
+        Genre::Techno | Genre::Psytrance => 0,
         Genre::Trance
         | Genre::Edm
         | Genre::DeepHouse
@@ -1457,7 +1488,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         | Genre::DeepHouse
         | Genre::Dubstep
         | Genre::Synthwave
-        | Genre::NuDisco => None,
+        | Genre::NuDisco
+        | Genre::Psytrance => None,
     };
     let dance = family(genre) == Family::Dance;
     // ダンス系でドロップが続く (ダブルドロップ) ときは、続きの 2 つ目ではなく最初のドロップの頭 (ビルドの後) で上げる
@@ -1495,7 +1527,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         Genre::Synthwave | Genre::NuDisco => 0.15,
         Genre::Eurobeat => 0.3,
         Genre::Chiptune => 0.25,
-        Genre::Techno | Genre::DeepHouse | Genre::Dubstep => 0.0,
+        Genre::Techno | Genre::DeepHouse | Genre::Dubstep | Genre::Psytrance => 0.0,
     };
     let away = if ar.chance(away_p) {
         let cand: Vec<usize> = (2..secs.len().saturating_sub(1))
@@ -1759,7 +1791,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     }
     // テクノはスタブ・アルペジオ・ベースをスケール内の音だけにする: 短調の V (和声的短音階の長三和音) を
     // 自然短音階の v に戻す (ビルドの終わり・ドロップへの繋ぎで作られる)
-    if genre == Genre::Techno {
+    if matches!(genre, Genre::Techno | Genre::Psytrance) {
         for c in &mut chords {
             // (フリギアは v が減三和音になるので VII にする)
             let v = if harmony::is_dim(scale, "5") {
@@ -1767,6 +1799,10 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             } else {
                 "5"
             };
+            // サイケデリックトランスのフリギアは、頂点の前の Vsus4 も VIIsus4 にする (VII へ解決する。テクノは従来のまま)
+            if genre == Genre::Psytrance && v == "7" {
+                *c = c.replace("5(sus4)", "7(sus4)");
+            }
             *c = c.replace("5(maj)", v);
         }
     }
@@ -1830,6 +1866,13 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             chords: rng.pick(&["dstab_off", "dstab_dot", "dstab_push"]),
             arp: "",
             perc: rng.pick(&["perc_deep", "perc_house"]),
+        },
+        // サイケデリックトランス: 16 分のシーケンス (主: アルペジオ・副: コードのトラック)、トライバルのパーカッション
+        Genre::Psytrance => Kit {
+            bass: rng.pick(rhythm::main_choices(genre)),
+            chords: rng.pick(&["psy_call", "psy_call2", "psy_gallop"]),
+            arp: rng.pick(&["psy_seq", "psy_seq2", "psy_seq3"]),
+            perc: rng.pick(&["perc_psy", "perc_psy2", "perc_techno"]),
         },
         Genre::Chiptune => Kit {
             bass: rng.pick(rhythm::main_choices(genre)),
@@ -2106,9 +2149,11 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         | Genre::DeepHouse
         | Genre::Dubstep
         | Genre::Synthwave
-        | Genre::NuDisco => {
+        | Genre::NuDisco
+        | Genre::Psytrance => {
             let st: &Style = match p.genre {
                 Genre::Trance => &TRANCE,
+                Genre::Psytrance => &sound::psytrance::PSY,
                 Genre::NuDisco => &sound::nudisco::DISCO,
                 Genre::Synthwave => &sound::synthwave::SYNTHWAVE,
                 Genre::Dubstep => &sound::dubstep::DUB,
@@ -2442,6 +2487,7 @@ fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
         Genre::Dubstep => &sound::dubstep::DUB,
         Genre::Synthwave => &sound::synthwave::SYNTHWAVE,
         Genre::NuDisco => &sound::nudisco::DISCO,
+        Genre::Psytrance => &sound::psytrance::PSY,
         Genre::Eurobeat => &melody::EURO_SABI,
         Genre::Chiptune => &melody::CHIP,
     };
@@ -3494,8 +3540,8 @@ fn climax_block(b: &mut Builder, p: &Plan, s: &Sec) -> Option<u32> {
     if b.has("pad2") {
         b.put("pad2", "pad", cb, end - cb);
     }
-    // テクノは高域のパッドの代わりにシェイカーの 16 分を足す
-    if p.genre == Genre::Techno {
+    // テクノ・サイケデリックトランスは高域のパッドの代わりにシェイカーの 16 分を足す
+    if matches!(p.genre, Genre::Techno | Genre::Psytrance) {
         b.put("shaker", "shaker", cb, end - cb);
     }
     if family(p.genre) != Family::Chip {
@@ -4249,6 +4295,8 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 // ニューディスコ: ストリングスの白玉を薄く敷き、鍵盤の刻みとギターのカッティングをフィルタで開いていく
                 // (フレンチ・タッチのフィルタのループ)。ギターは後半から (8 小節のヴァースは頭から)
                 Genre::NuDisco => sound::nudisco::verse(b, p, s),
+                // サイケデリックトランス: 暗いパッドと 16 分のシーケンス (フィルタを開いていく)。後半から副のシーケンス
+                Genre::Psytrance => sound::psytrance::verse(b, p, s),
                 // テクノ: ドローンのフィルタを開きながら、後半からスタブを足す (レイヤーの出入りとフィルタで展開)
                 Genre::Techno => {
                     b.put("pad", pad, a, n);
@@ -4299,7 +4347,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             }
             if matches!(
                 g,
-                Genre::Trance | Genre::Edm | Genre::Techno | Genre::Synthwave
+                Genre::Trance | Genre::Edm | Genre::Techno | Genre::Synthwave | Genre::Psytrance
             ) {
                 b.put("arp", k.arp, a, n);
                 b.sweep("arp", "filter.cutoff", a, n, 1500.0, 7000.0);
@@ -4390,6 +4438,8 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 // ニューディスコ: 鍵盤の刻みとギターを開き切ったフィルタで頭から、ストリングスの白玉 (最後のドロップは
                 // 駆け上がりも)
                 Genre::NuDisco => sound::nudisco::drop(b, p, s, cb),
+                // サイケデリックトランス: 主のシーケンスを開いて頭から、副のシーケンス (掛け合い) は後半から
+                Genre::Psytrance => sound::psytrance::drop(b, p, s, cb),
                 // ダブステップ: まばらなコードは頭から。パッドは少し暗く (山のブロックだけ climax_block が開く)
                 Genre::Dubstep => {
                     b.put("chords", k.chords, a, n);
@@ -5077,6 +5127,7 @@ fn master_volume(g: Genre) -> f32 {
         Genre::Dubstep => 1.0,
         Genre::Synthwave => 1.0,
         Genre::NuDisco => 1.15,
+        Genre::Psytrance => 1.35,
     }
 }
 

@@ -78,9 +78,14 @@ fn harmony_variety_and_clashes() {
         assert!(methods[&(g as u8)].len() >= 2, "{g:?}");
     }
     for g in GENRES {
-        // テクノは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする。
+        // テクノ・サイケデリックトランスは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする。
         // docs/genres.md「テクノ」) ので、彩りは場所で決める sus / dim だけ
-        let min = if g == Genre::Techno { 1 } else { 3 };
+        // サイケデリックトランスも同じ (1 和音の持続)
+        let min = if matches!(g, Genre::Techno | Genre::Psytrance) {
+            1
+        } else {
+            3
+        };
         assert!(
             colors[&(g as u8)].len() >= min,
             "{g:?}: {:?}",

@@ -52,9 +52,9 @@ fn melody_quality() {
             for (a, x) in sum.iter_mut().zip(iv) {
                 *a += x / seeds.len() as f64;
             }
-            // テクノは 1〜2 コードの停滞の上で短いモチーフを反復する様式 (docs/genres.md「テクノ」) なので、
-            // 同音と同じリズムの割合を 1 割ほど広く見る
-            let (same_hi, rhythm_hi) = if g == Genre::Techno {
+            // テクノ・サイケデリックトランスは 1〜2 コードの停滞の上で短いモチーフを反復する様式 (docs/genres.md
+            // 「テクノ」「サイケデリックトランス」) なので、同音と同じリズムの割合を 1 割ほど広く見る
+            let (same_hi, rhythm_hi) = if matches!(g, Genre::Techno | Genre::Psytrance) {
                 (0.42, 0.6)
             } else {
                 (0.35, 0.5)

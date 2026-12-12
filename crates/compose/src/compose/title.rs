@@ -230,6 +230,11 @@ fn theme_weight(theme: &str, genre: Genre) -> f64 {
         (Genre::NuDisco, "festival") => 2.0,
         (Genre::NuDisco, "time") => 1.2,
         (Genre::NuDisco, "cozy") => 0.8,
+        // サイケデリックトランス: 宇宙・幻想・自然 (ゴアの森と浜)・電脳
+        (Genre::Psytrance, "space") => 2.5,
+        (Genre::Psytrance, "fantasy") => 1.8,
+        (Genre::Psytrance, "nature") => 1.5,
+        (Genre::Psytrance, "cyber") => 1.2,
         // レトロの語彙はシンセウェーブだけ (他のジャンルの曲名の選び方を変えない)
         (_, "retro") => 0.0,
         (_, "cozy" | "race") => 0.15,

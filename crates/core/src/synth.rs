@@ -241,6 +241,12 @@ pub enum Preset {
     TechnoPercStab,
     DeepChordStab,
     DubAirPad,
+    /// サイケデリックトランス (docs/sound_design.md「サイケデリックトランス」)
+    PsyBass,
+    PsyAcid,
+    PsyFm,
+    PsyLead,
+    PsyZap,
 }
 
 // ---------------------------------------------------------------------------
@@ -1615,6 +1621,65 @@ impl Preset {
                 (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.9, 1.2, 0.9, 1.4);
                 (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 1800.0, 0.1);
             }
+            // --- サイケデリックトランス (docs/sound_design.md「サイケデリックトランス」) ---
+            Preset::PsyBass => {
+                // キックの後に 16 分で転がるベース (KBBB): saw 1 本のモノ、低いローパスを頭だけ大きく開いて数十 ms で閉じる
+                // プラック (減衰 0.12 秒・サステイン 0.3。16 分の音の長さで切れるので、キックとベースが重ならない)。
+                // サブは薄く (胴は saw の基音で出す)
+                (s.sub, s.voices) = (0.3, 1);
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.12, 0.3, 0.03);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 110.0, 0.15, 4.5, 0.04);
+                route(&mut s, ModSrc::Velocity, ModDst::Cutoff, 0.8);
+            }
+            Preset::PsyAcid => {
+                // 16 分のアシッドのシーケンス (techno_acid より鳴きを強く): レゾナンス 0.82、エンベロープ +3.5 oct、
+                // 短いスライド。強弱でフィルタの開きが変わる
+                (s.voices, s.glide) = (1, 0.04);
+                (s.attack, s.decay, s.sustain, s.release) = (0.002, 0.16, 0.3, 0.05);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 420.0, 0.82, 3.5, 0.13);
+                route(&mut s, ModSrc::Velocity, ModDst::Cutoff, 1.4);
+            }
+            Preset::PsyFm => {
+                // うなる FM のシーケンス: 比 1.5 の FM の変調指数を頭 (env2 150 ms) で深くして閉じる「グワッ」。
+                // ローパス 3.5 kHz で耳に痛い上を抑える
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 1.5, 0.3);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (2, 0.001, 0.18, 0.15, 0.06);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp, 3500.0, 0.2);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.15,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 4.0);
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.3);
+            }
+            Preset::PsyLead => {
+                // 短いリード (プログレッシブ・サイの主題): saw × 2 の薄いデチューン + 5 度上の矩形波を薄く、
+                // ローパス 1.6 kHz をフィルタエンベロープで弾く。ディレイで飛ばす前提の短い音
+                (s.unison, s.detune, s.spread) = (2, 0.06, 0.5);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.12, 7.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (2, 0.002, 0.25, 0.3, 0.12);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 1600.0, 0.3, 1.8, 0.12);
+            }
+            Preset::PsyZap => {
+                // 効果音 (ズワップ / スクイーク): 比 2 の FM を音程のエンベロープで 2 オクターブ上から一気に落とす。
+                // レゾナンスのあるバンドパスで細く。音程は和音に依らない効果音として使う
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 2.0, 1.5);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (2, 0.001, 0.35, 0.1, 0.08);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Bp, 1800.0, 0.5);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.12,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Pitch, 24.0);
+                route(&mut s, ModSrc::Env2, ModDst::Cutoff, 2.0);
+            }
         }
         s
     }
@@ -1773,6 +1838,9 @@ pub enum DrumKit {
     Retro,
     /// ニューディスコ: 乾いた短いキック、ドライなクラップ、明るいハット、コンガ
     Disco,
+    /// サイケデリックトランス: 掃引が速く 8 分以内で切れる短いキック (クリック強め。ベースの 16 分と重ならない)、
+    /// 締まったクラップ、明るく金属的なハット
+    Psy,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1844,6 +1912,7 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
         K::Dub => (1000.0, 0.28, 0.034, 0.011, 0.18, 0.7, 0.95),
         K::Retro => (1200.0, 0.35, 0.025, 0.01, 0.12, 0.6, 1.0),
         K::Disco => (1300.0, 0.4, 0.03, 0.009, 0.1, 0.55, 1.0),
+        K::Psy => (1200.0, 0.35, 0.026, 0.009, 0.11, 0.6, 0.95),
     }
 }
 
@@ -1862,6 +1931,7 @@ fn kick_punch(kit: DrumKit) -> (f32, f32) {
         K::Deep => (1.5, 0.01),
         K::Dub => (1.0, 0.01),
         K::Retro => (3.0, 0.012),
+        K::Psy => (2.0, 0.008),
     }
 }
 
@@ -2890,6 +2960,8 @@ impl Drum {
                     K::Dub => (46.0, 5.5, 0.026, 0.18, 0.55, 0.003, 1.5, false, 0.9),
                     K::Retro => (57.0, 6.0, 0.017, 0.105, 0.8, 0.003, 1.3, false, 1.0),
                     K::Disco => (58.0, 6.0, 0.016, 0.1, 0.6, 0.003, 1.2, false, 1.0),
+                    // 掃引が速く短い (8 分以内で -20 dB)。頭のクリックを強く
+                    K::Psy => (52.0, 7.0, 0.014, 0.075, 1.1, 0.0025, 1.7, false, 0.95),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * sw;
@@ -2925,6 +2997,8 @@ impl Drum {
                     K::Retro => (150.0, 1.2, 0.08, 0.2, 0.15, false),
                     // コンガ風 (高く、ピッチの落ちが小さく短い)
                     K::Disco => (175.0, 0.3, 0.03, 0.1, 0.05, false),
+                    // 中くらいの高さのトライバルのタム
+                    K::Psy => (120.0, 0.8, 0.04, 0.12, 0.15, false),
                 };
                 v.f_end = f * tm;
                 v.fd = v.f_end * drop;
@@ -2950,6 +3024,7 @@ impl Drum {
                     // ゲートリバーブ: ノイズの尾をほとんど減衰させず (0.5 秒)、GATE_SEC で急に切る
                     K::Retro => (195.0, 130.0, 0.01, 0.07, 0.55, 0.45, 0.5, 1000.0, false),
                     K::Disco => (205.0, 140.0, 0.008, 0.05, 0.5, 0.5, 0.09, 2000.0, false),
+                    K::Psy => (200.0, 140.0, 0.008, 0.04, 0.45, 0.5, 0.08, 2200.0, false),
                 };
                 if kit == K::Retro {
                     v.gate = (GATE_SEC * dm * sr) as u32;
@@ -2996,6 +3071,8 @@ impl Drum {
                     K::Dub => (0.9, if ride { 0.6 } else { 0.2 }, 1.0, 1.0, 1.0),
                     K::Retro => (1.0, if ride { 0.6 } else { 0.3 }, 1.0, 0.9, 1.0),
                     K::Disco => (1.15, if ride { 0.55 } else { 0.25 }, 1.0, 0.85, 1.0),
+                    // 明るく金属的 (16 分のハットが前に出る)、短め
+                    K::Psy => (1.2, if ride { 0.8 } else { 0.45 }, 1.2, 0.85, 1.0),
                 };
                 v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
                 // 膨らみのカーブを使う逆再生は、減衰を音長ぶん伸ばす (形は swell で付ける)

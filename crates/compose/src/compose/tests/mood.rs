@@ -26,6 +26,8 @@ fn mood_limits() {
             Genre::Techno => 0.9,
             // ディープハウスは短調・ドリアの m7 の響きが主 (docs/genres.md「ディープハウス」)。長調は 2 割
             Genre::DeepHouse => 0.9,
+            // サイケデリックトランスは短調・フリギアが主 (docs/genres.md「サイケデリックトランス」)。長調は 1.5 割
+            Genre::Psytrance => 0.92,
             // ダブステップ (メロディック寄り) は短調が主 (docs/genres.md「ダブステップ」)。長調は 3 割
             Genre::Dubstep => 0.85,
             // シンセウェーブは短調の哀愁が主 (docs/genres.md「シンセウェーブ」)。長調・ミクソリディアは 4.5 割

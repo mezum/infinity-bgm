@@ -57,6 +57,14 @@
   - 横断のテストで直したのは: 長調系を半分以上 (`mood_limits`。major 0.45 → 0.55)、ベースの 4 度超の跳躍 (5 度圏の進行を減らした)、同音の連続 (ビルドの「IV に留まる」を外した)、弱起 (モチーフの頭を 1 拍目に)、ハモリのある曲の割合 (リードを 3 声に)、4 小節の格子 (駆け上がりの clip を `fill_` で始めて飾り扱い)、単体の音量 (`new_sounds_sane`: ギターをバンドパスからレゾナンスのローパスのオートワウに、クラビのサステインを下げた)、ロングトーンの音量 (`melody_parts_per_genre`: vox 0.15 → 0.22)、上昇のチャイム (`wind_chime_is_smooth`: 落ちサビを残す・チャイムの確率をハウスと同じに)。
   - 見送り: トークボックス・声ネタ、ストリングスのヒット、`lead_alt` (サビ以外で lead が鳴らない)。
 
+- **psytrance も実装済み** (プログレッシブ寄り、既定で有効。`--genre psytrance`、別名 `psy`・`psy-trance`)。仕様は [genres.md](genres.md) 5g 章 (出典 P1〜P6)、音は [sound_design.md](sound_design.md) の「サイケデリックトランス」。既存 10 ジャンルの譜面と examples / fixtures の PCM は不変。
+  - テンポは 136〜145 (計画 136〜146)。トランス・ダブステップ・チップチューンと拍を重ねる繋ぎができる。
+  - スケールは minor 0.5 / phrygian 0.35 / major 0.15 (計画 phrygian 0.45 / minor 0.45 / major 0.1)。明るさの設定は major まで (7 の質問 8)。転調しない。フリギア・ドミナントは見送り。
+  - 構成は `form::dance`、系統は Dance。谷はトランスと同じく 32 小節のブレイクも許す。ヴァースとドロップの上物だけ `psytrance::verse`・`psytrance::drop` で置く。
+  - 計画から変えた点: メロディは音数 4〜9・p_repeat 0.15・線 0.5 (計画の p_repeat 0.5・Pedal 0.4 / Repeat 0.4 はテクノと同じく `melody_quality` を外れる)。「16 分の 3 連打の割合 ≥ 0.7」は「ドロップの頭のベースが 16 分で転がる型 (KBBB・KBB) が半分以上」(実測 9 割) に、「フリジアンの曲 ≥ 3 割」は 2 割以上 (実測 20 曲で 4 曲。明るさの「おまかせ」がスケールを寄せる) にした。
+  - プリセット 5 種 (`psy_bass`・`psy_acid`・`psy_fm`・`psy_lead`・`psy_zap`) とキット `psy`。パッド・鍵盤・ロングトーン・シーケンスの一部はテクノ・ダブステップの既存の音源を候補にした (`techno_drone`・`dark_pad`・`dub_air_pad`・`techno_fm_pluck`・`techno_keys`・`dub_bell_keys`・`techno_vox`)。検査は `psytrance_sound`・`psytrance_shape`・`psytrance_loudness`・`psytrance_presets_level_matched`。
+  - 横断のテストで直したのは: 頂点の前の sus4 (フリギアの v は減三和音なので bVII に戻すと sus4 だけ残って解決しなかった。`spice_rules`)、ビルドの型の偏り (`build_progressions`)、山のブロックの厚み (テクノと同じシェイカー。`climax_alignment`)、ズワップを副のシーケンスの後だけに (`climax_alignment`)、跳躍の後の反行 (`melody_quality`)、主旋律の層の音量 (`lead_layers_sane`。FM の芯に FM の重ねは位相が揃って音量だけ上がるので相性の表で外した)。
+
 ### techno で実際に触った箇所
 
 | ファイル | 内容 |

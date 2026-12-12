@@ -181,6 +181,20 @@ pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
         true,
         Some("1:16 . 8@110 1@60 . 1 8@110 . 1 . 8@110 1@60 . . . ."),
     ),
+    // サイケデリックトランスの KBBB (full-on): キックの後に 16 分 3 つ、1 発目を弱く (Bonedo)。キックの拍は空ける: .111.111.111.111
+    (
+        "bass_psy",
+        ".:16 1@70 1 1@95 . 1@70 1 1@95 . 1@70 1 1@95 . 1@70 1 1@95",
+        false,
+        Some(".:16 1@70 1 1@95 . 1@70 1 1@95 . 1@70 1 1@95 . 1@70 . ."),
+    ),
+    // サイケデリックトランスの KBB (プログレッシブ寄り、拍の最後の 16 分を空けて弾む): .11..11..11..11.
+    (
+        "bass_psy_prog",
+        ".:16 1@75 1@100 . . 1@75 1@100 . . 1@75 1@100 . . 1@75 1@100 .",
+        false,
+        Some(".:16 1@75 1@100 . . 1@75 1@100 . . 1@75 1@100 . . . . ."),
+    ),
     // ダブステップのヴァースのウォブル: 長い音で呼びかけ、間を空けて短く答える (遅いレートで浅く揺らす。
     // dubstep::wobble) / ドロップの後半の刻み (dubstep::bass_form)
     ("dub_wob_call", "1:2. .:8 1:8", true, None),
@@ -297,6 +311,14 @@ pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
             "bass_disco_slap",
             "bass_funk",
         ],
+        // サイケデリックトランス: KBBB と KBB (プログレッシブ寄り)、時々 8 分裏 (プログレッシブ・サイ)。どれもキックの拍を空ける
+        Genre::Psytrance => &[
+            "bass_psy",
+            "bass_psy",
+            "bass_psy_prog",
+            "bass_psy_prog",
+            "bass_off",
+        ],
     }
 }
 
@@ -316,6 +338,8 @@ fn sparse(g: Genre) -> &'static [&'static str] {
         Genre::Synthwave => &["bass_sw8", "bass_sw8", "bass_oct"],
         // ニューディスコのヴァース: 8 分のオクターブ / ファンク / 8 分裏
         Genre::NuDisco => &["bass_oct", "bass_oct", "bass_funk", "bass_off"],
+        // サイケデリックトランスのヴァース: 8 分裏 / KBB / 裏の 16 分 2 つ
+        Genre::Psytrance => &["bass_off", "bass_psy_prog", "bass_off16"],
     }
 }
 
@@ -351,6 +375,7 @@ fn dense(g: Genre, main: &str) -> &'static str {
         Genre::Dubstep => ("bass_wob_gap", "bass_wob_oct"),
         Genre::Synthwave => ("bass_oct16", "bass_sw16"),
         Genre::NuDisco => ("bass_disco_slap", "bass_disco"),
+        Genre::Psytrance => ("bass_psy", "bass_psy_prog"),
     };
     if main != a { a } else { b }
 }
@@ -411,6 +436,8 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
         Genre::Dubstep => 0.0,
         Genre::Synthwave => 0.4,
         Genre::NuDisco => 0.5,
+        // サイケデリックトランスもベースの動きを少なく (1 和音の上の反復)
+        Genre::Psytrance => 0.3,
     };
     let blocks = bars / 4;
     let use_fill = matches!(
@@ -531,8 +558,8 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
         // ダブステップ: ハーフタイムの中のフィル (dubstep::half_time は変えた小節をそのまま残す)
         Genre::Dubstep => 0.8,
         Genre::Edm => 1.15,
-        // テクノは 4 つ打ちを崩さない (リズムの変化は控えめ)
-        Genre::Techno => 0.5,
+        // テクノ・サイケデリックトランスは 4 つ打ちを崩さない (リズムの変化は控えめ)
+        Genre::Techno | Genre::Psytrance => 0.5,
         _ => 1.0,
     };
     let weights: &[(&str, f64)] = match g {
@@ -552,6 +579,7 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
             ("stop", 0.25),
             ("half332", 0.15),
         ],
+        Genre::Psytrance => &[("stop", 0.5), ("8th", 0.3), ("332", 0.2)],
     };
     let mut done = 0;
     for (i, s) in p.secs.iter().enumerate() {
@@ -715,6 +743,8 @@ fn drum_choices(g: Genre) -> Option<DrumChoices> {
         Genre::Trance => [HAT16, HAT8, CLAP, OFF, &["perc_trance", "perc_trance2"]],
         Genre::Edm => [HAT16, HAT8, CLAP, OFF2, &["perc_tribal", "perc_tribal2"]],
         Genre::Techno => [HAT16, HAT8, CLAP, OFF2, KEEP],
+        // サイケデリックトランス: ドロップのキックの間の 8 分裏のオープンハットが型 (Bonedo)。パーカッションは Kit で選ぶ
+        Genre::Psytrance => [HAT16, HAT8, CLAP, OFF, KEEP],
         // シンセウェーブの 16 分は 2 小節周期のフリック付き (`synthwave::verse_beat` の `sw_hat`) が型なので、
         // 8 分 + 16 分の型を 1/3 だけ
         Genre::Synthwave => [&["sw_hat", "sw_hat", "sw_hat_8_16"], HAT8, BACK, OFF2, KEEP],

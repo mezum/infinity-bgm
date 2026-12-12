@@ -72,8 +72,8 @@ pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
             (I::DrumsFirst, 0.25),
             (I::FilterOpen, 0.25),
         ],
-        // テクノ: フィルタを開いていく入りとドラムから積む入りが多い (レイヤーの出入りとフィルタで展開する)
-        Genre::Techno => &[
+        // テクノ・サイケデリックトランス: フィルタを開いていく入りとドラムから積む入りが多い (レイヤーの出入りとフィルタで展開する)
+        Genre::Techno | Genre::Psytrance => &[
             (I::Standard, 0.2),
             (I::DrumsFirst, 0.35),
             (I::FilterOpen, 0.35),
@@ -126,7 +126,7 @@ pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
             (O::Motif, 0.1),
             (O::Ambient, 0.15),
         ],
-        Genre::Techno => &[
+        Genre::Techno | Genre::Psytrance => &[
             (O::Strip, 0.25),
             (O::FilterClose, 0.3),
             (O::BeatOnly, 0.3),
@@ -218,6 +218,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
         Genre::House | Genre::Eurobeat | Genre::Techno | Genre::DeepHouse => "bass_off",
         Genre::NuDisco => "bass_oct",
         Genre::Trance => "bass_roll",
+        Genre::Psytrance => "bass_psy",
         Genre::Edm | Genre::Dubstep => "bass_sus",
         Genre::Synthwave => "bass_sw16",
         Genre::Chiptune => "bass_oct",

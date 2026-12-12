@@ -99,8 +99,8 @@ fn head(r: &mut Rng, g: Genre, early: bool) -> Vec<Spec> {
         Genre::Synthwave => (0.25, 0.6, 0.15),
         // ニューディスコ: DJ で繋ぐディスコ・ハウスなので 8 / 16 小節のイントロ (フィルタで開いていく入りが多い)
         Genre::NuDisco => (0.15, 0.55, 0.3),
-        // テクノは DJ 向けにイントロを長めに (16 小節が多い)
-        Genre::Techno => (0.1, 0.4, 0.5),
+        // テクノ・サイケデリックトランスは DJ 向けにイントロを長めに (16 小節が多い)
+        Genre::Techno | Genre::Psytrance => (0.1, 0.4, 0.5),
         // ディープハウスも DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
         Genre::DeepHouse => (0.1, 0.5, 0.4),
         Genre::Eurobeat => (0.15, 0.6, 0.25),
@@ -141,6 +141,8 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
             (Rising, 0.15),
             (Epic, 0.3),
         ],
+        // サイケデリックトランス: 長いブレイクとビルドの溜め (Epic) が多い。サビ頭は無し
+        Genre::Psytrance => &[(Two, 0.3), (Three, 0.2), (Rising, 0.15), (Epic, 0.35)],
         // テクノ: サビ頭は無し (ドロップは「戻ってくる」もの)。長い溜めと山 2〜3 つ
         Genre::Techno => &[(Two, 0.35), (Three, 0.25), (Rising, 0.15), (Epic, 0.25)],
         // ディープハウス: グルーヴを長く保つ。サビ頭・長い溜めは少なく、山 2 つが主
@@ -168,7 +170,7 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
         _ => 2,
     };
     let p_build16 = match g {
-        Genre::Trance => 0.35,
+        Genre::Trance | Genre::Psytrance => 0.35,
         // テクノはビルドが長い (16 小節を多めに)
         Genre::Techno => 0.4,
         Genre::Edm => 0.15,
@@ -262,7 +264,8 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
 /// ドロップの後の谷。戻り値はドロップへ直接入るか (ブリッジ / 落ちサビで終わる)
 fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> bool {
     use Arc::*;
-    let trance = g == Genre::Trance;
+    // サイケデリックトランスも長いブレイク (30 秒〜1 分以上。Wikipedia) を 32 小節にする
+    let trance = matches!(g, Genre::Trance | Genre::Psytrance);
     if last && arc == Epic {
         // 長い溜め: 長いブレイク (トランスは 32 小節も) か、C メロ → 落ちサビ
         return match r.below(3) {
@@ -275,7 +278,7 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
                 false
             }
             // テクノはブリッジ (歌メロのハーフタイム) を使わない
-            1 if g == Genre::Techno => {
+            1 if matches!(g, Genre::Techno | Genre::Psytrance) => {
                 f.push((Break, 16, Var::Plain));
                 false
             }
@@ -294,7 +297,7 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
     // 最後の山の前は時々落ちサビ (主題を鍵盤で) にする
     let p_quiet = match g {
         Genre::House | Genre::DeepHouse => 0.25,
-        Genre::Techno => 0.1,
+        Genre::Techno | Genre::Psytrance => 0.1,
         Genre::Trance => 0.15,
         _ => 0.2,
     };
@@ -334,6 +337,14 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
             (V::Br32, 0.1),
             (V::Bridge8, 0.12),
             (V::Bridge16, 0.08),
+            (V::FakeBuild, 0.1),
+        ],
+        // サイケデリックトランス: 長いブレイクが主 (16 / 32 小節)。ハーフタイムのブリッジ (歌メロ) は使わない
+        Genre::Psytrance => &[
+            (V::Br16, 0.45),
+            (V::Br8, 0.15),
+            (V::Br32, 0.15),
+            (V::Groove16, 0.15),
             (V::FakeBuild, 0.1),
         ],
         // テクノ: ブレイクは短め、グルーヴのまま谷にすることも多い。ハーフタイムのブリッジ (歌メロ) は使わない
@@ -512,6 +523,7 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
         Genre::Dubstep => 0.25,
         Genre::Synthwave => 0.25,
         Genre::NuDisco => 0.25,
+        Genre::Psytrance => 0.2,
     };
     // ユーロビートの最後のサビの前はキメ (全休止) があるので除く
     let last_drop = f.iter().rposition(|x| x.0 == Drop);
@@ -665,7 +677,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                 (GapFill::Kick, 0.2),
                 (GapFill::Swell, 0.35),
             ],
-            Genre::Techno => &[
+            Genre::Techno | Genre::Psytrance => &[
                 (GapFill::Kick, 0.3),
                 (GapFill::Snare, 0.3),
                 (GapFill::Swell, 0.4),

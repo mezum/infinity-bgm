@@ -375,6 +375,10 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `nudisco_sound`
   - `nudisco_shape`
   - `nudisco_loudness`
+  - `psytrance_sound`
+  - `psytrance_shape`
+  - `psytrance_loudness`
+  - `psytrance_presets_level_matched`
   - `bell_highs`
   - `master_highs`
   - `master_eq_no_boost`

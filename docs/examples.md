@@ -13,7 +13,7 @@ cargo build --release
 # 1. 各ジャンル N シードを作曲・描画して、点数の高い順に表にする (ジャンルごとに並列。ジャンル数 × N 曲を描画する)
 EX_SEEDS=12 cargo test --release -- --ignored examples_report --nocapture > report.md
 #    または、generate で書き出した譜面をまとめて同じ表にする (2026-12-11 はこちら。9 ジャンル × 12 シード)
-for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave nudisco; do
+for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave nudisco psytrance; do
   for n in $(seq 1 12); do ./target/release/infinity-bgm generate --genre $g --seed $n -o /tmp/ex/${g}_$n.yaml; done
 done
 EX_FILES=$(ls /tmp/ex/*.yaml | paste -sd, -) cargo test --release -- --ignored examples_report --nocapture
@@ -92,6 +92,7 @@ techno・deephouse・dubstep は転調しない (genres.md) ので、転調と�
 | gen_eurobeat | Song of the Future | 12 | 4.14 (3 位) | G minor | 155 | 160 (4:07) | 落ちサビ → 大サビ: setup8 I8 R8 A8 B8 D16 R8 A8 B8 D16 Q8 D16 D16 R8 O16 | 一時転調 −2 ピボット (ii-V、2 小節前) | cadence kime | oct16 | riff・lead_wide・gtr / gtr2 / gtr_lead・keys | 0 / 0 | 0.0 / 0.1 | 0.20 / 0.32 / 0.03 | 0.13 / 0.000 | 0.000 | ○ | -15.6 / -1.0 |
 | gen_synthwave | Colors of the Streets | 7 | 4.19 (1 位) | D♭ mixolydian | 110 | 120 (4:21) | サビ頭: setup8 I8 D16 V8 Bu8 D16 Br16 Bu8 D16 O16 | +2 ピボット (ii-V + ライザー、8 小節前) | strip | sw16 | toms・keys・subdrop | 0 / 1 | 0.1 / 0.1 | 0.04 / 0.27 / 0.16 | 0.10 / 0.000 | 0.000 | ○ | -16.1 / -1.0 |
 | gen_nudisco | Ballad of the Streets | 8 | 4.36 (1 位) | E major | 115 | 136 (4:43) | setup8 I8 V8 Bu8 D8 Bu8 D16 Br8 Bu8 D16 V8 Bu8 D16 O8 | +1 ドミナント (ドミナントペダル + ライザー、8 小節前) | beat only | disco | gtr・lead2・keys・subdrop | 0 / 0 | 0.0 / 0.1 | 0.24 / 0.26 / 0.03 | 0.09 / 0.000 | 0.000 | ○ | -15.4 / -1.0 |
+| gen_psytrance | The Firewall | 6 | 1.97 (5 位) | D phrygian | 143 | 136 (3:48) | setup8 I16 V16 Bu8 D16 Br16 Q8 D16 D16 O16 | なし | beat only | psy (KBBB) | zap (ズワップ)・shaker | 0 / 0 | 0.0 / 0.0 | 0.21 / 0.25 / 0.02 | 0.12 / 0.000 | 0.000 | ○ | -15.3 / -1.0 |
 | pair_a | Boulevard | house 22 | 4.80 | E major → F♯ major | 124 | 128 (4:07) | setup8 I8 V16 Bu8 D8 V8 Bu8 D16 Br8 Bu8 D16 O16 | +2 トラックドライバー (ヒント + ライザー、8 小節前) | filter close | off | | 0 / 0 | 0.0 / 0.0 | 0.08 / 0.41 / 0.00 | 0.09 / 0.000 | 0.000 | ○ | -15.1 / -1.0 |
 | pair_b | Sanctuary | techno 2 (`--after pair_a`) | 2.34 (10 シード中 1 位) | E♭ minor (= F♯ major の平行調) | 124 | 128 (4:07) | ダブルドロップ: setup8 I16 V16 Bu16 D16 Br8 Bu8 D16 D16 O8 | なし | motif + echo | techno | rumble | 0 / 0 | 0.0 / 0.0 | 0.11 / 0.40 / 0.00 | 0.11 / 0.000 | 0.000 | ○ | -16.1 / -1.0 |
 
@@ -108,6 +109,16 @@ techno・deephouse・dubstep は転調しない (genres.md) ので、転調と�
 - ドロップのベースがニューディスコ特有の `bass_disco` (16 分のシンコペーションでオクターブを跳ねる)。seed 4 (2 位) は `bass_oct` で 2 度が 0.20 と少なく、seed 3 はドリアンで暗め、seed 9 は sus が 2 個。
 - キー E major は gen_dubstep と同じだが、テンポ (115 / 141)・構成・ベースが違うので見本として被らない。アウトロ (beat only) は house・trance の例と同じ。
 
+
+### gen_psytrance (2026-12、サイケデリックトランスの追加時)
+
+サイケデリックトランスを足したときに、上の手順の 1・2 だけ psytrance の 12 シードで行った (他の 10 ジャンルの例は選び直していない。譜面も PCM も変わらない)。12 曲はすべて NaN 0・peak -1.0 dBFS・RMS -16.1〜-15.0 dBFS・半音衝突 0・浮いた音 0・跳躍後の反行 1.00・最後のドロップが最高音。
+
+点数は 1.72〜2.70 とテクノ並みに低い (転調・彩り・借用が無く、和音が動かないので点が伸びない。ジャンルの様式どおり)。上位は seed 12 (2.70)・8 (2.43)・2 (2.32)・9 (2.24)・11 (2.12)・6 (1.97)。seed 6 を選んだ理由:
+
+- フリギア (D phrygian) で、このジャンルらしい bII の響きがある。seed 12 (1 位) は G major (ゴアの明るい曲で例として少数派)、seed 8・9 はブレイクが無い (ヴァースに戻る / 8 小節)、seed 2・11 は裏打ちの `bass_psy_prog` (プログレッシブ寄り) で KBBB が聴けない。
+- ドロップのベースが KBBB (`bass_psy`)。16 小節のブレイク → 落ちサビ (Q8) → ダブルドロップ (D16 D16) で山がはっきりしている。143 BPM でテンポ帯の上側 (フルオン寄り)。
+- 同音 0.21・2 度 0.25 は反復の多いジャンルとして自然な範囲。キー D は他の例と被らない。
 
 選んだ理由:
 

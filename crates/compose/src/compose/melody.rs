@@ -139,6 +139,13 @@ pub(crate) const TECHNO_MOTIONS: &[(Motion, f64)] = &[
     (Motion::Chord, 0.3),
     (Motion::Tension, 0.15),
 ];
+/// サイケデリックトランス: 1 つの音高を保つ (共通音) 型が主。1 和音の持続の上で同じ音を刻んで強弱で動かす
+pub(crate) const PSY_MOTIONS: &[(Motion, f64)] = &[
+    (Motion::Common, 0.45),
+    (Motion::Chord, 0.3),
+    (Motion::Penta, 0.15),
+    (Motion::Tension, 0.1),
+];
 /// ディープハウス: 9 度・11 度の響きとガイドトーン
 pub(crate) const DEEP_MOTIONS: &[(Motion, f64)] = &[
     (Motion::Tension, 0.3),

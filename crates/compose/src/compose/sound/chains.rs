@@ -106,16 +106,18 @@ fn motions(g: Genre, grp: &str) -> &'static [Mo] {
             | Genre::DeepHouse
             | Genre::Dubstep
             | Genre::NuDisco
-            | Genre::Synthwave,
+            | Genre::Synthwave
+            | Genre::Psytrance,
             "lead",
         ) => &[Keep],
         (_, "lead") => &[M(Chorus), M(Phaser), Off],
         // パッドは揺れ物が広がりの元 (なしにすると曲の Side が下がる)
         // 後から足したジャンルのパッドはフェイザー・フランジャーで曲の Side が下がった (techno・nu-disco の seed 2 で
         // -1.2〜-1.8 dB) ので、左右逆相のコーラスか今のまま
-        (Genre::Techno | Genre::DeepHouse | Genre::Dubstep | Genre::NuDisco, "pad") => {
-            &[M(Chorus), Keep]
-        }
+        (
+            Genre::Techno | Genre::DeepHouse | Genre::Dubstep | Genre::NuDisco | Genre::Psytrance,
+            "pad",
+        ) => &[M(Chorus), Keep],
         // フランジャーはパッドの持続音を櫛で削って間の直前が下がり、ギャップの「間」が浅くなった (eurobeat seed 4: 5.9 dB < 6)
         (_, "pad") => &[M(Chorus), M(Phaser)],
         // ゲートの刻み・アルペジオの短い音にトレモロを重ねない
@@ -157,8 +159,8 @@ fn textures(g: Genre, grp: &str) -> &'static [Tex] {
     match g {
         House | DeepHouse | NuDisco | Synthwave if grp == "pad" => &[Clean, Clean, Dark],
         House | DeepHouse | NuDisco | Synthwave => &[Clean, Clean, Warm, Dark],
-        Techno | Dubstep if grp == "pad" => &[Clean, Warm, Dark],
-        Techno | Dubstep => &[Clean, Warm, Crush, Dark],
+        Techno | Dubstep | Psytrance if grp == "pad" => &[Clean, Warm, Dark],
+        Techno | Dubstep | Psytrance => &[Clean, Warm, Crush, Dark],
         _ => &[Clean, Clean, Warm],
     }
 }

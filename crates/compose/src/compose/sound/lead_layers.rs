@@ -351,6 +351,24 @@ static ND_UP: Layer = layer("lead_oct", 1, -11.0, 2.45, disco_saw_up);
 static ND_CLAV: Layer = layer("lead_pluck", 1, -9.0, 0.84, disco_clav);
 static ND_CLICK: Layer = layer("lead_click", 0, -10.0, 2.33, fm_click);
 
+// サイケデリックトランス: 1 オクターブ上の短いリード・同じ高さのうなる FM・1 オクターブ上の FM のプラック (テクノのもの)
+fn psy_up() -> Instrument {
+    layer_inst(Preset::PsyLead, |s| {
+        s.voices = 2;
+        s.filter.cutoff = 2400.0;
+    })
+}
+fn psy_fm_dbl() -> Instrument {
+    layer_inst(Preset::PsyFm, |s| s.voices = 2)
+}
+fn psy_pluck() -> Instrument {
+    layer_inst(Preset::TechnoFmPluck, |s| s.voices = 2)
+}
+static PS_UP: Layer = layer("lead_oct", 1, -10.0, 1.35, psy_up);
+static PS_DBL: Layer = layer("lead_dbl", 0, -8.0, 1.1, psy_fm_dbl);
+static PS_PLUCK: Layer = layer("lead_pluck", 1, -9.0, 0.9, psy_pluck);
+static PS_TICK: Layer = layer("lead_click", 0, -10.0, 2.25, noise_tick);
+
 // ---------------------------------------------------------------------------
 // 芯の候補
 // ---------------------------------------------------------------------------
@@ -458,6 +476,11 @@ fn house_bad(core: &str, _body: &[&Layer], attack: Option<&Layer>) -> bool {
     core.starts_with("FmBell") && name(attack) == "lead_click"
 }
 
+fn psy_bad(core: &str, body: &[&Layer], _attack: Option<&Layer>) -> bool {
+    // FM の芯に同じ FM を重ねると位相の揃った同じ音になって音量だけが上がる
+    core.starts_with("PsyFm") && body.iter().any(|l| l.track == "lead_dbl")
+}
+
 fn euro_bad(_core: &str, _body: &[&Layer], _attack: Option<&Layer>) -> bool {
     false
 }
@@ -531,6 +554,13 @@ static DISCO: Table = Table {
     base: 0.0,
     bad: never,
 };
+static PSY: Table = Table {
+    cores: &[],
+    bodies: &[&[], &[&PS_UP], &[&PS_DBL]],
+    attacks: &[None, Some(&PS_PLUCK), Some(&PS_TICK)],
+    base: 0.0,
+    bad: psy_bad,
+};
 /// チップチューン: 層のトラックは足さない (2A03 のチャンネル数)。芯の作りを `chip` で選ぶ
 static CHIP: Table = Table {
     cores: &[],
@@ -552,6 +582,7 @@ pub(crate) fn table(g: Genre) -> Option<&'static Table> {
         Genre::Synthwave => Some(&SYNTHWAVE),
         Genre::Chiptune => Some(&CHIP),
         Genre::NuDisco => Some(&DISCO),
+        Genre::Psytrance => Some(&PSY),
         // ジャンルを足したとき (表を作るまで層なし)
         #[allow(unreachable_patterns)]
         _ => None,

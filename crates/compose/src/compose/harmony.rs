@@ -509,8 +509,8 @@ pub(super) fn shape_hook(
     bars: &mut [String],
 ) -> &'static str {
     let w: &[(&str, f64)] = match g {
-        // テクノは各和音 2 小節以上の停滞が型なので変えない
-        Genre::Techno => return "loop",
+        // テクノ・サイケデリックトランスは各和音 2 小節以上の停滞が型なので変えない
+        Genre::Techno | Genre::Psytrance => return "loop",
         Genre::DeepHouse => &[("loop", 0.7), ("slow", 0.3)],
         Genre::Dubstep => &[("loop", 0.6), ("slow", 0.4)],
         Genre::Trance => &[("loop", 0.55), ("slow", 0.3), ("push", 0.15)],
@@ -723,7 +723,7 @@ pub(super) fn colorize(
             ("borrowed iv", 0.3),
         ],
         // テクノはサビの素材に彩りを入れない (plan の n_hook が 0)。ビルドの素材 (rising でしか使わない) 用
-        Genre::Techno => &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
+        Genre::Techno | Genre::Psytrance => &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
         // ディープハウス: 短調系のサブドミナント (ドリアの IV・借用の iv) の色が主。属和音の副次和音は少なめ
         Genre::DeepHouse => &[
             ("dorian IV", 0.4),
@@ -794,7 +794,7 @@ pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
         Genre::Eurobeat => 0.08,
         Genre::Chiptune => 0.15,
         // テクノはスタブ・アルペジオをスケール内の音だけにするので減和音を入れない
-        Genre::Techno => 0.0,
+        Genre::Techno | Genre::Psytrance => 0.0,
         Genre::DeepHouse => 0.1,
         Genre::Dubstep => 0.08,
         Genre::Synthwave => 0.08,
@@ -1135,6 +1135,15 @@ pub(super) fn builds(
             ("tonic pedal", 0.1),
             ("fifths", 0.1),
             ("rising", 0.05),
+        ],
+        // サイケデリックトランス: 1 和音で溜める型が主。主題が 1 和音の持続なので、ドロップのループは少なめ
+        // (引き継ぐと 1 和音のままで「hold」と同じ形になる)
+        Genre::Psytrance => &[
+            ("tonic pedal", 0.3),
+            ("subdominant hold", 0.1),
+            ("short loop", 0.25),
+            ("hold", 0.2),
+            ("drop loop", 0.15),
         ],
         // テクノ: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループを引き継ぐ
         Genre::Techno => &[

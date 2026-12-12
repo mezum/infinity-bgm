@@ -1572,10 +1572,16 @@ fn orch_fill_report() {
         "| genre | seed | RMS 前 → 後 | peak 後 | か所 | 帯域の増え方 <120 / 120–500 / 500–2k / 2k–8k / >8k | >4k 前 → 後 | 3–8k の山 前 → 後 | モノラル 前 → 後 | 1 発の RMS |"
     );
     println!("|---|---|---|---|---|---|---|---|---|---|");
-    let jobs: Vec<(Genre, u64)> = [Genre::Eurobeat, Genre::Edm, Genre::Trance, Genre::NuDisco]
-        .into_iter()
-        .flat_map(|g| SEEDS.map(|s| (g, s)))
-        .collect();
+    let jobs: Vec<(Genre, u64)> = [
+        Genre::Eurobeat,
+        Genre::Edm,
+        Genre::Trance,
+        Genre::NuDisco,
+        Genre::Psytrance,
+    ]
+    .into_iter()
+    .flat_map(|g| SEEDS.map(|s| (g, s)))
+    .collect();
     let rows: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
             .iter()

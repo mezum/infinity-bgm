@@ -40,6 +40,7 @@ pub(super) mod dubstep;
 pub(super) mod expression;
 pub(super) mod lead_layers;
 pub(super) mod nudisco;
+pub(super) mod psytrance;
 pub(super) mod synthwave;
 pub(super) mod techno;
 pub(crate) mod uppers;
@@ -330,6 +331,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Dubstep => &[Lead::Supersaw], // 使わない (ダブステップは dubstep.rs で作る)
         Synthwave => &[Lead::Supersaw], // 使わない (シンセウェーブは synthwave.rs で作る)
         NuDisco => &[Lead::Supersaw], // 使わない (ニューディスコは nudisco.rs で作る)
+        Psytrance => &[Lead::Supersaw], // 使わない (サイケデリックトランスは psytrance.rs で作る)
     });
     let bass = *rng.pick(match g {
         // オルガンベース・FM ベースが主 (鋸歯状波のプラックは時々。アシッドはパターンで決まる)
@@ -352,6 +354,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Dubstep => &[Bass::SawPluck],   // 使わない
         Synthwave => &[Bass::SawPluck], // 使わない
         NuDisco => &[Bass::SawPluck],   // 使わない
+        Psytrance => &[Bass::SawPluck], // 使わない
     });
     let chords = *rng.pick(match g {
         // リードと同じ鍵盤にならないようにする
@@ -373,6 +376,7 @@ fn choose(g: Genre, rng: &mut Rng) -> Sound {
         Dubstep => &[Chords::Stab],   // 使わない
         Synthwave => &[Chords::Stab], // 使わない
         NuDisco => &[Chords::Stab],   // 使わない
+        Psytrance => &[Chords::Stab], // 使わない
     });
     let arp = *rng.pick(match g {
         Trance => &[Arp::Pluck, Arp::Pluck, Arp::Bell][..],
@@ -423,6 +427,7 @@ fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
         Dubstep => &[Pad],   // 使わない
         Synthwave => &[Pad], // 使わない
         NuDisco => &[Pad],   // 使わない
+        Psytrance => &[Pad], // 使わない
     });
     let highs: Vec<Preset> = [AirPad, GlassPad, ChoirPad, StringPad]
         .into_iter()
@@ -430,13 +435,13 @@ fn choose_layers(g: Genre, rng: &mut Rng, sd: &mut Sound) {
         .collect();
     let p2 = match g {
         // テクノは高域のパッドを重ねない (ドローンだけで暗く保つ)
-        Chiptune | Techno | DeepHouse | Dubstep | Synthwave | NuDisco => 0.0,
+        Chiptune | Techno | DeepHouse | Dubstep | Synthwave | NuDisco | Psytrance => 0.0,
         House => 0.5,
         _ => 0.75,
     };
     sd.pad2 = rng.chance(p2).then(|| *rng.pick(&highs));
     sd.sub = matches!(g, House | Trance | Edm) && rng.chance(0.4);
-    sd.ghost = matches!(g, Trance | Edm | Techno) && rng.chance(0.5);
+    sd.ghost = matches!(g, Trance | Edm | Techno | Psytrance) && rng.chance(0.5);
 }
 
 /// トラックの定義 (名前, 音源, 音量, パン, エフェクト, follow, オクターブ)。
@@ -488,6 +493,10 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
         nudisco::tracks(b, p);
         return;
     }
+    if g == Genre::Psytrance {
+        psytrance::tracks(b, p, sd.ghost);
+        return;
+    }
     bass(b, g, &sd, p);
     pad(b, g, &sd);
     chords(b, g, &sd);
@@ -508,6 +517,7 @@ pub(super) fn kit_of(g: Genre) -> DrumKit {
         Genre::Dubstep => DrumKit::Dub,
         Genre::Synthwave => DrumKit::Retro,
         Genre::NuDisco => DrumKit::Disco,
+        Genre::Psytrance => DrumKit::Psy,
     }
 }
 
@@ -534,6 +544,8 @@ fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         Genre::Dubstep => ((p.root as f32 - 29.9 + 6.0).rem_euclid(12.0) - 6.0).round(),
         Genre::Synthwave => *rng.pick(&[-1.0, 0.0, 0.0, 1.0]),
         Genre::NuDisco => *rng.pick(&[-1.0, 0.0, 0.0, 1.0]),
+        // サイケデリックトランス: キックとベースを同じキーに (キットのキックの終点 52 Hz ≒ MIDI 32.0 から主音へ最短で)
+        Genre::Psytrance => ((p.root as f32 - 32.0 + 6.0).rem_euclid(12.0) - 6.0).round(),
     };
     drum(DrumKind::Kick, |d| {
         d.kit = kit_of(g);
@@ -1077,6 +1089,24 @@ fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
             ],
             (Follow::Chord, 0),
         );
+    } else if g == Genre::Psytrance {
+        // サイケデリックトランス: 合いの手はズワップ (音程が一気に落ちる効果音) を和音の高さで鳴らす
+        b.track(
+            "orch",
+            synth(Some(Preset::PsyZap), |_| {}),
+            0.12,
+            0.0,
+            vec![
+                fx!(Eq {
+                    hp: 300.0,
+                    high: -2.0,
+                    high_freq: 6000.0
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                tail(0.75, 0.15),
+            ],
+            (Follow::Chord, 0),
+        );
     }
     // ウインドチャイム: 上昇 (小節頭に向けて鳴らす) と下降 (小節頭から)。棒の数・音域・高さ・余韻をジャンルで変える
     // 高さは以前 (house -2 / trance 0 / EDM 2 / techno -5 / deep house -4 / euro 3) から 4 半音下げた (一番高い棒が 4〜6 kHz に収まり、
@@ -1090,6 +1120,7 @@ fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
         Genre::Dubstep => (10, 18.0, -6.0, 1.0, 0.3),
         Genre::Synthwave => (12, 20.0, -5.0, 1.0, 0.3),
         Genre::NuDisco => (11, 18.0, -4.0, 1.0, 0.3),
+        Genre::Psytrance => (12, 22.0, -5.0, 1.0, 0.35),
         Genre::Eurobeat | Genre::Chiptune => (16, 22.0, -1.0, 0.9, 0.2),
     };
     // 譜面に書く値なので 2 桁に丸める
@@ -1187,6 +1218,14 @@ fn perc_inst(g: Genre, rng: &mut Rng) -> Instrument {
             (d.kit, d.tone, d.decay) = (kit, 0.75, 1.8)
         }),
         (Genre::NuDisco, _) => drum(DrumKind::Cowbell, |d| (d.tune, d.decay) = (-2.0, 0.7)),
+        // サイケデリックトランス: トライバルのタム (中くらい) / 高いリム / 短い低いタム
+        (Genre::Psytrance, 0) => drum(DrumKind::Tom, |d| {
+            (d.kit, d.tune, d.decay, d.tone) = (kit, 5.0, 0.5, 0.25)
+        }),
+        (Genre::Psytrance, 1) => drum(DrumKind::Rim, |d| (d.tune, d.tone) = (3.0, 0.4)),
+        (Genre::Psytrance, _) => drum(DrumKind::Tom, |d| {
+            (d.kit, d.tune, d.decay) = (kit, -3.0, 0.35)
+        }),
         // ユーロビート: タンバリン風の金属的なハット / カウベル
         (Genre::Eurobeat, 0) => drum(DrumKind::Cowbell, |d| (d.tune, d.decay) = (2.0, 0.6)),
         _ => drum(DrumKind::Hat, |d| {
@@ -2657,6 +2696,7 @@ pub(super) fn instruments(b: &mut Builder, p: &Plan) {
         Genre::Dubstep => {}   // 鍵盤・パッドは dubstep.rs の合成の音色で作る
         Genre::Synthwave => {} // 鍵盤・ブラスは synthwave.rs の合成の音色で作る
         Genre::NuDisco => {}   // 鍵盤・ギター・ストリングスは nudisco.rs の合成の音色で作る
+        Genre::Psytrance => {} // 合成の音だけ (楽器系は足さない)
     }
     lead_alt(b, p);
     lead_layers::apply(b, p);

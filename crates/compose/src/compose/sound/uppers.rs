@@ -394,6 +394,57 @@ const DB_SIREN: &[Shape] = &[
     sh("遅い", 1.0, |s| s.lfo1.sync = 2.0),
 ];
 
+// --- サイケデリックトランス (転がるベース・16 分のシーケンス・効果音) ---
+
+/// 転がるベース (psy_bass): 丸い (フィルタの弾きを浅く) / 硬い (レゾナンスで弾く)
+const PS_BASS: &[Shape] = &[
+    PLAIN,
+    sh("丸い", 1.0, |s| {
+        s.filter.env *= 0.6;
+        s.filter.cutoff *= 0.8;
+    }),
+    sh("硬い", 1.0, |s| {
+        s.filter.reso = 0.45;
+        s.filter.env += 0.8;
+    }),
+];
+
+/// アシッドのシーケンス (psy_acid): 鳴き (レゾナンスを上げて閉じるのを遅く) / 暗い / 滑る (グライドを長く)
+const PS_ACID: &[Shape] = &[
+    PLAIN,
+    sh("鳴き", 1.0, |s| {
+        s.filter.reso = 0.9;
+        s.filter.decay *= 1.6;
+    }),
+    sh("暗い", 1.0, |s| {
+        s.filter.cutoff *= 0.6;
+        s.filter.env *= 0.8;
+    }),
+    sh("滑る", 1.0, |s| s.glide = 0.09),
+];
+
+/// うなる FM のシーケンス (psy_fm): 金属 (非整数比) / 柔らか (変調の頭を浅く)
+const PS_FM: &[Shape] = &[
+    PLAIN,
+    sh("金属", 1.0, |s| s.fm_ratio = 3.5),
+    sh("柔らか", 1.0, |s| {
+        if let Some(m) = s.mods.first_mut() {
+            m.depth *= 0.5;
+        }
+        s.filter.cutoff *= 0.7;
+    }),
+];
+
+/// 効果音 (psy_zap): 金属 (FM の比を上げる) / 長い (落ちる音程を伸ばす)
+const PS_ZAP: &[Shape] = &[
+    PLAIN,
+    sh("金属", 0.65, |s| s.fm_ratio = 3.0),
+    sh("長い", 0.82, |s| {
+        s.env2.decay *= 2.5;
+        s.decay *= 1.5;
+    }),
+];
+
 // --- 元の 5 ジャンル (候補が 2 以下の役割を 3 以上に)。型の値は役割の共通の形 (プリセットがジャンルごとに違うので、
 // 同じ形でもジャンル間で同じ音にはならない) ---
 
@@ -557,6 +608,12 @@ pub(crate) const TABLE: &[(&str, Preset, &[Shape])] = &[
     ("keys", Preset::DubKeys, DB_KEYS),
     ("keys", Preset::DubBellKeys, DB_KEYS),
     ("siren", Preset::DubSiren, DB_SIREN),
+    ("bass", Preset::PsyBass, PS_BASS),
+    ("arp", Preset::PsyAcid, PS_ACID),
+    ("arp", Preset::PsyFm, PS_FM),
+    ("chords", Preset::PsyAcid, PS_ACID),
+    ("chords", Preset::PsyFm, PS_FM),
+    ("zap", Preset::PsyZap, PS_ZAP),
     ("pad", Preset::WarmPad, PAD),
     ("pad", Preset::PwmPad, PAD),
     ("pad", Preset::Pad, PAD),
