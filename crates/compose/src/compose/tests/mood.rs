@@ -287,13 +287,14 @@ fn mood_parse_auto_and_overlap_keys() {
 }
 
 /// 連続再生で明るさの設定を曲ごとに変えても (ジャンルは `next_genre`、全部重ねる繋ぎ)、キーは同じ音の集合か 5 度、
-/// テンポ差は OVERLAP_STEP 以内、セットアップのベースは減三和音の上に乗らない (フリギアで 5 度にしない)。
+/// テンポ差は OVERLAP_STEP 以内 (ジャンルの上限で離れる組は 120 曲に 4 つまで)、セットアップのベースは減三和音の上に乗らない (フリギアで 5 度にしない)。
 /// 曲ごとの設定がスケールの選び方に効いている
 #[test]
 fn mood_changes_in_endless_chain() {
     let mut next = endless(77);
     let mut after: Option<After> = None;
     let mut bad = vec![];
+    let mut far = 0;
     let moods = [Some(-2), Some(2), None, Some(0), Some(-1), Some(1)];
     for i in 0..120 {
         let m = moods[i % moods.len()];
@@ -303,7 +304,10 @@ fn mood_changes_in_endless_chain() {
             let k = &s.key[0];
             let shift = (12.0 * (a.bpm / s.tempo[0].bpm).log2()).round() as i32;
             let d = (k.root.midi + class_offset(k.scale) - a.key_class + shift).rem_euclid(12);
-            if ![0, 5, 7].contains(&d) || (s.tempo[0].bpm - a.bpm).abs() > OVERLAP_STEP {
+            // 近いテンポのジャンルが全部「直近 7 曲に 2 曲まで」の上限のときは離れたジャンルになる (まれ。下で数える)
+            let near = (s.tempo[0].bpm - a.bpm).abs() <= OVERLAP_STEP;
+            far += !near as usize;
+            if ![0, 5, 7].contains(&d) {
                 bad.push(format!(
                     "{i}: {:?} {:?} → {:?} {:?} キー差 {d} テンポ {} → {}",
                     a.genre, m, s.genre, k.scale, a.bpm, s.tempo[0].bpm
@@ -329,5 +333,6 @@ fn mood_changes_in_endless_chain() {
         }
         after = Some(After::of(&s));
     }
+    assert!(far <= 4, "テンポの離れた組 {far}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
