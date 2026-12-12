@@ -3554,14 +3554,15 @@ mod tests {
         (share, mean, *runs.iter().max().unwrap())
     }
 
-    /// 300 曲の連続再生 (全ジャンル): テンポは各ジャンルの範囲に収まり、範囲の中で散る (範囲の半分以上の値が出る)。
+    /// 600 曲の連続再生 (全ジャンル。11 ジャンルでは 300 曲だと 1 ジャンル約 27 曲でばらつきが大きく、seed 11 の
+    /// シンセウェーブが 14 曲 (一様の 0.52 倍) になった。seed 12〜14 は 300 曲でも通る): テンポは各ジャンルの範囲に収まり、範囲の中で散る (範囲の半分以上の値が出る)。
     /// 重ねる繋ぎの組はテンポ差 3 BPM 以内、ジャンルの比率はほぼ一様 (各 一様の 0.6〜1.4 倍。5 ジャンルのときの 12〜28% と同じ幅)。種類の分布は従来どおり
     /// (重なる種類 3.5〜5.5 割、どの種類も 27% 以下、同じ種類は続かない)。重ねない繋ぎではテンポが大きく変わる
     #[test]
     fn tempo_follows_genre() {
         use crate::compose::{GENRES, OVERLAP_STEP, bpm_range};
         use TransitionKind as K;
-        let (songs, pairs, _) = chain(300, &[], None, 11, false);
+        let (songs, pairs, _) = chain(600, &[], None, 11, false);
         for g in GENRES {
             let (lo, hi) = bpm_range(g);
             let b: std::collections::BTreeSet<i64> = songs
