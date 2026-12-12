@@ -335,6 +335,10 @@ pub fn endless(seed: u64) -> impl FnMut(&[Genre], Option<&After>, Option<i8>) ->
     move |genres, after, mood| e.next(genres, after, mood)
 }
 
+/// 同じジャンルは直近 [`GENRE_SPAN`] 曲のうち [`GENRE_CAP`] 曲まで ([`next_genre`])
+pub const GENRE_SPAN: usize = 7;
+pub const GENRE_CAP: usize = 2;
+
 /// 次の曲のジャンル (`r` は [0, 1) の乱数、`recent` は直近の曲のジャンル)。重ねる繋ぎ ([`Link::Overlap`]) なら、
 /// 前の曲のテンポから [`OVERLAP_STEP`] 以内を範囲に含むジャンルだけから選ぶ (前の曲と同じジャンルは常に入る)。
 /// 重ねない繋ぎ・最初の曲は `pool` 全部から選ぶ。
@@ -367,6 +371,23 @@ pub fn next_genre(pool: &[Genre], after: Option<&After>, recent: &[Genre], r: f6
         w
     } else {
         vec![1.0; pool.len()]
+    };
+    // 同じジャンルは直近 GENRE_SPAN 曲 (これから選ぶ曲を含む) に GENRE_CAP 曲まで。近いテンポのジャンルが全部上限なら
+    // 上限でないジャンルへ、有効なジャンルが少なくて全部上限なら上限を外す
+    let last = &recent[recent.len().saturating_sub(GENRE_SPAN - 1)..];
+    let capped = |g: &Genre| last.iter().filter(|&r| r == g).count() >= GENRE_CAP;
+    let w = if pool.iter().zip(&w).any(|(g, w)| *w > 0.0 && !capped(g)) {
+        pool.iter()
+            .zip(w)
+            .map(|(g, w)| if capped(g) { 0.0 } else { w })
+            .collect()
+    } else if pool.iter().any(|g| !capped(g)) {
+        // 離れたジャンルへ (伸縮で届けば重ねる。届かなければ DJ が重ねない種類にする)
+        pool.iter()
+            .map(|g| if capped(g) { 0.0 } else { 1.0 })
+            .collect()
+    } else {
+        w
     };
     let w: Vec<f64> = pool
         .iter()

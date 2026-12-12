@@ -71,7 +71,8 @@ fn reroll_avoids_recent_sameness() {
                 + recent_rate(&r.fps, |f| &f.prog)
         };
         assert!(
-            rate(&on) < rate(&off) * 0.2,
+            // おまかせはジャンルの上限 (GENRE_CAP) だけで 0 になることがある
+            rate(&on) <= rate(&off) * 0.2,
             "{genres:?}: {} → {}",
             rate(&off),
             rate(&on)
