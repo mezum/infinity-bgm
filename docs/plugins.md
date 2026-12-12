@@ -586,7 +586,7 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 
 | 段 | 内容 | 動かすファイル / 新しいクレート | 量 | リスク |
 |---|---|---|---|---|
-| 0 | 基準を取る (4.2 のコマンド)。`ibgm-sdk` の空のクレート | 新規 `crates/sdk` | 小 | なし |
+| 0 | 基準を取る (4.2 の `scripts/baseline.sh`) | 新規 `scripts/baseline.sh` | 小 | なし |
 | 1 | **`Genre` を開く**: 譜面の `genre:` を名前 (`GenreId`) に。compose の中は今の enum を「組み込みジャンル」として残し、境界で変換。`ui.rs` のトグルを `Vec<bool>` に、再開ファイルは名前のまま | score.rs・engine.rs・dj.rs (`Song::genre`)・ui.rs・resume.rs・main.rs | 小〜中 | 譜面の書き出しの綴りが変わらないこと (serde の名前と同じ文字列) |
 | 2 | **エフェクト**: `EffectKind`・`Effect`・`Registry` を `ibgm-sdk` に、`FxSpec::Plugin`・手書きの `Deserialize`。最初のプラグイン `hardclip` を `crates/plugins/fx-hardclip` に (第三者と同じ形で、本体のソースを触らずに) | fx.rs・render.rs (900〜935)・新規 `crates/sdk`・`crates/dsp` | 中 | `Deserialize` の手書きで、既存のエラーメッセージ (`deny_unknown_fields`) が変わる |
 | 2b | (任意) 組み込みの 17 種を trait で `ibgm-fx` へ (案 E2) | fx.rs → `crates/fx`、作曲側の `FxSpec` の利用約 40 か所 | 中 | YAML のフィールド順 |
@@ -611,24 +611,30 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
-crate_split.md 4.1 を、11 ジャンル・明るさ・`--after` の連鎖まで広げたもの。ファイルは scratchpad に置き、リポジトリには入れない。
+crate_split.md 4.1 を、11 ジャンル・明るさ・`--after` の連鎖まで広げたもの。`scripts/baseline.sh` の 1 コマンドで回す
+(macOS の開発機用。zsh / bash と既存の CLI だけ。Windows では回さない)。
 
 ```sh
-B=./target/release/infinity-bgm; O=$SCRATCH/out; mkdir -p $O
-G="synthwave nudisco deephouse house techno edm trance dubstep psytrance chiptune eurobeat"  # Genre::ALL (2026-12-13)
-for g in $G; do
-  for s in 1 2 42; do $B generate --genre $g --seed $s -o $O/gen_${g}_$s.yaml; done
-  $B generate --genre $g --seed 7 --mood 1 -o $O/dark_$g.yaml
-  $B generate --genre $g --seed 7 --mood 5 -o $O/bright_$g.yaml
-  $B generate --genre $g --seed 8 --after $O/gen_house_1.yaml -o $O/after_$g.yaml   # 繋ぎ目の和声
-done
-for f in examples/*.yaml tests/fixtures/*.yaml; do $B render $f -o $O/$(basename $f .yaml).wav --bits 24; done
-for st in auto off; do
-  $B mix examples/pair_a.yaml examples/pair_b.yaml -o $O/mix_$st.wav --transition all --seed 1 --stretch $st
-done
-(cd $O && shasum * | sort -k2) > $SCRATCH/hashes_<段>.txt   # 段の前後で diff。1 バイトでも違えば止める
-$B bench --priority normal --genre house,techno,dubstep --songs 3   # 実時間比 ±3% (前後を交互に 2 回)
+cargo build --release
+scripts/baseline.sh snapshot $SCRATCH/bl     # 変更前のバイナリで基準 ($SCRATCH/bl/base と base.sha)
+# … 変更してビルド …
+scripts/baseline.sh compare $SCRATCH/bl      # $SCRATCH/bl/new に作り直して比べる。「一致」か、違うファイルと譜面・ログの diff の頭
+target/release/infinity-bgm bench --priority normal --genre house,techno,dubstep --songs 3   # 実時間比 ±3% (前後を交互に 2 回)
 ```
+
+- 書くのは引数のディレクトリの下だけ。`snapshot` は `base` が既にあれば止まる。`compare` は `new` を作り直す。
+- 環境変数: `BIN` (比べるバイナリ。既定 `target/release/infinity-bgm`)、`JOBS` (並列数、既定 5)。
+  変更前のバイナリを別の名前に写しておけば、`BIN=… scripts/baseline.sh snapshot …` で後から基準を取り直せる。
+- 中身 (256 ファイル):
+  - `generate` の譜面と標準エラーの要約 (曲名・ジャンル・テンポ・キー・明るさ):
+    11 ジャンル × seed 1・2・42、`--mood 1`・`--mood 5` (seed 7)、`--after` (seed 8、前の曲は `examples/gen_house.yaml` と
+    `examples/gen_eurobeat.yaml` に固定し、生成の変化が連鎖しないようにする)。
+    ジャンルを省略した seed 1〜11 (seed からの選択) と、その `--after examples/gen_house.yaml` 付き (`next_genre` の選択)。
+    ジャンルの一覧はバイナリの使い方の表示 (`generate --genre`) から取る (登録簿の並び)。
+  - `examples/` と `tests/fixtures/` の `render` (24bit の WAV と、所要時間を除いた表示)。
+  - `mix examples/pair_a.yaml examples/pair_b.yaml --transition all --seed 1` の `--stretch auto` と `off` (7 種 × 2 の WAV と表示)。
+- 所要時間: 約 1 分 (2026-12-13、Apple M4、`JOBS=5`)。
+- 段 0 の `ibgm-sdk` の空のクレートは作っていない (中身が入る段 2 で作る)。
 
 - 無限再生の並び (`next_genre`・選び直し) は `play` を使わずに確かめる。
   `cargo test --release -p ibgm-compose -- reroll mood_changes_in_endless_chain` (`compose/tests/reroll.rs` の `*_is_deterministic` など、`tests/mood.rs`) を流す。
