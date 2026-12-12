@@ -15,6 +15,7 @@ use crate::score::{Follow, Instrument};
 use crate::synth::{
     DrumKind, DrumKit, FilterMode, LfoParams, ModDst, ModRoute, ModSrc, Preset, SynthParams,
 };
+use std::collections::BTreeMap;
 
 /// ドロップの主旋律: 8 分・4 分の長めの音で歌う (リードはグライド付きの単音)。音数は少なめ
 pub(crate) static DUB: Style = Style {
@@ -432,24 +433,27 @@ enum Call {
     Bar,
     /// 毎小節、最後の 1 拍を応答のベースに (速い掛け合い。2 回目以降のドロップだけ)
     Beat,
+    /// 偶数小節は後半 2 拍、奇数小節は最後の 1 拍 (最後のドロップで直前が `Beat` のとき。毎小節に応答)
+    Both,
 }
 
-/// 応答のベース (bass2) のフレーズ (1 小節、follow: root)。名前の頭が型
-const RESPONSES: &[(&str, &str)] = &[
-    ("dub_resp_half", ".:2 1:8. 1:16 .:8 1:8"),
-    ("dub_resp_half2", ".:2 1:4 8:8 1:8"),
-    ("dub_resp_bar", "1:8. 1:16 .:8 1:8 1:4 8:8 1:8"),
-    ("dub_resp_beat", ".:2. 1:16 1 1 1"),
-];
+/// 応答のベース (bass2) の 1 小節のフレーズ (follow: root)。記号 → (応答の頭の拍, 音符)。`-` は休み
+fn response(c: char) -> (f64, &'static str) {
+    match c {
+        'h' => (2.0, ".:2 1:8. 1:16 .:8 1:8"),
+        'H' => (2.0, ".:2 1:4 8:8 1:8"),
+        'b' => (0.0, "1:8. 1:16 .:8 1:8 1:4 8:8 1:8"),
+        't' => (3.0, ".:2. 1:16 1 1 1"),
+        _ => (4.0, ".:1"),
+    }
+}
 
 /// ベースだけで鳴らす場面で抜く上物のトラック
 const UPPERS: &[&str] = &[
     "pad", "pad2", "chords", "lead", "lead2", "lead_oct", "keys", "vox", "siren", "perc", "bongo",
 ];
 /// 「数拍ベースだけ」の場面で抜く打楽器
-const DRUMS: &[&str] = &[
-    "kick", "kick_sc", "clap", "snare", "hat", "ohat", "brk", "bongo", "perc",
-];
+const DRUMS: &[&str] = &["kick", "kick_sc", "clap", "snare", "hat", "ohat", "brk"];
 
 /// 上物のドロップでの音量の倍率 (−3 dB) と主旋律 (−1.5 dB)、ウォブルの音量の倍率 (+1.5 dB)
 const UPPER_DROP: f32 = 0.71;
@@ -468,21 +472,50 @@ fn vol_at(b: &Builder, track: &str, bar: u32) -> Option<f32> {
     Some(v.unwrap_or(t.volume))
 }
 
-/// `track` の入力ゲイン (fx の前) を `bar` 小節頭から数えて [x0, x1) 拍で閉じる (端は 0.03 拍で繋ぐ。リバーブ・
-/// ディレイの余韻は残る)。env は 1 で始まり 1 で終わる (前後の入力ゲインの配置との間を 1 のまま繋ぐ)
-fn close(b: &mut Builder, track: &str, bar: u32, x0: f64, x1: f64) {
-    if !b.has(track) {
-        return;
-    }
+/// `bar` を含む 4 小節の格子の頭の小節 (1・5・9…)
+fn block(bar: u32) -> u32 {
+    bar - (bar - 1) % 4
+}
+
+/// ドロップの中で入力ゲインを閉じる区間: (トラック, 4 小節の格子の頭) → 格子の頭からの [x0, x1) 拍
+type Mutes = BTreeMap<(String, u32), Vec<(f64, f64)>>;
+
+fn mute(m: &mut Mutes, track: &str, bar: u32, x0: f64, x1: f64) {
+    let blk = block(bar);
+    let off = ((bar - blk) * 4) as f64;
+    m.entry((track.into(), blk))
+        .or_default()
+        .push((off + x0, off + x1));
+}
+
+/// 閉じる区間を 4 小節の格子ごとに 1 つの env (`dub_mute_*`) にして、格子の頭に置く (端は 0.03 拍で繋ぐ。fx の前で
+/// 閉じるのでリバーブ・ディレイの余韻は残る)。env は 1 で始まり 1 で終わる (前後の入力ゲインの配置との間を 1 のまま繋ぐ)。
+/// ドロップ前のギャップ (`gap_in_*`、全トラックの直接音が止まる) と名前で区別する
+fn put_mutes(b: &mut Builder, m: Mutes) {
     let r = |x: f64| (x * 1000.0).round() / 1000.0;
-    let (o0, o1) = (r(x0 + 0.03), r(x1 - 0.03));
-    let end = x1.max(4.0);
-    let c = b.env(
-        &format!("dub_close_{x0}_{x1}"),
-        &format!("0=1 {x0}=1 {o0}=0 {o1}=0 {x1}=1 {end}=1"),
-        false,
-    );
-    b.auto(track, &c, bar, "input");
+    for ((track, blk), mut iv) in m {
+        if !b.has(&track) {
+            continue;
+        }
+        iv.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut pts = vec!["0=1".to_string()];
+        let mut name = vec![];
+        for (x0, x1) in iv {
+            pts.push(format!(
+                "{x0}=1 {}=0 {}=0 {x1}=1",
+                r(x0 + 0.03),
+                r(x1 - 0.03)
+            ));
+            name.push(format!("{x0}-{x1}"));
+        }
+        pts.push("16=1".into());
+        let c = b.env(
+            &format!("dub_mute_{}", name.join("_")),
+            &pts.join(" "),
+            false,
+        );
+        b.auto(&track, &c, blk, "input");
+    }
 }
 
 /// ドロップでベースを主役にする (docs/sound_design.md「ダブステップ」のベースを主役に)。全トラックが揃い、ギャップの
@@ -490,16 +523,15 @@ fn close(b: &mut Builder, track: &str, bar: u32, x0: f64, x1: f64) {
 /// - ミックス: ドロップの間だけ上物 (パッド・コード・鍵盤・重ね) を −3 dB、主旋律を −1.5 dB、ウォブルを +1.5 dB。
 ///   ウォブルの歪みも少し深く (drive +0.6)
 /// - 掛け合い: ウォブル (呼びかけ) と FM のグロウル `bass2` (応答) が交互に鳴る。応答の間はウォブルの入力を閉じる
-///   (サブは鳴り続ける)。型 ([`Call`]) はドロップごとに選び、2 回目以降は前のドロップと違う型。1 回目の 16 小節の
-///   ドロップは 5 小節目から (頭の 4 小節はウォブルだけで主題を示す)。グロウルの LFO の速さもドロップごとに変える
+///   (サブは鳴り続ける)。型 ([`Call`]) はドロップごとに選び、2 回目以降は前のドロップと違う型。最後のドロップは毎小節に
+///   応答がある型 (最も厚くする)。1 回目の 16 小節のドロップは 5 小節目から (頭の 4 小節はウォブルだけで主題を示す)。
+///   グロウルの LFO の速さもドロップごとに変える。応答の clip は 4 小節の格子ごとに 1 つ (`dub_resp_*`)
 /// - ベースだけの場面: ドロップごとに 4 小節のまとまりの終わりの 1〜2 小節で上物を抜き、ドラム + ベースだけにする。
-///   半分の曲はその最後の 2 拍で打楽器も抜いてベースだけにする。展開直前のリズム変化・キメ・ドロップの最後の小節は避ける
+///   半分の曲はその最後の 2 拍で打楽器も抜いてベース (+ サブ・応答) だけにする (ベースとサブは閉じないので、全部の
+///   直接音が止まることは無い)。展開直前のリズム変化・キメ・ドロップの最後の小節は避ける
 pub(crate) fn bass_lead(b: &mut Builder, p: &Plan) {
     let mut crng = Rng::new(p.seed, "dub-call");
     let mut srng = Rng::new(p.seed, "dub-solo");
-    for &(name, text) in RESPONSES {
-        b.notes(name, text);
-    }
     let skip = accent_bars(b);
     let drive = b
         .tracks
@@ -512,15 +544,18 @@ pub(crate) fn bass_lead(b: &mut Builder, p: &Plan) {
             })
         })
         .unwrap_or(2.4);
-    let mut prev: Option<Call> = None;
-    let mut drops = 0;
-    for s in p
+    let peaks: Vec<&crate::compose::Sec> = p
         .secs
         .iter()
         .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
-    {
+        .collect();
+    let mut mutes = Mutes::new();
+    let mut resp: BTreeMap<u32, [char; 4]> = BTreeMap::new();
+    let mut prev: Option<Call> = None;
+    for (i, s) in peaks.iter().enumerate() {
         let (a, n, e) = (s.at, s.bars, s.end());
-        drops += 1;
+        let first = i == 0;
+        let last = i + 1 == peaks.len();
         let back = e <= p.bars;
         // ミックス (セクションの頭で効いている音量に掛け、終わりで元に戻す)
         for t in UPPERS
@@ -547,39 +582,40 @@ pub(crate) fn bass_lead(b: &mut Builder, p: &Plan) {
             b.hold("bass", "fx.drive.amount", e, drive);
         }
         // 掛け合い
-        let w: &[(Call, f64)] = if drops == 1 {
+        let w: &[(Call, f64)] = if first {
             &[(Call::Half, 0.6), (Call::Bar, 0.4)]
         } else {
             &[(Call::Half, 0.3), (Call::Bar, 0.3), (Call::Beat, 0.4)]
         };
         let w: Vec<(Call, f64)> = w.iter().copied().filter(|x| Some(x.0) != prev).collect();
         let call = *crng.weighted(&w);
+        // 最後のドロップ (2 回目以降) は毎小節に応答 (他のドロップより応答の小節が少なくならない)
+        let call = match (last && !first, prev) {
+            (true, Some(Call::Beat)) => Call::Both,
+            (true, _) => Call::Beat,
+            _ => call,
+        };
         prev = Some(call);
         let sync = *crng.pick(&[0.25, 1.0 / 6.0, 0.125]);
         b.hold("bass2", "lfo1.sync", a, sync);
-        let from = if drops == 1 && n >= 16 { a + 4 } else { a };
+        let from = if first && n >= 16 { a + 4 } else { a };
         let mut half = 0;
         for bar in from..e - 1 {
             let k = bar - a;
-            let (clip, x0) = match call {
-                Call::Half if k % 2 == 1 => {
+            let code = match call {
+                Call::Half | Call::Both if k % 2 == 1 => {
                     half += 1;
-                    let c = if half % 2 == 1 {
-                        "dub_resp_half"
-                    } else {
-                        "dub_resp_half2"
-                    };
-                    (c, 2.0)
+                    if half % 2 == 1 { 'h' } else { 'H' }
                 }
-                Call::Bar if k % 4 == 3 => ("dub_resp_bar", 0.0),
-                Call::Beat => ("dub_resp_beat", 3.0),
+                Call::Bar if k % 4 == 3 => 'b',
+                Call::Beat | Call::Both => 't',
                 _ => continue,
             };
             if skip.contains(&bar) || p.kime == Some(bar) {
                 continue;
             }
-            b.put("bass2", clip, bar, 1);
-            close(b, "bass", bar, x0, 4.0);
+            resp.entry(block(bar)).or_insert(['-'; 4])[((bar - 1) % 4) as usize] = code;
+            mute(&mut mutes, "bass", bar, response(code).0, 4.0);
         }
         // ベースだけの場面 (4 小節のまとまりの終わり。ドロップの最後の小節は除く)
         let cands: Vec<u32> = (a + 3..e - 1)
@@ -594,17 +630,22 @@ pub(crate) fn bass_lead(b: &mut Builder, p: &Plan) {
         let bare = srng.chance(0.5);
         let (at, len) = if two { (k - 1, 8.0) } else { (k, 4.0) };
         for t in UPPERS {
-            close(b, t, at, 0.0, len);
+            mute(&mut mutes, t, at, 0.0, len);
         }
         if bare {
             for t in DRUMS {
-                // 上物として閉じたトラック (bongo・perc) は二重に閉じない
-                if !UPPERS.contains(t) {
-                    close(b, t, k, 2.0, 4.0);
-                }
+                mute(&mut mutes, t, k, 2.0, 4.0);
             }
         }
     }
+    // 応答の clip (4 小節の格子ごと)
+    for (blk, codes) in resp {
+        let name = format!("dub_resp_{}", codes.iter().collect::<String>());
+        let text: Vec<&str> = codes.iter().map(|&c| response(c).1).collect();
+        b.notes(&name, &text.join(" | "));
+        b.put("bass2", &name, blk, 4);
+    }
+    put_mutes(b, mutes);
 }
 
 /// (長さ (拍), 値) の段を並べた env の clip (段の境目は同じ時刻の 2 点で跳ぶ)

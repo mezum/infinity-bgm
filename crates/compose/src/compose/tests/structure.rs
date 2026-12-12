@@ -605,6 +605,9 @@ pub(super) fn gap_lengths(s: &Score) -> Vec<f64> {
         .iter()
         .flat_map(|t| &t.clips)
         .filter(|c| c.param.as_deref() == Some("input"))
+        // ダブステップのドロップの中の演出 (上物・ウォブル・打楽器の一部だけを閉じる `dub_mute_*`。ベースとサブは
+        // 閉じないので全体の無音にはならない。`dubstep_bass_lead`) はギャップではない
+        .filter(|c| !c.clip.starts_with("dub_mute_"))
         .filter_map(|c| {
             let pts = &s.clips[&c.clip].env.as_ref()?.0;
             let a = pts.iter().find(|p| p.1 == 0.0)?.0;

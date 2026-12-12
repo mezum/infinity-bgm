@@ -2002,10 +2002,12 @@ fn dubstep_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// ダブステップのベースを主役に (docs/sound_design.md「ダブステップのベースを主役に」、12 曲): ドロップのウォブルの深さは
-/// 3 oct 以上。どのドロップにも応答のベース (`bass2`) の音があり、応答の小節ではウォブルの入力ゲインを閉じる。
-/// 2 回目以降のドロップの掛け合いの型は直前のドロップと違う。どのドロップにもベースだけの場面 (上物の lead の入力ゲインを
-/// 小節頭から閉じる) があり、ドロップの頭からの位置は曲によって 3 通り以上
+/// ダブステップのベースを主役に (docs/sound_design.md「ダブステップ」の「ベースを主役に」、12 曲): ドロップのウォブルの
+/// 深さは 3 oct 以上。どのドロップにも応答のベース (`bass2`) の音があり、応答の音がある拍ではウォブルの入力ゲインを
+/// 閉じている。2 回目以降のドロップの応答の型 (小節の中の応答の頭の拍の組) は直前のドロップと違う。どのドロップにも
+/// ベースだけの場面 (主旋律 lead の入力ゲインを 1 小節以上閉じる) があり、ドロップの頭からの位置は曲によって 3 通り以上。
+/// ドロップの中で入力ゲインを閉じる演出 (`dub_mute_*`) はサブに掛けず、サブはドロップのどの小節でも鳴っている
+/// (打楽器を閉じる拍でも直接音が全部止まることは無い)
 #[test]
 fn dubstep_bass_lead() {
     use crate::score::SectionKind;
@@ -2014,65 +2016,96 @@ fn dubstep_bass_lead() {
     for seed in 1..=12 {
         let s = generate(Genre::Dubstep, seed, &Options::default());
         let track = |n: &str| s.tracks.iter().find(|t| t.name == n);
-        let autos = |n: &str, param: &str| -> Vec<(u32, String)> {
+        // (トラック, param) の env の配置 → (頭の拍, 閉じている区間 [x0, x1) の拍の列)
+        let closed = |n: &str| -> Vec<(f64, f64)> {
             track(n).map_or(vec![], |t| {
                 t.clips
                     .iter()
-                    .filter(|c| c.param.as_deref() == Some(param))
-                    .map(|c| (c.at.bar, c.clip.clone()))
+                    .filter(|c| {
+                        c.param.as_deref() == Some("input") && c.clip.starts_with("dub_mute")
+                    })
+                    .flat_map(|c| {
+                        let at = (c.at.bar - 1) as f64 * 4.0;
+                        let pts = &s.clips[&c.clip].env.as_ref().unwrap().0;
+                        let mut v = vec![];
+                        let mut from = None;
+                        for w in pts.windows(2) {
+                            if w[0].1 == 1.0 && w[1].1 == 0.0 {
+                                from = Some(w[0].0);
+                            }
+                            if w[0].1 == 0.0 && w[1].1 == 1.0 {
+                                v.push((at + from.unwrap(), at + w[1].0));
+                            }
+                        }
+                        v
+                    })
                     .collect()
             })
         };
-        let resp: Vec<(u32, String)> = track("bass2").map_or(vec![], |t| {
+        let resp = stats::expand(&s, "bass2");
+        let sub = stats::expand(&s, "sub");
+        let bass_closed = closed("bass");
+        let lead_closed = closed("lead");
+        if !closed("sub").is_empty() {
+            bad.push(format!("{seed}: サブを閉じている"));
+        }
+        let depth: Vec<(u32, f32)> = track("bass").map_or(vec![], |t| {
             t.clips
                 .iter()
-                .filter(|c| c.param.is_none())
-                .flat_map(|c| (0..c.loops).map(move |k| (c.at.bar + k, c.clip.clone())))
+                .filter(|c| c.param.as_deref() == Some("filter.lfo_depth"))
+                .map(|c| (c.at.bar, s.clips[&c.clip].env.as_ref().unwrap().0[0].1))
                 .collect()
         });
-        let bass_in = autos("bass", "input");
-        let lead_in = autos("lead", "input");
-        let depth = autos("bass", "filter.lfo_depth");
-        let mut prev: Option<BTreeSet<String>> = None;
+        let mut prev: Option<BTreeSet<i64>> = None;
         for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
-            let r = x.at..x.at + x.bars;
+            let (lo, hi) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
             let id = format!("{seed} {}", x.name);
-            let d = depth
-                .iter()
-                .find(|c| c.0 == x.at)
-                .map(|c| s.clips[&c.1].env.as_ref().unwrap().0[0].1);
+            let d = depth.iter().find(|c| c.0 == x.at).map(|c| c.1);
             if d.is_none_or(|d| d < 3.0) {
                 bad.push(format!("{id}: ウォブルの深さ {d:?}"));
             }
-            let mine: Vec<&(u32, String)> = resp.iter().filter(|c| r.contains(&c.0)).collect();
+            let mine: Vec<&stats::Ev> = resp
+                .iter()
+                .filter(|e| lo <= e.beat && e.beat < hi)
+                .collect();
             if mine.is_empty() {
                 bad.push(format!("{id}: 応答のベースが無い"));
             }
-            for (bar, _) in &mine {
-                if !bass_in
+            for e in &mine {
+                if !bass_closed
                     .iter()
-                    .any(|c| c.0 == *bar && c.1.starts_with("dub_close"))
+                    .any(|c| c.0 - 0.1 <= e.beat && e.beat < c.1)
                 {
-                    bad.push(format!("{id}: {bar} 小節の応答でウォブルが閉じていない"));
+                    bad.push(format!(
+                        "{id}: 拍 {} の応答でウォブルが閉じていない",
+                        e.beat
+                    ));
                 }
             }
-            // 型 (half / half2 は同じ型)
-            let kinds: BTreeSet<String> = mine
+            // 応答の区間の頭 (小節の中の拍) の組 = 型
+            let kinds: BTreeSet<i64> = bass_closed
                 .iter()
-                .map(|c| c.1.trim_end_matches('2').to_string())
+                .filter(|c| lo <= c.0 && c.0 < hi)
+                .map(|c| ((c.0 % 4.0) * 10.0).round() as i64)
                 .collect();
             if prev.as_ref().is_some_and(|p| *p == kinds) {
                 bad.push(format!("{id}: 掛け合いの型が前のドロップと同じ {kinds:?}"));
             }
             prev = Some(kinds);
-            match lead_in
+            match lead_closed
                 .iter()
-                .find(|c| r.contains(&c.0) && c.1.starts_with("dub_close_0_"))
+                .find(|c| lo <= c.0 && c.0 < hi && c.1 - c.0 >= 3.9)
             {
                 Some(c) => {
-                    spots.insert(c.0 - x.at);
+                    spots.insert(((c.0 - lo) / 4.0).round() as i64);
                 }
                 None => bad.push(format!("{id}: ベースだけの場面が無い")),
+            }
+            for bar in 0..x.bars as usize {
+                let (a, e) = (lo + bar as f64 * 4.0, lo + bar as f64 * 4.0 + 4.0);
+                if !sub.iter().any(|n| n.beat < e && n.beat + n.dur > a) {
+                    bad.push(format!("{id}: {} 小節目にサブが無い", bar + 1));
+                }
             }
         }
     }
