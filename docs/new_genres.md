@@ -84,7 +84,9 @@
 
 ### 次のジャンルを足すときの手順 (techno での実際)
 
-1. `score.rs` の enum の**末尾**に足し、`Genre::ALL`・`name`・`label` に入れる (CLI・GUI・テストはここから作られる)。
+1. `crates/compose/src/compose/genre.rs` の `Genre` の enum の**末尾**に足し、登録簿の表 (`BUILTIN`) の表示したい位置に
+   名前・表示名・別名を書く (CLI・GUI・再開ファイル・テストの `GENRES` はここから作られる。2026-12-13 の段 1 で
+   `ibgm-core` の `score.rs` から移した。docs/plugins.md 4.1)。
 2. `cargo build` が示す網羅的な `match` の腕を埋める (techno では約 25 箇所)。`family()` の系統を決めると、`== / !=` の分岐の大半はそれで決まる。
 3. 音程のあるパートは `crates/compose/src/compose/sound/<genre>.rs` に `tracks` と `Style` を置き、`define_tracks` から呼ぶ。sound.rs の `choose` 系の腕は使わない仮の値で埋めればよい。
 4. 新しいパターンは PATTERNS に、乱数は新しいラベルで (既存の系列をずらさない)。

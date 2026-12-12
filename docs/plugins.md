@@ -19,7 +19,8 @@
 6. **実行時の読み込みは、データ (プリセット・キット・ジャンル定義・トランジション) は第 1 段階から**。WASM は後回し。
 7. **オシレータも本体に残さず、コードで書くもの (trait) に含める**。呼び出しの単位と制御レートの扱いは 3.2.1 (音源の段の最初に計測して決める)。
 
-この文書は調査と計画だけで、製品コードは変えていない。数えた値は 2026-12-13 の main (1868bbd) の時点。
+この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
+段 0・1 は実装済み (2026-12-13。実施の記録は 4.1.1)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -586,8 +587,8 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 
 | 段 | 内容 | 動かすファイル / 新しいクレート | 量 | リスク |
 |---|---|---|---|---|
-| 0 | 基準を取る (4.2 の `scripts/baseline.sh`) | 新規 `scripts/baseline.sh` | 小 | なし |
-| 1 | **`Genre` を開く**: 譜面の `genre:` を名前 (`GenreId`) に。compose の中は今の enum を「組み込みジャンル」として残し、境界で変換。`ui.rs` のトグルを `Vec<bool>` に、再開ファイルは名前のまま | score.rs・engine.rs・dj.rs (`Song::genre`)・ui.rs・resume.rs・main.rs | 小〜中 | 譜面の書き出しの綴りが変わらないこと (serde の名前と同じ文字列) |
+| 0 | **(済)** 基準を取る (4.2 の `scripts/baseline.sh`) | 新規 `scripts/baseline.sh` | 小 | なし |
+| 1 | **(済)** **`Genre` を開く**: 譜面の `genre:` を名前 (`GenreId`) に。compose の中は今の enum を「組み込みジャンル」として残し、境界で変換。`ui.rs` のトグルを `Vec<bool>` に、再開ファイルは名前のまま | score.rs・engine.rs・dj.rs (`Song::genre`)・ui.rs・resume.rs・main.rs | 小〜中 | 譜面の書き出しの綴りが変わらないこと (serde の名前と同じ文字列) |
 | 2 | **エフェクト**: `EffectKind`・`Effect`・`Registry` を `ibgm-sdk` に、`FxSpec::Plugin`・手書きの `Deserialize`。最初のプラグイン `hardclip` を `crates/plugins/fx-hardclip` に (第三者と同じ形で、本体のソースを触らずに) | fx.rs・render.rs (900〜935)・新規 `crates/sdk`・`crates/dsp` | 中 | `Deserialize` の手書きで、既存のエラーメッセージ (`deny_unknown_fields`) が変わる |
 | 2b | (任意) 組み込みの 17 種を trait で `ibgm-fx` へ (案 E2) | fx.rs → `crates/fx`、作曲側の `FxSpec` の利用約 40 か所 | 中 | YAML のフィールド順 |
 | 3a | **プリセットをデータに**: 107 種を `presets/*.yaml` に書き出し、往復のテスト → 切り替え。`preset:` を名前に | synth.rs (134〜250・486〜1686 を削除)、新規 `crates/core/presets/` | 中 | 往復のずれ (テストで全種を検査) |
@@ -608,6 +609,38 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
   - 新しい部品があればその登録
   - プリセット・キットのデータ
 - 横断のテストは登録簿を回すので、テストの分岐 (今は psytrance で 7 ファイル) は、ジャンル固有のテスト 1 つに減る見込み。
+
+#### 4.1.1 段 0・1 の実施の記録 (2026-12-13)
+
+- 段 0: `scripts/baseline.sh` (4.2)。`ibgm-sdk` の空のクレートは作らない (中身が入る段 2 で作る)。
+- 段 1 の結果:
+  - `ibgm-core` の `Score::genre` は `GenreId` (名前)。`Genre` の enum・一覧・表示名・`FromStr` は core から無くなった。
+  - 登録簿は `crates/compose/src/compose/genre.rs` の静的な表 `BUILTIN` (`GenreDef { id, label, aliases, genre }`) と
+    `genres()`・`find_genre`・`parse_genre`・`genre_label`・`genre_names`。
+  - `Genre` の enum は同じファイルに移した (作曲の中の分岐の実体。enum の番号 = 種の塩は不変)。
+    `GENRES` (作曲の中とテストが回す組み込みジャンルの一覧) は表から const で作るので、表と別に並びを書く場所は無い。
+  - GUI のトグルは `Vec<bool>` (登録簿の数)、CLI の `--genre`・使い方の一覧・再開ファイルは登録簿から引く。
+  - `Song`・エンジンの状態・供給設定 (`SupplyOptions::genres`)・`Endless::next` は `GenreId` で受け渡す。
+    `After::genre`・`Fingerprint::genre` も `GenreId` (別名は正規の名前に直して持つ)。
+  - 作曲の入口 (`generate`・`next_genre`・`bpm_range`) は enum のまま。CLI の `generate`・`bench` は登録簿の項目の `genre` を渡す。
+- 確認: `scripts/baseline.sh compare` が各コミットで一致 (譜面・PCM・mix、256 ファイル)。
+  `play --genre house,outrun,techno --seed 1 --stop-after 3` の保存した譜面 5 曲が変更前のバイナリと一致。
+  変更前のバイナリで作った保存先を `--resume` で読めること (別名・登録簿に無い名前を手で書き足した `genres:` を含む)。
+  `bench` の実時間比は 24.7x → 24.6x (同じ条件で続けて 1 回ずつ。揺れの範囲)。
+- **計画 (表の段 1) から変えた点と理由**:
+  1. `GenreId` は `&'static str` を包んだ `Copy` の型にした (`String` ではなく)。`Song`・状態・`After` などがジャンルをコピーして
+     持ち回っているので、`Copy` のままなら呼び出し側の書き換えが型の名前だけで済む。読んだ名前は名前ごとに 1 回だけ確保する
+     (`GenreId::intern`。種類はジャンルの数だけ)。
+  2. 譜面を読むときに別名を正規の名前に直さない (書いた綴りのまま持ち、同じ綴りで書き出す)。core は登録簿を知らないため
+     (1.5 の「serde には文脈が無い」)。正規化は登録簿を引く側 (`find_genre`・`After::of`・`Fingerprint::of`・GUI のトグル) で行う。
+     作曲が書き出す譜面は正規の名前なので、出力は変わらない。
+  3. **登録簿に無いジャンル名の譜面も読める** (以前は読み込みのエラー)。1.5 の「譜面を鳴らすのに作曲のプラグインは要らない」の実装。
+     再開ファイルの `genres:` に登録簿に無い名前があっても読め、GUI のトグルでは無視する (以前はファイル全体が読めず、普通の起動になった)。
+     `resume::tests::broken_or_missing_file_is_an_error_not_a_panic` をこれに合わせて直した。
+  4. 登録簿は `ibgm-sdk` ではなく `ibgm-compose` に置いた。ジャンルの中身 (作曲) を持つのが compose で、SDK のクレートは段 2 で作るため。
+     段 4a で `GenreDef` にテンポ域などを足し、段 4f でデータのジャンルを足すときに、型を SDK へ移すかを決める。
+  5. 作曲の入口を `GenreId` にしなかった。`generate` などを呼ぶテストが数百か所あり、段 1 では作曲を動かさない約束なので、
+     名前 → enum の変換は登録簿の項目 (`GenreDef::genre`) か `Genre::of` で呼び出し側が行う。段 4a で入口を登録簿の項目に変える。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 

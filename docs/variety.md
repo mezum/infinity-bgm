@@ -10,7 +10,7 @@ IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --igno
 SAMENESS_SEEDS=300 cargo test --release -p ibgm-compose -- --ignored --nocapture sameness_report   # 曲数を変える
 ```
 
-コードは `crates/compose/src/compose/tests/reports/sameness.rs`。ジャンルは `GENRES` (= `Genre::ALL`) を回すので、ジャンル・プリセットが
+コードは `crates/compose/src/compose/tests/reports/sameness.rs`。ジャンルは `GENRES` (= 登録簿 `compose::genres` の組み込みジャンル) を回すので、ジャンル・プリセットが
 増えても表は自動で増える。ジャンルごとに seed 1〜100 を `generate` し、最終的な譜面と `plan_for` の選択から数える (描画はしない。
 9 ジャンルで 10 秒程度)。以下の値は main f5b9f25 (euro-beat の A/B/C メロの刻みと下支え) を取り込んだ時点のもの。
 
