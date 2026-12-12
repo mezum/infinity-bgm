@@ -863,12 +863,14 @@ fn inversions_smooth_the_bass() {
     let mut bad = vec![];
     let mut per_song = BTreeMap::new();
     // 4 度超の跳躍の割合の上限 (bass_range_report、100 シード。分数コードを入れる前 (3ca423f) は 0.26 / 0.32 / 0.26 / 0.38 / 0.32、
-    // ルート位置を直前に寄せた後の実測は 0.112 / 0.111 / 0.103 / 0.106 / 0.114)
+    // ルート位置を直前に寄せた後の実測は 0.112 / 0.111 / 0.103 / 0.106 / 0.114)。ユーロビートはサビの進行に 5 度圏の連鎖
+    // (VI–VII–III–VI) と問いの終わりの押し出し (4 度上行で答えへ入る和音。docs/harmony.md 14 章) を足して 4 度上行が増え、
+    // 音域の帯で 5 度下行になる分が増えた (進行の候補で 0.122、押し出しも足して 0.130) ので 0.135
     let before = |g: Genre| match g {
         Genre::House => 0.13,
         Genre::Trance => 0.13,
         Genre::Edm => 0.12,
-        Genre::Eurobeat => 0.12,
+        Genre::Eurobeat => 0.135,
         _ => 0.13,
     };
     for (g, songs) in bass_songs(100) {

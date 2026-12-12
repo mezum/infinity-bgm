@@ -487,6 +487,76 @@ pub(super) fn fit_intro(scale: Scale, tonic: i32, bars: &mut [String], prev: &[u
 }
 
 // ---------------------------------------------------------------------------
+// サビの素材の和声リズムの型 (docs/harmony.md 14 章)
+// ---------------------------------------------------------------------------
+
+/// サビの素材の和声リズムの型 (集計とテスト用の名前)
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const HOOK_SHAPES: &[&str] = &["loop", "slow", "push"];
+
+/// サビ / ドロップの素材 (8 小節) の和声リズムを型で変える。型は専用の乱数の系列で選ぶ (他の系列の消費順を変えない)。
+/// - loop: 素材のまま (1 小節 1 和音の 4 小節 × 2)
+/// - slow: 問いの 4 和音を 2 小節ずつ (和声リズムを半分に。最後の小節だけ答えの終止の和音)。問いに同じ和音が続く素材
+///   (ヴァンプ) では使わない
+/// - push: 問いの最後の小節の後半に、答えの頭の和音へ 4 度上行で入るダイアトニックの和音を足す (2 拍ずつの和声リズムで
+///   問いから答えへ押し出す。短調で主和音へ入るなら V)
+///
+/// 実際に使った型を返す (変えられなければ loop)
+pub(super) fn shape_hook(
+    rng: &mut Rng,
+    g: Genre,
+    scale: Scale,
+    bars: &mut [String],
+) -> &'static str {
+    let w: &[(&str, f64)] = match g {
+        // テクノは各和音 2 小節以上の停滞が型なので変えない
+        Genre::Techno => return "loop",
+        Genre::DeepHouse => &[("loop", 0.7), ("slow", 0.3)],
+        Genre::Dubstep => &[("loop", 0.6), ("slow", 0.4)],
+        Genre::Trance => &[("loop", 0.55), ("slow", 0.3), ("push", 0.15)],
+        Genre::Edm => &[("loop", 0.55), ("slow", 0.25), ("push", 0.2)],
+        Genre::House | Genre::Synthwave => &[("loop", 0.5), ("slow", 0.25), ("push", 0.25)],
+        Genre::NuDisco | Genre::Eurobeat | Genre::Chiptune => &[("loop", 0.6), ("push", 0.4)],
+    };
+    let kind = *rng.weighted(w);
+    if bars.len() != 8 {
+        return "loop";
+    }
+    match kind {
+        "slow" if bars[..4].windows(2).all(|w| w[0] != w[1]) => {
+            let q: Vec<String> = bars[..4].to_vec();
+            for (i, bar) in bars[..7].iter_mut().enumerate() {
+                *bar = q[i / 2].clone();
+            }
+            "slow"
+        }
+        "push" if !bars[3].contains(' ') => {
+            let next = bars[4].split_whitespace().next().unwrap();
+            let d: i32 = next
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .unwrap();
+            let minor = scale.semis(2) == 3;
+            let x = (d + 3).rem_euclid(7) + 1;
+            let c = if minor && d == 1 {
+                "5(maj)".to_string()
+            } else {
+                x.to_string()
+            };
+            let cur = info(scale, &bars[3]).0;
+            if is_dim(scale, &c) || info(scale, &c).0 == cur {
+                return "loop";
+            }
+            bars[3] = format!("{} {c}", bars[3]);
+            "push"
+        }
+        _ => "loop",
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 借用和音・変化和音
 // ---------------------------------------------------------------------------
 
