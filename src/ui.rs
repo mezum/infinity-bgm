@@ -122,11 +122,13 @@ fn mmss(t: f64) -> String {
 struct TrackView {
     title: String,
     genre: String,
-    /// BPM・キー
+    /// 実際のテンポ (伸縮していれば倍率も)
+    tempo: String,
+    /// キー・明るさ
     meta: String,
-    /// セクション・小節
+    /// セクション
     place: String,
-    /// 経過 / 全長
+    /// 経過/全長・小節
     time: String,
 }
 
@@ -141,21 +143,24 @@ impl TrackView {
         TrackView {
             title: t.title.clone(),
             genre: t.genre.label().into(),
-            meta: {
-                // 実際のテンポ。伸縮・可変速で本来のテンポから 0.05% 以上ずれていれば倍率も出す
-                let bpm = match t.speed {
-                    v if (v - 1.0).abs() < 0.0005 => format!("{:.0} BPM", t.bpm),
-                    v => format!("{:.1} BPM ({:+.1}%)", t.bpm, (v - 1.0) * 100.0),
-                };
-                match t.mood {
-                    Some(m) => format!("{bpm} · {} · 明るさ {:+.1}", t.key, m.brightness),
-                    None => format!("{bpm} · {}", t.key),
-                }
+            // 実際のテンポ。伸縮・可変速で本来のテンポから 0.05% 以上ずれていれば倍率も出す
+            tempo: match t.speed {
+                v if (v - 1.0).abs() < 0.0005 => format!("{:.0} bpm", t.bpm),
+                v => format!("{:.1} bpm ({:+.2}%)", t.bpm, (v - 1.0) * 100.0),
             },
-            place: format!("{} · {} 小節目", t.section.as_deref().unwrap_or("-"), t.bar),
-            time: format!("{} / {}", mmss(t.position), mmss(t.length)),
+            meta: match t.mood {
+                Some(m) => format!("{} · 明るさ {:+.1}", t.key, m.brightness),
+                None => t.key.clone(),
+            },
+            place: t.section.clone().unwrap_or_else(|| "-".into()),
+            time: format!("{}/{}・{} 小節目", mmss(t.position), mmss(t.length), t.bar),
         }
     }
+}
+
+/// `a` と `b` を `sep` でつなぐ (曲が無くて空なら空)
+fn join(a: String, sep: &str, b: String) -> String {
+    if a.is_empty() { b } else { a + sep + &b }
 }
 
 fn quant(x: f64, steps: f64) -> f32 {
@@ -201,7 +206,7 @@ fn transition_text(t: Option<&TransitionInfo>, done: u64, skip_waiting: bool) ->
 /// 次の曲のレンダリング状況 (文, 進捗 0〜1)
 fn render_text(s: &Status) -> (String, f32) {
     match (&s.rendering, &s.next) {
-        (Some((t, p)), _) => (
+        (Some((t, _, p)), _) => (
             format!("レンダリング中 {:.0}% · {t}", p * 100.0),
             quant(*p as f64, 100.0),
         ),
@@ -588,6 +593,7 @@ fn set_if<T: PartialEq + 'static>(s: Signal<T>, v: T) {
 struct TrackSignals {
     title: Signal<String>,
     genre: Signal<String>,
+    tempo: Signal<String>,
     meta: Signal<String>,
     place: Signal<String>,
     time: Signal<String>,
@@ -599,6 +605,7 @@ impl TrackSignals {
         TrackSignals {
             title: signal(v.title),
             genre: signal(v.genre),
+            tempo: signal(v.tempo),
             meta: signal(v.meta),
             place: signal(v.place),
             time: signal(v.time),
@@ -608,6 +615,7 @@ impl TrackSignals {
     fn set(&self, v: TrackView) {
         set_if(self.title, v.title);
         set_if(self.genre, v.genre);
+        set_if(self.tempo, v.tempo);
         set_if(self.meta, v.meta);
         set_if(self.place, v.place);
         set_if(self.time, v.time);
@@ -682,13 +690,15 @@ impl Sigs {
 
     fn update_text(&self, s: &Status, startup_error: &Option<String>) {
         self.cur.set(TrackView::new(s.current.as_ref(), "(準備中)"));
-        // 次の曲がまだ無いとき: レンダリング中ならそう書く (それ以外は「未定」)
-        let pending = if s.rendering.is_some() {
-            "(レンダリング中)"
-        } else {
-            "(未定)"
-        };
-        self.next.set(TrackView::new(s.next.as_ref(), pending));
+        // 次の曲がまだ無いとき: レンダリング中なら (譜面はできているので) 曲名とジャンル、それ以外は「未定」
+        self.next.set(match (&s.next, &s.rendering) {
+            (None, Some((t, g, _))) => TrackView {
+                title: t.clone(),
+                genre: g.label().into(),
+                ..TrackView::default()
+            },
+            (n, _) => TrackView::new(n.as_ref(), "(未定)"),
+        });
         set_if(self.render, render_text(s));
         set_if(
             self.transition,
@@ -871,16 +881,18 @@ fn muted(t: impl IntoTextSource) -> Div {
     line(t, 12.0).dyn_style(|s| s.text_color(theme().text_muted))
 }
 
-/// 折り返す説明文 (狭い窓でも切れない)
-fn note(t: impl IntoTextSource) -> Div {
+/// 折り返すテキスト (狭い窓でも切れない)。大きい窓では [`Layout::zoom`] 倍
+fn wrap(t: impl IntoTextSource, size: f32) -> Div {
     div()
         .min_w(0.0)
-        .text_size(12.0)
-        .dyn_style(|s| {
-            s.text_size(12.0 * layout().zoom)
-                .text_color(theme().text_muted)
-        })
+        .text_size(size)
+        .dyn_style(move |s| s.text_size(size * layout().zoom))
         .child(text(t))
+}
+
+/// 折り返す説明文
+fn note(t: impl IntoTextSource) -> Div {
+    wrap(t, 12.0).dyn_style(|s| s.text_color(theme().text_muted))
 }
 
 /// ジャンルのバッジ (曲が無いときは出さない)
@@ -1041,7 +1053,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                 ),
         )
         .child(
-            // 次の曲がまだ無いとき
+            // つかめないときの案内 (デッキ A だけ)
             svg::group()
                 .dyn_transform(move || {
                     let g = geo.get();
@@ -1050,12 +1062,9 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                 .child(
                     svg::text(move || {
                         if i == 0 && s.refused.get() {
-                            "つなぎ中・スキップ待ちはシークできません".into()
-                        } else if i == 1 && s.waves.with(|w| w[1].is_none()) {
-                            let r = s.render.with(|r| r.0.clone());
-                            format!("次の曲: {}", if r.is_empty() { "待機中".into() } else { r })
+                            "つなぎ中・スキップ待ちはシークできません"
                         } else {
-                            String::new()
+                            ""
                         }
                     })
                     .text_size(12.0)
@@ -1446,14 +1455,14 @@ fn now_card(s: Sigs) -> View {
                 )
                 .child(genre_badge(s.cur.genre)),
         )
-        .child(line(
-            move || format!("{} · {}", s.cur.meta.get(), s.cur.place.get()),
+        .child(muted(move || {
+            join(s.cur.time.get(), "・", s.cur.tempo.get())
+        }))
+        // そのほか (キー・明るさ・セクション) は次の段落に折り返して出す (右で切れないように)
+        .child(wrap(
+            move || join(s.cur.meta.get(), " · ", s.cur.place.get()),
             13.0,
         ))
-        .child(
-            muted(move || s.cur.time.get())
-                .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
-        )
         // DJ のカードを隠す構成では、つなぎの状態をここに 1 行で出す
         .child(
             muted(move || format!("つなぎ: {}", s.transition.with(|t| t.0.clone())))
@@ -1614,7 +1623,9 @@ fn next_card(s: Sigs) -> View {
                 .child(line(move || s.next.title.get(), 15.0).font_weight(FontWeight::SEMIBOLD))
                 .child(genre_badge(s.next.genre)),
         )
-        .child(muted(move || s.next.meta.get()))
+        .child(muted(move || {
+            join(s.next.tempo.get(), " · ", s.next.meta.get())
+        }))
         .child(muted(move || s.render.with(|r| r.0.clone())))
         .child(hbar(move || s.render.with(|r| r.1), rgb(0x8957e5), 4.0))
         .into_view()
@@ -1757,11 +1768,7 @@ fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Opt
         .child(line("明るさ", 12.0).w(56.0).flex_none())
         .child(pick)
         .child(muted(move || {
-            let next = s
-                .next
-                .title
-                .with(|t| t != "(未定)" && t != "(レンダリング中)")
-                || s.render.with(|r| !r.0.is_empty());
+            let next = s.next.title.with(|t| t != "(未定)") || s.render.with(|r| !r.0.is_empty());
             if next {
                 "次の次の曲から反映"
             } else {
@@ -1981,6 +1988,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut mute = false;
     let mut resume = false;
     let mut skip_after = None;
+    let mut pause_after = None;
     let mut scrub_after = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -2025,6 +2033,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     val()?
                         .parse::<f64>()
                         .map_err(|e| format!("--skip-after: {e}"))?,
+                )
+            }
+            // 試験用: 指定秒後に一時停止ボタンと同じコマンドを送る
+            "--pause-after" => {
+                pause_after = Some(
+                    val()?
+                        .parse::<f64>()
+                        .map_err(|e| format!("--pause-after: {e}"))?,
                 )
             }
             // 試験用: 指定秒後に波形をつかみ、2 秒戻して 3 秒進め、0.5 秒止めて離す (エンジンへのコマンドだけ。
@@ -2124,6 +2140,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     let _ = tx.send(Command::Skip);
                 });
             }
+            if let Some(secs) = pause_after {
+                let tx = tx.clone();
+                set_timeout(Duration::from_secs_f64(secs), move || {
+                    let _ = tx.send(Command::SetPaused(true));
+                });
+            }
             if let Some(secs) = scrub_after {
                 let tx = tx.clone();
                 set_timeout(Duration::from_secs_f64(secs), move || {
@@ -2181,6 +2203,8 @@ mod tests {
                 bar: 13,
                 mood: None,
             }),
+            // 次の曲は譜面ができてレンダリング中
+            rendering: Some(("Sunset Drive".into(), Genre::Techno, 0.4)),
             device: "テスト出力".into(),
             sample_rate: 48_000,
             ..Status::default()
@@ -2292,8 +2316,11 @@ mod tests {
         // 状態が画面に出ている
         assert!(has_text("Neon Highway"));
         assert!(has_text("Trance"));
-        assert!(has_text("138 BPM · A minor · drop A · 13 小節目"));
-        assert!(has_text("0:41 / 1:00"));
+        assert!(has_text("0:41/1:00・13 小節目・138 bpm"));
+        assert!(has_text("A minor · drop A"));
+        // レンダリング中の次の曲は曲名とジャンルが出る (進捗も)
+        assert!(has_text("Sunset Drive") && has_text("Techno"));
+        assert!(has_text("レンダリング中 40% · Sunset Drive"));
 
         click(&mut ui, "一時停止");
         assert_eq!(sent(&rx), vec![Command::SetPaused(true)]);
@@ -2908,20 +2935,14 @@ mod tests {
             }),
             ..fake_status().current.unwrap()
         };
-        assert_eq!(
-            TrackView::new(Some(&t), "").meta,
-            "138 BPM · A minor · 明るさ +1.7"
-        );
+        assert_eq!(TrackView::new(Some(&t), "").meta, "A minor · 明るさ +1.7");
         // 伸縮しているときは実際のテンポと倍率
         let t = TrackStatus {
             bpm: 138.0 * 1.031,
             speed: 1.031,
             ..fake_status().current.unwrap()
         };
-        assert_eq!(
-            TrackView::new(Some(&t), "").meta,
-            "142.3 BPM (+3.1%) · A minor"
-        );
+        assert_eq!(TrackView::new(Some(&t), "").tempo, "142.3 bpm (+3.10%)");
     }
 
     /// スクロールしても、同じ曲の位置の列は同じ高さ (区切りは曲の時間に固定)。列は再生位置に応じて小数 px で動く
