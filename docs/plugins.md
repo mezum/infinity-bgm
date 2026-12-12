@@ -1,0 +1,695 @@
+# プラグイン化の調査と計画 (音源・エフェクト・DJ・作曲手法)
+
+要望 (ユーザー): 「そろそろ plugin システムを考えても良さそう。以下を plugin システムにできると良いのだけれども、一気には大変だから、
+まずは crate 化を 1 つずつやる方が良いかな。 — 音源 / エフェクト / DJ (繋ぎ方) / 作曲手法」。
+あわせて、今後ジャンルを 3 つ (progressive house、J-core / FM ゲーム音楽、hardstyle) 足したい。ジャンルを足すたびに触る場所が多いのが今の痛み。
+
+ユーザーの回答 (2026-12-13、決定事項):
+
+1. **プラグインを書くのは、将来的には第三者にも**。第 1 段階は組み込み式 (クレート + 登録簿) でよいが、境界は
+   「第三者が本体のソースを触らずに書ける形」を前提にする (公開 API を小さく安定させる、型と trait だけの SDK クレートを分ける、
+   版の付け方、第三者のコードの決定性と安全性)。
+2. **作曲手法の単位はジャンル丸ごと 1 つ**。ただし部品ごとのプラグインもあった方がよいので、**作曲そのもの (ジャンル) と部品の 2 階層**にする。
+
+この文書は調査と計画だけで、製品コードは変えていない。数えた値は 2026-12-13 の main (1868bbd) の時点。
+「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
+行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
+
+---
+
+## 0. まとめ
+
+- **第 1 段階はコンパイル時に組み込む「SDK クレート + 名前で引く登録簿」**。統括の仮の方針どおり。dylib は採らない (5 章)。
+- **境界は 3 種類に分ける** (領域ごとの詳細は 3 章):
+  - データで書けるものはデータにする: プリセット (107 種)、ドラムキット (12 種)、トランジションの大半、ジャンルの表の大半。
+    第三者にいちばん安全に開ける面で、実行時の読み込みもそのまま効く。
+  - コードが要るものは、ブロック単位の trait にする: エフェクト、新しい音源の方式 (FM 4 オペレータなど)、作曲の部品の一部。
+  - 内側のループは閉じた enum のまま残す: オシレータの波形 (サンプルごとの `match`)、組み込みのエフェクト。
+- **作曲は「枠 (本体)」「ジャンル (上の層)」「部品 (下の層)」の 3 つに分ける** (3.4 節)。今のコードの関数を層に割り当てた対応表は 3.4.4。
+- **順番** (4 章): 基準作り → `Genre` を開く → エフェクト → 音源 (データ化 → 音源の trait) → 作曲 (5 段) → 新ジャンル 3 つ → DJ。
+  - 新ジャンルは、それぞれ検証したい層ができた段の直後に足す:
+    - progressive house: データだけのジャンルを検証する。
+    - hardstyle: エフェクトと音源のプラグインを検証する。
+    - J-core / FM: 音源の trait を検証する。
+- **統括の仮の方針と違う結論になった点** (詳細は 4.4):
+  1. 作曲より前に、`ibgm-core` の `Genre` enum を開く段が要る。譜面・再開ファイル・GUI のトグルが閉じた enum を前提にしている。
+  2. 音源はほとんど trait ではなくデータの問題だった。プリセット・キットは数値の表で、trait が要るのは新しい合成方式だけ。
+  3. DJ は 3 番目ではなく最後にする。今は新しい繋ぎの要望が無い。7 種類の分岐が 1 つの構造体に絡んでいて、切り出しの手間に見合わない。
+  4. ジャンルを 1 つずつ別クレートにするのは後にする。作曲の内部 API (`Plan` 26 フィールド・`Builder`・`Rng`・`Sec`) が広く、まだ公開できる形ではない。
+     まずは `ibgm-compose` の中で 3 層に分ける。
+  5. 「全ジャンルの譜面がバイト一致」には例外が 2 つある。部品を他のジャンルへ横展開するとき (4ba0361 の型) と、DJ に繋ぎを足すときは、既存の出力が変わる。
+
+---
+
+## 1. 現状の境界 (1 つ足すときに触る場所)
+
+### 1.1 エフェクト (`crates/core/src/fx.rs`、1482 行、うちテスト 308)
+
+- **種類**: 17 種。`FxSpec` の enum (fx.rs:15) で、YAML では `type:` のタグ。
+  filter, eq, drive, crush, chorus, delay, reverb, autopan, width, duck, comp, flanger, phaser, tremolo, ringmod, haas, notepan。
+- **処理の形**:
+  - 実行時の `Fx` (fx.rs:364) が `spec: FxSpec` と状態 `State` (enum、fx.rs:371) を持つ。
+  - `control` (32 サンプルごと、fx.rs:560) と `process_sc` (≤ 32 サンプルのブロック、fx.rs:635) が `(spec, state)` の組で `match` する。
+  - **既にブロック単位**。レンダラは制御ブロック (CTRL = 32) ごとに各エフェクトを 1 回呼ぶ (render.rs:765・824・1042)。
+- **譜面**:
+  - パラメータの構造体は `fx_params!` で作る。既定値と差分の書き出し (`serialize_non_default!`) と `deny_unknown_fields` が付く。
+  - オートメーションは `FxSpec::set` (名前で数値を書き換える。`fx_spec_dispatch!`、fx.rs:35-54)。
+
+1 種類足すときに触る場所:
+
+| # | 場所 | 内容 |
+|---|---|---|
+| 1 | fx.rs:15 | `FxSpec` の variant |
+| 2 | fx.rs:49 | `fx_spec_dispatch!` の名前の対応 |
+| 3 | fx.rs:69〜340 | `fx_params!` のパラメータの構造体 |
+| 4 | fx.rs:371 | `State` の variant (状態があれば) |
+| 5 | fx.rs:476 | `Fx::new` の腕 |
+| 6 | fx.rs:569 | `control` の腕 (係数・LFO があれば) |
+| 7 | fx.rs:641 | `process_sc` の腕 |
+| 8 | fx.rs:343・render.rs:902〜930 | `source()` とトリガー・サイドチェインの配線 (他トラックを参照する種類だけ) |
+| 9 | README.md:880〜945 | 「エフェクトチェーン」の表 |
+
+**7〜9 か所。すべてコンパイラが教えてくれる網羅的な `match` か、手で書く表。**
+作曲側 (`chains.rs` 16・`vary.rs` 8・`sound.rs` 9・`form.rs` 3 か所の `FxSpec::`) は既存の種類を読むだけなので、新しい種類を使わない限り触らない。
+DJ のミキサー (dj.rs:720〜770) も `FxSpec::{Filter, Delay, Reverb}` を直接作っている。
+
+### 1.2 音源 (`crates/core/src/synth.rs`、3523 行、テストは別ファイル)
+
+| 部品 | 数 | 定義 | 1 つ足すときに触る場所 |
+|---|---:|---|---|
+| オシレータ (`Wave`) | 10 | synth.rs:14 | 3〜4 か所: enum、`osc()` (synth.rs:2094、帯域制限の波形)、`Synth::next` のボイスごとの `match p.osc` (synth.rs:2673、**サンプルごと・ボイスごと**)、状態が要れば `Inst::new` (synth.rs:2278、ks のバッファ)。それに README |
+| プリセット (`Preset`) | 107 | synth.rs:134 | 2 か所: enum と `Preset::base` の腕 (synth.rs:504〜1686、約 1180 行)。それに README の表と `new_sounds_sane` 系のテスト |
+| ドラムキット (`DrumKit`) | 12 | synth.rs:1817 | 7 か所: enum、`clap_shape` (1901)、`kick_punch` (1921)、`Drum::note_on` のキックの表 (2951)・スネア (2982)・タム (3013)・シンバル (3062)。必要なら `drum_var` (1944)。それに render.rs のテストの `KITS` |
+| ドラムの種類 (`DrumKind`) | 17 | synth.rs:1759 | `Drum::note_on` / `tick` の分岐と、上の各キットの表の列 |
+
+- **プリセットは純粋なデータ**:
+  - `Preset::base` は `SynthParams` の値を書くだけ。
+  - `SynthParams` の全フィールドは譜面の YAML にそのまま書ける。`preset:` は既定値を決めるだけで、個別のプロパティで上書きできる。
+  - **譜面の中で音色をインラインで定義することは今でもできる**。できないのは**名前付きの新しいプリセットを YAML で足すこと**。
+    `Preset` が閉じた enum で、`SynthParams` の書き出しは `Preset::base` との差分を書く (synth.rs:467)。
+- **キットも数値の表**: キットごとの値は 6 つの `match` の行 (タプル) に散っている。
+  コードの分岐はシンセウェーブのゲート (`kit == K::Retro`、2973・3029) と、チップの三角波 (タプルの bool) だけ。
+- **音源の呼び出し**:
+  - `Inst` (synth.rs:2266、Synth / Drum の 2 つ) の `next()` を、レンダラがサンプルごとに呼ぶ (render.rs:1031)。
+  - その合間に、サンプル単位の位置でノートオン・オフのイベントを処理する (render.rs:1014〜1028)。
+- psytrance の追加では synth.rs が 9 か所 (プリセット 5 種・キット `psy`)。
+
+### 1.3 DJ (繋ぎ方) (`crates/player/src/dj.rs`、4159 行、うちテスト約 1970)
+
+- **種類**: 7 種 (`TransitionKind`、dj.rs:339)。cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll。
+- **区分** `Link` (compose.rs:101、Overlap / Tail / Clean): 作曲前に DJ が決め (`Dj::next_link`、dj.rs:1269)、作曲がテンポ・キーの合わせ方に使う。
+- `TransitionKind::` はテスト以外の dj.rs に 79 回。種類ごとの分岐は次の 20 か所に散っている:
+
+| 分岐の場所 (dj.rs) | 内容 |
+|---|---|
+| 357 `ALL`・367 `name`・380 `parse` | 一覧と名前 |
+| 388 `link`・397 `overlaps`・402 `fallback`・411 `weight` | 区分・重なるか・代わりの種類・自動選択の重み |
+| 241 `Song::entry_bar` | B が入る小節 |
+| 707・730・747 `Transition::new` | Roll の待ち、デッキのフィルタ、送りのエフェクト (delay / reverb) |
+| 837 `attach`・856 `roll_bars` | Roll のループ長 |
+| 878 `a_pos` | A の再生位置 (スクラッチ・ロールは位置が飛ぶ。サンプルごと) |
+| 918 `automation` | 種類ごとの音量・アイソレータ・カットオフ・ウェットの曲線 (32 サンプルごと) |
+| 1042 `tick` | 重なる間のヘッドルーム |
+| 1062 `span` | B が入る拍・終わる拍 |
+| 1106 `out_cues` | CUE マーカー |
+| 1359・1390 | 表示 (ループ長・位置が飛ぶか) |
+| 1679・1688・1699 `choose` の `start` | 長さの候補・開始小節・成立条件 |
+| 1739 | 固定した種類が成立しないときの代わり |
+| 1770・1778 | テンポ差・音程差による重みの補正 |
+
+本体の外では次の 2 か所を手で直す:
+
+- `src/ui.rs:51` の `kind_label` (日本語名)。
+- `src/main.rs:20` の USAGE の「トランジションの種類」の文字列。手書きなので漏れてもコンパイラは教えない。
+
+GUI の選択肢 (ui.rs:1638)、`--transition` の解釈 (main.rs:165・387・390)、再開ファイル (ui.rs:2069) は `ALL` と `parse` から作られる。
+
+**1 種類足すと約 22 か所**。網羅的な `match` は 10 か所ほどで、残りは `== TransitionKind::Roll` などの個別の判定。
+種類ごとのコードは、`Transition` という 1 つの構造体 (状態 30 フィールド) の中で分岐している。
+
+### 1.4 作曲手法 (ジャンル) (`crates/compose/src/`)
+
+- **ジャンル**: 11 種。`Genre` は **`ibgm-core` の `score.rs:92`** にある。譜面の `genre:` に書き出され、`Song`・エンジン・再開ファイル・GUI が持ち回る。
+  - 一覧・名前・表示名は `Genre::ALL` / `name` / `label` (score.rs:115〜162) の 1 か所にまとまっている。
+  - CLI の `--genre`・ヘルプ、GUI のトグル (`[bool; GENRES.len()]`、ui.rs:49)、テストの配列はそこから作られる (new_genres.md 6 章の整理の結果)。
+- **系統**: `Family` (Dance / Euro / Chip、compose.rs:183)。
+
+テスト以外のコードでのジャンルの参照:
+
+| | 数 |
+|---|---:|
+| `Genre::` と `family(` の参照 | **798** (106 関数) |
+| うち、ジャンルごとの表になっている関数 (参照 11 以上 ≒ ジャンルごとに腕が 1 つ) | **41** |
+| ジャンルで分ける `match` | 84 (+ `Family` の `match` 3) |
+| `== / != Genre::X` | 61 |
+| `matches!(…, Genre::…)` | 13 |
+| `family(g)` の呼び出し | 55 |
+
+ファイルごとの内訳 (参照の数・関数の数、主な表):
+
+| ファイル | 参照 / 関数 | ジャンルごとの表 (参照 11 以上) |
+|---|---|---|
+| `compose.rs` | 258 / 24 | `family` (192), `bpm_range` (792), `scales` (817), `mood_scales` (882), `progs` (984, 29), **`plan` (1447, 69)**, `compose_melody` (2166, 25), `climb_last_drop` (2503), **`dance_section` (4265, 38)**, `master_volume` (5145) |
+| `sound.rs` | 144 / 21 | `kit_of` (523), `kick_inst` (544, 12), `drums` (604), `fx_tracks` (908, 18), `perc_inst` (1184, 23), `leads` (2039, 15), `instruments` (2432), `lead_unit_db` (2773, 13) |
+| `form.rs` | 86 / 9 | `head` (94), `dance` (126, 19), `valley` (268, 14), `variations` (503, 18), `gap` (649, 13) |
+| `rhythm.rs` | 79 / 8 | `main_choices` (236), `sparse` (328), `dense` (368), `put_bass` (427), `accents` (555, 18), `BACK` (745) |
+| `harmony.rs` | 61 / 11 | `shape_hook` (513), `colorize` (691), `dim_budget` (791), `builds` (1055, 12) |
+| `title.rs` | 38 / 2 | `theme_weight` (201, 33) |
+| `ending.rs` | 28 / 4 | `pick` (69, 13), `setup_bass` (202, 13) |
+| `sound/chains.rs` | 18 / 5 | `motions` (100, 14) |
+| `sound/lead_layers.rs` | 12 / 2 | `table` (575, 11) |
+| `sound/vary.rs`・`expression.rs`・`transition.rs`・`inversion.rs`・`fingerprint.rs` | 10・9・10・7・2 | (系統か個別のジャンルの判定) |
+| `core/score.rs` | 36 / 4 | `ALL`・`name`・`label`・`from_str` |
+| `sound/<ジャンル>.rs` (techno・deephouse・dubstep・synthwave・nudisco・psytrance) | 369〜1052 行 / ファイル | ジャンルの音程のあるパートのトラックと `melody::Style`、編曲の後処理 (`half_time`・`verse_beat`・`safe_ninths` など) |
+
+**実例: psytrance の追加 (1163ef8) の実コスト**
+
+- 全体: 27 ファイル、+2185 / −65 行。
+- 製品コード: **既存の 13 ファイルの 83 か所 (diff の塊) + 新規 `sound/psytrance.rs` (404 行)**。
+  内訳: compose.rs 19・sound.rs 14・synth.rs 9・form.rs 9・rhythm.rs 8・score.rs 6・lead_layers.rs 4・harmony.rs 4・chains.rs 3・ending.rs 3・uppers.rs 2・title.rs 1・melody.rs 1。
+- テスト: 7 ファイル (sound.rs 233 行の追加が中心。横断のテストの分岐、render.rs の `KITS`)。
+- 文書と見本: README・docs 5 本・`examples/gen_psytrance.yaml`。
+- 続く 4ba0361 (サイの音色をテクノ・トランス・ハウスの候補へ横展開) が 7 ファイル。
+  **これは他のジャンルの出力を意図して変える変更**で、部品の共有の典型 (3.4 節)。
+
+### 1.5 横断の制約 (どの案でも守るもの)
+
+- **乱数の種にジャンルの番号を混ぜている**:
+  - `mixed_seed` (compose.rs:410) は `genre as u64 + 1`。enum の並びがそのまま種になっている。
+  - 登録簿に移しても、既存の 11 ジャンルにはこの値を固定の「種の塩」として持たせる。
+- **ジャンルの並びが乱数の結果を決める**:
+  - `next_genre` (compose.rs:351) は `pool` (= `GENRES` の表示順) を順に回して重みの区間を選ぶ。
+  - 登録簿の列挙順も、今の `Genre::ALL` の並びと同じにする必要がある。
+- **乱数の系列は名前 (ラベル) で分けている**:
+  - `Rng::new(seed, label)` (compose.rs:616、FNV-1a)。
+  - 新しいジャンルや部品が新しいラベルを使う限り、既存の系列はずれない。プラグインのラベルにはプラグイン名を接頭辞として強制する。
+- **serde には文脈が無い**:
+  - `SynthParams` の `Deserialize` (synth.rs:473) は `Preset::base` を直接呼ぶ。
+  - プリセットを登録簿に移すなら、読み込みの時点で引ける大域の登録簿 (`OnceLock`) が要る。
+  - または、名前の解決を描画の時点へ遅らせる。
+- **DJ の自動選択は候補の並びと重みの合計で決まる** (dj.rs:1718・1797):
+  - 種類を足すと、`play` の自動選択の結果は (既存の種類だけの場面でも) 変わる。
+  - `mix --transition <種類>` の固定は変わらない。
+- **譜面を鳴らすのに作曲のプラグインは要らない**:
+  - 保存した譜面はノートと音色を全部持っている。
+  - 鳴らすのに要るのは**音源とエフェクトのプラグインだけ**。作曲のプラグインを外しても、保存済みの曲は鳴る。
+
+---
+
+## 2. 設計の前提 (決定事項から)
+
+### 2.1 SDK クレートを本体から分ける
+
+| クレート (案) | 中身 | 依存 |
+|---|---|---|
+| `ibgm-sdk` | 型と trait だけ: `Ctx` (sr・spb・beat・frame)、`CTRL`、`ParamDesc` (名前・既定値・範囲・単位)、`ParamMap`、`Rng` (今の FNV-1a + SplitMix の手順を仕様として凍結)、各領域の trait、`Registry`、`SDK_VERSION` | serde だけ |
+| `ibgm-dsp` (任意) | `Svf`・`Lfo`・`Biquad`・`read_frac`・`flush` などの部品。プラグインを書く人が使ってよい | `ibgm-sdk` |
+| `ibgm-core` | 譜面・レンダラ・組み込みの音源・エフェクト | `ibgm-sdk`, `ibgm-dsp` |
+
+- `ibgm-sdk` は本体の内部 (`Score`・`Builder`・`Plan`) を一切含めない。
+  第三者のプラグインは `ibgm-sdk` (と任意で `ibgm-dsp`) だけに依存し、本体のソースを触らずに書ける。
+- **公開面を小さくする規則** (5 章の WASM へ移るときにそのまま効く):
+  - trait はオブジェクト安全にする (`dyn` で持てる)。メソッドにジェネリクスを置かない。
+  - 本体とプラグインの間で受け渡すのは、`&mut [f32]` のブロック、数値、`ParamMap` (名前 → 数値 / 文字列)、所有権のある値だけ。
+    プラグインのメモリを指す参照を本体が持ち続けない。
+  - 乱数・テンポ・位置は**引数で渡す**。プラグインは時刻、`HashMap` の列挙順、大域の可変状態を使わない (決定性)。
+  - 失敗は `Result<_, String>` で返す (パニックに頼らない)。
+
+### 2.2 版の付け方
+
+- `ibgm-sdk` は semver。0.x の間は minor を破壊的変更とみなす。
+  プラグインは登録関数で `SDK_VERSION` を申告し、登録簿は major (0.x なら minor) が違えば読み込まずに名前と理由を表示する。
+- データファイル (プリセット・キット・ジャンル定義・トランジション) は先頭に `format: 1` を書き、本体が読める版を明示する。
+- 名前の衝突を避ける:
+  - 第三者のプラグインの名前は `作者/名前` (例 `acme/hardclip`)。組み込みは接頭辞なし。
+  - 同じ名前の二重登録はエラーにする (後勝ちにしない)。
+- 譜面に `plugins: [{ name, version }]` を任意で書き出す (診断用)。
+  - 鳴らすのに要るプラグインが無い譜面は、パニックせず、プラグイン名を挙げたエラーにする。
+  - 既存の譜面 (`plugins:` 無し) はそのまま読める。
+
+### 2.3 第三者のコードの決定性と安全性 (組み込み式の段階での扱い)
+
+組み込み式では、第三者のプラグインも利用者が自分でビルドに入れる依存クレートなので、信頼の程度は普通の依存と同じ。
+それでも、実行時の失敗は次のように閉じ込める。
+
+| 起きること | 場所 (スレッド) | 扱い |
+|---|---|---|
+| 作曲のプラグインのパニック | ワーカー (先行して作る) | `catch_unwind` で捕まえ、その曲は組み込みのジャンルで作り直す。ログにプラグイン名 |
+| 音源・エフェクトのパニック | ワーカー (描画も先行) | その曲を捨てて次の曲へ (今のレンダリングの失敗と同じ扱い) |
+| 繋ぎのプラグインのパニック | エンジン (ミキサー。リアルタイムに近い) | `catch_unwind` でカットに落とす。ミキサーのループは止めない |
+| 遅い (締切に間に合わない) | ワーカー | 今のペース配分 (README「スレッド構成」) がそのまま見る。間に合わなければ今と同じく全速、それでも駄目なら次の曲へ |
+| NaN・無限大・過大な出力 | 描画 | プラグインの出力の後に、安価な検査 (ブロックの最大値、NaN なら 0 にしてログ) を挟む |
+| 非決定 (同じ seed で違う譜面・PCM) | テスト | 適合テスト (下) で検出する。実行時には検出しない |
+
+**適合テスト** (`ibgm-sdk` の `conformance` feature か、別の `ibgm-conformance` クレート) を第三者に配る:
+
+- 作曲のプラグイン:
+  - 同じ seed で 2 回作って譜面が一致すること。
+  - 今の横断のテスト (`compose/tests/` のうち `GENRES` を回すもの: スケール外の音・衝突・`melody_quality`・4 小節の格子・セットアップは打楽器だけ・音量) を通ること。
+- 音源・エフェクトのプラグイン:
+  - ブロックサイズを変えても同じ PCM になること (今の `hits_on_the_beat` などと同じ形)。
+  - 無音で非正規化数を出さないこと (`bench` の無音の表と同じ)。
+  - 既定のパラメータで ±6 dB に収まること。
+
+---
+
+## 3. 境界の案 (領域ごと)
+
+### 3.1 エフェクト
+
+**案 E1 (推奨): 組み込みは enum のまま、プラグインの道を足す**
+
+```rust
+// ibgm-sdk
+pub trait EffectKind: Send + Sync + 'static {
+    fn name(&self) -> &str;                          // `type:` に書く名前
+    fn params(&self) -> &[ParamDesc];                // 既定値・範囲 (YAML の検証、README・GUI の一覧)
+    fn uses_source(&self) -> bool { false }          // comp / duck / notepan のように他トラックを参照するか
+    fn create(&self, p: &ParamMap, sr: f32) -> Result<Box<dyn Effect>, String>;
+}
+pub trait Effect: Send {
+    fn set(&mut self, name: &str, v: f32) -> bool;   // オートメーション
+    fn control(&mut self, ctx: &Ctx);                // 32 サンプルごと
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], io: &FxIo, ctx: &Ctx); // ≤ CTRL サンプル
+}
+pub struct FxIo<'a> { pub sidechain: Option<&'a [[f32; CTRL]; 2]>, pub triggers: &'a [u64] }
+```
+
+- 譜面:
+  - `FxSpec` に `Plugin { kind: String, params: ParamMap }` を足す。
+  - `Deserialize` を手書きにする: `type:` が組み込みの 17 種なら今までどおり、それ以外は登録簿で引く。
+  - 組み込みの書き出しは変わらないので、既存の譜面の YAML はバイト一致する。
+- 性能:
+  - 呼び出しは 32 サンプルに 1 回なので、動的ディスパッチは 1 エフェクトあたり毎秒 1500 回。
+  - 参考: `bench` の無音の表 (2026-12-13、Apple M4、負荷 3〜10) では、パッド 8 トラックの音源だけで 14.9 ms / 音声 1 秒。
+    エフェクトを 1 つずつ挿すと +1.2 (filter) 〜 +5.9 ms (phaser)。
+  - 呼び出しの費用 (1 回数 ns、推定) はその 1/1000 以下。
+  - 組み込みは静的ディスパッチのまま残すので、既存の曲の速さは変わらない。
+- 本体に残すもの:
+  - チェーンの直列処理、`source` の解決と処理順 (`process_order`、render.rs:944)、トリガーの抽出、マスターの帯域制限とリミッタ。
+
+**案 E2 (E1 の後、任意): 組み込みも trait で実装して `ibgm-fx` クレートへ (ドッグフーディング)**
+
+- 組み込みの 17 種を `EffectKind` の実装にし、`ibgm-core` から `ibgm-fx` に出す。
+  組み込みが第三者と同じ API だけで書けることを、コンパイラで確かめられる。
+- 費用:
+  - `FxSpec` の型付きの構造体を使っている作曲側 (`chains.rs` などの約 40 か所) と DJ (dj.rs:720〜770) を、名前とパラメータで組み立てる形に直す必要がある。
+  - 型付きのまま残すなら、`ibgm-fx` が構造体を公開する形になる。
+- 書き出しの順番 (`serialize_non_default!` のフィールド順) は、`ParamDesc` の並びで再現できる。YAML のバイト一致で確かめる。
+- 迷うなら E1 で止めてよい。E2 は「SDK が足りているか」の確認としての価値が主。
+
+**最初のプラグインの候補**: `hardclip` (ハードクリップ・非対称の歪み)。hardstyle に要る (new_genres.md の hardstyle の節「エンジンの追加」)。
+小さく閉じていて、型を確立するのに向く。
+
+### 3.2 音源
+
+**案 S1 (推奨): プリセットとキットをデータにする (trait にしない)**
+
+- プリセット:
+  - 107 種の `Preset::base` を、`presets/*.yaml` (`name: { SynthParams の部分上書き }`) に移す。`include_str!` で本体に埋め込む。
+  - YAML は手で写さず、各プリセットの `Preset::base(p)` を既定値との差分で書き出して作る (`SynthParams::ser_diff` が既にある)。
+  - **全 107 種で「読み直した値 == 元の値」のテスト**を通してから切り替える。
+    f32 の値は Rust のリテラルと YAML の 10 進表記で同じ丸めになる。`vib` などの計算で作った値は書き出した値をそのまま使うので、ずれない。
+- `preset:` の値:
+  - enum から名前 (`PresetId`、文字列) に変える。
+  - 書き出しの差分の基準は登録簿から引く (大域の `OnceLock<Registry>`。1.5 の serde の制約)。
+  - 別名 (`euro_orch_hit` → `orch_hit`) はデータの `aliases:` に。
+- 第三者の追加:
+  - `作者/名前` のプリセットを YAML で足せる。実行時の読み込みもこのまま効く (5 章)。
+- キット:
+  - 6 つの表のタプルを、構造体 `KitDef { kick, snare, tom, cymbal, clap, punch, vars }` の 1 行にまとめ、`kits/*.yaml` に移す。
+  - コードの分岐を値にする: `Retro` のゲート → `snare_gate_sec`、チップの三角波 → `tri: true`。
+- 本体に残すもの: `SynthParams` の意味 (オシレータ・フィルタ・エンベロープ・変調) と、`Synth`・`Drum` の合成の内側。
+
+**案 S2: 新しい合成方式は音源の trait (ブロック単位) にする**
+
+```rust
+pub trait InstrumentKind: Send + Sync + 'static {
+    fn name(&self) -> &str;                       // 譜面の `inst: { type: <name>, ... }`
+    fn params(&self) -> &[ParamDesc];
+    fn create(&self, p: &ParamMap, seed: u32, sr: f32) -> Result<Box<dyn Instrument>, String>;
+}
+pub trait Instrument: Send {
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32);
+    fn note_off(&mut self, id: u32);
+    fn set(&mut self, name: &str, v: f32) -> bool;
+    fn control(&mut self, ctx: &Ctx);
+    fn render(&mut self, l: &mut [f32], r: &mut [f32]);   // イベントの間の区間 (≤ CTRL)
+}
+```
+
+- レンダラはイベントの位置でブロックを区切って `render` を呼ぶ (今のサンプルごとの `next()` と同じ PCM になる)。
+- 組み込みの `Synth`・`Drum` は今の `Inst` の enum のまま (サンプルごとの静的ディスパッチ)。新しい方式だけ `Inst::Plugin(Box<dyn Instrument>)` を通る。
+- **オシレータ (`Wave`) は開かない**:
+  - 波形の `match` はボイスごと・サンプルごとの最内ループ (synth.rs:2673) にある。動的ディスパッチを入れると `bench` に効く。
+  - 新しい波形が要るときは、組み込みの `Wave` に足すか、音源ごと S2 で書く。
+- 最初のプラグインの候補: `fm4` (4 オペレータ・8 アルゴリズム・フィードバック、YM2612 風)。
+  J-core / FM ゲーム音楽に要る (new_genres.md の J-core / FM の節)。今の 2 オペレータの `Wave::Fm` を壊さずに足せる。
+
+### 3.3 DJ (繋ぎ方)
+
+**案 D1 (推奨): トランジションの大半をデータで書けるようにする**
+
+既存の 7 種のうち 5 種 (cut・long_mix・filter_sweep・echo_out・reverb_out) は、次の要素で書ける:
+
+- 区分・重み・代わりの種類・長さの候補・開始小節の規則 (`kout` / `kout - 1` / フレーズ頭)・成立条件 (テンポ差・B の長さ)。
+- `Auto` の各値 (デッキの音量 `g`、アイソレータ `iso`、カットオフ `cut`、送りの `wet` / `dry` / `post`) の曲線。進み具合 p か拍 x の区分線形。
+- 送りのエフェクトの指定。
+
+```yaml
+# transitions/filter_sweep.yaml
+format: 1
+name: filter_sweep
+link: overlap
+weight: 2.5
+fallback: echo_out
+lens: [8]
+start: phrase          # kout を 8 小節に揃える
+deck_filter: [{ mode: hp, cutoff: 20 }, { mode: lp, cutoff: 250 }]
+curves:
+  g1:   [[0, 0], [0.25, 1]]                  # p (0〜1) → 値、smooth で補間
+  cut0: { exp: [20, 1500] }                  # 20 Hz × 75^p
+  ...
+```
+
+- スクラッチ・ロールは「A の再生位置が飛ぶ」動き (`a_pos`) なので、本体の**動きの部品** (`motion: normal | scratch | roll`) として残し、データから名前で選ぶ。
+- 本体に残すもの:
+  - デッキの読み出し・伸縮 (`Stretcher`)・歩み寄り・ヘッドルーム・リミッタ・CUE。
+  - `choose` の枠 (重み付きの抽選、同じ種類を続けない、`Link` の区分)。
+  - テンポ差・音程差による重みの補正は、データの `penalties:` (条件名 → 倍率) で書く。
+- 性能:
+  - 曲線の評価は制御レート (32 サンプルごと) で、`a_pos` はサンプルごと。
+  - 動きの部品は本体の enum なので、動的ディスパッチは増えない。
+- 決定性: 抽選の候補の並びは登録順。組み込みの 7 種を先頭に今の順で固定し、追加分はその後に並べる。
+
+**案 D2: 繋ぎの trait (コードで書く)**
+
+- `TransitionKind` を trait にして、`plan` (開始小節と長さ)・`span`・`automation`・`a_pos` をメソッドにする。
+- 自由度は最大だが、`Transition` の 30 フィールドの状態を trait の境界に出すことになり、SDK の面が大きい。
+  `a_pos` はサンプルごとの動的ディスパッチになる (ミキサーは軽いので許容範囲。推定)。
+- D1 で書けない繋ぎ (例: B を逆再生で入れる) の要望が出てから考える。
+
+GUI・CLI:
+
+- 選択肢・`--transition`・USAGE の一覧・日本語名は登録簿から出す (`label:` をデータに持つ)。
+- 手書きの 2 か所 (ui.rs:51・main.rs:20) は無くなる。
+
+### 3.4 作曲手法: 枠・ジャンル・部品の 3 層
+
+#### 3.4.1 層の分け方
+
+```
+┌ 枠 (本体 = ibgm-compose) ─────────────────────────────────────────┐
+│ 生成の手順 (計画 → 旋律 → 編曲 → 音作り)、乱数 (系列名)、選び直しの指紋、      │
+│ 無限再生のジャンル選択、DJ との約束 (setup 8 小節・Link・After)、             │
+│ 和声と旋律のエンジン (スケール内の制約・転回形・旋律の品質の後処理)、           │
+│ 構成の文法の駆動、音量の基準 (マスター・リミッタ・ラウドネス)、統計・明るさ      │
+│                                                                    │
+│   ┌ ジャンル (上の層。1 ジャンル = 1 プラグイン) ─────────────────────┐   │
+│   │ 名前・別名・表示名・種の塩、テンポ域、スケールと明るさの重み、系統          │   │
+│   │ (= どの構成の文法・編曲の型を使うか)、各部品の候補と重み、キット・音色の候補、│   │
+│   │ 音量の補正、曲名のテーマの重み、後処理のフック (half_time など)           │   │
+│   └──────────────── 名前で選ぶ (重み付き) ─────────────────────┘   │
+│   ┌ 部品 (下の層。複数のジャンルから共有) ──────────────────────────┐   │
+│   │ 旋律の語法 (Style・動きの型)、進行の候補、ドラムの刻み、ベースの型、        │   │
+│   │ 上物の型、アルペジオ、主旋律の層、チェーンの型、変わり目の演出、            │   │
+│   │ イントロ / アウトロの型、構成の文法、編曲の型、編曲の後処理                 │   │
+│   └────────────────────────────────────────────────────┘   │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+- **ジャンル**は「部品の名前と重みの表 + 少数のスカラー」。
+  大半はデータで書け、コードはフック (編曲の後処理など) だけ。
+- **部品**は 2 種類ある:
+  - データの部品: パターンの文字列・`Style` の表・進行の表・層の表。
+  - コードの部品: `Builder` を使って clip を置くもの。編曲の型 (`dance_section`・`chip_section`)、`dubstep::half_time` など。
+- 部品は**名前で登録**し、ジャンルは名前で参照する。4ba0361 の横展開は、テクノの表に `("psy_acid", 0.62)` を 1 行足す形になる。
+  - 他のジャンルの出力が変わるのは横展開の本質なので、これはバイト一致の例外として、変更の説明に書く。
+
+```rust
+// ibgm-sdk (ジャンルの上の層。データで書ける面)
+pub struct GenreDef {
+    pub id: &'static str, pub label: &'static str, pub aliases: &'static [&'static str],
+    pub seed_salt: u64,                 // 既存 11 ジャンルは今の (enum の番号 + 1)。新規はプラグイン名のハッシュ
+    pub bpm: (f64, f64),
+    pub scales: Weights<Scale>, pub mood_scales: [Weights<Scale>; 5],
+    pub form: &'static str,             // 構成の文法の部品名 ("dance" / "euro" / "chip")
+    pub arrange: &'static str,          // 編曲の型の部品名
+    pub parts: PartChoices,             // 部品の種類 → [(名前, 重み)]
+    pub sound: SoundChoices,            // キット・役割ごとの音色の候補と重み・音量の補正
+    pub tables: GenreTables,            // 構成・和声・リズムの確率 (今の 41 の表の値)
+    pub hooks: &'static [&'static str], // 編曲の後処理の部品名 (順に適用)
+}
+// 部品 (コードの部品の例)。Builder は枠が貸す狭い API (clip を置く・パラメータを書く)
+pub trait ArrangePart: Send + Sync { fn name(&self) -> &str;
+    fn apply(&self, b: &mut dyn ArrangeApi, sec: &SecInfo, rng: &mut Rng); }
+```
+
+#### 3.4.2 「ジャンルごとに 1 つの構造体」と乱数の互換
+
+new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集める作り直し」を、乱数の引き方と結び付いているので提案しなかった。
+次の 3 つを守れば、出力を変えずに移せる。各段のバイト一致の確認で保証する。
+
+- **表の値と並びを変えない**: `match g { House => &[..], … }` を `def.tables.xxx` に置き換えるだけにする。抽選の回数と順番は同じ。
+- **分岐の条件を変えない**:
+  - `g == Genre::Chiptune` のような判定は、それと同値の性質 (`def.form == "chip"`、`def.flags.no_clap` など) に置き換える。
+  - 一度に置き換えるのは 1 つの関数だけ。
+- **抽選の呼び出しを動かさない**: 共通化の誘惑 (2 つの表の抽選を 1 回にまとめる等) は別の変更として、出力が変わることを明示してから行う。
+
+#### 3.4.3 枠に持たせるもの (ジャンル横断の仕組み)
+
+| 仕組み | 今の場所 | 層 | 理由 |
+|---|---|---|---|
+| 選び直しの指紋 (`Fingerprint`・`TOO_SIMILAR`) | fingerprint.rs | 枠 | 異なるジャンルの曲同士を同じ物差しで比べる。ジャンルは `drums_recent` の値だけ持つ |
+| 無限再生のジャンル選択 (`next_genre`・上限) | compose.rs:351 | 枠 | 登録簿の全ジャンルを見る。ジャンルはテンポ域を出すだけ |
+| DJ との約束 (setup 8 小節・`Link`・`After`・イントロの和声合わせ) | ending.rs・compose.rs | 枠 | 破るとミキサーが壊れる。プラグインに任せない |
+| スケール内の制約・衝突の回避・転回形・旋律の品質 (跳躍の後の反行・同音の連続) | melody.rs・harmony.rs・inversion.rs | 枠 | 横断のテストが見ている性質。ジャンルは重みとフラグで寄せるだけ |
+| セクション構成の規則 (4 小節の格子・山の位置・長さ 2〜5 分) | form.rs の駆動部 | 枠 | 文法そのもの (dance / euro / chip) は部品、長さと格子の検査は枠 |
+| 音量の基準 (マスター・サイドチェイン・`lead_unit_db` の基準) | sound.rs・compose.rs:5145 | 枠 + ジャンルの補正 | 曲間の音量差は配信で目立つ。ジャンルは補正値だけ持つ |
+| 曲ごとの音色の揺らぎ (`vary`)・表情 (`expression`) | sound/vary.rs・expression.rs | 枠 | 役割ごとの範囲で揺らす仕組み。ジャンルは揺らさない型をフラグで指定 |
+| 曲名 | title.rs | 枠 + ジャンルの重み | テーマの重み (`theme_weight` の 33 参照) だけジャンル |
+
+#### 3.4.4 今の関数の層の対応表
+
+| 今の関数 (ファイル:行) | 行き先 | 移し方 |
+|---|---|---|
+| `Genre::ALL`・`name`・`label`・`FromStr` (score.rs:115〜190) | ジャンル | `GenreDef::{id, label, aliases}`、登録簿の列挙 |
+| `family` (compose.rs:192) | ジャンル | `GenreDef::{form, arrange}` (系統は部品の選択に分解) |
+| `bpm_range`・`scales`・`mood_scales` (792・817・882) | ジャンル | スカラー・重みの表 |
+| `progs` (984) | 部品 (進行の候補) + ジャンルの重み | 進行の表を名前付きで登録 |
+| `plan` (1447、69 参照) | 枠 | 中のジャンルごとの値 (彩りの数・転調の対象・キメ・Kit) を `GenreDef` から読む |
+| `compose_melody` (2166) | 枠 + 部品 (旋律の語法) | ジャンルごとの主題の組み立て方を部品名で選ぶ |
+| `climb_last_drop`・`layer_copies`・`kick_fade_weights` | ジャンル | 確率・フラグ |
+| `climax_*`・`harmonize`・`chop_euro`・`spread_plan`・`underpin`・`emit_melody` | 枠 | 系統の判定をフラグに |
+| `arrange` (4125) | 枠 | 編曲の型を部品名で呼ぶ |
+| `dance_section` (4265、38 参照) | 部品 (編曲の型 `dance`) | ジャンルごとの細かい分岐 (`g == House` 等) を `GenreTables` のフラグ・確率に。いちばん大きい |
+| `master_volume` (5145) | ジャンル (補正) | スカラー |
+| `form::generate` (62) | 枠 | 文法の部品を名前で呼ぶ |
+| `form::head`・`dance`・`valley`・`variations`・`vary`・`gap` | ジャンル (確率の表) | 文法 `dance` の引数 |
+| `form::euro`・`chip` | 部品 (構成の文法) | そのまま登録 |
+| `harmony::shape_hook`・`colorize`・`dim_budget`・`sus_budget`・`builds` | ジャンル (表) + 部品 (彩りの候補・ビルドの進行) | 表の値を移す |
+| `harmony::pick_method`・`foreshadow`・`place_colors`・`away_*` | 枠 | 少数の判定をフラグに |
+| `inversion::grammar` (135) | 枠 | 系統の判定をフラグに |
+| `rhythm::BASS`・`BACK`・`PATTERNS` (compose.rs) | 部品 (ベースの型・ドラムの刻み・コードの刻み) | 名前付きで登録 (既に名前を持っている) |
+| `rhythm::main_choices`・`sparse`・`dense`・`put_bass`・`accents`・`intro_bass` | ジャンル (重みの表) | 部品名と重み |
+| `melody::Style` (TRANCE・HOUSE・…・PSY)・`*_MOTIONS` | 部品 (旋律の語法・動きの型) | 静的な表なのでそのまま登録 |
+| `sound::choose`・`choose_layers`・`kit_of`・`kick_inst`・`instruments`・`leads` | ジャンル (音色の候補と重み) | 役割 → [(音色名, 重み)] |
+| `sound::drums`・`fx_tracks`・`perc_inst`・`bass`・`pad`・`chords`・`arp` | 部品 (トラックの作り方) + ジャンルの値 | 作り方は部品、ジャンル差は引数 |
+| `sound::lead_unit_db`・`stereo`・`swing`・`lead_alt`・`accomp_cut` | 枠 + ジャンルの値 | 基準は枠、値はジャンル |
+| `sound/uppers.rs` の `SW_*`・`TC_*`・`PS_*` など | 部品 (上物の型) | 名前付きで登録、ジャンルが選ぶ |
+| `sound/lead_layers.rs` の `Layer`・`table` (575) | 部品 (主旋律の層) + ジャンルの表 | 層は部品、`table` はジャンルの重み |
+| `sound/chains.rs` の `motions` (100)・`verbs`・`echoes`・`textures` | 部品 (チェーンの型) + ジャンルの重み | 型は部品、`motions` の表はジャンル |
+| `transition.rs` (オーケストラヒット・`chimes`・`herald`・`rev_lens`) | 部品 (変わり目の演出) + ジャンルの確率 | |
+| `ending::pick`・`setup_bass` | ジャンル (イントロ / アウトロの型の重み) | 型 (`dance_intro` 等) は部品 |
+| `fingerprint::drums_recent` | 枠 + ジャンルの値 | |
+| `title::theme_weight` | ジャンル (データ) | テーマ → 重み |
+| `sound/<ジャンル>.rs` の `tracks`・`Style` | ジャンル (コード) | ジャンルのモジュールに残す |
+| `dubstep::half_time`・`synthwave::verse_beat`・`deephouse::safe_ninths` (nudisco も使う)・`deephouse::master_trim` | 部品 (編曲の後処理) | 共有されているもの (`safe_ninths`) から部品に |
+
+#### 3.4.5 第三者に開く面は 2 段にする
+
+1. **データのジャンル** (安定。第三者向け):
+   - `genres/*.yaml` に `GenreDef` を書く。既存の部品の名前・重み、プリセット・キット (データ)、確率の表だけで作る。
+   - コードは要らない。実行時の読み込みもこのまま効く。
+   - progressive house はこれで作れる見込み (new_genres.md: 既存の EDM と house の部品で再現度 5・作業量 小)。
+2. **コードの部品・フック** (不安定。`ibgm-compose` の feature `unstable-parts` の裏):
+   - `ArrangeApi` (clip を置く・パラメータを書く・セクションの情報を読む) を経由する。
+   - `Plan`・`Builder` そのものは公開しない。最初は自分 (このリポジトリ) だけが使い、形が落ち着いてから `ibgm-sdk` に上げる。
+
+---
+
+## 4. 段階の計画
+
+### 4.1 段の一覧
+
+各段は単独で main に入れられる大きさにする。
+「移動だけのコミット」と「中身の変更のコミット」を分ける (crate_split.md 4 章と同じ)。
+
+| 段 | 内容 | 動かすファイル / 新しいクレート | 量 | リスク |
+|---|---|---|---|---|
+| 0 | 基準を取る (4.2 のコマンド)。`ibgm-sdk` の空のクレート | 新規 `crates/sdk` | 小 | なし |
+| 1 | **`Genre` を開く**: 譜面の `genre:` を名前 (`GenreId`) に。compose の中は今の enum を「組み込みジャンル」として残し、境界で変換。`ui.rs` のトグルを `Vec<bool>` に、再開ファイルは名前のまま | score.rs・engine.rs・dj.rs (`Song::genre`)・ui.rs・resume.rs・main.rs | 小〜中 | 譜面の書き出しの綴りが変わらないこと (serde の名前と同じ文字列) |
+| 2 | **エフェクト**: `EffectKind`・`Effect`・`Registry` を `ibgm-sdk` に、`FxSpec::Plugin`・手書きの `Deserialize`。最初のプラグイン `hardclip` を `crates/plugins/fx-hardclip` に (第三者と同じ形で、本体のソースを触らずに) | fx.rs・render.rs (900〜935)・新規 `crates/sdk`・`crates/dsp` | 中 | `Deserialize` の手書きで、既存のエラーメッセージ (`deny_unknown_fields`) が変わる |
+| 2b | (任意) 組み込みの 17 種を trait で `ibgm-fx` へ (案 E2) | fx.rs → `crates/fx`、作曲側の `FxSpec` の利用約 40 か所 | 中 | YAML のフィールド順 |
+| 3a | **プリセットをデータに**: 107 種を `presets/*.yaml` に書き出し、往復のテスト → 切り替え。`preset:` を名前に | synth.rs (134〜250・486〜1686 を削除)、新規 `crates/core/presets/` | 中 | 往復のずれ (テストで全種を検査) |
+| 3b | **キットをデータに**: `KitDef` と `kits/*.yaml` | synth.rs (1817〜1980・2947〜3080) | 小〜中 | ゲートとチップの三角波のフラグ化 |
+| 3c | **音源の trait**: `InstrumentKind`・`Instrument`、イベントで区切るブロック描画。最初のプラグイン `fm4` | render.rs (1010〜1040)・synth.rs (`Inst`)・新規 `crates/plugins/inst-fm4` | 中 | 組み込みの経路を変えないこと (`bench` の実時間比) |
+| 4a | **作曲の登録簿と `GenreDef` (スカラー)**: テンポ・スケール・系統・音量の補正・曲名の重み・種の塩を `GenreDef` へ。`next_genre` は登録簿を回す | compose.rs (`family`・`bpm_range`・`scales`・`mood_scales`・`master_volume`・`mixed_seed`)・title.rs | 中 | 列挙順・種の塩 (1.5) |
+| 4b | **データの部品の登録**: 旋律の語法・動きの型・ベースの型・刻み・進行・上物・層・チェーンの型を名前で登録 (中身は動かさない) | melody.rs・rhythm.rs・compose.rs (`PATTERNS`・`progs`)・uppers.rs・lead_layers.rs・chains.rs | 中 | なし (登録するだけ) |
+| 4c | **41 の表を `GenreTables`・`PartChoices` に**: 1 コミット 1 関数で `match g` を表の参照に置き換える | form.rs・harmony.rs・rhythm.rs・sound.rs・ending.rs・chains.rs・lead_layers.rs | **大** | 抽選の順番 (3.4.2)。関数ごとにバイト一致 |
+| 4d | **`==`・`matches!`・`family()` の 129 か所をフラグに** (`dance_section` が中心) | compose.rs・sound.rs・form.rs・vary.rs・expression.rs・transition.rs | **大** | 「その他」に落ちていた既定の取り違え |
+| 4e | **ジャンルのモジュールを揃える**: `sound/<ジャンル>.rs` に `GenreDef` とフックを置き、`crates/compose/src/genres/` へ (移動だけのコミット)。後処理を部品に | sound/*.rs → genres/*.rs | 中 | 並行する作曲の作業との衝突 |
+| 4f | **データのジャンルの読み込み** (`genres/*.yaml`) と適合テスト (2.3) | 新規 `crates/conformance` | 中 | |
+| 5 | **新ジャンル 3 つ** (4.3) | 各ジャンルのデータとモジュール | 中 × 3 | |
+| 6 | **DJ**: 案 D1 (データのトランジション + 動きの部品)。表示名・USAGE を登録簿から | dj.rs (339〜430・641〜1110・1601〜1820)・ui.rs:51・main.rs:20 | 中〜大 | 自動選択の結果が変わらないこと (組み込み 7 種の並びと重みを固定) |
+
+- 段 4c・4d は「1 つの関数 = 1 コミット」で進め、毎回 4.2 の確認を流す (1 回 2〜3 分)。
+- 段 4 が終わると、ジャンルを 1 つ足すときに触る場所は次の 3 つになる (見込み):
+  - `genres/<ジャンル>.{rs,yaml}`
+  - 新しい部品があればその登録
+  - プリセット・キットのデータ
+- 横断のテストは登録簿を回すので、テストの分岐 (今は psytrance で 7 ファイル) は、ジャンル固有のテスト 1 つに減る見込み。
+
+### 4.2 確認のコマンド (各段の前後でビット一致)
+
+crate_split.md 4.1 を、11 ジャンル・明るさ・`--after` の連鎖まで広げたもの。ファイルは scratchpad に置き、リポジトリには入れない。
+
+```sh
+B=./target/release/infinity-bgm; O=$SCRATCH/out; mkdir -p $O
+G="synthwave nudisco deephouse house techno edm trance dubstep psytrance chiptune eurobeat"  # Genre::ALL (2026-12-13)
+for g in $G; do
+  for s in 1 2 42; do $B generate --genre $g --seed $s -o $O/gen_${g}_$s.yaml; done
+  $B generate --genre $g --seed 7 --mood 1 -o $O/dark_$g.yaml
+  $B generate --genre $g --seed 7 --mood 5 -o $O/bright_$g.yaml
+  $B generate --genre $g --seed 8 --after $O/gen_house_1.yaml -o $O/after_$g.yaml   # 繋ぎ目の和声
+done
+for f in examples/*.yaml tests/fixtures/*.yaml; do $B render $f -o $O/$(basename $f .yaml).wav --bits 24; done
+for st in auto off; do
+  $B mix examples/pair_a.yaml examples/pair_b.yaml -o $O/mix_$st.wav --transition all --seed 1 --stretch $st
+done
+(cd $O && shasum * | sort -k2) > $SCRATCH/hashes_<段>.txt   # 段の前後で diff。1 バイトでも違えば止める
+$B bench --priority normal --genre house,techno,dubstep --songs 3   # 実時間比 ±3% (前後を交互に 2 回)
+```
+
+- 無限再生の並び (`next_genre`・選び直し) は `play` を使わずに確かめる。
+  `cargo test --release -p ibgm-compose -- reroll mood_changes_in_endless_chain` (`compose/tests/reroll.rs` の `*_is_deterministic` など、`tests/mood.rs`) を流す。
+  - これらは性質 (決定性・偏り) を見るテストで、曲順の固定値は持っていない。
+  - 段 4a の前に、`Endless` で 30 曲作った (ジャンル, 曲名) の列を基準として scratchpad に書き出し、段の後に比べる。
+- 段 6 (DJ) は、`mix --transition all` に加えて、自動選択のテスト (`dj::tests` の `auto_choice_is_balanced`・`kind_distribution`・`skip_auto_is_balanced`) を流す。
+  - 自動選択の列そのものは、`play --device null --stop-after 20 --seed 1` の表示を前後で比べる。
+- 参考の計測 (2026-12-13、Apple M4、`cargo build --release` の直後、負荷 3〜10):
+  `bench --priority normal --genre house,techno,dubstep --songs 3` は 718 秒の曲を 28.7 秒 (実時間比 25.0x)。
+  他の担当のビルドと並ぶと揺れるので、比べるのは同じ時間帯の前後だけ。
+
+### 4.3 新ジャンル 3 つを足す時期
+
+| ジャンル | 要るもの | 足す時期 (推奨) | 理由 |
+|---|---|---|---|
+| progressive house | 既存の EDM・house の部品、プリセット数種 | **段 4f の直後** (データのジャンルの最初の実例) | データだけで作れるかを確かめる、いちばん良い試金石。急ぐなら今の方式でもすぐ足せる (作業量 小) |
+| hardstyle | `hardclip` (段 2)、キックの尾の音程を譜面に追従 (キットのデータ or 音源のプラグイン、段 3)、150〜160 BPM のテンポ域 | 段 4 の後 | エフェクト・音源のプラグインの両方を使う |
+| J-core / FM ゲーム音楽 | `fm4` (段 3c)、チップの構成の文法 (既存の部品 `chip`) | 段 4 の後 | 音源の trait と、既存の構成の文法の共有を確かめる |
+
+比較:
+
+- **先に足す** (今の方式で 3 つ):
+  - 1 ジャンルあたり約 83 か所 (psytrance の実績) を足し、段 4c・4d で移す量が約 3/11 増える。
+  - 移す作業は機械的 (表の腕が 1 つ増えるだけ) なので、増える手間は段 4 の 2〜3 割 (推定)。
+  - 新しいエフェクト・音源 (hardclip・fm4) は今の方式でも `FxSpec`・`Wave` に足せる。ただし後で trait に移すときに組み込みに残すかを決め直す。
+- **後に足す**: 段 4 の終わりまで (段 4c・4d が大) 待たされる。代わりにプラグインの形を実物で確かめられる。
+- **推奨**:
+  - progressive house は段 4f を待って、データのジャンルの検証に使う。
+  - 待てないなら、今の方式で先に足してよい (小さく、EDM・house の部品の流用が中心)。
+  - hardstyle と J-core は、必要なエンジンの追加 (段 2・3c) の後。
+
+### 4.4 統括の仮の方針との違い (詳細)
+
+1. **段 1 (`Genre` を開く) を作曲より前に**:
+   - `Genre` は `ibgm-core` の譜面の型で、DJ (`Song::genre`)・エンジン・再開ファイル・GUI のトグル (固定長の配列) が持ち回っている。
+   - 第三者のジャンルは、ここが開かない限り存在できない。小さく独立した変更なので先にやる。
+2. **音源はデータの問題**:
+   - プリセット 107 種とキット 12 種は数値の表で、trait にすると速さと書き出しの差分の両方で損をする。
+   - データにすると、第三者・実行時の読み込みにもそのまま開ける。trait は新しい合成方式 (fm4) だけ。
+3. **DJ は最後**:
+   - 要望が無い。切り出すと `Transition` の 30 フィールドの状態が境界に出る。
+   - データで書く案 (D1) は、作曲側の登録簿の作りが固まってから同じ形でやるのが安い。
+4. **ジャンルの別クレート化は後**:
+   - 段 4e までは `ibgm-compose` の中のモジュール。第三者には先にデータのジャンルを開ける。
+   - `Plan`・`Builder` を公開 API にするのは、`ArrangeApi` が落ち着いてから。
+5. **バイト一致の例外**:
+   - 部品の横展開 (別のジャンルの候補に足す) と、DJ の種類の追加は、既存の出力を変える。
+   - これは段の中ではやらず、別の変更として「変わるジャンル・変わる理由」を書いてから入れる。
+
+### 4.5 並行できる作業・できない作業
+
+| 作業 | 段 1〜3 (core) と | 段 4 (作曲) と | 段 6 (DJ) と |
+|---|---|---|---|
+| 新しいプリセット・キットの追加 | **不可** (段 3a・3b の間。synth.rs のその範囲が消える) | 可 | 可 |
+| 新しいエフェクト・音源の機能 | 段 2・3c の間は不可 | 可 | 可 |
+| ジャンルの調整・追加 (作曲) | 可 (段 1 の `Genre` の変更だけ合わせる) | **不可** (同じ関数を書き換える。4c・4d は関数単位で短く区切るので、区切りの合間なら可) | 可 |
+| DJ・GUI・エンジン | 段 1 の `Song::genre` だけ合わせる | 可 | 不可 |
+| 文書 | 可 | 可 | 可 |
+
+- 段 2・3 (core) と段 4 (compose) は別のクレートなので、別の担当が並行して進められる。
+  ただし、段 3a で `preset:` が名前になると、作曲側の `Preset::X` の参照 (テスト以外で 270 か所) が影響を受ける。
+  - 段 3a では `Preset` の enum を「組み込みの名前の定数」として残し、作曲側を変えない形にする。
+- 同時に動かす担当は 3 名までなので、組み方は次がよい:
+  - 「core の段 (2・3) 1 名」+「作曲の段 (4) 1 名」+「作曲の調整・ジャンル 1 名 (段 4c・4d の区切りの合間)」。
+
+---
+
+## 5. 実行時プラグインの選択肢 (将来、第三者への配布を前提に)
+
+| | データ (YAML) | WASM (wasmtime / wasmi) | dylib (C ABI / abi_stable) | スクリプト (rhai / Lua) |
+|---|---|---|---|---|
+| 書けるもの | プリセット・キット・ジャンル定義 (既存の部品の組み合わせ)・トランジション (D1)・エフェクトのチェーン | すべて (作曲の部品・エフェクト・音源) | すべて | 作曲の判断 (重み・部品の選択・clip の文字列)。DSP は遅すぎる |
+| 第三者が作る手間 | 最小 (YAML を書くだけ) | Rust で `ibgm-sdk` を使い `wasm32` へビルド。WIT のバインディングは SDK が用意 | Rust のバージョン・ABI を本体に合わせて、OS ごとにビルド | 小 (スクリプトを書くだけ) |
+| 配布 (Windows・macOS) | 1 ファイルで共通 | **1 つの .wasm で共通** | OS・CPU ごとに .dll / .dylib。macOS は署名・公証が無いと Gatekeeper が止める | 1 ファイルで共通 |
+| 安全性 | 安全 (値の範囲の検査だけ) | サンドボックス。パニックはトラップとして捕まえられる。燃料 / epoch で無限ループを止められる。メモリの上限 | **無し**。クラッシュ・メモリ破壊がアプリごと落とす | 比較的安全 (rhai は操作数の上限あり) |
+| 決定性 | 完全 | 高い。NaN のビット列だけは非決定になりうるので、wasmtime の NaN の正規化 (`cranelift_nan_canonicalization`) を有効にする | 本体と同じ (コード次第) | rhai は決定的。Lua は `pairs` の順が非決定なので禁止が要る |
+| 性能 | 本体と同じ (本体のコードが解釈) | JIT (wasmtime) でネイティブの 1.5〜3 倍程度 (推定)。境界の呼び出しは 32 サンプルに 1 回なので費用は小さい。wasmi (インタプリタ) は 10 倍以上遅い (推定) | ネイティブ | ネイティブの数十〜100 倍 (推定)。作曲 (先行して作る、1 曲 1 秒未満) なら許容 |
+| ビルドサイズの増分 | ほぼ 0 | wasmtime で 10〜20 MB (推定)、wasmi で 1〜2 MB (推定) | ほぼ 0 (abi_stable は数百 KB) | rhai 1〜2 MB、mlua (Lua を同梱) 0.5〜1 MB (推定) |
+| 本体の作る手間 | 小 (段 3a・3b・4f・6 の延長) | 大 (ホストの実装、WIT の定義、適合テストの WASM 版) | 中 (ABI の層) + 配布の手間が利用者側に | 中 (API のバインディング) |
+| 第 1 段階の trait との関係 | 段 3a・3b・4f・6 がそのまま実行時に効く | trait のメソッドを WIT の関数に 1 対 1 で写せる (2.1 の規則がそのため)。ゲスト側は SDK のアダプタが trait を実装 | trait をそのまま使えない (Rust の trait オブジェクトは ABI が不安定)。C ABI の関数表への写しが要る | trait とは別の API (スクリプト向けの関数) が要る |
+
+**推奨の道筋**:
+
+1. **データ (段 3a・3b・4f・6)**: 第三者に最初に開く面。配布・安全・決定性に問題が無い。
+2. **WASM** (データで書けないコードが第三者から要るようになったら):
+   - 作曲の部品とエフェクトから始める。どちらも先行して処理するワーカーで動き、リアルタイムの制約が無い。
+   - 音源は描画時間の大半を占める (`bench` の無音の表で、パッド 8 トラックの音源だけで実時間の約 1/67、エフェクト 1 種を挿した増分は 1/800〜1/170)。速さを見てから。
+   - DJ の繋ぎはミキサーのスレッドで動くので最後。
+3. **dylib は採らない**:
+   - 第三者のコードがアプリごと落とせる。OS ごとのビルド・macOS の署名が利用者の負担になる。配信中に落ちる道具は困る。
+4. **スクリプトは作曲の判断に限れば候補**。ただし WASM と二重に持つ理由は薄い。データで足りない部分が「重みの計算」程度なら、データの式 (条件 → 倍率) を広げる方が安い。
+
+**第 1 段階の trait から WASM へ移るときに変わること**:
+
+- **変わらない**:
+  - trait の形 (メソッド・引数)。2.1 の規則を守っていれば WIT の関数にそのまま写せる。
+  - 登録簿の名前・版・適合テストの中身。
+- **変わる**:
+  - 登録の方法: 明示的な登録関数 → ファイル (`plugins/*.wasm`) の走査と、マニフェスト (名前・版・権限)。
+  - 呼び出し: `Box<dyn Effect>` の代わりに、WASM のインスタンスを包んだ `Effect` の実装を本体が持つ (本体側のアダプタ 1 つ)。
+    ブロックの受け渡しは線形メモリへのコピー (32 サンプル × 2ch、無視できる)。
+  - 作曲の部品の `ArrangeApi`: ホスト関数として公開する。`Builder` への参照は渡せないので、命令 (clip を置く・値を書く) の列を返す形にする。
+    **この形を第 1 段階から採っておく** (3.4.5 の `ArrangeApi` を「命令を積む」API にする) と移行が軽い。
+  - 失敗の扱い: `catch_unwind` → トラップの捕捉。燃料・メモリの上限を設定に足す。
+
+---
+
+## 6. ユーザーに決めてもらうこと
+
+決定済み (この文書の前提): プラグインは将来的に第三者にも開く / 作曲手法はジャンル丸ごと + 部品の 2 階層。
+
+| 項目 | 選択肢 | 推奨 |
+|---|---|---|
+| 実行時の読み込みをいつ入れるか | A: 第 1 段階では入れない (組み込みだけ) / B: データ (プリセット・キット・ジャンル定義) は第 1 段階で実行時にも読む / C: WASM まで早めに | **B**。段 3a・4f の読み込みをファイルからもできるようにするだけで、安全に第三者へ開ける。WASM は要望が出てから |
+| 順番 | A: 本文の順 (Genre を開く → エフェクト → 音源 → 作曲 → 新ジャンル → DJ) / B: 統括の仮案 (エフェクト → 音源 → DJ → 作曲) / C: 作曲を先に | **A** |
+| DJ をプラグイン化するか | A: データの繋ぎ (D1) を段 6 で / B: 見送り (登録簿と表示名だけ) / C: trait (D2) | **A**。急がないなら B で止めてもよい |
+| progressive house を足す時期 | A: 段 4f の後 (データのジャンルの検証) / B: 今の方式ですぐ | **A**。待てないなら B (小さい) |
+| hardstyle・J-core を足す時期 | A: 段 4 の後 / B: エンジンの追加 (hardclip・fm4) だけ先に組み込みで足して、すぐ | **A** |
+| 組み込みのエフェクトも trait に移すか (段 2b) | A: 移す (ドッグフーディング) / B: enum のまま | **B で始めて、SDK が固まったら A** |
+| プリセット・キットの置き場所 | A: YAML を本体に埋め込み (`include_str!`) + 追加はファイルから / B: すべて外部ファイル | **A** (配布物が 1 ファイルのまま) |
+| 部品の横展開 (他のジャンルの候補への追加) の扱い | A: 別の変更として、変わるジャンルを明記して入れる / B: ジャンル追加の変更に含めてよい | **A** (バイト一致の確認と分けるため) |
+| 第三者の名前空間 | A: `作者/名前` / B: 接頭辞なし (先勝ち) | **A** |
+| 作曲の内部 API (`ArrangeApi`) をいつ第三者に開くか | A: 自分のジャンルで 2〜3 個使って落ち着いてから / B: 段 4 と同時 | **A** (それまでは feature `unstable-parts`) |
