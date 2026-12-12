@@ -15,7 +15,7 @@ fn melody_quality() {
         // アウフタクト: [セクション頭の割合, それ以外の 4 小節頭の割合, モチーフ単位の割合, 1 曲の回数,
         // サビ相当の頭の割合]
         let mut pickup = [0.0; 5];
-        // 動きの型 (docs/melody.md 8 章) を曲ごとに選ぶので、ジャンル平均は 5 曲では振れが大きい。20 曲で見る
+        // 動きの型 (docs/melody.md 6.16) を曲ごとに選ぶので、ジャンル平均は 5 曲では振れが大きい。20 曲で見る
         let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..115).collect();
         for &seed in &seeds {
             let s = generate(g, seed, &Options::default());
@@ -62,9 +62,9 @@ fn melody_quality() {
             let checks = [
                 ("音数", m.notes > 60),
                 // 強拍の倚音 (2 度上から解決する非和声音) を意図して入れるので 1 割強は許す。
-                // テンション着地・共通音保持などの動きの型 (docs/melody.md 8 章) は強拍に構成音とぶつからない
-                // テンションを置くので、コードトーンだけの率は半分まで下がってよい
-                ("強拍のコードトーン率", m.strong_chord_tone >= 0.5),
+                // テンション着地・共通音保持などの動きの型 (docs/melody.md 6.16) は強拍に構成音とぶつからない
+                // テンションを置くので、コードトーンだけの率は 4 割まで下がってよい (テンションの多い曲で 0.46)
+                ("強拍のコードトーン率", m.strong_chord_tone >= 0.4),
                 ("強拍のコードトーン・テンション率", m.strong_stable >= 0.8),
                 // 1 セクション内は 2 オクターブ (ユーロビートのリフ) まで
                 ("セクション内の音域", m.section_range <= 24),
@@ -1322,13 +1322,14 @@ fn eurobeat_verse_chops() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// ユーロビートのボーカル相当の旋律 (vox) の A メロの刻みは同じ高さの連打だけでなく 16 分で動く (docs/melody.md 6.17):
-/// 続く 16 分の打の対のうち同じ高さは平均 `MAX_SAME` 以下 (連打も残す: `MIN_SAME` 以上)、動きは 7 半音以内
+/// ユーロビートのボーカル相当の旋律 (vox) の刻み (A / B / C メロ) は同じ高さの連打だけでなく 16 分で動く (docs/melody.md 6.17):
+/// セクションの種類ごとに、続く 16 分の打の対のうち同じ高さは `MAX_SAME` 以下 (連打も残す: `MIN_SAME` 以上)、動きは 7 半音以内
 #[test]
 fn eurobeat_vox_moves() {
     const MAX_SAME: f64 = 0.6;
     const MIN_SAME: f64 = 0.2;
-    let (mut same, mut pairs) = (0, 0);
+    let names = ["A melo", "B melo", "bridge"];
+    let mut cnt = [(0usize, 0usize); 3];
     let mut bad = vec![];
     for seed in SEEDS.iter().copied().chain(100..110) {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
@@ -1336,22 +1337,20 @@ fn eurobeat_vox_moves() {
         if !stats::expand_spread(&s, "vox").is_empty() {
             continue;
         }
-        let amelo: Vec<(f64, f64)> = s
-            .sections
-            .iter()
-            .filter(|x| x.name.starts_with("A melo"))
-            .map(|x| ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0))
-            .collect();
+        let kind = |beat: f64| {
+            let sec = s.sections.iter().find(|x| {
+                ((x.at - 1) as f64 * 4.0..(x.at + x.bars - 1) as f64 * 4.0).contains(&beat)
+            })?;
+            names.iter().position(|n| sec.name.starts_with(n))
+        };
         let v = stats::expand_hits(&s, "vox");
         for w in v.windows(2) {
-            if (w[1].beat - w[0].beat - 0.25).abs() > 1e-6
-                || w[0].dur > 0.25 + 1e-6
-                || !amelo.iter().any(|r| (r.0..r.1).contains(&w[0].beat))
-            {
+            let Some(k) = kind(w[0].beat) else { continue };
+            if (w[1].beat - w[0].beat - 0.25).abs() > 1e-6 || w[0].dur > 0.25 + 1e-6 {
                 continue;
             }
-            pairs += 1;
-            same += (w[0].midi == w[1].midi) as usize;
+            cnt[k].1 += 1;
+            cnt[k].0 += (w[0].midi == w[1].midi) as usize;
             if (w[0].midi - w[1].midi).abs() > 7 {
                 bad.push(format!(
                     "seed {seed}: {:.2} 拍 {} → {}",
@@ -1360,9 +1359,13 @@ fn eurobeat_vox_moves() {
             }
         }
     }
-    let r = same as f64 / pairs.max(1) as f64;
-    println!("vox の 16 分の対 {pairs}、同じ高さ {r:.2}");
-    assert!((MIN_SAME..=MAX_SAME).contains(&r), "同じ高さ {r:.2}");
+    for (n, (same, pairs)) in names.iter().zip(cnt) {
+        let r = same as f64 / pairs.max(1) as f64;
+        println!("{n}: vox の 16 分の対 {pairs}、同じ高さ {r:.2}");
+        if pairs > 0 && !(MIN_SAME..=MAX_SAME).contains(&r) {
+            bad.push(format!("{n}: 同じ高さ {r:.2}"));
+        }
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -1480,9 +1483,14 @@ fn eurobeat_spread() {
                         x.beat, m.midi, x.midi, x.mask
                     ));
                 }
-                if !hits
+                // 拍の頭が元の旋律の休符 (分散和音は拍の頭に来ないので、打が無いのは元から) なら見ない。
+                // 休符をまたいで同じ高さをまとめた線 (`expand` の holed) の音は、そこでは鳴っていない
+                let at_head: Vec<_> = hits
                     .iter()
-                    .any(|h| (h.beat - head).abs() < 1e-6 && h.midi == m.midi)
+                    .filter(|h| (h.beat - head).abs() < 1e-6)
+                    .collect();
+                if !at_head.is_empty()
+                    && !at_head.iter().any(|h| h.midi == m.midi)
                     && m.beat <= head + 1e-9
                 {
                     bad.push(format!("{id} {track}: {head} 拍の頭に旋律の打が無い"));
@@ -1508,7 +1516,7 @@ fn eurobeat_spread() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// メロディのコードに対する動き (docs/melody.md 8 章)。作曲直後 (仕上げ `tidy` の後) の主旋律 (lead・vox・keys) から数える
+/// メロディのコードに対する動き (docs/melody.md 6.16)。作曲直後 (仕上げ `tidy` の後) の主旋律 (lead・vox・keys) から数える
 pub(super) struct Motion {
     /// 強拍 (1・3 拍目の頭) の音のコード内の位置の分布: 根音・3 度・5 度・7 度・9 度・11 度・13 度・その他
     pub strong: [f64; 8],

@@ -354,7 +354,10 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
                         tied = false;
                     }
                     Token::Note {
-                        pitches, dur, tie, ..
+                        pitches,
+                        dur,
+                        tie,
+                        vel,
                     } => {
                         let (root, scale) = cx.key(b);
                         let chord = cx.chord(b);
@@ -369,12 +372,17 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
                                 .iter()
                                 .fold(0u16, |m, &x| m | 1 << (croot + x).rem_euclid(12))
                         });
+                        // 連打の 2 打目以降 (ベロシティが `REPEAT_VEL` の打。ボーカル相当の旋律では 16 分で動く。
+                        // docs/melody.md 6.17) は、高さが違っても刻む前の 1 音にまとめる (旋律の線は刻む前の音で数える)
+                        let cont = chop
+                            && vel.is_some_and(|v| crate::compose::melody::REPEAT_VEL.contains(&v));
                         let joined = out.last().is_some_and(|l| {
                             let gap = b - (l.beat + l.dur);
-                            l.midi == midi
-                                && (tied
-                                    || (chop && gap.abs() < 1e-9)
-                                    || (holed && gap > -1e-9 && gap < 1.0 - 1e-9))
+                            (cont && gap.abs() < 1e-9)
+                                || (l.midi == midi
+                                    && (tied
+                                        || (chop && gap.abs() < 1e-9)
+                                        || (holed && gap > -1e-9 && gap < 1.0 - 1e-9)))
                         });
                         if joined {
                             let l = out.last_mut().unwrap();
@@ -933,7 +941,7 @@ pub struct Nct {
     /// 逸音: 順次で入り、反対向きの跳躍でコードトーンへ離れる
     pub escape: usize,
     /// テンション: 上のどれでもないが、そのときのコードの構成音と半音でぶつからない音 (9・11・13 度など。
-    /// メロディの動きの型 `melody::Motion` が意図して置く。docs/melody.md 8 章)
+    /// メロディの動きの型 `melody::Motion` が意図して置く。docs/melody.md 6.16)
     pub tension: usize,
     /// 説明できない非和声音 (跳躍で入って跳躍で出る、解決しない、フレーズの終わりの非和声音など)
     pub floating: usize,

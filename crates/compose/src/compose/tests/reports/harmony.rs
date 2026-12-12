@@ -182,6 +182,117 @@ fn build_report() {
     }
 }
 
+/// サビ / ドロップの進行の種類と、ジャンルをまたいだ重なり (docs/harmony.md 14 章・docs/variety.md 12 章。
+/// `cargo test --release -p ibgm-compose -- --ignored --nocapture progression_report`、曲数は PROG_SEEDS (既定 100))。
+/// 最初のドロップ相当の頭 8 小節を、和音 (度数表記) と根音の骨格 (主音からの半音。小節内の和音の数も含む) で比べる
+#[test]
+#[ignore]
+fn progression_report() {
+    let n: u64 = std::env::var("PROG_SEEDS").map_or(100, |v| v.parse().unwrap());
+    // (ジャンル, 和音 8 小節, 骨格 8 小節, 骨格の頭 4 小節, 和声リズムの型)
+    let songs: Vec<(Genre, String, String, String, &'static str)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .into_iter()
+            .map(|g| {
+                crate::test_jobs::spawn(sc, move || {
+                    (1..=n)
+                        .map(|seed| {
+                            let p = plan_for(g, seed, &Options::default());
+                            let s = p
+                                .secs
+                                .iter()
+                                .find(|s| s.kind() == SectionKind::Drop)
+                                .unwrap();
+                            let bars = &p.chords[s.at as usize - 1..][..8];
+                            let skel: Vec<String> = bars
+                                .iter()
+                                .map(|b| {
+                                    b.split_whitespace()
+                                        .map(|c| chord_root(p.scale, c).to_string())
+                                        .collect::<Vec<_>>()
+                                        .join(" ")
+                                })
+                                .collect();
+                            (
+                                g,
+                                bars.join(" | "),
+                                skel.join(" | "),
+                                skel[..4].join(" | "),
+                                p.hook_shape,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    type Song = (Genre, String, String, String, &'static str);
+    type Key = fn(&Song) -> &String;
+    let dims: [(&str, Key); 3] = [
+        ("和音 8 小節", |x| &x.1),
+        ("骨格 8 小節", |x| &x.2),
+        ("骨格 頭 4 小節", |x| &x.3),
+    ];
+    // 値ごとに出てくるジャンル
+    let owners = |k: Key| {
+        let mut m: BTreeMap<&String, std::collections::BTreeSet<&str>> = BTreeMap::new();
+        for x in &songs {
+            m.entry(k(x)).or_default().insert(x.0.name());
+        }
+        m
+    };
+    let own: Vec<_> = dims.iter().map(|d| owners(d.1)).collect();
+    println!(
+        "| genre | {} | 和声リズムの型 |\n|---|{}---|",
+        dims.map(|d| format!("{} 種類 / 最頻 / 他ジャンルと共有", d.0))
+            .join(" | "),
+        "---|".repeat(dims.len())
+    );
+    for g in GENRES {
+        let v: Vec<&Song> = songs.iter().filter(|x| x.0 == g).collect();
+        let cells: Vec<String> = dims
+            .iter()
+            .zip(&own)
+            .map(|(d, o)| {
+                let mut c: BTreeMap<&String, usize> = BTreeMap::new();
+                for x in &v {
+                    *c.entry(d.1(x)).or_default() += 1;
+                }
+                let shared = v.iter().filter(|x| o[d.1(x)].len() > 1).count();
+                format!(
+                    "{} / {}% / {:.0}%",
+                    c.len(),
+                    100 * c.values().max().unwrap() / v.len(),
+                    100.0 * shared as f64 / v.len() as f64
+                )
+            })
+            .collect();
+        let shapes: Vec<String> = crate::compose::harmony::HOOK_SHAPES
+            .iter()
+            .map(|k| format!("{k} {}", v.iter().filter(|x| x.4 == *k).count()))
+            .collect();
+        println!("| {g:?} | {} | {} |", cells.join(" | "), shapes.join(" / "));
+    }
+    let total = songs.len() as f64;
+    for (d, o) in dims.iter().zip(&own) {
+        let shared = songs.iter().filter(|x| o[d.1(x)].len() > 1).count();
+        let mut top: Vec<(&&String, &std::collections::BTreeSet<&str>)> = o.iter().collect();
+        top.sort_by_key(|x| std::cmp::Reverse(x.1.len()));
+        println!(
+            "\n{}: 全ジャンルで {} 種類、他ジャンルと共有する曲 {:.0}%。多くのジャンルに出るもの: {}",
+            d.0,
+            o.len(),
+            100.0 * shared as f64 / total,
+            top.iter()
+                .take(5)
+                .map(|(k, gs)| format!("`{k}` ({} ジャンル)", gs.len()))
+                .collect::<Vec<_>>()
+                .join("、")
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // dim / sus の使われ方 (docs/harmony.md 10 章)
 // ---------------------------------------------------------------------------

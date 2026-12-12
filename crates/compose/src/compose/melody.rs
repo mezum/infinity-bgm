@@ -48,7 +48,9 @@ pub(crate) enum Role {
 
 /// 連打 (`Role::Repeat`) のベロシティ (半小節 8 つの 16 分の位置ごと)。3+3+2 の頭 (0・3・6) を強く、
 /// 8 分の表をやや強く、16 分の裏を弱くして、機械的な均一の連打にしない。音の変わり目 (連打の 1 打目) は既定の強さ
-const REPEAT_VEL: [u8; 8] = [96, 70, 80, 92, 76, 70, 92, 74];
+pub(crate) const REPEAT_VEL: [u8; 8] = [96, 70, 80, 92, 76, 70, 92, 74];
+/// 16 分裏の短い音 (経過音など) のベロシティ ([`REPEAT_VEL`] に無い値。旋律の指標は連打の打と区別する)
+pub(crate) const SHORT_VEL: u8 = 82;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Note {
@@ -85,7 +87,7 @@ impl Note {
     }
 }
 
-/// メロディの「コードに対する動き方」の型 (docs/melody.md 8 章)。素材 (主題・リフ・A メロなど) ごとに、
+/// メロディの「コードに対する動き方」の型 (docs/melody.md 6.16)。素材 (主題・リフ・A メロなど) ごとに、
 /// ジャンルの重み ([`Style::motions`]) で専用の乱数 (`melody-motion`) から 1 つ選ぶ。骨格音 (強拍・長い音) の選び方を変える
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Motion {
@@ -2306,10 +2308,6 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
                 }
                 _ => false,
             };
-            // sus のコードの上の 3 度は、経過音・刺繍音でも sus の音を打ち消すので残さない
-            let sus_third = !h.chord(e.start).tones.iter().any(|&x| x == 3 || x == 4)
-                && matches!(h.rel(e.start, e.step), 3 | 4);
-            let ok = ok && !sus_third;
             if ok {
                 // 経過音・刺繍音でも、コードトーンと半音でぶつかるなら 8 分までに短くする (伴奏と濁り続けない)
                 if e.len > 2 && e.role != Role::Appoggiatura && h.rubs(e.start, e.step) {
@@ -2593,7 +2591,7 @@ pub(crate) fn to_seq(pickup: i32, notes: &[Note], len: i32) -> NoteSeq {
                             Some(REPEAT_VEL[n.start.rem_euclid(8) as usize])
                         } else if n.start.rem_euclid(2) == 1 && n.len == 1 && n.role != Role::Pickup
                         {
-                            Some(82)
+                            Some(SHORT_VEL)
                         } else {
                             None
                         },

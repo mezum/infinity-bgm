@@ -2,7 +2,7 @@ title: Song of the Future
 genre: eurobeat
 seed: 12
 mood:
-  brightness: -1.14
+  brightness: -1.3
 bars: 160
 tempo:
 - {at: 1, bpm: 155.0}
@@ -14,24 +14,24 @@ key:
 - {at: 105, root: G, scale: minor}
 - {at: 121, root: Bb, scale: minor}
 chords:
-- {at: 1, prog: 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1}
-- {at: 9, prog: "6 | 7 | 5 | 1 | 6, | 7, | 5(maj), | 1"}
-- {at: 17, prog: "6 | 7, | 5/7 | 1 | 6, | 7, | 5(maj)/7# | 1"}
+- {at: 1, prog: 1 | 6 | 7 | 1 | 1 | 6 | 7 | 1}
+- {at: 9, prog: "1 | 6, | 7, | 1 | 1 | 6, | 7, | 1"}
+- {at: 17, prog: "1 | 6, | 7, | 1 | 1 | 6, | 7, | 1"}
 - {at: 25, prog: "1 | 5/7 | 6, | 7, | 1 | 5/7 | 6, | 7,"}
 - {at: 33, prog: 4 | 5 | 6 4(dom7)/6# | 7 | 4 | 5 | 6 | 5(maj)}
-- {at: 41, prog: "6 | 7 | 5 | 1 | 6, | 7, | 5(maj), | 1"}
-- {at: 49, prog: "6, | 7, | 5/7 | 1 | 6, | 7, | 5(maj), | 1"}
-- {at: 57, prog: "6 | 7 | 5 | 1 | 6, | 7, | 5(maj), | 1"}
-- {at: 65, prog: "1 | 5, | 6, | 7, | 1 | 5, | 6, | 7,"}
+- {at: 41, prog: "1 | 6, | 7, | 1 | 1 | 6, | 7, | 1"}
+- {at: 49, prog: "1 | 6, | 7, | 1 | 1 | 6, | 7, | 1"}
+- {at: 57, prog: "1 | 6, | 7, | 1 | 1 | 6, | 7, | 1"}
+- {at: 65, prog: "1 | 5/7 | 6, | 7, | 1 | 5/7 | 6, | 7,"}
 - {at: 73, prog: 4 | 5 | 6 4(dom7) | 7 | 4 | 5 | 6 | 5(maj)}
-- {at: 81, prog: "6 | 7 | 5 | 1 | 6, | 7, | 5(maj), | 1"}
-- {at: 89, prog: "6, | 7, | 5, | 1 | 6, | 7, | 4 4(dom7) | 4(maj)"}
-- {at: 97, prog: 6 | 7 | 5 2(min) | 1 | 6 | 7(maj) | 5(min) 6#(dom7) | 6#(dom7)}
-- {at: 105, prog: "6 | 7 | 5 | 1 | 6, | 7, | 5(maj), | 1"}
-- {at: 113, prog: "6, | 7, | 5, | 1 | 6, 3(min), | 7 | 5(maj) | 7(maj)"}
-- {at: 121, prog: "6 | 7, | 5, | 1 | 6, | 7, | 5(maj), | 1"}
-- {at: 129, prog: "6, | 7, | 5, | 1 | 6, | 7, | 5(maj), | 1"}
-- {at: 137, prog: "6 | 7, | 5, | 1 | 6, | 7, | 5(maj), | 1"}
+- {at: 81, prog: "1 | 6, | 7, | 1 | 1 | 6, | 7, | 1"}
+- {at: 89, prog: "1 | 6, | 7, | 1 | 1 | 6, | 4, 4(dom7), | 4(maj),"}
+- {at: 97, prog: "1 | 6, | 7, | 1 2(min) | 1 | 7(maj), | 5(min), 6#(dom7), | 6#(dom7),"}
+- {at: 105, prog: "1 | 6, | 7, | 1 | 1 | 6, | 7, | 1"}
+- {at: 113, prog: "1 | 6, | 7, | 1 | 1 3(min) | 6 | 7 | 7(maj)"}
+- {at: 121, prog: "1 | 6, | 7, | 1 | 1 | 6, | 7, | 1"}
+- {at: 129, prog: "1 | 6, | 7, | 1 | 1 | 6, | 7, | 1"}
+- {at: 137, prog: "1 | 6, | 7, | 1 | 1 | 6, | 7, | 1"}
 - {at: 145, prog: 1 | 1 | 3 | 3 | 1 | 1 | 3 | 3}
 - {at: 153, prog: 1 | 1 | 3 | 3 | 1 | 1 | 4 5(maj) | 1}
 sections:
@@ -54,25 +54,30 @@ clips:
   acc_332:
     notes: x:4. x x:4
   acc_332_brass:
-    notes: "[1 3 5]:8@108 .:4 [1 3 5]:8@92 .:4 [1 3 5]:8 ."
+    notes: "[1 3 5]:8@103 .:4 [1 3 5]:8@94 .:4 [1 3 5]:8@102 ."
   acc_8th:
     notes: x x x:8 x x x
   acc_half332:
     notes: x x x:8. x x:8
   acc_half332_brass:
-    notes: "[1 3 5]:8@107 . [1 3 5]@102 . [1 3 5]:16@103 .:8 [1 3 5]:16@92 .:8 [1 3 5]@96"
+    notes: "[1 3 5]:8@111 . [1 3 5]@101 . [1 3 5]:16@102 .:8 [1 3 5]:16@89 .:8 [1 3 5]@95"
   amelo1_rep:
+    pickup: 1.5
     notes: >-
-      .:8 3:16 2@82 3 3@70 2 2@74 1 1@70 1 1@92 3 3@70 3@92 . | .:8 7,:16 7,@92 7,
-      7,@70 7,@92 . 7, 7,@70 7,@80 7,@92 7,@76 7,@70 7,@92 .
+      3,:8 5, 5, | 1:16 1@70 1@80 . 1 1@70 2 2@74 3 3@70 3 3@92 1 1@70 1@92 . | .:8
+      1:16 1@92 7, 7,@70 1 1@74 7, 7,@70 7,@80 7,@92 7,@76 7,@70 7,@92 .
   amelo2_rep:
     notes: >-
-      .:8 1:16 3@82 6 6@70 3 3@74 3 3@70 3 3@92 1 1@70 1@92 . | .:8 2:16 2@92 2 2@70
-      2@92 . 2:2
+      3:16 3@70 3@80 . 3 3@70 6 6@74 6 6@70 3 3@92 3 3@70 3@92 . | .:8 3:16 3@92 2
+      2@70 7, 7,@74 2:2
   amelo3_rep:
     notes: >-
-      .:8 3:16 2@82 3 3@70 2 2@74 1 1@70 1 1@92 3 3@70 3@92 . | .:8 2:16 2@92 2 2@70
-      1 1@74 2:2
+      1:16 1@70 1@80 . 1 1@70 2 2@74 3 3@70 3 3@92 1 1@70 1@92 . | .:8 1:16 1@92 7,
+      7,@70 1 1@74 7, 7,@70 7,@80 7,@92 7,@76 7,@70 7,@92 .
+  amelo4_rep:
+    notes: >-
+      1:16 1@70 1@80 . 1 1@70 2 2@74 3 3@70 3 3@92 1 1@70 1@92 . | 7, 7,@70 1 1@92 2
+      2@70 3 3@74 2:2
   backbeat:
     notes: . x . x
   bass_gallop:
@@ -107,32 +112,31 @@ clips:
       1@101 . 1@99 | . 1@99 . 1 . 1@102 . .
   bass_off_setup:
     notes: .:8 1@98 . 1@99 . 1@99 . 1@104
-  bass_off_setup_f:
-    notes: .:8 1@98 . 1 . 1@102 . .
   bmelo1_rep:
     notes: >-
-      4,:16 4,@70 4,@80 4,@92 4,@76 4,@70 4,@92 4,@74 4,@96 4,@70 4,@80 . 6, 6,@70
-      6,@92 . | 5, 5,@70 5,@80 . 5, 5,@70 5,@92 . 7, 7,@70 7,@80 7,@92 7,@76 7,@70 7,@92 .
+      4,:16 4,@70 4,@80 . 6, 6,@70 6,@92 . 6, 6,@70 6,@80 6,@92 6,@76 6,@70 6,@92 . |
+      5, 5,@70 5,@80 5,@92 5,@76 5,@70 5,@92 . 5, 5,@70 5,@80 5,@92 5,@76 5,@70 5,@92 .
   bmelo2_rep:
     notes: >-
-      6,:16 6,@70 6,@80 6,@92 6,@76 6,@70 6,@92 . 4, 4,@70 4,@80 . 4, 4,@70 4,@92 . |
-      7, 7,@70 7,@80 . 7, 7,@70 7,@92 . 4,:2
+      6,:16 6,@70 6,@80 . 6, 6,@70 6,@92 . 4, 4,@70 4,@80 4,@92 4,@76 4,@70 4,@92 . |
+      4,:2 7,
   bmelo3_rep:
     notes: >-
       6,:16 6,@70 6,@80 6,@92 6,@76 6,@70 6,@92 . 6, 6,@70 6,@80 6,@92 6,@76 6,@70
-      6,@92 . | 7, 7,@70 7,@80 . 7, 7,@70 7,@92 . 5, 5,@70 5,@80 5,@92 5,@76 5,@70 5,@92 .
+      6,@92 . | 7, 7,@70 7,@80 7,@92 7,@76 7,@70 7,@92 . 5, 5,@70 5,@80 5,@92 5,@76 5,@70
+      5,@92 .
   bmelo4_rep:
     notes: >-
       6,:16 6,@70 6,@80 6,@92 6,@76 6,@70 6,@92 . 6, 6,@70 6,@80 6,@92 6,@76 6,@70
-      6,@92 . | 5,:2 .
+      6,@92 . | 5,:2. .:4
   brass:
-    notes: "[1 3 5]:8@108 . . [1 3 5]@96 . [1 3 5]:16@95 [1 3 5]@94 [1 3 5]:8@106 ."
+    notes: "[1 3 5]:8@109 . . [1 3 5]@98 . [1 3 5]:16@98 [1 3 5]@91 [1 3 5]:8@103 ."
   chord_hit:
     notes: "[1 3 5]:2 ."
   chord_kime:
     notes: "[1 3 5]:4. [1 3 5] [1 3 5]:4"
   chug:
-    notes: "[1 5]:8@101 [1 5]@79 [1 5]@99 [1 5]@79 [1 5]@99 [1 5]@82 [1 5]@102 [1 5]@78"
+    notes: "[1 5]:8 [1 5]@81 [1 5]@98 [1 5]@79 [1 5]@99 [1 5]@79 [1 5]@102 [1 5]@81"
   clap_push:
     notes: .:16 . . . x@101 . . . . . . x@66 x@98 . . .
   delay_throw:
@@ -149,6 +153,8 @@ clips:
       x@127
   fill_bass_appr:
     notes: .:2. .:8 7,
+  fill_bass_pop:
+    notes: .:2. .:8 5
   four:
     notes: x x x x
   four_stop:
@@ -175,13 +181,11 @@ clips:
   fx_orch_kime:
     notes: "[1, 1 5 8 10]:8 .:4 [1, 1 5 8 10]:8 .:4 [1, 1 5 8 10]:8 ."
   harm1_rep:
-    notes: .:1 | .:2 5,:16@60 5,@60 5,@60 5,@60 5,@60 .:8.
-  harmb1_rep:
-    notes: .:1 | .:2 3,:16@52 3,@52 3,@52 3,@52 3,@52 .:8.
+    notes: .:1 | .:2 3,:16@60 3,@60 3,@60 .:4 .:16
   harp:
     notes: >-
-      1:16@109 5@93 8@103 10@97 8@111 5@91 1@97 5@90 8@113 10@98 8@101 5@93 1@104
-      5@94 8@102 10
+      1:16@109 5@92 8@103 10@98 8@112 5@93 1@94 5@92 8@110 10@101 8@101 5@94 1@103
+      5@91 8@104 10
   hit:
     notes: x:1
   hold_-0.55:
@@ -273,101 +277,100 @@ clips:
   kime:
     notes: x:4. x x:4
   mod_bass:
-    notes: 1@101 1@98 1 1
+    notes: 1@102 1@99 1@101 1@97
   offbeat:
     notes: .:8 x . x . x . x
   pad:
     notes: "[1 3 5]:1"
   power_brass:
-    notes: "[1 5 8]:8@108 . . [1 5 8]@99 . [1 5 8]:16@94 [1 5 8]@93 [1 5 8]:8@106 ."
+    notes: "[1 5 8]:8@108 . . [1 5 8]@95 . [1 5 8]:16@99 [1 5 8]@90 [1 5 8]:8@106 ."
   ramp_0.28_0.45_8:
     env: 0=0.28 32=0.45
   riff1:
-    notes: 1:8 1:16 1@82 3 . 3 3@82 1 3@82 6 . 6 7@82 6 .
+    pickup: 0.5
+    notes: 5,:8 | 1 2:16 1@82 3 . 5 6@82 5 5@82 6 . 5 1'@82 1' .
   riff10:
-    notes: 7,:8 1:16 7,@82 3 . 3 7,@82 7, 3@82 5 . 7 5@82 7 .
+    notes: 3:8 3:16 5@82 4 . 3 3@82 5 3@82 5 . 4 5@82 7 .
   riff11:
-    notes: 3:8 5:16 4@82 3 . 3 3@82 5 4@82 3 . 5:4
+    notes: 3:8 5:16 4@82 3 . 5 5@82 3 4@82 5 . 3:4
   riff2:
-    notes: 2:8 3:16 2@82 4 . 4 4@82 2 4@82 7 . 7 7@82 2' .
+    notes: 6,:8 7,:16 6,@82 1 . 3 4@82 3 3@82 4 . 3 6@82 6 .
   riff3:
-    notes: 7,:8 1:16 7,@82 2 . 2 2@82 7, 2@82 5 . 7 5@82 7 .
+    notes: 2:8 4:16 5@82 4 . 3 2@82 4 4@82 5 . 4 7@82 7 .
   riff4:
-    notes: 1:8 2:16 1@82 3 . 3 3@82 1' 1@82 3 . 5:4
+    notes: 1:8 2:16 1@82 3 . 5 5@82 1 1'@82 5 . 3:4
   riff5:
-    notes: 1:8 2:16 1@82 3 . 3 3@82 1 3@82 6 . 6 7@82 6 .
+    notes: 1:8 2:16 1@82 3 . 5 1'@82 3' 5@82 6 . 5 1'@82 1' .
   riff6:
-    notes: 2:8 3:16 2@82 2 . 2 3@82 2 2@82 5 . 5 2'@82 5 .
+    notes: 7,:8 1:16 2@82 4 . 4 5@82 4 4@82 3 . 4 7@82 2' .
   riff7:
-    notes: 1':16 5@82 5 5@82 1 5@82 . 3:8 1':16@82 . 5@82 5 6@82 . 5@82
+    notes: 3:16 . 4 3@82 1 . 1' 5@82 3 5@82 .:4.
   riff8:
-    notes: 1:8 3:16 1@82 3 . 3 3@82 1 3@82 5 . 5 1'@82 5 .
+    notes: 3:16 . 4 3@82 1 . 1' 5@82 3 5@82 1' 5@82 . 3@82 .:8
   riff9:
-    notes: 3:8 3:16 1@82 3 . 5 3@82 3 4@82 5 . 1' 1'@82 5 .
+    notes: 1:8 3:16 1@82 1 . 3 4@82 3 3@82 4 . 3 5@82 5 .
   riser4:
     notes: x:15b
   sabi1:
     notes: >-
-      1:8@110 1:4@97 2:8@99 3@104 6@99 6@104 6@98 | 7@110 4@99 4@104 4:16@98 2:8@94
-      3@93 4@93 2@96 .:16
+      1:8@113 3@97 3@107 3:4@96 1:8@96 5@106 3@96 | 3@113 4@96 3@106 3:16@97 1:8@94
+      3@92 6,@93 1@94 .:16
   sabi10_rep:
-    pickup: 2.0
     notes: >-
-      7,:8 4 4 7, | 1:16 1@70 1 1@92 1@76 . 2 2@74 3 3@70 6 6@92 6 6@70 6 6@74 | 7
-      7@70 4 4@92 4 4@70 4 2@82 2@96 3@82 3@80 4@82 4@76 2@82 2@92 .
+      3:16 3@70 4 4@92 3 3@70 3 3@74 3@96 . 7, 7,@92 3 3@70 3 3@74 | 3 3@70 4 4@92 3
+      3@70 3 1@82 1@96 3@82 3@80 6,@82 6,@76 1'@82 1'@92 .
   sabi11_rep:
-    notes: >-
-      6:16 6@70 3 3@92 3@76 . 6 6@74 6 6@70 1' 1'@92 3' 3'@70 1' 1'@74 | 4' 4'@70 7
-      7@92 2' 2'@70 7 7@82 7@96 4@82 4@80 7@82 7@76 7@82 7@92 .
-  sabi12_rep:
-    notes: >-
-      5:16 5@70 5 5@92 5@76 . 6 6@74 5 5@70 2' 2'@92 2' 2'@70 2' 2'@74 | 1' 1'@70 3
-      3@92 5 1@82 1@92 3@82 3@96 3@70 3@80 3@92 3@76 3@70 .:8
+    notes: 2:16 2@70 4 4@92 2 2@70 2 2@74 2@96 . 4 4@92 5 5@70 4 4@74 | .:1
   sabi1_rep:
-    pickup: 2.0
+    pickup: 1.0
     notes: >-
-      5,:8 2 2 2 | 1:16 1@70 1 1@92 1@76 . 2 2@74 3 3@70 6 6@92 6 6@70 6 6@74 | 7
-      7@70 4 4@92 4 4@70 4 2@82 2@96 3@82 3@80 4@82 4@76 2@82 2@92 .
+      2 | 1:16 1@70 3 3@92 3 3@70 3 3@74 3@96 . 1 1@92 5 5@70 3 3@74 | 3 3@70 4 4@92
+      3 3@70 3 1@82 1@96 3@82 3@80 6,@82 6,@76 1@82 1@92 .
   sabi2:
     notes: >-
-      7,:8@110 7,:4@95 1:8@96 2@106 4@99 4@105 4 | 3@110 4@98 3@104 3:16@99 1:8@94
-      1@92 7,@92 1@95 .:16
+      7,:8@110 1@97 2@108 2:4@97 3:8@95 4@104 2@98 | 3@113 3@97 5@108 3:16@97 1:8@94
+      2@92 4@95 2@93 .:16
   sabi2_rep:
     notes: >-
-      7,:16 7,@70 7, 7,@92 7,@76 . 1 1@74 2 2@70 5 5@92 5 5@70 5 5@74 | 3 3@70 4 4@92
-      3 3@70 3 1@82 1@96 1@82 1@80 7,@82 7,@76 1@82 1@92 .
+      7,:16 7,@70 1 1@92 2 2@70 2 2@74 2@96 . 3 3@92 4 4@70 2 2@74 | 3 3@70 3 3@92 5
+      5@70 3 1@82 1@96 3@82 3@80 3@82 3@76 1@82 1@92 .
   sabi3:
     notes: >-
-      1:8@108 3:4@97 1:8@99 3@103 6@95 6@106 6@96 | 7@112 4@99 4@105 4:16@98 2:8@95
-      3@94 4@95 2@96 .:16
+      3:8@110 4@97 3@108 3:4@95 1:8@97 5@107 3@96 | 4@109 7@99 4@104 2:16@99 2:8@95
+      7,@93 7,@94 1@95 .:16
   sabi3_rep:
     notes: >-
-      1:16 1@70 3 3@92 3@76 . 1 1@74 3 3@70 6 6@92 6 6@70 6 6@74 | 7 7@70 4 4@92 4
-      4@70 4 2@82 2@96 3@82 3@80 4@82 4@76 2@82 2@92 .
+      3:16 3@70 4 4@92 3 3@70 3 3@74 3@96 . 1 1@92 5 5@70 3 3@74 | 3 3@70 4 4@92 3
+      3@70 3 1@82 1@96 3@82 3@80 6,@82 6,@76 1@82 1@92 .
   sabi4:
-    notes: 2:8@107 3@94 . 2@96 5 5@93 5@104 5@95 | 5@112 5@97 5@105 5@96 .:2
+    notes: >-
+      2:8 7,@102 2@103 2:4@98 5:8@98 5 5@97 | 5,@97 5:16@101 5:8@99 5:16@84 5:8@101
+      5,:4@102 .
   sabi4_rep:
     notes: >-
-      2:16 2@70 3 3@92 .:8 2:16 2@74 2 2@70 5 5@92 5 5@70 2' 2'@74 | 1' 1'@70 3 3@92
-      5 5@70 1 1@74 3 3@70 3@80 3@92 3@76 3@70 .:8
+      2:16 2@70 7, 7,@92 2 2@70 2 2@74 2@96 . 3 3@92 4 4@70 4 4@74 | 1 1@70 3 2@82
+      2@76 3@82 2 2@74 1 1@70 1@80 .:4 .:16
   sabi5_rep:
+    pickup: 1.0
     notes: >-
-      1:16 1@70 1 1@92 1@76 . 2 2@74 3 3@70 6 6@92 6 6@70 6 6@74 | 7 7@70 4 4@92 4
-      4@70 4 2@82 2@96 3@82 3@80 4@82 4@76 2@82 2@92 .
+      7, | 1:16 1@70 3 3@92 3 3@70 3 3@74 3@96 . 1 1@92 5 5@70 3 3@74 | 3 3@70 4 4@92
+      3 3@70 3 1@82 1@96 3@82 3@80 6,@82 6,@76 1@82 1@92 .
   sabi6_rep:
     notes: >-
-      2:16 2@70 3 3@92 .:8 2:16 2@74 2 2@70 5 5@92 5 5@70 2' 2'@74 | 1' 1'@70 3 3@92
-      5 1@82 1@92 3@82 3@96 3@70 3@80 3@92 3@76 3@70 .:8
+      3:16 3@70 4 4@92 3 3@70 3 3@74 3@96 . 1 1@92 5 5@70 3 3@74 | 3 3@70 4 4@92 3
+      3@70 3 1@82 1@96 3@82 3@80 6,@82 6,@76 1'@82 1'@92 .
   sabi7_rep:
     notes: >-
-      1:16 1@70 4 4@92 4@76 . 1 1@74 3 3@70 3 3@92 4 4@70 1' 1'@74 | 1' 1'@70 4 4@92
-      3 2@82 2@92 1@82 .:2
+      2:16 2@70 4 4@92 2 2@70 2 2@74 2@96 . 4 4@92 5 5@70 4 4@74 | 1 1@70 5 5@92 2
+      3@82 3@92 1@82 1@96 1@70 1@80 1@92 1@76 1@70 .:8
   sabi8_rep:
     notes: >-
-      1:16 1@70 3 3@92 3@76 . 1 1@74 3 3@70 3 3@92 7 7@70 6 6@74 | 7 7@70 4 4@92 4
-      4@70 4 2@82 2@96 3@82 3@80 4@82 4@76 2@82 2@92 .
+      1:16 1@70 4 4@92 1 1@70 2 2@74 1 1@70 3 3@92 5 5@70 4 4@74 | 1 1@70 4 4@92 1
+      2@82 2@92 1@82 1@96 1@70 1@80 1@92 .:4
   sabi9_rep:
-    notes: 2:16 2@70 3 3@92 .:8 2:16 2@74 2 2@70 5 5@92 5 5@70 2' 2'@74 | .:1
+    notes: >-
+      1:16 1@70 3 3@92 3 3@70 3 3@74 3@96 . 1 1@92 5 5@70 3 3@74 | 3 3@70 4 4@92 3
+      3@70 3 1@82 1@96 3@82 3@80 6,@82 6,@76 1@82 1@92 .
   sweep_1200_7000_8:
     env: 0=1200 32=7000
     curve: exp
@@ -378,124 +381,135 @@ clips:
     env: 0=400 16=6000
     curve: exp
   under1:
-    notes: 3,:8@50 .:16 3,@50 .:8 6,:16@50 . 3,@50 .:4 .:16 3@50 .
+    notes: 5,:8@50 .:16 5,@50 .:8 1:16@50 . 1@50 .:4 .:16 5@50 .
   under10_rep:
     notes: >-
-      5,:16@50 5,@50 5,@50 5,@50 .:8 5,:16@50 5,@50 5,@50 5,@50 2@50 2@50 2@50 2@50
-      5@50 5@50 | 5@50 5@50 1@50 1@50 . 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50
-      5,@50 .:8
+      5,:16@50 5,@50 1@50 1@50 1@50 1@50 1@50 1@50 1@50 . 5,@50 5,@50 1@50 1@50 1@50
+      1@50 | 1@50 1@50 1@50 1@50 1@50 1@50 1@50 3,@50 3,@50 6,@50 6,@50 3,@50 3,@50
+      3@50 3@50 .
   under11_rep:
     notes: >-
-      5,:16@50 5,@50 5,@50 5,@50 .:8 5,:16@50 5,@50 5,@50 5,@50 2@50 2@50 2@50 2@50
-      5@50 5@50 | 5@50 5@50 1@50 1@50 1@50 1@50 5,@50 5,@50 .:4 .:16 5,@50 .:8
+      4,:16@50 4,@50 7,@50 7,@50 4,@50 4,@50 4,@50 4,@50 4,@50 . 7,@50 7,@50 7,@50
+      7,@50 7,@50 7,@50 | 5,@50 5,@50 1@50 1@50 . 1@50 1@50 5,@50 5,@50 5,@50 5,@50 5,@50
+      5,@50 5,@50 .:8
   under12_rep:
     notes: >-
-      4,:16@50 4,@50 1@50 1@50 1@50 . 4,@50 4,@50 1@50 1@50 1@50 1@50 1@50 1@50 4@50
-      4@50 | 4@50 4@50 1@50 1@50 . 4,@50 4,@50 4,@50 .:2
+      4,:16@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 . 7,@50 7,@50 7,@50
+      7,@50 7,@50 7,@50 | 5,@50 5,@50 . 5,@50 5,@50 . 5,@50 5,@50 .:2
   under13_rep:
     notes: >-
-      3,:16@50 3,@50 6,@50 6,@50 6,@50 . 3,@50 3,@50 7,@50 7,@50 7,@50 7,@50 3@50
-      3@50 3@50 3@50 | 4@50 4@50 7,@50 7,@50 7,@50 7,@50 7,@50 4,@50 4,@50 7,@50 7,@50
-      7,@50 7,@50 4,@50 4,@50 .
+      4,:16@50 4,@50 1@50 1@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 1@50 1@50 1@50
+      1@50 1@50 1@50 | 4,@50 4,@50 1@50 1@50 . 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50
+      .:4
   under14_rep:
     notes: >-
-      5,:16@50 5,@50 5,@50 5,@50 .:8 5,:16@50 5,@50 5,@50 5,@50 2@50 2@50 2@50 2@50
-      5@50 5@50 | .:1
+      5,:16@50 5,@50 1@50 1@50 1@50 1@50 1@50 1@50 7,@50 . 3,@50 3,@50 7,@50 7,@50
+      7,@50 7,@50 | 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 3,@50 3,@50 6,@50 6,@50
+      3,@50 3,@50 3@50 3@50 .
   under15_rep:
     notes: >-
-      6,:16@50 6,@50 6,@50 6,@50 6,@50 .:8. 6,:16@50 6,@50 3@50 3@50 3@50 3@50 3@50
-      3@50 | 4@50 4@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50
-      7,@50 7,@50 .
+      4,:16@50 4,@50 7,@50 7,@50 4,@50 4,@50 4,@50 4,@50 4,@50 . 7,@50 7,@50 7,@50
+      7,@50 7,@50 7,@50 | .:1
   under16_rep:
     notes: >-
-      2,:16@50 2,@50 2,@50 2,@50 2,@50 . 5,@50 5,@50 5,@50 5,@50 2@50 2@50 2@50 2@50
-      2@50 2@50 | 5,@50 5,@50 1@50 1@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 3,@50
-      3,@50 3,@50 3,@50 .
+      5,:16@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 . 5,@50 5,@50 1@50
+      1@50 5,@50 5,@50 | 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50
+      3,@50 3,@50 3,@50 3,@50 .
   under17_rep:
     notes: >-
-      3,:16@50 3,@50 6,@50 6,@50 6,@50 . 6,@50 6,@50 6,@50 6,@50 3@50 3@50 3@50 3@50
-      3@50 3@50 | 4@50 4@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50
-      7,@50 7,@50 7,@50 .
+      4,:16@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 . 7,@50 7,@50 7,@50
+      7,@50 7,@50 7,@50 | 5,@50 5,@50 5,@50 5,@50 1@50 1@50 5,@50 5,@50 5,@50 5,@50 5,@50
+      5,@50 5,@50 5,@50 5,@50 .
   under18_rep:
     notes: >-
-      5,:16@50 5,@50 5,@50 5,@50 .:8 5,:16@50 5,@50 5,@50 5,@50 2@50 2@50 2@50 2@50
-      5@50 5@50 | 5@50 5@50 5,@50 5,@50 1@50 1@50 5,@50 5,@50 .:4 .:16 5,@50 .:8
+      5,:16@50 5,@50 1@50 1@50 5,@50 5,@50 5,@50 5,@50 5,@50 . 5,@50 5,@50 1@50 1@50
+      5,@50 5,@50 | 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50
+      3,@50 3,@50 3,@50 3,@50 .
   under19_rep:
     notes: >-
-      3:16@50 3@50 6,@50 6,@50 6,@50 . 3@50 3@50 3@50 3@50 3@50 3@50 6@50 6@50 6@50
-      6@50 | 7@50 7@50 4@50 4@50 4@50 4@50 4@50 4@50 4@50 7,@50 7,@50 4@50 4@50 4@50
-      4@50 .
+      7,:16@50 7,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 . 7,@50 7,@50 7,@50
+      7,@50 7,@50 7,@50 | 5,@50 5,@50 . 5,@50 5,@50 . 5,@50 5,@50 .:2
   under2:
-    notes: 5,:8@50 .:16 5,@50 .:8 5,:16@50 . 5,@50 .:4 .:16 5@50 .
+    notes: 4,:8@50 .:16 7,@50 .:8 7,:16@50 . 7,@50 .:4 .:16 4@50 .
   under20_rep:
     notes: >-
-      2:16@50 2@50 2@50 2@50 2@50 .:8. 2:16@50 2@50 5@50 5@50 5@50 5@50 5@50 5@50 |
-      5@50 5@50 5,@50 5,@50 . 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 .:8
-  under21:
-    notes: 5,:8@50 .:16 5,@50 .:8 5,:16@50 . 5,@50 .:4 .:16 1@50 .
+      5,:16@50 5,@50 1@50 1@50 5,@50 5,@50 5,@50 5,@50 5,@50 . 5,@50 5,@50 1@50 1@50
+      5,@50 5,@50 | 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50
+      3,@50 3,@50 6@50 6@50 .
+  under21_rep:
+    notes: >-
+      7,:16@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 7,@50 . 7,@50 7,@50 7,@50
+      7,@50 7,@50 7,@50 | 5,@50 5,@50 1@50 1@50 . 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50
+      5,@50 5,@50 5,@50 .:8
   under22:
-    notes: 5,:8@50 .:16 5,@50 .:8 1:16@50 . 5,@50 .:4 .:16 1@50 .
+    notes: 7,:8@50 .:16 7,@50 .:8 7,:16@50 . 7,@50 .:4 .:16 4@50 .
   under23:
-    notes: 3,:8@50 .:16 3,@50 .:8 7,:16@50 . 3,@50 .:4 .:16 3@50 .
+    notes: 5,:8@50 .:16 5,@50 .:8 1:16@50 . 5@50 .:4 .:16 5@50 .
   under24:
+    notes: 4,:8@50 .:16 4,@50 .:8 7,:16@50 . 7,@50 .:4 .:16 7@50 .
+  under25:
+    notes: 5,:16@50 .:8 5,:16@50 .:8 5:16@50 . 5,@50 .:8 1:16@50 .:4
+  under26:
+    notes: 5,:8@50 .:16 5,@50 .:8 5,:16@50 . 5,@50 .:4 .:16 1@50 .
+  under27:
     notes: 7,:8@50 .:16 7,@50 .:8 7,:16@50 . 7,@50 .:4. .:16
   under3:
-    notes: 5,:8@50 .:16 5,@50 .:8 5,:16@50 . 5@50 .:4. .:16
+    notes: 5,:8@50 .:16 5,@50 .:8 1:16@50 . 5,@50 .:4. .:16
   under4:
-    notes: 5,:8@50 .:16 5,@50 .:8 5,:16@50 . 5,@50 .:4 .:16 2@50 .
+    notes: 5,:8@50 .:16 5,@50 .:8 1:16@50 . 1'@50 .:4 .:16 5@50 .
   under5:
-    notes: 5:16@50 .:8 1:16@50 .:4. .:16 1@50 .:4
+    notes: 1:16@50 .:8 1:16@50 .:8 5:16@50 . 1@50 .:4. .:16
   under6_rep:
     notes: >-
-      3,:16@50 3,@50 3,@50 3,@50 3,@50 .:8. 6,:16@50 6,@50 3@50 3@50 3@50 3@50 3@50
-      3@50 | 4@50 4@50 7,@50 7,@50 7,@50 7,@50 7,@50 4,@50 4,@50 7,@50 7,@50 7,@50 7,@50
-      4,@50 4,@50 .
+      5,:16@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 . 5,@50 5,@50 1@50
+      1@50 1@50 1@50 | 1@50 1@50 1@50 1@50 1@50 1@50 1@50 3,@50 3,@50 6,@50 6,@50 3,@50
+      3,@50 3,@50 3,@50 .
   under7_rep:
     notes: >-
-      5,:16@50 5,@50 5,@50 5,@50 5,@50 . 5,@50 5,@50 5,@50 5,@50 2@50 2@50 2@50 2@50
-      2@50 2@50 | 1@50 1@50 1@50 1@50 1@50 1@50 1@50 5,@50 5,@50 5,@50 5,@50 5,@50
-      5,@50 5,@50 5,@50 .
+      4,:16@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 . 7,@50 7,@50 7,@50
+      7,@50 4,@50 4,@50 | 1@50 1@50 1@50 1@50 1@50 1@50 1@50 5,@50 5,@50 5,@50 5,@50
+      5,@50 5,@50 5,@50 5,@50 .
   under8_rep:
     notes: >-
-      3,:16@50 3,@50 6,@50 6,@50 6,@50 . 3,@50 3,@50 6,@50 6,@50 3@50 3@50 3@50 3@50
-      3@50 3@50 | 4@50 4@50 7,@50 7,@50 7,@50 7,@50 7,@50 4,@50 4,@50 7,@50 7,@50 7,@50
-      7,@50 4,@50 4,@50 .
+      5,:16@50 5,@50 1@50 1@50 1@50 1@50 1@50 1@50 1@50 . 5,@50 5,@50 1@50 1@50 1@50
+      1@50 | 1@50 1@50 1@50 1@50 1@50 1@50 1@50 3,@50 3,@50 6,@50 6,@50 3,@50 3,@50
+      3,@50 3,@50 .
   under9_rep:
     notes: >-
-      5,:16@50 5,@50 5,@50 5,@50 .:8 5,:16@50 5,@50 5,@50 5,@50 2@50 2@50 2@50 2@50
-      5@50 5@50 | 5@50 5@50 1@50 1@50 1@50 1@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50
-      5,@50 5,@50 .:8
+      4,:16@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 . 7,@50 7,@50 7,@50
+      7,@50 7,@50 7,@50 | 5,@50 5,@50 . 5,@50 5,@50 . 5,@50 5,@50 5,@50 5,@50 5,@50 .:4
+      .:16
   under_v1_rep:
     notes: >-
-      .:8. 5,:16@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50
-      . | .:8 5,:16@50 5,@50 5,@50 5,@50 5,@50 . 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50
-      5,@50 .
+      5,:16@50 5,@50 5,@50 . 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50
+      5,@50 5,@50 . | .:8 5,:16@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50
+      5,@50 5,@50 5,@50 .
   under_v2_rep:
     notes: >-
-      .:8. 6,:16@50 3@50 3@50 6,@50 6,@50 6,@50 6,@50 6,@50 6,@50 3,@50 3,@50 3,@50 .
-      | .:8 4,:16@50 4,@50 4,@50 4,@50 4,@50 . 4,:2@50
+      6,:16@50 6,@50 6,@50 . 6,@50 6,@50 3@50 3@50 3@50 3@50 6,@50 6,@50 6,@50 6,@50
+      6,@50 . | .:8 7,:16@50 7,@50 4,@50 4,@50 4,@50 4,@50 4,:2@50
   under_v3_rep:
     notes: >-
-      . 6,:16@50 6,@50 .:8 3,:16@50 3,@50 3,@50 3,@50 6,@50 6,@50 6,@50 . | .:8
-      4,:16@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,:2@50
+      3,:16@50 3,@50 3,@50 . 3,@50 3,@50 .:8 6,:16@50 6,@50 6,@50 6,@50 3,@50 3,@50
+      3,@50 . | 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 7,@50 7,@50 4,:2@50
   under_v4_rep:
     notes: >-
-      1,:16@50 1,@50 1,@50 1,@50 1,@50 1,@50 1,@50 1,@50 1,@50 1,@50 1,@50 . 1,@50
-      1,@50 1,@50 . | 2,@50 2,@50 2,@50 . 2,@50 2,@50 2,@50 . 2,@50 2,@50 2,@50 2,@50
+      1,:16@50 1,@50 1,@50 . 1,@50 1,@50 1,@50 . 1,@50 1,@50 1,@50 1,@50 1,@50 1,@50
+      1,@50 . | 2,@50 2,@50 2,@50 2,@50 2,@50 2,@50 2,@50 . 2,@50 2,@50 2,@50 2,@50
       2,@50 2,@50 2,@50 .
   under_v5_rep:
     notes: >-
-      3,:16@50 3,@50 3,@50 3,@50 3,@50 3,@50 3,@50 . 1,@50 1,@50 1,@50 . 1,@50 1,@50
-      1,@50 . | 4,@50 4,@50 4,@50 . 4,@50 4,@50 4,@50 . 7,,:2@50
+      3,:16@50 3,@50 3,@50 . 3,@50 3,@50 3,@50 . 1,@50 1,@50 1,@50 1,@50 1,@50 1,@50
+      1,@50 . | 7,,:2@50 4,@50
   under_v6_rep:
     notes: >-
       4,:16@50 4,@50 4,@50 4,@50 4,@50 4,@50 4,@50 . 4,@50 4,@50 4,@50 4,@50 4,@50
-      4,@50 4,@50 . | 5,@50 5,@50 5,@50 . 5,@50 5,@50 5,@50 . 2,@50 2,@50 2,@50 2,@50
+      4,@50 4,@50 . | 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 5,@50 . 2,@50 2,@50 2,@50 2,@50
       2,@50 2,@50 2,@50 .
   under_v7_rep:
     notes: >-
       3,:16@50 3,@50 3,@50 3,@50 3,@50 3,@50 3,@50 . 3,@50 3,@50 3,@50 3,@50 3,@50
-      3,@50 3,@50 . | 2,:2@50 .
+      3,@50 3,@50 . | 2,:2.@50 .:4
 tracks:
 - name: kick
   inst: {type: drum, kind: kick, decay: 0.94, kit: euro, var: 2}
@@ -622,11 +636,11 @@ tracks:
   - {clip: backbeat, at: 1, loop: 8}
   - {clip: backbeat, at: 9, loop: 8}
   - {clip: backbeat, at: 17, loop: 8}
-  - {clip: backbeat, at: 41, loop: 16}
+  - {clip: backbeat, at: 49, loop: 8}
   - {clip: backbeat, at: 57, loop: 8}
-  - {clip: backbeat, at: 81, loop: 16}
-  - {clip: backbeat, at: 105, loop: 15}
-  - {clip: backbeat, at: 121, loop: 16}
+  - {clip: backbeat, at: 89, loop: 8}
+  - {clip: backbeat, at: 113, loop: 7}
+  - {clip: backbeat, at: 129, loop: 8}
   - {clip: backbeat, at: 137, loop: 8}
 - name: crash
   inst: {type: drum, kind: crash, decay: 0.91, tone: 0.51, kit: euro}
@@ -775,37 +789,33 @@ tracks:
   - {type: eq, mid: -3.0, mid_freq: 300.0, hp: 35.0}
   - {type: comp, threshold: -13.0, ratio: 8.0, attack: 1.0, release: 136.0, source: kick}
   clips:
-  - {clip: bass_off_setup, at: 1, loop: 3, octave: -2, follow: root}
-  - {clip: bass_off_setup, at: 4, transpose: 5, octave: -2}
-  - {clip: bass_off_setup, at: 5, loop: 3, octave: -2, follow: root}
-  - {clip: bass_off_setup_f, at: 8, transpose: 5, octave: -2}
-  - {clip: fill_bass_appr, at: 8, transpose: 5, octave: -2}
+  - {clip: bass_off_setup, at: 1, loop: 8, octave: -2, follow: root}
   - {clip: bass_off, at: 9, loop: 8, octave: -2, follow: root}
   - {clip: bass_oct16_f, at: 17, octave: -2, follow: root}
-  - {clip: fill_bass_appr, at: 20, transpose: 5, octave: -3}
+  - {clip: fill_bass_pop, at: 20, octave: -2, follow: root}
   - {clip: bass_oct16, at: 21, loop: 4, octave: -2, follow: root}
   - {clip: bass_off, at: 25, loop: 8, octave: -2, follow: root}
   - {clip: bass_oct16, at: 33, loop: 7, octave: -2, follow: root}
   - {clip: bass_oct16, at: 41, loop: 16, octave: -2, follow: root}
   - {clip: bass_oct16_f, at: 57, octave: -2, follow: root}
-  - {clip: fill_bass_appr, at: 60, transpose: 5, octave: -3}
+  - {clip: fill_bass_pop, at: 60, octave: -2, follow: root}
   - {clip: bass_oct16, at: 61, loop: 4, octave: -2, follow: root}
   - {clip: bass_off_f, at: 65, octave: -2, follow: root}
   - {clip: fill_bass_appr, at: 68, octave: -2}
   - {clip: bass_off, at: 69, loop: 4, octave: -2, follow: root}
   - {clip: bass_oct16, at: 73, loop: 7, octave: -2, follow: root}
   - {clip: bass_gallop_f, at: 81, loop: 3, octave: -2, follow: root}
-  - {clip: fill_bass_appr, at: 84, transpose: 5, octave: -3}
-  - {clip: fill_bass_appr, at: 88, transpose: 5, octave: -3}
-  - {clip: fill_bass_appr, at: 92, transpose: 5, octave: -3}
+  - {clip: fill_bass_pop, at: 84, octave: -2, follow: root}
+  - {clip: fill_bass_pop, at: 88, octave: -2, follow: root}
+  - {clip: fill_bass_pop, at: 92, octave: -2, follow: root}
   - {clip: bass_gallop, at: 93, loop: 4, octave: -2, follow: root}
   - {clip: mod_bass, at: 104, octave: -2, follow: root}
   - {clip: bass_oct16, at: 105, loop: 15, octave: -2, follow: root}
   - {clip: bass_kime, at: 120, octave: -2, follow: root}
   - {clip: bass_oct16_f, at: 121, loop: 3, octave: -2, follow: root}
-  - {clip: fill_bass_appr, at: 124, transpose: 5, octave: -3}
-  - {clip: fill_bass_appr, at: 128, transpose: 5, octave: -3}
-  - {clip: fill_bass_appr, at: 132, transpose: 5, octave: -3}
+  - {clip: fill_bass_pop, at: 124, octave: -2, follow: root}
+  - {clip: fill_bass_pop, at: 128, octave: -2, follow: root}
+  - {clip: fill_bass_pop, at: 132, octave: -2, follow: root}
   - {clip: bass_oct16, at: 133, loop: 4, octave: -2, follow: root}
   - {clip: bass_oct16, at: 145, loop: 14, octave: -2, follow: root}
   - {clip: bass_kime, at: 159, octave: -2, follow: root}
@@ -864,11 +874,11 @@ tracks:
   - {clip: ramp_0.28_0.45_8, at: 33, param: fx.reverb.mix}
   - {clip: hold_0_31.9375, at: 33, param: filter.lfo_depth}
   - {clip: hold_0.28_127.9375, at: 41, param: fx.reverb.mix}
-  - {clip: hold_6500_31.9375, at: 41, param: filter.cutoff}
+  - {clip: hold_4000_31.9375, at: 41, param: filter.cutoff}
   - {clip: hold_0.066_95.9375, at: 41, param: volume}
   - {clip: hold_2.239_95.9375, at: 41, param: fx.width2.amount}
   - {clip: hold_0.35_127.9375, at: 41, param: filter.lfo_depth}
-  - {clip: hold_4000_31.9375, at: 49, param: filter.cutoff}
+  - {clip: hold_6500_31.9375, at: 49, param: filter.cutoff}
   - {clip: hold_6500_31.9375, at: 57, param: filter.cutoff}
   - {clip: hold_2500_31.9375, at: 65, param: filter.cutoff}
   - {clip: hold_0.042_63.9375, at: 65, param: volume}
@@ -877,14 +887,14 @@ tracks:
   - {clip: ramp_0.28_0.45_8, at: 73, param: fx.reverb.mix}
   - {clip: hold_0_31.9375, at: 73, param: filter.lfo_depth}
   - {clip: hold_0.28, at: 81, param: fx.reverb.mix}
-  - {clip: hold_6500_31.9375, at: 81, param: filter.cutoff}
+  - {clip: hold_4000_31.9375, at: 81, param: filter.cutoff}
   - {clip: hold_0.066_255.9375, at: 81, param: volume}
   - {clip: hold_2.239_255.9375, at: 81, param: fx.width2.amount}
   - {clip: hold_0.35, at: 81, param: filter.lfo_depth}
-  - {clip: hold_4000_31.9375, at: 89, param: filter.cutoff}
+  - {clip: hold_6500_31.9375, at: 89, param: filter.cutoff}
   - {clip: hold_3500_31.9375, at: 97, param: filter.cutoff}
-  - {clip: hold_6500_31.9375, at: 105, param: filter.cutoff}
-  - {clip: hold_4000_31.9375, at: 113, param: filter.cutoff}
+  - {clip: hold_4000_31.9375, at: 105, param: filter.cutoff}
+  - {clip: hold_6500_31.9375, at: 113, param: filter.cutoff}
   - {clip: hold_4000_31.9375, at: 121, param: filter.cutoff}
   - {clip: hold_6500_31.9375, at: 129, param: filter.cutoff}
   - {clip: hold_4000, at: 137, param: filter.cutoff}
@@ -1021,10 +1031,10 @@ tracks:
   - {clip: under6_rep, at: 49}
   - {clip: sabi2_rep, at: 51}
   - {clip: under7_rep, at: 51}
-  - {clip: sabi3_rep, at: 53}
-  - {clip: under8_rep, at: 53}
-  - {clip: sabi6_rep, at: 55}
-  - {clip: under10_rep, at: 55}
+  - {clip: sabi6_rep, at: 53}
+  - {clip: under10_rep, at: 53}
+  - {clip: sabi7_rep, at: 55}
+  - {clip: under11_rep, at: 55}
   - {clip: sabi1_rep, at: 81}
   - {clip: under6_rep, at: 81}
   - {clip: sabi2_rep, at: 83}
@@ -1033,16 +1043,16 @@ tracks:
   - {clip: under8_rep, at: 85}
   - {clip: harm1_rep, at: 87}
   - {clip: sabi4_rep, at: 87}
-  - {clip: under11_rep, at: 87}
+  - {clip: under12_rep, at: 87}
   - {clip: sabi5_rep, at: 89}
   - {clip: under6_rep, at: 89}
   - {clip: sabi2_rep, at: 91}
   - {clip: under7_rep, at: 91}
-  - {clip: sabi3_rep, at: 93}
-  - {clip: under8_rep, at: 93}
-  - {clip: sabi7_rep, at: 95}
-  - {clip: under12_rep, at: 95}
-  - {clip: sabi5_rep, at: 105}
+  - {clip: sabi6_rep, at: 93}
+  - {clip: under10_rep, at: 93}
+  - {clip: sabi8_rep, at: 95}
+  - {clip: under13_rep, at: 95}
+  - {clip: sabi9_rep, at: 105}
   - {clip: under6_rep, at: 105}
   - {clip: sabi2_rep, at: 107}
   - {clip: under7_rep, at: 107}
@@ -1050,33 +1060,32 @@ tracks:
   - {clip: under8_rep, at: 109}
   - {clip: harm1_rep, at: 111}
   - {clip: sabi4_rep, at: 111}
-  - {clip: under11_rep, at: 111}
+  - {clip: under12_rep, at: 111}
   - {clip: sabi5_rep, at: 113}
   - {clip: under6_rep, at: 113}
   - {clip: sabi2_rep, at: 115}
   - {clip: under7_rep, at: 115}
-  - {clip: sabi8_rep, at: 117}
-  - {clip: under13_rep, at: 117}
-  - {clip: sabi9_rep, at: 119}
-  - {clip: under14_rep, at: 119}
-  - {clip: sabi10_rep, at: 121}
-  - {clip: under15_rep, at: 121}
+  - {clip: sabi10_rep, at: 117}
+  - {clip: under14_rep, at: 117}
+  - {clip: sabi11_rep, at: 119}
+  - {clip: under15_rep, at: 119}
+  - {clip: sabi5_rep, at: 121}
+  - {clip: under16_rep, at: 121}
   - {clip: sabi2_rep, at: 123}
-  - {clip: under16_rep, at: 123}
+  - {clip: under17_rep, at: 123}
   - {clip: sabi3_rep, at: 125}
-  - {clip: under17_rep, at: 125}
+  - {clip: under18_rep, at: 125}
   - {clip: harm1_rep, at: 127}
-  - {clip: harmb1_rep, at: 127}
   - {clip: sabi4_rep, at: 127}
-  - {clip: under18_rep, at: 127}
+  - {clip: under19_rep, at: 127}
   - {clip: sabi5_rep, at: 129}
-  - {clip: under15_rep, at: 129}
+  - {clip: under16_rep, at: 129}
   - {clip: sabi2_rep, at: 131}
-  - {clip: under16_rep, at: 131}
-  - {clip: sabi11_rep, at: 133}
-  - {clip: under19_rep, at: 133}
-  - {clip: sabi12_rep, at: 135}
-  - {clip: under20_rep, at: 135}
+  - {clip: under17_rep, at: 131}
+  - {clip: sabi6_rep, at: 133}
+  - {clip: under20_rep, at: 133}
+  - {clip: sabi7_rep, at: 135}
+  - {clip: under21_rep, at: 135}
   - {clip: hold_0.2_63.9375, at: 25, param: fx.delay.mix}
   - {clip: hold_0.2_59.9375, at: 41, param: fx.delay.mix}
   - {clip: delay_throw, at: 56, param: fx.delay.mix}
@@ -1115,8 +1124,8 @@ tracks:
   clips:
   - {clip: sabi5_rep, at: 49, octave: 1}
   - {clip: sabi2_rep, at: 51, octave: 1}
-  - {clip: sabi3_rep, at: 53, octave: 1}
-  - {clip: sabi6_rep, at: 55, octave: 1}
+  - {clip: sabi6_rep, at: 53, octave: 1}
+  - {clip: sabi7_rep, at: 55, octave: 1}
   - {clip: riff1, at: 57, octave: 1}
   - {clip: riff2, at: 58, octave: 1}
   - {clip: riff3, at: 59, octave: 1}
@@ -1127,20 +1136,20 @@ tracks:
   - {clip: riff7, at: 64, octave: 1}
   - {clip: sabi5_rep, at: 89, octave: 1}
   - {clip: sabi2_rep, at: 91, octave: 1}
-  - {clip: sabi3_rep, at: 93, octave: 1}
-  - {clip: sabi7_rep, at: 95, octave: 1}
+  - {clip: sabi6_rep, at: 93, octave: 1}
+  - {clip: sabi8_rep, at: 95, octave: 1}
   - {clip: sabi5_rep, at: 113, octave: 1}
   - {clip: sabi2_rep, at: 115, octave: 1}
-  - {clip: sabi8_rep, at: 117, octave: 1}
-  - {clip: sabi9_rep, at: 119, octave: 1}
-  - {clip: sabi10_rep, at: 121, octave: 1}
+  - {clip: sabi10_rep, at: 117, octave: 1}
+  - {clip: sabi11_rep, at: 119, octave: 1}
+  - {clip: sabi5_rep, at: 121, octave: 1}
   - {clip: sabi2_rep, at: 123, octave: 1}
   - {clip: sabi3_rep, at: 125, octave: 1}
   - {clip: sabi4_rep, at: 127, octave: 1}
   - {clip: sabi5_rep, at: 129, octave: 1}
   - {clip: sabi2_rep, at: 131, octave: 1}
-  - {clip: sabi11_rep, at: 133, octave: 1}
-  - {clip: sabi12_rep, at: 135, octave: 1}
+  - {clip: sabi6_rep, at: 133, octave: 1}
+  - {clip: sabi7_rep, at: 135, octave: 1}
   - {clip: riff1, at: 137, octave: 1}
   - {clip: riff2, at: 138, octave: 1}
   - {clip: riff3, at: 139, octave: 1}
@@ -1148,7 +1157,7 @@ tracks:
   - {clip: riff5, at: 141, octave: 1}
   - {clip: riff2, at: 142, octave: 1}
   - {clip: riff6, at: 143, octave: 1}
-  - {clip: riff7, at: 144, octave: 1}
+  - {clip: riff8, at: 144, octave: 1}
 - name: keys
   inst:
     type: synth
@@ -1217,9 +1226,9 @@ tracks:
   - {clip: under_v2_rep, at: 27}
   - {clip: amelo2_rep, at: 27}
   - {clip: under_v1_rep, at: 29}
-  - {clip: amelo1_rep, at: 29}
+  - {clip: amelo3_rep, at: 29}
   - {clip: under_v3_rep, at: 31}
-  - {clip: amelo3_rep, at: 31}
+  - {clip: amelo4_rep, at: 31}
   - {clip: under_v4_rep, at: 33}
   - {clip: bmelo1_rep, at: 33}
   - {clip: under_v5_rep, at: 35}
@@ -1233,9 +1242,9 @@ tracks:
   - {clip: under_v2_rep, at: 67}
   - {clip: amelo2_rep, at: 67}
   - {clip: under_v1_rep, at: 69}
-  - {clip: amelo1_rep, at: 69}
+  - {clip: amelo3_rep, at: 69}
   - {clip: under_v3_rep, at: 71}
-  - {clip: amelo3_rep, at: 71}
+  - {clip: amelo4_rep, at: 71}
   - {clip: under_v4_rep, at: 73}
   - {clip: bmelo1_rep, at: 73}
   - {clip: under_v5_rep, at: 75}
@@ -1270,59 +1279,59 @@ tracks:
   - {clip: riff1, at: 17}
   - {clip: under1, at: 17}
   - {clip: riff2, at: 18}
-  - {clip: under1, at: 18, transpose: 1}
+  - {clip: under1, at: 18, transpose: -2}
   - {clip: riff3, at: 19}
   - {clip: under2, at: 19}
   - {clip: riff4, at: 20}
   - {clip: under3, at: 20}
   - {clip: riff5, at: 21}
-  - {clip: under1, at: 21}
+  - {clip: under4, at: 21}
   - {clip: riff2, at: 22}
-  - {clip: under1, at: 22, transpose: 1}
+  - {clip: under1, at: 22, transpose: -2}
   - {clip: riff6, at: 23}
-  - {clip: under4, at: 23}
+  - {clip: under1, at: 23, transpose: -1}
   - {clip: riff7, at: 24}
   - {clip: under5, at: 24}
   - {clip: riff1, at: 57}
   - {clip: under1, at: 57}
   - {clip: riff2, at: 58}
-  - {clip: under1, at: 58, transpose: 1}
+  - {clip: under1, at: 58, transpose: -2}
   - {clip: riff3, at: 59}
   - {clip: under2, at: 59}
   - {clip: riff4, at: 60}
   - {clip: under3, at: 60}
   - {clip: riff5, at: 61}
-  - {clip: under1, at: 61}
+  - {clip: under4, at: 61}
   - {clip: riff2, at: 62}
-  - {clip: under1, at: 62, transpose: 1}
+  - {clip: under1, at: 62, transpose: -2}
   - {clip: riff6, at: 63}
-  - {clip: under4, at: 63}
+  - {clip: under1, at: 63, transpose: -1}
   - {clip: riff7, at: 64}
   - {clip: under5, at: 64}
   - {clip: riff1, at: 137}
-  - {clip: under4, at: 137, transpose: 1}
+  - {clip: under1, at: 137}
   - {clip: riff2, at: 138}
-  - {clip: under2, at: 138, transpose: 2}
+  - {clip: under1, at: 138, transpose: -2}
   - {clip: riff3, at: 139}
-  - {clip: under1, at: 139, transpose: -1}
+  - {clip: under22, at: 139}
   - {clip: riff4, at: 140}
   - {clip: under3, at: 140}
   - {clip: riff5, at: 141}
-  - {clip: under4, at: 141, transpose: 1}
+  - {clip: under23, at: 141}
   - {clip: riff2, at: 142}
-  - {clip: under2, at: 142, transpose: 2}
+  - {clip: under1, at: 142, transpose: -2}
   - {clip: riff6, at: 143}
-  - {clip: under4, at: 143}
-  - {clip: riff7, at: 144}
-  - {clip: under5, at: 144}
-  - {clip: riff8, at: 145}
-  - {clip: under21, at: 145}
+  - {clip: under24, at: 143}
+  - {clip: riff8, at: 144}
+  - {clip: under25, at: 144}
+  - {clip: riff1, at: 145}
+  - {clip: under1, at: 145}
   - {clip: riff9, at: 146}
-  - {clip: under22, at: 146}
+  - {clip: under26, at: 146}
   - {clip: riff10, at: 147}
-  - {clip: under23, at: 147}
+  - {clip: under26, at: 147, transpose: 2}
   - {clip: riff11, at: 148}
-  - {clip: under24, at: 148}
+  - {clip: under27, at: 148}
   - {clip: hold_0.2_27.9375, at: 17, param: fx.delay.mix}
   - {clip: delay_throw, at: 24, param: fx.delay.mix}
   - {clip: hold_0.2_27.9375, at: 57, param: fx.delay.mix}
@@ -1453,7 +1462,7 @@ tracks:
   - {clip: riff5, at: 141, octave: -1}
   - {clip: riff2, at: 142, octave: -1}
   - {clip: riff6, at: 143, octave: -1}
-  - {clip: riff7, at: 144, octave: -1}
+  - {clip: riff8, at: 144, octave: -1}
 - name: lead_wide
   inst:
     type: synth
@@ -1484,8 +1493,8 @@ tracks:
   - {clip: sabi4_rep, at: 47}
   - {clip: sabi5_rep, at: 49}
   - {clip: sabi2_rep, at: 51}
-  - {clip: sabi3_rep, at: 53}
-  - {clip: sabi6_rep, at: 55}
+  - {clip: sabi6_rep, at: 53}
+  - {clip: sabi7_rep, at: 55}
   - {clip: sabi1_rep, at: 81}
   - {clip: sabi2_rep, at: 83}
   - {clip: sabi3_rep, at: 85}
@@ -1493,27 +1502,26 @@ tracks:
   - {clip: sabi4_rep, at: 87}
   - {clip: sabi5_rep, at: 89}
   - {clip: sabi2_rep, at: 91}
-  - {clip: sabi3_rep, at: 93}
-  - {clip: sabi7_rep, at: 95}
-  - {clip: sabi5_rep, at: 105}
+  - {clip: sabi6_rep, at: 93}
+  - {clip: sabi8_rep, at: 95}
+  - {clip: sabi9_rep, at: 105}
   - {clip: sabi2_rep, at: 107}
   - {clip: sabi3_rep, at: 109}
   - {clip: harm1_rep, at: 111}
   - {clip: sabi4_rep, at: 111}
   - {clip: sabi5_rep, at: 113}
   - {clip: sabi2_rep, at: 115}
-  - {clip: sabi8_rep, at: 117}
-  - {clip: sabi9_rep, at: 119}
-  - {clip: sabi10_rep, at: 121}
+  - {clip: sabi10_rep, at: 117}
+  - {clip: sabi11_rep, at: 119}
+  - {clip: sabi5_rep, at: 121}
   - {clip: sabi2_rep, at: 123}
   - {clip: sabi3_rep, at: 125}
   - {clip: harm1_rep, at: 127}
-  - {clip: harmb1_rep, at: 127}
   - {clip: sabi4_rep, at: 127}
   - {clip: sabi5_rep, at: 129}
   - {clip: sabi2_rep, at: 131}
-  - {clip: sabi11_rep, at: 133}
-  - {clip: sabi12_rep, at: 135}
+  - {clip: sabi6_rep, at: 133}
+  - {clip: sabi7_rep, at: 135}
 master:
   volume: 1.09
   ceiling: -1.0

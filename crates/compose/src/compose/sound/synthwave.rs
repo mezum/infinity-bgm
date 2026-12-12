@@ -37,7 +37,8 @@ pub(crate) static SYNTHWAVE: Style = Style {
     max_run: 1,
     mutate: 0.45,
     bars: 2,
-    pickup: 0.4,
+    // 0.4 → 0.55: 動きの型 (docs/melody.md 6.16) を入れた後、進行の候補が増えた main と合わせて入りの弱起が 0.12 まで減ったので戻す
+    pickup: 0.55,
     pickup_unit: 2,
     pickup_lens: &[(2, 0.4), (4, 0.4), (6, 0.2)],
     pickup_mid: 0.3,

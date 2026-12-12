@@ -602,7 +602,7 @@ fn euro_lines_report() {
     }
 }
 
-/// メロディのコードに対する動きの似かより (docs/melody.md 8 章・docs/variety.md 12 章):
+/// メロディのコードに対する動きの似かより (docs/melody.md 6.16・docs/variety.md 13 章):
 /// 強拍・全音のコード内の位置、音程の 2-gram、2 小節の輪郭、コードの変わり目で同じ音を保つ割合をジャンルごとに平均し、
 /// 曲どうしの余弦類似度をジャンル内・ジャンル間で平均する。曲数は `MOTION_SEEDS` (既定 30、seed 1〜N)。
 /// `cargo test --release -p ibgm-compose -- --ignored --nocapture melody_motion_report`

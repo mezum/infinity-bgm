@@ -12,7 +12,7 @@ key:
 - {at: 1, root: A3, scale: major}
 - {at: 73, root: Bb3, scale: major}
 chords:
-- {at: 1, prog: 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1}
+- {at: 1, prog: 6 | 4 | 1 | 5 | 6 | 4 | 5 | 1}
 - {at: 9, prog: 6 | 4 | 1 | 5 | 6 | 4 | 5 | 1'}
 - {at: 17, prog: 6 | 4 | 1 | 5 | 6 | 4 | 5 | 1'}
 - {at: 25, prog: 6 | 6 | 4 | 4 | 1' | 1' | 5 | 5}
@@ -148,11 +148,15 @@ clips:
   harm2:
     notes: 1:8.@60 6,@60 3,:8@60 3,@60 3,@60 .:4
   harm3:
-    notes: .:2 2,:4.@60 .:8
+    notes: .:2. 1,:4@60
+  harm4:
+    notes: 4,:8.@60 6,:8@60 .:16 4,:8@60 .:2
+  harm5:
+    notes: .:2 1,:4.@60 .:8
   harmb1:
-    notes: .:2 5,:4.@52 .:8
-  harmb2:
     notes: 3:8.@52 .:2. .:16
+  harmb2:
+    notes: .:2 3,:4.@52 .:8
   hat_8_push:
     notes: x:8@97 x@68 x@101 x@69 x@102 x@70 x@102 x:16@68 x@56
   hat_skip:
@@ -736,14 +740,12 @@ tracks:
   - {type: eq, mid: -3.0, mid_freq: 300.0, hp: 35.0}
   - {type: comp, threshold: -8.0, ratio: 8.0, attack: 1.0, release: 116.0, source: kick}
   clips:
-  - {clip: bass_gallop16_setup, at: 1, loop: 3, octave: -2, follow: root}
-  - {clip: bass_gallop16_setup, at: 4, transpose: 5, octave: -2}
-  - {clip: bass_gallop16_setup, at: 5, loop: 3, octave: -2, follow: root}
-  - {clip: bass_gallop16_setup_f, at: 8, transpose: 5, octave: -2}
+  - {clip: bass_gallop16_setup, at: 1, loop: 7, octave: -2, follow: root}
+  - {clip: bass_gallop16_setup_f, at: 8, octave: -2, follow: root}
   - {clip: fill_bass_appr, at: 8, transpose: 5, octave: -2}
   - {clip: bass_gallop16, at: 9, loop: 16, octave: -2, follow: root}
   - {clip: bass_dot4, at: 25, loop: 8, octave: -2, follow: root}
-  - {clip: bass_gallop16, at: 33, loop: 4, octave: -2, follow: root}
+  - {clip: bass_dot4, at: 33, loop: 8, octave: -2, follow: root}
   - {clip: bass_electro_f, at: 41, loop: 3, octave: -2, follow: root}
   - {clip: fill_bass_appr, at: 44, transpose: 5, octave: -2}
   - {clip: fill_bass_appr, at: 48, transpose: 5, octave: -2}
@@ -1022,14 +1024,14 @@ tracks:
   - {clip: hook2, at: 54, octave: 1}
   - {clip: hook6, at: 55, octave: 1}
   - {clip: hook9, at: 56, octave: 1}
+  - {clip: harm3, at: 73, octave: 1}
   - {clip: hook11, at: 73, octave: 1}
+  - {clip: harm4, at: 74, octave: 1}
   - {clip: hook2, at: 74, octave: 1}
   - {clip: hook3, at: 75, octave: 1}
-  - {clip: harm3, at: 76, octave: 1}
-  - {clip: harmb1, at: 76, octave: 1}
   - {clip: hook4, at: 76, octave: 1}
   - {clip: harm2, at: 77, octave: 1}
-  - {clip: harmb2, at: 77, octave: 1}
+  - {clip: harmb1, at: 77, octave: 1}
   - {clip: hook5, at: 77, octave: 1}
   - {clip: hook2, at: 78, octave: 1}
   - {clip: hook6, at: 79, octave: 1}
@@ -1039,12 +1041,12 @@ tracks:
   - {clip: hook3, at: 83, octave: 1}
   - {clip: hook4, at: 84, octave: 1}
   - {clip: harm2, at: 85, octave: 1}
-  - {clip: harmb2, at: 85, octave: 1}
+  - {clip: harmb1, at: 85, octave: 1}
   - {clip: hook5, at: 85, octave: 1}
   - {clip: hook2, at: 86, octave: 1}
   - {clip: hook6, at: 87, octave: 1}
-  - {clip: harm3, at: 88, transpose: -1, octave: 1}
-  - {clip: harmb1, at: 88, transpose: -2, octave: 1}
+  - {clip: harm5, at: 88, octave: 1}
+  - {clip: harmb2, at: 88, octave: 1}
   - {clip: hook9, at: 88, octave: 1}
   - {clip: hold_0.2_59.9375, at: 9, param: fx.delay.mix}
   - {clip: delay_throw, at: 24, param: fx.delay.mix}
@@ -1251,14 +1253,14 @@ tracks:
   - {clip: hook2, at: 54, octave: 2}
   - {clip: hook6, at: 55, octave: 2}
   - {clip: hook9, at: 56, octave: 2}
+  - {clip: harm3, at: 73, octave: 2}
   - {clip: hook11, at: 73, octave: 2}
+  - {clip: harm4, at: 74, octave: 2}
   - {clip: hook2, at: 74, octave: 2}
   - {clip: hook3, at: 75, octave: 2}
-  - {clip: harm3, at: 76, octave: 2}
-  - {clip: harmb1, at: 76, octave: 2}
   - {clip: hook4, at: 76, octave: 2}
   - {clip: harm2, at: 77, octave: 2}
-  - {clip: harmb2, at: 77, octave: 2}
+  - {clip: harmb1, at: 77, octave: 2}
   - {clip: hook5, at: 77, octave: 2}
   - {clip: hook2, at: 78, octave: 2}
   - {clip: hook6, at: 79, octave: 2}
@@ -1268,12 +1270,12 @@ tracks:
   - {clip: hook3, at: 83, octave: 2}
   - {clip: hook4, at: 84, octave: 2}
   - {clip: harm2, at: 85, octave: 2}
-  - {clip: harmb2, at: 85, octave: 2}
+  - {clip: harmb1, at: 85, octave: 2}
   - {clip: hook5, at: 85, octave: 2}
   - {clip: hook2, at: 86, octave: 2}
   - {clip: hook6, at: 87, octave: 2}
-  - {clip: harm3, at: 88, transpose: -1, octave: 2}
-  - {clip: harmb1, at: 88, transpose: -2, octave: 2}
+  - {clip: harm5, at: 88, octave: 2}
+  - {clip: harmb2, at: 88, octave: 2}
   - {clip: hook9, at: 88, octave: 2}
   - {clip: gap_tail_4_0.27, at: 40, param: fx.delay.feedback}
 master:

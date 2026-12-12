@@ -403,6 +403,12 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     let mut mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
     plan.climbed = climb_last_drop(&plan, &harm, &mut mel);
     lift_last_drop(&plan, &harm, &mut mel);
+    // 場所で決めた sus の間にメロディが 3 度を鳴らすなら、その sus をやめる (作り直した和声で頂点の sus を選ぶ)
+    let harm = if unsus_clashes(&mut plan, &harm, &mel) {
+        Harm::new(plan.scale, &plan.chords)
+    } else {
+        harm
+    };
     // 頂点の音を sus の音にしてから解決し、その前の小節に緊張する減七を置く (コードを変えるので和声を作り直す)
     climax_colors(&mut plan, &harm, &mut mel);
     let harm = Harm::new(plan.scale, &plan.chords);
@@ -943,6 +949,8 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
             ("1 | 1 | 1 | 1", "2 | 2 | 1 | 1"),
             ("1 | 1 | 7 | 7", "1 | 1 | 2 | 2"),
         ],
+        // (各ジャンルの定番は docs/harmony.md 14 章。ジャンルをまたいで同じ 4 小節の骨格にならないよう、i–VI–III–VII は
+        // トランス・EDM、vi–IV–I–V は EDM・トランス、I–V–vi–IV はシンセウェーブ・チップチューン、王道進行はユーロビートに寄せた)
         (Genre::Techno, true) => &[
             ("1 | 1 | 6 | 6", "1 | 1 | 4 | 4"),
             ("1 | 1 | 7 | 7", "1 | 1 | 7 | 7"),
@@ -974,36 +982,42 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
             ("1(7) | 1(7) | 7(7) | 7(7)", "1(7) | 1(7) | 6(7) | 6(7)"),
             ("1(7) | 4(7) | 1(7) | 4(7)", "6(7) | 7(7) | 1(7) | 1(7)"),
             ("1(7) | 1(7) | 6(7) | 7(7)", "1(7) | 1(7) | 4(7) | 4(7)"),
+            // i7–IIImaj7–iv7 (上がっていくヴァンプ)
+            ("1(7) | 3(7) | 4(7) | 4(7)", "1(7) | 3(7) | 6(7) | 7(7)"),
         ],
         (Genre::DeepHouse, false) => &[
             ("2(7) | 5(7) | 1(7) | 6(7)", "2(7) | 5(7) | 1(7) | 1(7)"),
             ("1(7) | 1(7) | 4(7) | 4(7)", "1(7) | 1(7) | 4(7) | 4(7)"),
             ("1(7) | 6(7) | 2(7) | 5(7)", "1(7) | 6(7) | 4(7) | 1(7)"),
+            // Imaj7–ii7 の 2 コードのヴァンプ
+            ("1(7) | 1(7) | 2(7) | 2(7)", "1(7) | 1(7) | 4(7) | 4(7)"),
         ],
-        // ダブステップ (メロディック寄り): 1 小節ずつの 4 和音の循環 (i–VI–III–VII など)。ウォブルベースが根音を追う
+        // ダブステップ (メロディック寄り): 1 小節ずつの 4 和音の循環 (i–VI–iv–VII など)。ウォブルベースが根音を追う
         (Genre::Dubstep, true) => &[
-            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
             ("1 | 6 | 4 | 7", "1 | 6 | 7 | 7"),
             ("6 | 4 | 1 | 7", "6 | 4 | 7 | 1"),
             ("1 | 4 | 6 | 7", "1 | 4 | 7 | 1"),
+            ("6 | 1 | 4 | 1", "6 | 1 | 7 | 1"),
+            ("4 | 6 | 1 | 7", "4 | 6 | 7 | 1"),
         ],
         (Genre::Dubstep, false) => &[
-            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
-            ("1 | 5 | 6 | 4", "1 | 5 | 4 | 1"),
-            ("4 | 1 | 5 | 6", "4 | 1 | 5 | 1"),
+            ("4 | 6 | 1 | 5", "4 | 6 | 5 | 1"),
+            ("6 | 5 | 4 | 4", "6 | 5 | 4 5 | 1"),
+            ("4 | 1 | 6 | 5", "4 | 1 | 5 | 1"),
         ],
-        // シンセウェーブ: 1 小節ずつの 4 和音の循環 (短調の i–VI–III–VII、i–VII–VI–VII、長調の I–V–vi–IV など)
+        // シンセウェーブ: 短調の i–bVII–bVI–bVII・アンダルシア終止 (i–VII–VI–V)、長調の I–V–vi–IV・50 年代進行 (I–vi–IV–V)
         (Genre::Synthwave, true) => &[
-            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
             ("1 | 7 | 6 | 7", "1 | 7 | 6 7 | 1"),
-            ("1 | 6 | 4 | 7", "1 | 6 | 4 7 | 1"),
-            ("6 | 7 | 1 | 1", "6 | 7 | 4 | 1"),
+            ("1 | 7 | 6 | 5(maj)", "1 | 7 | 6 5(maj) | 1"),
+            ("6 | 7 | 1 | 3", "6 | 7 | 4 | 1"),
+            ("1 | 3 | 7 | 6", "1 | 3 | 7 6 | 1"),
+            ("1 | 6 | 1 | 7", "1 | 6 | 4 7 | 1"),
         ],
         (Genre::Synthwave, false) => &[
             ("1 | 5 | 6 | 4", "1 | 5 | 4 | 1"),
-            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
-            ("4 | 5 | 3 | 6", "4 | 5 | 1 | 1"),
             ("1 | 6 | 4 | 5", "1 | 6 | 4 5 | 1"),
+            ("1 | 4 | 6 | 5", "1 | 4 | 5 | 1"),
+            ("4 | 1 | 5 | 5", "4 | 1 | 5 | 1"),
         ],
         // ニューディスコ: 7 度の和音を主にした 1 小節ずつの循環 (ii7–V–Imaj7、i7–iv のヴァンプ)。彩りの入る小節は
         // 三和音 (借用和音・副次和音に替えられる)。短調・ドリアでは vi (ドリアで減三和音) を使わない
@@ -1018,22 +1032,28 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
             ("1(7) | 6 | 4 | 5", "1(7) | 6 | 4 5 | 1(7)"),
             ("4(7) | 3 | 2(7) | 1(7)", "4(7) | 3 | 2 5 | 1(7)"),
             ("1(7) | 4 | 1(7) | 4", "6(7) | 4 | 5 | 1(7)"),
+            // Just the Two of Us 進行 / 丸サ進行の頭 (IVmaj7–III7–vi7。シティポップ・ファンク)。III7 は問いの 1 回だけにし、
+            // 答えはダイアトニック (v7–I7 まで入れると非ダイアトニックの和音が増えすぎる)
+            ("4(7) | 3(dom7) | 6(7) | 6(7)", "4(7) | 5 | 1(7) | 1(7)"),
         ],
         (Genre::House, true) => &[
             ("1(7) | 4(7) | 1(7) | 4(7)", "1(7) | 4(7) | 6(7) | 7"),
             ("1(7) | 7 | 6(7) | 7", "1(7) | 7 | 6(7) | 1(7)"),
             ("1(7) | 1(7) | 4(7) | 4(7)", "1(7) | 1(7) | 4(7) | 5(7)"),
+            ("1(7) | 3 | 4(7) | 4(7)", "1(7) | 3 | 7 | 1(7)"),
         ],
+        // 長調のハウス: ピアノハウスの IV–I の往復 (変格終止)、ii7–V7–Imaj7、順次上行の I–ii–iii–IV
         (Genre::House, false) => &[
-            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
+            ("4(7) | 1 | 4(7) | 1", "4(7) | 1 | 5 | 1"),
             ("2(7) | 5(7) | 1(7) | 6(7)", "2(7) | 5(7) | 1(7) | 1(7)"),
             ("1(7) | 6(7) | 4(7) | 5", "1(7) | 6(7) | 4(7) 5 | 1(7)"),
+            ("1(7) | 2(7) | 3(7) | 4(7)", "1(7) | 2(7) | 4(7) 5 | 1(7)"),
         ],
         // 長調のトランス (アップリフティング)
         (Genre::Trance, false) => &[
             ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
-            ("1 | 5 | 6 | 4", "1 | 5 | 4 | 1"),
-            ("4 | 1 | 5 | 6", "4 | 1 | 5 | 1"),
+            ("4 | 5 | 6 | 6", "4 | 5 | 4 5 | 1"),
+            ("1 | 3 | 4 | 4", "6 | 5 | 4 5 | 1"),
         ],
         (Genre::Trance, true) => &[
             ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
@@ -1041,37 +1061,49 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
             ("6 | 7 | 1 | 1", "6 | 7 | 5(maj) | 1"),
             ("1 | 4 | 7 | 3", "6 | 4 | 5(maj) | 1"),
             ("6 | 3 | 7 | 1", "6 | 3 | 7 | 1"),
+            ("1 | 3 | 7 | 4", "6 | 3 | 7 | 1"),
+            ("4 | 6 | 3 | 7", "4 | 6 | 7 | 1"),
         ],
         (Genre::Edm, true) => &[
             ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
-            ("1 | 6 | 7 | 1", "1 | 6 | 7 | 1"),
             ("1 | 4 | 6 | 5(maj)", "1 | 4 | 6 5(maj) | 1"),
-            ("6 | 7 | 1 | 1", "6 | 7 | 1 | 1"),
+            ("4 | 1 | 6 | 7", "4 | 1 | 7 | 1"),
+            ("1 | 3 | 4 | 6", "1 | 3 | 4 7 | 1"),
+            ("1 | 7 | 4 | 6", "1 | 7 | 4 5(maj) | 1"),
         ],
         (Genre::Edm, false) => &[
             ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
-            ("1 | 5 | 6 | 4", "1 | 5 | 4 | 1"),
-            ("4 | 5 | 3 | 6", "4 | 5 | 1 | 1"),
+            ("4 | 1 | 5 | 6", "4 | 1 | 5 | 1"),
+            ("1 | 3 | 6 | 4", "1 | 3 | 4 5 | 1"),
+            ("2 | 4 | 1 | 5", "2 | 4 | 5 | 1"),
         ],
+        // ユーロビート: 短調は VI–VII–v–i (平行長調の王道進行)・i–VI–VII–III (平行長調の小室進行)、長調は王道進行・小室進行・カノン進行
         (Genre::Eurobeat, true) => &[
             ("6 | 7 | 5 | 1", "6 | 7 | 5(maj) | 1"),
             ("1 | 6 | 7 | 1", "1 | 6 | 7 | 1"),
-            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
+            ("1 | 6 | 7 | 3", "1 | 6 | 7 | 1"),
+            ("4 | 5(maj) | 1 | 1", "4 | 5(maj) | 6 7 | 1"),
+            ("6 | 7 | 3 | 6", "4 | 7 | 5(maj) | 1"),
         ],
         (Genre::Eurobeat, false) => &[
             ("4 | 5 | 3 | 6", "4 | 5 | 1 | 1"),
-            ("1 | 5 | 6 | 4", "1 | 5 | 4 5 | 1"),
+            ("4 | 5 | 3 | 6", "2 | 5 | 1 | 1"),
+            ("6 | 4 | 5 | 1", "6 | 4 | 5 | 1"),
+            ("1 | 5 | 6 | 3", "4 | 1 | 2 5 | 1"),
         ],
         (Genre::Chiptune, _) => match scale {
             Scale::Mixolydian => &[("1 | 7 | 4 | 1", "1 | 7 | 4 5 | 1")],
             Scale::Minor | Scale::Dorian => &[
                 ("1 | 7 | 6 | 7", "1 | 4 | 5(maj) | 1"),
                 ("1 | 6 | 7 | 1", "4 | 5 | 6 7 | 1"),
+                ("1 | 1 | 6 | 7", "1 | 1 | 4 5(maj) | 1"),
             ],
             _ => &[
                 ("1 | 5 | 6 | 4", "1 | 5 | 4 5 | 1"),
                 ("1 | 4 | 5 | 1", "6 | 4 | 5 | 1"),
                 ("1 | 6 | 2 | 5", "1 | 6 | 2 5 | 1"),
+                ("1 | 3 | 4 | 5", "1 | 3 | 4 5 | 1"),
+                ("1 | 2 | 4 | 5", "1 | 2 | 4 5 | 1"),
             ],
         },
     };
@@ -1202,6 +1234,9 @@ struct Plan {
     /// 進行に入れた借用和音・変化和音の種類 (テストの集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     colors: Vec<&'static str>,
+    /// サビの素材の和声リズムの型 (`harmony::shape_hook`。集計用)
+    #[cfg_attr(not(test), allow(dead_code))]
+    hook_shape: &'static str,
     /// ビルドの進行の型 (1 回目・2 回目以降。docs/harmony.md 9 章)
     #[cfg_attr(not(test), allow(dead_code))]
     build_kinds: [&'static str; 2],
@@ -1337,6 +1372,13 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         root = 57 + (pc - 57).rem_euclid(12);
     }
     let mut progs = progs(&mut rng, genre, scale, lean);
+    // サビの素材の和声リズムの型 (2 小節ずつ・問いの終わりで押し出す。乱数は専用の系列。docs/harmony.md 14 章)
+    let hook_shape = harmony::shape_hook(
+        &mut Rng::new(seed, "hook-shape"),
+        genre,
+        scale,
+        &mut progs.hook,
+    );
     // 借用和音・変化和音: 進行の素材に入れる (同じ素材のセクションは同じ和音になる)
     let mut hr = Rng::new(seed, "harmony");
     let (intro, outro) = ending::pick(&mut Rng::new(seed, "ending"), genre);
@@ -1530,7 +1572,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     for s in &secs {
         let n = s.bars;
         let mut v = match s.part {
-            // コード楽器は鳴らない。ベースが主音を鳴らす (follow: root)
+            // コード楽器は鳴らない。ベースが根音を鳴らす (follow: root)。続くセクションの進行は後で写す
             Setup => vec!["1".into(); n as usize],
             Build => builds.lay(scale, s.idx, n),
             Bridge if family(genre) == Family::Chip => builds.lay(scale, s.idx, n),
@@ -1577,7 +1619,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         harmony::no_dim(scale, &mut chords);
     }
     // 前の曲と重ねる繋ぎなら、イントロ (セットアップの後) のコードを前の曲の最後の 8 小節と半音でぶつかりにくいものにする。
-    // 16 小節のロングミックスは B のセットアップ (主音のベースだけ) が A のアウトロの前の 8 小節、B のイントロの最初の 8 小節が
+    // 16 小節のロングミックスは B のセットアップ (和音の楽器無し、ベースだけ) が A のアウトロの前の 8 小節、B のイントロの最初の 8 小節が
     // A の最後の 8 小節と重なる。8 小節の繋ぎ (フィルタスイープ・8 小節のロングミックス) はセットアップだけが重なる。
     // セットアップのベースの主音が前の曲の最後の 16 小節のどこかと半音でぶつかり、5 度ならぶつからなければ 5 度にする。
     // 余韻が残る繋ぎ (エコー / リバーブアウト) の余韻 (2 小節) はセットアップの前半 (ベース無し) の上なので、キーは合わせない
@@ -1609,6 +1651,28 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         let last: Vec<u16> = a.bars[8..].iter().chain(&a.bars[8..]).copied().collect();
         let (from, n) = (i.at as usize - 1, i.bars.min(8) as usize);
         harmony::fit_intro(scale, root + shift, &mut chords[from..from + n], &last);
+    }
+    // セットアップのベースは続くセクション (イントロ) の進行の根音をなぞる (同じ小節目の和音。和音の楽器は鳴らないので
+    // ベースのルート追従だけに効く)。重ねる繋ぎで、その小節の根音が前の曲の重なる音と半音でぶつかるなら、上で決めた
+    // 主音 (か 5 度) のままにする。docs/structure.md 3.15
+    if let Some(next) = secs.get(1) {
+        let (n, from, len) = (
+            secs[0].bars as usize,
+            next.at as usize - 1,
+            next.bars as usize,
+        );
+        for k in 0..n.min(8) {
+            let c = chords[from + k % len].clone();
+            // setup_avoid は小節ごと (重ねない繋ぎは 0 なので常に通る)
+            let ok = c.split_whitespace().all(|c| {
+                let rc = Chord::parse(c).unwrap().resolve(scale);
+                let pc = (root + scale.semis(rc.root_step) + rc.acc).rem_euclid(12);
+                rubs(setup_avoid[k], 1 << pc) == 0
+            });
+            if ok {
+                chords[k] = c;
+            }
+        }
     }
     // 場所で決める sus / dim (盛り上げる直前・セクションの末尾)。転調の準備の小節は除く
     let spans: Vec<harmony::Span> = secs
@@ -1792,6 +1856,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         mods,
         kime,
         colors,
+        hook_shape,
         build_kinds: builds.kinds(),
         sus_left,
         inversions: vec![],
@@ -2016,7 +2081,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
     };
     let first = |part: Part| p.secs.iter().find(|s| s.part == part);
     let oct = p.lead_oct;
-    // メロディの動きの型 (docs/melody.md 8 章) は専用の乱数で選び、主の乱数 (melody) の系列を変えない
+    // メロディの動きの型 (docs/melody.md 6.16) は専用の乱数で選び、主の乱数 (melody) の系列を変えない
     let mut mr = Rng::new(mixed_seed(p.genre, p.seed), "melody-motion");
     // 2 フレーズ (8 + 8 小節) の主題: 2 周目は最後の単位だけ末尾変化 (docs 2.6 / 4.6)
     let theme16 = |rng: &mut Rng, st: &Style, at: i32, cad1: &[i32], cad2: &[i32]| {
@@ -2475,6 +2540,54 @@ fn lift_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) {
     }
 }
 
+/// 場所で決めた sus (`harmony::place_colors`。小節の前半が sus、後半が解決の和音) の間に、メロディ (前の小節から伸びる音を
+/// 含む) が同じ根音の 3 度を鳴らすなら、その小節を解決の和音だけにする (sus の音と 3 度がぶつかる。docs/harmony.md 14 章:
+/// サビの進行の候補を増やした後に、ブレイクの頭の sus2 の上の経過音や前の小節から伸びる音で出た)。変えたら true
+fn unsus_clashes(p: &mut Plan, h: &Harm, mel: &Mel) -> bool {
+    let mut changed = false;
+    for bar in 0..p.chords.len() {
+        let toks: Vec<String> = p.chords[bar].split_whitespace().map(String::from).collect();
+        if toks.len() != 2 || !toks[0].contains("(sus") {
+            continue;
+        }
+        let (t0, t1) = (bar as i32 * BAR, bar as i32 * BAR + BAR / 2);
+        let c = h.chord(t0);
+        let third = mel
+            .tracks
+            .values()
+            .flat_map(|mt| mt.notes.iter())
+            .filter(|n| n.start < t1 && n.start + n.len > t0)
+            .any(|n| {
+                matches!(
+                    (p.scale.semis(n.step) + n.acc - c.root).rem_euclid(12),
+                    3 | 4
+                )
+            });
+        if third {
+            p.chords[bar] = toks[1].clone();
+            changed = true;
+            // 転調の準備の sus4 → V7 (`harmony::prepare`) なら、手法を V7 だけのドミナント転調にする
+            if let Some(m) = p
+                .mods
+                .iter_mut()
+                .find(|m| m.bar as usize == bar + 2 && m.method == harmony::ModMethod::SusDominant)
+            {
+                m.method = harmony::ModMethod::Dominant;
+                continue;
+            }
+            let kind = if toks[0].contains("sus2") {
+                "post-drop sus2"
+            } else {
+                "pre-climax sus4"
+            };
+            if let Some(i) = p.colors.iter().position(|&x| x == kind) {
+                p.colors.remove(i);
+            }
+        }
+    }
+    changed
+}
+
 /// 盛り上がりの瞬間の彩り (docs/harmony.md 6 章・8 章): 最後のドロップで、メロディの最高音が小節の前半で
 /// 鳴り始めるなら、その音を 1 段上げて sus の音 (3 度の上 = 4 度 → sus4、根音の上 = 2 度 → sus2) にし、その小節の
 /// コードを前半 sus・後半もとの三和音にする。後半の頭で元の音へ解決させる (4→3 / 2→1)。
@@ -2542,18 +2655,20 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
         if lift && up != if q == "sus4" { 5 } else { 2 } {
             continue;
         }
-        // 前半でほかに 3 度を鳴らしている旋律の音があれば sus にしない (sus の音を打ち消す。動きの型で
-        // 弱拍・ほかのトラックにも 3 度が来うる)
-        let bar0 = bar as i32 * BAR;
-        let third_elsewhere = mel.tracks.iter().any(|(&k, mt)| {
+        // 前半 (sus の間) に頂点の音以外で 3 度を鳴らす音 (前の小節から伸びる音を含む) があれば入れない (sus の音とぶつかる)
+        let t0 = bar as i32 * BAR;
+        let third = mel.tracks.iter().any(|(&k, mt)| {
             mt.notes.iter().enumerate().any(|(j, x)| {
                 !(k == name && j == i)
                     && x.start < half
-                    && x.end() > bar0
-                    && h.tone_index(x.start.max(bar0), x.step) == Some(1)
+                    && x.start + x.len > t0
+                    && matches!(
+                        (p.scale.semis(x.step) + x.acc - c.root).rem_euclid(12),
+                        3 | 4
+                    )
             })
         });
-        if third_elsewhere {
+        if third {
             continue;
         }
         // セクション内の音域は 2 オクターブまで (lift_last_drop と同じ)
@@ -2843,7 +2958,14 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
             cands.sort_by_key(|c| (-c.0, c.1.start));
             let mut heads: Vec<(Note, Vec<i32>)> = vec![];
             for (_, n, ds) in cands {
-                if heads.len() >= quota || heads.iter().any(|x| (x.0.start - n.start).abs() < 8) {
+                // 頭どうしは 2 拍以上離し、前の頭の音の終わりから 1 拍は空ける (頭の音が次の頭まで伸びると 2 つの箇所が
+                // 続いて 1 つに聞こえる)
+                let near = |a: &Note, b: &Note| b.start >= a.start && b.start < a.start + a.len + 4;
+                if heads.len() >= quota
+                    || heads.iter().any(|x| {
+                        (x.0.start - n.start).abs() < 8 || near(&x.0, &n) || near(&n, &x.0)
+                    })
+                {
                     continue;
                 }
                 heads.push((n, ds));
@@ -2991,17 +3113,10 @@ fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
     };
     let drops = secs(&[Drop]);
     let verses = secs(&[AMelo, BMelo, Bridge]);
-    let amelo = secs(&[AMelo]);
     // vox の 16 分の動き方は別名の系列で選ぶ (ほかの系列を変えない)
     let mut mr = Rng::new(mixed_seed(p.genre, p.seed), "euro-chop-motion");
-    // vox の連打を分散和音にする曲 (`spread_euro` と同じ引き方) は、そちらが 16 分の動きになるので連打のまま渡す
-    let spread_vox = {
-        let mut r = Rng::new(mixed_seed(p.genre, p.seed), "euro-spread");
-        r.chance(SPREAD_CHANCE) && {
-            r.pick(&SPREAD_SHAPES);
-            r.chance(0.5)
-        }
-    };
+    // vox の連打を分散和音にする曲は、そちらが 16 分の動きになるので連打のまま渡す
+    let spread_vox = spread_plan(p).is_some_and(|x| x.1);
     for (name, ranges, hold_end) in [
         ("lead", &drops, false),
         (HARM_TRACKS[0], &drops, false),
@@ -3028,11 +3143,7 @@ fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
                 end = end.min(cut - if (cut - a) % (4 * BAR) == 0 { 2 } else { 1 });
             }
             // ボーカル相当の旋律 (vox) は、刻んだ打を 16 分単位で動かす (音ごとに型を選ぶ。拍の頭は元の音)
-            // B メロ・C メロは連打のまま (サビへ向けて音価を長く聞かせる。pre_chorus_melody)
-            let shape = if name == "vox"
-                && !spread_vox
-                && amelo.iter().any(|d| (d.0..d.1).contains(&n.start))
-            {
+            let shape = if name == "vox" && !spread_vox {
                 *mr.weighted(&EURO_CHOP_SHAPES)
             } else {
                 ChopShape::Repeat
@@ -3179,21 +3290,29 @@ const SPREAD_VEL: u8 = 66;
 /// 分散した音を入れる Mel のトラックと、元の主旋律の Mel のトラック (鳴らすトラックも同じ)
 const SPREAD_TRACKS: [(&str, &str); 2] = [("spread", "lead"), ("spread_v", "vox")];
 
+/// 分散和音にする曲の形と対象 (true = vox、false = サビの lead)。出ない曲は None。`spread_euro` と `chop_euro`
+/// (vox を分散和音にする曲は 16 分の動きを付けない) が同じ判定を使う
+fn spread_plan(p: &Plan) -> Option<([usize; 3], bool)> {
+    if p.genre != Genre::Eurobeat {
+        return None;
+    }
+    let mut rng = Rng::new(mixed_seed(p.genre, p.seed), "euro-spread");
+    if !rng.chance(SPREAD_CHANCE) {
+        return None;
+    }
+    let shape = *rng.pick(&SPREAD_SHAPES);
+    Some((shape, rng.chance(0.5)))
+}
+
 /// ユーロビートの連打 (`chop_euro`) の一部を分散和音にする展開 (docs/melody.md 6.15)。曲ごとに専用の乱数で
 /// [`SPREAD_CHANCE`] の曲だけ、形 ([`SPREAD_SHAPES`]) と対象 (2 回目以降のサビの lead か、A / B / C メロの vox) を決める。
 /// 拍の頭と元の音の頭は旋律の音のまま残し、拍の中の 2〜4 番目の連打だけを、旋律の下のコードの構成音
 /// ([`below_tone_ok`]。下支えと同じ選び方) に動かす。置ける構成音が 2 つ未満の拍・ハモリの鳴る所は連打のまま。
 /// 分散した音は別の clip (接頭辞 `spread`) に置き、元の clip のその打は休符になる (clip 名の末尾 `_arp_rep`)
 fn spread_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
-    if p.genre != Genre::Eurobeat {
+    let Some((shape, verse)) = spread_plan(p) else {
         return;
-    }
-    let mut rng = Rng::new(mixed_seed(p.genre, p.seed), "euro-spread");
-    if !rng.chance(SPREAD_CHANCE) {
-        return;
-    }
-    let shape = *rng.pick(&SPREAD_SHAPES);
-    let verse = rng.chance(0.5);
+    };
     let ((name, src), parts): (_, &[Part]) = if verse {
         (SPREAD_TRACKS[1], &[AMelo, BMelo, Bridge])
     } else {
@@ -4033,6 +4152,23 @@ fn kick_fade_in(b: &mut Builder, p: &Plan, s: &Sec) -> Option<KickFade> {
     Some(kind)
 }
 
+/// セクション `s` の直前のセクションの最後の小節で鳴っているベースのパターン (小節頭から整数小節の配置。
+/// フィル・キメ・アプローチの飾りは除き、4 小節目の終わりを空けた版 `*_f` は元の型に戻す)
+fn prev_bass(b: &Builder, p: &Plan, s: &Sec) -> Option<String> {
+    let i = p.secs.iter().position(|x| x.at == s.at)?;
+    let last = p.secs.get(i.checked_sub(1)?)?.end() - 1;
+    let t = b.tracks.iter().find(|t| t.name == "bass")?;
+    t.clips
+        .iter()
+        .filter(|pl| pl.param.is_none() && pl.at.beat == 1.0)
+        .filter(|pl| {
+            let body = b.clips[&pl.clip].body_len() / 4.0;
+            body.fract() == 0.0 && pl.at.bar <= last && last < pl.at.bar + pl.loops * body as u32
+        })
+        .map(|pl| pl.clip.trim_end_matches("_f").to_string())
+        .find(|c| !c.starts_with("fill_") && !c.ends_with("kime") && b.clips.contains_key(c))
+}
+
 /// 8 小節ブロックの終わりのフィル (docs 6: 4/8 小節単位の小技)
 fn fills(b: &mut Builder, s: &Sec, next: Option<Part>, rng: &mut Rng, p: f64) {
     let mut bar = s.at + 7;
@@ -4136,14 +4272,20 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.put("kick", "four_stop", last, 1);
             b.put("hat", hat16, a + half, n - half);
             b.put("ohat", "offbeat", a, half);
-            rhythm::put_bass(
-                b,
-                p,
-                s,
-                "bass",
-                a,
-                if s.part == BMelo { n - 1 } else { half },
-            );
+            // ビルド: 直前のセクションの最後の小節でベースが鳴っていれば、同じパターンのままビルドの最後まで続ける
+            // (スネアロールの間にベースが急に消えると違和感がある。ロールに合わせて細かくはしない)。
+            // 直前にベースが無ければ前半だけビルドのパターン (後半のロールはベース無し)
+            match prev_bass(b, p, s).filter(|_| s.part == Build) {
+                Some(c) => b.put("bass", &c, a, n),
+                None => rhythm::put_bass(
+                    b,
+                    p,
+                    s,
+                    "bass",
+                    a,
+                    if s.part == BMelo { n - 1 } else { half },
+                ),
+            }
             b.put("pad", pad, a, n);
             b.sweep("pad", "filter.cutoff", a, n, 1200.0, 7000.0);
             // ビルド: パッドのリバーブを深くしていき、次のセクション (ドロップ) の頭でドライ寄りに戻す
