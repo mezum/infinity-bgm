@@ -12,6 +12,7 @@
 mod ending;
 mod fingerprint;
 mod form;
+mod genre;
 mod harmony;
 mod inversion;
 mod melody;
@@ -36,6 +37,7 @@ use crate::score::{
 };
 use crate::synth::FilterMode;
 pub use fingerprint::{Fingerprint, TOO_SIMILAR};
+pub use genre::{GenreDef, find_genre, genre_names, genres, parse_genre};
 use melody::{BAR, Note};
 use std::collections::BTreeMap;
 
@@ -172,11 +174,6 @@ pub fn class_offset(scale: Scale) -> i32 {
 
 /// 生成できるジャンル
 pub const GENRES: [Genre; Genre::ALL.len()] = Genre::ALL;
-
-/// ジャンルの名前を区切りで繋いだもの (ヘルプ・エラーメッセージ用)
-pub fn genre_names(sep: &str) -> String {
-    GENRES.map(Genre::name).join(sep)
-}
 
 /// ジャンルの系統 (編曲の骨組み)。`g == Genre::X` で「その他」に落とさず、新しいジャンルは系統を 1 回選ぶ
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

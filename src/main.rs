@@ -42,7 +42,7 @@ fn pct(r: f64) -> String {
     format!("{:+.1}%", (r - 1.0) * 100.0)
 }
 
-/// 使い方 (ジャンルの一覧は compose::GENRES から作る)
+/// 使い方 (ジャンルの一覧は登録簿 compose::genres から作る)
 fn usage() -> String {
     USAGE.replace("GENRES", &infinity_bgm::compose::genre_names("|"))
 }
@@ -190,7 +190,7 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
             }
             "--genre" => {
                 for g in val()?.split(',') {
-                    genres.push(g.parse::<infinity_bgm::score::Genre>()?);
+                    genres.push(infinity_bgm::compose::parse_genre(g)?.genre);
                 }
             }
             "--mood" => mood = infinity_bgm::compose::parse_mood(&val()?)?,
@@ -512,7 +512,7 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} に値がありません"));
         match a.as_str() {
-            "--genre" => genre = Some(val()?.parse()?),
+            "--genre" => genre = Some(compose::parse_genre(&val()?)?.genre),
             "--seed" => seed = Some(val()?.parse::<u64>().map_err(|e| format!("--seed: {e}"))?),
             "--bpm" => opts.bpm = Some(val()?.parse::<f64>().map_err(|e| format!("--bpm: {e}"))?),
             "--title" => opts.title = Some(val()?),
@@ -603,7 +603,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
             "--seed" => seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
             "--genre" => {
                 for g in val()?.split(',') {
-                    genres.push(g.parse::<infinity_bgm::score::Genre>()?);
+                    genres.push(infinity_bgm::compose::parse_genre(g)?.genre);
                 }
             }
             "--priority" => {

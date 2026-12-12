@@ -43,10 +43,8 @@ const OVER_H: f64 = 14.0;
 pub const MIN_WINDOW: (f32, f32) = (400.0, 200.0);
 const SR: f64 = SAMPLE_RATE as f64;
 
-/// GUI に出すジャンルの順番 (表示名は [`Genre::label`])
-pub use crate::compose::GENRES;
-/// ジャンルごとの ON/OFF ([`GENRES`] の順)
-pub type GenreToggles = [bool; GENRES.len()];
+/// ジャンルごとの ON/OFF (登録簿 [`crate::compose::genres`] の順。GUI のトグルの並び)
+pub type GenreToggles = Vec<bool>;
 
 fn kind_label(k: TransitionKind) -> &'static str {
     match k {
@@ -95,13 +93,13 @@ pub fn supplier(seed: u64, files: Vec<String>, history: Vec<std::path::PathBuf>)
 }
 
 /// ジャンルの ON/OFF と明るさの設定 → 供給設定。全 OFF は空 (= 全ジャンル扱い)
-pub fn supply_options(on: &GenreToggles, mood: Option<i8>) -> engine::SupplyOptions {
+pub fn supply_options(on: &[bool], mood: Option<i8>) -> engine::SupplyOptions {
     engine::SupplyOptions {
-        genres: GENRES
+        genres: crate::compose::genres()
             .iter()
             .zip(on)
             .filter(|(_, on)| **on)
-            .map(|(g, _)| *g)
+            .map(|(d, _)| d.genre)
             .collect(),
         after: None,
         mood,
@@ -1270,7 +1268,7 @@ fn resume_state(st: &Status, volume: f32, mute: bool) -> crate::resume::ResumeSt
         position: st.current.as_ref().map_or(0.0, |c| c.position),
         transition: st.forced_transition.map(|k| k.name().to_string()),
         // 全部 ON は空 (= 全ジャンル。後でジャンルが増えてもそれも入る)
-        genres: if st.genres.len() == GENRES.len() {
+        genres: if st.genres.len() == crate::compose::genres().len() {
             vec![]
         } else {
             st.genres.clone()
@@ -1703,10 +1701,10 @@ fn viz_card(s: Sigs, send: &Send) -> View {
 }
 
 fn genre_row(send: &Send, genres: Signal<GenreToggles>, mood: Signal<Option<i8>>) -> View {
-    let toggles: Vec<View> = GENRES
+    let toggles: Vec<View> = crate::compose::genres()
         .iter()
         .enumerate()
-        .map(|(i, g)| {
+        .map(|(i, d)| {
             let send = send.clone();
             toggle_button(
                 Binding::new(
@@ -1714,12 +1712,12 @@ fn genre_row(send: &Send, genres: Signal<GenreToggles>, mood: Signal<Option<i8>>
                     move |on| {
                         let g = genres.update(|g| {
                             g[i] = on;
-                            *g
+                            g.clone()
                         });
                         send(Command::SetSupply(supply_options(&g, mood.get())));
                     },
                 ),
-                g.label(),
+                d.label,
             )
             .into_view()
         })
@@ -2057,7 +2055,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
     let state_file = crate::resume::path(cfg.save_dir.get_or_insert_with(engine::default_save_dir));
-    let mut genres = [true; GENRES.len()];
+    let mut genres = vec![true; crate::compose::genres().len()];
     // 前回までに鳴った曲 (再開した曲の前。次の曲が直近の曲と似ないように覚えておく)
     let mut history = vec![];
     if resume {
@@ -2068,7 +2066,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 (cfg.volume, mute, mood) = (rs.volume, rs.mute, rs.mood);
                 cfg.transition = rs.transition.as_deref().and_then(TransitionKind::parse);
                 if !rs.genres.is_empty() {
-                    genres = GENRES.map(|g| rs.genres.contains(&g));
+                    genres = crate::compose::genres()
+                        .iter()
+                        .map(|d| rs.genres.contains(&d.genre))
+                        .collect();
                 }
                 match rs.score.as_ref().map(|p| (p, engine::load_score(p))) {
                     Some((p, Ok(_))) => {
@@ -2180,6 +2181,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compose::GENRES;
     use crate::engine::SupplyOptions;
     use crate::score::Genre;
     use anti_webui::core::Ui;
@@ -2232,7 +2234,7 @@ mod tests {
                     startup_error: None,
                     mood: None,
                     display_offset: 0.0,
-                    genres: [true; GENRES.len()],
+                    genres: vec![true; GENRES.len()],
                     state_file: None,
                 },
             )
@@ -2530,7 +2532,7 @@ mod tests {
                     startup_error: None,
                     mood: None,
                     display_offset: 0.0,
-                    genres: [true; GENRES.len()],
+                    genres: vec![true; GENRES.len()],
                     state_file: None,
                 },
             )
