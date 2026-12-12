@@ -15,11 +15,15 @@ fn melody_quality() {
         // アウフタクト: [セクション頭の割合, それ以外の 4 小節頭の割合, モチーフ単位の割合, 1 曲の回数,
         // サビ相当の頭の割合]
         let mut pickup = [0.0; 5];
-        for seed in SEEDS {
+        // 動きの型 (docs/melody.md 8 章) を曲ごとに選ぶので、ジャンル平均は 5 曲では振れが大きい。20 曲で見る
+        let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..115).collect();
+        for &seed in &seeds {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
             let id = format!("{g:?} seed {seed}: {m}");
             let iv = m.intervals;
+            // 1 曲ごとの外れ値の検査は `SEEDS` の 5 曲 (追加の 15 曲は平均だけ)
+            let each = SEEDS.contains(&seed);
             for (a, x) in pickup.iter_mut().zip([
                 m.entry_pickup_ratio,
                 m.inner_pickup_ratio,
@@ -27,7 +31,7 @@ fn melody_quality() {
                 m.pickup_count as f64,
                 m.main_entry_pickup_ratio,
             ]) {
-                *a += x / SEEDS.len() as f64;
+                *a += x / seeds.len() as f64;
             }
             // アウフタクトが導く先は必ず小節の 1 拍目
             if m.pickup_off_downbeat > 0 {
@@ -46,7 +50,7 @@ fn melody_quality() {
                 }
             }
             for (a, x) in sum.iter_mut().zip(iv) {
-                *a += x / SEEDS.len() as f64;
+                *a += x / seeds.len() as f64;
             }
             // テクノは 1〜2 コードの停滞の上で短いモチーフを反復する様式 (docs/genres.md「テクノ」) なので、
             // 同音と同じリズムの割合を 1 割ほど広く見る
@@ -57,8 +61,11 @@ fn melody_quality() {
             };
             let checks = [
                 ("音数", m.notes > 60),
-                // 強拍の倚音 (2 度上から解決する非和声音) を意図して入れるので 1 割強は許す
-                ("強拍のコードトーン率", m.strong_chord_tone >= 0.8),
+                // 強拍の倚音 (2 度上から解決する非和声音) を意図して入れるので 1 割強は許す。
+                // テンション着地・共通音保持などの動きの型 (docs/melody.md 8 章) は強拍に構成音とぶつからない
+                // テンションを置くので、コードトーンだけの率は半分まで下がってよい
+                ("強拍のコードトーン率", m.strong_chord_tone >= 0.5),
+                ("強拍のコードトーン・テンション率", m.strong_stable >= 0.8),
                 // 1 セクション内は 2 オクターブ (ユーロビートのリフ) まで
                 ("セクション内の音域", m.section_range <= 24),
                 ("音域", m.highest <= 96 && m.lowest >= 52),
@@ -79,7 +86,7 @@ fn melody_quality() {
                 ("リズムの種類", m.distinct_rhythms >= 5),
             ];
             for (what, ok) in checks {
-                if !ok {
+                if each && !ok {
                     bad.push(format!("{what}: {id}"));
                 }
             }
@@ -1455,4 +1462,146 @@ fn eurobeat_spread() {
         bad.push(format!("分散和音の出る曲 {rate:.2}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// メロディのコードに対する動き (docs/melody.md 8 章)。作曲直後 (仕上げ `tidy` の後) の主旋律 (lead・vox・keys) から数える
+pub(super) struct Motion {
+    /// 強拍 (1・3 拍目の頭) の音のコード内の位置の分布: 根音・3 度・5 度・7 度・9 度・11 度・13 度・その他
+    pub strong: [f64; 8],
+    /// 全部の音のコード内の位置の分布 (同じ区分)
+    pub all: [f64; 8],
+    /// 隣どうしの音程 (スケール段、±4 で丸める) の 2-gram の分布 (9 × 9)
+    pub ngram: Vec<f64>,
+    /// 2 小節ごとの輪郭の分布: 上行・下行・山・谷・平ら
+    pub contour: [f64; 5],
+    /// コードの変わり目で、新しいコードの頭の音が前のコードの頭の音と同じ高さ (共通音を保つ) 割合
+    pub hold: f64,
+    /// 素材ごとに選んだ動きの型
+    pub kinds: Vec<melody::Motion>,
+    /// キーのペンタトニックの音の割合
+    pub penta: f64,
+}
+
+/// コード内の位置の区分 ([`Motion::strong`])
+pub(super) fn chord_degree(h: &Harm, t: i32, step: i32) -> usize {
+    match (h.pc(t, step) - h.chord(t).root).rem_euclid(12) {
+        0 => 0,
+        3 | 4 => 1,
+        7 => 2,
+        10 | 11 => 3,
+        2 => 4,
+        5 => 5,
+        9 => 6,
+        _ => 7,
+    }
+}
+
+pub(super) fn motion(g: Genre, seed: u64) -> Motion {
+    let plan = plan_for(g, seed, &Options::default());
+    let h = Harm::new(plan.scale, &plan.chords);
+    let mut mel = compose_melody(&plan, &h, &mut Rng::new(mixed_seed(g, seed), "melody"));
+    let mut strong = [0.0; 8];
+    let mut all = [0.0; 8];
+    let mut ngram = vec![0.0; 81];
+    let mut contour = [0.0; 5];
+    let (mut hold, mut changes) = (0.0, 0.0f64);
+    let mut pent = 0.0;
+    for name in ["lead", "vox", "keys"] {
+        let Some(mt) = mel.tracks.get_mut(name) else {
+            continue;
+        };
+        melody::tidy(&h, &mut mt.notes);
+        let ns: Vec<melody::Note> = mt
+            .notes
+            .iter()
+            .filter(|n| n.role != melody::Role::Pickup)
+            .copied()
+            .collect();
+        for n in &ns {
+            pent += melody::penta(&h, n.step) as i32 as f64;
+            let d = chord_degree(&h, n.start, n.step);
+            all[d] += 1.0;
+            if n.start % 8 == 0 {
+                strong[d] += 1.0;
+            }
+        }
+        let iv: Vec<i32> = ns
+            .windows(2)
+            .filter(|w| w[1].start - w[0].end() <= 2)
+            .map(|w| (w[1].step - w[0].step).clamp(-4, 4) + 4)
+            .collect();
+        for w in iv.windows(2) {
+            ngram[(w[0] * 9 + w[1]) as usize] += 1.0;
+        }
+        // 2 小節ごとの輪郭
+        let mut k = 0;
+        while k < ns.len() {
+            let w0 = ns[k].start / 32;
+            let j = (k..ns.len())
+                .find(|&x| ns[x].start / 32 != w0)
+                .unwrap_or(ns.len());
+            let v: Vec<i32> = ns[k..j].iter().map(|n| n.step).collect();
+            if v.len() >= 3 {
+                let (f, l) = (v[0], v[v.len() - 1]);
+                let (hi, lo) = (*v.iter().max().unwrap(), *v.iter().min().unwrap());
+                let c = if hi - lo <= 1 {
+                    4
+                } else if hi > f.max(l) + 1 {
+                    2
+                } else if lo < f.min(l) - 1 {
+                    3
+                } else if l > f {
+                    0
+                } else {
+                    1
+                };
+                contour[c] += 1.0;
+            }
+            k = j;
+        }
+        // コードの変わり目: 隣り合うコードの区間で、それぞれ最初の骨格音 (コードトーン・テンションの役) が同じ高さか
+        let mut prev: Option<(usize, i32)> = None;
+        for n in ns
+            .iter()
+            .filter(|n| matches!(n.role, melody::Role::Chord | melody::Role::Tension))
+        {
+            let id = h.chord_id(n.start);
+            match prev {
+                Some((p, _)) if p == id => continue,
+                Some((p, s)) if id == p + 1 => {
+                    changes += 1.0;
+                    hold += (s == n.step) as i32 as f64;
+                }
+                _ => {}
+            }
+            prev = Some((id, n.step));
+        }
+    }
+    let norm = |v: &mut [f64]| {
+        let s: f64 = v.iter().sum();
+        if s > 0.0 {
+            v.iter_mut().for_each(|x| *x /= s);
+        }
+    };
+    let pent = pent / all.iter().sum::<f64>().max(1.0);
+    norm(&mut strong);
+    norm(&mut all);
+    norm(&mut ngram);
+    norm(&mut contour);
+    Motion {
+        strong,
+        all,
+        ngram,
+        contour,
+        hold: hold / changes.max(1.0),
+        kinds: mel.motions.clone(),
+        penta: pent,
+    }
+}
+
+/// 分布どうしの余弦類似度
+pub(super) fn cosine(a: &[f64], b: &[f64]) -> f64 {
+    let d: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+    let n = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    d / (n(a) * n(b)).max(1e-12)
 }

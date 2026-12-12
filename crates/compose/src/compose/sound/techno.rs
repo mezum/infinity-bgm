@@ -59,6 +59,8 @@ pub(crate) static TECHNO: Style = Style {
         (Figure::Arp, 0.15),
     ],
     p_oct: 0.1,
+    motions: crate::compose::melody::TECHNO_MOTIONS,
+    motion: crate::compose::melody::Motion::Chord,
 };
 
 fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {

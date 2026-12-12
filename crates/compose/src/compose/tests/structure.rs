@@ -266,13 +266,15 @@ fn sections_on_eight_bar_grid() {
 fn climax_alignment() {
     for g in GENRES {
         let (mut ratio, mut hi, mut thick) = (0.0, 0, 0);
-        for seed in SEEDS {
+        // メロディの動きの型 (docs/melody.md 8 章) で最高音の位置が曲ごとに振れるので 20 曲で見る
+        let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..115).collect();
+        for &seed in &seeds {
             let c = climax(&generate(g, seed, &Options::default()));
             ratio += c.block_ratio();
             hi += c.last_highest as usize;
             thick += c.last_thickest as usize;
         }
-        let n = SEEDS.len();
+        let n = seeds.len();
         assert!(ratio / n as f64 >= 1.0, "{g:?}: {:.2}", ratio / n as f64);
         assert!(
             thick * 5 >= n * 4,

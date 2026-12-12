@@ -55,6 +55,8 @@ pub(crate) static DISCO: Style = Style {
         (Figure::Arp, 0.3),
     ],
     p_oct: 0.05,
+    motions: crate::compose::melody::DISCO_MOTIONS,
+    motion: crate::compose::melody::Motion::Chord,
 };
 
 fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {

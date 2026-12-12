@@ -57,16 +57,16 @@ fn melody_report() {
 #[ignore]
 fn nct_report() {
     println!(
-        "| genre | 音数 | CT | 経過 | 強拍/長い経過 | 刺繍 | 倚音 | 掛留 | 先取 | 逸音 | 浮いた音 | 浮いた音の割合 | 伸ばした音の衝突 | 跳躍の連続 |"
+        "| genre | 音数 | CT | 経過 | 強拍/長い経過 | 刺繍 | 倚音 | 掛留 | 先取 | 逸音 | テンション | 浮いた音 | 浮いた音の割合 | 伸ばした音の衝突 | 跳躍の連続 |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     for g in GENRES {
         let mut t = Nct::default();
         for seed in 1..=20 {
             t.add(&nct(&generate(g, seed, &Options::default())));
         }
         println!(
-            "| {g:?} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {:.3} | {} | {} |",
+            "| {g:?} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {:.3} | {} | {} |",
             t.total(),
             t.chord_tone,
             t.passing,
@@ -76,6 +76,7 @@ fn nct_report() {
             t.suspension,
             t.anticipation,
             t.escape,
+            t.tension,
             t.floating,
             t.floating as f64 / t.total() as f64,
             t.held_clash,
@@ -599,4 +600,140 @@ fn euro_lines_report() {
             f(sp)
         );
     }
+}
+
+/// メロディのコードに対する動きの似かより (docs/melody.md 8 章・docs/variety.md 12 章):
+/// 強拍・全音のコード内の位置、音程の 2-gram、2 小節の輪郭、コードの変わり目で同じ音を保つ割合をジャンルごとに平均し、
+/// 曲どうしの余弦類似度をジャンル内・ジャンル間で平均する。曲数は `MOTION_SEEDS` (既定 30、seed 1〜N)。
+/// `cargo test --release -p ibgm-compose -- --ignored --nocapture melody_motion_report`
+#[test]
+#[ignore]
+fn melody_motion_report() {
+    use super::super::melody::{Motion, cosine, motion};
+    let n: u64 = std::env::var("MOTION_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30);
+    let all: Vec<(Genre, Vec<Motion>)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .iter()
+            .map(|&g| sc.spawn(move || (g, (1..=n).map(|s| motion(g, s)).collect())))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    const DEG: [&str; 8] = ["R", "3", "5", "7", "9", "11", "13", "他"];
+    let header = |what: &str| {
+        println!(
+            "| {what} | 曲数 | 強拍 {} | 全音 9・11・13 | 輪郭 上・下・山・谷・平 | 保つ | ペンタ |",
+            DEG.join(" ")
+        );
+        println!("|---|---|---|---|---|---|---|");
+    };
+    let print_row = |label: String, ms: &[&Motion]| {
+        let k = ms.len().max(1) as f64;
+        let avg = |f: &dyn Fn(&Motion) -> f64| ms.iter().map(|m| f(m)).sum::<f64>() / k;
+        let row = |r: std::ops::Range<usize>, f: &dyn Fn(&Motion, usize) -> f64| {
+            r.map(|i| format!("{:.2}", avg(&|m| f(m, i))))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        println!(
+            "| {label} | {} | {} | {} | {} | {:.2} | {:.2} |",
+            ms.len(),
+            row(0..8, &|m, i| m.strong[i]),
+            row(4..7, &|m, i| m.all[i]),
+            row(0..5, &|m, i| m.contour[i]),
+            avg(&|m| m.hold),
+            avg(&|m| m.penta)
+        );
+    };
+    header("genre");
+    for (g, ms) in &all {
+        print_row(format!("{g:?}"), &ms.iter().collect::<Vec<_>>());
+    }
+    // 動きの型ごと (素材が 1 つのジャンルだけ: ユーロビート・チップチューンは素材ごとに型が違うので除く)
+    println!();
+    header("動きの型");
+    let single: Vec<&Motion> = all
+        .iter()
+        .filter(|(g, _)| !matches!(g, Genre::Eurobeat | Genre::Chiptune))
+        .flat_map(|(_, ms)| ms.iter())
+        .collect();
+    let mut kinds: Vec<crate::compose::melody::Motion> = single
+        .iter()
+        .filter_map(|m| m.kinds.first().copied())
+        .collect();
+    kinds.sort();
+    kinds.dedup();
+    for k in kinds {
+        let ms: Vec<&Motion> = single
+            .iter()
+            .copied()
+            .filter(|m| m.kinds.first() == Some(&k))
+            .collect();
+        print_row(format!("{k:?}"), &ms);
+    }
+    // 曲どうしの類似度 (特徴ごと。保つ割合は 1 − 差)
+    type Feat<'a> = (&'a str, &'a dyn Fn(&Motion) -> Vec<f64>);
+    let feats: [Feat; 5] = [
+        ("強拍の位置", &|m| m.strong.to_vec()),
+        ("全音の位置", &|m| m.all.to_vec()),
+        ("音程 2-gram", &|m| m.ngram.clone()),
+        ("輪郭", &|m| m.contour.to_vec()),
+        ("保つ", &|m| vec![m.hold]),
+    ];
+    let sim = |a: &Motion, b: &Motion| -> Vec<f64> {
+        feats
+            .iter()
+            .map(|(_, f)| {
+                let (x, y) = (f(a), f(b));
+                if x.len() == 1 {
+                    1.0 - (x[0] - y[0]).abs()
+                } else {
+                    cosine(&x, &y)
+                }
+            })
+            .collect()
+    };
+    let mut within = vec![0.0; feats.len()];
+    let mut between = vec![0.0; feats.len()];
+    let (mut nw, mut nb) = (0.0, 0.0);
+    let names: Vec<&str> = feats.iter().map(|f| f.0).collect();
+    println!();
+    println!("| genre | ジャンル内の類似度 ({}) |", names.join(" / "));
+    println!("|---|---|");
+    for (gi, (g, ms)) in all.iter().enumerate() {
+        let mut w = vec![0.0; feats.len()];
+        let mut c = 0.0;
+        for i in 0..ms.len() {
+            for j in i + 1..ms.len() {
+                for (x, s) in w.iter_mut().zip(sim(&ms[i], &ms[j])) {
+                    *x += s;
+                }
+                c += 1.0;
+            }
+            for (_, ms2) in all.iter().skip(gi + 1) {
+                for m2 in ms2 {
+                    for (x, s) in between.iter_mut().zip(sim(&ms[i], m2)) {
+                        *x += s;
+                    }
+                    nb += 1.0;
+                }
+            }
+        }
+        for (a, x) in within.iter_mut().zip(&w) {
+            *a += x;
+        }
+        nw += c;
+        let w: Vec<String> = w.iter().map(|x| format!("{:.3}", x / c)).collect();
+        println!("| {g:?} | {} |", w.join(" / "));
+    }
+    let f = |v: &[f64], n: f64| {
+        v.iter()
+            .map(|x| format!("{:.3}", x / n))
+            .collect::<Vec<_>>()
+            .join(" / ")
+    };
+    println!("| (全ジャンル) ジャンル内 | {} |", f(&within, nw));
+    println!("| (全ジャンル) ジャンル間 | {} |", f(&between, nb));
 }

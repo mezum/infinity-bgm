@@ -16,6 +16,8 @@ pub struct MelodyStats {
     pub notes: usize,
     /// 強拍 (1・3 拍目の頭) の音のうちコードトーンの割合
     pub strong_chord_tone: f64,
+    /// 強拍の音のうち、コードトーンか構成音と半音でぶつからない音 (テンション) の割合
+    pub strong_stable: f64,
     /// 最低音・最高音 (MIDI)
     pub lowest: i32,
     pub highest: i32,
@@ -72,8 +74,9 @@ impl fmt::Display for MelodyStats {
         writeln!(f, "メロディ {} 音", self.notes)?;
         writeln!(
             f,
-            "  強拍のコードトーン率 {:.2} / 音域 {}〜{} (セクション内 最大 {} 半音) / 同音連続 最長 {} (隣接同音率 {:.2})",
+            "  強拍のコードトーン率 {:.2} (テンション込み {:.2}) / 音域 {}〜{} (セクション内 最大 {} 半音) / 同音連続 最長 {} (隣接同音率 {:.2})",
             self.strong_chord_tone,
+            self.strong_stable,
             self.lowest,
             self.highest,
             self.section_range,
@@ -500,7 +503,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
         highest: i32::MIN,
         ..Default::default()
     };
-    let (mut strong, mut strong_ct) = (0, 0);
+    let (mut strong, mut strong_ct, mut strong_stable) = (0, 0, 0);
     let (mut pairs, mut same) = (0, 0);
     let (mut leaps, mut recovered) = (0, 0);
     let mut rhythms: BTreeMap<(String, usize), Vec<i32>> = BTreeMap::new();
@@ -555,8 +558,12 @@ pub fn analyze(s: &Score) -> MelodyStats {
             let in_bar = e.beat - cx.bar_start[bar];
             if (in_bar - in_bar.round()).abs() < 1e-6 && (in_bar.round() as i32) % 2 == 0 {
                 strong += 1;
-                if e.mask >> e.midi.rem_euclid(12) & 1 == 1 {
+                let pc = e.midi.rem_euclid(12);
+                if e.mask >> pc & 1 == 1 {
                     strong_ct += 1;
+                    strong_stable += 1;
+                } else if ![1, 11].iter().any(|d| e.mask >> ((pc + d) % 12) & 1 == 1) {
+                    strong_stable += 1;
                 }
             }
             rhythms
@@ -627,6 +634,7 @@ pub fn analyze(s: &Score) -> MelodyStats {
         climax / phrases as f64
     };
     st.strong_chord_tone = ratio(strong_ct, strong);
+    st.strong_stable = ratio(strong_stable, strong);
     st.same_pitch_ratio = ratio(same, pairs);
     st.leap_recovery = ratio(recovered, leaps);
     let mut freq: BTreeMap<&Vec<i32>, usize> = BTreeMap::new();
@@ -924,6 +932,9 @@ pub struct Nct {
     pub anticipation: usize,
     /// 逸音: 順次で入り、反対向きの跳躍でコードトーンへ離れる
     pub escape: usize,
+    /// テンション: 上のどれでもないが、そのときのコードの構成音と半音でぶつからない音 (9・11・13 度など。
+    /// メロディの動きの型 `melody::Motion` が意図して置く。docs/melody.md 8 章)
+    pub tension: usize,
     /// 説明できない非和声音 (跳躍で入って跳躍で出る、解決しない、フレーズの終わりの非和声音など)
     pub floating: usize,
     /// コードトーンとして鳴り始め、1 拍以上伸びたまま次のコードの構成音と半音でぶつかる音
@@ -942,6 +953,7 @@ impl Nct {
             + self.suspension
             + self.anticipation
             + self.escape
+            + self.tension
             + self.floating
     }
     pub fn add(&mut self, o: &Nct) {
@@ -953,6 +965,7 @@ impl Nct {
         self.suspension += o.suspension;
         self.anticipation += o.anticipation;
         self.escape += o.escape;
+        self.tension += o.tension;
         self.floating += o.floating;
         self.held_clash += o.held_clash;
         self.leap_chain += o.leap_chain;
@@ -970,6 +983,7 @@ pub enum NctKind {
     Suspension,
     Anticipation,
     Escape,
+    Tension,
     Floating,
 }
 
@@ -977,8 +991,25 @@ fn is_ct(e: &Ev) -> bool {
     e.mask >> e.midi.rem_euclid(12) & 1 == 1
 }
 
-/// 1 本のメロディ (時刻順) の i 番目の音を分類する
+/// 1 本のメロディ (時刻順) の i 番目の音を分類する。経過音などで説明できない非和声音のうち、
+/// 構成音と半音でぶつからない音はテンションとする
 pub(crate) fn classify(ev: &[Ev], i: usize) -> NctKind {
+    match classify_motion(ev, i) {
+        NctKind::Floating => {
+            let e = &ev[i];
+            let pc = e.midi.rem_euclid(12);
+            if [1, 11].iter().any(|d| e.mask >> ((pc + d) % 12) & 1 == 1) {
+                NctKind::Floating
+            } else {
+                NctKind::Tension
+            }
+        }
+        k => k,
+    }
+}
+
+/// 前後の音の動きによる分類 ([`classify`])
+fn classify_motion(ev: &[Ev], i: usize) -> NctKind {
     let e = &ev[i];
     if is_ct(e) {
         return NctKind::ChordTone;
@@ -1039,6 +1070,7 @@ pub fn nct(s: &Score) -> Nct {
                 NctKind::Suspension => r.suspension += 1,
                 NctKind::Anticipation => r.anticipation += 1,
                 NctKind::Escape => r.escape += 1,
+                NctKind::Tension => r.tension += 1,
                 NctKind::Floating => r.floating += 1,
             }
             let e = &ev[i];

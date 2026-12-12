@@ -54,6 +54,8 @@ pub(crate) static DEEP: Style = Style {
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.05,
+    motions: crate::compose::melody::DEEP_MOTIONS,
+    motion: crate::compose::melody::Motion::Chord,
 };
 
 fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {

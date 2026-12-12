@@ -1111,6 +1111,105 @@ eurobeat seed 2 の A メロ 1・B メロ 1 (33〜48 小節) と A メロ 2・B 
 構成音・MIDI 52 以上・ベロシティ 70 未満、拍の頭に旋律の打がある)。`eurobeat_chorus_chops` の同じ高さの対は、サビの連打を分散和音にした曲では
 0.25 以上 (ほかは 0.4 以上のまま)。`eurobeat_underpin` は分散和音の打も和音の打に数える。`four_bar_grid` は分散和音の clip を飾りとして飛ばす。
 
+## 6.16 コードに対する動き方の型 (2026-12)
+
+### 原因: どのジャンルも同じ骨格の選び方だった
+
+計測 (`melody_motion_report`、30 シード) では、変更前は全ジャンルで:
+
+- 強拍の音はほぼすべて三和音の音 (根音・3 度・5 度がおよそ 3 分の 1 ずつ。0.97〜1.00)。9 / 11 / 13 度は 0
+- 輪郭はアーチが 0.4〜0.7 を占める
+- コードが変わっても前の音を保つ (共通音) ことは少ない (0.20)
+- 強拍の度数の分布のコサイン類似度は、同じジャンルの曲どうし 0.887、違うジャンルの曲どうし 0.872 でほとんど差が無い
+
+骨格音の選び方 (`pick_ct`) が全ジャンル共通で、3 度 0.6 > 5 度 0.4 > 根音 0.3 のボーナスしかなかったため。
+リズムと音型はジャンルごとに違っても、「コードに対してどう動くか」は 1 種類だった。
+
+### 調べたこと (要点と出典)
+
+- モチーフは反復・移高・反行・拡大縮小で展開する (M1)。文 (sentence) と楽節 (period) (M2)、SRDC / AABA (M3)
+- 頂点は曲の 3 分の 2 前後に 1 回 (M4)。輪郭はアーチだけでなく下行・上行・波・谷がある (U9、M5)
+- 非和声音の分類 (経過・刺繍・倚音・掛留・先取・逸音) (M6)
+- 旋律と和声の「離婚」: ポップスでは旋律がコードの外の音 (特にペンタトニック) を強拍に置いたまま進むことが多い (M7)
+- Hooktheory の「緊張」は、旋律の音がコードの構成音でない割合 (9・11・13 度を含む) で測る (M8)
+- ジャズのガイドトーン (3 度・7 度) は、コードが変わるとき半音か全音で次の 3 度・7 度へ動く (M9)
+- 掛留: 前のコードの音を保ち、次のコードでぶつかってから下へ解決する (M10)
+- 同じモチーフをコードが変わっても高さを変えずに繰り返すと、和声が旋律の意味を変える (M11)。上のペダル音 (M12)。
+  ディープハウスのコードは共通音を保ったまま動く (Kerri Chandler、M13)
+- ペンタトニックはどのコードにも合わせやすい (M14)。ロックの旋律はペンタトニックの和集合 (M15)
+- ジャンル: トランスは分散和音と長い音 (M16、U18)、ユーロビートはサビがコードトーンの 4 分・8 分 (M17)、
+  シンセウェーブは長い保持音のフック (M18)、チップチューンは分散和音 (M19)、メロディックダブステップ (M20)
+- 数値が得られなかったもの: Hooktheory 全体のコードトーン率、Temperley & de Clercq の表 (PDF が読めない)、Huron の輪郭の割合
+
+### 実装: 5 つの型
+
+曲ごとに (ユーロビートはリフ・A メロ・サビごと、チップチューンは A・B ごと) 型を 1 つ選ぶ。乱数は別名の系列 `melody-motion`。
+型は骨格音の候補・ボーナスと輪郭の候補を変える (`Motion`、`Style::with_motion`、`motion_bonus`)。
+
+| 型 | 骨格音 | 輪郭 |
+|---|---|---|
+| Chord (従来) | 三和音の 3 度 > 5 度 > 根音 | ジャンルのまま |
+| Guide | 3 度・7 度 (無ければ 7 度・11 度のテンション)。前の音を保つより半音・全音で動く | 下行・波・谷 |
+| Common | 前のコードの音 (ペダル: 音域の中で多くの構造位置で使える音) を保つ | 波・下行 |
+| Tension | 9 度 > 11 度 > 13 度 (コードトーンと半音でぶつからないもの) | 上行・谷・アーチ |
+| Penta | 主音のペンタトニック (長調 1 2 3 5 6、短調 1 3 4 5 7) に限る | ジャンルのまま |
+
+テンションとして残してよい音 (`tension_ok`): スケールの音で、コードトーンでなく、どの構成音とも半音でぶつからず、根音から 2・5・9・10 半音。
+sus のコードの上の 3 度は (経過音でも) 残さない。`tidy` はこの音を `Role::Tension` として消さない。
+
+ジャンルごとの重み (重みの小さい型は「たまに出る」):
+
+| ジャンル | Chord | Guide | Common | Tension | Penta |
+|---|---|---|---|---|---|
+| トランス | 0.3 | 0.15 | 0.2 | 0.15 | 0.2 |
+| ハウス | 0.3 | 0.1 | 0.3 | 0.1 | 0.2 |
+| EDM | 0.3 | | 0.2 | 0.15 | 0.35 |
+| ユーロビート リフ | 0.4 | | 0.3 | | 0.3 |
+| ユーロビート A メロ | 0.4 | 0.3 | | | 0.3 |
+| ユーロビート サビ | 0.45 | 0.2 | | 0.15 | 0.2 |
+| チップチューン | 0.45 | | 0.2 | | 0.35 |
+| シンセウェーブ | 0.25 | 0.25 | 0.25 | 0.25 | |
+| ニューディスコ | 0.3 | 0.3 | | 0.2 | 0.2 |
+| ダブステップ | 0.3 | | 0.25 | 0.2 | 0.25 |
+| テクノ | 0.3 | | 0.35 | 0.15 | 0.2 |
+| ディープハウス | 0.2 | 0.25 | 0.25 | 0.3 | |
+
+- チップチューンはガイドトーンを使わない (三角波のウォーキングベース tri_walk の 6 度が、旋律の 7 度と半音でぶつかる)
+- ユーロビートの B メロ (`EURO_B`) は骨格音を `pick_ct` で選ばないので Chord のまま
+
+付随する変更:
+
+- ビルドのロール (`build_roll`) は断片の中で直前と同じ高さの音を 3 度上へ移す (共通音保持で同じ高さが続くと、詰めたロールが 1 音の連打になり、
+  残響が溜まってドロップ前のギャップの「間」を埋める。trance seed 1 のギャップの余韻 −17.1 → −21.8 dB、直前 −12.4 dB)
+- `climax_colors` (サビ頭の sus の色付け) は、ほかの旋律の音がその和音の 3 度を鳴らすなら付けない
+- `melody_quality` は強拍の判定を「コードトーン 0.5 以上」と「コードトーン・テンション (半音でぶつからない音) 0.8 以上」に分け、
+  平均を 20 曲で見る (型で曲ごとのばらつきが増えたため)。`climax_alignment` も 20 曲で見る
+
+数値は `docs/variety.md` 12 章。
+
+### 出典
+
+- M1 https://musictheory.pugetsound.edu/mt21c/MelodicAlteration.html
+- M2 https://viva.pressbooks.pub/openmusictheory/ (hybrid-pedagogy の sentence / period の章)
+- M3 https://human.libretexts.org/ (OMT 2e 7.03 SRDC / AABA)
+- M4 https://www.secretsofsongwriting.com/?p=7963
+- M5 https://en.wikipedia.org/wiki/Melodic_motion
+- M6 https://musictheory.pugetsound.edu/mt21c/NonChordTonesIntroduction.html
+- M7 https://www.ethanhein.com/wp/2024/ (melodic-harmonic divorce)
+- M8 https://forum.hooktheory.com/t/4847 、https://www.hooktheory.com/song-metrics/about
+- M9 https://www.learnjazzstandards.com/ (guide tones)
+- M10 https://mt4e.substack.com/ (suspension melodies)
+- M11 https://www.secretsofsongwriting.com/2019/02/13/
+- M12 https://www.musicradar.com/ (10 ways)
+- M13 https://www.attackmagazine.com/technique/ (kerri-chandler-chords-part2)
+- M14 https://www.secretsofsongwriting.com/2012/05/08/
+- M15 https://mtosmt.org/issues/mto.23.29.1/mto.23.29.1.heetderks.html
+- M16 https://www.myloops.net/?p=4255
+- M17 https://en.wikipedia.org/wiki/Eurobeat
+- M18 https://www.edmprod.com/how-to-make-synthwave/
+- M19 https://www.nesdev.org/wiki/Arpeggio
+- M20 suno の記事 (検索要約)
+
 ## 7. 既知の問題と妥協点
 
 - 耳では確かめていない。数値と譜面の目視だけで、「跳躍が増えてランダムに聞こえないか」は聴いて確認する必要がある

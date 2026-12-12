@@ -37,6 +37,9 @@ pub(crate) enum Role {
     Appoggiatura,
     /// アウフタクト
     Pickup,
+    /// 意図したテンション (コードトーンでないが、構成音と半音でぶつからない 9・11・13 度など)。動きの型
+    /// ([`Motion`]) が骨格音やペンタトニックの弱拍に置く。仕上げ (`tidy`) は、そのときのコードと半音でぶつからない限り残す
+    Tension,
     /// 長い音を 16 分の連打に刻んだ 2 打目以降 (ユーロビートのサビと A / B / C メロ。`chop_euro`)
     Repeat,
     /// ビルドのロールの最後の段: 16 分の枠を 32 分 2 打で鳴らす (`build_roll`・`to_seq`)
@@ -82,12 +85,95 @@ impl Note {
     }
 }
 
+/// メロディの「コードに対する動き方」の型 (docs/melody.md 8 章)。素材 (主題・リフ・A メロなど) ごとに、
+/// ジャンルの重み ([`Style::motions`]) で専用の乱数 (`melody-motion`) から 1 つ選ぶ。骨格音 (強拍・長い音) の選び方を変える
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Motion {
+    /// コードトーン着地 (従来): 骨格音は三和音の構成音 (3 度 > 5 度 > 根音)
+    Chord,
+    /// ガイドトーン: 骨格音は 3 度と 7 度 (7 度はぶつからなければ三和音の上でも) を好み、コードが変わっても順次か同音で繋ぐ
+    Guide,
+    /// 共通音保持 (ペダル): コードが変わっても、ぶつからない限り骨格音の高さを保つ (1 音のフックを進行の上で鳴らし続ける)
+    Common,
+    /// テンション着地: 骨格音に 9・11・13 度 (構成音と半音でぶつからないもの) を多く使う。終止音はコードトーン
+    Tension,
+    /// ペンタトニック: 骨格音も弱拍もキーの 5 音音階 (長調系は 4・7 度、短調系は 2・6 度を抜く) の音だけ
+    Penta,
+}
+
+impl Motion {
+    /// テンション (コードトーンでない骨格音) を使うか
+    fn tensions(self) -> bool {
+        self != Motion::Chord
+    }
+}
+
+// sound/ の各ジャンルの Style の動きの型の重み (docs/melody.md 8.3)
+/// シンセウェイヴ: 長音が進行の上でテンションや共通音になる型を多めに
+pub(crate) const SYNTHWAVE_MOTIONS: &[(Motion, f64)] = &[
+    (Motion::Chord, 0.25),
+    (Motion::Guide, 0.25),
+    (Motion::Tension, 0.25),
+    (Motion::Common, 0.25),
+];
+/// ニューディスコ: ガイドトーン (コード進行をなぞる歌メロ風) とペンタトニック
+pub(crate) const DISCO_MOTIONS: &[(Motion, f64)] = &[
+    (Motion::Chord, 0.3),
+    (Motion::Guide, 0.3),
+    (Motion::Penta, 0.2),
+    (Motion::Tension, 0.2),
+];
+/// ダブステップ (メロディック): ペンタトニックと共通音
+pub(crate) const DUB_MOTIONS: &[(Motion, f64)] = &[
+    (Motion::Chord, 0.3),
+    (Motion::Penta, 0.25),
+    (Motion::Tension, 0.2),
+    (Motion::Common, 0.25),
+];
+/// テクノ: 短いモチーフを進行の上で保つ型が主
+pub(crate) const TECHNO_MOTIONS: &[(Motion, f64)] = &[
+    (Motion::Common, 0.35),
+    (Motion::Penta, 0.2),
+    (Motion::Chord, 0.3),
+    (Motion::Tension, 0.15),
+];
+/// ディープハウス: 9 度・11 度の響きとガイドトーン
+pub(crate) const DEEP_MOTIONS: &[(Motion, f64)] = &[
+    (Motion::Tension, 0.3),
+    (Motion::Guide, 0.25),
+    (Motion::Common, 0.25),
+    (Motion::Chord, 0.2),
+];
+
+/// ペンタトニックの音か (キーのスケールの 3 度が長 3 度なら 1・2・3・5・6 度、そうでなければ 1・3・4・5・7 度)
+pub(crate) fn penta(h: &Harm, step: i32) -> bool {
+    let s = step.rem_euclid(7);
+    if h.scale.semis(2) == 4 {
+        matches!(s, 0 | 1 | 2 | 4 | 5)
+    } else {
+        matches!(s, 0 | 2 | 3 | 4 | 6)
+    }
+}
+
+/// コードトーンでないが置いてよい音 (テンション): スケールの音で、そのときのコードの構成音と半音でぶつからない。
+/// スケール外の構成音を持つ彩りの和音 (借用和音など) の上では使わない
+pub(crate) fn tension_ok(h: &Harm, t: i32, step: i32) -> bool {
+    // 根音から 9 度・11 度・13 度・短 7 度だけ (3 度は sus のコードで sus の音を打ち消すので使わない)
+    !h.is_ct(t, step)
+        && !h.rubs(t, step)
+        && !h.color(t)
+        && h.alt(t, step) == 0
+        && matches!(h.rel(t, step), 2 | 5 | 9 | 10)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Contour {
     Arch,
     Rise,
     Descend,
     Wave,
+    /// 逆アーチ (谷): 高く始めて中ほどで下がり、また上がる
+    Valley,
 }
 
 impl Contour {
@@ -98,6 +184,7 @@ impl Contour {
             Contour::Rise => 0.25 + 0.6 * x,
             Contour::Descend => 0.8 - 0.55 * x,
             Contour::Wave => 0.5 + 0.25 * (2.0 * PI * x).sin(),
+            Contour::Valley => 0.75 - 0.5 * (PI * x).sin(),
         }
     }
 }
@@ -122,6 +209,7 @@ pub(crate) enum Op {
 }
 
 /// ジャンル (パート) ごとのメロディの語法。値は docs/genres.md 7.3 の表を元にしている。
+#[derive(Clone, Copy)]
 pub(crate) struct Style {
     /// 1 小節のリズム型。`x` = 発音、`-` = 伸ばす、`.` = 休符 (16 分 × 16)
     pub cells: &'static [&'static str],
@@ -169,6 +257,31 @@ pub(crate) struct Style {
     pub figures: &'static [(Figure, f64)],
     /// 分散和音 (Arp) でオクターブ跳躍する確率
     pub p_oct: f64,
+    /// 動きの型 ([`Motion`]) の重み (素材ごとに 1 つ選ぶ)
+    pub motions: &'static [(Motion, f64)],
+    /// 選んだ動きの型 (静的な定義では `Motion::Chord`。素材を作るときに [`Style::with_motion`] で差し替える)
+    pub motion: Motion,
+}
+
+impl Style {
+    /// 動きの型を専用の乱数で選んだ写し (主の乱数は引かない)
+    pub(crate) fn with_motion(&self, rng: &mut Rng) -> Style {
+        let motion = *rng.weighted(self.motions);
+        // 輪郭の候補も型に合わせる (ガイドトーンは下行・波・谷、共通音は波と下行、テンションは上行・谷・山)。
+        // 輪郭が 1 つに決まっているスタイル (ユーロビートのサビ・B メロ) はジャンルの型なので変えない
+        let contours: &'static [Contour] = match motion {
+            _ if self.contours.len() < 2 => self.contours,
+            Motion::Guide => &[Contour::Descend, Contour::Wave, Contour::Valley],
+            Motion::Common => &[Contour::Wave, Contour::Wave, Contour::Descend],
+            Motion::Tension => &[Contour::Rise, Contour::Valley, Contour::Arch],
+            Motion::Chord | Motion::Penta => self.contours,
+        };
+        Style {
+            motion,
+            contours,
+            ..*self
+        }
+    }
 }
 
 use Op::*;
@@ -222,6 +335,14 @@ pub(crate) static TRANCE: Style = Style {
         (Figure::Repeat, 0.25),
     ],
     p_oct: 0.15,
+    motions: &[
+        (Motion::Chord, 0.3),
+        (Motion::Guide, 0.15),
+        (Motion::Common, 0.2),
+        (Motion::Tension, 0.15),
+        (Motion::Penta, 0.2),
+    ],
+    motion: Motion::Chord,
 };
 
 pub(crate) static HOUSE: Style = Style {
@@ -261,6 +382,14 @@ pub(crate) static HOUSE: Style = Style {
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.1,
+    motions: &[
+        (Motion::Chord, 0.3),
+        (Motion::Common, 0.3),
+        (Motion::Penta, 0.2),
+        (Motion::Tension, 0.1),
+        (Motion::Guide, 0.1),
+    ],
+    motion: Motion::Chord,
 };
 
 pub(crate) static EDM: Style = Style {
@@ -301,6 +430,13 @@ pub(crate) static EDM: Style = Style {
         (Figure::Arp, 0.2),
     ],
     p_oct: 0.3,
+    motions: &[
+        (Motion::Chord, 0.3),
+        (Motion::Penta, 0.35),
+        (Motion::Common, 0.2),
+        (Motion::Tension, 0.15),
+    ],
+    motion: Motion::Chord,
 };
 
 /// シンセリフ: 16 分の粒を 8 分休符・16 分休符で区切る (docs/genres.md 4.6)。8 分は区切りの前だけ
@@ -341,6 +477,12 @@ pub(crate) static EURO_RIFF: Style = Style {
         (Figure::Repeat, 0.15),
     ],
     p_oct: 0.3,
+    motions: &[
+        (Motion::Chord, 0.4),
+        (Motion::Common, 0.3),
+        (Motion::Penta, 0.3),
+    ],
+    motion: Motion::Chord,
 };
 
 /// サビ (歌メロ相当)。シンセリードがユニゾンで重なる前提で、リフのように 8 分と 16 分で刻む (docs/melody.md 6.7):
@@ -385,6 +527,13 @@ pub(crate) static EURO_SABI: Style = Style {
         (Figure::Arp, 0.25),
     ],
     p_oct: 0.15,
+    motions: &[
+        (Motion::Chord, 0.45),
+        (Motion::Guide, 0.2),
+        (Motion::Penta, 0.2),
+        (Motion::Tension, 0.15),
+    ],
+    motion: Motion::Chord,
 };
 
 pub(crate) static EURO_A: Style = Style {
@@ -411,6 +560,12 @@ pub(crate) static EURO_A: Style = Style {
     forms: &[&[Same, Seq, Same, Tail]],
     figures: &[(Figure::Repeat, 0.5), (Figure::Line, 0.5)],
     p_oct: 0.0,
+    motions: &[
+        (Motion::Chord, 0.4),
+        (Motion::Guide, 0.3),
+        (Motion::Penta, 0.3),
+    ],
+    motion: Motion::Chord,
 };
 
 pub(crate) static EURO_B: Style = Style {
@@ -441,6 +596,9 @@ pub(crate) static EURO_B: Style = Style {
         (Figure::Repeat, 0.25),
     ],
     p_oct: 0.1,
+    // B メロ (`pre_chorus`) は骨格音の選び方を使わない
+    motions: &[(Motion::Chord, 1.0)],
+    motion: Motion::Chord,
 };
 
 pub(crate) static CHIP: Style = Style {
@@ -484,6 +642,14 @@ pub(crate) static CHIP: Style = Style {
         (Figure::Repeat, 0.2),
     ],
     p_oct: 0.2,
+    // ガイドトーン (7 度を好む) は使わない: 三角波のウォーキングベース (tri_walk の 1-3-5-6) の 6 度が
+    // 旋律の 7 度と半音でぶつかる
+    motions: &[
+        (Motion::Chord, 0.45),
+        (Motion::Penta, 0.35),
+        (Motion::Common, 0.2),
+    ],
+    motion: Motion::Chord,
 };
 
 // ---------------------------------------------------------------------------
@@ -602,6 +768,42 @@ fn structural(st: &Style, n: &Note, last: bool) -> bool {
     is_strong(st, n.start) || n.len >= 4 || last
 }
 
+/// 骨格音の候補 `c` の加点 (動きの型ごとの、コード内の位置の好み)
+fn motion_bonus(mo: Motion, h: &Harm, t: i32, c: i32) -> f64 {
+    let ti = h.tone_index(t, c);
+    let rel = h.rel(t, c);
+    match mo {
+        Motion::Chord | Motion::Common | Motion::Penta => match ti {
+            Some(1) => 0.6,
+            Some(2) => 0.4,
+            Some(0) => 0.3,
+            Some(_) => 0.1,
+            // テンション (ペンタトニック・共通音で使うときだけ。コードトーンより控えめ)
+            None => 0.0,
+        },
+        // 3 度と 7 度 (三和音の上の 7 度はテンションとして)
+        Motion::Guide => match (ti, rel) {
+            (Some(1), _) | (Some(3), _) => 0.8,
+            (None, 10 | 11) => 0.7,
+            (Some(2), _) => 0.15,
+            (Some(0), _) => 0.0,
+            (Some(_), _) => 0.1,
+            (None, _) => -0.3,
+        },
+        // 9 度 > 11 度 > 13 度
+        Motion::Tension => match (ti, rel) {
+            (None, 2) => 1.0,
+            (None, 5) => 0.8,
+            (None, 9) => 0.7,
+            (None, _) => 0.3,
+            (Some(3), _) => 0.4,
+            (Some(1), _) => 0.3,
+            (Some(2), _) => 0.1,
+            _ => 0.0,
+        },
+    }
+}
+
 /// コードトーンを 1 つ選ぶ。cad が指定されていれば、そのスケール度数 (0 始まり) に限る
 #[allow(clippy::too_many_arguments)]
 fn pick_ct(
@@ -613,11 +815,21 @@ fn pick_ct(
     target: f64,
     cad: Option<&[i32]>,
     repeat_ok: bool,
+    pedal: Option<i32>,
 ) -> i32 {
+    let mo = st.motion;
+    // コードが変わった直後か (前の骨格音の高さを保つと共通音になる)
+    let changed = t > 0 && h.chord_id(t) != h.chord_id(t - 1);
     for pass in 0..3 {
         let mut best: Option<(f64, i32)> = None;
         for c in (st.lo - 2)..=(st.hi + 2) {
-            if !h.is_ct(t, c) {
+            let ct = h.is_ct(t, c);
+            // 終止音 (cad) はコードトーンだけ
+            let tension = !ct && mo.tensions() && cad.is_none() && tension_ok(h, t, c);
+            if !ct && !tension {
+                continue;
+            }
+            if pass < 2 && mo == Motion::Penta && !penta(h, c) {
                 continue;
             }
             if pass < 2 && (c - prev).abs() > st.max_leap {
@@ -629,15 +841,22 @@ fn pick_ct(
             {
                 continue;
             }
-            let bonus = match h.tone_index(t, c) {
-                Some(1) => 0.6,
-                Some(2) => 0.4,
-                Some(0) => 0.3,
-                _ => 0.1,
+            let bonus = motion_bonus(mo, h, t, c);
+            // ガイドトーンは順次で繋ぐので跳躍を強く減点する
+            let w = if mo == Motion::Guide { 0.6 } else { 0.28 };
+            // 共通音保持は輪郭の目標より高さを保つことを優先する
+            let tw = if mo == Motion::Common { 0.5 } else { 1.0 };
+            let mut s = -tw * (c as f64 - target).abs() - w * (c - prev).abs() as f64
+                + bonus
+                + rng.f() * 0.9;
+            let hold = match mo {
+                Motion::Common => c == pedal.unwrap_or(prev),
+                Motion::Guide => c == prev && changed,
+                _ => false,
             };
-            let mut s =
-                -(c as f64 - target).abs() - 0.28 * (c - prev).abs() as f64 + bonus + rng.f() * 0.9;
-            if c == prev && !repeat_ok {
+            if hold {
+                s += if mo == Motion::Common { 2.4 } else { 0.3 };
+            } else if c == prev && !repeat_ok {
                 s -= 1.2;
             }
             if c < st.lo || c > st.hi {
@@ -870,6 +1089,24 @@ fn assign(
         let x = contour.height(0.0);
         (st.lo as f64 + (st.hi - st.lo) as f64 * x).round() as i32
     });
+    // 共通音保持の型で保つ高さ: モチーフの骨格音の位置で最も多く置ける音 (コードトーンかぶつからないテンション)。
+    // 同じ数なら輪郭の始まりの高さに近い音
+    let pedal = (st.motion == Motion::Common).then(|| {
+        let heads: Vec<i32> = (0..n)
+            .filter(|&i| structural(st, &ns[i], i == n - 1))
+            .map(|i| ns[i].start)
+            .collect();
+        let want = prev.unwrap_or(last);
+        (st.lo..=st.hi)
+            .max_by_key(|&c| {
+                let fit = heads
+                    .iter()
+                    .filter(|&&t| h.is_ct(t, c) || tension_ok(h, t, c))
+                    .count() as i32;
+                (fit, -(c - want).abs())
+            })
+            .unwrap_or(want)
+    });
     for i in 0..n {
         let s = structural(st, &ns[i], i == n - 1);
         ns[i].role = if s { Role::Chord } else { Role::Passing };
@@ -888,9 +1125,13 @@ fn assign(
             target,
             cad.filter(|_| i == n - 1),
             repeat_ok,
+            pedal,
         );
         ns[i].step = c;
         ns[i].acc = h.alt(ns[i].start, c);
+        if st.motion.tensions() && tension_ok(h, ns[i].start, c) {
+            ns[i].role = Role::Tension;
+        }
         last = c;
     }
     // 応答 (末尾変化・対照) は原型と違う音型にして、問いと答えの対比を付ける
@@ -900,6 +1141,10 @@ fn assign(
             break;
         }
         fig = *rng.weighted(st.figures);
+    }
+    // 共通音保持は骨格音が同じ高さに留まるので、弱拍は連打でなく動く声部 (順次) にする
+    if st.motion == Motion::Common && fig == Figure::Repeat {
+        fig = Figure::Line;
     }
     // 骨格音の間ごとに、3 割は別の音型を混ぜる (分散和音と順次の混合。1 つの音型だけだと
     // 3 度ばかり・2 度ばかりの単調な線になる)
@@ -915,6 +1160,7 @@ fn assign(
         let f = if rng.chance(0.3) {
             match *rng.weighted(st.figures) {
                 Figure::Pedal => Figure::Line,
+                Figure::Repeat if st.motion == Motion::Common => Figure::Line,
                 f => f,
             }
         } else {
@@ -1011,7 +1257,17 @@ fn refit(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<i32>
     let mut moved = false;
     for i in 0..ns.len() {
         let n = ns[i];
-        if n.role == Role::Chord && !h.is_ct(n.start, n.step) {
+        // テンションを使う型は、同じ音形を別のコードの上に置いたときぶつからない音ならテンションとして保つ
+        // (同じ音形を進行の上で繰り返す)。テンションが移した先でコードトーンかぶつかる音なら骨格音として扱う
+        let keep = st.motion.tensions()
+            && tension_ok(h, n.start, n.step)
+            && (st.motion != Motion::Penta || penta(h, n.step));
+        if n.role == Role::Tension && !keep {
+            ns[i].role = Role::Chord;
+        }
+        if ns[i].role == Role::Chord && !h.is_ct(n.start, n.step) && keep {
+            ns[i].role = Role::Tension;
+        } else if ns[i].role == Role::Chord && !h.is_ct(n.start, n.step) {
             let up = rng.chance(0.5);
             let ds: [i32; 4] = if up { [1, -1, 2, -2] } else { [-1, 1, -2, 2] };
             if let Some(d) = ds.iter().find(|&&d| h.is_ct(n.start, n.step + d)) {
@@ -1293,6 +1549,53 @@ fn polish(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32, len: 
     break_scales(h, line);
     place_climax(rng, st, h, line, at, len);
     limit_runs(st, h, line);
+    snap_penta(st, h, line);
+}
+
+/// ペンタトニックの型 ([`Motion::Penta`]): 5 音音階に無い音を隣の 5 音音階の音 (次の音の向きを優先。コードトーンか、
+/// 構成音と半音でぶつからない音) へ動かす。コードトーンでない音はテンションとして残す (仕上げで寄せ直さない)。
+/// アウフタクト・倚音は動かさない
+fn snap_penta(st: &Style, h: &Harm, line: &mut [Note]) {
+    if st.motion != Motion::Penta {
+        return;
+    }
+    for i in 0..line.len() {
+        let n = line[i];
+        if matches!(n.role, Role::Pickup | Role::Appoggiatura) {
+            continue;
+        }
+        let t = n.start;
+        let usable = |c: i32| penta(h, c) && (h.is_ct(t, c) || tension_ok(h, t, c));
+        let s = if usable(n.step) {
+            n.step
+        } else {
+            let d = line
+                .get(i + 1)
+                .map_or(1, |x| if x.step < n.step { -1 } else { 1 });
+            // 前の音と同じ高さに寄せると同音が増えるので、できれば避ける
+            let before = i.checked_sub(1).map(|k| line[k].step);
+            let cands = [n.step + d, n.step - d];
+            match cands
+                .iter()
+                .find(|&&c| usable(c) && Some(c) != before)
+                .or_else(|| cands.iter().find(|&&c| usable(c)))
+            {
+                Some(&c) => c,
+                None => continue,
+            }
+        };
+        line[i].step = s;
+        line[i].acc = h.alt(t, s);
+        line[i].role = if h.is_ct(t, s) {
+            if n.role == Role::Tension {
+                Role::Chord
+            } else {
+                n.role
+            }
+        } else {
+            Role::Tension
+        };
+    }
 }
 
 /// 4 分音符以上の長さの非和声音がコードトーンと半音でぶつかるなら、近くのコードトーンへ動かす
@@ -1699,6 +2002,7 @@ pub(crate) fn tease(
             l.role = Role::Chord;
         }
         refit(rng, st, h, &mut v, None);
+        snap_penta(st, h, &mut v);
         out.extend(v);
     }
     out
@@ -1728,7 +2032,14 @@ pub(crate) fn build_roll(h: &Harm, src: &[Note], src_end: i32, at: i32, bars: i3
     let Some(o) = one.first().map(|n| n.start) else {
         return vec![];
     };
-    let one = shift(&one, -o, 0);
+    let mut one = shift(&one, -o, 0);
+    // 直前と同じ高さの音は 3 度上へ (詰めたロールが 1 音の連打になると残響が溜まり、ドロップ前のギャップの間を埋める。
+    // 共通音保持などの動きの型は同じ高さを続けやすい。下でコードトーンへ寄せ直す)
+    for i in 1..one.len() {
+        if one[i].step == one[i - 1].step {
+            one[i].step += 2;
+        }
+    }
     let two = frag(last2, 2 * BAR);
     let rb = bars.min(8);
     let end = at + bars * BAR - 4;
@@ -1823,6 +2134,7 @@ pub(crate) fn vary_tail(
     break_scales(h, &mut v);
     place_climax(rng, st, h, &mut v, to, len);
     limit_runs(st, h, &mut v);
+    snap_penta(st, h, &mut v);
     v
 }
 
@@ -1960,7 +2272,10 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
         let n = line.len();
         for i in 0..n {
             let e = line[i];
-            if h.is_ct(e.start, e.step) {
+            // 動きの型が意図して置いたテンション ([`Role::Tension`]) は、そのときのコードとぶつからなければ残す
+            if h.is_ct(e.start, e.step)
+                || (e.role == Role::Tension && tension_ok(h, e.start, e.step))
+            {
                 continue;
             }
             let ct = |x: &Note| h.is_ct(x.start, x.step);
@@ -1991,6 +2306,10 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
                 }
                 _ => false,
             };
+            // sus のコードの上の 3 度は、経過音・刺繍音でも sus の音を打ち消すので残さない
+            let sus_third = !h.chord(e.start).tones.iter().any(|&x| x == 3 || x == 4)
+                && matches!(h.rel(e.start, e.step), 3 | 4);
+            let ok = ok && !sus_third;
             if ok {
                 // 経過音・刺繍音でも、コードトーンと半音でぶつかるなら 8 分までに短くする (伴奏と濁り続けない)
                 if e.len > 2 && e.role != Role::Appoggiatura && h.rubs(e.start, e.step) {
@@ -2180,6 +2499,7 @@ pub(crate) fn refit_line(rng: &mut Rng, st: &Style, h: &Harm, v: &mut [Note]) {
     soften(h, v);
     recover_leaps(st, h, v);
     limit_runs(st, h, v);
+    snap_penta(st, h, v);
 }
 
 /// 選んだ形式でフレーズ 1 つ分 (st.forms から 1 つ選ぶ)

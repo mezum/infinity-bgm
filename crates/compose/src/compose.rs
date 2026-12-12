@@ -1906,6 +1906,11 @@ impl Harm {
             .any(|d| m >> (pc + d).rem_euclid(12) & 1 == 1)
     }
 
+    /// その段の音の、そのときのコードの根音からの半音 (0〜11)
+    pub(crate) fn rel(&self, t: i32, step: i32) -> i32 {
+        (self.pc(t, step) - self.chord(t).root).rem_euclid(12)
+    }
+
     /// コードトーンなら何番目の構成音か (0 = 根音, 1 = 3 度, 2 = 5 度, 3 = 7 度 ...)
     pub(crate) fn tone_index(&self, t: i32, step: i32) -> Option<usize> {
         let c = self.chord(t);
@@ -1967,6 +1972,9 @@ struct MelTrack {
 struct Mel {
     tracks: BTreeMap<&'static str, MelTrack>,
     kime: Option<u32>,
+    /// 素材ごとに選んだメロディの動きの型 (選んだ順。計測用)
+    #[allow(dead_code)]
+    motions: Vec<melody::Motion>,
 }
 
 impl Mel {
@@ -2004,9 +2012,12 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
     let mut mel = Mel {
         tracks: BTreeMap::new(),
         kime: p.kime,
+        motions: vec![],
     };
     let first = |part: Part| p.secs.iter().find(|s| s.part == part);
     let oct = p.lead_oct;
+    // メロディの動きの型 (docs/melody.md 8 章) は専用の乱数で選び、主の乱数 (melody) の系列を変えない
+    let mut mr = Rng::new(mixed_seed(p.genre, p.seed), "melody-motion");
     // 2 フレーズ (8 + 8 小節) の主題: 2 周目は最後の単位だけ末尾変化 (docs 2.6 / 4.6)
     let theme16 = |rng: &mut Rng, st: &Style, at: i32, cad1: &[i32], cad2: &[i32]| {
         let form = pick_form(rng, st);
@@ -2037,6 +2048,8 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 Genre::DeepHouse => &sound::deephouse::DEEP,
                 _ => &HOUSE,
             };
+            let st = &st.with_motion(&mut mr);
+            mel.motions.push(st.motion);
             let house = matches!(p.genre, Genre::House | Genre::DeepHouse);
             let cad = if house { CAD_OPEN } else { CAD_TONIC };
             let drop = first(Drop).unwrap();
@@ -2180,11 +2193,17 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             }
         }
         Genre::Eurobeat => {
+            // 動きの型はリフ・A メロ・サビで別々に選ぶ
+            let riff_st = EURO_RIFF.with_motion(&mut mr);
+            let a_st = EURO_A.with_motion(&mut mr);
+            let sabi_st = EURO_SABI.with_motion(&mut mr);
+            mel.motions
+                .extend([riff_st.motion, a_st.motion, sabi_st.motion]);
             let riff_sec = first(Riff).unwrap();
-            let form = pick_form(rng, &EURO_RIFF);
+            let form = pick_form(rng, &riff_st);
             let (riff, _) = phrase(
                 rng,
-                &EURO_RIFF,
+                &riff_st,
                 h,
                 riff_sec.t(),
                 8,
@@ -2194,19 +2213,19 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 None,
             );
             let mut riff = riff;
-            if let Some(pl) = plan_pickup(rng, &EURO_RIFF, false) {
-                pickups(&EURO_RIFF, h, &mut riff, riff_sec.t(), 8, &pl);
+            if let Some(pl) = plan_pickup(rng, &riff_st, false) {
+                pickups(&riff_st, h, &mut riff, riff_sec.t(), 8, &pl);
             }
             let riff = shift(&riff, -riff_sec.t(), 0);
             let a_sec = first(AMelo).unwrap();
-            let form = pick_form(rng, &EURO_A);
-            let (mut amelo, _) = phrase(rng, &EURO_A, h, a_sec.t(), 8, form, None, CAD_HALF, None);
-            if let Some(pl) = plan_pickup(rng, &EURO_A, false) {
-                pickups(&EURO_A, h, &mut amelo, a_sec.t(), 8, &pl);
+            let form = pick_form(rng, &a_st);
+            let (mut amelo, _) = phrase(rng, &a_st, h, a_sec.t(), 8, form, None, CAD_HALF, None);
+            if let Some(pl) = plan_pickup(rng, &a_st, false) {
+                pickups(&a_st, h, &mut amelo, a_sec.t(), 8, &pl);
             }
             let amelo = shift(&amelo, -a_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
-            let (sabi, _) = theme16(rng, &EURO_SABI, sabi_sec.t(), CAD_TONIC, CAD_TONIC);
+            let (sabi, _) = theme16(rng, &sabi_st, sabi_sec.t(), CAD_TONIC, CAD_TONIC);
             // B メロ: A メロ (動きがある) とサビ (フック) の間で落ち着かせてから持ち上げる、音数の少ない上行
             let b_sec = first(BMelo).unwrap();
             let bmelo = pre_chorus(rng, &EURO_B, h, b_sec.t(), 8, first_step(&sabi), false);
@@ -2246,10 +2265,14 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             }
         }
         Genre::Chiptune => {
+            // 動きの型は主題 A と B で別々に選ぶ
+            let chip_a = CHIP.with_motion(&mut mr);
+            let chip_b = CHIP.with_motion(&mut mr);
+            mel.motions.extend([chip_a.motion, chip_b.motion]);
             let a_sec = first(ThemeA).unwrap();
-            let (a, _) = theme16(rng, &CHIP, a_sec.t(), CAD_HALF, CAD_TONIC);
+            let (a, _) = theme16(rng, &chip_a, a_sec.t(), CAD_HALF, CAD_TONIC);
             let b_sec = first(ThemeB).unwrap();
-            let (b, _) = theme16(rng, &CHIP, b_sec.t(), CAD_HALF, CAD_HALF);
+            let (b, _) = theme16(rng, &chip_b, b_sec.t(), CAD_HALF, CAD_HALF);
             for s in &p.secs {
                 // 2 周目は 1 オクターブ上 (docs 5.2 A')。B' も上げて、A' から B' のアウフタクトで
                 // 2 オクターブ近く落ちないようにする。高くなりすぎるキーでは上げない
@@ -2517,6 +2540,20 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
         let c = h.chord(n.start);
         let up = (p.scale.semis(n.step + 1) - c.root).rem_euclid(12);
         if lift && up != if q == "sus4" { 5 } else { 2 } {
+            continue;
+        }
+        // 前半でほかに 3 度を鳴らしている旋律の音があれば sus にしない (sus の音を打ち消す。動きの型で
+        // 弱拍・ほかのトラックにも 3 度が来うる)
+        let bar0 = bar as i32 * BAR;
+        let third_elsewhere = mel.tracks.iter().any(|(&k, mt)| {
+            mt.notes.iter().enumerate().any(|(j, x)| {
+                !(k == name && j == i)
+                    && x.start < half
+                    && x.end() > bar0
+                    && h.tone_index(x.start.max(bar0), x.step) == Some(1)
+            })
+        });
+        if third_elsewhere {
             continue;
         }
         // セクション内の音域は 2 オクターブまで (lift_last_drop と同じ)

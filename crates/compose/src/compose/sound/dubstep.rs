@@ -55,6 +55,8 @@ pub(crate) static DUB: Style = Style {
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.1,
+    motions: crate::compose::melody::DUB_MOTIONS,
+    motion: crate::compose::melody::Motion::Chord,
 };
 
 fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
