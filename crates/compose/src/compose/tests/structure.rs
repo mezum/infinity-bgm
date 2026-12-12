@@ -1186,3 +1186,51 @@ fn drum_grooves_keep_type() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// ビルドのベース (感想 2026-12「スネアロールで急にベースが無くなる」): 直前のセクションの最後の小節にベースの音がある
+/// ビルドは、ロールの区間 (後半。最後の小節は転調の準備の音があり得るので除く) もベースが鳴り続け、無いビルドは鳴らない
+#[test]
+fn build_keeps_bass() {
+    let mut bad = vec![];
+    let (mut with, mut without) = (0, 0);
+    for g in GENRES {
+        for seed in 1..=12 {
+            let s = generate(g, seed, &Options::default());
+            let bass = stats::expand(&s, "bass");
+            let any = |a: u32, e: u32| {
+                let (a, e) = ((a - 1) as f64 * 4.0, (e - 1) as f64 * 4.0);
+                bass.iter()
+                    .any(|x| x.beat < e - 1e-6 && x.beat + x.dur > a + 1e-6)
+            };
+            for (i, sec) in s.sections.iter().enumerate() {
+                if !sec.name.starts_with("build") {
+                    continue;
+                }
+                let prev = &s.sections[i - 1];
+                let last = prev.at + prev.bars - 1;
+                // 転調の準備の根音 (`mod_bass`。ベースが無い所に足す) はベースが鳴っていたことに数えない
+                let herald = s.tracks.iter().filter(|t| t.name == "bass").any(|t| {
+                    t.clips
+                        .iter()
+                        .any(|pl| pl.clip == "mod_bass" && pl.at.bar == last)
+                });
+                let had = !herald && any(last, last + 1);
+                let has = any(sec.at + sec.bars / 2, sec.at + sec.bars - 1);
+                if had {
+                    with += 1
+                } else {
+                    without += 1
+                }
+                if had != has {
+                    bad.push(format!(
+                        "{g:?} {seed} {}: 直前 {had}・ロール中 {has}",
+                        sec.name
+                    ));
+                }
+            }
+        }
+    }
+    println!("直前にベースのあるビルド {with}・無いビルド {without}");
+    assert!(with >= 10 && without >= 10, "{with} {without}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

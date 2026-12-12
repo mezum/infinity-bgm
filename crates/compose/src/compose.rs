@@ -3898,6 +3898,23 @@ fn kick_fade_in(b: &mut Builder, p: &Plan, s: &Sec) -> Option<KickFade> {
     Some(kind)
 }
 
+/// セクション `s` の直前のセクションの最後の小節で鳴っているベースのパターン (小節頭から整数小節の配置。
+/// フィル・キメ・アプローチの飾りは除き、4 小節目の終わりを空けた版 `*_f` は元の型に戻す)
+fn prev_bass(b: &Builder, p: &Plan, s: &Sec) -> Option<String> {
+    let i = p.secs.iter().position(|x| x.at == s.at)?;
+    let last = p.secs.get(i.checked_sub(1)?)?.end() - 1;
+    let t = b.tracks.iter().find(|t| t.name == "bass")?;
+    t.clips
+        .iter()
+        .filter(|pl| pl.param.is_none() && pl.at.beat == 1.0)
+        .filter(|pl| {
+            let body = b.clips[&pl.clip].body_len() / 4.0;
+            body.fract() == 0.0 && pl.at.bar <= last && last < pl.at.bar + pl.loops * body as u32
+        })
+        .map(|pl| pl.clip.trim_end_matches("_f").to_string())
+        .find(|c| !c.starts_with("fill_") && !c.ends_with("kime") && b.clips.contains_key(c))
+}
+
 /// 8 小節ブロックの終わりのフィル (docs 6: 4/8 小節単位の小技)
 fn fills(b: &mut Builder, s: &Sec, next: Option<Part>, rng: &mut Rng, p: f64) {
     let mut bar = s.at + 7;
@@ -4001,14 +4018,20 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.put("kick", "four_stop", last, 1);
             b.put("hat", hat16, a + half, n - half);
             b.put("ohat", "offbeat", a, half);
-            rhythm::put_bass(
-                b,
-                p,
-                s,
-                "bass",
-                a,
-                if s.part == BMelo { n - 1 } else { half },
-            );
+            // ビルド: 直前のセクションの最後の小節でベースが鳴っていれば、同じパターンのままビルドの最後まで続ける
+            // (スネアロールの間にベースが急に消えると違和感がある。ロールに合わせて細かくはしない)。
+            // 直前にベースが無ければ前半だけビルドのパターン (後半のロールはベース無し)
+            match prev_bass(b, p, s).filter(|_| s.part == Build) {
+                Some(c) => b.put("bass", &c, a, n),
+                None => rhythm::put_bass(
+                    b,
+                    p,
+                    s,
+                    "bass",
+                    a,
+                    if s.part == BMelo { n - 1 } else { half },
+                ),
+            }
             b.put("pad", pad, a, n);
             b.sweep("pad", "filter.cutoff", a, n, 1200.0, 7000.0);
             // ビルド: パッドのリバーブを深くしていき、次のセクション (ドロップ) の頭でドライ寄りに戻す

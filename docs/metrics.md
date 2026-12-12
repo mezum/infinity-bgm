@@ -179,6 +179,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: ドラムの部品の変種 (docs/sound_design.md「ドラムの部品の変種」) | 部品ごと・変種ごとの 1 発の RMS / peak の差・重心・余韻 (`drum_var_report`)、100 曲のドラムの音色の組の数と直近 5 曲に同じ組の割合 (`sameness_report`)、変種を固定したポンピング (`PUMP_KICK_VAR=0〜2 pump_report`) | 10 ジャンル × 243 通りのループで有限・peak が標準の組 + 1 dB 以下・8 kHz より上が標準 + 2 dB 以下・クラップが埋もれない (`drum_var_combos`。相性の表で弾く組は除く)、キックの全変種で `kick_punch` |
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: ドラムの刻みの変種 (docs/sound_design.md「ドラムの刻みの変種」) | 直近 5 曲に同じドラムの型 (最初のドロップの頭 4 小節の打楽器の音の頭) がある割合 (`sameness_report`) | 8 ジャンル × 20 曲のドロップでクラップ / スネアが 2 発以上の小節は 2・4 拍に音がある・裏のオープンハットが型のジャンルは 8 分の裏だけ・最初のドロップの刻みの組が 4 通り以上 (`drum_grooves_keep_type`)、構成・セットアップの既存のテスト (`four_bar_grid`・`setup_percussion_and_bass`・`break_build_kick_fade`・`*_shape`) |
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: エフェクトのチェーンの型 (docs/sound_design.md「エフェクトのチェーンの型」) | チェーンの組の種類・最頻の組の曲数・役割ごとのエントロピー (`sameness_report`。指紋は段の並び + 型の名前。組 synthwave 38 → 100・nu-disco 25 → 100・deep-house 14 → 100 など)、ジャンル × トラックのチェーンの種類と最頻の並び (`chain_report`)、10 ジャンル × 5 曲の RMS・peak・120–500 Hz・モノラル化 (`uppers_mix_report` の前後) | チップチューン以外の 9 ジャンルで全部の型を 1 回ずつ描画して NaN なし・元の曲 ±1 dB・peak 1.0 以下・モノラル化 −1.5 dB 以上 (`chain_types_sane`)、主旋律・余韻・広がりの既存のテスト (`lead_stands_out`・`lead_layers_sane`・`lead_alt_switch`・`gap_keeps_tail_and_fills`・`stereo_width_and_mono`・`master_highs`・`sound_chains`) |
+| build の時のスネアロール時に、急にベース音がなくなって違和感があるので、直前にベースがあれば、細かくしないでそのまま続けていて欲しい (docs/structure.md 3.14、2026-12) | 直前にベースのあるビルド・無いビルドの数 (`build_keeps_bass --nocapture`。10 ジャンル × 12 曲で 131 / 76) | 直前のセクションの最後の小節にベースの音があるビルドは後半もベースが鳴り、無いビルドは鳴らない (`build_keeps_bass`)。10 ジャンル × 2 曲の RMS −16.6〜−14.7 dBFS・peak −1.0 |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -295,6 +296,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `gap_keeps_tail_and_fills`
   - `gaps_and_half_time_are_short`
   - `drum_grooves_keep_type`
+  - `build_keeps_bass`
 - `melody.rs`
   - `melody_quality`
   - `seeds_differ`
