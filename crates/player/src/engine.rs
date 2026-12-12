@@ -172,8 +172,8 @@ pub struct Status {
     pub sample_rate: u32,
     pub current: Option<TrackStatus>,
     pub next: Option<TrackStatus>,
-    /// レンダリング中の曲 (タイトル, 進捗 0〜1)
-    pub rendering: Option<(String, f32)>,
+    /// レンダリング中の曲 (タイトル, ジャンル, 進捗 0〜1)。作曲 (譜面) ができた時点で入る
+    pub rendering: Option<(String, Genre, f32)>,
     /// 進行中または予定のトランジション
     pub transition: Option<TransitionInfo>,
     /// スキップを受け付けて、次の曲のレンダリングを待っている (届き次第、次の小節頭から繋ぐ)
@@ -465,7 +465,8 @@ impl Shared {
 }
 
 enum FromWorker {
-    Started(String),
+    /// 譜面ができてレンダリングを始めた (タイトル, ジャンル)
+    Started(String, Genre),
     Saved(PathBuf),
     /// レンダリングした曲と、その譜面を保存したファイル (保存に失敗したら None)
     Done(Arc<Song>, Option<PathBuf>),
@@ -630,7 +631,9 @@ impl Worker {
             }
         };
         self.after = Some(crate::compose::After::of(&score));
-        let _ = self.tx.send(FromWorker::Started(score.title.clone()));
+        let _ = self
+            .tx
+            .send(FromWorker::Started(score.title.clone(), score.genre));
         self.last_saved = None;
         match self.save(&score) {
             Ok(p) => {
@@ -1177,6 +1180,8 @@ fn run(
     let mut meter = Meter::default();
     // 波形表示用: ミキサーのブロックごとの (出力フレーム, デッキの状態)。遅延を差し引いた位置を引くため
     let mut hist: VecDeque<(u64, [Option<DeckView>; 2])> = VecDeque::new();
+    // 最後に引いた聞こえている位置 (出力フレーム。戻さない)
+    let mut heard_at = f64::NEG_INFINITY;
     let mut buf = vec![0f32; CHUNK * 2];
     let mut res_buf = Vec::with_capacity(CHUNK * 4);
     let (mut last_status, mut last_cpu) = (Instant::now(), Instant::now());
@@ -1247,7 +1252,7 @@ fn run(
         // ワーカーからの結果
         while let Ok(m) = wrx.try_recv() {
             match m {
-                FromWorker::Started(t) => st.rendering = Some((t, 0.0)),
+                FromWorker::Started(t, g) => st.rendering = Some((t, g, 0.0)),
                 FromWorker::Saved(p) => st.saved = Some(p),
                 FromWorker::Done(song, path) => {
                     st.render_secs = render_t0.elapsed().as_secs_f64();
@@ -1347,6 +1352,18 @@ fn run(
                     || o.prod.buffer().capacity() - o.prod.slots()
                         < (SCRUB_LEAD * o.rate as f64) as usize * 2
             };
+            // 音を出さない出力: 書く前に読み捨ててメーターにだけ通す。一時停止中は読まない
+            // (リングバッファが埋まってミキサーが止まる。音の出る出力と同じく位置が進まない)
+            if let Some(sink) = &mut o.sink
+                && !sh.paused.load(Relaxed)
+                && let Ok(c) = sink.read_chunk(sink.slots())
+            {
+                let (a, b) = c.as_slices();
+                for f in a.as_chunks::<2>().0.iter().chain(b.as_chunks::<2>().0) {
+                    meter.feed(f[0], f[1]);
+                }
+                c.commit_all();
+            }
             while o.prod.slots() >= need && budget > 0 && !wait(&dj) && lead(o, &dj) {
                 budget -= 1;
                 if viz_on {
@@ -1380,16 +1397,6 @@ fn run(
                 let _ = o.prod.push_partial_slice(data);
                 mix_ns += t.elapsed().as_nanos() as u64;
                 idle = false;
-                if let Some(sink) = &mut o.sink {
-                    // 音を出さない出力: 読み捨ててメーターにだけ通す
-                    if let Ok(c) = sink.read_chunk(sink.slots()) {
-                        let (a, b) = c.as_slices();
-                        for f in a.as_chunks::<2>().0.iter().chain(b.as_chunks::<2>().0) {
-                            meter.feed(f[0], f[1]);
-                        }
-                        c.commit_all();
-                    }
-                }
             }
             // 実際に再生された音 (音量適用後) でメーター
             if let Ok(c) = o.viz.read_chunk(o.viz.slots() & !1) {
@@ -1431,7 +1438,8 @@ fn run(
             } else {
                 (ring + device + display_offset).max(0.0) * SAMPLE_RATE as f64
             };
-            st.latency = (ring, device);
+            // 音を出さない出力は一時停止中にリングバッファが埋まるが、遅延としては数えない
+            st.latency = if null { (0.0, 0.0) } else { (ring, device) };
             st.callback = (
                 sh.cb_frames.load(Relaxed),
                 sh.cb_delay_ns.load(Relaxed) as f64 * 1e-9,
@@ -1449,7 +1457,7 @@ fn run(
                 .upcoming()
                 .map(|(s, f)| track_status(s, f.map_or(0.0, |f| f - lat), speed[1]));
             if let Some(r) = &mut st.rendering {
-                r.1 = f32::from_bits(sh.render_progress.load(Relaxed));
+                r.2 = f32::from_bits(sh.render_progress.load(Relaxed));
             }
             st.transition = dj.transition_info();
             st.skip_waiting = dj.skip_waiting();
@@ -1472,7 +1480,11 @@ fn run(
             st.peak = peak;
             st.rms = rms;
             st.viz = if viz_on {
-                heard(&mut hist, dj.frames_out() as f64 - lat).map(|decks| Viz { at: now, decks })
+                // 聞こえている位置は戻さない。一時停止中はミキサーが止まって位置が変わらない一方、
+                // 出力の遅延の見積もり (デバイス側) がコールバックの間隔で揺れるので、そのまま引くと
+                // 履歴の先頭より手前を指して None になり、波形が点滅・消える
+                heard_at = heard_at.max(dj.frames_out() as f64 - lat);
+                heard(&mut hist, heard_at).map(|decks| Viz { at: now, decks })
             } else {
                 None
             };
@@ -1605,6 +1617,7 @@ mod tests {
             }
         }
         let _release = Release(go.clone());
+        e.send(Command::SetVisualizer(true));
         let wait = |what: &str, f: &dyn Fn(&Status) -> bool| {
             let t0 = Instant::now();
             loop {
@@ -1617,26 +1630,29 @@ mod tests {
             }
         };
         let pos = |st: &Status| st.current.as_ref().map_or(-1.0, |c| c.position);
-        // 次の曲の締切の 1 秒前で止まる (同じ位置が 0.2 秒続く)
-        let st = wait("曲が始まる", &|st| pos(st) > 5.0 && st.next.is_none());
-        let mut last = (pos(&st), Instant::now());
-        let t_stop = Instant::now();
-        loop {
-            std::thread::sleep(Duration::from_millis(50));
-            let p = pos(&e.status());
-            if p == last.0 && last.1.elapsed() > Duration::from_millis(200) {
-                break;
+        // 位置が止まるまで待つ (同じ位置が 0.2 秒続く)
+        let settle = || {
+            let mut last = (pos(&e.status()), Instant::now());
+            let t_stop = Instant::now();
+            loop {
+                std::thread::sleep(Duration::from_millis(50));
+                let p = pos(&e.status());
+                if p == last.0 && last.1.elapsed() > Duration::from_millis(200) {
+                    return p;
+                }
+                if p != last.0 {
+                    last = (p, Instant::now());
+                }
+                // 位置が動き続けても (止まらなくても) 上限で失敗させる
+                assert!(
+                    t_stop.elapsed() < Duration::from_secs(60),
+                    "止まらない: {p}"
+                );
             }
-            if p != last.0 {
-                last = (p, Instant::now());
-            }
-            // 位置が動き続けても (止まらなくても) 上限で失敗させる
-            assert!(
-                t_stop.elapsed() < Duration::from_secs(60),
-                "止まらない: {p}"
-            );
-        }
-        let p0 = last.0;
+        };
+        // 次の曲の締切の 1 秒前で止まる
+        wait("曲が始まる", &|st| pos(st) > 5.0 && st.next.is_none());
+        let p0 = settle();
         e.send(Command::Grab);
         let st = wait("つかむ", &|st| st.scrubbing);
         assert!((pos(&st) - p0).abs() < 0.01, "{p0} {st:?}");
@@ -1663,6 +1679,15 @@ mod tests {
         wait("次の曲が届く", &|st| {
             st.next.is_some() || st.transitions > 0
         });
+        // 一時停止: 音を出さない出力でも位置が止まり、止まったまま (待ちではなく一時停止で)。波形の位置も出続ける
+        e.send(Command::SetPaused(true));
+        wait("一時停止", &|st| st.paused);
+        let p2 = settle();
+        std::thread::sleep(Duration::from_millis(300));
+        let st = e.status();
+        assert!(pos(&st) == p2 && st.viz.is_some(), "{p2} {st:?}");
+        e.send(Command::SetPaused(false));
+        wait("再開すると進み出す", &|st| pos(st) != p2);
         e.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
