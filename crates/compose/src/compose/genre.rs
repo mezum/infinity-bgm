@@ -12,7 +12,7 @@ use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
 use super::sound::chains::{ChainDef, Echo, Mo, Tex};
 use super::sound::lead_layers;
 use super::sound::{KickTune, Motion, Perc, SoundDef};
-use super::{Family, ProgDef};
+use super::{ArrangeDef, Family, ProgDef};
 pub use crate::score::GenreId;
 use crate::score::Scale;
 
@@ -125,6 +125,8 @@ pub struct GenreDef {
     pub(crate) progs: ProgDef,
     /// 音色の表 (sound.rs)
     pub(crate) sound: SoundDef,
+    /// 編曲の型 (compose.rs の `dance_section`・`compose_melody`)
+    pub(crate) arrange: ArrangeDef,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める

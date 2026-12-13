@@ -1,9 +1,9 @@
 //! ジャンル house の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, CLAP, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
-    HAT16, HarmonyDef, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OFF, OutroKind, Perc,
-    ProgDef, RhythmDef, SoundDef, Tex, Valley, lead_layers,
+    Arc, ArrangeDef, CLAP, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef,
+    GenreId, HAT8, HAT16, HarmonyDef, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OFF,
+    OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tex, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -212,4 +212,5 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         lead_layers: Some(&lead_layers::HOUSE),
     },
+    arrange: ArrangeDef { house: true },
 };

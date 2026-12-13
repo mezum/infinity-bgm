@@ -854,6 +854,14 @@ pub(crate) type Pair = (&'static str, &'static str);
 /// ジャンルごとのコード進行の素材 ([`GenreDef::progs`])。(問い 4 小節, 答え 4 小節) の組。
 /// 各ジャンルの定番は docs/harmony.md 14 章。ジャンルをまたいで同じ 4 小節の骨格にならないよう、i–VI–III–VII は
 /// トランス・EDM、vi–IV–I–V は EDM・トランス、I–V–vi–IV はシンセウェーブ・チップチューン、王道進行はユーロビートに寄せた
+/// ジャンルごとの編曲の型 ([`GenreDef::arrange`])
+#[derive(Debug)]
+pub(crate) struct ArrangeDef {
+    /// ハウスの編曲: 主旋律がピアノ (落ちサビ・ブレイクの主題も lead)、サビの終止を開く、7 度のパッド、シェイカー、
+    /// ドロップのパーカッションは頭から
+    pub(crate) house: bool,
+}
+
 #[derive(Debug)]
 pub(crate) struct ProgDef {
     /// サビ / ドロップ / 主題 A: 短調系 (短調・ドリア)
@@ -1785,7 +1793,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         Family::Dance => {
             let st = &p.genre.def().hook_style.with_motion(&mut mr);
             mel.motions.push(st.motion);
-            let house = matches!(p.genre, Genre::House | Genre::DeepHouse);
+            let house = p.genre.def().arrange.house;
             let cad = if house { CAD_OPEN } else { CAD_TONIC };
             let drop = first(Drop).unwrap();
             let (hook, base) = theme16(rng, st, drop.t(), CAD_HALF, cad);
@@ -3856,7 +3864,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
     } else {
         "clap"
     };
-    let house = matches!(g, Genre::House | Genre::DeepHouse);
+    let house = g.def().arrange.house;
     let pad = if house { "pad7" } else { "pad" };
     // ハットの刻み: ユーロビートはクローズ 2 つ + オープン + 休み (C C O -) が基本形、落ち着かせる所は
     // 拍頭のクローズ + 裏のオープン (8 分)。他のジャンルは 16 分 / 8 分の連打
