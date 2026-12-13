@@ -2310,6 +2310,14 @@ wasmtime の `Module::serialize` の ELF の記号に引き当てて測った):
 - 結論: DJ のエフェクトもネイティブに残さず WASM にした (二重の実装は無い。ネイティブの `ibgm-fx` は WASM の材料とテストの比べ相手だけ)。
   残るのは、ミキサーを実時間のコールバックに移すことになった場合の、インスタンスの事前生成 (と wasmtime の入口の確保の有無の確認)。
 
+**段 3 の後の確認** ((A)+(B)、85ad63a):
+
+- `bench` (変更前 bb2e594 と交互に 2 回): 合計 25.7x・25.6x → 22.5x・22.7x、house 28.6x・28.4x → 24.9x・25.0x、techno 27.9x・27.7x → 24.7x・24.7x、
+  dubstep 22.1x・22.2x → 19.4x・19.7x。DJ のブロック化は描画の速さに関わらない。
+- baseline: 譜面・ログは全部一致。WAV の差は (A) と同じ 35 本で、mix の WAV は (A) とビット一致。
+- 音量 (seed 5 の house・techno・dubstep・trance・eurobeat・hardstyle・jcore・psytrance を `generate` → `render`): RMS −16.22〜−14.95 dBFS、
+  peak −1.00 dBFS、モノラル化の低下 −1.29〜−0.32 dB、NaN 0。同じ譜面を 2 回描いて PCM が一致 (dubstep)。
+
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
 crate_split.md 4.1 を、11 ジャンル・明るさ・`--after` の連鎖まで広げたもの。`scripts/baseline.sh` の 1 コマンドで回す
