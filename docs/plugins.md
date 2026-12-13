@@ -32,7 +32,7 @@
 13. **最終的には、コードに残った組み込みの音源とエフェクトも WASM に移したい**。残っている作業の見積もりは 4.6 (実装はまだしない)。
 
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。4d は実装済み (4.1.16・4.1.17)。4e は持ち回りの型とフックまで (4.1.18)。
+段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。4d は実装済み (4.1.16・4.1.17)。4e は実装済み (4.1.18・4.1.19)。4f の計画は 4.1.20。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -1471,7 +1471,7 @@ RhythmDef { …, intro_bass: &[(&str, f64)] }
   の公開の入口は `Genre` のまま (テストの `Genre::X` 231 か所もそのまま。内部の関数を呼ぶテストに `.def()` を足しただけ)。
 - `family()` をやめて `GenreDef::family` を直接見る。残りの個別のジャンルの分岐は `GenreDef::genre` (enum) で比べる。
 - `GenreDef::genre` を `Option<Genre>` にするのは、内部の `match g.genre` が無くなる 4e-4 の終わりに回した
-  (今変えると、残りの分岐すべてに `Some(..)` と None の腕が要る。データのジャンルが来る 4f より前なら害が無い)。
+  (先に変えると、残りの分岐すべてに `Some(..)` と None の腕が要る。データのジャンルが来る 4f より前なら害が無い。4.1.19 で実施)。
 
 **4e-2**:
 - sound/<ジャンル>.rs (テクノ・ディープハウス・ダブステップ・シンセウェーブ・ニューディスコ・サイ) を genre/<ジャンル>.rs へ移した
@@ -1497,6 +1497,230 @@ pub(crate) struct Hooks {
 
 **確かめ方**: 4.1.15 と同じ。公開の入口に触ったので `-p ibgm-player`・`-p infinity-bgm` の `genre`・`resume` のテストも流した。
 `bench` は main (4df6e75) と交互に 2 回ずつで 27.0x・25.6x → 26.5x・26.6x (負荷 6 前後)。
+
+#### 4.1.19 段 4e の実施の記録 (3: 旧 4 ジャンルの音色、4: 残りの個別の判定と `Option<Genre>`)
+
+**4e-3** (sound.rs の `Genre` の参照 約 50 → 0。sound.rs は 3230 → 2639 行):
+- `SoundDef::classic: Option<&'static ClassicSound>`: 旧 4 ジャンル (ハウス・トランス・EDM・ユーロビート) の音色の型。
+  一般化はしていない。各ジャンルの値は、そのジャンルのファイルの `const CLASSIC` に置く。
+  - 内容は `choose`・`choose_layers` の候補 (lead・bass・chords・arp・motion・hall・pad・pad2 の確率・sub)、
+    `fit_bass` の acid の代わり、ベースを明るくするか、パッドのポンピングの深さ、主役のフィルタを開くか、
+    lead2・keys・vox の (音源の関数, 音量)。
+  - None のジャンル (`Hooks::tracks` で作るジャンルとチップチューン) は、sound.rs の `NO_CLASSIC` (候補 1 つずつ) で同じ回数だけ乱数を引く。
+    値は使わない。チップチューンは乱数の後半 (delay・scoop・bits) だけを使う。
+- 1 行の分岐のうち、EDM のスタブのサイドチェインと矩形波重ねのリードのサイドチェインは消した。EDM はその音色を選ばないので、届かない分岐だった。
+  `Lead::Chip` とその腕 (チップチューンは `leads` を呼ばない) も同じ理由で消した。
+- `SoundDef` に足した項目:
+  - `ghost`: ゴーストキック。
+  - `lead_alt: &[fn() -> Instrument]`: 主旋律の替え。
+  - `drum_clash`: 旧 `DRUM_VAR_CLASH`。
+- `Hooks` に足した項目:
+  - `instruments: Option<fn(&mut Builder, &Plan, &mut Rng)>`: 楽器系の音源。
+    `euro_split_riff`・`EURO_SABI_VOL` はユーロビートのファイルへ移した。
+  - `orch: Option<fn(&mut Builder)>`: 合いの手の音。EDM・トランスの ORCH5 は sound.rs の部品 `rave_orch` を共有する。
+- `hp`・`echo`・`amp`・`track_preset`・`tail`・`synth`・`adsr`・`vibrato`・`swap`・`swap_inst`・`copy_notes`・`move_secs` は、
+  ジャンルのファイルから使う部品として `pub(crate)` にした。
+
+**4e-4**:
+- 次の判定を値にした (各 1 行で意味が読めるもの)。
+  - `HarmonyDef`: `iv_over_v` (サビ前の IV/5)、`build_no_dim` (ディープハウス)、`sus_seven` (サイの VIIsus4)。
+  - `FormDef::valleys` (曲に 1 つは要る谷。ハウス・ディープは `[Break]`、ニューディスコは `[Break, Quiet]`)。
+  - `ArrangeDef`: `intro_backbeat` (トランスは false)、`lead_loops` (テクノ)。
+  - `SoundDef`: `lead_harm` (主旋律の 2 声目の度数の順。チップチューン・EDM)。
+  - `SoundDef::vary: VaryDef`: `keep_bass` (ダブステップ)、`keep_env` (トランスの chords)、`hall` (トラックごとのリバーブの大きさの範囲。ハウス・トランス)。
+- 揺らぎのリバーブの範囲は `size.max(lo).min(hi)` にした。範囲の無いジャンル (0〜1) では値が変わらない。後の `clamp(0.3, 0.95)` も同じ。
+- chains.rs の `verbs`・`echoes` の `match (g.genre, grp)` は、腕がどれも `_` だったので `match grp` にした。
+- **`GenreDef::genre: Option<Genre>`** (None は組み込みでないジャンル)。
+  - `Genre::of` は `and_then`、`FromStr` は組み込みでなければエラー。
+  - main.rs の `--genre` は `parse::<Genre>()` にした (4f で `generate_def` に替える)。
+- 作曲の中で `Genre` を見る所は無くなった。残りは公開の入口だけで、4f で `&'static GenreDef` (か名前) に替える:
+  - `generate`・`bpm_range`・`next_genre`・`Endless` (pool・直近のジャンル)・`GENRES`。
+  - `title` (`Genre::of_score`・`theme_weight`)。
+  - `fingerprint` (`Genre::of(..).family`)。
+  - 譜面のジャンル名の正規化 (compose.rs・fingerprint.rs の `Genre::of(s.genre).map_or(..)`)。
+- `BUILTIN` (const の配列) が clippy の `large_const_arrays` に当たるようになった。`GENRES` (const) を作るのに const が要るので許した
+  (実体は `REGISTRY` (static) の 1 つ)。
+
+**確かめ方**:
+- 各コミットで 4.1.15 と同じ確認をした (baseline 256・Endless の列・明るさ × ジャンル 330 曲・`generate` 66 曲の時間)。
+- 触った所のテストをフィルタで流した (45 件。chain_types_sane を除く)。
+- `-p ibgm-player`・`-p infinity-bgm` の `genre`・`resume` も流した。
+- `bench` は main (f32ef19) と交互に 2 回ずつで 26.9x・26.9x → 26.7x・26.9x。
+
+#### 4.1.20 段 4f の計画 (案)
+
+**progressive house の下書き** (今の `GenreDef` の項目をそのまま YAML にした形)。
+印の意味は次のとおり。
+- 無印: 値として書ける。
+- `# 名前`: 組み込みの部品を名前で借りる (4b の繰り延べ分)。
+- `# 足りない`: 今の項目では書けない。
+
+```yaml
+format: 1
+genres:
+  example/prog/progressive_house:
+    label: Progressive House
+    family: dance                       # dance / euro / chip
+    bpm: [122, 126]
+    scales: {minor: 0.55, dorian: 0.25, major: 0.2}
+    mood_scales: [lydian, major, mixolydian, dorian, minor, phrygian]
+    master_volume: 1.1
+    themes: {night: 1.0, sky: 0.8, ocean: 0.6}
+    feel_energy: 0.8
+    hook_style: trance                  # 名前 (melody::Style。旋律の語法)
+    form:
+      intro: [0.3, 0.5, 0.2]
+      gap: 0.3
+      gap_fills: {snare: 0.5, kick: 0.2, swell: 0.3}
+      long_swell: true
+      intros: {standard: 0.5, filter_open: 0.3, drums_first: 0.2}
+      outros: {strip: 0.3, filter_close: 0.4, beat_only: 0.3}
+      valleys: [break]
+      dance: {arcs: {two: 0.4, three: 0.3, rising: 0.3}, verse16: 0.7, build16: 0.8, fake: 0.0, double: 0.2, tail_verse: 0.3,
+              outro16: 0.6, half_draw: false, break32: true, epic_bridge: false, quiet: 0.0, valleys: {br16: 0.6, br32: 0.4}}
+    rhythm:
+      bass: [bass_roll, bass_roll16, bass_off, bass_gallop16]   # 名前 (PATTERNS)
+      sparse: [bass_off]
+      dense: [bass_roll16, bass_roll]
+      fill: 0.4
+      accent_scale: 0.6
+      accents: {"332": 0.3, "8th": 0.4, stop: 0.3}
+      drums: [[hat16], [hat8], [clap], [off], [perc_house]]      # 名前 (刻み。今は HAT16 などの const の束)
+      setup_bass: bass_off
+      chords: [stab_off]
+      arp: [arp_updown, arp_up, arp_pedal]
+      perc: [perc_house]
+      intro_bass: {bass_off: 0.6, bass_off16: 0.4}
+    harmony: {hook_shapes: {}, colors: {add9: 0.4, sus2: 0.3, "7": 0.3}, dim: 0.0, sus: 0.3, builds: {rising: 0.4, "drop loop": 0.4, hold: 0.2},
+              hook_colors: 0.3, lift: never, lift_semis: [], lift_m3: false, away: 0.0, diatonic: false,
+              inversion: null, iv_over_v: false, build_no_dim: false, sus_seven: false}
+    progs: trance                       # 名前 (ProgDef。組み込みのジャンルの進行の表を借りる。書くなら [ ["1 | 6 | 3 | 7", "…"], … ])
+    sound:
+      kit: house                        # 名前 (組み込みかデータのキット)
+      kick_tune: {pick: [-1, 0]}
+      chimes: [10, 19.0, -6.0, 1.0, 0.3]
+      percs: [{kind: rim, tone: 0.6}, {kind: shaker}, {kind: tom, kit: true, tune: 5.0}]
+      lead_db: []                       # 足りない (lead_alt を使うなら計測値が要る。4f は lead_alt を空に限る)
+      chains: {lead_motions: [chorus, off], pad_motions: [chorus, phaser], chord_motions: [chorus, off],
+               chord_echoes: [dotted, eighth], pad_textures: [clean], textures: [clean, warm]}
+      lead_layers: trance               # 名前 (lead_layers::Table。`bad` が関数なので値では書けない)
+      expression: 1.0
+      filter_lfo: true
+      steady: []
+      drum_mix: {kick: 0.5, backbeat: clap, hat_tone: 0.5, hat_vol: 0.24, hat_lp: 12000, ohat_vol: 0.16, notch: false}
+      swing: null
+      ghost: true
+      drum_clash: []
+      vary: {keep_bass: false, keep_env: [], hall: []}
+      lead_harm: null
+      lead_alt: []                      # 足りない (今は fn() -> Instrument。TrackDef にすれば書ける。下)
+      classic:
+        lead: [supersaw, trance]        # 名前 (Lead・Bass・Chords・Arp の型の名前)
+        bass: [trance_rolling, saw_pluck]
+        acid_alt: saw_pluck
+        chords: [gate_pad, pluck]
+        chords_by_lead: []
+        arp: [pluck, bell]
+        motion: [chorus, phaser]
+        hall: [0.78, 0.85, 0.92]
+        pad: [warm_pad, sweep_pad]
+        pad2: 0.6
+        sub: true
+        bright_bass: false
+        pump: 0.55
+        open_lead: true
+        lead2: {synth: {preset: trance_pluck, attack: 0.001, decay: 0.25, sustain: 0, release: 0.15, voices: 4}, volume: 0.16}  # 足りない → TrackDef
+        keys:  {synth: {preset: fm_epiano, decay: 1.0, sustain: 0.2, release: 0.5, voices: 6}, volume: 0.3}
+        vox:   {synth: {preset: string_pad, attack: 0.08, voices: 4}, volume: 0.18}
+    arrange: {house: false, build_arp: true, fall: true, bridge_arp: true, break_hat: true, build_lead: false,
+              verse_tease: fragment, climax_shaker: true, intro_backbeat: true, lead_loops: false}
+    transition: {orch_fill: 0.0, long_rev: [[16, 0.5], [8, 0.5]], rev_crash: 0.8, rev_kick: 0.3, uplift: true,
+                 impact: [0.3, 0.2], downlift: true, chimes: [0.3, 0.3]}
+    # hooks: 書けない (関数)。データのジャンルは全部 None (系統の既定) に限る
+```
+
+**足りるもの・足りないもの**:
+- **足りる**: 数値・確率・重みの表、enum の名前 (系統・スケール・イントロ / アウトロの型・谷・`Lift`・`Tease`・チェーンの型・ドラムの種類)、
+  パターン名、進行の文字列、旧 4 ジャンルの音色の型 (`classic`)。progressive house はトランス寄りの音色の型と既定のフック
+  (ヴァースはコードとパッド、ドロップはコード・パッド・アルペジオ) で作れる見込み。
+- **名前で借りる (4b の繰り延べ分)**。読み込みの中で 1 回、名前を静的な参照に替える:
+  1. `hook_style` (`melody::Style`。組み込み 11 + EURO_RIFF / A / B)
+  2. パターン (`PATTERNS`。bass・chords・arp・perc・accents・intro_bass・setup_bass)
+  3. 刻み (`drums` の 5 部品。今は `HAT16` などの const)
+  4. 進行の表 (`progs`。ジャンル名で借りるか、文字列で書く)
+  5. 主旋律の層 (`lead_layers::Table`。`bad` が関数なので名前だけ)
+  6. キット・プリセット (組み込みとデータ。段 3 の登録簿)
+  7. 音色の型の名前 (`Lead`・`Bass`・`Chords`・`Arp`・`Motion`・パッドの `Preset`)
+
+  上物 (`uppers::TABLE`) は `Hooks::tracks` のジャンルだけが使うので、4f では借りない。
+- **足りない**:
+  1. 上物の音色 (`classic.lead2`・`keys`・`vox`、`lead_alt`)。今は `fn() -> Instrument` なので **`TrackDef`** にする (下)。
+  2. `lead_db`: 計測値。4f のデータのジャンルは `lead_alt` を空に限るので要らない。
+  3. `hooks`: 関数なので書けない。データのジャンルは全部 None。系統の既定で足りないジャンルは Rust で書く (組み込みか、将来の WASM)。
+
+**`TrackDef` の案** (一般化しない。今の `fn() -> Instrument` と音量の組を値にするだけ):
+`TrackDef { synth: SynthParams (譜面の synth と同じ書き方。preset + 差分), volume: f32 }`。
+- 読み込みは段 3 のデータのプリセットと同じ (`preset:` は組み込みかデータのプリセット、残りは差分)。
+- チェーンは役割の共通のもの (`leads` の lead2・keys・vox のチェーン) のままで、ジャンルからは変えない。
+- 組み込みのジャンルの `fn() -> Instrument` は Rust の関数のまま残す (`TrackDef` に寄せると移し替えの手間だけ増える)。
+  型は `enum Voice { Fn(fn() -> Instrument), Data(TrackDef) }` のように両方を持つ。
+
+**置き方と検証** (`<保存先>/plugins/{作者}/{プラグイン}/*.yaml` の `genres:`。段 3 の `presets:`・`kits:` と同じファイル形式・同じ読み込み):
+- 名前は `作者/プラグイン/名前` (組み込みと衝突しない)。表示名 (`label`) は 64 文字まで。別名は持たない。
+- 段 3 の制限をそのまま使う: 256 KiB・64 ファイル・深さ 16・未知の項目・重複したキーは拒否。
+- 加えてジャンルごとに次を検査する。外れたジャンルは読まない。エラーは `ファイル:行: 内容`。
+  - **大きさ**: 1 ファイルのジャンルは 16 個まで、表の長さは 64 まで、文字列は 256 文字まで。
+  - **範囲**:
+    - テンポは 60〜200 で、下限 ≤ 上限、幅 2 以上。
+    - 確率は 0〜1。音量・倍率は 0〜4。NaN・無限大は拒否。
+  - **重み**: 重みは 0 以上の有限の値。重みの表は空でなく、合計が 0 より大きいこと。
+  - **名前の参照**:
+    - 上の 1〜7 の名前が登録簿にあること。綴りの違いは、近い名前を添えてエラーにする。
+    - 進行・パターンの文字列は、組み込みと同じ解析を通ること。
+    - `classic` の型の名前は serde の enum で検査する。
+  - **系統ごとの必須**: dance は `form.dance`・`rhythm.drums`・`classic` が要る。今は `expect` で取り出しているので、無いと作曲でパニックする。
+  - **試し作曲** (段 3 の試し鳴らしに当たる):
+    - 読み込みの最後に seed 1・2 で 2 回ずつ作り、譜面が一致することを見る。
+    - パニックは `catch_unwind` で捕まえて、そのジャンルを拒否する。1 曲 2 秒の締切もある。
+    - 描画はしない。譜面の検査 (4 小節の格子・セットアップは打楽器だけ) は安価なので入れる。
+- 読み込むのは起動時に 1 回 (段 3 と同じ)。作曲の中で名前を引かない。
+
+**種の塩**: `seed_salt` は名前 (`作者/プラグイン/名前`) の FNV-1a 64 bit に最上位のビットを立てた値。
+- 組み込みは 1〜11 なので衝突しない。
+- データのジャンルどうしで同じ値になったら、両方を拒否する (読む順で結果が変わらないよう、段 3 の名前の衝突と同じ扱い)。
+- 名前を変えると曲も変わる (塩が名前で決まるため)。
+
+**入口への入り方**:
+- **登録簿**: `genres()` は組み込み 11 の後に、データのジャンルを名前順で並べる。
+  - 実体は起動時に 1 回作る `OnceLock<Vec<&'static GenreDef>>` (データの分は `Box::leak`)。
+  - 組み込みだけのときの並び (= `next_genre` の乱数の結果) は今と同じ。
+- **GUI のトグル**: `genres()` から作っているので、そのまま増える。
+  - 状態ファイルは名前で持つので、プラグインを外しても他のトグルはずれない。
+  - 「全部 ON は空 (= 全ジャンル)」なので、**新しく入れたデータのジャンルは既定で ON** になる。この扱いは決めてもらう。
+- **`--genre`**: `parse_genre` (登録簿) で引き、`generate_def` で作る。main.rs の `parse::<Genre>()` を戻す。
+- **再開ファイル**:
+  - ジャンルは名前で持つ。外したデータのジャンルは今と同じく無視する。
+  - そのジャンルで作った譜面は自己完結しているので、データのプリセット・キットを使っていなければ、プラグインが無くても鳴らせる。
+- **「7 曲に 2 曲まで」・テンポ域での次の曲選び**:
+  - `next_genre`・`Endless` の pool と直近のジャンルを `&'static GenreDef` にする。比べるのは名前。
+  - テンポ域は `def.bpm` をそのまま使う。
+  - データのジャンルが有効なら pool が増えるので、その環境の曲順は変わる (組み込みだけのときは変わらない)。
+- **曲名・指紋**: `title` は `def.themes`、`fingerprint` は `def.family` を名前から引く。
+  登録簿に無い名前 (外したジャンルの譜面) は、今の「登録簿に無い」扱いのままにする。
+
+**適合テストの要否**:
+- `crates/conformance` は作らない案。第三者に配るものは、上の「試し作曲」(読み込み時に毎回走る) で足りる。
+- 本体の側では、見本の progressive house (`examples/plugins/example/prog/genres.yaml`) を読み込み、
+  `GENRES` を回す横断のテスト (スケール外の音・衝突・`melody_quality`・4 小節の格子・セットアップ・音量) で `genres()` も回す。
+  データのジャンルの読み込みの不具合はここで見つかる。
+- 作者が手元で確かめる入口は、まず `generate --genre 作者/プラグイン/名前` と `play --stop-after` で足りる。
+  検査だけのサブコマンドは、要望が出てから足す。
+
+**4f の順** (案):
+1. 入口を `&'static GenreDef` にする。登録簿は可変長にする (ビット一致)。
+2. 部品の名前の表 (上の 1〜7) と `TrackDef`。
+3. YAML の読み込みと検証、試し作曲。
+4. 見本の progressive house と、横断のテストを `genres()` に広げる。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
