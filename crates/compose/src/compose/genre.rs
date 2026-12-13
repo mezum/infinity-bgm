@@ -154,6 +154,8 @@ pub(crate) struct Hooks {
     /// ダンス系のドロップ・リフの上物 (引数は山のブロックの頭)。None は既定 (コード・パッド・アルペジオ)
     #[allow(clippy::type_complexity)]
     pub(crate) drop: Option<fn(&mut Builder, &Plan, &Sec, Option<u32>)>,
+    /// ダンス系のビルド (ロールの前) の上物。None は足さない
+    pub(crate) build: Option<fn(&mut Builder, &Plan, &Sec)>,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める

@@ -268,6 +268,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
+        build: Some(build),
     },
 };
 
@@ -743,5 +744,16 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
         if e <= p.bars {
             b.hold("bass", "filter.cutoff", e, 300.0);
         }
+    }
+}
+
+/// ビルドでスタブのフィルタを開き、アシッドのベースも開いていく (`Hooks::build`)
+fn build(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n) = (s.at, s.bars);
+    b.put("chords", k.chords, a, n);
+    b.sweep("chords", "filter.cutoff", a, n, 400.0, 2500.0);
+    if k.bass == "bass_acid" {
+        b.sweep("bass", "filter.cutoff", a, (n / 2).max(1), 250.0, 900.0);
     }
 }

@@ -268,6 +268,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         finish: None,
         verse: Some(verse),
         drop: None,
+        build: None,
     },
 };
 

@@ -3945,9 +3945,6 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 }
             }
             // ニューディスコ: ビルドの最後の小節の後半でストリングスが駆け上がってドロップへ
-            if g.genre == Genre::NuDisco {
-                b.put("arp", k.arp, last, 1);
-            }
             if s.part == BMelo {
                 b.put("snare", "backbeat", a, n - 1);
                 b.put("chords", k.chords, a + half, n - half - 1);
@@ -3959,12 +3956,8 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             } else {
                 kick_fade_in(b, p, s);
                 // テクノ: ビルドでスタブのフィルタを開き、アシッドのベースも開いていく
-                if g.genre == Genre::Techno {
-                    b.put("chords", k.chords, a, n);
-                    b.sweep("chords", "filter.cutoff", a, n, 400.0, 2500.0);
-                    if k.bass == "bass_acid" {
-                        b.sweep("bass", "filter.cutoff", a, half.max(1), 250.0, 900.0);
-                    }
+                if let Some(f) = g.hooks.build {
+                    f(b, p, s);
                 }
                 // スネアロール (4 分 → 8 分 → 16 分 → 32 分) + クレッシェンド + HPF を開く + ピッチを上げる (docs 1.4 / 2.4)
                 // 16 小節のビルドは前半をロール無しの溜めにして、ロールとライザーは最後の 8 小節 (docs/structure.md)

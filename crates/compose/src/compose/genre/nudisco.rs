@@ -289,6 +289,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
+        build: Some(build),
     },
 };
 
@@ -679,4 +680,9 @@ const PATTERNS: &[(&str, &str)] = &[
 /// 9 度の押しのスタブを、ぶつかる小節だけ 7 度に替える (ディープハウスと同じ。`Hooks::arranged`)
 fn arranged(b: &mut Builder, p: &Plan) {
     super::deephouse::safe_ninths(b, p, "nd9_");
+}
+
+/// ビルドの最後の小節の後半でストリングスが駆け上がってドロップへ (`Hooks::build`)
+fn build(b: &mut Builder, p: &Plan, s: &Sec) {
+    b.put("arp", p.kit.arp, s.end() - 1, 1);
 }
