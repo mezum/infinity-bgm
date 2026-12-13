@@ -181,11 +181,11 @@ impl Mod {
 /// (落ちサビで下げて大サビで上げる)。どれも同じスケールのまま主音だけを動かす (docs/modulation.md 3 章)
 pub(super) fn away_offsets(g: Genre, part: super::Part, last: bool) -> &'static [(i32, f64)] {
     use super::Part::*;
-    match (g, part) {
+    match (family(g), part) {
         // 落ちサビ → 大サビ: 落ちサビだけ下げ、大サビで上げる
         (_, Quiet) if last => &[(-2, 0.5), (-1, 0.2), (-3, 0.3)],
         // 主題 B を下属調 (4 度上) へ (ゲーム音楽・クラシックの定番)、または短 3 度
-        (Genre::Chiptune, _) => &[(5, 0.5), (3, 0.25), (-3, 0.25)],
+        (Family::Chip, _) => &[(5, 0.5), (3, 0.25), (-3, 0.25)],
         // C メロ: 短 3 度上下 (アニソンの PR / RP)・下属調
         (_, Bridge) => &[(3, 0.4), (-3, 0.3), (5, 0.3)],
         // ブレイクダウン: 短 3 度上下・全音下・下属調
@@ -198,8 +198,8 @@ pub(super) fn away_offsets(g: Genre, part: super::Part, last: bool) -> &'static 
 /// ぶつかる)
 pub(super) fn pick_away_method(rng: &mut Rng, g: Genre) -> ModMethod {
     use ModMethod::*;
-    *rng.weighted(match g {
-        Genre::Chiptune => &[(Dominant, 0.45), (Pivot, 0.4), (Chromatic, 0.15)][..],
+    *rng.weighted(match family(g) {
+        Family::Chip => &[(Dominant, 0.45), (Pivot, 0.4), (Chromatic, 0.15)][..],
         _ => &[
             (Dominant, 0.35),
             (SusDominant, 0.25),
@@ -212,9 +212,9 @@ pub(super) fn pick_away_method(rng: &mut Rng, g: Genre) -> ModMethod {
 /// 転調の手法を選ぶ。ユーロビートはキメの小節 (全休止) に準備のコードを置くので、ピボットは使わない
 pub(super) fn pick_method(rng: &mut Rng, g: Genre) -> ModMethod {
     use ModMethod::*;
-    *rng.weighted(match g {
-        Genre::Eurobeat => &[(TruckDriver, 0.45), (SusDominant, 0.2), (Dominant, 0.35)][..],
-        Genre::Chiptune => &[
+    *rng.weighted(match family(g) {
+        Family::Euro => &[(TruckDriver, 0.45), (SusDominant, 0.2), (Dominant, 0.35)][..],
+        Family::Chip => &[
             (FlatSix, 0.4),
             (Dominant, 0.3),
             (Pivot, 0.2),
@@ -348,18 +348,18 @@ pub(super) fn foreshadow(
         ModMethod::TruckDriver => None,
         // 準備の小節が V で始まらない手法 (bVI / bVII) には V のペダルは合わない
         // 半音で上がる和音 (rising) は奇抜に聞こえやすいので控えめに (docs/harmony.md 8 章)
-        ModMethod::FlatSix | ModMethod::Chromatic => Some(*rng.weighted(match g {
-            Genre::Chiptune => &[("rising", 0.25), ("ii-V", 0.75)][..],
+        ModMethod::FlatSix | ModMethod::Chromatic => Some(*rng.weighted(match family(g) {
+            Family::Chip => &[("rising", 0.25), ("ii-V", 0.75)][..],
             _ => &[("rising", 0.3), ("ii-V", 0.7)],
         })),
         // 準備が sus4 → V7 の手法では、その前に 7sus4 (dominant pedal) を置くと sus が続いて解決しないまま並ぶので使わない
-        ModMethod::SusDominant => Some(*rng.weighted(match g {
-            Genre::Chiptune => &[("rising", 0.25), ("ii-V", 0.75)][..],
+        ModMethod::SusDominant => Some(*rng.weighted(match family(g) {
+            Family::Chip => &[("rising", 0.25), ("ii-V", 0.75)][..],
             _ => &[("rising", 0.15), ("ii-V", 0.85)],
         })),
-        _ => Some(*rng.weighted(match g {
-            Genre::Eurobeat => &[("ii-V", 0.5), ("dominant pedal", 0.3), ("rising", 0.2)][..],
-            Genre::Chiptune => &[("rising", 0.25), ("ii-V", 0.45), ("dominant pedal", 0.3)],
+        _ => Some(*rng.weighted(match family(g) {
+            Family::Euro => &[("ii-V", 0.5), ("dominant pedal", 0.3), ("rising", 0.2)][..],
+            Family::Chip => &[("rising", 0.25), ("ii-V", 0.45), ("dominant pedal", 0.3)],
             _ => &[("dominant pedal", 0.45), ("rising", 0.15), ("ii-V", 0.4)],
         })),
     };
