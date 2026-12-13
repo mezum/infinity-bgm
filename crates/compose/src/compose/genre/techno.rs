@@ -2,9 +2,10 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, OFF2, ProgDef, RhythmDef, Valley,
+    HarmonyDef, KEEP, OFF2, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
+use crate::synth::DrumKit;
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("techno"),
@@ -130,5 +131,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         ]),
         sub_minor: (&[], &[]),
         sub_major: (&[], &[]),
+    },
+    sound: SoundDef {
+        kit: DrumKit::Techno,
     },
 };

@@ -2,9 +2,10 @@
 
 use super::{
     Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, ProgDef,
-    RhythmDef, Valley,
+    RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
+use crate::synth::DrumKit;
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("dubstep"),
@@ -117,4 +118,5 @@ pub(super) const DEF: GenreDef = GenreDef {
         sub_minor: (&[], &[]),
         sub_major: (&[], &[]),
     },
+    sound: SoundDef { kit: DrumKit::Dub },
 };

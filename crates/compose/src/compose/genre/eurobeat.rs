@@ -2,8 +2,10 @@
 
 use super::{
     CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, OFF, ProgDef, RhythmDef,
+    SoundDef,
 };
 use crate::score::Scale::{self, *};
+use crate::synth::DrumKit;
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("eurobeat"),
@@ -110,4 +112,5 @@ pub(super) const DEF: GenreDef = GenreDef {
             ],
         ),
     },
+    sound: SoundDef { kit: DrumKit::Euro },
 };

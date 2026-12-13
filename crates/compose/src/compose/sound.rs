@@ -22,6 +22,13 @@ use crate::synth::{
 };
 use std::collections::BTreeSet;
 
+/// ジャンルごとの音色の表 ([`super::GenreDef::sound`])
+#[derive(Debug)]
+pub(crate) struct SoundDef {
+    /// ドラムキット (docs/sound_design.md「ドラムキット」)
+    pub(crate) kit: DrumKit,
+}
+
 /// `fx!(Eq { hp: 200.0 })` → `FxSpec::Eq(Eq { hp: 200.0, ..Default::default() })`
 macro_rules! fx {
     ($t:ident { $($f:ident : $v:expr),* $(,)? }) => {
@@ -518,23 +525,6 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
     leads(b, p, &sd);
 }
 
-/// ジャンルのドラムキット (docs/sound_design.md「ドラムキット」)
-pub(super) fn kit_of(g: Genre) -> DrumKit {
-    match g {
-        Genre::House => DrumKit::House,
-        Genre::Trance => DrumKit::Trance,
-        Genre::Edm => DrumKit::Bigroom,
-        Genre::Eurobeat => DrumKit::Euro,
-        Genre::Chiptune => DrumKit::Chip,
-        Genre::Techno => DrumKit::Techno,
-        Genre::DeepHouse => DrumKit::Deep,
-        Genre::Dubstep => DrumKit::Dub,
-        Genre::Synthwave => DrumKit::Retro,
-        Genre::NuDisco => DrumKit::Disco,
-        Genre::Psytrance => DrumKit::Psy,
-    }
-}
-
 /// テクノのキック (とランブル) の音程: キットのキックの終点 50 Hz から主音の音名へ最短で (±6 半音)
 fn techno_tune(p: &Plan) -> f32 {
     ((p.root as f32 - 31.35 + 6.0).rem_euclid(12.0) - 6.0).round()
@@ -562,7 +552,7 @@ fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
         Genre::Psytrance => ((p.root as f32 - 32.0 + 6.0).rem_euclid(12.0) - 6.0).round(),
     };
     drum(DrumKind::Kick, |d| {
-        d.kit = kit_of(g);
+        d.kit = g.def().sound.kit;
         d.tone = if chip { 0.15 } else { 0.5 };
         d.decay = if chip { 0.6 } else { 1.0 };
         d.tune = tune;
@@ -607,7 +597,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     let techno = g == Genre::Techno;
     let dub = g == Genre::Dubstep;
     let retro = g == Genre::Synthwave;
-    let kit = kit_of(g);
+    let kit = g.def().sound.kit;
     let noise = if chip {
         NoiseKind::Lfsr
     } else {
@@ -905,7 +895,7 @@ pub(super) const REV_SWELL: f32 = 3.0;
 /// チップチューンは LFSR ノイズのスイープだけ
 fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
     let none = (Follow::None, 0);
-    let kit = kit_of(g);
+    let kit = g.def().sound.kit;
     if family(g) == Family::Chip {
         for (name, kind) in [
             ("chip_sweep", DrumKind::Riser),
@@ -1179,7 +1169,7 @@ fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
 
 /// パーカッション (ジャンルごとの候補からシードで選ぶ)
 fn perc_inst(g: Genre, rng: &mut Rng) -> Instrument {
-    let kit = kit_of(g);
+    let kit = g.def().sound.kit;
     match (g, rng.below(3)) {
         // ハウス: コンガ / リムショット / カウベル
         (Genre::House, 0) => drum(DrumKind::Tom, |d| {
