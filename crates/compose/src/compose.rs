@@ -1235,15 +1235,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     // 次のセクションの頭で戻る (次が上げる転調のセクションなら、そこへ直接)。スケールは変えない (長調 ↔ 短調にしない)。
     // テクノ・ディープハウス・ダブステップは転調しない。とても暗い / 暗いでは下へ、明るい / とても明るいでは上へだけ行く
     let mut ar = Rng::new(seed, "away");
-    let away_p = match genre {
-        Genre::House => 0.15,
-        Genre::Trance | Genre::Edm => 0.2,
-        Genre::Synthwave | Genre::NuDisco => 0.15,
-        Genre::Eurobeat => 0.3,
-        Genre::Chiptune => 0.25,
-        Genre::Techno | Genre::DeepHouse | Genre::Dubstep | Genre::Psytrance => 0.0,
-    };
-    let away = if ar.chance(away_p) {
+    let away = if ar.chance(genre.def().harmony.away) {
         let cand: Vec<usize> = (2..secs.len().saturating_sub(1))
             .filter(|&i| {
                 let ok = match family(genre) {

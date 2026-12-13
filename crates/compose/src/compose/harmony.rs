@@ -41,6 +41,8 @@ pub(crate) struct HarmonyDef {
     pub(crate) lift_semis: &'static [i32],
     /// 上げる転調を 2 割で短 3 度にする (アニソンの定番。乱数は専用の系列)
     pub(crate) lift_m3: bool,
+    /// 一時転調 (ブレイクダウン・C メロ・落ちサビ・主題 B のどれか 1 つだけ別のキーへ) の確率
+    pub(crate) away: f64,
     /// 転回形の文法 (inversion.rs。None は転回形にしない)
     pub(crate) inversion: Option<super::inversion::Inversion>,
 }

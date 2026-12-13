@@ -93,6 +93,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         lift: Lift::Last,
         lift_semis: &[2, 2, 1],
         lift_m3: true,
+        away: 0.25,
     },
     progs: ProgDef {
         minor: &[

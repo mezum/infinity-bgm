@@ -133,6 +133,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         lift: Lift::Chance(0.25),
         lift_semis: &[1, 2],
         lift_m3: true,
+        away: 0.2,
     },
     progs: ProgDef {
         minor: &[
