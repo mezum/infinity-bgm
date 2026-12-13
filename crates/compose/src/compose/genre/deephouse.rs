@@ -237,6 +237,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             ohat_vol: 0.12,
             notch: false,
         },
+        // ディープハウス: 強め (59.4 / 60.9 %)。ベース・パーカッション (リム・コンガ)・スタブにも同じグルーヴを掛ける
+        swing: Some((&[38.0, 39.0], &["hat", "shaker", "perc", "bass", "chords"])),
     },
     arrange: ArrangeDef {
         house: true,

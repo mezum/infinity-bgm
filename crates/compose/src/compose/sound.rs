@@ -48,6 +48,8 @@ pub(crate) struct SoundDef {
     pub(crate) steady: &'static [&'static str],
     /// ドラムのトラックの音量・音色 (`drums`)
     pub(crate) drum_mix: DrumMix,
+    /// スウィング: 量の候補 (8 分の頭から 2 つ目の 16 分までの長さ、1/128 拍単位。32 がストレート) と掛けるトラック (None はストレート。`groove`)
+    pub(crate) swing: Option<(&'static [f64], &'static [&'static str])>,
 }
 
 /// 2・4 拍 (clap のトラック) の音
@@ -3183,28 +3185,13 @@ pub(super) fn stereo(b: &mut Builder, p: &Plan) {
 // スウィング (docs/sound_design.md「ハウス」「ディープハウス」)
 // ---------------------------------------------------------------------------
 
-/// ジャンルのスウィング: 量の候補 (8 分の頭から 2 つ目の 16 分までの長さ、1/128 拍単位。32 がストレート) と、
-/// 掛けるトラック。None はストレート
-fn swing(g: Genre) -> Option<(&'static [f64], &'static [&'static str])> {
-    match g {
-        // ハウス: 54.7 / 56.3 / 57.8 %。ハット・シェイカーだけ
-        Genre::House => Some((&[35.0, 36.0, 36.0, 37.0], &["hat", "shaker"])),
-        // ディープハウス: 強め (59.4 / 60.9 %)。ベース・パーカッション (リム・コンガ)・スタブにも同じグルーヴを掛ける
-        Genre::DeepHouse => Some((&[38.0, 39.0], &["hat", "shaker", "perc", "bass", "chords"])),
-        // ニューディスコ: 軽め (54.7 / 56.3 %)。16 分のハット・パーカッション・ギターのカッティング (ベースとキックは
-        // ストレート)
-        Genre::NuDisco => Some((&[35.0, 36.0], &["hat", "perc", "gtr"])),
-        _ => None,
-    }
-}
-
 /// スウィング (MPC / TR-909 のシャッフル): 16 分の刻みで、8 分の中の 2 つ目の 16 分を遅らせる。量と掛けるトラックは
-/// ジャンルの表 ([`swing`]。50 % がストレート、66.7 % が 3 連)。キック・クラップ・コードはストレートのまま
+/// ジャンルの表 ([`SoundDef::swing`]。50 % がストレート、66.7 % が 3 連)。キック・クラップ・コードはストレートのまま
 /// (909 も楽器ごとに掛け外しできる)。乱数は別の系列 ("groove") なので他は変わらない。
 /// 作曲の最後に呼ぶ (clip を `<名前>_sw` に差し替える)
 pub(super) fn groove(b: &mut Builder, p: &Plan) {
     use crate::score::Token;
-    let Some((amounts, tracks)) = swing(p.genre) else {
+    let Some((amounts, tracks)) = p.genre.def().sound.swing else {
         return;
     };
     // 2 進で割り切れる長さ (1/128 拍単位) にして、ループの長さに誤差を溜めない

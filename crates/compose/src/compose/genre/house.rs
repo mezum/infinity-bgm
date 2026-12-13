@@ -229,6 +229,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             ohat_vol: 0.17,
             notch: false,
         },
+        // ハウス: 54.7 / 56.3 / 57.8 %。ハット・シェイカーだけ
+        swing: Some((&[35.0, 36.0, 36.0, 37.0], &["hat", "shaker"])),
     },
     arrange: ArrangeDef {
         house: true,
