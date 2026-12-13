@@ -868,6 +868,8 @@ pub(crate) struct ArrangeDef {
     pub(crate) bridge_arp: bool,
     /// ブレイクの後半に裏打ちのハットを入れる
     pub(crate) break_hat: bool,
+    /// ビルドのスネアロールに、直前のセクションの主旋律の断片を詰めながら持ち込む
+    pub(crate) build_lead: bool,
 }
 
 #[derive(Debug)]
@@ -1901,7 +1903,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         let Some(prev) = p.secs.iter().rfind(|x| x.end() == s.at) else {
                             continue;
                         };
-                        if matches!(p.genre, Genre::Techno | Genre::Dubstep) {
+                        if !p.genre.def().arrange.build_lead {
                             continue;
                         }
                         let pe = prev.t() + prev.bars as i32 * BAR;

@@ -205,5 +205,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         fall: false,
         bridge_arp: false,
         break_hat: false,
+        build_lead: false,
     },
 };
