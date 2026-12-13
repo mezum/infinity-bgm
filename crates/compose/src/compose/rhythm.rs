@@ -16,6 +16,8 @@ use crate::score::{Follow, Placement, Pos};
 pub(crate) struct RhythmDef {
     /// 曲の主パターン (ドロップ) の候補。plan() で 1 回だけ引く
     pub(crate) bass: &'static [&'static str],
+    /// ヴァース (と A メロ・副主題) の疎なパターンの候補
+    pub(crate) sparse: &'static [&'static str],
 }
 
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
@@ -238,27 +240,6 @@ pub(super) fn legato(clip: &str) -> bool {
     matches!(clip, "bass_sus" | "bass_dot4")
 }
 
-/// ヴァース (と A メロ・副主題) の疎なパターンの候補
-fn sparse(g: Genre) -> &'static [&'static str] {
-    match g {
-        Genre::House => &["bass_off", "bass_tresillo", "bass_funk", "bass_off16"],
-        Genre::Trance => &["bass_off", "bass_gallop16", "bass_off16"],
-        Genre::Edm => &["bass_off", "bass_dot8", "bass_dot4", "bass_gallop16"],
-        Genre::Eurobeat => &["bass_off", "bass_off", "bass_pump"],
-        Genre::Chiptune => &["tri_arp", "tri_walk", "tri_root5"],
-        Genre::Techno => &["bass_techno", "bass_off", "bass_off16"],
-        Genre::DeepHouse => &["bass_off", "bass_deep", "bass_off16"],
-        // ダブステップのヴァース: 呼びかけと応答のウォブル (遅いレートで浅く。dubstep::wobble)
-        Genre::Dubstep => &["dub_wob_call", "dub_wob_call2"],
-        // シンセウェーブのヴァース: 8 分の連打 / 8 分のオクターブ
-        Genre::Synthwave => &["bass_sw8", "bass_sw8", "bass_oct"],
-        // ニューディスコのヴァース: 8 分のオクターブ / ファンク / 8 分裏
-        Genre::NuDisco => &["bass_oct", "bass_oct", "bass_funk", "bass_off"],
-        // サイケデリックトランスのヴァース: 8 分裏 / KBB / 裏の 16 分 2 つ
-        Genre::Psytrance => &["bass_off", "bass_psy_prog", "bass_off16"],
-    }
-}
-
 /// ダンス系のイントロのベース (セットアップはこのリズムを主音で鳴らす)。以前は全曲 8 分裏 (`bass_off`) で、
 /// 4 分間隔だけの刻みが曲頭の 16〜24 小節続いていた。ユーロビートは 8 分の裏打ちが様式なのでそのまま (ダブステップも変えない)。
 /// 乱数は専用の系列 (他の選択を変えない)
@@ -302,10 +283,17 @@ pub(super) fn section_bass(p: &Plan, s: &Sec) -> &'static str {
     let g = p.genre;
     let main = p.kit.bass;
     match s.part {
-        Part::Verse | Part::AMelo => rng.pick(sparse(g)),
+        Part::Verse | Part::AMelo => rng.pick(g.def().rhythm.sparse),
         Part::ThemeA if s.idx == 0 => main,
         Part::ThemeB => {
-            let alts: Vec<&str> = sparse(g).iter().copied().filter(|x| *x != main).collect();
+            let alts: Vec<&str> = g
+                .def()
+                .rhythm
+                .sparse
+                .iter()
+                .copied()
+                .filter(|x| *x != main)
+                .collect();
             rng.pick(&alts)
         }
         // ビルドは時々 8 分のルート連打で押す (アシッドはそのまま)

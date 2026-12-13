@@ -78,5 +78,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             "bass_disco_slap",
             "bass_funk",
         ],
+        // ニューディスコのヴァース: 8 分のオクターブ / ファンク / 8 分裏
+        sparse: &["bass_oct", "bass_oct", "bass_funk", "bass_off"],
     },
 };

@@ -65,5 +65,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     rhythm: RhythmDef {
         // ダブステップ: ウォブルの長い音 (打ち直しの位置とオクターブの跳躍で 3 種)
         bass: &["bass_wob", "bass_wob", "bass_wob_gap", "bass_wob_oct"],
+        // ダブステップのヴァース: 呼びかけと応答のウォブル (遅いレートで浅く。dubstep::wobble)
+        sparse: &["dub_wob_call", "dub_wob_call2"],
     },
 };

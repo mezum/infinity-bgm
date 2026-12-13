@@ -74,5 +74,6 @@ pub(super) const DEF: GenreDef = GenreDef {
             "bass_tech",
             "bass_off16",
         ],
+        sparse: &["bass_off", "bass_deep", "bass_off16"],
     },
 };
