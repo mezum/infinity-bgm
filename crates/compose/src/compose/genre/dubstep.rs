@@ -12,7 +12,7 @@
 use super::{
     Arc, ArrangeDef, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill, Genre,
     GenreDef, GenreId, HarmonyDef, Hooks, IntroKind, KickTune, Lift, Mo, Motion, OutroKind, Perc,
-    ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
+    ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{drum, duck, fx, sidechain};
@@ -257,6 +257,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         arranged: None,
         mixed: Some(bass_lead),
         finish: None,
+        verse: Some(verse),
     },
 };
 
@@ -1301,4 +1302,16 @@ fn rework(b: &mut Builder, p: &Plan) {
     wobble(b, p);
     jungle(b, p);
     dub_fx(b, p);
+}
+
+/// ダブステップ: 暗いパッドを敷いて、まばらなコードは後半から (8 小節のヴァースは頭から) (`Hooks::verse`)
+fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n, e) = (s.at, s.bars, s.end());
+    let half = n / 2;
+    let pad = "pad";
+    b.put("pad", pad, a, n);
+    b.hold("pad", "filter.cutoff", a, 1200.0);
+    let ca = if n > 8 { a + half } else { a };
+    b.put("chords", k.chords, ca, e - ca);
 }

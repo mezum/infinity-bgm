@@ -1,10 +1,10 @@
 //! ジャンル trance の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
-    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion, KickTune, Lift,
-    Mo, Motion, OFF, OutroKind, Part, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
-    TransitionDef, Valley, lead_layers,
+    Arc, ArrangeDef, Backbeat, Builder, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef,
+    GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion,
+    KickTune, Lift, Mo, Motion, OFF, OutroKind, Part, Perc, Plan, ProgDef, RhythmDef, Sec,
+    SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -251,5 +251,17 @@ pub(super) const DEF: GenreDef = GenreDef {
         arranged: None,
         mixed: None,
         finish: None,
+        verse: Some(verse),
     },
 };
+
+/// ヴァースの上物 (`Hooks::verse`)
+fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n) = (s.at, s.bars);
+    let pad = "pad";
+    b.put("arp", k.arp, a, n);
+    b.sweep("arp", "filter.cutoff", a, n, 500.0, 4000.0);
+    b.put("pad", pad, a, n);
+    b.hold("pad", "filter.cutoff", a, 2500.0);
+}

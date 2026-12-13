@@ -12,7 +12,8 @@
 use super::{
     Arc, ArrangeDef, BACK, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
     Genre, GenreDef, GenreId, HAT8, HarmonyDef, Hooks, IntroKind, KEEP, KickTune, Lift, Mo, OFF2,
-    OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
+    OutroKind, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley,
+    lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{drum, duck, fx, sidechain};
@@ -265,6 +266,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         arranged: None,
         mixed: None,
         finish: None,
+        verse: Some(verse),
     },
 };
 
@@ -645,3 +647,17 @@ const PATTERNS: &[(&str, &str)] = &[
     // タムの下行のフィル (後半 2 拍。名前の fill_ は 4 小節の格子の検査で飾り扱い)
     ("fill_sw_tom", ".:2 8:16 8 5 5 3 3 1 1@115"),
 ];
+
+/// シンセウェーブ: コーラスのパッドとアルペジオ (フィルタを開いていく) を敷き、スタブは後半から (`Hooks::verse`)
+fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n, e) = (s.at, s.bars, s.end());
+    let half = n / 2;
+    let pad = "pad";
+    b.put("pad", pad, a, n);
+    b.hold("pad", "filter.cutoff", a, 2200.0);
+    b.put("arp", k.arp, a, n);
+    b.sweep("arp", "filter.cutoff", a, n, 900.0, 3500.0);
+    let ca = if n > 8 { a + half } else { a };
+    b.put("chords", k.chords, ca, e - ca);
+}

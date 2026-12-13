@@ -10,7 +10,7 @@
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
     Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion, KEEP, KickTune,
-    Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
+    Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex,
     TransitionDef, Valley, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
@@ -278,6 +278,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         arranged: Some(arranged),
         mixed: None,
         finish: Some(finish),
+        verse: Some(verse),
     },
 };
 
@@ -645,4 +646,16 @@ fn arranged(b: &mut Builder, p: &Plan) {
 /// ベースの種類で変わる曲の大きさを揃える (`Hooks::finish`)
 fn finish(s: &mut crate::score::Score, p: &Plan) {
     s.master.volume *= master_trim(p);
+}
+
+/// ディープハウス: 暗いパッドを敷いて、スタブは後半から (8 小節のヴァースは頭から) (`Hooks::verse`)
+fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n, e) = (s.at, s.bars, s.end());
+    let half = n / 2;
+    let pad = "pad7";
+    b.put("pad", pad, a, n);
+    b.hold("pad", "filter.cutoff", a, 900.0);
+    let ca = if n > 8 { a + half } else { a };
+    b.put("chords", k.chords, ca, e - ca);
 }

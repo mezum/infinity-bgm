@@ -3899,54 +3899,12 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.put("shaker", "shaker", a, n);
             }
             rhythm::put_bass(b, p, s, "bass", a, n);
-            match g.genre {
-                Genre::House => b.put("chords", k.chords, a, n),
-                // ディープハウス: 暗いパッドを敷いて、スタブは後半から (8 小節のヴァースは頭から)
-                Genre::DeepHouse => {
-                    b.put("pad", pad, a, n);
-                    b.hold("pad", "filter.cutoff", a, 900.0);
-                    let ca = if n > 8 { a + half } else { a };
-                    b.put("chords", k.chords, ca, e - ca);
-                }
-                // ダブステップ: 暗いパッドを敷いて、まばらなコードは後半から (8 小節のヴァースは頭から)
-                Genre::Dubstep => {
-                    b.put("pad", pad, a, n);
-                    b.hold("pad", "filter.cutoff", a, 1200.0);
-                    let ca = if n > 8 { a + half } else { a };
-                    b.put("chords", k.chords, ca, e - ca);
-                }
-                // シンセウェーブ: コーラスのパッドとアルペジオ (フィルタを開いていく) を敷き、スタブは後半から
-                Genre::Synthwave => {
-                    b.put("pad", pad, a, n);
-                    b.hold("pad", "filter.cutoff", a, 2200.0);
-                    b.put("arp", k.arp, a, n);
-                    b.sweep("arp", "filter.cutoff", a, n, 900.0, 3500.0);
-                    let ca = if n > 8 { a + half } else { a };
-                    b.put("chords", k.chords, ca, e - ca);
-                }
-                // ニューディスコ: ストリングスの白玉を薄く敷き、鍵盤の刻みとギターのカッティングをフィルタで開いていく
-                // (フレンチ・タッチのフィルタのループ)。ギターは後半から (8 小節のヴァースは頭から)
-                Genre::NuDisco => genre::nudisco::verse(b, p, s),
-                // サイケデリックトランス: 暗いパッドと 16 分のシーケンス (フィルタを開いていく)。後半から副のシーケンス
-                Genre::Psytrance => genre::psytrance::verse(b, p, s),
-                // テクノ: ドローンのフィルタを開きながら、後半からスタブを足す (レイヤーの出入りとフィルタで展開)
-                Genre::Techno => {
-                    b.put("pad", pad, a, n);
-                    b.sweep("pad", "filter.cutoff", a, n, 500.0, 2200.0);
-                    b.put("chords", k.chords, a + half, n - half);
-                    b.sweep("chords", "filter.cutoff", a + half, n - half, 500.0, 1300.0);
-                }
-                Genre::Trance => {
-                    b.put("arp", k.arp, a, n);
-                    b.sweep("arp", "filter.cutoff", a, n, 500.0, 4000.0);
-                    b.put("pad", pad, a, n);
-                    b.hold("pad", "filter.cutoff", a, 2500.0);
-                }
-                _ => {
-                    b.put("chords", k.chords, a, n);
-                    b.put("pad", pad, a, n);
-                    b.hold("pad", "filter.cutoff", a, 2500.0);
-                }
+            if let Some(f) = g.hooks.verse {
+                f(b, p, s);
+            } else {
+                b.put("chords", k.chords, a, n);
+                b.put("pad", pad, a, n);
+                b.hold("pad", "filter.cutoff", a, 2500.0);
             }
             fills(b, s, next, rng, 0.5);
         }

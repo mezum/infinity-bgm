@@ -10,8 +10,8 @@
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
     Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, KEEP, KickTune, Lift, Mo,
-    Motion, OFF2, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
-    lead_layers,
+    Motion, OFF2, OutroKind, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef,
+    Valley, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{duck, fx, sidechain};
@@ -266,6 +266,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         arranged: None,
         mixed: None,
         finish: Some(finish),
+        verse: Some(verse),
     },
 };
 
@@ -702,4 +703,16 @@ fn kick_tune(p: &Plan) -> f32 {
 /// ランブルの大きさを揃える (`Hooks::finish`)
 fn finish(s: &mut Score, _: &Plan) {
     level_rumble(s);
+}
+
+/// テクノ: ドローンのフィルタを開きながら、後半からスタブを足す (レイヤーの出入りとフィルタで展開) (`Hooks::verse`)
+fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n) = (s.at, s.bars);
+    let half = n / 2;
+    let pad = "pad";
+    b.put("pad", pad, a, n);
+    b.sweep("pad", "filter.cutoff", a, n, 500.0, 2200.0);
+    b.put("chords", k.chords, a + half, n - half);
+    b.sweep("chords", "filter.cutoff", a + half, n - half, 500.0, 1300.0);
 }

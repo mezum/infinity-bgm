@@ -13,7 +13,7 @@ use super::sound::chains::{ChainDef, Echo, Mo, Tex};
 use super::sound::lead_layers;
 use super::sound::{Backbeat, DrumMix, KickTune, Motion, Perc, SoundDef};
 use super::transition::TransitionDef;
-use super::{ArrangeDef, Builder, Family, Plan, ProgDef, Tease};
+use super::{ArrangeDef, Builder, Family, Plan, ProgDef, Sec, Tease};
 pub use crate::score::GenreId;
 use crate::score::Scale;
 use crate::score::Score;
@@ -149,6 +149,8 @@ pub(crate) struct Hooks {
     pub(crate) mixed: Option<fn(&mut Builder, &Plan)>,
     /// 譜面にした後 (マスターの音量の補正など)
     pub(crate) finish: Option<fn(&mut Score, &Plan)>,
+    /// ダンス系のヴァースの上物 (コード・パッド・アルペジオ)。None は既定 (コードとパッド)
+    pub(crate) verse: Option<fn(&mut Builder, &Plan, &Sec)>,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める
