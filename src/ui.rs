@@ -46,18 +46,6 @@ const SR: f64 = SAMPLE_RATE as f64;
 /// ジャンルごとの ON/OFF (登録簿 [`crate::compose::genres`] の順。GUI のトグルの並び)
 pub type GenreToggles = Vec<bool>;
 
-fn kind_label(k: TransitionKind) -> &'static str {
-    match k {
-        TransitionKind::Cut => "カット",
-        TransitionKind::LongMix => "ロングミックス",
-        TransitionKind::FilterSweep => "フィルタースイープ",
-        TransitionKind::EchoOut => "エコーアウト",
-        TransitionKind::ReverbOut => "リバーブアウト",
-        TransitionKind::Scratch => "スクラッチ",
-        TransitionKind::Roll => "ロール",
-    }
-}
-
 // ---------------------------------------------------------------------------
 // 曲の供給
 // ---------------------------------------------------------------------------
@@ -177,11 +165,11 @@ fn transition_text(t: Option<&TransitionInfo>, done: u64, skip_waiting: bool) ->
         return (format!("予定なし (完了 {done} 回)"), 0.0);
     };
     let mut name = match t.loop_bars {
-        n if n > 0 && !t.waiting => format!("{} {n} 小節", kind_label(t.kind)),
-        _ => kind_label(t.kind).to_string(),
+        n if n > 0 && !t.waiting => format!("{} {n} 小節", t.kind.label()),
+        _ => t.kind.label().to_string(),
     };
     if let Some(w) = t.wanted {
-        name += &format!(" ({}の代わり)", kind_label(w));
+        name += &format!(" ({}の代わり)", w.label());
     }
     let head = if t.skip { "スキップ: " } else { "" };
     let p = quant(t.progress as f64, 100.0);
@@ -1633,7 +1621,7 @@ fn dj_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> View {
     let send = send.clone();
     let transition = signal(transition);
     let mut kinds = vec![(None, "自動".to_string())];
-    kinds.extend(TransitionKind::ALL.map(|k| (Some(k), kind_label(k).to_string())));
+    kinds.extend(TransitionKind::registered().map(|k| (Some(k), k.label().to_string())));
     let pick = select(
         Binding::new(
             move || transition.get(),

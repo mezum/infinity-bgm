@@ -338,26 +338,24 @@ impl Waveform {
 // トランジションの種類
 // ---------------------------------------------------------------------------
 
-/// 曲間の繋ぎ方
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TransitionKind {
-    /// カットイン: 小節頭で即座に切り替える
-    Cut,
-    /// ロングミックス: 8〜16 小節ビートマッチしたまま 3 バンドアイソレータで帯域を入れ替える
-    LongMix,
-    /// フィルタスイープ: A をハイパスで細らせ、B をローパスから開く (8 小節、ビートマッチ)
-    FilterSweep,
-    /// エコーアウト: A にテンポ同期ディレイを掛けて切り、残響の上に B を入れる
-    EchoOut,
-    /// リバーブアウト: A をリバーブに沈めて切り、B を入れる
-    ReverbOut,
-    /// スクラッチ: A の最後の 1 小節をスクラッチ (可変速の前後再生) して B を落とす
-    Scratch,
-    /// ループロール: A の直前の 1 / 2 / 4 小節をループし、ループ長を半分ずつ詰めて B へ
-    Roll,
+/// 曲間の繋ぎ方 (登録簿 [`registry`] の種類を指す値。同じかどうかは名前で比べる)
+#[derive(Clone, Copy)]
+pub struct TransitionKind(&'static dyn sdk::TransitionKind);
+
+/// 組み込みの種類を指す定数 (`TransitionKind::Cut` など。テストと、次の曲を待つループの roll に使う)
+#[allow(non_upper_case_globals)]
+impl TransitionKind {
+    pub const Cut: TransitionKind = TransitionKind(&ibgm_transitions::Cut);
+    pub const LongMix: TransitionKind = TransitionKind(&ibgm_transitions::LongMix);
+    pub const FilterSweep: TransitionKind = TransitionKind(&ibgm_transitions::FilterSweep);
+    pub const EchoOut: TransitionKind = TransitionKind(&ibgm_transitions::EchoOut);
+    pub const ReverbOut: TransitionKind = TransitionKind(&ibgm_transitions::ReverbOut);
+    pub const Scratch: TransitionKind = TransitionKind(&ibgm_transitions::Scratch);
+    pub const Roll: TransitionKind = TransitionKind(&ibgm_transitions::Roll);
 }
 
 impl TransitionKind {
+    /// 組み込みの 7 種 (`mix --transition all`)
     pub const ALL: [TransitionKind; 7] = [
         TransitionKind::Cut,
         TransitionKind::LongMix,
@@ -368,36 +366,34 @@ impl TransitionKind {
         TransitionKind::Roll,
     ];
 
+    /// 登録簿の全種類 (組み込みが先、その後にプラグイン。GUI・`--transition` の選択肢と、自動選択の候補の並び)
+    pub fn registered() -> impl Iterator<Item = TransitionKind> {
+        registry().transitions().map(TransitionKind)
+    }
+
     pub fn name(self) -> &'static str {
-        match self {
-            TransitionKind::Cut => "cut",
-            TransitionKind::LongMix => "long_mix",
-            TransitionKind::FilterSweep => "filter_sweep",
-            TransitionKind::EchoOut => "echo_out",
-            TransitionKind::ReverbOut => "reverb_out",
-            TransitionKind::Scratch => "scratch",
-            TransitionKind::Roll => "roll",
-        }
+        self.0.name()
+    }
+
+    /// 表示名
+    pub fn label(self) -> &'static str {
+        self.0.label()
     }
 
     /// `long_mix` / `long-mix` / `long` (先頭の語) のどれでも受け付ける
     pub fn parse(s: &str) -> Option<TransitionKind> {
         let s = s.replace('-', "_");
-        Self::ALL
-            .into_iter()
-            .find(|k| k.name() == s || k.name().split('_').next() == Some(&s))
+        Self::registered().find(|k| k.name() == s || k.name().split('_').next() == Some(&s))
     }
 
     /// 名前がそのまま一致する種類
     fn from_name(s: &str) -> Option<TransitionKind> {
-        Self::ALL.into_iter().find(|k| k.name() == s)
+        registry().transition(s).map(TransitionKind)
     }
 
-    /// 繋ぎの設計図 (SDK の trait、登録簿の種類)
+    /// 繋ぎの設計図 (SDK の trait)
     fn def(self) -> &'static dyn sdk::TransitionKind {
-        registry()
-            .transition(self.name())
-            .expect("組み込みの繋ぎ方は登録簿にある")
+        self.0
     }
 
     /// 繋ぎの区分 (作曲で次の曲のテンポ・キーをどこまで合わせるか)
@@ -428,6 +424,33 @@ pub fn registry() -> &'static Registry {
         r
     });
     &R
+}
+
+impl PartialEq for TransitionKind {
+    fn eq(&self, o: &TransitionKind) -> bool {
+        self.name() == o.name()
+    }
+}
+
+impl Eq for TransitionKind {}
+
+impl std::hash::Hash for TransitionKind {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.name().hash(h);
+    }
+}
+
+/// 名前を語ごとに大文字で始めて続けたもの (`long_mix` → `LongMix`。enum だったときの表示と同じ)
+impl fmt::Debug for TransitionKind {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        for w in self.name().split('_') {
+            let mut c = w.chars();
+            if let Some(h) = c.next() {
+                write!(f, "{}{}", h.to_uppercase(), c.as_str())?;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl fmt::Display for TransitionKind {
@@ -1493,8 +1516,7 @@ impl Dj {
                 ok.then_some((s, n))
             })
         };
-        let cands: Vec<(K, usize, usize)> = K::ALL
-            .into_iter()
+        let cands: Vec<(K, usize, usize)> = K::registered()
             .filter_map(|k| start(k).map(|(s, n)| (k, s, n)))
             .collect();
         // 指定された種類が成立しなければ近い種類へ (例: テンポ差が大きいロングミックス → リバーブアウト)
@@ -1504,7 +1526,7 @@ impl Dj {
         let forced = self.forced.and_then(|f| {
             let mut k = f;
             // 代わりの種類を辿る (cut で終わる。辿り方が輪になっていても種類の数で止める)
-            for _ in 0..=K::ALL.len() {
+            for _ in 0..=registry().transitions().count() {
                 if let Some(&c) = cands
                     .iter()
                     .find(|c| c.0 == k && !(no_overlap && k.overlaps()))
@@ -2612,7 +2634,7 @@ mod tests {
                 let vb = vb.expect("B の予定");
                 let info = dj.transition_info().unwrap();
                 assert_eq!(info.kind, kind);
-                let lines_up = if matches!(kind, K::EchoOut) { 1 } else { 0 };
+                let lines_up = if kind == K::EchoOut { 1 } else { 0 };
                 if !info.active {
                     let t_out = secs(&va, va.cues[lines_up].0);
                     let t_in = secs(&vb, vb.cues[0].0);
@@ -2696,17 +2718,15 @@ mod tests {
                     panic!()
                 };
                 let secs = |d: &DeckView, f: f64| (f - d.frame) / d.speed / SR;
-                let k = usize::from(matches!(
-                    i.kind,
-                    TransitionKind::EchoOut | TransitionKind::ReverbOut
-                ));
+                let k = usize::from(
+                    [TransitionKind::EchoOut, TransitionKind::ReverbOut].contains(&i.kind),
+                );
                 let p = dj.plan.unwrap();
                 let (_, _, enter, _) = span(p.kind, a, p.bar, p.len);
-                let lag = match i.kind {
-                    TransitionKind::Scratch | TransitionKind::Roll => {
-                        enter * 60.0 / (a.meta.bpm_at(a.meta.bars[p.bar]) * va.speed)
-                    }
-                    _ => 0.0,
+                let lag = if [TransitionKind::Scratch, TransitionKind::Roll].contains(&i.kind) {
+                    enter * 60.0 / (a.meta.bpm_at(a.meta.bars[p.bar]) * va.speed)
+                } else {
+                    0.0
                 };
                 lined_up &= (secs(&va, va.cues[k].0) + lag - secs(&vb, vb.cues[0].0)).abs() < 1e-3;
                 assert!(i.skip);
@@ -2741,8 +2761,8 @@ mod tests {
                 // 寄らないので重ねない (近い種類にする)
                 let late = at == bar(a.earliest_mix_bar()) - 900.0;
                 let want = match kind {
-                    K::LongMix if late => (K::ReverbOut, Some(kind)),
-                    K::FilterSweep if late => (K::EchoOut, Some(kind)),
+                    k if late && k == K::LongMix => (K::ReverbOut, Some(kind)),
+                    k if late && k == K::FilterSweep => (K::EchoOut, Some(kind)),
                     _ => (kind, None),
                 };
                 assert_eq!(
@@ -2809,10 +2829,10 @@ mod tests {
             let bar_len = (a.meta.bars[1] - a.meta.bars[0]) as f64;
             assert!(p.at >= dj.pos && p.at - dj.pos <= bar_len * 1.01, "{p:?}");
             assert!(p.skip && p.wanted.is_none());
-            match p.kind {
-                K::LongMix | K::FilterSweep => assert_eq!(p.len, 4),
-                K::Roll => assert!(p.len <= 2),
-                _ => {}
+            if p.kind.overlaps() {
+                assert_eq!(p.len, 4);
+            } else if p.kind == K::Roll {
+                assert!(p.len <= 2);
             }
             count[K::ALL.iter().position(|&x| x == p.kind).unwrap()] += 1;
             repeats += usize::from(dj.last_kind == Some(p.kind));
