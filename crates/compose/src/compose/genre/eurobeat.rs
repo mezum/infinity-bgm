@@ -268,4 +268,7 @@ const CLASSIC: ClassicSound = ClassicSound {
     pad: &[Preset::StringPad, Preset::StringPad, Preset::ChoirPad],
     pad2: 0.75,
     sub: false,
+    bright_bass: false,
+    pump: 0.3,
+    open_lead: true,
 };

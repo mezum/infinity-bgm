@@ -286,4 +286,7 @@ const CLASSIC: ClassicSound = ClassicSound {
     pad: &[Preset::DarkPad, Preset::GlassPad],
     pad2: 0.75,
     sub: true,
+    bright_bass: false,
+    pump: 0.7,
+    open_lead: false,
 };

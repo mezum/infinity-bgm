@@ -76,6 +76,12 @@ pub(crate) struct ClassicSound {
     pub(crate) pad2: f64,
     /// ベースをサブとミッドに分けることがある (曲の 4 割)
     pub(crate) sub: bool,
+    /// ベース (saw のプラック・アシッド) のフィルタを開く (トランス)
+    pub(crate) bright_bass: bool,
+    /// パッドのポンピングの深さ (docs/sound_design.md。EDM が最も深く、ユーロビートは浅い)
+    pub(crate) pump: f32,
+    /// saw 系の主役のフィルタを開く (暗めのジャンル。docs/sound_design.md「高域の戻し」)
+    pub(crate) open_lead: bool,
 }
 
 /// 旧 4 ジャンル以外の `choose` の候補。選んだ値は使わない (チップチューンは `chip` が乱数の後半だけ使う)。
@@ -92,6 +98,9 @@ const NO_CLASSIC: ClassicSound = ClassicSound {
     pad: &[Preset::Pad],
     pad2: 0.0,
     sub: false,
+    bright_bass: false,
+    pump: 0.3,
+    open_lead: false,
 };
 
 /// 2・4 拍 (clap のトラック) の音
@@ -518,7 +527,7 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
     }
     bass(b, g, &sd, p);
     pad(b, g, &sd);
-    chords(b, g, &sd);
+    chords(b, &sd);
     arp(b, g, &sd);
     leads(b, p, &sd);
 }
@@ -1227,6 +1236,7 @@ fn chip(b: &mut Builder, p: &Plan, sd: &Sound) {
 }
 
 fn bass(b: &mut Builder, g: &'static GenreDef, sd: &Sound, p: &Plan) {
+    let c = g.sound.classic.unwrap_or(&NO_CLASSIC);
     // 低域の整理: 35 Hz 以下を切り、300 Hz の濁りを削る。サブを分けるときはミッドの基音 (110 Hz 以下) を切る
     let hp_mid = if sd.sub { 110.0 } else { 0.0 };
     let tidy = |hp: f32| {
@@ -1257,11 +1267,7 @@ fn bass(b: &mut Builder, g: &'static GenreDef, sd: &Sound, p: &Plan) {
                 adsr(s, 0.003, 0.15, 0.5, 0.05);
                 let f = &mut s.filter;
                 (f.mode, f.reso, f.env, f.decay) = (FilterMode::Lp, 0.3, 2.5, 0.12);
-                f.cutoff = if g.genre == Genre::Trance {
-                    420.0
-                } else {
-                    380.0
-                };
+                f.cutoff = if c.bright_bass { 420.0 } else { 380.0 };
                 route(s, ModSrc::Velocity, ModDst::Cutoff, 0.8);
             }),
             0.28,
@@ -1279,7 +1285,7 @@ fn bass(b: &mut Builder, g: &'static GenreDef, sd: &Sound, p: &Plan) {
                 adsr(s, 0.002, 0.25, 0.5, 0.05);
                 s.sub = 0.4;
                 // トランスのアシッドはやや明るく、レゾナンスを抑えて長めに鳴らす (ローリングの代わり)
-                if g.genre == Genre::Trance {
+                if c.bright_bass {
                     (s.filter.cutoff, s.filter.reso, s.decay) = (420.0, 0.75, 0.3);
                 } else {
                     s.filter.cutoff = 320.0;
@@ -1472,13 +1478,7 @@ fn bass(b: &mut Builder, g: &'static GenreDef, sd: &Sound, p: &Plan) {
 /// オートメーション: filter.cutoff (セクションごと)、fx.reverb.mix (ブレイクで深く)、fx.width.amount
 fn pad(b: &mut Builder, g: &'static GenreDef, sd: &Sound) {
     let src = if sd.ghost { "kick_sc" } else { "kick" };
-    // ポンピングの深さ: EDM が最も深く、ユーロビートは浅い (docs/sound_design.md)
-    let depth = match g.genre {
-        Genre::Edm => 0.7,
-        Genre::Trance => 0.6,
-        Genre::House => 0.45,
-        _ => 0.3,
-    };
+    let depth = g.sound.classic.unwrap_or(&NO_CLASSIC).pump;
     b.track(
         "pad",
         synth(Some(sd.pad), |s| {
@@ -1537,7 +1537,7 @@ fn pad(b: &mut Builder, g: &'static GenreDef, sd: &Sound) {
     }
 }
 
-fn chords(b: &mut Builder, g: &'static GenreDef, sd: &Sound) {
+fn chords(b: &mut Builder, sd: &Sound) {
     let hp = |f: f32| fx!(Eq { hp: f });
     let echo = |mix: f32| {
         fx!(Delay {
@@ -1558,12 +1558,7 @@ fn chords(b: &mut Builder, g: &'static GenreDef, sd: &Sound) {
             vec![
                 hp(200.0),
                 sd.motion.fx(0.7),
-                sidechain(
-                    if g.genre == Genre::Edm { 8.0 } else { 5.0 },
-                    4.0,
-                    2.0,
-                    150.0,
-                ),
+                sidechain(5.0, 4.0, 2.0, 150.0),
                 echo(0.15),
             ],
         ),
@@ -1941,12 +1936,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 }),
                 presence(220.0),
                 sd.motion.fx(0.5),
-                sidechain(
-                    if g.genre == Genre::Edm { 5.0 } else { 3.0 },
-                    4.0,
-                    5.0,
-                    150.0,
-                ),
+                sidechain(3.0, 4.0, 5.0, 150.0),
                 delay,
                 hall(0.16, 15.0),
             ],
@@ -2042,7 +2032,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
     // 暗めのジャンル (トランス・ユーロビート) の saw 系の主役はフィルタを開く (高域の戻し)
     let mut inst = inst;
     if let Instrument::Synth(s) = &mut inst
-        && matches!(g.genre, Genre::Trance | Genre::Eurobeat)
+        && g.sound.classic.unwrap_or(&NO_CLASSIC).open_lead
         && sd.lead != Lead::Bell
     {
         s.filter.cutoff = (s.filter.cutoff * LEAD_OPEN).round();
