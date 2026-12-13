@@ -121,10 +121,10 @@ pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
     let dur = |f: &[Spec]| f.iter().map(|x| x.1).sum::<u32>() as f64 * 240.0 / bpm;
     let mut best: Option<(Arc, Vec<Spec>)> = None;
     for _ in 0..60 {
-        let (arc, f) = match g {
-            Genre::Eurobeat => euro(rng),
-            Genre::Chiptune => chip(rng),
-            _ => dance(rng, g),
+        let (arc, f) = match family(g) {
+            Family::Euro => euro(rng, g),
+            Family::Chip => chip(rng, g),
+            Family::Dance => dance(rng, g),
         };
         let f = variations(rng, g, f);
         // 同じ主題の山ばかりにしない: ドロップ (サビ) は 4 回まで、曲の半分まで
@@ -323,11 +323,11 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
 }
 
 /// ユーロビート: イントロ → リフ → A → B → サビ → リフ → 2 番 (A B / B だけ / A A B) → サビ → (C メロ / 落ちサビ / 間奏) → 大サビ → リフ
-fn euro(r: &mut Rng) -> (Arc, Vec<Spec>) {
+fn euro(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
     let p = Var::Plain;
     // ユーロビートのイントロは 16〜32 小節も多い (docs/structure.md): セットアップ 8 小節 + イントロ 0 / 8 / 16 小節
     let early = r.chance(0.2);
-    let mut f = head(r, Genre::Eurobeat, early);
+    let mut f = head(r, g, early);
     if early {
         f.push((Drop, 16, p));
     }
@@ -377,9 +377,9 @@ fn euro(r: &mut Rng) -> (Arc, Vec<Spec>) {
 }
 
 /// チップチューン: 主題 A / B (16 小節) とブリッジ (C) のループ。A B の後に「A B」「C A」「C A B」「A」「B A」を足していく
-fn chip(r: &mut Rng) -> (Arc, Vec<Spec>) {
+fn chip(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
     let p = Var::Plain;
-    let mut f = head(r, Genre::Chiptune, false);
+    let mut f = head(r, g, false);
     let aab = r.chance(0.2);
     if aab {
         // AABA (A A' B A')
@@ -490,10 +490,10 @@ pub(super) fn vary(b: &mut Builder, p: &Plan) {
                 }
             }
             Var::Strip => {
-                let tracks: &[&str] = match p.genre {
-                    Genre::Chiptune => &["kick", "snare", "hat"],
-                    Genre::Eurobeat => &["bass", "chords", "pad"],
-                    _ => &["bass", "chords", "arp"],
+                let tracks: &[&str] = match family(p.genre) {
+                    Family::Chip => &["kick", "snare", "hat"],
+                    Family::Euro => &["bass", "chords", "pad"],
+                    Family::Dance => &["bass", "chords", "arp"],
                 };
                 // 16 小節以上は前半 8 小節、8 小節のセクションは全体
                 let to = if s.bars >= 16 { a + 8 } else { e };
