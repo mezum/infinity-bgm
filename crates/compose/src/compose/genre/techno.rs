@@ -25,6 +25,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     form: FormDef {
         // DJ 向けにイントロを長めに (16 小節が多い)
         intro: (0.1, 0.4, 0.5),
+        gap: 0.2,
         dance: Some(DanceForm {
             // サビ頭は無し (ドロップは「戻ってくる」もの)。長い溜めと山 2〜3 つ
             arcs: &[

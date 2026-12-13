@@ -33,6 +33,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     form: FormDef {
         // 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)
         intro: (0.25, 0.6, 0.15),
+        gap: 0.25,
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.3),

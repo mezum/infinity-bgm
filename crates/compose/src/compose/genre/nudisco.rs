@@ -32,6 +32,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     form: FormDef {
         // DJ で繋ぐディスコ・ハウスなので 8 / 16 小節のイントロ (フィルタで開いていく入りが多い)
         intro: (0.15, 0.55, 0.3),
+        gap: 0.25,
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.3),

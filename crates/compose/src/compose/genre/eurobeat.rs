@@ -24,6 +24,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     ],
     form: FormDef {
         intro: (0.15, 0.6, 0.25),
+        gap: 0.25,
         dance: None,
     },
 };

@@ -57,6 +57,8 @@ pub(super) type Spec = (Part, u32, Var);
 pub(crate) struct FormDef {
     /// 曲としてのイントロ (無し / 8 / 16 小節) の重み ([`head`])
     pub(crate) intro: (f64, f64, f64),
+    /// 山の直前のセクションの最後にギャップを付ける確率 ([`variations`])
+    pub(crate) gap: f64,
     /// dance の文法 ([`dance`]) の確率 (系統が dance のジャンルだけ)
     pub(crate) dance: Option<DanceForm>,
 }
@@ -425,13 +427,13 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
             continue;
         }
         let after_drop = i > 0 && f[i - 1].0 == Drop;
-        let strip = match (g, f[i].0) {
-            (Genre::Chiptune, ThemeB) => idx > 0 && i != last_peak && r.chance(0.3),
+        let strip = match (family(g), f[i].0) {
+            (Family::Chip, ThemeB) => idx > 0 && i != last_peak && r.chance(0.3),
             // ユーロビート: 最後のサビの後のリフは引き算で終わりへ (最後のサビを最も厚く)、2 番の A メロは時々ベース抜き
-            (Genre::Eurobeat, Riff) => i > last_peak,
-            (Genre::Eurobeat, AMelo) => idx > 0 && r.chance(0.35),
+            (Family::Euro, Riff) => i > last_peak,
+            (Family::Euro, AMelo) => idx > 0 && r.chance(0.35),
             // 2 回目以降のヴァース、またはドロップの直後に戻るヴァース (16 小節のみ。8 小節で抜くと 4 小節目で変わる)
-            (Genre::Chiptune | Genre::Eurobeat, _) => false,
+            (Family::Chip | Family::Euro, _) => false,
             (_, Verse) => f[i].1 == 16 && (idx > 0 || after_drop) && r.chance(0.6),
             _ => false,
         };
@@ -439,24 +441,13 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
             f[i].2 = Var::Strip;
         }
     }
-    let p_gap = match g {
-        Genre::Edm => 0.45,
-        Genre::Trance => 0.3,
-        Genre::House | Genre::DeepHouse => 0.25,
-        Genre::Eurobeat => 0.25,
-        Genre::Chiptune => 0.12,
-        Genre::Techno => 0.2,
-        Genre::Dubstep => 0.25,
-        Genre::Synthwave => 0.25,
-        Genre::NuDisco => 0.25,
-        Genre::Psytrance => 0.2,
-    };
+    let p_gap = g.def().form.gap;
     // ユーロビートの最後のサビの前はキメ (全休止) があるので除く
     let last_drop = f.iter().rposition(|x| x.0 == Drop);
     for i in 1..n - 1 {
-        let into_peak = match g {
-            Genre::Chiptune => i + 1 == last_peak,
-            Genre::Eurobeat => f[i + 1].0 == Drop && Some(i + 1) != last_drop,
+        let into_peak = match family(g) {
+            Family::Chip => i + 1 == last_peak,
+            Family::Euro => f[i + 1].0 == Drop && Some(i + 1) != last_drop,
             _ => f[i + 1].0 == Drop,
         };
         if into_peak && !matches!(f[i].0, Setup | Intro) && f[i].2 == Var::Plain && r.chance(p_gap)

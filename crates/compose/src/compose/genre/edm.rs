@@ -23,6 +23,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     ],
     form: FormDef {
         intro: (0.3, 0.5, 0.2),
+        gap: 0.45,
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.3),
