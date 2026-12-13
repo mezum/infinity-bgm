@@ -32,7 +32,7 @@
 13. **最終的には、コードに残った組み込みの音源とエフェクトも WASM に移したい**。残っている作業の見積もりは 4.6 (実装はまだしない)。
 
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。4d は系統への寄せ・plan・dance_section・transition などまで (4.1.16・4.1.17。残りは 4e のフック)。
+段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。4d は実装済み (4.1.16・4.1.17)。4e は持ち回りの型とフックまで (4.1.18)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -1462,6 +1462,41 @@ RhythmDef { …, intro_bass: &[(&str, f64)] }
   `choose`・`choose_layers`・`instruments`・`leads`・`bass`・`pad`・`chords`・`lead_alt`・`fit_bass`、vary.rs の 4 か所。
 
 **確かめ方**: 4.1.15 と同じ。`bench` は main (896cc64) と交互に 2 回ずつで 26.7x・27.0x → 27.1x・26.8x。
+
+#### 4.1.18 段 4e の実施の記録 (1: 持ち回りを `&'static GenreDef` に、2: ジャンルのファイルとフック)
+
+**4e-1**:
+- 作曲の中の持ち回り (`Plan::genre`・関数の引数) を `&'static GenreDef` にした (`Genre::def()` の線形探索が消える)。
+- `generate(Genre, …)` は `generate_def(&'static GenreDef, …)` の包み。CLI・GUI・DJ・再開ファイル・`next_genre`・`bpm_range`・`Endless`
+  の公開の入口は `Genre` のまま (テストの `Genre::X` 231 か所もそのまま。内部の関数を呼ぶテストに `.def()` を足しただけ)。
+- `family()` をやめて `GenreDef::family` を直接見る。残りの個別のジャンルの分岐は `GenreDef::genre` (enum) で比べる。
+- `GenreDef::genre` を `Option<Genre>` にするのは、内部の `match g.genre` が無くなる 4e-4 の終わりに回した
+  (今変えると、残りの分岐すべてに `Some(..)` と None の腕が要る。データのジャンルが来る 4f より前なら害が無い)。
+
+**4e-2**:
+- sound/<ジャンル>.rs (テクノ・ディープハウス・ダブステップ・シンセウェーブ・ニューディスコ・サイ) を genre/<ジャンル>.rs へ移した
+  (移動だけのコミット)。値 (`DEF`)・旋律の語法 (`Style`)・音色 (`tracks`)・フックが 1 ファイルに揃う。
+- `GenreDef::hooks: Hooks` (どれも `Option<fn>`。None は系統の既定):
+
+```rust
+pub(crate) struct Hooks {
+    tracks: Option<fn(&mut Builder, &Plan, bool)>,                  // 上物のトラックの定義 (引数はゴーストキックの有無)。None は既定の音色の型
+    rework: Option<fn(&mut Builder, &Plan)>,                        // 4 つ打ちで組んだ編曲に手を入れる (ダブのハーフタイム・シンセウェーブのヴァースのキック)
+    arranged: Option<fn(&mut Builder, &Plan)>,                      // 編曲の後・主旋律の前 (ディープ・ニューディスコの 9 度の差し替え)
+    mixed: Option<fn(&mut Builder, &Plan)>,                         // ギャップの後・強弱の前 (ダブのベースの主役の場面)
+    finish: Option<fn(&mut Score, &Plan)>,                          // 譜面にした後 (テクノのランブル・ディープの音量の補正)
+    verse: Option<fn(&mut Builder, &Plan, &Sec)>,                   // ダンス系のヴァースの上物。None は既定 (コードとパッド)
+    drop: Option<fn(&mut Builder, &Plan, &Sec, Option<u32>)>,       // ダンス系のドロップの上物 (引数は山のブロックの頭)
+    build: Option<fn(&mut Builder, &Plan, &Sec)>,                   // ダンス系のビルドの上物 (テクノのスタブ、ニューディスコの駆け上がり)
+}
+```
+
+- ハウス・トランス・EDM のヴァース・ドロップの上物も、それぞれのジャンルのファイルの `verse`・`drop` にした (EDM のヴァースとユーロビートは既定)。
+- `fx!` を他のモジュールから使うと clippy の `needless_update` が出るので、マクロの中で許した。
+- `Builder`・`Plan`・`Sec` を `pub(crate)` にした (フックの型に出るため)。
+
+**確かめ方**: 4.1.15 と同じ。公開の入口に触ったので `-p ibgm-player`・`-p infinity-bgm` の `genre`・`resume` のテストも流した。
+`bench` は main (4df6e75) と交互に 2 回ずつで 27.0x・25.6x → 26.5x・26.6x (負荷 6 前後)。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
