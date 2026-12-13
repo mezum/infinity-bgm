@@ -708,15 +708,15 @@ impl Sec {
         if self.part == Setup {
             return "setup".into();
         }
-        let base = match (self.part, g) {
-            (Drop, Genre::Eurobeat) => "sabi",
+        let base = match (self.part, family(g)) {
+            (Drop, Family::Euro) => "sabi",
             (Riff, _) => "synth riff",
             (AMelo, _) => "A melo",
             (BMelo, _) => "B melo",
             (ThemeA, _) => "theme A",
             (ThemeB, _) => "theme B",
             (Bridge, _) => "bridge",
-            (Quiet, Genre::Eurobeat) => "quiet sabi",
+            (Quiet, Family::Euro) => "quiet sabi",
             (Quiet, _) => "quiet drop",
             (Setup, _) => "setup",
             (Intro, _) => "intro",
@@ -1172,10 +1172,10 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let n = hr.chance(0.3) as usize;
     let c = harmony::colorize(&mut hr, genre, scale, &mut progs.build, n, lean);
     // ビルド (B メロ相当) の進行の型 (docs/harmony.md 9 章)。従来の上昇系はユーロビートの B メロ・チップチューンのブリッジ・ダンス系のビルドの素材
-    let rising = match genre {
-        Genre::Eurobeat => &progs.b,
-        Genre::Chiptune => &progs.bridge,
-        _ => &progs.build,
+    let rising = match family(genre) {
+        Family::Euro => &progs.b,
+        Family::Chip => &progs.bridge,
+        Family::Dance => &progs.build,
     };
     let builds = harmony::builds(
         &mut Rng::new(seed, "build"),
@@ -1307,8 +1307,8 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         keys.push((t, semis, harmony::ModKind::Lift));
     }
     // キメ (全休止) は転調するセクションの直前の 1 小節。転調そのものはセクションの頭 (8 小節の倍数 + 1 小節目) で行う
-    let kime = match (genre, target) {
-        (Genre::Eurobeat, Some(i)) => Some(secs[i].at - 1),
+    let kime = match (family(genre), target) {
+        (Family::Euro, Some(i)) => Some(secs[i].at - 1),
         _ => None,
     };
     // 転調する小節: 常にセクションの頭 (前のセクションの最後の 1〜2 小節で予兆 → 新しい展開の頭で転調)。
@@ -1876,16 +1876,8 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         }
         (shift(&line, -at, 0), base)
     };
-    match p.genre {
-        Genre::Trance
-        | Genre::Edm
-        | Genre::House
-        | Genre::Techno
-        | Genre::DeepHouse
-        | Genre::Dubstep
-        | Genre::Synthwave
-        | Genre::NuDisco
-        | Genre::Psytrance => {
+    match family(p.genre) {
+        Family::Dance => {
             let st = &p.genre.def().hook_style.with_motion(&mut mr);
             mel.motions.push(st.motion);
             let house = matches!(p.genre, Genre::House | Genre::DeepHouse);
@@ -2030,7 +2022,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 }
             }
         }
-        Genre::Eurobeat => {
+        Family::Euro => {
             // 動きの型はリフ・A メロ・サビで別々に選ぶ
             let riff_st = EURO_RIFF.with_motion(&mut mr);
             let a_st = EURO_A.with_motion(&mut mr);
@@ -2102,7 +2094,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 }
             }
         }
-        Genre::Chiptune => {
+        Family::Chip => {
             // 動きの型は主題 A と B で別々に選ぶ
             let chip_a = CHIP.with_motion(&mut mr);
             let chip_b = CHIP.with_motion(&mut mr);
@@ -2863,7 +2855,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
 /// 落ちサビ (keys) は静かに聴かせる所なので刻まない。
 /// 連打の 2 打目以降は `Role::Repeat` (強弱は `melody::to_seq`)。ハモリも同じ規則で刻むので、和音のまま連打になる
 fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
-    if p.genre != Genre::Eurobeat {
+    if family(p.genre) != Family::Euro {
         return;
     }
     let secs = |parts: &[Part]| -> Vec<(i32, i32)> {
@@ -3055,7 +3047,7 @@ const SPREAD_TRACKS: [(&str, &str); 2] = [("spread", "lead"), ("spread_v", "vox"
 /// 分散和音にする曲の形と対象 (true = vox、false = サビの lead)。出ない曲は None。`spread_euro` と `chop_euro`
 /// (vox を分散和音にする曲は 16 分の動きを付けない) が同じ判定を使う
 fn spread_plan(p: &Plan) -> Option<([usize; 3], bool)> {
-    if p.genre != Genre::Eurobeat {
+    if family(p.genre) != Family::Euro {
         return None;
     }
     let mut rng = Rng::new(mixed_seed(p.genre, p.seed), "euro-spread");
@@ -3152,7 +3144,7 @@ const UNDER_TRACKS: [(&str, &str); 2] = [("under", "lead"), ("under_v", "vox")];
 /// - 鳴らすのは選んだ音の 1 オクターブ下 (主旋律の 15〜21 半音下、MIDI は [`UNDER_FLOOR`] − 12 以上。docs/melody.md 6.18)
 /// - 強さは [`UNDER_VEL`] (主旋律より弱い)、長さは主旋律の音と同じ
 fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
-    if p.genre != Genre::Eurobeat {
+    if family(p.genre) != Family::Euro {
         return;
     }
     let in_parts = |t: i32, parts: &[Part]| {
@@ -3389,7 +3381,8 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
             // 単位の音が全部消えた (キメの小節と、スケールの音を含まない転調の準備の和音の上で休ませた音)
             // ときは、ユーロビートでは休符だけの clip を置いて、パートの連なりを 4 小節グリッドで切る
             // (B メロの最後の 2 小節が丸ごと抜けると、サビの 2 小節前で旋律が途切れる)
-            if notes.is_empty() && (p.genre != Genre::Eurobeat || pickup > 0 || track != "vox") {
+            if notes.is_empty() && (family(p.genre) != Family::Euro || pickup > 0 || track != "vox")
+            {
                 continue;
             }
             let (key, s0) = melody::shape(pickup, &notes);
@@ -3559,8 +3552,8 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
         .unwrap_or_default();
     let in_range = |pl: &Placement, from: u32, to: u32| pl.at.bar >= from && pl.at.bar < to;
     for s in &p.secs {
-        match (p.genre, s.part) {
-            (Genre::Chiptune, ThemeA | ThemeB) => {
+        match (family(p.genre), s.part) {
+            (Family::Chip, ThemeA | ThemeB) => {
                 // 2A03 の Pulse2: 前半はハーモニー (3 度下) / エコー (3 ステップ遅れ) を区間ごとに切り替える (docs 5.6)
                 let (from, to) = if s.idx == 0 {
                     (s.at + s.bars / 2, s.end())
@@ -3584,7 +3577,7 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
                     b.place("pulse2", c);
                 }
             }
-            (Genre::Chiptune, _) => {}
+            (Family::Chip, _) => {}
             // 8 小節のドロップ (フェイク・右肩上がりの最初の山) は 4 小節目で変わらないよう重ねない
             (_, Drop) if s.bars >= 16 => {
                 // ドロップ後半 8 小節 (最後のドロップは全体) で 1 オクターブ上を重ねる (docs 2.8 / 3.8)
@@ -3609,7 +3602,7 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
                     b.place("lead2", c);
                 }
             }
-            (Genre::Eurobeat, Riff) if s.idx > 0 => {
+            (Family::Euro, Riff) if s.idx > 0 => {
                 for pl in lead.iter().filter(|pl| in_range(pl, s.at, s.end())) {
                     let mut c = pl.clone();
                     c.octave += 1;
