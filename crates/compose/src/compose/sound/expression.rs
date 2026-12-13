@@ -30,10 +30,7 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     let g = p.genre;
     let chip = family(g) == Family::Chip;
     // 強弱の深さ (1 = 既定)
-    let k = match g {
-        Genre::Synthwave | Genre::Chiptune => 0.5,
-        _ => 1.0,
-    };
+    let k = g.def().sound.expression;
     let mut r = Rng::new(p.seed, "expression");
     // ドラムの刻みの変種 (`rhythm::DRUMS`) の揺らぎは別の系列で付け、`expression` の系列は変種に替える前の clip
     // (`groove_origin`) で引いた時と同じだけ進める (曲ごとの刻みの選び方でほかのトラックの揺らぎが変わらない)
@@ -109,7 +106,7 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
         return;
     }
     vel_cutoff(b, g);
-    if g != Genre::Synthwave {
+    if g.def().sound.filter_lfo {
         filter_lfo(b, p);
     }
 }

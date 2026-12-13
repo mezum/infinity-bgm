@@ -40,6 +40,10 @@ pub(crate) struct SoundDef {
     pub(crate) chains: chains::ChainDef,
     /// 主旋律の層の候補 (sound/lead_layers.rs。None は層を足さない)
     pub(crate) lead_layers: Option<&'static lead_layers::Table>,
+    /// 強弱 (ベロシティの揺らぎ) の深さ (1 = 既定。sound/expression.rs)
+    pub(crate) expression: f64,
+    /// パッド・コードなどのフィルタを LFO でゆっくり揺らす
+    pub(crate) filter_lfo: bool,
 }
 
 /// パーカッションの音色 (指定の無い値はドラムの既定値)

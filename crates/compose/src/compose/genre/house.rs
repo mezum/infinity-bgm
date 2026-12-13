@@ -211,6 +211,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             textures: &[Tex::Clean, Tex::Clean, Tex::Warm, Tex::Dark],
         },
         lead_layers: Some(&lead_layers::HOUSE),
+        expression: 1.0,
+        filter_lfo: true,
     },
     arrange: ArrangeDef {
         house: true,
