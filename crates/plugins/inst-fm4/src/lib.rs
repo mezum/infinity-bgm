@@ -5,6 +5,8 @@
 //! - オペレータごとに周波数の比率・レベル・ADSR。レベルとベロシティを掛けたものが、モジュレータなら変調の深さ、キャリアなら音量
 //! - エイリアシング: ナイキストの 0.45 倍を超えるオペレータは鳴らさず、変調の深さは側帯波がそこを超えない量までに抑える
 //!   (Carson の帯域の目安)。フィードバックは高い音ほど弱める
+//! - キースケール (`key_scale`): C4 より高い音ほど変調を浅くする (ベル・エレピの高音が硬くなりすぎない)。
+//!   ビブラート (`vib_depth`・`vib_rate`): 全オペレータの音高を揺らす。どちらも既定 0 (足す前と同じ出力)
 //! - パラメータは平らな並び (`op1_ratio` など)。数値のものはオートメーションでき、次の制御ブロックから効く
 
 use ibgm_sdk::{Ctx, Instrument, InstrumentKind, Param, ParamDesc, ParamMap, Registry};
@@ -25,7 +27,8 @@ macro_rules! num {
     };
 }
 
-/// 並びは `Voice` の計算で使う番号と同じ: 0 algo、1 feedback、2 voices、3 + 6 × (op − 1) + k (k は `OP_PARAMS`)
+/// 並びは `Voice` の計算で使う番号と同じ: 0 algo、1 feedback、2 voices、3 + 6 × (op − 1) + k (k は `OP_PARAMS`)、
+/// 27 から全体の値 (足したものは末尾に。番号はオートメーションの添字)
 const PARAMS: &[ParamDesc] = &[
     // 繋ぎ方 (1〜8)
     ParamDesc {
@@ -64,7 +67,19 @@ const PARAMS: &[ParamDesc] = &[
     num!("op4_decay", 1.5),
     num!("op4_sustain", 0.5),
     num!("op4_release", 0.4),
+    // キースケール (0〜1): C4 より上で変調の深さに (周波数 / C4)^(−key_scale) を掛ける
+    num!("key_scale", 0.0),
+    // ビブラート: 深さ (半音)・速さ (Hz)
+    num!("vib_depth", 0.0),
+    num!("vib_rate", 5.5),
 ];
+
+/// 全体の値の番号 (PARAMS の位置)
+const KEY_SCALE: usize = 27;
+const VIB_DEPTH: usize = 28;
+const VIB_RATE: usize = 29;
+/// キースケールの基準 (C4)
+const KEY_BASE: f32 = 261.63;
 
 /// 先頭の 3 つ (algo・feedback・voices) の後ろがオペレータ
 const OP0: usize = 3;
@@ -109,7 +124,7 @@ impl InstrumentKind for Fm4 {
             return Err(format!("algo は 1〜8 ({algo})"));
         }
         let voices = p.int("voices")?.clamp(1, 32) as usize;
-        let mut v = [0.0; 26];
+        let mut v = [0.0; 29];
         for (i, d) in PARAMS.iter().enumerate().skip(1) {
             if i != 2 {
                 v[i - 1] = p.num(d.name)?;
@@ -122,6 +137,7 @@ impl InstrumentKind for Fm4 {
             env: [[0.0; 4]; 4],
             voices: vec![Voice::default(); voices],
             age: 0,
+            vib: 1.0,
         };
         fm.update();
         Ok(Box::new(fm))
@@ -160,15 +176,21 @@ struct Voice {
 struct Fm {
     algo: usize,
     /// PARAMS の数値の値 (algo を除いた番号 − 1。voices の位置は使わない)
-    p: [f32; 26],
+    p: [f32; 29],
     sr: f32,
     /// オペレータごとの [アタックの増分, ディケイの係数, サステイン, リリースの係数]
     env: [[f32; 4]; 4],
     voices: Vec<Voice>,
     age: u64,
+    /// いまの制御ブロックのビブラートの周波数の倍率 (曲頭からの位置で決まる。全声で共通)
+    vib: f32,
 }
 
 impl Fm {
+    fn g(&self, i: usize) -> f32 {
+        self.p[i - 1]
+    }
+
     fn op(&self, o: usize, k: usize) -> f32 {
         self.p[OP0 - 1 + 6 * o + k]
     }
@@ -197,8 +219,15 @@ impl Fm {
         let (mods, _) = ALGOS[self.algo];
         let lim = MAX_FREQ * self.sr;
         let v = &self.voices[i];
-        let f: [f32; 4] = std::array::from_fn(|o| v.freq * self.op(o, 0).clamp(0.0, 64.0));
+        let f: [f32; 4] =
+            std::array::from_fn(|o| v.freq * self.vib * self.op(o, 0).clamp(0.0, 64.0));
         let level = |o: usize| self.op(o, 1).clamp(0.0, 1.0) * v.vel;
+        let ks = self.g(KEY_SCALE).clamp(0.0, 1.0);
+        let key = if ks > 0.0 && v.freq > KEY_BASE {
+            (v.freq / KEY_BASE).powf(-ks)
+        } else {
+            1.0
+        };
         let amp: [f32; 4] = std::array::from_fn(|o| if f[o] > lim { 0.0 } else { level(o) });
         let depth: [f32; 4] = std::array::from_fn(|o| {
             // 変調する側の最高の周波数と深さの合計 (ラジアン) から、側帯波が上限を超えない深さの倍率
@@ -213,7 +242,7 @@ impl Fm {
                 return MOD_DEPTH;
             }
             let allowed = ((lim - f[o]) / fm.max(1.0) - 1.0).max(0.0);
-            MOD_DEPTH * (allowed / idx).min(1.0)
+            MOD_DEPTH * (allowed / idx).min(key)
         });
         let fb = self.p[0].clamp(0.0, 1.0) * ((lim - f[0]) / lim).clamp(0.0, 1.0).powi(2);
         let sr = self.sr;
@@ -266,7 +295,15 @@ impl Instrument for Fm {
         }
     }
 
-    fn control(&mut self, _: &Ctx) {
+    fn control(&mut self, c: &Ctx) {
+        let d = self.g(VIB_DEPTH);
+        self.vib = if d != 0.0 {
+            let t = c.frame as f64 / c.sr as f64;
+            let lfo = (std::f64::consts::TAU * self.g(VIB_RATE) as f64 * t).sin() as f32;
+            (d * lfo / 12.0).exp2()
+        } else {
+            1.0
+        };
         self.update();
     }
 
@@ -460,10 +497,31 @@ mod tests {
         b.set(2, 3.0);
     }
 
+    /// キースケールは C4 より上の音だけ変える (下は同じ出力)。ビブラートは音を変え、ブロックの長さに依らない
+    #[test]
+    fn fm4_key_scale_and_vibrato() {
+        use ibgm_sdk::Value::Num;
+        let ks = [("key_scale", Num(1.0))];
+        assert_eq!(
+            run(&mut *make(&ks), 4800, 256, 48.0, 4000),
+            run(&mut *make(&[]), 4800, 256, 48.0, 4000)
+        );
+        assert_ne!(
+            run(&mut *make(&ks), 4800, 256, 84.0, 4000),
+            run(&mut *make(&[]), 4800, 256, 84.0, 4000)
+        );
+        let vib = [("vib_depth", Num(0.5)), ("vib_rate", Num(6.0))];
+        let a = run(&mut *make(&vib), 9000, 256, 64.0, 5000);
+        assert_ne!(a, run(&mut *make(&[]), 9000, 256, 64.0, 5000));
+        for block in [1, 7, 32] {
+            assert_eq!(a, run(&mut *make(&vib), 9000, block, 64.0, 5000));
+        }
+    }
+
     #[test]
     fn fm4_param_names_are_flat_and_unique() {
         const OP_PARAMS: [&str; 6] = ["ratio", "level", "attack", "decay", "sustain", "release"];
-        for (i, d) in PARAMS.iter().enumerate().skip(OP0) {
+        for (i, d) in PARAMS.iter().enumerate().take(KEY_SCALE).skip(OP0) {
             let o = (i - OP0) / 6 + 1;
             assert_eq!(d.name, format!("op{o}_{}", OP_PARAMS[(i - OP0) % 6]));
         }
