@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, OFF, RhythmDef, Valley,
+    HarmonyDef, OFF, ProgDef, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -101,5 +101,26 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("contrast", 0.08),
             ("subdominant hold", 0.07),
         ],
+    },
+    progs: ProgDef {
+        minor: &[
+            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
+            ("1 | 6 | 7 | 1", "1 | 6 | 7 5(maj) | 1"),
+            ("6 | 7 | 1 | 1", "6 | 7 | 5(maj) | 1"),
+            ("1 | 4 | 7 | 3", "6 | 4 | 5(maj) | 1"),
+            ("6 | 3 | 7 | 1", "6 | 3 | 7 | 1"),
+            ("1 | 3 | 7 | 4", "6 | 3 | 7 | 1"),
+            ("4 | 6 | 3 | 7", "4 | 6 | 7 | 1"),
+        ],
+        // 長調のトランス (アップリフティング)
+        major: &[
+            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
+            ("4 | 5 | 6 | 6", "4 | 5 | 4 5 | 1"),
+            ("1 | 3 | 4 | 4", "6 | 5 | 4 5 | 1"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
     },
 };

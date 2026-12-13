@@ -2,7 +2,7 @@
 
 use super::{
     Arc, BACK, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HarmonyDef,
-    KEEP, OFF2, RhythmDef, Valley,
+    KEEP, OFF2, ProgDef, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -111,5 +111,25 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("contrast", 0.1),
             ("hold", 0.1),
         ],
+    },
+    progs: ProgDef {
+        // シンセウェーブ: 短調の i–bVII–bVI–bVII・アンダルシア終止 (i–VII–VI–V)、長調の I–V–vi–IV・50 年代進行 (I–vi–IV–V)
+        minor: &[
+            ("1 | 7 | 6 | 7", "1 | 7 | 6 7 | 1"),
+            ("1 | 7 | 6 | 5(maj)", "1 | 7 | 6 5(maj) | 1"),
+            ("6 | 7 | 1 | 3", "6 | 7 | 4 | 1"),
+            ("1 | 3 | 7 | 6", "1 | 3 | 7 6 | 1"),
+            ("1 | 6 | 1 | 7", "1 | 6 | 4 7 | 1"),
+        ],
+        major: &[
+            ("1 | 5 | 6 | 4", "1 | 5 | 4 | 1"),
+            ("1 | 6 | 4 | 5", "1 | 6 | 4 5 | 1"),
+            ("1 | 4 | 6 | 5", "1 | 4 | 5 | 1"),
+            ("4 | 1 | 5 | 5", "4 | 1 | 5 | 1"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
     },
 };

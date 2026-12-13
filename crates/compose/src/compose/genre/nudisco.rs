@@ -2,7 +2,7 @@
 
 use super::{
     Arc, BACK, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, OFF, RhythmDef, Valley,
+    HarmonyDef, KEEP, OFF, ProgDef, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -113,5 +113,28 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("short loop", 0.1),
             ("cliche", 0.1),
         ],
+    },
+    progs: ProgDef {
+        // ニューディスコ: 7 度の和音を主にした 1 小節ずつの循環 (ii7–V–Imaj7、i7–iv のヴァンプ)。彩りの入る小節は
+        // 三和音 (借用和音・副次和音に替えられる)。短調・ドリアでは vi (ドリアで減三和音) を使わない
+        minor: &[
+            ("1(7) | 4 | 1(7) | 4(7)", "1(7) | 4 | 7 | 1(7)"),
+            ("1(7) | 7 | 4 | 7", "1(7) | 7 | 4 | 1(7)"),
+            ("4(7) | 4 | 1(7) | 1(7)", "4(7) | 7 | 1(7) | 1(7)"),
+            ("1(7) | 3 | 4 | 7", "1(7) | 3 | 4 7 | 1(7)"),
+        ],
+        major: &[
+            ("2(7) | 5 | 1(7) | 6", "2(7) | 5 | 1(7) | 1(7)"),
+            ("1(7) | 6 | 4 | 5", "1(7) | 6 | 4 5 | 1(7)"),
+            ("4(7) | 3 | 2(7) | 1(7)", "4(7) | 3 | 2 5 | 1(7)"),
+            ("1(7) | 4 | 1(7) | 4", "6(7) | 4 | 5 | 1(7)"),
+            // Just the Two of Us 進行 / 丸サ進行の頭 (IVmaj7–III7–vi7。シティポップ・ファンク)。III7 は問いの 1 回だけにし、
+            // 答えはダイアトニック (v7–I7 まで入れると非ダイアトニックの和音が増えすぎる)
+            ("4(7) | 3(dom7) | 6(7) | 6(7)", "4(7) | 5 | 1(7) | 1(7)"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
     },
 };

@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, OFF, RhythmDef, Valley,
+    HarmonyDef, KEEP, OFF, ProgDef, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -109,5 +109,34 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("hold", 0.2),
             ("drop loop", 0.15),
         ],
+    },
+    progs: ProgDef {
+        minor: &[
+            ("1 | 1 | 1 | 1", "1 | 1 | 7 | 7"),
+            ("1 | 1 | 6 | 6", "1 | 1 | 7 | 7"),
+            ("1 | 1 | 7 | 7", "6 | 6 | 7 | 7"),
+            ("1 | 1 | 1 | 1", "6 | 6 | 1 | 1"),
+            ("1 | 1 | 4 | 4", "1 | 1 | 7 | 7"),
+        ],
+        major: &[
+            ("1 | 1 | 1 | 1", "4 | 4 | 1 | 1"),
+            ("1 | 1 | 6 | 6", "4 | 4 | 5 | 5"),
+            ("1 | 1 | 4 | 4", "1 | 1 | 5 | 5"),
+        ],
+        // サイケデリックトランス: 1 和音の持続 (主和音のペダル) が主。動くときは bII (フリギア)・bVII・bVI へ 2 小節以上
+        phrygian: Some(&[
+            ("1 | 1 | 1 | 1", "1 | 1 | 2 | 1"),
+            ("1 | 1 | 2 | 2", "1 | 1 | 2 | 1"),
+            ("1 | 1 | 7 | 7", "1 | 1 | 2 | 2"),
+            ("1 | 1 | 1 | 1", "6 | 6 | 2 | 2"),
+        ]),
+        // ミクソリディアも長調系の表
+        mixolydian: Some(&[
+            ("1 | 1 | 1 | 1", "4 | 4 | 1 | 1"),
+            ("1 | 1 | 6 | 6", "4 | 4 | 5 | 5"),
+            ("1 | 1 | 4 | 4", "1 | 1 | 5 | 5"),
+        ]),
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
     },
 };

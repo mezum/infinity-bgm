@@ -3,10 +3,10 @@
 //! いまは組み込みの 11 ジャンルの静的な表。第三者のジャンル (データ・プラグイン) は段 4 でここに足す。
 //! 譜面 (ibgm-core) が持つのは名前 ([`GenreId`]) だけで、作曲の中は組み込みのジャンルを enum ([`Genre`]) のまま使う
 
-use super::Family;
 use super::form::{Arc, DanceForm, FormDef, GapFill, Valley};
 use super::harmony::HarmonyDef;
 use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
+use super::{Family, ProgDef};
 pub use crate::score::GenreId;
 use crate::score::Scale;
 
@@ -111,6 +111,8 @@ pub struct GenreDef {
     pub(crate) rhythm: RhythmDef,
     /// 和声の表 (harmony.rs)
     pub(crate) harmony: HarmonyDef,
+    /// コード進行の素材 (compose.rs の `progs`)
+    pub(crate) progs: ProgDef,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める

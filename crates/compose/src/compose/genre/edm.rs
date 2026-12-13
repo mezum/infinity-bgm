@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, OFF2, RhythmDef, Valley,
+    HarmonyDef, OFF2, ProgDef, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -98,5 +98,24 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("descending", 0.05),
             ("contrast", 0.05),
         ],
+    },
+    progs: ProgDef {
+        minor: &[
+            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
+            ("1 | 4 | 6 | 5(maj)", "1 | 4 | 6 5(maj) | 1"),
+            ("4 | 1 | 6 | 7", "4 | 1 | 7 | 1"),
+            ("1 | 3 | 4 | 6", "1 | 3 | 4 7 | 1"),
+            ("1 | 7 | 4 | 6", "1 | 7 | 4 5(maj) | 1"),
+        ],
+        major: &[
+            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
+            ("4 | 1 | 5 | 6", "4 | 1 | 5 | 1"),
+            ("1 | 3 | 6 | 4", "1 | 3 | 4 5 | 1"),
+            ("2 | 4 | 1 | 5", "2 | 4 | 5 | 1"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
     },
 };

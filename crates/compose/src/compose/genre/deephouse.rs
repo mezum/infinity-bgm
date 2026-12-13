@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, OFF, RhythmDef, Valley,
+    HarmonyDef, KEEP, OFF, ProgDef, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -103,5 +103,28 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("fifths", 0.1),
             ("rising", 0.05),
         ],
+    },
+    progs: ProgDef {
+        // ディープハウス: 4 和音 (9 度を積む) の 2 小節ずつのヴァンプ (i7–iv7、i7–VII7、ii7–V7–Imaj7–vi7)。
+        // 9 度が根音の半音上 (短 9 度) になる和音 (長調の iii・短調の ii と v) は使わない (スタブの 9 度が濁る)
+        minor: &[
+            ("1(7) | 1(7) | 4(7) | 4(7)", "1(7) | 1(7) | 4(7) | 4(7)"),
+            ("1(7) | 1(7) | 7(7) | 7(7)", "1(7) | 1(7) | 6(7) | 6(7)"),
+            ("1(7) | 4(7) | 1(7) | 4(7)", "6(7) | 7(7) | 1(7) | 1(7)"),
+            ("1(7) | 1(7) | 6(7) | 7(7)", "1(7) | 1(7) | 4(7) | 4(7)"),
+            // i7–IIImaj7–iv7 (上がっていくヴァンプ)
+            ("1(7) | 3(7) | 4(7) | 4(7)", "1(7) | 3(7) | 6(7) | 7(7)"),
+        ],
+        major: &[
+            ("2(7) | 5(7) | 1(7) | 6(7)", "2(7) | 5(7) | 1(7) | 1(7)"),
+            ("1(7) | 1(7) | 4(7) | 4(7)", "1(7) | 1(7) | 4(7) | 4(7)"),
+            ("1(7) | 6(7) | 2(7) | 5(7)", "1(7) | 6(7) | 4(7) | 1(7)"),
+            // Imaj7–ii7 の 2 コードのヴァンプ
+            ("1(7) | 1(7) | 2(7) | 2(7)", "1(7) | 1(7) | 4(7) | 4(7)"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
     },
 };

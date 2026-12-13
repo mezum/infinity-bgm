@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, OFF2, RhythmDef, Valley,
+    HarmonyDef, KEEP, OFF2, ProgDef, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -102,5 +102,33 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("subdominant hold", 0.15),
             ("short loop", 0.15),
         ],
+    },
+    progs: ProgDef {
+        minor: &[
+            ("1 | 1 | 6 | 6", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 7 | 7", "1 | 1 | 7 | 7"),
+            ("1 | 1 | 1 | 1", "6 | 6 | 7 | 7"),
+            ("1 | 1 | 4 | 4", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 6 | 6", "7 | 7 | 1 | 1"),
+        ],
+        major: &[
+            ("1 | 1 | 4 | 4", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 7 | 7", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 6 | 6", "4 | 4 | 1 | 1"),
+        ],
+        // テクノ: 1〜2 和音の停滞 (各和音 2 小節以上)。頭は主和音、答えの最後はドロップの頭 (主和音) へ自然に入る和音
+        phrygian: Some(&[
+            ("1 | 1 | 2 | 2", "1 | 1 | 2 | 1"),
+            ("1 | 1 | 1 | 1", "2 | 2 | 1 | 1"),
+            ("1 | 1 | 7 | 7", "1 | 1 | 2 | 2"),
+        ]),
+        // ミクソリディアも長調系の表
+        mixolydian: Some(&[
+            ("1 | 1 | 4 | 4", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 7 | 7", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 6 | 6", "4 | 4 | 1 | 1"),
+        ]),
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
     },
 };

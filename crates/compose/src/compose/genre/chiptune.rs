@@ -1,6 +1,6 @@
 //! ジャンル chiptune の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, RhythmDef};
+use super::{Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, ProgDef, RhythmDef};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -65,5 +65,32 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("subdominant hold", 0.1),
             ("cliche", 0.1),
         ],
+    },
+    progs: ProgDef {
+        minor: &[
+            ("1 | 7 | 6 | 7", "1 | 4 | 5(maj) | 1"),
+            ("1 | 6 | 7 | 1", "4 | 5 | 6 7 | 1"),
+            ("1 | 1 | 6 | 7", "1 | 1 | 4 5(maj) | 1"),
+        ],
+        major: &[
+            ("1 | 5 | 6 | 4", "1 | 5 | 4 5 | 1"),
+            ("1 | 4 | 5 | 1", "6 | 4 | 5 | 1"),
+            ("1 | 6 | 2 | 5", "1 | 6 | 2 5 | 1"),
+            ("1 | 3 | 4 | 5", "1 | 3 | 4 5 | 1"),
+            ("1 | 2 | 4 | 5", "1 | 2 | 4 5 | 1"),
+        ],
+        phrygian: None,
+        mixolydian: Some(&[("1 | 7 | 4 | 1", "1 | 7 | 4 5 | 1")]),
+        sub_minor: (
+            &[("6 | 7 | 1 | 1", "4 | 5 | 6 | 5(maj)")],
+            &[("6 | 6 | 7 | 7", "6 | 6 | 7 | 7")],
+        ),
+        sub_major: (
+            &[
+                ("4 | 5 | 3 | 6", "4 | 5 | 6 | 5"),
+                ("6 | 4 | 1 | 5", "2 | 4 | 5 | 5"),
+            ],
+            &[("4 | 4 | 5 | 5", "4 | 4 | 5 | 5")],
+        ),
     },
 };

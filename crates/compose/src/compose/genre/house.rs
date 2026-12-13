@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, OFF, RhythmDef, Valley,
+    HarmonyDef, OFF, ProgDef, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -111,5 +111,24 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("cliche", 0.09),
             ("short loop", 0.12),
         ],
+    },
+    progs: ProgDef {
+        minor: &[
+            ("1(7) | 4(7) | 1(7) | 4(7)", "1(7) | 4(7) | 6(7) | 7"),
+            ("1(7) | 7 | 6(7) | 7", "1(7) | 7 | 6(7) | 1(7)"),
+            ("1(7) | 1(7) | 4(7) | 4(7)", "1(7) | 1(7) | 4(7) | 5(7)"),
+            ("1(7) | 3 | 4(7) | 4(7)", "1(7) | 3 | 7 | 1(7)"),
+        ],
+        // 長調のハウス: ピアノハウスの IV–I の往復 (変格終止)、ii7–V7–Imaj7、順次上行の I–ii–iii–IV
+        major: &[
+            ("4(7) | 1 | 4(7) | 1", "4(7) | 1 | 5 | 1"),
+            ("2(7) | 5(7) | 1(7) | 6(7)", "2(7) | 5(7) | 1(7) | 1(7)"),
+            ("1(7) | 6(7) | 4(7) | 5", "1(7) | 6(7) | 4(7) 5 | 1(7)"),
+            ("1(7) | 2(7) | 3(7) | 4(7)", "1(7) | 2(7) | 4(7) 5 | 1(7)"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
     },
 };

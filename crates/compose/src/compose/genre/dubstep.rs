@@ -1,8 +1,8 @@
 //! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, RhythmDef,
-    Valley,
+    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, ProgDef,
+    RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -97,5 +97,24 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("subdominant hold", 0.1),
             ("descending", 0.1),
         ],
+    },
+    progs: ProgDef {
+        // ダブステップ (メロディック寄り): 1 小節ずつの 4 和音の循環 (i–VI–iv–VII など)。ウォブルベースが根音を追う
+        minor: &[
+            ("1 | 6 | 4 | 7", "1 | 6 | 7 | 7"),
+            ("6 | 4 | 1 | 7", "6 | 4 | 7 | 1"),
+            ("1 | 4 | 6 | 7", "1 | 4 | 7 | 1"),
+            ("6 | 1 | 4 | 1", "6 | 1 | 7 | 1"),
+            ("4 | 6 | 1 | 7", "4 | 6 | 7 | 1"),
+        ],
+        major: &[
+            ("4 | 6 | 1 | 5", "4 | 6 | 5 | 1"),
+            ("6 | 5 | 4 | 4", "6 | 5 | 4 5 | 1"),
+            ("4 | 1 | 6 | 5", "4 | 1 | 5 | 1"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
     },
 };

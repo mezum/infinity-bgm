@@ -1,6 +1,8 @@
 //! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, OFF, RhythmDef};
+use super::{
+    CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, OFF, ProgDef, RhythmDef,
+};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -69,5 +71,43 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("fifths", 0.1),
             ("cliche", 0.1),
         ],
+    },
+    progs: ProgDef {
+        // ユーロビート: 短調は VI–VII–v–i (平行長調の王道進行)・i–VI–VII–III (平行長調の小室進行)、長調は王道進行・小室進行・カノン進行
+        minor: &[
+            ("6 | 7 | 5 | 1", "6 | 7 | 5(maj) | 1"),
+            ("1 | 6 | 7 | 1", "1 | 6 | 7 | 1"),
+            ("1 | 6 | 7 | 3", "1 | 6 | 7 | 1"),
+            ("4 | 5(maj) | 1 | 1", "4 | 5(maj) | 6 7 | 1"),
+            ("6 | 7 | 3 | 6", "4 | 7 | 5(maj) | 1"),
+        ],
+        major: &[
+            ("4 | 5 | 3 | 6", "4 | 5 | 1 | 1"),
+            ("4 | 5 | 3 | 6", "2 | 5 | 1 | 1"),
+            ("6 | 4 | 5 | 1", "6 | 4 | 5 | 1"),
+            ("1 | 5 | 6 | 3", "4 | 1 | 2 5 | 1"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (
+            &[
+                ("1 | 1 | 6 | 7", "1 | 1 | 6 | 7"),
+                ("1 | 5 | 6 | 7", "1 | 5 | 6 | 7"),
+            ],
+            &[
+                ("4 | 5 | 6 | 7", "4 | 5 | 6 | 5(maj)"),
+                ("6 | 7 | 1 | 1", "4 | 5 | 6 | 5(maj)"),
+            ],
+        ),
+        sub_major: (
+            &[
+                ("1 | 1 | 4 | 5", "1 | 1 | 4 | 5"),
+                ("1 | 3 | 4 | 5", "1 | 3 | 4 | 5"),
+            ],
+            &[
+                ("2 | 3 | 4 | 5", "2 | 3 | 4 | 5"),
+                ("4 | 5 | 6 | 5", "4 | 5 | 4 | 5"),
+            ],
+        ),
     },
 };
