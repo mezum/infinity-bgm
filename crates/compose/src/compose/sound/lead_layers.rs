@@ -18,6 +18,7 @@ use crate::score::{Follow, Instrument, Track};
 use crate::synth::{EnvParams, FilterMode, ModDst, ModSrc, Preset, SynthParams, Wave};
 
 /// 層 1 つ
+#[derive(Debug)]
 pub(crate) struct Layer {
     /// トラック名 (`lead_` で始まる)
     pub(crate) track: &'static str,
@@ -32,6 +33,7 @@ pub(crate) struct Layer {
 }
 
 /// 芯の候補 (ジャンルの既存の芯に足すもの)
+#[derive(Debug)]
 pub(crate) struct Core {
     pub(crate) inst: fn() -> Instrument,
     /// トラックの音量 (既存の芯の音量は芯ごとに揃えてあるので、置き換える芯も絶対値で。同じフレーズのソロの RMS を揃える)
@@ -39,6 +41,7 @@ pub(crate) struct Core {
 }
 
 /// ジャンルの候補
+#[derive(Debug)]
 pub(crate) struct Table {
     /// 足す芯の候補 (既存の芯 = lead のまま、も同じ重みで選ぶ)
     pub(crate) cores: &'static [Core],
@@ -486,7 +489,7 @@ fn euro_bad(_core: &str, _body: &[&Layer], _attack: Option<&Layer>) -> bool {
     false
 }
 
-static HOUSE: Table = Table {
+pub(crate) static HOUSE: Table = Table {
     cores: &[],
     bodies: &[&[], &[&HOUSE_UP], &[&HOUSE_DBL]],
     attacks: &[None, Some(&HOUSE_PLUCK), Some(&HOUSE_CLICK)],
@@ -494,7 +497,7 @@ static HOUSE: Table = Table {
     bad: house_bad,
 };
 
-static EURO: Table = Table {
+pub(crate) static EURO: Table = Table {
     cores: &EURO_CORES,
     bodies: &[&[&EURO_WIDE], &[&EURO_WIDE, &EURO_UP]],
     attacks: &[None, Some(&EURO_PLUCK), Some(&EURO_CLICK)],
@@ -506,56 +509,56 @@ fn never(_core: &str, _body: &[&Layer], _attack: Option<&Layer>) -> bool {
     false
 }
 
-static TRANCE: Table = Table {
+pub(crate) static TRANCE: Table = Table {
     cores: &[],
     bodies: &[&[], &[&TR_UP], &[&TR_WIDE]],
     attacks: &[None, Some(&TR_PLUCK), Some(&TR_CLICK)],
     base: 0.0,
     bad: never,
 };
-static EDM: Table = Table {
+pub(crate) static EDM: Table = Table {
     cores: &[],
     bodies: &[&[], &[&ED_UP], &[&ED_5TH]],
     attacks: &[None, Some(&ED_PLUCK), Some(&ED_CLICK)],
     base: 0.0,
     bad: never,
 };
-static TECHNO: Table = Table {
+pub(crate) static TECHNO: Table = Table {
     cores: &[],
     bodies: &[&[], &[&TE_UP], &[&TE_5TH]],
     attacks: &[None, Some(&TE_PLUCK), Some(&TE_TICK)],
     base: 0.0,
     bad: never,
 };
-static DEEP: Table = Table {
+pub(crate) static DEEP: Table = Table {
     cores: &[],
     bodies: &[&[], &[&DH_DBL], &[&DH_UP]],
     attacks: &[None, Some(&DH_PLUCK), Some(&DH_CLICK)],
     base: 0.0,
     bad: never,
 };
-static DUB: Table = Table {
+pub(crate) static DUB: Table = Table {
     cores: &DUB_CORES,
     bodies: &[&[], &[&DS_UP], &[&DS_WIDE]],
     attacks: &[None, Some(&DS_PLUCK), Some(&DS_CLICK)],
     base: 0.0,
     bad: never,
 };
-static SYNTHWAVE: Table = Table {
+pub(crate) static SYNTHWAVE: Table = Table {
     cores: &SYNTH_CORES,
     bodies: &[&[], &[&SW_UP], &[&SW_BRASS]],
     attacks: &[None, Some(&SW_PLUCK), Some(&SW_CLICK)],
     base: 0.0,
     bad: never,
 };
-static DISCO: Table = Table {
+pub(crate) static DISCO: Table = Table {
     cores: &DISCO_CORES,
     bodies: &[&[], &[&ND_DBL], &[&ND_UP]],
     attacks: &[None, Some(&ND_CLAV), Some(&ND_CLICK)],
     base: 0.0,
     bad: never,
 };
-static PSY: Table = Table {
+pub(crate) static PSY: Table = Table {
     cores: &[],
     bodies: &[&[], &[&PS_UP], &[&PS_DBL]],
     attacks: &[None, Some(&PS_PLUCK), Some(&PS_TICK)],
@@ -563,32 +566,13 @@ static PSY: Table = Table {
     bad: psy_bad,
 };
 /// チップチューン: 層のトラックは足さない (2A03 のチャンネル数)。芯の作りを `chip` で選ぶ
-static CHIP: Table = Table {
+pub(crate) static CHIP: Table = Table {
     cores: &[],
     bodies: &[&[]],
     attacks: &[None],
     base: 0.0,
     bad: never,
 };
-
-pub(crate) fn table(g: Genre) -> Option<&'static Table> {
-    match g {
-        Genre::House => Some(&HOUSE),
-        Genre::Eurobeat => Some(&EURO),
-        Genre::Trance => Some(&TRANCE),
-        Genre::Edm => Some(&EDM),
-        Genre::Techno => Some(&TECHNO),
-        Genre::DeepHouse => Some(&DEEP),
-        Genre::Dubstep => Some(&DUB),
-        Genre::Synthwave => Some(&SYNTHWAVE),
-        Genre::Chiptune => Some(&CHIP),
-        Genre::NuDisco => Some(&DISCO),
-        Genre::Psytrance => Some(&PSY),
-        // ジャンルを足したとき (表を作るまで層なし)
-        #[allow(unreachable_patterns)]
-        _ => None,
-    }
-}
 
 /// チップチューンの芯の作り (2A03 の範囲): デューティ (12.5 / 25 / 50 %) × ビブラート × 頭の装飾 (アルペジオ風の
 /// 1 オクターブ / 5 度の跳ね上げ)。それぞれ `lead-core`・`lead-body`・`lead-attack` の系列。PWM のリードはデューティを
@@ -723,7 +707,7 @@ pub(crate) fn choose(
 
 /// ドロップ / サビの主旋律に層を重ねる。`sound::instruments` の最後 (`lead_alt` の後、`vary` の前) に呼ぶ
 pub(crate) fn apply(b: &mut Builder, p: &Plan) {
-    let Some(t) = table(p.genre) else {
+    let Some(t) = p.genre.def().sound.lead_layers else {
         return;
     };
     let Some(li) = b.tracks.iter().position(|x| x.name == "lead") else {

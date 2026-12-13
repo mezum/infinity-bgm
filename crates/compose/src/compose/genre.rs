@@ -8,6 +8,7 @@ use super::form::{Arc, DanceForm, FormDef, GapFill, Valley};
 use super::harmony::HarmonyDef;
 use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
 use super::sound::chains::{ChainDef, Echo, Mo, Tex};
+use super::sound::lead_layers;
 use super::sound::{KickTune, Motion, Perc, SoundDef};
 use super::{Family, ProgDef};
 pub use crate::score::GenreId;

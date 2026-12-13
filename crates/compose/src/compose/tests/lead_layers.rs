@@ -2,7 +2,7 @@
 
 use super::common::*;
 use super::sound::{LEAD_PHRASE, LeadFeats, lead_feats, one_score, traits};
-use crate::compose::sound::lead_layers::{Layer, Table, layer_track, norm, sig, table};
+use crate::compose::sound::lead_layers::{Layer, Table, layer_track, norm, sig};
 use crate::compose::*;
 use crate::score::{Follow, Placement, Pos, Score, Track};
 use std::collections::BTreeMap;
@@ -65,7 +65,9 @@ fn cores(g: Genre) -> Vec<(String, Track)> {
 pub(super) fn combos(gs: &[Genre]) -> Vec<Combo> {
     let mut jobs = vec![];
     for &g in gs {
-        let Some(t) = table(g) else { continue };
+        let Some(t) = g.def().sound.lead_layers else {
+            continue;
+        };
         for (name, lead) in cores(g) {
             let core = sig(&lead.inst);
             for &body in t.bodies {

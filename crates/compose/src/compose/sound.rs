@@ -38,6 +38,8 @@ pub(crate) struct SoundDef {
     pub(crate) lead_db: &'static [(Preset, f32)],
     /// エフェクトのチェーンの型の候補 (sound/chains.rs)
     pub(crate) chains: chains::ChainDef,
+    /// 主旋律の層の候補 (sound/lead_layers.rs。None は層を足さない)
+    pub(crate) lead_layers: Option<&'static lead_layers::Table>,
 }
 
 /// パーカッションの音色 (指定の無い値はドラムの既定値)
