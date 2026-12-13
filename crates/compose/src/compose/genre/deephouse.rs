@@ -130,6 +130,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             only: &[],
             skip: &[],
         }),
+        hook_colors: 0.4,
     },
     progs: ProgDef {
         // ディープハウス: 4 和音 (9 度を積む) の 2 小節ずつのヴァンプ (i7–iv7、i7–VII7、ii7–V7–Imaj7–vi7)。

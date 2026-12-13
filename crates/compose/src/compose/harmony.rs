@@ -23,6 +23,8 @@ pub(crate) struct HarmonyDef {
     pub(crate) sus: f64,
     /// ビルドの進行の型の重み ([`builds`])
     pub(crate) builds: &'static [(&'static str, f64)],
+    /// サビの素材に借用和音・変化和音を 1 つ入れる確率 (0 は入れない。乱数も引かない)
+    pub(crate) hook_colors: f64,
     /// 転回形の文法 (inversion.rs。None は転回形にしない)
     pub(crate) inversion: Option<super::inversion::Inversion>,
 }

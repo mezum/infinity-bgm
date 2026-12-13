@@ -137,6 +137,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             only: &[],
             skip: &[],
         }),
+        hook_colors: 0.6,
     },
     progs: ProgDef {
         minor: &[

@@ -141,6 +141,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             only: &[],
             skip: &[],
         }),
+        hook_colors: 0.4,
     },
     progs: ProgDef {
         // ニューディスコ: 7 度の和音を主にした 1 小節ずつの循環 (ii7–V–Imaj7、i7–iv のヴァンプ)。彩りの入る小節は

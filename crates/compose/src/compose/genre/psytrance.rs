@@ -129,6 +129,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("drop loop", 0.15),
         ],
         inversion: None,
+        // 借用和音を入れない (和音の停滞と、シーケンスをスケール内の音だけにする)
+        hook_colors: 0.0,
     },
     progs: ProgDef {
         minor: &[

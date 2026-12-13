@@ -1157,16 +1157,11 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         opts.after.as_ref().is_some_and(|a| a.link == Link::Tail),
     );
     // 基本はダイアトニック。彩りは要所だけ (docs/harmony.md 8 章: 以前はサビに 1〜2 個、A/B メロに 6 割、ビルドに 5 割)
-    let n_hook = match genre {
-        Genre::House | Genre::Eurobeat | Genre::Chiptune => hr.chance(0.6) as usize,
-        // テクノ・サイケデリックトランスは借用和音を入れない (和音の停滞と、シーケンスをスケール内の音だけにする)
-        Genre::Techno | Genre::Psytrance => 0,
-        Genre::Trance
-        | Genre::Edm
-        | Genre::DeepHouse
-        | Genre::Dubstep
-        | Genre::Synthwave
-        | Genre::NuDisco => hr.chance(0.4) as usize,
+    let p_hook = genre.def().harmony.hook_colors;
+    let n_hook = if p_hook > 0.0 {
+        hr.chance(p_hook) as usize
+    } else {
+        0
     };
     let mut colors = harmony::colorize(&mut hr, genre, scale, &mut progs.hook, n_hook, lean);
     let n = hr.chance(0.3) as usize;

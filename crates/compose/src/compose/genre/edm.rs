@@ -126,6 +126,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             only: &[Part::Build, Part::Break, Part::Verse],
             skip: &[],
         }),
+        hook_colors: 0.4,
     },
     progs: ProgDef {
         minor: &[
