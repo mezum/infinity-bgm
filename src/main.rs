@@ -45,7 +45,8 @@ fn pct(r: f64) -> String {
 
 /// 表示用のジャンル名 (組み込みは enum の名前、データのジャンルは表示名)
 fn genre_name(d: &infinity_bgm::compose::GenreDef) -> String {
-    d.genre.map_or_else(|| d.label.to_string(), |g| format!("{g:?}"))
+    d.genre
+        .map_or_else(|| d.label.to_string(), |g| format!("{g:?}"))
 }
 
 /// 使い方 (ジャンルの一覧は登録簿 compose::genres から作る)
