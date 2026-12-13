@@ -28,6 +28,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("fantasy", 1.0),
         ("adventure", 1.0),
     ],
+    feel_energy: 0.0,
     hook_style: &crate::compose::melody::TRANCE,
     form: FormDef {
         intro: (0.2, 0.5, 0.3),

@@ -166,15 +166,7 @@ impl Feel {
             .sum();
         let kicks = kick_beats(s).len() as f64 / s.bars as f64;
         let g = Genre::of_score(s);
-        let mut e = match g {
-            Genre::Edm | Genre::Eurobeat => 0.5,
-            Genre::House => -0.5,
-            // ディープハウスは落ち着いた曲 (勢いは低め)
-            Genre::DeepHouse => -0.8,
-            // シンセウェーブは中くらいのテンポで流す曲 (勢いは少し低め)
-            Genre::Synthwave => -0.3,
-            _ => 0.0,
-        };
+        let mut e = g.def().feel_energy;
         // テンポはジャンルの範囲の中での位置 (中央 0、端 ±1)
         let (lo, hi) = super::bpm_range(g);
         e += (s.tempo[0].bpm - (lo + hi) / 2.0) / ((hi - lo) / 2.0);

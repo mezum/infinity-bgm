@@ -33,6 +33,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("nature", 0.8),
         ("festival", 0.8),
     ],
+    feel_energy: -0.5,
     hook_style: &crate::compose::melody::HOUSE,
     form: FormDef {
         intro: (0.2, 0.5, 0.3),

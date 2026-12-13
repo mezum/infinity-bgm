@@ -28,6 +28,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     master_volume: 1.15,
     // 夜の都会・くつろぎ・時間 (深夜のクラブ・ラウンジ)
     themes: &[("city", 2.5), ("cozy", 2.0), ("time", 2.0), ("nature", 1.0)],
+    // 落ち着いた曲 (勢いは低め)
+    feel_energy: -0.8,
     hook_style: &crate::compose::sound::deephouse::DEEP,
     form: FormDef {
         // DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)

@@ -28,6 +28,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     mood_scales: &[Major, Mixolydian, Dorian, Minor, Phrygian],
     master_volume: 1.0,
     themes: &[],
+    feel_energy: 0.0,
     hook_style: &crate::compose::sound::dubstep::DUB,
     form: FormDef {
         // 重ねる繋ぎに使えるよう、イントロは 8 小節が主

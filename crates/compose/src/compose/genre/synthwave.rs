@@ -36,6 +36,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("time", 1.0),
         ("race", 0.4),
     ],
+    // 中くらいのテンポで流す曲 (勢いは少し低め)
+    feel_energy: -0.3,
     hook_style: &crate::compose::sound::synthwave::SYNTHWAVE,
     form: FormDef {
         // 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)

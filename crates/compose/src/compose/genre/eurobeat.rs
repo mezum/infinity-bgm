@@ -28,6 +28,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("cyber", 1.0),
         ("sports", 1.0),
     ],
+    feel_energy: 0.5,
     hook_style: &crate::compose::melody::EURO_SABI,
     form: FormDef {
         intro: (0.15, 0.6, 0.25),

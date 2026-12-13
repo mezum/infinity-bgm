@@ -35,6 +35,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("nature", 1.5),
         ("cyber", 1.2),
     ],
+    feel_energy: 0.0,
     hook_style: &crate::compose::sound::psytrance::PSY,
     form: FormDef {
         // DJ 向けにイントロを長めに (16 小節が多い)
