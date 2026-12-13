@@ -73,5 +73,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         // ダブステップ: ハーフタイムの中のフィル (dubstep::half_time は変えた小節をそのまま残す)
         accent_scale: 0.8,
         accents: &[("stop", 0.35), ("332", 0.35), ("half332", 0.3)],
+        // ハーフタイム・ジャングルの要素を曲ごとに選ぶ (`dubstep::half_time`・`jungle`)
+        drums: None,
     },
 };

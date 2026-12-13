@@ -44,5 +44,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         fill: 0.5,
         accent_scale: 0.8,
         accents: &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
+        // 2A03 の 3 声のドラムの型 (`chip_section`)
+        drums: None,
     },
 };

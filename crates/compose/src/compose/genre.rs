@@ -5,7 +5,7 @@
 
 use super::Family;
 use super::form::{Arc, DanceForm, FormDef, GapFill, Valley};
-use super::rhythm::RhythmDef;
+use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
 pub use crate::score::GenreId;
 use crate::score::Scale;
 

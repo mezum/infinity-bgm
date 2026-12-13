@@ -1,6 +1,6 @@
 //! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef};
+use super::{CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, OFF, RhythmDef};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -47,5 +47,12 @@ pub(super) const DEF: GenreDef = GenreDef {
         fill: 0.7,
         accent_scale: 1.0,
         accents: &[("8th", 0.35), ("332", 0.35), ("half332", 0.3)],
+        drums: Some([
+            &["euro_hat"],
+            &["four"],
+            CLAP,
+            OFF,
+            &["backbeat", "perc_euro2"],
+        ]),
     },
 };

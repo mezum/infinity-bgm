@@ -43,7 +43,7 @@ pub const TOO_SIMILAR: f64 = 0.5;
 /// ドラムの型を「同じなら似ている」として比べる直近の曲数 (それより前・0 なら一致度の重みだけで見る)。
 /// チップチューンは 2A03 の 3 声のドラムの型 (`chip_section`) が 1 曲 1 つに決まっていて (直近 5 曲に同じ型 94%)、
 /// 避けようとすると毎回上限近くまで作曲するので比べない。ユーロビートは刻みの候補が少ない (ドロップで 6 通り程度。
-/// `rhythm::drum_choices`) ので直近 2 曲だけ (docs/variety.md 10 章)。登録簿に無いジャンルの譜面は 5
+/// `RhythmDef::drums`) ので直近 2 曲だけ (docs/variety.md 10 章)。登録簿に無いジャンルの譜面は 5
 pub fn drums_recent(g: GenreId) -> usize {
     match Genre::of(g) {
         Some(Genre::Chiptune) => 0,

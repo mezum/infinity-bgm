@@ -1,7 +1,8 @@
 //! ジャンル techno の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef, Valley,
+    Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, KEEP,
+    OFF2, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -82,5 +83,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         // テクノ・サイケデリックトランスは 4 つ打ちを崩さない (リズムの変化は控えめ)
         accent_scale: 0.5,
         accents: &[("stop", 0.5), ("332", 0.3), ("8th", 0.2)],
+        drums: Some([HAT16, HAT8, CLAP, OFF2, KEEP]),
     },
 };

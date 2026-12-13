@@ -26,6 +26,8 @@ pub(crate) struct RhythmDef {
     pub(crate) accent_scale: f64,
     /// リズム変化の種類 ([`ACCENTS`] の名前) の重み
     pub(crate) accents: &'static [(&'static str, f64)],
+    /// ドラムの刻みの候補 ([`DrumChoices`]。None は差し替えない)
+    pub(crate) drums: Option<DrumChoices>,
 }
 
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
@@ -586,54 +588,23 @@ pub(crate) const DRUMS: &[(&str, &str, &str)] = &[
 /// ニューディスコ・シンセウェーブの 2・4 拍だけのクラップ・ハウス / ディープハウス / ニューディスコ / トランス /
 /// ユーロビートの裏のオープンハット)、
 /// 空は既に曲ごとに選んでいるパーカッション
-type DrumChoices = [&'static [&'static str]; 5];
+pub(crate) type DrumChoices = [&'static [&'static str]; 5];
 
-fn drum_choices(g: Genre) -> Option<DrumChoices> {
-    const HAT16: &[&str] = &["sixteenths", "hat_skip", "hat_gallop", "hat_8_16"];
-    const HAT8: &[&str] = &["eighths", "hat_8_push", "hat_8_gap"];
-    const CLAP: &[&str] = &["backbeat", "clap_push", "clap_drag"];
-    const OFF: &[&str] = &["offbeat"];
-    const OFF2: &[&str] = &["offbeat", "offbeat", "ohat_24"];
-    const KEEP: &[&str] = &[];
-    const BACK: &[&str] = &["backbeat"];
-    Some(match g {
-        Genre::House => [
-            HAT16,
-            HAT8,
-            CLAP,
-            OFF,
-            &["perc_house", "perc_house2", "perc_house3"],
-        ],
-        Genre::DeepHouse => [HAT16, HAT8, CLAP, OFF, KEEP],
-        // ニューディスコ・シンセウェーブは 2・4 拍だけのクラップ / ゲートのスネアが型 (`nudisco_sound`・`synthwave_sound`)
-        Genre::NuDisco => [HAT16, HAT8, BACK, OFF, KEEP],
-        Genre::Trance => [HAT16, HAT8, CLAP, OFF, &["perc_trance", "perc_trance2"]],
-        Genre::Edm => [HAT16, HAT8, CLAP, OFF2, &["perc_tribal", "perc_tribal2"]],
-        Genre::Techno => [HAT16, HAT8, CLAP, OFF2, KEEP],
-        // サイケデリックトランス: ドロップのキックの間の 8 分裏のオープンハットが型 (Bonedo)。パーカッションは Kit で選ぶ
-        Genre::Psytrance => [HAT16, HAT8, CLAP, OFF, KEEP],
-        // シンセウェーブの 16 分は 2 小節周期のフリック付き (`synthwave::verse_beat` の `sw_hat`) が型なので、
-        // 8 分 + 16 分の型を 1/3 だけ
-        Genre::Synthwave => [&["sw_hat", "sw_hat", "sw_hat_8_16"], HAT8, BACK, OFF2, KEEP],
-        Genre::Eurobeat => [
-            &["euro_hat"],
-            &["four"],
-            CLAP,
-            OFF,
-            &["backbeat", "perc_euro2"],
-        ],
-        // ダブステップはハーフタイム・ジャングルの要素を曲ごとに選ぶ (`dubstep::half_time`・`jungle`)。
-        // チップチューンは 2A03 の 3 声のドラムの型 (`chip_section`)
-        Genre::Dubstep | Genre::Chiptune => return None,
-    })
-}
+// 刻みの候補の組 (ジャンルのファイルの `drums`)
+pub(crate) const HAT16: &[&str] = &["sixteenths", "hat_skip", "hat_gallop", "hat_8_16"];
+pub(crate) const HAT8: &[&str] = &["eighths", "hat_8_push", "hat_8_gap"];
+pub(crate) const CLAP: &[&str] = &["backbeat", "clap_push", "clap_drag"];
+pub(crate) const OFF: &[&str] = &["offbeat"];
+pub(crate) const OFF2: &[&str] = &["offbeat", "offbeat", "ohat_24"];
+pub(crate) const KEEP: &[&str] = &[];
+pub(crate) const BACK: &[&str] = &["backbeat"];
 
 /// ドロップ (リフ) とヴァースのハット・クラップ / スネア・オープンハット・パーカッションの刻みを、曲ごとに部品ごとの
 /// 乱数の系列 (`drum-groove-*`) で候補から選んで差し替える。2 回目以降のドロップは 3 割でハットを次の候補へ進める
 /// (後半の山で刻みが変わる)。セットアップ・イントロ・ビルド・ブレイク・アウトロと、展開直前の変化・フィルの clip は
 /// そのまま。候補は元の型と同じ小節数 (配置の長さを変えない)。編曲の最後 (`accents` とジャンル固有の差し替えの後) に呼ぶ
 pub(super) fn drum_grooves(b: &mut Builder, p: &Plan) {
-    let Some(ch) = drum_choices(p.genre) else {
+    let Some(ch) = p.genre.def().rhythm.drums else {
         return;
     };
     let pick = |i: usize, key: &str| -> Option<&'static str> {

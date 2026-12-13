@@ -1,7 +1,8 @@
 //! ジャンル synthwave の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef, Valley,
+    Arc, BACK, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, KEEP, OFF2,
+    RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -87,5 +88,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         accent_scale: 1.0,
         // シンセウェーブ: 後半抜き・8 分 (タムのフィルと重ねる)
         accents: &[("stop", 0.4), ("8th", 0.35), ("332", 0.25)],
+        // 2・4 拍だけのゲートのスネアが型 (`synthwave_sound`)。16 分は 2 小節周期のフリック付き
+        // (`synthwave::verse_beat` の `sw_hat`) が型なので、8 分 + 16 分の型を 1/3 だけ
+        drums: Some([&["sw_hat", "sw_hat", "sw_hat_8_16"], HAT8, BACK, OFF2, KEEP]),
     },
 };
