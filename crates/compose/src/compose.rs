@@ -2213,19 +2213,7 @@ fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
         .filter(|&i| win.contains(&mt.notes[i].start) && mt.notes[i].role != melody::Role::Pickup)
         .collect();
     // 主題 (ドロップのメロディ) を作ったスタイル。移した音をコードに合わせ直すのに使う
-    let st: &melody::Style = match p.genre {
-        Genre::Trance => &melody::TRANCE,
-        Genre::Edm => &melody::EDM,
-        Genre::House => &melody::HOUSE,
-        Genre::Techno => &sound::techno::TECHNO,
-        Genre::DeepHouse => &sound::deephouse::DEEP,
-        Genre::Dubstep => &sound::dubstep::DUB,
-        Genre::Synthwave => &sound::synthwave::SYNTHWAVE,
-        Genre::NuDisco => &sound::nudisco::DISCO,
-        Genre::Psytrance => &sound::psytrance::PSY,
-        Genre::Eurobeat => &melody::EURO_SABI,
-        Genre::Chiptune => &melody::CHIP,
-    };
+    let st = p.genre.def().hook_style;
     let mut rng = Rng::new(p.seed, "climb-refit");
     for d in [2, 3, 4, 7] {
         // 骨格音を隣のコードトーンへ寄せ、弱拍を同じ音型で埋め直す (別の場所に置いた音と同じ扱い)

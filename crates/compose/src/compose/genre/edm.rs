@@ -27,6 +27,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("action", 1.5),
         ("space", 1.0),
     ],
+    hook_style: &crate::compose::melody::EDM,
     form: FormDef {
         intro: (0.3, 0.5, 0.2),
         gap: 0.45,

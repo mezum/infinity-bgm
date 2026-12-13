@@ -35,6 +35,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("time", 1.2),
         ("cozy", 0.8),
     ],
+    hook_style: &crate::compose::sound::nudisco::DISCO,
     form: FormDef {
         // DJ で繋ぐディスコ・ハウスなので 8 / 16 小節のイントロ (フィルタで開いていく入りが多い)
         intro: (0.15, 0.55, 0.3),

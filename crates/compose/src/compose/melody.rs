@@ -218,7 +218,7 @@ pub(crate) enum Op {
 }
 
 /// ジャンル (パート) ごとのメロディの語法。値は docs/genres.md 7.3 の表を元にしている。
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Style {
     /// 1 小節のリズム型。`x` = 発音、`-` = 伸ばす、`.` = 休符 (16 分 × 16)
     pub cells: &'static [&'static str],

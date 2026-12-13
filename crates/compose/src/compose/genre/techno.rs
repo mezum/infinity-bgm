@@ -28,6 +28,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     mood_scales: &[Major, Mixolydian, Dorian, Minor, Phrygian],
     master_volume: 1.21,
     themes: &[],
+    hook_style: &crate::compose::sound::techno::TECHNO,
     form: FormDef {
         // DJ 向けにイントロを長めに (16 小節が多い)
         intro: (0.1, 0.4, 0.5),

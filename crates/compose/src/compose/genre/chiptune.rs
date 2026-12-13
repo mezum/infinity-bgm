@@ -32,6 +32,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("action", 1.0),
         ("sports", 0.8),
     ],
+    hook_style: &crate::compose::melody::CHIP,
     form: FormDef {
         intro: (0.3, 0.6, 0.1),
         gap: 0.12,

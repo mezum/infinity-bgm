@@ -109,6 +109,8 @@ pub struct GenreDef {
     pub(crate) master_volume: f32,
     /// 曲名のテーマの重み (`title::theme_weight`。無いテーマは共通の既定値)
     pub(crate) themes: &'static [(&'static str, f64)],
+    /// 主題 (ドロップ・サビ・主題 A のメロディ) を作る旋律の語法 (melody.rs の `Style`)
+    pub(crate) hook_style: &'static super::melody::Style,
     /// 構成の確率 (form.rs)
     pub(crate) form: FormDef,
     /// ベース・リズムの表 (rhythm.rs)
