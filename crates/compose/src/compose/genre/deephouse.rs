@@ -7,6 +7,7 @@ use super::{
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
+use crate::synth::Preset;
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("deephouse"),
@@ -157,6 +158,13 @@ pub(super) const DEF: GenreDef = GenreDef {
                 tone: Some(0.15),
                 ..Perc::NONE
             },
+        ],
+        lead_db: &[
+            (Preset::DeepKeys, -8.8),
+            (Preset::DeepStab, -9.0),
+            (Preset::FmBell, -7.3),
+            (Preset::Rhodes, -8.7),
+            (Preset::Wurli, -10.7),
         ],
     },
 };

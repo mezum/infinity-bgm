@@ -7,6 +7,7 @@ use super::{
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
+use crate::synth::Preset;
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("chiptune"),
@@ -124,6 +125,12 @@ pub(super) const DEF: GenreDef = GenreDef {
                 tone: Some(0.95),
                 ..Perc::NONE
             },
+        ],
+        lead_db: &[
+            (Preset::ChipLead, -6.9),
+            (Preset::ChipPwmLead, -7.2),
+            (Preset::ChipPulse12, -9.7),
+            (Preset::ChipDutyCycle, -6.5),
         ],
     },
 };

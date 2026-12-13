@@ -7,6 +7,7 @@ use super::{
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
+use crate::synth::Preset;
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("house"),
@@ -157,6 +158,12 @@ pub(super) const DEF: GenreDef = GenreDef {
                 decay: Some(0.8),
                 ..Perc::NONE
             },
+        ],
+        lead_db: &[
+            (Preset::HousePiano, -8.6),
+            (Preset::HouseOrgan, -8.8),
+            (Preset::FmBell, -9.8),
+            (Preset::Rhodes, -9.5),
         ],
     },
 };

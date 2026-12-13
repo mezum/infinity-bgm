@@ -148,5 +148,6 @@ pub(super) const DEF: GenreDef = GenreDef {
                 ..Perc::NONE
             },
         ],
+        lead_db: &[],
     },
 };

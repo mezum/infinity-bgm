@@ -33,6 +33,9 @@ pub(crate) struct SoundDef {
     pub(crate) chimes: (u32, f32, f32, f32, f32),
     /// パーカッションの候補 (曲ごとに乱数で 1 つ。[`perc_inst`])
     pub(crate) percs: [Perc; 3],
+    /// 主旋律とその替えの音色を音量 1・lead のチェーンで `LEAD_PHRASE` を弾いた RMS (dB、`lead_alt_report`)。
+    /// 無い音色は替えない ([`lead_unit_db`])
+    pub(crate) lead_db: &'static [(Preset, f32)],
 }
 
 /// パーカッションの音色 (指定の無い値はドラムの既定値)
@@ -2722,23 +2725,7 @@ fn move_secs(
 
 /// 主旋律とその替えの音色を音量 1・lead のチェーンで `LEAD_PHRASE` を弾いた RMS (dB、`lead_alt_report`)
 fn lead_unit_db(g: Genre, x: Preset) -> Option<f32> {
-    use Preset::*;
-    Some(match (g, x) {
-        (Genre::House, HousePiano) => -8.6,
-        (Genre::House, HouseOrgan) => -8.8,
-        (Genre::House, FmBell) => -9.8,
-        (Genre::House, Rhodes) => -9.5,
-        (Genre::DeepHouse, DeepKeys) => -8.8,
-        (Genre::DeepHouse, DeepStab) => -9.0,
-        (Genre::DeepHouse, FmBell) => -7.3,
-        (Genre::DeepHouse, Rhodes) => -8.7,
-        (Genre::DeepHouse, Wurli) => -10.7,
-        (Genre::Chiptune, ChipLead) => -6.9,
-        (Genre::Chiptune, ChipPwmLead) => -7.2,
-        (Genre::Chiptune, ChipPulse12) => -9.7,
-        (Genre::Chiptune, ChipDutyCycle) => -6.5,
-        _ => return None,
-    })
+    g.def().sound.lead_db.iter().find(|y| y.0 == x).map(|y| y.1)
 }
 
 /// 主旋律の一時的な音色替えが入る曲の割合 (lead がサビ / ドロップ以外でも鳴るジャンル)
