@@ -1,0 +1,24 @@
+//! ジャンル edm の値 (登録簿の項目。docs/plugins.md 3.4)
+
+use super::{Family, Genre, GenreDef, GenreId};
+use crate::score::Scale::{self, *};
+
+pub(super) const DEF: GenreDef = GenreDef {
+    id: GenreId::new("edm"),
+    label: "EDM",
+    aliases: &[],
+    genre: Genre::Edm,
+    seed_salt: 3,
+    bpm: (126.0, 132.0),
+    family: Family::Dance,
+    scales: &[(Scale::Minor, 0.45), (Scale::Major, 0.55)],
+    mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
+    master_volume: 1.15,
+    // 祝祭・電気
+    themes: &[
+        ("festival", 3.0),
+        ("cyber", 1.5),
+        ("action", 1.5),
+        ("space", 1.0),
+    ],
+};

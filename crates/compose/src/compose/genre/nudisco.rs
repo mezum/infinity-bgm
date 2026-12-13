@@ -1,0 +1,32 @@
+//! ジャンル nudisco の値 (登録簿の項目。docs/plugins.md 3.4)
+
+use super::{Family, Genre, GenreDef, GenreId};
+use crate::score::Scale::{self, *};
+
+pub(super) const DEF: GenreDef = GenreDef {
+    id: GenreId::new("nudisco"),
+    label: "Nu-Disco",
+    aliases: &["nu-disco", "disco"],
+    genre: Genre::NuDisco,
+    seed_salt: 10,
+    // 本来 110〜124 (例は 115・121)。シンセウェーブとディープハウスの間を埋める帯にした。
+    // 下端 112〜119 はシンセウェーブ、上端 115〜122 はディープハウス、117〜122 はハウスと OVERLAP_STEP 以内で重なる
+    // (docs/genres.md「ニューディスコ」)
+    bpm: (112.0, 122.0),
+    family: Family::Dance,
+    // 明るい長調が主 (長調系を半分以上)。ドリアの m7 の響き (ファンク) と短調も
+    scales: &[
+        (Scale::Major, 0.55),
+        (Scale::Dorian, 0.3),
+        (Scale::Minor, 0.15),
+    ],
+    mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
+    master_volume: 1.15,
+    // 夜の都会のダンスフロア (祝祭)・夜・くつろぎ
+    themes: &[
+        ("city", 2.5),
+        ("festival", 2.0),
+        ("time", 1.2),
+        ("cozy", 0.8),
+    ],
+};

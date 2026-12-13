@@ -1,0 +1,33 @@
+//! ジャンル synthwave の値 (登録簿の項目。docs/plugins.md 3.4)
+
+use super::{Family, Genre, GenreDef, GenreId};
+use crate::score::Scale::{self, *};
+
+pub(super) const DEF: GenreDef = GenreDef {
+    id: GenreId::new("synthwave"),
+    label: "Synthwave",
+    aliases: &["outrun", "retrowave"],
+    genre: Genre::Synthwave,
+    seed_salt: 9,
+    // 本来 80〜118 (Wikipedia・Mode Audio)。DJ で繋ぐため速めの帯に。上端 115〜116 は
+    // ディープハウス (118〜) と OVERLAP_STEP 以内で重なる (docs/genres.md「シンセウェーブ」)
+    bpm: (104.0, 116.0),
+    family: Family::Dance,
+    // 短調の哀愁が主。長調 (シンセポップ寄り) と bVII のミクソリディアも
+    scales: &[
+        (Scale::Minor, 0.55),
+        (Scale::Major, 0.3),
+        (Scale::Mixolydian, 0.15),
+    ],
+    // リディアは使わない。暗い側は短調まで (フリギアの不穏さは合わない)
+    mood_scales: &[Major, Mixolydian, Dorian, Minor],
+    master_volume: 1.0,
+    // 80 年代の懐かしさ (レトロ)・夜の都会・ネオン・時間
+    themes: &[
+        ("retro", 3.0),
+        ("city", 1.5),
+        ("cyber", 1.0),
+        ("time", 1.0),
+        ("race", 0.4),
+    ],
+};

@@ -1,0 +1,25 @@
+//! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
+
+use super::{Family, Genre, GenreDef, GenreId};
+use crate::score::Scale::{self, *};
+
+pub(super) const DEF: GenreDef = GenreDef {
+    id: GenreId::new("dubstep"),
+    label: "Dubstep",
+    aliases: &[],
+    genre: Genre::Dubstep,
+    seed_salt: 8,
+    // 140 前後 (ハーフタイムで 70 に聞こえる)。トランスと重なり、重ねる繋ぎの相手になる
+    bpm: (136.0, 144.0),
+    family: Family::Dance,
+    // メロディック寄り: 短調が主。長調の曲も 3 割 (docs/genres.md「ダブステップ」)
+    scales: &[
+        (Scale::Minor, 0.6),
+        (Scale::Dorian, 0.1),
+        (Scale::Major, 0.3),
+    ],
+    // リディアの浮遊感を使わない (暗い側はフリギアまで)
+    mood_scales: &[Major, Mixolydian, Dorian, Minor, Phrygian],
+    master_volume: 1.0,
+    themes: &[],
+};

@@ -1,0 +1,29 @@
+//! ジャンル chiptune の値 (登録簿の項目。docs/plugins.md 3.4)
+
+use super::{Family, Genre, GenreDef, GenreId};
+use crate::score::Scale::{self, *};
+
+pub(super) const DEF: GenreDef = GenreDef {
+    id: GenreId::new("chiptune"),
+    label: "Chiptune",
+    aliases: &[],
+    genre: Genre::Chiptune,
+    seed_salt: 5,
+    bpm: (140.0, 160.0),
+    family: Family::Chip,
+    scales: &[
+        (Scale::Major, 0.6),
+        (Scale::Minor, 0.2),
+        (Scale::Mixolydian, 0.2),
+    ],
+    mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
+    master_volume: 0.9,
+    // レトロゲーム
+    themes: &[
+        ("puzzle", 3.0),
+        ("adventure", 1.5),
+        ("fantasy", 1.5),
+        ("action", 1.0),
+        ("sports", 0.8),
+    ],
+};

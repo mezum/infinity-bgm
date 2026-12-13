@@ -1,0 +1,25 @@
+//! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
+
+use super::{Family, Genre, GenreDef, GenreId};
+use crate::score::Scale::{self, *};
+
+pub(super) const DEF: GenreDef = GenreDef {
+    id: GenreId::new("eurobeat"),
+    label: "Euro Beat",
+    aliases: &["euro-beat"],
+    genre: Genre::Eurobeat,
+    seed_salt: 4,
+    bpm: (150.0, 160.0),
+    family: Family::Euro,
+    scales: &[(Scale::Minor, 0.7), (Scale::Major, 0.3)],
+    mood_scales: &[Major, Mixolydian, Dorian, Minor],
+    master_volume: 1.09,
+    // 速さ・夜の街・熱さ
+    themes: &[
+        ("race", 2.2),
+        ("city", 2.0),
+        ("action", 1.5),
+        ("cyber", 1.0),
+        ("sports", 1.0),
+    ],
+};
