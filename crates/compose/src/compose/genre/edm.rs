@@ -4,7 +4,8 @@ use super::{
     Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
     DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef,
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF2, OutroKind, Part, Perc,
-    Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
+    Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
+    lead_layers,
 };
 use crate::compose::Rng;
 use crate::compose::sound::{BELL_LP, adsr, rave_orch, synth, vibrato};
@@ -230,6 +231,13 @@ pub(super) const DEF: GenreDef = GenreDef {
         drum_clash: &[((0, 2), (2, 2))],
         lead_alt: &[],
         classic: Some(&CLASSIC),
+        // ビッグルームはオクターブと 5 度 (パワーコード風)
+        lead_harm: Some(&[-7, -4, -5, -2, -3]),
+        vary: VaryDef {
+            keep_bass: false,
+            keep_env: &[],
+            hall: &[],
+        },
     },
     arrange: ArrangeDef {
         house: false,

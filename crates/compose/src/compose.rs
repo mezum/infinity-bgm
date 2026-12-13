@@ -2463,13 +2463,12 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     let chip = p.genre.family == Family::Chip;
     let triad_ok = sp.voices >= 3 && !chip;
     // ユニゾン・デチューンの濃い音色は 3 度で濁りやすいので 6 度・オクターブ・5 度を先に試す。
-    // ビッグルームはオクターブと 5 度 (パワーコード風)、チップチューンは 3 度・6 度の 2 声だけ (Pulse の 2 声)
+    // ジャンルの順 (`SoundDef::lead_harm`) があればそれ
     let thick = sp.unison >= 5 && sp.detune >= 0.15;
-    let prefs: &[i32] = match p.genre.genre {
-        Genre::Chiptune => &[-2, -5],
-        Genre::Edm => &[-7, -4, -5, -2, -3],
-        _ if thick => &[-5, -7, -4, -2, -3],
-        _ => &[-2, -5, -7, -4, -3],
+    let prefs: &[i32] = match p.genre.sound.lead_harm {
+        Some(x) => x,
+        None if thick => &[-5, -7, -4, -2, -3],
+        None => &[-2, -5, -7, -4, -3],
     };
     let targets: Vec<&Sec> = p
         .secs

@@ -4,7 +4,7 @@ use super::{
     Arp, ArrangeDef, Backbeat, Bass, CLAP, ChainDef, Chords, ClassicSound, DrumMix, Echo, Family,
     FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune,
     Lead, Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
-    TransitionDef, lead_layers,
+    TransitionDef, VaryDef, lead_layers,
 };
 use crate::compose::sound::{adsr, synth, tail, vibrato};
 use crate::compose::sound::{amp, copy_notes, echo, fx, hp, move_secs, sidechain, swap_inst};
@@ -222,6 +222,12 @@ pub(super) const DEF: GenreDef = GenreDef {
         drum_clash: &[],
         lead_alt: &[],
         classic: Some(&CLASSIC),
+        lead_harm: None,
+        vary: VaryDef {
+            keep_bass: false,
+            keep_env: &[],
+            hall: &[],
+        },
     },
     arrange: ArrangeDef {
         house: false,

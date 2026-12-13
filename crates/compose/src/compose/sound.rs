@@ -56,6 +56,10 @@ pub(crate) struct SoundDef {
     /// 3 hat・4 ohat)。後ろの部品を次の変種へずらす。全通りの検査 `drum_var_combos` で見つかったもの: タイト / 短いキックと
     /// 高いスネア・短いハットは頭が重なってピークが標準の組より +1 dB を超える
     pub(crate) drum_clash: &'static [(DrumPick, DrumPick)],
+    /// 音色・チェーンの曲ごとの揺らぎの例外 (sound/vary.rs)
+    pub(crate) vary: vary::VaryDef,
+    /// 主旋律に重ねる 2 声目の音程 (音階の度数、下向き) の試す順。None は音色で決める (`harmonize`)
+    pub(crate) lead_harm: Option<&'static [i32]>,
     /// 主旋律の一時的な音色替えの候補 (`lead_alt`)。空は替えない (lead がサビ / ドロップでしか鳴らないジャンル)
     pub(crate) lead_alt: &'static [fn() -> Instrument],
     /// 旧 4 ジャンル (ハウス・トランス・EDM・ユーロビート) の音色の型 (None は `Hooks::tracks` で作るか使わない)

@@ -11,6 +11,7 @@ use super::inversion::Inversion;
 use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
 use super::sound::chains::{ChainDef, Echo, Mo, Tex};
 use super::sound::lead_layers;
+use super::sound::vary::VaryDef;
 use super::sound::{
     Arp, Backbeat, Bass, Chords, ClassicSound, DrumMix, KickTune, Lead, Motion, Perc, SoundDef,
 };

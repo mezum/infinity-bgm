@@ -4,7 +4,8 @@ use super::{
     Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
     DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef,
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc,
-    Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
+    Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
+    lead_layers,
 };
 use crate::compose::Rng;
 use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
@@ -245,6 +246,12 @@ pub(super) const DEF: GenreDef = GenreDef {
         drum_clash: &[],
         lead_alt: &[rhodes, organ, bell],
         classic: Some(&CLASSIC),
+        lead_harm: None,
+        vary: VaryDef {
+            keep_bass: false,
+            keep_env: &[],
+            hall: &[("pad", 0.0, 0.75), ("lead", 0.0, 0.75)],
+        },
     },
     arrange: ArrangeDef {
         house: true,

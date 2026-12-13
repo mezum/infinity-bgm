@@ -12,7 +12,6 @@
 //!   上げない (`bell_highs`)。EQ はブーストしない (高域のシェルフは 0 dB を超えない。上向きはカットを浅くする・
 //!   シンセのカットオフを開く方で出す)
 
-use crate::Genre;
 use crate::GenreDef;
 use crate::compose::{Builder, Family, Plan, Rng};
 use crate::fx::FxSpec;
@@ -77,6 +76,17 @@ fn round(x: f32, step: f64) -> f32 {
     ((x as f64 / step).round() * step) as f32
 }
 
+/// ジャンルごとの揺らぎの例外 ([`crate::compose::sound::SoundDef::vary`])
+#[derive(Debug)]
+pub(crate) struct VaryDef {
+    /// ベースの音源を揺らさない (チェーンだけ。音源を自分のオートメーションで動かすダブステップのウォブル)
+    pub(crate) keep_bass: bool,
+    /// エンベロープ (減衰・リリース・立ち上がり) を揺らさないトラック (トランスのゲート)
+    pub(crate) keep_env: &'static [&'static str],
+    /// (トラック, 下限, 上限): リバーブの大きさをジャンルの型の範囲に収める
+    pub(crate) hall: &'static [(&'static str, f32, f32)],
+}
+
 /// 作曲の `sound::instruments` の後 (`stereo`・`balance`・`gaps` の前) に呼ぶ
 pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     let g = p.genre;
@@ -88,7 +98,7 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
         // テクノのランブルは Fixed。ダブステップのウォブル (bass) は音源を揺らさない (チェーンだけ)
         let mut r = Rng::new(p.seed, &format!("timbre:{key}"));
         match &mut t.inst {
-            Instrument::Synth(s) if !(g.genre == Genre::Dubstep && role == Role::Bass) => {
+            Instrument::Synth(s) if !(g.sound.vary.keep_bass && role == Role::Bass) => {
                 synth(s, role, g, &t.name, &mut r)
             }
             Instrument::Drum(d) => drum(d, role, g, &mut r),
@@ -123,7 +133,7 @@ fn synth(s: &mut SynthParams, role: Role, g: &'static GenreDef, name: &str, r: &
     let chip = g.family == Family::Chip;
     // ユーロビートのリードのアタック (`punch`) とトランスのゲートのリリースは揺らさない
     let euro_lead = g.family == Family::Euro && role == Role::Lead;
-    let gate = g.genre == Genre::Trance && name == "chords";
+    let gate = g.sound.vary.keep_env.contains(&name);
     let bell = matches!(s.preset, Some(Preset::FmBell));
     // ユーロビートのリフのデチューンは狭く揺らす (広げ方が小さいと倍音の密度が上がり、サビの主旋律より厚くなる曲があった。`euro_sabi_vs_riff`)
     let riff = g.family == Family::Euro && name == "riff";
@@ -177,11 +187,8 @@ fn fx(f: &mut FxSpec, role: Role, g: &'static GenreDef, name: &str, r: &mut Rng)
         FxSpec::Reverb(x) => {
             // ジャンルの型の範囲 (ハウスのパッド・リードは 0.75 以下、トランスのリードは 0.78 以上) に収める
             let mut size = x.size + u(r, -0.05, 0.05);
-            if g.genre == Genre::House && matches!(name, "pad" | "lead") {
-                size = size.min(0.75);
-            }
-            if g.genre == Genre::Trance && name == "lead" {
-                size = size.max(0.78);
+            if let Some(&(_, lo, hi)) = g.sound.vary.hall.iter().find(|h| h.0 == name) {
+                size = size.max(lo).min(hi);
             }
             x.size = round(size.clamp(0.3, 0.95), 0.01);
             x.damp = round((x.damp + u(r, -0.08, 0.1)).clamp(0.0, 1.0), 0.01);
