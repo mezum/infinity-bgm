@@ -13,7 +13,7 @@ cargo build --release
 # 1. 各ジャンル N シードを作曲・描画して、点数の高い順に表にする (ジャンルごとに並列。ジャンル数 × N 曲を描画する)
 EX_SEEDS=12 cargo test --release -- --ignored examples_report --nocapture > report.md
 #    または、generate で書き出した譜面をまとめて同じ表にする (2026-12-11 はこちら。9 ジャンル × 12 シード)
-for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave nudisco psytrance proghouse; do
+for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave nudisco psytrance proghouse hardstyle; do
   for n in $(seq 1 12); do ./target/release/infinity-bgm generate --genre $g --seed $n -o /tmp/ex/${g}_$n.yaml; done
 done
 EX_FILES=$(ls /tmp/ex/*.yaml | paste -sd, -) cargo test --release -- --ignored examples_report --nocapture
@@ -184,3 +184,13 @@ RMS / peak は 2026-12-11 の `render` の値 (マスターの EQ を直した�
 
 - ヴァース 16 + ビルド 16 + ドロップの前半 8 で、プラックのフィルタが 25〜64 小節の 40 小節かけて開く (このジャンルの聴きどころ)。イントロ 16 小節・ブレイク 16 小節・落ちサビ → ダブルドロップで山がはっきりしている。
 - seed 9 (1 位) は Bb major でヴァースが 8 小節 (開く区間が短い)、seed 2・12 はサビ頭 (イントロの直後にドロップ) で、ゆっくり開く型の見本にならない。
+
+### hardstyle (2026-12、ハードスタイルの追加時。gen_hardstyle.yaml はまだ書き出していない)
+
+上の手順の 1 だけ hardstyle の 12 シードで行った。12 曲はすべて NaN 0・peak -1.0 dBFS 以下・RMS -15.6〜-14.4 dBFS・浮いた音 0、半音衝突は seed 5 の 0.002 以外 0、最後のドロップが最高音は seed 8 以外。点数は 1.66〜4.02。上位は seed 2 (4.02)・11 (3.95)・7 (3.81)・4 (3.55)・6 (3.52)。
+
+例の曲の候補は **seed 2** (Eb minor、151 BPM、136 小節 3:36、setup8 I8 V8 Bu16 D16 Br32 Bu16 D16 O16、ドロップのベースは `bass_rev`)。理由:
+
+- 「ブレイクの静かな主題 (57〜88 小節、32 小節のピアノ) → ビルド (89〜104) → クライマックス (105〜120)」の形がそのまま出る。17〜24 小節はキックとリバースベースだけのミッドイントロ、41〜56 小節が最初のクライマックス (4 小節ごとのキックのフィル)。一時転調 (-2 半音) も入る。
+- seed 11 (2 位) は 2:44 と短く、ブレイクが 16 小節。seed 7 はイントロの直後にドロップ (サビ頭) で、ミッドイントロ → クライマックスの見本にならない。
+

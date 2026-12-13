@@ -202,7 +202,7 @@ fn new_sounds_sane() {
         let base = rms_db(&hit(format!("{{type: drum, kind: {kind}}}")));
         for kit in [
             "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub", "retro",
-            "disco", "psy",
+            "disco", "psy", "hard",
         ] {
             let noise = if kit == "chip" { "lfsr" } else { "white" };
             let x = hit(format!(
@@ -1065,7 +1065,7 @@ fn orch_hit_sound() {
 /// 展開の直前の合いの手のオーケストラヒット (`transition::orch_fills`。docs/sound_design.md「オーケストラヒット」): ユーロビート・
 /// EDM・トランス・ニューディスコの 20 曲で、合いの手は変わり目 (セクションの頭か、サビ・リフの途中の 8 小節フレーズの頭) の
 /// 直前の 1 小節に収まり、1 曲 4 か所以下、次の小節の頭に 1 発があり、ロール・ギャップ・チャイム・キメ・既存のオケヒと
-/// 同じ小節に無い (吸い込み系の FX・スネアのフィルと同じ小節の数は表に出す)。出る曲の割合はユーロビート 6 割・他 3 割以上。対象外の 6 ジャンルには
+/// 同じ小節に無い (吸い込み系の FX・スネアのフィルと同じ小節の数は表に出す)。出る曲の割合はユーロビート 6 割・他 3 割以上。対象外のジャンルには
 /// orch トラックが無い。`--nocapture` で表 (割合・か所数・形・変わり目・同じ小節の効果) を出す
 #[test]
 fn orch_fill_places() {
@@ -1073,7 +1073,12 @@ fn orch_fill_places() {
     for g in GENRES {
         let target = matches!(
             g,
-            Genre::Eurobeat | Genre::Edm | Genre::Trance | Genre::NuDisco | Genre::Psytrance
+            Genre::Eurobeat
+                | Genre::Edm
+                | Genre::Trance
+                | Genre::NuDisco
+                | Genre::Psytrance
+                | Genre::Hardstyle
         );
         let (mut songs, mut places) = (0, 0);
         let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
@@ -2919,6 +2924,134 @@ fn proghouse_loudness() {
         .fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x.1), a.1.max(x.1)));
     println!("ばらつき {:.2} dB", hi - lo);
     // 長いブレイク (32 小節) の有無で曲ごとの差がサイケデリックトランスより出るので 2 dB まで
+    if hi - lo > 2.0 {
+        bad.push(format!("ばらつき {:.2} dB", hi - lo));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ハードスタイルらしい音と形 (20 曲、docs/genres.md「ハードスタイル」): 147〜153 BPM、2:00〜5:00、セットアップ 8 小節と
+/// 8 小節単位のセクション。キックのトラックはキット hard でハードクリップを通る。ドロップ (クライマックス) のベースは
+/// リバースベース (`bass_rev*`) でキックの拍 (16 分の 0・4・8・12) に音が無く、4 小節ごとに 2 小節目の終わりが 3 連の 8 分・
+/// 4 小節目の終わりが 8 分のキックのフィル。ブレイクがある曲が 8 割以上。キット hard のキックは尾が長い (-20 dB まで
+/// 250 ms 以上 = 150 BPM の 4 分の 6 割) が 1 拍 (400 ms) の中で切れる
+#[test]
+fn hardstyle_shape() {
+    use crate::score::SectionKind as K;
+    let mut bad = vec![];
+    let (mut brk, mut trip, mut eight) = (0, 0, 0);
+    let n = 20;
+    for seed in 1..=n {
+        let s = generate(Genre::Hardstyle, seed, &Options::default());
+        let bpm = s.tempo[0].bpm;
+        if !(147.0..=153.0).contains(&bpm) {
+            bad.push(format!("{seed}: {bpm} BPM"));
+        }
+        let sec = s.bars as f64 * 240.0 / bpm;
+        if !(120.0..=300.0).contains(&sec) {
+            bad.push(format!("{seed}: {sec:.0} 秒"));
+        }
+        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+            bad.push(format!("{seed}: セクションの長さ"));
+        }
+        brk += s.sections.iter().any(|x| x.kind == K::Break) as u64;
+        let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
+        let hard = matches!(&kick.inst, crate::score::Instrument::Drum(d) if d.kit == crate::synth::DrumKit::Hard);
+        if !hard || !kick.fx.iter().any(|f| f.name() == "hardclip") {
+            bad.push(format!("{seed}: キックがキット hard + hardclip でない"));
+        }
+        trip += kick
+            .clips
+            .iter()
+            .filter(|c| c.clip == "hs_kick_trip")
+            .count();
+        eight += kick.clips.iter().filter(|c| c.clip == "hs_kick_8").count();
+        let real = |x: &crate::score::Section| x.kind == K::Drop && !x.name.contains("fake");
+        let (bass, _) = beat_hist_where(&s, "bass", real);
+        if [0, 4, 8, 12].iter().any(|b| bass.contains_key(b)) {
+            bad.push(format!(
+                "{seed}: ドロップのベースがキックの拍にある {bass:?}"
+            ));
+        }
+        for c in s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "bass")
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.param.is_none())
+            .filter(|c| s.sections.iter().any(|x| real(x) && x.at == c.at.bar))
+        {
+            if !c.clip.starts_with("bass_rev") {
+                bad.push(format!("{seed}: ドロップのベース {}", c.clip));
+            }
+        }
+    }
+    println!("ブレイク {brk} / {n}、キックのフィル 3 連 {trip}・8 分 {eight}");
+    if brk * 10 < n * 8 || trip < n as usize || eight < n as usize {
+        bad.push(format!("ブレイク {brk}、フィル {trip} / {eight}"));
+    }
+    // キックの長さ: 1 発のピークから -20 dB まで
+    let x = render_one(
+        "{type: drum, kind: kick, kit: hard}",
+        "{ notes: \"x:1\" }",
+        "1",
+        "none",
+        2,
+    )
+    .pcm;
+    let mono: Vec<f32> = x.chunks(2).map(|f| f[0].abs()).collect();
+    let pk = mono.iter().cloned().fold(0f32, f32::max);
+    let at = mono.iter().position(|&v| v == pk).unwrap();
+    let end = mono.len() - mono.iter().rev().position(|&v| v > pk * 0.1).unwrap();
+    let ms = (end - at) as f64 / 48.0;
+    println!("キック -20 dB まで {ms:.0} ms");
+    if !(250.0..=400.0).contains(&ms) {
+        bad.push(format!("キックの尾 {ms:.0} ms"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ハードスタイルの曲全体の音量: 10 曲を描画し、RMS が -17〜-14 dBFS、peak がリミッタの天井 (-1 dBFS) に届く (-1.3 dBFS 以上)、
+/// モノラル化 -1.5 dB 以内、NaN 無し。曲ごとのばらつきは 2 dB 以内
+#[test]
+fn hardstyle_loudness() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 5, 6, 7, 8]).collect();
+    let res: Vec<(u64, f64, f64, f64, usize)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = seeds
+            .iter()
+            .map(|&seed| {
+                crate::test_jobs::spawn(sc, move || {
+                    let pcm = crate::render(&generate(Genre::Hardstyle, seed, &Options::default()))
+                        .unwrap()
+                        .pcm;
+                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+                    (
+                        seed,
+                        rms_db(&pcm),
+                        20.0 * (peak as f64).log10(),
+                        measure(&pcm).mono_db,
+                        pcm.iter().filter(|x| !x.is_finite()).count(),
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut bad = vec![];
+    for &(seed, rms, peak, mono, nan) in &res {
+        println!(
+            "seed {seed}: RMS {rms:.2} / peak {peak:.2} dBFS / モノラル化 {mono:.2} dB / NaN {nan}"
+        );
+        if !(-17.0..=-14.0).contains(&rms) || peak < -1.3 || mono < -1.5 || nan > 0 {
+            bad.push(format!(
+                "seed {seed}: RMS {rms:.1} / peak {peak:.1} / モノ {mono:.2} / NaN {nan}"
+            ));
+        }
+    }
+    let (lo, hi) = res
+        .iter()
+        .fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x.1), a.1.max(x.1)));
+    println!("ばらつき {:.2} dB", hi - lo);
     if hi - lo > 2.0 {
         bad.push(format!("ばらつき {:.2} dB", hi - lo));
     }

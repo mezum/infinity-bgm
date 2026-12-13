@@ -385,6 +385,8 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `psytrance_presets_level_matched`
   - `proghouse_shape`
   - `proghouse_loudness`
+  - `hardstyle_shape`
+  - `hardstyle_loudness`
   - `bell_highs`
   - `master_highs`
   - `master_eq_no_boost`
@@ -566,6 +568,12 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 - 音量: `proghouse_loudness` の 10 曲で RMS -16.1〜-14.4 dBFS・peak -1.0 dBFS・モノラル化 -0.85〜-0.54 dB・NaN 0。seed 1〜12 の `render` で RMS -16.9〜-14.4 dBFS。
 - `bench --priority normal --genre house,techno,dubstep --songs 3`: main と交互に 2 回ずつで 26.7x・26.8x (main) → 26.7x・26.7x (負荷 3 前後)。
 - ジャンルごとの描画速度 (`bench --songs 36` で 12 ジャンル × 3 曲、同じ回の中の比較。負荷が上がった時間帯で全体に低め): eurobeat 14.1x・dubstep 16.2x・EDM 16.6x・nu-disco 16.7x・trance 17.5x・**proghouse 18.5x**・deep house 19.0x・synthwave 20.2x・techno 20.5x・psytrance 21.4x・house 21.5x・chiptune 109x。いちばん重い eurobeat より軽い。
+
+### ハードスタイルの追加 (2026-12-13、Apple M4)
+
+- 音量: `hardstyle_loudness` の 10 曲で RMS -15.6〜-14.4 dBFS・peak -1.1〜-1.0 dBFS・モノラル化 -0.40〜-0.29 dB・NaN 0。seed 1〜12 (`examples_report`) で RMS -15.6〜-14.4 dBFS。
+- `bench --priority normal --genre house,techno,dubstep --songs 3`: base と交互に 2 回ずつで 14.9x・14.1x (base) → 14.4x・14.8x (別の作業の負荷が高い時間帯。差は揺れの内)。
+- ジャンルごとの描画速度 (`bench --genre hardstyle,eurobeat,psytrance --songs 6`、同じ回の中の比較): hardstyle 14.0x・12.2x、eurobeat 11.5x・9.0x、psytrance 14.1x・24.4x。いちばん重い eurobeat より軽い。
 
 ### テストの時間
 

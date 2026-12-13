@@ -2045,6 +2045,33 @@ lead の高域の調整 (`nudisco_sound`): 最初はバンドパス 1.2 kHz + 1 
 
 音量 (`proghouse_loudness`、10 曲): RMS -16.1〜-14.4 dBFS (ばらつき 1.68 dB。長いブレイク・イントロの有無で差が出る)、peak は全曲 -1.0 dBFS、モノラル化 -0.85〜-0.54 dB、NaN 0。examples の選定の 12 曲 (seed 1〜12) は RMS -16.9〜-14.4 dBFS (静かな区間の長い曲ほど低い。範囲には入るが幅は 2.5 dB)。
 
+### ハードスタイル (2026-12 追加、`crates/compose/src/compose/genre/hardstyle.rs`)
+
+主役はキック。音程のあるパートは `hardstyle.rs` の `tracks` で作る (サイケデリックトランスと同じ形)。マスターの EQ はブーストしない (キックの 800 Hz の持ち上げはトラックの EQ)。
+
+**キックの音作り**
+
+- 新しいキット `hard` (`crates/core/src/synth.rs` の `builtin_kit`): 50 Hz で終わり、掃引を大きく遅め (sweep 11・pitch 0.03 秒。頭の「トーン」が落ちる)、胴を強く歪ませる (tanh の drive 6、矩形に近い倍音の尾)。尾は -20 dB まで約 0.3 秒 (150 BPM の 1 拍 0.4 秒の中で切れる。`hardstyle_shape`)。クラップは厚く広く (big room 寄り)、タムは低い。変種の表は big room と同じ。
+- キットの中の tanh の後に、トラックで **非対称のハードクリップ** (`hardclip` プラグイン、drive 2・ceiling 0.55・bias 0.08。偶数次の倍音で硬さを足す) と 800 Hz +3 dB (`hardstyle::mixed`)。歪みを 2 段 (tanh → ハードクリップ) に分けたのは、tanh だけでは頭が丸く、ハードクリップだけでは尾の音程が汚れるため。
+- 尾の音程は `KickTune::Root(31.35)` で曲の主音に合わせる (キットの終点 50 Hz から最短)。コードの根音には追従しない (ノートごとの音程は未実装)。
+- 音量はキットの RMS が basic の ±5 dB 以内 (`new_sounds_sane`)、トラックの音量 0.6、`ghost` は使わない (ブレイクはポンプさせない)。
+
+| パート | 音源 | チェーンの要点 |
+|---|---|---|
+| kick / clap / hat | キット `hard` (主音へ)、ハット tone 0.6・音量 0.13 | キック: 共通の EQ → ハードクリップ → 800 Hz +3 dB |
+| bass | リバースベース: `reese` を元に A 110 ms・S 1・R 12 ms、LP 500〜700 Hz (曲ごと) | ハードクリップ (drive 3・ceiling 0.6) → LP 4 kHz、浅いサイドチェイン |
+| chords | `supersaw` 9 声 (detune 0.28、LP 4.5 kHz)、2 分の再打 / 8 分裏のスタブ (`hs_chord`・`hs_chord_off`) | 深いサイドチェイン 9 dB、幅 1.5。残響はパッドに任せる |
+| pad / pad2 | 暖かいパッド / 山のブロックで `air_pad` (1 オクターブ上) | ホール、キックでダッキング |
+| arp | `pluck` (A 1 ms・D 0.2、LP 2 kHz) | 交互のパン、付点 4 分のディレイ |
+| lead | `supersaw` 9 声 (detune 0.32) 2/3 / `bigroom_lead` 1/3 | 3 kHz +2 dB、軽い drive、ディレイ、ホール |
+| lead2 | `supersaw` 5 声 (オクターブ上の重ね) | 高域を少し切る |
+| keys | `grand_piano` (D 2.5・R 0.6)。ブレイクの静かな主題 | ディレイ、ホール |
+| vox | `choir_pad` (A 0.15) | ホール |
+
+音量: マスター 0.88 倍。キックが大きいので 1.0 では 10 曲の RMS が -14.2〜-13.0 dBFS で上限を超えた。`hardstyle_loudness` (10 曲): RMS -15.6〜-14.4 dBFS (ばらつき 1.23 dB)、peak -1.1〜-1.0 dBFS、モノラル化 -0.40〜-0.29 dB、NaN 0。
+
+**横展開の候補** (提案のみ、未実装): キット `hard` のキックとトラックのハードクリップを EDM の big room 寄りの曲の候補に、リバースベース (`bass_rev*`) をトランス・EDM のビルド / 2 回目のドロップの候補に。
+
 ## ベル系の高音 (2026-12)
 
 要望: 「配信中にベル系の高音が耳痛かったと意見があり、自分もそう思ったので、今の音にローパスかけた方が良いかも。」

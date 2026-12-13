@@ -36,6 +36,8 @@ fn mood_limits() {
             Genre::House | Genre::Edm | Genre::NuDisco => 0.55,
             // プログレッシブハウスは短調・ドリアが 6.5 割 (docs/genres.md「プログレッシブハウス」)
             Genre::ProgHouse => 0.75,
+            // ハードスタイルは短調のユーフォリックが主 (docs/genres.md「ハードスタイル」)。長調は 2.5 割
+            Genre::Hardstyle => 0.9,
         };
         println!("{g:?}: 短調 {minor:.2} (上限 {hi})");
         if minor > hi {

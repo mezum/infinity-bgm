@@ -1,0 +1,567 @@
+//! ジャンル hardstyle (ハードスタイル) の値 (登録簿の項目。docs/plugins.md 3.4)
+//!
+//! 150 BPM 前後。主役はキック: キット `hard` (大きく掃引して長い音程の尾を残す、強く歪ませたキック) を主音に合わせ、
+//! トラックでハードクリップ (`hardclip`、非対称) と中域の持ち上げを掛ける ([`mixed`])。ベースはキックの後の拍の裏を
+//! 膨らんで切れるリバースベース (`bass_rev*`)。構成はダンス系の文法で、ヴァースを「キックとリバースベースだけの
+//! ミッドイントロ」、ブレイクを静かな主題、ドロップを supersaw の主題とコードの「クライマックス」にする。
+//! クライマックスは 4 小節ごとに 2 小節目の終わりを 3 連の 8 分、4 小節目の終わりを 8 分のキックのフィルにする ([`rework`])
+
+use super::{
+    Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
+    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, KickTune, Lift, Mo,
+    Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
+    VaryDef, lead_layers,
+};
+use crate::compose::sound::{adsr, duck, fx, rave_orch, sidechain, synth};
+use crate::compose::{Builder, Part, Plan, Rng, Sec};
+use crate::fx::FxSpec;
+use crate::score::Follow;
+use crate::score::Scale::{self, *};
+use crate::synth::{DrumKind, DrumKit, Preset};
+
+pub(super) const DEF: GenreDef = GenreDef {
+    id: GenreId::new("hardstyle"),
+    label: "Hardstyle",
+    aliases: &["hard-style"],
+    genre: Some(Genre::Hardstyle),
+    seed_salt: 13,
+    // 150〜160 が定番 (docs/new_genres.md「hardstyle」)。配信向けに低い側。
+    // ユーロビート・チップチューンと重なり、サイケデリックトランス (〜145) とは OVERLAP_STEP 以内で拍を重ねる繋ぎができる
+    bpm: (147.0, 153.0),
+    family: Family::Dance,
+    // ユーフォリックな短調が主
+    scales: &[(Scale::Minor, 0.75), (Scale::Major, 0.25)],
+    mood_scales: &[Major, Mixolydian, Dorian, Minor, Phrygian],
+    master_volume: 0.88,
+    // 祝祭・幻想・活劇
+    themes: &[
+        ("festival", 2.5),
+        ("fantasy", 2.0),
+        ("action", 2.0),
+        ("space", 1.0),
+    ],
+    feel_energy: 0.6,
+    hook_style: &crate::compose::melody::TRANCE,
+    form: FormDef {
+        intro: (0.2, 0.5, 0.3),
+        gap: 0.4,
+        // クライマックスの前の溜めはキックのロールが定番
+        gap_fills: &[
+            (GapFill::Kick, 0.5),
+            (GapFill::Snare, 0.3),
+            (GapFill::Swell, 0.2),
+        ],
+        long_swell: false,
+        dance: Some(DanceForm {
+            arcs: &[
+                (Arc::Two, 0.4),
+                (Arc::Three, 0.15),
+                (Arc::Early, 0.1),
+                (Arc::Rising, 0.1),
+                (Arc::Epic, 0.25),
+            ],
+            verse16: 0.6,
+            build16: 0.4,
+            fake: 0.05,
+            double: 0.3,
+            // クライマックスの後にキックとリバースベースだけのミッドイントロへ戻る
+            tail_verse: 0.2,
+            outro16: 0.5,
+            half_draw: true,
+            break32: true,
+            epic_bridge: false,
+            quiet: 0.0,
+            // 静かな主題のブレイク (16 / 32 小節) が主
+            valleys: &[
+                (Valley::Br16, 0.5),
+                (Valley::Br32, 0.25),
+                (Valley::Br8, 0.1),
+                (Valley::Groove8, 0.15),
+            ],
+        }),
+        // キックから入る型が主 (DJ がキックで合わせる)
+        intros: &[
+            (IntroKind::DrumsFirst, 0.5),
+            (IntroKind::Standard, 0.3),
+            (IntroKind::FilterOpen, 0.2),
+        ],
+        outros: &[
+            (OutroKind::BeatOnly, 0.4),
+            (OutroKind::Strip, 0.3),
+            (OutroKind::FilterClose, 0.3),
+        ],
+        valleys: &[],
+    },
+    rhythm: RhythmDef {
+        // リバースベース: 拍の裏で膨らんで次のキックの前で切れる (3/16)・2 音・オクターブ交互
+        bass: &["bass_rev", "bass_rev", "bass_rev2", "bass_rev_oct"],
+        sparse: &["bass_rev", "bass_rev_oct"],
+        dense: ("bass_rev2", "bass_rev"),
+        fill: 0.3,
+        accent_scale: 0.8,
+        accents: &[("stop", 0.4), ("8th", 0.3), ("332", 0.3)],
+        drums: Some([HAT16, HAT8, CLAP, OFF, &["perc_tribal", "perc_tribal2"]]),
+        setup_bass: "bass_rev",
+        // supersaw の白玉の再打 / 裏のスタブ
+        chords: &["hs_chord", "hs_chord_off"],
+        arp: &["arp_updown", "arp_up"],
+        perc: &["perc_tribal"],
+        intro_bass: &[("bass_rev", 0.6), ("bass_rev_oct", 0.4)],
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.5), ("slow", 0.35), ("push", 0.15)],
+        colors: &[
+            ("borrowed bVI-bVII", 0.5),
+            ("secondary dominant", 0.2),
+            ("dorian IV", 0.3),
+        ],
+        dim: 0.05,
+        sus: 0.4,
+        builds: &[
+            ("rising", 0.2),
+            ("drop loop", 0.2),
+            ("tonic pedal", 0.15),
+            ("hold", 0.15),
+            ("short loop", 0.1),
+            ("accel", 0.1),
+            ("subdominant hold", 0.1),
+        ],
+        inversion: None,
+        hook_colors: 0.3,
+        lift: Lift::Chance(0.2),
+        lift_semis: &[1, 2],
+        lift_m3: false,
+        away: 0.15,
+        diatonic: false,
+        iv_over_v: false,
+        build_no_dim: false,
+        sus_seven: false,
+    },
+    progs: ProgDef {
+        // ユーフォリックな短調の循環 (VI・VII から主和音へ)
+        minor: &[
+            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
+            ("6 | 7 | 1 | 1", "6 | 7 | 5(maj) | 1"),
+            ("1 | 7 | 6 | 7", "1 | 7 | 6 5(maj) | 1"),
+            ("4 | 6 | 7 | 1", "4 | 6 | 7 5(maj) | 1"),
+            ("1 | 3 | 7 | 6", "4 | 6 | 7 | 1"),
+        ],
+        major: &[
+            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
+            ("1 | 5 | 6 | 4", "1 | 5 | 4 5 | 1"),
+            ("4 | 5 | 6 | 1", "4 | 5 | 4 5 | 1"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
+    },
+    sound: SoundDef {
+        kit: DrumKit::Hard,
+        // キックの尾を曲の主音に (キットの終点 50 Hz ≒ MIDI 31.35 から最短で)
+        kick_tune: KickTune::Root(31.35),
+        chimes: (12, 26.0, -2.0, 0.9, 0.35),
+        // トライバルの低いタム / リム
+        percs: [
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(-3.0),
+                decay: Some(0.5),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(2.0),
+                decay: Some(0.4),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Rim,
+                tune: Some(-2.0),
+                tone: Some(0.4),
+                ..Perc::NONE
+            },
+        ],
+        lead_db: &[],
+        chains: ChainDef {
+            lead_motions: &[Mo::Keep],
+            pad_motions: &[Mo::M(Motion::Chorus), Mo::Keep],
+            chord_motions: &[Mo::M(Motion::Chorus), Mo::M(Motion::Phaser), Mo::Off],
+            chord_echoes: &[Echo::Eighth, Echo::Dotted, Echo::Off],
+            pad_textures: &[Tex::Clean, Tex::Warm],
+            textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
+        },
+        lead_layers: Some(&lead_layers::TRANCE),
+        expression: 1.0,
+        filter_lfo: true,
+        steady: &[],
+        drum_mix: DrumMix {
+            kick: 0.6,
+            backbeat: Backbeat::Clap,
+            hat_tone: 0.6,
+            hat_vol: 0.13,
+            hat_lp: 0.0,
+            ohat_vol: 0.14,
+            notch: false,
+        },
+        swing: None,
+        // キックの無いブレイクはポンプさせない (静かな主題)
+        ghost: false,
+        drum_clash: &[],
+        lead_alt: &[],
+        classic: None,
+        lead_harm: None,
+        vary: VaryDef {
+            keep_bass: false,
+            keep_env: &[],
+            hall: &[],
+        },
+    },
+    arrange: ArrangeDef {
+        house: false,
+        build_arp: true,
+        fall: true,
+        bridge_arp: false,
+        break_hat: false,
+        build_lead: true,
+        verse_tease: Tease::None,
+        climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
+    },
+    transition: TransitionDef {
+        orch_fill: 0.3,
+        long_rev: &[(16.0, 0.3), (8.0, 0.4), (4.0, 0.3)],
+        rev_crash: 0.6,
+        rev_kick: 0.5,
+        uplift: true,
+        impact: (0.8, 0.6),
+        downlift: false,
+        chimes: (0.1, 0.2),
+    },
+    hooks: Hooks {
+        tracks: Some(tracks),
+        rework: Some(rework),
+        arranged: None,
+        mixed: Some(mixed),
+        finish: None,
+        verse: Some(verse),
+        drop: Some(drop),
+        build: None,
+        instruments: None,
+        orch: Some(rave_orch),
+    },
+};
+
+/// `{type: hardclip, …}` (段 2 のエフェクトプラグイン)
+fn hardclip(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
+    serde_saphyr::from_str(&format!(
+        "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: {bias}}}"
+    ))
+    .expect("hardclip は組み込みのプラグイン")
+}
+
+/// キックの音作り (`Hooks::mixed`): 胴の tanh の後に非対称のハードクリップで頭を潰し (偶数次の倍音)、
+/// 500 Hz〜1 kHz を持ち上げる (docs/new_genres.md「hardstyle」。マスターではなくキックのトラックの EQ)
+fn mixed(b: &mut Builder, _: &Plan) {
+    let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
+    t.fx.push(hardclip(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
+    t.fx.push(fx!(Eq {
+        mid: 3.0,
+        mid_freq: 800.0,
+        mid_q: 0.8
+    }));
+}
+
+/// キックのハードクリップ (drive, ceiling, bias)
+pub(crate) const KICK_CLIP: (f32, f32, f32) = (2.0, 0.55, 0.08);
+
+/// クライマックスのキックのフィル (`Hooks::rework`): 4 小節ごとに 2 小節目の終わりを 3 連の 8 分、4 小節目の終わりを 8 分に
+/// (4 つ打ちのままの小節だけ。リズム変化・展開の直前の止めは残す)
+fn rework(b: &mut Builder, p: &Plan) {
+    let trip = b.notes("hs_kick_trip", "x:4 x x x:8t x x");
+    let eight = b.notes("hs_kick_8", "x:4 x x x:8 x");
+    for s in p.secs.iter().filter(|s| s.part == Part::Drop) {
+        for k in (0..s.bars).step_by(4) {
+            b.replace_bar("kick", s.at + k + 1, &trip, &["four"]);
+            if k + 4 < s.bars {
+                b.replace_bar("kick", s.at + k + 3, &eight, &["four"]);
+            }
+        }
+    }
+}
+
+/// ヴァース (ミッドイントロ): キックとリバースベースが主。暗いパッドを薄く敷き、後半にアルペジオをフィルタで開いていく
+fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let (a, n, e) = (s.at, s.bars, s.end());
+    b.put("pad", "pad", a, n);
+    b.hold("pad", "filter.cutoff", a, 900.0);
+    if n > 8 {
+        let h = a + n / 2;
+        b.put("arp", p.kit.arp, h, e - h);
+        b.sweep("arp", "filter.cutoff", h, e - h, 600.0, 2500.0);
+    }
+}
+
+/// クライマックス: supersaw のコードを頭から、アルペジオは後半から (山のブロックがあればそこ。最後は頭から)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
+    let (a, n, e) = (s.at, s.bars, s.end());
+    b.put("chords", p.kit.chords, a, n);
+    // 山のブロックが頭ならパッドは開いたまま (climax_block)
+    if climax != Some(a) {
+        b.hold("pad", "filter.cutoff", a, 3000.0);
+    }
+    let last = p
+        .secs
+        .iter()
+        .rfind(|x| x.part == Part::Drop)
+        .is_some_and(|x| x.at == a);
+    let la = if last {
+        a
+    } else {
+        climax.map_or(a + n / 2, |c| c.min(a + n / 2))
+    };
+    b.put("arp", p.kit.arp, la, e - la);
+    b.hold("arp", "filter.cutoff", la, 4000.0);
+}
+
+/// 音程のあるパートのトラック (`Hooks::tracks`)
+fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
+    let mut rng = Rng::new(p.seed, "hardstyle-sound");
+    let lo = p.lead_oct;
+    let hall = |mix: f32| {
+        fx!(Reverb {
+            size: 0.85,
+            mix: mix,
+            predelay: 20.0,
+            lowcut: 300.0,
+            highcut: 8000.0
+        })
+    };
+
+    // リバースベース: 歪ませた saw。立ち上がりを音の長さ近くまで伸ばし (膨らむ)、離すと即座に切れる (逆再生の形)。
+    // キックの拍には置かないので浅いサイドチェイン (検出の保険)
+    let cut = (500.0 + 200.0 * rng.f()).round() as f32;
+    b.track(
+        "bass",
+        synth(Some(Preset::Reese), |s| {
+            adsr(s, 0.11, 0.1, 1.0, 0.012);
+            s.glide = 0.0;
+            s.filter.cutoff = cut;
+        }),
+        0.42,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 35.0,
+                mid: -2.0,
+                mid_freq: 300.0
+            }),
+            hardclip(3.0, 0.6, 0.0),
+            fx!(Eq { lp: 4000.0 }),
+            sidechain(3.0, 8.0, 1.0, 60.0),
+        ],
+        (Follow::Root, -2),
+    );
+
+    // パッド: 暖かいパッド (クライマックスでコードの下を埋め、ブレイクで広げる)
+    b.track(
+        "pad",
+        synth(Some(Preset::WarmPad), |_| {}),
+        0.1,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 200.0,
+                low: -3.0,
+                low_freq: 250.0
+            }),
+            hall(0.3),
+            duck("kick", 0.6, 0.6),
+            fx!(Width { amount: 1.3 }),
+        ],
+        (Follow::ChordNear, 0),
+    );
+
+    // 高域のパッド (ドロップの山のブロックで重ねる。climax_block): 1 オクターブ上の明るいパッド
+    b.track(
+        "pad2",
+        synth(Some(Preset::AirPad), |s| s.voices = 6),
+        0.07,
+        0.1,
+        vec![
+            fx!(Eq {
+                hp: 400.0,
+                high: -2.0,
+                high_freq: 9000.0
+            }),
+            duck("kick", 0.4, 0.6),
+            fx!(Width { amount: 1.6 }),
+        ],
+        (Follow::ChordNear, 1),
+    );
+
+    // コード: 厚い supersaw の白玉 (ユーフォリックなクライマックス)。キックで深くポンプ。残響はパッドに任せる
+    b.track(
+        "chords",
+        synth(Some(Preset::Supersaw), |s| {
+            adsr(s, 0.01, 0.6, 0.7, 0.25);
+            (s.unison, s.detune) = (9, 0.28);
+            s.filter.cutoff = 4500.0;
+        }),
+        0.08,
+        -0.1,
+        vec![
+            fx!(Eq {
+                hp: 250.0,
+                mid2: -2.0,
+                mid2_freq: 3000.0
+            }),
+            sidechain(9.0, 6.0, 1.0, 180.0),
+            fx!(Width { amount: 1.5 }),
+        ],
+        (Follow::ChordNear, 0),
+    );
+
+    // アルペジオ: 明るいプラック
+    b.track(
+        "arp",
+        synth(Some(Preset::Pluck), |s| {
+            adsr(s, 0.001, 0.2, 0.0, 0.1);
+            s.voices = 4;
+            s.filter.cutoff = 2000.0;
+        }),
+        0.09,
+        0.0,
+        vec![
+            fx!(Eq { hp: 300.0 }),
+            fx!(Notepan {
+                mode: crate::fx::NotepanMode::Alternate,
+                depth: 0.4
+            }),
+            sidechain(6.0, 4.0, 2.0, 140.0),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.35,
+                mix: 0.22,
+                lowcut: 400.0
+            }),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    // リード: ユーフォリックな supersaw (広いユニゾン + 軽い歪み) / big room のリード (曲ごと)
+    let (inst, vol) = if rng.chance(0.65) {
+        (
+            synth(Some(Preset::Supersaw), |s| {
+                adsr(s, 0.004, 0.4, 0.8, 0.25);
+                (s.unison, s.detune) = (9, 0.32);
+                s.filter.cutoff = 6500.0;
+            }),
+            0.2,
+        )
+    } else {
+        (synth(Some(Preset::BigroomLead), |_| {}), 0.18)
+    };
+    b.track(
+        "lead",
+        inst,
+        vol,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 250.0,
+                mid2: 2.0,
+                mid2_freq: 3000.0
+            }),
+            fx!(Drive {
+                amount: 2.0,
+                mix: 0.25
+            }),
+            sidechain(5.0, 4.0, 2.0, 150.0),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.3,
+                mix: 0.18,
+                lowcut: 400.0
+            }),
+            hall(0.18),
+        ],
+        (Follow::None, lo),
+    );
+
+    // オクターブ上の重ね: 細い supersaw
+    b.track(
+        "lead2",
+        synth(Some(Preset::Supersaw), |s| {
+            adsr(s, 0.004, 0.3, 0.5, 0.2);
+            (s.unison, s.voices) = (5, 4);
+            s.filter.cutoff = 3500.0;
+        }),
+        0.12,
+        0.2,
+        vec![
+            fx!(Eq {
+                hp: 500.0,
+                high: -2.0,
+                high_freq: 8000.0
+            }),
+            sidechain(5.0, 4.0, 2.0, 150.0),
+        ],
+        (Follow::None, lo),
+    );
+
+    // 鍵盤 (ブレイクの静かな主題): グランドピアノ (余韻を長く)
+    b.track(
+        "keys",
+        synth(Some(Preset::GrandPiano), |s| {
+            adsr(s, 0.001, 2.5, 0.0, 0.6);
+            s.voices = 8;
+        }),
+        0.32,
+        -0.1,
+        vec![
+            fx!(Eq {
+                hp: 120.0,
+                mid2: -2.0,
+                mid2_freq: 600.0
+            }),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.35,
+                mix: 0.2,
+                lowcut: 400.0
+            }),
+            hall(0.35),
+        ],
+        (Follow::None, lo),
+    );
+
+    // ロングトーン: 合唱のパッド (ビルド)
+    b.track(
+        "vox",
+        synth(Some(Preset::ChoirPad), |s| {
+            adsr(s, 0.15, 0.8, 0.9, 0.5);
+            s.voices = 4;
+        }),
+        0.16,
+        0.0,
+        vec![fx!(Eq { hp: 300.0 }), hall(0.3)],
+        (Follow::None, lo),
+    );
+
+    for &(name, text) in PATTERNS {
+        b.notes(name, text);
+    }
+}
+
+const PATTERNS: &[(&str, &str)] = &[
+    // supersaw のコード: 2 分の再打 (キックのポンプでうねる) / 8 分裏のスタブ
+    ("hs_chord", "[1 3 5 8]:2 [1 3 5 8]:2"),
+    (
+        "hs_chord_off",
+        ".:8 [1 3 5]:8 .:8 [1 3 5]:8 .:8 [1 3 5]:8 .:8 [1 3 5]:8",
+    ),
+];

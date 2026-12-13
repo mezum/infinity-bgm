@@ -220,7 +220,11 @@ fn holds_step_at_section_heads() {
                         sec.name
                     ));
                 }
-                if i + 1 < s.sections.len() && value(pts, e) != Some(*pan) {
+                // 次も中央に寄せる区間 (ブレイク → 落ちサビ) なら戻さない
+                if i + 1 < s.sections.len()
+                    && !pts.contains(&(e, 0.0))
+                    && value(pts, e) != Some(*pan)
+                {
                     let v = value(pts, e);
                     bad.push(format!("{id}: {} の次の頭の keys のパン {v:?}", sec.name));
                 }
