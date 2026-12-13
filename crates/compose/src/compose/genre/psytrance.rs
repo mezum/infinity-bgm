@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, OFF, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, KEEP, KickTune, OFF, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKit;
@@ -140,5 +140,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         sub_minor: (&[], &[]),
         sub_major: (&[], &[]),
     },
-    sound: SoundDef { kit: DrumKit::Psy },
+    sound: SoundDef {
+        kit: DrumKit::Psy,
+        // サイケデリックトランス: キックとベースを同じキーに (キットのキックの終点 52 Hz ≒ MIDI 32.0 から主音へ最短で)
+        kick_tune: KickTune::Root(32.0),
+    },
 };

@@ -1,8 +1,8 @@
 //! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, OFF, ProgDef, RhythmDef,
-    SoundDef,
+    CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, KickTune, OFF, ProgDef,
+    RhythmDef, SoundDef,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKit;
@@ -112,5 +112,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             ],
         ),
     },
-    sound: SoundDef { kit: DrumKit::Euro },
+    sound: SoundDef {
+        kit: DrumKit::Euro,
+        kick_tune: KickTune::Pick(&[0.0, 1.0, 2.0]),
+    },
 };

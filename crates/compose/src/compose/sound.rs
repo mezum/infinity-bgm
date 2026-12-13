@@ -27,6 +27,19 @@ use std::collections::BTreeSet;
 pub(crate) struct SoundDef {
     /// ドラムキット (docs/sound_design.md「ドラムキット」)
     pub(crate) kit: DrumKit,
+    /// キックの音程 ([`kick_inst`])
+    pub(crate) kick_tune: KickTune,
+}
+
+/// キックの音程の決め方
+#[derive(Debug)]
+pub(crate) enum KickTune {
+    /// 候補 (半音) から乱数で
+    Pick(&'static [f32]),
+    /// キットのキックの終点 (MIDI の音高) から主音の音名へ最短で (±6 半音)
+    Root(f32),
+    /// 固定 (乱数を引かない)
+    Fixed(f32),
 }
 
 /// `fx!(Eq { hp: 200.0 })` → `FxSpec::Eq(Eq { hp: 200.0, ..Default::default() })`
@@ -533,23 +546,10 @@ fn techno_tune(p: &Plan) -> f32 {
 /// キック (kick と kick_sc で同じ音にする)。big room は曲のキーの主音に合わせて音程を付ける
 fn kick_inst(g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     let chip = family(g) == Family::Chip;
-    let tune = match g {
-        Genre::House => *rng.pick(&[-1.0, -1.0, 0.0, 1.0]),
-        Genre::Trance => *rng.pick(&[0.0, -1.0, -2.0]),
-        // キットのキックの終点 50 Hz (≒ MIDI 31.35) から、主音の音名へ最短で (±6 半音)
-        Genre::Edm => ((p.root as f32 - 31.35 + 6.0).rem_euclid(12.0) - 6.0).round(),
-        Genre::Eurobeat => *rng.pick(&[0.0, 1.0, 2.0]),
-        Genre::Chiptune => 0.0,
-        // テクノも主音に合わせる (ランブルが同じ高さで鳴る)
-        Genre::Techno => techno_tune(p),
-        // ディープハウスは少し低め (丸く深い)
-        Genre::DeepHouse => *rng.pick(&[-2.0, -1.0, -1.0, 0.0]),
-        // ダブステップ: キットのキックの終点 46 Hz (≒ MIDI 29.9) から主音へ (サブベースと同じ高さで鳴る)
-        Genre::Dubstep => ((p.root as f32 - 29.9 + 6.0).rem_euclid(12.0) - 6.0).round(),
-        Genre::Synthwave => *rng.pick(&[-1.0, 0.0, 0.0, 1.0]),
-        Genre::NuDisco => *rng.pick(&[-1.0, 0.0, 0.0, 1.0]),
-        // サイケデリックトランス: キックとベースを同じキーに (キットのキックの終点 52 Hz ≒ MIDI 32.0 から主音へ最短で)
-        Genre::Psytrance => ((p.root as f32 - 32.0 + 6.0).rem_euclid(12.0) - 6.0).round(),
+    let tune = match g.def().sound.kick_tune {
+        KickTune::Pick(xs) => *rng.pick(xs),
+        KickTune::Root(end) => ((p.root as f32 - end + 6.0).rem_euclid(12.0) - 6.0).round(),
+        KickTune::Fixed(x) => x,
     };
     drum(DrumKind::Kick, |d| {
         d.kit = g.def().sound.kit;

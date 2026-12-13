@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, OFF2, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, KEEP, KickTune, OFF2, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKit;
@@ -134,5 +134,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Techno,
+        // テクノも主音に合わせる (ランブルが同じ高さで鳴る)
+        kick_tune: KickTune::Root(31.35),
     },
 };

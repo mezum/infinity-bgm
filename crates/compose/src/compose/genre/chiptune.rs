@@ -1,7 +1,8 @@
 //! ジャンル chiptune の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, ProgDef, RhythmDef, SoundDef,
+    Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, KickTune, ProgDef, RhythmDef,
+    SoundDef,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKit;
@@ -96,5 +97,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             &[("4 | 4 | 5 | 5", "4 | 4 | 5 | 5")],
         ),
     },
-    sound: SoundDef { kit: DrumKit::Chip },
+    sound: SoundDef {
+        kit: DrumKit::Chip,
+        kick_tune: KickTune::Fixed(0.0),
+    },
 };

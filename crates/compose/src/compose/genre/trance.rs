@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, OFF, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, KickTune, OFF, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKit;
@@ -126,5 +126,6 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Trance,
+        kick_tune: KickTune::Pick(&[0.0, -1.0, -2.0]),
     },
 };

@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, OFF, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, KEEP, KickTune, OFF, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKit;
@@ -128,5 +128,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         sub_minor: (&[], &[]),
         sub_major: (&[], &[]),
     },
-    sound: SoundDef { kit: DrumKit::Deep },
+    sound: SoundDef {
+        kit: DrumKit::Deep,
+        // ディープハウスは少し低め (丸く深い)
+        kick_tune: KickTune::Pick(&[-2.0, -1.0, -1.0, 0.0]),
+    },
 };

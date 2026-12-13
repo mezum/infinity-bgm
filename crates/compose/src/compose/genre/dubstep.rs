@@ -1,8 +1,8 @@
 //! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, ProgDef,
-    RhythmDef, SoundDef, Valley,
+    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, KickTune,
+    ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKit;
@@ -118,5 +118,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         sub_minor: (&[], &[]),
         sub_major: (&[], &[]),
     },
-    sound: SoundDef { kit: DrumKit::Dub },
+    sound: SoundDef {
+        kit: DrumKit::Dub,
+        // ダブステップ: キットのキックの終点 46 Hz (≒ MIDI 29.9) から主音へ (サブベースと同じ高さで鳴る)
+        kick_tune: KickTune::Root(29.9),
+    },
 };
