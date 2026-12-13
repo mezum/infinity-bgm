@@ -54,9 +54,9 @@ pub enum Genre {
 }
 
 impl Genre {
-    /// 登録簿の項目 (ジャンルごとの値)
+    /// 登録簿の項目 (ジャンルごとの値)。組み込みの表から引く (登録簿を引くと、データのジャンルを足す前に登録簿が決まってしまう)
     pub(crate) fn def(self) -> &'static GenreDef {
-        genres().iter().find(|d| d.genre == Some(self)).unwrap()
+        BUILTIN_DEFS.iter().find(|d| d.genre == Some(self)).unwrap()
     }
 
     /// 登録簿の名前 (譜面の `genre:`)
