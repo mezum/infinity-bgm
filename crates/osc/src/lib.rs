@@ -363,3 +363,77 @@ impl Osc for Ks {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibgm_sdk::MAX_BLOCK;
+
+    /// 10 種とも、ブロックの区切り方 (1〜MAX_BLOCK) に関係なく同じ出力で、無音にならないこと
+    #[test]
+    fn block_size_does_not_change_output() {
+        let mut rs = 0x9e37_79b9u32;
+        let mut rnd = move || {
+            rs ^= rs << 13;
+            rs ^= rs >> 17;
+            rs ^= rs << 5;
+            rs
+        };
+        let total = 4800;
+        for kind in KINDS {
+            for (unison, stepped) in [(1, false), (5, false), (1, true), (3, true)] {
+                // 変調は 32 サンプルごとに変える (本体の制御レートと同じ)
+                let mut inc = vec![0f32; total * unison];
+                let (mut base, mut duty, mut fm) =
+                    (vec![0f32; total], vec![0f32; total], vec![0f32; total]);
+                for s in 0..total {
+                    let k = (s / 32) as f32;
+                    base[s] = 0.004 + 0.002 * (k * 0.3).sin();
+                    duty[s] = 0.5 + 0.4 * (k * 0.7).sin();
+                    fm[s] = 1.0 + (k * 0.2).sin();
+                    for i in 0..unison {
+                        inc[s * unison + i] = base[s] * (1.0 + 0.01 * i as f32);
+                    }
+                }
+                let gain: Vec<[f32; 2]> =
+                    (0..unison).map(|i| [1.0 / (i + 1) as f32, 0.5]).collect();
+                let params: Vec<f32> = kind
+                    .params()
+                    .iter()
+                    .map(|d| match d.default {
+                        Param::Num(v) => v,
+                        _ => 0.0,
+                    })
+                    .collect();
+                let phase: Vec<f32> = (0..unison).map(|i| i as f32 * 0.13).collect();
+                let run = |max: usize, rnd: &mut dyn FnMut() -> u32| {
+                    let mut o = kind.create(48000.0);
+                    o.start(&phase, 77);
+                    o.trigger(99);
+                    let (mut l, mut r) = (vec![0f32; total], vec![0f32; total]);
+                    let mut s = 0;
+                    while s < total {
+                        let e = (s + 1 + rnd() as usize % max).min(total);
+                        let m = OscIn {
+                            unison,
+                            inc: &inc[s * unison..e * unison],
+                            base: &base[s..e],
+                            duty: &duty[s..e],
+                            stepped,
+                            fm: &fm[s..e],
+                            gain: &gain,
+                            params: &params,
+                        };
+                        o.render(&mut l[s..e], &mut r[s..e], &m);
+                        s = e;
+                    }
+                    (l, r)
+                };
+                let a = run(MAX_BLOCK, &mut || MAX_BLOCK as u32 - 1);
+                let b = run(37, &mut rnd);
+                assert_eq!(a, b, "{} unison {unison} stepped {stepped}", kind.name());
+                assert!(a.0.iter().any(|x| *x != 0.0), "{}: 無音", kind.name());
+            }
+        }
+    }
+}

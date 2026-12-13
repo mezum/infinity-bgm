@@ -8,7 +8,7 @@ use std::f32::consts::{PI, TAU};
 
 // エフェクトと共有する部品 (ibgm-dsp)
 pub use ibgm_dsp::{FilterMode, LfoWave, Svf};
-pub(crate) use ibgm_dsp::{Lfo, rand, read_frac};
+pub(crate) use ibgm_dsp::{Lfo, rand};
 
 // ---------------------------------------------------------------------------
 // プロパティ (譜面に書くもの)
@@ -2017,41 +2017,6 @@ params!(DrumParams {
 // 部品
 // ---------------------------------------------------------------------------
 
-#[inline]
-fn blep(t: f32, dt: f32) -> f32 {
-    if t < dt {
-        let x = t / dt;
-        x + x - x * x - 1.0
-    } else if t > 1.0 - dt {
-        let x = (t - 1.0) / dt;
-        x * x + x + x + 1.0
-    } else {
-        0.0
-    }
-}
-
-#[inline]
-fn osc(w: Wave, t: f32, dt: f32, duty: f32) -> f32 {
-    match w {
-        Wave::Sine => (t * TAU).sin(),
-        Wave::Saw => 2.0 * t - 1.0 - blep(t, dt),
-        Wave::Square | Wave::Pulse => {
-            let d = if w == Wave::Square { 0.5 } else { duty };
-            let mut t2 = t - d;
-            if t2 < 0.0 {
-                t2 += 1.0;
-            }
-            let naive = if t < d { 1.0 } else { -1.0 };
-            naive + blep(t, dt) - blep(t2, dt) - (2.0 * d - 1.0)
-        }
-        // 三角波は倍音が速く減衰するので素朴な実装で十分
-        Wave::Triangle => 4.0 * (t - 0.5).abs() - 1.0,
-        // 16 段に量子化 (実機も帯域制限していないので素朴なまま)
-        Wave::Tri4 => (4.0 * (t - 0.5).abs() * 8.0).floor().min(15.0) / 7.5 - 1.0,
-        Wave::Noise | Wave::Lfsr | Wave::Fm | Wave::Ks => 0.0,
-    }
-}
-
 /// LFSR を 1 ステップ進めて ±1 を返す
 #[inline]
 fn lfsr_step(s: &mut u32) -> f32 {
@@ -2175,11 +2140,7 @@ impl Inst {
         match spec {
             crate::score::Instrument::Synth(p) => {
                 let n = if p.voices == 0 { 1 } else { p.voices.min(32) } as usize;
-                let mut v = Voice::default();
-                if p.osc == Wave::Ks {
-                    // 20 Hz まで鳴らせる長さ (osc は変更できないので ks のときだけ確保)
-                    v.ks = vec![0.0; (sr / 20.0) as usize];
-                }
+                let v = Voice::default();
                 let kind = |w: Wave| {
                     crate::fx::registry()
                         .osc(w.name())
@@ -2283,14 +2244,6 @@ impl Inst {
         }
     }
 
-    #[inline]
-    pub fn next(&mut self) -> (f32, f32) {
-        match self {
-            Inst::Synth(s) => s.next(),
-            Inst::Drum(d) => d.next(),
-        }
-    }
-
     /// l・r に書く (長さ `MAX_BLOCK` 以下、制御ブロックとノートのイベントをまたがない)
     pub fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
         match self {
@@ -2373,22 +2326,17 @@ struct Voice {
     /// ノートごとの乱数 (-1〜1)
     rnd: f32,
     t: u32,
-    ph: [f32; MAX_UNI],
+    /// ユニゾンごとの位相の増分 (制御レートで更新してオシレータに渡す)
     inc: [f32; MAX_UNI],
     /// ユニゾンごとの左右の音量
     gain: [[f32; 2]; MAX_UNI],
-    /// モジュレーション後のデューティ比・FM 変調指数。pw_steps のときは次の周期の頭で duty_next に切り替える
+    /// モジュレーション後のデューティ比・FM 変調指数。pw_steps のときは duty_next を渡し、オシレータが周期の頭で切り替える
     duty: f32,
     duty_next: f32,
-    /// 段階的なデューティのときの直流の補正に使うデューティ比 (切り替えの直流の段差を 2 ms かけて均す)
-    dc: f32,
     fm_idx: f32,
-    /// 基音の位相増分 (FM モジュレータ・KS 用)
+    /// 基音・osc2・サブの位相の増分
     base_inc: f32,
-    mph: f32,
-    ph2: f32,
     inc2: f32,
-    sub_ph: f32,
     sub_inc: f32,
     /// amp / pan モジュレーションの左右ゲイン (制御ブロック内で直線補間)
     mg: [f32; 2],
@@ -2398,13 +2346,8 @@ struct Voice {
     env2: Env,
     fl: Svf,
     fr: Svf,
+    /// ボイスの乱数 (ユニゾンの初期位相とノイズ)
     noise: u32,
-    lfsr: u32,
-    lfsr_acc: f32,
-    lfsr_out: f32,
-    ks: Vec<f32>,
-    ks_w: usize,
-    ks_prev: f32,
     /// ボイスごとの音量エンベロープの係数 (decay への割り当てがあるとき)
     amp_c: EnvC,
     /// ノイズの音量 (noise_decay > 0 のとき発音ごとに 1 から減衰)
@@ -2616,7 +2559,6 @@ impl Synth {
             .wrapping_add((self.clock as u32).wrapping_mul(0x9E37_79B9))
             | 1;
         let duty = self.p.duty;
-        let ks = self.p.osc == Wave::Ks;
         let v = &mut self.voices[vi];
         let was_held = v.held && v.amp.stage != Stage::Idle;
         v.id = id;
@@ -2635,25 +2577,20 @@ impl Synth {
         }
         if v.amp.stage == Stage::Idle {
             v.noise = seed;
-            v.lfsr = 1;
             v.fl = Svf::default();
             v.fr = Svf::default();
-            v.sub_ph = 0.0;
-            v.ph2 = 0.0;
-            v.mph = 0.0;
             v.duty = duty;
             v.duty_next = duty;
-            v.dc = duty;
             v.mg = [1.0; 2];
             v.mgs = [0.0; 2];
-            for i in 0..n {
-                v.ph[i] = if n > 1 {
-                    rand(&mut v.noise) * 0.5 + 0.5
-                } else {
-                    0.0
-                };
+            // ユニゾンの初期位相はボイスのノイズの系列から
+            let mut ph = [0.0; MAX_UNI];
+            if n > 1 {
+                ph[..n]
+                    .iter_mut()
+                    .for_each(|x| *x = rand(&mut v.noise) * 0.5 + 0.5);
             }
-            self.oscs[vi].start(&v.ph[..n], v.noise);
+            self.oscs[vi].start(&ph[..n], v.noise);
             if let Some(o) = self.osc2.get_mut(vi) {
                 o.start(&[0.0], 0);
             }
@@ -2664,15 +2601,9 @@ impl Synth {
         // ノートごとの乱数は専用の系列から (既存のノイズ系列を変えないため)
         let mut r = seed ^ 0x5bd1_e995;
         v.rnd = rand(&mut r);
-        if ks {
-            // 撥弦: ディレイループ全体をノイズで満たす
-            let mut r = seed;
-            v.ks.iter_mut().for_each(|x| *x = rand(&mut r));
-            v.ks_prev = 0.0;
-        }
         self.oscs[vi].trigger(seed);
         let norm = 1.0 / (n as f32).sqrt();
-        for i in 0..n {
+        for (i, g) in v.gain[..n].iter_mut().enumerate() {
             let pan = if n > 1 {
                 spread * (2.0 * i as f32 / (n - 1) as f32 - 1.0)
             } else {
@@ -2684,7 +2615,7 @@ impl Synth {
             } else {
                 1.0
             };
-            v.gain[i] = [
+            *g = [
                 (1.0 - pan).min(1.0) * norm * m,
                 (1.0 + pan).min(1.0) * norm * m,
             ];
@@ -2807,147 +2738,6 @@ impl Synth {
                 }
             }
         }
-    }
-
-    #[inline]
-    fn next(&mut self) -> (f32, f32) {
-        let (amp_pan, env2) = (self.amp_pan, self.env2);
-        let p = &self.p;
-        let n = self.unison();
-        let stepped = p.pw_steps > 0;
-        let slew = if stepped {
-            1.0 - (-1.0 / (0.002 * self.sr)).exp()
-        } else {
-            0.0
-        };
-        let (mut ol, mut or) = (0.0, 0.0);
-        for v in self.voices.iter_mut() {
-            if v.amp.stage == Stage::Idle {
-                continue;
-            }
-            let (mut l, mut r) = (0.0, 0.0);
-            match p.osc {
-                Wave::Noise => {
-                    l = rand(&mut v.noise);
-                    r = l;
-                }
-                Wave::Lfsr => {
-                    // 音高 ×8 の周波数でクロック
-                    v.lfsr_acc += v.inc[0] * 8.0;
-                    while v.lfsr_acc >= 1.0 {
-                        v.lfsr_acc -= 1.0;
-                        v.lfsr_out = lfsr_step(&mut v.lfsr);
-                    }
-                    l = v.lfsr_out;
-                    r = l;
-                }
-                Wave::Ks => {
-                    // 平均化ローパスの半サンプル遅れを補正して音程を合わせる
-                    let len = v.ks.len() as f32;
-                    let d = (1.0 / v.base_inc - 0.5 * p.ks_damp).clamp(1.0, len - 2.0);
-                    let y = read_frac(&v.ks, v.ks_w, d);
-                    let avg = 0.5 * (y + v.ks_prev);
-                    v.ks_prev = y;
-                    let w = v.ks_w;
-                    v.ks[w] = (y + (avg - y) * p.ks_damp.clamp(0.0, 1.0)) * 0.9995;
-                    v.ks_w = (w + 1) % v.ks.len();
-                    l = y;
-                    r = y;
-                }
-                Wave::Fm => {
-                    let m = v.fm_idx * (TAU * v.mph).sin();
-                    v.mph = (v.mph + v.base_inc * p.fm_ratio).fract();
-                    for i in 0..n {
-                        let s = (TAU * v.ph[i] + m).sin();
-                        v.ph[i] += v.inc[i];
-                        if v.ph[i] >= 1.0 {
-                            v.ph[i] -= 1.0;
-                        }
-                        l += s * v.gain[i][0];
-                        r += s * v.gain[i][1];
-                    }
-                }
-                w => {
-                    // 段階的なデューティ: osc の直流の補正 (幅で決まる) を、均したデューティ比の値に置き換える
-                    let dc = if stepped && w == Wave::Pulse {
-                        v.dc += (v.duty - v.dc) * slew;
-                        2.0 * (v.duty - v.dc)
-                    } else {
-                        0.0
-                    };
-                    for i in 0..n {
-                        let s = osc(w, v.ph[i], v.inc[i], v.duty) + dc;
-                        v.ph[i] += v.inc[i];
-                        if v.ph[i] >= 1.0 {
-                            v.ph[i] -= 1.0;
-                            // 段階的なデューティは周期の頭 (立ち上がり) で切り替える (途中で幅が跳ぶとクリックになる)
-                            if i == 0 && stepped {
-                                v.duty = v.duty_next;
-                            }
-                        }
-                        l += s * v.gain[i][0];
-                        r += s * v.gain[i][1];
-                    }
-                }
-            }
-            if p.osc2_level > 0.0 {
-                let s = osc(p.osc2, v.ph2, v.inc2, v.duty) * p.osc2_level;
-                v.ph2 += v.inc2;
-                if v.ph2 >= 1.0 {
-                    v.ph2 -= 1.0;
-                }
-                l += s;
-                r += s;
-            }
-            if p.noise > 0.0 {
-                let mut s = rand(&mut v.noise) * p.noise;
-                if p.noise_decay > 0.0 {
-                    s *= if p.noise_floor > 0.0 {
-                        p.noise_floor + (1.0 - p.noise_floor) * v.nz
-                    } else {
-                        v.nz
-                    };
-                    v.nz *= self.nz_c;
-                }
-                l += s;
-                r += s;
-            }
-            if p.sub > 0.0 {
-                let s = if p.sub_wave == Wave::Sine {
-                    (v.sub_ph * TAU).sin()
-                } else {
-                    osc(p.sub_wave, v.sub_ph, v.sub_inc, 0.5)
-                } * p.sub;
-                v.sub_ph = (v.sub_ph + v.sub_inc).fract();
-                l += s;
-                r += s;
-            }
-            let fm = p.filter.mode;
-            if fm != FilterMode::Off {
-                l = v.fl.process(l, fm);
-                r = v.fr.process(r, fm);
-            }
-            if amp_pan {
-                v.mg[0] += v.mgs[0];
-                v.mg[1] += v.mgs[1];
-                l *= v.mg[0];
-                r *= v.mg[1];
-            }
-            v.fenv.next(&self.filt_c);
-            if env2 {
-                v.env2.next(&self.env2_c);
-            }
-            let c = if self.decay_mod {
-                &v.amp_c
-            } else {
-                &self.amp_c
-            };
-            let a = v.amp.next(c) * v.vel;
-            v.t += 1;
-            ol += l * a;
-            or += r * a;
-        }
-        (ol, or)
     }
 }
 
