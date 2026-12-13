@@ -2,9 +2,9 @@
 
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
-    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, IntroKind, Inversion, KickTune, Lift, Mo,
-    Motion, OFF2, OutroKind, Part, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef,
-    Valley, lead_layers,
+    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion, KickTune, Lift,
+    Mo, Motion, OFF2, OutroKind, Part, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
+    TransitionDef, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -236,4 +236,5 @@ pub(super) const DEF: GenreDef = GenreDef {
         downlift: false,
         chimes: (0.2, 0.3),
     },
+    hooks: Hooks { tracks: None },
 };

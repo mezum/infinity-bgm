@@ -576,29 +576,8 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
             (Follow::None, 0),
         );
     }
-    if g.genre == Genre::Techno {
-        let tune = techno_tune(p);
-        super::genre::techno::tracks(b, p, tune, sd.ghost);
-        return;
-    }
-    if g.genre == Genre::DeepHouse {
-        super::genre::deephouse::tracks(b, p);
-        return;
-    }
-    if g.genre == Genre::Dubstep {
-        super::genre::dubstep::tracks(b, p);
-        return;
-    }
-    if g.genre == Genre::Synthwave {
-        super::genre::synthwave::tracks(b, p);
-        return;
-    }
-    if g.genre == Genre::NuDisco {
-        super::genre::nudisco::tracks(b, p);
-        return;
-    }
-    if g.genre == Genre::Psytrance {
-        super::genre::psytrance::tracks(b, p, sd.ghost);
+    if let Some(f) = g.hooks.tracks {
+        f(b, p, sd.ghost);
         return;
     }
     bass(b, g, &sd, p);
@@ -606,11 +585,6 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
     chords(b, g, &sd);
     arp(b, g, &sd);
     leads(b, p, &sd);
-}
-
-/// テクノのキック (とランブル) の音程: キットのキックの終点 50 Hz から主音の音名へ最短で (±6 半音)
-fn techno_tune(p: &Plan) -> f32 {
-    ((p.root as f32 - 31.35 + 6.0).rem_euclid(12.0) - 6.0).round()
 }
 
 /// キック (kick と kick_sc で同じ音にする)。big room は曲のキーの主音に合わせて音程を付ける

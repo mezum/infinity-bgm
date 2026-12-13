@@ -9,9 +9,9 @@
 
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
-    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, IntroKind, Inversion, KEEP, KickTune, Lift,
-    Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef,
-    Valley, lead_layers,
+    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion, KEEP, KickTune,
+    Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
+    TransitionDef, Valley, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{duck, fx, sidechain};
@@ -272,6 +272,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         downlift: true,
         chimes: (0.35, 0.45),
     },
+    hooks: Hooks {
+        tracks: Some(tracks),
+    },
 };
 
 /// 鍵盤の短いフレーズ: 音数は少なめで、拍の裏から入る長めの音 (レイドバック)
@@ -377,7 +380,7 @@ pub(crate) const STRING_PAD_GAIN: f32 = 0.79;
 pub(crate) const CHORD_STAB_GAIN: f32 = 1.88;
 
 /// ディープハウスの音程のあるパートのトラック
-pub(crate) fn tracks(b: &mut Builder, p: &Plan) {
+pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "deephouse-sound");
     let lo = p.lead_oct;
     let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;

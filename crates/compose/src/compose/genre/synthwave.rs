@@ -11,7 +11,7 @@
 
 use super::{
     Arc, ArrangeDef, BACK, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
-    Genre, GenreDef, GenreId, HAT8, HarmonyDef, IntroKind, KEEP, KickTune, Lift, Mo, OFF2,
+    Genre, GenreDef, GenreId, HAT8, HarmonyDef, Hooks, IntroKind, KEEP, KickTune, Lift, Mo, OFF2,
     OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
@@ -259,6 +259,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         downlift: false,
         chimes: (0.2, 0.3),
     },
+    hooks: Hooks {
+        tracks: Some(tracks),
+    },
 };
 
 /// サビ (ドロップ) の主旋律: 8 分と 4 分が主の歌うような線。句末は長く伸ばす (リードのビブラートが掛かる)
@@ -384,7 +387,7 @@ pub(crate) const SQUARE_LEAD_GAIN: f32 = 0.76;
 pub(crate) const POLY_STAB_GAIN: f32 = 1.64;
 
 /// シンセウェーブの音程のあるパートとシンセタムのトラック
-pub(crate) fn tracks(b: &mut Builder, p: &Plan) {
+pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "synthwave-sound");
     let lo = p.lead_oct;
     let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;

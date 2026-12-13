@@ -10,8 +10,8 @@
 
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
-    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, IntroKind, KEEP, KickTune, Lift, Mo, Motion,
-    OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
+    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, KEEP, KickTune, Lift, Mo,
+    Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
     lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
@@ -271,6 +271,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         impact: (0.4, 0.0),
         downlift: false,
         chimes: (0.2, 0.3),
+    },
+    hooks: Hooks {
+        tracks: Some(tracks),
     },
 };
 

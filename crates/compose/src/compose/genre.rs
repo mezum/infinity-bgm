@@ -13,7 +13,7 @@ use super::sound::chains::{ChainDef, Echo, Mo, Tex};
 use super::sound::lead_layers;
 use super::sound::{Backbeat, DrumMix, KickTune, Motion, Perc, SoundDef};
 use super::transition::TransitionDef;
-use super::{ArrangeDef, Family, ProgDef, Tease};
+use super::{ArrangeDef, Builder, Family, Plan, ProgDef, Tease};
 pub use crate::score::GenreId;
 use crate::score::Scale;
 
@@ -130,6 +130,16 @@ pub struct GenreDef {
     pub(crate) arrange: ArrangeDef,
     /// 展開の変わり目の FX の確率 (transition.rs)
     pub(crate) transition: TransitionDef,
+    /// ジャンルのファイルが持つ手続き (None は系統の既定)
+    pub(crate) hooks: Hooks,
+}
+
+/// ジャンルのファイルが持つ手続き。どれも None なら系統の既定の作り方になる
+#[derive(Debug)]
+pub(crate) struct Hooks {
+    /// 上物 (音程のあるパート) のトラックの定義。引数はゴーストキック (`kick_sc`) の有無。
+    /// None は既定の音色の型 (sound.rs の `bass`・`pad`・`chords`・`arp`・`leads`)
+    pub(crate) tracks: Option<fn(&mut Builder, &Plan, bool)>,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める

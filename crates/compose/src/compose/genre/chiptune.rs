@@ -2,7 +2,7 @@
 
 use super::{
     ArrangeDef, Backbeat, ChainDef, DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef,
-    GenreId, HarmonyDef, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OutroKind, Perc,
+    GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OutroKind, Perc,
     ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, lead_layers,
 };
 use crate::score::Scale::{self, *};
@@ -209,4 +209,5 @@ pub(super) const DEF: GenreDef = GenreDef {
         downlift: false,
         chimes: (0.2, 0.3),
     },
+    hooks: Hooks { tracks: None },
 };

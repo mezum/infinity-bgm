@@ -12,9 +12,9 @@
 
 use super::{
     Arc, ArrangeDef, BACK, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
-    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, IntroKind, Inversion, KEEP, KickTune, Lift,
-    Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef,
-    Valley, lead_layers,
+    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion, KEEP, KickTune,
+    Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
+    TransitionDef, Valley, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{duck, fx, sidechain};
@@ -281,6 +281,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         downlift: false,
         chimes: (0.35, 0.45),
     },
+    hooks: Hooks {
+        tracks: Some(tracks),
+    },
 };
 
 /// ドロップの主旋律 (ボーカルチョップ風): 1 拍目から入り、16 分の裏へ食う短い音の反復。句末だけ少し伸ばす
@@ -392,7 +395,7 @@ pub(crate) fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 pub(crate) const SYNTH_STAB_GAIN: f32 = 1.41;
 
 /// ニューディスコの音程のあるパートのトラック
-pub(crate) fn tracks(b: &mut Builder, p: &Plan) {
+pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "nudisco-sound");
     let lo = p.lead_oct;
     let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;

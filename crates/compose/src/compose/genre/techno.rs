@@ -9,8 +9,8 @@
 
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
-    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, IntroKind, KEEP, KickTune, Lift, Mo, Motion,
-    OFF2, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
+    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, KEEP, KickTune, Lift, Mo,
+    Motion, OFF2, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
     lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
@@ -260,6 +260,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         downlift: false,
         chimes: (0.2, 0.3),
     },
+    hooks: Hooks {
+        tracks: Some(tracks),
+    },
 };
 
 /// 短いモチーフの反復 (スタブのリズム・2 小節のリフ)。音数は少なく、同音とペダルが多い
@@ -393,7 +396,8 @@ pub(crate) const PSY_ACID_GAIN: f32 = 0.62;
 pub(crate) const PERC_STAB_GAIN: f32 = 0.6;
 
 /// テクノの音程のあるパートのトラック。`kick_tune` はキックの音程 (ランブルを同じ高さにする)、`ghost` はゴーストキックの有無
-pub(crate) fn tracks(b: &mut Builder, p: &Plan, kick_tune: f32, ghost: bool) {
+pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
+    let kick_tune = kick_tune(p);
     let mut rng = Rng::new(p.seed, "techno-sound");
     let lo = p.lead_oct;
     let src = if ghost { "kick_sc" } else { "kick" };
@@ -684,4 +688,9 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, kick_tune: f32, ghost: bool) {
         ],
         (Follow::None, lo),
     );
+}
+
+/// テクノのキック (とランブル) の音程: キットのキックの終点 50 Hz から主音の音名へ最短で (±6 半音)
+fn kick_tune(p: &Plan) -> f32 {
+    ((p.root as f32 - 31.35 + 6.0).rem_euclid(12.0) - 6.0).round()
 }

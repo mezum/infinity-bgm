@@ -677,7 +677,7 @@ pub(crate) enum Part {
 use Part::*;
 
 #[derive(Clone, Debug)]
-struct Sec {
+pub(crate) struct Sec {
     part: Part,
     /// 開始小節 (1 始まり)
     at: u32,
@@ -1022,7 +1022,7 @@ fn stretch(v: &[String], k: u32, n: u32) -> Vec<String> {
     cycle(&s, n)
 }
 
-struct Plan {
+pub(crate) struct Plan {
     genre: &'static GenreDef,
     seed: u64,
     title: String,
@@ -4430,7 +4430,7 @@ fn extend_holds(clips: &mut BTreeMap<String, Clip>, ps: &mut Vec<Placement>) {
     }
 }
 
-struct Builder {
+pub(crate) struct Builder {
     clips: BTreeMap<String, Clip>,
     tracks: Vec<Track>,
     /// トラックごとの既定の (follow, octave)

@@ -11,8 +11,8 @@
 
 use super::{
     Arc, ArrangeDef, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill, Genre,
-    GenreDef, GenreId, HarmonyDef, IntroKind, KickTune, Lift, Mo, Motion, OutroKind, Perc, ProgDef,
-    RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
+    GenreDef, GenreId, HarmonyDef, Hooks, IntroKind, KickTune, Lift, Mo, Motion, OutroKind, Perc,
+    ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{drum, duck, fx, sidechain};
@@ -250,6 +250,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         impact: (0.4, 0.0),
         downlift: false,
         chimes: (0.2, 0.3),
+    },
+    hooks: Hooks {
+        tracks: Some(tracks),
     },
 };
 
@@ -902,7 +905,7 @@ pub(crate) const BELL_KEYS_GAIN: f32 = 1.06;
 pub(crate) const AIR_PAD_GAIN: f32 = 0.87;
 
 /// ダブステップの音程のあるパートのトラック
-pub(crate) fn tracks(b: &mut Builder, p: &Plan) {
+pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "dubstep-sound");
     // 鍵盤 (コード・主題) の音色: dub_keys かベルの鍵盤 (専用の乱数。倍率はソロの RMS を揃える音量)
     let (keys_p, keys_g) = *Rng::new(p.seed, "preset:dubstep").pick(&[
