@@ -32,7 +32,7 @@
 13. **最終的には、コードに残った組み込みの音源とエフェクトも WASM に移したい**。残っている作業の見積もりは 4.6 (実装はまだしない)。
 
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は form.rs・rhythm.rs・harmony.rs・progs・sound.rs の表まで (4.1.13・4.1.14)。
+段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -697,7 +697,7 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 | 3c | **(済、4.1.7・4.1.8・4.1.10)** **音源の trait**: `InstrumentKind`・`Instrument`、イベントで区切るブロック描画。**オシレータの trait** (決定 7、3.2.1: 最初にボイスのループを組み替えて計測し、組み込みの 10 種を trait へ)。最初のプラグイン `fm4` | render.rs (1010〜1040)・synth.rs (`Inst`・`Wave`・`osc`・`Synth::next`)・新規 `crates/plugins/inst-fm4` | 中〜大 | 組み込みの経路の速さ (`bench` の実時間比、落ち 3% まで) と PCM の一致 |
 | 4a | **(済、4.1.12)** **作曲の登録簿と `GenreDef` (スカラー)**: テンポ・スケール・系統・音量の補正・曲名の重み・種の塩を `GenreDef` へ。`next_genre` は登録簿を回す | compose.rs (`family`・`bpm_range`・`scales`・`mood_scales`・`master_volume`・`mixed_seed`)・title.rs | 中 | 列挙順・種の塩 (1.5) |
 | 4b | **(4f へ繰り延べ、4.1.12)** **データの部品の登録**: 旋律の語法・動きの型・ベースの型・刻み・進行・上物・層・チェーンの型を名前で登録 (中身は動かさない) | melody.rs・rhythm.rs・compose.rs (`PATTERNS`・`progs`)・uppers.rs・lead_layers.rs・chains.rs | 中 | なし (登録するだけ) |
-| 4c | **41 の表を `GenreTables`・`PartChoices` に**: 1 コミット 1 関数で `match g` を表の参照に置き換える | form.rs・harmony.rs・rhythm.rs・sound.rs・ending.rs・chains.rs・lead_layers.rs | **大** | 抽選の順番 (3.4.2)。関数ごとにバイト一致 |
+| 4c | **(済、4.1.13〜4.1.15)** **41 の表を `GenreTables`・`PartChoices` に**: 1 コミット 1 関数で `match g` を表の参照に置き換える | form.rs・harmony.rs・rhythm.rs・sound.rs・ending.rs・chains.rs・lead_layers.rs | **大** | 抽選の順番 (3.4.2)。関数ごとにバイト一致 |
 | 4d | **`==`・`matches!`・`family()` の 129 か所をフラグに** (`dance_section` が中心) | compose.rs・sound.rs・form.rs・vary.rs・expression.rs・transition.rs | **大** | 「その他」に落ちていた既定の取り違え |
 | 4e | **ジャンルのモジュールを揃える**: `sound/<ジャンル>.rs` に `GenreDef` とフックを置き、`crates/compose/src/genres/` へ (移動だけのコミット)。後処理を部品に | sound/*.rs → genres/*.rs | 中 | 並行する作曲の作業との衝突 |
 | 4f | **データのジャンルの読み込み** (`genres/*.yaml`) と適合テスト (2.3) | 新規 `crates/conformance` | 中 | |
@@ -1355,6 +1355,42 @@ pub(crate) struct SoundDef {
 11 ジャンル × seed 1〜6 (330 曲) の譜面のハッシュを main のバイナリと比べる検査も各コミットで足した (フリギア・ミクソリディアなど
 明るさの設定で選ばれるスケールの表が baseline の `--mood 1`・`--mood 5` (seed 7) だけでは薄いため)。`bench` は main (0069785) と交互に
 2 回ずつで 27.0x・27.0x → 27.1x・27.2x。
+
+#### 4.1.15 段 4c の実施の記録 (3: ending・chains・lead_layers・主題のスタイル・inversion・title)
+
+**`GenreDef` に足したもの** (1 関数 1 コミット):
+
+```rust
+pub(crate) feel_energy: f64,                         // title.rs の Feel::of (曲の勢いのジャンルの下駄)
+pub(crate) hook_style: &'static melody::Style,       // climb_last_drop と compose_melody (ダンス系) の主題のスタイル
+FormDef    { …, intros: &[(IntroKind, f64)], outros: &[(OutroKind, f64)] }   // ending::pick
+RhythmDef  { …, setup_bass: &str }                   // ending::setup_bass の既定のベース
+HarmonyDef { …, inversion: Option<Inversion> }       // inversion::grammar
+pub(crate) struct Inversion { p: f64, cap: usize, only: &'static [Part], skip: &'static [Part] }
+SoundDef   { …, chains: ChainDef, lead_layers: Option<&'static lead_layers::Table> }
+pub(crate) struct ChainDef {                          // sound/chains.rs
+    lead_motions: &[Mo], pad_motions: &[Mo], chord_motions: &[Mo],   // motions
+    chord_echoes: &[Echo],                                           // echoes
+    pad_textures: &[Tex], textures: &[Tex],                          // textures
+}
+```
+
+- `chains::motions`・`echoes`・`textures` はジャンルで変わる役割 (主旋律・パッド・コード) だけ `ChainDef` に移し、ジャンルに依らない
+  役割 (歌メロ・アルペジオ・鍵盤・その他) は関数に残した。`verbs` はジャンルに依らないので触っていない。
+- `inversion::grammar` のガード (トランスはドロップ以外、EDM はビルド・ブレイク・ヴァースだけ) は `only` (空 = すべて) と `skip` にした。
+- `lead_layers::table` の 11 個の静的な表 (`HOUSE` など) は lead_layers.rs に残し、ジャンルは参照だけ持つ (部品)。
+- `compose_melody` のダンス系の主題のスタイルの `match` は `climb_last_drop` と同じ表だったので、同じ `hook_style` にした
+  (計画の一覧の外。ユーロビート・チップの枝は系統の判定なので 4d)。
+
+**表にしなかったもの (理由)**:
+
+- `sound::choose`・`choose_layers` (リード・ベース・コード・アルペジオ・揺れ物・パッドの音色の候補): 計画の一覧に無かった。
+  中身はハウス・トランス・EDM・ユーロビートの 4 つだけが使い、`instruments` の手続きの中でしか意味を持たない sound.rs の内部の型
+  (`Lead`・`Bass`・`Chords`・`Arp`) の候補なので、`instruments` と一緒に 4e でフックに寄せる。
+- ending.rs の残り (セットアップのベースのトラック名が系統で変わる、トランスはフィルタを開くイントロでも従来のまま): 系統と個別の判定 (4d)。
+
+**確かめ方**: 4.1.14 と同じ (各コミットで baseline 256 一致・Endless の列・`generate` の時間・明るさ × ジャンル 330 曲)。
+`bench` は main (d8988ca) と交互に 2 回ずつで 26.2x・27.0x → 26.4x・27.1x。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
