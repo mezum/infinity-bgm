@@ -2951,7 +2951,7 @@ fn accomp_cut(g: Genre, track: &str) -> f32 {
         "pad2" => -4.0,
         "arp" | "pizz" => -3.0,
         // ハウスのコードはピアノ / スタブで、鍵盤のリードと同じ帯域でぶつかるので深めに
-        "chords" if matches!(g, Genre::House | Genre::DeepHouse) => -4.0,
+        "chords" if g.def().arrange.house => -4.0,
         "chords" | "ep" | "str" | "pno" | "gtr" | "gtr2" => -2.0,
         _ => 0.0,
     }
