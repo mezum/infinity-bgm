@@ -238,5 +238,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         uplift: false,
         impact: (0.25, 0.0),
         downlift: true,
+        chimes: (0.35, 0.45),
     },
 };

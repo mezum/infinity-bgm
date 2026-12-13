@@ -139,6 +139,8 @@ pub(crate) struct TransitionDef {
     pub(crate) impact: (f64, f64),
     /// ブレイクの入り: 6 割でダウンリフター (外れたら 3 割でインパクト)
     pub(crate) downlift: bool,
+    /// ウインドチャイムの確率 (ブレイクの入りの下降, 落ちサビの頭の上昇)
+    pub(crate) chimes: (f64, f64),
 }
 
 /// 吸い込み系の FX・スネアのフィルと同じ小節になる候補の重みの倍率
@@ -580,32 +582,13 @@ const CHIME_BEATS: f64 = 0.75;
 /// ウインドチャイム (別の乱数系列なので他の FX の配置は変わらない): ブレイクの入りは下降 (頭から)、落ちサビと
 /// ブリッジ (静かなセクション) の頭には上昇 (頭に向けて)。毎回ではなく、重要度とジャンルで確率を変える
 fn chimes(b: &mut Builder, p: &Plan) {
-    use Genre::*;
     let mut rng = Rng::new(p.seed, "chime");
-    let g = p.genre;
+    let d = &p.genre.def().transition;
     for s in p.secs.iter().skip(1) {
         let after_kime = p.kime == Some(s.at - 1);
         let (fx, beats, prob) = match s.part {
-            Part::Break => (
-                Fx::ChimeDown,
-                CHIME_BEATS,
-                match g {
-                    Trance => 0.5,
-                    House | DeepHouse | NuDisco => 0.35,
-                    Eurobeat => 0.3,
-                    _ => 0.2,
-                },
-            ),
-            Part::Quiet => (
-                Fx::ChimeUp,
-                CHIME_BEATS,
-                match g {
-                    Trance => 0.6,
-                    Eurobeat => 0.5,
-                    House | DeepHouse | NuDisco => 0.45,
-                    _ => 0.3,
-                },
-            ),
+            Part::Break => (Fx::ChimeDown, CHIME_BEATS, d.chimes.0),
+            Part::Quiet => (Fx::ChimeUp, CHIME_BEATS, d.chimes.1),
             Part::Bridge => (Fx::ChimeUp, CHIME_BEATS, 0.25),
             _ => continue,
         };
