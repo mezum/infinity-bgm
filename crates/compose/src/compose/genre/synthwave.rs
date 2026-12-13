@@ -239,6 +239,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             notch: false,
         },
         swing: None,
+        ghost: false,
+        classic: None,
     },
     arrange: ArrangeDef {
         house: false,

@@ -1,10 +1,10 @@
 //! ジャンル house の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, ArrangeDef, Backbeat, Builder, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef,
-    GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion,
-    KickTune, Lift, Mo, Motion, OFF, OutroKind, Perc, Plan, ProgDef, RhythmDef, Sec, SoundDef,
-    Tease, Tex, TransitionDef, Valley, lead_layers,
+    Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
+    DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef,
+    Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Perc, Plan,
+    ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -231,6 +231,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         // ハウス: 54.7 / 56.3 / 57.8 %。ハット・シェイカーだけ
         swing: Some((&[35.0, 36.0, 36.0, 37.0], &["hat", "shaker"])),
+        ghost: false,
+        classic: Some(&CLASSIC),
     },
     arrange: ArrangeDef {
         house: true,
@@ -277,3 +279,33 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     let (a, n) = (s.at, s.bars);
     b.put("chords", k.chords, a, n);
 }
+
+/// 音色の型 (`SoundDef::classic`)
+const CLASSIC: ClassicSound = ClassicSound {
+    lead: &[Lead::Epiano, Lead::Epiano, Lead::Organ, Lead::Bell],
+    // オルガンベース・FM ベースが主 (鋸歯状波のプラックは時々。アシッドはパターンで決まる)
+    bass: &[
+        Bass::HouseOrgan,
+        Bass::HouseOrgan,
+        Bass::HouseOrgan,
+        Bass::HouseFm,
+        Bass::HouseFm,
+        Bass::HouseFm,
+        Bass::SawPluck,
+    ],
+    acid_alt: Bass::SawPluck,
+    chords: &[Chords::Stab, Chords::Organ, Chords::Epiano],
+    // リードと同じ鍵盤にならないようにする
+    chords_by_lead: &[
+        (Lead::Organ, &[Chords::Stab, Chords::Epiano]),
+        (Lead::Epiano, &[Chords::Stab, Chords::Stab, Chords::Organ]),
+    ],
+    arp: &[Arp::Pluck],
+    motion: &[Motion::Flanger, Motion::Phaser, Motion::Chorus],
+    // 短め (ルーム〜小さいホール)
+    hall: &[0.6, 0.66, 0.72],
+    // ジャンルごとに重ならないようにする (ユーロビートはストリングス、ハウスは暖かい / PWM)
+    pad: &[Preset::WarmPad, Preset::PwmPad],
+    pad2: 0.5,
+    sub: true,
+};

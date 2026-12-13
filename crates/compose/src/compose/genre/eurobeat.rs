@@ -1,13 +1,15 @@
 //! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    ArrangeDef, Backbeat, CLAP, ChainDef, DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef,
-    GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OFF, OutroKind,
-    Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, lead_layers,
+    Arp, ArrangeDef, Backbeat, Bass, CLAP, ChainDef, Chords, ClassicSound, DrumMix, Echo, Family,
+    FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune,
+    Lead, Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
+    TransitionDef, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
+use crate::synth::Preset;
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("eurobeat"),
@@ -205,6 +207,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             notch: false,
         },
         swing: None,
+        ghost: false,
+        classic: Some(&CLASSIC),
     },
     arrange: ArrangeDef {
         house: false,
@@ -236,4 +240,32 @@ pub(super) const DEF: GenreDef = GenreDef {
         drop: None,
         build: None,
     },
+};
+
+/// 音色の型 (`SoundDef::classic`)
+const CLASSIC: ClassicSound = ClassicSound {
+    // 既定は厚いリード (6/10)。従来のシンセリフ用の歪んだ supersaw・明るい saw リード・矩形波重ねは時々
+    lead: &[
+        Lead::Thick,
+        Lead::Thick,
+        Lead::Thick,
+        Lead::Thick,
+        Lead::Thick,
+        Lead::Thick,
+        Lead::Hyper,
+        Lead::Hyper,
+        Lead::Euro,
+        Lead::SawSquare,
+    ],
+    // ベースは硬い FM が定番 (オクターブベースの saw と半々より FM 寄りに)
+    bass: &[Bass::Octave, Bass::Fm, Bass::Fm],
+    acid_alt: Bass::SawPluck,
+    chords: &[Chords::Brass],
+    chords_by_lead: &[],
+    arp: &[Arp::Ks, Arp::Tri],
+    motion: &[Motion::Chorus, Motion::Chorus, Motion::Phaser],
+    hall: &[0.78, 0.85, 0.92],
+    pad: &[Preset::StringPad, Preset::StringPad, Preset::ChoirPad],
+    pad2: 0.75,
+    sub: false,
 };

@@ -1,14 +1,15 @@
 //! ジャンル trance の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, ArrangeDef, Backbeat, Builder, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef,
-    GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion,
-    KickTune, Lift, Mo, Motion, OFF, OutroKind, Part, Perc, Plan, ProgDef, RhythmDef, Sec,
-    SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
+    Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
+    DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef,
+    Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc,
+    Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
+use crate::synth::Preset;
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("trance"),
@@ -224,6 +225,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             notch: false,
         },
         swing: None,
+        ghost: true,
+        classic: Some(&CLASSIC),
     },
     arrange: ArrangeDef {
         house: false,
@@ -276,3 +279,30 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     b.put("arp", k.arp, a, n);
     b.hold("arp", "filter.cutoff", a, 5000.0);
 }
+
+/// 音色の型 (`SoundDef::classic`)
+const CLASSIC: ClassicSound = ClassicSound {
+    // ジャンル間で同じ音色を使い回さない (big room の矩形波重ねはユーロビートだけ、チップ風はチップチューンだけ)
+    lead: &[Lead::Supersaw, Lead::Supersaw, Lead::Trance],
+    bass: &[
+        Bass::TranceRolling,
+        Bass::TranceRolling,
+        Bass::Acid,
+        Bass::PsyRoll,
+    ],
+    acid_alt: Bass::TranceRolling,
+    // トランスゲートは supersaw を刻むのが定番 (柔らかいパッドのゲートは時々)
+    chords: &[
+        Chords::GateSaw,
+        Chords::GateSaw,
+        Chords::GateSaw,
+        Chords::GatePad,
+    ],
+    chords_by_lead: &[],
+    arp: &[Arp::Pluck, Arp::Pluck, Arp::Bell, Arp::PsyFm],
+    motion: &[Motion::Chorus, Motion::Flanger, Motion::Phaser],
+    hall: &[0.78, 0.85, 0.92],
+    pad: &[Preset::Pad, Preset::SweepPad],
+    pad2: 0.75,
+    sub: true,
+};

@@ -1,14 +1,15 @@
 //! ジャンル edm の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, ArrangeDef, Backbeat, Builder, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef,
-    GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion,
-    KickTune, Lift, Mo, Motion, OFF2, OutroKind, Part, Perc, Plan, ProgDef, RhythmDef, Sec,
-    SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
+    Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
+    DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef,
+    Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF2, OutroKind, Part, Perc,
+    Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
+use crate::synth::Preset;
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("edm"),
@@ -215,6 +216,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             notch: false,
         },
         swing: None,
+        ghost: true,
+        classic: Some(&CLASSIC),
     },
     arrange: ArrangeDef {
         house: false,
@@ -268,3 +271,19 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     b.put("arp", k.arp, ca, e - ca);
     b.hold("arp", "filter.cutoff", a, 4000.0);
 }
+
+/// 音色の型 (`SoundDef::classic`)
+const CLASSIC: ClassicSound = ClassicSound {
+    // ドロップは big room のリードが主 (FM ブラスは時々)
+    lead: &[Lead::Bigroom, Lead::Bigroom, Lead::Bigroom, Lead::FmBrass],
+    bass: &[Bass::Growl, Bass::Reese, Bass::SawDrive],
+    acid_alt: Bass::SawPluck,
+    chords: &[Chords::Pluck, Chords::BigroomPluck, Chords::BigroomPluck],
+    chords_by_lead: &[],
+    arp: &[Arp::EdmPluck, Arp::EdmPluck],
+    motion: &[Motion::Chorus, Motion::Flanger, Motion::Phaser],
+    hall: &[0.78, 0.85, 0.92],
+    pad: &[Preset::DarkPad, Preset::GlassPad],
+    pad2: 0.75,
+    sub: true,
+};

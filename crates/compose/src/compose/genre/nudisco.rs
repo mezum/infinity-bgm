@@ -260,6 +260,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         // ニューディスコ: 軽め (54.7 / 56.3 %)。16 分のハット・パーカッション・ギターのカッティング (ベースとキックは
         // ストレート)
         swing: Some((&[35.0, 36.0], &["hat", "perc", "gtr"])),
+        ghost: false,
+        classic: None,
     },
     arrange: ArrangeDef {
         house: false,

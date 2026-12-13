@@ -18,8 +18,8 @@ use crate::GenreDef;
 use crate::fx::{Comp, FxSpec};
 use crate::score::{Follow, Instrument};
 use crate::synth::{
-    ChimeDir, DRUM_VARS, DrumKind, DrumKit, DrumParams, EnvParams, FilterMode, LfoParams, LfoWave,
-    ModDst, ModRoute, ModSrc, NoiseKind, Preset, SynthParams, Wave,
+    ChimeDir, DRUM_VARS, DrumKind, DrumKit, DrumParams, EnvParams, FilterMode, LfoParams, ModDst,
+    ModRoute, ModSrc, NoiseKind, Preset, SynthParams, Wave,
 };
 use std::collections::BTreeSet;
 
@@ -51,7 +51,48 @@ pub(crate) struct SoundDef {
     pub(crate) drum_mix: DrumMix,
     /// スウィング: 量の候補 (8 分の頭から 2 つ目の 16 分までの長さ、1/128 拍単位。32 がストレート) と掛けるトラック (None はストレート。`groove`)
     pub(crate) swing: Option<(&'static [f64], &'static [&'static str])>,
+    /// 無音のゴーストキック (`kick_sc`) を曲の半分で置き、キックが抜けるブレイクでもパッドをポンピングさせる
+    pub(crate) ghost: bool,
+    /// 旧 4 ジャンル (ハウス・トランス・EDM・ユーロビート) の音色の型 (None は `Hooks::tracks` で作るか使わない)
+    pub(crate) classic: Option<&'static ClassicSound>,
 }
+
+/// 旧 4 ジャンルの音色の型 (docs/plugins.md 4.1.19)。曲ごとに候補から乱数で 1 つずつ選ぶ (`choose`・`choose_layers`)
+#[derive(Debug)]
+pub(crate) struct ClassicSound {
+    pub(crate) lead: &'static [Lead],
+    pub(crate) bass: &'static [Bass],
+    /// アシッドでないパターンに acid が当たったときの代わり (`fit_bass`)
+    pub(crate) acid_alt: Bass,
+    /// コードの候補。リードが `chords_by_lead` のどれかなら、そちらの候補 (リードと同じ鍵盤にしない)
+    pub(crate) chords: &'static [Chords],
+    pub(crate) chords_by_lead: &'static [(Lead, &'static [Chords])],
+    pub(crate) arp: &'static [Arp],
+    pub(crate) motion: &'static [Motion],
+    /// ホール (パッド・リード) のリバーブの大きさの候補
+    pub(crate) hall: &'static [f32],
+    pub(crate) pad: &'static [Preset],
+    /// 高域のパッド (pad2) を重ねる確率
+    pub(crate) pad2: f64,
+    /// ベースをサブとミッドに分けることがある (曲の 4 割)
+    pub(crate) sub: bool,
+}
+
+/// 旧 4 ジャンル以外の `choose` の候補。選んだ値は使わない (チップチューンは `chip` が乱数の後半だけ使う)。
+/// 候補の数ではなく引く回数で乱数の列が決まるので、どれも 1 つだけ
+const NO_CLASSIC: ClassicSound = ClassicSound {
+    lead: &[Lead::Supersaw],
+    bass: &[Bass::SawPluck],
+    acid_alt: Bass::SawPluck,
+    chords: &[Chords::Stab],
+    chords_by_lead: &[],
+    arp: &[Arp::Pluck],
+    motion: &[Motion::Chorus, Motion::Flanger, Motion::Phaser],
+    hall: &[0.78, 0.85, 0.92],
+    pad: &[Preset::Pad],
+    pad2: 0.0,
+    sub: false,
+};
 
 /// 2・4 拍 (clap のトラック) の音
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -174,8 +215,7 @@ pub(super) fn bass_on_kick(pattern: &str) -> bool {
 fn fit_bass(g: &'static GenreDef, pattern: &str, bass: Bass) -> Bass {
     match bass {
         _ if pattern == "bass_acid" => Bass::Acid,
-        Bass::Acid if g.genre == Genre::Trance => Bass::TranceRolling,
-        Bass::Acid => Bass::SawPluck,
+        Bass::Acid => g.sound.classic.unwrap_or(&NO_CLASSIC).acid_alt,
         Bass::Reese if !super::rhythm::legato(pattern) => Bass::Growl,
         b => b,
     }
@@ -295,14 +335,12 @@ impl Motion {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Lead {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Lead {
     /// supersaw (トランスの定番)
     Supersaw,
     /// supersaw + 1 オクターブ上の矩形波 + 軽い歪み (big room / ユーロビートのシンセリード)
     SawSquare,
-    /// パルス波 + PWM + ビブラート (チップ風、EDM)
-    Chip,
     /// 2 オペレータ FM のブラス風リード (EDM)
     FmBrass,
     /// FM エレピ (ハウスのピアノリフ)
@@ -323,8 +361,8 @@ enum Lead {
     Thick,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Bass {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Bass {
     /// 鋸歯状波 + サブ、フィルタエンベロープで弾く (ハウス / トランスの裏打ち・ローリング)
     SawPluck,
     /// 303 風
@@ -349,8 +387,8 @@ enum Bass {
     Growl,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Chords {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Chords {
     Stab,
     Organ,
     Epiano,
@@ -364,8 +402,8 @@ enum Chords {
     Brass,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Arp {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Arp {
     /// トランスのプラック
     Pluck,
     /// 素の pluck (EDM)
@@ -404,95 +442,17 @@ struct Sound {
 }
 
 fn choose(g: &'static GenreDef, rng: &mut Rng) -> Sound {
-    use Genre::*;
-    let lead = *rng.pick(match g.genre {
-        House => &[Lead::Epiano, Lead::Epiano, Lead::Organ, Lead::Bell][..],
-        // ジャンル間で同じ音色を使い回さない (big room の矩形波重ねはユーロビートだけ、チップ風はチップチューンだけ)
-        Trance => &[Lead::Supersaw, Lead::Supersaw, Lead::Trance],
-        // EDM のドロップは big room のリードが主 (FM ブラスは時々)
-        Edm => &[Lead::Bigroom, Lead::Bigroom, Lead::Bigroom, Lead::FmBrass],
-        // 既定は厚いリード (6/10)。従来のシンセリフ用の歪んだ supersaw・明るい saw リード・矩形波重ねは時々
-        Eurobeat => &[
-            Lead::Thick,
-            Lead::Thick,
-            Lead::Thick,
-            Lead::Thick,
-            Lead::Thick,
-            Lead::Thick,
-            Lead::Hyper,
-            Lead::Hyper,
-            Lead::Euro,
-            Lead::SawSquare,
-        ],
-        Chiptune => &[Lead::Chip],
-        Techno => &[Lead::Supersaw], // 使わない (テクノは techno.rs で作る)
-        DeepHouse => &[Lead::Epiano], // 使わない (ディープハウスは deephouse.rs で作る)
-        Dubstep => &[Lead::Supersaw], // 使わない (ダブステップは dubstep.rs で作る)
-        Synthwave => &[Lead::Supersaw], // 使わない (シンセウェーブは synthwave.rs で作る)
-        NuDisco => &[Lead::Supersaw], // 使わない (ニューディスコは nudisco.rs で作る)
-        Psytrance => &[Lead::Supersaw], // 使わない (サイケデリックトランスは psytrance.rs で作る)
-    });
-    let bass = *rng.pick(match g.genre {
-        // オルガンベース・FM ベースが主 (鋸歯状波のプラックは時々。アシッドはパターンで決まる)
-        House => &[
-            Bass::HouseOrgan,
-            Bass::HouseOrgan,
-            Bass::HouseOrgan,
-            Bass::HouseFm,
-            Bass::HouseFm,
-            Bass::HouseFm,
-            Bass::SawPluck,
-        ][..],
-        Trance => &[
-            Bass::TranceRolling,
-            Bass::TranceRolling,
-            Bass::Acid,
-            Bass::PsyRoll,
-        ],
-        Edm => &[Bass::Growl, Bass::Reese, Bass::SawDrive],
-        // ユーロビートのベースは硬い FM が定番 (オクターブベースの saw と半々より FM 寄りに)
-        Eurobeat => &[Bass::Octave, Bass::Fm, Bass::Fm],
-        Chiptune => &[Bass::Octave],    // 使わない
-        Techno => &[Bass::SawPluck],    // 使わない
-        DeepHouse => &[Bass::SawPluck], // 使わない
-        Dubstep => &[Bass::SawPluck],   // 使わない
-        Synthwave => &[Bass::SawPluck], // 使わない
-        NuDisco => &[Bass::SawPluck],   // 使わない
-        Psytrance => &[Bass::SawPluck], // 使わない
-    });
-    let chords = *rng.pick(match g.genre {
-        // リードと同じ鍵盤にならないようにする
-        House if lead == Lead::Organ => &[Chords::Stab, Chords::Epiano][..],
-        House if lead == Lead::Epiano => &[Chords::Stab, Chords::Stab, Chords::Organ],
-        House => &[Chords::Stab, Chords::Organ, Chords::Epiano],
-        // トランスゲートは supersaw を刻むのが定番 (柔らかいパッドのゲートは時々)
-        Trance => &[
-            Chords::GateSaw,
-            Chords::GateSaw,
-            Chords::GateSaw,
-            Chords::GatePad,
-        ],
-        Edm => &[Chords::Pluck, Chords::BigroomPluck, Chords::BigroomPluck],
-        Eurobeat => &[Chords::Brass],
-        Chiptune => &[Chords::Pluck], // 使わない (チップチューンは chip() で別に作る)
-        Techno => &[Chords::Stab],    // 使わない
-        DeepHouse => &[Chords::Stab], // 使わない
-        Dubstep => &[Chords::Stab],   // 使わない
-        Synthwave => &[Chords::Stab], // 使わない
-        NuDisco => &[Chords::Stab],   // 使わない
-        Psytrance => &[Chords::Stab], // 使わない
-    });
-    let arp = *rng.pick(match g.genre {
-        Trance => &[Arp::Pluck, Arp::Pluck, Arp::Bell, Arp::PsyFm][..],
-        Edm => &[Arp::EdmPluck, Arp::EdmPluck],
-        Eurobeat => &[Arp::Ks, Arp::Tri],
-        _ => &[Arp::Pluck],
-    });
-    let motion = *rng.pick(match g.genre {
-        House => &[Motion::Flanger, Motion::Phaser, Motion::Chorus][..],
-        Eurobeat => &[Motion::Chorus, Motion::Chorus, Motion::Phaser],
-        _ => &[Motion::Chorus, Motion::Flanger, Motion::Phaser],
-    });
+    let c = g.sound.classic.unwrap_or(&NO_CLASSIC);
+    let lead = *rng.pick(c.lead);
+    let bass = *rng.pick(c.bass);
+    let chords = *rng.pick(
+        c.chords_by_lead
+            .iter()
+            .find(|x| x.0 == lead)
+            .map_or(c.chords, |x| x.1),
+    );
+    let arp = *rng.pick(c.arp);
+    let motion = *rng.pick(c.motion);
     Sound {
         lead,
         bass,
@@ -500,12 +460,7 @@ fn choose(g: &'static GenreDef, rng: &mut Rng) -> Sound {
         arp,
         motion,
         delay: *rng.pick(&[0.75, 0.75, 0.5, 1.5]),
-        // ハウスは短め (ルーム〜小さいホール)。他は大きいホール
-        hall: if g.genre == House {
-            *rng.pick(&[0.6, 0.66, 0.72])
-        } else {
-            *rng.pick(&[0.78, 0.85, 0.92])
-        },
+        hall: *rng.pick(c.hall),
         scoop: rng.chance(0.5),
         bits: *rng.pick(&[6.0, 7.0, 8.0]),
         pad: Preset::Pad,
@@ -517,35 +472,16 @@ fn choose(g: &'static GenreDef, rng: &mut Rng) -> Sound {
 
 /// パッドとベースの構成の選択 (既存の選択の乱数列を変えないよう、後から別に引く)
 fn choose_layers(g: &'static GenreDef, rng: &mut Rng, sd: &mut Sound) {
-    use Genre::*;
     use Preset::*;
-    sd.pad = *rng.pick(match g.genre {
-        // ジャンルごとに重ならないようにする (ユーロビートはストリングス、ハウスは暖かい / PWM)
-        House => &[WarmPad, PwmPad][..],
-        Trance => &[Pad, SweepPad],
-        Edm => &[DarkPad, GlassPad],
-        Eurobeat => &[StringPad, StringPad, ChoirPad],
-        Chiptune => &[Pad],  // 使わない
-        Techno => &[Pad],    // 使わない
-        DeepHouse => &[Pad], // 使わない
-        Dubstep => &[Pad],   // 使わない
-        Synthwave => &[Pad], // 使わない
-        NuDisco => &[Pad],   // 使わない
-        Psytrance => &[Pad], // 使わない
-    });
+    let c = g.sound.classic.unwrap_or(&NO_CLASSIC);
+    sd.pad = *rng.pick(c.pad);
     let highs: Vec<Preset> = [AirPad, GlassPad, ChoirPad, StringPad]
         .into_iter()
         .filter(|&x| x != sd.pad)
         .collect();
-    let p2 = match g.genre {
-        // テクノは高域のパッドを重ねない (ドローンだけで暗く保つ)
-        Chiptune | Techno | DeepHouse | Dubstep | Synthwave | NuDisco | Psytrance => 0.0,
-        House => 0.5,
-        _ => 0.75,
-    };
-    sd.pad2 = rng.chance(p2).then(|| *rng.pick(&highs));
-    sd.sub = matches!(g.genre, House | Trance | Edm) && rng.chance(0.4);
-    sd.ghost = matches!(g.genre, Trance | Edm | Techno | Psytrance) && rng.chance(0.5);
+    sd.pad2 = rng.chance(c.pad2).then(|| *rng.pick(&highs));
+    sd.sub = c.sub && rng.chance(0.4);
+    sd.ghost = g.sound.ghost && rng.chance(0.5);
 }
 
 /// トラックの定義 (名前, 音源, 音量, パン, エフェクト, follow, オクターブ)。
@@ -2013,31 +1949,6 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
                 ),
                 delay,
                 hall(0.16, 15.0),
-            ],
-        ),
-        Lead::Chip => (
-            synth(Some(Preset::ChipLead), |s| {
-                adsr(s, 0.002, 0.2, 0.7, 0.12);
-                (s.voices, s.unison, s.detune) = (2, 2, 0.05);
-                // PWM (lfo2) + ディレイビブラート (lfo1)
-                s.lfo2 = LfoParams {
-                    sync: 2.0,
-                    wave: LfoWave::Triangle,
-                    ..Default::default()
-                };
-                route(s, ModSrc::Lfo2, ModDst::Pw, 0.15);
-                (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 7000.0);
-            }),
-            0.19,
-            vec![
-                presence(250.0),
-                fx!(Crush {
-                    bits: 10.0,
-                    mix: 0.2
-                }),
-                sidechain(4.0, 4.0, 5.0, 150.0),
-                delay,
-                hall(0.18, 20.0),
             ],
         ),
         Lead::FmBrass => (
