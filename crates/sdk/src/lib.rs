@@ -309,4 +309,9 @@ impl Registry {
     pub fn transition(&self, name: &str) -> Option<&'static dyn dj::TransitionKind> {
         self.transitions.iter().copied().find(|k| k.name() == name)
     }
+
+    /// 登録順
+    pub fn transitions(&self) -> impl Iterator<Item = &'static dyn dj::TransitionKind> + '_ {
+        self.transitions.iter().copied()
+    }
 }

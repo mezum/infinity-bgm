@@ -17,7 +17,7 @@ const USAGE: &str = "使い方:
   infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--no-ftz] [--no-fx]
   infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats] [--save-dir DIR]
 
-トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll
+トランジションの種類: TRANSITIONS (all = 組み込みの 7 種、mix のみ)
 テンポの伸縮 (--stretch): auto = 次の曲へゆっくり寄せ、カットイン系で歩み寄る (既定)、off = 伸縮しない、
   倍率 (0.95〜1.05、mix のみ) = 再生中の曲を常にその倍率で鳴らす (検証用)
 --save-dir DIR: 譜面の保存先 (既定 ./scores)。どのコマンドでも DIR/plugins/ のデータのプリセット・キットを読む
@@ -49,9 +49,12 @@ fn genre_name(d: &infinity_bgm::compose::GenreDef) -> String {
         .map_or_else(|| d.label.to_string(), |g| format!("{g:?}"))
 }
 
-/// 使い方 (ジャンルの一覧は登録簿 compose::genres から作る)
+/// 使い方 (ジャンルの一覧は登録簿 compose::genres、繋ぎ方は dj::registry から作る)
 fn usage() -> String {
-    USAGE.replace("GENRES", &infinity_bgm::compose::genre_names("|"))
+    let kinds: Vec<_> = TransitionKind::registered().map(|k| k.name()).collect();
+    USAGE
+        .replace("GENRES", &infinity_bgm::compose::genre_names("|"))
+        .replace("TRANSITIONS", &kinds.join(", "))
 }
 
 fn main() -> ExitCode {

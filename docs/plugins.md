@@ -569,7 +569,12 @@ GUI・CLI:
    - A の再生位置を動かすなら `moves` を真にして `a_pos`。
    - 自動選択に入れるなら `auto` を真にして `weight` (既定は入らない。`--transition` で指定したときだけ使う)。
 3. `pub fn register(r: &mut Registry) -> Result<(), String>` で `r.add_transition(&種類)`。本体の `crates/player/src/dj.rs` の `registry()` に 1 行足す。
-   (区切り 1 の時点では `--transition` は組み込みの 7 種しか引けない。登録簿から引くのは区切り 4。)
+   `--transition <名前>`・GUI の繋ぎ方の選択肢・`mix --transition <名前>`・USAGE の一覧・表示名は登録簿から出るので、ほかのソースは触らない。
+4. テスト: プラグインのクレートの中は SDK だけで (`Pos` を作って `a_pos`・`automation` を呼ぶ)。本体の `dj::tests` は登録簿の全種類を
+   `every_transition_is_clean` (NaN・ピーク・無音・クリック) に通し、エフェクトの要求が作れることを `fx_requests_resolve` で見る。
+
+例: `crates/plugins/dj-brake` (`brake`、ターンテーブルのブレーキ)。ミックスアウト位置の 1 小節前から A の回転を 1 小節かけて止め
+(`moves` + `a_pos`: 速さが 1 から 0 へ直線で落ちる)、後半で A を下げ、止まったところで B をカットで入れる。`auto` は偽のまま (自動選択に入らない)。
 
 ### 3.4 作曲手法: 枠・ジャンル・部品の 3 層
 
@@ -1936,6 +1941,46 @@ pub struct FxReq { pub kind: &'static str, pub params: &'static [(&'static str, 
 - 3: `scratch`・`roll` (`moves`・`a_pos`・`holds`。ループで待つ繋ぎは本体が登録簿の `roll` を使う)。ここで `Legacy` が無くなる。
 - 4: `TransitionKind` (enum) を登録簿の種類を指す値に替え、GUI の表示名 (ui.rs の `kind_label`)・USAGE の一覧・`--transition` を登録簿から出す。
   最初の第三者の形のプラグインを `crates/plugins/` に (自動選択に入れない)。一時テストを消す。
+
+#### 4.1.24 段 6 の実施の記録 (区切り 2・3: 残りの 5 種の移行と `Legacy` の削除)
+
+- 区切り 2: `cut`・`reverb_out`・`long_mix` を `ibgm-transitions` へ。`long_mix_eq` (アイソレータの入れ替え) と reverb_out の音量の釣り合いの定数も一緒に移した。
+- 区切り 3: `scratch`・`roll` を移し、`Legacy` を消した。スクラッチの動き (`scratch`・`rub`・`spin`・`SPIN`・`SPIN_SPEED`) と
+  ロールの段階 (`roll_phases`) も crate へ (dj.rs のテストが使うので `pub`)。
+- これで 7 種すべてが登録簿にあり、`TransitionKind::def()` は登録簿を名前で引くだけ。登録順 (`KINDS`) は今の `ALL` と同じ並びにした
+  (区切り 4 で候補の並びを登録順にしても自動選択が変わらないように)。
+- 次の曲が間に合わないときのループで待つ繋ぎは、まだ enum の `TransitionKind::Roll` から登録簿の `roll` を引く (区切り 4 では組み込みの定数 `TransitionKind::Roll` のまま残した。待ちのループは本体の機能で、組み込みの roll を使う約束)。
+- 確かめ方: 各区切りで `scripts/baseline.sh compare` が 256 一致、`stage6_golden` が変更前の 12395 行と一致、`dj::`・`engine::` のテスト。
+  区切り 3 の後に `play --device null --seed 1 --stop-after 20` の繋ぎの列が変更前と同じ。
+- 気づいたこと (変えていない): roll の `a_pos` はサンプルごとに `roll_phases` を呼び、そのたびに小さな `Vec` を確保している (変更前から。
+  ミキサーのスレッドで、ロールの後半だけ)。直すなら配列を返す形にする (値は同じ)。
+
+#### 4.1.25 段 6 の実施の記録 (区切り 4: 種類を指す値・登録簿からの一覧・`brake`・パニックの修正)
+
+コミットを 5 つに分けた (どれも `scripts/baseline.sh compare` 256 一致):
+
+1. `roll_phases` を確保しない形 (イテレータ) に。roll の `a_pos` がサンプルごとに `Vec` を確保していた (4.1.24)。値は同じで、一時テストも一致。
+2. **`TransitionKind` を enum から「登録簿の種類を指す値」に** (`TransitionKind(&'static dyn sdk::TransitionKind)`、`Copy`)。
+   - 同じかどうか・ハッシュは名前で。`Debug` は名前を語ごとに大文字で始めたもの (`long_mix` → `LongMix`、enum だったときと同じ表示)。
+   - 組み込みの 7 種は定数 `TransitionKind::Cut` などで残した (テスト約 100 か所と、次の曲を待つループの `Roll`)。
+     enum の腕でのパターンマッチは使えなくなった (テストの数か所を `==` に直した)。
+   - `TransitionKind::registered()` (登録簿の全種類、登録順) が、自動選択の候補・`--transition` (`parse`)・GUI の選択肢・USAGE の一覧の元。
+     `TransitionKind::ALL` は組み込みの 7 種のまま (`mix --transition all` と baseline の 14 本を変えない)。
+   - 表示名は種類の `label()`。手書きの `ui.rs` の `kind_label` と USAGE の一覧 (1.3 の手で直す 2 か所) は無くなった。
+3. **繋ぎ方プラグイン `dj-brake`** (`crates/plugins/dj-brake`、依存は `ibgm-sdk` だけ。3.3.1)。自動選択には入らない。
+   - 確かめたこと: `mix --transition brake` (クリック 7.5・無音 0.04 秒・NaN 0)、`gui --device null --transition brake` で状態ファイルに `transition: brake`、
+     `dj::tests::plugin_kind_only_when_forced` (名前で引ける・指定すれば使う・自動選択 300 回で選ばれない)、`every_transition_is_clean` に登録簿の全種類を通す、
+     クレートの中のテスト 2 件 (止まるまで速さが単調に落ちる・飛ばない、後半で下がる)。
+4. **4.1.23 で見つけたパニックの修正**: 重ねる種類の開始位置を過ぎて、次のフレーズの頭が曲の外になるとき、その種類を成立させない
+   (固定していれば今の代わりの種類の規則で重ねない種類へ)。開始小節が曲の外なら「過ぎている」扱い (`ahead`) にもした (プラグインの `start` が曲の外を返しても落ちない)。
+   - 再現テスト `overlap_past_the_last_phrase_falls_back` (12 小節の曲で 9 小節目から。修正前はパニック)。
+   - 落ちない条件で変わらないこと: baseline 256 一致。一時テストで変わった 1536 行は、修正前にパニックしていた行 (同じテストで印を付けて数えた) とちょうど同じ。
+5. 一時テスト `stage6_golden` を消した (上の確認の後)。
+
+- `play --device null --seed 1 --stop-after 20` の繋ぎの列は変更前と同じ (区切り 4 の後)。
+
+**段 6 のまとめ (第三者が繋ぎ方を足す手順)**: 3.3.1。組み込みの 7 種 (`crates/transitions`) も同じ trait・同じ登録簿・同じ実行時の道を通る。
+違いは、組み込みには定数 (`TransitionKind::Cut` など) があることと、`auto()` が真であることだけ。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
