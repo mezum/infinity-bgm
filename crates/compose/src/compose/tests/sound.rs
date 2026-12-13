@@ -3011,11 +3011,11 @@ fn hardstyle_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// ハードスタイルの曲全体の音量: 10 曲を描画し、RMS が -17〜-14 dBFS、peak がリミッタの天井 (-1 dBFS) に届く (-1.3 dBFS 以上)、
+/// ハードスタイルの曲全体の音量: 12 曲を描画し、RMS が -17〜-14 dBFS、peak がリミッタの天井 (-1 dBFS) に届く (-1.3 dBFS 以上)、
 /// モノラル化 -1.5 dB 以内、NaN 無し。曲ごとのばらつきは 2 dB 以内
 #[test]
 fn hardstyle_loudness() {
-    let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 5, 6, 7, 8]).collect();
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain(4..=10).collect();
     let res: Vec<(u64, f64, f64, f64, usize)> = std::thread::scope(|sc| {
         let hs: Vec<_> = seeds
             .iter()

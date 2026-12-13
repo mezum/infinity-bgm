@@ -571,7 +571,7 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 
 ### ハードスタイルの追加 (2026-12-13、Apple M4)
 
-- 音量: `hardstyle_loudness` の 10 曲で RMS -15.6〜-14.4 dBFS・peak -1.1〜-1.0 dBFS・モノラル化 -0.40〜-0.29 dB・NaN 0。seed 1〜12 (`examples_report`) で RMS -15.6〜-14.4 dBFS。
+- 音量 (高域の直しの後。docs/sound_design.md「ハードスタイル」): `hardstyle_loudness` の 12 曲で RMS -16.1〜-14.9 dBFS・peak -1.0 dBFS・モノラル化 -0.47〜-0.32 dB・NaN 0。seed 11・12・21〜24 の `render` で RMS -15.7〜-14.7 dBFS。`master_highs` の seed 1〜3 で 4〜22 kHz -14.9〜-14.6 dB (直す前 -16.1〜-15.9 dB)。
 - `bench --priority normal --genre house,techno,dubstep --songs 3`: base と交互に 2 回ずつで 14.9x・14.1x (base) → 14.4x・14.8x (別の作業の負荷が高い時間帯。差は揺れの内)。
 - ジャンルごとの描画速度 (`bench --genre hardstyle,eurobeat,psytrance --songs 6`、同じ回の中の比較): hardstyle 14.0x・12.2x、eurobeat 11.5x・9.0x、psytrance 14.1x・24.4x。いちばん重い eurobeat より軽い。
 

@@ -32,7 +32,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     // ユーフォリックな短調が主
     scales: &[(Scale::Minor, 0.75), (Scale::Major, 0.25)],
     mood_scales: &[Major, Mixolydian, Dorian, Minor, Phrygian],
-    master_volume: 0.88,
+    master_volume: 0.92,
     // 祝祭・幻想・活劇
     themes: &[
         ("festival", 2.5),
@@ -198,12 +198,14 @@ pub(super) const DEF: GenreDef = GenreDef {
         filter_lfo: true,
         steady: &[],
         drum_mix: DrumMix {
-            kick: 0.6,
+            // キックとベースが全体のエネルギーのほとんどを占めるので、ハットを大きめ・明るめにして高域
+            // (マスターの 4〜22 kHz。`master_highs`) を保つ
+            kick: 0.5,
             backbeat: Backbeat::Clap,
-            hat_tone: 0.6,
-            hat_vol: 0.13,
+            hat_tone: 0.7,
+            hat_vol: 0.17,
             hat_lp: 0.0,
-            ohat_vol: 0.14,
+            ohat_vol: 0.18,
             notch: false,
         },
         swing: None,
@@ -351,7 +353,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             s.glide = 0.0;
             s.filter.cutoff = cut;
         }),
-        0.42,
+        0.36,
         0.0,
         vec![
             fx!(Eq {
