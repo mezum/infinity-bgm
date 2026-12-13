@@ -1886,18 +1886,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         | Genre::Synthwave
         | Genre::NuDisco
         | Genre::Psytrance => {
-            let st: &Style = match p.genre {
-                Genre::Trance => &TRANCE,
-                Genre::Psytrance => &sound::psytrance::PSY,
-                Genre::NuDisco => &sound::nudisco::DISCO,
-                Genre::Synthwave => &sound::synthwave::SYNTHWAVE,
-                Genre::Dubstep => &sound::dubstep::DUB,
-                Genre::Edm => &EDM,
-                Genre::Techno => &sound::techno::TECHNO,
-                Genre::DeepHouse => &sound::deephouse::DEEP,
-                _ => &HOUSE,
-            };
-            let st = &st.with_motion(&mut mr);
+            let st = &p.genre.def().hook_style.with_motion(&mut mr);
             mel.motions.push(st.motion);
             let house = matches!(p.genre, Genre::House | Genre::DeepHouse);
             let cad = if house { CAD_OPEN } else { CAD_TONIC };
