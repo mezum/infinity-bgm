@@ -888,16 +888,20 @@ fn build_fx(
         .iter()
         .enumerate()
         .map(|(i, spec)| {
+            let kind = spec.kind().expect("全種類が trait で書かれている");
             let src = match spec.source() {
                 None => None,
-                Some("") => match spec {
-                    FxSpec::Notepan(_) => Some(me.ok_or_else(|| {
-                        format!("{path}.fx[{i}]: マスターの notepan には source が必要です")
+                Some("") => match kind.source() {
+                    Source::Notes {
+                        self_if_empty: true,
+                    } => Some(me.ok_or_else(|| {
+                        format!(
+                            "{path}.fx[{i}]: マスターの {} には source が必要です",
+                            spec.name()
+                        )
                     })?),
-                    _ if spec.plugin_source() == Source::Notes => Some(me.ok_or_else(|| {
-                        format!("{path}.fx[{i}]: マスターの {} には source が必要です", spec.name())
-                    })?),
-                    _ => None, // comp: 自分の入力で検出
+                    // comp: 自分の入力で検出、duck: 参照しない
+                    _ => None,
                 },
                 Some(name) => Some(
                     score
@@ -913,9 +917,7 @@ fn build_fx(
                 ),
             };
             let mut trig = vec![];
-            let notes = matches!(spec, FxSpec::Duck(_) | FxSpec::Notepan(_))
-                || spec.plugin_source() == Source::Notes;
-            if let (Some(ti), true) = (src, notes) {
+            if let (Some(ti), Source::Notes { .. }) = (src, kind.source()) {
                 trig = events[ti]
                     .iter()
                     .filter(|e| matches!(e.ev, Ev::On { .. }))
@@ -924,7 +926,7 @@ fn build_fx(
                 trig.dedup();
             }
             let mut fx = Fx::new(spec, sr, trig).map_err(|e| format!("{path}.fx[{i}]: {e}"))?;
-            if matches!(spec, FxSpec::Comp(_)) || spec.plugin_source() == Source::Signal {
+            if kind.source() == Source::Signal {
                 if src.is_some() && src == me {
                     return Err(format!(
                         "{path}.fx[{i}]: {} の source に自分自身は指定できません (省略すると自分の入力で検出します)",
@@ -1355,7 +1357,7 @@ mod tests {
             /// 受け取ったノートの位置をエラーとして返す (テストで見るため)
             fn create(&self, _: &ParamMap, _: f32, t: Vec<u64>) -> Result<Box<dyn Effect>, String> {
                 match self.0 {
-                    Source::Notes => Err(format!("triggers {t:?}")),
+                    Source::Notes { .. } => Err(format!("triggers {t:?}")),
                     _ => Ok(Box::new(Nop)),
                 }
             }
@@ -1364,7 +1366,9 @@ mod tests {
             fn set(&mut self, _: usize, _: f32) {}
             fn process(&mut self, _: &mut [f32], _: &mut [f32], _: Option<[&[f32]; 2]>, _: &Ctx) {}
         }
-        static NOTES: Probe = Probe(Source::Notes);
+        static NOTES: Probe = Probe(Source::Notes {
+            self_if_empty: true,
+        });
         static SIGNAL: Probe = Probe(Source::Signal);
         let with = |kind: &'static Probe, src: &str| {
             let mut s = one_track("{ type: synth }", "");

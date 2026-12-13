@@ -126,11 +126,11 @@ pub enum Source {
     /// 参照しない
     None,
     /// `source` のトラックの信号 (fx 通過後・volume 前) を [`Effect::process`] の `sc` で受け取る (comp のサイドチェイン)。
-    /// `source` が空なら `sc` は None
+    /// `source` が空なら `sc` は None (自分の入力で検出する)
     Signal,
     /// `source` のトラックのノートの開始位置を [`EffectKind::create`] の `triggers` で受け取る (duck・notepan)。
-    /// `source` が空ならそのチェーンを持つトラック自身 (マスターではエラー)
-    Notes,
+    /// `source` が空のとき、`self_if_empty` ならそのチェーンを持つトラック自身 (マスターではエラー)、でなければ `triggers` は空
+    Notes { self_if_empty: bool },
 }
 
 /// エフェクトの種類 (譜面の `type:` に書く名前ごとに 1 つ)

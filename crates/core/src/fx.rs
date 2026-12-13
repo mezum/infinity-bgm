@@ -656,7 +656,7 @@ params!(Haas { time, mix });
 params!(Notepan { depth });
 
 impl FxSpec {
-    /// 検出信号やトリガーに使う他トラック名 (comp / duck / notepan と、`Source` が None でないプラグインの source)。
+    /// 検出信号やトリガーに使う他トラック名 (種類の `Source` が None でないものの、パラメータ `source`)。
     /// 空ならそのトラック自身
     pub fn source(&self) -> Option<&str> {
         match self {
@@ -694,14 +694,6 @@ impl FxSpec {
                 })
                 .collect(),
         )
-    }
-
-    /// プラグインの他トラックの参照の仕方 (組み込みは None)
-    pub(crate) fn plugin_source(&self) -> Source {
-        match self {
-            FxSpec::Plugin(p) => p.kind.source(),
-            _ => Source::None,
-        }
     }
 }
 
@@ -782,6 +774,17 @@ impl Fx {
             sc: None,
             st,
         })
+    }
+
+    /// 比べるため (テスト専用): trait に移す前の実装で作る
+    #[cfg(test)]
+    fn legacy(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Fx {
+        Fx {
+            spec: spec.clone(),
+            kind: None,
+            sc: None,
+            st: Fx::legacy_state(spec, triggers),
+        }
     }
 
     /// enum のまま残っている組み込みの状態
@@ -1358,6 +1361,134 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// 段 2b の一時テスト: trait に移した comp・duck・notepan が、移す前の実装と同じ PCM を出す (ビット一致)。
+    /// 数値のパラメータをオートメーションで動かし、途中でテンポを変え、ブロックの長さを (新旧で別々に) 1〜32 でばらす。
+    /// トリガーは不規則な間隔 (同じ位置・ブロックの境目を含む)、comp のサイドチェインは別のノイズ
+    #[test]
+    fn migrated_fx_match_legacy() {
+        type Auto = &'static [(&'static str, f32, f32)];
+        let cases: &[(&str, Auto, bool)] = &[
+            ("{type: comp}", &[], false),
+            (
+                "{type: comp, threshold: -30, ratio: 8, knee: 0, makeup: 4, mix: 0.7}",
+                &[],
+                false,
+            ),
+            (
+                "{type: comp}",
+                &[
+                    ("threshold", -50.0, 0.0),
+                    ("ratio", 0.5, 20.0),
+                    ("attack", 0.01, 50.0),
+                    ("release", 5.0, 500.0),
+                    ("knee", -3.0, 18.0),
+                    ("makeup", -6.0, 6.0),
+                    ("mix", 1.2, -0.1),
+                ],
+                false,
+            ),
+            (
+                "{type: comp, source: kick, threshold: -24}",
+                &[("ratio", 2.0, 10.0)],
+                true,
+            ),
+            ("{type: duck}", &[], false),
+            (
+                "{type: duck, depth: 1, release: 0.25}",
+                &[("depth", 0.0, 1.0), ("release", 0.001, 2.0)],
+                false,
+            ),
+            ("{type: notepan}", &[], false),
+            (
+                "{type: notepan, mode: alternate, depth: 0.8}",
+                &[("depth", -0.5, 1.5)],
+                false,
+            ),
+            ("{type: notepan, depth: 1}", &[], false),
+        ];
+        let mut trig: Vec<u64> = (0..90u64).map(|k| k * k * 97 % 140_000).collect();
+        trig.extend([0, 32, 64, 24_000, 24_000, 100_001]);
+        trig.sort();
+        trig.dedup();
+        let key: Vec<f32> = noise(3.0)
+            .iter()
+            .enumerate()
+            .map(|(i, x)| x * (i / 6000 % 2) as f32 * 3.0)
+            .collect();
+        for (yaml, auto, sc) in cases {
+            let spec: FxSpec = serde_saphyr::from_str(yaml).unwrap();
+            let key = sc.then_some(&key[..]);
+            for t in [trig.clone(), vec![]] {
+                let a = drive_fx(Fx::new(&spec, SR, t.clone()).unwrap(), auto, key, 1);
+                let b = drive_fx(Fx::legacy(&spec, SR, t), auto, key, 7);
+                let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                assert!(
+                    bits(&a.0) == bits(&b.0) && bits(&a.1) == bits(&b.1),
+                    "{yaml}"
+                );
+            }
+        }
+    }
+
+    /// 3 秒のステレオのノイズとサインを、描画と同じ手順 (制御ブロックの頭でオートメーション → control) で処理する
+    fn drive_fx(
+        mut fx: Fx,
+        auto: &[(&str, f32, f32)],
+        key: Option<&[f32]>,
+        mut seed: u32,
+    ) -> (Vec<f32>, Vec<f32>) {
+        let n = 3 * SR as usize;
+        let h = n / 2 / CTRL * CTRL;
+        let mut l = noise(3.0);
+        let mut r: Vec<f32> = sine(110.0, 3.0, 0.7)
+            .iter()
+            .zip(&l)
+            .map(|(a, b)| a - 0.5 * b)
+            .collect();
+        l.iter_mut()
+            .zip(sine(1300.0, 3.0, 0.3))
+            .for_each(|(a, b)| *a += b);
+        if key.is_some() {
+            fx.sc = Some(0);
+        }
+        let mut ctx = Ctx {
+            sr: SR,
+            spb: 0.0,
+            beat: 0.0,
+            frame: 0,
+        };
+        let mut pos = 0;
+        while pos < n {
+            if pos % CTRL == 0 {
+                let t = pos as f32 / n as f32;
+                for (name, a, b) in auto {
+                    fx.set(name, a + (b - a) * t);
+                }
+                // 120 bpm → 後半は 150 bpm
+                (ctx.spb, ctx.beat) = if pos < h {
+                    (24_000.0, pos as f64 / 24_000.0)
+                } else {
+                    (19_200.0, h as f64 / 24_000.0 + (pos - h) as f64 / 19_200.0)
+                };
+                fx.control(&ctx);
+            }
+            let len = (1.0 + rand(&mut seed).abs() * 31.0) as usize;
+            let len = len.min(CTRL - pos % CTRL).min(n - pos);
+            ctx.frame = pos as u64;
+            let mut sc = [[0f32; CTRL]; 2];
+            if let Some(k) = key {
+                sc[0][..len].copy_from_slice(&k[pos..pos + len]);
+                sc[1][..len]
+                    .iter_mut()
+                    .zip(&k[pos..pos + len])
+                    .for_each(|(a, b)| *a = -0.5 * b);
+            }
+            fx.process_sc(&mut l[pos..pos + len], &mut r[pos..pos + len], &[sc], &ctx);
+            pos += len;
+        }
+        (l, r)
     }
 
     /// プラグインのパラメータの型ごとの読み込みと、既定値と違うものだけの書き出し

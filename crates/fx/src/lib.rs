@@ -10,6 +10,7 @@ use ibgm_sdk::{CTRL, EffectKind, Param, ParamDesc, ParamMap};
 mod basic;
 mod filter;
 mod modulation;
+mod sidechain;
 mod space;
 
 /// 組み込みのエフェクトの種類 (譜面の `type:` の名前で引く)
@@ -17,22 +18,25 @@ pub fn kind(name: &str) -> Option<&'static dyn EffectKind> {
     KINDS.iter().copied().find(|k| k.name() == name)
 }
 
-/// trait に移した組み込みのエフェクト
+/// 組み込みのエフェクト (並びは譜面のエラーの「expected one of」の一覧の順)
 pub const KINDS: &[&dyn EffectKind] = &[
-    &basic::Drive,
-    &basic::Crush,
-    &basic::Autopan,
-    &basic::Width,
-    &basic::Ringmod,
-    &basic::Haas,
     &filter::Filter,
     &filter::Eq,
+    &basic::Drive,
+    &basic::Crush,
     &modulation::Chorus,
+    &space::Delay,
+    &space::Reverb,
+    &basic::Autopan,
+    &basic::Width,
+    &sidechain::Duck,
+    &sidechain::Comp,
     &modulation::Flanger,
     &modulation::Phaser,
     &modulation::Tremolo,
-    &space::Delay,
-    &space::Reverb,
+    &basic::Ringmod,
+    &basic::Haas,
+    &sidechain::Notepan,
 ];
 
 const fn num(name: &'static str, v: f32) -> ParamDesc {
