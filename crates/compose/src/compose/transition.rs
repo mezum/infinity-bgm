@@ -122,17 +122,15 @@ const ORCH_FILLS: &[(&str, &str, f64)] = &[
     ("fx_orch_fill332", "H:8 .:4 H:8 .:4 H:8 .:8", 0.25),
 ];
 
+/// ジャンルごとの変わり目の FX の確率 ([`super::GenreDef::transition`])
+#[derive(Debug)]
+pub(crate) struct TransitionDef {
+    /// オーケストラヒットの合いの手を入れる曲の割合 (曲ごとに 2〜4 か所)
+    pub(crate) orch_fill: f64,
+}
+
 /// 吸い込み系の FX・スネアのフィルと同じ小節になる候補の重みの倍率
 const P_ORCH_SOFT: f64 = 0.5;
-
-/// 合いの手を入れる曲の割合 (曲ごとに 2〜4 か所)
-fn p_orch_fill(g: Genre) -> f64 {
-    match g {
-        Genre::Eurobeat => 0.85,
-        Genre::NuDisco => 0.6,
-        _ => 0.5,
-    }
-}
 
 /// `x` 小節で鳴っている配置か (アウフタクト込み)
 fn sounds_in(b: &Builder, pl: &Placement, x: u32) -> bool {
@@ -153,7 +151,7 @@ pub(super) fn orch_fills(b: &mut Builder, p: &Plan) {
         return;
     }
     let mut rng = Rng::new(p.seed, "orch_fill");
-    if !rng.chance(p_orch_fill(p.genre)) {
+    if !rng.chance(p.genre.def().transition.orch_fill) {
         return;
     }
     let fx_tracks = [

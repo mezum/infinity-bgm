@@ -12,6 +12,7 @@ use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
 use super::sound::chains::{ChainDef, Echo, Mo, Tex};
 use super::sound::lead_layers;
 use super::sound::{KickTune, Motion, Perc, SoundDef};
+use super::transition::TransitionDef;
 use super::{ArrangeDef, Family, ProgDef, Tease};
 pub use crate::score::GenreId;
 use crate::score::Scale;
@@ -127,6 +128,8 @@ pub struct GenreDef {
     pub(crate) sound: SoundDef,
     /// 編曲の型 (compose.rs の `dance_section`・`compose_melody`)
     pub(crate) arrange: ArrangeDef,
+    /// 展開の変わり目の FX の確率 (transition.rs)
+    pub(crate) transition: TransitionDef,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める

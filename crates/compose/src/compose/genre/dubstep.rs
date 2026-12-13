@@ -3,7 +3,7 @@
 use super::{
     Arc, ArrangeDef, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId,
     HarmonyDef, IntroKind, KickTune, Lift, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef,
-    SoundDef, Tease, Tex, Valley, lead_layers,
+    SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -209,4 +209,5 @@ pub(super) const DEF: GenreDef = GenreDef {
         verse_tease: Tease::None,
         climax_shaker: false,
     },
+    transition: TransitionDef { orch_fill: 0.5 },
 };
