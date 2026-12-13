@@ -32,7 +32,7 @@
 13. **最終的には、コードに残った組み込みの音源とエフェクトも WASM に移したい**。残っている作業の見積もりは 4.6 (実装はまだしない)。
 
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は form.rs・rhythm.rs まで (4.1.13)。
+段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は form.rs・rhythm.rs・harmony.rs・progs・sound.rs の表まで (4.1.13・4.1.14)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -1304,6 +1304,57 @@ pub(crate) struct RhythmDef {
 **確かめ方**: 各コミットで `baseline.sh compare` 256 ファイル一致と `Endless` の列 (4.1.12 の 5 通り × 30 曲) の一致。
 `Genre::def()` の線形探索の影響は `generate` 66 曲の所要時間を main のバイナリと交互に測って見た (各コミット 0.66〜0.68 秒で main と同じ。
 統括の全テストと重なった 3 回は両方 1.2〜1.4 秒で、差は無い)。`bench` は区切りの最後に main (0069785) と交互に 2 回ずつで 26.7x・26.3x → 26.8x・26.9x。
+
+#### 4.1.14 段 4c の実施の記録 (2: harmony.rs・progs・sound.rs)
+
+**`GenreDef` に足したもの**:
+
+```rust
+pub(crate) harmony: HarmonyDef,    // harmony.rs
+pub(crate) struct HarmonyDef {
+    hook_shapes: &'static [(&'static str, f64)], // shape_hook。空 (テクノ・サイ) は乱数を引かずに loop (元の `return "loop"`)
+    colors: &'static [(&'static str, f64)],      // colorize
+    dim: f64,                                    // dim_budget
+    sus: f64,                                    // sus_budget (計画の一覧に無いが同じ形の表なので一緒に)
+    builds: &'static [(&'static str, f64)],      // builds
+}
+pub(crate) progs: ProgDef,         // compose.rs
+pub(crate) struct ProgDef {
+    minor: &'static [Pair], major: &'static [Pair],               // サビの素材 (短調系・長調系)
+    phrygian: Option<&'static [Pair]>, mixolydian: Option<&'static [Pair]>, // None は汎用の PHRYGIAN_HOOKS・MIXOLYDIAN_HOOKS
+    sub_minor: (&'static [Pair], &'static [Pair]), sub_major: (…),  // 副主題 (ユーロビート・チップ)。ダンス系は空
+}
+pub(crate) sound: SoundDef,        // sound.rs
+pub(crate) struct SoundDef {
+    kit: DrumKit,                          // kit_of
+    kick_tune: KickTune,                   // kick_inst: Pick(候補) / Root(キットのキックの終点の MIDI 音高から主音へ) / Fixed
+    chimes: (u32, f32, f32, f32, f32),     // fx_tracks のウインドチャイム
+    percs: [Perc; 3],                      // perc_inst: Perc { kind, kit: bool, tune / decay / tone: Option<f32> }
+    lead_db: &'static [(Preset, f32)],     // lead_unit_db
+}
+```
+
+- `progs` の `match (g, minor)` はガード付き (テクノ・サイのフリギア、チップ以外のミクソリディア) だった。腕の順番をそのまま解くと
+  「フリギア → ジャンルの専用の表か汎用の表、ミクソリディア → 同じ、それ以外は短調系 / 長調系」になる。
+  テクノ・サイはミクソリディアで長調系の表を使っていた (汎用の腕より前に来る) ので、`mixolydian` に長調系と同じ表を書いた。
+  チップチューンはミクソリディアに専用の 1 組、フリギアは汎用 (専用の腕より汎用の腕が前)。
+- `perc_inst` は (ジャンル, 乱数 0〜2) の腕を 3 つの候補の配列にした (候補が 1〜2 種のジャンルは同じ候補を複数書く。乱数の引き方は同じ)。
+  クロージャで書いていたドラムの値は `Perc` のデータに (データのジャンルが同じ表を埋められる)。
+
+**表にしなかったもの (理由)**:
+
+- `sound::drums`・`leads`・`instruments`: ジャンルの表ではなく手続き。`drums` は系統と個別の判定 (`house`・`techno`・`dub`・`retro`) が
+  キック・クラップ・ハット・オープンハットの値と eq に散っている (4d でフラグにする)。`leads` (l2・keys・vox) と `instruments`
+  (ハウス・トランス・EDM・ユーロビートの楽器の音色、約 300 行) はジャンルごとのコードのかたまりなので、4e でジャンルのファイルの
+  フック (`sound/<ジャンル>.rs` と同じ扱い) に寄せる。
+- `fx_tracks` はウインドチャイムの表だけ移した。残りは系統と個別の判定 (4d)。
+- harmony.rs の `away_offsets`・`pick_away_method`・`pick_method`・`foreshadow`・`place_colors`・`material` の系統の判定 (4d)、
+  progs の中のチップのブリッジ (系統、4d)。
+
+**確かめ方**: 4.1.13 と同じ (各コミットで baseline 256 一致・Endless の列・`generate` の時間)。この区切りから、明るさの設定 1〜5 ×
+11 ジャンル × seed 1〜6 (330 曲) の譜面のハッシュを main のバイナリと比べる検査も各コミットで足した (フリギア・ミクソリディアなど
+明るさの設定で選ばれるスケールの表が baseline の `--mood 1`・`--mood 5` (seed 7) だけでは薄いため)。`bench` は main (0069785) と交互に
+2 回ずつで 27.0x・27.0x → 27.1x・27.2x。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
