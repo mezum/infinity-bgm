@@ -1,10 +1,10 @@
 //! ジャンル trance の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, ArrangeDef, CLAP, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef,
-    GenreId, HAT8, HAT16, HarmonyDef, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OFF,
-    OutroKind, Part, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
-    lead_layers,
+    Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
+    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, IntroKind, Inversion, KickTune, Lift, Mo,
+    Motion, OFF, OutroKind, Part, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef,
+    Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -209,6 +209,15 @@ pub(super) const DEF: GenreDef = GenreDef {
         filter_lfo: true,
         // トランスゲートのコード
         steady: &["chords"],
+        drum_mix: DrumMix {
+            kick: 0.5,
+            backbeat: Backbeat::Clap,
+            hat_tone: 0.7,
+            hat_vol: 0.16,
+            hat_lp: 0.0,
+            ohat_vol: 0.17,
+            notch: false,
+        },
     },
     arrange: ArrangeDef {
         house: false,

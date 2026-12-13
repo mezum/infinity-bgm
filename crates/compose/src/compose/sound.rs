@@ -46,6 +46,35 @@ pub(crate) struct SoundDef {
     pub(crate) filter_lfo: bool,
     /// 自分のオートメーションで動くトラック: 強弱もフィルタの LFO も掛けない
     pub(crate) steady: &'static [&'static str],
+    /// ドラムのトラックの音量・音色 (`drums`)
+    pub(crate) drum_mix: DrumMix,
+}
+
+/// 2・4 拍 (clap のトラック) の音
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Backbeat {
+    Clap,
+    /// 太いスネア (高域を少し丸め、ルームを深めに。ダブステップの 3 拍目)
+    DubSnare,
+    /// ゲートリバーブのスネア (キット retro のスネアがノイズの尾を保って GATE_SEC で切る。シンセウェーブ)
+    GatedSnare,
+}
+
+/// ドラムのトラックの音量・音色
+#[derive(Debug)]
+pub(crate) struct DrumMix {
+    /// キックの音量
+    pub(crate) kick: f32,
+    pub(crate) backbeat: Backbeat,
+    /// ハットの明るさ (暗いほど高域を削った温かい音)
+    pub(crate) hat_tone: f32,
+    pub(crate) hat_vol: f32,
+    /// ハットのローパス (Hz。0 = なし)
+    pub(crate) hat_lp: f32,
+    /// オープンハットの音量
+    pub(crate) ohat_vol: f32,
+    /// 909 のハットの 3〜4 kHz の共鳴を削る (ハット・オープンハットを暗く、オープンハットを短く)
+    pub(crate) notch: bool,
 }
 
 /// パーカッションの音色 (指定の無い値はドラムの既定値)
@@ -631,10 +660,7 @@ pub(super) const DRUM_VAR_CLASH: &[(Genre, DrumPick, DrumPick)] = &[
 
 fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
     let chip = family(g) == Family::Chip;
-    let house = matches!(g, Genre::House | Genre::DeepHouse);
-    let techno = g == Genre::Techno;
-    let dub = g == Genre::Dubstep;
-    let retro = g == Genre::Synthwave;
+    let m = &g.def().sound.drum_mix;
     let kit = g.def().sound.kit;
     let noise = if chip {
         NoiseKind::Lfsr
@@ -661,19 +687,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             mix: 1.0
         }));
     }
-    b.track(
-        "kick",
-        kick.clone(),
-        // ダブステップのキックは 1 小節に 1〜2 発なので大きめ (ウォブルとサブの持続音の上で頭を立てる)
-        match g {
-            _ if chip => 0.45,
-            Genre::Dubstep => 0.6,
-            _ => 0.5,
-        },
-        0.0,
-        kick_fx,
-        none,
-    );
+    b.track("kick", kick.clone(), m.kick, 0.0, kick_fx, none);
     // クラップ: 胴鳴りを切ってルームリバーブ
     let room = |mix: f32| {
         fx!(Reverb {
@@ -686,7 +700,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             highcut: 12000.0
         })
     };
-    if dub {
+    if m.backbeat == Backbeat::DubSnare {
         // ダブステップの 3 拍目 (clap のトラック): 太いスネア。高域を少し丸め、ルームを深めに
         b.track(
             "clap",
@@ -704,7 +718,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             ],
             none,
         );
-    } else if retro {
+    } else if m.backbeat == Backbeat::GatedSnare {
         // シンセウェーブの 2・4 拍 (clap のトラック): ゲートリバーブのスネア (キット retro のスネアがノイズの尾を
         // 保って GATE_SEC で切る)。小さいルームで尾をなじませる
         b.track(
@@ -767,27 +781,21 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             // ダブステップも暗め (4 kHz 以上を出しすぎない)
             // (高域の戻しで 10 kHz のシェルフのカットを外した。テクノは外さない。tone・ローパスはハットの重心の型
             // (`house_sound` 10.5 kHz 以下・`techno_sound` 9 kHz 以下) のためそのまま)
-            d.tone = if house || techno || dub { 0.45 } else { 0.7 };
+            d.tone = m.hat_tone;
             d.attack = 0.001;
             d.kit = kit;
             d.var = hv;
         }),
-        if house { 0.26 } else { 0.16 },
+        m.hat_vol,
         0.15,
         vec![
             fx!(Eq {
                 hp: 500.0,
-                high: if techno { -2.0 } else { 0.0 },
+                high: if m.notch { -2.0 } else { 0.0 },
                 high_freq: 10000.0,
-                lp: if techno {
-                    9000.0
-                } else if house || dub {
-                    11000.0
-                } else {
-                    0.0
-                },
-                mid2: if techno { -3.0 } else { 0.0 },
-                mid2_freq: if techno { 3500.0 } else { 2500.0 }
+                lp: m.hat_lp,
+                mid2: if m.notch { -3.0 } else { 0.0 },
+                mid2_freq: if m.notch { 3500.0 } else { 2500.0 }
             }),
             fx!(Notepan {
                 mode: crate::fx::NotepanMode::Alternate,
@@ -803,7 +811,7 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             // (148 BPM で決めた長さ。速いテンポでも 16 分 1 つに収まるよう縮める)
             d.decay = if family(g) == Family::Euro {
                 0.25 * (148.0 / p.bpm as f32).min(1.0)
-            } else if techno {
+            } else if m.notch {
                 0.45
             } else {
                 0.5
@@ -813,17 +821,13 @@ fn drums(b: &mut Builder, g: Genre, p: &Plan, rng: &mut Rng) -> Instrument {
             d.var = ov;
         }),
         // ディープハウスの裏のオープンハットは弱く (ベロシティ 70 相当。docs/new_genres.md 4.4)
-        match g {
-            _ if family(g) == Family::Euro => 0.2,
-            Genre::DeepHouse | Genre::Dubstep => 0.12,
-            _ => 0.17,
-        },
+        m.ohat_vol,
         -0.2,
         vec![fx!(Eq {
             hp: 400.0,
-            lp: if techno { 13000.0 } else { 0.0 },
-            mid2: if techno { -3.0 } else { 0.0 },
-            mid2_freq: if techno { 3500.0 } else { 2500.0 }
+            lp: if m.notch { 13000.0 } else { 0.0 },
+            mid2: if m.notch { -3.0 } else { 0.0 },
+            mid2_freq: if m.notch { 3500.0 } else { 2500.0 }
         })],
         none,
     );

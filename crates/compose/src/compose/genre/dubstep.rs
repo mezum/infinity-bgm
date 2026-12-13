@@ -1,9 +1,9 @@
 //! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, ArrangeDef, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId,
-    HarmonyDef, IntroKind, KickTune, Lift, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef,
-    SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
+    Arc, ArrangeDef, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill, Genre,
+    GenreDef, GenreId, HarmonyDef, IntroKind, KickTune, Lift, Mo, Motion, OutroKind, Perc, ProgDef,
+    RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -202,6 +202,15 @@ pub(super) const DEF: GenreDef = GenreDef {
         filter_lfo: true,
         // ウォブルのベースはオートメーションで動かす
         steady: &["bass"],
+        drum_mix: DrumMix {
+            kick: 0.6,
+            backbeat: Backbeat::DubSnare,
+            hat_tone: 0.45,
+            hat_vol: 0.16,
+            hat_lp: 11000.0,
+            ohat_vol: 0.12,
+            notch: false,
+        },
     },
     arrange: ArrangeDef {
         house: false,
