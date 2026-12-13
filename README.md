@@ -851,9 +851,16 @@ mods:
 | `dub` | 深く少し長いキック (46 Hz、0.2 秒)、太い胴と長いノイズの尾のスネア (ハーフタイムの 3 拍目)、少し暗いハット、低いタム。ダブステップはこのスネアを高く短く明るくしたブレイクのスネア (ゴーストノート・フィル) と、タムを高く短くしたコンガ / ボンゴ風も使う |
 | `psy` | 速く掃引して 8 分以内で切れる短いキック (52 Hz、クリック多め。KBBB のベースと重ならない)、乾いたクラップ、明るいハット、中くらいのタム |
 
-キットごとの数値は `crates/core/src/synth.rs` の `Drum::note_on`。キットは basic と同じ種類で RMS ±5 dB 以内 (タムは ±7 dB) に揃えてある (テスト `new_sounds_sane`)。`kit` / `reverse` を書かない譜面は、クラップ以外は従来と同じ PCM になる。クラップはどのキットでも前打ちのバーストを拍の前に置き、主バースト (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンを前打ちの長さだけ早める。譜面上は拍の上のまま、曲頭では前打ちを切り詰める)。拍からの位置の計測は [docs/sound_design.md](docs/sound_design.md)。
+キットごとの数値は `crates/core/src/synth.rs` の `builtin_kit`。キットは basic と同じ種類で RMS ±5 dB 以内 (タムは ±7 dB) に揃えてある (テスト `new_sounds_sane`)。`kit` / `reverse` を書かない譜面は、クラップ以外は従来と同じ PCM になる。クラップはどのキットでも前打ちのバーストを拍の前に置き、主バースト (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンを前打ちの長さだけ早める。譜面上は拍の上のまま、曲頭では前打ちを切り詰める)。拍からの位置の計測は [docs/sound_design.md](docs/sound_design.md)。
 
 `tune` / `decay` / `tone` / `attack` の変更は次の発音から効く。
+
+#### データのプリセット・キット (保存先の `plugins/`)
+
+保存先 (`--save-dir`、既定 `./scores`) の `plugins/{作者名}/{プラグイン名}/*.yaml` に置いたプリセット・キットは、譜面から
+`preset: 作者名/プラグイン名/名前`・`kit: 作者名/プラグイン名/名前` で使える (起動時に読む。どのコマンドでも同じ場所)。
+見本は [`examples/plugins/example/basic/sounds.yaml`](examples/plugins/example/basic/sounds.yaml)。読めないファイルは標準エラー (と GUI の下端) に
+ファイル名と行を出して読み飛ばす。プラグインのプリセットを使った譜面は、そのプラグインが無い環境ではエラーで開けない。詳しくは `docs/plugins.md` 4.1.9。
 
 #### 逆再生 (`reverse: true`) と小節頭で終わる FX
 
@@ -1402,6 +1409,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 | `crates/compose/src/compose/tests/reports/*.rs` | `#[ignore]` の計測レポート。上の領域と同じ名前のファイル (`structure` / `melody` / `harmony` / `sound` / `mood` / `title`) と、examples の選定用 (`examples.rs`) |
 | `crates/player/src/dj.rs`・`crates/core/src/render.rs`・`src/ui.rs` などの `mod tests` | DJ ミキサー・エンジン・レンダラ・音源・エフェクト・譜面・GUI のテスト (それぞれのファイルの末尾) |
 | `crates/plugins/*/src/lib.rs` の `mod tests` | プラグインの単体 (SDK だけで動かす)。譜面から使うテストは `crates/core/src/render.rs` (`hardclip_plugin_from_score` など) |
+| `crates/core/src/plugins.rs` の `mod tests` | 保存先の `plugins/` のデータのプリセット・キット (`plugin_data_*`。不正な入力・フォルダの外・名前の衝突・譜面の往復) |
 | `tests/fixtures/` | テスト用の固定譜面 (下記) |
 
 ### 新しいテストを足すとき

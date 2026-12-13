@@ -1,0 +1,18 @@
+# データのプリセット・キットの見本 (docs/plugins.md 4.1.9)。
+# 保存先の plugins/example/basic/ に置くと、譜面から `preset: example/basic/soft_pad`・`kit: example/basic/punchy` で使える。
+# 名前は `作者名/プラグイン名/名前` (フォルダと同じ接頭辞)。
+format: 1
+presets:
+  # プリセットは譜面の synth と同じ書き方 (preset: で組み込みを土台にして部分上書き)
+  example/basic/soft_pad:
+    preset: warm_pad
+    attack: 0.8
+    release: 2.5
+    filter: {cutoff: 1800}
+kits:
+  # キットは組み込みのキット (base) の値を種類ごとに部分上書き
+  example/basic/punchy:
+    base: house
+    kick: {f: 52, decay: 0.14, punch: 4.0}
+    snare: {gate: 0.25}
+    cymbal: {filter: 1.1}

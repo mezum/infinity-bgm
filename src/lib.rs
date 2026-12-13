@@ -23,5 +23,7 @@ pub const DEBUG_BUILD_WARNING: Option<&str> = if cfg!(debug_assertions) {
 
 // 中のコードの `crate::score::…`・`crate::render(…)`・`crate::compose::…` をそのまま通すための再エクスポート
 pub use ibgm_compose as compose;
-pub use ibgm_core::{RenderMeta, Rendered, Renderer, SAMPLE_RATE, Score, fx, render, score, synth};
+pub use ibgm_core::{
+    RenderMeta, Rendered, Renderer, SAMPLE_RATE, Score, fx, plugins, render, score, synth,
+};
 pub use ibgm_player::{dj, engine, stretch};

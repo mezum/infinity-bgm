@@ -235,6 +235,32 @@ pub enum Preset {
     PsyFm,
     PsyLead,
     PsyZap,
+    /// 保存先の plugins/ から読んだプリセット (`作者/名前`。docs/plugins.md 4.1.9)
+    #[serde(skip)]
+    Data(&'static str),
+}
+
+/// `preset:` の値。組み込みの名前 (別名を含む) か、読み込んだデータのプリセットの名前
+#[doc(hidden)]
+pub struct PresetName(Preset);
+
+impl<'de> Deserialize<'de> for PresetName {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, IntoDeserializer};
+        let name = String::deserialize(d)?;
+        let builtin: Result<Preset, serde::de::value::Error> =
+            Preset::deserialize(name.as_str().into_deserializer());
+        match builtin {
+            Ok(p) => Ok(PresetName(p)),
+            Err(e) => match crate::plugins::preset(&name) {
+                Some((n, _)) => Ok(PresetName(Preset::Data(n))),
+                None if name.contains('/') => Err(D::Error::custom(format!(
+                    "プリセット '{name}' がありません (保存先の plugins/ のデータのプリセット)"
+                ))),
+                None => Err(D::Error::custom(e)),
+            },
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -274,9 +300,22 @@ leaf_field!(
     FilterMode,
     EnvCurve,
     LfoWave,
-    Vec<i32>,
-    Option<Preset>
+    bool,
+    Vec<i32>
 );
+
+impl Field for Option<Preset> {
+    type Patch = Option<PresetName>;
+    fn apply(&mut self, p: Self::Patch) {
+        *self = p.map(|x| x.0);
+    }
+    fn ser_diff<S: Serializer>(&self, _: &Self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Some(Preset::Data(n)) => s.serialize_some(n),
+            _ => self.serialize(s),
+        }
+    }
+}
 
 impl Field for Vec<ModRoute> {
     type Patch = Vec<ModRoute>;
@@ -461,7 +500,7 @@ impl Serialize for SynthParams {
 impl<'de> Deserialize<'de> for SynthParams {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let p = SynthPatch::deserialize(d)?;
-        let mut v = Preset::base(p.preset.flatten());
+        let mut v = Preset::base(p.preset.as_ref().and_then(|x| x.as_ref()).map(|x| x.0));
         v.apply(p);
         Ok(v)
     }
@@ -476,6 +515,9 @@ impl Preset {
     pub fn base(p: Option<Preset>) -> SynthParams {
         let mut s = SynthParams::default();
         let Some(p) = p else { return s };
+        if let Preset::Data(n) = p {
+            return crate::plugins::preset(n).map_or(s, |(_, v)| v.clone());
+        }
         let f = &mut s.filter;
         let vib = |s: &mut SynthParams, rate: f32, delay: f32, depth: f32| {
             s.lfo1 = LfoParams {
@@ -1668,6 +1710,8 @@ impl Preset {
                 route(&mut s, ModSrc::Env2, ModDst::Pitch, 24.0);
                 route(&mut s, ModSrc::Env2, ModDst::Cutoff, 2.0);
             }
+            // 上で返している
+            Preset::Data(_) => {}
         }
         s
     }
@@ -1854,8 +1898,7 @@ pub enum NoiseKind {
 
 /// ジャンル別のドラムキット。種類 (kind) ごとの合成パラメータ (音程・ピッチの掃引・減衰・クリック・歪み・
 /// ノイズの量・フィルタ) をまとめて切り替える。`basic` (既定) は従来の音
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DrumKit {
     #[default]
     Basic,
@@ -1883,6 +1926,287 @@ pub enum DrumKit {
     /// サイケデリックトランス: 掃引が速く 8 分以内で切れる短いキック (クリック強め。ベースの 16 分と重ならない)、
     /// 締まったクラップ、明るく金属的なハット
     Psy,
+    /// 保存先の plugins/ から読んだキット (`作者/名前`。docs/plugins.md 4.1.9)
+    Data(&'static str),
+}
+
+impl DrumKit {
+    pub(crate) const BUILTIN: [(DrumKit, &'static str); 12] = [
+        (DrumKit::Basic, "basic"),
+        (DrumKit::House, "house"),
+        (DrumKit::Trance, "trance"),
+        (DrumKit::Bigroom, "bigroom"),
+        (DrumKit::Euro, "euro"),
+        (DrumKit::Chip, "chip"),
+        (DrumKit::Techno, "techno"),
+        (DrumKit::Deep, "deep"),
+        (DrumKit::Dub, "dub"),
+        (DrumKit::Retro, "retro"),
+        (DrumKit::Disco, "disco"),
+        (DrumKit::Psy, "psy"),
+    ];
+
+    /// 譜面の名前
+    pub fn name(self) -> &'static str {
+        match self {
+            DrumKit::Data(n) => n,
+            k => DrumKit::BUILTIN
+                .iter()
+                .find(|b| b.0 == k)
+                .map_or("", |b| b.1),
+        }
+    }
+
+    /// 合成の値 (組み込みは表から、データのキットは読み込んだ値)
+    fn def(self) -> KitDef {
+        match self {
+            DrumKit::Data(n) => crate::plugins::kit(n)
+                .map_or_else(|| builtin_kit(DrumKit::Basic), |(_, d)| d.clone()),
+            k => builtin_kit(k),
+        }
+    }
+
+    /// 変種の表 (`drum_var`) を引くときの組み込みのキット (データのキットは base)
+    fn builtin(self) -> DrumKit {
+        match self {
+            DrumKit::Data(n) => crate::plugins::kit(n).map_or(DrumKit::Basic, |(_, d)| d.base),
+            k => k,
+        }
+    }
+}
+
+impl Serialize for DrumKit {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.name())
+    }
+}
+
+impl<'de> Deserialize<'de> for DrumKit {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let name = String::deserialize(d)?;
+        if let Some(b) = DrumKit::BUILTIN.iter().find(|b| b.1 == name) {
+            return Ok(b.0);
+        }
+        match crate::plugins::kit(&name) {
+            Some((n, _)) => Ok(DrumKit::Data(n)),
+            None if name.contains('/') => Err(D::Error::custom(format!(
+                "キット '{name}' がありません (保存先の plugins/ のデータのキット)"
+            ))),
+            None => {
+                const NAMES: [&str; 12] = [
+                    "basic", "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub",
+                    "retro", "disco", "psy",
+                ];
+                Err(D::Error::unknown_variant(&name, &NAMES))
+            }
+        }
+    }
+}
+
+patch_struct!(
+    /// キット: キック
+    KickDef, KickPatch, always [] {
+        /// 終点 (Hz)・掃引の初期量 (倍)・ピッチの時定数 (秒)・減衰 (秒)
+        f: f32 = 48.0, sweep: f32 = 4.0, pitch: f32 = 0.03, decay: f32 = 0.15,
+        /// クリックの量・時定数 (秒)
+        click: f32 = 0.6, click_t: f32 = 0.002,
+        /// 胴の歪み (tanh の入力倍率)・三角波 (4 bit) にする・音量
+        drive: f32 = 1.4, tri: bool = false, gain: f32 = 1.0,
+        /// 打った瞬間の歪みの上乗せ (倍率)・その時定数 (秒)
+        punch: f32 = 0.0, punch_t: f32 = 0.0
+    }
+);
+
+patch_struct!(
+    /// キット: タム
+    TomDef, TomPatch, always [] {
+        f: f32 = 110.0, drop: f32 = 0.8, pitch: f32 = 0.06, decay: f32 = 0.15, noise: f32 = 0.2, tri: bool = false
+    }
+);
+
+patch_struct!(
+    /// キット: スネア
+    SnareDef, SnarePatch, always [] {
+        /// 胴 (Hz)・掃引 (Hz)・ピッチの時定数・胴の減衰・胴の量
+        f: f32 = 185.0, sweep: f32 = 120.0, pitch: f32 = 0.01, decay: f32 = 0.05, body: f32 = 0.6,
+        /// ノイズの基本量・ノイズの時定数・ノイズの HPF (Hz)・三角波
+        noise: f32 = 0.4, noise_t: f32 = 0.08, hp: f32 = 1500.0, tri: bool = false,
+        /// ゲートリバーブのゲートが閉じるまで (秒、0 で無し)
+        gate: f32 = 0.0
+    }
+);
+
+patch_struct!(
+    /// キット: クラップ
+    ClapDef, ClapPatch, always [] {
+        /// バンドパス (Hz)・レゾナンス・前打ちの区間 (秒)・間隔・余韻の時定数・余韻の音量・音量
+        bp: f32 = 1100.0, q: f32 = 0.35, win: f32 = 0.03, gap: f32 = 0.01, tail: f32 = 0.1, level: f32 = 0.7, gain: f32 = 1.0
+    }
+);
+
+patch_struct!(
+    /// キット: ハット・オープンハット・クラッシュ・ライド
+    CymbalDef, CymbalPatch, always [] {
+        /// フィルタの倍率・金属音の割合 (ライドは ride_mix)・金属音の周波数の倍率・減衰の倍率・音量 (ライドは ride_gain)
+        filter: f32 = 1.0, mix: f32 = 0.4, ride_mix: f32 = 0.8, metal: f32 = 1.0, decay: f32 = 1.0, gain: f32 = 1.0, ride_gain: f32 = 1.0
+    }
+);
+
+/// キットの合成の値 (種類ごとの表)。組み込みの 12 種は `builtin_kit`、データのキットは base の値に部分上書き
+#[derive(Debug, Clone, PartialEq)]
+pub struct KitDef {
+    /// 変種 (`var`) の表を引くキット
+    pub base: DrumKit,
+    pub kick: KickDef,
+    pub tom: TomDef,
+    pub snare: SnareDef,
+    pub clap: ClapDef,
+    pub cymbal: CymbalDef,
+}
+
+/// 組み込みのキットの表
+pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
+    use DrumKit as K;
+    // (終点 Hz, 掃引の初期量 (倍), ピッチの時定数, 減衰, クリック, クリックの時定数, 歪み, 三角波, 音量)
+    let (f, sweep, pitch, decay, click, click_t, drive, tri, gain) = match kit {
+        K::Basic => (48.0, 4.0, 0.03, 0.15, 0.6, 0.002, 1.4, false, 1.0),
+        K::House => (56.0, 6.0, 0.018, 0.11, 0.7, 0.003, 1.25, false, 1.0),
+        K::Trance => (50.0, 8.0, 0.025, 0.13, 0.5, 0.002, 1.6, false, 0.85),
+        K::Bigroom => (50.0, 9.0, 0.016, 0.21, 1.0, 0.004, 3.5, false, 0.45),
+        K::Euro => (62.0, 8.0, 0.01, 0.09, 1.2, 0.002, 2.0, false, 1.0),
+        K::Chip => (50.0, 3.0, 0.04, 0.15, 0.0, 0.002, 1.0, true, 1.0),
+        K::Techno => (50.0, 5.5, 0.018, 0.12, 0.9, 0.0025, 1.8, false, 0.9),
+        K::Deep => (52.0, 4.0, 0.024, 0.13, 0.3, 0.003, 1.15, false, 1.0),
+        K::Dub => (46.0, 5.5, 0.026, 0.18, 0.55, 0.003, 1.5, false, 0.9),
+        K::Retro => (57.0, 6.0, 0.017, 0.105, 0.8, 0.003, 1.3, false, 1.0),
+        K::Disco => (58.0, 6.0, 0.016, 0.1, 0.6, 0.003, 1.2, false, 1.0),
+        // 掃引が速く短い (8 分以内で -20 dB)。頭のクリックを強く
+        K::Psy => (52.0, 7.0, 0.014, 0.075, 1.1, 0.0025, 1.7, false, 0.95),
+        K::Data(_) => unreachable!("データのキットは DrumKit::def で引く"),
+    };
+    // アタックの歪み (docs/sound_design.md「キックのキレ」)
+    let (punch, punch_t) = kick_punch(kit);
+    let kick = KickDef {
+        f,
+        sweep,
+        pitch,
+        decay,
+        click,
+        click_t,
+        drive,
+        tri,
+        gain,
+        punch,
+        punch_t,
+    };
+    let (f, drop, pitch, decay, noise, tri) = match kit {
+        K::Basic => (110.0, 0.8, 0.06, 0.15, 0.2, false),
+        // コンガ風: 高く、ピッチの落ちが小さい
+        K::House => (165.0, 0.35, 0.03, 0.11, 0.05, false),
+        K::Trance => (125.0, 0.7, 0.06, 0.17, 0.15, false),
+        // トライバルの低いタム
+        K::Bigroom => (85.0, 1.3, 0.05, 0.22, 0.25, false),
+        // シンセタム (大きく落ちる)
+        K::Euro => (140.0, 1.0, 0.07, 0.16, 0.2, false),
+        K::Chip => (140.0, 1.5, 0.05, 0.12, 0.0, true),
+        K::Techno => (100.0, 0.9, 0.05, 0.14, 0.2, false),
+        // コンガ風 (ハウスより少し低く丸い)
+        K::Deep => (150.0, 0.3, 0.035, 0.13, 0.04, false),
+        K::Dub => (115.0, 0.7, 0.05, 0.16, 0.12, false),
+        // シンセタム (Simmons 風: 大きく落ちる)
+        K::Retro => (150.0, 1.2, 0.08, 0.2, 0.15, false),
+        // コンガ風 (高く、ピッチの落ちが小さく短い)
+        K::Disco => (175.0, 0.3, 0.03, 0.1, 0.05, false),
+        // 中くらいの高さのトライバルのタム
+        K::Psy => (120.0, 0.8, 0.04, 0.12, 0.15, false),
+        K::Data(_) => unreachable!(),
+    };
+    let tom = TomDef {
+        f,
+        drop,
+        pitch,
+        decay,
+        noise,
+        tri,
+    };
+    // (胴 Hz, 掃引 Hz, ピッチの時定数, 胴の減衰, 胴の量, ノイズの基本量, ノイズの時定数, ノイズの HPF, 三角波)
+    let (f, sweep, pitch, decay, body, noise, noise_t, hp, tri) = match kit {
+        K::Basic => (185.0, 120.0, 0.01, 0.05, 0.6, 0.4, 0.08, 1500.0, false),
+        K::House => (200.0, 140.0, 0.008, 0.04, 0.45, 0.5, 0.07, 2200.0, false),
+        K::Trance => (190.0, 120.0, 0.01, 0.06, 0.5, 0.45, 0.12, 1800.0, false),
+        K::Bigroom => (175.0, 160.0, 0.012, 0.08, 0.8, 0.5, 0.15, 1200.0, false),
+        K::Euro => (230.0, 150.0, 0.006, 0.035, 0.55, 0.5, 0.06, 2500.0, false),
+        K::Chip => (220.0, 200.0, 0.02, 0.03, 0.25, 0.6, 0.06, 800.0, true),
+        K::Techno => (195.0, 130.0, 0.009, 0.04, 0.4, 0.5, 0.09, 2000.0, false),
+        K::Deep => (190.0, 120.0, 0.01, 0.05, 0.5, 0.45, 0.08, 1800.0, false),
+        // 胴を太く長く、ノイズの尾を長く (ハーフタイムの 3 拍目の 1 発で空間を埋める)
+        K::Dub => (180.0, 140.0, 0.012, 0.08, 0.7, 0.5, 0.16, 1400.0, false),
+        // ゲートリバーブ: ノイズの尾をほとんど減衰させず (0.5 秒)、GATE_SEC で急に切る
+        K::Retro => (195.0, 130.0, 0.01, 0.07, 0.55, 0.45, 0.5, 1000.0, false),
+        K::Disco => (205.0, 140.0, 0.008, 0.05, 0.5, 0.5, 0.09, 2000.0, false),
+        K::Psy => (200.0, 140.0, 0.008, 0.04, 0.45, 0.5, 0.08, 2200.0, false),
+        K::Data(_) => unreachable!(),
+    };
+    let gate = if kit == K::Retro { GATE_SEC } else { 0.0 };
+    let snare = SnareDef {
+        f,
+        sweep,
+        pitch,
+        decay,
+        body,
+        noise,
+        noise_t,
+        hp,
+        tri,
+        gate,
+    };
+    let (bp, q, win, gap, tail, level, gain) = clap_shape(kit);
+    let clap = ClapDef {
+        bp,
+        q,
+        win,
+        gap,
+        tail,
+        level,
+        gain,
+    };
+    // (フィルタの倍率, 金属音の割合, 金属音の周波数の倍率, 減衰の倍率, 音量)
+    let hat = |ride: bool| match kit {
+        K::Basic => (1.0, if ride { 0.8 } else { 0.4 }, 1.0, 1.0, 1.0),
+        K::House => (1.25, if ride { 0.6 } else { 0.2 }, 1.0, 0.9, 1.0),
+        K::Trance => (1.1, if ride { 0.7 } else { 0.35 }, 1.08, 1.25, 1.0),
+        K::Bigroom => (0.85, if ride { 0.6 } else { 0.25 }, 0.93, 1.1, 1.0),
+        K::Euro => (1.0, if ride { 0.9 } else { 0.6 }, 1.3, 0.85, 1.0),
+        K::Chip => (1.0, 0.0, 1.0, 0.6, if ride { 0.35 } else { 0.9 }),
+        K::Techno => (0.9, if ride { 0.85 } else { 0.45 }, 1.15, 1.0, 1.0),
+        K::Deep => (1.0, if ride { 0.55 } else { 0.15 }, 1.0, 0.9, 1.0),
+        K::Dub => (0.9, if ride { 0.6 } else { 0.2 }, 1.0, 1.0, 1.0),
+        K::Retro => (1.0, if ride { 0.6 } else { 0.3 }, 1.0, 0.9, 1.0),
+        K::Disco => (1.15, if ride { 0.55 } else { 0.25 }, 1.0, 0.85, 1.0),
+        // 明るく金属的 (16 分のハットが前に出る)、短め
+        K::Psy => (1.2, if ride { 0.8 } else { 0.45 }, 1.2, 0.85, 1.0),
+        K::Data(_) => unreachable!(),
+    };
+    let ((filter, mix, metal, decay, gain), (_, ride_mix, _, _, ride_gain)) =
+        (hat(false), hat(true));
+    let cymbal = CymbalDef {
+        filter,
+        mix,
+        ride_mix,
+        metal,
+        decay,
+        gain,
+        ride_gain,
+    };
+    KitDef {
+        base: kit,
+        kick,
+        tom,
+        snare,
+        clap,
+        cymbal,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1955,6 +2279,7 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
         K::Retro => (1200.0, 0.35, 0.025, 0.01, 0.12, 0.6, 1.0),
         K::Disco => (1300.0, 0.4, 0.03, 0.009, 0.1, 0.55, 1.0),
         K::Psy => (1200.0, 0.35, 0.026, 0.009, 0.11, 0.6, 0.95),
+        K::Data(_) => unreachable!(),
     }
 }
 
@@ -1974,6 +2299,7 @@ fn kick_punch(kit: DrumKit) -> (f32, f32) {
         K::Dub => (1.0, 0.01),
         K::Retro => (3.0, 0.012),
         K::Psy => (2.0, 0.008),
+        K::Data(_) => unreachable!(),
     }
 }
 
@@ -2025,7 +2351,7 @@ impl DrumParams {
         if self.var == 0 {
             return (p, 1.0);
         }
-        let (dt, md, dtone, db) = drum_var(self.kit, self.kind, self.var);
+        let (dt, md, dtone, db) = drum_var(self.kit.builtin(), self.kind, self.var);
         p.tune += dt;
         p.decay *= md;
         p.tone = (p.tone + dtone).clamp(0.0, 1.0);
@@ -2036,7 +2362,7 @@ impl DrumParams {
     /// (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンをこの分だけ早める。譜面上は拍の上のまま)
     pub fn preroll(&self) -> f32 {
         if self.kind == DrumKind::Clap && !self.reverse {
-            clap_shape(self.kit).2
+            self.kit.def().clap.win
         } else {
             0.0
         }
@@ -2761,6 +3087,8 @@ impl InstrumentRt for Synth {
 
 pub(crate) struct Drum {
     p: DrumParams,
+    /// キットの合成の値 (作るときに 1 回引く)
+    def: KitDef,
     voices: Vec<DrumVoice>,
     /// 逆再生用のバッファ (ボイスごと。発音時に音長ぶんを合成して後ろから読む。容量は使い回す)
     rev: Vec<Vec<f32>>,
@@ -2857,8 +3185,14 @@ struct DrumVoice {
 
 impl Drum {
     pub(crate) fn new(p: &DrumParams, seed: u32, sr: f32) -> Drum {
+        Drum::with_def(p, p.kit.def(), seed, sr)
+    }
+
+    /// キットの値を直接渡す (読み込み前のデータのキットの試し鳴らし)
+    pub(crate) fn with_def(p: &DrumParams, def: KitDef, seed: u32, sr: f32) -> Drum {
         Drum {
             p: p.clone(),
+            def,
             voices: vec![DrumVoice::default(); 4],
             rev: vec![vec![]; 4],
             sr,
@@ -2915,26 +3249,13 @@ impl InstrumentRt for Drum {
             mmul: 1.0,
             ..Default::default()
         };
-        use DrumKit as K;
-        let kit = p.kit;
         match p.kind {
             DrumKind::Kick => {
                 // (終点 Hz, 掃引の初期量 (倍), ピッチの時定数, 減衰, クリック, クリックの時定数, 歪み, 三角波, 音量)
-                let (f, sw, pt, at, click, ct, drive, tri, gain) = match kit {
-                    K::Basic => (48.0, 4.0, 0.03, 0.15, 0.6, 0.002, 1.4, false, 1.0),
-                    K::House => (56.0, 6.0, 0.018, 0.11, 0.7, 0.003, 1.25, false, 1.0),
-                    K::Trance => (50.0, 8.0, 0.025, 0.13, 0.5, 0.002, 1.6, false, 0.85),
-                    K::Bigroom => (50.0, 9.0, 0.016, 0.21, 1.0, 0.004, 3.5, false, 0.45),
-                    K::Euro => (62.0, 8.0, 0.01, 0.09, 1.2, 0.002, 2.0, false, 1.0),
-                    K::Chip => (50.0, 3.0, 0.04, 0.15, 0.0, 0.002, 1.0, true, 1.0),
-                    K::Techno => (50.0, 5.5, 0.018, 0.12, 0.9, 0.0025, 1.8, false, 0.9),
-                    K::Deep => (52.0, 4.0, 0.024, 0.13, 0.3, 0.003, 1.15, false, 1.0),
-                    K::Dub => (46.0, 5.5, 0.026, 0.18, 0.55, 0.003, 1.5, false, 0.9),
-                    K::Retro => (57.0, 6.0, 0.017, 0.105, 0.8, 0.003, 1.3, false, 1.0),
-                    K::Disco => (58.0, 6.0, 0.016, 0.1, 0.6, 0.003, 1.2, false, 1.0),
-                    // 掃引が速く短い (8 分以内で -20 dB)。頭のクリックを強く
-                    K::Psy => (52.0, 7.0, 0.014, 0.075, 1.1, 0.0025, 1.7, false, 0.95),
-                };
+                let k = &self.def.kick;
+                let (f, sw, pt, at, click, ct, drive, tri, gain) = (
+                    k.f, k.sweep, k.pitch, k.decay, k.click, k.click_t, k.drive, k.tri, k.gain,
+                );
                 v.f_end = f * tm;
                 v.fd = v.f_end * sw;
                 v.pcoef = tau(pt);
@@ -2942,36 +3263,16 @@ impl InstrumentRt for Drum {
                 v.namp = click * p.tone;
                 v.ncoef = tau(ct);
                 (v.drive, v.tri, v.gain) = (drive, tri, gain);
-                if kit != K::Basic {
-                    v.norm = 1.4f32.tanh() / drive.tanh();
-                }
+                // 歪みで変わる音量の補正 (basic の歪み 1.4 では 1)
+                v.norm = 1.4f32.tanh() / drive.tanh();
                 // アタックの歪み (docs/sound_design.md「キックのキレ」): 量は tone 0.5 で 1 倍 (tone 0 のランブルには付かない)
-                let (kd, kt) = kick_punch(kit);
+                let (kd, kt) = (k.punch, k.punch_t);
                 v.kdrv = kd * 2.0 * p.tone;
                 v.kdc = tau(kt);
             }
             DrumKind::Tom => {
-                let (f, drop, pt, at, nz, tri) = match kit {
-                    K::Basic => (110.0, 0.8, 0.06, 0.15, 0.2, false),
-                    // コンガ風: 高く、ピッチの落ちが小さい
-                    K::House => (165.0, 0.35, 0.03, 0.11, 0.05, false),
-                    K::Trance => (125.0, 0.7, 0.06, 0.17, 0.15, false),
-                    // トライバルの低いタム
-                    K::Bigroom => (85.0, 1.3, 0.05, 0.22, 0.25, false),
-                    // シンセタム (大きく落ちる)
-                    K::Euro => (140.0, 1.0, 0.07, 0.16, 0.2, false),
-                    K::Chip => (140.0, 1.5, 0.05, 0.12, 0.0, true),
-                    K::Techno => (100.0, 0.9, 0.05, 0.14, 0.2, false),
-                    // コンガ風 (ハウスより少し低く丸い)
-                    K::Deep => (150.0, 0.3, 0.035, 0.13, 0.04, false),
-                    K::Dub => (115.0, 0.7, 0.05, 0.16, 0.12, false),
-                    // シンセタム (Simmons 風: 大きく落ちる)
-                    K::Retro => (150.0, 1.2, 0.08, 0.2, 0.15, false),
-                    // コンガ風 (高く、ピッチの落ちが小さく短い)
-                    K::Disco => (175.0, 0.3, 0.03, 0.1, 0.05, false),
-                    // 中くらいの高さのトライバルのタム
-                    K::Psy => (120.0, 0.8, 0.04, 0.12, 0.15, false),
-                };
+                let k = &self.def.tom;
+                let (f, drop, pt, at, nz, tri) = (k.f, k.drop, k.pitch, k.decay, k.noise, k.tri);
                 v.f_end = f * tm;
                 v.fd = v.f_end * drop;
                 v.pcoef = tau(pt);
@@ -2982,24 +3283,12 @@ impl InstrumentRt for Drum {
             }
             DrumKind::Snare => {
                 // (胴 Hz, 掃引 Hz, ピッチの時定数, 胴の減衰, 胴の量, ノイズの基本量, ノイズの時定数, ノイズの HPF, 三角波)
-                let (f, sw, pt, at, body, nb, nt, hp, tri) = match kit {
-                    K::Basic => (185.0, 120.0, 0.01, 0.05, 0.6, 0.4, 0.08, 1500.0, false),
-                    K::House => (200.0, 140.0, 0.008, 0.04, 0.45, 0.5, 0.07, 2200.0, false),
-                    K::Trance => (190.0, 120.0, 0.01, 0.06, 0.5, 0.45, 0.12, 1800.0, false),
-                    K::Bigroom => (175.0, 160.0, 0.012, 0.08, 0.8, 0.5, 0.15, 1200.0, false),
-                    K::Euro => (230.0, 150.0, 0.006, 0.035, 0.55, 0.5, 0.06, 2500.0, false),
-                    K::Chip => (220.0, 200.0, 0.02, 0.03, 0.25, 0.6, 0.06, 800.0, true),
-                    K::Techno => (195.0, 130.0, 0.009, 0.04, 0.4, 0.5, 0.09, 2000.0, false),
-                    K::Deep => (190.0, 120.0, 0.01, 0.05, 0.5, 0.45, 0.08, 1800.0, false),
-                    // 胴を太く長く、ノイズの尾を長く (ハーフタイムの 3 拍目の 1 発で空間を埋める)
-                    K::Dub => (180.0, 140.0, 0.012, 0.08, 0.7, 0.5, 0.16, 1400.0, false),
-                    // ゲートリバーブ: ノイズの尾をほとんど減衰させず (0.5 秒)、GATE_SEC で急に切る
-                    K::Retro => (195.0, 130.0, 0.01, 0.07, 0.55, 0.45, 0.5, 1000.0, false),
-                    K::Disco => (205.0, 140.0, 0.008, 0.05, 0.5, 0.5, 0.09, 2000.0, false),
-                    K::Psy => (200.0, 140.0, 0.008, 0.04, 0.45, 0.5, 0.08, 2200.0, false),
-                };
-                if kit == K::Retro {
-                    v.gate = (GATE_SEC * dm * sr) as u32;
+                let k = &self.def.snare;
+                let (f, sw, pt, at, body, nb, nt, hp, tri) = (
+                    k.f, k.sweep, k.pitch, k.decay, k.body, k.noise, k.noise_t, k.hp, k.tri,
+                );
+                if k.gate > 0.0 {
+                    v.gate = (k.gate * dm * sr) as u32;
                     v.gcoef = tau(0.012);
                 }
                 v.f_end = f * tm;
@@ -3012,7 +3301,9 @@ impl InstrumentRt for Drum {
                 (v.mix, v.tri) = (body, tri);
             }
             DrumKind::Clap => {
-                let (bp, q, win, gap, tail, lev, gain) = clap_shape(kit);
+                let c = &self.def.clap;
+                let (bp, q, win, gap, tail, lev, gain) =
+                    (c.bp, c.q, c.win, c.gap, c.tail, c.level, c.gain);
                 v.svf.set(bp * tm, q, sr);
                 // 余韻の時定数は発音時の decay (変種を当てた値) で決める
                 (v.cwin, v.cgap, v.ctail, v.clev, v.gain) =
@@ -3031,21 +3322,13 @@ impl InstrumentRt for Drum {
                 };
                 let ride = p.kind == DrumKind::Ride;
                 // (フィルタの倍率, 金属音の割合, 金属音の周波数の倍率, 減衰の倍率, 音量)
-                let (fm, mix, mm, tmul, gain) = match kit {
-                    K::Basic => (1.0, if ride { 0.8 } else { 0.4 }, 1.0, 1.0, 1.0),
-                    K::House => (1.25, if ride { 0.6 } else { 0.2 }, 1.0, 0.9, 1.0),
-                    K::Trance => (1.1, if ride { 0.7 } else { 0.35 }, 1.08, 1.25, 1.0),
-                    K::Bigroom => (0.85, if ride { 0.6 } else { 0.25 }, 0.93, 1.1, 1.0),
-                    K::Euro => (1.0, if ride { 0.9 } else { 0.6 }, 1.3, 0.85, 1.0),
-                    K::Chip => (1.0, 0.0, 1.0, 0.6, if ride { 0.35 } else { 0.9 }),
-                    K::Techno => (0.9, if ride { 0.85 } else { 0.45 }, 1.15, 1.0, 1.0),
-                    K::Deep => (1.0, if ride { 0.55 } else { 0.15 }, 1.0, 0.9, 1.0),
-                    K::Dub => (0.9, if ride { 0.6 } else { 0.2 }, 1.0, 1.0, 1.0),
-                    K::Retro => (1.0, if ride { 0.6 } else { 0.3 }, 1.0, 0.9, 1.0),
-                    K::Disco => (1.15, if ride { 0.55 } else { 0.25 }, 1.0, 0.85, 1.0),
-                    // 明るく金属的 (16 分のハットが前に出る)、短め
-                    K::Psy => (1.2, if ride { 0.8 } else { 0.45 }, 1.2, 0.85, 1.0),
+                let c = &self.def.cymbal;
+                let (mix, gain) = if ride {
+                    (c.ride_mix, c.ride_gain)
+                } else {
+                    (c.mix, c.gain)
                 };
+                let (fm, mm, tmul) = (c.filter, c.metal, c.decay);
                 v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
                 // 膨らみのカーブを使う逆再生は、減衰を音長ぶん伸ばす (形は swell で付ける)
                 let stretch = if p.reverse && p.swell > 0.0 {

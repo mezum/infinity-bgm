@@ -10,16 +10,17 @@ use std::time::Instant;
 
 const USAGE: &str = "使い方:
   infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--pause-after 秒] [--scrub-after 秒]   (GUI)
-  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24]
+  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24] [--save-dir DIR]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto] [--stretch auto|off]
-  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率]
+  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率] [--save-dir DIR]
   infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--no-ftz] [--no-fx]
-  infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats]
+  infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats] [--save-dir DIR]
 
 トランジションの種類: cut, long_mix, filter_sweep, echo_out, reverb_out, scratch, roll
 テンポの伸縮 (--stretch): auto = 次の曲へゆっくり寄せ、カットイン系で歩み寄る (既定)、off = 伸縮しない、
   倍率 (0.95〜1.05、mix のみ) = 再生中の曲を常にその倍率で鳴らす (検証用)
+--save-dir DIR: 譜面の保存先 (既定 ./scores)。どのコマンドでも DIR/plugins/ のデータのプリセット・キットを読む
 明るさ (--mood): 1 = very-dark (とても暗い), 2 = dark, 3 = neutral (中間), 4 = bright, 5 = very-bright (とても明るい), auto (おまかせ、既定)";
 
 /// `--stretch` の値
@@ -52,12 +53,32 @@ fn main() -> ExitCode {
     if let Some(w) = infinity_bgm::DEBUG_BUILD_WARNING {
         eprintln!("\n*** 警告: {w} ***\n");
     }
+    // データのプリセット・キット: どの入口でも保存先 (--save-dir か既定) の plugins/ から読む。読めないものは知らせて続ける
+    let save_dir = args
+        .windows(2)
+        .find(|w| w[0] == "--save-dir")
+        .map(|w| w[1].clone());
+    let plugins = save_dir
+        .as_ref()
+        .map_or_else(engine::default_save_dir, Into::into)
+        .join("plugins");
+    for e in infinity_bgm::plugins::load(&plugins) {
+        eprintln!("プラグイン: {e}");
+    }
+    // play・GUI 以外は保存先を使わないので、--save-dir を外して渡す
+    let rest = || -> Vec<String> {
+        let mut v = args[1..].to_vec();
+        if let Some(i) = v.iter().position(|a| a == "--save-dir") {
+            v.drain(i..(i + 2).min(v.len()));
+        }
+        v
+    };
     let result = match args.first().map(String::as_str) {
-        Some("render") => cmd_render(&args[1..]),
-        Some("mix") => cmd_mix(&args[1..]),
+        Some("render") => cmd_render(&rest()),
+        Some("mix") => cmd_mix(&rest()),
         Some("play") => cmd_play(&args[1..]),
-        Some("generate") => cmd_generate(&args[1..]),
-        Some("bench") => cmd_bench(&args[1..]),
+        Some("generate") => cmd_generate(&rest()),
+        Some("bench") => cmd_bench(&rest()),
         Some("gui") => infinity_bgm::ui::run(&args[1..]),
         None => infinity_bgm::ui::run(&args),
         Some(a) if a.starts_with("--") => infinity_bgm::ui::run(&args),

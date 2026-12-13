@@ -70,6 +70,8 @@ macro_rules! serialize_non_default {
 }
 
 pub mod fx;
+/// 保存先の plugins/ から読むデータのプリセット・キット
+pub mod plugins;
 pub mod render;
 pub mod score;
 pub mod synth;

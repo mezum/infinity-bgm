@@ -1975,6 +1975,16 @@ fn set_min_window_size(_w: f64, _h: f64) {}
 
 /// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
+/// 読めなかったプラグインのファイル (下端の赤い行に最初の 1 件と件数。全部は標準エラーに出ている)
+fn plugin_error() -> Option<String> {
+    let e = crate::plugins::errors();
+    let first = e.first()?;
+    Some(match e.len() {
+        1 => format!("プラグイン: {first}"),
+        n => format!("プラグイン: {first} (ほか {} 件。標準エラーを参照)", n - 1),
+    })
+}
+
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
         seed: engine::time_seed(), // 起動のたびに違う曲順
@@ -2118,7 +2128,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         device: cfg.device.clone(),
         transition: cfg.transition,
         // デバッグビルドの警告は他のエラーが無いときの下端の赤い行に出し続ける (窓のタイトルにも出す)
-        startup_error: startup_error.or(crate::DEBUG_BUILD_WARNING.map(String::from)),
+        startup_error: startup_error
+            .or(crate::DEBUG_BUILD_WARNING.map(String::from))
+            .or(plugin_error()),
         mood,
         display_offset: cfg.display_offset,
         genres,
