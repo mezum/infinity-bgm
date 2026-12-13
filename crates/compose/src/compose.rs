@@ -866,6 +866,8 @@ pub(crate) struct ArrangeDef {
     pub(crate) fall: bool,
     /// ブリッジ (C メロ) でアルペジオを鳴らす
     pub(crate) bridge_arp: bool,
+    /// ブレイクの後半に裏打ちのハットを入れる
+    pub(crate) break_hat: bool,
 }
 
 #[derive(Debug)]
@@ -4176,10 +4178,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.hold("pad", "fx.width.amount", e, 1.3);
                 b.hold(keys, "fx.reverb.mix", e, if house { 0.2 } else { 0.3 });
             }
-            if matches!(
-                g,
-                Genre::House | Genre::Techno | Genre::DeepHouse | Genre::NuDisco
-            ) {
+            if g.def().arrange.break_hat {
                 b.put("hat", "offbeat", a + half, n - half);
             }
         }
