@@ -1480,7 +1480,8 @@ impl Dj {
                 self.rand();
             }
         }
-        let ahead = |bar: usize| a.meta.bars[bar] as f64 >= self.pos;
+        // 曲の外の小節は「過ぎている」扱い (次の小節から)
+        let ahead = |bar: usize| a.meta.bars.get(bar).is_some_and(|&f| f as f64 >= self.pos);
         let q = Bars {
             bars: nb,
             mix_out: kout,
@@ -1507,8 +1508,10 @@ impl Dj {
                     s = if overlap { kb.div_ceil(8) * 8 } else { kb };
                 }
                 // 重ねる種類は、テンポを寄せられて、B の曲が重ねる長さより長いこと
+                // 開始を過ぎていて次のフレーズの頭が曲の外になったら重ねない (テンポの見込みは曲の中の小節でしか引けない)
                 let ok = if overlap {
-                    overlap_ok_at(s)
+                    s <= nb
+                        && overlap_ok_at(s)
                         && d.fits(&q, s, n)
                         && b.bar_beat(bi) + m * (a.bar_beat(s + n) - a.bar_beat(s)) <= b_beats
                 } else {
@@ -2081,6 +2084,24 @@ mod tests {
             }
         }
         (pcm, dj.last_transition().unwrap())
+    }
+
+    /// 重ねる種類の開始位置を過ぎていて、次のフレーズの頭が曲の外になる (短い曲): 落ちずに重ねない種類にする。
+    /// 以前は開始小節を曲の外のまま調べてパニックしていた
+    #[test]
+    fn overlap_past_the_last_phrase_falls_back() {
+        for forced in [Some(TransitionKind::LongMix), None] {
+            let mut dj = Dj::new(1);
+            let a = dummy(128.0, 12);
+            dj.push(a.clone());
+            dj.seek(a.meta.bars[9] as f64);
+            dj.push(dummy(128.0, 12));
+            dj.set_transition(forced);
+            let (a, b) = (dj.cur.clone().unwrap(), dj.next.clone().unwrap());
+            let p = dj.choose(&a, &b);
+            assert!(!p.kind.overlaps() && p.bar <= 12, "{p:?}");
+            assert_eq!(p.wanted, forced.filter(|&k| k != p.kind));
+        }
     }
 
     /// プラグイン (dj-brake) は名前で指定でき、自動選択には入らない
