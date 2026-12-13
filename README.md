@@ -865,6 +865,11 @@ mods:
 見本は [`examples/plugins/example/basic/sounds.yaml`](examples/plugins/example/basic/sounds.yaml)。読めないファイルは標準エラー (と GUI の下端) に
 ファイル名と行を出して読み飛ばす。プラグインのプリセットを使った譜面は、そのプラグインが無い環境ではエラーで開けない。詳しくは `docs/plugins.md` 4.1.9。
 
+同じ場所の `*.wasm` は WASM のエフェクト・音源で、譜面の `type: 作者名/プラグイン名/名前` で使える (見本は `crates/plugins/fx-gain` と
+[`examples/plugins/example/basic/gain.wasm`](examples/plugins/example/basic/gain.wasm))。プラグインにはファイル・ネットワーク・時刻を渡さない。
+止まった (パニック・時間切れ) プラグインはその後ずっと無音になる。書き方は `docs/plugins.md` 3.5。
+組み込みの `eq`・`phaser`・`hardclip`・`fm4` も本体に埋め込んだ WASM (`crates/core/wasm/builtin.wasm`、`scripts/build-wasm.sh` で作る) で動く。
+
 #### 逆再生 (`reverse: true`) と小節頭で終わる FX
 
 `reverse: true` のドラムは、ノートオンでノートの音長ぶん (最大 8 秒) を先に合成してボイスごとのバッファに置き、後ろから読む。順方向のアタックが音長の終わりに来て、**音長の終わりのサンプルでちょうど切れる** (逆再生の頭はフェードインしてクリックを消す)。長く膨らませたいときは `decay` を伸ばす (クラッシュなら 3 程度)。`swell: x` (0 で無効) を書くと音長の中の位置で音量を (位置)^x 倍し、シンバル系は減衰を音長ぶん伸ばす: どんな音長でも後半に立ち上がる同じ形になる (リバースシンバルは 3)。バッファは発音時に確保して以後使い回す (サンプル単位の確保なし)。ブロックサイズに依らず同じ PCM になる。

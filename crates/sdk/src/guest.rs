@@ -1,0 +1,414 @@
+//! WASM プラグインのゲスト側の糊 (docs/plugins.md 「WASM プラグインの書き方」)。プラグインのクレートは
+//! `ibgm_sdk::export_plugin!(register);` と書くだけで、`register` が登録した種類 (エフェクト・音源) を本体から呼べる形で公開する。
+//!
+//! 境界 (ABI。インポートは無し、関数は全部ゲストが公開する):
+//! - `ibgm_init() -> u64`: 登録簿を作り、マニフェスト (下) の (ptr << 32 | len) を返す
+//! - `ibgm_alloc(n) -> ptr`: 本体が書くバッファ (パラメータ・トリガー) を確保する
+//! - `ibgm_create(kind, sr, seed, pp, pn, tp, tn) -> u64`: 種類の番号 (マニフェストの並び) の実行時のものを作る。
+//!   パラメータは `params()` の並びで (`pp`, `pn` バイト。符号化は [`decode_params`])、トリガーは u64 の並び (`tp`, `tn` 個)。
+//!   成功は 0、失敗はエラー文の (ptr << 32 | len)
+//! - `ibgm_io() -> ptr`: 入出力のバッファ `[f32; 4 * MAX_BLOCK]` (l, r, sc の l, sc の r)
+//! - `ibgm_set(i, v)`・`ibgm_control(sr, spb, beat, frame)`
+//! - エフェクト: `ibgm_process(n, flags, sr, spb, beat, frame, cframe)` (io の l・r をその場で)
+//! - 音源: `ibgm_note_on(id, midi (NaN なら None), vel, legato, len, pre)`・`ibgm_note_off(id)`・
+//!   `ibgm_render(n, flags, sr, spb, beat, cframe)` (io の l・r に書く)
+//! - flags: 1 = sc あり、2 = 先に `control` を呼ぶ (その Ctx の frame は cframe)。呼び出しの回数を半分にするため、
+//!   本体は `control` を次の `process`・`render` に載せて送る
+//!
+//! 1 つの WASM のインスタンスが持つ実行時のものは 1 つだけ (本体はエフェクト・音源ごとにインスタンスを作る)。
+//!
+//! マニフェスト (UTF-8、1 行 1 項目、タブ区切り):
+//! `sdk <版>` / `effect <名前> <none|signal|notes|notes_self>` / `instrument <名前>` /
+//! `param <名前> <num|int|bool|text|choice> <既定値> [<選択肢>…]` (param は直前の種類のもの)
+
+use crate::{
+    Ctx, Effect, Instrument, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Source, Value,
+};
+use std::cell::UnsafeCell;
+
+enum Rt {
+    Fx(Box<dyn Effect>),
+    Inst(Box<dyn Instrument>),
+}
+
+struct Guest {
+    reg: Registry,
+    /// マニフェストの並びの種類 (エフェクト → 音源)
+    kinds: usize,
+    rt: Option<Rt>,
+    /// 返す文字列 (マニフェスト・エラー) を置いておく
+    msg: String,
+    ctx: Ctx,
+}
+
+/// wasm32 はスレッドが無く、本体は呼び出しを重ねないので、可変の大域を直に使う
+struct Global<T>(UnsafeCell<T>);
+// SAFETY: 上の通り、同時に触るスレッドが無い
+unsafe impl<T> Sync for Global<T> {}
+
+static G: Global<Option<Guest>> = Global(UnsafeCell::new(None));
+static IO: Global<[f32; 4 * MAX_BLOCK]> = Global(UnsafeCell::new([0.0; 4 * MAX_BLOCK]));
+
+#[allow(clippy::mut_from_ref)]
+fn g() -> &'static mut Guest {
+    // SAFETY: 上の通り、同時に 2 つの参照は作られない。init の前に呼ばれたら止める
+    unsafe { (*G.0.get()).as_mut().expect("ibgm_init の前") }
+}
+
+fn io() -> &'static mut [f32; 4 * MAX_BLOCK] {
+    // SAFETY: g() と同じ
+    unsafe { &mut *IO.0.get() }
+}
+
+fn pack(s: &str) -> u64 {
+    ((s.as_ptr() as u64) << 32) | s.len() as u64
+}
+
+pub fn init(register: fn(&mut Registry) -> Result<(), String>) -> u64 {
+    let mut reg = Registry::new();
+    let mut m = format!("sdk\t{}\n", crate::SDK_VERSION);
+    if let Err(e) = register(&mut reg) {
+        m = format!("error\t{e}\n");
+    }
+    let mut kinds = 0;
+    let param_lines = |m: &mut String, ps: &[ParamDesc]| {
+        for p in ps {
+            let (t, v) = match p.default {
+                Param::Num(v) => ("num", v.to_string()),
+                Param::Int(v) => ("int", v.to_string()),
+                Param::Bool(v) => ("bool", v.to_string()),
+                Param::Text(s) => ("text", s.to_string()),
+                Param::Choice(s, all) => ("choice", format!("{s}\t{}", all.join("\t"))),
+            };
+            m.push_str(&format!("param\t{}\t{t}\t{v}\n", p.name));
+        }
+    };
+    for k in reg.effects() {
+        let src = match k.source() {
+            Source::None => "none",
+            Source::Signal => "signal",
+            Source::Notes {
+                self_if_empty: false,
+            } => "notes",
+            Source::Notes {
+                self_if_empty: true,
+            } => "notes_self",
+        };
+        m.push_str(&format!("effect\t{}\t{src}\n", k.name()));
+        param_lines(&mut m, k.params());
+        kinds += 1;
+    }
+    for k in reg.instruments() {
+        m.push_str(&format!("instrument\t{}\n", k.name()));
+        param_lines(&mut m, k.params());
+        kinds += 1;
+    }
+    let ctx = Ctx {
+        sr: 48_000.0,
+        spb: 24_000.0,
+        beat: 0.0,
+        frame: 0,
+    };
+    // SAFETY: g() と同じ
+    unsafe {
+        *G.0.get() = Some(Guest {
+            reg,
+            kinds,
+            rt: None,
+            msg: m,
+            ctx,
+        })
+    };
+    pack(&g().msg)
+}
+
+pub fn alloc(n: u32) -> *mut u8 {
+    // 作るときに 1 回だけ使う (インスタンスごとに数百バイト) ので解放しない
+    Vec::<u8>::with_capacity(n as usize).leak().as_mut_ptr()
+}
+
+/// パラメータの符号化 (本体が書く): 項目ごとに型の 1 バイト (0 数値・1 整数・2 真偽・3 文字列) と値
+/// (f32 LE 4 バイト / i64 LE 8 バイト / 1 バイト / u32 LE の長さ + UTF-8)
+pub fn decode_params(desc: &[ParamDesc], mut b: &[u8]) -> Result<ParamMap, String> {
+    let mut take = |n: usize| -> Result<&[u8], String> {
+        if b.len() < n {
+            return Err("パラメータの符号が途中で切れています".into());
+        }
+        let (h, t) = b.split_at(n);
+        b = t;
+        Ok(h)
+    };
+    let mut out = vec![];
+    for d in desc {
+        let v = match take(1)?[0] {
+            0 => Value::Num(f32::from_le_bytes(take(4)?.try_into().unwrap())),
+            1 => Value::Int(i64::from_le_bytes(take(8)?.try_into().unwrap())),
+            2 => Value::Bool(take(1)?[0] != 0),
+            3 => {
+                let n = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+                Value::Text(String::from_utf8_lossy(take(n)?).into_owned())
+            }
+            t => return Err(format!("パラメータの型 {t} は知りません")),
+        };
+        out.push((d.name, v));
+    }
+    Ok(ParamMap(out))
+}
+
+/// [`decode_params`] の逆 (本体が使う)
+pub fn encode_params(p: &ParamMap) -> Vec<u8> {
+    let mut b = vec![];
+    for (_, v) in &p.0 {
+        match v {
+            Value::Num(x) => {
+                b.push(0);
+                b.extend(x.to_le_bytes());
+            }
+            Value::Int(x) => {
+                b.push(1);
+                b.extend(x.to_le_bytes());
+            }
+            Value::Bool(x) => b.extend([2, *x as u8]),
+            Value::Text(s) => {
+                b.push(3);
+                b.extend((s.len() as u32).to_le_bytes());
+                b.extend(s.as_bytes());
+            }
+        }
+    }
+    b
+}
+
+/// # Safety
+/// pp・tp は本体が `alloc` で確保して書いた範囲
+pub unsafe fn create(
+    kind: u32,
+    sr: f32,
+    seed: u32,
+    pp: *const u8,
+    pn: u32,
+    tp: *const u64,
+    tn: u32,
+) -> u64 {
+    let g = g();
+    // SAFETY: 呼び出し側の約束
+    let (pb, trig) = unsafe {
+        (
+            std::slice::from_raw_parts(pp, pn as usize),
+            std::slice::from_raw_parts(tp, tn as usize).to_vec(),
+        )
+    };
+    let kind = kind as usize;
+    let n_fx = g.reg.effects().count();
+    let r = if kind < n_fx {
+        let k = g.reg.effects().nth(kind).unwrap();
+        decode_params(k.params(), pb)
+            .and_then(|p| k.create(&p, sr, trig))
+            .map(Rt::Fx)
+    } else if kind < g.kinds {
+        let k = g.reg.instruments().nth(kind - n_fx).unwrap();
+        decode_params(k.params(), pb)
+            .and_then(|p| k.create(&p, sr, seed))
+            .map(Rt::Inst)
+    } else {
+        Err(format!("種類の番号 {kind} がありません"))
+    };
+    match r {
+        Ok(rt) => {
+            g.rt = Some(rt);
+            0
+        }
+        Err(e) => {
+            g.msg = e;
+            pack(&g.msg)
+        }
+    }
+}
+
+pub fn io_ptr() -> *mut f32 {
+    io().as_mut_ptr()
+}
+
+pub fn set(i: u32, v: f32) {
+    match &mut g().rt {
+        Some(Rt::Fx(f)) => f.set(i as usize, v),
+        Some(Rt::Inst(x)) => x.set(i as usize, v),
+        None => {}
+    }
+}
+
+fn ctx(sr: f32, spb: f32, beat: f64, frame: u64) -> Ctx {
+    Ctx {
+        sr,
+        spb,
+        beat,
+        frame,
+    }
+}
+
+pub fn control(sr: f32, spb: f32, beat: f64, frame: u64) {
+    let g = g();
+    g.ctx = ctx(sr, spb, beat, frame);
+    match &mut g.rt {
+        Some(Rt::Fx(f)) => f.control(&g.ctx),
+        Some(Rt::Inst(x)) => x.control(&g.ctx),
+        None => {}
+    }
+}
+
+pub fn process(n: u32, flags: u32, sr: f32, spb: f32, beat: f64, frame: u64, cframe: u64) {
+    if flags & 2 != 0 {
+        control(sr, spb, beat, cframe);
+    }
+    let has_sc = flags & 1;
+    let n = (n as usize).min(MAX_BLOCK);
+    let (l, rest) = io().split_at_mut(MAX_BLOCK);
+    let (r, sc) = rest.split_at_mut(MAX_BLOCK);
+    let (sl, sr_) = sc.split_at(MAX_BLOCK);
+    let sc = (has_sc != 0).then(|| [&sl[..n], &sr_[..n]]);
+    if let Some(Rt::Fx(f)) = &mut g().rt {
+        f.process(&mut l[..n], &mut r[..n], sc, &ctx(sr, spb, beat, frame));
+    }
+}
+
+pub fn note_on(id: u32, midi: f32, vel: f32, legato: u32, len: u32, pre: u32) {
+    if let Some(Rt::Inst(x)) = &mut g().rt {
+        let midi = (!midi.is_nan()).then_some(midi);
+        x.note_on(id, midi, vel, legato != 0, len, pre);
+    }
+}
+
+pub fn note_off(id: u32) {
+    if let Some(Rt::Inst(x)) = &mut g().rt {
+        x.note_off(id);
+    }
+}
+
+pub fn render(n: u32, flags: u32, sr: f32, spb: f32, beat: f64, cframe: u64) {
+    if flags & 2 != 0 {
+        control(sr, spb, beat, cframe);
+    }
+    let n = (n as usize).min(MAX_BLOCK);
+    let (l, rest) = io().split_at_mut(MAX_BLOCK);
+    if let Some(Rt::Inst(x)) = &mut g().rt {
+        x.render(&mut l[..n], &mut rest[..n]);
+    }
+}
+
+/// プラグインのクレートの `lib.rs` に書く: `ibgm_sdk::export_plugin!(register);`。
+/// `wasm32` でビルドしたときだけ、本体から呼ぶ関数 (`ibgm_*`) を公開する (ネイティブのビルドには何も足さない)
+#[macro_export]
+macro_rules! export_plugin {
+    ($register:path) => {
+        #[cfg(target_arch = "wasm32")]
+        mod __ibgm_exports {
+            use super::*;
+            use $crate::guest as g;
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_init() -> u64 {
+                g::init($register)
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_alloc(n: u32) -> *mut u8 {
+                g::alloc(n)
+            }
+            #[unsafe(no_mangle)]
+            unsafe extern "C" fn ibgm_create(
+                kind: u32,
+                sr: f32,
+                seed: u32,
+                pp: *const u8,
+                pn: u32,
+                tp: *const u64,
+                tn: u32,
+            ) -> u64 {
+                unsafe { g::create(kind, sr, seed, pp, pn, tp, tn) }
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_io() -> *mut f32 {
+                g::io_ptr()
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_set(i: u32, v: f32) {
+                g::set(i, v)
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_control(sr: f32, spb: f32, beat: f64, frame: u64) {
+                g::control(sr, spb, beat, frame)
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_process(
+                n: u32,
+                flags: u32,
+                sr: f32,
+                spb: f32,
+                beat: f64,
+                frame: u64,
+                cframe: u64,
+            ) {
+                g::process(n, flags, sr, spb, beat, frame, cframe)
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_note_on(
+                id: u32,
+                midi: f32,
+                vel: f32,
+                legato: u32,
+                len: u32,
+                pre: u32,
+            ) {
+                g::note_on(id, midi, vel, legato, len, pre)
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_note_off(id: u32) {
+                g::note_off(id)
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_render(
+                n: u32,
+                flags: u32,
+                sr: f32,
+                spb: f32,
+                beat: f64,
+                cframe: u64,
+            ) {
+                g::render(n, flags, sr, spb, beat, cframe)
+            }
+        }
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn params_roundtrip() {
+        const D: &[ParamDesc] = &[
+            ParamDesc {
+                name: "a",
+                default: Param::Num(0.25),
+            },
+            ParamDesc {
+                name: "b",
+                default: Param::Int(-3),
+            },
+            ParamDesc {
+                name: "c",
+                default: Param::Bool(true),
+            },
+            ParamDesc {
+                name: "d",
+                default: Param::Text("日本語"),
+            },
+            ParamDesc {
+                name: "e",
+                default: Param::Choice("x", &["x", "y"]),
+            },
+        ];
+        let p = ParamMap::defaults(D);
+        let b = encode_params(&p);
+        assert_eq!(decode_params(D, &b).unwrap(), p);
+        assert!(decode_params(D, &b[..b.len() - 1]).is_err());
+    }
+}

@@ -12,8 +12,7 @@ ibgm-sdk.workspace = true
 ibgm-dsp.workspace = true
 ibgm-fx.workspace = true
 ibgm-osc.workspace = true
-# 本体に組み込むプラグイン (登録は fx.rs の registry)
-fx-hardclip.workspace = true
-inst-fm4.workspace = true
+# WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM は wasm/builtin.wasm)
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 serde.workspace = true
 serde-saphyr.workspace = true

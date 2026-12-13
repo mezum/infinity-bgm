@@ -79,6 +79,7 @@ pub mod synth;
 #[cfg(any(test, feature = "test-util"))]
 #[doc(hidden)]
 pub mod test_jobs;
+mod wasm;
 
 pub use render::{RenderMeta, Rendered, Renderer, SAMPLE_RATE, render};
 pub use score::Score;

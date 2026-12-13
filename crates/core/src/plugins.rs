@@ -1,6 +1,6 @@
-//! 保存先の `plugins/` から読むデータのプリセット・キット (docs/plugins.md 4.1.9)。
+//! 保存先の `plugins/` から読むデータのプリセット・キット (docs/plugins.md 4.1.9) と、WASM のエフェクト・音源 (4.1.26)。
 //!
-//! 構成は `plugins/{作者名}/{プラグイン名}/*.yaml`。ファイルを読むのは本体だけで、各プラグインのフォルダの中だけを読む
+//! 構成は `plugins/{作者名}/{プラグイン名}/*.yaml`・`*.wasm`。ファイルを読むのは本体だけで、各プラグインのフォルダの中だけを読む
 //! (シンボリックリンク・不正な名前のフォルダは辿らない)。中の名前は `作者名/プラグイン名/名前` で、フォルダと食い違う
 //! ファイルは読まない。
 //! 起動時に 1 回 `load` し、譜面の `preset:`・`kit:` の名前から引く。組み込みは今までどおりコードの
@@ -22,6 +22,8 @@ use std::sync::OnceLock;
 
 /// 1 ファイルの大きさの上限 (バイト)
 const MAX_FILE_BYTES: u64 = 256 * 1024;
+/// WASM の 1 ファイルの大きさの上限 (バイト)
+const MAX_WASM_BYTES: u64 = 16 << 20;
 /// 読むファイル数の上限
 const MAX_FILES: usize = 64;
 /// 1 ファイルのプリセット・キットの数の上限 (それぞれ)
@@ -35,6 +37,8 @@ struct Store {
     kits: Vec<(&'static str, KitDef)>,
     /// `genres:` のあるファイル (接頭辞, ファイル名, 中身)。ジャンルは作曲 (ibgm-compose) が読む
     genre_files: Vec<(String, String, String)>,
+    /// WASM の種類 (登録簿 `fx::registry` が最後に足す)
+    wasm: Vec<crate::wasm::Kind>,
     errors: Vec<String>,
 }
 
@@ -55,6 +59,11 @@ pub fn errors() -> &'static [String] {
 /// プリセット・キットと同じで、中身の検査は作曲の側 (`ibgm_compose::load_genres`) がする
 pub fn genre_files() -> &'static [(String, String, String)] {
     STORE.get().map_or(&[], |s| &s.genre_files)
+}
+
+/// 読み込んだ WASM の種類 (未読込なら空)
+pub(crate) fn wasm_kinds() -> &'static [crate::wasm::Kind] {
+    STORE.get().map_or(&[], |s| &s.wasm)
 }
 
 /// データのプリセット (名前は登録簿の &'static str)
@@ -100,7 +109,7 @@ type Parsed = (Vec<(String, SynthParams)>, Vec<(String, KitDef)>, bool);
 
 /// 作者名・プラグイン名・項目名に使える文字 (英小文字・数字・`_`・`-`、64 文字まで)。`.` や区切り文字を含まないので
 /// `..`・絶対パス・ドライブ名にはならない。大文字は大小を区別しない OS (macOS・Windows) で別名にならないよう不可
-fn valid_part(s: &str) -> bool {
+pub(crate) fn valid_part(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
         && s.bytes()
@@ -135,7 +144,7 @@ fn entries(
     v
 }
 
-/// `plugins/{作者名}/{プラグイン名}/*.yaml` を (接頭辞 `作者名/プラグイン名/`, パス) で列挙する
+/// `plugins/{作者名}/{プラグイン名}/*.yaml`・`*.wasm` を (接頭辞 `作者名/プラグイン名/`, パス) で列挙する
 fn plugin_files(dir: &Path, errors: &mut Vec<String>) -> Vec<(String, std::path::PathBuf)> {
     let mut files = vec![];
     for (author, apath, ft) in entries(dir, errors) {
@@ -161,7 +170,7 @@ fn plugin_files(dir: &Path, errors: &mut Vec<String>) -> Vec<(String, std::path:
                 continue;
             }
             for (name, f, ft) in entries(&ppath, errors) {
-                if ft.is_file() && name.ends_with(".yaml") {
+                if ft.is_file() && (name.ends_with(".yaml") || name.ends_with(".wasm")) {
                     files.push((format!("{author}/{plugin}/"), f));
                 }
             }
@@ -176,16 +185,35 @@ fn read_dir(dir: &Path) -> Store {
     let mut files = plugin_files(dir, &mut st.errors);
     if files.len() > MAX_FILES {
         st.errors.push(format!(
-            "{}: yaml が {} 個あります。名前順の先頭 {MAX_FILES} 個だけ読みます",
+            "{}: yaml・wasm が {} 個あります。名前順の先頭 {MAX_FILES} 個だけ読みます",
             dir.display(),
             files.len()
         ));
         files.truncate(MAX_FILES);
     }
     // (名前, 値, 出どころ)。同じ名前が 2 か所にあればどちらも使わない (後勝ち・先勝ちにしない)
-    let (mut presets, mut kits) = (vec![], vec![]);
+    let (mut presets, mut kits, mut wasm) = (vec![], vec![], vec![]);
     for (prefix, f) in &files {
         let name = f.display().to_string();
+        if name.ends_with(".wasm") {
+            let r = match std::fs::metadata(f) {
+                Ok(m) if m.len() > MAX_WASM_BYTES => Err(format!(
+                    "大きすぎます ({} バイト。上限 {MAX_WASM_BYTES})",
+                    m.len()
+                )),
+                _ => std::fs::read(f)
+                    .map_err(|e| e.to_string())
+                    .and_then(|b| crate::wasm::load(&b, Some(prefix))),
+            };
+            match r {
+                Ok(ks) => wasm.extend(
+                    ks.into_iter()
+                        .map(|k| (k.name().to_string(), k, name.clone())),
+                ),
+                Err(e) => st.errors.push(format!("{name}: {e}")),
+            }
+            continue;
+        }
         let text = match std::fs::metadata(f) {
             Ok(m) if m.len() > MAX_FILE_BYTES => {
                 st.errors.push(format!(
@@ -211,6 +239,15 @@ fn read_dir(dir: &Path) -> Store {
     }
     st.presets = dedup(presets, "プリセット", &mut st.errors);
     st.kits = dedup(kits, "キット", &mut st.errors);
+    // エフェクトと音源は登録簿の名前空間が別なので、重なりも別に見る
+    let (fx, inst): (Vec<_>, Vec<_>) = wasm
+        .into_iter()
+        .partition(|k| matches!(k.1, crate::wasm::Kind::Fx(_)));
+    st.wasm = dedup(fx, "エフェクト", &mut st.errors)
+        .into_iter()
+        .chain(dedup(inst, "音源", &mut st.errors))
+        .map(|k| k.1)
+        .collect();
     st
 }
 
@@ -691,6 +728,37 @@ mod tests {
         // 無い名前はエラー (パニックしない)
         let r: Result<Instrument, _> = serde_saphyr::from_str("{type: synth, preset: me/pk/none}");
         assert!(r.unwrap_err().to_string().contains("me/pk/none"));
+    }
+
+    /// `plugins/{作者}/{プラグイン}/*.wasm` を読む。同じ名前が 2 つあればどちらも使わない、名前がフォルダと合わなければ読まない、大きすぎれば読まない
+    #[test]
+    fn plugin_wasm_load_rules() {
+        let gain = include_bytes!("../../../examples/plugins/example/basic/gain.wasm");
+        let dir = tmp("wasm");
+        std::fs::create_dir_all(dir.join("example/basic")).unwrap();
+        std::fs::create_dir_all(dir.join("example/dup")).unwrap();
+        std::fs::create_dir_all(dir.join("other/pk")).unwrap();
+        std::fs::write(dir.join("example/basic/gain.wasm"), gain).unwrap();
+        let st = read_dir(&dir);
+        let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
+        assert_eq!(names, ["example/basic/gain"]);
+        assert!(st.errors.is_empty(), "{:?}", st.errors);
+        // 同じ名前が 2 ファイル
+        std::fs::write(dir.join("example/basic/gain2.wasm"), gain).unwrap();
+        // フォルダと違う名前・大きすぎ
+        std::fs::write(dir.join("other/pk/gain.wasm"), gain).unwrap();
+        let f = std::fs::File::create(dir.join("other/pk/big.wasm")).unwrap();
+        f.set_len(MAX_WASM_BYTES + 1).unwrap();
+        let st = read_dir(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(st.wasm.is_empty());
+        assert_eq!(st.errors.len(), 3, "{:?}", st.errors);
+        assert!(st.errors.iter().any(|e| e.contains("複数のファイル")));
+        assert!(
+            st.errors
+                .iter()
+                .any(|e| e.contains("big.wasm") && e.contains("大きすぎ"))
+        );
     }
 
     #[test]

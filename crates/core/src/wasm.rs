@@ -1,0 +1,631 @@
+//! WASM のエフェクト・音源 (docs/plugins.md 4.1.26 と「WASM プラグインの書き方」)。ランタイムは wasmtime。
+//!
+//! 境界 (ABI) はゲスト側の糊 `ibgm_sdk::guest` の説明のとおり。インポートは与えない (WASI なし。ファイル・時刻・乱数に触れない)。
+//! 1 つのエフェクト・音源ごとに WASM のインスタンス (`Store`) を 1 つ作る (状態は互いに見えない)。
+//!
+//! 失敗の扱い:
+//! - 読み込み (コンパイル・マニフェスト・SDK の版・名前) の失敗はエラーの文にして返す (読み込み側が標準エラーと GUI の赤い行に出す)。
+//! - 実行中のトラップ (パニック・範囲外のメモリ・時間切れ・メモリの上限) は、そのエフェクト・音源をその後ずっと無音にして、1 回だけ標準エラーに知らせる。
+//! - 第三者のものだけ、1 回の呼び出しに時間の上限 (epoch。約 1 秒) を掛ける。組み込みは掛けない (約 1 割遅くなるため)。
+//! - メモリの上限はインスタンスごとに 64 MiB。
+
+use ibgm_sdk::guest::encode_params;
+use ibgm_sdk::{
+    Ctx, Effect, EffectKind, Instrument, InstrumentKind, MAX_BLOCK, Param, ParamDesc, ParamMap,
+    SDK_VERSION, Source,
+};
+use std::sync::{Arc, LazyLock};
+use wasmtime::{
+    Engine, InstancePre, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, TypedFunc,
+};
+
+/// インスタンスごとのメモリの上限
+const MAX_MEMORY: usize = 64 << 20;
+/// 第三者のものの 1 回の呼び出しの時間の上限 (epoch の刻み 10 ms × 100)
+const DEADLINE_TICKS: u64 = 100;
+
+/// 組み込みの WASM (scripts/build-wasm.sh が作る。中身は crates/wasm-builtin)
+const BUILTIN_WASM: &[u8] = include_bytes!("../wasm/builtin.wasm");
+/// 組み込みの WASM から使う種類 (ここに無いものはネイティブのまま)
+pub(crate) const BUILTIN_KINDS: &[&str] = &["eq", "phaser", "hardclip", "fm4"];
+
+fn engine(third_party: bool) -> &'static Engine {
+    static BUILTIN: LazyLock<Engine> = LazyLock::new(Engine::default);
+    static THIRD: LazyLock<Engine> = LazyLock::new(|| {
+        let mut c = wasmtime::Config::new();
+        c.epoch_interruption(true);
+        let e = Engine::new(&c).expect("wasmtime の設定");
+        let weak = e.weak();
+        // 時間の上限の刻み (プロセスの終わりまで回る。第三者の WASM を読んだときだけ起動する)
+        std::thread::Builder::new()
+            .name("wasm-epoch".into())
+            .spawn(move || {
+                while let Some(e) = weak.upgrade() {
+                    e.increment_epoch();
+                    drop(e);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            })
+            .expect("wasm-epoch のスレッド");
+        e
+    });
+    if third_party { &THIRD } else { &BUILTIN }
+}
+
+/// 読み込んだ 1 つの WASM (種類はみなこれを共有する)
+struct Plugin {
+    pre: InstancePre<StoreLimits>,
+    third_party: bool,
+}
+
+/// 読み込んだ WASM の種類
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+    Fx(&'static dyn EffectKind),
+    Inst(&'static dyn InstrumentKind),
+}
+
+impl Kind {
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Kind::Fx(k) => k.name(),
+            Kind::Inst(k) => k.name(),
+        }
+    }
+}
+
+/// 組み込みの WASM の種類 (起動時に 1 回コンパイルする)
+pub(crate) fn builtin() -> Vec<Kind> {
+    load(BUILTIN_WASM, None).expect("組み込みの WASM")
+}
+
+/// WASM を読み、マニフェストの種類を返す。prefix (第三者の `作者名/プラグイン名/`) があれば、種類の名前はみな `prefix名前`
+pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, String> {
+    let third_party = prefix.is_some();
+    let engine = engine(third_party);
+    let module = Module::new(engine, bytes).map_err(|e| format!("WASM を読めません: {e}"))?;
+    if let Some(i) = module.imports().next() {
+        return Err(format!(
+            "インポート ({}::{}) は使えません (WASI も含め、本体は何も渡しません)",
+            i.module(),
+            i.name()
+        ));
+    }
+    let pre = Linker::new(engine)
+        .instantiate_pre(&module)
+        .map_err(|e| e.to_string())?;
+    let plugin = Arc::new(Plugin { pre, third_party });
+    let mut probe = Rt::new(&plugin, "(読み込み)")?;
+    let text = probe.manifest()?;
+    let mut lines = text.lines().map(|l| l.split('\t').collect::<Vec<_>>());
+    match lines.next().as_deref() {
+        Some(["sdk", v]) if same_minor(v, SDK_VERSION) => {}
+        Some(["sdk", v]) => {
+            return Err(format!(
+                "SDK の版 {v} は使えません (本体は {SDK_VERSION}。0.x の間は minor まで合わせる)"
+            ));
+        }
+        Some(["error", e]) => return Err(format!("登録に失敗しました: {e}")),
+        _ => return Err("マニフェストの頭が `sdk` ではありません".into()),
+    }
+    // (種類, 名前, Source, パラメータ)
+    let mut kinds: Vec<(bool, String, Source, Vec<ParamDesc>)> = vec![];
+    for l in lines {
+        let leak = |s: &str| -> &'static str { Box::leak(s.into()) };
+        match l.as_slice() {
+            ["effect", name, src] => {
+                let src = match *src {
+                    "none" => Source::None,
+                    "signal" => Source::Signal,
+                    "notes" => Source::Notes {
+                        self_if_empty: false,
+                    },
+                    "notes_self" => Source::Notes {
+                        self_if_empty: true,
+                    },
+                    s => return Err(format!("source '{s}' は知りません")),
+                };
+                kinds.push((false, name.to_string(), src, vec![]));
+            }
+            ["instrument", name] => kinds.push((true, name.to_string(), Source::None, vec![])),
+            ["param", name, ty, rest @ ..] => {
+                let bad = || format!("パラメータ '{name}' の既定値が読めません");
+                let v = rest.first().copied().unwrap_or("");
+                let default = match *ty {
+                    "num" => Param::Num(v.parse().map_err(|_| bad())?),
+                    "int" => Param::Int(v.parse().map_err(|_| bad())?),
+                    "bool" => Param::Bool(v.parse().map_err(|_| bad())?),
+                    "text" => Param::Text(leak(v)),
+                    "choice" => {
+                        let all: Vec<&'static str> = rest[1..].iter().map(|s| leak(s)).collect();
+                        if !all.contains(&v) {
+                            return Err(bad());
+                        }
+                        Param::Choice(leak(v), Box::leak(all.into_boxed_slice()))
+                    }
+                    t => return Err(format!("パラメータの型 '{t}' は知りません")),
+                };
+                let Some(k) = kinds.last_mut() else {
+                    return Err("種類の前に param があります".into());
+                };
+                k.3.push(ParamDesc {
+                    name: leak(name),
+                    default,
+                });
+            }
+            _ => return Err(format!("マニフェストの行が読めません: {}", l.join(" "))),
+        }
+    }
+    let mut out = vec![];
+    for (index, (inst, name, source, params)) in kinds.into_iter().enumerate() {
+        if let Some(p) = prefix
+            && !name.strip_prefix(p).is_some_and(crate::plugins::valid_part)
+        {
+            return Err(format!(
+                "'{name}' は名前が `{p}名前` (名前は英小文字・数字・_・-) ではありません"
+            ));
+        }
+        let k = WasmKind {
+            name: Box::leak(name.into()),
+            params: Box::leak(params.into_boxed_slice()),
+            source,
+            plugin: plugin.clone(),
+            index: index as u32,
+        };
+        let k: &'static WasmKind = Box::leak(Box::new(k));
+        out.push(if inst { Kind::Inst(k) } else { Kind::Fx(k) });
+    }
+    Ok(out)
+}
+
+/// "0.1.0" と "0.1.3" は同じ (0.x の間は minor の違いを破壊的変更とみなす。1.x からは major)
+fn same_minor(a: &str, b: &str) -> bool {
+    let key = |s: &str| {
+        let v: Vec<&str> = s.split('.').collect();
+        if v.first() == Some(&"0") {
+            v.get(..2).map(|x| x.join("."))
+        } else {
+            v.first().map(|x| x.to_string())
+        }
+    };
+    key(a).is_some() && key(a) == key(b)
+}
+
+struct WasmKind {
+    name: &'static str,
+    params: &'static [ParamDesc],
+    source: Source,
+    plugin: Arc<Plugin>,
+    /// マニフェストの並びの番号 (`ibgm_create` に渡す)
+    index: u32,
+}
+
+impl WasmKind {
+    fn create(&self, p: &ParamMap, sr: f32, seed: u32, trig: &[u64]) -> Result<Rt, String> {
+        let mut rt = Rt::new(&self.plugin, self.name)?;
+        rt.manifest()?;
+        rt.create(self.index, p, sr, seed, trig)?;
+        Ok(rt)
+    }
+}
+
+impl EffectKind for WasmKind {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn params(&self) -> &[ParamDesc] {
+        self.params
+    }
+    fn source(&self) -> Source {
+        self.source
+    }
+    fn create(&self, p: &ParamMap, sr: f32, triggers: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+        Ok(Box::new(WasmKind::create(self, p, sr, 1, &triggers)?))
+    }
+}
+
+impl InstrumentKind for WasmKind {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn params(&self) -> &[ParamDesc] {
+        self.params
+    }
+    fn create(&self, p: &ParamMap, sr: f32, seed: u32) -> Result<Box<dyn Instrument>, String> {
+        Ok(Box::new(WasmKind::create(self, p, sr, seed, &[])?))
+    }
+}
+
+/// 1 つのインスタンス (実行時のエフェクト・音源 1 つ)
+struct Rt {
+    store: Store<StoreLimits>,
+    mem: Memory,
+    /// 入出力のバッファ (l, r, sc の l, sc の r。各 MAX_BLOCK) の位置
+    io: usize,
+    name: &'static str,
+    third_party: bool,
+    /// トラップしたら以後は無音
+    dead: bool,
+    /// 次の process・render に載せて送る control (呼び出しを減らす)
+    pending: Option<Ctx>,
+    f: Funcs,
+}
+
+/// `ibgm_create` の引数 (kind, sr, seed, pp, pn, tp, tn)
+type CreateArgs = (u32, f32, u32, u32, u32, u32, u32);
+/// `ibgm_process` の引数 (n, flags, sr, spb, beat, frame, cframe)
+type ProcessArgs = (u32, u32, f32, f32, f64, u64, u64);
+
+/// ゲストが公開する関数
+struct Funcs {
+    init: TypedFunc<(), u64>,
+    alloc: TypedFunc<u32, u32>,
+    create: TypedFunc<CreateArgs, u64>,
+    set: TypedFunc<(u32, f32), ()>,
+    control: TypedFunc<(f32, f32, f64, u64), ()>,
+    process: TypedFunc<ProcessArgs, ()>,
+    note_on: TypedFunc<(u32, f32, f32, u32, u32, u32), ()>,
+    note_off: TypedFunc<u32, ()>,
+    render: TypedFunc<(u32, u32, f32, f32, f64, u64), ()>,
+}
+
+impl Rt {
+    fn new(p: &Plugin, name: &'static str) -> Result<Rt, String> {
+        let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).build();
+        let mut store = Store::new(p.pre.module().engine(), limits);
+        store.limiter(|s| s);
+        if p.third_party {
+            store.set_epoch_deadline(DEADLINE_TICKS);
+        }
+        let i = p.pre.instantiate(&mut store).map_err(|e| e.to_string())?;
+        let mem = i
+            .get_memory(&mut store, "memory")
+            .ok_or("メモリ (memory) を公開していません")?;
+        macro_rules! f {
+            ($n:literal) => {
+                i.get_typed_func(&mut store, $n)
+                    .map_err(|e| format!("{}: {e}", $n))?
+            };
+        }
+        let io: TypedFunc<(), u32> = f!("ibgm_io");
+        let f = Funcs {
+            init: f!("ibgm_init"),
+            alloc: f!("ibgm_alloc"),
+            create: f!("ibgm_create"),
+            set: f!("ibgm_set"),
+            control: f!("ibgm_control"),
+            process: f!("ibgm_process"),
+            note_on: f!("ibgm_note_on"),
+            note_off: f!("ibgm_note_off"),
+            render: f!("ibgm_render"),
+        };
+        let mut rt = Rt {
+            f,
+            store,
+            mem,
+            io: 0,
+            name,
+            third_party: p.third_party,
+            dead: false,
+            pending: None,
+        };
+        rt.io = rt.call(|_, s| io.call(s, ()))? as usize;
+        if rt.io + 4 * MAX_BLOCK * 4 > rt.mem.data_size(&rt.store) {
+            return Err("ibgm_io の位置がメモリの外です".into());
+        }
+        Ok(rt)
+    }
+
+    /// 呼び出し (第三者は時間の上限を掛け直す)。トラップはエラーの文に
+    fn call<T>(
+        &mut self,
+        f: impl FnOnce(&Funcs, &mut Store<StoreLimits>) -> wasmtime::Result<T>,
+    ) -> Result<T, String> {
+        if self.third_party {
+            self.store.set_epoch_deadline(DEADLINE_TICKS);
+        }
+        f(&self.f, &mut self.store).map_err(|e| format!("{e:#}"))
+    }
+
+    /// 実行中の呼び出し。トラップしたら以後は無音にして 1 回だけ知らせる
+    fn run<T>(
+        &mut self,
+        f: impl FnOnce(&Funcs, &mut Store<StoreLimits>) -> wasmtime::Result<T>,
+    ) -> bool {
+        if self.dead {
+            return false;
+        }
+        match self.call(f) {
+            Ok(_) => true,
+            Err(e) => {
+                self.dead = true;
+                eprintln!(
+                    "WASM の '{}' が止まりました ({e})。以後は無音にします",
+                    self.name
+                );
+                false
+            }
+        }
+    }
+
+    /// ゲストのメモリの (ptr << 32 | len) の文字列
+    fn string(&self, packed: u64) -> Result<String, String> {
+        let (p, n) = ((packed >> 32) as usize, (packed & 0xffff_ffff) as usize);
+        self.mem
+            .data(&self.store)
+            .get(p..p + n)
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .ok_or_else(|| "文字列の位置がメモリの外です".into())
+    }
+
+    fn manifest(&mut self) -> Result<String, String> {
+        let m = self.call(|f, s| f.init.call(s, ()))?;
+        self.string(m)
+    }
+
+    /// ゲストに確保させたバッファに書く
+    fn put(&mut self, b: &[u8]) -> Result<u32, String> {
+        let p = self.call(|f, s| f.alloc.call(s, b.len() as u32))?;
+        self.mem
+            .data_mut(&mut self.store)
+            .get_mut(p as usize..p as usize + b.len())
+            .ok_or("ibgm_alloc の位置がメモリの外です")?
+            .copy_from_slice(b);
+        Ok(p)
+    }
+
+    fn create(
+        &mut self,
+        index: u32,
+        p: &ParamMap,
+        sr: f32,
+        seed: u32,
+        trig: &[u64],
+    ) -> Result<(), String> {
+        let pb = encode_params(p);
+        let pp = self.put(&pb)?;
+        let tb: Vec<u8> = trig.iter().flat_map(|t| t.to_le_bytes()).collect();
+        let tp = self.put(&tb)?;
+        let (pn, tn) = (pb.len() as u32, trig.len() as u32);
+        match self.call(|f, s| f.create.call(s, (index, sr, seed, pp, pn, tp, tn)))? {
+            0 => Ok(()),
+            e => Err(self.string(e)?),
+        }
+    }
+
+    /// l・r (と sc) を io に書く
+    fn write_io(&mut self, bufs: &[&[f32]]) {
+        let io = self.io;
+        let d = self.mem.data_mut(&mut self.store);
+        for (k, b) in bufs.iter().enumerate() {
+            let at = io + k * MAX_BLOCK * 4;
+            for (dst, x) in d[at..at + b.len() * 4]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(*b)
+            {
+                dst.copy_from_slice(&x.to_le_bytes());
+            }
+        }
+    }
+
+    fn read_io(&self, l: &mut [f32], r: &mut [f32]) {
+        let d = self.mem.data(&self.store);
+        for (k, b) in [l, r].into_iter().enumerate() {
+            let at = self.io + k * MAX_BLOCK * 4;
+            for (x, src) in b.iter_mut().zip(d[at..].as_chunks::<4>().0) {
+                *x = f32::from_le_bytes(*src);
+            }
+        }
+    }
+
+    /// 載せ損ねた control を先に送る (control の後の set・ノートは、control の後に届かないといけない)
+    fn flush(&mut self) {
+        if let Some(c) = self.pending.take() {
+            self.run(|f, s| f.control.call(s, (c.sr, c.spb, c.beat, c.frame)));
+        }
+    }
+
+    /// flags の「先に control」と、その Ctx の frame
+    fn take_ctl(&mut self) -> (u32, u64) {
+        self.pending.take().map_or((0, 0), |c| (2, c.frame))
+    }
+
+    fn set_param(&mut self, index: usize, v: f32) {
+        self.flush();
+        self.run(|f, s| f.set.call(s, (index as u32, v)));
+    }
+}
+
+impl Effect for Rt {
+    fn set(&mut self, index: usize, v: f32) {
+        self.set_param(index, v);
+    }
+    fn control(&mut self, c: &Ctx) {
+        self.flush();
+        self.pending = Some(*c);
+    }
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], sc: Option<[&[f32]; 2]>, c: &Ctx) {
+        let n = l.len().min(MAX_BLOCK);
+        match sc {
+            Some([a, b]) => self.write_io(&[&l[..n], &r[..n], a, b]),
+            None => self.write_io(&[&l[..n], &r[..n]]),
+        }
+        // 載せて送れるのは Ctx が frame 以外同じときだけ (本体の描画はいつもそう)
+        if self
+            .pending
+            .is_some_and(|p| (p.sr, p.spb, p.beat) != (c.sr, c.spb, c.beat))
+        {
+            self.flush();
+        }
+        let (flags, cf) = self.take_ctl();
+        let flags = flags | sc.is_some() as u32;
+        if self.run(|f, s| {
+            f.process
+                .call(s, (n as u32, flags, c.sr, c.spb, c.beat, c.frame, cf))
+        }) {
+            self.read_io(l, r);
+        } else {
+            l.fill(0.0);
+            r.fill(0.0);
+        }
+    }
+}
+
+impl Instrument for Rt {
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32, pre: u32) {
+        self.flush();
+        let m = midi.unwrap_or(f32::NAN);
+        self.run(|f, s| f.note_on.call(s, (id, m, vel, legato as u32, len, pre)));
+    }
+    fn note_off(&mut self, id: u32) {
+        self.flush();
+        self.run(|f, s| f.note_off.call(s, id));
+    }
+    fn set(&mut self, index: usize, v: f32) {
+        self.set_param(index, v);
+    }
+    fn control(&mut self, c: &Ctx) {
+        self.flush();
+        self.pending = Some(*c);
+    }
+    fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
+        let n = l.len().min(MAX_BLOCK);
+        // 音源の render は Ctx を受けないので、control の Ctx をそのまま送る
+        let c = self.pending.unwrap_or(Ctx {
+            sr: 0.0,
+            spb: 0.0,
+            beat: 0.0,
+            frame: 0,
+        });
+        let (flags, cf) = self.take_ctl();
+        if self.run(|f, s| f.render.call(s, (n as u32, flags, c.sr, c.spb, c.beat, cf))) {
+            self.read_io(l, r);
+        } else {
+            l.fill(0.0);
+            r.fill(0.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibgm_sdk::{CTRL, Value};
+
+    const GAIN: &[u8] = include_bytes!("../../../examples/plugins/example/basic/gain.wasm");
+
+    fn fx(k: &Kind) -> &'static dyn EffectKind {
+        match *k {
+            Kind::Fx(f) => f,
+            Kind::Inst(_) => panic!("音源"),
+        }
+    }
+
+    /// 32 サンプルずつ control と process を呼ぶ
+    fn run(e: &mut dyn Effect, x: &[f32]) -> Vec<f32> {
+        let (mut l, mut r) = (x.to_vec(), x.to_vec());
+        for (i, (bl, br)) in l.chunks_mut(CTRL).zip(r.chunks_mut(CTRL)).enumerate() {
+            let c = Ctx {
+                sr: 48_000.0,
+                spb: 24_000.0,
+                beat: i as f64 * CTRL as f64 / 24_000.0,
+                frame: (i * CTRL) as u64,
+            };
+            e.control(&c);
+            e.process(bl, br, None, &c);
+        }
+        assert_eq!(l, r);
+        l
+    }
+
+    fn tone() -> Vec<f32> {
+        (0..4800).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()
+    }
+
+    /// 組み込みの WASM のマニフェストが、ネイティブの種類と同じ名前・パラメータ・source を持つ (譜面の綴りと書き出しが変わらない)
+    #[test]
+    fn wasm_builtin_manifest_matches_native() {
+        let w = builtin();
+        let mut native = ibgm_sdk::Registry::new();
+        ibgm_fx::register(&mut native).unwrap();
+        for k in native.effects() {
+            let x = fx(w.iter().find(|x| x.name() == k.name()).unwrap());
+            assert_eq!(x.params(), k.params(), "{}", k.name());
+            assert_eq!(x.source(), k.source(), "{}", k.name());
+        }
+        for n in BUILTIN_KINDS {
+            assert!(w.iter().any(|k| k.name() == *n), "{n}");
+        }
+    }
+
+    /// WASM の eq はネイティブとほぼ同じ音 (数学関数の実装の違いの分だけずれてよい)
+    #[test]
+    fn wasm_eq_close_to_native() {
+        let w = builtin();
+        let k = fx(w.iter().find(|k| k.name() == "eq").unwrap());
+        let mut p = ParamMap::defaults(k.params());
+        p.0[1].1 = Value::Num(-6.0);
+        p.0[10].1 = Value::Num(300.0);
+        let native = ibgm_fx::KINDS.iter().find(|k| k.name() == "eq").unwrap();
+        let a = run(&mut *k.create(&p, 48_000.0, vec![]).unwrap(), &tone());
+        let b = run(&mut *native.create(&p, 48_000.0, vec![]).unwrap(), &tone());
+        assert!(a.iter().any(|v| v.abs() > 0.1));
+        let d = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0f32, f32::max);
+        assert!(d < 1e-4, "{d}");
+    }
+
+    #[test]
+    fn wasm_third_party_loads_and_runs() {
+        let w = load(GAIN, Some("example/basic/")).unwrap();
+        let k = fx(&w[0]);
+        assert_eq!(k.name(), "example/basic/gain");
+        let mut p = ParamMap::defaults(k.params());
+        p.0[0].1 = Value::Num(0.5);
+        let y = run(&mut *k.create(&p, 48_000.0, vec![]).unwrap(), &tone());
+        for (a, b) in tone().iter().zip(&y) {
+            assert_eq!(a * 0.5, *b);
+        }
+        // オートメーション (set) が届く
+        let mut e = k.create(&p, 48_000.0, vec![]).unwrap();
+        e.set(0, 2.0);
+        assert_eq!(run(&mut *e, &[0.25; 40]), vec![0.5; 40]);
+    }
+
+    #[test]
+    fn wasm_rejects_bad_modules() {
+        // 名前がフォルダの作者・プラグインと合わない
+        let e = load(GAIN, Some("other/pk/")).err().unwrap();
+        assert!(e.contains("example/basic/gain"), "{e}");
+        // WASM でない
+        assert!(load(b"not wasm", Some("me/pk/")).is_err());
+        // 組み込み (接頭辞なしの名前) を第三者として読むと拒否
+        assert!(load(BUILTIN_WASM, Some("me/pk/")).is_err());
+        assert!(
+            same_minor("0.1.0", "0.1.7")
+                && !same_minor("0.2.0", "0.1.0")
+                && same_minor("1.2.0", "1.0.0")
+        );
+    }
+
+    /// トラップ (パニック・時間切れ) したら、以後は無音
+    #[test]
+    fn wasm_trap_silences() {
+        let w = load(GAIN, Some("example/basic/")).unwrap();
+        let k = fx(&w[0]);
+        for fail in ["panic", "hang"] {
+            let mut p = ParamMap::defaults(k.params());
+            p.0[1].1 = Value::Text(fail.into());
+            let t = std::time::Instant::now();
+            let y = run(&mut *k.create(&p, 48_000.0, vec![]).unwrap(), &tone());
+            assert!(y.iter().all(|v| *v == 0.0), "{fail}");
+            // 時間切れは 1 回だけ待つ (以後は呼ばない)
+            assert!(t.elapsed().as_secs() < 10, "{fail}");
+        }
+    }
+}

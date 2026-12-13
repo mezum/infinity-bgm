@@ -1,0 +1,15 @@
+[package]
+name = "wasm-builtin"
+version = "0.1.0"
+edition = "2024"
+# 組み込みの音源・エフェクトを 1 つの WASM にまとめるクレート (docs/plugins.md 「WASM プラグインの書き方」)。
+# scripts/build-wasm.sh が wasm32-unknown-unknown でビルドし、本体 (ibgm-core) が埋め込む。ネイティブではビルドしない (default-members に入れない)
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ibgm-sdk.workspace = true
+ibgm-fx.workspace = true
+fx-hardclip.workspace = true
+inst-fm4.workspace = true

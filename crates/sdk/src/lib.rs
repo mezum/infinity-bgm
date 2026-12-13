@@ -8,6 +8,7 @@
 //! - 失敗は `Result<_, String>` で返す (パニックに頼らない)。
 
 pub mod dj;
+pub mod guest;
 
 /// この SDK の版。0.x の間は minor の違いを破壊的変更とみなす
 pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");

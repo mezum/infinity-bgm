@@ -31,8 +31,15 @@
 
 13. **最終的には、コードに残った組み込みの音源とエフェクトも WASM に移したい**。残っている作業の見積もりは 4.6 (実装はまだしない)。
 
+ユーザーの決定 (2026-12-14、WASM 段 1):
+
+14. **組み込みの音源・エフェクトの WASM への移行を優先する**。最終形は組み込みも第三者も同じ WASM の入口。置き場所は `<保存先>/plugins/{作者名}/{プラグイン名}/`。
+    プラグインにはファイルの読み書きをさせない (WASI を渡さない)。
+15. **ネイティブとのビット一致は求めない** (破壊的変更をしてよい時期)。ネイティブ版と WASM 版を二重に持ち続けない。差の大きさは測る。
+    決定性 (同じ seed で同じ譜面、同じ譜面・同じ環境で同じ PCM) は保つ。段 1 の記録は 4.1.26、続きの案は 4.1.27。
+
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。4d は実装済み (4.1.16・4.1.17)。4e は実装済み (4.1.18・4.1.19)。4f の計画は 4.1.20、実施は 4.1.21〜。
+段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。4d は実装済み (4.1.16・4.1.17)。4e は実装済み (4.1.18・4.1.19)。4f の計画は 4.1.20、実施は 4.1.21〜。段 6 は 4.1.23〜4.1.25。WASM 段 1 (ランタイム・ABI・読み込み・4 種の置き換え) は 4.1.26、続きの案は 4.1.27。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -337,6 +344,8 @@ pub struct FxIo<'a> { pub sidechain: Option<&'a [[f32; CTRL]; 2]>, pub triggers:
 5. 本体に組み込む: ワークスペースの依存に足し、`crates/core/src/fx.rs` の `registry()` に `register` の呼び出しを 1 行足す
    (第 1 段階は組み込み式。WASM の段で、ここがファイルの走査に変わる)。
    組み込みの 17 種 (`crates/fx`) も同じ形で書かれていて、同じ登録簿に先に入っている。名前が重なれば登録簿を作るときにパニックする。
+   **WASM 段 1 から**: 第三者は本体を触らず、`.wasm` を保存先の `plugins/` に置く (3.5)。`hardclip`・`fm4` は本体に埋め込んだ WASM
+   (`crates/wasm-builtin` の `register` に 1 行) から登録され、本体はネイティブでは依存しない。
 6. テスト: プラグインのクレートの中は SDK だけで (`ParamMap::defaults` から作って `process` を呼ぶ)、譜面から使うテストは本体
    (`crates/core/src/render.rs` の `hardclip_plugin_from_score`)。ブロックの区切り方に関係なく同じ出力になること、無音は無音のままのこと。
 
@@ -697,6 +706,70 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 2. **コードの部品・フック** (不安定。`ibgm-compose` の feature `unstable-parts` の裏):
    - `ArrangeApi` (clip を置く・パラメータを書く・セクションの情報を読む) を経由する。
    - `Plan`・`Builder` そのものは公開しない。最初は自分 (このリポジトリ) だけが使い、形が落ち着いてから `ibgm-sdk` に上げる。
+
+### 3.5 WASM プラグインの書き方 (エフェクト・音源。WASM 段 1 の形)
+
+見本は `crates/plugins/fx-gain` (`example/basic/gain`、音量を変えるだけ)。書き方は 3.1.1 (エフェクト)・3.2.2 (音源) と同じで、違いは次だけ。
+
+1. クレートの `Cargo.toml` に `[lib] crate-type = ["cdylib"]`。依存は `ibgm-sdk` だけ (`ibgm-dsp` などの純粋な計算のクレートも可)。
+2. `lib.rs` に `register` を書き、最後に 1 行 `ibgm_sdk::export_plugin!(register);`。`wasm32` でビルドしたときだけ、本体から呼ぶ関数が公開される
+   (ネイティブのビルドには何も足さない。普通の Rust のテストはそのまま書ける)。
+3. 名前は `作者名/プラグイン名/名前` (置くフォルダと同じ。違えばそのファイルは読まない)。
+4. ビルド: `rustup target add wasm32-unknown-unknown` のあと `cargo build --release --target wasm32-unknown-unknown -p <クレート>`。
+   できた `target/wasm32-unknown-unknown/release/<クレート>.wasm` を保存先の `plugins/{作者名}/{プラグイン名}/` に置く (ファイル名は自由)。
+   このリポジトリの見本と組み込みは `scripts/build-wasm.sh` が作る。
+5. 1 つの `.wasm` に種類をいくつ入れてもよい (`register` で全部足す)。
+
+```rust
+use ibgm_sdk::{Ctx, Effect, EffectKind, Param, ParamDesc, ParamMap, Registry};
+
+pub fn register(r: &mut Registry) -> Result<(), String> {
+    r.add_effect(&Gain)
+}
+ibgm_sdk::export_plugin!(register);
+
+struct Gain;
+impl EffectKind for Gain {
+    fn name(&self) -> &str { "example/basic/gain" }
+    fn params(&self) -> &[ParamDesc] { &[ParamDesc { name: "gain", default: Param::Num(1.0) }] }
+    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+        Ok(Box::new(Run { gain: p.num("gain")? }))
+    }
+}
+// impl Effect for Run { … } (3.1.1 と同じ)
+```
+
+譜面では `{type: example/basic/gain, gain: 0.5}`、オートメーションは組み込みと同じ `fx.<種類>.<名前>` で `param: fx.example/basic/gain.gain`。
+
+**守られること (本体の扱い)**:
+
+- プラグインには何も渡さない (インポート無し。WASI も無いので、ファイル・ネットワーク・時刻・乱数に触れない)。インポートのある `.wasm` は読まない。
+- エフェクト・音源 1 つごとに別のインスタンス (メモリは 1 つ 64 MiB まで)。他のトラック・他のプラグインの状態は見えない。
+- 1 回の呼び出しは約 1 秒まで (epoch。超えたらトラップ)。
+- トラップ (パニック・範囲外のメモリ・時間切れ・メモリの上限) したら、そのエフェクト・音源はその後ずっと無音になり、標準エラーに 1 回だけ知らせる。
+  出力の検査 (NaN・無限大・±32 を超えたらそのブロックを無音、1 回だけ知らせる) は今までどおり。
+- SDK の版は `0.x` の間は minor まで本体と同じものだけ読む (違えば読み込みのエラー)。
+- 読み込みの規則は データ (4.1.9) と同じ: シンボリックリンクを辿らない、フォルダ名の規則、1 ファイル 16 MiB まで、yaml と合わせて 64 ファイルまで、
+  同じ名前が 2 つあればどちらも使わない (エフェクトと音源は別に数える)、読めないものは `ファイル: 内容` を標準エラーと GUI の下端の赤い行に。
+
+**境界 (ABI)**: `crates/sdk/src/guest.rs` の先頭の説明。要点:
+
+| 関数 (ゲストが公開) | 役目 |
+|---|---|
+| `ibgm_init() -> u64` | 登録簿を作り、マニフェスト (下) の位置と長さを返す |
+| `ibgm_alloc(n) -> ptr` | 本体が書くバッファ (パラメータ・トリガー) |
+| `ibgm_create(kind, sr, seed, pp, pn, tp, tn) -> u64` | 実行時のものを作る。0 か、エラー文の位置と長さ |
+| `ibgm_io() -> ptr` | 入出力の `[f32; 4 × 256]` (l・r・サイドチェインの l・r) |
+| `ibgm_set(i, v)`・`ibgm_control(ctx)` | オートメーション・制御ブロックの頭 |
+| `ibgm_process(n, flags, ctx, cframe)` | エフェクト (io の l・r をその場で) |
+| `ibgm_note_on`・`ibgm_note_off`・`ibgm_render(n, flags, ctx, cframe)` | 音源 (io の l・r に書く) |
+
+- `flags` の 2 は「先に `control` を呼ぶ」。本体は `control` を次の `process`・`render` に載せて送る (呼び出しが半分になり、全部を WASM にした試算で 16.5x → 18.5x)。
+  `set`・ノートのイベントが `control` の後に来るときは、載せずに先に送る (順番は 1 サンプルずつ呼んでいたときと同じ)。
+- マニフェストは 1 行 1 項目・タブ区切りの文字列 (`sdk 0.1.0` / `effect <名前> <none|signal|notes|notes_self>` / `instrument <名前>` /
+  `param <名前> <num|int|bool|text|choice> <既定値> [選択肢…]`)。本体はこれで `ParamDesc` を作るので、譜面の検査・書き出し・オートメーションの番号はネイティブと同じ道を通る。
+- パラメータは `params()` の並びで、型の 1 バイトと値 (f32・i64 はリトルエンディアン、文字列は長さ + UTF-8)。
+- オシレータ (`OscKind`)・繋ぎ方 (`TransitionKind`) は WASM にはまだできない (段 2 以降。4.6)。
 
 ---
 
@@ -1982,6 +2055,124 @@ pub struct FxReq { pub kind: &'static str, pub params: &'static [(&'static str, 
 **段 6 のまとめ (第三者が繋ぎ方を足す手順)**: 3.3.1。組み込みの 7 種 (`crates/transitions`) も同じ trait・同じ登録簿・同じ実行時の道を通る。
 違いは、組み込みには定数 (`TransitionKind::Cut` など) があることと、`auto()` が真であることだけ。
 
+#### 4.1.26 WASM 段 1 の実施の記録 (基盤と計測、2026-12-14)
+
+ユーザーの決定 (冒頭の 14・15): 組み込みの音源・エフェクトの WASM への移行を優先する。最終形は組み込みも第三者も同じ WASM の入口。
+**ネイティブとのビット一致は求めない** (破壊的変更をしてよい時期)。ただし差の大きさは測る。決定性 (同じ seed で同じ譜面、同じ譜面・同じ環境で同じ PCM) は保つ。
+
+**入ったもの**:
+
+- `ibgm-sdk::guest` と `export_plugin!` (ゲスト側の糊。3.5)。プラグインは普通の Rust で SDK の trait を実装し、1 行で WASM の入口を作る。
+- `ibgm-core::wasm` (ホスト側。wasmtime): 読み込み (マニフェスト → `ParamDesc`・`Source`)、`EffectKind`・`InstrumentKind` の実装 (`create` ごとにインスタンス)、
+  トラップの扱い、時間とメモリの上限。
+- 組み込みの WASM `crates/core/wasm/builtin.wasm` (`crates/wasm-builtin` = `ibgm-fx` の 17 種 + `hardclip` + `fm4`、150 KB)。
+  登録簿 (`fx::registry`) は **`eq`・`phaser`・`hardclip`・`fm4` をこの WASM のものに置き換えた** (`wasm::BUILTIN_KINDS`。並び・名前・パラメータは変わらない)。
+  `ibgm-core` は `fx-hardclip`・`inst-fm4` にネイティブでは依存しなくなった (クレートは WASM の材料として残る)。
+- 保存先の `plugins/{作者名}/{プラグイン名}/*.wasm` の読み込み (`plugins.rs`。データと同じ規則。3.5)。名前は `作者名/プラグイン名/名前`。
+- 第三者の見本 `crates/plugins/fx-gain` → `examples/plugins/example/basic/gain.wasm` (読み込み・トラップのテストにも使う)。
+- `scripts/build-wasm.sh` (上の 2 つの `.wasm` を作る。パスを埋め込まないので、同じツールチェインならどの機械でも同じバイト列。2 回ビルドして一致を確かめた)。
+- 計測用の環境変数 `IBGM_WASM_KINDS` (`eq,phaser` のように名前を並べると、その組み込みだけを WASM に。`all` で全部、`none` で全部ネイティブ)。
+  続きの段でネイティブと比べるためのもので、既定 (未設定) は `BUILTIN_KINDS`。
+
+**ランタイムの選定: wasmtime 51 (Cranelift の JIT)**。マイクロ計測 (Apple M4、20 秒の信号、32 サンプルごとに `control` + `process`。ms / 音声 1 秒):
+
+| 種類 | ネイティブ | wasmtime | wasmi 2.0 | wasmtime / ネイティブ | 最大差 (wasmtime 対ネイティブ) |
+|---|---:|---:|---:|---:|---:|
+| filter | 0.25 | 0.22 | 1.63 | 0.9x | 0 (一致) |
+| eq | 0.40 | 0.28 | 2.47 | 0.7x | 0 (一致) |
+| drive | 0.44 | 0.99 | 5.82 | 2.3x | 1.2e-7 |
+| chorus | 0.35 | 0.75 | 4.41 | 2.1x | 2.4e-5 |
+| reverb | 0.66 | 0.84 | 12.06 | 1.3x | 0 (一致) |
+| phaser | 0.86 | 0.66 | 3.79 | 0.8x | 1.3e-6 |
+| hardclip | 0.055 | 0.13 | 0.98 | 2.4x | 0 (一致) |
+| fm4 (8 音) | 7.23 | 9.12 | 66.5 | 1.3x | 2.5e-7 |
+
+- wasmi (インタプリタ) は 7〜18 倍遅く、音源を載せられない。wasmtime は種類によって 0.7〜2.4 倍 (17 種 + fm4 の全表は docs/metrics.md の実測値)。
+- その他の候補 (wasmer など) は依存がさらに重く、wasmtime に対する利点が無いので測っていない。
+- 依存: `wasmtime` の feature は `cranelift`・`runtime`・`std` だけ (既定の component-model・WASI・キャッシュ・wat・並列コンパイルは外した)。
+- `cargo check --release --target x86_64-pc-windows-msvc` は通る (macOS からのクロスチェック。Windows の実機では未確認)。
+- 設定の候補の費用 (マイクロ計測、上の表に対して):
+  - 燃料 (`consume_fuel`): +25〜60% → 採らない。
+  - epoch (時間の上限): +7〜11% → **第三者だけ**に掛ける (組み込みと第三者で `Engine` を分ける)。
+  - NaN の正規化 (`cranelift_nan_canonicalization`): 3〜10 倍 → 採らない。NaN のビット列が違っても、NaN でない値の計算は変わらない。
+    出力の NaN は第三者は検査で無音、PCM への書き出しでも 0 になる。
+
+**呼び出しの単位 32 と 256** (マイクロ計測。wasmtime): 256 にすると軽い種類で 2〜4 割、重い種類で 5〜10% 速い (hardclip 0.13 → 0.08、fm4 9.12 → 8.77、
+reverb 0.84 → 0.78)。ネイティブは 32 と 256 で差が無い (4.1.7 と同じ)。境界の費用は 1 回の呼び出し (入出力の写しを含む) で約 20 ns。
+本体はいま 32 で呼ぶ。256 にするにはレンダラの先読みが要る (4.1.7 の 1〜3)。この段では入れず、代わりに `control` を次の `process` に載せて呼び出しを半分にした。
+
+**`bench` の実時間比** (`--priority normal`、同じ時間帯に交互に 2 回。変更前は main の ab37dff):
+
+| 版 | house,techno,dubstep × 3 | jcore,hardstyle × 2 |
+|---|---|---|
+| 変更前 (全部ネイティブ) | 27.1x・27.2x (26.6x・26.6x) | 24.3x・24.3x |
+| **この段 (eq・phaser・hardclip・fm4 が WASM)** | **24.1x・24.5x** (−9〜−10%) | **21.6x・22.0x** (−10〜−11%) |
+| (計測用) eq だけ WASM | 24.5x | |
+| (計測用) phaser だけ / hardclip・fm4 だけ | 26.9x / 27.0x | |
+| (計測用) 全部 (17 種 + hardclip + fm4) | 18.5x (−31%)。`control` を載せる前は 16.5x | |
+
+- 落ちのほとんどは `eq` (どの曲でもトラックの大半に挿さっていて、1 曲に 25〜29 個)。マイクロ計測では eq は WASM の方が速いのに、曲では遅い。
+  サンプリング (`sample`) では、全部を WASM にした描画の時間の 55% が JIT のコードの中、境界 (wasmtime の出入り・入出力の写し) は 8%。
+  差の主因は境界ではなく、Cranelift の生成するコードが LLVM より遅いこと (と、`sin`・`exp`・`tanh` などが WASM の中のソフトウェア実装になること) と見ている
+  (eq がマイクロ計測で速く曲で遅い理由は未確認)。
+- `simd128` を有効にしてビルドしても速さは変わらなかった (ループがサンプルごとの帰還の鎖なので、自動ベクトル化が効かない)。
+- 合格の目安 (落ちが 2 割まで) の中に収まるのは今の 4 種まで。**全部を WASM にすると 3 割落ちる**ので、置き換えは 4 種で止めた。
+
+**音の違い** (`scripts/baseline.sh` の基準 (変更前) と比べた。譜面・ログは全部一致、PCM は eq・phaser を使う全部の曲・mix で変わる):
+
+| | 変更前 → 後 |
+|---|---|
+| RMS | 全 33 本で差 0.000 dB (小数 3 桁で一致) |
+| peak | 差 0.000〜0.001 dB |
+| モノラル化での低下 | 差 0.000 dB |
+| サンプル差の最大値 | 1.2e-4〜2.7e-4 (−78〜−71 dBFS) |
+| 差の信号の RMS | −93〜−90 dBFS |
+
+- 原因: WASM の中の数学関数 (`sin`・`cos`・`tan`・`exp`・`powf`・`tanh`。Rust の `libm` の移植) と、macOS のネイティブ (Apple の libm) の実装の違い。
+  四則・`sqrt` は IEEE どおりで、WASM には融合積和 (FMA) も無いので、数学関数を使わない種類 (hardclip・reverb・delay) はビット一致する。
+  filter・eq も計測した値ではビット一致した (`tan`・`sin`・`cos` を係数の計算でしか使わず、その値がたまたま揃った)。曲の差は主に phaser (`tan`) と fm4 (`sin`・`exp`)。
+- 差は聞こえる大きさではない (−90 dBFS 前後)。基準 (RMS −17〜−14 dBFS、peak −1.0 dBFS、モノ互換 −1.5 dB 以内) とテストはそのまま通る。
+- **決定性**: 同じ譜面を 2 回描いて PCM が一致 (gen_jcore・gen_dubstep)。同じ seed の `generate` も一致 (作曲は描画に依らない)。
+- **macOS (arm64) と Windows (x86_64) で WASM の結果が揃うか**: 理屈の上では揃う (数学関数も含めて計算が WASM の中で完結し、Cranelift は
+  浮動小数点の演算を並べ替えない。違いうるのは NaN のビット列だけ)。**実機では未確認** (Windows で `render` の PCM のハッシュを比べれば確かめられる)。
+  逆に、ネイティブの組み込みは OS の libm を使うので、Windows と macOS で最後の桁が違いうる (今までもそう)。
+
+**起動・大きさ・ビルド時間**:
+
+- 起動時のコンパイル: 組み込みの WASM (150 KB) で約 55〜85 ms (登録簿を最初に使うときに 1 回)。`render` の小さな譜面の所要時間が 0.15 → 0.21 秒。
+  キャッシュは入れていない (この大きさでは要らない。全部を WASM にしても同じ 1 ファイル)。インスタンスを 1 つ作るのは約 40 µs。
+- 本体のバイナリ: 27.05 MB → 38.15 MB (+11.1 MB。wasmtime と Cranelift)。
+- ビルド時間 (`cargo build --release`、10 コア): 空の target から 58 → 96 秒 (+38 秒)。`crates/fx` を触った後の再ビルドは 21 秒で変わらない。
+
+**組み込みの配り方の推奨: ビルド済みの `.wasm` をコミットし、`include_bytes!` で本体に埋め込む** (今回この形で入れた):
+
+| 案 | 開発の手間 | 配布 | 判断 |
+|---|---|---|---|
+| A: ビルド済みをコミット + `include_bytes!` | 組み込みの DSP を触ったら `scripts/build-wasm.sh` を流してコミット (忘れると古い `.wasm` が動く) | 実行ファイル 1 つのまま。Windows 機は `wasm32` のツールを入れずにビルドできる | **推奨** |
+| B: build.rs で cargo を入れ子に呼んでビルド + `include_bytes!` | 自動 | 1 つのまま | 入れ子の cargo (ロック・target・feature の伝播) が壊れやすい。どの機械にも `wasm32` のターゲットが要る |
+| C: `plugins/` に置く (本体に埋め込まない) | A と同じ | 実行ファイルの横に `.wasm` を配る。無いと組み込みが鳴らない | 配布が 2 ファイルになる |
+
+- A の「忘れる」への手当て: テスト `wasm_builtin_manifest_matches_native` が、`.wasm` の種類・パラメータが `ibgm-fx` のネイティブの定義と同じかを見る
+  (パラメータの追加・名前の変更の書き忘れは捕まる。計算の中身の変更は捕まらない)。
+- 計算の中身を変えた組み込みは、`build-wasm.sh` の後に `IBGM_WASM_KINDS=none` と既定で聴き比べ・baseline を取る。
+
+**テスト**: `wasm::tests` (マニフェストがネイティブと同じ・eq がネイティブと 1e-4 以内・第三者の読み込みと実行とオートメーション・
+不正なモジュールの拒否・トラップ (パニックと時間切れ) で無音)、`plugins::tests::plugin_wasm_load_rules`、`ibgm-sdk` の `guest::tests::params_roundtrip`。
+
+#### 4.1.27 WASM の続きの計画 (段 2 以降、案)
+
+| 段 | 中身 | 見込み | 懸念 |
+|---|---|---|---|
+| 2 | 呼び出しの単位を 256 に (レンダラの先読み。4.1.7 の 1〜3) | 境界の費用が 1/8。全部 WASM の落ちが 31% → 25% 前後 (推定) | レンダラの組み替えが大きい。サイドチェイン (comp の `sc`) の処理順 |
+| 3 | 重いエフェクトの数学関数を WASM 向けに見直す (多項式近似・表引き。`tanh`・LFO の `sin`) | drive・chorus・autopan・tremolo の 2 倍前後を縮める (推定) | 音が変わる (今は許される) |
+| 4 | 残りのエフェクト 13 種を WASM に (DJ で使う filter・delay・reverb を除く) | 1 種ずつ `IBGM_WASM_KINDS` で測って入れる | eq の謎 (マイクロでは速いのに曲では遅い) を先に調べる |
+| 5 | DJ のエフェクト (filter・delay・reverb) | — | **ミキサー (実時間のオーディオスレッド) が 1 サンプルずつ (`fx1`) 呼ぶ**。WASM の境界を 1 サンプルごとに越える (毎秒 4.8 万回 × 2)。ブロックで呼ぶ形への組み替えと、インスタンスの生成 (約 40 µs・mmap) をオーディオスレッドの外に出すことが先 |
+| 6 | オシレータ 10 種・シンセ・ドラム (4.6 の ⑤) | 描画時間の大半。音源ごと WASM に入れる (オシレータ単独は声ごとの呼び出しが細かすぎる) | 譜面の型 (`SynthParams`) からの切り離しが大きい。fm4 の 1.3 倍を目安にすると全体で 2〜3 割落ちる見込み |
+| 7 | 繋ぎ方 (`TransitionKind`) | — | ミキサーのスレッド。最後 |
+
+- 実時間のオーディオスレッドで WASM を呼ぶ箇所は、この段では無い (WASM にした 4 種は DJ の繋ぎが使わない。`new_fx` が作るのは filter・delay・reverb)。
+- 全部を WASM にした最終形の速さは、今の測り方で 18.5x (段 2・3 で 20x 台の前半、推定)。配信用のプリレンダには足りるが、ユーザーに許容範囲を決めてもらう。
+
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
 crate_split.md 4.1 を、11 ジャンル・明るさ・`--after` の連鎖まで広げたもの。`scripts/baseline.sh` の 1 コマンドで回す
@@ -2074,7 +2265,7 @@ target/release/infinity-bgm bench --priority normal --genre house,techno,dubstep
 
 ### 4.6 組み込みの音源・エフェクトを WASM へ移す (決定 13) の見積もり
 
-実装はまだしない。WASM の段 (5 章の道筋 2) の後で、組み込みも同じ道を通す。残っている作業:
+WASM 段 1 で基盤を入れ、eq・phaser・hardclip・fm4 を置き換えた (4.1.26)。下は段 1 の前の見積もり (ビット一致の方針は決定 15 で不要になった)。続きの案は 4.1.27。残っている作業:
 
 - **エフェクト 17 種 (`ibgm-fx`)・オシレータ 10 種 (`ibgm-osc`)・`fm4`・`hardclip`**: 依存は `ibgm-sdk` と `ibgm-dsp` だけで、ファイル・時刻・
   `HashMap` の列挙順を使わない。クレートごと `wasm32-unknown-unknown` へビルドできる見込み (未確認。最初に `cargo build --target wasm32-unknown-unknown -p ibgm-fx` を試す)。
