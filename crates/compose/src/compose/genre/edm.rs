@@ -84,5 +84,6 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("secondary dominant", 0.4),
         ],
         dim: 0.1,
+        sus: 0.45,
     },
 };

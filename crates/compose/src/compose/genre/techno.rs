@@ -92,5 +92,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         colors: &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
         // テクノはスタブ・アルペジオをスケール内の音だけにするので減和音を入れない
         dim: 0.0,
+        sus: 0.35,
     },
 };

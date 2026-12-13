@@ -19,6 +19,8 @@ pub(crate) struct HarmonyDef {
     pub(crate) colors: &'static [(&'static str, f64)],
     /// 曲ごとに経過的な減七を 1 つ入れられる確率 ([`dim_budget`])
     pub(crate) dim: f64,
+    /// 曲ごとに sus を入れる確率 ([`sus_budget`])
+    pub(crate) sus: f64,
 }
 
 /// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、
@@ -752,11 +754,7 @@ pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
 /// 曲ごとの sus の数の上限 (盛り上げる直前・ブレイクの頭・頂点で使う。転調の予兆の sus は別)。
 /// 半分以上の曲は 0 (docs/harmony.md 10 章)
 pub(super) fn sus_budget(rng: &mut Rng, g: Genre) -> usize {
-    let p = match g {
-        Genre::Trance | Genre::Edm => 0.45,
-        Genre::Eurobeat => 0.3,
-        _ => 0.35,
-    };
+    let p = g.def().harmony.sus;
     if rng.chance(p) { 1 + rng.below(2) } else { 0 }
 }
 

@@ -56,5 +56,6 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("V+", 0.2),
         ],
         dim: 0.15,
+        sus: 0.35,
     },
 };

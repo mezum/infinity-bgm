@@ -59,5 +59,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         hook_shapes: &[("loop", 0.6), ("push", 0.4)],
         colors: &[("secondary dominant", 0.7), ("V+", 0.3)],
         dim: 0.08,
+        sus: 0.3,
     },
 };
