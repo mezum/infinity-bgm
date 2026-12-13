@@ -96,6 +96,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             (OutroKind::BeatOnly, 0.3),
             (OutroKind::Motif, 0.15),
         ],
+        valleys: &[],
     },
     rhythm: RhythmDef {
         // テクノ: 裏打ち・ローリング (16 分の裏)、時々アシッド
@@ -256,6 +257,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         build_lead: false,
         verse_tease: Tease::None,
         climax_shaker: true,
+        intro_backbeat: true,
+        lead_loops: true,
     },
     transition: TransitionDef {
         orch_fill: 0.5,

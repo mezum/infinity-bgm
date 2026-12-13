@@ -1,7 +1,7 @@
 //! イントロとアウトロの型。DJ のミックスに合わせ、イントロは 1 小節目から、アウトロは前半の間は
 //! キックで拍を出し続ける (ビートの無い型も、キックを抜くのは最後の 2 小節だけ)。根拠は docs/endings.md
 
-use super::{Builder, Family, Genre, Plan, Rng, Sec};
+use super::{Builder, Family, Plan, Rng, Sec};
 use crate::GenreDef;
 
 /// アウトロの型
@@ -259,7 +259,7 @@ pub(super) fn dance_setup(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str) {
     b.put("ohat", "offbeat", a + half, n - half);
     match p.intro {
         IntroKind::DrumsFirst => b.put("perc", p.kit.perc, a, n),
-        IntroKind::FilterOpen if p.genre.genre != Genre::Trance => {
+        IntroKind::FilterOpen if p.genre.arrange.intro_backbeat => {
             b.put(backbeat, "backbeat", a + half, n - half)
         }
         _ => {}
@@ -283,7 +283,7 @@ pub(super) fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pa
     b.put("kick", "four", a, n);
     b.put("hat", "eighths", a, n);
     b.put("ohat", "offbeat", a, n);
-    if p.genre.genre != Genre::Trance {
+    if p.genre.arrange.intro_backbeat {
         b.put(backbeat, "backbeat", a, n);
     }
     match p.intro {

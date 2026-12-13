@@ -57,6 +57,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             (OutroKind::FilterClose, 0.2),
             (OutroKind::HalfTime, 0.2),
         ],
+        valleys: &[],
     },
     rhythm: RhythmDef {
         // 裏打ち (オフビート) が基本。オクターブ系は時々
@@ -231,6 +232,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         build_lead: true,
         verse_tease: Tease::None,
         climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
     },
     transition: TransitionDef {
         orch_fill: 0.85,

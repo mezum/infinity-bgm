@@ -104,6 +104,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             (OutroKind::BeatOnly, 0.3),
             (OutroKind::Motif, 0.15),
         ],
+        valleys: &[],
     },
     rhythm: RhythmDef {
         // サイケデリックトランス: KBBB と KBB (プログレッシブ寄り)、時々 8 分裏 (プログレッシブ・サイ)。どれもキックの拍を空ける
@@ -268,6 +269,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         build_lead: true,
         verse_tease: Tease::None,
         climax_shaker: true,
+        intro_backbeat: true,
+        lead_loops: false,
     },
     transition: TransitionDef {
         orch_fill: 0.5,

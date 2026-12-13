@@ -7,7 +7,7 @@
 //! 変奏の音は [`vary`] が編曲の後に付ける (セクション内の装飾だけで、セクションの境界は変えない)
 
 use super::ending::{IntroKind, OutroKind};
-use super::{Builder, Family, Genre, Part, Part::*, Plan, Rng};
+use super::{Builder, Family, Part, Part::*, Plan, Rng};
 use crate::GenreDef;
 use crate::fx::FxSpec;
 use crate::score::{Placement, Pos};
@@ -71,6 +71,9 @@ pub(crate) struct FormDef {
     pub(crate) outros: &'static [(OutroKind, f64)],
     /// dance の文法 ([`dance`]) の確率 (系統が dance のジャンルだけ)
     pub(crate) dance: Option<DanceForm>,
+    /// 曲に 1 つは要る谷のセクション (どれか 1 つ。空は問わない)。主題をドロップと (倍の音価で) ブレイクにしか置かない
+    /// ジャンルは、谷の無い曲のメロディのリズムが単調になる
+    pub(crate) valleys: &'static [Part],
 }
 
 /// dance の文法の確率 ([`dance`])
@@ -130,14 +133,11 @@ pub(super) fn generate(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> (Arc, V
         let f = variations(rng, g, f);
         // 同じ主題の山ばかりにしない: ドロップ (サビ) は 4 回まで、曲の半分まで
         let drops = f.iter().filter(|x| x.0 == Drop);
-        // ハウスは主題をドロップと (倍の音価で) ブレイクにしか置かないので、ブレイクの無い曲はメロディのリズムが単調になる
-        // ニューディスコは主題を鍵盤が弾く落ちサビもブレイクと同じ役 (主題・ストリングスの白玉) なので、どちらかが
-        // あればよい (山 2 つの型の唯一の谷が落ちサビになる曲を捨てない)
-        let valley_ok = f.iter().any(|x| x.0 == Break)
-            || (g.genre == Genre::NuDisco && f.iter().any(|x| x.0 == Quiet));
+        // 谷 (`FormDef::valleys`) の要るジャンルは、どれか 1 つある曲だけ
+        let valley_ok = f.iter().any(|x| g.form.valleys.contains(&x.0));
         let ok = drops.clone().count() <= 4
             && drops.map(|x| x.1).sum::<u32>() * 2 <= f.iter().map(|x| x.1).sum::<u32>()
-            && (!matches!(g.genre, Genre::House | Genre::DeepHouse | Genre::NuDisco) || valley_ok);
+            && (g.form.valleys.is_empty() || valley_ok);
         if ok && (120.0..=300.0).contains(&dur(&f)) {
             return (arc, f);
         }

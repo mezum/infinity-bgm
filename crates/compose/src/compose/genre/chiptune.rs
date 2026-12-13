@@ -53,6 +53,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             (OutroKind::Cadence, 0.35),
             (OutroKind::HalfTime, 0.25),
         ],
+        valleys: &[],
     },
     rhythm: RhythmDef {
         bass: &["bass_oct", "tri_arp", "tri_root5", "tri_walk"],
@@ -207,6 +208,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         build_lead: true,
         verse_tease: Tease::None,
         climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
     },
     transition: TransitionDef {
         orch_fill: 0.5,

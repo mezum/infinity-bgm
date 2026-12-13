@@ -97,6 +97,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             (OutroKind::Motif, 0.15),
             (OutroKind::Ambient, 0.15),
         ],
+        valleys: &[],
     },
     rhythm: RhythmDef {
         // ダブステップ: ウォブルの長い音 (打ち直しの位置とオクターブの跳躍で 3 種)
@@ -247,6 +248,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         build_lead: false,
         verse_tease: Tease::None,
         climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
     },
     transition: TransitionDef {
         orch_fill: 0.5,

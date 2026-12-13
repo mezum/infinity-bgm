@@ -106,6 +106,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             (OutroKind::Cadence, 0.1),
             (OutroKind::HalfTime, 0.1),
         ],
+        valleys: &[],
     },
     rhythm: RhythmDef {
         // シンセウェーブ: 16 分の同音連打が主。8 分のオクターブ交互も
@@ -256,6 +257,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         build_lead: true,
         verse_tease: Tease::None,
         climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
     },
     transition: TransitionDef {
         orch_fill: 0.5,

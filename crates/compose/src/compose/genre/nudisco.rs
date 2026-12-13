@@ -13,12 +13,12 @@
 use super::{
     Arc, ArrangeDef, BACK, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
     Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion, KEEP, KickTune,
-    Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
+    Lift, Mo, Motion, OFF, OutroKind, Part, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
     TransitionDef, Valley, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{duck, fx, sidechain, tail};
-use crate::compose::{Builder, Part, Plan, Rng, Sec};
+use crate::compose::{Builder, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Instrument};
@@ -106,6 +106,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             (OutroKind::Motif, 0.1),
             (OutroKind::Ambient, 0.15),
         ],
+        valleys: // 主題を鍵盤が弾く落ちサビもブレイクと同じ役 (主題・ストリングスの白玉)。山 2 つの型の唯一の谷が落ちサビになる曲を捨てない
+        &[Part::Break, Part::Quiet],
     },
     rhythm: RhythmDef {
         // ニューディスコ: オクターブを跳ねるベースが主 (8 分の交互・16 分のシンコペーション・スラップ風)、時々ファンク
@@ -277,6 +279,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         build_lead: true,
         verse_tease: Tease::None,
         climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
     },
     transition: TransitionDef {
         orch_fill: 0.6,

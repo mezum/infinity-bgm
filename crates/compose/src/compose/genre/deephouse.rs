@@ -10,7 +10,7 @@
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
     Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion, KEEP, KickTune,
-    Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex,
+    Lift, Mo, Motion, OFF, OutroKind, Part, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex,
     TransitionDef, Valley, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
@@ -96,6 +96,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             (OutroKind::Motif, 0.15),
             (OutroKind::Ambient, 0.15),
         ],
+        valleys: &[Part::Break],
     },
     rhythm: RhythmDef {
         // ディープハウス: キックの間のサブ寄りのベースが主。3 割はテックハウス寄りのローリング
@@ -268,6 +269,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         build_lead: true,
         verse_tease: Tease::None,
         climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
     },
     transition: TransitionDef {
         orch_fill: 0.5,

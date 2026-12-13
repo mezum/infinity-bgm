@@ -869,6 +869,10 @@ pub(crate) struct ArrangeDef {
     pub(crate) verse_tease: Tease,
     /// 山のブロックで高域のパッドの代わりにシェイカーの 16 分を足す
     pub(crate) climax_shaker: bool,
+    /// イントロ (とフィルタを開く型のセットアップの後半) にバックビート (クラップ) を入れる
+    pub(crate) intro_backbeat: bool,
+    /// 主旋律を繰り返し (loop) で置く: ドロップ後半のオクターブ上の重ねは、後半の頭をまたぐ繰り返しの後半の分だけ
+    pub(crate) lead_loops: bool,
 }
 
 /// ヴァースで主題を予告する型 ([`ArrangeDef::verse_tease`])
@@ -3515,8 +3519,8 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
                 let last = p.secs.iter().rposition(|x| x.part == Drop)
                     == p.secs.iter().position(|x| std::ptr::eq(x, s));
                 let from = if last { s.at } else { s.at + s.bars / 2 };
-                // テクノは同じモチーフを繰り返し (loop) で置くので、後半の頭をまたぐ繰り返しは後半の分だけ重ねる
-                if p.genre.genre == Genre::Techno {
+                // 同じモチーフを繰り返し (loop) で置くジャンルは、後半の頭をまたぐ繰り返しの後半の分だけ重ねる
+                if p.genre.arrange.lead_loops {
                     for pl in lead.iter().filter(|pl| pl.at.bar < from && pl.loops > 1) {
                         let len = (b.clips[&pl.clip].body_len() / 4.0).round() as u32;
                         let skip = (from - pl.at.bar).div_ceil(len.max(1));

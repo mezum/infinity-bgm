@@ -90,6 +90,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             (OutroKind::Cadence, 0.1),
             (OutroKind::HalfTime, 0.1),
         ],
+        valleys: &[],
     },
     rhythm: RhythmDef {
         bass: &[
@@ -248,6 +249,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         build_lead: true,
         verse_tease: Tease::Fragment,
         climax_shaker: false,
+        intro_backbeat: false,
+        lead_loops: false,
     },
     transition: TransitionDef {
         orch_fill: 0.5,
