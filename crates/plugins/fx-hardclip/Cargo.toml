@@ -1,0 +1,8 @@
+[package]
+name = "fx-hardclip"
+version = "0.1.0"
+edition = "2024"
+# 第三者が書くのと同じ形のエフェクトプラグイン (docs/plugins.md の「エフェクトプラグインの書き方」)。依存は ibgm-sdk だけ
+
+[dependencies]
+ibgm-sdk.workspace = true

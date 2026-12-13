@@ -595,6 +595,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-hardclip"
+version = "0.1.0"
+dependencies = [
+ "ibgm-sdk",
+]
+
+[[package]]
 name = "gif"
 version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -715,6 +722,8 @@ dependencies = [
 name = "ibgm-core"
 version = "0.1.0"
 dependencies = [
+ "fx-hardclip",
+ "ibgm-sdk",
  "serde",
  "serde-saphyr",
 ]
@@ -728,6 +737,10 @@ dependencies = [
  "ibgm-core",
  "rtrb",
 ]
+
+[[package]]
+name = "ibgm-sdk"
+version = "0.1.0"
 
 [[package]]
 name = "icu_collections"

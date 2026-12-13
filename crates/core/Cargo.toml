@@ -8,5 +8,8 @@ edition = "2024"
 test-util = []
 
 [dependencies]
+ibgm-sdk.workspace = true
+# 本体に組み込むプラグイン (登録は fx.rs の registry)
+fx-hardclip.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true

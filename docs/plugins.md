@@ -19,8 +19,16 @@
 6. **実行時の読み込みは、データ (プリセット・キット・ジャンル定義・トランジション) は第 1 段階から**。WASM は後回し。
 7. **オシレータも本体に残さず、コードで書くもの (trait) に含める**。呼び出しの単位と制御レートの扱いは 3.2.1 (音源の段の最初に計測して決める)。
 
+ユーザーの決定 (2026-12-13、段 2 の前):
+
+8. **組み込みのエフェクト 17 種も trait に移す** (段 2b)。段 2a の trait は 17 種が無理なく載る形にする。
+9. 譜面のエフェクトの書き間違いのエラー文言は変わってよい (項目名と場所が分かる文言は保つ)。
+10. 実行時に読むデータの置き場所は保存先の `plugins/` (読むのは音源の段から)。
+11. 最初のプラグインは `hardclip`。第三者が書くのと同じ形の独立クレート `crates/plugins/fx-hardclip` に置く。
+12. 実行時の読み込みは データ → WASM (dylib は採らない)。エフェクトの trait もオシレータと同じく、ブロック単位 (長さ可変 ≤ 256) にする。
+
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1 は実装済み (2026-12-13。実施の記録は 4.1.1)。
+段 0・1・2a は実装済み (2026-12-13。実施の記録は 4.1.1・4.1.2)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -34,7 +42,7 @@
     第三者にいちばん安全に開ける面で、実行時の読み込みもそのまま効く。
   - コードが要るものは、ブロック単位の trait にする: エフェクト、新しい音源の方式 (FM 4 オペレータなど)、
     **オシレータの波形 (決定 7。ボイスごとのブロック呼び出しにする。3.2.1)**、作曲の部品の一部。
-  - 組み込みのエフェクトは、まず閉じた enum のまま残す (段 2b で trait に移すかは未定)。
+  - 組み込みのエフェクト 17 種も段 2b で trait に移す (決定 8)。段 2a は trait・登録簿と最初のプラグイン `hardclip` だけ。
 - **作曲は「枠 (本体)」「ジャンル (上の層)」「部品 (下の層)」の 3 つに分ける** (3.4 節)。今のコードの関数を層に割り当てた対応表は 3.4.4。
 - **順番** (4 章、決定 3): 基準作り → `Genre` を開く → エフェクト → 音源 (データ化 → 音源・オシレータの trait) → 作曲 (5 段) → 新ジャンル 3 つ → DJ。
   - 新ジャンルは、それぞれ検証したい層ができた段の直後に足す:
@@ -310,6 +318,48 @@ pub struct FxIo<'a> { pub sidechain: Option<&'a [[f32; CTRL]; 2]>, pub triggers:
 
 **最初のプラグインの候補**: `hardclip` (ハードクリップ・非対称の歪み)。hardstyle に要る (new_genres.md の hardstyle の節「エンジンの追加」)。
 小さく閉じていて、型を確立するのに向く。
+
+段 2a で実装した形は上の案から少し変えた (4.1.2)。
+
+#### 3.1.1 エフェクトプラグインの書き方 (段 2a の形、`hardclip` を例に)
+
+1. クレートを作る。依存は `ibgm-sdk` だけ (`crates/plugins/fx-hardclip/Cargo.toml`)。
+2. 種類 (`EffectKind`) を書く: `type:` に書く名前、パラメータの一覧 (`ParamDesc`。並びが書き出しの順とオートメーションの番号になる)、
+   `create` (譜面のパラメータから実行時のエフェクトを作る)。第三者の名前は `作者/名前`。
+3. 実行時のエフェクト (`Effect`) を書く: `process` (l・r をその場で処理)。係数や LFO があれば `control` (32 サンプルごと)、
+   オートメーションは `set(番号, 値)`。他のトラックを参照するなら `EffectKind::source` (`Signal` = サイドチェインの信号、`Notes` = ノートの開始位置)
+   と `Text` のパラメータ `source`。
+4. `pub fn register(r: &mut Registry) -> Result<(), String>` を公開する。
+5. 本体に組み込む: ワークスペースの依存に足し、`crates/core/src/fx.rs` の `registry()` に `register` の呼び出しを 1 行足す
+   (第 1 段階は組み込み式。WASM の段で、ここがファイルの走査に変わる)。
+6. テスト: プラグインのクレートの中は SDK だけで (`ParamMap::defaults` から作って `process` を呼ぶ)、譜面から使うテストは本体
+   (`crates/core/src/render.rs` の `hardclip_plugin_from_score`)。ブロックの区切り方に関係なく同じ出力になること、無音は無音のままのこと。
+
+```rust
+struct HardClip;
+const PARAMS: &[ParamDesc] = &[
+    ParamDesc { name: "drive", default: Param::Num(1.0) },
+    ParamDesc { name: "ceiling", default: Param::Num(1.0) },
+    ParamDesc { name: "bias", default: Param::Num(0.0) },
+    ParamDesc { name: "mix", default: Param::Num(1.0) },
+];
+impl EffectKind for HardClip {
+    fn name(&self) -> &str { "hardclip" }
+    fn params(&self) -> &[ParamDesc] { PARAMS }
+    fn create(&self, p: &ParamMap, _sr: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+        Ok(Box::new(Clip { v: [p.num("drive")?, p.num("ceiling")?, p.num("bias")?, p.num("mix")?] }))
+    }
+}
+struct Clip { v: [f32; 4] }
+impl Effect for Clip {
+    fn set(&mut self, index: usize, v: f32) { self.v[index] = v; }
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], _: Option<[&[f32]; 2]>, _: &Ctx) { /* … */ }
+}
+pub fn register(r: &mut Registry) -> Result<(), String> { r.add_effect(&HardClip) }
+```
+
+譜面では組み込みと同じく `{type: hardclip, drive: 4, ceiling: 0.5}`。書き出しは `type:` が先頭で、既定値と違うパラメータだけ。
+オートメーションは `param: fx.hardclip.drive` (数値のパラメータだけ)。
 
 ### 3.2 音源
 
@@ -589,8 +639,8 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 |---|---|---|---|---|
 | 0 | **(済)** 基準を取る (4.2 の `scripts/baseline.sh`) | 新規 `scripts/baseline.sh` | 小 | なし |
 | 1 | **(済)** **`Genre` を開く**: 譜面の `genre:` を名前 (`GenreId`) に。compose の中は今の enum を「組み込みジャンル」として残し、境界で変換。`ui.rs` のトグルを `Vec<bool>` に、再開ファイルは名前のまま | score.rs・engine.rs・dj.rs (`Song::genre`)・ui.rs・resume.rs・main.rs | 小〜中 | 譜面の書き出しの綴りが変わらないこと (serde の名前と同じ文字列) |
-| 2 | **エフェクト**: `EffectKind`・`Effect`・`Registry` を `ibgm-sdk` に、`FxSpec::Plugin`・手書きの `Deserialize`。最初のプラグイン `hardclip` を `crates/plugins/fx-hardclip` に (第三者と同じ形で、本体のソースを触らずに) | fx.rs・render.rs (900〜935)・新規 `crates/sdk`・`crates/dsp` | 中 | `Deserialize` の手書きで、既存のエラーメッセージ (`deny_unknown_fields`) が変わる |
-| 2b | (任意) 組み込みの 17 種を trait で `ibgm-fx` へ (案 E2) | fx.rs → `crates/fx`、作曲側の `FxSpec` の利用約 40 か所 | 中 | YAML のフィールド順 |
+| 2 (2a 済) | **エフェクト**: `EffectKind`・`Effect`・`Registry` を `ibgm-sdk` に、`FxSpec::Plugin`・手書きの `Deserialize`。最初のプラグイン `hardclip` を `crates/plugins/fx-hardclip` に (第三者と同じ形で、本体のソースを触らずに) | fx.rs・render.rs (900〜935)・新規 `crates/sdk`・`crates/dsp` | 中 | `Deserialize` の手書きで、既存のエラーメッセージ (`deny_unknown_fields`) が変わる |
+| 2b | 組み込みの 17 種を trait で `ibgm-fx` へ (案 E2。決定 8 で行う。順番と確かめ方は 4.1.2) | fx.rs → `crates/fx`、作曲側の `FxSpec` の利用約 40 か所 | 中 | YAML のフィールド順 |
 | 3a | **プリセットをデータに**: 107 種を `presets/*.yaml` に書き出し、往復のテスト → 切り替え。`preset:` を名前に | synth.rs (134〜250・486〜1686 を削除)、新規 `crates/core/presets/` | 中 | 往復のずれ (テストで全種を検査) |
 | 3b | **キットをデータに**: `KitDef` と `kits/*.yaml` | synth.rs (1817〜1980・2947〜3080) | 小〜中 | ゲートとチップの三角波のフラグ化 |
 | 3c | **音源の trait**: `InstrumentKind`・`Instrument`、イベントで区切るブロック描画。**オシレータの trait** (決定 7、3.2.1: 最初にボイスのループを組み替えて計測し、組み込みの 10 種を trait へ)。最初のプラグイン `fm4` | render.rs (1010〜1040)・synth.rs (`Inst`・`Wave`・`osc`・`Synth::next`)・新規 `crates/plugins/inst-fm4` | 中〜大 | 組み込みの経路の速さ (`bench` の実時間比、落ち 3% まで) と PCM の一致 |
@@ -642,6 +692,124 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
   5. 作曲の入口を `GenreId` にしなかった。`generate` などを呼ぶテストが数百か所あり、段 1 では作曲を動かさない約束なので、
      名前 → enum の変換は登録簿の項目 (`GenreDef::genre`) か `Genre::of` で呼び出し側が行う。段 4a で入口を登録簿の項目に変える。
 
+#### 4.1.2 段 2a の実施の記録 (2026-12-13)
+
+**入ったもの**:
+
+- `crates/sdk` (`ibgm-sdk`、依存なし): `SDK_VERSION`・`CTRL`・`MAX_BLOCK`・`Ctx`・`Param`・`ParamDesc`・`Value`・`ParamMap`・`Source`・
+  `EffectKind`・`Effect`・`Registry`。
+- `crates/plugins/fx-hardclip` (`fx-hardclip`、依存は `ibgm-sdk` だけ): `hardclip` (drive・ceiling・bias・mix)。
+- `ibgm-core`: `FxSpec::Plugin(PluginFx)`、`FxSpec` の手書きの `Deserialize` / `Serialize`、大域の登録簿 `fx::registry()`、
+  実行時の `Fx` がプラグインを `Box<dyn Effect>` で持つ。`render::Ctx` は SDK の `Ctx` の再公開 (同じ型)。
+- 既存の作曲は `hardclip` を使わない (出力は変わらない)。
+
+**trait の形** (`crates/sdk/src/lib.rs`):
+
+```rust
+pub trait EffectKind: Send + Sync {
+    fn name(&self) -> &str;
+    fn params(&self) -> &[ParamDesc];
+    fn source(&self) -> Source { Source::None }        // None / Signal (サイドチェインの信号) / Notes (ノートの開始位置)
+    fn create(&self, p: &ParamMap, sr: f32, triggers: Vec<u64>) -> Result<Box<dyn Effect>, String>;
+}
+pub trait Effect: Send {
+    fn set(&mut self, index: usize, v: f32);            // オートメーション (params() の番号、Num のものだけ)
+    fn control(&mut self, _ctx: &Ctx) {}                // CTRL (32) サンプルごと
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], sc: Option<[&[f32]; 2]>, ctx: &Ctx); // ≤ MAX_BLOCK、制御ブロックをまたがない
+}
+pub struct Ctx { pub sr: f32, pub spb: f32, pub beat: f64, pub frame: u64 }
+pub struct ParamDesc { pub name: &'static str, pub default: Param }
+pub enum Param { Num(f32), Int(i64), Bool(bool), Text(&'static str), Choice(&'static str, &'static [&'static str]) }
+pub struct ParamMap(pub Vec<(&'static str, Value)>);   // params() の全項目を、その並びで、既定値を埋めて渡す
+pub struct Registry { /* Vec<&'static dyn EffectKind> */ }  // add_effect (二重登録はエラー)・effect(name)・effects()
+```
+
+17 種から洗い出した要件と、それを受ける場所:
+
+| 要件 | 使う種類 | 受ける場所 |
+|---|---|---|
+| 状態 (遅延線・フィルタ・包絡・乱数) | ほぼ全部 | `Effect` の実装が持つ (`create` で確保) |
+| 制御レートの係数・LFO の更新 | filter・eq・reverb・autopan・duck・comp・chorus・flanger・phaser・tremolo | `control(&Ctx)` |
+| テンポ同期 (拍位置・1 拍の長さ) | autopan・duck・delay・chorus / flanger / phaser / tremolo の `sync` | `Ctx::beat`・`Ctx::spb` |
+| 制御ブロックの中の位置 (LFO の補間) | flanger・phaser・tremolo・chorus (sync) | `Ctx::frame % CTRL` |
+| サンプル位置 (トリガーとの比較) | duck・notepan | `Ctx::frame` + ブロック内の番号 |
+| サイドチェインの信号 | comp | `Source::Signal` → `process` の `sc` |
+| 他トラックのノートの開始位置 | duck・notepan | `Source::Notes` → `create` の `triggers` |
+| ステレオ (左右の相互作用) | width・haas・delay (pingpong)・reverb・autopan・notepan | `process` が l・r を同時に受け取る |
+| オートメーション | 17 種の数値のパラメータ | `set(番号, 値)` (反映は次の `control`。今の `FxSpec::set` → `control` と同じ順) |
+| 数値以外のパラメータ | filter の mode・LFO の wave・notepan の mode (選択肢)、delay の pingpong (真偽)、phaser の stages (整数)、comp / duck / notepan の source (文字列) | `Param::{Choice, Bool, Int, Text}` |
+
+**計画 (3.1 の案 E1・表の段 2) から変えた点と理由**:
+
+1. **`Effect::set` は名前ではなく `params()` の番号**。本体は譜面を読むときに名前を検証して番号に直す。WASM の境界を文字列が毎回渡らない。
+   失敗を返さない (`bool` を返さない): 検証は本体が `ParamDesc` で済ませる。
+2. **`triggers` は `create` で 1 回渡す** (案の `FxIo` の `triggers` を毎回渡す形にしない)。ノートの位置は描画の前に全部決まっていて、
+   WASM へ移るとき毎回コピーしないで済む。サイドチェインの信号だけ `process` の引数 (`sc`)。`FxIo` の構造体は作らなかった (引数 1 つ)。
+3. **`uses_source() -> bool` ではなく `source() -> Source`** (`None` / `Signal` / `Notes`)。comp (信号) と duck・notepan (ノート) で、本体の配線が違うため。
+   参照先は `Text` のパラメータ `source` に書く約束。空のときの扱いは `Signal` = 自分の入力、`Notes` = 自分のトラック (マスターではエラー)。
+4. **`process` のブロックは長さ可変 (`MAX_BLOCK` = 256 以下)、制御ブロック (`CTRL` = 32) をまたがない** (決定 12。オシレータの 3.2.1 (b) と同じ考え方)。
+   本体はいま 32 以下で呼ぶ。呼び出しの単位を広げるときも、制御レートは 32 のまま (`control` は 32 ごと) にできる形。
+5. **`ParamDesc` は名前と既定値 (型) だけ**。範囲・単位は入れなかった (今の 17 種は範囲を処理の中で丸めていて、読み込みでは検査していない。
+   GUI・一覧で要るようになったら足す)。`Param::Int` は phaser の `stages` (書き出しが `4` で `4.0` にならないこと) のため。
+6. **登録簿は大域** (`fx::registry()`、`LazyLock`)。段 1 の `compose::genres` (静的な表) と同じく、どこからでも引ける。
+   理由: 譜面の `Deserialize` に文脈を渡せない (1.5「serde には文脈が無い」)。明示的に渡す形だと `Score::from_yaml` の全呼び出し
+   (テスト・CLI・再開・DJ) に登録簿を通すことになる。登録の内容は組み込み (コンパイル時に決まる) なので、大域でも決定性は変わらない。
+   プラグインの名前が組み込みの 17 種と同じなら、登録簿を作るときにパニックする (組み込み式の間はテストで必ず見つかる)。
+7. **`ibgm-dsp` はまだ作らない**。`hardclip` は部品を使わない。段 2b で組み込みを移すとき (`Svf`・`Lfo`・`read_frac`・`rand`・`Biquad` が要る) に作る。
+8. **`SDK_VERSION` の申告と照合はまだしない**。組み込み式では、SDK の版が合わないプラグインは型が合わずコンパイルが通らない。
+   WASM の段でマニフェストに書かせて照合する。
+9. **プラグインの出力の検査 (2.3 の NaN・過大な値) はまだ入れていない**。組み込み式の間は普通の依存と同じ信頼。WASM の段で入れる。
+10. ワークスペースの `members` を `crates/*` から列挙に変えた (`crates/plugins` 自体はクレートではないので、`crates/*` が拾うとエラーになる)。
+
+**譜面の読み込み**:
+
+- `FxSpec` の `Deserialize` を手書きにした。項目を一度溜め (`Raw`、serde の内部タグ付き enum と同じく `deserialize_any` で読む)、
+  `type:` が組み込みの 17 種なら今までの構造体 (`deny_unknown_fields` の derive) で、それ以外は登録簿で引いて `ParamDesc` で検証する。
+- 書き出しは、組み込みは今までと同じ derive (タグ付き enum を参照で作り直したもの)、プラグインは `type:` + 既定値と違うパラメータを `params()` の順。
+- エラー文言の変化 (決定 9): 文言は同じで、列が項目の先頭から末尾に変わった。知らない種類の一覧にプラグインの名前が加わった。
+
+| 書き間違い | 前 | 後 |
+|---|---|---|
+| ``{type: filter, mode: hp, cutof: 200.0}`` | ``line 415 column 5: unknown field `cutof`, expected one of `mode`, `cutoff`, `reso` `` | ``line 415 column 30:`` (以下同じ) |
+| ``{type: filtr, …}`` | ``line 415 column 6: unknown variant `filtr`, expected one of `filter`, …, `notepan` `` | ``line 415 column 5:`` (以下同じで、一覧の末尾に `` `hardclip` ``) |
+| ``{type: filter, cutoff: abc}`` | ``line 415 column 5: invalid type: string "abc", expected f32`` | ``line 415 column 30:`` (以下同じ) |
+| ``{type: hardclip, driv: 2}`` | (なし) | ``line 415 column 5: unknown field `driv`, expected one of `drive`, `ceiling`, `bias`, `mix` `` |
+
+**確認**: `scripts/baseline.sh compare` が一致 (256 ファイル)。`bench` の実時間比は変更前と交互に 2 回ずつで 25.0x / 24.9x (揺れの範囲)。
+`cargo check --release --target x86_64-pc-windows-msvc` が通る。
+
+**段 2b (組み込み 17 種の移行) の順番の案**:
+
+0. 準備: `crates/dsp` (`ibgm-dsp`) を作り、`Svf`・`FilterMode`・`Lfo`・`LfoWave`・`read_frac`・`rand`・`flush`・`Biquad`・`db_to_lin` を移す (移動だけのコミット)。
+   synth.rs も同じものを使うので、`ibgm-core` → `ibgm-dsp` の依存にする。`ibgm-fx` (移した 17 種) → `ibgm-sdk`・`ibgm-dsp`。
+1. 状態の無い数値だけのもの: `width`・`drive`。
+2. 単純な状態と選択肢: `crush`・`ringmod` (wave)・`haas`・`autopan` (`Ctx::beat`)。
+3. フィルタ: `filter` (選択肢 mode)・`eq` (係数のキャッシュは `set` で汚れの印を立てる形に)。
+4. LFO: `tremolo`・`chorus`・`flanger`・`phaser` (`Int` の stages)。
+5. 空間: `delay` (真偽 pingpong、`Ctx::spb`)・`reverb`。
+6. 他トラックの参照: `comp` (`Signal`)・`notepan` (`Notes`)・`duck` (`Notes`)。
+7. 最後に `FxSpec` の enum と `Fx` の `State` を消す。作曲側 (約 40 か所) と DJ (dj.rs の `new_fx`) が型付きの構造体を使っているので、
+   `ibgm-fx` が構造体を公開して `FxSpec` 相当の型付きの組み立てを残すか、名前とパラメータで組み立てる形に直すかをここで決める。
+
+**1 種ずつの確かめ方**:
+
+- 移す前の実装を一時的にテストの中に残し、同じ入力 (ノイズ・サイン、オートメーションで全部の数値パラメータを動かす、ブロックの長さを 1〜32 でばらす) で
+  新旧の PCM がビット一致することを確かめる (その種類を移したコミットで足し、enum を消すときに消す)。
+- `scripts/baseline.sh compare` (256 ファイル)。17 種はどれも基準の入力 (`examples/` の手書きの譜面と作曲の出力) で使われている
+  (`fx_showcase.yaml` に無い filter・autopan・width・duck も、作曲の出力と他の手本で使われている)。
+- 譜面の YAML の往復 (書き出しの順・既定値の省略) は baseline の譜面の比較と `yaml_roundtrip` で見る。
+- `bench` の実時間比 (落ち 3% まで)。
+
+**ビット一致を保ちにくいところ (懸念)**:
+
+- `duck` の `source` が空のとき: 今は「トリガー無し (ダッキングしない)」、`Source::Notes` の約束では「自分のトラック」。
+  作曲は空にしないが、譜面に書けるので、duck だけ今の扱いを保つ (例えば既定値 `kick` のまま空を「参照しない」と読む) か、変わることを書いて入れる。
+- `eq` の係数のキャッシュ (`prev` と比べて変わったときだけ計算) を汚れの印に替えると、`set` で同じ値を書いたときにも計算し直す。
+  係数は同じ値になるので PCM は変わらないはずだが、計算の回数が増える分の速さを `bench` で見る。
+- `phaser` の `stages` (u32) は `Param::Int` で書き出しの綴りが変わらないこと。`notepan` の乱数 (`rand` の種 `0x2545_f491`) と
+  `comp` の検出 (`key` の添字) は、ブロックの区切りに依らない実装のまま移す。
+- 型付きの構造体を使う作曲側と DJ の書き換え (7) は量が多い。PCM ではなく譜面の綴りがずれやすい (`serialize_non_default!` の順と `ParamDesc` の順)。
+
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
 crate_split.md 4.1 を、11 ジャンル・明るさ・`--after` の連鎖まで広げたもの。`scripts/baseline.sh` の 1 コマンドで回す
@@ -667,7 +835,7 @@ target/release/infinity-bgm bench --priority normal --genre house,techno,dubstep
   - `examples/` と `tests/fixtures/` の `render` (24bit の WAV と、所要時間を除いた表示)。
   - `mix examples/pair_a.yaml examples/pair_b.yaml --transition all --seed 1` の `--stretch auto` と `off` (7 種 × 2 の WAV と表示)。
 - 所要時間: 約 1 分 (2026-12-13、Apple M4、`JOBS=5`)。
-- 段 0 の `ibgm-sdk` の空のクレートは作っていない (中身が入る段 2 で作る)。
+- 段 0 の `ibgm-sdk` の空のクレートは作っていない (段 2a で作った)。
 
 - 無限再生の並び (`next_genre`・選び直し) は `play` を使わずに確かめる。
   `cargo test --release -p ibgm-compose -- reroll mood_changes_in_endless_chain` (`compose/tests/reroll.rs` の `*_is_deterministic` など、`tests/mood.rs`) を流す。
@@ -788,7 +956,7 @@ target/release/infinity-bgm bench --priority normal --genre house,techno,dubstep
 | progressive house を足す時期 | A: 段 4f の後 (データのジャンルの検証) / B: 今の方式ですぐ | **決定: A** (プラグイン化のあと) |
 | hardstyle・J-core を足す時期 | A: 段 4 の後 / B: エンジンの追加 (hardclip・fm4) だけ先に組み込みで足して、すぐ | **決定: A** (順番の決定で、新ジャンルは作曲の段の後) |
 | オシレータを開くか | A: 開かない (初版の推奨) / B: trait にする | **決定: B**。呼び出しの単位は 3.2.1 (推奨: (c) で始めて trait の形は (b)、音源の段の最初に計測) |
-| 組み込みのエフェクトも trait に移すか (段 2b) | A: 移す (ドッグフーディング) / B: enum のまま | **B で始めて、SDK が固まったら A** (未決。オシレータを trait にする決定に揃えるなら A を早める) |
+| 組み込みのエフェクトも trait に移すか (段 2b) | A: 移す (ドッグフーディング) / B: enum のまま | **決定: A** (決定 8。段 2a の次の段 2b で) |
 | プリセット・キットの置き場所 | A: YAML を本体に埋め込み (`include_str!`) + 追加はファイルから / B: すべて外部ファイル | **A** (配布物が 1 ファイルのまま) |
 | 部品の横展開 (他のジャンルの候補への追加) の扱い | A: 別の変更として、変わるジャンルを明記して入れる / B: ジャンル追加の変更に含めてよい | **A** (バイト一致の確認と分けるため) |
 | 第三者の名前空間 | A: `作者/名前` / B: 接頭辞なし (先勝ち) | **A** |

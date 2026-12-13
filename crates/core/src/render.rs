@@ -11,6 +11,7 @@ use crate::score::{
     Transform, degree_to_midi,
 };
 use crate::synth::Inst;
+use ibgm_sdk::Source;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
@@ -78,20 +79,11 @@ mod mxcsr {
     }
 }
 /// 制御レートの間隔 (サンプル)
-pub(crate) const CTRL: usize = 32;
+pub(crate) const CTRL: usize = ibgm_sdk::CTRL;
 
-/// 制御レートで音源・エフェクトに渡す状態
-#[derive(Debug, Clone, Copy)]
+/// 制御レートで音源・エフェクトに渡す状態 (プラグインと同じ型)
 #[doc(hidden)] // DJ のミキサー (ibgm-player) 用
-pub struct Ctx {
-    pub sr: f32,
-    /// 1 拍 (4 分音符) のサンプル数
-    pub spb: f32,
-    /// 曲頭からの拍位置 (4 分音符単位)
-    pub beat: f64,
-    /// 現在のサブブロック先頭のサンプル位置
-    pub frame: u64,
-}
+pub use ibgm_sdk::Ctx;
 
 // ---------------------------------------------------------------------------
 // メタデータ
@@ -854,7 +846,7 @@ impl Renderer {
                             t.inst.set(name, v);
                         }
                         Target::Fx(i, name) => {
-                            t.fx[*i].spec.set(name, v);
+                            t.fx[*i].set(name, v);
                         }
                     }
                 }
@@ -867,7 +859,7 @@ impl Renderer {
                 match &l.target {
                     Target::Volume => self.master_vol = v,
                     Target::Fx(i, name) => {
-                        self.master_fx[*i].spec.set(name, v);
+                        self.master_fx[*i].set(name, v);
                     }
                     _ => {}
                 }
@@ -902,6 +894,9 @@ fn build_fx(
                     FxSpec::Notepan(_) => Some(me.ok_or_else(|| {
                         format!("{path}.fx[{i}]: マスターの notepan には source が必要です")
                     })?),
+                    _ if spec.plugin_source() == Source::Notes => Some(me.ok_or_else(|| {
+                        format!("{path}.fx[{i}]: マスターの {} には source が必要です", spec.name())
+                    })?),
                     _ => None, // comp: 自分の入力で検出
                 },
                 Some(name) => Some(
@@ -918,7 +913,9 @@ fn build_fx(
                 ),
             };
             let mut trig = vec![];
-            if let (Some(ti), FxSpec::Duck(_) | FxSpec::Notepan(_)) = (src, spec) {
+            let notes = matches!(spec, FxSpec::Duck(_) | FxSpec::Notepan(_))
+                || spec.plugin_source() == Source::Notes;
+            if let (Some(ti), true) = (src, notes) {
                 trig = events[ti]
                     .iter()
                     .filter(|e| matches!(e.ev, Ev::On { .. }))
@@ -926,11 +923,12 @@ fn build_fx(
                     .collect();
                 trig.dedup();
             }
-            let mut fx = Fx::new(spec, sr, trig);
-            if let FxSpec::Comp(_) = spec {
+            let mut fx = Fx::new(spec, sr, trig).map_err(|e| format!("{path}.fx[{i}]: {e}"))?;
+            if matches!(spec, FxSpec::Comp(_)) || spec.plugin_source() == Source::Signal {
                 if src.is_some() && src == me {
                     return Err(format!(
-                        "{path}.fx[{i}]: comp の source に自分自身は指定できません (省略すると自分の入力で検出します)"
+                        "{path}.fx[{i}]: {} の source に自分自身は指定できません (省略すると自分の入力で検出します)",
+                        spec.name()
                     ));
                 }
                 fx.sc = src;
@@ -1285,6 +1283,109 @@ mod tests {
         assert!(Renderer::new(&s).err().unwrap().contains("循環"));
         let s = one_track("{ type: synth }", "{ type: comp, source: a }");
         assert!(Renderer::new(&s).is_err());
+    }
+
+    /// プラグイン (hardclip) を譜面の YAML から名前で使える: 鳴る・書き出しと読み直しが一致・オートメーションの名前の検証
+    #[test]
+    fn hardclip_plugin_from_score() {
+        let osc = "{ type: synth, osc: sine }";
+        let s = one_track(osc, "{ type: hardclip, drive: 8, ceiling: 0.05 }");
+        // 既定値 (±1 で切る) はこの音量のサインを変えない。強く潰すと高さ 0.05 の矩形に近づき、RMS ≒ 0.05
+        let plain = first_beat(&one_track(osc, ""));
+        assert_eq!(first_beat(&one_track(osc, "{ type: hardclip }")), plain);
+        let clipped = rms_of(&first_beat(&s));
+        assert!(
+            rms_of(&plain) > 0.3 && (0.045..0.051).contains(&clipped),
+            "{clipped}"
+        );
+        let yaml = s.to_yaml().unwrap();
+        assert!(
+            yaml.contains("{type: hardclip, drive: 8.0, ceiling: 0.05}"),
+            "{yaml}"
+        );
+        assert_eq!(Score::from_yaml(&yaml).unwrap(), s);
+        let fx = &s.tracks[1].fx;
+        assert!(parse_target("fx.hardclip.ceiling", fx, None).is_ok());
+        assert!(parse_target("fx.hardclip.ceil", fx, None).is_err());
+    }
+
+    /// 知らない種類・知らないパラメータは、項目名と場所の分かるエラー
+    #[test]
+    fn unknown_fx_or_param_is_a_located_error() {
+        let read = |fx: &str| {
+            Score::from_yaml(&EXAMPLE.replace(
+                "{ type: duck, source: kick, depth: 0.8, release: 0.45 }",
+                fx,
+            ))
+            .unwrap_err()
+        };
+        for (fx, want) in [
+            ("{ type: hardclp }", ["`hardclp`", "`hardclip`"]),
+            ("{ type: hardclip, driv: 2 }", ["`driv`", "`drive`"]),
+            ("{ type: hardclip, drive: x }", ["\"x\"", "f32"]),
+            ("{ type: duck, sorce: kick }", ["`sorce`", "`source`"]),
+        ] {
+            let e = read(fx);
+            assert!(e.contains("line 170"), "{e}");
+            for w in want {
+                assert!(e.contains(w), "{fx}: {e}");
+            }
+        }
+    }
+
+    /// プラグインの他トラックの参照 (`Source`): ノートの開始位置と、サイドチェインの検出元が本体から配線される
+    #[test]
+    fn plugin_source_is_wired() {
+        use ibgm_sdk::{Effect, EffectKind, Param, ParamDesc, ParamMap};
+        struct Probe(Source);
+        struct Nop;
+        impl EffectKind for Probe {
+            fn name(&self) -> &str {
+                "test/probe"
+            }
+            fn params(&self) -> &[ParamDesc] {
+                &[ParamDesc {
+                    name: "source",
+                    default: Param::Text(""),
+                }]
+            }
+            fn source(&self) -> Source {
+                self.0
+            }
+            /// 受け取ったノートの位置をエラーとして返す (テストで見るため)
+            fn create(&self, _: &ParamMap, _: f32, t: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+                match self.0 {
+                    Source::Notes => Err(format!("triggers {t:?}")),
+                    _ => Ok(Box::new(Nop)),
+                }
+            }
+        }
+        impl Effect for Nop {
+            fn set(&mut self, _: usize, _: f32) {}
+            fn process(&mut self, _: &mut [f32], _: &mut [f32], _: Option<[&[f32]; 2]>, _: &Ctx) {}
+        }
+        static NOTES: Probe = Probe(Source::Notes);
+        static SIGNAL: Probe = Probe(Source::Signal);
+        let with = |kind: &'static Probe, src: &str| {
+            let mut s = one_track("{ type: synth }", "");
+            let mut params = ParamMap::defaults(kind.params());
+            params.0[0].1 = ibgm_sdk::Value::Text(src.into());
+            s.tracks[1]
+                .fx
+                .push(FxSpec::Plugin(crate::fx::PluginFx { kind, params }));
+            s
+        };
+        // kick は 1 拍ごと (120 bpm で 24000 サンプル) を 2 小節、a は 1 拍目の 1 音だけ
+        let e = Renderer::new(&with(&NOTES, "kick")).err().unwrap();
+        assert!(
+            e.contains("tracks[1] (a).fx[0]: triggers [0, 24000, 48000"),
+            "{e}"
+        );
+        let e = Renderer::new(&with(&NOTES, "")).err().unwrap();
+        assert!(e.ends_with("triggers [0]"), "{e}");
+        let r = Renderer::new(&with(&SIGNAL, "kick")).unwrap();
+        assert_eq!(r.tracks[1].fx[0].sc, Some(0));
+        assert!(Renderer::new(&with(&SIGNAL, "a")).is_err());
     }
 
     #[test]

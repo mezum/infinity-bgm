@@ -604,7 +604,7 @@ fn smooth(p: f32) -> f32 {
 }
 
 fn new_fx(spec: FxSpec, ctx: &Ctx) -> Fx {
-    let mut f = Fx::new(&spec, SR as f32, vec![]);
+    let mut f = Fx::new(&spec, SR as f32, vec![]).expect("組み込みのエフェクト");
     f.control(ctx);
     f
 }

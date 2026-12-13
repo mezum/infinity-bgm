@@ -6,12 +6,16 @@
 
 use crate::render::{CTRL, Ctx};
 use crate::synth::{FilterMode, Lfo, LfoWave, Svf, rand, read_frac};
-use serde::{Deserialize, Serialize};
+use ibgm_sdk::{Effect, EffectKind, Param, ParamMap, Registry, Source, Value};
+use serde::de::{self, IntoDeserializer, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::f32::consts::{PI, TAU};
+use std::fmt;
+use std::marker::PhantomData;
+use std::sync::LazyLock;
 
-/// 譜面に書くエフェクト定義 (`type:` で種類を選ぶ)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
+/// 譜面に書くエフェクト定義 (`type:` で種類を選ぶ)。組み込みの 17 種と、登録簿 ([`registry`]) のプラグイン
+#[derive(Debug, Clone, PartialEq)]
 pub enum FxSpec {
     Filter(FilterFx),
     Eq(Eq),
@@ -30,28 +34,290 @@ pub enum FxSpec {
     Ringmod(Ringmod),
     Haas(Haas),
     Notepan(Notepan),
+    /// 登録簿のエフェクト (`ibgm-sdk` の `EffectKind`)
+    Plugin(PluginFx),
 }
 
 macro_rules! fx_spec_dispatch {
-    ($($v:ident => $n:literal),* $(,)?) => {
+    ($($v:ident($t:ty) => $n:literal),* $(,)?) => {
+        /// 組み込みのエフェクトの `type:` の名前
+        const BUILTIN: &[&str] = &[$($n),*];
+
         impl FxSpec {
             /// `type:` に書く名前
             pub fn name(&self) -> &'static str {
-                match self { $(FxSpec::$v(_) => $n,)* }
+                match self { $(FxSpec::$v(_) => $n,)* FxSpec::Plugin(p) => p.kind.name() }
             }
             /// 数値プロパティを名前で書き換える (未知の名前なら false)
             pub fn set(&mut self, name: &str, v: f32) -> bool {
-                match self { $(FxSpec::$v(p) => p.set(name, v),)* }
+                match self { $(FxSpec::$v(p) => p.set(name, v),)* FxSpec::Plugin(p) => p.set(name, v) }
+            }
+            /// 組み込みの種類 (`BUILTIN` にある名前) のパラメータを、`type:` を除いた項目から読む
+            fn builtin<E: de::Error>(ty: &str, rest: Vec<(String, Raw)>) -> Result<FxSpec, E> {
+                let d = de::value::MapDeserializer::new(rest.into_iter());
+                match ty {
+                    $($n => <$t>::deserialize(d).map(FxSpec::$v),)*
+                    _ => unreachable!("組み込みでない種類 {ty}"),
+                }
+            }
+        }
+
+        /// 組み込みの書き出し (`type:` を先頭に、既定値と違うフィールドだけ)
+        #[derive(Serialize)]
+        #[serde(tag = "type")]
+        enum BuiltinRef<'a> { $(#[serde(rename = $n)] $v(&'a $t),)* }
+
+        impl Serialize for FxSpec {
+            fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                match self {
+                    $(FxSpec::$v(p) => BuiltinRef::$v(p).serialize(s),)*
+                    FxSpec::Plugin(p) => p.serialize(s),
+                }
             }
         }
     };
 }
 fx_spec_dispatch!(
-    Filter => "filter", Eq => "eq", Drive => "drive", Crush => "crush", Chorus => "chorus",
-    Delay => "delay", Reverb => "reverb", Autopan => "autopan", Width => "width", Duck => "duck",
-    Comp => "comp", Flanger => "flanger", Phaser => "phaser", Tremolo => "tremolo",
-    Ringmod => "ringmod", Haas => "haas", Notepan => "notepan",
+    Filter(FilterFx) => "filter", Eq(Eq) => "eq", Drive(Drive) => "drive", Crush(Crush) => "crush",
+    Chorus(Chorus) => "chorus", Delay(Delay) => "delay", Reverb(Reverb) => "reverb",
+    Autopan(Autopan) => "autopan", Width(Width) => "width", Duck(Duck) => "duck", Comp(Comp) => "comp",
+    Flanger(Flanger) => "flanger", Phaser(Phaser) => "phaser", Tremolo(Tremolo) => "tremolo",
+    Ringmod(Ringmod) => "ringmod", Haas(Haas) => "haas", Notepan(Notepan) => "notepan",
 );
+
+/// エフェクトの登録簿 (大域。譜面の読み込み (serde) には文脈が無いので、どこからでも引ける形にする)。
+/// 本体に組み込むプラグインはここで登録する
+pub fn registry() -> &'static Registry {
+    static R: LazyLock<Registry> = LazyLock::new(|| {
+        let mut r = Registry::new();
+        fx_hardclip::register(&mut r).expect("fx-hardclip の登録");
+        for k in r.effects() {
+            assert!(
+                !BUILTIN.contains(&k.name()),
+                "プラグインのエフェクト '{}' は組み込みと同じ名前です",
+                k.name()
+            );
+        }
+        r
+    });
+    &R
+}
+
+/// 登録簿のエフェクトの定義 (種類と、全パラメータの値。並びは `kind.params()` と同じ)
+#[derive(Clone)]
+pub struct PluginFx {
+    pub kind: &'static dyn EffectKind,
+    pub params: ParamMap,
+}
+
+impl PluginFx {
+    /// 数値のパラメータの番号
+    fn num_index(&self, name: &str) -> Option<usize> {
+        self.kind
+            .params()
+            .iter()
+            .position(|d| d.name == name && matches!(d.default, Param::Num(_)))
+    }
+
+    fn set(&mut self, name: &str, v: f32) -> bool {
+        let Some(i) = self.num_index(name) else {
+            return false;
+        };
+        self.params.0[i].1 = Value::Num(v);
+        true
+    }
+
+    /// `type:` を除いた項目から読む (書いていない項目は既定値、知らない名前・合わない型はエラー)
+    fn read<E: de::Error>(
+        kind: &'static dyn EffectKind,
+        rest: Vec<(String, Raw)>,
+    ) -> Result<PluginFx, E> {
+        let desc = kind.params();
+        let mut params = ParamMap::defaults(desc);
+        for (k, raw) in rest {
+            let Some(i) = desc.iter().position(|d| d.name == k) else {
+                let names: Vec<&str> = desc.iter().map(|d| d.name).collect();
+                return Err(E::custom(format!(
+                    "unknown field `{k}`, expected {}",
+                    one_of(&names)
+                )));
+            };
+            let d = raw.into_deserializer();
+            params.0[i].1 = match desc[i].default {
+                Param::Num(_) => Value::Num(f32::deserialize(d)?),
+                Param::Int(_) => Value::Int(i64::deserialize(d)?),
+                Param::Bool(_) => Value::Bool(bool::deserialize(d)?),
+                Param::Text(_) => Value::Text(String::deserialize(d)?),
+                Param::Choice(_, opts) => {
+                    let s = String::deserialize(d)?;
+                    if !opts.contains(&s.as_str()) {
+                        return Err(E::unknown_variant(&s, opts));
+                    }
+                    Value::Text(s)
+                }
+            };
+        }
+        Ok(PluginFx { kind, params })
+    }
+}
+
+impl PartialEq for PluginFx {
+    fn eq(&self, o: &PluginFx) -> bool {
+        self.kind.name() == o.kind.name() && self.params == o.params
+    }
+}
+
+impl fmt::Debug for PluginFx {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("PluginFx")
+            .field("kind", &self.kind.name())
+            .field("params", &self.params)
+            .finish()
+    }
+}
+
+/// 組み込みと同じく `type:` を先頭に、既定値と違うパラメータだけを `params()` の並びで書く
+impl Serialize for PluginFx {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut m = s.serialize_map(None)?;
+        m.serialize_entry("type", self.kind.name())?;
+        for (d, (name, v)) in self.kind.params().iter().zip(&self.params.0) {
+            if *v == d.default.value() {
+                continue;
+            }
+            match v {
+                Value::Num(x) => m.serialize_entry(name, x)?,
+                Value::Int(x) => m.serialize_entry(name, x)?,
+                Value::Bool(b) => m.serialize_entry(name, b)?,
+                Value::Text(t) => m.serialize_entry(name, t)?,
+            }
+        }
+        m.end()
+    }
+}
+
+/// serde の「expected one of」の形の一覧
+fn one_of(names: &[&str]) -> String {
+    let list: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+    format!("one of {}", list.join(", "))
+}
+
+/// `type:` を読み、組み込みならその構造体として、それ以外は登録簿で引いて読む
+impl<'de> Deserialize<'de> for FxSpec {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<FxSpec, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = FxSpec;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("エフェクトの定義 ({type: <種類>, ...})")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<FxSpec, A::Error> {
+                let (mut ty, mut rest) = (None, vec![]);
+                while let Some(k) = a.next_key::<String>()? {
+                    if k == "type" {
+                        ty = Some(a.next_value::<String>()?);
+                    } else {
+                        rest.push((k, a.next_value::<Raw>()?));
+                    }
+                }
+                let ty = ty.ok_or_else(|| de::Error::missing_field("type"))?;
+                if BUILTIN.contains(&ty.as_str()) {
+                    return FxSpec::builtin(&ty, rest);
+                }
+                let Some(kind) = registry().effect(&ty) else {
+                    let names: Vec<&str> = BUILTIN
+                        .iter()
+                        .copied()
+                        .chain(registry().effects().map(|k| k.name()))
+                        .collect();
+                    return Err(de::Error::custom(format!(
+                        "unknown variant `{ty}`, expected {}",
+                        one_of(&names)
+                    )));
+                };
+                PluginFx::read(kind, rest).map(FxSpec::Plugin)
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+/// fx の項目の値を `type:` を読むまで溜めておく (serde の内部タグ付き enum と同じく `deserialize_any` で読む)
+#[derive(Debug, Clone)]
+enum Raw {
+    Bool(bool),
+    I64(i64),
+    U64(u64),
+    F64(f64),
+    Str(String),
+}
+
+impl<'de> Deserialize<'de> for Raw {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Raw, D::Error> {
+        struct V;
+        impl Visitor<'_> for V {
+            type Value = Raw;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("数値・真偽値・文字列")
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<Raw, E> {
+                Ok(Raw::Bool(v))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<Raw, E> {
+                Ok(Raw::I64(v))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<Raw, E> {
+                Ok(Raw::U64(v))
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<Raw, E> {
+                Ok(Raw::F64(v))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Raw, E> {
+                Ok(Raw::Str(v.into()))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+struct RawDe<E>(Raw, PhantomData<E>);
+
+impl<E: de::Error> IntoDeserializer<'_, E> for Raw {
+    type Deserializer = RawDe<E>;
+    fn into_deserializer(self) -> RawDe<E> {
+        RawDe(self, PhantomData)
+    }
+}
+
+impl<'de, E: de::Error> Deserializer<'de> for RawDe<E> {
+    type Error = E;
+    fn deserialize_any<V: Visitor<'de>>(self, v: V) -> Result<V::Value, E> {
+        match self.0 {
+            Raw::Bool(b) => v.visit_bool(b),
+            Raw::I64(x) => v.visit_i64(x),
+            Raw::U64(x) => v.visit_u64(x),
+            Raw::F64(x) => v.visit_f64(x),
+            Raw::Str(s) => v.visit_string(s),
+        }
+    }
+    /// 文字列は単位 variant の名前 (`mode: lp` など)
+    fn deserialize_enum<V: Visitor<'de>>(
+        self,
+        _: &'static str,
+        _: &'static [&'static str],
+        v: V,
+    ) -> Result<V::Value, E> {
+        match self.0 {
+            Raw::Str(s) => v.visit_enum(s.into_deserializer()),
+            _ => self.deserialize_any(v),
+        }
+    }
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf option unit
+        unit_struct newtype_struct seq tuple tuple_struct map struct identifier ignored_any
+    }
+}
 
 macro_rules! fx_params {
     ($(#[$m:meta])* $name:ident { $($(#[$fm:meta])* $f:ident : $ty:ty = $d:expr),* $(,)? }) => {
@@ -339,13 +605,26 @@ params!(Haas { time, mix });
 params!(Notepan { depth });
 
 impl FxSpec {
-    /// 検出信号やトリガーに使う他トラック名 (comp / duck / notepan の source)。空ならそのトラック自身
+    /// 検出信号やトリガーに使う他トラック名 (comp / duck / notepan と、`Source` が None でないプラグインの source)。
+    /// 空ならそのトラック自身
     pub fn source(&self) -> Option<&str> {
         match self {
             FxSpec::Comp(p) => Some(&p.source),
             FxSpec::Duck(p) => Some(&p.source),
             FxSpec::Notepan(p) => Some(&p.source),
+            FxSpec::Plugin(p) if p.kind.source() != Source::None => match p.params.get("source") {
+                Some(Value::Text(s)) => Some(s),
+                _ => Some(""),
+            },
             _ => None,
+        }
+    }
+
+    /// プラグインの他トラックの参照の仕方 (組み込みは None)
+    pub(crate) fn plugin_source(&self) -> Source {
+        match self {
+            FxSpec::Plugin(p) => p.kind.source(),
+            _ => Source::None,
         }
     }
 }
@@ -439,6 +718,7 @@ enum State {
         target: f32,
         rng: u32,
     },
+    Plugin(Box<dyn Effect>),
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -471,8 +751,9 @@ fn comp_gr(p: &Comp, x: f32) -> f32 {
 }
 
 impl Fx {
-    /// triggers は duck / notepan の source トラックのノート開始位置 (サンプル、昇順)
-    pub fn new(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Fx {
+    /// triggers は duck / notepan (と `Source::Notes` のプラグイン) の source トラックのノート開始位置
+    /// (サンプル、昇順)。失敗するのはプラグインの `create` だけ
+    pub fn new(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Result<Fx, String> {
         let st = match spec {
             FxSpec::Filter(_) => State::Filter([Svf::default(); 2]),
             FxSpec::Eq(_) => State::Eq {
@@ -548,11 +829,22 @@ impl Fx {
                 rng: 0x2545_f491,
             },
             FxSpec::Drive(_) | FxSpec::Width(_) => State::None,
+            FxSpec::Plugin(p) => State::Plugin(p.kind.create(&p.params, sr, triggers)?),
         };
-        Fx {
+        Ok(Fx {
             spec: spec.clone(),
             sc: None,
             st,
+        })
+    }
+
+    /// オートメーション: 数値プロパティを名前で書き換える (名前は譜面の読み込みで検証済み)
+    pub fn set(&mut self, name: &str, v: f32) {
+        self.spec.set(name, v);
+        if let (FxSpec::Plugin(p), State::Plugin(e)) = (&self.spec, &mut self.st)
+            && let Some(i) = p.num_index(name)
+        {
+            e.set(i, v);
         }
     }
 
@@ -623,6 +915,7 @@ impl Fx {
                 };
                 *a = ends(lfo, p.wave, p.phase).map(|e| e.map(coef));
             }
+            (_, State::Plugin(e)) => e.control(ctx),
             _ => {}
         }
     }
@@ -927,6 +1220,10 @@ impl Fx {
                     r[i] *= (1.0 + *pan).min(1.0);
                 }
             }
+            (_, State::Plugin(e)) => {
+                let n = l.len();
+                e.process(l, r, key.map(|k| [&k[0][..n], &k[1][..n]]), ctx)
+            }
             _ => {}
         }
     }
@@ -1225,7 +1522,12 @@ mod tests {
     fn gain_db(spec: FxSpec, hz: f32) -> f32 {
         let x = sine(hz, 0.5, 0.25);
         let (mut l, mut r) = (x.clone(), x.clone());
-        run(&mut Fx::new(&spec, SR, vec![]), &mut l, &mut r, None);
+        run(
+            &mut Fx::new(&spec, SR, vec![]).unwrap(),
+            &mut l,
+            &mut r,
+            None,
+        );
         let h = x.len() / 2;
         db(rms(&l[h..]) / rms(&x[h..]))
     }
@@ -1335,7 +1637,7 @@ mod tests {
         let out = |s: FxSpec, amp: f32| {
             let x = sine(1000.0, 1.0, amp);
             let (mut l, mut r) = (x.clone(), x.clone());
-            run(&mut Fx::new(&s, SR, vec![]), &mut l, &mut r, None);
+            run(&mut Fx::new(&s, SR, vec![]).unwrap(), &mut l, &mut r, None);
             let h = l.len() / 2;
             db(l[h..].iter().fold(0f32, |m, v| m.max(v.abs())))
         };
@@ -1370,7 +1672,8 @@ mod tests {
             }),
             SR,
             vec![],
-        );
+        )
+        .unwrap();
         fx.sc = Some(0);
         let (mut l, mut r) = (x.clone(), x.clone());
         run(&mut fx, &mut l, &mut r, Some(&key));
@@ -1429,7 +1732,7 @@ mod tests {
         let x = noise(4.0);
         for s in specs {
             let (mut l, mut r) = (x.clone(), x.clone());
-            run(&mut Fx::new(&s, SR, vec![]), &mut l, &mut r, None);
+            run(&mut Fx::new(&s, SR, vec![]).unwrap(), &mut l, &mut r, None);
             assert!(
                 l.iter().chain(&r).all(|v| v.is_finite() && v.abs() < 50.0),
                 "{s:?} が発散した"
@@ -1454,10 +1757,112 @@ mod tests {
             sync: 1.0,
             ..Default::default()
         });
-        run(&mut Fx::new(&spec, SR, vec![]), &mut l, &mut r, None);
+        run(
+            &mut Fx::new(&spec, SR, vec![]).unwrap(),
+            &mut l,
+            &mut r,
+            None,
+        );
         assert!((l[24_000] - 0.5).abs() < 0.01, "{}", l[24_000]);
         assert!(l[24_000 + 6_000] < 0.01, "{}", l[30_000]);
         assert!(l[24_000 + 18_000] > 0.99, "{}", l[42_000]);
+    }
+
+    /// プラグインのパラメータの型ごとの読み込みと、既定値と違うものだけの書き出し
+    #[test]
+    fn plugin_params_read_and_write_by_kind() {
+        use ibgm_sdk::{Effect, ParamDesc};
+        struct K;
+        impl EffectKind for K {
+            fn name(&self) -> &str {
+                "test/kinds"
+            }
+            fn params(&self) -> &[ParamDesc] {
+                const W: &[&str] = &["sine", "square"];
+                &[
+                    ParamDesc {
+                        name: "n",
+                        default: Param::Num(1.0),
+                    },
+                    ParamDesc {
+                        name: "k",
+                        default: Param::Int(4),
+                    },
+                    ParamDesc {
+                        name: "b",
+                        default: Param::Bool(true),
+                    },
+                    ParamDesc {
+                        name: "c",
+                        default: Param::Choice("sine", W),
+                    },
+                    ParamDesc {
+                        name: "t",
+                        default: Param::Text("kick"),
+                    },
+                ]
+            }
+            fn create(&self, _: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+                Err("使わない".into())
+            }
+        }
+        type E = de::value::Error;
+        let read = |rest: Vec<(&str, Raw)>| {
+            PluginFx::read::<E>(
+                &K,
+                rest.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+            )
+        };
+        let p = read(vec![
+            ("k", Raw::I64(6)),
+            ("b", Raw::Bool(false)),
+            ("c", Raw::Str("square".into())),
+            ("n", Raw::I64(1)),
+        ])
+        .unwrap();
+        let v: Vec<&Value> = p.params.0.iter().map(|(_, v)| v).collect();
+        assert_eq!(
+            v,
+            [
+                &Value::Num(1.0),
+                &Value::Int(6),
+                &Value::Bool(false),
+                &Value::Text("square".into()),
+                &Value::Text("kick".into())
+            ]
+        );
+        let y = serde_saphyr::to_string(&serde_saphyr::FlowMap(FxSpec::Plugin(p))).unwrap();
+        assert_eq!(y.trim(), "{type: test/kinds, k: 6, b: false, c: square}");
+        for (rest, want) in [
+            (
+                vec![("c", Raw::Str("tri".into()))],
+                "unknown variant `tri`, expected `sine` or `square`",
+            ),
+            (
+                vec![("k", Raw::F64(4.5))],
+                "invalid type: floating point `4.5`, expected i64",
+            ),
+            (
+                vec![("x", Raw::I64(1))],
+                "unknown field `x`, expected one of `n`, `k`, `b`, `c`, `t`",
+            ),
+        ] {
+            assert_eq!(read(rest).unwrap_err().to_string(), want);
+        }
+    }
+
+    /// オートメーション (`Fx::set`) がプラグインの中の値に届く
+    #[test]
+    fn plugin_automation_reaches_effect() {
+        let spec: FxSpec = serde_saphyr::from_str("{type: hardclip, ceiling: 0.5}").unwrap();
+        let mut fx = Fx::new(&spec, SR, vec![]).unwrap();
+        let (mut l, mut r) = (vec![0.9f32; 64], vec![-0.9f32; 64]);
+        run(&mut fx, &mut l[..32], &mut r[..32], None);
+        fx.set("ceiling", 0.2);
+        run(&mut fx, &mut l[32..], &mut r[32..], None);
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+        assert!(near(l[0], 0.5) && near(r[0], -0.5) && near(l[63], 0.2) && near(r[63], -0.2));
+        assert!(fx.spec.clone().set("ceiling", 0.0) && !fx.spec.clone().set("ceil", 0.0));
     }
 
     #[test]
@@ -1470,7 +1875,7 @@ mod tests {
             ..Default::default()
         });
         run(
-            &mut Fx::new(&spec, SR, vec![0, 24_000]),
+            &mut Fx::new(&spec, SR, vec![0, 24_000]).unwrap(),
             &mut l,
             &mut r,
             None,

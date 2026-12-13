@@ -23,10 +23,12 @@ cargo run --release                    # GUI を起動 (アプリはルートの
 cargo test --release                   # 全クレートのテスト
 ```
 
-コードは Cargo のワークスペースで、4 つのクレートに分かれている (`docs/crate_split.md`)。依存の向きは core ← compose ← player ← アプリ:
+コードは Cargo のワークスペースで、次のクレートに分かれている (`docs/crate_split.md`)。依存の向きは sdk ← プラグイン ← core ← compose ← player ← アプリ:
 
 | クレート | 場所 | 中身 |
 |---|---|---|
+| `ibgm-sdk` | `crates/sdk` | プラグインの SDK (エフェクトの trait・`Ctx`・パラメータの記述・登録簿)。第三者のプラグインはこれだけに依存する (`docs/plugins.md`) |
+| `fx-hardclip` | `crates/plugins/fx-hardclip` | エフェクトプラグイン `hardclip` (本体に組み込み、`fx::registry` で登録) |
 | `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render` (譜面・音源・エフェクト・レンダラ) |
 | `ibgm-compose` | `crates/compose` | `compose` (作曲。回帰テスト・計測レポートの `compose/tests/` も) |
 | `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal) |
@@ -48,6 +50,7 @@ cargo test --release                   # 全クレートのテスト
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3   # 作曲 (compose/tests/)
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # 伸縮・DJ・エンジン
 cargo test --release -p ibgm-core                                           # 譜面・音源・エフェクト・描画
+cargo test --release -p fx-hardclip                                         # プラグイン hardclip の単体
 cargo test --release -p infinity-bgm                                        # GUI・再開・live
 cargo test --release -p ibgm-compose -- --ignored mood_report --nocapture   # 計測レポート (名前で絞る。-p 無しでも通る)
 ```
@@ -906,6 +909,7 @@ fx:
 | `duck` | `source` ("kick")、`depth` (0.6、0〜1)、`release` (0.5 拍) | ノート同期ダッキング。`source` トラックの **ノート頭** で音量を `depth` 分下げ、`release` 拍かけて (2 次カーブで) 戻す |
 | `drive` | `amount` (2、入力ゲイン倍率)、`mix` (1) | tanh サチュレーション / オーバードライブ。出力は amount に関係なくほぼ同じ音量に正規化 |
 | `crush` | `bits` (8、1〜24)、`downsample` (1 サンプル)、`mix` (1) | ビットクラッシュ + サンプルホールド |
+| `hardclip` | `drive` (1、入力ゲイン倍率)、`ceiling` (1、クリップする高さ)、`bias` (0)、`mix` (1) | ハードクリップ (プラグイン `crates/plugins/fx-hardclip`)。`clamp(x × drive + bias, ±ceiling)` から bias の分を引き戻す。`bias` で片側だけ先に潰れる非対称の歪み。音量は正規化しない |
 
 #### モジュレーション系
 
@@ -1394,6 +1398,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 | `crates/compose/src/compose/tests/common.rs` | 複数のファイルで使う補助 (`SEEDS`、帯域の計測 `measure`、1 トラックの描画 `render_one`、`rms_db`、暗さ・奇抜さの指標 `mood`) |
 | `crates/compose/src/compose/tests/reports/*.rs` | `#[ignore]` の計測レポート。上の領域と同じ名前のファイル (`structure` / `melody` / `harmony` / `sound` / `mood` / `title`) と、examples の選定用 (`examples.rs`) |
 | `crates/player/src/dj.rs`・`crates/core/src/render.rs`・`src/ui.rs` などの `mod tests` | DJ ミキサー・エンジン・レンダラ・音源・エフェクト・譜面・GUI のテスト (それぞれのファイルの末尾) |
+| `crates/plugins/*/src/lib.rs` の `mod tests` | プラグインの単体 (SDK だけで動かす)。譜面から使うテストは `crates/core/src/render.rs` (`hardclip_plugin_from_score` など) |
 | `tests/fixtures/` | テスト用の固定譜面 (下記) |
 
 ### 新しいテストを足すとき
