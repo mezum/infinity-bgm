@@ -41,5 +41,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         bass: &["bass_oct", "tri_arp", "tri_root5", "tri_walk"],
         sparse: &["tri_arp", "tri_walk", "tri_root5"],
         dense: ("bass_oct", "tri_arp"),
+        fill: 0.5,
     },
 };

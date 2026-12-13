@@ -83,5 +83,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         // サイケデリックトランスのヴァース: 8 分裏 / KBB / 裏の 16 分 2 つ
         sparse: &["bass_off", "bass_psy_prog", "bass_off16"],
         dense: ("bass_psy", "bass_psy_prog"),
+        // サイケデリックトランスもベースの動きを少なく (1 和音の上の反復)
+        fill: 0.3,
     },
 };

@@ -68,5 +68,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         // ダブステップのヴァース: 呼びかけと応答のウォブル (遅いレートで浅く。dubstep::wobble)
         sparse: &["dub_wob_call", "dub_wob_call2"],
         dense: ("bass_wob_gap", "bass_wob_oct"),
+        // ダブステップのウォブルには 4 小節目の終わりを空けた版が無い (アプローチノートは付けない)
+        fill: 0.0,
     },
 };

@@ -83,5 +83,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         // シンセウェーブのヴァース: 8 分の連打 / 8 分のオクターブ
         sparse: &["bass_sw8", "bass_sw8", "bass_oct"],
         dense: ("bass_oct16", "bass_sw16"),
+        fill: 0.4,
     },
 };

@@ -20,6 +20,8 @@ pub(crate) struct RhythmDef {
     pub(crate) sparse: &'static [&'static str],
     /// 2 回目以降のドロップで時々使う密なパターン (主パターンが 1 つ目ならもう 1 つ)
     pub(crate) dense: (&'static str, &'static str),
+    /// 4 小節ブロックの終わりにアプローチノートを付ける確率 ([`put_bass`])
+    pub(crate) fill: f64,
 }
 
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
@@ -317,22 +319,7 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
     let pat = section_bass(p, s);
     let entry = BASS.iter().find(|x| x.0 == pat);
     let mut rng = Rng::new(p.seed, &format!("fill{}{track}", s.at));
-    let p_fill = match p.genre {
-        Genre::House => 0.6,
-        Genre::Trance => 0.4,
-        Genre::Edm => 0.35,
-        Genre::Eurobeat => 0.7,
-        Genre::Chiptune => 0.5,
-        // テクノはベースの動きを少なく (反復が主体)
-        Genre::Techno => 0.3,
-        Genre::DeepHouse => 0.5,
-        // ダブステップのウォブルには 4 小節目の終わりを空けた版が無い (アプローチノートは付けない)
-        Genre::Dubstep => 0.0,
-        Genre::Synthwave => 0.4,
-        Genre::NuDisco => 0.5,
-        // サイケデリックトランスもベースの動きを少なく (1 和音の上の反復)
-        Genre::Psytrance => 0.3,
-    };
+    let p_fill = p.genre.def().rhythm.fill;
     let blocks = bars / 4;
     let use_fill = matches!(
         s.part,

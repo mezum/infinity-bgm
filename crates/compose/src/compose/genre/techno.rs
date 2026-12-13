@@ -77,5 +77,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         sparse: &["bass_techno", "bass_off", "bass_off16"],
         dense: ("bass_techno", "bass_acid"),
+        // テクノはベースの動きを少なく (反復が主体)
+        fill: 0.3,
     },
 };
