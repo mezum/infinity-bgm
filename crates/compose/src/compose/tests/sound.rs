@@ -556,7 +556,7 @@ fn rev_crash_lengths() {
     for g in GENRES.into_iter().filter(|&g| g != Genre::Chiptune) {
         let mut long = 0;
         for seed in SEEDS.iter().copied().chain(100..110) {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let s = generate(g, seed, &Options::default());
             let Some(t) = s.tracks.iter().find(|t| t.name == "rev_crash") else {
                 continue;
@@ -1088,7 +1088,7 @@ fn orch_fill_places() {
                 bad.push(format!("{g:?} {seed}: orch トラックがある"));
                 continue;
             }
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let sounds = |pl: &crate::score::Placement, x: u32| {
                 let c = &s.clips[&pl.clip];
                 let at = beat_of(pl.at);
@@ -1405,7 +1405,12 @@ fn deephouse_sound() {
     let sub = generate(
         Genre::DeepHouse,
         (1..40)
-            .find(|&x| plan_for(Genre::DeepHouse, x, &Options::default()).kit.bass != "bass_tech")
+            .find(|&x| {
+                plan_for(Genre::DeepHouse.def(), x, &Options::default())
+                    .kit
+                    .bass
+                    != "bass_tech"
+            })
             .unwrap(),
         &Options::default(),
     );
@@ -1499,7 +1504,7 @@ fn deephouse_shape() {
             bad.push(format!("{seed}: {bpm} BPM"));
         }
         minor += (s.key[0].scale.semis(2) == 3) as u64;
-        tech += (plan_for(Genre::DeepHouse, seed, &Options::default())
+        tech += (plan_for(Genre::DeepHouse.def(), seed, &Options::default())
             .kit
             .bass
             == "bass_tech") as u64;
@@ -1560,7 +1565,7 @@ fn deephouse_loudness() {
             .map(|&seed| {
                 crate::test_jobs::spawn(sc, move || {
                     let o = Options::default();
-                    let tech = plan_for(Genre::DeepHouse, seed, &o).kit.bass == "bass_tech";
+                    let tech = plan_for(Genre::DeepHouse.def(), seed, &o).kit.bass == "bass_tech";
                     let pcm = crate::render(&generate(Genre::DeepHouse, seed, &o))
                         .unwrap()
                         .pcm;
@@ -3328,7 +3333,7 @@ fn break_build_kick_fade() {
             seeds.len(),
             100.0 * songs as f64 / seeds.len() as f64
         );
-        if family(g) == Family::Dance && builds == 0 {
+        if g.def().family == Family::Dance && builds == 0 {
             bad.push(format!("{g:?}: ブレイク明けのビルドが無い"));
         }
         samples.extend(sample.map(|seed| (g, seed)));

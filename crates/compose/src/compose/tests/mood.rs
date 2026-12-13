@@ -15,7 +15,7 @@ fn mood_limits() {
     for g in GENRES {
         let n = 200;
         let minor = (1..=n)
-            .filter(|&s| plan_for(g, s, &Options::default()).scale.semis(2) == 3)
+            .filter(|&s| plan_for(g.def(), s, &Options::default()).scale.semis(2) == 3)
             .count() as f64
             / n as f64;
         let hi = match g {

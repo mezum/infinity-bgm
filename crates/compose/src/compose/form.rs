@@ -7,7 +7,8 @@
 //! 変奏の音は [`vary`] が編曲の後に付ける (セクション内の装飾だけで、セクションの境界は変えない)
 
 use super::ending::{IntroKind, OutroKind};
-use super::{Builder, Family, Genre, Part, Part::*, Plan, Rng, family};
+use super::{Builder, Family, Genre, Part, Part::*, Plan, Rng};
+use crate::GenreDef;
 use crate::fx::FxSpec;
 use crate::score::{Placement, Pos};
 use std::collections::BTreeMap;
@@ -117,11 +118,11 @@ pub(crate) enum Valley {
 
 /// テンポ `bpm` で 2:00〜5:00 に収まり、ドロップ (サビ) が 4 回まで・曲の半分までの構成を作る
 /// (引き直し 60 回で収まらなければ 3:00 に最も近いもの)
-pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
+pub(super) fn generate(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> (Arc, Vec<Spec>) {
     let dur = |f: &[Spec]| f.iter().map(|x| x.1).sum::<u32>() as f64 * 240.0 / bpm;
     let mut best: Option<(Arc, Vec<Spec>)> = None;
     for _ in 0..60 {
-        let (arc, f) = match family(g) {
+        let (arc, f) = match g.family {
             Family::Euro => euro(rng, g),
             Family::Chip => chip(rng, g),
             Family::Dance => dance(rng, g),
@@ -133,10 +134,10 @@ pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
         // ニューディスコは主題を鍵盤が弾く落ちサビもブレイクと同じ役 (主題・ストリングスの白玉) なので、どちらかが
         // あればよい (山 2 つの型の唯一の谷が落ちサビになる曲を捨てない)
         let valley_ok = f.iter().any(|x| x.0 == Break)
-            || (g == Genre::NuDisco && f.iter().any(|x| x.0 == Quiet));
+            || (g.genre == Genre::NuDisco && f.iter().any(|x| x.0 == Quiet));
         let ok = drops.clone().count() <= 4
             && drops.map(|x| x.1).sum::<u32>() * 2 <= f.iter().map(|x| x.1).sum::<u32>()
-            && (!matches!(g, Genre::House | Genre::DeepHouse | Genre::NuDisco) || valley_ok);
+            && (!matches!(g.genre, Genre::House | Genre::DeepHouse | Genre::NuDisco) || valley_ok);
         if ok && (120.0..=300.0).contains(&dur(&f)) {
             return (arc, f);
         }
@@ -152,8 +153,8 @@ pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
 
 /// 曲頭: セットアップ (8 小節、DJ のミックスイン用の打楽器だけの素材) と、曲としてのイントロ (無し / 8 / 16 小節)。
 /// `early` (サビ頭) はセットアップから直接ドロップへ入ることが多い
-fn head(r: &mut Rng, g: Genre, early: bool) -> Vec<Spec> {
-    let (none, i8, i16) = g.def().form.intro;
+fn head(r: &mut Rng, g: &'static GenreDef, early: bool) -> Vec<Spec> {
+    let (none, i8, i16) = g.form.intro;
     let none = if early { none * 3.0 } else { none };
     let mut f = vec![(Setup, 8, Var::Plain)];
     match *r.weighted(&[(0, none), (8, i8), (16, i16)]) {
@@ -168,10 +169,9 @@ fn len(rng: &mut Rng, p16: f64) -> u32 {
 }
 
 /// house / trance / EDM
-fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
+fn dance(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
     use Arc::*;
     let d = g
-        .def()
         .form
         .dance
         .as_ref()
@@ -258,9 +258,9 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
 }
 
 /// ドロップの後の谷。戻り値はドロップへ直接入るか (ブリッジ / 落ちサビで終わる)
-fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> bool {
+fn valley(r: &mut Rng, g: &'static GenreDef, arc: Arc, last: bool, f: &mut Vec<Spec>) -> bool {
     use Arc::*;
-    let d = g.def().form.dance.as_ref().unwrap();
+    let d = g.form.dance.as_ref().unwrap();
     if last && arc == Epic {
         // 長い溜め: 長いブレイク (トランスは 32 小節も) か、C メロ → 落ちサビ
         return match r.below(3) {
@@ -323,7 +323,7 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
 }
 
 /// ユーロビート: イントロ → リフ → A → B → サビ → リフ → 2 番 (A B / B だけ / A A B) → サビ → (C メロ / 落ちサビ / 間奏) → 大サビ → リフ
-fn euro(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
+fn euro(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
     let p = Var::Plain;
     // ユーロビートのイントロは 16〜32 小節も多い (docs/structure.md): セットアップ 8 小節 + イントロ 0 / 8 / 16 小節
     let early = r.chance(0.2);
@@ -377,7 +377,7 @@ fn euro(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
 }
 
 /// チップチューン: 主題 A / B (16 小節) とブリッジ (C) のループ。A B の後に「A B」「C A」「C A B」「A」「B A」を足していく
-fn chip(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
+fn chip(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
     let p = Var::Plain;
     let mut f = head(r, g, false);
     let aab = r.chance(0.2);
@@ -421,7 +421,7 @@ fn chip(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
 
 /// 変奏: 2 回目以降の 16 小節のヴァース (チップは主題 B / A の 2 回目以降で最後でないもの) の前半を引き算、
 /// ドロップ (サビ・山の主題) の直前のセクションの最後に 1 / 2 拍のギャップ
-fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
+fn variations(r: &mut Rng, g: &'static GenreDef, mut f: Vec<Spec>) -> Vec<Spec> {
     let n = f.len();
     let last_peak = f
         .iter()
@@ -436,7 +436,7 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
             continue;
         }
         let after_drop = i > 0 && f[i - 1].0 == Drop;
-        let strip = match (family(g), f[i].0) {
+        let strip = match (g.family, f[i].0) {
             (Family::Chip, ThemeB) => idx > 0 && i != last_peak && r.chance(0.3),
             // ユーロビート: 最後のサビの後のリフは引き算で終わりへ (最後のサビを最も厚く)、2 番の A メロは時々ベース抜き
             (Family::Euro, Riff) => i > last_peak,
@@ -450,11 +450,11 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
             f[i].2 = Var::Strip;
         }
     }
-    let p_gap = g.def().form.gap;
+    let p_gap = g.form.gap;
     // ユーロビートの最後のサビの前はキメ (全休止) があるので除く
     let last_drop = f.iter().rposition(|x| x.0 == Drop);
     for i in 1..n - 1 {
-        let into_peak = match family(g) {
+        let into_peak = match g.family {
             Family::Chip => i + 1 == last_peak,
             Family::Euro => f[i + 1].0 == Drop && Some(i + 1) != last_drop,
             _ => f[i + 1].0 == Drop,
@@ -471,7 +471,7 @@ fn variations(r: &mut Rng, g: Genre, mut f: Vec<Spec>) -> Vec<Spec> {
 
 /// 変奏の音を付ける (編曲の後、変わり目の FX とリズム変化の前)
 pub(super) fn vary(b: &mut Builder, p: &Plan) {
-    let backbeat = if family(p.genre) == Family::Euro {
+    let backbeat = if p.genre.family == Family::Euro {
         "snare"
     } else {
         "clap"
@@ -490,7 +490,7 @@ pub(super) fn vary(b: &mut Builder, p: &Plan) {
                 }
             }
             Var::Strip => {
-                let tracks: &[&str] = match family(p.genre) {
+                let tracks: &[&str] = match p.genre.family {
                     Family::Chip => &["kick", "snare", "hat"],
                     Family::Euro => &["bass", "chords", "pad"],
                     Family::Dance => &["bass", "chords", "arp"],
@@ -572,7 +572,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
             open.insert(t.name.clone(), 4.0 - pk);
         }
     }
-    let swell = if family(p.genre) == Family::Chip {
+    let swell = if p.genre.family == Family::Chip {
         Fx::ChipSweep
     } else {
         Fx::RevCrash
@@ -580,7 +580,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
     let kind = if !open.is_empty() {
         GapFill::Pickup
     } else {
-        let w = p.genre.def().form.gap_fills;
+        let w = p.genre.form.gap_fills;
         let k = *r.weighted(w);
         match k {
             GapFill::Swell if !b.has(swell.track()) => GapFill::Snare,
@@ -602,7 +602,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
             if !placed {
                 // 16 分のリバースシンバルは吸い込みに聞こえないので半拍以上に (ギャップは閉じたまま、
                 // 吸い込みが半拍前から鳴る)。ponytail: シンセウェーブだけ (他のジャンルの譜面を変えないため)
-                let len = if p.genre.def().form.long_swell {
+                let len = if p.genre.form.long_swell {
                     flen.max(0.5)
                 } else {
                     flen

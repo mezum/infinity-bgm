@@ -11,7 +11,7 @@
 //!   全組み合わせのソロの RMS はテスト `lead_layers_sane` で見る
 
 use super::{adsr, route, synth};
-use crate::compose::{Builder, Family, Part, Plan, Rng, family};
+use crate::compose::{Builder, Family, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::{Follow, Instrument, Track};
 use crate::synth::{EnvParams, FilterMode, ModDst, ModSrc, Preset, SynthParams, Wave};
@@ -706,13 +706,13 @@ pub(crate) fn choose(
 
 /// ドロップ / サビの主旋律に層を重ねる。`sound::instruments` の最後 (`lead_alt` の後、`vary` の前) に呼ぶ
 pub(crate) fn apply(b: &mut Builder, p: &Plan) {
-    let Some(t) = p.genre.def().sound.lead_layers else {
+    let Some(t) = p.genre.sound.lead_layers else {
         return;
     };
     let Some(li) = b.tracks.iter().position(|x| x.name == "lead") else {
         return;
     };
-    if family(p.genre) == Family::Chip
+    if p.genre.family == Family::Chip
         && let Track {
             inst: Instrument::Synth(s),
             volume,

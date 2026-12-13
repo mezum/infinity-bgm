@@ -181,7 +181,7 @@ fn form_report() {
         let mut gap_len: BTreeMap<String, usize> = BTreeMap::new();
         let mut half_len: BTreeMap<u32, usize> = BTreeMap::new();
         for seed in 1..=n {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let s = generate(g, seed, &Options::default());
             gap_songs += (!gap_lengths(&s).is_empty()) as usize;
             for x in &p.secs {

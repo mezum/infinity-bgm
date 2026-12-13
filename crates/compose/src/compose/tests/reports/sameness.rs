@@ -44,7 +44,7 @@ fn is_melody_track(name: &str) -> bool {
 }
 
 fn fingerprint(g: Genre, seed: u64) -> Song {
-    let p = plan_for(g, seed, &Options::default());
+    let p = plan_for(g.def(), seed, &Options::default());
     let s = generate(g, seed, &Options::default());
     let fp = Fingerprint::of(&s);
     let mut dims: Vec<(&'static str, String, String)> = vec![];
@@ -65,7 +65,11 @@ fn fingerprint(g: Genre, seed: u64) -> Song {
         .tracks
         .iter()
         .map(|t| &t.name)
-        .zip(crate::compose::sound::chains::labels(seed, g, &s.tracks))
+        .zip(crate::compose::sound::chains::labels(
+            seed,
+            g.def(),
+            &s.tracks,
+        ))
         .collect();
     for t in s
         .tracks

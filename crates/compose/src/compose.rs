@@ -174,7 +174,7 @@ pub fn class_offset(scale: Scale) -> i32 {
     }
 }
 
-/// ジャンルの系統 (編曲の骨組み)。`g == Genre::X` で「その他」に落とさず、新しいジャンルは系統を 1 回選ぶ
+/// ジャンルの系統 (編曲の骨組み)。`g.genre == Genre::X` で「その他」に落とさず、新しいジャンルは系統を 1 回選ぶ
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Family {
     /// 4 つ打ちのダンス系 (`dance_section` の編曲、`form::dance` の構成)
@@ -183,10 +183,6 @@ pub(crate) enum Family {
     Euro,
     /// チップチューン (主題 A / B、`chip_section` の編曲)
     Chip,
-}
-
-pub(crate) fn family(g: Genre) -> Family {
-    g.def().family
 }
 
 /// SplitMix64 の 1 段 (状態を進めた値から出力を作る)
@@ -391,11 +387,11 @@ pub fn next_genre(pool: &[Genre], after: Option<&After>, recent: &[Genre], r: f6
 }
 
 /// ジャンルが違えば同じシードでも別の曲になるよう、乱数の種にジャンルを混ぜる
-fn mixed_seed(genre: Genre, seed: u64) -> u64 {
-    seed ^ genre.def().seed_salt.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+fn mixed_seed(genre: &'static GenreDef, seed: u64) -> u64 {
+    seed ^ genre.seed_salt.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
-fn plan_for(genre: Genre, seed: u64, opts: &Options) -> Plan {
+fn plan_for(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     let mut plan = plan(genre, mixed_seed(genre, seed), opts);
     plan.seed = seed;
     plan
@@ -403,6 +399,11 @@ fn plan_for(genre: Genre, seed: u64, opts: &Options) -> Plan {
 
 /// 1 曲生成する。同じ (genre, seed, opts) からは常に同じ譜面になる。
 pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
+    generate_def(genre.def(), seed, opts)
+}
+
+/// 登録簿の項目から 1 曲生成する ([`generate`] と同じ)
+pub fn generate_def(genre: &'static GenreDef, seed: u64, opts: &Options) -> Score {
     let mixed = mixed_seed(genre, seed);
     let mut plan = plan_for(genre, seed, opts);
     let harm = Harm::new(plan.scale, &plan.chords);
@@ -450,10 +451,10 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     plan.peaks = peaks(&plan, &mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
-    if genre == Genre::DeepHouse {
+    if genre.genre == Genre::DeepHouse {
         sound::deephouse::safe_ninths(&mut b, &plan, "dstab_");
     }
-    if genre == Genre::NuDisco {
+    if genre.genre == Genre::NuDisco {
         sound::deephouse::safe_ninths(&mut b, &plan, "nd9_");
     }
     layer_low(&mut b, &plan);
@@ -473,16 +474,16 @@ pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
     sound::groove(&mut b, &plan);
     form::gaps(&mut b, &plan);
     // ダブステップ: ドロップでベースを主役に (ミックス・掛け合い・ベースだけの場面。ギャップの入力ゲインの後)
-    if genre == Genre::Dubstep {
+    if genre.genre == Genre::Dubstep {
         sound::dubstep::bass_lead(&mut b, &plan);
     }
     // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)
     sound::expression::apply(&mut b, &plan);
     let mut score = b.finish(&plan);
-    if genre == Genre::Techno {
+    if genre.genre == Genre::Techno {
         sound::techno::level_rumble(&mut score);
     }
-    if genre == Genre::DeepHouse {
+    if genre.genre == Genre::DeepHouse {
         score.master.volume *= sound::deephouse::master_trim(&plan);
     }
     scale_safe_arps(&mut score);
@@ -708,11 +709,11 @@ impl Sec {
             ThemeA | ThemeB => SectionKind::Drop,
         }
     }
-    fn name(&self, g: Genre) -> String {
+    fn name(&self, g: &'static GenreDef) -> String {
         if self.part == Setup {
             return "setup".into();
         }
-        let base = match (self.part, family(g)) {
+        let base = match (self.part, g.family) {
             (Drop, Family::Euro) => "sabi",
             (Riff, _) => "synth riff",
             (AMelo, _) => "A melo",
@@ -749,8 +750,8 @@ pub const OVERLAP_STEP: f64 = 3.0;
 /// 重ねる繋ぎのテンポ: 前の曲から -2〜+2 BPM (0・±1 が多い) のランダムウォークを、ジャンルの範囲に収める。
 /// 1 割は範囲の中央の側へ 1 BPM。
 /// 前の曲が別のジャンル (範囲の外) なら範囲の端に寄る ([`OVERLAP_STEP`] 以内)
-fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
-    let (lo, hi) = bpm_range(g);
+fn tempo_walk(rng: &mut Rng, g: &'static GenreDef, prev: f64) -> f64 {
+    let (lo, hi) = g.bpm;
     let step = *rng.weighted(&[
         (-2.0, 0.1),
         (-1.0, 0.25),
@@ -782,7 +783,7 @@ pub fn bpm_range(g: Genre) -> (f64, f64) {
 
 /// 明るさの設定の段階ごとのスケールの重み (docs/harmony.md 11 章)。ジャンルの文法で成立するスケールだけ残す
 /// (フリギアはトランス・EDM、リディアはユーロビート以外)
-fn mood_scales(g: Genre, m: i8) -> Vec<(Scale, f64)> {
+fn mood_scales(g: &'static GenreDef, m: i8) -> Vec<(Scale, f64)> {
     use Scale::*;
     let level: &[(Scale, f64)] = match m.clamp(-2, 2) {
         2 => &[(Lydian, 0.4), (Major, 0.6)],
@@ -791,7 +792,7 @@ fn mood_scales(g: Genre, m: i8) -> Vec<(Scale, f64)> {
         -1 => &[(Dorian, 0.5), (Minor, 0.5)],
         _ => &[(Minor, 0.6), (Phrygian, 0.4)],
     };
-    let ok = g.def().mood_scales;
+    let ok = g.mood_scales;
     level
         .iter()
         .copied()
@@ -937,9 +938,9 @@ fn pair(p: &Pair) -> Vec<String> {
     v
 }
 
-fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
+fn progs(rng: &mut Rng, g: &'static GenreDef, scale: Scale, lean: Option<f64>) -> Progs {
     let minor = matches!(scale, Scale::Minor | Scale::Dorian | Scale::Phrygian);
-    let d = &g.def().progs;
+    let d = &g.progs;
     let hooks = match scale {
         Scale::Phrygian => d.phrygian.unwrap_or(PHRYGIAN_HOOKS),
         Scale::Mixolydian => d.mixolydian.unwrap_or(MIXOLYDIAN_HOOKS),
@@ -996,7 +997,7 @@ fn progs(rng: &mut Rng, g: Genre, scale: Scale, lean: Option<f64>) -> Progs {
         },
         build: bars_of(choose(rng, build, lean, |x| tilt(scale, &bars_of(x)))),
     };
-    p.bridge = if family(g) == Family::Chip {
+    p.bridge = if g.family == Family::Chip {
         p.b.clone()
     } else {
         pair(choose(rng, bridges, lean, tp))
@@ -1022,7 +1023,7 @@ fn stretch(v: &[String], k: u32, n: u32) -> Vec<String> {
 }
 
 struct Plan {
-    genre: Genre,
+    genre: &'static GenreDef,
     seed: u64,
     title: String,
     bpm: f64,
@@ -1121,9 +1122,9 @@ struct Kit {
     perc: &'static str,
 }
 
-fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
+fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     let mut rng = Rng::new(seed, "plan");
-    let (lo, hi) = bpm_range(genre);
+    let (lo, hi) = genre.bpm;
     // 範囲の中で中央に寄せる (2 つの一様乱数の平均 = 三角分布)。典型的なテンポが多く、端も出る
     let u = (rng.f() + Rng::new(seed, "bpm").f()) / 2.0;
     let mut bpm = opts
@@ -1159,7 +1160,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
 
     // 明るさの設定があれば、その段階のスケールの重み (乱数は同じく 1 回)
     let scale = match opts.mood {
-        None => *rng.weighted(genre.def().scales),
+        None => *rng.weighted(genre.scales),
         Some(m) => *rng.weighted(&mood_scales(genre, m)),
     };
     let lean = lean(scale, opts.mood);
@@ -1193,7 +1194,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         opts.after.as_ref().is_some_and(|a| a.link == Link::Tail),
     );
     // 基本はダイアトニック。彩りは要所だけ (docs/harmony.md 8 章: 以前はサビに 1〜2 個、A/B メロに 6 割、ビルドに 5 割)
-    let p_hook = genre.def().harmony.hook_colors;
+    let p_hook = genre.harmony.hook_colors;
     let n_hook = if p_hook > 0.0 {
         hr.chance(p_hook) as usize
     } else {
@@ -1203,7 +1204,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     let n = hr.chance(0.3) as usize;
     let c = harmony::colorize(&mut hr, genre, scale, &mut progs.build, n, lean);
     // ビルド (B メロ相当) の進行の型 (docs/harmony.md 9 章)。従来の上昇系はユーロビートの B メロ・チップチューンのブリッジ・ダンス系のビルドの素材
-    let rising = match family(genre) {
+    let rising = match genre.family {
         Family::Euro => &progs.b,
         Family::Chip => &progs.bridge,
         Family::Dance => &progs.build,
@@ -1215,10 +1216,10 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         &progs.hook,
         rising,
     );
-    if family(genre) == Family::Dance && builds.kinds().contains(&"rising") {
+    if genre.family == Family::Dance && builds.kinds().contains(&"rising") {
         colors.extend(c);
     }
-    if family(genre) == Family::Euro {
+    if genre.family == Family::Euro {
         progs.b = builds.lay(scale, 0, 8);
     }
     for v in [&mut progs.a, &mut progs.b] {
@@ -1233,19 +1234,19 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
 
     // 上げる転調 (`HarmonyDef::lift`): ユーロビートは最後のサビ、チップチューンは最後の主題 A で必ず上げる。他は時々 (docs 1.3 / 2.3 / 3.3)
     let drops = secs.iter().filter(|s| s.part == Drop).count();
-    let peak = if family(genre) == Family::Chip {
+    let peak = if genre.family == Family::Chip {
         ThemeA
     } else {
         Drop
     };
-    let target = match genre.def().harmony.lift {
+    let target = match genre.harmony.lift {
         harmony::Lift::Last => secs.iter().rposition(|s| s.part == peak),
         harmony::Lift::Chance(p) if drops > 1 && rng.chance(up(p)) => {
             secs.iter().rposition(|s| s.part == peak)
         }
         _ => None,
     };
-    let dance = family(genre) == Family::Dance;
+    let dance = genre.family == Family::Dance;
     // ダンス系でドロップが続く (ダブルドロップ) ときは、続きの 2 つ目ではなく最初のドロップの頭 (ビルドの後) で上げる
     let target = target.map(|mut i| {
         while dance && i > 0 && secs[i - 1].part == Drop {
@@ -1253,13 +1254,13 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         }
         i
     });
-    let semis = *rng.pick_or_only(genre.def().harmony.lift_semis);
+    let semis = *rng.pick_or_only(genre.harmony.lift_semis);
     let lead_oct = if root < 64 { 1 } else { 0 };
     // 転調後の主音の範囲: ベースが低くなりすぎない (主音 A3 = 57 以上。inversion::BAND の下限) ・リードが上がりすぎない
     // (メロディ用トラックのオクターブを含めた主音が、従来の最も高い場合 = D#4 の 1 オクターブ上 + 全音 = 77 まで)
     let fits = |off: i32| root + off >= 57 && root + 12 * lead_oct + off <= 77;
     // 短 3 度上げる (アニソンの定番。docs/modulation.md、`HarmonyDef::lift_m3`): ユーロビート・チップチューン・トランスの 2 割。乱数は専用の系列
-    let semis = if genre.def().harmony.lift_m3 && Rng::new(seed, "lift-m3").chance(0.2) && fits(3) {
+    let semis = if genre.harmony.lift_m3 && Rng::new(seed, "lift-m3").chance(0.2) && fits(3) {
         3
     } else {
         semis
@@ -1268,10 +1269,10 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     // 次のセクションの頭で戻る (次が上げる転調のセクションなら、そこへ直接)。スケールは変えない (長調 ↔ 短調にしない)。
     // テクノ・ディープハウス・ダブステップは転調しない。とても暗い / 暗いでは下へ、明るい / とても明るいでは上へだけ行く
     let mut ar = Rng::new(seed, "away");
-    let away = if ar.chance(genre.def().harmony.away) {
+    let away = if ar.chance(genre.harmony.away) {
         let cand: Vec<usize> = (2..secs.len().saturating_sub(1))
             .filter(|&i| {
-                let ok = match family(genre) {
+                let ok = match genre.family {
                     Family::Dance => secs[i].part == Break,
                     Family::Euro => matches!(secs[i].part, Bridge | Quiet),
                     Family::Chip => secs[i].part == ThemeB,
@@ -1311,7 +1312,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         keys.push((t, semis, harmony::ModKind::Lift));
     }
     // キメ (全休止) は転調するセクションの直前の 1 小節。転調そのものはセクションの頭 (8 小節の倍数 + 1 小節目) で行う
-    let kime = match (family(genre), target) {
+    let kime = match (genre.family, target) {
         (Family::Euro, Some(i)) => Some(secs[i].at - 1),
         _ => None,
     };
@@ -1350,11 +1351,9 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             // コード楽器は鳴らない。ベースが根音を鳴らす (follow: root)。続くセクションの進行は後で写す
             Setup => vec!["1".into(); n as usize],
             Build => builds.lay(scale, s.idx, n),
-            Bridge if family(genre) == Family::Chip => builds.lay(scale, s.idx, n),
+            Bridge if genre.family == Family::Chip => builds.lay(scale, s.idx, n),
             Break => stretch(&progs.hook, 2, n),
-            Verse if genre.def().arrange.verse_tease == Tease::HalfTime => {
-                stretch(&progs.hook, 2, n)
-            }
+            Verse if genre.arrange.verse_tease == Tease::HalfTime => stretch(&progs.hook, 2, n),
             AMelo => cycle(&progs.a, n),
             BMelo => cycle(&progs.b, n),
             ThemeB => cycle(&progs.a, n),
@@ -1371,13 +1370,13 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
                 .map(|i| if i / 2 % 2 == 0 { "1" } else { rel }.into())
                 .collect();
             let k = v.len();
-            if family(genre) == Family::Chip && !minor && k >= 3 {
+            if genre.family == Family::Chip && !minor && k >= 3 {
                 // マリオ終止 (bVI - bVII - I)
                 v[k - 3] = "6b(maj)".into();
                 v[k - 2] = "7b(maj)".into();
             }
             v[k - 1] = "1".into();
-            if outro == ending::OutroKind::Cadence && (family(genre) != Family::Chip || minor) {
+            if outro == ending::OutroKind::Cadence && (genre.family != Family::Chip || minor) {
                 // キメの小節は IV-V (短調は iv-V) で、最後の小節の I へ終止する
                 v[k - 2] = if minor { "4 5(maj)" } else { "4 5" }.into();
             }
@@ -1392,7 +1391,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     }
     // ディープハウス: ビルドの型 (IV に留まる・iv に陰らせて IV に戻したもの) がスケールの上で減三和音になる度数
     // (リディアの IV) を作らない (経過的な減和音は後の place_colors で入れる)
-    if genre == Genre::DeepHouse {
+    if genre.genre == Genre::DeepHouse {
         harmony::no_dim(scale, &mut chords);
     }
     // 前の曲と重ねる繋ぎなら、イントロ (セットアップの後) のコードを前の曲の最後の 8 小節と半音でぶつかりにくいものにする。
@@ -1532,7 +1531,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     }
     // テクノはスタブ・アルペジオ・ベースをスケール内の音だけにする: 短調の V (和声的短音階の長三和音) を
     // 自然短音階の v に戻す (ビルドの終わり・ドロップへの繋ぎで作られる)
-    if genre.def().harmony.diatonic {
+    if genre.harmony.diatonic {
         for c in &mut chords {
             // (フリギアは v が減三和音になるので VII にする)
             let v = if harmony::is_dim(scale, "5") {
@@ -1541,14 +1540,14 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
                 "5"
             };
             // サイケデリックトランスのフリギアは、頂点の前の Vsus4 も VIIsus4 にする (VII へ解決する。テクノは従来のまま)
-            if genre == Genre::Psytrance && v == "7" {
+            if genre.genre == Genre::Psytrance && v == "7" {
                 *c = c.replace("5(sus4)", "7(sus4)");
             }
             *c = c.replace("5(maj)", v);
         }
     }
 
-    let d = &genre.def().rhythm;
+    let d = &genre.rhythm;
     let kit = Kit {
         bass: rng.pick(d.bass),
         chords: rng.pick_or_only(d.chords),
@@ -1815,11 +1814,11 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         }
         (shift(&line, -at, 0), base)
     };
-    match family(p.genre) {
+    match p.genre.family {
         Family::Dance => {
-            let st = &p.genre.def().hook_style.with_motion(&mut mr);
+            let st = &p.genre.hook_style.with_motion(&mut mr);
             mel.motions.push(st.motion);
-            let house = p.genre.def().arrange.house;
+            let house = p.genre.arrange.house;
             let cad = if house { CAD_OPEN } else { CAD_TONIC };
             let drop = first(Drop).unwrap();
             let (hook, base) = theme16(rng, st, drop.t(), CAD_HALF, cad);
@@ -1863,7 +1862,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         );
                     }
                     // EDM のヴァースはハーフタイムで主題を予告 (docs 3.6)
-                    Verse if p.genre.def().arrange.verse_tease == Tease::HalfTime => {
+                    Verse if p.genre.arrange.verse_tease == Tease::HalfTime => {
                         let mut v = augment(&hook, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
                         if let Some(pl) = plan_pickup(rng, st, false) {
@@ -1919,7 +1918,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         let Some(prev) = p.secs.iter().rfind(|x| x.end() == s.at) else {
                             continue;
                         };
-                        if !p.genre.def().arrange.build_lead {
+                        if !p.genre.arrange.build_lead {
                             continue;
                         }
                         let pe = prev.t() + prev.bars as i32 * BAR;
@@ -1951,7 +1950,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         );
                     }
                     // トランスのヴァース後半: 主題の断片で予告 (docs 2.2)
-                    Verse if p.genre.def().arrange.verse_tease == Tease::Fragment => {
+                    Verse if p.genre.arrange.verse_tease == Tease::Fragment => {
                         let half = s.bars / 2;
                         let at = s.t() + half as i32 * BAR;
                         let v = tease(rng, st, h, &base, BAR, at, half as i32);
@@ -2133,7 +2132,7 @@ fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
         .filter(|&i| win.contains(&mt.notes[i].start) && mt.notes[i].role != melody::Role::Pickup)
         .collect();
     // 主題 (ドロップのメロディ) を作ったスタイル。移した音をコードに合わせ直すのに使う
-    let st = p.genre.def().hook_style;
+    let st = p.genre.hook_style;
     let mut rng = Rng::new(p.seed, "climb-refit");
     for d in [2, 3, 4, 7] {
         // 骨格音を隣のコードトーンへ寄せ、弱拍を同じ音型で埋め直す (別の場所に置いた音と同じ扱い)
@@ -2334,7 +2333,7 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
         }
         // 3 度 → 4 度 (sus4)、根音 → 2 度 (sus2) へ 1 段上げる。5 度ならそのまま (sus のコードの構成音なので、
         // 伴奏だけが浮遊して後半で解決する。ダンス系は sus2、それ以外は sus4)
-        let dance = family(p.genre) == Family::Dance;
+        let dance = p.genre.family == Family::Dance;
         let (q, lift) = match h.tone_index(n.start, n.step) {
             Some(1) => ("sus4", true),
             Some(0) => ("sus2", true),
@@ -2464,12 +2463,12 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     if sp.voices < 2 {
         return;
     }
-    let chip = family(p.genre) == Family::Chip;
+    let chip = p.genre.family == Family::Chip;
     let triad_ok = sp.voices >= 3 && !chip;
     // ユニゾン・デチューンの濃い音色は 3 度で濁りやすいので 6 度・オクターブ・5 度を先に試す。
     // ビッグルームはオクターブと 5 度 (パワーコード風)、チップチューンは 3 度・6 度の 2 声だけ (Pulse の 2 声)
     let thick = sp.unison >= 5 && sp.detune >= 0.15;
-    let prefs: &[i32] = match p.genre {
+    let prefs: &[i32] = match p.genre.genre {
         Genre::Chiptune => &[-2, -5],
         Genre::Edm => &[-7, -4, -5, -2, -3],
         _ if thick => &[-5, -7, -4, -2, -3],
@@ -2794,7 +2793,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
 /// 落ちサビ (keys) は静かに聴かせる所なので刻まない。
 /// 連打の 2 打目以降は `Role::Repeat` (強弱は `melody::to_seq`)。ハモリも同じ規則で刻むので、和音のまま連打になる
 fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
-    if family(p.genre) != Family::Euro {
+    if p.genre.family != Family::Euro {
         return;
     }
     let secs = |parts: &[Part]| -> Vec<(i32, i32)> {
@@ -2986,7 +2985,7 @@ const SPREAD_TRACKS: [(&str, &str); 2] = [("spread", "lead"), ("spread_v", "vox"
 /// 分散和音にする曲の形と対象 (true = vox、false = サビの lead)。出ない曲は None。`spread_euro` と `chop_euro`
 /// (vox を分散和音にする曲は 16 分の動きを付けない) が同じ判定を使う
 fn spread_plan(p: &Plan) -> Option<([usize; 3], bool)> {
-    if family(p.genre) != Family::Euro {
+    if p.genre.family != Family::Euro {
         return None;
     }
     let mut rng = Rng::new(mixed_seed(p.genre, p.seed), "euro-spread");
@@ -3083,7 +3082,7 @@ const UNDER_TRACKS: [(&str, &str); 2] = [("under", "lead"), ("under_v", "vox")];
 /// - 鳴らすのは選んだ音の 1 オクターブ下 (主旋律の 15〜21 半音下、MIDI は [`UNDER_FLOOR`] − 12 以上。docs/melody.md 6.18)
 /// - 強さは [`UNDER_VEL`] (主旋律より弱い)、長さは主旋律の音と同じ
 fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
-    if family(p.genre) != Family::Euro {
+    if p.genre.family != Family::Euro {
         return;
     }
     let in_parts = |t: i32, parts: &[Part]| {
@@ -3184,11 +3183,11 @@ fn climax_block(b: &mut Builder, p: &Plan, s: &Sec) -> Option<u32> {
         b.put("pad2", "pad", cb, end - cb);
     }
     // テクノ・サイケデリックトランスは高域のパッドの代わりにシェイカーの 16 分を足す
-    if p.genre.def().arrange.climax_shaker {
+    if p.genre.arrange.climax_shaker {
         b.put("shaker", "shaker", cb, end - cb);
     }
-    if family(p.genre) != Family::Chip {
-        let (open, back) = if family(p.genre) == Family::Euro {
+    if p.genre.family != Family::Chip {
+        let (open, back) = if p.genre.family == Family::Euro {
             (6500.0, 4000.0)
         } else {
             (5500.0, 3000.0)
@@ -3320,7 +3319,7 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
             // 単位の音が全部消えた (キメの小節と、スケールの音を含まない転調の準備の和音の上で休ませた音)
             // ときは、ユーロビートでは休符だけの clip を置いて、パートの連なりを 4 小節グリッドで切る
             // (B メロの最後の 2 小節が丸ごと抜けると、サビの 2 小節前で旋律が途切れる)
-            if notes.is_empty() && (family(p.genre) != Family::Euro || pickup > 0 || track != "vox")
+            if notes.is_empty() && (p.genre.family != Family::Euro || pickup > 0 || track != "vox")
             {
                 continue;
             }
@@ -3491,7 +3490,7 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
         .unwrap_or_default();
     let in_range = |pl: &Placement, from: u32, to: u32| pl.at.bar >= from && pl.at.bar < to;
     for s in &p.secs {
-        match (family(p.genre), s.part) {
+        match (p.genre.family, s.part) {
             (Family::Chip, ThemeA | ThemeB) => {
                 // 2A03 の Pulse2: 前半はハーモニー (3 度下) / エコー (3 ステップ遅れ) を区間ごとに切り替える (docs 5.6)
                 let (from, to) = if s.idx == 0 {
@@ -3524,7 +3523,7 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
                     == p.secs.iter().position(|x| std::ptr::eq(x, s));
                 let from = if last { s.at } else { s.at + s.bars / 2 };
                 // テクノは同じモチーフを繰り返し (loop) で置くので、後半の頭をまたぐ繰り返しは後半の分だけ重ねる
-                if p.genre == Genre::Techno {
+                if p.genre.genre == Genre::Techno {
                     for pl in lead.iter().filter(|pl| pl.at.bar < from && pl.loops > 1) {
                         let len = (b.clips[&pl.clip].body_len() / 4.0).round() as u32;
                         let skip = (from - pl.at.bar).div_ceil(len.max(1));
@@ -3745,7 +3744,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     }
     for (i, s) in p.secs.iter().enumerate() {
         let next = p.secs.get(i + 1).map(|x| x.part);
-        if family(p.genre) == Family::Chip {
+        if p.genre.family == Family::Chip {
             chip_section(b, p, s, next, rng);
         } else {
             dance_section(b, p, s, next, rng);
@@ -3758,7 +3757,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     transition::orch_hits(b, p);
     rhythm::accents(b, p);
     // ダブステップ: 4 つ打ちで組んだ後、展開直前のリズム変化 (acc_*) を残してハーフタイムに差し替える
-    if p.genre == Genre::Dubstep {
+    if p.genre.genre == Genre::Dubstep {
         sound::dubstep::half_time(b, p);
         sound::dubstep::bass_form(b, p);
         sound::dubstep::wobble(b, p);
@@ -3767,7 +3766,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     }
     // シンセウェーブ: ヴァースのキックを 1・3 拍 + 最後の 16 分に、16 分のハットを 2 小節周期のフリック付きに、
     // スネアのフィルの一部をタムのフィルに
-    if p.genre == Genre::Synthwave {
+    if p.genre.genre == Genre::Synthwave {
         sound::synthwave::verse_beat(b, p);
     }
     // ドロップ・ヴァースのドラムの刻みを曲ごとに選ぶ (docs/sound_design.md「ドラムの刻みの変種」)
@@ -3775,10 +3774,10 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
 }
 
 /// ブレイク明けのビルドでキックをフェードインする型と重み。None のジャンルは使わない (今はトランスだけ)
-fn kick_fade_weights(g: Genre) -> Option<&'static [(KickFade, f64)]> {
+fn kick_fade_weights(g: &'static GenreDef) -> Option<&'static [(KickFade, f64)]> {
     // ブレイク (キック無し) の直後のビルドは必ずフェードインする (ダンス系の全ジャンル。ユーロビート・チップチューンは
     // ブレイクの後にビルドが無い)。ハイパスで低域を抜いた状態から戻す型は 4 つ打ちのキックの定番
-    match family(g) {
+    match g.family {
         Family::Dance => Some(&[(KickFade::HpVolume, 0.6), (KickFade::Hp, 0.4)]),
         _ => None,
     }
@@ -3885,16 +3884,16 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
     let k = &p.kit;
     let (a, n, e) = (s.at, s.bars, s.end());
     let half = n / 2;
-    let backbeat = if family(g) == Family::Euro {
+    let backbeat = if g.family == Family::Euro {
         "snare"
     } else {
         "clap"
     };
-    let house = g.def().arrange.house;
+    let house = g.arrange.house;
     let pad = if house { "pad7" } else { "pad" };
     // ハットの刻み: ユーロビートはクローズ 2 つ + オープン + 休み (C C O -) が基本形、落ち着かせる所は
     // 拍頭のクローズ + 裏のオープン (8 分)。他のジャンルは 16 分 / 8 分の連打
-    let (hat16, hat8) = if family(g) == Family::Euro {
+    let (hat16, hat8) = if g.family == Family::Euro {
         ("euro_hat", "four")
     } else {
         ("sixteenths", "eighths")
@@ -3915,7 +3914,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.put("shaker", "shaker", a, n);
             }
             rhythm::put_bass(b, p, s, "bass", a, n);
-            match g {
+            match g.genre {
                 Genre::House => b.put("chords", k.chords, a, n),
                 // ディープハウス: 暗いパッドを敷いて、スタブは後半から (8 小節のヴァースは頭から)
                 Genre::DeepHouse => {
@@ -3993,7 +3992,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             if e <= p.bars {
                 b.hold("pad", "fx.reverb.mix", e, 0.28);
             }
-            if g.def().arrange.build_arp {
+            if g.arrange.build_arp {
                 b.put("arp", k.arp, a, n);
                 b.sweep("arp", "filter.cutoff", a, n, 1500.0, 7000.0);
                 // アルペジオのディレイも増やしていく
@@ -4003,7 +4002,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 }
             }
             // ニューディスコ: ビルドの最後の小節の後半でストリングスが駆け上がってドロップへ
-            if g == Genre::NuDisco {
+            if g.genre == Genre::NuDisco {
                 b.put("arp", k.arp, last, 1);
             }
             if s.part == BMelo {
@@ -4017,7 +4016,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             } else {
                 kick_fade_in(b, p, s);
                 // テクノ: ビルドでスタブのフィルタを開き、アシッドのベースも開いていく
-                if g == Genre::Techno {
+                if g.genre == Genre::Techno {
                     b.put("chords", k.chords, a, n);
                     b.sweep("chords", "filter.cutoff", a, n, 400.0, 2500.0);
                     if k.bass == "bass_acid" {
@@ -4050,7 +4049,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             if n > 8 {
                 b.put("crash", "hit", a + 8, 1);
             }
-            if g.def().arrange.fall {
+            if g.arrange.fall {
                 b.put("fall", "hit", a, 1);
             }
             b.put("kick", "four", a, n);
@@ -4072,13 +4071,13 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.put("shaker", "shaker", a, n);
             }
             rhythm::put_bass(b, p, s, "bass", a, n);
-            if family(g) != Family::Euro {
+            if g.family != Family::Euro {
                 // コードを支える薄いパッド (キックでポンピング)
                 b.put("pad", pad, a, n);
                 b.hold("pad", "filter.cutoff", a, 3000.0);
             }
             let cb = climax_block(b, p, s);
-            match g {
+            match g.genre {
                 Genre::House => b.put("chords", k.chords, a, n),
                 // ニューディスコ: 鍵盤の刻みとギターを開き切ったフィルタで頭から、ストリングスの白玉 (最後のドロップは
                 // 駆け上がりも)
@@ -4171,7 +4170,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             fills(b, s, next, rng, 0.6);
         }
         Break => {
-            if g.def().arrange.fall {
+            if g.arrange.fall {
                 b.put("fall", "hit", a, 1);
             }
             b.put("pad", pad, a, n);
@@ -4196,7 +4195,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.hold("pad", "fx.width.amount", e, 1.3);
                 b.hold(keys, "fx.reverb.mix", e, if house { 0.2 } else { 0.3 });
             }
-            if g.def().arrange.break_hat {
+            if g.arrange.break_hat {
                 b.put("hat", "offbeat", a + half, n - half);
             }
         }
@@ -4219,7 +4218,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.put("bass", "tri_half", a, n);
             b.put("pad", pad, a, n);
             b.hold("pad", "filter.cutoff", a, 3000.0);
-            if g.def().arrange.bridge_arp {
+            if g.arrange.bridge_arp {
                 b.put("arp", k.arp, a, n);
                 b.hold("arp", "filter.cutoff", a, 3000.0);
             }
@@ -4709,7 +4708,7 @@ impl Builder {
         }
         Score {
             title: p.title.clone(),
-            genre: p.genre.id(),
+            genre: p.genre.id,
             seed: p.seed,
             mood: None,
             bars: p.bars,
@@ -4747,7 +4746,7 @@ impl Builder {
             clips: self.clips,
             tracks: self.tracks,
             master: Master {
-                volume: p.genre.def().master_volume,
+                volume: p.genre.master_volume,
                 ceiling: -1.0,
                 fx: sound::master_fx(),
                 clips: self.master,

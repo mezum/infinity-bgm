@@ -13,8 +13,8 @@
 //! - EQ はブーストしない (質感の「暗い」は EQ のローパスを足すだけ)。マスターのチェーンは変えない
 
 use super::Motion;
-use crate::Genre;
-use crate::compose::{Builder, Family, Plan, Rng, family};
+use crate::GenreDef;
+use crate::compose::{Builder, Family, Plan, Rng};
 use crate::fx::FxSpec;
 
 /// 1 曲で揺れ物が掛かる役割の数の上限
@@ -109,10 +109,10 @@ fn group(name: &str) -> Option<&'static str> {
     })
 }
 
-fn motions(g: Genre, grp: &str) -> &'static [Mo] {
+fn motions(g: &'static GenreDef, grp: &str) -> &'static [Mo] {
     use Mo::*;
     use Motion::*;
-    let d = &g.def().sound.chains;
+    let d = &g.sound.chains;
     match grp {
         // 歌メロ (vox) の揺れ物は広がりと主旋律との距離を作っているので今のまま
         "vox" => &[Keep],
@@ -125,9 +125,9 @@ fn motions(g: Genre, grp: &str) -> &'static [Mo] {
     }
 }
 
-fn verbs(g: Genre, grp: &str) -> &'static [Verb] {
+fn verbs(g: &'static GenreDef, grp: &str) -> &'static [Verb] {
     use Verb::*;
-    match (g, grp) {
+    match (g.genre, grp) {
         // パッドはホールのまま (プレートの短い尾で曲の Side が下がる)。主旋律もホールのまま (プレートの明るい尾で
         // 主旋律の層の 2〜8 kHz が芯より 3 dB 以上増えた: ディープハウスの deep_stab + lead_dbl)
         (_, "lead" | "pad") => &[Hall],
@@ -135,11 +135,11 @@ fn verbs(g: Genre, grp: &str) -> &'static [Verb] {
     }
 }
 
-fn echoes(g: Genre, grp: &str) -> &'static [Echo] {
+fn echoes(g: &'static GenreDef, grp: &str) -> &'static [Echo] {
     use Echo::*;
-    match (g, grp) {
+    match (g.genre, grp) {
         (_, "lead" | "vox") => &[Keep],
-        (_, "chords") => g.def().sound.chains.chord_echoes,
+        (_, "chords") => g.sound.chains.chord_echoes,
         // アルペジオのディレイはオートメーションがある (外さない)
         // 4 分 (1 拍) はギャップ (1〜2 拍の無音) の間にエコーが 1 つ落ちて「間」を埋めた (trance seed 2) ので入れない
         (_, "arp") => &[Eighth, Dotted],
@@ -149,8 +149,8 @@ fn echoes(g: Genre, grp: &str) -> &'static [Echo] {
     }
 }
 
-fn textures(g: Genre, grp: &str) -> &'static [Tex] {
-    let d = &g.def().sound.chains;
+fn textures(g: &'static GenreDef, grp: &str) -> &'static [Tex] {
+    let d = &g.sound.chains;
     match grp {
         "lead" | "vox" => &[Tex::Clean],
         "pad" => d.pad_textures,
@@ -159,7 +159,7 @@ fn textures(g: Genre, grp: &str) -> &'static [Tex] {
 }
 
 /// 曲の役割ごとの型 (`groups` = 曲にある役割)。まとまりの上限を超えた役割は揺れ物なし
-fn choose(seed: u64, g: Genre, groups: &[&str]) -> Vec<(&'static str, Pick)> {
+fn choose(seed: u64, g: &'static GenreDef, groups: &[&str]) -> Vec<(&'static str, Pick)> {
     let mut out: Vec<(&'static str, Pick)> = vec![];
     let (mut n, mut kinds): (usize, Vec<Motion>) = (0, vec![]);
     for &grp in GROUPS.iter().filter(|x| groups.contains(x)) {
@@ -206,8 +206,12 @@ fn groups_of<'a>(names: impl Iterator<Item = &'a str>) -> Vec<&'static str> {
 
 /// トラックごとの型の呼び名 (対象外は None)。似かよりの指紋で型ごとに別のチェーンとして数える
 #[cfg(test)]
-pub(crate) fn labels(seed: u64, g: Genre, tracks: &[crate::score::Track]) -> Vec<Option<String>> {
-    if family(g) == Family::Chip {
+pub(crate) fn labels(
+    seed: u64,
+    g: &'static GenreDef,
+    tracks: &[crate::score::Track],
+) -> Vec<Option<String>> {
+    if g.family == Family::Chip {
         return vec![None; tracks.len()];
     }
     let picks = choose(seed, g, &groups_of(tracks.iter().map(|t| t.name.as_str())));
@@ -273,7 +277,7 @@ fn default_amount(grp: &str) -> f32 {
 /// 作曲の `sound::vary` の後 (`stereo`・`balance`・`gaps` の前) に呼ぶ
 pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     let g = p.genre;
-    if family(g) == Family::Chip {
+    if g.family == Family::Chip {
         return;
     }
     let picks = choose(

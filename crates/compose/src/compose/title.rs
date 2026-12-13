@@ -224,7 +224,7 @@ pub(crate) fn make_parts(
     let feel = Feel::of(s);
     let v = vocab();
     let g = Genre::of_score(s);
-    let mut rng = Rng::new(super::mixed_seed(g, s.seed), "title");
+    let mut rng = Rng::new(super::mixed_seed(g.def(), s.seed), "title");
     let ok: Vec<&Word> = v.iter().filter(|w| feel.fits(w)).collect();
     // テーマは、曲に合う語の多さとジャンルで重み付けする
     let mut names: Vec<&str> = v.iter().map(|w| w.theme).filter(|t| *t != "any").collect();

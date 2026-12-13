@@ -12,7 +12,7 @@
 //! docs/harmony.md 12.6)。セクションの頭は度数どおりの帯 (主音から上の 1 オクターブ) に戻し、音域の帯 `BAND` を出るときは折り返す
 
 use super::{BAR, Mel, Part, Plan, Rng, harmony};
-use crate::Genre;
+use crate::GenreDef;
 use crate::score::{Chord, Quality};
 
 /// ルート位置のベースを置ける高さ (主音の MIDI + 半音。follow: root のトラックの octave を含まない。ベースは -2 で
@@ -139,12 +139,12 @@ pub(crate) struct Inversion {
 }
 
 /// (候補ごとの確率, 1 曲の上限)。転回してよくないセクションは None
-fn grammar(g: Genre, part: Part) -> Option<(f64, usize)> {
+fn grammar(g: &'static GenreDef, part: Part) -> Option<(f64, usize)> {
     use Part::*;
     if matches!(part, Setup | Intro | Outro) {
         return None;
     }
-    let x = g.def().harmony.inversion.as_ref()?;
+    let x = g.harmony.inversion.as_ref()?;
     if (!x.only.is_empty() && !x.only.contains(&part)) || x.skip.contains(&part) {
         return None;
     }

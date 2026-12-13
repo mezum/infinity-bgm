@@ -8,8 +8,8 @@
 //!   ドラム音源の `reverse: true` は音長ぶんを合成して後ろから読むので、音長の終わりのサンプルでちょうど切れる
 //! - clip 名は `fx_` で始める (4 小節グリッドの検査では飾りとして扱う)
 
-use super::{Builder, Family, Part, Plan, Rng, family};
-use crate::Genre;
+use super::{Builder, Family, Part, Plan, Rng};
+use crate::GenreDef;
 use crate::score::{Clip, Curve, Follow, NoteSeq, Placement, Pos, Token};
 
 /// 変わり目の FX の種類
@@ -84,7 +84,7 @@ const P_ORCH_RIFF: f64 = 0.4;
 /// 8 小節フレーズの頭、シンセリフの 4・8 小節目の 4 拍目 (モチーフの終わりの音への合いの手)。乱数は専用の系列
 pub(super) fn orch_hits(b: &mut Builder, p: &Plan) {
     // EDM・トランス・ニューディスコの orch トラックは合いの手 (`orch_fills`) とその後の頭の 1 発だけ
-    if !b.has(Fx::OrchHit.track()) || family(p.genre) != Family::Euro {
+    if !b.has(Fx::OrchHit.track()) || p.genre.family != Family::Euro {
         return;
     }
     let mut rng = Rng::new(p.seed, "orch");
@@ -165,7 +165,7 @@ pub(super) fn orch_fills(b: &mut Builder, p: &Plan) {
         return;
     }
     let mut rng = Rng::new(p.seed, "orch_fill");
-    if !rng.chance(p.genre.def().transition.orch_fill) {
+    if !rng.chance(p.genre.transition.orch_fill) {
         return;
     }
     let fx_tracks = [
@@ -356,7 +356,7 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
         let a = s.at;
         // キメ (全休止) の直後には吸い込み系を置かない
         let after_kime = p.kime == Some(a - 1);
-        if family(g) == Family::Chip {
+        if g.family == Family::Chip {
             chip(b, &mut rng, s.part, s.idx, a);
             continue;
         }
@@ -371,7 +371,7 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
             while bar < s.end() {
                 match rng.below(10) {
                     0..=2 => fx_at(b, Fx::RevCrash, bar, 2.0),
-                    3 | 4 if family(g) != Family::Euro => fx_at(b, Fx::RevClap, bar, 1.0),
+                    3 | 4 if g.family != Family::Euro => fx_at(b, Fx::RevClap, bar, 1.0),
                     _ => {}
                 }
                 bar += 8;
@@ -387,9 +387,9 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
 
 /// 転調の予兆: 転調する小節 `m` の頭に向けて 1 小節の吸い込み (キメの直後は除く)。境界の FX で既に
 /// 置いたものがあればそのまま。チップはノイズのスイープ。直前の小節のスネアのフィルとキックの抜き (下)
-fn herald(b: &mut Builder, p: &Plan, g: Genre, m: u32) {
+fn herald(b: &mut Builder, p: &Plan, g: &'static GenreDef, m: u32) {
     if p.kime != Some(m - 1) {
-        let fx = if family(g) == Family::Chip {
+        let fx = if g.family == Family::Chip {
             Fx::ChipSweep
         } else {
             Fx::RevCrash
@@ -420,7 +420,7 @@ fn herald(b: &mut Builder, p: &Plan, g: Genre, m: u32) {
         b.replace_bar("kick", m - 1, "four_stop", &["four"]);
         // ベースが抜けている (ビルドの後半・落ちサビ) なら、直前の小節で準備の和音の根音を最後の拍まで鳴らして
         // 新しいキーの頭へ繋ぐ (ベースが鳴っていないと転調が唐突に聞こえる)
-        let bass = if family(g) == Family::Chip {
+        let bass = if g.family == Family::Chip {
             "tri"
         } else {
             "bass"
@@ -472,9 +472,9 @@ fn herald(b: &mut Builder, p: &Plan, g: Genre, m: u32) {
 /// ドロップ (サビ) の頭へは長め (直前が 16 小節以上なら 4 小節もある)、ブレイク明けは 1〜2 小節、小さな変わり目は
 /// 2 拍〜1 小節。候補が 1 つのときは乱数を引かない (境界の FX の乱数系列を変えない)。
 /// 長くても間延びしないよう、音源の `swell` で後半に立ち上がる形にする (sound.rs の rev_crash)
-fn rev_lens(g: Genre, imp: u8, prev: u32) -> &'static [(f64, f64)] {
+fn rev_lens(g: &'static GenreDef, imp: u8, prev: u32) -> &'static [(f64, f64)] {
     match (imp, prev) {
-        (3, 16..) => g.def().transition.long_rev,
+        (3, 16..) => g.transition.long_rev,
         (3, 8..) => &[(8.0, 0.5), (4.0, 0.4), (2.0, 0.1)],
         (3, _) => &[(4.0, 0.7), (2.0, 0.3)],
         (2, 16..) => &[(8.0, 1.0)],
@@ -488,7 +488,7 @@ fn rev_lens(g: Genre, imp: u8, prev: u32) -> &'static [(f64, f64)] {
 fn boundary(
     b: &mut Builder,
     rng: &mut Rng,
-    g: Genre,
+    g: &'static GenreDef,
     imp: u8,
     part: Part,
     a: u32,
@@ -496,7 +496,7 @@ fn boundary(
     prev_bars: u32,
 ) {
     let lens = rev_lens(g, imp, prev_bars);
-    let d = &g.def().transition;
+    let d = &g.transition;
     let lead_ok = !after_kime;
     match imp {
         3 => {
@@ -522,7 +522,7 @@ fn boundary(
             if rng.chance(p_sub) {
                 fx_at(b, Fx::SubDrop, a, 4.0);
             }
-            if family(g) == Family::Euro && rng.chance(0.7) {
+            if g.family == Family::Euro && rng.chance(0.7) {
                 fx_at(b, Fx::OrchHit, a, 1.0);
             }
         }
@@ -583,7 +583,7 @@ const CHIME_BEATS: f64 = 0.75;
 /// ブリッジ (静かなセクション) の頭には上昇 (頭に向けて)。毎回ではなく、重要度とジャンルで確率を変える
 fn chimes(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "chime");
-    let d = &p.genre.def().transition;
+    let d = &p.genre.transition;
     for s in p.secs.iter().skip(1) {
         let after_kime = p.kime == Some(s.at - 1);
         let (fx, beats, prob) = match s.part {

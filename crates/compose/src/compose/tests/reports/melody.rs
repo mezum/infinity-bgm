@@ -88,9 +88,9 @@ fn nct_report() {
     for g in GENRES {
         for seed in 1..=20 {
             let s = generate(g, seed, &Options::default());
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let h = Harm::new(p.scale, &p.chords);
-            let mel = compose_melody(&p, &h, &mut Rng::new(mixed_seed(g, seed), "melody"));
+            let mel = compose_melody(&p, &h, &mut Rng::new(mixed_seed(g.def(), seed), "melody"));
             for &name in MELODY_TRACKS {
                 let ev = stats::expand(&s, name);
                 for i in 0..ev.len() {
@@ -141,9 +141,9 @@ fn nct_report() {
         };
         let s = generate(g, seed, &opts);
         // 生成時の役割 (骨格音・経過音・倚音・アウフタクト) を引けるように作り直す
-        let p = plan_for(g, seed, &opts);
+        let p = plan_for(g.def(), seed, &opts);
         let h = Harm::new(p.scale, &p.chords);
-        let mel = compose_melody(&p, &h, &mut Rng::new(mixed_seed(g, seed), "melody"));
+        let mel = compose_melody(&p, &h, &mut Rng::new(mixed_seed(g.def(), seed), "melody"));
         for &name in MELODY_TRACKS {
             let ev = stats::expand(&s, name);
             for i in 0..ev.len() {

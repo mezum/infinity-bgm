@@ -15,8 +15,8 @@
 //! - 乱数は専用の系列 (`expression`。ドラムの刻みの変種は `expression-groove`)。既存の乱数の並びは変わらない
 
 use super::vary::{Role, role};
-use crate::Genre;
-use crate::compose::{Builder, Family, Part, Plan, Rng, family};
+use crate::GenreDef;
+use crate::compose::{Builder, Family, Part, Plan, Rng};
 use crate::score::{Instrument, Pitch, Token};
 use crate::synth::{FilterMode, ModDst, ModRoute, ModSrc};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,9 +28,9 @@ const VEL_CUTOFF_BASS: f32 = 0.4;
 /// 作曲の最後 (`form::gaps` の後、`finish` の前) に呼ぶ
 pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     let g = p.genre;
-    let chip = family(g) == Family::Chip;
+    let chip = g.family == Family::Chip;
     // 強弱の深さ (1 = 既定)
-    let k = g.def().sound.expression;
+    let k = g.sound.expression;
     let mut r = Rng::new(p.seed, "expression");
     // ドラムの刻みの変種 (`rhythm::DRUMS`) の揺らぎは別の系列で付け、`expression` の系列は変種に替える前の clip
     // (`groove_origin`) で引いた時と同じだけ進める (曲ごとの刻みの選び方でほかのトラックの揺らぎが変わらない)
@@ -106,7 +106,7 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
         return;
     }
     vel_cutoff(b, g);
-    if g.def().sound.filter_lfo {
+    if g.sound.filter_lfo {
         filter_lfo(b, p);
     }
 }
@@ -175,7 +175,7 @@ enum Shape {
     Lead,
 }
 
-fn shape(g: Genre, name: &str) -> Option<Shape> {
+fn shape(g: &'static GenreDef, name: &str) -> Option<Shape> {
     let (r, _) = role(name);
     Some(match r {
         Role::Kick | Role::Pad | Role::Fixed => return None,
@@ -183,12 +183,12 @@ fn shape(g: Genre, name: &str) -> Option<Shape> {
         Role::Cymbal => Shape::Hat,
         Role::Drum if name == "perc" => Shape::Perc,
         Role::Drum => Shape::Humanize,
-        _ if g.def().sound.steady.contains(&name) => return None,
+        _ if g.sound.steady.contains(&name) => return None,
         Role::Bass => Shape::Bass,
         Role::Chords => Shape::Chords,
         Role::Keys => Shape::Chords,
         Role::Arp => Shape::Arp,
-        Role::Lead if family(g) == Family::Euro && matches!(name, "lead" | "riff") => return None,
+        Role::Lead if g.family == Family::Euro && matches!(name, "lead" | "riff") => return None,
         Role::Lead => Shape::Lead,
     })
 }
@@ -317,7 +317,7 @@ fn velocity(toks: &mut [Token], start: f64, shape: Shape, k: f64, chip: bool, r:
 
 /// フィルタのある音源 (ベース・コード・鍵盤・アルペジオ・主旋律) にベロシティ → カットオフを足す。ベロシティ 100 で
 /// 元のカットオフになるよう、カットオフを下げて補う。カットオフのオートメーションがあるトラックと、既にある音源は除く
-fn vel_cutoff(b: &mut Builder, g: Genre) {
+fn vel_cutoff(b: &mut Builder, g: &'static GenreDef) {
     for t in &mut b.tracks {
         let Some(shape) = shape(g, &t.name) else {
             continue;
@@ -376,7 +376,7 @@ fn filter_lfo(b: &mut Builder, p: &Plan) {
         let Some((period, depth)) = lfo_of(&t.name) else {
             continue;
         };
-        if g.def().sound.steady.contains(&t.name.as_str()) {
+        if g.sound.steady.contains(&t.name.as_str()) {
             continue;
         }
         let Instrument::Synth(s) = &mut t.inst else {

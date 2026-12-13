@@ -16,7 +16,7 @@ fn harmony_variety_and_clashes() {
     let mut places: BTreeMap<u8, [usize; 5]> = BTreeMap::new();
     for g in GENRES {
         for seed in SEEDS.iter().copied().chain(100..130) {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             for m in &p.mods {
                 methods.entry(g as u8).or_default().insert(m.method.label());
             }
@@ -156,7 +156,7 @@ fn modulation_is_foreshadowed() {
     let mut bad = vec![];
     for g in GENRES {
         for seed in 1..=40 {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             if p.mods.is_empty() {
                 continue;
             }
@@ -228,7 +228,7 @@ fn modulation_at_section_head_with_herald() {
     let mut n = 0;
     for g in GENRES {
         for seed in 1..=40 {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             if p.mods.is_empty() {
                 continue;
             }
@@ -300,7 +300,7 @@ fn modulation_keeps_bass_to_the_end() {
     let mut n = 0;
     for g in GENRES {
         for seed in 1..=30 {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             if p.mods.is_empty() {
                 continue;
             }
@@ -352,7 +352,7 @@ fn modulation_kinds_and_rates() {
     let mut kinds: BTreeMap<(String, &str, i32), (usize, String)> = BTreeMap::new();
     for g in GENRES {
         for seed in 1..=n {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let id = format!("{g:?} {seed}");
             let count = |k: ModKind| p.mods.iter().filter(|x| x.kind == k).count();
             let (lift, away, home) = (
@@ -450,7 +450,7 @@ fn away_modulation_in_scale_and_end_key() {
     for g in genres {
         let mut k = 0;
         for seed in 1..=80 {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             if !p.mods.iter().any(|x| x.kind == ModKind::Away) || k >= 5 {
                 continue;
             }
@@ -501,7 +501,7 @@ fn away_modulation_in_scale_and_end_key() {
                     mood: Some(mood),
                     ..Options::default()
                 };
-                let p = plan_for(g, seed, &opts);
+                let p = plan_for(g.def(), seed, &opts);
                 for x in p.mods.iter().filter(|x| x.kind == ModKind::Away) {
                     if (x.semis < 0) != down {
                         bad.push(format!("{g:?} mood {mood} {seed}: 一時転調 {:+}", x.semis));
@@ -561,7 +561,7 @@ pub(super) fn pitches(score: &Score, track: &str, from: u32, to: u32) -> usize {
 }
 
 pub(super) fn observe_builds(g: Genre, seed: u64) -> Vec<BuildObs> {
-    let p = plan_for(g, seed, &Options::default());
+    let p = plan_for(g.def(), seed, &Options::default());
     let score = generate(g, seed, &Options::default());
     let (mel_track, bass_track) = if g == Genre::Chiptune {
         ("lead", "tri")
@@ -726,7 +726,7 @@ fn build_progressions() {
     let (mut same, mut all) = (0, 0);
     for g in [Genre::House, Genre::Trance, Genre::Edm] {
         for s in 1..=60 {
-            let p = plan_for(g, s, &Options::default());
+            let p = plan_for(g.def(), s, &Options::default());
             if p.secs.iter().filter(|x| x.part == Build).count() > 1 {
                 all += 1;
                 same += (p.build_kinds[0] == p.build_kinds[1]) as usize;

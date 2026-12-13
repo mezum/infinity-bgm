@@ -127,7 +127,7 @@ pub(super) struct Mood {
 }
 
 pub(super) fn mood(g: Genre, seed: u64) -> Mood {
-    let p = plan_for(g, seed, &Options::default());
+    let p = plan_for(g.def(), seed, &Options::default());
     let s = generate(g, seed, &Options::default());
     let acc: BTreeSet<u32> =
         s.tracks

@@ -313,7 +313,7 @@ fn build_roll_after_away_return() {
         .chain(known);
     {
         for (g, seed) in songs {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let ats: Vec<u32> = p
                 .mods
                 .iter()
@@ -864,10 +864,13 @@ fn last_drop_full_harmony() {
                 bad.push(format!("{g:?} {seed}: 和音の割合 {r:.2}"));
             }
             // 最後のドロップの崩し (docs/melody.md 6.11) と重なったか
-            let plan = plan_for(g, seed, &Options::default());
+            let plan = plan_for(g.def(), seed, &Options::default());
             let harm = Harm::new(plan.scale, &plan.chords);
-            let mut mel =
-                compose_melody(&plan, &harm, &mut Rng::new(mixed_seed(g, seed), "melody"));
+            let mut mel = compose_melody(
+                &plan,
+                &harm,
+                &mut Rng::new(mixed_seed(g.def(), seed), "melody"),
+            );
             climbed += climb_last_drop(&plan, &harm, &mut mel) as usize;
         }
         println!(
@@ -1549,9 +1552,13 @@ pub(super) fn chord_degree(h: &Harm, t: i32, step: i32) -> usize {
 }
 
 pub(super) fn motion(g: Genre, seed: u64) -> Motion {
-    let plan = plan_for(g, seed, &Options::default());
+    let plan = plan_for(g.def(), seed, &Options::default());
     let h = Harm::new(plan.scale, &plan.chords);
-    let mut mel = compose_melody(&plan, &h, &mut Rng::new(mixed_seed(g, seed), "melody"));
+    let mut mel = compose_melody(
+        &plan,
+        &h,
+        &mut Rng::new(mixed_seed(g.def(), seed), "melody"),
+    );
     let mut strong = [0.0; 8];
     let mut all = [0.0; 8];
     let mut ngram = vec![0.0; 81];

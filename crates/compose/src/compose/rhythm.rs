@@ -7,8 +7,8 @@
 //! 5 = 5 度、7, = 下の 7 度)。キックと同じ拍に音があるか (`on_kick`) でサイドチェインの深さが変わる
 //! (sound.rs、docs/sound_design.md)。一覧と割り当ては docs/sound_design.md「ベースのリズムパターン」
 
-use super::{Builder, Family, Part, Plan, Rng, Sec, family};
-use crate::Genre;
+use super::{Builder, Family, Part, Plan, Rng, Sec};
+use crate::GenreDef;
 use crate::score::{Follow, Placement, Pos};
 
 /// ジャンルごとのベース・リズムの表 ([`super::GenreDef::rhythm`])。値は [`BASS`] などの名前
@@ -264,13 +264,13 @@ pub(super) fn legato(clip: &str) -> bool {
 /// 4 分間隔だけの刻みが曲頭の 16〜24 小節続いていた。ユーロビートは 8 分の裏打ちが様式なのでそのまま (ダブステップも変えない)。
 /// 乱数は専用の系列 (他の選択を変えない)
 pub(super) fn intro_bass(p: &Plan) -> &'static str {
-    let w = p.genre.def().rhythm.intro_bass;
+    let w = p.genre.rhythm.intro_bass;
     Rng::new(p.seed, "intro-bass").weighted(w)
 }
 
 /// 2 回目以降のドロップで時々使う密なパターン
-fn dense(g: Genre, main: &str) -> &'static str {
-    let (a, b) = g.def().rhythm.dense;
+fn dense(g: &'static GenreDef, main: &str) -> &'static str {
+    let (a, b) = g.rhythm.dense;
     if main != a { a } else { b }
 }
 
@@ -280,11 +280,10 @@ pub(super) fn section_bass(p: &Plan, s: &Sec) -> &'static str {
     let g = p.genre;
     let main = p.kit.bass;
     match s.part {
-        Part::Verse | Part::AMelo => rng.pick(g.def().rhythm.sparse),
+        Part::Verse | Part::AMelo => rng.pick(g.rhythm.sparse),
         Part::ThemeA if s.idx == 0 => main,
         Part::ThemeB => {
             let alts: Vec<&str> = g
-                .def()
                 .rhythm
                 .sparse
                 .iter()
@@ -324,7 +323,7 @@ pub(super) fn put_bass(b: &mut Builder, p: &Plan, s: &Sec, track: &str, at: u32,
     let pat = section_bass(p, s);
     let entry = BASS.iter().find(|x| x.0 == pat);
     let mut rng = Rng::new(p.seed, &format!("fill{}{track}", s.at));
-    let p_fill = p.genre.def().rhythm.fill;
+    let p_fill = p.genre.rhythm.fill;
     let blocks = bars / 4;
     let use_fill = matches!(
         s.part,
@@ -436,7 +435,7 @@ const CHORD_CLIPS: &[(&str, &str)] = &[
 /// から掛かるので変化に追従する。変えた小節の数を返す
 pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
     let mut rng = Rng::new(p.seed, "accents");
-    let d = &p.genre.def().rhythm;
+    let d = &p.genre.rhythm;
     let mut done = 0;
     for (i, s) in p.secs.iter().enumerate() {
         if !matches!(
@@ -603,7 +602,7 @@ pub(crate) const BACK: &[&str] = &["backbeat"];
 /// (後半の山で刻みが変わる)。セットアップ・イントロ・ビルド・ブレイク・アウトロと、展開直前の変化・フィルの clip は
 /// そのまま。候補は元の型と同じ小節数 (配置の長さを変えない)。編曲の最後 (`accents` とジャンル固有の差し替えの後) に呼ぶ
 pub(super) fn drum_grooves(b: &mut Builder, p: &Plan) {
-    let Some(ch) = p.genre.def().rhythm.drums else {
+    let Some(ch) = p.genre.rhythm.drums else {
         return;
     };
     let pick = |i: usize, key: &str| -> Option<&'static str> {
@@ -636,7 +635,7 @@ pub(super) fn drum_grooves(b: &mut Builder, p: &Plan) {
         };
         secs.push((s.at, s.end(), drop, h));
     }
-    let backbeat = if family(p.genre) == Family::Euro {
+    let backbeat = if p.genre.family == Family::Euro {
         "snare"
     } else {
         "clap"

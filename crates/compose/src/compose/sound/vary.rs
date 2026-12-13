@@ -13,7 +13,8 @@
 //!   シンセのカットオフを開く方で出す)
 
 use crate::Genre;
-use crate::compose::{Builder, Family, Plan, Rng, family};
+use crate::GenreDef;
+use crate::compose::{Builder, Family, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Instrument;
 use crate::synth::{DrumParams, Preset, SynthParams};
@@ -87,7 +88,7 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
         // テクノのランブルは Fixed。ダブステップのウォブル (bass) は音源を揺らさない (チェーンだけ)
         let mut r = Rng::new(p.seed, &format!("timbre:{key}"));
         match &mut t.inst {
-            Instrument::Synth(s) if !(g == Genre::Dubstep && role == Role::Bass) => {
+            Instrument::Synth(s) if !(g.genre == Genre::Dubstep && role == Role::Bass) => {
                 synth(s, role, g, &t.name, &mut r)
             }
             Instrument::Drum(d) => drum(d, role, g, &mut r),
@@ -101,14 +102,14 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     }
 }
 
-fn drum(d: &mut DrumParams, role: Role, g: Genre, r: &mut Rng) {
+fn drum(d: &mut DrumParams, role: Role, g: &'static GenreDef, r: &mut Rng) {
     // キックは減衰だけ少し (音程・アタック・明るさはサイドチェインの検出とミックスの土台なので変えない)
     if role == Role::Kick {
         d.decay = round(oct(r, d.decay, -0.1, 0.1), 0.01);
         return;
     }
     // ユーロビートのオープンハットは 16 分 1 つで切る長さなので短くする方だけ
-    let up = if family(g) == Family::Euro && role == Role::Cymbal {
+    let up = if g.family == Family::Euro && role == Role::Cymbal {
         0.0
     } else {
         0.2
@@ -118,14 +119,14 @@ fn drum(d: &mut DrumParams, role: Role, g: Genre, r: &mut Rng) {
     d.tone = round((d.tone + u(r, -0.04, 0.06)).clamp(0.0, 1.0), 0.01);
 }
 
-fn synth(s: &mut SynthParams, role: Role, g: Genre, name: &str, r: &mut Rng) {
-    let chip = family(g) == Family::Chip;
+fn synth(s: &mut SynthParams, role: Role, g: &'static GenreDef, name: &str, r: &mut Rng) {
+    let chip = g.family == Family::Chip;
     // ユーロビートのリードのアタック (`punch`) とトランスのゲートのリリースは揺らさない
-    let euro_lead = family(g) == Family::Euro && role == Role::Lead;
-    let gate = g == Genre::Trance && name == "chords";
+    let euro_lead = g.family == Family::Euro && role == Role::Lead;
+    let gate = g.genre == Genre::Trance && name == "chords";
     let bell = matches!(s.preset, Some(Preset::FmBell));
     // ユーロビートのリフのデチューンは狭く揺らす (広げ方が小さいと倍音の密度が上がり、サビの主旋律より厚くなる曲があった。`euro_sabi_vs_riff`)
-    let riff = family(g) == Family::Euro && name == "riff";
+    let riff = g.family == Family::Euro && name == "riff";
     // チップチューン: 2A03 の制約 (波形・デューティ・ユニゾン無し) は変えず、減衰とリリースだけ
     if !euro_lead && !gate {
         s.decay = round(oct(r, s.decay, -0.2, 0.2), 0.001);
@@ -170,16 +171,16 @@ fn synth(s: &mut SynthParams, role: Role, g: Genre, name: &str, r: &mut Rng) {
 }
 
 /// チェーンの 1 段を揺らす。サイドチェイン・ダッキング・パン・クラッシュ・フィルタ (DJ のスイープ) は揺らさない
-fn fx(f: &mut FxSpec, role: Role, g: Genre, name: &str, r: &mut Rng) {
-    let chip = family(g) == Family::Chip;
+fn fx(f: &mut FxSpec, role: Role, g: &'static GenreDef, name: &str, r: &mut Rng) {
+    let chip = g.family == Family::Chip;
     match f {
         FxSpec::Reverb(x) => {
             // ジャンルの型の範囲 (ハウスのパッド・リードは 0.75 以下、トランスのリードは 0.78 以上) に収める
             let mut size = x.size + u(r, -0.05, 0.05);
-            if g == Genre::House && matches!(name, "pad" | "lead") {
+            if g.genre == Genre::House && matches!(name, "pad" | "lead") {
                 size = size.min(0.75);
             }
-            if g == Genre::Trance && name == "lead" {
+            if g.genre == Genre::Trance && name == "lead" {
                 size = size.max(0.78);
             }
             x.size = round(size.clamp(0.3, 0.95), 0.01);
@@ -227,7 +228,7 @@ fn fx(f: &mut FxSpec, role: Role, g: Genre, name: &str, r: &mut Rng) {
         FxSpec::Drive(x) => {
             // ユーロビートのサビの主旋律 (芯) は歪みを強める側に揺らさない (量・混ぜる割合とも。歪みが頭を潰して
             // 頭 − 胴が 3.5 dB を割った: `euro_sabi_vs_riff` の seed 22)
-            let (hi, up) = if family(g) == Family::Euro && name == "lead" {
+            let (hi, up) = if g.family == Family::Euro && name == "lead" {
                 (1.0, 0.0)
             } else {
                 (1.15, 0.1)

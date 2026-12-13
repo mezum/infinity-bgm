@@ -6,8 +6,9 @@
 //! コードトーン判定・経過音の臨時記号もその和音 (スケール外の構成音を含む) に合わせられる。
 //! 根拠と頻度は docs/harmony.md。
 
-use super::{Family, Rng, family};
+use super::{Family, Rng};
 use crate::Genre;
+use crate::GenreDef;
 use crate::score::{Chord, Scale};
 
 /// 上げる転調をするか
@@ -201,9 +202,13 @@ impl Mod {
 
 /// 一時転調の行き先 (主音からの半音) の重み。`part` は行き先のセクション、`last` はその次が最後の上げる転調か
 /// (落ちサビで下げて大サビで上げる)。どれも同じスケールのまま主音だけを動かす (docs/modulation.md 3 章)
-pub(super) fn away_offsets(g: Genre, part: super::Part, last: bool) -> &'static [(i32, f64)] {
+pub(super) fn away_offsets(
+    g: &'static GenreDef,
+    part: super::Part,
+    last: bool,
+) -> &'static [(i32, f64)] {
     use super::Part::*;
-    match (family(g), part) {
+    match (g.family, part) {
         // 落ちサビ → 大サビ: 落ちサビだけ下げ、大サビで上げる
         (_, Quiet) if last => &[(-2, 0.5), (-1, 0.2), (-3, 0.3)],
         // 主題 B を下属調 (4 度上) へ (ゲーム音楽・クラシックの定番)、または短 3 度
@@ -218,9 +223,9 @@ pub(super) fn away_offsets(g: Genre, part: super::Part, last: bool) -> &'static 
 /// 一時転調 (行き・戻り) の準備の手法。準備なし (トラックドライバー) は使わない (行って戻るので、どちらも和音で導く)。
 /// チップチューンは上げる転調と同じく sus4 を使わない (Pulse2 のハモリ (3 度下) が sus の構成音のスケール外の音を写して
 /// ぶつかる)
-pub(super) fn pick_away_method(rng: &mut Rng, g: Genre) -> ModMethod {
+pub(super) fn pick_away_method(rng: &mut Rng, g: &'static GenreDef) -> ModMethod {
     use ModMethod::*;
-    *rng.weighted(match family(g) {
+    *rng.weighted(match g.family {
         Family::Chip => &[(Dominant, 0.45), (Pivot, 0.4), (Chromatic, 0.15)][..],
         _ => &[
             (Dominant, 0.35),
@@ -232,9 +237,9 @@ pub(super) fn pick_away_method(rng: &mut Rng, g: Genre) -> ModMethod {
 }
 
 /// 転調の手法を選ぶ。ユーロビートはキメの小節 (全休止) に準備のコードを置くので、ピボットは使わない
-pub(super) fn pick_method(rng: &mut Rng, g: Genre) -> ModMethod {
+pub(super) fn pick_method(rng: &mut Rng, g: &'static GenreDef) -> ModMethod {
     use ModMethod::*;
-    *rng.weighted(match family(g) {
+    *rng.weighted(match g.family {
         Family::Euro => &[(TruckDriver, 0.45), (SusDominant, 0.2), (Dominant, 0.35)][..],
         Family::Chip => &[
             (FlatSix, 0.4),
@@ -353,7 +358,7 @@ pub(super) fn prepare(
 /// 手法はジャンルと種で選ぶ。トラックドライバー (準備なし) では和音の予兆は hint だけにする。使った手法の名前を返す
 pub(super) fn foreshadow(
     rng: &mut Rng,
-    g: Genre,
+    g: &'static GenreDef,
     scale: Scale,
     semis: i32,
     bars: &mut [String],
@@ -370,16 +375,16 @@ pub(super) fn foreshadow(
         ModMethod::TruckDriver => None,
         // 準備の小節が V で始まらない手法 (bVI / bVII) には V のペダルは合わない
         // 半音で上がる和音 (rising) は奇抜に聞こえやすいので控えめに (docs/harmony.md 8 章)
-        ModMethod::FlatSix | ModMethod::Chromatic => Some(*rng.weighted(match family(g) {
+        ModMethod::FlatSix | ModMethod::Chromatic => Some(*rng.weighted(match g.family {
             Family::Chip => &[("rising", 0.25), ("ii-V", 0.75)][..],
             _ => &[("rising", 0.3), ("ii-V", 0.7)],
         })),
         // 準備が sus4 → V7 の手法では、その前に 7sus4 (dominant pedal) を置くと sus が続いて解決しないまま並ぶので使わない
-        ModMethod::SusDominant => Some(*rng.weighted(match family(g) {
+        ModMethod::SusDominant => Some(*rng.weighted(match g.family {
             Family::Chip => &[("rising", 0.25), ("ii-V", 0.75)][..],
             _ => &[("rising", 0.15), ("ii-V", 0.85)],
         })),
-        _ => Some(*rng.weighted(match family(g) {
+        _ => Some(*rng.weighted(match g.family {
             Family::Euro => &[("ii-V", 0.5), ("dominant pedal", 0.3), ("rising", 0.2)][..],
             Family::Chip => &[("rising", 0.25), ("ii-V", 0.45), ("dominant pedal", 0.3)],
             _ => &[("dominant pedal", 0.45), ("rising", 0.15), ("ii-V", 0.4)],
@@ -544,11 +549,11 @@ pub(crate) const HOOK_SHAPES: &[&str] = &["loop", "slow", "push"];
 /// 実際に使った型を返す (変えられなければ loop)
 pub(super) fn shape_hook(
     rng: &mut Rng,
-    g: Genre,
+    g: &'static GenreDef,
     scale: Scale,
     bars: &mut [String],
 ) -> &'static str {
-    let w = g.def().harmony.hook_shapes;
+    let w = g.harmony.hook_shapes;
     // 空 (テクノ・サイケデリックトランス): 乱数を引かずに loop
     if w.is_empty() {
         return "loop";
@@ -714,7 +719,7 @@ pub(super) fn no_minor_iv(bars: &mut [String]) {
 /// (None = おまかせ。従来の重み)。入れた種類を返す
 pub(super) fn colorize(
     rng: &mut Rng,
-    g: Genre,
+    g: &'static GenreDef,
     scale: Scale,
     bars: &mut [String],
     n: usize,
@@ -722,7 +727,7 @@ pub(super) fn colorize(
 ) -> Vec<&'static str> {
     // sus2 / sus4 / 経過的な減七は、ここ (テンプレートの途中) には入れず、場所の規則 (place_colors と
     // クライマックスの sus) で入れる (docs/harmony.md 6 章)
-    let weights = g.def().harmony.colors;
+    let weights = g.harmony.colors;
     let tuned: Vec<(&str, f64)>;
     let weights = match lean {
         None => weights,
@@ -772,15 +777,15 @@ fn plain(c: &str) -> Option<&str> {
 }
 
 /// 曲ごとの経過的な減七の数の上限 (0 か 1)。8〜9 割の曲は 0 (docs/harmony.md 10 章)
-pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
-    let p = g.def().harmony.dim;
+pub(super) fn dim_budget(rng: &mut Rng, g: &'static GenreDef) -> usize {
+    let p = g.harmony.dim;
     rng.chance(p) as usize
 }
 
 /// 曲ごとの sus の数の上限 (盛り上げる直前・ブレイクの頭・頂点で使う。転調の予兆の sus は別)。
 /// 半分以上の曲は 0 (docs/harmony.md 10 章)
-pub(super) fn sus_budget(rng: &mut Rng, g: Genre) -> usize {
-    let p = g.def().harmony.sus;
+pub(super) fn sus_budget(rng: &mut Rng, g: &'static GenreDef) -> usize {
+    let p = g.harmony.sus;
     if rng.chance(p) { 1 + rng.below(2) } else { 0 }
 }
 
@@ -808,7 +813,7 @@ pub(super) struct Span {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn place_colors(
     rng: &mut Rng,
-    g: Genre,
+    g: &'static GenreDef,
     scale: Scale,
     bars: &mut [String],
     secs: &[Span],
@@ -865,7 +870,7 @@ pub(super) fn place_colors(
             } else if single
                 && root == 7
                 && matches!(
-                    g,
+                    g.genre,
                     Genre::Eurobeat | Genre::Chiptune | Genre::House | Genre::DeepHouse
                 )
                 && !is_dim(scale, "4")
@@ -1015,16 +1020,16 @@ fn link_end(scale: Scale, bars: &mut [String], head: &str) {
 /// ビルドの素材、ユーロビート・チップチューンは 8 小節の B メロの素材)。2 回目以降のビルドは半分の曲で別の型にする
 pub(super) fn builds(
     rng: &mut Rng,
-    g: Genre,
+    g: &'static GenreDef,
     scale: Scale,
     hook: &[String],
     rising: &[String],
 ) -> Builds {
-    let weights = g.def().harmony.builds;
+    let weights = g.harmony.builds;
     let head = hook[0].split_whitespace().next().unwrap().to_string();
     let first = *rng.weighted(weights);
     // ユーロビートの B メロはメロディを使い回すので同じ型
-    let second = if family(g) == Family::Euro || rng.chance(0.5) {
+    let second = if g.family == Family::Euro || rng.chance(0.5) {
         first
     } else {
         let rest: Vec<(&str, f64)> = weights.iter().copied().filter(|w| w.0 != first).collect();
@@ -1043,7 +1048,7 @@ pub(super) fn builds(
 /// 型ごとの素材 (ダイアトニックが基本。非ダイアトニックは短調の V と、クリシェ・サブドミナントマイナーの 1 か所だけ)
 fn material(
     rng: &mut Rng,
-    g: Genre,
+    g: &'static GenreDef,
     scale: Scale,
     hook: &[String],
     rising: &[String],
@@ -1052,7 +1057,7 @@ fn material(
 ) -> (Vec<String>, Layout) {
     let minor = scale.semis(2) == 3;
     // ユーロビートの B メロは 1 小節 1 コード (A メロと同じ和声リズム)、他は 2 小節ずつ
-    let per_bar = family(g) == Family::Euro;
+    let per_bar = g.family == Family::Euro;
     let lay = if per_bar {
         Layout::Cycle
     } else {

@@ -47,7 +47,7 @@ fn chord_report() {
         let mut forms: BTreeMap<String, usize> = BTreeMap::new();
         let mut durs = vec![];
         for seed in 1..=n {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let s = generate(g, seed, &Options::default());
             let c = chord_colors(&s);
             if c.dims_misplaced > 0 {
@@ -197,7 +197,7 @@ fn progression_report() {
                 crate::test_jobs::spawn(sc, move || {
                     (1..=n)
                         .map(|seed| {
-                            let p = plan_for(g, seed, &Options::default());
+                            let p = plan_for(g.def(), seed, &Options::default());
                             let s = p
                                 .secs
                                 .iter()
@@ -459,7 +459,7 @@ fn modulation_report() {
         let mut prevs: BTreeMap<String, usize> = BTreeMap::new();
         let (mut has_v, mut snare, mut fx, mut stop) = (0, 0, 0, 0);
         for seed in 1..=n {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             // 上げる転調 (無ければ最後の転調)
             let Some(&crate::compose::harmony::Mod { bar: m, semis, .. }) = p.mods.last() else {
                 continue;
@@ -537,7 +537,7 @@ fn modulation_bass_report() {
         let mut why: BTreeMap<String, usize> = BTreeMap::new();
         let mut beat4: Vec<f64> = vec![];
         for seed in 1..=n {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let Some(m) = p.mods.last().map(|x| x.bar) else {
                 continue;
             };

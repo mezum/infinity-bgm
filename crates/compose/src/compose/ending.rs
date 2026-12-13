@@ -1,7 +1,8 @@
 //! イントロとアウトロの型。DJ のミックスに合わせ、イントロは 1 小節目から、アウトロは前半の間は
 //! キックで拍を出し続ける (ビートの無い型も、キックを抜くのは最後の 2 小節だけ)。根拠は docs/endings.md
 
-use super::{Builder, Family, Genre, Plan, Rng, Sec, family};
+use super::{Builder, Family, Genre, Plan, Rng, Sec};
+use crate::GenreDef;
 
 /// アウトロの型
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -62,8 +63,8 @@ impl IntroKind {
 }
 
 /// 曲ごとにイントロとアウトロの型を選ぶ
-pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
-    let d = &g.def().form;
+pub(super) fn pick(rng: &mut Rng, g: &'static GenreDef) -> (IntroKind, OutroKind) {
+    let d = &g.form;
     let intro = *rng.weighted(d.intros);
     let outro = *rng.weighted(d.outros);
     (intro, outro)
@@ -123,7 +124,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
     use super::rhythm::{BASS, approach, next_root, root_degree};
     use crate::score::{Follow, Placement, Pos};
     let s = &p.secs[0];
-    let track = if family(p.genre) == Family::Chip {
+    let track = if p.genre.family == Family::Chip {
         "tri"
     } else {
         "bass"
@@ -138,7 +139,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
         Some(pl.clip.trim_end_matches("_f").to_string())
     });
     // 次のセクションの頭にベースが無いとき (今の型には無い) は従来のジャンルの定番
-    let fallback = p.genre.def().rhythm.setup_bass;
+    let fallback = p.genre.rhythm.setup_bass;
     let &(pat, text, _, fill) = BASS
         .iter()
         .find(|x| Some(x.0) == head.as_deref())
@@ -241,7 +242,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
     }
     // イントロの FilterOpen は頭の 150 Hz から開くので、セットアップも 150 Hz に揃える (次のオートメーションの点も 150 Hz なので保たれる)
     if p.intro == IntroKind::FilterOpen
-        && family(p.genre) != Family::Chip
+        && p.genre.family != Family::Chip
         && next.is_some_and(|x| x.part == super::Part::Intro)
     {
         b.hold(track, "filter.cutoff", s.at, 150.0);
@@ -258,7 +259,7 @@ pub(super) fn dance_setup(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str) {
     b.put("ohat", "offbeat", a + half, n - half);
     match p.intro {
         IntroKind::DrumsFirst => b.put("perc", p.kit.perc, a, n),
-        IntroKind::FilterOpen if p.genre != Genre::Trance => {
+        IntroKind::FilterOpen if p.genre.genre != Genre::Trance => {
             b.put(backbeat, "backbeat", a + half, n - half)
         }
         _ => {}
@@ -282,7 +283,7 @@ pub(super) fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pa
     b.put("kick", "four", a, n);
     b.put("hat", "eighths", a, n);
     b.put("ohat", "offbeat", a, n);
-    if p.genre != Genre::Trance {
+    if p.genre.genre != Genre::Trance {
         b.put(backbeat, "backbeat", a, n);
     }
     match p.intro {

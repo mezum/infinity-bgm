@@ -197,7 +197,7 @@ fn forms_variety_and_length() {
     for g in GENRES {
         let (mut kinds, mut intros) = (BTreeSet::new(), BTreeSet::new());
         for seed in 1..=60 {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let v: Vec<(Part, u32)> = p.secs.iter().map(|s| (s.part, s.bars)).collect();
             assert_eq!(v[0], (Setup, 8), "{g:?} {seed}: {v:?}");
             intros.insert(match v[1] {
@@ -300,10 +300,13 @@ fn last_drop_climbs() {
         let (mut gl, mut gc) = (0, 0);
         for seed in 1..=30 {
             let opts = Options::default();
-            let plan = plan_for(g, seed, &opts);
+            let plan = plan_for(g.def(), seed, &opts);
             let harm = Harm::new(plan.scale, &plan.chords);
-            let mut mel =
-                compose_melody(&plan, &harm, &mut Rng::new(mixed_seed(g, seed), "melody"));
+            let mut mel = compose_melody(
+                &plan,
+                &harm,
+                &mut Rng::new(mixed_seed(g.def(), seed), "melody"),
+            );
             let before: Vec<melody::Note> = mel.tracks["lead"].notes.clone();
             climb_last_drop(&plan, &harm, &mut mel);
             let after = &mel.tracks["lead"].notes;
@@ -339,7 +342,7 @@ fn last_drop_climbs() {
             let ph = last.t() + (last.bars as i32 - 8) * BAR;
             println!(
                 "{id}: {} 小節 {}〜{}",
-                last.name(g),
+                last.name(g.def()),
                 ph / BAR + 5,
                 ph / BAR + 7
             );
@@ -384,7 +387,7 @@ fn intro_outro_kinds() {
     let mut bad = vec![];
     for g in GENRES {
         for seed in SEEDS.iter().copied().chain(100..125) {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let k = kinds.entry(g as u8).or_default();
             k.0.insert(p.intro.label());
             k.1.insert(p.outro.label());
@@ -536,7 +539,7 @@ fn form_energy_curve() {
         let mut arcs = BTreeSet::new();
         let (mut ok, mut n) = (0, 0);
         for seed in 1..=60 {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let s = generate(g, seed, &Options::default());
             arcs.insert(format!("{:?}", p.arc));
             let d = section_density(&s);
@@ -651,7 +654,7 @@ fn gaps_and_half_time_are_short() {
     let (mut gaps, mut halves) = (0, 0);
     for g in GENRES {
         for seed in 1..=60 {
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             for x in &p.secs {
                 if let form::Var::Gap(n) = x.var {
                     assert!(n <= 2, "{g:?} {seed}: ギャップ {n} 拍");
@@ -917,7 +920,7 @@ fn gap_keeps_tail_and_fills() {
             if done == 2 {
                 break;
             }
-            let p = plan_for(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let Some(x) = p
                 .secs
                 .iter()
