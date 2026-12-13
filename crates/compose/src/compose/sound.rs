@@ -29,6 +29,8 @@ pub(crate) struct SoundDef {
     pub(crate) kit: DrumKit,
     /// キックの音程 ([`kick_inst`])
     pub(crate) kick_tune: KickTune,
+    /// ウインドチャイム (変わり目の FX) の (棒の数, 音域, 高さ, 120 BPM での余韻, 揺れ) ([`fx_tracks`])
+    pub(crate) chimes: (u32, f32, f32, f32, f32),
 }
 
 /// キックの音程の決め方
@@ -1115,18 +1117,7 @@ fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
     // ウインドチャイム: 上昇 (小節頭に向けて鳴らす) と下降 (小節頭から)。棒の数・音域・高さ・余韻をジャンルで変える
     // 高さは以前 (house -2 / trance 0 / EDM 2 / techno -5 / deep house -4 / euro 3) から 4 半音下げた (一番高い棒が 4〜6 kHz に収まり、
     // 耳に痛い 6 kHz 以上に基音が出ない)。余韻 (decay) は 120 BPM での値で、テンポに反比例させる (粒の終わりから -40 dB まで約 1 小節)
-    let (grains, range, tune, decay, jitter) = match g {
-        Genre::House => (10, 19.0, -6.0, 1.0, 0.3),
-        Genre::Trance => (14, 24.0, -4.0, 1.1, 0.25),
-        Genre::Edm => (12, 26.0, -2.0, 0.9, 0.35),
-        Genre::Techno => (8, 14.0, -9.0, 1.0, 0.35),
-        Genre::DeepHouse => (9, 16.0, -8.0, 1.1, 0.3),
-        Genre::Dubstep => (10, 18.0, -6.0, 1.0, 0.3),
-        Genre::Synthwave => (12, 20.0, -5.0, 1.0, 0.3),
-        Genre::NuDisco => (11, 18.0, -4.0, 1.0, 0.3),
-        Genre::Psytrance => (12, 22.0, -5.0, 1.0, 0.35),
-        Genre::Eurobeat | Genre::Chiptune => (16, 22.0, -1.0, 0.9, 0.2),
-    };
+    let (grains, range, tune, decay, jitter) = g.def().sound.chimes;
     // 譜面に書く値なので 2 桁に丸める
     let decay = (decay * (12_000.0 / bpm) as f32).round() / 100.0;
     for (name, dir) in [("chime_up", ChimeDir::Up), ("chime_down", ChimeDir::Down)] {

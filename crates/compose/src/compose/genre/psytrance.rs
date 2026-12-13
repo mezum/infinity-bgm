@@ -144,5 +144,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         kit: DrumKit::Psy,
         // サイケデリックトランス: キックとベースを同じキーに (キットのキックの終点 52 Hz ≒ MIDI 32.0 から主音へ最短で)
         kick_tune: KickTune::Root(32.0),
+        chimes: (12, 22.0, -5.0, 1.0, 0.35),
     },
 };

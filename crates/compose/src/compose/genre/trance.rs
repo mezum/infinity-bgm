@@ -127,5 +127,6 @@ pub(super) const DEF: GenreDef = GenreDef {
     sound: SoundDef {
         kit: DrumKit::Trance,
         kick_tune: KickTune::Pick(&[0.0, -1.0, -2.0]),
+        chimes: (14, 24.0, -4.0, 1.1, 0.25),
     },
 };

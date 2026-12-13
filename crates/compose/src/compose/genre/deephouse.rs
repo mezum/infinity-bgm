@@ -132,5 +132,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         kit: DrumKit::Deep,
         // ディープハウスは少し低め (丸く深い)
         kick_tune: KickTune::Pick(&[-2.0, -1.0, -1.0, 0.0]),
+        chimes: (9, 16.0, -8.0, 1.1, 0.3),
     },
 };

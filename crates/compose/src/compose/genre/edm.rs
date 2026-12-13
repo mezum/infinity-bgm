@@ -123,5 +123,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         kit: DrumKit::Bigroom,
         // キットのキックの終点 50 Hz (≒ MIDI 31.35) から、主音の音名へ最短で (±6 半音)
         kick_tune: KickTune::Root(31.35),
+        chimes: (12, 26.0, -2.0, 0.9, 0.35),
     },
 };

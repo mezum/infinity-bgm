@@ -122,5 +122,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         kit: DrumKit::Dub,
         // ダブステップ: キットのキックの終点 46 Hz (≒ MIDI 29.9) から主音へ (サブベースと同じ高さで鳴る)
         kick_tune: KickTune::Root(29.9),
+        chimes: (10, 18.0, -6.0, 1.0, 0.3),
     },
 };

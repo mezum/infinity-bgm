@@ -136,5 +136,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         kit: DrumKit::Techno,
         // テクノも主音に合わせる (ランブルが同じ高さで鳴る)
         kick_tune: KickTune::Root(31.35),
+        chimes: (8, 14.0, -9.0, 1.0, 0.35),
     },
 };
