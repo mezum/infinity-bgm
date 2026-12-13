@@ -13,7 +13,7 @@ cargo build --release
 # 1. 各ジャンル N シードを作曲・描画して、点数の高い順に表にする (ジャンルごとに並列。ジャンル数 × N 曲を描画する)
 EX_SEEDS=12 cargo test --release -- --ignored examples_report --nocapture > report.md
 #    または、generate で書き出した譜面をまとめて同じ表にする (2026-12-11 はこちら。9 ジャンル × 12 シード)
-for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave nudisco psytrance; do
+for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave nudisco psytrance proghouse; do
   for n in $(seq 1 12); do ./target/release/infinity-bgm generate --genre $g --seed $n -o /tmp/ex/${g}_$n.yaml; done
 done
 EX_FILES=$(ls /tmp/ex/*.yaml | paste -sd, -) cargo test --release -- --ignored examples_report --nocapture
@@ -176,3 +176,11 @@ RMS / peak は 2026-12-11 の `render` の値 (マスターの EQ を直した�
 
 新しい計算はデッキの位置 (DJ エンジンの拍の計算) を見るので、描画した PCM の中でキックが譜面どおりの位置に鳴っているかは見ない (そこは render のテストで見る)。
 
+### proghouse (2026-12、プログレッシブハウスの追加時。gen_proghouse.yaml はまだ書き出していない)
+
+上の手順の 1 だけ proghouse の 12 シードで行った。12 曲はすべて NaN 0・peak -1.0 dBFS・RMS -16.9〜-14.4 dBFS・半音衝突 0・浮いた音 0・最後のドロップが最高音・転調無し。点数は 1.91〜2.59 (転調・借用が少なく、テクノ・サイと同じく低め)。上位は seed 9 (2.59)・2 (2.54)・4 (2.32)・1 (2.31)・12 (2.25)。
+
+例の曲の候補は **seed 4** (D minor、125 BPM、144 小節 4:36、setup8 I16 V16 Bu16 D16 Br16 Q8 D16 D16 O16、ドロップのベースはトレシーロ、RMS -16.1)。理由:
+
+- ヴァース 16 + ビルド 16 + ドロップの前半 8 で、プラックのフィルタが 25〜64 小節の 40 小節かけて開く (このジャンルの聴きどころ)。イントロ 16 小節・ブレイク 16 小節・落ちサビ → ダブルドロップで山がはっきりしている。
+- seed 9 (1 位) は Bb major でヴァースが 8 小節 (開く区間が短い)、seed 2・12 はサビ頭 (イントロの直後にドロップ) で、ゆっくり開く型の見本にならない。

@@ -1,0 +1,436 @@
+//! ジャンル proghouse (プログレッシブハウス) の値 (登録簿の項目。docs/plugins.md 3.4)
+//!
+//! 122〜128 BPM の 4 つ打ち。長いイントロ・ブレイク・ビルドと、フィルタとレイヤーの出し入れでゆっくり展開する
+//! (docs/genres.md「プログレッシブハウス」)。値はデータのジャンルの見本 (examples/plugins/example/progressive/genres.yaml)
+//! を元にし、見本では書けなかった「ヴァースからドロップまで 32〜64 小節かけてフィルタを開く」展開をフック
+//! ([`verse`]・[`build`]・[`drop`]) で書く: 3+3+2 のプラックのコード (`chords`) のカットオフを
+//! ヴァース → ビルド → ドロップの前半と続けて開き、アルペジオ・高域のパッドは後から重ねる (ドロップは派手に落とさず積み上げる)
+
+use super::{
+    Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
+    DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef,
+    Hooks, IntroKind, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc, Plan, ProgDef,
+    RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, Voice, lead_layers,
+};
+use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
+use crate::compose::sound::{adsr, rave_orch, synth};
+use crate::score::Instrument;
+use crate::score::Scale::{self, *};
+use crate::synth::DrumKind;
+use crate::synth::DrumKit;
+use crate::synth::Preset;
+
+pub(super) const DEF: GenreDef = GenreDef {
+    id: GenreId::new("proghouse"),
+    label: "Progressive House",
+    aliases: &["progressive", "progressive-house", "prog-house"],
+    genre: Some(Genre::ProgHouse),
+    seed_salt: 12,
+    // 典型 125 (docs/new_genres.md「progressive house」)。ハウス・ディープハウス・テクノ・EDM と重なる
+    bpm: (122.0, 128.0),
+    family: Family::Dance,
+    // 短調の物憂げな響きが主。ドリア・長調 (明るい曲) も
+    scales: &[
+        (Scale::Minor, 0.45),
+        (Scale::Dorian, 0.2),
+        (Scale::Major, 0.35),
+    ],
+    mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
+    master_volume: 1.25,
+    // 宇宙・自然・時間・夜
+    themes: &[
+        ("space", 2.0),
+        ("nature", 2.0),
+        ("time", 1.5),
+        ("night", 1.0),
+    ],
+    feel_energy: -0.2,
+    hook_style: &PROG,
+    form: FormDef {
+        // 長いイントロ (16 小節が多い。DJ 向け)
+        intro: (0.1, 0.4, 0.5),
+        // ドロップを派手に落とさないので、直前の全体の無音は少なめ
+        gap: 0.15,
+        gap_fills: &[
+            (GapFill::Swell, 0.6),
+            (GapFill::Snare, 0.25),
+            (GapFill::Kick, 0.15),
+        ],
+        long_swell: true,
+        dance: Some(DanceForm {
+            arcs: &[
+                (Arc::Two, 0.3),
+                (Arc::Three, 0.1),
+                (Arc::Early, 0.1),
+                (Arc::Rising, 0.25),
+                (Arc::Epic, 0.25),
+            ],
+            // ヴァース・ビルドは 16 小節が主 (ゆっくり開く)
+            verse16: 0.85,
+            build16: 0.8,
+            fake: 0.0,
+            double: 0.2,
+            tail_verse: 0.3,
+            outro16: 0.8,
+            half_draw: true,
+            break32: true,
+            epic_bridge: false,
+            quiet: 0.0,
+            // 長いブレイク (16〜32 小節) が主
+            valleys: &[
+                (Valley::Br32, 0.35),
+                (Valley::Br16, 0.45),
+                (Valley::Groove16, 0.2),
+            ],
+        }),
+        // フィルタを開く入りとドラムから積む入り
+        intros: &[
+            (IntroKind::FilterOpen, 0.45),
+            (IntroKind::DrumsFirst, 0.3),
+            (IntroKind::Standard, 0.25),
+        ],
+        outros: &[
+            (OutroKind::FilterClose, 0.4),
+            (OutroKind::Strip, 0.25),
+            (OutroKind::BeatOnly, 0.2),
+            (OutroKind::Ambient, 0.15),
+        ],
+        valleys: &[],
+    },
+    rhythm: RhythmDef {
+        // 3+3+2 (トレシーロ) が主。裏の 16 分・付点 8 分・ローリング
+        bass: &[
+            "bass_tresillo",
+            "bass_tresillo",
+            "bass_off16",
+            "bass_dot8",
+            "bass_roll",
+        ],
+        sparse: &["bass_off", "bass_off16"],
+        dense: ("bass_roll16", "bass_roll"),
+        fill: 0.3,
+        // 4 つ打ちを大きく崩さない
+        accent_scale: 0.6,
+        accents: &[("332", 0.3), ("dot8", 0.3), ("8th", 0.2), ("stop", 0.2)],
+        drums: Some([HAT16, HAT8, CLAP, OFF, &["perc_house", "perc_house2"]]),
+        setup_bass: "bass_off",
+        // 3+3+2 のプラック
+        chords: &["pluck"],
+        arp: &["arp_updown", "arp_up", "arp_pedal"],
+        perc: &["perc_house"],
+        intro_bass: &[
+            ("bass_off", 0.4),
+            ("bass_off16", 0.4),
+            ("bass_gallop16", 0.2),
+        ],
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.6), ("slow", 0.25), ("push", 0.15)],
+        colors: &[
+            ("dorian IV", 0.4),
+            ("borrowed bVI-bVII", 0.4),
+            ("secondary dominant", 0.2),
+        ],
+        dim: 0.0,
+        sus: 0.4,
+        // ドロップの頭まで和音で溜める型 (積み上げはフィルタで)
+        builds: &[
+            ("hold", 0.2),
+            ("tonic pedal", 0.2),
+            ("rising", 0.2),
+            ("subdominant hold", 0.15),
+            ("drop loop", 0.15),
+            ("short loop", 0.1),
+        ],
+        inversion: None,
+        hook_colors: 0.3,
+        lift: Lift::Never,
+        lift_semis: &[1, 2],
+        lift_m3: false,
+        away: 0.1,
+        diatonic: false,
+        iv_over_v: false,
+        build_no_dim: false,
+        sus_seven: false,
+    },
+    progs: ProgDef {
+        // 4 小節の循環 (主和音以外から始まる型も)。後半は主和音へ戻す
+        minor: &[
+            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
+            ("6 | 7 | 1 | 3", "6 | 7 | 1 | 1"),
+            ("1 | 7 | 6 | 7", "1 | 7 | 6 7 | 1"),
+            ("1 | 4 | 6 | 7", "1 | 4 | 7 | 1"),
+            ("4 | 6 | 1 | 7", "4 | 6 | 7 | 1"),
+        ],
+        major: &[
+            ("1 | 5 | 6 | 4", "1 | 5 | 4 | 1"),
+            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
+            ("4 | 1 | 5 | 6", "4 | 1 | 5 | 1"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
+    },
+    sound: SoundDef {
+        kit: DrumKit::House,
+        kick_tune: KickTune::Pick(&[-1.0, 0.0]),
+        chimes: (12, 22.0, -5.0, 1.2, 0.25),
+        // リム / 高いタム / 中くらいのタム
+        percs: [
+            Perc {
+                kind: DrumKind::Rim,
+                tone: Some(0.6),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(12.0),
+                decay: Some(0.4),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(7.0),
+                decay: Some(0.5),
+                ..Perc::NONE
+            },
+        ],
+        lead_db: &[],
+        chains: ChainDef {
+            lead_motions: &[Mo::M(Motion::Chorus), Mo::M(Motion::Phaser), Mo::Off],
+            pad_motions: &[Mo::M(Motion::Chorus), Mo::M(Motion::Phaser)],
+            chord_motions: &[
+                Mo::M(Motion::Chorus),
+                Mo::M(Motion::Phaser),
+                Mo::M(Motion::Flanger),
+                Mo::Off,
+            ],
+            // 深いディレイ (付点 8 分が主)
+            chord_echoes: &[Echo::Dotted, Echo::Dotted, Echo::Eighth],
+            pad_textures: &[Tex::Clean, Tex::Warm],
+            textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
+        },
+        lead_layers: Some(&lead_layers::TRANCE),
+        expression: 1.0,
+        filter_lfo: true,
+        steady: &[],
+        drum_mix: DrumMix {
+            kick: 0.5,
+            backbeat: Backbeat::Clap,
+            hat_tone: 0.55,
+            hat_vol: 0.18,
+            hat_lp: 12000.0,
+            ohat_vol: 0.16,
+            notch: false,
+        },
+        swing: None,
+        ghost: true,
+        drum_clash: &[],
+        lead_alt: &[],
+        classic: Some(&CLASSIC),
+        lead_harm: None,
+        vary: VaryDef {
+            keep_bass: false,
+            keep_env: &[],
+            hall: &[],
+        },
+    },
+    arrange: ArrangeDef {
+        house: false,
+        build_arp: true,
+        // ドロップの頭を派手にしない
+        fall: false,
+        bridge_arp: true,
+        break_hat: true,
+        build_lead: true,
+        verse_tease: Tease::Fragment,
+        climax_shaker: true,
+        intro_backbeat: true,
+        lead_loops: false,
+    },
+    transition: TransitionDef {
+        orch_fill: 0.0,
+        // 長いリバースのスウェル (16 小節が多い)。インパクトは控えめ
+        long_rev: &[(16.0, 0.5), (8.0, 0.35), (4.0, 0.15)],
+        rev_crash: 0.8,
+        rev_kick: 0.3,
+        uplift: true,
+        impact: (0.3, 0.2),
+        downlift: true,
+        chimes: (0.3, 0.4),
+    },
+    hooks: Hooks {
+        tracks: None,
+        rework: None,
+        arranged: None,
+        mixed: None,
+        finish: None,
+        verse: Some(verse),
+        drop: Some(drop),
+        build: Some(build),
+        instruments: None,
+        orch: Some(rave_orch),
+    },
+};
+
+/// 主旋律: 3+3+2 のシンコペーションのプラック風の句 (音数は少なめ、分散和音と順次)。トランスより同音の連打が少なく、
+/// 句末を長く伸ばして深いディレイに預ける
+static PROG: Style = Style {
+    cells: &[
+        "x--x--x-x--x--x-",
+        "x--x--x---x-x---",
+        "x--x--x-x---x---",
+        "x-x--x--x--x--x-",
+        "x--x--x-x-x-x---",
+        "x---x-x-x--x--x-",
+    ],
+    tails: &["x--x--x---------", "x--x--x-x-------", "x-x--x----------"],
+    ends: &[],
+    notes: (4, 8),
+    strong: &[0, 8],
+    max_leap: 7,
+    lo: -3,
+    hi: 7,
+    p_app: 0.2,
+    p_skip: 0.25,
+    p_repeat: 0.08,
+    max_run: 2,
+    mutate: 0.45,
+    bars: 2,
+    pickup: 0.6,
+    pickup_unit: 1,
+    pickup_lens: &[(2, 0.4), (4, 0.4), (6, 0.2)],
+    pickup_mid: 0.4,
+    contours: &[Contour::Arch, Contour::Wave, Contour::Rise, Contour::Wave],
+    climax: (0.5, 0.85),
+    forms: &[&[Same, Seq, Same, Contrast], &[Same, Tail, Same, Tail]],
+    figures: &[
+        (Figure::Line, 0.35),
+        (Figure::Arp, 0.4),
+        (Figure::Pedal, 0.15),
+        (Figure::Repeat, 0.1),
+    ],
+    p_oct: 0.15,
+    motions: &[
+        (M::Chord, 0.3),
+        (M::Guide, 0.15),
+        (M::Common, 0.2),
+        (M::Tension, 0.15),
+        (M::Penta, 0.2),
+    ],
+    motion: M::Chord,
+};
+
+/// 音色の型 (`SoundDef::classic`): supersaw のリード、ローリングのベース、プラックのコード、暖かいパッド
+const CLASSIC: ClassicSound = ClassicSound {
+    lead: &[Lead::Supersaw, Lead::Supersaw, Lead::Trance],
+    bass: &[Bass::TranceRolling, Bass::TranceRolling, Bass::SawPluck],
+    acid_alt: Bass::TranceRolling,
+    chords: &[Chords::Pluck],
+    chords_by_lead: &[],
+    arp: &[Arp::Pluck, Arp::Pluck, Arp::Bell],
+    motion: &[Motion::Chorus, Motion::Phaser],
+    hall: &[0.82, 0.88, 0.92],
+    pad: &[Preset::WarmPad, Preset::SweepPad],
+    pad2: 0.6,
+    sub: true,
+    bright_bass: false,
+    pump: 0.55,
+    open_lead: true,
+    lead2: (Voice::Fn(lead2), 0.16),
+    keys: (Voice::Fn(keys), 0.3),
+    vox: (Voice::Fn(vox), 0.18),
+};
+
+/// オクターブ上のレイヤー: 短いプラック
+fn lead2() -> Instrument {
+    synth(Some(Preset::TrancePluck), |s| {
+        adsr(s, 0.001, 0.3, 0.0, 0.2);
+        s.voices = 4;
+    })
+}
+
+/// 鍵盤 (ブレイクの主題・予告): 柔らかいエレピ (トランスの FM エレピより暗く、余韻を長く)
+fn keys() -> Instrument {
+    synth(Some(Preset::Rhodes), |s| {
+        adsr(s, 0.002, 1.6, 0.15, 0.6);
+        s.voices = 6;
+    })
+}
+
+/// ロングトーン: ストリングス
+fn vox() -> Instrument {
+    synth(Some(Preset::StringPad), |s| {
+        adsr(s, 0.1, 0.5, 0.9, 0.4);
+        s.voices = 4;
+    })
+}
+
+/// プラックのコードのカットオフ (Hz) を開いていく段: ヴァースの頭 → ヴァースの終わり (= ビルドの頭) →
+/// ビルドの終わり (= ドロップの頭) → ドロップの前半の終わり。セクションをまたいで続けて開く
+const CUT: [f32; 4] = [250.0, 800.0, 1800.0, 6000.0];
+
+/// 直前のセクションの種類
+fn prev(p: &Plan, s: &Sec) -> Option<Part> {
+    let i = p.secs.iter().position(|x| x.at == s.at)?;
+    i.checked_sub(1).map(|j| p.secs[j].part)
+}
+
+/// ヴァース: 暗いパッドの上で、プラックのコードのフィルタを閉じた所から開いていく。アルペジオは後半から重ねる
+fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n, e) = (s.at, s.bars, s.end());
+    b.put("pad", "pad", a, n);
+    b.hold("pad", "filter.cutoff", a, 1800.0);
+    b.put("chords", k.chords, a, n);
+    b.sweep("chords", "filter.cutoff", a, n, CUT[0], CUT[1]);
+    if n > 8 {
+        let h = a + n / 2;
+        b.put("arp", k.arp, h, e - h);
+        b.sweep("arp", "filter.cutoff", h, e - h, 600.0, 1500.0);
+    }
+}
+
+/// ビルド: プラックのコードを鳴らし続けてフィルタをさらに開く (最後の小節はキックと一緒に止める)。
+/// ヴァースの後なら続きから、ブレイクの後なら閉じた所から
+fn build(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n) = (s.at, s.bars);
+    let from = if prev(p, s) == Some(Part::Verse) {
+        CUT[1]
+    } else {
+        CUT[0]
+    };
+    b.put("chords", k.chords, a, n - 1);
+    b.sweep("chords", "filter.cutoff", a, n - 1, from, CUT[2]);
+}
+
+/// ドロップ: 落とさずに積み上げる。プラックのコードは頭から鳴らし、前半 (最長 16 小節) をかけてフィルタを開き切る。
+/// 続けてのドロップは開いたまま。アルペジオは後半から (山のブロックがあればそこから。最後のドロップは頭から)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
+    let k = &p.kit;
+    let (a, n, e) = (s.at, s.bars, s.end());
+    b.put("chords", k.chords, a, n);
+    let open = (n / 2).clamp(8, 16);
+    match prev(p, s) {
+        // 続けてのドロップ (ダブルドロップ) は開いたまま
+        Some(Part::Drop) => b.hold("chords", "filter.cutoff", a, CUT[3]),
+        Some(Part::Build) => b.sweep("chords", "filter.cutoff", a, open, CUT[2], CUT[3]),
+        _ => b.sweep("chords", "filter.cutoff", a, open, CUT[1], CUT[3]),
+    }
+    let last = p
+        .secs
+        .iter()
+        .rfind(|x| x.part == Part::Drop)
+        .is_some_and(|x| x.at == a);
+    let la = if last {
+        a
+    } else {
+        climax.map_or(a + n / 2, |c| c.min(a + n / 2))
+    };
+    b.put("arp", k.arp, la, e - la);
+    b.hold("arp", "filter.cutoff", la, 3500.0);
+}

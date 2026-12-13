@@ -110,7 +110,7 @@ if [ "$CMD" = compare ]; then
         diff "$DIR/base.sha" "$DIR/new.sha" | sed -n 's/^[<>] [0-9a-f]*  //p' | sort -u | while read -r f; do
             echo "  $f"
             case $f in
-            *.yaml | *.log) diff "$DIR/base/$f" "$DIR/new/$f" 2>&1 | head -5 | sed 's/^/      /' ;;
+            *.yaml | *.log) diff "$DIR/base/$f" "$DIR/new/$f" 2>&1 | head -5 | sed 's/^/      /' || true ;;
             esac
         done
         exit 1

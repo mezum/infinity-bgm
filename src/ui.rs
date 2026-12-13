@@ -787,22 +787,14 @@ impl Layout {
         let strip = h < 320.0;
         let narrow = w < 720.0;
         let compact = !strip && h < 560.0;
+        let settings_row = w >= 860.0;
         Layout {
             narrow,
             compact,
             strip,
             side: if w < 640.0 { 200.0 } else { 300.0 },
-            // 設定は 2 枚。縦に積む幅では 1 枚分 (見出しと余白) 高くなるので、波形が潰れないよう高い窓だけ
-            settings: !strip
-                && !compact
-                && h >= if narrow {
-                    1040.0
-                } else if w < 860.0 {
-                    740.0
-                } else {
-                    680.0
-                },
-            settings_row: w >= 860.0,
+            settings: !strip && !compact && h >= settings_h(w),
+            settings_row,
             zoom: if w >= 1400.0 && h >= 900.0 { 1.25 } else { 1.0 },
         }
     }
@@ -811,6 +803,45 @@ impl Layout {
     fn small(&self) -> bool {
         self.strip || self.compact
     }
+}
+
+/// 設定のカードと凡例を出す窓の高さ。設定は 2 枚で、縦に積む幅では 1 枚分 (見出しと余白) 高くなる。
+/// ジャンルのトグルの行 (ジャンルの数と窓の幅で折り返しが変わる) を除いた高さに行の分を足す。
+/// データのジャンルが増えても拡大波形が 24 px 以上残る (テスト layout_follows_window_size)
+fn settings_h(w: f32) -> f32 {
+    let base = if w < 720.0 {
+        // 幅 600 未満はシステムの設定の行も折り返す
+        986.0 + 0.35 * (600.0 - w).max(0.0)
+    } else if w < 860.0 {
+        725.0
+    } else {
+        618.0
+    };
+    base + GENRE_LINE_H * genre_lines(w, w >= 860.0) as f32
+}
+
+/// ジャンルのトグルの 1 行の高さ (トグル 23 px + 行の間 6 px)
+const GENRE_LINE_H: f32 = 29.0;
+
+/// 幅 `w` の窓でジャンルのトグル ([`genre_row`]) が折り返して何行になるかの見積もり (登録簿の全ジャンル。
+/// 文字幅は 12 px の欧文の平均 6.8 px、トグルの左右の余白と枠 16 px、間 6 px。カードの外と内の余白を引く)
+fn genre_lines(w: f32, settings_row: bool) -> usize {
+    let inner = if settings_row {
+        (w - 72.0) / 2.0
+    } else {
+        w - 42.0
+    };
+    // 1 行目は見出し (幅 56) の後から
+    let (mut lines, mut x) = (1, 56.0);
+    for d in crate::compose::genres() {
+        let tw = 6.8 * d.label.chars().count() as f32 + 16.0;
+        if x + 6.0 + tw > inner {
+            (lines, x) = (lines + 1, tw);
+        } else {
+            x += 6.0 + tw;
+        }
+    }
+    lines
 }
 
 thread_local! {
@@ -1707,6 +1738,10 @@ fn genre_row(send: &Send, genres: Signal<GenreToggles>, mood: Signal<Option<i8>>
                 ),
                 d.label,
             )
+            // 小さめのトグル (ジャンルが増えても既定の窓で 3 行に収める。高さは GENRE_LINE_H)
+            .px(7.0)
+            .py(2.0)
+            .text_size(12.0)
             .into_view()
         })
         .collect();
@@ -2391,7 +2426,8 @@ mod tests {
     }
 
     /// 窓の大きさで構成が変わる: どの大きさでも曲名・スキップ・一時停止が窓の中に見え、
-    /// 狭い / 低い窓では優先度の低いもの (設定、次の曲のカード) を隠す。拡大波形は幅いっぱいに伸びる
+    /// 狭い / 低い窓では優先度の低いもの (設定、次の曲のカード) を隠す。拡大波形は幅いっぱいに伸びる。
+    /// 設定を出す窓でも拡大波形は 24 px 以上残る (境目の前後の大きさを並べる。ジャンルのトグルの行数で境目が動く)
     #[test]
     fn layout_follows_window_size() {
         let (mut ui, _rx) = start(true);
@@ -2402,10 +2438,19 @@ mod tests {
             (900, 220, false, false),
             (420, 800, false, true),
             (800, 700, false, true),
-            (800, 760, true, true),
             (600, 1080, true, true),
             (400, 200, false, false),
-        ] {
+        ]
+        .into_iter()
+        .chain(
+            [1200, 880, 800, 600, 500, 420, 400]
+                .into_iter()
+                .flat_map(|w| {
+                    // 設定を出す境目の前後
+                    let h = settings_h(w as f32).ceil() as i32;
+                    [(w, h, true, true), (w, h - 1, false, true)]
+                }),
+        ) {
             ui.handle_event(WindowEvent::Resized {
                 size: SizeI::new(w, h),
                 scale: Scale::ONE,
@@ -2432,6 +2477,22 @@ mod tests {
                 );
             }
             assert_eq!(shown("次の曲").2 > 0, next, "{w}x{h}: 次の曲");
+            // ジャンルのトグルの行数の見積もり (設定を出す高さの元) が実際の折り返しより少なくない (多い分は高めの境目で安全側)
+            if settings {
+                let last = crate::compose::genres().last().unwrap().label;
+                let (a, b) = (shown("Synthwave"), shown(last));
+                let lines = ((b.1 - a.1) as f32 / GENRE_LINE_H).round() as usize + 1;
+                let est = genre_lines(w as f32, w >= 860);
+                assert!(
+                    (lines..=lines + 1).contains(&est),
+                    "{w}x{h}: ジャンルの行 {lines}、見積もり {est}"
+                );
+            }
+            // 設定を出すときも拡大波形 (svg の 1・3 番目) が潰れない
+            if settings {
+                let r = svg_rects();
+                assert!(r[0].3 >= 24 && r[2].3 >= 24, "{w}x{h}: 波形が潰れる {r:?}");
+            }
             let lay = LAYOUT.with(|l| l.get()).unwrap().get_untracked();
             assert_eq!(lay, Layout::of(w as f32, h as f32));
         }
