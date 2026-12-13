@@ -18,6 +18,8 @@ pub(crate) struct RhythmDef {
     pub(crate) bass: &'static [&'static str],
     /// ヴァース (と A メロ・副主題) の疎なパターンの候補
     pub(crate) sparse: &'static [&'static str],
+    /// 2 回目以降のドロップで時々使う密なパターン (主パターンが 1 つ目ならもう 1 つ)
+    pub(crate) dense: (&'static str, &'static str),
 }
 
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
@@ -261,19 +263,7 @@ pub(super) fn intro_bass(p: &Plan) -> &'static str {
 
 /// 2 回目以降のドロップで時々使う密なパターン
 fn dense(g: Genre, main: &str) -> &'static str {
-    let (a, b) = match g {
-        Genre::House => ("bass_pump", "bass_house"),
-        Genre::Trance => ("bass_roll16", "bass_roll"),
-        Genre::Edm => ("bass_electro", "bass_dot8"),
-        Genre::Eurobeat => ("bass_oct16", "bass_gallop"),
-        Genre::Chiptune => ("bass_oct", "tri_arp"),
-        Genre::Techno => ("bass_techno", "bass_acid"),
-        Genre::DeepHouse => ("bass_tech", "bass_deep"),
-        Genre::Dubstep => ("bass_wob_gap", "bass_wob_oct"),
-        Genre::Synthwave => ("bass_oct16", "bass_sw16"),
-        Genre::NuDisco => ("bass_disco_slap", "bass_disco"),
-        Genre::Psytrance => ("bass_psy", "bass_psy_prog"),
-    };
+    let (a, b) = g.def().rhythm.dense;
     if main != a { a } else { b }
 }
 
