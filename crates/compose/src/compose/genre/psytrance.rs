@@ -127,6 +127,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("hold", 0.2),
             ("drop loop", 0.15),
         ],
+        inversion: None,
     },
     progs: ProgDef {
         minor: &[

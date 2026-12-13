@@ -131,6 +131,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("contrast", 0.1),
             ("hold", 0.1),
         ],
+        inversion: None,
     },
     progs: ProgDef {
         // シンセウェーブ: 短調の i–bVII–bVI–bVII・アンダルシア終止 (i–VII–VI–V)、長調の I–V–vi–IV・50 年代進行 (I–vi–IV–V)

@@ -116,6 +116,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("subdominant hold", 0.1),
             ("descending", 0.1),
         ],
+        inversion: None,
     },
     progs: ProgDef {
         // ダブステップ (メロディック寄り): 1 小節ずつの 4 和音の循環 (i–VI–iv–VII など)。ウォブルベースが根音を追う

@@ -2,8 +2,8 @@
 
 use super::{
     Arc, CLAP, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
-    HAT16, HarmonyDef, IntroKind, KEEP, KickTune, Mo, Motion, OFF, OutroKind, Perc, ProgDef,
-    RhythmDef, SoundDef, Tex, Valley, lead_layers,
+    HAT16, HarmonyDef, IntroKind, Inversion, KEEP, KickTune, Mo, Motion, OFF, OutroKind, Perc,
+    ProgDef, RhythmDef, SoundDef, Tex, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -122,6 +122,12 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("fifths", 0.1),
             ("rising", 0.05),
         ],
+        inversion: Some(Inversion {
+            p: 0.3,
+            cap: 2,
+            only: &[],
+            skip: &[],
+        }),
     },
     progs: ProgDef {
         // ディープハウス: 4 和音 (9 度を積む) の 2 小節ずつのヴァンプ (i7–iv7、i7–VII7、ii7–V7–Imaj7–vi7)。

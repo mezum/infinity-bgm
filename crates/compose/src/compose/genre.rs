@@ -3,9 +3,11 @@
 //! いまは組み込みの 11 ジャンルの静的な表。第三者のジャンル (データ・プラグイン) は段 4 でここに足す。
 //! 譜面 (ibgm-core) が持つのは名前 ([`GenreId`]) だけで、作曲の中は組み込みのジャンルを enum ([`Genre`]) のまま使う
 
+use super::Part;
 use super::ending::{IntroKind, OutroKind};
 use super::form::{Arc, DanceForm, FormDef, GapFill, Valley};
 use super::harmony::HarmonyDef;
+use super::inversion::Inversion;
 use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
 use super::sound::chains::{ChainDef, Echo, Mo, Tex};
 use super::sound::lead_layers;

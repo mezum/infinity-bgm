@@ -125,23 +125,30 @@ pub(super) fn bass_line(p: &Plan) -> Vec<Vec<(i32, i32)>> {
     out
 }
 
-/// ジャンルごとの (候補ごとの確率, 1 曲の上限, 転回してよいセクション)
+/// ジャンルごとの転回形の文法 ([`super::harmony::HarmonyDef::inversion`])
+#[derive(Debug)]
+pub(crate) struct Inversion {
+    /// 候補ごとの確率
+    pub(crate) p: f64,
+    /// 1 曲の上限
+    pub(crate) cap: usize,
+    /// 使うパート (空 = セットアップ・イントロ・アウトロ以外のすべて)
+    pub(crate) only: &'static [Part],
+    /// 使わないパート
+    pub(crate) skip: &'static [Part],
+}
+
+/// (候補ごとの確率, 1 曲の上限)。転回してよくないセクションは None
 fn grammar(g: Genre, part: Part) -> Option<(f64, usize)> {
     use Part::*;
     if matches!(part, Setup | Intro | Outro) {
         return None;
     }
-    match g {
-        // ベースラインの動き (B メロの下降・カノン型) が定番
-        Genre::Eurobeat => Some((0.6, 6)),
-        // 三角波のベースが旋律的に動く
-        Genre::Chiptune => Some((0.6, 5)),
-        Genre::House | Genre::DeepHouse | Genre::NuDisco => Some((0.3, 2)),
-        // ドロップはルートのベースで押す (トランス・EDM)
-        Genre::Trance if part != Drop => Some((0.3, 2)),
-        Genre::Edm if matches!(part, Build | Break | Verse) => Some((0.25, 2)),
-        _ => None,
+    let x = g.def().harmony.inversion.as_ref()?;
+    if (!x.only.is_empty() && !x.only.contains(&part)) || x.skip.contains(&part) {
+        return None;
     }
+    Some((x.p, x.cap))
 }
 
 /// 進行を書き換える。入れた (小節, コード) を返す

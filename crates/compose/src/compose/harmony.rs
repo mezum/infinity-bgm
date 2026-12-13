@@ -23,6 +23,8 @@ pub(crate) struct HarmonyDef {
     pub(crate) sus: f64,
     /// ビルドの進行の型の重み ([`builds`])
     pub(crate) builds: &'static [(&'static str, f64)],
+    /// 転回形の文法 (inversion.rs。None は転回形にしない)
+    pub(crate) inversion: Option<super::inversion::Inversion>,
 }
 
 /// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、

@@ -2,7 +2,8 @@
 
 use super::{
     ChainDef, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, IntroKind,
-    KickTune, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tex, lead_layers,
+    Inversion, KickTune, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tex,
+    lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -79,6 +80,13 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("subdominant hold", 0.1),
             ("cliche", 0.1),
         ],
+        // 三角波のベースが旋律的に動く
+        inversion: Some(Inversion {
+            p: 0.6,
+            cap: 5,
+            only: &[],
+            skip: &[],
+        }),
     },
     progs: ProgDef {
         minor: &[

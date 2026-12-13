@@ -647,7 +647,7 @@ impl Rng {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Part {
+pub(crate) enum Part {
     /// 曲頭の 8 小節。DJ のミックスイン用の打楽器だけの素材 (和声・メロディ無し)
     Setup,
     Intro,
