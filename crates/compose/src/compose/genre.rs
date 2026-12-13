@@ -144,6 +144,8 @@ pub(crate) struct Hooks {
     pub(crate) rework: Option<fn(&mut Builder, &Plan)>,
     /// 編曲の後、主旋律を置く前 (`generate`)
     pub(crate) arranged: Option<fn(&mut Builder, &Plan)>,
+    /// ミックス (ステレオ・バランス・スウィング・ギャップ) の後、強弱を付ける前
+    pub(crate) mixed: Option<fn(&mut Builder, &Plan)>,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める

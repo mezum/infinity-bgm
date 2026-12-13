@@ -470,9 +470,9 @@ pub fn generate_def(genre: &'static GenreDef, seed: u64, opts: &Options) -> Scor
     sound::balance(&mut b, &plan);
     sound::groove(&mut b, &plan);
     form::gaps(&mut b, &plan);
-    // ダブステップ: ドロップでベースを主役に (ミックス・掛け合い・ベースだけの場面。ギャップの入力ゲインの後)
-    if genre.genre == Genre::Dubstep {
-        genre::dubstep::bass_lead(&mut b, &plan);
+    // ダブステップのドロップのベースを主役にする場面など (ギャップの入力ゲインの後。`Hooks::mixed`)
+    if let Some(f) = genre.hooks.mixed {
+        f(&mut b, &plan);
     }
     // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)
     sound::expression::apply(&mut b, &plan);

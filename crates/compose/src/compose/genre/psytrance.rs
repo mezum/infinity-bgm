@@ -276,6 +276,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: None,
         arranged: None,
+        mixed: None,
     },
 };
 
