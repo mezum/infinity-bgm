@@ -10,7 +10,8 @@ use crate::score::{
     Curve, KeyChange, Placement, Pos, ResolvedChord, Root, Scale, Score, SectionKind, Token,
     Transform, degree_to_midi,
 };
-use crate::synth::Inst;
+use crate::synth::{new_instrument, param_index};
+use ibgm_sdk::Instrument as InstrumentRt;
 use ibgm_sdk::Source;
 
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -257,7 +258,8 @@ enum Target {
     Pan,
     /// fx の前の入力ゲイン (0〜1)。0 で直接音だけ止まり、リバーブ・ディレイの余韻は残る
     Input,
-    Inst(String),
+    /// 音源のパラメータ (`InstrumentRt::set` の番号)
+    Inst(usize),
     Fx(usize, String),
 }
 
@@ -292,7 +294,11 @@ impl Lane {
 }
 
 /// "volume" / "pan" / "input" / "fx.<種類か番号>.<名前>" / それ以外は音源のプロパティ
-fn parse_target(param: &str, fx: &[FxSpec], inst: Option<&mut Inst>) -> Result<Target, String> {
+fn parse_target(
+    param: &str,
+    fx: &[FxSpec],
+    inst: Option<&crate::score::Instrument>,
+) -> Result<Target, String> {
     match param {
         "volume" => return Ok(Target::Volume),
         "pan" if inst.is_some() => return Ok(Target::Pan),
@@ -313,14 +319,9 @@ fn parse_target(param: &str, fx: &[FxSpec], inst: Option<&mut Inst>) -> Result<T
         }
         return Ok(Target::Fx(idx, name.to_string()));
     }
-    // 名前の検証のため値を書き換える (呼び出し側は検証後に音源を作り直す)
-    if inst.is_some_and(|i| i.set(param, 0.0)) {
-        Ok(Target::Inst(param.to_string()))
-    } else {
-        Err(format!(
-            "param '{param}': オートメーションできないプロパティです"
-        ))
-    }
+    inst.and_then(|i| param_index(i, param))
+        .map(Target::Inst)
+        .ok_or_else(|| format!("param '{param}': オートメーションできないプロパティです"))
 }
 
 /// オートメーションの fx 指定 → チェーン内の位置。
@@ -343,7 +344,7 @@ fn fx_index(fx: &[FxSpec], sel: &str) -> Option<usize> {
 
 /// トラック 1 本分の実行時状態
 struct TrackRt {
-    inst: Inst,
+    inst: Box<dyn InstrumentRt>,
     fx: Vec<Fx>,
     events: Vec<Event>,
     ei: usize,
@@ -489,7 +490,7 @@ impl Resolved<'_> {
         &self,
         ps: &[Placement],
         fx: &[FxSpec],
-        mut inst: Option<&mut Inst>,
+        inst: Option<&crate::score::Instrument>,
         path: &str,
     ) -> Result<Vec<Lane>, String> {
         let mut lanes: Vec<Lane> = vec![];
@@ -503,8 +504,8 @@ impl Resolved<'_> {
             let li = match lanes.iter().position(|l| &l.param == param) {
                 Some(i) => i,
                 None => {
-                    let target = parse_target(param, fx, inst.as_deref_mut())
-                        .map_err(|e| format!("{path}: {e}"))?;
+                    let target =
+                        parse_target(param, fx, inst).map_err(|e| format!("{path}: {e}"))?;
                     lanes.push(Lane {
                         param: param.clone(),
                         target,
@@ -621,10 +622,9 @@ impl Renderer {
             let seed = (score.seed as u32)
                 ^ (score.seed >> 32) as u32
                 ^ (ti as u32 + 1).wrapping_mul(0x9E37_79B9);
-            let mut inst = Inst::new(&t.inst, seed, sr);
+            let inst = new_instrument(&t.inst, seed, sr);
             let fx = build_fx(&t.fx, score, &all_events, sr, &path, Some(ti))?;
-            let lanes = res.lanes(&t.clips, &t.fx, Some(&mut inst), &path)?;
-            let inst = Inst::new(&t.inst, seed, sr); // 検証で書き換えた値を戻す
+            let lanes = res.lanes(&t.clips, &t.fx, Some(&t.inst), &path)?;
             tracks.push(TrackRt {
                 inst,
                 fx,
@@ -842,9 +842,7 @@ impl Renderer {
                         Target::Volume => t.volume = v,
                         Target::Pan => t.pan = v,
                         Target::Input => t.input = v,
-                        Target::Inst(name) => {
-                            t.inst.set(name, v);
-                        }
+                        Target::Inst(i) => t.inst.set(*i, v),
                         Target::Fx(i, name) => {
                             t.fx[*i].set(name, v);
                         }
@@ -1620,5 +1618,57 @@ mod tests {
                 println!("| {kit} | {kind} | {m:.1} | {o:.1} | {h:.1} |");
             }
         }
+    }
+
+    /// オートメーションの番号 (`param_index` → `set_index`) が名前での書き換え (`set_param`) と同じ結果になること
+    #[test]
+    fn inst_param_index_matches_names() {
+        use crate::synth::{ModDst, ModRoute, ModSrc, SynthParams};
+        let mut p = SynthParams::default();
+        for _ in 0..2 {
+            p.mods.push(ModRoute {
+                src: ModSrc::Lfo1,
+                dst: ModDst::Pitch,
+                depth: 0.1,
+            });
+        }
+        let mut names: Vec<String> = SynthParams::PARAMS.iter().map(|n| n.to_string()).collect();
+        for (g, ns) in [
+            ("filter", crate::synth::FilterParams::PARAMS),
+            ("env2", crate::synth::EnvParams::PARAMS),
+            ("lfo1", crate::synth::LfoParams::PARAMS),
+            ("lfo2", crate::synth::LfoParams::PARAMS),
+        ] {
+            names.extend(ns.iter().map(|n| format!("{g}.{n}")));
+        }
+        let valid = names.len() + 2;
+        names.extend(
+            [
+                "mods.0.depth",
+                "mods.1.depth",
+                "mods.2.depth",
+                "mods.0.src",
+                "filter.mode",
+                "osc",
+                "lfo3.rate",
+                "x",
+            ]
+            .map(String::from),
+        );
+        let mut seen = vec![];
+        for n in &names {
+            let (mut a, mut b) = (p.clone(), p.clone());
+            let ok = a.set_param(n, 0.37);
+            let i = p.param_index(n);
+            assert_eq!(ok, i.is_some(), "{n}");
+            if let Some(i) = i {
+                b.set_index(i, 0.37);
+                seen.push(i);
+            }
+            assert_eq!(a, b, "{n}");
+        }
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), valid);
     }
 }

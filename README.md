@@ -27,7 +27,7 @@ cargo test --release                   # 全クレートのテスト
 
 | クレート | 場所 | 中身 |
 |---|---|---|
-| `ibgm-sdk` | `crates/sdk` | プラグインの SDK (エフェクトとオシレータの trait・`Ctx`・パラメータの記述・登録簿)。第三者のプラグインはこれだけに依存する (`docs/plugins.md`) |
+| `ibgm-sdk` | `crates/sdk` | プラグインの SDK (エフェクト・オシレータ・音源の trait・`Ctx`・パラメータの記述・登録簿)。第三者のプラグインはこれだけに依存する (`docs/plugins.md`) |
 | `ibgm-dsp` | `crates/dsp` | 音源とエフェクトが共有する部品 (`Svf`・`Lfo`・`LfoWave`・`read_frac` など) |
 | `ibgm-fx` | `crates/fx` | 組み込みのエフェクト 17 種 (SDK の trait で書き、登録簿に入れる。`docs/plugins.md` 4.1.5) |
 | `ibgm-osc` | `crates/osc` | 組み込みのオシレータ 10 種 (シンセの `osc:` など。SDK の trait で書き、登録簿に入れる。`docs/plugins.md` 4.1.7) |

@@ -1,7 +1,7 @@
 //! infinity-bgm のプラグインの SDK (docs/plugins.md 2.1)。第三者のプラグインはこのクレートだけに依存し、本体のソースを触らずに書く。
 //!
 //! エフェクト ([`EffectKind`]・[`Effect`]。書き方は docs/plugins.md の「エフェクトプラグインの書き方」) と、
-//! シンセのオシレータ ([`OscKind`]・[`Osc`]。docs/plugins.md 3.2.1)。
+//! シンセのオシレータ ([`OscKind`]・[`Osc`]。docs/plugins.md 3.2.1)、実行時の音源 ([`Instrument`])。
 //!
 //! 守ること (決定性と、将来 WASM へ移すときにそのまま写せる形のため):
 //! - 時刻・`HashMap` の列挙順・大域の可変状態を使わない。テンポ・位置は [`Ctx`] で受け取る。
@@ -204,6 +204,21 @@ pub trait Osc: Send {
     fn trigger(&mut self, _seed: u32) {}
     /// l・r に足す (長さ n)
     fn render(&mut self, l: &mut [f32], r: &mut [f32], m: &OscIn);
+}
+
+/// 実行時の音源 (トラックに 1 つ。パラメータと状態)。本体はトラックごとに 1 つ持ち、制御ブロックの頭で `control`、
+/// ノートのイベントの位置で `note_on`・`note_off` を呼び、その間を `render` で描く。
+/// 入力が同じなら、ブロックの区切り方に関係なく同じ出力にする
+pub trait Instrument: Send {
+    /// midi が None なら音高なしの打撃。len はノートの長さ (サンプル)、pre はノートオンを拍より早めたサンプル数
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32, pre: u32);
+    fn note_off(&mut self, _id: u32) {}
+    /// オートメーション: パラメータ index (番号の付け方は音源の種類が決める) を v にする。反映は次の `control` から
+    fn set(&mut self, index: usize, v: f32);
+    /// 制御ブロックの先頭で呼ぶ
+    fn control(&mut self, _ctx: &Ctx) {}
+    /// l・r に書く (長さは同じで `MAX_BLOCK` 以下。制御ブロックの境目とノートのイベントをまたがない)
+    fn render(&mut self, l: &mut [f32], r: &mut [f32]);
 }
 
 /// 名前で引く登録簿。プラグインのクレートは `pub fn register(r: &mut Registry) -> Result<(), String>` を公開する

@@ -1,8 +1,9 @@
 //! 音源: 減算式シンセ (polyBLEP オシレータ / ユニゾン / ADSR / SVF / LFO / グライド / アルペジオ) と合成ドラム。
 
 use crate::render::{CTRL, Ctx};
+use crate::score::Instrument;
 use crate::score::midi_to_hz;
-use ibgm_sdk::{MAX_BLOCK, Osc, OscIn, OscKind, Param};
+use ibgm_sdk::{Instrument as InstrumentRt, MAX_BLOCK, Osc, OscIn, OscKind, Param};
 use serde::{Deserialize, Serialize, Serializer};
 use std::f32::consts::{PI, TAU};
 
@@ -1739,6 +1740,60 @@ impl SynthParams {
             _ => false,
         }
     }
+
+    /// `set_param` の名前 → オートメーションの番号 (音源の `set` に渡す)。
+    /// 並びは本体の PARAMS、filter.、env2.、lfo1.、lfo2.、mods.<i>.depth
+    pub fn param_index(&self, name: &str) -> Option<usize> {
+        let at = |names: &[&str], n: &str| names.iter().position(|x| *x == n);
+        let Some((head, rest)) = name.split_once('.') else {
+            return at(Self::PARAMS, name);
+        };
+        let mut base = Self::PARAMS.len();
+        for (g, names) in Self::GROUPS {
+            if head == g {
+                return at(names, rest).map(|i| base + i);
+            }
+            base += names.len();
+        }
+        match (head, rest.split_once('.')) {
+            ("mods", Some((i, "depth"))) => i
+                .parse::<usize>()
+                .ok()
+                .filter(|&i| i < self.mods.len())
+                .map(|i| base + i),
+            _ => None,
+        }
+    }
+
+    const GROUPS: [(&str, &[&str]); 4] = [
+        ("filter", FilterParams::PARAMS),
+        ("env2", EnvParams::PARAMS),
+        ("lfo1", LfoParams::PARAMS),
+        ("lfo2", LfoParams::PARAMS),
+    ];
+
+    /// [`Self::param_index`] の番号の値を v にする
+    pub fn set_index(&mut self, i: usize, v: f32) {
+        let mut i = i;
+        if i < Self::PARAMS.len() {
+            return self.set_at(i, v);
+        }
+        i -= Self::PARAMS.len();
+        for (g, names) in Self::GROUPS {
+            if i < names.len() {
+                return match g {
+                    "filter" => self.filter.set_at(i, v),
+                    "env2" => self.env2.set_at(i, v),
+                    "lfo1" => self.lfo1.set_at(i, v),
+                    _ => self.lfo2.set_at(i, v),
+                };
+            }
+            i -= names.len();
+        }
+        if let Some(m) = self.mods.get_mut(i) {
+            m.depth = v;
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -2128,132 +2183,75 @@ impl Env {
 
 const MAX_UNI: usize = 16;
 
-/// レンダラがトラックごとに持つ音源
-pub(crate) enum Inst {
-    Synth(Box<Synth>),
-    Drum(Box<Drum>),
+/// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム)
+pub(crate) fn new_instrument(spec: &Instrument, seed: u32, sr: f32) -> Box<dyn InstrumentRt> {
+    let seed = seed | 1;
+    match spec {
+        crate::score::Instrument::Synth(p) => {
+            let n = if p.voices == 0 { 1 } else { p.voices.min(32) } as usize;
+            let v = Voice::default();
+            let kind = |w: Wave| {
+                crate::fx::registry()
+                    .osc(w.name())
+                    .expect("組み込みのオシレータは登録簿にある")
+            };
+            let per_voice = |w: Wave| (0..n).map(|_| kind(w).create(sr)).collect::<Vec<_>>();
+            // osc2・サブは位相だけで決まる波形のときだけ鳴る (osc2・sub_wave は変更できない)
+            let side = |w: Wave| if w.phase_only() { per_voice(w) } else { vec![] };
+            let mut s = Synth {
+                kind: kind(p.osc),
+                oscs: per_voice(p.osc),
+                osc2: side(p.osc2),
+                subs: side(p.sub_wave),
+                oparams: vec![],
+                buf: Box::new(Bufs {
+                    inc: [0.0; MAX_UNI * MAX_BLOCK],
+                    base: [0.0; MAX_BLOCK],
+                    duty: [0.0; MAX_BLOCK],
+                    fm: [0.0; MAX_BLOCK],
+                    half: [0.5; MAX_BLOCK],
+                    side: [[0.0; MAX_BLOCK]; 3],
+                    o: [[0.0; MAX_BLOCK]; 2],
+                }),
+                vbuf: (0..n)
+                    .map(|_| VoiceBuf {
+                        m: 0,
+                        l: [0.0; MAX_BLOCK],
+                        r: [0.0; MAX_BLOCK],
+                        amp: [0.0; MAX_BLOCK],
+                    })
+                    .collect(),
+                p: p.clone(),
+                voices: vec![v; n],
+                amp_c: EnvC::default(),
+                filt_c: EnvC::default(),
+                env2_c: EnvC::default(),
+                lfo: 0.0,
+                lfos: [Lfo::default(); 2],
+                ratios: [1.0; MAX_UNI],
+                sr,
+                clock: 0,
+                rng: seed,
+                amp_pan: p
+                    .mods
+                    .iter()
+                    .any(|m| matches!(m.dst, ModDst::Amp | ModDst::Pan)),
+                env2: p.mods.iter().any(|m| m.src == ModSrc::Env2),
+                decay_mod: p.mods.iter().any(|m| m.dst == ModDst::Decay),
+                nz_c: 1.0,
+            };
+            s.load_oparams();
+            Box::new(s)
+        }
+        crate::score::Instrument::Drum(p) => Box::new(Drum::new(p, seed, sr)),
+    }
 }
 
-impl Inst {
-    pub fn new(spec: &crate::score::Instrument, seed: u32, sr: f32) -> Inst {
-        let seed = seed | 1;
-        match spec {
-            crate::score::Instrument::Synth(p) => {
-                let n = if p.voices == 0 { 1 } else { p.voices.min(32) } as usize;
-                let v = Voice::default();
-                let kind = |w: Wave| {
-                    crate::fx::registry()
-                        .osc(w.name())
-                        .expect("組み込みのオシレータは登録簿にある")
-                };
-                let per_voice = |w: Wave| (0..n).map(|_| kind(w).create(sr)).collect::<Vec<_>>();
-                // osc2・サブは位相だけで決まる波形のときだけ鳴る (osc2・sub_wave は変更できない)
-                let side = |w: Wave| if w.phase_only() { per_voice(w) } else { vec![] };
-                let mut s = Synth {
-                    kind: kind(p.osc),
-                    oscs: per_voice(p.osc),
-                    osc2: side(p.osc2),
-                    subs: side(p.sub_wave),
-                    oparams: vec![],
-                    buf: Box::new(Bufs {
-                        inc: [0.0; MAX_UNI * MAX_BLOCK],
-                        base: [0.0; MAX_BLOCK],
-                        duty: [0.0; MAX_BLOCK],
-                        fm: [0.0; MAX_BLOCK],
-                        half: [0.5; MAX_BLOCK],
-                        side: [[0.0; MAX_BLOCK]; 3],
-                        o: [[0.0; MAX_BLOCK]; 2],
-                    }),
-                    vbuf: (0..n)
-                        .map(|_| VoiceBuf {
-                            m: 0,
-                            l: [0.0; MAX_BLOCK],
-                            r: [0.0; MAX_BLOCK],
-                            amp: [0.0; MAX_BLOCK],
-                        })
-                        .collect(),
-                    p: p.clone(),
-                    voices: vec![v; n],
-                    amp_c: EnvC::default(),
-                    filt_c: EnvC::default(),
-                    env2_c: EnvC::default(),
-                    lfo: 0.0,
-                    lfos: [Lfo::default(); 2],
-                    ratios: [1.0; MAX_UNI],
-                    sr,
-                    clock: 0,
-                    rng: seed,
-                    amp_pan: p
-                        .mods
-                        .iter()
-                        .any(|m| matches!(m.dst, ModDst::Amp | ModDst::Pan)),
-                    env2: p.mods.iter().any(|m| m.src == ModSrc::Env2),
-                    decay_mod: p.mods.iter().any(|m| m.dst == ModDst::Decay),
-                    nz_c: 1.0,
-                };
-                s.load_oparams();
-                Inst::Synth(Box::new(s))
-            }
-            crate::score::Instrument::Drum(p) => Inst::Drum(Box::new(Drum::new(p, seed, sr))),
-        }
-    }
-
-    pub fn set(&mut self, name: &str, v: f32) -> bool {
-        match self {
-            Inst::Synth(s) => {
-                let ok = s.p.set_param(name, v);
-                s.load_oparams();
-                ok
-            }
-            Inst::Drum(d) => d.p.set(name, v),
-        }
-    }
-
-    /// midi が None なら音高なしの打撃 (`x`)。len はノートの長さ (サンプル)
-    /// pre: ドラムのノートオンを拍より早めたサンプル数 (`DrumParams::preroll`)
-    pub fn note_on(
-        &mut self,
-        id: u32,
-        midi: Option<f32>,
-        vel: f32,
-        legato: bool,
-        len: u32,
-        pre: u32,
-    ) {
-        match self {
-            Inst::Synth(s) => s.note_on(id, midi.unwrap_or(60.0), vel, legato),
-            Inst::Drum(d) => d.note_on(midi, vel, len, pre),
-        }
-    }
-
-    pub fn note_off(&mut self, id: u32) {
-        if let Inst::Synth(s) = self {
-            for v in s.voices.iter_mut().filter(|v| v.id == id) {
-                v.held = false;
-                v.amp.release();
-                v.fenv.release();
-                v.env2.release();
-            }
-        }
-    }
-
-    pub fn control(&mut self, ctx: &Ctx) {
-        match self {
-            Inst::Synth(s) => s.control(ctx),
-            Inst::Drum(d) => d.control(),
-        }
-    }
-
-    /// l・r に書く (長さ `MAX_BLOCK` 以下、制御ブロックとノートのイベントをまたがない)
-    pub fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
-        match self {
-            Inst::Synth(s) => s.render(l, r),
-            Inst::Drum(d) => {
-                for (l, r) in l.iter_mut().zip(r) {
-                    (*l, *r) = d.next();
-                }
-            }
-        }
+/// オートメーションの名前 → 実行時の音源の `set` の番号 (数値でない・無い名前なら None)
+pub(crate) fn param_index(spec: &Instrument, name: &str) -> Option<usize> {
+    match spec {
+        Instrument::Synth(p) => p.param_index(name),
+        Instrument::Drum(_) => DrumParams::PARAMS.iter().position(|x| *x == name),
     }
 }
 
@@ -2382,8 +2380,23 @@ impl Synth {
             }
         }
     }
+}
 
-    /// l・r に書く (長さ `MAX_BLOCK` 以下、制御ブロックとノートのイベントをまたがない)。
+impl InstrumentRt for Synth {
+    fn note_off(&mut self, id: u32) {
+        for v in self.voices.iter_mut().filter(|v| v.id == id) {
+            v.held = false;
+            v.amp.release();
+            v.fenv.release();
+            v.env2.release();
+        }
+    }
+
+    fn set(&mut self, index: usize, v: f32) {
+        self.p.set_index(index, v);
+        self.load_oparams();
+    }
+
     /// ボイスごとにブロックで エンベロープ → オシレータ → osc2・ノイズ・サブを足す、のあと、
     /// サンプルごと・ボイスごとにフィルタ・音量を掛けて足す (フィルタの帰還はボイスをまたいで並べた方が速い)。
     /// 各サンプルの演算の順番は 1 サンプルずつ作っていたときと同じ (ボイスの和もボイスの順)
@@ -2535,7 +2548,8 @@ impl Synth {
         }
     }
 
-    fn note_on(&mut self, id: u32, midi: f32, vel: f32, legato: bool) {
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, _: u32, _: u32) {
+        let midi = midi.unwrap_or(60.0);
         self.clock += 1;
         let mono = self.voices.len() == 1;
         let vi = if mono {
@@ -2852,9 +2866,21 @@ impl Drum {
             rng: seed,
         }
     }
+}
+
+impl InstrumentRt for Drum {
+    fn set(&mut self, index: usize, v: f32) {
+        self.p.set_at(index, v);
+    }
+
+    fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
+        for (l, r) in l.iter_mut().zip(r) {
+            (*l, *r) = self.next();
+        }
+    }
 
     /// pre: ノートオンを拍より早めたサンプル数 (`preroll` から曲頭で切り詰めたもの)
-    fn note_on(&mut self, midi: Option<f32>, vel: f32, len: u32, pre: u32) {
+    fn note_on(&mut self, _: u32, midi: Option<f32>, vel: f32, _: bool, len: u32, pre: u32) {
         self.clock += 1;
         let vi = self
             .voices
@@ -3121,14 +3147,16 @@ impl Drum {
         self.voices[vi] = v;
     }
 
-    fn control(&mut self) {
+    fn control(&mut self, _: &Ctx) {
         let sr = self.sr;
         let k = self.p.kind;
         for v in self.voices.iter_mut().filter(|v| v.active && !v.rev) {
             sweep_ctrl(v, k, sr);
         }
     }
+}
 
+impl Drum {
     #[inline]
     fn next(&mut self) -> (f32, f32) {
         let p = &self.p;

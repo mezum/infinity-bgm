@@ -17,6 +17,23 @@ macro_rules! params {
                 true
             }
 
+            /// オートメーションできる数値プロパティの名前 (並びが [`Self::set_at`] の番号)
+            #[allow(dead_code)]
+            pub const PARAMS: &'static [&'static str] = &[$(stringify!($f)),*];
+
+            /// `PARAMS[i]` を v にする (範囲外なら何もしない)
+            #[allow(dead_code, unused_assignments)]
+            pub fn set_at(&mut self, i: usize, v: f32) {
+                let mut k = 0;
+                $(
+                    if i == k {
+                        self.$f = v;
+                        return;
+                    }
+                    k += 1;
+                )*
+            }
+
             /// 名前で数値プロパティを読む (未知の名前なら None)
             #[allow(dead_code)]
             pub fn get(&self, name: &str) -> Option<f32> {
