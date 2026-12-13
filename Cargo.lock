@@ -436,6 +436,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dj-brake"
+version = "0.1.0"
+dependencies = [
+ "ibgm-sdk",
+]
+
+[[package]]
 name = "dlib"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -763,6 +770,7 @@ name = "ibgm-player"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "dj-brake",
  "ibgm-compose",
  "ibgm-core",
  "ibgm-sdk",

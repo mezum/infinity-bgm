@@ -1,0 +1,8 @@
+[package]
+name = "dj-brake"
+version = "0.1.0"
+edition = "2024"
+# 第三者が書くのと同じ形の繋ぎ方プラグイン (docs/plugins.md の「繋ぎ方プラグインの書き方」)。依存は ibgm-sdk だけ
+
+[dependencies]
+ibgm-sdk.workspace = true

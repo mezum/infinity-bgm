@@ -421,6 +421,7 @@ pub fn registry() -> &'static Registry {
     static R: LazyLock<Registry> = LazyLock::new(|| {
         let mut r = Registry::new();
         ibgm_transitions::register(&mut r).expect("組み込みの繋ぎ方の登録");
+        dj_brake::register(&mut r).expect("dj-brake の登録");
         r
     });
     &R
@@ -2053,9 +2054,9 @@ mod tests {
         })
     }
 
-    /// 全種類 + roll のループ長 1 / 2 / 4 小節
+    /// 登録簿の全種類 (プラグインを含む) + roll のループ長 1 / 2 / 4 小節
     fn variants() -> Vec<(TransitionKind, Option<usize>)> {
-        let mut v: Vec<_> = TransitionKind::ALL.iter().map(|&k| (k, None)).collect();
+        let mut v: Vec<_> = TransitionKind::registered().map(|k| (k, None)).collect();
         v.extend([1, 2, 4].map(|n| (TransitionKind::Roll, Some(n))));
         v
     }
@@ -2080,6 +2081,22 @@ mod tests {
             }
         }
         (pcm, dj.last_transition().unwrap())
+    }
+
+    /// プラグイン (dj-brake) は名前で指定でき、自動選択には入らない
+    #[test]
+    fn plugin_kind_only_when_forced() {
+        let k = TransitionKind::parse("brake").unwrap();
+        assert_eq!(
+            (k.name(), k.label(), k.link()),
+            ("brake", "ブレーキ", Link::Clean)
+        );
+        assert!(!TransitionKind::ALL.contains(&k));
+        let p = planned(128.0, 132.0, Some(k), 0);
+        assert_eq!((p.kind, p.wanted), (k, None));
+        for s in 0..300 {
+            assert_ne!(planned(128.0, 132.0, None, s).kind, k);
+        }
     }
 
     #[test]

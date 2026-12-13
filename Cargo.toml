@@ -23,6 +23,7 @@ ibgm-osc = { path = "crates/osc" }
 ibgm-transitions = { path = "crates/transitions" }
 fx-hardclip = { path = "crates/plugins/fx-hardclip" }
 inst-fm4 = { path = "crates/plugins/inst-fm4" }
+dj-brake = { path = "crates/plugins/dj-brake" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.0.0"
 
