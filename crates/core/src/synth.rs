@@ -3,7 +3,7 @@
 //! ここにあるのは譜面の型 (YAML の読み書き・プリセット・キットの表) で、合成の内側は `ibgm-synth` (docs/plugins.md 4.1.30)。
 
 use crate::score::Instrument;
-use ibgm_sdk::{Instrument as InstrumentRt, InstrumentKind, ParamMap, Value};
+use ibgm_sdk::{Instrument as InstrumentRt, Param, ParamDesc, ParamMap, Value};
 use serde::{Deserialize, Serialize, Serializer};
 
 // エフェクトと共有する部品 (ibgm-dsp)
@@ -2376,7 +2376,7 @@ params!(DrumParams {
 });
 
 /// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム、登録簿の音源)。
-/// 組み込みは譜面の型を平らなパラメータの並びに写して `ibgm-synth` に渡す (シンセは組み込みの WASM、ドラムはまだネイティブ)
+/// 組み込みは譜面の型を平らなパラメータの並びに写して、組み込みの WASM のシンセ・ドラム (中身は `ibgm-synth`) に渡す
 pub(crate) fn new_instrument(
     spec: &Instrument,
     seed: u32,
@@ -2401,7 +2401,15 @@ pub(crate) fn drum(
     seed: u32,
     sr: f32,
 ) -> Result<Box<dyn InstrumentRt>, String> {
-    ibgm_synth::DRUM.create(&drum_map(p, def), sr, seed)
+    crate::wasm::drum().create(&drum_map(p, def), sr, seed)
+}
+
+/// 選択肢のパラメータ name の i 番目の選択肢 (譜面の enum の並びと同じ。`choice_names_match_score` が確かめる)
+pub(crate) fn option(desc: &[ParamDesc], name: &str, i: usize) -> &'static str {
+    match desc.iter().find(|d| d.name == name).map(|d| d.default) {
+        Some(Param::Choice(_, all)) => all[i],
+        _ => panic!("組み込みの音源に選択肢のパラメータ '{name}' がありません"),
+    }
 }
 
 /// 平らなパラメータの並びの name の値を v にする (並びに無い名前は書き間違いなので止める)
@@ -2413,15 +2421,14 @@ fn put(m: &mut ParamMap, name: &str, v: Value) {
 
 /// シンセの譜面の型 → `ibgm-synth` の平らなパラメータの並び
 pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
-    use ibgm_synth::{CURVES, MAX_MODS, MOD_DSTS, MOD_SRCS};
-    if p.mods.len() > MAX_MODS {
-        return Err(format!(
-            "mods は {MAX_MODS} 本までです ({} 本)",
-            p.mods.len()
-        ));
+    let desc = crate::wasm::synth().params();
+    let max = desc.iter().filter(|d| d.name.ends_with(".src")).count();
+    if p.mods.len() > max {
+        return Err(format!("mods は {max} 本までです ({} 本)", p.mods.len()));
     }
-    let mut m = ParamMap::defaults(ibgm_synth::SYNTH.params());
+    let mut m = ParamMap::defaults(desc);
     let text = |s: &str| Value::Text(s.into());
+    let opt = |name: &str, i: usize| text(option(desc, name, i));
     for (name, v) in &mut m.0 {
         *v = match *name {
             "osc" => text(p.osc.name()),
@@ -2437,15 +2444,16 @@ pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
                     .collect::<Vec<_>>()
                     .join(","),
             ),
-            "curve" => text(CURVES[p.curve as usize]),
-            "filter.mode" => text(FilterMode::NAMES[p.filter.mode as usize]),
-            "lfo1.wave" => text(LfoWave::NAMES[p.lfo1.wave as usize]),
-            "lfo2.wave" => text(LfoWave::NAMES[p.lfo2.wave as usize]),
+            "curve" => opt(name, p.curve as usize),
+            "filter.mode" => opt(name, p.filter.mode as usize),
+            "lfo1.wave" => opt(name, p.lfo1.wave as usize),
+            "lfo2.wave" => opt(name, p.lfo2.wave as usize),
             n => match n.strip_prefix("mods.").and_then(|x| x.split_once('.')) {
                 Some((i, f)) => match (p.mods.get(i.parse::<usize>().unwrap_or(usize::MAX)), f) {
                     (None, _) => continue,
-                    (Some(r), "src") => text(MOD_SRCS[r.src as usize + 1]),
-                    (Some(r), "dst") => text(MOD_DSTS[r.dst as usize]),
+                    // src の選択肢の頭は割り当ての無い欄の none
+                    (Some(r), "src") => opt(name, r.src as usize + 1),
+                    (Some(r), "dst") => opt(name, r.dst as usize),
                     (Some(r), _) => Value::Num(r.depth),
                 },
                 None => Value::Num(p.num(n).unwrap_or_else(|| {
@@ -2459,19 +2467,12 @@ pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
 
 /// ドラムの譜面の型とキットの値 → `ibgm-synth` の平らなパラメータの並び。部品の変種 (`var`) の表はここで引く
 pub(crate) fn drum_map(p: &DrumParams, def: &KitDef) -> ParamMap {
-    let mut m = ParamMap::defaults(ibgm_synth::DRUM.params());
-    let text = |s: &str| Value::Text(s.into());
-    put(
-        &mut m,
-        "kind",
-        text(ibgm_synth::DRUM_KINDS[p.kind as usize]),
-    );
-    put(
-        &mut m,
-        "noise",
-        text(ibgm_synth::NOISE_KINDS[p.noise as usize]),
-    );
-    put(&mut m, "dir", text(ibgm_synth::CHIME_DIRS[p.dir as usize]));
+    let desc = crate::wasm::drum().params();
+    let mut m = ParamMap::defaults(desc);
+    let opt = |name: &str, i: usize| Value::Text(option(desc, name, i).into());
+    put(&mut m, "kind", opt("kind", p.kind as usize));
+    put(&mut m, "noise", opt("noise", p.noise as usize));
+    put(&mut m, "dir", opt("dir", p.dir as usize));
     put(&mut m, "var", Value::Int(p.var.into()));
     put(&mut m, "reverse", Value::Bool(p.reverse));
     put(&mut m, "grains", Value::Int(p.grains.into()));
@@ -2571,11 +2572,11 @@ pub(crate) fn param_index(spec: &Instrument, name: &str) -> Option<usize> {
             if let Some(i) = name.strip_prefix("mods.").and_then(|x| x.split_once('.')) {
                 i.0.parse::<usize>().ok().filter(|&i| i < p.mods.len())?;
             }
-            num_index(ibgm_synth::SYNTH.params(), name)
+            num_index(crate::wasm::synth().params(), name)
         }
         Instrument::Drum(_) => DrumParams::PARAMS
             .contains(&name)
-            .then(|| num_index(ibgm_synth::DRUM.params(), name))?,
+            .then(|| num_index(crate::wasm::drum().params(), name))?,
         Instrument::Plugin(p) => num_index(p.kind.params(), name),
     }
 }

@@ -29,7 +29,7 @@ enum DrumKind {
 }
 
 /// ドラムの種類の名前 (譜面の `kind:` の綴り。ibgm-core の `DrumKind` と同じ並び)
-pub const DRUM_KINDS: &[&str] = &[
+const DRUM_KINDS: &[&str] = &[
     "kick",
     "snare",
     "clap",
@@ -58,7 +58,7 @@ enum NoiseKind {
 }
 
 /// ノイズの種類の名前 (譜面の `noise:`)
-pub const NOISE_KINDS: &[&str] = &["white", "lfsr", "metal"];
+const NOISE_KINDS: &[&str] = &["white", "lfsr", "metal"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum ChimeDir {
@@ -69,7 +69,7 @@ enum ChimeDir {
 }
 
 /// ウインドチャイムの向きの名前 (譜面の `dir:`)
-pub const CHIME_DIRS: &[&str] = &["up", "down", "random"];
+const CHIME_DIRS: &[&str] = &["up", "down", "random"];
 
 /// キット: キック (意味は ibgm-core の `KickDef`)
 #[derive(Debug, Clone, Default)]

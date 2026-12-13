@@ -1833,10 +1833,7 @@ mod tests {
             out
         };
         let mut names = vec![];
-        for (spec, kind) in [
-            (&synth, crate::wasm::synth()),
-            (&drum, &ibgm_synth::DRUM as &dyn ibgm_sdk::InstrumentKind),
-        ] {
+        for (spec, kind) in [(&synth, crate::wasm::synth()), (&drum, crate::wasm::drum())] {
             for (i, d) in kind.params().iter().enumerate() {
                 let Some(j) = param_index(spec, d.name) else {
                     continue;
@@ -1872,14 +1869,49 @@ mod tests {
         }
     }
 
+    /// 組み込みの音源の選択肢の並びが、譜面の enum の並び (`as usize`) と同じ綴り (`synth::option` が位置で引く)
+    #[test]
+    fn choice_names_match_score() {
+        use crate::synth::{ChimeDir, DrumKind, EnvCurve, ModDst, ModSrc, NoiseKind};
+        use serde::de::DeserializeOwned;
+        fn check<T: DeserializeOwned>(
+            k: &dyn ibgm_sdk::InstrumentKind,
+            name: &str,
+            skip: usize,
+            idx: fn(T) -> usize,
+        ) {
+            let Some(ibgm_sdk::Param::Choice(_, all)) = k
+                .params()
+                .iter()
+                .find(|d| d.name == name)
+                .map(|d| d.default)
+            else {
+                panic!("{name}");
+            };
+            for (i, n) in all.iter().enumerate().skip(skip) {
+                let v: T = serde_saphyr::from_str(n).unwrap_or_else(|e| panic!("{name} {n}: {e}"));
+                assert_eq!(idx(v) + skip, i, "{name} {n}");
+            }
+        }
+        let (s, d) = (crate::wasm::synth(), crate::wasm::drum());
+        check::<EnvCurve>(s, "curve", 0, |x| x as usize);
+        check::<crate::synth::FilterMode>(s, "filter.mode", 0, |x| x as usize);
+        check::<crate::synth::LfoWave>(s, "lfo1.wave", 0, |x| x as usize);
+        check::<ModSrc>(s, "mods.0.src", 1, |x| x as usize);
+        check::<ModDst>(s, "mods.0.dst", 0, |x| x as usize);
+        check::<DrumKind>(d, "kind", 0, |x| x as usize);
+        check::<NoiseKind>(d, "noise", 0, |x| x as usize);
+        check::<ChimeDir>(d, "dir", 0, |x| x as usize);
+    }
+
     /// 譜面の既定値を写した並びが、`ibgm-synth` の既定値の並びと同じ (写し間違いと既定値のずれを捕まえる)
     #[test]
     fn synth_params_default_matches_desc() {
         use crate::synth::{DrumKit, DrumParams, SynthParams};
-        use ibgm_sdk::{InstrumentKind, ParamMap};
+        use ibgm_sdk::ParamMap;
         let s = crate::synth::synth_map(&SynthParams::default()).unwrap();
-        assert_eq!(s, ParamMap::defaults(ibgm_synth::SYNTH.params()));
+        assert_eq!(s, ParamMap::defaults(crate::wasm::synth().params()));
         let d = crate::synth::drum_map(&DrumParams::default(), &DrumKit::Basic.def());
-        assert_eq!(d, ParamMap::defaults(ibgm_synth::DRUM.params()));
+        assert_eq!(d, ParamMap::defaults(crate::wasm::drum().params()));
     }
 }

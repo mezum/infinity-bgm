@@ -20,24 +20,24 @@ use params::{choice, int, nums, pick, read_nums};
 use std::f32::consts::TAU;
 use std::sync::LazyLock;
 
-pub use drum::{CHIME_DIRS, DRUM, DRUM_KINDS, DrumInst, NOISE_KINDS};
+pub use drum::{DRUM, DrumInst};
 
 /// オシレータの名前 (譜面の `osc:`・`osc2:`・`sub_wave:` の綴り。ibgm-osc の `KINDS` と同じ並び)
-pub const WAVES: &[&str] = &[
+const WAVES: &[&str] = &[
     "sine", "saw", "square", "pulse", "triangle", "noise", "lfsr", "fm", "ks", "tri4",
 ];
 /// 変調の入力 (譜面の `mods[].src`)。`none` は割り当ての無い欄
-pub const MOD_SRCS: &[&str] = &[
+const MOD_SRCS: &[&str] = &[
     "none", "lfo1", "lfo2", "env2", "velocity", "keytrack", "random",
 ];
 /// 変調の行き先 (譜面の `mods[].dst`)
-pub const MOD_DSTS: &[&str] = &[
+const MOD_DSTS: &[&str] = &[
     "pitch", "pw", "cutoff", "amp", "pan", "fm", "decay", "detune",
 ];
 /// 変調の割り当ての欄の数 (`mods.<i>.src`・`dst`・`depth`)
-pub const MAX_MODS: usize = 16;
+const MAX_MODS: usize = 16;
 /// エンベロープのカーブ (譜面の `curve:`)
-pub const CURVES: &[&str] = &["exp", "lin"];
+const CURVES: &[&str] = &["exp", "lin"];
 
 const MAX_UNI: usize = 16;
 

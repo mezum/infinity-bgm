@@ -82,17 +82,26 @@ pub(crate) fn builtin() -> &'static [Kind] {
 }
 
 /// 組み込みの音源で、登録簿には入れないもの (譜面の `type: synth` は本体が譜面の型から作る。docs/plugins.md 4.1.30)
-pub(crate) const HIDDEN: &[&str] = &["synth"];
+pub(crate) const HIDDEN: &[&str] = &["synth", "drum"];
 
-/// 組み込みの WASM のシンセ
-pub(crate) fn synth() -> &'static dyn InstrumentKind {
+fn builtin_inst(name: &str) -> &'static dyn InstrumentKind {
     builtin()
         .iter()
         .find_map(|k| match k {
-            Kind::Inst(i) if i.name() == "synth" => Some(*i),
+            Kind::Inst(i) if i.name() == name => Some(*i),
             _ => None,
         })
-        .expect("組み込みの WASM のシンセ")
+        .expect("組み込みの WASM の音源")
+}
+
+/// 組み込みの WASM のシンセ
+pub(crate) fn synth() -> &'static dyn InstrumentKind {
+    builtin_inst("synth")
+}
+
+/// 組み込みの WASM のドラム
+pub(crate) fn drum() -> &'static dyn InstrumentKind {
+    builtin_inst("drum")
 }
 
 /// WASM を読み、マニフェストの種類を返す。prefix (第三者の `作者名/プラグイン名/`) があれば、種類の名前はみな `prefix名前`
@@ -636,14 +645,13 @@ mod tests {
             assert!(w.iter().any(|k| k.name() == n), "{n}");
         }
         assert_eq!(synth().params(), ibgm_synth::SYNTH.params());
+        assert_eq!(drum().params(), ibgm_synth::DRUM.params());
     }
 
-    /// プリセット p のシンセで、0.5 秒ごとに和音 (4 音、0.4 秒) を鳴らして secs 秒描く (256 ずつ run。制御ブロックごとに Control)。
-    /// (L・R の和の列, 描画の時間 ms / 音声 1 秒)
-    fn play_synth(k: &dyn InstrumentKind, p: crate::synth::Preset, secs: usize) -> (Vec<f32>, f64) {
-        let sp = crate::synth::Preset::base(Some(p));
-        let m = crate::synth::synth_map(&sp).unwrap();
-        let mut inst = k.create(&m, 48_000.0, 7).unwrap();
+    /// 組み込みの音源 (シンセは 0.5 秒ごとに 4 音の和音を 0.4 秒、ドラムは 1/8 秒ごとに 1 打) を secs 秒描く
+    /// (256 ずつ run。制御ブロックごとに Control)。(L・R の和の列, 描画の時間 ms / 音声 1 秒)
+    fn play(k: &dyn InstrumentKind, m: &ParamMap, drum: bool, secs: usize) -> (Vec<f32>, f64) {
+        let mut inst = k.create(m, 48_000.0, 7).unwrap();
         let total = secs * 48_000;
         let chords = [[48.0, 55.0, 60.0, 64.0], [45.0, 52.0, 57.0, 60.0]];
         let (mut out, mut l, mut r) = (
@@ -651,13 +659,22 @@ mod tests {
             [0f32; MAX_BLOCK],
             [0f32; MAX_BLOCK],
         );
+        let on = |id, midi, len| BlockEvent::NoteOn {
+            id,
+            midi,
+            vel: 0.8,
+            legato: false,
+            len,
+            pre: 0,
+        };
         let t0 = std::time::Instant::now();
         for b in 0..total / MAX_BLOCK {
             let mut ev = vec![];
             for j in 0..MAX_BLOCK / CTRL {
                 let f = b * MAX_BLOCK + j * CTRL;
+                let at = (j * CTRL) as u32;
                 ev.push((
-                    (j * CTRL) as u32,
+                    at,
                     BlockEvent::Control(Ctx {
                         sr: 48_000.0,
                         spb: 24_000.0,
@@ -665,21 +682,19 @@ mod tests {
                         frame: f as u64,
                     }),
                 ));
-                let (k2, at) = (f / 24_000, f % 24_000);
+                if drum {
+                    if f % 6_000 == 96 {
+                        ev.push((at, on((f / 6_000) as u32, None, 6_000)));
+                    }
+                    continue;
+                }
+                let (k2, pos) = (f / 24_000, f % 24_000);
                 for (n, midi) in chords[k2 % 2].iter().enumerate() {
                     let id = (k2 * 4 + n) as u32;
-                    if at == 96 {
-                        let e = BlockEvent::NoteOn {
-                            id,
-                            midi: Some(*midi),
-                            vel: 0.8,
-                            legato: false,
-                            len: 19_200,
-                            pre: 0,
-                        };
-                        ev.push(((j * CTRL) as u32, e));
-                    } else if at == 96 + 19_200 {
-                        ev.push(((j * CTRL) as u32, BlockEvent::NoteOff(id)));
+                    if pos == 96 {
+                        ev.push((at, on(id, Some(*midi), 19_200)));
+                    } else if pos == 96 + 19_200 {
+                        ev.push((at, BlockEvent::NoteOff(id)));
                     }
                 }
             }
@@ -690,9 +705,17 @@ mod tests {
         (out, ms)
     }
 
-    const PRESETS: [crate::synth::Preset; 8] = {
-        use crate::synth::Preset as P;
-        [
+    /// 計測と比べる音源: (名前, WASM の種類, ネイティブの種類, パラメータ, ドラムか)
+    fn cases() -> Vec<(
+        String,
+        &'static dyn InstrumentKind,
+        &'static dyn InstrumentKind,
+        ParamMap,
+        bool,
+    )> {
+        use crate::synth::{DrumKind as D, DrumKit as K, DrumParams, Preset as P};
+        let mut v = vec![];
+        for p in [
             P::Supersaw,
             P::Reese,
             P::SubBass,
@@ -701,49 +724,76 @@ mod tests {
             P::FmEpiano,
             P::KsPluck,
             P::ChipSquare,
-        ]
-    };
+        ] {
+            let m = crate::synth::synth_map(&crate::synth::Preset::base(Some(p))).unwrap();
+            v.push((format!("{p:?}"), synth(), &ibgm_synth::SYNTH as _, m, false));
+        }
+        for (kit, kind) in [
+            (K::House, D::Kick),
+            (K::House, D::Snare),
+            (K::House, D::Clap),
+            (K::House, D::Hat),
+            (K::Techno, D::Ride),
+            (K::Bigroom, D::Crash),
+            (K::Chip, D::Kick),
+        ] {
+            let p = DrumParams {
+                kind,
+                kit,
+                ..Default::default()
+            };
+            let m = crate::synth::drum_map(&p, &kit.def());
+            v.push((
+                format!("drum {} {kind:?}", kit.name()),
+                drum(),
+                &ibgm_synth::DRUM as _,
+                m,
+                true,
+            ));
+        }
+        v
+    }
 
-    /// WASM のシンセはネイティブ (ibgm-synth) とほぼ同じ音 (数学関数の実装の違いの分だけずれてよい)
+    /// WASM のシンセ・ドラムはネイティブ (ibgm-synth) とほぼ同じ音 (数学関数の実装の違いの分だけずれてよい)
     #[test]
     fn wasm_synth_close_to_native() {
-        for p in PRESETS {
-            let (a, _) = play_synth(synth(), p, 2);
-            let (b, _) = play_synth(&ibgm_synth::SYNTH, p, 2);
-            assert!(a.iter().any(|v| v.abs() > 0.05), "{p:?}");
+        for (name, w, n, m, drum) in cases() {
+            let (a, _) = play(w, &m, drum, 2);
+            let (b, _) = play(n, &m, drum, 2);
+            assert!(a.iter().any(|v| v.abs() > 0.05), "{name}");
             let d = a
                 .iter()
                 .zip(&b)
                 .map(|(x, y)| (x - y).abs())
                 .fold(0f32, f32::max);
-            assert!(d < 1e-3, "{p:?}: {d}");
+            assert!(d < 1e-3, "{name}: {d}");
         }
     }
 
-    /// 計測用 (`cargo test --release -p ibgm-core -- --ignored --nocapture synth_speed`): ネイティブと WASM のシンセの ms / 音声 1 秒
+    /// 計測用 (`cargo test --release -p ibgm-core -- --ignored --nocapture synth_speed`): ネイティブと WASM の ms / 音声 1 秒
     #[test]
     #[ignore]
     fn synth_speed() {
-        println!("| プリセット | ネイティブ | WASM | WASM / ネイティブ | 最大差 |");
-        for p in PRESETS {
+        println!("| 音源 | ネイティブ | WASM | WASM / ネイティブ | 最大差 |");
+        for (name, w, n, m, drum) in cases() {
             let best = |k: &dyn InstrumentKind| {
-                let mut r = play_synth(k, p, 20);
+                let mut r = play(k, &m, drum, 20);
                 for _ in 0..2 {
-                    let x = play_synth(k, p, 20);
+                    let x = play(k, &m, drum, 20);
                     if x.1 < r.1 {
                         r = x;
                     }
                 }
                 r
             };
-            let (a, wa) = best(synth());
-            let (b, na) = best(&ibgm_synth::SYNTH);
+            let (a, wa) = best(w);
+            let (b, na) = best(n);
             let d = a
                 .iter()
                 .zip(&b)
                 .map(|(x, y)| (x - y).abs())
                 .fold(0f32, f32::max);
-            println!("| {p:?} | {na:.2} | {wa:.2} | {:.2}x | {d:.1e} |", wa / na);
+            println!("| {name} | {na:.2} | {wa:.2} | {:.2}x | {d:.1e} |", wa / na);
         }
     }
 

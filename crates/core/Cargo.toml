@@ -10,8 +10,6 @@ test-util = []
 [dependencies]
 ibgm-sdk.workspace = true
 ibgm-dsp.workspace = true
-# 組み込みのシンセとドラムの合成の内側 (docs/plugins.md 4.1.30)
-ibgm-synth.workspace = true
 # WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM は wasm/builtin.wasm)
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 serde.workspace = true
@@ -20,5 +18,7 @@ serde-saphyr.workspace = true
 [dev-dependencies]
 # 組み込みの WASM の中身 (ibgm-fx) とネイティブの定義を比べるテスト用 (本体は WASM のものだけを使う)
 ibgm-fx.workspace = true
+# 同じく組み込みのシンセ・ドラムの中身 (ibgm-synth) とネイティブで比べるテスト用
+ibgm-synth.workspace = true
 # 組み込みの WASM の材料のハッシュ (作り直し忘れの検査)
 xtask = { path = "../xtask" }
