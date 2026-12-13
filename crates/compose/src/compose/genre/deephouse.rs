@@ -11,7 +11,7 @@ use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
     Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion, KEEP, KickTune,
     Lift, Mo, Motion, OFF, OutroKind, Part, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex,
-    TransitionDef, Valley, VaryDef, lead_layers,
+    TransitionDef, Valley, VaryDef, Voice, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{duck, fx, sidechain};
@@ -257,7 +257,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         swing: Some((&[38.0, 39.0], &["hat", "shaker", "perc", "bass", "chords"])),
         ghost: false,
         drum_clash: &[],
-        lead_alt: &[alt_rhodes, alt_wurli, alt_vibes],
+        lead_alt: &[
+            Voice::Fn(alt_rhodes),
+            Voice::Fn(alt_wurli),
+            Voice::Fn(alt_vibes),
+        ],
         classic: None,
         lead_harm: None,
         vary: VaryDef {

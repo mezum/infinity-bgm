@@ -38,7 +38,8 @@ impl Var {
 }
 
 /// エネルギーカーブの型
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Arc {
     /// 山 2 つ (標準: build → drop → breakdown → build → drop)
     Two,
@@ -55,31 +56,38 @@ pub(crate) enum Arc {
 pub(super) type Spec = (Part, u32, Var);
 
 /// ジャンルごとの構成の確率 ([`super::GenreDef::form`])
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct FormDef {
     /// 曲としてのイントロ (無し / 8 / 16 小節) の重み ([`head`])
     pub(crate) intro: (f64, f64, f64),
     /// 山の直前のセクションの最後にギャップを付ける確率 ([`variations`])
     pub(crate) gap: f64,
     /// ギャップのフィルの重み (弱起が無いとき。[`gap`])
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) gap_fills: &'static [(GapFill, f64)],
     /// フィルのリバースの吸い込みを半拍以上にする
     pub(crate) long_swell: bool,
     /// イントロの型の重み (ending.rs の `pick`)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) intros: &'static [(IntroKind, f64)],
     /// アウトロの型の重み
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) outros: &'static [(OutroKind, f64)],
     /// dance の文法 ([`dance`]) の確率 (系統が dance のジャンルだけ)
     pub(crate) dance: Option<DanceForm>,
     /// 曲に 1 つは要る谷のセクション (どれか 1 つ。空は問わない)。主題をドロップと (倍の音価で) ブレイクにしか置かない
     /// ジャンルは、谷の無い曲のメロディのリズムが単調になる
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) valleys: &'static [Part],
 }
 
 /// dance の文法の確率 ([`dance`])
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct DanceForm {
     /// エネルギーカーブの型の重み
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) arcs: &'static [(Arc, f64)],
     /// 最初のヴァースが 16 小節になる確率
     pub(crate) verse16: f64,
@@ -102,11 +110,13 @@ pub(crate) struct DanceForm {
     /// 最後の山の前を落ちサビにする確率
     pub(crate) quiet: f64,
     /// 谷の種類の重み
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) valleys: &'static [(Valley, f64)],
 }
 
 /// ドロップの後の谷の種類 ([`valley`])
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Valley {
     Br8,
     Br16,
@@ -506,7 +516,8 @@ pub(super) fn vary(b: &mut Builder, p: &Plan) {
 }
 
 /// ギャップのフィルの種類
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum GapFill {
     /// 次のセクションのメロディの弱起 (アウフタクト) がフィルの役をする
     Pickup,

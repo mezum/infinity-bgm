@@ -14,6 +14,7 @@ use super::sound::lead_layers;
 use super::sound::vary::VaryDef;
 use super::sound::{
     Arp, Backbeat, Bass, Chords, ClassicSound, DrumMix, KickTune, Lead, Motion, Perc, SoundDef,
+    Voice,
 };
 use super::transition::TransitionDef;
 use super::{ArrangeDef, Builder, Family, Plan, ProgDef, Sec, Tease};
@@ -22,6 +23,8 @@ use crate::score::Scale;
 use crate::score::Score;
 
 mod chiptune;
+mod data;
+pub use data::{genre_errors, load_genres};
 pub(crate) mod deephouse;
 pub(crate) mod dubstep;
 mod edm;
@@ -88,7 +91,7 @@ impl std::str::FromStr for Genre {
 }
 
 /// 登録簿の 1 ジャンル。名前と、作曲が読むジャンルごとの値 (docs/plugins.md 3.4 の「ジャンル」の層)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct GenreDef {
     /// CLI・譜面での名前 (`genre:` に書く綴り)
     pub id: GenreId,
@@ -136,7 +139,7 @@ pub struct GenreDef {
 }
 
 /// ジャンルのファイルが持つ手続き。どれも None なら系統の既定の作り方になる
-#[derive(Debug)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Hooks {
     /// 上物 (音程のあるパート) のトラックの定義。引数はゴーストキック (`kick_sc`) の有無。
     /// None は既定の音色の型 (sound.rs の `bass`・`pad`・`chords`・`arp`・`leads`)
@@ -180,6 +183,14 @@ const BUILTIN: [GenreDef; 11] = [
     chiptune::DEF,
     eurobeat::DEF,
 ];
+
+/// 組み込みのジャンル (データのジャンルが部品を名前で借りる先。登録簿を作る前にも引ける)
+static BUILTIN_DEFS: [GenreDef; BUILTIN.len()] = BUILTIN;
+
+/// 組み込みのジャンルを名前で引く (別名は使わない)
+pub(crate) fn builtin(name: &str) -> Option<&'static GenreDef> {
+    BUILTIN_DEFS.iter().find(|d| d.id.as_str() == name)
+}
 
 /// 登録簿: 組み込み 11 の後にデータのジャンル (段 4f)。最初に引いたときに作り、その後は変わらない
 static REGISTRY: std::sync::OnceLock<Vec<GenreDef>> = std::sync::OnceLock::new();

@@ -4,7 +4,7 @@ use super::{
     Arp, ArrangeDef, Backbeat, Bass, CLAP, ChainDef, Chords, ClassicSound, DrumMix, Echo, Family,
     FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune,
     Lead, Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
-    TransitionDef, VaryDef, lead_layers,
+    TransitionDef, VaryDef, Voice, lead_layers,
 };
 use crate::compose::sound::{adsr, synth, tail, vibrato};
 use crate::compose::sound::{amp, copy_notes, echo, fx, hp, move_secs, sidechain, swap_inst};
@@ -294,9 +294,9 @@ const CLASSIC: ClassicSound = ClassicSound {
     bright_bass: false,
     pump: 0.3,
     open_lead: true,
-    lead2: (lead2, 0.09),
-    keys: (keys, 0.28),
-    vox: (vox, 0.17),
+    lead2: (Voice::Fn(lead2), 0.09),
+    keys: (Voice::Fn(keys), 0.28),
+    vox: (Voice::Fn(vox), 0.17),
 };
 
 /// オクターブ上のレイヤー: 明るい saw リード

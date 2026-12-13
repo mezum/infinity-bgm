@@ -7,4 +7,5 @@ use ibgm_core::{Rendered, test_jobs};
 use ibgm_core::{fx, render, score, synth};
 
 mod compose;
+
 pub use compose::*;

@@ -11,7 +11,8 @@ use crate::GenreDef;
 use crate::score::{Chord, Scale};
 
 /// 上げる転調をするか
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Lift {
     Never,
     /// 最後の山 (ダンス系・ユーロビートは最後のドロップ、チップは最後の主題 A) で必ず
@@ -21,23 +22,28 @@ pub(crate) enum Lift {
 }
 
 /// ジャンルごとの和声の表 ([`super::GenreDef::harmony`])
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct HarmonyDef {
     /// サビの素材の和声リズムの型 (loop / slow / push) の重み ([`shape_hook`])。空なら変えない (乱数も引かない)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) hook_shapes: &'static [(&'static str, f64)],
     /// 素材に入れる彩りの種類の重み ([`colorize`])
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) colors: &'static [(&'static str, f64)],
     /// 曲ごとに経過的な減七を 1 つ入れられる確率 ([`dim_budget`])
     pub(crate) dim: f64,
     /// 曲ごとに sus を入れる確率 ([`sus_budget`])
     pub(crate) sus: f64,
     /// ビルドの進行の型の重み ([`builds`])
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) builds: &'static [(&'static str, f64)],
     /// サビの素材に借用和音・変化和音を 1 つ入れる確率 (0 は入れない。乱数も引かない)
     pub(crate) hook_colors: f64,
     /// 上げる転調 (曲の最後の山の頭で)
     pub(crate) lift: Lift,
     /// 上げる転調の幅 (半音) の候補 (1 つなら乱数を引かない。転調しないジャンルも引く)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) lift_semis: &'static [i32],
     /// 上げる転調を 2 割で短 3 度にする (アニソンの定番。乱数は専用の系列)
     pub(crate) lift_m3: bool,

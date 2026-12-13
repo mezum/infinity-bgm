@@ -94,9 +94,9 @@ fn title_matches_mood() {
     for g in TITLE_GENRES {
         for seed in 0..40 {
             let s = generate(g, seed, &Options::default());
-            let (t, parts) = title::make_parts(&s, &[], &[]);
+            let (t, parts) = title::make_parts(&s, crate::GenreDef::of_score(&s), &[], &[]);
             assert_eq!(t, s.title);
-            let feel = title::Feel::of(&s);
+            let feel = title::Feel::of(&s, crate::GenreDef::of_score(&s));
             let sc = s.key[0].scale;
             for w in &parts {
                 match sc {

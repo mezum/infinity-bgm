@@ -3,7 +3,7 @@
 use super::{
     ArrangeDef, Backbeat, ChainDef, DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef,
     GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OutroKind, Perc,
-    ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, VaryDef, lead_layers,
+    ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, VaryDef, Voice, lead_layers,
 };
 use crate::compose::sound::{adsr, synth};
 use crate::score::Instrument;
@@ -196,7 +196,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         swing: None,
         ghost: false,
         drum_clash: &[((0, 1), (3, 2))],
-        lead_alt: &[pulse12, duty_cycle],
+        lead_alt: &[Voice::Fn(pulse12), Voice::Fn(duty_cycle)],
         classic: None,
         // 3 度・6 度の 2 声だけ (Pulse の 2 声)
         lead_harm: Some(&[-2, -5]),

@@ -15,6 +15,7 @@ mod form;
 mod genre;
 mod harmony;
 mod inversion;
+mod leak;
 mod melody;
 mod rhythm;
 mod sound;
@@ -38,7 +39,8 @@ use crate::score::{
 use crate::synth::FilterMode;
 pub use fingerprint::{Fingerprint, TOO_SIMILAR};
 pub use genre::{
-    GENRES, Genre, GenreDef, GenreId, find_genre, genre_label, genre_names, genres, parse_genre,
+    GENRES, Genre, GenreDef, GenreId, find_genre, genre_errors, genre_label, genre_names, genres,
+    load_genres, parse_genre,
 };
 use melody::{BAR, Note};
 use std::collections::BTreeMap;
@@ -175,7 +177,8 @@ pub fn class_offset(scale: Scale) -> i32 {
 }
 
 /// ジャンルの系統 (編曲の骨組み)。`g.genre == Genre::X` で「その他」に落とさず、新しいジャンルは系統を 1 回選ぶ
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Family {
     /// 4 つ打ちのダンス系 (`dance_section` の編曲、`form::dance` の構成)
     Dance,
@@ -496,7 +499,7 @@ pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) 
     });
     // 曲名は曲の性質 (明暗・勢い) が決まってから付ける。乱数は曲名専用なので曲の中身は変わらない
     if opts.title.is_none() {
-        score.title = title::make(&score, &opts.avoid_words, &opts.avoid_titles);
+        score.title = title::make(&score, genre, &opts.avoid_words, &opts.avoid_titles);
     }
     score
 }
@@ -653,7 +656,8 @@ impl Rng {
 // 計画: テンポ・構成・キー・コード
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Part {
     /// 曲頭の 8 小節。DJ のミックスイン用の打楽器だけの素材 (和声・メロディ無し)
     Setup,
@@ -858,7 +862,8 @@ pub(crate) type Pair = (&'static str, &'static str);
 /// 各ジャンルの定番は docs/harmony.md 14 章。ジャンルをまたいで同じ 4 小節の骨格にならないよう、i–VI–III–VII は
 /// トランス・EDM、vi–IV–I–V は EDM・トランス、I–V–vi–IV はシンセウェーブ・チップチューン、王道進行はユーロビートに寄せた
 /// ジャンルごとの編曲の型 ([`GenreDef::arrange`])
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ArrangeDef {
     /// ハウスの編曲: 主旋律がピアノ (落ちサビ・ブレイクの主題も lead)、サビの終止を開く、7 度のパッド、シェイカー、
     /// ドロップのパーカッションは頭から
@@ -884,7 +889,8 @@ pub(crate) struct ArrangeDef {
 }
 
 /// ヴァースで主題を予告する型 ([`ArrangeDef::verse_tease`])
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Tease {
     None,
     /// 主題を 2 倍の長さに伸ばしてハーフタイムで鳴らす (コードも主題の進行を伸ばす。EDM)
@@ -893,17 +899,24 @@ pub(crate) enum Tease {
     Fragment,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ProgDef {
     /// サビ / ドロップ / 主題 A: 短調系 (短調・ドリア)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) minor: &'static [Pair],
     /// サビ / ドロップ / 主題 A: 長調系 (長調・リディア)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) major: &'static [Pair],
     /// フリギア・ミクソリディアの専用の表 (None は [`PHRYGIAN_HOOKS`]・[`MIXOLYDIAN_HOOKS`])
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) phrygian: Option<&'static [Pair]>,
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) mixolydian: Option<&'static [Pair]>,
     /// 副主題 (ユーロビートの A メロ・B メロ、チップチューンの主題 B) の (a, b)。短調系 (フリギアを含む)・長調系。ダンス系は空
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) sub_minor: (&'static [Pair], &'static [Pair]),
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) sub_major: (&'static [Pair], &'static [Pair]),
 }
 

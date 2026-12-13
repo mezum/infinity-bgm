@@ -23,7 +23,8 @@ use crate::synth::{
 use std::collections::BTreeSet;
 
 /// ジャンルごとの音色の表 ([`super::GenreDef::sound`])
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct SoundDef {
     /// ドラムキット (docs/sound_design.md「ドラムキット」)
     pub(crate) kit: DrumKit,
@@ -35,51 +36,68 @@ pub(crate) struct SoundDef {
     pub(crate) percs: [Perc; 3],
     /// 主旋律とその替えの音色を音量 1・lead のチェーンで `LEAD_PHRASE` を弾いた RMS (dB、`lead_alt_report`)。
     /// 無い音色は替えない ([`lead_unit_db`])
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) lead_db: &'static [(Preset, f32)],
     /// エフェクトのチェーンの型の候補 (sound/chains.rs)
     pub(crate) chains: chains::ChainDef,
     /// 主旋律の層の候補 (sound/lead_layers.rs。None は層を足さない)
+    #[serde(deserialize_with = "crate::compose::leak::layers")]
     pub(crate) lead_layers: Option<&'static lead_layers::Table>,
     /// 強弱 (ベロシティの揺らぎ) の深さ (1 = 既定。sound/expression.rs)
     pub(crate) expression: f64,
     /// パッド・コードなどのフィルタを LFO でゆっくり揺らす
     pub(crate) filter_lfo: bool,
     /// 自分のオートメーションで動くトラック: 強弱もフィルタの LFO も掛けない
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) steady: &'static [&'static str],
     /// ドラムのトラックの音量・音色 (`drums`)
     pub(crate) drum_mix: DrumMix,
     /// スウィング: 量の候補 (8 分の頭から 2 つ目の 16 分までの長さ、1/128 拍単位。32 がストレート) と掛けるトラック (None はストレート。`groove`)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) swing: Option<(&'static [f64], &'static [&'static str])>,
     /// 無音のゴーストキック (`kick_sc`) を曲の半分で置き、キックが抜けるブレイクでもパッドをポンピングさせる
     pub(crate) ghost: bool,
     /// ドラムの部品の相性の悪い変種の組 ((部品, 変種), (部品, 変種))。部品は `drum_vars` の並び (0 kick・1 clap・2 snare・
     /// 3 hat・4 ohat)。後ろの部品を次の変種へずらす。全通りの検査 `drum_var_combos` で見つかったもの: タイト / 短いキックと
     /// 高いスネア・短いハットは頭が重なってピークが標準の組より +1 dB を超える
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) drum_clash: &'static [(DrumPick, DrumPick)],
     /// 音色・チェーンの曲ごとの揺らぎの例外 (sound/vary.rs)
     pub(crate) vary: vary::VaryDef,
     /// 主旋律に重ねる 2 声目の音程 (音階の度数、下向き) の試す順。None は音色で決める (`harmonize`)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) lead_harm: Option<&'static [i32]>,
     /// 主旋律の一時的な音色替えの候補 (`lead_alt`)。空は替えない (lead がサビ / ドロップでしか鳴らないジャンル)
-    pub(crate) lead_alt: &'static [fn() -> Instrument],
+    #[serde(deserialize_with = "crate::compose::leak::voices")]
+    pub(crate) lead_alt: &'static [Voice],
     /// 旧 4 ジャンル (ハウス・トランス・EDM・ユーロビート) の音色の型 (None は `Hooks::tracks` で作るか使わない)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) classic: Option<&'static ClassicSound>,
 }
 
 /// 旧 4 ジャンルの音色の型 (docs/plugins.md 4.1.19)。曲ごとに候補から乱数で 1 つずつ選ぶ (`choose`・`choose_layers`)
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ClassicSound {
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) lead: &'static [Lead],
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) bass: &'static [Bass],
     /// アシッドでないパターンに acid が当たったときの代わり (`fit_bass`)
     pub(crate) acid_alt: Bass,
     /// コードの候補。リードが `chords_by_lead` のどれかなら、そちらの候補 (リードと同じ鍵盤にしない)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) chords: &'static [Chords],
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) chords_by_lead: &'static [(Lead, &'static [Chords])],
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) arp: &'static [Arp],
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) motion: &'static [Motion],
     /// ホール (パッド・リード) のリバーブの大きさの候補
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) hall: &'static [f32],
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) pad: &'static [Preset],
     /// 高域のパッド (pad2) を重ねる確率
     pub(crate) pad2: f64,
@@ -93,9 +111,28 @@ pub(crate) struct ClassicSound {
     pub(crate) open_lead: bool,
     /// (音源, 音量): オクターブ上のレイヤー (lead2)・鍵盤 (keys。ブレイクの主題・ヴァースの予告・落ちサビ)・
     /// ロングトーン (vox。ユーロビートの歌メロ代わり、ダンス系はビルド・ブリッジ) の音色。チェーンは共通 (`leads`)
-    pub(crate) lead2: (fn() -> Instrument, f32),
-    pub(crate) keys: (fn() -> Instrument, f32),
-    pub(crate) vox: (fn() -> Instrument, f32),
+    #[serde(deserialize_with = "crate::compose::leak::track")]
+    pub(crate) lead2: (Voice, f32),
+    #[serde(deserialize_with = "crate::compose::leak::track")]
+    pub(crate) keys: (Voice, f32),
+    #[serde(deserialize_with = "crate::compose::leak::track")]
+    pub(crate) vox: (Voice, f32),
+}
+
+/// 上物の音源: 組み込みのジャンルは関数、データのジャンルは YAML の synth (譜面と同じ書き方。docs/plugins.md 4.1.20 の `TrackDef`)
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Voice {
+    Fn(fn() -> Instrument),
+    Data(&'static SynthParams),
+}
+
+impl Voice {
+    pub(crate) fn inst(&self) -> Instrument {
+        match self {
+            Voice::Fn(f) => f(),
+            Voice::Data(p) => Instrument::Synth((*p).clone()),
+        }
+    }
 }
 
 /// 旧 4 ジャンル以外の `choose` の候補。選んだ値は使わない (チップチューンは `chip` が乱数の後半だけ使う)。
@@ -115,9 +152,9 @@ const NO_CLASSIC: ClassicSound = ClassicSound {
     bright_bass: false,
     pump: 0.3,
     open_lead: false,
-    lead2: (unused, 0.0),
-    keys: (unused, 0.0),
-    vox: (unused, 0.0),
+    lead2: (Voice::Fn(unused), 0.0),
+    keys: (Voice::Fn(unused), 0.0),
+    vox: (Voice::Fn(unused), 0.0),
 };
 
 /// `NO_CLASSIC` の埋め草 (`leads` は旧 4 ジャンルでしか呼ばない)
@@ -134,7 +171,8 @@ pub(crate) fn fm_epiano_keys() -> Instrument {
 }
 
 /// 2・4 拍 (clap のトラック) の音
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Backbeat {
     Clap,
     /// 太いスネア (高域を少し丸め、ルームを深めに。ダブステップの 3 拍目)
@@ -144,7 +182,8 @@ pub(crate) enum Backbeat {
 }
 
 /// ドラムのトラックの音量・音色
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct DrumMix {
     /// キックの音量
     pub(crate) kick: f32,
@@ -161,7 +200,8 @@ pub(crate) struct DrumMix {
 }
 
 /// パーカッションの音色 (指定の無い値はドラムの既定値)
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Perc {
     pub(crate) kind: DrumKind,
     /// ジャンルのキットで鳴らす (false は既定のキット)
@@ -182,9 +222,11 @@ impl Perc {
 }
 
 /// キックの音程の決め方
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum KickTune {
     /// 候補 (半音) から乱数で
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     Pick(&'static [f32]),
     /// キットのキックの終点 (MIDI の音高) から主音の音名へ最短で (±6 半音)
     Root(f32),
@@ -332,7 +374,8 @@ fn route(s: &mut SynthParams, src: ModSrc, dst: ModDst, depth: f32) {
 
 /// 揺れ物 (リード・パッド・コードに挿すモジュレーション系)。`choose` で曲ごとに 1 種類選んで全パートに挿し、
 /// チェーンの型 (`chains`) が役割ごとに引き直す
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Motion {
     Chorus,
     Flanger,
@@ -374,7 +417,8 @@ impl Motion {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Lead {
     /// supersaw (トランスの定番)
     Supersaw,
@@ -400,7 +444,8 @@ pub(crate) enum Lead {
     Thick,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Bass {
     /// 鋸歯状波 + サブ、フィルタエンベロープで弾く (ハウス / トランスの裏打ち・ローリング)
     SawPluck,
@@ -426,7 +471,8 @@ pub(crate) enum Bass {
     Growl,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Chords {
     Stab,
     Organ,
@@ -441,7 +487,8 @@ pub(crate) enum Chords {
     Brass,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Arp {
     /// トランスのプラック
     Pluck,
@@ -2001,7 +2048,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
     b.track("lead", inst, vol, 0.0, fx, (Follow::None, lo));
     // オクターブ上のレイヤー: リードと被らないよう少し右に置き、短いディレイだけ。音色はジャンルごとに別 (`ClassicSound::lead2`)
     let c = g.sound.classic.unwrap_or(&NO_CLASSIC);
-    let (l2, l2_vol) = (c.lead2.0(), c.lead2.1);
+    let (l2, l2_vol) = (c.lead2.0.inst(), c.lead2.1);
     b.track(
         "lead2",
         l2,
@@ -2025,7 +2072,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
     );
     // 鍵盤 (ブレイクの主題・ヴァースの予告・落ちサビ): ブレイクで空間を広げるので大きめのホール。
     // 音色はジャンルごとに別 (`ClassicSound::keys`)
-    let (keys, keys_vol) = (c.keys.0(), c.keys.1);
+    let (keys, keys_vol) = (c.keys.0.inst(), c.keys.1);
     b.track(
         "keys",
         keys,
@@ -2055,7 +2102,7 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
     );
     // ユーロビートの歌メロ代わり (ダンス系はビルド・ブリッジのロングトーン): プレート風の短いリバーブ。
     // 音色はジャンルごとに別 (`ClassicSound::vox`)。ダンス系は控えめな音量
-    let (vox, vox_vol) = (c.vox.0(), c.vox.1);
+    let (vox, vox_vol) = (c.vox.0.inst(), c.vox.1);
     b.track(
         "vox",
         vox,
@@ -2228,7 +2275,7 @@ fn lead_alt(b: &mut Builder, p: &Plan) {
                 .iter()
                 .any(|s| pick(s) && s.at <= pl.at.bar && pl.at.bar < s.end())
     });
-    let opts = p.genre.sound.lead_alt.iter().map(|f| f());
+    let opts = p.genre.sound.lead_alt.iter().map(Voice::inst);
     let opts: Vec<Instrument> = opts
         .filter(|i| !matches!(i, Instrument::Synth(s) if s.preset == cur && cur.is_some()))
         .collect();

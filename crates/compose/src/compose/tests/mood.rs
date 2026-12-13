@@ -187,8 +187,8 @@ fn mood_levels_keep_limits() {
             if !(120.0..=300.0).contains(&secs) {
                 bad.push(format!("{id}: 曲の長さ {secs:.0} 秒"));
             }
-            let feel = title::Feel::of(s);
-            let (t, parts) = title::make_parts(s, &[], &[]);
+            let feel = title::Feel::of(s, crate::GenreDef::of_score(s));
+            let (t, parts) = title::make_parts(s, crate::GenreDef::of_score(s), &[], &[]);
             if parts
                 .iter()
                 .any(|w| w.mood != 0 && w.mood as i32 * feel.bright <= 0)

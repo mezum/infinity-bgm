@@ -4,7 +4,7 @@ use super::{
     Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
     DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef,
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF2, OutroKind, Part, Perc,
-    Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
+    Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, Voice,
     lead_layers,
 };
 use crate::compose::Rng;
@@ -313,9 +313,9 @@ const CLASSIC: ClassicSound = ClassicSound {
     bright_bass: false,
     pump: 0.7,
     open_lead: false,
-    lead2: (lead2, 0.07),
-    keys: (keys, 0.3),
-    vox: (vox, 0.14),
+    lead2: (Voice::Fn(lead2), 0.07),
+    keys: (Voice::Fn(keys), 0.3),
+    vox: (Voice::Fn(vox), 0.14),
 };
 
 /// オクターブ上のレイヤー: 細いパルス

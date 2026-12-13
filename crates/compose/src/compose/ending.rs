@@ -5,7 +5,8 @@ use super::{Builder, Family, Plan, Rng, Sec};
 use crate::GenreDef;
 
 /// アウトロの型
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum OutroKind {
     /// パートを順に抜き、パッドのフィルタを閉じていく (従来の型)
     Strip,
@@ -39,7 +40,8 @@ impl OutroKind {
 
 /// イントロの型 (どれも 1 小節目 (セットアップ) からキックとハットを鳴らす。ベースはセットアップから続けて
 /// イントロの頭から鳴らす)
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum IntroKind {
     /// ドラム・ベースとパッドで始め、パッドのフィルタを開く (従来の型)
     Standard,

@@ -4,7 +4,7 @@ use super::{
     Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
     DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef,
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc,
-    Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
+    Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, Voice,
     lead_layers,
 };
 use crate::compose::Rng;
@@ -244,7 +244,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         swing: Some((&[35.0, 36.0, 36.0, 37.0], &["hat", "shaker"])),
         ghost: false,
         drum_clash: &[],
-        lead_alt: &[rhodes, organ, bell],
+        lead_alt: &[Voice::Fn(rhodes), Voice::Fn(organ), Voice::Fn(bell)],
         classic: Some(&CLASSIC),
         lead_harm: None,
         vary: VaryDef {
@@ -334,9 +334,9 @@ const CLASSIC: ClassicSound = ClassicSound {
     bright_bass: false,
     pump: 0.45,
     open_lead: false,
-    lead2: (lead2, 0.09),
-    keys: (fm_epiano_keys, 0.3),
-    vox: (vox, 0.15),
+    lead2: (Voice::Fn(lead2), 0.09),
+    keys: (Voice::Fn(fm_epiano_keys), 0.3),
+    vox: (Voice::Fn(vox), 0.15),
 };
 
 /// オクターブ上のレイヤー: ベル

@@ -33,6 +33,8 @@ const MAX_DEPTH: usize = 16;
 struct Store {
     presets: Vec<(&'static str, SynthParams)>,
     kits: Vec<(&'static str, KitDef)>,
+    /// `genres:` のあるファイル (接頭辞, ファイル名, 中身)。ジャンルは作曲 (ibgm-compose) が読む
+    genre_files: Vec<(String, String, String)>,
     errors: Vec<String>,
 }
 
@@ -47,6 +49,12 @@ pub fn load(dir: &Path) -> &'static [String] {
 /// 起動時に読めなかったファイル・項目のエラー (未読込なら空)
 pub fn errors() -> &'static [String] {
     STORE.get().map_or(&[], |s| &s.errors)
+}
+
+/// `genres:` のあるファイル (接頭辞 `作者名/プラグイン名/`, ファイル名, 中身)。読み込みの規則 (場所・大きさ・名前) は
+/// プリセット・キットと同じで、中身の検査は作曲の側 (`ibgm_compose::load_genres`) がする
+pub fn genre_files() -> &'static [(String, String, String)] {
+    STORE.get().map_or(&[], |s| &s.genre_files)
 }
 
 /// データのプリセット (名前は登録簿の &'static str)
@@ -69,6 +77,9 @@ struct DataFile {
     presets: BTreeMap<String, serde_saphyr::Spanned<SynthParams>>,
     #[serde(default)]
     kits: BTreeMap<String, serde_saphyr::Spanned<KitEntry>>,
+    /// データのジャンル (中身は作曲の側が読む)
+    #[serde(default)]
+    genres: BTreeMap<String, serde::de::IgnoredAny>,
 }
 
 /// キット: 組み込みのキット (base) の値を種類ごとに部分上書きする
@@ -84,8 +95,8 @@ struct KitEntry {
     cymbal: Option<CymbalPatch>,
 }
 
-/// 読んだ 1 ファイルの中身 (名前は未登録)
-type Parsed = (Vec<(String, SynthParams)>, Vec<(String, KitDef)>);
+/// 読んだ 1 ファイルの中身 (名前は未登録) と、ジャンルがあるか
+type Parsed = (Vec<(String, SynthParams)>, Vec<(String, KitDef)>, bool);
 
 /// 作者名・プラグイン名・項目名に使える文字 (英小文字・数字・`_`・`-`、64 文字まで)。`.` や区切り文字を含まないので
 /// `..`・絶対パス・ドライブ名にはならない。大文字は大小を区別しない OS (macOS・Windows) で別名にならないよう不可
@@ -191,7 +202,10 @@ fn read_dir(dir: &Path) -> Store {
                 }
             },
         };
-        let (p, k) = parse(&text, &name, prefix, &mut st.errors);
+        let (p, k, g) = parse(&text, &name, prefix, &mut st.errors);
+        if g {
+            st.genre_files.push((prefix.clone(), name.clone(), text));
+        }
         presets.extend(p.into_iter().map(|(n, v)| (n, v, name.clone())));
         kits.extend(k.into_iter().map(|(n, v)| (n, v, name.clone())));
     }
@@ -263,6 +277,7 @@ fn parse(text: &str, file: &str, prefix: &str, errors: &mut Vec<String>) -> Pars
         .presets
         .keys()
         .chain(df.kits.keys())
+        .chain(df.genres.keys())
         .find(|n| !check_name(n, prefix))
     {
         errors.push(format!(
@@ -271,6 +286,7 @@ fn parse(text: &str, file: &str, prefix: &str, errors: &mut Vec<String>) -> Pars
         return Default::default();
     }
     let mut out = Parsed::default();
+    out.2 = !df.genres.is_empty();
     for (name, v) in df.presets {
         let at = format!("{file}:{}", v.defined.line());
         let mut p = v.value;
@@ -474,7 +490,7 @@ mod tests {
 
     #[test]
     fn plugin_data_reads_preset_and_kit() {
-        let ((p, k), e) = run(
+        let ((p, k, _), e) = run(
             "format: 1\npresets:\n  me/pk/pad:\n    preset: pad\n    release: 2.0\nkits:\n  me/pk/kit:\n    base: house\n    kick: {f: 50}\n",
         );
         assert!(e.is_empty(), "{e:?}");
@@ -489,7 +505,7 @@ mod tests {
         // リポジトリの見本 (examples/plugins/) が読める
         let mut e = vec![];
         let text = include_str!("../../../examples/plugins/example/basic/sounds.yaml");
-        let (p, k) = parse(text, "sounds.yaml", "example/basic/", &mut e);
+        let (p, k, _) = parse(text, "sounds.yaml", "example/basic/", &mut e);
         assert!(e.is_empty() && p.len() == 1 && k.len() == 1, "{e:?}");
         // 組み込みのキットは全部、範囲と試し鳴らしの検査を通る (範囲が組み込みの値を含む)
         for (kit, _) in DrumKit::BUILTIN {
@@ -509,7 +525,7 @@ mod tests {
             "me/pk/a/b",
             "me/pk/../x",
         ] {
-            let ((p, _), e) = run(&format!(
+            let ((p, _, _), e) = run(&format!(
                 "format: 1\npresets:\n  me/pk/ok: {{}}\n  '{bad}': {{}}\n"
             ));
             assert!(p.is_empty() && e.len() == 1, "{bad}: {e:?}");

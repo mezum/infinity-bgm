@@ -20,7 +20,7 @@ fn title_report() {
         let mut th: std::collections::BTreeMap<&str, usize> = Default::default();
         for seed in 0..200 {
             let s = generate(g, seed, &Options::default());
-            let (_, parts) = title::make_parts(&s, &[], &[]);
+            let (_, parts) = title::make_parts(&s, crate::GenreDef::of_score(&s), &[], &[]);
             *th.entry(parts.last().unwrap().theme).or_default() += 1;
         }
         println!("{g:?} {th:?}");
@@ -35,7 +35,7 @@ fn title_report() {
                     break;
                 }
                 let s = generate(g, seed, &Options::default());
-                let feel = title::Feel::of(&s);
+                let feel = title::Feel::of(&s, crate::GenreDef::of_score(&s));
                 if (feel.bright > 0) != bright || feel.bright == 0 {
                     continue;
                 }

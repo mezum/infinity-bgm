@@ -77,13 +77,16 @@ fn round(x: f32, step: f64) -> f32 {
 }
 
 /// ジャンルごとの揺らぎの例外 ([`crate::compose::sound::SoundDef::vary`])
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct VaryDef {
     /// ベースの音源を揺らさない (チェーンだけ。音源を自分のオートメーションで動かすダブステップのウォブル)
     pub(crate) keep_bass: bool,
     /// エンベロープ (減衰・リリース・立ち上がり) を揺らさないトラック (トランスのゲート)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) keep_env: &'static [&'static str],
     /// (トラック, 下限, 上限): リバーブの大きさをジャンルの型の範囲に収める
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) hall: &'static [(&'static str, f32, f32)],
 }
 

@@ -716,6 +716,8 @@ name = "ibgm-compose"
 version = "0.1.0"
 dependencies = [
  "ibgm-core",
+ "serde",
+ "serde-saphyr",
 ]
 
 [[package]]

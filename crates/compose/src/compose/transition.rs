@@ -123,11 +123,13 @@ const ORCH_FILLS: &[(&str, &str, f64)] = &[
 ];
 
 /// ジャンルごとの変わり目の FX の確率 ([`super::GenreDef::transition`])
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct TransitionDef {
     /// オーケストラヒットの合いの手を入れる曲の割合 (曲ごとに 2〜4 か所)
     pub(crate) orch_fill: f64,
     /// ドロップの頭へのリバースシンバルの長さ (拍) と重み (直前が 16 小節以上のとき)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) long_rev: &'static [(f64, f64)],
     /// ドロップの頭: リバースシンバルの確率 (外れたらリバースクラップ)
     pub(crate) rev_crash: f64,

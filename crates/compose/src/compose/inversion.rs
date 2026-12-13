@@ -126,15 +126,18 @@ pub(super) fn bass_line(p: &Plan) -> Vec<Vec<(i32, i32)>> {
 }
 
 /// ジャンルごとの転回形の文法 ([`super::harmony::HarmonyDef::inversion`])
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Inversion {
     /// 候補ごとの確率
     pub(crate) p: f64,
     /// 1 曲の上限
     pub(crate) cap: usize,
     /// 使うパート (空 = セットアップ・イントロ・アウトロ以外のすべて)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) only: &'static [Part],
     /// 使わないパート
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) skip: &'static [Part],
 }
 

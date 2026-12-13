@@ -244,6 +244,13 @@ pub enum Preset {
 #[doc(hidden)]
 pub struct PresetName(Preset);
 
+impl PresetName {
+    /// 引いたプリセット (作曲のデータのジャンルの表から使う)
+    pub fn get(&self) -> Preset {
+        self.0
+    }
+}
+
 impl<'de> Deserialize<'de> for PresetName {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         use serde::de::{Error, IntoDeserializer};

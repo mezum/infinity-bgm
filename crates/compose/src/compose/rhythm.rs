@@ -12,31 +12,42 @@ use crate::GenreDef;
 use crate::score::{Follow, Placement, Pos};
 
 /// ジャンルごとのベース・リズムの表 ([`super::GenreDef::rhythm`])。値は [`BASS`] などの名前
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct RhythmDef {
     /// 曲の主パターン (ドロップ) の候補。plan() で 1 回だけ引く
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) bass: &'static [&'static str],
     /// ヴァース (と A メロ・副主題) の疎なパターンの候補
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) sparse: &'static [&'static str],
     /// 2 回目以降のドロップで時々使う密なパターン (主パターンが 1 つ目ならもう 1 つ)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) dense: (&'static str, &'static str),
     /// 4 小節ブロックの終わりにアプローチノートを付ける確率 ([`put_bass`])
     pub(crate) fill: f64,
     /// 展開・ループの直前のリズム変化 ([`accents`]) の確率の倍率
     pub(crate) accent_scale: f64,
     /// リズム変化の種類 ([`ACCENTS`] の名前) の重み
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) accents: &'static [(&'static str, f64)],
     /// ドラムの刻みの候補 ([`DrumChoices`]。None は差し替えない)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) drums: Option<DrumChoices>,
     /// セットアップのベースのリズム (次のセクションの頭にベースが無いとき。ending.rs の `setup_bass`)
-    pub(crate) setup_bass: &'static str,
+    #[serde(deserialize_with = "crate::compose::leak::de")]
+    pub(crate) setup_bass: Name,
     /// コードのトラックのパターンの候補 (1 つなら乱数を引かない。"" は鳴らさない)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) chords: &'static [&'static str],
     /// アルペジオのトラックのパターンの候補 (同上)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) arp: &'static [&'static str],
     /// パーカッションのパターンの候補 (同上)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) perc: &'static [&'static str],
     /// ダンス系のイントロのベースのリズムの重み (乱数は専用の系列)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) intro_bass: &'static [(&'static str, f64)],
 }
 
@@ -586,6 +597,9 @@ pub(crate) const DRUMS: &[(&str, &str, &str)] = &[
 /// ニューディスコ・シンセウェーブの 2・4 拍だけのクラップ・ハウス / ディープハウス / ニューディスコ / トランス /
 /// ユーロビートの裏のオープンハット)、
 /// 空は既に曲ごとに選んでいるパーカッション
+/// パターンの名前 (別名にしているのは、serde の derive が `&'static str` の欄を YAML から借りようとするのを避けるため)
+pub(crate) type Name = &'static str;
+
 pub(crate) type DrumChoices = [&'static [&'static str]; 5];
 
 // 刻みの候補の組 (ジャンルのファイルの `drums`)

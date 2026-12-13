@@ -1,0 +1,139 @@
+# データのジャンルの見本 (docs/plugins.md 4.1.20・4.1.22): progressive house。
+# 保存先の plugins/ に `example/progressive/genres.yaml` として置くと、ジャンル `example/progressive/progressive_house` が増える。
+# 項目は組み込みのジャンル (crates/compose/src/compose/genre/*.rs の DEF) と同じ。フックは書けない (系統 dance の既定の作り方)。
+# 重みの表は [値, 重み] の並び。部品の名前 (hook_style・progs・lead_layers) は組み込みのジャンルの名前で借りる
+format: 1
+genres:
+  example/progressive/progressive_house:
+    label: Progressive House
+    family: dance
+    bpm: [125, 129]
+    scales: [[minor, 0.6], [dorian, 0.25], [major, 0.15]]
+    mood_scales: [lydian, major, mixolydian, dorian, minor]
+    master_volume: 1.15
+    themes: [[space, 2.0], [nature, 2.0], [time, 1.5], [night, 1.0]]
+    feel_energy: -0.2
+    hook_style: trance
+    form:
+      # 長いイントロ (フィルタを開く・ドラムから) と長いブレイク・ビルド
+      intro: [0.1, 0.4, 0.5]
+      gap: 0.2
+      gap_fills: [[swell, 0.6], [snare, 0.25], [kick, 0.15]]
+      long_swell: true
+      intros: [[filter_open, 0.45], [drums_first, 0.3], [standard, 0.25]]
+      outros: [[filter_close, 0.4], [strip, 0.25], [beat_only, 0.2], [ambient, 0.15]]
+      valleys: [break]
+      dance:
+        arcs: [[two, 0.35], [rising, 0.35], [epic, 0.3]]
+        verse16: 0.85
+        build16: 0.8
+        fake: 0.0
+        double: 0.2
+        tail_verse: 0.3
+        outro16: 0.8
+        half_draw: true
+        break32: true
+        epic_bridge: false
+        quiet: 0.0
+        valleys: [[br32, 0.35], [br16, 0.45], [groove16, 0.2]]
+    rhythm:
+      bass: [bass_roll, bass_roll, bass_off16, bass_gallop16, bass_off]
+      sparse: [bass_off, bass_off16]
+      dense: [bass_roll16, bass_roll]
+      fill: 0.3
+      accent_scale: 0.6
+      accents: [["332", 0.3], [dot8, 0.3], ["8th", 0.2], [stop, 0.2]]
+      drums:
+        - [sixteenths, hat_skip, hat_8_16]
+        - [eighths, hat_8_push]
+        - [backbeat, clap_push]
+        - [offbeat]
+        - [perc_house, perc_house2]
+      setup_bass: bass_off
+      chords: [stab_off]
+      arp: [arp_updown, arp_up, arp_pedal]
+      perc: [perc_house]
+      intro_bass: [[bass_off, 0.4], [bass_off16, 0.4], [bass_gallop16, 0.2]]
+    harmony:
+      hook_shapes: [[loop, 0.7], [slow, 0.3]]
+      colors: [[dorian IV, 0.4], [borrowed bVI-bVII, 0.4], [secondary dominant, 0.2]]
+      dim: 0.0
+      sus: 0.4
+      builds: [[hold, 0.3], [tonic pedal, 0.3], [rising, 0.2], [subdominant hold, 0.2]]
+      hook_colors: 0.3
+      lift: never
+      lift_semis: [1, 2]
+      lift_m3: false
+      away: 0.1
+      diatonic: false
+      inversion: null
+      iv_over_v: false
+      build_no_dim: false
+      sus_seven: false
+    progs: trance
+    sound:
+      kit: house
+      kick_tune: {pick: [-1.0, 0.0]}
+      chimes: [12, 22.0, -5.0, 1.2, 0.25]
+      percs:
+        - {kind: rim, kit: false, tone: 0.6}
+        - {kind: tom, kit: true, tune: 12.0, decay: 0.4}
+        - {kind: tom, kit: true, tune: 7.0, decay: 0.5}
+      lead_db: []
+      chains:
+        lead_motions: [chorus, phaser, "off"]
+        pad_motions: [chorus, phaser]
+        chord_motions: [chorus, phaser, flanger, "off"]
+        chord_echoes: [dotted, eighth]
+        pad_textures: [clean, warm]
+        textures: [clean, clean, warm]
+      lead_layers: trance
+      expression: 1.0
+      filter_lfo: true
+      steady: []
+      drum_mix: {kick: 0.5, backbeat: clap, hat_tone: 0.55, hat_vol: 0.18, hat_lp: 12000.0, ohat_vol: 0.16, notch: false}
+      swing: null
+      ghost: true
+      drum_clash: []
+      lead_harm: null
+      lead_alt: []
+      vary: {keep_bass: false, keep_env: [], hall: []}
+      classic:
+        lead: [supersaw, trance]
+        bass: [trance_rolling, trance_rolling, saw_pluck]
+        acid_alt: trance_rolling
+        chords: [pluck, gate_pad]
+        chords_by_lead: []
+        arp: [pluck, pluck, bell]
+        motion: [chorus, phaser]
+        hall: [0.82, 0.88, 0.92]
+        pad: [warm_pad, sweep_pad]
+        pad2: 0.6
+        sub: true
+        bright_bass: false
+        pump: 0.55
+        open_lead: true
+        # 上物の音色 (TrackDef): 譜面の synth と同じ書き方 + 音量
+        lead2: {synth: {preset: trance_pluck, attack: 0.001, decay: 0.3, sustain: 0.0, release: 0.2, voices: 4}, volume: 0.16}
+        keys: {synth: {preset: fm_epiano, attack: 0.002, decay: 1.0, sustain: 0.2, release: 0.5, voices: 6}, volume: 0.3}
+        vox: {synth: {preset: string_pad, attack: 0.1, decay: 0.5, sustain: 0.9, release: 0.4, voices: 4}, volume: 0.18}
+    arrange:
+      house: false
+      build_arp: true
+      fall: true
+      bridge_arp: true
+      break_hat: true
+      build_lead: false
+      verse_tease: fragment
+      climax_shaker: true
+      intro_backbeat: true
+      lead_loops: false
+    transition:
+      orch_fill: 0.0
+      long_rev: [[16.0, 0.5], [8.0, 0.35], [4.0, 0.15]]
+      rev_crash: 0.8
+      rev_kick: 0.3
+      uplift: true
+      impact: [0.4, 0.3]
+      downlift: true
+      chimes: [0.3, 0.4]

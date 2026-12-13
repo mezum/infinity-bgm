@@ -23,19 +23,26 @@ const MAX_MOTION: usize = 3;
 const MAX_KINDS: usize = 2;
 
 /// ジャンルごとのチェーンの型の候補 ([`super::SoundDef::chains`])
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ChainDef {
     /// 主旋律の揺れ物の型の候補 (他の役割はジャンルに依らない)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) lead_motions: &'static [Mo],
     /// パッドの揺れ物の型の候補 (フランジャーはパッドの持続音を櫛で削ってギャップの「間」が浅くなるので入れない)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) pad_motions: &'static [Mo],
     /// コードの揺れ物の型の候補
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) chord_motions: &'static [Mo],
     /// コードのディレイの型の候補
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) chord_echoes: &'static [Echo],
     /// パッドの質感の型の候補
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) pad_textures: &'static [Tex],
     /// パッド・主旋律・歌メロ以外の質感の型の候補 (主旋律・歌メロは常に Clean)
+    #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) textures: &'static [Tex],
 }
 
@@ -45,6 +52,19 @@ pub(crate) enum Mo {
     Keep,
     Off,
     M(Motion),
+}
+
+/// YAML では `keep`・`off` か揺れ物の名前 (`chorus` など)
+impl<'de> serde::Deserialize<'de> for Mo {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::IntoDeserializer;
+        let s = String::deserialize(d)?;
+        Ok(match s.as_str() {
+            "keep" => Mo::Keep,
+            "off" => Mo::Off,
+            _ => Mo::M(Motion::deserialize(s.as_str().into_deserializer())?),
+        })
+    }
 }
 
 /// リバーブの型 (今のチェーンにリバーブがあるトラックだけ)
@@ -57,7 +77,8 @@ enum Verb {
 }
 
 /// ディレイの型 (今のチェーンにディレイがあるトラックだけ)
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Echo {
     /// 8 分
     Eighth,
@@ -70,7 +91,8 @@ pub(crate) enum Echo {
 }
 
 /// 質感の型
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Tex {
     Clean,
     /// 軽いサチュレーション

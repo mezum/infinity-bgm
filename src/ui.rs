@@ -1977,7 +1977,10 @@ fn set_min_window_size(_w: f64, _h: f64) {}
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 /// 読めなかったプラグインのファイル (下端の赤い行に最初の 1 件と件数。全部は標準エラーに出ている)
 fn plugin_error() -> Option<String> {
-    let e = crate::plugins::errors();
+    let e: Vec<&String> = crate::plugins::errors()
+        .iter()
+        .chain(crate::compose::genre_errors())
+        .collect();
     let first = e.first()?;
     Some(match e.len() {
         1 => format!("プラグイン: {first}"),

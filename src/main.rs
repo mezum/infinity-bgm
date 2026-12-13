@@ -45,7 +45,8 @@ fn pct(r: f64) -> String {
 
 /// 表示用のジャンル名 (組み込みは enum の名前、データのジャンルは表示名)
 fn genre_name(d: &infinity_bgm::compose::GenreDef) -> String {
-    d.genre.map_or_else(|| d.label.to_string(), |g| format!("{g:?}"))
+    d.genre
+        .map_or_else(|| d.label.to_string(), |g| format!("{g:?}"))
 }
 
 /// 使い方 (ジャンルの一覧は登録簿 compose::genres から作る)
@@ -68,6 +69,10 @@ fn main() -> ExitCode {
         .map_or_else(engine::default_save_dir, Into::into)
         .join("plugins");
     for e in infinity_bgm::plugins::load(&plugins) {
+        eprintln!("プラグイン: {e}");
+    }
+    // データのジャンル (プリセット・キットの後。ジャンルの音色がデータのプリセットを使えるように)
+    for e in infinity_bgm::compose::load_genres() {
         eprintln!("プラグイン: {e}");
     }
     // play・GUI 以外は保存先を使わないので、--save-dir を外して渡す
