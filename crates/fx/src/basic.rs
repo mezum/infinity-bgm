@@ -1,15 +1,9 @@
 //! 状態の無いもの・単純な状態のもの: drive・crush・autopan・width・ringmod・haas
 
+use crate::{choice, num, wave};
 use ibgm_dsp::{LfoWave, read_frac};
-use ibgm_sdk::{Ctx, Effect, EffectKind, Param, ParamDesc, ParamMap};
+use ibgm_sdk::{Ctx, Effect, EffectKind, ParamDesc, ParamMap};
 use std::f32::consts::TAU;
-
-const fn num(name: &'static str, v: f32) -> ParamDesc {
-    ParamDesc {
-        name,
-        default: Param::Num(v),
-    }
-}
 
 /// tanh サチュレーション。amount は入力ゲイン倍率
 pub struct Drive;
@@ -194,10 +188,7 @@ impl EffectKind for Ringmod {
     fn params(&self) -> &[ParamDesc] {
         const P: &[ParamDesc] = &[
             num("freq", 440.0),
-            ParamDesc {
-                name: "wave",
-                default: Param::Choice("sine", LfoWave::NAMES),
-            },
+            choice("wave", "sine", LfoWave::NAMES),
             num("mix", 0.5),
         ];
         P
@@ -228,12 +219,6 @@ impl Effect for RingmodFx {
             r[i] += (r[i] * c - r[i]) * self.mix;
         }
     }
-}
-
-/// パラメータ `wave` (LFO の波形)
-fn wave(p: &ParamMap) -> Result<LfoWave, String> {
-    let s = p.text("wave")?;
-    LfoWave::from_name(s).ok_or_else(|| format!("wave '{s}' はありません"))
 }
 
 /// Haas 効果。片チャンネルを time ms 遅らせて広げる (正で右、負で左を遅らせる)

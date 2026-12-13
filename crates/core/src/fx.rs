@@ -830,6 +830,17 @@ impl Fx {
         })
     }
 
+    /// 比べるため (テスト専用): trait に移す前の実装で作る
+    #[cfg(test)]
+    fn legacy(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Fx {
+        Fx {
+            spec: spec.clone(),
+            kind: None,
+            sc: None,
+            st: Fx::legacy_state(spec, sr, triggers),
+        }
+    }
+
     /// enum のまま残っている組み込みの状態
     fn legacy_state(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> State {
         match spec {
@@ -1797,6 +1808,186 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// 段 2b の一時テスト: trait に移した組み込みが、移す前の実装と同じ PCM を出す (ビット一致)。
+    /// 数値のパラメータをオートメーションで動かし、途中でテンポを変え、ブロックの長さを (新旧で別々に) 1〜32 でばらす
+    #[test]
+    fn migrated_fx_match_legacy() {
+        type Auto = &'static [(&'static str, f32, f32)];
+        let cases: &[(&str, Auto)] = &[
+            ("{type: filter}", &[]),
+            (
+                "{type: filter, mode: hp, cutoff: 300, reso: 0.8}",
+                &[("cutoff", 20.0, 22_000.0), ("reso", 0.0, 1.0)],
+            ),
+            (
+                "{type: filter, mode: bp, cutoff: 1000}",
+                &[("cutoff", 5000.0, 50.0)],
+            ),
+            ("{type: filter, mode: \"off\"}", &[("cutoff", 100.0, 200.0)]),
+            ("{type: eq}", &[]),
+            (
+                "{type: eq, low: 3, mid: -4, high: 2, low_freq: 90, mid_freq: 700, high_freq: 9000, mid_q: 1.5, mid2: 5, mid2_freq: 3000, mid2_q: 2, hp: 40, lp: 15000}",
+                &[],
+            ),
+            (
+                "{type: eq, mid2: 2, hp: 30, lp: 12000}",
+                &[
+                    ("low", -12.0, 12.0),
+                    ("mid", 6.0, -6.0),
+                    ("high", 0.0, 9.0),
+                    ("low_freq", 50.0, 400.0),
+                    ("mid_freq", 200.0, 5000.0),
+                    ("high_freq", 3000.0, 12000.0),
+                    ("mid_q", 0.3, 4.0),
+                    ("mid2", -8.0, 8.0),
+                    ("mid2_freq", 800.0, 6000.0),
+                    ("mid2_q", 0.5, 3.0),
+                    ("hp", 0.0, 500.0),
+                    ("lp", 20000.0, 0.0),
+                ],
+            ),
+            ("{type: eq, hp: 100}", &[("hp", 100.0, 100.0)]),
+            ("{type: chorus}", &[]),
+            (
+                "{type: chorus, sync: 0.5, wave: square, phase: 0.4, mix: 0.8}",
+                &[
+                    ("rate", 0.1, 5.0),
+                    ("depth", 0.5, 10.0),
+                    ("delay", 5.0, 30.0),
+                    ("mix", 0.2, 1.0),
+                    ("sync", 0.25, 4.0),
+                    ("phase", 0.0, 1.0),
+                ],
+            ),
+            (
+                "{type: chorus, wave: triangle}",
+                &[("rate", 0.1, 9.0), ("sync", 1.0, -1.0)],
+            ),
+            ("{type: flanger}", &[]),
+            (
+                "{type: flanger, feedback: -0.95, sync: 1, wave: saw}",
+                &[
+                    ("delay", 0.5, 5.0),
+                    ("depth", 0.5, 8.0),
+                    ("feedback", -0.99, 0.99),
+                    ("rate", 0.05, 3.0),
+                    ("sync", 0.0, 2.0),
+                    ("phase", 0.0, 0.5),
+                    ("mix", 0.0, 1.0),
+                ],
+            ),
+            ("{type: phaser}", &[]),
+            (
+                "{type: phaser, stages: 12, feedback: 0.9, wave: triangle}",
+                &[
+                    ("freq", 100.0, 5000.0),
+                    ("depth", 0.0, 4.0),
+                    ("feedback", -0.95, 0.95),
+                    ("rate", 0.1, 4.0),
+                    ("sync", 0.0, 1.0),
+                    ("phase", 0.0, 0.5),
+                    ("mix", 0.0, 1.0),
+                ],
+            ),
+            ("{type: phaser, stages: 0, sync: 0.5}", &[]),
+            ("{type: phaser, stages: 40, wave: square}", &[]),
+            ("{type: tremolo}", &[]),
+            (
+                "{type: tremolo, depth: 1, sync: 0.25, wave: saw, phase: 0.5}",
+                &[
+                    ("depth", 0.0, 1.5),
+                    ("rate", 0.5, 20.0),
+                    ("sync", 0.0, 1.0),
+                    ("phase", 0.0, 1.0),
+                ],
+            ),
+            ("{type: delay}", &[]),
+            (
+                "{type: delay, time: 0.5, feedback: 0.95, pingpong: false, damp: 0.6, lowcut: 300}",
+                &[
+                    ("time", 0.1, 3.0),
+                    ("feedback", 0.0, 1.0),
+                    ("mix", 0.0, 1.0),
+                    ("damp", 0.0, 1.0),
+                    ("lowcut", 0.0, 2000.0),
+                ],
+            ),
+            ("{type: delay, lowcut: 30000, time: 9}", &[]),
+            ("{type: reverb}", &[]),
+            (
+                "{type: reverb, size: 1, damp: 0.1, mix: 0.6, width: 0.3, predelay: 40, lowcut: 200, highcut: 6000, dry: 0}",
+                &[],
+            ),
+            (
+                "{type: reverb, predelay: 10}",
+                &[
+                    ("size", 0.0, 1.2),
+                    ("damp", 1.0, 0.0),
+                    ("mix", 0.0, 1.0),
+                    ("width", -0.5, 1.5),
+                    ("predelay", 0.0, 300.0),
+                    ("lowcut", 0.0, 800.0),
+                    ("highcut", 20000.0, 0.0),
+                    ("dry", 1.0, 0.3),
+                ],
+            ),
+        ];
+        for (yaml, auto) in cases {
+            let spec: FxSpec = serde_saphyr::from_str(yaml).unwrap();
+            assert!(spec.kind().is_some(), "{yaml}");
+            let a = drive_fx(Fx::new(&spec, SR, vec![]).unwrap(), auto, 1);
+            let b = drive_fx(Fx::legacy(&spec, SR, vec![]), auto, 7);
+            let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert!(
+                bits(&a.0) == bits(&b.0) && bits(&a.1) == bits(&b.1),
+                "{yaml}"
+            );
+        }
+    }
+
+    /// 3 秒のステレオのノイズとサインを、描画と同じ手順 (制御ブロックの頭でオートメーション → control) で処理する
+    fn drive_fx(mut fx: Fx, auto: &[(&str, f32, f32)], mut seed: u32) -> (Vec<f32>, Vec<f32>) {
+        let n = 3 * SR as usize;
+        let h = n / 2 / CTRL * CTRL;
+        let mut l = noise(3.0);
+        let mut r: Vec<f32> = sine(110.0, 3.0, 0.7)
+            .iter()
+            .zip(&l)
+            .map(|(a, b)| a - 0.5 * b)
+            .collect();
+        l.iter_mut()
+            .zip(sine(1300.0, 3.0, 0.3))
+            .for_each(|(a, b)| *a += b);
+        let mut ctx = Ctx {
+            sr: SR,
+            spb: 0.0,
+            beat: 0.0,
+            frame: 0,
+        };
+        let mut pos = 0;
+        while pos < n {
+            if pos % CTRL == 0 {
+                let t = pos as f32 / n as f32;
+                for (name, a, b) in auto {
+                    fx.set(name, a + (b - a) * t);
+                }
+                // 120 bpm → 後半は 150 bpm
+                (ctx.spb, ctx.beat) = if pos < h {
+                    (24_000.0, pos as f64 / 24_000.0)
+                } else {
+                    (19_200.0, h as f64 / 24_000.0 + (pos - h) as f64 / 19_200.0)
+                };
+                fx.control(&ctx);
+            }
+            let len = (1.0 + rand(&mut seed).abs() * 31.0) as usize;
+            let len = len.min(CTRL - pos % CTRL).min(n - pos);
+            ctx.frame = pos as u64;
+            fx.process_sc(&mut l[pos..pos + len], &mut r[pos..pos + len], &[], &ctx);
+            pos += len;
+        }
+        (l, r)
     }
 
     /// プラグインのパラメータの型ごとの読み込みと、既定値と違うものだけの書き出し

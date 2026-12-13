@@ -95,6 +95,22 @@ impl ParamMap {
         }
     }
 
+    /// 整数のパラメータ (宣言していない名前・整数でない型ならエラー)
+    pub fn int(&self, name: &str) -> Result<i64, String> {
+        match self.get(name) {
+            Some(Value::Int(v)) => Ok(*v),
+            _ => Err(format!("整数のパラメータ '{name}' がありません")),
+        }
+    }
+
+    /// 真偽値のパラメータ (宣言していない名前・真偽値でない型ならエラー)
+    pub fn flag(&self, name: &str) -> Result<bool, String> {
+        match self.get(name) {
+            Some(Value::Bool(v)) => Ok(*v),
+            _ => Err(format!("真偽値のパラメータ '{name}' がありません")),
+        }
+    }
+
     /// 数値のパラメータ (宣言していない名前・数値でない型ならエラー)
     pub fn num(&self, name: &str) -> Result<f32, String> {
         match self.get(name) {

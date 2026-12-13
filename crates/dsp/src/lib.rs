@@ -16,6 +16,25 @@ pub enum FilterMode {
     Bp,
 }
 
+impl FilterMode {
+    /// 全種類 (譜面の名前は `NAMES`)
+    pub const ALL: [FilterMode; 4] = [
+        FilterMode::Off,
+        FilterMode::Lp,
+        FilterMode::Hp,
+        FilterMode::Bp,
+    ];
+    /// 譜面の名前 (`ALL` の順)。エフェクトのパラメータの選択肢 (`Param::Choice`) に使う
+    pub const NAMES: &[&str] = &["off", "lp", "hp", "bp"];
+
+    pub fn from_name(s: &str) -> Option<FilterMode> {
+        Self::NAMES
+            .iter()
+            .position(|n| *n == s)
+            .map(|i| Self::ALL[i])
+    }
+}
+
 /// LFO の波形。位相 0 で値 0 から上がる (saw / square は -1 / +1 から)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

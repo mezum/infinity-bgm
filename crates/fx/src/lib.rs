@@ -4,9 +4,13 @@
 //! パラメータの並び (`ParamDesc`) は譜面の書き出しの順なので、変えると譜面の綴りが変わる。
 //! 処理の中の計算の順番は PCM を決めるので、変えると既存の曲の音が変わる (`scripts/baseline.sh` で確かめる)。
 
-use ibgm_sdk::EffectKind;
+use ibgm_dsp::{Lfo, LfoWave};
+use ibgm_sdk::{CTRL, EffectKind, Param, ParamDesc, ParamMap};
 
 mod basic;
+mod filter;
+mod modulation;
+mod space;
 
 /// 組み込みのエフェクトの種類 (譜面の `type:` の名前で引く)
 pub fn kind(name: &str) -> Option<&'static dyn EffectKind> {
@@ -21,4 +25,52 @@ pub const KINDS: &[&dyn EffectKind] = &[
     &basic::Width,
     &basic::Ringmod,
     &basic::Haas,
+    &filter::Filter,
+    &filter::Eq,
+    &modulation::Chorus,
+    &modulation::Flanger,
+    &modulation::Phaser,
+    &modulation::Tremolo,
+    &space::Delay,
+    &space::Reverb,
 ];
+
+const fn num(name: &'static str, v: f32) -> ParamDesc {
+    ParamDesc {
+        name,
+        default: Param::Num(v),
+    }
+}
+
+const fn choice(name: &'static str, v: &'static str, all: &'static [&'static str]) -> ParamDesc {
+    ParamDesc {
+        name,
+        default: Param::Choice(v, all),
+    }
+}
+
+/// パラメータ `wave` (LFO の波形)
+fn wave(p: &ParamMap) -> Result<LfoWave, String> {
+    let s = p.text("wave")?;
+    LfoWave::from_name(s).ok_or_else(|| format!("wave '{s}' はありません"))
+}
+
+/// デノーマル対策: 帰還路の極小値を 0 にする
+#[inline]
+fn flush(x: f32) -> f32 {
+    if x.abs() < 1e-15 { 0.0 } else { x }
+}
+
+/// LFO の値を制御ブロックの先頭と末尾で求める (ch ごとに phase ずらす)。[ch][先頭/末尾]
+fn ends(lfo: &Lfo, w: LfoWave, phase: f32) -> [[f32; 2]; 2] {
+    [0, 1].map(|ch| {
+        let off = ch as f32 * phase;
+        [lfo.at(w, 0.0, off), lfo.at(w, CTRL as f32, off)]
+    })
+}
+
+/// 制御ブロックの先頭と末尾の値 v の直線補間。off は制御ブロックの中のブロックの先頭、i はブロックの中の位置
+#[inline]
+fn lerp(v: [f32; 2], off: usize, i: usize) -> f32 {
+    v[0] + (v[1] - v[0]) * ((off + i) as f32 / CTRL as f32)
+}

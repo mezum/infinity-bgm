@@ -956,12 +956,12 @@ impl Transition {
         self.target = self.automation();
         for d in 0..2 {
             if let Some(f) = &mut self.filt[d] {
-                f.spec.set("cutoff", self.target.cut[d]);
+                f.set("cutoff", self.target.cut[d]);
                 f.control(&self.ctx);
             }
         }
         if let Some(f) = &mut self.fx {
-            f.spec.set("mix", self.target.wet);
+            f.set("mix", self.target.wet);
             f.control(&self.ctx);
         }
     }
