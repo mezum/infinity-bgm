@@ -28,7 +28,7 @@
 12. 実行時の読み込みは データ → WASM (dylib は採らない)。エフェクトの trait もオシレータと同じく、ブロック単位 (長さ可変 ≤ 256) にする。
 
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2a は実装済み (2026-12-13。実施の記録は 4.1.1・4.1.2)。
+段 0・1・2a と 2b の手順 0〜2 は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.3)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -809,6 +809,23 @@ pub struct Registry { /* Vec<&'static dyn EffectKind> */ }  // add_effect (二�
 - `phaser` の `stages` (u32) は `Param::Int` で書き出しの綴りが変わらないこと。`notepan` の乱数 (`rand` の種 `0x2545_f491`) と
   `comp` の検出 (`key` の添字) は、ブロックの区切りに依らない実装のまま移す。
 - 型付きの構造体を使う作曲側と DJ の書き換え (7) は量が多い。PCM ではなく譜面の綴りがずれやすい (`serialize_non_default!` の順と `ParamDesc` の順)。
+
+#### 4.1.3 段 2b の実施の記録 (2026-12-13、区切り A: 手順 0〜2)
+
+- 手順 0: `crates/dsp` (`ibgm-dsp`、依存は `ibgm-sdk`・serde) に `FilterMode`・`LfoWave`・`Svf`・`Lfo`・`rand`・`read_frac` を移した (移動だけ)。
+  synth は再公開するので、作曲側・DJ のパスは変わらない。クレートをまたいでも今と同じくインライン化されるよう、`Svf::set`・`Lfo::control` に `#[inline]`。
+  - **移したのは音源とエフェクトの両方が使う部品だけ**。案に書いた `flush`・`Biquad`・`db_to_lin` はエフェクトしか使わないので、
+    `ibgm-fx` に移す種類と一緒に移す (区切り B・C)。SDK に入れなかったのは、部品の中身 (計算の順番) が PCM を決め、
+    直すたびに SDK の版を上げることになるため。SDK は trait と型だけに保つ。
+- 手順 1・2: `crates/fx` (`ibgm-fx`、依存は `ibgm-sdk`・`ibgm-dsp` だけ) に drive・crush・autopan・width・ringmod・haas の `EffectKind` を書いた。
+  - 譜面の型付きの構造体 (`FxSpec::Drive(Drive)` など) は残す (YAML の綴り・作曲側のコードは不変。構造体を消すのは手順 7)。
+    実行時は、構造体のフィールド (`fx_params!` が作る `values()`) を `ParamDesc` の並びの `ParamMap` にして `create` する (`FxSpec::kind`・`param_map`)。
+  - `Fx` は trait の種類を覚え、オートメーションは `FxSpec::set` (構造体) と `Effect::set` (番号) の両方に書く。
+  - 組み込みの種類はまだ登録簿 (`fx::registry`) に入れない (`ibgm_fx::kind(name)` で引く)。登録簿に入れるのは enum を消す手順 7。
+- 確かめ方: 一時テスト `migrated_fx_match_legacy` (コミット 797bbf9 にだけある) で、新旧の実装に同じ入力 (ステレオのノイズ + サイン 3 秒、
+  全部の数値パラメータを直線でオートメーション、途中で 120 → 150 bpm、ブロックの長さを新旧で別々に 1〜32 でばらす) を通し、PCM のビット一致を確かめてから旧実装を消した。
+  テストが違いを検出できることは、ringmod の位相の増分を 1e-7 だけずらして失敗することで確かめた。
+- 残した検査: `builtin_kinds_match_typed_params` (trait に移した種類の `ParamDesc` が構造体と同じ並び・既定値で、数値のパラメータとオートメーションできる名前が一致)。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 

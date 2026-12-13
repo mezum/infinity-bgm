@@ -23,11 +23,13 @@ cargo run --release                    # GUI を起動 (アプリはルートの
 cargo test --release                   # 全クレートのテスト
 ```
 
-コードは Cargo のワークスペースで、次のクレートに分かれている (`docs/crate_split.md`)。依存の向きは sdk ← プラグイン ← core ← compose ← player ← アプリ:
+コードは Cargo のワークスペースで、次のクレートに分かれている (`docs/crate_split.md`)。依存の向きは sdk ← dsp ← fx・プラグイン ← core ← compose ← player ← アプリ:
 
 | クレート | 場所 | 中身 |
 |---|---|---|
 | `ibgm-sdk` | `crates/sdk` | プラグインの SDK (エフェクトの trait・`Ctx`・パラメータの記述・登録簿)。第三者のプラグインはこれだけに依存する (`docs/plugins.md`) |
+| `ibgm-dsp` | `crates/dsp` | 音源とエフェクトが共有する部品 (`Svf`・`Lfo`・`LfoWave`・`read_frac` など) |
+| `ibgm-fx` | `crates/fx` | trait (SDK) で書いた組み込みのエフェクト (移行中。`docs/plugins.md` 4.1.3) |
 | `fx-hardclip` | `crates/plugins/fx-hardclip` | エフェクトプラグイン `hardclip` (本体に組み込み、`fx::registry` で登録) |
 | `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render` (譜面・音源・エフェクト・レンダラ) |
 | `ibgm-compose` | `crates/compose` | `compose` (作曲。回帰テスト・計測レポートの `compose/tests/` も) |

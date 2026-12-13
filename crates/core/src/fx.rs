@@ -732,11 +732,6 @@ enum State {
         bq: Box<[[Biquad; 6]; 2]>,
         prev: Option<Eq>,
     },
-    None,
-    Crush {
-        hold: [f32; 2],
-        n: f32,
-    },
     Chorus {
         buf: [Vec<f32>; 2],
         w: usize,
@@ -751,10 +746,6 @@ enum State {
         hp: [[f32; 2]; 2],
     },
     Reverb(Box<Freeverb>),
-    Autopan {
-        gl: f32,
-        gr: f32,
-    },
     Duck {
         triggers: Vec<u64>,
         i: usize,
@@ -782,13 +773,6 @@ enum State {
     Tremolo {
         lfo: Lfo,
         v: [[f32; 2]; 2],
-    },
-    Ringmod {
-        ph: f32,
-    },
-    Haas {
-        buf: Vec<f32>,
-        w: usize,
     },
     Notepan {
         triggers: Vec<u64>,
@@ -846,17 +830,6 @@ impl Fx {
         })
     }
 
-    /// 比べるため (テスト専用): trait に移す前の実装で作る
-    #[cfg(test)]
-    fn legacy(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Fx {
-        Fx {
-            spec: spec.clone(),
-            kind: None,
-            sc: None,
-            st: Fx::legacy_state(spec, sr, triggers),
-        }
-    }
-
     /// enum のまま残っている組み込みの状態
     fn legacy_state(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> State {
         match spec {
@@ -864,10 +837,6 @@ impl Fx {
             FxSpec::Eq(_) => State::Eq {
                 bq: Box::new([[Biquad::default(); 6]; 2]),
                 prev: None,
-            },
-            FxSpec::Crush(_) => State::Crush {
-                hold: [0.0; 2],
-                n: 0.0,
             },
             FxSpec::Chorus(_) => State::Chorus {
                 buf: [
@@ -889,7 +858,6 @@ impl Fx {
                 hp: [[0.0; 2]; 2],
             },
             FxSpec::Reverb(_) => State::Reverb(Box::new(Freeverb::new(sr))),
-            FxSpec::Autopan(_) => State::Autopan { gl: 1.0, gr: 1.0 },
             FxSpec::Duck(_) => State::Duck {
                 triggers,
                 i: 0,
@@ -920,12 +888,6 @@ impl Fx {
                 lfo: Lfo::default(),
                 v: [[0.0; 2]; 2],
             },
-            FxSpec::Ringmod(_) => State::Ringmod { ph: 0.0 },
-            // Haas は最大 40 ms
-            FxSpec::Haas(_) => State::Haas {
-                buf: vec![0.0; (sr * 0.04) as usize],
-                w: 0,
-            },
             FxSpec::Notepan(_) => State::Notepan {
                 triggers,
                 i: 0,
@@ -933,8 +895,13 @@ impl Fx {
                 target: 0.0,
                 rng: 0x2545_f491,
             },
-            FxSpec::Drive(_) | FxSpec::Width(_) => State::None,
-            FxSpec::Plugin(_) => unreachable!("プラグインは trait で作る"),
+            FxSpec::Plugin(_)
+            | FxSpec::Drive(_)
+            | FxSpec::Crush(_)
+            | FxSpec::Autopan(_)
+            | FxSpec::Width(_)
+            | FxSpec::Ringmod(_)
+            | FxSpec::Haas(_) => unreachable!("trait で作る種類"),
         }
     }
 
@@ -981,12 +948,6 @@ impl Fx {
             (FxSpec::Reverb(p), State::Reverb(r)) => {
                 r.feedback = 0.7 + 0.28 * p.size.clamp(0.0, 1.0);
                 r.damp = p.damp.clamp(0.0, 1.0) * 0.4;
-            }
-            (FxSpec::Autopan(p), State::Autopan { gl, gr }) => {
-                let pan =
-                    p.depth * (TAU * (ctx.beat / p.period.max(0.01) as f64).fract() as f32).sin();
-                *gl = (1.0 - pan).min(1.0);
-                *gr = (1.0 + pan).min(1.0);
             }
             (FxSpec::Duck(p), State::Duck { rel, .. }) => *rel = p.release.max(0.01) * ctx.spb,
             (FxSpec::Comp(p), State::Comp { c, .. }) => {
@@ -1057,25 +1018,6 @@ impl Fx {
                             r[i] = bq[1][3 + k].process(r[i]);
                         }
                     }
-                }
-            }
-            (FxSpec::Drive(p), _) => {
-                let norm = 1.0 / p.amount.max(1.0).tanh();
-                for x in l.iter_mut().chain(r.iter_mut()) {
-                    *x += ((*x * p.amount).tanh() * norm - *x) * p.mix;
-                }
-            }
-            (FxSpec::Crush(p), State::Crush { hold, n }) => {
-                let q = 2f32.powf(p.bits.clamp(1.0, 24.0) - 1.0);
-                for i in 0..l.len() {
-                    *n += 1.0;
-                    if *n >= p.downsample.max(1.0) {
-                        *n -= p.downsample.max(1.0);
-                        hold[0] = (l[i] * q).round() / q;
-                        hold[1] = (r[i] * q).round() / q;
-                    }
-                    l[i] += (hold[0] - l[i]) * p.mix;
-                    r[i] += (hold[1] - r[i]) * p.mix;
                 }
             }
             (FxSpec::Chorus(p), State::Chorus { buf, w, ph, lfo }) => {
@@ -1169,18 +1111,6 @@ impl Fx {
                     r[i] += (yr * w1 + yl * w2) * p.mix;
                 }
             }
-            (FxSpec::Autopan(_), State::Autopan { gl, gr }) => {
-                l.iter_mut().for_each(|x| *x *= *gl);
-                r.iter_mut().for_each(|x| *x *= *gr);
-            }
-            (FxSpec::Width(p), _) => {
-                for i in 0..l.len() {
-                    let m = (l[i] + r[i]) * 0.5;
-                    let s = (l[i] - r[i]) * 0.5 * p.amount;
-                    l[i] = m + s;
-                    r[i] = m - s;
-                }
-            }
             (
                 FxSpec::Duck(p),
                 State::Duck {
@@ -1271,30 +1201,6 @@ impl Fx {
                 for i in 0..l.len() {
                     l[i] *= 1.0 - depth * (0.5 + 0.5 * lerp(v[0], i));
                     r[i] *= 1.0 - depth * (0.5 + 0.5 * lerp(v[1], i));
-                }
-            }
-            (FxSpec::Ringmod(p), State::Ringmod { ph }) => {
-                let inc = (p.freq / sr).clamp(0.0, 0.5);
-                for i in 0..l.len() {
-                    let c = p.wave.at(*ph);
-                    *ph = (*ph + inc).fract();
-                    l[i] += (l[i] * c - l[i]) * p.mix;
-                    r[i] += (r[i] * c - r[i]) * p.mix;
-                }
-            }
-            (FxSpec::Haas(p), State::Haas { buf, w }) => {
-                let len = buf.len();
-                let d = (p.time.abs() * 0.001 * sr).min(len as f32 - 2.0);
-                if d < 1.0 {
-                    return;
-                }
-                let ch = if p.time > 0.0 { &mut *r } else { &mut *l };
-                for x in ch.iter_mut() {
-                    buf[*w] = *x;
-                    // 書き込んだ位置から d サンプル前を読む
-                    let y = read_frac(buf, (*w + 1) % len, d + 1.0);
-                    *x += (y - *x) * p.mix;
-                    *w = (*w + 1) % len;
                 }
             }
             (
@@ -1868,101 +1774,29 @@ mod tests {
         assert!(l[24_000 + 18_000] > 0.99, "{}", l[42_000]);
     }
 
-    /// 段 2b の一時テスト: trait に移した組み込みが、移す前の実装と同じ PCM を出す (ビット一致)。
-    /// 数値のパラメータをオートメーションで動かし、途中でテンポを変え、ブロックの長さを (新旧で別々に) 1〜32 でばらす
+    /// trait に移した組み込みのパラメータの記述 (`ParamDesc`) が、譜面の型付きの構造体と同じ並び・同じ既定値
+    /// (並びは書き出しの順、既定値は書き出しの差分の基準)
     #[test]
-    fn migrated_fx_match_legacy() {
-        type Auto = &'static [(&'static str, f32, f32)];
-        let cases: &[(&str, Auto)] = &[
-            ("{type: drive}", &[]),
-            (
-                "{type: drive, amount: 6, mix: 0.7}",
-                &[("amount", 0.5, 9.0), ("mix", 1.0, 0.1)],
-            ),
-            ("{type: crush}", &[]),
-            (
-                "{type: crush, bits: 4, downsample: 3.5, mix: 0.8}",
-                &[
-                    ("bits", 1.0, 16.0),
-                    ("downsample", 0.5, 7.3),
-                    ("mix", 0.3, 1.0),
-                ],
-            ),
-            ("{type: autopan}", &[]),
-            (
-                "{type: autopan, period: 0.75, depth: 1}",
-                &[("period", 0.25, 5.0), ("depth", 0.0, 1.0)],
-            ),
-            ("{type: width}", &[]),
-            ("{type: width, amount: 1.6}", &[("amount", 0.0, 2.5)]),
-            ("{type: ringmod}", &[]),
-            (
-                "{type: ringmod, freq: 90, wave: square, mix: 0.9}",
-                &[("freq", 20.0, 30_000.0), ("mix", 0.0, 1.0)],
-            ),
-            ("{type: ringmod, wave: triangle}", &[]),
-            ("{type: ringmod, wave: saw}", &[("freq", 3000.0, 5.0)]),
-            ("{type: haas}", &[]),
-            (
-                "{type: haas, time: -20, mix: 0.6}",
-                &[("time", -45.0, 45.0), ("mix", 1.0, 0.2)],
-            ),
-            ("{type: haas, time: 0.01}", &[]),
-        ];
-        for (yaml, auto) in cases {
-            let spec: FxSpec = serde_saphyr::from_str(yaml).unwrap();
-            assert!(spec.kind().is_some(), "{yaml}");
-            let a = drive_fx(Fx::new(&spec, SR, vec![]).unwrap(), auto, 1);
-            let b = drive_fx(Fx::legacy(&spec, SR, vec![]), auto, 7);
-            let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-            assert!(
-                bits(&a.0) == bits(&b.0) && bits(&a.1) == bits(&b.1),
-                "{yaml}"
+    fn builtin_kinds_match_typed_params() {
+        for k in ibgm_fx::KINDS {
+            let spec: FxSpec = serde_saphyr::from_str(&format!("{{type: {}}}", k.name())).unwrap();
+            assert_eq!(
+                spec.values(),
+                ParamMap::defaults(k.params()).0,
+                "{}",
+                k.name()
             );
-        }
-    }
-
-    /// 3 秒のステレオのノイズとサインを、描画と同じ手順 (制御ブロックの頭でオートメーション → control) で処理する
-    fn drive_fx(mut fx: Fx, auto: &[(&str, f32, f32)], mut seed: u32) -> (Vec<f32>, Vec<f32>) {
-        let n = 3 * SR as usize;
-        let h = n / 2 / CTRL * CTRL;
-        let mut l = noise(3.0);
-        let mut r: Vec<f32> = sine(110.0, 3.0, 0.7)
-            .iter()
-            .zip(&l)
-            .map(|(a, b)| a - 0.5 * b)
-            .collect();
-        l.iter_mut()
-            .zip(sine(1300.0, 3.0, 0.3))
-            .for_each(|(a, b)| *a += b);
-        let mut ctx = Ctx {
-            sr: SR,
-            spb: 0.0,
-            beat: 0.0,
-            frame: 0,
-        };
-        let mut pos = 0;
-        while pos < n {
-            if pos % CTRL == 0 {
-                let t = pos as f32 / n as f32;
-                for (name, a, b) in auto {
-                    fx.set(name, a + (b - a) * t);
-                }
-                // 120 bpm → 後半は 150 bpm
-                (ctx.spb, ctx.beat) = if pos < h {
-                    (24_000.0, pos as f64 / 24_000.0)
-                } else {
-                    (19_200.0, h as f64 / 24_000.0 + (pos - h) as f64 / 19_200.0)
-                };
-                fx.control(&ctx);
+            for (d, (_, v)) in k.params().iter().zip(spec.values()) {
+                // オートメーションできる名前 (`params!`) と数値のパラメータが一致する
+                assert_eq!(
+                    spec.clone().set(d.name, 0.0),
+                    matches!(v, Value::Num(_)),
+                    "{} の {}",
+                    k.name(),
+                    d.name
+                );
             }
-            let len = (1.0 + rand(&mut seed).abs() * 31.0) as usize;
-            let len = len.min(CTRL - pos % CTRL).min(n - pos);
-            ctx.frame = pos as u64;
-            fx.process_sc(&mut l[pos..pos + len], &mut r[pos..pos + len], &[], &ctx);
-            pos += len;
         }
-        (l, r)
     }
 
     /// プラグインのパラメータの型ごとの読み込みと、既定値と違うものだけの書き出し
