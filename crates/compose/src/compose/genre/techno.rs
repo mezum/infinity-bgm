@@ -265,6 +265,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: None,
         mixed: None,
+        finish: Some(finish),
     },
 };
 
@@ -696,4 +697,9 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 /// テクノのキック (とランブル) の音程: キットのキックの終点 50 Hz から主音の音名へ最短で (±6 半音)
 fn kick_tune(p: &Plan) -> f32 {
     ((p.root as f32 - 31.35 + 6.0).rem_euclid(12.0) - 6.0).round()
+}
+
+/// ランブルの大きさを揃える (`Hooks::finish`)
+fn finish(s: &mut Score, _: &Plan) {
+    level_rumble(s);
 }

@@ -477,11 +477,8 @@ pub fn generate_def(genre: &'static GenreDef, seed: u64, opts: &Options) -> Scor
     // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)
     sound::expression::apply(&mut b, &plan);
     let mut score = b.finish(&plan);
-    if genre.genre == Genre::Techno {
-        genre::techno::level_rumble(&mut score);
-    }
-    if genre.genre == Genre::DeepHouse {
-        score.master.volume *= genre::deephouse::master_trim(&plan);
+    if let Some(f) = genre.hooks.finish {
+        f(&mut score, &plan);
     }
     scale_safe_arps(&mut score);
     quiet_pulse2_rubs(&mut score);

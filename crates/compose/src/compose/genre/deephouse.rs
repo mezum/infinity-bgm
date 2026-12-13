@@ -277,6 +277,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: Some(arranged),
         mixed: None,
+        finish: Some(finish),
     },
 };
 
@@ -639,4 +640,9 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 /// 9 度を積んだスタブを、主旋律・ベースとぶつかる小節だけ 7 度に替える (`Hooks::arranged`)
 fn arranged(b: &mut Builder, p: &Plan) {
     safe_ninths(b, p, "dstab_");
+}
+
+/// ベースの種類で変わる曲の大きさを揃える (`Hooks::finish`)
+fn finish(s: &mut crate::score::Score, p: &Plan) {
+    s.master.volume *= master_trim(p);
 }
