@@ -183,9 +183,8 @@ fn shape(g: Genre, name: &str) -> Option<Shape> {
         Role::Cymbal => Shape::Hat,
         Role::Drum if name == "perc" => Shape::Perc,
         Role::Drum => Shape::Humanize,
-        Role::Bass if g == Genre::Dubstep => return None,
+        _ if g.def().sound.steady.contains(&name) => return None,
         Role::Bass => Shape::Bass,
-        Role::Chords if g == Genre::Trance && name == "chords" => return None,
         Role::Chords => Shape::Chords,
         Role::Keys => Shape::Chords,
         Role::Arp => Shape::Arp,
@@ -377,9 +376,7 @@ fn filter_lfo(b: &mut Builder, p: &Plan) {
         let Some((period, depth)) = lfo_of(&t.name) else {
             continue;
         };
-        if (g == Genre::Dubstep && role(&t.name).0 == Role::Bass)
-            || (g == Genre::Trance && t.name == "chords")
-        {
+        if g.def().sound.steady.contains(&t.name.as_str()) {
             continue;
         }
         let Instrument::Synth(s) = &mut t.inst else {

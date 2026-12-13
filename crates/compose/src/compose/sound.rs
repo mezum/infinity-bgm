@@ -44,6 +44,8 @@ pub(crate) struct SoundDef {
     pub(crate) expression: f64,
     /// パッド・コードなどのフィルタを LFO でゆっくり揺らす
     pub(crate) filter_lfo: bool,
+    /// 自分のオートメーションで動くトラック: 強弱もフィルタの LFO も掛けない
+    pub(crate) steady: &'static [&'static str],
 }
 
 /// パーカッションの音色 (指定の無い値はドラムの既定値)

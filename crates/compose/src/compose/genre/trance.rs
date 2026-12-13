@@ -207,6 +207,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         lead_layers: Some(&lead_layers::TRANCE),
         expression: 1.0,
         filter_lfo: true,
+        // トランスゲートのコード
+        steady: &["chords"],
     },
     arrange: ArrangeDef {
         house: false,

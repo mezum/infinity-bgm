@@ -200,6 +200,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         lead_layers: Some(&lead_layers::DUB),
         expression: 1.0,
         filter_lfo: true,
+        // ウォブルのベースはオートメーションで動かす
+        steady: &["bass"],
     },
     arrange: ArrangeDef {
         house: false,

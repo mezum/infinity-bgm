@@ -209,6 +209,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         lead_layers: Some(&lead_layers::SYNTHWAVE),
         expression: 0.5,
         filter_lfo: false,
+        steady: &[],
     },
     arrange: ArrangeDef {
         house: false,

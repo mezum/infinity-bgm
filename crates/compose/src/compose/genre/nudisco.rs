@@ -225,6 +225,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         lead_layers: Some(&lead_layers::DISCO),
         expression: 1.0,
         filter_lfo: true,
+        steady: &[],
     },
     arrange: ArrangeDef {
         house: false,
