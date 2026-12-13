@@ -18,15 +18,15 @@ pub use crate::score::GenreId;
 use crate::score::Scale;
 
 mod chiptune;
-mod deephouse;
-mod dubstep;
+pub(crate) mod deephouse;
+pub(crate) mod dubstep;
 mod edm;
 mod eurobeat;
 mod house;
-mod nudisco;
-mod psytrance;
-mod synthwave;
-mod techno;
+pub(crate) mod nudisco;
+pub(crate) mod psytrance;
+pub(crate) mod synthwave;
+pub(crate) mod techno;
 mod trance;
 
 /// 組み込みのジャンル (作曲の中の分岐に使う)。enum の番号は乱数の種に混ぜている (`mixed_seed`) ので、

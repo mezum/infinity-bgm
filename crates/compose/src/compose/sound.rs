@@ -115,9 +115,15 @@ pub(crate) enum KickTune {
 /// `fx!(Eq { hp: 200.0 })` → `FxSpec::Eq(Eq { hp: 200.0, ..Default::default() })`
 macro_rules! fx {
     ($t:ident { $($f:ident : $v:expr),* $(,)? }) => {
-        FxSpec::$t(crate::fx::$t { $($f: $v,)* ..Default::default() })
+        // 全部の欄を書いたときの `..Default::default()` は他のモジュール (ジャンルのファイル) から使うと clippy が咎める
+        FxSpec::$t({
+            #[allow(clippy::needless_update)]
+            let x = crate::fx::$t { $($f: $v,)* ..Default::default() };
+            x
+        })
     };
 }
+pub(crate) use fx;
 
 /// シェイカー (ハウスだけ) の音量
 const SHAKER_VOL: f32 = 0.16;
@@ -126,19 +132,13 @@ const SHAKER_VOL: f32 = 0.16;
 const KICK_PEAK_DB: f32 = 0.0;
 
 pub(crate) mod chains;
-pub(super) mod deephouse;
-pub(super) mod dubstep;
 pub(super) mod expression;
 pub(super) mod lead_layers;
-pub(super) mod nudisco;
-pub(super) mod psytrance;
-pub(super) mod synthwave;
-pub(super) mod techno;
 pub(crate) mod uppers;
 pub(super) mod vary;
 
 /// キックで `gr` dB 下がるサイドチェインコンプ (閾値は整数 dB に丸める)
-fn sidechain(gr: f32, ratio: f32, attack: f32, release: f32) -> FxSpec {
+pub(crate) fn sidechain(gr: f32, ratio: f32, attack: f32, release: f32) -> FxSpec {
     sidechain_from("kick", gr, ratio, attack, release)
 }
 
@@ -156,7 +156,7 @@ fn sidechain_from(source: &str, gr: f32, ratio: f32, attack: f32, release: f32) 
 
 /// キックのノート頭で決まった形に下げるダッキング (`depth` = 下げる割合、`release` = 戻るまでの拍)。
 /// 持続音 (パッド・サブベース) を拍に合わせて「うねらせる」ときに使う
-fn duck(source: &str, depth: f32, release: f32) -> FxSpec {
+pub(crate) fn duck(source: &str, depth: f32, release: f32) -> FxSpec {
     fx!(Duck {
         source: source.into(),
         depth: depth,
@@ -192,7 +192,7 @@ fn synth(preset: Option<Preset>, f: impl FnOnce(&mut SynthParams)) -> Instrument
     Instrument::Synth(p)
 }
 
-fn drum(kind: DrumKind, f: impl FnOnce(&mut DrumParams)) -> Instrument {
+pub(crate) fn drum(kind: DrumKind, f: impl FnOnce(&mut DrumParams)) -> Instrument {
     let mut p = DrumParams {
         kind,
         ..Default::default()
@@ -578,27 +578,27 @@ pub(super) fn define_tracks(b: &mut Builder, p: &Plan) {
     }
     if g.genre == Genre::Techno {
         let tune = techno_tune(p);
-        techno::tracks(b, p, tune, sd.ghost);
+        super::genre::techno::tracks(b, p, tune, sd.ghost);
         return;
     }
     if g.genre == Genre::DeepHouse {
-        deephouse::tracks(b, p);
+        super::genre::deephouse::tracks(b, p);
         return;
     }
     if g.genre == Genre::Dubstep {
-        dubstep::tracks(b, p);
+        super::genre::dubstep::tracks(b, p);
         return;
     }
     if g.genre == Genre::Synthwave {
-        synthwave::tracks(b, p);
+        super::genre::synthwave::tracks(b, p);
         return;
     }
     if g.genre == Genre::NuDisco {
-        nudisco::tracks(b, p);
+        super::genre::nudisco::tracks(b, p);
         return;
     }
     if g.genre == Genre::Psytrance {
-        psytrance::tracks(b, p, sd.ghost);
+        super::genre::psytrance::tracks(b, p, sd.ghost);
         return;
     }
     bass(b, g, &sd, p);

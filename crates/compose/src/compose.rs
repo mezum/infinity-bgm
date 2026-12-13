@@ -452,10 +452,10 @@ pub fn generate_def(genre: &'static GenreDef, seed: u64, opts: &Options) -> Scor
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
     if genre.genre == Genre::DeepHouse {
-        sound::deephouse::safe_ninths(&mut b, &plan, "dstab_");
+        genre::deephouse::safe_ninths(&mut b, &plan, "dstab_");
     }
     if genre.genre == Genre::NuDisco {
-        sound::deephouse::safe_ninths(&mut b, &plan, "nd9_");
+        genre::deephouse::safe_ninths(&mut b, &plan, "nd9_");
     }
     layer_low(&mut b, &plan);
     harmonize(&b, &plan, &harm, &mut mel);
@@ -475,16 +475,16 @@ pub fn generate_def(genre: &'static GenreDef, seed: u64, opts: &Options) -> Scor
     form::gaps(&mut b, &plan);
     // ダブステップ: ドロップでベースを主役に (ミックス・掛け合い・ベースだけの場面。ギャップの入力ゲインの後)
     if genre.genre == Genre::Dubstep {
-        sound::dubstep::bass_lead(&mut b, &plan);
+        genre::dubstep::bass_lead(&mut b, &plan);
     }
     // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)
     sound::expression::apply(&mut b, &plan);
     let mut score = b.finish(&plan);
     if genre.genre == Genre::Techno {
-        sound::techno::level_rumble(&mut score);
+        genre::techno::level_rumble(&mut score);
     }
     if genre.genre == Genre::DeepHouse {
-        score.master.volume *= sound::deephouse::master_trim(&plan);
+        score.master.volume *= genre::deephouse::master_trim(&plan);
     }
     scale_safe_arps(&mut score);
     quiet_pulse2_rubs(&mut score);
@@ -3660,7 +3660,7 @@ const PATTERNS: &[(&str, &str)] = &[
     ("perc_psy2", "x:16 . x x . . x . x . x x . . x ."),
     // --- ディープハウス ---
     // スタブ (follow: chord): 9 度を積んだ m9 / maj9 (`dstab_*`) と、9 度が根音の半音上になる和音の区間用の 4 和音
-    // (`dstab_*7`。編曲の後に sound::deephouse::safe_ninths が差し替える)。8 分の裏 2 発 / 3-3 の 3 発 / 次の小節への
+    // (`dstab_*7`。編曲の後に genre::deephouse::safe_ninths が差し替える)。8 分の裏 2 発 / 3-3 の 3 発 / 次の小節への
     // 16 分の食い。16 分と 8 分の頭だけで書き、スウィング (sound::groove) で 16 分の裏がハットと揃って遅れる
     ("dstab_off", ".:8 [1 3 5 7 9]:8 .:4 .:8 [1 3 5 7 9]:8 .:4"),
     ("dstab_off7", ".:8 [1 3 5 7]:8 .:4 .:8 [1 3 5 7]:8 .:4"),
@@ -3758,16 +3758,16 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     rhythm::accents(b, p);
     // ダブステップ: 4 つ打ちで組んだ後、展開直前のリズム変化 (acc_*) を残してハーフタイムに差し替える
     if p.genre.genre == Genre::Dubstep {
-        sound::dubstep::half_time(b, p);
-        sound::dubstep::bass_form(b, p);
-        sound::dubstep::wobble(b, p);
-        sound::dubstep::jungle(b, p);
-        sound::dubstep::dub_fx(b, p);
+        genre::dubstep::half_time(b, p);
+        genre::dubstep::bass_form(b, p);
+        genre::dubstep::wobble(b, p);
+        genre::dubstep::jungle(b, p);
+        genre::dubstep::dub_fx(b, p);
     }
     // シンセウェーブ: ヴァースのキックを 1・3 拍 + 最後の 16 分に、16 分のハットを 2 小節周期のフリック付きに、
     // スネアのフィルの一部をタムのフィルに
     if p.genre.genre == Genre::Synthwave {
-        sound::synthwave::verse_beat(b, p);
+        genre::synthwave::verse_beat(b, p);
     }
     // ドロップ・ヴァースのドラムの刻みを曲ごとに選ぶ (docs/sound_design.md「ドラムの刻みの変種」)
     rhythm::drum_grooves(b, p);
@@ -3941,9 +3941,9 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 }
                 // ニューディスコ: ストリングスの白玉を薄く敷き、鍵盤の刻みとギターのカッティングをフィルタで開いていく
                 // (フレンチ・タッチのフィルタのループ)。ギターは後半から (8 小節のヴァースは頭から)
-                Genre::NuDisco => sound::nudisco::verse(b, p, s),
+                Genre::NuDisco => genre::nudisco::verse(b, p, s),
                 // サイケデリックトランス: 暗いパッドと 16 分のシーケンス (フィルタを開いていく)。後半から副のシーケンス
-                Genre::Psytrance => sound::psytrance::verse(b, p, s),
+                Genre::Psytrance => genre::psytrance::verse(b, p, s),
                 // テクノ: ドローンのフィルタを開きながら、後半からスタブを足す (レイヤーの出入りとフィルタで展開)
                 Genre::Techno => {
                     b.put("pad", pad, a, n);
@@ -4081,9 +4081,9 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 Genre::House => b.put("chords", k.chords, a, n),
                 // ニューディスコ: 鍵盤の刻みとギターを開き切ったフィルタで頭から、ストリングスの白玉 (最後のドロップは
                 // 駆け上がりも)
-                Genre::NuDisco => sound::nudisco::drop(b, p, s, cb),
+                Genre::NuDisco => genre::nudisco::drop(b, p, s, cb),
                 // サイケデリックトランス: 主のシーケンスを開いて頭から、副のシーケンス (掛け合い) は後半から
-                Genre::Psytrance => sound::psytrance::drop(b, p, s, cb),
+                Genre::Psytrance => genre::psytrance::drop(b, p, s, cb),
                 // ダブステップ: まばらなコードは頭から。パッドは少し暗く (山のブロックだけ climax_block が開く)
                 Genre::Dubstep => {
                     b.put("chords", k.chords, a, n);

@@ -321,7 +321,7 @@ pub(super) fn traits(x: &[f32]) -> (f64, f64, f64, f64, f64) {
 /// もう一方の候補と ±1.5 dB 以内 (曲の中で音色が替わっても音量が揃う)
 #[test]
 fn new_presets_level_matched() {
-    use crate::compose::sound::{deephouse, dubstep, nudisco, synthwave, techno};
+    use crate::compose::genre::{deephouse, dubstep, nudisco, synthwave, techno};
     let gain = |p: &str| match p {
         "synth_poly_stab" => synthwave::POLY_STAB_GAIN,
         "disco_synth_stab" => nudisco::SYNTH_STAB_GAIN,
@@ -1799,8 +1799,8 @@ fn dubstep_sound() {
             "3 連 {trip:.2}、1/16 以下 {fast:.2}、切り替え {unit:?}"
         ));
     }
-    for pat in crate::compose::sound::dubstep::DROP_RATES {
-        let segs = crate::compose::sound::dubstep::segments(pat);
+    for pat in crate::compose::genre::dubstep::DROP_RATES {
+        let segs = crate::compose::genre::dubstep::segments(pat);
         if segs.iter().map(|x| x.0).sum::<f32>() != 16.0 {
             bad.push(format!("{pat}: 4 小節でない"));
         }
@@ -2774,7 +2774,7 @@ fn psytrance_loudness() {
 /// 先頭の候補と ±1.5 dB 以内 (曲ごとに音色が替わっても音量が揃う)
 #[test]
 fn psytrance_presets_level_matched() {
-    use crate::compose::sound::psytrance as ps;
+    use crate::compose::genre::psytrance as ps;
     let mut bad = vec![];
     for (p, base, g) in [
         ("dark_pad", "techno_drone", ps::PAD_DARK_GAIN),
