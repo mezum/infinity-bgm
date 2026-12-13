@@ -2623,6 +2623,16 @@ impl InstrumentRt for Guarded {
     }
     fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
         self.inst.render(l, r);
+        self.check(l, r);
+    }
+    fn run(&mut self, l: &mut [f32], r: &mut [f32], ev: &[(u32, ibgm_sdk::BlockEvent)]) {
+        self.inst.run(l, r, ev);
+        self.check(l, r);
+    }
+}
+
+impl Guarded {
+    fn check(&mut self, l: &mut [f32], r: &mut [f32]) {
         let lim = crate::fx::GUARD_LIMIT;
         // NaN は比較が偽になるので、`<=` で NaN・無限大・過大をまとめて弾く
         if !l.iter().chain(r.iter()).all(|x| x.abs() <= lim) {

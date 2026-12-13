@@ -17,12 +17,12 @@ pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// [`Effect::control`] を呼び、[`Effect::process`] のブロックは制御ブロックの境目をまたがない
 pub const CTRL: usize = 32;
 
-/// [`Effect::process`] に渡すブロックの長さの上限。いまの本体は `CTRL` 以下で呼ぶ
-/// (オシレータの trait と同じ考え方。docs/plugins.md 3.2.1)
+/// [`Effect::process`] に渡すブロックの長さの上限。本体は [`Effect::run`]・[`Instrument::run`] を `MAX_BLOCK` ずつ呼び、
+/// 既定の `run` が制御ブロック・ノートの境目で区切って `process`・`render` を呼ぶ (docs/plugins.md 4.1.28)
 pub const MAX_BLOCK: usize = 256;
 
 /// 制御レートで音源・エフェクトに渡す状態
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Ctx {
     /// サンプルレート (Hz)
     pub sr: f32,
@@ -151,6 +151,98 @@ pub trait EffectKind: Send + Sync {
     fn create(&self, p: &ParamMap, sr: f32, triggers: Vec<u64>) -> Result<Box<dyn Effect>, String>;
 }
 
+/// [`Effect::run`]・[`Instrument::run`] のブロックの途中の出来事。`(at, 出来事)` の `at` はブロックの頭からのサンプル数
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BlockEvent {
+    /// [`Effect::set`]・[`Instrument::set`]
+    Set(u32, f32),
+    /// [`Effect::control`]・[`Instrument::control`]。本体は制御ブロックの頭ごとに (その前に `Set` を) 送る
+    Control(Ctx),
+    /// [`Instrument::note_on`] (音源だけ)
+    NoteOn {
+        id: u32,
+        midi: Option<f32>,
+        vel: f32,
+        legato: bool,
+        len: u32,
+        pre: u32,
+    },
+    /// [`Instrument::note_off`] (音源だけ)
+    NoteOff(u32),
+}
+
+/// [`Effect::run`] の既定の中身: 出来事の位置で区切り、`set`・`control` を呼んでから区間ごとに `process` を呼ぶ。
+/// `process` の Ctx は直前の `Control` のもので、frame だけ区間の頭に進める
+pub fn run_effect<E: Effect + ?Sized>(
+    e: &mut E,
+    l: &mut [f32],
+    r: &mut [f32],
+    sc: Option<[&[f32]; 2]>,
+    ev: &[(u32, BlockEvent)],
+) {
+    let (mut i, mut k) = (0, 0);
+    let (mut c_at, mut ctx) = (0, Ctx::default());
+    while i < l.len() {
+        let (k2, end) = next_span(l.len(), ev, i, k);
+        for &(at, x) in &ev[k..k2] {
+            match x {
+                BlockEvent::Set(j, v) => e.set(j as usize, v),
+                BlockEvent::Control(c) => {
+                    e.control(&c);
+                    (c_at, ctx) = (at as usize, c);
+                }
+                _ => {}
+            }
+        }
+        let c = Ctx {
+            frame: ctx.frame + (i - c_at) as u64,
+            ..ctx
+        };
+        let s = sc.map(|[a, b]| [&a[i..end], &b[i..end]]);
+        e.process(&mut l[i..end], &mut r[i..end], s, &c);
+        (i, k) = (end, k2);
+    }
+}
+
+/// [`Instrument::run`] の既定の中身 ([`run_effect`] と同じ区切り方。ノートのイベントでも区切る)
+pub fn run_instrument<I: Instrument + ?Sized>(
+    x: &mut I,
+    l: &mut [f32],
+    r: &mut [f32],
+    ev: &[(u32, BlockEvent)],
+) {
+    let (mut i, mut k) = (0, 0);
+    while i < l.len() {
+        let (k2, end) = next_span(l.len(), ev, i, k);
+        for &(_, e) in &ev[k..k2] {
+            match e {
+                BlockEvent::Set(j, v) => x.set(j as usize, v),
+                BlockEvent::Control(c) => x.control(&c),
+                BlockEvent::NoteOn {
+                    id,
+                    midi,
+                    vel,
+                    legato,
+                    len,
+                    pre,
+                } => x.note_on(id, midi, vel, legato, len, pre),
+                BlockEvent::NoteOff(id) => x.note_off(id),
+            }
+        }
+        x.render(&mut l[i..end], &mut r[i..end]);
+        (i, k) = (end, k2);
+    }
+}
+
+/// 位置 i で先に渡す出来事 (`ev[k..k2]`、at が i 以前のもの) と、次の区間の終わり (次の出来事か n)
+fn next_span(n: usize, ev: &[(u32, BlockEvent)], i: usize, k: usize) -> (usize, usize) {
+    let k2 = k + ev[k..]
+        .iter()
+        .take_while(|(at, _)| *at as usize <= i)
+        .count();
+    (k2, ev.get(k2).map_or(n, |(at, _)| (*at as usize).min(n)))
+}
+
 /// 実行時のエフェクト (パラメータと状態)。入力が同じなら、ブロックの区切り方に関係なく同じ出力にする
 pub trait Effect: Send {
     /// オートメーション: `params()[index]` (`Param::Num` のもの) を v にする。反映は次の `control` から
@@ -159,6 +251,17 @@ pub trait Effect: Send {
     fn control(&mut self, _ctx: &Ctx) {}
     /// l・r をその場で処理する (長さは同じで `MAX_BLOCK` 以下)。`sc` は [`Source::Signal`] の参照先の同じ区間の信号
     fn process(&mut self, l: &mut [f32], r: &mut [f32], sc: Option<[&[f32]; 2]>, ctx: &Ctx);
+    /// ブロック (長さ `MAX_BLOCK` 以下) を、途中の出来事 (`at` の順) を挟みながら処理する。本体の描画はこれを呼ぶ。
+    /// 普通は書かない (既定の [`run_effect`] が `set`・`control`・`process` に分ける)
+    fn run(
+        &mut self,
+        l: &mut [f32],
+        r: &mut [f32],
+        sc: Option<[&[f32]; 2]>,
+        ev: &[(u32, BlockEvent)],
+    ) {
+        run_effect(self, l, r, sc, ev);
+    }
 }
 
 /// ユニゾンの本数の上限
@@ -222,6 +325,10 @@ pub trait Instrument: Send {
     fn control(&mut self, _ctx: &Ctx) {}
     /// l・r に書く (長さは同じで `MAX_BLOCK` 以下。制御ブロックの境目とノートのイベントをまたがない)
     fn render(&mut self, l: &mut [f32], r: &mut [f32]);
+    /// ブロックを、途中の出来事を挟みながら描く ([`Effect::run`] と同じ。既定は [`run_instrument`])
+    fn run(&mut self, l: &mut [f32], r: &mut [f32], ev: &[(u32, BlockEvent)]) {
+        run_instrument(self, l, r, ev);
+    }
 }
 
 /// 音源の種類 (譜面の `inst: {type: <名前>}` ごとに 1 つ)。パラメータは平らな [`ParamDesc`] の並びで、
@@ -314,5 +421,57 @@ impl Registry {
     /// 登録順
     pub fn transitions(&self) -> impl Iterator<Item = &'static dyn dj::TransitionKind> + '_ {
         self.transitions.iter().copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 呼ばれた順に記録する
+    #[derive(Default)]
+    struct Log(Vec<String>);
+    impl Effect for Log {
+        fn set(&mut self, i: usize, v: f32) {
+            self.0.push(format!("set {i} {v}"));
+        }
+        fn control(&mut self, c: &Ctx) {
+            self.0.push(format!("control {}", c.frame));
+        }
+        fn process(&mut self, l: &mut [f32], _: &mut [f32], _: Option<[&[f32]; 2]>, c: &Ctx) {
+            self.0.push(format!("process {} {}", c.frame, l.len()));
+        }
+    }
+
+    /// 既定の run は出来事の位置で区切り、set・control の後に process を呼ぶ (Ctx の frame は区間の頭)
+    #[test]
+    fn run_effect_splits_at_events() {
+        let c = |frame| {
+            BlockEvent::Control(Ctx {
+                frame,
+                ..Ctx::default()
+            })
+        };
+        let ev = [
+            (0, BlockEvent::Set(1, 0.5)),
+            (0, c(256)),
+            (32, c(288)),
+            (40, BlockEvent::Set(2, 1.0)),
+        ];
+        let mut e = Log::default();
+        let (mut l, mut r) = ([0.0; 50], [0.0; 50]);
+        e.run(&mut l, &mut r, None, &ev);
+        assert_eq!(
+            e.0,
+            [
+                "set 1 0.5",
+                "control 256",
+                "process 256 32",
+                "control 288",
+                "process 288 8",
+                "set 2 1",
+                "process 296 10"
+            ]
+        );
     }
 }

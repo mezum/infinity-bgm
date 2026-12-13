@@ -4,9 +4,11 @@
 //! 係数の更新は制御レート (`control`、32 サンプルごと) で行い、LFO の値は制御ブロック内で直線補間する。
 //! 状態は全てサンプル単位で進むので、ブロックサイズに関係なく同じ入力からは同じ出力になる。
 
-use crate::render::{CTRL, Ctx};
+use crate::render::Ctx;
 use crate::synth::{FilterMode, LfoWave};
-use ibgm_sdk::{Effect, EffectKind, Param, ParamDesc, ParamMap, Registry, Source, Value};
+use ibgm_sdk::{
+    BlockEvent, Effect, EffectKind, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Source, Value,
+};
 use serde::de::{self, IntoDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
@@ -745,7 +747,7 @@ impl FxSpec {
 // ---------------------------------------------------------------------------
 
 /// サイドチェイン用に各トラックが書き出す 1 サブブロック分の信号 (fx 通過後・volume 前)
-pub(crate) type ScBuf = [[f32; CTRL]; 2];
+pub(crate) type ScBuf = [[f32; MAX_BLOCK]; 2];
 
 /// 実行時のエフェクト。組み込みもプラグインも、種類 (`EffectKind`) が作った `Effect` を通る
 #[doc(hidden)] // DJ のミキサー (ibgm-player) 用
@@ -804,12 +806,36 @@ impl Fx {
         self.process_sc(l, r, &[], ctx);
     }
 
+    /// オートメーションの名前の `set` の番号 (数値でない・無い名前なら None)
+    pub(crate) fn index(&self, name: &str) -> Option<usize> {
+        num_index(self.kind.params(), name)
+    }
+
     /// sc は各トラックのサイドチェイン信号 (`Source::Signal` の種類の source 用)
     pub fn process_sc(&mut self, l: &mut [f32], r: &mut [f32], sc: &[ScBuf], ctx: &Ctx) {
         let n = l.len();
         let key = self.sc.and_then(|i| sc.get(i));
         self.e
             .process(l, r, key.map(|k| [&k[0][..n], &k[1][..n]]), ctx);
+        self.check(l, r);
+    }
+
+    /// 出来事 (オートメーションの set・control) を挟みながら、ブロック (`MAX_BLOCK` 以下) をまとめて処理する (描画用)
+    pub(crate) fn run_sc(
+        &mut self,
+        l: &mut [f32],
+        r: &mut [f32],
+        sc: &[ScBuf],
+        ev: &[(u32, BlockEvent)],
+    ) {
+        let n = l.len();
+        let key = self.sc.and_then(|i| sc.get(i));
+        self.e.run(l, r, key.map(|k| [&k[0][..n], &k[1][..n]]), ev);
+        self.check(l, r);
+    }
+
+    /// 出力の検査 (組み込みでない種類だけ)
+    fn check(&mut self, l: &mut [f32], r: &mut [f32]) {
         // NaN は比較が偽になるので、`<=` で NaN・無限大・過大をまとめて弾く
         if self.guard && !l.iter().chain(r.iter()).all(|x| x.abs() <= GUARD_LIMIT) {
             l.fill(0.0);
@@ -908,6 +934,7 @@ impl Limiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::CTRL;
     use crate::synth::rand;
     use std::f32::consts::TAU;
 
@@ -925,7 +952,7 @@ mod tests {
                 frame: f as u64,
             };
             fx.control(&ctx);
-            let mut sc = [[0f32; CTRL]; 2];
+            let mut sc = [[0f32; MAX_BLOCK]; 2];
             if let Some(k) = key {
                 sc[0][..n].copy_from_slice(&k[f..f + n]);
                 sc[1][..n].copy_from_slice(&k[f..f + n]);

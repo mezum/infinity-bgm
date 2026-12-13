@@ -7,7 +7,10 @@
 //! - `ibgm_create(kind, sr, seed, pp, pn, tp, tn) -> u64`: 種類の番号 (マニフェストの並び) の実行時のものを作る。
 //!   パラメータは `params()` の並びで (`pp`, `pn` バイト。符号化は [`decode_params`])、トリガーは u64 の並び (`tp`, `tn` 個)。
 //!   成功は 0、失敗はエラー文の (ptr << 32 | len)
-//! - `ibgm_io() -> ptr`: 入出力のバッファ `[f32; 4 * MAX_BLOCK]` (l, r, sc の l, sc の r)
+//! - `ibgm_io() -> ptr`: 入出力のバッファ `[f32; 4 * MAX_BLOCK]` (l, r, sc の l, sc の r) と、その後ろに出来事の欄
+//!   `[[u32; 8]; MAX_EVENTS]` (符号化は [`encode_event`])
+//! - `ibgm_run(n, flags, nev)`: 本体の描画はこれだけを呼ぶ。出来事の欄の nev 個を挟みながら n サンプルを
+//!   `Effect::run` (io の l・r をその場で) か `Instrument::run` (io の l・r に書く) に渡す。flags の 1 = sc あり
 //! - `ibgm_set(i, v)`・`ibgm_control(sr, spb, beat, frame)`
 //! - エフェクト: `ibgm_process(n, flags, sr, spb, beat, frame, cframe)` (io の l・r をその場で)
 //! - 音源: `ibgm_note_on(id, midi (NaN なら None), vel, legato, len, pre)`・`ibgm_note_off(id)`・
@@ -22,7 +25,8 @@
 //! `param <名前> <num|int|bool|text|choice> <既定値> [<選択肢>…]` (param は直前の種類のもの)
 
 use crate::{
-    Ctx, Effect, Instrument, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Source, Value,
+    BlockEvent, Ctx, Effect, Instrument, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Source,
+    Value,
 };
 use std::cell::UnsafeCell;
 
@@ -39,6 +43,8 @@ struct Guest {
     /// 返す文字列 (マニフェスト・エラー) を置いておく
     msg: String,
     ctx: Ctx,
+    /// `ibgm_run` の出来事 (読み直した写し)
+    ev: Vec<(u32, BlockEvent)>,
 }
 
 /// wasm32 はスレッドが無く、本体は呼び出しを重ねないので、可変の大域を直に使う
@@ -47,7 +53,19 @@ struct Global<T>(UnsafeCell<T>);
 unsafe impl<T> Sync for Global<T> {}
 
 static G: Global<Option<Guest>> = Global(UnsafeCell::new(None));
-static IO: Global<[f32; 4 * MAX_BLOCK]> = Global(UnsafeCell::new([0.0; 4 * MAX_BLOCK]));
+/// `ibgm_run` で 1 回に渡せる出来事の数の上限 (超えるときは本体が `set`・`control`・`process` などに分けて呼ぶ)
+pub const MAX_EVENTS: usize = 512;
+
+#[repr(C)]
+struct Io {
+    audio: [f32; 4 * MAX_BLOCK],
+    ev: [[u32; 8]; MAX_EVENTS],
+}
+
+static IO: Global<Io> = Global(UnsafeCell::new(Io {
+    audio: [0.0; 4 * MAX_BLOCK],
+    ev: [[0; 8]; MAX_EVENTS],
+}));
 
 #[allow(clippy::mut_from_ref)]
 fn g() -> &'static mut Guest {
@@ -55,9 +73,60 @@ fn g() -> &'static mut Guest {
     unsafe { (*G.0.get()).as_mut().expect("ibgm_init の前") }
 }
 
-fn io() -> &'static mut [f32; 4 * MAX_BLOCK] {
+fn io() -> &'static mut Io {
     // SAFETY: g() と同じ
     unsafe { &mut *IO.0.get() }
+}
+
+/// 出来事の符号: 8 語 = [at, 種類, 中身 6 語] (f32 はビット列、f64・u64 は下位・上位の 2 語。音高の None は NaN)
+pub fn encode_event(at: u32, e: &BlockEvent) -> [u32; 8] {
+    let lo_hi = |x: u64| [x as u32, (x >> 32) as u32];
+    match *e {
+        BlockEvent::Set(i, v) => [at, 0, i, v.to_bits(), 0, 0, 0, 0],
+        BlockEvent::Control(c) => {
+            let [b0, b1] = lo_hi(c.beat.to_bits());
+            let [f0, f1] = lo_hi(c.frame);
+            [at, 1, c.sr.to_bits(), c.spb.to_bits(), b0, b1, f0, f1]
+        }
+        BlockEvent::NoteOn {
+            id,
+            midi,
+            vel,
+            legato,
+            len,
+            pre,
+        } => {
+            let m = midi.unwrap_or(f32::NAN).to_bits();
+            [at, 2, id, m, vel.to_bits(), legato as u32, len, pre]
+        }
+        BlockEvent::NoteOff(id) => [at, 3, id, 0, 0, 0, 0, 0],
+    }
+}
+
+/// [`encode_event`] の逆 (知らない種類は None)
+pub fn decode_event(w: &[u32; 8]) -> Option<(u32, BlockEvent)> {
+    let f = f32::from_bits;
+    let u64_of = |lo: u32, hi: u32| lo as u64 | (hi as u64) << 32;
+    let e = match w[1] {
+        0 => BlockEvent::Set(w[2], f(w[3])),
+        1 => BlockEvent::Control(Ctx {
+            sr: f(w[2]),
+            spb: f(w[3]),
+            beat: f64::from_bits(u64_of(w[4], w[5])),
+            frame: u64_of(w[6], w[7]),
+        }),
+        2 => BlockEvent::NoteOn {
+            id: w[2],
+            midi: Some(f(w[3])).filter(|m| !m.is_nan()),
+            vel: f(w[4]),
+            legato: w[5] != 0,
+            len: w[6],
+            pre: w[7],
+        },
+        3 => BlockEvent::NoteOff(w[2]),
+        _ => return None,
+    };
+    Some((w[0], e))
 }
 
 fn pack(s: &str) -> u64 {
@@ -117,6 +186,7 @@ pub fn init(register: fn(&mut Registry) -> Result<(), String>) -> u64 {
             rt: None,
             msg: m,
             ctx,
+            ev: vec![],
         })
     };
     pack(&g().msg)
@@ -226,7 +296,25 @@ pub unsafe fn create(
 }
 
 pub fn io_ptr() -> *mut f32 {
-    io().as_mut_ptr()
+    io().audio.as_mut_ptr()
+}
+
+pub fn run(n: u32, flags: u32, nev: u32) {
+    let g = g();
+    let io = io();
+    g.ev.clear();
+    let nev = (nev as usize).min(MAX_EVENTS);
+    g.ev.extend(io.ev[..nev].iter().filter_map(decode_event));
+    let n = (n as usize).min(MAX_BLOCK);
+    let (l, rest) = io.audio.split_at_mut(MAX_BLOCK);
+    let (r, sc) = rest.split_at_mut(MAX_BLOCK);
+    let (sl, sr) = sc.split_at(MAX_BLOCK);
+    let sc = (flags & 1 != 0).then(|| [&sl[..n], &sr[..n]]);
+    match &mut g.rt {
+        Some(Rt::Fx(f)) => f.run(&mut l[..n], &mut r[..n], sc, &g.ev),
+        Some(Rt::Inst(x)) => x.run(&mut l[..n], &mut r[..n], &g.ev),
+        None => {}
+    }
 }
 
 pub fn set(i: u32, v: f32) {
@@ -262,7 +350,7 @@ pub fn process(n: u32, flags: u32, sr: f32, spb: f32, beat: f64, frame: u64, cfr
     }
     let has_sc = flags & 1;
     let n = (n as usize).min(MAX_BLOCK);
-    let (l, rest) = io().split_at_mut(MAX_BLOCK);
+    let (l, rest) = io().audio.split_at_mut(MAX_BLOCK);
     let (r, sc) = rest.split_at_mut(MAX_BLOCK);
     let (sl, sr_) = sc.split_at(MAX_BLOCK);
     let sc = (has_sc != 0).then(|| [&sl[..n], &sr_[..n]]);
@@ -289,7 +377,7 @@ pub fn render(n: u32, flags: u32, sr: f32, spb: f32, beat: f64, cframe: u64) {
         control(sr, spb, beat, cframe);
     }
     let n = (n as usize).min(MAX_BLOCK);
-    let (l, rest) = io().split_at_mut(MAX_BLOCK);
+    let (l, rest) = io().audio.split_at_mut(MAX_BLOCK);
     if let Some(Rt::Inst(x)) = &mut g().rt {
         x.render(&mut l[..n], &mut rest[..n]);
     }
@@ -327,6 +415,10 @@ macro_rules! export_plugin {
             #[unsafe(no_mangle)]
             extern "C" fn ibgm_io() -> *mut f32 {
                 g::io_ptr()
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_run(n: u32, flags: u32, nev: u32) {
+                g::run(n, flags, nev)
             }
             #[unsafe(no_mangle)]
             extern "C" fn ibgm_set(i: u32, v: f32) {
@@ -410,5 +502,44 @@ mod tests {
         let b = encode_params(&p);
         assert_eq!(decode_params(D, &b).unwrap(), p);
         assert!(decode_params(D, &b[..b.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn events_roundtrip() {
+        let ctx = Ctx {
+            sr: 48_000.0,
+            spb: 22_153.8,
+            beat: 1_234.567_890_123,
+            frame: (1 << 40) + 7,
+        };
+        for (at, e) in [
+            (0, BlockEvent::Set(3, -0.25)),
+            (32, BlockEvent::Control(ctx)),
+            (
+                40,
+                BlockEvent::NoteOn {
+                    id: 9,
+                    midi: Some(61.5),
+                    vel: 0.8,
+                    legato: true,
+                    len: 4800,
+                    pre: 12,
+                },
+            ),
+            (
+                41,
+                BlockEvent::NoteOn {
+                    id: 10,
+                    midi: None,
+                    vel: 1.0,
+                    legato: false,
+                    len: 1,
+                    pre: 0,
+                },
+            ),
+            (255, BlockEvent::NoteOff(9)),
+        ] {
+            assert_eq!(decode_event(&encode_event(at, &e)), Some((at, e)));
+        }
     }
 }

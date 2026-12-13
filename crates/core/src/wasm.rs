@@ -9,10 +9,10 @@
 //! - 第三者のものだけ、1 回の呼び出しに時間の上限 (epoch。約 1 秒) を掛ける。組み込みは掛けない (約 1 割遅くなるため)。
 //! - メモリの上限はインスタンスごとに 64 MiB。
 
-use ibgm_sdk::guest::encode_params;
+use ibgm_sdk::guest::{MAX_EVENTS, encode_event, encode_params};
 use ibgm_sdk::{
-    Ctx, Effect, EffectKind, Instrument, InstrumentKind, MAX_BLOCK, Param, ParamDesc, ParamMap,
-    SDK_VERSION, Source,
+    BlockEvent, Ctx, Effect, EffectKind, Instrument, InstrumentKind, MAX_BLOCK, Param, ParamDesc,
+    ParamMap, SDK_VERSION, Source,
 };
 use std::sync::{Arc, LazyLock};
 use wasmtime::{
@@ -21,6 +21,8 @@ use wasmtime::{
 
 /// インスタンスごとのメモリの上限
 const MAX_MEMORY: usize = 64 << 20;
+/// io の大きさ (音声 4 本と出来事の欄。`ibgm_sdk::guest` の `Io`)
+const IO_BYTES: usize = 4 * MAX_BLOCK * 4 + MAX_EVENTS * 32;
 /// 第三者のものの 1 回の呼び出しの時間の上限 (epoch の刻み 10 ms × 100)
 const DEADLINE_TICKS: u64 = 100;
 
@@ -255,6 +257,8 @@ struct Rt {
 type CreateArgs = (u32, f32, u32, u32, u32, u32, u32);
 /// `ibgm_process` の引数 (n, flags, sr, spb, beat, frame, cframe)
 type ProcessArgs = (u32, u32, f32, f32, f64, u64, u64);
+/// `ibgm_run` の引数 (n, flags, nev)
+type RunArgs = (u32, u32, u32);
 
 /// ゲストが公開する関数
 struct Funcs {
@@ -267,6 +271,7 @@ struct Funcs {
     note_on: TypedFunc<(u32, f32, f32, u32, u32, u32), ()>,
     note_off: TypedFunc<u32, ()>,
     render: TypedFunc<(u32, u32, f32, f32, f64, u64), ()>,
+    run: TypedFunc<RunArgs, ()>,
 }
 
 impl Rt {
@@ -298,6 +303,7 @@ impl Rt {
             note_on: f!("ibgm_note_on"),
             note_off: f!("ibgm_note_off"),
             render: f!("ibgm_render"),
+            run: f!("ibgm_run"),
         };
         let mut rt = Rt {
             f,
@@ -310,7 +316,7 @@ impl Rt {
             pending: None,
         };
         rt.io = rt.call(|_, s| io.call(s, ()))? as usize;
-        if rt.io + 4 * MAX_BLOCK * 4 > rt.mem.data_size(&rt.store) {
+        if rt.io + IO_BYTES > rt.mem.data_size(&rt.store) {
             return Err("ibgm_io の位置がメモリの外です".into());
         }
         Ok(rt)
@@ -332,7 +338,7 @@ impl Rt {
     }
 
     /// 実行中の呼び出し。トラップしたら以後は無音にして 1 回だけ知らせる
-    fn run<T>(
+    fn exec<T>(
         &mut self,
         f: impl FnOnce(&Funcs, &mut Store<StoreLimits>) -> wasmtime::Result<T>,
     ) -> bool {
@@ -427,7 +433,7 @@ impl Rt {
     /// 載せ損ねた control を先に送る (control の後の set・ノートは、control の後に届かないといけない)
     fn flush(&mut self) {
         if let Some(c) = self.pending.take() {
-            self.run(|f, s| f.control.call(s, (c.sr, c.spb, c.beat, c.frame)));
+            self.exec(|f, s| f.control.call(s, (c.sr, c.spb, c.beat, c.frame)));
         }
     }
 
@@ -438,7 +444,44 @@ impl Rt {
 
     fn set_param(&mut self, index: usize, v: f32) {
         self.flush();
-        self.run(|f, s| f.set.call(s, (index as u32, v)));
+        self.exec(|f, s| f.set.call(s, (index as u32, v)));
+    }
+
+    /// 出来事を挟んだブロックを 1 回の呼び出し (`ibgm_run`) で。input なら l・r (と sc) を io に書く (音源は書かない)。
+    /// 出来事が欄に入らなければ何もせず false (呼び出し側が分けて呼ぶ)
+    fn run_block(
+        &mut self,
+        l: &mut [f32],
+        r: &mut [f32],
+        input: bool,
+        sc: Option<[&[f32]; 2]>,
+        ev: &[(u32, BlockEvent)],
+    ) -> bool {
+        if ev.len() > MAX_EVENTS {
+            return false;
+        }
+        self.flush();
+        let n = l.len().min(MAX_BLOCK);
+        match (input, sc) {
+            (true, Some([a, b])) => self.write_io(&[&l[..n], &r[..n], a, b]),
+            (true, None) => self.write_io(&[&l[..n], &r[..n]]),
+            _ => {}
+        }
+        let at = self.io + 4 * MAX_BLOCK * 4;
+        let d = &mut self.mem.data_mut(&mut self.store)[at..at + ev.len() * 32];
+        for (w, (t, e)) in d.as_chunks_mut::<32>().0.iter_mut().zip(ev) {
+            for (b, x) in w.as_chunks_mut::<4>().0.iter_mut().zip(encode_event(*t, e)) {
+                *b = x.to_le_bytes();
+            }
+        }
+        let (n, sc) = (n as u32, sc.is_some() as u32);
+        if self.exec(|f, s| f.run.call(s, (n, sc, ev.len() as u32))) {
+            self.read_io(l, r);
+        } else {
+            l.fill(0.0);
+            r.fill(0.0);
+        }
+        true
     }
 }
 
@@ -465,7 +508,7 @@ impl Effect for Rt {
         }
         let (flags, cf) = self.take_ctl();
         let flags = flags | sc.is_some() as u32;
-        if self.run(|f, s| {
+        if self.exec(|f, s| {
             f.process
                 .call(s, (n as u32, flags, c.sr, c.spb, c.beat, c.frame, cf))
         }) {
@@ -475,17 +518,28 @@ impl Effect for Rt {
             r.fill(0.0);
         }
     }
+    fn run(
+        &mut self,
+        l: &mut [f32],
+        r: &mut [f32],
+        sc: Option<[&[f32]; 2]>,
+        ev: &[(u32, BlockEvent)],
+    ) {
+        if !self.run_block(l, r, true, sc, ev) {
+            ibgm_sdk::run_effect(self, l, r, sc, ev);
+        }
+    }
 }
 
 impl Instrument for Rt {
     fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32, pre: u32) {
         self.flush();
         let m = midi.unwrap_or(f32::NAN);
-        self.run(|f, s| f.note_on.call(s, (id, m, vel, legato as u32, len, pre)));
+        self.exec(|f, s| f.note_on.call(s, (id, m, vel, legato as u32, len, pre)));
     }
     fn note_off(&mut self, id: u32) {
         self.flush();
-        self.run(|f, s| f.note_off.call(s, id));
+        self.exec(|f, s| f.note_off.call(s, id));
     }
     fn set(&mut self, index: usize, v: f32) {
         self.set_param(index, v);
@@ -504,11 +558,16 @@ impl Instrument for Rt {
             frame: 0,
         });
         let (flags, cf) = self.take_ctl();
-        if self.run(|f, s| f.render.call(s, (n as u32, flags, c.sr, c.spb, c.beat, cf))) {
+        if self.exec(|f, s| f.render.call(s, (n as u32, flags, c.sr, c.spb, c.beat, cf))) {
             self.read_io(l, r);
         } else {
             l.fill(0.0);
             r.fill(0.0);
+        }
+    }
+    fn run(&mut self, l: &mut [f32], r: &mut [f32], ev: &[(u32, BlockEvent)]) {
+        if !self.run_block(l, r, false, None, ev) {
+            ibgm_sdk::run_instrument(self, l, r, ev);
         }
     }
 }
@@ -564,7 +623,38 @@ mod tests {
         }
     }
 
-    /// WASM の eq はネイティブとほぼ同じ音 (数学関数の実装の違いの分だけずれてよい)
+    /// 256 ずつ run で (制御ブロックごとに mid_freq の set と control)。many なら出来事を欄 (MAX_EVENTS) より多くして、
+    /// 分けて呼ぶ道を通す
+    fn run256(e: &mut dyn Effect, x: &[f32], many: bool) -> Vec<f32> {
+        let (mut l, mut r) = (x.to_vec(), x.to_vec());
+        for (b, (bl, br)) in l
+            .chunks_mut(MAX_BLOCK)
+            .zip(r.chunks_mut(MAX_BLOCK))
+            .enumerate()
+        {
+            let mut ev = vec![];
+            for j in 0..bl.len().div_ceil(CTRL) {
+                let (at, frame) = ((j * CTRL) as u32, (b * MAX_BLOCK + j * CTRL) as u64);
+                for _ in 0..if many { 70 } else { 1 } {
+                    ev.push((at, BlockEvent::Set(4, 300.0 + frame as f32 * 0.1)));
+                }
+                let ctx = Ctx {
+                    sr: 48_000.0,
+                    spb: 24_000.0,
+                    beat: frame as f64 / 24_000.0,
+                    frame,
+                };
+                ev.push((at, BlockEvent::Control(ctx)));
+            }
+            assert_eq!(ev.len() > MAX_EVENTS, many && bl.len() == MAX_BLOCK);
+            e.run(bl, br, None, &ev);
+        }
+        assert_eq!(l, r);
+        l
+    }
+
+    /// WASM の eq はネイティブとほぼ同じ音 (数学関数の実装の違いの分だけずれてよい)。
+    /// 32 ずつの control・process でも、256 ずつの run (オートメーションあり、出来事が欄に入らないときも) でも
     #[test]
     fn wasm_eq_close_to_native() {
         let w = builtin();
@@ -573,15 +663,27 @@ mod tests {
         p.0[1].1 = Value::Num(-6.0);
         p.0[10].1 = Value::Num(300.0);
         let native = ibgm_fx::KINDS.iter().find(|k| k.name() == "eq").unwrap();
+        let close = |a: &[f32], b: &[f32]| {
+            assert!(a.iter().any(|v| v.abs() > 0.1));
+            let d = a
+                .iter()
+                .zip(b)
+                .map(|(x, y)| (x - y).abs())
+                .fold(0f32, f32::max);
+            assert!(d < 1e-4, "{d}");
+        };
         let a = run(&mut *k.create(&p, 48_000.0, vec![]).unwrap(), &tone());
         let b = run(&mut *native.create(&p, 48_000.0, vec![]).unwrap(), &tone());
-        assert!(a.iter().any(|v| v.abs() > 0.1));
-        let d = a
-            .iter()
-            .zip(&b)
-            .map(|(x, y)| (x - y).abs())
-            .fold(0f32, f32::max);
-        assert!(d < 1e-4, "{d}");
+        close(&a, &b);
+        for many in [false, true] {
+            let a = run256(&mut *k.create(&p, 48_000.0, vec![]).unwrap(), &tone(), many);
+            let b = run256(
+                &mut *native.create(&p, 48_000.0, vec![]).unwrap(),
+                &tone(),
+                many,
+            );
+            close(&a, &b);
+        }
     }
 
     #[test]

@@ -4,6 +4,8 @@
 //! 中断は呼ぶのをやめる (drop する) だけ、スロットリングは呼び出し側がブロック間で sleep する。
 //! 制御レート処理 (オートメーション・係数更新) は絶対サンプル位置の 32 サンプル境界で行うので、
 //! ブロックサイズに関係なく同じ譜面からは同じ PCM が出る。
+//! 内部では `MAX_BLOCK` (256) サンプルずつ描き、音源・エフェクトには制御ブロックの頭の `set`・`control` と
+//! ノートのイベントを出来事の列にして 1 回で渡す (`Effect::run`・`Instrument::run`。WASM の呼び出しを減らすため)。
 
 use crate::fx::{BandLimit, Fx, FxSpec, Limiter, ScBuf};
 use crate::score::{
@@ -12,7 +14,7 @@ use crate::score::{
 };
 use crate::synth::{new_instrument, param_index};
 use ibgm_sdk::Instrument as InstrumentRt;
-use ibgm_sdk::Source;
+use ibgm_sdk::{BlockEvent, MAX_BLOCK, Source};
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
@@ -81,6 +83,11 @@ mod mxcsr {
 }
 /// 制御レートの間隔 (サンプル)
 pub(crate) const CTRL: usize = ibgm_sdk::CTRL;
+/// 1 回に描く長さ (`MAX_BLOCK`) の中の制御ブロックの数
+const SUB: usize = MAX_BLOCK / CTRL;
+
+/// 音源・エフェクトに 1 回で渡す出来事の列 (`(ブロックの頭からの位置, 出来事)`)
+type Events = Vec<(u32, BlockEvent)>;
 
 /// 制御レートで音源・エフェクトに渡す状態 (プラグインと同じ型)
 #[doc(hidden)] // DJ のミキサー (ibgm-player) 用
@@ -356,6 +363,11 @@ struct TrackRt {
     /// fx の前の入力ゲイン (目標値と、~5ms で追従する現在値)
     input: f32,
     gi: f32,
+    /// いま描いているブロックの、制御ブロックごとの (volume, pan, input)
+    vpi: [(f32, f32, f32); SUB],
+    /// いま描いているブロックの音源・エフェクト (fx の並び) への出来事
+    inst_ev: Events,
+    fx_ev: Vec<Events>,
 }
 
 /// 譜面を解決した結果の時間軸情報
@@ -552,8 +564,17 @@ pub struct Renderer {
     /// リミッタの前の帯域制限 (20 Hz〜20 kHz。譜面に依らず常に)
     band: BandLimit,
     limiter: Limiter,
+    /// 渡し終えたフレーム数
     pos: u64,
-    ctx: Ctx,
+    sr: f32,
+    /// 描いたブロック (インターリーブ、`MAX_BLOCK` フレーム) と、その中の渡し終えた位置・長さ
+    buf: [f32; 2 * MAX_BLOCK],
+    buf_at: usize,
+    buf_len: usize,
+    /// マスターのエフェクトへの出来事
+    master_ev: Vec<Events>,
+    /// 計測用 (`render_stems`): いまのブロックのトラックごとの寄与 (インターリーブ)。使わないときは空
+    stems: Vec<[f32; 2 * MAX_BLOCK]>,
 }
 
 /// 一括レンダリングの結果
@@ -637,6 +658,9 @@ impl Renderer {
                 gr: 0.0,
                 input: 1.0,
                 gi: 1.0,
+                vpi: [(0.0, 0.0, 0.0); SUB],
+                inst_ev: vec![],
+                fx_ev: vec![vec![]; t.fx.len()],
             });
         }
         for t in &mut tracks {
@@ -687,16 +711,11 @@ impl Renderer {
                 .collect(),
             mood: score.mood,
         };
-        let ctx = Ctx {
-            sr,
-            spb: 0.0,
-            beat: 0.0,
-            frame: 0,
-        };
         Ok(Renderer {
             tl: res.tl,
             meta,
-            sc: vec![[[0.0; CTRL]; 2]; tracks.len()],
+            sc: vec![[[0.0; MAX_BLOCK]; 2]; tracks.len()],
+            master_ev: vec![vec![]; master_fx.len()],
             tracks,
             order,
             master_fx,
@@ -707,7 +726,11 @@ impl Renderer {
             band: BandLimit::new(sr),
             limiter: Limiter::new(sr),
             pos: 0,
-            ctx,
+            sr,
+            buf: [0.0; 2 * MAX_BLOCK],
+            buf_at: 0,
+            buf_len: 0,
+            stems: vec![],
         })
     }
 
@@ -734,45 +757,38 @@ impl Renderer {
     }
 
     /// `out` (インターリーブ L/R) を埋め、書いたフレーム数を返す。曲の終端に達したら 0。
-    /// ヒープ確保はしない。
+    /// ヒープ確保は (出来事の列が最初に伸びるとき以外) しない。
     pub fn render_block(&mut self, out: &mut [f32]) -> usize {
+        self.deliver(out, |_, _, _, _| {})
+    }
+
+    /// `out` を描いたブロックから埋める。`stem(位置, 渡すブロックの中の位置, 長さ)` は計測用
+    fn deliver(
+        &mut self,
+        out: &mut [f32],
+        mut stem: impl FnMut(&Self, usize, usize, usize),
+    ) -> usize {
         let _ftz = FtzGuard::new();
         let frames = ((out.len() / 2) as u64).min(self.meta.total_frames - self.pos) as usize;
         let mut done = 0;
         while done < frames {
-            let n = (CTRL - (self.pos as usize % CTRL)).min(frames - done);
-            if self.pos.is_multiple_of(CTRL as u64) {
-                self.control();
+            if self.buf_at == self.buf_len {
+                self.render_chunk();
             }
-            self.ctx.frame = self.pos;
-            let (mut ml, mut mr) = ([0f32; CTRL], [0f32; CTRL]);
-            for &ti in &self.order {
-                self.tracks[ti].process(self.pos, n, &self.ctx, &mut self.sc, ti);
-            }
-            // 合計は常に譜面の順 (処理順に依らず同じ PCM にする)
-            for (t, b) in self.tracks.iter_mut().zip(&self.sc) {
-                t.mix(n, b, &mut ml, &mut mr);
-            }
-            for fx in &mut self.master_fx {
-                fx.process_sc(&mut ml[..n], &mut mr[..n], &self.sc, &self.ctx);
-            }
-            for i in 0..n {
-                self.master_gain += (self.master_vol - self.master_gain) * 0.004;
-                let (mut l, mut r) = (ml[i] * self.master_gain, mr[i] * self.master_gain);
-                self.band.process(&mut l, &mut r);
-                self.limiter.process(&mut l, &mut r, self.ceiling);
-                out[(done + i) * 2] = l;
-                out[(done + i) * 2 + 1] = r;
-            }
-            self.pos += n as u64;
-            done += n;
+            let k = (self.buf_len - self.buf_at).min(frames - done);
+            let b = &self.buf[self.buf_at * 2..(self.buf_at + k) * 2];
+            out[done * 2..(done + k) * 2].copy_from_slice(b);
+            stem(self, done, self.buf_at, k);
+            self.buf_at += k;
+            self.pos += k as u64;
+            done += k;
         }
         frames
     }
 
     /// 計測用 (テスト専用): `render_block` と同じ出力を `out` に書き、トラック `ti` の寄与 (volume / pan 後・マスター前)
     /// を `stems[group[ti]]` (インターリーブ L/R、`out` と同じ長さ) に足す。`group[ti]` が `stems.len()` 以上なら捨てる。
-    /// マスター前の合計は全トラックを同じグループにすれば得られる
+    /// マスター前の合計は全トラックを同じグループにすれば得られる。曲頭からこれだけで描くこと
     #[cfg(any(test, feature = "test-util"))]
     #[doc(hidden)]
     pub fn render_stems(
@@ -781,89 +797,95 @@ impl Renderer {
         group: &[usize],
         stems: &mut [Vec<f32>],
     ) -> usize {
-        let _ftz = FtzGuard::new();
-        let frames = ((out.len() / 2) as u64).min(self.meta.total_frames - self.pos) as usize;
+        if self.stems.is_empty() {
+            self.stems = vec![[0.0; 2 * MAX_BLOCK]; self.tracks.len()];
+        }
+        let frames = (out.len() / 2).min((self.meta.total_frames - self.pos) as usize);
         for s in stems.iter_mut() {
             s[..frames * 2].fill(0.0);
         }
-        let mut done = 0;
-        while done < frames {
-            let n = (CTRL - (self.pos as usize % CTRL)).min(frames - done);
-            if self.pos.is_multiple_of(CTRL as u64) {
-                self.control();
-            }
-            self.ctx.frame = self.pos;
-            let (mut ml, mut mr) = ([0f32; CTRL], [0f32; CTRL]);
-            for &ti in &self.order {
-                self.tracks[ti].process(self.pos, n, &self.ctx, &mut self.sc, ti);
-            }
-            for (ti, (t, b)) in self.tracks.iter_mut().zip(&self.sc).enumerate() {
-                // 0 + x = x なので、トラックごとに足してから合計に足しても PCM は render_block と同じ
-                let (mut tl, mut tr) = ([0f32; CTRL], [0f32; CTRL]);
-                t.mix(n, b, &mut tl, &mut tr);
-                for i in 0..n {
-                    ml[i] += tl[i];
-                    mr[i] += tr[i];
-                }
+        self.deliver(out, |me, done, at, k| {
+            for (ti, t) in me.stems.iter().enumerate() {
                 if let Some(s) = stems.get_mut(group[ti]) {
-                    for i in 0..n {
-                        s[(done + i) * 2] += tl[i];
-                        s[(done + i) * 2 + 1] += tr[i];
+                    for i in 0..k * 2 {
+                        s[done * 2 + i] += t[at * 2 + i];
                     }
                 }
             }
-            for fx in &mut self.master_fx {
-                fx.process_sc(&mut ml[..n], &mut mr[..n], &self.sc, &self.ctx);
-            }
-            for i in 0..n {
-                self.master_gain += (self.master_vol - self.master_gain) * 0.004;
-                let (mut l, mut r) = (ml[i] * self.master_gain, mr[i] * self.master_gain);
-                self.band.process(&mut l, &mut r);
-                self.limiter.process(&mut l, &mut r, self.ceiling);
-                out[(done + i) * 2] = l;
-                out[(done + i) * 2 + 1] = r;
-            }
-            self.pos += n as u64;
-            done += n;
-        }
-        frames
+        })
     }
 
-    /// 制御レート処理: テンポ情報の更新とオートメーションの適用
-    fn control(&mut self) {
-        let (beat, bpm) = self.tl.at_frame(self.pos);
-        self.ctx.beat = beat;
-        self.ctx.spb = (60.0 / bpm) as f32 * self.ctx.sr;
-        let pos = self.pos;
-        for t in &mut self.tracks {
-            for l in &mut t.lanes {
-                if let Some(v) = l.value(pos) {
+    /// 次の `MAX_BLOCK` フレーム (曲の終わりでは残り) を `buf` に描く
+    fn render_chunk(&mut self) {
+        let p0 = self.pos;
+        let n = (self.meta.total_frames - p0).min(MAX_BLOCK as u64) as usize;
+        // 制御ブロックの頭ごとのテンポ (オートメーションは各トラック・マスターで出来事の列にする)
+        let mut ctxs = [Ctx::default(); SUB];
+        let ctxs = &mut ctxs[..n.div_ceil(CTRL)];
+        for (j, c) in ctxs.iter_mut().enumerate() {
+            let frame = p0 + (j * CTRL) as u64;
+            let (beat, bpm) = self.tl.at_frame(frame);
+            *c = Ctx {
+                sr: self.sr,
+                spb: (60.0 / bpm) as f32 * self.sr,
+                beat,
+                frame,
+            };
+        }
+        for &ti in &self.order {
+            self.tracks[ti].process(p0, n, ctxs, &mut self.sc, ti);
+        }
+        let mut vol = [0.0; SUB];
+        self.master_ev.iter_mut().for_each(Vec::clear);
+        for (j, c) in ctxs.iter().enumerate() {
+            let at = (j * CTRL) as u32;
+            for l in &mut self.master_lanes {
+                if let Some(v) = l.value(c.frame) {
                     match &l.target {
-                        Target::Volume => t.volume = v,
-                        Target::Pan => t.pan = v,
-                        Target::Input => t.input = v,
-                        Target::Inst(i) => t.inst.set(*i, v),
+                        Target::Volume => self.master_vol = v,
                         Target::Fx(i, name) => {
-                            t.fx[*i].set(name, v);
+                            if let Some(k) = self.master_fx[*i].index(name) {
+                                self.master_ev[*i].push((at, BlockEvent::Set(k as u32, v)));
+                            }
                         }
+                        _ => {}
                     }
                 }
             }
-            t.inst.control(&self.ctx);
-            t.fx.iter_mut().for_each(|f| f.control(&self.ctx));
+            vol[j] = self.master_vol;
+            for e in &mut self.master_ev {
+                e.push((at, BlockEvent::Control(*c)));
+            }
         }
-        for l in &mut self.master_lanes {
-            if let Some(v) = l.value(pos) {
-                match &l.target {
-                    Target::Volume => self.master_vol = v,
-                    Target::Fx(i, name) => {
-                        self.master_fx[*i].set(name, v);
-                    }
-                    _ => {}
+        let (mut ml, mut mr) = ([0f32; MAX_BLOCK], [0f32; MAX_BLOCK]);
+        // 合計は常に譜面の順 (処理順に依らず同じ PCM にする)
+        for (ti, (t, b)) in self.tracks.iter_mut().zip(&self.sc).enumerate() {
+            // 0 + x = x なので、トラックごとに足してから合計に足しても、直に足すのと同じ PCM
+            let (mut tl, mut tr) = ([0f32; MAX_BLOCK], [0f32; MAX_BLOCK]);
+            t.mix(n, b, &mut tl, &mut tr);
+            for i in 0..n {
+                ml[i] += tl[i];
+                mr[i] += tr[i];
+            }
+            if let Some(s) = self.stems.get_mut(ti) {
+                for i in 0..n {
+                    s[i * 2] = tl[i];
+                    s[i * 2 + 1] = tr[i];
                 }
             }
         }
-        self.master_fx.iter_mut().for_each(|f| f.control(&self.ctx));
+        for (fx, ev) in self.master_fx.iter_mut().zip(&self.master_ev) {
+            fx.run_sc(&mut ml[..n], &mut mr[..n], &self.sc, ev);
+        }
+        for i in 0..n {
+            self.master_gain += (vol[i / CTRL] - self.master_gain) * 0.004;
+            let (mut l, mut r) = (ml[i] * self.master_gain, mr[i] * self.master_gain);
+            self.band.process(&mut l, &mut r);
+            self.limiter.process(&mut l, &mut r, self.ceiling);
+            self.buf[i * 2] = l;
+            self.buf[i * 2 + 1] = r;
+        }
+        (self.buf_at, self.buf_len) = (0, n);
     }
 }
 
@@ -1004,55 +1026,90 @@ fn preroll(evs: &[Event], inst: &crate::score::Instrument, sr: f32) -> Vec<Event
 }
 
 impl TrackRt {
-    /// 音源 → fx を通し、結果を sc[me] に書く (volume / pan は mix で掛ける)
-    fn process(&mut self, pos: u64, n: usize, ctx: &Ctx, sc: &mut [ScBuf], me: usize) {
-        let [mut bl, mut br] = [[0f32; CTRL]; 2];
-        // 音源はノートのイベントの位置で区切ってブロックで描く
-        let mut i = 0;
-        while i < n {
-            let f = pos + i as u64;
-            let mut end = n;
-            while let Some(e) = self.events.get(self.ei) {
-                if e.frame > f {
-                    end = end.min((e.frame - pos) as usize);
-                    break;
+    /// p0 からの n フレームを、音源 → fx と通し、結果を sc[me] に書く (volume / pan は mix で掛ける)。
+    /// ctxs は制御ブロックの頭ごとの Ctx
+    fn process(&mut self, p0: u64, n: usize, ctxs: &[Ctx], sc: &mut [ScBuf], me: usize) {
+        // 制御ブロックごとに、オートメーション (set)・control・その中のノートのイベントの順に積む
+        self.inst_ev.clear();
+        self.fx_ev.iter_mut().for_each(Vec::clear);
+        for (j, c) in ctxs.iter().enumerate() {
+            let at = (j * CTRL) as u32;
+            for l in &mut self.lanes {
+                if let Some(v) = l.value(c.frame) {
+                    match &l.target {
+                        Target::Volume => self.volume = v,
+                        Target::Pan => self.pan = v,
+                        Target::Input => self.input = v,
+                        Target::Inst(i) => self.inst_ev.push((at, BlockEvent::Set(*i as u32, v))),
+                        Target::Fx(i, name) => {
+                            if let Some(k) = self.fx[*i].index(name) {
+                                self.fx_ev[*i].push((at, BlockEvent::Set(k as u32, v)));
+                            }
+                        }
+                    }
                 }
-                match e.ev {
-                    Ev::On {
-                        id,
-                        midi,
-                        vel,
-                        legato,
-                        len,
-                        pre,
-                    } => self.inst.note_on(id, midi, vel, legato, len, pre),
-                    Ev::Off { id } => self.inst.note_off(id),
-                }
+            }
+            self.vpi[j] = (self.volume, self.pan, self.input);
+            self.inst_ev.push((at, BlockEvent::Control(*c)));
+            for e in &mut self.fx_ev {
+                e.push((at, BlockEvent::Control(*c)));
+            }
+            let end = (c.frame + CTRL as u64).min(p0 + n as u64);
+            while let Some(e) = self.events.get(self.ei)
+                && e.frame < end
+            {
+                let at = e.frame.saturating_sub(p0) as u32;
+                self.inst_ev.push((
+                    at,
+                    match e.ev {
+                        Ev::On {
+                            id,
+                            midi,
+                            vel,
+                            legato,
+                            len,
+                            pre,
+                        } => BlockEvent::NoteOn {
+                            id,
+                            midi,
+                            vel,
+                            legato,
+                            len,
+                            pre,
+                        },
+                        Ev::Off { id } => BlockEvent::NoteOff(id),
+                    },
+                ));
                 self.ei += 1;
             }
-            self.inst.render(&mut bl[i..end], &mut br[i..end]);
-            i = end;
         }
+        let [mut bl, mut br] = [[0f32; MAX_BLOCK]; 2];
+        self.inst.run(&mut bl[..n], &mut br[..n], &self.inst_ev);
         for i in 0..n {
-            if self.gi != 1.0 || self.input != 1.0 {
-                self.gi += (self.input - self.gi) * 0.004;
-                if (self.gi - self.input).abs() < 1e-4 {
-                    self.gi = self.input;
+            let input = self.vpi[i / CTRL].2;
+            if self.gi != 1.0 || input != 1.0 {
+                self.gi += (input - self.gi) * 0.004;
+                if (self.gi - input).abs() < 1e-4 {
+                    self.gi = input;
                 }
                 bl[i] *= self.gi;
                 br[i] *= self.gi;
             }
         }
-        for fx in &mut self.fx {
-            fx.process_sc(&mut bl[..n], &mut br[..n], sc, ctx);
+        for (fx, ev) in self.fx.iter_mut().zip(&self.fx_ev) {
+            fx.run_sc(&mut bl[..n], &mut br[..n], sc, ev);
         }
         sc[me] = [bl, br];
     }
 
     /// volume / pan を掛けてマスターに足す
-    fn mix(&mut self, n: usize, b: &ScBuf, out_l: &mut [f32; CTRL], out_r: &mut [f32; CTRL]) {
-        let (tl, tr) = balance(self.volume, self.pan);
+    fn mix(&mut self, n: usize, b: &ScBuf, out_l: &mut [f32], out_r: &mut [f32]) {
+        let (mut tl, mut tr) = (0.0, 0.0);
         for i in 0..n {
+            if i % CTRL == 0 {
+                let (v, p, _) = self.vpi[i / CTRL];
+                (tl, tr) = balance(v, p);
+            }
             // 音量・パンの変化は ~5ms で滑らかに追従
             self.gl += (tl - self.gl) * 0.004;
             self.gr += (tr - self.gr) * 0.004;

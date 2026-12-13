@@ -81,6 +81,8 @@ struct EqFx {
     bq: Box<[[Biquad; 6]; 2]>,
     /// 係数を計算したときのパラメータ (係数の計算は重いので、変わったときだけ計算し直す)
     prev: Option<[f32; 12]>,
+    /// 前の control から set が来たか (来ていなければ比べもしない。WASM では比べるだけでも目立つ)
+    dirty: bool,
 }
 
 impl EffectKind for Eq {
@@ -113,6 +115,7 @@ impl EffectKind for Eq {
             p: v,
             bq: Box::new([[Biquad::default(); 6]; 2]),
             prev: None,
+            dirty: true,
         }))
     }
 }
@@ -120,10 +123,11 @@ impl EffectKind for Eq {
 impl Effect for EqFx {
     fn set(&mut self, i: usize, v: f32) {
         self.p[i] = v;
+        self.dirty = true;
     }
     fn control(&mut self, ctx: &Ctx) {
         let (p, sr) = (&self.p, ctx.sr);
-        if self.prev.as_ref() == Some(p) {
+        if !std::mem::take(&mut self.dirty) || self.prev.as_ref() == Some(p) {
             return;
         }
         for ch in self.bq.iter_mut() {
