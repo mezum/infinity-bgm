@@ -7,6 +7,8 @@
 //! - 時刻・`HashMap` の列挙順・大域の可変状態を使わない。テンポ・位置は [`Ctx`] で受け取る。
 //! - 失敗は `Result<_, String>` で返す (パニックに頼らない)。
 
+pub mod dj;
+
 /// この SDK の版。0.x の間は minor の違いを破壊的変更とみなす
 pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -238,6 +240,7 @@ pub struct Registry {
     effects: Vec<&'static dyn EffectKind>,
     oscs: Vec<&'static dyn OscKind>,
     instruments: Vec<&'static dyn InstrumentKind>,
+    transitions: Vec<&'static dyn dj::TransitionKind>,
 }
 
 impl Registry {
@@ -292,5 +295,18 @@ impl Registry {
     /// 登録順
     pub fn instruments(&self) -> impl Iterator<Item = &'static dyn InstrumentKind> + '_ {
         self.instruments.iter().copied()
+    }
+
+    /// 同じ名前の二重登録はエラー (後勝ちにしない)
+    pub fn add_transition(&mut self, kind: &'static dyn dj::TransitionKind) -> Result<(), String> {
+        if self.transition(kind.name()).is_some() {
+            return Err(format!("繋ぎ方 '{}' は登録済みです", kind.name()));
+        }
+        self.transitions.push(kind);
+        Ok(())
+    }
+
+    pub fn transition(&self, name: &str) -> Option<&'static dyn dj::TransitionKind> {
+        self.transitions.iter().copied().find(|k| k.name() == name)
     }
 }

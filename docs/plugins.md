@@ -555,6 +555,22 @@ GUI・CLI:
 - 選択肢・`--transition`・USAGE の一覧・日本語名は登録簿から出す (`label:` をデータに持つ)。
 - 手書きの 2 か所 (ui.rs:51・main.rs:20) は無くなる。
 
+段 6 で実装した形は D2 寄りの trait で、中身は D1 の「設計図」に近い (4.1.23)。
+
+#### 3.3.1 繋ぎ方プラグインの書き方 (段 6 の形)
+
+1. クレートを作る。依存は `ibgm-sdk` だけ。組み込みの種類 (`crates/transitions`) も同じ形で書かれている。
+2. `ibgm_sdk::dj::TransitionKind` を実装する (状態を持たない。時刻・乱数・ファイルを使わない):
+   - 名前 (第三者は `作者/名前`)・表示名・区分 (`Link`)。区分で本体の扱い (B が入る小節・テンポの寄せ方・重ねる条件) が決まる。
+   - いつ始めるか: `lens` (長さの候補)・`start` (開始小節)・`fits` (成立するか)。スキップ・開始位置を過ぎたときの扱いは本体。
+   - `span`: B が入る拍と終わる拍 (開始からの A の拍数)。
+   - `filters`・`send`: デッキに挿すエフェクト (エフェクトの登録簿の名前と、既定値から変えるパラメータ)。
+   - `automation`: 32 サンプルごとの目標値 (各デッキのフェーダー・アイソレータ、フィルタのカットオフと掛かり具合、送りのウェット・ドライ・出力)。
+   - A の再生位置を動かすなら `moves` を真にして `a_pos`。
+   - 自動選択に入れるなら `auto` を真にして `weight` (既定は入らない。`--transition` で指定したときだけ使う)。
+3. `pub fn register(r: &mut Registry) -> Result<(), String>` で `r.add_transition(&種類)`。本体の `crates/player/src/dj.rs` の `registry()` に 1 行足す。
+   (区切り 1 の時点では `--transition` は組み込みの 7 種しか引けない。登録簿から引くのは区切り 4。)
+
 ### 3.4 作曲手法: 枠・ジャンル・部品の 3 層
 
 #### 3.4.1 層の分け方
@@ -1831,6 +1847,95 @@ genres:
   - Windows の check も流した。
   - `bench` は main と交互に回した。負荷 2 前後で 28.1x (main) → 28.2x。
     負荷の高い間 (統括の全テスト中) は、24.3x・26.6x → 21.4x・24.0x と揺れた。
+
+#### 4.1.23 段 6 の実施の記録 (区切り 1: 繋ぎ方の trait と、filter_sweep・echo_out の移行)
+
+**入ったもの**:
+
+- `ibgm-sdk` の `dj` モジュール: `TransitionKind` (trait)・`Link`・`Bars`・`Fit`・`Pos`・`Automation`・`FxReq`・`FADE`・`ramp`・`smooth`。
+  `Registry::{add_transition, transition}`。
+- `crates/transitions` (`ibgm-transitions`、依存は `ibgm-sdk` だけ): `filter_sweep`・`echo_out`。
+- `ibgm-player`: 繋ぎ方の登録簿 `dj::registry()`。本体 (`Transition`・`choose`・表示) は **7 種すべてを trait を通して**扱う。
+  まだ移していない 5 種は、dj.rs の中の一時的な実装 `Legacy` (同じ trait) が今までの分岐を持つ。`TransitionKind` (enum) は種類を指す値として残し、
+  `def()` で設計図を引く (移した種類は登録簿から、残りは `Legacy`)。
+- `ibgm-core`: `Fx::from_kind` (登録簿の種類とパラメータからデッキのエフェクトを作る。出力の検査は組み込みでない種類だけ)。
+
+**trait の形** (`crates/sdk/src/dj.rs`):
+
+```rust
+pub trait TransitionKind: Send + Sync {
+    fn name(&self) -> &str;                                   // --transition の名前 (第三者は 作者/名前)
+    fn label(&self) -> &str;                                  // 表示名
+    fn link(&self) -> Link;                                   // Overlap / Tail / Clean
+    fn auto(&self) -> bool { false }                          // 自動選択の候補に入るか
+    fn weight(&self, fit: &Fit) -> f64 { 0.0 }                // 自動選択の重み (相性で補正した値)
+    fn fallback(&self, fit: &Fit) -> &str { "cut" }           // 成立しないときに代わりに試す種類
+    fn lens(&self, q: &Bars) -> Vec<usize> { vec![0] }        // 長さの候補 (小節)
+    fn start(&self, q: &Bars, len: usize) -> usize;           // 開始小節
+    fn fits(&self, q: &Bars, s: usize, len: usize) -> bool;   // 成立するか
+    fn span(&self, bl: f64, len: usize, overlap: f64, hold: f64) -> (f64, f64); // B が入る x・終わる x (拍)
+    fn holds(&self) -> bool { false }                         // B が届くまでループで待つ (roll)
+    fn filters(&self) -> [Option<FxReq>; 2] { [None, None] }  // A・B のデッキのフィルタ
+    fn send(&self) -> Option<FxReq> { None }                  // A の送り (ディレイ・リバーブ)
+    fn automation(&self, p: &Pos, u: &mut Automation);        // 32 サンプルごとの目標値 (フェーダー・アイソレータ・カットオフ・ウェット)
+    fn band_headroom(&self) -> bool { false }                 // 重なる帯域の割合だけヘッドルームを取る (long_mix)
+    fn moves(&self) -> bool { false }                         // A の再生位置が飛ぶ (scratch・roll)
+    fn a_pos(&self, p: &Pos) -> f64 { p.a0 + p.x }            // A の拍位置 (moves のときだけサンプルごとに呼ぶ)
+}
+pub struct Bars { pub bars, pub mix_out, pub skip, pub forced, pub b_intro, pub b_setup, pub loop_bars: Option<usize> }
+pub struct Fit { pub double_time: bool, pub key_ok: bool, pub tempo_ok: bool, pub cents: f64 }
+pub struct Pos { pub x, pub a0, pub bl, pub enter, pub end, pub hold: f64, pub len: usize, pub entered: bool }
+pub struct FxReq { pub kind: &'static str, pub params: &'static [(&'static str, Param)] }   // エフェクトの登録簿の名前と、既定値から変える値
+```
+
+**形の理由と、計画 (3.3 の案 D1・D2) から変えた点**:
+
+1. **trait にした (D2 寄り) が、中身は「繋ぎの設計図」を返すだけにした**。種類は状態を持たない (実行時のオブジェクトを作らない)。
+   曲線・再生位置は x (拍) の純粋な関数で、デッキの読み出し・伸縮・歩み寄り・ヘッドルーム・リミッタ・帯域制限・抽選は本体に残した。
+   D2 の懸念 (`Transition` の 30 フィールドが境界に出る) は、境界に出すのを位置 (`Pos`) と状況 (`Bars`・`Fit`) の数値だけにして避けた。
+   大半のメソッドは宣言 (長さ・開始・成立・エフェクトの要求) なので、D1 のデータのトランジションは「YAML を読む `TransitionKind` の実装 1 つ」として後から足せる (別の道にしない)。
+2. **区分 (`Link`) で本体の扱いを決める**。今まで種類ごとに分岐していた次の 5 か所は、7 種すべてで区分と一致していたので、種類ではなく区分で分けた:
+   B が入る小節 (`Clean` だけ setup を飛ばす)、開始位置を過ぎていたとき (`Overlap` は次のフレーズ、他は次の小節)、
+   テンポの寄せ方 (`Overlap` は重ねる間に可変速、他は B が入る瞬間)、B の拍の対応 (倍テンポで重ねるのは `Overlap` だけ)、CUE の END (`Overlap` は終わり、`Tail` は B の入り)。
+   `Overlap` の成立条件のうちテンポ差 (`OVERLAP_TOLERANCE_BPM` など) と B の長さは本体が確かめる (種類が勝手に緩められない)。
+3. **重みは種類が相性 (`Fit`) から計算する**。3.3 の案のデータの `penalties:` (条件名 → 倍率) にしなかった。
+   重みの積の順番 (f64) が抽選の結果を決めるので、今の順番 (倍テンポ → キー → テンポ差 → 音程のずれ) を種類の中に保つ方が確かめやすい。
+4. **乱数を渡さない**。今の 7 種は乱数を使わない (抽選と、乱数を進める回数は本体)。要る種類が出たら、本体が種を渡す引数を足す。
+5. **自動選択に入るのは `auto()` が真の種類だけ** (既定は偽)。候補の並びは組み込みの順 (今の `ALL`) のままで、自動選択の結果は変わらない。
+   第三者の種類は `--transition` で指定したときだけ使う (1.5 の「種類を足すと自動選択の結果が変わる」を避ける)。
+6. **デッキのエフェクトは名前とパラメータで要求する** (`FxReq`)。本体がエフェクトの登録簿から作り、`cutoff` (フィルタ)・`mix` (送り) に曲線の値を書く。
+   今まで dj.rs が `FxSpec::Filter` などの型付きの構造体で作っていたのを、`ParamMap` (既定値 + 上書き) に替えた (値は同じなので PCM は同じ)。
+   第三者のエフェクトも要求できる。全種類の要求がエフェクトの登録簿で作れることはテスト `fx_requests_resolve` で見る。
+7. **登録簿は player に別に持つ** (`dj::registry()`)。`fx::registry()` (core) に入れなかったのは、core が DJ を知らないため。
+8. **選び方 (抽選) そのものを差し替えるプラグインは作らない**。要望が無いことに加え、抽選は作曲の前に決める区分 (`next_link`) と、
+   乱数を進める回数 (無限再生の並び全体を決める) に結びついていて、差し替えると既存の並びを保てない。種類ごとの重み・条件・代わりの種類で足りる。
+9. 再生中の処理 (ミキサーのスレッド) の呼び出し: `automation` は 32 サンプルに 1 回、`a_pos` は `moves()` の種類だけサンプルごと。
+   設計図 (`&'static dyn`) と `link`・`moves`・`band_headroom` は繋ぎの開始時に `Transition` に覚え、サンプルごとに登録簿を引かない。
+   メモリの確保は今と同じく繋ぎの開始時だけ (`Transition` とエフェクトの確保。`ParamMap` の `Vec` が増えた)。ロック・パニックは増えていない
+   (`registry()` の `LazyLock` は最初の 1 回だけ初期化する。`expect` は今の `new_fx` と同じく組み込みのエフェクトが作れなかったときだけ)。
+
+**移行のやり方** (段 2b と同じ):
+
+- 本体を先に trait だけで動く形にし、移していない種類は `Legacy` (同じ trait の一時的な実装) に今の分岐を集めた。区切りごとに `Legacy` の腕を `ibgm-transitions` へ移す。
+- 確かめ方:
+  - `scripts/baseline.sh compare` (256 ファイル。`mix --transition all` の auto / off の 14 本を含む) が一致。
+  - **一時テスト `dj::tests::stage6_golden`** (`#[ignore]`、段 6 の間だけ置く): baseline の mix が通らない分岐を、変更前の dj.rs に同じテストを足して書き出した結果 (12395 行) と比べる。
+    - 計画: テンポの組 8 (倍・半テンポ、差が大きい組を含む) × 曲の長さ 4 (12・9 小節の短い曲を含む) × 固定 8 (自動 + 7 種) × スキップ × 区分 4 × ループ長 3 × 伸縮 auto / off、
+      seed 6 個・直前の種類・開始位置をずらしたときの `Plan` と乱数の状態。
+    - 実際の曲 (tests/fixtures の 2 曲): 固定 8 × 伸縮 auto / off / fixed(1.03) × スキップ (2 位置) の PCM のハッシュ・記録・表示 (`transition_info`・`view`・`speeds`)。
+    - 次の曲が遅れる (ループで待つ・待ちの途中で届く・スキップしてから届く) と、`next_link` からの自動選択の連鎖 (12 seed × 6 曲)。
+    - echo_out のウェットを 0.6 → 0.6001 にすると失敗することを確かめた。
+  - `play --device null --seed 1 --stop-after 20` の繋ぎの列 (種類・テンポ・伸縮) が変更前と同じ。underrun 0。
+- 見つけたこと (変えていない): 短い曲で、重ねる種類の開始位置を過ぎていると `kb.div_ceil(8) * 8` が曲の外に出て、`meet` の `a.meta.bars[bar]` が
+  範囲外でパニックする (変更前から。一時テストでは結果として比べている)。次の曲が届くのがミックスアウト位置の直前で、曲の小節数が 8 の倍数でないときに起こりうる。
+  直すと繋ぎの選び方が変わる (その組では重ねる種類が候補から外れる) ので、この段とは別に直す。
+
+**残りの区切り**:
+
+- 2: `cut`・`reverb_out`・`long_mix` (アイソレータと `band_headroom`)。
+- 3: `scratch`・`roll` (`moves`・`a_pos`・`holds`。ループで待つ繋ぎは本体が登録簿の `roll` を使う)。ここで `Legacy` が無くなる。
+- 4: `TransitionKind` (enum) を登録簿の種類を指す値に替え、GUI の表示名 (ui.rs の `kind_label`)・USAGE の一覧・`--transition` を登録簿から出す。
+  最初の第三者の形のプラグインを `crates/plugins/` に (自動選択に入れない)。一時テストを消す。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 

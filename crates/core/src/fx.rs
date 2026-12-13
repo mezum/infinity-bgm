@@ -750,6 +750,17 @@ impl Fx {
         })
     }
 
+    /// 登録簿の種類とパラメータから作る (DJ のミキサー用)。出力を検査するのは組み込みでない種類だけ
+    pub fn from_kind(kind: &'static dyn EffectKind, p: &ParamMap, sr: f32) -> Result<Fx, String> {
+        Ok(Fx {
+            kind,
+            e: kind.create(p, sr, vec![])?,
+            sc: None,
+            guard: !BUILTIN.contains(&kind.name()),
+            warned: false,
+        })
+    }
+
     /// オートメーション: 数値プロパティを名前で書き換える (名前は譜面の読み込みで検証済み)
     pub fn set(&mut self, name: &str, v: f32) {
         if let Some(i) = num_index(self.kind.params(), name) {
