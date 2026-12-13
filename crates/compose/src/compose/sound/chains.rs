@@ -33,6 +33,10 @@ pub(crate) struct ChainDef {
     pub(crate) chord_motions: &'static [Mo],
     /// コードのディレイの型の候補
     pub(crate) chord_echoes: &'static [Echo],
+    /// パッドの質感の型の候補
+    pub(crate) pad_textures: &'static [Tex],
+    /// パッド・主旋律・歌メロ以外の質感の型の候補 (主旋律・歌メロは常に Clean)
+    pub(crate) textures: &'static [Tex],
 }
 
 /// 揺れ物の型。`Keep` はジャンルの型 (今のチェーンのまま)
@@ -67,7 +71,7 @@ pub(crate) enum Echo {
 
 /// 質感の型
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Tex {
+pub(crate) enum Tex {
     Clean,
     /// 軽いサチュレーション
     Warm,
@@ -146,17 +150,11 @@ fn echoes(g: Genre, grp: &str) -> &'static [Echo] {
 }
 
 fn textures(g: Genre, grp: &str) -> &'static [Tex] {
-    use Genre::*;
-    use Tex::*;
-    if grp == "lead" || grp == "vox" {
-        return &[Clean];
-    }
-    match g {
-        House | DeepHouse | NuDisco | Synthwave if grp == "pad" => &[Clean, Clean, Dark],
-        House | DeepHouse | NuDisco | Synthwave => &[Clean, Clean, Warm, Dark],
-        Techno | Dubstep | Psytrance if grp == "pad" => &[Clean, Warm, Dark],
-        Techno | Dubstep | Psytrance => &[Clean, Warm, Crush, Dark],
-        _ => &[Clean, Clean, Warm],
+    let d = &g.def().sound.chains;
+    match grp {
+        "lead" | "vox" => &[Tex::Clean],
+        "pad" => d.pad_textures,
+        _ => d.textures,
     }
 }
 

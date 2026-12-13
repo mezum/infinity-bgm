@@ -3,7 +3,7 @@
 use super::{
     Arc, CLAP, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
     HAT16, HarmonyDef, IntroKind, KickTune, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef,
-    SoundDef, Valley,
+    SoundDef, Tex, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -182,6 +182,8 @@ pub(super) const DEF: GenreDef = GenreDef {
                 Mo::Off,
             ],
             chord_echoes: &[Echo::Eighth, Echo::Dotted, Echo::Off],
+            pad_textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
+            textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
         },
     },
 };

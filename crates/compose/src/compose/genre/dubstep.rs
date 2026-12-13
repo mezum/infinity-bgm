@@ -2,7 +2,7 @@
 
 use super::{
     Arc, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef,
-    IntroKind, KickTune, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Valley,
+    IntroKind, KickTune, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tex, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -178,6 +178,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             ],
             // ダブのディレイ (コードのオートメーション) はジャンルの型
             chord_echoes: &[Echo::Keep],
+            pad_textures: &[Tex::Clean, Tex::Warm, Tex::Dark],
+            textures: &[Tex::Clean, Tex::Warm, Tex::Crush, Tex::Dark],
         },
     },
 };
