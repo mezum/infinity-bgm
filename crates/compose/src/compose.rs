@@ -1383,9 +1383,8 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     if lean.is_some_and(|l| l > 0.0) && !minor {
         harmony::no_minor_iv(&mut chords);
     }
-    // ディープハウス: ビルドの型 (IV に留まる・iv に陰らせて IV に戻したもの) がスケールの上で減三和音になる度数
-    // (リディアの IV) を作らない (経過的な減和音は後の place_colors で入れる)
-    if genre.genre == Genre::DeepHouse {
+    // ビルドの型がスケールの上で減三和音になる度数を作らない (経過的な減和音は後の place_colors で入れる)
+    if genre.harmony.build_no_dim {
         harmony::no_dim(scale, &mut chords);
     }
     // 前の曲と重ねる繋ぎなら、イントロ (セットアップの後) のコードを前の曲の最後の 8 小節と半音でぶつかりにくいものにする。
@@ -1533,8 +1532,8 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
             } else {
                 "5"
             };
-            // サイケデリックトランスのフリギアは、頂点の前の Vsus4 も VIIsus4 にする (VII へ解決する。テクノは従来のまま)
-            if genre.genre == Genre::Psytrance && v == "7" {
+            // 頂点の前の Vsus4 も VIIsus4 にする (サイケデリックトランス。テクノは従来のまま)
+            if genre.harmony.sus_seven && v == "7" {
                 *c = c.replace("5(sus4)", "7(sus4)");
             }
             *c = c.replace("5(maj)", v);

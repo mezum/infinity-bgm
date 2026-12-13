@@ -158,6 +158,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         lift_m3: false,
         away: 0.15,
         diatonic: false,
+        iv_over_v: true,
+        build_no_dim: false,
+        sus_seven: false,
     },
     progs: ProgDef {
         minor: &[

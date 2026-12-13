@@ -7,7 +7,6 @@
 //! 根拠と頻度は docs/harmony.md。
 
 use super::{Family, Rng};
-use crate::Genre;
 use crate::GenreDef;
 use crate::score::{Chord, Scale};
 
@@ -48,6 +47,12 @@ pub(crate) struct HarmonyDef {
     pub(crate) diatonic: bool,
     /// 転回形の文法 (inversion.rs。None は転回形にしない)
     pub(crate) inversion: Option<super::inversion::Inversion>,
+    /// sus4 を使わない曲のサビ前に、属音の上の IV (IV/5 → V。J-POP・ユーロビートの定番) を使うことがある ([`place_colors`])
+    pub(crate) iv_over_v: bool,
+    /// ビルドの型 (IV に留まる・iv に陰らせて IV に戻したもの) がスケールの上で減三和音になる度数 (リディアの IV) を作らない
+    pub(crate) build_no_dim: bool,
+    /// 全音階の V を VII にするとき (フリギア)、頂点の前の Vsus4 も VIIsus4 にする (VII へ解決する)
+    pub(crate) sus_seven: bool,
 }
 
 /// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、
@@ -869,10 +874,7 @@ pub(super) fn place_colors(
                 }
             } else if single
                 && root == 7
-                && matches!(
-                    g.genre,
-                    Genre::Eurobeat | Genre::Chiptune | Genre::House | Genre::DeepHouse
-                )
+                && g.harmony.iv_over_v
                 && !is_dim(scale, "4")
                 && *memo.entry((sp.group, 4)).or_insert_with(|| iv.chance(0.35))
             {

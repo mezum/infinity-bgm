@@ -159,6 +159,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         lift_m3: false,
         away: 0.0,
         diatonic: false,
+        iv_over_v: true,
+        build_no_dim: true,
+        sus_seven: false,
     },
     progs: ProgDef {
         // ディープハウス: 4 和音 (9 度を積む) の 2 小節ずつのヴァンプ (i7–iv7、i7–VII7、ii7–V7–Imaj7–vi7)。
