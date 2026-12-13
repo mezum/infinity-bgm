@@ -101,6 +101,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         chords: &["dchord_one", "dchord_push", "dchord_skank"],
         arp: &[""],
         perc: &["perc_dub", "perc_dub_trip"],
+        // イントロはジャンルの追加時のまま (ハーフタイムのビートの上の 8 分裏)
+        intro_bass: &[("bass_off", 1.0)],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.6), ("slow", 0.4)],

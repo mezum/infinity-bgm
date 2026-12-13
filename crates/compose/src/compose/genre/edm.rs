@@ -100,6 +100,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         chords: &["pluck"],
         arp: &["arp_up"],
         perc: &["perc_tribal"],
+        // 裏の 16 分 2 つ (4 分間隔にならない)
+        intro_bass: &[("bass_off", 0.5), ("bass_gallop16", 0.5)],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.55), ("slow", 0.25), ("push", 0.2)],

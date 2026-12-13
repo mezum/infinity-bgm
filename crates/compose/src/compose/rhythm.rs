@@ -36,6 +36,8 @@ pub(crate) struct RhythmDef {
     pub(crate) arp: &'static [&'static str],
     /// パーカッションのパターンの候補 (同上)
     pub(crate) perc: &'static [&'static str],
+    /// ダンス系のイントロのベースのリズムの重み (乱数は専用の系列)
+    pub(crate) intro_bass: &'static [(&'static str, f64)],
 }
 
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
@@ -262,18 +264,7 @@ pub(super) fn legato(clip: &str) -> bool {
 /// 4 分間隔だけの刻みが曲頭の 16〜24 小節続いていた。ユーロビートは 8 分の裏打ちが様式なのでそのまま (ダブステップも変えない)。
 /// 乱数は専用の系列 (他の選択を変えない)
 pub(super) fn intro_bass(p: &Plan) -> &'static str {
-    let w: &[(&str, f64)] = match p.genre {
-        // ダブステップのイントロはジャンルの追加時のまま (ハーフタイムのビートの上の 8 分裏)
-        Genre::Eurobeat | Genre::Chiptune | Genre::Dubstep => return "bass_off",
-        // テクノは 16 分の裏のローリング、EDM は裏の 16 分 2 つ (どちらも 4 分間隔にならない)
-        Genre::Techno => &[("bass_off", 0.4), ("bass_off16", 0.3), ("bass_techno", 0.3)],
-        Genre::Edm => &[("bass_off", 0.5), ("bass_gallop16", 0.5)],
-        _ => &[
-            ("bass_off", 0.5),
-            ("bass_off16", 0.3),
-            ("bass_gallop16", 0.2),
-        ],
-    };
+    let w = p.genre.def().rhythm.intro_bass;
     Rng::new(p.seed, "intro-bass").weighted(w)
 }
 

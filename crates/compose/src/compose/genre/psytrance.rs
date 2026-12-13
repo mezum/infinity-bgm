@@ -115,6 +115,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         chords: &["psy_call", "psy_call2", "psy_gallop"],
         arp: &["psy_seq", "psy_seq2", "psy_seq3"],
         perc: &["perc_psy", "perc_psy2", "perc_techno"],
+        intro_bass: &[
+            ("bass_off", 0.5),
+            ("bass_off16", 0.3),
+            ("bass_gallop16", 0.2),
+        ],
     },
     harmony: HarmonyDef {
         // テクノ・サイケデリックトランスは各和音 2 小節以上の停滞が型なので変えない

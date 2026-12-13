@@ -107,6 +107,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         chords: &["tstab_dub", "tstab_off", "tstab_332"],
         arp: &["arp_pedal", "arp_techno", "arp_oct"],
         perc: &["perc_techno", "ride_eighths", "perc_psy"],
+        // 16 分の裏のローリング (4 分間隔にならない)
+        intro_bass: &[("bass_off", 0.4), ("bass_off16", 0.3), ("bass_techno", 0.3)],
     },
     harmony: HarmonyDef {
         // テクノ・サイケデリックトランスは各和音 2 小節以上の停滞が型なので変えない

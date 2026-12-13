@@ -113,6 +113,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         chords: &["stab", "stab_off"],
         arp: &[""],
         perc: &["perc_house"],
+        intro_bass: &[
+            ("bass_off", 0.5),
+            ("bass_off16", 0.3),
+            ("bass_gallop16", 0.2),
+        ],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.5), ("slow", 0.25), ("push", 0.25)],

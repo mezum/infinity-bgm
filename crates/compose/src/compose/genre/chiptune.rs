@@ -65,6 +65,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         chords: &[""],
         arp: &["arp_up", "arp_updown"],
         perc: &[""],
+        intro_bass: &[("bass_off", 1.0)],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.6), ("push", 0.4)],
