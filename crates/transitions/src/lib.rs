@@ -455,18 +455,13 @@ pub struct Roll;
 /// 1 小節以上は 1 回ずつ、その先は 1 小節分 (1/2, 1/4, 1/8 ×1, 1/16 ×2)。合計は 2L 小節 (L=1: 2, 2: 4, 4: 8) で、
 /// B はセットアップの最後の 2L 小節を無音で走らせた位置 (= 9 小節目の 2L 小節前) にいて、ロールの終わりに 9 小節目の頭が来る。
 /// `waited` なら待ちのループで L 小節を聞かせ済みなので L/2 から
-pub fn roll_phases(l: usize, waited: bool) -> Vec<(f64, f64)> {
-    let mut v = vec![];
-    let mut len = l as f64;
-    while len >= 1.0 {
-        v.push((len, 1.0));
-        len /= 2.0;
-    }
-    v.extend([(0.5, 1.0), (0.25, 1.0), (0.125, 1.0), (0.0625, 2.0)]);
-    if waited {
-        v.remove(0);
-    }
-    v
+/// (確保しない: roll の `a_pos` からサンプルごとに呼ぶため)
+pub fn roll_phases(l: usize, waited: bool) -> impl Iterator<Item = (f64, f64)> {
+    std::iter::successors(Some(l as f64), |len| Some(len / 2.0))
+        .take_while(|&len| len >= 1.0)
+        .map(|len| (len, 1.0))
+        .chain([(0.5, 1.0), (0.25, 1.0), (0.125, 1.0), (0.0625, 2.0)])
+        .skip(usize::from(waited))
 }
 
 impl TransitionKind for Roll {
@@ -501,8 +496,7 @@ impl TransitionKind for Roll {
     }
     fn span(&self, bl: f64, len: usize, _overlap: f64, hold: f64) -> (f64, f64) {
         let n: f64 = roll_phases(len.max(1), hold > 0.0)
-            .iter()
-            .map(|&(l, r)| l * r)
+            .map(|(l, r)| l * r)
             .sum();
         let enter = hold + n * bl;
         (enter, enter + 2.0 * FADE)

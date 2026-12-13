@@ -2128,7 +2128,7 @@ mod tests {
         for seed in 0..20 {
             assert_eq!(planned(128.0, 132.0, Some(K::Roll), seed).len, 2);
         }
-        let lens: Vec<f64> = roll_phases(2, false).iter().map(|p| p.0).collect();
+        let lens: Vec<f64> = roll_phases(2, false).map(|p| p.0).collect();
         assert_eq!(lens, [2.0, 1.0, 0.5, 0.25, 0.125, 0.0625]);
         let (_, rec) = mix(K::Roll, None);
         assert_eq!(rec.loop_bars, 2);
