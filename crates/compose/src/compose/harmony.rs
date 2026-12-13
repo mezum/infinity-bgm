@@ -43,6 +43,8 @@ pub(crate) struct HarmonyDef {
     pub(crate) lift_m3: bool,
     /// 一時転調 (ブレイクダウン・C メロ・落ちサビ・主題 B のどれか 1 つだけ別のキーへ) の確率
     pub(crate) away: f64,
+    /// スタブ・アルペジオ・ベースをスケール内の音だけにする (短調の V を自然短音階の v に戻す)
+    pub(crate) diatonic: bool,
     /// 転回形の文法 (inversion.rs。None は転回形にしない)
     pub(crate) inversion: Option<super::inversion::Inversion>,
 }

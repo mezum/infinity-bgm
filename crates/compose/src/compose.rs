@@ -1497,7 +1497,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     }
     // テクノはスタブ・アルペジオ・ベースをスケール内の音だけにする: 短調の V (和声的短音階の長三和音) を
     // 自然短音階の v に戻す (ビルドの終わり・ドロップへの繋ぎで作られる)
-    if matches!(genre, Genre::Techno | Genre::Psytrance) {
+    if genre.def().harmony.diatonic {
         for c in &mut chords {
             // (フリギアは v が減三和音になるので VII にする)
             let v = if harmony::is_dim(scale, "5") {
