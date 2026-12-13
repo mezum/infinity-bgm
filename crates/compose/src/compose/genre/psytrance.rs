@@ -28,7 +28,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("psytrance"),
     label: "Psytrance",
     aliases: &["psy", "psy-trance"],
-    genre: Genre::Psytrance,
+    genre: Some(Genre::Psytrance),
     seed_salt: 11,
     // 本来 138〜148 (full-on は 140〜148)。配信向けにプログレッシブ寄り (136〜140) を中心にした帯。
     // トランス・ダブステップ・チップチューンと OVERLAP_STEP 以内で重なる (docs/genres.md「サイケデリックトランス」)

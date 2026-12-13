@@ -30,7 +30,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("nudisco"),
     label: "Nu-Disco",
     aliases: &["nu-disco", "disco"],
-    genre: Genre::NuDisco,
+    genre: Some(Genre::NuDisco),
     seed_salt: 10,
     // 本来 110〜124 (例は 115・121)。シンセウェーブとディープハウスの間を埋める帯にした。
     // 下端 112〜119 はシンセウェーブ、上端 115〜122 はディープハウス、117〜122 はハウスと OVERLAP_STEP 以内で重なる

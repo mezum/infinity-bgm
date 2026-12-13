@@ -22,7 +22,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("eurobeat"),
     label: "Euro Beat",
     aliases: &["euro-beat"],
-    genre: Genre::Eurobeat,
+    genre: Some(Genre::Eurobeat),
     seed_salt: 4,
     bpm: (150.0, 160.0),
     family: Family::Euro,

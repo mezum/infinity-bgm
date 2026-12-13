@@ -533,7 +533,7 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} に値がありません"));
         match a.as_str() {
-            "--genre" => genre = Some(compose::parse_genre(&val()?)?.genre),
+            "--genre" => genre = Some(val()?.parse::<compose::Genre>()?),
             "--seed" => seed = Some(val()?.parse::<u64>().map_err(|e| format!("--seed: {e}"))?),
             "--bpm" => opts.bpm = Some(val()?.parse::<f64>().map_err(|e| format!("--bpm: {e}"))?),
             "--title" => opts.title = Some(val()?),
@@ -624,7 +624,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
             "--seed" => seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
             "--genre" => {
                 for g in val()?.split(',') {
-                    genres.push(infinity_bgm::compose::parse_genre(g)?.genre);
+                    genres.push(g.parse::<infinity_bgm::compose::Genre>()?);
                 }
             }
             "--priority" => {

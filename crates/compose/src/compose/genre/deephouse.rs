@@ -27,7 +27,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("deephouse"),
     label: "Deep House",
     aliases: &["deep-house"],
-    genre: Genre::DeepHouse,
+    genre: Some(Genre::DeepHouse),
     seed_salt: 7,
     bpm: (118.0, 125.0),
     family: Family::Dance,

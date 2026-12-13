@@ -53,7 +53,7 @@ pub enum Genre {
 impl Genre {
     /// 登録簿の項目 (ジャンルごとの値)
     pub(crate) fn def(self) -> &'static GenreDef {
-        REGISTRY.iter().find(|d| d.genre == self).unwrap()
+        REGISTRY.iter().find(|d| d.genre == Some(self)).unwrap()
     }
 
     /// 登録簿の名前 (譜面の `genre:`)
@@ -78,7 +78,7 @@ impl Genre {
 
     /// 名前 (別名を含む) の組み込みのジャンル。登録簿に無い名前は None
     pub fn of(id: GenreId) -> Option<Genre> {
-        find_genre(id.as_str()).map(|d| d.genre)
+        find_genre(id.as_str()).and_then(|d| d.genre)
     }
 }
 
@@ -86,7 +86,9 @@ impl Genre {
 impl std::str::FromStr for Genre {
     type Err = String;
     fn from_str(s: &str) -> Result<Genre, String> {
-        parse_genre(s).map(|d| d.genre)
+        parse_genre(s)?
+            .genre
+            .ok_or_else(|| format!("{s}: 組み込みのジャンルではない"))
     }
 }
 
@@ -99,8 +101,8 @@ pub struct GenreDef {
     pub label: &'static str,
     /// 別名 (CLI の `--genre` と譜面で受け付ける)
     pub aliases: &'static [&'static str],
-    /// 作曲の実体 (組み込みのジャンル)
-    pub genre: Genre,
+    /// 組み込みのジャンル (作曲の中の enum)。None は組み込みでないジャンル (段 4f のデータのジャンル)
+    pub genre: Option<Genre>,
     /// 乱数の種に混ぜる値 (`mixed_seed`)。組み込みは enum の番号 + 1 (変えると既存の曲が変わる。docs/plugins.md 1.5)
     pub(crate) seed_salt: u64,
     /// 生成テンポの範囲 (BPM)。ジャンルの典型的なテンポ (出典は docs/genres.md の「生成テンポ」)。
@@ -167,7 +169,9 @@ pub(crate) struct Hooks {
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める
-/// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に
+/// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
+/// const なのは `GENRES` (const) を作るため。実体は `REGISTRY` (static) の 1 つだけ
+#[allow(clippy::large_const_arrays)]
 const BUILTIN: [GenreDef; 11] = [
     synthwave::DEF,
     nudisco::DEF,
@@ -189,7 +193,7 @@ pub const GENRES: [Genre; BUILTIN.len()] = {
     let mut v = [Genre::House; BUILTIN.len()];
     let mut i = 0;
     while i < v.len() {
-        v[i] = BUILTIN[i].genre;
+        v[i] = BUILTIN[i].genre.unwrap();
         i += 1;
     }
     v
@@ -235,7 +239,7 @@ mod tests {
     fn registry_names_and_aliases() {
         for d in genres() {
             assert_eq!(find_genre(d.id.as_str()).unwrap().id, d.id);
-            assert_eq!(Genre::of(d.id), Some(d.genre));
+            assert_eq!(Genre::of(d.id), d.genre);
             for a in d.aliases {
                 assert_eq!(find_genre(a).unwrap().id, d.id);
             }

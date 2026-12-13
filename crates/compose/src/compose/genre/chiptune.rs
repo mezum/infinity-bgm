@@ -16,7 +16,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("chiptune"),
     label: "Chiptune",
     aliases: &[],
-    genre: Genre::Chiptune,
+    genre: Some(Genre::Chiptune),
     seed_salt: 5,
     bpm: (140.0, 160.0),
     family: Family::Chip,

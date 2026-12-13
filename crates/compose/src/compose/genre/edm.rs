@@ -22,7 +22,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("edm"),
     label: "EDM",
     aliases: &[],
-    genre: Genre::Edm,
+    genre: Some(Genre::Edm),
     seed_salt: 3,
     bpm: (126.0, 132.0),
     family: Family::Dance,

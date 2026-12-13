@@ -27,7 +27,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("synthwave"),
     label: "Synthwave",
     aliases: &["outrun", "retrowave"],
-    genre: Genre::Synthwave,
+    genre: Some(Genre::Synthwave),
     seed_salt: 9,
     // 本来 80〜118 (Wikipedia・Mode Audio)。DJ で繋ぐため速めの帯に。上端 115〜116 は
     // ディープハウス (118〜) と OVERLAP_STEP 以内で重なる (docs/genres.md「シンセウェーブ」)

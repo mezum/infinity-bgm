@@ -29,7 +29,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("dubstep"),
     label: "Dubstep",
     aliases: &[],
-    genre: Genre::Dubstep,
+    genre: Some(Genre::Dubstep),
     seed_salt: 8,
     // 140 前後 (ハーフタイムで 70 に聞こえる)。トランスと重なり、重ねる繋ぎの相手になる
     bpm: (136.0, 144.0),
