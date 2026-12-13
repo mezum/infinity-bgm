@@ -609,12 +609,17 @@ fn new_fx(req: &FxReq, ctx: &Ctx) -> Fx {
     f
 }
 
-/// 1 サンプルにエフェクトを掛け、掛かり具合 w でドライと混ぜる
-#[inline]
-fn fx1(f: &mut Fx, l: f32, r: f32, w: f32, ctx: &Ctx) -> (f32, f32) {
-    let (mut a, mut b) = ([l], [r]);
-    f.process(&mut a, &mut b, ctx);
-    (l + (a[0] - l) * w, r + (b[0] - r) * w)
+/// ブロック (l・r) にエフェクトを掛け、サンプルごとの掛かり具合 w でドライと混ぜる
+fn fx_block(f: &mut Fx, [l, r]: [&mut [f32]; 2], w: &[f32], ctx: &Ctx) {
+    let n = l.len();
+    let (mut a, mut b) = ([0f32; CTRL as usize], [0f32; CTRL as usize]);
+    a[..n].copy_from_slice(l);
+    b[..n].copy_from_slice(r);
+    f.process(&mut a[..n], &mut b[..n], ctx);
+    for i in 0..n {
+        l[i] += (a[i] - l[i]) * w[i];
+        r[i] += (b[i] - r[i]) * w[i];
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -843,6 +848,11 @@ impl Transition {
     /// 制御レート処理: 目標値の更新とフィルタ係数の反映
     fn control(&mut self) {
         self.target = self.automation();
+        self.control_fx();
+    }
+
+    /// デッキのエフェクトに目標値 (カットオフ・掛かり具合) を渡して係数を更新する
+    fn control_fx(&mut self) {
         for d in 0..2 {
             if let Some(f) = &mut self.filt[d] {
                 f.set("cutoff", self.target.cut[d]);
@@ -855,87 +865,132 @@ impl Transition {
         }
     }
 
-    fn tick(&mut self) -> (f32, f32) {
+    /// 次の制御ブロックの区切りまで (B が入るサンプル・終わるサンプルで打ち切る) を out に書き、書いた数 (1 以上) を返す。
+    /// 読み出し・音量・アイソレータはサンプルごとに、デッキのエフェクトはその後にブロックで掛ける (1 サンプルずつ掛けたのと同じ値)。
+    /// base は out[0] の出力のフレーム番号
+    fn run(&mut self, out: &mut [[f32; 2]], base: u64) -> usize {
+        const N: usize = CTRL as usize;
         if self.n.is_multiple_of(CTRL) {
             self.control();
         }
-        self.n += 1;
-        approach(&mut self.au, &self.target, SMOOTH);
-        let au = self.au;
-        let dx = self.tempo() / (60.0 * SR);
+        let lim = out.len().min((CTRL - self.n % CTRL) as usize);
+        // サンプルごとの A・B (アイソレータの後)、掛かり具合 [A, B]、センドの dry・post、ヘッドルーム
+        let (mut a, mut b) = ([[0f32; N]; 2], [[0f32; N]; 2]);
+        let (mut fw, mut dry, mut post, mut h) = ([[0f32; N]; 2], [0f32; N], [0f32; N], [0f32; N]);
+        // B が鳴る最初の位置 (入ったら終わりまで鳴る)
+        let mut b_from = lim;
+        let mut entry = false;
+        let mut m = 0;
+        while m < lim {
+            approach(&mut self.au, &self.target, SMOOTH);
+            let au = self.au;
+            let dx = self.tempo() / (60.0 * SR);
 
-        // デッキ A
-        let pa = self.a_pos();
-        if pa < self.last_pa - 0.01 {
-            // ループで巻き戻った: 飛ぶ前の続きから FADE 拍でクロスフェード
-            self.xf = Some((self.last_pa + dx - pa, self.x));
-        }
-        self.last_pa = pa;
-        self.fa = self.a.frame_at_beat(pa);
-        // 伸縮していなければ今までどおり (ループの継ぎ目は下のクロスフェード)。伸縮中は伸縮器が飛びを継ぐ
-        let plain = self.sa == 1.0 && self.st[0].is_locked();
-        let (mut al, mut ar) = self.a.read_stretched(&mut self.st[0], self.fa, self.sa);
-        if !plain {
-            self.xf = None;
-        }
-        if let Some((off, x0)) = self.xf {
-            let w = ((self.x - x0) / FADE) as f32;
-            if w >= 1.0 {
-                self.xf = None;
-            } else {
-                let (ol, or) = self.a.read(self.a.frame_at_beat(pa + off));
-                al = al * w + ol * (1.0 - w);
-                ar = ar * w + or * (1.0 - w);
+            // デッキ A
+            let pa = self.a_pos();
+            if pa < self.last_pa - 0.01 {
+                // ループで巻き戻った: 飛ぶ前の続きから FADE 拍でクロスフェード
+                self.xf = Some((self.last_pa + dx - pa, self.x));
             }
-        }
-        al *= au.g[0];
-        ar *= au.g[0];
-        al = self.iso[0].process(al, 0, au.iso[0]);
-        ar = self.iso[0].process(ar, 1, au.iso[0]);
-        if let Some(f) = &mut self.filt[0] {
-            (al, ar) = fx1(f, al, ar, au.fw[0], &self.ctx);
-        }
-        if let Some(f) = &mut self.fx {
-            let (dl, dr) = (al, ar);
-            (al, ar) = fx1(f, al, ar, 1.0, &self.ctx);
-            al = (al - dl * (1.0 - au.dry)) * au.post;
-            ar = (ar - dr * (1.0 - au.dry)) * au.post;
-        }
-
-        // デッキ B
-        let (mut bl, mut br) = (0.0, 0.0);
-        if let Some(b) = self.b.clone()
-            && self.x >= self.enter
-        {
-            self.fb = b.frame_at_beat(self.b0 + self.m * (self.x - self.enter)) + self.nudge;
-            if !self.entered {
-                // 入った瞬間に目標値を更新する。曲頭から入るなら (前は無音なので) フェードインせず頭のアタックを保つ
-                self.entered = true;
-                self.control();
-                if self.fb < 1.0 {
-                    self.au.g[1] = self.target.g[1];
+            self.last_pa = pa;
+            self.fa = self.a.frame_at_beat(pa);
+            // 伸縮していなければ今までどおり (ループの継ぎ目は下のクロスフェード)。伸縮中は伸縮器が飛びを継ぐ
+            let plain = self.sa == 1.0 && self.st[0].is_locked();
+            let (mut al, mut ar) = self.a.read_stretched(&mut self.st[0], self.fa, self.sa);
+            if !plain {
+                self.xf = None;
+            }
+            if let Some((off, x0)) = self.xf {
+                let w = ((self.x - x0) / FADE) as f32;
+                if w >= 1.0 {
+                    self.xf = None;
+                } else {
+                    let (ol, or) = self.a.read(self.a.frame_at_beat(pa + off));
+                    al = al * w + ol * (1.0 - w);
+                    ar = ar * w + or * (1.0 - w);
                 }
             }
-            (bl, br) = b.read_stretched(&mut self.st[1], self.fb, self.sb);
-            bl *= au.g[1];
-            br *= au.g[1];
-            bl = self.iso[1].process(bl, 0, au.iso[1]);
-            br = self.iso[1].process(br, 1, au.iso[1]);
-            if let Some(f) = &mut self.filt[1] {
-                (bl, br) = fx1(f, bl, br, au.fw[1], &self.ctx);
+            al *= au.g[0];
+            ar *= au.g[0];
+            a[0][m] = self.iso[0].process(al, 0, au.iso[0]);
+            a[1][m] = self.iso[0].process(ar, 1, au.iso[0]);
+            (fw[0][m], dry[m], post[m]) = (au.fw[0], au.dry, au.post);
+
+            // デッキ B
+            if let Some(bs) = self.b.clone()
+                && self.x >= self.enter
+            {
+                self.fb = bs.frame_at_beat(self.b0 + self.m * (self.x - self.enter)) + self.nudge;
+                if !self.entered {
+                    // 入った瞬間に目標値を更新する (エフェクトへは A のこのサンプルを掛けた後に渡す)。
+                    // 曲頭から入るなら (前は無音なので) フェードインせず頭のアタックを保つ
+                    self.entered = true;
+                    entry = true;
+                    self.target = self.automation();
+                    if self.fb < 1.0 {
+                        self.au.g[1] = self.target.g[1];
+                    }
+                }
+                b_from = b_from.min(m);
+                let (mut bl, mut br) = bs.read_stretched(&mut self.st[1], self.fb, self.sb);
+                bl *= au.g[1];
+                br *= au.g[1];
+                b[0][m] = self.iso[1].process(bl, 0, au.iso[1]);
+                b[1][m] = self.iso[1].process(br, 1, au.iso[1]);
+                fw[1][m] = au.fw[1];
+            }
+
+            // 2 曲が重なる間はヘッドルームを取る (最終段にもリミッタがある)。
+            // ロングミックスは帯域ごとにどちらか一方しか出ない時間が長いので、重なっている帯域の割合だけ取る
+            let ov = if self.band_headroom {
+                (0..3).map(|b| au.iso[0][b].min(au.iso[1][b])).sum::<f32>() / 3.0
+            } else {
+                1.0
+            };
+            h[m] = 1.0 - 0.3 * au.g[0].min(au.g[1]) * ov;
+            self.x += dx;
+            self.n += 1;
+            if self.enter_out.is_none() && self.b.is_some() && self.x >= self.enter {
+                self.enter_out = Some(base + m as u64);
+            }
+            m += 1;
+            if entry || self.x >= self.end {
+                break;
             }
         }
 
-        // 2 曲が重なる間はヘッドルームを取る (最終段にもリミッタがある)。
-        // ロングミックスは帯域ごとにどちらか一方しか出ない時間が長いので、重なっている帯域の割合だけ取る
-        let ov = if self.band_headroom {
-            (0..3).map(|b| au.iso[0][b].min(au.iso[1][b])).sum::<f32>() / 3.0
-        } else {
-            1.0
-        };
-        let h = 1.0 - 0.3 * au.g[0].min(au.g[1]) * ov;
-        self.x += dx;
-        ((al + bl) * h, (ar + br) * h)
+        // デッキのエフェクト
+        let ctx = self.ctx;
+        let [al, ar] = &mut a;
+        if let Some(f) = &mut self.filt[0] {
+            fx_block(f, [&mut al[..m], &mut ar[..m]], &fw[0][..m], &ctx);
+        }
+        if let Some(f) = &mut self.fx {
+            let (dl, dr) = (*al, *ar);
+            fx_block(f, [&mut al[..m], &mut ar[..m]], &[1.0; N][..m], &ctx);
+            for i in 0..m {
+                al[i] = (al[i] - dl[i] * (1.0 - dry[i])) * post[i];
+                ar[i] = (ar[i] - dr[i] * (1.0 - dry[i])) * post[i];
+            }
+        }
+        if entry {
+            self.control_fx();
+        }
+        if b_from < m
+            && let Some(f) = &mut self.filt[1]
+        {
+            let [bl, br] = &mut b;
+            fx_block(
+                f,
+                [&mut bl[b_from..m], &mut br[b_from..m]],
+                &fw[1][b_from..m],
+                &ctx,
+            );
+        }
+        for i in 0..m {
+            out[i] = [(a[0][i] + b[0][i]) * h[i], (a[1][i] + b[1][i]) * h[i]];
+        }
+        m
     }
 }
 
@@ -1252,20 +1307,28 @@ impl Dj {
     pub fn process(&mut self, out: &mut [f32]) {
         // エコー / リバーブ / フィルタの帰還が無音で非正規化数に張り付くと x86 で遅くなる
         let _ftz = crate::render::FtzGuard::new();
-        for fr in out.as_chunks_mut::<2>().0 {
-            let (mut l, mut r) = self.tick();
-            self.band.process(&mut l, &mut r);
-            self.limiter.process(&mut l, &mut r, CEILING);
-            fr[0] = l;
-            fr[1] = r;
-            self.out += 1;
+        let out = out.as_chunks_mut::<2>().0;
+        let mut i = 0;
+        while i < out.len() {
+            let n = self.span(&mut out[i..]);
+            for fr in &mut out[i..i + n] {
+                let [mut l, mut r] = *fr;
+                self.band.process(&mut l, &mut r);
+                self.limiter.process(&mut l, &mut r, CEILING);
+                *fr = [l, r];
+            }
+            self.out += n as u64;
+            i += n;
         }
     }
 
-    fn tick(&mut self) -> (f32, f32) {
+    /// out の頭から書き、書いたフレーム数 (1 以上) を返す (帯域制限・リミッタの前)。
+    /// 繋ぎの間は制御ブロックの区切りまで ([`Transition::run`])、それ以外は 1 フレーム
+    fn span(&mut self, out: &mut [[f32; 2]]) -> usize {
         if self.tr.is_none() {
             let Some(a) = self.cur.clone() else {
-                return (0.0, 0.0);
+                out[0] = [0.0; 2];
+                return 1;
             };
             if self.plan.is_none()
                 && let Some(b) = self.next.clone()
@@ -1273,7 +1336,9 @@ impl Dj {
                 self.plan = Some(self.choose(&a, &b));
             }
             if self.scrub.is_some() {
-                return self.scrub_tick(&a);
+                let (l, r) = self.scrub_tick(&a);
+                out[0] = [l, r];
+                return 1;
             }
             if let Some(p) = self.plan
                 && self.pos >= p.at
@@ -1293,20 +1358,18 @@ impl Dj {
                 self.begin(TransitionKind::Roll, a, s, l, 1.0, b);
             } else {
                 self.stretch_step(&a);
-                let s = a.read_stretched(&mut self.st, self.pos, self.stretch);
+                let (l, r) = a.read_stretched(&mut self.st, self.pos, self.stretch);
                 self.pos += self.stretch;
-                return s;
+                out[0] = [l, r];
+                return 1;
             }
         }
         let t = self.tr.as_mut().unwrap();
-        let s = t.tick();
-        if t.enter_out.is_none() && t.b.is_some() && t.x >= t.enter {
-            t.enter_out = Some(self.out);
-        }
+        let n = t.run(out, self.out);
         if t.x >= t.end {
-            self.finish();
+            self.finish(self.out + n as u64 - 1);
         }
-        s
+        n
     }
 
     fn begin(
@@ -1326,7 +1389,8 @@ impl Dj {
         self.plan = None;
     }
 
-    fn finish(&mut self) {
+    /// end は最後のサンプルの出力のフレーム番号
+    fn finish(&mut self, end: u64) {
         let t = self.tr.take().unwrap();
         let b = t.b.clone().unwrap();
         self.pos = b.frame_at_beat(t.b0 + t.m * (t.x - t.enter));
@@ -1334,8 +1398,8 @@ impl Dj {
         self.last = Some(TransitionRecord {
             kind: t.kind,
             start: t.start_out,
-            enter: t.enter_out.unwrap_or(self.out),
-            end: self.out,
+            enter: t.enter_out.unwrap_or(end),
+            end,
             bpm: (t.t0, t.t1 * t.m),
             waited: t.waited,
             loop_bars: t.roll_bars(),

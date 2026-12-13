@@ -658,6 +658,9 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 - (A) エフェクト 17 種をすべて WASM に。`bench --priority normal --genre house,techno,dubstep --songs 3`、変更前 (bb2e594) と交互に 2 回:
   合計 25.9x・25.9x → 22.3x・22.3x、house 28.8x・29.0x → 24.0x・24.9x、techno 28.4x・28.5x → 24.5x・23.8x、dubstep 22.2x・22.1x → 19.4x・19.5x。
 - 音の差 (baseline の 38 本の WAV のうち変わった 35 本): RMS・peak・モノラル化の低下の差 0.000 dB、サンプル差の最大 2.5e-5〜2.6e-4、差の信号の RMS −109〜−89.5 dBFS。
+- (B) DJ のエフェクトをブロック単位に (WASM)。繋ぎの間の `Dj::process` (ms / 音声 1 秒、5 回の最小。変更前 = ネイティブで 1 サンプルずつ / (A) = WASM で 1 サンプルずつ / (B) = WASM でブロック):
+  long_mix 3.40 / 3.36 / 3.45、filter_sweep 4.29 / 8.48 / 4.02、echo_out 3.79 / 6.83 / 3.55、reverb_out 4.57 / 7.60 / 4.16、roll 3.14 / 4.91 / 3.34、cut 1.97 / 1.98 / 2.05、scratch 2.02 / 2.02 / 2.02。
+- DJ のエフェクトのインスタンスの生成 (暖まった後の 200 回の平均): filter 35〜39 µs、delay 105〜111 µs、reverb 46 µs。破棄 7〜19 µs。
 
 ### テストの時間
 
