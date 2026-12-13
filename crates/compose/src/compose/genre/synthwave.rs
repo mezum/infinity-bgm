@@ -94,5 +94,11 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.5), ("slow", 0.25), ("push", 0.25)],
+        // シンセウェーブ: 借用の bVI–bVII (80 年代の映画・ポップの明るい陰り) が主
+        colors: &[
+            ("borrowed bVI-bVII", 0.45),
+            ("borrowed iv", 0.25),
+            ("secondary dominant", 0.3),
+        ],
     },
 };

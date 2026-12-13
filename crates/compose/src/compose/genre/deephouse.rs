@@ -85,5 +85,11 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.7), ("slow", 0.3)],
+        // ディープハウス: 短調系のサブドミナント (ドリアの IV・借用の iv) の色が主。属和音の副次和音は少なめ
+        colors: &[
+            ("dorian IV", 0.4),
+            ("borrowed iv", 0.35),
+            ("secondary dominant", 0.25),
+        ],
     },
 };

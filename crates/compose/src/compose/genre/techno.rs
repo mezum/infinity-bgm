@@ -88,5 +88,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     harmony: HarmonyDef {
         // テクノ・サイケデリックトランスは各和音 2 小節以上の停滞が型なので変えない
         hook_shapes: &[],
+        // テクノはサビの素材に彩りを入れない (plan の n_hook が 0)。ビルドの素材 (rising でしか使わない) 用
+        colors: &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
     },
 };

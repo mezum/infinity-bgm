@@ -82,5 +82,10 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.55), ("slow", 0.3), ("push", 0.15)],
+        colors: &[
+            ("borrowed bVI-bVII", 0.3),
+            ("secondary dominant", 0.4),
+            ("dorian IV", 0.3),
+        ],
     },
 };

@@ -15,6 +15,8 @@ use crate::score::{Chord, Scale};
 pub(crate) struct HarmonyDef {
     /// サビの素材の和声リズムの型 (loop / slow / push) の重み ([`shape_hook`])。空なら変えない (乱数も引かない)
     pub(crate) hook_shapes: &'static [(&'static str, f64)],
+    /// 素材に入れる彩りの種類の重み ([`colorize`])
+    pub(crate) colors: &'static [(&'static str, f64)],
 }
 
 /// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、
@@ -690,56 +692,7 @@ pub(super) fn colorize(
 ) -> Vec<&'static str> {
     // sus2 / sus4 / 経過的な減七は、ここ (テンプレートの途中) には入れず、場所の規則 (place_colors と
     // クライマックスの sus) で入れる (docs/harmony.md 6 章)
-    let weights: &[(&str, f64)] = match g {
-        Genre::House => &[
-            ("secondary dominant", 0.45),
-            ("borrowed iv", 0.25),
-            ("dorian IV", 0.3),
-        ],
-        Genre::Trance => &[
-            ("borrowed bVI-bVII", 0.3),
-            ("secondary dominant", 0.4),
-            ("dorian IV", 0.3),
-        ],
-        Genre::Edm => &[
-            ("borrowed iv", 0.3),
-            ("borrowed bVI-bVII", 0.3),
-            ("secondary dominant", 0.4),
-        ],
-        Genre::Eurobeat => &[("secondary dominant", 0.7), ("V+", 0.3)],
-        // ダブステップ (メロディック寄り): 借用の bVI–bVII と iv の陰り。属和音の副次和音は少なめ
-        Genre::Dubstep => &[
-            ("borrowed bVI-bVII", 0.4),
-            ("borrowed iv", 0.35),
-            ("secondary dominant", 0.25),
-        ],
-        // シンセウェーブ: 借用の bVI–bVII (80 年代の映画・ポップの明るい陰り) が主
-        Genre::Synthwave => &[
-            ("borrowed bVI-bVII", 0.45),
-            ("borrowed iv", 0.25),
-            ("secondary dominant", 0.3),
-        ],
-        // ニューディスコ: セカンダリードミナント (ii–V の連鎖) とドリアの IV・借用の iv (ファンクの m7 の色)
-        Genre::NuDisco => &[
-            ("secondary dominant", 0.4),
-            ("dorian IV", 0.3),
-            ("borrowed iv", 0.3),
-        ],
-        // テクノはサビの素材に彩りを入れない (plan の n_hook が 0)。ビルドの素材 (rising でしか使わない) 用
-        Genre::Techno | Genre::Psytrance => &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
-        // ディープハウス: 短調系のサブドミナント (ドリアの IV・借用の iv) の色が主。属和音の副次和音は少なめ
-        Genre::DeepHouse => &[
-            ("dorian IV", 0.4),
-            ("borrowed iv", 0.35),
-            ("secondary dominant", 0.25),
-        ],
-        Genre::Chiptune => &[
-            ("borrowed bVI-bVII", 0.3),
-            ("secondary dominant", 0.3),
-            ("aug cliche", 0.2),
-            ("V+", 0.2),
-        ],
-    };
+    let weights = g.def().harmony.colors;
     let tuned: Vec<(&str, f64)>;
     let weights = match lean {
         None => weights,

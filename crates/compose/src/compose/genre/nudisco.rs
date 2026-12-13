@@ -95,5 +95,11 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.6), ("push", 0.4)],
+        // ニューディスコ: セカンダリードミナント (ii–V の連鎖) とドリアの IV・借用の iv (ファンクの m7 の色)
+        colors: &[
+            ("secondary dominant", 0.4),
+            ("dorian IV", 0.3),
+            ("borrowed iv", 0.3),
+        ],
     },
 };
