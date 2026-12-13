@@ -3756,18 +3756,9 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     transition::transitions(b, p);
     transition::orch_hits(b, p);
     rhythm::accents(b, p);
-    // ダブステップ: 4 つ打ちで組んだ後、展開直前のリズム変化 (acc_*) を残してハーフタイムに差し替える
-    if p.genre.genre == Genre::Dubstep {
-        genre::dubstep::half_time(b, p);
-        genre::dubstep::bass_form(b, p);
-        genre::dubstep::wobble(b, p);
-        genre::dubstep::jungle(b, p);
-        genre::dubstep::dub_fx(b, p);
-    }
-    // シンセウェーブ: ヴァースのキックを 1・3 拍 + 最後の 16 分に、16 分のハットを 2 小節周期のフリック付きに、
-    // スネアのフィルの一部をタムのフィルに
-    if p.genre.genre == Genre::Synthwave {
-        genre::synthwave::verse_beat(b, p);
+    // ダブステップのハーフタイム・シンセウェーブのヴァースのキックなど (`Hooks::rework`)
+    if let Some(f) = p.genre.hooks.rework {
+        f(b, p);
     }
     // ドロップ・ヴァースのドラムの刻みを曲ごとに選ぶ (docs/sound_design.md「ドラムの刻みの変種」)
     rhythm::drum_grooves(b, p);

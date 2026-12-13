@@ -261,6 +261,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     hooks: Hooks {
         tracks: Some(tracks),
+        rework: Some(verse_beat),
     },
 };
 

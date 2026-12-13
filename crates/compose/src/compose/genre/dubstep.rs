@@ -253,6 +253,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     hooks: Hooks {
         tracks: Some(tracks),
+        rework: Some(rework),
     },
 };
 
@@ -1289,3 +1290,12 @@ const PATTERNS: &[(&str, &str)] = &[
     // ダブサイレン (2 拍鳴らしてディレイで飛ばす。名前の fx_ は変わり目の FX と同じ飾り扱い)
     ("fx_dub_siren", "8:2 .:2"),
 ];
+
+/// 4 つ打ちで組んだ後、展開直前のリズム変化 (acc_*) を残してハーフタイムに差し替える (`Hooks::rework`)
+fn rework(b: &mut Builder, p: &Plan) {
+    half_time(b, p);
+    bass_form(b, p);
+    wobble(b, p);
+    jungle(b, p);
+    dub_fx(b, p);
+}

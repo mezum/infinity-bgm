@@ -209,5 +209,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         downlift: false,
         chimes: (0.2, 0.3),
     },
-    hooks: Hooks { tracks: None },
+    hooks: Hooks {
+        tracks: None,
+        rework: None,
+    },
 };

@@ -140,6 +140,8 @@ pub(crate) struct Hooks {
     /// 上物 (音程のあるパート) のトラックの定義。引数はゴーストキック (`kick_sc`) の有無。
     /// None は既定の音色の型 (sound.rs の `bass`・`pad`・`chords`・`arp`・`leads`)
     pub(crate) tracks: Option<fn(&mut Builder, &Plan, bool)>,
+    /// 4 つ打ちで組んだ編曲 (セクションの配置・変わり目・アクセント) に手を入れる (ドラムの刻みの変種を選ぶ前)
+    pub(crate) rework: Option<fn(&mut Builder, &Plan)>,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める
