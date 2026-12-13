@@ -32,7 +32,7 @@
 13. **最終的には、コードに残った組み込みの音源とエフェクトも WASM に移したい**。残っている作業の見積もりは 4.6 (実装はまだしない)。
 
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。4d は系統への寄せと plan まで (4.1.16)。
+段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。4d は系統への寄せ・plan・dance_section・transition などまで (4.1.16・4.1.17。残りは 4e のフック)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -1429,6 +1429,39 @@ Rng::pick_or_only                                              // 候補が 1 �
 - plan に残したもの: EDM のヴァースの進行 (4d-3 でヴァースの予告と一緒に)、ディープハウスの `no_dim`、サイの VIIsus4 (どちらも 1 ジャンルだけ。4e のフック)。
 
 **確かめ方**: 4.1.15 と同じ。`bench` は main (f5b08f7) と交互に 2 回ずつで 25.7x・25.6x → 25.6x・26.7x (負荷 7〜8 の時間帯)。
+
+#### 4.1.17 段 4d の実施の記録 (3: dance_section・compose_melody、4: transition・expression・drums ほか)
+
+```rust
+pub(crate) arrange: ArrangeDef,       // compose.rs (新設)
+pub(crate) struct ArrangeDef {
+    house: bool,          // ハウスの編曲: 主旋律がピアノ、サビの終止を開く、7 度のパッド、シェイカー、伴奏のコードを深めにカット
+    build_arp: bool,      // ビルドでアルペジオのフィルタとディレイを開いていく
+    fall: bool,           // ドロップ・ブレイクの頭のフォール
+    bridge_arp: bool,     // ブリッジ (C メロ) でアルペジオ
+    break_hat: bool,      // ブレイクの後半に裏打ちのハット
+    build_lead: bool,     // ビルドのロールに直前の主旋律の断片を持ち込む (テクノ・ダブステップは false)
+    verse_tease: Tease,   // None / HalfTime (主題を倍の長さで、コードも主題の進行を伸ばす。EDM) / Fragment (後半に断片。トランス)
+    climax_shaker: bool,  // 山のブロックで高域のパッドの代わりにシェイカーの 16 分
+}
+pub(crate) transition: TransitionDef, // transition.rs (新設)
+pub(crate) struct TransitionDef {
+    orch_fill: f64, long_rev: &[(f64, f64)], rev_crash: f64, rev_kick: f64, uplift: bool,
+    impact: (f64, f64), downlift: bool, chimes: (f64, f64),
+}
+SoundDef  { …, expression: f64, filter_lfo: bool, steady: &[&str], drum_mix: DrumMix, swing: Option<(&[f64], &[&str])> }
+DrumMix   { kick, backbeat: Backbeat::{Clap, DubSnare, GatedSnare}, hat_tone, hat_vol, hat_lp, ohat_vol, notch: bool }
+RhythmDef { …, intro_bass: &[(&str, f64)] }
+```
+
+- `steady` (自分のオートメーションで動くトラック: 強弱・フィルタの LFO を掛けない) はダブステップの `bass` とトランスの `chords`。
+  vary.rs の同じ 2 トラックの扱いは違う (ダブのベースは音源を揺らさない、トランスゲートは包絡だけ揺らさない) ので、`steady` には寄せず残した。
+- ドロップの頭のオーケストラヒットはユーロビートの判定を系統に替えた (`orch_hits` と同じ)。
+- 残したもの (4e のフック): dance_section のヴァース・ドロップの上物のジャンルごとの中身、テクノのビルド、ニューディスコの駆け上がり、
+  `generate` の後処理、`define_tracks` のジャンルごとのトラック、旧 4 ジャンル (ハウス・トランス・EDM・ユーロビート) の
+  `choose`・`choose_layers`・`instruments`・`leads`・`bass`・`pad`・`chords`・`lead_alt`・`fit_bass`、vary.rs の 4 か所。
+
+**確かめ方**: 4.1.15 と同じ。`bench` は main (896cc64) と交互に 2 回ずつで 26.7x・27.0x → 27.1x・26.8x。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
