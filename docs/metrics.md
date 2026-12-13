@@ -677,6 +677,20 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 - 音量 (seed 5 の 8 ジャンル): RMS −16.22〜−14.95 dBFS、peak −1.00 dBFS、モノラル化 −1.29〜−0.32 dB、NaN 0。
 - `builtin.wasm` 175 KB → 224 KB。
 
+### WASM 段 4 区切り 2 (2026-12-14、Apple M4。docs/plugins.md 4.1.30)
+
+- ドラムも WASM に、本体のネイティブの経路を消した。`builtin.wasm` 224 KB → 248 KB。起動時のコンパイル (`wasmtime::Module::new`、5 回の最小):
+  175 KB 140 ms → 224 KB 177 ms → 248 KB 196 ms。
+- マイクロ計測 (`synth_speed`。別の担当の重いテストと重なったので比だけ使う。WASM / ネイティブ): シンセ 8 種 1.11〜1.58 倍、
+  ドラム 7 種 (house の kick・snare・clap・hat、techno の ride、bigroom の crash、chip の kick) 1.32〜1.94 倍。
+- `bench --priority normal --genre house,techno,dubstep --songs 3`、変更前 (b0111c0) と交互に 2 回: 合計 22.2x・22.4x → 19.6x・19.6x (−12%)、
+  house 24.5x・24.9x → 21.9x・21.9x、techno 24.5x・24.4x → 21.6x・21.5x、dubstep 18.9x・19.3x → 16.6x・16.7x、
+  パッド 8 トラックの音源 14.7・15.2 → 17.9・17.7 ms / 音声 1 秒。chiptune 97.4x → 82.0x、jcore 18.9x → 17.3x (1 回ずつ)。
+- 音の差 (baseline の 38 本の WAV のうち変わった 36 本): RMS・peak・モノラル化の低下の差 0.001 dB 以内。サンプル差の最大 1.2e-7〜7.3e-3
+  (差の信号の RMS −151〜−75.5 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_house 9.9e-3 (−68.9 dBFS)。
+- deephouse・house の差は `pad` 1 トラックの位相のずれ: そのトラックの 10 秒ごとの RMS の差 0.0098 dB・0.0062 dB 以内、1/3 オクターブの帯域の差 0.0095 dB・0.0063 dB 以内。
+- 音量 (seed 23 の 10 ジャンル): RMS −16.59〜−14.87 dBFS、peak −1.00 dBFS、モノラル化 −0.79〜−0.03 dB、NaN 0。
+
 ### テストの時間
 
 - 計測レポート全部 (`cargo test --release -- --ignored`): 10 コアで約 35 分 (最も長いのは `track_cost`)

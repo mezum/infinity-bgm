@@ -2320,7 +2320,7 @@ wasmtime の `Module::serialize` の ELF の記号に引き当てて測った):
 
 #### 4.1.30 WASM 段 4 の実施の記録 (シンセ・ドラム、2026-12-14)
 
-前の担当の案 (4.1.29 の末尾・4.6) に沿って 2 つの区切りで進める。区切り 1 = 切り出しとシンセ 1 種の WASM 化と計測、区切り 2 = ドラム・ネイティブ経路の削除。
+前の担当の案 (4.1.29 の末尾・4.6) に沿って 2 つの区切りで進めた。区切り 1 = 切り出しとシンセの WASM 化と計測、区切り 2 = ドラム・ネイティブ経路の削除。
 
 **区切り 1-a: 合成の内側の切り出し (`crates/synth` = `ibgm-synth`、ネイティブのまま)**:
 
@@ -2349,7 +2349,7 @@ wasmtime の `Module::serialize` の ELF の記号に引き当てて測った):
   WASM のシンセ (`wasm::synth()`) の `create` を呼ぶ。登録簿 (`fx::registry`) には入れない (`wasm::HIDDEN`。`type: synth` は登録簿を引く前に
   本体の譜面の型として読むので、入れると「知らない種類」のエラーの一覧に 2 回出るだけ)。
 - `cargo xtask wasm` の材料に `crates/osc`・`crates/synth` を足した (`wasm_builtin_matches_source`)。`builtin.wasm` は 175 KB → 224 KB。
-- ネイティブの `ibgm_synth::SYNTH` は計測と比べ相手 (`wasm_synth_close_to_native`・`synth_speed`) にだけ残る (区切り 2 で外す)。
+- ネイティブの `ibgm_synth::SYNTH` は計測と比べ相手 (`wasm_synth_close_to_native`・`synth_speed`) にだけ残る。
 - **マイクロ計測** (`cargo test --release -p ibgm-core -- --ignored --nocapture synth_speed`。プリセットのシンセで 0.5 秒ごとに 4 音の和音を 0.4 秒、
   256 ずつ `run` (中で 32 ごとに `control`)、20 秒を 3 回の最小。ms / 音声 1 秒):
 
@@ -2378,9 +2378,68 @@ wasmtime の `Module::serialize` の ELF の記号に引き当てて測った):
   (差の信号の RMS −107〜−88.8 dBFS。`fixtures_sunset_drive` は 2.4e-7・−159 dBFS)、2 本が大きい:
   `gen_deephouse` 3.0e-2 (−59.9 dBFS)、`gen_house` 9.9e-3 (−69.0 dBFS)。この 2 本は差が曲の後半に向かって育つ (deephouse は 52 秒から −59 dB、
   80 秒以降 −42〜−38 dB) ので、長く鳴り続けるボイスの位相のずれ (WASM の中の `exp2` などの最後の桁で音程の増分が 1 ulp 違い、
-  位相の誤差が溜まる) と見ている (**推定。どのトラックかは未確認**)。音程の違いは 1e-7 の桁 (0.001 セント未満)。
+  位相の誤差が溜まる) と見ている。区切り 2 で確かめた (下の「差が育つ理由」): 位相のずれだけ。
 - 音量 (seed 5 の house・techno・dubstep・trance・eurobeat・hardstyle・jcore・psytrance を `generate` → `render`): RMS −16.22〜−14.95 dBFS、
   peak −1.00 dBFS、モノラル化の低下 −1.29〜−0.32 dB、NaN 0 (段 3 の後と同じ値)。同じ譜面を 2 回描いて PCM が一致 (dubstep・house)。
+- `cargo check --release --target x86_64-pc-windows-msvc` は通る。
+
+**区切り 2: ドラムも WASM に、ネイティブの経路を消す**:
+
+- 組み込みの WASM に `ibgm_synth::DRUM` も足した (`wasm::drum()`、`HIDDEN` に `drum`)。`type: drum` もキットの試し鳴らし (`plugins.rs`) も
+  `synth::drum` から WASM のドラムを作る。本体の `ibgm-synth` は dev-dependency だけ (ネイティブと比べるテスト `wasm_synth_close_to_native`・`synth_speed`)。
+- 本体の `synth_map`・`drum_map`・`param_index` は WASM の音源の `params()` を引く。選択肢の名前 (`curve`・`filter.mode`・`lfo*.wave`・
+  `mods.*.src`・`dst`、ドラムの `kind`・`noise`・`dir`) は譜面の enum の位置で選択肢の並びから引く (`synth::option`)。並びの綴りと順番が
+  譜面の enum と同じことは `choice_names_match_score` が確かめる。`mods` の上限も並びの `mods.*.src` の数から数える。
+  `ibgm-synth` の名前の表 (`WAVES`・`MOD_SRCS`・`DRUM_KINDS` など) は crate の外に出さない。
+- `builtin.wasm` 224 KB → 248 KB (区切り 1 の前は 175 KB)。**起動時のコンパイル** (`wasmtime::Module::new`、既定の Engine、5 回の最小):
+  175 KB 140 ms → 224 KB 177 ms → 248 KB 196 ms。起動時に 1 回 (`builtin()` の `LazyLock`)。
+- **マイクロ計測** (`synth_speed`。ドラムは 1/8 秒ごとに 1 打。ms / 音声 1 秒、20 秒 × 3 回の最小。**別の担当の重いテストが 5 コアを使っている間に測った**
+  ので、絶対値は区切り 1 の表のおよそ 2 倍。比は使える):
+
+| 音源 | ネイティブ | WASM | WASM / ネイティブ | 最大差 |
+|---|---:|---:|---:|---:|
+| supersaw | 11.85 | 13.14 | 1.11x | 7.2e-7 |
+| reese | 1.52 | 1.86 | 1.22x | 3.7e-4 |
+| sub_bass | 0.74 | 1.17 | 1.58x | 5.6e-5 |
+| warm_pad | 7.28 | 8.67 | 1.19x | 1.7e-6 |
+| pluck | 4.41 | 5.53 | 1.25x | 1.0e-6 |
+| fm_epiano | 7.19 | 10.79 | 1.50x | 9.5e-7 |
+| ks_pluck | 4.21 | 5.04 | 1.20x | 0 |
+| chip_square | 0.58 | 0.88 | 1.51x | 0 |
+| drum house kick | 2.72 | 4.43 | 1.63x | 2.4e-7 |
+| drum house snare | 1.32 | 2.04 | 1.55x | 2.4e-7 |
+| drum house clap | 1.96 | 3.71 | 1.90x | 9.5e-7 |
+| drum house hat | 0.51 | 0.74 | 1.45x | 6.0e-7 |
+| drum techno ride | 1.87 | 2.47 | 1.32x | 0 |
+| drum bigroom crash | 1.97 | 2.83 | 1.43x | 0 |
+| drum chip kick | 1.98 | 3.86 | 1.94x | 3.6e-7 |
+
+- **`bench`** (`--priority normal`、変更前 = main の b0111c0 と交互に。別の担当の重いテストが止まっている間の 2 組。chiptune・jcore は 1 回ずつ):
+
+| | 合計 (house,techno,dubstep × 3) | house | techno | dubstep | パッド 8 トラックの音源 | chiptune | jcore |
+|---|---|---|---|---|---|---|---|
+| 変更前 (シンセ・ドラムはネイティブ) | 22.2x・22.4x | 24.5x・24.9x | 24.5x・24.4x | 18.9x・19.3x | 14.7・15.2 ms | 97.4x | 18.9x |
+| 区切り 2 (シンセ・ドラムが WASM) | 19.6x・19.6x (−12%) | 21.9x・21.9x | 21.6x・21.5x | 16.6x・16.7x | 17.9・17.7 ms | 82.0x (−16%) | 17.3x (−8%) |
+
+  - 区切り 1 (シンセだけ) の −8% から、ドラムで −4% 増えた。chiptune はドラムの割合が大きく (チップのキックは 1.94 倍) −16%。
+  - 重いテストと重なった組 (変更前 20.3x・20.6x、区切り 2 15.9x・18.9x) は捨てた。目安の 15x は下回らない。
+- **音** (基準 = 変更前の main と比べた): 譜面・ログは全部一致。WAV は区切り 1 と同じ 36 本が変わり、RMS・peak・モノラル化の低下の差は 0.000 dB
+  (hardstyle の peak −1.011 → −1.012、neon_highway の peak −1.768 → −1.767 だけ 0.001)。サンプル差の最大 1.2e-7〜7.3e-3
+  (差の信号の RMS −151〜−75.5 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_house 9.9e-3 (−68.9 dBFS) (区切り 1 と同じ)。
+  ドラムで増えた差は chiptune の 7.3e-3 (区切り 1 は 1.5e-3 以下) が最大。
+- **差が育つ理由** (トラックごとの音 (`render_stems`) をネイティブのシンセと WASM のシンセで描いて比べた。一時的なテストで、コミットしていない):
+  - 1e-3 を超える差は 1 トラックだけ: deephouse の `pad` (`deep_string_pad`、saw、detune 0.14、spread 1.0) が最大 2.2e-2、
+    house の `pad` (`warm_pad`、saw、detune 0.14) が 8.2e-3。差は 20 秒から 10 秒ごとに −96 → −56 dB (deephouse)、−96 → −64 dB (house) と育つ。
+  - それでも、そのトラックだけの音の 10 秒ごとの RMS の差は最大 0.0098 dB (deephouse)・0.0062 dB (house)、曲全体の 1/3 オクターブごとの
+    エネルギーの差は最大 0.0095 dB・0.0063 dB。**音量も音色も同じで、ずれているのは位相だけ** (発散や別の不具合ではない)。
+  - 仕組み: パッドの声は鳴り続け (長いサステイン・レガート)、ユニゾンの位相は音の頭で揃え直さない。音程の増分が数学関数の最後の桁で
+    違うと、位相の差は鳴っている時間に比例して増える。差の信号は「同じ音を少し位相をずらして引いた」もので、上限はそのトラックの音の
+    大きさの 2 倍 (位相は 1 周で戻るので際限なくは育たない。パッドは −27 dB なので、差は最大で −21 dB 程度)。
+  - 影響: 聞こえる違いは無い (音量・帯域ごとの音色は 0.01 dB 以内。もともと自由に回る位相の初期値と同じ種類のずれ)。
+    PCM を一致させるには数学関数をネイティブと WASM で同じ実装にする必要があり、小さい修正ではないので直していない。
+- **mods の上限のエラー**: 17 本の譜面を `render` すると `エラー: m17.yaml: tracks[2] (bass): mods は 16 本までです (17 本)`。ファイル・トラックの番号と名前・上限・実数が出る。
+- 音量 (seed 23 の house・techno・dubstep・trance・eurobeat・hardstyle・jcore・psytrance・chiptune・deephouse を `generate` → `render`):
+  RMS −16.59〜−14.87 dBFS、peak −1.00 dBFS、モノラル化の低下 −0.79〜−0.03 dB、NaN 0。同じ譜面を 2 回描いて PCM が一致 (techno)。
 - `cargo check --release --target x86_64-pc-windows-msvc` は通る。
 
 **オシレータの第三者向けの道**: 登録簿のオシレータ (`Registry::add_osc`・`osc`、`ibgm_osc::register`) を外した。
