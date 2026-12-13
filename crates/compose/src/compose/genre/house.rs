@@ -238,6 +238,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         // ハウス: 54.7 / 56.3 / 57.8 %。ハット・シェイカーだけ
         swing: Some((&[35.0, 36.0, 36.0, 37.0], &["hat", "shaker"])),
         ghost: false,
+        drum_clash: &[],
         lead_alt: &[rhodes, organ, bell],
         classic: Some(&CLASSIC),
     },

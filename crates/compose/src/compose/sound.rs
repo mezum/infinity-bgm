@@ -13,7 +13,6 @@
 #![allow(clippy::needless_update)]
 
 use super::{Builder, Family, Plan, Rng};
-use crate::Genre;
 use crate::GenreDef;
 use crate::fx::{Comp, FxSpec};
 use crate::score::{Follow, Instrument};
@@ -53,6 +52,10 @@ pub(crate) struct SoundDef {
     pub(crate) swing: Option<(&'static [f64], &'static [&'static str])>,
     /// 無音のゴーストキック (`kick_sc`) を曲の半分で置き、キックが抜けるブレイクでもパッドをポンピングさせる
     pub(crate) ghost: bool,
+    /// ドラムの部品の相性の悪い変種の組 ((部品, 変種), (部品, 変種))。部品は `drum_vars` の並び (0 kick・1 clap・2 snare・
+    /// 3 hat・4 ohat)。後ろの部品を次の変種へずらす。全通りの検査 `drum_var_combos` で見つかったもの: タイト / 短いキックと
+    /// 高いスネア・短いハットは頭が重なってピークが標準の組より +1 dB を超える
+    pub(crate) drum_clash: &'static [(DrumPick, DrumPick)],
     /// 主旋律の一時的な音色替えの候補 (`lead_alt`)。空は替えない (lead がサビ / ドロップでしか鳴らないジャンル)
     pub(crate) lead_alt: &'static [fn() -> Instrument],
     /// 旧 4 ジャンル (ハウス・トランス・EDM・ユーロビート) の音色の型 (None は `Hooks::tracks` で作るか使わない)
@@ -573,7 +576,7 @@ fn kick_inst(g: &'static GenreDef, p: &Plan, rng: &mut Rng) -> Instrument {
 }
 
 /// ドラムの部品の変種 (docs/sound_design.md「ドラムの部品の変種」): [kick, clap, snare, hat, ohat] を部品ごとの乱数の系列で
-/// 独立に選ぶ (旋律・和声・他の音色の系列は変えない)。相性の悪い組 (`DRUM_VAR_CLASH`) は後ろの部品を次の変種へずらす
+/// 独立に選ぶ (旋律・和声・他の音色の系列は変えない)。相性の悪い組 (`SoundDef::drum_clash`) は後ろの部品を次の変種へずらす
 pub(super) fn drum_vars(p: &Plan) -> [u8; 5] {
     let mut v = [
         "drum-kick",
@@ -583,8 +586,8 @@ pub(super) fn drum_vars(p: &Plan) -> [u8; 5] {
         "drum-ohat",
     ]
     .map(|k| Rng::new(p.seed, k).below(DRUM_VARS as usize) as u8);
-    for &(g, (a, va), (b, vb)) in DRUM_VAR_CLASH {
-        if g == p.genre.genre && v[a] == va && v[b] == vb {
+    for &((a, va), (b, vb)) in p.genre.sound.drum_clash {
+        if v[a] == va && v[b] == vb {
             v[b] = (vb + 1) % DRUM_VARS;
         }
     }
@@ -593,15 +596,6 @@ pub(super) fn drum_vars(p: &Plan) -> [u8; 5] {
 
 /// (部品の番号, 変種)
 pub(super) type DrumPick = (usize, u8);
-
-/// 相性の悪い変種の組 (ジャンル, (部品, 変種), (部品, 変種))。部品は `drum_vars` の並び (0 kick・1 clap・2 snare・3 hat・4 ohat)。
-/// 全通りの検査 `drum_var_combos` で見つかったもの: タイト / 短いキックと高いスネア・短いハットは頭が重なってピークが標準の
-/// 組より +1 dB を超える (big room・トランス・チップチューン)
-pub(super) const DRUM_VAR_CLASH: &[(Genre, DrumPick, DrumPick)] = &[
-    (Genre::Edm, (0, 2), (2, 2)),
-    (Genre::Trance, (0, 2), (3, 2)),
-    (Genre::Chiptune, (0, 1), (3, 2)),
-];
 
 fn drums(b: &mut Builder, g: &'static GenreDef, p: &Plan, rng: &mut Rng) -> Instrument {
     let chip = g.family == Family::Chip;

@@ -252,6 +252,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         // ディープハウス: 強め (59.4 / 60.9 %)。ベース・パーカッション (リム・コンガ)・スタブにも同じグルーヴを掛ける
         swing: Some((&[38.0, 39.0], &["hat", "shaker", "perc", "bass", "chords"])),
         ghost: false,
+        drum_clash: &[],
         lead_alt: &[alt_rhodes, alt_wurli, alt_vibes],
         classic: None,
     },

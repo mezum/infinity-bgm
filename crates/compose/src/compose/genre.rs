@@ -161,7 +161,7 @@ pub(crate) struct Hooks {
     /// 楽器系の音源 (鍵盤・ストリングス・ギター) を足す / 差し替える (編曲の後。引数は "instruments" の乱数。
     /// 判断ごとに必ず 1 回引く)。None は足さない
     pub(crate) instruments: Option<fn(&mut Builder, &Plan, &mut crate::compose::Rng)>,
-    /// 展開の直前の合いの手 (`transition::orch_fills`) の音のトラック `orch` を足す。None は足さない (合いの手も無い)
+    /// 展開の直前の合いの手 (`transition::orch_fills`) の音のトラック `orch` を足す。None は足さない
     pub(crate) orch: Option<fn(&mut Builder)>,
 }
 

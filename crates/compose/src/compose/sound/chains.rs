@@ -125,26 +125,26 @@ fn motions(g: &'static GenreDef, grp: &str) -> &'static [Mo] {
     }
 }
 
-fn verbs(g: &'static GenreDef, grp: &str) -> &'static [Verb] {
+fn verbs(grp: &str) -> &'static [Verb] {
     use Verb::*;
-    match (g.genre, grp) {
+    match grp {
         // パッドはホールのまま (プレートの短い尾で曲の Side が下がる)。主旋律もホールのまま (プレートの明るい尾で
         // 主旋律の層の 2〜8 kHz が芯より 3 dB 以上増えた: ディープハウスの deep_stab + lead_dbl)
-        (_, "lead" | "pad") => &[Hall],
+        "lead" | "pad" => &[Hall],
         _ => &[Plate, Hall],
     }
 }
 
 fn echoes(g: &'static GenreDef, grp: &str) -> &'static [Echo] {
     use Echo::*;
-    match (g.genre, grp) {
-        (_, "lead" | "vox") => &[Keep],
-        (_, "chords") => g.sound.chains.chord_echoes,
+    match grp {
+        "lead" | "vox" => &[Keep],
+        "chords" => g.sound.chains.chord_echoes,
         // アルペジオのディレイはオートメーションがある (外さない)
         // 4 分 (1 拍) はギャップ (1〜2 拍の無音) の間にエコーが 1 つ落ちて「間」を埋めた (trance seed 2) ので入れない
-        (_, "arp") => &[Eighth, Dotted],
+        "arp" => &[Eighth, Dotted],
         // 鍵盤の 8 分のエコーも 1 拍のギャップの余韻を持ち上げた (trance seed 2: 間 5.8 dB < 6) ので付点 8 分かなし
-        (_, "keys") => &[Dotted, Off],
+        "keys" => &[Dotted, Off],
         _ => &[Eighth, Dotted, Off],
     }
 }
@@ -166,7 +166,7 @@ fn choose(seed: u64, g: &'static GenreDef, groups: &[&str]) -> Vec<(&'static str
         let mut r = Rng::new(seed, &format!("chain:{grp}"));
         let mut p = Pick {
             mo: *r.pick(motions(g, grp)),
-            verb: *r.pick(verbs(g, grp)),
+            verb: *r.pick(verbs(grp)),
             // 増やす方 (1.2 倍) はギャップの余韻が残りすぎたので入れない。主旋律は変えない
             send: *r.pick(match grp {
                 "lead" => &[1.0][..],

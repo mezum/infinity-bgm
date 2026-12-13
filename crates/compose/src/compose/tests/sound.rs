@@ -1,7 +1,7 @@
 //! 音作り (チェーン・プリセット・楽器系の音源・変わり目の FX・ジャンル固有の音色) の回帰テスト
 
 use super::common::*;
-use crate::compose::sound::{DRUM_VAR_CLASH, REV_SWELL};
+use crate::compose::sound::REV_SWELL;
 use crate::compose::*;
 use crate::synth::DRUM_VARS;
 use std::collections::BTreeSet;
@@ -3558,7 +3558,7 @@ pub(super) fn var_pcm(s: &Score, track: &str, var: u8, text: &str) -> Option<Vec
 /// 変種ごとに 2 小節のループ (kick 4 つ打ち・clap 2/4 拍・snare 4 拍目の裏 2 つ・hat 8 分・ohat 裏) でソロで描画し、
 /// 3^5 通りの和 (トラックは独立に足されるので和が全体のミックス) を見る: 有限・peak が標準の組 (全部 0) + 1 dB 以下・8 kHz より上の割合が
 /// 標準 + 2 dB 以下 (ハットが刺さらない)・clap の RMS とミックスの差が標準 − 1.5 dB 以上 (2/4 拍が埋もれない)。
-/// 相性の表 (`DRUM_VAR_CLASH`) で弾く組は除く
+/// 相性の表 (`SoundDef::drum_clash`) で弾く組は除く
 #[test]
 fn drum_var_combos() {
     const LOOP: [(&str, &str); 5] = [
@@ -3601,8 +3601,8 @@ fn drum_var_combos() {
                     for i in 0..3usize.pow(5) {
                         let c: [usize; 5] = std::array::from_fn(|k| i / 3usize.pow(k as u32) % 3);
                         // 相性の表で弾く組は作曲で出ない
-                        if DRUM_VAR_CLASH.iter().any(|&(x, (a, va), (b, vb))| {
-                            x == g && c[a] == va as usize && c[b] == vb as usize
+                        if g.def().sound.drum_clash.iter().any(|&((a, va), (b, vb))| {
+                            c[a] == va as usize && c[b] == vb as usize
                         }) {
                             continue;
                         }

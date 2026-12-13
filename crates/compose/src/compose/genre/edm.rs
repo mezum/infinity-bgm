@@ -223,6 +223,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         swing: None,
         ghost: true,
+        drum_clash: &[((0, 2), (2, 2))],
         lead_alt: &[],
         classic: Some(&CLASSIC),
     },

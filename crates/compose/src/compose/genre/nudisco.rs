@@ -261,6 +261,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         // ストレート)
         swing: Some((&[35.0, 36.0], &["hat", "perc", "gtr"])),
         ghost: false,
+        drum_clash: &[],
         lead_alt: &[],
         classic: None,
     },
