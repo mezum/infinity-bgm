@@ -4,7 +4,7 @@
 //! 譜面 (ibgm-core) が持つのは名前 ([`GenreId`]) だけで、作曲の中は組み込みのジャンルを enum ([`Genre`]) のまま使う
 
 use super::Family;
-use super::form::FormDef;
+use super::form::{Arc, DanceForm, FormDef};
 pub use crate::score::GenreId;
 use crate::score::Scale;
 

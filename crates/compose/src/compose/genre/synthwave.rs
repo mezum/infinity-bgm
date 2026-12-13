@@ -1,6 +1,6 @@
 //! ジャンル synthwave の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, FormDef, Genre, GenreDef, GenreId};
+use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -33,5 +33,21 @@ pub(super) const DEF: GenreDef = GenreDef {
     form: FormDef {
         // 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)
         intro: (0.25, 0.6, 0.15),
+        dance: Some(DanceForm {
+            arcs: &[
+                (Arc::Two, 0.3),
+                (Arc::Three, 0.2),
+                (Arc::Early, 0.25),
+                (Arc::Rising, 0.2),
+                (Arc::Epic, 0.05),
+            ],
+            verse16: 0.7,
+            build16: 0.1,
+            fake: 0.05,
+            double: 0.3,
+            tail_verse: 0.0,
+            outro16: 0.4,
+            half_draw: true,
+        }),
     },
 };

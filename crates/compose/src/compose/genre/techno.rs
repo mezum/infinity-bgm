@@ -1,6 +1,6 @@
 //! ジャンル techno の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, FormDef, Genre, GenreDef, GenreId};
+use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -25,5 +25,22 @@ pub(super) const DEF: GenreDef = GenreDef {
     form: FormDef {
         // DJ 向けにイントロを長めに (16 小節が多い)
         intro: (0.1, 0.4, 0.5),
+        dance: Some(DanceForm {
+            // サビ頭は無し (ドロップは「戻ってくる」もの)。長い溜めと山 2〜3 つ
+            arcs: &[
+                (Arc::Two, 0.35),
+                (Arc::Three, 0.25),
+                (Arc::Rising, 0.15),
+                (Arc::Epic, 0.25),
+            ],
+            verse16: 0.7,
+            // ビルドが長い (16 小節を多めに)
+            build16: 0.4,
+            fake: 0.05,
+            double: 0.3,
+            tail_verse: 0.0,
+            outro16: 0.4,
+            half_draw: true,
+        }),
     },
 };

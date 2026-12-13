@@ -37,7 +37,7 @@ impl Var {
 
 /// エネルギーカーブの型
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Arc {
+pub(crate) enum Arc {
     /// 山 2 つ (標準: build → drop → breakdown → build → drop)
     Two,
     /// 山 3 つ (ブレイク / ブリッジを 2 回挟む)
@@ -57,6 +57,29 @@ pub(super) type Spec = (Part, u32, Var);
 pub(crate) struct FormDef {
     /// 曲としてのイントロ (無し / 8 / 16 小節) の重み ([`head`])
     pub(crate) intro: (f64, f64, f64),
+    /// dance の文法 ([`dance`]) の確率 (系統が dance のジャンルだけ)
+    pub(crate) dance: Option<DanceForm>,
+}
+
+/// dance の文法の確率 ([`dance`])
+#[derive(Debug)]
+pub(crate) struct DanceForm {
+    /// エネルギーカーブの型の重み
+    pub(crate) arcs: &'static [(Arc, f64)],
+    /// 最初のヴァースが 16 小節になる確率
+    pub(crate) verse16: f64,
+    /// ビルドが 16 小節になる確率の基準 (1 つ目は 1.5 倍、2 つ目以降は 0.6 倍)
+    pub(crate) build16: f64,
+    /// 最後でない山の前にフェイクドロップを挟む確率 (右肩上がりの最初の山は別に 0.5)
+    pub(crate) fake: f64,
+    /// 最後の山を 2 回 (16 + 16 小節) にする確率 (右肩上がり・長い溜めは +0.2)
+    pub(crate) double: f64,
+    /// 最後の山の後にヴァース (8 小節) を挟む確率 (0 なら乱数を引かない)
+    pub(crate) tail_verse: f64,
+    /// アウトロが 16 小節になる確率
+    pub(crate) outro16: f64,
+    /// 最後でない山で、以前のハーフタイムのドロップの乱数を引く (他の曲の構成を変えないため。乱数の使い方を保つだけ)
+    pub(crate) half_draw: bool,
 }
 
 /// テンポ `bpm` で 2:00〜5:00 に収まり、ドロップ (サビ) が 4 回まで・曲の半分までの構成を作る
@@ -114,45 +137,13 @@ fn len(rng: &mut Rng, p16: f64) -> u32 {
 /// house / trance / EDM
 fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
     use Arc::*;
-    let (house, trance) = (
-        matches!(g, Genre::House | Genre::DeepHouse),
-        g == Genre::Trance,
-    );
-    let arc = *r.weighted(match g {
-        Genre::House => &[
-            (Two, 0.35),
-            (Three, 0.2),
-            (Early, 0.25),
-            (Rising, 0.1),
-            (Epic, 0.1),
-        ],
-        Genre::Trance => &[
-            (Two, 0.25),
-            (Three, 0.2),
-            (Early, 0.1),
-            (Rising, 0.15),
-            (Epic, 0.3),
-        ],
-        // サイケデリックトランス: 長いブレイクとビルドの溜め (Epic) が多い。サビ頭は無し
-        Genre::Psytrance => &[(Two, 0.3), (Three, 0.2), (Rising, 0.15), (Epic, 0.35)],
-        // テクノ: サビ頭は無し (ドロップは「戻ってくる」もの)。長い溜めと山 2〜3 つ
-        Genre::Techno => &[(Two, 0.35), (Three, 0.25), (Rising, 0.15), (Epic, 0.25)],
-        // ディープハウス: グルーヴを長く保つ。サビ頭・長い溜めは少なく、山 2 つが主
-        Genre::DeepHouse => &[
-            (Two, 0.45),
-            (Three, 0.2),
-            (Early, 0.1),
-            (Rising, 0.15),
-            (Epic, 0.1),
-        ],
-        _ => &[
-            (Two, 0.3),
-            (Three, 0.2),
-            (Early, 0.25),
-            (Rising, 0.2),
-            (Epic, 0.05),
-        ],
-    });
+    let d = g
+        .def()
+        .form
+        .dance
+        .as_ref()
+        .expect("dance の文法のジャンルは dance の確率を持つ");
+    let arc = *r.weighted(d.arcs);
     // DJ 向けのイントロは 16〜32 小節が多い (club): セットアップ 8 小節 + イントロ 0 / 8 / 16 小節
     let mut f = head(r, g, arc == Early);
     let peaks = match arc {
@@ -161,13 +152,7 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
         Early => 2 + r.chance(0.5) as usize,
         _ => 2,
     };
-    let p_build16 = match g {
-        Genre::Trance | Genre::Psytrance => 0.35,
-        // テクノはビルドが長い (16 小節を多めに)
-        Genre::Techno => 0.4,
-        Genre::Edm => 0.15,
-        _ => 0.1,
-    };
+    let p_build16 = d.build16;
     for k in 0..peaks {
         let last = k + 1 == peaks;
         // 山の前 (A 相当 / 谷)
@@ -179,11 +164,7 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
                 f.push((Verse, len(r, 0.5), Var::Plain));
                 continue;
             }
-            f.push((
-                Verse,
-                len(r, if g == Genre::Edm { 0.4 } else { 0.7 }),
-                Var::Plain,
-            ));
+            f.push((Verse, len(r, d.verse16), Var::Plain));
             false
         } else if arc == Early && k == 1 {
             // サビ頭の後のヴァースが谷を兼ねる
@@ -194,11 +175,9 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
         // 山へのアプローチ: ブリッジ・落ちサビは自前のライザーとフィルで直接ドロップへ
         if !direct {
             let fake = !last
-                && r.chance(match (g, arc) {
-                    (_, Rising) if k == 0 => 0.5,
-                    (Genre::Edm, _) => 0.2,
-                    (Genre::Trance, _) => 0.12,
-                    _ => 0.05,
+                && r.chance(match arc {
+                    Rising if k == 0 => 0.5,
+                    _ => d.fake,
                 });
             if fake {
                 // フェイクドロップ: ビルド → 薄いドロップ (8) → もう一度ビルド → 本当のドロップ
@@ -217,15 +196,12 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
         // 山
         if last {
             f.push((Drop, 16, Var::Plain));
-            let p_double = match g {
-                Genre::House | Genre::DeepHouse => 0.15,
-                Genre::Trance => 0.35,
-                _ => 0.3,
-            } + if matches!(arc, Rising | Epic) {
-                0.2
-            } else {
-                0.0
-            };
+            let p_double = d.double
+                + if matches!(arc, Rising | Epic) {
+                    0.2
+                } else {
+                    0.0
+                };
             if r.chance(p_double) {
                 f.push((Drop, 16, Var::Plain));
             }
@@ -235,21 +211,17 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
             // 以前はここで確率でハーフタイムのドロップにしていた。本物のドロップは頭から通常のビートの方が盛り上がる
             // という感想で、ハーフタイムはフェイクドロップだけにした。乱数は同じだけ引く (他の曲の構成を変えない)
             // (ダブステップは元からハーフタイムで、ここで乱数を引いていなかった)
-            if !short && g != Genre::Dubstep {
+            if !short && d.half_draw {
                 r.f();
             }
             f.push((Drop, if short { 8 } else { 16 }, Var::Plain));
         }
     }
-    // 最後の山の後の余韻: ハウスはグルーヴに戻してからアウトロ
-    if house && r.chance(0.2) {
+    // 最後の山の後の余韻 (ハウス): グルーヴに戻してからアウトロ
+    if d.tail_verse > 0.0 && r.chance(d.tail_verse) {
         f.push((Verse, 8, Var::Plain));
     }
-    f.push((
-        Outro,
-        len(r, if house || trance { 0.6 } else { 0.4 }),
-        Var::Plain,
-    ));
+    f.push((Outro, len(r, d.outro16), Var::Plain));
     (arc, f)
 }
 
