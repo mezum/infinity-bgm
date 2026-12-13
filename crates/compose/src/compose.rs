@@ -862,6 +862,8 @@ pub(crate) struct ArrangeDef {
     pub(crate) house: bool,
     /// ビルドでアルペジオを鳴らし、フィルタとディレイを開いていく
     pub(crate) build_arp: bool,
+    /// ドロップ・ブレイクの頭にフォール (下降する効果音) を鳴らす
+    pub(crate) fall: bool,
 }
 
 #[derive(Debug)]
@@ -4026,7 +4028,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             if n > 8 {
                 b.put("crash", "hit", a + 8, 1);
             }
-            if g == Genre::Trance || g == Genre::Edm {
+            if g.def().arrange.fall {
                 b.put("fall", "hit", a, 1);
             }
             b.put("kick", "four", a, n);
@@ -4147,7 +4149,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             fills(b, s, next, rng, 0.6);
         }
         Break => {
-            if g == Genre::Trance || g == Genre::Edm {
+            if g.def().arrange.fall {
                 b.put("fall", "hit", a, 1);
             }
             b.put("pad", pad, a, n);

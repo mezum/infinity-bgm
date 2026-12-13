@@ -222,5 +222,6 @@ pub(super) const DEF: GenreDef = GenreDef {
     arrange: ArrangeDef {
         house: false,
         build_arp: true,
+        fall: false,
     },
 };
