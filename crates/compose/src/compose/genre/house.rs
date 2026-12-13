@@ -216,5 +216,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         house: true,
         build_arp: false,
         fall: false,
+        bridge_arp: false,
     },
 };

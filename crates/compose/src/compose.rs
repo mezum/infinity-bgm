@@ -864,6 +864,8 @@ pub(crate) struct ArrangeDef {
     pub(crate) build_arp: bool,
     /// ドロップ・ブレイクの頭にフォール (下降する効果音) を鳴らす
     pub(crate) fall: bool,
+    /// ブリッジ (C メロ) でアルペジオを鳴らす
+    pub(crate) bridge_arp: bool,
 }
 
 #[derive(Debug)]
@@ -4200,7 +4202,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.put("bass", "tri_half", a, n);
             b.put("pad", pad, a, n);
             b.hold("pad", "filter.cutoff", a, 3000.0);
-            if g == Genre::Trance || g == Genre::Edm {
+            if g.def().arrange.bridge_arp {
                 b.put("arp", k.arp, a, n);
                 b.hold("arp", "filter.cutoff", a, 3000.0);
             }
