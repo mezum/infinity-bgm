@@ -870,6 +870,18 @@ pub(crate) struct ArrangeDef {
     pub(crate) break_hat: bool,
     /// ビルドのスネアロールに、直前のセクションの主旋律の断片を詰めながら持ち込む
     pub(crate) build_lead: bool,
+    /// ヴァースで主題を予告する型
+    pub(crate) verse_tease: Tease,
+}
+
+/// ヴァースで主題を予告する型 ([`ArrangeDef::verse_tease`])
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Tease {
+    None,
+    /// 主題を 2 倍の長さに伸ばしてハーフタイムで鳴らす (コードも主題の進行を伸ばす。EDM)
+    HalfTime,
+    /// 後半に主題の断片を鍵盤で鳴らす (トランス)
+    Fragment,
 }
 
 #[derive(Debug)]
@@ -1338,7 +1350,9 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
             Build => builds.lay(scale, s.idx, n),
             Bridge if family(genre) == Family::Chip => builds.lay(scale, s.idx, n),
             Break => stretch(&progs.hook, 2, n),
-            Verse if genre == Genre::Edm => stretch(&progs.hook, 2, n),
+            Verse if genre.def().arrange.verse_tease == Tease::HalfTime => {
+                stretch(&progs.hook, 2, n)
+            }
             AMelo => cycle(&progs.a, n),
             BMelo => cycle(&progs.b, n),
             ThemeB => cycle(&progs.a, n),
@@ -1847,7 +1861,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         );
                     }
                     // EDM のヴァースはハーフタイムで主題を予告 (docs 3.6)
-                    Verse if p.genre == Genre::Edm => {
+                    Verse if p.genre.def().arrange.verse_tease == Tease::HalfTime => {
                         let mut v = augment(&hook, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
                         if let Some(pl) = plan_pickup(rng, st, false) {
@@ -1935,7 +1949,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         );
                     }
                     // トランスのヴァース後半: 主題の断片で予告 (docs 2.2)
-                    Verse if p.genre == Genre::Trance => {
+                    Verse if p.genre.def().arrange.verse_tease == Tease::Fragment => {
                         let half = s.bars / 2;
                         let at = s.t() + half as i32 * BAR;
                         let v = tease(rng, st, h, &base, BAR, at, half as i32);

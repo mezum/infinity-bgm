@@ -12,7 +12,7 @@ use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
 use super::sound::chains::{ChainDef, Echo, Mo, Tex};
 use super::sound::lead_layers;
 use super::sound::{KickTune, Motion, Perc, SoundDef};
-use super::{ArrangeDef, Family, ProgDef};
+use super::{ArrangeDef, Family, ProgDef, Tease};
 pub use crate::score::GenreId;
 use crate::score::Scale;
 
