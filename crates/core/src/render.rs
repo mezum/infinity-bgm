@@ -888,7 +888,7 @@ fn build_fx(
         .iter()
         .enumerate()
         .map(|(i, spec)| {
-            let kind = spec.kind().expect("全種類が trait で書かれている");
+            let kind = spec.kind();
             let src = match spec.source() {
                 None => None,
                 Some("") => match kind.source() {

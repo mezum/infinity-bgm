@@ -5,7 +5,7 @@
 //! 状態は全てサンプル単位で進むので、ブロックサイズに関係なく同じ入力からは同じ出力になる。
 
 use crate::render::{CTRL, Ctx};
-use crate::synth::{FilterMode, LfoWave, rand};
+use crate::synth::{FilterMode, LfoWave};
 use ibgm_sdk::{Effect, EffectKind, Param, ParamDesc, ParamMap, Registry, Source, Value};
 use serde::de::{self, IntoDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -89,18 +89,12 @@ fx_spec_dispatch!(
 );
 
 /// エフェクトの登録簿 (大域。譜面の読み込み (serde) には文脈が無いので、どこからでも引ける形にする)。
-/// 本体に組み込むプラグインはここで登録する
+/// 組み込みの 17 種 (ibgm-fx) が先頭で、その後に本体に組み込むプラグインを登録する。同じ名前の二重登録はここでパニックする
 pub fn registry() -> &'static Registry {
     static R: LazyLock<Registry> = LazyLock::new(|| {
         let mut r = Registry::new();
+        ibgm_fx::register(&mut r).expect("組み込みのエフェクトの登録");
         fx_hardclip::register(&mut r).expect("fx-hardclip の登録");
-        for k in r.effects() {
-            assert!(
-                !BUILTIN.contains(&k.name()),
-                "プラグインのエフェクト '{}' は組み込みと同じ名前です",
-                k.name()
-            );
-        }
         r
     });
     &R
@@ -231,11 +225,7 @@ impl<'de> Deserialize<'de> for FxSpec {
                     return FxSpec::builtin(&ty, rest);
                 }
                 let Some(kind) = registry().effect(&ty) else {
-                    let names: Vec<&str> = BUILTIN
-                        .iter()
-                        .copied()
-                        .chain(registry().effects().map(|k| k.name()))
-                        .collect();
+                    let names: Vec<&str> = registry().effects().map(|k| k.name()).collect();
                     return Err(de::Error::custom(format!(
                         "unknown variant `{ty}`, expected {}",
                         one_of(&names)
@@ -671,11 +661,13 @@ impl FxSpec {
         }
     }
 
-    /// trait で書いた種類 (プラグインと、trait に移した組み込み)
-    pub fn kind(&self) -> Option<&'static dyn EffectKind> {
+    /// 種類 (登録簿の `EffectKind`)
+    pub fn kind(&self) -> &'static dyn EffectKind {
         match self {
-            FxSpec::Plugin(p) => Some(p.kind),
-            _ => ibgm_fx::kind(self.name()),
+            FxSpec::Plugin(p) => p.kind,
+            _ => registry()
+                .effect(self.name())
+                .expect("組み込みの種類は登録簿にある"),
         }
     }
 
@@ -704,258 +696,71 @@ impl FxSpec {
 /// サイドチェイン用に各トラックが書き出す 1 サブブロック分の信号 (fx 通過後・volume 前)
 pub(crate) type ScBuf = [[f32; CTRL]; 2];
 
-/// 実行時のエフェクト (パラメータ + 状態)
+/// 実行時のエフェクト。組み込みもプラグインも、種類 (`EffectKind`) が作った `Effect` を通る
 #[doc(hidden)] // DJ のミキサー (ibgm-player) 用
 pub struct Fx {
-    pub spec: FxSpec,
-    /// trait で書いた種類 (このとき `st` は `State::Plugin`)
-    kind: Option<&'static dyn EffectKind>,
-    /// comp のサイドチェイン検出元 (トラック番号)。None なら自分の入力で検出
+    kind: &'static dyn EffectKind,
+    e: Box<dyn Effect>,
+    /// サイドチェインの検出元 (トラック番号、`Source::Signal` の種類)。None なら自分の入力で検出
     pub sc: Option<usize>,
-    st: State,
+    /// 出力を検査するか (第三者のプラグイン。組み込みは検査しない)
+    guard: bool,
+    /// 検査で無音にしたことを 1 回だけ知らせる
+    warned: bool,
 }
 
-enum State {
-    Duck {
-        triggers: Vec<u64>,
-        i: usize,
-        gain: f32,
-        rel: f32,
-    },
-    Comp {
-        env: f32,
-        c: CompC,
-    },
-    Notepan {
-        triggers: Vec<u64>,
-        i: usize,
-        pan: f32,
-        target: f32,
-        rng: u32,
-    },
-    Plugin(Box<dyn Effect>),
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-struct CompC {
-    att: f32,
-    rel: f32,
-    /// これ未満のピークは計算せずゲインリダクション 0 (ニーの下端)
-    lin_lo: f32,
-    makeup_lin: f32,
-}
-
-/// コンプの静特性: 入力レベル x (dBFS) → ゲインリダクション (dB、0 以上)。ソフトニー
-fn comp_gr(p: &Comp, x: f32) -> f32 {
-    let over = x - p.threshold;
-    let w = p.knee.max(0.0);
-    let k = 1.0 - 1.0 / p.ratio.max(1.0);
-    if 2.0 * over <= -w {
-        0.0
-    } else if w > 0.0 && 2.0 * over.abs() <= w {
-        k * (over + w / 2.0).powi(2) / (2.0 * w)
-    } else {
-        k * over
-    }
-}
+/// プラグインの出力の上限 (+30 dBFS)。これを超えるか NaN・無限大なら、そのブロックを無音にする
+const GUARD_LIMIT: f32 = 32.0;
 
 impl Fx {
-    /// triggers は duck / notepan (と `Source::Notes` のプラグイン) の source トラックのノート開始位置
-    /// (サンプル、昇順)。失敗するのはプラグインの `create` だけ
+    /// triggers は `Source::Notes` の種類 (duck・notepan など) の source トラックのノート開始位置
+    /// (サンプル、昇順)。失敗するのは種類の `create` (プラグイン) だけ
     pub fn new(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Result<Fx, String> {
         let kind = spec.kind();
-        let st = match kind {
-            Some(k) => State::Plugin(k.create(&spec.param_map(k), sr, triggers)?),
-            None => Fx::legacy_state(spec, triggers),
-        };
         Ok(Fx {
-            spec: spec.clone(),
             kind,
+            e: kind.create(&spec.param_map(kind), sr, triggers)?,
             sc: None,
-            st,
+            guard: matches!(spec, FxSpec::Plugin(_)),
+            warned: false,
         })
-    }
-
-    /// 比べるため (テスト専用): trait に移す前の実装で作る
-    #[cfg(test)]
-    fn legacy(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Fx {
-        Fx {
-            spec: spec.clone(),
-            kind: None,
-            sc: None,
-            st: Fx::legacy_state(spec, triggers),
-        }
-    }
-
-    /// enum のまま残っている組み込みの状態
-    fn legacy_state(spec: &FxSpec, triggers: Vec<u64>) -> State {
-        match spec {
-            FxSpec::Duck(_) => State::Duck {
-                triggers,
-                i: 0,
-                gain: 1.0,
-                rel: 1.0,
-            },
-            FxSpec::Comp(_) => State::Comp {
-                env: 0.0,
-                c: CompC::default(),
-            },
-            FxSpec::Notepan(_) => State::Notepan {
-                triggers,
-                i: 0,
-                pan: 0.0,
-                target: 0.0,
-                rng: 0x2545_f491,
-            },
-            FxSpec::Plugin(_)
-            | FxSpec::Filter(_)
-            | FxSpec::Eq(_)
-            | FxSpec::Chorus(_)
-            | FxSpec::Delay(_)
-            | FxSpec::Reverb(_)
-            | FxSpec::Flanger(_)
-            | FxSpec::Phaser(_)
-            | FxSpec::Tremolo(_)
-            | FxSpec::Drive(_)
-            | FxSpec::Crush(_)
-            | FxSpec::Autopan(_)
-            | FxSpec::Width(_)
-            | FxSpec::Ringmod(_)
-            | FxSpec::Haas(_) => unreachable!("trait で作る種類"),
-        }
     }
 
     /// オートメーション: 数値プロパティを名前で書き換える (名前は譜面の読み込みで検証済み)
     pub fn set(&mut self, name: &str, v: f32) {
-        self.spec.set(name, v);
-        if let (Some(k), State::Plugin(e)) = (self.kind, &mut self.st)
-            && let Some(i) = num_index(k.params(), name)
-        {
-            e.set(i, v);
+        if let Some(i) = num_index(self.kind.params(), name) {
+            self.e.set(i, v);
         }
     }
 
     /// 制御レートでの係数更新
     pub fn control(&mut self, ctx: &Ctx) {
-        let sr = ctx.sr;
-        match (&self.spec, &mut self.st) {
-            (_, State::Plugin(e)) => e.control(ctx),
-            (FxSpec::Duck(p), State::Duck { rel, .. }) => *rel = p.release.max(0.01) * ctx.spb,
-            (FxSpec::Comp(p), State::Comp { c, .. }) => {
-                let tc = |ms: f32| (-1.0 / (ms.max(0.05) * 0.001 * sr)).exp();
-                *c = CompC {
-                    att: tc(p.attack),
-                    rel: tc(p.release),
-                    lin_lo: db_to_lin(p.threshold - p.knee.max(0.0) / 2.0),
-                    makeup_lin: db_to_lin(p.makeup),
-                };
-            }
-            _ => {}
-        }
+        self.e.control(ctx);
     }
 
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32], ctx: &Ctx) {
         self.process_sc(l, r, &[], ctx);
     }
 
-    /// sc は各トラックのサイドチェイン信号 (comp の source 用)
+    /// sc は各トラックのサイドチェイン信号 (`Source::Signal` の種類の source 用)
     pub fn process_sc(&mut self, l: &mut [f32], r: &mut [f32], sc: &[ScBuf], ctx: &Ctx) {
-        let sr = ctx.sr;
+        let n = l.len();
         let key = self.sc.and_then(|i| sc.get(i));
-        match (&self.spec, &mut self.st) {
-            (_, State::Plugin(e)) => {
-                let n = l.len();
-                e.process(l, r, key.map(|k| [&k[0][..n], &k[1][..n]]), ctx)
+        self.e
+            .process(l, r, key.map(|k| [&k[0][..n], &k[1][..n]]), ctx);
+        // NaN は比較が偽になるので、`<=` で NaN・無限大・過大をまとめて弾く
+        if self.guard && !l.iter().chain(r.iter()).all(|x| x.abs() <= GUARD_LIMIT) {
+            l.fill(0.0);
+            r.fill(0.0);
+            if !self.warned {
+                self.warned = true;
+                eprintln!(
+                    "エフェクト '{}' の出力が NaN か過大 (±{GUARD_LIMIT} を超える) なので、そのブロックを無音にしました",
+                    self.kind.name()
+                );
             }
-            (
-                FxSpec::Duck(p),
-                State::Duck {
-                    triggers,
-                    i: ti,
-                    gain,
-                    rel,
-                },
-            ) => {
-                let smooth = 1.0 - (-1.0 / (0.002 * sr)).exp(); // 2ms で追従 (クリック防止)
-                for i in 0..l.len() {
-                    let pos = ctx.frame + i as u64;
-                    while *ti + 1 < triggers.len() && triggers[*ti + 1] <= pos {
-                        *ti += 1;
-                    }
-                    let target = match triggers.get(*ti) {
-                        Some(&t) if t <= pos => {
-                            let x = ((pos - t) as f32 / *rel).min(1.0);
-                            1.0 - p.depth * (1.0 - x) * (1.0 - x)
-                        }
-                        _ => 1.0,
-                    };
-                    *gain += (target - *gain) * smooth;
-                    l[i] *= *gain;
-                    r[i] *= *gain;
-                }
-            }
-            (FxSpec::Comp(p), State::Comp { env, c }) => {
-                let mix = p.mix.clamp(0.0, 1.0);
-                for i in 0..l.len() {
-                    let (kl, kr) = match key {
-                        Some(k) => (k[0][i], k[1][i]),
-                        None => (l[i], r[i]),
-                    };
-                    let pk = kl.abs().max(kr.abs());
-                    let gr = if pk <= c.lin_lo {
-                        0.0
-                    } else {
-                        comp_gr(p, 20.0 * pk.log10())
-                    };
-                    let co = if gr > *env { c.att } else { c.rel };
-                    *env = gr + (*env - gr) * co;
-                    if *env < 1e-6 {
-                        *env = 0.0;
-                    }
-                    let g = if *env == 0.0 {
-                        c.makeup_lin
-                    } else {
-                        db_to_lin(p.makeup - *env)
-                    };
-                    l[i] += (l[i] * g - l[i]) * mix;
-                    r[i] += (r[i] * g - r[i]) * mix;
-                }
-            }
-            (
-                FxSpec::Notepan(p),
-                State::Notepan {
-                    triggers,
-                    i: ti,
-                    pan,
-                    target,
-                    rng,
-                },
-            ) => {
-                let smooth = 1.0 - (-1.0 / (0.003 * sr)).exp(); // 3ms で移動 (クリック防止)
-                for i in 0..l.len() {
-                    let pos = ctx.frame + i as u64;
-                    while *ti < triggers.len() && triggers[*ti] <= pos {
-                        *ti += 1;
-                        let d = p.depth.clamp(0.0, 1.0);
-                        *target = match p.mode {
-                            NotepanMode::Random => d * rand(rng),
-                            NotepanMode::Alternate if *ti % 2 == 1 => d,
-                            NotepanMode::Alternate => -d,
-                        };
-                    }
-                    *pan += (*target - *pan) * smooth;
-                    l[i] *= (1.0 - *pan).min(1.0);
-                    r[i] *= (1.0 + *pan).min(1.0);
-                }
-            }
-            _ => {}
         }
     }
-}
-
-#[inline]
-fn db_to_lin(db: f32) -> f32 {
-    (db * (std::f32::consts::LN_10 / 20.0)).exp()
 }
 
 /// 出力の帯域制限: 20 Hz のハイパスと 20 kHz のローパス (どちらも 12 dB/oct の Butterworth)。曲の描画と DJ の出力の
@@ -1041,6 +846,7 @@ impl Limiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::synth::rand;
     use std::f32::consts::TAU;
 
     const SR: f32 = 48_000.0;
@@ -1363,134 +1169,6 @@ mod tests {
         }
     }
 
-    /// 段 2b の一時テスト: trait に移した comp・duck・notepan が、移す前の実装と同じ PCM を出す (ビット一致)。
-    /// 数値のパラメータをオートメーションで動かし、途中でテンポを変え、ブロックの長さを (新旧で別々に) 1〜32 でばらす。
-    /// トリガーは不規則な間隔 (同じ位置・ブロックの境目を含む)、comp のサイドチェインは別のノイズ
-    #[test]
-    fn migrated_fx_match_legacy() {
-        type Auto = &'static [(&'static str, f32, f32)];
-        let cases: &[(&str, Auto, bool)] = &[
-            ("{type: comp}", &[], false),
-            (
-                "{type: comp, threshold: -30, ratio: 8, knee: 0, makeup: 4, mix: 0.7}",
-                &[],
-                false,
-            ),
-            (
-                "{type: comp}",
-                &[
-                    ("threshold", -50.0, 0.0),
-                    ("ratio", 0.5, 20.0),
-                    ("attack", 0.01, 50.0),
-                    ("release", 5.0, 500.0),
-                    ("knee", -3.0, 18.0),
-                    ("makeup", -6.0, 6.0),
-                    ("mix", 1.2, -0.1),
-                ],
-                false,
-            ),
-            (
-                "{type: comp, source: kick, threshold: -24}",
-                &[("ratio", 2.0, 10.0)],
-                true,
-            ),
-            ("{type: duck}", &[], false),
-            (
-                "{type: duck, depth: 1, release: 0.25}",
-                &[("depth", 0.0, 1.0), ("release", 0.001, 2.0)],
-                false,
-            ),
-            ("{type: notepan}", &[], false),
-            (
-                "{type: notepan, mode: alternate, depth: 0.8}",
-                &[("depth", -0.5, 1.5)],
-                false,
-            ),
-            ("{type: notepan, depth: 1}", &[], false),
-        ];
-        let mut trig: Vec<u64> = (0..90u64).map(|k| k * k * 97 % 140_000).collect();
-        trig.extend([0, 32, 64, 24_000, 24_000, 100_001]);
-        trig.sort();
-        trig.dedup();
-        let key: Vec<f32> = noise(3.0)
-            .iter()
-            .enumerate()
-            .map(|(i, x)| x * (i / 6000 % 2) as f32 * 3.0)
-            .collect();
-        for (yaml, auto, sc) in cases {
-            let spec: FxSpec = serde_saphyr::from_str(yaml).unwrap();
-            let key = sc.then_some(&key[..]);
-            for t in [trig.clone(), vec![]] {
-                let a = drive_fx(Fx::new(&spec, SR, t.clone()).unwrap(), auto, key, 1);
-                let b = drive_fx(Fx::legacy(&spec, SR, t), auto, key, 7);
-                let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-                assert!(
-                    bits(&a.0) == bits(&b.0) && bits(&a.1) == bits(&b.1),
-                    "{yaml}"
-                );
-            }
-        }
-    }
-
-    /// 3 秒のステレオのノイズとサインを、描画と同じ手順 (制御ブロックの頭でオートメーション → control) で処理する
-    fn drive_fx(
-        mut fx: Fx,
-        auto: &[(&str, f32, f32)],
-        key: Option<&[f32]>,
-        mut seed: u32,
-    ) -> (Vec<f32>, Vec<f32>) {
-        let n = 3 * SR as usize;
-        let h = n / 2 / CTRL * CTRL;
-        let mut l = noise(3.0);
-        let mut r: Vec<f32> = sine(110.0, 3.0, 0.7)
-            .iter()
-            .zip(&l)
-            .map(|(a, b)| a - 0.5 * b)
-            .collect();
-        l.iter_mut()
-            .zip(sine(1300.0, 3.0, 0.3))
-            .for_each(|(a, b)| *a += b);
-        if key.is_some() {
-            fx.sc = Some(0);
-        }
-        let mut ctx = Ctx {
-            sr: SR,
-            spb: 0.0,
-            beat: 0.0,
-            frame: 0,
-        };
-        let mut pos = 0;
-        while pos < n {
-            if pos % CTRL == 0 {
-                let t = pos as f32 / n as f32;
-                for (name, a, b) in auto {
-                    fx.set(name, a + (b - a) * t);
-                }
-                // 120 bpm → 後半は 150 bpm
-                (ctx.spb, ctx.beat) = if pos < h {
-                    (24_000.0, pos as f64 / 24_000.0)
-                } else {
-                    (19_200.0, h as f64 / 24_000.0 + (pos - h) as f64 / 19_200.0)
-                };
-                fx.control(&ctx);
-            }
-            let len = (1.0 + rand(&mut seed).abs() * 31.0) as usize;
-            let len = len.min(CTRL - pos % CTRL).min(n - pos);
-            ctx.frame = pos as u64;
-            let mut sc = [[0f32; CTRL]; 2];
-            if let Some(k) = key {
-                sc[0][..len].copy_from_slice(&k[pos..pos + len]);
-                sc[1][..len]
-                    .iter_mut()
-                    .zip(&k[pos..pos + len])
-                    .for_each(|(a, b)| *a = -0.5 * b);
-            }
-            fx.process_sc(&mut l[pos..pos + len], &mut r[pos..pos + len], &[sc], &ctx);
-            pos += len;
-        }
-        (l, r)
-    }
-
     /// プラグインのパラメータの型ごとの読み込みと、既定値と違うものだけの書き出し
     #[test]
     fn plugin_params_read_and_write_by_kind() {
@@ -1574,6 +1252,55 @@ mod tests {
         }
     }
 
+    /// プラグインの出力が NaN・過大なら、そのブロックを無音にする (組み込みは検査しない)
+    #[test]
+    fn plugin_output_is_guarded() {
+        use ibgm_sdk::ParamDesc;
+        struct Bad;
+        struct BadFx;
+        impl EffectKind for Bad {
+            fn name(&self) -> &str {
+                "test/bad"
+            }
+            fn params(&self) -> &[ParamDesc] {
+                &[]
+            }
+            fn create(&self, _: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+                Ok(Box::new(BadFx))
+            }
+        }
+        /// 1 つめのブロックは NaN、2 つめは過大な値を 1 つ混ぜる
+        impl Effect for BadFx {
+            fn set(&mut self, _: usize, _: f32) {}
+            fn process(&mut self, l: &mut [f32], _: &mut [f32], _: Option<[&[f32]; 2]>, ctx: &Ctx) {
+                match ctx.frame {
+                    0 => l[3] = f32::NAN,
+                    32 => l[5] = -GUARD_LIMIT * 1.01,
+                    _ => {}
+                }
+            }
+        }
+        static BAD: Bad = Bad;
+        let spec = FxSpec::Plugin(PluginFx {
+            kind: &BAD,
+            params: ParamMap(vec![]),
+        });
+        let (mut l, mut r) = (vec![0.5f32; 96], vec![0.5f32; 96]);
+        run(
+            &mut Fx::new(&spec, SR, vec![]).unwrap(),
+            &mut l,
+            &mut r,
+            None,
+        );
+        assert!(l[..64].iter().chain(&r[..64]).all(|x| *x == 0.0), "{l:?}");
+        assert!(l[64..].iter().chain(&r[64..]).all(|x| *x == 0.5), "{l:?}");
+        assert!(
+            !Fx::new(&FxSpec::Drive(Drive::default()), SR, vec![])
+                .unwrap()
+                .guard
+        );
+    }
+
     /// オートメーション (`Fx::set`) がプラグインの中の値に届く
     #[test]
     fn plugin_automation_reaches_effect() {
@@ -1585,7 +1312,7 @@ mod tests {
         run(&mut fx, &mut l[32..], &mut r[32..], None);
         let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
         assert!(near(l[0], 0.5) && near(r[0], -0.5) && near(l[63], 0.2) && near(r[63], -0.2));
-        assert!(fx.spec.clone().set("ceiling", 0.0) && !fx.spec.clone().set("ceil", 0.0));
+        assert!(spec.clone().set("ceiling", 0.0) && !spec.clone().set("ceil", 0.0));
     }
 
     #[test]

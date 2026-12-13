@@ -5,7 +5,7 @@
 //! 処理の中の計算の順番は PCM を決めるので、変えると既存の曲の音が変わる (`scripts/baseline.sh` で確かめる)。
 
 use ibgm_dsp::{Lfo, LfoWave};
-use ibgm_sdk::{CTRL, EffectKind, Param, ParamDesc, ParamMap};
+use ibgm_sdk::{CTRL, EffectKind, Param, ParamDesc, ParamMap, Registry};
 
 mod basic;
 mod filter;
@@ -13,9 +13,9 @@ mod modulation;
 mod sidechain;
 mod space;
 
-/// 組み込みのエフェクトの種類 (譜面の `type:` の名前で引く)
-pub fn kind(name: &str) -> Option<&'static dyn EffectKind> {
-    KINDS.iter().copied().find(|k| k.name() == name)
+/// 組み込みの 17 種を本体の登録簿に足す (第三者のプラグインの `register` と同じ形)
+pub fn register(r: &mut Registry) -> Result<(), String> {
+    KINDS.iter().try_for_each(|k| r.add_effect(*k))
 }
 
 /// 組み込みのエフェクト (並びは譜面のエラーの「expected one of」の一覧の順)
