@@ -53,7 +53,7 @@ pub enum Genre {
 impl Genre {
     /// 登録簿の項目 (ジャンルごとの値)
     pub(crate) fn def(self) -> &'static GenreDef {
-        REGISTRY.iter().find(|d| d.genre == Some(self)).unwrap()
+        genres().iter().find(|d| d.genre == Some(self)).unwrap()
     }
 
     /// 登録簿の名前 (譜面の `genre:`)
@@ -69,11 +69,6 @@ impl Genre {
     /// GUI の表示名
     pub fn label(self) -> &'static str {
         self.def().label
-    }
-
-    /// 作曲した譜面のジャンル (作曲の中だけで使う。作曲した譜面は必ず組み込みのジャンル)
-    pub(crate) fn of_score(s: &crate::score::Score) -> Genre {
-        Genre::of(s.genre).expect("作曲した譜面のジャンルは登録簿にある")
     }
 
     /// 名前 (別名を含む) の組み込みのジャンル。登録簿に無い名前は None
@@ -170,7 +165,7 @@ pub(crate) struct Hooks {
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
-/// const なのは `GENRES` (const) を作るため。実体は `REGISTRY` (static) の 1 つだけ
+/// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
 const BUILTIN: [GenreDef; 11] = [
     synthwave::DEF,
@@ -186,7 +181,8 @@ const BUILTIN: [GenreDef; 11] = [
     eurobeat::DEF,
 ];
 
-static REGISTRY: [GenreDef; BUILTIN.len()] = BUILTIN;
+/// 登録簿: 組み込み 11 の後にデータのジャンル (段 4f)。最初に引いたときに作り、その後は変わらない
+static REGISTRY: std::sync::OnceLock<Vec<GenreDef>> = std::sync::OnceLock::new();
 
 /// 組み込みのジャンル (登録簿の順)。作曲の中とテストが回す一覧
 pub const GENRES: [Genre; BUILTIN.len()] = {
@@ -201,13 +197,27 @@ pub const GENRES: [Genre; BUILTIN.len()] = {
 
 /// 登録されているジャンル (表示の順)
 pub fn genres() -> &'static [GenreDef] {
-    &REGISTRY
+    REGISTRY.get_or_init(|| BUILTIN.into())
+}
+
+impl GenreDef {
+    /// 作曲した譜面のジャンル (作曲の中だけで使う。作曲した譜面のジャンルは必ず登録簿にある)
+    pub(crate) fn of_score(s: &crate::score::Score) -> &'static GenreDef {
+        find_genre(s.genre.as_str()).expect("作曲した譜面のジャンルは登録簿にある")
+    }
+}
+
+/// 組み込みのジャンルの登録簿の項目 (公開の入口は `Genre` と `&GenreDef` のどちらでも受ける)
+impl From<Genre> for &'static GenreDef {
+    fn from(g: Genre) -> &'static GenreDef {
+        g.def()
+    }
 }
 
 /// 名前か別名 (大文字小文字を区別しない) でジャンルを引く
 pub fn find_genre(name: &str) -> Option<&'static GenreDef> {
     let l = name.to_ascii_lowercase();
-    REGISTRY
+    genres()
         .iter()
         .find(|d| d.id.as_str() == l || d.aliases.contains(&l.as_str()))
 }
@@ -224,7 +234,7 @@ pub fn parse_genre(s: &str) -> Result<&'static GenreDef, String> {
 
 /// ジャンルの名前を区切りで繋いだもの (ヘルプ・エラーメッセージ用)
 pub fn genre_names(sep: &str) -> String {
-    REGISTRY
+    genres()
         .iter()
         .map(|d| d.id.as_str())
         .collect::<Vec<_>>()

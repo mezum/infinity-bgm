@@ -9,7 +9,7 @@
 
 use super::Rng;
 use super::stats::{brightness, kick_beats};
-use crate::Genre;
+use crate::GenreDef;
 use crate::score::{Score, SectionKind};
 use std::sync::OnceLock;
 
@@ -165,8 +165,8 @@ impl Feel {
             .map(|x| x.bars)
             .sum();
         let kicks = kick_beats(s).len() as f64 / s.bars as f64;
-        let g = Genre::of_score(s);
-        let mut e = g.def().feel_energy;
+        let g = GenreDef::of_score(s);
+        let mut e = g.feel_energy;
         // テンポはジャンルの範囲の中での位置 (中央 0、端 ±1)
         let (lo, hi) = super::bpm_range(g);
         e += (s.tempo[0].bpm - (lo + hi) / 2.0) / ((hi - lo) / 2.0);
@@ -190,8 +190,8 @@ impl Feel {
 
 /// テーマの重み: ジャンルの印象に合うテーマを重くする (chiptune → レトロゲーム、trance → 宇宙・空・光、
 /// euro-beat → 速さ・夜の街・熱さ、house → 都会・日常・夏、EDM → 祝祭・電気)。レース系は全体で 1 割程度に抑える
-fn theme_weight(theme: &str, genre: Genre) -> f64 {
-    match genre.def().themes.iter().find(|t| t.0 == theme) {
+fn theme_weight(theme: &str, genre: &'static GenreDef) -> f64 {
+    match genre.themes.iter().find(|t| t.0 == theme) {
         Some(t) => t.1,
         // レトロの語彙はシンセウェーブだけ (他のジャンルの曲名の選び方を変えない)
         None if theme == "retro" => 0.0,
@@ -223,8 +223,8 @@ pub(crate) fn make_parts(
 ) -> (String, Vec<&'static Word>) {
     let feel = Feel::of(s);
     let v = vocab();
-    let g = Genre::of_score(s);
-    let mut rng = Rng::new(super::mixed_seed(g.def(), s.seed), "title");
+    let g = GenreDef::of_score(s);
+    let mut rng = Rng::new(super::mixed_seed(g, s.seed), "title");
     let ok: Vec<&Word> = v.iter().filter(|w| feel.fits(w)).collect();
     // テーマは、曲に合う語の多さとジャンルで重み付けする
     let mut names: Vec<&str> = v.iter().map(|w| w.theme).filter(|t| *t != "any").collect();

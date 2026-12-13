@@ -4,8 +4,8 @@
 
 use super::stats::{self, Ev};
 use super::transition::Fx;
+use crate::GenreId;
 use crate::score::{Instrument, Score, SectionKind};
-use crate::{Genre, GenreId};
 
 /// 主役の候補 (この順に、最初のドロップ相当で鳴るトラックを主旋律とみなす)
 pub(crate) const MAIN_ORDER: &[&str] = &[
@@ -45,7 +45,7 @@ pub const TOO_SIMILAR: f64 = 0.5;
 /// 避けようとすると毎回上限近くまで作曲するので比べない。ユーロビートは刻みの候補が少ない (ドロップで 6 通り程度。
 /// `RhythmDef::drums`) ので直近 2 曲だけ (docs/variety.md 10 章)。登録簿に無いジャンルの譜面は 5
 pub fn drums_recent(g: GenreId) -> usize {
-    match Genre::of(g).map(|g| g.def().family) {
+    match super::find_genre(g.as_str()).map(|d| d.family) {
         Some(super::Family::Chip) => 0,
         Some(super::Family::Euro) => 2,
         _ => 5,
@@ -243,7 +243,7 @@ impl Fingerprint {
         let k = &s.key[0];
         let bpm = s.tempo[0].bpm.round() as i32;
         Fingerprint {
-            genre: Genre::of(s.genre).map_or(s.genre, Genre::id),
+            genre: super::find_genre(s.genre.as_str()).map_or(s.genre, |d| d.id),
             lead,
             drums: drums.join(" "),
             kit: kit.join(" "),

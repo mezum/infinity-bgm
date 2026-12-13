@@ -155,7 +155,7 @@ impl After {
             link: Link::Overlap,
             tail,
             bpm: s.tempo.last().unwrap().bpm,
-            genre: Genre::of(s.genre).map_or(s.genre, Genre::id),
+            genre: find_genre(s.genre.as_str()).map_or(s.genre, |d| d.id),
             key_class: (k.root.midi + class_offset(k.scale)).rem_euclid(12),
             bars,
         }
@@ -210,7 +210,7 @@ pub struct Endless {
     words: std::collections::VecDeque<String>,
     titles: std::collections::VecDeque<String>,
     /// 直近 10 曲のジャンル (比率の偏りを戻す。next_genre)
-    genres: std::collections::VecDeque<Genre>,
+    genres: std::collections::VecDeque<&'static GenreDef>,
     /// 直近の曲の指紋 (作った曲と [`Endless::note`] で知らせた曲)
     recent: std::collections::VecDeque<Fingerprint>,
     /// 1 曲あたりの選び直しの上限 (既定 [`REROLL_TRIES`] − 1、0 = 選び直さない)
@@ -249,8 +249,13 @@ impl Endless {
     pub fn next(&mut self, genres: &[GenreId], after: Option<&After>, mood: Option<i8>) -> Score {
         self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let z = splitmix(self.state);
-        let pool: Vec<Genre> = genres.iter().filter_map(|&g| Genre::of(g)).collect();
-        let pool = if pool.is_empty() { &GENRES[..] } else { &pool };
+        let mut pool: Vec<&'static GenreDef> = genres
+            .iter()
+            .filter_map(|g| find_genre(g.as_str()))
+            .collect();
+        if pool.is_empty() {
+            pool = self::genres().iter().collect();
+        }
         let opts = Options {
             after: after.cloned(),
             avoid_words: self.words.iter().cloned().collect(),
@@ -268,7 +273,7 @@ impl Endless {
                 splitmix(z ^ (k as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93))
             };
             let genre = next_genre(
-                pool,
+                &pool,
                 after,
                 self.genres.make_contiguous(),
                 (z >> 11) as f64 / (1u64 << 53) as f64,
@@ -290,7 +295,7 @@ impl Endless {
         let (s, f, _, k) = best.unwrap();
         self.rerolls = k;
         self.remember(f);
-        self.genres.push_back(Genre::of_score(&s));
+        self.genres.push_back(GenreDef::of_score(&s));
         if self.genres.len() > 10 {
             self.genres.pop_front();
         }
@@ -326,21 +331,28 @@ pub const GENRE_CAP: usize = 2;
 /// 対称なら遷移が二重確率行列になり、比率が一様になる)。ただしテンポ域の幅と重なり方が違うので関係は対称ではなく、
 /// 広い域や真ん中の域 (chiptune・trance) に寄り、端の域 (house・eurobeat) が減る。そこで全ての重みに
 /// 1 / (1 + 直近の曲数) を掛けて、出ていないジャンルを選びやすくする (docs/metrics.md の「テンポとジャンル」)
-pub fn next_genre(pool: &[Genre], after: Option<&After>, recent: &[Genre], r: f64) -> Genre {
+pub fn next_genre<G: Copy + Into<&'static GenreDef>>(
+    pool: &[G],
+    after: Option<&After>,
+    recent: &[G],
+    r: f64,
+) -> G {
+    // ジャンルは名前で比べる (組み込みの `Genre` でも登録簿の項目でも同じ)
+    let id = |g: G| -> GenreId { g.into().id };
     let w: Vec<f64> = match after.filter(|a| a.link == Link::Overlap) {
         Some(a) => {
-            let near = |g: Genre| {
+            let near = |g: G| {
                 let (lo, hi) = bpm_range(g);
                 a.bpm >= lo - OVERLAP_STEP && a.bpm <= hi + OVERLAP_STEP
             };
             let n = pool.len() as f64;
             let others = pool
                 .iter()
-                .filter(|&&g| g.id() != a.genre && near(g))
+                .filter(|&&g| id(g) != a.genre && near(g))
                 .count() as f64;
             pool.iter()
                 .map(|&g| match g {
-                    _ if g.id() == a.genre && near(g) => 1.0 - others / n,
+                    _ if id(g) == a.genre && near(g) => 1.0 - others / n,
                     _ if near(g) => 1.0 / n,
                     _ => 0.0,
                 })
@@ -357,7 +369,7 @@ pub fn next_genre(pool: &[Genre], after: Option<&After>, recent: &[Genre], r: f6
     // 同じジャンルは直近 GENRE_SPAN 曲 (これから選ぶ曲を含む) に GENRE_CAP 曲まで。近いテンポのジャンルが全部上限なら
     // 上限でないジャンルへ、有効なジャンルが少なくて全部上限なら上限を外す
     let last = &recent[recent.len().saturating_sub(GENRE_SPAN - 1)..];
-    let capped = |g: &Genre| last.iter().filter(|&r| r == g).count() >= GENRE_CAP;
+    let capped = |g: &G| last.iter().filter(|&&r| id(r) == id(*g)).count() >= GENRE_CAP;
     let w = if pool.iter().zip(&w).any(|(g, w)| *w > 0.0 && !capped(g)) {
         pool.iter()
             .zip(w)
@@ -374,7 +386,7 @@ pub fn next_genre(pool: &[Genre], after: Option<&After>, recent: &[Genre], r: f6
     let w: Vec<f64> = pool
         .iter()
         .zip(w)
-        .map(|(g, w)| w / (1 + recent.iter().filter(|&r| r == g).count()) as f64)
+        .map(|(&g, w)| w / (1 + recent.iter().filter(|&&r| id(r) == id(g)).count()) as f64)
         .collect();
     let mut x = r * w.iter().sum::<f64>();
     for (g, w) in pool.iter().zip(&w) {
@@ -397,13 +409,9 @@ fn plan_for(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     plan
 }
 
-/// 1 曲生成する。同じ (genre, seed, opts) からは常に同じ譜面になる。
-pub fn generate(genre: Genre, seed: u64, opts: &Options) -> Score {
-    generate_def(genre.def(), seed, opts)
-}
-
-/// 登録簿の項目から 1 曲生成する ([`generate`] と同じ)
-pub fn generate_def(genre: &'static GenreDef, seed: u64, opts: &Options) -> Score {
+/// 1 曲生成する (ジャンルは組み込みの `Genre` か登録簿の項目)。同じ (genre, seed, opts) からは常に同じ譜面になる。
+pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) -> Score {
+    let genre: &'static GenreDef = genre.into();
     let mixed = mixed_seed(genre, seed);
     let mut plan = plan_for(genre, seed, opts);
     let harm = Harm::new(plan.scale, &plan.chords);
@@ -771,8 +779,8 @@ pub(crate) const SOUND_BPM: f64 = 145.0;
 /// ジャンルごとの生成テンポの範囲 (BPM)。ジャンルの典型的なテンポ ([`GenreDef::bpm`])。
 /// 以前は DJ のロングミックスのため全ジャンル 140〜150 BPM に揃えていたが、テンポもキーも重ねない繋ぎで
 /// 大きく変えられるので、ジャンル本来のテンポにした。テンポ域が離れたジャンルの間は重ねない繋ぎになる ([`next_genre`])
-pub fn bpm_range(g: Genre) -> (f64, f64) {
-    g.def().bpm
+pub fn bpm_range(g: impl Into<&'static GenreDef>) -> (f64, f64) {
+    g.into().bpm
 }
 
 /// 明るさの設定の段階ごとのスケールの重み (docs/harmony.md 11 章)。ジャンルの文法で成立するスケールだけ残す

@@ -43,6 +43,11 @@ fn pct(r: f64) -> String {
     format!("{:+.1}%", (r - 1.0) * 100.0)
 }
 
+/// 表示用のジャンル名 (組み込みは enum の名前、データのジャンルは表示名)
+fn genre_name(d: &infinity_bgm::compose::GenreDef) -> String {
+    d.genre.map_or_else(|| d.label.to_string(), |g| format!("{g:?}"))
+}
+
 /// 使い方 (ジャンルの一覧は登録簿 compose::genres から作る)
 fn usage() -> String {
     USAGE.replace("GENRES", &infinity_bgm::compose::genre_names("|"))
@@ -526,14 +531,14 @@ fn write_wav(path: &str, pcm: &[f32], sr: u32, bits: u16) -> std::io::Result<()>
 
 /// 作曲して譜面 (YAML) を書き出す。-o を省略すると標準出力へ。--stats でメロディの品質指標を表示する
 fn cmd_generate(args: &[String]) -> Result<(), String> {
-    use infinity_bgm::compose::{self, GENRES, Options};
+    use infinity_bgm::compose::{self, Options, genres};
     let (mut genre, mut seed, mut output, mut stats) = (None, None, None, false);
     let mut opts = Options::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} に値がありません"));
         match a.as_str() {
-            "--genre" => genre = Some(val()?.parse::<compose::Genre>()?),
+            "--genre" => genre = Some(compose::parse_genre(&val()?)?),
             "--seed" => seed = Some(val()?.parse::<u64>().map_err(|e| format!("--seed: {e}"))?),
             "--bpm" => opts.bpm = Some(val()?.parse::<f64>().map_err(|e| format!("--bpm: {e}"))?),
             "--title" => opts.title = Some(val()?),
@@ -559,21 +564,29 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
     });
     // ジャンルの省略時: --after があれば前の曲のテンポに近いジャンルから (重ねる繋ぎの前提)、無ければシードから
     let genre = genre.unwrap_or_else(|| match &opts.after {
-        Some(a) => compose::next_genre(&GENRES, Some(a), &[], (seed % 1000) as f64 / 1000.0),
-        None => GENRES[(seed % GENRES.len() as u64) as usize],
+        Some(a) => {
+            let all: Vec<_> = genres().iter().collect();
+            compose::next_genre(&all, Some(a), &[], (seed % 1000) as f64 / 1000.0)
+        }
+        None => &genres()[(seed % genres().len() as u64) as usize],
     });
     let (lo, hi) = compose::bpm_range(genre);
+    let gname = genre_name(genre);
     if let Some(b) = opts.bpm.filter(|b| !(lo..=hi).contains(b)) {
-        eprintln!("注意: {b} BPM は {genre:?} の範囲 ({lo}〜{hi}) の外です (そのまま使います)");
+        eprintln!(
+            "注意: {b} BPM は {} の範囲 ({lo}〜{hi}) の外です (そのまま使います)",
+            gname
+        );
     }
     let score = compose::generate(genre, seed, &opts);
     if let Some(a) = &opts.after
         && (score.tempo[0].bpm - a.bpm).abs() > compose::OVERLAP_STEP
     {
         eprintln!(
-            "注意: 前の曲 ({} BPM) と {} BPM 離れていて、拍を重ねる繋ぎに向きません ({genre:?} の範囲 {lo}〜{hi})",
+            "注意: 前の曲 ({} BPM) と {} BPM 離れていて、拍を重ねる繋ぎに向きません ({} の範囲 {lo}〜{hi})",
             a.bpm,
-            (score.tempo[0].bpm - a.bpm).abs()
+            (score.tempo[0].bpm - a.bpm).abs(),
+            gname
         );
     }
     let yaml = score.to_yaml()?;
@@ -583,9 +596,9 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
     }
     let secs = score.bars as f64 * 240.0 / score.tempo[0].bpm;
     eprintln!(
-        "{} ({:?}, seed {seed}, {} BPM, {} {:?}, {} 小節, {}:{:02}, 明るさ {:+.2} ({}))",
+        "{} ({}, seed {seed}, {} BPM, {} {:?}, {} 小節, {}:{:02}, 明るさ {:+.2} ({}))",
         score.title,
-        genre,
+        gname,
         score.tempo[0].bpm,
         score.key[0].root,
         score.key[0].scale,
@@ -605,7 +618,7 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
 /// 続けて、エフェクトごとに 1 音のあと無音を長く流し、音のある区間と無音の区間の速さを比べる
 /// (非正規化数で遅くなっていれば無音の区間が遅い)。配信中 (OBS + ゲーム) に実行して余裕を見る用
 fn cmd_bench(args: &[String]) -> Result<(), String> {
-    use infinity_bgm::compose::{GENRES, Options, generate};
+    use infinity_bgm::compose::{Options, generate};
     use infinity_bgm::engine::{Priority, set_thread_priority};
     use infinity_bgm::render::FLUSH_DENORMALS;
     use std::sync::atomic::Ordering::Relaxed;
@@ -624,7 +637,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
             "--seed" => seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
             "--genre" => {
                 for g in val()?.split(',') {
-                    genres.push(g.parse::<infinity_bgm::compose::Genre>()?);
+                    genres.push(infinity_bgm::compose::parse_genre(g)?);
                 }
             }
             "--priority" => {
@@ -638,7 +651,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
         }
     }
     if genres.is_empty() {
-        genres = GENRES.to_vec();
+        genres = infinity_bgm::compose::genres().iter().collect();
     }
     let ftz = if !cfg!(target_arch = "x86_64") {
         "対象外 (x86-64 以外は不要)"
@@ -684,7 +697,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
                 (total_len, total_time) = (total_len + len, total_time + t);
                 println!(
                     "{:<10} {sd:>6} {:>3}:{:02} {t:>9.2} 秒 {:>8.1}x  {}",
-                    format!("{g:?}"),
+                    genre_name(g),
                     len as u64 / 60,
                     len as u64 % 60,
                     len / t,

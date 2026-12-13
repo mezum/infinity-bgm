@@ -10,7 +10,7 @@ fn clash_debug() {
     let v = std::env::var("CLASH").unwrap_or("chiptune,103".into());
     let (g, seed) = v.split_once(',').unwrap();
     let s = generate(
-        g.parse().unwrap(),
+        g.parse::<Genre>().unwrap(),
         seed.parse().unwrap(),
         &Options::default(),
     );
