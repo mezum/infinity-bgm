@@ -219,5 +219,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         break_hat: true,
         build_lead: false,
         verse_tease: Tease::None,
+        climax_shaker: true,
     },
 };

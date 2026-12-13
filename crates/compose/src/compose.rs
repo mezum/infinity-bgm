@@ -872,6 +872,8 @@ pub(crate) struct ArrangeDef {
     pub(crate) build_lead: bool,
     /// ヴァースで主題を予告する型
     pub(crate) verse_tease: Tease,
+    /// 山のブロックで高域のパッドの代わりにシェイカーの 16 分を足す
+    pub(crate) climax_shaker: bool,
 }
 
 /// ヴァースで主題を予告する型 ([`ArrangeDef::verse_tease`])
@@ -3182,7 +3184,7 @@ fn climax_block(b: &mut Builder, p: &Plan, s: &Sec) -> Option<u32> {
         b.put("pad2", "pad", cb, end - cb);
     }
     // テクノ・サイケデリックトランスは高域のパッドの代わりにシェイカーの 16 分を足す
-    if matches!(p.genre, Genre::Techno | Genre::Psytrance) {
+    if p.genre.def().arrange.climax_shaker {
         b.put("shaker", "shaker", cb, end - cb);
     }
     if family(p.genre) != Family::Chip {

@@ -208,5 +208,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         break_hat: false,
         build_lead: true,
         verse_tease: Tease::HalfTime,
+        climax_shaker: false,
     },
 };
