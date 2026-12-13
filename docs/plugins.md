@@ -39,7 +39,7 @@
     決定性 (同じ seed で同じ譜面、同じ譜面・同じ環境で同じ PCM) は保つ。段 1 の記録は 4.1.26、続きの案は 4.1.27。
 
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。4d は実装済み (4.1.16・4.1.17)。4e は実装済み (4.1.18・4.1.19)。4f の計画は 4.1.20、実施は 4.1.21〜。段 6 は 4.1.23〜4.1.25。WASM 段 1 (ランタイム・ABI・読み込み・4 種の置き換え) は 4.1.26、続きの案は 4.1.27、段 2 は 4.1.28、段 3 (エフェクト全部と DJ) は 4.1.29。
+段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は実装済み (4.1.13〜4.1.15。`drums`・`leads`・`instruments`・`choose` は 4d・4e へ)。4d は実装済み (4.1.16・4.1.17)。4e は実装済み (4.1.18・4.1.19)。4f の計画は 4.1.20、実施は 4.1.21〜。段 6 は 4.1.23〜4.1.25。WASM 段 1 (ランタイム・ABI・読み込み・4 種の置き換え) は 4.1.26、続きの案は 4.1.27、段 2 は 4.1.28、段 3 (エフェクト全部と DJ) は 4.1.29、段 4 (シンセ・ドラム) は 4.1.30。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -772,7 +772,7 @@ impl EffectKind for Gain {
 - マニフェストは 1 行 1 項目・タブ区切りの文字列 (`sdk 0.2.0` / `effect <名前> <none|signal|notes|notes_self>` / `instrument <名前>` /
   `param <名前> <num|int|bool|text|choice> <既定値> [選択肢…]`)。本体はこれで `ParamDesc` を作るので、譜面の検査・書き出し・オートメーションの番号はネイティブと同じ道を通る。
 - パラメータは `params()` の並びで、型の 1 バイトと値 (f32・i64 はリトルエンディアン、文字列は長さ + UTF-8)。
-- オシレータ (`OscKind`)・繋ぎ方 (`TransitionKind`) は WASM にはまだできない (段 2 以降。4.6)。
+- 繋ぎ方 (`TransitionKind`) は WASM にはまだできない (4.6)。オシレータ (`OscKind`) は単独では登録しない (シンセの中の部品。4.1.30)。
 
 ---
 
@@ -2317,6 +2317,39 @@ wasmtime の `Module::serialize` の ELF の記号に引き当てて測った):
 - baseline: 譜面・ログは全部一致。WAV の差は (A) と同じ 35 本で、mix の WAV は (A) とビット一致。
 - 音量 (seed 5 の house・techno・dubstep・trance・eurobeat・hardstyle・jcore・psytrance を `generate` → `render`): RMS −16.22〜−14.95 dBFS、
   peak −1.00 dBFS、モノラル化の低下 −1.29〜−0.32 dB、NaN 0。同じ譜面を 2 回描いて PCM が一致 (dubstep)。
+
+#### 4.1.30 WASM 段 4 の実施の記録 (シンセ・ドラム、2026-12-14)
+
+前の担当の案 (4.1.29 の末尾・4.6) に沿って 2 つの区切りで進める。区切り 1 = 切り出しとシンセ 1 種の WASM 化と計測、区切り 2 = ドラム・ネイティブ経路の削除。
+
+**区切り 1-a: 合成の内側の切り出し (`crates/synth` = `ibgm-synth`、ネイティブのまま)**:
+
+- `ibgm-synth` (依存は `ibgm-sdk`・`ibgm-dsp`・`ibgm-osc` だけ): `Synth`・`Drum`・ボイス・包絡 (`Env`・`EnvC`)・LFSR を `synth.rs` から移した。
+  計算の中身は 1 文字も変えていない (型の名前と、パラメータの読み方だけ)。
+- **パラメータは第三者の音源と同じ平らな `ParamDesc` の並び** (`SYNTH`・`DRUM` は `InstrumentKind`。名前は `synth`・`drum`):
+  - シンセ (11 + 39 + 48 = 98 項目): 数値でないもの (`osc`・`osc2`・`sub_wave` は選択肢、`pw_steps`・`unison`・`voices` は整数、`arp` は
+    カンマ区切りの文字列、`curve`・`filter.mode`・`lfo1.wave`・`lfo2.wave` は選択肢) → 数値 39 個 (譜面の数値のプロパティと同じ名前。
+    `filter.cutoff` のような入れ子の名前もそのまま) → 変調の欄 `mods.<i>.src`・`dst`・`depth` を 16 組 (使う欄は頭から詰め、残りの src は `none`)。
+  - ドラム (9 + 49 = 58 項目): `kind`・`noise`・`dir`・`var`・`reverse`・`grains`・`kick.tri`・`tom.tri`・`snare.tri` → 数値
+    (`tune` などの譜面の値、変種のずれ `var_tune`・`var_decay`・`var_tone`・`var_gain`、キットの値 `kick.f` 〜 `cymbal.ride_gain`)。
+  - オートメーションの番号はこの並びの位置 (第三者の音源と同じ規則)。オートメーションできる名前は今までどおり
+    (シンセは数値 39 個と使っている mods の depth、ドラムは `DrumParams::PARAMS` の 6 個)。
+- **本体 (`ibgm-core` の `synth.rs`) に残したもの**: 譜面の型 (`SynthParams`・`DrumParams`・`Wave`・`ModRoute`・`DrumKit`・`KitDef` と YAML の読み書き)、
+  プリセット (`Preset::base`)・キットの表 (`builtin_kit`)・変種の表 (`drum_var`)・クラップの前打ち (`preroll`) と、譜面の型を並びに写す
+  `synth_map`・`drum_map` (`new_instrument` が使う)。キットと変種はプリセットと同じく「本体が解決して値で渡す」データとした
+  (`ibgm-synth` はキットの名前を知らない。データのキット (`plugins/`) もそのまま効く)。
+- 制約として増えたもの: `mods` は 16 本まで (超えると `tracks[i] (名前): mods は 16 本までです` のエラー。組み込み・作曲は最大 5 本)。
+- 検査: `synth_params_default_matches_desc` (譜面の既定値を写した並び = `ibgm-synth` の既定値の並び)、`inst_param_index_matches_names`
+  (全部の数値のプロパティで、オートメーションの番号で書き換えた音 = その値で作り直した音)、`waves_match_osc_kinds`。
+- **PCM**: `scripts/baseline.sh compare` で 304 ファイル一致 (切り出しだけでは音は変わらない)。
+
+**オシレータの第三者向けの道**: 登録簿のオシレータ (`Registry::add_osc`・`osc`、`ibgm_osc::register`) を外した。
+
+- 理由: 譜面の `osc:` は閉じた `Wave` の 10 種で、第三者のオシレータは登録しても譜面から使えなかった (道が無かった)。
+  シンセを WASM に入れると、WASM の中のシンセから本体の登録簿のオシレータは呼べない (呼べても 1 声 1 ブロックごとに境界を越える。4.1.27 の 6)。
+- 残したもの: SDK の `OscKind`・`Osc`・`OscIn` (ライブラリとしての形。`ibgm-osc` の 10 種と `ibgm-synth` がこれで書かれている)。
+- 第三者が新しい波形を使いたいときは、音源のプラグイン (`InstrumentKind`。`fm4` と同じ) を書く。要望が出たら、`ibgm-synth` に
+  「オシレータの一覧を受け取って作るシンセ」を公開し、第三者が自分の `OscKind` を足したシンセを自分の WASM に入れる形にできる (今は作らない)。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 

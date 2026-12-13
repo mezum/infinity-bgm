@@ -11,10 +11,9 @@
 use crate::render::{CTRL, Ctx};
 use crate::score::Instrument;
 use crate::synth::{
-    ClapPatch, CymbalPatch, Drum, DrumKind, DrumKit, DrumParams, Field, KickPatch, KitDef,
-    SnarePatch, SynthParams, TomPatch, new_instrument,
+    ClapPatch, CymbalPatch, DrumKind, DrumKit, DrumParams, Field, KickPatch, KitDef, SnarePatch,
+    SynthParams, TomPatch, new_instrument,
 };
-use ibgm_sdk::Instrument as _;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -488,7 +487,7 @@ fn check_kit(d: &KitDef) -> Result<(), String> {
             kit: d.base,
             ..Default::default()
         };
-        let mut inst = Drum::with_def(&p, d.clone(), 1, sr);
+        let mut inst = crate::synth::drum(&p, d, 1, sr)?;
         let (mut l, mut r) = ([0f32; CTRL], [0f32; CTRL]);
         for b in 0..(crate::SAMPLE_RATE as usize / CTRL) {
             let f = b * CTRL;

@@ -3,14 +3,9 @@
 //! 計算の順番は PCM を決めるので、変えると既存の曲の音が変わる (`scripts/baseline.sh` で確かめる)。
 
 use ibgm_dsp::{rand, read_frac};
-use ibgm_sdk::{MAX_UNISON, Osc, OscIn, OscKind, Param, ParamDesc, Registry};
+use ibgm_sdk::{MAX_UNISON, Osc, OscIn, OscKind, Param, ParamDesc};
 use std::f32::consts::TAU;
 use std::marker::PhantomData;
-
-/// 組み込みの 10 種を本体の登録簿に足す (第三者のプラグインの `register` と同じ形)
-pub fn register(r: &mut Registry) -> Result<(), String> {
-    KINDS.iter().try_for_each(|k| r.add_osc(*k))
-}
 
 /// 組み込みのオシレータ (並びは譜面の `osc:` の名前の一覧の順)
 pub const KINDS: &[&dyn OscKind] = &[

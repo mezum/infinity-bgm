@@ -346,7 +346,6 @@ pub trait InstrumentKind: Send + Sync {
 #[derive(Default)]
 pub struct Registry {
     effects: Vec<&'static dyn EffectKind>,
-    oscs: Vec<&'static dyn OscKind>,
     instruments: Vec<&'static dyn InstrumentKind>,
     transitions: Vec<&'static dyn dj::TransitionKind>,
 }
@@ -372,19 +371,6 @@ impl Registry {
     /// 登録順
     pub fn effects(&self) -> impl Iterator<Item = &'static dyn EffectKind> + '_ {
         self.effects.iter().copied()
-    }
-
-    /// 同じ名前の二重登録はエラー (後勝ちにしない)
-    pub fn add_osc(&mut self, kind: &'static dyn OscKind) -> Result<(), String> {
-        if self.osc(kind.name()).is_some() {
-            return Err(format!("オシレータ '{}' は登録済みです", kind.name()));
-        }
-        self.oscs.push(kind);
-        Ok(())
-    }
-
-    pub fn osc(&self, name: &str) -> Option<&'static dyn OscKind> {
-        self.oscs.iter().copied().find(|k| k.name() == name)
     }
 
     /// 同じ名前の二重登録はエラー (後勝ちにしない)

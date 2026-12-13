@@ -106,7 +106,6 @@ pub fn registry() -> &'static Registry {
         for w in &crate::wasm::builtin() {
             add(&mut r, w).expect("組み込みの WASM の登録");
         }
-        ibgm_osc::register(&mut r).expect("組み込みのオシレータの登録");
         for w in crate::plugins::wasm_kinds() {
             add(&mut r, w).expect("WASM のプラグインの登録 (名前は読み込みで重複を外してある)");
         }
@@ -918,7 +917,7 @@ impl Limiter {
 mod tests {
     use super::*;
     use crate::render::CTRL;
-    use crate::synth::rand;
+    use ibgm_dsp::rand;
     use std::f32::consts::TAU;
 
     const SR: f32 = 48_000.0;

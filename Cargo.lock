@@ -1072,8 +1072,8 @@ version = "0.1.0"
 dependencies = [
  "ibgm-dsp",
  "ibgm-fx",
- "ibgm-osc",
  "ibgm-sdk",
+ "ibgm-synth",
  "serde",
  "serde-saphyr",
  "wasmtime",
@@ -1120,6 +1120,15 @@ dependencies = [
 [[package]]
 name = "ibgm-sdk"
 version = "0.2.0"
+
+[[package]]
+name = "ibgm-synth"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-osc",
+ "ibgm-sdk",
+]
 
 [[package]]
 name = "ibgm-transitions"

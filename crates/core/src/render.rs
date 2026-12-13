@@ -1798,10 +1798,12 @@ mod tests {
         }
     }
 
-    /// オートメーションの番号 (`param_index` → `set_index`) が名前での書き換え (`set_param`) と同じ結果になること
+    /// オートメーションの番号 (`param_index` → 音源の `set`) が、その値で作り直した音源と同じ音になること。
+    /// 組み込みのシンセ・ドラムの全部の数値のプロパティについて
     #[test]
     fn inst_param_index_matches_names() {
-        use crate::synth::{ModDst, ModRoute, ModSrc, SynthParams};
+        use crate::score::Instrument;
+        use crate::synth::{DrumParams, ModDst, ModRoute, ModSrc, SynthParams};
         let mut p = SynthParams::default();
         for _ in 0..2 {
             p.mods.push(ModRoute {
@@ -1810,43 +1812,74 @@ mod tests {
                 depth: 0.1,
             });
         }
-        let mut names: Vec<String> = SynthParams::PARAMS.iter().map(|n| n.to_string()).collect();
-        for (g, ns) in [
-            ("filter", crate::synth::FilterParams::PARAMS),
-            ("env2", crate::synth::EnvParams::PARAMS),
-            ("lfo1", crate::synth::LfoParams::PARAMS),
-            ("lfo2", crate::synth::LfoParams::PARAMS),
-        ] {
-            names.extend(ns.iter().map(|n| format!("{g}.{n}")));
-        }
-        let valid = names.len() + 2;
-        names.extend(
-            [
-                "mods.0.depth",
-                "mods.1.depth",
-                "mods.2.depth",
-                "mods.0.src",
-                "filter.mode",
-                "osc",
-                "lfo3.rate",
-                "x",
-            ]
-            .map(String::from),
-        );
-        let mut seen = vec![];
-        for n in &names {
-            let (mut a, mut b) = (p.clone(), p.clone());
-            let ok = a.set_param(n, 0.37);
-            let i = p.param_index(n);
-            assert_eq!(ok, i.is_some(), "{n}");
-            if let Some(i) = i {
-                b.set_index(i, 0.37);
-                seen.push(i);
+        p.filter.mode = crate::synth::FilterMode::Lp;
+        let synth = Instrument::Synth(p.clone());
+        let drum = Instrument::Drum(DrumParams::default());
+        let play = |i: &mut dyn ibgm_sdk::Instrument| {
+            let (mut out, mut l, mut r) = (Vec::<f32>::new(), [0f32; CTRL], [0f32; CTRL]);
+            for b in 0..100 {
+                i.control(&Ctx {
+                    sr: 48000.0,
+                    spb: 24000.0,
+                    beat: b as f64 * CTRL as f64 / 24000.0,
+                    frame: (b * CTRL) as u64,
+                });
+                if b == 0 {
+                    i.note_on(1, Some(60.0), 0.8, false, 2400, 0);
+                }
+                i.render(&mut l, &mut r);
+                out.extend(l.iter().chain(&r));
             }
-            assert_eq!(a, b, "{n}");
+            out
+        };
+        let mut names = vec![];
+        for (spec, kind) in [
+            (&synth, &ibgm_synth::SYNTH as &dyn ibgm_sdk::InstrumentKind),
+            (&drum, &ibgm_synth::DRUM),
+        ] {
+            for (i, d) in kind.params().iter().enumerate() {
+                let Some(j) = param_index(spec, d.name) else {
+                    continue;
+                };
+                assert_eq!(i, j, "{}", d.name);
+                names.push(d.name);
+                let mut a = crate::synth::new_instrument(spec, 1, 48000.0).unwrap();
+                a.set(j, 0.37);
+                let mut m = match spec {
+                    Instrument::Synth(p) => crate::synth::synth_map(p).unwrap(),
+                    Instrument::Drum(p) => crate::synth::drum_map(p, &p.kit.def()),
+                    _ => unreachable!(),
+                };
+                m.0[i].1 = ibgm_sdk::Value::Num(0.37);
+                let mut b = kind.create(&m, 48000.0, 1).unwrap();
+                assert_eq!(play(&mut *a), play(&mut *b), "{}", d.name);
+            }
         }
-        seen.sort();
-        seen.dedup();
-        assert_eq!(seen.len(), valid);
+        // シンセの数値のプロパティ 39・使っている mods の depth 2、ドラムの PARAMS
+        assert_eq!(names.len(), 39 + 2 + DrumParams::PARAMS.len());
+        for n in [
+            "mods.2.depth",
+            "mods.0.src",
+            "filter.mode",
+            "osc",
+            "lfo3.rate",
+            "x",
+        ] {
+            assert_eq!(param_index(&synth, n), None, "{n}");
+        }
+        for n in ["swell", "kick.f", "kind", "var_gain"] {
+            assert_eq!(param_index(&drum, n), None, "{n}");
+        }
+    }
+
+    /// 譜面の既定値を写した並びが、`ibgm-synth` の既定値の並びと同じ (写し間違いと既定値のずれを捕まえる)
+    #[test]
+    fn synth_params_default_matches_desc() {
+        use crate::synth::{DrumKit, DrumParams, SynthParams};
+        use ibgm_sdk::{InstrumentKind, ParamMap};
+        let s = crate::synth::synth_map(&SynthParams::default()).unwrap();
+        assert_eq!(s, ParamMap::defaults(ibgm_synth::SYNTH.params()));
+        let d = crate::synth::drum_map(&DrumParams::default(), &DrumKit::Basic.def());
+        assert_eq!(d, ParamMap::defaults(ibgm_synth::DRUM.params()));
     }
 }

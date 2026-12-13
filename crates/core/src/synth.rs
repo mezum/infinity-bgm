@@ -1,15 +1,13 @@
 //! 音源: 減算式シンセ (polyBLEP オシレータ / ユニゾン / ADSR / SVF / LFO / グライド / アルペジオ) と合成ドラム。
+//!
+//! ここにあるのは譜面の型 (YAML の読み書き・プリセット・キットの表) で、合成の内側は `ibgm-synth` (docs/plugins.md 4.1.30)。
 
-use crate::render::{CTRL, Ctx};
 use crate::score::Instrument;
-use crate::score::midi_to_hz;
-use ibgm_sdk::{Instrument as InstrumentRt, MAX_BLOCK, Osc, OscIn, OscKind, Param};
+use ibgm_sdk::{Instrument as InstrumentRt, InstrumentKind, ParamMap, Value};
 use serde::{Deserialize, Serialize, Serializer};
-use std::f32::consts::{PI, TAU};
 
 // エフェクトと共有する部品 (ibgm-dsp)
 pub use ibgm_dsp::{FilterMode, LfoWave, Svf};
-pub(crate) use ibgm_dsp::{Lfo, rand};
 
 // ---------------------------------------------------------------------------
 // プロパティ (譜面に書くもの)
@@ -49,11 +47,6 @@ impl Wave {
             Wave::Ks => "ks",
             Wave::Tri4 => "tri4",
         }
-    }
-
-    /// osc2・サブに使える (位相だけで決まる波形)。それ以外を osc2・サブに書くと無音 (従来どおり)
-    fn phase_only(self) -> bool {
-        !matches!(self, Wave::Noise | Wave::Lfsr | Wave::Fm | Wave::Ks)
     }
 }
 
@@ -1766,83 +1759,17 @@ params!(EnvParams {
 params!(LfoParams { rate, sync, delay });
 
 impl SynthParams {
-    /// "filter.cutoff" "lfo1.rate" "env2.decay" "mods.0.depth" のようなネストした名前も受け付ける
-    pub fn set_param(&mut self, name: &str, v: f32) -> bool {
+    /// 数値のプロパティを名前で読む。"filter.cutoff" "lfo1.rate" "env2.decay" のような入れ子の名前も受け付ける (mods は除く)
+    pub fn num(&self, name: &str) -> Option<f32> {
         let Some((head, rest)) = name.split_once('.') else {
-            return self.set(name, v);
+            return self.get(name);
         };
         match head {
-            "filter" => self.filter.set(rest, v),
-            "env2" => self.env2.set(rest, v),
-            "lfo1" => self.lfo1.set(rest, v),
-            "lfo2" => self.lfo2.set(rest, v),
-            "mods" => match rest.split_once('.') {
-                Some((i, "depth")) => {
-                    match i.parse::<usize>().ok().and_then(|i| self.mods.get_mut(i)) {
-                        Some(m) => {
-                            m.depth = v;
-                            true
-                        }
-                        None => false,
-                    }
-                }
-                _ => false,
-            },
-            _ => false,
-        }
-    }
-
-    /// `set_param` の名前 → オートメーションの番号 (音源の `set` に渡す)。
-    /// 並びは本体の PARAMS、filter.、env2.、lfo1.、lfo2.、mods.<i>.depth
-    pub fn param_index(&self, name: &str) -> Option<usize> {
-        let at = |names: &[&str], n: &str| names.iter().position(|x| *x == n);
-        let Some((head, rest)) = name.split_once('.') else {
-            return at(Self::PARAMS, name);
-        };
-        let mut base = Self::PARAMS.len();
-        for (g, names) in Self::GROUPS {
-            if head == g {
-                return at(names, rest).map(|i| base + i);
-            }
-            base += names.len();
-        }
-        match (head, rest.split_once('.')) {
-            ("mods", Some((i, "depth"))) => i
-                .parse::<usize>()
-                .ok()
-                .filter(|&i| i < self.mods.len())
-                .map(|i| base + i),
+            "filter" => self.filter.get(rest),
+            "env2" => self.env2.get(rest),
+            "lfo1" => self.lfo1.get(rest),
+            "lfo2" => self.lfo2.get(rest),
             _ => None,
-        }
-    }
-
-    const GROUPS: [(&str, &[&str]); 4] = [
-        ("filter", FilterParams::PARAMS),
-        ("env2", EnvParams::PARAMS),
-        ("lfo1", LfoParams::PARAMS),
-        ("lfo2", LfoParams::PARAMS),
-    ];
-
-    /// [`Self::param_index`] の番号の値を v にする
-    pub fn set_index(&mut self, i: usize, v: f32) {
-        let mut i = i;
-        if i < Self::PARAMS.len() {
-            return self.set_at(i, v);
-        }
-        i -= Self::PARAMS.len();
-        for (g, names) in Self::GROUPS {
-            if i < names.len() {
-                return match g {
-                    "filter" => self.filter.set_at(i, v),
-                    "env2" => self.env2.set_at(i, v),
-                    "lfo1" => self.lfo1.set_at(i, v),
-                    _ => self.lfo2.set_at(i, v),
-                };
-            }
-            i -= names.len();
-        }
-        if let Some(m) = self.mods.get_mut(i) {
-            m.depth = v;
         }
     }
 }
@@ -1968,7 +1895,7 @@ impl DrumKit {
     }
 
     /// 合成の値 (組み込みは表から、データのキットは読み込んだ値)
-    fn def(self) -> KitDef {
+    pub(crate) fn def(self) -> KitDef {
         match self {
             DrumKit::Data(n) => crate::plugins::kit(n)
                 .map_or_else(|| builtin_kit(DrumKit::Basic), |(_, d)| d.clone()),
@@ -2062,6 +1989,55 @@ patch_struct!(
         filter: f32 = 1.0, mix: f32 = 0.4, ride_mix: f32 = 0.8, metal: f32 = 1.0, decay: f32 = 1.0, gain: f32 = 1.0, ride_gain: f32 = 1.0
     }
 );
+
+params!(KickDef {
+    f,
+    sweep,
+    pitch,
+    decay,
+    click,
+    click_t,
+    drive,
+    gain,
+    punch,
+    punch_t
+});
+params!(TomDef {
+    f,
+    drop,
+    pitch,
+    decay,
+    noise
+});
+params!(SnareDef {
+    f,
+    sweep,
+    pitch,
+    decay,
+    body,
+    noise,
+    noise_t,
+    hp,
+    gate
+});
+params!(ClapDef {
+    bp,
+    q,
+    win,
+    gap,
+    tail,
+    level,
+    gain
+});
+params!(CymbalDef {
+    filter,
+    mix,
+    ride_mix,
+    metal,
+    decay,
+    gain,
+    ride_gain
+});
 
 /// キットの合成の値 (種類ごとの表)。組み込みの 13 種は `builtin_kit`、データのキットは base の値に部分上書き
 #[derive(Debug, Clone, PartialEq)]
@@ -2363,19 +2339,6 @@ fn drum_var(kit: DrumKit, kind: DrumKind, var: u8) -> (f32, f32, f32, f32) {
 }
 
 impl DrumParams {
-    /// 部品の変種 (`var`) を当てた値 (音程・減衰・tone) と音量の倍率。var 0 はそのまま (従来の音とビット一致)
-    fn varied(&self) -> (DrumParams, f32) {
-        let mut p = self.clone();
-        if self.var == 0 {
-            return (p, 1.0);
-        }
-        let (dt, md, dtone, db) = drum_var(self.kit.builtin(), self.kind, self.var);
-        p.tune += dt;
-        p.decay *= md;
-        p.tone = (p.tone + dtone).clamp(0.0, 1.0);
-        (p, 10f32.powf(db / 20.0))
-    }
-
     /// ノートの拍より前に鳴らし始める長さ (秒)。クラップは前打ちのバーストを拍の前に置き、主バースト
     /// (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンをこの分だけ早める。譜面上は拍の上のまま)
     pub fn preroll(&self) -> f32 {
@@ -2412,122 +2375,8 @@ params!(DrumParams {
     jitter
 });
 
-// ---------------------------------------------------------------------------
-// 部品
-// ---------------------------------------------------------------------------
-
-/// LFSR を 1 ステップ進めて ±1 を返す
-#[inline]
-fn lfsr_step(s: &mut u32) -> f32 {
-    let bit = (*s ^ (*s >> 1)) & 1;
-    *s = (*s >> 1) | (bit << 14);
-    if *s & 1 == 0 { 1.0 } else { -1.0 }
-}
-
-/// LFSR の短周期モード (帰還をビット 6 から取る。2A03 のノイズのモードフラグ)
-#[inline]
-fn lfsr_short_step(s: &mut u32) -> f32 {
-    let bit = (*s ^ (*s >> 6)) & 1;
-    *s = (*s >> 1) | (bit << 14);
-    if *s & 1 == 0 { 1.0 } else { -1.0 }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-enum Stage {
-    #[default]
-    Idle,
-    Attack,
-    Decay,
-    Release,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-struct Env {
-    stage: Stage,
-    level: f32,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-struct EnvC {
-    att: f32,
-    dec: f32,
-    sus: f32,
-    rel: f32,
-    lin: bool,
-}
-
-impl EnvC {
-    /// exp: decay / release は時定数の 4 倍 (≒ -35 dB) がその秒数になる指数カーブ。
-    /// lin: decay は 1 → sustain、release は 1 → 0 をその秒数で進む傾きの直線
-    fn new(a: f32, d: f32, s: f32, r: f32, sr: f32, curve: EnvCurve) -> EnvC {
-        let sus = s.clamp(0.0, 1.0);
-        match curve {
-            EnvCurve::Exp => EnvC {
-                att: 1.0 / (a.max(0.0005) * sr),
-                dec: 1.0 - (-4.0 / (d.max(0.001) * sr)).exp(),
-                sus,
-                rel: 1.0 - (-4.0 / (r.max(0.001) * sr)).exp(),
-                lin: false,
-            },
-            EnvCurve::Lin => EnvC {
-                att: 1.0 / (a.max(0.0005) * sr),
-                dec: (1.0 - sus).max(1e-3) / (d.max(0.001) * sr),
-                sus,
-                rel: 1.0 / (r.max(0.001) * sr),
-                lin: true,
-            },
-        }
-    }
-}
-
-impl Env {
-    fn trigger(&mut self) {
-        self.stage = Stage::Attack; // 現在のレベルから立ち上げる (クリック防止)
-    }
-    fn release(&mut self) {
-        if self.stage != Stage::Idle {
-            self.stage = Stage::Release;
-        }
-    }
-    #[inline]
-    fn next(&mut self, c: &EnvC) -> f32 {
-        match self.stage {
-            Stage::Idle => {}
-            Stage::Attack => {
-                self.level += c.att;
-                if self.level >= 1.0 {
-                    self.level = 1.0;
-                    self.stage = Stage::Decay;
-                }
-            }
-            Stage::Decay if c.lin => {
-                let d = c.sus - self.level;
-                self.level += d.clamp(-c.dec, c.dec);
-            }
-            Stage::Decay => self.level += (c.sus - self.level) * c.dec,
-            Stage::Release => {
-                if c.lin {
-                    self.level -= c.rel;
-                } else {
-                    self.level -= self.level * c.rel;
-                }
-                if self.level < 1e-4 {
-                    self.level = 0.0;
-                    self.stage = Stage::Idle;
-                }
-            }
-        }
-        self.level
-    }
-}
-
-// ---------------------------------------------------------------------------
-// 実行時の音源
-// ---------------------------------------------------------------------------
-
-const MAX_UNI: usize = 16;
-
-/// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム、登録簿の音源)。失敗するのは登録簿の音源の `create` だけ
+/// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム、登録簿の音源)。
+/// 組み込みは譜面の型を平らなパラメータの並びに写して `ibgm-synth` に渡す
 pub(crate) fn new_instrument(
     spec: &Instrument,
     seed: u32,
@@ -2535,69 +2384,133 @@ pub(crate) fn new_instrument(
 ) -> Result<Box<dyn InstrumentRt>, String> {
     let seed = seed | 1;
     Ok(match spec {
-        crate::score::Instrument::Synth(p) => {
-            let n = if p.voices == 0 { 1 } else { p.voices.min(32) } as usize;
-            let v = Voice::default();
-            let kind = |w: Wave| {
-                crate::fx::registry()
-                    .osc(w.name())
-                    .expect("組み込みのオシレータは登録簿にある")
-            };
-            let per_voice = |w: Wave| (0..n).map(|_| kind(w).create(sr)).collect::<Vec<_>>();
-            // osc2・サブは位相だけで決まる波形のときだけ鳴る (osc2・sub_wave は変更できない)
-            let side = |w: Wave| if w.phase_only() { per_voice(w) } else { vec![] };
-            let mut s = Synth {
-                kind: kind(p.osc),
-                oscs: per_voice(p.osc),
-                osc2: side(p.osc2),
-                subs: side(p.sub_wave),
-                oparams: vec![],
-                buf: Box::new(Bufs {
-                    inc: [0.0; MAX_UNI * MAX_BLOCK],
-                    base: [0.0; MAX_BLOCK],
-                    duty: [0.0; MAX_BLOCK],
-                    fm: [0.0; MAX_BLOCK],
-                    half: [0.5; MAX_BLOCK],
-                    side: [[0.0; MAX_BLOCK]; 3],
-                    o: [[0.0; MAX_BLOCK]; 2],
-                }),
-                vbuf: (0..n)
-                    .map(|_| VoiceBuf {
-                        m: 0,
-                        l: [0.0; MAX_BLOCK],
-                        r: [0.0; MAX_BLOCK],
-                        amp: [0.0; MAX_BLOCK],
-                    })
-                    .collect(),
-                p: p.clone(),
-                voices: vec![v; n],
-                amp_c: EnvC::default(),
-                filt_c: EnvC::default(),
-                env2_c: EnvC::default(),
-                lfo: 0.0,
-                lfos: [Lfo::default(); 2],
-                ratios: [1.0; MAX_UNI],
-                sr,
-                clock: 0,
-                rng: seed,
-                amp_pan: p
-                    .mods
-                    .iter()
-                    .any(|m| matches!(m.dst, ModDst::Amp | ModDst::Pan)),
-                env2: p.mods.iter().any(|m| m.src == ModSrc::Env2),
-                decay_mod: p.mods.iter().any(|m| m.dst == ModDst::Decay),
-                nz_c: 1.0,
-            };
-            s.load_oparams();
-            Box::new(s)
-        }
-        crate::score::Instrument::Drum(p) => Box::new(Drum::new(p, seed, sr)),
-        crate::score::Instrument::Plugin(p) => Box::new(Guarded {
+        Instrument::Synth(p) => ibgm_synth::SYNTH.create(&synth_map(p)?, sr, seed)?,
+        Instrument::Drum(p) => drum(p, &p.kit.def(), seed, sr)?,
+        Instrument::Plugin(p) => Box::new(Guarded {
             name: p.kind.name().to_string(),
             inst: p.kind.create(&p.params, sr, seed)?,
             warned: false,
         }),
     })
+}
+
+/// キットの値を直接渡してドラムを作る (読み込み前のデータのキットの試し鳴らしにも使う)
+pub(crate) fn drum(
+    p: &DrumParams,
+    def: &KitDef,
+    seed: u32,
+    sr: f32,
+) -> Result<Box<dyn InstrumentRt>, String> {
+    ibgm_synth::DRUM.create(&drum_map(p, def), sr, seed)
+}
+
+/// 平らなパラメータの並びの name の値を v にする (並びに無い名前は書き間違いなので止める)
+fn put(m: &mut ParamMap, name: &str, v: Value) {
+    let slot = m.0.iter_mut().find(|(n, _)| *n == name);
+    slot.unwrap_or_else(|| panic!("ibgm-synth のパラメータに '{name}' がありません"))
+        .1 = v;
+}
+
+/// シンセの譜面の型 → `ibgm-synth` の平らなパラメータの並び
+pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
+    use ibgm_synth::{CURVES, MAX_MODS, MOD_DSTS, MOD_SRCS};
+    if p.mods.len() > MAX_MODS {
+        return Err(format!(
+            "mods は {MAX_MODS} 本までです ({} 本)",
+            p.mods.len()
+        ));
+    }
+    let mut m = ParamMap::defaults(ibgm_synth::SYNTH.params());
+    let text = |s: &str| Value::Text(s.into());
+    for (name, v) in &mut m.0 {
+        *v = match *name {
+            "osc" => text(p.osc.name()),
+            "osc2" => text(p.osc2.name()),
+            "sub_wave" => text(p.sub_wave.name()),
+            "pw_steps" => Value::Int(p.pw_steps.into()),
+            "unison" => Value::Int(p.unison.into()),
+            "voices" => Value::Int(p.voices.into()),
+            "arp" => text(
+                &p.arp
+                    .iter()
+                    .map(|x| x.to_string())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            "curve" => text(CURVES[p.curve as usize]),
+            "filter.mode" => text(FilterMode::NAMES[p.filter.mode as usize]),
+            "lfo1.wave" => text(LfoWave::NAMES[p.lfo1.wave as usize]),
+            "lfo2.wave" => text(LfoWave::NAMES[p.lfo2.wave as usize]),
+            n => match n.strip_prefix("mods.").and_then(|x| x.split_once('.')) {
+                Some((i, f)) => match (p.mods.get(i.parse::<usize>().unwrap_or(usize::MAX)), f) {
+                    (None, _) => continue,
+                    (Some(r), "src") => text(MOD_SRCS[r.src as usize + 1]),
+                    (Some(r), "dst") => text(MOD_DSTS[r.dst as usize]),
+                    (Some(r), _) => Value::Num(r.depth),
+                },
+                None => Value::Num(p.num(n).unwrap_or_else(|| {
+                    panic!("ibgm-synth のパラメータ '{n}' が SynthParams にありません")
+                })),
+            },
+        };
+    }
+    Ok(m)
+}
+
+/// ドラムの譜面の型とキットの値 → `ibgm-synth` の平らなパラメータの並び。部品の変種 (`var`) の表はここで引く
+pub(crate) fn drum_map(p: &DrumParams, def: &KitDef) -> ParamMap {
+    let mut m = ParamMap::defaults(ibgm_synth::DRUM.params());
+    let text = |s: &str| Value::Text(s.into());
+    put(
+        &mut m,
+        "kind",
+        text(ibgm_synth::DRUM_KINDS[p.kind as usize]),
+    );
+    put(
+        &mut m,
+        "noise",
+        text(ibgm_synth::NOISE_KINDS[p.noise as usize]),
+    );
+    put(&mut m, "dir", text(ibgm_synth::CHIME_DIRS[p.dir as usize]));
+    put(&mut m, "var", Value::Int(p.var.into()));
+    put(&mut m, "reverse", Value::Bool(p.reverse));
+    put(&mut m, "grains", Value::Int(p.grains.into()));
+    put(&mut m, "swell", Value::Num(p.swell));
+    for n in DrumParams::PARAMS {
+        put(&mut m, n, Value::Num(p.get(n).unwrap()));
+    }
+    // 変種: 音程・減衰・tone のずれと音量の倍率 (var 0 では使わない)
+    if p.var != 0 {
+        let (dt, md, dtone, db) = drum_var(p.kit.builtin(), p.kind, p.var);
+        put(&mut m, "var_tune", Value::Num(dt));
+        put(&mut m, "var_decay", Value::Num(md));
+        put(&mut m, "var_tone", Value::Num(dtone));
+        put(&mut m, "var_gain", Value::Num(10f32.powf(db / 20.0)));
+    }
+    for (g, tri) in [
+        ("kick", def.kick.tri),
+        ("tom", def.tom.tri),
+        ("snare", def.snare.tri),
+    ] {
+        put(&mut m, &format!("{g}.tri"), Value::Bool(tri));
+    }
+    for (name, v) in &mut m.0 {
+        let Some((g, f)) = name.split_once('.') else {
+            continue;
+        };
+        let x = match g {
+            "kick" => def.kick.get(f),
+            "tom" => def.tom.get(f),
+            "snare" => def.snare.get(f),
+            "clap" => def.clap.get(f),
+            "cymbal" => def.cymbal.get(f),
+            _ => None,
+        };
+        if let Some(x) = x {
+            *v = Value::Num(x);
+        }
+    }
+    m
 }
 
 /// 第三者の音源の出力の検査 (エフェクトと同じ: NaN・無限大・±`GUARD_LIMIT` を超えたら、その区間を無音にして 1 回だけ知らせる)。
@@ -2649,1209 +2562,23 @@ impl Guarded {
     }
 }
 
-/// オートメーションの名前 → 実行時の音源の `set` の番号 (数値でない・無い名前なら None)
+/// オートメーションの名前 → 実行時の音源の `set` の番号 (数値でない・無い名前なら None)。
+/// 組み込みは `ibgm-synth` のパラメータの並びの位置 (シンセの mods は使っている欄だけ、ドラムは `DrumParams::PARAMS` だけ)
 pub(crate) fn param_index(spec: &Instrument, name: &str) -> Option<usize> {
+    use crate::fx::num_index;
     match spec {
-        Instrument::Synth(p) => p.param_index(name),
-        Instrument::Drum(_) => DrumParams::PARAMS.iter().position(|x| *x == name),
-        Instrument::Plugin(p) => crate::fx::num_index(p.kind.params(), name),
+        Instrument::Synth(p) => {
+            if let Some(i) = name.strip_prefix("mods.").and_then(|x| x.split_once('.')) {
+                i.0.parse::<usize>().ok().filter(|&i| i < p.mods.len())?;
+            }
+            num_index(ibgm_synth::SYNTH.params(), name)
+        }
+        Instrument::Drum(_) => DrumParams::PARAMS
+            .contains(&name)
+            .then(|| num_index(ibgm_synth::DRUM.params(), name))?,
+        Instrument::Plugin(p) => num_index(p.kind.params(), name),
     }
 }
-
-pub(crate) struct Synth {
-    /// 主オシレータの種類と、ボイスごとの実行時のオシレータ (osc2・サブは鳴らせる波形のときだけ。それ以外は空)
-    kind: &'static dyn OscKind,
-    oscs: Vec<Box<dyn Osc>>,
-    osc2: Vec<Box<dyn Osc>>,
-    subs: Vec<Box<dyn Osc>>,
-    /// 主オシレータの種類のパラメータ (`kind.params()` の並び) の今の値
-    oparams: Vec<f32>,
-    buf: Box<Bufs>,
-    vbuf: Vec<VoiceBuf>,
-    p: SynthParams,
-    voices: Vec<Voice>,
-    amp_c: EnvC,
-    filt_c: EnvC,
-    env2_c: EnvC,
-    /// フィルタ LFO の値
-    lfo: f32,
-    /// モジュレーション用 LFO 1 / 2
-    lfos: [Lfo; 2],
-    ratios: [f32; MAX_UNI],
-    sr: f32,
-    clock: u64,
-    rng: u32,
-    /// amp / pan への割り当てがあるか、env2 を使うか (mods の構成は途中で変わらない)
-    amp_pan: bool,
-    env2: bool,
-    /// decay への割り当てがある (ボイスごとの音量エンベロープの係数 `Voice::amp_c` を使う)
-    decay_mod: bool,
-    /// ノイズの減衰の 1 サンプルあたりの係数 (noise_decay > 0 のとき)
-    nz_c: f32,
-}
-
-/// ブロック描画の作業領域 (ボイスごとに使い回す)
-struct Bufs {
-    /// オシレータに渡す変調 (ユニゾンごとの位相の増分、基音の増分、デューティ比、FM の深さ)
-    inc: [f32; MAX_UNI * MAX_BLOCK],
-    base: [f32; MAX_BLOCK],
-    duty: [f32; MAX_BLOCK],
-    fm: [f32; MAX_BLOCK],
-    /// サブのデューティ比 (0.5 で一定)
-    half: [f32; MAX_BLOCK],
-    /// osc2 の位相の増分とデューティ比、サブの位相の増分
-    side: [[f32; MAX_BLOCK]; 3],
-    /// osc2・サブの出力 (L・R)
-    o: [[f32; MAX_BLOCK]; 2],
-}
-
-/// ボイスごとのブロック描画の結果
-struct VoiceBuf {
-    /// 鳴っているサンプル数 (この後ろは鳴り終わっている)
-    m: usize,
-    /// フィルタ前の音 (オシレータ・osc2・ノイズ・サブの和)
-    l: [f32; MAX_BLOCK],
-    r: [f32; MAX_BLOCK],
-    /// 音量エンベロープ × ベロシティ
-    amp: [f32; MAX_BLOCK],
-}
-
-#[derive(Debug, Clone, Default)]
-struct Voice {
-    id: u32,
-    age: u64,
-    held: bool,
-    midi: f32,
-    target: f32,
-    vel: f32,
-    /// ノートごとの乱数 (-1〜1)
-    rnd: f32,
-    t: u32,
-    /// ユニゾンごとの位相の増分 (制御レートで更新してオシレータに渡す)
-    inc: [f32; MAX_UNI],
-    /// ユニゾンごとの左右の音量
-    gain: [[f32; 2]; MAX_UNI],
-    /// モジュレーション後のデューティ比・FM 変調指数。pw_steps のときは duty_next を渡し、オシレータが周期の頭で切り替える
-    duty: f32,
-    duty_next: f32,
-    fm_idx: f32,
-    /// 基音・osc2・サブの位相の増分
-    base_inc: f32,
-    inc2: f32,
-    sub_inc: f32,
-    /// amp / pan モジュレーションの左右ゲイン (制御ブロック内で直線補間)
-    mg: [f32; 2],
-    mgs: [f32; 2],
-    amp: Env,
-    fenv: Env,
-    env2: Env,
-    fl: Svf,
-    fr: Svf,
-    /// ボイスの乱数 (ユニゾンの初期位相とノイズ)
-    noise: u32,
-    /// ボイスごとの音量エンベロープの係数 (decay への割り当てがあるとき)
-    amp_c: EnvC,
-    /// ノイズの音量 (noise_decay > 0 のとき発音ごとに 1 から減衰)
-    nz: f32,
-}
-
-/// ユニゾンの i 本目 (n 本中) の音程のずれ (半音)。detune_shape で内側のボイスを中央に寄せる
-fn uni_off(p: &SynthParams, i: usize, n: usize, detune: f32) -> f32 {
-    if n < 2 {
-        return 0.0;
-    }
-    let x = 2.0 * i as f32 / (n - 1) as f32 - 1.0;
-    let x = if p.detune_shape != 1.0 {
-        x.signum() * x.abs().powf(p.detune_shape)
-    } else {
-        x
-    };
-    detune * x
-}
-
-impl Synth {
-    fn unison(&self) -> usize {
-        (self.p.unison as usize).clamp(1, MAX_UNI)
-    }
-
-    /// 主オシレータの種類のパラメータを、同じ名前のシンセの数値のプロパティから読み直す
-    fn load_oparams(&mut self) {
-        self.oparams.clear();
-        for d in self.kind.params() {
-            if let Param::Num(def) = d.default {
-                self.oparams.push(self.p.get(d.name).unwrap_or(def));
-            }
-        }
-    }
-}
-
-impl InstrumentRt for Synth {
-    fn note_off(&mut self, id: u32) {
-        for v in self.voices.iter_mut().filter(|v| v.id == id) {
-            v.held = false;
-            v.amp.release();
-            v.fenv.release();
-            v.env2.release();
-        }
-    }
-
-    fn set(&mut self, index: usize, v: f32) {
-        self.p.set_index(index, v);
-        self.load_oparams();
-    }
-
-    /// ボイスごとにブロックで エンベロープ → オシレータ → osc2・ノイズ・サブを足す、のあと、
-    /// サンプルごと・ボイスごとにフィルタ・音量を掛けて足す (フィルタの帰還はボイスをまたいで並べた方が速い)。
-    /// 各サンプルの演算の順番は 1 サンプルずつ作っていたときと同じ (ボイスの和もボイスの順)
-    fn render(&mut self, out_l: &mut [f32], out_r: &mut [f32]) {
-        let len = out_l.len();
-        let n = self.unison();
-        let Synth {
-            p,
-            voices,
-            oscs,
-            osc2,
-            subs,
-            oparams,
-            buf: b,
-            vbuf,
-            ..
-        } = self;
-        let p = &*p;
-        let stepped = p.pw_steps > 0;
-        let o2 = p.osc2_level > 0.0 && !osc2.is_empty();
-        let sub = p.sub > 0.0 && !subs.is_empty();
-        for (vi, v) in voices.iter_mut().enumerate() {
-            let vb = &mut vbuf[vi];
-            vb.m = 0;
-            if v.amp.stage == Stage::Idle {
-                continue;
-            }
-            // エンベロープは音に依らないので先に進め、鳴り終わるまでの長さ m を決める
-            let c = if self.decay_mod { v.amp_c } else { self.amp_c };
-            let mut m = 0;
-            while m < len {
-                v.fenv.next(&self.filt_c);
-                if self.env2 {
-                    v.env2.next(&self.env2_c);
-                }
-                vb.amp[m] = v.amp.next(&c) * v.vel;
-                v.t += 1;
-                m += 1;
-                if v.amp.stage == Stage::Idle {
-                    break;
-                }
-            }
-            vb.m = m;
-            // 変調 (いまは制御ブロックの中で一定)
-            if n == 1 {
-                b.inc[..m].fill(v.inc[0]);
-            } else {
-                // 短いので 1 つずつ写す (copy_from_slice だとサンプルごとに memcpy の呼び出しになる)
-                let src = &v.inc[..n];
-                for (k, d) in b.inc[..n * m].iter_mut().enumerate() {
-                    *d = src[k % n];
-                }
-            }
-            b.base[..m].fill(v.base_inc);
-            b.duty[..m].fill(if stepped { v.duty_next } else { v.duty });
-            b.fm[..m].fill(v.fm_idx);
-            let io = OscIn {
-                unison: n,
-                inc: &b.inc[..n * m],
-                base: &b.base[..m],
-                duty: &b.duty[..m],
-                stepped,
-                fm: &b.fm[..m],
-                gain: &v.gain[..n],
-                params: oparams,
-            };
-            let (l, r) = (&mut vb.l[..m], &mut vb.r[..m]);
-            oscs[vi].render(l, r, &io);
-            // osc2・サブ: 中央定位・ユニゾンなし (位相だけで決まる波形なので音程とデューティ比だけ渡す)
-            fn side<'a>(inc: &'a [f32], duty: &'a [f32]) -> OscIn<'a> {
-                OscIn {
-                    unison: 1,
-                    inc,
-                    base: inc,
-                    duty,
-                    stepped: false,
-                    fm: duty,
-                    gain: &[[1.0; 2]],
-                    params: &[],
-                }
-            }
-            let [sl, sr] = &mut b.o;
-            if o2 {
-                b.side[0][..m].fill(v.inc2);
-                b.side[1][..m].fill(v.duty);
-                osc2[vi].render(
-                    &mut sl[..m],
-                    &mut sr[..m],
-                    &side(&b.side[0][..m], &b.side[1][..m]),
-                );
-                for ((l, r), x) in l.iter_mut().zip(r.iter_mut()).zip(&sl[..m]) {
-                    let x = x * p.osc2_level;
-                    *l += x;
-                    *r += x;
-                }
-            }
-            if p.noise > 0.0 {
-                for (l, r) in l.iter_mut().zip(r.iter_mut()) {
-                    let mut x = rand(&mut v.noise) * p.noise;
-                    if p.noise_decay > 0.0 {
-                        x *= if p.noise_floor > 0.0 {
-                            p.noise_floor + (1.0 - p.noise_floor) * v.nz
-                        } else {
-                            v.nz
-                        };
-                        v.nz *= self.nz_c;
-                    }
-                    *l += x;
-                    *r += x;
-                }
-            }
-            if sub {
-                b.side[2][..m].fill(v.sub_inc);
-                subs[vi].render(
-                    &mut sl[..m],
-                    &mut sr[..m],
-                    &side(&b.side[2][..m], &b.half[..m]),
-                );
-                for ((l, r), x) in l.iter_mut().zip(r.iter_mut()).zip(&sl[..m]) {
-                    let x = x * p.sub;
-                    *l += x;
-                    *r += x;
-                }
-            }
-        }
-        let fm = p.filter.mode;
-        for s in 0..len {
-            let (mut ol, mut or) = (0.0, 0.0);
-            for (v, vb) in voices.iter_mut().zip(vbuf.iter()) {
-                if s >= vb.m {
-                    continue;
-                }
-                let (mut l, mut r) = (vb.l[s], vb.r[s]);
-                if fm != FilterMode::Off {
-                    l = v.fl.process(l, fm);
-                    r = v.fr.process(r, fm);
-                }
-                if self.amp_pan {
-                    v.mg[0] += v.mgs[0];
-                    v.mg[1] += v.mgs[1];
-                    l *= v.mg[0];
-                    r *= v.mg[1];
-                }
-                ol += l * vb.amp[s];
-                or += r * vb.amp[s];
-            }
-            out_l[s] = ol;
-            out_r[s] = or;
-        }
-    }
-
-    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, _: u32, _: u32) {
-        let midi = midi.unwrap_or(60.0);
-        self.clock += 1;
-        let mono = self.voices.len() == 1;
-        let vi = if mono {
-            0
-        } else {
-            // 空きボイス、無ければ最も古いボイスを奪う
-            self.voices
-                .iter()
-                .position(|v| v.amp.stage == Stage::Idle)
-                .unwrap_or_else(|| {
-                    (0..self.voices.len())
-                        .min_by_key(|&i| self.voices[i].age)
-                        .unwrap()
-                })
-        };
-        let n = self.unison();
-        let spread = self.p.spread;
-        let uni_mix = self.p.uni_mix;
-        let seed = self
-            .rng
-            .wrapping_add((self.clock as u32).wrapping_mul(0x9E37_79B9))
-            | 1;
-        let duty = self.p.duty;
-        let v = &mut self.voices[vi];
-        let was_held = v.held && v.amp.stage != Stage::Idle;
-        v.id = id;
-        v.held = true;
-        v.target = midi;
-        if mono && legato && was_held {
-            return; // レガート: エンベロープを再トリガーせずピッチだけ移る
-        }
-        v.age = self.clock;
-        v.vel = vel;
-        v.t = 0;
-        v.nz = 1.0;
-        v.amp_c = self.amp_c;
-        if !(mono && was_held && self.p.glide > 0.0) {
-            v.midi = midi;
-        }
-        if v.amp.stage == Stage::Idle {
-            v.noise = seed;
-            v.fl = Svf::default();
-            v.fr = Svf::default();
-            v.duty = duty;
-            v.duty_next = duty;
-            v.mg = [1.0; 2];
-            v.mgs = [0.0; 2];
-            // ユニゾンの初期位相はボイスのノイズの系列から
-            let mut ph = [0.0; MAX_UNI];
-            if n > 1 {
-                ph[..n]
-                    .iter_mut()
-                    .for_each(|x| *x = rand(&mut v.noise) * 0.5 + 0.5);
-            }
-            self.oscs[vi].start(&ph[..n], v.noise);
-            if let Some(o) = self.osc2.get_mut(vi) {
-                o.start(&[0.0], 0);
-            }
-            if let Some(o) = self.subs.get_mut(vi) {
-                o.start(&[0.0], 0);
-            }
-        }
-        // ノートごとの乱数は専用の系列から (既存のノイズ系列を変えないため)
-        let mut r = seed ^ 0x5bd1_e995;
-        v.rnd = rand(&mut r);
-        self.oscs[vi].trigger(seed);
-        let norm = 1.0 / (n as f32).sqrt();
-        for (i, g) in v.gain[..n].iter_mut().enumerate() {
-            let pan = if n > 1 {
-                spread * (2.0 * i as f32 / (n - 1) as f32 - 1.0)
-            } else {
-                0.0
-            };
-            // 奇数ユニゾンの中央以外は uni_mix 倍
-            let m = if n > 1 && 2 * i + 1 != n {
-                uni_mix
-            } else {
-                1.0
-            };
-            *g = [
-                (1.0 - pan).min(1.0) * norm * m,
-                (1.0 + pan).min(1.0) * norm * m,
-            ];
-        }
-        v.amp.trigger();
-        v.fenv.trigger();
-        v.fenv.level = 0.0; // フィルタエンベロープは毎回 0 から (プラック感を出す)
-        v.env2.trigger();
-        v.env2.level = 0.0;
-    }
-
-    fn control(&mut self, ctx: &Ctx) {
-        let amp_pan = self.amp_pan;
-        let p = &self.p;
-        let sr = self.sr;
-        self.amp_c = EnvC::new(p.attack, p.decay, p.sustain, p.release, sr, p.curve);
-        if p.noise_decay > 0.0 {
-            self.nz_c = (-4.0 / (p.noise_decay * sr)).exp();
-        }
-        let decay_mod = self.decay_mod;
-        let f = &p.filter;
-        self.filt_c = EnvC::new(f.attack, f.decay, f.sustain, f.release, sr, p.curve);
-        let e = &p.env2;
-        self.env2_c = EnvC::new(e.attack, e.decay, e.sustain, e.release, sr, p.curve);
-        self.lfo = if f.lfo_depth != 0.0 {
-            (TAU * (ctx.beat / f.lfo_period.max(0.01) as f64).fract() as f32).sin()
-        } else {
-            0.0
-        };
-        self.lfos[0].control(p.lfo1.rate, p.lfo1.sync, ctx);
-        self.lfos[1].control(p.lfo2.rate, p.lfo2.sync, ctx);
-        let lv = [
-            self.lfos[0].at(p.lfo1.wave, 0.0, 0.0),
-            self.lfos[1].at(p.lfo2.wave, 0.0, 0.0),
-        ];
-        let n = self.unison();
-        for (i, r) in self.ratios.iter_mut().enumerate().take(n) {
-            *r = (uni_off(p, i, n, p.detune) / 12.0).exp2();
-        }
-        let glide_c = if p.glide > 0.0 {
-            1.0 - (-(CTRL as f32) / (p.glide * sr)).exp()
-        } else {
-            1.0
-        };
-        let osc2_ratio = (p.osc2_pitch / 12.0).exp2();
-        for v in self
-            .voices
-            .iter_mut()
-            .filter(|v| v.amp.stage != Stage::Idle)
-        {
-            v.midi += (v.target - v.midi) * glide_c;
-            let arp = if p.arp.is_empty() {
-                0
-            } else {
-                p.arp[(v.t as f32 / sr * p.arp_rate) as usize % p.arp.len()]
-            };
-            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm, decay, detune]
-            let mut m = [0f32; 8];
-            for r in &p.mods {
-                let fade = |l: &LfoParams| {
-                    if l.delay > 0.0 {
-                        (v.t as f32 / (l.delay * sr)).min(1.0)
-                    } else {
-                        1.0
-                    }
-                };
-                let x = match r.src {
-                    ModSrc::Lfo1 => lv[0] * fade(&p.lfo1),
-                    ModSrc::Lfo2 => lv[1] * fade(&p.lfo2),
-                    ModSrc::Env2 => v.env2.level,
-                    ModSrc::Velocity => v.vel,
-                    ModSrc::Keytrack => (v.midi - 60.0) / 12.0,
-                    ModSrc::Random => v.rnd,
-                };
-                m[r.dst as usize] += x * r.depth;
-            }
-            let hz = midi_to_hz(v.midi + arp as f32 + m[0]);
-            if m[7] != 0.0 {
-                let d = p.detune * (1.0 + m[7]).max(0.0);
-                for (i, inc) in v.inc.iter_mut().enumerate().take(n) {
-                    *inc = (hz * (uni_off(p, i, n, d) / 12.0).exp2() / sr).min(0.45);
-                }
-            } else {
-                for i in 0..n {
-                    v.inc[i] = (hz * self.ratios[i] / sr).min(0.45);
-                }
-            }
-            v.base_inc = (hz / sr).min(0.45);
-            v.inc2 = (hz * osc2_ratio / sr).min(0.45);
-            v.sub_inc = hz * 0.5 / sr;
-            let duty = if m[1] != 0.0 {
-                (p.duty + m[1]).clamp(0.05, 0.95)
-            } else {
-                p.duty
-            };
-            if p.pw_steps > 0 {
-                let k = p.pw_steps as f32;
-                v.duty_next = ((duty * k).round() / k)
-                    .clamp(1.0 / k, 1.0 - 1.0 / k)
-                    .clamp(0.05, 0.95);
-            } else {
-                v.duty = duty;
-            }
-            v.fm_idx = (p.fm_index + m[5]).max(0.0);
-            if decay_mod {
-                let d = p.decay * m[6].clamp(-6.0, 6.0).exp2();
-                v.amp_c = EnvC::new(p.attack, d, p.sustain, p.release, sr, p.curve);
-            }
-            if f.mode != FilterMode::Off {
-                let fc = f.cutoff * (f.env * v.fenv.level + f.lfo_depth * self.lfo + m[2]).exp2();
-                v.fl.set(fc, f.reso, sr);
-                v.fr.set(fc, f.reso, sr);
-            }
-            if amp_pan {
-                let a = (1.0 + m[3]).max(0.0);
-                let pan = m[4].clamp(-1.0, 1.0);
-                let tg = [a * (1.0 - pan).min(1.0), a * (1.0 + pan).min(1.0)];
-                for c in 0..2 {
-                    v.mgs[c] = (tg[c] - v.mg[c]) / CTRL as f32;
-                }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// 合成ドラム
-// ---------------------------------------------------------------------------
-
-pub(crate) struct Drum {
-    p: DrumParams,
-    /// キットの合成の値 (作るときに 1 回引く)
-    def: KitDef,
-    voices: Vec<DrumVoice>,
-    /// 逆再生用のバッファ (ボイスごと。発音時に音長ぶんを合成して後ろから読む。容量は使い回す)
-    rev: Vec<Vec<f32>>,
-    sr: f32,
-    clock: u64,
-    rng: u32,
-}
-
-/// 808 系メタリック音の矩形波周波数 (Hz)
-const METAL: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
-
-/// 逆再生で合成する長さの上限 (秒)。これより長いノートは頭が無音になる (終わりの位置は変わらない)
-const REV_MAX_SEC: f32 = 8.0;
 
 /// ゲートリバーブのスネア (キット retro) のゲートが閉じるまでの長さ (秒、decay で伸縮)。80 年代の定番は 150〜250 ms
 pub(crate) const GATE_SEC: f32 = 0.2;
-
-/// ウインドチャイムの粒の上限
-const MAX_GRAINS: usize = 24;
-
-/// ウインドチャイムの粒の立ち上がり (秒)。0 から直線で上げて、打った瞬間のクリック (硬さ) を和らげる
-const CHIME_ATTACK_SEC: f32 = 0.008;
-
-/// ウインドチャイムの棒の振動モード (両端自由の棒の 1〜3 次: 1 : 2.756 : 5.404) と相対音量
-const CHIME_MODES: [(f32, f32); 3] = [(1.0, 1.0), (2.756, 0.5), (5.404, 0.25)];
-
-/// ウインドチャイムの 1 粒 (棒を 1 回鳴らす)。モードごとに減衰する回転 (coupled form) で正弦波を作る
-#[derive(Debug, Clone, Copy, Default)]
-struct Grain {
-    /// 鳴り始め (ノートオンからのサンプル数) と鳴っている長さ
-    start: u32,
-    life: u32,
-    /// 立ち上がりの傾き (1 サンプルあたりの増分)
-    att: f32,
-    gl: f32,
-    gr: f32,
-    /// モードごとの [x, y, cos, sin, 減衰]。出力は y
-    m: [[f32; 5]; 3],
-}
-
-#[derive(Debug, Clone, Default)]
-struct DrumVoice {
-    active: bool,
-    age: u64,
-    t: u32,
-    len: u32,
-    vel: f32,
-    tm: f32,
-    ph: f32,
-    f_end: f32,
-    fd: f32,
-    pcoef: f32,
-    amp: f32,
-    acoef: f32,
-    namp: f32,
-    ncoef: f32,
-    mph: [f32; 6],
-    noise: u32,
-    lfsr: u32,
-    lacc: f32,
-    lout: f32,
-    svf: Svf,
-    /// 胴の歪み (tanh の入力倍率) と、歪みで変わる音量の補正
-    drive: f32,
-    norm: f32,
-    /// 胴を三角波 (4 bit) にする (チップ)
-    tri: bool,
-    /// スネア: 胴の量 / ハット系: 金属音の割合 / アップリフター系: トーンの割合
-    mix: f32,
-    /// ハット系: 金属音の周波数の倍率
-    mmul: f32,
-    /// クラップ: バースト区間の長さ・間隔・余韻の時定数・余韻の音量
-    cwin: f32,
-    cgap: f32,
-    ctail: f32,
-    clev: f32,
-    /// 出力の倍率 (キットごとの音量合わせ)
-    gain: f32,
-    /// サブドロップ・リフター: 1 サンプルごとの周波数の倍率
-    fmul: f32,
-    /// 逆再生中 (rev バッファを後ろから読む)
-    rev: bool,
-    /// ゲートリバーブのスネア: ゲートが閉じ始めるサンプル (0 は無し) と、閉じた後の減衰の係数
-    gate: u32,
-    gcoef: f32,
-    /// キックの打った瞬間に足す歪み (drive に対する倍率の上乗せ) と、その減衰の係数
-    kdrv: f32,
-    kdc: f32,
-    /// ウインドチャイムの粒と数、鳴り終わる位置
-    grains: [Grain; MAX_GRAINS],
-    ng: usize,
-    end: u32,
-}
-
-impl Drum {
-    pub(crate) fn new(p: &DrumParams, seed: u32, sr: f32) -> Drum {
-        Drum::with_def(p, p.kit.def(), seed, sr)
-    }
-
-    /// キットの値を直接渡す (読み込み前のデータのキットの試し鳴らし)
-    pub(crate) fn with_def(p: &DrumParams, def: KitDef, seed: u32, sr: f32) -> Drum {
-        Drum {
-            p: p.clone(),
-            def,
-            voices: vec![DrumVoice::default(); 4],
-            rev: vec![vec![]; 4],
-            sr,
-            clock: 0,
-            rng: seed,
-        }
-    }
-}
-
-impl InstrumentRt for Drum {
-    fn set(&mut self, index: usize, v: f32) {
-        self.p.set_at(index, v);
-    }
-
-    fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
-        for (l, r) in l.iter_mut().zip(r) {
-            (*l, *r) = self.next();
-        }
-    }
-
-    /// pre: ノートオンを拍より早めたサンプル数 (`preroll` から曲頭で切り詰めたもの)
-    fn note_on(&mut self, _: u32, midi: Option<f32>, vel: f32, _: bool, len: u32, pre: u32) {
-        self.clock += 1;
-        let vi = self
-            .voices
-            .iter()
-            .position(|v| !v.active)
-            .unwrap_or_else(|| {
-                (0..self.voices.len())
-                    .min_by_key(|&i| self.voices[i].age)
-                    .unwrap()
-            });
-        let (pv, vg) = self.p.varied();
-        let p = &pv;
-        let sr = self.sr;
-        let tm = ((p.tune + midi.map_or(0.0, |m| m - 60.0)) / 12.0).exp2();
-        let dm = p.decay.max(0.05);
-        let tau = |s: f32| (-1.0 / (s * sr)).exp();
-        let mut v = DrumVoice {
-            active: true,
-            age: self.clock,
-            len: len.max(1),
-            vel: vel * vg,
-            tm,
-            amp: 1.0,
-            noise: self
-                .rng
-                .wrapping_add((self.clock as u32).wrapping_mul(0x9E37_79B9))
-                | 1,
-            lfsr: 1,
-            drive: 1.4,
-            norm: 1.0,
-            gain: 1.0,
-            mmul: 1.0,
-            ..Default::default()
-        };
-        match p.kind {
-            DrumKind::Kick => {
-                // (終点 Hz, 掃引の初期量 (倍), ピッチの時定数, 減衰, クリック, クリックの時定数, 歪み, 三角波, 音量)
-                let k = &self.def.kick;
-                let (f, sw, pt, at, click, ct, drive, tri, gain) = (
-                    k.f, k.sweep, k.pitch, k.decay, k.click, k.click_t, k.drive, k.tri, k.gain,
-                );
-                v.f_end = f * tm;
-                v.fd = v.f_end * sw;
-                v.pcoef = tau(pt);
-                v.acoef = tau(at * dm);
-                v.namp = click * p.tone;
-                v.ncoef = tau(ct);
-                (v.drive, v.tri, v.gain) = (drive, tri, gain);
-                // 歪みで変わる音量の補正 (basic の歪み 1.4 では 1)
-                v.norm = 1.4f32.tanh() / drive.tanh();
-                // アタックの歪み (docs/sound_design.md「キックのキレ」): 量は tone 0.5 で 1 倍 (tone 0 のランブルには付かない)
-                let (kd, kt) = (k.punch, k.punch_t);
-                v.kdrv = kd * 2.0 * p.tone;
-                v.kdc = tau(kt);
-            }
-            DrumKind::Tom => {
-                let k = &self.def.tom;
-                let (f, drop, pt, at, nz, tri) = (k.f, k.drop, k.pitch, k.decay, k.noise, k.tri);
-                v.f_end = f * tm;
-                v.fd = v.f_end * drop;
-                v.pcoef = tau(pt);
-                v.acoef = tau(at * dm);
-                v.namp = nz * p.tone;
-                v.ncoef = tau(0.005);
-                v.tri = tri;
-            }
-            DrumKind::Snare => {
-                // (胴 Hz, 掃引 Hz, ピッチの時定数, 胴の減衰, 胴の量, ノイズの基本量, ノイズの時定数, ノイズの HPF, 三角波)
-                let k = &self.def.snare;
-                let (f, sw, pt, at, body, nb, nt, hp, tri) = (
-                    k.f, k.sweep, k.pitch, k.decay, k.body, k.noise, k.noise_t, k.hp, k.tri,
-                );
-                if k.gate > 0.0 {
-                    v.gate = (k.gate * dm * sr) as u32;
-                    v.gcoef = tau(0.012);
-                }
-                v.f_end = f * tm;
-                v.fd = sw * tm;
-                v.pcoef = tau(pt);
-                v.acoef = tau(at * dm);
-                v.namp = nb + 0.6 * p.tone;
-                v.ncoef = tau(nt * dm);
-                v.svf.set(hp * tm, 0.1, sr);
-                (v.mix, v.tri) = (body, tri);
-            }
-            DrumKind::Clap => {
-                let c = &self.def.clap;
-                let (bp, q, win, gap, tail, lev, gain) =
-                    (c.bp, c.q, c.win, c.gap, c.tail, c.level, c.gain);
-                v.svf.set(bp * tm, q, sr);
-                // 余韻の時定数は発音時の decay (変種を当てた値) で決める
-                (v.cwin, v.cgap, v.ctail, v.clev, v.gain) =
-                    (win, gap, tail * p.decay.max(0.05), lev, gain);
-                if !p.reverse {
-                    // 前打ちを曲頭で切り詰めた分は飛ばす (主バーストは拍の上のまま)
-                    v.t = ((win * sr) as u32).saturating_sub(pre);
-                }
-            }
-            DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash | DrumKind::Ride => {
-                let (fc, t) = match p.kind {
-                    DrumKind::Hat => (7000.0, 0.03),
-                    DrumKind::OpenHat => (7000.0, 0.22),
-                    DrumKind::Crash => (4500.0, 0.9),
-                    _ => (5500.0, 0.6),
-                };
-                let ride = p.kind == DrumKind::Ride;
-                // (フィルタの倍率, 金属音の割合, 金属音の周波数の倍率, 減衰の倍率, 音量)
-                let c = &self.def.cymbal;
-                let (mix, gain) = if ride {
-                    (c.ride_mix, c.ride_gain)
-                } else {
-                    (c.mix, c.gain)
-                };
-                let (fm, mm, tmul) = (c.filter, c.metal, c.decay);
-                v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
-                // 膨らみのカーブを使う逆再生は、減衰を音長ぶん伸ばす (形は swell で付ける)
-                let stretch = if p.reverse && p.swell > 0.0 {
-                    v.len as f32 / sr
-                } else {
-                    0.0
-                };
-                v.acoef = tau(t * tmul * dm + stretch);
-                (v.mix, v.mmul, v.gain) = (mix, mm, gain);
-            }
-            DrumKind::Rim => {
-                v.f_end = 1700.0 * tm;
-                v.acoef = tau(0.018 * dm);
-                v.namp = 0.5 * p.tone;
-                v.ncoef = tau(0.003);
-                v.svf.set(2500.0 * tm, 0.3, sr);
-            }
-            DrumKind::Cowbell => {
-                v.acoef = tau(0.12 * dm);
-                v.svf.set(800.0 * tm, 0.35, sr);
-            }
-            DrumKind::Impact => {
-                v.f_end = 35.0 * tm;
-                v.fd = 85.0 * tm;
-                v.pcoef = tau(0.08);
-                v.acoef = tau(0.7 * dm);
-                v.namp = 0.9 * p.tone;
-                v.ncoef = tau(0.25 * dm);
-                v.svf.set(1500.0 * tm, 0.1, sr);
-                v.drive = 2.0;
-                v.norm = 1.4f32.tanh() / 2f32.tanh();
-            }
-            DrumKind::SubDrop => {
-                // 80 Hz から音長をかけて 1.4 オクターブ下げる
-                v.f_end = 80.0 * tm;
-                v.fmul = (-1.4 / v.len as f32).exp2();
-            }
-            DrumKind::Uplifter | DrumKind::Downlifter => {
-                let up = p.kind == DrumKind::Uplifter;
-                v.f_end = if up { 250.0 } else { 1000.0 } * tm;
-                v.fmul = ((if up { 2.0 } else { -2.0 }) / v.len as f32).exp2();
-                v.mix = 0.6 * p.tone;
-            }
-            DrumKind::WindChime => chime_setup(&mut v, p, sr),
-            DrumKind::Riser | DrumKind::Fall => {}
-        }
-        let chime = p.kind == DrumKind::WindChime;
-        if p.reverse && chime {
-            // ステレオ (L, R 交互) で音長ぶんを合成して後ろから読む
-            let n = (v.len as usize).min((REV_MAX_SEC * sr) as usize);
-            let mut fwd = v.clone();
-            let buf = &mut self.rev[vi];
-            buf.clear();
-            buf.reserve(2 * n);
-            for _ in 0..n {
-                let (l, r) = if fwd.active {
-                    chime_tick(&mut fwd)
-                } else {
-                    (0.0, 0.0)
-                };
-                buf.extend([l, r]);
-            }
-            let fade = ((0.03 * sr) as usize).min(n / 2).max(1);
-            for (i, x) in buf.chunks_mut(2).rev().take(fade).enumerate() {
-                x.iter_mut().for_each(|x| *x *= i as f32 / fade as f32);
-            }
-            v.rev = true;
-        } else if p.reverse {
-            // 音長ぶん (上限 REV_MAX_SEC) を先に合成しておき、後ろから読む
-            let n = (v.len as usize).min((REV_MAX_SEC * sr) as usize);
-            let mut fwd = v.clone();
-            let buf = &mut self.rev[vi];
-            buf.clear();
-            buf.reserve(n);
-            for i in 0..n {
-                if i % CTRL == 0 {
-                    sweep_ctrl(&mut fwd, p.kind, sr);
-                }
-                buf.push(if fwd.active {
-                    tick(&mut fwd, p, sr)
-                } else {
-                    0.0
-                });
-            }
-            // 逆再生の頭 (= 順方向の尾の切れ目) を 30 ms でフェードインしてクリックを消す
-            let fade = ((0.03 * sr) as usize).min(n / 2).max(1);
-            for (i, x) in buf.iter_mut().rev().take(fade).enumerate() {
-                *x *= i as f32 / fade as f32;
-            }
-            // 膨らみのカーブ: buf[j] は音長の中の位置 (len - j) / len で鳴る
-            if p.swell > 0.0 {
-                let len = v.len as f32;
-                for (j, x) in buf.iter_mut().enumerate() {
-                    *x *= ((len - j as f32) / len).powf(p.swell);
-                }
-            }
-            v.rev = true;
-        }
-        self.voices[vi] = v;
-    }
-
-    fn control(&mut self, _: &Ctx) {
-        let sr = self.sr;
-        let k = self.p.kind;
-        for v in self.voices.iter_mut().filter(|v| v.active && !v.rev) {
-            sweep_ctrl(v, k, sr);
-        }
-    }
-}
-
-impl Drum {
-    #[inline]
-    fn next(&mut self) -> (f32, f32) {
-        let p = &self.p;
-        let sr = self.sr;
-        if p.kind == DrumKind::WindChime {
-            let (mut ol, mut or) = (0.0, 0.0);
-            for (v, buf) in self.voices.iter_mut().zip(&self.rev).filter(|x| x.0.active) {
-                let (l, r) = if v.rev {
-                    let i = (v.len - v.t) as usize;
-                    v.t += 1;
-                    if v.t >= v.len {
-                        v.active = false;
-                    }
-                    if i <= buf.len() / 2 {
-                        (buf[2 * i - 2], buf[2 * i - 1])
-                    } else {
-                        (0.0, 0.0)
-                    }
-                } else {
-                    chime_tick(v)
-                };
-                ol += l * v.vel;
-                or += r * v.vel;
-            }
-            return (ol, or);
-        }
-        let mut out = 0.0;
-        for (v, buf) in self.voices.iter_mut().zip(&self.rev).filter(|x| x.0.active) {
-            let s = if v.rev {
-                // 音長の終わりから buf.len() サンプル前に始まり、音長ちょうどで切れる
-                let i = (v.len - v.t) as usize;
-                v.t += 1;
-                if v.t >= v.len {
-                    v.active = false;
-                }
-                if i <= buf.len() { buf[i - 1] } else { 0.0 }
-            } else {
-                tick(v, p, sr)
-            };
-            out += s * v.vel;
-        }
-        (out, out)
-    }
-}
-
-/// 長さに沿って変わるフィルタ (ライザー・リフター) を制御レートで更新する
-fn sweep_ctrl(v: &mut DrumVoice, k: DrumKind, sr: f32) {
-    if !matches!(
-        k,
-        DrumKind::Riser | DrumKind::Fall | DrumKind::Uplifter | DrumKind::Downlifter
-    ) {
-        return;
-    }
-    let x = v.t as f32 / v.len as f32;
-    let x = if matches!(k, DrumKind::Riser | DrumKind::Uplifter) {
-        x
-    } else {
-        1.0 - x
-    };
-    v.svf.set(400.0 * v.tm * 20f32.powf(x), 0.5, sr);
-}
-
-/// ウインドチャイムの粒を決める (時刻・棒の音程・強さ・パン)。乱数はボイスの種 (シード + 発音の通し番号) から
-fn chime_setup(v: &mut DrumVoice, p: &DrumParams, sr: f32) {
-    let n = (p.grains as usize).clamp(1, MAX_GRAINS);
-    let j = p.jitter.clamp(0.0, 1.0);
-    let mut rng = v.noise ^ 0x2545_f491;
-    // 演奏順 → 棒の番号 (低い順)
-    let mut order: [usize; MAX_GRAINS] = std::array::from_fn(|i| i);
-    match p.dir {
-        ChimeDir::Up => {}
-        ChimeDir::Down => order[..n].reverse(),
-        ChimeDir::Random => {
-            for i in (1..n).rev() {
-                let k = ((rand(&mut rng) * 0.5 + 0.5) * (i + 1) as f32) as usize;
-                order.swap(i, k.min(i));
-            }
-        }
-    }
-    // 一番低い棒 1.6 kHz (tune と音高で移調)。高い棒・高いモードほど短く鳴る
-    let base = 1600.0 * v.tm;
-    let step = if n > 1 {
-        v.len as f32 / (n - 1) as f32
-    } else {
-        0.0
-    };
-    let tau0 = 0.45 * p.decay.max(0.05);
-    let mut end = 0;
-    for k in 0..n {
-        let tube = order[k];
-        let x = if n > 1 {
-            tube as f32 / (n - 1) as f32
-        } else {
-            0.5
-        };
-        // 演奏順の位置 (0〜1)。粒の間隔は両端で広く中ほどで詰まり (なめらかに変わる)、強さは中ほどが山で
-        // 両端は 1/4 (-12 dB)。急に鳴り始めず、急に終わらない。1.3 倍は山にした分 (平均 0.73 倍) の音量の補い
-        let u = if n > 1 {
-            k as f32 / (n - 1) as f32
-        } else {
-            0.5
-        };
-        let at = u + 0.35 * (TAU * u).sin() / TAU;
-        let swell = 1.3 * (0.25 + 0.75 * (PI * u).sin());
-        // 両端の粒は音長の頭と終わりに合わせ、間の粒だけ時刻を揺らす (揺れは小さめ: 間隔のなめらかさを保つ)
-        let dt = if k == 0 || k == n - 1 {
-            0.0
-        } else {
-            rand(&mut rng) * 0.2 * j * step
-        };
-        let start = (at * (n - 1) as f32 * step + dt).max(0.0) as u32;
-        let f = base * ((p.range * x + rand(&mut rng) * 0.6 * j) / 12.0).exp2();
-        let amp = swell * (1.0 - 0.45 * j * (rand(&mut rng) * 0.5 + 0.5));
-        // 中ほど (中央寄り) の粒が大きいので、左右は以前 (±0.7) より広く振る (両端は振り切る)
-        let pan = ((x * 2.0 - 1.0) * 1.05 + rand(&mut rng) * 0.25 * j).clamp(-1.0, 1.0);
-        let tau = tau0 * (2000.0 / f).powf(0.3);
-        let g = &mut v.grains[k];
-        g.start = start;
-        g.life = (tau * 9.2 * sr) as u32;
-        g.att = 1.0 / (CHIME_ATTACK_SEC * sr).max(1.0);
-        (g.gl, g.gr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
-        for (m, &(ratio, a)) in g.m.iter_mut().zip(&CHIME_MODES) {
-            let fm = f * ratio;
-            // 明るさ (tone) で上のモードの量を変える。ナイキストに近いモードは鳴らさない
-            let a = if fm < 0.42 * sr {
-                amp * a * if ratio > 1.0 { 2.0 * p.tone } else { 1.0 }
-            } else {
-                0.0
-            };
-            let w = TAU * fm / sr;
-            *m = [
-                a,
-                0.0,
-                w.cos(),
-                w.sin(),
-                (-1.0 / (tau / ratio.powf(0.7) * sr)).exp(),
-            ];
-        }
-        end = end.max(start + g.life);
-    }
-    v.ng = n;
-    v.end = end.max(1);
-}
-
-/// ウインドチャイムを 1 サンプル進める (L, R)
-#[inline]
-fn chime_tick(v: &mut DrumVoice) -> (f32, f32) {
-    let t = v.t;
-    let (mut l, mut r) = (0.0, 0.0);
-    for g in v.grains[..v.ng].iter_mut() {
-        if t < g.start || t >= g.start + g.life {
-            continue;
-        }
-        let mut s = 0.0;
-        for m in g.m.iter_mut() {
-            let [x, y, c, sn, d] = *m;
-            m[0] = d * (x * c - y * sn);
-            m[1] = d * (x * sn + y * c);
-            s += m[1];
-        }
-        let s = s * ((t - g.start) as f32 * g.att).min(1.0);
-        l += s * g.gl;
-        r += s * g.gr;
-    }
-    v.t += 1;
-    if v.t >= v.end {
-        v.active = false;
-    }
-    (l * 0.3, r * 0.3)
-}
-
-/// 胴の波形 (サインか 4 bit の三角波)。位相 0 で 0 から上がる
-#[inline]
-fn body_wave(ph: f32, tri: bool) -> f32 {
-    if tri {
-        let x = 4.0 * ((ph + 0.75).fract() - 0.5).abs() - 1.0;
-        ((x + 1.0) * 8.0).floor().min(15.0) / 7.5 - 1.0
-    } else {
-        (ph * TAU).sin()
-    }
-}
-
-/// 1 ボイスを 1 サンプル進める (ベロシティを掛ける前の値)。鳴り終わったら active を落とす
-#[inline(always)]
-fn tick(v: &mut DrumVoice, p: &DrumParams, sr: f32) -> f32 {
-    let noise = match p.noise {
-        NoiseKind::White => rand(&mut v.noise),
-        NoiseKind::Lfsr | NoiseKind::Metal => {
-            v.lacc += 16000.0 * v.tm / sr;
-            while v.lacc >= 1.0 {
-                v.lacc -= 1.0;
-                v.lout = if p.noise == NoiseKind::Lfsr {
-                    lfsr_step(&mut v.lfsr)
-                } else {
-                    lfsr_short_step(&mut v.lfsr)
-                };
-            }
-            v.lout
-        }
-    };
-    let t = v.t as f32 / sr;
-    let s = match p.kind {
-        DrumKind::Kick | DrumKind::Tom | DrumKind::Snare => {
-            let body = body_wave(v.ph, v.tri) * v.amp;
-            v.ph = (v.ph + (v.f_end + v.fd) / sr).fract();
-            v.fd *= v.pcoef;
-            let n = noise * v.namp;
-            v.namp *= v.ncoef;
-            if p.kind == DrumKind::Snare {
-                if v.gate > 0 && v.t >= v.gate {
-                    v.namp *= v.gcoef;
-                    v.amp *= v.gcoef;
-                }
-                let n = v.svf.process(n, FilterMode::Hp);
-                if v.amp < 1e-4 && v.namp < 1e-4 {
-                    v.active = false;
-                }
-                body * v.mix + n
-            } else {
-                // 打った瞬間だけ歪みを深くして胴を矩形に近づける (倍音で中域のアタック。tom は kdrv 0)
-                let drive = v.drive * (1.0 + v.kdrv);
-                v.kdrv *= v.kdc;
-                (body * drive).tanh() * v.norm * v.gain + n
-            }
-        }
-        DrumKind::Clap => {
-            // 間隔 cgap の前打ちのバースト (0.7) を cwin まで → 主バースト (1.0) + 余韻。cwin が拍の位置
-            let e = if t < v.cwin {
-                0.7 * (-(t % v.cgap) / 0.003).exp()
-            } else {
-                let u = t - v.cwin;
-                (-u / 0.003).exp() * (1.0 - v.clev) + (-u / v.ctail).exp() * v.clev
-            };
-            if t > v.cwin && e < 1e-4 {
-                v.active = false;
-            }
-            v.svf.process(noise, FilterMode::Bp) * e * 3.0 * v.gain
-        }
-        DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash | DrumKind::Ride => {
-            let mut m = 0.0;
-            for (ph, f) in v.mph.iter_mut().zip(METAL) {
-                *ph = (*ph + f * v.mmul * v.tm / sr).fract();
-                m += if *ph < 0.5 { 1.0 } else { -1.0 };
-            }
-            let x = m / 6.0 * v.mix + noise * (1.0 - v.mix);
-            let mode = if p.kind == DrumKind::Ride {
-                FilterMode::Bp
-            } else {
-                FilterMode::Hp
-            };
-            v.svf.process(x, mode) * v.amp * 1.5 * v.gain
-        }
-        DrumKind::Rim => {
-            // 1.7 kHz と 0.47 倍の 2 つのサイン + バンドパスしたクリック
-            let a = (v.ph * TAU).sin() * 0.6 + (v.mph[0] * TAU).sin() * 0.5;
-            v.ph = (v.ph + v.f_end / sr).fract();
-            v.mph[0] = (v.mph[0] + v.f_end * 0.276 / sr).fract();
-            let n = v.svf.process(noise * v.namp, FilterMode::Bp);
-            v.namp *= v.ncoef;
-            (a * v.amp + n) * 1.2
-        }
-        DrumKind::Cowbell => {
-            let mut m = 0.0;
-            for (ph, f) in v.mph.iter_mut().zip([540.0, 800.0]) {
-                *ph = (*ph + f * v.tm / sr).fract();
-                m += if *ph < 0.5 { 0.5 } else { -0.5 };
-            }
-            v.svf.process(m, FilterMode::Bp) * v.amp * 2.0
-        }
-        DrumKind::Impact => {
-            let body = (v.ph * TAU).sin() * v.amp;
-            v.ph = (v.ph + (v.f_end + v.fd) / sr).fract();
-            v.fd *= v.pcoef;
-            let n = v.svf.process(noise * v.namp, FilterMode::Lp);
-            v.namp *= v.ncoef;
-            if v.amp < 1e-4 && v.namp < 1e-4 {
-                v.active = false;
-            }
-            (body * v.drive).tanh() * v.norm + n
-        }
-        DrumKind::SubDrop => {
-            // 5 ms で立ち上がり、音長の終わりで 0 になるように直線で消える
-            let x = v.t as f32 / v.len as f32;
-            let a = (t / 0.005).min(1.0) * (1.0 - x);
-            let s = (v.ph * TAU).sin();
-            v.ph = (v.ph + v.f_end / sr).fract();
-            v.f_end *= v.fmul;
-            if v.t + 1 >= v.len {
-                v.active = false;
-            }
-            s * a
-        }
-        // ステレオなので chime_tick で鳴らす (ここには来ない)
-        DrumKind::WindChime => 0.0,
-        DrumKind::Riser | DrumKind::Fall | DrumKind::Uplifter | DrumKind::Downlifter => {
-            let x = v.t as f32 / v.len as f32;
-            let up = matches!(p.kind, DrumKind::Riser | DrumKind::Uplifter);
-            let a = if up { x * x } else { (1.0 - x) * (1.0 - x) };
-            if v.t + 1 >= v.len {
-                v.active = false;
-            }
-            let n = v.svf.process(noise, FilterMode::Bp) * a * 1.5;
-            if matches!(p.kind, DrumKind::Riser | DrumKind::Fall) {
-                n
-            } else {
-                // トーン: 鋸歯状波 (素朴) を音長かけて 2 オクターブ上下させる
-                let tone = 2.0 * v.ph - 1.0;
-                v.ph = (v.ph + v.f_end / sr).fract();
-                v.f_end *= v.fmul;
-                n * (1.0 - v.mix) + tone * a * v.mix * 0.5
-            }
-        }
-    };
-    let s = if p.attack > 0.0 {
-        s * (t / p.attack).min(1.0)
-    } else {
-        s
-    };
-    v.amp *= v.acoef;
-    if v.amp < 1e-4
-        && !matches!(
-            p.kind,
-            DrumKind::Snare
-                | DrumKind::Clap
-                | DrumKind::Riser
-                | DrumKind::Fall
-                | DrumKind::Uplifter
-                | DrumKind::Downlifter
-                | DrumKind::SubDrop
-                | DrumKind::Impact
-                | DrumKind::WindChime
-        )
-    {
-        v.active = false;
-    }
-    v.t += 1;
-    s
-}
