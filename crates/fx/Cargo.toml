@@ -1,0 +1,9 @@
+[package]
+name = "ibgm-fx"
+version = "0.1.0"
+edition = "2024"
+# 組み込みのエフェクト (docs/plugins.md の段 2b)。第三者のプラグインと同じく SDK (と共有の部品) だけで書く
+
+[dependencies]
+ibgm-sdk.workspace = true
+ibgm-dsp.workspace = true

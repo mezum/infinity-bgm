@@ -29,6 +29,23 @@ pub enum LfoWave {
 }
 
 impl LfoWave {
+    /// 全種類 (譜面の名前は `name`)
+    pub const ALL: [LfoWave; 4] = [
+        LfoWave::Sine,
+        LfoWave::Triangle,
+        LfoWave::Saw,
+        LfoWave::Square,
+    ];
+    /// 譜面の名前 (`ALL` の順)。エフェクトのパラメータの選択肢 (`Param::Choice`) に使う
+    pub const NAMES: &[&str] = &["sine", "triangle", "saw", "square"];
+
+    pub fn from_name(s: &str) -> Option<LfoWave> {
+        Self::NAMES
+            .iter()
+            .position(|n| *n == s)
+            .map(|i| Self::ALL[i])
+    }
+
     /// 位相 x (周期 1、範囲外も可) → -1〜1
     #[inline]
     pub fn at(self, x: f32) -> f32 {

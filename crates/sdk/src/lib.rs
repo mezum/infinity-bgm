@@ -87,6 +87,14 @@ impl ParamMap {
         self.0.iter().find(|(n, _)| *n == name).map(|(_, v)| v)
     }
 
+    /// 文字列 (`Text`・`Choice`) のパラメータ (宣言していない名前・文字列でない型ならエラー)
+    pub fn text(&self, name: &str) -> Result<&str, String> {
+        match self.get(name) {
+            Some(Value::Text(s)) => Ok(s),
+            _ => Err(format!("文字列のパラメータ '{name}' がありません")),
+        }
+    }
+
     /// 数値のパラメータ (宣言していない名前・数値でない型ならエラー)
     pub fn num(&self, name: &str) -> Result<f32, String> {
         match self.get(name) {

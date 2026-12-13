@@ -6,7 +6,7 @@
 
 use crate::render::{CTRL, Ctx};
 use crate::synth::{FilterMode, Lfo, LfoWave, Svf, rand, read_frac};
-use ibgm_sdk::{Effect, EffectKind, Param, ParamMap, Registry, Source, Value};
+use ibgm_sdk::{Effect, EffectKind, Param, ParamDesc, ParamMap, Registry, Source, Value};
 use serde::de::{self, IntoDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::f32::consts::{PI, TAU};
@@ -51,6 +51,10 @@ macro_rules! fx_spec_dispatch {
             /// 数値プロパティを名前で書き換える (未知の名前なら false)
             pub fn set(&mut self, name: &str, v: f32) -> bool {
                 match self { $(FxSpec::$v(p) => p.set(name, v),)* FxSpec::Plugin(p) => p.set(name, v) }
+            }
+            /// パラメータの名前と値 (組み込みは構造体のフィールドの順、プラグインは `params()` の順)
+            fn values(&self) -> Vec<(&'static str, Value)> {
+                match self { $(FxSpec::$v(p) => p.values(),)* FxSpec::Plugin(p) => p.params.0.clone() }
             }
             /// 組み込みの種類 (`BUILTIN` にある名前) のパラメータを、`type:` を除いた項目から読む
             fn builtin<E: de::Error>(ty: &str, rest: Vec<(String, Raw)>) -> Result<FxSpec, E> {
@@ -110,13 +114,15 @@ pub struct PluginFx {
     pub params: ParamMap,
 }
 
+/// 数値のパラメータの番号
+fn num_index(desc: &[ParamDesc], name: &str) -> Option<usize> {
+    desc.iter()
+        .position(|d| d.name == name && matches!(d.default, Param::Num(_)))
+}
+
 impl PluginFx {
-    /// 数値のパラメータの番号
     fn num_index(&self, name: &str) -> Option<usize> {
-        self.kind
-            .params()
-            .iter()
-            .position(|d| d.name == name && matches!(d.default, Param::Num(_)))
+        num_index(self.kind.params(), name)
     }
 
     fn set(&mut self, name: &str, v: f32) -> bool {
@@ -329,7 +335,53 @@ macro_rules! fx_params {
         impl Default for $name {
             fn default() -> Self { $name { $($f: $d),* } }
         }
+        impl $name {
+            /// フィールドの名前と値 (宣言の順。trait に移した種類のパラメータに渡す)
+            fn values(&self) -> Vec<(&'static str, Value)> {
+                vec![$((stringify!($f), self.$f.to_value())),*]
+            }
+        }
     };
+}
+
+/// 型付きのパラメータの値 → SDK の値
+trait ToValue {
+    fn to_value(&self) -> Value;
+}
+impl ToValue for f32 {
+    fn to_value(&self) -> Value {
+        Value::Num(*self)
+    }
+}
+impl ToValue for u32 {
+    fn to_value(&self) -> Value {
+        Value::Int(*self as i64)
+    }
+}
+impl ToValue for bool {
+    fn to_value(&self) -> Value {
+        Value::Bool(*self)
+    }
+}
+impl ToValue for String {
+    fn to_value(&self) -> Value {
+        Value::Text(self.clone())
+    }
+}
+impl ToValue for LfoWave {
+    fn to_value(&self) -> Value {
+        Value::Text(LfoWave::NAMES[LfoWave::ALL.iter().position(|w| w == self).unwrap()].into())
+    }
+}
+impl ToValue for FilterMode {
+    fn to_value(&self) -> Value {
+        Value::Text(format!("{self:?}").to_lowercase())
+    }
+}
+impl ToValue for NotepanMode {
+    fn to_value(&self) -> Value {
+        Value::Text(format!("{self:?}").to_lowercase())
+    }
 }
 
 fx_params!(
@@ -620,6 +672,31 @@ impl FxSpec {
         }
     }
 
+    /// trait で書いた種類 (プラグインと、trait に移した組み込み)
+    pub fn kind(&self) -> Option<&'static dyn EffectKind> {
+        match self {
+            FxSpec::Plugin(p) => Some(p.kind),
+            _ => ibgm_fx::kind(self.name()),
+        }
+    }
+
+    /// `kind.params()` の並びのパラメータ
+    fn param_map(&self, kind: &dyn EffectKind) -> ParamMap {
+        let v = self.values();
+        ParamMap(
+            kind.params()
+                .iter()
+                .map(|d| {
+                    let x = v.iter().find(|(n, _)| *n == d.name);
+                    (
+                        d.name,
+                        x.expect("ParamDesc と構造体のフィールドが合う").1.clone(),
+                    )
+                })
+                .collect(),
+        )
+    }
+
     /// プラグインの他トラックの参照の仕方 (組み込みは None)
     pub(crate) fn plugin_source(&self) -> Source {
         match self {
@@ -642,6 +719,8 @@ const MAX_STAGES: usize = 12;
 #[doc(hidden)] // DJ のミキサー (ibgm-player) 用
 pub struct Fx {
     pub spec: FxSpec,
+    /// trait で書いた種類 (このとき `st` は `State::Plugin`)
+    kind: Option<&'static dyn EffectKind>,
     /// comp のサイドチェイン検出元 (トラック番号)。None なら自分の入力で検出
     pub sc: Option<usize>,
     st: State,
@@ -754,7 +833,33 @@ impl Fx {
     /// triggers は duck / notepan (と `Source::Notes` のプラグイン) の source トラックのノート開始位置
     /// (サンプル、昇順)。失敗するのはプラグインの `create` だけ
     pub fn new(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Result<Fx, String> {
-        let st = match spec {
+        let kind = spec.kind();
+        let st = match kind {
+            Some(k) => State::Plugin(k.create(&spec.param_map(k), sr, triggers)?),
+            None => Fx::legacy_state(spec, sr, triggers),
+        };
+        Ok(Fx {
+            spec: spec.clone(),
+            kind,
+            sc: None,
+            st,
+        })
+    }
+
+    /// 比べるため (テスト専用): trait に移す前の実装で作る
+    #[cfg(test)]
+    fn legacy(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Fx {
+        Fx {
+            spec: spec.clone(),
+            kind: None,
+            sc: None,
+            st: Fx::legacy_state(spec, sr, triggers),
+        }
+    }
+
+    /// enum のまま残っている組み込みの状態
+    fn legacy_state(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> State {
+        match spec {
             FxSpec::Filter(_) => State::Filter([Svf::default(); 2]),
             FxSpec::Eq(_) => State::Eq {
                 bq: Box::new([[Biquad::default(); 6]; 2]),
@@ -829,20 +934,15 @@ impl Fx {
                 rng: 0x2545_f491,
             },
             FxSpec::Drive(_) | FxSpec::Width(_) => State::None,
-            FxSpec::Plugin(p) => State::Plugin(p.kind.create(&p.params, sr, triggers)?),
-        };
-        Ok(Fx {
-            spec: spec.clone(),
-            sc: None,
-            st,
-        })
+            FxSpec::Plugin(_) => unreachable!("プラグインは trait で作る"),
+        }
     }
 
     /// オートメーション: 数値プロパティを名前で書き換える (名前は譜面の読み込みで検証済み)
     pub fn set(&mut self, name: &str, v: f32) {
         self.spec.set(name, v);
-        if let (FxSpec::Plugin(p), State::Plugin(e)) = (&self.spec, &mut self.st)
-            && let Some(i) = p.num_index(name)
+        if let (Some(k), State::Plugin(e)) = (self.kind, &mut self.st)
+            && let Some(i) = num_index(k.params(), name)
         {
             e.set(i, v);
         }
@@ -859,6 +959,7 @@ impl Fx {
             })
         };
         match (&self.spec, &mut self.st) {
+            (_, State::Plugin(e)) => e.control(ctx),
             (FxSpec::Filter(p), State::Filter(f)) => {
                 f.iter_mut().for_each(|f| f.set(p.cutoff, p.reso, sr))
             }
@@ -915,7 +1016,6 @@ impl Fx {
                 };
                 *a = ends(lfo, p.wave, p.phase).map(|e| e.map(coef));
             }
-            (_, State::Plugin(e)) => e.control(ctx),
             _ => {}
         }
     }
@@ -932,6 +1032,10 @@ impl Fx {
         let lerp = |v: [f32; 2], i: usize| v[0] + (v[1] - v[0]) * ((off + i) as f32 / CTRL as f32);
         let key = self.sc.and_then(|i| sc.get(i));
         match (&self.spec, &mut self.st) {
+            (_, State::Plugin(e)) => {
+                let n = l.len();
+                e.process(l, r, key.map(|k| [&k[0][..n], &k[1][..n]]), ctx)
+            }
             (FxSpec::Filter(p), State::Filter(f)) => {
                 for i in 0..l.len() {
                     l[i] = f[0].process(l[i], p.mode);
@@ -1219,10 +1323,6 @@ impl Fx {
                     l[i] *= (1.0 - *pan).min(1.0);
                     r[i] *= (1.0 + *pan).min(1.0);
                 }
-            }
-            (_, State::Plugin(e)) => {
-                let n = l.len();
-                e.process(l, r, key.map(|k| [&k[0][..n], &k[1][..n]]), ctx)
             }
             _ => {}
         }
@@ -1766,6 +1866,103 @@ mod tests {
         assert!((l[24_000] - 0.5).abs() < 0.01, "{}", l[24_000]);
         assert!(l[24_000 + 6_000] < 0.01, "{}", l[30_000]);
         assert!(l[24_000 + 18_000] > 0.99, "{}", l[42_000]);
+    }
+
+    /// 段 2b の一時テスト: trait に移した組み込みが、移す前の実装と同じ PCM を出す (ビット一致)。
+    /// 数値のパラメータをオートメーションで動かし、途中でテンポを変え、ブロックの長さを (新旧で別々に) 1〜32 でばらす
+    #[test]
+    fn migrated_fx_match_legacy() {
+        type Auto = &'static [(&'static str, f32, f32)];
+        let cases: &[(&str, Auto)] = &[
+            ("{type: drive}", &[]),
+            (
+                "{type: drive, amount: 6, mix: 0.7}",
+                &[("amount", 0.5, 9.0), ("mix", 1.0, 0.1)],
+            ),
+            ("{type: crush}", &[]),
+            (
+                "{type: crush, bits: 4, downsample: 3.5, mix: 0.8}",
+                &[
+                    ("bits", 1.0, 16.0),
+                    ("downsample", 0.5, 7.3),
+                    ("mix", 0.3, 1.0),
+                ],
+            ),
+            ("{type: autopan}", &[]),
+            (
+                "{type: autopan, period: 0.75, depth: 1}",
+                &[("period", 0.25, 5.0), ("depth", 0.0, 1.0)],
+            ),
+            ("{type: width}", &[]),
+            ("{type: width, amount: 1.6}", &[("amount", 0.0, 2.5)]),
+            ("{type: ringmod}", &[]),
+            (
+                "{type: ringmod, freq: 90, wave: square, mix: 0.9}",
+                &[("freq", 20.0, 30_000.0), ("mix", 0.0, 1.0)],
+            ),
+            ("{type: ringmod, wave: triangle}", &[]),
+            ("{type: ringmod, wave: saw}", &[("freq", 3000.0, 5.0)]),
+            ("{type: haas}", &[]),
+            (
+                "{type: haas, time: -20, mix: 0.6}",
+                &[("time", -45.0, 45.0), ("mix", 1.0, 0.2)],
+            ),
+            ("{type: haas, time: 0.01}", &[]),
+        ];
+        for (yaml, auto) in cases {
+            let spec: FxSpec = serde_saphyr::from_str(yaml).unwrap();
+            assert!(spec.kind().is_some(), "{yaml}");
+            let a = drive_fx(Fx::new(&spec, SR, vec![]).unwrap(), auto, 1);
+            let b = drive_fx(Fx::legacy(&spec, SR, vec![]), auto, 7);
+            let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert!(
+                bits(&a.0) == bits(&b.0) && bits(&a.1) == bits(&b.1),
+                "{yaml}"
+            );
+        }
+    }
+
+    /// 3 秒のステレオのノイズとサインを、描画と同じ手順 (制御ブロックの頭でオートメーション → control) で処理する
+    fn drive_fx(mut fx: Fx, auto: &[(&str, f32, f32)], mut seed: u32) -> (Vec<f32>, Vec<f32>) {
+        let n = 3 * SR as usize;
+        let h = n / 2 / CTRL * CTRL;
+        let mut l = noise(3.0);
+        let mut r: Vec<f32> = sine(110.0, 3.0, 0.7)
+            .iter()
+            .zip(&l)
+            .map(|(a, b)| a - 0.5 * b)
+            .collect();
+        l.iter_mut()
+            .zip(sine(1300.0, 3.0, 0.3))
+            .for_each(|(a, b)| *a += b);
+        let mut ctx = Ctx {
+            sr: SR,
+            spb: 0.0,
+            beat: 0.0,
+            frame: 0,
+        };
+        let mut pos = 0;
+        while pos < n {
+            if pos % CTRL == 0 {
+                let t = pos as f32 / n as f32;
+                for (name, a, b) in auto {
+                    fx.set(name, a + (b - a) * t);
+                }
+                // 120 bpm → 後半は 150 bpm
+                (ctx.spb, ctx.beat) = if pos < h {
+                    (24_000.0, pos as f64 / 24_000.0)
+                } else {
+                    (19_200.0, h as f64 / 24_000.0 + (pos - h) as f64 / 19_200.0)
+                };
+                fx.control(&ctx);
+            }
+            let len = (1.0 + rand(&mut seed).abs() * 31.0) as usize;
+            let len = len.min(CTRL - pos % CTRL).min(n - pos);
+            ctx.frame = pos as u64;
+            fx.process_sc(&mut l[pos..pos + len], &mut r[pos..pos + len], &[], &ctx);
+            pos += len;
+        }
+        (l, r)
     }
 
     /// プラグインのパラメータの型ごとの読み込みと、既定値と違うものだけの書き出し
