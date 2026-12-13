@@ -31,6 +31,8 @@ pub(crate) struct ChainDef {
     pub(crate) pad_motions: &'static [Mo],
     /// コードの揺れ物の型の候補
     pub(crate) chord_motions: &'static [Mo],
+    /// コードのディレイの型の候補
+    pub(crate) chord_echoes: &'static [Echo],
 }
 
 /// 揺れ物の型。`Keep` はジャンルの型 (今のチェーンのまま)
@@ -52,7 +54,7 @@ enum Verb {
 
 /// ディレイの型 (今のチェーンにディレイがあるトラックだけ)
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Echo {
+pub(crate) enum Echo {
     /// 8 分
     Eighth,
     /// 付点 8 分
@@ -132,8 +134,8 @@ fn verbs(g: Genre, grp: &str) -> &'static [Verb] {
 fn echoes(g: Genre, grp: &str) -> &'static [Echo] {
     use Echo::*;
     match (g, grp) {
-        // ダブのディレイ (コードのオートメーション) はジャンルの型
-        (Genre::Dubstep, "chords") | (_, "lead" | "vox") => &[Keep],
+        (_, "lead" | "vox") => &[Keep],
+        (_, "chords") => g.def().sound.chains.chord_echoes,
         // アルペジオのディレイはオートメーションがある (外さない)
         // 4 分 (1 拍) はギャップ (1〜2 拍の無音) の間にエコーが 1 つ落ちて「間」を埋めた (trance seed 2) ので入れない
         (_, "arp") => &[Eighth, Dotted],

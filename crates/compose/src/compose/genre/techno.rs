@@ -1,7 +1,7 @@
 //! ジャンル techno の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, CLAP, ChainDef, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
+    Arc, CLAP, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
     HAT16, HarmonyDef, IntroKind, KEEP, KickTune, Mo, Motion, OFF2, OutroKind, Perc, ProgDef,
     RhythmDef, SoundDef, Valley,
 };
@@ -191,6 +191,7 @@ pub(super) const DEF: GenreDef = GenreDef {
                 Mo::M(Motion::Tremolo),
                 Mo::Off,
             ],
+            chord_echoes: &[Echo::Eighth, Echo::Dotted, Echo::Off],
         },
     },
 };

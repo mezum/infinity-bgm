@@ -1,7 +1,7 @@
 //! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, ChainDef, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef,
+    Arc, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef,
     IntroKind, KickTune, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
@@ -176,6 +176,8 @@ pub(super) const DEF: GenreDef = GenreDef {
                 Mo::M(Motion::Tremolo),
                 Mo::Off,
             ],
+            // ダブのディレイ (コードのオートメーション) はジャンルの型
+            chord_echoes: &[Echo::Keep],
         },
     },
 };

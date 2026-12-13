@@ -1,7 +1,7 @@
 //! ジャンル nudisco の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, BACK, ChainDef, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
+    Arc, BACK, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
     HAT16, HarmonyDef, IntroKind, KEEP, KickTune, Mo, Motion, OFF, OutroKind, Perc, ProgDef,
     RhythmDef, SoundDef, Valley,
 };
@@ -199,6 +199,7 @@ pub(super) const DEF: GenreDef = GenreDef {
                 Mo::M(Motion::Tremolo),
                 Mo::Off,
             ],
+            chord_echoes: &[Echo::Eighth, Echo::Dotted, Echo::Off],
         },
     },
 };
