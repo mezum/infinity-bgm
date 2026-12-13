@@ -1,6 +1,6 @@
 //! ジャンル techno の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId};
+use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId, Valley};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -41,6 +41,18 @@ pub(super) const DEF: GenreDef = GenreDef {
             tail_verse: 0.0,
             outro16: 0.4,
             half_draw: true,
+            break32: false,
+            // ブリッジ (歌メロのハーフタイム) を使わない
+            epic_bridge: false,
+            quiet: 0.1,
+            // ブレイクは短め、グルーヴのまま谷にすることも多い。ハーフタイムのブリッジ (歌メロ) は使わない
+            valleys: &[
+                (Valley::Br8, 0.4),
+                (Valley::Br16, 0.15),
+                (Valley::Groove8, 0.25),
+                (Valley::Groove16, 0.1),
+                (Valley::FakeBuild, 0.1),
+            ],
         }),
     },
 };

@@ -1,6 +1,6 @@
 //! ジャンル trance の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId};
+use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId, Valley};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -39,6 +39,18 @@ pub(super) const DEF: GenreDef = GenreDef {
             tail_verse: 0.0,
             outro16: 0.6,
             half_draw: true,
+            // 長いブレイク (サイケデリックトランスも 30 秒〜1 分以上。Wikipedia) を 32 小節にする
+            break32: true,
+            epic_bridge: true,
+            quiet: 0.15,
+            valleys: &[
+                (Valley::Br16, 0.4),
+                (Valley::Br8, 0.15),
+                (Valley::Br32, 0.1),
+                (Valley::Bridge8, 0.12),
+                (Valley::Bridge16, 0.08),
+                (Valley::FakeBuild, 0.1),
+            ],
         }),
     },
 };

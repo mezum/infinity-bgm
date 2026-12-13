@@ -80,6 +80,28 @@ pub(crate) struct DanceForm {
     pub(crate) outro16: f64,
     /// 最後でない山で、以前のハーフタイムのドロップの乱数を引く (他の曲の構成を変えないため。乱数の使い方を保つだけ)
     pub(crate) half_draw: bool,
+    /// 長い溜めの最後の谷のブレイクを 6 割で 32 小節にする ([`valley`])
+    pub(crate) break32: bool,
+    /// 長い溜めの最後の谷にブリッジ (歌メロのハーフタイム) → 落ちサビを使う (使わなければ 16 小節のブレイク)
+    pub(crate) epic_bridge: bool,
+    /// 最後の山の前を落ちサビにする確率
+    pub(crate) quiet: f64,
+    /// 谷の種類の重み
+    pub(crate) valleys: &'static [(Valley, f64)],
+}
+
+/// ドロップの後の谷の種類 ([`valley`])
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Valley {
+    Br8,
+    Br16,
+    Br32,
+    Groove8,
+    Groove16,
+    Bridge8,
+    Bridge16,
+    /// フェイクビルド: ビルドしてドロップではなくブレイクに落とす
+    FakeBuild,
 }
 
 /// テンポ `bpm` で 2:00〜5:00 に収まり、ドロップ (サビ) が 4 回まで・曲の半分までの構成を作る
@@ -152,7 +174,6 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
         Early => 2 + r.chance(0.5) as usize,
         _ => 2,
     };
-    let p_build16 = d.build16;
     for k in 0..peaks {
         let last = k + 1 == peaks;
         // 山の前 (A 相当 / 谷)
@@ -188,8 +209,8 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
             // 2 つ目以降のビルドは短めに (2 回目のビルドは短くするか捻る)。長い溜めの型の最後は長く
             let b16 = match (arc, k) {
                 (Epic, _) if last => 0.7,
-                (_, 0) => p_build16 * 1.5,
-                _ => p_build16 * 0.6,
+                (_, 0) => d.build16 * 1.5,
+                _ => d.build16 * 0.6,
             };
             f.push((Build, len(r, b16), Var::Plain));
         }
@@ -228,21 +249,19 @@ fn dance(r: &mut Rng, g: Genre) -> (Arc, Vec<Spec>) {
 /// ドロップの後の谷。戻り値はドロップへ直接入るか (ブリッジ / 落ちサビで終わる)
 fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> bool {
     use Arc::*;
-    // サイケデリックトランスも長いブレイク (30 秒〜1 分以上。Wikipedia) を 32 小節にする
-    let trance = matches!(g, Genre::Trance | Genre::Psytrance);
+    let d = g.def().form.dance.as_ref().unwrap();
     if last && arc == Epic {
         // 長い溜め: 長いブレイク (トランスは 32 小節も) か、C メロ → 落ちサビ
         return match r.below(3) {
             0 => {
                 f.push((
                     Break,
-                    if trance && r.chance(0.6) { 32 } else { 16 },
+                    if d.break32 && r.chance(0.6) { 32 } else { 16 },
                     Var::Plain,
                 ));
                 false
             }
-            // テクノはブリッジ (歌メロのハーフタイム) を使わない
-            1 if matches!(g, Genre::Techno | Genre::Psytrance) => {
+            1 if !d.epic_bridge => {
                 f.push((Break, 16, Var::Plain));
                 false
             }
@@ -259,13 +278,7 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
         };
     }
     // 最後の山の前は時々落ちサビ (主題を鍵盤で) にする
-    let p_quiet = match g {
-        Genre::House | Genre::DeepHouse => 0.25,
-        Genre::Techno | Genre::Psytrance => 0.1,
-        Genre::Trance => 0.15,
-        _ => 0.2,
-    };
-    if last && arc != Rising && r.chance(p_quiet) {
+    if last && arc != Rising && r.chance(d.quiet) {
         f.push((Quiet, len(r, 0.3), Var::Plain));
         return true;
     }
@@ -274,59 +287,8 @@ fn valley(r: &mut Rng, g: Genre, arc: Arc, last: bool, f: &mut Vec<Spec>) -> boo
         f.push((*r.pick(&[Break, Break, Verse]), 8, Var::Plain));
         return false;
     }
-    #[derive(Clone, Copy)]
-    enum V {
-        Br8,
-        Br16,
-        Br32,
-        Groove8,
-        Groove16,
-        Bridge8,
-        Bridge16,
-        /// フェイクビルド: ビルドしてドロップではなくブレイクに落とす
-        FakeBuild,
-    }
-    let v = *r.weighted(match g {
-        Genre::House | Genre::DeepHouse => &[
-            (V::Br8, 0.3),
-            (V::Br16, 0.15),
-            (V::Groove8, 0.15),
-            (V::Groove16, 0.1),
-            (V::Bridge8, 0.15),
-            (V::FakeBuild, 0.05),
-        ][..],
-        Genre::Trance => &[
-            (V::Br16, 0.4),
-            (V::Br8, 0.15),
-            (V::Br32, 0.1),
-            (V::Bridge8, 0.12),
-            (V::Bridge16, 0.08),
-            (V::FakeBuild, 0.1),
-        ],
-        // サイケデリックトランス: 長いブレイクが主 (16 / 32 小節)。ハーフタイムのブリッジ (歌メロ) は使わない
-        Genre::Psytrance => &[
-            (V::Br16, 0.45),
-            (V::Br8, 0.15),
-            (V::Br32, 0.15),
-            (V::Groove16, 0.15),
-            (V::FakeBuild, 0.1),
-        ],
-        // テクノ: ブレイクは短め、グルーヴのまま谷にすることも多い。ハーフタイムのブリッジ (歌メロ) は使わない
-        Genre::Techno => &[
-            (V::Br8, 0.4),
-            (V::Br16, 0.15),
-            (V::Groove8, 0.25),
-            (V::Groove16, 0.1),
-            (V::FakeBuild, 0.1),
-        ],
-        _ => &[
-            (V::Br8, 0.35),
-            (V::Br16, 0.15),
-            (V::Groove8, 0.2),
-            (V::Bridge8, 0.15),
-            (V::FakeBuild, 0.1),
-        ],
-    });
+    use Valley as V;
+    let v = *r.weighted(d.valleys);
     match v {
         V::Br8 => f.push((Break, 8, Var::Plain)),
         V::Br16 => f.push((Break, 16, Var::Plain)),

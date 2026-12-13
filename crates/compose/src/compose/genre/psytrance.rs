@@ -1,6 +1,6 @@
 //! ジャンル psytrance の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId};
+use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId, Valley};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -47,6 +47,19 @@ pub(super) const DEF: GenreDef = GenreDef {
             tail_verse: 0.0,
             outro16: 0.4,
             half_draw: true,
+            // 長いブレイク (サイケデリックトランスも 30 秒〜1 分以上。Wikipedia) を 32 小節にする
+            break32: true,
+            // ブリッジ (歌メロのハーフタイム) を使わない
+            epic_bridge: false,
+            quiet: 0.1,
+            // 長いブレイクが主 (16 / 32 小節)。ハーフタイムのブリッジ (歌メロ) は使わない
+            valleys: &[
+                (Valley::Br16, 0.45),
+                (Valley::Br8, 0.15),
+                (Valley::Br32, 0.15),
+                (Valley::Groove16, 0.15),
+                (Valley::FakeBuild, 0.1),
+            ],
         }),
     },
 };

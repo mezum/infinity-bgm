@@ -1,6 +1,6 @@
 //! ジャンル house の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId};
+use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId, Valley};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -44,6 +44,17 @@ pub(super) const DEF: GenreDef = GenreDef {
             tail_verse: 0.2,
             outro16: 0.6,
             half_draw: true,
+            break32: false,
+            epic_bridge: true,
+            quiet: 0.25,
+            valleys: &[
+                (Valley::Br8, 0.3),
+                (Valley::Br16, 0.15),
+                (Valley::Groove8, 0.15),
+                (Valley::Groove16, 0.1),
+                (Valley::Bridge8, 0.15),
+                (Valley::FakeBuild, 0.05),
+            ],
         }),
     },
 };

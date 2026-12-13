@@ -1,6 +1,6 @@
 //! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId};
+use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId, Valley};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -41,6 +41,16 @@ pub(super) const DEF: GenreDef = GenreDef {
             outro16: 0.4,
             // 元からハーフタイムで、以前のハーフタイムのドロップの乱数を引いていなかった
             half_draw: false,
+            break32: false,
+            epic_bridge: true,
+            quiet: 0.2,
+            valleys: &[
+                (Valley::Br8, 0.35),
+                (Valley::Br16, 0.15),
+                (Valley::Groove8, 0.2),
+                (Valley::Bridge8, 0.15),
+                (Valley::FakeBuild, 0.1),
+            ],
         }),
     },
 };
