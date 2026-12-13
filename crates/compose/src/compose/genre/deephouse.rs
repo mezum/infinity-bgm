@@ -1,6 +1,6 @@
 //! ジャンル deephouse の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, Genre, GenreDef, GenreId};
+use super::{Family, FormDef, Genre, GenreDef, GenreId};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -21,4 +21,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     master_volume: 1.15,
     // 夜の都会・くつろぎ・時間 (深夜のクラブ・ラウンジ)
     themes: &[("city", 2.5), ("cozy", 2.0), ("time", 2.0), ("nature", 1.0)],
+    form: FormDef {
+        // DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
+        intro: (0.1, 0.5, 0.4),
+    },
 };

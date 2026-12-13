@@ -52,6 +52,13 @@ pub(super) enum Arc {
 
 pub(super) type Spec = (Part, u32, Var);
 
+/// ジャンルごとの構成の確率 ([`super::GenreDef::form`])
+#[derive(Debug)]
+pub(crate) struct FormDef {
+    /// 曲としてのイントロ (無し / 8 / 16 小節) の重み ([`head`])
+    pub(crate) intro: (f64, f64, f64),
+}
+
 /// テンポ `bpm` で 2:00〜5:00 に収まり、ドロップ (サビ) が 4 回まで・曲の半分までの構成を作る
 /// (引き直し 60 回で収まらなければ 3:00 に最も近いもの)
 pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
@@ -90,22 +97,7 @@ pub(super) fn generate(rng: &mut Rng, g: Genre, bpm: f64) -> (Arc, Vec<Spec>) {
 /// 曲頭: セットアップ (8 小節、DJ のミックスイン用の打楽器だけの素材) と、曲としてのイントロ (無し / 8 / 16 小節)。
 /// `early` (サビ頭) はセットアップから直接ドロップへ入ることが多い
 fn head(r: &mut Rng, g: Genre, early: bool) -> Vec<Spec> {
-    let (none, i8, i16) = match g {
-        Genre::House | Genre::Trance => (0.2, 0.5, 0.3),
-        Genre::Edm => (0.3, 0.5, 0.2),
-        // ダブステップ: 重ねる繋ぎに使えるよう、イントロは 8 小節が主
-        Genre::Dubstep => (0.2, 0.55, 0.25),
-        // シンセウェーブ: 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)
-        Genre::Synthwave => (0.25, 0.6, 0.15),
-        // ニューディスコ: DJ で繋ぐディスコ・ハウスなので 8 / 16 小節のイントロ (フィルタで開いていく入りが多い)
-        Genre::NuDisco => (0.15, 0.55, 0.3),
-        // テクノ・サイケデリックトランスは DJ 向けにイントロを長めに (16 小節が多い)
-        Genre::Techno | Genre::Psytrance => (0.1, 0.4, 0.5),
-        // ディープハウスも DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
-        Genre::DeepHouse => (0.1, 0.5, 0.4),
-        Genre::Eurobeat => (0.15, 0.6, 0.25),
-        Genre::Chiptune => (0.3, 0.6, 0.1),
-    };
+    let (none, i8, i16) = g.def().form.intro;
     let none = if early { none * 3.0 } else { none };
     let mut f = vec![(Setup, 8, Var::Plain)];
     match *r.weighted(&[(0, none), (8, i8), (16, i16)]) {

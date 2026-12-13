@@ -1,6 +1,6 @@
 //! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, Genre, GenreDef, GenreId};
+use super::{Family, FormDef, Genre, GenreDef, GenreId};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -22,4 +22,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     mood_scales: &[Major, Mixolydian, Dorian, Minor, Phrygian],
     master_volume: 1.0,
     themes: &[],
+    form: FormDef {
+        // 重ねる繋ぎに使えるよう、イントロは 8 小節が主
+        intro: (0.2, 0.55, 0.25),
+    },
 };

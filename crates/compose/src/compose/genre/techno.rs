@@ -1,6 +1,6 @@
 //! ジャンル techno の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, Genre, GenreDef, GenreId};
+use super::{Family, FormDef, Genre, GenreDef, GenreId};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -22,4 +22,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     mood_scales: &[Major, Mixolydian, Dorian, Minor, Phrygian],
     master_volume: 1.21,
     themes: &[],
+    form: FormDef {
+        // DJ 向けにイントロを長めに (16 小節が多い)
+        intro: (0.1, 0.4, 0.5),
+    },
 };

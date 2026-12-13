@@ -4,6 +4,7 @@
 //! 譜面 (ibgm-core) が持つのは名前 ([`GenreId`]) だけで、作曲の中は組み込みのジャンルを enum ([`Genre`]) のまま使う
 
 use super::Family;
+use super::form::FormDef;
 pub use crate::score::GenreId;
 use crate::score::Scale;
 
@@ -102,6 +103,8 @@ pub struct GenreDef {
     pub(crate) master_volume: f32,
     /// 曲名のテーマの重み (`title::theme_weight`。無いテーマは共通の既定値)
     pub(crate) themes: &'static [(&'static str, f64)],
+    /// 構成の確率 (form.rs)
+    pub(crate) form: FormDef,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める

@@ -1,6 +1,6 @@
 //! ジャンル edm の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, Genre, GenreDef, GenreId};
+use super::{Family, FormDef, Genre, GenreDef, GenreId};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -21,4 +21,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("action", 1.5),
         ("space", 1.0),
     ],
+    form: FormDef {
+        intro: (0.3, 0.5, 0.2),
+    },
 };
