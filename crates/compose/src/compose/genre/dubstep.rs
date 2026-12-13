@@ -1,7 +1,8 @@
 //! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef, Valley,
+    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, RhythmDef,
+    Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -75,5 +76,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         accents: &[("stop", 0.35), ("332", 0.35), ("half332", 0.3)],
         // ハーフタイム・ジャングルの要素を曲ごとに選ぶ (`dubstep::half_time`・`jungle`)
         drums: None,
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.6), ("slow", 0.4)],
     },
 };

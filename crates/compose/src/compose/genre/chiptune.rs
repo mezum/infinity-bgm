@@ -1,6 +1,6 @@
 //! ジャンル chiptune の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef};
+use super::{Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, RhythmDef};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -46,5 +46,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         accents: &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
         // 2A03 の 3 声のドラムの型 (`chip_section`)
         drums: None,
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.6), ("push", 0.4)],
     },
 };

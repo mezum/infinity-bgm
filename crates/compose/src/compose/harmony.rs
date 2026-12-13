@@ -10,6 +10,13 @@ use super::{Family, Rng, family};
 use crate::Genre;
 use crate::score::{Chord, Scale};
 
+/// ジャンルごとの和声の表 ([`super::GenreDef::harmony`])
+#[derive(Debug)]
+pub(crate) struct HarmonyDef {
+    /// サビの素材の和声リズムの型 (loop / slow / push) の重み ([`shape_hook`])。空なら変えない (乱数も引かない)
+    pub(crate) hook_shapes: &'static [(&'static str, f64)],
+}
+
 /// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、
 /// そうでなければ半音上げ (`#`) で書く
 pub(super) fn degree_name(scale: Scale, semis: i32, flat: bool) -> String {
@@ -509,16 +516,11 @@ pub(super) fn shape_hook(
     scale: Scale,
     bars: &mut [String],
 ) -> &'static str {
-    let w: &[(&str, f64)] = match g {
-        // テクノ・サイケデリックトランスは各和音 2 小節以上の停滞が型なので変えない
-        Genre::Techno | Genre::Psytrance => return "loop",
-        Genre::DeepHouse => &[("loop", 0.7), ("slow", 0.3)],
-        Genre::Dubstep => &[("loop", 0.6), ("slow", 0.4)],
-        Genre::Trance => &[("loop", 0.55), ("slow", 0.3), ("push", 0.15)],
-        Genre::Edm => &[("loop", 0.55), ("slow", 0.25), ("push", 0.2)],
-        Genre::House | Genre::Synthwave => &[("loop", 0.5), ("slow", 0.25), ("push", 0.25)],
-        Genre::NuDisco | Genre::Eurobeat | Genre::Chiptune => &[("loop", 0.6), ("push", 0.4)],
-    };
+    let w = g.def().harmony.hook_shapes;
+    // 空 (テクノ・サイケデリックトランス): 乱数を引かずに loop
+    if w.is_empty() {
+        return "loop";
+    }
     let kind = *rng.weighted(w);
     if bars.len() != 8 {
         return "loop";

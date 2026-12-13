@@ -5,6 +5,7 @@
 
 use super::Family;
 use super::form::{Arc, DanceForm, FormDef, GapFill, Valley};
+use super::harmony::HarmonyDef;
 use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
 pub use crate::score::GenreId;
 use crate::score::Scale;
@@ -108,6 +109,8 @@ pub struct GenreDef {
     pub(crate) form: FormDef,
     /// ベース・リズムの表 (rhythm.rs)
     pub(crate) rhythm: RhythmDef,
+    /// 和声の表 (harmony.rs)
+    pub(crate) harmony: HarmonyDef,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める

@@ -1,8 +1,8 @@
 //! ジャンル nudisco の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, BACK, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, KEEP,
-    OFF, RhythmDef, Valley,
+    Arc, BACK, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
+    HarmonyDef, KEEP, OFF, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -92,5 +92,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         // 2・4 拍だけのクラップが型 (`nudisco_sound`)
         drums: Some([HAT16, HAT8, BACK, OFF, KEEP]),
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.6), ("push", 0.4)],
     },
 };

@@ -1,8 +1,8 @@
 //! ジャンル deephouse の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, KEEP,
-    OFF, RhythmDef, Valley,
+    Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
+    HarmonyDef, KEEP, OFF, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -82,5 +82,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         accent_scale: 0.5,
         accents: &[("half332", 0.4), ("stop", 0.35), ("332", 0.25)],
         drums: Some([HAT16, HAT8, CLAP, OFF, KEEP]),
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.7), ("slow", 0.3)],
     },
 };

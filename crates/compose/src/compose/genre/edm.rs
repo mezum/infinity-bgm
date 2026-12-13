@@ -1,8 +1,8 @@
 //! ジャンル edm の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, OFF2,
-    RhythmDef, Valley,
+    Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
+    HarmonyDef, OFF2, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -75,5 +75,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         accent_scale: 1.15,
         accents: &[("332", 0.3), ("dot8", 0.2), ("stop", 0.3), ("8th", 0.2)],
         drums: Some([HAT16, HAT8, CLAP, OFF2, &["perc_tribal", "perc_tribal2"]]),
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.55), ("slow", 0.25), ("push", 0.2)],
     },
 };

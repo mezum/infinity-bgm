@@ -1,8 +1,8 @@
 //! ジャンル house の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, OFF,
-    RhythmDef, Valley,
+    Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
+    HarmonyDef, OFF, RhythmDef, Valley,
 };
 use crate::score::Scale::{self, *};
 
@@ -89,5 +89,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             OFF,
             &["perc_house", "perc_house2", "perc_house3"],
         ]),
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.5), ("slow", 0.25), ("push", 0.25)],
     },
 };
