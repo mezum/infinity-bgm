@@ -84,7 +84,7 @@ const P_ORCH_RIFF: f64 = 0.4;
 /// 8 小節フレーズの頭、シンセリフの 4・8 小節目の 4 拍目 (モチーフの終わりの音への合いの手)。乱数は専用の系列
 pub(super) fn orch_hits(b: &mut Builder, p: &Plan) {
     // EDM・トランス・ニューディスコの orch トラックは合いの手 (`orch_fills`) とその後の頭の 1 発だけ
-    if !b.has(Fx::OrchHit.track()) || p.genre != Genre::Eurobeat {
+    if !b.has(Fx::OrchHit.track()) || family(p.genre) != Family::Euro {
         return;
     }
     let mut rng = Rng::new(p.seed, "orch");

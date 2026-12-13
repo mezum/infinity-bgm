@@ -11,8 +11,7 @@
 //!   全組み合わせのソロの RMS はテスト `lead_layers_sane` で見る
 
 use super::{adsr, route, synth};
-use crate::Genre;
-use crate::compose::{Builder, Part, Plan, Rng};
+use crate::compose::{Builder, Family, Part, Plan, Rng, family};
 use crate::fx::FxSpec;
 use crate::score::{Follow, Instrument, Track};
 use crate::synth::{EnvParams, FilterMode, ModDst, ModSrc, Preset, SynthParams, Wave};
@@ -713,7 +712,7 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     let Some(li) = b.tracks.iter().position(|x| x.name == "lead") else {
         return;
     };
-    if p.genre == Genre::Chiptune
+    if family(p.genre) == Family::Chip
         && let Track {
             inst: Instrument::Synth(s),
             volume,

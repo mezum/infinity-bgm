@@ -45,9 +45,9 @@ pub const TOO_SIMILAR: f64 = 0.5;
 /// 避けようとすると毎回上限近くまで作曲するので比べない。ユーロビートは刻みの候補が少ない (ドロップで 6 通り程度。
 /// `RhythmDef::drums`) ので直近 2 曲だけ (docs/variety.md 10 章)。登録簿に無いジャンルの譜面は 5
 pub fn drums_recent(g: GenreId) -> usize {
-    match Genre::of(g) {
-        Some(Genre::Chiptune) => 0,
-        Some(Genre::Eurobeat) => 2,
+    match Genre::of(g).map(super::family) {
+        Some(super::Family::Chip) => 0,
+        Some(super::Family::Euro) => 2,
         _ => 5,
     }
 }
