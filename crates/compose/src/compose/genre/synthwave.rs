@@ -2,7 +2,7 @@
 
 use super::{
     Arc, BACK, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HarmonyDef,
-    KEEP, KickTune, OFF2, Perc, ProgDef, RhythmDef, SoundDef, Valley,
+    IntroKind, KEEP, KickTune, OFF2, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -73,6 +73,21 @@ pub(super) const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.1),
             ],
         }),
+        intros: &[
+            (IntroKind::Standard, 0.3),
+            (IntroKind::DrumsFirst, 0.25),
+            (IntroKind::FilterOpen, 0.25),
+            (IntroKind::Teaser, 0.2),
+        ],
+        outros: &[
+            (OutroKind::Strip, 0.15),
+            (OutroKind::FilterClose, 0.2),
+            (OutroKind::BeatOnly, 0.1),
+            (OutroKind::Motif, 0.2),
+            (OutroKind::Ambient, 0.15),
+            (OutroKind::Cadence, 0.1),
+            (OutroKind::HalfTime, 0.1),
+        ],
     },
     rhythm: RhythmDef {
         // シンセウェーブ: 16 分の同音連打が主。8 分のオクターブ交互も

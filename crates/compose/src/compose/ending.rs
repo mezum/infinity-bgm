@@ -63,85 +63,9 @@ impl IntroKind {
 
 /// 曲ごとにイントロとアウトロの型を選ぶ
 pub(super) fn pick(rng: &mut Rng, g: Genre) -> (IntroKind, OutroKind) {
-    use IntroKind as I;
-    use OutroKind as O;
-    let intro = *rng.weighted(match g {
-        Genre::Chiptune => &[(I::Standard, 1.0)][..],
-        Genre::Eurobeat => &[
-            (I::Standard, 0.5),
-            (I::DrumsFirst, 0.25),
-            (I::FilterOpen, 0.25),
-        ],
-        // テクノ・サイケデリックトランス: フィルタを開いていく入りとドラムから積む入りが多い (レイヤーの出入りとフィルタで展開する)
-        Genre::Techno | Genre::Psytrance => &[
-            (I::Standard, 0.2),
-            (I::DrumsFirst, 0.35),
-            (I::FilterOpen, 0.35),
-            (I::Teaser, 0.1),
-        ],
-        // ニューディスコ: フィルタを開いていく入り (フレンチ・タッチ) が主
-        Genre::NuDisco => &[
-            (I::Standard, 0.2),
-            (I::DrumsFirst, 0.25),
-            (I::FilterOpen, 0.45),
-            (I::Teaser, 0.1),
-        ],
-        _ => &[
-            (I::Standard, 0.3),
-            (I::DrumsFirst, 0.25),
-            (I::FilterOpen, 0.25),
-            (I::Teaser, 0.2),
-        ],
-    });
-    let outro = *rng.weighted(match g {
-        Genre::Chiptune => &[(O::Strip, 0.4), (O::Cadence, 0.35), (O::HalfTime, 0.25)][..],
-        // ユーロビートはリフで終わる (Motif 相当は常に入る) ので、キメと抜きを多めに
-        Genre::Eurobeat => &[
-            (O::Strip, 0.25),
-            (O::Cadence, 0.35),
-            (O::FilterClose, 0.2),
-            (O::HalfTime, 0.2),
-        ],
-        Genre::House | Genre::DeepHouse => &[
-            (O::Strip, 0.2),
-            (O::BeatOnly, 0.25),
-            (O::FilterClose, 0.25),
-            (O::Motif, 0.15),
-            (O::Ambient, 0.15),
-        ],
-        // ダブステップ: 元からハーフタイムなので、他ジャンル用のハーフタイムの終わり方は使わない
-        Genre::Dubstep => &[
-            (O::Strip, 0.25),
-            (O::FilterClose, 0.25),
-            (O::BeatOnly, 0.2),
-            (O::Motif, 0.15),
-            (O::Ambient, 0.15),
-        ],
-        // テクノ: ビートを保って抜いていく (キメ・ハーフタイムで終わらない。DJ が次の曲を重ねやすい)
-        // ニューディスコ: フィルタを閉じていく終わりが主 (4 つ打ちを保つ。キメ・ハーフタイムで終わらない)
-        Genre::NuDisco => &[
-            (O::Strip, 0.2),
-            (O::FilterClose, 0.35),
-            (O::BeatOnly, 0.2),
-            (O::Motif, 0.1),
-            (O::Ambient, 0.15),
-        ],
-        Genre::Techno | Genre::Psytrance => &[
-            (O::Strip, 0.25),
-            (O::FilterClose, 0.3),
-            (O::BeatOnly, 0.3),
-            (O::Motif, 0.15),
-        ],
-        _ => &[
-            (O::Strip, 0.15),
-            (O::FilterClose, 0.2),
-            (O::BeatOnly, 0.1),
-            (O::Motif, 0.2),
-            (O::Ambient, 0.15),
-            (O::Cadence, 0.1),
-            (O::HalfTime, 0.1),
-        ],
-    });
+    let d = &g.def().form;
+    let intro = *rng.weighted(d.intros);
+    let outro = *rng.weighted(d.outros);
     (intro, outro)
 }
 

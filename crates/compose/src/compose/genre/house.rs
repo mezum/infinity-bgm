@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KickTune, OFF, Perc, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, IntroKind, KickTune, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -69,6 +69,19 @@ pub(super) const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.05),
             ],
         }),
+        intros: &[
+            (IntroKind::Standard, 0.3),
+            (IntroKind::DrumsFirst, 0.25),
+            (IntroKind::FilterOpen, 0.25),
+            (IntroKind::Teaser, 0.2),
+        ],
+        outros: &[
+            (OutroKind::Strip, 0.2),
+            (OutroKind::BeatOnly, 0.25),
+            (OutroKind::FilterClose, 0.25),
+            (OutroKind::Motif, 0.15),
+            (OutroKind::Ambient, 0.15),
+        ],
     },
     rhythm: RhythmDef {
         bass: &[

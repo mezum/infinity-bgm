@@ -2,7 +2,8 @@
 
 use super::{
     Arc, BACK, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, KickTune, OFF, Perc, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, IntroKind, KEEP, KickTune, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef,
+    Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -70,6 +71,22 @@ pub(super) const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.1),
             ],
         }),
+        // ニューディスコ: フィルタを開いていく入り (フレンチ・タッチ) が主
+        intros: &[
+            (IntroKind::Standard, 0.2),
+            (IntroKind::DrumsFirst, 0.25),
+            (IntroKind::FilterOpen, 0.45),
+            (IntroKind::Teaser, 0.1),
+        ],
+        // テクノ: ビートを保って抜いていく (キメ・ハーフタイムで終わらない。DJ が次の曲を重ねやすい)
+        // ニューディスコ: フィルタを閉じていく終わりが主 (4 つ打ちを保つ。キメ・ハーフタイムで終わらない)
+        outros: &[
+            (OutroKind::Strip, 0.2),
+            (OutroKind::FilterClose, 0.35),
+            (OutroKind::BeatOnly, 0.2),
+            (OutroKind::Motif, 0.1),
+            (OutroKind::Ambient, 0.15),
+        ],
     },
     rhythm: RhythmDef {
         // ニューディスコ: オクターブを跳ねるベースが主 (8 分の交互・16 分のシンコペーション・スラップ風)、時々ファンク

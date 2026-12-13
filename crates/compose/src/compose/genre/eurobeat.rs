@@ -1,8 +1,8 @@
 //! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, KickTune, OFF, Perc,
-    ProgDef, RhythmDef, SoundDef,
+    CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, IntroKind, KickTune, OFF,
+    OutroKind, Perc, ProgDef, RhythmDef, SoundDef,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -33,6 +33,18 @@ pub(super) const DEF: GenreDef = GenreDef {
         gap_fills: &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],
         long_swell: false,
         dance: None,
+        intros: &[
+            (IntroKind::Standard, 0.5),
+            (IntroKind::DrumsFirst, 0.25),
+            (IntroKind::FilterOpen, 0.25),
+        ],
+        // ユーロビートはリフで終わる (Motif 相当は常に入る) ので、キメと抜きを多めに
+        outros: &[
+            (OutroKind::Strip, 0.25),
+            (OutroKind::Cadence, 0.35),
+            (OutroKind::FilterClose, 0.2),
+            (OutroKind::HalfTime, 0.2),
+        ],
     },
     rhythm: RhythmDef {
         // 裏打ち (オフビート) が基本。オクターブ系は時々

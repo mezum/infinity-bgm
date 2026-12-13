@@ -2,7 +2,8 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, KickTune, OFF2, Perc, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, IntroKind, KEEP, KickTune, OFF2, OutroKind, Perc, ProgDef, RhythmDef, SoundDef,
+    Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -66,6 +67,19 @@ pub(super) const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.1),
             ],
         }),
+        // テクノ・サイケデリックトランス: フィルタを開いていく入りとドラムから積む入りが多い (レイヤーの出入りとフィルタで展開する)
+        intros: &[
+            (IntroKind::Standard, 0.2),
+            (IntroKind::DrumsFirst, 0.35),
+            (IntroKind::FilterOpen, 0.35),
+            (IntroKind::Teaser, 0.1),
+        ],
+        outros: &[
+            (OutroKind::Strip, 0.25),
+            (OutroKind::FilterClose, 0.3),
+            (OutroKind::BeatOnly, 0.3),
+            (OutroKind::Motif, 0.15),
+        ],
     },
     rhythm: RhythmDef {
         // テクノ: 裏打ち・ローリング (16 分の裏)、時々アシッド

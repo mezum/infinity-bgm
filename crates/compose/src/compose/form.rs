@@ -6,6 +6,7 @@
 //! 曲の長さ (2:00〜5:00) を満たすまで引き直す。セクションは 8 / 16 / 32 小節だけなので、開始小節は常に 8 の倍数 + 1。
 //! 変奏の音は [`vary`] が編曲の後に付ける (セクション内の装飾だけで、セクションの境界は変えない)
 
+use super::ending::{IntroKind, OutroKind};
 use super::{Builder, Family, Genre, Part, Part::*, Plan, Rng, family};
 use crate::fx::FxSpec;
 use crate::score::{Placement, Pos};
@@ -63,6 +64,10 @@ pub(crate) struct FormDef {
     pub(crate) gap_fills: &'static [(GapFill, f64)],
     /// フィルのリバースの吸い込みを半拍以上にする
     pub(crate) long_swell: bool,
+    /// イントロの型の重み (ending.rs の `pick`)
+    pub(crate) intros: &'static [(IntroKind, f64)],
+    /// アウトロの型の重み
+    pub(crate) outros: &'static [(OutroKind, f64)],
     /// dance の文法 ([`dance`]) の確率 (系統が dance のジャンルだけ)
     pub(crate) dance: Option<DanceForm>,
 }

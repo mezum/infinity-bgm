@@ -1,8 +1,8 @@
 //! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, KickTune, Perc,
-    ProgDef, RhythmDef, SoundDef, Valley,
+    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, IntroKind,
+    KickTune, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -64,6 +64,20 @@ pub(super) const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.1),
             ],
         }),
+        intros: &[
+            (IntroKind::Standard, 0.3),
+            (IntroKind::DrumsFirst, 0.25),
+            (IntroKind::FilterOpen, 0.25),
+            (IntroKind::Teaser, 0.2),
+        ],
+        // ダブステップ: 元からハーフタイムなので、他ジャンル用のハーフタイムの終わり方は使わない
+        outros: &[
+            (OutroKind::Strip, 0.25),
+            (OutroKind::FilterClose, 0.25),
+            (OutroKind::BeatOnly, 0.2),
+            (OutroKind::Motif, 0.15),
+            (OutroKind::Ambient, 0.15),
+        ],
     },
     rhythm: RhythmDef {
         // ダブステップ: ウォブルの長い音 (打ち直しの位置とオクターブの跳躍で 3 種)
