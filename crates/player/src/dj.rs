@@ -15,7 +15,7 @@ use crate::render::{Ctx, RenderMeta, SAMPLE_RATE, render};
 use crate::score::{GenreId, Score};
 use crate::stretch::{Onset, Stretcher};
 use crate::synth::{FilterMode, Svf};
-use ibgm_sdk::dj::{self as sdk, Automation as Auto, Bars, FADE, Fit, FxReq, Pos, ramp, smooth};
+use ibgm_sdk::dj::{self as sdk, Automation as Auto, Bars, FADE, Fit, FxReq, Pos, smooth};
 use ibgm_sdk::{ParamMap, Registry};
 use std::fmt;
 use std::sync::{Arc, LazyLock};
@@ -393,15 +393,11 @@ impl TransitionKind {
         Self::ALL.into_iter().find(|k| k.name() == s)
     }
 
-    /// 繋ぎの設計図 (SDK の trait)。登録簿へ移した種類は登録簿から、残りは [`Legacy`]
+    /// 繋ぎの設計図 (SDK の trait、登録簿の種類)
     fn def(self) -> &'static dyn sdk::TransitionKind {
-        match self {
-            TransitionKind::Scratch => &Legacy(TransitionKind::Scratch),
-            TransitionKind::Roll => &Legacy(TransitionKind::Roll),
-            _ => registry()
-                .transition(self.name())
-                .expect("組み込みの繋ぎ方は登録簿にある"),
-        }
+        registry()
+            .transition(self.name())
+            .expect("組み込みの繋ぎ方は登録簿にある")
     }
 
     /// 繋ぎの区分 (作曲で次の曲のテンポ・キーをどこまで合わせるか)
@@ -433,133 +429,6 @@ pub fn registry() -> &'static Registry {
     });
     &R
 }
-
-/// まだ登録簿へ移していない組み込みの種類 (段 6 の移行の途中。移し終えたら消す)
-struct Legacy(TransitionKind);
-
-impl sdk::TransitionKind for Legacy {
-    fn name(&self) -> &str {
-        self.0.name()
-    }
-    fn label(&self) -> &str {
-        match self.0 {
-            TransitionKind::Scratch => "スクラッチ",
-            _ => "ロール",
-        }
-    }
-    fn link(&self) -> sdk::Link {
-        sdk::Link::Clean
-    }
-    fn auto(&self) -> bool {
-        true
-    }
-    fn weight(&self, _f: &Fit) -> f64 {
-        match self.0 {
-            TransitionKind::Scratch => 1.3,
-            _ => 1.0,
-        }
-    }
-    fn lens(&self, q: &Bars) -> Vec<usize> {
-        match self.0 {
-            // roll のループ長 (小節): 2 小節 (2 → 1 → 1/2 → … と詰める)。1 小節ループ (1 → 1/2 → …) は急に変わって聞こえるので、
-            // 2 小節が取れない位置 (スキップで奇数小節から・B のセットアップが短い) だけ。`--loop-bars` の固定は最優先
-            TransitionKind::Roll => q.loop_bars.into_iter().chain([2, 1]).collect(),
-            _ => vec![0],
-        }
-    }
-    fn start(&self, q: &Bars, _len: usize) -> usize {
-        match self.0 {
-            TransitionKind::Scratch => q.mix_out - 1,
-            _ => q.mix_out,
-        }
-    }
-    fn fits(&self, q: &Bars, s: usize, n: usize) -> bool {
-        match self.0 {
-            TransitionKind::Scratch => s < q.bars,
-            // ループする区間 (開始小節からの n 小節) がフレーズ境界に揃い、ロール全体 (2n 小節) が
-            // B のセットアップに収まる (B は 9 小節目の 2n 小節前から無音で走らせたことにする)
-            _ => {
-                let room = q.b_setup;
-                s.is_multiple_of(n) && s + n <= q.bars && (room == 0 || 2 * n <= room)
-            }
-        }
-    }
-    fn span(&self, bl: f64, len: usize, _overlap: f64, hold: f64) -> (f64, f64) {
-        match self.0 {
-            TransitionKind::Scratch => (bl, bl + 2.0 * FADE),
-            _ => {
-                let n: f64 = roll_phases(len.max(1), hold > 0.0)
-                    .iter()
-                    .map(|&(l, r)| l * r)
-                    .sum();
-                let enter = hold + n * bl;
-                (enter, enter + 2.0 * FADE)
-            }
-        }
-    }
-    fn holds(&self) -> bool {
-        self.0 == TransitionKind::Roll
-    }
-    fn filters(&self) -> [Option<FxReq>; 2] {
-        match self.0 {
-            TransitionKind::Roll => [Some(LEGACY_HP), None],
-            _ => [None, None],
-        }
-    }
-    fn automation(&self, p: &Pos, u: &mut Auto) {
-        let (x, bl) = (p.x, p.bl);
-        let cut = 1.0 - ramp(x, p.enter, p.enter + FADE);
-        match self.0 {
-            TransitionKind::Scratch => u.g[0] = cut * (1.0 - 0.5 * ramp(x, 0.75 * bl, bl)),
-            _ => {
-                u.g[0] = cut;
-                u.cut[0] = 20.0 * 30f32.powf(ramp(x, p.hold, p.enter));
-            }
-        }
-    }
-    fn moves(&self) -> bool {
-        true
-    }
-    fn a_pos(&self, p: &Pos) -> f64 {
-        let (x, bl) = (p.x, p.bl);
-        if self.0 == TransitionKind::Roll {
-            // 開始小節 (次のセクションの頭) から len 小節をループ。hold 以降はループの頭を保ったまま長さを半分ずつ詰める
-            let lb = p.len as f64;
-            let ls = p.a0;
-            if x < p.hold {
-                return ls + x.rem_euclid(lb * bl);
-            }
-            let mut y = x - p.hold;
-            for (len, rep) in roll_phases(p.len, p.hold > 0.0) {
-                let len = len * bl;
-                if y < len * rep {
-                    return ls + y.rem_euclid(len);
-                }
-                y -= len * rep;
-            }
-            return ls + y;
-        }
-        if x < p.enter {
-            // 掴む瞬間に速度が 1 → 0 へ飛ぶと、小節頭のアタックが 1 サンプルで止まってクリックになる。
-            // 最初の GRAB 拍で等速からスクラッチの動きへ滑らかに移す
-            const GRAB: f64 = 0.1;
-            let w = smooth(ramp(x, 0.0, GRAB)) as f64;
-            p.a0 + x * (1.0 - w) + w * scratch(x, bl)
-        } else {
-            p.a0 + x
-        }
-    }
-}
-
-/// A のデッキのハイパス (ロール)
-const LEGACY_HP: FxReq = FxReq {
-    kind: "filter",
-    params: &[
-        ("mode", ibgm_sdk::Param::Text("hp")),
-        ("cutoff", ibgm_sdk::Param::Num(20.0)),
-        ("reso", ibgm_sdk::Param::Num(0.25)),
-    ],
-};
 
 impl fmt::Display for TransitionKind {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -1058,24 +927,6 @@ fn span(kind: TransitionKind, a: &Song, bar: usize, len: usize) -> (f64, f64, f6
     (a0, bl, enter, end)
 }
 
-/// ループロールの段階 (ループ長 (小節), 回数)。L 小節 → L/2 → … → 1/16 小節とループの頭を保ったまま詰める。
-/// 1 小節以上は 1 回ずつ、その先は 1 小節分 (1/2, 1/4, 1/8 ×1, 1/16 ×2)。合計は 2L 小節 (L=1: 2, 2: 4, 4: 8) で、
-/// B はセットアップの最後の 2L 小節を無音で走らせた位置 (= 9 小節目の 2L 小節前) にいて、ロールの終わりに 9 小節目の頭が来る。
-/// `waited` なら待ちのループで L 小節を聞かせ済みなので L/2 から
-fn roll_phases(l: usize, waited: bool) -> Vec<(f64, f64)> {
-    let mut v = vec![];
-    let mut len = l as f64;
-    while len >= 1.0 {
-        v.push((len, 1.0));
-        len /= 2.0;
-    }
-    v.extend([(0.5, 1.0), (0.25, 1.0), (0.125, 1.0), (0.0625, 2.0)]);
-    if waited {
-        v.remove(0);
-    }
-    v
-}
-
 /// A の CUE マーカー (曲のフレーム): OUT = トランジション開始、END = A が抜ける位置
 /// (重なる種類は終了、エコー / リバーブは B が入る位置。位置が飛ぶスクラッチ / ロールとカットは無し)
 fn out_cues(link: Link, a: &Song, a0: f64, enter: f64, end: f64) -> Vec<(f64, &'static str)> {
@@ -1087,43 +938,6 @@ fn out_cues(link: Link, a: &Song, a0: f64, enter: f64, end: f64) -> Vec<(f64, &'
     };
     v.push((a.frame_at_beat(a0 + to), "END"));
     v
-}
-
-/// スクラッチの最後の回転 (逆に弾いたレコードが止まるまで) の長さ (A の拍)。
-/// 16 分のこすりの山 (速度 0) から始まるように 1/32 拍単位で 1.1 拍に近い値
-const SPIN: f64 = 1.125;
-/// 最後の回転の弾いた瞬間の速さ (倍、負 = 逆回転)。ここから 0 まで落ちる
-const SPIN_SPEED: f64 = -3.0;
-
-/// スクラッチの動き。x = 掴んでからの A の拍、bl = 1 小節の拍数。戻り値は掴んだ位置からのずれ (拍)。
-/// 小節の最後の [`SPIN`] 拍が最後の回転で、それより前はこすり ([`rub`]) をそのまま使う
-fn scratch(x: f64, bl: f64) -> f64 {
-    let rub = |x: f64| rub(x * 4.0 / bl) * bl / 4.0;
-    let s = (bl - SPIN).max(0.0);
-    if x < s {
-        rub(x)
-    } else {
-        rub(s) + SPIN * spin((x - s) / SPIN)
-    }
-}
-
-/// こすり (4/4 の 1 小節を u = 0〜4 拍で表す)。戻り値は掴んだ位置からのずれ (拍)
-fn rub(u: f64) -> f64 {
-    use std::f64::consts::TAU;
-    if u < 2.0 {
-        // 8 分ごとのベイビースクラッチ (前後に 1/4 拍、最大 1.6 倍速)
-        0.25 * (1.0 - (TAU * u / 0.5).cos()) / 2.0
-    } else {
-        // 16 分で細かく
-        0.125 * (1.0 - (TAU * u / 0.25).cos()) / 2.0
-    }
-}
-
-/// 最後の回転の進み (p = 0〜1 は回転の中の割合、戻り値は SPIN 拍あたりの拍)。
-/// 速さは SPIN_SPEED から 0 へ直線で落ちる (一定の摩擦で止まるターンテーブルの減速。音程も直線で下がる)
-fn spin(p: f64) -> f64 {
-    let p = p.clamp(0.0, 1.0);
-    SPIN_SPEED * (p - p * p / 2.0)
 }
 
 // ---------------------------------------------------------------------------
@@ -2131,7 +1945,8 @@ mod tests {
     use super::*;
     use crate::compose::Genre;
     use crate::render::{KeyMark, SectionMark, TempoMark};
-    use ibgm_transitions::long_mix_eq;
+    use ibgm_sdk::dj::ramp;
+    use ibgm_transitions::{SPIN, SPIN_SPEED, long_mix_eq, roll_phases, rub, scratch};
     use std::sync::OnceLock;
 
     const NEON: &str = include_str!("../../../tests/fixtures/neon_highway.yaml");

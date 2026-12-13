@@ -1937,6 +1937,19 @@ pub struct FxReq { pub kind: &'static str, pub params: &'static [(&'static str, 
 - 4: `TransitionKind` (enum) を登録簿の種類を指す値に替え、GUI の表示名 (ui.rs の `kind_label`)・USAGE の一覧・`--transition` を登録簿から出す。
   最初の第三者の形のプラグインを `crates/plugins/` に (自動選択に入れない)。一時テストを消す。
 
+#### 4.1.24 段 6 の実施の記録 (区切り 2・3: 残りの 5 種の移行と `Legacy` の削除)
+
+- 区切り 2: `cut`・`reverb_out`・`long_mix` を `ibgm-transitions` へ。`long_mix_eq` (アイソレータの入れ替え) と reverb_out の音量の釣り合いの定数も一緒に移した。
+- 区切り 3: `scratch`・`roll` を移し、`Legacy` を消した。スクラッチの動き (`scratch`・`rub`・`spin`・`SPIN`・`SPIN_SPEED`) と
+  ロールの段階 (`roll_phases`) も crate へ (dj.rs のテストが使うので `pub`)。
+- これで 7 種すべてが登録簿にあり、`TransitionKind::def()` は登録簿を名前で引くだけ。登録順 (`KINDS`) は今の `ALL` と同じ並びにした
+  (区切り 4 で候補の並びを登録順にしても自動選択が変わらないように)。
+- 次の曲が間に合わないときのループで待つ繋ぎは、まだ enum の `TransitionKind::Roll` から登録簿の `roll` を引く (区切り 4 で名前で引く形に)。
+- 確かめ方: 各区切りで `scripts/baseline.sh compare` が 256 一致、`stage6_golden` が変更前の 12395 行と一致、`dj::`・`engine::` のテスト。
+  区切り 3 の後に `play --device null --seed 1 --stop-after 20` の繋ぎの列が変更前と同じ。
+- 気づいたこと (変えていない): roll の `a_pos` はサンプルごとに `roll_phases` を呼び、そのたびに小さな `Vec` を確保している (変更前から。
+  ミキサーのスレッドで、ロールの後半だけ)。直すなら配列を返す形にする (値は同じ)。
+
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
 crate_split.md 4.1 を、11 ジャンル・明るさ・`--after` の連鎖まで広げたもの。`scripts/baseline.sh` の 1 コマンドで回す
