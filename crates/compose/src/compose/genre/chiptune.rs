@@ -2,7 +2,7 @@
 
 use super::{
     ChainDef, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, IntroKind,
-    Inversion, KickTune, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tex,
+    Inversion, KickTune, Lift, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tex,
     lead_layers,
 };
 use crate::score::Scale::{self, *};
@@ -89,6 +89,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             skip: &[],
         }),
         hook_colors: 0.6,
+        // 最後の主題 A (再現) の頭で必ず上げる
+        lift: Lift::Last,
     },
     progs: ProgDef {
         minor: &[

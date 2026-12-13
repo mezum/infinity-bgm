@@ -10,6 +10,16 @@ use super::{Family, Rng, family};
 use crate::Genre;
 use crate::score::{Chord, Scale};
 
+/// 上げる転調をするか
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Lift {
+    Never,
+    /// 最後の山 (ダンス系・ユーロビートは最後のドロップ、チップは最後の主題 A) で必ず
+    Last,
+    /// ドロップが 2 つ以上あるとき、この確率 (明るさの設定で増減) で最後のドロップで
+    Chance(f64),
+}
+
 /// ジャンルごとの和声の表 ([`super::GenreDef::harmony`])
 #[derive(Debug)]
 pub(crate) struct HarmonyDef {
@@ -25,6 +35,8 @@ pub(crate) struct HarmonyDef {
     pub(crate) builds: &'static [(&'static str, f64)],
     /// サビの素材に借用和音・変化和音を 1 つ入れる確率 (0 は入れない。乱数も引かない)
     pub(crate) hook_colors: f64,
+    /// 上げる転調 (曲の最後の山の頭で)
+    pub(crate) lift: Lift,
     /// 転回形の文法 (inversion.rs。None は転回形にしない)
     pub(crate) inversion: Option<super::inversion::Inversion>,
 }

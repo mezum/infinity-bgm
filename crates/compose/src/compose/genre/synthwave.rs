@@ -2,8 +2,8 @@
 
 use super::{
     Arc, BACK, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
-    HarmonyDef, IntroKind, KEEP, KickTune, Mo, OFF2, OutroKind, Perc, ProgDef, RhythmDef, SoundDef,
-    Tex, Valley, lead_layers,
+    HarmonyDef, IntroKind, KEEP, KickTune, Lift, Mo, OFF2, OutroKind, Perc, ProgDef, RhythmDef,
+    SoundDef, Tex, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -135,6 +135,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         inversion: None,
         hook_colors: 0.4,
+        // 最後のサビで上げる (80 年代のポップの転調)
+        lift: Lift::Chance(0.25),
     },
     progs: ProgDef {
         // シンセウェーブ: 短調の i–bVII–bVI–bVII・アンダルシア終止 (i–VII–VI–V)、長調の I–V–vi–IV・50 年代進行 (I–vi–IV–V)

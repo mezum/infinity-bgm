@@ -2,8 +2,8 @@
 
 use super::{
     Arc, CLAP, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
-    HAT16, HarmonyDef, IntroKind, Inversion, KickTune, Mo, Motion, OFF, OutroKind, Perc, ProgDef,
-    RhythmDef, SoundDef, Tex, Valley, lead_layers,
+    HAT16, HarmonyDef, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OFF, OutroKind, Perc,
+    ProgDef, RhythmDef, SoundDef, Tex, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -138,6 +138,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             skip: &[],
         }),
         hook_colors: 0.6,
+        lift: Lift::Chance(0.15),
     },
     progs: ProgDef {
         minor: &[

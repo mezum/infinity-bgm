@@ -1195,31 +1195,19 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
     // 上げる転調は明るく聞こえるので、明るさの設定でダンス系の転調の確率を変える (とても暗いでは上げない)
     let up = |p: f64| lean.map_or(p, |l| (p * (1.0 + 0.5 * l)).clamp(0.0, 0.6));
 
-    // 転調: ユーロビートは最後のサビ、チップチューンは最後の主題 A で必ず上げる。他は時々 (docs 1.3 / 2.3 / 3.3)
+    // 上げる転調 (`HarmonyDef::lift`): ユーロビートは最後のサビ、チップチューンは最後の主題 A で必ず上げる。他は時々 (docs 1.3 / 2.3 / 3.3)
     let drops = secs.iter().filter(|s| s.part == Drop).count();
-    let target = match genre {
-        Genre::Eurobeat => secs.iter().rposition(|s| s.part == Drop),
-        // 最後の主題 A (再現) の頭。以前は主題 A の 2 回目で、曲の前半で上がることがあった
-        Genre::Chiptune => secs.iter().rposition(|s| s.part == ThemeA),
-        // ニューディスコも最後のドロップで時々上げる (ディスコの転調)
-        Genre::House | Genre::NuDisco if drops > 1 && rng.chance(up(0.15)) => {
-            secs.iter().rposition(|s| s.part == Drop)
+    let peak = if family(genre) == Family::Chip {
+        ThemeA
+    } else {
+        Drop
+    };
+    let target = match genre.def().harmony.lift {
+        harmony::Lift::Last => secs.iter().rposition(|s| s.part == peak),
+        harmony::Lift::Chance(p) if drops > 1 && rng.chance(up(p)) => {
+            secs.iter().rposition(|s| s.part == peak)
         }
-        // シンセウェーブも最後のサビで上げる (80 年代のポップの転調)
-        Genre::Trance | Genre::Edm | Genre::Synthwave if drops > 1 && rng.chance(up(0.25)) => {
-            secs.iter().rposition(|s| s.part == Drop)
-        }
-        // テクノ・ディープハウスは転調しない (同じキーの反復とフィルタの開閉で展開する)。ダブステップも
-        // (ウォブルとサブのベースの高さを曲の間で変えない)
-        Genre::House
-        | Genre::Trance
-        | Genre::Edm
-        | Genre::Techno
-        | Genre::DeepHouse
-        | Genre::Dubstep
-        | Genre::Synthwave
-        | Genre::NuDisco
-        | Genre::Psytrance => None,
+        _ => None,
     };
     let dance = family(genre) == Family::Dance;
     // ダンス系でドロップが続く (ダブルドロップ) ときは、続きの 2 つ目ではなく最初のドロップの頭 (ビルドの後) で上げる

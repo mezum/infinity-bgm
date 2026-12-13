@@ -2,8 +2,8 @@
 
 use super::{
     Arc, BACK, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
-    HAT16, HarmonyDef, IntroKind, Inversion, KEEP, KickTune, Mo, Motion, OFF, OutroKind, Perc,
-    ProgDef, RhythmDef, SoundDef, Tex, Valley, lead_layers,
+    HAT16, HarmonyDef, IntroKind, Inversion, KEEP, KickTune, Lift, Mo, Motion, OFF, OutroKind,
+    Perc, ProgDef, RhythmDef, SoundDef, Tex, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -142,6 +142,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             skip: &[],
         }),
         hook_colors: 0.4,
+        // 最後のドロップで時々上げる (ディスコの転調)
+        lift: Lift::Chance(0.15),
     },
     progs: ProgDef {
         // ニューディスコ: 7 度の和音を主にした 1 小節ずつの循環 (ii7–V–Imaj7、i7–iv のヴァンプ)。彩りの入る小節は

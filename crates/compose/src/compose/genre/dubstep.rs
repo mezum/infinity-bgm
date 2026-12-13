@@ -2,8 +2,8 @@
 
 use super::{
     Arc, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef,
-    IntroKind, KickTune, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tex, Valley,
-    lead_layers,
+    IntroKind, KickTune, Lift, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tex,
+    Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -119,6 +119,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         inversion: None,
         hook_colors: 0.4,
+        // 転調しない (ウォブルとサブのベースの高さを曲の間で変えない)
+        lift: Lift::Never,
     },
     progs: ProgDef {
         // ダブステップ (メロディック寄り): 1 小節ずつの 4 和音の循環 (i–VI–iv–VII など)。ウォブルベースが根音を追う

@@ -2,7 +2,7 @@
 
 use super::{
     Arc, CLAP, ChainDef, DanceForm, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
-    HAT16, HarmonyDef, IntroKind, KEEP, KickTune, Mo, Motion, OFF, OutroKind, Perc, ProgDef,
+    HAT16, HarmonyDef, IntroKind, KEEP, KickTune, Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef,
     RhythmDef, SoundDef, Tex, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
@@ -131,6 +131,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         inversion: None,
         // 借用和音を入れない (和音の停滞と、シーケンスをスケール内の音だけにする)
         hook_colors: 0.0,
+        lift: Lift::Never,
     },
     progs: ProgDef {
         minor: &[

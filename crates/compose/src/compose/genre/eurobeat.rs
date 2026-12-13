@@ -2,8 +2,8 @@
 
 use super::{
     CLAP, ChainDef, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef,
-    IntroKind, Inversion, KickTune, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef,
-    Tex, lead_layers,
+    IntroKind, Inversion, KickTune, Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef,
+    SoundDef, Tex, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -98,6 +98,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             skip: &[],
         }),
         hook_colors: 0.6,
+        // 最後のサビで必ず上げる
+        lift: Lift::Last,
     },
     progs: ProgDef {
         // ユーロビート: 短調は VI–VII–v–i (平行長調の王道進行)・i–VI–VII–III (平行長調の小室進行)、長調は王道進行・小室進行・カノン進行

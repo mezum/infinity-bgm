@@ -6,7 +6,7 @@
 use super::Part;
 use super::ending::{IntroKind, OutroKind};
 use super::form::{Arc, DanceForm, FormDef, GapFill, Valley};
-use super::harmony::HarmonyDef;
+use super::harmony::{HarmonyDef, Lift};
 use super::inversion::Inversion;
 use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
 use super::sound::chains::{ChainDef, Echo, Mo, Tex};
