@@ -252,6 +252,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         // ディープハウス: 強め (59.4 / 60.9 %)。ベース・パーカッション (リム・コンガ)・スタブにも同じグルーヴを掛ける
         swing: Some((&[38.0, 39.0], &["hat", "shaker", "perc", "bass", "chords"])),
         ghost: false,
+        lead_alt: &[alt_rhodes, alt_wurli, alt_vibes],
         classic: None,
     },
     arrange: ArrangeDef {
@@ -672,4 +673,24 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     if cb != Some(a) {
         b.hold("pad", "filter.cutoff", a, 1400.0);
     }
+}
+
+/// 主旋律の替え (`SoundDef::lead_alt`): エレピ
+fn alt_rhodes() -> Instrument {
+    synth(Preset::Rhodes, |s| s.voices = 6)
+}
+
+/// 主旋律の替え: ウーリッツァー
+fn alt_wurli() -> Instrument {
+    synth(Preset::Wurli, |s| s.voices = 6)
+}
+
+/// 主旋律の替え: ビブラフォン風 (ベルの FM を浅く、減衰を長く)
+fn alt_vibes() -> Instrument {
+    synth(Preset::FmBell, |s| {
+        s.filter.cutoff = crate::compose::sound::BELL_LP;
+        s.fm_index *= 0.5;
+        (s.attack, s.decay, s.sustain, s.release) = (0.001, 1.8, 0.0, 1.0);
+        s.voices = 6;
+    })
 }

@@ -5,6 +5,8 @@ use super::{
     GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OutroKind, Perc,
     ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, lead_layers,
 };
+use crate::compose::sound::{adsr, synth};
+use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
@@ -189,6 +191,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         swing: None,
         ghost: false,
+        lead_alt: &[pulse12, duty_cycle],
         classic: None,
     },
     arrange: ArrangeDef {
@@ -222,3 +225,15 @@ pub(super) const DEF: GenreDef = GenreDef {
         build: None,
     },
 };
+
+/// 主旋律の替え (`SoundDef::lead_alt`): 2A03 の矩形波のデューティ違い (三角波はベースのチャンネル)
+fn pulse12() -> Instrument {
+    synth(Some(Preset::ChipPulse12), |s| {
+        adsr(s, 0.002, 0.2, 0.7, 0.12);
+    })
+}
+
+/// 主旋律の替え: デューティを動かす矩形波
+fn duty_cycle() -> Instrument {
+    synth(Some(Preset::ChipDutyCycle), |_| {})
+}

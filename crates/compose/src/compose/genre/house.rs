@@ -234,6 +234,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         // ハウス: 54.7 / 56.3 / 57.8 %。ハット・シェイカーだけ
         swing: Some((&[35.0, 36.0, 36.0, 37.0], &["hat", "shaker"])),
         ghost: false,
+        lead_alt: &[rhodes, organ, bell],
         classic: Some(&CLASSIC),
     },
     arrange: ArrangeDef {
@@ -332,5 +333,27 @@ fn vox() -> Instrument {
     synth(Some(Preset::ChoirPad), |s| {
         adsr(s, 0.06, 0.5, 0.9, 0.3);
         s.voices = 4;
+    })
+}
+
+/// 主旋律の替え (`SoundDef::lead_alt`): エレピ
+fn rhodes() -> Instrument {
+    synth(Some(Preset::Rhodes), |s| s.voices = 6)
+}
+
+/// 主旋律の替え: オルガン
+fn organ() -> Instrument {
+    synth(Some(Preset::HouseOrgan), |s| {
+        adsr(s, 0.005, 0.2, 0.8, 0.1);
+        s.voices = 6;
+    })
+}
+
+/// 主旋律の替え: ベル
+fn bell() -> Instrument {
+    synth(Some(Preset::FmBell), |s| {
+        s.filter.cutoff = BELL_LP;
+        adsr(s, 0.001, 1.2, 0.0, 0.8);
+        s.voices = 6;
     })
 }

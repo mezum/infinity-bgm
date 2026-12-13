@@ -53,6 +53,8 @@ pub(crate) struct SoundDef {
     pub(crate) swing: Option<(&'static [f64], &'static [&'static str])>,
     /// 無音のゴーストキック (`kick_sc`) を曲の半分で置き、キックが抜けるブレイクでもパッドをポンピングさせる
     pub(crate) ghost: bool,
+    /// 主旋律の一時的な音色替えの候補 (`lead_alt`)。空は替えない (lead がサビ / ドロップでしか鳴らないジャンル)
+    pub(crate) lead_alt: &'static [fn() -> Instrument],
     /// 旧 4 ジャンル (ハウス・トランス・EDM・ユーロビート) の音色の型 (None は `Hooks::tracks` で作るか使わない)
     pub(crate) classic: Option<&'static ClassicSound>,
 }
@@ -2580,42 +2582,8 @@ fn lead_alt(b: &mut Builder, p: &Plan) {
                 .iter()
                 .any(|s| pick(s) && s.at <= pl.at.bar && pl.at.bar < s.end())
     });
-    let opts: Vec<Instrument> = match p.genre.genre {
-        Genre::House => vec![
-            synth(Some(Preset::Rhodes), |s| s.voices = 6),
-            synth(Some(Preset::HouseOrgan), |s| {
-                adsr(s, 0.005, 0.2, 0.8, 0.1);
-                s.voices = 6;
-            }),
-            synth(Some(Preset::FmBell), |s| {
-                s.filter.cutoff = BELL_LP;
-                adsr(s, 0.001, 1.2, 0.0, 0.8);
-                s.voices = 6;
-            }),
-        ],
-        Genre::DeepHouse => vec![
-            synth(Some(Preset::Rhodes), |s| s.voices = 6),
-            synth(Some(Preset::Wurli), |s| s.voices = 6),
-            // ビブラフォン風: ベルの FM を浅く、減衰を長く
-            synth(Some(Preset::FmBell), |s| {
-                s.filter.cutoff = BELL_LP;
-                s.fm_index *= 0.5;
-                adsr(s, 0.001, 1.8, 0.0, 1.0);
-                s.voices = 6;
-            }),
-        ],
-        // 2A03 の矩形波のデューティ違い (三角波はベースのチャンネル)
-        Genre::Chiptune => vec![
-            synth(Some(Preset::ChipPulse12), |s| {
-                adsr(s, 0.002, 0.2, 0.7, 0.12);
-            }),
-            synth(Some(Preset::ChipDutyCycle), |_| {}),
-        ],
-        // ほかは lead がドロップ / サビでしか鳴らない (サビ以外の主旋律は鍵盤・vox・リフで、もう別の音色)
-        _ => vec![],
-    };
+    let opts = p.genre.sound.lead_alt.iter().map(|f| f());
     let opts: Vec<Instrument> = opts
-        .into_iter()
         .filter(|i| !matches!(i, Instrument::Synth(s) if s.preset == cur && cur.is_some()))
         .collect();
     // 判断ごとに必ず引く (系列をずらさない)

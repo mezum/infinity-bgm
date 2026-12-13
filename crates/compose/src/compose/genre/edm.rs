@@ -220,6 +220,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         swing: None,
         ghost: true,
+        lead_alt: &[],
         classic: Some(&CLASSIC),
     },
     arrange: ArrangeDef {
