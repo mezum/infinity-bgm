@@ -383,6 +383,8 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `psytrance_shape`
   - `psytrance_loudness`
   - `psytrance_presets_level_matched`
+  - `proghouse_shape`
+  - `proghouse_loudness`
   - `bell_highs`
   - `master_highs`
   - `master_eq_no_boost`
@@ -558,6 +560,12 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 繋ぎの種類の割合 (全ジャンル・自動、299 回): `long_mix` 22.4%、`filter_sweep` 20.4%、`reverb_out` 14.7%、`scratch` 14.0%、
 `echo_out` 10.4%、`roll` 10.0%、`cut` 8.0%。ジャンルの組で分けると、同じジャンルの組は重なる種類が 79%、テンポ域の近い
 別ジャンルは 46%、テンポ域の遠い別ジャンル (重ねない区分のときだけ選ばれる) は 0%。
+
+### プログレッシブハウスの追加 (2026-12-13、Apple M4)
+
+- 音量: `proghouse_loudness` の 10 曲で RMS -16.1〜-14.4 dBFS・peak -1.0 dBFS・モノラル化 -0.85〜-0.54 dB・NaN 0。seed 1〜12 の `render` で RMS -16.9〜-14.4 dBFS。
+- `bench --priority normal --genre house,techno,dubstep --songs 3`: main と交互に 2 回ずつで 26.7x・26.8x (main) → 26.7x・26.7x (負荷 3 前後)。
+- ジャンルごとの描画速度 (`bench --songs 36` で 12 ジャンル × 3 曲、同じ回の中の比較。負荷が上がった時間帯で全体に低め): eurobeat 14.1x・dubstep 16.2x・EDM 16.6x・nu-disco 16.7x・trance 17.5x・**proghouse 18.5x**・deep house 19.0x・synthwave 20.2x・techno 20.5x・psytrance 21.4x・house 21.5x・chiptune 109x。いちばん重い eurobeat より軽い。
 
 ### テストの時間
 

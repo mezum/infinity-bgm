@@ -1,6 +1,6 @@
 //! ジャンルの登録簿 (docs/plugins.md の段 1)。GUI のトグル・CLI の `--genre`・再開ファイル・テストは、
 //! ジャンルの一覧・名前・表示名・別名をここから引く (`Genre` の enum の一覧を直接使わない)。
-//! いまは組み込みの 11 ジャンルの静的な表。第三者のジャンル (データ・プラグイン) は段 4 でここに足す。
+//! 組み込みのジャンルの静的な表 (+ 段 4f のデータのジャンル)。第三者のジャンル (データ・プラグイン) は段 4 でここに足す。
 //! 譜面 (ibgm-core) が持つのは名前 ([`GenreId`]) だけで、作曲の中は組み込みのジャンルを enum ([`Genre`]) のまま使う
 
 use super::Part;
@@ -31,6 +31,7 @@ mod edm;
 pub(crate) mod eurobeat;
 mod house;
 pub(crate) mod nudisco;
+mod proghouse;
 pub(crate) mod psytrance;
 pub(crate) mod synthwave;
 pub(crate) mod techno;
@@ -51,6 +52,7 @@ pub enum Genre {
     Synthwave,
     NuDisco,
     Psytrance,
+    ProgHouse,
 }
 
 impl Genre {
@@ -170,7 +172,7 @@ pub(crate) struct Hooks {
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
 /// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
-const BUILTIN: [GenreDef; 11] = [
+const BUILTIN: [GenreDef; 12] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
@@ -182,6 +184,8 @@ const BUILTIN: [GenreDef; 11] = [
     psytrance::DEF,
     chiptune::DEF,
     eurobeat::DEF,
+    // 足したジャンルは末尾に (既存の並びを変えない)
+    proghouse::DEF,
 ];
 
 /// 組み込みのジャンル (データのジャンルが部品を名前で借りる先。登録簿を作る前にも引ける)
@@ -192,7 +196,7 @@ pub(crate) fn builtin(name: &str) -> Option<&'static GenreDef> {
     BUILTIN_DEFS.iter().find(|d| d.id.as_str() == name)
 }
 
-/// 登録簿: 組み込み 11 の後にデータのジャンル (段 4f)。最初に引いたときに作り、その後は変わらない
+/// 登録簿: 組み込みの後にデータのジャンル (段 4f)。最初に引いたときに作り、その後は変わらない
 static REGISTRY: std::sync::OnceLock<Vec<GenreDef>> = std::sync::OnceLock::new();
 
 /// 組み込みのジャンル (登録簿の順)。作曲の中とテストが回す一覧

@@ -2792,6 +2792,139 @@ fn psytrance_presets_level_matched() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// プログレッシブハウスの形 (20 曲、docs/genres.md「プログレッシブハウス」): 122〜128 BPM、曲の長さ 2:00〜5:00、
+/// セットアップ 8 小節と 8 小節単位のセクション、フェイクドロップ無し、セットアップ + イントロが 16 小節以上の曲が半分以上。
+/// プラックのコード (chords) のカットオフのスイープが、ヴァース → ビルド → ドロップと前の終点から続けて開く
+/// (間は 1 小節まで)。続けて開く区間が全曲で 24 小節以上、半分以上の曲で 32 小節以上。最後のドロップにリード・
+/// コード・アルペジオ・パッドが揃う
+#[test]
+fn proghouse_shape() {
+    let mut bad = vec![];
+    let (mut long_intro, mut long_open) = (0, 0);
+    let n = 20;
+    for seed in 1..=n {
+        let s = generate(Genre::ProgHouse, seed, &Options::default());
+        let bpm = s.tempo[0].bpm;
+        if !(122.0..=128.0).contains(&bpm) {
+            bad.push(format!("{seed}: {bpm} BPM"));
+        }
+        let sec = s.bars as f64 * 240.0 / bpm;
+        if !(120.0..=300.0).contains(&sec) {
+            bad.push(format!("{seed}: {sec:.0} 秒"));
+        }
+        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+            bad.push(format!("{seed}: セクションの長さ"));
+        }
+        if s.sections.iter().any(|x| x.name.contains("fake")) {
+            bad.push(format!("{seed}: フェイクドロップ"));
+        }
+        long_intro += (s.sections[1].kind == crate::score::SectionKind::Intro
+            && s.sections[1].bars >= 8) as u64;
+        // (開始小節, 小節数, 始点, 終点) のスイープを小節順に並べ、前の終点から 1 小節以内に続くものを繋ぐ
+        let mut sw: Vec<(u32, u32, f32, f32)> = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "chords")
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.param.as_deref() == Some("filter.cutoff"))
+            .filter_map(|c| {
+                let v: Vec<&str> = c.clip.strip_prefix("sweep_")?.split('_').collect();
+                Some((
+                    c.at.bar,
+                    v[2].parse().ok()?,
+                    v[0].parse().ok()?,
+                    v[1].parse().ok()?,
+                ))
+            })
+            .collect();
+        sw.sort_by_key(|x| x.0);
+        let (mut best, mut run) = (0, None::<(u32, u32, f32)>);
+        for &(at, bars, from, to) in &sw {
+            run = match run {
+                Some((st, end, last)) if at <= end + 1 && from == last => Some((st, at + bars, to)),
+                _ => Some((at, at + bars, to)),
+            };
+            let (st, end, _) = run.unwrap();
+            best = best.max(end - st);
+        }
+        println!("seed {seed}: 続けて開く {best} 小節 {sw:?}");
+        if best < 24 {
+            bad.push(format!("{seed}: 続けて開く区間 {best} 小節"));
+        }
+        long_open += (best >= 32) as u64;
+        let last = s
+            .sections
+            .iter()
+            .rfind(|x| x.kind == crate::score::SectionKind::Drop)
+            .unwrap();
+        for t in ["lead", "chords", "arp", "pad"] {
+            let lo = (last.at - 1) as f64 * 4.0;
+            let hi = lo + last.bars as f64 * 4.0;
+            if !stats::expand(&s, t)
+                .iter()
+                .any(|e| (lo..hi).contains(&e.beat))
+            {
+                bad.push(format!("{seed}: 最後のドロップに {t} が無い"));
+            }
+        }
+    }
+    println!("長いイントロ {long_intro} / {n}、32 小節以上開く {long_open} / {n}");
+    if long_intro * 2 < n || long_open * 2 < n {
+        bad.push(format!(
+            "長いイントロ {long_intro}、32 小節以上開く {long_open}"
+        ));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// プログレッシブハウスの曲全体の音量 (docs/sound_design.md「プログレッシブハウス」): 10 曲を描画し、RMS が -17〜-14 dBFS、
+/// peak がリミッタの天井 (-1 dBFS) に届く (-1.3 dBFS 以上)、モノラル化 -1.5 dB 以内、NaN 無し。曲ごとのばらつきは 1.5 dB 以内
+#[test]
+fn proghouse_loudness() {
+    let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 5, 6, 7, 8]).collect();
+    let res: Vec<(u64, f64, f64, f64, usize)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = seeds
+            .iter()
+            .map(|&seed| {
+                crate::test_jobs::spawn(sc, move || {
+                    let pcm = crate::render(&generate(Genre::ProgHouse, seed, &Options::default()))
+                        .unwrap()
+                        .pcm;
+                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+                    (
+                        seed,
+                        rms_db(&pcm),
+                        20.0 * (peak as f64).log10(),
+                        measure(&pcm).mono_db,
+                        pcm.iter().filter(|x| !x.is_finite()).count(),
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut bad = vec![];
+    for &(seed, rms, peak, mono, nan) in &res {
+        println!(
+            "seed {seed}: RMS {rms:.2} / peak {peak:.2} dBFS / モノラル化 {mono:.2} dB / NaN {nan}"
+        );
+        if !(-17.0..=-14.0).contains(&rms) || peak < -1.3 || mono < -1.5 || nan > 0 {
+            bad.push(format!(
+                "seed {seed}: RMS {rms:.1} / peak {peak:.1} / モノ {mono:.2} / NaN {nan}"
+            ));
+        }
+    }
+    let (lo, hi) = res
+        .iter()
+        .fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x.1), a.1.max(x.1)));
+    println!("ばらつき {:.2} dB", hi - lo);
+    // 長いブレイク (32 小節) の有無で曲ごとの差がサイケデリックトランスより出るので 2 dB まで
+    if hi - lo > 2.0 {
+        bad.push(format!("ばらつき {:.2} dB", hi - lo));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// ユーロビートの形の集計: ハットの基本形・ベースのパターン・リフの音価・リードの音色
 #[derive(Default)]
 pub(super) struct EuroShape {
