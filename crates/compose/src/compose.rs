@@ -186,19 +186,7 @@ pub(crate) enum Family {
 }
 
 pub(crate) fn family(g: Genre) -> Family {
-    match g {
-        Genre::House
-        | Genre::Trance
-        | Genre::Edm
-        | Genre::Techno
-        | Genre::DeepHouse
-        | Genre::Dubstep
-        | Genre::Synthwave
-        | Genre::NuDisco
-        | Genre::Psytrance => Family::Dance,
-        Genre::Eurobeat => Family::Euro,
-        Genre::Chiptune => Family::Chip,
-    }
+    g.def().family
 }
 
 /// SplitMix64 の 1 段 (状態を進めた値から出力を作る)
@@ -404,7 +392,7 @@ pub fn next_genre(pool: &[Genre], after: Option<&After>, recent: &[Genre], r: f6
 
 /// ジャンルが違えば同じシードでも別の曲になるよう、乱数の種にジャンルを混ぜる
 fn mixed_seed(genre: Genre, seed: u64) -> u64 {
-    seed ^ (genre as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    seed ^ genre.def().seed_salt.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
 fn plan_for(genre: Genre, seed: u64, opts: &Options) -> Plan {
@@ -781,87 +769,11 @@ fn tempo_walk(rng: &mut Rng, g: Genre, prev: f64) -> f64 {
 /// 合わせるべきもの (サイドチェインのリリースなど) はこのテンポとの比で伸縮する
 pub(crate) const SOUND_BPM: f64 = 145.0;
 
-/// ジャンルごとの生成テンポの範囲 (BPM)。ジャンルの典型的なテンポ (出典は docs/genres.md の「生成テンポ」)。
+/// ジャンルごとの生成テンポの範囲 (BPM)。ジャンルの典型的なテンポ ([`GenreDef::bpm`])。
 /// 以前は DJ のロングミックスのため全ジャンル 140〜150 BPM に揃えていたが、テンポもキーも重ねない繋ぎで
 /// 大きく変えられるので、ジャンル本来のテンポにした。テンポ域が離れたジャンルの間は重ねない繋ぎになる ([`next_genre`])
 pub fn bpm_range(g: Genre) -> (f64, f64) {
-    match g {
-        Genre::DeepHouse => (118.0, 125.0),
-        Genre::House => (120.0, 128.0),
-        Genre::Edm => (126.0, 132.0),
-        Genre::Techno => (124.0, 132.0),
-        Genre::Trance => (134.0, 142.0),
-        // ダブステップ: 140 前後 (ハーフタイムで 70 に聞こえる)。トランスと重なり、重ねる繋ぎの相手になる
-        Genre::Dubstep => (136.0, 144.0),
-        // シンセウェーブ: 本来 80〜118 (Wikipedia・Mode Audio)。DJ で繋ぐため速めの帯に。上端 115〜116 は
-        // ディープハウス (118〜) と OVERLAP_STEP 以内で重なる (docs/genres.md「シンセウェーブ」)
-        Genre::Synthwave => (104.0, 116.0),
-        // ニューディスコ: 本来 110〜124 (例は 115・121)。シンセウェーブとディープハウスの間を埋める帯にした。
-        // 下端 112〜119 はシンセウェーブ、上端 115〜122 はディープハウス、117〜122 はハウスと OVERLAP_STEP 以内で重なる
-        // (docs/genres.md「ニューディスコ」)
-        Genre::NuDisco => (112.0, 122.0),
-        // サイケデリックトランス: 本来 138〜148 (full-on は 140〜148)。配信向けにプログレッシブ寄り (136〜140) を
-        // 中心にした帯。トランス・ダブステップ・チップチューンと OVERLAP_STEP 以内で重なる (docs/genres.md「サイケデリックトランス」)
-        Genre::Psytrance => (136.0, 145.0),
-        Genre::Chiptune => (140.0, 160.0),
-        Genre::Eurobeat => (150.0, 160.0),
-    }
-}
-
-/// スケールの重み。全体が暗く偏らないよう、トランスとユーロビート以外は長調系を半分以上にする (docs/harmony.md 8 章)
-fn scales(g: Genre) -> &'static [(Scale, f64)] {
-    match g {
-        Genre::House => &[
-            (Scale::Minor, 0.25),
-            (Scale::Dorian, 0.2),
-            (Scale::Major, 0.55),
-        ],
-        Genre::Trance => &[(Scale::Minor, 0.8), (Scale::Major, 0.2)],
-        Genre::Edm => &[(Scale::Minor, 0.45), (Scale::Major, 0.55)],
-        // テクノは短調系が基本 (docs/genres.md「テクノ」)。フリギアは暗すぎるので 1 割、ミクソリディアで少し明るい曲も
-        Genre::Techno => &[
-            (Scale::Minor, 0.5),
-            (Scale::Dorian, 0.3),
-            (Scale::Phrygian, 0.1),
-            (Scale::Mixolydian, 0.1),
-        ],
-        Genre::Eurobeat => &[(Scale::Minor, 0.7), (Scale::Major, 0.3)],
-        // ディープハウスは短調・ドリアの m7 の響きが主 (docs/genres.md「ディープハウス」)
-        Genre::DeepHouse => &[
-            (Scale::Minor, 0.4),
-            (Scale::Dorian, 0.4),
-            (Scale::Major, 0.2),
-        ],
-        Genre::Chiptune => &[
-            (Scale::Major, 0.6),
-            (Scale::Minor, 0.2),
-            (Scale::Mixolydian, 0.2),
-        ],
-        // ダブステップ (メロディック寄り): 短調が主。長調の曲も 3 割 (docs/genres.md「ダブステップ」)
-        Genre::Dubstep => &[
-            (Scale::Minor, 0.6),
-            (Scale::Dorian, 0.1),
-            (Scale::Major, 0.3),
-        ],
-        // シンセウェーブ: 短調の哀愁が主。長調 (シンセポップ寄り) と bVII のミクソリディアも
-        Genre::Synthwave => &[
-            (Scale::Minor, 0.55),
-            (Scale::Major, 0.3),
-            (Scale::Mixolydian, 0.15),
-        ],
-        // ニューディスコ: 明るい長調が主 (長調系を半分以上)。ドリアの m7 の響き (ファンク) と短調も
-        Genre::NuDisco => &[
-            (Scale::Major, 0.55),
-            (Scale::Dorian, 0.3),
-            (Scale::Minor, 0.15),
-        ],
-        // サイケデリックトランス: 短調とフリギア (bII の不穏さ) が主。ゴアの明るい曲として長調も少し
-        Genre::Psytrance => &[
-            (Scale::Minor, 0.5),
-            (Scale::Phrygian, 0.35),
-            (Scale::Major, 0.15),
-        ],
-    }
+    g.def().bpm
 }
 
 /// 明るさの設定の段階ごとのスケールの重み (docs/harmony.md 11 章)。ジャンルの文法で成立するスケールだけ残す
@@ -875,23 +787,7 @@ fn mood_scales(g: Genre, m: i8) -> Vec<(Scale, f64)> {
         -1 => &[(Dorian, 0.5), (Minor, 0.5)],
         _ => &[(Minor, 0.6), (Phrygian, 0.4)],
     };
-    let ok: &[Scale] = match g {
-        Genre::House | Genre::DeepHouse | Genre::NuDisco => {
-            &[Lydian, Major, Mixolydian, Dorian, Minor]
-        }
-        // ダブステップはリディアの浮遊感を使わない (暗い側はフリギアまで)
-        Genre::Dubstep => &[Major, Mixolydian, Dorian, Minor, Phrygian],
-        // シンセウェーブもリディアは使わない。暗い側は短調まで (フリギアの不穏さは合わない)
-        Genre::Synthwave => &[Major, Mixolydian, Dorian, Minor],
-        Genre::Trance => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
-        Genre::Edm => &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
-        // テクノは長調系をミクソリディアと長調まで (リディアの浮遊感は合わない)
-        Genre::Techno => &[Major, Mixolydian, Dorian, Minor, Phrygian],
-        // サイケデリックトランスも長調まで (リディアの浮遊感は合わない。docs/new_genres.md 7 の 8)
-        Genre::Psytrance => &[Major, Mixolydian, Dorian, Minor, Phrygian],
-        Genre::Eurobeat => &[Major, Mixolydian, Dorian, Minor],
-        Genre::Chiptune => &[Lydian, Major, Mixolydian, Dorian, Minor],
-    };
+    let ok = g.def().mood_scales;
     level
         .iter()
         .copied()
@@ -1406,7 +1302,7 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
 
     // 明るさの設定があれば、その段階のスケールの重み (乱数は同じく 1 回)
     let scale = match opts.mood {
-        None => *rng.weighted(scales(genre)),
+        None => *rng.weighted(genre.def().scales),
         Some(m) => *rng.weighted(&mood_scales(genre, m)),
     };
     let lean = lean(scale, opts.mood);
@@ -5127,29 +5023,12 @@ impl Builder {
             clips: self.clips,
             tracks: self.tracks,
             master: Master {
-                volume: master_volume(p.genre),
+                volume: p.genre.def().master_volume,
                 ceiling: -1.0,
                 fx: sound::master_fx(),
                 clips: self.master,
             },
         }
-    }
-}
-
-/// マスター音量 (ジャンル間で RMS を揃える。検証用テストの数値を見て決めた)
-fn master_volume(g: Genre) -> f32 {
-    match g {
-        Genre::House => 1.15,
-        Genre::Trance => 1.15,
-        Genre::Edm => 1.15,
-        Genre::Eurobeat => 1.09,
-        Genre::Chiptune => 0.9,
-        Genre::Techno => 1.21,
-        Genre::DeepHouse => 1.15,
-        Genre::Dubstep => 1.0,
-        Genre::Synthwave => 1.0,
-        Genre::NuDisco => 1.15,
-        Genre::Psytrance => 1.35,
     }
 }
 

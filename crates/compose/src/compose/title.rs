@@ -199,48 +199,12 @@ impl Feel {
 /// テーマの重み: ジャンルの印象に合うテーマを重くする (chiptune → レトロゲーム、trance → 宇宙・空・光、
 /// euro-beat → 速さ・夜の街・熱さ、house → 都会・日常・夏、EDM → 祝祭・電気)。レース系は全体で 1 割程度に抑える
 fn theme_weight(theme: &str, genre: Genre) -> f64 {
-    match (genre, theme) {
-        (Genre::House, "city") => 3.0,
-        (Genre::House, "cozy" | "time") => 1.6,
-        (Genre::House, "nature" | "festival") => 0.8,
-        // ディープハウス: 夜の都会・くつろぎ・時間 (深夜のクラブ・ラウンジ)
-        (Genre::DeepHouse, "city") => 2.5,
-        (Genre::DeepHouse, "cozy" | "time") => 2.0,
-        (Genre::DeepHouse, "nature") => 1.0,
-        (Genre::Trance, "space") => 3.0,
-        (Genre::Trance, "time") => 2.0,
-        (Genre::Trance, "nature") => 1.5,
-        (Genre::Trance, "fantasy" | "adventure") => 1.0,
-        (Genre::Edm, "festival") => 3.0,
-        (Genre::Edm, "cyber" | "action") => 1.5,
-        (Genre::Edm, "space") => 1.0,
-        (Genre::Eurobeat, "race") => 2.2,
-        (Genre::Eurobeat, "city") => 2.0,
-        (Genre::Eurobeat, "action") => 1.5,
-        (Genre::Eurobeat, "cyber" | "sports") => 1.0,
-        (Genre::Chiptune, "puzzle") => 3.0,
-        (Genre::Chiptune, "adventure" | "fantasy") => 1.5,
-        (Genre::Chiptune, "action") => 1.0,
-        (Genre::Chiptune, "sports") => 0.8,
-        // シンセウェーブ: 80 年代の懐かしさ (レトロ)・夜の都会・ネオン・時間
-        (Genre::Synthwave, "retro") => 3.0,
-        (Genre::Synthwave, "city") => 1.5,
-        (Genre::Synthwave, "cyber" | "time") => 1.0,
-        (Genre::Synthwave, "race") => 0.4,
-        // ニューディスコ: 夜の都会のダンスフロア (祝祭)・夜・くつろぎ
-        (Genre::NuDisco, "city") => 2.5,
-        (Genre::NuDisco, "festival") => 2.0,
-        (Genre::NuDisco, "time") => 1.2,
-        (Genre::NuDisco, "cozy") => 0.8,
-        // サイケデリックトランス: 宇宙・幻想・自然 (ゴアの森と浜)・電脳
-        (Genre::Psytrance, "space") => 2.5,
-        (Genre::Psytrance, "fantasy") => 1.8,
-        (Genre::Psytrance, "nature") => 1.5,
-        (Genre::Psytrance, "cyber") => 1.2,
+    match genre.def().themes.iter().find(|t| t.0 == theme) {
+        Some(t) => t.1,
         // レトロの語彙はシンセウェーブだけ (他のジャンルの曲名の選び方を変えない)
-        (_, "retro") => 0.0,
-        (_, "cozy" | "race") => 0.15,
-        _ => 0.25,
+        None if theme == "retro" => 0.0,
+        None if theme == "cozy" || theme == "race" => 0.15,
+        None => 0.25,
     }
 }
 

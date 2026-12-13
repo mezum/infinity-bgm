@@ -32,7 +32,7 @@
 13. **最終的には、コードに残った組み込みの音源とエフェクトも WASM に移したい**。残っている作業の見積もりは 4.6 (実装はまだしない)。
 
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。
+段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -695,8 +695,8 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 | 3a | **(済、形は 4.1.9: 組み込みはコードのまま、データは保存先の `plugins/` から)** **プリセットをデータに**: 107 種を `presets/*.yaml` に書き出し、往復のテスト → 切り替え。`preset:` を名前に | synth.rs (134〜250・486〜1686 を削除)、新規 `crates/core/presets/` | 中 | 往復のずれ (テストで全種を検査) |
 | 3b | **(済、4.1.9)** **キットをデータに**: `KitDef` と `kits/*.yaml` | synth.rs (1817〜1980・2947〜3080) | 小〜中 | ゲートとチップの三角波のフラグ化 |
 | 3c | **(済、4.1.7・4.1.8・4.1.10)** **音源の trait**: `InstrumentKind`・`Instrument`、イベントで区切るブロック描画。**オシレータの trait** (決定 7、3.2.1: 最初にボイスのループを組み替えて計測し、組み込みの 10 種を trait へ)。最初のプラグイン `fm4` | render.rs (1010〜1040)・synth.rs (`Inst`・`Wave`・`osc`・`Synth::next`)・新規 `crates/plugins/inst-fm4` | 中〜大 | 組み込みの経路の速さ (`bench` の実時間比、落ち 3% まで) と PCM の一致 |
-| 4a | **作曲の登録簿と `GenreDef` (スカラー)**: テンポ・スケール・系統・音量の補正・曲名の重み・種の塩を `GenreDef` へ。`next_genre` は登録簿を回す | compose.rs (`family`・`bpm_range`・`scales`・`mood_scales`・`master_volume`・`mixed_seed`)・title.rs | 中 | 列挙順・種の塩 (1.5) |
-| 4b | **データの部品の登録**: 旋律の語法・動きの型・ベースの型・刻み・進行・上物・層・チェーンの型を名前で登録 (中身は動かさない) | melody.rs・rhythm.rs・compose.rs (`PATTERNS`・`progs`)・uppers.rs・lead_layers.rs・chains.rs | 中 | なし (登録するだけ) |
+| 4a | **(済、4.1.12)** **作曲の登録簿と `GenreDef` (スカラー)**: テンポ・スケール・系統・音量の補正・曲名の重み・種の塩を `GenreDef` へ。`next_genre` は登録簿を回す | compose.rs (`family`・`bpm_range`・`scales`・`mood_scales`・`master_volume`・`mixed_seed`)・title.rs | 中 | 列挙順・種の塩 (1.5) |
+| 4b | **(4f へ繰り延べ、4.1.12)** **データの部品の登録**: 旋律の語法・動きの型・ベースの型・刻み・進行・上物・層・チェーンの型を名前で登録 (中身は動かさない) | melody.rs・rhythm.rs・compose.rs (`PATTERNS`・`progs`)・uppers.rs・lead_layers.rs・chains.rs | 中 | なし (登録するだけ) |
 | 4c | **41 の表を `GenreTables`・`PartChoices` に**: 1 コミット 1 関数で `match g` を表の参照に置き換える | form.rs・harmony.rs・rhythm.rs・sound.rs・ending.rs・chains.rs・lead_layers.rs | **大** | 抽選の順番 (3.4.2)。関数ごとにバイト一致 |
 | 4d | **`==`・`matches!`・`family()` の 129 か所をフラグに** (`dance_section` が中心) | compose.rs・sound.rs・form.rs・vary.rs・expression.rs・transition.rs | **大** | 「その他」に落ちていた既定の取り違え |
 | 4e | **ジャンルのモジュールを揃える**: `sound/<ジャンル>.rs` に `GenreDef` とフックを置き、`crates/compose/src/genres/` へ (移動だけのコミット)。後処理を部品に | sound/*.rs → genres/*.rs | 中 | 並行する作曲の作業との衝突 |
@@ -1204,6 +1204,56 @@ kits:
 - データ: 組み込みのプリセット・キットはコードのまま。第三者・ユーザーのものは保存先の `plugins/{作者}/{プラグイン}/*.yaml` から読み、同じ型に入る (4.1.9)。
 - 第三者の音源は `crates/plugins/inst-fm4` と同じ形で書ける (3.2.2)。出力は本体が検査する。
 - 残り: 音源プラグインを土台にするデータのプリセット (4.1.10 で見送り)、A-1 の懸念 2 件 (4.1.8、組み込みでは使わない組み合わせ)、組み込みの WASM 化 (4.6)。
+
+#### 4.1.12 段 4a の実施の記録と、4b の繰り延べ (2026-12-13)
+
+**4a で `GenreDef` に移したもの** (`crates/compose/src/compose/genre.rs` の `BUILTIN`。11 ジャンルを構造体のリテラルで 1 か所に):
+
+```rust
+pub struct GenreDef {
+    pub id: GenreId, pub label: &'static str, pub aliases: &'static [&'static str],
+    pub genre: Genre,                                  // 作曲の中の分岐の実体 (4d まで残る)
+    pub(crate) seed_salt: u64,                         // mixed_seed。組み込みは enum の番号 + 1 の値を数で書いた
+    pub bpm: (f64, f64),                               // bpm_range
+    pub(crate) family: Family,                         // family
+    pub(crate) scales: &'static [(Scale, f64)],        // scales
+    pub(crate) mood_scales: &'static [Scale],          // mood_scales の「ジャンルの文法で成立するスケール」
+    pub(crate) master_volume: f32,                     // master_volume
+    pub(crate) themes: &'static [(&'static str, f64)], // title::theme_weight (無いテーマは共通の既定値)
+}
+```
+
+- `Genre::def()` (登録簿の項目を引く) を crate の中に開いた。`family`・`bpm_range`・`mood_scales`・`mixed_seed`・`theme_weight` は
+  `def()` を読む形に (関数は残した。呼び出し側は変えない)。`scales`・`master_volume` の関数は消し、呼び出し (各 1 か所) が直接読む。
+- 表の値・並び・抽選の呼び出しは変えていない (3.4.2)。`theme_weight` は「ジャンルの表にあればその値、無ければ共通の既定値
+  (retro 0・cozy / race 0.15・他 0.25)」で、元の `match` と同じ値になる。
+- 新しいフィールドは `pub(crate)` (型 `Family` が crate の中のもの。データのジャンルを読むのも compose なので、4f まではこれで足りる)。
+
+**計画 (表の段 4a) から変えた点と理由**:
+
+1. **作曲の入口 (`generate`・`next_genre`・`Plan::genre`) は `Genre` の enum のまま**。4.1.1 の 5 で「4a で入口を登録簿の項目に変える」としたが、
+   今は enum と登録簿の項目が 1 対 1 で、入口を替えても得るものが無い (呼び出しのテストが数百か所)。
+   enum が要らなくなるのは、`match g` / `== Genre::X` を表とフラグに置き換え終えた後 (4c・4d)。データのジャンル (4f) は enum の値を持てないので、
+   **4e で作曲の中の持ち回りを `&'static GenreDef` に替え、enum を消す** (コードのジャンル固有の処理は `GenreDef` の関数ポインタのフック)。
+2. **`next_genre` は変えていない**。候補は既に登録簿の順 (`GENRES` は `BUILTIN` から const で作る) で回っている。
+3. **系統は `form`・`arrange` の部品名に分けず、`Family` の enum のまま 1 つのフィールドにした**。組み込みの構成の文法・編曲の型は
+   系統と 1 対 1 (dance / euro / chip) で、名前の文字列にすると型の検査が無くなるだけ。データのジャンル (4f) は YAML で `family: dance` と書く形にする
+   (enum に serde の名前を付ける)。構成と編曲を別々に選ぶジャンルが出たら分ける。
+
+**4b (データの部品を名前で登録) は 4f へ繰り延べた**:
+
+- 登録簿を引く側がまだ無い。組み込みのジャンル (Rust) は部品を静的な参照 (`&melody::HOUSE`・`uppers::SW_PAD`・`lead_layers::HOUSE_UP` など) で
+  持つのがいちばん安全 (綴りの間違いがコンパイルで見つかり、作曲の途中で名前を引かない)。名前が要るのは、データのジャンルの YAML が部品を
+  名前で書くとき (4f) だけ。
+- 4b だけを先に入れると、使われない名前の表が 8 種類できる (将来用の足場)。`melody::Style` のように名前を持たない部品は、名前のフィールドも足すことになる。
+- 4f で「progressive house の YAML が使う部品の種類」から順に、名前 → 静的な参照の表を足す (YAML の読み込みの中で 1 回引く)。
+  4c で `GenreDef` に移す表は、部品を静的な参照で持つ形にしておく (名前の表は後から引くだけで足りる)。
+
+**確かめ方**: `baseline.sh compare` 256 ファイル一致。`Endless` の列 (4.2。下の 5 通り × 30 曲の (ジャンル, 曲名, 選び直しの回数, 譜面の YAML のハッシュ)) が変更前と一致:
+前の曲の `After` を繋ぎ (重ねる・余韻・切る を順に) 選び直しあり / 選び直し無し (`max_rerolls = 0`) / ジャンルを 3 つに絞って `mood` 明るい /
+`mood` とても暗い・`After` 無し / 別名と登録簿に無い名前を混ぜた絞り込み。150 曲のうち 24 曲で選び直しが起き、11 ジャンルとも出る。
+(一時のプログラム。`crates/compose/examples/` に置いて `cargo run --release -p ibgm-compose --example …` で回し、コミットしていない。)
+`bench` は main (0069785) と交互に 2 回ずつで 26.9x・26.9x → 27.2x・26.5x (揺れの範囲)。作曲の時間 (`generate` 66 曲の所要時間) も 0.66 秒・0.67 秒で同じ。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
