@@ -214,5 +214,10 @@ pub(super) const DEF: GenreDef = GenreDef {
     transition: TransitionDef {
         orch_fill: 0.5,
         long_rev: &[(16.0, 0.3), (8.0, 0.4), (4.0, 0.3)],
+        rev_crash: 0.6,
+        rev_kick: 0.55,
+        uplift: true,
+        impact: (0.85, 0.8),
+        downlift: false,
     },
 };

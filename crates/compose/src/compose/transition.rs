@@ -129,6 +129,16 @@ pub(crate) struct TransitionDef {
     pub(crate) orch_fill: f64,
     /// ドロップの頭へのリバースシンバルの長さ (拍) と重み (直前が 16 小節以上のとき)
     pub(crate) long_rev: &'static [(f64, f64)],
+    /// ドロップの頭: リバースシンバルの確率 (外れたらリバースクラップ)
+    pub(crate) rev_crash: f64,
+    /// ドロップの頭: ビルドの最後の 1 拍をリバースキックで埋める確率
+    pub(crate) rev_kick: f64,
+    /// ドロップの頭: 4 割でアップリフターを重ねる
+    pub(crate) uplift: bool,
+    /// ドロップの頭: (インパクト, サブドロップ) の確率
+    pub(crate) impact: (f64, f64),
+    /// ブレイクの入り: 6 割でダウンリフター (外れたら 3 割でインパクト)
+    pub(crate) downlift: bool,
 }
 
 /// 吸い込み系の FX・スネアのフィルと同じ小節になる候補の重みの倍率
@@ -484,56 +494,40 @@ fn boundary(
     prev_bars: u32,
 ) {
     let lens = rev_lens(g, imp, prev_bars);
-    use Genre::*;
+    let d = &g.def().transition;
     let lead_ok = !after_kime;
     match imp {
         3 => {
             // ドロップの頭: 直前にリバースシンバル (長さはジャンル・シードで)、頭にインパクト・サブドロップ
             if lead_ok {
-                let p_rev = match g {
-                    House | DeepHouse => 0.7,
-                    Trance | Eurobeat => 0.85,
-                    _ => 0.6,
-                };
-                if rng.chance(p_rev) {
+                if rng.chance(d.rev_crash) {
                     fx_at(b, Fx::RevCrash, a, *rng.weighted(lens));
                 } else {
                     fx_at(b, Fx::RevClap, a, 2.0);
                 }
                 // ビルドの最後の 1 拍 (キックが止まる) をリバースキックで埋める
-                let p_kick = match g {
-                    Edm => 0.55,
-                    House | DeepHouse => 0.35,
-                    Trance => 0.25,
-                    _ => 0.0,
-                };
-                if rng.chance(p_kick) {
+                if rng.chance(d.rev_kick) {
                     fx_at(b, Fx::RevKick, a, 1.0);
                 }
-                if matches!(g, Trance | Edm) && rng.chance(0.4) {
+                if d.uplift && rng.chance(0.4) {
                     fx_at(b, Fx::Uplift, a, 16.0);
                 }
             }
-            let (p_imp, p_sub) = match g {
-                Edm => (0.85, 0.8),
-                Trance => (0.6, 0.5),
-                House | DeepHouse => (0.25, 0.0),
-                _ => (0.4, 0.0),
-            };
+            let (p_imp, p_sub) = d.impact;
             if rng.chance(p_imp) {
                 fx_at(b, Fx::Impact, a, 4.0);
             }
             if rng.chance(p_sub) {
                 fx_at(b, Fx::SubDrop, a, 4.0);
             }
-            if g == Eurobeat && rng.chance(0.7) {
+            if family(g) == Family::Euro && rng.chance(0.7) {
                 fx_at(b, Fx::OrchHit, a, 1.0);
             }
         }
         2 => {
             if part == Part::Break {
                 // ドロップの終わり (ブレイクの入り): ダウンリフター (トランス・EDM は既存の fall がある)
-                if matches!(g, House | DeepHouse | Eurobeat) && rng.chance(0.6) {
+                if d.downlift && rng.chance(0.6) {
                     fx_at(b, Fx::Downlift, a, 8.0);
                 } else if rng.chance(0.3) {
                     fx_at(b, Fx::Impact, a, 4.0);
