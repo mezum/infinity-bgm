@@ -6,6 +6,8 @@ use super::{
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Perc, Plan,
     ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
+use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
+use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
@@ -311,4 +313,24 @@ const CLASSIC: ClassicSound = ClassicSound {
     bright_bass: false,
     pump: 0.45,
     open_lead: false,
+    lead2: (lead2, 0.09),
+    keys: (fm_epiano_keys, 0.3),
+    vox: (vox, 0.15),
 };
+
+/// オクターブ上のレイヤー: ベル
+fn lead2() -> Instrument {
+    synth(Some(Preset::FmBell), |s| {
+        s.filter.cutoff = BELL_LP;
+        adsr(s, 0.001, 0.8, 0.0, 0.4);
+        (s.voices, s.fm_index) = (4, 1.2);
+    })
+}
+
+/// ロングトーン: クワイア (声のアー)
+fn vox() -> Instrument {
+    synth(Some(Preset::ChoirPad), |s| {
+        adsr(s, 0.06, 0.5, 0.9, 0.3);
+        s.voices = 4;
+    })
+}

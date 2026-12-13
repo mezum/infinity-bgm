@@ -6,6 +6,8 @@ use super::{
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc,
     Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
+use crate::compose::sound::{adsr, fm_epiano_keys, synth};
+use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
@@ -308,4 +310,24 @@ const CLASSIC: ClassicSound = ClassicSound {
     bright_bass: true,
     pump: 0.6,
     open_lead: true,
+    lead2: (lead2, 0.18),
+    keys: (fm_epiano_keys, 0.3),
+    vox: (vox, 0.2),
 };
+
+/// オクターブ上のレイヤー: プラック
+fn lead2() -> Instrument {
+    synth(Some(Preset::TrancePluck), |s| {
+        adsr(s, 0.001, 0.25, 0.0, 0.15);
+        s.voices = 4;
+        s.filter.cutoff = 2000.0;
+    })
+}
+
+/// ロングトーン: ストリングス
+fn vox() -> Instrument {
+    synth(Some(Preset::StringPad), |s| {
+        adsr(s, 0.08, 0.5, 0.9, 0.3);
+        s.voices = 4;
+    })
+}

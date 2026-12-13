@@ -6,10 +6,13 @@ use super::{
     Lead, Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
     TransitionDef, lead_layers,
 };
+use crate::compose::sound::{adsr, synth, vibrato};
+use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
+use crate::synth::{FilterMode, Wave};
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("eurobeat"),
@@ -271,4 +274,35 @@ const CLASSIC: ClassicSound = ClassicSound {
     bright_bass: false,
     pump: 0.3,
     open_lead: true,
+    lead2: (lead2, 0.09),
+    keys: (keys, 0.28),
+    vox: (vox, 0.17),
 };
+
+/// オクターブ上のレイヤー: 明るい saw リード
+fn lead2() -> Instrument {
+    synth(Some(Preset::EuroLead), |s| {
+        adsr(s, 0.004, 0.25, 0.7, 0.15);
+        s.voices = 3;
+    })
+}
+
+/// 鍵盤: 明るい FM ピアノ
+fn keys() -> Instrument {
+    synth(Some(Preset::EuroPiano), |s| {
+        adsr(s, 0.001, 1.2, 0.2, 0.4);
+        s.voices = 6;
+    })
+}
+
+/// 歌メロ代わり: 矩形波 + ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)。16 分の連打と下支えの和音を弾くので、
+/// リリースを詰めて声を足す (docs/melody.md 6.15)
+fn vox() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.4, 2);
+        adsr(s, 0.01, 0.2, 0.8, 0.15);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 3500.0);
+        vibrato(s, 5.5, 0.2, 0.2);
+        (s.release, s.voices) = (0.05, 4);
+    })
+}

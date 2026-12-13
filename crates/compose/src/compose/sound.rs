@@ -82,6 +82,11 @@ pub(crate) struct ClassicSound {
     pub(crate) pump: f32,
     /// saw 系の主役のフィルタを開く (暗めのジャンル。docs/sound_design.md「高域の戻し」)
     pub(crate) open_lead: bool,
+    /// (音源, 音量): オクターブ上のレイヤー (lead2)・鍵盤 (keys。ブレイクの主題・ヴァースの予告・落ちサビ)・
+    /// ロングトーン (vox。ユーロビートの歌メロ代わり、ダンス系はビルド・ブリッジ) の音色。チェーンは共通 (`leads`)
+    pub(crate) lead2: (fn() -> Instrument, f32),
+    pub(crate) keys: (fn() -> Instrument, f32),
+    pub(crate) vox: (fn() -> Instrument, f32),
 }
 
 /// 旧 4 ジャンル以外の `choose` の候補。選んだ値は使わない (チップチューンは `chip` が乱数の後半だけ使う)。
@@ -101,7 +106,23 @@ const NO_CLASSIC: ClassicSound = ClassicSound {
     bright_bass: false,
     pump: 0.3,
     open_lead: false,
+    lead2: (unused, 0.0),
+    keys: (unused, 0.0),
+    vox: (unused, 0.0),
 };
+
+/// `NO_CLASSIC` の埋め草 (`leads` は旧 4 ジャンルでしか呼ばない)
+fn unused() -> Instrument {
+    synth(None, |_| {})
+}
+
+/// 鍵盤の既定: FM エレピ (ハウス・トランス)
+pub(crate) fn fm_epiano_keys() -> Instrument {
+    synth(Some(Preset::FmEpiano), |s| {
+        adsr(s, 0.002, 1.0, 0.2, 0.5);
+        s.voices = 6;
+    })
+}
 
 /// 2・4 拍 (clap のトラック) の音
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -234,7 +255,7 @@ fn fit_bass(g: &'static GenreDef, pattern: &str, bass: Bass) -> Bass {
 pub(crate) const PSY_ROLL_GAIN: f32 = 1.51;
 pub(crate) const PSY_FM_ARP_GAIN: f32 = 0.55;
 
-fn synth(preset: Option<Preset>, f: impl FnOnce(&mut SynthParams)) -> Instrument {
+pub(crate) fn synth(preset: Option<Preset>, f: impl FnOnce(&mut SynthParams)) -> Instrument {
     let mut p = Preset::base(preset);
     p.preset = preset;
     f(&mut p);
@@ -250,12 +271,12 @@ pub(crate) fn drum(kind: DrumKind, f: impl FnOnce(&mut DrumParams)) -> Instrumen
     Instrument::Drum(p)
 }
 
-fn adsr(s: &mut SynthParams, a: f32, d: f32, su: f32, r: f32) {
+pub(crate) fn adsr(s: &mut SynthParams, a: f32, d: f32, su: f32, r: f32) {
     (s.attack, s.decay, s.sustain, s.release) = (a, d, su, r);
 }
 
 /// ディレイビブラート (lfo1 → pitch)
-fn vibrato(s: &mut SynthParams, rate: f32, delay: f32, depth: f32) {
+pub(crate) fn vibrato(s: &mut SynthParams, rate: f32, delay: f32, depth: f32) {
     s.lfo1 = LfoParams {
         rate,
         delay,
@@ -282,7 +303,7 @@ fn punch(s: &mut SynthParams) {
 
 /// 作曲で使う fm_bell のローパス (Hz)。プリセットの 2.5 kHz (ベル系の高音の対処) から少し開く (高域の戻し。
 /// 3.2〜8 kHz の山はテスト `bell_highs` で見る)。プリセットは手書きの譜面が使うので変えない
-const BELL_LP: f32 = 3500.0;
+pub(crate) const BELL_LP: f32 = 3500.0;
 
 /// トランス・ユーロビートの saw 系のリードのカットオフの倍率 (+7 半音。docs/sound_design.md「高域の戻し」)
 const LEAD_OPEN: f32 = 1.5;
@@ -2038,42 +2059,9 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         s.filter.cutoff = (s.filter.cutoff * LEAD_OPEN).round();
     }
     b.track("lead", inst, vol, 0.0, fx, (Follow::None, lo));
-    // オクターブ上のレイヤー: リードと被らないよう少し右に置き、短いディレイだけ。音色はジャンルごとに別
-    // (ハウス: ベル、トランス: プラック、EDM: 細いパルス、ユーロビート: 明るい saw リード)
-    let (l2, l2_vol) = match g.genre {
-        Genre::House => (
-            synth(Some(Preset::FmBell), |s| {
-                s.filter.cutoff = BELL_LP;
-                adsr(s, 0.001, 0.8, 0.0, 0.4);
-                (s.voices, s.fm_index) = (4, 1.2);
-            }),
-            0.09,
-        ),
-        Genre::Trance => (
-            synth(Some(Preset::TrancePluck), |s| {
-                adsr(s, 0.001, 0.25, 0.0, 0.15);
-                s.voices = 4;
-                s.filter.cutoff = 2000.0;
-            }),
-            0.18,
-        ),
-        Genre::Eurobeat => (
-            synth(Some(Preset::EuroLead), |s| {
-                adsr(s, 0.004, 0.25, 0.7, 0.15);
-                s.voices = 3;
-            }),
-            0.09,
-        ),
-        _ => (
-            synth(None, |s| {
-                (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.3, 4);
-                adsr(s, 0.005, 0.2, 0.5, 0.2);
-                (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 5000.0);
-                vibrato(s, 5.5, 0.25, 0.1);
-            }),
-            0.07,
-        ),
-    };
+    // オクターブ上のレイヤー: リードと被らないよう少し右に置き、短いディレイだけ。音色はジャンルごとに別 (`ClassicSound::lead2`)
+    let c = g.sound.classic.unwrap_or(&NO_CLASSIC);
+    let (l2, l2_vol) = (c.lead2.0(), c.lead2.1);
     b.track(
         "lead2",
         l2,
@@ -2096,31 +2084,8 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         (Follow::None, lo),
     );
     // 鍵盤 (ブレイクの主題・ヴァースの予告・落ちサビ): ブレイクで空間を広げるので大きめのホール。
-    // 音色はジャンルごとに別 (トランス: FM エレピ、EDM: ベル、ユーロビート: 明るい FM ピアノ。ハウスはリードが鍵盤)
-    let (keys, keys_vol) = match g.genre {
-        Genre::Edm => (
-            synth(Some(Preset::FmBell), |s| {
-                s.filter.cutoff = BELL_LP;
-                adsr(s, 0.001, 1.0, 0.1, 0.6);
-                (s.voices, s.fm_index) = (6, 1.0);
-            }),
-            0.3,
-        ),
-        Genre::Eurobeat => (
-            synth(Some(Preset::EuroPiano), |s| {
-                adsr(s, 0.001, 1.2, 0.2, 0.4);
-                s.voices = 6;
-            }),
-            0.28,
-        ),
-        _ => (
-            synth(Some(Preset::FmEpiano), |s| {
-                adsr(s, 0.002, 1.0, 0.2, 0.5);
-                s.voices = 6;
-            }),
-            0.3,
-        ),
-    };
+    // 音色はジャンルごとに別 (`ClassicSound::keys`)
+    let (keys, keys_vol) = (c.keys.0(), c.keys.1);
     b.track(
         "keys",
         keys,
@@ -2149,44 +2114,8 @@ fn leads(b: &mut Builder, p: &Plan, sd: &Sound) {
         (Follow::None, lo),
     );
     // ユーロビートの歌メロ代わり (ダンス系はビルド・ブリッジのロングトーン): プレート風の短いリバーブ。
-    // 音色はジャンルごとに別 (ユーロビート: 矩形波 + ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)、
-    // ハウス: クワイア (声のアー)、トランス: ストリングス、EDM: FM のガラス)。ダンス系は控えめな音量
-    let (vox, vox_vol) = match g.genre {
-        Genre::House => (
-            synth(Some(Preset::ChoirPad), |s| {
-                adsr(s, 0.06, 0.5, 0.9, 0.3);
-                s.voices = 4;
-            }),
-            0.15,
-        ),
-        Genre::Trance => (
-            synth(Some(Preset::StringPad), |s| {
-                adsr(s, 0.08, 0.5, 0.9, 0.3);
-                s.voices = 4;
-            }),
-            0.2,
-        ),
-        Genre::Edm => (
-            synth(Some(Preset::GlassPad), |s| {
-                adsr(s, 0.04, 0.8, 0.7, 0.4);
-                s.voices = 4;
-            }),
-            0.14,
-        ),
-        _ => (
-            synth(None, |s| {
-                (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.4, 2);
-                adsr(s, 0.01, 0.2, 0.8, 0.15);
-                (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 3500.0);
-                vibrato(s, 5.5, 0.2, 0.2);
-                // ユーロビートは 16 分の連打と下支えの和音を弾くので、リリースを詰めて声を足す (docs/melody.md 6.15)
-                if g.family == Family::Euro {
-                    (s.release, s.voices) = (0.05, 4);
-                }
-            }),
-            if g.family == Family::Euro { 0.17 } else { 0.12 },
-        ),
-    };
+    // 音色はジャンルごとに別 (`ClassicSound::vox`)。ダンス系は控えめな音量
+    let (vox, vox_vol) = (c.vox.0(), c.vox.1);
     b.track(
         "vox",
         vox,

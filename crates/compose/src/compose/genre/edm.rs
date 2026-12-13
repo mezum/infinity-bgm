@@ -6,10 +6,13 @@ use super::{
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF2, OutroKind, Part, Perc,
     Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
+use crate::compose::sound::{BELL_LP, adsr, synth, vibrato};
+use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
+use crate::synth::{FilterMode, Wave};
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("edm"),
@@ -289,4 +292,34 @@ const CLASSIC: ClassicSound = ClassicSound {
     bright_bass: false,
     pump: 0.7,
     open_lead: false,
+    lead2: (lead2, 0.07),
+    keys: (keys, 0.3),
+    vox: (vox, 0.14),
 };
+
+/// オクターブ上のレイヤー: 細いパルス
+fn lead2() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.3, 4);
+        adsr(s, 0.005, 0.2, 0.5, 0.2);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 5000.0);
+        vibrato(s, 5.5, 0.25, 0.1);
+    })
+}
+
+/// 鍵盤: ベル
+fn keys() -> Instrument {
+    synth(Some(Preset::FmBell), |s| {
+        s.filter.cutoff = BELL_LP;
+        adsr(s, 0.001, 1.0, 0.1, 0.6);
+        (s.voices, s.fm_index) = (6, 1.0);
+    })
+}
+
+/// ロングトーン: FM のガラス
+fn vox() -> Instrument {
+    synth(Some(Preset::GlassPad), |s| {
+        adsr(s, 0.04, 0.8, 0.7, 0.4);
+        s.voices = 4;
+    })
+}
