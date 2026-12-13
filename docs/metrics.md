@@ -653,6 +653,12 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 - WASM の中の数学関数の時間 / 描画の時間 (全部 WASM、256 化の後、seed 2 を 1 曲ずつ): house 7.3%、dubstep 7.3%、techno 6.0%。
 - wasm 側のビルド設定 (マイクロ計測): `lto = "fat"`・`codegen-units = 1`、`wasm-opt -O3` とも ±数 %。
 
+### WASM 段 3 (2026-12-14、Apple M4。docs/plugins.md 4.1.29)
+
+- (A) エフェクト 17 種をすべて WASM に。`bench --priority normal --genre house,techno,dubstep --songs 3`、変更前 (bb2e594) と交互に 2 回:
+  合計 25.9x・25.9x → 22.3x・22.3x、house 28.8x・29.0x → 24.0x・24.9x、techno 28.4x・28.5x → 24.5x・23.8x、dubstep 22.2x・22.1x → 19.4x・19.5x。
+- 音の差 (baseline の 38 本の WAV のうち変わった 35 本): RMS・peak・モノラル化の低下の差 0.000 dB、サンプル差の最大 2.5e-5〜2.6e-4、差の信号の RMS −109〜−89.5 dBFS。
+
 ### テストの時間
 
 - 計測レポート全部 (`cargo test --release -- --ignored`): 10 コアで約 35 分 (最も長いのは `track_cost`)

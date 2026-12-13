@@ -3,7 +3,7 @@ name = "fx-gain"
 version = "0.1.0"
 edition = "2024"
 # 第三者の WASM プラグインの見本 (docs/plugins.md の「WASM プラグインの書き方」)。依存は ibgm-sdk だけ。
-# scripts/build-wasm.sh が examples/plugins/example/basic/gain.wasm に書き出す (本体の読み込みのテストにも使う)
+# `cargo xtask wasm` が examples/plugins/example/basic/gain.wasm に書き出す (本体の読み込みのテストにも使う)
 
 [lib]
 crate-type = ["cdylib"]

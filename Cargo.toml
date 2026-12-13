@@ -8,7 +8,7 @@ default-run = "infinity-bgm"
 # crates/ 以下のライブラリ (docs/crate_split.md)。アプリ (ui・resume・live・main) はこのルートのパッケージ
 [workspace]
 # crates/plugins はプラグインのクレートを並べるディレクトリ (それ自体はクレートではないので crates/* で拾わない)
-members = ["crates/core", "crates/compose", "crates/player", "crates/sdk", "crates/dsp", "crates/fx", "crates/osc", "crates/plugins/*", "crates/transitions", "crates/wasm-builtin"]
+members = ["crates/core", "crates/compose", "crates/player", "crates/sdk", "crates/dsp", "crates/fx", "crates/osc", "crates/plugins/*", "crates/transitions", "crates/wasm-builtin", "crates/xtask"]
 # ルートで cargo build / cargo test したときに全クレートを対象にする (無いとルートのアプリだけになる)
 default-members = [".", "crates/core", "crates/compose", "crates/player", "crates/sdk", "crates/dsp", "crates/fx", "crates/osc", "crates/plugins/*", "crates/transitions"]
 

@@ -91,8 +91,8 @@ fx_spec_dispatch!(
 );
 
 /// エフェクト・オシレータ・音源の登録簿 (大域。譜面の読み込み (serde) には文脈が無いので、どこからでも引ける形にする)。
-/// 組み込みの 17 種 (ibgm-fx)・オシレータ 10 種 (ibgm-osc)・hardclip・fm4 が先頭で、その後に保存先の `plugins/` の WASM。
-/// 組み込みのうち `wasm::BUILTIN_KINDS` の種類は、本体に埋め込んだ WASM のものを使う (並びは変えない)。
+/// 組み込みの WASM (本体に埋め込んだもの。エフェクト 17 種 (ibgm-fx)・hardclip・fm4)・オシレータ 10 種 (ibgm-osc、ネイティブ) が先頭で、
+/// その後に保存先の `plugins/` の WASM。
 /// 第三者の WASM は `plugins::load` の後に初めてこれを呼んだときに入る (main.rs は起動の最初に読む)。
 /// 同じ名前の二重登録はここでパニックする
 pub fn registry() -> &'static Registry {
@@ -103,27 +103,10 @@ pub fn registry() -> &'static Registry {
             Kind::Inst(i) => r.add_instrument(i),
         };
         let mut r = Registry::new();
-        let wasm: Vec<Kind> = crate::wasm::builtin()
-            .into_iter()
-            .filter(|k| match std::env::var("IBGM_WASM_KINDS") {
-                Ok(v) => v == "all" || v.split(',').any(|n| n == k.name()),
-                Err(_) => crate::wasm::BUILTIN_KINDS.contains(&k.name()),
-            })
-            .collect();
-        for k in ibgm_fx::KINDS {
-            match wasm.iter().find(|w| w.name() == k.name()) {
-                Some(w) => add(&mut r, w),
-                None => r.add_effect(*k),
-            }
-            .expect("組み込みのエフェクトの登録");
+        for w in &crate::wasm::builtin() {
+            add(&mut r, w).expect("組み込みの WASM の登録");
         }
         ibgm_osc::register(&mut r).expect("組み込みのオシレータの登録");
-        // hardclip・fm4 (ibgm-fx に無い組み込みの WASM)
-        for w in &wasm {
-            if !ibgm_fx::KINDS.iter().any(|k| k.name() == w.name()) {
-                add(&mut r, w).expect("組み込みの WASM の登録");
-            }
-        }
         for w in crate::plugins::wasm_kinds() {
             add(&mut r, w).expect("WASM のプラグインの登録 (名前は読み込みで重複を外してある)");
         }

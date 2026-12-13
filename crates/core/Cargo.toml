@@ -10,9 +10,14 @@ test-util = []
 [dependencies]
 ibgm-sdk.workspace = true
 ibgm-dsp.workspace = true
-ibgm-fx.workspace = true
 ibgm-osc.workspace = true
 # WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM は wasm/builtin.wasm)
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 serde.workspace = true
 serde-saphyr.workspace = true
+
+[dev-dependencies]
+# 組み込みの WASM の中身 (ibgm-fx) とネイティブの定義を比べるテスト用 (本体は WASM のものだけを使う)
+ibgm-fx.workspace = true
+# 組み込みの WASM の材料のハッシュ (作り直し忘れの検査)
+xtask = { path = "../xtask" }

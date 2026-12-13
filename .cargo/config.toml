@@ -1,3 +1,5 @@
 [alias]
 # 自動更新して再起動する監視コマンド (README の「自動更新して動かし続ける」)。例: cargo live -- --volume 0.5
 live = "run --release --bin live --"
+# 開発用の手順 (crates/xtask)。例: cargo xtask wasm (組み込みの WASM を作り直す)
+xtask = "run -q -p xtask --"

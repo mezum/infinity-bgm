@@ -1,0 +1,9 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2024"
+publish = false
+# 開発用の手順 (`cargo xtask <cmd>`。.cargo/config.toml の alias)。依存は std だけ。
+# lib は ibgm-core のテスト (組み込みの WASM の作り直し忘れの検査) も使う
+
+[dependencies]

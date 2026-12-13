@@ -26,10 +26,8 @@ const IO_BYTES: usize = 4 * MAX_BLOCK * 4 + MAX_EVENTS * 32;
 /// 第三者のものの 1 回の呼び出しの時間の上限 (epoch の刻み 10 ms × 100)
 const DEADLINE_TICKS: u64 = 100;
 
-/// 組み込みの WASM (scripts/build-wasm.sh が作る。中身は crates/wasm-builtin)
+/// 組み込みの WASM (`cargo xtask wasm` が作る。中身は crates/wasm-builtin。登録簿の組み込みのエフェクト・音源はみなこれ)
 const BUILTIN_WASM: &[u8] = include_bytes!("../wasm/builtin.wasm");
-/// 組み込みの WASM から使う種類 (ここに無いものはネイティブのまま)
-pub(crate) const BUILTIN_KINDS: &[&str] = &["eq", "phaser", "hardclip", "fm4"];
 
 fn engine(third_party: bool) -> &'static Engine {
     static BUILTIN: LazyLock<Engine> = LazyLock::new(Engine::default);
@@ -618,9 +616,25 @@ mod tests {
             assert_eq!(x.params(), k.params(), "{}", k.name());
             assert_eq!(x.source(), k.source(), "{}", k.name());
         }
-        for n in BUILTIN_KINDS {
-            assert!(w.iter().any(|k| k.name() == *n), "{n}");
+        for n in ["hardclip", "fm4"] {
+            assert!(w.iter().any(|k| k.name() == n), "{n}");
         }
+    }
+
+    /// 組み込みの WASM が材料のソースから作り直してある (`wasm/builtin.src` に `cargo xtask wasm` が書いたハッシュと、
+    /// 今のソースのハッシュが同じ)。計算の中身の変更も捕まえる
+    #[test]
+    fn wasm_builtin_matches_source() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let file = dir.join("wasm/builtin.src");
+        let h = xtask::builtin_src_hash(&dir.join("../..")).unwrap();
+        let saved = std::fs::read_to_string(&file).unwrap_or_default();
+        assert_eq!(
+            saved.trim(),
+            h,
+            "組み込みの WASM の材料 ({}) が変わっています。cargo xtask wasm を流して crates/core/wasm/ をコミットしてください",
+            xtask::BUILTIN_SRC.join("・")
+        );
     }
 
     /// 256 ずつ run で (制御ブロックごとに mid_freq の set と control)。many なら出来事を欄 (MAX_EVENTS) より多くして、
