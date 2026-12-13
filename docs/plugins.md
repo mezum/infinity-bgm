@@ -32,7 +32,7 @@
 13. **最終的には、コードに残った組み込みの音源とエフェクトも WASM に移したい**。残っている作業の見積もりは 4.6 (実装はまだしない)。
 
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。
+段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。段 4a は実装済み、4b は 4f へ繰り延べ (4.1.12)。4c は form.rs・rhythm.rs まで (4.1.13)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -1254,6 +1254,56 @@ pub struct GenreDef {
 `mood` とても暗い・`After` 無し / 別名と登録簿に無い名前を混ぜた絞り込み。150 曲のうち 24 曲で選び直しが起き、11 ジャンルとも出る。
 (一時のプログラム。`crates/compose/examples/` に置いて `cargo run --release -p ibgm-compose --example …` で回し、コミットしていない。)
 `bench` は main (0069785) と交互に 2 回ずつで 26.9x・26.9x → 27.2x・26.5x (揺れの範囲)。作曲の時間 (`generate` 66 曲の所要時間) も 0.66 秒・0.67 秒で同じ。
+
+#### 4.1.13 段 4c の実施の記録 (1: ジャンルのファイルへの移動、form.rs・rhythm.rs)
+
+**順番の変更**: 4e の「移動」のうち、`BUILTIN` を 1 ジャンル 1 ファイル (`crates/compose/src/compose/genre/<名前>.rs` の `DEF`) に分ける移動を 4c の前に行った。
+4c で表が増えるたびに、値が最初からジャンルのファイルに入る (`genre.rs` が数千行の 1 ファイルにならない)。`genre.rs` の `BUILTIN` は `<名前>::DEF` の並び (登録簿の順) だけ。
+`sound/<ジャンル>.rs` の移動は 4e のまま。
+
+**`GenreDef` に足したもの** (どれも `pub(crate)`。構造体は表を使う側のファイルに置いた):
+
+```rust
+pub(crate) form: FormDef,          // form.rs
+pub(crate) struct FormDef {
+    intro: (f64, f64, f64),               // head: イントロ 無し / 8 / 16 小節の重み
+    gap: f64,                             // variations: 山の直前のギャップの確率
+    gap_fills: &'static [(GapFill, f64)], // gap: フィルの重み
+    long_swell: bool,                     // gap: 吸い込みを半拍以上に (シンセウェーブ)
+    dance: Option<DanceForm>,             // dance の文法の確率 (系統が dance のジャンルだけ)
+}
+pub(crate) struct DanceForm {
+    arcs: &'static [(Arc, f64)], verse16: f64, build16: f64, fake: f64, double: f64,
+    tail_verse: f64,  // 0 なら乱数を引かない (元の `house && r.chance(0.2)` の短絡と同じ)
+    outro16: f64,
+    half_draw: bool,  // 以前のハーフタイムのドロップの乱数を引く (ダブステップは false。乱数の使い方を保つだけ)
+    break32: bool, epic_bridge: bool, quiet: f64,
+    valleys: &'static [(Valley, f64)],    // valley の中の enum V を Valley に出した
+}
+pub(crate) rhythm: RhythmDef,      // rhythm.rs
+pub(crate) struct RhythmDef {
+    bass: &'static [&'static str],        // main_choices
+    sparse: &'static [&'static str],      // sparse
+    dense: (&'static str, &'static str),  // dense
+    fill: f64,                            // put_bass
+    accent_scale: f64, accents: &'static [(&'static str, f64)],  // accents
+    drums: Option<DrumChoices>,           // drum_choices (候補の組 HAT16 などは rhythm.rs の const)
+}
+```
+
+- 1 関数 1 コミット (form: head・dance・valley・variations・gap、rhythm: main_choices・sparse・dense・put_bass・accents・drum_choices)。
+  関数の `match g` の腕の値・並び・コメントを、そのまま各ジャンルの `DEF` に写した (`_` の腕は該当するジャンルそれぞれに同じ値を書いた)。
+  写したあと `main_choices`・`sparse`・`drum_choices` の関数は消した (呼び出しが表を直接読む)。
+- **dance の文法だけが使う値は `Option<DanceForm>`**。ユーロビート・チップチューンは `None` (使わない値を書かせない)。
+  `dance`・`valley` は `expect` で取り出す (系統が dance なのに無ければ作曲の不具合)。データのジャンル (4f) は、系統が dance なら必須と検査する。
+- `variations` の引き算と山の手前の判定 (`Chiptune` / `Eurobeat` / その他) は表ではなく文法ごとの手続きなので、`family(g)` の判定にした (同値)。
+- 表にしていないもの (4d で扱う): `form::generate` (系統で文法を選ぶ・ハウス系の谷の条件)、`euro`・`chip` の中の `head(r, Genre::Eurobeat …)`、
+  `vary` の引き算するトラック、`gap` のチップのスイープ (系統)、`rhythm::intro_bass` (`return` の腕がある 5 参照)。
+  form.rs に `Genre::`・`family(` が 12、rhythm.rs に 4 残っている (前は 86・79)。
+
+**確かめ方**: 各コミットで `baseline.sh compare` 256 ファイル一致と `Endless` の列 (4.1.12 の 5 通り × 30 曲) の一致。
+`Genre::def()` の線形探索の影響は `generate` 66 曲の所要時間を main のバイナリと交互に測って見た (各コミット 0.66〜0.68 秒で main と同じ。
+統括の全テストと重なった 3 回は両方 1.2〜1.4 秒で、差は無い)。`bench` は区切りの最後に main (0069785) と交互に 2 回ずつで 26.7x・26.3x → 26.8x・26.9x。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
