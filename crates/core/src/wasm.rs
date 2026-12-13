@@ -324,7 +324,11 @@ impl Rt {
         if self.third_party {
             self.store.set_epoch_deadline(DEADLINE_TICKS);
         }
-        f(&self.f, &mut self.store).map_err(|e| format!("{e:#}"))
+        f(&self.f, &mut self.store).map_err(|e| match e.downcast_ref::<wasmtime::Trap>() {
+            // バックトレースは長いので、トラップの種類だけ (1 行)
+            Some(t) => t.to_string(),
+            None => format!("{e:#}"),
+        })
     }
 
     /// 実行中の呼び出し。トラップしたら以後は無音にして 1 回だけ知らせる
