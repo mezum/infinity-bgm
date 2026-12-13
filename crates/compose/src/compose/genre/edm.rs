@@ -2,9 +2,10 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KickTune, OFF2, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, KickTune, OFF2, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
+use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -124,5 +125,28 @@ pub(super) const DEF: GenreDef = GenreDef {
         // キットのキックの終点 50 Hz (≒ MIDI 31.35) から、主音の音名へ最短で (±6 半音)
         kick_tune: KickTune::Root(31.35),
         chimes: (12, 26.0, -2.0, 0.9, 0.35),
+        // トライバルの低いタム / リム
+        percs: [
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(-3.0),
+                decay: Some(0.5),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(-3.0),
+                decay: Some(0.5),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Rim,
+                tune: Some(-2.0),
+                tone: Some(0.4),
+                ..Perc::NONE
+            },
+        ],
     },
 };

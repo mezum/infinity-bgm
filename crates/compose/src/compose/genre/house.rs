@@ -2,9 +2,10 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KickTune, OFF, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, KickTune, OFF, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
+use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -136,5 +137,26 @@ pub(super) const DEF: GenreDef = GenreDef {
         kit: DrumKit::House,
         kick_tune: KickTune::Pick(&[-1.0, -1.0, 0.0, 1.0]),
         chimes: (10, 19.0, -6.0, 1.0, 0.3),
+        // コンガ / リムショット / カウベル
+        percs: [
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(5.0),
+                decay: Some(0.7),
+                tone: Some(0.2),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Rim,
+                tone: Some(0.6),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Cowbell,
+                decay: Some(0.8),
+                ..Perc::NONE
+            },
+        ],
     },
 };

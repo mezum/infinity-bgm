@@ -2,9 +2,10 @@
 
 use super::{
     Arc, BACK, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, KickTune, OFF, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, KEEP, KickTune, OFF, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
+use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -142,5 +143,29 @@ pub(super) const DEF: GenreDef = GenreDef {
         kit: DrumKit::Disco,
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (11, 18.0, -4.0, 1.0, 0.3),
+        // コンガ / タンバリン風 (金属音の多いハットを長めに) / カウベル
+        percs: [
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(2.0),
+                decay: Some(0.8),
+                tone: Some(0.2),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(1.8),
+                tone: Some(0.75),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Cowbell,
+                tune: Some(-2.0),
+                decay: Some(0.7),
+                ..Perc::NONE
+            },
+        ],
     },
 };

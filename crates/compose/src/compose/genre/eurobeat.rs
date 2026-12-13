@@ -1,10 +1,11 @@
 //! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, KickTune, OFF, ProgDef,
-    RhythmDef, SoundDef,
+    CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, KickTune, OFF, Perc,
+    ProgDef, RhythmDef, SoundDef,
 };
 use crate::score::Scale::{self, *};
+use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -116,5 +117,28 @@ pub(super) const DEF: GenreDef = GenreDef {
         kit: DrumKit::Euro,
         kick_tune: KickTune::Pick(&[0.0, 1.0, 2.0]),
         chimes: (16, 22.0, -1.0, 0.9, 0.2),
+        // タンバリン風の金属的なハット / カウベル
+        percs: [
+            Perc {
+                kind: DrumKind::Cowbell,
+                tune: Some(2.0),
+                decay: Some(0.6),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(0.7),
+                tone: Some(0.95),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(0.7),
+                tone: Some(0.95),
+                ..Perc::NONE
+            },
+        ],
     },
 };

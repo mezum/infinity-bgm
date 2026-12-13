@@ -6,7 +6,7 @@
 use super::form::{Arc, DanceForm, FormDef, GapFill, Valley};
 use super::harmony::HarmonyDef;
 use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
-use super::sound::{KickTune, SoundDef};
+use super::sound::{KickTune, Perc, SoundDef};
 use super::{Family, ProgDef};
 pub use crate::score::GenreId;
 use crate::score::Scale;

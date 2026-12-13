@@ -31,6 +31,29 @@ pub(crate) struct SoundDef {
     pub(crate) kick_tune: KickTune,
     /// ウインドチャイム (変わり目の FX) の (棒の数, 音域, 高さ, 120 BPM での余韻, 揺れ) ([`fx_tracks`])
     pub(crate) chimes: (u32, f32, f32, f32, f32),
+    /// パーカッションの候補 (曲ごとに乱数で 1 つ。[`perc_inst`])
+    pub(crate) percs: [Perc; 3],
+}
+
+/// パーカッションの音色 (指定の無い値はドラムの既定値)
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Perc {
+    pub(crate) kind: DrumKind,
+    /// ジャンルのキットで鳴らす (false は既定のキット)
+    pub(crate) kit: bool,
+    pub(crate) tune: Option<f32>,
+    pub(crate) decay: Option<f32>,
+    pub(crate) tone: Option<f32>,
+}
+
+impl Perc {
+    pub(crate) const NONE: Perc = Perc {
+        kind: DrumKind::Tom,
+        kit: false,
+        tune: None,
+        decay: None,
+        tone: None,
+    };
 }
 
 /// キックの音程の決め方
@@ -1160,73 +1183,22 @@ fn fx_tracks(b: &mut Builder, g: Genre, bpm: f64) {
 
 /// パーカッション (ジャンルごとの候補からシードで選ぶ)
 fn perc_inst(g: Genre, rng: &mut Rng) -> Instrument {
-    let kit = g.def().sound.kit;
-    match (g, rng.below(3)) {
-        // ハウス: コンガ / リムショット / カウベル
-        (Genre::House, 0) => drum(DrumKind::Tom, |d| {
-            (d.kit, d.tune, d.decay, d.tone) = (kit, 5.0, 0.7, 0.2)
-        }),
-        (Genre::House, 1) => drum(DrumKind::Rim, |d| d.tone = 0.6),
-        (Genre::House, _) => drum(DrumKind::Cowbell, |d| d.decay = 0.8),
-        // トランス: ボンゴ / コンガ風のタム
-        (Genre::Trance, 0) => drum(DrumKind::Tom, |d| {
-            (d.kit, d.tune, d.decay) = (kit, 12.0, 0.4)
-        }),
-        (Genre::Trance, _) => drum(DrumKind::Tom, |d| {
-            (d.kit, d.tune, d.decay) = (kit, 7.0, 0.5)
-        }),
-        // EDM: トライバルの低いタム / リム
-        (Genre::Edm, 2) => drum(DrumKind::Rim, |d| (d.tune, d.tone) = (-2.0, 0.4)),
-        (Genre::Edm, _) => drum(DrumKind::Tom, |d| {
-            (d.kit, d.tune, d.decay) = (kit, -3.0, 0.5)
-        }),
-        // テクノ: 8 分のライド / 低いリム / 短い低いタム
-        (Genre::Techno, 0) => drum(DrumKind::Ride, |d| {
-            (d.kit, d.decay, d.tone) = (kit, 0.7, 0.45)
-        }),
-        (Genre::Techno, 1) => drum(DrumKind::Rim, |d| (d.tune, d.tone) = (-4.0, 0.3)),
-        (Genre::Techno, _) => drum(DrumKind::Tom, |d| {
-            (d.kit, d.tune, d.decay) = (kit, -5.0, 0.35)
-        }),
-        // ディープハウス: 柔らかいリム / コンガ / クラベス風の高いリム
-        (Genre::DeepHouse, 0) => drum(DrumKind::Rim, |d| (d.tune, d.tone) = (-2.0, 0.35)),
-        (Genre::DeepHouse, 1) => drum(DrumKind::Tom, |d| {
-            (d.kit, d.tune, d.decay, d.tone) = (kit, 3.0, 0.8, 0.2)
-        }),
-        (Genre::DeepHouse, _) => drum(DrumKind::Rim, |d| {
-            (d.tune, d.decay, d.tone) = (5.0, 1.3, 0.15)
-        }),
-        // ダブステップ: 乾いたリム / 低いタム
-        (Genre::Dubstep, 2) => drum(DrumKind::Tom, |d| {
-            (d.kit, d.tune, d.decay, d.tone) = (kit, 2.0, 0.5, 0.2)
-        }),
-        (Genre::Dubstep, _) => drum(DrumKind::Rim, |d| (d.tune, d.tone) = (-3.0, 0.3)),
-        // シンセウェーブ: タンバリン風 (金属音の多いハットを長めに)
-        (Genre::Synthwave, _) => drum(DrumKind::Hat, |d| {
-            (d.kit, d.tone, d.decay) = (kit, 0.8, 1.6)
-        }),
-        // ニューディスコ: コンガ / タンバリン風 (金属音の多いハットを長めに) / カウベル
-        (Genre::NuDisco, 0) => drum(DrumKind::Tom, |d| {
-            (d.kit, d.tune, d.decay, d.tone) = (kit, 2.0, 0.8, 0.2)
-        }),
-        (Genre::NuDisco, 1) => drum(DrumKind::Hat, |d| {
-            (d.kit, d.tone, d.decay) = (kit, 0.75, 1.8)
-        }),
-        (Genre::NuDisco, _) => drum(DrumKind::Cowbell, |d| (d.tune, d.decay) = (-2.0, 0.7)),
-        // サイケデリックトランス: トライバルのタム (中くらい) / 高いリム / 短い低いタム
-        (Genre::Psytrance, 0) => drum(DrumKind::Tom, |d| {
-            (d.kit, d.tune, d.decay, d.tone) = (kit, 5.0, 0.5, 0.25)
-        }),
-        (Genre::Psytrance, 1) => drum(DrumKind::Rim, |d| (d.tune, d.tone) = (3.0, 0.4)),
-        (Genre::Psytrance, _) => drum(DrumKind::Tom, |d| {
-            (d.kit, d.tune, d.decay) = (kit, -3.0, 0.35)
-        }),
-        // ユーロビート: タンバリン風の金属的なハット / カウベル
-        (Genre::Eurobeat, 0) => drum(DrumKind::Cowbell, |d| (d.tune, d.decay) = (2.0, 0.6)),
-        _ => drum(DrumKind::Hat, |d| {
-            (d.kit, d.tone, d.decay) = (kit, 0.95, 0.7)
-        }),
-    }
+    let d = &g.def().sound;
+    let x = d.percs[rng.below(3)];
+    drum(x.kind, |p| {
+        if x.kit {
+            p.kit = d.kit;
+        }
+        if let Some(v) = x.tune {
+            p.tune = v;
+        }
+        if let Some(v) = x.decay {
+            p.decay = v;
+        }
+        if let Some(v) = x.tone {
+            p.tone = v;
+        }
+    })
 }
 
 /// チップチューン: 2A03 風 (パルス 2 本 + 三角波 + ノイズ)。リバーブとサイドチェインは使わず、

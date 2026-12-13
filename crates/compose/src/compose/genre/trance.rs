@@ -2,9 +2,10 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KickTune, OFF, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, KickTune, OFF, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
+use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -128,5 +129,29 @@ pub(super) const DEF: GenreDef = GenreDef {
         kit: DrumKit::Trance,
         kick_tune: KickTune::Pick(&[0.0, -1.0, -2.0]),
         chimes: (14, 24.0, -4.0, 1.1, 0.25),
+        // ボンゴ / コンガ風のタム
+        percs: [
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(12.0),
+                decay: Some(0.4),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(7.0),
+                decay: Some(0.5),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(7.0),
+                decay: Some(0.5),
+                ..Perc::NONE
+            },
+        ],
     },
 };

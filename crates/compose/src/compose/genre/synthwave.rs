@@ -2,9 +2,10 @@
 
 use super::{
     Arc, BACK, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HarmonyDef,
-    KEEP, KickTune, OFF2, ProgDef, RhythmDef, SoundDef, Valley,
+    KEEP, KickTune, OFF2, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
+use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -137,5 +138,29 @@ pub(super) const DEF: GenreDef = GenreDef {
         kit: DrumKit::Retro,
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (12, 20.0, -5.0, 1.0, 0.3),
+        // タンバリン風 (金属音の多いハットを長めに)
+        percs: [
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(1.6),
+                tone: Some(0.8),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(1.6),
+                tone: Some(0.8),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(1.6),
+                tone: Some(0.8),
+                ..Perc::NONE
+            },
+        ],
     },
 };

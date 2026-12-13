@@ -2,9 +2,10 @@
 
 use super::{
     Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, KEEP, KickTune, OFF2, ProgDef, RhythmDef, SoundDef, Valley,
+    HarmonyDef, KEEP, KickTune, OFF2, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
+use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -137,5 +138,28 @@ pub(super) const DEF: GenreDef = GenreDef {
         // テクノも主音に合わせる (ランブルが同じ高さで鳴る)
         kick_tune: KickTune::Root(31.35),
         chimes: (8, 14.0, -9.0, 1.0, 0.35),
+        // 8 分のライド / 低いリム / 短い低いタム
+        percs: [
+            Perc {
+                kind: DrumKind::Ride,
+                kit: true,
+                decay: Some(0.7),
+                tone: Some(0.45),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Rim,
+                tune: Some(-4.0),
+                tone: Some(0.3),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(-5.0),
+                decay: Some(0.35),
+                ..Perc::NONE
+            },
+        ],
     },
 };
