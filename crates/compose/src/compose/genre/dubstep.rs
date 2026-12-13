@@ -92,6 +92,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         accents: &[("stop", 0.35), ("332", 0.35), ("half332", 0.3)],
         // ハーフタイム・ジャングルの要素を曲ごとに選ぶ (`dubstep::half_time`・`jungle`)
         drums: None,
+        setup_bass: "bass_sus",
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.6), ("slow", 0.4)],

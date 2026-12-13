@@ -28,6 +28,8 @@ pub(crate) struct RhythmDef {
     pub(crate) accents: &'static [(&'static str, f64)],
     /// ドラムの刻みの候補 ([`DrumChoices`]。None は差し替えない)
     pub(crate) drums: Option<DrumChoices>,
+    /// セットアップのベースのリズム (次のセクションの頭にベースが無いとき。ending.rs の `setup_bass`)
+    pub(crate) setup_bass: &'static str,
 }
 
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))

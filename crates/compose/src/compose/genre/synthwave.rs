@@ -108,6 +108,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         // 2・4 拍だけのゲートのスネアが型 (`synthwave_sound`)。16 分は 2 小節周期のフリック付き
         // (`synthwave::verse_beat` の `sw_hat`) が型なので、8 分 + 16 分の型を 1/3 だけ
         drums: Some([&["sw_hat", "sw_hat", "sw_hat_8_16"], HAT8, BACK, OFF2, KEEP]),
+        setup_bass: "bass_sw16",
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.5), ("slow", 0.25), ("push", 0.25)],

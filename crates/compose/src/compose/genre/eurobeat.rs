@@ -71,6 +71,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             OFF,
             &["backbeat", "perc_euro2"],
         ]),
+        setup_bass: "bass_off",
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.6), ("push", 0.4)],

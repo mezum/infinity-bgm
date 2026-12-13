@@ -58,6 +58,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         accents: &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
         // 2A03 の 3 声のドラムの型 (`chip_section`)
         drums: None,
+        setup_bass: "bass_oct",
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.6), ("push", 0.4)],

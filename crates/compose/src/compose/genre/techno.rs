@@ -100,6 +100,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         accent_scale: 0.5,
         accents: &[("stop", 0.5), ("332", 0.3), ("8th", 0.2)],
         drums: Some([HAT16, HAT8, CLAP, OFF2, KEEP]),
+        setup_bass: "bass_off",
     },
     harmony: HarmonyDef {
         // テクノ・サイケデリックトランスは各和音 2 小節以上の停滞が型なので変えない

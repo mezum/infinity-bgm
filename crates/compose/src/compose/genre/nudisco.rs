@@ -111,6 +111,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         // 2・4 拍だけのクラップが型 (`nudisco_sound`)
         drums: Some([HAT16, HAT8, BACK, OFF, KEEP]),
+        setup_bass: "bass_oct",
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.6), ("push", 0.4)],

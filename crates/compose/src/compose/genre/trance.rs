@@ -96,6 +96,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         accent_scale: 1.0,
         accents: &[("dot8", 0.35), ("332", 0.25), ("8th", 0.2), ("stop", 0.2)],
         drums: Some([HAT16, HAT8, CLAP, OFF, &["perc_trance", "perc_trance2"]]),
+        setup_bass: "bass_roll",
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.55), ("slow", 0.3), ("push", 0.15)],

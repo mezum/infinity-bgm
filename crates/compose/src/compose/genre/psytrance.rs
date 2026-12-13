@@ -107,6 +107,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         accents: &[("stop", 0.5), ("8th", 0.3), ("332", 0.2)],
         // ドロップのキックの間の 8 分裏のオープンハットが型 (Bonedo)。パーカッションは Kit で選ぶ
         drums: Some([HAT16, HAT8, CLAP, OFF, KEEP]),
+        setup_bass: "bass_psy",
     },
     harmony: HarmonyDef {
         // テクノ・サイケデリックトランスは各和音 2 小節以上の停滞が型なので変えない

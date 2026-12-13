@@ -138,15 +138,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
         Some(pl.clip.trim_end_matches("_f").to_string())
     });
     // 次のセクションの頭にベースが無いとき (今の型には無い) は従来のジャンルの定番
-    let fallback = match p.genre {
-        Genre::House | Genre::Eurobeat | Genre::Techno | Genre::DeepHouse => "bass_off",
-        Genre::NuDisco => "bass_oct",
-        Genre::Trance => "bass_roll",
-        Genre::Psytrance => "bass_psy",
-        Genre::Edm | Genre::Dubstep => "bass_sus",
-        Genre::Synthwave => "bass_sw16",
-        Genre::Chiptune => "bass_oct",
-    };
+    let fallback = p.genre.def().rhythm.setup_bass;
     let &(pat, text, _, fill) = BASS
         .iter()
         .find(|x| Some(x.0) == head.as_deref())
