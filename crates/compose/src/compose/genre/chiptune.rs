@@ -91,6 +91,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         hook_colors: 0.6,
         // 最後の主題 A (再現) の頭で必ず上げる
         lift: Lift::Last,
+        lift_semis: &[2, 2, 1],
+        lift_m3: true,
     },
     progs: ProgDef {
         minor: &[

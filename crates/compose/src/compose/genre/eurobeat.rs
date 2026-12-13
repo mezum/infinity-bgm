@@ -100,6 +100,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         hook_colors: 0.6,
         // 最後のサビで必ず上げる
         lift: Lift::Last,
+        lift_semis: &[1, 2],
+        lift_m3: true,
     },
     progs: ProgDef {
         // ユーロビート: 短調は VI–VII–v–i (平行長調の王道進行)・i–VI–VII–III (平行長調の小室進行)、長調は王道進行・小室進行・カノン進行

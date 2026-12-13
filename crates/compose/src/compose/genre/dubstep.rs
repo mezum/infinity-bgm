@@ -121,6 +121,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         hook_colors: 0.4,
         // 転調しない (ウォブルとサブのベースの高さを曲の間で変えない)
         lift: Lift::Never,
+        lift_semis: &[1, 2],
+        lift_m3: false,
     },
     progs: ProgDef {
         // ダブステップ (メロディック寄り): 1 小節ずつの 4 和音の循環 (i–VI–iv–VII など)。ウォブルベースが根音を追う

@@ -139,6 +139,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         }),
         hook_colors: 0.6,
         lift: Lift::Chance(0.15),
+        lift_semis: &[2],
+        lift_m3: false,
     },
     progs: ProgDef {
         minor: &[

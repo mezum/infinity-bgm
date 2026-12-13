@@ -1217,23 +1217,19 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         }
         i
     });
-    let semis = match genre {
-        Genre::Chiptune => *rng.pick(&[2, 2, 1]),
-        Genre::House => 2,
-        _ => *rng.pick(&[1, 2]),
+    let semis = match genre.def().harmony.lift_semis {
+        &[x] => x,
+        xs => *rng.pick(xs),
     };
     let lead_oct = if root < 64 { 1 } else { 0 };
     // 転調後の主音の範囲: ベースが低くなりすぎない (主音 A3 = 57 以上。inversion::BAND の下限) ・リードが上がりすぎない
     // (メロディ用トラックのオクターブを含めた主音が、従来の最も高い場合 = D#4 の 1 オクターブ上 + 全音 = 77 まで)
     let fits = |off: i32| root + off >= 57 && root + 12 * lead_oct + off <= 77;
-    // 短 3 度上げる (アニソンの定番。docs/modulation.md): ユーロビート・チップチューン・トランスの 2 割。乱数は専用の系列
-    let semis = match genre {
-        Genre::Eurobeat | Genre::Chiptune | Genre::Trance
-            if Rng::new(seed, "lift-m3").chance(0.2) && fits(3) =>
-        {
-            3
-        }
-        _ => semis,
+    // 短 3 度上げる (アニソンの定番。docs/modulation.md、`HarmonyDef::lift_m3`): ユーロビート・チップチューン・トランスの 2 割。乱数は専用の系列
+    let semis = if genre.def().harmony.lift_m3 && Rng::new(seed, "lift-m3").chance(0.2) && fits(3) {
+        3
+    } else {
+        semis
     };
     // 一時転調 (docs/modulation.md 3 章): ブレイクダウン・C メロ・落ちサビ・主題 B のどれか 1 つだけ別のキーへ行き、
     // 次のセクションの頭で戻る (次が上げる転調のセクションなら、そこへ直接)。スケールは変えない (長調 ↔ 短調にしない)。

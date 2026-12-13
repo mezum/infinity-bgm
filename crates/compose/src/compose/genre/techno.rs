@@ -126,6 +126,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         hook_colors: 0.0,
         // 転調しない (同じキーの反復とフィルタの開閉で展開する)
         lift: Lift::Never,
+        lift_semis: &[1, 2],
+        lift_m3: false,
     },
     progs: ProgDef {
         minor: &[

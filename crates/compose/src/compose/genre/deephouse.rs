@@ -133,6 +133,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         hook_colors: 0.4,
         // 転調しない (同じキーの反復とフィルタの開閉で展開する)
         lift: Lift::Never,
+        lift_semis: &[1, 2],
+        lift_m3: false,
     },
     progs: ProgDef {
         // ディープハウス: 4 和音 (9 度を積む) の 2 小節ずつのヴァンプ (i7–iv7、i7–VII7、ii7–V7–Imaj7–vi7)。

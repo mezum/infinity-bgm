@@ -132,6 +132,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         // 借用和音を入れない (和音の停滞と、シーケンスをスケール内の音だけにする)
         hook_colors: 0.0,
         lift: Lift::Never,
+        lift_semis: &[1, 2],
+        lift_m3: false,
     },
     progs: ProgDef {
         minor: &[

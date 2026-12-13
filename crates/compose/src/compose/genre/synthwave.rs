@@ -137,6 +137,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         hook_colors: 0.4,
         // 最後のサビで上げる (80 年代のポップの転調)
         lift: Lift::Chance(0.25),
+        lift_semis: &[1, 2],
+        lift_m3: false,
     },
     progs: ProgDef {
         // シンセウェーブ: 短調の i–bVII–bVI–bVII・アンダルシア終止 (i–VII–VI–V)、長調の I–V–vi–IV・50 年代進行 (I–vi–IV–V)

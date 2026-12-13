@@ -37,6 +37,10 @@ pub(crate) struct HarmonyDef {
     pub(crate) hook_colors: f64,
     /// 上げる転調 (曲の最後の山の頭で)
     pub(crate) lift: Lift,
+    /// 上げる転調の幅 (半音) の候補 (1 つなら乱数を引かない。転調しないジャンルも引く)
+    pub(crate) lift_semis: &'static [i32],
+    /// 上げる転調を 2 割で短 3 度にする (アニソンの定番。乱数は専用の系列)
+    pub(crate) lift_m3: bool,
     /// 転回形の文法 (inversion.rs。None は転回形にしない)
     pub(crate) inversion: Option<super::inversion::Inversion>,
 }
