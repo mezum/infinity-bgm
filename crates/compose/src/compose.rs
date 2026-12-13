@@ -4554,6 +4554,17 @@ impl Builder {
         // 使わなかったトラックと clip を除く
         self.tracks.retain(|t| !t.clips.is_empty());
         for t in &mut self.tracks {
+            // 登録簿の音源 (fm4 など) にはシンセのフィルタなどが無い。共通の編曲が置いた、その音源に無いプロパティの
+            // オートメーション (`filter.cutoff` など) は外す (シンセのトラックは変わらない)
+            if let crate::score::Instrument::Plugin(pi) = &t.inst {
+                t.clips.retain(|c| {
+                    c.param.as_deref().is_none_or(|n| {
+                        matches!(n, "volume" | "pan" | "input")
+                            || n.starts_with("fx.")
+                            || pi.kind.params().iter().any(|d| d.name == n)
+                    })
+                });
+            }
             // オートメーションは時刻順に並べておく (読みやすさのため。レンダラは順不同でも良い)
             t.clips.sort_by(|a, b| {
                 (a.param.is_some(), beat_of(a.at))

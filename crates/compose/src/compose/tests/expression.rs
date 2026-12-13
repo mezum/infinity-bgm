@@ -140,13 +140,14 @@ fn velocity_has_dynamics() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// フィルタの動き (`sound::expression`): チップチューン・シンセウェーブ以外の各ジャンル 2 曲で、フィルタが時間で動く
+/// フィルタの動き (`sound::expression`): チップチューン・シンセウェーブ・J-core 以外の各ジャンル 2 曲で、フィルタが時間で動く
 /// シンセのトラックが 3 本以上あり、うち 2 本以上は曲の半分以上の小節で動く
 #[test]
 fn filter_moves_in_songs() {
     let mut bad = vec![];
     for g in GENRES {
-        if matches!(g, Genre::Chiptune | Genre::Synthwave) {
+        // J-core は音程のあるパートの主役が fm4 (フィルタが無く、明るさは変調の包絡とベロシティで動く)
+        if matches!(g, Genre::Chiptune | Genre::Synthwave | Genre::JCore) {
             continue;
         }
         for seed in [1, 2] {

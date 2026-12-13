@@ -387,6 +387,9 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `proghouse_loudness`
   - `hardstyle_shape`
   - `hardstyle_loudness`
+  - `jcore_shape`
+  - `jcore_loudness`
+  - `jcore_fm_presets`
   - `bell_highs`
   - `master_highs`
   - `master_eq_no_boost`
@@ -574,6 +577,13 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 - 音量 (高域の直しの後。docs/sound_design.md「ハードスタイル」): `hardstyle_loudness` の 12 曲で RMS -16.1〜-14.9 dBFS・peak -1.0 dBFS・モノラル化 -0.47〜-0.32 dB・NaN 0。seed 11・12・21〜24 の `render` で RMS -15.7〜-14.7 dBFS。`master_highs` の seed 1〜3 で 4〜22 kHz -14.9〜-14.6 dB (直す前 -16.1〜-15.9 dB)。
 - `bench --priority normal --genre house,techno,dubstep --songs 3`: base と交互に 2 回ずつで 14.9x・14.1x (base) → 14.4x・14.8x (別の作業の負荷が高い時間帯。差は揺れの内)。
 - ジャンルごとの描画速度 (`bench --genre hardstyle,eurobeat,psytrance --songs 6`、同じ回の中の比較): hardstyle 14.0x・12.2x、eurobeat 11.5x・9.0x、psytrance 14.1x・24.4x。いちばん重い eurobeat より軽い。
+
+### J-core の追加 (2026-12-13、Apple M4)
+
+- 音量: `jcore_loudness` の 10 曲で RMS -16.3〜-14.4 dBFS (ばらつき 1.92 dB)・peak -1.0 dBFS・モノラル化 -0.66〜-0.32 dB・NaN 0。seed 1〜12 の `render` で RMS -15.6〜-14.2 dBFS。
+- fm4 の音色の折り返し (`jcore_fm_presets`、20 Hz〜いちばん低い成分の 0.9 倍の帯域の全体比): エレピ -110〜-130 dB・ベル -98〜-121 dB・ブラス -81〜-96 dB・リード -84 dB 前後・ベース -44〜-77 dB (A5〜A7。ベースは A1〜A3)。
+- `bench --priority normal --genre house,techno,dubstep --songs 3`: base と交互に 2 回ずつで 27.1x・27.0x (base) → 26.8x・26.8x (差は揺れの内。jcore を足しても他のジャンルの描画は変わらない)。
+- ジャンルごとの描画速度 (`bench --genre jcore,eurobeat --songs 6`、同じ回の中の比較): jcore 22.7x・22.1x・22.7x、eurobeat 20.3x・20.8x・19.5x。いちばん重い eurobeat より軽い (fm4 は 1 声 4 オペレータのサインで、supersaw より軽い)。
 
 ### テストの時間
 

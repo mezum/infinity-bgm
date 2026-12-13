@@ -102,8 +102,15 @@ pub(crate) fn timbre(inst: &Instrument) -> String {
     match inst {
         Instrument::Synth(_) => super::sound::lead_layers::sig(inst),
         Instrument::Drum(d) => format!("{:?}/{:?}/{}", d.kind, d.kit, d.var),
-        // 作曲は音源プラグインを使わない (手書きの前の曲のときだけ。種類の名前で比べる)
-        Instrument::Plugin(p) => p.kind.name().to_string(),
+        // 音源プラグイン (J-core の fm4 など): 種類と全パラメータの値の要約 (同じ種類でも音色の作りが違えば別)
+        Instrument::Plugin(p) => {
+            let h = format!("{:?}", p.params.0)
+                .bytes()
+                .fold(0x811c_9dc5u32, |h, b| {
+                    (h ^ b as u32).wrapping_mul(0x0100_0193)
+                });
+            format!("{}#{h:08x}", p.kind.name())
+        }
     }
 }
 
