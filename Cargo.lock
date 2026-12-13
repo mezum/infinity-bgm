@@ -723,9 +723,18 @@ name = "ibgm-core"
 version = "0.1.0"
 dependencies = [
  "fx-hardclip",
+ "ibgm-dsp",
  "ibgm-sdk",
  "serde",
  "serde-saphyr",
+]
+
+[[package]]
+name = "ibgm-dsp"
+version = "0.1.0"
+dependencies = [
+ "ibgm-sdk",
+ "serde",
 ]
 
 [[package]]
