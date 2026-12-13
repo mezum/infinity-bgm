@@ -2509,10 +2509,14 @@ impl Env {
 
 const MAX_UNI: usize = 16;
 
-/// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム)
-pub(crate) fn new_instrument(spec: &Instrument, seed: u32, sr: f32) -> Box<dyn InstrumentRt> {
+/// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム、登録簿の音源)。失敗するのは登録簿の音源の `create` だけ
+pub(crate) fn new_instrument(
+    spec: &Instrument,
+    seed: u32,
+    sr: f32,
+) -> Result<Box<dyn InstrumentRt>, String> {
     let seed = seed | 1;
-    match spec {
+    Ok(match spec {
         crate::score::Instrument::Synth(p) => {
             let n = if p.voices == 0 { 1 } else { p.voices.min(32) } as usize;
             let v = Voice::default();
@@ -2570,6 +2574,50 @@ pub(crate) fn new_instrument(spec: &Instrument, seed: u32, sr: f32) -> Box<dyn I
             Box::new(s)
         }
         crate::score::Instrument::Drum(p) => Box::new(Drum::new(p, seed, sr)),
+        crate::score::Instrument::Plugin(p) => Box::new(Guarded {
+            name: p.kind.name().to_string(),
+            inst: p.kind.create(&p.params, sr, seed)?,
+            warned: false,
+        }),
+    })
+}
+
+/// 第三者の音源の出力の検査 (エフェクトと同じ: NaN・無限大・±`GUARD_LIMIT` を超えたら、その区間を無音にして 1 回だけ知らせる)。
+/// 組み込みは検査しない
+struct Guarded {
+    name: String,
+    inst: Box<dyn InstrumentRt>,
+    warned: bool,
+}
+
+impl InstrumentRt for Guarded {
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32, pre: u32) {
+        self.inst.note_on(id, midi, vel, legato, len, pre);
+    }
+    fn note_off(&mut self, id: u32) {
+        self.inst.note_off(id);
+    }
+    fn set(&mut self, index: usize, v: f32) {
+        self.inst.set(index, v);
+    }
+    fn control(&mut self, ctx: &crate::render::Ctx) {
+        self.inst.control(ctx);
+    }
+    fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
+        self.inst.render(l, r);
+        let lim = crate::fx::GUARD_LIMIT;
+        // NaN は比較が偽になるので、`<=` で NaN・無限大・過大をまとめて弾く
+        if !l.iter().chain(r.iter()).all(|x| x.abs() <= lim) {
+            l.fill(0.0);
+            r.fill(0.0);
+            if !self.warned {
+                self.warned = true;
+                eprintln!(
+                    "音源 '{}' の出力が NaN か過大 (±{lim} を超える) なので、その区間を無音にしました",
+                    self.name
+                );
+            }
+        }
     }
 }
 
@@ -2578,6 +2626,7 @@ pub(crate) fn param_index(spec: &Instrument, name: &str) -> Option<usize> {
     match spec {
         Instrument::Synth(p) => p.param_index(name),
         Instrument::Drum(_) => DrumParams::PARAMS.iter().position(|x| *x == name),
+        Instrument::Plugin(p) => crate::fx::num_index(p.kind.params(), name),
     }
 }
 

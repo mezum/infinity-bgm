@@ -102,6 +102,8 @@ pub(crate) fn timbre(inst: &Instrument) -> String {
     match inst {
         Instrument::Synth(_) => super::sound::lead_layers::sig(inst),
         Instrument::Drum(d) => format!("{:?}/{:?}/{}", d.kind, d.kit, d.var),
+        // 作曲は音源プラグインを使わない (手書きの前の曲のときだけ。種類の名前で比べる)
+        Instrument::Plugin(p) => p.kind.name().to_string(),
     }
 }
 
@@ -193,7 +195,7 @@ impl Fingerprint {
                         .map_or("-".into(), |d| onsets(&ev, d.0, d.0 + 16.0));
                     drums.push(format!("{}={r}", t.name));
                 }
-                Instrument::Synth(_) => {
+                Instrument::Synth(_) | Instrument::Plugin(_) => {
                     if t.name != lead_name && !LEAD_LAYERS.contains(&t.name.as_str()) {
                         uppers.push((t.name.clone(), tm.clone()));
                     }

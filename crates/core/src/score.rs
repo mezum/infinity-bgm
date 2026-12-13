@@ -5,6 +5,7 @@
 
 use crate::fx::FxSpec;
 use crate::synth::{DrumParams, SynthParams};
+use ibgm_sdk::{InstrumentKind, ParamMap};
 use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::{BTreeMap, HashSet};
@@ -76,7 +77,7 @@ fn flow_items<T: Serialize, S: Serializer>(v: &[T], s: S) -> Result<S::Ok, S::Er
 fn flow_drum<S: Serializer>(i: &Instrument, s: S) -> Result<S::Ok, S::Error> {
     match i {
         Instrument::Drum(_) => serde_saphyr::FlowMap(i).serialize(s),
-        Instrument::Synth(_) => i.serialize(s),
+        Instrument::Synth(_) | Instrument::Plugin(_) => i.serialize(s),
     }
 }
 
@@ -277,12 +278,228 @@ fn one_u32() -> u32 {
 }
 
 /// トラックの音源。トラックに 1 つだけで数も少ないので、Synth のパラメータを Box にせず持つ
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Instrument {
     Synth(SynthParams),
     Drum(DrumParams),
+    /// 登録簿の音源 (`ibgm-sdk` の `InstrumentKind`。`fm4` など)
+    Plugin(PluginInst),
+}
+
+/// 登録簿の音源の定義 (種類と、全パラメータの値。並びは `kind.params()` と同じ)
+#[derive(Clone)]
+pub struct PluginInst {
+    pub kind: &'static dyn InstrumentKind,
+    pub params: ParamMap,
+}
+
+impl PartialEq for PluginInst {
+    fn eq(&self, o: &PluginInst) -> bool {
+        self.kind.name() == o.kind.name() && self.params == o.params
+    }
+}
+
+impl fmt::Debug for PluginInst {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("PluginInst")
+            .field("kind", &self.kind.name())
+            .field("params", &self.params)
+            .finish()
+    }
+}
+
+/// 組み込みの書き出し (従来の `#[serde(tag = "type")]` と同じ形)
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum BuiltinInst<'a> {
+    Synth(&'a SynthParams),
+    Drum(&'a DrumParams),
+}
+
+impl Serialize for Instrument {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Instrument::Synth(p) => BuiltinInst::Synth(p).serialize(s),
+            Instrument::Drum(p) => BuiltinInst::Drum(p).serialize(s),
+            Instrument::Plugin(p) => {
+                crate::fx::write_params(s, p.kind.name(), p.kind.params(), &p.params)
+            }
+        }
+    }
+}
+
+/// `type:` を読み、組み込みならその構造体として、それ以外は登録簿で引いて読む。
+/// `type:` が先頭 (書き出しは常にこの形) なら残りの項目をそのまま渡すので、エラーの行・列は今までどおり。
+/// 先頭でなければ全体を読んでから `type:` を先頭に並べ直して読み直す (エラーの行・列はその抜き書きの中の位置になる)
+impl<'de> Deserialize<'de> for Instrument {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Instrument, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Instrument;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("音源の定義 ({type: <種類>, ...})")
+            }
+            fn visit_map<A: de::MapAccess<'de>>(self, mut a: A) -> Result<Instrument, A::Error> {
+                let Some(k) = a.next_key::<String>()? else {
+                    return Err(de::Error::missing_field("type"));
+                };
+                if k != "type" {
+                    return reordered(k, a);
+                }
+                let ty = a.next_value::<String>()?;
+                let rest = de::value::MapAccessDeserializer::new(a);
+                match ty.as_str() {
+                    "synth" => SynthParams::deserialize(rest).map(Instrument::Synth),
+                    "drum" => DrumParams::deserialize(rest).map(Instrument::Drum),
+                    _ => plugin(&ty, rest),
+                }
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+/// 登録簿の音源を、`type:` を除いた項目から読む
+fn plugin<'de, M: de::MapAccess<'de>>(
+    ty: &str,
+    a: de::value::MapAccessDeserializer<M>,
+) -> Result<Instrument, M::Error> {
+    let reg = crate::fx::registry();
+    let Some(kind) = reg.instrument(ty) else {
+        let mut names = vec!["synth", "drum"];
+        names.extend(reg.instruments().map(|k| k.name()));
+        return Err(de::Error::custom(format!(
+            "unknown variant `{ty}`, expected {}",
+            crate::fx::one_of(&names)
+        )));
+    };
+    let rest = Deserializer::deserialize_map(a, RawEntries)?;
+    let params = crate::fx::read_params(kind.params(), rest)?;
+    Ok(Instrument::Plugin(PluginInst { kind, params }))
+}
+
+/// 平らな項目 (`名前: 値`) の並び
+struct RawEntries;
+
+impl<'de> Visitor<'de> for RawEntries {
+    type Value = Vec<(String, crate::fx::Raw)>;
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("パラメータの並び")
+    }
+    fn visit_map<A: de::MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+        let mut v = vec![];
+        while let Some(k) = a.next_key::<String>()? {
+            v.push((k, a.next_value()?));
+        }
+        Ok(v)
+    }
+}
+
+/// `type:` が先頭でない手書きの定義: 全体を値の木として読み、`type:` を先頭に並べ直して読み直す
+fn reordered<'de, A: de::MapAccess<'de>>(first: String, mut a: A) -> Result<Instrument, A::Error> {
+    let mut entries = vec![(Tree::Str(first), a.next_value::<Tree>()?)];
+    while let Some(k) = a.next_key::<Tree>()? {
+        entries.push((k, a.next_value()?));
+    }
+    let Some(i) = entries
+        .iter()
+        .position(|(k, _)| matches!(k, Tree::Str(s) if s == "type"))
+    else {
+        return Err(de::Error::missing_field("type"));
+    };
+    let t = entries.remove(i);
+    entries.insert(0, t);
+    let y = serde_saphyr::to_string(&Tree::Map(entries)).map_err(de::Error::custom)?;
+    serde_saphyr::from_str(&y).map_err(|e| {
+        let e = e.to_string();
+        de::Error::custom(e.lines().next().unwrap_or("").to_string())
+    })
+}
+
+/// YAML の値の木 (`reordered` の読み直し用)
+enum Tree {
+    Null,
+    Bool(bool),
+    I64(i64),
+    U64(u64),
+    F64(f64),
+    Str(String),
+    Seq(Vec<Tree>),
+    Map(Vec<(Tree, Tree)>),
+}
+
+impl<'de> Deserialize<'de> for Tree {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Tree;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("YAML の値")
+            }
+            fn visit_unit<E>(self) -> Result<Tree, E> {
+                Ok(Tree::Null)
+            }
+            fn visit_none<E>(self) -> Result<Tree, E> {
+                Ok(Tree::Null)
+            }
+            fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Tree, D::Error> {
+                Tree::deserialize(d)
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<Tree, E> {
+                Ok(Tree::Bool(v))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<Tree, E> {
+                Ok(Tree::I64(v))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<Tree, E> {
+                Ok(Tree::U64(v))
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<Tree, E> {
+                Ok(Tree::F64(v))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Tree, E> {
+                Ok(Tree::Str(v.into()))
+            }
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut a: A) -> Result<Tree, A::Error> {
+                let mut v = vec![];
+                while let Some(x) = a.next_element()? {
+                    v.push(x);
+                }
+                Ok(Tree::Seq(v))
+            }
+            fn visit_map<A: de::MapAccess<'de>>(self, mut a: A) -> Result<Tree, A::Error> {
+                let mut v = vec![];
+                while let Some(k) = a.next_key()? {
+                    v.push((k, a.next_value()?));
+                }
+                Ok(Tree::Map(v))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+impl Serialize for Tree {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self {
+            Tree::Null => s.serialize_unit(),
+            Tree::Bool(b) => s.serialize_bool(*b),
+            Tree::I64(x) => s.serialize_i64(*x),
+            Tree::U64(x) => s.serialize_u64(*x),
+            Tree::F64(x) => s.serialize_f64(*x),
+            Tree::Str(x) => s.serialize_str(x),
+            Tree::Seq(v) => s.collect_seq(v),
+            Tree::Map(v) => {
+                let mut m = s.serialize_map(Some(v.len()))?;
+                for (k, x) in v {
+                    m.serialize_entry(k, x)?;
+                }
+                m.end()
+            }
+        }
+    }
 }
 
 /// clip の配置。

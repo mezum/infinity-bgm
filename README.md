@@ -32,6 +32,7 @@ cargo test --release                   # 全クレートのテスト
 | `ibgm-fx` | `crates/fx` | 組み込みのエフェクト 17 種 (SDK の trait で書き、登録簿に入れる。`docs/plugins.md` 4.1.5) |
 | `ibgm-osc` | `crates/osc` | 組み込みのオシレータ 10 種 (シンセの `osc:` など。SDK の trait で書き、登録簿に入れる。`docs/plugins.md` 4.1.7) |
 | `fx-hardclip` | `crates/plugins/fx-hardclip` | エフェクトプラグイン `hardclip` (本体に組み込み、`fx::registry` で登録) |
+| `inst-fm4` | `crates/plugins/inst-fm4` | 音源プラグイン `fm4` (4 オペレータ FM。本体に組み込み、`fx::registry` で登録) |
 | `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render` (譜面・音源・エフェクト・レンダラ) |
 | `ibgm-compose` | `crates/compose` | `compose` (作曲。回帰テスト・計測レポートの `compose/tests/` も) |
 | `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal) |
@@ -54,6 +55,7 @@ IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3   # �
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # 伸縮・DJ・エンジン
 cargo test --release -p ibgm-core                                           # 譜面・音源・エフェクト・描画
 cargo test --release -p fx-hardclip                                         # プラグイン hardclip の単体
+cargo test --release -p inst-fm4                                            # 音源プラグイン fm4 の単体
 cargo test --release -p infinity-bgm                                        # GUI・再開・live
 cargo test --release -p ibgm-compose -- --ignored mood_report --nocapture   # 計測レポート (名前で絞る。-p 無しでも通る)
 ```
@@ -890,6 +892,25 @@ tracks:
 
 アップリフター (`uplifter`) を小節頭に向けて鳴らすときも同じ書き方にする。インパクト・サブドロップ・ダウンリフターは小節頭から (`notes: x:1`、`x:2` 等) 置く。見本は [`examples/genre_sounds.yaml`](examples/genre_sounds.yaml)。
 
+### 音源: `type: fm4` (プラグイン)
+
+4 オペレータ FM (音源プラグイン `crates/plugins/inst-fm4`)。作曲ではまだ使わない。パラメータは平らな並びで、書いたものだけ既定値を上書きする。
+
+```yaml
+inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_sustain: 0 }
+```
+
+| プロパティ | 既定 | 範囲 | 意味 |
+|---|---|---|---|
+| `algo` | 5 | 1〜8 (整数) | 繋ぎ方。1: 1→2→3→4、2: (1+2)→3→4、3: (1+(2→3))→4、4: ((1→2)+3)→4、5: (1→2)+(3→4)、6: 1→(2, 3, 4)、7: (1→2)+3+4、8: 全部並列。最後に繋がるものがキャリア (音になる) |
+| `feedback` | 0 | 0〜1 | op1 の自己フィードバック (サイン → のこぎり波に近づく) |
+| `voices` | 8 | 1〜32 (整数) | 同時発音数 (超えたら最も古い声を奪う) |
+| `op{1〜4}_ratio` | 1 | 0〜64 | 音高に対する周波数の比率 |
+| `op{1〜4}_level` | 0.5 (op2・op4 は 1) | 0〜1 | モジュレータなら変調の深さ、キャリアなら音量。ベロシティを掛ける |
+| `op{1〜4}_attack` / `_decay` / `_sustain` / `_release` | 0.002 / 0.6 (op2・op4 は 1.5) / 0.3 (同 0.5) / 0.3 (同 0.4) | 秒 / 秒 / 0〜1 / 秒 | オペレータごとの ADSR (decay・release は -35 dB までの秒数) |
+
+数値のプロパティはオートメーションできる (`param: op3_level` など。次の制御ブロックから効く)。高い比率・高い音でも、ナイキストを超えるオペレータは鳴らさず、変調の深さを側帯波が折り返さない量に抑える。
+
 ### エフェクトチェーン (`fx`)
 
 ```yaml
@@ -1408,7 +1429,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 | `crates/compose/src/compose/tests/common.rs` | 複数のファイルで使う補助 (`SEEDS`、帯域の計測 `measure`、1 トラックの描画 `render_one`、`rms_db`、暗さ・奇抜さの指標 `mood`) |
 | `crates/compose/src/compose/tests/reports/*.rs` | `#[ignore]` の計測レポート。上の領域と同じ名前のファイル (`structure` / `melody` / `harmony` / `sound` / `mood` / `title`) と、examples の選定用 (`examples.rs`) |
 | `crates/player/src/dj.rs`・`crates/core/src/render.rs`・`src/ui.rs` などの `mod tests` | DJ ミキサー・エンジン・レンダラ・音源・エフェクト・譜面・GUI のテスト (それぞれのファイルの末尾) |
-| `crates/plugins/*/src/lib.rs` の `mod tests` | プラグインの単体 (SDK だけで動かす)。譜面から使うテストは `crates/core/src/render.rs` (`hardclip_plugin_from_score` など) |
+| `crates/plugins/*/src/lib.rs` の `mod tests` | プラグインの単体 (SDK だけで動かす)。譜面から使うテストは `crates/core/src/render.rs` (`hardclip_plugin_from_score`・`fm4_plugin_from_score` など) |
 | `crates/core/src/plugins.rs` の `mod tests` | 保存先の `plugins/` のデータのプリセット・キット (`plugin_data_*`。不正な入力・フォルダの外・名前の衝突・譜面の往復) |
 | `tests/fixtures/` | テスト用の固定譜面 (下記) |
 

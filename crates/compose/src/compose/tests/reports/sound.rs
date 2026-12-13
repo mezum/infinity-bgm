@@ -951,6 +951,7 @@ fn inst_key(i: &crate::score::Instrument) -> String {
             .preset
             .map_or(format!("osc {:?}", p.osc), |x| format!("{x:?}")),
         crate::score::Instrument::Drum(d) => format!("{:?}/{:?}", d.kind, d.kit),
+        crate::score::Instrument::Plugin(p) => p.kind.name().to_string(),
     }
 }
 
@@ -1852,6 +1853,7 @@ fn variety_report() {
                         .preset
                         .map_or(format!("osc {:?}", p.osc), |x| format!("{x:?}")),
                     Instrument::Drum(d) => format!("{:?}/{:?}", d.kind, d.kit),
+                    Instrument::Plugin(p) => p.kind.name().to_string(),
                 };
                 let chain: Vec<&str> = t.fx.iter().map(|f| f.name()).collect();
                 e.1[0].insert(name);

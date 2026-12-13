@@ -21,6 +21,7 @@ ibgm-dsp = { path = "crates/dsp" }
 ibgm-fx = { path = "crates/fx" }
 ibgm-osc = { path = "crates/osc" }
 fx-hardclip = { path = "crates/plugins/fx-hardclip" }
+inst-fm4 = { path = "crates/plugins/inst-fm4" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.0.0"
 

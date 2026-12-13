@@ -341,7 +341,7 @@ fn check_preset(p: &SynthParams) -> Result<(), String> {
         return Err("NaN・無限大の値があります".into());
     }
     let sr = crate::SAMPLE_RATE as f32;
-    let mut inst = new_instrument(&Instrument::Synth(p.clone()), 1, sr);
+    let mut inst = new_instrument(&Instrument::Synth(p.clone()), 1, sr)?;
     let (mut l, mut r) = ([0f32; CTRL], [0f32; CTRL]);
     // 2 秒: 0.5 秒ごとに 36・60・84 を 0.4 秒ずつ
     for b in 0..(2 * crate::SAMPLE_RATE as usize / CTRL) {

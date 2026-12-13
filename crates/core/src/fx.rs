@@ -88,7 +88,7 @@ fx_spec_dispatch!(
     Ringmod(Ringmod) => "ringmod", Haas(Haas) => "haas", Notepan(Notepan) => "notepan",
 );
 
-/// エフェクトとオシレータの登録簿 (大域。譜面の読み込み (serde) には文脈が無いので、どこからでも引ける形にする)。
+/// エフェクト・オシレータ・音源の登録簿 (大域。譜面の読み込み (serde) には文脈が無いので、どこからでも引ける形にする)。
 /// 組み込みの 17 種 (ibgm-fx)・オシレータ 10 種 (ibgm-osc) が先頭で、その後に本体に組み込むプラグインを登録する。
 /// 同じ名前の二重登録はここでパニックする
 pub fn registry() -> &'static Registry {
@@ -97,6 +97,7 @@ pub fn registry() -> &'static Registry {
         ibgm_fx::register(&mut r).expect("組み込みのエフェクトの登録");
         ibgm_osc::register(&mut r).expect("組み込みのオシレータの登録");
         fx_hardclip::register(&mut r).expect("fx-hardclip の登録");
+        inst_fm4::register(&mut r).expect("inst-fm4 の登録");
         r
     });
     &R
@@ -110,7 +111,7 @@ pub struct PluginFx {
 }
 
 /// 数値のパラメータの番号
-fn num_index(desc: &[ParamDesc], name: &str) -> Option<usize> {
+pub(crate) fn num_index(desc: &[ParamDesc], name: &str) -> Option<usize> {
     desc.iter()
         .position(|d| d.name == name && matches!(d.default, Param::Num(_)))
 }
@@ -133,33 +134,44 @@ impl PluginFx {
         kind: &'static dyn EffectKind,
         rest: Vec<(String, Raw)>,
     ) -> Result<PluginFx, E> {
-        let desc = kind.params();
-        let mut params = ParamMap::defaults(desc);
-        for (k, raw) in rest {
-            let Some(i) = desc.iter().position(|d| d.name == k) else {
-                let names: Vec<&str> = desc.iter().map(|d| d.name).collect();
-                return Err(E::custom(format!(
-                    "unknown field `{k}`, expected {}",
-                    one_of(&names)
-                )));
-            };
-            let d = raw.into_deserializer();
-            params.0[i].1 = match desc[i].default {
-                Param::Num(_) => Value::Num(f32::deserialize(d)?),
-                Param::Int(_) => Value::Int(i64::deserialize(d)?),
-                Param::Bool(_) => Value::Bool(bool::deserialize(d)?),
-                Param::Text(_) => Value::Text(String::deserialize(d)?),
-                Param::Choice(_, opts) => {
-                    let s = String::deserialize(d)?;
-                    if !opts.contains(&s.as_str()) {
-                        return Err(E::unknown_variant(&s, opts));
-                    }
-                    Value::Text(s)
-                }
-            };
-        }
-        Ok(PluginFx { kind, params })
+        Ok(PluginFx {
+            kind,
+            params: read_params(kind.params(), rest)?,
+        })
     }
+}
+
+/// プラグイン (エフェクト・音源) のパラメータを `type:` を除いた項目から読む
+/// (書いていない項目は既定値、知らない名前・合わない型はエラー)
+pub(crate) fn read_params<E: de::Error>(
+    desc: &[ParamDesc],
+    rest: Vec<(String, Raw)>,
+) -> Result<ParamMap, E> {
+    let mut params = ParamMap::defaults(desc);
+    for (k, raw) in rest {
+        let Some(i) = desc.iter().position(|d| d.name == k) else {
+            let names: Vec<&str> = desc.iter().map(|d| d.name).collect();
+            return Err(E::custom(format!(
+                "unknown field `{k}`, expected {}",
+                one_of(&names)
+            )));
+        };
+        let d = raw.into_deserializer();
+        params.0[i].1 = match desc[i].default {
+            Param::Num(_) => Value::Num(f32::deserialize(d)?),
+            Param::Int(_) => Value::Int(i64::deserialize(d)?),
+            Param::Bool(_) => Value::Bool(bool::deserialize(d)?),
+            Param::Text(_) => Value::Text(String::deserialize(d)?),
+            Param::Choice(_, opts) => {
+                let s = String::deserialize(d)?;
+                if !opts.contains(&s.as_str()) {
+                    return Err(E::unknown_variant(&s, opts));
+                }
+                Value::Text(s)
+            }
+        };
+    }
+    Ok(params)
 }
 
 impl PartialEq for PluginFx {
@@ -180,26 +192,36 @@ impl fmt::Debug for PluginFx {
 /// 組み込みと同じく `type:` を先頭に、既定値と違うパラメータだけを `params()` の並びで書く
 impl Serialize for PluginFx {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-        let mut m = s.serialize_map(None)?;
-        m.serialize_entry("type", self.kind.name())?;
-        for (d, (name, v)) in self.kind.params().iter().zip(&self.params.0) {
-            if *v == d.default.value() {
-                continue;
-            }
-            match v {
-                Value::Num(x) => m.serialize_entry(name, x)?,
-                Value::Int(x) => m.serialize_entry(name, x)?,
-                Value::Bool(b) => m.serialize_entry(name, b)?,
-                Value::Text(t) => m.serialize_entry(name, t)?,
-            }
-        }
-        m.end()
+        write_params(s, self.kind.name(), self.kind.params(), &self.params)
     }
 }
 
+/// プラグイン (エフェクト・音源) の書き出し: `type:` を先頭に、既定値と違うパラメータだけを `params()` の並びで
+pub(crate) fn write_params<S: Serializer>(
+    s: S,
+    name: &str,
+    desc: &[ParamDesc],
+    params: &ParamMap,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let mut m = s.serialize_map(None)?;
+    m.serialize_entry("type", name)?;
+    for (d, (name, v)) in desc.iter().zip(&params.0) {
+        if *v == d.default.value() {
+            continue;
+        }
+        match v {
+            Value::Num(x) => m.serialize_entry(name, x)?,
+            Value::Int(x) => m.serialize_entry(name, x)?,
+            Value::Bool(b) => m.serialize_entry(name, b)?,
+            Value::Text(t) => m.serialize_entry(name, t)?,
+        }
+    }
+    m.end()
+}
+
 /// serde の「expected one of」の形の一覧
-fn one_of(names: &[&str]) -> String {
+pub(crate) fn one_of(names: &[&str]) -> String {
     let list: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
     format!("one of {}", list.join(", "))
 }
@@ -242,7 +264,7 @@ impl<'de> Deserialize<'de> for FxSpec {
 
 /// fx の項目の値を `type:` を読むまで溜めておく (serde の内部タグ付き enum と同じく `deserialize_any` で読む)
 #[derive(Debug, Clone)]
-enum Raw {
+pub(crate) enum Raw {
     Bool(bool),
     I64(i64),
     U64(u64),
@@ -278,7 +300,7 @@ impl<'de> Deserialize<'de> for Raw {
     }
 }
 
-struct RawDe<E>(Raw, PhantomData<E>);
+pub(crate) struct RawDe<E>(Raw, PhantomData<E>);
 
 impl<E: de::Error> IntoDeserializer<'_, E> for Raw {
     type Deserializer = RawDe<E>;
@@ -712,7 +734,7 @@ pub struct Fx {
 }
 
 /// プラグインの出力の上限 (+30 dBFS)。これを超えるか NaN・無限大なら、そのブロックを無音にする
-const GUARD_LIMIT: f32 = 32.0;
+pub(crate) const GUARD_LIMIT: f32 = 32.0;
 
 impl Fx {
     /// triggers は `Source::Notes` の種類 (duck・notepan など) の source トラックのノート開始位置

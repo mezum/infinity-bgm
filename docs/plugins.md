@@ -27,8 +27,12 @@
 11. 最初のプラグインは `hardclip`。第三者が書くのと同じ形の独立クレート `crates/plugins/fx-hardclip` に置く。
 12. 実行時の読み込みは データ → WASM (dylib は採らない)。エフェクトの trait もオシレータと同じく、ブロック単位 (長さ可変 ≤ 256) にする。
 
+ユーザーの決定 (2026-12-13、段 3 の区切り C):
+
+13. **最終的には、コードに残った組み込みの音源とエフェクトも WASM に移したい**。残っている作業の見積もりは 4.6 (実装はまだしない)。
+
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 は区切り B (オシレータと音源の trait、データのプリセット・キット) まで (4.1.7〜4.1.9)。
+段 0・1・2 (2a・2b) は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.6)。段 3 (オシレータと音源の trait、データのプリセット・キット、音源プラグイン `fm4`) は実装済み (4.1.7〜4.1.11)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -457,6 +461,52 @@ pub trait Instrument: Send {
   ユーザーの狙い (ループの頻度を下げる) は (b) で、PCM を変えずに得られる。
 - WASM へ移るときは (b) の先読みを入れて単位を 256 にする (境界の費用が 1 桁上がるため)。
 
+#### 3.2.2 音源プラグインの書き方 (段 3 の形、`fm4` を例に)
+
+エフェクト (3.1.1) と同じ形。違うのは trait と、ノートのイベントを受けること。
+
+1. クレートを作る。依存は `ibgm-sdk` だけ (`crates/plugins/inst-fm4/Cargo.toml`)。
+2. 種類 (`InstrumentKind`) を書く: `type:` の名前 (第三者は `作者/名前`)、パラメータの一覧 (`ParamDesc` の**平らな並び**。
+   入れ子は書けないので、オペレータごとの値も `op1_ratio` のように名前に番号を入れる)、`create(パラメータ, サンプルレート, 種)`。
+   `create` で値の検査をしてエラーを返せる (`fm4` の `algo` は 1〜8。エラーは本体が `tracks[i] (名前): …` を付けて出す)。
+3. 実行時の音源 (`Instrument`) を書く:
+   - `note_on(id, midi, vel, legato, len, pre)`・`note_off(id)`。`midi` が None なら音高なしの打撃 (`fm4` は 60 として鳴らす)。
+     ポリフォニー・声の奪い方は音源が決める (`fm4` は `voices` 個、空きが無ければ最も古い声)。
+   - `render(l, r)`: l・r に**書く** (足すのではない)。長さは `MAX_BLOCK` 以下で、制御ブロック (32) の境目とノートのイベントをまたがない。
+   - `set(番号, 値)`: オートメーション。番号は `params()` の中の位置で、来るのは数値 (`Param::Num`) のものだけ。反映は次の `control` から
+     (こうするとブロックの区切り方に関係なく同じ出力になる)。
+4. `pub fn register(r: &mut Registry) -> Result<(), String>` で `r.add_instrument(&種類)`。本体の `crates/core/src/fx.rs` の `registry()` に 1 行足す。
+5. テスト: プラグインのクレートの中は SDK だけで (`ParamMap::defaults` から作る)。音が出る・無音は無音・ノートオフで減衰して止まる・
+   ブロックの長さで出力が変わらない・高い音や極端な値でも NaN や過大値が出ない・オートメーションが届く (`crates/plugins/inst-fm4/src/lib.rs`)。
+   譜面から使うテストは本体 (`crates/core/src/render.rs` の `fm4_plugin_from_score`)。
+
+```rust
+const PARAMS: &[ParamDesc] = &[
+    ParamDesc { name: "algo", default: Param::Int(5) },
+    ParamDesc { name: "feedback", default: Param::Num(0.0) },
+    ParamDesc { name: "voices", default: Param::Int(8) },
+    ParamDesc { name: "op1_ratio", default: Param::Num(1.0) },
+    // … op1〜op4 の ratio・level・attack・decay・sustain・release
+];
+impl InstrumentKind for Fm4 {
+    fn name(&self) -> &str { "fm4" }
+    fn params(&self) -> &[ParamDesc] { PARAMS }
+    fn create(&self, p: &ParamMap, sr: f32, _seed: u32) -> Result<Box<dyn Instrument>, String> { /* p.int("algo")? など */ }
+}
+impl Instrument for Fm {
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, _: bool, _: u32, _: u32) { /* 声を割り当てる */ }
+    fn note_off(&mut self, id: u32) { /* その id の声をリリースへ */ }
+    fn set(&mut self, index: usize, v: f32) { /* 値を覚え、次の control で係数に反映 */ }
+    fn control(&mut self, _: &Ctx) { /* 包絡の係数・各声の周波数と変調の深さ */ }
+    fn render(&mut self, l: &mut [f32], r: &mut [f32]) { /* サンプルごとに 4 オペレータ */ }
+}
+pub fn register(r: &mut Registry) -> Result<(), String> { r.add_instrument(&Fm4) }
+```
+
+- 譜面では `inst: {type: fm4, algo: 5, op1_ratio: 14}`。書き出しは `type:` が先頭で、既定値と違うパラメータだけ (`params()` の並び)。
+  オートメーションは `param: op3_level` (`fx.` の付かない名前。組み込みのシンセと同じ)。
+- 本体は第三者の音源の出力を検査する (エフェクトと同じ: NaN・無限大・±32 を超えたらその区間を無音にして、1 回だけ標準エラーに知らせる)。組み込みは検査しない。
+
 ### 3.3 DJ (繋ぎ方)
 
 **案 D1 (推奨): トランジションの大半をデータで書けるようにする**
@@ -644,7 +694,7 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 | 2b | 組み込みの 17 種を trait で `ibgm-fx` へ (案 E2。決定 8 で行う。順番と確かめ方は 4.1.2) | fx.rs → `crates/fx`、作曲側の `FxSpec` の利用約 40 か所 | 中 | YAML のフィールド順 |
 | 3a | **(済、形は 4.1.9: 組み込みはコードのまま、データは保存先の `plugins/` から)** **プリセットをデータに**: 107 種を `presets/*.yaml` に書き出し、往復のテスト → 切り替え。`preset:` を名前に | synth.rs (134〜250・486〜1686 を削除)、新規 `crates/core/presets/` | 中 | 往復のずれ (テストで全種を検査) |
 | 3b | **(済、4.1.9)** **キットをデータに**: `KitDef` と `kits/*.yaml` | synth.rs (1817〜1980・2947〜3080) | 小〜中 | ゲートとチップの三角波のフラグ化 |
-| 3c | **音源の trait**: `InstrumentKind`・`Instrument`、イベントで区切るブロック描画。**オシレータの trait** (決定 7、3.2.1: 最初にボイスのループを組み替えて計測し、組み込みの 10 種を trait へ)。最初のプラグイン `fm4` | render.rs (1010〜1040)・synth.rs (`Inst`・`Wave`・`osc`・`Synth::next`)・新規 `crates/plugins/inst-fm4` | 中〜大 | 組み込みの経路の速さ (`bench` の実時間比、落ち 3% まで) と PCM の一致 |
+| 3c | **(済、4.1.7・4.1.8・4.1.10)** **音源の trait**: `InstrumentKind`・`Instrument`、イベントで区切るブロック描画。**オシレータの trait** (決定 7、3.2.1: 最初にボイスのループを組み替えて計測し、組み込みの 10 種を trait へ)。最初のプラグイン `fm4` | render.rs (1010〜1040)・synth.rs (`Inst`・`Wave`・`osc`・`Synth::next`)・新規 `crates/plugins/inst-fm4` | 中〜大 | 組み込みの経路の速さ (`bench` の実時間比、落ち 3% まで) と PCM の一致 |
 | 4a | **作曲の登録簿と `GenreDef` (スカラー)**: テンポ・スケール・系統・音量の補正・曲名の重み・種の塩を `GenreDef` へ。`next_genre` は登録簿を回す | compose.rs (`family`・`bpm_range`・`scales`・`mood_scales`・`master_volume`・`mixed_seed`)・title.rs | 中 | 列挙順・種の塩 (1.5) |
 | 4b | **データの部品の登録**: 旋律の語法・動きの型・ベースの型・刻み・進行・上物・層・チェーンの型を名前で登録 (中身は動かさない) | melody.rs・rhythm.rs・compose.rs (`PATTERNS`・`progs`)・uppers.rs・lead_layers.rs・chains.rs | 中 | なし (登録するだけ) |
 | 4c | **41 の表を `GenreTables`・`PartChoices` に**: 1 コミット 1 関数で `match g` を表の参照に置き換える | form.rs・harmony.rs・rhythm.rs・sound.rs・ending.rs・chains.rs・lead_layers.rs | **大** | 抽選の順番 (3.4.2)。関数ごとにバイト一致 |
@@ -1112,6 +1162,49 @@ kits:
 **計測**: `bench` は main (10c8947) と交互に 2 回ずつで 26.8x・26.8x → 27.1x・27.0x (誤差の範囲)。
 読み込みは起動時に 1 回で、`plugins/` が無ければフォルダの有無を見るだけ。
 
+#### 4.1.10 段 3 の実施の記録 (区切り C: 音源プラグイン `fm4` と `InstrumentKind`)
+
+- SDK: `InstrumentKind` (`name`・`params`・`create(ParamMap, sr, seed)`) と、登録簿の `add_instrument`・`instrument`・`instruments`。
+- `crates/plugins/inst-fm4` (依存は `ibgm-sdk` だけ): 4 オペレータ (サイン)、繋ぎ方 8 種 (OPM・OPN と同じ並び)、op1 の自己フィードバック
+  (直前 2 サンプルの平均)、オペレータごとの比率・レベル・ADSR、ポリフォニー (`voices`)、ノートオフ、ベロシティ (全オペレータのレベルに掛ける。
+  強く弾くと明るくなる)。エイリアシング:
+  - サンプルレートの 0.45 倍を超えるオペレータは鳴らさない。
+  - 変調の深さは、変調する側の最高の周波数 f_m と変調される側の周波数 f_c から、側帯波 (Carson の目安 f_c + (I + 1) f_m) が 0.45 倍を
+    超えない深さ I までに抑える (制御ブロックごと、声ごと)。
+  - フィードバックは高い音ほど弱める (0.45 倍に近づくと 0)。
+- 譜面: `score::Instrument` に `Plugin(PluginInst)` を足し、`Serialize`・`Deserialize` を手で書いた。
+  - 組み込み (synth・drum) の書き出しは従来の `#[serde(tag = "type")]` と同じ形 (`BuiltinInst`)。baseline の譜面は 1 文字も変わらない。
+  - 読み込みは、`type:` が先頭なら残りの項目をそのまま組み込みの構造体 (または登録簿の音源のパラメータ) に渡す。エラーの文言・行・列は今までどおり。
+  - `type:` が先頭でない手書き (書き出しは常に先頭なので手書きだけ) は、値の木として読んでから `type:` を先頭に並べ直して読み直す。
+    エラーの行・列はその抜き書きの中の位置になる (項目名は分かる)。serde の `#[serde(untagged)]` の variant を足す案は、
+    組み込みの書き間違い (`unknown field`) まで「data did not match any variant」になるので採らなかった。
+  - 知らない種類: `` unknown variant `fm5`, expected one of `synth`, `drum`, `fm4` ``。知らないパラメータ・合わない型はエフェクトのプラグインと同じ文言 (読み書きの関数を共有)。
+- 描画: `new_instrument` が登録簿の音源の `create` を呼ぶ (失敗は `tracks[i] (名前): …` のエラー)。出力の検査は `Guarded` で包んだものだけ。
+  オートメーションの番号は `params()` の中の数値のパラメータの位置。
+- 作曲は `fm4` を使わない。compose の `match` は 2 か所 (曲の指紋の音色の呼び名) に `Plugin` の腕を足しただけ (種類の名前で比べる)。
+- **データのプリセットは音源プラグインを土台にしない (見送り)**: データのプリセット (4.1.9) は `SynthParams` の部分上書きで、
+  差分の書き出しの基準も `SynthParams`。プラグインの音源を土台にするには、プラグインの読み込みに `preset:` の予約語と、プリセットごとの
+  差分の基準 (`ParamMap`) を足すことになる。`fm4` のパラメータは平らで、譜面の `inst:` に全部書けるので、要望が出るまで足さない。
+  そのため `examples/plugins/` に `fm4` の見本は置かず、README と下の例に譜面の書き方を書いた。
+- 確かめ方: `baseline.sh compare` 256 ファイル一致。`bench` は main (52d6380) と交互に 2 回ずつで 27.1x・27.0x → 26.9x・26.9x (誤差の範囲。
+  組み込みの道は `new_instrument` が `Result` を返すようになっただけ)。`fm4` 2 トラックの 8 小節の譜面は実時間比 152 倍で描ける。
+
+```yaml
+  - name: epiano          # 2 系統 (1→2・3→4)。op1 の 14 倍で金属的なアタック
+    inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_sustain: 0, op3_level: 0.35, op3_decay: 1.2 }
+  - name: bell            # 1→2→3→4 の直列、比率 3.5 で非整数倍音の鐘
+    inst: { type: fm4, algo: 1, op1_ratio: 3.5, op2_ratio: 1.41, op4_decay: 3, op4_sustain: 0, op4_release: 2 }
+```
+
+#### 4.1.11 段 3 のまとめ
+
+- 音源の形: オシレータ (`OscKind`・`Osc`、組み込み 10 種は `ibgm-osc`) と音源 (`InstrumentKind`・`Instrument`) を SDK の trait にした。
+  組み込みのシンセとドラムは本体 (`ibgm-core`) に残り、`Instrument` の trait で描画される (登録簿には入れていない。譜面の型 `SynthParams`・`DrumParams` と結びついているため)。
+- 呼び出しの単位: 制御レート 32 のまま、イベントの位置で区切ったブロック (≤ 256) で描く (計測は 4.1.7)。
+- データ: 組み込みのプリセット・キットはコードのまま。第三者・ユーザーのものは保存先の `plugins/{作者}/{プラグイン}/*.yaml` から読み、同じ型に入る (4.1.9)。
+- 第三者の音源は `crates/plugins/inst-fm4` と同じ形で書ける (3.2.2)。出力は本体が検査する。
+- 残り: 音源プラグインを土台にするデータのプリセット (4.1.10 で見送り)、A-1 の懸念 2 件 (4.1.8、組み込みでは使わない組み合わせ)、組み込みの WASM 化 (4.6)。
+
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
 crate_split.md 4.1 を、11 ジャンル・明るさ・`--after` の連鎖まで広げたもの。`scripts/baseline.sh` の 1 コマンドで回す
@@ -1201,6 +1294,32 @@ target/release/infinity-bgm bench --priority normal --genre house,techno,dubstep
   - 段 3a では `Preset` の enum を「組み込みの名前の定数」として残し、作曲側を変えない形にする。
 - 同時に動かす担当は 3 名までなので、組み方は次がよい:
   - 「core の段 (2・3) 1 名」+「作曲の段 (4) 1 名」+「作曲の調整・ジャンル 1 名 (段 4c・4d の区切りの合間)」。
+
+### 4.6 組み込みの音源・エフェクトを WASM へ移す (決定 13) の見積もり
+
+実装はまだしない。WASM の段 (5 章の道筋 2) の後で、組み込みも同じ道を通す。残っている作業:
+
+- **エフェクト 17 種 (`ibgm-fx`)・オシレータ 10 種 (`ibgm-osc`)・`fm4`・`hardclip`**: 依存は `ibgm-sdk` と `ibgm-dsp` だけで、ファイル・時刻・
+  `HashMap` の列挙順を使わない。クレートごと `wasm32-unknown-unknown` へビルドできる見込み (未確認。最初に `cargo build --target wasm32-unknown-unknown -p ibgm-fx` を試す)。
+  - 要るもの: ゲスト側のアダプタ (SDK に。trait の実装を WIT の関数に写す)、ホスト側のアダプタ (本体に。WASM のインスタンスを包んだ `Effect`・`Osc`・`Instrument`)。
+  - サイドチェイン (`Source::Signal` の `sc`)・ノートの開始位置 (`triggers`) は、ブロックごとの線形メモリへのコピーと `create` の引数で渡せる。
+  - オシレータは呼び出しが細かい (声ごと・32 サンプルごと)。WASM の境界の費用が効くので、オシレータを単独で WASM にするより、
+    シンセごと WASM に入れる (下) 方が速い見込み。
+- **シンセ・ドラム (`ibgm-core` の `synth.rs`)**: 譜面の型 (`SynthParams`・`DrumParams`・`Preset`・`DrumKit`) と serde の差分の書き出し、
+  データのプリセットの登録簿 (`plugins.rs`) と結びついている。切り離し方:
+  1. 譜面の型は本体に残す (YAML の綴り・差分の基準・プリセットの解決は本体の仕事)。
+  2. 合成の内側 (`Synth`・`Drum`・`KitDef`・包絡・フィルタ) を別クレート (`ibgm-synth`、依存は sdk・dsp・osc) に移し、
+     パラメータを平らな数値の並び (`ParamMap` か固定長の `[f32]`) で受け取る形にする。`SynthParams` → 平らな並びの変換は本体に置く
+     (`mods` の可変長の割り当ては「最大 N 本」の平らな項目にする)。
+  3. その上で `ibgm-synth` を WASM へビルドする。キットの表 (`builtin_kit`) も一緒に移る。
+- **速度**: 音源が描画時間の大半を占める。wasmtime の JIT でネイティブの 1.5〜3 倍 (5 章の推定) だと、`bench` の実時間比 27x が 9〜18x になる見込み。
+  SIMD (wasm の simd128) の有無で大きく変わるので、エフェクト 1 種・シンセ 1 種で先に測る。受け入れの目安は今と同じ (落ち 3% まで) にはならないので、
+  ユーザーに許容範囲を決めてもらう。
+- **ビット一致の確かめ方**: f32 の四則と `sqrt` は WASM でも IEEE で同じ結果。`sin`・`exp`・`tanh`・`powf` などは Rust の `std` が
+  プラットフォームの libm を呼ぶので、WASM (Rust の libm) とネイティブで最後の桁が違いうる。
+  - 先にネイティブ側も `libm` クレートに揃えるコミットを分けて入れ (そこで baseline が変わるなら基準を取り直す)、その後の WASM 化は `baseline.sh compare` の 256 一致で確かめる。
+  - NaN のビット列は wasmtime の NaN の正規化を有効にして揃える (5 章)。
+- **順番の案**: ① `libm` に揃える ② ホスト・ゲストのアダプタと `hardclip` で道を通す ③ エフェクト 17 種 ④ `fm4` ⑤ シンセ・ドラムの切り離しと移動 (いちばん大きい)。
 
 ---
 

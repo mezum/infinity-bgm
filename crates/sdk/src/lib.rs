@@ -221,11 +221,23 @@ pub trait Instrument: Send {
     fn render(&mut self, l: &mut [f32], r: &mut [f32]);
 }
 
+/// 音源の種類 (譜面の `inst: {type: <名前>}` ごとに 1 つ)。パラメータは平らな [`ParamDesc`] の並びで、
+/// オートメーションの番号 ([`Instrument::set`] の index) は `params()` の中の位置
+pub trait InstrumentKind: Send + Sync {
+    /// 譜面の `type:` に書く名前。第三者は `作者/名前`、組み込みは接頭辞なし
+    fn name(&self) -> &str;
+    /// パラメータの一覧 (この並びで書き出す)
+    fn params(&self) -> &[ParamDesc];
+    /// 実行時の音源を作る (トラックに 1 つ)。seed はトラックごとの乱数の種
+    fn create(&self, p: &ParamMap, sr: f32, seed: u32) -> Result<Box<dyn Instrument>, String>;
+}
+
 /// 名前で引く登録簿。プラグインのクレートは `pub fn register(r: &mut Registry) -> Result<(), String>` を公開する
 #[derive(Default)]
 pub struct Registry {
     effects: Vec<&'static dyn EffectKind>,
     oscs: Vec<&'static dyn OscKind>,
+    instruments: Vec<&'static dyn InstrumentKind>,
 }
 
 impl Registry {
@@ -262,5 +274,23 @@ impl Registry {
 
     pub fn osc(&self, name: &str) -> Option<&'static dyn OscKind> {
         self.oscs.iter().copied().find(|k| k.name() == name)
+    }
+
+    /// 同じ名前の二重登録はエラー (後勝ちにしない)
+    pub fn add_instrument(&mut self, kind: &'static dyn InstrumentKind) -> Result<(), String> {
+        if self.instrument(kind.name()).is_some() {
+            return Err(format!("音源 '{}' は登録済みです", kind.name()));
+        }
+        self.instruments.push(kind);
+        Ok(())
+    }
+
+    pub fn instrument(&self, name: &str) -> Option<&'static dyn InstrumentKind> {
+        self.instruments.iter().copied().find(|k| k.name() == name)
+    }
+
+    /// 登録順
+    pub fn instruments(&self) -> impl Iterator<Item = &'static dyn InstrumentKind> + '_ {
+        self.instruments.iter().copied()
     }
 }

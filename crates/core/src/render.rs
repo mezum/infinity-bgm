@@ -622,7 +622,7 @@ impl Renderer {
             let seed = (score.seed as u32)
                 ^ (score.seed >> 32) as u32
                 ^ (ti as u32 + 1).wrapping_mul(0x9E37_79B9);
-            let inst = new_instrument(&t.inst, seed, sr);
+            let inst = new_instrument(&t.inst, seed, sr).map_err(|e| format!("{path}: {e}"))?;
             let fx = build_fx(&t.fx, score, &all_events, sr, &path, Some(ti))?;
             let lanes = res.lanes(&t.clips, &t.fx, Some(&t.inst), &path)?;
             tracks.push(TrackRt {
@@ -1314,6 +1314,127 @@ mod tests {
         let fx = &s.tracks[1].fx;
         assert!(parse_target("fx.hardclip.ceiling", fx, None).is_ok());
         assert!(parse_target("fx.hardclip.ceil", fx, None).is_err());
+    }
+
+    /// 音源プラグイン fm4: 譜面から鳴る、往復が安定、オートメーションが届く、`type:` が先頭でなくても読める
+    #[test]
+    fn fm4_plugin_from_score() {
+        let inst = "{ type: fm4, algo: 7, op1_ratio: 3.5, feedback: 0.4 }";
+        let s = one_track(inst, "");
+        let a = first_beat(&s);
+        assert!(
+            rms_of(&a) > 0.02 && a.iter().all(|x| x.is_finite()),
+            "{}",
+            rms_of(&a)
+        );
+        let yaml = s.to_yaml().unwrap();
+        assert!(
+            yaml.contains("type: fm4\n    algo: 7\n    feedback: 0.4\n    op1_ratio: 3.5\n"),
+            "{yaml}"
+        );
+        let back = Score::from_yaml(&yaml).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(back.to_yaml().unwrap(), yaml);
+        // type が先頭でない手書き (組み込みも同じ扱い)
+        let late = one_track("{ op1_ratio: 3.5, algo: 7, feedback: 0.4, type: fm4 }", "");
+        assert_eq!(late.tracks[1].inst, s.tracks[1].inst);
+        let late = one_track("{ preset: pad, type: synth, filter: { cutoff: 900 } }", "");
+        let early = one_track("{ type: synth, preset: pad, filter: { cutoff: 900 } }", "");
+        assert_eq!(late.tracks[1].inst, early.tracks[1].inst);
+        // オートメーション: キャリア (algo 7 の op2・3・4) のレベルを 0 にすると無音
+        let auto = Score::from_yaml(&yaml.replacen(
+            "clips:\n  k:",
+            "clips:\n  z: {env: 0=0 8=0}\n  k:",
+            1,
+        ))
+        .unwrap();
+        let mut auto = auto;
+        for n in ["op2_level", "op3_level", "op4_level"] {
+            let mut p = auto.tracks[1].clips[0].clone();
+            p.clip = "z".into();
+            p.param = Some(n.into());
+            auto.tracks[1].clips.push(p);
+        }
+        let x = first_beat(&auto);
+        assert!(rms_of(&x[2400..]) < 1e-6, "{}", rms_of(&x[2400..]));
+        let t = &s.tracks[1];
+        assert!(parse_target("op1_level", &t.fx, Some(&t.inst)).is_ok());
+        assert!(parse_target("op1_levl", &t.fx, Some(&t.inst)).is_err());
+        // algo は整数なのでオートメーションできない
+        assert!(parse_target("algo", &t.fx, Some(&t.inst)).is_err());
+    }
+
+    /// 知らない音源・知らないパラメータ・範囲外の algo は、項目名と場所の分かるエラー
+    #[test]
+    fn unknown_inst_or_param_is_a_located_error() {
+        for (inst, want) in [
+            ("{ type: fm5 }", vec!["`fm5`", "`fm4`", "`synth`"]),
+            (
+                "{ type: fm4, op1_ratoi: 2 }",
+                vec!["`op1_ratoi`", "`op1_ratio`"],
+            ),
+            ("{ type: fm4, algo: 1.5 }", vec!["1.5"]),
+            ("{ type: synth, presett: pad }", vec!["`presett`"]),
+        ] {
+            let y = format!(
+                "title: t\ngenre: house\nbars: 1\ntempo: [{{ at: 1, bpm: 120 }}]\nkey: [{{ at: 1, root: C, scale: major }}]\n\
+                 clips: {{ n: {{ notes: \"1\" }} }}\ntracks:\n- {{ name: a, inst: {inst}, clips: [{{ clip: n, at: 1 }}] }}\n"
+            );
+            let e = Score::from_yaml(&y).unwrap_err();
+            assert!(e.contains("line 8"), "{inst}: {e}");
+            for w in want {
+                assert!(e.contains(w), "{inst}: {e}");
+            }
+        }
+        let Err(e) = render(&one_track("{ type: fm4, algo: 9 }", "")) else {
+            panic!("algo 9 が通った")
+        };
+        assert!(e.contains("tracks[1] (a)") && e.contains("algo"), "{e}");
+    }
+
+    /// 第三者の音源の出力が NaN・過大なら、その区間を無音にする
+    #[test]
+    fn plugin_inst_output_is_guarded() {
+        use ibgm_sdk::{Instrument as Rt, InstrumentKind, ParamDesc, ParamMap};
+        struct Bad;
+        struct BadRt(u32);
+        impl InstrumentKind for Bad {
+            fn name(&self) -> &str {
+                "test/bad"
+            }
+            fn params(&self) -> &[ParamDesc] {
+                &[]
+            }
+            fn create(&self, _: &ParamMap, _: f32, _: u32) -> Result<Box<dyn Rt>, String> {
+                Ok(Box::new(BadRt(0)))
+            }
+        }
+        /// 1 回目は NaN、2 回目は過大、3 回目からは 0.5
+        impl Rt for BadRt {
+            fn note_on(&mut self, _: u32, _: Option<f32>, _: f32, _: bool, _: u32, _: u32) {}
+            fn set(&mut self, _: usize, _: f32) {}
+            fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
+                self.0 += 1;
+                l.fill(0.5);
+                r.fill(0.5);
+                match self.0 {
+                    1 => l[3] = f32::NAN,
+                    2 => r[0] = 100.0,
+                    _ => {}
+                }
+            }
+        }
+        static BAD: Bad = Bad;
+        let spec = crate::score::Instrument::Plugin(crate::score::PluginInst {
+            kind: &BAD,
+            params: ParamMap(vec![]),
+        });
+        let mut inst = new_instrument(&spec, 1, 48000.0).unwrap();
+        let (mut l, mut r) = ([0f32; 32], [0f32; 32]);
+        for want in [0.0, 0.0, 0.5] {
+            inst.render(&mut l, &mut r);
+            assert!(l.iter().chain(&r).all(|x| *x == want), "{l:?}");
+        }
     }
 
     /// 知らない種類・知らないパラメータは、項目名と場所の分かるエラー

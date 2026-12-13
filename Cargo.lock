@@ -727,6 +727,7 @@ dependencies = [
  "ibgm-fx",
  "ibgm-osc",
  "ibgm-sdk",
+ "inst-fm4",
  "serde",
  "serde-saphyr",
 ]
@@ -950,6 +951,13 @@ dependencies = [
  "rfd",
  "serde",
  "serde-saphyr",
+]
+
+[[package]]
+name = "inst-fm4"
+version = "0.1.0"
+dependencies = [
+ "ibgm-sdk",
 ]
 
 [[package]]
