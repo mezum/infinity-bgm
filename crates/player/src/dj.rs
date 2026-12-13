@@ -10,13 +10,15 @@
 //! ピッチも一緒に変わる。トランジションが終わると B は等速 (本来のテンポ) で再生される。
 
 use crate::compose::Link;
-use crate::fx::{BandLimit, Delay, FilterFx, Fx, FxSpec, Limiter, Reverb};
+use crate::fx::{BandLimit, Fx, Limiter};
 use crate::render::{Ctx, RenderMeta, SAMPLE_RATE, render};
 use crate::score::{GenreId, Score};
 use crate::stretch::{Onset, Stretcher};
 use crate::synth::{FilterMode, Svf};
+use ibgm_sdk::dj::{self as sdk, Automation as Auto, Bars, FADE, Fit, FxReq, Pos, ramp, smooth};
+use ibgm_sdk::{ParamMap, Registry};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 const SR: f64 = SAMPLE_RATE as f64;
 /// 最終段リミッタの上限 (約 -0.3 dBFS)
@@ -37,8 +39,6 @@ const TAIL_SHARE: f64 = 0.25;
 const CTRL: u32 = 32;
 /// オートメーション値の追従係数 (約 1 ms の一次遅れ。ゲインの段差によるクリックを防ぐ)
 const SMOOTH: f32 = 0.02;
-/// 短いフェードの長さ (拍)。カットで前の曲を消す・ループの継ぎ目のクロスフェード
-const FADE: f64 = 0.03;
 /// まだ決まっていない位置 (拍)
 const NEVER: f64 = 1e12;
 
@@ -239,9 +239,13 @@ impl Song {
     /// B が入る位置 (0 始まりの小節番号)。重ねる種類・エコー / リバーブ (余韻が B の頭に重なる) はミックスイン位置
     /// (setup の頭)。切る種類 (カット・スクラッチ・ロール) は打楽器だけの setup を飛ばして、その次のセクションの頭から
     pub fn entry_bar(&self, kind: TransitionKind) -> usize {
+        self.entry_bar_by(kind.link())
+    }
+
+    fn entry_bar_by(&self, link: Link) -> usize {
         let bi = self.mix_in_bar();
-        match kind {
-            TransitionKind::Cut | TransitionKind::Scratch | TransitionKind::Roll => self
+        match link {
+            Link::Clean => self
                 .meta
                 .sections
                 .iter()
@@ -384,42 +388,265 @@ impl TransitionKind {
             .find(|k| k.name() == s || k.name().split('_').next() == Some(&s))
     }
 
+    /// 名前がそのまま一致する種類
+    fn from_name(s: &str) -> Option<TransitionKind> {
+        Self::ALL.into_iter().find(|k| k.name() == s)
+    }
+
+    /// 繋ぎの設計図 (SDK の trait)。登録簿へ移した種類は登録簿から、残りは [`Legacy`]
+    fn def(self) -> &'static dyn sdk::TransitionKind {
+        match self {
+            TransitionKind::FilterSweep | TransitionKind::EchoOut => registry()
+                .transition(self.name())
+                .expect("組み込みの繋ぎ方は登録簿にある"),
+            TransitionKind::Cut => &Legacy(TransitionKind::Cut),
+            TransitionKind::LongMix => &Legacy(TransitionKind::LongMix),
+            TransitionKind::ReverbOut => &Legacy(TransitionKind::ReverbOut),
+            TransitionKind::Scratch => &Legacy(TransitionKind::Scratch),
+            TransitionKind::Roll => &Legacy(TransitionKind::Roll),
+        }
+    }
+
     /// 繋ぎの区分 (作曲で次の曲のテンポ・キーをどこまで合わせるか)
     pub fn link(self) -> Link {
-        match self {
-            TransitionKind::LongMix | TransitionKind::FilterSweep => Link::Overlap,
-            TransitionKind::EchoOut | TransitionKind::ReverbOut => Link::Tail,
-            _ => Link::Clean,
-        }
+        link_of(self.def().link())
     }
 
     /// 2 曲が重なって鳴る (テンポを寄せる) 種類か
     pub fn overlaps(self) -> bool {
-        matches!(self, TransitionKind::LongMix | TransitionKind::FilterSweep)
+        self.link() == Link::Overlap
     }
+}
 
-    /// 指定された種類が成立しないときに代わりに使う近い種類 (重なる種類 → 残響で抜く種類 → カット)
-    fn fallback(self) -> TransitionKind {
-        match self {
-            TransitionKind::LongMix => TransitionKind::ReverbOut,
-            TransitionKind::FilterSweep => TransitionKind::EchoOut,
-            _ => TransitionKind::Cut,
+fn link_of(l: sdk::Link) -> Link {
+    match l {
+        sdk::Link::Overlap => Link::Overlap,
+        sdk::Link::Tail => Link::Tail,
+        sdk::Link::Clean => Link::Clean,
+    }
+}
+
+/// 繋ぎ方の登録簿 (組み込みの種類 (ibgm-transitions) が先頭で、その後に本体に組み込むプラグイン)。
+/// 同じ名前の二重登録はここでパニックする
+pub fn registry() -> &'static Registry {
+    static R: LazyLock<Registry> = LazyLock::new(|| {
+        let mut r = Registry::new();
+        ibgm_transitions::register(&mut r).expect("組み込みの繋ぎ方の登録");
+        r
+    });
+    &R
+}
+
+/// まだ登録簿へ移していない組み込みの種類 (段 6 の移行の途中。移し終えたら消す)
+struct Legacy(TransitionKind);
+
+impl sdk::TransitionKind for Legacy {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn label(&self) -> &str {
+        match self.0 {
+            TransitionKind::Cut => "カット",
+            TransitionKind::LongMix => "ロングミックス",
+            TransitionKind::ReverbOut => "リバーブアウト",
+            TransitionKind::Scratch => "スクラッチ",
+            _ => "ロール",
         }
     }
-
-    /// 自動選択の基本の重み (全種類が候補なら重なる 2 種類で 5 割弱。cut / roll は少なめ)
-    fn weight(self) -> f64 {
-        match self {
+    fn link(&self) -> sdk::Link {
+        match self.0 {
+            TransitionKind::LongMix => sdk::Link::Overlap,
+            TransitionKind::ReverbOut => sdk::Link::Tail,
+            _ => sdk::Link::Clean,
+        }
+    }
+    fn auto(&self) -> bool {
+        true
+    }
+    fn weight(&self, f: &Fit) -> f64 {
+        // 基本の重み (全種類が候補なら重なる 2 種類で 5 割弱。cut / roll は少なめ)
+        let mut w = match self.0 {
             TransitionKind::Cut => 0.7,
             TransitionKind::LongMix => 3.6,
-            TransitionKind::FilterSweep => 2.5,
-            TransitionKind::EchoOut => 1.6,
             TransitionKind::ReverbOut => 1.4,
             TransitionKind::Scratch => 1.3,
-            TransitionKind::Roll => 1.0,
+            _ => 1.0,
+        };
+        match self.0 {
+            TransitionKind::LongMix => {
+                // 倍テンポで重ねるのは控えめに
+                if f.double_time {
+                    w *= 0.5;
+                }
+                // キーが合わないと長く重ねたときに濁る
+                if !f.key_ok {
+                    w *= 0.6;
+                }
+                // 半音の間で 30 セント以上ずれると、和音が合っていてもうなりが目立つ
+                if f.cents.abs() > 30.0 {
+                    w *= 0.25;
+                }
+            }
+            // テンポ差が大きいとき、エコーよりリバーブで抜く方を優先
+            TransitionKind::ReverbOut if !f.tempo_ok => w *= 1.5,
+            _ => {}
+        }
+        w
+    }
+    fn fallback(&self, _f: &Fit) -> &str {
+        match self.0 {
+            TransitionKind::LongMix => "reverb_out",
+            _ => "cut",
+        }
+    }
+    fn lens(&self, q: &Bars) -> Vec<usize> {
+        match self.0 {
+            TransitionKind::LongMix if q.skip => {
+                if q.forced {
+                    vec![8, 4]
+                } else {
+                    vec![4]
+                }
+            }
+            // B の setup + intro より長くは重ねない (setup だけなら 8 小節)
+            TransitionKind::LongMix if q.bars >= 48 && q.b_intro >= 16 => vec![16, 8],
+            TransitionKind::LongMix => vec![8],
+            // roll のループ長 (小節): 2 小節 (2 → 1 → 1/2 → … と詰める)。1 小節ループ (1 → 1/2 → …) は急に変わって聞こえるので、
+            // 2 小節が取れない位置 (スキップで奇数小節から・B のセットアップが短い) だけ。`--loop-bars` の固定は最優先
+            TransitionKind::Roll => q.loop_bars.into_iter().chain([2, 1]).collect(),
+            _ => vec![0],
+        }
+    }
+    fn start(&self, q: &Bars, len: usize) -> usize {
+        match self.0 {
+            TransitionKind::LongMix => q.mix_out.min(q.bars.saturating_sub(len)) / 8 * 8,
+            TransitionKind::ReverbOut | TransitionKind::Scratch => q.mix_out - 1,
+            _ => q.mix_out,
+        }
+    }
+    fn fits(&self, q: &Bars, s: usize, n: usize) -> bool {
+        match self.0 {
+            TransitionKind::LongMix => s + n <= q.bars && (s <= q.mix_out || q.skip),
+            TransitionKind::ReverbOut | TransitionKind::Scratch => s < q.bars,
+            TransitionKind::Cut => s <= q.bars,
+            // ループする区間 (開始小節からの n 小節) がフレーズ境界に揃い、ロール全体 (2n 小節) が
+            // B のセットアップに収まる (B は 9 小節目の 2n 小節前から無音で走らせたことにする)
+            _ => {
+                let room = q.b_setup;
+                s.is_multiple_of(n) && s + n <= q.bars && (room == 0 || 2 * n <= room)
+            }
+        }
+    }
+    fn span(&self, bl: f64, len: usize, overlap: f64, hold: f64) -> (f64, f64) {
+        match self.0 {
+            TransitionKind::Cut => (0.0, 2.0 * FADE),
+            TransitionKind::LongMix => (0.0, overlap),
+            TransitionKind::ReverbOut => (bl, 3.0 * bl),
+            TransitionKind::Scratch => (bl, bl + 2.0 * FADE),
+            _ => {
+                let n: f64 = roll_phases(len.max(1), hold > 0.0)
+                    .iter()
+                    .map(|&(l, r)| l * r)
+                    .sum();
+                let enter = hold + n * bl;
+                (enter, enter + 2.0 * FADE)
+            }
+        }
+    }
+    fn holds(&self) -> bool {
+        self.0 == TransitionKind::Roll
+    }
+    fn filters(&self) -> [Option<FxReq>; 2] {
+        match self.0 {
+            TransitionKind::ReverbOut | TransitionKind::Roll => [Some(LEGACY_HP), None],
+            _ => [None, None],
+        }
+    }
+    fn send(&self) -> Option<FxReq> {
+        (self.0 == TransitionKind::ReverbOut).then_some(FxReq {
+            kind: "reverb",
+            params: &[
+                ("size", ibgm_sdk::Param::Num(0.92)),
+                ("damp", ibgm_sdk::Param::Num(0.3)),
+                ("mix", ibgm_sdk::Param::Num(0.0)),
+                ("width", ibgm_sdk::Param::Num(1.0)),
+            ],
+        })
+    }
+    fn automation(&self, p: &Pos, u: &mut Auto) {
+        let (x, bl) = (p.x, p.bl);
+        let cut = 1.0 - ramp(x, p.enter, p.enter + FADE);
+        let pr = x / p.end;
+        // ベーススワップは 1 拍で
+        let sw = 1.0 / p.end.max(1.0);
+        match self.0 {
+            TransitionKind::Cut => u.g[0] = cut,
+            TransitionKind::Scratch => u.g[0] = cut * (1.0 - 0.5 * ramp(x, 0.75 * bl, bl)),
+            TransitionKind::Roll => {
+                u.g[0] = cut;
+                u.cut[0] = 20.0 * 30f32.powf(ramp(x, p.hold, p.enter));
+            }
+            TransitionKind::ReverbOut => {
+                let q = ramp(x, 0.0, bl);
+                u.g[0] = cut;
+                u.wet = q * q * REVERB_WET;
+                u.cut[0] = 20.0 * 30f32.powf(q);
+                u.post = 1.0 - ramp(x, p.enter + 0.5 * bl, p.end);
+                u.dry = 1.0 - REVERB_DRY_CUT * q * q;
+                u.g[1] *= 1.0 - REVERB_DUCK * u.post;
+            }
+            _ => {
+                u.g[1] = smooth(ramp(pr, 0.0, 0.25));
+                (u.iso, u.g[0]) = long_mix_eq(pr, sw);
+            }
+        }
+    }
+    fn band_headroom(&self) -> bool {
+        self.0 == TransitionKind::LongMix
+    }
+    fn moves(&self) -> bool {
+        matches!(self.0, TransitionKind::Scratch | TransitionKind::Roll)
+    }
+    fn a_pos(&self, p: &Pos) -> f64 {
+        let (x, bl) = (p.x, p.bl);
+        if self.0 == TransitionKind::Roll {
+            // 開始小節 (次のセクションの頭) から len 小節をループ。hold 以降はループの頭を保ったまま長さを半分ずつ詰める
+            let lb = p.len as f64;
+            let ls = p.a0;
+            if x < p.hold {
+                return ls + x.rem_euclid(lb * bl);
+            }
+            let mut y = x - p.hold;
+            for (len, rep) in roll_phases(p.len, p.hold > 0.0) {
+                let len = len * bl;
+                if y < len * rep {
+                    return ls + y.rem_euclid(len);
+                }
+                y -= len * rep;
+            }
+            return ls + y;
+        }
+        if x < p.enter {
+            // 掴む瞬間に速度が 1 → 0 へ飛ぶと、小節頭のアタックが 1 サンプルで止まってクリックになる。
+            // 最初の GRAB 拍で等速からスクラッチの動きへ滑らかに移す
+            const GRAB: f64 = 0.1;
+            let w = smooth(ramp(x, 0.0, GRAB)) as f64;
+            p.a0 + x * (1.0 - w) + w * scratch(x, bl)
+        } else {
+            p.a0 + x
         }
     }
 }
+
+/// A のデッキのハイパス (リバーブアウト・ロール)
+const LEGACY_HP: FxReq = FxReq {
+    kind: "filter",
+    params: &[
+        ("mode", ibgm_sdk::Param::Text("hp")),
+        ("cutoff", ibgm_sdk::Param::Num(20.0)),
+        ("reso", ibgm_sdk::Param::Num(0.25)),
+    ],
+};
 
 impl fmt::Display for TransitionKind {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -544,47 +771,21 @@ impl Iso {
     }
 }
 
-/// オートメーションされる値 (制御レートで目標を決め、サンプルごとに追従)
-#[derive(Debug, Clone, Copy)]
-struct Auto {
-    /// デッキ A / B のフェーダー
-    g: [f32; 2],
-    /// アイソレータ (低 / 中 / 高) の倍率
-    iso: [[f32; 3]; 2],
-    /// フィルタのカットオフ (Hz。A はハイパス、B はローパス) と掛かり具合 (0〜1)
-    cut: [f32; 2],
-    fw: [f32; 2],
-    /// A のディレイ / リバーブのウェット量と、その出力のフェーダー
-    wet: f32,
-    post: f32,
-    /// A のディレイ / リバーブのドライの量 (ウェットを上げる間に下げて、合計の音量を保つ)
-    dry: f32,
-}
-
-const UNITY: Auto = Auto {
-    g: [1.0, 0.0],
-    iso: [[1.0; 3]; 2],
-    cut: [20.0, 20000.0],
-    fw: [1.0; 2],
-    wet: 0.0,
-    post: 1.0,
-    dry: 1.0,
-};
-
-impl Auto {
-    fn approach(&mut self, t: &Auto, k: f32) {
-        for d in 0..2 {
-            self.g[d] += (t.g[d] - self.g[d]) * k;
-            self.fw[d] += (t.fw[d] - self.fw[d]) * k;
-            for b in 0..3 {
-                self.iso[d][b] += (t.iso[d][b] - self.iso[d][b]) * k;
-            }
+/// オートメーションされる値 ([`Auto`]、制御レートで目標を決める) をサンプルごとに目標 t へ追従させる
+fn approach(u: &mut Auto, t: &Auto, k: f32) {
+    for d in 0..2 {
+        u.g[d] += (t.g[d] - u.g[d]) * k;
+        u.fw[d] += (t.fw[d] - u.fw[d]) * k;
+        for b in 0..3 {
+            u.iso[d][b] += (t.iso[d][b] - u.iso[d][b]) * k;
         }
-        self.wet += (t.wet - self.wet) * k;
-        self.post += (t.post - self.post) * k;
-        self.dry += (t.dry - self.dry) * k;
     }
+    u.wet += (t.wet - u.wet) * k;
+    u.post += (t.post - u.post) * k;
+    u.dry += (t.dry - u.dry) * k;
 }
+
+const UNITY: Auto = Auto::UNITY;
 
 /// reverb_out の音量の釣り合い (README「リバーブアウトの音量」)。
 /// 残響は A の最後の拍を溜めて A 自身より大きくなり、そこへ B がフル音量で入ると繋ぎの前より数 dB 上がって
@@ -594,17 +795,18 @@ const REVERB_WET: f32 = 0.3;
 const REVERB_DRY_CUT: f32 = 0.5;
 const REVERB_DUCK: f32 = 0.2;
 
-/// v が a → b を進む割合 (0〜1)
-fn ramp(v: f64, a: f64, b: f64) -> f32 {
-    ((v - a) / (b - a)).clamp(0.0, 1.0) as f32
-}
-
-fn smooth(p: f32) -> f32 {
-    p * p * (3.0 - 2.0 * p)
-}
-
-fn new_fx(spec: FxSpec, ctx: &Ctx) -> Fx {
-    let mut f = Fx::new(&spec, SR as f32, vec![]).expect("組み込みのエフェクト");
+/// 繋ぎ方が求めるデッキのエフェクトを作る (登録簿の全種類で作れることはテスト `fx_requests_resolve` で確かめる)
+fn new_fx(req: &FxReq, ctx: &Ctx) -> Fx {
+    let kind = crate::fx::registry()
+        .effect(req.kind)
+        .expect("繋ぎ方のエフェクトは登録簿にある");
+    let mut p = ParamMap::defaults(kind.params());
+    for (name, v) in req.params {
+        if let Some(e) = p.0.iter_mut().find(|e| e.0 == *name) {
+            e.1 = v.value();
+        }
+    }
+    let mut f = Fx::from_kind(kind, &p, SR as f32).expect("繋ぎ方のエフェクト");
     f.control(ctx);
     f
 }
@@ -640,6 +842,11 @@ fn fx1(f: &mut Fx, l: f32, r: f32, w: f32, ctx: &Ctx) -> (f32, f32) {
 
 struct Transition {
     kind: TransitionKind,
+    /// 繋ぎの設計図と、そこから先に引いておく値 (サンプルごとに呼ばないため)
+    def: &'static dyn sdk::TransitionKind,
+    overlaps: bool,
+    moves: bool,
+    band_headroom: bool,
     a: Arc<Song>,
     /// None の間は B のレンダリング待ち (Roll のループで延長する)
     b: Option<Arc<Song>>,
@@ -703,8 +910,9 @@ impl Transition {
         pos: f64,
         dj: &Dj,
     ) -> Transition {
+        let def = kind.def();
         let (a0, bl, mut enter, mut end) = span(kind, &a, bar, len);
-        if kind == TransitionKind::Roll {
+        if def.holds() {
             // B が届くまでは決まらない ([`attach`](Self::attach) で決める)
             (enter, end) = (NEVER, NEVER);
         }
@@ -717,61 +925,16 @@ impl Transition {
             beat: 0.0,
             frame: 0,
         };
-        let hp = |c| {
-            Some(new_fx(
-                FxSpec::Filter(FilterFx {
-                    mode: FilterMode::Hp,
-                    cutoff: c,
-                    reso: 0.25,
-                }),
-                &ctx,
-            ))
-        };
-        let filt = match kind {
-            TransitionKind::FilterSweep => [
-                hp(20.0),
-                Some(new_fx(
-                    FxSpec::Filter(FilterFx {
-                        mode: FilterMode::Lp,
-                        cutoff: 250.0,
-                        reso: 0.25,
-                    }),
-                    &ctx,
-                )),
-            ],
-            TransitionKind::EchoOut | TransitionKind::ReverbOut | TransitionKind::Roll => {
-                [hp(20.0), None]
-            }
-            _ => [None, None],
-        };
-        let fx = match kind {
-            TransitionKind::EchoOut => Some(new_fx(
-                FxSpec::Delay(Delay {
-                    time: 0.75,
-                    feedback: 0.55,
-                    mix: 0.0,
-                    pingpong: true,
-                    damp: 0.35,
-                    ..Default::default()
-                }),
-                &ctx,
-            )),
-            TransitionKind::ReverbOut => Some(new_fx(
-                FxSpec::Reverb(Reverb {
-                    size: 0.92,
-                    damp: 0.3,
-                    mix: 0.0,
-                    width: 1.0,
-                    ..Default::default()
-                }),
-                &ctx,
-            )),
-            _ => None,
-        };
+        let filt = def.filters().map(|r| r.map(|r| new_fx(&r, &ctx)));
+        let fx = def.send().map(|r| new_fx(&r, &ctx));
         // 開始小節の頭をわずかに過ぎた位置から始まることがある (前のトランジション後は小数位置)
         let x = ((pos - a.frame_at_beat(a0)) / (60.0 * SR * sa / t0)).max(0.0);
         let mut t = Transition {
             kind,
+            def,
+            overlaps: def.link() == sdk::Link::Overlap,
+            moves: def.moves(),
+            band_headroom: def.band_headroom(),
             a,
             b: None,
             a0,
@@ -824,7 +987,7 @@ impl Transition {
         // 切り替えの瞬間に変わる。伸縮しない設定では今までどおり B は伸縮しない
         self.sb = match self.mode {
             TempoMode::Auto => {
-                let m = if self.kind.overlaps() {
+                let m = if self.overlaps {
                     self.m
                 } else {
                     tempo_relation(self.t0, tb)
@@ -834,35 +997,27 @@ impl Transition {
             _ => 1.0,
         };
         self.t1 = tb * self.sb / self.m;
-        if self.kind == TransitionKind::Roll {
+        if self.def.holds() {
+            // 待っていれば (開始を過ぎていれば) 次のループの頭から
             let ll = self.loop_bars as f64 * self.bl;
             self.hold = if self.x <= 0.0 {
                 0.0
             } else {
                 ((self.x / ll).floor() + 1.0) * ll
             };
-            let bars: f64 = roll_phases(self.loop_bars, self.hold > 0.0)
-                .iter()
-                .map(|&(len, rep)| len * rep)
-                .sum();
-            self.enter = self.hold + bars * self.bl;
-            self.end = self.enter + 2.0 * FADE;
+            (self.enter, self.end) = self.def.span(self.bl, self.loop_bars, 0.0, self.hold);
         }
         self.b = Some(b);
     }
 
     /// roll のループ長 (小節)。それ以外は 0
     fn roll_bars(&self) -> usize {
-        if self.kind == TransitionKind::Roll {
-            self.loop_bars
-        } else {
-            0
-        }
+        if self.def.holds() { self.loop_bars } else { 0 }
     }
 
     /// テンポ (A の拍 / 分)
     fn tempo(&self) -> f64 {
-        if self.kind.overlaps() {
+        if self.overlaps {
             let p = (self.x / self.end).clamp(0.0, 1.0) as f32;
             self.t0 + (self.t1 - self.t0) * smooth(p) as f64
         } else if self.x < self.enter {
@@ -872,82 +1027,35 @@ impl Transition {
         }
     }
 
+    /// 繋ぎ方に渡す今の位置
+    fn pos(&self) -> Pos {
+        Pos {
+            x: self.x,
+            a0: self.a0,
+            bl: self.bl,
+            enter: self.enter,
+            end: self.end,
+            hold: self.hold,
+            len: self.loop_bars,
+            entered: self.b.is_some() && self.x >= self.enter,
+        }
+    }
+
     /// x での A の拍位置
     fn a_pos(&self) -> f64 {
-        let (x, bl) = (self.x, self.bl);
-        match self.kind {
-            TransitionKind::Scratch if x < self.enter => {
-                // 掴む瞬間に速度が 1 → 0 へ飛ぶと、小節頭のアタックが 1 サンプルで止まってクリックになる。
-                // 最初の GRAB 拍で等速からスクラッチの動きへ滑らかに移す
-                const GRAB: f64 = 0.1;
-                let w = smooth(ramp(x, 0.0, GRAB)) as f64;
-                self.a0 + x * (1.0 - w) + w * scratch(x, bl)
-            }
-            TransitionKind::Roll => {
-                // 開始小節 (次のセクションの頭) から loop_bars 小節をループ。hold 以降はループの頭を保ったまま長さを半分ずつ詰める
-                let lb = self.loop_bars as f64;
-                let ls = self.a0;
-                if x < self.hold {
-                    return ls + x.rem_euclid(lb * bl);
-                }
-                let mut y = x - self.hold;
-                for (len, rep) in roll_phases(self.loop_bars, self.hold > 0.0) {
-                    let len = len * bl;
-                    if y < len * rep {
-                        return ls + y.rem_euclid(len);
-                    }
-                    y -= len * rep;
-                }
-                ls + y
-            }
-            _ => self.a0 + x,
+        if self.moves {
+            self.def.a_pos(&self.pos())
+        } else {
+            self.a0 + self.x
         }
     }
 
     /// x でのオートメーションの目標値
     fn automation(&self) -> Auto {
-        let (x, bl) = (self.x, self.bl);
-        let entered = self.b.is_some() && x >= self.enter;
+        let p = self.pos();
         let mut u = UNITY;
-        u.g[1] = if entered { 1.0 } else { 0.0 };
-        let cut = 1.0 - ramp(x, self.enter, self.enter + FADE);
-        let p = x / self.end;
-        let s = |a: f64, b: f64| smooth(ramp(p, a, b));
-        // ベーススワップは 1 拍で
-        let sw = 1.0 / self.end.max(1.0);
-        match self.kind {
-            TransitionKind::Cut => u.g[0] = cut,
-            TransitionKind::Scratch => u.g[0] = cut * (1.0 - 0.5 * ramp(x, 0.75 * bl, bl)),
-            TransitionKind::Roll => {
-                u.g[0] = cut;
-                u.cut[0] = 20.0 * 30f32.powf(ramp(x, self.hold, self.enter));
-            }
-            TransitionKind::EchoOut | TransitionKind::ReverbOut => {
-                let echo = self.kind == TransitionKind::EchoOut;
-                let q = ramp(x, 0.0, bl);
-                u.g[0] = cut;
-                u.wet = q * q * if echo { 0.6 } else { REVERB_WET };
-                u.cut[0] = 20.0 * (if echo { 20f32 } else { 30.0 }).powf(q);
-                u.post = 1.0 - ramp(x, self.enter + 0.5 * bl, self.end);
-                if !echo {
-                    u.dry = 1.0 - REVERB_DRY_CUT * q * q;
-                    u.g[1] *= 1.0 - REVERB_DUCK * u.post;
-                }
-            }
-            TransitionKind::LongMix => {
-                u.g[1] = s(0.0, 0.25);
-                (u.iso, u.g[0]) = long_mix_eq(p, sw);
-            }
-            TransitionKind::FilterSweep => {
-                u.g[1] = s(0.0, 0.25);
-                u.cut[0] = 20.0 * 75f32.powf(p as f32);
-                u.cut[1] = 250.0 * 80f32.powf(ramp(p, 0.0, 0.75));
-                u.fw[1] = 1.0 - s(0.75, 0.9);
-                u.iso[1][0] = s(0.5, 0.5 + sw);
-                u.iso[0][0] = 1.0 - s(0.5, 0.5 + sw);
-                u.g[0] = 1.0 - s(0.75, 1.0);
-            }
-        }
+        u.g[1] = if p.entered { 1.0 } else { 0.0 };
+        self.def.automation(&p, &mut u);
         u
     }
 
@@ -971,7 +1079,7 @@ impl Transition {
             self.control();
         }
         self.n += 1;
-        self.au.approach(&self.target, SMOOTH);
+        approach(&mut self.au, &self.target, SMOOTH);
         let au = self.au;
         let dx = self.tempo() / (60.0 * SR);
 
@@ -1039,11 +1147,10 @@ impl Transition {
 
         // 2 曲が重なる間はヘッドルームを取る (最終段にもリミッタがある)。
         // ロングミックスは帯域ごとにどちらか一方しか出ない時間が長いので、重なっている帯域の割合だけ取る
-        let ov = match self.kind {
-            TransitionKind::LongMix => {
-                (0..3).map(|b| au.iso[0][b].min(au.iso[1][b])).sum::<f32>() / 3.0
-            }
-            _ => 1.0,
+        let ov = if self.band_headroom {
+            (0..3).map(|b| au.iso[0][b].min(au.iso[1][b])).sum::<f32>() / 3.0
+        } else {
+            1.0
         };
         let h = 1.0 - 0.3 * au.g[0].min(au.g[1]) * ov;
         self.x += dx;
@@ -1059,19 +1166,7 @@ fn span(kind: TransitionKind, a: &Song, bar: usize, len: usize) -> (f64, f64, f6
         d if bar < a.bars() && d > 0.0 => d,
         _ => 4.0,
     };
-    let (enter, end) = match kind {
-        TransitionKind::Cut => (0.0, 2.0 * FADE),
-        TransitionKind::LongMix | TransitionKind::FilterSweep => (0.0, a.bar_beat(bar + len) - a0),
-        TransitionKind::EchoOut | TransitionKind::ReverbOut => (bl, 3.0 * bl),
-        TransitionKind::Scratch => (bl, bl + 2.0 * FADE),
-        TransitionKind::Roll => {
-            let n: f64 = roll_phases(len.max(1), false)
-                .iter()
-                .map(|&(l, r)| l * r)
-                .sum();
-            (n * bl, n * bl + 2.0 * FADE)
-        }
-    };
+    let (enter, end) = kind.def().span(bl, len, a.bar_beat(bar + len) - a0, 0.0);
     (a0, bl, enter, end)
 }
 
@@ -1095,18 +1190,12 @@ fn roll_phases(l: usize, waited: bool) -> Vec<(f64, f64)> {
 
 /// A の CUE マーカー (曲のフレーム): OUT = トランジション開始、END = A が抜ける位置
 /// (重なる種類は終了、エコー / リバーブは B が入る位置。位置が飛ぶスクラッチ / ロールとカットは無し)
-fn out_cues(
-    kind: TransitionKind,
-    a: &Song,
-    a0: f64,
-    enter: f64,
-    end: f64,
-) -> Vec<(f64, &'static str)> {
+fn out_cues(link: Link, a: &Song, a0: f64, enter: f64, end: f64) -> Vec<(f64, &'static str)> {
     let mut v = vec![(a.frame_at_beat(a0), "OUT")];
-    let to = match kind {
-        _ if kind.overlaps() => end,
-        TransitionKind::EchoOut | TransitionKind::ReverbOut => enter,
-        _ => return v,
+    let to = match link {
+        Link::Overlap => end,
+        Link::Tail => enter,
+        Link::Clean => return v,
     };
     v.push((a.frame_at_beat(a0 + to), "END"));
     v
@@ -1356,11 +1445,7 @@ impl Dj {
             kind: p.kind,
             active: false,
             waiting: false,
-            loop_bars: if p.kind == TransitionKind::Roll {
-                p.len
-            } else {
-                0
-            },
+            loop_bars: if p.kind.def().holds() { p.len } else { 0 },
             progress: 0.0,
             starts_in: ((p.at - self.pos) / SR / self.stretch).max(0.0),
             wanted: p.wanted,
@@ -1387,8 +1472,8 @@ impl Dj {
                 wave: t.a.wave.clone(),
                 frame: t.fa,
                 speed: tempo / t.a.meta.bpm_at(t.fa.max(0.0) as u64),
-                jumpy: matches!(t.kind, TransitionKind::Scratch | TransitionKind::Roll),
-                cues: out_cues(t.kind, &t.a, t.a0, t.enter, t.end),
+                jumpy: t.moves,
+                cues: out_cues(link_of(t.def.link()), &t.a, t.a0, t.enter, t.end),
             };
             let b =
                 t.b.as_ref()
@@ -1412,7 +1497,7 @@ impl Dj {
         let db = match (&self.next, self.plan) {
             (Some(b), Some(p)) => {
                 let (a0, _, enter, end) = span(p.kind, a, p.bar, p.len);
-                da.cues = out_cues(p.kind, a, a0, enter, end);
+                da.cues = out_cues(p.kind.link(), a, a0, enter, end);
                 let b0 = b.bar_beat(b.entry_bar(p.kind));
                 let x = a.beat_at_frame(self.pos) - a0;
                 let tempo = a.meta.bpm_at(self.pos as u64) * self.stretch;
@@ -1663,54 +1748,45 @@ impl Dj {
             );
         let b_beats = b.beat_at_frame(b.meta.total_frames as f64);
         let skip = self.skip;
-        // roll のループ長 (小節): 2 小節 (2 → 1 → 1/2 → … と詰める)。1 小節ループ (1 → 1/2 → …) は急に変わって聞こえるので、
-        // 2 小節が取れない位置 (スキップで奇数小節から・B のセットアップが短い) だけ。`--loop-bars` の固定は最優先
-        let loops: Vec<usize> = self.loop_bars.into_iter().chain([2, 1]).collect();
-        // 以前はループ長 (1 / 2 / 4、スキップは 1 / 2) を乱数で選んでいた。種類の自動選択の並びを変えないよう、乱数は同じ回数だけ進める
+        // 以前は roll のループ長 (1 / 2 / 4、スキップは 1 / 2) を乱数で選んでいた。種類の自動選択の並びを変えないよう、乱数は同じ回数だけ進める
         for &n in if skip { &[1, 2][..] } else { &[1, 2, 4] } {
             if Some(n) != self.loop_bars {
                 self.rand();
             }
         }
         let ahead = |bar: usize| a.meta.bars[bar] as f64 >= self.pos;
-        // スキップで重ねる長さ: 指定なら 8 小節 (取れなければ 4)、自動なら 4 小節
-        let skip_lens: &[usize] = if self.forced.is_some() { &[8, 4] } else { &[4] };
+        let q = Bars {
+            bars: nb,
+            mix_out: kout,
+            skip,
+            forced: self.forced.is_some(),
+            b_intro: b.mix_in_len(),
+            b_setup: b.entry_bar_by(Link::Clean) - bi,
+            loop_bars: self.loop_bars,
+        };
+        let fit = Fit {
+            double_time: m != 1.0,
+            key_ok,
+            tempo_ok,
+            cents,
+        };
         let start = |k: K| -> Option<(usize, usize)> {
-            let lens: &[usize] = match k {
-                K::LongMix | K::FilterSweep if skip => skip_lens,
-                // B の setup + intro より長くは重ねない (setup だけなら 8 小節)
-                K::LongMix if nb >= 48 && b.mix_in_len() >= 16 => &[16, 8],
-                K::LongMix | K::FilterSweep => &[8],
-                K::Roll => &loops,
-                _ => &[0],
-            };
-            lens.iter().find_map(|&n| {
-                let mut s = match k {
-                    // スキップはどの種類も次の小節頭から (ビートマッチは小節頭から合う)
-                    _ if skip => kb,
-                    K::Cut | K::Roll => kout,
-                    K::EchoOut | K::ReverbOut | K::Scratch => kout - 1,
-                    K::LongMix | K::FilterSweep => kout.min(nb.saturating_sub(n)) / 8 * 8,
-                };
+            let d = k.def();
+            let overlap = d.link() == sdk::Link::Overlap;
+            d.lens(&q).into_iter().find_map(|n| {
+                // スキップはどの種類も次の小節頭から (ビートマッチは小節頭から合う)
+                let mut s = if skip { kb } else { d.start(&q, n) };
                 if !ahead(s) {
                     // 予定位置を過ぎていたら次のフレーズ (重なる種類) か次の小節から
-                    s = if k.overlaps() { kb.div_ceil(8) * 8 } else { kb };
+                    s = if overlap { kb.div_ceil(8) * 8 } else { kb };
                 }
-                let ok = match k {
-                    K::LongMix | K::FilterSweep => {
-                        overlap_ok_at(s)
-                            && s + n <= nb
-                            && (s <= kout || skip)
-                            && b.bar_beat(bi) + m * (a.bar_beat(s + n) - a.bar_beat(s)) <= b_beats
-                    }
-                    K::EchoOut | K::ReverbOut | K::Scratch => s < nb,
-                    K::Cut => s <= nb,
-                    // ループする区間 (開始小節からの n 小節) がフレーズ境界に揃い、ロール全体 (2n 小節) が
-                    // B のセットアップに収まる (B は 9 小節目の 2n 小節前から無音で走らせたことにする)
-                    K::Roll => {
-                        let room = b.entry_bar(K::Roll) - bi;
-                        s.is_multiple_of(n) && s + n <= nb && (room == 0 || 2 * n <= room)
-                    }
+                // 重ねる種類は、テンポを寄せられて、B の曲が重ねる長さより長いこと
+                let ok = if overlap {
+                    overlap_ok_at(s)
+                        && d.fits(&q, s, n)
+                        && b.bar_beat(bi) + m * (a.bar_beat(s + n) - a.bar_beat(s)) <= b_beats
+                } else {
+                    d.fits(&q, s, n)
                 };
                 ok.then_some((s, n))
             })
@@ -1725,7 +1801,8 @@ impl Dj {
         let no_overlap = self.class.is_some_and(|c| c != Link::Overlap);
         let forced = self.forced.and_then(|f| {
             let mut k = f;
-            loop {
+            // 代わりの種類を辿る (cut で終わる。辿り方が輪になっていても種類の数で止める)
+            for _ in 0..=K::ALL.len() {
                 if let Some(&c) = cands
                     .iter()
                     .find(|c| c.0 == k && !(no_overlap && k.overlaps()))
@@ -1735,54 +1812,27 @@ impl Dj {
                 if k == K::Cut {
                     return None;
                 }
-                // テンポが離れていれば (重ねられない理由がテンポ) エコーよりリバーブ (下の重み付けと同じ理由)
-                k = match k {
-                    K::FilterSweep if !tempo_ok => K::ReverbOut,
-                    _ => k.fallback(),
-                };
+                k = K::from_name(k.def().fallback(&fit))?;
             }
+            None
         });
         let pick = match forced {
             Some(c) => Some(c),
             None => {
-                // 自動選択は作曲前に決めた区分 (重ねる / 重ねない) の種類だけから。成立する種類が無ければ全種類から
+                // 自動選択は自動選択の候補に入る種類だけから
+                let cands = cands.into_iter().filter(|x| x.0.def().auto());
+                // 作曲前に決めた区分 (重ねる / 重ねない) の種類だけから。成立する種類が無ければ全種類から
                 // (種類を固定しているときは区分より固定を優先する)
                 let cands: Vec<_> = match self.class {
-                    Some(c) if cands.iter().any(|x| x.0.link() == c) => {
-                        cands.into_iter().filter(|x| x.0.link() == c).collect()
+                    Some(c) if cands.clone().any(|x| x.0.link() == c) => {
+                        cands.filter(|x| x.0.link() == c).collect()
                     }
-                    _ => cands,
+                    _ => cands.collect(),
                 };
+                // 重みは種類が相性 (倍テンポ・キー・テンポ差・音程のずれ) から決める
                 let mut w: Vec<f64> = cands
                     .iter()
-                    .map(|&(k, _, _)| {
-                        let mut w = k.weight();
-                        // 倍テンポで重ねるのは控えめに
-                        if k.overlaps() && m != 1.0 {
-                            w *= 0.5;
-                        }
-                        // キーが合わないと長く重ねたときに濁る (フィルタスイープは片方が細いので気にしない)
-                        if k == K::LongMix && !key_ok {
-                            w *= 0.6;
-                        }
-                        // テンポ差が大きいと、A のテンポで刻むエコーが B の拍とずれて 1〜2 小節鳴る。リバーブで抜く方を優先
-                        if !tempo_ok {
-                            match k {
-                                K::EchoOut => w *= 0.4,
-                                K::ReverbOut => w *= 1.5,
-                                _ => {}
-                            }
-                        }
-                        // 半音の間で 30 セント以上ずれると、和音が合っていてもうなりが目立つ
-                        if cents.abs() > 30.0 {
-                            match k {
-                                K::LongMix => w *= 0.25,
-                                K::FilterSweep => w *= 0.6,
-                                _ => {}
-                            }
-                        }
-                        w
-                    })
+                    .map(|&(k, _, _)| k.def().weight(&fit))
                     .collect();
                 // 同じ種類は続けない (他に候補がある限り)
                 let other = cands
@@ -4155,6 +4205,232 @@ mod tests {
                 })
                 .unwrap();
                 assert!(al.max_offset_ms < 1.5, "x{r} {al:?}");
+            }
+        }
+    }
+
+    /// 登録簿の全種類と移行前の種類が求めるデッキのエフェクトを作れる (名前・パラメータがエフェクトの登録簿にある)
+    #[test]
+    fn fx_requests_resolve() {
+        let ctx = Ctx {
+            sr: SR as f32,
+            spb: 24000.0,
+            beat: 0.0,
+            frame: 0,
+        };
+        for k in TransitionKind::ALL {
+            let d = k.def();
+            for r in d.filters().into_iter().flatten().chain(d.send()) {
+                let kind = crate::fx::registry().effect(r.kind).unwrap();
+                for (n, _) in r.params {
+                    assert!(
+                        kind.params().iter().any(|p| p.name == *n),
+                        "{} {n}",
+                        d.name()
+                    );
+                }
+                new_fx(&r, &ctx);
+            }
+        }
+    }
+
+    // ---- 一時テスト (段 6 の間だけ置く): 新旧のビット比較 (baseline の mix が通らない分岐) ----
+    fn golden_hash(h: &mut u64, x: &[u8]) {
+        for &b in x {
+            *h = (*h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+
+    fn golden_pcm(pcm: &[f32]) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325;
+        for v in pcm {
+            golden_hash(&mut h, &v.to_bits().to_le_bytes());
+        }
+        h
+    }
+
+    /// 曲を流しきって、PCM のハッシュ・記録・表示を返す
+    fn golden_run(dj: &mut Dj, secs: f64, late: Option<(f64, Arc<Song>)>) -> String {
+        let mut buf = vec![0f32; 512];
+        let mut pcm = vec![];
+        let mut out = String::new();
+        let mut late = late;
+        let n = (secs * 48000.0 / 256.0) as usize;
+        for i in 0..n {
+            if let Some((t, _)) = &late
+                && i as f64 * 256.0 / 48000.0 >= *t
+            {
+                dj.push(late.take().unwrap().1);
+            }
+            if i % 64 == 0 {
+                out += &format!(
+                    "{:?} {:?} {:?}|",
+                    dj.transition_info(),
+                    dj.view()
+                        .map(|v| v.map(|v| (v.frame, v.speed, v.jumpy, v.cues))),
+                    dj.speeds()
+                );
+            }
+            dj.process(&mut buf);
+            pcm.extend_from_slice(&buf);
+        }
+        format!(
+            "{:x} {:?} {} {out}",
+            golden_pcm(&pcm),
+            dj.last_transition(),
+            dj.completed()
+        )
+    }
+
+    #[test]
+    #[ignore]
+    fn stage6_golden() {
+        let path = std::env::var("IBGM_DJ_GOLDEN").expect("IBGM_DJ_GOLDEN");
+        let mut lines: Vec<String> = vec![];
+        // 1. 計画: テンポの組・曲の長さ・固定・スキップ・区分・ループ長・seed
+        let pairs = [
+            (128.0, 132.0),
+            (140.0, 100.0),
+            (140.0, 72.0),
+            (128.0, 128.2),
+            (120.0, 126.0),
+            (150.0, 75.0),
+            (174.0, 140.0),
+            (126.0, 128.0),
+        ];
+        let mut kinds: Vec<Option<TransitionKind>> = vec![None];
+        kinds.extend(TransitionKind::ALL.map(Some));
+        for &(ta, tb) in &pairs {
+            for &(na, nb) in &[(64, 64), (40, 24), (12, 9), (96, 48)] {
+                for &k in &kinds {
+                    for skip in [false, true] {
+                        for class in [
+                            None,
+                            Some(Link::Overlap),
+                            Some(Link::Tail),
+                            Some(Link::Clean),
+                        ] {
+                            for lb in [None, Some(1), Some(4)] {
+                                for tm in [TempoMode::Auto, TempoMode::Off] {
+                                    let mut h = 0xcbf2_9ce4_8422_2325u64;
+                                    for seed in 0..6 {
+                                        let mut dj = Dj::new(seed);
+                                        dj.tempo = tm;
+                                        dj.loop_bars = lb;
+                                        dj.push(dummy(ta, na));
+                                        dj.seek((seed as f64) * 48000.0 * 7.0);
+                                        dj.push(dummy(tb, nb));
+                                        dj.set_transition(k);
+                                        dj.class = class;
+                                        if skip {
+                                            dj.skip();
+                                        }
+                                        dj.last_kind =
+                                            TransitionKind::ALL.get(seed as usize).copied();
+                                        let (a, b) =
+                                            (dj.cur.clone().unwrap(), dj.next.clone().unwrap());
+                                        // 短い曲で開始位置が曲の外に出ると (変更前から) パニックする。それも結果として比べる
+                                        let p = std::panic::catch_unwind(
+                                            std::panic::AssertUnwindSafe(|| dj.choose(&a, &b)),
+                                        );
+                                        golden_hash(
+                                            &mut h,
+                                            format!("{:?} {:?}", p.ok(), dj.rng).as_bytes(),
+                                        );
+                                    }
+                                    lines.push(format!(
+                                        "plan {ta} {tb} {na} {nb} {k:?} {skip} {class:?} {lb:?} {tm:?} {h:x}"
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // 2. 実際の曲: 固定の各種類 × 伸縮 (auto / off / fixed) × スキップの位置
+        let (a, b) = songs();
+        for &k in &kinds {
+            for tm in [TempoMode::Auto, TempoMode::Off, TempoMode::Fixed(1.03)] {
+                for at in [None, Some(12), Some(3)] {
+                    let mut dj = Dj::new(9);
+                    dj.tempo = tm;
+                    dj.set_transition(k);
+                    dj.push(a.clone());
+                    dj.seek(a.meta.bars[a.mix_out_bar() - at.unwrap_or(10)] as f64);
+                    dj.push(b.clone());
+                    if at.is_some() {
+                        dj.skip();
+                    }
+                    lines.push(format!(
+                        "song {k:?} {tm:?} {at:?} {}",
+                        golden_run(&mut dj, 50.0, None)
+                    ));
+                }
+            }
+        }
+        // 3. 次の曲が遅れる: ループで待つ / ミックスアウトの直前に届く / スキップしてから届く
+        for late in [0.5, 3.0, 9.0, 20.0] {
+            for skip in [false, true] {
+                for &k in &[
+                    None,
+                    Some(TransitionKind::LongMix),
+                    Some(TransitionKind::EchoOut),
+                ] {
+                    let mut dj = Dj::new(4);
+                    dj.set_transition(k);
+                    dj.push(a.clone());
+                    dj.seek(a.meta.bars[a.mix_out_bar() - 2] as f64);
+                    if skip {
+                        dj.skip();
+                    }
+                    lines.push(format!(
+                        "late {late} {skip} {k:?} {}",
+                        golden_run(&mut dj, 50.0, Some((late, b.clone())))
+                    ));
+                }
+            }
+        }
+        // 4. 自動選択の連鎖 (区分を作曲前に決める流れ)
+        for seed in 0..12 {
+            let mut dj = Dj::new(seed);
+            let mut out = String::new();
+            dj.push(a.clone());
+            for i in 0..6 {
+                let _ = dj.next_link();
+                dj.push(if i % 2 == 0 { b.clone() } else { a.clone() });
+                if let Some(cur) = dj.cur.clone() {
+                    dj.seek(cur.meta.bars[cur.mix_out_bar().saturating_sub(9)] as f64);
+                }
+                out += &golden_run(&mut dj, 40.0, None);
+            }
+            lines.push(format!(
+                "chain {seed} {:x}",
+                golden_pcm(&[]) ^ {
+                    let mut h = 0u64;
+                    golden_hash(&mut h, out.as_bytes());
+                    h
+                }
+            ));
+        }
+        let text = lines.join("\n");
+        match std::fs::read_to_string(&path) {
+            Ok(old) => {
+                let bad: Vec<_> = old
+                    .lines()
+                    .zip(text.lines())
+                    .filter(|(o, n)| o != n)
+                    .take(3)
+                    .collect();
+                assert!(
+                    bad.is_empty() && old.lines().count() == text.lines().count(),
+                    "{bad:#?}"
+                );
+                eprintln!("一致: {} 行", lines.len());
+            }
+            Err(_) => {
+                std::fs::write(&path, &text).unwrap();
+                eprintln!("書き出し: {} 行", lines.len());
             }
         }
     }

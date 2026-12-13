@@ -1,0 +1,8 @@
+[package]
+name = "ibgm-transitions"
+version = "0.1.0"
+edition = "2024"
+# 組み込みの繋ぎ方 (docs/plugins.md の段 6)。第三者のプラグインと同じく SDK だけで書く
+
+[dependencies]
+ibgm-sdk.workspace = true

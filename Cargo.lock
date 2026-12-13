@@ -765,12 +765,21 @@ dependencies = [
  "cpal",
  "ibgm-compose",
  "ibgm-core",
+ "ibgm-sdk",
+ "ibgm-transitions",
  "rtrb",
 ]
 
 [[package]]
 name = "ibgm-sdk"
 version = "0.1.0"
+
+[[package]]
+name = "ibgm-transitions"
+version = "0.1.0"
+dependencies = [
+ "ibgm-sdk",
+]
 
 [[package]]
 name = "icu_collections"
