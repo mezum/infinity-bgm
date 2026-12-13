@@ -5,11 +5,10 @@
 //! 状態は全てサンプル単位で進むので、ブロックサイズに関係なく同じ入力からは同じ出力になる。
 
 use crate::render::{CTRL, Ctx};
-use crate::synth::{FilterMode, Lfo, LfoWave, Svf, rand, read_frac};
+use crate::synth::{FilterMode, LfoWave, rand};
 use ibgm_sdk::{Effect, EffectKind, Param, ParamDesc, ParamMap, Registry, Source, Value};
 use serde::de::{self, IntoDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::f32::consts::{PI, TAU};
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::LazyLock;
@@ -713,8 +712,6 @@ impl FxSpec {
 /// サイドチェイン用に各トラックが書き出す 1 サブブロック分の信号 (fx 通過後・volume 前)
 pub(crate) type ScBuf = [[f32; CTRL]; 2];
 
-const MAX_STAGES: usize = 12;
-
 /// 実行時のエフェクト (パラメータ + 状態)
 #[doc(hidden)] // DJ のミキサー (ibgm-player) 用
 pub struct Fx {
@@ -727,25 +724,6 @@ pub struct Fx {
 }
 
 enum State {
-    Filter([Svf; 2]),
-    Eq {
-        bq: Box<[[Biquad; 6]; 2]>,
-        prev: Option<Eq>,
-    },
-    Chorus {
-        buf: [Vec<f32>; 2],
-        w: usize,
-        ph: f32,
-        lfo: Lfo,
-    },
-    Delay {
-        buf: [Vec<f32>; 2],
-        w: usize,
-        lp: [f32; 2],
-        /// lowcut の 1 次ハイパス (x1, y1)
-        hp: [[f32; 2]; 2],
-    },
-    Reverb(Box<Freeverb>),
     Duck {
         triggers: Vec<u64>,
         i: usize,
@@ -755,24 +733,6 @@ enum State {
     Comp {
         env: f32,
         c: CompC,
-    },
-    /// LFO を使うもの共通: 制御ブロック先頭と末尾の LFO 値 [ch][0/1]
-    Flanger {
-        buf: [Vec<f32>; 2],
-        w: usize,
-        lfo: Lfo,
-        v: [[f32; 2]; 2],
-    },
-    Phaser {
-        ap: [[f32; MAX_STAGES]; 2],
-        last: [f32; 2],
-        lfo: Lfo,
-        /// オールパス係数 [ch][先頭/末尾]
-        a: [[f32; 2]; 2],
-    },
-    Tremolo {
-        lfo: Lfo,
-        v: [[f32; 2]; 2],
     },
     Notepan {
         triggers: Vec<u64>,
@@ -791,12 +751,6 @@ struct CompC {
     /// これ未満のピークは計算せずゲインリダクション 0 (ニーの下端)
     lin_lo: f32,
     makeup_lin: f32,
-}
-
-/// デノーマル対策: 帰還路の極小値を 0 にする
-#[inline]
-fn flush(x: f32) -> f32 {
-    if x.abs() < 1e-15 { 0.0 } else { x }
 }
 
 /// コンプの静特性: 入力レベル x (dBFS) → ゲインリダクション (dB、0 以上)。ソフトニー
@@ -820,7 +774,7 @@ impl Fx {
         let kind = spec.kind();
         let st = match kind {
             Some(k) => State::Plugin(k.create(&spec.param_map(k), sr, triggers)?),
-            None => Fx::legacy_state(spec, sr, triggers),
+            None => Fx::legacy_state(spec, triggers),
         };
         Ok(Fx {
             spec: spec.clone(),
@@ -830,45 +784,9 @@ impl Fx {
         })
     }
 
-    /// 比べるため (テスト専用): trait に移す前の実装で作る
-    #[cfg(test)]
-    fn legacy(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Fx {
-        Fx {
-            spec: spec.clone(),
-            kind: None,
-            sc: None,
-            st: Fx::legacy_state(spec, sr, triggers),
-        }
-    }
-
     /// enum のまま残っている組み込みの状態
-    fn legacy_state(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> State {
+    fn legacy_state(spec: &FxSpec, triggers: Vec<u64>) -> State {
         match spec {
-            FxSpec::Filter(_) => State::Filter([Svf::default(); 2]),
-            FxSpec::Eq(_) => State::Eq {
-                bq: Box::new([[Biquad::default(); 6]; 2]),
-                prev: None,
-            },
-            FxSpec::Chorus(_) => State::Chorus {
-                buf: [
-                    vec![0.0; (sr * 0.06) as usize],
-                    vec![0.0; (sr * 0.06) as usize],
-                ],
-                w: 0,
-                ph: 0.0,
-                lfo: Lfo::default(),
-            },
-            // ディレイは最大 4 秒
-            FxSpec::Delay(_) => State::Delay {
-                buf: [
-                    vec![0.0; (sr * 4.0) as usize],
-                    vec![0.0; (sr * 4.0) as usize],
-                ],
-                w: 0,
-                lp: [0.0; 2],
-                hp: [[0.0; 2]; 2],
-            },
-            FxSpec::Reverb(_) => State::Reverb(Box::new(Freeverb::new(sr))),
             FxSpec::Duck(_) => State::Duck {
                 triggers,
                 i: 0,
@@ -879,26 +797,6 @@ impl Fx {
                 env: 0.0,
                 c: CompC::default(),
             },
-            // フランジャーは最大 25 ms
-            FxSpec::Flanger(_) => State::Flanger {
-                buf: [
-                    vec![0.0; (sr * 0.025) as usize],
-                    vec![0.0; (sr * 0.025) as usize],
-                ],
-                w: 0,
-                lfo: Lfo::default(),
-                v: [[0.0; 2]; 2],
-            },
-            FxSpec::Phaser(_) => State::Phaser {
-                ap: [[0.0; MAX_STAGES]; 2],
-                last: [0.0; 2],
-                lfo: Lfo::default(),
-                a: [[0.0; 2]; 2],
-            },
-            FxSpec::Tremolo(_) => State::Tremolo {
-                lfo: Lfo::default(),
-                v: [[0.0; 2]; 2],
-            },
             FxSpec::Notepan(_) => State::Notepan {
                 triggers,
                 i: 0,
@@ -907,6 +805,14 @@ impl Fx {
                 rng: 0x2545_f491,
             },
             FxSpec::Plugin(_)
+            | FxSpec::Filter(_)
+            | FxSpec::Eq(_)
+            | FxSpec::Chorus(_)
+            | FxSpec::Delay(_)
+            | FxSpec::Reverb(_)
+            | FxSpec::Flanger(_)
+            | FxSpec::Phaser(_)
+            | FxSpec::Tremolo(_)
             | FxSpec::Drive(_)
             | FxSpec::Crush(_)
             | FxSpec::Autopan(_)
@@ -929,37 +835,8 @@ impl Fx {
     /// 制御レートでの係数更新
     pub fn control(&mut self, ctx: &Ctx) {
         let sr = ctx.sr;
-        // LFO 値を制御ブロックの先頭と末尾で求める (ch ごとに phase ずらす)
-        let ends = |lfo: &Lfo, w: LfoWave, phase: f32| {
-            [0, 1].map(|ch| {
-                let off = ch as f32 * phase;
-                [lfo.at(w, 0.0, off), lfo.at(w, CTRL as f32, off)]
-            })
-        };
         match (&self.spec, &mut self.st) {
             (_, State::Plugin(e)) => e.control(ctx),
-            (FxSpec::Filter(p), State::Filter(f)) => {
-                f.iter_mut().for_each(|f| f.set(p.cutoff, p.reso, sr))
-            }
-            (FxSpec::Eq(p), State::Eq { bq, prev }) => {
-                // 係数の計算は重いので、パラメータが変わったときだけ
-                if prev.as_ref() == Some(p) {
-                    return;
-                }
-                for ch in bq.iter_mut() {
-                    ch[0] = Biquad::shelf(p.low_freq, p.low, sr, false).keep_state(&ch[0]);
-                    ch[1] = Biquad::peak(p.mid_freq, p.mid, p.mid_q, sr).keep_state(&ch[1]);
-                    ch[2] = Biquad::shelf(p.high_freq, p.high, sr, true).keep_state(&ch[2]);
-                    ch[3] = Biquad::peak(p.mid2_freq, p.mid2, p.mid2_q, sr).keep_state(&ch[3]);
-                    ch[4] = Biquad::pass(p.hp, sr, true).keep_state(&ch[4]);
-                    ch[5] = Biquad::pass(p.lp, sr, false).keep_state(&ch[5]);
-                }
-                *prev = Some(p.clone());
-            }
-            (FxSpec::Reverb(p), State::Reverb(r)) => {
-                r.feedback = 0.7 + 0.28 * p.size.clamp(0.0, 1.0);
-                r.damp = p.damp.clamp(0.0, 1.0) * 0.4;
-            }
             (FxSpec::Duck(p), State::Duck { rel, .. }) => *rel = p.release.max(0.01) * ctx.spb,
             (FxSpec::Comp(p), State::Comp { c, .. }) => {
                 let tc = |ms: f32| (-1.0 / (ms.max(0.05) * 0.001 * sr)).exp();
@@ -969,24 +846,6 @@ impl Fx {
                     lin_lo: db_to_lin(p.threshold - p.knee.max(0.0) / 2.0),
                     makeup_lin: db_to_lin(p.makeup),
                 };
-            }
-            (FxSpec::Chorus(p), State::Chorus { lfo, .. }) => lfo.control(p.rate, p.sync, ctx),
-            (FxSpec::Flanger(p), State::Flanger { lfo, v, .. }) => {
-                lfo.control(p.rate, p.sync, ctx);
-                *v = ends(lfo, p.wave, p.phase);
-            }
-            (FxSpec::Tremolo(p), State::Tremolo { lfo, v }) => {
-                lfo.control(p.rate, p.sync, ctx);
-                *v = ends(lfo, p.wave, p.phase);
-            }
-            (FxSpec::Phaser(p), State::Phaser { lfo, a, .. }) => {
-                lfo.control(p.rate, p.sync, ctx);
-                let coef = |x: f32| {
-                    let f = (p.freq * (p.depth * x).exp2()).clamp(20.0, sr * 0.45);
-                    let t = (PI * f / sr).tan();
-                    (t - 1.0) / (t + 1.0)
-                };
-                *a = ends(lfo, p.wave, p.phase).map(|e| e.map(coef));
             }
             _ => {}
         }
@@ -999,128 +858,11 @@ impl Fx {
     /// sc は各トラックのサイドチェイン信号 (comp の source 用)
     pub fn process_sc(&mut self, l: &mut [f32], r: &mut [f32], sc: &[ScBuf], ctx: &Ctx) {
         let sr = ctx.sr;
-        // 制御ブロック内での位置 (LFO の補間用)
-        let off = (ctx.frame % CTRL as u64) as usize;
-        let lerp = |v: [f32; 2], i: usize| v[0] + (v[1] - v[0]) * ((off + i) as f32 / CTRL as f32);
         let key = self.sc.and_then(|i| sc.get(i));
         match (&self.spec, &mut self.st) {
             (_, State::Plugin(e)) => {
                 let n = l.len();
                 e.process(l, r, key.map(|k| [&k[0][..n], &k[1][..n]]), ctx)
-            }
-            (FxSpec::Filter(p), State::Filter(f)) => {
-                for i in 0..l.len() {
-                    l[i] = f[0].process(l[i], p.mode);
-                    r[i] = f[1].process(r[i], p.mode);
-                }
-            }
-            (FxSpec::Eq(p), State::Eq { bq, .. }) => {
-                let extra = [p.mid2 != 0.0, p.hp > 0.0, p.lp > 0.0];
-                for i in 0..l.len() {
-                    for b in bq[0][..3].iter_mut() {
-                        l[i] = b.process(l[i]);
-                    }
-                    for b in bq[1][..3].iter_mut() {
-                        r[i] = b.process(r[i]);
-                    }
-                    for (k, on) in extra.iter().enumerate() {
-                        if *on {
-                            l[i] = bq[0][3 + k].process(l[i]);
-                            r[i] = bq[1][3 + k].process(r[i]);
-                        }
-                    }
-                }
-            }
-            (FxSpec::Chorus(p), State::Chorus { buf, w, ph, lfo }) => {
-                let len = buf[0].len();
-                let sync = p.sync > 0.0;
-                for i in 0..l.len() {
-                    buf[0][*w] = l[i];
-                    buf[1][*w] = r[i];
-                    // sync なら拍に揃えた位相、そうでなければ自走する位相
-                    let base = if sync {
-                        lfo.ph0 + lfo.inc * (off + i) as f32
-                    } else {
-                        *ph
-                    };
-                    for (ch, x) in [&mut l[i], &mut r[i]].into_iter().enumerate() {
-                        let v = p.wave.at(base + ch as f32 * p.phase);
-                        let d = ((p.delay + p.depth * v) * 0.001 * sr).clamp(1.0, len as f32 - 2.0);
-                        let y = read_frac(&buf[ch], *w, d);
-                        *x += (y - *x) * p.mix;
-                    }
-                    *w = (*w + 1) % len;
-                    if !sync {
-                        *ph = (*ph + p.rate / sr).fract();
-                    }
-                }
-            }
-            (FxSpec::Delay(p), State::Delay { buf, w, lp, hp }) => {
-                let len = buf[0].len();
-                let d = ((p.time * ctx.spb) as usize).clamp(1, len - 1);
-                let damp = p.damp.clamp(0.0, 0.99);
-                let fb = p.feedback.clamp(0.0, 0.95);
-                let hc = (p.lowcut > 0.0).then(|| (-TAU * p.lowcut.min(sr * 0.45) / sr).exp());
-                for i in 0..l.len() {
-                    let ri = (*w + len - d) % len;
-                    let (yl, yr) = (buf[0][ri], buf[1][ri]);
-                    lp[0] += (yl - lp[0]) * (1.0 - damp);
-                    lp[1] += (yr - lp[1]) * (1.0 - damp);
-                    let mut f = *lp;
-                    if let Some(a) = hc {
-                        for ch in 0..2 {
-                            let [x1, y1] = hp[ch];
-                            let y = flush(a * (y1 + f[ch] - x1));
-                            hp[ch] = [f[ch], y];
-                            f[ch] = y;
-                        }
-                    }
-                    if p.pingpong {
-                        // 入力は左へ、帰還は左右を交差
-                        buf[0][*w] = (l[i] + r[i]) * 0.5 + f[1] * fb;
-                        buf[1][*w] = f[0] * fb;
-                    } else {
-                        buf[0][*w] = l[i] + f[0] * fb;
-                        buf[1][*w] = r[i] + f[1] * fb;
-                    }
-                    l[i] += yl * p.mix;
-                    r[i] += yr * p.mix;
-                    *w = (*w + 1) % len;
-                }
-            }
-            (FxSpec::Reverb(p), State::Reverb(rv)) => {
-                let w = p.width.clamp(0.0, 1.0);
-                let (w1, w2) = (0.5 + w * 0.5, 0.5 - w * 0.5);
-                let pre = (p.predelay.clamp(0.0, 250.0) * 0.001 * sr) as usize;
-                let pre = pre.min(rv.pre.len() - 1);
-                let lc = (p.lowcut > 0.0).then(|| (-TAU * p.lowcut.min(sr * 0.45) / sr).exp());
-                let hc = (p.highcut > 0.0).then(|| (-TAU * p.highcut.min(sr * 0.45) / sr).exp());
-                for i in 0..l.len() {
-                    let mut x = l[i] + r[i];
-                    if let Some(a) = lc {
-                        let [x1, y1] = rv.lc;
-                        let y = flush(a * (y1 + x - x1));
-                        rv.lc = [x, y];
-                        x = y;
-                    }
-                    if let Some(a) = hc {
-                        rv.hc = flush(x + (rv.hc - x) * a);
-                        x = rv.hc;
-                    }
-                    if pre > 0 {
-                        let n = rv.pre.len();
-                        rv.pre[rv.pw] = x;
-                        x = rv.pre[(rv.pw + n - pre) % n];
-                        rv.pw = (rv.pw + 1) % n;
-                    }
-                    let (yl, yr) = rv.process(x);
-                    if p.dry != 1.0 {
-                        l[i] *= p.dry;
-                        r[i] *= p.dry;
-                    }
-                    l[i] += (yl * w1 + yr * w2) * p.mix;
-                    r[i] += (yr * w1 + yl * w2) * p.mix;
-                }
             }
             (
                 FxSpec::Duck(p),
@@ -1176,44 +918,6 @@ impl Fx {
                     r[i] += (r[i] * g - r[i]) * mix;
                 }
             }
-            (FxSpec::Flanger(p), State::Flanger { buf, w, v, .. }) => {
-                let len = buf[0].len() as f32;
-                let fb = p.feedback.clamp(-0.95, 0.95);
-                for i in 0..l.len() {
-                    for (ch, x) in [&mut l[i], &mut r[i]].into_iter().enumerate() {
-                        let m = 0.5 + 0.5 * lerp(v[ch], i);
-                        let d = ((p.delay + p.depth * m) * 0.001 * sr).clamp(1.0, len - 2.0);
-                        let y = read_frac(&buf[ch], *w, d);
-                        buf[ch][*w] = flush(*x + y * fb);
-                        *x += (y - *x) * p.mix;
-                    }
-                    *w = (*w + 1) % buf[0].len();
-                }
-            }
-            (FxSpec::Phaser(p), State::Phaser { ap, last, a, .. }) => {
-                let n = (p.stages as usize).clamp(1, MAX_STAGES);
-                let fb = p.feedback.clamp(-0.9, 0.9);
-                for i in 0..l.len() {
-                    for (ch, x) in [&mut l[i], &mut r[i]].into_iter().enumerate() {
-                        let c = lerp(a[ch], i);
-                        let mut u = *x + last[ch] * fb;
-                        for s in ap[ch][..n].iter_mut() {
-                            let y = c * u + *s;
-                            *s = flush(u - c * y);
-                            u = y;
-                        }
-                        last[ch] = flush(u);
-                        *x += (u - *x) * p.mix;
-                    }
-                }
-            }
-            (FxSpec::Tremolo(p), State::Tremolo { v, .. }) => {
-                let depth = p.depth.clamp(0.0, 1.0);
-                for i in 0..l.len() {
-                    l[i] *= 1.0 - depth * (0.5 + 0.5 * lerp(v[0], i));
-                    r[i] *= 1.0 - depth * (0.5 + 0.5 * lerp(v[1], i));
-                }
-            }
             (
                 FxSpec::Notepan(p),
                 State::Notepan {
@@ -1249,161 +953,6 @@ impl Fx {
 #[inline]
 fn db_to_lin(db: f32) -> f32 {
     (db * (std::f32::consts::LN_10 / 20.0)).exp()
-}
-
-/// RBJ biquad
-#[derive(Debug, Clone, Copy, Default)]
-struct Biquad {
-    b0: f32,
-    b1: f32,
-    b2: f32,
-    a1: f32,
-    a2: f32,
-    z1: f32,
-    z2: f32,
-}
-
-impl Biquad {
-    fn norm(b: [f32; 3], a: [f32; 3]) -> Biquad {
-        Biquad {
-            b0: b[0] / a[0],
-            b1: b[1] / a[0],
-            b2: b[2] / a[0],
-            a1: a[1] / a[0],
-            a2: a[2] / a[0],
-            z1: 0.0,
-            z2: 0.0,
-        }
-    }
-
-    fn keep_state(mut self, old: &Biquad) -> Biquad {
-        self.z1 = old.z1;
-        self.z2 = old.z2;
-        self
-    }
-
-    fn peak(f: f32, db: f32, q: f32, sr: f32) -> Biquad {
-        let a = 10f32.powf(db / 40.0);
-        let w = 2.0 * PI * f.clamp(20.0, sr * 0.45) / sr;
-        let al = w.sin() / (2.0 * q.max(0.1));
-        let c = w.cos();
-        Biquad::norm(
-            [1.0 + al * a, -2.0 * c, 1.0 - al * a],
-            [1.0 + al / a, -2.0 * c, 1.0 - al / a],
-        )
-    }
-
-    /// Butterworth (Q = 0.707) のハイパス / ローパス
-    fn pass(f: f32, sr: f32, high: bool) -> Biquad {
-        let w = 2.0 * PI * f.clamp(10.0, sr * 0.45) / sr;
-        let (s, c) = w.sin_cos();
-        let al = s / (2.0 * std::f32::consts::FRAC_1_SQRT_2);
-        let a = [1.0 + al, -2.0 * c, 1.0 - al];
-        if high {
-            Biquad::norm([(1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0], a)
-        } else {
-            Biquad::norm([(1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0], a)
-        }
-    }
-
-    fn shelf(f: f32, db: f32, sr: f32, high: bool) -> Biquad {
-        let a = 10f32.powf(db / 40.0);
-        let w = 2.0 * PI * f.clamp(20.0, sr * 0.45) / sr;
-        let (s, c) = w.sin_cos();
-        let al = s / 2.0 * 2f32.sqrt();
-        let sa = 2.0 * a.sqrt() * al;
-        if high {
-            Biquad::norm(
-                [
-                    a * ((a + 1.0) + (a - 1.0) * c + sa),
-                    -2.0 * a * ((a - 1.0) + (a + 1.0) * c),
-                    a * ((a + 1.0) + (a - 1.0) * c - sa),
-                ],
-                [
-                    (a + 1.0) - (a - 1.0) * c + sa,
-                    2.0 * ((a - 1.0) - (a + 1.0) * c),
-                    (a + 1.0) - (a - 1.0) * c - sa,
-                ],
-            )
-        } else {
-            Biquad::norm(
-                [
-                    a * ((a + 1.0) - (a - 1.0) * c + sa),
-                    2.0 * a * ((a - 1.0) - (a + 1.0) * c),
-                    a * ((a + 1.0) - (a - 1.0) * c - sa),
-                ],
-                [
-                    (a + 1.0) + (a - 1.0) * c + sa,
-                    -2.0 * ((a - 1.0) + (a + 1.0) * c),
-                    (a + 1.0) + (a - 1.0) * c - sa,
-                ],
-            )
-        }
-    }
-
-    #[inline]
-    fn process(&mut self, x: f32) -> f32 {
-        // transposed direct form II
-        let y = self.b0 * x + self.z1;
-        self.z1 = self.b1 * x - self.a1 * y + self.z2;
-        self.z2 = self.b2 * x - self.a2 * y;
-        y
-    }
-}
-
-/// Freeverb (コム 8 本 + オールパス 4 本 × 左右) + 入力側のプリディレイ / ローカット / ハイカット
-struct Freeverb {
-    combs: [[(Vec<f32>, usize, f32); 8]; 2],
-    aps: [[(Vec<f32>, usize); 4]; 2],
-    feedback: f32,
-    damp: f32,
-    pre: Vec<f32>,
-    pw: usize,
-    lc: [f32; 2],
-    hc: f32,
-}
-
-impl Freeverb {
-    fn new(sr: f32) -> Freeverb {
-        const C: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
-        const A: [usize; 4] = [556, 441, 341, 225];
-        let k = sr / 44100.0;
-        let len = |n: usize, ch: usize| (((n + ch * 23) as f32) * k) as usize;
-        Freeverb {
-            combs: [0, 1].map(|ch| C.map(|n| (vec![0.0; len(n, ch)], 0, 0.0))),
-            aps: [0, 1].map(|ch| A.map(|n| (vec![0.0; len(n, ch)], 0))),
-            feedback: 0.84,
-            damp: 0.2,
-            pre: vec![0.0; (sr * 0.25) as usize + 1],
-            pw: 0,
-            lc: [0.0; 2],
-            hc: 0.0,
-        }
-    }
-
-    #[inline]
-    fn process(&mut self, x: f32) -> (f32, f32) {
-        let x = x * 0.015;
-        let mut out = [0.0f32; 2];
-        for ch in 0..2 {
-            let mut acc = 0.0;
-            for (buf, i, filt) in self.combs[ch].iter_mut() {
-                let y = buf[*i];
-                *filt = y * (1.0 - self.damp) + *filt * self.damp;
-                buf[*i] = x + *filt * self.feedback;
-                *i = (*i + 1) % buf.len();
-                acc += y;
-            }
-            for (buf, i) in self.aps[ch].iter_mut() {
-                let b = buf[*i];
-                buf[*i] = acc + b * 0.5;
-                *i = (*i + 1) % buf.len();
-                acc = b - acc;
-            }
-            out[ch] = acc;
-        }
-        (out[0] * 3.0, out[1] * 3.0)
-    }
 }
 
 /// 出力の帯域制限: 20 Hz のハイパスと 20 kHz のローパス (どちらも 12 dB/oct の Butterworth)。曲の描画と DJ の出力の
@@ -1489,6 +1038,7 @@ impl Limiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f32::consts::TAU;
 
     const SR: f32 = 48_000.0;
 
@@ -1808,186 +1358,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// 段 2b の一時テスト: trait に移した組み込みが、移す前の実装と同じ PCM を出す (ビット一致)。
-    /// 数値のパラメータをオートメーションで動かし、途中でテンポを変え、ブロックの長さを (新旧で別々に) 1〜32 でばらす
-    #[test]
-    fn migrated_fx_match_legacy() {
-        type Auto = &'static [(&'static str, f32, f32)];
-        let cases: &[(&str, Auto)] = &[
-            ("{type: filter}", &[]),
-            (
-                "{type: filter, mode: hp, cutoff: 300, reso: 0.8}",
-                &[("cutoff", 20.0, 22_000.0), ("reso", 0.0, 1.0)],
-            ),
-            (
-                "{type: filter, mode: bp, cutoff: 1000}",
-                &[("cutoff", 5000.0, 50.0)],
-            ),
-            ("{type: filter, mode: \"off\"}", &[("cutoff", 100.0, 200.0)]),
-            ("{type: eq}", &[]),
-            (
-                "{type: eq, low: 3, mid: -4, high: 2, low_freq: 90, mid_freq: 700, high_freq: 9000, mid_q: 1.5, mid2: 5, mid2_freq: 3000, mid2_q: 2, hp: 40, lp: 15000}",
-                &[],
-            ),
-            (
-                "{type: eq, mid2: 2, hp: 30, lp: 12000}",
-                &[
-                    ("low", -12.0, 12.0),
-                    ("mid", 6.0, -6.0),
-                    ("high", 0.0, 9.0),
-                    ("low_freq", 50.0, 400.0),
-                    ("mid_freq", 200.0, 5000.0),
-                    ("high_freq", 3000.0, 12000.0),
-                    ("mid_q", 0.3, 4.0),
-                    ("mid2", -8.0, 8.0),
-                    ("mid2_freq", 800.0, 6000.0),
-                    ("mid2_q", 0.5, 3.0),
-                    ("hp", 0.0, 500.0),
-                    ("lp", 20000.0, 0.0),
-                ],
-            ),
-            ("{type: eq, hp: 100}", &[("hp", 100.0, 100.0)]),
-            ("{type: chorus}", &[]),
-            (
-                "{type: chorus, sync: 0.5, wave: square, phase: 0.4, mix: 0.8}",
-                &[
-                    ("rate", 0.1, 5.0),
-                    ("depth", 0.5, 10.0),
-                    ("delay", 5.0, 30.0),
-                    ("mix", 0.2, 1.0),
-                    ("sync", 0.25, 4.0),
-                    ("phase", 0.0, 1.0),
-                ],
-            ),
-            (
-                "{type: chorus, wave: triangle}",
-                &[("rate", 0.1, 9.0), ("sync", 1.0, -1.0)],
-            ),
-            ("{type: flanger}", &[]),
-            (
-                "{type: flanger, feedback: -0.95, sync: 1, wave: saw}",
-                &[
-                    ("delay", 0.5, 5.0),
-                    ("depth", 0.5, 8.0),
-                    ("feedback", -0.99, 0.99),
-                    ("rate", 0.05, 3.0),
-                    ("sync", 0.0, 2.0),
-                    ("phase", 0.0, 0.5),
-                    ("mix", 0.0, 1.0),
-                ],
-            ),
-            ("{type: phaser}", &[]),
-            (
-                "{type: phaser, stages: 12, feedback: 0.9, wave: triangle}",
-                &[
-                    ("freq", 100.0, 5000.0),
-                    ("depth", 0.0, 4.0),
-                    ("feedback", -0.95, 0.95),
-                    ("rate", 0.1, 4.0),
-                    ("sync", 0.0, 1.0),
-                    ("phase", 0.0, 0.5),
-                    ("mix", 0.0, 1.0),
-                ],
-            ),
-            ("{type: phaser, stages: 0, sync: 0.5}", &[]),
-            ("{type: phaser, stages: 40, wave: square}", &[]),
-            ("{type: tremolo}", &[]),
-            (
-                "{type: tremolo, depth: 1, sync: 0.25, wave: saw, phase: 0.5}",
-                &[
-                    ("depth", 0.0, 1.5),
-                    ("rate", 0.5, 20.0),
-                    ("sync", 0.0, 1.0),
-                    ("phase", 0.0, 1.0),
-                ],
-            ),
-            ("{type: delay}", &[]),
-            (
-                "{type: delay, time: 0.5, feedback: 0.95, pingpong: false, damp: 0.6, lowcut: 300}",
-                &[
-                    ("time", 0.1, 3.0),
-                    ("feedback", 0.0, 1.0),
-                    ("mix", 0.0, 1.0),
-                    ("damp", 0.0, 1.0),
-                    ("lowcut", 0.0, 2000.0),
-                ],
-            ),
-            ("{type: delay, lowcut: 30000, time: 9}", &[]),
-            ("{type: reverb}", &[]),
-            (
-                "{type: reverb, size: 1, damp: 0.1, mix: 0.6, width: 0.3, predelay: 40, lowcut: 200, highcut: 6000, dry: 0}",
-                &[],
-            ),
-            (
-                "{type: reverb, predelay: 10}",
-                &[
-                    ("size", 0.0, 1.2),
-                    ("damp", 1.0, 0.0),
-                    ("mix", 0.0, 1.0),
-                    ("width", -0.5, 1.5),
-                    ("predelay", 0.0, 300.0),
-                    ("lowcut", 0.0, 800.0),
-                    ("highcut", 20000.0, 0.0),
-                    ("dry", 1.0, 0.3),
-                ],
-            ),
-        ];
-        for (yaml, auto) in cases {
-            let spec: FxSpec = serde_saphyr::from_str(yaml).unwrap();
-            assert!(spec.kind().is_some(), "{yaml}");
-            let a = drive_fx(Fx::new(&spec, SR, vec![]).unwrap(), auto, 1);
-            let b = drive_fx(Fx::legacy(&spec, SR, vec![]), auto, 7);
-            let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-            assert!(
-                bits(&a.0) == bits(&b.0) && bits(&a.1) == bits(&b.1),
-                "{yaml}"
-            );
-        }
-    }
-
-    /// 3 秒のステレオのノイズとサインを、描画と同じ手順 (制御ブロックの頭でオートメーション → control) で処理する
-    fn drive_fx(mut fx: Fx, auto: &[(&str, f32, f32)], mut seed: u32) -> (Vec<f32>, Vec<f32>) {
-        let n = 3 * SR as usize;
-        let h = n / 2 / CTRL * CTRL;
-        let mut l = noise(3.0);
-        let mut r: Vec<f32> = sine(110.0, 3.0, 0.7)
-            .iter()
-            .zip(&l)
-            .map(|(a, b)| a - 0.5 * b)
-            .collect();
-        l.iter_mut()
-            .zip(sine(1300.0, 3.0, 0.3))
-            .for_each(|(a, b)| *a += b);
-        let mut ctx = Ctx {
-            sr: SR,
-            spb: 0.0,
-            beat: 0.0,
-            frame: 0,
-        };
-        let mut pos = 0;
-        while pos < n {
-            if pos % CTRL == 0 {
-                let t = pos as f32 / n as f32;
-                for (name, a, b) in auto {
-                    fx.set(name, a + (b - a) * t);
-                }
-                // 120 bpm → 後半は 150 bpm
-                (ctx.spb, ctx.beat) = if pos < h {
-                    (24_000.0, pos as f64 / 24_000.0)
-                } else {
-                    (19_200.0, h as f64 / 24_000.0 + (pos - h) as f64 / 19_200.0)
-                };
-                fx.control(&ctx);
-            }
-            let len = (1.0 + rand(&mut seed).abs() * 31.0) as usize;
-            let len = len.min(CTRL - pos % CTRL).min(n - pos);
-            ctx.frame = pos as u64;
-            fx.process_sc(&mut l[pos..pos + len], &mut r[pos..pos + len], &[], &ctx);
-            pos += len;
-        }
-        (l, r)
     }
 
     /// プラグインのパラメータの型ごとの読み込みと、既定値と違うものだけの書き出し

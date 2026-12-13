@@ -28,7 +28,7 @@
 12. 実行時の読み込みは データ → WASM (dylib は採らない)。エフェクトの trait もオシレータと同じく、ブロック単位 (長さ可変 ≤ 256) にする。
 
 この文書は調査と計画として書いた。数えた値・行番号は 2026-12-13 の main (1868bbd) の時点。
-段 0・1・2a と 2b の手順 0〜2 は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.3)。
+段 0・1・2a と 2b の手順 0〜5 は実装済み (2026-12-13。実施の記録は 4.1.1〜4.1.4)。
 「テスト以外」は、ファイル末尾の `#[cfg(test)] mod tests` と `compose/tests/` を除いた行。
 行番号はその時点のもので、関数を示すときは関数の中の最初の参照の行。
 
@@ -826,6 +826,21 @@ pub struct Registry { /* Vec<&'static dyn EffectKind> */ }  // add_effect (二�
   全部の数値パラメータを直線でオートメーション、途中で 120 → 150 bpm、ブロックの長さを新旧で別々に 1〜32 でばらす) を通し、PCM のビット一致を確かめてから旧実装を消した。
   テストが違いを検出できることは、ringmod の位相の増分を 1e-7 だけずらして失敗することで確かめた。
 - 残した検査: `builtin_kinds_match_typed_params` (trait に移した種類の `ParamDesc` が構造体と同じ並び・既定値で、数値のパラメータとオートメーションできる名前が一致)。
+
+#### 4.1.4 段 2b の実施の記録 (区切り B: 手順 3〜5)
+
+- `ibgm-fx` に filter・eq (`filter.rs`、`Biquad` も)、chorus・flanger・phaser・tremolo (`modulation.rs`)、delay・reverb (`space.rs`、`Freeverb` も) を移した。
+  エフェクトしか使わない `flush`・`Biquad`・`Freeverb` は dsp ではなく `ibgm-fx` に置いた。LFO の補間 (`ends`・`lerp`) は `ibgm-fx` の中で共有。
+- eq は「係数を計算したときのパラメータ (12 個の数値) と比べ、変わったときだけ計算し直す」を保った (今の `prev` と同じ比較。NaN も今と同じく毎回計算)。
+- phaser の `stages` は `Param::Int` (書き出しは `4` のまま)。delay の `pingpong` は `Param::Bool`、filter の `mode` と LFO の `wave` は `Param::Choice`。
+  SDK に `ParamMap::{int, flag}`、dsp に `FilterMode::{ALL, NAMES, from_name}` を足した。
+- **DJ のミキサーの変更**: フィルタのカットオフと送りの wet のオートメーションを `f.spec.set(..)` から `Fx::set` に替えた。
+  `spec` だけを書き換えると trait の中の値に届かないため (組み込みが enum だったときは `spec` を直接読んでいた)。出力は同じ (baseline の mix 14 本が一致)。
+- 確かめ方は区切り A と同じ (一時テストは 1b5321d にだけある)。8 種 26 通り: 既定値、全部の数値パラメータのオートメーション (範囲外の値を含む)、
+  filter の mode 4 種、eq の全バンドと係数のキャッシュが効く場合、phaser の stages 0・12・40、delay の pingpong 無しと範囲外の time、
+  reverb の dry 0 と predelay の上限。全部ビット一致。phaser の LFO の補間を 1 サンプルずらすと失敗することを確かめた。
+- 気づいたこと (変えていない): YAML の `mode: off` は真偽値 (false) と読まれ、filter の mode としてはエラーになる (`mode: "off"` なら読める)。
+  移す前から同じ (serde の内部タグ付き enum も `deserialize_any` で読むため)。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
