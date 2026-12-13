@@ -22,9 +22,20 @@ const MAX_MOTION: usize = 3;
 /// 1 曲の揺れ物の種類の上限
 const MAX_KINDS: usize = 2;
 
+/// ジャンルごとのチェーンの型の候補 ([`super::SoundDef::chains`])
+#[derive(Debug)]
+pub(crate) struct ChainDef {
+    /// 主旋律の揺れ物の型の候補 (他の役割はジャンルに依らない)
+    pub(crate) lead_motions: &'static [Mo],
+    /// パッドの揺れ物の型の候補 (フランジャーはパッドの持続音を櫛で削ってギャップの「間」が浅くなるので入れない)
+    pub(crate) pad_motions: &'static [Mo],
+    /// コードの揺れ物の型の候補
+    pub(crate) chord_motions: &'static [Mo],
+}
+
 /// 揺れ物の型。`Keep` はジャンルの型 (今のチェーンのまま)
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Mo {
+pub(crate) enum Mo {
     Keep,
     Off,
     M(Motion),
@@ -95,33 +106,15 @@ fn group(name: &str) -> Option<&'static str> {
 fn motions(g: Genre, grp: &str) -> &'static [Mo] {
     use Mo::*;
     use Motion::*;
-    match (g, grp) {
-        // シンセウェーブのパッド・コードのコーラスはジャンルの型。歌メロ (vox) の揺れ物は広がりと主旋律との距離を作っているので今のまま
-        (Genre::Synthwave, "pad" | "chords") | (_, "vox") => &[Keep],
-        // 後から足したジャンルとユーロビートの主旋律はジャンルで組んだまま (揺れ物を足すと伴奏との差が減った: techno seed 2 の
-        // ドロップで 2 dB を割った。ユーロビートはフェイザーをコーラスに替えるとサビの頭 − 胴が 3.5 dB を割った: seed 2)
-        (
-            Genre::Eurobeat
-            | Genre::Techno
-            | Genre::DeepHouse
-            | Genre::Dubstep
-            | Genre::NuDisco
-            | Genre::Synthwave
-            | Genre::Psytrance,
-            "lead",
-        ) => &[Keep],
-        (_, "lead") => &[M(Chorus), M(Phaser), Off],
-        // パッドは揺れ物が広がりの元 (なしにすると曲の Side が下がる)
-        // 後から足したジャンルのパッドはフェイザー・フランジャーで曲の Side が下がった (techno・nu-disco の seed 2 で
-        // -1.2〜-1.8 dB) ので、左右逆相のコーラスか今のまま
-        (
-            Genre::Techno | Genre::DeepHouse | Genre::Dubstep | Genre::NuDisco | Genre::Psytrance,
-            "pad",
-        ) => &[M(Chorus), Keep],
-        // フランジャーはパッドの持続音を櫛で削って間の直前が下がり、ギャップの「間」が浅くなった (eurobeat seed 4: 5.9 dB < 6)
-        (_, "pad") => &[M(Chorus), M(Phaser)],
-        // ゲートの刻み・アルペジオの短い音にトレモロを重ねない
-        (Genre::Trance, "chords") | (_, "arp") => &[M(Chorus), M(Phaser), M(Flanger), Off],
+    let d = &g.def().sound.chains;
+    match grp {
+        // 歌メロ (vox) の揺れ物は広がりと主旋律との距離を作っているので今のまま
+        "vox" => &[Keep],
+        "lead" => d.lead_motions,
+        "pad" => d.pad_motions,
+        "chords" => d.chord_motions,
+        // アルペジオの短い音にトレモロを重ねない
+        "arp" => &[M(Chorus), M(Phaser), M(Flanger), Off],
         _ => &[M(Chorus), M(Phaser), M(Flanger), M(Tremolo), Off],
     }
 }

@@ -1,8 +1,8 @@
 //! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, IntroKind,
-    KickTune, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Valley,
+    Arc, ChainDef, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef,
+    IntroKind, KickTune, Mo, Motion, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -162,5 +162,20 @@ pub(super) const DEF: GenreDef = GenreDef {
             },
         ],
         lead_db: &[],
+        chains: ChainDef {
+            // 主旋律はジャンルで組んだまま (揺れ物を足すと伴奏との差が減った: techno seed 2 のドロップで 2 dB を割った。
+            // ユーロビートはフェイザーをコーラスに替えるとサビの頭 − 胴が 3.5 dB を割った: seed 2)
+            lead_motions: &[Mo::Keep],
+            // パッドは揺れ物が広がりの元。フェイザー・フランジャーで曲の Side が下がった (techno・nu-disco の seed 2 で
+            // -1.2〜-1.8 dB) ので、左右逆相のコーラスか今のまま
+            pad_motions: &[Mo::M(Motion::Chorus), Mo::Keep],
+            chord_motions: &[
+                Mo::M(Motion::Chorus),
+                Mo::M(Motion::Phaser),
+                Mo::M(Motion::Flanger),
+                Mo::M(Motion::Tremolo),
+                Mo::Off,
+            ],
+        },
     },
 };

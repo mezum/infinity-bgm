@@ -1,8 +1,8 @@
 //! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    CLAP, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, IntroKind, KickTune, OFF,
-    OutroKind, Perc, ProgDef, RhythmDef, SoundDef,
+    CLAP, ChainDef, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, IntroKind,
+    KickTune, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -154,5 +154,18 @@ pub(super) const DEF: GenreDef = GenreDef {
             },
         ],
         lead_db: &[],
+        chains: ChainDef {
+            // 主旋律はジャンルで組んだまま (揺れ物を足すと伴奏との差が減った: techno seed 2 のドロップで 2 dB を割った。
+            // ユーロビートはフェイザーをコーラスに替えるとサビの頭 − 胴が 3.5 dB を割った: seed 2)
+            lead_motions: &[Mo::Keep],
+            pad_motions: &[Mo::M(Motion::Chorus), Mo::M(Motion::Phaser)],
+            chord_motions: &[
+                Mo::M(Motion::Chorus),
+                Mo::M(Motion::Phaser),
+                Mo::M(Motion::Flanger),
+                Mo::M(Motion::Tremolo),
+                Mo::Off,
+            ],
+        },
     },
 };

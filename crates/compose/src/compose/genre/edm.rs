@@ -1,8 +1,9 @@
 //! ジャンル edm の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, CLAP, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16,
-    HarmonyDef, IntroKind, KickTune, OFF2, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Valley,
+    Arc, CLAP, ChainDef, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8,
+    HAT16, HarmonyDef, IntroKind, KickTune, Mo, Motion, OFF2, OutroKind, Perc, ProgDef, RhythmDef,
+    SoundDef, Valley,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -165,5 +166,16 @@ pub(super) const DEF: GenreDef = GenreDef {
             },
         ],
         lead_db: &[],
+        chains: ChainDef {
+            lead_motions: &[Mo::M(Motion::Chorus), Mo::M(Motion::Phaser), Mo::Off],
+            pad_motions: &[Mo::M(Motion::Chorus), Mo::M(Motion::Phaser)],
+            chord_motions: &[
+                Mo::M(Motion::Chorus),
+                Mo::M(Motion::Phaser),
+                Mo::M(Motion::Flanger),
+                Mo::M(Motion::Tremolo),
+                Mo::Off,
+            ],
+        },
     },
 };

@@ -36,6 +36,8 @@ pub(crate) struct SoundDef {
     /// 主旋律とその替えの音色を音量 1・lead のチェーンで `LEAD_PHRASE` を弾いた RMS (dB、`lead_alt_report`)。
     /// 無い音色は替えない ([`lead_unit_db`])
     pub(crate) lead_db: &'static [(Preset, f32)],
+    /// エフェクトのチェーンの型の候補 (sound/chains.rs)
+    pub(crate) chains: chains::ChainDef,
 }
 
 /// パーカッションの音色 (指定の無い値はドラムの既定値)
@@ -212,7 +214,7 @@ fn route(s: &mut SynthParams, src: ModSrc, dst: ModDst, depth: f32) {
 /// 揺れ物 (リード・パッド・コードに挿すモジュレーション系)。`choose` で曲ごとに 1 種類選んで全パートに挿し、
 /// チェーンの型 (`chains`) が役割ごとに引き直す
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Motion {
+pub(crate) enum Motion {
     Chorus,
     Flanger,
     Phaser,
