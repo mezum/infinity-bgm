@@ -185,5 +185,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         verse_tease: Tease::None,
         climax_shaker: false,
     },
-    transition: TransitionDef { orch_fill: 0.5 },
+    transition: TransitionDef {
+        orch_fill: 0.5,
+        long_rev: &[(16.0, 0.3), (8.0, 0.4), (4.0, 0.3)],
+    },
 };

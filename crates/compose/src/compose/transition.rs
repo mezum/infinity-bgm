@@ -127,6 +127,8 @@ const ORCH_FILLS: &[(&str, &str, f64)] = &[
 pub(crate) struct TransitionDef {
     /// オーケストラヒットの合いの手を入れる曲の割合 (曲ごとに 2〜4 か所)
     pub(crate) orch_fill: f64,
+    /// ドロップの頭へのリバースシンバルの長さ (拍) と重み (直前が 16 小節以上のとき)
+    pub(crate) long_rev: &'static [(f64, f64)],
 }
 
 /// 吸い込み系の FX・スネアのフィルと同じ小節になる候補の重みの倍率
@@ -460,8 +462,7 @@ fn herald(b: &mut Builder, p: &Plan, g: Genre, m: u32) {
 /// 長くても間延びしないよう、音源の `swell` で後半に立ち上がる形にする (sound.rs の rev_crash)
 fn rev_lens(g: Genre, imp: u8, prev: u32) -> &'static [(f64, f64)] {
     match (imp, prev) {
-        (3, 16..) if g == Genre::Trance => &[(16.0, 0.45), (8.0, 0.35), (4.0, 0.2)],
-        (3, 16..) => &[(16.0, 0.3), (8.0, 0.4), (4.0, 0.3)],
+        (3, 16..) => g.def().transition.long_rev,
         (3, 8..) => &[(8.0, 0.5), (4.0, 0.4), (2.0, 0.1)],
         (3, _) => &[(4.0, 0.7), (2.0, 0.3)],
         (2, 16..) => &[(8.0, 1.0)],
