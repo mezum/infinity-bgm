@@ -144,7 +144,6 @@ pub(super) const DEF: GenreDef = GenreDef {
                 tune: Some(2.0),
                 decay: Some(0.5),
                 tone: Some(0.2),
-                ..Perc::NONE
             },
         ],
         lead_db: &[],

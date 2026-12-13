@@ -149,7 +149,6 @@ pub(super) const DEF: GenreDef = GenreDef {
                 tune: Some(3.0),
                 decay: Some(0.8),
                 tone: Some(0.2),
-                ..Perc::NONE
             },
             Perc {
                 kind: DrumKind::Rim,
