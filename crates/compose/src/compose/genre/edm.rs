@@ -6,7 +6,10 @@ use super::{
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF2, OutroKind, Part, Perc,
     Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
+use crate::compose::Rng;
 use crate::compose::sound::{BELL_LP, adsr, synth, vibrato};
+use crate::compose::sound::{amp, copy_notes, sidechain, swap_inst};
+use crate::score::Follow;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -252,6 +255,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         verse: None,
         drop: Some(drop),
         build: None,
+        instruments: Some(instruments),
     },
 };
 
@@ -323,4 +327,37 @@ fn vox() -> Instrument {
         adsr(s, 0.04, 0.8, 0.7, 0.4);
         s.voices = 4;
     })
+}
+
+/// 楽器系の音源 (`Hooks::instruments`)
+fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
+    use crate::compose::Part::*;
+    let mut roll = |x: f64| rng.chance(x);
+    // ブレイクの主題をピアノで (明るめ、減衰は短め。EDM のブレイクの定番なので 7 割)
+    if roll(0.7) {
+        let inst = synth(Some(Preset::GrandPiano), |s| {
+            adsr(s, 0.001, 3.0, 0.0, 0.45);
+            s.voices = 8;
+        });
+        // ベルより K 特性で小さいので +1.6 dB (ヴァース・ブレイクで主役とパッドの差を保つ。balance_report)
+        swap_inst(b, "keys", inst, 0.36);
+    }
+    // ドロップのコードに歪んだパワーコード (ルート + 5 度 + オクターブ) のスタブを重ねる
+    if roll(0.3) && b.clips.contains_key("pluck") {
+        b.notes(
+            "power_pluck",
+            "[1 5 8]:8 .:16 [1 5 8]:8 .:16 [1 5 8]:8 .:8 [1 5 8]:8 .:16 [1 5 8]:8 .:16",
+        );
+        let mut fx = amp(6.0, 5000.0);
+        fx.push(sidechain(8.0, 6.0, 1.0, 180.0));
+        b.track(
+            "gtr",
+            synth(Some(Preset::GtrPower), |s| adsr(s, 0.001, 1.0, 1.0, 0.06)),
+            0.05,
+            0.0,
+            fx,
+            (Follow::Chord, -1),
+        );
+        copy_notes(b, p, "chords", "gtr", &[Drop], Some("power_pluck"), false);
+    }
 }

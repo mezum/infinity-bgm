@@ -7,6 +7,10 @@ use super::{
     TransitionDef, lead_layers,
 };
 use crate::compose::sound::{adsr, synth, vibrato};
+use crate::compose::sound::{amp, copy_notes, echo, fx, hp, move_secs, sidechain, swap_inst};
+use crate::compose::{Builder, Plan, Rng};
+use crate::fx::FxSpec;
+use crate::score::Follow;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -243,6 +247,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         verse: None,
         drop: None,
         build: None,
+        instruments: Some(instruments),
     },
 };
 
@@ -306,4 +311,168 @@ fn vox() -> Instrument {
         vibrato(s, 5.5, 0.2, 0.2);
         (s.release, s.voices) = (0.05, 4);
     })
+}
+
+/// 楽器系の音源 (`Hooks::instruments`)
+fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
+    use crate::compose::Part::*;
+    let mut roll = |x: f64| rng.chance(x);
+    euro_split_riff(b, p);
+    // ギターのバッキング: A / B メロはパームミュートの 8 分刻み、サビはブラスと同じリズムのパワーコード
+    if roll(0.55) {
+        b.notes(
+            "chug",
+            "[1 5]:8 [1 5]@80 [1 5] [1 5]@80 [1 5] [1 5]@80 [1 5] [1 5]@80",
+        );
+        b.notes(
+            "power_brass",
+            "[1 5 8]:8 . . [1 5 8] . [1 5 8]:16 [1 5 8] [1 5 8]:8 .",
+        );
+        let mut fx = amp(5.0, 4500.0);
+        fx.push(sidechain(3.0, 4.0, 2.0, 100.0));
+        b.track(
+            "gtr",
+            synth(Some(Preset::GtrMute), |s| adsr(s, 0.001, 0.18, 0.0, 0.04)),
+            0.09,
+            -0.3,
+            fx.clone(),
+            (Follow::Chord, -1),
+        );
+        b.track(
+            "gtr2",
+            synth(Some(Preset::GtrPower), |s| {
+                adsr(s, 0.001, 1.0, 1.0, 0.08);
+                s.ks_damp = 0.25;
+            }),
+            0.05,
+            0.3,
+            fx,
+            (Follow::Chord, -1),
+        );
+        for s in p.secs.iter().filter(|s| matches!(s.part, AMelo | BMelo)) {
+            let n = if s.part == BMelo { s.bars - 1 } else { s.bars };
+            b.put("gtr", "chug", s.at, n);
+        }
+        copy_notes(b, p, "chords", "gtr2", &[Drop], Some("power_brass"), false);
+    }
+    // シンセリフのユニゾン: リフのリードを歪んだギターで 1 オクターブ下に重ねる
+    if roll(0.4) {
+        let lo = b.defaults.get("riff").map_or(0, |d| d.1);
+        let mut fx = amp(8.0, 5500.0);
+        fx.push(sidechain(3.0, 4.0, 5.0, 150.0));
+        fx.push(fx!(Delay {
+            time: 0.75,
+            feedback: 0.3,
+            mix: 0.15,
+            lowcut: 400.0
+        }));
+        b.track(
+            "gtr_lead",
+            synth(Some(Preset::GtrLead), |_| {}),
+            0.05,
+            -0.15,
+            fx,
+            (Follow::None, lo - 1),
+        );
+        copy_notes(b, p, "riff", "gtr_lead", &[Riff], None, false);
+    }
+    // サビの裏のストリングスのスタッカート (8 分、上の声部)
+    if roll(0.4) {
+        b.notes(
+            "str_stac",
+            "[3 5 8]:8 [3 5 8]@75 [3 5 8]@90 [3 5 8]@75 [3 5 8] [3 5 8]@75 [3 5 8]@90 [3 5 8]@75",
+        );
+        b.track(
+            "str",
+            synth(Some(Preset::StringStac), |s| {
+                adsr(s, 0.003, 0.12, 0.0, 0.06)
+            }),
+            0.2,
+            0.2,
+            vec![
+                hp(300.0),
+                fx!(Chorus {
+                    sync: 4.0,
+                    mix: 0.25,
+                    phase: 0.5
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                fx!(Width { amount: 1.4 }),
+            ],
+            (Follow::ChordNear, 1),
+        );
+        for s in p.secs.iter().filter(|s| s.part == Drop) {
+            b.put("str", "str_stac", s.at, s.bars);
+        }
+    }
+    // 落ちサビの鍵盤をグランドピアノ風に + B メロの前半に 8 分のピアノの刻み (コードはまだ入らない所)
+    if roll(0.4) {
+        let piano = |vel_cut: f32| {
+            synth(Some(Preset::GrandPiano), |s| {
+                adsr(s, 0.001, 3.5, 0.0, 0.4);
+                s.filter.cutoff = 1300.0;
+                s.voices = 8;
+                s.mods[1].depth = vel_cut;
+            })
+        };
+        swap_inst(b, "keys", piano(1.0), 0.28);
+        b.notes(
+            "pno_comp",
+            "[1 3 5]:8 [3 5 8]@80 [1 3 5]@90 [3 5 8]@80 [1 3 5] [3 5 8]@80 [1 3 5]@90 [3 5 8]@80",
+        );
+        b.track(
+            "pno",
+            piano(1.2),
+            0.05,
+            0.1,
+            vec![
+                fx!(Eq {
+                    hp: 200.0,
+                    mid2: 2.0,
+                    mid2_freq: 2500.0
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                echo(0.12),
+            ],
+            (Follow::ChordNear, 0),
+        );
+        for s in p.secs.iter().filter(|s| s.part == BMelo) {
+            b.put("pno", "pno_comp", s.at, s.bars / 2);
+        }
+    }
+}
+
+/// ユーロビートのサビの主旋律の音量 (`euro_sabi_report` の LEAD_PHRASE の RMS をリフの厚いリードに揃える)
+pub(crate) const EURO_SABI_VOL: f32 = 0.24;
+
+/// ユーロビート: リフ (synth riff・アウトロ) を今の lead の音色のまま別のトラック `riff` に移し、lead (サビの主旋律) は
+/// 層にした厚い音色に替える (docs/sound_design.md「ユーロビートのサビの主旋律」)。リフとサビが同じ音色で区間を変えて
+/// 鳴っていたので、サビがリフの続きに聞こえた。乱数は使わない (他の音色の選択は変わらない)
+pub(super) fn euro_split_riff(b: &mut Builder, p: &Plan) {
+    use crate::compose::Part::{Outro, Riff};
+    let Some(lead) = b.tracks.iter().find(|t| t.name == "lead").cloned() else {
+        return;
+    };
+    let def = b.defaults.get("lead").copied().unwrap_or((Follow::None, 0));
+    // リフの空間は控えめに: ディレイの付点 4 分 (主旋律の曲ごとの選択) は付点 8 分に縮め、ホールの送りは 0.7 倍。16 分の刻みに
+    // 長いエコー・残響が重なると隣の音の高さが混ざって倍音の密度が上がり (`euro_sabi_vs_riff` の 40 曲でリフ 1.5〜3.2 kHz、
+    // 残響を外すと 1.5〜1.8 kHz)、サビの主旋律より厚く聞こえた
+    let mut fx = lead.fx;
+    for f in &mut fx {
+        match f {
+            FxSpec::Delay(d) if d.time == 1.5 => d.time = 0.75,
+            FxSpec::Reverb(r) => r.mix = ((r.mix * 0.7 * 100.0).round() / 100.0).max(0.01),
+            _ => {}
+        }
+    }
+    b.track("riff", lead.inst, lead.volume, lead.pan, fx, def);
+    // リフの区間 (synth riff・アウトロ) の配置を全部移す: ノート (セットアップに掛かるアウフタクト付きの頭も)、
+    // オートメーション (ディレイを投げる・ギャップ前の保持)
+    move_secs(b, p, "lead", "riff", true, |s| {
+        matches!(s.part, Riff | Outro)
+    });
+    // 層 1 (lead): 中央の芯。厚いリードを狭く寄せ、頭を立てたもの (`lead_layers::euro_thick_core`)
+    let core = lead_layers::euro_thick_core();
+    swap_inst(b, "lead", core, EURO_SABI_VOL);
+    // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ (今までの左右いっぱいのスーパーソー `lead_wide` も候補の 1 つ)
 }

@@ -293,6 +293,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         verse: Some(verse),
         drop: Some(drop),
         build: Some(build),
+        // 鍵盤・ギター・ストリングスは nudisco.rs の合成の音色で作る
+        instruments: None,
     },
 };
 

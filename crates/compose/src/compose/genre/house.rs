@@ -6,7 +6,11 @@ use super::{
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Perc, Plan,
     ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
+use crate::compose::Rng;
 use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
+use crate::compose::sound::{copy_notes, echo, fx, hp, sidechain, swap, track_preset};
+use crate::fx::FxSpec;
+use crate::score::Follow;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -266,6 +270,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         verse: Some(verse),
         drop: Some(drop),
         build: None,
+        instruments: Some(instruments),
     },
 };
 
@@ -356,4 +361,87 @@ fn bell() -> Instrument {
         adsr(s, 0.001, 1.2, 0.0, 0.8);
         s.voices = 6;
     })
+}
+
+/// 楽器系の音源 (`Hooks::instruments`)
+fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
+    use crate::compose::Part::*;
+    let mut roll = |x: f64| rng.chance(x);
+    // ピアノハウスのコードスタブ: スタブ / M1 ピアノのコードをグランドピアノ風に
+    if roll(0.45)
+        && matches!(
+            track_preset(b, "chords"),
+            Some(Preset::HouseStab | Preset::HousePiano)
+        )
+    {
+        let inst = synth(Some(Preset::GrandPiano), |s| {
+            adsr(s, 0.001, 2.5, 0.0, 0.18);
+            s.filter.cutoff = 1400.0;
+        });
+        swap(
+            b,
+            "chords",
+            inst,
+            0.15,
+            vec![
+                fx!(Eq {
+                    hp: 180.0,
+                    mid2: 2.0,
+                    mid2_freq: 2500.0
+                }),
+                sidechain(5.0, 4.0, 2.0, 150.0),
+                echo(0.15),
+            ],
+        );
+    }
+    // ヴァースのコードはエレピ (Rhodes) で: 左右に揺れるトレモロ + 薄いフェイザー
+    if roll(0.45) {
+        b.track(
+            "ep",
+            synth(Some(Preset::Rhodes), |s| adsr(s, 0.002, 2.0, 0.12, 0.3)),
+            0.16,
+            -0.1,
+            vec![
+                fx!(Eq {
+                    hp: 150.0,
+                    mid2: -2.0,
+                    mid2_freq: 500.0
+                }),
+                fx!(Tremolo {
+                    depth: 0.35,
+                    sync: 1.0,
+                    phase: 0.5
+                }),
+                fx!(Phaser {
+                    sync: 8.0,
+                    mix: 0.25
+                }),
+                sidechain(5.0, 4.0, 2.0, 150.0),
+                echo(0.15),
+            ],
+            (Follow::ChordNear, 0),
+        );
+        copy_notes(b, p, "chords", "ep", &[Verse], None, true);
+    }
+    // ドロップにストリングスのスタブ (コードと同じリズム、1 オクターブ上)
+    if roll(0.3) {
+        b.track(
+            "str",
+            synth(Some(Preset::StringStac), |s| adsr(s, 0.004, 0.16, 0.0, 0.1)),
+            0.35,
+            0.2,
+            vec![
+                hp(300.0),
+                fx!(Chorus {
+                    sync: 4.0,
+                    mix: 0.3,
+                    phase: 0.5
+                }),
+                sidechain(5.0, 4.0, 2.0, 150.0),
+                fx!(Width { amount: 1.3 }),
+            ],
+            (Follow::ChordNear, 1),
+        );
+        copy_notes(b, p, "chords", "str", &[Drop], None, false);
+    }
 }

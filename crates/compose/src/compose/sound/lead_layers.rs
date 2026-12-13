@@ -467,7 +467,7 @@ fn euro_core_wide() -> Instrument {
 // 「明るい」・25 % のパルスにした「鼻声」・サブを矩形波にした「中空」・euro_hyper_saw / euro_lead から作ったもの
 static EURO_CORES: [Core; 1] = [Core {
     inst: euro_core_wide,
-    vol: super::EURO_SABI_VOL * 0.89,
+    vol: crate::compose::genre::eurobeat::EURO_SABI_VOL * 0.89,
 }];
 
 // ---------------------------------------------------------------------------

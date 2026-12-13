@@ -272,6 +272,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         verse: Some(verse),
         drop: Some(drop),
         build: Some(build),
+        // 合成の音だけ (楽器系は足さない)
+        instruments: None,
     },
 };
 

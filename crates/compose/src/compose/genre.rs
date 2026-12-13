@@ -24,7 +24,7 @@ mod chiptune;
 pub(crate) mod deephouse;
 pub(crate) mod dubstep;
 mod edm;
-mod eurobeat;
+pub(crate) mod eurobeat;
 mod house;
 pub(crate) mod nudisco;
 pub(crate) mod psytrance;
@@ -158,6 +158,9 @@ pub(crate) struct Hooks {
     pub(crate) drop: Option<fn(&mut Builder, &Plan, &Sec, Option<u32>)>,
     /// ダンス系のビルド (ロールの前) の上物。None は足さない
     pub(crate) build: Option<fn(&mut Builder, &Plan, &Sec)>,
+    /// 楽器系の音源 (鍵盤・ストリングス・ギター) を足す / 差し替える (編曲の後。引数は "instruments" の乱数。
+    /// 判断ごとに必ず 1 回引く)。None は足さない
+    pub(crate) instruments: Option<fn(&mut Builder, &Plan, &mut crate::compose::Rng)>,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める

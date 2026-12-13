@@ -6,7 +6,11 @@ use super::{
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc,
     Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
+use crate::compose::Rng;
 use crate::compose::sound::{adsr, fm_epiano_keys, synth};
+use crate::compose::sound::{copy_notes, fx, hp, sidechain, swap_inst};
+use crate::fx::FxSpec;
+use crate::score::Follow;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -260,6 +264,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         verse: Some(verse),
         drop: Some(drop),
         build: None,
+        instruments: Some(instruments),
     },
 };
 
@@ -331,4 +336,68 @@ fn vox() -> Instrument {
         adsr(s, 0.08, 0.5, 0.9, 0.3);
         s.voices = 4;
     })
+}
+
+/// 楽器系の音源 (`Hooks::instruments`)
+fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
+    use crate::compose::Part::*;
+    let mut roll = |x: f64| rng.chance(x);
+    // ブレイクで主題を弾く鍵盤を柔らかいピアノに
+    if roll(0.45) {
+        let inst = synth(Some(Preset::SoftPiano), |s| adsr(s, 0.001, 4.5, 0.0, 0.5));
+        swap_inst(b, "keys", inst, 0.3);
+    }
+    // ロングトーン (vox) をビブラートの深いストリングスのレガートに
+    if roll(0.5) {
+        let inst = synth(Some(Preset::StringLegato), |s| {
+            adsr(s, 0.1, 0.5, 0.9, 0.35);
+            s.voices = 4;
+        });
+        swap_inst(b, "vox", inst, 0.2);
+    }
+    // ヴァースのアルペジオをピチカートで
+    if roll(0.35) {
+        b.track(
+            "pizz",
+            synth(Some(Preset::StringPizz), |s| s.voices = 4),
+            0.3,
+            0.0,
+            vec![
+                hp(200.0),
+                fx!(Notepan {
+                    mode: crate::fx::NotepanMode::Alternate,
+                    depth: 0.3
+                }),
+                sidechain(4.0, 4.0, 2.0, 120.0),
+                fx!(Delay {
+                    time: 0.5,
+                    feedback: 0.3,
+                    mix: 0.2,
+                    lowcut: 400.0
+                }),
+            ],
+            (Follow::Chord, 0),
+        );
+        copy_notes(b, p, "arp", "pizz", &[Verse], None, true);
+    }
+    // ブレイクの緊張: パッドに 1 オクターブ上のストリングスのトレモロを重ねる
+    if roll(0.35) {
+        b.track(
+            "str",
+            synth(Some(Preset::StringTrem), |s| s.voices = 4),
+            0.13,
+            0.0,
+            vec![
+                hp(350.0),
+                fx!(Chorus {
+                    sync: 8.0,
+                    mix: 0.3,
+                    phase: 0.5
+                }),
+                fx!(Width { amount: 1.5 }),
+            ],
+            (Follow::ChordNear, 1),
+        );
+        copy_notes(b, p, "pad", "str", &[Break], None, false);
+    }
 }
