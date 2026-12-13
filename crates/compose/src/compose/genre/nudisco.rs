@@ -101,5 +101,6 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("dorian IV", 0.3),
             ("borrowed iv", 0.3),
         ],
+        dim: 0.1,
     },
 };

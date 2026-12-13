@@ -17,6 +17,8 @@ pub(crate) struct HarmonyDef {
     pub(crate) hook_shapes: &'static [(&'static str, f64)],
     /// 素材に入れる彩りの種類の重み ([`colorize`])
     pub(crate) colors: &'static [(&'static str, f64)],
+    /// 曲ごとに経過的な減七を 1 つ入れられる確率 ([`dim_budget`])
+    pub(crate) dim: f64,
 }
 
 /// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、
@@ -743,19 +745,7 @@ fn plain(c: &str) -> Option<&str> {
 
 /// 曲ごとの経過的な減七の数の上限 (0 か 1)。8〜9 割の曲は 0 (docs/harmony.md 10 章)
 pub(super) fn dim_budget(rng: &mut Rng, g: Genre) -> usize {
-    let p = match g {
-        Genre::House => 0.15,
-        Genre::Trance => 0.08,
-        Genre::Edm => 0.1,
-        Genre::Eurobeat => 0.08,
-        Genre::Chiptune => 0.15,
-        // テクノはスタブ・アルペジオをスケール内の音だけにするので減和音を入れない
-        Genre::Techno | Genre::Psytrance => 0.0,
-        Genre::DeepHouse => 0.1,
-        Genre::Dubstep => 0.08,
-        Genre::Synthwave => 0.08,
-        Genre::NuDisco => 0.1,
-    };
+    let p = g.def().harmony.dim;
     rng.chance(p) as usize
 }
 

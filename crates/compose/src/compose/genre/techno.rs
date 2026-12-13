@@ -90,5 +90,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         hook_shapes: &[],
         // テクノはサビの素材に彩りを入れない (plan の n_hook が 0)。ビルドの素材 (rising でしか使わない) 用
         colors: &[("dorian IV", 0.5), ("borrowed iv", 0.5)],
+        // テクノはスタブ・アルペジオをスケール内の音だけにするので減和音を入れない
+        dim: 0.0,
     },
 };

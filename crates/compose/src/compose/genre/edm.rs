@@ -83,5 +83,6 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("borrowed bVI-bVII", 0.3),
             ("secondary dominant", 0.4),
         ],
+        dim: 0.1,
     },
 };
