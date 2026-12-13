@@ -1,6 +1,6 @@
 //! ジャンル edm の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId, Valley};
+use super::{Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, Valley};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -24,6 +24,12 @@ pub(super) const DEF: GenreDef = GenreDef {
     form: FormDef {
         intro: (0.3, 0.5, 0.2),
         gap: 0.45,
+        gap_fills: &[
+            (GapFill::Snare, 0.4),
+            (GapFill::Kick, 0.35),
+            (GapFill::Swell, 0.25),
+        ],
+        long_swell: false,
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.3),

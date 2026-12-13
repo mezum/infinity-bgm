@@ -59,6 +59,10 @@ pub(crate) struct FormDef {
     pub(crate) intro: (f64, f64, f64),
     /// 山の直前のセクションの最後にギャップを付ける確率 ([`variations`])
     pub(crate) gap: f64,
+    /// ギャップのフィルの重み (弱起が無いとき。[`gap`])
+    pub(crate) gap_fills: &'static [(GapFill, f64)],
+    /// フィルのリバースの吸い込みを半拍以上にする
+    pub(crate) long_swell: bool,
     /// dance の文法 ([`dance`]) の確率 (系統が dance のジャンルだけ)
     pub(crate) dance: Option<DanceForm>,
 }
@@ -498,7 +502,7 @@ pub(super) fn vary(b: &mut Builder, p: &Plan) {
 
 /// ギャップのフィルの種類
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum GapFill {
+pub(crate) enum GapFill {
     /// 次のセクションのメロディの弱起 (アウフタクト) がフィルの役をする
     Pickup,
     /// スネアの 16 分 (32 分) の連打
@@ -571,40 +575,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
     let kind = if !open.is_empty() {
         GapFill::Pickup
     } else {
-        let w: &[(GapFill, f64)] = match p.genre {
-            Genre::House | Genre::DeepHouse | Genre::NuDisco => &[
-                (GapFill::Snare, 0.35),
-                (GapFill::Kick, 0.35),
-                (GapFill::Swell, 0.3),
-            ],
-            Genre::Trance => &[
-                (GapFill::Snare, 0.5),
-                (GapFill::Kick, 0.2),
-                (GapFill::Swell, 0.3),
-            ],
-            Genre::Edm => &[
-                (GapFill::Snare, 0.4),
-                (GapFill::Kick, 0.35),
-                (GapFill::Swell, 0.25),
-            ],
-            Genre::Eurobeat => &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],
-            // シンセウェーブ: ゲートリバーブのスネア / タムで埋める (Snare のフィル)
-            Genre::Dubstep | Genre::Synthwave => &[
-                (GapFill::Snare, 0.45),
-                (GapFill::Kick, 0.2),
-                (GapFill::Swell, 0.35),
-            ],
-            Genre::Techno | Genre::Psytrance => &[
-                (GapFill::Kick, 0.3),
-                (GapFill::Snare, 0.3),
-                (GapFill::Swell, 0.4),
-            ],
-            Genre::Chiptune => &[
-                (GapFill::Snare, 0.5),
-                (GapFill::Kick, 0.3),
-                (GapFill::Swell, 0.2),
-            ],
-        };
+        let w = p.genre.def().form.gap_fills;
         let k = *r.weighted(w);
         match k {
             GapFill::Swell if !b.has(swell.track()) => GapFill::Snare,
@@ -626,7 +597,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
             if !placed {
                 // 16 分のリバースシンバルは吸い込みに聞こえないので半拍以上に (ギャップは閉じたまま、
                 // 吸い込みが半拍前から鳴る)。ponytail: シンセウェーブだけ (他のジャンルの譜面を変えないため)
-                let len = if p.genre == Genre::Synthwave {
+                let len = if p.genre.def().form.long_swell {
                     flen.max(0.5)
                 } else {
                     flen

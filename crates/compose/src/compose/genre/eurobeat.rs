@@ -1,6 +1,6 @@
 //! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, FormDef, Genre, GenreDef, GenreId};
+use super::{Family, FormDef, GapFill, Genre, GenreDef, GenreId};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -25,6 +25,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     form: FormDef {
         intro: (0.15, 0.6, 0.25),
         gap: 0.25,
+        gap_fills: &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],
+        long_swell: false,
         dance: None,
     },
 };

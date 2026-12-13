@@ -1,6 +1,6 @@
 //! ジャンル deephouse の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId, Valley};
+use super::{Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, Valley};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -25,6 +25,12 @@ pub(super) const DEF: GenreDef = GenreDef {
         // DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
         intro: (0.1, 0.5, 0.4),
         gap: 0.25,
+        gap_fills: &[
+            (GapFill::Snare, 0.35),
+            (GapFill::Kick, 0.35),
+            (GapFill::Swell, 0.3),
+        ],
+        long_swell: false,
         dance: Some(DanceForm {
             // グルーヴを長く保つ。サビ頭・長い溜めは少なく、山 2 つが主
             arcs: &[

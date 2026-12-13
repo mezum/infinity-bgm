@@ -1,6 +1,6 @@
 //! ジャンル synthwave の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, Genre, GenreDef, GenreId, Valley};
+use super::{Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, Valley};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -34,6 +34,14 @@ pub(super) const DEF: GenreDef = GenreDef {
         // 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)
         intro: (0.25, 0.6, 0.15),
         gap: 0.25,
+        // ゲートリバーブのスネア / タムで埋める (Snare のフィル)
+        gap_fills: &[
+            (GapFill::Snare, 0.45),
+            (GapFill::Kick, 0.2),
+            (GapFill::Swell, 0.35),
+        ],
+        // 16 分のリバースシンバルは吸い込みに聞こえないので半拍以上に (他のジャンルの譜面を変えないためシンセウェーブだけ)
+        long_swell: true,
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.3),
