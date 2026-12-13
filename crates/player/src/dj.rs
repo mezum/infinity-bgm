@@ -396,14 +396,11 @@ impl TransitionKind {
     /// 繋ぎの設計図 (SDK の trait)。登録簿へ移した種類は登録簿から、残りは [`Legacy`]
     fn def(self) -> &'static dyn sdk::TransitionKind {
         match self {
-            TransitionKind::FilterSweep | TransitionKind::EchoOut => registry()
-                .transition(self.name())
-                .expect("組み込みの繋ぎ方は登録簿にある"),
-            TransitionKind::Cut => &Legacy(TransitionKind::Cut),
-            TransitionKind::LongMix => &Legacy(TransitionKind::LongMix),
-            TransitionKind::ReverbOut => &Legacy(TransitionKind::ReverbOut),
             TransitionKind::Scratch => &Legacy(TransitionKind::Scratch),
             TransitionKind::Roll => &Legacy(TransitionKind::Roll),
+            _ => registry()
+                .transition(self.name())
+                .expect("組み込みの繋ぎ方は登録簿にある"),
         }
     }
 
@@ -446,89 +443,39 @@ impl sdk::TransitionKind for Legacy {
     }
     fn label(&self) -> &str {
         match self.0 {
-            TransitionKind::Cut => "カット",
-            TransitionKind::LongMix => "ロングミックス",
-            TransitionKind::ReverbOut => "リバーブアウト",
             TransitionKind::Scratch => "スクラッチ",
             _ => "ロール",
         }
     }
     fn link(&self) -> sdk::Link {
-        match self.0 {
-            TransitionKind::LongMix => sdk::Link::Overlap,
-            TransitionKind::ReverbOut => sdk::Link::Tail,
-            _ => sdk::Link::Clean,
-        }
+        sdk::Link::Clean
     }
     fn auto(&self) -> bool {
         true
     }
-    fn weight(&self, f: &Fit) -> f64 {
-        // 基本の重み (全種類が候補なら重なる 2 種類で 5 割弱。cut / roll は少なめ)
-        let mut w = match self.0 {
-            TransitionKind::Cut => 0.7,
-            TransitionKind::LongMix => 3.6,
-            TransitionKind::ReverbOut => 1.4,
+    fn weight(&self, _f: &Fit) -> f64 {
+        match self.0 {
             TransitionKind::Scratch => 1.3,
             _ => 1.0,
-        };
-        match self.0 {
-            TransitionKind::LongMix => {
-                // 倍テンポで重ねるのは控えめに
-                if f.double_time {
-                    w *= 0.5;
-                }
-                // キーが合わないと長く重ねたときに濁る
-                if !f.key_ok {
-                    w *= 0.6;
-                }
-                // 半音の間で 30 セント以上ずれると、和音が合っていてもうなりが目立つ
-                if f.cents.abs() > 30.0 {
-                    w *= 0.25;
-                }
-            }
-            // テンポ差が大きいとき、エコーよりリバーブで抜く方を優先
-            TransitionKind::ReverbOut if !f.tempo_ok => w *= 1.5,
-            _ => {}
-        }
-        w
-    }
-    fn fallback(&self, _f: &Fit) -> &str {
-        match self.0 {
-            TransitionKind::LongMix => "reverb_out",
-            _ => "cut",
         }
     }
     fn lens(&self, q: &Bars) -> Vec<usize> {
         match self.0 {
-            TransitionKind::LongMix if q.skip => {
-                if q.forced {
-                    vec![8, 4]
-                } else {
-                    vec![4]
-                }
-            }
-            // B の setup + intro より長くは重ねない (setup だけなら 8 小節)
-            TransitionKind::LongMix if q.bars >= 48 && q.b_intro >= 16 => vec![16, 8],
-            TransitionKind::LongMix => vec![8],
             // roll のループ長 (小節): 2 小節 (2 → 1 → 1/2 → … と詰める)。1 小節ループ (1 → 1/2 → …) は急に変わって聞こえるので、
             // 2 小節が取れない位置 (スキップで奇数小節から・B のセットアップが短い) だけ。`--loop-bars` の固定は最優先
             TransitionKind::Roll => q.loop_bars.into_iter().chain([2, 1]).collect(),
             _ => vec![0],
         }
     }
-    fn start(&self, q: &Bars, len: usize) -> usize {
+    fn start(&self, q: &Bars, _len: usize) -> usize {
         match self.0 {
-            TransitionKind::LongMix => q.mix_out.min(q.bars.saturating_sub(len)) / 8 * 8,
-            TransitionKind::ReverbOut | TransitionKind::Scratch => q.mix_out - 1,
+            TransitionKind::Scratch => q.mix_out - 1,
             _ => q.mix_out,
         }
     }
     fn fits(&self, q: &Bars, s: usize, n: usize) -> bool {
         match self.0 {
-            TransitionKind::LongMix => s + n <= q.bars && (s <= q.mix_out || q.skip),
-            TransitionKind::ReverbOut | TransitionKind::Scratch => s < q.bars,
-            TransitionKind::Cut => s <= q.bars,
+            TransitionKind::Scratch => s < q.bars,
             // ループする区間 (開始小節からの n 小節) がフレーズ境界に揃い、ロール全体 (2n 小節) が
             // B のセットアップに収まる (B は 9 小節目の 2n 小節前から無音で走らせたことにする)
             _ => {
@@ -537,11 +484,8 @@ impl sdk::TransitionKind for Legacy {
             }
         }
     }
-    fn span(&self, bl: f64, len: usize, overlap: f64, hold: f64) -> (f64, f64) {
+    fn span(&self, bl: f64, len: usize, _overlap: f64, hold: f64) -> (f64, f64) {
         match self.0 {
-            TransitionKind::Cut => (0.0, 2.0 * FADE),
-            TransitionKind::LongMix => (0.0, overlap),
-            TransitionKind::ReverbOut => (bl, 3.0 * bl),
             TransitionKind::Scratch => (bl, bl + 2.0 * FADE),
             _ => {
                 let n: f64 = roll_phases(len.max(1), hold > 0.0)
@@ -558,54 +502,23 @@ impl sdk::TransitionKind for Legacy {
     }
     fn filters(&self) -> [Option<FxReq>; 2] {
         match self.0 {
-            TransitionKind::ReverbOut | TransitionKind::Roll => [Some(LEGACY_HP), None],
+            TransitionKind::Roll => [Some(LEGACY_HP), None],
             _ => [None, None],
         }
-    }
-    fn send(&self) -> Option<FxReq> {
-        (self.0 == TransitionKind::ReverbOut).then_some(FxReq {
-            kind: "reverb",
-            params: &[
-                ("size", ibgm_sdk::Param::Num(0.92)),
-                ("damp", ibgm_sdk::Param::Num(0.3)),
-                ("mix", ibgm_sdk::Param::Num(0.0)),
-                ("width", ibgm_sdk::Param::Num(1.0)),
-            ],
-        })
     }
     fn automation(&self, p: &Pos, u: &mut Auto) {
         let (x, bl) = (p.x, p.bl);
         let cut = 1.0 - ramp(x, p.enter, p.enter + FADE);
-        let pr = x / p.end;
-        // ベーススワップは 1 拍で
-        let sw = 1.0 / p.end.max(1.0);
         match self.0 {
-            TransitionKind::Cut => u.g[0] = cut,
             TransitionKind::Scratch => u.g[0] = cut * (1.0 - 0.5 * ramp(x, 0.75 * bl, bl)),
-            TransitionKind::Roll => {
+            _ => {
                 u.g[0] = cut;
                 u.cut[0] = 20.0 * 30f32.powf(ramp(x, p.hold, p.enter));
             }
-            TransitionKind::ReverbOut => {
-                let q = ramp(x, 0.0, bl);
-                u.g[0] = cut;
-                u.wet = q * q * REVERB_WET;
-                u.cut[0] = 20.0 * 30f32.powf(q);
-                u.post = 1.0 - ramp(x, p.enter + 0.5 * bl, p.end);
-                u.dry = 1.0 - REVERB_DRY_CUT * q * q;
-                u.g[1] *= 1.0 - REVERB_DUCK * u.post;
-            }
-            _ => {
-                u.g[1] = smooth(ramp(pr, 0.0, 0.25));
-                (u.iso, u.g[0]) = long_mix_eq(pr, sw);
-            }
         }
     }
-    fn band_headroom(&self) -> bool {
-        self.0 == TransitionKind::LongMix
-    }
     fn moves(&self) -> bool {
-        matches!(self.0, TransitionKind::Scratch | TransitionKind::Roll)
+        true
     }
     fn a_pos(&self, p: &Pos) -> f64 {
         let (x, bl) = (p.x, p.bl);
@@ -638,7 +551,7 @@ impl sdk::TransitionKind for Legacy {
     }
 }
 
-/// A のデッキのハイパス (リバーブアウト・ロール)
+/// A のデッキのハイパス (ロール)
 const LEGACY_HP: FxReq = FxReq {
     kind: "filter",
     params: &[
@@ -787,14 +700,6 @@ fn approach(u: &mut Auto, t: &Auto, k: f32) {
 
 const UNITY: Auto = Auto::UNITY;
 
-/// reverb_out の音量の釣り合い (README「リバーブアウトの音量」)。
-/// 残響は A の最後の拍を溜めて A 自身より大きくなり、そこへ B がフル音量で入ると繋ぎの前より数 dB 上がって
-/// リミッタに当たっていた。ウェットの上限を下げ、上げる間にドライを下げ (DJ がウェットを上げながら
-/// チャンネルフェーダーを下げるのと同じ)、余韻が鳴っている間は B を下げて余韻のフェードに合わせて戻す
-const REVERB_WET: f32 = 0.3;
-const REVERB_DRY_CUT: f32 = 0.5;
-const REVERB_DUCK: f32 = 0.2;
-
 /// 繋ぎ方が求めるデッキのエフェクトを作る (登録簿の全種類で作れることはテスト `fx_requests_resolve` で確かめる)
 fn new_fx(req: &FxReq, ctx: &Ctx) -> Fx {
     let kind = crate::fx::registry()
@@ -809,23 +714,6 @@ fn new_fx(req: &FxReq, ctx: &Ctx) -> Fx {
     let mut f = Fx::from_kind(kind, &p, SR as f32).expect("繋ぎ方のエフェクト");
     f.control(ctx);
     f
-}
-
-/// ロングミックスのアイソレータ (A, B) の [低, 中, 高] の倍率。p = 進み (0〜1)、sw = 1 拍の長さ (p の単位)。
-/// 入れ替えは 低 → 高 → 中 の順:
-/// - 開始〜p 0.5: B は低域と中域を切り、高域を 1/4 で入る (2 曲のキック・ベースが重ならない)
-/// - p 0.5 (8 小節なら 5 小節目の頭): 1 拍で低域を入れ替える (キックの受け渡し。作曲側もこの位置を前提にしている)
-/// - p 0.625〜0.75: 高域を入れ替える
-/// - p 0.875〜1: 中域 (メロディ) を入れ替えて終わり。メロディ同士が重なる時間を短くする。
-///   A はこの時点で中域しか残っていないので、A の中域はフェーダー (戻り値の 2 つ目) で下げる
-///   (2 曲が重なる間のヘッドルームもフェーダーに合わせて戻る)
-fn long_mix_eq(p: f64, sw: f64) -> ([[f32; 3]; 2], f32) {
-    let s = |a: f64, b: f64| smooth(ramp(p, a, b));
-    let (lo, hi, mid) = (s(0.5, 0.5 + sw), s(0.625, 0.75), s(0.875, 1.0));
-    (
-        [[1.0 - lo, 1.0, 1.0 - hi], [lo, mid, 0.25 + 0.75 * hi]],
-        1.0 - mid,
-    )
 }
 
 /// 1 サンプルにエフェクトを掛け、掛かり具合 w でドライと混ぜる
@@ -2243,6 +2131,7 @@ mod tests {
     use super::*;
     use crate::compose::Genre;
     use crate::render::{KeyMark, SectionMark, TempoMark};
+    use ibgm_transitions::long_mix_eq;
     use std::sync::OnceLock;
 
     const NEON: &str = include_str!("../../../tests/fixtures/neon_highway.yaml");
