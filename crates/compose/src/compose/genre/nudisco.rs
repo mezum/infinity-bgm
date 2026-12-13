@@ -17,7 +17,7 @@ use super::{
     TransitionDef, Valley, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{duck, fx, sidechain};
+use crate::compose::sound::{duck, fx, sidechain, tail};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -295,6 +295,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         build: Some(build),
         // 鍵盤・ギター・ストリングスは nudisco.rs の合成の音色で作る
         instruments: None,
+        orch: Some(orch),
     },
 };
 
@@ -690,4 +691,29 @@ fn arranged(b: &mut Builder, p: &Plan) {
 /// ビルドの最後の小節の後半でストリングスが駆け上がってドロップへ (`Hooks::build`)
 fn build(b: &mut Builder, p: &Plan, s: &Sec) {
     b.put("arp", p.kit.arp, s.end() - 1, 1);
+}
+
+/// 合いの手の音 (`Hooks::orch`)
+fn orch(b: &mut Builder) {
+    // ニューディスコ: ストリングスのヒット (ディスコの定番のスタブ)。パッドと同じストリングスマシンを立ち上がり 5 ms・
+    // 減衰 0.15 秒・サステイン 0 の短いスタッカートにし、1 オクターブ下の根音の濁りはハイパスで抜く。1 発の RMS は
+    // ユーロビートのオケヒと揃える (0.12 では 6 dB 小さく、合いの手の小節の帯域がほぼ増えなかった)
+    b.track(
+        "orch",
+        synth(Preset::DiscoStrings, |s| {
+            (s.attack, s.decay, s.sustain, s.release) = (0.005, 0.15, 0.0, 0.12);
+        }),
+        0.22,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 200.0,
+                mid2: -2.0,
+                mid2_freq: 3500.0
+            }),
+            sidechain(3.0, 4.0, 2.0, 100.0),
+            tail(0.75, 0.15),
+        ],
+        (Follow::Chord, 0),
+    );
 }

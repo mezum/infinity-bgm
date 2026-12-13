@@ -15,7 +15,7 @@ use super::{
     lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{duck, fx, sidechain};
+use crate::compose::sound::{duck, fx, sidechain, tail};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -286,6 +286,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         build: None,
         // 合成の音だけ (楽器系は足さない)
         instruments: None,
+        orch: Some(orch),
     },
 };
 
@@ -676,3 +677,24 @@ const PATTERNS: &[(&str, &str)] = &[
     ("fx_psy_zap", ".:2. 8:8 ."),
     // パーカッション (perc_psy・perc_psy2) はテクノも使うので compose.rs の共通の表に
 ];
+
+/// 合いの手の音 (`Hooks::orch`)
+fn orch(b: &mut Builder) {
+    // サイケデリックトランス: 合いの手はズワップ (音程が一気に落ちる効果音) を和音の高さで鳴らす
+    b.track(
+        "orch",
+        synth(Preset::PsyZap, |_| {}),
+        0.12,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 300.0,
+                high: -2.0,
+                high_freq: 6000.0
+            }),
+            sidechain(3.0, 4.0, 2.0, 100.0),
+            tail(0.75, 0.15),
+        ],
+        (Follow::Chord, 0),
+    );
+}

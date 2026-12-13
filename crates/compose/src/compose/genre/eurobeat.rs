@@ -6,7 +6,7 @@ use super::{
     Lead, Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
     TransitionDef, lead_layers,
 };
-use crate::compose::sound::{adsr, synth, vibrato};
+use crate::compose::sound::{adsr, synth, tail, vibrato};
 use crate::compose::sound::{amp, copy_notes, echo, fx, hp, move_secs, sidechain, swap_inst};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
@@ -248,6 +248,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         drop: None,
         build: None,
         instruments: Some(instruments),
+        orch: Some(orch),
     },
 };
 
@@ -475,4 +476,34 @@ pub(super) fn euro_split_riff(b: &mut Builder, p: &Plan) {
     let core = lead_layers::euro_thick_core();
     swap_inst(b, "lead", core, EURO_SABI_VOL);
     // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ (今までの左右いっぱいのスーパーソー `lead_wide` も候補の 1 つ)
+}
+
+/// 合いの手の音 (`Hooks::orch`)
+fn orch(b: &mut Builder) {
+    // オーケストラヒット: 和音を 2 オクターブ半に重ねて 1 発 (follow: chord)。古い 8 bit サンプラーの粗さを crush で
+    // 足し (8 bit・2 サンプルのホールド = 24 kHz 相当を半分混ぜる)、その後のローパスで 4 kHz より上の量化ノイズを抑える。
+    // 共通の音色なので他のジャンルでも同じチェーンで使える
+    b.track(
+        "orch",
+        synth(Some(Preset::OrchHit), |_| {}),
+        // 旧 euro_orch_hit (0.1) と 1 発の RMS を揃える (低域が増え、減衰が速くなった分)
+        0.14,
+        0.0,
+        vec![
+            fx!(Crush {
+                bits: 8.0,
+                downsample: 2.0,
+                mix: 0.5
+            }),
+            fx!(Eq {
+                hp: 70.0,
+                mid2: 2.0,
+                mid2_freq: 1500.0,
+                lp: 5000.0
+            }),
+            sidechain(3.0, 4.0, 2.0, 100.0),
+            tail(0.75, 0.15),
+        ],
+        (Follow::Chord, 0),
+    );
 }

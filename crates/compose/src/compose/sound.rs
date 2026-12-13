@@ -877,6 +877,41 @@ fn drums(b: &mut Builder, g: &'static GenreDef, p: &Plan, rng: &mut Rng) -> Inst
 /// リバースシンバルの膨らみのカーブ (DrumParams::swell)
 pub(super) const REV_SWELL: f32 = 3.0;
 
+/// 変わり目の FX の尾: ディレイ
+pub(crate) fn tail(time: f32, mix: f32) -> FxSpec {
+    fx!(Delay {
+        time: time,
+        feedback: 0.35,
+        mix: mix,
+        lowcut: 300.0
+    })
+}
+/// 合いの手の音 (`Hooks::orch`): 90 年代のレイヴ / トランスのスタブ (ORCH5 のオーケストラヒット)
+pub(crate) fn rave_orch(b: &mut Builder) {
+    // EDM・トランス: 展開の直前の合いの手 (transition::orch_fills) だけ。90 年代のレイヴ / トランスのスタブ (ORCH5 の
+    // サンプルそのもの) として同じ音源と crush を使う。中域の持ち上げ (mid2) は無し。1 発の RMS はユーロビートと同じくらい
+    b.track(
+        "orch",
+        synth(Some(Preset::OrchHit), |_| {}),
+        0.14,
+        0.0,
+        vec![
+            fx!(Crush {
+                bits: 8.0,
+                downsample: 2.0,
+                mix: 0.5
+            }),
+            fx!(Eq {
+                hp: 70.0,
+                lp: 5000.0
+            }),
+            sidechain(3.0, 4.0, 2.0, 100.0),
+            tail(0.75, 0.15),
+        ],
+        (Follow::Chord, 0),
+    );
+}
+
 /// 変わり目の FX のトラック (配置は transition.rs)。リバーブは使わない (1 曲のリバーブの本数を増やさない):
 /// 逆再生はそれ自体が膨らむ形なので幅だけ、インパクト・リフターはディレイで尾を引かせる。
 /// チップチューンは LFSR ノイズのスイープだけ
@@ -905,14 +940,6 @@ fn fx_tracks(b: &mut Builder, g: &'static GenreDef, bpm: f64) {
         }
         return;
     }
-    let tail = |time: f32, mix: f32| {
-        fx!(Delay {
-            time: time,
-            feedback: 0.35,
-            mix: mix,
-            lowcut: 300.0
-        })
-    };
     // リバースシンバル: クラッシュを逆再生。長さは 2 拍〜4 小節 (transition.rs の rev_lens) なので、どの長さでも同じ形に
     // なるよう膨らみのカーブ (swell: 位置 x で x^3 倍、減衰は音長ぶん伸ばす) で後半に立ち上げる。前半はほぼ聞こえず (30% で -34 dB)、
     // 中盤からなめらかに大きくなる (以前の 1.5 は頭で急に立ち上がり、半分で -12 dB と前半から聞こえていた)
@@ -1008,96 +1035,9 @@ fn fx_tracks(b: &mut Builder, g: &'static GenreDef, bpm: f64) {
         ],
         none,
     );
-    if g.family == Family::Euro {
-        // オーケストラヒット: 和音を 2 オクターブ半に重ねて 1 発 (follow: chord)。古い 8 bit サンプラーの粗さを crush で
-        // 足し (8 bit・2 サンプルのホールド = 24 kHz 相当を半分混ぜる)、その後のローパスで 4 kHz より上の量化ノイズを抑える。
-        // 共通の音色なので他のジャンルでも同じチェーンで使える
-        b.track(
-            "orch",
-            synth(Some(Preset::OrchHit), |_| {}),
-            // 旧 euro_orch_hit (0.1) と 1 発の RMS を揃える (低域が増え、減衰が速くなった分)
-            0.14,
-            0.0,
-            vec![
-                fx!(Crush {
-                    bits: 8.0,
-                    downsample: 2.0,
-                    mix: 0.5
-                }),
-                fx!(Eq {
-                    hp: 70.0,
-                    mid2: 2.0,
-                    mid2_freq: 1500.0,
-                    lp: 5000.0
-                }),
-                sidechain(3.0, 4.0, 2.0, 100.0),
-                tail(0.75, 0.15),
-            ],
-            (Follow::Chord, 0),
-        );
-    } else if matches!(g.genre, Genre::Edm | Genre::Trance) {
-        // EDM・トランス: 展開の直前の合いの手 (transition::orch_fills) だけ。90 年代のレイヴ / トランスのスタブ (ORCH5 の
-        // サンプルそのもの) として同じ音源と crush を使う。中域の持ち上げ (mid2) は無し。1 発の RMS はユーロビートと同じくらい
-        b.track(
-            "orch",
-            synth(Some(Preset::OrchHit), |_| {}),
-            0.14,
-            0.0,
-            vec![
-                fx!(Crush {
-                    bits: 8.0,
-                    downsample: 2.0,
-                    mix: 0.5
-                }),
-                fx!(Eq {
-                    hp: 70.0,
-                    lp: 5000.0
-                }),
-                sidechain(3.0, 4.0, 2.0, 100.0),
-                tail(0.75, 0.15),
-            ],
-            (Follow::Chord, 0),
-        );
-    } else if g.genre == Genre::NuDisco {
-        // ニューディスコ: ストリングスのヒット (ディスコの定番のスタブ)。パッドと同じストリングスマシンを立ち上がり 5 ms・
-        // 減衰 0.15 秒・サステイン 0 の短いスタッカートにし、1 オクターブ下の根音の濁りはハイパスで抜く。1 発の RMS は
-        // ユーロビートのオケヒと揃える (0.12 では 6 dB 小さく、合いの手の小節の帯域がほぼ増えなかった)
-        b.track(
-            "orch",
-            synth(Some(Preset::DiscoStrings), |s| {
-                (s.attack, s.decay, s.sustain, s.release) = (0.005, 0.15, 0.0, 0.12);
-            }),
-            0.22,
-            0.0,
-            vec![
-                fx!(Eq {
-                    hp: 200.0,
-                    mid2: -2.0,
-                    mid2_freq: 3500.0
-                }),
-                sidechain(3.0, 4.0, 2.0, 100.0),
-                tail(0.75, 0.15),
-            ],
-            (Follow::Chord, 0),
-        );
-    } else if g.genre == Genre::Psytrance {
-        // サイケデリックトランス: 合いの手はズワップ (音程が一気に落ちる効果音) を和音の高さで鳴らす
-        b.track(
-            "orch",
-            synth(Some(Preset::PsyZap), |_| {}),
-            0.12,
-            0.0,
-            vec![
-                fx!(Eq {
-                    hp: 300.0,
-                    high: -2.0,
-                    high_freq: 6000.0
-                }),
-                sidechain(3.0, 4.0, 2.0, 100.0),
-                tail(0.75, 0.15),
-            ],
-            (Follow::Chord, 0),
-        );
+    // 展開の直前の合いの手 (transition::orch_fills) の音 (無いジャンルは合いの手も無い)
+    if let Some(f) = g.hooks.orch {
+        f(b);
     }
     // ウインドチャイム: 上昇 (小節頭に向けて鳴らす) と下降 (小節頭から)。棒の数・音域・高さ・余韻をジャンルで変える
     // 高さは以前 (house -2 / trance 0 / EDM 2 / techno -5 / deep house -4 / euro 3) から 4 半音下げた (一番高い棒が 4〜6 kHz に収まり、

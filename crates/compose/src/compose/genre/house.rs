@@ -271,6 +271,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         drop: Some(drop),
         build: None,
         instruments: Some(instruments),
+        orch: None,
     },
 };
 

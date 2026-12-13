@@ -265,6 +265,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         build: None,
         // 鍵盤・パッドは dubstep.rs の合成の音色で作る
         instruments: None,
+        orch: None,
     },
 };
 

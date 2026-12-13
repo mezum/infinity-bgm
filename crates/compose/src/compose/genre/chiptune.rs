@@ -225,6 +225,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         build: None,
         // チップ音源の統一感を保つ
         instruments: None,
+        orch: None,
     },
 };
 

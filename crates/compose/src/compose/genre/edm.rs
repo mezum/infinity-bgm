@@ -7,7 +7,7 @@ use super::{
     Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::compose::Rng;
-use crate::compose::sound::{BELL_LP, adsr, synth, vibrato};
+use crate::compose::sound::{BELL_LP, adsr, rave_orch, synth, vibrato};
 use crate::compose::sound::{amp, copy_notes, sidechain, swap_inst};
 use crate::score::Follow;
 use crate::score::Instrument;
@@ -256,6 +256,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         drop: Some(drop),
         build: None,
         instruments: Some(instruments),
+        orch: Some(rave_orch),
     },
 };
 
