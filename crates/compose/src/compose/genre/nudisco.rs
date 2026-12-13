@@ -284,6 +284,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         rework: None,
+        arranged: Some(arranged),
     },
 };
 
@@ -670,3 +671,8 @@ const PATTERNS: &[(&str, &str)] = &[
         ".:16 . x@70 x . . x@70 x@90 . . x@70 x . . x@70 x@90",
     ),
 ];
+
+/// 9 度の押しのスタブを、ぶつかる小節だけ 7 度に替える (ディープハウスと同じ。`Hooks::arranged`)
+fn arranged(b: &mut Builder, p: &Plan) {
+    super::deephouse::safe_ninths(b, p, "nd9_");
+}

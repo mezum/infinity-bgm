@@ -275,6 +275,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         rework: None,
+        arranged: Some(arranged),
     },
 };
 
@@ -632,4 +633,9 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         ],
         (Follow::None, lo),
     );
+}
+
+/// 9 度を積んだスタブを、主旋律・ベースとぶつかる小節だけ 7 度に替える (`Hooks::arranged`)
+fn arranged(b: &mut Builder, p: &Plan) {
+    safe_ninths(b, p, "dstab_");
 }

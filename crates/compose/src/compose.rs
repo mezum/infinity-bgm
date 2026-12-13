@@ -451,11 +451,8 @@ pub fn generate_def(genre: &'static GenreDef, seed: u64, opts: &Options) -> Scor
     plan.peaks = peaks(&plan, &mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
-    if genre.genre == Genre::DeepHouse {
-        genre::deephouse::safe_ninths(&mut b, &plan, "dstab_");
-    }
-    if genre.genre == Genre::NuDisco {
-        genre::deephouse::safe_ninths(&mut b, &plan, "nd9_");
+    if let Some(f) = genre.hooks.arranged {
+        f(&mut b, &plan);
     }
     layer_low(&mut b, &plan);
     harmonize(&b, &plan, &harm, &mut mel);
