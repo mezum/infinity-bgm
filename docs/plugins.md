@@ -1829,6 +1829,8 @@ genres:
   - 4.1.19 と同じ。プラグインが無いときは baseline 256・Endless・330 曲すべて一致。
   - `-p ibgm-core` の plugins、`-p ibgm-player` の genre・resume・endless・supplier・chain、アプリの resume・plugin・genre のテストを流した。
   - Windows の check も流した。
+  - `bench` は main と交互に回した。負荷 2 前後で 28.1x (main) → 28.2x。
+    負荷の高い間 (統括の全テスト中) は、24.3x・26.6x → 21.4x・24.0x と揺れた。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
