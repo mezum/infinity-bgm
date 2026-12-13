@@ -252,6 +252,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         mixed: None,
         finish: None,
         verse: Some(verse),
+        drop: Some(drop),
     },
 };
 
@@ -264,4 +265,13 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.sweep("arp", "filter.cutoff", a, n, 500.0, 4000.0);
     b.put("pad", pad, a, n);
     b.hold("pad", "filter.cutoff", a, 2500.0);
+}
+
+/// ドロップの上物 (`Hooks::drop`)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
+    let k = &p.kit;
+    let (a, n) = (s.at, s.bars);
+    b.put("chords", k.chords, a, n);
+    b.put("arp", k.arp, a, n);
+    b.hold("arp", "filter.cutoff", a, 5000.0);
 }

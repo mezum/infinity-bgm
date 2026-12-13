@@ -151,6 +151,9 @@ pub(crate) struct Hooks {
     pub(crate) finish: Option<fn(&mut Score, &Plan)>,
     /// ダンス系のヴァースの上物 (コード・パッド・アルペジオ)。None は既定 (コードとパッド)
     pub(crate) verse: Option<fn(&mut Builder, &Plan, &Sec)>,
+    /// ダンス系のドロップ・リフの上物 (引数は山のブロックの頭)。None は既定 (コード・パッド・アルペジオ)
+    #[allow(clippy::type_complexity)]
+    pub(crate) drop: Option<fn(&mut Builder, &Plan, &Sec, Option<u32>)>,
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める

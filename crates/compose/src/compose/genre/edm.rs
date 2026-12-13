@@ -1,10 +1,10 @@
 //! ジャンル edm の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
-    Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
-    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion, KickTune, Lift,
-    Mo, Motion, OFF2, OutroKind, Part, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
-    TransitionDef, Valley, lead_layers,
+    Arc, ArrangeDef, Backbeat, Builder, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef,
+    GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, Inversion,
+    KickTune, Lift, Mo, Motion, OFF2, OutroKind, Part, Perc, Plan, ProgDef, RhythmDef, Sec,
+    SoundDef, Tease, Tex, TransitionDef, Valley, lead_layers,
 };
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -243,5 +243,27 @@ pub(super) const DEF: GenreDef = GenreDef {
         mixed: None,
         finish: None,
         verse: None,
+        drop: Some(drop),
     },
 };
+
+/// ドロップの上物 (`Hooks::drop`)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
+    let k = &p.kit;
+    let (a, n, e) = (s.at, s.bars, s.end());
+    let half = n / 2;
+    // 後半から入れる (最高音が前半にあればそのブロックから)。最後のドロップは頭から (最も厚い山にする)
+    let last = p
+        .secs
+        .iter()
+        .rfind(|x| x.part == super::Part::Drop)
+        .is_some_and(|x| x.at == a);
+    let ca = if last {
+        a
+    } else {
+        cb.map_or(a + half, |c| c.min(a + half))
+    };
+    b.put("chords", k.chords, ca, e - ca);
+    b.put("arp", k.arp, ca, e - ca);
+    b.hold("arp", "filter.cutoff", a, 4000.0);
+}

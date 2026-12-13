@@ -4020,86 +4020,21 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.hold("pad", "filter.cutoff", a, 3000.0);
             }
             let cb = climax_block(b, p, s);
-            match g.genre {
-                Genre::House => b.put("chords", k.chords, a, n),
-                // ニューディスコ: 鍵盤の刻みとギターを開き切ったフィルタで頭から、ストリングスの白玉 (最後のドロップは
-                // 駆け上がりも)
-                Genre::NuDisco => genre::nudisco::drop(b, p, s, cb),
-                // サイケデリックトランス: 主のシーケンスを開いて頭から、副のシーケンス (掛け合い) は後半から
-                Genre::Psytrance => genre::psytrance::drop(b, p, s, cb),
-                // ダブステップ: まばらなコードは頭から。パッドは少し暗く (山のブロックだけ climax_block が開く)
-                Genre::Dubstep => {
-                    b.put("chords", k.chords, a, n);
-                    if cb != Some(a) {
-                        b.hold("pad", "filter.cutoff", a, 2000.0);
-                    }
+            if let Some(f) = g.hooks.drop {
+                f(b, p, s, cb);
+            } else {
+                b.put("chords", k.chords, a, n);
+                b.put("pad", pad, a, n);
+                if cb != Some(a) {
+                    b.hold("pad", "filter.cutoff", a, 4000.0);
                 }
-                // ディープハウス: スタブは頭から。パッドは暗いまま (山のブロックだけ climax_block が開く)
-                Genre::DeepHouse => {
-                    b.put("chords", k.chords, a, n);
-                    if cb != Some(a) {
-                        b.hold("pad", "filter.cutoff", a, 1400.0);
-                    }
-                }
-                Genre::Trance => {
-                    b.put("chords", k.chords, a, n);
-                    b.put("arp", k.arp, a, n);
-                    b.hold("arp", "filter.cutoff", a, 5000.0);
-                }
-                // テクノ: スタブは頭から。アルペジオは後半から (最後のドロップは頭から)、フィルタを開いていく。
-                // アシッドのベースはドロップの間に少しずつ開く
-                Genre::Techno => {
-                    let last = p
-                        .secs
-                        .iter()
-                        .rfind(|x| x.part == Drop)
-                        .is_some_and(|x| x.at == a);
-                    b.put("chords", k.chords, a, n);
-                    b.hold("chords", "filter.cutoff", a, 1600.0);
-                    let ca = if last {
-                        a
-                    } else {
-                        cb.map_or(a + half, |c| c.min(a + half))
-                    };
-                    b.put("arp", k.arp, ca, e - ca);
-                    b.sweep("arp", "filter.cutoff", ca, e - ca, 1200.0, 4500.0);
-                    if k.bass == "bass_acid" {
-                        b.sweep("bass", "filter.cutoff", a, n, 300.0, 1100.0);
-                        if e <= p.bars {
-                            b.hold("bass", "filter.cutoff", e, 300.0);
-                        }
-                    }
-                }
-                Genre::Edm => {
-                    // 後半から入れる (最高音が前半にあればそのブロックから)。最後のドロップは頭から (最も厚い山にする)
-                    let last = p
-                        .secs
-                        .iter()
-                        .rfind(|x| x.part == Drop)
-                        .is_some_and(|x| x.at == a);
-                    let ca = if last {
-                        a
-                    } else {
-                        cb.map_or(a + half, |c| c.min(a + half))
-                    };
-                    b.put("chords", k.chords, ca, e - ca);
-                    b.put("arp", k.arp, ca, e - ca);
-                    b.hold("arp", "filter.cutoff", a, 4000.0);
-                }
-                _ => {
-                    b.put("chords", k.chords, a, n);
-                    b.put("pad", pad, a, n);
-                    if cb != Some(a) {
-                        b.hold("pad", "filter.cutoff", a, 4000.0);
-                    }
-                    let ha = if s.idx > 0 || s.part == Riff {
-                        a
-                    } else {
-                        a + half
-                    };
-                    if s.part == Drop {
-                        b.put("arp", k.arp, ha, e - ha);
-                    }
+                let ha = if s.idx > 0 || s.part == Riff {
+                    a
+                } else {
+                    a + half
+                };
+                if s.part == Drop {
+                    b.put("arp", k.arp, ha, e - ha);
                 }
             }
             // リードのディレイ: ドロップ中は控えめ、最後の小節の後半で「投げる」

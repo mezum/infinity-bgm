@@ -259,11 +259,19 @@ pub(super) const DEF: GenreDef = GenreDef {
         mixed: None,
         finish: None,
         verse: Some(verse),
+        drop: Some(drop),
     },
 };
 
 /// ヴァースの上物 (`Hooks::verse`)
 fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n) = (s.at, s.bars);
+    b.put("chords", k.chords, a, n);
+}
+
+/// ドロップの上物 (`Hooks::drop`)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     let k = &p.kit;
     let (a, n) = (s.at, s.bars);
     b.put("chords", k.chords, a, n);

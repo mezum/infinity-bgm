@@ -279,6 +279,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         mixed: None,
         finish: Some(finish),
         verse: Some(verse),
+        drop: Some(drop),
     },
 };
 
@@ -658,4 +659,14 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.hold("pad", "filter.cutoff", a, 900.0);
     let ca = if n > 8 { a + half } else { a };
     b.put("chords", k.chords, ca, e - ca);
+}
+
+/// ディープハウス: スタブは頭から。パッドは暗いまま (山のブロックだけ climax_block が開く) (`Hooks::drop`)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
+    let k = &p.kit;
+    let (a, n) = (s.at, s.bars);
+    b.put("chords", k.chords, a, n);
+    if cb != Some(a) {
+        b.hold("pad", "filter.cutoff", a, 1400.0);
+    }
 }

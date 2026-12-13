@@ -258,6 +258,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         mixed: Some(bass_lead),
         finish: None,
         verse: Some(verse),
+        drop: Some(drop),
     },
 };
 
@@ -1314,4 +1315,14 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.hold("pad", "filter.cutoff", a, 1200.0);
     let ca = if n > 8 { a + half } else { a };
     b.put("chords", k.chords, ca, e - ca);
+}
+
+/// ダブステップ: まばらなコードは頭から。パッドは少し暗く (山のブロックだけ climax_block が開く) (`Hooks::drop`)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
+    let k = &p.kit;
+    let (a, n) = (s.at, s.bars);
+    b.put("chords", k.chords, a, n);
+    if cb != Some(a) {
+        b.hold("pad", "filter.cutoff", a, 2000.0);
+    }
 }

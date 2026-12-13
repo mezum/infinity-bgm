@@ -267,6 +267,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         mixed: None,
         finish: Some(finish),
         verse: Some(verse),
+        drop: Some(drop),
     },
 };
 
@@ -715,4 +716,32 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.sweep("pad", "filter.cutoff", a, n, 500.0, 2200.0);
     b.put("chords", k.chords, a + half, n - half);
     b.sweep("chords", "filter.cutoff", a + half, n - half, 500.0, 1300.0);
+}
+
+/// テクノ: スタブは頭から。アルペジオは後半から (最後のドロップは頭から)、フィルタを開いていく。
+/// アシッドのベースはドロップの間に少しずつ開く (`Hooks::drop`)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
+    let k = &p.kit;
+    let (a, n, e) = (s.at, s.bars, s.end());
+    let half = n / 2;
+    let last = p
+        .secs
+        .iter()
+        .rfind(|x| x.part == super::Part::Drop)
+        .is_some_and(|x| x.at == a);
+    b.put("chords", k.chords, a, n);
+    b.hold("chords", "filter.cutoff", a, 1600.0);
+    let ca = if last {
+        a
+    } else {
+        cb.map_or(a + half, |c| c.min(a + half))
+    };
+    b.put("arp", k.arp, ca, e - ca);
+    b.sweep("arp", "filter.cutoff", ca, e - ca, 1200.0, 4500.0);
+    if k.bass == "bass_acid" {
+        b.sweep("bass", "filter.cutoff", a, n, 300.0, 1100.0);
+        if e <= p.bars {
+            b.hold("bass", "filter.cutoff", e, 300.0);
+        }
+    }
 }
