@@ -1009,10 +1009,14 @@ impl TrackRt {
     /// 音源 → fx を通し、結果を sc[me] に書く (volume / pan は mix で掛ける)
     fn process(&mut self, pos: u64, n: usize, ctx: &Ctx, sc: &mut [ScBuf], me: usize) {
         let [mut bl, mut br] = [[0f32; CTRL]; 2];
-        for i in 0..n {
+        // 音源はノートのイベントの位置で区切ってブロックで描く
+        let mut i = 0;
+        while i < n {
             let f = pos + i as u64;
+            let mut end = n;
             while let Some(e) = self.events.get(self.ei) {
                 if e.frame > f {
+                    end = end.min((e.frame - pos) as usize);
                     break;
                 }
                 match e.ev {
@@ -1028,7 +1032,10 @@ impl TrackRt {
                 }
                 self.ei += 1;
             }
-            (bl[i], br[i]) = self.inst.next();
+            self.inst.render(&mut bl[i..end], &mut br[i..end]);
+            i = end;
+        }
+        for i in 0..n {
             if self.gi != 1.0 || self.input != 1.0 {
                 self.gi += (self.input - self.gi) * 0.004;
                 if (self.gi - self.input).abs() < 1e-4 {
@@ -1613,5 +1620,222 @@ mod tests {
                 println!("| {kit} | {kind} | {m:.1} | {o:.1} | {h:.1} |");
             }
         }
+    }
+
+    /// 一時: オシレータを trait に移した描画 (ブロック) が、移す前の 1 サンプルずつの描画とビット一致すること (段 3 の区切り A)
+    #[test]
+    fn osc_trait_matches_legacy() {
+        use crate::synth::{
+            EnvCurve, FilterMode, Inst, ModDst, ModRoute, ModSrc, SynthParams, Wave,
+        };
+        const W: [Wave; 10] = [
+            Wave::Sine,
+            Wave::Saw,
+            Wave::Square,
+            Wave::Pulse,
+            Wave::Triangle,
+            Wave::Noise,
+            Wave::Lfsr,
+            Wave::Fm,
+            Wave::Ks,
+            Wave::Tri4,
+        ];
+        let mut rs = 0x1234_5678u32;
+        let mut rnd = move || {
+            rs ^= rs << 13;
+            rs ^= rs >> 17;
+            rs ^= rs << 5;
+            rs
+        };
+        let sr = 48000.0;
+        let mut cases = 0;
+        let mut nan = 0;
+        for case in 0..400 {
+            let mut p = SynthParams::default();
+            p.osc = W[case % 10];
+            p.unison = [1, 1, 3, 7, 16][rnd() as usize % 5];
+            p.detune = (rnd() % 100) as f32 / 200.0;
+            p.detune_shape = [1.0, 1.45, 0.7][rnd() as usize % 3];
+            p.spread = (rnd() % 100) as f32 / 100.0;
+            p.uni_mix = (rnd() % 100) as f32 / 100.0;
+            p.voices = [1, 2, 4, 8][rnd() as usize % 4];
+            p.glide = [0.0, 0.03][rnd() as usize % 2];
+            p.duty = 0.1 + (rnd() % 80) as f32 / 100.0;
+            p.attack = [0.001, 0.02][rnd() as usize % 2];
+            p.decay = 0.1 + (rnd() % 50) as f32 / 100.0;
+            p.sustain = (rnd() % 100) as f32 / 100.0;
+            p.release = [0.01, 0.2][rnd() as usize % 2];
+            p.curve = [EnvCurve::Exp, EnvCurve::Lin][rnd() as usize % 2];
+            p.osc2 = W[rnd() as usize % 10];
+            p.osc2_level = [0.0, 0.3][rnd() as usize % 2];
+            p.osc2_pitch = (rnd() % 24) as f32 - 12.0 + 0.07;
+            p.sub_wave = W[rnd() as usize % 10];
+            p.sub = [0.0, 0.4][rnd() as usize % 2];
+            p.noise = [0.0, 0.2][rnd() as usize % 2];
+            p.noise_decay = [0.0, 0.05][rnd() as usize % 2];
+            p.noise_floor = [0.0, 0.3][rnd() as usize % 2];
+            p.fm_ratio = [1.0, 2.0, 3.5][rnd() as usize % 3];
+            p.fm_index = (rnd() % 40) as f32 / 10.0;
+            p.ks_damp = (rnd() % 100) as f32 / 100.0;
+            p.filter.mode = [
+                FilterMode::Off,
+                FilterMode::Lp,
+                FilterMode::Hp,
+                FilterMode::Bp,
+            ][rnd() as usize % 4];
+            p.filter.env = (rnd() % 40) as f32 / 10.0;
+            p.filter.lfo_depth = [0.0, 0.5][rnd() as usize % 2];
+            if rnd() % 3 == 0 {
+                p.arp = vec![0, 4, 7];
+            }
+            let src = [
+                ModSrc::Lfo1,
+                ModSrc::Lfo2,
+                ModSrc::Env2,
+                ModSrc::Velocity,
+                ModSrc::Keytrack,
+                ModSrc::Random,
+            ];
+            let dst = [
+                ModDst::Pitch,
+                ModDst::Pw,
+                ModDst::Cutoff,
+                ModDst::Amp,
+                ModDst::Pan,
+                ModDst::Fm,
+                ModDst::Decay,
+                ModDst::Detune,
+            ];
+            for _ in 0..rnd() % 4 {
+                p.mods.push(ModRoute {
+                    src: src[rnd() as usize % 6],
+                    dst: dst[rnd() as usize % 8],
+                    depth: (rnd() % 200) as f32 / 100.0 - 1.0,
+                });
+            }
+            p.lfo1.rate = 3.0;
+            p.lfo2.sync = 0.5;
+            p.lfo1.delay = 0.1;
+            if p.osc == Wave::Pulse && rnd() % 2 == 0 {
+                p.pw_steps = 8;
+            }
+            // 変わることが分かっている組み合わせ (docs/plugins.md の段 3 の記録): ノイズのオシレータとノイズの同時使用、
+            // 段階的なデューティと osc2 の pulse
+            if p.osc == Wave::Noise {
+                p.noise = 0.0;
+            }
+            if p.pw_steps > 0 && p.osc2 == Wave::Pulse {
+                p.osc2 = Wave::Saw;
+            }
+            let spec = crate::score::Instrument::Synth(p.clone());
+            let seed = rnd();
+            let mut a = Inst::new(&spec, seed, sr);
+            let mut b = Inst::new(&spec, seed, sr);
+            // イベント: 和音・レガート・重なり・奪い合い
+            let total = 48000usize * 2;
+            let mut evs: Vec<(usize, Option<(u32, f32, bool)>, u32)> = vec![];
+            let mut f = 0usize;
+            let mut id = 0u32;
+            while f < total - 4000 {
+                id += 1;
+                let len = 500 + rnd() as usize % 12000;
+                let midi = 36.0 + (rnd() % 48) as f32 + [0.0, 0.5][rnd() as usize % 2];
+                evs.push((f, Some((id, midi, rnd() % 3 == 0)), id));
+                evs.push((f + len, None, id));
+                f += [0, 1, 37, 700, 3000][rnd() as usize % 5];
+            }
+            evs.sort_by_key(|e| (e.0, e.1.is_none()));
+            let names = [
+                "duty",
+                "fm_index",
+                "fm_ratio",
+                "ks_damp",
+                "detune",
+                "osc2_level",
+                "sub",
+                "noise",
+                "filter.cutoff",
+                "osc2_pitch",
+            ];
+            let (mut oa, mut ob) = (vec![0f32; 2 * total], vec![0f32; 2 * total]);
+            let (mut ea, mut eb) = (0, 0);
+            let mut pos = 0;
+            while pos < total {
+                let ctx = Ctx {
+                    sr,
+                    spb: if pos < total / 2 { 24000.0 } else { 19200.0 },
+                    beat: pos as f64 / 24000.0,
+                    frame: pos as u64,
+                };
+                if rnd() % 8 == 0 {
+                    let k = names[rnd() as usize % names.len()];
+                    let k = if p.osc == Wave::Noise && k == "noise" {
+                        "sub"
+                    } else {
+                        k
+                    };
+                    let v = (rnd() % 1000) as f32 / 1000.0
+                        * if k == "filter.cutoff" { 5000.0 } else { 1.2 };
+                    a.set(k, v);
+                    b.set(k, v);
+                }
+                a.control(&ctx);
+                b.control(&ctx);
+                let end = (pos + CTRL).min(total);
+                // 移す前: 1 サンプルずつ
+                for fr in pos..end {
+                    while ea < evs.len() && evs[ea].0 <= fr {
+                        match evs[ea].1 {
+                            Some((id, midi, legato)) => {
+                                a.note_on(id, Some(midi), 0.8, legato, 1000, 0)
+                            }
+                            None => a.note_off(evs[ea].2),
+                        }
+                        ea += 1;
+                    }
+                    (oa[2 * fr], oa[2 * fr + 1]) = a.next();
+                }
+                // 移した後: イベントとばらした長さで区切ったブロック
+                let mut fr = pos;
+                while fr < end {
+                    let mut stop = (fr + 1 + rnd() as usize % CTRL).min(end);
+                    while eb < evs.len() && evs[eb].0 <= fr {
+                        match evs[eb].1 {
+                            Some((id, midi, legato)) => {
+                                b.note_on(id, Some(midi), 0.8, legato, 1000, 0)
+                            }
+                            None => b.note_off(evs[eb].2),
+                        }
+                        eb += 1;
+                    }
+                    if eb < evs.len() {
+                        stop = stop.min(evs[eb].0);
+                    }
+                    let (mut l, mut r) = ([0f32; CTRL], [0f32; CTRL]);
+                    b.render(&mut l[..stop - fr], &mut r[..stop - fr]);
+                    for i in 0..stop - fr {
+                        (ob[2 * (fr + i)], ob[2 * (fr + i) + 1]) = (l[i], r[i]);
+                    }
+                    fr = stop;
+                }
+                pos = end;
+            }
+            let bad = oa
+                .iter()
+                .zip(&ob)
+                .position(|(x, y)| x != y && !(x.is_nan() && y.is_nan()));
+            assert!(
+                bad.is_none(),
+                "case {case} ({:?}) sample {:?}: {:?}",
+                p,
+                bad,
+                bad.map(|i| (oa[i], ob[i]))
+            );
+            assert!(oa.iter().any(|x| *x != 0.0), "case {case}: 無音");
+            cases += 1;
+            nan += oa.iter().any(|x| x.is_nan()) as usize;
+        }
+        eprintln!("NaN を含む: {nan} / 400");
+        assert_eq!(cases, 400);
     }
 }

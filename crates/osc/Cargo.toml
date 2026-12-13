@@ -1,0 +1,9 @@
+[package]
+name = "ibgm-osc"
+version = "0.1.0"
+edition = "2024"
+# 組み込みのオシレータ (docs/plugins.md 3.2.1、段 3)。第三者のプラグインと同じく SDK (と共有の部品) だけで書く
+
+[dependencies]
+ibgm-sdk.workspace = true
+ibgm-dsp.workspace = true

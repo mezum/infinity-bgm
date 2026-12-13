@@ -16,6 +16,15 @@ macro_rules! params {
                 }
                 true
             }
+
+            /// 名前で数値プロパティを読む (未知の名前なら None)
+            #[allow(dead_code)]
+            pub fn get(&self, name: &str) -> Option<f32> {
+                match name {
+                    $(stringify!($f) => Some(self.$f),)*
+                    _ => None,
+                }
+            }
         }
     };
 }

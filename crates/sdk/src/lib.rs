@@ -1,6 +1,7 @@
 //! infinity-bgm のプラグインの SDK (docs/plugins.md 2.1)。第三者のプラグインはこのクレートだけに依存し、本体のソースを触らずに書く。
 //!
-//! いまあるのはエフェクトだけ ([`EffectKind`]・[`Effect`])。書き方は docs/plugins.md の「エフェクトプラグインの書き方」。
+//! エフェクト ([`EffectKind`]・[`Effect`]。書き方は docs/plugins.md の「エフェクトプラグインの書き方」) と、
+//! シンセのオシレータ ([`OscKind`]・[`Osc`]。docs/plugins.md 3.2.1)。
 //!
 //! 守ること (決定性と、将来 WASM へ移すときにそのまま写せる形のため):
 //! - 時刻・`HashMap` の列挙順・大域の可変状態を使わない。テンポ・位置は [`Ctx`] で受け取る。
@@ -157,10 +158,59 @@ pub trait Effect: Send {
     fn process(&mut self, l: &mut [f32], r: &mut [f32], sc: Option<[&[f32]; 2]>, ctx: &Ctx);
 }
 
+/// ユニゾンの本数の上限
+pub const MAX_UNISON: usize = 16;
+
+/// オシレータの種類 (シンセの `osc:`・`osc2:`・`sub_wave:` に書く名前ごとに 1 つ)。
+/// 本体のシンセがボイスごとに 1 つ作り、ブロックごとに [`Osc::render`] を呼ぶ (docs/plugins.md 3.2.1)
+pub trait OscKind: Send + Sync {
+    /// 譜面に書く名前。第三者は `作者/名前`、組み込みは接頭辞なし
+    fn name(&self) -> &str;
+    /// 種類のパラメータ (シンセの数値のプロパティの名前と既定値)。値は [`OscIn::params`] でこの並びで受け取る
+    fn params(&self) -> &[ParamDesc] {
+        &[]
+    }
+    /// 1 ボイスぶんの実行時のオシレータを作る (遅延線などの確保はここで)
+    fn create(&self, sr: f32) -> Box<dyn Osc>;
+}
+
+/// 1 ボイス・1 ブロックぶんのオシレータの入力。スライスの長さはどれもブロックの長さ n (`MAX_BLOCK` 以下)。
+/// 変調 (音程・デューティ比・FM の深さ) はサンプルごとの値で渡す。本体は制御ブロック (`CTRL`) ごとに値を変える
+pub struct OscIn<'a> {
+    /// ユニゾンの本数 (1〜`MAX_UNISON`)。ユニゾンを使わない種類は 1 本目だけ見ればよい
+    pub unison: usize,
+    /// サンプル s のユニゾン i 本目の位相の増分 (周期 / サンプル) は `inc[s * unison + i]` (長さ n × unison)
+    pub inc: &'a [f32],
+    /// 基音の位相の増分 (ユニゾンのデチューンを含まない)
+    pub base: &'a [f32],
+    /// デューティ比 (0.05〜0.95)
+    pub duty: &'a [f32],
+    /// 真なら duty の変化を 1 本目の周期の頭で反映する (段階的なデューティ。途中で幅が跳ぶとクリックになるため)
+    pub stepped: bool,
+    /// FM の変調指数 (ラジアン)
+    pub fm: &'a [f32],
+    /// ユニゾンごとの左右の音量 (長さ unison)
+    pub gain: &'a [[f32; 2]],
+    /// [`OscKind::params`] の値 (この呼び出しの間は一定)
+    pub params: &'a [f32],
+}
+
+/// 実行時のオシレータ (1 ボイスぶんの状態)。入力が同じなら、ブロックの区切り方に関係なく同じ出力にする
+pub trait Osc: Send {
+    /// 鳴っていないボイスに音を割り当てたとき。phase はユニゾンごとの初期位相 (長さ unison)、
+    /// seed はボイスの乱数の種 (ノイズ系の初期値)
+    fn start(&mut self, phase: &[f32], seed: u32);
+    /// 発音ごと (`start` の後と、鳴っているボイスの奪い直し。レガートでは呼ばない)。seed は発音ごとの乱数の種
+    fn trigger(&mut self, _seed: u32) {}
+    /// l・r に足す (長さ n)
+    fn render(&mut self, l: &mut [f32], r: &mut [f32], m: &OscIn);
+}
+
 /// 名前で引く登録簿。プラグインのクレートは `pub fn register(r: &mut Registry) -> Result<(), String>` を公開する
 #[derive(Default)]
 pub struct Registry {
     effects: Vec<&'static dyn EffectKind>,
+    oscs: Vec<&'static dyn OscKind>,
 }
 
 impl Registry {
@@ -184,5 +234,18 @@ impl Registry {
     /// 登録順
     pub fn effects(&self) -> impl Iterator<Item = &'static dyn EffectKind> + '_ {
         self.effects.iter().copied()
+    }
+
+    /// 同じ名前の二重登録はエラー (後勝ちにしない)
+    pub fn add_osc(&mut self, kind: &'static dyn OscKind) -> Result<(), String> {
+        if self.osc(kind.name()).is_some() {
+            return Err(format!("オシレータ '{}' は登録済みです", kind.name()));
+        }
+        self.oscs.push(kind);
+        Ok(())
+    }
+
+    pub fn osc(&self, name: &str) -> Option<&'static dyn OscKind> {
+        self.oscs.iter().copied().find(|k| k.name() == name)
     }
 }

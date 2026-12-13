@@ -88,12 +88,14 @@ fx_spec_dispatch!(
     Ringmod(Ringmod) => "ringmod", Haas(Haas) => "haas", Notepan(Notepan) => "notepan",
 );
 
-/// エフェクトの登録簿 (大域。譜面の読み込み (serde) には文脈が無いので、どこからでも引ける形にする)。
-/// 組み込みの 17 種 (ibgm-fx) が先頭で、その後に本体に組み込むプラグインを登録する。同じ名前の二重登録はここでパニックする
+/// エフェクトとオシレータの登録簿 (大域。譜面の読み込み (serde) には文脈が無いので、どこからでも引ける形にする)。
+/// 組み込みの 17 種 (ibgm-fx)・オシレータ 10 種 (ibgm-osc) が先頭で、その後に本体に組み込むプラグインを登録する。
+/// 同じ名前の二重登録はここでパニックする
 pub fn registry() -> &'static Registry {
     static R: LazyLock<Registry> = LazyLock::new(|| {
         let mut r = Registry::new();
         ibgm_fx::register(&mut r).expect("組み込みのエフェクトの登録");
+        ibgm_osc::register(&mut r).expect("組み込みのオシレータの登録");
         fx_hardclip::register(&mut r).expect("fx-hardclip の登録");
         r
     });

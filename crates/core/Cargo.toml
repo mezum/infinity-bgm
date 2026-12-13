@@ -11,6 +11,7 @@ test-util = []
 ibgm-sdk.workspace = true
 ibgm-dsp.workspace = true
 ibgm-fx.workspace = true
+ibgm-osc.workspace = true
 # 本体に組み込むプラグイン (登録は fx.rs の registry)
 fx-hardclip.workspace = true
 serde.workspace = true
