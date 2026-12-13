@@ -100,5 +100,14 @@ pub(super) const DEF: GenreDef = GenreDef {
         // テクノはスタブ・アルペジオをスケール内の音だけにするので減和音を入れない
         dim: 0.0,
         sus: 0.35,
+        // サイケデリックトランス: 1 和音で溜める型が主。主題が 1 和音の持続なので、ドロップのループは少なめ
+        // (引き継ぐと 1 和音のままで「hold」と同じ形になる)
+        builds: &[
+            ("tonic pedal", 0.3),
+            ("subdominant hold", 0.1),
+            ("short loop", 0.25),
+            ("hold", 0.2),
+            ("drop loop", 0.15),
+        ],
     },
 };

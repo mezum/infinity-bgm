@@ -99,5 +99,17 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.15,
         sus: 0.35,
+        // ハウス: 1〜2 和音のヴァンプ、IV に留まる、ii–V、下降、クリシェ
+        builds: &[
+            ("rising", 0.15),
+            ("drop loop", 0.12),
+            ("hold", 0.1),
+            ("tonic pedal", 0.05),
+            ("subdominant hold", 0.15),
+            ("fifths", 0.12),
+            ("descending", 0.1),
+            ("cliche", 0.09),
+            ("short loop", 0.12),
+        ],
     },
 };

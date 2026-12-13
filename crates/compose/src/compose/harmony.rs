@@ -21,6 +21,8 @@ pub(crate) struct HarmonyDef {
     pub(crate) dim: f64,
     /// 曲ごとに sus を入れる確率 ([`sus_budget`])
     pub(crate) sus: f64,
+    /// ビルドの進行の型の重み ([`builds`])
+    pub(crate) builds: &'static [(&'static str, f64)],
 }
 
 /// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、
@@ -994,119 +996,7 @@ pub(super) fn builds(
     hook: &[String],
     rising: &[String],
 ) -> Builds {
-    let weights: &[(&str, f64)] = match g {
-        // ダブステップ: ビルドはドロップのループを引き継ぐか、ペダル・1 和音で溜める (ドロップの頭で解放)
-        Genre::Dubstep => &[
-            ("rising", 0.15),
-            ("drop loop", 0.25),
-            ("tonic pedal", 0.15),
-            ("hold", 0.15),
-            ("short loop", 0.1),
-            ("subdominant hold", 0.1),
-            ("descending", 0.1),
-        ],
-        // シンセウェーブ: プリコーラスらしく上がる・下がる進行が主 (歌もの風)。ドロップのループの引き継ぎも
-        Genre::Synthwave => &[
-            ("rising", 0.3),
-            ("drop loop", 0.2),
-            ("descending", 0.15),
-            ("subdominant hold", 0.15),
-            ("contrast", 0.1),
-            ("hold", 0.1),
-        ],
-        // EDM: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループをそのまま・短くして使う
-        Genre::Edm => &[
-            ("rising", 0.15),
-            ("tonic pedal", 0.12),
-            ("hold", 0.12),
-            ("dominant pedal", 0.08),
-            ("drop loop", 0.15),
-            ("short loop", 0.15),
-            ("accel", 0.08),
-            ("subdominant hold", 0.05),
-            ("descending", 0.05),
-            ("contrast", 0.05),
-        ],
-        // トランス: ブレイクのループを引き継ぐ・ペダル・加速
-        Genre::Trance => &[
-            ("rising", 0.15),
-            ("drop loop", 0.22),
-            ("tonic pedal", 0.1),
-            ("hold", 0.1),
-            ("short loop", 0.1),
-            ("accel", 0.1),
-            ("descending", 0.08),
-            ("contrast", 0.08),
-            ("subdominant hold", 0.07),
-        ],
-        // ハウス: 1〜2 和音のヴァンプ、IV に留まる、ii–V、下降、クリシェ
-        Genre::House => &[
-            ("rising", 0.15),
-            ("drop loop", 0.12),
-            ("hold", 0.1),
-            ("tonic pedal", 0.05),
-            ("subdominant hold", 0.15),
-            ("fifths", 0.12),
-            ("descending", 0.1),
-            ("cliche", 0.09),
-            ("short loop", 0.12),
-        ],
-        // ユーロビート・チップチューン: B メロらしい進行 (サブドミナント / vi 始まり、下降、ii–V、V で終わる)
-        Genre::Eurobeat => &[
-            ("rising", 0.25),
-            ("descending", 0.25),
-            ("contrast", 0.2),
-            ("subdominant hold", 0.1),
-            ("fifths", 0.1),
-            ("cliche", 0.1),
-        ],
-        // ニューディスコ: ii–V の連鎖 (5 度圏)・ドロップのループ・上昇・下降・クリシェ。ビルドでも和音を動かす
-        // (IV に留まる型は 16 小節のビルドでロングトーンが同じ音に張り付く)
-        Genre::NuDisco => &[
-            ("fifths", 0.25),
-            ("drop loop", 0.2),
-            ("rising", 0.25),
-            ("descending", 0.1),
-            ("short loop", 0.1),
-            ("cliche", 0.1),
-        ],
-        // ディープハウス: ヴァンプを崩さない (ドロップのループ・1 和音・IV に留まる) が主
-        Genre::DeepHouse => &[
-            ("drop loop", 0.25),
-            ("hold", 0.15),
-            ("subdominant hold", 0.2),
-            ("short loop", 0.15),
-            ("tonic pedal", 0.1),
-            ("fifths", 0.1),
-            ("rising", 0.05),
-        ],
-        // サイケデリックトランス: 1 和音で溜める型が主。主題が 1 和音の持続なので、ドロップのループは少なめ
-        // (引き継ぐと 1 和音のままで「hold」と同じ形になる)
-        Genre::Psytrance => &[
-            ("tonic pedal", 0.3),
-            ("subdominant hold", 0.1),
-            ("short loop", 0.25),
-            ("hold", 0.2),
-            ("drop loop", 0.15),
-        ],
-        // テクノ: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループを引き継ぐ
-        Genre::Techno => &[
-            // 属音のペダル (dominant pedal) は短調で長三和音の V になりスケール外の音が出るので使わない
-            ("tonic pedal", 0.26),
-            ("hold", 0.24),
-            ("drop loop", 0.2),
-            ("subdominant hold", 0.15),
-            ("short loop", 0.15),
-        ],
-        Genre::Chiptune => &[
-            ("rising", 0.3),
-            ("descending", 0.2),
-            ("contrast", 0.15),
-            ("fifths", 0.15),
-            ("subdominant hold", 0.1),
-            ("cliche", 0.1),
-        ],
-    };
+    let weights = g.def().harmony.builds;
     let head = hook[0].split_whitespace().next().unwrap().to_string();
     let first = *rng.weighted(weights);
     // ユーロビートの B メロはメロディを使い回すので同じ型

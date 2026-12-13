@@ -103,5 +103,15 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.1,
         sus: 0.35,
+        // ニューディスコ: ii–V の連鎖 (5 度圏)・ドロップのループ・上昇・下降・クリシェ。ビルドでも和音を動かす
+        // (IV に留まる型は 16 小節のビルドでロングトーンが同じ音に張り付く)
+        builds: &[
+            ("fifths", 0.25),
+            ("drop loop", 0.2),
+            ("rising", 0.25),
+            ("descending", 0.1),
+            ("short loop", 0.1),
+            ("cliche", 0.1),
+        ],
     },
 };

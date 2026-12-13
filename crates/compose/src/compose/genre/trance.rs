@@ -89,5 +89,17 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.08,
         sus: 0.45,
+        // トランス: ブレイクのループを引き継ぐ・ペダル・加速
+        builds: &[
+            ("rising", 0.15),
+            ("drop loop", 0.22),
+            ("tonic pedal", 0.1),
+            ("hold", 0.1),
+            ("short loop", 0.1),
+            ("accel", 0.1),
+            ("descending", 0.08),
+            ("contrast", 0.08),
+            ("subdominant hold", 0.07),
+        ],
     },
 };

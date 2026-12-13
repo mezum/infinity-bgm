@@ -93,5 +93,15 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.1,
         sus: 0.35,
+        // ディープハウス: ヴァンプを崩さない (ドロップのループ・1 和音・IV に留まる) が主
+        builds: &[
+            ("drop loop", 0.25),
+            ("hold", 0.15),
+            ("subdominant hold", 0.2),
+            ("short loop", 0.15),
+            ("tonic pedal", 0.1),
+            ("fifths", 0.1),
+            ("rising", 0.05),
+        ],
     },
 };

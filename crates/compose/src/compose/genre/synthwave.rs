@@ -102,5 +102,14 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.08,
         sus: 0.35,
+        // シンセウェーブ: プリコーラスらしく上がる・下がる進行が主 (歌もの風)。ドロップのループの引き継ぎも
+        builds: &[
+            ("rising", 0.3),
+            ("drop loop", 0.2),
+            ("descending", 0.15),
+            ("subdominant hold", 0.15),
+            ("contrast", 0.1),
+            ("hold", 0.1),
+        ],
     },
 };

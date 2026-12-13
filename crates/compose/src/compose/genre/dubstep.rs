@@ -87,5 +87,15 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.08,
         sus: 0.35,
+        // ダブステップ: ビルドはドロップのループを引き継ぐか、ペダル・1 和音で溜める (ドロップの頭で解放)
+        builds: &[
+            ("rising", 0.15),
+            ("drop loop", 0.25),
+            ("tonic pedal", 0.15),
+            ("hold", 0.15),
+            ("short loop", 0.1),
+            ("subdominant hold", 0.1),
+            ("descending", 0.1),
+        ],
     },
 };

@@ -93,5 +93,14 @@ pub(super) const DEF: GenreDef = GenreDef {
         // テクノはスタブ・アルペジオをスケール内の音だけにするので減和音を入れない
         dim: 0.0,
         sus: 0.35,
+        // テクノ: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループを引き継ぐ
+        builds: &[
+            // 属音のペダル (dominant pedal) は短調で長三和音の V になりスケール外の音が出るので使わない
+            ("tonic pedal", 0.26),
+            ("hold", 0.24),
+            ("drop loop", 0.2),
+            ("subdominant hold", 0.15),
+            ("short loop", 0.15),
+        ],
     },
 };

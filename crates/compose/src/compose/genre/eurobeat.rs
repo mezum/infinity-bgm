@@ -60,5 +60,14 @@ pub(super) const DEF: GenreDef = GenreDef {
         colors: &[("secondary dominant", 0.7), ("V+", 0.3)],
         dim: 0.08,
         sus: 0.3,
+        // ユーロビート・チップチューン: B メロらしい進行 (サブドミナント / vi 始まり、下降、ii–V、V で終わる)
+        builds: &[
+            ("rising", 0.25),
+            ("descending", 0.25),
+            ("contrast", 0.2),
+            ("subdominant hold", 0.1),
+            ("fifths", 0.1),
+            ("cliche", 0.1),
+        ],
     },
 };

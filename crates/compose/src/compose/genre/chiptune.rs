@@ -57,5 +57,13 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.15,
         sus: 0.35,
+        builds: &[
+            ("rising", 0.3),
+            ("descending", 0.2),
+            ("contrast", 0.15),
+            ("fifths", 0.15),
+            ("subdominant hold", 0.1),
+            ("cliche", 0.1),
+        ],
     },
 };

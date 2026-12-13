@@ -85,5 +85,18 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.1,
         sus: 0.45,
+        // EDM: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループをそのまま・短くして使う
+        builds: &[
+            ("rising", 0.15),
+            ("tonic pedal", 0.12),
+            ("hold", 0.12),
+            ("dominant pedal", 0.08),
+            ("drop loop", 0.15),
+            ("short loop", 0.15),
+            ("accel", 0.08),
+            ("subdominant hold", 0.05),
+            ("descending", 0.05),
+            ("contrast", 0.05),
+        ],
     },
 };
