@@ -1,6 +1,6 @@
 //! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, FormDef, GapFill, Genre, GenreDef, GenreId};
+use super::{Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -28,5 +28,19 @@ pub(super) const DEF: GenreDef = GenreDef {
         gap_fills: &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],
         long_swell: false,
         dance: None,
+    },
+    rhythm: RhythmDef {
+        // 裏打ち (オフビート) が基本。オクターブ系は時々
+        bass: &[
+            "bass_off",
+            "bass_off",
+            "bass_off",
+            "bass_off",
+            "bass_off",
+            "bass_off",
+            "bass_oct",
+            "bass_gallop",
+            "bass_oct16",
+        ],
     },
 };

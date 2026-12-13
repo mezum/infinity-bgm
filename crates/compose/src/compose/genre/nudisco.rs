@@ -1,6 +1,8 @@
 //! ジャンル nudisco の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, Valley};
+use super::{
+    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef, Valley,
+};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -65,5 +67,16 @@ pub(super) const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.1),
             ],
         }),
+    },
+    rhythm: RhythmDef {
+        // ニューディスコ: オクターブを跳ねるベースが主 (8 分の交互・16 分のシンコペーション・スラップ風)、時々ファンク
+        bass: &[
+            "bass_oct",
+            "bass_oct",
+            "bass_disco",
+            "bass_disco",
+            "bass_disco_slap",
+            "bass_funk",
+        ],
     },
 };

@@ -1,6 +1,8 @@
 //! ジャンル house の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, Valley};
+use super::{
+    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef, Valley,
+};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -63,5 +65,16 @@ pub(super) const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.05),
             ],
         }),
+    },
+    rhythm: RhythmDef {
+        bass: &[
+            "bass_house",
+            "bass_off",
+            "bass_tresillo",
+            "bass_funk",
+            "bass_pump",
+            "bass_acid",
+            "bass_off16",
+        ],
     },
 };

@@ -1,6 +1,8 @@
 //! ジャンル psytrance の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, Valley};
+use super::{
+    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef, Valley,
+};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -68,5 +70,15 @@ pub(super) const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.1),
             ],
         }),
+    },
+    rhythm: RhythmDef {
+        // サイケデリックトランス: KBBB と KBB (プログレッシブ寄り)、時々 8 分裏 (プログレッシブ・サイ)。どれもキックの拍を空ける
+        bass: &[
+            "bass_psy",
+            "bass_psy",
+            "bass_psy_prog",
+            "bass_psy_prog",
+            "bass_off",
+        ],
     },
 };

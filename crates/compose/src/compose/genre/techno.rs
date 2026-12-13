@@ -1,6 +1,8 @@
 //! ジャンル techno の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, Valley};
+use super::{
+    Arc, DanceForm, Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef, Valley,
+};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -61,5 +63,17 @@ pub(super) const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.1),
             ],
         }),
+    },
+    rhythm: RhythmDef {
+        // テクノ: 裏打ち・ローリング (16 分の裏)、時々アシッド
+        bass: &[
+            "bass_off",
+            "bass_techno",
+            "bass_techno",
+            "bass_roll",
+            "bass_acid",
+            "bass_acid",
+            "bass_off16",
+        ],
     },
 };

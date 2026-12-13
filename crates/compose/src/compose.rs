@@ -1725,71 +1725,71 @@ fn plan(genre: Genre, seed: u64, opts: &Options) -> Plan {
         // ダブステップ: まばらなコード (1 拍目 / 1 拍目と 2 拍目の裏 / 裏拍のスカンク)、リムの裏打ち / 3 連。
         // アルペジオは使わない
         Genre::Dubstep => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: rng.pick(&["dchord_one", "dchord_push", "dchord_skank"]),
             arp: "",
             perc: rng.pick(&["perc_dub", "perc_dub_trip"]),
         },
         // シンセウェーブ: ブラス / ポリシンセのスタブ、4 音の上行 / 8 分のアルペジオ、2・4 拍のタンバリン
         Genre::Synthwave => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: rng.pick(&["swstab_push", "swstab_eight", "brass"]),
             arp: rng.pick(&["arp_up", "arp_up", "arp_sw8"]),
             perc: rng.pick(&["perc_sw", "perc_sw2"]),
         },
         // ニューディスコ: クラビ / エレピの刻み (裏・16 分・9 度の押し)、ストリングスの駆け上がり、コンガ / タンバリン
         Genre::NuDisco => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: rng.pick(&["nd_comp_off", "nd_comp_16", "nd9_push"]),
             arp: rng.pick(&["fill_nd_run", "fill_nd_run32"]),
             perc: rng.pick(&["perc_disco", "perc_disco2", "perc_house"]),
         },
         Genre::House => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: rng.pick(&["stab", "stab_off"]),
             arp: "",
             perc: "perc_house",
         },
         Genre::Trance => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: "gate",
             arp: rng.pick(&["arp_updown", "arp_up", "arp_pedal", "arp_oct"]),
             perc: "perc_trance",
         },
         Genre::Edm => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: "pluck",
             arp: "arp_up",
             perc: "perc_tribal",
         },
         Genre::Eurobeat => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: "brass",
             arp: "harp",
             perc: "backbeat",
         },
         Genre::Techno => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: rng.pick(&["tstab_dub", "tstab_off", "tstab_332"]),
             arp: rng.pick(&["arp_pedal", "arp_techno", "arp_oct"]),
             perc: rng.pick(&["perc_techno", "ride_eighths", "perc_psy"]),
         },
         // ディープハウス: 9 度を積んだスタブ (裏・付点 8 分・頭の手前の 16 分)。アルペジオは使わない
         Genre::DeepHouse => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: rng.pick(&["dstab_off", "dstab_dot", "dstab_push"]),
             arp: "",
             perc: rng.pick(&["perc_deep", "perc_house"]),
         },
         // サイケデリックトランス: 16 分のシーケンス (主: アルペジオ・副: コードのトラック)、トライバルのパーカッション
         Genre::Psytrance => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: rng.pick(&["psy_call", "psy_call2", "psy_gallop"]),
             arp: rng.pick(&["psy_seq", "psy_seq2", "psy_seq3"]),
             perc: rng.pick(&["perc_psy", "perc_psy2", "perc_techno"]),
         },
         Genre::Chiptune => Kit {
-            bass: rng.pick(rhythm::main_choices(genre)),
+            bass: rng.pick(genre.def().rhythm.bass),
             chords: "",
             arp: rng.pick(&["arp_up", "arp_updown"]),
             perc: "",

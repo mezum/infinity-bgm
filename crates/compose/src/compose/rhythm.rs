@@ -11,6 +11,13 @@ use super::{Builder, Family, Part, Plan, Rng, Sec, family};
 use crate::Genre;
 use crate::score::{Follow, Placement, Pos};
 
+/// ジャンルごとのベース・リズムの表 ([`super::GenreDef::rhythm`])。値は [`BASS`] などの名前
+#[derive(Debug)]
+pub(crate) struct RhythmDef {
+    /// 曲の主パターン (ドロップ) の候補。plan() で 1 回だけ引く
+    pub(crate) bass: &'static [&'static str],
+}
+
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
 pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
     // 8 分裏 (ハウス・トランス・プログレッシブ): ..1...1...1...1.
@@ -229,98 +236,6 @@ pub(super) fn on_kick(clip: &str) -> bool {
 /// 長い音のパターン (reese など持続音のベースに合う)
 pub(super) fn legato(clip: &str) -> bool {
     matches!(clip, "bass_sus" | "bass_dot4")
-}
-
-/// 曲の主パターン (ドロップ) の候補。plan() で 1 回だけ引く
-pub(super) fn main_choices(g: Genre) -> &'static [&'static str] {
-    match g {
-        Genre::House => &[
-            "bass_house",
-            "bass_off",
-            "bass_tresillo",
-            "bass_funk",
-            "bass_pump",
-            "bass_acid",
-            "bass_off16",
-        ],
-        Genre::Trance => &[
-            "bass_roll",
-            "bass_roll",
-            "bass_off",
-            "bass_roll16",
-            "bass_gallop16",
-            "bass_acid",
-            "bass_off16",
-        ],
-        Genre::Edm => &[
-            "bass_off",
-            "bass_electro",
-            "bass_sus",
-            "bass_dot8",
-            "bass_dot4",
-            "bass_gallop16",
-        ],
-        // 裏打ち (オフビート) が基本。オクターブ系は時々
-        Genre::Eurobeat => &[
-            "bass_off",
-            "bass_off",
-            "bass_off",
-            "bass_off",
-            "bass_off",
-            "bass_off",
-            "bass_oct",
-            "bass_gallop",
-            "bass_oct16",
-        ],
-        Genre::Chiptune => &["bass_oct", "tri_arp", "tri_root5", "tri_walk"],
-        // テクノ: 裏打ち・ローリング (16 分の裏)、時々アシッド
-        Genre::Techno => &[
-            "bass_off",
-            "bass_techno",
-            "bass_techno",
-            "bass_roll",
-            "bass_acid",
-            "bass_acid",
-            "bass_off16",
-        ],
-        // ディープハウス: キックの間のサブ寄りのベースが主。3 割はテックハウス寄りのローリング
-        Genre::DeepHouse => &[
-            "bass_deep",
-            "bass_deep",
-            "bass_off",
-            "bass_funk",
-            "bass_tech",
-            "bass_tech",
-            "bass_off16",
-        ],
-        // ダブステップ: ウォブルの長い音 (打ち直しの位置とオクターブの跳躍で 3 種)
-        Genre::Dubstep => &["bass_wob", "bass_wob", "bass_wob_gap", "bass_wob_oct"],
-        // シンセウェーブ: 16 分の同音連打が主。8 分のオクターブ交互も
-        Genre::Synthwave => &[
-            "bass_sw16",
-            "bass_sw16",
-            "bass_sw16",
-            "bass_oct",
-            "bass_oct16",
-        ],
-        // ニューディスコ: オクターブを跳ねるベースが主 (8 分の交互・16 分のシンコペーション・スラップ風)、時々ファンク
-        Genre::NuDisco => &[
-            "bass_oct",
-            "bass_oct",
-            "bass_disco",
-            "bass_disco",
-            "bass_disco_slap",
-            "bass_funk",
-        ],
-        // サイケデリックトランス: KBBB と KBB (プログレッシブ寄り)、時々 8 分裏 (プログレッシブ・サイ)。どれもキックの拍を空ける
-        Genre::Psytrance => &[
-            "bass_psy",
-            "bass_psy",
-            "bass_psy_prog",
-            "bass_psy_prog",
-            "bass_off",
-        ],
-    }
 }
 
 /// ヴァース (と A メロ・副主題) の疎なパターンの候補

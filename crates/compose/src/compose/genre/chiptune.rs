@@ -1,6 +1,6 @@
 //! ジャンル chiptune の値 (登録簿の項目。docs/plugins.md 3.4)
 
-use super::{Family, FormDef, GapFill, Genre, GenreDef, GenreId};
+use super::{Family, FormDef, GapFill, Genre, GenreDef, GenreId, RhythmDef};
 use crate::score::Scale::{self, *};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -36,5 +36,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         long_swell: false,
         dance: None,
+    },
+    rhythm: RhythmDef {
+        bass: &["bass_oct", "tri_arp", "tri_root5", "tri_walk"],
     },
 };
