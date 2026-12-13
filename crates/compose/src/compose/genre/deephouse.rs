@@ -103,6 +103,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         accents: &[("half332", 0.4), ("stop", 0.35), ("332", 0.25)],
         drums: Some([HAT16, HAT8, CLAP, OFF, KEEP]),
         setup_bass: "bass_off",
+        // ディープハウス: 9 度を積んだスタブ (裏・付点 8 分・頭の手前の 16 分)。アルペジオは使わない
+        chords: &["dstab_off", "dstab_dot", "dstab_push"],
+        arp: &[""],
+        perc: &["perc_deep", "perc_house"],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.7), ("slow", 0.3)],

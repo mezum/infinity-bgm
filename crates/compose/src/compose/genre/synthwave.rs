@@ -113,6 +113,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         // (`synthwave::verse_beat` の `sw_hat`) が型なので、8 分 + 16 分の型を 1/3 だけ
         drums: Some([&["sw_hat", "sw_hat", "sw_hat_8_16"], HAT8, BACK, OFF2, KEEP]),
         setup_bass: "bass_sw16",
+        // シンセウェーブ: ブラス / ポリシンセのスタブ、4 音の上行 / 8 分のアルペジオ、2・4 拍のタンバリン
+        chords: &["swstab_push", "swstab_eight", "brass"],
+        arp: &["arp_up", "arp_up", "arp_sw8"],
+        perc: &["perc_sw", "perc_sw2"],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.5), ("slow", 0.25), ("push", 0.25)],

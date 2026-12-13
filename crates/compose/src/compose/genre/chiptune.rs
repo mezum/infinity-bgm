@@ -62,6 +62,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         // 2A03 の 3 声のドラムの型 (`chip_section`)
         drums: None,
         setup_bass: "bass_oct",
+        chords: &[""],
+        arp: &["arp_up", "arp_updown"],
+        perc: &[""],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.6), ("push", 0.4)],

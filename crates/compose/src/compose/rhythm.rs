@@ -30,6 +30,12 @@ pub(crate) struct RhythmDef {
     pub(crate) drums: Option<DrumChoices>,
     /// セットアップのベースのリズム (次のセクションの頭にベースが無いとき。ending.rs の `setup_bass`)
     pub(crate) setup_bass: &'static str,
+    /// コードのトラックのパターンの候補 (1 つなら乱数を引かない。"" は鳴らさない)
+    pub(crate) chords: &'static [&'static str],
+    /// アルペジオのトラックのパターンの候補 (同上)
+    pub(crate) arp: &'static [&'static str],
+    /// パーカッションのパターンの候補 (同上)
+    pub(crate) perc: &'static [&'static str],
 }
 
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))

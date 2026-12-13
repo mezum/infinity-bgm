@@ -114,6 +114,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         // 2・4 拍だけのクラップが型 (`nudisco_sound`)
         drums: Some([HAT16, HAT8, BACK, OFF, KEEP]),
         setup_bass: "bass_oct",
+        // ニューディスコ: クラビ / エレピの刻み (裏・16 分・9 度の押し)、ストリングスの駆け上がり、コンガ / タンバリン
+        chords: &["nd_comp_off", "nd_comp_16", "nd9_push"],
+        arp: &["fill_nd_run", "fill_nd_run32"],
+        perc: &["perc_disco", "perc_disco2", "perc_house"],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.6), ("push", 0.4)],

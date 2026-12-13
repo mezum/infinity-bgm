@@ -110,6 +110,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         // ドロップのキックの間の 8 分裏のオープンハットが型 (Bonedo)。パーカッションは Kit で選ぶ
         drums: Some([HAT16, HAT8, CLAP, OFF, KEEP]),
         setup_bass: "bass_psy",
+        // サイケデリックトランス: 16 分のシーケンス (主: アルペジオ・副: コードのトラック)、トライバルのパーカッション
+        chords: &["psy_call", "psy_call2", "psy_gallop"],
+        arp: &["psy_seq", "psy_seq2", "psy_seq3"],
+        perc: &["perc_psy", "perc_psy2", "perc_techno"],
     },
     harmony: HarmonyDef {
         // テクノ・サイケデリックトランスは各和音 2 小節以上の停滞が型なので変えない

@@ -96,6 +96,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         // ハーフタイム・ジャングルの要素を曲ごとに選ぶ (`dubstep::half_time`・`jungle`)
         drums: None,
         setup_bass: "bass_sus",
+        // ダブステップ: まばらなコード (1 拍目 / 1 拍目と 2 拍目の裏 / 裏拍のスカンク)、リムの裏打ち / 3 連。
+        // アルペジオは使わない
+        chords: &["dchord_one", "dchord_push", "dchord_skank"],
+        arp: &[""],
+        perc: &["perc_dub", "perc_dub_trip"],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.6), ("slow", 0.4)],
