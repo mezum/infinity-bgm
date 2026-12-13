@@ -224,5 +224,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         lead_layers: Some(&lead_layers::DISCO),
     },
-    arrange: ArrangeDef { house: false },
+    arrange: ArrangeDef {
+        house: false,
+        build_arp: false,
+    },
 };

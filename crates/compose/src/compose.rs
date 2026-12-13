@@ -860,6 +860,8 @@ pub(crate) struct ArrangeDef {
     /// ハウスの編曲: 主旋律がピアノ (落ちサビ・ブレイクの主題も lead)、サビの終止を開く、7 度のパッド、シェイカー、
     /// ドロップのパーカッションは頭から
     pub(crate) house: bool,
+    /// ビルドでアルペジオを鳴らし、フィルタとディレイを開いていく
+    pub(crate) build_arp: bool,
 }
 
 #[derive(Debug)]
@@ -3967,10 +3969,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             if e <= p.bars {
                 b.hold("pad", "fx.reverb.mix", e, 0.28);
             }
-            if matches!(
-                g,
-                Genre::Trance | Genre::Edm | Genre::Techno | Genre::Synthwave | Genre::Psytrance
-            ) {
+            if g.def().arrange.build_arp {
                 b.put("arp", k.arp, a, n);
                 b.sweep("arp", "filter.cutoff", a, n, 1500.0, 7000.0);
                 // アルペジオのディレイも増やしていく
