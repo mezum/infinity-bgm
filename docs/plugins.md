@@ -2343,6 +2343,46 @@ wasmtime の `Module::serialize` の ELF の記号に引き当てて測った):
   (全部の数値のプロパティで、オートメーションの番号で書き換えた音 = その値で作り直した音)、`waves_match_osc_kinds`。
 - **PCM**: `scripts/baseline.sh compare` で 304 ファイル一致 (切り出しだけでは音は変わらない)。
 
+**区切り 1-b: シンセを WASM に** (ドラムはネイティブのまま):
+
+- 組み込みの WASM (`crates/wasm-builtin`) に `ibgm_synth::SYNTH` を足した。譜面の `type: synth` は `new_instrument` が `synth_map` で並びにして、
+  WASM のシンセ (`wasm::synth()`) の `create` を呼ぶ。登録簿 (`fx::registry`) には入れない (`wasm::HIDDEN`。`type: synth` は登録簿を引く前に
+  本体の譜面の型として読むので、入れると「知らない種類」のエラーの一覧に 2 回出るだけ)。
+- `cargo xtask wasm` の材料に `crates/osc`・`crates/synth` を足した (`wasm_builtin_matches_source`)。`builtin.wasm` は 175 KB → 224 KB。
+- ネイティブの `ibgm_synth::SYNTH` は計測と比べ相手 (`wasm_synth_close_to_native`・`synth_speed`) にだけ残る (区切り 2 で外す)。
+- **マイクロ計測** (`cargo test --release -p ibgm-core -- --ignored --nocapture synth_speed`。プリセットのシンセで 0.5 秒ごとに 4 音の和音を 0.4 秒、
+  256 ずつ `run` (中で 32 ごとに `control`)、20 秒を 3 回の最小。ms / 音声 1 秒):
+
+| プリセット | ネイティブ | WASM | WASM / ネイティブ | 最大差 |
+|---|---:|---:|---:|---:|
+| supersaw (saw × 7 ユニゾン) | 6.09 | 6.94 | 1.14x | 7.2e-7 |
+| reese (ベース) | 0.85 | 0.97 | 1.14x | 3.7e-4 |
+| sub_bass | 0.41 | 0.65 | 1.61x | 5.6e-5 |
+| warm_pad | 3.67 | 4.22 | 1.15x | 1.7e-6 |
+| pluck | 2.18 | 2.91 | 1.33x | 1.0e-6 |
+| fm_epiano | 3.82 | 5.67 | 1.48x | 9.5e-7 |
+| ks_pluck | 2.20 | 2.57 | 1.17x | 0 |
+| chip_square | 0.34 | 0.49 | 1.44x | 0 |
+
+- **`bench`** (`--priority normal`、変更前 = main の b0111c0 と交互に 2 回。chiptune・jcore は 1 回ずつ):
+
+| | 合計 (house,techno,dubstep × 3) | house | techno | dubstep | パッド 8 トラックの音源 (無音の表の `(なし)`) | chiptune | jcore |
+|---|---|---|---|---|---|---|---|
+| 変更前 (シンセはネイティブ) | 21.6x・21.7x | 23.9x・24.0x | 23.7x・23.6x | 18.6x・18.9x | 15.2・14.8 ms | 96.9x | 18.9x |
+| 区切り 1-b (シンセが WASM) | 19.9x・20.0x (−8%) | 22.4x・22.2x | 22.4x・22.4x | 16.8x・16.7x | 17.9・18.5 ms | 88.9x | 18.5x |
+
+  (変更前の値は段 3 の記録 22.5〜22.7x より 4% 低い。同じ時間帯の負荷の違いで、比べるのは同じ組の前後だけ)
+- 目安の 15x は下回らないので、遅い部分のプロファイルは取っていない。
+- **音** (`scripts/baseline.sh` の基準 (変更前) と比べた): 譜面・ログは全部一致。WAV は 38 本のうち 36 本が変わった
+  (同じだったのは `tests/fixtures` の mini_a・mini_b。短い譜面で、シンセの数学関数の結果がネイティブと揃った)。RMS・peak・モノラル化の低下の差は全部 0.000 dB。サンプル差の最大は 34 本が 3.3e-5〜1.5e-3
+  (差の信号の RMS −107〜−88.8 dBFS。`fixtures_sunset_drive` は 2.4e-7・−159 dBFS)、2 本が大きい:
+  `gen_deephouse` 3.0e-2 (−59.9 dBFS)、`gen_house` 9.9e-3 (−69.0 dBFS)。この 2 本は差が曲の後半に向かって育つ (deephouse は 52 秒から −59 dB、
+  80 秒以降 −42〜−38 dB) ので、長く鳴り続けるボイスの位相のずれ (WASM の中の `exp2` などの最後の桁で音程の増分が 1 ulp 違い、
+  位相の誤差が溜まる) と見ている (**推定。どのトラックかは未確認**)。音程の違いは 1e-7 の桁 (0.001 セント未満)。
+- 音量 (seed 5 の house・techno・dubstep・trance・eurobeat・hardstyle・jcore・psytrance を `generate` → `render`): RMS −16.22〜−14.95 dBFS、
+  peak −1.00 dBFS、モノラル化の低下 −1.29〜−0.32 dB、NaN 0 (段 3 の後と同じ値)。同じ譜面を 2 回描いて PCM が一致 (dubstep・house)。
+- `cargo check --release --target x86_64-pc-windows-msvc` は通る。
+
 **オシレータの第三者向けの道**: 登録簿のオシレータ (`Registry::add_osc`・`osc`、`ibgm_osc::register`) を外した。
 
 - 理由: 譜面の `osc:` は閉じた `Wave` の 10 種で、第三者のオシレータは登録しても譜面から使えなかった (道が無かった)。

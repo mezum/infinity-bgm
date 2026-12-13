@@ -663,6 +663,20 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 - DJ のエフェクトのインスタンスの生成 (暖まった後の 200 回の平均): filter 35〜39 µs、delay 105〜111 µs、reverb 46 µs。破棄 7〜19 µs。
 - 段 3 の後 ((A)+(B)): `bench` 合計 25.7x・25.6x (bb2e594) → 22.5x・22.7x。音量 (seed 5 の 8 ジャンル): RMS −16.22〜−14.95 dBFS、peak −1.00 dBFS、モノラル化 −1.29〜−0.32 dB、NaN 0。
 
+### WASM 段 4 区切り 1 (2026-12-14、Apple M4。docs/plugins.md 4.1.30)
+
+- シンセの切り出し (`ibgm-synth`、ネイティブのまま): baseline 304 ファイル一致。
+- シンセを WASM に。マイクロ計測 (`synth_speed`。0.5 秒ごとに 4 音の和音、256 ずつ `run`、20 秒 × 3 回の最小。ms / 音声 1 秒、ネイティブ → WASM):
+  supersaw 6.09 → 6.94、reese 0.85 → 0.97、sub_bass 0.41 → 0.65、warm_pad 3.67 → 4.22、pluck 2.18 → 2.91、fm_epiano 3.82 → 5.67、
+  ks_pluck 2.20 → 2.57、chip_square 0.34 → 0.49 (1.14〜1.61 倍)。
+- `bench --priority normal --genre house,techno,dubstep --songs 3`、変更前 (b0111c0) と交互に 2 回: 合計 21.6x・21.7x → 19.9x・20.0x、
+  house 23.9x・24.0x → 22.4x・22.2x、techno 23.7x・23.6x → 22.4x・22.4x、dubstep 18.6x・18.9x → 16.8x・16.7x、
+  パッド 8 トラックの音源 15.2・14.8 → 17.9・18.5 ms / 音声 1 秒。chiptune 96.9x → 88.9x、jcore 18.9x → 18.5x (1 回ずつ)。
+- 音の差 (baseline の 38 本の WAV のうち変わった 36 本): RMS・peak・モノラル化の低下の差 0.000 dB。サンプル差の最大 2.4e-7〜1.5e-3
+  (差の信号の RMS −159〜−88.8 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_house 9.9e-3 (−69.0 dBFS)。
+- 音量 (seed 5 の 8 ジャンル): RMS −16.22〜−14.95 dBFS、peak −1.00 dBFS、モノラル化 −1.29〜−0.32 dB、NaN 0。
+- `builtin.wasm` 175 KB → 224 KB。
+
 ### テストの時間
 
 - 計測レポート全部 (`cargo test --release -- --ignored`): 10 コアで約 35 分 (最も長いのは `track_cost`)

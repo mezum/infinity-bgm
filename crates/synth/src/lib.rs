@@ -14,19 +14,13 @@ use env::{Env, EnvC, Stage};
 use ibgm_dsp::{FilterMode, Lfo, LfoWave, Svf, rand};
 use ibgm_sdk::{
     CTRL, Ctx, Instrument, InstrumentKind, MAX_BLOCK, Osc, OscIn, OscKind, Param, ParamDesc,
-    ParamMap, Registry,
+    ParamMap,
 };
 use params::{choice, int, nums, pick, read_nums};
 use std::f32::consts::TAU;
 use std::sync::LazyLock;
 
 pub use drum::{CHIME_DIRS, DRUM, DRUM_KINDS, DrumInst, NOISE_KINDS};
-
-/// シンセ (`synth`) とドラム (`drum`) を登録簿に足す (組み込みの WASM 用)
-pub fn register(r: &mut Registry) -> Result<(), String> {
-    r.add_instrument(&SYNTH)?;
-    r.add_instrument(&DRUM)
-}
 
 /// オシレータの名前 (譜面の `osc:`・`osc2:`・`sub_wave:` の綴り。ibgm-osc の `KINDS` と同じ並び)
 pub const WAVES: &[&str] = &[

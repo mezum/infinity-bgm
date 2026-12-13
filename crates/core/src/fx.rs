@@ -103,7 +103,10 @@ pub fn registry() -> &'static Registry {
             Kind::Inst(i) => r.add_instrument(i),
         };
         let mut r = Registry::new();
-        for w in &crate::wasm::builtin() {
+        for w in crate::wasm::builtin()
+            .iter()
+            .filter(|k| !crate::wasm::HIDDEN.contains(&k.name()))
+        {
             add(&mut r, w).expect("組み込みの WASM の登録");
         }
         for w in crate::plugins::wasm_kinds() {

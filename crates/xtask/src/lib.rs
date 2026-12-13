@@ -8,6 +8,8 @@ pub const BUILTIN_SRC: &[&str] = &[
     "crates/sdk",
     "crates/dsp",
     "crates/fx",
+    "crates/osc",
+    "crates/synth",
     "crates/wasm-builtin",
     "crates/plugins/fx-hardclip",
     "crates/plugins/inst-fm4",

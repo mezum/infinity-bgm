@@ -3,7 +3,8 @@
 pub fn register(r: &mut ibgm_sdk::Registry) -> Result<(), String> {
     ibgm_fx::register(r)?;
     fx_hardclip::register(r)?;
-    inst_fm4::register(r)
+    inst_fm4::register(r)?;
+    r.add_instrument(&ibgm_synth::SYNTH)
 }
 
 ibgm_sdk::export_plugin!(register);

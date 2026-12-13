@@ -13,3 +13,4 @@ ibgm-sdk.workspace = true
 ibgm-fx.workspace = true
 fx-hardclip.workspace = true
 inst-fm4.workspace = true
+ibgm-synth.workspace = true

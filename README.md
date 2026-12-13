@@ -868,8 +868,8 @@ mods:
 同じ場所の `*.wasm` は WASM のエフェクト・音源で、譜面の `type: 作者名/プラグイン名/名前` で使える (見本は `crates/plugins/fx-gain` と
 [`examples/plugins/example/basic/gain.wasm`](examples/plugins/example/basic/gain.wasm))。プラグインにはファイル・ネットワーク・時刻を渡さない。
 止まった (パニック・時間切れ) プラグインはその後ずっと無音になる。書き方は `docs/plugins.md` 3.5。
-組み込みのエフェクト 17 種・`hardclip`・`fm4` も本体に埋め込んだ WASM (`crates/core/wasm/builtin.wasm`) で動く。組み込みのエフェクト・音源のソース
-(`crates/fx`・`crates/dsp`・`crates/sdk`・`crates/plugins`) を変えたら `cargo xtask wasm` で作り直してコミットする (要るもの: `rustup target add wasm32-unknown-unknown`。
+組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ (`synth`) も本体に埋め込んだ WASM (`crates/core/wasm/builtin.wasm`) で動く (ドラムはまだネイティブ)。組み込みのエフェクト・音源のソース
+(`crates/fx`・`crates/dsp`・`crates/sdk`・`crates/osc`・`crates/synth`・`crates/plugins`) を変えたら `cargo xtask wasm` で作り直してコミットする (要るもの: `rustup target add wasm32-unknown-unknown`。
 作り直し忘れはテスト `wasm_builtin_matches_source` が捕まえる)。
 
 #### 逆再生 (`reverse: true`) と小節頭で終わる FX

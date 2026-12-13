@@ -2376,7 +2376,7 @@ params!(DrumParams {
 });
 
 /// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム、登録簿の音源)。
-/// 組み込みは譜面の型を平らなパラメータの並びに写して `ibgm-synth` に渡す
+/// 組み込みは譜面の型を平らなパラメータの並びに写して `ibgm-synth` に渡す (シンセは組み込みの WASM、ドラムはまだネイティブ)
 pub(crate) fn new_instrument(
     spec: &Instrument,
     seed: u32,
@@ -2384,7 +2384,7 @@ pub(crate) fn new_instrument(
 ) -> Result<Box<dyn InstrumentRt>, String> {
     let seed = seed | 1;
     Ok(match spec {
-        Instrument::Synth(p) => ibgm_synth::SYNTH.create(&synth_map(p)?, sr, seed)?,
+        Instrument::Synth(p) => crate::wasm::synth().create(&synth_map(p)?, sr, seed)?,
         Instrument::Drum(p) => drum(p, &p.kit.def(), seed, sr)?,
         Instrument::Plugin(p) => Box::new(Guarded {
             name: p.kind.name().to_string(),

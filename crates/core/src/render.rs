@@ -1834,8 +1834,8 @@ mod tests {
         };
         let mut names = vec![];
         for (spec, kind) in [
-            (&synth, &ibgm_synth::SYNTH as &dyn ibgm_sdk::InstrumentKind),
-            (&drum, &ibgm_synth::DRUM),
+            (&synth, crate::wasm::synth()),
+            (&drum, &ibgm_synth::DRUM as &dyn ibgm_sdk::InstrumentKind),
         ] {
             for (i, d) in kind.params().iter().enumerate() {
                 let Some(j) = param_index(spec, d.name) else {
