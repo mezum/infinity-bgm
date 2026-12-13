@@ -860,18 +860,18 @@ impl Renderer {
         let (mut ml, mut mr) = ([0f32; MAX_BLOCK], [0f32; MAX_BLOCK]);
         // 合計は常に譜面の順 (処理順に依らず同じ PCM にする)
         for (ti, (t, b)) in self.tracks.iter_mut().zip(&self.sc).enumerate() {
+            let Some(s) = self.stems.get_mut(ti) else {
+                t.mix(n, b, &mut ml, &mut mr);
+                continue;
+            };
             // 0 + x = x なので、トラックごとに足してから合計に足しても、直に足すのと同じ PCM
             let (mut tl, mut tr) = ([0f32; MAX_BLOCK], [0f32; MAX_BLOCK]);
             t.mix(n, b, &mut tl, &mut tr);
             for i in 0..n {
                 ml[i] += tl[i];
                 mr[i] += tr[i];
-            }
-            if let Some(s) = self.stems.get_mut(ti) {
-                for i in 0..n {
-                    s[i * 2] = tl[i];
-                    s[i * 2 + 1] = tr[i];
-                }
+                s[i * 2] = tl[i];
+                s[i * 2 + 1] = tr[i];
             }
         }
         for (fx, ev) in self.master_fx.iter_mut().zip(&self.master_ev) {

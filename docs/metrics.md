@@ -619,6 +619,40 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 - 音の差 (baseline の 33 本の WAV): RMS・モノラル化の低下の差 0.000 dB、peak の差 0.001 dB 以下、サンプル差の最大 1.2e-4〜2.7e-4、差の信号の RMS −93〜−90 dBFS。
 - 起動: 小さな譜面の `render` が 0.15 → 0.21 秒。バイナリ 27.05 → 38.15 MB。空からの `cargo build --release` 58 → 96 秒。
 
+### WASM 段 2 (2026-12-14、Apple M4。docs/plugins.md 4.1.28)
+
+- `bench --priority normal --genre house,techno,dubstep --songs 3`、変更前 (6cec578) と交互に 2 回:
+  既定 (eq・phaser・hardclip・fm4 が WASM) 24.4x・24.6x → 26.0x・25.8x、全部ネイティブ (`IBGM_WASM_KINDS=none`) 26.9x・27.0x → 26.6x・26.6x、
+  全部 WASM (`all`、試算) 18.4x・18.5x → 22.4x・22.4x。
+- 曲の中の eq 1 つあたり (house seed 1 の 25 個、Time Profiler): ネイティブ 0.22 ms / 音声 1 秒、WASM 0.28 ms。
+- マイクロ計測 (段 1 と同じ道具。各 3 回の最小、eq は hp 300 Hz だけ。ms / 音声 1 秒。「WASM 32」は 32 ごとに `control` + `process`、
+  「WASM run」は 256 ごとに `ibgm_run` 1 回 (中で 32 ごとに `control`)。ネイティブの値は曲の中より遅く出ることがある (4.1.28)):
+
+| 種類 | ネイティブ 32 | WASM 32 | WASM run |
+|---|---:|---:|---:|
+| filter | 0.238 | 0.219 | 0.217 |
+| eq | 0.458 | 0.334 | 0.311 |
+| drive | 0.438 | 0.998 | 0.923 |
+| crush | 0.087 | 0.293 | 0.269 |
+| chorus | 0.351 | 0.747 | 0.723 |
+| delay | 0.172 | 0.235 | 0.207 |
+| reverb | 0.656 | 0.842 | 0.811 |
+| autopan | 0.015 | 0.096 | 0.077 |
+| width | 0.013 | 0.094 | 0.055 |
+| duck | 0.163 | 0.165 | 0.163 |
+| comp | 0.428 | 0.814 | 0.786 |
+| flanger | 0.305 | 0.304 | 0.278 |
+| phaser | 0.824 | 0.657 | 0.654 |
+| tremolo | 0.075 | 0.160 | 0.122 |
+| ringmod | 0.261 | 0.285 | 0.246 |
+| haas | 0.049 | 0.135 | 0.089 |
+| notepan | 0.185 | 0.170 | 0.135 |
+| hardclip | 0.055 | 0.134 | 0.108 |
+| fm4 | 7.252 | 9.108 | 9.082 |
+
+- WASM の中の数学関数の時間 / 描画の時間 (全部 WASM、256 化の後、seed 2 を 1 曲ずつ): house 7.3%、dubstep 7.3%、techno 6.0%。
+- wasm 側のビルド設定 (マイクロ計測): `lto = "fat"`・`codegen-units = 1`、`wasm-opt -O3` とも ±数 %。
+
 ### テストの時間
 
 - 計測レポート全部 (`cargo test --release -- --ignored`): 10 コアで約 35 分 (最も長いのは `track_cost`)
