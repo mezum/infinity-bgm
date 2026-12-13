@@ -70,5 +70,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         dense: ("bass_wob_gap", "bass_wob_oct"),
         // ダブステップのウォブルには 4 小節目の終わりを空けた版が無い (アプローチノートは付けない)
         fill: 0.0,
+        // ダブステップ: ハーフタイムの中のフィル (dubstep::half_time は変えた小節をそのまま残す)
+        accent_scale: 0.8,
+        accents: &[("stop", 0.35), ("332", 0.35), ("half332", 0.3)],
     },
 };

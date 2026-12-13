@@ -82,5 +82,12 @@ pub(super) const DEF: GenreDef = GenreDef {
         sparse: &["bass_oct", "bass_oct", "bass_funk", "bass_off"],
         dense: ("bass_disco_slap", "bass_disco"),
         fill: 0.5,
+        accent_scale: 1.0,
+        accents: &[
+            ("332", 0.3),
+            ("8th", 0.3),
+            ("stop", 0.25),
+            ("half332", 0.15),
+        ],
     },
 };

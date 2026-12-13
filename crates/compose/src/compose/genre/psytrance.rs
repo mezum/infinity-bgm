@@ -85,5 +85,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         dense: ("bass_psy", "bass_psy_prog"),
         // サイケデリックトランスもベースの動きを少なく (1 和音の上の反復)
         fill: 0.3,
+        // テクノ・サイケデリックトランスは 4 つ打ちを崩さない (リズムの変化は控えめ)
+        accent_scale: 0.5,
+        accents: &[("stop", 0.5), ("8th", 0.3), ("332", 0.2)],
     },
 };

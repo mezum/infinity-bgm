@@ -42,5 +42,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         sparse: &["tri_arp", "tri_walk", "tri_root5"],
         dense: ("bass_oct", "tri_arp"),
         fill: 0.5,
+        accent_scale: 0.8,
+        accents: &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
     },
 };

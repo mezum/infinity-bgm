@@ -77,5 +77,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         sparse: &["bass_off", "bass_deep", "bass_off16"],
         dense: ("bass_tech", "bass_deep"),
         fill: 0.5,
+        // ディープハウスは 4 つ打ちを崩さない (リズムの変化は控えめ)
+        accent_scale: 0.5,
+        accents: &[("half332", 0.4), ("stop", 0.35), ("332", 0.25)],
     },
 };

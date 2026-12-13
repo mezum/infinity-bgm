@@ -84,5 +84,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         sparse: &["bass_sw8", "bass_sw8", "bass_oct"],
         dense: ("bass_oct16", "bass_sw16"),
         fill: 0.4,
+        accent_scale: 1.0,
+        // シンセウェーブ: 後半抜き・8 分 (タムのフィルと重ねる)
+        accents: &[("stop", 0.4), ("8th", 0.35), ("332", 0.25)],
     },
 };

@@ -22,6 +22,10 @@ pub(crate) struct RhythmDef {
     pub(crate) dense: (&'static str, &'static str),
     /// 4 小節ブロックの終わりにアプローチノートを付ける確率 ([`put_bass`])
     pub(crate) fill: f64,
+    /// 展開・ループの直前のリズム変化 ([`accents`]) の確率の倍率
+    pub(crate) accent_scale: f64,
+    /// リズム変化の種類 ([`ACCENTS`] の名前) の重み
+    pub(crate) accents: &'static [(&'static str, f64)],
 }
 
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
@@ -431,37 +435,7 @@ const CHORD_CLIPS: &[(&str, &str)] = &[
 /// から掛かるので変化に追従する。変えた小節の数を返す
 pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
     let mut rng = Rng::new(p.seed, "accents");
-    let g = p.genre;
-    let scale = match g {
-        Genre::House | Genre::Chiptune => 0.8,
-        // ディープハウスは 4 つ打ちを崩さない (リズムの変化は控えめ)
-        Genre::DeepHouse => 0.5,
-        // ダブステップ: ハーフタイムの中のフィル (dubstep::half_time は変えた小節をそのまま残す)
-        Genre::Dubstep => 0.8,
-        Genre::Edm => 1.15,
-        // テクノ・サイケデリックトランスは 4 つ打ちを崩さない (リズムの変化は控えめ)
-        Genre::Techno | Genre::Psytrance => 0.5,
-        _ => 1.0,
-    };
-    let weights: &[(&str, f64)] = match g {
-        Genre::House => &[("332", 0.3), ("half332", 0.3), ("8th", 0.2), ("stop", 0.2)],
-        Genre::Trance => &[("dot8", 0.35), ("332", 0.25), ("8th", 0.2), ("stop", 0.2)],
-        Genre::Edm => &[("332", 0.3), ("dot8", 0.2), ("stop", 0.3), ("8th", 0.2)],
-        Genre::Eurobeat => &[("8th", 0.35), ("332", 0.35), ("half332", 0.3)],
-        Genre::Chiptune => &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
-        Genre::Techno => &[("stop", 0.5), ("332", 0.3), ("8th", 0.2)],
-        Genre::DeepHouse => &[("half332", 0.4), ("stop", 0.35), ("332", 0.25)],
-        Genre::Dubstep => &[("stop", 0.35), ("332", 0.35), ("half332", 0.3)],
-        // シンセウェーブ: 後半抜き・8 分 (タムのフィルと重ねる)
-        Genre::Synthwave => &[("stop", 0.4), ("8th", 0.35), ("332", 0.25)],
-        Genre::NuDisco => &[
-            ("332", 0.3),
-            ("8th", 0.3),
-            ("stop", 0.25),
-            ("half332", 0.15),
-        ],
-        Genre::Psytrance => &[("stop", 0.5), ("8th", 0.3), ("332", 0.2)],
-    };
+    let d = &p.genre.def().rhythm;
     let mut done = 0;
     for (i, s) in p.secs.iter().enumerate() {
         if !matches!(
@@ -483,7 +457,7 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
             } else {
                 0
             };
-            let prob = [0.08, 0.3, 0.5, 0.6][imp] * scale;
+            let prob = [0.08, 0.3, 0.5, 0.6][imp] * d.accent_scale;
             // キメ・転調の直前の小節 (準備のコード・ライザー) は除く
             if p.kime == Some(bar) || p.mod_at(bar + 1).is_some() || !rng.chance(prob) {
                 continue;
@@ -497,7 +471,7 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
                         .iter()
                         .any(|c| c.clip == "fill" && c.at == Pos::bar(bar))
                 });
-            let mut kind = *rng.weighted(weights);
+            let mut kind = *rng.weighted(d.accents);
             if fill && matches!(kind, "8th" | "half332") {
                 kind = "332";
             }

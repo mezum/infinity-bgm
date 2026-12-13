@@ -79,5 +79,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         dense: ("bass_techno", "bass_acid"),
         // テクノはベースの動きを少なく (反復が主体)
         fill: 0.3,
+        // テクノ・サイケデリックトランスは 4 つ打ちを崩さない (リズムの変化は控えめ)
+        accent_scale: 0.5,
+        accents: &[("stop", 0.5), ("332", 0.3), ("8th", 0.2)],
     },
 };
