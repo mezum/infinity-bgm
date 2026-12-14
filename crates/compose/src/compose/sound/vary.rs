@@ -177,6 +177,9 @@ fn synth(s: &mut SynthParams, role: Role, g: &'static GenreDef, name: &str, r: &
     if s.unison > 1 {
         let (lo, hi) = if riff { (0.9, 1.1) } else { (0.8, 1.2) };
         s.detune = round(s.detune * u(r, lo, hi), 0.01);
+        if let Some(&(_, cap)) = g.sound.detune_cap.iter().find(|c| c.0 == name) {
+            s.detune = s.detune.min(cap);
+        }
     }
     if s.osc2_level > 0.0 {
         s.osc2_level = round(s.osc2_level * u(r, 0.8, 1.2), 0.01);
