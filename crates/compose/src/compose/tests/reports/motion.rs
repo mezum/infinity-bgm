@@ -10,6 +10,12 @@ use std::collections::BTreeMap;
 /// 主題 (最初のドロップ・サビ・主題 A の頭 16 小節の lead) の (16 分位置, 段数)。仕上げ (`tidy`) の後。
 /// 連打の 2 打目以降 (ユーロビートの刻み) は除く
 pub(super) fn theme_line(g: Genre, seed: u64) -> Vec<(i32, i32)> {
+    theme_notes(g, seed).0
+}
+
+/// [`theme_line`] と、和声との関係の数 (強拍の数, うちコードトーン, うちコードトーンかぶつからない音,
+/// 非和声音の数, うち前後とも 2 度で繋がる, うち片側だけ 2 度)。強拍は 1・3 拍目の頭
+fn theme_notes(g: Genre, seed: u64) -> (Vec<(i32, i32)>, [usize; 6]) {
     let p = plan_for(g.def(), seed, &Options::default());
     let h = Harm::new(p.scale, &p.chords);
     let mel = compose_melody(&p, &h, &mut Rng::new(mixed_seed(g.def(), seed), "melody"));
@@ -23,16 +29,39 @@ pub(super) fn theme_line(g: Genre, seed: u64) -> Vec<(i32, i32)> {
     let mut notes = mel.tracks.get("lead").map_or(vec![], |mt| mt.notes.clone());
     melody::tidy(&h, &mut notes);
     let mut v: Vec<(i32, i32)> = vec![];
-    for n in notes.iter().filter(|n| {
-        (a..b).contains(&n.start) && !matches!(n.role, melody::Role::Repeat | melody::Role::Roll32)
-    }) {
+    let ns: Vec<&melody::Note> = notes
+        .iter()
+        .filter(|n| {
+            (a..b).contains(&n.start)
+                && !matches!(n.role, melody::Role::Repeat | melody::Role::Roll32)
+        })
+        .collect();
+    let mut c = [0usize; 6];
+    for (i, n) in ns.iter().enumerate() {
+        let ct = h.is_ct(n.start, n.step);
+        if n.start % (8 * S16) == 0 {
+            c[0] += 1;
+            c[1] += ct as usize;
+            c[2] += (ct || !h.rubs(n.start, n.step)) as usize;
+        }
+        if !ct {
+            c[3] += 1;
+            let joined = |x: &melody::Note, y: &melody::Note| y.start - x.end() <= 2 * S16;
+            let st = |x: &melody::Note, y: &melody::Note| joined(x, y) && (x.step - y.step).abs() == 1;
+            let l = i > 0 && st(ns[i - 1], n);
+            let r = ns.get(i + 1).is_some_and(|q| st(n, q));
+            c[4] += (l && r) as usize;
+            c[5] += (l != r) as usize;
+        }
+    }
+    for n in ns {
         let x = ((n.start - a) / S16, n.step);
         match v.last_mut() {
             Some(l) if l.0 == x.0 => l.1 = l.1.max(x.1),
             _ => v.push(x),
         }
     }
-    v
+    (v, c)
 }
 
 struct Song {
@@ -80,7 +109,7 @@ fn arc(v: &[(i32, i32)]) -> &'static str {
 }
 
 fn song(g: Genre, seed: u64) -> Song {
-    let v = theme_line(g, seed);
+    let (v, c) = theme_notes(g, seed);
     let bars = |f: i32, t: i32| -> Vec<(i32, i32)> {
         v.iter()
             .filter(|n| (f * 16..t * 16).contains(&n.0))
@@ -111,6 +140,17 @@ fn song(g: Genre, seed: u64) -> Song {
     let low = v.iter().min_by_key(|n| (n.1, n.0)).map_or(-1, |n| n.0 / 16);
     cat.insert("輪郭 (頂点・底の小節)", format!("{top}/{low}"));
     let mut rate: BTreeMap<&'static str, (usize, usize)> = BTreeMap::new();
+    for (k, hit, all) in [
+        ("強拍のコードトーン %", c[1], c[0]),
+        ("強拍のコードトーン・ぶつからない音 %", c[2], c[0]),
+        ("非和声音のうち前後とも 2 度 %", c[4], c[3]),
+        ("非和声音のうち片側だけ 2 度 %", c[5], c[3]),
+        ("非和声音のうち 2 度で繋がらない %", c[3] - c[4] - c[5], c[3]),
+    ] {
+        let e = rate.entry(k).or_default();
+        e.0 += hit;
+        e.1 += all;
+    }
     let phr: Vec<&str> = (0..4).map(|k| arc(&bars(4 * k, 4 * k + 4))).collect();
     cat.insert("4 小節の向き ×4", phr.join(""));
     cat.insert(

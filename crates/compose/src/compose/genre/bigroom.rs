@@ -395,6 +395,7 @@ pub(crate) static EDM: Style = Style {
     ],
     p_oct: 0.25,
     leap_long: 0.0,
+    step: 0.5,
     motions: &[
         (melody::Motion::Chord, 0.3),
         (melody::Motion::Penta, 0.35),
