@@ -49,7 +49,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &DUB,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
-        qa: 0.0,
+        qa: 0.6,
     },
     form: FormDef {
         // 重ねる繋ぎに使えるよう、イントロは 8 小節が主
@@ -60,7 +60,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             (GapFill::Kick, 0.2),
             (GapFill::Swell, 0.35),
         ],
-        long_swell: false,
+        long_swell: true,
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.3),
@@ -290,14 +290,14 @@ pub(super) const DEF: GenreDef = GenreDef {
 /// ドロップの主旋律: 8 分・4 分の長めの音で歌う (リードはグライド付きの単音)。音数は少なめ
 pub(crate) static DUB: Style = Style {
     cells: &[
-        "x---x---x-x-x---",
-        "x--x--x---x-----",
-        "x---x--x--x-x---",
-        "x-x-x---x---x---",
-        "x--x--x-x-------",
-        "x---x-x-x--x----",
+        "x-----xxx---x---",
+        "x-----xx--x-----",
+        "x--x----x-x-x---",
+        "x--x----x---x-x-",
+        "x----x----x-x---",
+        "x----x--x--x----",
     ],
-    tails: &["x--x--x---------", "x---x---x-------", "x-x-x-----------"],
+    tails: &["x-----x---------", "x--x------------", "x---------------"],
     ends: &[],
     notes: (3, 6),
     strong: &[0, 8],
@@ -317,18 +317,18 @@ pub(crate) static DUB: Style = Style {
     contours: &[Contour::Arch, Contour::Arch, Contour::Rise, Contour::Wave],
     climax: (0.5, 0.85),
     forms: &[
-        &[Same, Seq, Same, Contrast],
-        &[Same, Tail, Same, Tail],
-        &[Same, Same, Same, Tail],
+        &[Same, Contrast, Same, Tail],
+        &[Same, Contrast, Hook, Tail],
+        &[Same, Contrast, Fake, Tail],
     ],
     figures: &[
-        (Figure::Line, 0.5),
-        (Figure::Arp, 0.2),
+        (Figure::Line, 0.4),
+        (Figure::Arp, 0.3),
         (Figure::Repeat, 0.2),
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.1,
-    leap_long: 0.0,
+    leap_long: 0.25,
     motions: DUB_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };

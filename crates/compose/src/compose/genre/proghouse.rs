@@ -49,7 +49,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &PROG,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
-        qa: 0.0,
+        qa: 0.3,
     },
     form: FormDef {
         // 長いイントロ (16 小節が多い。DJ 向け)
@@ -286,13 +286,13 @@ pub(super) const DEF: GenreDef = GenreDef {
 static PROG: Style = Style {
     cells: &[
         "x--x--x-x--x--x-",
-        "x--x--x---x-x---",
+        "x-x--x--x--x----",
+        "x-x--x----x--x--",
+        "x--x-x--x---x---",
+        "x--x-x----x-x---",
         "x--x--x-x---x---",
-        "x-x--x--x--x--x-",
-        "x--x--x-x-x-x---",
-        "x---x-x-x--x--x-",
     ],
-    tails: &["x--x--x---------", "x--x--x-x-------", "x-x--x----------"],
+    tails: &["x-x--x----------", "x--x-x----------", "x--x--x---------"],
     ends: &[],
     notes: (4, 8),
     strong: &[0, 8],
@@ -303,7 +303,7 @@ static PROG: Style = Style {
     p_skip: 0.25,
     p_repeat: 0.08,
     max_run: 2,
-    mutate: 0.45,
+    mutate: 0.3,
     bars: 2,
     pickup: 0.6,
     pickup_unit: 1,
@@ -311,7 +311,11 @@ static PROG: Style = Style {
     pickup_mid: 0.4,
     contours: &[Contour::Arch, Contour::Wave, Contour::Rise, Contour::Wave],
     climax: (0.5, 0.85),
-    forms: &[&[Same, Seq, Same, Contrast], &[Same, Tail, Same, Tail]],
+    forms: &[
+        &[Same, Fake, Same, Tail],
+        &[Same, Hook, Seq, Tail],
+        &[Same, Tail, Same, Tail],
+    ],
     figures: &[
         (Figure::Line, 0.35),
         (Figure::Arp, 0.4),
@@ -319,7 +323,7 @@ static PROG: Style = Style {
         (Figure::Repeat, 0.1),
     ],
     p_oct: 0.15,
-    leap_long: 0.0,
+    leap_long: 0.3,
     motions: &[
         (M::Chord, 0.3),
         (M::Guide, 0.15),
