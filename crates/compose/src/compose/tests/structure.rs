@@ -638,6 +638,8 @@ pub(super) fn gap_lengths(s: &Score) -> Vec<f64> {
         // ダブステップのドロップの中の演出 (上物・ウォブル・打楽器の一部だけを閉じる `dub_mute_*`。ベースとサブは
         // 閉じないので全体の無音にはならない。`melodicdubstep_bass_lead`) はギャップではない
         .filter(|c| !c.clip.starts_with("dub_mute_"))
+        // ギャップのフィル専用のトラックの尾をドロップの頭で切る `gap_fill_cut` (form.rs。フィルの後は鳴らない) もギャップではない
+        .filter(|c| c.clip != "gap_fill_cut")
         .filter_map(|c| {
             let pts = &s.clips[&c.clip].env.as_ref()?.0;
             let a = pts.iter().find(|p| p.1 == 0.0)?.0;
