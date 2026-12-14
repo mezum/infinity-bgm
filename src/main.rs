@@ -95,6 +95,9 @@ fn main() -> ExitCode {
     for e in infinity_bgm::plugins::load(&dirs) {
         eprintln!("プラグイン: {e}");
     }
+    if let Some(n) = infinity_bgm::plugins::builtin_notice() {
+        eprintln!("プラグイン: {n}");
+    }
     let missing = infinity_bgm::plugins::missing_builtin();
     if !missing.is_empty() {
         let list: Vec<String> = dirs.iter().map(|d| format!("  {}", d.display())).collect();

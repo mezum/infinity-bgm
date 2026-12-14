@@ -42,6 +42,8 @@ struct Store {
     /// WASM の種類 (登録簿 `fx::registry` が最後に足す)
     wasm: Vec<crate::wasm::Kind>,
     errors: Vec<String>,
+    /// 最初に読めた組み込み (`ibgm/` の `.wasm`) のファイル
+    builtin_file: Option<PathBuf>,
 }
 
 static STORE: OnceLock<Store> = OnceLock::new();
@@ -100,6 +102,27 @@ pub fn missing_builtin() -> Vec<&'static str> {
         .filter(|n| !wasm_kinds().iter().any(|k| k.name() == **n))
         .copied()
         .collect()
+}
+
+/// 組み込みを実行ファイルの横の `plugins` 以外から読んだときの知らせ (1 行。エラーではないので main が標準エラーにだけ出す)
+pub fn builtin_notice() -> Option<String> {
+    let f = STORE.get()?.builtin_file.as_ref()?;
+    let beside = search_dirs(&[], true).pop()?;
+    (!under(f, &beside)).then(|| {
+        format!(
+            "組み込みを {} から読みました (実行ファイルの横の {} のものではありません)",
+            f.display(),
+            beside.display()
+        )
+    })
+}
+
+/// `file` が `dir` の下にあるか (どちらもリンクを解いた実体で比べる。リポジトリの plugins/ へのリンクの target/release/plugins も「下」)
+fn under(file: &Path, dir: &Path) -> bool {
+    match (file.canonicalize(), dir.canonicalize()) {
+        (Ok(f), Ok(d)) => f.starts_with(d),
+        _ => false,
+    }
 }
 
 /// 組み込み (接頭辞なしの名前) を 1 つでも読んだ
@@ -279,10 +302,15 @@ fn read_dirs(dirs: &[PathBuf], publish: bool) -> Store {
                 }),
         };
         match r {
-            Ok(ks) => wasm.extend(
-                ks.into_iter()
-                    .map(|k| (k.name().to_string(), k, name.clone())),
-            ),
+            Ok(ks) => {
+                if prefix.split('/').next() == Some(OFFICIAL) && st.builtin_file.is_none() {
+                    st.builtin_file = Some(f.clone());
+                }
+                wasm.extend(
+                    ks.into_iter()
+                        .map(|k| (k.name().to_string(), k, name.clone())),
+                )
+            }
             Err(e) => st.errors.push(format!("{name}: {e}")),
         }
     }
@@ -850,6 +878,29 @@ mod tests {
                 .iter()
                 .any(|e| e.contains("big.wasm") && e.contains("大きすぎ"))
         );
+    }
+
+    /// 組み込みの出どころの判定: 実体で比べる (探索先へのリンクの下も「下」)
+    #[test]
+    fn plugin_builtin_under_dir() {
+        let dir = tmp("under");
+        std::fs::create_dir_all(dir.join("real/ibgm/builtin")).unwrap();
+        let f = dir.join("real/ibgm/builtin/b.wasm");
+        std::fs::write(&f, b"").unwrap();
+        std::fs::create_dir_all(dir.join("other")).unwrap();
+        assert!(under(&f, &dir.join("real")));
+        assert!(!under(&f, &dir.join("other")));
+        assert!(!under(&f, &dir.join("none")));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+            assert!(under(&f, &dir.join("link")));
+            assert!(under(
+                &dir.join("link/ibgm/builtin/b.wasm"),
+                &dir.join("real")
+            ));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

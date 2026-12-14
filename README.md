@@ -53,7 +53,8 @@ cargo test --release                   # 全クレートのテスト
 
 - 同じ名前が複数の場所にあるときの動作は決めていない (今は先に見つけたものを使う)。`--no-default-plugins` で 2・3 を探さない (`--plugin-dir` だけ)。
   どちらのオプションも全部のコマンド (`gui`・`play`・`render`・`mix`・`generate`・`bench`) で使える。
-- 組み込みが見つからないと、探した場所を並べたエラーで止まる。
+- 組み込みが見つからないと、探した場所を並べたエラーで止まる。実行ファイルの横以外 (カレントディレクトリの `plugins/ibgm/` など) から読んだときは、
+  起動時に標準エラーへ `プラグイン: 組み込みを … から読みました (実行ファイルの横の … のものではありません)` を 1 行出す。
 - リポジトリ直下で `cargo run` すれば 2 で見つかる。別のカレントディレクトリから `target/release/infinity-bgm` を起動するときは、先に
   `cargo xtask plugins` (target/release・target/debug に `plugins` を置く。macOS・Linux はリポジトリの `plugins/` へのリンク、Windows は写し) を 1 回。
   Windows では `plugins/` を更新したら (git pull の後など) もう一度流す。
