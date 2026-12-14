@@ -43,8 +43,8 @@ const OVER_H: f64 = 14.0;
 pub const MIN_WINDOW: (f32, f32) = (400.0, 200.0);
 const SR: f64 = SAMPLE_RATE as f64;
 
-/// ジャンルごとの ON/OFF (登録簿 [`crate::compose::genres`] の順。GUI のトグルの並び)
-pub type GenreToggles = Vec<bool>;
+pub use crate::genre_prefs::GenreToggles;
+use crate::genre_prefs::{self, GenrePrefs};
 
 // ---------------------------------------------------------------------------
 // 曲の供給
@@ -619,6 +619,8 @@ struct Sigs {
     queued: Signal<usize>,
     load: Signal<String>,
     error: Signal<Option<String>>,
+    /// エンジンのエラーが無いときに下端の赤い行に出すもの (起動時のエラー、ジャンルの保存の失敗)
+    note: Signal<Option<String>>,
     viz: Signal<bool>,
     /// peak L, peak R, rms L, rms R (0〜1)
     level: Signal<[f32; 4]>,
@@ -658,6 +660,7 @@ impl Sigs {
             queued: signal(0),
             load: signal(String::new()),
             error: signal(None),
+            note: signal(None),
             viz: signal(viz),
             level: signal([0.0; 4]),
             decks: signal([None, None]),
@@ -674,7 +677,7 @@ impl Sigs {
         }
     }
 
-    fn update_text(&self, s: &Status, startup_error: &Option<String>) {
+    fn update_text(&self, s: &Status) {
         self.cur.set(TrackView::new(s.current.as_ref(), "(準備中)"));
         // 次の曲がまだ無いとき: レンダリング中なら (譜面はできているので) 曲名とジャンル、それ以外は「未定」
         self.next.set(match (&s.next, &s.rendering) {
@@ -706,7 +709,7 @@ impl Sigs {
         set_if(self.load, load_text(s));
         set_if(
             self.error,
-            s.error.clone().or_else(|| startup_error.clone()),
+            s.error.clone().or_else(|| self.note.get_untracked()),
         );
     }
 
@@ -743,19 +746,17 @@ impl Sigs {
 }
 
 /// 状態の取り込み。UI スレッドのタイマーで自分を張り直す
-fn poll(status: Rc<dyn Fn() -> Status>, s: Sigs, startup_error: Rc<Option<String>>, tick: u32) {
+fn poll(status: Rc<dyn Fn() -> Status>, s: Sigs, tick: u32) {
     let viz = s.viz.get_untracked();
     let st = status();
     if viz {
         s.update_viz(&st);
     }
     if !viz || tick.is_multiple_of(TEXT_EVERY) {
-        s.update_text(&st, &startup_error);
+        s.update_text(&st);
     }
     let period = if viz { VIZ_PERIOD } else { TEXT_PERIOD };
-    set_timeout(period, move || {
-        poll(status, s, startup_error, tick.wrapping_add(1))
-    });
+    set_timeout(period, move || poll(status, s, tick.wrapping_add(1)));
 }
 
 // ---------------------------------------------------------------------------
@@ -806,8 +807,8 @@ impl Layout {
 }
 
 /// 設定のカードと凡例を出す窓の高さ。設定は 2 枚で、縦に積む幅では 1 枚分 (見出しと余白) 高くなる。
-/// ジャンルのトグルの行 (ジャンルの数と窓の幅で折り返しが変わる) を除いた高さに行の分を足す。
-/// データのジャンルが増えても拡大波形が 24 px 以上残る (テスト layout_follows_window_size)
+/// ジャンルは 1 行 (「選ぶ…」とまとめの表示。トグルはダイアログ [`genre_dialog`] に出す) なので、ジャンルの数に依らない。
+/// 拡大波形が 24 px 以上残る (テスト layout_follows_window_size)
 fn settings_h(w: f32) -> f32 {
     let base = if w < 720.0 {
         // 幅 600 未満はシステムの設定の行も折り返す
@@ -817,33 +818,14 @@ fn settings_h(w: f32) -> f32 {
     } else {
         618.0
     };
-    base + GENRE_LINE_H * genre_lines(w, w >= 860.0) as f32
+    base + GENRE_LINE_H
 }
 
 /// ジャンルのトグルの 1 行の高さ (トグル 23 px + 行の間 6 px)
 const GENRE_LINE_H: f32 = 29.0;
-
-/// 幅 `w` の窓でジャンルのトグル ([`genre_row`]) が折り返して何行になるかの見積もり (登録簿の全ジャンル。
-/// 文字幅は 12 px の欧文の平均 6.8 px、トグルの左右の余白と枠 16 px、間 6 px。カードの外と内の余白を引く)
-fn genre_lines(w: f32, settings_row: bool) -> usize {
-    let inner = if settings_row {
-        (w - 72.0) / 2.0
-    } else {
-        w - 42.0
-    };
-    // 1 行目は見出し (幅 56) の後から
-    let (mut lines, mut x) = (1, 56.0);
-    for d in crate::compose::genres() {
-        let tw = 6.8 * d.label.chars().count() as f32 + 16.0;
-        if x + 6.0 + tw > inner {
-            (lines, x) = (lines + 1, tw);
-        } else {
-            x += 6.0 + tw;
-        }
-    }
-    lines
-}
-
+/// ジャンルを選ぶダイアログの幅の上限と、系統の見出しの幅
+const DIALOG_MAX_W: f32 = 820.0;
+const GROUP_W: f32 = 150.0;
 thread_local! {
     /// いまの画面構成 ([`view`] で作る)。部品の関数から引数なしで読めるように置く
     static LAYOUT: std::cell::Cell<Option<Signal<Layout>>> = const { std::cell::Cell::new(None) };
@@ -1267,6 +1249,9 @@ pub struct ViewOptions {
     pub display_offset: f64,
     /// 起動時のジャンルの ON/OFF
     pub genres: GenreToggles,
+    /// ジャンルのプリセット (と前回の選択) と、その保存先 ([`crate::genre_prefs`])。None なら保存しない
+    pub genre_prefs: GenrePrefs,
+    pub genre_file: Option<std::path::PathBuf>,
     /// 再開用の状態ファイル ([`crate::resume`])。Some なら数秒ごとに書く
     pub state_file: Option<std::path::PathBuf>,
 }
@@ -1344,12 +1329,29 @@ fn view(
         }
         None => Rc::new(status),
     };
-    poll(status, s, Rc::new(opts.startup_error), 0);
+    s.note.set(opts.startup_error);
+    poll(status, s, 0);
     // キー入力はフォーカスのある要素から親へ伝わる (無ければ窓の根だけ)。スペースを常に受けるため、
     // ページをフォーカスできるようにして最初にフォーカスする (どこを押してもページか中の部品にフォーカスが来る)
     let page_ref = node_ref();
     set_timeout(Duration::ZERO, move || page_ref.focus());
     let send_m = send.clone();
+    let genres = GenreSel {
+        on: signal(opts.genres),
+        prefs: signal(opts.genre_prefs),
+        mood: signal(opts.mood),
+        send: send.clone(),
+        file: opts.genre_file.map(Rc::new),
+        note: s.note,
+        warned: Rc::default(),
+        open: signal(false),
+    };
+    // 起動時の選択 (--genre・--resume で前回の選択と違うことがある) も前回の選択として書いておく
+    let now = genre_prefs::ids(&genres.on.get_untracked());
+    if genres.prefs.with_untracked(|p| p.last != now) {
+        genres.prefs.update(|p| p.last = now);
+        genres.save();
+    }
     page()
         .node_ref(page_ref)
         .focusable()
@@ -1442,11 +1444,12 @@ fn view(
             &send,
             devices,
             opts.device,
-            opts.mood,
             opts.display_offset,
-            opts.genres,
+            genres.clone(),
         ))
         .child(footer(s))
+        // ジャンルのダイアログは設定のカードの外に置く (カードを隠す窓の大きさになっても閉じない)
+        .child(genre_dialog(genres))
 }
 
 fn now_card(s: Sigs) -> View {
@@ -1719,48 +1722,311 @@ fn viz_card(s: Sigs, send: &Send) -> View {
         .into_view()
 }
 
-fn genre_row(send: &Send, genres: Signal<GenreToggles>, mood: Signal<Option<i8>>) -> View {
-    let toggles: Vec<View> = crate::compose::genres()
-        .iter()
-        .enumerate()
-        .map(|(i, d)| {
-            let send = send.clone();
-            toggle_button(
-                Binding::new(
-                    move || genres.with(|g| g[i]),
-                    move |on| {
-                        let g = genres.update(|g| {
-                            g[i] = on;
-                            g.clone()
-                        });
-                        send(Command::SetSupply(supply_options(&g, mood.get())));
-                    },
-                ),
-                d.label,
-            )
-            // 小さめのトグル (ジャンルが増えても既定の窓で 3 行に収める。高さは GENRE_LINE_H)
-            .px(7.0)
-            .py(2.0)
-            .text_size(12.0)
-            .into_view()
+/// ジャンルの選択とプリセット (部品が共有する状態)。選択を変えるたびにエンジンへ送り、ファイルに書く
+#[derive(Clone)]
+struct GenreSel {
+    on: Signal<GenreToggles>,
+    prefs: Signal<GenrePrefs>,
+    /// 明るさ (供給設定を送るときに一緒に送る)
+    mood: Signal<Option<i8>>,
+    send: Send,
+    file: Option<Rc<std::path::PathBuf>>,
+    /// 保存の失敗を出す下端の赤い行 ([`Sigs::note`])
+    note: Signal<Option<String>>,
+    /// 保存の失敗を一度出した
+    warned: Rc<Cell<bool>>,
+    /// ジャンルのダイアログを開いている
+    open: Signal<bool>,
+}
+
+impl GenreSel {
+    /// 選択を変える (エンジンへ送り、前回の選択として書く)
+    fn set(&self, on: GenreToggles) {
+        (self.send)(Command::SetSupply(supply_options(
+            &on,
+            self.mood.get_untracked(),
+        )));
+        self.prefs.update(|p| p.last = genre_prefs::ids(&on));
+        self.on.set(on);
+        self.save();
+    }
+
+    /// ファイルに書く。書けなければ保存せずに続け、エラーは最初の 1 回だけ出す
+    fn save(&self) {
+        let Some(f) = &self.file else { return };
+        if let Err(e) = self.prefs.with_untracked(|p| genre_prefs::write(f, p))
+            && !self.warned.replace(true)
+        {
+            eprintln!("ジャンルの選択を保存できません: {e}");
+            self.note.set(Some(format!(
+                "ジャンルの選択を保存できません (保存せずに続けます): {e}"
+            )));
+        }
+    }
+
+    /// 1 つのジャンルのトグル (登録簿の `i` 番目)
+    fn toggle(&self, i: usize, label: &'static str) -> Div {
+        let (g, on) = (self.clone(), self.on);
+        small_toggle(
+            Binding::new(
+                move || on.with(|v| v[i]),
+                move |x| {
+                    let mut v = on.get_untracked();
+                    v[i] = x;
+                    g.set(v);
+                },
+            ),
+            label,
+        )
+    }
+
+    /// 系統の見出し: 押すと、全部 ON でなければ全部 ON に、全部 ON なら全部 OFF に。
+    /// 全部 ON は押された見た目、一部 / 全部 OFF は数 (例 `ハウス系 2/4`) で分かる
+    fn group_head(&self, label: &'static str, idx: Rc<Vec<usize>>) -> Div {
+        let (g, on) = (self.clone(), self.on);
+        let (i1, i2) = (idx.clone(), idx.clone());
+        small_toggle(
+            Binding::new(
+                move || on.with(|v| i1.iter().all(|&i| v[i])),
+                move |x| {
+                    let mut v = on.get_untracked();
+                    for &i in i2.iter() {
+                        v[i] = x;
+                    }
+                    g.set(v);
+                },
+            ),
+            move || {
+                let n = on.with(|v| idx.iter().filter(|&&i| v[i]).count());
+                format!("{label} {n}/{}", idx.len())
+            },
+        )
+        .w(GROUP_W)
+        .flex_none()
+    }
+}
+
+/// 小さめのトグル (高さ 23 px。行の高さは GENRE_LINE_H)
+fn small_toggle(b: Binding<bool>, label: impl IntoTextSource) -> Div {
+    toggle_button(b, label).px(7.0).py(2.0).text_size(12.0)
+}
+
+/// 設定のカードのジャンルの行に出すまとめ (一致するプリセットの名前、ON の数と表示名)
+fn genre_summary(on: &[bool], prefs: &GenrePrefs) -> String {
+    let n = on.iter().filter(|x| **x).count();
+    let body = if n == 0 || n == on.len() {
+        format!("全ジャンル ({})", on.len())
+    } else {
+        let names: Vec<&str> = crate::compose::genres()
+            .iter()
+            .zip(on)
+            .filter(|(_, on)| **on)
+            .map(|(d, _)| d.label)
+            .collect();
+        format!("{n}/{}: {}", on.len(), names.join(", "))
+    };
+    match prefs.matching(on) {
+        Some(p) => format!("[{p}] {body}"),
+        None => body,
+    }
+}
+
+/// 設定のカードのジャンルの行: 「選ぶ…」でダイアログを開く。右にいまの選択のまとめ (1 行。はみ出しは切る)
+fn genre_row(g: &GenreSel) -> View {
+    let (on, prefs, open) = (g.on, g.prefs, g.open);
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(6.0)
+        .child(line("ジャンル", 12.0).w(56.0).flex_none())
+        .child(
+            button("選ぶ…")
+                .px(7.0)
+                .py(2.0)
+                .text_size(12.0)
+                .flex_none()
+                .on_click(move |_| open.set(true)),
+        )
+        .child(muted(move || prefs.with(|p| on.with(|o| genre_summary(o, p)))).flex_1())
+        .into_view()
+}
+
+/// ジャンルを選ぶダイアログ。系統ごとに 1 行 (左に見出し、右にその系統のトグル)、下にプリセット。
+/// 窓に入らなければ中をスクロールする
+fn genre_dialog(g: GenreSel) -> Show {
+    let open = g.open;
+    styled_dialog(
+        move || open.get(),
+        move || open.set(false),
+        move || genre_dialog_body(&g, open),
+        DialogParts::new().surface(|s, _| s.w(pct(100.0)).max_w(DIALOG_MAX_W).overflow_y_scroll()),
+    )
+}
+
+fn genre_dialog_body(g: &GenreSel, open: Signal<bool>) -> Div {
+    let all = crate::compose::genres();
+    let groups: Vec<View> = crate::compose::genres_by_group()
+        .into_iter()
+        .map(|(grp, defs)| {
+            let idx: Vec<usize> = defs
+                .iter()
+                .filter_map(|d| all.iter().position(|x| x.id == d.id))
+                .collect();
+            let toggles: Vec<View> = defs
+                .iter()
+                .zip(&idx)
+                .map(|(d, &i)| g.toggle(i, d.label).into_view())
+                .collect();
+            div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(6.0)
+                .child(g.group_head(grp.label(), Rc::new(idx)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(0.0)
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(6.0)
+                        .children(toggles),
+                )
+                .into_view()
         })
         .collect();
     div()
         .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
+        .flex_col()
         .gap(6.0)
-        .child(line("ジャンル", 12.0).w(56.0))
-        .children(toggles)
-        .child(muted(move || {
-            if genres.with(|g| g.iter().all(|x| !x)) {
-                "全 OFF = 全ジャンル"
-            } else {
-                ""
-            }
-        }))
-        .into_view()
+        .p(16.0)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(6.0)
+                .child(
+                    line("ジャンルを選ぶ", 14.0)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .flex_1(),
+                )
+                .child(button("閉じる").flex_none().on_click(move |_| open.set(false))),
+        )
+        .children(groups)
+        .child(divider())
+        .child(preset_rows(g))
+        .child(note(format!(
+            "全部 OFF は全ジャンル扱い。選択とプリセットは保存先の {} に書く (名前の変更はファイルを手で編集)",
+            genre_prefs::FILE
+        )))
+}
+
+/// プリセット: 名前を入れて「保存」(同じ名前は上書き)、「削除」。下に並ぶプリセットを押すと適用し、名前の欄に入れる。
+/// いまの選択と同じ中身のプリセットは押された見た目になる
+fn preset_rows(g: &GenreSel) -> Div {
+    let (on, prefs) = (g.on, g.prefs);
+    let name = signal(String::new());
+    let msg = signal(String::new());
+    let (g1, g2, g3) = (g.clone(), g.clone(), g.clone());
+    let presets = memo(move || prefs.with(|p| p.presets.clone()));
+    div()
+        .flex()
+        .flex_col()
+        .gap(6.0)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(6.0)
+                .child(line("プリセット", 12.0).w(GROUP_W).flex_none())
+                .child(text_field(name).w(180.0).text_size(12.0).py(2.0))
+                .child(
+                    button("保存")
+                        .px(7.0)
+                        .py(2.0)
+                        .text_size(12.0)
+                        .on_click(move |_| {
+                            let n = name.get_untracked();
+                            let r = prefs.update(|p| p.save_preset(&n, &on.get_untracked()));
+                            match r {
+                                Ok(()) => {
+                                    g1.save();
+                                    msg.set(format!("「{}」に保存しました", n.trim()));
+                                }
+                                Err(e) => msg.set(e),
+                            }
+                        }),
+                )
+                .child(
+                    button("削除")
+                        .px(7.0)
+                        .py(2.0)
+                        .text_size(12.0)
+                        .on_click(move |_| {
+                            let n = name.get_untracked();
+                            if prefs.update(|p| p.delete_preset(&n)) {
+                                g2.save();
+                                msg.set(format!("「{}」を削除しました", n.trim()));
+                            } else {
+                                msg.set("その名前のプリセットはありません".into());
+                            }
+                        }),
+                )
+                .child(muted(move || msg.get()).flex_1()),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(6.0)
+                .child(dyn_view(move || {
+                    let list = presets.get();
+                    if list.is_empty() {
+                        return muted("(プリセットはまだありません)").into_view();
+                    }
+                    let chips: Vec<View> = list
+                        .into_iter()
+                        .map(|p| {
+                            let g = g3.clone();
+                            let (ids, label) = (p.genres.clone(), p.name.clone());
+                            let mine = genre_prefs::toggles(&p.genres).0;
+                            small_toggle(
+                                Binding::new(
+                                    move || on.with(|o| genre_prefs::same(o, &mine)),
+                                    move |_| {
+                                        let (v, unknown) = genre_prefs::toggles(&ids);
+                                        g.set(v);
+                                        name.set(p.name.clone());
+                                        msg.set(if unknown.is_empty() {
+                                            String::new()
+                                        } else {
+                                            format!(
+                                                "知らないジャンルを飛ばしました: {}",
+                                                unknown.join(", ")
+                                            )
+                                        });
+                                    },
+                                ),
+                                label,
+                            )
+                            .into_view()
+                        })
+                        .collect();
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(6.0)
+                        .children(chips)
+                        .into_view()
+                })),
+        )
 }
 
 /// 明るさの設定 (おまかせ + 5 段階)。次に作曲する曲から効く (再生中の曲と、作曲済み・レンダリング中の次の曲は変わらない)
@@ -1858,13 +2124,10 @@ fn settings_card(
     send: &Send,
     devices: fn() -> Result<Vec<String>, String>,
     device: Option<String>,
-    mood: Option<i8>,
     display_offset: f64,
-    genres: GenreToggles,
+    g: GenreSel,
 ) -> View {
-    let genres = signal(genres);
-    // 起動時の設定は Config::supply でエンジンに渡してある
-    let mood = signal(mood);
+    // 起動時の設定 (ジャンル・明るさ) は Config::supply でエンジンに渡してある
     // 楽曲 (次に作る曲に効く) とシステム (出力先・表示) を別の枠に。幅 860 以上では横に並べ、それ未満は縦に積む
     div()
         .flex()
@@ -1886,8 +2149,8 @@ fn settings_card(
         .child(
             section("楽曲の設定")
                 .flex_1()
-                .child(genre_row(send, genres, mood))
-                .child(mood_row(s, send, genres, mood)),
+                .child(genre_row(&g))
+                .child(mood_row(s, send, g.on, g.mood)),
         )
         .child(
             section("システムの設定")
@@ -1996,7 +2259,7 @@ fn set_min_window_size(w: f64, h: f64) {
 #[cfg(not(target_os = "macos"))]
 fn set_min_window_size(_w: f64, _h: f64) {}
 
-/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類] [--priority low|normal] [--render-threads N] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--genre a,b,...] [--transition 種類] [--priority low|normal] [--render-threads N] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
 /// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 /// 読めなかったプラグインのファイル (下端の赤い行に最初の 1 件と件数。全部は標準エラーに出ている)
 fn plugin_error() -> Option<String> {
@@ -2024,6 +2287,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut skip_after = None;
     let mut pause_after = None;
     let mut scrub_after = None;
+    let mut genre_arg = vec![];
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
@@ -2043,6 +2307,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--mute" => mute = true,
             "--resume" => resume = true,
             "--mood" => mood = crate::compose::parse_mood(&val()?)?,
+            "--genre" => {
+                for g in val()?.split(',') {
+                    genre_arg.push(crate::compose::parse_genre(g)?.id);
+                }
+            }
             "--size" => size = parse_size(&val()?)?,
             "--display-offset" => {
                 let ms: f64 = val()?
@@ -2093,8 +2362,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
             _ => return Err(format!("不明な引数 '{a}'")),
         }
     }
-    let state_file = crate::resume::path(cfg.save_dir.get_or_insert_with(engine::default_save_dir));
-    let mut genres = vec![true; crate::compose::genres().len()];
+    let save_dir = cfg
+        .save_dir
+        .get_or_insert_with(engine::default_save_dir)
+        .clone();
+    let state_file = crate::resume::path(&save_dir);
+    // ジャンルの選び方 (前回の選択とプリセット)。読めなければ警告して空から (壊れたファイルは .broken に写してある)
+    let genre_file = genre_prefs::path(&save_dir);
+    let prefs = genre_prefs::read(&genre_file).unwrap_or_else(|e| {
+        eprintln!("ジャンルの選び方を読めないので空から始めます: {e}");
+        None
+    });
+    // --resume で読めた前回の状態のジャンル
+    let mut resumed_genres = None;
     // 前回までに鳴った曲 (再開した曲の前。次の曲が直近の曲と似ないように覚えておく)
     let mut history = vec![];
     if resume {
@@ -2104,17 +2384,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             Ok(rs) => {
                 (cfg.volume, mute, mood) = (rs.volume, rs.mute, rs.mood);
                 cfg.transition = rs.transition.as_deref().and_then(TransitionKind::parse);
-                if !rs.genres.is_empty() {
-                    genres = crate::compose::genres()
-                        .iter()
-                        .map(|d| {
-                            // 別名は正規の名前に直して比べる。登録簿に無い名前 (外したジャンル) は無視
-                            rs.genres.iter().any(|g| {
-                                crate::compose::find_genre(g.as_str()).is_some_and(|x| x.id == d.id)
-                            })
-                        })
-                        .collect();
-                }
+                resumed_genres = Some(rs.genres.clone());
                 match rs.score.as_ref().map(|p| (p, engine::load_score(p))) {
                     Some((p, Ok(_))) => {
                         eprintln!("前回の続きから: {} の {:.0} 秒付近", rs.title, rs.position);
@@ -2131,6 +2401,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
             Err(e) => eprintln!("前回の状態を読めないので普通に起動します: {e}"),
         }
     }
+    // 優先順位: --resume の前回の状態 > --genre > genres.state の前回の選択 > 全部
+    let genres = genre_prefs::startup(resumed_genres.as_deref(), &genre_arg, prefs.as_ref());
     cfg.supply.mood = mood;
     cfg.supply.genres = supply_options(&genres, mood).genres;
     // 指定の譜面を先に使い、尽きたら作曲する
@@ -2163,6 +2435,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         mood,
         display_offset: cfg.display_offset,
         genres,
+        genre_prefs: prefs.unwrap_or_default(),
+        genre_file: Some(genre_file),
         state_file: Some(state_file),
     };
     let result = App::new()
@@ -2258,31 +2532,67 @@ mod tests {
         }
     }
 
+    /// ダイアログの、系統の行を除いた高さ (題・区切り・プリセットの 2 行・注記・余白。窓の外の余白 48 も含む)
+    const DIALOG_FIXED_H: f32 = 196.0;
+
+    /// 幅 `w` の窓で、ダイアログの系統の行 (`groups` は系統ごとの表示名) が折り返して合わせて何行になるかの見積もり。
+    /// 文字幅は 12 px の欧文の平均 6.8 px、トグルの左右の余白と枠 16 px、間 6 px
+    fn dialog_lines(w: f32, groups: &[Vec<&str>]) -> usize {
+        let inner = (w - 48.0).min(DIALOG_MAX_W) - 32.0 - GROUP_W - 6.0;
+        groups
+            .iter()
+            .map(|labels| {
+                let (mut lines, mut x) = (1, 0.0);
+                for l in labels {
+                    let tw = 6.8 * l.chars().count() as f32 + 16.0;
+                    if x > 0.0 && x + 6.0 + tw > inner {
+                        (lines, x) = (lines + 1, tw);
+                    } else {
+                        x += if x > 0.0 { 6.0 } else { 0.0 } + tw;
+                    }
+                }
+                lines
+            })
+            .sum()
+    }
+
+    /// ダイアログ全体が入る窓の高さ (これより低い窓ではダイアログの中をスクロールする)
+    fn dialog_h(w: f32, groups: &[Vec<&str>]) -> f32 {
+        // プリセットの行 (見出し・名前の欄 180・保存・削除) は狭いと折り返す
+        let preset_wraps = (w - 48.0).min(DIALOG_MAX_W) - 32.0 < GROUP_W + 180.0 + 110.0;
+        DIALOG_FIXED_H + GENRE_LINE_H * (dialog_lines(w, groups) + preset_wraps as usize) as f32
+    }
+
     fn fake_devices() -> Result<Vec<String>, String> {
         Ok(vec!["* 内蔵スピーカー".into(), "  USB DAC".into()])
     }
 
+    fn opts(viz: bool) -> ViewOptions {
+        ViewOptions {
+            viz,
+            volume: 0.5,
+            mute: false,
+            device: None,
+            transition: None,
+            startup_error: None,
+            mood: None,
+            display_offset: 0.0,
+            genres: vec![true; GENRES.len()],
+            genre_prefs: GenrePrefs::default(),
+            genre_file: None,
+            state_file: None,
+        }
+    }
+
     fn start(viz: bool) -> (Ui, mpsc::Receiver<Command>) {
+        start_with(opts(viz))
+    }
+
+    fn start_with(o: ViewOptions) -> (Ui, mpsc::Receiver<Command>) {
         let (tx, rx) = mpsc::channel();
         let mut ui = Ui::new(move || {
             set_theme(Theme::dark());
-            view(
-                tx,
-                fake_status,
-                fake_devices,
-                ViewOptions {
-                    viz,
-                    volume: 0.5,
-                    mute: false,
-                    device: None,
-                    transition: None,
-                    startup_error: None,
-                    mood: None,
-                    display_offset: 0.0,
-                    genres: vec![true; GENRES.len()],
-                    state_file: None,
-                },
-            )
+            view(tx, fake_status, fake_devices, o)
         });
         ui.handle_event(WindowEvent::Resized {
             size: SizeI::new(880, 720),
@@ -2391,14 +2701,8 @@ mod tests {
         key_m(&mut ui, Modifiers::default());
         assert_eq!(sent(&rx), vec![Command::SetVolume(0.5)]);
 
-        // 表示名が長くなり (2026-12-14 の付け直し)、既定の 880×720 ではジャンルのトグルが 4 行に折り返して設定のカードが隠れる。
-        // 設定の出る高さに広げてから押す (系統でまとめる GUI の作業で見直す)
-        ui.handle_event(WindowEvent::Resized {
-            size: SizeI::new(880, settings_h(880.0).ceil() as i32),
-            scale: Scale::ONE,
-        });
-        ui.update();
-        let _ = ui.paint(Instant::now());
+        // ジャンルは「選ぶ…」のダイアログで (既定の 880×720 のまま)
+        open_genres(&mut ui);
         click(&mut ui, "Piano House");
         let without_house = SupplyOptions {
             genres: GENRES
@@ -2410,6 +2714,8 @@ mod tests {
             mood: None,
         };
         assert_eq!(sent(&rx), vec![Command::SetSupply(without_house)]);
+        click(&mut ui, "閉じる");
+        assert!(!has_text("ジャンルを選ぶ"));
 
         // 再列挙はコマンドを送らない。選択肢は列挙結果から
         click(&mut ui, "再列挙");
@@ -2438,13 +2744,12 @@ mod tests {
 
     /// 窓の大きさで構成が変わる: どの大きさでも曲名・スキップ・一時停止が窓の中に見え、
     /// 狭い / 低い窓では優先度の低いもの (設定、次の曲のカード) を隠す。拡大波形は幅いっぱいに伸びる。
-    /// 設定を出す窓でも拡大波形は 24 px 以上残る (境目の前後の大きさを並べる。ジャンルのトグルの行数で境目が動く)
+    /// 設定を出す窓でも拡大波形は 24 px 以上残る (境目の前後の大きさを並べる)
     #[test]
     fn layout_follows_window_size() {
         let (mut ui, _rx) = start(true);
         for (w, h, settings, next) in [
-            // 880×720 (既定の窓) は表示名が長くなって設定が隠れる (2026-12-14。系統でまとめる GUI の作業で見直す)
-            (880, 720, false, true),
+            (880, 720, true, true),
             (1600, 1000, true, true),
             (480, 360, false, false),
             (900, 220, false, false),
@@ -2489,16 +2794,10 @@ mod tests {
                 );
             }
             assert_eq!(shown("次の曲").2 > 0, next, "{w}x{h}: 次の曲");
-            // ジャンルのトグルの行数の見積もり (設定を出す高さの元) が実際の折り返しより少なくない (多い分は高めの境目で安全側)
+            // ジャンルの行 (「選ぶ…」) も窓の中
             if settings {
-                let last = crate::compose::genres().last().unwrap().label;
-                let (a, b) = (shown("Synthwave"), shown(last));
-                let lines = ((b.1 - a.1) as f32 / GENRE_LINE_H).round() as usize + 1;
-                let est = genre_lines(w as f32, w >= 860);
-                assert!(
-                    (lines..=lines + 1).contains(&est),
-                    "{w}x{h}: ジャンルの行 {lines}、見積もり {est}"
-                );
+                let (x, y, rw, rh) = shown("選ぶ…");
+                assert!(rw > 0 && x + rw <= w && y + rh <= h, "{w}x{h}: 選ぶ…");
             }
             // 設定を出すときも拡大波形 (svg の 1・3 番目) が潰れない
             if settings {
@@ -2508,6 +2807,246 @@ mod tests {
             let lay = LAYOUT.with(|l| l.get()).unwrap().get_untracked();
             assert_eq!(lay, Layout::of(w as f32, h as f32));
         }
+    }
+
+    /// 「選ぶ…」でジャンルのダイアログを開く
+    fn open_genres(ui: &mut Ui) {
+        click(ui, "選ぶ…");
+        let _ = ui.paint(Instant::now());
+        assert!(has_text("ジャンルを選ぶ"));
+    }
+
+    /// 系統の見出しの表示 (例 `ハウス系 2/4`)
+    fn head(grp: crate::compose::Group, n: usize, of: usize) -> String {
+        format!("{} {n}/{of}", grp.label())
+    }
+
+    fn supply(on: &[bool]) -> Vec<Command> {
+        vec![Command::SetSupply(supply_options(on, None))]
+    }
+
+    fn genre_tmp(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("infinity-bgm-ui-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    /// 系統の見出し: 全部 ON → 押すと全部 OFF → 押すと全部 ON。一部 ON (数で分かる) で押すと全部 ON
+    #[test]
+    fn genre_group_heading_toggles_whole_group() {
+        let (mut ui, rx) = start(false);
+        let _ = sent(&rx);
+        open_genres(&mut ui);
+        let all = crate::compose::genres();
+        let (grp, defs) = crate::compose::genres_by_group()
+            .into_iter()
+            .find(|(_, d)| d.len() >= 2)
+            .unwrap();
+        let n = defs.len();
+        let in_grp = |i: usize| defs.iter().any(|d| d.id == all[i].id);
+        let without: Vec<bool> = (0..all.len()).map(|i| !in_grp(i)).collect();
+        click(&mut ui, &head(grp, n, n));
+        assert_eq!(sent(&rx), supply(&without));
+        assert!(has_text(&head(grp, 0, n)));
+        click(&mut ui, &head(grp, 0, n));
+        assert_eq!(sent(&rx), supply(&vec![true; all.len()]));
+        // 1 つ OFF にすると一部 ON。見出しを押すと全部 ON
+        click(&mut ui, defs[0].label);
+        assert!(has_text(&head(grp, n - 1, n)));
+        let _ = sent(&rx);
+        click(&mut ui, &head(grp, n - 1, n));
+        assert_eq!(sent(&rx), supply(&vec![true; all.len()]));
+        // 全部 OFF は全ジャンル扱い (まとめの表示)
+        assert!(has_text(&format!("全ジャンル ({})", all.len())));
+    }
+
+    /// プリセット: 保存 → 変更 → 適用で戻る。選択は変えるたびにファイルに書き、起動し直すと戻る
+    #[test]
+    fn genre_presets_and_restart() {
+        let d = genre_tmp("presets");
+        let file = genre_prefs::path(&d);
+        let (mut ui, rx) = start_with(ViewOptions {
+            genre_file: Some(file.clone()),
+            ..opts(false)
+        });
+        open_genres(&mut ui);
+        let all = crate::compose::genres();
+        // Piano House だけ OFF にして「配信」に保存
+        click(&mut ui, "Piano House");
+        let saved: Vec<bool> = all.iter().map(|d| d.label != "Piano House").collect();
+        let (x, y) = text_rect_middle("プリセット");
+        let (lx, _) = (x - text_w("プリセット") / 2.0, y);
+        click_at(&mut ui, lx + GROUP_W + 6.0 + 60.0, y, Modifiers::default());
+        typed(&mut ui, "配信");
+        click(&mut ui, "保存");
+        assert!(has_text("「配信」に保存しました"), "名前の入力");
+        // 選択を変える (Euro Beat も OFF) と、プリセットの押された見た目が外れ、まとめからも名前が消える
+        click(&mut ui, "Euro Beat");
+        let changed: Vec<bool> = all
+            .iter()
+            .map(|d| d.label != "Piano House" && d.label != "Euro Beat")
+            .collect();
+        let _ = sent(&rx);
+        // 適用で戻る
+        click(&mut ui, "配信");
+        assert_eq!(sent(&rx), supply(&saved));
+        assert!(
+            text_starting("[配信] ").is_some(),
+            "まとめに一致するプリセット"
+        );
+        click(&mut ui, "Euro Beat");
+        // ファイル: 前回の選択とプリセット
+        let p = genre_prefs::read(&file).unwrap().unwrap();
+        assert_eq!(genre_prefs::toggles(&p.last).0, changed);
+        assert_eq!(p.presets.len(), 1);
+        assert_eq!(genre_prefs::toggles(&p.presets[0].genres).0, saved);
+        // 起動し直す (ファイルを読み直す): 前回の選択が戻り、プリセットも並ぶ
+        let f2 = file.clone();
+        std::thread::spawn(move || {
+            let prefs = genre_prefs::read(&f2).unwrap();
+            let genres = genre_prefs::startup(None, &[], prefs.as_ref());
+            let (mut ui, rx) = start_with(ViewOptions {
+                genres: genres.clone(),
+                genre_prefs: prefs.unwrap(),
+                genre_file: Some(f2),
+                ..opts(false)
+            });
+            assert_eq!(genres, changed);
+            open_genres(&mut ui);
+            let _ = sent(&rx);
+            click(&mut ui, "配信");
+            assert_eq!(sent(&rx), supply(&saved));
+            // 削除
+            click(&mut ui, "削除");
+            assert!(has_text("「配信」を削除しました") && has_text("(プリセットはまだありません)"));
+        })
+        .join()
+        .unwrap();
+        assert!(
+            genre_prefs::read(&file)
+                .unwrap()
+                .unwrap()
+                .presets
+                .is_empty()
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 書けない保存先: 保存せずに動き、エラーは下端の赤い行に 1 回
+    #[test]
+    fn genre_save_failure_is_reported_once() {
+        let d = genre_tmp("unwritable");
+        std::fs::create_dir_all(&d).unwrap();
+        // ディレクトリのはずの所がファイル
+        std::fs::write(d.join("file"), "").unwrap();
+        let (mut ui, rx) = start_with(ViewOptions {
+            genre_file: Some(d.join("file").join(genre_prefs::FILE)),
+            ..opts(false)
+        });
+        open_genres(&mut ui);
+        click(&mut ui, "Piano House");
+        assert_eq!(sent(&rx).len(), 1, "エンジンには送る");
+        let t0 = Instant::now();
+        while text_starting("エラー: ジャンルの選択を保存できません").is_none() {
+            assert!(t0.elapsed() < Duration::from_secs(30), "エラーが出ない");
+            std::thread::sleep(Duration::from_millis(10));
+            ui.tick(Instant::now());
+            ui.update();
+        }
+        click(&mut ui, "Piano House");
+        assert_eq!(sent(&rx).len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// ジャンルのダイアログは既定の窓 880×720 に収まる (いまの 14 個は実際の配置で、30 個は見積もりで)。
+    /// 見積もりは実際の折り返しより少なくない
+    #[test]
+    fn genre_dialog_fits_default_window() {
+        let (mut ui, _rx) = start(false);
+        open_genres(&mut ui);
+        let groups: Vec<Vec<&str>> = crate::compose::genres_by_group()
+            .iter()
+            .map(|(_, d)| d.iter().map(|d| d.label).collect())
+            .collect();
+        // 既定の窓と、系統の行が折り返す狭い窓 (高さは足りるように)
+        for (w, h) in [(880, 720), (600, 1000), (480, 1000)] {
+            ui.handle_event(WindowEvent::Resized {
+                size: SizeI::new(w, h),
+                scale: Scale::ONE,
+            });
+            ui.update();
+            let _ = ui.paint(Instant::now());
+            let (top, bottom) = (
+                shown("ジャンルを選ぶ"),
+                text_starting("全部 OFF は全ジャンル扱い").unwrap(),
+            );
+            assert!(
+                top.2 > 0 && bottom.1 + bottom.3 <= h,
+                "{w}x{h}: {top:?} {bottom:?}"
+            );
+            // 実際の高さ (題の上 〜 注記の下 + 内外の余白)
+            let real = (bottom.1 + bottom.3 - top.1) as f32 + 16.0 * 2.0 + 48.0;
+            let est = dialog_h(w as f32, &groups);
+            assert!(
+                (real..=real + 40.0).contains(&est),
+                "{w}x{h}: 実際 {real}、見積もり {est}"
+            );
+        }
+        let est = dialog_h(880.0, &groups);
+        assert!(est <= 720.0);
+        // 30 個相当 (系統 7 つに 7・6・5・4・3・3・2 個、どれも長い表示名)
+        let long = "Euphoric Hardstyle";
+        let dummy: Vec<Vec<&str>> = [7, 6, 5, 4, 3, 3, 2].map(|n| vec![long; n]).to_vec();
+        assert_eq!(dummy.iter().map(Vec::len).sum::<usize>(), 30);
+        assert!(
+            dialog_h(880.0, &dummy) <= 720.0,
+            "{}",
+            dialog_h(880.0, &dummy)
+        );
+        // 設定のカードのジャンルは 1 行なので、ジャンルの数に依らず 880×720 で出る
+        assert!(settings_h(880.0) <= 720.0);
+    }
+
+    /// テキストの幅
+    fn text_w(s: &str) -> f32 {
+        with_doc(|d| {
+            let id = d
+                .nodes
+                .iter()
+                .find_map(|(id, n)| match &n.kind {
+                    NodeKind::Text(t) if t.text == s => Some(id),
+                    _ => None,
+                })
+                .unwrap();
+            d.window_rect(id).unwrap().width as f32
+        })
+    }
+
+    /// `prefix` で始まるテキストの見えている矩形
+    fn text_starting(prefix: &str) -> Option<(i32, i32, i32, i32)> {
+        with_doc(|d| {
+            let id = d.nodes.iter().find_map(|(id, n)| match &n.kind {
+                NodeKind::Text(t) if t.text.starts_with(prefix) && n.visible => Some(id),
+                _ => None,
+            })?;
+            let r = d.visible_window_rect(id)?;
+            Some((r.x, r.y, r.width, r.height))
+        })
+    }
+
+    fn typed(ui: &mut Ui, s: &str) {
+        use anti_webui::core::event::{Key, KeyEvent};
+        for c in s.chars() {
+            let t = c.to_string();
+            ui.handle_event(WindowEvent::Key(KeyEvent {
+                key: Key::Character(t.clone()),
+                text: Some(t),
+                modifiers: Modifiers::default(),
+                pressed: true,
+                repeat: false,
+            }));
+        }
+        ui.update();
     }
 
     /// 窓の中の svg の矩形 (上から順)
@@ -2617,6 +3156,8 @@ mod tests {
                     mood: None,
                     display_offset: 0.0,
                     genres: vec![true; GENRES.len()],
+                    genre_prefs: GenrePrefs::default(),
+                    genre_file: None,
                     state_file: None,
                 },
             )
