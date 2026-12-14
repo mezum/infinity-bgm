@@ -76,14 +76,15 @@ pub(super) const DEF: GenreDef = GenreDef {
             outro16: 0.4,
             half_draw: true,
             // 長いブレイク (サイケデリックトランスも 30 秒〜1 分以上。Wikipedia) を 32 小節にする
-            break32: true,
+            break32: false,
             // 長い溜めの最後の谷はブレイクダウン (ハーフタイムのブリッジにしない)
             epic_bridge: false,
             quiet: 0.1,
             // 谷はキックの無い 16〜32 小節のブレイクダウン (主題を鍵盤で静かに提示 → 長いビルド)
             valleys: &[
                 (Valley::Br16, 0.55),
-                (Valley::Br32, 0.35),
+                // ブレイクは最大 16 小節 (32 小節は長く感じる)
+                (Valley::Br16, 0.35),
                 (Valley::FakeBuild, 0.1),
             ],
         }),
