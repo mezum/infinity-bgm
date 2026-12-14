@@ -411,6 +411,12 @@ fn song(g: Genre, seed: u64) -> Song {
                 let g = grid.entry(k).or_default();
                 g.0 += 1;
                 g.1 += (off && t3) as usize;
+                // 3 連の格子のセクション (hardstyle のクライマックス。grid.rs) は別にも数える
+                if x.grid == grid::Grid::Triplet {
+                    let g = grid.entry("climax").or_default();
+                    g.0 += 1;
+                    g.1 += (off && t3) as usize;
+                }
             }
         }
     }
@@ -420,6 +426,7 @@ fn song(g: Genre, seed: u64) -> Song {
             "build" => "3 連の音 %: build",
             "drop" => "3 連の音 %: drop",
             "break" => "3 連の音 %: break",
+            "climax" => "3 連の音 %: 3 連のセクション",
             _ => "3 連の音 %: その他",
         };
         num.insert(key, trip as f64 / all.max(1) as f64 * 100.0);

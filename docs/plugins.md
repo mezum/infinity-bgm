@@ -1555,6 +1555,7 @@ pub(crate) struct ArrangeDef {
     build_lead: bool,     // ビルドのロールに直前の主旋律の断片を持ち込む (テクノ・ダブステップは false)
     verse_tease: Tease,   // None / HalfTime (主題を倍の長さで、コードも主題の進行を伸ばす。EDM) / Fragment (後半に断片。トランス)
     climax_shaker: bool,  // 山のブロックで高域のパッドの代わりにシェイカーの 16 分
+    climax_grid: Grid,    // straight (既定、省略可) / triplet (最後の山のドロップの全トラックを 8 分 3 連に。hardstyle。docs/genre_character.md 5.5 区切り 5)
 }
 pub(crate) transition: TransitionDef, // transition.rs (新設)
 pub(crate) struct TransitionDef {
