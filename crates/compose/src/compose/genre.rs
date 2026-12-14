@@ -29,6 +29,7 @@ mod data;
 pub use data::{genre_errors, load_genres};
 mod bigroom;
 pub(crate) mod deephouse;
+mod electro_house;
 pub(crate) mod euphoric;
 pub(crate) mod eurobeat;
 pub(crate) mod jcore;
@@ -59,6 +60,7 @@ pub enum Genre {
     ProgHouse,
     Euphoric,
     JCore,
+    ElectroHouse,
 }
 
 impl Genre {
@@ -277,7 +279,7 @@ impl Hooks {
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
 /// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
-const BUILTIN: [GenreDef; 14] = [
+const BUILTIN: [GenreDef; 15] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
@@ -293,6 +295,7 @@ const BUILTIN: [GenreDef; 14] = [
     proghouse::DEF,
     euphoric::DEF,
     jcore::DEF,
+    electro_house::DEF,
 ];
 
 /// 組み込みのジャンル (データのジャンルが部品を名前で借りる先。登録簿を作る前にも引ける)
@@ -416,7 +419,10 @@ mod tests {
             let x = g.iter().find(|x| x.0 == grp).unwrap();
             x.1.iter().map(|d| d.id.as_str()).collect::<Vec<_>>()
         };
-        assert_eq!(ids(Group::Bass), ["bigroom", "melodicdubstep"]);
+        assert_eq!(
+            ids(Group::Bass),
+            ["bigroom", "melodicdubstep", "electro-house"]
+        );
         assert!(BUILTIN_DEFS.iter().all(|d| d.group != Group::Other));
     }
 }

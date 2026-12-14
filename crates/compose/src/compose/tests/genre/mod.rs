@@ -9,6 +9,7 @@ use crate::compose::*;
 mod bigroom;
 mod chiptune;
 mod deephouse;
+mod electro_house;
 mod euphoric;
 mod eurobeat;
 mod jcore;
@@ -52,6 +53,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::Psytrance, psytrance::LIMITS),
     (Genre::Synthwave, synthwave::LIMITS),
     (Genre::Uplifting, uplifting::LIMITS),
+    (Genre::ElectroHouse, electro_house::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)

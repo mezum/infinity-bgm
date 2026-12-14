@@ -232,6 +232,8 @@ pub enum Preset {
     PsyFm,
     PsyLead,
     PsyZap,
+    /// 歪ませる前提のダーティなミッドベース (エレクトロハウスのドロップの主役。docs/genres/electro-house.md 7 章)
+    DirtyMidBass,
     /// plugins/ から読んだプリセット (`作者/名前`。docs/plugins.md 4.1.9)
     #[serde(skip)]
     Data(&'static str),
@@ -1745,6 +1747,18 @@ impl Preset {
                 };
                 route(&mut s, ModSrc::Env2, ModDst::Pitch, 24.0);
                 route(&mut s, ModSrc::Env2, ModDst::Cutoff, 2.0);
+            }
+            Preset::DirtyMidBass => {
+                // saw × 3 + 1 オクターブ下の矩形 (胴を中低域に寄せる。主旋律の音域で鳴らしてもミッドベースの帯域になる)、
+                // レゾナンスのあるローパスをフィルタエンベロープで弾き、16 分の LFO で開閉する (「しゃべる」ワウ)。
+                // モノで短いグライド。最低域は別のトラックに任せる (sub 0)。トラックで歪ませる (drive → hardclip) 前提で、素の音は丸め
+                (s.unison, s.detune, s.spread) = (3, 0.12, 0.3);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.8, -12.0);
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.015, 0.002, 0.25, 0.75, 0.05);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 700.0, 0.5, 2.5, 0.18);
+                (f.lfo_depth, f.lfo_period) = (1.0, 0.25);
             }
             // 上で返している
             Preset::Data(_) => {}
