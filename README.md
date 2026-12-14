@@ -75,6 +75,9 @@ cargo test --release                   # 全クレートのテスト
 
 ```sh
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3   # 作曲 (compose/tests/)
+IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --skip tests::render       # 作曲だけ (描画する重いテストを除く)
+IBGM_GENRES=jcore IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 tests::render   # 描画するテストをジャンルを絞って
+IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest              # 譜面を変えたら譜面のダイジェストを書き直す (docs/compose_parallel.md)
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # 伸縮・DJ・エンジン
 cargo test --release -p ibgm-core                                           # 譜面・音源・エフェクト・描画
 cargo test --release -p fx-hardclip                                         # プラグインの単体 (パッケージ名は plugins-src/ の各 Cargo.toml)
@@ -391,7 +394,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 | フィールド | 必須 | 型 | 説明 |
 |---|---|---|---|
 | `title` | ○ | 文字列 | 曲名 |
-| `genre` | ○ | `synthwave` (`outrun`・`retrowave` も可) / `nudisco` (`nu-disco`・`disco` も可) / `deephouse` (`deep-house` も可) / `pianohouse` (`piano-house` も可) / `peaktime` (`peak-time` も可) / `uplifting` / `melodicdubstep` (`melodic-dubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `bigroom` (`big-room` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `proghouse` (`progressive`・`progressive-house`・`prog-house` も可) / `euphoric` / `jcore` (`j-core` も可) | |
+| `genre` | ○ | `generate` の `--genre` と同じ名前 (別名も可) | |
 | `seed` | | 整数 (既定 0) | 乱数シード。ノイズやユニゾンの初期位相が決まる。同じ譜面とシードからは常に同じ PCM が出る |
 | `bars` | ○ | 整数 | 曲の長さ (小節数)。PCM はちょうどこの長さになる (リバーブの余韻は切れる) |
 | `tempo` | ○ | リスト | テンポ変化 `{ at: 位置, bpm: 数値 }`。先頭は `at: 1`。位置は昇順。テンポは指定位置から段階的に切り替わる (徐々に変えるランプは未対応)。BPM は 20〜400 |
@@ -1285,7 +1288,7 @@ while !rd.is_done() {
 | オプション | 説明 |
 |---|---|
 | `譜面.yaml ...` | 巡回して次々に再生する譜面。省略すると 1 曲ずつ作曲し続ける |
-| `--genre a,b,...` | 作曲するジャンルを絞る (synthwave / nudisco / deephouse / pianohouse / peaktime / uplifting / melodicdubstep / psytrance / bigroom / eurobeat / chiptune / proghouse / euphoric / jcore)。省略時は全ジャンル |
+| `--genre a,b,...` | 作曲するジャンルを絞る (名前は `generate` の `--genre` と同じ)。省略時は全ジャンル |
 | `--device 名` | 出力デバイス。完全一致か、大文字小文字を無視した部分一致。省略時は OS の既定。`null` で音を出さずに実時間より速く回す (長時間試験用) |
 | `--transition 種類` | トランジションの種類を固定する (`auto` で自動選択、既定) |
 | `--save-dir DIR` | 供給された譜面の保存先 (既定は起動時のカレントディレクトリの `scores`。下記) |
@@ -1501,7 +1504,10 @@ cargo test --release -- --ignored                     # 計測レポート全部
 | `crates/compose/src/compose/tests/structure.rs` | 作曲の構成・繋ぎ: YAML 往復と決定性、テンポ、4 / 8 小節グリッド、構成の種類と長さ、イントロ / アウトロ / セットアップ、エネルギーカーブ、前の曲に合わせた作曲 |
 | `crates/compose/src/compose/tests/melody.rs` | メロディ・リズム・ベース (品質指標、シード間の違い、展開前のリズム変化、B メロ相当、非和声音、盛り上がる箇所の和音) |
 | `crates/compose/src/compose/tests/harmony.rs` | 和声 (転調と借用和音の衝突、dim / sus の場所と量、転調の予兆、ビルドの進行、分数コードとベースライン) |
-| `crates/compose/src/compose/tests/sound.rs` | 音作り (チェーン、プリセット・楽器系の音源・ドラムキットの単体描画、変わり目の FX、ユーロビート / チップチューン / トランス / テクノ / ディープハウス / ダブステップ / シンセウェーブの固有の音) |
+| `crates/compose/src/compose/tests/sound.rs` | 音作り (チェーン、プリセット・楽器系の音源・ドラムキットの単体描画、変わり目の FX) |
+| `crates/compose/src/compose/tests/genre/<名前>.rs` | ジャンル専用のテスト (固有の音・形) と、共通のテストが読むジャンルごとの基準 (`LIMITS`) |
+| `crates/compose/src/compose/tests/render/` | 曲全体を描画する重いテスト (ジャンル専用は `render/genre/<名前>.rs`)。`--skip tests::render` で除き、`IBGM_GENRES` でジャンルを絞る |
+| `crates/compose/src/compose/tests/digest.rs`・`digest/<ジャンル>.txt` | 譜面のダイジェスト (`score_digest`。変更がどのジャンルのどのパートを変えたか) |
 | `crates/compose/src/compose/tests/stereo.rs` | ステレオの広がり |
 | `crates/compose/src/compose/tests/expression.rs` | 強弱 (ベロシティ) とフィルタの動き |
 | `crates/compose/src/compose/tests/mood.rs` | 「暗さ・奇抜さ」の上限 (`mood_limits`) と明るさの設定 (`--mood`) |
