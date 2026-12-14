@@ -116,7 +116,7 @@ fn nct_report() {
                         }
                         _ => "その他 (順次で入り跳躍で出る等)",
                     };
-                    let t = (e.beat * 4.0).round() as i32;
+                    let t = (e.beat * (4 * S16) as f64).round() as i32;
                     let role = mel
                         .tracks
                         .get(name)
@@ -151,7 +151,7 @@ fn nct_report() {
                 if k != NctKind::Floating && std::env::var("NCT_ALL").is_err() {
                     continue;
                 }
-                let t = (ev[i].beat * 4.0).round() as i32;
+                let t = (ev[i].beat * (4 * S16) as f64).round() as i32;
                 let role = mel
                     .tracks
                     .get(name)
@@ -163,12 +163,12 @@ fn nct_report() {
                     .collect();
                 println!(
                     "{name} 小節 {} 拍 {:.2} {:?} {} [{}] chord {:?}",
-                    t / 16 + 1,
-                    (t % 16) as f64 / 4.0 + 1.0,
+                    t / BAR + 1,
+                    (t % BAR) as f64 / (4 * S16) as f64 + 1.0,
                     k,
                     role.unwrap_or_default(),
                     ctx.join(" "),
-                    p.chords[(t / 16) as usize]
+                    p.chords[(t / BAR) as usize]
                 );
             }
         }

@@ -42,7 +42,7 @@ pub use genre::{
     GENRES, Genre, GenreDef, GenreId, find_genre, genre_errors, genre_label, genre_names, genres,
     load_genres, parse_genre,
 };
-use melody::{BAR, Note};
+use melody::{BAR, Note, S16};
 use std::collections::BTreeMap;
 
 // ---------------------------------------------------------------------------
@@ -1648,7 +1648,7 @@ struct ChordInfo {
 pub(crate) struct Harm {
     pub(crate) scale: Scale,
     chords: Vec<ChordInfo>,
-    /// 16 分ごとのコード番号
+    /// 16 分ごとのコード番号 (引くときは時刻 ([`S16`] の単位) を 16 分に切り捨てる)
     at: Vec<usize>,
 }
 
@@ -1665,21 +1665,20 @@ impl Harm {
             for c in &cs {
                 chords.push(chord_info(c, scale));
             }
-            for s in 0..BAR as usize {
-                at.push(base + s * cs.len() / BAR as usize);
+            for s in 0..16 {
+                at.push(base + s * cs.len() / 16);
             }
         }
         Harm { scale, chords, at }
     }
 
     fn chord(&self, t: i32) -> &ChordInfo {
-        let i = (t.max(0) as usize).min(self.at.len() - 1);
-        &self.chords[self.at[i]]
+        &self.chords[self.chord_id(t)]
     }
 
     /// その時点のコードの番号 (コードの変わり目の判定用)
     pub(crate) fn chord_id(&self, t: i32) -> usize {
-        self.at[(t.max(0) as usize).min(self.at.len() - 1)]
+        self.at[((t.max(0) / S16) as usize).min(self.at.len() - 1)]
     }
 
     fn pc(&self, t: i32, step: i32) -> i32 {
@@ -2427,8 +2426,8 @@ fn climax_colors(p: &mut Plan, h: &Harm, mel: &mut Mel) {
                 mt.notes[i + 1].role = melody::Role::Chord;
             }
             _ => {
-                let end = next.map_or(half + 4, |x| x.start.min(half + 8));
-                if end - half >= 2 {
+                let end = next.map_or(half + 4 * S16, |x| x.start.min(half + 8 * S16));
+                if end - half >= 2 * S16 {
                     mt.notes.insert(
                         i + 1,
                         melody::Note {
@@ -2579,12 +2578,12 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(pc))
             };
             // t の次の拍の頭 (拍の頭ならその位置。和音の区間を拍に揃える。docs/melody.md 6.14)
-            let up = |t: i32| (t + 3) / 4 * 4;
+            let up = |t: i32| (t + 4 * S16 - 1) / (4 * S16) * (4 * S16);
             // t のコードが続く終わり (コードの変わり目か、4 小節ブロックの最後の 8 分 = ベースのアプローチノート)
             let chord_end = |t: i32| {
                 let id = h.chord_id(t);
                 (t..e)
-                    .find(|&x| h.chord_id(x) != id || x.rem_euclid(4 * BAR) >= 4 * BAR - 2)
+                    .find(|&x| h.chord_id(x) != id || x.rem_euclid(4 * BAR) >= 4 * BAR - 2 * S16)
                     .unwrap_or(e)
             };
             // 最後のドロップを丸ごと和音にする型: 8 分以上の主旋律の音と、その音から遡って直近の拍の頭〜音の終わりの次の拍の
@@ -2593,14 +2592,15 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
             // 3 和音の 2 声目は重ねない (連打のユーロビートで重くなりすぎない)。スケール外の音は重ねない
             if level == 3 && full {
                 let in_beats = |t: i32| {
-                    ns.iter()
-                        .any(|m| m.len >= 2 && m.start / 4 * 4 <= t && t < up(m.end()))
+                    ns.iter().any(|m| {
+                        m.len >= 2 * S16 && m.start / (4 * S16) * (4 * S16) <= t && t < up(m.end())
+                    })
                 };
                 let mut v: Vec<Note> = vec![];
                 let mut d = prefs[0];
                 for &&m in &ns {
                     let len = m.end().min(chord_end(m.start)) - m.start;
-                    if len < 1 || !in_beats(m.start) {
+                    if len < S16 || !in_beats(m.start) {
                         continue;
                     }
                     let m = Note { len, ..m };
@@ -2632,8 +2632,8 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
             for (i, &&n) in ns.iter().enumerate() {
                 let is_peak = Some(n.start) == peak;
                 if n.role != melody::Role::Chord
-                    || n.start % 4 != 0
-                    || (n.len < 4 && !is_peak)
+                    || n.start % (4 * S16) != 0
+                    || (n.len < 4 * S16 && !is_peak)
                     || !h.is_ct(n.start, n.step)
                     || n.acc != h.alt(n.start, n.step)
                 {
@@ -2647,16 +2647,18 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 // コードが変わるところと、4 小節ブロックの最後の 8 分 (ベースのアプローチノート。rhythm::put_bass) で切る
                 let id = h.chord_id(n.start);
                 let len = (n.start..n.start + n.len)
-                    .take_while(|&t| h.chord_id(t) == id && t.rem_euclid(4 * BAR) < 4 * BAR - 2)
+                    .take_while(|&t| {
+                        h.chord_id(t) == id && t.rem_euclid(4 * BAR) < 4 * BAR - 2 * S16
+                    })
                     .count() as i32;
-                if len < 3 {
+                if len < 3 * S16 {
                     continue;
                 }
                 let Some(&d1) = prefs.iter().find(|&&d| fits(&n, n.step + d, &parallel)) else {
                     continue;
                 };
                 let mut ds = vec![d1];
-                let long = is_peak || n.len >= 8;
+                let long = is_peak || n.len >= 8 * S16;
                 if level == 3 && triad_ok && long {
                     let pc_of = |d: i32| h.pc(n.start, n.step + d);
                     if let Some(&d2) = prefs.iter().find(|&&d| {
@@ -2668,7 +2670,11 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     }
                 }
                 let score = 4 * is_peak as i32
-                    + if n.len >= 8 { 2 } else { (n.len >= 4) as i32 }
+                    + if n.len >= 8 * S16 {
+                        2
+                    } else {
+                        (n.len >= 4 * S16) as i32
+                    }
                     + (n.start % BAR == 0) as i32
                     + (i == 0) as i32
                     + (i + 1 == ns.len()) as i32;
@@ -2679,10 +2685,11 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
             for (_, n, ds) in cands {
                 // 頭どうしは 2 拍以上離し、前の頭の音の終わりから 1 拍は空ける (頭の音が次の頭まで伸びると 2 つの箇所が
                 // 続いて 1 つに聞こえる)
-                let near = |a: &Note, b: &Note| b.start >= a.start && b.start < a.start + a.len + 4;
+                let near =
+                    |a: &Note, b: &Note| b.start >= a.start && b.start < a.start + a.len + 4 * S16;
                 if heads.len() >= quota
                     || heads.iter().any(|x| {
-                        (x.0.start - n.start).abs() < 8 || near(&x.0, &n) || near(&n, &x.0)
+                        (x.0.start - n.start).abs() < 8 * S16 || near(&x.0, &n) || near(&n, &x.0)
                     })
                 {
                     continue;
@@ -2693,7 +2700,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
             for (hi, (n, ds)) in heads.iter().enumerate() {
                 // 後続の 1〜2 拍の音も和音のまま (16 分を超える休符で切る)。
                 // 確率でルートを伸ばしたまま上だけ動く型 (docs/melody.md 6.10)
-                let span = if rng.chance(0.5) { 4 } else { 8 };
+                let span = if rng.chance(0.5) { 4 * S16 } else { 8 * S16 };
                 let pedal_try = rng.chance(HARM_PEDAL);
                 let ce = chord_end(n.start);
                 let head_end = ns
@@ -2702,7 +2709,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     .map_or(n.start + n.len, |m| m.end());
                 // 次に和音にする音の 1 拍前で切る (2 つの箇所が続いて 1 つに聞こえないように)。続ける範囲の終わりは
                 // 拍の境目に揃える (docs/melody.md 6.14)
-                let lim = heads.get(hi + 1).map_or(e, |x| x.0.start - 4);
+                let lim = heads.get(hi + 1).map_or(e, |x| x.0.start - 4 * S16);
                 let we = up(head_end + span).min(lim);
                 let mut follow: Vec<Note> = vec![];
                 let mut t = head_end;
@@ -2714,7 +2721,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 {
                     let len = m.end().min(chord_end(m.start)).min(lim) - m.start;
                     // 16 分を超える休符で止めるのは次の拍に入ってから (同じ拍の中の音は和音にする)
-                    if (m.start - t > 1 && m.start >= up(t)) || len < 1 {
+                    if (m.start - t > S16 && m.start >= up(t)) || len < S16 {
                         break;
                     }
                     t = m.end();
@@ -2782,7 +2789,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     .iter()
                     .any(|m| m.start >= covered && m.start < up(covered))
                 {
-                    let cut = (covered / 4 * 4).max(n.start + n.len);
+                    let cut = (covered / (4 * S16) * (4 * S16)).max(n.start + n.len);
                     v.retain(|x| x.start < cut);
                     for x in &mut v {
                         x.len = x.len.min(cut - x.start);
@@ -2850,16 +2857,22 @@ fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
             let sec = ranges.iter().find(|d| (d.0..d.1).contains(&n.start));
             let Some(&(a, _)) = sec.filter(|&&(a, _)| {
                 n.role != melody::Role::Pickup
-                    && n.len >= 2
-                    && !(hold_end && n.len >= 8 && (n.start - a) / BAR % 4 == 3)
+                    && n.len >= 2 * S16
+                    && !(hold_end && n.len >= 8 * S16 && (n.start - a) / BAR % 4 == 3)
             }) else {
                 out.push(*n);
                 continue;
             };
-            let mut end = n.end() - (n.len >= 3) as i32;
+            let mut end = n.end() - S16 * (n.len >= 3 * S16) as i32;
             let cut = a + ((n.start - a) / (2 * BAR) + 1) * 2 * BAR;
             if cut <= n.end() {
-                end = end.min(cut - if (cut - a) % (4 * BAR) == 0 { 2 } else { 1 });
+                end = end.min(
+                    cut - if (cut - a) % (4 * BAR) == 0 {
+                        2 * S16
+                    } else {
+                        S16
+                    },
+                );
             }
             // ボーカル相当の旋律 (vox) は、刻んだ打を 16 分単位で動かす (音ごとに型を選ぶ。拍の頭は元の音)
             let shape = if name == "vox" && !spread_vox {
@@ -2873,12 +2886,12 @@ fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
                 .get(i + 1)
                 .filter(|x| x.start <= n.end())
                 .map(|x| x.step);
-            let last = end.max(n.start + 1) - 1;
-            for t in n.start..end.max(n.start + 1) {
+            let last = end.max(n.start + S16) - S16;
+            for t in (n.start..end.max(n.start + S16)).step_by(S16 as usize) {
                 let step = if t == n.start {
                     n.step
                 } else {
-                    let s = chop_step(h, shape, n.step, t, t - n.start);
+                    let s = chop_step(h, shape, n.step, t, (t - n.start) / S16);
                     match next {
                         Some(x) if t == last && (s - x).abs() > (n.step - x).abs() => n.step,
                         _ => s,
@@ -2886,7 +2899,7 @@ fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
                 };
                 out.push(Note {
                     start: t,
-                    len: 1,
+                    len: S16,
                     step,
                     acc: if step == n.step {
                         n.acc
@@ -2933,7 +2946,7 @@ const EURO_CHOP_SHAPES: [(ChopShape, f64); 5] = [
 /// 刻んだ音 (元の段 `base`) の `k` 打目 (時刻 `t`) の段。拍の頭は元の音 (輪郭を残す)。動いた先はスケールの音で、
 /// コードトーンか、前後を元の音に挟まれた 2 度の刺繍音 (構成音と半音でぶつかるなら刺繍音も使わず元の音)
 fn chop_step(h: &Harm, shape: ChopShape, base: i32, t: i32, k: i32) -> i32 {
-    let pos = t.rem_euclid(4);
+    let pos = t.rem_euclid(4 * S16) / S16;
     if pos == 0 {
         return base;
     }
@@ -2959,7 +2972,7 @@ fn chop_step(h: &Harm, shape: ChopShape, base: i32, t: i32, k: i32) -> i32 {
     s.unwrap_or(base)
 }
 
-/// ハモリ (harm・harmb) の鳴る区間 (16 分単位の [頭, 終わり))
+/// ハモリ (harm・harmb) の鳴る区間 ([頭, 終わり))
 fn harm_spans(mel: &Mel) -> Vec<(i32, i32)> {
     HARM_TRACKS
         .iter()
@@ -3050,7 +3063,7 @@ fn spread_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
     let mut out: Vec<Note> = vec![];
     let mut gone = std::collections::BTreeSet::new();
     for (i, n) in mt.notes.iter().enumerate() {
-        let pos = n.start.rem_euclid(4);
+        let pos = n.start.rem_euclid(4 * S16) / S16;
         if n.role != melody::Role::Repeat
             || pos == 0
             || !ranges.iter().any(|r| (r.0..r.1).contains(&n.start))
@@ -3137,7 +3150,10 @@ fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
                     .get(i + 1)
                     .is_some_and(|x| x.role == melody::Role::Repeat && x.start == n.end());
             if n.role == melody::Role::Pickup
-                || !(run || [0, 3, 6].contains(&n.start.rem_euclid(8)))
+                || !(run
+                    || [0, 3, 6]
+                        .map(|x| x * S16)
+                        .contains(&n.start.rem_euclid(8 * S16)))
                 || !in_parts(n.start, parts)
                 || harm.iter().any(|&(a, e)| a <= n.start && n.start < e)
             {
@@ -3321,7 +3337,7 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                 let ct = |x| mask >> pc(x) & 1 == 1;
                 let orig = respell(p.scale, n.step, n.acc, semis);
                 let cands = [0, -1, 1, -2, 2].map(|d| respell(p.scale, n.step + d, 0, semis));
-                let loud = n.start % 8 == 0 || n.len >= 4;
+                let loud = n.start % (8 * S16) == 0 || n.len >= 4 * S16;
                 (n.step, n.acc) = *Some(&orig)
                     .filter(|&&x| ct(x))
                     .or_else(|| cands.iter().find(|&&x| ct(x)))
@@ -3409,7 +3425,10 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                             .iter()
                             .find(|x| (x.t()..x.t() + x.bars as i32 * BAR).contains(&start))
                     {
-                        let (a, l) = ((start - sec.t()) as f64 / 4.0, sec.bars as f64 * 4.0);
+                        let (a, l) = (
+                            (start - sec.t()) as f64 / (4 * S16) as f64,
+                            sec.bars as f64 * 4.0,
+                        );
                         let mut b = 0.0;
                         for t in &mut seq.0 {
                             match t {
@@ -3426,7 +3445,7 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                     b.clips.insert(
                         name.clone(),
                         Clip {
-                            pickup: pickup as f64 / 4.0,
+                            pickup: pickup as f64 / (4 * S16) as f64,
                             notes: Some(seq),
                             env: None,
                             curve: Curve::Lin,
@@ -3440,7 +3459,7 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                 track,
                 Placement {
                     clip: name,
-                    at: pos(start as f64 / 4.0),
+                    at: pos(start as f64 / (4 * S16) as f64),
                     loops: 1,
                     transpose,
                     octave: oct,

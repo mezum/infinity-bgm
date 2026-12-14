@@ -1582,13 +1582,13 @@ pub(super) fn motion(g: Genre, seed: u64) -> Motion {
             pent += melody::penta(&h, n.step) as i32 as f64;
             let d = chord_degree(&h, n.start, n.step);
             all[d] += 1.0;
-            if n.start % 8 == 0 {
+            if n.start % (8 * S16) == 0 {
                 strong[d] += 1.0;
             }
         }
         let iv: Vec<i32> = ns
             .windows(2)
-            .filter(|w| w[1].start - w[0].end() <= 2)
+            .filter(|w| w[1].start - w[0].end() <= 2 * S16)
             .map(|w| (w[1].step - w[0].step).clamp(-4, 4) + 4)
             .collect();
         for w in iv.windows(2) {
@@ -1597,9 +1597,9 @@ pub(super) fn motion(g: Genre, seed: u64) -> Motion {
         // 2 小節ごとの輪郭
         let mut k = 0;
         while k < ns.len() {
-            let w0 = ns[k].start / 32;
+            let w0 = ns[k].start / (2 * BAR);
             let j = (k..ns.len())
-                .find(|&x| ns[x].start / 32 != w0)
+                .find(|&x| ns[x].start / (2 * BAR) != w0)
                 .unwrap_or(ns.len());
             let v: Vec<i32> = ns[k..j].iter().map(|n| n.step).collect();
             if v.len() >= 3 {

@@ -11,7 +11,7 @@
 //! ルート位置のベースも直前のベース音に最も近いオクターブに置く (`bass_line`。譜面にはコードのオクターブ記号 `6,` で書く。
 //! docs/harmony.md 12.6)。セクションの頭は度数どおりの帯 (主音から上の 1 オクターブ) に戻し、音域の帯 `BAND` を出るときは折り返す
 
-use super::{BAR, Mel, Part, Plan, Rng, harmony};
+use super::{BAR, Mel, Part, Plan, Rng, S16, harmony};
 use crate::GenreDef;
 use crate::score::{Chord, Quality};
 
@@ -312,8 +312,8 @@ pub(super) fn apply(p: &mut Plan, mel: &Mel, rng: &mut Rng) -> Vec<(u32, String)
         let key = p.root + up(s.0);
         let span = |(b, k, n, _): (usize, usize, usize, usize)| {
             (
-                b as i32 * BAR + k as i32 * BAR / n as i32,
-                b as i32 * BAR + (k as i32 + 1) * BAR / n as i32,
+                b as i32 * BAR + k as i32 * 16 / n as i32 * S16,
+                b as i32 * BAR + (k as i32 + 1) * 16 / n as i32 * S16,
             )
         };
         let (t0, t1) = (span(s).0, span(slots[r.1 - 1]).1);

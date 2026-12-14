@@ -312,7 +312,7 @@ CHARACTER_SEEDS=100 cargo test --release -p ibgm-compose -- --ignored --nocaptur
 格子が決まる場所は次の 3 つ。
 
 - 譜面の書式は `x:8t` などで 3 連を書ける (`Builder::notes` の型)。
-- **メロディの生成 (`melody::Note`) は 16 分の整数位置**だけ (`BAR = 16`)。`melody.rs`・`compose.rs` の 100 か所近くがこれを前提にしている。
+- **メロディの生成 (`melody::Note`) は 16 分の整数位置**だけ (`BAR = 16`)。`melody.rs`・`compose.rs` の 100 か所近くがこれを前提にしている (5.5 の区切り 2 で単位を 1 拍 12 にした。音はまだ 16 分にしか置かない)。
 - スウィングは曲全体・トラック単位 (`sound::groove`) で掛かり、セクション単位では切り替えない。セクション単位で格子を変える仕組みは無い。差し替えでできるのは、ドラムの型を小節単位で替える `Builder::replace_bar` だけ。
 
 ### 2.5 編成
@@ -647,6 +647,25 @@ grid:
   骨格音の選び方の重み・弱拍の埋め方・動きの型に合わせた輪郭の差し替え (`with_motion`)。どれも今はジャンルで変わらないので、
   値を変える段で要るものだけ `ThemeDef` に足す。
 - データのジャンルの YAML は `hook_style:` → `theme:` (docs/plugins.md 4.1.33)。
+
+**区切り 2: メロディの時間の単位を 1 拍 12 に** (段 ③ の前半。3 連の音を置く処理と `grid` はまだ)
+
+- `melody::S16 = 3` (16 分の長さ) と `BAR = 16 * S16 = 48`。`melody::Note` の `start`・`len`、`Sec::t()`、`Mel` の clip の区間、
+  `PickupPlan::rhythm` はこの単位。8 分 3 連 = 4、16 分 3 連 = 2 で書ける。
+- **単位のまま残したもの**: `Style` の値 (リズムの型の 1 文字・`strong`・`pickup_unit`・`pickup_lens`) は 16 分で書き、
+  使う所 (`parse_cell`・`is_strong`・`plan_pickup`) で `S16` を掛ける。`Harm` の表は 16 分ごとのままで、引くときに時刻を 16 分に
+  切り捨てる (コードの変わり目は 16 分の格子にしか来ない)。3 連の格子を足すときは、ここ (リズムの型の 1 文字の長さ・強拍) を
+  格子で読み替える。
+- 直した所: melody.rs (`parse_cell`・`mutate`・`is_strong`・`structural`・`pick_ct`・倚音・末尾変化・`place_climax` の範囲
+  (16 分に切り捨て)・跳躍の回復・アウフタクト・`augment`・`tease`・`build_roll`・`pre_chorus`・`soften`・`tidy`・`cut`・
+  `pieces`・`to_seq` (音価 = 長さ / 12 拍、32 分のロール・連打の強さ))、compose.rs (`Harm`・`climax_colors`・`harmonize`・
+  `chop_euro`・`chop_step`・`spread_euro`・`underpin`・`emit_melody` の拍への換算)、inversion.rs (メロディとベースの衝突の区間)、
+  テスト (`tests/melody.rs` の動きの型の集計・`tests/reports/melody.rs` の拍の換算)。
+- 譜面の書式は変えていない (clip の pickup・配置・音価は拍の小数のまま)。指紋 (`fingerprint`)・計測 (`genre_character_report`)・
+  統計は譜面から数えるので変えていない。メロディ以外のパート (ドラム・ベース・コード) の位置は前から拍か 16 分の別の表で、触っていない。
+- 移すときに見つけた落とし穴 (単位を変えると結果が変わる所): 整数の割り算・切り捨て (`place_climax` の範囲、inversion.rs の
+  1 小節 3 和音の区間)、「次の 16 分」の意味の `+ 1` (`tidy` の遠い転調の和音で切る所。`+ 1` のままだと長さ 1 の音ができ、
+  `to_seq` が終わらなくなった)、`rem_euclid(4)` などの拍の中の位置。
 
 ---
 

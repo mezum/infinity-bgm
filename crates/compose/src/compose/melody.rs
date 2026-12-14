@@ -24,8 +24,11 @@ use super::{Harm, Rng};
 use crate::score::{NoteSeq, Pitch, Token};
 use std::f64::consts::PI;
 
-/// 1 小節の 16 分音符の数 (4/4 のみ)
-pub(crate) const BAR: i32 = 16;
+/// メロディの時間の単位: 1 拍 = 12 (16 分 = 3、8 分 3 連 = 4、16 分 3 連 = 2)。16 分音符 1 つの長さ。
+/// `Style` の値 (リズムの型の 1 文字・`strong`・`pickup_unit`・`pickup_lens`) は 16 分で書き、使うときにこれを掛ける
+pub(crate) const S16: i32 = 3;
+/// 1 小節の長さ (4/4 のみ)
+pub(crate) const BAR: i32 = 16 * S16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
@@ -54,7 +57,7 @@ pub(crate) const SHORT_VEL: u8 = 82;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Note {
-    /// 曲頭からの 16 分音符単位の位置 (生成中は絶対位置、素材としては区間先頭からの相対位置)
+    /// 曲頭からの位置 ([`S16`] の単位。生成中は絶対位置、素材としては区間先頭からの相対位置)
     pub start: i32,
     pub len: i32,
     pub step: i32,
@@ -278,12 +281,12 @@ pub(crate) struct ThemeDef {
 fn parse_cell(s: &str, at: i32, from: i32) -> Vec<Note> {
     let mut v: Vec<Note> = vec![];
     let mut sounding = false;
-    for (i, c) in s.bytes().enumerate().skip(from as usize) {
+    for (i, c) in s.bytes().enumerate().skip((from / S16) as usize) {
         match c {
             b'x' => {
                 v.push(Note {
-                    start: at + i as i32,
-                    len: 1,
+                    start: at + i as i32 * S16,
+                    len: S16,
                     step: 0,
                     acc: 0,
                     role: Role::Chord,
@@ -291,7 +294,7 @@ fn parse_cell(s: &str, at: i32, from: i32) -> Vec<Note> {
                 });
                 sounding = true;
             }
-            b'-' if sounding => v.last_mut().unwrap().len += 1,
+            b'-' if sounding => v.last_mut().unwrap().len += S16,
             _ => sounding = false,
         }
     }
@@ -305,7 +308,9 @@ fn mutate(rng: &mut Rng, v: &mut Vec<Note>) {
     }
     match rng.below(3) {
         0 => {
-            let c: Vec<usize> = (0..v.len()).filter(|&i| v[i].len % 2 == 0).collect();
+            let c: Vec<usize> = (0..v.len())
+                .filter(|&i| v[i].len % (2 * S16) == 0)
+                .collect();
             if !c.is_empty() {
                 let i = *rng.pick(&c);
                 let h = v[i].len / 2;
@@ -319,7 +324,7 @@ fn mutate(rng: &mut Rng, v: &mut Vec<Note>) {
         }
         1 => {
             let c: Vec<usize> = (0..v.len() - 2)
-                .filter(|&i| v[i].end() == v[i + 1].start && v[i].len + v[i + 1].len <= 6)
+                .filter(|&i| v[i].end() == v[i + 1].start && v[i].len + v[i + 1].len <= 6 * S16)
                 .collect();
             if !c.is_empty() {
                 let i = *rng.pick(&c);
@@ -330,13 +335,15 @@ fn mutate(rng: &mut Rng, v: &mut Vec<Note>) {
         _ => {
             let c: Vec<usize> = (1..v.len())
                 .filter(|&i| {
-                    v[i].start % 4 == 0 && v[i].start % BAR != 0 && v[i - 1].start < v[i].start - 1
+                    v[i].start % (4 * S16) == 0
+                        && v[i].start % BAR != 0
+                        && v[i - 1].start < v[i].start - S16
                 })
                 .collect();
             if !c.is_empty() {
                 let i = *rng.pick(&c);
-                v[i].start -= 1;
-                v[i].len += 1;
+                v[i].start -= S16;
+                v[i].len += S16;
                 let s = v[i].start;
                 v[i - 1].len = v[i - 1].len.min(s - v[i - 1].start);
             }
@@ -380,11 +387,12 @@ fn rhythm(rng: &mut Rng, st: &Style, at: i32, bars: i32) -> Vec<Note> {
 // ---------------------------------------------------------------------------
 
 fn is_strong(st: &Style, t: i32) -> bool {
-    st.strong.contains(&t.rem_euclid(BAR))
+    let r = t.rem_euclid(BAR);
+    r % S16 == 0 && st.strong.contains(&(r / S16))
 }
 
 fn structural(st: &Style, n: &Note, last: bool) -> bool {
-    is_strong(st, n.start) || n.len >= 4 || last
+    is_strong(st, n.start) || n.len >= 4 * S16 || last
 }
 
 /// 骨格音の候補 `c` の加点 (動きの型ごとの、コード内の位置の好み)
@@ -438,7 +446,7 @@ fn pick_ct(
 ) -> i32 {
     let mo = st.motion;
     // コードが変わった直後か (前の骨格音の高さを保つと共通音になる)
-    let changed = t > 0 && h.chord_id(t) != h.chord_id(t - 1);
+    let changed = t > 0 && h.chord_id(t) != h.chord_id(t - S16);
     for pass in 0..3 {
         let mut best: Option<(f64, i32)> = None;
         for c in (st.lo - 2)..=(st.hi + 2) {
@@ -847,7 +855,7 @@ fn add_appoggiaturas(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note]) {
             || !is_strong(st, a.start)
             || a.start % BAR == 0
             || a.end() != b.start
-            || a.len > 4
+            || a.len > 4 * S16
             || b.role == Role::Chord
             || !rng.chance(st.p_app)
         {
@@ -1073,7 +1081,7 @@ fn tail_change(
     cad: Option<&[i32]>,
 ) -> Vec<Note> {
     let u = st.bars * BAR;
-    let split = if st.bars == 1 { 8 } else { u - BAR };
+    let split = if st.bars == 1 { 8 * S16 } else { u - BAR };
     let mut v: Vec<Note> = shift(base, t, 0)
         .into_iter()
         .filter(|n| n.start < t + split)
@@ -1222,7 +1230,7 @@ fn snap_penta(st: &Style, h: &Harm, line: &mut [Note]) {
 fn soften(h: &Harm, line: &mut [Note]) {
     for i in 0..line.len() {
         let n = line[i];
-        if n.len < 4
+        if n.len < 4 * S16
             || matches!(n.role, Role::Appoggiatura | Role::Pickup)
             || h.is_ct(n.start, n.step)
             || !h.rubs(n.start, n.step)
@@ -1245,8 +1253,9 @@ fn soften(h: &Harm, line: &mut [Note]) {
 
 /// 最高音をフレーズ内の st.climax の範囲に 1 回だけ置く
 fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32, len: i32) {
-    let w0 = at + (st.climax.0 * len as f64) as i32;
-    let w1 = at + (st.climax.1 * len as f64) as i32;
+    // 範囲の端は 16 分に切り捨てる
+    let w0 = at + (st.climax.0 * (len / S16) as f64) as i32 * S16;
+    let w1 = at + (st.climax.1 * (len / S16) as f64) as i32 * S16;
     let cands: Vec<usize> = (0..line.len())
         .filter(|&i| line[i].role == Role::Chord && line[i].start >= w0 && line[i].start < w1)
         .collect();
@@ -1295,7 +1304,7 @@ fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32,
     let mut s = c;
     while k > 0
         && !line[k - 1].anchor()
-        && line[top].start - line[k - 1].start <= 4
+        && line[top].start - line[k - 1].start <= 4 * S16
         && (k < 2 || (s - 1 - line[k - 2].step).abs() <= 3)
     {
         k -= 1;
@@ -1314,7 +1323,7 @@ fn semi(h: &Harm, n: &Note) -> i32 {
 fn recover_leaps(st: &Style, h: &Harm, line: &mut [Note]) {
     for i in 1..line.len().saturating_sub(1) {
         let a = semi(h, &line[i]) - semi(h, &line[i - 1]);
-        if a.abs() < 7 || line[i + 1].start - line[i].end() > 4 {
+        if a.abs() < 7 || line[i + 1].start - line[i].end() > 4 * S16 {
             continue;
         }
         let b = line[i + 1].step - line[i].step;
@@ -1399,7 +1408,7 @@ pub(crate) enum PickKind {
 /// フレーズ 1 つ分のアウフタクトの型。8 小節目の頭でも同じ型 (長さ・リズム・音の選び方) を使う
 #[derive(Clone, Debug)]
 pub(crate) struct PickupPlan {
-    /// 音価の列 (16 分単位、合計がアウフタクトの長さ)
+    /// 音価の列 ([`S16`] の単位、合計がアウフタクトの長さ)
     pub rhythm: Vec<i32>,
     pub kind: PickKind,
     /// セクション頭に加えて 8 小節ごとの頭にも付けるか
@@ -1429,7 +1438,11 @@ pub(crate) fn plan_pickup(rng: &mut Rng, st: &Style, main: bool) -> Option<Picku
         return None;
     }
     let len = *rng.weighted(st.pickup_lens);
-    let rhythm = rng.pick(pickup_rhythms(len, st.pickup_unit)).to_vec();
+    let rhythm = rng
+        .pick(pickup_rhythms(len, st.pickup_unit))
+        .iter()
+        .map(|d| d * S16)
+        .collect();
     let kind = *rng.weighted(&[
         (PickKind::StepUp, 0.35),
         (PickKind::StepDown, 0.15),
@@ -1478,7 +1491,7 @@ fn add_pickup(st: &Style, h: &Harm, line: &mut Vec<Note>, head: i32, plan: &Pick
         .filter(|n| n.start < head && n.role != Role::Pickup && n.anchor())
         .map(|n| n.start)
         .max();
-    let room = prev.map_or(12, |p| (head - p - 2).min(12));
+    let room = prev.map_or(12 * S16, |p| (head - p - 2 * S16).min(12 * S16));
     let mut rhythm = plan.rhythm.clone();
     while rhythm.iter().sum::<i32>() > room && !rhythm.is_empty() {
         rhythm.remove(0);
@@ -1535,7 +1548,7 @@ fn add_pickup(st: &Style, h: &Harm, line: &mut Vec<Note>, head: i32, plan: &Pick
     // 強拍 (1・3 拍目) に来る音はそのコードのコードトーンへ寄せる
     for k in 0..n {
         let t = times[k];
-        if t.rem_euclid(8) == 0
+        if t.rem_euclid(8 * S16) == 0
             && !h.is_ct(t, steps[k])
             && let Some(c) = [-1, 1, -2, 2]
                 .iter()
@@ -1558,7 +1571,7 @@ fn add_pickup(st: &Style, h: &Harm, line: &mut Vec<Note>, head: i32, plan: &Pick
     // 前の音を切り詰める (余裕があれば 16 分の息継ぎを空ける)
     for x in line.iter_mut() {
         if x.start < start && x.end() > start {
-            let gap = if start - x.start >= 5 { 1 } else { 0 };
+            let gap = if start - x.start >= 5 * S16 { S16 } else { 0 };
             x.len = start - gap - x.start;
         }
     }
@@ -1584,7 +1597,7 @@ pub(crate) fn augment(line: &[Note], factor: i32, from: i32, to: i32, max_len: i
             start: to + (n.start - from) * factor,
             len: n.len * factor,
             // 拡大で 1・3 拍目に来た弱拍の音は、refit でコードトーンに直す対象にする
-            role: if (n.start - from) * factor % 8 == 0 && !n.anchor() {
+            role: if (n.start - from) * factor % (8 * S16) == 0 && !n.anchor() {
                 Role::Chord
             } else {
                 n.role
@@ -1595,7 +1608,7 @@ pub(crate) fn augment(line: &[Note], factor: i32, from: i32, to: i32, max_len: i
         .collect()
 }
 
-/// 予告用の断片: 原型の最初の `frag` 16 分を、`bars` 小節の中で 2 小節ごとに置き、コードに合わせる
+/// 予告用の断片: 原型の最初の `frag` ([`S16`] の単位) を、`bars` 小節の中で 2 小節ごとに置き、コードに合わせる
 pub(crate) fn tease(
     rng: &mut Rng,
     st: &Style,
@@ -1617,7 +1630,7 @@ pub(crate) fn tease(
             })
             .collect();
         if let Some(l) = v.last_mut() {
-            l.len = l.len.max(4); // 断片の最後は少し伸ばす
+            l.len = l.len.max(4 * S16); // 断片の最後は少し伸ばす
             l.role = Role::Chord;
         }
         refit(rng, st, h, &mut v, None);
@@ -1661,25 +1674,25 @@ pub(crate) fn build_roll(h: &Harm, src: &[Note], src_end: i32, at: i32, bars: i3
     }
     let two = frag(last2, 2 * BAR);
     let rb = bars.min(8);
-    let end = at + bars * BAR - 4;
+    let end = at + bars * BAR - 4 * S16;
     let head = at + (bars - rb) * BAR;
     let mut stages = vec![(at, head, &two, 2 * BAR, Role::Chord)];
     // ロールの区間 (8 小節) の割り振り: 1 小節 2 小節分 → 2 拍 2 小節 → 1 拍 1 小節 → 半拍 1 小節と 1 拍 → 16 分 1 小節 →
     // 32 分 2 拍 (空ける最後の 1 拍の直前)。4 小節のビルドは半分ずつで、32 分は 1 拍 (2 拍より短いのでそのまま)。
     // 32 分は以前は最後の小節 (3 拍) だったのを、長く感じるという感想で 2 拍までにし、余りは半拍の段に回した。
     // 32 分の段は 16 分の枠に `Role::Roll32` を置き、`to_seq` が 2 打にする
-    let roll_end = head + rb * BAR - 4;
-    let r32 = (2 * rb - 4).min(8);
-    let r16 = 2 * rb;
+    let roll_end = head + rb * BAR - 4 * S16;
+    let r32 = (2 * rb - 4).min(8) * S16;
+    let r16 = 2 * rb * S16;
     let r8 = roll_end - r32 - r16 - (head + 5 * rb * BAR / 8);
     let mut s = head;
     for (unit, w) in [
-        (BAR, 2 * rb * 2),
-        (8, 2 * rb * 2),
-        (4, 2 * rb),
-        (2, r8),
-        (1, r16),
-        (1, r32),
+        (BAR, 2 * rb * 2 * S16),
+        (8 * S16, 2 * rb * 2 * S16),
+        (4 * S16, 2 * rb * S16),
+        (2 * S16, r8),
+        (S16, r16),
+        (S16, r32),
     ] {
         let e = s + w;
         let role = if e >= roll_end {
@@ -1720,7 +1733,7 @@ pub(crate) fn build_roll(h: &Harm, src: &[Note], src_end: i32, at: i32, bars: i3
     out
 }
 
-/// `line` (`from` から `len` 16 分) を `to` へ写し、最後の単位だけ末尾変化させる (2 周目のフレーズ用)
+/// `line` (`from` から長さ `len`) を `to` へ写し、最後の単位だけ末尾変化させる (2 周目のフレーズ用)
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn vary_tail(
     rng: &mut Rng,
@@ -1860,7 +1873,10 @@ pub(crate) fn pre_chorus(
     for n in v {
         match out.last_mut() {
             Some(l)
-                if l.end() == n.start && l.step == n.step && l.acc == n.acc && n.start % 4 != 0 =>
+                if l.end() == n.start
+                    && l.step == n.step
+                    && l.acc == n.acc
+                    && n.start % (4 * S16) != 0 =>
             {
                 l.len += n.len
             }
@@ -1885,7 +1901,7 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
         n.acc = h.alt(n.start, n.step);
     }
     let mut moved = 0;
-    let joined = |a: &Note, b: &Note| b.start - a.end() <= 2;
+    let joined = |a: &Note, b: &Note| b.start - a.end() <= 2 * S16;
     for _ in 0..6 {
         let mut changed = 0;
         let n = line.len();
@@ -1901,7 +1917,7 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
             let p = (i > 0 && joined(&line[i - 1], &e)).then(|| line[i - 1]);
             let q = (i + 1 < n && joined(&e, &line[i + 1])).then(|| line[i + 1]);
             // 弱拍で短い (8 分以下。コードトーンと半音でぶつからない音は 4 分まで)
-            let weak = e.start % 8 != 0 && e.len <= 4;
+            let weak = e.start % (8 * S16) != 0 && e.len <= 4 * S16;
             let ok = match (p, q) {
                 (Some(p), Some(q)) => {
                     let (d1, d2) = (e.step - p.step, q.step - e.step);
@@ -1927,8 +1943,8 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
             };
             if ok {
                 // 経過音・刺繍音でも、コードトーンと半音でぶつかるなら 8 分までに短くする (伴奏と濁り続けない)
-                if e.len > 2 && e.role != Role::Appoggiatura && h.rubs(e.start, e.step) {
-                    line[i].len = 2;
+                if e.len > 2 * S16 && e.role != Role::Appoggiatura && h.rubs(e.start, e.step) {
+                    line[i].len = 2 * S16;
                     changed += 1;
                 }
                 continue;
@@ -2038,7 +2054,7 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
     let mut i = 0;
     while i < line.len() {
         let e = line[i];
-        if e.len >= 4
+        if e.len >= 4 * S16
             && let Some(c) = (e.start + 1..e.end()).find(|&t| h.chord_id(t) != h.chord_id(e.start))
             && !h.is_ct(c, e.step)
             && h.rubs(c, e.step)
@@ -2069,7 +2085,7 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
     let foreign = |t: i32| h.color(t) && (0..7).all(|s| !h.is_ct(t, s));
     line.retain(|n| n.role == Role::Pickup || !foreign(n.start));
     for n in line.iter_mut() {
-        if let Some(t) = (n.start + 1..n.end()).find(|&t| foreign(t)) {
+        if let Some(t) = (n.start + S16..n.end()).find(|&t| foreign(t)) {
             n.len = t - n.start;
         }
     }
@@ -2080,7 +2096,7 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
     while i < line.len() {
         let e = line[i];
         if !h.color(e.start)
-            || (e.start % 8 != 0 && e.len < 4)
+            || (e.start % (8 * S16) != 0 && e.len < 4 * S16)
             || h.is_ct(e.start, e.step)
             || !h.rubs(e.start, e.step)
         {
@@ -2127,13 +2143,13 @@ pub(crate) fn pick_form(rng: &mut Rng, st: &Style) -> &'static [Op] {
 // ---------------------------------------------------------------------------
 
 /// 区間 [start, start+len) を 1 個の clip にする。アウフタクト役の音は次の区間の pickup に回す。
-/// 返り値: (pickup の 16 分数, 相対位置の音)
+/// 返り値: (pickup の長さ ([`S16`] の単位), 相対位置の音)
 pub(crate) fn cut(line: &[Note], start: i32, len: i32) -> (i32, Vec<Note>) {
     let mut v: Vec<Note> = line
         .iter()
         .filter(|n| {
             if n.role == Role::Pickup {
-                n.start >= start - 12 && n.start < start
+                n.start >= start - 12 * S16 && n.start < start
             } else {
                 n.start >= start && n.start < start + len
             }
@@ -2149,10 +2165,10 @@ pub(crate) fn cut(line: &[Note], start: i32, len: i32) -> (i32, Vec<Note>) {
     (pickup, v)
 }
 
-/// 16 分単位の長さを、記法で書ける音価の列に分ける
+/// 長さ ([`S16`] の単位) を、記法で書ける音価の列に分ける
 fn pieces(mut len: i32) -> Vec<i32> {
     let mut v = vec![];
-    for p in [16, 12, 8, 6, 4, 3, 2, 1] {
+    for p in [16, 12, 8, 6, 4, 3, 2, 1].map(|p| p * S16) {
         while len >= p {
             v.push(p);
             len -= p;
@@ -2174,7 +2190,7 @@ pub(crate) fn to_seq(pickup: i32, notes: &[Note], len: i32) -> NoteSeq {
                 if s % BAR == 0 && !toks.is_empty() {
                     toks.push(Token::Bar);
                 }
-                let dur = p as f64 / 4.0;
+                let dur = p as f64 / (4 * S16) as f64;
                 // ロールの 32 分の段: 16 分の枠ごとに 32 分 2 打。音の長さは半分 (64 分 + 64 分休符) にして、
                 // 前の打の尾で次の打の頭が埋もれないようにする
                 if let Some(n) = n.filter(|n| n.role == Role::Roll32) {
@@ -2183,7 +2199,7 @@ pub(crate) fn to_seq(pickup: i32, notes: &[Note], len: i32) -> NoteSeq {
                         acc: n.acc,
                         oct: n.step.div_euclid(7),
                     }];
-                    for _ in 0..2 * p {
+                    for _ in 0..2 * p / S16 {
                         toks.push(Token::Note {
                             pitches: pitches.clone(),
                             dur: 1.0 / 16.0,
@@ -2205,8 +2221,10 @@ pub(crate) fn to_seq(pickup: i32, notes: &[Note], len: i32) -> NoteSeq {
                         dur,
                         // 16 分裏の短い音 (経過音など) だけ弱く
                         vel: if n.role == Role::Repeat {
-                            Some(REPEAT_VEL[n.start.rem_euclid(8) as usize])
-                        } else if n.start.rem_euclid(2) == 1 && n.len == 1 && n.role != Role::Pickup
+                            Some(REPEAT_VEL[(n.start / S16).rem_euclid(8) as usize])
+                        } else if (n.start / S16).rem_euclid(2) == 1
+                            && n.len == S16
+                            && n.role != Role::Pickup
                         {
                             Some(SHORT_VEL)
                         } else {
