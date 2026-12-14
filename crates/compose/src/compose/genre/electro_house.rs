@@ -310,7 +310,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             adsr(s, 0.003, 0.2, 0.8, 0.05);
             s.filter.cutoff = 180.0;
         }),
-        0.34,
+        0.27,
         0.0,
         vec![fx!(Eq { hp: 30.0 }), sidechain(9.0, 8.0, 1.0, 90.0)],
         (Follow::Root, -2),
@@ -343,13 +343,16 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // スタブ: 短い saw の和音 (3+3+2 / 1 発)。曲ごとにカットオフ
     let stab_cut = (1400.0 + 800.0 * rng.f()).round() as f32;
+    // 音色の候補は専用の乱数 (曲ごとの値の乱数の並びを変えない)。倍率はソロの大きさを揃える音量
+    let mut alt = Rng::new(p.seed, "preset:electro-house");
+    let (stab_p, stab_g) = *alt.pick(&[(Preset::Stab, 1.0), (Preset::BigroomPluck, 0.9)]);
     b.track(
         "chords",
-        synth(Some(Preset::Stab), |s| {
+        synth(Some(stab_p), |s| {
             adsr(s, 0.002, 0.18, 0.0, 0.08);
             s.filter.cutoff = stab_cut;
         }),
-        0.1,
+        0.1 * stab_g,
         -0.15,
         vec![
             fx!(Eq {
@@ -468,13 +471,14 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // 鍵盤 (ブレイクの短いフック): 明るいプラック
+    let (keys_p, keys_g) = *alt.pick(&[(Preset::BigroomPluck, 1.0), (Preset::Pluck, 1.0)]);
+    // 鍵盤 (ブレイクの短いフック): 明るいプラック (big room のプラック / 素のプラック)
     b.track(
         "keys",
-        synth(Some(Preset::BigroomPluck), |s| {
+        synth(Some(keys_p), |s| {
             adsr(s, 0.001, 0.7, 0.25, 0.35);
         }),
-        0.45,
+        0.45 * keys_g,
         -0.1,
         vec![
             // 1k–5k を持ち上げる (ヴァースの予告で主役になるときの聞き取りやすさ。`lead_stands_out`)
@@ -501,13 +505,16 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // ロングトーン (ビルド): 掃くパッド
+    // ロングトーン (ビルド): 掃くパッド / ガラスのパッド
     b.track(
         "vox",
-        synth(Some(Preset::SweepPad), |s| {
-            adsr(s, 0.1, 0.8, 0.8, 0.4);
-            s.voices = 4;
-        }),
+        synth(
+            Some(*alt.pick(&[Preset::SweepPad, Preset::GlassPad])),
+            |s| {
+                adsr(s, 0.1, 0.8, 0.8, 0.4);
+                s.voices = 4;
+            },
+        ),
         0.14,
         0.0,
         vec![
