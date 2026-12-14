@@ -4,7 +4,8 @@
 #   scripts/baseline.sh snapshot <dir>   今のバイナリで基準を取る (<dir>/base と <dir>/base.sha)
 #   scripts/baseline.sh compare <dir>    今のバイナリで作り直し (<dir>/new)、基準とハッシュを比べる
 #
-# 先に cargo build --release。バイナリは BIN、並列数は JOBS (既定 5) で変えられる。
+# 先に cargo build --release と cargo xtask plugins (出力のディレクトリで動かすので、組み込みの音源・エフェクトは
+# 実行ファイルの横の plugins/ から読む。BIN が配布物なら横の plugins/ ごと置く)。バイナリは BIN、並列数は JOBS (既定 5) で変えられる。
 # 書くのは <dir> の下だけ。比べるもの: generate の譜面と標準エラーの要約 (11 ジャンル × seed、明るさ、--after、
 # ジャンル省略)、examples/ と tests/fixtures/ の render の PCM (24bit)、mix --transition all (伸縮 auto / off)
 set -euo pipefail
@@ -48,7 +49,7 @@ mkdir -p "$O"
 # 不明なサブコマンドは使い方を出して終わる (引数なしや -- で始まる引数は GUI が起動するので使わない)
 GENRES=$("$B" usage 2>&1 | sed -n 's/.*--genre \([a-z|]*\)\].*/\1/p' | head -1 | tr '|' ' ' || true)
 [ -n "$GENRES" ] || {
-    echo "ジャンルの一覧が取れません" >&2
+    echo "ジャンルの一覧が取れません ($B usage の表示を確かめる。組み込みが見つからないなら cargo xtask plugins)" >&2
     exit 1
 }
 

@@ -4,13 +4,13 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-# 他のクレートのテストが使う共有コード (test_jobs・render_stems)。dev-dependencies からだけ有効にする
+# 他のクレートのテストが使う共有コード (test_jobs・render_stems、組み込みの WASM をリポジトリの plugins/ から読む)。dev-dependencies からだけ有効にする
 test-util = []
 
 [dependencies]
 ibgm-sdk.workspace = true
 ibgm-dsp.workspace = true
-# WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM は wasm/builtin.wasm)
+# WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM はリポジトリの plugins/ibgm/builtin/)
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 serde.workspace = true
 serde-saphyr.workspace = true

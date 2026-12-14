@@ -10,17 +10,21 @@ use std::time::Instant;
 
 const USAGE: &str = "使い方:
   infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--render-threads N] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--pause-after 秒] [--scrub-after 秒]   (GUI)
-  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24] [--render-threads N] [--save-dir DIR]
+  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24] [--render-threads N]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--render-threads N] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto] [--stretch auto|off]
-  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率] [--save-dir DIR]
+  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率]
   infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--render-threads N] [--no-ftz] [--no-fx]
-  infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats] [--save-dir DIR]
+  infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats]
 
 トランジションの種類: TRANSITIONS (all = 組み込みの 7 種、mix のみ)
 テンポの伸縮 (--stretch): auto = 次の曲へゆっくり寄せ、カットイン系で歩み寄る (既定)、off = 伸縮しない、
   倍率 (0.95〜1.05、mix のみ) = 再生中の曲を常にその倍率で鳴らす (検証用)
---save-dir DIR: 譜面の保存先 (既定 ./scores)。どのコマンドでも DIR/plugins/ のデータのプリセット・キットを読む
+どのコマンドにも付けられるもの: [--plugin-dir DIR]... [--no-default-plugins]
+--plugin-dir DIR: プラグイン (組み込みの音源・エフェクトも) を探す場所を足す (何回でも。書いた順に先に探す)。
+  その後に ./plugins、実行ファイルと同じ階層の plugins を探す。同じ名前が複数あれば先に見つけたもの
+--no-default-plugins: ./plugins と実行ファイルの横の plugins を探さない (--plugin-dir だけ)
+--save-dir DIR: 再生した譜面の保存先 (play・GUI。既定 ./scores)
 --render-threads N: 1 曲の描画に使うスレッド数 (既定は min(2, 論理コア数 − 1)。トラックを並列に描く。数で PCM は変わらない)
 明るさ (--mood): 1 = very-dark (とても暗い), 2 = dark, 3 = neutral (中間), 4 = bright, 5 = very-bright (とても明るい), auto (おまかせ、既定)";
 
@@ -63,36 +67,55 @@ fn main() -> ExitCode {
     if let Some(w) = infinity_bgm::DEBUG_BUILD_WARNING {
         eprintln!("\n*** 警告: {w} ***\n");
     }
-    // データのプリセット・キット: どの入口でも保存先 (--save-dir か既定) の plugins/ から読む。読めないものは知らせて続ける
-    let save_dir = args
-        .windows(2)
-        .find(|w| w[0] == "--save-dir")
-        .map(|w| w[1].clone());
-    let plugins = save_dir
-        .as_ref()
-        .map_or_else(engine::default_save_dir, Into::into)
-        .join("plugins");
-    for e in infinity_bgm::plugins::load(&plugins) {
+    // プラグイン (組み込みの音源・エフェクトも): どの入口でも探索先から読む。読めないものは知らせて続ける
+    let (mut extra, mut defaults, mut args) = (vec![], true, args);
+    while let Some(i) = args
+        .iter()
+        .position(|a| a == "--plugin-dir" || a == "--no-default-plugins")
+    {
+        if args[i] == "--no-default-plugins" {
+            defaults = false;
+            args.remove(i);
+            continue;
+        }
+        let Some(d) = args.get(i + 1).cloned() else {
+            eprintln!("エラー: --plugin-dir の値がありません");
+            return ExitCode::FAILURE;
+        };
+        args.drain(i..i + 2);
+        extra.push(std::path::PathBuf::from(d));
+    }
+    for d in extra.iter().filter(|d| !d.is_dir()) {
+        eprintln!("プラグイン: --plugin-dir {}: フォルダがありません", d.display());
+    }
+    let dirs = infinity_bgm::plugins::search_dirs(&extra, defaults);
+    for e in infinity_bgm::plugins::load(&dirs) {
         eprintln!("プラグイン: {e}");
+    }
+    if infinity_bgm::plugins::builtin_missing() {
+        let list: Vec<String> = dirs.iter().map(|d| format!("  {}", d.display())).collect();
+        eprintln!(
+            "エラー: 組み込みの音源・エフェクト (ibgm/builtin/*.wasm) が見つかりません。探した場所:\n{}\n\
+             実行ファイルの横に plugins/ フォルダを置くか、--plugin-dir で場所を指定してください \
+             (開発中はリポジトリ直下で起動するか、cargo xtask plugins で target/ に置く)",
+            if list.is_empty() {
+                "  (無し)".into()
+            } else {
+                list.join("\n")
+            }
+        );
+        return ExitCode::FAILURE;
     }
     // データのジャンル (プリセット・キットの後。ジャンルの音色がデータのプリセットを使えるように)
     for e in infinity_bgm::compose::load_genres() {
         eprintln!("プラグイン: {e}");
     }
-    // play・GUI 以外は保存先を使わないので、--save-dir を外して渡す
-    let rest = || -> Vec<String> {
-        let mut v = args[1..].to_vec();
-        if let Some(i) = v.iter().position(|a| a == "--save-dir") {
-            v.drain(i..(i + 2).min(v.len()));
-        }
-        v
-    };
     let result = match args.first().map(String::as_str) {
-        Some("render") => cmd_render(&rest()),
-        Some("mix") => cmd_mix(&rest()),
+        Some("render") => cmd_render(&args[1..]),
+        Some("mix") => cmd_mix(&args[1..]),
         Some("play") => cmd_play(&args[1..]),
-        Some("generate") => cmd_generate(&rest()),
-        Some("bench") => cmd_bench(&rest()),
+        Some("generate") => cmd_generate(&args[1..]),
+        Some("bench") => cmd_bench(&args[1..]),
         Some("gui") => infinity_bgm::ui::run(&args[1..]),
         None => infinity_bgm::ui::run(&args),
         Some(a) if a.starts_with("--") => infinity_bgm::ui::run(&args),

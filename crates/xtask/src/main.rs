@@ -1,31 +1,53 @@
-//! `cargo xtask wasm`: WASM のプラグインをビルドしてリポジトリに置く (docs/plugins.md の「WASM プラグインの書き方」)。
-//!   crates/wasm-builtin → crates/core/wasm/builtin.wasm (本体に埋め込む組み込みの音源・エフェクト)
+//! 開発・配布の手順 (docs/plugins.md の「WASM プラグインの書き方」と 4.1.32)。
+//!
+//! `cargo xtask wasm`: WASM のプラグインをビルドしてリポジトリに置き、`cargo xtask plugins` もする。
+//!   crates/wasm-builtin → plugins/ibgm/builtin/builtin.wasm (組み込みの音源・エフェクト。本体が実行時に読む)
 //!   crates/plugins/fx-gain → examples/plugins/example/basic/gain.wasm (第三者の見本・読み込みのテスト)
-//!   材料のソースのハッシュ → crates/core/wasm/builtin.src (テスト `wasm_builtin_matches_source` が作り直し忘れを捕まえる)
-//! 組み込みのエフェクト・音源 (crates/fx・crates/dsp・crates/plugins・crates/sdk) を変えたら流してコミットする。
-//! 要るもの: rustup target add wasm32-unknown-unknown
+//!   材料のソースのハッシュ → plugins/ibgm/builtin/builtin.src (テスト `wasm_builtin_matches_source` が作り直し忘れを捕まえる)
+//!   組み込みのエフェクト・音源 (crates/fx・crates/dsp・crates/plugins・crates/sdk) を変えたら流してコミットする。
+//!   要るもの: rustup target add wasm32-unknown-unknown
+//! `cargo xtask plugins`: リポジトリの plugins/ を target/debug・target/release の実行ファイルの横に置く
+//!   (別のカレントディレクトリから target/release/infinity-bgm を起動しても組み込みが見つかるように)。
+//!   Unix ではリンク (作り直しても古くならない)、Windows では写し。wasm32 のツールは要らない
+//! `cargo xtask dist [DIR]`: `cargo build --release` して、配布物 (実行ファイル + 横の plugins/) を DIR (既定 target/dist) に作る
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    match std::env::args().nth(1).as_deref() {
-        Some("wasm") => {
-            if let Err(e) = wasm() {
-                eprintln!("xtask wasm: {e}");
-                std::process::exit(1);
-            }
-        }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let r = match args.first().map(String::as_str) {
+        Some("wasm") => wasm().and_then(|_| plugins()),
+        Some("plugins") => plugins(),
+        Some("dist") => dist(args.get(1).map(PathBuf::from)),
         _ => {
-            eprintln!("使い方: cargo xtask wasm");
+            eprintln!("使い方: cargo xtask wasm | plugins | dist [DIR]");
             std::process::exit(2);
         }
+    };
+    if let Err(e) = r {
+        eprintln!("xtask {}: {e}", args[0]);
+        std::process::exit(1);
     }
 }
 
+fn root() -> Result<PathBuf, String> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .map_err(|e| e.to_string())
+}
+
+fn cargo() -> Command {
+    Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+}
+
+fn io(e: std::io::Error) -> String {
+    e.to_string()
+}
+
 fn wasm() -> Result<(), String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let root = root()?;
     let home = |var: &str, dir: &str| {
         std::env::var_os(var).map(PathBuf::from).or_else(|| {
             std::env::var_os("HOME")
@@ -43,29 +65,96 @@ fn wasm() -> Result<(), String> {
             flags += &format!(" --remap-path-prefix={}={to}", p.display());
         }
     }
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let ok = Command::new(cargo)
+    let ok = cargo()
         .current_dir(&root)
         .env("RUSTFLAGS", flags)
         .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
         .args(["-p", "wasm-builtin", "-p", "fx-gain"])
         .status()
-        .map_err(|e| e.to_string())?
+        .map_err(io)?
         .success();
     if !ok {
         return Err("wasm32 のビルドに失敗しました".into());
     }
     let t = root.join("target/wasm32-unknown-unknown/release");
-    let io = |e: std::io::Error| e.to_string();
     for (from, to) in [
-        ("wasm_builtin.wasm", "crates/core/wasm/builtin.wasm"),
+        ("wasm_builtin.wasm", xtask::BUILTIN_WASM),
         ("fx_gain.wasm", "examples/plugins/example/basic/gain.wasm"),
     ] {
         std::fs::copy(t.join(from), root.join(to)).map_err(io)?;
         println!("{to}");
     }
     let h = xtask::builtin_src_hash(&root).map_err(io)?;
-    std::fs::write(root.join("crates/core/wasm/builtin.src"), format!("{h}\n")).map_err(io)?;
-    println!("crates/core/wasm/builtin.src ({h})");
+    std::fs::write(root.join(xtask::BUILTIN_HASH), format!("{h}\n")).map_err(io)?;
+    println!("{} ({h})", xtask::BUILTIN_HASH);
+    Ok(())
+}
+
+/// target/{debug,release}/plugins をリポジトリの plugins/ に向ける
+fn plugins() -> Result<(), String> {
+    let root = root()?;
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(|t| root.join(t))
+        .unwrap_or_else(|| root.join("target"));
+    for profile in ["debug", "release"] {
+        let to = target.join(profile).join("plugins");
+        std::fs::create_dir_all(target.join(profile)).map_err(io)?;
+        // 前のもの (リンクか写し) を外す
+        match std::fs::symlink_metadata(&to) {
+            Ok(m) if m.is_dir() => std::fs::remove_dir_all(&to).map_err(io)?,
+            Ok(_) => std::fs::remove_file(&to).map_err(io)?,
+            Err(_) => {}
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("plugins"), &to).map_err(io)?;
+        #[cfg(not(unix))]
+        copy_plugins(&root.join("plugins"), &to)?;
+        println!("{}", to.display());
+    }
+    Ok(())
+}
+
+/// plugins/ の `.wasm`・`.yaml` を写す (フォルダの構成はそのまま)
+fn copy_plugins(from: &Path, to: &Path) -> Result<(), String> {
+    for e in std::fs::read_dir(from).map_err(io)? {
+        let e = e.map_err(io)?;
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if e.file_type().map_err(io)?.is_dir() {
+            copy_plugins(&src, &dst)?;
+        } else if src
+            .extension()
+            .is_some_and(|x| x == "wasm" || x == "yaml")
+        {
+            std::fs::create_dir_all(to).map_err(io)?;
+            std::fs::copy(&src, &dst).map_err(io)?;
+        }
+    }
+    Ok(())
+}
+
+/// 配布物: DIR/infinity-bgm(.exe) と DIR/plugins/
+fn dist(dir: Option<PathBuf>) -> Result<(), String> {
+    let root = root()?;
+    let ok = cargo()
+        .current_dir(&root)
+        .args(["build", "--release", "--bin", "infinity-bgm"])
+        .status()
+        .map_err(io)?
+        .success();
+    if !ok {
+        return Err("cargo build --release に失敗しました".into());
+    }
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(|t| root.join(t))
+        .unwrap_or_else(|| root.join("target"));
+    let dir = dir.unwrap_or_else(|| target.join("dist"));
+    let exe = format!("infinity-bgm{}", std::env::consts::EXE_SUFFIX);
+    if dir.join("plugins").exists() {
+        std::fs::remove_dir_all(dir.join("plugins")).map_err(io)?;
+    }
+    std::fs::create_dir_all(&dir).map_err(io)?;
+    std::fs::copy(target.join("release").join(&exe), dir.join(&exe)).map_err(io)?;
+    copy_plugins(&root.join("plugins"), &dir.join("plugins"))?;
+    println!("{}", dir.display());
     Ok(())
 }

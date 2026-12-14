@@ -17,6 +17,7 @@
 
 ```sh
 cargo build --release                  # ワークスペースの全クレート (アプリは target/release/infinity-bgm)
+cargo xtask plugins                    # 最初に 1 回: 組み込みの音源・エフェクト (plugins/) を target/release・target/debug の横に置く
 cargo run --release                    # GUI を起動 (アプリはルートのパッケージ。bin の既定は infinity-bgm)
 ./target/release/infinity-bgm render examples/neon_highway.yaml -o out.wav            # 16bit
 ./target/release/infinity-bgm render examples/neon_highway.yaml -o out.wav --bits 24  # 24bit
@@ -39,7 +40,26 @@ cargo test --release                   # 全クレートのテスト
 | `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal) |
 | `infinity-bgm` | ルート (`src/`) | `ui`・`resume`・`live`・CLI (`main.rs`)・`cargo live` の監視 (`bin/live.rs`) |
 
-`examples/`・`tests/fixtures/`・`rust-toolchain.toml`・`.cargo/config.toml`・`Cargo.lock` はルートに 1 つで、全クレートに効く。
+`examples/`・`tests/fixtures/`・`plugins/`・`rust-toolchain.toml`・`.cargo/config.toml`・`Cargo.lock` はルートに 1 つで、全クレートに効く。
+
+### 組み込みの音源・エフェクトの場所 (`plugins/`) と配布物
+
+組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ・ドラムは、本体に埋め込まず、起動時に `plugins/ibgm/builtin/builtin.wasm` を読む
+(第三者のプラグインと同じ手順。下の「データのプリセット・キット」)。探す場所は順に:
+
+1. `--plugin-dir DIR` で足した場所 (何回でも書ける。書いた順)
+2. カレントディレクトリの `plugins/`
+3. 実行ファイルと同じ階層の `plugins/`
+
+- 同じ名前が複数の場所にあるときの動作は決めていない (今は先に見つけたものを使う)。`--no-default-plugins` で 2・3 を探さない (`--plugin-dir` だけ)。
+  どちらのオプションも全部のコマンド (`gui`・`play`・`render`・`mix`・`generate`・`bench`) で使える。
+- 組み込みが見つからないと、探した場所を並べたエラーで止まる。
+- リポジトリ直下で `cargo run` すれば 2 で見つかる。別のカレントディレクトリから `target/release/infinity-bgm` を起動するときは、先に
+  `cargo xtask plugins` (target/release・target/debug に `plugins` を置く。macOS・Linux はリポジトリの `plugins/` へのリンク、Windows は写し) を 1 回。
+  Windows では `plugins/` を更新したら (git pull の後など) もう一度流す。
+- 配布物は「実行ファイル + 横の `plugins/` フォルダ」。`cargo xtask dist` (既定 `target/dist/`、`cargo xtask dist DIR` で場所を指定) が
+  `cargo build --release` して、`infinity-bgm` (Windows は `.exe`) と `plugins/` をそこに作る。フォルダごと配る。
+- 起動時に `.wasm` を機械語へ変換する (組み込みで約 0.1 秒。`docs/metrics.md`)。
 
 `render` を実行すると、レンダリング時間、ピーク、RMS、NaN の有無、各セクションの開始時刻を表示する。
 
@@ -99,6 +119,7 @@ CPU 名・論理コア数・ビルドの種類 (debug なら警告)・SIMD・FTZ
 | `--priority low\|normal` | ワーカー (作曲 + レンダリング) のスレッドの優先度 (`play` と同じ。既定 low) |
 | `--render-threads N` | 1 曲の描画に使うスレッド数 (`play` と同じ) |
 | `--save-dir DIR` | 再生した譜面の保存先 (`play` と同じ。既定は起動時のカレントディレクトリの `scores`) |
+| `--plugin-dir DIR`・`--no-default-plugins` | プラグインを探す場所 (全コマンド共通。上の「組み込みの音源・エフェクトの場所」) |
 | `--no-viz` | 可視化を OFF で起動する |
 | `--size 幅x高さ` | 窓の大きさ (論理 px、既定 880x720、最小 400x200)。例: `--size 480x360` (画面の隅に小さく)、`--size 900x220` (横長の帯) |
 | `--display-offset ms` | 波形・再生位置の表示を、出力の遅延の自動の見積もりよりさらに遅らせる量 (負なら早める。既定 0、-1000〜1000)。画面の「システムの設定」の「表示タイミング」でも変えられる (下の「表示と音のずれの調整」) |
@@ -861,9 +882,9 @@ mods:
 
 `tune` / `decay` / `tone` / `attack` の変更は次の発音から効く。
 
-#### データのプリセット・キット (保存先の `plugins/`)
+#### データのプリセット・キット (`plugins/`)
 
-保存先 (`--save-dir`、既定 `./scores`) の `plugins/{作者名}/{プラグイン名}/*.yaml` に置いたプリセット・キットは、譜面から
+`plugins/{作者名}/{プラグイン名}/*.yaml` (`plugins/` は上の「組み込みの音源・エフェクトの場所」の探す場所。例: カレントディレクトリの `plugins/`) に置いたプリセット・キットは、譜面から
 `preset: 作者名/プラグイン名/名前`・`kit: 作者名/プラグイン名/名前` で使える (起動時に読む。どのコマンドでも同じ場所)。
 見本は [`examples/plugins/example/basic/sounds.yaml`](examples/plugins/example/basic/sounds.yaml)。読めないファイルは標準エラー (と GUI の下端) に
 ファイル名と行を出して読み飛ばす。プラグインのプリセットを使った譜面は、そのプラグインが無い環境ではエラーで開けない。詳しくは `docs/plugins.md` 4.1.9。
@@ -871,9 +892,10 @@ mods:
 同じ場所の `*.wasm` は WASM のエフェクト・音源で、譜面の `type: 作者名/プラグイン名/名前` で使える (見本は `crates/plugins/fx-gain` と
 [`examples/plugins/example/basic/gain.wasm`](examples/plugins/example/basic/gain.wasm))。プラグインにはファイル・ネットワーク・時刻を渡さない。
 止まった (パニック・時間切れ) プラグインはその後ずっと無音になる。書き方は `docs/plugins.md` 3.5。
-組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も本体に埋め込んだ WASM (`crates/core/wasm/builtin.wasm`) で動く。組み込みのエフェクト・音源のソース
+組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/ibgm/builtin/builtin.wasm`) で動く。
+作者名 `ibgm` は公式 (組み込み) の予約名で、このフォルダの `.wasm` だけは名前に接頭辞が付かない (`type: eq`・`type: synth`)。組み込みのエフェクト・音源のソース
 (`crates/fx`・`crates/dsp`・`crates/sdk`・`crates/osc`・`crates/synth`・`crates/plugins`) を変えたら `cargo xtask wasm` で作り直してコミットする (要るもの: `rustup target add wasm32-unknown-unknown`。
-作り直し忘れはテスト `wasm_builtin_matches_source` が捕まえる)。
+作り直し忘れはテスト `wasm_builtin_matches_source` が捕まえる)。テストは、リポジトリの `plugins/` を読む (`ibgm-core` の feature `test-util`。カレントディレクトリに依らない)。
 
 #### 逆再生 (`reverse: true`) と小節頭で終わる FX
 

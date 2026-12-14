@@ -228,7 +228,7 @@ pub enum Preset {
     PsyFm,
     PsyLead,
     PsyZap,
-    /// 保存先の plugins/ から読んだプリセット (`作者/名前`。docs/plugins.md 4.1.9)
+    /// plugins/ から読んだプリセット (`作者/名前`。docs/plugins.md 4.1.9)
     #[serde(skip)]
     Data(&'static str),
 }
@@ -255,7 +255,7 @@ impl<'de> Deserialize<'de> for PresetName {
             Err(e) => match crate::plugins::preset(&name) {
                 Some((n, _)) => Ok(PresetName(Preset::Data(n))),
                 None if name.contains('/') => Err(D::Error::custom(format!(
-                    "プリセット '{name}' がありません (保存先の plugins/ のデータのプリセット)"
+                    "プリセット '{name}' がありません (plugins/ のデータのプリセット)"
                 ))),
                 None => Err(D::Error::custom(e)),
             },
@@ -1862,7 +1862,7 @@ pub enum DrumKit {
     Psy,
     /// ハードスタイル: 大きく掃引して長い音程の尾を残し、強く歪ませた (矩形に近い) キック、厚いクラップ
     Hard,
-    /// 保存先の plugins/ から読んだキット (`作者/名前`。docs/plugins.md 4.1.9)
+    /// plugins/ から読んだキット (`作者/名前`。docs/plugins.md 4.1.9)
     Data(&'static str),
 }
 
@@ -1928,7 +1928,7 @@ impl<'de> Deserialize<'de> for DrumKit {
         match crate::plugins::kit(&name) {
             Some((n, _)) => Ok(DrumKit::Data(n)),
             None if name.contains('/') => Err(D::Error::custom(format!(
-                "キット '{name}' がありません (保存先の plugins/ のデータのキット)"
+                "キット '{name}' がありません (plugins/ のデータのキット)"
             ))),
             None => {
                 const NAMES: [&str; 13] = [

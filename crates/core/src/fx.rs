@@ -91,9 +91,8 @@ fx_spec_dispatch!(
 );
 
 /// エフェクト・オシレータ・音源の登録簿 (大域。譜面の読み込み (serde) には文脈が無いので、どこからでも引ける形にする)。
-/// 組み込みの WASM (本体に埋め込んだもの。エフェクト 17 種 (ibgm-fx)・hardclip・fm4)・オシレータ 10 種 (ibgm-osc、ネイティブ) が先頭で、
-/// その後に保存先の `plugins/` の WASM。
-/// 第三者の WASM は `plugins::load` の後に初めてこれを呼んだときに入る (main.rs は起動の最初に読む)。
+/// 中身は `plugins::load` で読んだ WASM。組み込み (`plugins/ibgm/builtin/`。エフェクト 17 種 (ibgm-fx)・hardclip・fm4) が先頭で、
+/// その後に第三者のもの (main.rs は起動の最初に読む)。
 /// 同じ名前の二重登録はここでパニックする
 pub fn registry() -> &'static Registry {
     static R: LazyLock<Registry> = LazyLock::new(|| {
@@ -103,13 +102,10 @@ pub fn registry() -> &'static Registry {
             Kind::Inst(i) => r.add_instrument(i),
         };
         let mut r = Registry::new();
-        for w in crate::wasm::builtin()
+        for w in crate::plugins::wasm_kinds()
             .iter()
             .filter(|k| !crate::wasm::HIDDEN.contains(&k.name()))
         {
-            add(&mut r, w).expect("組み込みの WASM の登録");
-        }
-        for w in crate::plugins::wasm_kinds() {
             add(&mut r, w).expect("WASM のプラグインの登録 (名前は読み込みで重複を外してある)");
         }
         r

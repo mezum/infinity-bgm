@@ -1,7 +1,12 @@
-//! 組み込みの WASM の材料のハッシュ (`cargo xtask wasm` が `crates/core/wasm/builtin.src` に書き、
+//! 組み込みの WASM の材料のハッシュ (`cargo xtask wasm` が `plugins/ibgm/builtin/builtin.src` に書き、
 //! ibgm-core のテスト `wasm_builtin_matches_source` が今のソースと比べる)
 
 use std::path::{Path, PathBuf};
+
+/// 組み込みの WASM (リポジトリの根からの位置)
+pub const BUILTIN_WASM: &str = "plugins/ibgm/builtin/builtin.wasm";
+/// 材料のハッシュ (リポジトリの根からの位置)
+pub const BUILTIN_HASH: &str = "plugins/ibgm/builtin/builtin.src";
 
 /// 組み込みの WASM と見本の WASM の材料 (リポジトリの根からの位置)
 pub const BUILTIN_SRC: &[&str] = &[

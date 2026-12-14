@@ -26,9 +26,6 @@ const IO_BYTES: usize = 4 * MAX_BLOCK * 4 + MAX_EVENTS * 32;
 /// 第三者のものの 1 回の呼び出しの時間の上限 (epoch の刻み 10 ms × 100)
 const DEADLINE_TICKS: u64 = 100;
 
-/// 組み込みの WASM (`cargo xtask wasm` が作る。中身は crates/wasm-builtin。登録簿の組み込みのエフェクト・音源はみなこれ)
-const BUILTIN_WASM: &[u8] = include_bytes!("../wasm/builtin.wasm");
-
 fn engine(third_party: bool) -> &'static Engine {
     static BUILTIN: LazyLock<Engine> = LazyLock::new(Engine::default);
     static THIRD: LazyLock<Engine> = LazyLock::new(|| {
@@ -74,24 +71,19 @@ impl Kind {
     }
 }
 
-/// 組み込みの WASM の種類 (最初に使うときに 1 回コンパイルする)
-pub(crate) fn builtin() -> &'static [Kind] {
-    static B: LazyLock<Vec<Kind>> =
-        LazyLock::new(|| load(BUILTIN_WASM, None).expect("組み込みの WASM"));
-    &B
-}
-
 /// 組み込みの音源で、登録簿には入れないもの (譜面の `type: synth` は本体が譜面の型から作る。docs/plugins.md 4.1.30)
 pub(crate) const HIDDEN: &[&str] = &["synth", "drum"];
 
+/// 組み込みの音源 (`plugins/ibgm/builtin/` の WASM。中身は crates/wasm-builtin、`cargo xtask wasm` が作る)。
+/// 見つからなければ main が起動時に止めるので、ここに来るのはテストだけ
 fn builtin_inst(name: &str) -> &'static dyn InstrumentKind {
-    builtin()
+    crate::plugins::wasm_kinds()
         .iter()
         .find_map(|k| match k {
             Kind::Inst(i) if i.name() == name => Some(*i),
             _ => None,
         })
-        .expect("組み込みの WASM の音源")
+        .expect("組み込みの WASM の音源 (plugins/ibgm/builtin/)")
 }
 
 /// 組み込みの WASM のシンセ
@@ -633,7 +625,7 @@ mod tests {
     /// 組み込みの WASM のマニフェストが、ネイティブの種類と同じ名前・パラメータ・source を持つ (譜面の綴りと書き出しが変わらない)
     #[test]
     fn wasm_builtin_manifest_matches_native() {
-        let w = builtin();
+        let w = crate::plugins::wasm_kinds();
         let mut native = ibgm_sdk::Registry::new();
         ibgm_fx::register(&mut native).unwrap();
         for k in native.effects() {
@@ -797,18 +789,18 @@ mod tests {
         }
     }
 
-    /// 組み込みの WASM が材料のソースから作り直してある (`wasm/builtin.src` に `cargo xtask wasm` が書いたハッシュと、
+    /// 組み込みの WASM が材料のソースから作り直してある (`plugins/ibgm/builtin/builtin.src` に `cargo xtask wasm` が書いたハッシュと、
     /// 今のソースのハッシュが同じ)。計算の中身の変更も捕まえる
     #[test]
     fn wasm_builtin_matches_source() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let file = dir.join("wasm/builtin.src");
-        let h = xtask::builtin_src_hash(&dir.join("../..")).unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let file = root.join(xtask::BUILTIN_HASH);
+        let h = xtask::builtin_src_hash(&root).unwrap();
         let saved = std::fs::read_to_string(&file).unwrap_or_default();
         assert_eq!(
             saved.trim(),
             h,
-            "組み込みの WASM の材料 ({}) が変わっています。cargo xtask wasm を流して crates/core/wasm/ をコミットしてください",
+            "組み込みの WASM の材料 ({}) が変わっています。cargo xtask wasm を流して plugins/ibgm/builtin/ をコミットしてください",
             xtask::BUILTIN_SRC.join("・")
         );
     }
@@ -847,7 +839,7 @@ mod tests {
     /// 32 ずつの control・process でも、256 ずつの run (オートメーションあり、出来事が欄に入らないときも) でも
     #[test]
     fn wasm_eq_close_to_native() {
-        let w = builtin();
+        let w = crate::plugins::wasm_kinds();
         let k = fx(w.iter().find(|k| k.name() == "eq").unwrap());
         let mut p = ParamMap::defaults(k.params());
         p.0[1].1 = Value::Num(-6.0);
@@ -901,7 +893,8 @@ mod tests {
         // WASM でない
         assert!(load(b"not wasm", Some("me/pk/")).is_err());
         // 組み込み (接頭辞なしの名前) を第三者として読むと拒否
-        assert!(load(BUILTIN_WASM, Some("me/pk/")).is_err());
+        let builtin = include_bytes!("../../../plugins/ibgm/builtin/builtin.wasm");
+        assert!(load(builtin, Some("me/pk/")).is_err());
         assert!(
             same_minor("0.1.0", "0.1.7")
                 && !same_minor("0.2.0", "0.1.0")
