@@ -69,7 +69,8 @@ pub fn before(score: &Path, n: usize) -> Vec<PathBuf> {
 }
 
 /// 書く。一時ファイルに書いてから置き換えるので、途中で落ちても前の内容か新しい内容のどちらかが残る
-pub fn write(path: &Path, st: &ResumeState) -> Result<(), String> {
+/// (ジャンルの選び方の保存 [`crate::genre_prefs`] も使う)
+pub fn write(path: &Path, st: &impl Serialize) -> Result<(), String> {
     let text = serde_saphyr::to_string(st).map_err(|e| e.to_string())?;
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
