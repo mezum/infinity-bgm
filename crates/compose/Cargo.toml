@@ -5,6 +5,8 @@ edition = "2024"
 
 [dependencies]
 ibgm-core.workspace = true
+# fm4 の値 (`Value`) を作曲で揺らす (J-core)
+ibgm-sdk.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 

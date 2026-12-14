@@ -215,11 +215,11 @@ A = 計測で 100% か 60% 以上 / 慣習で欠けている核の音、B = 1 �
 
 | 優 | ジャンル | パート | 名前の案 | どんな音 | 土台 → 変える値 |
 |---|---|---|---|---|---|
-| A | jcore | bass | fm4 `fm_bass_slap` | DX のソリッドベース (頭に硬い打撃、短い) | `fm_bass` → op の比 1 : 2 の対を足す (algo 5)、フィードバック 0.6、変調の減衰 0.08 秒 |
-| A | jcore | chords | fm4 `fm_strings` / `fm_organ` | FM のストリングス (遅い立ち上がりの持続) / 加算的なオルガン | `fm_brass` → アタック 0.15 秒・ビブラート / algo 8 (全部キャリア) で比 1・2・3・4 |
-| A | jcore | arp・lead2 | fm4 `fm_marimba` | 木琴・マリンバ (比 4 の短い打撃) | `fm_bell` → 比 4・1、減衰 0.4 秒、key_scale 0.6 |
-| A | jcore | keys | fm4 `fm_epiano_bright` | DX の明るいエレピ (ティンを強く長く) | `fm_epiano` → 比 14 の op のレベル +、減衰 0.6 秒 |
-| A | jcore | lead | fm4 `fm_square_lead` | 矩形に近いリード (偶数倍音の少ない FM) | `fm_lead` → 比 2 の帰還を弱めて比 3 を足す |
+| A **済** | jcore | bass | fm4 `fm_bass_slap` | DX のソリッドベース (頭に硬い打撃、短い) | `fm_bass` → op の比 1 : 2 の対を足す (algo 5)、フィードバック 0.6、変調の減衰 0.08 秒 |
+| A **済** | jcore | chords | fm4 `fm_strings` / `fm_organ` | FM のストリングス (遅い立ち上がりの持続) / 加算的なオルガン | `fm_brass` → アタック 0.15 秒・ビブラート / algo 8 (全部キャリア) で比 1・2・3・4 |
+| A **済** | jcore | arp・lead2 | fm4 `fm_marimba` | 木琴・マリンバ (比 4 の短い打撃) | `fm_bell` → 比 4・1、減衰 0.4 秒、key_scale 0.6 |
+| A **済** | jcore | keys | fm4 `fm_epiano_bright` | DX の明るいエレピ (ティンを強く長く) | `fm_epiano` → 比 14 の op のレベル +、減衰 0.6 秒 |
+| A **済** | jcore | lead | fm4 `fm_square_lead` | 矩形に近いリード (偶数倍音の少ない FM) | `fm_lead` → 比 2 の帰還を弱めて比 3 を足す |
 | A | euphoric | lead | `hard_screech` | スクリーチ: BP + 強いレゾナンス + 速いピッチ / フィルタの LFO、歪み | `bigroom_growl` 系 → `filter.mode: bp`・reso 0.8、lfo1 → pitch ±0.7 半音 (8〜12 Hz)・lfo2 → cutoff 1.5 oct (1/16 同期)、チェーンにハードクリップ。フォルマントがあると本物に近い (4.3) |
 | A | euphoric | bass | `hard_rev_bass` | リバースベースの別案 (saw ではなく矩形 + saw の明るい尾) | `reese` → osc2 square 0.6・LP 900 Hz・A 0.12 秒・S 1 |
 | A | euphoric | chords | `hard_saw_stab` | 8 分裏のスタブ向きの短い supersaw + 1 oct 上の矩形波 | `supersaw` → D 0.25・S 0.2、osc2 square +12 |
@@ -254,8 +254,8 @@ A = 計測で 100% か 60% 以上 / 慣習で欠けている核の音、B = 1 �
 
 | 優 | キット | ジャンル | どんな音 | 今の機能で作れるか |
 |---|---|---|---|---|
-| A | `gabber` | jcore (ユーザーの決定)、予定の gabber・UK hardcore・happy hardcore | 高く長い音程の尾 (終点 60〜70 Hz)・強い歪み・短い胴の「ドゥフ」、クラップは薄く | キックの値 (`f`・`sweep`・`decay`・`drive` 4〜6・`punch`) で近似可。歪みの形 (4.3 の `drive` の `shape: hard/fold`) があると本物に近い |
-| A | `break` (ブレイクビーツ用) | jcore、(予定) UK hardcore・happy hardcore | 明るく短いスネア (ゴーストノート向き)・乾いたハット・タイトなキック | 可 (dub のスネアの値を土台に。melodicdubstep の `brk` と同じ作り方) |
+| A **済** | `gabber` | jcore (ユーザーの決定)、予定の gabber・UK hardcore・happy hardcore | 高く長い音程の尾 (終点 60〜70 Hz)・強い歪み・短い胴の「ドゥフ」、クラップは薄く | キックの値 (`f`・`sweep`・`decay`・`drive` 4〜6・`punch`) で近似可。歪みの形 (4.3 の `drive` の `shape: hard/fold`) があると本物に近い |
+| A **済** | `break` (ブレイクビーツ用) | jcore、(予定) UK hardcore・happy hardcore | 明るく短いスネア (ゴーストノート向き)・乾いたハット・タイトなキック | 可 (dub のスネアの値を土台に。melodicdubstep の `brk` と同じ作り方) |
 | A | `hard` の別案 `raw` | euphoric、(予定) rawstyle | ローストール: 音程の落ちが速く、尾がより歪む・高い | 可 (近似)。`drive` の形があると良い |
 | A | キットの曲ごとの選択 (仕組み) | 全ジャンル | `SoundDef::kit` を候補の表にし、キット専用の乱数で選ぶ | **作曲側の変更** (全ジャンルの `SoundDef` に項目)。compose_parallel.md の既定値の定数の後に |
 | B | `prog` | proghouse (今 house と共有) | house より丸く低いキック・柔らかいクラップ | 可 |
@@ -266,6 +266,21 @@ A = 計測で 100% か 60% 以上 / 慣習で欠けている核の音、B = 1 �
 
 [事実] キットの値を変えると手書きの譜面 (`examples/*.yaml` のうちそのキットを使うもの) の音が変わるので、既存のキットは変えずに新しい名前で足す
 (sound_design.md「909 のキット (kit house) の値の調整」の見送りと同じ理由)。
+
+### 4.2.1 jcore で入れた結果 (2026-12-15)
+
+値・音量・低域の計測は [sound_design.md](sound_design.md)「J-core」の「音色・キットの追加」、選ばれ方は [genres.md](genres.md) 5j.4・5j.6。
+fm4 の音色 7 つ (上の 5 つ + `fm_bass_round`・`fm_organ` を鍵盤にも) をパートごとの候補に、fm4 の値の曲ごとの揺らぎ、キット
+`gabber`・`break` (`crates/core` に足した組み込みのキット) とブレイクビーツの型 (ガバのみ / ブレイクビーツ / 併用を曲ごと)、
+高域のパッド・ロングトーンは既存のパッドを 3 つずつの候補にした。キットの曲ごとの選択の仕組み (共通) は作らず、jcore の
+`Hooks::tracks` で bigroom のキットのドラムを替えた。
+
+`preset_census` (50 曲、「音色種 / 同じ確率」。後は fm4 の揺らぎを止めて数えた。揺らぎ込みでは fm4 のパートは 50 種 / 2%):
+
+| | lead | lead2 | bass | chords | pad | pad2 | arp | keys | vox | kick | snare | clap | hat | brk |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 前 | 2 55% | 1 100% | 1 100% | 1 100% | 3 36% | 1 100% | 1 100% | 1 100% | 1 100% | 3 35% | 3 34% | 3 34% | 3 33% | — |
+| 後 | 3 36% | 3 41% | 3 34% | 3 47% | 3 36% | 3 34% | 3 36% | 3 35% | 3 34% | 6 21% | 6 21% | 6 21% | 6 21% | 3 36% (37 曲) |
 
 ### 4.3 機能の追加が要るもの
 
@@ -467,6 +482,6 @@ WASM が作り直しになる)。
 
 - 4 章の値は案で、単体の描画・聴感は確かめていない (作るときに `new_preset_report` で既存の候補との違いを測る)。
 - (補) を付けた慣習は文献に当たり直していない。
-- fm4 の音色の追加でエイリアシング (`jcore_fm_presets`) が基準内に収まるかは未計測。
+- (済、2026-12-15) fm4 の音色の追加でエイリアシング (`jcore_fm_presets`) は基準内 (どれも -60 dB 以下)。
 - ステップ型 LFO の負荷 (制御ブロックごとに段を 1 つ読むだけなので小さいと見ている [推測]) と、段の切り替えのクリック (glide で抑える) は未計測。
 - 50 曲は seed 1〜50 (既定のオプション)。明るさ・--after の曲は数えていない。

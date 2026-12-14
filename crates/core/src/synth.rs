@@ -1899,12 +1899,17 @@ pub enum DrumKit {
     Psy,
     /// ハードスタイル: 大きく掃引して長い音程の尾を残し、強く歪ませた (矩形に近い) キック、厚いクラップ
     Hard,
+    /// ガバ (J-core): 高く掃引して終点を高め (62 Hz) に置き、胴を強く歪ませた (矩形に近い)「ドゥフ」の尾のキック、
+    /// 薄いクラップ、明るいハット
+    Gabber,
+    /// ブレイクビーツ: タイトで短いキック、明るく短いスネア (ゴーストノート向き)、乾いた短いハット
+    Break,
     /// plugins/ から読んだキット (`作者/名前`。docs/plugins.md 4.1.9)
     Data(&'static str),
 }
 
 impl DrumKit {
-    pub(crate) const BUILTIN: [(DrumKit, &'static str); 13] = [
+    pub(crate) const BUILTIN: [(DrumKit, &'static str); 15] = [
         (DrumKit::Basic, "basic"),
         (DrumKit::House, "house"),
         (DrumKit::Trance, "trance"),
@@ -1918,6 +1923,8 @@ impl DrumKit {
         (DrumKit::Disco, "disco"),
         (DrumKit::Psy, "psy"),
         (DrumKit::Hard, "hard"),
+        (DrumKit::Gabber, "gabber"),
+        (DrumKit::Break, "break"),
     ];
 
     /// 譜面の名前
@@ -1968,9 +1975,9 @@ impl<'de> Deserialize<'de> for DrumKit {
                 "キット '{name}' がありません (plugins/ のデータのキット)"
             ))),
             None => {
-                const NAMES: [&str; 13] = [
+                const NAMES: [&str; 15] = [
                     "basic", "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub",
-                    "retro", "disco", "psy", "hard",
+                    "retro", "disco", "psy", "hard", "gabber", "break",
                 ];
                 Err(D::Error::unknown_variant(&name, &NAMES))
             }
@@ -2076,7 +2083,7 @@ params!(CymbalDef {
     ride_gain
 });
 
-/// キットの合成の値 (種類ごとの表)。組み込みの 13 種は `builtin_kit`、データのキットは base の値に部分上書き
+/// キットの合成の値 (種類ごとの表)。組み込みの 15 種は `builtin_kit`、データのキットは base の値に部分上書き
 #[derive(Debug, Clone, PartialEq)]
 pub struct KitDef {
     /// 変種 (`var`) の表を引くキット
@@ -2108,6 +2115,10 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         K::Psy => (52.0, 7.0, 0.014, 0.075, 1.1, 0.0025, 1.7, false, 0.95),
         // 掃引を大きく遅め (頭の「トーン」が落ちる)、長い尾 (拍の大半)。胴を強く歪ませて矩形に近い倍音の尾にする
         K::Hard => (50.0, 11.0, 0.03, 0.085, 1.0, 0.003, 6.0, false, 0.55),
+        // 終点を高め (62 Hz) に置き、大きく掃引。強い歪みで矩形に近い胴の「ドゥフ」を 8 分の手前まで保つ
+        K::Gabber => (62.0, 10.0, 0.022, 0.1, 1.0, 0.003, 9.0, false, 0.5),
+        // タイトで短い (ブレイクビーツのシンコペーションで次の打点と重ならない)
+        K::Break => (55.0, 6.0, 0.016, 0.1, 0.9, 0.0025, 1.6, false, 0.95),
         K::Data(_) => unreachable!("データのキットは DrumKit::def で引く"),
     };
     // アタックの歪み (docs/sound_design.md「キックのキレ」)
@@ -2146,6 +2157,8 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         // 中くらいの高さのトライバルのタム
         K::Psy => (120.0, 0.8, 0.04, 0.12, 0.15, false),
         K::Hard => (85.0, 1.3, 0.05, 0.22, 0.25, false),
+        K::Gabber => (100.0, 1.2, 0.05, 0.16, 0.25, false),
+        K::Break => (130.0, 0.6, 0.04, 0.14, 0.15, false),
         K::Data(_) => unreachable!(),
     };
     let tom = TomDef {
@@ -2173,6 +2186,9 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         K::Disco => (205.0, 140.0, 0.008, 0.05, 0.5, 0.5, 0.09, 2000.0, false),
         K::Psy => (200.0, 140.0, 0.008, 0.04, 0.45, 0.5, 0.08, 2200.0, false),
         K::Hard => (180.0, 160.0, 0.012, 0.07, 0.75, 0.5, 0.14, 1400.0, false),
+        K::Gabber => (190.0, 150.0, 0.01, 0.05, 0.6, 0.5, 0.1, 1800.0, false),
+        // 高めの胴・短いノイズ (ゴーストノートが前のスネアの尾に埋もれない)。乾いて明るい
+        K::Break => (215.0, 140.0, 0.007, 0.04, 0.55, 0.55, 0.075, 2400.0, false),
         K::Data(_) => unreachable!(),
     };
     let gate = if kit == K::Retro { GATE_SEC } else { 0.0 };
@@ -2214,6 +2230,9 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         // 明るく金属的 (16 分のハットが前に出る)、短め
         K::Psy => (1.2, if ride { 0.8 } else { 0.45 }, 1.2, 0.85, 1.0),
         K::Hard => (0.9, if ride { 0.6 } else { 0.3 }, 1.0, 1.0, 1.0),
+        K::Gabber => (1.1, if ride { 0.7 } else { 0.4 }, 1.1, 0.9, 1.0),
+        // 乾いて短い
+        K::Break => (1.15, if ride { 0.6 } else { 0.3 }, 1.0, 0.75, 1.0),
         K::Data(_) => unreachable!(),
     };
     let ((filter, mix, metal, decay, gain), (_, ride_mix, _, _, ride_gain)) =
@@ -2309,6 +2328,9 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
         K::Psy => (1200.0, 0.35, 0.026, 0.009, 0.11, 0.6, 0.95),
         // 厚く広いクラップ (big room 寄り)
         K::Hard => (950.0, 0.22, 0.034, 0.012, 0.18, 0.8, 0.9),
+        // 薄く高い (キックの歪みの帯域を避ける)
+        K::Gabber => (1400.0, 0.4, 0.024, 0.008, 0.1, 0.55, 0.95),
+        K::Break => (1300.0, 0.4, 0.026, 0.009, 0.1, 0.55, 1.0),
         K::Data(_) => unreachable!(),
     }
 }
@@ -2330,6 +2352,8 @@ fn kick_punch(kit: DrumKit) -> (f32, f32) {
         K::Retro => (3.0, 0.012),
         K::Psy => (2.0, 0.008),
         K::Hard => (3.0, 0.02),
+        K::Gabber => (3.0, 0.02),
+        K::Break => (2.0, 0.01),
         K::Data(_) => unreachable!(),
     }
 }
@@ -2355,7 +2379,9 @@ fn drum_var(kit: DrumKit, kind: DrumKind, var: u8) -> (f32, f32, f32, f32) {
         (D::Snare | D::Clap | D::OpenHat, K::Chip) => [(-4.0, 1.2, 0.0, 0.0), (3.0, 0.8, 0.0, 0.0)],
         // 重いキックが型 (techno・dub) と主音に合わせる big room: 音程は動かさず、アタックの強弱と長さだけ。
         // big room は長い尾が型 (`bigroom_sound` の 450 ms) なので短くしない
-        (D::Kick, K::Bigroom | K::Hard) => [(0.0, 1.0, -0.2, 0.0), (0.0, 1.0, 0.15, 0.0)],
+        (D::Kick, K::Bigroom | K::Hard | K::Gabber) => {
+            [(0.0, 1.0, -0.2, 0.0), (0.0, 1.0, 0.15, 0.0)]
+        }
         (D::Kick, K::Techno | K::Dub) => [(0.0, 1.0, -0.2, 0.0), (0.0, 0.88, 0.15, 0.0)],
         // トランスは終点を 56 Hz 以下に置く (`uplifting_sound`) ので音程は上げない
         (D::Kick, K::Trance) => [(0.0, 1.02, -0.35, 0.0), (0.0, 0.85, 0.15, 0.0)],

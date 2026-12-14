@@ -1198,6 +1198,7 @@ name = "ibgm-compose"
 version = "0.1.0"
 dependencies = [
  "ibgm-core",
+ "ibgm-sdk",
  "serde",
  "serde-saphyr",
 ]

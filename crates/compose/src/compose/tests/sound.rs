@@ -195,7 +195,7 @@ fn new_sounds_sane() {
         let base = rms_db(&hit(format!("{{type: drum, kind: {kind}}}")));
         for kit in [
             "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub", "retro",
-            "disco", "psy", "hard",
+            "disco", "psy", "hard", "gabber", "break",
         ] {
             let noise = if kit == "chip" { "lfsr" } else { "white" };
             let x = hit(format!(
