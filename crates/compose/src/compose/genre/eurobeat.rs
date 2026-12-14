@@ -275,6 +275,19 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: Some(instruments),
         orch: Some(orch),
     },
+    backing: Some(&super::BackingDef {
+        verse: &[
+            ((super::SAME, super::Block), 0.6),
+            (("eighth", super::Block), 0.4),
+        ],
+        drop: &[
+            ((super::SAME, super::Block), 0.7),
+            (("dot8", super::Block), 0.3),
+        ],
+        kime: 0.3,
+        arp: &[(("harp", 16), 0.6), (("wide", 16), 0.4)],
+        ..super::BackingDef::DEFAULT
+    }),
     ..GenreDef::DEFAULT
 };
 

@@ -85,7 +85,7 @@ fn backing_types_fit() {
             assert!(!bar.starts_with('-') && !bar.contains(".-"), "{name}");
             let v: Vec<String> = ["1", "3", "5", "7"].map(String::from).to_vec();
             for mode in [Voicing::Block, Voicing::Spread, Voicing::Stride] {
-                let seq = NoteSeq::parse(&bar_text(bar, mode, &v)).unwrap();
+                let seq = NoteSeq::parse(&bar_text(bar, mode, &v, 0)).unwrap();
                 let len: f64 = seq
                     .0
                     .iter()
@@ -112,9 +112,15 @@ fn backing_types_fit() {
         assert_eq!(arp_text(cycle, *rate), text, "{name}");
     }
     // ストライド: 1・3 拍の頭は低音 (単音)、それ以外は和音
-    let st: Vec<String> = ["1", "3", "5"].map(String::from).to_vec();
-    let text = bar_text("x-x-x-x-x-x-x-x-", Voicing::Stride, &st);
-    assert!(text.starts_with("1,:0.5b [3 5 8]:0.5b"), "{text}");
+    let (lo, hi) = stride_split("x-x-x-x-x-x-x-x-");
+    assert_eq!(
+        (lo.as_str(), hi.as_str()),
+        ("x-......x-......", "..x-x-x-..x-x-x-")
+    );
+    assert_eq!(
+        bar_text(&lo, Voicing::Stride, &[], 0),
+        "1:0.5b .:1.5b 5,:0.5b .:1.5b"
+    );
 }
 
 /// 試験用の定義で作曲すると: 作り直した和音は拍の外 (8 分の裏・16 分) にも頭があり、ストライドは低音と和音を交互に
@@ -160,11 +166,10 @@ fn backing_generator() {
                 }
             }
             if c.contains("_t_") {
-                // ストライド: 頭が 2 拍ごとの音は単音の低音、それ以外は和音
-                for (t, _, n) in notes(s, c) {
-                    let low = t % 2.0 == 0.0;
-                    if low != (n == 1) {
-                        bad.push(format!("{id}: {c} の {t} 拍が {n} 音"));
+                // ストライド: 和音は 1・3 拍の頭を空け、そこはベースのトラックの低音 (根音・5 度) だけが鳴る
+                for (t, ..) in notes(s, c) {
+                    if t % 2.0 == 0.0 {
+                        bad.push(format!("{id}: {c} の {t} 拍に和音"));
                     }
                 }
                 for k in 0..pl.loops {
@@ -175,14 +180,21 @@ fn backing_generator() {
                         .iter()
                         .filter(|t| t.name == "bass" || t.name == "sub")
                     {
-                        for bp in t.clips.iter().filter(|p| p.param.is_none()) {
-                            let bb = (s.clips[&bp.clip].body_len() / 4.0).max(1.0) as u32;
-                            if bp.at.bar <= bar && bar < bp.at.bar + bp.loops * bb {
-                                bad.push(format!(
-                                    "{id}: ストライドの {bar} 小節に {} が鳴る",
-                                    t.name
-                                ));
-                            }
+                        let here: Vec<&str> = t
+                            .clips
+                            .iter()
+                            .filter(|p| p.param.is_none())
+                            .filter(|bp| {
+                                let bb = (s.clips[&bp.clip].body_len() / 4.0).max(1.0) as u32;
+                                bp.at.bar <= bar && bar < bp.at.bar + bp.loops * bb
+                            })
+                            .map(|bp| bp.clip.as_str())
+                            .collect();
+                        if here.len() != 1 || !here[0].contains("_low") {
+                            bad.push(format!(
+                                "{id}: ストライドの {bar} 小節の {} が {here:?}",
+                                t.name
+                            ));
                         }
                     }
                 }

@@ -470,3 +470,69 @@ fn backing_rhythm_report() {
         }
     }
 }
+
+/// バッキングを変えた後の音量 (docs/backing.md 8 章): 全ジャンル × seed 11・23・37 を描画して、RMS (-17〜-14 dBFS)・
+/// peak (-1.0 dBFS 以下)・モノラル化 (-1.5 dB 以内) を出す。WAV は書かない
+/// `IBGM_TEST_JOBS=2 cargo test --release -p ibgm-compose -- --test-threads=2 --ignored --nocapture backing_loudness_report`
+#[test]
+#[ignore]
+fn backing_loudness_report() {
+    let jobs: Vec<(Genre, u64)> = GENRES
+        .iter()
+        .flat_map(|&g| [11, 23, 37].map(|s| (g, s)))
+        .collect();
+    let mut bad = 0;
+    println!("| genre | seed | RMS dBFS | peak dBFS | モノラル化 dB |\n|---|---:|---:|---:|---:|");
+    for (&(g, seed), x) in jobs.iter().zip(super::super::common::songs(&jobs)) {
+        let ok =
+            (-17.0..=-14.0).contains(&x.rms_db) && x.peak_db <= -1.0 + 1e-6 && x.mono_db >= -1.5;
+        bad += !ok as usize;
+        println!(
+            "| {g:?} | {seed} | {:.2} | {:.2} | {:.2} |{}",
+            x.rms_db,
+            x.peak_db,
+            x.mono_db,
+            if ok { "" } else { " ← 外れ" }
+        );
+    }
+    println!("外れ {bad} / {}", jobs.len());
+}
+
+/// 聴きどころの一覧: ジャンルごとに seed 1〜3 で、作り直した型 (`bk_*`)・ストライド・キメ・合いの手・食いのある小節
+/// `cargo test --release -p ibgm-compose -- --ignored --nocapture backing_listen_report`
+#[test]
+#[ignore]
+fn backing_listen_report() {
+    for g in GENRES {
+        for seed in 1..=3 {
+            let s = generate(g, seed, &Options::default());
+            let Some(t) = s.tracks.iter().find(|t| t.name == "chords") else {
+                continue;
+            };
+            let mut by: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+            for pl in t.clips.iter().filter(|p| p.param.is_none()) {
+                let c = pl.clip.trim_end_matches("_sw");
+                let kind = if c.starts_with("fill_ant") {
+                    "食い".to_string()
+                } else if let Some(r) = c.strip_prefix("bk_") {
+                    let k = r.split('_').next().unwrap();
+                    if c.contains("_t_") {
+                        format!("ストライド {k}")
+                    } else {
+                        k.to_string()
+                    }
+                } else {
+                    continue;
+                };
+                by.entry(kind)
+                    .or_default()
+                    .extend(pl.at.bar..pl.at.bar + pl.loops);
+            }
+            let line: Vec<String> = by
+                .iter()
+                .map(|(k, v)| format!("{k} {}〜{} ({} 小節)", v[0], v[v.len() - 1], v.len()))
+                .collect();
+            println!("{g:?} {seed}: {}", line.join("、"));
+        }
+    }
+}

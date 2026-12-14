@@ -223,6 +223,7 @@ pub(crate) const ORDERS: &[(&str, &[&str])] = &[
     ("updown", &["1", "3", "5", "8", "5", "3"]),
     ("pedal", &["1", "5", "1", "8", "1", "5", "1", "3"]),
     ("oct", &["1", "8", "5", "8"]),
+    ("harp", &["1", "5", "8", "10", "8", "5"]),
     // 3 音の周期 (16 分の 4 つ組とずれて回るポリリズム)
     ("three", &["1", "5", "8"]),
     // 2 オクターブ (8 を超える度数 10・12)
@@ -245,8 +246,10 @@ pub(super) fn melody(mel: &super::Mel) -> Vec<(f64, f64)> {
     v
 }
 
-/// 1 小節の型の表 (16 文字) を clip の文字列に。和音の積み方 `v` は構成音の文字列
-pub(crate) fn bar_text(steps: &str, mode: Voicing, v: &[String]) -> String {
+/// 1 小節の型の表 (16 文字) を clip の文字列に。和音の積み方 `v` は構成音の文字列。`swing` はスウィングを掛ける
+/// 単位 (16 分の数。0 = 掛けない、2 = 16 分のスウィング、4 = 8 分のスウィング): 単位の半分の音・休符か、単位の頭からの
+/// 単位の倍数の長さだけにする (sound::groove が書き換えられる形。合わない音は短くし、休符は半単位に割る)
+pub(crate) fn bar_text(steps: &str, mode: Voicing, v: &[String], swing: usize) -> String {
     let cs: Vec<char> = steps.chars().collect();
     // 16 分の連打は強さを抑える (音数が増えても音量を上げない)
     let vel = if cs.iter().filter(|&&c| c == 'x').count() > 8 {
@@ -256,29 +259,55 @@ pub(crate) fn bar_text(steps: &str, mode: Voicing, v: &[String]) -> String {
     };
     let chord = format!("[{}]", v.join(" "));
     let (mut out, mut i, mut k) = (vec![], 0, 0);
+    let half = (swing / 2).max(1);
     while i < cs.len() {
         let mut l = 1;
         if cs[i] == 'x' {
             while i + l < cs.len() && cs[i + l] == '-' {
                 l += 1;
             }
+            if swing > 0 && !(i % swing == 0 && l % swing == 0) && i % half == 0 {
+                l = if i % swing == 0 && l > swing {
+                    l / swing * swing
+                } else {
+                    half.min(l)
+                };
+            }
             let pitch = match mode {
                 Voicing::Block => chord.clone(),
-                Voicing::Spread => v[k % v.len()].clone(),
-                Voicing::Stride if i % 8 == 0 => (if i == 0 { "1," } else { "5," }).into(),
-                Voicing::Stride => "[3 5 8]".into(),
+                // 隣り合う 2 音ずつ下から順に (単音にしない: 和音のトラックの音は和音として数える検査に合わせる)
+                Voicing::Spread => format!("[{} {}]", v[k % v.len()], v[(k + 1) % v.len()]),
+                // ストライドの低音 (ベースのトラックに置く。follow: root): 1 拍目は根音、3 拍目は 5 度
+                Voicing::Stride => (if i == 0 { "1" } else { "5," }).into(),
             };
             out.push(format!("{pitch}:{}b{vel}", l as f64 / 4.0));
             k += 1;
-        } else {
-            while i + l < cs.len() && cs[i + l] != 'x' {
-                l += 1;
-            }
-            out.push(format!(".:{}b", l as f64 / 4.0));
+            i += l;
+            continue;
         }
+        while i + l < cs.len() && cs[i + l] != 'x' && (swing == 0 || (i + l) % half != 0) {
+            l += 1;
+        }
+        out.push(format!(".:{}b", l as f64 / 4.0));
         i += l;
     }
     out.join(" ")
+}
+
+/// ストライドの型を低音 (1・3 拍の頭の音) と和音 (それ以外の頭) の 2 つの表に分ける
+pub(crate) fn stride_split(steps: &str) -> (String, String) {
+    let cs: Vec<char> = steps.chars().collect();
+    let (mut lo, mut hi) = (vec!['.'; 16], vec!['.'; 16]);
+    let mut cur_lo = false;
+    for (i, &c) in cs.iter().enumerate() {
+        if c == 'x' {
+            cur_lo = i % 8 == 0;
+        }
+        if c != '.' {
+            if cur_lo { lo[i] = c } else { hi[i] = c }
+        }
+    }
+    (lo.into_iter().collect(), hi.into_iter().collect())
 }
 
 /// 1 小節の和音の配置の素 (積み方と、元の配置の変換)
@@ -397,12 +426,19 @@ pub(super) fn apply(b: &mut Builder, p: &Plan) {
         if mode == Voicing::Stride {
             // ブレイクはセクション全体、ほかは最初の 4 小節そろったブロックだけ。ベース (転調の前の準備の根音・
             // ブリッジの 2 分を含む) を止められなければ使わない
+            // 転調の直前の小節は除く (準備の和音の根音を小節の最後まで鳴らす。docs/harmony.md 7.6)
+            let free = |x: u32| p.mod_at(x + 1).is_none();
             let blk = if kind == SectionKind::Break {
-                Some((s.at, s.end()))
+                let e = if free(s.end() - 1) {
+                    s.end()
+                } else {
+                    s.end() - 1
+                };
+                Some((s.at, e)).filter(|&(a, e)| e > a && (a..e).all(free))
             } else {
                 (s.at..s.end())
                     .step_by(4)
-                    .find(|&a| (a..a + 4).all(|x| x < s.end() && slots.contains_key(&x)))
+                    .find(|&a| (a..a + 4).all(|x| x < s.end() && slots.contains_key(&x) && free(x)))
                     .map(|a| (a, a + 4))
             };
             bars = match blk {
@@ -507,27 +543,45 @@ pub(super) fn apply(b: &mut Builder, p: &Plan) {
             ants.push((bar, step));
         }
     }
-    // 5. 和音のトラックを組み直す
+    // 5. 和音のトラックを組み直す (ストライドの低音はベースのトラックへ)
+    let on = |t: &[&str]| t.contains(&"chords");
+    let swing = if on(d.swing8) {
+        4
+    } else if on(d.swing) || p.genre.sound.swing.is_some_and(|x| on(x.1)) {
+        2
+    } else {
+        0
+    };
     b.tracks[ti].clips = rest;
     for (&bar, s) in &slots {
-        let (clip, follow) = match todo.get(&bar) {
+        let clip = match todo.get(&bar) {
             Some(g) => {
                 let vid = s.voicing.join("-");
                 let mode = ["b", "s", "t"][g.mode as usize];
                 let name = format!("bk_{}_{mode}_{vid}", g.tag);
-                let name = b.notes(&name, &bar_text(&g.steps, g.mode, &s.voicing));
-                let follow = match g.mode {
-                    Voicing::Block => s.follow,
-                    Voicing::Spread => Follow::ChordScale,
-                    Voicing::Stride => Follow::Chord,
+                let (lo, hi) = if g.mode == Voicing::Stride {
+                    stride_split(&g.steps)
+                } else {
+                    (String::new(), g.steps.clone())
                 };
-                (name, follow)
+                let m = if g.mode == Voicing::Stride {
+                    Voicing::Block
+                } else {
+                    g.mode
+                };
+                if !lo.is_empty() && b.has("bass") {
+                    let low = format!("bk_{}_low", g.tag);
+                    let low = b.notes(&low, &bar_text(&lo, Voicing::Stride, &[], swing));
+                    b.put("bass", &low, bar, 1);
+                }
+                b.notes(&name, &bar_text(&hi, m, &s.voicing, swing))
             }
             None => match &s.clip {
-                Some(c) => (c.clone(), s.follow),
+                Some(c) => c.clone(),
                 None => continue,
             },
         };
+        let follow = s.follow;
         b.place(
             "chords",
             Placement {
@@ -611,10 +665,11 @@ fn kime_steps(p: &Plan, bar: u32) -> Option<String> {
     Some(s.into_iter().collect())
 }
 
-/// 合いの手: メロディのある小節で、1 拍以上の休み (16 分 4 つ以上) の頭から 16 分の短い和音を 2〜3 発
+/// 合いの手: メロディのある小節 (か、その次の小節) で、8 分以上の休みの頭から 16 分の短い和音を 1〜3 発 (休みの長さに応じて)
 fn answer_steps(p: &Plan, bar: u32) -> Option<String> {
     let a = (bar - 1) as f64 * 4.0;
-    if silent(&p.melody, a, a + 4.0) {
+    // 前の小節からメロディがあること (句の終わりの後の休みに答える)
+    if silent(&p.melody, a - 4.0, a + 4.0) {
         return None;
     }
     let free: Vec<bool> = (0..16)
@@ -628,7 +683,7 @@ fn answer_steps(p: &Plan, bar: u32) -> Option<String> {
         while j < 16 && free[j] {
             j += 1;
         }
-        if j - i >= 4 {
+        if j - i >= 2 {
             for k in [i, i + 2, i + 3]
                 .into_iter()
                 .filter(|&k| k < j && (k < i + 3 || j - i >= 6))
@@ -687,8 +742,8 @@ fn cut(b: &mut Builder, track: &str, from: u32, to: u32, dry: bool) -> bool {
         if pl.at.beat != 1.0
             || bb == 0
             || (body - bb as f64 * 4.0).abs() > 1e-9
-            || (from > pl.at.bar && (from - pl.at.bar) % bb != 0)
-            || (to < end && (to - pl.at.bar) % bb != 0)
+            || (from > pl.at.bar && !(from - pl.at.bar).is_multiple_of(bb))
+            || (to < end && !(to - pl.at.bar).is_multiple_of(bb))
         {
             return false;
         }

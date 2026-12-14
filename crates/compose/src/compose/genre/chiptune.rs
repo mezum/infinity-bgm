@@ -255,6 +255,15 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    backing: Some(&super::BackingDef {
+        arp: &[
+            (("up", 16), 0.3),
+            (("updown", 16), 0.3),
+            (("pedal", 16), 0.2),
+            (("random", 16), 0.2),
+        ],
+        ..super::BackingDef::DEFAULT
+    }),
     ..GenreDef::DEFAULT
 };
 

@@ -98,6 +98,12 @@ impl std::str::FromStr for Genre {
     }
 }
 
+/// ジャンルのファイルが `backing` を書くための名前 (`super::BackingDef` など)
+pub(crate) use super::backing::{
+    BackingDef, KEEP as SAME,
+    Voicing::{Block, Spread, Stride},
+};
+
 /// 登録簿の 1 ジャンル。名前と、作曲が読むジャンルごとの値 (docs/plugins.md 3.4 の「ジャンル」の層)
 #[derive(Debug, Clone)]
 pub struct GenreDef {
