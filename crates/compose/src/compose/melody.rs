@@ -174,6 +174,11 @@ pub(crate) enum Op {
     Invert,
     /// 対照: リズムも音高も新しく作る
     Contrast,
+    /// フック: 原型を同じ音のまま繰り返す。コードが変わっても、ぶつからない音 (コードトーンか、構成音と半音で
+    /// ぶつからないテンション) は動かさない (`Same` はコードトーンへ直す)
+    Hook,
+    /// リズムフェイク: 原型の音高の並びを保ち、リズムだけ変える
+    Fake,
 }
 
 /// ジャンル (パート) ごとのメロディの語法。値は docs/genres.md 7.3 の表を元にしている。
@@ -225,6 +230,9 @@ pub(crate) struct Style {
     pub figures: &'static [(Figure, f64)],
     /// 分散和音 (Arp) でオクターブ跳躍する確率
     pub p_oct: f64,
+    /// 「短い音は順次、長い音は跳躍」の強さ (0〜1。0 は音価で動きを変えない)。長い骨格音の次の骨格音は
+    /// 3〜5 度の跳躍を好み、短い骨格音の次は跳躍を避け、弱拍の和音の跳躍 (`step_toward`) を減らす
+    pub leap_long: f64,
     /// 動きの型 ([`Motion`]) の重み (素材ごとに 1 つ選ぶ)
     pub motions: &'static [(Motion, f64)],
     /// 選んだ動きの型 (静的な定義では `Motion::Chord`。素材を作るときに [`Style::with_motion`] で差し替える)
@@ -262,7 +270,8 @@ pub(crate) const CAD_HALF: &[i32] = &[4, 1, 2];
 pub(crate) const CAD_OPEN: &[i32] = &[4, 6, 2];
 
 /// 主題 (ダンス系のドロップ・ユーロビートのサビ・チップチューンの主題 A) の作り方 (docs/genre_character.md 5.1 の (1))。
-/// 主題は 8 小節のフレーズ (`style.forms` の反復の構造) と、その末尾だけを変えた 8 小節の 16 小節 (`compose_melody`)
+/// 主題は 8 小節のフレーズ (`style.forms` の反復の構造) と、その末尾だけを変えた 8 小節の 16 小節 ([`theme`])。
+/// モチーフの長さは選んだ反復の構造の単位の数で決まる (8 単位 = 1 小節、4 単位 = 2 小節、2 単位 = 4 小節)
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ThemeDef {
     /// 旋律の語法: リズムの語彙 (`cells`・`tails`・`ends`)、反復の構造 (`forms`)、開始の仕方 (`pickup*`)、
@@ -272,6 +281,9 @@ pub(crate) struct ThemeDef {
     pub mid: &'static [i32],
     /// 後半 (主題の最後) の終止の音
     pub end: &'static [i32],
+    /// 問いと答えの向き: 4 小節ごとのフレーズ末を、奇数番目 (問い) は上行、偶数番目 (答え) は下行で終える確率
+    /// (フレーズ末ごと。0 は向きを決めない)
+    pub qa: f64,
 }
 
 // ---------------------------------------------------------------------------
@@ -443,8 +455,20 @@ fn pick_ct(
     cad: Option<&[i32]>,
     repeat_ok: bool,
     pedal: Option<i32>,
+    prev_len: i32,
 ) -> i32 {
     let mo = st.motion;
+    // 音価と動きの対応 (`leap_long`): 直前の音が長い (付点 4 分以上。骨格音) なら 3〜5 度の跳躍に加点、短い (8 分未満) なら
+    // 4 度以上に減点 (間の短い音が跳躍で繋ぐことになる)
+    let leap_w = |d: i32| {
+        if prev_len >= 6 * S16 && (2..=4).contains(&d) {
+            st.leap_long
+        } else if prev_len > 0 && prev_len < 2 * S16 {
+            -st.leap_long * 0.5 * (d - 2).max(0) as f64
+        } else {
+            0.0
+        }
+    };
     // コードが変わった直後か (前の骨格音の高さを保つと共通音になる)
     let changed = t > 0 && h.chord_id(t) != h.chord_id(t - S16);
     for pass in 0..3 {
@@ -476,6 +500,7 @@ fn pick_ct(
             let mut s = -tw * (c as f64 - target).abs() - w * (c - prev).abs() as f64
                 + bonus
                 + rng.f() * 0.9;
+            s += leap_w((c - prev).abs());
             let hold = match mo {
                 Motion::Common => c == pedal.unwrap_or(prev),
                 Motion::Guide => c == prev && changed,
@@ -539,7 +564,18 @@ fn fill_weak(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<
                 // 右のアンカーが無い (区間末尾) ときは下行気味に順次進行
                 None => c + if rng.chance(0.65) { -1 } else { 1 },
             };
+            // 音価と動きの対応: 長い (付点 4 分以上の) 骨格音の直後の弱拍は、次の骨格音の方へ 3〜5 度のコードトーンへ跳ぶ
+            let leap = (k == i && i > 0 && ns[i - 1].len >= 6 * S16 && st.leap_long > 0.0)
+                .then(|| {
+                    let d = right.map_or(1, |r| if r < c { -1 } else { 1 });
+                    (2..=4).map(|x| c + d * x).find(|&x| {
+                        h.is_ct(t, x) && right.is_none_or(|r| (r - x).abs() <= remaining)
+                    })
+                })
+                .flatten()
+                .filter(|_| rng.chance(st.leap_long));
             let next = match ns[k].fig {
+                _ if let Some(x) = leap => x,
                 Figure::Line => line(rng, c),
                 // ペダル: 音高は assign で決めた固定の音のまま
                 Figure::Pedal if left.is_some() => ns[k].step,
@@ -656,7 +692,7 @@ fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, rema
             .unwrap_or(want);
     }
     if d.abs() >= 2 {
-        if d.abs() >= 3 && rng.chance(st.p_skip.max(0.4)) {
+        if d.abs() >= 3 && rng.chance(st.p_skip.max(0.4 * (1.0 - st.leap_long))) {
             // 和音の跳躍 (アルペジオ)。目標を越えない範囲のコードトーン
             if let Some(x) = (2..d.abs())
                 .map(|k| c + d.signum() * k)
@@ -753,6 +789,8 @@ fn assign(
             cad.filter(|_| i == n - 1),
             repeat_ok,
             pedal,
+            // 直前の音の長さ (音価と動きの対応。モチーフの最初の音は 0 = 見ない)
+            if i > 0 { ns[i - 1].len } else { 0 },
         );
         ns[i].step = c;
         ns[i].acc = h.alt(ns[i].start, c);
@@ -881,12 +919,18 @@ fn add_appoggiaturas(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note]) {
 /// 変形後の音をコードに合わせ直す。骨格音が非和声音になっていれば最寄りのコードトーンへ動かし、
 /// 動いた場合は弱拍を埋め直す
 fn refit(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<i32>) {
+    refit_with(rng, st, h, ns, prev, false);
+}
+
+/// [`refit`]。`hold` (同じ音のまま繰り返すフック・リズムフェイク) は、テンションを使わない動きの型でも、強拍以外の
+/// ぶつからない音 (テンション) は動かさない
+fn refit_with(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<i32>, hold: bool) {
     let mut moved = false;
     for i in 0..ns.len() {
         let n = ns[i];
         // テンションを使う型は、同じ音形を別のコードの上に置いたときぶつからない音ならテンションとして保つ
         // (同じ音形を進行の上で繰り返す)。テンションが移した先でコードトーンかぶつかる音なら骨格音として扱う
-        let keep = st.motion.tensions()
+        let keep = (st.motion.tensions() || (hold && !is_strong(st, n.start)))
             && tension_ok(h, n.start, n.step)
             && (st.motion != Motion::Penta || penta(h, n.step));
         if n.role == Role::Tension && !keep {
@@ -998,9 +1042,15 @@ pub(crate) fn phrase(
     let u = st.bars * BAR;
     let units = (bars * BAR / u).max(1);
     let contour = *rng.pick(st.contours);
+    // 2 単位 (4 小節のモチーフ) のフレーズは、原型の終わりが問い (半終止)
+    let base_cad = (units == 2).then_some(CAD_HALF);
     let base: Vec<Note> = match base {
         Some(b) => b.to_vec(),
-        None => shift(&motif(rng, st, h, at, prev, contour, None, None), -at, 0),
+        None => shift(
+            &motif(rng, st, h, at, prev, contour, base_cad, None),
+            -at,
+            0,
+        ),
     };
     let mut line: Vec<Note> = vec![];
     let mut last = prev;
@@ -1010,7 +1060,7 @@ pub(crate) fn phrase(
         let op = form[k as usize % form.len()];
         let cad = if k == units - 1 {
             Some(cadence)
-        } else if units >= 4 && k == units / 2 - 1 {
+        } else if units >= 2 && k == units / 2 - 1 {
             Some(CAD_HALF)
         } else {
             None
@@ -1055,9 +1105,15 @@ pub(crate) fn phrase(
             }
             Tail => tail_change(rng, st, h, &base, t, last, cad),
             Contrast => motif(rng, st, h, t, last, other, cad, avoid),
+            Hook => {
+                let mut v = shift(&base, t, 0);
+                refit_with(rng, st, h, &mut v, last, true);
+                v
+            }
+            Fake => fake(rng, st, h, &base, t, last),
         };
         if let Some(cd) = cad
-            && matches!(op, Same | Seq | Up(_) | Invert)
+            && matches!(op, Same | Seq | Up(_) | Invert | Hook | Fake)
             && k == units - 1
         {
             // 最後の単位が原型の反復でも終止音だけは合わせる
@@ -1068,6 +1124,56 @@ pub(crate) fn phrase(
     }
     polish(rng, st, h, &mut line, at, bars * BAR);
     (line, base)
+}
+
+/// リズムフェイク: 原型の音高の並びを保ち、リズムだけ変える。同じ音数でリズムの違う型を選び、無ければ
+/// 拍頭の音を 16 分前へ食わせる。音はコードに合わせ直すが、ぶつからない音は保つ
+fn fake(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    base: &[Note],
+    t: i32,
+    prev: Option<i32>,
+) -> Vec<Note> {
+    let src = shift(base, t, 0);
+    let starts = |v: &[Note]| v.iter().map(|n| n.start).collect::<Vec<_>>();
+    let mut v = (0..10)
+        .map(|_| rhythm(rng, st, t, st.bars))
+        .find(|r| r.len() == src.len() && starts(r) != starts(&src))
+        .unwrap_or_else(|| {
+            let mut v = src.clone();
+            let c: Vec<usize> = (1..v.len())
+                .filter(|&i| {
+                    v[i].start % (4 * S16) == 0
+                        && v[i].start % BAR != 0
+                        && v[i - 1].start < v[i].start - S16
+                })
+                .collect();
+            if !c.is_empty() {
+                let i = *rng.pick(&c);
+                v[i].start -= S16;
+                v[i].len += S16;
+                v[i - 1].len = v[i - 1].len.min(v[i].start - v[i - 1].start);
+            }
+            v
+        });
+    let n = v.len();
+    for (i, (x, s)) in v.iter_mut().zip(&src).enumerate() {
+        let strong = structural(st, x, i == n - 1);
+        *x = Note {
+            start: x.start,
+            len: x.len,
+            role: match s.role {
+                _ if strong => Role::Chord,
+                Role::Chord | Role::Tension | Role::Appoggiatura => Role::Passing,
+                r => r,
+            },
+            ..*s
+        };
+    }
+    refit_with(rng, st, h, &mut v, prev, true);
+    v
 }
 
 /// 単位の後半を作り直す (末尾変化)
@@ -1768,6 +1874,66 @@ pub(crate) fn vary_tail(
     limit_runs(st, h, &mut v);
     snap_penta(st, h, &mut v);
     v
+}
+
+/// 主題 (16 小節): 8 小節のフレーズと、その最後の単位だけ末尾変化させた 8 小節 (docs 2.6 / 4.6)。モチーフの長さは
+/// 選んだ反復の構造の単位の数で決まる ([`ThemeDef`])。`cad` は前半・後半の終止、`qa` は問いと答えの向き
+/// ([`ThemeDef::qa`])。返り値は (主題 (`at` からの相対位置), 原型モチーフ)
+pub(crate) fn theme(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    at: i32,
+    cad: (&[i32], &[i32]),
+    qa: f64,
+) -> (Vec<Note>, Vec<Note>) {
+    let form = pick_form(rng, st);
+    let st = &Style {
+        bars: (8 / form.len() as i32).max(1),
+        ..*st
+    };
+    let (mut line, base) = phrase(rng, st, h, at, 8, form, None, cad.0, None);
+    let second = vary_tail(rng, st, h, &line, at, at + 8 * BAR, 8 * BAR, cad.1);
+    line.extend(second);
+    if qa > 0.0 {
+        for k in 1..=4 {
+            if rng.chance(qa) {
+                end_dir(h, &mut line, at + 4 * k * BAR, k % 2 == 1);
+            }
+        }
+    }
+    if let Some(pl) = plan_pickup(rng, st, true) {
+        pickups(st, h, &mut line, at, 16, &pl);
+    }
+    (shift(&line, -at, 0), base)
+}
+
+/// フレーズ末 (`end` の前の最後の音) へ、上行 (`up`) か下行で入るように、その前の音を終わりの音の 1〜4 段下 (上) の
+/// コードトーンへ動かす (問いは上行で開き、答えは下行で閉じる)。すでにその向きなら動かさない
+fn end_dir(h: &Harm, line: &mut [Note], end: i32, up: bool) {
+    let Some(l) = line
+        .iter()
+        .rposition(|n| n.start < end && n.role != Role::Pickup)
+    else {
+        return;
+    };
+    if l == 0 || line[l - 1].role == Role::Pickup {
+        return;
+    }
+    let (last, p) = (line[l].step, line[l - 1]);
+    let d = if up { -1 } else { 1 };
+    if (last - p.step) * d < 0 {
+        return;
+    }
+    if let Some(c) = (1..=4)
+        .map(|k| last + d * k)
+        .filter(|&c| h.is_ct(p.start, c))
+        .min_by_key(|&c| (c - p.step).abs())
+    {
+        line[l - 1].step = c;
+        line[l - 1].acc = h.alt(p.start, c);
+        line[l - 1].role = Role::Chord;
+    }
 }
 
 /// B メロ (A メロ / ヴァースとサビの間) のシンプルなメロディ。音数を絞り、2 分・付点 4 分・全音符を中心に拍頭へ乗せ、

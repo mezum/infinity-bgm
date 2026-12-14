@@ -47,6 +47,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &DEEP,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_OPEN,
+        qa: 0.0,
     },
     form: FormDef {
         // DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
@@ -314,15 +315,14 @@ pub(super) const DEF: GenreDef = GenreDef {
 /// 鍵盤の短いフレーズ: 音数は少なめで、拍の裏から入る長めの音 (レイドバック)
 pub(crate) static DEEP: Style = Style {
     cells: &[
-        "x---..x---x-----",
-        "..x---x-..x-----",
-        "x--x---x--------",
-        "x-----x-..x-x---",
-        "..x--x----x-----",
-        "x--x--x---x-----",
-        "..x-..x-x-------",
+        "...x--x-x-------",
+        "...x--x-..x-x---",
+        "x--x---xx-------",
+        "x--x---x..x-----",
+        "x------x--x-----",
+        "..x-----x---x---",
     ],
-    tails: &["x--x--x---------", "..x---x---------", "x-----x---------"],
+    tails: &["x--x---x--------", "...x--x---------", "x---------------"],
     ends: &[],
     notes: (3, 6),
     strong: &[0, 8],
@@ -335,16 +335,16 @@ pub(crate) static DEEP: Style = Style {
     max_run: 2,
     mutate: 0.5,
     bars: 2,
-    pickup: 0.6,
+    pickup: 0.4,
     pickup_unit: 2,
     pickup_lens: &[(2, 0.4), (4, 0.4), (6, 0.2)],
     pickup_mid: 0.0,
     contours: &[Contour::Wave, Contour::Arch, Contour::Wave],
     climax: (0.5, 0.85),
     forms: &[
-        &[Same, Same, Same, Tail],
-        &[Same, Tail, Same, Keep],
-        &[Same, Seq, Same, Tail],
+        &[Same, Hook, Same, Keep],
+        &[Same, Hook, Hook, Tail],
+        &[Same, Fake, Same, Tail],
     ],
     figures: &[
         (Figure::Line, 0.45),
@@ -353,6 +353,7 @@ pub(crate) static DEEP: Style = Style {
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.05,
+    leap_long: 0.0,
     motions: DEEP_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };

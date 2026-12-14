@@ -612,7 +612,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                 .any(|pl| pl.param.is_none() && pl.at == Pos::bar(drop));
             if !placed {
                 // 16 分のリバースシンバルは吸い込みに聞こえないので半拍以上に (ギャップは閉じたまま、
-                // 吸い込みが半拍前から鳴る)。ponytail: シンセウェーブだけ (他のジャンルの譜面を変えないため)
+                // 吸い込みが半拍前から鳴る)。ponytail: シンセウェーブ・プログレッシブハウス・ダブステップだけ (他のジャンルの譜面を変えないため)
                 let len = if p.genre.form.long_swell {
                     flen.max(0.5)
                 } else {

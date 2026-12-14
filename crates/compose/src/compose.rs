@@ -1820,17 +1820,6 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
     let oct = p.lead_oct;
     // メロディの動きの型 (docs/melody.md 6.16) は専用の乱数で選び、主の乱数 (melody) の系列を変えない
     let mut mr = Rng::new(mixed_seed(p.genre, p.seed), "melody-motion");
-    // 2 フレーズ (8 + 8 小節) の主題: 2 周目は最後の単位だけ末尾変化 (docs 2.6 / 4.6)
-    let theme16 = |rng: &mut Rng, st: &Style, at: i32, cad1: &[i32], cad2: &[i32]| {
-        let form = pick_form(rng, st);
-        let (mut line, base) = phrase(rng, st, h, at, 8, form, None, cad1, None);
-        let second = vary_tail(rng, st, h, &line, at, at + 8 * BAR, 8 * BAR, cad2);
-        line.extend(second);
-        if let Some(pl) = plan_pickup(rng, st, true) {
-            pickups(st, h, &mut line, at, 16, &pl);
-        }
-        (shift(&line, -at, 0), base)
-    };
     match p.genre.family {
         Family::Dance => {
             let th = p.genre.theme;
@@ -1838,7 +1827,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             mel.motions.push(st.motion);
             let house = p.genre.arrange.house;
             let drop = first(Drop).unwrap();
-            let (hook, base) = theme16(rng, st, drop.t(), th.mid, th.end);
+            let (hook, base) = theme(rng, st, h, drop.t(), (th.mid, th.end), th.qa);
             let unit = st.bars * BAR;
             // 鍵盤 (ピアノ / pluck) の音: ハウスはリードがピアノなので lead に入れる
             let keys = if house { "lead" } else { "keys" };
@@ -2012,7 +2001,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             }
             let amelo = shift(&amelo, -a_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
-            let (sabi, _) = theme16(rng, &sabi_st, sabi_sec.t(), th.mid, th.end);
+            let (sabi, _) = theme(rng, &sabi_st, h, sabi_sec.t(), (th.mid, th.end), th.qa);
             // B メロ: A メロ (動きがある) とサビ (フック) の間で落ち着かせてから持ち上げる、音数の少ない上行
             let b_sec = first(BMelo).unwrap();
             let bmelo = pre_chorus(rng, &EURO_B, h, b_sec.t(), 8, first_step(&sabi), false);
@@ -2058,9 +2047,9 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             let chip_b = th.style.with_motion(&mut mr);
             mel.motions.extend([chip_a.motion, chip_b.motion]);
             let a_sec = first(ThemeA).unwrap();
-            let (a, _) = theme16(rng, &chip_a, a_sec.t(), th.mid, th.end);
+            let (a, _) = theme(rng, &chip_a, h, a_sec.t(), (th.mid, th.end), th.qa);
             let b_sec = first(ThemeB).unwrap();
-            let (b, _) = theme16(rng, &chip_b, b_sec.t(), CAD_HALF, CAD_HALF);
+            let (b, _) = theme(rng, &chip_b, h, b_sec.t(), (CAD_HALF, CAD_HALF), th.qa);
             for s in &p.secs {
                 // 2 周目は 1 オクターブ上 (docs 5.2 A')。B' も上げて、A' から B' のアウフタクトで
                 // 2 オクターブ近く落ちないようにする。高くなりすぎるキーでは上げない
@@ -2203,7 +2192,9 @@ fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
                 .map(|n| mel_pitch(p, mt, n))
                 .max()
         };
-        let higher = win_top(&mut line.iter()) > win_top(&mut idx.iter().map(|&i| &mt.notes[i]));
+        // 仕上げの前 (移した音そのもの) でも上がる
+        let old = win_top(&mut idx.iter().map(|&i| &mt.notes[i]));
+        let higher = win_top(&mut line.iter()) > old && win_top(&mut moved.iter()) > old;
         if higher && top > rest && p.root + top <= 96 && top - low <= 24 && !runs {
             for (&i, n) in idx.iter().zip(moved) {
                 mt.notes[i] = n;
@@ -2598,12 +2589,15 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 };
                 let mut v: Vec<Note> = vec![];
                 let mut d = prefs[0];
+                // 8 分以上の音の数と、そのうち和音にできた数
+                let (mut long, mut hit) = (0, 0);
                 for &&m in &ns {
                     let len = m.end().min(chord_end(m.start)) - m.start;
                     if len < S16 || !in_beats(m.start) {
                         continue;
                     }
                     let m = Note { len, ..m };
+                    long += (m.len >= 2 * S16) as i32;
                     let ok = |st: i32, iv: &dyn Fn(i32) -> bool| {
                         h.alt(m.start, st) == 0 && fits(&m, st, iv)
                     };
@@ -2612,6 +2606,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                         .find(|&&x| ok(m.step + x, &parallel))
                     {
                         d = nd;
+                        hit += (m.len >= 2 * S16) as i32;
                         v.push(Note {
                             step: m.step + d,
                             acc: 0,
@@ -2623,10 +2618,15 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                             && ok(l.step, &hold)
                     }) {
                         last.len += m.len;
+                        hit += (m.len >= 2 * S16) as i32;
                     }
                 }
-                out[0].extend(v);
-                continue;
+                // 和音にできない音 (同じ音のまま進行の上で繰り返すフックのテンション) が 3 割を超えるときは、ほぼ全部和音の
+                // 型にせず、選んだ音だけの型にする
+                if hit * 10 >= long * 7 {
+                    out[0].extend(v);
+                    continue;
+                }
             }
             let mut cands: Vec<(i32, Note, Vec<i32>)> = vec![];
             for (i, &&n) in ns.iter().enumerate() {
@@ -3568,8 +3568,16 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
                 let last = p.secs.iter().rposition(|x| x.part == Drop)
                     == p.secs.iter().position(|x| std::ptr::eq(x, s));
                 let from = if last { s.at } else { s.at + s.bars / 2 };
-                // 同じモチーフを繰り返し (loop) で置くジャンルは、後半の頭をまたぐ繰り返しの後半の分だけ重ねる
-                if p.genre.arrange.lead_loops {
+                // 同じモチーフを繰り返し (loop) で置くジャンル (テクノと、主題に同じ音のままの反復 `Op::Hook` があるジャンル) は、
+                // 後半の頭をまたぐ繰り返しの後半の分だけ重ねる
+                let hooks = p
+                    .genre
+                    .theme
+                    .style
+                    .forms
+                    .iter()
+                    .any(|f| f.contains(&melody::Op::Hook));
+                if p.genre.arrange.lead_loops || hooks {
                     for pl in lead.iter().filter(|pl| pl.at.bar < from && pl.loops > 1) {
                         let len = (b.clips[&pl.clip].body_len() / 4.0).round() as u32;
                         let skip = (from - pl.at.bar).div_ceil(len.max(1));

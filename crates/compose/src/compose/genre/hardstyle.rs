@@ -12,6 +12,7 @@ use super::{
     Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
     VaryDef, lead_layers,
 };
+use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, duck, fx, rave_orch, sidechain, synth};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
@@ -42,9 +43,10 @@ pub(super) const DEF: GenreDef = GenreDef {
     ],
     feel_energy: 0.6,
     theme: crate::compose::melody::ThemeDef {
-        style: &super::trance::TRANCE,
+        style: &HARD,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
+        qa: 0.4,
     },
     form: FormDef {
         intro: (0.2, 0.5, 0.3),
@@ -571,3 +573,56 @@ const PATTERNS: &[(&str, &str)] = &[
         ".:8 [1 3 5]:8 .:8 [1 3 5]:8 .:8 [1 3 5]:8 .:8 [1 3 5]:8",
     ),
 ];
+
+/// クライマックスの主旋律: 8 分の格子で 1 拍に 1〜2 音の骨太な句 (次の段で 3 連の格子へ移しやすい型)。
+/// 長い音の後は大きく跳び (ユーフォリックな短調の旋律)、2 小節の句を同じ音のまま返してから答える
+pub(crate) static HARD: Style = Style {
+    cells: &[
+        "x-x---x-x---x-x-",
+        "x-x---x-x---x---",
+        "x-x-x---x-x-x---",
+        "x-x-x---x---x-x-",
+        "x---x-x-x---x---",
+    ],
+    tails: &["x-x---x-x-------", "x-x---x---------", "x-x-x-----------"],
+    ends: &[],
+    notes: (3, 7),
+    strong: &[0, 8],
+    max_leap: 5,
+    lo: -3,
+    hi: 7,
+    p_app: 0.15,
+    p_skip: 0.15,
+    p_repeat: 0.08,
+    max_run: 2,
+    // 16 分へ割る変異は控えめ (8 分の格子を保つ)
+    mutate: 0.2,
+    bars: 2,
+    pickup: 0.6,
+    pickup_unit: 2,
+    pickup_lens: &[(2, 0.3), (4, 0.5), (6, 0.2)],
+    pickup_mid: 0.2,
+    contours: &[Contour::Arch, Contour::Rise, Contour::Arch],
+    climax: (0.5, 0.85),
+    forms: &[
+        &[Same, Hook, Same, Tail],
+        &[Same, Hook, Seq, Tail],
+        &[Same, Seq, Hook, Contrast],
+    ],
+    figures: &[
+        (Figure::Line, 0.65),
+        (Figure::Arp, 0.15),
+        (Figure::Repeat, 0.1),
+        (Figure::Pedal, 0.1),
+    ],
+    p_oct: 0.1,
+    leap_long: 0.4,
+    motions: &[
+        (melody::Motion::Chord, 0.4),
+        (melody::Motion::Guide, 0.15),
+        (melody::Motion::Common, 0.15),
+        (melody::Motion::Tension, 0.1),
+        (melody::Motion::Penta, 0.2),
+    ],
+    motion: melody::Motion::Chord,
+};
