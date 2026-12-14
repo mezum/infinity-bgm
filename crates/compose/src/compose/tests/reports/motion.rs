@@ -47,7 +47,8 @@ fn theme_notes(g: Genre, seed: u64) -> (Vec<(i32, i32)>, [usize; 6]) {
         if !ct {
             c[3] += 1;
             let joined = |x: &melody::Note, y: &melody::Note| y.start - x.end() <= 2 * S16;
-            let st = |x: &melody::Note, y: &melody::Note| joined(x, y) && (x.step - y.step).abs() == 1;
+            let st =
+                |x: &melody::Note, y: &melody::Note| joined(x, y) && (x.step - y.step).abs() == 1;
             let l = i > 0 && st(ns[i - 1], n);
             let r = ns.get(i + 1).is_some_and(|q| st(n, q));
             c[4] += (l && r) as usize;
@@ -145,7 +146,11 @@ fn song(g: Genre, seed: u64) -> Song {
         ("強拍のコードトーン・ぶつからない音 %", c[2], c[0]),
         ("非和声音のうち前後とも 2 度 %", c[4], c[3]),
         ("非和声音のうち片側だけ 2 度 %", c[5], c[3]),
-        ("非和声音のうち 2 度で繋がらない %", c[3] - c[4] - c[5], c[3]),
+        (
+            "非和声音のうち 2 度で繋がらない %",
+            c[3] - c[4] - c[5],
+            c[3],
+        ),
     ] {
         let e = rate.entry(k).or_default();
         e.0 += hit;
