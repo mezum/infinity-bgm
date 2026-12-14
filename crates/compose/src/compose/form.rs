@@ -839,6 +839,10 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                         param: None,
                     },
                 );
+                // フィルの尾はドロップの頭で切る (尾の長いキック (melodicdubstep) は 2 拍後も鳴り、ドロップの頭を濁らせる)。
+                // ドロップの頭は元のトラックが鳴らすので、専用のトラックはドロップの小節の終わりまで閉じておく
+                let c = b.env("gap_fill_cut", "0=1 4=1 4.12=0 8=0 8=1", false);
+                b.auto(name, &c, bar, "input");
             }
         }
     }
