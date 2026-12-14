@@ -123,8 +123,10 @@ pub struct Config {
     pub volume: f32,
     /// トランジション選択の乱数シード
     pub seed: u64,
-    /// ワーカー (作曲 + レンダリング) の優先度
+    /// ワーカー (作曲 + レンダリング) の優先度。描画の手伝いのスレッドも同じ優先度にする
     pub priority: Priority,
+    /// 1 曲の描画に使うスレッド数 (ワーカーを含む。[`Renderer::set_threads`])
+    pub render_threads: usize,
     /// 供給関数に渡す設定の初期値 (以後は [`Command::SetSupply`] で変える)
     pub supply: SupplyOptions,
     /// 表示の遅れの微調整 (秒)。表示の位置は、出力の遅延の見積もり (リングバッファ + cpal が報告する
@@ -145,6 +147,7 @@ impl Default for Config {
             volume: 0.8,
             seed: 1,
             priority: Priority::default(),
+            render_threads: crate::render::default_threads(),
             supply: SupplyOptions::default(),
             display_offset: 0.0,
             resume_at: None,
@@ -504,6 +507,14 @@ impl Priority {
     }
 }
 
+/// `--render-threads` の値 (1 以上)
+pub fn parse_render_threads(v: &str) -> Result<usize, String> {
+    v.parse::<usize>()
+        .ok()
+        .filter(|&n| n >= 1)
+        .ok_or(format!("--render-threads は 1 以上の整数 ('{v}')"))
+}
+
 /// 呼んだスレッドの優先度を設定する
 #[cfg(target_os = "macos")]
 pub fn set_thread_priority(p: Priority) {
@@ -588,6 +599,7 @@ struct Worker {
     /// 直前に用意した曲の終わり
     after: Option<crate::compose::After>,
     priority: Priority,
+    render_threads: usize,
 }
 
 impl Worker {
@@ -643,6 +655,8 @@ impl Worker {
             Err(e) => drop(self.tx.send(FromWorker::Error(format!("譜面の保存: {e}")))),
         }
         let mut r = Renderer::new(&score).map_err(|e| format!("{}: {e}", score.title))?;
+        let p = self.priority;
+        r.set_threads(self.render_threads, move || set_thread_priority(p));
         let mut pcm = vec![0f32; r.total_frames() as usize * 2];
         let mut pos = 0;
         let mut busy_total = Duration::ZERO;
@@ -1162,6 +1176,7 @@ fn run(
         last_saved: None,
         after: None,
         priority: cfg.priority,
+        render_threads: cfg.render_threads,
     };
     let worker = std::thread::Builder::new()
         .name("infinity-bgm render".into())

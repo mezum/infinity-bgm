@@ -805,16 +805,16 @@ impl Fx {
         self.check(l, r);
     }
 
-    /// 出来事 (オートメーションの set・control) を挟みながら、ブロック (`MAX_BLOCK` 以下) をまとめて処理する (描画用)
+    /// 出来事 (オートメーションの set・control) を挟みながら、ブロック (`MAX_BLOCK` 以下) をまとめて処理する (描画用)。
+    /// key は `self.sc` のトラックのいまのブロックの信号 (呼び出し側が引く)
     pub(crate) fn run_sc(
         &mut self,
         l: &mut [f32],
         r: &mut [f32],
-        sc: &[ScBuf],
+        key: Option<&ScBuf>,
         ev: &[(u32, BlockEvent)],
     ) {
         let n = l.len();
-        let key = self.sc.and_then(|i| sc.get(i));
         self.e.run(l, r, key.map(|k| [&k[0][..n], &k[1][..n]]), ev);
         self.check(l, r);
     }

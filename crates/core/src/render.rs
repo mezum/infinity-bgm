@@ -15,6 +15,11 @@ use crate::score::{
 use crate::synth::{new_instrument, param_index};
 use ibgm_sdk::Instrument as InstrumentRt;
 use ibgm_sdk::{BlockEvent, MAX_BLOCK, Source};
+use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
+use std::thread::JoinHandle;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
@@ -368,6 +373,8 @@ struct TrackRt {
     /// いま描いているブロックの音源・エフェクト (fx の並び) への出来事
     inst_ev: Events,
     fx_ev: Vec<Events>,
+    /// いまの区間の `MAX_BLOCK` ごとの、volume / pan を掛けた寄与 (マスターの合計に足す)
+    mixed: Vec<ScBuf>,
 }
 
 /// 譜面を解決した結果の時間軸情報
@@ -551,11 +558,13 @@ impl Resolved<'_> {
 pub struct Renderer {
     tl: Timeline,
     meta: RenderMeta,
-    tracks: Vec<TrackRt>,
-    /// トラックの処理順 (サイドチェインの検出元を先に処理する)
-    order: Vec<usize>,
-    /// 各トラックの現在のサブブロックの信号 (fx 通過後・volume 前)。サイドチェインの検出に使う
-    sc: Vec<ScBuf>,
+    /// トラック (描画のワーカーと共有する)
+    tracks: Arc<Vec<Slot>>,
+    /// サイドチェインの段 (段 0 は検出元を持たないトラック、段 k は段 k-1 以下だけを検出元に持つ)。
+    /// 同じ段のトラックは互いに独立なので並列に描ける
+    levels: Vec<Vec<usize>>,
+    /// 描画のワーカー (2 スレッド以上のとき。[`Renderer::set_threads`])
+    pool: Option<Pool>,
     master_fx: Vec<Fx>,
     master_lanes: Vec<Lane>,
     master_vol: f32,
@@ -567,14 +576,86 @@ pub struct Renderer {
     /// 渡し終えたフレーム数
     pos: u64,
     sr: f32,
-    /// 描いたブロック (インターリーブ、`MAX_BLOCK` フレーム) と、その中の渡し終えた位置・長さ
-    buf: [f32; 2 * MAX_BLOCK],
+    /// 描いた区間 (インターリーブ、`SEG` フレーム) と、その中の渡し終えた位置・長さ
+    buf: Vec<f32>,
     buf_at: usize,
     buf_len: usize,
     /// マスターのエフェクトへの出来事
     master_ev: Vec<Events>,
-    /// 計測用 (`render_stems`): いまのブロックのトラックごとの寄与 (インターリーブ)。使わないときは空
-    stems: Vec<[f32; 2 * MAX_BLOCK]>,
+    /// 計測用 (`render_stems`): いまの区間のトラックごとの寄与 (インターリーブ)。使わないときは空
+    stems: Vec<Vec<f32>>,
+}
+
+/// 1 回にまとめて描く長さ (フレーム、`MAX_BLOCK` の倍数)。トラックの並列はこの区間ごと・段ごとに割り振る
+/// (短いと待ち合わせの割合が増え、長いとトラックごとの区間の信号の置き場が増える: 1 トラック 128 KiB)
+const SEG: usize = 32 * MAX_BLOCK;
+
+/// いまの区間 (ワーカーに渡す)
+struct Seg {
+    p0: u64,
+    n: usize,
+    /// 制御ブロックの頭ごとの Ctx (区間の頭から)
+    ctxs: Vec<Ctx>,
+}
+
+/// 1 つの段の仕事: `ids` のトラックの区間を、手の空いたスレッドから順に取って描く
+struct Task {
+    seg: Arc<Seg>,
+    ids: Vec<usize>,
+    next: AtomicUsize,
+}
+
+impl Task {
+    fn work(&self, tracks: &[Slot]) {
+        let _ftz = FtzGuard::new();
+        while let Some(&ti) = self.ids.get(self.next.fetch_add(1, Relaxed)) {
+            let s = &tracks[ti];
+            let out = &mut s.out.write().unwrap_or_else(PoisonError::into_inner);
+            lock(&s.t).run_seg(&self.seg, tracks, out);
+        }
+    }
+}
+
+/// トラック 1 本と、その区間の `MAX_BLOCK` ごとの信号 (fx 通過後・volume 前。サイドチェインの検出に使う)。
+/// 区間ごとに、描くスレッドが両方を書き込みでロックし、後の段のトラックとマスターが信号を読み出しでロックする
+/// (検出元は前の段で描き終えているので取り合わない)
+struct Slot {
+    t: Mutex<TrackRt>,
+    out: RwLock<Vec<ScBuf>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn read<T>(m: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    m.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 描画のワーカー (曲の描画のあいだ生かしておき、drop で止める)。呼び出し側のスレッドも 1 本として働く
+struct Pool {
+    tx: Vec<Sender<Arc<Task>>>,
+    /// 仕事を終えた知らせ (false = panic した)
+    done: Receiver<bool>,
+    handles: Vec<JoinHandle<()>>,
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        self.tx.clear();
+        for h in self.handles.drain(..) {
+            let _ = h.join();
+        }
+    }
+}
+
+/// アプリの既定の描画スレッド数: 使えるコア数 − 1 (下限 1) と 2 の小さい方
+/// (ゲームや配信ソフトと同じ機械で動くので控えめに)
+pub fn default_threads() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .saturating_sub(1)
+        .clamp(1, 2)
 }
 
 /// 一括レンダリングの結果
@@ -584,9 +665,19 @@ pub struct Rendered {
     pub meta: RenderMeta,
 }
 
-/// 譜面を一括でレンダリングする
+/// 譜面を一括でレンダリングする (1 スレッド)
 pub fn render(score: &Score) -> Result<Rendered, String> {
+    render_with(score, 1, || {})
+}
+
+/// 譜面を一括でレンダリングする (`threads` と `init` は [`Renderer::set_threads`])
+pub fn render_with(
+    score: &Score,
+    threads: usize,
+    init: impl Fn() + Send + Sync + 'static,
+) -> Result<Rendered, String> {
     let mut r = Renderer::new(score)?;
+    r.set_threads(threads, init);
     let mut pcm = vec![0.0; r.total_frames() as usize * 2];
     r.render_block(&mut pcm);
     Ok(Rendered { pcm, meta: r.meta })
@@ -661,13 +752,14 @@ impl Renderer {
                 vpi: [(0.0, 0.0, 0.0); SUB],
                 inst_ev: vec![],
                 fx_ev: vec![vec![]; t.fx.len()],
+                mixed: vec![[[0.0; MAX_BLOCK]; 2]; SEG / MAX_BLOCK],
             });
         }
         for t in &mut tracks {
             (t.gl, t.gr) = balance(t.volume, t.pan);
         }
         let master_fx = build_fx(&score.master.fx, score, &all_events, sr, "master", None)?;
-        let order = process_order(&tracks, score)?;
+        let levels = sc_levels(&tracks, score)?;
         let master_lanes = res.lanes(&score.master.clips, &score.master.fx, None, "master")?;
 
         // メタデータ
@@ -714,10 +806,18 @@ impl Renderer {
         Ok(Renderer {
             tl: res.tl,
             meta,
-            sc: vec![[[0.0; MAX_BLOCK]; 2]; tracks.len()],
             master_ev: vec![vec![]; master_fx.len()],
-            tracks,
-            order,
+            tracks: Arc::new(
+                tracks
+                    .into_iter()
+                    .map(|t| Slot {
+                        t: Mutex::new(t),
+                        out: RwLock::new(vec![[[0.0; MAX_BLOCK]; 2]; SEG / MAX_BLOCK]),
+                    })
+                    .collect(),
+            ),
+            levels,
+            pool: None,
             master_fx,
             master_lanes,
             master_vol: score.master.volume,
@@ -727,7 +827,7 @@ impl Renderer {
             limiter: Limiter::new(sr),
             pos: 0,
             sr,
-            buf: [0.0; 2 * MAX_BLOCK],
+            buf: vec![0.0; 2 * SEG],
             buf_at: 0,
             buf_len: 0,
             stems: vec![],
@@ -756,13 +856,46 @@ impl Renderer {
         self.pos >= self.meta.total_frames
     }
 
+    /// 描画のスレッド数 (呼び出し側のスレッドを含む。1 なら呼び出し側だけで描く)。トラックを段ごとに
+    /// スレッドへ割り振るので、どのスレッド数でも PCM は同じ。ワーカーは `init` (優先度の設定など) を
+    /// 最初に呼び、この `Renderer` の drop まで生きる。段の幅より多いスレッドは立てない
+    pub fn set_threads(&mut self, n: usize, init: impl Fn() + Send + Sync + 'static) {
+        self.pool = None;
+        let width = self.levels.iter().map(Vec::len).max().unwrap_or(0);
+        let n = n.min(width);
+        if n <= 1 {
+            return;
+        }
+        let init = Arc::new(init);
+        let (done_tx, done) = mpsc::channel();
+        let (mut tx, mut handles) = (vec![], vec![]);
+        for i in 1..n {
+            let (jtx, jrx) = mpsc::channel::<Arc<Task>>();
+            let (tracks, init, done_tx) = (self.tracks.clone(), init.clone(), done_tx.clone());
+            let h = std::thread::Builder::new()
+                .name(format!("infinity-bgm render {i}"))
+                .spawn(move || {
+                    init();
+                    while let Ok(t) = jrx.recv() {
+                        let ok = std::panic::catch_unwind(AssertUnwindSafe(|| t.work(&tracks)));
+                        drop(t);
+                        let _ = done_tx.send(ok.is_ok());
+                    }
+                })
+                .expect("描画のワーカーを起動できません");
+            tx.push(jtx);
+            handles.push(h);
+        }
+        self.pool = Some(Pool { tx, done, handles });
+    }
+
     /// `out` (インターリーブ L/R) を埋め、書いたフレーム数を返す。曲の終端に達したら 0。
-    /// ヒープ確保は (出来事の列が最初に伸びるとき以外) しない。
+    /// ヒープ確保は区間 (`SEG`) ごとの小さなもの (段の仕事の受け渡し) と、出来事の列が最初に伸びるときだけ。
     pub fn render_block(&mut self, out: &mut [f32]) -> usize {
         self.deliver(out, |_, _, _, _| {})
     }
 
-    /// `out` を描いたブロックから埋める。`stem(位置, 渡すブロックの中の位置, 長さ)` は計測用
+    /// `out` を描いた区間から埋める。`stem(位置, 渡す区間の中の位置, 長さ)` は計測用
     fn deliver(
         &mut self,
         out: &mut [f32],
@@ -773,7 +906,7 @@ impl Renderer {
         let mut done = 0;
         while done < frames {
             if self.buf_at == self.buf_len {
-                self.render_chunk();
+                self.render_seg();
             }
             let k = (self.buf_len - self.buf_at).min(frames - done);
             let b = &self.buf[self.buf_at * 2..(self.buf_at + k) * 2];
@@ -798,7 +931,7 @@ impl Renderer {
         stems: &mut [Vec<f32>],
     ) -> usize {
         if self.stems.is_empty() {
-            self.stems = vec![[0.0; 2 * MAX_BLOCK]; self.tracks.len()];
+            self.stems = vec![vec![0.0; 2 * SEG]; self.tracks.len()];
         }
         let frames = (out.len() / 2).min((self.meta.total_frames - self.pos) as usize);
         for s in stems.iter_mut() {
@@ -815,75 +948,100 @@ impl Renderer {
         })
     }
 
-    /// 次の `MAX_BLOCK` フレーム (曲の終わりでは残り) を `buf` に描く
-    fn render_chunk(&mut self) {
+    /// 次の `SEG` フレーム (曲の終わりでは残り) を `buf` に描く。トラックは段ごとに (並列に) 区間の全部を描き、
+    /// そのあとマスターを `MAX_BLOCK` ずつ通す。どのブロックも 1 ブロックずつ描くのと同じ計算・同じ順番
+    fn render_seg(&mut self) {
         let p0 = self.pos;
-        let n = (self.meta.total_frames - p0).min(MAX_BLOCK as u64) as usize;
+        let n = (self.meta.total_frames - p0).min(SEG as u64) as usize;
         // 制御ブロックの頭ごとのテンポ (オートメーションは各トラック・マスターで出来事の列にする)
-        let mut ctxs = [Ctx::default(); SUB];
-        let ctxs = &mut ctxs[..n.div_ceil(CTRL)];
-        for (j, c) in ctxs.iter_mut().enumerate() {
-            let frame = p0 + (j * CTRL) as u64;
-            let (beat, bpm) = self.tl.at_frame(frame);
-            *c = Ctx {
-                sr: self.sr,
-                spb: (60.0 / bpm) as f32 * self.sr,
-                beat,
-                frame,
+        let ctxs = (0..n.div_ceil(CTRL))
+            .map(|j| {
+                let frame = p0 + (j * CTRL) as u64;
+                let (beat, bpm) = self.tl.at_frame(frame);
+                Ctx {
+                    sr: self.sr,
+                    spb: (60.0 / bpm) as f32 * self.sr,
+                    beat,
+                    frame,
+                }
+            })
+            .collect();
+        let seg = Arc::new(Seg { p0, n, ctxs });
+        for ids in &self.levels {
+            let task = Arc::new(Task {
+                seg: seg.clone(),
+                ids: ids.clone(),
+                next: AtomicUsize::new(0),
+            });
+            let helpers = match &self.pool {
+                Some(p) if ids.len() > 1 => &p.tx[..p.tx.len().min(ids.len() - 1)],
+                _ => &[],
             };
+            for tx in helpers {
+                tx.send(task.clone())
+                    .expect("描画のワーカーが止まっています");
+            }
+            task.work(&self.tracks);
+            for _ in helpers {
+                let ok = self.pool.as_ref().unwrap().done.recv() == Ok(true);
+                assert!(ok, "描画のワーカーが panic しました");
+            }
         }
-        for &ti in &self.order {
-            self.tracks[ti].process(p0, n, ctxs, &mut self.sc, ti);
-        }
-        let mut vol = [0.0; SUB];
-        self.master_ev.iter_mut().for_each(Vec::clear);
-        for (j, c) in ctxs.iter().enumerate() {
-            let at = (j * CTRL) as u32;
-            for l in &mut self.master_lanes {
-                if let Some(v) = l.value(c.frame) {
-                    match &l.target {
-                        Target::Volume => self.master_vol = v,
-                        Target::Fx(i, name) => {
-                            if let Some(k) = self.master_fx[*i].index(name) {
-                                self.master_ev[*i].push((at, BlockEvent::Set(k as u32, v)));
+        let tracks: Vec<_> = self.tracks.iter().map(|s| lock(&s.t)).collect();
+        let outs: Vec<_> = self.tracks.iter().map(|s| read(&s.out)).collect();
+        for (c, ctxs) in seg.ctxs.chunks(SUB).enumerate() {
+            let b0 = c * MAX_BLOCK;
+            let n = (n - b0).min(MAX_BLOCK);
+            let mut vol = [0.0; SUB];
+            self.master_ev.iter_mut().for_each(Vec::clear);
+            for (j, c) in ctxs.iter().enumerate() {
+                let at = (j * CTRL) as u32;
+                for l in &mut self.master_lanes {
+                    if let Some(v) = l.value(c.frame) {
+                        match &l.target {
+                            Target::Volume => self.master_vol = v,
+                            Target::Fx(i, name) => {
+                                if let Some(k) = self.master_fx[*i].index(name) {
+                                    self.master_ev[*i].push((at, BlockEvent::Set(k as u32, v)));
+                                }
                             }
+                            _ => {}
                         }
-                        _ => {}
+                    }
+                }
+                vol[j] = self.master_vol;
+                for e in &mut self.master_ev {
+                    e.push((at, BlockEvent::Control(*c)));
+                }
+            }
+            let (mut ml, mut mr) = ([0f32; MAX_BLOCK], [0f32; MAX_BLOCK]);
+            // 合計は常に譜面の順 (処理の順番・スレッド数に依らず同じ PCM にする)。
+            // 寄与は 0 + x (= x) なので、トラックごとに足してから合計に足しても、直に足すのと同じ PCM
+            for (ti, t) in tracks.iter().enumerate() {
+                let [tl, tr] = &t.mixed[c];
+                for i in 0..n {
+                    ml[i] += tl[i];
+                    mr[i] += tr[i];
+                }
+                if let Some(s) = self.stems.get_mut(ti) {
+                    for i in 0..n {
+                        s[(b0 + i) * 2] = tl[i];
+                        s[(b0 + i) * 2 + 1] = tr[i];
                     }
                 }
             }
-            vol[j] = self.master_vol;
-            for e in &mut self.master_ev {
-                e.push((at, BlockEvent::Control(*c)));
+            for (fx, ev) in self.master_fx.iter_mut().zip(&self.master_ev) {
+                let key = fx.sc.map(|d| &outs[d][c]);
+                fx.run_sc(&mut ml[..n], &mut mr[..n], key, ev);
             }
-        }
-        let (mut ml, mut mr) = ([0f32; MAX_BLOCK], [0f32; MAX_BLOCK]);
-        // 合計は常に譜面の順 (処理順に依らず同じ PCM にする)
-        for (ti, (t, b)) in self.tracks.iter_mut().zip(&self.sc).enumerate() {
-            let Some(s) = self.stems.get_mut(ti) else {
-                t.mix(n, b, &mut ml, &mut mr);
-                continue;
-            };
-            // 0 + x = x なので、トラックごとに足してから合計に足しても、直に足すのと同じ PCM
-            let (mut tl, mut tr) = ([0f32; MAX_BLOCK], [0f32; MAX_BLOCK]);
-            t.mix(n, b, &mut tl, &mut tr);
             for i in 0..n {
-                ml[i] += tl[i];
-                mr[i] += tr[i];
-                s[i * 2] = tl[i];
-                s[i * 2 + 1] = tr[i];
+                self.master_gain += (vol[i / CTRL] - self.master_gain) * 0.004;
+                let (mut l, mut r) = (ml[i] * self.master_gain, mr[i] * self.master_gain);
+                self.band.process(&mut l, &mut r);
+                self.limiter.process(&mut l, &mut r, self.ceiling);
+                self.buf[(b0 + i) * 2] = l;
+                self.buf[(b0 + i) * 2 + 1] = r;
             }
-        }
-        for (fx, ev) in self.master_fx.iter_mut().zip(&self.master_ev) {
-            fx.run_sc(&mut ml[..n], &mut mr[..n], &self.sc, ev);
-        }
-        for i in 0..n {
-            self.master_gain += (vol[i / CTRL] - self.master_gain) * 0.004;
-            let (mut l, mut r) = (ml[i] * self.master_gain, mr[i] * self.master_gain);
-            self.band.process(&mut l, &mut r);
-            self.limiter.process(&mut l, &mut r, self.ceiling);
-            self.buf[i * 2] = l;
-            self.buf[i * 2 + 1] = r;
         }
         (self.buf_at, self.buf_len) = (0, n);
     }
@@ -960,8 +1118,8 @@ fn build_fx(
         .collect()
 }
 
-/// サイドチェインの検出元が先に処理されるようなトラックの順序 (循環はエラー)
-fn process_order(tracks: &[TrackRt], score: &Score) -> Result<Vec<usize>, String> {
+/// サイドチェインの段 (検出元が前の段に来るように。循環はエラー)。段の中は譜面の順
+fn sc_levels(tracks: &[TrackRt], score: &Score) -> Result<Vec<Vec<usize>>, String> {
     // 0 = 未訪問, 1 = 訪問中, 2 = 済み
     fn visit(
         i: usize,
@@ -989,11 +1147,21 @@ fn process_order(tracks: &[TrackRt], score: &Score) -> Result<Vec<usize>, String
         Ok(())
     }
     let mut mark = vec![0u8; tracks.len()];
-    let mut out = vec![];
+    let mut order = vec![];
     for i in 0..tracks.len() {
-        visit(i, tracks, score, &mut mark, &mut out)?;
+        visit(i, tracks, score, &mut mark, &mut order)?;
     }
-    Ok(out)
+    // order は検出元が先に来る順なので、検出元の段は決まっている
+    let mut level = vec![0; tracks.len()];
+    for &i in &order {
+        let srcs = tracks[i].fx.iter().filter_map(|f| f.sc);
+        level[i] = srcs.map(|d| level[d] + 1).max().unwrap_or(0);
+    }
+    let mut levels = vec![vec![]; level.iter().max().map_or(0, |&m| m + 1)];
+    for (i, &l) in level.iter().enumerate() {
+        levels[l].push(i);
+    }
+    Ok(levels)
 }
 
 /// 音源が拍より前から鳴る分 (クラップの前打ち) だけノートオンを早める (曲頭より前には出さず、早めた量を
@@ -1026,9 +1194,32 @@ fn preroll(evs: &[Event], inst: &crate::score::Instrument, sr: f32) -> Vec<Event
 }
 
 impl TrackRt {
-    /// p0 からの n フレームを、音源 → fx と通し、結果を sc[me] に書く (volume / pan は mix で掛ける)。
-    /// ctxs は制御ブロックの頭ごとの Ctx
-    fn process(&mut self, p0: u64, n: usize, ctxs: &[Ctx], sc: &mut [ScBuf], me: usize) {
+    /// 区間を `MAX_BLOCK` ずつ process → mix で描き、`out`・`mixed` に置く。
+    /// tracks は全トラック (検出元は前の段で描き終えている)
+    fn run_seg(&mut self, seg: &Seg, tracks: &[Slot], out: &mut [ScBuf]) {
+        let srcs: Vec<_> = self
+            .fx
+            .iter()
+            .map(|f| f.sc.map(|d| read(&tracks[d].out)))
+            .collect();
+        for (c, ctxs) in seg.ctxs.chunks(SUB).enumerate() {
+            let b0 = c * MAX_BLOCK;
+            let n = (seg.n - b0).min(MAX_BLOCK);
+            out[c] = self.process(seg.p0 + b0 as u64, n, ctxs, c, &srcs);
+            self.mix(n, &out[c], c);
+        }
+    }
+
+    /// p0 からの n フレームを、音源 → fx と通し、結果を out[c] に書く (volume / pan は mix で掛ける)。
+    /// ctxs は制御ブロックの頭ごとの Ctx、srcs は fx ごとのサイドチェインの検出元のトラック
+    fn process(
+        &mut self,
+        p0: u64,
+        n: usize,
+        ctxs: &[Ctx],
+        c: usize,
+        srcs: &[Option<RwLockReadGuard<Vec<ScBuf>>>],
+    ) -> ScBuf {
         // 制御ブロックごとに、オートメーション (set)・control・その中のノートのイベントの順に積む
         self.inst_ev.clear();
         self.fx_ev.iter_mut().for_each(Vec::clear);
@@ -1096,14 +1287,18 @@ impl TrackRt {
                 br[i] *= self.gi;
             }
         }
-        for (fx, ev) in self.fx.iter_mut().zip(&self.fx_ev) {
-            fx.run_sc(&mut bl[..n], &mut br[..n], sc, ev);
+        for ((fx, ev), src) in self.fx.iter_mut().zip(&self.fx_ev).zip(srcs) {
+            let key = src.as_ref().map(|o| &o[c]);
+            fx.run_sc(&mut bl[..n], &mut br[..n], key, ev);
         }
-        sc[me] = [bl, br];
+        [bl, br]
     }
 
-    /// volume / pan を掛けてマスターに足す
-    fn mix(&mut self, n: usize, b: &ScBuf, out_l: &mut [f32], out_r: &mut [f32]) {
+    /// b に volume / pan を掛けて mixed[c] に置く (0 に足す。マスターの合計は譜面の順に足す)
+    fn mix(&mut self, n: usize, b: &ScBuf, c: usize) {
+        let [out_l, out_r] = &mut self.mixed[c];
+        out_l[..n].fill(0.0);
+        out_r[..n].fill(0.0);
         let (mut tl, mut tr) = (0.0, 0.0);
         for i in 0..n {
             if i % CTRL == 0 {
@@ -1349,6 +1544,38 @@ mod tests {
         assert!(Renderer::new(&s).is_err());
     }
 
+    /// スレッド数 (1・2・3) と渡すブロックの大きさを変えても PCM が 1 ビットも変わらない。
+    /// サイドチェインを 3 段 (kick → bass → lead) にし、マスターの comp も kick で検出する
+    #[test]
+    fn threads_do_not_change_pcm() {
+        let mut s = Score::from_yaml(EXAMPLE).unwrap();
+        let comp = |src: &str| -> FxSpec {
+            serde_saphyr::from_str(&format!(
+                "{{ type: comp, source: {src}, threshold: -30, ratio: 8 }}"
+            ))
+            .unwrap()
+        };
+        for (t, src) in [("bass", "kick"), ("pad", "kick"), ("lead", "bass")] {
+            let t = s.tracks.iter_mut().find(|x| x.name == t).unwrap();
+            t.fx.push(comp(src));
+        }
+        s.master.fx.push(comp("kick"));
+        let r = Renderer::new(&s).unwrap();
+        assert_eq!(r.levels.len(), 3, "{:?}", r.levels);
+        let base = render(&s).unwrap().pcm;
+        for threads in [2, 3] {
+            let mut r = Renderer::new(&s).unwrap();
+            r.set_threads(threads, || {});
+            assert_eq!(r.pool.as_ref().unwrap().handles.len(), threads - 1);
+            let mut pcm = vec![];
+            let mut buf = vec![0.0; 2 * 3000];
+            while let n @ 1.. = r.render_block(&mut buf) {
+                pcm.extend_from_slice(&buf[..n * 2]);
+            }
+            assert!(pcm == base, "{threads} スレッドで PCM が変わった");
+        }
+    }
+
     /// プラグイン (hardclip) を譜面の YAML から名前で使える: 鳴る・書き出しと読み直しが一致・オートメーションの名前の検証
     #[test]
     fn hardclip_plugin_from_score() {
@@ -1571,7 +1798,7 @@ mod tests {
         let e = Renderer::new(&with(&NOTES, "")).err().unwrap();
         assert!(e.ends_with("triggers [0]"), "{e}");
         let r = Renderer::new(&with(&SIGNAL, "kick")).unwrap();
-        assert_eq!(r.tracks[1].fx[0].sc, Some(0));
+        assert_eq!(lock(&r.tracks[1].t).fx[0].sc, Some(0));
         assert!(Renderer::new(&with(&SIGNAL, "a")).is_err());
     }
 

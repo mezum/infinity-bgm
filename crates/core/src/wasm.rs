@@ -918,7 +918,9 @@ mod tests {
             let mut p = ParamMap::defaults(k.params());
             p.0[1].1 = Value::Text(fail.into());
             let t = std::time::Instant::now();
-            let y = run(&mut *k.create(&p, 48_000.0, vec![]).unwrap(), &tone());
+            // 作ったのと別のスレッドで動かしても (描画のワーカー) トラップを受け止める
+            let mut e = k.create(&p, 48_000.0, vec![]).unwrap();
+            let y = std::thread::scope(|s| s.spawn(|| run(&mut *e, &tone())).join().unwrap());
             assert!(y.iter().all(|v| *v == 0.0), "{fail}");
             // 時間切れは 1 回だけ待つ (以後は呼ばない)
             assert!(t.elapsed().as_secs() < 10, "{fail}");

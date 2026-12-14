@@ -9,18 +9,19 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
-  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--pause-after 秒] [--scrub-after 秒]   (GUI)
-  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24] [--save-dir DIR]
+  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--render-threads N] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--pause-after 秒] [--scrub-after 秒]   (GUI)
+  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24] [--render-threads N] [--save-dir DIR]
   infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
-                    [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto] [--stretch auto|off]
+                    [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--render-threads N] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto] [--stretch auto|off]
   infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率] [--save-dir DIR]
-  infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--no-ftz] [--no-fx]
+  infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--render-threads N] [--no-ftz] [--no-fx]
   infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats] [--save-dir DIR]
 
 トランジションの種類: TRANSITIONS (all = 組み込みの 7 種、mix のみ)
 テンポの伸縮 (--stretch): auto = 次の曲へゆっくり寄せ、カットイン系で歩み寄る (既定)、off = 伸縮しない、
   倍率 (0.95〜1.05、mix のみ) = 再生中の曲を常にその倍率で鳴らす (検証用)
 --save-dir DIR: 譜面の保存先 (既定 ./scores)。どのコマンドでも DIR/plugins/ のデータのプリセット・キットを読む
+--render-threads N: 1 曲の描画に使うスレッド数 (既定は min(2, 論理コア数 − 1)。トラックを並列に描く。数で PCM は変わらない)
 明るさ (--mood): 1 = very-dark (とても暗い), 2 = dark, 3 = neutral (中間), 4 = bright, 5 = very-bright (とても明るい), auto (おまかせ、既定)";
 
 /// `--stretch` の値
@@ -108,6 +109,7 @@ fn main() -> ExitCode {
 
 fn cmd_render(args: &[String]) -> Result<(), String> {
     let (mut input, mut output, mut bits) = (None, None, 16u16);
+    let mut threads = render::default_threads();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -118,6 +120,11 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
                     .and_then(|b| b.parse().ok())
                     .filter(|b| *b == 16 || *b == 24)
                     .ok_or("--bits は 16 か 24")?
+            }
+            "--render-threads" => {
+                threads = engine::parse_render_threads(
+                    it.next().ok_or("--render-threads の値がありません")?,
+                )?
             }
             _ if input.is_none() => input = Some(a.clone()),
             _ => return Err(format!("不明な引数 '{a}'\n{}", usage())),
@@ -130,7 +137,7 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
     let score = Score::from_yaml(&text).map_err(|e| format!("{input}: {e}"))?;
 
     let t0 = Instant::now();
-    let r = render(&score).map_err(|e| format!("{input}: {e}"))?;
+    let r = render::render_with(&score, threads, || {}).map_err(|e| format!("{input}: {e}"))?;
     let elapsed = t0.elapsed();
 
     write_wav(&output, &r.pcm, r.meta.sample_rate, bits).map_err(|e| format!("{output}: {e}"))?;
@@ -207,6 +214,7 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
                     .ok_or(format!("--priority は low か normal ('{v}')"))?
             }
             "--volume" => cfg.volume = val()?.parse().map_err(|e| format!("--volume: {e}"))?,
+            "--render-threads" => cfg.render_threads = engine::parse_render_threads(&val()?)?,
             "--stop-after" => {
                 stop_after = Some(
                     val()?
@@ -632,6 +640,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
     use std::sync::atomic::Ordering::Relaxed;
     let (mut songs, mut genres, mut seed) = (5usize, vec![], 1u64);
     let (mut priority, mut fx) = (Priority::Low, true);
+    let mut threads = render::default_threads();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} の値がありません"));
@@ -653,6 +662,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
                 priority =
                     Priority::parse(&v).ok_or(format!("--priority は low か normal ('{v}')"))?
             }
+            "--render-threads" => threads = engine::parse_render_threads(&val()?)?,
             "--no-ftz" => FLUSH_DENORMALS.store(false, Relaxed),
             "--no-fx" => fx = false,
             _ => return Err(format!("不明な引数 '{a}'\n{}", usage())),
@@ -685,7 +695,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
         target_features()
     );
     println!(
-        "FTZ/DAZ: {ftz}, 計測スレッドの優先度: {} (再生中のワーカーと同じ。1 スレッド、間引きなしの全速)",
+        "FTZ/DAZ: {ftz}, 計測スレッドの優先度: {} (再生中のワーカーと同じ。描画 {threads} スレッド、間引きなしの全速)",
         priority.label()
     );
     // 再生中のワーカーと同じく、優先度を設定した別スレッドで回す
@@ -699,7 +709,8 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
                 let sd = seed + i as u64;
                 let score = generate(g, sd, &Options::default());
                 let t0 = Instant::now();
-                let r = render(&score).expect("生成した譜面はレンダリングできる");
+                let r = render::render_with(&score, threads, move || set_thread_priority(priority))
+                    .expect("生成した譜面はレンダリングできる");
                 let t = t0.elapsed().as_secs_f64();
                 let len = r.meta.total_frames as f64 / infinity_bgm::SAMPLE_RATE as f64;
                 (total_len, total_time) = (total_len + len, total_time + t);
