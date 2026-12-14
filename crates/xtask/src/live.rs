@@ -1,4 +1,4 @@
-//! 自動更新して再起動する `live` コマンド (`src/bin/live.rs`、`cargo live -- <アプリの引数>`)。
+//! 自動更新して再起動する `live` コマンド (`cargo xtask live`。`cargo live -- <アプリの引数>` は .cargo/config.toml の別名)。
 //!
 //! 一定間隔で `git fetch` し、上流に新しいコミットがあれば `git merge --ff-only` で取り込み、
 //! `cargo build --release --bin infinity-bgm` を (古いアプリを動かしたまま) 済ませてから、アプリを終了して
@@ -6,7 +6,9 @@
 //!
 //! - アプリはビルドの出力 (`target/release/infinity-bgm`) を `target/live/` に写したものを動かす。Windows では
 //!   動いている exe を上書きできないので、ビルドがアプリに邪魔されないようにするため (macOS も同じ形)
-//! - 監視側 (この exe) は再ビルドしない (`--bin infinity-bgm` だけ)。監視側のソースが変わったときは
+//! - アプリのカレントディレクトリはリポジトリの根。組み込みの WASM は `$cwd/plugins` (= 取り込んだばかりのリポジトリの
+//!   `plugins/`) から読まれるので、写しの横に `plugins/` を置く必要は無い (`target/release/plugins` の古い写しは見ない)
+//! - 監視側 (この exe、`target/debug/xtask`) は再ビルドしない (`--bin infinity-bgm` だけ)。監視側のソースが変わったときは
 //!   警告だけ出し、次に手で起動し直すまで古い監視側のまま動く
 //! - git / cargo は std の `process::Command` で呼ぶ (依存クレートは足さない)
 
@@ -90,11 +92,11 @@ pub fn update(repo: &Path, upstream: &str) -> Result<Update, String> {
     Ok(Update::Merged(changed.lines().map(String::from).collect()))
 }
 
-/// 監視側のソースが変わったか (変わっても監視側は作り直さない)
+/// 監視側 (crates/xtask と `cargo live` の別名) が変わったか (変わっても監視側は作り直さない)
 pub fn touches_watcher(changed: &[String]) -> bool {
     changed
         .iter()
-        .any(|f| f == "src/live.rs" || f == "src/bin/live.rs")
+        .any(|f| f.starts_with("crates/xtask/") || f == ".cargo/config.toml")
 }
 
 /// 再起動の引数: 元の引数に `--resume` を足す (既にあれば足さない)
@@ -169,7 +171,7 @@ impl Live {
                 ));
                 if touches_watcher(&changed) {
                     log(
-                        "監視コマンド (live) 自体も変わりました。反映するには live を手で起動し直してください",
+                        "監視コマンド (cargo live = crates/xtask) 自体も変わりました。反映するには cargo live を手で起動し直してください",
                     );
                 }
                 *pending = true;
@@ -261,10 +263,11 @@ pub fn main_with(args: &[String]) -> Result<i32, String> {
         }
     }
     log(&format!(
-        "{} を {:.1} 分ごとに確認します ({})",
+        "{} を {:.1} 分ごとに確認します ({}、アプリの引数 {:?})",
         live.upstream,
         live.interval.as_secs_f64() / 60.0,
-        live.repo.display()
+        live.repo.display(),
+        live.args
     ));
     live.watch()
 }
@@ -345,9 +348,14 @@ mod tests {
         assert_eq!(restart_args(&restart_args(&a)), restart_args(&a));
         assert!(touches_watcher(&[
             "README.md".into(),
-            "src/bin/live.rs".into()
+            "crates/xtask/src/live.rs".into()
         ]));
+        assert!(touches_watcher(&[".cargo/config.toml".into()]));
+        assert!(touches_watcher(&["crates/xtask/Cargo.toml".into()]));
         assert!(!touches_watcher(&["src/ui.rs".into()]));
+        assert!(!touches_watcher(&[
+            "plugins/ibgm/builtin/builtin.wasm".into()
+        ]));
     }
 
     /// 差分なし → 何もしない、差分あり → ビルドして入れ替える、ビルド失敗 → 入れ替えずに次で再挑戦、
@@ -393,6 +401,20 @@ mod tests {
         let mut c = live.start(&restart_args(&live.args)).unwrap();
         // sleep は --resume を知らないので、すぐ失敗して終わる (引数が渡っている)
         assert!(!c.wait().unwrap().success());
+        // アプリはリポジトリの根で動く (組み込みは取り込んだばかりの $cwd/plugins から読まれる)
+        // (macOS ではシステムのバイナリの写しは起動できないので、スクリプトで代用する)
+        live.app = root.join("pwd.sh");
+        live.run_copy = root.join("run").join("pwd.sh");
+        std::fs::write(&live.app, "#!/bin/sh\npwd > cwd.txt\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&live.app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut c = live.start(&[]).unwrap();
+        assert!(c.wait().unwrap().success());
+        let cwd = std::fs::read_to_string(local.join("cwd.txt")).unwrap();
+        assert_eq!(
+            Path::new(cwd.trim()).canonicalize().unwrap(),
+            local.canonicalize().unwrap()
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

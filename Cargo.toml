@@ -2,10 +2,8 @@
 name = "infinity-bgm"
 version = "0.1.0"
 edition = "2024"
-# src/bin/live.rs (監視コマンド) があるので、`cargo run` の既定をアプリにする
-default-run = "infinity-bgm"
 
-# crates/ 以下のライブラリ (docs/crate_split.md)。アプリ (ui・resume・live・main) はこのルートのパッケージ
+# crates/ 以下のライブラリ (docs/crate_split.md)。アプリ (ui・resume・main) はこのルートのパッケージ
 [workspace]
 # crates/plugins はプラグインのクレートを並べるディレクトリ (それ自体はクレートではないので crates/* で拾わない)
 members = ["crates/core", "crates/compose", "crates/player", "crates/sdk", "crates/dsp", "crates/fx", "crates/osc", "crates/synth", "crates/plugins/*", "crates/transitions", "crates/wasm-builtin", "crates/xtask"]

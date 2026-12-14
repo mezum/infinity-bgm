@@ -1,6 +1,7 @@
 # クレート分割の案 (`crates/` 以下のワークスペース)
 
 **2026-12-11 に推奨案 A (4 クレート) で実施済み (6 章)**。1〜5 章は実施前の案で、`src/…` のパスと行数は分割前のもの。
+2026-12-14 に `live` (`src/live.rs`・`src/bin/live.rs`) をルートから `crates/xtask` へ移した (`cargo live` はそのまま。docs/live.md)。以下の `live` の記述はその前のもの。
 計測日: 2026-12-11、Apple M4 (10 コア)、cargo 1.100.1。行数は 2026-12-11 の main (ff29f12) 時点。
 
 ## 1. 現状
@@ -414,7 +415,8 @@ compose・player のテストは dev-dependencies で core の `test-util` を�
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3   # 作曲を触ったとき
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # stretch・dj・engine を触ったとき
 cargo test --release -p ibgm-core                                           # score・synth・fx・render (下流も影響するのでマージ前は全体)
-cargo test --release -p infinity-bgm                                        # ui・resume・live
+cargo test --release -p infinity-bgm                                        # ui・resume
+cargo test --release -p xtask                                               # live (cargo live の監視)
 IBGM_TEST_JOBS=5 cargo test --release -- --test-threads=4                   # 全体 (マージ前に 1 回。クレートの実行ファイルが順に走る)
 cargo test --release -p ibgm-compose -- --ignored mood_report --nocapture   # 計測レポート (-p 無しでも名前で絞れる)
 ```

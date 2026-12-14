@@ -38,7 +38,8 @@ cargo test --release                   # 全クレートのテスト
 | `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render` (譜面・音源・エフェクト・レンダラ) |
 | `ibgm-compose` | `crates/compose` | `compose` (作曲。回帰テスト・計測レポートの `compose/tests/` も) |
 | `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal) |
-| `infinity-bgm` | ルート (`src/`) | `ui`・`resume`・`live`・CLI (`main.rs`)・`cargo live` の監視 (`bin/live.rs`) |
+| `infinity-bgm` | ルート (`src/`) | `ui`・`resume`・CLI (`main.rs`) |
+| `xtask` | `crates/xtask` | 開発用の手順 (`cargo xtask wasm`・`plugins`・`dist`) と `cargo live` の監視 (`live.rs`)。依存は std だけ |
 
 `examples/`・`tests/fixtures/`・`plugins/`・`rust-toolchain.toml`・`.cargo/config.toml`・`Cargo.lock` はルートに 1 つで、全クレートに効く。
 
@@ -78,7 +79,8 @@ IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # �
 cargo test --release -p ibgm-core                                           # 譜面・音源・エフェクト・描画
 cargo test --release -p fx-hardclip                                         # プラグイン hardclip の単体
 cargo test --release -p inst-fm4                                            # 音源プラグイン fm4 の単体
-cargo test --release -p infinity-bgm                                        # GUI・再開・live
+cargo test --release -p infinity-bgm                                        # GUI・再開
+cargo test --release -p xtask                                               # cargo live の監視 (取り込み・ビルド・再起動)
 cargo test --release -p ibgm-compose -- --ignored mood_report --nocapture   # 計測レポート (名前で絞る。-p 無しでも通る)
 ```
 
@@ -243,7 +245,7 @@ cargo live --upstream origin/main -- --device "USB DAC"
 ```
 
 ```powershell
-# Windows (PowerShell)。cargo live の中身は cargo run --release --bin live --
+# Windows (PowerShell)。cargo live の中身は cargo run -q -p xtask -- live (= cargo xtask live)
 cargo live --interval 10 -- --volume 0.5
 ```
 
@@ -252,7 +254,8 @@ cargo live --interval 10 -- --volume 0.5
 - 引き継ぐもの: 音量 (スライダーの値)・ミュート・再生中の曲とおおよその位置 (その位置を含む小節の頭から、1 秒のフェードインで再開)・固定したつなぎ・ジャンル・明るさ。曲は保存してある譜面から描画し直す (新しい版で音が変わっていることがある)。前回の譜面が読めないときは新しい曲から始める。次の曲は作り直す
 - 状態はアプリが 2 秒ごとに `<譜面の保存先>/resume.state` に書いている (アプリは強制終了するので、位置は最大 2 秒戻る)。手で起動するときも `--resume` を付ければ前回の続きから始まる (`cargo run --release -- --resume`)
 - アプリの窓を閉じると監視も終わる。止めるときは窓を閉じるか、監視の端末で Ctrl+C (アプリも一緒に終わる)
-- アプリは `target/release/infinity-bgm(.exe)` を `target/live/` に写したものを動かす (Windows では動いている exe を上書きできないため)。監視コマンド自身 (`src/live.rs`・`src/bin/live.rs`) が更新されたときは警告だけ出し、`cargo live` を手で起動し直すまで古い監視のまま動く
+- アプリは `target/release/infinity-bgm(.exe)` を `target/live/` に写したものを動かす (Windows では動いている exe を上書きできないため)。監視コマンド自身 (`crates/xtask/`・`.cargo/config.toml`) が更新されたときは警告だけ出し、`cargo live` を手で起動し直すまで古い監視のまま動く。Windows では監視を動かしている間、その更新の後の `cargo xtask …` は xtask.exe を作り直せずに失敗するので、監視を止めてから流す
+- アプリはリポジトリの根をカレントディレクトリにして起動するので、組み込みの音源・エフェクトは取り込んだばかりの `plugins/` から読む (`cargo xtask plugins` は要らない。起動のたびに「組み込みを … から読みました」の 1 行が出る)
 - 引数に譜面ファイルを渡していると、再起動のたびに (続きの曲の後で) また最初から再生される。配信で使うときは譜面を渡さない
 - 設計のメモは [docs/live.md](docs/live.md)
 

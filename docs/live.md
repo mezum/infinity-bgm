@@ -4,8 +4,11 @@
 
 ## 形
 
-- **Rust の別バイナリ** (`src/bin/live.rs`、中身は `src/live.rs`)。シェルスクリプト 2 本 (PowerShell / sh) にしなかったのは、同じコードとテストで Windows と macOS を揃えられるため。依存クレートは足さず、git と cargo は `std::process::Command` で呼ぶ
-- `.cargo/config.toml` の alias `cargo live` = `cargo run --release --bin live --`。バイナリが 2 つになったので `Cargo.toml` に `default-run = "infinity-bgm"` を入れ、`cargo run --release` は今までどおりアプリを起動する
+- **xtask のサブコマンド** (`cargo xtask live`、中身は `crates/xtask/src/live.rs`)。シェルスクリプト 2 本 (PowerShell / sh) にしなかったのは、同じコードとテストで Windows と macOS を揃えられるため。依存クレートは足さず (xtask は std だけ)、git と cargo は `std::process::Command` で呼ぶ
+- `.cargo/config.toml` の alias `cargo live` = `cargo run -q -p xtask -- live` (`cargo xtask live` と同じ)。引数の書き方 (`cargo live --interval 5 -- --volume 0.5`) は前と同じ
+- 2026-12-14 に、ルートのパッケージの別バイナリ (`src/bin/live.rs` + `src/live.rs`、`cargo run --release --bin live`) から xtask へ移した。
+  監視を起動するまでのビルドが、アプリ一式 (GUI の依存を含む) の release ビルドから std だけの xtask の debug ビルドになる
+  (空の target から `cargo live --help` が動くまで 93 秒 → 0.7 秒、Apple M4。監視が最初にするアプリのビルドは前と同じ)。ルートの `default-run` も不要になったので外した
 
 ## 流れ
 
@@ -22,9 +25,19 @@
 ## Windows の exe のロック
 
 - 動いている exe は上書きできないので、アプリはビルドの出力 `target/release/infinity-bgm(.exe)` ではなく、写した `target/live/infinity-bgm(.exe)` を動かす。ビルドは動いているアプリに邪魔されず、入れ替えは「終了 → 写す → 起動」
-- 監視側 (`target/release/live(.exe)`) も動いている間は上書きできないので、監視側のビルドは `--bin infinity-bgm` だけにして自分を作り直さない。**監視側のソース (`src/live.rs`・`src/bin/live.rs`) が変わったときは警告だけ出し、次に手で `cargo live` し直すまで古い監視側で動く**
-- `cargo live` (= `cargo run`) は、監視側を起動するとビルドのロックを放すので、中から呼ぶ `cargo build` は待たされない (macOS で確認。Windows は未確認)。もし待たされるなら、`cargo build --release --bin live` してから `target\release\live.exe -- ...` を直接起動する
+- 監視側 (`target/debug/xtask(.exe)`) も動いている間は上書きできないので、監視側のビルドは `--bin infinity-bgm` だけにして自分を作り直さない (`--bin infinity-bgm` は xtask を作らない)。**監視側 (`crates/xtask/` の下、または alias の `.cargo/config.toml`) が変わったときは警告だけ出し、次に手で `cargo live` し直すまで古い監視側で動く**
+- 監視側の exe は `cargo xtask` と同じなので、Windows で監視を動かしたまま、xtask が変わる更新の後に別の端末で `cargo xtask …` を流すと、xtask.exe を作り直せずに失敗する。監視を止めてから流す (止めれば `cargo live` が作り直す)
+- `cargo live` (= `cargo run`) は、監視側を起動するとビルドのロックを放すので、中から呼ぶ `cargo build` は待たされない (macOS で確認。Windows は未確認)。もし待たされるなら、`cargo build -p xtask` してから `target\debug\xtask.exe live -- ...` を直接起動する
 - 出力先は `CARGO_TARGET_DIR` があればそれに従う
+
+## 組み込みの音源・エフェクト (`plugins/`)
+
+- アプリはリポジトリの根をカレントディレクトリにして起動するので、組み込み (`plugins/ibgm/builtin/builtin.wasm`) は探索先の 2 番目
+  `$cwd/plugins` = 取り込んだばかりのリポジトリの `plugins/` から読まれる (同じ名前は先に見つけたもの)。写しの横 (`target/live/plugins`) には何も置かず、
+  `target/release/plugins` (`cargo xtask plugins` の写し。Windows では古くなりうる) は見ないので、監視は `cargo xtask plugins` を呼ばない
+- `builtin.wasm` はコミット済みのものを使う (組み込みのソースを変えたら `cargo xtask wasm` でコミットする決まり)。監視は wasm32 のビルドをしない
+- アプリは起動のたびに標準エラーへ「組み込みを … から読みました (実行ファイルの横の … のものではありません)」を 1 行出す (実行ファイルの横以外から読んだときの知らせ。エラーではない)
+- アプリの引数に `--plugin-dir` を渡すと、そちらが先に探される (取り込んだ `plugins/` より優先)
 
 ## 状態の引き継ぎ (`--resume`)
 
