@@ -49,6 +49,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_OPEN,
         qa: 0.0,
+        line: crate::compose::melody::Line {
+            arc: 0.7,
+            gap_fill: 0.7,
+        },
     },
     form: FormDef {
         intro: (0.2, 0.5, 0.3),

@@ -1837,7 +1837,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             mel.motions.push(st.motion);
             let house = p.genre.arrange.house;
             let drop = first(Drop).unwrap();
-            let (hook, base) = theme(rng, st, h, drop.t(), (th.mid, th.end), th.qa);
+            let (hook, base) = theme(rng, st, h, drop.t(), (th.mid, th.end), &th);
             let unit = st.bars * BAR;
             // 鍵盤 (ピアノ / pluck) の音: ハウスはリードがピアノなので lead に入れる
             let keys = if house { "lead" } else { "keys" };
@@ -2011,7 +2011,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             }
             let amelo = shift(&amelo, -a_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
-            let (sabi, _) = theme(rng, &sabi_st, h, sabi_sec.t(), (th.mid, th.end), th.qa);
+            let (sabi, _) = theme(rng, &sabi_st, h, sabi_sec.t(), (th.mid, th.end), &th);
             // B メロ: A メロ (動きがある) とサビ (フック) の間で落ち着かせてから持ち上げる、音数の少ない上行
             let b_sec = first(BMelo).unwrap();
             let bmelo = pre_chorus(rng, &EURO_B, h, b_sec.t(), 8, first_step(&sabi), false);
@@ -2057,9 +2057,9 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             let chip_b = th.style.with_motion(&mut mr);
             mel.motions.extend([chip_a.motion, chip_b.motion]);
             let a_sec = first(ThemeA).unwrap();
-            let (a, _) = theme(rng, &chip_a, h, a_sec.t(), (th.mid, th.end), th.qa);
+            let (a, _) = theme(rng, &chip_a, h, a_sec.t(), (th.mid, th.end), &th);
             let b_sec = first(ThemeB).unwrap();
-            let (b, _) = theme(rng, &chip_b, h, b_sec.t(), (CAD_HALF, CAD_HALF), th.qa);
+            let (b, _) = theme(rng, &chip_b, h, b_sec.t(), (CAD_HALF, CAD_HALF), &th);
             for s in &p.secs {
                 // 2 周目は 1 オクターブ上 (docs 5.2 A')。B' も上げて、A' から B' のアウフタクトで
                 // 2 オクターブ近く落ちないようにする。高くなりすぎるキーでは上げない

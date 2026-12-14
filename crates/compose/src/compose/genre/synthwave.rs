@@ -58,6 +58,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
         qa: 0.8,
+        line: crate::compose::melody::Line {
+            arc: 0.8,
+            gap_fill: 0.9,
+        },
     },
     form: FormDef {
         // 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)
