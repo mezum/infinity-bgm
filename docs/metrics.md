@@ -289,151 +289,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 `Mood` / `mood`・曲全体の描画の指標を (ジャンル, seed) ごとに 1 回だけ描画して共有する `song` / `songs`) は `common.rs`。実行はどれも関数名で指定する (`cargo test --release -- --ignored <名前> --nocapture`、
 回帰テストは `cargo test --release <名前> -- --nocapture`)。
 
-テスト名は 1 行に 1 つ書く (並行して足しても衝突しにくいように)。
-
-- `structure.rs`
-  - `generate_roundtrip_and_structure`
-  - `bpm_option_and_genre_parse`
-  - `four_bar_grid`
-  - `forms_variety_and_length`
-  - `sections_on_eight_bar_grid`
-  - `climax_alignment`
-  - `last_drop_climbs`
-  - `intro_outro_kinds`
-  - `follows_previous_song`
-  - `form_energy_curve`
-  - `tail_link_avoids_semitone_clash`
-  - `setup_percussion_and_bass`
-  - `setup_bass_leads_into_next`
-  - `gap_keeps_tail_and_fills`
-  - `gaps_and_half_time_are_short`
-  - `drum_grooves_keep_type`
-  - `build_keeps_bass`
-  - `euphoric_climax_triplet`
-- `melody.rs`
-  - `melody_quality`
-  - `seeds_differ`
-  - `rhythm_accents`
-  - `pre_chorus_melody`
-  - `melody_tones_are_explained`
-  - `passing_tones_free`
-  - `melody_stays_in_scale`
-  - `eurobeat_chorus_chops`
-  - `eurobeat_verse_chops`
-  - `eurobeat_underpin`
-  - `eurobeat_vox_moves`
-  - `eurobeat_spread`
-  - `lead_harmony`
-  - `build_roll`
-  - `build_roll_after_away_return`
-  - `harmony_holds`
-  - `harmony_beat_aligned`
-  - `bass_root_degree`
-  - `bass_pattern_distribution`
-- `harmony.rs`
-  - `harmony_variety_and_clashes`
-  - `dim_and_sus_places`
-  - `modulation_is_foreshadowed`
-  - `build_progressions`
-  - `spice_rules`
-  - `inversions_smooth_the_bass`
-  - `modulation_at_section_head_with_herald`
-  - `modulation_keeps_bass_to_the_end`
-  - `modulation_kinds_and_rates`
-  - `away_modulation_in_scale_and_end_key`
-  - `chord_parts_move_smoothly`
-- `sound.rs`
-  - `sound_chains`
-  - `chain_types_sane`
-  - `new_sounds_sane`
-  - `new_presets_level_matched`
-  - `upper_shapes_sane`
-  - `reverse_ends_on_bar`
-  - `rev_crash_lengths`
-  - `transition_fx_variety`
-  - `melody_parts_per_genre`
-  - `eurobeat_shape`
-  - `euro_presets_sane`
-  - `chip_pwm_presets`
-  - `chip_pwm_usage`
-  - `break_build_kick_fade`
-  - `kick_punch`
-  - `drum_var_combos`
-  - `instrument_presets_sane`
-  - `wind_chime_is_smooth`
-  - `euro_thick_lead`
-  - `pianohouse_sound`
-  - `uplifting_sound`
-  - `bigroom_sound`
-  - `chiptune_sound`
-  - `eurobeat_backing_sound`
-  - `lead_stands_out`
-  - `peaktime_sound`
-  - `peaktime_shape`
-  - `peaktime_loudness`
-  - `deephouse_sound`
-  - `deephouse_shape`
-  - `deephouse_loudness`
-  - `melodicdubstep_sound`
-  - `melodicdubstep_shape`
-  - `melodicdubstep_bass_lead`
-  - `melodicdubstep_loudness`
-  - `synthwave_sound`
-  - `synthwave_shape`
-  - `synthwave_loudness`
-  - `nudisco_sound`
-  - `nudisco_shape`
-  - `nudisco_loudness`
-  - `psytrance_sound`
-  - `psytrance_shape`
-  - `psytrance_loudness`
-  - `psytrance_presets_level_matched`
-  - `proghouse_shape`
-  - `proghouse_loudness`
-  - `euphoric_shape`
-  - `euphoric_loudness`
-  - `jcore_shape`
-  - `jcore_loudness`
-  - `jcore_fm_presets`
-  - `bell_highs`
-  - `master_highs`
-  - `master_eq_no_boost`
-  - `timbre_varies_per_seed`
-  - `euro_sabi_vs_riff`
-  - `lead_alt_switch`
-  - `orch_hit_sound`
-  - `orch_fill_places`
-- `lead_layers.rs`
-  - `lead_layers_sane`
-- `expression.rs`
-  - `velocity_has_dynamics`
-  - `filter_moves_in_songs`
-- `stereo.rs`
-  - `stereo_width_and_mono`
-  - `holds_step_at_section_heads`
-- `mood.rs`
-  - `mood_limits`
-  - `mood_levels_keep_limits`
-  - `mood_parse_auto_and_overlap_keys`
-  - `mood_changes_in_endless_chain`
-- `title.rs`
-  - `title_variety`
-  - `title_matches_mood`
-- `reroll.rs`
-  - `reroll_avoids_recent_sameness`
-  - `reroll_is_deterministic`
-  - `fingerprint_is_a_pure_function_of_the_score`
-- `dj.rs` (crates/player/src/dj.rs のテスト。ここに足したものだけ)
-  - `long_mix_swaps_low_high_mid`
-  - `long_mix_mid_last_beat_faster`
-- `src/ui.rs`・`src/genre_prefs.rs` (GUI のジャンルの選び方のテスト。ここに足したものだけ)
-  - `genre_group_heading_toggles_whole_group`
-  - `genre_presets_and_restart`
-  - `genre_save_failure_is_reported_once`
-  - `genre_dialog_fits_default_window`
-  - `write_then_read_and_presets`
-  - `hand_edited_and_broken_files`
-  - `startup_priority`
+テストの一覧 (1 行 1 テスト) はここに書かない (2026-12-15 にやめた。docs/compose_parallel.md)。各テストの意味はテストのコードの doc コメントを正とし、名前の一覧は `cargo test --release -p ibgm-compose -- --list` で出す。置き場所: 回帰テストは領域のファイル、曲全体を描画する重いテストは `render/` (ジャンル専用は `render/genre/<名前>.rs`)、ジャンル専用のテストと基準は `genre/<名前>.rs`、譜面のダイジェストは `digest.rs` と `digest/<ジャンル>.txt`。
 
 | ファイル | レポート (`#[ignore]`) |
 |---|---|
@@ -526,6 +382,8 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 4 章の対応表に足す。
 
 ## 実測値 (環境・負荷で変わる値)
+
+新しい作業の実測はここに足さず、作業の文書 (docs/<作業>.md) に書く (並行の作業が末尾に追記して衝突するため。docs/compose_parallel.md)。
 
 README から移した、機械や実行時の負荷で変わる実測値。README には仕組みと目安だけを書き、値はここに置く。測り直したら
 日付と条件を付けて行を足す (古い値は消さずに残す)。

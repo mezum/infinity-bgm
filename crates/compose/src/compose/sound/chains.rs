@@ -46,6 +46,18 @@ pub(crate) struct ChainDef {
     pub(crate) textures: &'static [Tex],
 }
 
+impl ChainDef {
+    /// 既定値 (主旋律はジャンルの型のまま、ほかは素の型だけ)
+    pub(crate) const DEFAULT: ChainDef = ChainDef {
+        lead_motions: &[Mo::Keep],
+        pad_motions: &[Mo::Keep],
+        chord_motions: &[Mo::Off],
+        chord_echoes: &[Echo::Off],
+        pad_textures: &[Tex::Clean],
+        textures: &[Tex::Clean],
+    };
+}
+
 /// 揺れ物の型。`Keep` はジャンルの型 (今のチェーンのまま)
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Mo {

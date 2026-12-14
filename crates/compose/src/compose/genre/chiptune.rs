@@ -217,6 +217,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -254,6 +255,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    ..GenreDef::DEFAULT
 };
 
 /// 主旋律の替え (`SoundDef::lead_alt`): 2A03 の矩形波のデューティ違い (三角波はベースのチャンネル)

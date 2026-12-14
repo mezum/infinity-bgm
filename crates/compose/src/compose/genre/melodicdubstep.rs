@@ -255,6 +255,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -292,6 +293,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    ..GenreDef::DEFAULT
 };
 
 /// ドロップの主旋律: 8 分・4 分の長めの音で歌う (リードはグライド付きの単音)。音数は少なめ

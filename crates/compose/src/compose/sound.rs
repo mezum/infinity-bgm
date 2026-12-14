@@ -75,6 +75,30 @@ pub(crate) struct SoundDef {
     pub(crate) classic: Option<&'static ClassicSound>,
 }
 
+impl SoundDef {
+    /// 既定値 (項目を足すときの既定。キット・ドラムの音量・チェーンは仮の値で、ジャンルは書く。ほかは使わない・空・1 倍)
+    pub(crate) const DEFAULT: SoundDef = SoundDef {
+        kit: DrumKit::Basic,
+        kick_tune: KickTune::Fixed(0.0),
+        chimes: (12, 24.0, -4.0, 1.0, 0.3),
+        percs: [Perc::NONE; 3],
+        lead_db: &[],
+        chains: chains::ChainDef::DEFAULT,
+        lead_layers: None,
+        expression: 1.0,
+        filter_lfo: false,
+        steady: &[],
+        drum_mix: DrumMix::DEFAULT,
+        swing: None,
+        ghost: false,
+        drum_clash: &[],
+        vary: vary::VaryDef::DEFAULT,
+        lead_harm: None,
+        lead_alt: &[],
+        classic: None,
+    };
+}
+
 /// 旧 4 ジャンルの音色の型 (docs/plugins.md 4.1.19)。曲ごとに候補から乱数で 1 つずつ選ぶ (`choose`・`choose_layers`)
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -197,6 +221,19 @@ pub(crate) struct DrumMix {
     pub(crate) ohat_vol: f32,
     /// 909 のハットの 3〜4 kHz の共鳴を削る (ハット・オープンハットを暗く、オープンハットを短く)
     pub(crate) notch: bool,
+}
+
+impl DrumMix {
+    /// 既定値 (uplifting と同じ音量・音色)
+    pub(crate) const DEFAULT: DrumMix = DrumMix {
+        kick: 0.5,
+        backbeat: Backbeat::Clap,
+        hat_tone: 0.7,
+        hat_vol: 0.16,
+        hat_lp: 0.0,
+        ohat_vol: 0.17,
+        notch: false,
+    };
 }
 
 /// パーカッションの音色 (指定の無い値はドラムの既定値)

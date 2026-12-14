@@ -51,6 +51,24 @@ pub(crate) struct RhythmDef {
     pub(crate) intro_bass: &'static [(&'static str, f64)],
 }
 
+impl RhythmDef {
+    /// 既定値 (使わない・空。ベースの候補 `bass`・`sparse`・`dense`・`setup_bass` はジャンルが書く)
+    pub(crate) const DEFAULT: RhythmDef = RhythmDef {
+        bass: &[],
+        sparse: &[],
+        dense: ("", ""),
+        fill: 0.0,
+        accent_scale: 1.0,
+        accents: &[],
+        drums: None,
+        setup_bass: "",
+        chords: &[],
+        arp: &[],
+        perc: &[],
+        intro_bass: &[],
+    };
+}
+
 /// (名前, ノート, キックと同じ拍に音があるか, 4 小節目の終わりを空けた版 (アプローチノート用、無ければ None))
 pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
     // 8 分裏 (ハウス・トランス・プログレッシブ): ..1...1...1...1.

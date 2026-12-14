@@ -233,6 +233,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -270,6 +271,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: Some(rave_orch),
     },
+    ..GenreDef::DEFAULT
 };
 
 /// `{type: hardclip, …}` (段 2 のエフェクトプラグイン)

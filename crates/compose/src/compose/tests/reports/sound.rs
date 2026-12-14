@@ -730,7 +730,7 @@ fn euro_lead_report() {
 
 /// 楽器系の音源の使い方: 25 曲 × ジャンルの使用数と、同じ役割の既存の音との音量差。
 /// (トラック or 差し替えたトラック = プリセット, 比べる役割)。曲の中でそのトラックだけを鳴らし、ノートのある小節の RMS を比べる
-const INSTRUMENT_USES: [(&str, &str); 14] = [
+const INSTRUMENT_USES: &[(&str, &str)] = &[
     ("ep", "chords"),
     ("pno", "chords"),
     ("gtr", "chords"),
@@ -814,7 +814,7 @@ fn instrument_usage_and_levels() {
                 }
             }
         }
-        for (key, role) in INSTRUMENT_USES {
+        for &(key, role) in INSTRUMENT_USES {
             let (track, want) = key
                 .split_once('=')
                 .map_or((key, None), |(t, p)| (t, Some(p)));
@@ -906,7 +906,7 @@ fn instrument_report() {
     );
     println!("|---|---|---|---|---|---|");
     // 1 音 (C4 の 4 分) の減衰と、フレーズの重心
-    for (p, base) in INSTRUMENT_PRESETS {
+    for &(p, base) in INSTRUMENT_PRESETS {
         let inst = format!("{{type: synth, preset: {p}}}");
         let s = one_score(&inst, INST_PHRASE, 3);
         let x = crate::render(&s).unwrap().pcm;

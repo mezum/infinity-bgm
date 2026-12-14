@@ -273,6 +273,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -310,6 +311,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: Some(orch),
     },
+    ..GenreDef::DEFAULT
 };
 
 /// 主旋律: 16 分の短いリフの反復 (同じ高さを刻んで強弱と休符で動かす)。音域は狭く、句末だけ少し伸ばす

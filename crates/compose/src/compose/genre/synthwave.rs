@@ -258,6 +258,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -295,6 +296,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    ..GenreDef::DEFAULT
 };
 
 /// サビ (ドロップ) の主旋律: 8 分と 4 分が主の歌うような線。句末は長く伸ばす (リードのビブラートが掛かる)

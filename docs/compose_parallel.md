@@ -1,6 +1,6 @@
 # 作曲の修正を並列に進めるための構造と仕組み (調査と設計案、2026-12-14)
 
-**この文書は調査と設計案だけで、コードは変えていない。** 基準は main 974a9d8。
+**この文書は調査と設計案だけで、コードは変えていない。** 基準は main 974a9d8。9.1 の最小の組み合わせは 2026-12-15 に入れた (結果・決まり・手順の確定版は 13 章)。
 「確かめた事実」には **[事実]**、見積り・判断には **[推測]** を付ける。数字は特に断りがなければ実測 (git の履歴、統括のログ
 `scratchpad/v43/test-*.txt`・`verify-*.log`、この調査で流したコマンド)。
 
@@ -428,3 +428,127 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
 - ダイジェストの時間 (3〜5 秒) は `genre_character_report` の 14 × 50 曲で約 4 秒からの見積り。
 - release のビルドの時間と、worktree ごとの target の CPU の費用。
 - baseline.sh 全体の所要 (作曲 約 250 回の起動 ≈ 325 CPU 秒 + 描画 38 本、から 3〜5 分と見積り)。
+
+## 13. 入れた結果 (2026-12-15、main 625e4ff から)
+
+9.1 の最小の組み合わせ (1〜7) を入れた。**曲は 1 音も変えていない** (`scripts/baseline.sh compare` で 304 ファイル全部一致、段ごとに
+ダイジェスト一致)。コミットは段ごとに 1 つ: ダイジェスト → 重いテストの分離と絞り込み → ジャンルの定義の既定値 → ジャンルのテストのファイル → 文書。
+
+### 13.1 入れたもの
+
+| # | 何を | 場所 |
+|---|---|---|
+| 1 | 譜面のダイジェスト `score_digest` (作曲だけ)。`IBGM_BLESS=1` で書き直し。違えば `jcore: arp・bass・chords が変わった` の形で落ちる | `crates/compose/src/compose/tests/digest.rs`、`tests/digest/<ジャンル>.txt` (14 ファイル) |
+| 2 | 曲全体を描画するテスト 16 本を `tests::render` に。`IBGM_GENRES=a,b` で対象のジャンルを絞る (`common::heavy_genres`。未指定・空なら全部、知らない名前は落とす) | `tests/render/{sound,stereo,structure}.rs`、`tests/render/genre/<名前>.rs` (`*_loudness` 9 本) |
+| 3 | 部品の既定値の定数 `GenreDef::DEFAULT`・`ThemeDef`・`FormDef`・`RhythmDef`・`HarmonyDef`・`ProgDef`・`SoundDef`・`ChainDef`・`DrumMix`・`VaryDef`・`ArrangeDef`・`TransitionDef` の `DEFAULT`、`Hooks::NONE`。ジャンルのファイルは `..GenreDef::DEFAULT` と `sound` の `..SoundDef::DEFAULT` で終える | 各部品の型の横、`genre/*.rs`、`genre/data.rs` |
+| 4 | ジャンル専用のテスト 24 本 (tests/sound.rs の `<ジャンル>_sound`・`_shape` など) と基準を `tests/genre/<名前>.rs` に。`mood_limits` の網羅の `match` (短調の上限) と `kick_punch` の 11 ジャンルの表を、ジャンルのファイルの `LIMITS` (`Limits { minor_max, kick, ..Limits::DEFAULT }`) と `tests/genre/mod.rs` の既定値つきの表に。固定長の表 (`NEW_PRESETS`・`INSTRUMENT_PRESETS`・`INSTRUMENT_USES`) をスライスに | `tests/genre/`、`tests/mood.rs`・`tests/sound.rs` |
+| 5 | docs/metrics.md のテスト一覧 (1 行 1 テスト、145 行) をやめ、置き場所の 1 段落に。新ジャンルの文書の雛形 `docs/genres/TEMPLATE.md`。README の `--genre` の名前の列挙 3 か所のうち 2 か所を「`generate` の `--genre` と同じ」に (一覧は `generate` の表に 1 つ残す)。README のテストの置き場所・コマンド | 文書 |
+| 6 | 組み込みの `seed_salt` が重ならない検査 `builtin_seed_salts_unique` | `genre.rs` の `mod tests` |
+
+テストの本数: 移動の前 206 本 (`--list`、ignore 75 本を含む) → 後 208 本。名前 (モジュールの接頭辞を除く) で突き合わせて、消えたテストは無い。
+増えたのは `score_digest` と `builtin_seed_salts_unique`。
+
+### 13.2 実測 (Apple M4、`IBGM_TEST_JOBS=3`・`--test-threads=3`、同じ機械で別の作業が動いている時あり)
+
+| 何を | コマンド | 所要 |
+|---|---|---:|
+| ダイジェスト | `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose score_digest` | 3.8 秒 (14 ジャンル × 33 曲。ビルド済み) |
+| 作曲だけ全部 | `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --skip tests::render` | 120〜150 秒 (3 回。117 本) |
+| 描画を 1 ジャンルに絞る | `IBGM_GENRES=jcore IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 tests::render` | 105 秒 (16 本。ジャンル専用の 8 本は飛ばす) |
+| 作曲の全テスト | `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3` | 870 秒 (133 本、CPU 2712 秒。描画は全ジャンル) |
+| baseline | `BIN=... JOBS=3 scripts/baseline.sh compare <dir>` | 107 秒 (304 ファイル) |
+
+### 13.3 文書の案から変えた点
+
+- **描画するジャンル専用のテスト** (`*_loudness`) は `tests/genre/` ではなく `tests/render/genre/<名前>.rs` に置いた。`tests::render` の接頭辞で
+  選べるようにするため (モジュールの位置がテスト名になる)。新ジャンルのテストのファイルは、作曲だけの `tests/genre/<名前>.rs` と、
+  描画する `tests/render/genre/<名前>.rs` (要るときだけ) の 2 つ。
+- **描画のテストの中の作曲だけの検査**: `break_build_kick_fade` の作曲の検査 (ブレイク明けのビルドのフェード) は、絞っても全ジャンルで見る
+  (描画だけを絞る)。`stereo_width_and_mono` の「主要パートが中央」(作曲だけ) は描画と同じ曲を見るので、対象のジャンルだけ。どちらも
+  `--skip tests::render` では流れない。
+- **絞ったときのジャンルをまたぐ判定**: `gap_keeps_tail_and_fills` の「余韻の区間がある曲 6 曲以上・フィルの種類 1 つ以上」だけが該当し、
+  絞ったときは飛ばして「飛ばした」と出す。ジャンル専用の描画のテストは対象外なら「IBGM_GENRES の外なので飛ばした」と出して通る。
+- **ダイジェストの曲**: 前の曲ありの曲は examples の譜面ではなく固定の値 (`After` を直接書く) にした (examples を書き直すと全ジャンルの
+  ダイジェストが変わってしまうため)。部分は `(head)` (曲名・テンポ・キー・コード・セクションなど)・`(master)`・トラック名 (トラックと、
+  それが使う clips)。ハッシュは譜面の部分ごとの YAML (`serde_saphyr`) の FNV-1a 64 (曲の名札を前に混ぜる)。ファイルは改行の CR を
+  無視して読む (Windows の checkout で CRLF になっても同じ)。
+- **既定値で書き直したのは `GenreDef` と `SoundDef` だけ** (足す見込みの高いもの: バッキング `backing` は `GenreDef` の項目の予定
+  (docs/backing.md 5.2)、キットの曲ごとの選択・音色の候補・ステップ型 LFO の使い方は `SoundDef`)。ほかの部品は定数だけ作り、ジャンルの
+  ファイルは触っていない (項目を足す人が、その部品のリテラルに `..X::DEFAULT` を 14 ファイルに 1 回足す)。既存の行は消していない
+  (全項目を書いたまま `..DEFAULT` で終える)。clippy の `needless_update` は `genre` と `tests/genre` のモジュールで許した。
+  `DanceForm` は定数を作らなかった (使い道が無いと未使用の警告になる)。
+- **データのジャンル (YAML) の `#[serde(default)]` は入れていない** (今の YAML は全項目を書く。項目を足すときは今どおり
+  `#[serde(default)]` をその項目に付ける)。`genre/data.rs` は `..GenreDef::DEFAULT` で終える形にした (フックは全部 None で同じ)。
+- **基準の表**: 3.1 の `match` ではなく、`tests/genre/mod.rs` の `&[(Genre, Limits)]` の表 + 既定値 (`Limits::DEFAULT`: 短調の上限 0.5、
+  キックは見ない)。基準が既定のままのジャンルは表に足さなくてよい。`kick_punch` の表もここに移した。
+- **移したのは tests/sound.rs のジャンル名で始まるテストだけ** (tests/sound.rs は 5541 → 2955 行)。tests/melody.rs の `eurobeat_*` 5 本・
+  tests/structure.rs の `euphoric_climax_triplet`・tests/sound.rs の `euro_*`・`chip_*` は動かしていない。共通のテストの中の
+  `matches!(g, Genre::X | ...)` の例外 (網羅でないもの。足さなくてもコンパイルは通る) も残した。
+- **README の一覧**: 8 章の「名前の列挙をやめる」ではなく、`generate` の `--genre` の表に 1 つ残し、譜面の `genre` と `bench --genre` の
+  2 か所をそれへの参照にした (新ジャンルで触る README の行は 1 行)。
+- **ジャンルの id の一覧**: 1 行ずつ出す CLI は無い (足していない)。`infinity-bgm usage` の `generate [--genre a|b|...]` から取る
+  (scripts/baseline.sh と同じ) か、ダイジェストのファイル名 (`ls crates/compose/src/compose/tests/digest/`) を使う。
+
+### 13.4 決まり
+
+**seed_salt (6)**: 新しい組み込みのジャンルの `seed_salt` は統括が依頼の時点で割り当てる (今は 1〜14 を使用。次は 15, 16, ...)。
+担当は自分で選ばない。重なりは `builtin_seed_salts_unique` が落とす。`genre.rs` の `mod`・`Genre` の enum・`BUILTIN` (と配列の長さ) は
+末尾に足す (並列の枝はここで必ず文字の衝突になり、統括が「両方残す」で解く。`BUILTIN` の並びは `next_genre` の結果を変える)。
+
+**共通の処理を変えるとき (7)**: 6.3 の 1〜4 を決まりにする。要点:
+1. 新しい判断は新しいラベルの乱数の系列 (`Rng::new(p.seed, "<名前>")`) か、親を消費しない派生 (`Rng::new(rng.0, "<名前>")`) で引く。
+   共有の系列 (`plan`・`harmony`・`melody`・`arrange`・`sound`) から引く回数を変えない。
+2. 候補の表に項目を足すときは重み 0 の既定か「ジャンルの項目が空なら引かない」。ジャンルの定義に項目を足すときは、部品の
+   `DEFAULT` (と `GenreDef::DEFAULT`) に「足す前と同じ出力」の値を書き、ジャンルのファイルは触らない。
+3. 2 段に分ける: (段 1) 出力を変えない下地 (ダイジェストが 1 行も変わらない)、(段 2) ジャンルごとの値 (ダイジェストが変わるのは値を
+   入れたジャンルだけ)。
+4. 主の系列をセクションごとに作り直すことはしない。
+
+**記録の置き場所**: 作業の記録・実測は作業ごとの文書 (`docs/<作業>.md`) に書き、docs/metrics.md の末尾・docs/genre_character.md の
+5.5 には足さない。新ジャンルの文書は `docs/genres/<名前>.md` (雛形 `docs/genres/TEMPLATE.md`)。
+
+### 13.5 担当への依頼の雛形に足す文 (確定版)
+
+```
+- 作業中のテストは作曲だけ: `IBGM_TEST_JOBS=2 CARGO_BUILD_JOBS=2 cargo test --release -p ibgm-compose -- --test-threads=2 --skip tests::render`
+  (ダイジェスト `score_digest` もここに入る)。描画は自分のジャンルだけ:
+  `IBGM_GENRES=<ジャンル> IBGM_TEST_JOBS=2 CARGO_BUILD_JOBS=2 cargo test --release -p ibgm-compose -- --test-threads=2 tests::render`。
+  描画の全ジャンルは流さない (統括が流す)。
+- 譜面が変わる変更は `IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest` でダイジェストを書き直してコミットし、
+  報告に「変わったジャンルとパート」(`git diff main -- crates/compose/src/compose/tests/digest/`) を書く。依頼に無いジャンルが変わったら理由を書く。
+  譜面を変えない変更 (描画・音源・文書) はダイジェストが 1 行も変わらないこと。
+- 共通の処理を変えるときは 2 段に分ける (出力を変えない下地 → ジャンルの値)。新しい判断は新しいラベルの乱数の系列で引き、
+  共有の系列 (plan・harmony・melody・arrange・sound) から引く回数を変えない。ジャンルの定義に項目を足すときは部品の `DEFAULT` に
+  「足す前と同じ出力」の値を書き、ジャンルのファイルは触らない (docs/compose_parallel.md 13.4)。
+- 新ジャンル: seed_salt は <統括が割り当てた番号>。触るのは genre/<名前>.rs (`..GenreDef::DEFAULT`・`..SoundDef::DEFAULT` で終える)、
+  genre.rs の末尾 3 か所 (mod・enum・BUILTIN と配列の長さ)、tests/genre/<名前>.rs と tests/genre/mod.rs の 1〜2 行 (mod と、基準が既定で
+  なければ LIMITS の表)、描画するテストがあれば tests/render/genre/<名前>.rs と tests/render/mod.rs の 1 行、tests/digest/<名前>.txt (BLESS で作る)、
+  docs/genres/<名前>.md (雛形 docs/genres/TEMPLATE.md)、README の `generate --genre` の表の 1 行。共通のテストのファイル・docs/metrics.md・
+  docs/genres.md には書かない。
+```
+
+### 13.6 統括の検証の手順 (確定版)
+
+```sh
+git merge --no-ff <枝>
+# 衝突が crates/compose/src/compose/tests/digest/*.txt なら、同じジャンルを 2 つの枝が変えた → 後の枝の担当に戻す
+cargo build --release && cargo xtask plugins
+IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose -- --test-threads=4 --skip tests::render   # 作曲だけ全部 (ダイジェストを含む)
+C=$(git diff --name-only HEAD^1 HEAD -- crates/compose/src/compose/tests/digest/ | sed 's|.*/||; s|\.txt$||' | paste -sd, -)
+R=$(git diff --name-only HEAD^1 HEAD -- crates/core crates/dsp crates/osc crates/sdk plugins plugins-src crates/compose/src/compose/tests/render crates/compose/src/compose/tests/common.rs)
+if [ -n "$R" ]; then
+  IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose -- --test-threads=4 tests::render              # 描画の材料が変わった: 全ジャンル
+elif [ -n "$C" ]; then
+  IBGM_GENRES=$C IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose -- --test-threads=4 tests::render   # 変わったジャンルだけ
+else
+  BIN=$PWD/target/release/infinity-bgm JOBS=4 scripts/baseline.sh compare <基準のディレクトリ>   # 曲を変えない変更: 一致を見る
+fi
+cargo test --release -p ibgm-core && IBGM_TEST_JOBS=4 cargo test --release -p ibgm-player -- --test-threads=4 && cargo test --release -p infinity-bgm
+cargo clippy --workspace --all-targets && cargo fmt --check
+# push の前 (区切りごと) に 1 回: 全クレートの全テスト (描画は全ジャンル、IBGM_GENRES なし)
+IBGM_TEST_JOBS=4 cargo test --release -- --test-threads=4
+```
+
+- 描画のテストの判定に使う `R` は、描画の材料と描画のテストそのもの (と共有の描画 `common.rs`)。ジャンル専用の基準 (`tests/genre/<名前>.rs`) だけの変更は作曲だけで足りる。
+- ダイジェストは指定したジャンルの曲だけを見るので、`BUILTIN` の並び (`next_genre`) が変わる変更 (新ジャンルの追加) では、ジャンル省略の曲・
+  連続再生の並びの変化は `verify.sh` の連続再生の曲で見る。
