@@ -4317,18 +4317,15 @@ fn wind_chime_is_smooth() {
     let mut bad = vec![];
     for g in GENRES.into_iter().filter(|&g| g != Genre::Chiptune) {
         for track in ["chime_up", "chime_down"] {
-            // ユーロビートはブレイクが無いので下降は出ない。上昇は落ちサビ・ブリッジの頭だけなので、それが稀な型
-            // (漸進型・グルーヴ型は 1 割前後の落ちサビだけ) は 120 曲まで探し、落ちサビを使わない漸進型 (proghouse) には無い
-            let form = &g.def().form;
+            // ユーロビートはブレイクが無いので下降は出ない。上昇は落ちサビ・ブリッジの頭だけなので、漸進型 (どちらも
+            // 使わない) には無く、グルーヴ型 (2 割前後の落ちサビだけ) は 120 曲まで探す
             let Some((seed, s)) = (1..=120u64)
                 .map(|seed| (seed, generate(g, seed, &Options::default())))
                 .find(|(_, s)| s.tracks.iter().any(|t| t.name == track))
             else {
-                let no_quiet = form.shape == form::Shape::Progressive
-                    && form.dance.as_ref().is_some_and(|d| d.quiet == 0.0);
                 assert!(
                     (g == Genre::Eurobeat && track == "chime_down")
-                        || (track == "chime_up" && no_quiet),
+                        || (track == "chime_up" && g.def().form.shape == form::Shape::Progressive),
                     "{g:?}: {track} が無い"
                 );
                 continue;
