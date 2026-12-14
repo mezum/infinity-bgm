@@ -1,0 +1,506 @@
+//! melodicdubstep 専用のテスト (tests/sound.rs から移した) と、共通のテストが読む基準 (`LIMITS`)
+
+use super::super::common::*;
+use super::super::sound::*;
+use super::Limits;
+use crate::compose::*;
+use std::collections::BTreeSet;
+
+pub(super) const LIMITS: Limits = Limits {
+    // ダブステップ (メロディック寄り) は短調が主 (docs/genres.md「ダブステップ」)。長調は 3 割
+    minor_max: 0.85,
+    // キックのキレ: 控えめ: -6.3 → -6.4、-10.4 → -9.2、415 → 340
+    kick: Some((-3.0, -9.9, 355.0)),
+    ..Limits::DEFAULT
+};
+
+/// ダブステップらしい音 (docs/sound_design.md「ダブステップ」): ドロップのキックはハーフタイム (1 拍目は毎小節、2・4 拍目の
+/// 頭には無い)、3 拍目のスネア (clap のトラック) は毎小節で他の拍には無い。ビルドは 4 つ打ち (全拍にキック) のまま。
+/// ウォブルベースのフィルタの LFO の周期は 1/4・1/4T・1/8・1/8T・1/16・1/16T・1/32 だけで、ドロップでは 2 種類以上を
+/// 切り替え、3 連を含む。周期の切り替えはどれも前後の周期で割り切れる拍位置 (LFO の位相が飛ばない)。5 曲のドロップで
+/// 3 連・1/16 以下がそれぞれ時間の 3 割以上、小節の途中 (半小節・1 拍) の切り替えがある。ヴァースのウォブルは
+/// 1/4・1/4T・1/8 だけで、時間で平均した周期はドロップの 1.5 倍以上 (ドロップで速くなる)。
+/// ウォブル・リードの 4 kHz 以上は全体の -12 dB 以下 (中高域を刺さらせない)
+#[test]
+fn melodicdubstep_sound() {
+    use crate::score::SectionKind as K;
+    let mut bad = vec![];
+    let mut share: BTreeMap<i32, f64> = BTreeMap::new();
+    let mut unit: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut vshare: BTreeMap<i32, f64> = BTreeMap::new();
+    for &seed in &SEEDS {
+        let s = generate(Genre::MelodicDubstep, seed, &Options::default());
+        let (kick, n) = beat_hist(&s, "kick", &[K::Drop]);
+        if kick.get(&0) != Some(&n) || kick.contains_key(&4) || kick.contains_key(&12) {
+            bad.push(format!("{seed}: ドロップのキック {kick:?} / {n} 小節"));
+        }
+        let (snare, n) = beat_hist(&s, "clap", &[K::Drop]);
+        if snare.get(&8) != Some(&n) || snare.len() != 1 {
+            bad.push(format!("{seed}: ドロップのスネア {snare:?} / {n} 小節"));
+        }
+        let (bk, n) = beat_hist(&s, "kick", &[K::Build]);
+        if n > 0
+            && [0, 4, 8]
+                .iter()
+                .any(|b| bk.get(b).is_none_or(|&c| c + 1 < n))
+        {
+            bad.push(format!("{seed}: ビルドのキック {bk:?} / {n} 小節"));
+        }
+        // ウォブルの周期の env (ドロップは 4 小節ごとの段)。切り替えの位置は前後の周期で割り切れる (位相が飛ばない)
+        let mut rates = BTreeSet::new();
+        let t = s.tracks.iter().find(|t| t.name == "bass").unwrap();
+        for c in t
+            .clips
+            .iter()
+            .filter(|c| c.param.as_deref() == Some("filter.lfo_period"))
+        {
+            let env = &s.clips[&c.clip].env.as_ref().unwrap().0;
+            let at = (c.at.bar - 1) as f64 * 4.0 + c.at.beat - 1.0;
+            for w in env.windows(2) {
+                let (x, y) = (w[0], w[1]);
+                let whole = |q: f32| {
+                    let r = (at + x.0) / q as f64;
+                    (r - r.round()).abs() < 1e-3
+                };
+                if x.0 == y.0 && x.1 != y.1 && !(whole(x.1) && whole(y.1)) {
+                    bad.push(format!(
+                        "{seed}: 拍 {} で {} → {} (位相が飛ぶ)",
+                        at + x.0,
+                        x.1,
+                        y.1
+                    ));
+                }
+            }
+            let drop = s
+                .sections
+                .iter()
+                .any(|x| x.kind == K::Drop && (x.at..x.at + x.bars).contains(&c.at.bar));
+            let verse = s.sections.iter().any(|x| {
+                // (落ちサビもヴァースの種類なので名前で分ける)
+                x.kind == K::Verse
+                    && x.name.starts_with("verse")
+                    && (x.at..x.at + x.bars).contains(&c.at.bar)
+            });
+            if verse {
+                for w in env.windows(2).filter(|w| w[1].0 > w[0].0) {
+                    let r = (w[0].1 * 1000.0).round() as i32;
+                    *vshare.entry(r).or_insert(0.0) += w[1].0 - w[0].0;
+                }
+            }
+            if drop {
+                for w in env.windows(2).filter(|w| w[1].0 > w[0].0) {
+                    let r = (w[0].1 * 1000.0).round() as i32;
+                    rates.insert(r);
+                    *share.entry(r).or_insert(0.0) += w[1].0 - w[0].0;
+                }
+                for w in env.windows(2).filter(|w| w[1].0 == w[0].0) {
+                    let pos = (at + w[0].0) % 4.0;
+                    *unit
+                        .entry(if pos == 0.0 {
+                            "小節"
+                        } else if pos == 2.0 {
+                            "半小節"
+                        } else {
+                            "1 拍"
+                        })
+                        .or_insert(0) += 1;
+                }
+            }
+        }
+        let ok = [1000, 667, 500, 333, 250, 167, 125];
+        if rates.len() < 2
+            || rates.iter().any(|r| !ok.contains(r))
+            || !rates.iter().any(|r| [667, 333, 167].contains(r))
+        {
+            bad.push(format!("{seed}: ドロップのウォブルの周期 {rates:?}"));
+        }
+    }
+    // ドロップのレートの分布 (時間の割合): 3 連 (1/4T・1/8T・1/16T) と 1/16 以下がそれぞれ 3 割以上、
+    // 小節の途中 (半小節・1 拍) の切り替えがある
+    let total: f64 = share.values().sum();
+    let pct = |rs: &[i32]| rs.iter().map(|r| share.get(r).unwrap_or(&0.0)).sum::<f64>() / total;
+    let names = [
+        (1000, "1/4"),
+        (667, "1/4T"),
+        (500, "1/8"),
+        (333, "1/8T"),
+        (250, "1/16"),
+        (167, "1/16T"),
+        (125, "1/32"),
+    ];
+    for (r, name) in names {
+        print!(
+            "{name}: {:.1} % ",
+            share.get(&r).unwrap_or(&0.0) / total * 100.0
+        );
+    }
+    println!("\n切り替え {unit:?}");
+    // ヴァースのウォブル: 遅いレート (1/4・1/4T・1/8) だけで、時間で平均した周期はドロップより長い (ドロップで速くなる)
+    let vtotal: f64 = vshare.values().sum();
+    let mean = |m: &BTreeMap<i32, f64>| {
+        m.iter().map(|(r, t)| *r as f64 * t).sum::<f64>() / m.values().sum::<f64>().max(1e-9)
+    };
+    print!("ヴァース: ");
+    for (r, name) in names {
+        print!(
+            "{name}: {:.1} % ",
+            vshare.get(&r).unwrap_or(&0.0) / vtotal.max(1e-9) * 100.0
+        );
+    }
+    println!(
+        "\n平均の周期 ヴァース {:.0} / ドロップ {:.0} (1/1000 拍)",
+        mean(&vshare),
+        mean(&share)
+    );
+    if vtotal == 0.0
+        || vshare.keys().any(|r| ![1000, 667, 500].contains(r))
+        || mean(&vshare) < mean(&share) * 1.5
+    {
+        bad.push(format!("ヴァースのウォブル {vshare:?}"));
+    }
+    let (trip, fast) = (pct(&[667, 333, 167]), pct(&[250, 167, 125]));
+    println!(
+        "3 連 {:.1} %、1/16 以下 {:.1} %",
+        trip * 100.0,
+        fast * 100.0
+    );
+    if trip < 0.3 || fast < 0.3 || !unit.contains_key("半小節") || !unit.contains_key("1 拍") {
+        bad.push(format!(
+            "3 連 {trip:.2}、1/16 以下 {fast:.2}、切り替え {unit:?}"
+        ));
+    }
+    for pat in crate::compose::genre::melodicdubstep::DROP_RATES {
+        let segs = crate::compose::genre::melodicdubstep::segments(pat);
+        if segs.iter().map(|x| x.0).sum::<f32>() != 16.0 {
+            bad.push(format!("{pat}: 4 小節でない"));
+        }
+    }
+    let s = generate(Genre::MelodicDubstep, SEEDS[0], &Options::default());
+    let (idx, hf) = track_hf(
+        &s,
+        &[
+            "bass", "sub", "lead", "brk", "bongo", "chords", "clap", "hat",
+        ],
+    );
+    let of = |t: &str| &hf[idx.iter().position(|&i| s.tracks[i].name == t).unwrap()];
+    let (bass, sub) = (of("bass"), of("sub"));
+    println!(
+        "bass: 200 Hz〜2 kHz {:.1} dB (全体比)、sub との比 {:+.1} dB、<200 {:.1} dB",
+        db_ratio(bass.mid(), bass.total),
+        db_ratio(bass.mid(), sub.total),
+        db_ratio(bass.below200, bass.total)
+    );
+    // ウォブルの中音域 (うなり) はサブの全体より 5 dB 以上小さくしない (前は -7.4 dB)
+    if db_ratio(bass.mid(), sub.total) < -5.0 {
+        bad.push(format!(
+            "bass の中音域 {:.1} dB",
+            db_ratio(bass.mid(), sub.total)
+        ));
+    }
+    for t in ["brk", "bongo", "chords", "clap", "hat"] {
+        let h = of(t);
+        println!(
+            "{t}: >4k {:.1} / 3.2〜8k の山 {:+.1} dB",
+            h.ratio_db(4000.0),
+            h.peak_3k8k()
+        );
+    }
+    for t in ["bass", "lead"] {
+        let h = of(t);
+        let r4 = h.ratio_db(4000.0);
+        println!(
+            "{t}: >4k {r4:.1} / >2k {:.1} / 3.2〜8k の山 {:+.1} dB",
+            h.ratio_db(2000.0),
+            h.peak_3k8k()
+        );
+        if r4 > -12.0 || h.peak_3k8k() > 0.0 {
+            bad.push(format!(
+                "{t}: 4 kHz 以上 {r4:.1} dB、山 {:+.1} dB",
+                h.peak_3k8k()
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ダブステップの形 (20 曲、docs/genres.md「ダブステップ」): 136〜144 BPM、短調系 (3 度が短い) が 5 割以上、転調しない、
+/// セットアップ 8 小節と 8 小節単位のセクション。他ジャンル用のハーフタイムの演出 (ドロップの half time・アウトロの half time)
+/// は使わない。ドロップのベースはウォブルのパターン、最後のドロップにリード・コード・パッド・サブが揃う。
+/// ジャングル・ダブの要素: どの曲もドロップにスネアのゴーストノート、ブレイクビーツ風のフィル・ボンゴ・コードの飛ばしは
+/// 15 曲以上、確率で入る要素 (密な刻み・シャッフル・スカンク・サイレン・リース) は 2 曲以上。
+/// 曲構造 (docs/structure.md 3.13): ヴァースのベースは呼びかけと応答のウォブル (`dub_wob_call*`、深さ 2 oct 未満) で
+/// 15 曲以上に鳴り、16 小節のドロップは前半と後半でベースの型が違う
+#[test]
+fn melodicdubstep_shape() {
+    use crate::score::SectionKind;
+    let mut bad = vec![];
+    let mut minor = 0;
+    let mut seen: BTreeMap<&str, u64> = BTreeMap::new();
+    let n = 20;
+    for seed in 1..=n {
+        let s = generate(Genre::MelodicDubstep, seed, &Options::default());
+        let bpm = s.tempo[0].bpm;
+        if !(136.0..=144.0).contains(&bpm) {
+            bad.push(format!("{seed}: {bpm} BPM"));
+        }
+        minor += (s.key[0].scale.semis(2) == 3) as u64;
+        if s.key.len() != 1 {
+            bad.push(format!("{seed}: 転調 {}", s.key.len() - 1));
+        }
+        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+            bad.push(format!("{seed}: セクションの長さ"));
+        }
+        if let Some(x) = s.sections.iter().find(|x| x.name.contains("half time")) {
+            bad.push(format!("{seed}: ハーフタイムの演出 {}", x.name));
+        }
+        let wob: BTreeSet<String> = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "bass")
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.param.is_none())
+            .filter(|c| {
+                s.sections
+                    .iter()
+                    .any(|x| x.kind == SectionKind::Drop && x.at == c.at.bar)
+            })
+            .map(|c| c.clip.clone())
+            .collect();
+        if wob
+            .iter()
+            .any(|c| !c.starts_with("bass_wob") && c != "dub_wob_chop")
+        {
+            bad.push(format!("{seed}: ドロップのベース {wob:?}"));
+        }
+        // 曲構造に合わせたベースの型: ヴァースは呼びかけと応答のウォブル、16 小節のドロップは前半と後半で型が違う。
+        // ヴァースの深さはドロップより浅い
+        let bass_at = |bar: u32| -> Vec<String> {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == "bass")
+                .flat_map(|t| &t.clips)
+                .filter(|c| c.param.is_none() && c.at.bar == bar)
+                .map(|c| c.clip.clone())
+                .collect()
+        };
+        let depth_at = |bar: u32| -> Option<f32> {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == "bass")
+                .flat_map(|t| &t.clips)
+                .find(|c| c.param.as_deref() == Some("filter.lfo_depth") && c.at.bar == bar)
+                .map(|c| s.clips[&c.clip].env.as_ref().unwrap().0[0].1)
+        };
+        for x in &s.sections {
+            match x.kind {
+                SectionKind::Verse => {
+                    let v = bass_at(x.at);
+                    if !v.iter().all(|c| c.starts_with("dub_wob_call")) {
+                        bad.push(format!("{seed}: {} のベース {v:?}", x.name));
+                    }
+                    *seen.entry("ヴァースのウォブル").or_insert(0) += !v.is_empty() as u64;
+                    if depth_at(x.at).is_none_or(|d| d >= 2.0) {
+                        bad.push(format!("{seed}: {} の深さ {:?}", x.name, depth_at(x.at)));
+                    }
+                }
+                SectionKind::Drop if x.bars >= 16 => {
+                    let (h1, h2) = (bass_at(x.at), bass_at(x.at + 8));
+                    if h1.is_empty() || h2.is_empty() || h1 == h2 {
+                        bad.push(format!("{seed}: {} の前半 {h1:?} / 後半 {h2:?}", x.name));
+                    }
+                }
+                _ => {}
+            }
+        }
+        // ジャングル・ダブの要素の clip (トラック, clip の名前の頭) → 曲数
+        let used = |t: &str, c: &str| {
+            s.tracks
+                .iter()
+                .filter(|x| x.name == t)
+                .flat_map(|x| &x.clips)
+                .any(|x| x.param.is_none() && x.clip.starts_with(c))
+        };
+        let in_drop = |t: &str, c: &str| {
+            s.tracks
+                .iter()
+                .filter(|x| x.name == t)
+                .flat_map(|x| &x.clips)
+                .filter(|x| x.param.is_none() && x.clip == c)
+                .any(|x| {
+                    s.sections.iter().any(|d| {
+                        d.kind == SectionKind::Drop && (d.at..d.at + d.bars).contains(&x.at.bar)
+                    })
+                })
+        };
+        if !in_drop("brk", "dub_ghost") && !in_drop("brk", "dub_ghost2") {
+            bad.push(format!("{seed}: ドロップにゴーストノートが無い"));
+        }
+        let throw = s
+            .tracks
+            .iter()
+            .filter(|x| x.name == "chords")
+            .flat_map(|x| &x.clips)
+            .any(|x| x.clip == "dub_throw_mix");
+        let reese = synth_name(&s, "bass").as_deref() == Some("DubReese");
+        for (k, on) in [
+            ("フィル", in_drop("brk", "fill_dub_brk")),
+            ("密な刻み", in_drop("brk", "dub_brk")),
+            ("シャッフル", used("hat", "dub_hat_shuf")),
+            (
+                "ボンゴ",
+                in_drop("bongo", "dub_shuffle") || in_drop("bongo", "dub_bongo"),
+            ),
+            ("スカンク", used("chords", "dchord_skank")),
+            ("飛ばし", throw),
+            ("サイレン", used("siren", "fx_dub_siren")),
+            ("リース", reese),
+        ] {
+            *seen.entry(k).or_insert(0) += on as u64;
+        }
+        let last = s
+            .sections
+            .iter()
+            .rfind(|x| x.kind == SectionKind::Drop)
+            .unwrap();
+        for t in ["lead", "chords", "pad", "sub"] {
+            let lo = (last.at - 1) as f64 * 4.0;
+            let hi = lo + last.bars as f64 * 4.0;
+            if !stats::expand(&s, t)
+                .iter()
+                .any(|e| (lo..hi).contains(&e.beat))
+            {
+                bad.push(format!("{seed}: 最後のドロップに {t} が無い"));
+            }
+        }
+    }
+    println!("短調系 {minor} / {n}");
+    if minor * 10 < n * 5 {
+        bad.push(format!("短調系 {minor} / {n}"));
+    }
+    // 確率で入る要素は 20 曲のうち 2 曲以上 (フィル・ボンゴ・飛ばしはほぼ毎曲)
+    println!("{seen:?}");
+    for (k, &c) in &seen {
+        let lo = match *k {
+            "フィル" | "ボンゴ" | "飛ばし" | "ヴァースのウォブル" => 15,
+            _ => 2,
+        };
+        if c < lo {
+            bad.push(format!("{k} {c} / {n} 曲"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ダブステップのベースを主役に (docs/sound_design.md「ダブステップ」の「ベースを主役に」、12 曲): ドロップのウォブルの
+/// 深さは 3 oct 以上。どのドロップにも応答のベース (`bass2`) の音があり、応答の音がある拍ではウォブルの入力ゲインを
+/// 閉じている。2 回目以降のドロップの応答の型 (小節の中の応答の頭の拍の組) は直前のドロップと違う。どのドロップにも
+/// ベースだけの場面 (主旋律 lead の入力ゲインを 1 小節以上閉じる) があり、ドロップの頭からの位置は曲によって 3 通り以上。
+/// ドロップの中で入力ゲインを閉じる演出 (`dub_mute_*`) はサブに掛けず、サブはドロップのどの小節でも鳴っている
+/// (打楽器を閉じる拍でも直接音が全部止まることは無い)
+#[test]
+fn melodicdubstep_bass_lead() {
+    use crate::score::SectionKind;
+    let mut bad = vec![];
+    let mut spots = BTreeSet::new();
+    for seed in 1..=12 {
+        let s = generate(Genre::MelodicDubstep, seed, &Options::default());
+        let track = |n: &str| s.tracks.iter().find(|t| t.name == n);
+        // (トラック, param) の env の配置 → (頭の拍, 閉じている区間 [x0, x1) の拍の列)
+        let closed = |n: &str| -> Vec<(f64, f64)> {
+            track(n).map_or(vec![], |t| {
+                t.clips
+                    .iter()
+                    .filter(|c| {
+                        c.param.as_deref() == Some("input") && c.clip.starts_with("dub_mute")
+                    })
+                    .flat_map(|c| {
+                        let at = (c.at.bar - 1) as f64 * 4.0;
+                        let pts = &s.clips[&c.clip].env.as_ref().unwrap().0;
+                        let mut v = vec![];
+                        let mut from = None;
+                        for w in pts.windows(2) {
+                            if w[0].1 == 1.0 && w[1].1 == 0.0 {
+                                from = Some(w[0].0);
+                            }
+                            if w[0].1 == 0.0 && w[1].1 == 1.0 {
+                                v.push((at + from.unwrap(), at + w[1].0));
+                            }
+                        }
+                        v
+                    })
+                    .collect()
+            })
+        };
+        let resp = stats::expand(&s, "bass2");
+        let sub = stats::expand(&s, "sub");
+        let bass_closed = closed("bass");
+        let lead_closed = closed("lead");
+        if !closed("sub").is_empty() {
+            bad.push(format!("{seed}: サブを閉じている"));
+        }
+        let depth: Vec<(u32, f32)> = track("bass").map_or(vec![], |t| {
+            t.clips
+                .iter()
+                .filter(|c| c.param.as_deref() == Some("filter.lfo_depth"))
+                .map(|c| (c.at.bar, s.clips[&c.clip].env.as_ref().unwrap().0[0].1))
+                .collect()
+        });
+        let mut prev: Option<BTreeSet<i64>> = None;
+        for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
+            let (lo, hi) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+            let id = format!("{seed} {}", x.name);
+            let d = depth.iter().find(|c| c.0 == x.at).map(|c| c.1);
+            if d.is_none_or(|d| d < 3.0) {
+                bad.push(format!("{id}: ウォブルの深さ {d:?}"));
+            }
+            let mine: Vec<&stats::Ev> = resp
+                .iter()
+                .filter(|e| lo <= e.beat && e.beat < hi)
+                .collect();
+            if mine.is_empty() {
+                bad.push(format!("{id}: 応答のベースが無い"));
+            }
+            for e in &mine {
+                if !bass_closed
+                    .iter()
+                    .any(|c| c.0 - 0.1 <= e.beat && e.beat < c.1)
+                {
+                    bad.push(format!(
+                        "{id}: 拍 {} の応答でウォブルが閉じていない",
+                        e.beat
+                    ));
+                }
+            }
+            // 応答の区間の頭 (小節の中の拍) の組 = 型
+            let kinds: BTreeSet<i64> = bass_closed
+                .iter()
+                .filter(|c| lo <= c.0 && c.0 < hi)
+                .map(|c| ((c.0 % 4.0) * 10.0).round() as i64)
+                .collect();
+            if prev.as_ref().is_some_and(|p| *p == kinds) {
+                bad.push(format!("{id}: 掛け合いの型が前のドロップと同じ {kinds:?}"));
+            }
+            prev = Some(kinds);
+            match lead_closed
+                .iter()
+                .find(|c| lo <= c.0 && c.0 < hi && c.1 - c.0 >= 3.9)
+            {
+                Some(c) => {
+                    spots.insert(((c.0 - lo) / 4.0).round() as i64);
+                }
+                None => bad.push(format!("{id}: ベースだけの場面が無い")),
+            }
+            for bar in 0..x.bars as usize {
+                let (a, e) = (lo + bar as f64 * 4.0, lo + bar as f64 * 4.0 + 4.0);
+                if !sub.iter().any(|n| n.beat < e && n.beat + n.dur > a) {
+                    bad.push(format!("{id}: {} 小節目にサブが無い", bar + 1));
+                }
+            }
+        }
+    }
+    println!("ベースだけの場面の位置 (ドロップの頭から) {spots:?}");
+    if spots.len() < 3 {
+        bad.push(format!("位置 {spots:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

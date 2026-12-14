@@ -10,7 +10,7 @@ fn new_preset_report() {
     println!(
         "| preset | 比べる音色 | RMS dB | 重心 Hz | アタック ms | 減衰 ms | 広がり |\n|---|---|---|---|---|---|---|"
     );
-    for (p, down, base) in NEW_PRESETS {
+    for &(p, down, base) in NEW_PRESETS {
         let a = traits(&phrase(p, down));
         let b = traits(&phrase(base, down));
         println!(

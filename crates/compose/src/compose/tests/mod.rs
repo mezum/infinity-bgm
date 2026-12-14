@@ -10,6 +10,7 @@
 mod common;
 mod digest;
 mod expression;
+mod genre;
 mod harmony;
 mod lead_layers;
 mod melody;

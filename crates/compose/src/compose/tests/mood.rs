@@ -11,37 +11,14 @@ use crate::compose::*;
 fn mood_limits() {
     let mut bad = vec![];
     // 短調の割合 (作曲の計画だけで決まるので 200 シードで見る)。トランスとユーロビートは短調寄りで自然、
-    // 他は長調系を半分以上 (docs/harmony.md 8.2)
+    // 他は長調系を半分以上 (docs/harmony.md 8.2)。上限はジャンルごとのファイル (tests/genre/<名前>.rs の `LIMITS.minor_max`)
     for g in GENRES {
         let n = 200;
         let minor = (1..=n)
             .filter(|&s| plan_for(g.def(), s, &Options::default()).scale.semis(2) == 3)
             .count() as f64
             / n as f64;
-        let hi = match g {
-            Genre::Uplifting => 0.9,
-            Genre::Eurobeat => 0.8,
-            Genre::Chiptune => 0.32,
-            // テクノは短調系が基本 (docs/genres.md「テクノ」)。長調系はミクソリディアの 1 割
-            Genre::PeakTime => 0.9,
-            // ディープハウスは短調・ドリアの m7 の響きが主 (docs/genres.md「ディープハウス」)。長調は 2 割
-            Genre::DeepHouse => 0.9,
-            // サイケデリックトランスは短調・フリギアが主 (docs/genres.md「サイケデリックトランス」)。長調は 1.5 割
-            Genre::Psytrance => 0.92,
-            // ダブステップ (メロディック寄り) は短調が主 (docs/genres.md「ダブステップ」)。長調は 3 割
-            Genre::MelodicDubstep => 0.85,
-            // シンセウェーブは短調の哀愁が主 (docs/genres.md「シンセウェーブ」)。長調・ミクソリディアは 4.5 割
-            Genre::Synthwave => 0.8,
-            // ニューディスコは長調が主 (docs/genres.md「ニューディスコ」)。ドリア・短調は 4.5 割
-            Genre::PianoHouse | Genre::NuDisco => 0.55,
-            // big room は短調が主 (docs/genres.md 3.1。2026-12-14 に長調 5.5 割 → 2.5 割)
-            Genre::Bigroom => 0.85,
-            // プログレッシブハウスは短調・ドリアが 6.5 割 (docs/genres.md「プログレッシブハウス」)
-            Genre::ProgHouse => 0.75,
-            // ハードスタイルは短調のユーフォリックが主 (docs/genres.md「ハードスタイル」)。長調は 2.5 割
-            Genre::Euphoric => 0.9,
-            Genre::JCore => 0.7,
-        };
+        let hi = super::genre::limits(g).minor_max;
         println!("{g:?}: 短調 {minor:.2} (上限 {hi})");
         if minor > hi {
             bad.push(format!("{g:?}: 短調 {minor:.2} > {hi}"));
