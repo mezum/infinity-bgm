@@ -458,13 +458,16 @@ fn pick_ct(
     prev_len: i32,
 ) -> i32 {
     let mo = st.motion;
-    // 音価と動きの対応 (`leap_long`): 前の骨格音が長い (4 分以上) なら 3〜5 度の跳躍に加点、短い (8 分未満) なら減点
-    let leap_w = if prev_len >= 4 * S16 {
-        st.leap_long
-    } else if prev_len > 0 && prev_len < 2 * S16 {
-        -st.leap_long
-    } else {
-        0.0
+    // 音価と動きの対応 (`leap_long`): 直前の音が長い (付点 4 分以上。骨格音) なら 3〜5 度の跳躍に加点、短い (8 分未満) なら
+    // 4 度以上に減点 (間の短い音が跳躍で繋ぐことになる)
+    let leap_w = |d: i32| {
+        if prev_len >= 6 * S16 && (2..=4).contains(&d) {
+            st.leap_long
+        } else if prev_len > 0 && prev_len < 2 * S16 {
+            -st.leap_long * 0.5 * (d - 2).max(0) as f64
+        } else {
+            0.0
+        }
     };
     // コードが変わった直後か (前の骨格音の高さを保つと共通音になる)
     let changed = t > 0 && h.chord_id(t) != h.chord_id(t - S16);
@@ -497,9 +500,7 @@ fn pick_ct(
             let mut s = -tw * (c as f64 - target).abs() - w * (c - prev).abs() as f64
                 + bonus
                 + rng.f() * 0.9;
-            if (2..=4).contains(&(c - prev).abs()) {
-                s += leap_w;
-            }
+            s += leap_w((c - prev).abs());
             let hold = match mo {
                 Motion::Common => c == pedal.unwrap_or(prev),
                 Motion::Guide => c == prev && changed,
@@ -563,7 +564,18 @@ fn fill_weak(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<
                 // 右のアンカーが無い (区間末尾) ときは下行気味に順次進行
                 None => c + if rng.chance(0.65) { -1 } else { 1 },
             };
+            // 音価と動きの対応: 長い (付点 4 分以上の) 骨格音の直後の弱拍は、次の骨格音の方へ 3〜5 度のコードトーンへ跳ぶ
+            let leap = (k == i && i > 0 && ns[i - 1].len >= 6 * S16 && st.leap_long > 0.0)
+                .then(|| {
+                    let d = right.map_or(1, |r| if r < c { -1 } else { 1 });
+                    (2..=4).map(|x| c + d * x).find(|&x| {
+                        h.is_ct(t, x) && right.is_none_or(|r| (r - x).abs() <= remaining)
+                    })
+                })
+                .flatten()
+                .filter(|_| rng.chance(st.leap_long));
             let next = match ns[k].fig {
+                _ if let Some(x) = leap => x,
                 Figure::Line => line(rng, c),
                 // ペダル: 音高は assign で決めた固定の音のまま
                 Figure::Pedal if left.is_some() => ns[k].step,
@@ -740,8 +752,6 @@ fn assign(
         let x = contour.height(0.0);
         (st.lo as f64 + (st.hi - st.lo) as f64 * x).round() as i32
     });
-    // 直前の音が骨格音ならその長さ (音価と動きの対応。弱拍の音を挟むか、モチーフの最初の音なら 0 = 見ない)
-    let mut last_len = 0;
     // 共通音保持の型で保つ高さ: モチーフの骨格音の位置で最も多く置ける音 (コードトーンかぶつからないテンション)。
     // 同じ数なら輪郭の始まりの高さに近い音
     let pedal = (st.motion == Motion::Common).then(|| {
@@ -764,7 +774,6 @@ fn assign(
         let s = structural(st, &ns[i], i == n - 1);
         ns[i].role = if s { Role::Chord } else { Role::Passing };
         if !s {
-            last_len = 0;
             continue;
         }
         let x = (ns[i].start - span.0) as f64 / len;
@@ -780,7 +789,8 @@ fn assign(
             cad.filter(|_| i == n - 1),
             repeat_ok,
             pedal,
-            last_len,
+            // 直前の音の長さ (音価と動きの対応。モチーフの最初の音は 0 = 見ない)
+            if i > 0 { ns[i - 1].len } else { 0 },
         );
         ns[i].step = c;
         ns[i].acc = h.alt(ns[i].start, c);
@@ -788,7 +798,6 @@ fn assign(
             ns[i].role = Role::Tension;
         }
         last = c;
-        last_len = ns[i].len;
     }
     // 応答 (末尾変化・対照) は原型と違う音型にして、問いと答えの対比を付ける
     let mut fig = *rng.weighted(st.figures);
@@ -910,12 +919,18 @@ fn add_appoggiaturas(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note]) {
 /// 変形後の音をコードに合わせ直す。骨格音が非和声音になっていれば最寄りのコードトーンへ動かし、
 /// 動いた場合は弱拍を埋め直す
 fn refit(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<i32>) {
+    refit_with(rng, st, h, ns, prev, false);
+}
+
+/// [`refit`]。`hold` (同じ音のまま繰り返すフック・リズムフェイク) は、テンションを使わない動きの型でも、強拍以外の
+/// ぶつからない音 (テンション) は動かさない
+fn refit_with(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<i32>, hold: bool) {
     let mut moved = false;
     for i in 0..ns.len() {
         let n = ns[i];
         // テンションを使う型は、同じ音形を別のコードの上に置いたときぶつからない音ならテンションとして保つ
         // (同じ音形を進行の上で繰り返す)。テンションが移した先でコードトーンかぶつかる音なら骨格音として扱う
-        let keep = st.motion.tensions()
+        let keep = (st.motion.tensions() || (hold && !is_strong(st, n.start)))
             && tension_ok(h, n.start, n.step)
             && (st.motion != Motion::Penta || penta(h, n.step));
         if n.role == Role::Tension && !keep {
@@ -1092,7 +1107,7 @@ pub(crate) fn phrase(
             Contrast => motif(rng, st, h, t, last, other, cad, avoid),
             Hook => {
                 let mut v = shift(&base, t, 0);
-                refit(rng, &hold(st), h, &mut v, last);
+                refit_with(rng, st, h, &mut v, last, true);
                 v
             }
             Fake => fake(rng, st, h, &base, t, last),
@@ -1109,16 +1124,6 @@ pub(crate) fn phrase(
     }
     polish(rng, st, h, &mut line, at, bars * BAR);
     (line, base)
-}
-
-/// 同じ音のまま繰り返すときの合わせ直し方: コードトーンでない音も、構成音と半音でぶつからないテンションなら保つ
-fn hold(st: &Style) -> Style {
-    let motion = if st.motion == Motion::Penta {
-        Motion::Penta
-    } else {
-        Motion::Tension
-    };
-    Style { motion, ..*st }
 }
 
 /// リズムフェイク: 原型の音高の並びを保ち、リズムだけ変える。同じ音数でリズムの違う型を選び、無ければ
@@ -1167,7 +1172,7 @@ fn fake(
             ..*s
         };
     }
-    refit(rng, &hold(st), h, &mut v, prev);
+    refit_with(rng, st, h, &mut v, prev, true);
     v
 }
 

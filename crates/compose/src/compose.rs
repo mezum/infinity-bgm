@@ -2192,7 +2192,9 @@ fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
                 .map(|n| mel_pitch(p, mt, n))
                 .max()
         };
-        let higher = win_top(&mut line.iter()) > win_top(&mut idx.iter().map(|&i| &mt.notes[i]));
+        // 仕上げの前 (移した音そのもの) でも上がる
+        let old = win_top(&mut idx.iter().map(|&i| &mt.notes[i]));
+        let higher = win_top(&mut line.iter()) > old && win_top(&mut moved.iter()) > old;
         if higher && top > rest && p.root + top <= 96 && top - low <= 24 && !runs {
             for (&i, n) in idx.iter().zip(moved) {
                 mt.notes[i] = n;
@@ -2587,12 +2589,15 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 };
                 let mut v: Vec<Note> = vec![];
                 let mut d = prefs[0];
+                // 8 分以上の音の数と、そのうち和音にできた数
+                let (mut long, mut hit) = (0, 0);
                 for &&m in &ns {
                     let len = m.end().min(chord_end(m.start)) - m.start;
                     if len < S16 || !in_beats(m.start) {
                         continue;
                     }
                     let m = Note { len, ..m };
+                    long += (m.len >= 2 * S16) as i32;
                     let ok = |st: i32, iv: &dyn Fn(i32) -> bool| {
                         h.alt(m.start, st) == 0 && fits(&m, st, iv)
                     };
@@ -2601,6 +2606,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                         .find(|&&x| ok(m.step + x, &parallel))
                     {
                         d = nd;
+                        hit += (m.len >= 2 * S16) as i32;
                         v.push(Note {
                             step: m.step + d,
                             acc: 0,
@@ -2612,10 +2618,15 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                             && ok(l.step, &hold)
                     }) {
                         last.len += m.len;
+                        hit += (m.len >= 2 * S16) as i32;
                     }
                 }
-                out[0].extend(v);
-                continue;
+                // 和音にできない音 (同じ音のまま進行の上で繰り返すフックのテンション) が 3 割を超えるときは、ほぼ全部和音の
+                // 型にせず、選んだ音だけの型にする
+                if hit * 10 >= long * 7 {
+                    out[0].extend(v);
+                    continue;
+                }
             }
             let mut cands: Vec<(i32, Note, Vec<i32>)> = vec![];
             for (i, &&n) in ns.iter().enumerate() {
@@ -3557,8 +3568,16 @@ fn layer_copies(b: &mut Builder, p: &Plan) {
                 let last = p.secs.iter().rposition(|x| x.part == Drop)
                     == p.secs.iter().position(|x| std::ptr::eq(x, s));
                 let from = if last { s.at } else { s.at + s.bars / 2 };
-                // 同じモチーフを繰り返し (loop) で置くジャンルは、後半の頭をまたぐ繰り返しの後半の分だけ重ねる
-                if p.genre.arrange.lead_loops {
+                // 同じモチーフを繰り返し (loop) で置くジャンル (テクノと、主題に同じ音のままの反復 `Op::Hook` があるジャンル) は、
+                // 後半の頭をまたぐ繰り返しの後半の分だけ重ねる
+                let hooks = p
+                    .genre
+                    .theme
+                    .style
+                    .forms
+                    .iter()
+                    .any(|f| f.contains(&melody::Op::Hook));
+                if p.genre.arrange.lead_loops || hooks {
                     for pl in lead.iter().filter(|pl| pl.at.bar < from && pl.loops > 1) {
                         let len = (b.clips[&pl.clip].body_len() / 4.0).round() as u32;
                         let skip = (from - pl.at.bar).div_ceil(len.max(1));
