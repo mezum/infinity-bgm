@@ -1,0 +1,66 @@
+# ステップ型 LFO (`step`) の見本: 16 分で刻む段の値をシンセの変調に掛ける (README「ステップ型 LFO (`step`)」)。
+# stab: カットオフ + レゾナンスを 16 分で刻み、5 小節目からセクションのカットオフの掃引 (filter.cutoff のオートメーション) を重ねる
+#   (step は加算の変調なので、掃引の上で刻みが続く)。
+# pad: 音量のゲート (値 0 = 開き、-1 = 閉じ。depth 1 で 1 + 値 倍)。
+title: Step LFO
+genre: peaktime
+seed: 1
+bars: 8
+
+tempo:
+  - { at: 1, bpm: 128 }
+
+key:
+  - { at: 1, root: A, scale: minor }
+
+chords:
+  - { at: 1, prog: "1 | 6 | 4 | 5 | 1 | 6 | 4 | 5" }
+
+clips:
+  four:
+    notes: x x x x
+  stab:
+    notes: "[1 3 5]:16 [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5] [1 3 5]"
+  padbar:
+    notes: "[1 3 5]:1"
+  sweep:
+    env: 0=300 16=2400
+
+tracks:
+  - name: kick
+    inst: { type: drum, kind: kick }
+    volume: 0.55
+    clips:
+      - { clip: four, at: 1, loop: 8 }
+
+  - name: stab
+    inst:
+      type: synth
+      osc: saw
+      unison: 3
+      attack: 0.003
+      decay: 0.12
+      sustain: 0.6
+      release: 0.08
+      filter: { mode: lp, cutoff: 500, reso: 0.3 }
+      step: { values: [1, 0, 0.4, 0, 1, 0, 0.7, 0.2, 1, 0, 0.4, 0, 0.8, 0.3, 0.6, 0] }
+      mods:
+        - { src: step, dst: cutoff, depth: 2 }
+        - { src: step, dst: reso, depth: 0.4 }
+    volume: 0.22
+    fx:
+      - { type: duck, source: kick, depth: 0.5, release: 0.2 }
+    clips:
+      - { clip: stab, at: 1, loop: 8, follow: chord }
+      - { clip: sweep, at: 5, param: filter.cutoff }
+
+  - name: pad
+    inst:
+      type: synth
+      preset: warm_pad
+      step: { glide: 0.15, values: [0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, -1] }
+      mods:
+        - { src: step, dst: amp, depth: 1 }
+    volume: 0.18
+    clips:
+      - { clip: padbar, at: 1, loop: 8, follow: chord }

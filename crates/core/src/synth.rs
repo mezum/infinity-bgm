@@ -76,6 +76,8 @@ pub enum ModSrc {
     Keytrack,
     /// ノートごとの乱数 (-1〜1、シード由来で決定的)
     Random,
+    /// ステップ型 LFO (`step` の段の値。曲頭からの拍で 1 段 `step.rate` 拍ずつ進む)
+    Step,
 }
 
 /// モジュレーションの出力先。depth の単位は README 参照
@@ -98,6 +100,8 @@ pub enum ModDst {
     Decay,
     /// ユニゾンのデチューン幅 (detune × (1 + depth × 入力) 倍、0 未満は 0)。env2 で発音の頭だけ広げる
     Detune,
+    /// フィルタのレゾナンス (reso に加算、0〜1 に制限)
+    Reso,
 }
 
 /// モジュレーション割り当て 1 本 (`{ src: lfo1, dst: pitch, depth: 0.3 }`)
@@ -301,7 +305,8 @@ leaf_field!(
     EnvCurve,
     LfoWave,
     bool,
-    Vec<i32>
+    Vec<i32>,
+    Vec<f32>
 );
 
 impl Field for Option<Preset> {
@@ -444,9 +449,40 @@ patch_struct!(
         lfo1: LfoParams = LfoParams::default(),
         lfo2: LfoParams = LfoParams::default(),
         /// モジュレーション割り当て
-        mods: Vec<ModRoute> = vec![]
+        mods: Vec<ModRoute> = vec![],
+        /// ステップ型 LFO (`mods` の `src: step` で使う)
+        step: StepParams = StepParams::default()
     }
 );
+
+patch_struct!(
+    /// ステップ型 LFO。段の値を曲頭からの拍で 1 段 rate 拍ずつ読む (len 段で一巡。16 分 × 16 段なら 4/4 の小節の頭で 1 段目)
+    StepParams, StepPatch, always [] {
+        /// 1 段の長さ (拍。0.25 = 16 分)
+        rate: f32 = 0.25,
+        /// 使う段の数 (1〜16)
+        len: u32 = 16,
+        /// 段の頭で前の段から移る長さ (段の長さに対する割合。0 でもクリック避けに 4 ms は均す)
+        glide: f32 = 0.0,
+        /// 段の値 (-1〜1 の目安。16 個まで、足りない段は 0)
+        values: Vec<f32> = vec![]
+    }
+);
+
+impl StepParams {
+    /// 平らなパラメータの名前 (`rate`・`len`・`glide`・`v0`〜`v15`) の値
+    fn get(&self, name: &str) -> Option<f32> {
+        match name {
+            "rate" => Some(self.rate),
+            "len" => Some(self.len as f32),
+            "glide" => Some(self.glide),
+            _ => {
+                let i: usize = name.strip_prefix('v')?.parse().ok()?;
+                Some(self.values.get(i).copied().unwrap_or(0.0))
+            }
+        }
+    }
+}
 
 patch_struct!(
     FilterParams, FilterPatch, always [] {
@@ -489,7 +525,7 @@ patch_struct!(
     }
 );
 
-plain_serde!(FilterParams, EnvParams, LfoParams);
+plain_serde!(FilterParams, EnvParams, LfoParams, StepParams);
 
 impl Serialize for SynthParams {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -1769,6 +1805,7 @@ impl SynthParams {
             "env2" => self.env2.get(rest),
             "lfo1" => self.lfo1.get(rest),
             "lfo2" => self.lfo2.get(rest),
+            "step" => self.step.get(rest),
             _ => None,
         }
     }
@@ -2425,6 +2462,13 @@ pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
     let max = desc.iter().filter(|d| d.name.ends_with(".src")).count();
     if p.mods.len() > max {
         return Err(format!("mods は {max} 本までです ({} 本)", p.mods.len()));
+    }
+    let steps = desc.iter().filter(|d| d.name.starts_with("step.v")).count();
+    if p.step.values.len() > steps {
+        return Err(format!(
+            "step.values は {steps} 個までです ({} 個)",
+            p.step.values.len()
+        ));
     }
     let mut m = ParamMap::defaults(desc);
     let text = |s: &str| Value::Text(s.into());

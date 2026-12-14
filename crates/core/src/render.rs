@@ -2041,6 +2041,12 @@ mod tests {
                 depth: 0.1,
             });
         }
+        // ステップ型 LFO の値 (step.*) も音に効くように
+        p.mods.push(ModRoute {
+            src: ModSrc::Step,
+            dst: ModDst::Cutoff,
+            depth: 1.0,
+        });
         p.filter.mode = crate::synth::FilterMode::Lp;
         let synth = Instrument::Synth(p.clone());
         let drum = Instrument::Drum(DrumParams::default());
@@ -2081,10 +2087,11 @@ mod tests {
                 assert_eq!(play(&mut *a), play(&mut *b), "{}", d.name);
             }
         }
-        // シンセの数値のプロパティ 39・使っている mods の depth 2、ドラムの PARAMS
-        assert_eq!(names.len(), 39 + 2 + DrumParams::PARAMS.len());
+        // シンセの数値のプロパティ 39・使っている mods の depth 3・ステップ型 LFO 19、ドラムの PARAMS
+        assert_eq!(names.len(), 39 + 3 + 19 + DrumParams::PARAMS.len());
         for n in [
-            "mods.2.depth",
+            "mods.3.depth",
+            "step.v16",
             "mods.0.src",
             "filter.mode",
             "osc",
@@ -2096,6 +2103,31 @@ mod tests {
         for n in ["swell", "kick.f", "kind", "var_gain"] {
             assert_eq!(param_index(&drum, n), None, "{n}");
         }
+    }
+
+    /// ステップ型 LFO の譜面の書式: 書いたものだけ読み書きし、段の値は 16 個まで
+    #[test]
+    fn step_lfo_yaml() {
+        use crate::synth::{ModSrc, SynthParams};
+        let y = "{preset: techno_stab, step: {rate: 0.5, glide: 0.1, values: [1, 0, 0.5]}, \
+                 mods: [{src: step, dst: reso, depth: 0.3}]}";
+        let p: SynthParams = serde_saphyr::from_str(y).unwrap();
+        assert_eq!((p.step.rate, p.step.len, p.step.glide), (0.5, 16, 0.1));
+        assert_eq!(p.mods[0].src, ModSrc::Step);
+        let m = crate::synth::synth_map(&p).unwrap();
+        assert_eq!(m.get("step.v2"), Some(&ibgm_sdk::Value::Num(0.5)));
+        assert_eq!(m.get("step.v3"), Some(&ibgm_sdk::Value::Num(0.0)));
+        assert_eq!(m.get("step.rate"), Some(&ibgm_sdk::Value::Num(0.5)));
+        let back: SynthParams =
+            serde_saphyr::from_str(&serde_saphyr::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+        // step を書かない音は書き出しにも出ない
+        let plain: SynthParams = serde_saphyr::from_str("{preset: techno_stab}").unwrap();
+        assert!(!serde_saphyr::to_string(&plain).unwrap().contains("step"));
+        let mut many = p.clone();
+        many.step.values = vec![0.0; 17];
+        let e = crate::synth::synth_map(&many).unwrap_err();
+        assert!(e.contains("16 個まで"), "{e}");
     }
 
     /// 組み込みの音源の選択肢の並びが、譜面の enum の並び (`as usize`) と同じ綴り (`synth::option` が位置で引く)
