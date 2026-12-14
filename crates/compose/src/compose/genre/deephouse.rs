@@ -79,7 +79,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             half_draw: true,
             break32: false,
             epic_bridge: false,
-            quiet: 0.0,
+            quiet: 0.25,
             valleys: &[
                 (Valley::Groove16, 0.45),
                 (Valley::Br8, 0.35),
@@ -251,9 +251,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             kick: 0.5,
             backbeat: Backbeat::Clap,
             hat_tone: 0.45,
-            hat_vol: 0.26,
+            hat_vol: 0.3,
             hat_lp: 11000.0,
-            ohat_vol: 0.12,
+            ohat_vol: 0.2,
             notch: false,
         },
         // ディープハウス: 強め (59.4 / 60.9 %)。ベース・パーカッション (リム・コンガ)・スタブにも同じグルーヴを掛ける

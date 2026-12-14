@@ -32,7 +32,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     // 明るい長調が主 (泣きの短調も)
     scales: &[(Scale::Major, 0.55), (Scale::Minor, 0.45)],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
-    master_volume: 1.2,
+    // 歌もの型 (2026-12-14) で密なセクション (サビ・大サビ) の割合が増えたぶん少し下げる (seed 37 が -13.8 dBFS だった)
+    master_volume: 1.15,
     themes: &[
         ("festival", 2.5),
         ("fantasy", 2.0),

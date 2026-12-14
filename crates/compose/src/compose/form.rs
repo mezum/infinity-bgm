@@ -369,7 +369,8 @@ fn shallow(v: Valley, brk: u32) -> Spec {
 /// 漸進型 (テクノ・プログレッシブハウス・サイケデリックトランス): ヴァースで層を積み、ビルド無しで山 (ドロップ) へ。
 /// 山の後は浅い谷 (キックを残したヴァースか 8 小節のブレイク) からまた山へ。ビルドとギャップは最後の山の前だけ。
 /// `DanceForm` の読み方: `arcs` の `Three` = 山 3 つ (他は 2 つ)・`Rising` = 最初の山が 8 小節・`Epic` = 最後の谷の
-/// ブレイクが 16 小節。`valleys` は [`shallow`]。`build16`・`double`・`tail_verse`・`outro16` は break/drop 型と同じ
+/// ブレイクが 16 小節。`valleys` は [`shallow`]。`quiet` = 最後の山の前をビルドでなく 8 小節の落ちサビに。
+/// `build16`・`double`・`tail_verse`・`outro16` は break/drop 型と同じ
 fn progressive(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
     use Arc::*;
     let d = g.form.dance.as_ref().expect("漸進型は dance の確率を持つ");
@@ -386,7 +387,12 @@ fn progressive(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
             f.push(shallow(*r.weighted(d.valleys), brk));
         }
         if last {
-            f.push((Build, len(r, d.build16), Var::Plain));
+            // 時々、谷の後を 8 小節の落ちサビ (主題を鍵盤で) にして、ビルドの代わりに山へ持っていく
+            if d.quiet > 0.0 && r.chance(d.quiet) {
+                f.push((Quiet, 8, Var::Plain));
+            } else {
+                f.push((Build, len(r, d.build16), Var::Plain));
+            }
             f.push((Drop, 16, Var::Plain));
             if r.chance(d.double) {
                 f.push((Drop, 16, Var::Plain));
@@ -404,7 +410,7 @@ fn progressive(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
 }
 
 /// グルーヴ型 (ハウス系): キックとベースのグルーヴを保ったまま、ヴァース (フックの無いグルーヴ) と山 (フックが戻る
-/// ドロップ) を交互に。ビルド・フェイクドロップ・ギャップを使わず、谷は 8 小節のブレイクかヴァース。
+/// ドロップ) を交互に。ビルド・フェイクドロップ・ギャップを使わず、谷は 8 小節のブレイクかヴァース (最後の山の前は `quiet` の確率で 8 小節の落ちサビ)。
 /// `DanceForm` の読み方: `arcs` の `Three` = 山 3 つ・`Early` = イントロの直後に山 (山 2〜3 つ)・`Rising` = 最初の山が
 /// 8 小節・他は山 2 つ。`valleys` は [`shallow`] (ブレイクは 8 小節だけ)。`verse16`・`double`・`tail_verse`・`outro16` は同じ
 fn groove(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
@@ -423,7 +429,12 @@ fn groove(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
     };
     for k in 0..peaks {
         if k > 0 {
-            f.push(shallow(*r.weighted(d.valleys), 8));
+            // 最後の山の前は時々 8 小節の落ちサビ (主題を鍵盤で。ハウスの定番)
+            if k + 1 == peaks && d.quiet > 0.0 && r.chance(d.quiet) {
+                f.push((Quiet, 8, Var::Plain));
+            } else {
+                f.push(shallow(*r.weighted(d.valleys), 8));
+            }
         } else if arc != Early {
             f.push((Verse, len(r, d.verse16), Var::Plain));
         }

@@ -4236,6 +4236,27 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         Outro => ending::dance_outro(b, p, s, backbeat, pad),
         ThemeA | ThemeB => unreachable!(),
     }
+    // 漸進型・グルーヴ型のビルドを通らない山の前: ヴァース / ブレイクの最後の 4 小節を短いスネアロールで山へ
+    // (4 分 → 8 分 → 16 分 → 32 分。ライザーは使わない)。最後の小節のフィルの代わり
+    if matches!(s.part, Verse | Break)
+        && next == Some(Drop)
+        && n >= 8
+        && matches!(g.form.shape, form::Shape::Progressive | form::Shape::Groove)
+    {
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "snare") {
+            t.clips
+                .retain(|c| !(c.param.is_none() && c.clip == "fill" && c.at.bar == e - 1));
+        }
+        let a = e - 4;
+        let roll = roll(b, 4);
+        b.put("snare", &roll, a, 4);
+        b.ramp("snare", "volume", a, 4, 0.12, 0.3, false);
+        b.ramp("snare", "fx.filter.cutoff", a, 4, 300.0, 4000.0, true);
+        if e <= p.bars {
+            b.hold("snare", "volume", e, 0.26);
+            b.hold("snare", "fx.filter.cutoff", e, 200.0);
+        }
+    }
 }
 
 fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mut Rng) {

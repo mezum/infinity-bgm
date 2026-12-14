@@ -88,7 +88,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             half_draw: true,
             break32: false,
             epic_bridge: false,
-            quiet: 0.0,
+            quiet: 0.2,
             valleys: &[
                 (Valley::Br8, 0.45),
                 (Valley::Groove8, 0.35),
@@ -262,9 +262,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             kick: 0.5,
             backbeat: Backbeat::Clap,
             hat_tone: 0.7,
-            hat_vol: 0.16,
+            hat_vol: 0.22,
             hat_lp: 0.0,
-            ohat_vol: 0.17,
+            ohat_vol: 0.21,
             notch: false,
         },
         // ニューディスコ: 軽め (54.7 / 56.3 %)。16 分のハット・パーカッション・ギターのカッティング (ベースとキックは

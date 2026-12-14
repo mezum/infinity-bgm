@@ -78,7 +78,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             half_draw: true,
             break32: false,
             epic_bridge: false,
-            quiet: 0.0,
+            quiet: 0.25,
             valleys: &[
                 (Valley::Br8, 0.5),
                 (Valley::Groove8, 0.2),
