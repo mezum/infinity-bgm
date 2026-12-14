@@ -45,8 +45,8 @@ cargo test --release                   # 全クレートのテスト
 
 ### 組み込みの音源・エフェクトの場所 (`plugins/`) と配布物
 
-組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ・ドラムは、本体に埋め込まず、起動時に `plugins/ibgm/builtin/builtin.wasm` を読む
-(第三者のプラグインと同じ手順。下の「データのプリセット・キット」)。探す場所は順に:
+組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ・ドラムは、本体に埋め込まず、起動時に `plugins/builtin/{名前}/{名前}.wasm` (1 つ 1 ファイル。`plugins/builtin/eq/eq.wasm` など) を読む
+(第三者のプラグインと同じ手順。下の「データのプリセット・キット」)。1 つを差し替えるにはそのファイルを置き換える。探す場所は順に:
 
 1. `--plugin-dir DIR` で足した場所 (何回でも書ける。書いた順)
 2. カレントディレクトリの `plugins/`
@@ -54,8 +54,8 @@ cargo test --release                   # 全クレートのテスト
 
 - 同じ名前が複数の場所にあるときの動作は決めていない (今は先に見つけたものを使う)。`--no-default-plugins` で 2・3 を探さない (`--plugin-dir` だけ)。
   どちらのオプションも全部のコマンド (`gui`・`play`・`render`・`mix`・`generate`・`bench`) で使える。
-- 組み込みが見つからないと、探した場所を並べたエラーで止まる。実行ファイルの横以外 (カレントディレクトリの `plugins/ibgm/` など) から読んだときは、
-  起動時に標準エラーへ `プラグイン: 組み込みを … から読みました (実行ファイルの横の … のものではありません)` を 1 行出す。
+- 組み込みが見つからないと、探した場所と無いものの名前を並べたエラーで止まる。実行ファイルの横以外 (カレントディレクトリの `plugins/builtin/` など) から読んだときは、
+  起動時に標準エラーへ `プラグイン: 組み込み N 個を … から読みました (実行ファイルの横の … のものではありません)` を 1 行出す。
 - リポジトリ直下で `cargo run` すれば 2 で見つかる。別のカレントディレクトリから `target/release/infinity-bgm` を起動するときは、先に
   `cargo xtask plugins` (target/release・target/debug に `plugins` を置く。macOS・Linux はリポジトリの `plugins/` へのリンク、Windows は写し) を 1 回。
   Windows では `plugins/` を更新したら (git pull の後など) もう一度流す。
@@ -896,8 +896,8 @@ mods:
 同じ場所の `*.wasm` は WASM のエフェクト・音源で、譜面の `type: 作者名/プラグイン名/名前` で使える (見本は `crates/plugins/fx-gain` と
 [`examples/plugins/example/basic/gain.wasm`](examples/plugins/example/basic/gain.wasm))。プラグインにはファイル・ネットワーク・時刻を渡さない。
 止まった (パニック・時間切れ) プラグインはその後ずっと無音になる。書き方は `docs/plugins.md` 3.5。
-組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/ibgm/builtin/builtin.wasm`) で動く。
-作者名 `ibgm` は公式 (組み込み) の予約名で、このフォルダの `.wasm` だけは名前に接頭辞が付かない (`type: eq`・`type: synth`)。組み込みのエフェクト・音源のソース
+組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。入口は `crates/wasm-builtin/src/bin/{名前}.rs`) で動く。
+作者名の位置の `builtin` は組み込みの予約名で、このフォルダの `.wasm` だけは名前に接頭辞が付かない (`type: eq`・`type: synth`)。組み込みのエフェクト・音源のソース
 (`crates/fx`・`crates/dsp`・`crates/sdk`・`crates/osc`・`crates/synth`・`crates/plugins`) を変えたら `cargo xtask wasm` で作り直してコミットする (要るもの: `rustup target add wasm32-unknown-unknown`。
 作り直し忘れはテスト `wasm_builtin_matches_source` が捕まえる)。テストは、リポジトリの `plugins/` を読む (`ibgm-core` の feature `test-util`。カレントディレクトリに依らない)。
 

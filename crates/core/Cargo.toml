@@ -10,7 +10,7 @@ test-util = []
 [dependencies]
 ibgm-sdk.workspace = true
 ibgm-dsp.workspace = true
-# WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM はリポジトリの plugins/ibgm/builtin/)
+# WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM はリポジトリの plugins/builtin/{名前}/)
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 serde.workspace = true
 serde-saphyr.workspace = true

@@ -2,6 +2,8 @@
 
 **2026-12-11 に推奨案 A (4 クレート) で実施済み (6 章)**。1〜5 章は実施前の案で、`src/…` のパスと行数は分割前のもの。
 2026-12-14 に `live` (`src/live.rs`・`src/bin/live.rs`) をルートから `crates/xtask` へ移した (`cargo live` はそのまま。docs/live.md)。以下の `live` の記述はその前のもの。
+2026-12-14 に `crates/wasm-builtin` (組み込みの WASM の元。ネイティブではビルドしない) を lib 1 つから bin 21 個 (`src/bin/{名前}.rs`、1 プラグイン 1 ファイル) に変えた
+(docs/plugins.md 4.1.34)。`ibgm-fx` のモジュールはそのために `pub`。
 計測日: 2026-12-11、Apple M4 (10 コア)、cargo 1.100.1。行数は 2026-12-11 の main (ff29f12) 時点。
 
 ## 1. 現状

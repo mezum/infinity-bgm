@@ -107,7 +107,7 @@ fn main() -> ExitCode {
             format!("が足りません (無いもの: {})", missing.join(", "))
         };
         eprintln!(
-            "エラー: 組み込みの音源・エフェクト (ibgm/builtin/*.wasm) {what}。探した場所:\n{}\n\
+            "エラー: 組み込みの音源・エフェクト (builtin/{{名前}}/{{名前}}.wasm) {what}。探した場所:\n{}\n\
              実行ファイルの横に plugins/ フォルダを置くか、--plugin-dir で場所を指定してください \
              (開発中はリポジトリ直下で起動するか、cargo xtask plugins で target/ に置く)",
             if list.is_empty() {

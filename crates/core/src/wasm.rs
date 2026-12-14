@@ -74,7 +74,7 @@ impl Kind {
 /// 組み込みの音源で、登録簿には入れないもの (譜面の `type: synth` は本体が譜面の型から作る。docs/plugins.md 4.1.30)
 pub(crate) const HIDDEN: &[&str] = &["synth", "drum"];
 
-/// 組み込みの音源 (`plugins/ibgm/builtin/` の WASM。中身は crates/wasm-builtin、`cargo xtask wasm` が作る)。
+/// 組み込みの音源 (`plugins/builtin/{名前}/{名前}.wasm`。入口は crates/wasm-builtin/src/bin/、`cargo xtask wasm` が作る)。
 /// 見つからなければ main が起動時に止めるので、ここに来るのはテストだけ
 fn builtin_inst(name: &str) -> &'static dyn InstrumentKind {
     crate::plugins::wasm_kinds()
@@ -83,7 +83,7 @@ fn builtin_inst(name: &str) -> &'static dyn InstrumentKind {
             Kind::Inst(i) if i.name() == name => Some(*i),
             _ => None,
         })
-        .expect("組み込みの WASM の音源 (plugins/ibgm/builtin/)")
+        .expect("組み込みの WASM の音源 (plugins/builtin/{名前}/)")
 }
 
 /// 組み込みの WASM のシンセ
@@ -789,20 +789,34 @@ mod tests {
         }
     }
 
-    /// 組み込みの WASM が材料のソースから作り直してある (`plugins/ibgm/builtin/builtin.src` に `cargo xtask wasm` が書いたハッシュと、
+    /// 組み込みと見本の WASM が材料のソースから作り直してある (`.wasm` ごとに、横の `.src` に `cargo xtask wasm` が書いたハッシュと、
     /// 今のソースのハッシュが同じ)。計算の中身の変更も捕まえる
     #[test]
     fn wasm_builtin_matches_source() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let file = root.join(xtask::BUILTIN_HASH);
-        let h = xtask::builtin_src_hash(&root).unwrap();
-        let saved = std::fs::read_to_string(&file).unwrap_or_default();
-        assert_eq!(
-            saved.trim(),
-            h,
-            "組み込みの WASM の材料 ({}) が変わっています。cargo xtask wasm を流して plugins/ibgm/builtin/ をコミットしてください",
-            xtask::BUILTIN_SRC.join("・")
+        let mut stale = vec![];
+        for (wasm, src) in xtask::wasm_files() {
+            let h = xtask::src_hash(&root, &src).unwrap();
+            let saved =
+                std::fs::read_to_string(root.join(xtask::src_file(&wasm))).unwrap_or_default();
+            if saved.trim() != h {
+                stale.push(format!("{wasm} (材料: {})", src.join("・")));
+            }
+        }
+        assert!(
+            stale.is_empty(),
+            "WASM の材料が変わっています。cargo xtask wasm を流して作り直したものをコミットしてください:\n{}",
+            stale.join("\n")
         );
+        // 入口 (crates/wasm-builtin/src/bin/) と xtask の一覧が揃っている (一覧に無い入口は置かれない)
+        let mut bins: Vec<String> = std::fs::read_dir(root.join("crates/wasm-builtin/src/bin"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().replace(".rs", ""))
+            .collect();
+        bins.sort();
+        let mut names: Vec<&str> = xtask::BUILTINS.iter().map(|b| b.0).collect();
+        names.sort();
+        assert_eq!(bins, names);
     }
 
     /// 256 ずつ run で (制御ブロックごとに mid_freq の set と control)。many なら出来事を欄 (MAX_EVENTS) より多くして、
@@ -893,7 +907,7 @@ mod tests {
         // WASM でない
         assert!(load(b"not wasm", Some("me/pk/")).is_err());
         // 組み込み (接頭辞なしの名前) を第三者として読むと拒否
-        let builtin = include_bytes!("../../../plugins/ibgm/builtin/builtin.wasm");
+        let builtin = include_bytes!("../../../plugins/builtin/eq/eq.wasm");
         assert!(load(builtin, Some("me/pk/")).is_err());
         assert!(
             same_minor("0.1.0", "0.1.7")
