@@ -8,6 +8,7 @@
 //!   ドラム音源の `reverse: true` は音長ぶんを合成して後ろから読むので、音長の終わりのサンプルでちょうど切れる
 //! - clip 名は `fx_` で始める (4 小節グリッドの検査では飾りとして扱う)
 
+use super::form::Shape;
 use super::{Builder, Family, Part, Plan, Rng};
 use crate::GenreDef;
 use crate::score::{Clip, Curve, Follow, NoteSeq, Placement, Pos, Token};
@@ -363,7 +364,15 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
             continue;
         }
         if i > 0 {
-            let imp = importance(prev, s.part);
+            let mut imp = importance(prev, s.part);
+            // 漸進型・グルーヴ型の山はビルドの後 (漸進型の最後の山) だけ大きく迎え、他はブレイク明けと同じ短い吸い込み
+            // (リバースキック・クラップ・シンバルのどれか。インパクト・サブドロップ・アップリフターは使わない)
+            if s.part == Part::Drop
+                && matches!(g.form.shape, Shape::Progressive | Shape::Groove)
+                && prev != Some(Part::Build)
+            {
+                imp = 2;
+            }
             let prev_bars = p.secs[i - 1].bars;
             boundary(b, &mut rng, g, imp, s.part, a, after_kime, prev_bars);
         }

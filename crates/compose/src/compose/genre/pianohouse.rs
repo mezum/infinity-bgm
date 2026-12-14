@@ -51,6 +51,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         qa: 0.0,
     },
     form: FormDef {
+        shape: super::Shape::Groove,
         intro: (0.2, 0.5, 0.3),
         gap: 0.25,
         gap_fills: &[
@@ -59,32 +60,29 @@ pub(super) const DEF: GenreDef = GenreDef {
             (GapFill::Swell, 0.3),
         ],
         long_swell: false,
+        // グルーヴ型: ピアノのフックが戻る山 2〜3 つ。谷は 8 小節のブレイク (ピアノの主題) が主
         dance: Some(DanceForm {
             arcs: &[
-                (Arc::Two, 0.35),
-                (Arc::Three, 0.2),
-                (Arc::Early, 0.25),
-                (Arc::Rising, 0.1),
-                (Arc::Epic, 0.1),
+                (Arc::Two, 0.3),
+                (Arc::Three, 0.35),
+                (Arc::Early, 0.2),
+                (Arc::Rising, 0.15),
             ],
             verse16: 0.7,
-            build16: 0.1,
-            fake: 0.05,
+            build16: 0.0,
+            fake: 0.0,
             double: 0.15,
             // 最後の山の後の余韻: グルーヴに戻してからアウトロ
-            tail_verse: 0.2,
+            tail_verse: 0.25,
             outro16: 0.6,
             half_draw: true,
             break32: false,
-            epic_bridge: true,
-            quiet: 0.25,
+            epic_bridge: false,
+            quiet: 0.0,
             valleys: &[
-                (Valley::Br8, 0.3),
-                (Valley::Br16, 0.15),
-                (Valley::Groove8, 0.15),
-                (Valley::Groove16, 0.1),
-                (Valley::Bridge8, 0.15),
-                (Valley::FakeBuild, 0.05),
+                (Valley::Br8, 0.5),
+                (Valley::Groove8, 0.2),
+                (Valley::Groove16, 0.3),
             ],
         }),
         intros: &[

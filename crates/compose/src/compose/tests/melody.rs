@@ -68,6 +68,13 @@ fn melody_quality() {
             // 決まる (連打のスタブ、分散和音のフック、4 音の音階のフック)。乱高下・音階だけの曲を弾く目安として広めに見る
             let (same_hi, rhythm_hi) = if hook { (0.5, 0.6) } else { (0.35, 0.5) };
             let (step_lo, run_hi) = if hook { (0.05, 0.35) } else { (0.1, 0.15) };
+            // 漸進型 (form.rs の `progressive`) はビルド (順次で上がる vox のロングトーン) が最後の山の前の 1 回だけなので、
+            // 2 度の割合は主題のフック (反復と跳躍) でほぼ決まる。下限はフック寄りと同じに
+            let step_lo = if g.def().form.shape == form::Shape::Progressive {
+                0.05
+            } else {
+                step_lo
+            };
             let checks = [
                 ("音数", m.notes > 60),
                 // 強拍の倚音 (2 度上から解決する非和声音) を意図して入れるので 1 割強は許す。

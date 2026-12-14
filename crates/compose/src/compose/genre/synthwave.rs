@@ -60,6 +60,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         qa: 0.8,
     },
     form: FormDef {
+        shape: super::Shape::Song,
         // 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)
         intro: (0.25, 0.6, 0.15),
         gap: 0.25,
@@ -71,31 +72,25 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         // 16 分のリバースシンバルは吸い込みに聞こえないので半拍以上に (他のジャンルの譜面を変えないためシンセウェーブだけ)
         long_swell: true,
+        // 歌もの型: A メロは 8 小節が主 (遅いので 5:00 に収める)。間奏は 6 割、大サビへは落ちサビ・C メロ・間奏 → B メロ
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.3),
                 (Arc::Three, 0.2),
-                (Arc::Early, 0.25),
-                (Arc::Rising, 0.2),
-                (Arc::Epic, 0.05),
+                (Arc::Early, 0.2),
+                (Arc::Epic, 0.3),
             ],
-            verse16: 0.7,
-            build16: 0.1,
-            fake: 0.05,
-            double: 0.3,
+            verse16: 0.3,
+            build16: 0.0,
+            fake: 0.0,
+            double: 0.15,
             tail_verse: 0.0,
             outro16: 0.4,
             half_draw: true,
             break32: false,
             epic_bridge: true,
-            quiet: 0.2,
-            valleys: &[
-                (Valley::Br8, 0.35),
-                (Valley::Br16, 0.15),
-                (Valley::Groove8, 0.2),
-                (Valley::Bridge8, 0.15),
-                (Valley::FakeBuild, 0.1),
-            ],
+            quiet: 0.0,
+            valleys: &[(Valley::Br8, 0.6), (Valley::Groove8, 0.4)],
         }),
         intros: &[
             (IntroKind::Standard, 0.3),
@@ -673,18 +668,15 @@ const PATTERNS: &[(&str, &str)] = &[
     ("fill_sw_tom", ".:2 8:16 8 5 5 3 3 1 1@115"),
 ];
 
-/// シンセウェーブ: コーラスのパッドとアルペジオ (フィルタを開いていく) を敷き、スタブは後半から (`Hooks::verse`)
+/// シンセウェーブ: コーラスのパッドとアルペジオ (フィルタを開いていく) を敷く (`Hooks::verse`)
 fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    // ヴァースは歌もの型の A メロ。vox が主役なので、コードを置かず薄くする (パッドとアルペジオだけ)
     let k = &p.kit;
-    let (a, n, e) = (s.at, s.bars, s.end());
-    let half = n / 2;
-    let pad = "pad";
-    b.put("pad", pad, a, n);
+    let (a, n) = (s.at, s.bars);
+    b.put("pad", "pad", a, n);
     b.hold("pad", "filter.cutoff", a, 2200.0);
     b.put("arp", k.arp, a, n);
     b.sweep("arp", "filter.cutoff", a, n, 900.0, 3500.0);
-    let ca = if n > 8 { a + half } else { a };
-    b.put("chords", k.chords, ca, e - ca);
 }
 
 /// シンセウェイヴ: 長音が進行の上でテンションや共通音になる型を多めに

@@ -3673,7 +3673,14 @@ fn break_build_kick_fade() {
             seeds.len(),
             100.0 * songs as f64 / seeds.len() as f64
         );
-        if g.def().family == Family::Dance && builds == 0 {
+        // グルーヴ型はビルドを使わず、歌もの型のビルド相当は B メロ ("B melo")
+        if g.def().family == Family::Dance
+            && matches!(
+                g.def().form.shape,
+                form::Shape::DropBreak | form::Shape::Progressive
+            )
+            && builds == 0
+        {
             bad.push(format!("{g:?}: ブレイク明けのビルドが無い"));
         }
         samples.extend(sample.map(|seed| (g, seed)));

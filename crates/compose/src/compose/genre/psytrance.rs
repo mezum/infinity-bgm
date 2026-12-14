@@ -59,6 +59,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         qa: 0.0,
     },
     form: FormDef {
+        shape: super::Shape::Progressive,
         // DJ 向けにイントロを長めに (16 小節が多い)
         intro: (0.1, 0.4, 0.5),
         gap: 0.2,
@@ -68,33 +69,29 @@ pub(super) const DEF: GenreDef = GenreDef {
             (GapFill::Swell, 0.4),
         ],
         long_swell: false,
+        // 漸進型: 山 3 つが多い (8 小節ごとに層が変わる)。谷は 8 小節のブレイクとヴァース、長い溜めの最後の谷は 16 小節
         dance: Some(DanceForm {
-            // 長いブレイクとビルドの溜め (Epic) が多い。サビ頭は無し
             arcs: &[
                 (Arc::Two, 0.3),
-                (Arc::Three, 0.2),
-                (Arc::Rising, 0.15),
-                (Arc::Epic, 0.35),
+                (Arc::Three, 0.4),
+                (Arc::Rising, 0.1),
+                (Arc::Epic, 0.2),
             ],
             verse16: 0.7,
             build16: 0.35,
-            fake: 0.05,
+            fake: 0.0,
             double: 0.3,
             tail_verse: 0.0,
             outro16: 0.4,
             half_draw: true,
-            // 長いブレイク (サイケデリックトランスも 30 秒〜1 分以上。Wikipedia) を 32 小節にする
-            break32: true,
-            // ブリッジ (歌メロのハーフタイム) を使わない
+            break32: false,
             epic_bridge: false,
-            quiet: 0.1,
-            // 長いブレイクが主 (16 / 32 小節)。ハーフタイムのブリッジ (歌メロ) は使わない
+            quiet: 0.0,
             valleys: &[
-                (Valley::Br16, 0.45),
-                (Valley::Br8, 0.15),
-                (Valley::Br32, 0.15),
-                (Valley::Groove16, 0.15),
-                (Valley::FakeBuild, 0.1),
+                (Valley::Br8, 0.3),
+                (Valley::Br16, 0.2),
+                (Valley::Groove16, 0.3),
+                (Valley::Groove8, 0.2),
             ],
         }),
         // テクノ・サイケデリックトランス: フィルタを開いていく入りとドラムから積む入りが多い (レイヤーの出入りとフィルタで展開する)
@@ -110,7 +107,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             (OutroKind::BeatOnly, 0.3),
             (OutroKind::Motif, 0.15),
         ],
-        valleys: &[],
+        valleys: &[Part::Break],
     },
     rhythm: RhythmDef {
         // サイケデリックトランス: KBBB と KBB (プログレッシブ寄り)、時々 8 分裏 (プログレッシブ・サイ)。どれもキックの拍を空ける

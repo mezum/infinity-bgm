@@ -47,6 +47,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         qa: 0.0,
     },
     form: FormDef {
+        shape: super::Shape::DropBreak,
         intro: (0.3, 0.5, 0.2),
         // ドロップの直前の無音は big room のビルドの定型 (docs/genres.md 3.4)。0.45 から上げた
         gap: 0.65,

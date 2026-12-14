@@ -927,7 +927,13 @@ fn gap_keeps_tail_and_fills() {
     };
     // 各ジャンルでギャップのある最初の 2 曲 (作曲だけなので直列)。描画は曲ごとに並列
     let mut jobs = vec![];
-    for g in GENRES {
+    // 漸進型・グルーヴ型はギャップを使わない (form.rs の `variations`)
+    for g in GENRES.into_iter().filter(|g| {
+        !matches!(
+            g.def().form.shape,
+            form::Shape::Progressive | form::Shape::Groove
+        )
+    }) {
         let seeds: Vec<u64> = (1..=60u64)
             .filter(|&s| gap(g, s).is_some())
             .take(2)

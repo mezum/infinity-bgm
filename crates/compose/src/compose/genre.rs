@@ -5,7 +5,7 @@
 
 use super::Part;
 use super::ending::{IntroKind, OutroKind};
-use super::form::{Arc, DanceForm, FormDef, GapFill, Valley};
+use super::form::{Arc, DanceForm, FormDef, GapFill, Shape, Valley};
 use super::harmony::{HarmonyDef, Lift};
 use super::inversion::Inversion;
 use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};

@@ -53,6 +53,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         qa: 0.3,
     },
     form: FormDef {
+        shape: super::Shape::Progressive,
         // 長いイントロ (16 小節が多い。DJ 向け)
         intro: (0.1, 0.4, 0.5),
         // ドロップを派手に落とさないので、直前の全体の無音は少なめ
@@ -63,15 +64,14 @@ pub(super) const DEF: GenreDef = GenreDef {
             (GapFill::Kick, 0.15),
         ],
         long_swell: true,
+        // 漸進型: ゆっくり積む (ビルドは 16 小節が主)。谷はヴァース (プラックのフィルタをビルドまで続けて開く) が主で、時々ブレイク
         dance: Some(DanceForm {
             arcs: &[
-                (Arc::Two, 0.3),
-                (Arc::Three, 0.1),
-                (Arc::Early, 0.1),
-                (Arc::Rising, 0.25),
-                (Arc::Epic, 0.25),
+                (Arc::Two, 0.4),
+                (Arc::Three, 0.2),
+                (Arc::Rising, 0.1),
+                (Arc::Epic, 0.3),
             ],
-            // ヴァース・ビルドは 16 小節が主 (ゆっくり開く)
             verse16: 0.85,
             build16: 0.8,
             fake: 0.0,
@@ -79,14 +79,13 @@ pub(super) const DEF: GenreDef = GenreDef {
             tail_verse: 0.3,
             outro16: 0.8,
             half_draw: true,
-            break32: true,
+            break32: false,
             epic_bridge: false,
             quiet: 0.0,
-            // 長いブレイク (16〜32 小節) が主
             valleys: &[
-                (Valley::Br32, 0.35),
-                (Valley::Br16, 0.45),
-                (Valley::Groove16, 0.2),
+                (Valley::Br16, 0.3),
+                (Valley::Groove16, 0.55),
+                (Valley::Br8, 0.15),
             ],
         }),
         // フィルタを開く入りとドラムから積む入り

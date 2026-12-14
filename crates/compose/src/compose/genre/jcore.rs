@@ -48,6 +48,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         qa: 0.5,
     },
     form: FormDef {
+        shape: super::Shape::Song,
         intro: (0.2, 0.5, 0.3),
         gap: 0.4,
         gap_fills: &[
@@ -56,30 +57,25 @@ pub(super) const DEF: GenreDef = GenreDef {
             (GapFill::Swell, 0.2),
         ],
         long_swell: false,
+        // 歌もの型: サビ頭と落ちサビ → 大サビが多め、大サビの繰り返しも。間奏 (FM エレピの主題) は 8 割
         dance: Some(DanceForm {
             arcs: &[
-                (Arc::Two, 0.4),
+                (Arc::Two, 0.3),
                 (Arc::Three, 0.15),
-                (Arc::Early, 0.15),
-                (Arc::Rising, 0.1),
-                (Arc::Epic, 0.2),
+                (Arc::Early, 0.25),
+                (Arc::Epic, 0.3),
             ],
             verse16: 0.5,
-            build16: 0.3,
-            fake: 0.05,
+            build16: 0.0,
+            fake: 0.0,
             double: 0.35,
-            tail_verse: 0.1,
+            tail_verse: 0.0,
             outro16: 0.4,
             half_draw: true,
             break32: false,
             epic_bridge: false,
-            quiet: 0.1,
-            // FM エレピの主題のブレイク (8 / 16 小節) が主
-            valleys: &[
-                (Valley::Br16, 0.5),
-                (Valley::Br8, 0.3),
-                (Valley::Groove8, 0.2),
-            ],
+            quiet: 0.0,
+            valleys: &[(Valley::Br8, 0.8), (Valley::Groove8, 0.2)],
         }),
         intros: &[
             (IntroKind::DrumsFirst, 0.4),

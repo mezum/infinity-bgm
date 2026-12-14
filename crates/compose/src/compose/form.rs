@@ -55,13 +55,34 @@ pub(crate) enum Arc {
 
 pub(super) type Spec = (Part, u32, Var);
 
+/// 構成の型 (docs/genre_character.md 5.5「構成の型」)。ジャンルに 1 つ。ダンス系の 4 つは `DanceForm` の値を
+/// 型ごとの読み方で使う。ユーロビート・チップチューンの系統は系統の文法 (`euro`・`chip`) で、型は名前だけ
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Shape {
+    /// ビルド → ドロップの山と長い谷 (ブレイク) ([`dance`])
+    #[default]
+    DropBreak,
+    /// パートを少しずつ足し引きして上がっていく。ビルドは最後の山の前だけ ([`progressive`])
+    Progressive,
+    /// グルーヴを保ったまま抜き差しで起伏を作る。ビルド・ギャップ無し、谷は短い ([`groove`])
+    Groove,
+    /// A メロ (ヴァース)・B メロ (ビルド)・サビ (ドロップ)・間奏・落ちサビ・大サビ ([`song`]、ユーロビートは [`euro`])
+    Song,
+    /// 短い主題の繰り返し (チップチューン、[`chip`])
+    Loop,
+}
+
 /// ジャンルごとの構成の確率 ([`super::GenreDef::form`])
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FormDef {
+    /// 構成の型 (省略は break/drop)
+    #[serde(default)]
+    pub(crate) shape: Shape,
     /// 曲としてのイントロ (無し / 8 / 16 小節) の重み ([`head`])
     pub(crate) intro: (f64, f64, f64),
-    /// 山の直前のセクションの最後にギャップを付ける確率 ([`variations`])
+    /// 山の直前のセクションの最後にギャップを付ける確率 ([`variations`]。漸進型・グルーヴ型は使わない)
     pub(crate) gap: f64,
     /// ギャップのフィルの重み (弱起が無いとき。[`gap`])
     #[serde(deserialize_with = "crate::compose::leak::de")]
@@ -135,10 +156,13 @@ pub(super) fn generate(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> (Arc, V
     let dur = |f: &[Spec]| f.iter().map(|x| x.1).sum::<u32>() as f64 * 240.0 / bpm;
     let mut best: Option<(Arc, Vec<Spec>)> = None;
     for _ in 0..60 {
-        let (arc, f) = match g.family {
-            Family::Euro => euro(rng, g),
-            Family::Chip => chip(rng, g),
-            Family::Dance => dance(rng, g),
+        let (arc, f) = match (g.family, g.form.shape) {
+            (Family::Euro, _) => euro(rng, g),
+            (Family::Chip, _) => chip(rng, g),
+            (_, Shape::Progressive) => progressive(rng, g),
+            (_, Shape::Groove) => groove(rng, g),
+            (_, Shape::Song) => song(rng, g),
+            _ => dance(rng, g),
         };
         let f = variations(rng, g, f);
         // 同じ主題の山ばかりにしない: ドロップ (サビ) は 4 回まで、曲の半分まで
@@ -332,6 +356,139 @@ fn valley(r: &mut Rng, g: &'static GenreDef, arc: Arc, last: bool, f: &mut Vec<S
     false
 }
 
+/// 谷の種類 `v` を、ビルドを使わない型 (漸進型・グルーヴ型) の谷 1 つにする: ブレイク (キック抜き) は `brk` 小節、
+/// `Groove16` はヴァース 16 (2 回目以降は前半のベース・コードを抜く `variations`)、他はヴァース 8
+fn shallow(v: Valley, brk: u32) -> Spec {
+    match v {
+        Valley::Br8 | Valley::Br16 | Valley::Br32 => (Break, brk, Var::Plain),
+        Valley::Groove16 => (Verse, 16, Var::Plain),
+        _ => (Verse, 8, Var::Plain),
+    }
+}
+
+/// 漸進型 (テクノ・プログレッシブハウス・サイケデリックトランス): ヴァースで層を積み、ビルド無しで山 (ドロップ) へ。
+/// 山の後は浅い谷 (キックを残したヴァースか 8 小節のブレイク) からまた山へ。ビルドとギャップは最後の山の前だけ。
+/// `DanceForm` の読み方: `arcs` の `Three` = 山 3 つ (他は 2 つ)・`Rising` = 最初の山が 8 小節・`Epic` = 最後の谷の
+/// ブレイクが 16 小節。`valleys` は [`shallow`]。`build16`・`double`・`tail_verse`・`outro16` は break/drop 型と同じ
+fn progressive(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
+    use Arc::*;
+    let d = g.form.dance.as_ref().expect("漸進型は dance の確率を持つ");
+    let arc = *r.weighted(d.arcs);
+    let mut f = head(r, g, false);
+    // 最初のヴァース: イントロの後なら前半を引き算 (後半でベース・コードが入る。セットアップの直後はベースを続ける)
+    let first = if f.len() > 1 { Var::Strip } else { Var::Plain };
+    f.push((Verse, 16, first));
+    let peaks = if arc == Three { 3 } else { 2 };
+    for k in 0..peaks {
+        let last = k + 1 == peaks;
+        if k > 0 {
+            let brk = if last && arc == Epic { 16 } else { 8 };
+            f.push(shallow(*r.weighted(d.valleys), brk));
+        }
+        if last {
+            f.push((Build, len(r, d.build16), Var::Plain));
+            f.push((Drop, 16, Var::Plain));
+            if r.chance(d.double) {
+                f.push((Drop, 16, Var::Plain));
+            }
+        } else {
+            let short = arc == Rising && k == 0;
+            f.push((Drop, if short { 8 } else { 16 }, Var::Plain));
+        }
+    }
+    if r.chance(d.tail_verse) {
+        f.push((Verse, 8, Var::Plain));
+    }
+    f.push((Outro, len(r, d.outro16), Var::Plain));
+    (arc, f)
+}
+
+/// グルーヴ型 (ハウス系): キックとベースのグルーヴを保ったまま、ヴァース (フックの無いグルーヴ) と山 (フックが戻る
+/// ドロップ) を交互に。ビルド・フェイクドロップ・ギャップを使わず、谷は 8 小節のブレイクかヴァース。
+/// `DanceForm` の読み方: `arcs` の `Three` = 山 3 つ・`Early` = イントロの直後に山 (山 2〜3 つ)・`Rising` = 最初の山が
+/// 8 小節・他は山 2 つ。`valleys` は [`shallow`] (ブレイクは 8 小節だけ)。`verse16`・`double`・`tail_verse`・`outro16` は同じ
+fn groove(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
+    use Arc::*;
+    let d = g
+        .form
+        .dance
+        .as_ref()
+        .expect("グルーヴ型は dance の確率を持つ");
+    let arc = *r.weighted(d.arcs);
+    let mut f = head(r, g, arc == Early);
+    let peaks = match arc {
+        Three => 3,
+        Early => 2 + r.chance(0.5) as usize,
+        _ => 2,
+    };
+    for k in 0..peaks {
+        if k > 0 {
+            f.push(shallow(*r.weighted(d.valleys), 8));
+        } else if arc != Early {
+            f.push((Verse, len(r, d.verse16), Var::Plain));
+        }
+        let short = arc == Rising && k == 0;
+        f.push((Drop, if short { 8 } else { 16 }, Var::Plain));
+    }
+    if r.chance(d.double) {
+        f.push((Drop, 16, Var::Plain));
+    }
+    if r.chance(d.tail_verse) {
+        f.push((Verse, 8, Var::Plain));
+    }
+    f.push((Outro, len(r, d.outro16), Var::Plain));
+    (arc, f)
+}
+
+/// 歌もの型 (ダンス系の編曲の骨組みのまま): ヴァース = A メロ、ビルド = B メロ (スネアロールと長いライザーの無い
+/// プリコーラス。`dance_section`)、ドロップ = サビ、ブレイク = 間奏、落ちサビ、ブリッジ = C メロ。
+/// (イントロ →) A → B → サビ → (間奏) → (A) → B → サビ → 大サビへの持っていき方 → 大サビ (→ もう 1 回) → アウトロ。
+/// `DanceForm` の読み方: `arcs` の `Early` = サビ頭、`Epic` = 落ちサビ (`epic_bridge` なら 3 割で C メロ → 落ちサビ)、
+/// `Three` = C メロ、他 = 間奏 → B メロ。`valleys` は 1 番の後の間奏 (`Br*` = ブレイク 8、他 = 無し)。
+/// `verse16` (1 番の A メロ)・`double` (大サビの繰り返し)・`outro16` は同じ
+fn song(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
+    use Arc::*;
+    let d = g
+        .form
+        .dance
+        .as_ref()
+        .expect("歌もの型は dance の確率を持つ");
+    let p = Var::Plain;
+    let arc = *r.weighted(d.arcs);
+    let mut f = head(r, g, arc == Early);
+    if arc == Early {
+        f.push((Drop, 16, p));
+    }
+    f.extend([(Verse, len(r, d.verse16), p), (Build, 8, p), (Drop, 16, p)]);
+    if matches!(
+        r.weighted(d.valleys),
+        Valley::Br8 | Valley::Br16 | Valley::Br32
+    ) {
+        f.push((Break, 8, p));
+    }
+    // 2 番: A B か B だけ
+    if r.chance(0.75) {
+        f.push((Verse, 8, p));
+    }
+    f.extend([(Build, 8, p), (Drop, 16, p)]);
+    match arc {
+        Epic => {
+            if d.epic_bridge && r.chance(0.3) {
+                f.push((Bridge, 8, p));
+            }
+            f.push((Quiet, 8, p));
+        }
+        Three => f.push((Bridge, 8, p)),
+        _ => f.extend([(Break, 8, p), (Build, 8, p)]),
+    }
+    f.push((Drop, 16, p));
+    if r.chance(d.double) {
+        f.push((Drop, 16, p));
+    }
+    f.push((Outro, len(r, d.outro16), p));
+    (arc, f)
+}
+
 /// ユーロビート: イントロ → リフ → A → B → サビ → リフ → 2 番 (A B / B だけ / A A B) → サビ → (C メロ / 落ちサビ / 間奏) → 大サビ → リフ
 fn euro(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
     let p = Var::Plain;
@@ -467,7 +624,8 @@ fn variations(r: &mut Rng, g: &'static GenreDef, mut f: Vec<Spec>) -> Vec<Spec> 
         let into_peak = match g.family {
             Family::Chip => i + 1 == last_peak,
             Family::Euro => f[i + 1].0 == Drop && Some(i + 1) != last_drop,
-            _ => f[i + 1].0 == Drop,
+            // 漸進型・グルーヴ型は全体の無音で溜めない
+            _ => f[i + 1].0 == Drop && !matches!(g.form.shape, Shape::Progressive | Shape::Groove),
         };
         if into_peak && !matches!(f[i].0, Setup | Intro) && f[i].2 == Var::Plain && r.chance(p_gap)
         {
@@ -711,6 +869,28 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
             FxSpec::Delay(d) => Some(d.feedback),
             _ => None,
         });
+        // ビルドの主旋律のロール (ギャップの直前まで詰めて強く鳴る) は、リバーブの返りの量もギャップの間は半分にする
+        // (size を下げても鳴っている残響は残り、返りの多い鍵盤では「間」が埋まる。uplifting seed 3)
+        let rolled = t.clips.iter().any(|c| {
+            c.param.is_none()
+                && super::stats::is_roll(&c.clip)
+                && c.at.bar <= bar
+                && c.at.bar as f64 + b.clips[&c.clip].body_len() / 4.0 > bar as f64
+        });
+        if rolled
+            && let Some(m) = t.fx.iter().find_map(|x| match x {
+                FxSpec::Reverb(r) => Some(r.mix),
+                _ => None,
+            })
+        {
+            let h = f(m as f64 / 2.0);
+            let c = b.env(
+                &format!("gap_wet_{start}_{m}"),
+                &format!("0={m} {start}={m} {start}={h} 4.5={h} 4.5={m}"),
+                false,
+            );
+            b.auto(&name, &c, bar, "fx.reverb.mix");
+        }
         for (v, param, from) in [
             (size, "fx.reverb.size", start),
             (fb, "fx.delay.feedback", 4.0),
