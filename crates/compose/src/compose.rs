@@ -1834,12 +1834,12 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
     };
     match p.genre.family {
         Family::Dance => {
-            let st = &p.genre.hook_style.with_motion(&mut mr);
+            let th = p.genre.theme;
+            let st = &th.style.with_motion(&mut mr);
             mel.motions.push(st.motion);
             let house = p.genre.arrange.house;
-            let cad = if house { CAD_OPEN } else { CAD_TONIC };
             let drop = first(Drop).unwrap();
-            let (hook, base) = theme16(rng, st, drop.t(), CAD_HALF, cad);
+            let (hook, base) = theme16(rng, st, drop.t(), th.mid, th.end);
             let unit = st.bars * BAR;
             // 鍵盤 (ピアノ / pluck) の音: ハウスはリードがピアノなので lead に入れる
             let keys = if house { "lead" } else { "keys" };
@@ -1979,10 +1979,12 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             }
         }
         Family::Euro => {
-            // 動きの型はリフ・A メロ・サビで別々に選ぶ
+            // 動きの型はリフ・A メロ・サビで別々に選ぶ。サビが主題 (`theme`)、リフ・A/B メロはユーロビートの素材
+            use genre::eurobeat::{EURO_A, EURO_B, EURO_RIFF};
+            let th = p.genre.theme;
             let riff_st = EURO_RIFF.with_motion(&mut mr);
             let a_st = EURO_A.with_motion(&mut mr);
-            let sabi_st = EURO_SABI.with_motion(&mut mr);
+            let sabi_st = th.style.with_motion(&mut mr);
             mel.motions
                 .extend([riff_st.motion, a_st.motion, sabi_st.motion]);
             let riff_sec = first(Riff).unwrap();
@@ -2011,7 +2013,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             }
             let amelo = shift(&amelo, -a_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
-            let (sabi, _) = theme16(rng, &sabi_st, sabi_sec.t(), CAD_TONIC, CAD_TONIC);
+            let (sabi, _) = theme16(rng, &sabi_st, sabi_sec.t(), th.mid, th.end);
             // B メロ: A メロ (動きがある) とサビ (フック) の間で落ち着かせてから持ち上げる、音数の少ない上行
             let b_sec = first(BMelo).unwrap();
             let bmelo = pre_chorus(rng, &EURO_B, h, b_sec.t(), 8, first_step(&sabi), false);
@@ -2051,12 +2053,13 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             }
         }
         Family::Chip => {
-            // 動きの型は主題 A と B で別々に選ぶ
-            let chip_a = CHIP.with_motion(&mut mr);
-            let chip_b = CHIP.with_motion(&mut mr);
+            // 動きの型は主題 A と B で別々に選ぶ。B も A と同じ語法で、ループの頭 (A) へ戻るよう半終止で終える
+            let th = p.genre.theme;
+            let chip_a = th.style.with_motion(&mut mr);
+            let chip_b = th.style.with_motion(&mut mr);
             mel.motions.extend([chip_a.motion, chip_b.motion]);
             let a_sec = first(ThemeA).unwrap();
-            let (a, _) = theme16(rng, &chip_a, a_sec.t(), CAD_HALF, CAD_TONIC);
+            let (a, _) = theme16(rng, &chip_a, a_sec.t(), th.mid, th.end);
             let b_sec = first(ThemeB).unwrap();
             let (b, _) = theme16(rng, &chip_b, b_sec.t(), CAD_HALF, CAD_HALF);
             for s in &p.secs {
@@ -2070,8 +2073,15 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     // ブリッジ (主題 B と主題 A の再現の間): 再現の頭の音へ上がるシンプルな線。高さは再現に合わせる
                     Bridge => {
                         let o = oct + (p.root + 12 * oct <= 66) as i32;
-                        let v =
-                            pre_chorus(rng, &CHIP, h, s.t(), s.bars as i32, first_step(&a), false);
+                        let v = pre_chorus(
+                            rng,
+                            th.style,
+                            h,
+                            s.t(),
+                            s.bars as i32,
+                            first_step(&a),
+                            false,
+                        );
                         mel.add(
                             "lead",
                             "bridge",
@@ -2150,7 +2160,7 @@ fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
         .filter(|&i| win.contains(&mt.notes[i].start) && mt.notes[i].role != melody::Role::Pickup)
         .collect();
     // 主題 (ドロップのメロディ) を作ったスタイル。移した音をコードに合わせ直すのに使う
-    let st = p.genre.hook_style;
+    let st = p.genre.theme.style;
     let mut rng = Rng::new(p.seed, "climb-refit");
     for d in [2, 3, 4, 7] {
         // 骨格音を隣のコードトーンへ寄せ、弱拍を同じ音型で埋め直す (別の場所に置いた音と同じ扱い)

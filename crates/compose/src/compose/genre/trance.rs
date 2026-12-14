@@ -8,6 +8,7 @@ use super::{
     lead_layers,
 };
 use crate::compose::Rng;
+use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, fm_epiano_keys, rave_orch, synth};
 use crate::compose::sound::{copy_notes, fx, hp, sidechain, swap_inst};
 use crate::fx::FxSpec;
@@ -38,7 +39,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("adventure", 1.0),
     ],
     feel_energy: 0.0,
-    hook_style: &crate::compose::melody::TRANCE,
+    theme: crate::compose::melody::ThemeDef {
+        style: &TRANCE,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         intro: (0.2, 0.5, 0.3),
         gap: 0.3,
@@ -416,3 +421,55 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         copy_notes(b, p, "pad", "str", &[Break], None, false);
     }
 }
+
+pub(crate) static TRANCE: Style = Style {
+    cells: &[
+        "x-xx--x-x---x---",
+        "x--x--x-x---x.x.",
+        "x--x--x-x-x-x---",
+        "x--x--x-x--x--x-",
+        "x-x-x--x--x-x-x-",
+        "x--x--x---x-x-x-",
+        "x-x-x-x-x--x--x-",
+    ],
+    tails: &[
+        "x-x-x--x--------",
+        "x--x--x---------",
+        "x-x-x-x-x-------",
+        "x--x--x-x-------",
+    ],
+    ends: &[],
+    notes: (4, 9),
+    strong: &[0, 8],
+    max_leap: 5,
+    lo: -3,
+    hi: 7,
+    p_app: 0.25,
+    p_skip: 0.2,
+    p_repeat: 0.15,
+    max_run: 3,
+    mutate: 0.5,
+    bars: 2,
+    pickup: 0.75,
+    pickup_unit: 1,
+    pickup_lens: &[(2, 0.3), (4, 0.35), (6, 0.2), (8, 0.1), (12, 0.05)],
+    pickup_mid: 0.5,
+    contours: &[Contour::Arch, Contour::Arch, Contour::Rise, Contour::Wave],
+    climax: (0.5, 0.85),
+    forms: &[&[Same, Seq, Same, Contrast], &[Same, Tail, Same, Tail]],
+    figures: &[
+        (Figure::Line, 0.4),
+        (Figure::Arp, 0.2),
+        (Figure::Pedal, 0.15),
+        (Figure::Repeat, 0.25),
+    ],
+    p_oct: 0.15,
+    motions: &[
+        (melody::Motion::Chord, 0.3),
+        (melody::Motion::Guide, 0.15),
+        (melody::Motion::Common, 0.2),
+        (melody::Motion::Tension, 0.15),
+        (melody::Motion::Penta, 0.2),
+    ],
+    motion: melody::Motion::Chord,
+};

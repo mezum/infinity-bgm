@@ -5,6 +5,7 @@ use super::{
     GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OutroKind, Perc,
     ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, VaryDef, Voice, lead_layers,
 };
+use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, synth};
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
@@ -36,7 +37,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("sports", 0.8),
     ],
     feel_energy: 0.0,
-    hook_style: &crate::compose::melody::CHIP,
+    theme: crate::compose::melody::ThemeDef {
+        style: &CHIP,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         intro: (0.3, 0.6, 0.1),
         gap: 0.12,
@@ -254,3 +259,54 @@ fn pulse12() -> Instrument {
 fn duty_cycle() -> Instrument {
     synth(Some(Preset::ChipDutyCycle), |_| {})
 }
+
+pub(crate) static CHIP: Style = Style {
+    cells: &[
+        "x-xx-xx-x---x-x-",
+        "x---x-xxx---x---",
+        "x--xx-x-x--x--x-",
+        "x--x--x-x-xxx---",
+        "x-xxx--x--x-x---",
+        "x--x-xx-x---x-xx",
+        "x--x--x-x-x-x-x-",
+    ],
+    tails: &["x--x--x-x-------", "x-xxx-x-x-------"],
+    ends: &[],
+    notes: (5, 11),
+    strong: &[0, 4, 8, 12],
+    max_leap: 6,
+    lo: -4,
+    hi: 7,
+    p_app: 0.2,
+    p_skip: 0.2,
+    p_repeat: 0.1,
+    max_run: 3,
+    mutate: 0.4,
+    bars: 2,
+    pickup: 0.75,
+    pickup_unit: 1,
+    pickup_lens: &[(2, 0.3), (3, 0.1), (4, 0.35), (6, 0.15), (8, 0.1)],
+    pickup_mid: 0.4,
+    contours: &[Contour::Arch, Contour::Wave],
+    climax: (0.55, 0.8),
+    forms: &[
+        &[Same, Seq, Contrast, Tail],
+        &[Same, Tail, Contrast, Same],
+        &[Same, Seq, Invert, Tail],
+    ],
+    figures: &[
+        (Figure::Line, 0.45),
+        (Figure::Arp, 0.25),
+        (Figure::Pedal, 0.1),
+        (Figure::Repeat, 0.2),
+    ],
+    p_oct: 0.2,
+    // ガイドトーン (7 度を好む) は使わない: 三角波のウォーキングベース (tri_walk の 1-3-5-6) の 6 度が
+    // 旋律の 7 度と半音でぶつかる
+    motions: &[
+        (melody::Motion::Chord, 0.45),
+        (melody::Motion::Penta, 0.35),
+        (melody::Motion::Common, 0.2),
+    ],
+    motion: melody::Motion::Chord,
+};

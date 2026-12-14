@@ -45,7 +45,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("night", 1.0),
     ],
     feel_energy: -0.2,
-    hook_style: &PROG,
+    theme: crate::compose::melody::ThemeDef {
+        style: &PROG,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         // 長いイントロ (16 小節が多い。DJ 向け)
         intro: (0.1, 0.4, 0.5),

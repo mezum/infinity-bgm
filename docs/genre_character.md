@@ -612,6 +612,42 @@ grid:
 - **RMS −17〜−14 dBFS・peak −1.0 dBFS**: 3 連のキック・ガバキック・スクリーチを足す段 (⑤) で `*_loudness` を確かめる。
 - **同じ seed で同じ譜面**: 新しい乱数は専用の系列 (`Rng::new(seed, "<名前>")`) で引き、既存の系列を変えない (段 ② の (a)・③ の単位の変更を出力不変で入れるため)。
 
+### 5.5 実施の記録
+
+出力不変の下地だけを入れた (値を変える段・5.3 の決定に依る部分はまだ)。どの区切りも、`scripts/baseline.sh` の 304 ファイル、
+14 ジャンル × seed 21〜24 の `generate` の譜面、`genre_character_report` の出力が作業前 (df40c04) と一致することを確かめた
+(計測の出力は見出しの語 `hook_style` → `theme.style` の 1 行だけ違う)。
+
+**区切り 1: 主題の作り方を `GenreDef::theme` (`ThemeDef`) に** (段 ② (a))
+
+- `ThemeDef { style: &Style, mid: &[i32], end: &[i32] }` (melody.rs)。`style` がリズムの語彙 (`cells`・`tails`・`ends`)・
+  反復の構造 (`forms`)・開始の仕方 (`pickup`・`pickup_unit`・`pickup_lens`・`pickup_mid`) ほかを持ち、`mid`・`end` が
+  主題の前半 8 小節・最後の終止の音 (度数の候補)。
+- 2.2 の「後半の終止 (house だけ `CAD_OPEN`)」は正しくは `arrange.house` のジャンル = house と deephouse だった。値はそのまま写した。
+- 14 ジャンルの値:
+
+| ジャンル | `style` | `mid` | `end` |
+|---|---|---|---|
+| synthwave | `SYNTHWAVE` | 半終止 | 主音 |
+| nudisco | `DISCO` | 半終止 | 主音 |
+| deephouse | `DEEP` | 半終止 | 開いた終止 |
+| house | `HOUSE` | 半終止 | 開いた終止 |
+| techno | `TECHNO` | 半終止 | 主音 |
+| edm | `EDM` | 半終止 | 主音 |
+| trance | `TRANCE` | 半終止 | 主音 |
+| dubstep | `DUB` | 半終止 | 主音 |
+| psytrance | `PSY` | 半終止 | 主音 |
+| chiptune | `CHIP` (主題 A。B も同じ語法で終止は半終止 2 つ) | 半終止 | 主音 |
+| eurobeat | `EURO_SABI` (サビ。リフ・A/B メロは系統の素材) | 主音 | 主音 |
+| proghouse | `PROG` | 半終止 | 主音 |
+| hardstyle | `trance::TRANCE` (借用) | 半終止 | 主音 |
+| jcore | `JCORE` | 半終止 | 主音 |
+
+- 共通コードに残したもの: 主題の長さ (8 + 8 小節、`theme16`)・後半の作り方 (`vary_tail`)・アウフタクトの付け方の規則・
+  骨格音の選び方の重み・弱拍の埋め方・動きの型に合わせた輪郭の差し替え (`with_motion`)。どれも今はジャンルで変わらないので、
+  値を変える段で要るものだけ `ThemeDef` に足す。
+- データのジャンルの YAML は `hook_style:` → `theme:` (docs/plugins.md 4.1.33)。
+
 ---
 
 ## 6. 確かめていないこと (要確認)

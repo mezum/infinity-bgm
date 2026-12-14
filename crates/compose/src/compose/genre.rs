@@ -124,8 +124,8 @@ pub struct GenreDef {
     pub(crate) themes: &'static [(&'static str, f64)],
     /// 曲の勢い (題名の `Feel`) のジャンルの分の下駄
     pub(crate) feel_energy: f64,
-    /// 主題 (ドロップ・サビ・主題 A のメロディ) を作る旋律の語法 (melody.rs の `Style`)
-    pub(crate) hook_style: &'static super::melody::Style,
+    /// 主題 (ドロップ・サビ・主題 A のメロディ) の作り方 (melody.rs の `ThemeDef`)
+    pub(crate) theme: super::melody::ThemeDef,
     /// 構成の確率 (form.rs)
     pub(crate) form: FormDef,
     /// ベース・リズムの表 (rhythm.rs)

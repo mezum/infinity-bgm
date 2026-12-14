@@ -40,7 +40,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("race", 1.0),
     ],
     feel_energy: 0.7,
-    hook_style: &JCORE,
+    theme: crate::compose::melody::ThemeDef {
+        style: &JCORE,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         intro: (0.2, 0.5, 0.3),
         gap: 0.4,

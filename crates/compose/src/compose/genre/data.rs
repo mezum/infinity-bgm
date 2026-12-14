@@ -51,8 +51,8 @@ struct GenreYaml {
     #[serde(deserialize_with = "crate::compose::leak::de")]
     themes: &'static [(&'static str, f64)],
     feel_energy: f64,
-    /// 主題の旋律の語法: 組み込みのジャンルの名前で借りる
-    hook_style: String,
+    /// 主題の作り方 (語法と終止): 組み込みのジャンルの名前で借りる
+    theme: String,
     form: FormDef,
     rhythm: RhythmDef,
     harmony: HarmonyDef,
@@ -206,7 +206,7 @@ fn build(name: &str, y: GenreYaml) -> Result<&'static GenreDef, String> {
     let borrow = |n: &str, what: &str| {
         builtin(n).ok_or_else(|| format!("{what}: 組み込みのジャンル '{n}' がありません"))
     };
-    let hook_style = borrow(&y.hook_style, "hook_style")?.hook_style;
+    let theme = borrow(&y.theme, "theme")?.theme;
     let progs = match y.progs {
         Progs::Name(n) => borrow(&n, "progs")?.progs,
         Progs::Table(t) => t,
@@ -226,7 +226,7 @@ fn build(name: &str, y: GenreYaml) -> Result<&'static GenreDef, String> {
         master_volume: y.master_volume,
         themes: y.themes,
         feel_energy: y.feel_energy,
-        hook_style,
+        theme,
         form: y.form,
         rhythm: y.rhythm,
         harmony: y.harmony,
@@ -562,7 +562,7 @@ mod tests {
             "scales",
         );
         // 存在しない名前
-        bad("hook_style: trance", "hook_style: nosuch", "nosuch");
+        bad("theme: trance", "theme: nosuch", "nosuch");
         bad("progs: trance", "progs: nosuch", "nosuch");
         bad("lead_layers: trance", "lead_layers: nosuch", "nosuch");
         bad("setup_bass: bass_off", "setup_bass: nosuch", "nosuch");

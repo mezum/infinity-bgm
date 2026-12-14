@@ -8,6 +8,7 @@ use super::{
     lead_layers,
 };
 use crate::compose::Rng;
+use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
 use crate::compose::sound::{copy_notes, echo, fx, hp, sidechain, swap, track_preset};
 use crate::fx::FxSpec;
@@ -42,7 +43,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("festival", 0.8),
     ],
     feel_energy: -0.5,
-    hook_style: &crate::compose::melody::HOUSE,
+    theme: crate::compose::melody::ThemeDef {
+        style: &HOUSE,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_OPEN,
+    },
     form: FormDef {
         intro: (0.2, 0.5, 0.3),
         gap: 0.25,
@@ -460,3 +465,50 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         copy_notes(b, p, "chords", "str", &[Drop], None, false);
     }
 }
+
+pub(crate) static HOUSE: Style = Style {
+    cells: &[
+        "x-.x-.x-..x-x---",
+        "..x-.x..x---x-..",
+        "x--x--x---x--x--",
+        "x--x--x-x--x----",
+        "x-.x-.x---x--x--",
+        "--x--x--x--x-x--",
+        "x--x---x--x-x---",
+    ],
+    tails: &["x--x--x---------", "x--x--x-x-------", "--x--x--x-------"],
+    ends: &[],
+    notes: (3, 7),
+    strong: &[0, 8],
+    max_leap: 5,
+    lo: -2,
+    hi: 6,
+    p_app: 0.05,
+    p_skip: 0.2,
+    p_repeat: 0.05,
+    max_run: 2,
+    mutate: 0.6,
+    bars: 2,
+    pickup: 0.8,
+    pickup_unit: 2,
+    pickup_lens: &[(2, 0.35), (4, 0.3), (6, 0.2), (8, 0.15)],
+    pickup_mid: 0.4,
+    contours: &[Contour::Wave, Contour::Wave, Contour::Arch],
+    climax: (0.5, 0.85),
+    forms: &[&[Same, Same, Same, Tail], &[Same, Tail, Same, Keep]],
+    figures: &[
+        (Figure::Line, 0.35),
+        (Figure::Repeat, 0.4),
+        (Figure::Arp, 0.15),
+        (Figure::Pedal, 0.1),
+    ],
+    p_oct: 0.1,
+    motions: &[
+        (melody::Motion::Chord, 0.3),
+        (melody::Motion::Common, 0.3),
+        (melody::Motion::Penta, 0.2),
+        (melody::Motion::Tension, 0.1),
+        (melody::Motion::Guide, 0.1),
+    ],
+    motion: melody::Motion::Chord,
+};

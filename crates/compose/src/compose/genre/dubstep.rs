@@ -45,7 +45,11 @@ pub(super) const DEF: GenreDef = GenreDef {
     master_volume: 1.0,
     themes: &[],
     feel_energy: 0.0,
-    hook_style: &crate::compose::genre::dubstep::DUB,
+    theme: crate::compose::melody::ThemeDef {
+        style: &DUB,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         // 重ねる繋ぎに使えるよう、イントロは 8 小節が主
         intro: (0.2, 0.55, 0.25),
@@ -323,7 +327,7 @@ pub(crate) static DUB: Style = Style {
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.1,
-    motions: crate::compose::melody::DUB_MOTIONS,
+    motions: DUB_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };
 
@@ -1346,3 +1350,11 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
         b.hold("pad", "filter.cutoff", a, 2000.0);
     }
 }
+
+/// ダブステップ (メロディック): ペンタトニックと共通音
+const DUB_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
+    (crate::compose::melody::Motion::Chord, 0.3),
+    (crate::compose::melody::Motion::Penta, 0.25),
+    (crate::compose::melody::Motion::Tension, 0.2),
+    (crate::compose::melody::Motion::Common, 0.25),
+];

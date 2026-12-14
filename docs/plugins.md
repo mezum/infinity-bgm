@@ -692,7 +692,7 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 | `inversion::grammar` (135) | 枠 | 系統の判定をフラグに |
 | `rhythm::BASS`・`BACK`・`PATTERNS` (compose.rs) | 部品 (ベースの型・ドラムの刻み・コードの刻み) | 名前付きで登録 (既に名前を持っている) |
 | `rhythm::main_choices`・`sparse`・`dense`・`put_bass`・`accents`・`intro_bass` | ジャンル (重みの表) | 部品名と重み |
-| `melody::Style` (TRANCE・HOUSE・…・PSY)・`*_MOTIONS` | 部品 (旋律の語法・動きの型) | 静的な表なのでそのまま登録 |
+| `melody::Style` (TRANCE・HOUSE・…・PSY)・`*_MOTIONS` | 部品 (旋律の語法・動きの型) | 静的な表なのでそのまま登録 (4.1.33 で各ジャンルのファイルへ移し、`GenreDef::theme` から引く) |
 | `sound::choose`・`choose_layers`・`kit_of`・`kick_inst`・`instruments`・`leads` | ジャンル (音色の候補と重み) | 役割 → [(音色名, 重み)] |
 | `sound::drums`・`fx_tracks`・`perc_inst`・`bass`・`pad`・`chords`・`arp` | 部品 (トラックの作り方) + ジャンルの値 | 作り方は部品、ジャンル差は引数 |
 | `sound::lead_unit_db`・`stereo`・`swing`・`lead_alt`・`accomp_cut` | 枠 + ジャンルの値 | 基準は枠、値はジャンル |
@@ -2590,6 +2590,21 @@ WASM 段 4 で描画が 3 割弱遅くなった (4.1.30) ので、空いてい�
   リンクを解いた実体で比べるので、`target/release/plugins` がリポジトリの `plugins/` へのリンクならリポジトリ直下の `cargo run` では出ない。
   GUI の赤い行・テストの遅延初期化では出さない)。
 - **起動時間**: どのコマンドも起動時に変換するので約 0.09 秒増える (`generate`・GUI。`render` は前から払っていた)。キャッシュは入れていない (決定 19)。
+
+#### 4.1.33 主題の作り方を `GenreDef::theme` (`ThemeDef`) に (2026-12-14)
+
+docs/genre_character.md 5.2 の段 ② (a) (出力不変の載せ替え)。
+
+- `GenreDef::hook_style: &Style` を `theme: ThemeDef` にした (melody.rs)。`ThemeDef` は
+  `style` (旋律の語法 `Style`: リズムの語彙・反復の構造 `forms`・開始の仕方 `pickup*` ほか) と、主題の前半 8 小節の終止 `mid`・最後の終止 `end`。
+  - 終止はこれまで `compose_melody` の中で決めていた (`arrange.house` なら最後を `CAD_OPEN`、ユーロビートのサビは前半も `CAD_TONIC`)。
+  - ユーロビートのサビ・チップチューンの主題 A/B・ブリッジも `theme` から読む (値は前と同じ `EURO_SABI`・`CHIP`)。
+    ユーロビートのリフ・A/B メロ (`EURO_RIFF`・`EURO_A`・`EURO_B`) と、チップの主題 B の終止 (半終止 2 つ) は系統の組み立ての素材として残した。
+- melody.rs にあったジャンルの `Style` (`TRANCE`・`HOUSE`・`EDM`・`CHIP`・`EURO_*`) と `*_MOTIONS` を各ジャンルのファイルへ移した
+  (melody.rs は作り方だけ)。hardstyle は `trance::TRANCE` を借りている (前と同じ)。
+- **データのジャンルの YAML**: `hook_style: <組み込みのジャンル>` → `theme: <組み込みのジャンル>` (語法と終止の組で借りる)。
+  前は終止をデータのジャンルの `arrange.house` で決めていたので、`house: true` で `theme` に house 以外を借りる (またはその逆) と主題の最後の音が変わる。
+  見本 (`house: false`・`trance`) の曲は変わらない。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 

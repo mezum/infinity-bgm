@@ -6,6 +6,7 @@ use super::{
     Lead, Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
     TransitionDef, VaryDef, Voice, lead_layers,
 };
+use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, synth, tail, vibrato};
 use crate::compose::sound::{amp, copy_notes, echo, fx, hp, move_secs, sidechain, swap_inst};
 use crate::compose::{Builder, Plan, Rng};
@@ -38,7 +39,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("sports", 1.0),
     ],
     feel_energy: 0.5,
-    hook_style: &crate::compose::melody::EURO_SABI,
+    theme: crate::compose::melody::ThemeDef {
+        style: &EURO_SABI,
+        mid: crate::compose::melody::CAD_TONIC,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         intro: (0.15, 0.6, 0.25),
         gap: 0.25,
@@ -520,3 +525,165 @@ fn orch(b: &mut Builder) {
         (Follow::Chord, 0),
     );
 }
+
+/// シンセリフ: 16 分の粒を 8 分休符・16 分休符で区切る (docs/genres.md 4.6)。8 分は区切りの前だけ
+pub(crate) static EURO_RIFF: Style = Style {
+    cells: &[
+        "xxxx.xx.xx.xxxx.",
+        "xxx.xxx.xxx.xx.x",
+        "xx.xxx.xxx.xxxx.",
+        "xxxxxx.xxx.xxx.x",
+        "x.xxx.xxxxxx.xx.",
+        "x-xxx.xxxxx.xxx.",
+    ],
+    tails: &["xxxx.xx.xxx.x---", "xx.xxx.xxxx.x---"],
+    ends: &[],
+    notes: (10, 16),
+    strong: &[0, 4, 8, 12],
+    max_leap: 7,
+    lo: -4,
+    hi: 9,
+    p_app: 0.15,
+    p_skip: 0.45,
+    // 同音連打 (リフのリズムのフック) を少し
+    p_repeat: 0.15,
+    max_run: 3,
+    mutate: 0.15,
+    bars: 1,
+    pickup: 0.5,
+    pickup_unit: 1,
+    pickup_lens: &[(2, 0.5), (4, 0.5)],
+    pickup_mid: 0.0,
+    contours: &[Contour::Rise, Contour::Arch, Contour::Wave],
+    climax: (0.4, 0.6),
+    forms: &[&[Same, Seq, Same, Tail, Same, Seq, Same, Contrast]],
+    figures: &[
+        (Figure::Pedal, 0.3),
+        (Figure::Arp, 0.3),
+        (Figure::Line, 0.25),
+        (Figure::Repeat, 0.15),
+    ],
+    p_oct: 0.3,
+    motions: &[
+        (melody::Motion::Chord, 0.4),
+        (melody::Motion::Common, 0.3),
+        (melody::Motion::Penta, 0.3),
+    ],
+    motion: melody::Motion::Chord,
+};
+
+/// サビ (歌メロ相当)。シンセリードがユニゾンで重なる前提で、リフのように 8 分と 16 分で刻む (docs/melody.md 6.7):
+/// 8 分の連打に 16 分の対と 3+3+2 の食いを混ぜる。モチーフ内の区切りは 1 拍前後の音と短い休符で息継ぎし、
+/// 2 拍以上伸ばすのはフレーズ末 (4・8 小節目の終止) だけ (`ends`)
+pub(crate) static EURO_SABI: Style = Style {
+    cells: &[
+        "x-xx-xx-x-x-x-x-",
+        "x-x-x-x-x-xx-x-.",
+        "x-x-x-x---x-x-x-",
+        "x-x---x-x-x-x-x-",
+        "x-x-x-x-x-xx-xx-",
+        "xx-xx-x-x-x-x-x-",
+    ],
+    tails: &["x-xx-xx-x-x-x---", "x-x-x-xx-x-x-x-.", "x-x-x-xx-----..."],
+    ends: &["x-xx-xx-x-------", "x-x-xx-x--------", "x-x-x-x-x-------"],
+    notes: (7, 11),
+    strong: &[0, 4, 8, 12],
+    max_leap: 5,
+    lo: -3,
+    hi: 6,
+    p_app: 0.2,
+    p_skip: 0.25,
+    // 同音の連打 (刻み) を語法として使う。仕上げ (tidy) でコードトーンへ寄せた音が続くことがあるので、
+    // 生成時の連続は 2 音まで (曲全体の同音連続の上限 4 を守る)
+    p_repeat: 0.3,
+    max_run: 2,
+    mutate: 0.2,
+    bars: 2,
+    pickup: 0.85,
+    pickup_unit: 2,
+    // サビ頭の 1〜2 拍前から 8 分 2〜4 音で入る (docs/genres.md 4.6)。3 拍の長い弱起は、転調の前で新しいキーの
+    // 構成音へ寄せたときに同じ高さの連打が 5 音以上になるので使わない
+    pickup_lens: &[(4, 0.35), (6, 0.4), (8, 0.25)],
+    pickup_mid: 0.5,
+    contours: &[Contour::Arch],
+    climax: (0.7, 0.9),
+    forms: &[&[Same, Tail, Same, Tail], &[Same, Seq, Same, Tail]],
+    figures: &[
+        (Figure::Repeat, 0.4),
+        (Figure::Line, 0.35),
+        (Figure::Arp, 0.25),
+    ],
+    p_oct: 0.15,
+    motions: &[
+        (melody::Motion::Chord, 0.45),
+        (melody::Motion::Guide, 0.2),
+        (melody::Motion::Penta, 0.2),
+        (melody::Motion::Tension, 0.15),
+    ],
+    motion: melody::Motion::Chord,
+};
+
+pub(crate) static EURO_A: Style = Style {
+    cells: &["x-x-x-x-x-x-x---", "x-x-x-x-x---x-x-", "--x-x-x-x-x-x---"],
+    tails: &["x-x-x-x-x-------", "--x-x-x-x-------"],
+    ends: &[],
+    notes: (4, 7),
+    strong: &[0, 4, 8, 12],
+    max_leap: 3,
+    lo: -4,
+    hi: 3,
+    p_app: 0.1,
+    p_skip: 0.1,
+    p_repeat: 0.4,
+    max_run: 2,
+    mutate: 0.4,
+    bars: 2,
+    pickup: 0.7,
+    pickup_unit: 2,
+    pickup_lens: &[(2, 0.3), (4, 0.4), (6, 0.3)],
+    pickup_mid: 0.0,
+    contours: &[Contour::Wave, Contour::Descend],
+    climax: (0.2, 0.9),
+    forms: &[&[Same, Seq, Same, Tail]],
+    figures: &[(Figure::Repeat, 0.5), (Figure::Line, 0.5)],
+    p_oct: 0.0,
+    motions: &[
+        (melody::Motion::Chord, 0.4),
+        (melody::Motion::Guide, 0.3),
+        (melody::Motion::Penta, 0.3),
+    ],
+    motion: melody::Motion::Chord,
+};
+
+pub(crate) static EURO_B: Style = Style {
+    cells: &["x-x-x---x-x-x---", "x-x-x-x-x---x---", "x--x--x-x-x-x---"],
+    tails: &["x-x-x-x-x-------", "x--x--x-x-------"],
+    ends: &[],
+    notes: (3, 7),
+    strong: &[0, 4, 8, 12],
+    max_leap: 4,
+    lo: -3,
+    hi: 6,
+    p_app: 0.15,
+    p_skip: 0.2,
+    p_repeat: 0.1,
+    max_run: 2,
+    mutate: 0.3,
+    bars: 2,
+    pickup: 0.8,
+    pickup_unit: 2,
+    pickup_lens: &[(4, 0.4), (6, 0.4), (8, 0.2)],
+    pickup_mid: 0.0,
+    contours: &[Contour::Rise],
+    climax: (0.7, 0.95),
+    forms: &[&[Same, Up(1), Up(2), Tail]],
+    figures: &[
+        (Figure::Line, 0.45),
+        (Figure::Arp, 0.3),
+        (Figure::Repeat, 0.25),
+    ],
+    p_oct: 0.1,
+    // B メロ (`pre_chorus`) は骨格音の選び方を使わない
+    motions: &[(melody::Motion::Chord, 1.0)],
+    motion: melody::Motion::Chord,
+};

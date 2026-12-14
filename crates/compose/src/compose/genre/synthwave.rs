@@ -52,7 +52,11 @@ pub(super) const DEF: GenreDef = GenreDef {
     ],
     // 中くらいのテンポで流す曲 (勢いは少し低め)
     feel_energy: -0.3,
-    hook_style: &crate::compose::genre::synthwave::SYNTHWAVE,
+    theme: crate::compose::melody::ThemeDef {
+        style: &SYNTHWAVE,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         // 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)
         intro: (0.25, 0.6, 0.15),
@@ -333,7 +337,7 @@ pub(crate) static SYNTHWAVE: Style = Style {
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.1,
-    motions: crate::compose::melody::SYNTHWAVE_MOTIONS,
+    motions: SYNTHWAVE_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };
 
@@ -682,3 +686,11 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     let ca = if n > 8 { a + half } else { a };
     b.put("chords", k.chords, ca, e - ca);
 }
+
+/// シンセウェイヴ: 長音が進行の上でテンションや共通音になる型を多めに
+const SYNTHWAVE_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
+    (crate::compose::melody::Motion::Chord, 0.25),
+    (crate::compose::melody::Motion::Guide, 0.25),
+    (crate::compose::melody::Motion::Tension, 0.25),
+    (crate::compose::melody::Motion::Common, 0.25),
+];

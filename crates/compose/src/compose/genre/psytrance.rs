@@ -51,7 +51,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("cyber", 1.2),
     ],
     feel_energy: 0.0,
-    hook_style: &crate::compose::genre::psytrance::PSY,
+    theme: crate::compose::melody::ThemeDef {
+        style: &PSY,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         // DJ 向けにイントロを長めに (16 小節が多い)
         intro: (0.1, 0.4, 0.5),
@@ -345,7 +349,7 @@ pub(crate) static PSY: Style = Style {
         (Figure::Arp, 0.1),
     ],
     p_oct: 0.1,
-    motions: crate::compose::melody::PSY_MOTIONS,
+    motions: PSY_MOTIONS,
     motion: crate::compose::melody::Motion::Common,
 };
 
@@ -711,3 +715,11 @@ fn orch(b: &mut Builder) {
         (Follow::Chord, 0),
     );
 }
+
+/// サイケデリックトランス: 1 つの音高を保つ (共通音) 型が主。1 和音の持続の上で同じ音を刻んで強弱で動かす
+const PSY_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
+    (crate::compose::melody::Motion::Common, 0.45),
+    (crate::compose::melody::Motion::Chord, 0.3),
+    (crate::compose::melody::Motion::Penta, 0.15),
+    (crate::compose::melody::Motion::Tension, 0.1),
+];

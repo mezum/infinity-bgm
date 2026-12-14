@@ -41,7 +41,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("space", 1.0),
     ],
     feel_energy: 0.6,
-    hook_style: &crate::compose::melody::TRANCE,
+    theme: crate::compose::melody::ThemeDef {
+        style: &super::trance::TRANCE,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         intro: (0.2, 0.5, 0.3),
         gap: 0.4,

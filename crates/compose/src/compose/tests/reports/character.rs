@@ -480,11 +480,11 @@ fn genre_character_report() {
     println!("# genre_character_report ({n} 曲 / ジャンル)\n");
 
     // 0. 主題のリズムの型の素材 (Style の cells・tails) をジャンル間で共有している数 (静的)
-    println!("## 主題のリズムの型の素材 (hook_style の cells + tails) の共有数\n");
+    println!("## 主題のリズムの型の素材 (theme.style の cells + tails) の共有数\n");
     let cells: Vec<(Genre, BTreeSet<&str>)> = GENRES
         .iter()
         .map(|&g| {
-            let st = g.def().hook_style;
+            let st = g.def().theme.style;
             (g, st.cells.iter().chain(st.tails).copied().collect())
         })
         .collect();

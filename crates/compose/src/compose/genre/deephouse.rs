@@ -43,7 +43,11 @@ pub(super) const DEF: GenreDef = GenreDef {
     themes: &[("city", 2.5), ("cozy", 2.0), ("time", 2.0), ("nature", 1.0)],
     // 落ち着いた曲 (勢いは低め)
     feel_energy: -0.8,
-    hook_style: &crate::compose::genre::deephouse::DEEP,
+    theme: crate::compose::melody::ThemeDef {
+        style: &DEEP,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_OPEN,
+    },
     form: FormDef {
         // DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
         intro: (0.1, 0.5, 0.4),
@@ -349,7 +353,7 @@ pub(crate) static DEEP: Style = Style {
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.05,
-    motions: crate::compose::melody::DEEP_MOTIONS,
+    motions: DEEP_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };
 
@@ -714,3 +718,11 @@ fn alt_vibes() -> Instrument {
         s.voices = 6;
     })
 }
+
+/// ディープハウス: 9 度・11 度の響きとガイドトーン
+const DEEP_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
+    (crate::compose::melody::Motion::Tension, 0.3),
+    (crate::compose::melody::Motion::Guide, 0.25),
+    (crate::compose::melody::Motion::Common, 0.25),
+    (crate::compose::melody::Motion::Chord, 0.2),
+];

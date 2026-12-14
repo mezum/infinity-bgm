@@ -53,7 +53,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         ("cozy", 0.8),
     ],
     feel_energy: 0.0,
-    hook_style: &crate::compose::genre::nudisco::DISCO,
+    theme: crate::compose::melody::ThemeDef {
+        style: &DISCO,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         // DJ で繋ぐディスコ・ハウスなので 8 / 16 小節のイントロ (フィルタで開いていく入りが多い)
         intro: (0.15, 0.55, 0.3),
@@ -353,7 +357,7 @@ pub(crate) static DISCO: Style = Style {
         (Figure::Arp, 0.3),
     ],
     p_oct: 0.05,
-    motions: crate::compose::melody::DISCO_MOTIONS,
+    motions: DISCO_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };
 
@@ -731,3 +735,11 @@ fn orch(b: &mut Builder) {
         (Follow::Chord, 0),
     );
 }
+
+/// ニューディスコ: ガイドトーン (コード進行をなぞる歌メロ風) とペンタトニック
+const DISCO_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
+    (crate::compose::melody::Motion::Chord, 0.3),
+    (crate::compose::melody::Motion::Guide, 0.3),
+    (crate::compose::melody::Motion::Penta, 0.2),
+    (crate::compose::melody::Motion::Tension, 0.2),
+];

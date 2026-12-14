@@ -43,7 +43,11 @@ pub(super) const DEF: GenreDef = GenreDef {
     master_volume: 1.21,
     themes: &[],
     feel_energy: 0.0,
-    hook_style: &crate::compose::genre::techno::TECHNO,
+    theme: crate::compose::melody::ThemeDef {
+        style: &TECHNO,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+    },
     form: FormDef {
         // DJ 向けにイントロを長めに (16 小節が多い)
         intro: (0.1, 0.4, 0.5),
@@ -336,7 +340,7 @@ pub(crate) static TECHNO: Style = Style {
         (Figure::Arp, 0.15),
     ],
     p_oct: 0.1,
-    motions: crate::compose::melody::TECHNO_MOTIONS,
+    motions: TECHNO_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };
 
@@ -776,3 +780,11 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
         b.sweep("bass", "filter.cutoff", a, (n / 2).max(1), 250.0, 900.0);
     }
 }
+
+/// テクノ: 短いモチーフを進行の上で保つ型が主
+const TECHNO_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
+    (crate::compose::melody::Motion::Common, 0.35),
+    (crate::compose::melody::Motion::Penta, 0.2),
+    (crate::compose::melody::Motion::Chord, 0.3),
+    (crate::compose::melody::Motion::Tension, 0.15),
+];
