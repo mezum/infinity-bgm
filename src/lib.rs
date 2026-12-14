@@ -3,8 +3,10 @@
 //! - `score` / `synth` / `fx` / `render`: 譜面・音源・エフェクト・レンダラ (クレート `ibgm-core` の再エクスポート)
 //! - `compose`: アルゴリズム作曲 (クレート `ibgm-compose` の再エクスポート)
 //! - `stretch` / `dj` / `engine`: 時間伸縮・DJ ミキサー・再生エンジン (クレート `ibgm-player` の再エクスポート)
-//! - `ui` / `resume`: GUI・再開用の状態ファイル (このクレート。自動更新の `cargo live` は crates/xtask)
+//! - `ui` / `resume` / `genre_prefs`: GUI・再開用の状態ファイル・ジャンルの選び方の保存 (このクレート。自動更新の `cargo live` は crates/xtask)
 
+/// ジャンルの選び方の保存 (前回の選択と名前つきのプリセット)
+pub mod genre_prefs;
 /// 前回の続きから再開するための状態ファイル
 pub mod resume;
 /// GUI (AntiWebUI)
