@@ -413,12 +413,13 @@ pub(crate) fn fm_bass_round() -> Instrument {
 /// FM ストリングス: 帰還の鋸歯を浅く掛けた 2 対を 10 セント弱ずらし、少し遅い立ち上がり + ビブラート
 /// (8 分のスタブでも頭が聞こえる長さ)
 pub(crate) fn fm_strings() -> Instrument {
+    // リリースは 16 分 (175 BPM で 86 ms) より短く: 長いと前の和音の余韻が次のアタックと重なって濁る
     fm(
         "algo: 5, voices: 6, feedback: 0.35, key_scale: 0.3, vib_depth: 0.08, vib_rate: 5, \
-        op1_ratio: 1, op1_level: 0.35, op1_attack: 0.05, op1_decay: 0.5, op1_sustain: 0.7, op1_release: 0.2, \
-        op2_ratio: 1, op2_level: 1, op2_attack: 0.03, op2_decay: 0.6, op2_sustain: 0.9, op2_release: 0.2, \
-        op3_ratio: 1.005, op3_level: 0.3, op3_attack: 0.06, op3_decay: 0.5, op3_sustain: 0.7, op3_release: 0.2, \
-        op4_ratio: 1.005, op4_level: 0.9, op4_attack: 0.035, op4_decay: 0.6, op4_sustain: 0.9, op4_release: 0.2",
+        op1_ratio: 1, op1_level: 0.35, op1_attack: 0.05, op1_decay: 0.5, op1_sustain: 0.7, op1_release: 0.06, \
+        op2_ratio: 1, op2_level: 1, op2_attack: 0.03, op2_decay: 0.6, op2_sustain: 0.9, op2_release: 0.06, \
+        op3_ratio: 1.005, op3_level: 0.3, op3_attack: 0.06, op3_decay: 0.5, op3_sustain: 0.7, op3_release: 0.06, \
+        op4_ratio: 1.005, op4_level: 0.9, op4_attack: 0.035, op4_decay: 0.6, op4_sustain: 0.9, op4_release: 0.06",
     )
 }
 
