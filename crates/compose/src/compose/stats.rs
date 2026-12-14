@@ -1028,17 +1028,22 @@ fn classify_motion(ev: &[Ev], i: usize) -> NctKind {
     let step = |a: i32, b: i32| (1..=2).contains(&(a - b).abs());
     let in_bar = e.beat.rem_euclid(4.0);
     let strong = (in_bar - in_bar.round()).abs() < 1e-6 && (in_bar.round() as i32) % 2 == 0;
+    // 弱拍の短い音 (8 分以下。構成音と半音でぶつからない音は付点 8 分まで) は、前後と 2 度で繋がっていれば前後が
+    // コードトーンでなくても経過音・刺繍音 (コードに縛らない経過音。docs/melody.md 6.21、melody::tidy と同じ決まり)
+    let pc = e.midi.rem_euclid(12);
+    let rub = [1, 11].iter().any(|d| e.mask >> ((pc + d) % 12) & 1 == 1);
+    let free = !strong && (e.dur <= 0.5 + 1e-9 || (e.dur <= 0.75 + 1e-9 && !rub));
     match (p, n) {
         (Some(p), Some(n)) if step(p.midi, e.midi) && step(e.midi, n.midi) => {
             if (e.midi - p.midi).signum() == (n.midi - e.midi).signum() {
-                if !is_ct(n) && !(i + 2 < ev.len() && is_ct(&ev[i + 2])) {
+                if !free && !is_ct(n) && !(i + 2 < ev.len() && is_ct(&ev[i + 2])) {
                     NctKind::Floating
                 } else if strong || e.dur > 1.0 {
                     NctKind::AccentedPassing
                 } else {
                     NctKind::Passing
                 }
-            } else if p.midi == n.midi || is_ct(n) {
+            } else if free || p.midi == n.midi || is_ct(n) {
                 NctKind::Neighbor
             } else {
                 NctKind::Floating

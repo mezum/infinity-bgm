@@ -363,6 +363,7 @@ pub(crate) static DISCO: Style = Style {
     ],
     p_oct: 0.05,
     leap_long: 0.0,
+    step: 0.5,
     motions: DISCO_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };

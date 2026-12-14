@@ -513,6 +513,7 @@ pub(crate) static HOUSE: Style = Style {
     ],
     p_oct: 0.1,
     leap_long: 0.0,
+    step: 0.5,
     motions: &[
         (melody::Motion::Chord, 0.3),
         (melody::Motion::Common, 0.3),

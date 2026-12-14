@@ -5381,7 +5381,22 @@ pub(super) fn balance(s: &Score, st: &Stems) -> Vec<SecBal> {
     let fr_of = |f: u64| (f as usize / BAL_FRAME).min(frames);
     let mut out = vec![];
     for sec in &st.meta.sections {
-        let (a, e) = (fr_of(sec.start), fr_of(sec.end));
+        // 次のセクションの弱起 (主旋律のパートがセクションの終わりから先に入る拍) は次のセクションの主役なので、
+        // このセクションの伴奏に数えない (歌もの型の B メロの vox の終わりに入るドロップの主題の弱起など)
+        let next = Pos::bar(sec.bar + sec.bars);
+        let pk = s
+            .tracks
+            .iter()
+            .filter(|t| MAIN_ORDER.contains(&t.name.as_str()))
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.param.is_none() && c.at == next)
+            .map(|c| s.clips[&c.clip].pickup)
+            .fold(0.0, f64::max);
+        let beat = st.meta.bars.get(sec.bar as usize).map_or(0.0, |&x| {
+            (x - st.meta.bars[sec.bar as usize - 1]) as f64 / 4.0
+        });
+        let end = sec.end.saturating_sub((pk * beat) as u64);
+        let (a, e) = (fr_of(sec.start), fr_of(end));
         if e < a + 100 || (sec.end as usize) > frames * BAL_FRAME + BAL_FRAME {
             continue;
         }

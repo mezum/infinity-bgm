@@ -310,6 +310,7 @@ pub(crate) static CHIP: Style = Style {
     ],
     p_oct: 0.2,
     leap_long: 0.0,
+    step: 0.6,
     // ガイドトーン (7 度を好む) は使わない: 三角波のウォーキングベース (tri_walk の 1-3-5-6) の 6 度が
     // 旋律の 7 度と半音でぶつかる
     motions: &[

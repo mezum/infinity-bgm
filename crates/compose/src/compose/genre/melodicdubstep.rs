@@ -336,6 +336,7 @@ pub(crate) static DUB: Style = Style {
     ],
     p_oct: 0.1,
     leap_long: 0.25,
+    step: 0.6,
     motions: DUB_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };

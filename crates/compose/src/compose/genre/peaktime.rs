@@ -50,7 +50,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         end: crate::compose::melody::CAD_TONIC,
         qa: 0.0,
         line: crate::compose::melody::Line {
-            arc: 0.5,
+            arc: 0.8,
             gap_fill: 0.7,
         },
     },
@@ -342,6 +342,7 @@ pub(crate) static TECHNO: Style = Style {
     ],
     p_oct: 0.1,
     leap_long: 0.0,
+    step: 0.5,
     motions: TECHNO_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };

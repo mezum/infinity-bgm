@@ -2420,7 +2420,7 @@ pub(super) fn balance(b: &mut Builder, p: &Plan) {
         .iter()
         .map(|ts| ts.iter().flat_map(|t| bars_of(b, t)).collect())
         .collect();
-    // 0: 主旋律なし、1: lead / keys、2: vox だけ (ビルドのロングトーン。小さめの音色なのでパッドをさらに下げる)
+    // 0: 主旋律なし、1: lead / keys、2: vox だけ (ビルドのロングトーン。小さめの音色なので伴奏をさらに下げる)
     let sung: Vec<u8> = p
         .secs
         .iter()
@@ -2465,7 +2465,10 @@ pub(super) fn balance(b: &mut Builder, p: &Plan) {
         for (s, &on) in p.secs.iter().zip(&sung) {
             let db = match on {
                 0 => 0.0,
-                2 if name == "pad" => cut - 4.0,
+                // vox だけのセクション (ビルド・歌もの型の B メロ) は vox のロングトーンが小さめの音色なので、パッドをさらに
+                // 下げ、ほかの伴奏も 2 dB 深く (コード・アルペジオ・パッドの合計が vox を超えない。synthwave の B メロ)
+                2 if name == "pad" => cut - 5.0,
+                2 => cut - 2.0,
                 _ => cut,
             };
             // Side は下げない (幅を 1 倍未満にはしない)

@@ -467,6 +467,7 @@ pub(crate) static TRANCE: Style = Style {
     ],
     p_oct: 0.15,
     leap_long: 0.6,
+    step: 0.8,
     motions: &[
         (melody::Motion::Chord, 0.4),
         (melody::Motion::Guide, 0.2),

@@ -336,6 +336,7 @@ pub(crate) static SYNTHWAVE: Style = Style {
     ],
     p_oct: 0.1,
     leap_long: 0.6,
+    step: 0.8,
     motions: SYNTHWAVE_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };

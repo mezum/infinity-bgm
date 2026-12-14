@@ -187,6 +187,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | build の時のスネアロール時に、急にベース音がなくなって違和感があるので、直前にベースがあれば、細かくしないでそのまま続けていて欲しい (docs/structure.md 3.14、2026-12) | 直前にベースのあるビルド・無いビルドの数 (`build_keeps_bass --nocapture`。10 ジャンル × 12 曲で 131 / 76) | 直前のセクションの最後の小節にベースの音があるビルドは後半もベースが鳴り、無いビルドは鳴らない (`build_keeps_bass`)。10 ジャンル × 2 曲の RMS −16.6〜−14.7 dBFS・peak −1.0 |
 | dubstep のワブルベースをもっとうねりを強めにしたい。まだベースが主役になりきれていない。ベースだけで盛り上げる場面が欲しい (docs/sound_design.md「ダブステップ」の「ベースを主役に」、2026-12) | ドロップの区間のベースのエネルギーの割合・帯域別の割合・ミッドベースの重心の揺れ (`melodicdubstep_bass_report`。500 Hz〜2 kHz のベースの割合 13〜29 % → 39〜57 %、重心の標準偏差 0.63〜0.88 → 0.72〜1.07 oct) | ドロップのウォブルの深さ 3 oct 以上・どのドロップにも応答のベース・応答の拍でウォブルを閉じる・サブはドロップの全小節で鳴る・掛け合いの型が直前のドロップと違う・どのドロップにもベースだけの場面・その位置が 3 通り以上 (`melodicdubstep_bass_lead`)、既存の `melodicdubstep_sound`・`melodicdubstep_shape`・`melodicdubstep_loudness` |
 | Big Room などを聴いてみたが、主題の音の動き方が同じものが多い (docs/melody.md 6.20、2026-12) | 同じジャンルの別の曲どうしでモチーフの音程・向きの列、4 小節ごとの向き (上昇・下降・山・谷・平坦) の並び、主題の向きが一致する確率・種類・最頻の占有、跳躍の後の反対向きの 2 度・2 度の後の同じ向きの 2 度・フレーズ末の 2 度の下降・シーケンスの割合 (`theme_motion_report`。bigroom の 4 小節の平坦 74 → 36%、4 小節 × 4 の並びの一致 24.9 → 2.2%)。14 ジャンル × seed 1〜3 の RMS・peak・モノラル化と同じ seed の譜面の一致 (`motion_loudness`) | 既存の `melody_quality` (フック寄りの 2 度の下限を 0.04 に)・`climax_alignment`・`lead_harmony`・`mood_levels_keep_limits` |
+| 経過音はコードに縛られない形にしたい (docs/melody.md 6.21、2026-12) | 主題の順次・跳躍の後の反対向きの 2 度・2 度の後の同じ向きの 2 度・非和声音のうち前後とも 2 度 / 片側だけ / 繋がらない・強拍のコードトーン (`theme_motion_report`。順次 26〜49 → 31〜66%、跳躍の後の反対向きの 2 度 13〜30 → 19〜48%) | `passing_tones_free` (I の上の 8 分の G A B A G は仕上げで動かない)、`melody_quality` (音階の連続・2 度の上限を広げた)・`melody_tones_are_explained`・`mood_levels_keep_limits` |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -315,6 +316,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `rhythm_accents`
   - `pre_chorus_melody`
   - `melody_tones_are_explained`
+  - `passing_tones_free`
   - `melody_stays_in_scale`
   - `eurobeat_chorus_chops`
   - `eurobeat_verse_chops`

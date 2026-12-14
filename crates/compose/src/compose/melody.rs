@@ -54,6 +54,14 @@ pub(crate) enum Role {
 pub(crate) const REPEAT_VEL: [u8; 8] = [96, 70, 80, 92, 76, 70, 92, 74];
 /// 16 分裏の短い音 (経過音など) のベロシティ ([`REPEAT_VEL`] に無い値。旋律の指標は連打の打と区別する)
 pub(crate) const SHORT_VEL: u8 = 82;
+/// コードに縛らない経過音・刺繍音の長さの上限 (付点 8 分。コードトーンと半音でぶつかる音は 8 分まで。
+/// docs/melody.md 6.21)。これより長い非和声音は従来どおり前後のコードトーンで説明が付くものだけ
+pub(crate) const PASSING_MAX: i32 = 3 * S16;
+
+/// コードに縛らない経過音・刺繍音にしてよい長さか ([`PASSING_MAX`])
+fn free_len(h: &Harm, t: i32, step: i32, len: i32) -> bool {
+    len <= 2 * S16 || (len <= PASSING_MAX && !h.rubs(t, step))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Note {
@@ -233,6 +241,10 @@ pub(crate) struct Style {
     /// 「短い音は順次、長い音は跳躍」の強さ (0〜1。0 は音価で動きを変えない)。長い骨格音の次の骨格音は
     /// 3〜5 度の跳躍を好み、短い骨格音の次は跳躍を避け、弱拍の和音の跳躍 (`step_toward`) を減らす
     pub leap_long: f64,
+    /// 順次 (2 度) の強さ (0〜1。docs/melody.md 6.21)。骨格音は前の音から 2 度の音 (ぶつからないテンションを含む) と、
+    /// 跳躍のあとの反対向きの 2 度・2 度のあとの同じ向きの 2 度 (慣性) に加点し、跳躍に減点する。弱拍は和音の跳躍
+    /// (3 度で埋める・刺繍音の代わりの 3 度) を減らし、2 度が続いていれば同じ向きへ続ける
+    pub step: f64,
     /// 動きの型 ([`Motion`]) の重み (素材ごとに 1 つ選ぶ)
     pub motions: &'static [(Motion, f64)],
     /// 選んだ動きの型 (静的な定義では `Motion::Chord`。素材を作るときに [`Style::with_motion`] で差し替える)
@@ -484,8 +496,38 @@ fn pick_ct(
     repeat_ok: bool,
     pedal: Option<i32>,
     prev_len: i32,
+    (prev_iv, gap): (i32, i32),
 ) -> i32 {
     let mo = st.motion;
+    // 順次の規則 (`step`): 間の弱拍 (`gap` 音) を 2 度で埋めて届く音に加点 (間が無ければ 2 度、1 音なら 3 度)、届かない
+    // 跳躍に減点。直前が跳躍なら反対向きの 2 度、直前が 2 度なら同じ向きの 2 度 (慣性) にさらに加点し、同じ向きの跳躍の
+    // 連続に減点する。音域 (`lo`〜`hi`) の外へ出る音には加点しない (順次の加点で線が音域の外へ流れない)
+    let step_w = |c: i32, d: i32| {
+        let a = d.abs();
+        let mut w = if a == gap + 1 {
+            0.8
+        } else if a > gap + 1 {
+            -0.4 * (a - gap - 1) as f64
+        } else if a == 0 && gap == 0 {
+            // 隣の骨格音と同じ高さ (同音の連続) は 3 度と同じだけ減点 (2 度の加点で同音が 3 度より有利にならない)
+            -0.4
+        } else {
+            0.0
+        };
+        if prev_iv.abs() >= 3 {
+            if a == 1 && d.signum() == -prev_iv.signum() {
+                w += 0.8;
+            } else if a >= 2 && d.signum() == prev_iv.signum() {
+                w -= 1.0;
+            }
+        } else if prev_iv.abs() == 1 && d == prev_iv {
+            w += 0.5;
+        }
+        if !(st.lo..=st.hi).contains(&c) {
+            w = w.min(0.0);
+        }
+        st.step * w
+    };
     // 音価と動きの対応 (`leap_long`): 直前の音が長い (付点 4 分以上。骨格音) なら 3〜5 度の跳躍に加点、短い (8 分未満) なら
     // 4 度以上に減点 (間の短い音が跳躍で繋ぐことになる)
     let leap_w = |d: i32| {
@@ -503,8 +545,13 @@ fn pick_ct(
         let mut best: Option<(f64, i32)> = None;
         for c in (st.lo - 2)..=(st.hi + 2) {
             let ct = h.is_ct(t, c);
-            // 終止音 (cad) はコードトーンだけ
-            let tension = !ct && mo.tensions() && cad.is_none() && tension_ok(h, t, c);
+            // 終止音 (cad) はコードトーンだけ。テンションを使わない型でも、拍の頭以外では、前の音から 2 度のぶつからない音を
+            // 順次の規則 (`step`) で使う (拍の頭はハモリを重ねる骨格音なのでコードトーン)
+            let tension = !ct
+                && cad.is_none()
+                && tension_ok(h, t, c)
+                && (mo.tensions()
+                    || (st.step > 0.0 && (c - prev).abs() == 1 && t % (4 * S16) != 0));
             if !ct && !tension {
                 continue;
             }
@@ -529,6 +576,13 @@ fn pick_ct(
                 + bonus
                 + rng.f() * 0.9;
             s += leap_w((c - prev).abs());
+            // 1・3 拍目の頭は順次の加点をコードトーンにだけ付ける (強拍のコードトーンの割合を変えない)
+            let sw = step_w(c, c - prev);
+            s += if ct || t % (8 * S16) != 0 {
+                sw
+            } else {
+                sw.min(0.0)
+            };
             let hold = match mo {
                 Motion::Common => c == pedal.unwrap_or(prev),
                 Motion::Guide => c == prev && changed,
@@ -587,8 +641,14 @@ fn fill_weak(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<
         for k in i..j {
             let remaining = (j - k) as i32;
             let t = ns[k].start;
+            // 直前の音程 (慣性: 2 度で動いていれば同じ向きへ続ける)
+            let pd = if k >= 2 && ns[k - 1].step == c {
+                c - ns[k - 2].step
+            } else {
+                0
+            };
             let line = |rng: &mut Rng, c: i32| match right {
-                Some(r) => step_toward(rng, st, h, t, c, r, remaining),
+                Some(r) => step_toward(rng, st, h, t, c, r, remaining, pd),
                 // 右のアンカーが無い (区間末尾) ときは下行気味に順次進行
                 None => c + if rng.chance(0.65) { -1 } else { 1 },
             };
@@ -635,13 +695,15 @@ fn fill_weak(rng: &mut Rng, st: &Style, h: &Harm, ns: &mut [Note], prev: Option<
             } else {
                 next
             };
-            // 5 度以上の跳躍の直後は反対向きの順次で受ける (gap-fill)
-            let leap = if k >= 2 && ns[k - 1].step == c {
-                c - ns[k - 2].step
+            // 跳躍の直後は反対向きの順次で受ける (gap-fill)。順次の規則 (`step`) が半分以上のスタイルは 4 度以上、ほかは 5 度以上。
+            // 分散和音の音型は 4 度の往復が型なので 5 度以上
+            let leap = pd;
+            let gap = if st.step >= 0.5 && ns[k].fig != Figure::Arp {
+                3
             } else {
-                0
+                4
             };
-            let next = if leap.abs() >= 4 && (next - c).signum() != -leap.signum() {
+            let next = if leap.abs() >= gap && (next - c).signum() != -leap.signum() {
                 c - leap.signum()
             } else {
                 next
@@ -708,8 +770,18 @@ fn arp_next(
     x
 }
 
-/// 弱拍 1 音分の進行: 遠ければ順次 (時々和音の跳躍) で近づき、近ければ刺繍音
-fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, remaining: i32) -> i32 {
+/// 弱拍 1 音分の進行: 遠ければ順次 (時々和音の跳躍) で近づき、近ければ刺繍音。`pd` は直前の音程 (慣性)
+#[allow(clippy::too_many_arguments)]
+fn step_toward(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    t: i32,
+    c: i32,
+    r: i32,
+    remaining: i32,
+    pd: i32,
+) -> i32 {
     let d = r - c;
     if d.abs() > 2 * remaining + 1 {
         // 残りの音数では順次で届かない: 和音の跳躍で近づく
@@ -720,7 +792,7 @@ fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, rema
             .unwrap_or(want);
     }
     if d.abs() >= 2 {
-        if d.abs() >= 3 && rng.chance(st.p_skip.max(0.4 * (1.0 - st.leap_long))) {
+        if d.abs() >= 3 && rng.chance(st.p_skip.max(0.4 * (1.0 - st.leap_long)) * (1.0 - st.step)) {
             // 和音の跳躍 (アルペジオ)。目標を越えない範囲のコードトーン
             if let Some(x) = (2..d.abs())
                 .map(|k| c + d.signum() * k)
@@ -737,10 +809,17 @@ fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, rema
     if d == 0 {
         // 刺繍音 (2 度の往復) ばかりにならないよう、4 割は 3 度上下のコードトーンに跳んで戻る
         let d = if rng.chance(0.6) { 1 } else { -1 };
-        if rng.chance(0.4) && h.is_ct(t, c + 2 * d) {
+        if rng.chance(0.4 * (1.0 - st.step)) && h.is_ct(t, c + 2 * d) {
             return c + 2 * d;
         }
-        return c + d;
+        // 半音の刺繍音より全音の刺繍音 (暗い音階で半音の進行が増えすぎない)
+        let pit = |x: i32| h.scale.semis(x) + h.alt(t, x);
+        let semi = |x: i32| (pit(x) - pit(c)).abs() == 1;
+        return if semi(c + d) && !semi(c - d) {
+            c - d
+        } else {
+            c + d
+        };
     }
     if remaining == 1 {
         // 目標の隣 (c と反対側) から入るか、c の反対側の刺繍音
@@ -755,6 +834,16 @@ fn step_toward(rng: &mut Rng, st: &Style, h: &Harm, t: i32, c: i32, r: i32, rema
         .into_iter()
         .filter(|&x| x != r && (x - r).abs() <= remaining)
         .collect();
+    // 2 度で動いてきたなら同じ向きを優先する (慣性)
+    let same = c + pd;
+    // (音域の外へは続けない)
+    if pd.abs() == 1
+        && ok.contains(&same)
+        && (st.lo..=st.hi).contains(&same)
+        && rng.chance(0.5 + 0.4 * st.step)
+    {
+        return same;
+    }
     if ok.is_empty() { c - d } else { *rng.pick(&ok) }
 }
 
@@ -798,6 +887,9 @@ fn assign(
             })
             .unwrap_or(want)
     });
+    // 直前の骨格音への音程 (順次の規則。モチーフの最初は前の素材の最後の音程を知らないので 0)
+    let mut last_iv = 0;
+    let mut last_i = -1;
     for i in 0..n {
         let s = structural(st, &ns[i], i == n - 1);
         ns[i].role = if s { Role::Chord } else { Role::Passing };
@@ -819,12 +911,15 @@ fn assign(
             pedal,
             // 直前の音の長さ (音価と動きの対応。モチーフの最初の音は 0 = 見ない)
             if i > 0 { ns[i - 1].len } else { 0 },
+            (last_iv, i as i32 - last_i - 1),
         );
         ns[i].step = c;
         ns[i].acc = h.alt(ns[i].start, c);
-        if st.motion.tensions() && tension_ok(h, ns[i].start, c) {
+        if tension_ok(h, ns[i].start, c) {
             ns[i].role = Role::Tension;
         }
+        last_iv = c - last;
+        last_i = i as i32;
         last = c;
     }
     // 応答 (末尾変化・対照) は原型と違う音型にして、問いと答えの対比を付ける
@@ -1311,6 +1406,254 @@ fn polish(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32, len: 
     place_climax(rng, st, h, line, at, len);
     limit_runs(st, h, line);
     snap_penta(st, h, line);
+    connect(st, h, line);
+}
+
+/// 経過音で繋ぐ (docs/melody.md 6.21): 弱拍の 8 分以下の順次の音型 (`Figure::Line`) の音の並び (前後の音の間) を、
+/// 前後と 2 度で繋がる高さへ選び直す。音はコードトーン・ぶつからないテンション・前後と 2 度で繋がる音 (経過音・刺繍音。
+/// コードに縛らない) のどれか。2 度に加点、3 度・跳躍・同音に減点、跳躍のあとの反対向きの 2 度と 2 度のあとの同じ向きの
+/// 2 度 (慣性) に加点、同じ向きの跳躍の連続に減点し、元の高さから離れるほど減点する (強さは `Style::step`)。
+/// 強拍・長い音・アウフタクト・倚音・連打・分散和音・ペダルの音は動かさない。乱数は使わない
+fn connect(st: &Style, h: &Harm, line: &mut [Note]) {
+    if st.step <= 0.0 {
+        return;
+    }
+    let joined = |a: &Note, b: &Note| b.start - a.end() <= 2 * S16;
+    // 最高音 (頂点) は動かさず、それを超える高さも選ばない (`place_climax` の頂点の位置を保つ)
+    let top = line
+        .iter()
+        .filter(|n| n.role != Role::Pickup)
+        .map(|n| n.step)
+        .max()
+        .unwrap_or(i32::MAX);
+    // 動かす音: 1・3 拍目の頭 (とスタイルの強拍) 以外の 4 分以下の音。8 分 (付点 8 分) を超える音はコードトーンか
+    // ぶつからないテンションだけ
+    let free = |i: usize| {
+        let n = &line[i];
+        i > 0
+            && i + 1 < line.len()
+            && n.start % (8 * S16) != 0
+            && !is_strong(st, n.start)
+            && n.len <= 4 * S16
+            && n.step < top
+            && n.fig == Figure::Line
+            && matches!(
+                n.role,
+                Role::Passing | Role::Neighbor | Role::Chord | Role::Tension
+            )
+            && joined(&line[i - 1], n)
+            && joined(n, &line[i + 1])
+    };
+    let free: Vec<bool> = (0..line.len()).map(free).collect();
+    let pit = |t: i32, x: i32| h.scale.semis(x) + h.alt(t, x);
+    // 半音の 2 度は全音より少し減点 (暗い音階で半音の進行が増えすぎない)
+    let semi = |ta: i32, a: i32, tb: i32, b: i32| {
+        if (pit(tb, b) - pit(ta, a)).abs() == 1 {
+            0.4
+        } else {
+            0.0
+        }
+    };
+    let iv = |d: i32| match d.abs() {
+        0 => 1.2,
+        1 => 0.0,
+        2 => 1.0,
+        a => 1.6 + 0.6 * (a - 3) as f64,
+    };
+    let turn = |d1: i32, d2: i32| {
+        if d1 == 0 || d2 == 0 {
+            0.0
+        } else if d1.abs() >= 3 {
+            if d1.signum() == d2.signum() {
+                1.5
+            } else if d2.abs() == 1 {
+                -0.6
+            } else {
+                0.0
+            }
+        } else if d1.signum() != d2.signum() {
+            0.2
+        } else {
+            0.0
+        }
+    };
+    // 慣性: 同じ向きの 2 度が続くのに加点。ただし音階を 5 音以上なぞる (同じ向きの 2 度が 4 つ以上続く) のは減点
+    // (`run` は d1 までに続いた同じ向きの 2 度の数)
+    let inertia = |run: i32, d1: i32, d2: i32| {
+        if d1.abs() == 1 && d2 == d1 {
+            if run >= 3 { 2.0 } else { -0.3 }
+        } else {
+            0.0
+        }
+    };
+    let run_of = |run: i32, d1: i32, d2: i32| {
+        if d2.abs() != 1 {
+            0
+        } else if d2 == d1 {
+            run + 1
+        } else {
+            1
+        }
+    };
+    let mut i = 1;
+    while i + 1 < line.len() {
+        if !free[i] {
+            i += 1;
+            continue;
+        }
+        let a = i;
+        let mut b = i;
+        while b < line.len() && free[b] {
+            b += 1;
+        }
+        i = b;
+        // 並び line[a..b]、前 l = line[a - 1]、後 r = line[b] (固定)
+        let (l, r) = (line[a - 1], line[b]);
+        let ll = (a >= 2 && joined(&line[a - 2], &l)).then(|| line[a - 2].step);
+        // l までに続いている同じ向きの 2 度の数
+        let mut run0 = 0;
+        let mut k = a - 1;
+        while k >= 1 && joined(&line[k - 1], &line[k]) {
+            let d = line[k].step - line[k - 1].step;
+            if d.abs() != 1 || (k + 1 < a && line[k + 1].step - line[k].step != d) {
+                break;
+            }
+            run0 += 1;
+            k -= 1;
+        }
+        let n = b - a;
+        let cands: Vec<Vec<i32>> = (a..b)
+            .map(|k| {
+                let o = line[k].step;
+                let lo = o.min(l.step).min(r.step) - 2;
+                let hi = o.max(l.step).max(r.step) + 2;
+                // 音域の外へは、元の音より広げない
+                let lo = lo.max((st.lo - 2).min(o));
+                let hi = hi.min((st.hi + 2).max(o)).min(top - 1);
+                (lo..=hi).collect()
+            })
+            .collect();
+        // x (並びの k 番目の音) をその前後 p・q の間に置けるか
+        let ok = |k: usize, p: i32, x: i32, q: i32| {
+            let t = line[a + k].start;
+            let tq = if k + 1 < n {
+                line[a + k + 1].start
+            } else {
+                r.start
+            };
+            let tp = if k > 0 {
+                line[a + k - 1].start
+            } else {
+                l.start
+            };
+            // 4 分の音は拍の頭ならコードトーンだけ (ハモリを重ねる骨格音。`harmonize`)
+            let long = line[a + k].len >= 4 * S16;
+            h.is_ct(t, x)
+                || (tension_ok(h, t, x) && !(long && t % (4 * S16) == 0))
+                || (free_len(h, t, x, line[a + k].len)
+                    && (x - p).abs() == 1
+                    && (q - x).abs() == 1
+                    && (1..=2).contains(&(pit(t, x) - pit(tp, p)).abs())
+                    && (1..=2).contains(&(pit(tq, q) - pit(t, x)).abs()))
+        };
+        let dev = |k: usize, x: i32| {
+            0.35 * (x - line[a + k].step).abs() as f64
+                + if h.is_ct(line[a + k].start, x) {
+                    0.0
+                } else {
+                    0.05
+                }
+        };
+        // 動的計画法: 状態 (直前の音, いまの音, 続いている同じ向きの 2 度の数)。k 番目の音の妥当性は次の音を決めたときに
+        // 確かめる
+        type St = (i32, i32, i32);
+        let d0 = ll.map_or(0, |p| l.step - p);
+        let mut layer: Vec<(St, f64, Vec<i32>)> = cands[0]
+            .iter()
+            .map(|&x| {
+                let d = x - l.step;
+                let c = st.step
+                    * (iv(d)
+                        + semi(l.start, l.step, line[a].start, x)
+                        + turn(d0, d)
+                        + inertia(run0, d0, d))
+                    + dev(0, x);
+                ((l.step, x, run_of(run0, d0, d)), c, vec![x])
+            })
+            .collect();
+        for k in 0..n {
+            let nexts: Vec<i32> = if k + 1 < n {
+                cands[k + 1].clone()
+            } else {
+                vec![r.step]
+            };
+            let mut out: Vec<(St, f64, Vec<i32>)> = vec![];
+            for ((p, x, run), c, path) in &layer {
+                for &q in &nexts {
+                    if !ok(k, *p, *x, q) {
+                        continue;
+                    }
+                    let (d1, d2) = (x - p, q - x);
+                    let tq = if k + 1 < n {
+                        line[a + k + 1].start
+                    } else {
+                        r.start
+                    };
+                    let mut c = c + st.step
+                        * (iv(d2)
+                            + semi(line[a + k].start, *x, tq, q)
+                            + turn(d1, d2)
+                            + inertia(*run, d1, d2));
+                    if k + 1 < n {
+                        c += dev(k + 1, q);
+                    }
+                    let key = (*x, q, run_of(*run, d1, d2));
+                    match out.iter_mut().find(|e| e.0 == key) {
+                        Some(e) if e.1 <= c => {}
+                        Some(e) => {
+                            e.1 = c;
+                            e.2 = path.clone();
+                            e.2.push(q);
+                        }
+                        None => {
+                            let mut path = path.clone();
+                            path.push(q);
+                            out.push((key, c, path));
+                        }
+                    }
+                }
+            }
+            layer = out;
+        }
+        let Some((_, _, path)) = layer.into_iter().min_by(|x, y| x.1.total_cmp(&y.1)) else {
+            continue;
+        };
+        for k in 0..n {
+            let x = path[k];
+            let t = line[a + k].start;
+            let (p, q) = (if k == 0 { l.step } else { path[k - 1] }, path[k + 1]);
+            line[a + k].step = x;
+            line[a + k].acc = h.alt(t, x);
+            // 骨格音 (コードトーン・テンション) はそのまま骨格音として、経過音になった音と弱拍の音は経過音・刺繍音にする
+            let anchor = line[a + k].anchor();
+            line[a + k].role = if anchor && h.is_ct(t, x) {
+                Role::Chord
+            } else if anchor && tension_ok(h, t, x) {
+                Role::Tension
+            } else if (x - p).signum() == (q - x).signum() {
+                Role::Passing
+            } else {
+                Role::Neighbor
+            };
+        }
+    }
+}
+
+/// コードに縛らない経過音・刺繍音を置ける音か (docs/melody.md 6.21): 1・3 拍目の頭でなく短い ([`free_len`])、弱拍を埋める音
+fn passing_slot(h: &Harm, n: &Note) -> bool {
+    n.start % (8 * S16) != 0
+        && free_len(h, n.start, n.step, n.len)
+        && matches!(n.role, Role::Passing | Role::Neighbor)
 }
 
 /// ペンタトニックの型 ([`Motion::Penta`]): 5 音音階に無い音を隣の 5 音音階の音 (次の音の向きを優先。コードトーンか、
@@ -1326,6 +1669,14 @@ fn snap_penta(st: &Style, h: &Harm, line: &mut [Note]) {
             continue;
         }
         let t = n.start;
+        // 前後と 2 度で繋がる弱拍の短い音 (経過音・刺繍音) は 5 音音階の外でも残す (docs/melody.md 6.21)
+        let near = |k: Option<usize>| {
+            k.and_then(|k| line.get(k))
+                .is_some_and(|x| (x.step - n.step).abs() == 1)
+        };
+        if passing_slot(h, &n) && near(i.checked_sub(1)) && near(Some(i + 1)) {
+            continue;
+        }
         let usable = |c: i32| penta(h, c) && (h.is_ct(t, c) || tension_ok(h, t, c));
         let s = if usable(n.step) {
             n.step
@@ -1409,9 +1760,16 @@ fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32,
     }
     // 上に置けるコードトーンがある候補 (最も高い候補から順に)。メロディはスケールの音だけなので、
     // 短調の V の上などでは最も高い候補の上にコードトーンが無いことがある
+    // 上げた音と前後の音の間にオクターブを超える跳躍を新しく作らない (反行形などで低く下りた線の直後の頂点。docs/melody.md 6.21)
     let raise = |i: usize| {
         let t = line[i].start;
-        (others(i) + 1..=st.hi + 1).find(|&c| h.is_ct(t, c))
+        let near = |j: Option<usize>, c: i32| {
+            j.and_then(|j| line.get(j))
+                .is_none_or(|n| (c - n.step).abs() <= 7.max((line[i].step - n.step).abs()))
+        };
+        (others(i) + 1..=st.hi + 1)
+            .find(|&c| h.is_ct(t, c))
+            .filter(|&c| near(i.checked_sub(1), c) && near(Some(i + 1), c))
     };
     let mut order = cands.clone();
     order.sort_by_key(|&i| (i != top, -line[i].step));
@@ -1517,9 +1875,9 @@ fn fill_gaps(st: &Style, h: &Harm, line: &mut [Note]) {
         }
         let d = -a.signum();
         let mut s = line[i].step + d;
-        let fits = !n.anchor()
-            || h.is_ct(n.start, s)
-            || (st.motion.tensions() && tension_ok(h, n.start, s));
+        // テンションを使う型と、順次の規則 (`step`) のあるスタイルの拍の頭以外は、ぶつからないテンションでも受ける
+        let tens = st.motion.tensions() || (st.step > 0.0 && n.start % (4 * S16) != 0);
+        let fits = !n.anchor() || h.is_ct(n.start, s) || (tens && tension_ok(h, n.start, s));
         if !fits || s < st.lo - 3 || s > st.hi + 3 {
             continue;
         }
@@ -1548,8 +1906,9 @@ fn fill_gaps(st: &Style, h: &Harm, line: &mut [Note]) {
         let after = |m: usize| set.get(m + 1).map(|x| x.1).or(line.get(k).map(|x| x.step));
         let explained = set.iter().enumerate().all(|(m, &(x, v))| {
             h.is_ct(line[x].start, v)
-                || (st.motion.tensions() && tension_ok(h, line[x].start, v))
-                || after(m).is_some_and(|y| (y - v).abs() == 1)
+                || (tens && tension_ok(h, line[x].start, v))
+                || (free_len(h, line[x].start, v, line[x].len)
+                    && after(m).is_some_and(|y| (y - v).abs() == 1))
         });
         if !explained {
             continue;
@@ -1558,7 +1917,7 @@ fn fill_gaps(st: &Style, h: &Harm, line: &mut [Note]) {
             let t = line[x].start;
             line[x].step = v;
             line[x].acc = h.alt(t, v);
-            if !h.is_ct(t, v) && st.motion.tensions() && tension_ok(h, t, v) {
+            if !h.is_ct(t, v) && tens && tension_ok(h, t, v) {
                 line[x].role = Role::Tension;
             }
         }
@@ -1778,6 +2137,17 @@ fn add_pickup(st: &Style, h: &Harm, line: &mut Vec<Note>, head: i32, plan: &Pick
             steps[k] = c;
         }
     }
+    // 頭の音がテンション (コードトーンでない) なら、直前のアウフタクトの音は倚音として解決しないので、
+    // そのコードと半音でぶつかる音を避ける (2 度上か、近いコードトーンへ)
+    if let Some(k) = n.checked_sub(1)
+        && !h.is_ct(head, first.step)
+        && h.rubs(times[k], steps[k])
+        && let Some(c) = [2 * first.step - steps[k], steps[k] - 1, steps[k] + 1]
+            .into_iter()
+            .find(|&c| c != first.step && !h.rubs(times[k], c))
+    {
+        steps[k] = c;
+    }
     // 音域とフレーズの最高音を越えず、頭の音から 6 度より下へ離れない (外れるなら下から順次に切り替える)
     let top = line.iter().map(|x| x.step).max().unwrap_or(first.step);
     if steps
@@ -1987,6 +2357,7 @@ pub(crate) fn vary_tail(
     place_climax(rng, st, h, &mut v, to, len);
     limit_runs(st, h, &mut v);
     snap_penta(st, h, &mut v);
+    connect(st, h, &mut v);
     v
 }
 
@@ -2005,6 +2376,7 @@ pub(crate) fn theme(
     let mut own = Rng::new(rng.0, "melody-line");
     let (mut line, base, form) = theme_base(rng, st, h, at, cad, th.qa);
     shape_line(&mut own, st, h, &mut line, at, form, th.line);
+    connect(st, h, &mut line);
     (shift(&line, -at, 0), base)
 }
 
@@ -2304,6 +2676,9 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
             let q = (i + 1 < n && joined(&e, &line[i + 1])).then(|| line[i + 1]);
             // 弱拍で短い (8 分以下。コードトーンと半音でぶつからない音は 4 分まで)
             let weak = e.start % (8 * S16) != 0 && e.len <= 4 * S16;
+            // 経過音・刺繍音はコードに縛らない (docs/melody.md 6.21): 弱拍の 8 分以下の音は、前後と 2 度で繋がっていれば
+            // 前後がコードトーンかどうかを問わずに残す
+            let free = weak && free_len(h, e.start, e.step, e.len);
             let ok = match (p, q) {
                 (Some(p), Some(q)) => {
                     let (d1, d2) = (e.step - p.step, q.step - e.step);
@@ -2316,8 +2691,10 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
                     let passing = weak
                         && steps
                         && d1 == d2
-                        && (ct(&q) || after.is_some_and(|r| r.step - q.step == d2 && ct(r)));
-                    let neighbor = weak && steps && d1 == -d2 && ct(&p);
+                        && (free
+                            || ct(&q)
+                            || after.is_some_and(|r| r.step - q.step == d2 && ct(r)));
+                    let neighbor = weak && steps && d1 == -d2 && (free || ct(&p));
                     let app = e.role == Role::Appoggiatura && d2.abs() == 1 && ct(&q);
                     let sus = d1 == 0 && ct(&p) && d2 == -1 && ct(&q);
                     passing || neighbor || app || sus
@@ -2408,9 +2785,16 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
                 continue;
             }
             let dir = -a.signum();
+            // 2 度で受けられるなら 2 度 (コードトーンでなくても、次の音へ 2 度で進む弱拍の短い音なら経過音・刺繍音として残る)
+            let step = e.step + dir;
+            let passing = q.start % (8 * S16) != 0
+                && free_len(h, q.start, step, q.len)
+                && line
+                    .get(i + 2)
+                    .is_some_and(|r| joined(&q, r) && (r.step - step).abs() == 1);
             if let Some(c) = (1..=3)
                 .map(|k| e.step + dir * k)
-                .find(|&c| h.is_ct(q.start, c))
+                .find(|&c| h.is_ct(q.start, c) || (c == step && passing))
             {
                 line[i + 1].step = c;
                 line[i + 1].acc = h.alt(q.start, c);
@@ -2422,14 +2806,19 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
             break;
         }
     }
-    // 直した結果、同じ高さが 4 つ続いたら 4 つ目を近くの別のコードトーンへ
+    // 直した結果、同じ高さが 4 つ続いたら 4 つ目を近くの別のコードトーンへ。次の音がコードトーンでなければ、
+    // その音へ 2 度で繋がる高さを先に選ぶ (経過音・刺繍音を宙に浮かせない)
     for i in 3..line.len() {
         let st = line[i].step;
+        let next = line.get(i + 1).copied();
+        let keeps =
+            |c: i32| next.is_none_or(|q| h.is_ct(q.start, q.step) || (q.step - c).abs() == 1);
+        let cs = [1, -1, 2, -2].map(|d| st + d);
         if line[i - 3..i].iter().all(|x| x.step == st)
-            && let Some(c) = [1, -1, 2, -2]
-                .map(|d| st + d)
+            && let Some(c) = cs
                 .into_iter()
-                .find(|&c| h.is_ct(line[i].start, c))
+                .find(|&c| h.is_ct(line[i].start, c) && keeps(c))
+                .or_else(|| cs.into_iter().find(|&c| h.is_ct(line[i].start, c)))
         {
             line[i].step = c;
             line[i].acc = h.alt(line[i].start, c);
@@ -2517,6 +2906,7 @@ pub(crate) fn refit_line(rng: &mut Rng, st: &Style, h: &Harm, v: &mut [Note]) {
     recover_leaps(st, h, v);
     limit_runs(st, h, v);
     snap_penta(st, h, v);
+    connect(st, h, v);
 }
 
 /// 選んだ形式でフレーズ 1 つ分 (st.forms から 1 つ選ぶ)
