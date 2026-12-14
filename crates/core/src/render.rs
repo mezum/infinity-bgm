@@ -6,6 +6,8 @@
 //! ブロックサイズに関係なく同じ譜面からは同じ PCM が出る。
 //! 内部では `MAX_BLOCK` (256) サンプルずつ描き、音源・エフェクトには制御ブロックの頭の `set`・`control` と
 //! ノートのイベントを出来事の列にして 1 回で渡す (`Effect::run`・`Instrument::run`。WASM の呼び出しを減らすため)。
+//! トラックは `SEG` (8192 フレーム) の区間ごとに、サイドチェインの段ごとに並列に描ける ([`Renderer::set_threads`]。
+//! docs/plugins.md 4.1.31)。スレッド数で PCM は変わらない。
 
 use crate::fx::{BandLimit, Fx, FxSpec, Limiter, ScBuf};
 use crate::score::{
