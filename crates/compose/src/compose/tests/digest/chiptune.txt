@@ -1,0 +1,13 @@
+(head) 9c4376134016300b
+(master) 8e3333a736adb49c
+arp ffd1e9ca524ff60d
+chip_fall 28df32824ac6485d
+chip_sweep 33cbeb34dfc98d06
+crash b323263df52324e6
+hat 6cdedd221478b1b9
+kick b0dad32d3a297e70
+lead 82a75cc40ceb27f8
+lead_alt 0278a73bf38a1b0d
+pulse2 34165d8d648466f8
+snare ac757356d8b6cb14
+tri cf93baae799a3729

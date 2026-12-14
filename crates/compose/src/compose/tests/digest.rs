@@ -1,0 +1,143 @@
+//! 譜面のダイジェスト (docs/compose_parallel.md 4.2): ジャンルごとに決まった曲を作曲し、譜面の部分 (先頭の項目・マスター・
+//! トラック名ごと) のハッシュを `digest/<ジャンル>.txt` と比べる。変更が「どのジャンルのどのパートを変えたか」が作曲だけで分かる。
+//! 譜面を変える変更では `IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest` で書き直してコミットする
+
+use crate::compose::*;
+use std::collections::BTreeMap;
+
+const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/compose/tests/digest");
+
+/// 1 ジャンルで作曲する曲: seed 1〜20 の既定、seed 1〜5 のとても暗い・とても明るい、seed 1〜3 の前の曲あり (33 曲)
+fn cases() -> Vec<(String, u64, Options)> {
+    let mut v = vec![];
+    for seed in 1..=20 {
+        v.push((format!("{seed}"), seed, Options::default()));
+    }
+    for mood in [-2, 2] {
+        for seed in 1..=5 {
+            let o = Options {
+                mood: Some(mood),
+                ..Options::default()
+            };
+            v.push((format!("{seed} mood {mood}"), seed, o));
+        }
+    }
+    // 前の曲は固定の値 (ほかのジャンルの作曲・examples の書き直しに引きずられないように)
+    let c = 1 << 0 | 1 << 4 | 1 << 7;
+    let am = 1 << 9 | 1 << 0 | 1 << 4;
+    let after = After {
+        link: Link::Overlap,
+        tail: c,
+        bpm: 126.0,
+        genre: GenreId::new("pianohouse"),
+        key_class: 0,
+        bars: [am, am, c, c].repeat(4),
+    };
+    for seed in 1..=3 {
+        let o = Options {
+            after: Some(after.clone()),
+            ..Options::default()
+        };
+        v.push((format!("{seed} after"), seed, o));
+    }
+    v
+}
+
+/// FNV-1a 64 (実行環境・Rust の版で変わらない)
+fn fnv(h: &mut u64, s: &str) {
+    for b in s.bytes() {
+        *h = (*h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+}
+
+fn yaml<T: serde::Serialize>(x: &T) -> String {
+    serde_saphyr::to_string(x).unwrap()
+}
+
+/// 1 ジャンルのダイジェスト (ファイルの中身)。部分は `(head)` (曲名・テンポ・キー・コード・セクションなど、トラックと
+/// clips とマスター以外)・`(master)`・トラック名 (トラックと、それが使う clips)。曲ごとの YAML を順に混ぜる
+pub(super) fn digest(g: Genre) -> String {
+    let mut parts: BTreeMap<String, u64> = BTreeMap::new();
+    for (label, seed, o) in cases() {
+        let s = generate(g, seed, &o);
+        let mut add = |part: &str, text: &str| {
+            let h = parts
+                .entry(part.to_string())
+                .or_insert(0xcbf2_9ce4_8422_2325);
+            fnv(h, &label);
+            fnv(h, text);
+        };
+        let mut head = s.clone();
+        head.tracks.clear();
+        head.clips.clear();
+        head.master = Default::default();
+        add("(head)", &head.to_yaml().unwrap());
+        add("(master)", &yaml(&s.master));
+        for t in &s.tracks {
+            let mut text = yaml(t);
+            let mut seen = vec![];
+            for p in &t.clips {
+                if !seen.contains(&&p.clip) {
+                    seen.push(&p.clip);
+                    text += &p.clip;
+                    text += &s.clips.get(&p.clip).map_or(String::new(), yaml);
+                }
+            }
+            add(&t.name, &text);
+        }
+    }
+    parts
+        .iter()
+        .map(|(k, v)| format!("{k} {v:016x}\n"))
+        .collect()
+}
+
+/// `部分 ハッシュ` の行を表に (改行の CR は無視する。Windows の checkout で CRLF になっても同じ)
+fn table(text: &str) -> BTreeMap<&str, &str> {
+    text.lines()
+        .filter_map(|l| l.trim_end().split_once(' '))
+        .collect()
+}
+
+/// 全ジャンルのダイジェストがコミットしたファイルと同じ。違えば「ジャンル: 変わった部分」を出して落ちる
+#[test]
+fn score_digest() {
+    let bless = std::env::var("IBGM_BLESS").is_ok_and(|v| v == "1");
+    let now: Vec<(Genre, String)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .iter()
+            .map(|&g| crate::test_jobs::spawn(sc, move || (g, digest(g))))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut bad = vec![];
+    for (g, d) in &now {
+        let path = format!("{DIR}/{}.txt", g.name());
+        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        let (a, b) = (table(&old), table(d));
+        let mut diff: Vec<String> = vec![];
+        for (k, v) in &b {
+            match a.get(k) {
+                Some(x) if x == v => {}
+                Some(_) => diff.push(k.to_string()),
+                None => diff.push(format!("+{k}")),
+            }
+        }
+        diff.extend(a.keys().filter(|k| !b.contains_key(*k)).map(|k| format!("-{k}")));
+        if diff.is_empty() {
+            continue;
+        }
+        if bless {
+            std::fs::create_dir_all(DIR).unwrap();
+            std::fs::write(&path, d).unwrap();
+            println!("書き直した {}: {}", g.name(), diff.join("・"));
+        } else {
+            bad.push(format!("{}: {} が変わった", g.name(), diff.join("・")));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "譜面のダイジェストが違う (意図した変更なら IBGM_BLESS=1 で書き直してコミット):\n{}",
+        bad.join("\n")
+    );
+}
