@@ -339,7 +339,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 
 | オプション | 説明 |
 |---|---|
-| `--genre` | `synthwave` (`outrun`・`retrowave` も可) / `nudisco` (`nu-disco`・`disco` も可) / `deephouse` (`deep-house` も可) / `pianohouse` (`piano-house` も可) / `peaktime` (`peak-time` も可) / `uplifting` / `melodicdubstep` (`melodic-dubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `bigroom` (`big-room` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `proghouse` (`progressive`・`progressive-house`・`prog-house` も可) / `euphoric` / `jcore` (`j-core` も可)。省略時はシードから選ぶ |
+| `--genre` | `synthwave` (`outrun`・`retrowave` も可) / `nudisco` (`nu-disco`・`disco` も可) / `deephouse` (`deep-house` も可) / `pianohouse` (`piano-house` も可) / `peaktime` (`peak-time` も可) / `uplifting` / `melodicdubstep` (`melodic-dubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `bigroom` (`big-room` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `proghouse` (`progressive`・`progressive-house`・`prog-house` も可) / `euphoric` / `jcore` (`j-core` も可) / `happy-hardcore` (`happyhardcore` も可)。省略時はシードから選ぶ |
 | `--seed N` | 乱数シード。同じジャンル・シード・オプションからは常に同じ曲になる。省略時は時刻から決めて表示する |
 | `--bpm N` | テンポを固定する。省略時はジャンルごとの範囲 (下の「ジャンル別のパラメータ」) から中央寄りに選ぶ。範囲外の値は注意を出してそのまま使う |
 | `--title T` | 曲名。省略時は曲ができてから自動で付ける (下の「曲名の決め方」) |
@@ -889,6 +889,8 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 | `psy_fm` | うなる FM のシーケンス: 比 1.5 の FM の変調指数を頭 150 ms で深くする「グワッ」、LP 3.5 kHz |
 | `psy_lead` | サイの短いリード: saw × 2 のユニゾン + 5 度上の矩形波を薄く、LP 1.6 kHz を短いエンベロープで開く |
 | `psy_zap` | ズワップの効果音: 比 2 の FM の音程を 2 オクターブ上から 120 ms で落とす、バンドパス 1.8 kHz |
+| `hard_hoover` | フーバー (レイヴの「ウォー」) の近似: パルス × 5 の広いデチューン + 遅い LFO の PWM、1 オクターブ下の saw、頭を 2 半音下からしゃくり上げる。歪み・コーラスはチェーンで |
+| `hard_saw_stab` | 8 分裏のスタブ向きの短い supersaw (× 7) + 1 オクターブ上の矩形波、LP 3 kHz をエンベロープで頭だけ弾く (D 0.25 S 0.2) |
 
 作曲は上物 (パッド・コード・アルペジオ・鍵盤・ベース) のプリセットに、曲ごとに「型」(明暗・立ち上がり・声数・減衰など。
 `crates/compose/src/compose/sound/uppers.rs`) を 1 つ当てる。譜面にはプリセット + 上書きとして書かれる
@@ -971,6 +973,7 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 | `hard` | ハードスタイル: 大きく遅めに掃引して (頭の「トーン」が落ちる) 尾に音程が残り、胴を強く歪ませた (矩形に近い) キック (50 Hz、-20 dB まで約 0.3 秒)、厚く広いクラップ、低いトライバルタム。作曲ではトラックで非対称のハードクリップ (`hardclip`) と 800 Hz の持ち上げを足す |
 | `gabber` | ガバ: 高く掃引して終点を高め (62 Hz) に置き、胴を強く歪ませた (矩形に近い)「ドゥフ」の尾のキック (-20 dB まで約 0.3 秒)、薄く高いクラップ、明るいハット |
 | `break` | ブレイクビーツ: タイトで短いキック (55 Hz)、高めの胴で短いノイズの明るいスネア (ゴーストノート向き)、乾いた短いハット |
+| `hardcore` | ハードコア (happy / UK hardcore): `gabber` の変種。終点 56 Hz、歪みを半分にして尾を短く (-20 dB まで約 0.18 秒。8 分裏のベースの前に落ちる)、明るいクラップとハット |
 
 キットごとの数値は `crates/core/src/synth.rs` の `builtin_kit`。キットは basic と同じ種類で RMS ±5 dB 以内 (タムは ±7 dB) に揃えてある (テスト `new_sounds_sane`)。`kit` / `reverse` を書かない譜面は、クラップ以外は従来と同じ PCM になる。クラップはどのキットでも前打ちのバーストを拍の前に置き、主バースト (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンを前打ちの長さだけ早める。譜面上は拍の上のまま、曲頭では前打ちを切り詰める)。拍からの位置の計測は [docs/sound_design.md](docs/sound_design.md)。
 

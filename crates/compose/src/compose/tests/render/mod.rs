@@ -9,6 +9,7 @@ mod structure;
 mod genre {
     mod deephouse;
     mod euphoric;
+    mod happy_hardcore;
     mod jcore;
     mod melodicdubstep;
     mod nudisco;
