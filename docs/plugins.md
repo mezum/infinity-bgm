@@ -2700,6 +2700,23 @@ docs/genre_character.md 5.2 の段 ② (a) (出力不変の載せ替え)。
   代わりにネイティブでも cdylib を 21 個リンクする (空からの `cargo build --release` の CPU 時間で約 4%)。
 - 音: `scripts/baseline.sh compare` 304 ファイル全部一致。`.wasm` のバイト列はパス (パニックの文言の位置) が変わったので全部変わった。
 
+#### 4.1.36 シンセのステップ型 LFO (`step`) と変調の行き先 `reso` (2026-12-15)
+
+設計は docs/preset_plan.md 5.2 の推奨どおり。触ったのは組み込みのシンセ (`plugins-src/builtin/synth`) と本体の譜面の型 (`crates/core/src/synth.rs`) だけ
+(`crates/sdk`・`crates/dsp` は触らないので、作り直した WASM は `synth.wasm` 1 つ)。
+
+- **平らなパラメータ**: 98 → 117 項目。並びの末尾 (変調の欄の後ろ) に `step.v0`〜`step.v15`・`step.rate` (0.25)・`step.glide` (0)・`step.len` (16、数値で持ち
+  整数に丸める) の 19 個を足した。既存の項目の番号は変わらない。変調の入力の選択肢の末尾に `step`、行き先の末尾に `reso` (本体の `ModSrc::Step`・`ModDst::Reso`)。
+- **値の計算**: `control` (制御ブロックごと) に `ctx.beat / rate` から段を引く (`StepP::at`。ボイスごとに持たない)。段の頭で前の段の値から直線で移り、
+  その長さは `glide` (段の長さに対する割合) と 4 ms の大きい方 (`STEP_MIN_RAMP`。glide 0 でも音量のゲートでクリックが出ない)。
+  `step` を入力にする割り当てが無いシンセは計算しない。BPM・拍は既存の `Ctx` (`spb`・`beat`) で足りたので SDK は変えていない。
+- **前と同じ出力**: reso の行き先は `f.reso + m[8]` (割り当てが無ければ 0 を足すだけ。`Svf::set` が 0〜1 に制限)。`scripts/baseline.sh compare` で
+  main の 304 ファイルが一致 (増えたのは見本 `examples/step_lfo.yaml` の 2 ファイルだけ)。
+- **検査**: `inst-synth` のテスト (16 分ごとのカットオフ・テンポへの追従・小節の頭で 1 段目・glide 0 でクリックなし・reso・step を使わない音は同じ・
+  決定的・描画の区切り方に依らない)、本体の `step_lfo_yaml` (書式の読み書き・16 個の上限)、`inst_param_index_matches_names` に step の 19 個。
+- **限り**: 位相は曲頭からの拍だけ (ノートごとに頭から、は無い)。拍子の変更 (`meter`) や `len × rate` が小節の長さで割り切れない設定では、
+  小節の頭で 1 段目とは限らない (`Ctx` に小節の位置が無いため)。
+
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 
 crate_split.md 4.1 を、11 ジャンル・明るさ・`--after` の連鎖まで広げたもの。`scripts/baseline.sh` の 1 コマンドで回す
