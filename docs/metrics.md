@@ -305,6 +305,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `gaps_and_half_time_are_short`
   - `drum_grooves_keep_type`
   - `build_keeps_bass`
+  - `hardstyle_climax_triplet`
 - `melody.rs`
   - `melody_quality`
   - `seeds_differ`
@@ -739,6 +740,24 @@ README の「トランジション」から移した。どれも 5 ジャンル 
     元の `.wasm` のハッシュで鍵を付けること。wasmtime の `parallel-compilation` (依存に rayon が増える) でも変換は数分の一になる見込み (未計測)。
 - 実行ファイル: 38,332,192 → 38,093,824 バイト (−238 KB。埋め込んでいた `builtin.wasm` 248 KB の分)。配布物は実行ファイル + `plugins/ibgm/builtin/builtin.wasm` (248,477 バイト)。
 - `scripts/baseline.sh` (変更前のバイナリで取った基準と比べる): 304 ファイル全部一致 (譜面・ログ・PCM)。
+
+### 組み込みの WASM を 1 プラグイン 1 ファイルに (2026-12-14、Apple M4。docs/plugins.md 4.1.34)
+
+別の担当の作業で負荷が高い間 (1 分平均 8〜24) に測った。前 = main 6ecc48c のバイナリと `plugins/`。
+
+- `.wasm` の合計: 248,477 バイト (1 ファイル) → 1,755,408 バイト (21 ファイル。72〜132 KB、最大は `synth` 132 KB・`drum` 113 KB)。
+- 起動時間 (10 回の中央値、秒。別のカレントディレクトリから絶対パスで起動、組み込みは実行ファイルの横の `plugins/` から。ファイルごとに別のスレッドで変換):
+
+  | | 前 | 後 |
+  |---|---:|---:|
+  | `usage` (不明なサブコマンド) | 0.216 | 0.224 |
+  | `generate --seed 1 --genre house` | 0.221 | 0.228 |
+  | `render tests/fixtures/mini_b.yaml` | 0.599 | 0.638 |
+
+- `bench --priority normal --genre house,techno,dubstep --songs 3 --no-fx` (前と後を交互に 2 回ずつ): 16.7x・13.7x (前) → 17.8x・12.8x (後)。揺れの内。
+- `cargo xtask wasm`: 空から (wasm32 の target を消して) 前 4.8〜4.9 秒 → 後 5.0〜5.3 秒、`crates/fx/src/space.rs` に touch して 0.9 秒 → 1.3 秒
+  (エフェクト 17 個のリンクをし直す)。
+- `scripts/baseline.sh compare`: 304 ファイル全部一致。
 
 ### ジャンルの「らしさ」の計測 (2026-12-14、Apple M4。docs/genre_character.md)
 

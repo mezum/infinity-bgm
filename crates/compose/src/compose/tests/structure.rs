@@ -2,6 +2,7 @@
 
 use super::common::*;
 use crate::compose::*;
+use crate::score::Token;
 use std::collections::BTreeSet;
 
 /// 生成 → YAML → 再読込が一致し、構成が要件を満たす
@@ -1317,4 +1318,66 @@ fn build_keeps_bass() {
     println!("直前にベースのあるビルド {with}・無いビルド {without}");
     assert!(with >= 10 && without >= 10, "{with} {without}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// hardstyle のクライマックス (最後の山のドロップ) は全トラックが 8 分 3 連の格子に乗る (grid.rs): 3 連のセクションに頭の
+/// ある音は 1/3 拍の倍数で、拍の中の 3 連の音がある。ほかのジャンルに 3 連のセクションは無い
+#[test]
+fn hardstyle_climax_triplet() {
+    for g in GENRES {
+        let p = plan_for(g.def(), 1, &Options::default());
+        let n = p
+            .secs
+            .iter()
+            .filter(|s| s.grid == grid::Grid::Triplet)
+            .count();
+        assert_eq!(n > 0, g == Genre::Hardstyle, "{g:?}: 3 連のセクション {n}");
+    }
+    for seed in 1..=40 {
+        let p = plan_for(Genre::Hardstyle.def(), seed, &Options::default());
+        let s = generate(Genre::Hardstyle, seed, &Options::default());
+        let secs: Vec<&Sec> = p
+            .secs
+            .iter()
+            .filter(|s| s.grid == grid::Grid::Triplet)
+            .collect();
+        let last = p.secs.iter().rfind(|s| s.part == Drop).unwrap();
+        assert!(
+            secs.iter().any(|x| x.at == last.at),
+            "{seed}: 最後のドロップが 3 連でない"
+        );
+        let mut off = vec![];
+        let mut trip = 0;
+        for t in &s.tracks {
+            for pl in t.clips.iter().filter(|c| c.param.is_none()) {
+                let c = &s.clips[&pl.clip];
+                let Some(seq) = &c.notes else { continue };
+                for k in 0..pl.loops {
+                    let mut b = beat_of(pl.at) + k as f64 * c.body_len() - c.pickup;
+                    for tok in &seq.0 {
+                        let (d, note) = match tok {
+                            Token::Note { dur, .. } => (*dur, true),
+                            Token::Rest { dur } => (*dur, false),
+                            Token::Bar => continue,
+                        };
+                        let inside = secs.iter().any(|x| {
+                            ((x.at - 1) as f64 * 4.0..(x.end() - 1) as f64 * 4.0)
+                                .contains(&(b + 1e-9))
+                        });
+                        if note && inside {
+                            let f = (b * 3.0 - (b * 3.0).round()).abs();
+                            if f > 1e-6 {
+                                off.push(format!("{} {} 拍 {b:.3}", t.name, pl.clip));
+                            } else if (b - b.round()).abs() > 1e-6 {
+                                trip += 1;
+                            }
+                        }
+                        b += d;
+                    }
+                }
+            }
+        }
+        assert!(off.is_empty(), "{seed}: 3 連の格子に乗らない音 {off:?}");
+        assert!(trip > 100, "{seed}: 拍の中の 3 連の音 {trip}");
+    }
 }

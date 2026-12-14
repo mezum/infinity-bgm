@@ -7,11 +7,11 @@
 use ibgm_dsp::{Lfo, LfoWave};
 use ibgm_sdk::{CTRL, EffectKind, Param, ParamDesc, ParamMap, Registry};
 
-mod basic;
-mod filter;
-mod modulation;
-mod sidechain;
-mod space;
+pub mod basic;
+pub mod filter;
+pub mod modulation;
+pub mod sidechain;
+pub mod space;
 
 /// 組み込みの 17 種を本体の登録簿に足す (第三者のプラグインの `register` と同じ形)
 pub fn register(r: &mut Registry) -> Result<(), String> {

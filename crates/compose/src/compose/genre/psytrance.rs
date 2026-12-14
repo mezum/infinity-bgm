@@ -282,6 +282,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         climax_shaker: true,
         intro_backbeat: true,
         lead_loops: false,
+        climax_grid: crate::compose::grid::Grid::Straight,
     },
     transition: TransitionDef {
         orch_fill: 0.5,

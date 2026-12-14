@@ -354,7 +354,7 @@ pub struct FxIo<'a> { pub sidechain: Option<&'a [[f32; CTRL]; 2]>, pub triggers:
    (第 1 段階は組み込み式。WASM の段で、ここがファイルの走査に変わる)。
    組み込みの 17 種 (`crates/fx`) も同じ形で書かれていて、同じ登録簿に先に入っている。名前が重なれば登録簿を作るときにパニックする。
    **WASM 段 1 から**: 第三者は本体を触らず、`.wasm` を `plugins/` (探索先。3.5) に置く。`hardclip`・`fm4` は組み込みの WASM
-   (`crates/wasm-builtin` の `register` に 1 行) から登録され、本体はネイティブでは依存しない。
+   (入口 `crates/wasm-builtin/src/bin/hardclip.rs`・`fm4.rs`。4.1.34) から登録され、本体はネイティブでは依存しない。
 6. テスト: プラグインのクレートの中は SDK だけで (`ParamMap::defaults` から作って `process` を呼ぶ)、譜面から使うテストは本体
    (`crates/core/src/render.rs` の `hardclip_plugin_from_score`)。ブロックの区切り方に関係なく同じ出力になること、無音は無音のままのこと。
 
@@ -729,8 +729,9 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
    探索先は順に `--plugin-dir DIR` (何回でも。書いた順) → カレントディレクトリの `plugins/` → 実行ファイルと同じ階層の `plugins/`
    (`--no-default-plugins` で後の 2 つを探さない)。手元で試すならカレントディレクトリの `plugins/`、配布物に同梱するなら実行ファイルの横の `plugins/`。
    同じ名前が複数の探索先にあるときの動作は未定義 (今は先に見つけたものを使う)。
-   このリポジトリの見本と組み込みは `cargo xtask wasm` が作る (`crates/xtask`。Windows でも同じ手順。組み込みは `plugins/ibgm/builtin/builtin.wasm`、
-   材料のハッシュ `plugins/ibgm/builtin/builtin.src` も書き直す)。作者名 `ibgm` は公式 (組み込み) の予約名で、使わないこと (4.1.32)。
+   このリポジトリの見本と組み込みは `cargo xtask wasm` が作る (`crates/xtask`。Windows でも同じ手順。組み込みは 1 つ 1 ファイルで
+   `plugins/builtin/{名前}/{名前}.wasm`、材料のハッシュは各 `.wasm` の横の `.src` も書き直す)。作者名の位置の `builtin` は組み込みの予約名で、
+   使わないこと (4.1.32・4.1.34)。組み込みの入口 `crates/wasm-builtin/src/bin/*.rs` も、この見本と同じ `register` + `export_plugin!` の書き方。
 5. 1 つの `.wasm` に種類をいくつ入れてもよい (`register` で全部足す)。
 
 ```rust
@@ -1554,6 +1555,7 @@ pub(crate) struct ArrangeDef {
     build_lead: bool,     // ビルドのロールに直前の主旋律の断片を持ち込む (テクノ・ダブステップは false)
     verse_tease: Tease,   // None / HalfTime (主題を倍の長さで、コードも主題の進行を伸ばす。EDM) / Fragment (後半に断片。トランス)
     climax_shaker: bool,  // 山のブロックで高域のパッドの代わりにシェイカーの 16 分
+    climax_grid: Grid,    // straight (既定、省略可) / triplet (最後の山のドロップの全トラックを 8 分 3 連に。hardstyle。docs/genre_character.md 5.5 区切り 5)
 }
 pub(crate) transition: TransitionDef, // transition.rs (新設)
 pub(crate) struct TransitionDef {
@@ -2546,6 +2548,7 @@ WASM 段 4 で描画が 3 割弱遅くなった (4.1.30) ので、空いてい�
   - 無い探索先は黙って飛ばす。`--plugin-dir` で明示したものが無いときは `プラグイン: --plugin-dir DIR: フォルダがありません` を出して続ける。
   - 探索先そのものがシンボリックリンクなら辿る (置いた人が選んだ場所なので)。中のリンクは今までどおり辿らない。
 - **組み込みの置き場所と名前**: リポジトリ直下の `plugins/ibgm/builtin/builtin.wasm` (1 つのまま。材料のハッシュは同じフォルダの `builtin.src`)。
+  → 4.1.34 で `plugins/builtin/{名前}/{名前}.wasm` (1 プラグイン 1 ファイル) に分け、組み込みの判定を作者名 `ibgm` から `builtin` に移した。以下はその前の記録。
   - **公式の作者名 `ibgm` のフォルダの `.wasm` は組み込み**: 名前に接頭辞を付けず (`eq`・`synth`・`fm4` など今までどおり)、時間の上限 (epoch) を掛けない
     (組み込みの Engine)。データ (yaml) は `ibgm/…` でも普通の規則 (`ibgm/プラグイン名/名前`)。
   - 接頭辞なしを残した理由: 譜面の互換性は要らなくなった (決定 20) が、組み込みの名前は譜面の型 (`type: synth`・`type: drum` は本体の
@@ -2605,6 +2608,48 @@ docs/genre_character.md 5.2 の段 ② (a) (出力不変の載せ替え)。
 - **データのジャンルの YAML**: `hook_style: <組み込みのジャンル>` → `theme: <組み込みのジャンル>` (語法と終止の組で借りる)。
   前は終止をデータのジャンルの `arrange.house` で決めていたので、`house: true` で `theme` に house 以外を借りる (またはその逆) と主題の最後の音が変わる。
   見本 (`house: false`・`trance`) の曲は変わらない。
+
+#### 4.1.34 組み込みの WASM を 1 プラグイン 1 ファイルに (2026-12-14)
+
+ユーザーの決定: 組み込みを 1 プラグイン 1 ファイルに分け、`plugins/builtin/{プラグイン名}/` に置く (1 つの差し替えがファイルの置き換えだけで済む、
+1 つ壊れても読めないのはそれだけ、組み込みが第三者の見本になる)。ビルド時間が延びるのは受け入れる。実測は docs/metrics.md の「組み込みの WASM を 1 プラグイン 1 ファイルに」。
+
+- **配置**: `plugins/builtin/{名前}/{名前}.wasm` と材料のハッシュ `{名前}.src` (21 個: エフェクト 17 種・`hardclip`・`fm4`・`synth`・`drum`)。
+  名前は譜面の `type:` と同じ (`plugins/builtin/eq/eq.wasm` が `type: eq`)。フォルダを見ればどれが何か分かる。古い `plugins/ibgm/builtin/` は消した
+  (`plugins/ibgm/` には他に何も無かったので `ibgm/` ごと無くなった)。
+  - 第三者と同じ `{作者名}/{プラグイン名}/*.wasm` の規則に乗り、作者名の位置が `builtin`。組み込み扱い (名前に接頭辞なし・時間の上限なし) の判定は
+    作者名 `ibgm` から `builtin` に移した (`plugins::BUILTIN_DIR`。`ibgm` を組み込みにする道は残していない。`ibgm/…` は普通の第三者の名前になる)。
+- **入口** (`crates/wasm-builtin`): `src/bin/{名前}.rs` に 1 つずつ、見本 (`crates/plugins/fx-gain`) と同じ `register` + `ibgm_sdk::export_plugin!(register)`。
+  `#![cfg_attr(target_arch = "wasm32", no_main)]` で、ネイティブのビルド (`cargo build --workspace`) 用に空の `main` を置く。lib.rs (全部を 1 つに登録していた) は消した。
+  - 1 つのクレートに bin を並べたので、`cargo build --target wasm32-unknown-unknown -p wasm-builtin` の 1 回で 21 個が出る (依存のコンパイルは 1 回、
+    リンクが 21 回)。wasm32 の bin でも `export_plugin!` の `#[no_mangle]` の関数は公開される (確かめた)。
+  - エフェクトを 1 種ずつ登録するため、`ibgm-fx` のモジュール (`basic`・`filter`・`modulation`・`sidechain`・`space`) を `pub` にした。
+    `KINDS` を引くと 17 種全部の機械語が入るので、各入口は型を直接指す (`&ibgm_fx::filter::Eq`)。
+- **作り直しの再現性**: 元のソースが変わっていないプラグインの `.wasm` は作り直してもバイト列が変わらない。`crates/synth` の既定値を 1 つ変えると
+  `synth.wasm` だけ、`crates/fx/src/space.rs` の delay の既定値を変えると `delay.wasm` だけが変わった (戻すと元のバイト列)。
+- **ハッシュの照合** (`wasm_builtin_matches_source`): `.wasm` ごとに横の `.src` と比べる (見本の `gain.wasm` も `examples/plugins/example/basic/gain.src`)。
+  材料は `xtask::BUILTINS` の表 (エフェクト = `sdk`・`dsp`・`fx`、シンセ・ドラム = `sdk`・`dsp`・`osc`・`synth`、`hardclip`・`fm4` = `sdk` と各クレート) と、
+  `crates/wasm-builtin/Cargo.toml`・自分の入口のファイル。クレート単位なので、`crates/fx` を変えると 17 個の `.src` が書き換わる (`.wasm` は変わったものだけ)。
+  テストは入口 (`src/bin/*.rs`) と表の名前が揃っていることも確かめる (表に無い入口は置かれないため)。
+- **起動時に必ず要るもの** (`plugins::missing_builtin`): 本体が名前で直接引くもの。コードを読んだ結果、今は **21 個全部** がこれに当たる:
+  - `synth`・`drum`: 譜面の `type: synth`・`type: drum` (`wasm::synth()`・`drum()` が `expect`)。
+  - エフェクト 17 種: 譜面の型 (`FxSpec` の列挙子) で、作曲が構造体のまま作る (`FxSpec::kind` が `expect`)。DJ の繋ぎも `filter`・`delay`・`reverb` を名前で引く。
+  - `hardclip`・`fm4`: 作曲が名前で引く (hardstyle のキック、J-core の音源。`crates/compose` の `.expect("… は組み込み")`)。4.1.32 では「欠けても止めない」としたが、
+    1 ファイルだった間は一緒に揃っていたので問題が出なかっただけで、分けると欠けた時に `play`・`generate` の途中でパニックしうる。今回、起動時の検査に足した。
+  - どれかが無ければ、無いものの名前を並べて止まる: `エラー: 組み込みの音源・エフェクト (builtin/{名前}/{名前}.wasm) が足りません (無いもの: ringmod, hardclip)。探した場所: …`。
+    全部無ければ `… が見つかりません。…`。ほかの組み込み (今は無い) は無くても起動し、譜面が引いたときに未知の `type:` のエラーになる。
+  - したがって「1 つ壊れてもほかは鳴る」は今の 21 個については成り立たない (壊れたものの名前を言って止まる)。成り立たせるには、作曲・`FxSpec` が
+    無い種類を避けるかエラーにする変更が要る (作曲は別の担当の領域なので今回はしていない)。
+- **知らせ**: 実行ファイルの横以外から読んだときの知らせはファイルの数だけ出さず 1 行:
+  `プラグイン: 組み込み 21 個を <探索先> から読みました (実行ファイルの横の <場所> のものではありません)` (探索先が複数なら `・` で並べる)。
+- **起動時の変換を並列に**: wasmtime は 1 ファイルを 1 スレッドで変換し、時間はほぼ大きさに比例する (4.1.30・4.1.32)。合計が 248 KB → 1,755 KB に増えたので、
+  `read_dirs` がファイルごとに別のスレッドで読む (`std::thread::scope`。結果は名前順のまま使う)。起動時間は分ける前とほぼ同じ (docs/metrics.md)。
+- **登録簿の並び**: ファイルは名前順に読まれるので、組み込みのエフェクトは型の並び (`fx::BUILTIN`。「expected one of」の一覧の順) に並べ直す。分ける前と同じ並び。
+- **1 ファイルに複数の種類** (3.5 の 5): 組み込みでは使わなくなったが、第三者向けの規則と SDK の ABI (`ibgm_create` の種類の番号) の一部なので残した。
+- **大きさ**: 各ファイルに SDK の糊と std の共通部分 (約 70 KB) が入るので、合計は 248,477 → 1,755,408 バイト (7 倍)。小さくする設定
+  (`opt-level = "s"`・`name` セクションを落とす等) は入れていない。
+- **xtask**: `cargo xtask wasm` は表 `xtask::BUILTINS` の名前ごとに `target/wasm32-unknown-unknown/release/{名前}.wasm` を置き、`.src` を書く。
+  `plugins`・`dist` は `plugins/` をフォルダごとリンク・写しするので変更なし。`live` は写しの横に `plugins/` へのリンクを張るだけなので変更なし (テストの例のパスだけ直した)。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 

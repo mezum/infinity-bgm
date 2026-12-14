@@ -2,11 +2,9 @@
 name = "wasm-builtin"
 version = "0.1.0"
 edition = "2024"
-# 組み込みの音源・エフェクトを 1 つの WASM にまとめるクレート (docs/plugins.md 「WASM プラグインの書き方」)。
-# `cargo xtask wasm` が wasm32-unknown-unknown でビルドし、plugins/ibgm/builtin/ に置く (本体が実行時に読む)。ネイティブではビルドしない (default-members に入れない)
-
-[lib]
-crate-type = ["cdylib"]
+# 組み込みの音源・エフェクトの WASM の入口 (src/bin/{名前}.rs が 1 プラグイン 1 ファイル。docs/plugins.md 「WASM プラグインの書き方」)。
+# `cargo xtask wasm` が wasm32-unknown-unknown で全部を 1 回でビルドし、plugins/builtin/{名前}/{名前}.wasm に置く (本体が実行時に読む)。
+# ネイティブではビルドしない (default-members に入れない)
 
 [dependencies]
 ibgm-sdk.workspace = true

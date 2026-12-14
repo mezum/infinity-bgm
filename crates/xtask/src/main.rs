@@ -1,9 +1,9 @@
 //! 開発・配布の手順 (docs/plugins.md の「WASM プラグインの書き方」と 4.1.32)。
 //!
 //! `cargo xtask wasm`: WASM のプラグインをビルドしてリポジトリに置き、`cargo xtask plugins` もする。
-//!   crates/wasm-builtin → plugins/ibgm/builtin/builtin.wasm (組み込みの音源・エフェクト。本体が実行時に読む)
+//!   crates/wasm-builtin/src/bin/{名前}.rs → plugins/builtin/{名前}/{名前}.wasm (組み込みの音源・エフェクト。1 つ 1 ファイル。本体が実行時に読む)
 //!   crates/plugins/fx-gain → examples/plugins/example/basic/gain.wasm (第三者の見本・読み込みのテスト)
-//!   材料のソースのハッシュ → plugins/ibgm/builtin/builtin.src (テスト `wasm_builtin_matches_source` が作り直し忘れを捕まえる)
+//!   材料のソースのハッシュ → 各 `.wasm` の横の `.src` (テスト `wasm_builtin_matches_source` が作り直し忘れを捕まえる)
 //!   組み込みのエフェクト・音源 (crates/fx・crates/dsp・crates/plugins・crates/sdk) を変えたら流してコミットする。
 //!   要るもの: rustup target add wasm32-unknown-unknown
 //! `cargo xtask plugins`: リポジトリの plugins/ を target/debug・target/release の実行ファイルの横に置く
@@ -84,16 +84,21 @@ fn wasm() -> Result<(), String> {
         return Err("wasm32 のビルドに失敗しました".into());
     }
     let t = root.join("target/wasm32-unknown-unknown/release");
-    for (from, to) in [
-        ("wasm_builtin.wasm", xtask::BUILTIN_WASM),
-        ("fx_gain.wasm", "examples/plugins/example/basic/gain.wasm"),
-    ] {
-        std::fs::copy(t.join(from), root.join(to)).map_err(io)?;
-        println!("{to}");
+    let mut copies: Vec<(String, String)> = xtask::BUILTINS
+        .iter()
+        .map(|(n, _)| (format!("{n}.wasm"), xtask::builtin_wasm(n)))
+        .collect();
+    copies.push(("fx_gain.wasm".into(), xtask::EXAMPLE_WASM.into()));
+    for (from, to) in copies {
+        std::fs::create_dir_all(root.join(&to).parent().unwrap()).map_err(io)?;
+        std::fs::copy(t.join(from), root.join(&to)).map_err(io)?;
     }
-    let h = xtask::builtin_src_hash(&root).map_err(io)?;
-    std::fs::write(root.join(xtask::BUILTIN_HASH), format!("{h}\n")).map_err(io)?;
-    println!("{} ({h})", xtask::BUILTIN_HASH);
+    for (wasm, src) in xtask::wasm_files() {
+        let h = xtask::src_hash(&root, &src).map_err(io)?;
+        let f = xtask::src_file(&wasm);
+        std::fs::write(root.join(&f), format!("{h}\n")).map_err(io)?;
+        println!("{wasm} ({h})");
+    }
     Ok(())
 }
 
