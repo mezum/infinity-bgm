@@ -445,6 +445,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/title.rs` | `title_report` |
 | `reports/sameness.rs` | `sameness_report` (曲どうしの似かより: 次元ごとの選択肢の数とエントロピー・組の数・一致率・連続再生。docs/variety.md) |
 | `reports/character.rs` | `genre_character_report` (ジャンルの「らしさ」とジャンルをまたいだ似かより: 主題のリズムの型・輪郭・開始・反復の構造、構成の骨格、3 連の音、セクションごとの編成。docs/genre_character.md) |
+| `reports/backing.rs` | `backing_rhythm_report` (バッキングの音の頭の位置・音数・ブロック / 単音・リズムの型の種類とジャンル間の一致・メロディとの一致と休み。docs/backing.md) |
 | `reports/reroll.rs` | `reroll_report` (連続再生の選び直しあり / なし: 直近 5 曲に同じ主旋律の音色・ドラムの型・進行の割合、一致度、回数、作曲の時間。docs/variety.md 10 章) |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
 
