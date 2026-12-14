@@ -24,14 +24,18 @@ const WAVES: &[&str] = &[
 ];
 /// 変調の入力 (譜面の `mods[].src`)。`none` は割り当ての無い欄
 const MOD_SRCS: &[&str] = &[
-    "none", "lfo1", "lfo2", "env2", "velocity", "keytrack", "random",
+    "none", "lfo1", "lfo2", "env2", "velocity", "keytrack", "random", "step",
 ];
 /// 変調の行き先 (譜面の `mods[].dst`)
 const MOD_DSTS: &[&str] = &[
-    "pitch", "pw", "cutoff", "amp", "pan", "fm", "decay", "detune",
+    "pitch", "pw", "cutoff", "amp", "pan", "fm", "decay", "detune", "reso",
 ];
 /// 変調の割り当ての欄の数 (`mods.<i>.src`・`dst`・`depth`)
 const MAX_MODS: usize = 16;
+/// ステップ型 LFO の段の数の上限 (`step.v0`〜`step.v15`)
+const MAX_STEPS: usize = 16;
+/// 段の切り替えを均す最短の長さ (秒)。glide 0 でも段差でクリックが出ないように
+const STEP_MIN_RAMP: f32 = 0.004;
 /// エンベロープのカーブ (譜面の `curve:`)
 const CURVES: &[&str] = &["exp", "lin"];
 
@@ -46,6 +50,8 @@ enum Src {
     Velocity,
     Keytrack,
     Random,
+    /// ステップ型 LFO (`step`)
+    Step,
 }
 
 /// 変調の行き先 (`MOD_DSTS` の並び。`m[dst as usize]` の位置)
@@ -59,6 +65,7 @@ enum Dst {
     Fm,
     Decay,
     Detune,
+    Reso,
 }
 
 #[derive(Debug, Clone)]
@@ -88,6 +95,34 @@ struct Adsr {
     decay: f32,
     sustain: f32,
     release: f32,
+}
+
+/// ステップ型 LFO: 段の値 `v` を、曲頭からの拍で 1 段 `rate` 拍ずつ読む (`len` 段で一巡)。
+/// `glide` は段の頭で前の段の値から移る長さ (段の長さに対する割合)
+#[derive(Debug, Clone, Default)]
+struct StepP {
+    v: [f32; MAX_STEPS],
+    rate: f32,
+    glide: f32,
+    len: f32,
+}
+
+impl StepP {
+    /// 拍 beat (制御ブロックの頭) の値。spb は 1 拍のサンプル数
+    fn at(&self, beat: f64, spb: f32, sr: f32) -> f32 {
+        let rate = self.rate.max(1.0 / 64.0);
+        let len = (self.len.round() as i64).clamp(1, MAX_STEPS as i64);
+        let pos = beat / rate as f64;
+        let k = pos.floor();
+        let i = (k as i64).rem_euclid(len) as usize;
+        let prev = (i as i64 - 1).rem_euclid(len) as usize;
+        let frac = (pos - k) as f32;
+        // 均す長さ (段の長さに対する割合): glide と、クリックの出ない最短 (STEP_MIN_RAMP 秒) の大きい方
+        let min = STEP_MIN_RAMP * sr / (spb.max(1.0) * rate);
+        let g = self.glide.max(min).min(1.0);
+        let (a, b) = (self.v[prev], self.v[i]);
+        if frac < g { a + (b - a) * frac / g } else { b }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -135,6 +170,7 @@ struct Params {
     lfo1: LfoP,
     lfo2: LfoP,
     mods: Vec<Mod>,
+    step: StepP,
 }
 
 nums!(Params {
@@ -179,11 +215,46 @@ nums!(Params {
     "lfo2.delay" => lfo2.delay = 0.0,
 });
 
+/// ステップ型 LFO の数値のパラメータ (並びの末尾、変調の欄の後ろ。既存の番号を動かさない)
+const STEP_NUMS: &[(&str, f32)] = &[
+    ("step.v0", 0.0),
+    ("step.v1", 0.0),
+    ("step.v2", 0.0),
+    ("step.v3", 0.0),
+    ("step.v4", 0.0),
+    ("step.v5", 0.0),
+    ("step.v6", 0.0),
+    ("step.v7", 0.0),
+    ("step.v8", 0.0),
+    ("step.v9", 0.0),
+    ("step.v10", 0.0),
+    ("step.v11", 0.0),
+    ("step.v12", 0.0),
+    ("step.v13", 0.0),
+    ("step.v14", 0.0),
+    ("step.v15", 0.0),
+    ("step.rate", 0.25),
+    ("step.glide", 0.0),
+    ("step.len", 16.0),
+];
+
+/// `STEP_NUMS` の i 番目の値
+fn step_mut(s: &mut StepP, i: usize) -> Option<&mut f32> {
+    match i {
+        0..MAX_STEPS => Some(&mut s.v[i]),
+        16 => Some(&mut s.rate),
+        17 => Some(&mut s.glide),
+        18 => Some(&mut s.len),
+        _ => None,
+    }
+}
+
 /// 数値でないパラメータの数 (並びの頭。数値のパラメータの番号はこの後ろから)
 const FIXED: usize = 11;
 
 /// シンセのパラメータの並び: 数値でないもの (`FIXED` 個)、数値 (`NUMS`。オートメーションできる)、
-/// 変調の欄 `mods.<i>.src`・`dst`・`depth` (`MAX_MODS` 組。使う欄は頭から詰め、残りの src は `none`)
+/// 変調の欄 `mods.<i>.src`・`dst`・`depth` (`MAX_MODS` 組。使う欄は頭から詰め、残りの src は `none`)、
+/// ステップ型 LFO (`STEP_NUMS`)
 fn synth_params() -> &'static [ParamDesc] {
     static D: LazyLock<Vec<ParamDesc>> = LazyLock::new(|| {
         let mut v = vec![
@@ -217,6 +288,10 @@ fn synth_params() -> &'static [ParamDesc] {
                 default: Param::Num(0.0),
             });
         }
+        v.extend(STEP_NUMS.iter().map(|&(name, d)| ParamDesc {
+            name,
+            default: Param::Num(d),
+        }));
         v
     });
     &D
@@ -250,6 +325,7 @@ impl Params {
                     Src::Velocity,
                     Src::Keytrack,
                     Src::Random,
+                    Src::Step,
                 ][k - 1],
             };
             let dst = [
@@ -261,6 +337,7 @@ impl Params {
                 Dst::Fm,
                 Dst::Decay,
                 Dst::Detune,
+                Dst::Reso,
             ][pick(m, &format!("mods.{i}.dst"), MOD_DSTS)?];
             let depth = m.num(&format!("mods.{i}.depth"))?;
             mods.push(Mod { src, dst, depth });
@@ -290,6 +367,9 @@ impl Params {
             ..Params::default()
         };
         read_nums(m, &mut p, NUMS, num_mut)?;
+        for (i, (name, _)) in STEP_NUMS.iter().enumerate() {
+            *step_mut(&mut p.step, i).unwrap() = m.num(name)?;
+        }
         Ok(p)
     }
 }
@@ -301,11 +381,16 @@ fn set_index(p: &mut Params, index: usize, v: f32) {
     };
     if let Some(x) = num_mut(p, i) {
         *x = v;
-    } else if let Some(k) = i.checked_sub(NUMS.len())
-        && k % 3 == 2
-        && let Some(m) = p.mods.get_mut(k / 3)
-    {
-        m.depth = v;
+    } else if let Some(k) = i.checked_sub(NUMS.len()) {
+        if let Some(j) = k.checked_sub(3 * MAX_MODS) {
+            if let Some(x) = step_mut(&mut p.step, j) {
+                *x = v;
+            }
+        } else if k % 3 == 2
+            && let Some(m) = p.mods.get_mut(k / 3)
+        {
+            m.depth = v;
+        }
     }
 }
 
@@ -385,6 +470,8 @@ impl InstrumentKind for SynthInst {
             amp_pan: p.mods.iter().any(|m| matches!(m.dst, Dst::Amp | Dst::Pan)),
             env2: p.mods.iter().any(|m| m.src == Src::Env2),
             decay_mod: p.mods.iter().any(|m| m.dst == Dst::Decay),
+            step_on: p.mods.iter().any(|m| m.src == Src::Step),
+            step: 0.0,
             nz_c: 1.0,
             p,
         };
@@ -421,6 +508,9 @@ struct Synth {
     env2: bool,
     /// decay への割り当てがある (ボイスごとの音量エンベロープの係数 `Voice::amp_c` を使う)
     decay_mod: bool,
+    /// step を入力にする割り当てがあるか (無ければ段の値を計算しない)と、いまの段の値 (全ボイス共通)
+    step_on: bool,
+    step: f32,
     /// ノイズの減衰の 1 サンプルあたりの係数 (noise_decay > 0 のとき)
     nz_c: f32,
 }
@@ -803,6 +893,10 @@ impl Instrument for Synth {
             self.lfos[0].at(p.lfo1.wave, 0.0, 0.0),
             self.lfos[1].at(p.lfo2.wave, 0.0, 0.0),
         ];
+        if self.step_on {
+            self.step = p.step.at(ctx.beat, ctx.spb, sr);
+        }
+        let step = self.step;
         let n = self.unison();
         for (i, r) in self.ratios.iter_mut().enumerate().take(n) {
             *r = (uni_off(p, i, n, p.detune) / 12.0).exp2();
@@ -824,8 +918,8 @@ impl Instrument for Synth {
             } else {
                 p.arp[(v.t as f32 / sr * p.arp_rate) as usize % p.arp.len()]
             };
-            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm, decay, detune]
-            let mut m = [0f32; 8];
+            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm, decay, detune, reso]
+            let mut m = [0f32; 9];
             for r in &p.mods {
                 let fade = |l: &LfoP| {
                     if l.delay > 0.0 {
@@ -841,6 +935,7 @@ impl Instrument for Synth {
                     Src::Velocity => v.vel,
                     Src::Keytrack => (v.midi - 60.0) / 12.0,
                     Src::Random => v.rnd,
+                    Src::Step => step,
                 };
                 m[r.dst as usize] += x * r.depth;
             }
@@ -878,8 +973,10 @@ impl Instrument for Synth {
             }
             if f.mode != FilterMode::Off {
                 let fc = f.cutoff * (f.env * v.fenv.level + f.lfo_depth * self.lfo + m[2]).exp2();
-                v.fl.set(fc, f.reso, sr);
-                v.fr.set(fc, f.reso, sr);
+                // reso の変調が無ければ m[8] は 0 で、値は前と同じ (Svf::set が 0〜1 に制限する)
+                let q = f.reso + m[8];
+                v.fl.set(fc, q, sr);
+                v.fr.set(fc, q, sr);
             }
             if amp_pan {
                 let a = (1.0 + m[3]).max(0.0);
@@ -903,11 +1000,226 @@ ibgm_sdk::export_plugin!(register);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibgm_sdk::Value;
 
     /// 譜面のオシレータの名前の並びが ibgm-osc の組み込みと同じ
     #[test]
     fn waves_match_osc_kinds() {
         let names: Vec<&str> = ibgm_osc::KINDS.iter().map(|k| k.name()).collect();
         assert_eq!(names, WAVES);
+    }
+
+    const SR: f32 = 48_000.0;
+
+    /// 既定値の並びに (名前, 値) を上書きした表
+    fn map(set: &[(&str, Value)]) -> ParamMap {
+        let mut m = ParamMap::defaults(synth_params());
+        for (n, v) in set {
+            m.0.iter_mut().find(|(k, _)| k == n).unwrap().1 = v.clone();
+        }
+        m
+    }
+
+    fn text(s: &str) -> Value {
+        Value::Text(s.into())
+    }
+
+    /// 段の値 vals を step に、変調 (src: step → dst, depth) を 1 本
+    fn stepped(osc: &str, vals: &[f32], dst: &str, depth: f32, more: &[(&str, Value)]) -> ParamMap {
+        let mut set: Vec<(&str, Value)> = vec![
+            ("osc", text(osc)),
+            ("mods.0.src", text("step")),
+            ("mods.0.dst", text(dst)),
+            ("mods.0.depth", Value::Num(depth)),
+            ("sustain", Value::Num(1.0)),
+        ];
+        for (i, v) in vals.iter().enumerate() {
+            set.push((STEP_NUMS[i].0, Value::Num(*v)));
+        }
+        set.extend(more.iter().cloned());
+        map(&set)
+    }
+
+    /// 1 音 (A3) を n サンプル鳴らした左チャンネル。bpm のテンポ、制御ブロックの中は chunks の長さで区切って描く
+    fn play(m: &ParamMap, bpm: f32, n: usize, chunks: &[usize]) -> Vec<f32> {
+        let mut s = SYNTH.create(m, SR, 7).unwrap();
+        let spb = SR * 60.0 / bpm;
+        s.note_on(1, Some(57.0), 0.8, false, n as u32, 0);
+        let mut out = vec![];
+        let (mut l, mut r) = ([0.0; CTRL], [0.0; CTRL]);
+        for b in 0..n / CTRL {
+            let frame = (b * CTRL) as u64;
+            s.control(&Ctx {
+                sr: SR,
+                spb,
+                beat: frame as f64 / spb as f64,
+                frame,
+            });
+            let mut i = 0;
+            for &c in chunks.iter().cycle() {
+                let e = (i + c).min(CTRL);
+                s.render(&mut l[i..e], &mut r[i..e]);
+                i = e;
+                if i == CTRL {
+                    break;
+                }
+            }
+            out.extend_from_slice(&l);
+        }
+        out
+    }
+
+    /// 段 k (spb・rate から) の後半の、隣り合うサンプルの差の二乗平均 (高域のエネルギー。段の頭の均しは避ける)
+    fn hf(x: &[f32], k: usize, step_len: usize) -> f32 {
+        let a = k * step_len + step_len / 2;
+        let w = &x[a..(k + 1) * step_len];
+        w.windows(2).map(|d| (d[1] - d[0]).powi(2)).sum::<f32>() / w.len() as f32
+    }
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    /// 16 分ごとに段の値どおりにカットオフが動く (高域のエネルギーが段の値の順に並ぶ)
+    #[test]
+    fn step_moves_cutoff_per_16th() {
+        let vals = [0.0, 1.0, 0.5, 0.0, 1.0, 0.25, 0.75, 0.0];
+        let more = [
+            ("filter.mode", text("lp")),
+            ("filter.cutoff", Value::Num(300.0)),
+            ("filter.reso", Value::Num(0.1)),
+        ];
+        let m = stepped("saw", &vals, "cutoff", 4.0, &more);
+        let step_len = (SR * 0.5 * 0.25) as usize; // 120 BPM の 16 分 = 6000 サンプル
+        let x = play(&m, 120.0, step_len * 8, &[CTRL]);
+        let e: Vec<f32> = (0..8).map(|k| hf(&x, k, step_len)).collect();
+        for i in 0..8 {
+            for j in 0..8 {
+                if vals[i] > vals[j] {
+                    assert!(
+                        e[i] > e[j] * 1.5,
+                        "段 {i} ({}) と {j} ({}): {e:?}",
+                        vals[i],
+                        vals[j]
+                    );
+                }
+            }
+        }
+    }
+
+    /// 段の切り替わる位置 (音量のゲートが閉じる最初のサンプル)
+    fn first_close(x: &[f32]) -> usize {
+        // 1 段目は開き (値 0 → 音量 1)、2 段目で閉じる (値 -1 → 0)。50 サンプルの窓の RMS が開きの 1 割を切る所
+        let open = rms(&x[2000..4000]);
+        (0..x.len() - 50)
+            .find(|&i| i > 2000 && rms(&x[i..i + 50]) < open * 0.1)
+            .unwrap()
+    }
+
+    /// テンポを変えると段の長さ (サンプル) が追従する
+    #[test]
+    fn step_length_follows_tempo() {
+        let vals = [0.0, -1.0, 0.0, -1.0];
+        for bpm in [120.0f32, 150.0] {
+            let m = stepped("sine", &vals, "amp", 1.0, &[("step.len", Value::Num(4.0))]);
+            let x = play(&m, bpm, 48_000, &[CTRL]);
+            let want = SR * 60.0 / bpm * 0.25;
+            let got = first_close(&x) as f32;
+            // 4 ms の均しの途中で窓が閉じを捉える
+            assert!((got - want).abs() < SR * 0.006, "{bpm} BPM: {got} / {want}");
+        }
+    }
+
+    /// 小節の頭 (4/4 で 4 拍ごと) では必ず 1 段目、len を変えても 1 巡が拍に揃う
+    #[test]
+    fn step_restarts_at_bar_head() {
+        let mut s = StepP {
+            rate: 0.25,
+            len: 16.0,
+            ..StepP::default()
+        };
+        for (i, v) in s.v.iter_mut().enumerate() {
+            *v = i as f32;
+        }
+        let spb = SR / 2.0;
+        for bar in 0..64 {
+            let b = bar as f64 * 4.0;
+            assert_eq!(s.at(b + 0.01, spb, SR), 0.0);
+            assert_eq!(s.at(b + 0.26, spb, SR), 1.0);
+            assert_eq!(s.at(b + 3.99, spb, SR), 15.0);
+        }
+        // 8 分 × 8 段も 1 小節で一巡
+        s.rate = 0.5;
+        s.len = 8.0;
+        assert_eq!(s.at(4.01, spb, SR), 0.0);
+        assert_eq!(s.at(7.6, spb, SR), 7.0);
+    }
+
+    /// glide 0 で音量を 0 / 1 で刻んでも、隣り合うサンプルの差の最大が刻まない音とほぼ同じ (クリックが無い)
+    #[test]
+    fn step_gate_has_no_click() {
+        let vals: Vec<f32> = (0..16)
+            .map(|i| if i % 2 == 0 { 0.0 } else { -1.0 })
+            .collect();
+        let gated = stepped("sine", &vals, "amp", 1.0, &[]);
+        let plain = stepped("sine", &[], "amp", 1.0, &[]);
+        let dmax = |x: &[f32]| {
+            x.windows(2)
+                .map(|d| (d[1] - d[0]).abs())
+                .fold(0.0, f32::max)
+        };
+        // アタックの頭を避ける
+        let g = play(&gated, 128.0, 48_000, &[CTRL]);
+        let p = play(&plain, 128.0, 48_000, &[CTRL]);
+        let (dg, dp) = (dmax(&g[960..]), dmax(&p[960..]));
+        assert!(dg < dp * 1.25, "刻み {dg} / なし {dp}");
+        // 閉じた段は無音に近い
+        let step_len = (SR * 60.0 / 128.0 * 0.25) as usize;
+        assert!(rms(&g[step_len + step_len / 2..2 * step_len]) < 1e-3);
+    }
+
+    /// reso にも掛かる (レゾナンスの高い段は、カットオフ付近の山で音量が上がる)
+    #[test]
+    fn step_moves_reso() {
+        let vals = [0.0, 1.0, 0.0, 1.0];
+        let more = [
+            ("filter.mode", text("lp")),
+            ("filter.cutoff", Value::Num(800.0)),
+            ("filter.reso", Value::Num(0.0)),
+            ("step.len", Value::Num(4.0)),
+        ];
+        let m = stepped("saw", &vals, "reso", 0.95, &more);
+        let step_len = (SR * 0.5 * 0.25) as usize;
+        let x = play(&m, 120.0, step_len * 4, &[CTRL]);
+        let r: Vec<f32> = (0..4)
+            .map(|k| rms(&x[k * step_len + step_len / 2..(k + 1) * step_len]))
+            .collect();
+        assert!(r[1] > r[0] * 1.3 && r[3] > r[2] * 1.3, "{r:?}");
+    }
+
+    /// step を入力にしない音は、段の値を書いても書かなくても同じ。同じ譜面は 2 回とも同じ、描画の区切り方に依らない
+    #[test]
+    fn step_is_inert_deterministic_and_block_invariant() {
+        let base = map(&[
+            ("filter.mode", text("lp")),
+            ("filter.cutoff", Value::Num(900.0)),
+        ]);
+        let mut with_vals = base.clone();
+        for (n, _) in &STEP_NUMS[..16] {
+            with_vals.0.iter_mut().find(|(k, _)| k == n).unwrap().1 = Value::Num(1.0);
+        }
+        let a = play(&base, 128.0, 24_000, &[CTRL]);
+        assert_eq!(a, play(&with_vals, 128.0, 24_000, &[CTRL]));
+        let m = stepped(
+            "saw",
+            &[1.0, 0.0, 0.5, -1.0],
+            "cutoff",
+            2.0,
+            &[("filter.mode", text("lp")), ("step.glide", Value::Num(0.1))],
+        );
+        let x = play(&m, 128.0, 24_000, &[CTRL]);
+        assert_eq!(x, play(&m, 128.0, 24_000, &[CTRL]));
+        assert_eq!(x, play(&m, 128.0, 24_000, &[5, 27]));
+        assert_eq!(x, play(&m, 128.0, 24_000, &[1, 13, 18]));
     }
 }
