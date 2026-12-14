@@ -43,7 +43,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &EURO_SABI,
         mid: crate::compose::melody::CAD_TONIC,
         end: crate::compose::melody::CAD_TONIC,
-        qa: 0.0,
+        qa: 0.6,
     },
     form: FormDef {
         intro: (0.15, 0.6, 0.25),
@@ -616,7 +616,7 @@ pub(crate) static EURO_SABI: Style = Style {
         (Figure::Arp, 0.25),
     ],
     p_oct: 0.15,
-    leap_long: 0.0,
+    leap_long: 0.4,
     motions: &[
         (melody::Motion::Chord, 0.45),
         (melody::Motion::Guide, 0.2),

@@ -44,7 +44,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &JCORE,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
-        qa: 0.0,
+        qa: 0.5,
     },
     form: FormDef {
         intro: (0.2, 0.5, 0.3),
@@ -290,7 +290,7 @@ static JCORE: Style = Style {
     pickup_mid: 0.5,
     contours: &[Contour::Arch, Contour::Rise, Contour::Wave, Contour::Rise],
     climax: (0.5, 0.85),
-    forms: &[&[Same, Seq, Same, Contrast], &[Same, Tail, Same, Tail]],
+    forms: &[&[Same, Tail], &[Same, Seq], &[Same, Seq, Same, Contrast]],
     figures: &[
         (Figure::Line, 0.6),
         (Figure::Arp, 0.2),
@@ -298,7 +298,7 @@ static JCORE: Style = Style {
         (Figure::Repeat, 0.15),
     ],
     p_oct: 0.1,
-    leap_long: 0.0,
+    leap_long: 0.3,
     motions: &[
         (M::Chord, 0.25),
         (M::Guide, 0.3),
