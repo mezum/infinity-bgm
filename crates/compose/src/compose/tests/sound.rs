@@ -158,19 +158,7 @@ fn new_sounds_sane() {
         ("psy_fm", 0, "pluck"),
         ("psy_lead", 0, "supersaw"),
         ("psy_zap", 0, "orch_hit"),
-        // 候補が 1 つだった役割の追加 (同じトラックのもう一方の候補と比べる)
-        ("synth_saw_bass", 2, "synth_bass"),
-        ("synth_poly_pad", 0, "synth_pad"),
-        ("synth_square_lead", 0, "synth_lead"),
-        ("deep_string_pad", 0, "deep_pad"),
-        ("techno_pulse_drone", 0, "techno_drone"),
-        ("techno_fm_pluck", 0, "techno_pluck"),
-        ("dub_bell_keys", 0, "dub_keys"),
-        ("synth_poly_stab", 0, "synth_brass"),
-        ("disco_synth_stab", 0, "disco_clav"),
-        ("techno_perc_stab", 0, "techno_stab"),
-        ("deep_chord_stab", 0, "deep_stab"),
-        ("dub_air_pad", 0, "dub_pad"),
+        // 候補が 1 つだった役割の追加は `new_presets_level_matched` (`NEW_PRESETS`) で見る
     ];
     let synth = |preset: &str, down: i32| {
         let o = ",".repeat(down as usize);
@@ -318,7 +306,8 @@ pub(super) fn traits(x: &[f32]) -> (f64, f64, f64, f64, f64) {
 }
 
 /// 追加したプリセット (候補が 1 つだった役割の別案) は、作曲の音量の倍率を掛けると同じフレーズのソロの RMS が
-/// もう一方の候補と ±1.5 dB 以内 (曲の中で音色が替わっても音量が揃う)
+/// もう一方の候補と ±1.5 dB 以内 (曲の中で音色が替わっても音量が揃う)。倍率なしでも `new_sounds_sane` と同じ
+/// 無音でない (-45 dB 以上)・クリップしない (peak 0.88 以下)・NaN なし・もう一方の候補と ±6 dB 以内
 #[test]
 fn new_presets_level_matched() {
     use crate::compose::genre::{deephouse, dubstep, nudisco, synthwave, techno};
@@ -342,10 +331,15 @@ fn new_presets_level_matched() {
     };
     let mut bad = vec![];
     for (p, down, base) in NEW_PRESETS {
-        let d = rms_db(&phrase(p, down)) + 20.0 * (gain(p) as f64).log10()
-            - rms_db(&phrase(base, down));
+        let x = phrase(p, down);
+        let (r, rb) = (rms_db(&x), rms_db(&phrase(base, down)));
+        let d = r + 20.0 * (gain(p) as f64).log10() - rb;
+        let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
         if d.abs() > 1.5 {
             bad.push(format!("{p}: {base} との差 {d:+.1} dB"));
+        }
+        if !x.iter().all(|v| v.is_finite()) || r < -45.0 || peak > 0.88 || (r - rb).abs() > 6.0 {
+            bad.push(format!("{p}: RMS {r:.1} ({base} {rb:.1}) peak {peak:.2}"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -408,8 +402,9 @@ fn upper_shapes_sane() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// エフェクトのチェーンの型 (`sound::chains`) をすべて 1 回ずつ、9 ジャンル (チップチューンは対象外) の seed 1 の曲の上物の
-/// 全トラックに当てて描画: 描画側で解決でき、NaN なし・曲の RMS が元の曲 ±1 dB・peak 1.0 以下・モノラル化 -1.5 dB 以内
+/// エフェクトのチェーンの型 (`sound::chains`) をすべて 1 回ずつ、チップチューン以外の全ジャンルの seed 1 の曲の上物の
+/// 全トラックに当てて、最初のドロップ相当 (drop / sabi / theme A。`lead_stands_out` と同じ) の終わりまで描画: 描画側で解決でき、
+/// NaN なし・RMS が元の曲の同じ区間 ±1 dB・モノラル化 -1.5 dB 以内 (peak はマスターのリミッタで常に天井以下なので見ない)
 #[test]
 fn chain_types_sane() {
     use crate::compose::sound::chains::{KINDS, force};
@@ -422,7 +417,7 @@ fn chain_types_sane() {
                 .map(move |k| (g, k))
         })
         .collect();
-    let rows: Vec<(Genre, Option<usize>, f64, f32, f64, bool)> = std::thread::scope(|sc| {
+    let rows: Vec<(Genre, Option<usize>, f64, f64, bool)> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
             .iter()
             .map(|&(g, k)| {
@@ -431,29 +426,31 @@ fn chain_types_sane() {
                     if let Some(k) = k {
                         force(&mut s.tracks, k);
                     }
-                    let pcm = crate::render(&s).unwrap().pcm;
+                    let end = s
+                        .sections
+                        .iter()
+                        .find(|x| {
+                            matches!(sec_label(&x.name).as_str(), "drop" | "sabi" | "theme A")
+                        })
+                        .map(|x| x.at + x.bars)
+                        .unwrap();
+                    let mut r = crate::render::Renderer::new(&s).unwrap();
+                    let mut pcm = vec![0.0; r.meta().bars[end as usize - 1] as usize * 2];
+                    r.render_block(&mut pcm);
                     let m = measure(&pcm);
-                    let peak = pcm.iter().fold(0f32, |a, x| a.max(x.abs()));
-                    (
-                        g,
-                        k,
-                        m.rms_db,
-                        peak,
-                        m.mono_db,
-                        pcm.iter().all(|x| x.is_finite()),
-                    )
+                    (g, k, m.rms_db, m.mono_db, pcm.iter().all(|x| x.is_finite()))
                 })
             })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
     let mut bad = vec![];
-    for &(g, k, rms, peak, mono, finite) in &rows {
+    for &(g, k, rms, mono, finite) in &rows {
         let base = rows.iter().find(|r| r.0 == g && r.1.is_none()).unwrap().2;
-        println!("{g:?} 型 {k:?}: RMS {rms:.2} (元 {base:.2}) peak {peak:.3} モノラル化 {mono:.2}");
-        if !finite || (rms - base).abs() > 1.0 || peak > 1.0 || mono < -1.5 {
+        println!("{g:?} 型 {k:?}: RMS {rms:.2} (元 {base:.2}) モノラル化 {mono:.2}");
+        if !finite || (rms - base).abs() > 1.0 || mono < -1.5 {
             bad.push(format!(
-                "{g:?} 型 {k:?}: RMS {rms:.2} (元 {base:.2}) peak {peak:.3} モノラル化 {mono:.2}"
+                "{g:?} 型 {k:?}: RMS {rms:.2} (元 {base:.2}) モノラル化 {mono:.2}"
             ));
         }
     }
@@ -1309,21 +1306,16 @@ fn techno_shape() {
 #[test]
 fn techno_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain([14, 22, 40]).collect();
-    let res: Vec<(u64, bool, f64, f64)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = seeds
-            .iter()
-            .map(|&seed| {
-                crate::test_jobs::spawn(sc, move || {
-                    let s = generate(Genre::Techno, seed, &Options::default());
-                    let rumble = s.tracks.iter().any(|t| t.name == "rumble");
-                    let pcm = crate::render(&s).unwrap().pcm;
-                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    (seed, rumble, rms_db(&pcm), 20.0 * (peak as f64).log10())
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::Techno, s)).collect();
+    let res: Vec<(u64, bool, f64, f64)> = seeds
+        .iter()
+        .zip(songs(&jobs))
+        .map(|(&seed, x)| {
+            let s = generate(Genre::Techno, seed, &Options::default());
+            let rumble = s.tracks.iter().any(|t| t.name == "rumble");
+            (seed, rumble, x.rms_db, x.peak_db)
+        })
+        .collect();
     let mut bad = vec![];
     for &(seed, rumble, rms, peak) in &res {
         println!("seed {seed}: ランブル {rumble} / RMS {rms:.1} / peak {peak:.1} dBFS");
@@ -1564,23 +1556,16 @@ fn deephouse_shape() {
 #[test]
 fn deephouse_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 6, 10, 12, 17]).collect();
-    let res: Vec<(u64, bool, f64, f64)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = seeds
-            .iter()
-            .map(|&seed| {
-                crate::test_jobs::spawn(sc, move || {
-                    let o = Options::default();
-                    let tech = plan_for(Genre::DeepHouse.def(), seed, &o).kit.bass == "bass_tech";
-                    let pcm = crate::render(&generate(Genre::DeepHouse, seed, &o))
-                        .unwrap()
-                        .pcm;
-                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    (seed, tech, rms_db(&pcm), 20.0 * (peak as f64).log10())
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::DeepHouse, s)).collect();
+    let res: Vec<(u64, bool, f64, f64)> = seeds
+        .iter()
+        .zip(songs(&jobs))
+        .map(|(&seed, x)| {
+            let o = Options::default();
+            let tech = plan_for(Genre::DeepHouse.def(), seed, &o).kit.bass == "bass_tech";
+            (seed, tech, x.rms_db, x.peak_db)
+        })
+        .collect();
     let mut bad = vec![];
     for &(seed, tech, rms, peak) in &res {
         println!("seed {seed}: テック {tech} / RMS {rms:.1} / peak {peak:.1} dBFS");
@@ -2147,21 +2132,12 @@ fn dubstep_bass_lead() {
 #[test]
 fn dubstep_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 6, 10, 12, 17]).collect();
-    let res: Vec<(u64, f64, f64)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = seeds
-            .iter()
-            .map(|&seed| {
-                crate::test_jobs::spawn(sc, move || {
-                    let pcm = crate::render(&generate(Genre::Dubstep, seed, &Options::default()))
-                        .unwrap()
-                        .pcm;
-                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    (seed, rms_db(&pcm), 20.0 * (peak as f64).log10())
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::Dubstep, s)).collect();
+    let res: Vec<(u64, f64, f64)> = seeds
+        .iter()
+        .zip(songs(&jobs))
+        .map(|(&seed, x)| (seed, x.rms_db, x.peak_db))
+        .collect();
     let mut bad = vec![];
     for &(seed, rms, peak) in &res {
         println!("seed {seed}: RMS {rms:.1} / peak {peak:.1} dBFS");
@@ -2344,21 +2320,12 @@ fn synthwave_shape() {
 #[test]
 fn synthwave_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 6, 10, 12, 17]).collect();
-    let res: Vec<(u64, f64, f64)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = seeds
-            .iter()
-            .map(|&seed| {
-                crate::test_jobs::spawn(sc, move || {
-                    let pcm = crate::render(&generate(Genre::Synthwave, seed, &Options::default()))
-                        .unwrap()
-                        .pcm;
-                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    (seed, rms_db(&pcm), 20.0 * (peak as f64).log10())
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::Synthwave, s)).collect();
+    let res: Vec<(u64, f64, f64)> = seeds
+        .iter()
+        .zip(songs(&jobs))
+        .map(|(&seed, x)| (seed, x.rms_db, x.peak_db))
+        .collect();
     let mut bad = vec![];
     for &(seed, rms, peak) in &res {
         println!("seed {seed}: RMS {rms:.1} / peak {peak:.1} dBFS");
@@ -2547,21 +2514,12 @@ fn nudisco_shape() {
 #[test]
 fn nudisco_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 6, 10, 12, 17]).collect();
-    let res: Vec<(u64, f64, f64)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = seeds
-            .iter()
-            .map(|&seed| {
-                crate::test_jobs::spawn(sc, move || {
-                    let pcm = crate::render(&generate(Genre::NuDisco, seed, &Options::default()))
-                        .unwrap()
-                        .pcm;
-                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    (seed, rms_db(&pcm), 20.0 * (peak as f64).log10())
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::NuDisco, s)).collect();
+    let res: Vec<(u64, f64, f64)> = seeds
+        .iter()
+        .zip(songs(&jobs))
+        .map(|(&seed, x)| (seed, x.rms_db, x.peak_db))
+        .collect();
     let mut bad = vec![];
     for &(seed, rms, peak) in &res {
         println!("seed {seed}: RMS {rms:.1} / peak {peak:.1} dBFS");
@@ -2736,26 +2694,12 @@ fn psytrance_shape() {
 #[test]
 fn psytrance_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 5, 6, 7, 8]).collect();
-    let res: Vec<(u64, f64, f64, f64)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = seeds
-            .iter()
-            .map(|&seed| {
-                crate::test_jobs::spawn(sc, move || {
-                    let pcm = crate::render(&generate(Genre::Psytrance, seed, &Options::default()))
-                        .unwrap()
-                        .pcm;
-                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    (
-                        seed,
-                        rms_db(&pcm),
-                        20.0 * (peak as f64).log10(),
-                        measure(&pcm).mono_db,
-                    )
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::Psytrance, s)).collect();
+    let res: Vec<(u64, f64, f64, f64)> = seeds
+        .iter()
+        .zip(songs(&jobs))
+        .map(|(&seed, x)| (seed, x.rms_db, x.peak_db, x.mono_db))
+        .collect();
     let mut bad = vec![];
     for &(seed, rms, peak, mono) in &res {
         println!("seed {seed}: RMS {rms:.1} / peak {peak:.1} dBFS / モノラル化 {mono:.2} dB");
@@ -2887,27 +2831,12 @@ fn proghouse_shape() {
 #[test]
 fn proghouse_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 5, 6, 7, 8]).collect();
-    let res: Vec<(u64, f64, f64, f64, usize)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = seeds
-            .iter()
-            .map(|&seed| {
-                crate::test_jobs::spawn(sc, move || {
-                    let pcm = crate::render(&generate(Genre::ProgHouse, seed, &Options::default()))
-                        .unwrap()
-                        .pcm;
-                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    (
-                        seed,
-                        rms_db(&pcm),
-                        20.0 * (peak as f64).log10(),
-                        measure(&pcm).mono_db,
-                        pcm.iter().filter(|x| !x.is_finite()).count(),
-                    )
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::ProgHouse, s)).collect();
+    let res: Vec<(u64, f64, f64, f64, usize)> = seeds
+        .iter()
+        .zip(songs(&jobs))
+        .map(|(&seed, x)| (seed, x.rms_db, x.peak_db, x.mono_db, x.nan))
+        .collect();
     let mut bad = vec![];
     for &(seed, rms, peak, mono, nan) in &res {
         println!(
@@ -3016,27 +2945,12 @@ fn hardstyle_shape() {
 #[test]
 fn hardstyle_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(4..=10).collect();
-    let res: Vec<(u64, f64, f64, f64, usize)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = seeds
-            .iter()
-            .map(|&seed| {
-                crate::test_jobs::spawn(sc, move || {
-                    let pcm = crate::render(&generate(Genre::Hardstyle, seed, &Options::default()))
-                        .unwrap()
-                        .pcm;
-                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    (
-                        seed,
-                        rms_db(&pcm),
-                        20.0 * (peak as f64).log10(),
-                        measure(&pcm).mono_db,
-                        pcm.iter().filter(|x| !x.is_finite()).count(),
-                    )
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::Hardstyle, s)).collect();
+    let res: Vec<(u64, f64, f64, f64, usize)> = seeds
+        .iter()
+        .zip(songs(&jobs))
+        .map(|(&seed, x)| (seed, x.rms_db, x.peak_db, x.mono_db, x.nan))
+        .collect();
     let mut bad = vec![];
     for &(seed, rms, peak, mono, nan) in &res {
         println!(
@@ -3120,27 +3034,12 @@ fn jcore_shape() {
 #[test]
 fn jcore_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 5, 6, 7, 8]).collect();
-    let res: Vec<(u64, f64, f64, f64, usize)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = seeds
-            .iter()
-            .map(|&seed| {
-                crate::test_jobs::spawn(sc, move || {
-                    let pcm = crate::render(&generate(Genre::JCore, seed, &Options::default()))
-                        .unwrap()
-                        .pcm;
-                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    (
-                        seed,
-                        rms_db(&pcm),
-                        20.0 * (peak as f64).log10(),
-                        measure(&pcm).mono_db,
-                        pcm.iter().filter(|x| !x.is_finite()).count(),
-                    )
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::JCore, s)).collect();
+    let res: Vec<(u64, f64, f64, f64, usize)> = seeds
+        .iter()
+        .zip(songs(&jobs))
+        .map(|(&seed, x)| (seed, x.rms_db, x.peak_db, x.mono_db, x.nan))
+        .collect();
     let mut bad = vec![];
     for &(seed, rms, peak, mono, nan) in &res {
         println!(
@@ -3779,14 +3678,15 @@ fn break_build_kick_fade() {
         let hs: Vec<_> = samples
             .iter()
             .map(|&(g, seed)| {
-                crate::test_jobs::spawn(sc, move || {
+                // 曲全体は共有の描画 (`song`) から。枠はキックだけの描画で取る
+                sc.spawn(move || {
                     let mut bad = vec![];
                     // フェードした曲を描画: NaN なし・RMS -17〜-14 dBFS。キックだけの小節ごとの RMS (ビルドの頭 → 終わり → ドロップ)
+                    let x = song(g, seed);
                     let s = generate(g, seed, &Options::default());
-                    let pcm = crate::render(&s).unwrap().pcm;
                     let mut k = s.clone();
                     k.tracks.retain(|t| t.name == "kick");
-                    let r = crate::render(&k).unwrap();
+                    let r = crate::test_jobs::with_slot(|| crate::render(&k).unwrap());
                     let w = s
                         .sections
                         .windows(2)
@@ -3801,8 +3701,7 @@ fn break_build_kick_fade() {
                         rms_db(&r.pcm[a as usize * 2..b as usize * 2])
                     };
                     let (a, e) = (w[1].at, w[1].at + w[1].bars);
-                    let rms = rms_db(&pcm);
-                    let peak = 20.0 * pcm.iter().fold(0f32, |m, x| m.max(x.abs())).log10();
+                    let (rms, peak) = (x.rms_db, x.peak_db);
                     println!(
                         "  {g:?} seed {seed} {} ({a}〜{} 小節): キックの RMS 1 小節目 {:.1} / {} 小節目 {:.1} / 最後の 1 つ前 {:.1} / ドロップ頭 {:.1} dB、曲 RMS {rms:.1} dBFS・peak {peak:.1} dBFS",
                         w[1].name,
@@ -3816,7 +3715,7 @@ fn break_build_kick_fade() {
                     if bar_rms(a) >= bar_rms(e) - 3.0 {
                         bad.push(format!("{g:?} {seed}: キックがビルドの頭で小さくない"));
                     }
-                    if !pcm.iter().all(|v| v.is_finite()) || !(-17.0..=-14.0).contains(&rms) || peak > -0.9 {
+                    if x.nan > 0 || !(-17.0..=-14.0).contains(&rms) || peak > -0.9 {
                         bad.push(format!("{g:?} {seed}: RMS {rms:.1} peak {peak:.1}"));
                     }
 
@@ -4743,30 +4642,13 @@ pub(super) fn track_in_secs(
     Some((db(acc[5] / all), bands, db(acc[6] / acc[4])))
 }
 
-/// ユーロビートのリフ・主旋律のアタック: 曲の lead (チェーン・サイドチェイン込み) で 16 分のリフを描画し、頭 25 ms が
-/// 25〜80 ms より 3.5 dB 以上大きく (最初の修正前 1.0〜1.8 dB、`punch` の D 80 ms・S 0.45 で音源ごとの平均 3.2〜3.7、
-/// D 50 ms・S 0.35・リリース 40 ms で 4.3〜5.2)、立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。
-/// 短い音でも音量が保たれる)。リードの音源 4 種がどれも出る 12 曲で見る
-#[test]
-fn euro_lead_attack() {
-    let mut bad = vec![];
-    let mut kinds = BTreeSet::new();
-    for seed in 1..=12 {
-        let s = generate(Genre::Eurobeat, seed, &Options::default());
-        kinds.insert(synth_name(&s, "riff").unwrap_or_default());
-        let a = attack_of(&track_riff(&s, "riff", true).unwrap());
-        if a.head_db < 3.5 || a.rise_ms > 2.0 || a.rms < -26.5 {
-            bad.push(format!("seed {seed} {:?}: {a:?}", synth_name(&s, "riff")));
-        }
-    }
-    assert!(kinds.len() >= 3, "{kinds:?}");
-    assert!(bad.is_empty(), "{}", bad.join("\n"));
-}
-
 /// ユーロビートのリフとサビの主旋律 (docs/sound_design.md「ユーロビートのサビの主旋律」): リフ (synth riff・アウトロ) は
 /// `riff` トラック、サビは `lead` (+ 主旋律の層 `lead_*`) で、音源が違う。lead はリフの区間にノートが無い。サビの層は
-/// `LEAD_PHRASE` の倍音の密度がリフ以上 (厚い)、16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内
-/// 対象は seed 1〜40 (`SABI_SEEDS` で変えられる。曲ごとに並列)
+/// `LEAD_PHRASE` の倍音の密度がリフ以上 (厚い)、16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内。
+/// リフ (曲の riff。チェーン・サイドチェイン込み) 自体も、16 分のリフで頭 25 ms が 25〜80 ms より 3.5 dB 以上大きく (最初の修正前
+/// 1.0〜1.8 dB、`punch` の D 80 ms・S 0.45 で音源ごとの平均 3.2〜3.7、D 50 ms・S 0.35・リリース 40 ms で 4.3〜5.2)、
+/// 立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。短い音でも音量が保たれる)。
+/// (この 3 つは seed 1〜12)。seed 1〜12 でリフの音源が 3 種以上出る。対象は seed 1〜40 (`SABI_SEEDS` で変えられる。曲ごとに並列)
 #[test]
 fn euro_sabi_vs_riff() {
     let n: u64 = std::env::var("SABI_SEEDS")
@@ -4779,6 +4661,13 @@ fn euro_sabi_vs_riff() {
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
+    let kinds: BTreeSet<String> = (1..=12)
+        .map(|seed| {
+            let s = generate(Genre::Eurobeat, seed, &Options::default());
+            synth_name(&s, "riff").unwrap_or_default()
+        })
+        .collect();
+    assert!(kinds.len() >= 3, "{kinds:?}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -4834,6 +4723,13 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
     if fs.density < fr.density || a.head_db < 3.5 || a.rise_ms > ar.rise_ms + 0.3 {
         bad.push(format!(
             "seed {seed}: サビ {fs:?} {a:?} / リフ {fr:?} {ar:?}"
+        ));
+    }
+    // リフ自体の検査は seed 1〜12 (以前の `euro_lead_attack` の曲。13 以降は RMS が -26.5 を少し下回る曲がある: 25・31 で -26.7)
+    if seed <= 12 && (ar.head_db < 3.5 || ar.rise_ms > 2.0 || ar.rms < -26.5) {
+        bad.push(format!(
+            "seed {seed} リフ {:?}: {ar:?}",
+            synth_name(&s, "riff")
         ));
     }
     bad
@@ -5260,9 +5156,11 @@ pub(super) fn audible_highs(b: &[f64; 9]) -> f64 {
         .log10()
 }
 
-/// 高域が抑えられすぎていない・可聴域の外が出ていない (docs/sound_design.md「高域の戻し」): 8 ジャンル × 3 曲 (seed 1〜3) の
+/// 高域が抑えられすぎていない・可聴域の外が出ていない (docs/sound_design.md「高域の戻し」): 全ジャンル × 3 曲 (seed 1〜3) の
 /// マスターで、4〜22 kHz のエネルギーが全体の `MIN_4K` dB 以上、22 kHz より上が `MAX_ULTRA` dB 以下 (出力の帯域制限)。
-/// 値はレポート `master_spectrum_report` を参照。耳に痛い側の検査はトラック単位の `bell_highs` (山の有無) に残す
+/// 値はレポート `master_spectrum_report` を参照。耳に痛い側の検査はトラック単位の `bell_highs` (山の有無) に残す。
+/// 同じ曲で RMS が -17〜-14 dBFS (`*_loudness` と同じ基準。音量のテストの無いハウス・トランス・EDM・ユーロビート・チップチューンも
+/// 3 曲ずつ見る)・NaN 無し
 #[test]
 fn master_highs() {
     const MIN_4K: f64 = -15.9;
@@ -5271,27 +5169,25 @@ fn master_highs() {
         .into_iter()
         .flat_map(|g| [1, 2, 3].map(|s| (g, s)))
         .collect();
-    let bad: Vec<String> = std::thread::scope(|sc| {
-        let hs: Vec<_> = jobs
-            .iter()
-            .map(|&(g, seed)| {
-                crate::test_jobs::spawn(sc, move || {
-                    let pcm = crate::render(&generate(g, seed, &Options::default()))
-                        .unwrap()
-                        .pcm;
-                    let (b, slope) = master_bands(&pcm);
-                    let hi = audible_highs(&b);
-                    println!(
-                        "{g:?} {seed}: 4–22k {hi:.1} dB、>22k {:.1} dB、傾き {slope:.2} dB/oct",
-                        b[8]
-                    );
-                    (hi < MIN_4K || b[8] > MAX_ULTRA)
-                        .then(|| format!("{g:?} {seed}: 4–22k {hi:.1} dB、>22k {:.1} dB", b[8]))
+    let bad: Vec<String> = jobs
+        .iter()
+        .zip(songs(&jobs))
+        .filter_map(|(&(g, seed), x)| {
+            let (b, slope) = x.bands.unwrap();
+            let hi = audible_highs(&b);
+            println!(
+                "{g:?} {seed}: 4–22k {hi:.1} dB、>22k {:.1} dB、傾き {slope:.2} dB/oct、RMS {:.2} dBFS",
+                b[8], x.rms_db
+            );
+            (hi < MIN_4K || b[8] > MAX_ULTRA || !(-17.0..=-14.0).contains(&x.rms_db) || x.nan > 0)
+                .then(|| {
+                    format!(
+                        "{g:?} {seed}: 4–22k {hi:.1} dB、>22k {:.1} dB、RMS {:.2} dBFS、NaN {}",
+                        b[8], x.rms_db, x.nan
+                    )
                 })
-            })
-            .collect();
-        hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
-    });
+        })
+        .collect();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -5551,7 +5447,7 @@ pub(super) fn balance(s: &Score, st: &Stems) -> Vec<SecBal> {
     out
 }
 
-/// 主役が伴奏に埋もれない (docs/sound_design.md「主役の聞き取りやすさ」の基準): 5 ジャンル × 2 曲を最初のドロップ相当
+/// 主役が伴奏に埋もれない (docs/sound_design.md「主役の聞き取りやすさ」の基準): 全ジャンル × 2 曲を最初のドロップ相当
 /// (drop / sabi / theme A) の終わりまで描画し、主旋律 (lead・keys) が主役のセクションで
 /// 主役 − 伴奏 ≥ `MIN_ACC` dB、1k–5k の主役 − それ以外 (ドラム・ベース込み) ≥ `MIN_PRESENCE` dB、伴奏のどのトラックも
 /// 主役より 4 dB 以上小さく、主旋律の重ね (lead2・gtr_lead) は 2.5 dB 以上小さい。vox (ビルドのロングトーン) が主役の

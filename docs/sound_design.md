@@ -1635,7 +1635,7 @@ house・deep house・techno・dubstep・synthwave・chiptune には orch トラ�
 | 同上 | 伴奏のどのトラックも主役より 4 dB 以上小さい (パッドは「数 dB 下」の背景) | 同じ |
 | 同上 | 主旋律の重ね (lead2・gtr_lead) は主役より 2.5 dB 以上小さい | 同じ |
 | vox (ビルドのロングトーン) が主役 | 主役 − 伴奏 0 dB 以上、どの伴奏も 2 dB 以上小さい (ビルドはパッドの盛り上がりも聴かせる) | 同じ |
-| ユーロビートのリフ・主旋律 | 頭 − 胴 2.5 dB 以上 (2026-12 の見直しで 3.5 dB 以上)、立ち上がり 2 ms 以内、16 分のリフの RMS が修正前から 1 dB 以内 | `euro_lead_attack` (12 曲、頭 − 胴 3.5 dB 以上・立ち上がり 2 ms 以内・RMS −26.5 dBFS 以上) |
+| ユーロビートのリフ・主旋律 | 頭 − 胴 2.5 dB 以上 (2026-12 の見直しで 3.5 dB 以上)、立ち上がり 2 ms 以内、16 分のリフの RMS が修正前から 1 dB 以内 | `euro_sabi_vs_riff` (seed 1〜12 の riff、頭 − 胴 3.5 dB 以上・立ち上がり 2 ms 以内・RMS −26.5 dBFS 以上。もとは `euro_lead_attack`) |
 
 ### 直した内容 (`crates/compose/src/compose/sound.rs`)
 

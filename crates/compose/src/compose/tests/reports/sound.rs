@@ -1657,40 +1657,6 @@ fn orch_fill_report() {
     }
 }
 
-/// ビルドのロールがあるジャンル (ハウス・ディープハウス・トランス・EDM) × 3 曲の RMS と peak (dBFS)。
-/// `cargo test --release -- --ignored roll_loudness --nocapture`
-#[test]
-#[ignore]
-fn roll_loudness() {
-    let jobs: Vec<(Genre, u64)> = [Genre::House, Genre::DeepHouse, Genre::Trance, Genre::Edm]
-        .into_iter()
-        .flat_map(|g| [1, 2, 3].map(|s| (g, s)))
-        .collect();
-    let rows: Vec<String> = std::thread::scope(|sc| {
-        let hs: Vec<_> = jobs
-            .iter()
-            .map(|&(g, seed)| {
-                crate::test_jobs::spawn(sc, move || {
-                    let pcm = crate::render(&generate(g, seed, &Options::default()))
-                        .unwrap()
-                        .pcm;
-                    let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
-                    format!(
-                        "| {g:?} | {seed} | {:.2} | {:.2} |",
-                        rms_db(&pcm),
-                        20.0 * (peak as f64).log10()
-                    )
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
-    println!("| genre | seed | RMS dBFS | peak dBFS |\n|---|---|---|---|");
-    for r in rows {
-        println!("{r}");
-    }
-}
-
 /// ユーロビート 10 曲の RMS と peak (dBFS)。`cargo test --release -- --ignored euro_loudness --nocapture`
 #[test]
 #[ignore]

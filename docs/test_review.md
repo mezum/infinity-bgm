@@ -285,3 +285,58 @@ README にテストの件数は書いていない (書かない)。
 - 残りまとめて: `IBGM_TEST_JOBS=5 <bin> --test-threads=4 --skip <重い 16 本>` (112 本、129 秒・638 CPU 秒)。
 - doc テスト: `cargo test --release --doc` をビルド済みの状態で (1.9 秒)。
 - 同じ機械で別の作業が動いていた (load average 6〜22)。
+
+## 10. 入れたもの・入れなかったもの・前後の実測 (2026-12-14)
+
+### 10.1 入れたもの
+
+- **A (描画の共有)**: `common.rs` の `song(g, seed)` / `songs(jobs)`。`(ジャンル, seed)` ごとに `OnceLock` を 1 つ持ち、最初に頼んだテストが
+  `test_jobs::with_slot` の中で曲全体を描画して、小さな指標 (`Song`: RMS・peak・NaN の数・`measure` と同じモノラル化・seed 1〜3 は
+  `master_bands`・seed 2 は `stereo_of`) だけを残す。**PCM は持ち続けない** (描画した枠の中で捨てる)。同じ曲を描画中なら待つ (待つ側は枠を取らない)。
+  使うのは `*_loudness` 9 本・`master_highs`・`stereo_width_and_mono`・`break_build_kick_fade` の曲全体 (キックだけの描画は今までどおり)。
+  どのテストも曲・検査・基準は同じ。1 本だけフィルタで流すと、その分だけ描画する (今までと同じ)。
+- 穴埋め: `master_highs` の 42 曲で RMS -17〜-14 dBFS (`*_loudness`・`break_build_kick_fade` と同じ基準)・NaN 無しも見る (追加の描画なし)。
+  ハウス・トランス・EDM・ユーロビート・チップチューンも 3 曲ずつ見られるようになった。42 曲の RMS は -16.69 (House 2) 〜 -14.38 dBFS。
+- **E**: `chain_types_sane` を最初のドロップ相当 (drop / sabi / theme A。`lead_stands_out` と同じ) の終わりまでの描画に (`Renderer` で
+  その小節の頭のフレームまで描く = 曲全体の描画の先頭と同じ PCM)。RMS は元の曲の同じ区間と比べる。13 ジャンルのまま。
+  値 (65 行) の前後: 型 − 元の RMS は 前 -0.60〜+0.45 dB → 後 -0.25 (DeepHouse 型 0)〜+0.30 dB (Eurobeat 型 4)、上限 ±1.0 に対する余裕は 0.40 → 0.70 dB。
+  モノラル化は 前 -1.03〜-0.22 → 後 -0.91 (EDM)〜-0.16 dB、下限 -1.5 に対する余裕は 0.47 → 0.59 dB。どちらも抜粋の方が差が小さく出る
+  (余裕が増える = 検査は少し甘くなる)。基準は変えていない。
+- **F**: `gap_keeps_tail_and_fills` を曲ごとに `test_jobs::spawn` で並列に (曲の選び方・検査は同じ。出力の 28 行は前後で同じ)。
+- **整理** (どれも今のコードで確かめてから):
+  - `euro_lead_attack` を削除。`euro_sabi_vs_riff` が同じ `attack_of(track_riff(&s, "riff", true))` を計算していたので、riff の 3 条件
+    (頭 − 胴 3.5 dB 以上・立ち上がり 2 ms 以内・RMS -26.5 dBFS 以上) と「seed 1〜12 で riff の音源 3 種以上」を移した。3 条件は
+    **seed 1〜12 だけ** に掛ける (40 曲に広げると seed 25・31 の riff の RMS が -26.76 / -26.67 dBFS で落ちる。今まで見ていなかった曲なので基準は触らず報告だけ)。
+  - `new_sounds_sane` の重なる 12 種 (候補が 1 つだった役割の追加) を削除し、`new_presets_level_matched` に `new_sounds_sane` の検査
+    (NaN・-45 dB 以上・peak 0.88 以下・倍率なしで ±6 dB) を足した。後者の ±1.5 dB は倍率込みなので、倍率が大きいプリセット
+    (`synth_saw_bass` 1.93 倍 = +5.7 dB、`deep_chord_stab` 1.88 倍) では倍率なしの ±6 dB を含まない。そのため検査ごと移した
+    (`NEW_PRESETS` の 15 種すべてに掛かり、通る)。
+  - `chain_types_sane` の peak ≤ 1.0 を削除。マスターのリミッタ (crates/core/src/fx.rs の `Limiter::process`) が出力を `ceiling` (≤ 1.0) で
+    clamp するので常に真。
+  - `#[ignore]` の `roll_loudness` を削除 (docs・README・コードからの参照はこの文書だけ)。
+  - 古いコメント: `chain_types_sane` (9 ジャンル)・`master_highs` (8 ジャンル)・`lead_stands_out` (5 ジャンル)・`spice_songs` (5 ジャンル)・
+    `mood_levels_keep_limits` (5 ジャンル)・`drum_grooves_keep_type` (8 ジャンル)・`scale_report` (5 ジャンル)、docs/metrics.md の表。
+    tests/melody.rs の 3 か所 (6・7・8 ジャンル) は並行の作業が触っているファイルなので直していない。
+
+### 10.2 入れなかったもの
+
+D (ジャンルを絞る)・G / H (seed を減らす)・I は入れていない (ユーザーの選択)。
+
+### 10.3 前後の実測
+
+`/usr/bin/time -l env IBGM_TEST_JOBS=5 <compose のテストの実行ファイル> --test-threads=4 --nocapture` (crates/compose で。前は 024888a、後は
+この変更。Apple M4。別の作業が同じ機械で動いていて load average 20〜40 と高く、実時間は 6 章の前提の 2 倍近い):
+
+| | 実時間 | CPU (user) | 最大の常駐メモリ | テスト |
+|---|---:|---:|---:|---|
+| 前 | 2091 秒 | 7538 秒 | 2.11 GB | 128 本 (+ ignore 72) |
+| 後 | 1338 秒 | 5128 秒 | 2.54 GB | 127 本 (+ ignore 71) |
+
+- CPU 時間は 32% 減 (2410 秒)。6 章の見積り (A + E で 約 2000〜2300 秒) と同じくらい。
+- 最大の常駐メモリが 0.4 GB 増えた。PCM は持ち続けないが、`stereo_of` (1 曲で一時に L/R の 2 段のローパスなど約 10 本 = 4 分の曲で 約 0.5 GB) と
+  `master_bands` を、今は共有の描画の枠の中で計算するので、それらが同時に 5 枠で重なることがある (前は `stereo_width_and_mono` の 14 曲だけ)。
+  見当は 5 枠 × (PCM 約 90 MB + `stereo_of` の作業 約 0.5 GB) ≈ 3 GB が上限。キャッシュそのもの (指標だけ、約 120 曲) は数十 KB。
+- 同じ値が出ること: `master_highs` 42 行・`break_build_kick_fade` の曲 12 行・`gap_keeps_tail_and_fills` 28 行は全体の出力で前後一致。
+  `psytrance_loudness`・`jcore_loudness` は 1 本ずつ流して 10 行 + ばらつきが前後一致。
+- わざと壊して落ちること: `psytrance_loudness` の RMS 上限 -14 → -15.5、`break_build_kick_fade` の RMS 下限 -17 → -16、
+  `stereo_width_and_mono` のモノラル化 -1.5 → -0.6 で 3 本とも落ちた (戻したことは `git diff` で確認)。

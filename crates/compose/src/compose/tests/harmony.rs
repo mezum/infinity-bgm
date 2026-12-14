@@ -741,7 +741,7 @@ fn build_progressions() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 曲ごとの dim / sus (5 ジャンル × SPICE_SEEDS (既定 60) シード)
+/// 曲ごとの dim / sus (全ジャンル × SPICE_SEEDS (既定 60) シード)
 pub(super) fn spice_songs(n: u64) -> Vec<(Genre, Vec<Vec<stats::Spice>>)> {
     std::thread::scope(|sc| {
         let hs: Vec<_> = GENRES
