@@ -148,7 +148,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         lift: Lift::Chance(0.4),
         lift_semis: &[1, 2],
         lift_m3: false,
-        away: 0.1,
+        // 一時転調はしない (転調はサビ前の上げだけ、という指定)
+        away: 0.0,
         diatonic: false,
         iv_over_v: true,
         build_no_dim: true,

@@ -86,8 +86,8 @@
 
 描画 (`tests/render/genre/happy_hardcore.rs`、2026-12-15、Apple M4):
 
-- `happy_hardcore_loudness` (seed 1〜12): RMS -15.82〜-14.26 dBFS (平均 -15.0)、peak -1.00 dBFS、モノラル化 -0.29〜-0.64 dB、ばらつき 1.55 dB。
-  `master_volume` 1.15 (jcore と同じ)。-14.5 寄りにするには上げたいが、seed 7 が -14.26 なので上げると上限 -14 に近づく (仮に据え置き)。
+- `happy_hardcore_loudness` (seed 1〜12): RMS -15.76〜-14.14 dBFS (平均 -14.9)、peak -1.00 dBFS、モノラル化 -0.33〜-0.70 dB、ばらつき 1.62 dB。
+  `master_volume` 1.15 (jcore と同じ)。-14.5 寄りにするには上げたいが、seed 7 が -14.14 なので上げると上限 -14 に近づく (仮に据え置き)。
 - `happy_hardcore_low_end` (jcore の `low_overlap`): seed 1〜6 で裏の濁り -8.9〜-3.1 dB (jcore の基準 +7 より 10 dB 低い。キックの尾が短く、
   裏のベースが裏の主役)、頭のぶつかり -15.4〜-9.1 dB。基準は濁り +3・ぶつかり -6。
 
@@ -111,7 +111,8 @@ lead2・vox を他ジャンルと別の値に (`melody_parts_per_genre`)、ピ�
 | 主題のリズムの型の素材 (cells + tails の共有数) | 9 | 0 | 0.00 | 満たす |
 | 編成の重なり: verse (Jaccard) | 91 | 76 | 0.84 | 満たさない |
 | 編成の重なり: drop | 95 | 86 | 0.91 | 満たさない |
-| 主題の開始 | 57 | 62 | 1.09 | 満たさない |
+| 編成の重なり: break | 82 | 74 | 0.90 | 満たさない |
+| 主題の開始 | 52 | 58 | 1.10 | 満たさない |
 
 数値の指標: 音数 / 小節 happy 5.4・jcore 8.3、16 分裏 2.2 %・33.3 %、跳躍 27 %・23 %、拍またぎ 4.9 %・12.2 %。
 
@@ -122,7 +123,9 @@ happy が 8 分 (`0,6,12,…` 28 %)、jcore が 16 分 (100 %)。サビの chord
 fm4・ブレイクビーツの型 6 割。
 
 `preset_census` (30 曲): chords (`house_piano`)・stab (`hard_saw_stab`) は 100 % (ジャンルの決め手として固定)。ほかは最頻 53 % 以下
-(lead 47 %・arp 30 %・bass 50 %・keys 53 %)。
+(lead 47 %・arp 30 %・bass 50 %・keys 53 %・lead2 63 %・vox 60 %・pad2 50 %)。
+
+転調はサビ前の上げだけ (`away` 0。一時転調はしない)。
 
 ## 10. 出典
 
