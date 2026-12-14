@@ -1112,6 +1112,10 @@ fn variant(m, op) -> Motif = match op {
 `style` (旋律の語法 `Style`。リズムの型・音数・強拍・跳躍・音域・倚音・弱起・輪郭・最高音の位置・フレーズ形式・音型・動きの型) と、
 主題の前半 8 小節の終止 `mid`・最後の終止 `end` (house・deephouse は開いた終止、ユーロビートのサビは前半も主音)。
 データのジャンル (YAML) は `theme: <組み込みのジャンル>` で借りる (docs/plugins.md 4.1.33)。
+主題の方向 (2026-12、docs/genre_character.md 5.5): techno・psytrance・edm・house・deephouse・nudisco は短いフック (同じ音のままの反復
+`Op::Hook`・リズムフェイク `Op::Fake`・頭か休符から入る)、trance・synthwave・eurobeat (サビ)・jcore は歌える線 (4 小節単位・
+長い音の後の跳躍 `leap_long`・問いと答え `qa`)、dubstep は対照の呼応、hardstyle は独自の 8 分格子の `HARD`。3-3-2 の頭は
+trance・proghouse・house だけに弱めて残す。上の表の値はこの段の前のもの。
 
 ### 7.4 実装上の注意【補】
 - 音高は「度数 (scale degree)」で生成し、最後にキーと半音に変換する。転調 (+1/+2 半音) は変換時のオフセットだけで済む。和声的短音階の V (半音上がる 7 度) は、コードが V のときだけ「#7」を許すフラグで扱う。
