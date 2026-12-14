@@ -423,6 +423,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `fingerprint_is_a_pure_function_of_the_score`
 - `dj.rs` (crates/player/src/dj.rs のテスト。ここに足したものだけ)
   - `long_mix_swaps_low_high_mid`
+  - `long_mix_mid_last_beat_faster`
 - `src/ui.rs`・`src/genre_prefs.rs` (GUI のジャンルの選び方のテスト。ここに足したものだけ)
   - `genre_group_heading_toggles_whole_group`
   - `genre_presets_and_restart`

@@ -166,6 +166,12 @@ RMS / peak は 2026-12-11 の `render` の値 (マスターの EQ を直した�
 - `mix pair_a pair_b --transition all --excerpt 8` (2026-12-11): 全 7 種で NaN 0、peak 0.881 (クリップなし)、拍ずれ 0.00 ms (long_mix は 64 個・filter_sweep は 32 個のキックで比べた最大、カット系は B の入り)。テンポは 124 → 124 BPM で伸縮なし
 - `mix neon_highway sunset_drive --transition all --excerpt 8` (2026-12-11、マスターの EQ を直した後): 全 7 種で NaN 0、peak 0.689、拍ずれ 0.00 ms (以前の音からの検出では long_mix が 103 ms と出ていた。下記)
 - 生成例を順に繋ぐ `mix` (以前は 5 曲で 35 回) は、2026-12-11 には測っていない
+- long_mix の帯域の時間配分を変えた後 (2026-12-14。低域 1 拍 → 半拍、高域 1 小節 → 2 拍、中域 1 小節 → 6 拍で最後の 1 拍は 2.5 倍の速さ。8 小節のとき):
+  `mix --transition long_mix --excerpt 8` を前後で比べた。pair_a → pair_b (16 小節、124 BPM、伸縮なし) は peak 0.966 → 0.966・NaN 0・拍ずれ 0.00 ms (64 個)、
+  繋ぎの間の 1 拍ごとの全帯域 RMS の最小 -17.3 → -17.5 dB (前の 4 拍 -15.2)、サンプル間の差の最大 0.405 → 0.349。
+  neon_highway → sunset_drive (8 小節、伸縮 A -0.7% / B +0.7%) は peak 0.714 → 0.714・拍ずれ 0.00 ms (32 個)、全帯域 RMS の最小 -19.3 → -19.4 dB、
+  最後の 1 拍の差の最大 0.206 → 0.193 (段差なし)。中域の 1 拍ごとの RMS は入れ替えの早まった 27〜28 拍目で 1〜2 dB 下がる。
+  2 曲の低域が両方 10% を超える時間は 0.61 → 0.30 拍。`play --device null --stop-after 3 --transition long_mix --seed 11`: long_mix 3 回、underrun 0
 
 ### 拍ずれの指標
 

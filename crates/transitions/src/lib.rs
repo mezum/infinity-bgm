@@ -214,17 +214,46 @@ impl TransitionKind for Cut {
 /// ロングミックス: 8〜16 小節ビートマッチしたまま 3 バンドアイソレータで帯域を入れ替える
 pub struct LongMix;
 
+/// ロングミックスの低域の入れ替えの長さ (拍)。中間点の頭から (旧 1 拍)
+const LONG_MIX_LOW_BEATS: f64 = 0.5;
+/// 高域の入れ替えの中心と長さ (進み p の単位。中心は旧と同じ、長さは旧 0.125 の半分)
+const LONG_MIX_HIGH_AT: f64 = 0.6875;
+const LONG_MIX_HIGH_LEN: f64 = 0.0625;
+/// 中域の入れ替えの長さ (p の単位。旧 0.125 の 1.5 倍)。終わりは p = 1
+const LONG_MIX_MID_LEN: f64 = 0.1875;
+/// 中域の最後の何拍を、それまでの何倍の傾きで入れ替えるか
+const LONG_MIX_MID_LAST_BEATS: f64 = 1.0;
+const LONG_MIX_MID_LAST_RATE: f64 = 2.5;
+
+/// 中域の入れ替えの進み (0〜1)。傾き r の直線で進み、最後の LONG_MIX_MID_LAST_BEATS 拍だけ傾き
+/// LONG_MIX_MID_LAST_RATE × r で残りを入れ替えて p = 1 で終わる。折れ目はデッキの追従 (約 1 ms) が均す
+fn long_mix_mid(p: f64, sw: f64) -> f32 {
+    let (len, last) = (
+        LONG_MIX_MID_LEN,
+        (LONG_MIX_MID_LAST_BEATS * sw).min(LONG_MIX_MID_LEN),
+    );
+    let r = 1.0 / (len - last + LONG_MIX_MID_LAST_RATE * last);
+    let t = (p - (1.0 - len)).clamp(0.0, len);
+    let slow = t.min(len - last);
+    (r * (slow + LONG_MIX_MID_LAST_RATE * (t - slow))).min(1.0) as f32
+}
+
 /// ロングミックスのアイソレータ (A, B) の [低, 中, 高] の倍率。p = 進み (0〜1)、sw = 1 拍の長さ (p の単位)。
-/// 入れ替えは 低 → 高 → 中 の順:
+/// 入れ替えは 低 → 高 → 中 の順 (8 小節のときの位置。16 小節なら拍数は倍、低域だけ同じ拍数):
 /// - 開始〜p 0.5: B は低域と中域を切り、高域を 1/4 で入る (2 曲のキック・ベースが重ならない)
-/// - p 0.5 (8 小節なら 5 小節目の頭): 1 拍で低域を入れ替える (キックの受け渡し。作曲側もこの位置を前提にしている)
-/// - p 0.625〜0.75: 高域を入れ替える
-/// - p 0.875〜1: 中域 (メロディ) を入れ替えて終わり。メロディ同士が重なる時間を短くする。
+/// - p 0.5 (8 小節なら 5 小節目の頭): 半拍で低域を入れ替える (キックの受け渡し。作曲側もこの位置を前提にしている)
+/// - p 0.65625〜0.71875 (22 拍目を中心に 2 拍): 高域を入れ替える
+/// - p 0.8125〜1 (最後の 6 拍): 中域 (メロディ) をゆっくり入れ替え、最後の 1 拍で 2.5 倍の速さで残りを入れ替えて終わる。
 ///   A はこの時点で中域しか残っていないので、A の中域はフェーダー (戻り値の 2 つ目) で下げる
 ///   (2 曲が重なる間のヘッドルームもフェーダーに合わせて戻る)
 pub fn long_mix_eq(p: f64, sw: f64) -> ([[f32; 3]; 2], f32) {
     let s = |a: f64, b: f64| smooth(ramp(p, a, b));
-    let (lo, hi, mid) = (s(0.5, 0.5 + sw), s(0.625, 0.75), s(0.875, 1.0));
+    let h = LONG_MIX_HIGH_LEN / 2.0;
+    let (lo, hi, mid) = (
+        s(0.5, 0.5 + LONG_MIX_LOW_BEATS * sw),
+        s(LONG_MIX_HIGH_AT - h, LONG_MIX_HIGH_AT + h),
+        long_mix_mid(p, sw),
+    );
     (
         [[1.0 - lo, 1.0, 1.0 - hi], [lo, mid, 0.25 + 0.75 * hi]],
         1.0 - mid,
@@ -284,7 +313,7 @@ impl TransitionKind for LongMix {
     }
     fn automation(&self, p: &Pos, u: &mut Automation) {
         let pr = p.x / p.end;
-        // ベーススワップは 1 拍で
+        // 1 拍の長さ (進みの単位。A の拍なので伸縮しても拍に合う)
         let sw = 1.0 / p.end.max(1.0);
         u.g[1] = smooth(ramp(pr, 0.0, 0.25));
         (u.iso, u.g[0]) = long_mix_eq(pr, sw);
