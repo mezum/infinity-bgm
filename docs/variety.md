@@ -1,5 +1,7 @@
 # 曲どうしの似かより (計測、2026-12)
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 「今の音源数だと似たパターンが多くて曲のバリエーションが広くないから、組み合わせ爆発を意図的に起こしてマンネリ感を消したい」
 (ユーザー) への対策 (音色を層の組み合わせにする・ドラムを部品ごとに選ぶ・パターンを独立に選ぶ・音色をパラメータの族から作る・
 連続再生で直近の曲と似た曲を避ける 等) を決める前に、**どの次元の選択肢が少なくて似て聞こえるのか**を数値で出した。
@@ -167,8 +169,8 @@ NuDisco の行 (2026-12、ニューディスコの追加時に足した。他の
 | もの | 根拠 |
 |---|---|
 | ドラムのキットをジャンルで 1 つにする (kick・snare・clap・hat の音色) | sound_design.md「ドラムキット」:「作曲はジャンルごとに 1 つのキットを使う」。「ジャンル間の音色の使い回し」でジャンル間の共有を 0 にした。ただし**ジャンルの中で部品ごとの候補を持たない理由は書かれていない** (6 章の案 (a) はジャンルの中の変種なら型を崩さない) |
-| 4 つ打ちのキック・裏のオープンハット・2 / 4 拍のクラップ・ドロップの 16 分のハット・ビルド末のスネアのロール | genres.md の各ジャンルの「ドラム」(ダンス系の文法)。dubstep のハーフタイム (`dubstep::half_time`) も型 |
-| トランスのゲートのコード、EDM の pluck・arp_up・トライバルのパーカッション、ユーロビートの brass・harp・バックビート | `compose.rs` の `Kit` (ジャンルごとに 1 つの clip)、sound_design.md「曲ごとに変わるもの」の表、`trance_sound`・`edm_sound`・`eurobeat_backing_sound` のテスト |
+| 4 つ打ちのキック・裏のオープンハット・2 / 4 拍のクラップ・ドロップの 16 分のハット・ビルド末のスネアのロール | genres.md の各ジャンルの「ドラム」(ダンス系の文法)。dubstep のハーフタイム (`melodicdubstep::half_time`) も型 |
+| トランスのゲートのコード、EDM の pluck・arp_up・トライバルのパーカッション、ユーロビートの brass・harp・バックビート | `compose.rs` の `Kit` (ジャンルごとに 1 つの clip)、sound_design.md「曲ごとに変わるもの」の表、`uplifting_sound`・`bigroom_sound`・`eurobeat_backing_sound` のテスト |
 | ユーロビートのサビの主旋律 = `euro_thick_lead` (+ `lead_wide`) | sound_design.md「ユーロビートのサビの主旋律」、テスト `euro_sabi_vs_riff` (サビはリフより厚い層・リフと別の音源)。音色の候補はリフ (`riff`、4 種類) の方にある |
 | チップチューンの三角波のベース・chip キット・リバーブなし・フェイクドロップ / 落ちサビ / イントロの型なし | genres.md 5.4〜5.7 (2A03 の制約)、`chiptune_sound`、`form::chip` の文法 |
 | techno・deep house・dubstep は転調しない、ユーロビート・チップチューンは必ず上げる | `plan` のコメント (「同じキーの反復とフィルタの開閉で展開する」「ウォブルとサブのベースの高さを曲の間で変えない」)、genres.md |

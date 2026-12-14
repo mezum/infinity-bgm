@@ -1,9 +1,9 @@
 # テスト用の固定譜面 (render / dj のテストが長さ・テンポ・キー・トラック構成・音の密度に依存する)。
 # examples/ の同名の曲は手本として書き直してあり、こちらは変更しない。
-# DJ ミキサー検証用の短い譜面 (16 小節 / house)。
+# DJ ミキサー検証用の短い譜面 (16 小節 / pianohouse)。
 # neon_highway (138→140 bpm, A マイナー→B マイナー) とはテンポ (132 bpm) とキー (E マイナー) を変えてある。
 title: Sunset Drive
-genre: house
+genre: pianohouse
 seed: 7
 bars: 16
 

@@ -11,7 +11,7 @@ use std::time::Instant;
 const USAGE: &str = "使い方:
   infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--render-threads N] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--pause-after 秒] [--scrub-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24] [--render-threads N]
-  infinity-bgm play [score.yaml...] [--genre house,trance,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
+  infinity-bgm play [score.yaml...] [--genre pianohouse,uplifting,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
                     [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--render-threads N] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto] [--stretch auto|off]
   infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率]
   infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--render-threads N] [--no-ftz] [--no-fx]
@@ -802,7 +802,7 @@ fn bench_fx_silence() {
             })
             .collect();
         let yaml = format!(
-            "title: t\ngenre: house\nbars: 41\ntempo: [{{ at: 1, bpm: 120 }}]\n\
+            "title: t\ngenre: pianohouse\nbars: 41\ntempo: [{{ at: 1, bpm: 120 }}]\n\
              key: [{{ at: 1, root: C, scale: major }}]\n\
              clips: {{ n: {{ notes: \"1 3 5 1\" }} }}\ntracks:\n{tracks}"
         );

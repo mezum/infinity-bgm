@@ -64,13 +64,13 @@ jobs() {
         echo "gen dark_$g --genre $g --seed 7 --mood 1"
         echo "gen bright_$g --genre $g --seed 7 --mood 5"
         # 繋ぎ目の和声 (前の曲は固定の譜面にして、生成の変化が連鎖しないようにする)
-        echo "gen after_house_$g --genre $g --seed 8 --after $ROOT/examples/gen_house.yaml"
+        echo "gen after_pianohouse_$g --genre $g --seed 8 --after $ROOT/examples/gen_pianohouse.yaml"
         echo "gen after_euro_$g --genre $g --seed 8 --after $ROOT/examples/gen_eurobeat.yaml"
     done
     # ジャンルの省略 (seed からの選択、--after のテンポに近いジャンルからの選択。登録簿の並びに依存する)
     for s in 1 2 3 4 5 6 7 8 9 10 11; do
         echo "gen pick_$s --seed $s"
-        echo "gen pick_after_$s --seed $s --after $ROOT/examples/gen_house.yaml"
+        echo "gen pick_after_$s --seed $s --after $ROOT/examples/gen_pianohouse.yaml"
     done
 }
 

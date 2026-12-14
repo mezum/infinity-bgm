@@ -12,7 +12,11 @@ fn melody_quality() {
         // 主題がフック寄りのジャンル (docs/genre_character.md 5.5 の段 ②): 1〜2 小節の同じ音型を繰り返し、頭か休符から入る
         let hook = matches!(
             g,
-            Genre::Techno | Genre::Psytrance | Genre::Edm | Genre::House | Genre::DeepHouse
+            Genre::PeakTime
+                | Genre::Psytrance
+                | Genre::Bigroom
+                | Genre::PianoHouse
+                | Genre::DeepHouse
         );
         // 音程の分布はフック (1 つのモチーフの反復) の型で曲ごとに大きく振れるので、
         // 1 曲ごとには外れ値だけを弾き、目安の範囲はジャンル内の平均で確かめる
@@ -127,7 +131,7 @@ fn melody_quality() {
         let avg = [
             ("同音", sum[0], 0.06, 0.3),
             // アウフタクト (多くは順次) を減らし、説明できない非和声音 (2 度で動く浮いた音) をコードトーンへ
-            // 直した (tidy) ので、2 度の下限と跳躍の上限を広げた (0.3 → 0.25、0.3 → 0.33)。EDM が 0.25〜0.29 になる
+            // 直した (tidy) ので、2 度の下限と跳躍の上限を広げた (0.3 → 0.25、0.3 → 0.33)。big room が 0.25〜0.29 になる
             ("2 度", sum[1], 0.25, 0.52),
             ("4 度以上", sum[3] + sum[4], 0.1, 0.33),
             ("6 度以上", sum[4], 0.0, 0.15),
@@ -291,7 +295,7 @@ fn pre_chorus_melody() {
                     if w.len() >= 4 {
                         println!("    {}: 中央値 {} 拍", x.name, median(&w));
                     }
-                    // サビ相当より長く、A 相当 (EDM のハーフタイムのヴァースなど) より短くはない
+                    // サビ相当より長く、A 相当 (big room のハーフタイムのヴァースなど) より短くはない
                     let after = x.at > sec.at;
                     if w.len() >= 4 && (median(&w) > m || (after && median(&w) >= m)) {
                         bad.push(format!(
@@ -319,9 +323,9 @@ fn build_roll_after_away_return() {
     let known = [
         (Genre::Synthwave, 962),
         (Genre::Synthwave, 1196),
-        (Genre::House, 3198),
-        (Genre::Trance, 1553),
-        (Genre::Trance, 2824),
+        (Genre::PianoHouse, 3198),
+        (Genre::Uplifting, 1553),
+        (Genre::Uplifting, 2824),
     ];
     let songs = GENRES
         .into_iter()
@@ -341,7 +345,9 @@ fn build_roll_after_away_return() {
             }
             let s = generate(g, seed, &Options::default());
             for sec in s.sections.iter().filter(|x| ats.contains(&x.at)) {
-                if !sec.name.starts_with("build") || matches!(g, Genre::Techno | Genre::Dubstep) {
+                if !sec.name.starts_with("build")
+                    || matches!(g, Genre::PeakTime | Genre::MelodicDubstep)
+                {
                     continue;
                 }
                 n += 1;
@@ -406,7 +412,7 @@ fn build_roll() {
                 builds += 1;
                 let prev = &s.sections[i - 1];
                 // テクノ・ダブステップはビルドにメロディを置かない様式なので対象外 (ロールが無いことを確かめる)
-                let melody = !matches!(g, Genre::Techno | Genre::Dubstep)
+                let melody = !matches!(g, Genre::PeakTime | Genre::MelodicDubstep)
                     && ["lead", "keys"]
                         .iter()
                         .flat_map(|t| stats::expand(&s, t))
@@ -518,7 +524,7 @@ fn build_roll() {
         }
         rates.push((g, rolled, builds));
     }
-    // ハウス・トランス・EDM のどれでも出る
+    // ハウス・トランス・big room のどれでも出る
     assert!(rates.iter().filter(|r| r.1 > 0).count() >= 3, "{rates:?}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
@@ -542,7 +548,7 @@ fn melody_tones_are_explained() {
 /// 曲の 5〜9 割に、短調の V の導音・セカンダリードミナント・借用和音・転調の準備の構成音として出ていた)。
 /// 転調の直前の小節は、新しいキーのスケールで書いた転調先へのアウフタクトも許す。
 /// 旋律のように聞こえる単音の伴奏 (`follow: chord` / `chord_scale` のアルペジオ・ピチカートの単音) も同じ
-/// (docs/melody.md 6.8。改善前は 100 シードでトランス 2006・EDM 1844・ユーロビート 979・チップチューン 2304 音)。
+/// (docs/melody.md 6.8。改善前は 100 シードでトランス 2006・big room 1844・ユーロビート 979・チップチューン 2304 音)。
 /// また、彩りの和音 (dim / sus 以外の非ダイアトニック) の上で、強拍か 1 拍以上の音が構成音と半音でぶつからない
 /// (Pulse2 を含む。改善前は Pulse2 だけ 100 シードで 339 音)。おまかせ 20 シードと、明るさの各段階 4 シード
 #[test]
@@ -1084,7 +1090,7 @@ fn bass_pattern_distribution() {
             .map_or(0.0, |x| x.0 as f64 / x.1.max(1) as f64);
         if !matches!(
             g,
-            Genre::Eurobeat | Genre::Chiptune | Genre::Dubstep | Genre::Hardstyle
+            Genre::Eurobeat | Genre::Chiptune | Genre::MelodicDubstep | Genre::Euphoric
         ) && (q as f64 > 0.3 * n as f64 || intro > 0.5)
         {
             bad.push(format!(

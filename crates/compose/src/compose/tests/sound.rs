@@ -89,7 +89,12 @@ fn sound_chains() {
         }
     }
     // 曲ごとの個性: チップチューン以外はシードによってリードの音色が変わる
-    for g in [Genre::House, Genre::Trance, Genre::Edm, Genre::Eurobeat] {
+    for g in [
+        Genre::PianoHouse,
+        Genre::Uplifting,
+        Genre::Bigroom,
+        Genre::Eurobeat,
+    ] {
         let n = leads.iter().filter(|x| x.0 == g as u8).count();
         assert!(n >= 2, "{g:?}: リードの音色が 1 種類しかない");
     }
@@ -310,21 +315,21 @@ pub(super) fn traits(x: &[f32]) -> (f64, f64, f64, f64, f64) {
 /// 無音でない (-45 dB 以上)・クリップしない (peak 0.88 以下)・NaN なし・もう一方の候補と ±6 dB 以内
 #[test]
 fn new_presets_level_matched() {
-    use crate::compose::genre::{deephouse, dubstep, nudisco, synthwave, techno};
+    use crate::compose::genre::{deephouse, melodicdubstep, nudisco, peaktime, synthwave};
     let gain = |p: &str| match p {
         "synth_poly_stab" => synthwave::POLY_STAB_GAIN,
         "disco_synth_stab" => nudisco::SYNTH_STAB_GAIN,
-        "techno_perc_stab" => techno::PERC_STAB_GAIN,
+        "techno_perc_stab" => peaktime::PERC_STAB_GAIN,
         "deep_chord_stab" => deephouse::CHORD_STAB_GAIN,
-        "dub_air_pad" => dubstep::AIR_PAD_GAIN,
+        "dub_air_pad" => melodicdubstep::AIR_PAD_GAIN,
         "synth_saw_bass" => synthwave::SAW_BASS_GAIN,
         "synth_poly_pad" => synthwave::POLY_PAD_GAIN,
         "synth_square_lead" => synthwave::SQUARE_LEAD_GAIN,
         "deep_string_pad" => deephouse::STRING_PAD_GAIN,
-        "techno_pulse_drone" => techno::PULSE_DRONE_GAIN,
-        "techno_fm_pluck" => techno::FM_PLUCK_GAIN,
-        "dub_bell_keys" => dubstep::BELL_KEYS_GAIN,
-        "psy_acid" => techno::PSY_ACID_GAIN,
+        "techno_pulse_drone" => peaktime::PULSE_DRONE_GAIN,
+        "techno_fm_pluck" => peaktime::FM_PLUCK_GAIN,
+        "dub_bell_keys" => melodicdubstep::BELL_KEYS_GAIN,
+        "psy_acid" => peaktime::PSY_ACID_GAIN,
         "psy_bass" => crate::compose::sound::PSY_ROLL_GAIN,
         "psy_fm" => crate::compose::sound::PSY_FM_ARP_GAIN,
         _ => unreachable!(),
@@ -528,7 +533,7 @@ fn reverse_ends_on_bar() {
         }
         // ブロックサイズ非依存
         let s = Score::from_yaml(&format!(
-            "title: t\ngenre: trance\nbars: {}\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nclips:\n  c: {clip}\ntracks:\n  - name: p\n    inst: {inst}\n    clips: [{{clip: c, at: {at}}}]\n",
+            "title: t\ngenre: uplifting\nbars: {}\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nclips:\n  c: {clip}\ntracks:\n  - name: p\n    inst: {inst}\n    clips: [{{clip: c, at: {at}}}]\n",
             at + 1
         ))
         .unwrap();
@@ -712,13 +717,13 @@ pub(super) fn synth_name(s: &Score, track: &str) -> Option<String> {
 /// 少し暗く (重心 10.5 kHz 以下)、シェイカーは柔らかい立ち上がりで少し長い。ベースはオルガン / FM が主 (鋸歯状波は 3 割以下)、
 /// パッド・リードのリバーブは短め (size 0.75 以下)
 #[test]
-fn house_sound() {
+fn pianohouse_sound() {
     use crate::fx::FxSpec;
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..110).collect();
     let mut bad = vec![];
     let mut bass: BTreeMap<String, usize> = BTreeMap::new();
     for &seed in &seeds {
-        let s = generate(Genre::House, seed, &Options::default());
+        let s = generate(Genre::PianoHouse, seed, &Options::default());
         for t in ["hat", "shaker"] {
             let sw = swing_of(&s, t).unwrap_or(50.0);
             if !(54.0..=58.0).contains(&sw) {
@@ -777,17 +782,17 @@ fn house_sound() {
 /// -20 dB まで 120〜450 ms。ランブルは 120 Hz 以下が主 (-3 dB 以上) で長く (-20 dB まで 300 ms 以上) 尾を引き、
 /// 左右が同じ (モノラル)。ハットは暗め (重心 9 kHz 以下)。スタブは中域 (重心 400〜4000 Hz)
 #[test]
-fn techno_sound() {
+fn peaktime_sound() {
     let mut bad = vec![];
     let seed = (1..=20)
         .find(|&x| {
-            generate(Genre::Techno, x, &Options::default())
+            generate(Genre::PeakTime, x, &Options::default())
                 .tracks
                 .iter()
                 .any(|t| t.name == "rumble")
         })
         .unwrap();
-    let s = generate(Genre::Techno, seed, &Options::default());
+    let s = generate(Genre::PeakTime, seed, &Options::default());
     let pcm = |t: &str, text: &str, f: Follow| solo_pcm(&s, t, text, f, 0).unwrap();
     let one = |t: &str| hit_feats(&pcm(t, "x:1 | .:1", Follow::None));
     let (k, h) = (one("kick"), one("hat"));
@@ -842,14 +847,14 @@ fn gate_depth(pcm: &[f32], pattern: &str) -> f64 {
 /// 刻みの深さ (鳴るマスと休むマスの差) が 15 dB 以上。キックは頭 150 Hz 以上から 120 ms で 40〜56 Hz、-20 dB まで
 /// 280〜500 ms (長めのテール)。リードは 7 本以上のユニゾンで、大きいホール (0.78 以上) と付点 8 分のディレイが半分以上
 #[test]
-fn trance_sound() {
+fn uplifting_sound() {
     use crate::fx::FxSpec;
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..110).collect();
     let mut bad = vec![];
     let (mut saw, mut dot8) = (0, 0);
     let gate = "x.xx.xx.x.xx.x.x";
     for &seed in &seeds {
-        let s = generate(Genre::Trance, seed, &Options::default());
+        let s = generate(Genre::Uplifting, seed, &Options::default());
         saw += (synth_name(&s, "chords").as_deref() == Some("TranceGate")) as usize;
         let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
         if let crate::score::Instrument::Synth(p) = &lead.inst
@@ -911,16 +916,16 @@ fn trance_sound() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// EDM (big room) らしい音 (docs/sound_design.md「EDM」): キックは頭 200 Hz 以上から 120 ms で終点に落ち
+/// big room らしい音 (docs/sound_design.md「big room」): キックは頭 200 Hz 以上から 120 ms で終点に落ち
 /// (曲の主音に合わせて ±6 半音。36〜65 Hz)、−20 dB まで 450 ms 以上の長いテール (主音に合わせた音程が聞こえる)。ドロップのリードは big room のリード
 /// (頭のピッチのダイブ) が 6 割以上、ブレイクの鍵盤はピアノが半分以上
 #[test]
-fn edm_sound() {
+fn bigroom_sound() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..110).collect();
     let mut bad = vec![];
     let (mut big, mut piano) = (0, 0);
     for &seed in &seeds {
-        let s = generate(Genre::Edm, seed, &Options::default());
+        let s = generate(Genre::Bigroom, seed, &Options::default());
         big += (synth_name(&s, "lead").as_deref() == Some("BigroomLead")) as usize;
         piano += (synth_name(&s, "keys").as_deref() == Some("GrandPiano")) as usize;
         if seed != seeds[0] {
@@ -1060,7 +1065,7 @@ fn orch_hit_sound() {
 }
 
 /// 展開の直前の合いの手のオーケストラヒット (`transition::orch_fills`。docs/sound_design.md「オーケストラヒット」): ユーロビート・
-/// EDM・トランス・ニューディスコの 20 曲で、合いの手は変わり目 (セクションの頭か、サビ・リフの途中の 8 小節フレーズの頭) の
+/// big room・トランス・ニューディスコの 20 曲で、合いの手は変わり目 (セクションの頭か、サビ・リフの途中の 8 小節フレーズの頭) の
 /// 直前の 1 小節に収まり、1 曲 4 か所以下、次の小節の頭に 1 発があり、ロール・ギャップ・チャイム・キメ・既存のオケヒと
 /// 同じ小節に無い (吸い込み系の FX・スネアのフィルと同じ小節の数は表に出す)。出る曲の割合はユーロビート 6 割・他 3 割以上。対象外のジャンルには
 /// orch トラックが無い。`--nocapture` で表 (割合・か所数・形・変わり目・同じ小節の効果) を出す
@@ -1071,11 +1076,11 @@ fn orch_fill_places() {
         let target = matches!(
             g,
             Genre::Eurobeat
-                | Genre::Edm
-                | Genre::Trance
+                | Genre::Bigroom
+                | Genre::Uplifting
                 | Genre::NuDisco
                 | Genre::Psytrance
-                | Genre::Hardstyle
+                | Genre::Euphoric
         );
         let (mut songs, mut places) = (0, 0);
         let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
@@ -1231,13 +1236,13 @@ fn eurobeat_backing_sound() {
 /// ランブルはヴァース・ビルド・ドロップだけ (前後の曲と重ねるセットアップ・イントロ・アウトロには無い)、
 /// 最後のドロップにスタブとアルペジオが揃う
 #[test]
-fn techno_shape() {
+fn peaktime_shape() {
     use crate::score::SectionKind;
     let mut bad = vec![];
     let mut minor = 0;
     let n = 20;
     for seed in 1..=n {
-        let s = generate(Genre::Techno, seed, &Options::default());
+        let s = generate(Genre::PeakTime, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
         if !(124.0..=132.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
@@ -1302,16 +1307,16 @@ fn techno_shape() {
 /// テクノの曲全体の音量 (docs/sound_design.md「テクノ」): ランブルのある曲と無い曲を混ぜた 8 曲 (`SEEDS` と、
 /// 以前に外れた 14・40、ランブルの無い静かな 22) を描画し、RMS が -17〜-14 dBFS (`render_all` と同じ基準)、
 /// peak がリミッタの天井 (-1 dBFS) に届く (-1.3 dBFS 以上)。ランブルの大きさは曲ごとに試し描画で揃えている
-/// (`techno::level_rumble`) ので、ランブルの有無で平均が 1 dB 以上違わない
+/// (`peaktime::level_rumble`) ので、ランブルの有無で平均が 1 dB 以上違わない
 #[test]
-fn techno_loudness() {
+fn peaktime_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain([14, 22, 40]).collect();
-    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::Techno, s)).collect();
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::PeakTime, s)).collect();
     let res: Vec<(u64, bool, f64, f64)> = seeds
         .iter()
         .zip(songs(&jobs))
         .map(|(&seed, x)| {
-            let s = generate(Genre::Techno, seed, &Options::default());
+            let s = generate(Genre::PeakTime, seed, &Options::default());
             let rumble = s.tracks.iter().any(|t| t.name == "rumble");
             (seed, rumble, x.rms_db, x.peak_db)
         })
@@ -1385,7 +1390,7 @@ fn deephouse_sound() {
         bad.push(format!("ベースにスウィング {swung_bass}"));
     }
     let s = generate(Genre::DeepHouse, seeds[0], &Options::default());
-    let house = generate(Genre::House, seeds[0], &Options::default());
+    let house = generate(Genre::PianoHouse, seeds[0], &Options::default());
     let one =
         |s: &Score, t: &str| hit_feats(&solo_pcm(s, t, "x:1 | .:1", Follow::None, 0).unwrap());
     let (k, hk, h) = (one(&s, "kick"), one(&house, "kick"), one(&s, "hat"));
@@ -1642,14 +1647,14 @@ fn beat_hist_where(
 /// 1/4・1/4T・1/8 だけで、時間で平均した周期はドロップの 1.5 倍以上 (ドロップで速くなる)。
 /// ウォブル・リードの 4 kHz 以上は全体の -12 dB 以下 (中高域を刺さらせない)
 #[test]
-fn dubstep_sound() {
+fn melodicdubstep_sound() {
     use crate::score::SectionKind as K;
     let mut bad = vec![];
     let mut share: BTreeMap<i32, f64> = BTreeMap::new();
     let mut unit: BTreeMap<&str, usize> = BTreeMap::new();
     let mut vshare: BTreeMap<i32, f64> = BTreeMap::new();
     for &seed in &SEEDS {
-        let s = generate(Genre::Dubstep, seed, &Options::default());
+        let s = generate(Genre::MelodicDubstep, seed, &Options::default());
         let (kick, n) = beat_hist(&s, "kick", &[K::Drop]);
         if kick.get(&0) != Some(&n) || kick.contains_key(&4) || kick.contains_key(&12) {
             bad.push(format!("{seed}: ドロップのキック {kick:?} / {n} 小節"));
@@ -1789,13 +1794,13 @@ fn dubstep_sound() {
             "3 連 {trip:.2}、1/16 以下 {fast:.2}、切り替え {unit:?}"
         ));
     }
-    for pat in crate::compose::genre::dubstep::DROP_RATES {
-        let segs = crate::compose::genre::dubstep::segments(pat);
+    for pat in crate::compose::genre::melodicdubstep::DROP_RATES {
+        let segs = crate::compose::genre::melodicdubstep::segments(pat);
         if segs.iter().map(|x| x.0).sum::<f32>() != 16.0 {
             bad.push(format!("{pat}: 4 小節でない"));
         }
     }
-    let s = generate(Genre::Dubstep, SEEDS[0], &Options::default());
+    let s = generate(Genre::MelodicDubstep, SEEDS[0], &Options::default());
     let (idx, hf) = track_hf(
         &s,
         &[
@@ -1851,14 +1856,14 @@ fn dubstep_sound() {
 /// 曲構造 (docs/structure.md 3.13): ヴァースのベースは呼びかけと応答のウォブル (`dub_wob_call*`、深さ 2 oct 未満) で
 /// 15 曲以上に鳴り、16 小節のドロップは前半と後半でベースの型が違う
 #[test]
-fn dubstep_shape() {
+fn melodicdubstep_shape() {
     use crate::score::SectionKind;
     let mut bad = vec![];
     let mut minor = 0;
     let mut seen: BTreeMap<&str, u64> = BTreeMap::new();
     let n = 20;
     for seed in 1..=n {
-        let s = generate(Genre::Dubstep, seed, &Options::default());
+        let s = generate(Genre::MelodicDubstep, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
         if !(136.0..=144.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
@@ -2018,12 +2023,12 @@ fn dubstep_shape() {
 /// ドロップの中で入力ゲインを閉じる演出 (`dub_mute_*`) はサブに掛けず、サブはドロップのどの小節でも鳴っている
 /// (打楽器を閉じる拍でも直接音が全部止まることは無い)
 #[test]
-fn dubstep_bass_lead() {
+fn melodicdubstep_bass_lead() {
     use crate::score::SectionKind;
     let mut bad = vec![];
     let mut spots = BTreeSet::new();
     for seed in 1..=12 {
-        let s = generate(Genre::Dubstep, seed, &Options::default());
+        let s = generate(Genre::MelodicDubstep, seed, &Options::default());
         let track = |n: &str| s.tracks.iter().find(|t| t.name == n);
         // (トラック, param) の env の配置 → (頭の拍, 閉じている区間 [x0, x1) の拍の列)
         let closed = |n: &str| -> Vec<(f64, f64)> {
@@ -2130,9 +2135,9 @@ fn dubstep_bass_lead() {
 /// RMS の上限に近づくので、他のジャンルの -1.3 より 0.2 dB 緩い)。ウォブルとサブで曲ごとにばらつきやすいので、
 /// 最大 − 最小を 1.5 dB 以内に
 #[test]
-fn dubstep_loudness() {
+fn melodicdubstep_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain([4, 6, 10, 12, 17]).collect();
-    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::Dubstep, s)).collect();
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::MelodicDubstep, s)).collect();
     let res: Vec<(u64, f64, f64)> = seeds
         .iter()
         .zip(songs(&jobs))
@@ -2865,13 +2870,13 @@ fn proghouse_loudness() {
 /// 4 小節目の終わりが 8 分のキックのフィル。ブレイクがある曲が 8 割以上。キット hard のキックは尾が長い (-20 dB まで
 /// 250 ms 以上 = 150 BPM の 4 分の 6 割) が 1 拍 (400 ms) の中で切れる
 #[test]
-fn hardstyle_shape() {
+fn euphoric_shape() {
     use crate::score::SectionKind as K;
     let mut bad = vec![];
     let (mut brk, mut trip, mut eight) = (0, 0, 0);
     let n = 20;
     for seed in 1..=n {
-        let s = generate(Genre::Hardstyle, seed, &Options::default());
+        let s = generate(Genre::Euphoric, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
         if !(147.0..=153.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
@@ -2943,9 +2948,9 @@ fn hardstyle_shape() {
 /// ハードスタイルの曲全体の音量: 12 曲を描画し、RMS が -17〜-14 dBFS、peak がリミッタの天井 (-1 dBFS) に届く (-1.3 dBFS 以上)、
 /// モノラル化 -1.5 dB 以内、NaN 無し。曲ごとのばらつきは 2 dB 以内
 #[test]
-fn hardstyle_loudness() {
+fn euphoric_loudness() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(4..=10).collect();
-    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::Hardstyle, s)).collect();
+    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::Euphoric, s)).collect();
     let res: Vec<(u64, f64, f64, f64, usize)> = seeds
         .iter()
         .zip(songs(&jobs))
@@ -3084,7 +3089,7 @@ fn jcore_fm_presets() {
         for oct in ups {
             let midi = 57 + 12 * oct;
             let y = format!(
-                "title: t\ngenre: trance\nbars: 1\ntempo: [{{at: 1, bpm: 120}}]\n\
+                "title: t\ngenre: uplifting\nbars: 1\ntempo: [{{at: 1, bpm: 120}}]\n\
                  key: [{{at: 1, root: A3, scale: minor}}]\nchords: [{{at: 1, prog: \"1\"}}]\n\
                  clips:\n  c: {{ notes: \"1:1\" }}\ntracks:\n  - name: p\n    volume: 0.25\n\
                  \x20   inst: {{type: synth}}\n    clips: [{{clip: c, at: 1, octave: {oct}}}]\n\
@@ -3413,15 +3418,15 @@ pub(super) fn swing_of(s: &Score, track: &str) -> Option<f64> {
 }
 
 /// keys / lead2 / vox はジャンルごとに別の音源 (同一音源を共有するジャンルの組が 0) で、音量は音色を変えていない
-/// ジャンル (keys: トランス、lead2: EDM、vox: ユーロビート) の同じパートと ±6 dB 以内。vox はダンス系を元から
+/// ジャンル (keys: トランス、lead2: big room、vox: ユーロビート) の同じパートと ±6 dB 以内。vox はダンス系を元から
 /// ユーロビートより 3 dB 小さく (0.12 / 0.17) しているので、その差を引いた値と比べる
 #[test]
 fn melody_parts_per_genre() {
     let mut bad = vec![];
     let dance_vox = 20.0 * (0.12f64 / 0.17).log10();
     for (part, reference, offset) in [
-        ("keys", Genre::Trance, 0.0),
-        ("lead2", Genre::Edm, 0.0),
+        ("keys", Genre::Uplifting, 0.0),
+        ("lead2", Genre::Bigroom, 0.0),
         ("vox", Genre::Eurobeat, dance_vox),
     ] {
         let mut insts: Vec<(Genre, BTreeSet<String>)> = vec![];
@@ -3593,7 +3598,7 @@ pub(super) fn auto_at(s: &Score, track: &str, param: &str, bar: u32) -> Option<(
     Some((env.0.first()?.1, env.0.last()?.1))
 }
 
-/// ブレイク (キック無し) の直後のビルド: ダンス系の全ジャンル (ハウス・ディープハウス・テクノ・トランス・EDM) で、キックがハイパス
+/// ブレイク (キック無し) の直後のビルド: ダンス系の全ジャンル (ハウス・ディープハウス・テクノ・トランス・big room) で、キックがハイパス
 /// (+ 音量) で少しずつ入り、次のセクション (ドロップ) の頭で元のハイパス・音量・ダッキングの深さに戻る (docs/structure.md 3.9)。
 /// ブレイクの後でないビルドには付けない。ユーロビート・チップチューンにはブレイク明けのビルドが無い。
 /// `--nocapture` で該当する曲の割合と、ジャンルごとに 1 曲描画したキックの小節ごとの RMS・曲の RMS / peak を出す
@@ -3969,22 +3974,22 @@ pub(super) fn kick_hit(g: Genre, seed: u64, var: u8) -> Vec<f32> {
 #[test]
 fn kick_punch() {
     // (ジャンル, <60 Hz の上限 dB, 30 ms の 100 Hz〜2 kHz の下限 dB, 余韻の上限 ms)。
-    // 変更前 → 後 (seed 1): <60 / 100–2k / 余韻 はコメントの値。EDM・ダブステップの <60 は主音に合わせた tune で曲ごとに大きく違う
+    // 変更前 → 後 (seed 1): <60 / 100–2k / 余韻 はコメントの値。big room・ダブステップの <60 は主音に合わせた tune で曲ごとに大きく違う
     const LIMITS: [(Genre, f64, f64, f64); 11] = [
         // -6.4 → -8.1、-9.1 → -6.2、245 → 225
         (Genre::Synthwave, -7.3, -7.5, 232.0),
         // -5.1 → -6.2、-10.3 → -7.5、270 → 245
         (Genre::DeepHouse, -5.7, -8.8, 258.0),
         // -6.0 → -7.9、-9.3 → -6.2、315 → 245
-        (Genre::House, -7.0, -7.6, 275.0),
+        (Genre::PianoHouse, -7.0, -7.6, 275.0),
         // 控えめ: -10.9 → -10.8、-8.6 → -8.1、295 → 265
-        (Genre::Techno, -8.2, -8.4, 280.0),
-        // 控えめ (big room は主音の聞こえる長い尾が型。`edm_sound` が 450 ms 以上を見る): -2.5 → -2.6、-13.5 → -12.4、520 → 470
-        (Genre::Edm, -2.1, -12.9, 560.0),
+        (Genre::PeakTime, -8.2, -8.4, 280.0),
+        // 控えめ (big room は主音の聞こえる長い尾が型。`bigroom_sound` が 450 ms 以上を見る): -2.5 → -2.6、-13.5 → -12.4、520 → 470
+        (Genre::Bigroom, -2.1, -12.9, 560.0),
         // -5.0 → -7.5、-10.5 → -7.2、380 → 315
-        (Genre::Trance, -6.3, -8.7, 345.0),
+        (Genre::Uplifting, -6.3, -8.7, 345.0),
         // 控えめ: -6.3 → -6.4、-10.4 → -9.2、415 → 340
-        (Genre::Dubstep, -3.0, -9.9, 355.0),
+        (Genre::MelodicDubstep, -3.0, -9.9, 355.0),
         // 変更なし (2A03 の三角波のキック)
         (Genre::Chiptune, -10.2, -7.0, 240.0),
         // -7.1 → -8.8、-9.8 → -7.6、255 → 205
@@ -4051,7 +4056,7 @@ pub(super) fn render_blocks(s: &Score, block: usize) -> Vec<f32> {
 
 pub(super) fn one_score(inst: &str, notes: &str, bars: u32) -> Score {
     let y = format!(
-        "title: t\ngenre: trance\nbars: {bars}\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nchords: [{{at: 1, prog: \"1\"}}]\nclips:\n  c: {{ notes: \"{notes}\" }}\ntracks:\n  - name: p\n    volume: 0.25\n    inst: {inst}\n    clips: [{{clip: c, at: 1}}]\nmaster: {{volume: 1.0}}\n"
+        "title: t\ngenre: uplifting\nbars: {bars}\ntempo: [{{at: 1, bpm: 145}}]\nkey: [{{at: 1, root: A3, scale: minor}}]\nchords: [{{at: 1, prog: \"1\"}}]\nclips:\n  c: {{ notes: \"{notes}\" }}\ntracks:\n  - name: p\n    volume: 0.25\n    inst: {inst}\n    clips: [{{clip: c, at: 1}}]\nmaster: {{volume: 1.0}}\n"
     );
     Score::from_yaml(&y).unwrap_or_else(|e| panic!("{inst}: {e}"))
 }
@@ -4784,7 +4789,7 @@ fn lead_alt_switch() {
             }
         }
         println!("{g:?}: lead_alt {n} / 20 曲");
-        let want = matches!(g, Genre::House | Genre::DeepHouse | Genre::Chiptune);
+        let want = matches!(g, Genre::PianoHouse | Genre::DeepHouse | Genre::Chiptune);
         if want && !(5..=15).contains(&n) || !want && n > 0 {
             bad.push(format!("{g:?}: lead_alt {n} / 20 曲"));
         }
@@ -5027,7 +5032,7 @@ pub(super) fn track_hf(s: &Score, names: &[&str]) -> (Vec<usize>, Vec<Hf>) {
 }
 
 /// ベル系の高音が耳に痛くない (docs/sound_design.md「ベル系の高音」): FM ベル (fm_bell) を使うトラック
-/// (ハウスの lead2・ベルのリード、EDM の keys、トランスのベルのアルペジオ) と ユーロビートの keys (euro_piano)・高い pad2
+/// (ハウスの lead2・ベルのリード、big room の keys、トランスのベルのアルペジオ) と ユーロビートの keys (euro_piano)・高い pad2
 /// (glass_pad) を曲の中で描画し、4 kHz より上が全体の `MAX_4K` dB 以下、8 kHz より上が `MAX_8K` dB 以下、
 /// 3.2〜8 kHz に 2.5〜3.2 kHz の帯より `MAX_PEAK` dB 以上大きい山が無い。リード (saw 系 −7〜−12 dB) の明るい側と同程度が目安。
 /// 高域の戻し (docs/sound_design.md「高域の戻し」) でベルのローパスを 2.5 → 3.5 kHz (トランスのアルペジオのチェーンは 3 → 4 kHz) に
@@ -5038,11 +5043,11 @@ fn bell_highs() {
     const MAX_8K: f64 = -14.0;
     const MAX_PEAK: f64 = 0.0;
     let jobs = [
-        (Genre::House, 1, "lead2"),
-        (Genre::House, 103, "lead"),
-        (Genre::Edm, 1, "keys"),
-        (Genre::Trance, 2, "arp"),
-        (Genre::Trance, 42, "pad2"),
+        (Genre::PianoHouse, 1, "lead2"),
+        (Genre::PianoHouse, 103, "lead"),
+        (Genre::Bigroom, 1, "keys"),
+        (Genre::Uplifting, 2, "arp"),
+        (Genre::Uplifting, 42, "pad2"),
         (Genre::Eurobeat, 2, "keys"),
     ];
     let bad: Vec<String> = std::thread::scope(|sc| {
@@ -5159,7 +5164,7 @@ pub(super) fn audible_highs(b: &[f64; 9]) -> f64 {
 /// 高域が抑えられすぎていない・可聴域の外が出ていない (docs/sound_design.md「高域の戻し」): 全ジャンル × 3 曲 (seed 1〜3) の
 /// マスターで、4〜22 kHz のエネルギーが全体の `MIN_4K` dB 以上、22 kHz より上が `MAX_ULTRA` dB 以下 (出力の帯域制限)。
 /// 値はレポート `master_spectrum_report` を参照。耳に痛い側の検査はトラック単位の `bell_highs` (山の有無) に残す。
-/// 同じ曲で RMS が -17〜-14 dBFS (`*_loudness` と同じ基準。音量のテストの無いハウス・トランス・EDM・ユーロビート・チップチューンも
+/// 同じ曲で RMS が -17〜-14 dBFS (`*_loudness` と同じ基準。音量のテストの無いハウス・トランス・big room・ユーロビート・チップチューンも
 /// 3 曲ずつ見る)・NaN 無し
 #[test]
 fn master_highs() {

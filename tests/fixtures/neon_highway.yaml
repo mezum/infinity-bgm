@@ -1,10 +1,10 @@
 # テスト用の固定譜面 (render / dj のテストが長さ・テンポ・キー・トラック構成・音の密度に依存する)。
 # examples/ の同名の曲は手本として書き直してあり、こちらは変更しない。
-# infinity-bgm サンプル譜面 (24 小節 / trance)
+# infinity-bgm サンプル譜面 (24 小節 / uplifting)
 # テンポ変化 (13 小節目で 138 → 140)、転調 (17 小節目で A マイナー → B マイナー)、
 # オートメーション、コード追従、アウフタクト、各種エフェクトを一通り使っている。
 title: Neon Highway
-genre: trance
+genre: uplifting
 seed: 20261210
 bars: 24
 

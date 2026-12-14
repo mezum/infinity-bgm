@@ -24,6 +24,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     label: "Euro Beat",
     aliases: &["euro-beat"],
     genre: Some(Genre::Eurobeat),
+    group: super::Group::Retro,
     seed_salt: 4,
     bpm: (150.0, 160.0),
     family: Family::Euro,

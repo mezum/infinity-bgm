@@ -40,8 +40,8 @@ use crate::score::{
 use crate::synth::FilterMode;
 pub use fingerprint::{Fingerprint, TOO_SIMILAR};
 pub use genre::{
-    GENRES, Genre, GenreDef, GenreId, find_genre, genre_errors, genre_label, genre_names, genres,
-    load_genres, parse_genre,
+    GENRES, Genre, GenreDef, GenreId, Group, find_genre, genre_errors, genre_label, genre_names,
+    genres, genres_by_group, load_genres, parse_genre,
 };
 use melody::{BAR, Note, S16};
 use std::collections::BTreeMap;
@@ -793,7 +793,7 @@ pub fn bpm_range(g: impl Into<&'static GenreDef>) -> (f64, f64) {
 }
 
 /// 明るさの設定の段階ごとのスケールの重み (docs/harmony.md 11 章)。ジャンルの文法で成立するスケールだけ残す
-/// (フリギアはトランス・EDM、リディアはユーロビート以外)
+/// (フリギアはトランス・big room、リディアはユーロビート以外)
 fn mood_scales(g: &'static GenreDef, m: i8) -> Vec<(Scale, f64)> {
     use Scale::*;
     let level: &[(Scale, f64)] = match m.clamp(-2, 2) {
@@ -865,7 +865,7 @@ pub(crate) type Pair = (&'static str, &'static str);
 
 /// ジャンルごとのコード進行の素材 ([`GenreDef::progs`])。(問い 4 小節, 答え 4 小節) の組。
 /// 各ジャンルの定番は docs/harmony.md 14 章。ジャンルをまたいで同じ 4 小節の骨格にならないよう、i–VI–III–VII は
-/// トランス・EDM、vi–IV–I–V は EDM・トランス、I–V–vi–IV はシンセウェーブ・チップチューン、王道進行はユーロビートに寄せた
+/// トランス・big room、vi–IV–I–V は big room・トランス、I–V–vi–IV はシンセウェーブ・チップチューン、王道進行はユーロビートに寄せた
 /// ジャンルごとの編曲の型 ([`GenreDef::arrange`])
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -891,7 +891,7 @@ pub(crate) struct ArrangeDef {
     pub(crate) intro_backbeat: bool,
     /// 主旋律を繰り返し (loop) で置く: ドロップ後半のオクターブ上の重ねは、後半の頭をまたぐ繰り返しの後半の分だけ
     pub(crate) lead_loops: bool,
-    /// クライマックス (最後の山のドロップ) のリズムの格子。3 連は hardstyle だけ (grid.rs)
+    /// クライマックス (最後の山のドロップ) のリズムの格子。3 連は euphoric だけ (grid.rs)
     #[serde(default)]
     pub(crate) climax_grid: grid::Grid,
 }
@@ -901,7 +901,7 @@ pub(crate) struct ArrangeDef {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Tease {
     None,
-    /// 主題を 2 倍の長さに伸ばしてハーフタイムで鳴らす (コードも主題の進行を伸ばす。EDM)
+    /// 主題を 2 倍の長さに伸ばしてハーフタイムで鳴らす (コードも主題の進行を伸ばす。big room)
     HalfTime,
     /// 後半に主題の断片を鍵盤で鳴らす (トランス)
     Fragment,
@@ -1877,7 +1877,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                             oct,
                         );
                     }
-                    // EDM のヴァースはハーフタイムで主題を予告 (docs 3.6)
+                    // big room のヴァースはハーフタイムで主題を予告 (docs 3.6)
                     Verse if p.genre.arrange.verse_tease == Tease::HalfTime => {
                         let mut v = augment(&hook, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
@@ -3745,7 +3745,7 @@ const PATTERNS: &[(&str, &str)] = &[
     ("perc_deep", ".:16 . . x . . x . . . x . . . x@70 ."),
     ("ride_eighths", "x:8@60 x x@60 x x@60 x x@60 x"),
     // --- ダブステップ (docs/genres.md「ダブステップ」) ---
-    // ハーフタイムのキック: 1 拍目 + 3 拍目の裏の「遅れた」キック / 4 拍目の裏 (`dubstep::half_time` が four と差し替える)
+    // ハーフタイムのキック: 1 拍目 + 3 拍目の裏の「遅れた」キック / 4 拍目の裏 (`melodicdubstep::half_time` が four と差し替える)
     ("dub_kick", "x:16 . . . . . . . . . x@85 . . . . ."),
     ("dub_kick4", "x:16 . . . . . . . . . . . . . x@80 ."),
     // 裏のオープンハット (4 拍目の裏だけ。ハウスの 8 分裏の代わり)

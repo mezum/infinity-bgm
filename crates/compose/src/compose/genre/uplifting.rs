@@ -20,10 +20,11 @@ use crate::synth::DrumKit;
 use crate::synth::Preset;
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("trance"),
-    label: "Trance",
+    id: GenreId::new("uplifting"),
+    label: "Uplifting Trance",
     aliases: &[],
-    genre: Some(Genre::Trance),
+    genre: Some(Genre::Uplifting),
+    group: super::Group::Trance,
     seed_salt: 2,
     bpm: (134.0, 142.0),
     family: Family::Dance,

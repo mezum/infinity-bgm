@@ -1,11 +1,11 @@
-# infinity-bgm サンプル譜面: 音色プリセットとエフェクトチェーンの見本 (16 小節 / edm)
+# infinity-bgm サンプル譜面: 音色プリセットとエフェクトチェーンの見本 (16 小節 / bigroom)
 # - 音色プリセット (supersaw / acid / fm_epiano / ks_pluck / chip_lead / pad / sub_bass) と個別上書き
 # - モジュレーション割り当て (ビブラート、ピッチエンベロープ、ベロシティ → カットオフ)
 # - トラックごとのエフェクトチェーン (EQ → コンプ → モジュレーション系 → 空間系 の順に直列)
 # - キックをサイドチェインにしたコンプ、マスターの EQ → コンプ → (リミッタ)
 # - オートメーションでのスロット指定 (fx.eq2.hp、mods.0.depth)
 title: FX Showcase
-genre: edm
+genre: bigroom
 seed: 7
 bars: 16
 

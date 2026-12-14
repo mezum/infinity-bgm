@@ -1,5 +1,7 @@
 # 音程を保ったままテンポを変える (伸縮)
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 DJ 用に、描画済みの PCM を再生時に音程を保ったままテンポを変えて鳴らす。伸縮器は 0.92〜1.08 倍 (±8%、
 `stretch::MAX_STRETCH`) に対応し、DJ が使うのは 0.95〜1.05 倍 (±5%、1 曲あたり、`dj::MAX_DJ_STRETCH`)。ゆっくり寄せる分と
 繋ぎの中の歩み寄りを合わせても、各デッキがこの外に出ない。±5% で埋まらない差は合わせない (下の 4・5 章)。

@@ -2048,7 +2048,7 @@ mod tests {
         let total = spb * 4 * bars as u64;
         Arc::new(Song::new(
             format!("{bpm}"),
-            Genre::House.id(),
+            Genre::PianoHouse.id(),
             RenderMeta {
                 sample_rate: SAMPLE_RATE,
                 total_frames: total,
@@ -2420,12 +2420,12 @@ mod tests {
         use crate::compose::{Options, generate};
         use Genre::*;
         let pairs = [
-            (House, Trance),
-            (Trance, Eurobeat),
-            (Edm, House),
+            (PianoHouse, Uplifting),
+            (Uplifting, Eurobeat),
+            (Bigroom, PianoHouse),
             (Eurobeat, Chiptune),
-            (Chiptune, Edm),
-            (House, Eurobeat),
+            (Chiptune, Bigroom),
+            (PianoHouse, Eurobeat),
         ];
         let made: Vec<(Arc<Song>, Arc<Song>)> = std::thread::scope(|sc| {
             let hs: Vec<_> = pairs
@@ -3485,19 +3485,19 @@ mod tests {
     /// 重ねるのは同じジャンルが続くときだけ。比率は偏らない (各 35〜65%)。1 ジャンルだけでも重ねる繋ぎは選ばれる
     #[test]
     fn disjoint_genres_never_overlap_across() {
-        let (songs, pairs, _) = chain(300, &[Genre::House, Genre::Eurobeat], None, 5, false);
+        let (songs, pairs, _) = chain(300, &[Genre::PianoHouse, Genre::Eurobeat], None, 5, false);
         for (w, p) in songs.windows(2).zip(&pairs) {
             assert!(w[0].0 == w[1].0 || !p.0.overlaps(), "{w:?} {p:?}");
         }
         let (share, _, _) = genre_stats(&songs);
         let house = crate::compose::GENRES
             .iter()
-            .position(|&g| g == Genre::House)
+            .position(|&g| g == Genre::PianoHouse)
             .unwrap();
         assert!((0.35..=0.65).contains(&share[house]), "{share:?}");
         assert!(pairs.iter().filter(|p| p.0.overlaps()).count() >= 75);
-        let (songs, pairs, _) = chain(30, &[Genre::Trance], None, 5, false);
-        assert!(songs.iter().all(|s| s.0 == Genre::Trance));
+        let (songs, pairs, _) = chain(30, &[Genre::Uplifting], None, 5, false);
+        assert!(songs.iter().all(|s| s.0 == Genre::Uplifting));
         assert!(pairs.iter().any(|p| p.0.overlaps()));
     }
 
@@ -3572,7 +3572,7 @@ mod tests {
         use crate::compose::{GENRES, bpm_range};
         use std::collections::BTreeMap;
         let n = std::env::var("TEMPO_SONGS").map_or(300, |v| v.parse().unwrap());
-        let (h, e) = (Genre::House, Genre::Eurobeat);
+        let (h, e) = (Genre::PianoHouse, Genre::Eurobeat);
         for (label, genres, forced) in [
             ("全ジャンル 自動", vec![], None),
             (
@@ -3581,9 +3581,13 @@ mod tests {
                 Some(TransitionKind::LongMix),
             ),
             ("全ジャンル cut 固定", vec![], Some(TransitionKind::Cut)),
-            ("house のみ", vec![h], None),
-            ("house + edm (重なる)", vec![h, Genre::Edm], None),
-            ("house + eurobeat (重ならない)", vec![h, e], None),
+            ("pianohouse のみ", vec![h], None),
+            (
+                "pianohouse + bigroom (重なる)",
+                vec![h, Genre::Bigroom],
+                None,
+            ),
+            ("pianohouse + eurobeat (重ならない)", vec![h, e], None),
         ] {
             let (songs, pairs, _) = chain(n, &genres, forced, 11, false);
             eprintln!("## {label} ({n} 曲)");
@@ -3664,7 +3668,12 @@ mod tests {
                 end: meta.bars[(bar + bars - 1) as usize],
             })
             .collect();
-        Arc::new(Song::new(d.title.clone(), Genre::House.id(), meta, vec![]))
+        Arc::new(Song::new(
+            d.title.clone(),
+            Genre::PianoHouse.id(),
+            meta,
+            vec![],
+        ))
     }
 
     /// セットアップ (8 小節) のある曲: ミックスインはセットアップの頭、切る種類はセットアップを飛ばしてその次から入る。

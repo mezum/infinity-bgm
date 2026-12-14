@@ -1,5 +1,7 @@
 # 転調の型: 上げる転調と、別の調へ行って戻る転調 (調査と設計)
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 要望 (2026-12): 「転調は上に上がるパターン以外に別の調に変わるパターンも欲しい。どういう転調が他にあるかは要調査。」
 
 転調の準備のコード (ドミナント・sus4→V7・ピボットなど) と予兆 (ii–V・ライザーなど) は [harmony.md](harmony.md) の 2 章・7 章。

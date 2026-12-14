@@ -70,7 +70,7 @@ pub(crate) struct SoundDef {
     /// 主旋律の一時的な音色替えの候補 (`lead_alt`)。空は替えない (lead がサビ / ドロップでしか鳴らないジャンル)
     #[serde(deserialize_with = "crate::compose::leak::voices")]
     pub(crate) lead_alt: &'static [Voice],
-    /// 旧 4 ジャンル (ハウス・トランス・EDM・ユーロビート) の音色の型 (None は `Hooks::tracks` で作るか使わない)
+    /// 旧 4 ジャンル (ハウス・トランス・big room・ユーロビート) の音色の型 (None は `Hooks::tracks` で作るか使わない)
     #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) classic: Option<&'static ClassicSound>,
 }
@@ -105,7 +105,7 @@ pub(crate) struct ClassicSound {
     pub(crate) sub: bool,
     /// ベース (saw のプラック・アシッド) のフィルタを開く (トランス)
     pub(crate) bright_bass: bool,
-    /// パッドのポンピングの深さ (docs/sound_design.md。EDM が最も深く、ユーロビートは浅い)
+    /// パッドのポンピングの深さ (docs/sound_design.md。big room が最も深く、ユーロビートは浅い)
     pub(crate) pump: f32,
     /// saw 系の主役のフィルタを開く (暗めのジャンル。docs/sound_design.md「高域の戻し」)
     pub(crate) open_lead: bool,
@@ -424,7 +424,7 @@ pub(crate) enum Lead {
     Supersaw,
     /// supersaw + 1 オクターブ上の矩形波 + 軽い歪み (big room / ユーロビートのシンセリード)
     SawSquare,
-    /// 2 オペレータ FM のブラス風リード (EDM)
+    /// 2 オペレータ FM のブラス風リード (big room)
     FmBrass,
     /// FM エレピ (ハウスのピアノリフ)
     Epiano,
@@ -455,7 +455,7 @@ pub(crate) enum Bass {
     Fm,
     /// reese (デチューンした 2 本の鋸歯状波 + フェイザー)
     Reese,
-    /// 鋸歯状波 + ドライブ (EDM)
+    /// 鋸歯状波 + ドライブ (big room)
     SawDrive,
     /// オクターブベース (ユーロビート、鋸歯状波 + 1 オクターブ下の矩形波)
     Octave,
@@ -467,7 +467,7 @@ pub(crate) enum Bass {
     PsyRoll,
     /// ローリングベース (トランス)
     TranceRolling,
-    /// 歪ませたミッドベース (EDM、8 分でフィルタがうなる)
+    /// 歪ませたミッドベース (big room、8 分でフィルタがうなる)
     Growl,
 }
 
@@ -492,7 +492,7 @@ pub(crate) enum Chords {
 pub(crate) enum Arp {
     /// トランスのプラック
     Pluck,
-    /// 素の pluck (EDM)
+    /// 素の pluck (big room)
     EdmPluck,
     Bell,
     /// 撥弦 (ハープ / ギター風)
@@ -770,7 +770,7 @@ fn drums(b: &mut Builder, g: &'static GenreDef, p: &Plan, rng: &mut Rng) -> Inst
             // テクノも暗め (909 のハットの 3〜4 kHz の共鳴を削る。docs/sound_design.md「テクノ」)
             // ダブステップも暗め (4 kHz 以上を出しすぎない)
             // (高域の戻しで 10 kHz のシェルフのカットを外した。テクノは外さない。tone・ローパスはハットの重心の型
-            // (`house_sound` 10.5 kHz 以下・`techno_sound` 9 kHz 以下) のためそのまま)
+            // (`pianohouse_sound` 10.5 kHz 以下・`peaktime_sound` 9 kHz 以下) のためそのまま)
             d.tone = m.hat_tone;
             d.attack = 0.001;
             d.kit = kit;
@@ -933,7 +933,7 @@ pub(crate) fn tail(time: f32, mix: f32) -> FxSpec {
 }
 /// 合いの手の音 (`Hooks::orch`): 90 年代のレイヴ / トランスのスタブ (ORCH5 のオーケストラヒット)
 pub(crate) fn rave_orch(b: &mut Builder) {
-    // EDM・トランス: 展開の直前の合いの手 (transition::orch_fills) だけ。90 年代のレイヴ / トランスのスタブ (ORCH5 の
+    // big room・トランス: 展開の直前の合いの手 (transition::orch_fills) だけ。90 年代のレイヴ / トランスのスタブ (ORCH5 の
     // サンプルそのもの) として同じ音源と crush を使う。中域の持ち上げ (mid2) は無し。1 発の RMS はユーロビートと同じくらい
     b.track(
         "orch",
@@ -1085,7 +1085,7 @@ fn fx_tracks(b: &mut Builder, g: &'static GenreDef, bpm: f64) {
         f(b);
     }
     // ウインドチャイム: 上昇 (小節頭に向けて鳴らす) と下降 (小節頭から)。棒の数・音域・高さ・余韻をジャンルで変える
-    // 高さは以前 (house -2 / trance 0 / EDM 2 / techno -5 / deep house -4 / euro 3) から 4 半音下げた (一番高い棒が 4〜6 kHz に収まり、
+    // 高さは以前 (house -2 / trance 0 / big room 2 / techno -5 / deep house -4 / euro 3) から 4 半音下げた (一番高い棒が 4〜6 kHz に収まり、
     // 耳に痛い 6 kHz 以上に基音が出ない)。余韻 (decay) は 120 BPM での値で、テンポに反比例させる (粒の終わりから -40 dB まで約 1 小節)
     let (grains, range, tune, decay, jitter) = g.sound.chimes;
     // 譜面に書く値なので 2 桁に丸める
@@ -1642,7 +1642,7 @@ fn chords(b: &mut Builder, sd: &Sound) {
                 fx!(Width { amount: 1.5 }),
             ],
         ),
-        // EDM の pluck コード: 深いサイドチェイン (ポンピング) + ディレイ
+        // big room の pluck コード: 深いサイドチェイン (ポンピング) + ディレイ
         Chords::Pluck => (
             synth(Some(Preset::Pluck), |s| {
                 adsr(s, 0.001, 0.25, 0.0, 0.15);
@@ -2505,7 +2505,7 @@ pub(super) fn stereo(b: &mut Builder, p: &Plan) {
         -1.0
     };
     let chip = p.genre.family == Family::Chip;
-    // 掛け合いの相手がいないギター (EDM のパワーコード) は左右逆相のコーラスで左右に重ねる (ダブリング風。
+    // 掛け合いの相手がいないギター (big room のパワーコード) は左右逆相のコーラスで左右に重ねる (ダブリング風。
     // Haas はモノラルで櫛形になるので使わない)
     let lone_gtr = !b.has("gtr2");
     for t in &mut b.tracks {

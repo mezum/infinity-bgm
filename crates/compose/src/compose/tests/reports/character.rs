@@ -411,7 +411,7 @@ fn song(g: Genre, seed: u64) -> Song {
                 let g = grid.entry(k).or_default();
                 g.0 += 1;
                 g.1 += (off && t3) as usize;
-                // 3 連の格子のセクション (hardstyle のクライマックス。grid.rs) は別にも数える
+                // 3 連の格子のセクション (euphoric のクライマックス。grid.rs) は別にも数える
                 if x.grid == grid::Grid::Triplet {
                     let g = grid.entry("climax").or_default();
                     g.0 += 1;

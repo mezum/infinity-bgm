@@ -1,5 +1,7 @@
 # examples/ の選定と検証
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 `examples/` の生成例 (`gen_*.yaml`)・2 曲組 (`pair_a` / `pair_b`)・手書きの手本 (`neon_highway` / `sunset_drive`) をどう選び、どの数値で確かめたかの記録。耳では聴いていないので、「良い」の根拠は全て下の指標。
 
 現在の生成例は 2026-12-11 の作曲アルゴリズム (和音化、転回形 `chord_near`、ロール、転調の型、可変長リバースシンバル、チャイム、音色の揺らぎ、ユーロビートの `riff` / `lead_wide`、主旋律の音色替え `lead_alt`、ダブステップの構成、マスターの EQ のブーストなし の後) で、9 ジャンルすべてを各 12 シードから選び直したもの。techno・deephouse・dubstep の例はこのとき初めて作った。作曲アルゴリズムを変えたら、下の手順で選び直す。
@@ -18,16 +20,16 @@ for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave n
 done
 EX_FILES=$(ls /tmp/ex/*.yaml | paste -sd, -) cargo test --release -- --ignored examples_report --nocapture
 # 2. 表を見て、ジャンルごとに 1 曲選ぶ (下の「基準」)。決めたら書き出す
-./target/release/infinity-bgm generate --genre house --seed 1 -o examples/gen_house.yaml   # 他のジャンルも同様
+./target/release/infinity-bgm generate --genre pianohouse --seed 1 -o examples/gen_pianohouse.yaml   # 他のジャンルも同様
 # 3. 2 曲組: pair_a を決め、--after で pair_b の候補を数シード作って同じ表で比べる
-./target/release/infinity-bgm generate --genre house --seed 22 -o examples/pair_a.yaml
+./target/release/infinity-bgm generate --genre pianohouse --seed 22 -o examples/pair_a.yaml
 for n in 1 2 3 4 5 6 7 8 9 10; do
-  ./target/release/infinity-bgm generate --genre techno --seed $n --after examples/pair_a.yaml -o /tmp/pb_$n.yaml
+  ./target/release/infinity-bgm generate --genre peaktime --seed $n --after examples/pair_a.yaml -o /tmp/pb_$n.yaml
 done
 EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored examples_report --nocapture
-./target/release/infinity-bgm generate --genre techno --seed 2 --after examples/pair_a.yaml -o examples/pair_b.yaml
+./target/release/infinity-bgm generate --genre peaktime --seed 2 --after examples/pair_a.yaml -o examples/pair_b.yaml
 # 4. 検証 (下の「検証」)
-./target/release/infinity-bgm render examples/gen_house.yaml -o /tmp/gen_house.wav    # peak / rms / NaN を表示
+./target/release/infinity-bgm render examples/gen_pianohouse.yaml -o /tmp/gen_pianohouse.wav    # peak / rms / NaN を表示
 ./target/release/infinity-bgm mix examples/pair_a.yaml examples/pair_b.yaml --transition all --excerpt 8 -o /tmp/pair.wav
 ```
 
@@ -82,12 +84,12 @@ techno・deephouse・dubstep は転調しない (genres.md) ので、転調と�
 
 | ファイル | 曲名 | seed | 点 (順位) | キー | BPM | 小節 (長さ) | 構成の型 | 転調 (予兆) | アウトロ | ドロップのベース | 特徴的なトラック | dim / sus (数) | sus・dim / 借用 | 同音 / 2 度 / 6 度以上 | 非和声音 / 浮いた音 | 半音衝突 | 最高音 | RMS / peak (dBFS) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| gen_house | Burning Candles | 1 | 4.29 (2 位) | A♭ dorian | 125 | 112 (3:35) | setup8 I8 V8 Bu8 D8 Br8 Bu8 D16 Br8 Bu8 D16 O8 | +2 ドミナント (ドミナントペダル + ヒント + ライザー、8 小節前) | beat only | pump | chime_down・lead_alt | 1 / 0 | 0.1 / 0.1 | 0.24 / 0.42 / 0.02 | 0.12 / 0.000 | 0.000 | ○ | -15.9 / -1.0 |
+| gen_pianohouse | Burning Candles | 1 | 4.29 (2 位) | A♭ dorian | 125 | 112 (3:35) | setup8 I8 V8 Bu8 D8 Br8 Bu8 D16 Br8 Bu8 D16 O8 | +2 ドミナント (ドミナントペダル + ヒント + ライザー、8 小節前) | beat only | pump | chime_down・lead_alt | 1 / 0 | 0.1 / 0.1 | 0.24 / 0.42 / 0.02 | 0.12 / 0.000 | 0.000 | ○ | -15.9 / -1.0 |
 | gen_deephouse | Whispers of the Night | 5 | 2.17 (2 位) | E♭ minor | 120 | 128 (4:16) | setup8 I8 V16 Bu8 D8 Br8 Bu8 D16 V8 Bu8 D16 V8 O8 | なし | beat only | off | chime_down・lead_alt・gap_snare | 0 / 0 | 0.0 / 0.0 | 0.13 / 0.33 / 0.01 | 0.10 / 0.000 | 0.000 | ○ | -15.2 / -1.0 |
-| gen_techno | Countdown | 3 | 2.22 (2 位) | B♭ minor | 127 | 120 (3:46) | ダブルドロップ: setup8 V16 Bu8 D16 Br16 Bu16 D16 D16 O8 | なし | filter close | techno | chime_down・rumble・kick_sc | 0 / 0 | 0.0 / 0.0 | 0.16 / 0.33 / 0.01 | 0.13 / 0.000 | 0.000 | ○ | -15.7 / -1.0 |
-| gen_edm | Data Stream | 2 | 4.78 (1 位) | A major | 129 | 96 (2:58) | サビ頭: setup8 D16 V8 Bu8 D16 Br8 Bu8 D16 O8 | +1 トラックドライバー (ヒント + ライザー、8 小節前) | filter close | gallop16 | uplift・kick_sc | 0 / 0 | 0.0 / 0.1 | 0.17 / 0.42 / 0.06 | 0.23 / 0.006 | 0.000 | ○ | -14.7 / -1.0 |
-| gen_trance | Tale of the Valley | 5 | 4.07 (1 位) | A minor | 137 | 104 (3:02) | setup8 I8 V8 Bu16 D16 Br16 Bu8 D16 O8 | +2 ピボット (ii-V + ライザー、8 小節前) | beat only | roll | chime_down・str | 0 / 1 | 0.1 / 0.2 | 0.20 / 0.33 / 0.05 | 0.13 / 0.000 | 0.000 | ○ | -15.8 / -1.0 |
-| gen_dubstep | Shimmering Sanctuary | 6 | 2.75 (1 位) | E major | 141 | 120 (3:24) | サビ頭: setup8 I8 D16 V16 Bu16 D16 Br8 Bu8 D16 O8 | なし | motif + echo | dub_wob_chop | siren・sub・keys | 0 / 0 | 0.0 / 0.0 | 0.07 / 0.41 / 0.08 | 0.18 / 0.000 | 0.000 | ○ | -15.2 / -1.0 |
+| gen_peaktime | Countdown | 3 | 2.22 (2 位) | B♭ minor | 127 | 120 (3:46) | ダブルドロップ: setup8 V16 Bu8 D16 Br16 Bu16 D16 D16 O8 | なし | filter close | techno | chime_down・rumble・kick_sc | 0 / 0 | 0.0 / 0.0 | 0.16 / 0.33 / 0.01 | 0.13 / 0.000 | 0.000 | ○ | -15.7 / -1.0 |
+| gen_bigroom | Data Stream | 2 | 4.78 (1 位) | A major | 129 | 96 (2:58) | サビ頭: setup8 D16 V8 Bu8 D16 Br8 Bu8 D16 O8 | +1 トラックドライバー (ヒント + ライザー、8 小節前) | filter close | gallop16 | uplift・kick_sc | 0 / 0 | 0.0 / 0.1 | 0.17 / 0.42 / 0.06 | 0.23 / 0.006 | 0.000 | ○ | -14.7 / -1.0 |
+| gen_uplifting | Tale of the Valley | 5 | 4.07 (1 位) | A minor | 137 | 104 (3:02) | setup8 I8 V8 Bu16 D16 Br16 Bu8 D16 O8 | +2 ピボット (ii-V + ライザー、8 小節前) | beat only | roll | chime_down・str | 0 / 1 | 0.1 / 0.2 | 0.20 / 0.33 / 0.05 | 0.13 / 0.000 | 0.000 | ○ | -15.8 / -1.0 |
+| gen_melodicdubstep | Shimmering Sanctuary | 6 | 2.75 (1 位) | E major | 141 | 120 (3:24) | サビ頭: setup8 I8 D16 V16 Bu16 D16 Br8 Bu8 D16 O8 | なし | motif + echo | dub_wob_chop | siren・sub・keys | 0 / 0 | 0.0 / 0.0 | 0.07 / 0.41 / 0.08 | 0.18 / 0.000 | 0.000 | ○ | -15.2 / -1.0 |
 | gen_chiptune | Colorful Marbles | 1 | 4.48 (1 位) | F♯ major | 156 | 152 (3:53) | ブリッジ 2 回: setup8 I8 TA16 TB16 C16 TA16 TB16 C16 TA16 TB16 O8 | 一時転調 −3 ドミナント (ii-V + ヒント、7 小節前) | half time | (三角波 oct) | chip_fall・lead_alt | 0 / 0 | 0.0 / 0.3 | 0.15 / 0.31 / 0.07 | 0.13 / 0.000 | 0.000 | ○ | -15.9 / -1.0 |
 | gen_eurobeat | Song of the Future | 12 | 4.14 (3 位) | G minor | 155 | 160 (4:07) | 落ちサビ → 大サビ: setup8 I8 R8 A8 B8 D16 R8 A8 B8 D16 Q8 D16 D16 R8 O16 | 一時転調 −2 ピボット (ii-V、2 小節前) | cadence kime | oct16 | riff・lead_wide・gtr / gtr2 / gtr_lead・keys | 0 / 0 | 0.0 / 0.1 | 0.20 / 0.32 / 0.03 | 0.13 / 0.000 | 0.000 | ○ | -15.6 / -1.0 |
 | gen_synthwave | Colors of the Streets | 7 | 4.19 (1 位) | D♭ mixolydian | 110 | 120 (4:21) | サビ頭: setup8 I8 D16 V8 Bu8 D16 Br16 Bu8 D16 O16 | +2 ピボット (ii-V + ライザー、8 小節前) | strip | sw16 | toms・keys・subdrop | 0 / 1 | 0.1 / 0.1 | 0.04 / 0.27 / 0.16 | 0.10 / 0.000 | 0.000 | ○ | -16.1 / -1.0 |
@@ -107,7 +109,7 @@ techno・deephouse・dubstep は転調しない (genres.md) ので、転調と�
 - 点数が 1 位で、sus・dim / 借用が少ない (0.0 / 0.1)。長調 (E major) で明るい。
 - 転調 (+1 ドミナント) の予兆が 8 小節前からある。フェイクドロップ (D8) を含む山 3 つの構成で、ヴァースに戻ってから最後のドロップ (グルーヴに戻る型)。
 - ドロップのベースがニューディスコ特有の `bass_disco` (16 分のシンコペーションでオクターブを跳ねる)。seed 4 (2 位) は `bass_oct` で 2 度が 0.20 と少なく、seed 3 はドリアンで暗め、seed 9 は sus が 2 個。
-- キー E major は gen_dubstep と同じだが、テンポ (115 / 141)・構成・ベースが違うので見本として被らない。アウトロ (beat only) は house・trance の例と同じ。
+- キー E major は gen_melodicdubstep と同じだが、テンポ (115 / 141)・構成・ベースが違うので見本として被らない。アウトロ (beat only) は house・trance の例と同じ。
 
 
 ### gen_psytrance (2026-12、サイケデリックトランスの追加時)
@@ -160,7 +162,7 @@ RMS / peak は 2026-12-11 の `render` の値 (マスターの EQ を直した�
 
 ## 検証 (この版)
 
-- 生成例 9 曲・2 曲組・手書き 2 曲 (13 曲) は上の表のとおり NaN 0、RMS -16.5〜-14.7 dBFS、半音衝突 0、浮いた音は neon_highway の 0.5%・gen_edm の 0.6% 以外 0。生成例と 2 曲組の peak は全曲 -1.0 dBFS
+- 生成例 9 曲・2 曲組・手書き 2 曲 (13 曲) は上の表のとおり NaN 0、RMS -16.5〜-14.7 dBFS、半音衝突 0、浮いた音は neon_highway の 0.5%・gen_bigroom の 0.6% 以外 0。生成例と 2 曲組の peak は全曲 -1.0 dBFS
 - `mix pair_a pair_b --transition all --excerpt 8` (2026-12-11): 全 7 種で NaN 0、peak 0.881 (クリップなし)、拍ずれ 0.00 ms (long_mix は 64 個・filter_sweep は 32 個のキックで比べた最大、カット系は B の入り)。テンポは 124 → 124 BPM で伸縮なし
 - `mix neon_highway sunset_drive --transition all --excerpt 8` (2026-12-11、マスターの EQ を直した後): 全 7 種で NaN 0、peak 0.689、拍ずれ 0.00 ms (以前の音からの検出では long_mix が 103 ms と出ていた。下記)
 - 生成例を順に繋ぐ `mix` (以前は 5 曲で 35 回) は、2026-12-11 には測っていない
@@ -172,7 +174,7 @@ RMS / peak は 2026-12-11 の `render` の値 (マスターの EQ を直した�
 以前は、キックだけにした 2 曲をデッキ片方ずつ無音にしてミックスし、出力のアタック位置を比べていた。この方法には 2 つの誤りがあった:
 
 - A のキックが拍の上にあることを前提に「B の各キックと最寄りの A のキック」を比べていたので、ミックス区間に付点 8 分のキメなど裏のキックがあると、ほぼ 1/4 拍のずれとして数えた (neon_highway → sunset_drive の long_mix で 103 ms。neon_highway の 80 小節目のキメ。展開直前の 3-3-2・付点のキックでも同じことが起きる)。実際のずれではない (新しい計算で 0.00 ms)
-- アタック検出のしきい値 (全体の最大に対する固定値) が、フェード中の小さいキックや余韻の長い big room のキックで胴鳴りの波打ちを拾った (pair_a → pair_b の long_mix 62 ms、gen_house → gen_edm 55 ms。main で「この先 50 ms の山の 50 %」に直した後は 1 ms 未満)。しきい値を実測で合わせるだけの方法は脆いので、検出そのものをやめた
+- アタック検出のしきい値 (全体の最大に対する固定値) が、フェード中の小さいキックや余韻の長い big room のキックで胴鳴りの波打ちを拾った (pair_a → pair_b の long_mix 62 ms、gen_pianohouse → gen_bigroom 55 ms。main で「この先 50 ms の山の 50 %」に直した後は 1 ms 未満)。しきい値を実測で合わせるだけの方法は脆いので、検出そのものをやめた
 
 新しい計算はデッキの位置 (DJ エンジンの拍の計算) を見るので、描画した PCM の中でキックが譜面どおりの位置に鳴っているかは見ない (そこは render のテストで見る)。
 
@@ -194,7 +196,7 @@ RMS / peak は 2026-12-11 の `render` の値 (マスターの EQ を直した�
 - 12 曲でいちばん長く (ほかは 2:14〜2:41)、ブレイク 2 回 (57〜72・105〜120 小節。FM エレピの主題) とダブルドロップ (129〜160、+2 半音の転調) がそろう。ドロップ (41〜56) で FM ブラスの裏のスタブ・FM リード・FM ベルのアルペジオ・8 分裏のオクターブ跳躍の FM ベースが全部聴ける。
 - seed 2 (2 位) は 2:28 と短くブレイクが 8 小節。seed 7 は 2:38 でブレイク 1 回。
 
-### hardstyle (2026-12、ハードスタイルの追加時。gen_hardstyle.yaml はまだ書き出していない)
+### hardstyle (2026-12、ハードスタイルの追加時。gen_euphoric.yaml はまだ書き出していない)
 
 上の手順の 1 だけ hardstyle の 12 シードで行った。12 曲はすべて NaN 0・peak -1.0 dBFS 以下・RMS -15.6〜-14.4 dBFS (高域の直しの前の値。直した後は全体に 0.3〜0.7 dB 低い)・浮いた音 0、半音衝突は seed 5 の 0.002 以外 0、最後のドロップが最高音は seed 8 以外。点数は 1.66〜4.02。上位は seed 2 (4.02)・11 (3.95)・7 (3.81)・4 (3.55)・6 (3.52)。
 

@@ -448,7 +448,7 @@ const PS_ZAP: &[Shape] = &[
 // --- 元の 5 ジャンル (候補が 2 以下の役割を 3 以上に)。型の値は役割の共通の形 (プリセットがジャンルごとに違うので、
 // 同じ形でもジャンル間で同じ音にはならない) ---
 
-/// パッド (house・trance・EDM・euro-beat のパッド): 速い (立ち上がりを速く、狭いデチューン) / 広い (デチューンを広げ遅く)
+/// パッド (house・trance・big room・euro-beat のパッド): 速い (立ち上がりを速く、狭いデチューン) / 広い (デチューンを広げ遅く)
 const PAD: &[Shape] = &[
     PLAIN,
     sh("速い", 0.81, pad_fast),
@@ -471,7 +471,7 @@ fn pad_wide(s: &mut SynthParams) {
     s.attack *= 1.4;
 }
 
-/// プラック (trance・EDM のアルペジオ、EDM のコード): 長い (減衰を伸ばしレゾナンス) / 暗い (エンベロープを浅く)
+/// プラック (trance・big room のアルペジオ、big room のコード): 長い (減衰を伸ばしレゾナンス) / 暗い (エンベロープを浅く)
 const PLUCK: &[Shape] = &[
     PLAIN,
     sh("長い", 0.76, |s| {

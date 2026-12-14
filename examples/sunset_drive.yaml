@@ -13,7 +13,7 @@
 # sus4 はドロップの直前の小節 (32・56) の前半だけで、後半の V へ解決する。
 # セクション末尾のキメ: 24・48 小節はキックとスタブを付点 8 分に、55 小節はキックを 8 分、72 小節も付点 8 分。
 title: Sunset Drive
-genre: house
+genre: pianohouse
 seed: 142
 bars: 80
 

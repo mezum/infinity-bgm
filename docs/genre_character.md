@@ -1,5 +1,7 @@
 # ジャンルの「らしさ」と、ジャンルをまたいだ似かより: 計測・調査・計画 (2026-12)
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 ユーザーが挙げた問題は 4 つある。
 
 1. ジャンルが違っても同じような主題が選ばれる。
@@ -14,7 +16,7 @@
 - **C**: 参考資料のメロディ作りの規則を、いまの主題の生成と突き合わせた。
 - **D**: ジャンルの定義 (`GenreDef`) の変え方と段の分け方を計画した。
 
-作曲のコードは変えていない。追加したのは計測のテストだけで、`generate --genre house --seed 1`・`hardstyle 7`・`eurobeat 42` の譜面が main (0adf620) と同じバイト列であることを確かめた。
+作曲のコードは変えていない。追加したのは計測のテストだけで、`generate --genre pianohouse --seed 1`・`hardstyle 7`・`eurobeat 42` の譜面が main (0adf620) と同じバイト列であることを確かめた。
 
 ```sh
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --ignored --nocapture genre_character_report
@@ -585,7 +587,7 @@ grid:
 |---|---|---|---|---|
 | ① 計測 | この文書と `genre_character_report` | テストだけ | なし | — |
 | ② 主題の語彙と作り方 | (a) `Style` → `ThemeDef` への載せ替え (出力不変で 1 コミット)。(b) ジャンルごとのリズムの語彙を作り直す (3-3-2 頭は trance・proghouse・house のどれか 1〜2 ジャンルに寄せる)。(c) 開始の仕方の重み・休符始まり・リズムフェイク・`=` (同じ音のまま) の反復・問いと答えの向き・短い音は順次の規則。(d) `chord_first`・`riff` の作り方。(e) YAML の `theme:` | `melody.rs`・`compose.rs` の `compose_melody`・`genre/*.rs` の `Style`・`genre/data.rs` | `melody_quality` (音程の分布の目安を直す)・`melody_stays_in_scale`・`melody_tones_are_explained`・`seeds_differ`・ユーロビートの刻みのテスト (ユーロは最後に)。`sameness_report` の旋律の値 | 頭 2 拍のジャンル間の一致 10.8% → 5% 以下、間 / 内の比 0.58 → 0.3 以下。3-3-2 頭が 3 ジャンル以外で 15% 以下。反復の構造の間 / 内 0.63 → 0.4。跳躍 40〜55% → ジャンルで 20〜45% に散らす。短い音の後の音程 < 長い音の後の音程 − 1.5。フレーズ末の向きを規則どおりに (問いの上行・答えの下行が 6 割以上) |
-| ③ 3 連の格子と hardstyle | メロディの単位を 1 拍 12 に。`grid`。hardstyle のクライマックスを 3 連に (5.3 の選択による)。キックの 3 連の型 | `melody.rs` 全体・`compose.rs`・`stats.rs` (3 連の展開は済み)・`genre/hardstyle.rs` | スケール・ハモリ・刻み・ロールのテスト全般 (16 分の前提)。`harmony_beat_aligned`・`build_roll`。単位の変更は出力不変で先に 1 コミット (16 分の曲は同じ譜面) にして検証しやすくする | 主題の 3 連の音 % (hardstyle のドロップ 0 → 選んだ値)、3 連の音 %: drop (hardstyle 0.7 → 30 以上など)。他ジャンルは 0 のまま |
+| ③ 3 連の格子と hardstyle | メロディの単位を 1 拍 12 に。`grid`。hardstyle のクライマックスを 3 連に (5.3 の選択による)。キックの 3 連の型 | `melody.rs` 全体・`compose.rs`・`stats.rs` (3 連の展開は済み)・`genre/euphoric.rs` | スケール・ハモリ・刻み・ロールのテスト全般 (16 分の前提)。`harmony_beat_aligned`・`build_roll`。単位の変更は出力不変で先に 1 コミット (16 分の曲は同じ譜面) にして検証しやすくする | 主題の 3 連の音 % (hardstyle のドロップ 0 → 選んだ値)、3 連の音 %: drop (hardstyle 0.7 → 30 以上など)。他ジャンルは 0 のまま |
 | ④ 構成の型 | `form.shapes`。漸進型・グルーヴ型・歌もの型 (euro の一般化)・ループ型。ジャンルへの割り当て (5.3) | `form.rs`・`compose.rs` の `dance_section` 周り・`ending.rs`・`genre/*.rs`・`genre/data.rs` | `forms_variety_and_length` (並び 15 種以上)・`form_energy_curve` (最後の山が最も厚い。漸進型では「最後の 16 小節が最も厚い」に読み替え)・`four_bar_grid`・`sections_on_eight_bar_grid`・`climax_alignment`・`gaps_and_half_time_are_short`・`build_keeps_bass`・`intro_outro_kinds`、DJ の繋ぎ (`setup_*`) | 山と谷の交替のジャンル間の一致 14.8% → 7% 以下 (間 / 内 0.58 → 0.3)。漸進型ジャンルのビルド % 20 → 5 以下、ドロップの回数の分布。編成の重なり (drop) のダンス系どうし 66% → 下げる |
 | ⑤ 新 3 ジャンルの仕上げ | hardstyle: アンチクライマックス (スクリーチ)・キックの尾をコードに追従。proghouse: 漸進型の割り当てと長い主題。jcore: 歌もの型・ガバキック / ブレイクビーツの型 (5.3) | `genre/{hardstyle,proghouse,jcore}.rs`・キット・プリセット | 音量 (`*_loudness`・RMS −17〜−14・peak −1.0)・`master_highs`・`kick_punch` | 各ジャンルの行の値。hardstyle–trance の主題の一致 → 0 に近く |
 | ⑥ 他 11 ジャンル | 3 章の × と △ を順に | 各ジャンルのファイル | 各ジャンルのテスト | 同上 |
@@ -642,7 +644,7 @@ grid:
 | chiptune | `CHIP` (主題 A。B も同じ語法で終止は半終止 2 つ) | 半終止 | 主音 |
 | eurobeat | `EURO_SABI` (サビ。リフ・A/B メロは系統の素材) | 主音 | 主音 |
 | proghouse | `PROG` | 半終止 | 主音 |
-| hardstyle | `trance::TRANCE` (借用) | 半終止 | 主音 |
+| hardstyle | `uplifting::TRANCE` (借用) | 半終止 | 主音 |
 | jcore | `JCORE` | 半終止 | 主音 |
 
 - 共通コードに残したもの: 主題の長さ (8 + 8 小節、`theme16`)・後半の作り方 (`vary_tail`)・アウフタクトの付け方の規則・
@@ -715,7 +717,7 @@ grid:
   - dubstep のギャップのフィルのリバースシンバルを半拍以上に (`long_swell: true`。synthwave・proghouse と同じ)。弱起の無い
     ドロップが増えて、16 分のリバースシンバルが出た (seed 101、`rev_crash_lengths`)。
   - house の休符始まりの型の音を伸ばし (`..x-..x-` → `..x---x-`)、hardstyle の型からスタッカートを外した。house seed 2 で
-    主旋律がコードに 3.4 dB まで近づき (`lead_stands_out` は 4 dB)、hardstyle seed 2 でピークが -1.3 dBFS を下回った (`hardstyle_loudness`)。
+    主旋律がコードに 3.4 dB まで近づき (`lead_stands_out` は 4 dB)、hardstyle seed 2 でピークが -1.3 dBFS を下回った (`euphoric_loudness`)。
 
 **前後の数字** (`genre_character_report`、14 ジャンル × 50 シード。前 = dc2c88a、後 = この区切り)
 
@@ -817,17 +819,17 @@ grid:
 | 3 連の音 %: 他の 13 ジャンル | dubstep のハット・リムの 3 連 (drop 9.1・verse 2.9) のほか 0 | 同じ |
 
 - 3 連の音 % は拍の頭 (キック・クラップ・拍の頭の音) を分母に含むので、クライマックスで 61% は「拍の頭以外の音はすべて 3 連」の値。
-  3 連の格子に乗らない音 (16 分の位置) はクライマックスで 0 (`hardstyle_climax_triplet` の 40 シード。意図して残した音は無い)。
+  3 連の格子に乗らない音 (16 分の位置) はクライマックスで 0 (`euphoric_climax_triplet` の 40 シード。意図して残した音は無い)。
 - 主題の 3 連の音 % は 0 のまま (主題は最初のドロップで数えるため)。
 - 他の 13 ジャンル × seed 21〜24 の `generate` の譜面は main (6ecc48c) と一致。hardstyle × seed 21〜24 の差分はクライマックスの配置と、
   その次のセクションの頭のディレイの時間の hold だけ。
-- 音量 (`hardstyle_loudness` の 12 曲): RMS -16.2〜-14.9 dBFS・peak -1.03〜-1.00 dBFS・モノラル化 -0.47〜-0.32 dB・NaN 0。
+- 音量 (`euphoric_loudness` の 12 曲): RMS -16.2〜-14.9 dBFS・peak -1.03〜-1.00 dBFS・モノラル化 -0.47〜-0.32 dB・NaN 0。
 
 **変えたテスト**
 
 - `gap_keeps_tail_and_fills` は基準を変えていない (ダブルドロップの間の 1 拍のギャップで、フィルの 16 分 2 打を前へ寄せて 3 連にしたら「間」が
   埋まって落ちた。生成側で「元の clip の頭より前へは寄せない」にして通した)。
-- 足したテスト: `hardstyle_climax_triplet` (structure.rs。他のジャンルに 3 連のセクションが無い・hardstyle × 40 シードで最後のドロップが 3 連、
+- 足したテスト: `euphoric_climax_triplet` (structure.rs。他のジャンルに 3 連のセクションが無い・hardstyle × 40 シードで最後のドロップが 3 連、
   そこに頭のある音がすべて 1/3 拍の倍数、拍の中の 3 連の音が 100 以上)、`triplet_remap` (grid.rs の単体。移し方の例)。
 
 **届かなかったもの・確かめていないもの**

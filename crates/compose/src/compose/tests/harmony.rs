@@ -81,7 +81,7 @@ fn harmony_variety_and_clashes() {
         // テクノ・サイケデリックトランスは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする。
         // docs/genres.md「テクノ」) ので、彩りは場所で決める sus / dim だけ
         // サイケデリックトランスも同じ (1 和音の持続)
-        let min = if matches!(g, Genre::Techno | Genre::Psytrance) {
+        let min = if matches!(g, Genre::PeakTime | Genre::Psytrance) {
             1
         } else {
             3
@@ -244,7 +244,7 @@ fn modulation_at_section_head_with_herald() {
                 let prev = &p.secs[i - 1];
                 let lift = x.kind == harmony::ModKind::Lift;
                 if lift
-                    && matches!(g, Genre::House | Genre::Trance | Genre::Edm)
+                    && matches!(g, Genre::PianoHouse | Genre::Uplifting | Genre::Bigroom)
                     && prev.part == Drop
                 {
                     bad.push(format!("{id}: ダブルドロップの 2 つ目"));
@@ -335,7 +335,7 @@ fn modulation_keeps_bass_to_the_end() {
 // ---------------------------------------------------------------------------
 
 /// 転調の型ごとの出現率: テクノ・ディープハウス・ダブステップは転調しない。上げる転調 (lift) は 1 回まで、一時転調 (away) は
-/// 1 回までで、必ず次のセクションの頭で戻る (home) か上げる転調へ繋がる。一時転調はダンス系 (house / trance / edm)・
+/// 1 回までで、必ず次のセクションの頭で戻る (home) か上げる転調へ繋がる。一時転調はダンス系 (pianohouse / uplifting / bigroom)・
 /// ユーロビート・チップチューンで出て、行き先が 3 種以上 (上下とも) ある。上げる転調の短 3 度上 (+3) も出る。
 /// スケールは変えず、転調後の主音はベース・リードの範囲 (57 以上、メロディ用トラックのオクターブ込みで 77 以下) に収まる。
 /// 曲の終わりのキーは上げる転調の後のキー (無ければ曲頭のキー)
@@ -364,7 +364,10 @@ fn modulation_kinds_and_rates() {
             r[0] += 1;
             r[1] += lift;
             r[2] += away;
-            if matches!(g, Genre::Techno | Genre::DeepHouse | Genre::Dubstep) && !p.mods.is_empty()
+            if matches!(
+                g,
+                Genre::PeakTime | Genre::DeepHouse | Genre::MelodicDubstep
+            ) && !p.mods.is_empty()
             {
                 bad.push(format!("{id}: 転調しないジャンルで転調"));
             }
@@ -420,7 +423,7 @@ fn modulation_kinds_and_rates() {
         println!("{g} {k} {off:+}: {c} 曲 (例 {ex})");
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
-    for g in ["House", "Trance", "Edm", "Eurobeat", "Chiptune"] {
+    for g in ["PianoHouse", "Uplifting", "Bigroom", "Eurobeat", "Chiptune"] {
         let r = rates[g];
         let rate = r[2] as f64 / r[0] as f64;
         assert!((0.05..=0.4).contains(&rate), "{g}: 一時転調 {rate:.2}");
@@ -441,9 +444,9 @@ fn away_modulation_in_scale_and_end_key() {
     let mut bad = vec![];
     let mut n = 0;
     let genres = [
-        Genre::House,
-        Genre::Trance,
-        Genre::Edm,
+        Genre::PianoHouse,
+        Genre::Uplifting,
+        Genre::Bigroom,
         Genre::Eurobeat,
         Genre::Chiptune,
     ];
@@ -495,7 +498,7 @@ fn away_modulation_in_scale_and_end_key() {
     assert!(n >= 20, "一時転調する曲 {n}");
     // 明るさ: とても暗い・暗いは下へ、明るい・とても明るいは上へだけ
     for (mood, down) in [(-2i8, true), (-1, true), (1, false), (2, false)] {
-        for g in [Genre::Trance, Genre::Eurobeat, Genre::Chiptune] {
+        for g in [Genre::Uplifting, Genre::Eurobeat, Genre::Chiptune] {
             for seed in 1..=60 {
                 let opts = Options {
                     mood: Some(mood),
@@ -697,7 +700,7 @@ fn build_progressions() {
             ));
         }
         // テクノは和音の停滞 (1〜2 コード) が様式なので、根音の列の種類は少なくてよい (docs/genres.md「テクノ」)
-        let min_shapes = if g == Genre::Techno { 15 } else { 25 };
+        let min_shapes = if g == Genre::PeakTime { 15 } else { 25 };
         if kinds.len() < 5 || shapes.len() < min_shapes {
             bad.push(format!(
                 "{g:?}: 型 {} 種・根音の列 {} 種",
@@ -724,7 +727,7 @@ fn build_progressions() {
     }
     // 2 回目以降のビルド: 同じ型と変奏の両方が出る
     let (mut same, mut all) = (0, 0);
-    for g in [Genre::House, Genre::Trance, Genre::Edm] {
+    for g in [Genre::PianoHouse, Genre::Uplifting, Genre::Bigroom] {
         for s in 1..=60 {
             let p = plan_for(g.def(), s, &Options::default());
             if p.secs.iter().filter(|x| x.part == Build).count() > 1 {
@@ -858,7 +861,7 @@ pub(super) fn leap_class(d: i32) -> usize {
 
 /// 転回形 (分数コード) は「ベースが順次進行か保留になる」ところだけ (docs/harmony.md 12 章):
 /// 前後のベースとの音程が 2 半音以内、セクションの頭・4 小節ブロックの頭・セクションの最後の和音はルート位置、
-/// ベースはコードの構成音。使う量はジャンルの文法どおり (ユーロビート・チップチューン > ハウス・トランス > EDM、
+/// ベースはコードの構成音。使う量はジャンルの文法どおり (ユーロビート・チップチューン > ハウス・トランス > big room、
 /// 1 曲 6 個以下)。ベースの 4 度を超える跳躍の割合は上限以下 (ルート位置のベースも直前に寄せた後の実測 + 余裕。
 /// docs/harmony.md 12.6)。ルート位置のベースは音域の帯 (`inversion::BAND`) の中、セクションの頭以外で
 /// 「この和音だけオクターブを変えれば前後とも 4 度以内になる」跳躍は残らない
@@ -872,9 +875,9 @@ fn inversions_smooth_the_bass() {
     // (VI–VII–III–VI) と問いの終わりの押し出し (4 度上行で答えへ入る和音。docs/harmony.md 14 章) を足して 4 度上行が増え、
     // 音域の帯で 5 度下行になる分が増えた (進行の候補で 0.122、押し出しも足して 0.130) ので 0.135
     let before = |g: Genre| match g {
-        Genre::House => 0.13,
-        Genre::Trance => 0.13,
-        Genre::Edm => 0.12,
+        Genre::PianoHouse => 0.13,
+        Genre::Uplifting => 0.13,
+        Genre::Bigroom => 0.12,
         Genre::Eurobeat => 0.135,
         _ => 0.13,
     };
@@ -959,9 +962,9 @@ fn inversions_smooth_the_bass() {
         per_song.insert(g as u8, per);
     }
     let p = |g: Genre| per_song[&(g as u8)];
-    if !(p(Genre::Eurobeat).min(p(Genre::Chiptune)) > p(Genre::House).max(p(Genre::Trance))
-        && p(Genre::House).min(p(Genre::Trance)) > p(Genre::Edm)
-        && p(Genre::Edm) <= 0.5)
+    if !(p(Genre::Eurobeat).min(p(Genre::Chiptune)) > p(Genre::PianoHouse).max(p(Genre::Uplifting))
+        && p(Genre::PianoHouse).min(p(Genre::Uplifting)) > p(Genre::Bigroom)
+        && p(Genre::Bigroom) <= 0.5)
     {
         bad.push(format!("ジャンルごとの量: {per_song:?}"));
     }

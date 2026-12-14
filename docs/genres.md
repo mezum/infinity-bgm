@@ -1,5 +1,8 @@
 # ジャンル別作曲ルールガイド (synthwave / nu-disco / deep house / house / techno / trance / dubstep / EDM / euro-beat / chiptune)
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+> 各章はジャンルの様式の調査 (広い意味の House・Trance・EDM など)。実装のジャンルとの対応は章の見出しの → に書いた。
+
 対象: Rust 製アルゴリズム作曲ツール。合成音のみ、1 曲 2〜3 分 (後に 2〜5 分へ広げた。docs/structure.md)、120〜160 BPM、レースゲーム配信 BGM。
 
 (注: 一時期 DJ のビートマッチのため生成テンポを全ジャンル 140〜150 BPM に揃えていたが、2026-12 にジャンルごとの典型的なテンポへ戻した (下の「生成テンポ」)。メロディの作法の追加調査は [melody.md](melody.md))
@@ -13,14 +16,14 @@
 | synthwave | 104〜116 (110) | 80〜118・アップテンポ 128〜140 [S1][S2] (5e 章)、Attack の例 95〜115 ([new_genres.md](new_genres.md))。遅い帯の上側にして、上端 115〜116 で deep house と拍を重ねる繋ぎができる |
 | nu-disco | 112〜122 (117) | disco 110〜130 [D4]、nu-disco 110〜124・Beatport 121〜124 [D6]、作例 121 [D3]・115 [D6] (5f 章)。synthwave と deep house の間を埋め、両方・house・techno の下端と拍を重ねる繋ぎができる |
 | deep house | 118〜125 (121.5) | deep 110〜125 [T2]、deep 約 125 [T5]、120〜128 (例は 124〜125。[new_genres.md](new_genres.md) の deep house)。house より少し遅い側に置き、house と完全に重なる |
-| house | 120〜128 (124) | 115〜130 / 120〜130 (Wikipedia [T1])、classic 120〜130・deep 110〜125・progressive 124〜130 [T2]、115〜130 [T3][T4]、120〜130 (deep 約 125) [T5]。既存の [5] も 120〜128 |
-| EDM (big room / electro house) | 126〜132 (129) | big room 126〜132 (Wikipedia [T6]、[T2])、electro house 125〜135 [T7][T4]・125〜130 [T2]。128 が基準 (既存の [6][8]) |
-| trance (uplifting) | 134〜142 (138) | uplifting 135〜140 (Wikipedia [T8])、uplifting 136〜140・tech trance 135〜142 [T9]、trance 全体 120〜150 [T10]・135〜150 [T2]。既存の [3] は uplifting 138〜142・tech 140〜145、典型 138 |
-| dubstep (メロディック寄り) | 136〜144 (140) | 約 140 (132〜142)、ハーフタイムで 70 に聞こえる ([new_genres.md](new_genres.md) の dubstep: SOS・EDMProd・Wikipedia)。trance (134〜142) と重なり、拍を重ねる繋ぎの相手になる |
+| piano house (`pianohouse`) | 120〜128 (124) | 115〜130 / 120〜130 (Wikipedia [T1])、classic 120〜130・deep 110〜125・progressive 124〜130 [T2]、115〜130 [T3][T4]、120〜130 (deep 約 125) [T5]。既存の [5] も 120〜128 |
+| big room (`bigroom`) | 126〜132 (129) | big room 126〜132 (Wikipedia [T6]、[T2])、electro house 125〜135 [T7][T4]・125〜130 [T2]。128 が基準 (既存の [6][8]) |
+| uplifting trance (`uplifting`) | 134〜142 (138) | uplifting 135〜140 (Wikipedia [T8])、uplifting 136〜140・tech trance 135〜142 [T9]、trance 全体 120〜150 [T10]・135〜150 [T2]。既存の [3] は uplifting 138〜142・tech 140〜145、典型 138 |
+| melodic dubstep (`melodicdubstep`) | 136〜144 (140) | 約 140 (132〜142)、ハーフタイムで 70 に聞こえる ([new_genres.md](new_genres.md) の dubstep: SOS・EDMProd・Wikipedia)。trance (134〜142) と重なり、拍を重ねる繋ぎの相手になる |
 | chiptune | 140〜160 (150) | ジャンルとしての決まりは無い (Wikipedia [T11] に数値なし、[T2] は「さまざま」、MusicRadar [T12] は「速いテンポが普通」)。生成 AI サイト [T13] で NES 120〜160・platformer 145・shooter 160 (信頼度低)、FamiTracker の既定の速度では 150 が区切りの良い値 [T14]。本ツールは疾走感のあるゲーム BGM なので速め |
 | euro-beat (Super Eurobeat) | 150〜160 (155) | 120〜160 前後、1980 年代は 125 前後、90 年代後半以降の日本のものは 140 以上が多い (日本語版 Wikipedia [T15])、150〜160 [T16]・Super Eurobeat 150〜165 [T17]。avex 公式 [T18] は「高速 BPM」と書くだけで数値なし。本ツールのユーロビートは 16 分のハットとリフ・裏打ちベースなので速めの側 |
 
-DJ との関係 (README の「トランジション」): 拍を重ねる繋ぎ (long_mix / filter_sweep) は、前の曲のテンポから 3 BPM 以内を範囲に含むジャンルへだけ (`compose::next_genre`)。house ↔ EDM、EDM の上限 ↔ trance の下限、trance ↔ chiptune、chiptune ↔ euro-beat は重ねられ、house ↔ euro-beat (124 ↔ 155) のように離れた組は必ず重ねない繋ぎになる。
+DJ との関係 (README の「トランジション」): 拍を重ねる繋ぎ (long_mix / filter_sweep) は、前の曲のテンポから 3 BPM 以内を範囲に含むジャンルへだけ (`compose::next_genre`)。piano house ↔ big room、big room の上限 ↔ uplifting trance の下限、uplifting trance ↔ chiptune、chiptune ↔ euro-beat は重ねられ、piano house ↔ euro-beat (124 ↔ 155) のように離れた組は必ず重ねない繋ぎになる。
 
 テンポに依存する音作り: 音価・ディレイ・ダッキング・ロール・ライザー・ギャップは拍単位なのでそのまま。ms 指定のうちサイドチェインコンプのリリースは、音作りをした 145 BPM との比で伸縮する。ユーロビートの短いオープンハットは 148 BPM で 16 分に収まる長さにしてあり、それより速いと縮める。エンベロープ (ADSR) の ms はそのまま (120〜160 BPM の幅 (±14%) では音色の印象として扱う)。
 
@@ -45,7 +48,7 @@ DJ との関係 (README の「トランジション」): 拍を重ねる繋ぎ (
 
 ---
 
-## 1. House (クラシック / ピアノ / ディープ寄り)
+## 1. House (クラシック / ピアノ / ディープ寄り) → `pianohouse`
 
 ### 1.1 テンポ・拍子・キー
 - 【確】BPM 120〜128 [5]。シカゴハウスのピアノ例は 124 BPM [11]。4/4 拍子。
@@ -128,7 +131,7 @@ Perc   ......x.......x.  (リムやコンガ。小節ごとに 1 箇所ずらす
 
 ---
 
-## 2. Trance (アップリフティング / ボーカル / プログレッシブ寄り)
+## 2. Trance (アップリフティング / ボーカル / プログレッシブ寄り) → `uplifting`
 
 ### 2.1 テンポ・拍子・キー
 - 【確】120〜150 BPM、量産曲の多くは 125〜150 BPM。4/4 拍子 [2]。アップリフティングで最も典型的なのは 138 BPM [3][1 検索要約]。
@@ -234,7 +237,7 @@ bar8    32分を step 12 まで → step 13-16 は全休 (ドロップ前の空�
 
 ---
 
-## 3. EDM 主流 (big room / progressive house / electro house / future bass)
+## 3. EDM 主流 (big room / progressive house / electro house / future bass) → `bigroom` (big room)
 
 ### 3.1 テンポ・拍子・キー
 - 【確】big room / progressive house は 126〜130 BPM、128 が出発点。future bass は 140〜160 BPM でハーフタイム感 [6 検索要約]。future bass は 145〜160 BPM で、体感はハーフタイム [14 検索要約]。プログレッシブハウスは 126〜128 BPM、4/4 [8]。
@@ -499,9 +502,9 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ---
 
-## 5b. Techno (peak-time / melodic、2026-12 追加)
+## 5b. Techno (peak-time / melodic、2026-12 追加) → `peaktime`
 
-実装は `crates/compose/src/compose/sound/techno.rs` (音程のあるパートの音源と `Style` TECHNO) と、各表の `Genre::Techno` の腕。調査の出典は [new_genres.md](new_genres.md) の「techno」と 9 章。
+実装は `crates/compose/src/compose/genre/peaktime.rs` (音程のあるパートの音源と `Style` TECHNO) と、各表の `Genre::PeakTime` の腕。調査の出典は [new_genres.md](new_genres.md) の「techno」と 9 章。
 
 ### 5b.1 テンポ・拍子・キー
 
@@ -526,7 +529,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 - 1〜2 コードの停滞が基本。i を 4 小節 → VI・VII を 2 小節ずつ、i–i–VI–VI、フリギアは i–bII のペダルなど (`progs` の Techno の腕)。
 - 彩りの和音 (借用・セカンダリードミナント) は入れない (n_hook 0)。減和音も入れない (`dim_budget` 0)。
-- 短調の V (和声的短音階の長三和音) は自然短音階の v に戻す (フリギアは v が減三和音なので VII)。そのため、スタブ・アルペジオ・ベースはスケール内の音だけになる (`techno_shape` で確かめる)。
+- 短調の V (和声的短音階の長三和音) は自然短音階の v に戻す (フリギアは v が減三和音なので VII)。そのため、スタブ・アルペジオ・ベースはスケール内の音だけになる (`peaktime_shape` で確かめる)。
 - ビルドの型: tonic pedal 0.26 / hold 0.24 / drop loop 0.2 / subdominant hold 0.15 / short loop 0.15。dominant pedal は長三和音の V を使うので外した。
 
 ### 5b.4 ドラム
@@ -562,7 +565,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5c. Deep House (+ tech house 寄り、2026-12 追加)
 
-実装は `crates/compose/src/compose/sound/deephouse.rs` (音程のあるパートの音源・`Style` DEEP・9 度の安全化・マスターの補正) と、各表の `Genre::DeepHouse` の腕。house とは別のジャンル (`--genre deephouse`)。調査の出典は [new_genres.md](new_genres.md) の「deep house」。
+実装は `crates/compose/src/compose/genre/deephouse.rs` (音程のあるパートの音源・`Style` DEEP・9 度の安全化・マスターの補正) と、各表の `Genre::DeepHouse` の腕。house とは別のジャンル (`--genre deephouse`)。調査の出典は [new_genres.md](new_genres.md) の「deep house」。
 
 ### 5c.1 テンポ・拍子・キー
 
@@ -612,9 +615,9 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 - キックが丸くクリックが弱い。ハットが暗い。
 - 主役はピアノのフックではなくエレピ / オルガンの短いフレーズ。
 
-## 5d. Dubstep (メロディック / チルステップ寄り、2026-12 追加)
+## 5d. Dubstep (メロディック / チルステップ寄り、2026-12 追加) → `melodicdubstep`
 
-実装は `crates/compose/src/compose/sound/dubstep.rs` (音程のあるパートの音源・`Style` DUB・ハーフタイムへの差し替え・ウォブルのレート) と、各表の `Genre::Dubstep` の腕。`--genre dubstep`。調査の出典は [new_genres.md](new_genres.md) の「dubstep」。
+実装は `crates/compose/src/compose/genre/melodicdubstep.rs` (音程のあるパートの音源・`Style` DUB・ハーフタイムへの差し替え・ウォブルのレート) と、各表の `Genre::MelodicDubstep` の腕。`--genre melodicdubstep`。調査の出典は [new_genres.md](new_genres.md) の「dubstep」。
 配信の BGM なので、攻撃的なブロステップ (金属的なグロウルの連続) ではなく、メロディとコードのある控えめな方向にした (統括の判断。ユーザー未確認)。
 
 ### 5d.1 テンポ・拍子・キー
@@ -630,7 +633,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 - 他ジャンル用のハーフタイムの演出 (ドロップの `half time`・アウトロの `half time`) は使わない (元からハーフタイムなので)。アウトロは strip / filter close / beat only / motif / ambient。
 - ヴァース: パッド (1.2 kHz) + まばらなコードは後半から。ドロップ: コードは頭から、パッドは 2 kHz。
 - ベースが鳴るセクション (2026-12、要望「サビ以外に verse とかでもワブルベースにして欲しい」。調べた型は [structure.md 3.13](structure.md)): ヴァース・ブリッジ (ドロップ明け・2 回目のビルドの前) でも控えめなウォブルを鳴らし、ドロップで全開にする。ブレイク・落ちサビはベースもサブも抜いて落差を作る (メロディック寄りの型。初期の UK の「ベースが曲を通して鳴る」型はヴァースのウォブルで寄せる)。setup・イントロ・アウトロは今までどおり (4 つ打ち、2 拍の浅い揺れ)。
-- ドロップの A/B: 16 小節のドロップは前半 8 小節と後半 8 小節でベースの型を変える (`dubstep::bass_form`。後半は刻みの多い `dub_wob_chop` か別のウォブル)。2 回目以降のドロップは A と B を入れ替えた変形 (8 小節のドロップは 1 回目が A、2 回目以降が B)。ウォブルのレートの並びは 4 小節ごとに選び直すので、2 回目のドロップのうねりも 1 回目と変わる。
+- ドロップの A/B: 16 小節のドロップは前半 8 小節と後半 8 小節でベースの型を変える (`melodicdubstep::bass_form`。後半は刻みの多い `dub_wob_chop` か別のウォブル)。2 回目以降のドロップは A と B を入れ替えた変形 (8 小節のドロップは 1 回目が A、2 回目以降が B)。ウォブルのレートの並びは 4 小節ごとに選び直すので、2 回目のドロップのうねりも 1 回目と変わる。
 
 ### 5d.3 コード進行
 
@@ -640,20 +643,20 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ### 5d.4 ドラム
 
-- 編曲は 4 つ打ちの `dance_section` で組み、編曲の最後 (変わり目の FX・展開直前のリズム変化 `rhythm::accents` の後) に `dubstep::half_time` が、キック `four` をハーフタイムのキックに、バックビート (`clap`・`snare` の `backbeat`) を 3 拍目だけ (`on3`) に、裏のオープンハット (`offbeat`) を 4 拍目の裏だけ (`dub_ohat`) にする。展開直前のリズム変化 (`acc_*`、3-3-2・後半抜きなど) の小節はそのまま残り、ハーフタイムの中のフィルになる。
+- 編曲は 4 つ打ちの `dance_section` で組み、編曲の最後 (変わり目の FX・展開直前のリズム変化 `rhythm::accents` の後) に `melodicdubstep::half_time` が、キック `four` をハーフタイムのキックに、バックビート (`clap`・`snare` の `backbeat`) を 3 拍目だけ (`on3`) に、裏のオープンハット (`offbeat`) を 4 拍目の裏だけ (`dub_ohat`) にする。展開直前のリズム変化 (`acc_*`、3-3-2・後半抜きなど) の小節はそのまま残り、ハーフタイムの中のフィルになる。
 - 4 つ打ちのまま残すセクション: ビルド (ドロップで半分に落ちる対比) と、セットアップ・イントロ・アウトロ (重ねる繋ぎで前後の曲の 4 つ打ちとキックが揃う DJ 用の素材)。ハーフタイムになるのはヴァース・ドロップ・ブレイク明けなど曲の本体。
 - キック: `dub_kick` (1 拍目 + 3 拍目の裏の遅れたキック、2/3) / `dub_kick4` (1 拍目 + 4 拍目の裏、1/3)。キットの終点 46 Hz から主音へ tune (サブと同じ高さ)。
 - 3 拍目: clap のトラックにキット `dub` のスネア (太い胴・長いノイズの尾) を当てる。ハットは 8 分 / 16 分 (他のジャンルと同じ置き方) で暗め。
 - パーカッション: `perc_dub` (2・4 拍目の裏のリム) / `perc_dub_trip` (4 拍目の 3 連)。リム 2/3・低いタム 1/3。
-- ジャングルの要素 (`dubstep::jungle`、2026-12 追加。ハーフタイムの骨組みは変えず、倍のテンポに聞こえる速いブレイクビーツ主体にはしない): ブレイクのスネア (`brk`、キット dub のスネアを高く短く) で、ドロップ全体とヴァースの後半に弱い 16 分のゴーストノート (`dub_ghost` / `dub_ghost2`、3 拍目には置かない)、4・8 小節目に 1/2 でブレイクビーツ風のフィル (`fill_dub_brk`、後半 2 拍の 16 分)。16 小節のドロップの後半 8 小節 (1/2) と 2 回目以降の 8 小節のドロップの最後の 4 小節 (0.35) はブレイクビーツ寄りの密な刻み (`dub_brk`。16 分で刻むが強いのは 3 拍目だけ)。展開直前のリズム変化 (`acc_*`) の小節には置かない。
+- ジャングルの要素 (`melodicdubstep::jungle`、2026-12 追加。ハーフタイムの骨組みは変えず、倍のテンポに聞こえる速いブレイクビーツ主体にはしない): ブレイクのスネア (`brk`、キット dub のスネアを高く短く) で、ドロップ全体とヴァースの後半に弱い 16 分のゴーストノート (`dub_ghost` / `dub_ghost2`、3 拍目には置かない)、4・8 小節目に 1/2 でブレイクビーツ風のフィル (`fill_dub_brk`、後半 2 拍の 16 分)。16 小節のドロップの後半 8 小節 (1/2) と 2 回目以降の 8 小節のドロップの最後の 4 小節 (0.35) はブレイクビーツ寄りの密な刻み (`dub_brk`。16 分で刻むが強いのは 3 拍目だけ)。展開直前のリズム変化 (`acc_*`) の小節には置かない。
 - シャッフル (曲ごとに 0.6): ハーフタイムの区間の 16 分のハットを 8 分の 3 連の 1・3 つ目 (長短の 16 分、`dub_hat_shuf`) に替え、ドロップの後半のコンガ / ボンゴ風 (`bongo`、高く短いタム) も同じシャッフル (`dub_shuffle`)。シャッフルしない曲はボンゴがまっすぐな 16 分の裏 (`dub_bongo`)。
 
 ### 5d.5 ベースライン (ウォブル + サブ)
 
 - 音色: ウォブル (`dub_wobble`) が 7 割、リース (`dub_reese`、デチューンした saw × 3 のうなり。同じウォブルの LFO を掛ける) が 3 割。
 - 型: `bass_wob` (付点 2 分 + 4 拍目の打ち直し)、`bass_wob_gap` (3 拍目のスネアを空ける)、`bass_wob_oct` (3 拍目でオクターブ上)。ドロップの後半 (B) は `dub_wob_chop` (短く刻んで最後にオクターブ上) も。ヴァースは呼びかけと応答のウォブル `dub_wob_call` (付点 2 分 + 4 拍目の裏で短く答える) / `dub_wob_call2` (付点 4 分で呼び、4 拍目で答える。前は持続音 `bass_sus` / `bass_wob`)。アプローチノートは付けない。
-- ヴァース・ブリッジのウォブル: 4 小節ごとに `dubstep::VERSE_RATES` (5 通り、1/4・1/4T・1/8 だけ、小節か半小節で切り替え) から選び、深さ 1.6 oct (ドロップ 2.6、ビルド 2.0、イントロ・アウトロ 1.0)。音量はドロップと同じ (休符で薄くなる)。5 曲のヴァースの時間の割合は 1/4 41.1 %・1/4T 29.7 %・1/8 29.2 %、時間で平均した周期は 0.755 拍 (ドロップ 0.394 拍)。
-- ウォブル: `dub_wobble` のフィルタの LFO (テンポ同期。位相は曲頭からの拍で決まるので、小節の頭はどのレートでも位相 0) の周期をオートメーションで切り替える (`dubstep::wobble`)。ドロップは 4 小節ごとにレートの並び (`dubstep::DROP_RATES`、10 通り) から選ぶ (深さ 2.6 oct)。レートは 1/4・1/4T・1/8・1/8T・1/16・1/16T・1/32 の 7 種類で、小節ごとだけでなく半小節・1 拍ごとにも切り替わる (例 `8|8|8 8T|16 16 16 32`: 3 小節目の後半が 3 連、最後の小節の 4 拍目だけ 1/32)。切り替えは前後の周期で割り切れる拍位置だけ (位相 0 同士で繋がる): どの周期も 2 拍を割り切るので半小節は自由、1 拍の境目は 1/4T (2/3 拍) を除く。表の時間の割合は 1/4 3.8 %・1/4T 11.3 %・1/8 22.5 %・1/8T 22.5 %・1/16 21.9 %・1/16T 11.3 %・1/32 6.9 % (3 連 45 %、1/16 以下 40 %。前は 1/4 31 %・1/8 44 %・1/8T 12.5 %・1/16 12.5 %、切り替えは小節の頭だけ)。ビルドは 1/4 → 1/8 → 1/8T → 1/16 → 1/16T → 1/32 (8 段、1 段はセクションの長さ ÷ 8。2.0 oct)、ヴァース・ブリッジは遅いレートで 1.6 oct (下)、それ以外 (setup・イントロ・アウトロ) は 2 拍で浅く (1.0 oct)。
+- ヴァース・ブリッジのウォブル: 4 小節ごとに `melodicdubstep::VERSE_RATES` (5 通り、1/4・1/4T・1/8 だけ、小節か半小節で切り替え) から選び、深さ 1.6 oct (ドロップ 2.6、ビルド 2.0、イントロ・アウトロ 1.0)。音量はドロップと同じ (休符で薄くなる)。5 曲のヴァースの時間の割合は 1/4 41.1 %・1/4T 29.7 %・1/8 29.2 %、時間で平均した周期は 0.755 拍 (ドロップ 0.394 拍)。
+- ウォブル: `dub_wobble` のフィルタの LFO (テンポ同期。位相は曲頭からの拍で決まるので、小節の頭はどのレートでも位相 0) の周期をオートメーションで切り替える (`melodicdubstep::wobble`)。ドロップは 4 小節ごとにレートの並び (`melodicdubstep::DROP_RATES`、10 通り) から選ぶ (深さ 2.6 oct)。レートは 1/4・1/4T・1/8・1/8T・1/16・1/16T・1/32 の 7 種類で、小節ごとだけでなく半小節・1 拍ごとにも切り替わる (例 `8|8|8 8T|16 16 16 32`: 3 小節目の後半が 3 連、最後の小節の 4 拍目だけ 1/32)。切り替えは前後の周期で割り切れる拍位置だけ (位相 0 同士で繋がる): どの周期も 2 拍を割り切るので半小節は自由、1 拍の境目は 1/4T (2/3 拍) を除く。表の時間の割合は 1/4 3.8 %・1/4T 11.3 %・1/8 22.5 %・1/8T 22.5 %・1/16 21.9 %・1/16T 11.3 %・1/32 6.9 % (3 連 45 %、1/16 以下 40 %。前は 1/4 31 %・1/8 44 %・1/8T 12.5 %・1/16 12.5 %、切り替えは小節の頭だけ)。ビルドは 1/4 → 1/8 → 1/8T → 1/16 → 1/16T → 1/32 (8 段、1 段はセクションの長さ ÷ 8。2.0 oct)、ヴァース・ブリッジは遅いレートで 1.6 oct (下)、それ以外 (setup・イントロ・アウトロ) は 2 拍で浅く (1.0 oct)。
 - サブ: ウォブルの配置を写した `sub` トラック (`dub_sub`、150 Hz 以下、キックで duck)。ウォブルは 90 Hz 以下を切り、低域はサブだけが持つ (モノラル互換を崩さない)。
 
 ### 5d.6 メロディ / リード (`DUB`)
@@ -666,7 +669,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 - 専用プリセット 7 種 (`dub_wobble`・`dub_reese`・`dub_sub`・`dub_pad`・`dub_lead`・`dub_keys`・`dub_siren`) とキット `dub`。他のジャンルと音源を共有しない。
 - ウォブルの中音域 (200 Hz〜2 kHz) を前に出す: レゾナンス 0.6・カットオフ 260〜300 Hz・ドライブ 2.4 (mix 0.45)・音量 0.37、サブは 0.25。
-- ダブの要素 (`dubstep::dub_fx`): コードの型に裏拍のスカンク (`dchord_skank`、2・4 拍目の短い和音) を足し (1/3)、ドロップ・ヴァースの 4 小節ごとの最後の小節の後半でコードのディレイを深くして飛ばす (0.4。mix 0.22 → 0.55、帰還 0.35 → 0.62、次の小節で戻す)。ブレイク・落ちサビの頭とドロップ明けのヴァースの頭にダブサイレン (`dub_siren`、2 拍 + 付点 8 分の深いディレイ、音量 0.06) を 1/2 で。
+- ダブの要素 (`melodicdubstep::dub_fx`): コードの型に裏拍のスカンク (`dchord_skank`、2・4 拍目の短い和音) を足し (1/3)、ドロップ・ヴァースの 4 小節ごとの最後の小節の後半でコードのディレイを深くして飛ばす (0.4。mix 0.22 → 0.55、帰還 0.35 → 0.62、次の小節で戻す)。ブレイク・落ちサビの頭とドロップ明けのヴァースの頭にダブサイレン (`dub_siren`、2 拍 + 付点 8 分の深いディレイ、音量 0.06) を 1/2 で。
 - 中高域を刺さらせないが抑えすぎない: ウォブルは LP 5 kHz・2.5 kHz -2 dB・5 kHz の高域シェルフ -3 dB (前は LP 3.5 kHz・-3 dB・-6 dB)、鍵盤・パッドは 6 kHz の高域シェルフ -2 dB、リードはシェルフなし (2026-12 の「高域の戻し」)。
 
 ### 5d.8 trance との違い (聴きどころ)
@@ -677,7 +680,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5e. Synthwave (アウトラン / レトロウェーブ、2026-12 追加)
 
-実装は `crates/compose/src/compose/sound/synthwave.rs` (音程のあるパートとシンセタムの音源・`Style` SYNTHWAVE・ヴァースのビートの差し替え) と、各表の `Genre::Synthwave` の腕。`--genre synthwave` (別名 `outrun`・`retrowave`)。調査の出典は [new_genres.md](new_genres.md) の「synthwave / outrun」と下の S1〜S4。
+実装は `crates/compose/src/compose/genre/synthwave.rs` (音程のあるパートとシンセタムの音源・`Style` SYNTHWAVE・ヴァースのビートの差し替え) と、各表の `Genre::Synthwave` の腕。`--genre synthwave` (別名 `outrun`・`retrowave`)。調査の出典は [new_genres.md](new_genres.md) の「synthwave / outrun」と下の S1〜S4。
 
 ### 5e.1 テンポ・拍子・キー
 
@@ -741,7 +744,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5f. Nu-Disco (ディスコ・ハウス / フレンチ・タッチ寄り、2026-12 追加)
 
-実装は `crates/compose/src/compose/sound/nudisco.rs` (音程のあるパートの音源・`Style` DISCO・ヴァースとドロップの上物) と、各表の `Genre::NuDisco` の腕。`--genre nudisco` (別名 `nu-disco`・`disco`)。出典は下の D1〜D6 と [new_genres.md](new_genres.md) の house 系の出典。
+実装は `crates/compose/src/compose/genre/nudisco.rs` (音程のあるパートの音源・`Style` DISCO・ヴァースとドロップの上物) と、各表の `Genre::NuDisco` の腕。`--genre nudisco` (別名 `nu-disco`・`disco`)。出典は下の D1〜D6 と [new_genres.md](new_genres.md) の house 系の出典。
 
 ### 5f.1 テンポ・拍子・キー
 
@@ -812,7 +815,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5g. Psytrance (プログレッシブ・サイ寄り、2026-12 追加)
 
-実装は `crates/compose/src/compose/sound/psytrance.rs` (音程のあるパートの音源・`Style` PSY・ヴァースとドロップの上物) と、各表の `Genre::Psytrance` の腕。`--genre psytrance` (別名 `psy`・`psy-trance`)。計画は [new_genres.md](new_genres.md) 3.2「psytrance」と 4.7。疲れにくいようにプログレッシブ寄り (裏打ちのベースを混ぜる・暗く速すぎない) にして、既定で有効 (new_genres.md 7 の質問 4)。出典は下の P1〜P6。
+実装は `crates/compose/src/compose/genre/psytrance.rs` (音程のあるパートの音源・`Style` PSY・ヴァースとドロップの上物) と、各表の `Genre::Psytrance` の腕。`--genre psytrance` (別名 `psy`・`psy-trance`)。計画は [new_genres.md](new_genres.md) 3.2「psytrance」と 4.7。疲れにくいようにプログレッシブ寄り (裏打ちのベースを混ぜる・暗く速すぎない) にして、既定で有効 (new_genres.md 7 の質問 4)。出典は下の P1〜P6。
 
 ### 5g.1 テンポ・拍子・キー
 
@@ -915,9 +918,9 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 - house: ピアノ・オルガンのリフではなく、プラックとパッドで和音を鳴らし、展開をフィルタで作る。EDM: ドロップが落ちず (フォール・大きなインパクト無し)、プラックのフィルタが開ききって山になる。trance: 10 BPM ほど遅く、ゲートの刻みではなく 3+3+2 のプラック。
 
-## 5i. Hardstyle (2026-12 追加)
+## 5i. Hardstyle (2026-12 追加) → `euphoric`
 
-実装は `crates/compose/src/compose/genre/hardstyle.rs` (値・音程のあるパートのトラック・キックの音作りとフィルのフック) の 1 ファイルと、コアのキット `hard`、リズムの表のリバースベース 3 型 (`bass_rev`・`bass_rev2`・`bass_rev_oct`)。`--genre hardstyle` (別名 `hard-style`)。調査は [new_genres.md](new_genres.md)「hardstyle」。
+実装は `crates/compose/src/compose/genre/euphoric.rs` (値・音程のあるパートのトラック・キックの音作りとフィルのフック) の 1 ファイルと、コアのキット `hard`、リズムの表のリバースベース 3 型 (`bass_rev`・`bass_rev2`・`bass_rev_oct`)。`--genre euphoric` (別名 `hard-style`)。調査は [new_genres.md](new_genres.md)「hardstyle」。
 
 ### 5i.1 テンポ・拍子・キー
 
@@ -928,7 +931,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 - ダンス系の構成。ヴァースを「キックとリバースベースだけのミッドイントロ」(暗いパッドを薄く、16 小節なら後半にアルペジオをフィルタで開く)、ブレイクを静かな主題 (ピアノ。16 小節 0.5 / 32 小節 0.25)、ドロップを supersaw の主題とコードの「クライマックス」にする。クライマックスの後にミッドイントロへ戻る型 (`tail_verse` 0.2) もある。
 - イントロはキックから (0.5)。ドロップ前の溜めはキックのロール (`GapFill::Kick` 0.5)。フェイクドロップは 0.05。
-- **キックのフィル** (`hardstyle::rework`): クライマックスの 4 小節ごとに、2 小節目の終わりを 3 連の 8 分 (`x:4 x x x:8t x x`)、4 小節目の終わりを 8 分 (`x:4 x x x:8 x`) にする。4 つ打ちのままの小節だけを差し替える (展開の前の止め・リズム変化は残す)。
+- **キックのフィル** (`euphoric::rework`): クライマックスの 4 小節ごとに、2 小節目の終わりを 3 連の 8 分 (`x:4 x x x:8t x x`)、4 小節目の終わりを 8 分 (`x:4 x x x:8 x`) にする。4 つ打ちのままの小節だけを差し替える (展開の前の止め・リズム変化は残す)。
 - **最後の山のドロップは 3 連のノリ** (`arrange.climax_grid: triplet`、`grid.rs`。docs/genre_character.md 5.5 区切り 5): 最後のドロップ (続けて置いたダブルドロップは両方。フェイクドロップは除く) の全トラックを 8 分 3 連の格子に乗せる。キック・クラップは拍の頭のまま (4 つ打ち)、リバースベースは 3 連の 2 つ目から (`bass_rev`) / 2・3 つ目の 2 音 (`bass_rev2`、K-B-B のギャロップ)、主旋律とその重ね・裏のスタブ・裏のオープンハットは 8 分の裏を 3 連の 3 つ目 (12/8 のシャッフル)、16 分のハット・アルペジオ・フィルは 1 拍 3 つ。テンポ同期のディレイ (付点 8 分・8 分) もその間 3 連 4 分にする。ほかのドロップとビルドは 16 分のまま。
 
 ### 5i.3 コード進行

@@ -1,5 +1,7 @@
 # テストと検証手順の見直し (調査、2026-12-14)
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 全テスト (`IBGM_TEST_JOBS=5 cargo test --release --no-fail-fast -- --test-threads=4`) が 20 分前後かかるので、
 時間の内訳を測り、不要・重複・削れるものを洗い出した。**この文書は調査だけで、コードは変えていない。**
 「確かめた事実」(計測・コードを読んで確かめたこと) と「推測」(見積り・判断) を分けて書く。
@@ -74,7 +76,7 @@
 
 ### 2.3 描画 1 曲の費用
 
-`stereo_width_and_mono` の 14 曲で 289 CPU 秒 = 1 曲 20.7 秒、`master_highs` で 21〜27 秒、`chain_types_sane` で 22 秒、`techno_loudness` で 15 秒。
+`stereo_width_and_mono` の 14 曲で 289 CPU 秒 = 1 曲 20.7 秒、`master_highs` で 21〜27 秒、`chain_types_sane` で 22 秒、`peaktime_loudness` で 15 秒。
 テストの描画は `crate::render` (1 スレッド、crates/core/src/render.rs:671)。
 
 ### 2.4 終わり際
@@ -98,7 +100,7 @@ libtest は名前の順にテストを始めるので、`stereo::*`・`structure
 | `break_build_kick_fade` の全体 | ダンス系 12 | フェードのある最初の seed (`SEEDS` の順) | RMS・peak・NaN |
 | `bell_highs` | house 1・103、EDM 1、trance 2・42、eurobeat 2 | 左のとおり | 1 トラックの高域 |
 
-例: techno の seed 1 は `techno_loudness`・`master_highs`・`chain_types_sane` (元) で 3 回、seed 2 は `techno_loudness`・`master_highs`・
+例: techno の seed 1 は `peaktime_loudness`・`master_highs`・`chain_types_sane` (元) で 3 回、seed 2 は `peaktime_loudness`・`master_highs`・
 `stereo_width_and_mono` で 3 回描画している。14 ジャンルで数えると、`master_highs` の 42 曲のうち 27 曲は音量のテストでも描画しており、
 `stereo_width_and_mono` の 14 曲は全部 `master_highs` でも描画している。
 
@@ -241,7 +243,7 @@ seed 2) を見なくなる。A で音量のテストと描画を共有すれば 
 未確認:
 
 - `lead_stands_out` の余裕 (失敗した行しか出さない)。
-- `techno_loudness`・`hardstyle_loudness` の曲ごとの値 (最初の計測で出力を残していない)。
+- `peaktime_loudness`・`euphoric_loudness` の曲ごとの値 (最初の計測で出力を残していない)。
 - `scripts/baseline.sh compare` の所要時間 (統括のスクリプトの中で回っていて、ログに時間が無い)。
 
 ### 7.1 `chain_types_sane` の値 (`--nocapture`、13 ジャンル × 型 5 通り = 65 行。確かめた事実)

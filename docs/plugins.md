@@ -1,5 +1,7 @@
 # プラグイン化の調査と計画 (音源・エフェクト・DJ・作曲手法)
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 要望 (ユーザー): 「そろそろ plugin システムを考えても良さそう。以下を plugin システムにできると良いのだけれども、一気には大変だから、
 まずは crate 化を 1 つずつやる方が良いかな。 — 音源 / エフェクト / DJ (繋ぎ方) / 作曲手法」。
 あわせて、今後ジャンルを 3 つ (progressive house、J-core / FM ゲーム音楽、hardstyle) 足したい。ジャンルを足すたびに触る場所が多いのが今の痛み。
@@ -450,7 +452,7 @@ pub trait Instrument: Send {
 | ボイスごと・32 サンプルのブロック | 48 × 1,500 = 7.2 万 | 0.15〜0.4 ms | **1% 未満** |
 | ボイスごと・256 サンプルのブロック | 48 × 188 ≒ 0.9 万 | 0.02〜0.05 ms | 0.1% 未満 |
 
-- 「今の描画」は `bench --genre house,techno,dubstep --songs 3` の 718 秒 / 28.7 秒 (作曲を含む) から。
+- 「今の描画」は `bench --genre pianohouse,peaktime,melodicdubstep --songs 3` の 718 秒 / 28.7 秒 (作曲を含む) から。
 - **費用を決めるのはブロックにするかどうかで、32 と 256 の差は全体の 1% 未満** (ネイティブの trait の場合)。
 - ただし WASM (5 章) では境界の呼び出しが 1 回 20〜50 ns (推定) になり、32 サンプルのブロックで 1.5〜3.6 ms (4〜9%)、256 なら 0.2〜0.5 ms。
   呼び出しの単位を広げる価値は、WASM に移るときに出てくる。
@@ -622,7 +624,7 @@ GUI・CLI:
   大半はデータで書け、コードはフック (編曲の後処理など) だけ。
 - **部品**は 2 種類ある:
   - データの部品: パターンの文字列・`Style` の表・進行の表・層の表。
-  - コードの部品: `Builder` を使って clip を置くもの。編曲の型 (`dance_section`・`chip_section`)、`dubstep::half_time` など。
+  - コードの部品: `Builder` を使って clip を置くもの。編曲の型 (`dance_section`・`chip_section`)、`melodicdubstep::half_time` など。
 - 部品は**名前で登録**し、ジャンルは名前で参照する。4ba0361 の横展開は、テクノの表に `("psy_acid", 0.62)` を 1 行足す形になる。
   - 他のジャンルの出力が変わるのは横展開の本質なので、これはバイト一致の例外として、変更の説明に書く。
 
@@ -704,7 +706,7 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 | `fingerprint::drums_recent` | 枠 + ジャンルの値 | |
 | `title::theme_weight` | ジャンル (データ) | テーマ → 重み |
 | `sound/<ジャンル>.rs` の `tracks`・`Style` | ジャンル (コード) | ジャンルのモジュールに残す |
-| `dubstep::half_time`・`synthwave::verse_beat`・`deephouse::safe_ninths` (nudisco も使う)・`deephouse::master_trim` | 部品 (編曲の後処理) | 共有されているもの (`safe_ninths`) から部品に |
+| `melodicdubstep::half_time`・`synthwave::verse_beat`・`deephouse::safe_ninths` (nudisco も使う)・`deephouse::master_trim` | 部品 (編曲の後処理) | 共有されているもの (`safe_ninths`) から部品に |
 
 #### 3.4.5 第三者に開く面は 2 段にする
 
@@ -836,7 +838,7 @@ impl EffectKind for Gain {
     `After::genre`・`Fingerprint::genre` も `GenreId` (別名は正規の名前に直して持つ)。
   - 作曲の入口 (`generate`・`next_genre`・`bpm_range`) は enum のまま。CLI の `generate`・`bench` は登録簿の項目の `genre` を渡す。
 - 確認: `scripts/baseline.sh compare` が各コミットで一致 (譜面・PCM・mix、256 ファイル)。
-  `play --genre house,outrun,techno --seed 1 --stop-after 3` の保存した譜面 5 曲が変更前のバイナリと一致。
+  `play --genre pianohouse,outrun,peaktime --seed 1 --stop-after 3` の保存した譜面 5 曲が変更前のバイナリと一致。
   変更前のバイナリで作った保存先を `--resume` で読めること (別名・登録簿に無い名前を手で書き足した `genres:` を含む)。
   `bench` の実時間比は 24.7x → 24.6x (同じ条件で続けて 1 回ずつ。揺れの範囲)。
 - **計画 (表の段 1) から変えた点と理由**:
@@ -1124,7 +1126,7 @@ pub struct OscIn<'a> {
 - 残した検査: `ibgm-osc` の `block_size_does_not_change_output` (10 種 × ユニゾン 1・3・5 × 段階的なデューティの有無で、
   ブロックの長さ 1〜37 と 256 の出力が一致し、無音でないこと。SDK だけで書いた適合テストの最初の形)。
 
-**呼び出しの単位の実測** (決める約束だったもの。`bench --priority normal --genre house,techno,dubstep --songs 3`、Apple M4、
+**呼び出しの単位の実測** (決める約束だったもの。`bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、Apple M4、
 同じ時間帯に交互。「パッド」は無音の表の `(なし)` の行 = パッド 8 トラックの音源だけ、音声 1 秒あたり):
 
 | 版 | 1 回目 実時間比 / パッド | 2 回目 実時間比 / パッド |
@@ -1779,7 +1781,7 @@ genres:
   型は `enum Voice { Fn(fn() -> Instrument), Data(TrackDef) }` のように両方を持つ。
 
 **置き方と検証** (`<保存先>/plugins/{作者}/{プラグイン}/*.yaml` の `genres:`。段 3 の `presets:`・`kits:` と同じファイル形式・同じ読み込み):
-- 名前は `作者/プラグイン/名前` (組み込みと衝突しない)。表示名 (`label`) は 64 文字まで。別名は持たない。
+- 名前は `作者/プラグイン/名前` (組み込みと衝突しない)。表示名 (`label`) は 64 文字まで。別名は持たない。GUI の系統 (`group`: `house`・`techno`・`trance`・`bass`・`hardcore`・`retro`・`other`) は省略でき、既定は `other` (その他。2026-12-14 追加、作曲には使わない)。
 - 段 3 の制限をそのまま使う: 256 KiB・64 ファイル・深さ 16・未知の項目・重複したキーは拒否。
 - 加えてジャンルごとに次を検査する。外れたジャンルは読まない。エラーは `ファイル:行: 内容`。
   - **大きさ**: 1 ファイルのジャンルは 16 個まで、表の長さは 64 まで、文字列は 256 文字まで。
@@ -2152,7 +2154,7 @@ reverb 0.84 → 0.78)。ネイティブは 32 と 256 で差が無い (4.1.7 と
   四則・`sqrt` は IEEE どおりで、WASM には融合積和 (FMA) も無いので、数学関数を使わない種類 (hardclip・reverb・delay) はビット一致する。
   filter・eq も計測した値ではビット一致した (`tan`・`sin`・`cos` を係数の計算でしか使わず、その値がたまたま揃った)。曲の差は主に phaser (`tan`) と fm4 (`sin`・`exp`)。
 - 差は聞こえる大きさではない (−90 dBFS 前後)。基準 (RMS −17〜−14 dBFS、peak −1.0 dBFS、モノ互換 −1.5 dB 以内) とテストはそのまま通る。
-- **決定性**: 同じ譜面を 2 回描いて PCM が一致 (gen_jcore・gen_dubstep)。同じ seed の `generate` も一致 (作曲は描画に依らない)。
+- **決定性**: 同じ譜面を 2 回描いて PCM が一致 (gen_jcore・gen_melodicdubstep)。同じ seed の `generate` も一致 (作曲は描画に依らない)。
 - **macOS (arm64) と Windows (x86_64) で WASM の結果が揃うか**: 理屈の上では揃う (数学関数も含めて計算が WASM の中で完結し、Cranelift は
   浮動小数点の演算を並べ替えない。違いうるのは NaN のビット列だけ)。**実機では未確認** (Windows で `render` の PCM のハッシュを比べれば確かめられる)。
   逆に、ネイティブの組み込みは OS の libm を使うので、Windows と macOS で最後の桁が違いうる (今までもそう)。
@@ -2245,7 +2247,7 @@ wasmtime の `Module::serialize` の ELF の記号に引き当てて測った):
   効くのは comp (`exp`: 包絡の係数をサンプルごとに計算している)・chorus (LFO の `sin`)・drive (`tanh`) の 3 つで、ほかは 0.1% 未満。
   comp の `exp` は近似より、係数を `control` で 1 回だけ計算する形に直せるなら音を変えずに済む可能性がある (未確認)。
 
-**5. 計測** (Apple M4、`bench --priority normal --genre house,techno,dubstep --songs 3`、変更前 (6cec578) と交互に 2 回):
+**5. 計測** (Apple M4、`bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、変更前 (6cec578) と交互に 2 回):
 
 | 版 | 既定 (4 種が WASM) | 全部ネイティブ (`none`) | 全部 WASM (`all`、試算) |
 |---|---|---|---|
@@ -2392,7 +2394,7 @@ wasmtime の `Module::serialize` の ELF の記号に引き当てて測った):
 - **音** (`scripts/baseline.sh` の基準 (変更前) と比べた): 譜面・ログは全部一致。WAV は 38 本のうち 36 本が変わった
   (同じだったのは `tests/fixtures` の mini_a・mini_b。短い譜面で、シンセの数学関数の結果がネイティブと揃った)。RMS・peak・モノラル化の低下の差は全部 0.000 dB。サンプル差の最大は 34 本が 3.3e-5〜1.5e-3
   (差の信号の RMS −107〜−88.8 dBFS。`fixtures_sunset_drive` は 2.4e-7・−159 dBFS)、2 本が大きい:
-  `gen_deephouse` 3.0e-2 (−59.9 dBFS)、`gen_house` 9.9e-3 (−69.0 dBFS)。この 2 本は差が曲の後半に向かって育つ (deephouse は 52 秒から −59 dB、
+  `gen_deephouse` 3.0e-2 (−59.9 dBFS)、`gen_pianohouse` 9.9e-3 (−69.0 dBFS)。この 2 本は差が曲の後半に向かって育つ (deephouse は 52 秒から −59 dB、
   80 秒以降 −42〜−38 dB) ので、長く鳴り続けるボイスの位相のずれ (WASM の中の `exp2` などの最後の桁で音程の増分が 1 ulp 違い、
   位相の誤差が溜まる) と見ている。区切り 2 で確かめた (下の「差が育つ理由」): 位相のずれだけ。
 - 音量 (seed 5 の house・techno・dubstep・trance・eurobeat・hardstyle・jcore・psytrance を `generate` → `render`): RMS −16.22〜−14.95 dBFS、
@@ -2441,7 +2443,7 @@ wasmtime の `Module::serialize` の ELF の記号に引き当てて測った):
   - 重いテストと重なった組 (変更前 20.3x・20.6x、区切り 2 15.9x・18.9x) は捨てた。目安の 15x は下回らない。
 - **音** (基準 = 変更前の main と比べた): 譜面・ログは全部一致。WAV は区切り 1 と同じ 36 本が変わり、RMS・peak・モノラル化の低下の差は 0.000 dB
   (hardstyle の peak −1.011 → −1.012、neon_highway の peak −1.768 → −1.767 だけ 0.001)。サンプル差の最大 1.2e-7〜7.3e-3
-  (差の信号の RMS −151〜−75.5 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_house 9.9e-3 (−68.9 dBFS) (区切り 1 と同じ)。
+  (差の信号の RMS −151〜−75.5 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_pianohouse 9.9e-3 (−68.9 dBFS) (区切り 1 と同じ)。
   ドラムで増えた差は chiptune の 7.3e-3 (区切り 1 は 1.5e-3 以下) が最大。
 - **差が育つ理由** (トラックごとの音 (`render_stems`) をネイティブのシンセと WASM のシンセで描いて比べた。一時的なテストで、コミットしていない):
   - 1e-3 を超える差は 1 トラックだけ: deephouse の `pad` (`deep_string_pad`、saw、detune 0.14、spread 1.0) が最大 2.2e-2、
@@ -2604,7 +2606,7 @@ docs/genre_character.md 5.2 の段 ② (a) (出力不変の載せ替え)。
   - ユーロビートのサビ・チップチューンの主題 A/B・ブリッジも `theme` から読む (値は前と同じ `EURO_SABI`・`CHIP`)。
     ユーロビートのリフ・A/B メロ (`EURO_RIFF`・`EURO_A`・`EURO_B`) と、チップの主題 B の終止 (半終止 2 つ) は系統の組み立ての素材として残した。
 - melody.rs にあったジャンルの `Style` (`TRANCE`・`HOUSE`・`EDM`・`CHIP`・`EURO_*`) と `*_MOTIONS` を各ジャンルのファイルへ移した
-  (melody.rs は作り方だけ)。hardstyle は `trance::TRANCE` を借りている (前と同じ)。
+  (melody.rs は作り方だけ)。hardstyle は `uplifting::TRANCE` を借りている (前と同じ)。
 - **データのジャンルの YAML**: `hook_style: <組み込みのジャンル>` → `theme: <組み込みのジャンル>` (語法と終止の組で借りる)。
   前は終止をデータのジャンルの `arrange.house` で決めていたので、`house: true` で `theme` に house 以外を借りる (またはその逆) と主題の最後の音が変わる。
   見本 (`house: false`・`trance`) の曲は変わらない。
@@ -2707,7 +2709,7 @@ cargo xtask plugins                          # 最初に 1 回 (組み込みを 
 scripts/baseline.sh snapshot $SCRATCH/bl     # 変更前のバイナリで基準 ($SCRATCH/bl/base と base.sha)
 # … 変更してビルド …
 scripts/baseline.sh compare $SCRATCH/bl      # $SCRATCH/bl/new に作り直して比べる。「一致」か、違うファイルと譜面・ログの diff の頭
-target/release/infinity-bgm bench --priority normal --genre house,techno,dubstep --songs 3   # 実時間比 ±3% (前後を交互に 2 回)
+target/release/infinity-bgm bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3   # 実時間比 ±3% (前後を交互に 2 回)
 ```
 
 - 書くのは引数のディレクトリの下だけ。`snapshot` は `base` が既にあれば止まる。`compare` は `new` を作り直す。
@@ -2715,9 +2717,9 @@ target/release/infinity-bgm bench --priority normal --genre house,techno,dubstep
   変更前のバイナリを別の名前に写しておけば、`BIN=… scripts/baseline.sh snapshot …` で後から基準を取り直せる。
 - 中身 (256 ファイル):
   - `generate` の譜面と標準エラーの要約 (曲名・ジャンル・テンポ・キー・明るさ):
-    11 ジャンル × seed 1・2・42、`--mood 1`・`--mood 5` (seed 7)、`--after` (seed 8、前の曲は `examples/gen_house.yaml` と
+    11 ジャンル × seed 1・2・42、`--mood 1`・`--mood 5` (seed 7)、`--after` (seed 8、前の曲は `examples/gen_pianohouse.yaml` と
     `examples/gen_eurobeat.yaml` に固定し、生成の変化が連鎖しないようにする)。
-    ジャンルを省略した seed 1〜11 (seed からの選択) と、その `--after examples/gen_house.yaml` 付き (`next_genre` の選択)。
+    ジャンルを省略した seed 1〜11 (seed からの選択) と、その `--after examples/gen_pianohouse.yaml` 付き (`next_genre` の選択)。
     ジャンルの一覧はバイナリの使い方の表示 (`generate --genre`) から取る (登録簿の並び)。
   - `examples/` と `tests/fixtures/` の `render` (24bit の WAV と、所要時間を除いた表示)。
   - `mix examples/pair_a.yaml examples/pair_b.yaml --transition all --seed 1` の `--stretch auto` と `off` (7 種 × 2 の WAV と表示)。
@@ -2731,7 +2733,7 @@ target/release/infinity-bgm bench --priority normal --genre house,techno,dubstep
 - 段 6 (DJ) は、`mix --transition all` に加えて、自動選択のテスト (`dj::tests` の `auto_choice_is_balanced`・`kind_distribution`・`skip_auto_is_balanced`) を流す。
   - 自動選択の列そのものは、`play --device null --stop-after 20 --seed 1` の表示を前後で比べる。
 - 参考の計測 (2026-12-13、Apple M4、`cargo build --release` の直後、負荷 3〜10):
-  `bench --priority normal --genre house,techno,dubstep --songs 3` は 718 秒の曲を 28.7 秒 (実時間比 25.0x)。
+  `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3` は 718 秒の曲を 28.7 秒 (実時間比 25.0x)。
   他の担当のビルドと並ぶと揺れるので、比べるのは同じ時間帯の前後だけ。
 
 ### 4.3 新ジャンル 3 つを足す時期

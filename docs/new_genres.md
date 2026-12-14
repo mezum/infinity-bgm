@@ -1,5 +1,7 @@
 # 新しいジャンルの追加: 調査と計画
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 要望 (ユーザー): 「ジャンルを増やしたい。今ある音源やパラメータで比較的音源を再現できるジャンルをまずは追加したい。足りない音源は合成で作成できそうであれば追加実装して欲しい。」
 
 この文書は調査と計画だけで、製品コードは変えていない。ビルドとテストも動かしていないので、コードの記述はすべて読んで確かめた内容。
@@ -19,8 +21,8 @@
   - スケールは minor 0.5 / dorian 0.3 / phrygian 0.1 / mixolydian 0.1。転調はしない (計画は 10%)。
   - 彩りは n_hook 0。短調の V と減和音も使わない (スタブ・アルペジオをスケール内の音だけにするため)。
   - メロディは音数 3〜5・p_repeat 0.1・pickup 0.6。計画の値 (p_repeat 0.35・Pedal 0.45) では同音が 0.37〜0.39 になり、`melody_quality` の外れ値になった。
-  - 検査はコードで書ける形にした (`techno_shape`・`techno_sound`)。計画の「キック ≥ 95%」「明るさスコアが house より低い」は、横断のテスト (`intro_outro_kinds`・`mood_report`) で見ている。
-  - `examples/gen_techno.yaml` は実装の時点では作らず、2026-12-11 に examples を作り直したときに足した ([examples.md](examples.md))。
+  - 検査はコードで書ける形にした (`peaktime_shape`・`peaktime_sound`)。計画の「キック ≥ 95%」「明るさスコアが house より低い」は、横断のテスト (`intro_outro_kinds`・`mood_report`) で見ている。
+  - `examples/gen_peaktime.yaml` は実装の時点では作らず、2026-12-11 に examples を作り直したときに足した ([examples.md](examples.md))。
 
 - **deep house も実装済み** (house と別のジャンル、`--genre deephouse`)。仕様は [genres.md](genres.md) 5c 章、音は [sound_design.md](sound_design.md) の「ディープハウス」。既存 6 ジャンルの譜面と examples / fixtures の PCM は不変。
   - テンポは 118〜125 (計画の 120〜128 より house の下に寄せた)。スケールは minor 0.4 / dorian 0.4 / major 0.2、転調しない。
@@ -31,13 +33,13 @@
   - コードメモリー (形のまま半音で平行移動) と声ネタは見送った (記法の追加が要る / 合成では難しい)。
   - 横断のテストで直したのは 3 つ (docs/metrics.md 7 章)。検査は `deephouse_sound`・`deephouse_shape`・`deephouse_loudness`。
 
-- **dubstep も実装済み** (メロディック / チルステップ寄り、`--genre dubstep`)。仕様は [genres.md](genres.md) 5d 章、音は [sound_design.md](sound_design.md) の「ダブステップ」。既存 7 ジャンルの譜面と examples / fixtures の PCM は不変。
-  - 見積もり: 「入れやすい」と判断した。5 章の 2 (ビートの系統) を作らずに済んだ。編曲は 4 つ打ちの `dance_section` で組み、編曲の最後に `dubstep::half_time` がビルド・セットアップ・イントロ・アウトロ以外のキック・バックビート・裏のオープンハットをハーフタイムの clip に差し替える (1 小節の clip の名前を替えるだけ)。4 つ打ちを前提にした処理 (four_stop・展開直前のリズム変化・ギャップ) はそのまま働く。
+- **dubstep も実装済み** (メロディック / チルステップ寄り、`--genre melodicdubstep`)。仕様は [genres.md](genres.md) 5d 章、音は [sound_design.md](sound_design.md) の「ダブステップ」。既存 7 ジャンルの譜面と examples / fixtures の PCM は不変。
+  - 見積もり: 「入れやすい」と判断した。5 章の 2 (ビートの系統) を作らずに済んだ。編曲は 4 つ打ちの `dance_section` で組み、編曲の最後に `melodicdubstep::half_time` がビルド・セットアップ・イントロ・アウトロ以外のキック・バックビート・裏のオープンハットをハーフタイムの clip に差し替える (1 小節の clip の名前を替えるだけ)。4 つ打ちを前提にした処理 (four_stop・展開直前のリズム変化・ギャップ) はそのまま働く。
   - LFO のテンポ同期とレートの切り替えはエンジンに既にあった (フィルタの LFO は周期が拍で、位相は曲頭からの拍。`filter.lfo_period` をオートメーションで書き換えられる)。エンジンは変えていない。
   - 計画から変えた点: テンポは 136〜144 (計画 138〜142)。スケールは minor 0.6 / major 0.3 / dorian 0.1 (配信向けに長調も)。転調しない。ドロップのキックは 1 拍目 + 3 拍目か 4 拍目の裏。スウィングは掛けない。
   - 重ねる繋ぎ (trance・chiptune と重なる): 重ねる区間はセットアップ・イントロ・アウトロだけなので、そこを 4 つ打ちのまま残し、繋ぎの種類は絞らなかった (`Genre::family()` は Dance)。
-  - プリセット 7 種 (`dub_wobble`・`dub_reese`・`dub_sub`・`dub_pad`・`dub_lead`・`dub_keys`・`dub_siren`) とキット `dub`。検査は `dubstep_sound`・`dubstep_shape`・`dubstep_loudness`。
-  - 見送り: フォルマント (ヨイ)・24 dB/oct・LFO のサンプル&ホールド (5 章の 7・10・12)、ブロステップのグロウル (配信の方針)。`examples/gen_dubstep.yaml` は 2026-12-11 に examples を作り直したときに足した。
+  - プリセット 7 種 (`dub_wobble`・`dub_reese`・`dub_sub`・`dub_pad`・`dub_lead`・`dub_keys`・`dub_siren`) とキット `dub`。検査は `melodicdubstep_sound`・`melodicdubstep_shape`・`melodicdubstep_loudness`。
+  - 見送り: フォルマント (ヨイ)・24 dB/oct・LFO のサンプル&ホールド (5 章の 7・10・12)、ブロステップのグロウル (配信の方針)。`examples/gen_melodicdubstep.yaml` は 2026-12-11 に examples を作り直したときに足した。
 
 - **synthwave も実装済み** (`--genre synthwave`、別名 `outrun`・`retrowave`)。仕様は [genres.md](genres.md) 5e 章、音は [sound_design.md](sound_design.md) の「シンセウェーブ」。既存 8 ジャンルの譜面と examples / fixtures の PCM は不変。
   - テンポは 104〜116 (計画 100〜118)。DJ の繋がりのため遅い帯の上側にした: 上端 115〜116 は deep house (118〜) と重ねる繋ぎができる。それより下は重ねない繋ぎ。
@@ -69,18 +71,18 @@
 
 | ファイル | 内容 |
 |---|---|
-| `crates/core/src/score.rs` | `Genre::Techno` を enum の**末尾**に足した (乱数の種 `genre as u64 + 1` が既存のジャンルで変わらないように)。表示順は `Genre::ALL` で House の次 |
+| `crates/core/src/score.rs` | `Genre::PeakTime` を enum の**末尾**に足した (乱数の種 `genre as u64 + 1` が既存のジャンルで変わらないように)。表示順は `Genre::ALL` で House の次 |
 | `crates/compose/src/compose.rs` | `family`・`bpm_range`・`scales`・`mood_scales`・`progs`・n_hook・転調の対象・Kit (ベース・スタブ・アルペジオ・パーカッション)・`compose_melody`・`master_volume`・PATTERNS (`tstab_*`・`arp_techno`・`perc_techno`・`ride_eighths`)・`layer_low` (ランブル)・`layer_copies` (繰り返しの途中からの lead2)・`dance_section` (ヴァース・ビルド・ドロップ・ブレイク)・短調の V を v に戻す処理 |
 | `crates/compose/src/compose/form.rs` | head・arc・p_build16・p_quiet・valley・Epic の中盤・p_gap・GapFill |
 | `crates/compose/src/compose/ending.rs` | setup のベース・イントロ / アウトロの型の重み |
 | `crates/compose/src/compose/harmony.rs` | colorize の重み・`dim_budget`・ビルドの型の重み (`is_dim` を pub(super) に) |
 | `crates/compose/src/compose/rhythm.rs` | `bass_techno`・main_choices / sparse / dense・p_fill・accents |
-| `crates/compose/src/compose/sound.rs` | `choose` 系の腕 (使わない仮の値)・`choose_layers`・`kit_of`・`kick_inst` (主音に tune)・ハットの EQ・パーカッション・チャイム・`instruments`・`define_tracks` で `techno::tracks` を呼ぶ |
-| `crates/compose/src/compose/sound/techno.rs` (新規) | 音程のあるパートのトラック (`tracks`) と `Style` TECHNO |
+| `crates/compose/src/compose/sound.rs` | `choose` 系の腕 (使わない仮の値)・`choose_layers`・`kit_of`・`kick_inst` (主音に tune)・ハットの EQ・パーカッション・チャイム・`instruments`・`define_tracks` で `peaktime::tracks` を呼ぶ |
+| `crates/compose/src/compose/genre/peaktime.rs` (新規) | 音程のあるパートのトラック (`tracks`) と `Style` TECHNO |
 | `crates/core/src/synth.rs` | プリセット 8 種・キット `techno` |
 | `crates/core/src/fx.rs` | Reverb の `dry` |
 | `src/ui.rs`・`crates/player/src/dj.rs` (テスト) | ジャンルの数に依存した書き方を `GENRES` に |
-| テスト | 横断のテストの分岐 (docs/metrics.md 7 章)、`techno_sound`・`techno_shape`・`techno_report`、`new_sounds_sane` にテクノのプリセット |
+| テスト | 横断のテストの分岐 (docs/metrics.md 7 章)、`peaktime_sound`・`peaktime_shape`・`peaktime_report`、`new_sounds_sane` にテクノのプリセット |
 
 ### 次のジャンルを足すときの手順 (techno での実際)
 
@@ -191,7 +193,7 @@
 | `crates/compose/src/compose/transition.rs` | 5 | 6 | 変わり目の FX |
 | `crates/compose/src/compose/inversion.rs` | 5 | 1 | 転回形の文法 |
 | `src/ui.rs` | 10 | 1 | `GENRES` (表示名), `[bool; 5]` のトグル, `genre_badge` |
-| `src/main.rs` | | | ヘルプの文字列 (`--genre house|trance|...`) |
+| `src/main.rs` | | | ヘルプの文字列 (`--genre pianohouse|uplifting|...`) |
 | `crates/player/src/dj.rs` | 8 | 0 | テストだけ (`genre_stats` が `[f64; 5]`) |
 | `crates/core/src/synth.rs` | | | ジャンルのキット (`DrumKit`、`clap_shape`、`Drum::note_on` のキットごとの数値) |
 
@@ -214,7 +216,7 @@
    - ジャンルを横断するテストは `GENRES` を回すので、新しいジャンルも自動で検査される。
      対象は構成・メロディ・和声・チェーン・ステレオ・setup・明るさなど。
      閾値に収まるように作る必要がある。
-   - ジャンル固有の回帰テストを 1 つ足す (`house_sound`・`eurobeat_shape` と同じ形で `<genre>_shape`)。
+   - ジャンル固有の回帰テストを 1 つ足す (`pianohouse_sound`・`eurobeat_shape` と同じ形で `<genre>_shape`)。
    - `new_sounds_sane` は新しいプリセットの音量が ±6 dB に収まるかを見る。
    - `timbre_report` は「ジャンル間で同じ音色を使い回さない」(共有 0) を見ている。新しいジャンルにも別の音源を当てる必要がある。これは作業量を増やす要因になる。
 7. 文書と見本:
@@ -679,9 +681,9 @@ DJ の欄は、拍を重ねる繋ぎ (±3 BPM、`next_genre`) の相手になる
 | 和声 | minor 0.55 / dorian 0.25 / phrygian 0.2 (明るさの設定で phrygian を「暗い」側だけに)。進行は i–VI–III–VII、i–iv–v–i、ペダル (i を 4 小節 → VI を 4 小節)。コードは 2 小節に 1 つ。彩りは少なく (n_hook の確率 0.3)、転調は 10 % |
 | メロディ (`TECHNO`) | 音数 2〜5 / 小節、bars 1〜2、strong [0, 8]、max_leap 4、音域 −2〜5、p_repeat 0.35、figures Pedal 0.45 / Repeat 0.3 / Line 0.25、pickup 0.25 |
 | DJ | Overlap (house・EDM・trance)。setup は既存の `dance_setup` (キック + 8 分のハット + 主音の 16 分の裏) |
-| 検査 (`techno_shape`) | テンポ 124〜132。ドロップの全拍にキック ≥ 95 %。リードの 1 小節の音数の中央値 ≤ 5。リフの 1 小節の音高の種類 ≤ 4。ライドかランブルのトラックがある。コードの変わる間隔の中央値 ≥ 2 小節。明るさスコアが house より低い (平均)。共有 0 (`timbre_report`) |
-| 触るファイル | `score.rs` (enum), `compose.rs` (`bpm_range`・`scales`・`mood_scales`・`progs`・`plan` の各表・`compose_melody` の腕・`master_volume`), `form.rs`, `rhythm.rs`, `harmony.rs`, `inversion.rs`, `ending.rs`, `transition.rs`, `title.rs` (テーマ: cyber 2.5 / city 1.5 / space 1.0), `sound.rs`, `melody.rs`, `synth.rs` (プリセット 5〜6), `ui.rs`, `main.rs`, テスト (`tests/sound.rs` に `techno_shape`), 文書 (genres / README / metrics / sound_design), `examples/gen_techno.yaml` |
-| 作業の分割 | (a) 骨格: enum・コンパイラの指す腕・表・`Style`・進行・構成 (音は仮に trance の音源)。(b) 音: プリセットと `sound.rs`・`genre_sound_report` で計測・`techno_shape`。(c) 文書と見本。1 人で (a)→(b)→(c) を 1 回で終えられる大きさ。並べて進めるなら (a) の後に (b) と (c) |
+| 検査 (`peaktime_shape`) | テンポ 124〜132。ドロップの全拍にキック ≥ 95 %。リードの 1 小節の音数の中央値 ≤ 5。リフの 1 小節の音高の種類 ≤ 4。ライドかランブルのトラックがある。コードの変わる間隔の中央値 ≥ 2 小節。明るさスコアが house より低い (平均)。共有 0 (`timbre_report`) |
+| 触るファイル | `score.rs` (enum), `compose.rs` (`bpm_range`・`scales`・`mood_scales`・`progs`・`plan` の各表・`compose_melody` の腕・`master_volume`), `form.rs`, `rhythm.rs`, `harmony.rs`, `inversion.rs`, `ending.rs`, `transition.rs`, `title.rs` (テーマ: cyber 2.5 / city 1.5 / space 1.0), `sound.rs`, `melody.rs`, `synth.rs` (プリセット 5〜6), `ui.rs`, `main.rs`, テスト (`tests/sound.rs` に `peaktime_shape`), 文書 (genres / README / metrics / sound_design), `examples/gen_peaktime.yaml` |
+| 作業の分割 | (a) 骨格: enum・コンパイラの指す腕・表・`Style`・進行・構成 (音は仮に trance の音源)。(b) 音: プリセットと `sound.rs`・`genre_sound_report` で計測・`peaktime_shape`。(c) 文書と見本。1 人で (a)→(b)→(c) を 1 回で終えられる大きさ。並べて進めるなら (a) の後に (b) と (c) |
 
 ### 4.4 deep house
 
@@ -791,7 +793,7 @@ DJ の欄は、拍を重ねる繋ぎ (±3 BPM、`next_genre`) の相手になる
    - ユーロビートの文法 (A / B / サビ) を synthwave・city pop で使うときも、`Family::Euro` で引ける。
 3. **ジャンル固有の回帰テストの形をそろえる**:
    - `<genre>_shape` という名前にし、`genre_sound_report` の計測を使って、テンポ・ドラムの型・音源の分布・スウィングを見る。
-   - 既存の `house_sound` / `eurobeat_shape` は名前を変えない。新しいものだけこの形にする。
+   - 既存の `pianohouse_sound` / `eurobeat_shape` は名前を変えない。新しいものだけこの形にする。
 
 大きな作り直し (ジャンルごとの設定を 1 つの構造体に集める) は提案しない。
 表の多くは乱数の引き方 (シードの互換) と結び付いていて、まとめ直すと既存の 5 ジャンルの出力が変わる。

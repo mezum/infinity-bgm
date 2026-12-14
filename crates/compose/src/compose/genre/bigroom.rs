@@ -1,4 +1,4 @@
-//! ジャンル edm の値 (登録簿の項目。docs/plugins.md 3.4)
+//! ジャンル bigroom (big room) の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
     Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
@@ -20,10 +20,11 @@ use crate::synth::Preset;
 use crate::synth::{FilterMode, Wave};
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("edm"),
-    label: "EDM",
-    aliases: &[],
-    genre: Some(Genre::Edm),
+    id: GenreId::new("bigroom"),
+    label: "Big Room",
+    aliases: &["big-room"],
+    genre: Some(Genre::Bigroom),
+    group: super::Group::Bass,
     seed_salt: 3,
     bpm: (126.0, 132.0),
     family: Family::Dance,
@@ -127,7 +128,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.1,
         sus: 0.45,
-        // EDM: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループをそのまま・短くして使う
+        // big room: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループをそのまま・短くして使う
         builds: &[
             ("rising", 0.15),
             ("tonic pedal", 0.12),
@@ -356,7 +357,7 @@ fn vox() -> Instrument {
 fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     use crate::compose::Part::*;
     let mut roll = |x: f64| rng.chance(x);
-    // ブレイクの主題をピアノで (明るめ、減衰は短め。EDM のブレイクの定番なので 7 割)
+    // ブレイクの主題をピアノで (明るめ、減衰は短め。big room のブレイクの定番なので 7 割)
     if roll(0.7) {
         let inst = synth(Some(Preset::GrandPiano), |s| {
             adsr(s, 0.001, 3.0, 0.0, 0.45);

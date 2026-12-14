@@ -1488,7 +1488,7 @@ mod tests {
     /// 1 トラックだけの譜面 (C4 を 1 小節鳴らす)
     fn one_track(inst: &str, fx: &str) -> Score {
         Score::from_yaml(&format!(
-            "title: t\ngenre: house\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
+            "title: t\ngenre: pianohouse\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
              key: [{{ at: 1, root: C, scale: major }}]\n\
              clips: {{ n: {{ notes: \"1@127 . . .\" }}, k: {{ notes: x x x x }} }}\n\
              tracks:\n\
@@ -1663,7 +1663,7 @@ mod tests {
             ("{ type: synth, presett: pad }", vec!["`presett`"]),
         ] {
             let y = format!(
-                "title: t\ngenre: house\nbars: 1\ntempo: [{{ at: 1, bpm: 120 }}]\nkey: [{{ at: 1, root: C, scale: major }}]\n\
+                "title: t\ngenre: pianohouse\nbars: 1\ntempo: [{{ at: 1, bpm: 120 }}]\nkey: [{{ at: 1, root: C, scale: major }}]\n\
                  clips: {{ n: {{ notes: \"1\" }} }}\ntracks:\n- {{ name: a, inst: {inst}, clips: [{{ clip: n, at: 1 }}] }}\n"
             );
             let e = Score::from_yaml(&y).unwrap_err();
@@ -1955,7 +1955,7 @@ mod tests {
     /// 2 小節の譜面の 1 小節目 2 拍目 (と block が Some なら同じブロックサイズで) に 1 発置いて描画する
     pub(crate) fn hit_timing(kind: &str, kit: &str, block: Option<usize>) -> (f64, f64, f64) {
         let y = format!(
-            "title: t\ngenre: house\nseed: 1\nbars: 2\ntempo: [{{ at: 1, bpm: 140 }}]\n\
+            "title: t\ngenre: pianohouse\nseed: 1\nbars: 2\ntempo: [{{ at: 1, bpm: 140 }}]\n\
              key: [{{ at: 1, root: C, scale: minor }}]\nclips: {{ hit: {{ notes: \". x . .\" }} }}\n\
              tracks:\n  - name: d\n    inst: {{ type: drum, kind: {kind}, kit: {kit} }}\n    volume: 0.3\n    clips: [{{ clip: hit, at: 1 }}]\n"
         );

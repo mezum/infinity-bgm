@@ -1,5 +1,7 @@
 # イントロ・アウトロの型 (調査と実装)
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 作曲 (`crates/compose/src/compose/ending.rs`) が使うイントロとアウトロの型のまとめ。DJ ミックスで繋ぐことが前提なので、
 「DJ がミックスアウトを始めるアウトロの頭からしばらくは拍が分かる」ことを最優先にした。
 
