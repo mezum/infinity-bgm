@@ -33,7 +33,9 @@ fn mood_limits() {
             // シンセウェーブは短調の哀愁が主 (docs/genres.md「シンセウェーブ」)。長調・ミクソリディアは 4.5 割
             Genre::Synthwave => 0.8,
             // ニューディスコは長調が主 (docs/genres.md「ニューディスコ」)。ドリア・短調は 4.5 割
-            Genre::PianoHouse | Genre::Bigroom | Genre::NuDisco => 0.55,
+            Genre::PianoHouse | Genre::NuDisco => 0.55,
+            // big room は短調が主 (docs/genres.md 3.1。2026-12-14 に長調 5.5 割 → 2.5 割)
+            Genre::Bigroom => 0.85,
             // プログレッシブハウスは短調・ドリアが 6.5 割 (docs/genres.md「プログレッシブハウス」)
             Genre::ProgHouse => 0.75,
             // ハードスタイルは短調のユーフォリックが主 (docs/genres.md「ハードスタイル」)。長調は 2.5 割
