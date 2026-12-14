@@ -73,7 +73,7 @@ fn melody_quality() {
             // 漸進型 (form.rs の `progressive`) はビルド (順次で上がる vox のロングトーン) が最後の山の前の 1 回だけなので、
             // 2 度の割合は主題のフック (反復と跳躍) でほぼ決まる。下限はフック寄りと同じ 0.05 まで下げる
             let step_lo = if g.def().form.shape == form::Shape::Progressive {
-                step_lo.min(0.05)
+                f64::min(step_lo, 0.05)
             } else {
                 step_lo
             };
