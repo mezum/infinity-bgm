@@ -19,7 +19,9 @@ fn tech_house_loudness() {
         println!("seed {seed}: RMS {rms:.1} / peak {peak:.1} dBFS / モノラル化 {mono:.2} dB");
         (lo, hi) = (lo.min(rms), hi.max(rms));
         if !(-17.0..=-14.0).contains(&rms) || peak < -1.3 || mono < -1.5 || x.nan > 0 {
-            bad.push(format!("seed {seed}: RMS {rms:.1} / peak {peak:.1} / モノラル化 {mono:.2}"));
+            bad.push(format!(
+                "seed {seed}: RMS {rms:.1} / peak {peak:.1} / モノラル化 {mono:.2}"
+            ));
         }
     }
     println!("ばらつき {:.2} dB", hi - lo);

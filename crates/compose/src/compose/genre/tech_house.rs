@@ -100,12 +100,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     rhythm: RhythmDef {
         // 転がるベース (16 分の 1・5・9・12・15。rhythm.rs の bass_tech*) が主
-        bass: &[
-            "bass_tech",
-            "bass_tech",
-            "bass_tech_oct",
-            "bass_tech_roll",
-        ],
+        bass: &["bass_tech", "bass_tech", "bass_tech_oct", "bass_tech_roll"],
         sparse: &["bass_tech_half", "bass_tech", "bass_tech_oct"],
         dense: ("bass_tech_roll", "bass_tech"),
         fill: 0.4,
@@ -221,7 +216,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             kick: 0.55,
             backbeat: Backbeat::Clap,
             hat_tone: 0.6,
-            hat_vol: 0.28,
+            hat_vol: 0.32,
             hat_lp: 12000.0,
             ohat_vol: 0.2,
             notch: false,
@@ -270,7 +265,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: None,
         arranged: Some(arranged),
-        mixed: None,
+        mixed: Some(mixed),
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
@@ -279,14 +274,14 @@ pub(super) const DEF: GenreDef = GenreDef {
         orch: None,
     },
     backing: Some(&super::BackingDef {
-        // 2 小節に 1 発 (`tech_one`) が半分以上。合いの手は入れない (和音の発音を増やさない)
+        // 2 小節に 1 発 (`tech_one`) が 7〜8 割。合いの手は入れない (和音の発音を増やさない)
         verse: &[
-            ((super::SAME, super::Block), 0.3),
-            (("tech_one", super::Block), 0.7),
+            ((super::SAME, super::Block), 0.2),
+            (("tech_one", super::Block), 0.8),
         ],
         drop: &[
-            ((super::SAME, super::Block), 0.5),
-            (("tech_one", super::Block), 0.5),
+            ((super::SAME, super::Block), 0.3),
+            (("tech_one", super::Block), 0.7),
         ],
         anticipate: 0.2,
         ..super::BackingDef::DEFAULT
@@ -420,7 +415,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             s.filter.lfo_period = 8.0;
             s.filter.cutoff = 1100.0;
         }),
-        0.11,
+        0.13,
         0.0,
         vec![
             fx!(Eq {
@@ -441,9 +436,34 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 highcut: 6000.0
             }),
             duck("kick", 0.45, 0.9),
-            fx!(Width { amount: 1.3 }),
+            fx!(Width { amount: 1.6 }),
         ],
         (Follow::ChordNear, 0),
+    );
+
+    // 高域のパッド (ドロップの山の 8 小節に重ねる。`climax_block`): 同じ音色を 1 オクターブ上で明るく薄く、幅を広く
+    b.track(
+        "pad2",
+        synth(Preset::DeepPad, |s| {
+            (s.filter.cutoff, s.filter.lfo_depth) = (2200.0, 0.25);
+        }),
+        0.07,
+        -0.1,
+        vec![
+            fx!(Eq {
+                hp: 450.0,
+                high: -2.0,
+                high_freq: 9000.0
+            }),
+            fx!(Chorus {
+                sync: 8.0,
+                mix: 0.35,
+                phase: 0.5
+            }),
+            duck("kick", 0.35, 0.9),
+            fx!(Width { amount: 1.7 }),
+        ],
+        (Follow::ChordNear, 1),
     );
 
     // スタブ: オルガン寄り / テクノのスタブ / パーカッシブな FM のスタブを 1 発だけ鳴らし、ディレイで飛ばす
@@ -467,7 +487,8 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2_freq: 3500.0
             }),
             sidechain(5.0, 4.0, 2.0, 150.0),
-            delay(dt, 0.45, 0.28, 400.0),
+            delay(dt, 0.45, 0.35, 400.0),
+            fx!(Width { amount: 1.6 }),
         ],
         (Follow::Chord, 0),
     );
@@ -519,8 +540,9 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2_freq: 2800.0
             }),
             sidechain(3.0, 3.0, 5.0, 150.0),
-            delay(dt, 0.35, 0.2, 400.0),
-            hall(0.14),
+            // パッドが少ないぶん、左右に跳ねるディレイとリバーブを多めにして広がりを作る
+            delay(dt, 0.4, 0.3, 400.0),
+            hall(0.2),
         ],
         (Follow::None, lo),
     );
@@ -594,22 +616,32 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 }
 
-/// ドロップ・ヴァースのパッド (共通の編曲の `pad7`) を外す (和音は短いスタブだけ。パッドはブレイク・ビルドと、
-/// ドロップの山の 8 小節 (`drop` が置く `pad`) に残す) (`Hooks::arranged`)
+/// 共通の編曲がヴァース・ドロップに置くパッド (`pad7`) を減らす (`Hooks::arranged`): ヴァースは外し、ドロップは後半の
+/// 8 小節だけ残す (8 小節のドロップは外す)。和音は短いスタブが主。パッドはブレイク・ビルド、ドロップの後半と山の 8 小節
+/// (`drop` が置く `pad`) だけ (パッドを全部外すと広がりが足りない: `stereo_width_and_mono` の Side / Mid が -12 dB)
 fn arranged(b: &mut Builder, p: &Plan) {
-    let thin: Vec<(u32, u32)> = p
-        .secs
-        .iter()
-        .filter(|s| matches!(s.part, Part::Drop | Part::Riff | Part::Verse))
-        .map(|s| (s.at, s.end()))
-        .collect();
-    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "pad") {
-        t.clips.retain(|c| {
-            c.param.is_some()
-                || c.clip != "pad7"
-                || !thin.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
-        });
-    }
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "pad") else {
+        return;
+    };
+    t.clips.retain_mut(|c| {
+        if c.param.is_some() || c.clip != "pad7" {
+            return true;
+        }
+        let Some(s) = p.secs.iter().find(|s| (s.at..s.end()).contains(&c.at.bar)) else {
+            return true;
+        };
+        match s.part {
+            Part::Verse => false,
+            Part::Drop | Part::Riff if c.loops >= 16 => {
+                let half = c.loops / 2;
+                c.at = crate::score::Pos::bar(c.at.bar + half);
+                c.loops -= half;
+                true
+            }
+            Part::Drop | Part::Riff => false,
+            _ => true,
+        }
+    });
 }
 
 /// ヴァース: パーカッションは頭から (共通の編曲は 16 小節のヴァースの後半だけ)、スタブは後半だけ (`Hooks::verse`)
@@ -628,5 +660,17 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     b.put("chords", p.kit.chords, s.at, s.bars);
     if let Some(c) = cb {
         b.put("pad", "pad", c, (c + 8).min(s.end()) - c);
+    }
+}
+
+/// パーカッション・シェイカーを前に出す (左右に振ってある打楽器が主役の一つ。和音・パッドが少ないぶんの広がりにもなる)
+/// (`Hooks::mixed`)
+fn mixed(b: &mut Builder, _p: &Plan) {
+    for t in b.tracks.iter_mut() {
+        match t.name.as_str() {
+            "perc" => t.volume *= 1.4,
+            "shaker" => t.volume *= 1.3,
+            _ => {}
+        }
     }
 }

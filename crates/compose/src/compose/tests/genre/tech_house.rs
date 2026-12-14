@@ -17,6 +17,7 @@ pub(crate) struct Groove {
     pub(crate) bass_pos: [usize; 16],
     pub(crate) bass: f64,
     pub(crate) chords: f64,
+    pub(crate) stabs: f64,
     pub(crate) perc: f64,
     pub(crate) swing: Option<f64>,
 }
@@ -28,7 +29,11 @@ pub(crate) fn groove(s: &Score) -> Groove {
         .filter(|x| matches!(x.kind, SectionKind::Drop | SectionKind::Verse))
         .map(|x| ((x.at - 1) as f64 * 4.0, (x.at - 1 + x.bars) as f64 * 4.0))
         .collect();
-    let bars = spans.iter().map(|x| (x.1 - x.0) / 4.0).sum::<f64>().max(1.0);
+    let bars = spans
+        .iter()
+        .map(|x| (x.1 - x.0) / 4.0)
+        .sum::<f64>()
+        .max(1.0);
     let inside = |b: f64| spans.iter().any(|x| (x.0..x.1).contains(&b));
     // 和音は同じ拍の音を 1 発と数える
     let onsets = |tracks: &[&str]| -> Vec<f64> {
@@ -50,7 +55,8 @@ pub(crate) fn groove(s: &Score) -> Groove {
     Groove {
         bass_pos,
         bass: bass.len() as f64 / bars,
-        chords: onsets(&["chords", "pad"]).len() as f64 / bars,
+        chords: onsets(&["chords", "pad", "pad2"]).len() as f64 / bars,
+        stabs: onsets(&["chords"]).len() as f64 / bars,
         perc: (onsets(&["perc"]).len() + onsets(&["shaker"]).len()) as f64 / bars,
         swing: swing_of(s, "hat"),
     }
@@ -58,13 +64,13 @@ pub(crate) fn groove(s: &Score) -> Groove {
 
 /// テックハウスの形と決め手 (20 曲、docs/genres/tech-house.md): 123〜128 BPM、転調しない、セットアップ 8 小節と 8 小節単位の
 /// セクション。ドロップ・ヴァースのベースの 8 割以上が 16 分の 1・5・9・12・15 番目、ハットのスウィングが 54〜58 %、キック・
-/// クラップはストレート。同じ seed のディープハウスと比べて、和音 (chords・pad) の発音数が半分以下、ベースとパーカッションの
+/// クラップはストレート。同じ seed のディープハウスと比べて、スタブ (chords) の発音数が 0.55 倍以下、和音 (chords・pad・pad2) が 0.7 倍以下、ベースとパーカッションの
 /// 発音数が多い (20 曲の平均)
 #[test]
 fn tech_house_shape() {
     let mut bad = vec![];
     let n = 20;
-    let (mut th, mut dh) = ([0.0; 3], [0.0; 3]);
+    let (mut th, mut dh) = ([0.0; 4], [0.0; 4]);
     let mut pos = [0usize; 16];
     for seed in 1..=n {
         let s = generate(Genre::TechHouse, seed, &Options::default());
@@ -93,6 +99,7 @@ fn tech_house_shape() {
             acc[0] += x.bass / n as f64;
             acc[1] += x.chords / n as f64;
             acc[2] += x.perc / n as f64;
+            acc[3] += x.stabs / n as f64;
         }
         for (a, b) in pos.iter_mut().zip(g.bass_pos) {
             *a += b;
@@ -105,13 +112,13 @@ fn tech_house_shape() {
         pos.map(|x| (x * 100 + total / 2) / total)
     );
     println!(
-        "小節あたり (tech-house / deephouse): ベース {:.2} / {:.2}、和音 {:.2} / {:.2}、パーカッション {:.2} / {:.2}",
-        th[0], dh[0], th[1], dh[1], th[2], dh[2]
+        "小節あたり (tech-house / deephouse): ベース {:.2} / {:.2}、和音 {:.2} / {:.2} (うちスタブ {:.2} / {:.2})、パーカッション {:.2} / {:.2}",
+        th[0], dh[0], th[1], dh[1], th[3], dh[3], th[2], dh[2]
     );
     if main * 10 < total * 8 {
         bad.push(format!("1・5・9・12・15 の割合 {main} / {total}"));
     }
-    if th[1] * 2.0 > dh[1] || th[0] <= dh[0] || th[2] <= dh[2] {
+    if th[3] > dh[3] * 0.55 || th[1] > dh[1] * 0.7 || th[0] <= dh[0] || th[2] <= dh[2] {
         bad.push(format!("deephouse との差 {th:?} / {dh:?}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

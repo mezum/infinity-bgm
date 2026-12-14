@@ -19,8 +19,8 @@ mod pianohouse;
 mod proghouse;
 mod psytrance;
 mod synthwave;
-mod uplifting;
 mod tech_house;
+mod uplifting;
 
 /// 共通のテストが読むジャンルごとの基準
 pub(super) struct Limits {

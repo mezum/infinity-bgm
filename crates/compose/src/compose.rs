@@ -3803,7 +3803,10 @@ const PATTERNS: &[(&str, &str)] = &[
         ".:16 . x . x@70 . . x . . x . x@70 . x@80 . | .:16 . x . . x@70 . x . . x . . x@70 x .",
     ),
     ("perc_tech2", "x:16@70 . . x . . x . . x@70 . x . . x ."),
-    ("perc_tech3", ".:16 x@60 . x . x@60 . x . x@60 . x . x@60 x ."),
+    (
+        "perc_tech3",
+        ".:16 x@60 . x . x@60 . x . x@60 . x . x@60 x .",
+    ),
 ];
 
 pub(crate) fn filter(mode: FilterMode, cutoff: f32) -> FxSpec {

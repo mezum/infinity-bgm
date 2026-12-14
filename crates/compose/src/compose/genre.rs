@@ -39,8 +39,8 @@ mod pianohouse;
 mod proghouse;
 pub(crate) mod psytrance;
 pub(crate) mod synthwave;
-mod uplifting;
 pub(crate) mod tech_house;
+mod uplifting;
 
 /// 組み込みのジャンル (作曲の中の分岐に使う)。enum の番号は乱数の種に混ぜている (`mixed_seed`) ので、
 /// 足すときは末尾に足す (途中に入れると既存のジャンルの曲が変わる)。一覧・名前・表示名は登録簿 ([`genres`]) が持つ
