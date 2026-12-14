@@ -912,128 +912,143 @@ pub(super) fn excerpt(s: &Score, from: u32, to: u32) -> Score {
 ///   pre より 30 dB 以上小さい
 #[test]
 fn gap_keeps_tail_and_fills() {
-    let mut kinds = BTreeSet::new();
-    let mut checked = 0;
+    // ギャップのあるセクション (頭の小節, 終わりの次の小節, ギャップの拍数)
+    let gap = |g: Genre, seed: u64| {
+        let p = plan_for(g.def(), seed, &Options::default());
+        let x = p
+            .secs
+            .iter()
+            .find(|x| matches!(x.var, form::Var::Gap(_)) && p.kime != Some(x.end() - 1))?;
+        let form::Var::Gap(beats) = x.var else {
+            unreachable!()
+        };
+        Some((x.at, x.end(), beats))
+    };
+    // 各ジャンルでギャップのある最初の 2 曲 (作曲だけなので直列)。描画は曲ごとに並列
+    let mut jobs = vec![];
     for g in GENRES {
-        let mut done = 0;
-        for seed in 1..=60u64 {
-            if done == 2 {
-                break;
-            }
-            let p = plan_for(g.def(), seed, &Options::default());
-            let Some(x) = p
-                .secs
-                .iter()
-                .find(|x| matches!(x.var, form::Var::Gap(_)) && p.kime != Some(x.end() - 1))
-            else {
-                continue;
-            };
-            let form::Var::Gap(beats) = x.var else {
-                unreachable!()
-            };
-            done += 1;
-            let s = generate(g, seed, &Options::default());
-            // 次のセクションのメロディの弱起 (ギャップの中で鳴るのでフィルの役をする) の長さ (拍)
-            let pk = s
-                .tracks
-                .iter()
-                .flat_map(|t| &t.clips)
-                .filter(|c| {
-                    c.param.is_none() && c.at == Pos::bar(x.end()) && !c.clip.starts_with("fx_")
-                })
-                .map(|c| s.clips[&c.clip].pickup)
-                .fold(0.0, f64::max);
-            // 描画を速くするため、ギャップのあるセクションの頭からドロップの 2 小節目までに切る
-            let s = excerpt(&s, x.at, x.end() + 1);
-            let drop = x.end() - x.at + 1;
-            let spb = 60.0 / s.tempo[0].bpm * 48_000.0;
-            // 小節 drop の頭からの拍 → サンプル (ステレオのインターリーブ)
-            let at = |beat: f64| (((drop - 1) as f64 * 4.0 + beat) * spb) as usize * 2;
-            let win = |pcm: &[f32], a: f64, b: f64| rms_db(&pcm[at(a)..at(b)]);
-            let start = -(beats as f64);
-            // 余韻はギャップの頭から 16 分の後、フィルの少し前 (フィルは最後の 1 拍、1 拍のギャップは最後の 8 分 / 16 分。開ける直線の分を除く) まで
-            // (弱起があればその前まで)
-            let tail_end: f64 = if beats == 1 { -0.55 } else { -1.05 };
-            let tail_end = if pk > 0.0 {
-                tail_end.min(-pk - 0.05)
-            } else {
-                tail_end
-            };
-            let gap_heard = tail_end > start + 0.35;
-            let tail_end = tail_end.max(start + 0.35);
-            let pcm = crate::render(&s).unwrap().pcm;
-            let pre = win(&pcm, start - 1.0, start);
-            let tail = win(&pcm, start + 0.25, tail_end);
-            // リバーブ・ディレイを外す
-            let mut dry = s.clone();
-            for t in &mut dry.tracks {
-                for f in &mut t.fx {
-                    if matches!(f.name(), "reverb" | "delay") {
-                        f.set("mix", 0.0);
-                    }
-                }
-                t.clips.retain(|c| {
-                    !c.param
-                        .as_deref()
-                        .is_some_and(|q| q.starts_with("fx.reverb") || q.starts_with("fx.delay"))
-                });
-            }
-            let pcm1 = crate::render(&dry).unwrap().pcm;
-            let dry_tail = win(&pcm1, start + 0.25, tail_end);
-            let dry_last = win(&pcm1, -0.25, 0.0);
-            // 入力ゲインを閉じたまま、ドロップ以降の配置 (弱起を含む) を除いて描画する (fx の余韻だけが残る)
-            let mut cut = s.clone();
-            let closed = format!("0=1 {}=1 {}=0 8=0", 4 - beats, 4 - beats);
-            cut.clips.insert(
-                "closed".into(),
-                Clip {
-                    pickup: 0.0,
-                    notes: None,
-                    env: Some(crate::score::Envelope::parse(&closed).unwrap()),
-                    curve: Curve::Lin,
-                },
-            );
-            for t in &mut cut.tracks {
-                for c in &mut t.clips {
-                    if c.param.as_deref() == Some("input") && c.at.bar == drop - 1 {
-                        c.clip = "closed".into();
-                    }
-                }
-                t.clips.retain(|c| c.param.is_some() || c.at.bar < drop);
-            }
-            let pcm2 = crate::render(&cut).unwrap().pcm;
-            let bleed = win(&pcm2, 1.0, 1.5);
-            let name = &s.sections[0].name;
-            println!(
-                "{g:?} {seed} {name}: 直前 {pre:.1} / 余韻 {tail:.1} (直接音 {dry_tail:.1}) / 最後の 16 分の直接音 {dry_last:.1} / ドロップの頭の余韻 {bleed:.1} dB"
-            );
-            // 弱起がギャップのほとんどを埋める曲は、余韻の区間が無いのでフィル (弱起) とドロップの頭だけ見る
-            if gap_heard {
-                checked += 1;
-                assert!(
-                    dry_tail < pre - 40.0,
-                    "{g:?} {seed}: 直接音が止まっていない"
-                );
-                assert!(
-                    tail > dry_tail + 6.0 && tail > pre - 45.0,
-                    "{g:?} {seed}: 余韻が無い"
-                );
-                assert!(tail < pre - 6.0, "{g:?} {seed}: 間が無い");
-                assert!(dry_last > dry_tail + 20.0, "{g:?} {seed}: フィルが無い");
-            } else {
-                assert!(dry_last > pre - 30.0, "{g:?} {seed}: 弱起が鳴っていない");
-            }
-            assert!(bleed < pre - 30.0, "{g:?} {seed}: ドロップの頭に余韻が残る");
-            for t in ["gap_snare", "gap_kick"] {
-                if s.tracks.iter().any(|x| x.name == t) {
-                    kinds.insert(t);
-                }
-            }
-        }
-        assert_eq!(done, 2, "{g:?}: ギャップのある曲が足りない");
+        let seeds: Vec<u64> = (1..=60u64)
+            .filter(|&s| gap(g, s).is_some())
+            .take(2)
+            .collect();
+        assert_eq!(seeds.len(), 2, "{g:?}: ギャップのある曲が足りない");
+        jobs.extend(seeds.into_iter().map(|s| (g, s)));
     }
+    let res: Vec<(bool, Vec<&str>)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                crate::test_jobs::spawn(sc, move || gap_one(g, seed, gap(g, seed).unwrap()))
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let checked = res.iter().filter(|r| r.0).count();
+    let kinds: BTreeSet<&str> = res.into_iter().flat_map(|r| r.1).collect();
     assert!(!kinds.is_empty(), "{kinds:?}");
     assert!(checked >= 6, "余韻の区間がある曲 {checked}");
+}
+
+/// `gap_keeps_tail_and_fills` の 1 曲 (余韻の区間を見たか, 鳴っているギャップのフィルのトラック)
+fn gap_one(g: Genre, seed: u64, (first, end, beats): (u32, u32, u8)) -> (bool, Vec<&'static str>) {
+    let mut checked = false;
+    let mut kinds = vec![];
+    let s = generate(g, seed, &Options::default());
+    // 次のセクションのメロディの弱起 (ギャップの中で鳴るのでフィルの役をする) の長さ (拍)
+    let pk = s
+        .tracks
+        .iter()
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.param.is_none() && c.at == Pos::bar(end) && !c.clip.starts_with("fx_"))
+        .map(|c| s.clips[&c.clip].pickup)
+        .fold(0.0, f64::max);
+    // 描画を速くするため、ギャップのあるセクションの頭からドロップの 2 小節目までに切る
+    let s = excerpt(&s, first, end + 1);
+    let drop = end - first + 1;
+    let spb = 60.0 / s.tempo[0].bpm * 48_000.0;
+    // 小節 drop の頭からの拍 → サンプル (ステレオのインターリーブ)
+    let at = |beat: f64| (((drop - 1) as f64 * 4.0 + beat) * spb) as usize * 2;
+    let win = |pcm: &[f32], a: f64, b: f64| rms_db(&pcm[at(a)..at(b)]);
+    let start = -(beats as f64);
+    // 余韻はギャップの頭から 16 分の後、フィルの少し前 (フィルは最後の 1 拍、1 拍のギャップは最後の 8 分 / 16 分。開ける直線の分を除く) まで
+    // (弱起があればその前まで)
+    let tail_end: f64 = if beats == 1 { -0.55 } else { -1.05 };
+    let tail_end = if pk > 0.0 {
+        tail_end.min(-pk - 0.05)
+    } else {
+        tail_end
+    };
+    let gap_heard = tail_end > start + 0.35;
+    let tail_end = tail_end.max(start + 0.35);
+    let pcm = crate::render(&s).unwrap().pcm;
+    let pre = win(&pcm, start - 1.0, start);
+    let tail = win(&pcm, start + 0.25, tail_end);
+    // リバーブ・ディレイを外す
+    let mut dry = s.clone();
+    for t in &mut dry.tracks {
+        for f in &mut t.fx {
+            if matches!(f.name(), "reverb" | "delay") {
+                f.set("mix", 0.0);
+            }
+        }
+        t.clips.retain(|c| {
+            !c.param
+                .as_deref()
+                .is_some_and(|q| q.starts_with("fx.reverb") || q.starts_with("fx.delay"))
+        });
+    }
+    let pcm1 = crate::render(&dry).unwrap().pcm;
+    let dry_tail = win(&pcm1, start + 0.25, tail_end);
+    let dry_last = win(&pcm1, -0.25, 0.0);
+    // 入力ゲインを閉じたまま、ドロップ以降の配置 (弱起を含む) を除いて描画する (fx の余韻だけが残る)
+    let mut cut = s.clone();
+    let closed = format!("0=1 {}=1 {}=0 8=0", 4 - beats, 4 - beats);
+    cut.clips.insert(
+        "closed".into(),
+        Clip {
+            pickup: 0.0,
+            notes: None,
+            env: Some(crate::score::Envelope::parse(&closed).unwrap()),
+            curve: Curve::Lin,
+        },
+    );
+    for t in &mut cut.tracks {
+        for c in &mut t.clips {
+            if c.param.as_deref() == Some("input") && c.at.bar == drop - 1 {
+                c.clip = "closed".into();
+            }
+        }
+        t.clips.retain(|c| c.param.is_some() || c.at.bar < drop);
+    }
+    let pcm2 = crate::render(&cut).unwrap().pcm;
+    let bleed = win(&pcm2, 1.0, 1.5);
+    let name = &s.sections[0].name;
+    println!(
+        "{g:?} {seed} {name}: 直前 {pre:.1} / 余韻 {tail:.1} (直接音 {dry_tail:.1}) / 最後の 16 分の直接音 {dry_last:.1} / ドロップの頭の余韻 {bleed:.1} dB"
+    );
+    // 弱起がギャップのほとんどを埋める曲は、余韻の区間が無いのでフィル (弱起) とドロップの頭だけ見る
+    if gap_heard {
+        checked = true;
+        assert!(
+            dry_tail < pre - 40.0,
+            "{g:?} {seed}: 直接音が止まっていない"
+        );
+        assert!(
+            tail > dry_tail + 6.0 && tail > pre - 45.0,
+            "{g:?} {seed}: 余韻が無い"
+        );
+        assert!(tail < pre - 6.0, "{g:?} {seed}: 間が無い");
+        assert!(dry_last > dry_tail + 20.0, "{g:?} {seed}: フィルが無い");
+    } else {
+        assert!(dry_last > pre - 30.0, "{g:?} {seed}: 弱起が鳴っていない");
+    }
+    assert!(bleed < pre - 30.0, "{g:?} {seed}: ドロップの頭に余韻が残る");
+    for t in ["gap_snare", "gap_kick"] {
+        if s.tracks.iter().any(|x| x.name == t) {
+            kinds.push(t);
+        }
+    }
+    (checked, kinds)
 }
 
 /// setup → 次のセクション (intro、無ければ verse / drop / 主題) の境目のベースの繋がり
@@ -1176,7 +1191,7 @@ fn setup_bass_leads_into_next() {
 }
 
 /// ドラムの刻みの変種 (docs/sound_design.md「ドラムの刻みの変種」) がジャンルの型を崩さず、曲ごとに変わる:
-/// 8 ジャンル (ダブステップ・チップチューン以外) × 20 曲のドロップの小節 (セクションの最後の小節はフィルがあるので除く) で、
+/// ダブステップ・チップチューン以外の全ジャンル × 20 曲のドロップの小節 (セクションの最後の小節はフィルがあるので除く) で、
 /// クラップ (ユーロビートはスネア) が 2 発以上鳴る小節は 2・4 拍に音がある・裏のオープンハットが型のジャンルはオープンハットが
 /// 8 分の裏だけ (キックは差し替えない)。最初のドロップのハット・クラップ・オープンハット・パーカッションの
 /// clip の組が 20 曲で 4 通り以上

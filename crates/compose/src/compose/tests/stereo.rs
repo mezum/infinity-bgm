@@ -117,18 +117,11 @@ pub(super) fn stereo_of(r: &crate::Rendered) -> Stereo {
 fn stereo_width_and_mono() {
     use crate::fx::FxSpec;
     let mut bad = vec![];
-    // 描画が重い (1 曲数秒〜十数秒) ので、ジャンルごとに並列に作曲・描画する。検査は下でジャンルの順に行う
-    let songs: Vec<(Score, Stereo)> = std::thread::scope(|sc| {
-        let hs = GENRES.map(|g| {
-            crate::test_jobs::spawn(sc, move || {
-                let s = generate(g, 2, &Options::default());
-                let x = stereo_of(&crate::render(&s).unwrap());
-                (s, x)
-            })
-        });
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
-    for (g, (s, x)) in GENRES.into_iter().zip(songs) {
+    // 描画は共有 (`song`。`master_highs` と同じ曲)。検査は下でジャンルの順に行う
+    let jobs = GENRES.map(|g| (g, 2));
+    for (g, x) in GENRES.into_iter().zip(songs(&jobs)) {
+        let s = generate(g, 2, &Options::default());
+        let x = x.stereo.unwrap();
         let id = format!("{g:?}");
         for t in &s.tracks {
             let wide = t.fx.iter().any(|f| {

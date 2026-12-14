@@ -101,6 +101,69 @@ master: {{volume: 1.0}}
     crate::render(&s).unwrap()
 }
 
+/// 曲全体 (`generate(g, seed, 既定)` を `crate::render`) の指標。PCM は持たない (1 曲 4 分で約 90 MB)
+pub(super) struct Song {
+    pub(super) rms_db: f64,
+    /// peak (dBFS)
+    pub(super) peak_db: f64,
+    /// NaN・無限大のサンプルの数
+    pub(super) nan: usize,
+    /// `measure` の `mono_db` と同じ値
+    pub(super) mono_db: f64,
+    /// `master_bands` (seed 1〜3 だけ。`master_highs` の曲)
+    pub(super) bands: Option<([f64; 9], f64)>,
+    /// `stereo_of` (seed 2 だけ。`stereo_width_and_mono` の曲)
+    pub(super) stereo: Option<super::stereo::Stereo>,
+}
+
+type SongCell = std::sync::Arc<std::sync::OnceLock<std::sync::Arc<Song>>>;
+static SONGS: std::sync::Mutex<Vec<((Genre, u64), SongCell)>> = std::sync::Mutex::new(vec![]);
+
+/// 曲全体の指標を、プロセスの中で (ジャンル, seed) ごとに 1 回だけ描画して共有する (`*_loudness`・`master_highs`・
+/// `stereo_width_and_mono`・`break_build_kick_fade`)。同じ曲を描画中なら終わるまで待つ。描画は `test_jobs` の枠の中で
+/// するので、呼ぶ側は枠を取らずに (`test_jobs::spawn` ではなく `sc.spawn` で) 呼ぶこと (枠を持ったまま待つと詰まる)
+pub(super) fn song(g: Genre, seed: u64) -> std::sync::Arc<Song> {
+    let cell = {
+        let mut v = SONGS.lock().unwrap_or_else(|e| e.into_inner());
+        match v.iter().find(|x| x.0 == (g, seed)) {
+            Some(x) => x.1.clone(),
+            None => {
+                v.push(((g, seed), SongCell::default()));
+                v.last().unwrap().1.clone()
+            }
+        }
+    };
+    cell.get_or_init(|| {
+        crate::test_jobs::with_slot(|| {
+            let r = crate::render(&generate(g, seed, &Options::default())).unwrap();
+            let pcm = &r.pcm;
+            let energy = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+            let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+            let n = pcm.len() as f64;
+            std::sync::Arc::new(Song {
+                rms_db: rms_db(pcm),
+                peak_db: 20.0 * (pcm.iter().fold(0f32, |m, x| m.max(x.abs())) as f64).log10(),
+                nan: pcm.iter().filter(|x| !x.is_finite()).count(),
+                mono_db: 10.0 * (energy(&mono).max(1e-12) / (n / 2.0) / (energy(pcm) / n)).log10(),
+                bands: (seed <= 3).then(|| super::sound::master_bands(pcm)),
+                stereo: (seed == 2).then(|| super::stereo::stereo_of(&r)),
+            })
+        })
+    })
+    .clone()
+}
+
+/// `song` を並列に (結果は `jobs` の順)
+pub(super) fn songs(jobs: &[(Genre, u64)]) -> Vec<std::sync::Arc<Song>> {
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| sc.spawn(move || song(g, seed)))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
 pub(super) fn rms_db(x: &[f32]) -> f64 {
     10.0 * (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64)
         .max(1e-20)
