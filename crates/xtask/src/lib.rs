@@ -3,59 +3,83 @@
 
 use std::path::{Path, PathBuf};
 
-const FX: &[&str] = &["crates/sdk", "crates/dsp", "crates/fx"];
-const SYNTH: &[&str] = &["crates/sdk", "crates/dsp", "crates/osc", "crates/synth"];
-
-/// 組み込みの WASM の名前と材料のクレート。名前は入口 `crates/wasm-builtin/src/bin/{名前}.rs`、
-/// 置き場所 `plugins/builtin/{名前}/{名前}.wasm`、中の種類の名前 (譜面の `type:`) のどれとも同じ
-pub const BUILTINS: &[(&str, &[&str])] = &[
-    ("filter", FX),
-    ("eq", FX),
-    ("drive", FX),
-    ("crush", FX),
-    ("chorus", FX),
-    ("delay", FX),
-    ("reverb", FX),
-    ("autopan", FX),
-    ("width", FX),
-    ("duck", FX),
-    ("comp", FX),
-    ("flanger", FX),
-    ("phaser", FX),
-    ("tremolo", FX),
-    ("ringmod", FX),
-    ("haas", FX),
-    ("notepan", FX),
-    ("hardclip", &["crates/sdk", "crates/plugins/fx-hardclip"]),
-    ("fm4", &["crates/sdk", "crates/plugins/inst-fm4"]),
-    ("synth", SYNTH),
-    ("drum", SYNTH),
+/// プラグインの元のソースのグループ (`plugins-src/{グループ}/{プラグイン名}/` が 1 クレート) と、出来上がりの置き場所
+const GROUPS: &[(&str, &str)] = &[
+    ("builtin", "plugins/builtin"),
+    ("example", "examples/plugins/example"),
 ];
 
-/// 第三者の見本の WASM (crates/plugins/fx-gain。本体の読み込みのテストにも使う)
-pub const EXAMPLE_WASM: &str = "examples/plugins/example/basic/gain.wasm";
-
-/// 組み込みの `.wasm` の位置 (リポジトリの根から)
-pub fn builtin_wasm(name: &str) -> String {
-    format!("plugins/builtin/{name}/{name}.wasm")
+/// 作る WASM の一覧 (リポジトリの根から): (パッケージ名, 置き場所, 材料のディレクトリ)。
+/// `plugins-src/{グループ}/{フォルダ}/` の cdylib のクレート (`fx-eq` など) が `{置き場所}/{フォルダ}/{種類の接頭辞を除いたパッケージ名}.wasm`
+/// (`plugins/builtin/eq/eq.wasm`・`examples/plugins/example/basic/gain.wasm`)。
+/// 材料はクレートのフォルダと、依存 (`[dependencies]`) を辿ったワークスペースの共有の部品 (`crates/sdk` など)。ハッシュは `.wasm` の横の `.src`
+pub fn wasm_files(root: &Path) -> std::io::Result<Vec<(String, String, Vec<String>)>> {
+    let ws = std::fs::read_to_string(root.join("Cargo.toml"))?;
+    let mut v = vec![];
+    for (group, out) in GROUPS {
+        let mut dirs: Vec<String> = std::fs::read_dir(root.join("plugins-src").join(group))?
+            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+            .collect::<Result<_, _>>()?;
+        dirs.sort();
+        for d in dirs {
+            let dir = format!("plugins-src/{group}/{d}");
+            let toml = std::fs::read_to_string(root.join(&dir).join("Cargo.toml"))?;
+            if !toml
+                .lines()
+                .any(|l| l.starts_with("crate-type") && l.contains("cdylib"))
+            {
+                continue; // WASM にしないもの (繋ぎ方の dj-brake は本体が組み込む)
+            }
+            let pkg = toml
+                .lines()
+                .find_map(|l| l.strip_prefix("name = \""))
+                .and_then(|l| l.strip_suffix('"'))
+                .expect("Cargo.toml の name");
+            let stem = pkg.split_once('-').map_or(pkg, |p| p.1);
+            let mut src = vec![dir];
+            deps(root, &ws, &toml, &mut src)?;
+            v.push((pkg.to_string(), format!("{out}/{d}/{stem}.wasm"), src));
+        }
+    }
+    Ok(v)
 }
 
-/// ハッシュを書く `.wasm` の (位置, 材料のディレクトリ・ファイル) の一覧 (リポジトリの根から)。ハッシュは `.wasm` の横の `.src`
-pub fn wasm_files() -> Vec<(String, Vec<String>)> {
-    let mut v: Vec<_> = BUILTINS
-        .iter()
-        .map(|(n, src)| {
-            let mut s: Vec<String> = src.iter().map(|d| d.to_string()).collect();
-            s.push("crates/wasm-builtin/Cargo.toml".into());
-            s.push(format!("crates/wasm-builtin/src/bin/{n}.rs"));
-            (builtin_wasm(n), s)
-        })
-        .collect();
-    v.push((
-        EXAMPLE_WASM.into(),
-        vec!["crates/sdk".into(), "crates/plugins/fx-gain".into()],
-    ));
-    v
+/// Cargo.toml の `[dependencies]` のうち、ワークスペースの path の依存 (`ibgm-sdk = { path = "crates/sdk" }`) を辿って src に足す
+fn deps(root: &Path, ws: &str, toml: &str, src: &mut Vec<String>) -> std::io::Result<()> {
+    let mut sec = "";
+    for l in toml.lines().map(str::trim) {
+        if l.starts_with('[') {
+            sec = l;
+            continue;
+        }
+        let Some(name) = l
+            .split(['.', ' ', '='])
+            .next()
+            .filter(|n| sec == "[dependencies]" && !n.is_empty())
+        else {
+            continue;
+        };
+        let path = ws.lines().find_map(|w| {
+            let rest = w.strip_prefix(name)?.trim_start().strip_prefix('=')?;
+            Some(
+                rest.split_once("path = \"")?
+                    .1
+                    .split('"')
+                    .next()?
+                    .to_string(),
+            )
+        });
+        if let Some(p) = path.filter(|p| !src.contains(p)) {
+            src.push(p.clone());
+            deps(
+                root,
+                ws,
+                &std::fs::read_to_string(root.join(&p).join("Cargo.toml"))?,
+                src,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// `.wasm` の横のハッシュのファイル

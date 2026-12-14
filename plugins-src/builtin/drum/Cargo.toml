@@ -1,0 +1,12 @@
+[package]
+name = "inst-drum"
+version = "0.1.0"
+edition = "2024"
+# 組み込みのドラム `drum` (合成の内側。docs/plugins.md 4.1.30)。譜面の型 (ibgm-core) に依存せず、SDK と共有の部品だけで書く
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ibgm-sdk.workspace = true
+ibgm-dsp.workspace = true

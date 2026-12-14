@@ -2,7 +2,7 @@
 name = "ibgm-dsp"
 version = "0.1.0"
 edition = "2024"
-# 音源 (ibgm-core) とエフェクト (ibgm-fx) が共有する部品
+# 本体 (ibgm-core) と組み込みのプラグイン (plugins-src/) が共有する部品 (パラメータの並びの部品 params も)
 
 [dependencies]
 ibgm-sdk.workspace = true

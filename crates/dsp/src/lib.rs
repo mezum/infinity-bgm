@@ -1,9 +1,11 @@
-//! 音源とエフェクトが共有する DSP の部品 (docs/plugins.md の段 2b)。プラグインも使ってよい。
+//! 音源とエフェクトが共有する DSP の部品 (docs/plugins.md の段 2b)。パラメータの並びの部品は [`params`]。プラグインも使ってよい。
 //! 値の計算の順番は描画の PCM を決めるので、変えると既存の曲の音が変わる (`scripts/baseline.sh` で確かめる)
 
 use ibgm_sdk::{CTRL, Ctx};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::{PI, TAU};
+
+pub mod params;
 
 /// 状態変数フィルタの出力の種類
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -168,4 +170,24 @@ pub fn read_frac(buf: &[f32], w: usize, d: f32) -> f32 {
     let a = buf[(w + len - di) % len];
     let b = buf[(w + len - di - 1) % len];
     a + (b - a) * fr
+}
+
+/// デノーマル対策: 帰還路の極小値を 0 にする
+#[inline]
+pub fn flush(x: f32) -> f32 {
+    if x.abs() < 1e-15 { 0.0 } else { x }
+}
+
+/// LFO の値を制御ブロックの先頭と末尾で求める (ch ごとに phase ずらす)。[ch][先頭/末尾]
+pub fn ends(lfo: &Lfo, w: LfoWave, phase: f32) -> [[f32; 2]; 2] {
+    [0, 1].map(|ch| {
+        let off = ch as f32 * phase;
+        [lfo.at(w, 0.0, off), lfo.at(w, CTRL as f32, off)]
+    })
+}
+
+/// 制御ブロックの先頭と末尾の値 v の直線補間。off は制御ブロックの中のブロックの先頭、i はブロックの中の位置
+#[inline]
+pub fn lerp(v: [f32; 2], off: usize, i: usize) -> f32 {
+    v[0] + (v[1] - v[0]) * ((off + i) as f32 / CTRL as f32)
 }

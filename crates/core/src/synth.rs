@@ -1,6 +1,6 @@
 //! 音源: 減算式シンセ (polyBLEP オシレータ / ユニゾン / ADSR / SVF / LFO / グライド / アルペジオ) と合成ドラム。
 //!
-//! ここにあるのは譜面の型 (YAML の読み書き・プリセット・キットの表) で、合成の内側は `ibgm-synth` (docs/plugins.md 4.1.30)。
+//! ここにあるのは譜面の型 (YAML の読み書き・プリセット・キットの表) で、合成の内側は組み込みのプラグイン `synth`・`drum` (plugins-src/builtin/。docs/plugins.md 4.1.30・4.1.35)。
 
 use crate::score::Instrument;
 use ibgm_sdk::{Instrument as InstrumentRt, Param, ParamDesc, ParamMap, Value};
@@ -2376,7 +2376,7 @@ params!(DrumParams {
 });
 
 /// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム、登録簿の音源)。
-/// 組み込みは譜面の型を平らなパラメータの並びに写して、組み込みの WASM のシンセ・ドラム (中身は `ibgm-synth`) に渡す
+/// 組み込みは譜面の型を平らなパラメータの並びに写して、組み込みの WASM のシンセ・ドラム (元のソースは plugins-src/builtin/synth・drum) に渡す
 pub(crate) fn new_instrument(
     spec: &Instrument,
     seed: u32,
@@ -2415,11 +2415,11 @@ pub(crate) fn option(desc: &[ParamDesc], name: &str, i: usize) -> &'static str {
 /// 平らなパラメータの並びの name の値を v にする (並びに無い名前は書き間違いなので止める)
 fn put(m: &mut ParamMap, name: &str, v: Value) {
     let slot = m.0.iter_mut().find(|(n, _)| *n == name);
-    slot.unwrap_or_else(|| panic!("ibgm-synth のパラメータに '{name}' がありません"))
+    slot.unwrap_or_else(|| panic!("synth・drum のパラメータに '{name}' がありません"))
         .1 = v;
 }
 
-/// シンセの譜面の型 → `ibgm-synth` の平らなパラメータの並び
+/// シンセの譜面の型 → 組み込みのシンセ (`synth`) の平らなパラメータの並び
 pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
     let desc = crate::wasm::synth().params();
     let max = desc.iter().filter(|d| d.name.ends_with(".src")).count();
@@ -2457,7 +2457,7 @@ pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
                     (Some(r), _) => Value::Num(r.depth),
                 },
                 None => Value::Num(p.num(n).unwrap_or_else(|| {
-                    panic!("ibgm-synth のパラメータ '{n}' が SynthParams にありません")
+                    panic!("synth のパラメータ '{n}' が SynthParams にありません")
                 })),
             },
         };
@@ -2465,7 +2465,7 @@ pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
     Ok(m)
 }
 
-/// ドラムの譜面の型とキットの値 → `ibgm-synth` の平らなパラメータの並び。部品の変種 (`var`) の表はここで引く
+/// ドラムの譜面の型とキットの値 → 組み込みのドラム (`drum`) の平らなパラメータの並び。部品の変種 (`var`) の表はここで引く
 pub(crate) fn drum_map(p: &DrumParams, def: &KitDef) -> ParamMap {
     let desc = crate::wasm::drum().params();
     let mut m = ParamMap::defaults(desc);
@@ -2564,7 +2564,7 @@ impl Guarded {
 }
 
 /// オートメーションの名前 → 実行時の音源の `set` の番号 (数値でない・無い名前なら None)。
-/// 組み込みは `ibgm-synth` のパラメータの並びの位置 (シンセの mods は使っている欄だけ、ドラムは `DrumParams::PARAMS` だけ)
+/// 組み込みは `synth`・`drum` のパラメータの並びの位置 (シンセの mods は使っている欄だけ、ドラムは `DrumParams::PARAMS` だけ)
 pub(crate) fn param_index(spec: &Instrument, name: &str) -> Option<usize> {
     use crate::fx::num_index;
     match spec {

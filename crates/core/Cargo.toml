@@ -16,9 +16,25 @@ serde.workspace = true
 serde-saphyr.workspace = true
 
 [dev-dependencies]
-# 組み込みの WASM の中身 (ibgm-fx) とネイティブの定義を比べるテスト用 (本体は WASM のものだけを使う)
-ibgm-fx.workspace = true
-# 同じく組み込みのシンセ・ドラムの中身 (ibgm-synth) とネイティブで比べるテスト用
-ibgm-synth.workspace = true
+# 組み込みの WASM (エフェクト 17 種・シンセ・ドラム) とネイティブの定義を比べるテスト用 (本体は WASM のものだけを使う)
+fx-filter = { path = "../../plugins-src/builtin/filter" }
+fx-eq = { path = "../../plugins-src/builtin/eq" }
+fx-drive = { path = "../../plugins-src/builtin/drive" }
+fx-crush = { path = "../../plugins-src/builtin/crush" }
+fx-chorus = { path = "../../plugins-src/builtin/chorus" }
+fx-delay = { path = "../../plugins-src/builtin/delay" }
+fx-reverb = { path = "../../plugins-src/builtin/reverb" }
+fx-autopan = { path = "../../plugins-src/builtin/autopan" }
+fx-width = { path = "../../plugins-src/builtin/width" }
+fx-duck = { path = "../../plugins-src/builtin/duck" }
+fx-comp = { path = "../../plugins-src/builtin/comp" }
+fx-flanger = { path = "../../plugins-src/builtin/flanger" }
+fx-phaser = { path = "../../plugins-src/builtin/phaser" }
+fx-tremolo = { path = "../../plugins-src/builtin/tremolo" }
+fx-ringmod = { path = "../../plugins-src/builtin/ringmod" }
+fx-haas = { path = "../../plugins-src/builtin/haas" }
+fx-notepan = { path = "../../plugins-src/builtin/notepan" }
+inst-synth = { path = "../../plugins-src/builtin/synth" }
+inst-drum = { path = "../../plugins-src/builtin/drum" }
 # 組み込みの WASM の材料のハッシュ (作り直し忘れの検査)
 xtask = { path = "../xtask" }

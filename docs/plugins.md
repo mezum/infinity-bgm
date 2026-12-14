@@ -24,7 +24,7 @@
 8. **組み込みのエフェクト 17 種も trait に移す** (段 2b)。段 2a の trait は 17 種が無理なく載る形にする。
 9. 譜面のエフェクトの書き間違いのエラー文言は変わってよい (項目名と場所が分かる文言は保つ)。
 10. 実行時に読むデータの置き場所は保存先の `plugins/` (読むのは音源の段から)。
-11. 最初のプラグインは `hardclip`。第三者が書くのと同じ形の独立クレート `crates/plugins/fx-hardclip` に置く。
+11. 最初のプラグインは `hardclip`。第三者が書くのと同じ形の独立クレート `crates/plugins/fx-hardclip` に置く (4.1.35 で `plugins-src/builtin/hardclip` に移した)。
 12. 実行時の読み込みは データ → WASM (dylib は採らない)。エフェクトの trait もオシレータと同じく、ブロック単位 (長さ可変 ≤ 256) にする。
 
 ユーザーの決定 (2026-12-13、段 3 の区切り C):
@@ -343,7 +343,7 @@ pub struct FxIo<'a> { pub sidechain: Option<&'a [[f32; CTRL]; 2]>, pub triggers:
 
 #### 3.1.1 エフェクトプラグインの書き方 (段 2 の形、`hardclip` を例に)
 
-1. クレートを作る。依存は `ibgm-sdk` だけ (`crates/plugins/fx-hardclip/Cargo.toml`)。
+1. クレートを作る。依存は `ibgm-sdk` だけ (`plugins-src/builtin/hardclip/Cargo.toml`。組み込みのプラグインの置き方は 4.1.35)。
 2. 種類 (`EffectKind`) を書く: `type:` に書く名前、パラメータの一覧 (`ParamDesc`。並びが書き出しの順とオートメーションの番号になる)、
    `create` (譜面のパラメータから実行時のエフェクトを作る)。第三者の名前は `作者/名前`。
 3. 実行時のエフェクト (`Effect`) を書く: `process` (l・r をその場で処理)。係数や LFO があれば `control` (32 サンプルごと)、
@@ -352,9 +352,9 @@ pub struct FxIo<'a> { pub sidechain: Option<&'a [[f32; CTRL]; 2]>, pub triggers:
 4. `pub fn register(r: &mut Registry) -> Result<(), String>` を公開する。
 5. 本体に組み込む: ワークスペースの依存に足し、`crates/core/src/fx.rs` の `registry()` に `register` の呼び出しを 1 行足す
    (第 1 段階は組み込み式。WASM の段で、ここがファイルの走査に変わる)。
-   組み込みの 17 種 (`crates/fx`) も同じ形で書かれていて、同じ登録簿に先に入っている。名前が重なれば登録簿を作るときにパニックする。
-   **WASM 段 1 から**: 第三者は本体を触らず、`.wasm` を `plugins/` (探索先。3.5) に置く。`hardclip`・`fm4` は組み込みの WASM
-   (入口 `crates/wasm-builtin/src/bin/hardclip.rs`・`fm4.rs`。4.1.34) から登録され、本体はネイティブでは依存しない。
+   組み込みの 17 種 (`plugins-src/builtin/{名前}/`) も同じ形で書かれていて、同じ登録簿に先に入っている。名前が重なれば登録簿を作るときにパニックする。
+   **WASM 段 1 から**: 第三者は本体を触らず、`.wasm` を `plugins/` (探索先。3.5) に置く。`hardclip`・`fm4` も組み込みの WASM
+   (`plugins/builtin/hardclip/hardclip.wasm` など。元のソースは `plugins-src/builtin/hardclip/`。4.1.35) から登録され、本体はネイティブでは依存しない。
 6. テスト: プラグインのクレートの中は SDK だけで (`ParamMap::defaults` から作って `process` を呼ぶ)、譜面から使うテストは本体
    (`crates/core/src/render.rs` の `hardclip_plugin_from_score`)。ブロックの区切り方に関係なく同じ出力になること、無音は無音のままのこと。
 
@@ -483,7 +483,7 @@ pub trait Instrument: Send {
 
 エフェクト (3.1.1) と同じ形。違うのは trait と、ノートのイベントを受けること。
 
-1. クレートを作る。依存は `ibgm-sdk` だけ (`crates/plugins/inst-fm4/Cargo.toml`)。
+1. クレートを作る。依存は `ibgm-sdk` だけ (`plugins-src/builtin/fm4/Cargo.toml`)。
 2. 種類 (`InstrumentKind`) を書く: `type:` の名前 (第三者は `作者/名前`)、パラメータの一覧 (`ParamDesc` の**平らな並び**。
    入れ子は書けないので、オペレータごとの値も `op1_ratio` のように名前に番号を入れる)、`create(パラメータ, サンプルレート, 種)`。
    `create` で値の検査をしてエラーを返せる (`fm4` の `algo` は 1〜8。エラーは本体が `tracks[i] (名前): …` を付けて出す)。
@@ -495,7 +495,7 @@ pub trait Instrument: Send {
      (こうするとブロックの区切り方に関係なく同じ出力になる)。
 4. `pub fn register(r: &mut Registry) -> Result<(), String>` で `r.add_instrument(&種類)`。本体の `crates/core/src/fx.rs` の `registry()` に 1 行足す。
 5. テスト: プラグインのクレートの中は SDK だけで (`ParamMap::defaults` から作る)。音が出る・無音は無音・ノートオフで減衰して止まる・
-   ブロックの長さで出力が変わらない・高い音や極端な値でも NaN や過大値が出ない・オートメーションが届く (`crates/plugins/inst-fm4/src/lib.rs`)。
+   ブロックの長さで出力が変わらない・高い音や極端な値でも NaN や過大値が出ない・オートメーションが届く (`plugins-src/builtin/fm4/src/lib.rs`)。
    譜面から使うテストは本体 (`crates/core/src/render.rs` の `fm4_plugin_from_score`)。
 
 ```rust
@@ -591,7 +591,7 @@ GUI・CLI:
 4. テスト: プラグインのクレートの中は SDK だけで (`Pos` を作って `a_pos`・`automation` を呼ぶ)。本体の `dj::tests` は登録簿の全種類を
    `every_transition_is_clean` (NaN・ピーク・無音・クリック) に通し、エフェクトの要求が作れることを `fx_requests_resolve` で見る。
 
-例: `crates/plugins/dj-brake` (`brake`、ターンテーブルのブレーキ)。ミックスアウト位置の 1 小節前から A の回転を 1 小節かけて止め
+例: `plugins-src/builtin/brake` (パッケージ `dj-brake`、`brake`、ターンテーブルのブレーキ。繋ぎ方は WASM にまだできないので、本体がネイティブで組み込む)。ミックスアウト位置の 1 小節前から A の回転を 1 小節かけて止め
 (`moves` + `a_pos`: 速さが 1 から 0 へ直線で落ちる)、後半で A を下げ、止まったところで B をカットで入れる。`auto` は偽のまま (自動選択に入らない)。
 
 ### 3.4 作曲手法: 枠・ジャンル・部品の 3 層
@@ -718,7 +718,7 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 
 ### 3.5 WASM プラグインの書き方 (エフェクト・音源。WASM 段 1 の形)
 
-見本は `crates/plugins/fx-gain` (`example/basic/gain`、音量を変えるだけ)。書き方は 3.1.1 (エフェクト)・3.2.2 (音源) と同じで、違いは次だけ。
+見本は `plugins-src/example/basic` (パッケージ `fx-gain`、`example/basic/gain`、音量を変えるだけ)。書き方は 3.1.1 (エフェクト)・3.2.2 (音源) と同じで、違いは次だけ。
 
 1. クレートの `Cargo.toml` に `[lib] crate-type = ["cdylib"]`。依存は `ibgm-sdk` だけ (`ibgm-dsp` などの純粋な計算のクレートも可)。
 2. `lib.rs` に `register` を書き、最後に 1 行 `ibgm_sdk::export_plugin!(register);`。`wasm32` でビルドしたときだけ、本体から呼ぶ関数が公開される
@@ -731,7 +731,7 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
    同じ名前が複数の探索先にあるときの動作は未定義 (今は先に見つけたものを使う)。
    このリポジトリの見本と組み込みは `cargo xtask wasm` が作る (`crates/xtask`。Windows でも同じ手順。組み込みは 1 つ 1 ファイルで
    `plugins/builtin/{名前}/{名前}.wasm`、材料のハッシュは各 `.wasm` の横の `.src` も書き直す)。作者名の位置の `builtin` は組み込みの予約名で、
-   使わないこと (4.1.32・4.1.34)。組み込みの入口 `crates/wasm-builtin/src/bin/*.rs` も、この見本と同じ `register` + `export_plugin!` の書き方。
+   使わないこと (4.1.32・4.1.34)。組み込みのプラグイン (`plugins-src/builtin/{名前}/`、1 プラグイン 1 クレート。4.1.35) も、この見本と同じ `register` + `export_plugin!` の書き方。
 5. 1 つの `.wasm` に種類をいくつ入れてもよい (`register` で全部足す)。
 
 ```rust
@@ -2650,6 +2650,51 @@ docs/genre_character.md 5.2 の段 ② (a) (出力不変の載せ替え)。
   (`opt-level = "s"`・`name` セクションを落とす等) は入れていない。
 - **xtask**: `cargo xtask wasm` は表 `xtask::BUILTINS` の名前ごとに `target/wasm32-unknown-unknown/release/{名前}.wasm` を置き、`.src` を書く。
   `plugins`・`dist` は `plugins/` をフォルダごとリンク・写しするので変更なし。`live` は写しの横に `plugins/` へのリンクを張るだけなので変更なし (テストの例のパスだけ直した)。
+- 4.1.35 で入口と中身を 1 プラグイン 1 クレート (`plugins-src/builtin/{名前}/`) にまとめ、`crates/wasm-builtin`・表 `xtask::BUILTINS` は無くなった。
+
+#### 4.1.35 プラグインの元のソースを 1 プラグイン 1 クレートに、`plugins-src/` へ (2026-12-14)
+
+ユーザーの決定: プラグインごとにクレートを分け (`ibgm-fx`・`ibgm-synth` に中身をまとめない。残すのはほかのプラグインでも要る共有の部品だけ)、
+置き場所はリポジトリ直下の `plugins-src/` で、中の並びは出来上がりと同じ。実測は docs/metrics.md の「プラグインの元のソースを 1 プラグイン 1 クレートに」。
+
+- **配置**: `plugins-src/{グループ}/{フォルダ}/` が 1 クレート。`plugins-src/builtin/eq/` → `plugins/builtin/eq/eq.wasm`、
+  `plugins-src/example/basic/` → `examples/plugins/example/basic/gain.wasm` (見本の出来上がりは作者名 `example`・プラグイン名 `basic` のフォルダなので、
+  ソースもプラグイン名のフォルダ)。ワークスペースの members・default-members は `plugins-src/*/*` の glob 1 つ。
+- **パッケージ名**: 種類の接頭辞 (`fx-`・`inst-`・`dj-`) + フォルダ名 (`fx-eq`・`inst-synth`・`inst-drum`・`dj-brake`。見本は今までどおり `fx-gain`)。
+  フォルダ名そのままだと `synth`・`filter` などが本体のモジュール名 (`crate::synth`) と紛れ、`fx-hardclip`・`inst-fm4`・`dj-brake` の既存の付け方とも揃う。
+  `.wasm` のファイル名は「パッケージ名から接頭辞を除いたもの」(`fx-gain` → `gain.wasm`。組み込みはフォルダ名と同じ)。
+- **クレートの形**: 中身 + `pub fn register` + 最後に `ibgm_sdk::export_plugin!(register)` (3.5 の見本と同じ)。`[lib] crate-type` は
+  エフェクト 17 種・`synth`・`drum` が `["cdylib", "rlib"]` (本体のテストがネイティブの定義を引くので rlib も)、`hardclip`・`fm4`・見本は `["cdylib"]`。
+  `cdylib` のものだけが WASM になる。`dj-brake` (`plugins-src/builtin/brake`) は繋ぎ方で WASM にまだできない (4.6) ので rlib のまま、`ibgm-player` がネイティブで組み込む。
+  - エフェクトの型 (`pub struct Eq` など) は `pub` のまま (本体のテストの `fx::NATIVE` が指す)。`synth`・`drum` は `pub static SYNTH`・`DRUM`。
+- **消したクレート**: `ibgm-fx` (`crates/fx`)・`ibgm-synth` (`crates/synth`)・`wasm-builtin` (`crates/wasm-builtin`)。`crates/plugins/` の 4 つは移しただけ。
+  `crates/fx/src/{filter,basic,modulation,sidechain,space}.rs` は種類ごとのクレートに分け、`git mv` は一番大きい部分を受け取るクレートへ
+  (filter.rs → `eq`、sidechain.rs → `comp`、space.rs → `reverb`、basic.rs → `drive`、modulation.rs → `chorus`)。シンセは `crates/synth/src/{lib,env}.rs` → `synth`、`drum.rs` → `drum`。
+- **共有に移したもの** (新しい共有クレートは作らず、`ibgm-dsp` に):
+  - `ibgm_dsp::params` (新しいモジュール。`crates/synth/src/params.rs` を `git mv`): パラメータの記述の `num`・`text`・`choice`・`int`・`flag`、
+    読み出しの `pick`・`read_nums`・`wave`、マクロ `ibgm_dsp::nums!`。`ibgm-fx` の lib.rs にあった `num`・`choice`・`wave` と sidechain.rs の `text`
+    (エフェクトどうしで共有) と、シンセ・ドラムが共有していた params.rs をここにまとめた。`choice` は const fn にした (エフェクトの `const P` で使うため。値は同じ)。
+  - `ibgm_dsp::{flush, ends, lerp}`: `ibgm-fx` の lib.rs にあった LFO・帰還路の補助 (delay・reverb・chorus 系が共有)。
+  - 1 つのプラグインだけが使うもの (`db_to_lin` は comp、`Biquad` は eq、`Freeverb` は reverb、エンベロープ `env.rs` は synth) はそのクレートに残した。
+  - ibgm-synth を「シンセとドラムの共有部分」として残す案より dsp に移す方を選んだ: 分けた後の共有部分は params.rs (約 70 行) だけで、
+    エフェクトの共有の部品 (`num`・`choice` など。`choice` はシンセのものと同じ関数) と同じ性質。クレートを 1 つ残すより、dsp に 1 ファイル足す方が小さい。
+  - 共有のクレート (`sdk`・`dsp`・`osc`・`transitions`) は `crates/` のまま。`ibgm-osc` はプラグイン (`synth`) しか使わないが、組み込みのオシレータの登録簿で
+    第三者も使う共有の部品 (`sdk`・`dsp` と同じ扱い) なので動かしていない。`ibgm-transitions` (組み込みの繋ぎ方 7 種、ネイティブ) も今回の対象外。
+- **`cargo xtask wasm`**: `xtask::wasm_files(root)` が `plugins-src/{builtin,example}/*` の `cdylib` のクレートを数え、1 回の
+  `cargo build --release --target wasm32-unknown-unknown -p fx-autopan -p fx-chorus …` (22 個) で全部を作る (依存のコンパイルは 1 回)。表 `BUILTINS` は無くなった。
+  - 材料のハッシュ (`.src`) は「クレートのフォルダ + `[dependencies]` を辿ったワークスペースの path の依存」。ルートの `[workspace.dependencies]` の path を引く
+    (`ibgm-dsp` → `crates/dsp` → `ibgm-sdk` → `crates/sdk`)。エフェクトは sdk・dsp、`synth` は sdk・dsp・osc、`hardclip`・`fm4`・見本は sdk だけ。
+  - 出力の場所を `CARGO_TARGET_DIR` に従うようにした (`plugins`・`dist` と同じ。前は `target/` 決め打ち)。
+  - テスト `wasm_builtin_matches_source` の「入口のファイルと表の名前が揃う」検査は消した (一覧がフォルダから導かれるので、ずれようがない)。
+- **再現性**: eq の既定値を 1 つ変えると `eq.wasm`・`eq.src` だけが変わり、戻すと元のバイト列。`crates/osc` の三角波の式を変えると `synth.wasm`・`synth.src` だけ。
+  `ibgm_dsp::flush` のしきい値を変えると、`.wasm` は使う 4 つ (`delay`・`reverb`・`flanger`・`phaser`) だけ、`.src` は dsp に依存する 19 個が変わった。
+- **本体のテスト** (WASM とネイティブの比較) は残した。ibgm-core の dev-dependencies に 19 個 (エフェクト 17 種・`inst-synth`・`inst-drum`) を path で足し、
+  `ibgm_fx::KINDS` の代わりに `fx::NATIVE` (`#[cfg(test)]`、17 種の型の並び)。19 行は多いが、比べる対象を各プラグインのクレートのテストに移す案
+  (各クレートが自分の `.wasm` を wasmtime で読んで比べる) は ibgm-core (wasmtime) への dev-dependency が 19 か所に増え、本体のマニフェストの読み方も各所で要るので採らなかった。
+- **ネイティブのビルド**: default-members にプラグインのクレートを入れた (前の `crates/fx`・`crates/synth`・`crates/plugins/*` と同じく、中のテストが `cargo test` で走るように)。
+  `wasm-builtin` (入口だけ) を外していたのに倣うと中身のテスト (`synth` の `waves_match_osc_kinds`・`hardclip`・`fm4`・`brake` の単体) が流れなくなるため。
+  代わりにネイティブでも cdylib を 21 個リンクする (空からの `cargo build --release` の CPU 時間で約 4%)。
+- 音: `scripts/baseline.sh compare` 304 ファイル全部一致。`.wasm` のバイト列はパス (パニックの文言の位置) が変わったので全部変わった。
 
 ### 4.2 確認のコマンド (各段の前後でビット一致)
 

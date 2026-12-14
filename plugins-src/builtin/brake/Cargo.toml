@@ -1,0 +1,9 @@
+[package]
+name = "dj-brake"
+version = "0.1.0"
+edition = "2024"
+# 第三者が書くのと同じ形の繋ぎ方プラグイン (docs/plugins.md の「繋ぎ方プラグインの書き方」)。依存は ibgm-sdk だけ。
+# 繋ぎ方は WASM にまだできない (docs/plugins.md 4.6) ので cdylib ではなく、本体 (ibgm-player) がネイティブで組み込む
+
+[dependencies]
+ibgm-sdk.workspace = true

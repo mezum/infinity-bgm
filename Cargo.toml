@@ -5,10 +5,11 @@ edition = "2024"
 
 # crates/ 以下のライブラリ (docs/crate_split.md)。アプリ (ui・resume・main) はこのルートのパッケージ
 [workspace]
-# crates/plugins はプラグインのクレートを並べるディレクトリ (それ自体はクレートではないので crates/* で拾わない)
-members = ["crates/core", "crates/compose", "crates/player", "crates/sdk", "crates/dsp", "crates/fx", "crates/osc", "crates/synth", "crates/plugins/*", "crates/transitions", "crates/wasm-builtin", "crates/xtask"]
-# ルートで cargo build / cargo test したときに全クレートを対象にする (無いとルートのアプリだけになる)
-default-members = [".", "crates/core", "crates/compose", "crates/player", "crates/sdk", "crates/dsp", "crates/fx", "crates/osc", "crates/synth", "crates/plugins/*", "crates/transitions"]
+# plugins-src/{builtin,example}/{プラグイン名} は 1 プラグイン 1 クレート (出来上がりの plugins/builtin/{名前}/・examples/plugins/example/{名前}/ と同じ並び。
+# cdylib のものを cargo xtask wasm が WASM にする)
+members = ["crates/core", "crates/compose", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "crates/xtask", "plugins-src/*/*"]
+# ルートで cargo build / cargo test したときに全クレートを対象にする (無いとルートのアプリだけになる)。xtask だけ外す
+default-members = [".", "crates/core", "crates/compose", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "plugins-src/*/*"]
 
 [workspace.dependencies]
 ibgm-core = { path = "crates/core" }
@@ -16,13 +17,9 @@ ibgm-compose = { path = "crates/compose" }
 ibgm-player = { path = "crates/player" }
 ibgm-sdk = { path = "crates/sdk" }
 ibgm-dsp = { path = "crates/dsp" }
-ibgm-fx = { path = "crates/fx" }
 ibgm-osc = { path = "crates/osc" }
-ibgm-synth = { path = "crates/synth" }
 ibgm-transitions = { path = "crates/transitions" }
-fx-hardclip = { path = "crates/plugins/fx-hardclip" }
-inst-fm4 = { path = "crates/plugins/inst-fm4" }
-dj-brake = { path = "crates/plugins/dj-brake" }
+dj-brake = { path = "plugins-src/builtin/brake" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.0.0"
 
