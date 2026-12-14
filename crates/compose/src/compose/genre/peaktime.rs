@@ -407,6 +407,7 @@ pub(crate) fn level_rumble(s: &mut Score) {
             octave: 0,
             follow: Follow::None,
             param: None,
+            ahead: 0.0,
         }];
         if t.name == "kick" {
             t.volume = 0.0;

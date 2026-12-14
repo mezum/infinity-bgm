@@ -1023,6 +1023,7 @@ pub(super) fn solo_pcm(
         octave,
         follow,
         param: None,
+        ahead: 0.0,
     }];
     let mut x = s.clone();
     x.bars = 3;
@@ -2098,6 +2099,7 @@ pub(super) fn track_riff(s: &Score, name: &str, kick: bool) -> Option<Vec<f32>> 
             .octave,
         follow: Follow::None,
         param: None,
+        ahead: 0.0,
     }];
     let mut tracks = vec![];
     if kick {
@@ -2111,6 +2113,7 @@ pub(super) fn track_riff(s: &Score, name: &str, kick: bool) -> Option<Vec<f32>> 
             octave: 0,
             follow: Follow::None,
             param: None,
+            ahead: 0.0,
         }];
         tracks.push(k);
     }
@@ -2172,6 +2175,7 @@ pub(super) fn track_feats(s: &Score, names: &[&str]) -> Option<LeadFeats> {
             octave: o,
             follow: Follow::None,
             param: None,
+            ahead: 0.0,
         }];
         x.tracks.push(t);
     }

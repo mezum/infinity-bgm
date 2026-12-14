@@ -24,6 +24,7 @@ fn phrase(tracks: &[(Track, i32)]) -> Vec<f32> {
                 octave: *oct,
                 follow: Follow::None,
                 param: None,
+                ahead: 0.0,
             }];
             t
         })

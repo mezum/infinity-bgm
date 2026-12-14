@@ -470,6 +470,8 @@ pub(crate) fn check(d: &GenreDef) -> Result<(), String> {
 fn known_names() -> std::collections::HashSet<&'static str> {
     let mut k: std::collections::HashSet<&str> =
         crate::compose::PATTERNS.iter().map(|x| x.0).collect();
+    k.extend(crate::compose::backing::CHORDS.iter().map(|x| x.0));
+    k.extend(crate::compose::backing::ARPS.iter().map(|x| x.0));
     for g in crate::GENRES.iter().filter_map(|g| builtin(g.name())) {
         let r = &g.rhythm;
         k.extend(

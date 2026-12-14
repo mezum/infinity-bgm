@@ -412,6 +412,7 @@ fn timbre_of(s: &Score, track: &str) -> Option<Timbre> {
         octave,
         follow,
         param: None,
+        ahead: 0.0,
     }];
     let mut x = s.clone();
     x.bars = 3;
@@ -628,6 +629,7 @@ fn euro_lead_report() {
             octave: 0,
             follow: Follow::None,
             param: None,
+            ahead: 0.0,
         }];
         let mut x = one_score("{type: synth}", LEAD_PHRASE, 3);
         x.tracks = vec![t];

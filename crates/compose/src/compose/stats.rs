@@ -359,8 +359,8 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
                         tie,
                         vel,
                     } => {
-                        let (root, scale) = cx.key(b);
-                        let chord = cx.chord(b);
+                        let (root, scale) = cx.key(b + p.ahead);
+                        let chord = cx.chord(b + p.ahead);
                         let pt = pitches[0];
                         let midi = match pt {
                             Pitch::Hit => 60,
@@ -439,10 +439,12 @@ pub(crate) fn chord_voicings(s: &Score, track: &str) -> Vec<(f64, Vec<i32>)> {
                     Token::Rest { dur } => b += dur,
                     Token::Note { pitches, dur, .. } => {
                         if pitches.len() > 1 {
-                            let (root, scale) = cx.key(b);
+                            let (root, scale) = cx.key(b + p.ahead);
                             let mut v: Vec<i32> = pitches
                                 .iter()
-                                .map(|&pt| degree_to_midi(pt, root, scale, cx.chord(b), tf))
+                                .map(|&pt| {
+                                    degree_to_midi(pt, root, scale, cx.chord(b + p.ahead), tf)
+                                })
                                 .collect();
                             v.sort();
                             out.push((b, v));

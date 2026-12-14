@@ -446,6 +446,7 @@ pub(super) fn approach(b: &mut Builder, p: &Plan, track: &str, last: u32, tgt: O
             octave,
             follow,
             param: None,
+            ahead: 0.0,
         },
     );
 }
@@ -474,15 +475,6 @@ pub(super) const ACCENTS: &[(&str, &str, &str)] = &[
     ),
     // 後半 2 拍を抜く (次の頭を際立たせる)
     ("stop", "x:4 x .:2", "C:8 .:8 C:8 .:8 .:2"),
-];
-
-/// コード楽器のパターン (1 小節) と和音の積み方
-const CHORD_CLIPS: &[(&str, &str)] = &[
-    ("stab", "[1 3 5 7]"),
-    ("stab_off", "[1 3 5 7]"),
-    ("gate", "[1 3 5]"),
-    ("pluck", "[1 3 5 8]"),
-    ("brass", "[1 3 5]"),
 ];
 
 /// 展開の直前 (セクションの最後の小節) とループの直前 (8 / 4 小節ブロックの最後の小節) で、4 つ打ちのキックと
@@ -558,11 +550,15 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
                         .find(|c| c.param.is_none() && c.at.bar <= bar && bar < c.at.bar + c.loops)
                 })
                 .map(|c| c.clip.clone());
+            let cur = cur.filter(|c| super::backing::ACCENT_CHORDS.contains(&c.as_str()));
             if let Some((cname, voicing)) =
-                cur.and_then(|c| CHORD_CLIPS.iter().find(|x| x.0 == c).copied())
+                cur.and_then(|c| super::backing::voicing(b, &c).map(|v| (c, v)))
             {
-                let name = b.notes(&format!("acc_{kind}_{cname}"), &chord.replace('C', voicing));
-                b.replace_bar("chords", bar, &name, &[cname]);
+                let name = b.notes(
+                    &format!("acc_{kind}_{cname}"),
+                    &chord.replace('C', &voicing),
+                );
+                b.replace_bar("chords", bar, &name, &[&cname]);
             }
         }
     }

@@ -2654,6 +2654,7 @@ pub(super) fn stereo(b: &mut Builder, p: &Plan) {
             octave: 0,
             follow: Follow::None,
             param: Some("fx.width.amount".into()),
+            ahead: 0.0,
         });
     }
 }

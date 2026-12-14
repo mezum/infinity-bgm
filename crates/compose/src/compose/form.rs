@@ -852,6 +852,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                         octave,
                         follow,
                         param: None,
+                        ahead: 0.0,
                     },
                 );
                 // フィルの尾はドロップの頭で切る (尾の長いキック (melodicdubstep) は 2 拍後も鳴り、ドロップの頭を濁らせる)。

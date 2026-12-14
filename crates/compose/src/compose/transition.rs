@@ -301,6 +301,7 @@ fn orch_clip(b: &mut Builder, name: &str, text: &str, bar: u32) {
             octave: 0,
             follow: Follow::Chord,
             param: None,
+            ahead: 0.0,
         },
     );
 }
@@ -350,6 +351,7 @@ pub(super) fn fx_at(b: &mut Builder, fx: Fx, bar: u32, beats: f64) {
             octave: 0,
             follow,
             param: None,
+            ahead: 0.0,
         },
     );
 }

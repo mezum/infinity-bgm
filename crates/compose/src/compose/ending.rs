@@ -216,6 +216,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
                     octave: octave + p.bass_oct_at(i, k),
                     follow: Follow::None,
                     param: None,
+                    ahead: 0.0,
                 },
             ),
             _ => b.place(
@@ -228,6 +229,7 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
                     octave,
                     follow,
                     param: None,
+                    ahead: 0.0,
                 },
             ),
         }
