@@ -550,7 +550,15 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
                         .find(|c| c.param.is_none() && c.at.bar <= bar && bar < c.at.bar + c.loops)
                 })
                 .map(|c| c.clip.clone());
-            let cur = cur.filter(|c| super::backing::ACCENT_CHORDS.contains(&c.as_str()));
+            // バッキングを定義したジャンルは、和音の型すべて (9 度を積んだ型は除く: 9 度を差し替える
+            // `deephouse::safe_ninths` が名前で探すため) に掛ける
+            let all = p.genre.backing.is_some();
+            let cur = cur.filter(|c| {
+                super::backing::ACCENT_CHORDS.contains(&c.as_str())
+                    || (all
+                        && !c.starts_with("fill")
+                        && super::backing::voicing(b, c).is_some_and(|v| !v.contains('9')))
+            });
             if let Some((cname, voicing)) =
                 cur.and_then(|c| super::backing::voicing(b, &c).map(|v| (c, v)))
             {

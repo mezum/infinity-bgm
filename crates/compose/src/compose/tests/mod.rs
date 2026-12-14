@@ -7,6 +7,7 @@
 //! - 曲全体を描画する重いテストは `render/` (`--skip tests::render` で作曲だけ、`IBGM_GENRES` でジャンルを絞る)
 //! - 譜面のダイジェスト (`digest.rs`、`digest/<ジャンル>.txt`) で、変更がどのジャンルのどのパートを変えたかを見る
 
+mod backing;
 mod common;
 mod digest;
 mod expression;

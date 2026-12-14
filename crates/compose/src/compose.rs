@@ -462,11 +462,14 @@ pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) 
         .map(|v| v.iter().map(|x| x.1).collect())
         .collect();
     plan.peaks = peaks(&plan, &mel);
+    plan.melody = backing::melody(&mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
     if let Some(f) = genre.hooks.arranged {
         f(&mut b, &plan);
     }
+    // バッキングのリズムの型・鳴らし方・メロディとの関係 (ジャンルの `backing`。無ければ何もしない)
+    backing::apply(&mut b, &plan);
     layer_low(&mut b, &plan);
     harmonize(&b, &plan, &harm, &mut mel);
     chop_euro(&plan, &harm, &mut mel);
@@ -1120,6 +1123,8 @@ pub(crate) struct Plan {
     kit: Kit,
     /// ドロップ (開始小節) ごとのメロディの最高音の小節
     peaks: BTreeMap<u32, u32>,
+    /// 主旋律の音の (頭, 終わり) (曲頭からの拍。バッキングのキメ・合いの手・食いの判定用。編曲の直前に載せる)
+    melody: Vec<(f64, f64)>,
     /// 最後のドロップで主題を崩して上がったか ([`climb_last_drop`])
     climbed: bool,
     /// エネルギーカーブの型 (form.rs。集計用)
@@ -1635,6 +1640,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
         genre,
         seed,
         peaks: BTreeMap::new(),
+        melody: vec![],
         climbed: false,
         arc,
         intro,

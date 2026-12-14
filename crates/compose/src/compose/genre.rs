@@ -146,6 +146,8 @@ pub struct GenreDef {
     pub(crate) transition: TransitionDef,
     /// ジャンルのファイルが持つ手続き (None は系統の既定)
     pub(crate) hooks: Hooks,
+    /// バッキングのリズムの型・鳴らし方・メロディとの関係 (backing.rs。None は今までの型のまま)
+    pub(crate) backing: Option<&'static super::backing::BackingDef>,
 }
 
 impl GenreDef {
@@ -175,6 +177,7 @@ impl GenreDef {
         arrange: ArrangeDef::DEFAULT,
         transition: TransitionDef::DEFAULT,
         hooks: Hooks::NONE,
+        backing: None,
     };
 }
 

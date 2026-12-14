@@ -4,7 +4,9 @@
 //! - アルペジオ [`ARPS`]: 度数の周期 × 音価から [`arp_text`] で 1 小節の clip を作る。既存の名前 (`arp_up` など) は
 //!   今までと同じ音符の列になる。
 
-use super::Builder;
+use super::{Builder, Plan, Rng};
+use crate::score::{Follow, Placement, Pos, SectionKind, Token};
+use std::collections::BTreeMap;
 
 /// 和音の型 (follow: chord)。展開の直前のリズム変化 ([`super::rhythm::accents`]) の対象は [`ACCENT_CHORDS`]
 pub(super) const CHORDS: &[(&str, &str)] = &[
@@ -83,10 +85,15 @@ pub(super) const ARPS: &[(&str, &[&str], u32)] = &[
     ("arp_sw8", &["1", "3", "5", "8", "10", "8", "5", "3"], 8),
 ];
 
-/// 度数の周期を音価 `rate` (16 = 16 分、8 = 8 分) で 1 小節に並べた clip の文字列
+/// 度数の周期を音価 `rate` (1 小節の音の数。16 = 16 分、8 = 8 分、12 = 8 分 3 連) で 1 小節に並べた clip の文字列
 pub(super) fn arp_text(cycle: &[&str], rate: u32) -> String {
     let notes: Vec<&str> = cycle.iter().copied().cycle().take(rate as usize).collect();
-    format!("{}:{rate} {}", notes[0], notes[1..].join(" "))
+    let dur = if rate == 12 {
+        "8t".into()
+    } else {
+        rate.to_string()
+    };
+    format!("{}:{dur} {}", notes[0], notes[1..].join(" "))
 }
 
 /// 型の表の clip を登録する (編曲の最初に)
@@ -114,4 +121,643 @@ pub(super) fn voicing(b: &Builder, clip: &str) -> Option<String> {
         )),
         _ => None,
     })
+}
+
+// ---------------------------------------------------------------------------
+// 型 × 鳴らし方 × メロディとの関係 (ジャンルの `backing`。docs/backing.md 5 章)
+// ---------------------------------------------------------------------------
+
+/// 鳴らし方
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Voicing {
+    /// 型の音の頭ごとに和音 (元の clip の積み方のまま)
+    Block,
+    /// 型の音の頭ごとに構成音を 1 音ずつ下から順に (ブロークンコード。follow: chord_scale)
+    Spread,
+    /// 1・3 拍の頭に低音 (根音と 5 度を交互)、それ以外の頭に中音域の和音 `[3 5 8]` (follow: chord)。
+    /// ヴァース・ドロップでは 1 ブロック (4 小節) だけ使い、そこはベースを止めて低音を持つ
+    Stride,
+}
+
+/// ((型の名前 ([`TYPES`]。[`KEEP`] はジャンルの元の型のまま), 鳴らし方), 重み)
+pub(crate) type Choices = &'static [((&'static str, Voicing), f64)];
+
+/// ジャンルのバッキングの定義 ([`super::GenreDef::backing`])。型はセクションの種類ごとに曲で 1 つ引き、
+/// 2 回目以降のドロップは 3 割で引き直す
+#[derive(Debug)]
+pub(crate) struct BackingDef {
+    /// ヴァース (落ちサビ・A メロを含む)・ドロップ・ブレイクの型と鳴らし方 (空は元のまま)。ブレイクは元が和音を
+    /// 置かないので、曲の最初の和音の積み方で新しく置く
+    pub(crate) verse: Choices,
+    pub(crate) drop: Choices,
+    pub(crate) brk: Choices,
+    /// キメ (メロディの音の頭をなぞる) と合いの手 (メロディの 1 拍以上の休みに短く入る) の重み。どちらかが正なら、
+    /// 和音の小節の [`MELODY_SHARE`] の割合を差し替える
+    pub(crate) kime: f64,
+    pub(crate) answer: f64,
+    /// コードが変わる小節線の前の 8 分 / 16 分で次のコードを食う確率 (小節ごと)
+    pub(crate) anticipate: f64,
+    /// アルペジオの ((周期の名前 [`ORDERS`], 音価 (16・8・12 = 8 分 3 連)), 重み)。空なら変えない
+    pub(crate) arp: &'static [((&'static str, u32), f64)],
+    /// 16 分 / 8 分のスウィングを掛けるバッキングのトラック (量は曲で 1 つ。sound::groove)
+    pub(crate) swing: &'static [&'static str],
+    pub(crate) swing8: &'static [&'static str],
+}
+
+impl BackingDef {
+    /// 既定値 (何も変えない)
+    pub(crate) const DEFAULT: BackingDef = BackingDef {
+        verse: &[],
+        drop: &[],
+        brk: &[],
+        kime: 0.0,
+        answer: 0.0,
+        anticipate: 0.0,
+        arp: &[],
+        swing: &[],
+        swing8: &[],
+    };
+}
+
+/// ジャンルの表にスウィングが無いときの量 (/128。8 分の中の 1 つ目の 16 分の長さ。55〜56 %)
+pub(crate) const SWING: &[f64] = &[35.0, 36.0];
+
+/// 元の型のまま
+pub(crate) const KEEP: &str = "keep";
+
+/// キメ・合いの手にする小節の割合 (和音の小節に対して。曲ごとにこの範囲で引く)
+pub(crate) const MELODY_SHARE: (f64, f64) = (0.1, 0.2);
+
+/// 型: (名前, 16 分の表)。x = 音の頭、- = 前の音を伸ばす、. = 休み、| = 小節の区切り (2 小節の型は
+/// セクションの中で 1 小節目・2 小節目を交互に)。16 分と 8 分の頭だけで書く (スウィングが掛かるように)
+pub(crate) const TYPES: &[(&str, &str)] = &[
+    // 8 分の裏 / 裏 + 最後の 16 分の押し
+    ("off8", "..x-..x-..x-..x-"),
+    ("offpush", "..x-..x-..x-...x"),
+    // 3+3+2 を 2 回 / 付点 8 分 (3+3+3+3+2+2)
+    ("stab332", "x-.x-.x-x-.x-.x-"),
+    ("dot8", "x-.x-.x-.x-.x-x-"),
+    // 1 拍目 + 2 拍目の裏 (チャールストン) / 2・4 拍 (スカンク)
+    ("charleston", "x-....x-........"),
+    ("skank", "....x-......x-.."),
+    // 2 分 / 全音符 / 8 分の刻み / 16 分のチョップ (ゲート)
+    ("half", "x-------x-------"),
+    ("whole", "x---------------"),
+    ("eighth", "x-x-x-x-x-x-x-x-"),
+    ("chop16", "xxxxxxxxxxxxxxxx"),
+    // future bass のリード役のスタブ
+    ("fb_lead", "x.x..x.x..x.x.x."),
+    // 2 小節の問いと答え: 押し / テックハウスの 1 発 / 呼びかけと応え
+    ("push2", "......x-........|..x-......x-...x"),
+    ("tech_one", "..x.............|..........x....."),
+    ("call2", "x-.x-.x-........|..x-..x-..x-x-.."),
+    // ストライド (鳴らし方 Stride 用): 4 分 (低音・和音・低音・和音) / 8 分 (低音・和音 3 つ × 2)
+    ("stride", "x---x---x---x---"),
+    ("stride8", "x-x-x-x-x-x-x-x-"),
+];
+
+/// アルペジオの周期 (度数。follow: chord → 単音なので chord_scale)。`random` は曲ごとに構成音を 6 つ並べる
+pub(crate) const ORDERS: &[(&str, &[&str])] = &[
+    ("up", &["1", "3", "5", "8"]),
+    ("down", &["8", "5", "3", "1"]),
+    ("updown", &["1", "3", "5", "8", "5", "3"]),
+    ("pedal", &["1", "5", "1", "8", "1", "5", "1", "3"]),
+    ("oct", &["1", "8", "5", "8"]),
+    // 3 音の周期 (16 分の 4 つ組とずれて回るポリリズム)
+    ("three", &["1", "5", "8"]),
+    // 2 オクターブ (8 を超える度数 10・12)
+    ("wide", &["1", "5", "8", "10", "12", "10", "8", "5"]),
+    ("random", &[]),
+];
+
+/// 主旋律の音の (頭, 終わり) (曲頭からの拍)
+pub(super) fn melody(mel: &super::Mel) -> Vec<(f64, f64)> {
+    const TRACKS: &[&str] = &["lead", "riff", "lead_alt", "keys", "vox"];
+    let tpb = (super::melody::S16 * 4) as f64;
+    let mut v: Vec<(f64, f64)> = mel
+        .tracks
+        .iter()
+        .filter(|(n, _)| TRACKS.contains(n))
+        .flat_map(|(_, mt)| mt.notes.iter())
+        .map(|n| (n.start as f64 / tpb, (n.start + n.len) as f64 / tpb))
+        .collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    v
+}
+
+/// 1 小節の型の表 (16 文字) を clip の文字列に。和音の積み方 `v` は構成音の文字列
+pub(crate) fn bar_text(steps: &str, mode: Voicing, v: &[String]) -> String {
+    let cs: Vec<char> = steps.chars().collect();
+    // 16 分の連打は強さを抑える (音数が増えても音量を上げない)
+    let vel = if cs.iter().filter(|&&c| c == 'x').count() > 8 {
+        "@80"
+    } else {
+        ""
+    };
+    let chord = format!("[{}]", v.join(" "));
+    let (mut out, mut i, mut k) = (vec![], 0, 0);
+    while i < cs.len() {
+        let mut l = 1;
+        if cs[i] == 'x' {
+            while i + l < cs.len() && cs[i + l] == '-' {
+                l += 1;
+            }
+            let pitch = match mode {
+                Voicing::Block => chord.clone(),
+                Voicing::Spread => v[k % v.len()].clone(),
+                Voicing::Stride if i % 8 == 0 => (if i == 0 { "1," } else { "5," }).into(),
+                Voicing::Stride => "[3 5 8]".into(),
+            };
+            out.push(format!("{pitch}:{}b{vel}", l as f64 / 4.0));
+            k += 1;
+        } else {
+            while i + l < cs.len() && cs[i + l] != 'x' {
+                l += 1;
+            }
+            out.push(format!(".:{}b", l as f64 / 4.0));
+        }
+        i += l;
+    }
+    out.join(" ")
+}
+
+/// 1 小節の和音の配置の素 (積み方と、元の配置の変換)
+#[derive(Clone)]
+struct Slot {
+    voicing: Vec<String>,
+    follow: Follow,
+    octave: i32,
+    transpose: i32,
+    /// 元の clip (ブレイクに新しく置く小節は None)
+    clip: Option<String>,
+}
+
+/// 作り直す小節 (型の表, 鳴らし方, clip の名前の頭)
+#[derive(Clone)]
+struct Gen {
+    steps: String,
+    mode: Voicing,
+    tag: String,
+}
+
+fn type_steps(name: &str, i: usize) -> String {
+    let t = TYPES
+        .iter()
+        .find(|x| x.0 == name)
+        .unwrap_or_else(|| panic!("backing の型 {name} がありません"))
+        .1;
+    let bars: Vec<&str> = t.split('|').collect();
+    bars[i % bars.len()].into()
+}
+
+/// バッキングを作り直す (編曲の後、ジャンルの `arranged` の後。ジャンルの `backing` が無ければ何もしない)。
+/// 和音のトラック (`chords`) の小節頭からの 1 小節の型の配置を、セクションの種類ごとに引いた型 × 鳴らし方に替え、
+/// 曲の 1〜2 割の小節をキメ・合いの手にし、コードの変わり目の前で次のコードを食う音を足す。アルペジオ (`arp`) の
+/// 既存の型 ([`ARPS`]) は生成器で引いた周期 × 音価に替える。乱数はすべて専用の系列 (`backing-*`)
+pub(super) fn apply(b: &mut Builder, p: &Plan) {
+    let Some(d) = p.genre.backing else {
+        return;
+    };
+    arps(b, p, d);
+    let Some(ti) = b.tracks.iter().position(|t| t.name == "chords") else {
+        return;
+    };
+    // 1. 小節頭からの 1 小節の和音の配置を小節ごとに分ける (キメ・フィル・展開の直前の変化は残す)
+    let mut slots: BTreeMap<u32, Slot> = BTreeMap::new();
+    let mut rest = vec![];
+    for pl in b.tracks[ti].clips.clone() {
+        let one_bar = b
+            .clips
+            .get(&pl.clip)
+            .is_some_and(|c| (c.body_len() - 4.0).abs() < 1e-9);
+        let v = voicing(b, &pl.clip);
+        let main = pl.param.is_none()
+            && pl.at.beat == 1.0
+            && pl.ahead == 0.0
+            && one_bar
+            && !pl.clip.starts_with("fill")
+            && !pl.clip.starts_with("acc_")
+            && !pl.clip.ends_with("kime");
+        match v {
+            Some(v) if main => {
+                let voicing = v[1..v.len() - 1].split(' ').map(String::from).collect();
+                let s = Slot {
+                    voicing,
+                    follow: pl.follow,
+                    octave: pl.octave,
+                    transpose: pl.transpose,
+                    clip: Some(pl.clip.clone()),
+                };
+                for k in 0..pl.loops {
+                    slots.insert(pl.at.bar + k, s.clone());
+                }
+            }
+            _ => rest.push(pl),
+        }
+    }
+    let Some(first) = slots.values().next().cloned() else {
+        return;
+    };
+    // 2. セクションごとの型 × 鳴らし方
+    let mut todo: BTreeMap<u32, Gen> = BTreeMap::new();
+    let mut stride: Vec<u32> = vec![];
+    let mut drops = 0;
+    for s in &p.secs {
+        let kind = s.kind();
+        let ch = match kind {
+            SectionKind::Verse => d.verse,
+            SectionKind::Drop => d.drop,
+            SectionKind::Break => d.brk,
+            _ => &[],
+        };
+        if ch.is_empty() {
+            continue;
+        }
+        let mut pick = *Rng::new(p.seed, &format!("backing-{kind:?}")).weighted(ch);
+        if kind == SectionKind::Drop {
+            drops += 1;
+            let mut r = Rng::new(p.seed, &format!("backing{}", s.at));
+            if drops > 1 && r.chance(0.3) {
+                pick = *r.weighted(ch);
+            }
+        }
+        let (name, mode) = pick;
+        if name == KEEP {
+            continue;
+        }
+        if kind == SectionKind::Break {
+            for bar in (s.at..s.end()).filter(|&x| p.kime != Some(x)) {
+                slots.entry(bar).or_insert(Slot {
+                    clip: None,
+                    ..first.clone()
+                });
+            }
+        }
+        let mut bars: Vec<u32> = (s.at..s.end()).filter(|x| slots.contains_key(x)).collect();
+        if mode == Voicing::Stride {
+            // ブレイクはセクション全体、ほかは最初の 4 小節そろったブロックだけ。ベース (転調の前の準備の根音・
+            // ブリッジの 2 分を含む) を止められなければ使わない
+            let blk = if kind == SectionKind::Break {
+                Some((s.at, s.end()))
+            } else {
+                (s.at..s.end())
+                    .step_by(4)
+                    .find(|&a| (a..a + 4).all(|x| x < s.end() && slots.contains_key(&x)))
+                    .map(|a| (a, a + 4))
+            };
+            bars = match blk {
+                Some((a, e)) if ["bass", "sub"].iter().all(|t| cut(b, t, a, e, true)) => {
+                    for t in ["bass", "sub"] {
+                        cut(b, t, a, e, false);
+                    }
+                    bars.into_iter().filter(|x| (a..e).contains(x)).collect()
+                }
+                _ => vec![],
+            };
+        }
+        for (i, &bar) in bars.iter().enumerate() {
+            todo.insert(
+                bar,
+                Gen {
+                    steps: type_steps(name, i),
+                    mode,
+                    tag: format!(
+                        "{name}{}",
+                        if type_steps(name, 1) == type_steps(name, 0) {
+                            String::new()
+                        } else {
+                            ["a", "b"][i % 2].into()
+                        }
+                    ),
+                },
+            );
+            if mode == Voicing::Stride {
+                stride.push(bar);
+            }
+        }
+    }
+    // 3. キメ・合いの手 (和音の小節の 1〜2 割)
+    if d.kime + d.answer > 0.0 {
+        let mut rng = Rng::new(p.seed, "backing-melody");
+        let mut cand: Vec<u32> = slots
+            .keys()
+            .copied()
+            .filter(|x| !stride.contains(x) && in_kinds(p, *x))
+            .collect();
+        let share = MELODY_SHARE.0 + (MELODY_SHARE.1 - MELODY_SHARE.0) * rng.f();
+        let mut n = (cand.len() as f64 * share).round() as usize;
+        let w = [("kime", d.kime), ("ans", d.answer)];
+        while n > 0 && !cand.is_empty() {
+            let bar = cand.swap_remove(rng.below(cand.len()));
+            let first = *rng.weighted(&w);
+            let steps = [first, if first == "kime" { "ans" } else { "kime" }]
+                .into_iter()
+                .filter(|k| w.iter().any(|x| x.0 == *k && x.1 > 0.0))
+                .find_map(|k| {
+                    let s = if k == "kime" {
+                        kime_steps(p, bar)
+                    } else {
+                        answer_steps(p, bar)
+                    };
+                    s.map(|s| (k, s))
+                });
+            if let Some((k, steps)) = steps {
+                todo.insert(
+                    bar,
+                    Gen {
+                        tag: format!("{k}_{steps}"),
+                        steps,
+                        mode: Voicing::Block,
+                    },
+                );
+                n -= 1;
+            }
+        }
+    }
+    // 4. 食い: 作り直した小節で、次の小節のコードが変わり、メロディが休んでいる最後の 8 分 (ベースが鳴っていれば 16 分)
+    let mut ants: Vec<(u32, usize)> = vec![];
+    if d.anticipate > 0.0 {
+        let mut rng = Rng::new(p.seed, "backing-ant");
+        let bars: Vec<u32> = todo.keys().copied().collect();
+        for bar in bars {
+            let g = &todo[&bar];
+            if g.mode == Voicing::Stride
+                || g.tag.starts_with("kime_")
+                || g.tag.starts_with("ans_")
+                || !slots.contains_key(&(bar + 1))
+                || p.mod_at(bar + 1).is_some()
+                || (bar as usize) >= p.chords.len()
+            {
+                continue;
+            }
+            let cur = p.chords[bar as usize - 1].split_whitespace().last();
+            let next = p.chords[bar as usize].split_whitespace().next();
+            let end = bar as f64 * 4.0;
+            if cur == next || !silent(&p.melody, end - 0.5, end) || !rng.chance(d.anticipate) {
+                continue;
+            }
+            let step = if sounding(b, "bass", end - 0.5, end) {
+                15
+            } else {
+                14
+            };
+            let g = todo.get_mut(&bar).unwrap();
+            g.steps = format!("{}{}", &g.steps[..step], ".".repeat(16 - step));
+            g.tag = format!("{}_a{step}", g.tag);
+            ants.push((bar, step));
+        }
+    }
+    // 5. 和音のトラックを組み直す
+    b.tracks[ti].clips = rest;
+    for (&bar, s) in &slots {
+        let (clip, follow) = match todo.get(&bar) {
+            Some(g) => {
+                let vid = s.voicing.join("-");
+                let mode = ["b", "s", "t"][g.mode as usize];
+                let name = format!("bk_{}_{mode}_{vid}", g.tag);
+                let name = b.notes(&name, &bar_text(&g.steps, g.mode, &s.voicing));
+                let follow = match g.mode {
+                    Voicing::Block => s.follow,
+                    Voicing::Spread => Follow::ChordScale,
+                    Voicing::Stride => Follow::Chord,
+                };
+                (name, follow)
+            }
+            None => match &s.clip {
+                Some(c) => (c.clone(), s.follow),
+                None => continue,
+            },
+        };
+        b.place(
+            "chords",
+            Placement {
+                clip,
+                at: Pos::bar(bar),
+                loops: 1,
+                transpose: s.transpose,
+                octave: s.octave,
+                follow,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
+    for (bar, step) in ants {
+        let s = &slots[&bar];
+        let len = (16 - step) as f64 / 4.0;
+        let name = format!("fill_ant{step}_{}", s.voicing.join("-"));
+        let text = format!(".:{}b [{}]:{len}b", step as f64 / 4.0, s.voicing.join(" "));
+        let clip = b.notes(&name, &text);
+        b.place(
+            "chords",
+            Placement {
+                clip,
+                at: Pos::bar(bar),
+                loops: 1,
+                transpose: s.transpose,
+                octave: s.octave,
+                follow: s.follow,
+                param: None,
+                ahead: len,
+            },
+        );
+    }
+}
+
+/// 小節がバッキングを作り直すセクション (ヴァース・ドロップ・ブレイク) にあるか
+fn in_kinds(p: &Plan, bar: u32) -> bool {
+    p.secs.iter().any(|s| {
+        s.at <= bar
+            && bar < s.end()
+            && matches!(
+                s.kind(),
+                SectionKind::Verse | SectionKind::Drop | SectionKind::Break
+            )
+    })
+}
+
+/// メロディが [from, to) 拍で鳴っていないか
+fn silent(mel: &[(f64, f64)], from: f64, to: f64) -> bool {
+    !mel.iter().any(|&(s, e)| s < to - 1e-9 && e > from + 1e-9)
+}
+
+/// 小節のメロディの音の頭 (16 分の位置、重複なし)
+fn onsets(p: &Plan, bar: u32) -> Vec<usize> {
+    let a = (bar - 1) as f64 * 4.0;
+    let mut v: Vec<usize> = p
+        .melody
+        .iter()
+        .filter(|x| x.0 >= a - 1e-9 && x.0 < a + 4.0 - 1e-9)
+        .map(|x| (((x.0 - a) * 4.0).round() as usize).min(15))
+        .collect();
+    v.dedup();
+    v
+}
+
+/// キメ: メロディの音の頭 (3 つ以上) に和音を当てる (長さは次の頭までか 8 分の短い方)
+fn kime_steps(p: &Plan, bar: u32) -> Option<String> {
+    let on = onsets(p, bar);
+    if on.len() < 3 {
+        return None;
+    }
+    let mut s = vec!['.'; 16];
+    for (i, &o) in on.iter().enumerate() {
+        let next = on.get(i + 1).copied().unwrap_or(16);
+        s[o] = 'x';
+        for c in s.iter_mut().take(next.min(o + 2)).skip(o + 1) {
+            *c = '-';
+        }
+    }
+    Some(s.into_iter().collect())
+}
+
+/// 合いの手: メロディのある小節で、1 拍以上の休み (16 分 4 つ以上) の頭から 16 分の短い和音を 2〜3 発
+fn answer_steps(p: &Plan, bar: u32) -> Option<String> {
+    let a = (bar - 1) as f64 * 4.0;
+    if silent(&p.melody, a, a + 4.0) {
+        return None;
+    }
+    let free: Vec<bool> = (0..16)
+        .map(|i| silent(&p.melody, a + i as f64 / 4.0, a + (i + 1) as f64 / 4.0))
+        .collect();
+    let mut s = vec!['.'; 16];
+    let mut i = 0;
+    let mut any = false;
+    while i < 16 {
+        let mut j = i;
+        while j < 16 && free[j] {
+            j += 1;
+        }
+        if j - i >= 4 {
+            for k in [i, i + 2, i + 3]
+                .into_iter()
+                .filter(|&k| k < j && (k < i + 3 || j - i >= 6))
+            {
+                s[k] = 'x';
+            }
+            any = true;
+        }
+        i = j.max(i + 1);
+    }
+    any.then(|| s.into_iter().collect())
+}
+
+/// トラックの音が [from, to) 拍で鳴っているか (曲頭からの拍)
+fn sounding(b: &Builder, track: &str, from: f64, to: f64) -> bool {
+    let Some(t) = b.tracks.iter().find(|t| t.name == track) else {
+        return false;
+    };
+    t.clips.iter().filter(|pl| pl.param.is_none()).any(|pl| {
+        let c = &b.clips[&pl.clip];
+        let Some(seq) = &c.notes else { return false };
+        let at = (pl.at.bar - 1) as f64 * 4.0 + pl.at.beat - 1.0;
+        (0..pl.loops).any(|k| {
+            let mut t = at + k as f64 * c.body_len() - c.pickup;
+            seq.0.iter().any(|tok| match tok {
+                Token::Note { dur, .. } => {
+                    let hit = t < to - 1e-9 && t + dur > from + 1e-9;
+                    t += dur;
+                    hit
+                }
+                Token::Rest { dur } => {
+                    t += dur;
+                    false
+                }
+                Token::Bar => false,
+            })
+        })
+    })
+}
+
+/// トラックの [from, to) 小節の音の配置を抜く (小節頭からの整数小節の clip を、型の区切りで割れるときだけ)。
+/// `dry` なら抜けるかだけを返す
+fn cut(b: &mut Builder, track: &str, from: u32, to: u32, dry: bool) -> bool {
+    let Some(ti) = b.tracks.iter().position(|t| t.name == track) else {
+        return true;
+    };
+    let mut out = vec![];
+    for pl in b.tracks[ti].clips.clone() {
+        let body = b.clips[&pl.clip].body_len();
+        let bb = (body / 4.0).round() as u32;
+        let end = pl.at.bar + pl.loops * bb.max(1);
+        if pl.param.is_some() || end <= from || pl.at.bar >= to {
+            out.push(pl);
+            continue;
+        }
+        if pl.at.beat != 1.0
+            || bb == 0
+            || (body - bb as f64 * 4.0).abs() > 1e-9
+            || (from > pl.at.bar && (from - pl.at.bar) % bb != 0)
+            || (to < end && (to - pl.at.bar) % bb != 0)
+        {
+            return false;
+        }
+        if from > pl.at.bar {
+            out.push(Placement {
+                loops: (from - pl.at.bar) / bb,
+                ..pl.clone()
+            });
+        }
+        if to < end {
+            out.push(Placement {
+                at: Pos::bar(to),
+                loops: (end - to) / bb,
+                ..pl.clone()
+            });
+        }
+    }
+    if !dry {
+        b.tracks[ti].clips = out;
+    }
+    true
+}
+
+/// アルペジオの既存の型 ([`ARPS`]) の配置を、曲ごとに引いた周期 × 音価に替える (2 回目以降のドロップは 3 割で引き直す)
+fn arps(b: &mut Builder, p: &Plan, d: &BackingDef) {
+    if d.arp.is_empty() {
+        return;
+    }
+    let Some(ti) = b.tracks.iter().position(|t| t.name == "arp") else {
+        return;
+    };
+    let pick = |label: &str| *Rng::new(p.seed, label).weighted(d.arp);
+    let main = pick("backing-arp");
+    let mut drops = 0;
+    let mut by_sec: Vec<(u32, u32, (&str, u32))> = vec![];
+    for s in &p.secs {
+        let mut spec = main;
+        if s.kind() == SectionKind::Drop {
+            drops += 1;
+            if drops > 1 && Rng::new(p.seed, &format!("backing-arp{}", s.at)).chance(0.3) {
+                spec = pick(&format!("backing-arp-re{}", s.at));
+            }
+        }
+        by_sec.push((s.at, s.end(), spec));
+    }
+    let random: Vec<&str> = {
+        let mut r = Rng::new(p.seed, "backing-arp-random");
+        let tones = ["1", "3", "5", "8", "10"];
+        (0..6).map(|_| *r.pick(&tones)).collect()
+    };
+    for i in 0..b.tracks[ti].clips.len() {
+        let pl = &b.tracks[ti].clips[i];
+        if pl.param.is_some() || !ARPS.iter().any(|a| a.0 == pl.clip) {
+            continue;
+        }
+        let bar = pl.at.bar;
+        let Some(&(_, _, (order, rate))) = by_sec.iter().find(|x| x.0 <= bar && bar < x.1) else {
+            continue;
+        };
+        let cycle: &[&str] = if order == "random" {
+            &random
+        } else {
+            ORDERS
+                .iter()
+                .find(|x| x.0 == order)
+                .unwrap_or_else(|| panic!("アルペジオの周期 {order} がありません"))
+                .1
+        };
+        let name = b.notes(&format!("bka_{order}_{rate}"), &arp_text(cycle, rate));
+        b.tracks[ti].clips[i].clip = name;
+    }
 }
