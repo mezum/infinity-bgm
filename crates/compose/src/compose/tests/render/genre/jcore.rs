@@ -37,3 +37,72 @@ fn jcore_loudness() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// キックとベースの低域 (<120 Hz) の重なり: (濁り, ぶつかり) (dB)。ドロップの 4 つ打ちのキック (次のキックまで 3/4 拍以上) ごとに、
+/// 濁り = 裏 (キックの 1/2 拍後〜次のキック) のキックの低域 / ベースの低域、ぶつかり = 頭 (キックから 1/4 拍) のベースの低域 /
+/// キックの低域。キックとベースだけを描画する (ベースはキックを検出元にしたサイドチェイン込み)
+fn low_overlap(s: &crate::score::Score) -> (f64, f64) {
+    use crate::score::SectionKind;
+    let fpb = 48_000.0 * 60.0 / s.tempo[0].bpm;
+    let drops: Vec<(f64, f64)> = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop)
+        .map(|x| ((x.at - 1) as f64 * 4.0, (x.at - 1 + x.bars) as f64 * 4.0))
+        .collect();
+    let kicks: Vec<f64> = crate::compose::stats::expand(s, "kick")
+        .iter()
+        .map(|e| e.beat)
+        .collect();
+    let only = |name: &str, mute_kick: bool| {
+        let mut x = s.clone();
+        x.tracks.retain(|t| t.name == "kick" || t.name == name);
+        for t in x.tracks.iter_mut() {
+            if t.name == "kick" && mute_kick {
+                t.volume = 0.0;
+            }
+        }
+        let pcm = crate::render(&x).unwrap().pcm;
+        let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+        super::super::super::common::lowpass(&mono, 120.0)
+    };
+    let (k, b) = (only("kick", false), only("bass", true));
+    let e = |x: &[f32], a: f64, z: f64| {
+        let (a, z) = ((a * fpb) as usize, ((z * fpb) as usize).min(x.len()));
+        x[a.min(z)..z]
+            .iter()
+            .map(|v| (*v as f64).powi(2))
+            .sum::<f64>()
+    };
+    let (mut kt, mut bt, mut bh, mut kh) = (0.0, 0.0, 0.0, 0.0);
+    for w in kicks.windows(2) {
+        let (a, n) = (w[0], w[1]);
+        if n - a < 0.75 || !drops.iter().any(|d| a >= d.0 && n <= d.1) {
+            continue;
+        }
+        kt += e(&k, a + 0.5, n);
+        bt += e(&b, a + 0.5, n);
+        kh += e(&k, a, a + 0.25);
+        bh += e(&b, a, a + 0.25);
+    }
+    let db = |x: f64, y: f64| 10.0 * (x.max(1e-12) / y.max(1e-12)).log10();
+    (db(kt, bt), db(bh, kh))
+}
+
+/// J-core の低域 (ガバキック・ブレイクのキックとベース。`low_overlap`): 6 曲で、裏の濁り (キックの尾の低域 / ベースの低域) が
+/// +7 dB 以下 (キット bigroom の頃は +5〜+8 dB)、頭のぶつかり (ベース / キック) が -6 dB 以下
+#[test]
+fn jcore_low_end() {
+    if skip_genre(Genre::JCore) {
+        return;
+    }
+    let mut bad = vec![];
+    for seed in 1..=6 {
+        let (mud, clash) = low_overlap(&generate(Genre::JCore, seed, &Options::default()));
+        println!("seed {seed}: 濁り {mud:.1} dB / ぶつかり {clash:.1} dB");
+        if mud > 7.0 || clash > -6.0 {
+            bad.push(format!("seed {seed}: 濁り {mud:.1} / ぶつかり {clash:.1}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

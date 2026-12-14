@@ -4,6 +4,9 @@
 //! FM ベース・ブラス・リードをこのファイルの関数 (`fm_*`) で作る (パッドとロングトーンだけ既存のシンセ)。
 //! 構成はダンス系の文法で、ブレイクを FM エレピの主題、ドロップをブラスの裏打ちのスタブとベルのアルペジオの上の
 //! FM リードにする。ベースは 8 分裏 / 裏のオクターブ跳躍 (`bass_off_oct`) / ローリング
+//!
+//! 音色はパートごとの候補 (`BASS`・`CHORDS` など) から曲ごとに選び、fm4 の値を曲ごとに少し揺らす (`vary_fm`)。
+//! ドラムはガバキックの 4 つ打ち / ブレイクビーツ / 併用 (ヴァースだけブレイクビーツ) を曲ごとに選ぶ (`Drums`)
 
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
@@ -12,7 +15,7 @@ use super::{
     VaryDef,
 };
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
-use crate::compose::sound::{adsr, duck, fx, rave_orch, sidechain, synth};
+use crate::compose::sound::{adsr, drum, duck, fx, rave_orch, sidechain, synth};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -253,7 +256,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     hooks: Hooks {
         tracks: Some(tracks),
-        rework: None,
+        rework: Some(breakbeat),
         arranged: None,
         mixed: None,
         finish: None,
@@ -368,6 +371,160 @@ pub(crate) fn fm_lead() -> Instrument {
     )
 }
 
+/// DX のソリッドベース: (帰還の鋸歯 → 胴) + (比 2 の短い打撃 → 頭のアタック)。頭が硬く、すぐ落ち着く
+pub(crate) fn fm_bass_slap() -> Instrument {
+    fm("algo: 5, voices: 2, feedback: 0.6, \
+        op1_ratio: 1, op1_level: 0.5, op1_attack: 0.001, op1_decay: 0.08, op1_sustain: 0.15, op1_release: 0.05, \
+        op2_ratio: 1, op2_level: 1, op2_attack: 0.001, op2_decay: 0.5, op2_sustain: 0.7, op2_release: 0.04, \
+        op3_ratio: 2, op3_level: 0.5, op3_attack: 0.001, op3_decay: 0.08, op3_sustain: 0, op3_release: 0.03, \
+        op4_ratio: 1, op4_level: 0.5, op4_attack: 0.001, op4_decay: 0.25, op4_sustain: 0.4, op4_release: 0.04")
+}
+
+/// 丸いベース: 浅い変調の胴 + 1 オクターブ下のサイン + 薄い 2 倍 (オルガン寄りの太さ。鋸歯のざらつきは少ない)
+pub(crate) fn fm_bass_round() -> Instrument {
+    fm("algo: 7, voices: 2, feedback: 0.2, \
+        op1_ratio: 1, op1_level: 0.3, op1_attack: 0.001, op1_decay: 0.3, op1_sustain: 0.35, op1_release: 0.05, \
+        op2_ratio: 1, op2_level: 0.9, op2_attack: 0.001, op2_decay: 0.6, op2_sustain: 0.85, op2_release: 0.04, \
+        op3_ratio: 0.5, op3_level: 0.6, op3_attack: 0.001, op3_decay: 1, op3_sustain: 1, op3_release: 0.04, \
+        op4_ratio: 2, op4_level: 0.15, op4_attack: 0.001, op4_decay: 0.3, op4_sustain: 0.5, op4_release: 0.04")
+}
+
+/// FM ストリングス: 帰還の鋸歯を浅く掛けた 2 対を 10 セント弱ずらし、少し遅い立ち上がり + ビブラート
+/// (8 分のスタブでも頭が聞こえる長さ)
+pub(crate) fn fm_strings() -> Instrument {
+    fm(
+        "algo: 5, voices: 6, feedback: 0.35, key_scale: 0.3, vib_depth: 0.08, vib_rate: 5, \
+        op1_ratio: 1, op1_level: 0.35, op1_attack: 0.05, op1_decay: 0.5, op1_sustain: 0.7, op1_release: 0.2, \
+        op2_ratio: 1, op2_level: 1, op2_attack: 0.03, op2_decay: 0.6, op2_sustain: 0.9, op2_release: 0.2, \
+        op3_ratio: 1.005, op3_level: 0.3, op3_attack: 0.06, op3_decay: 0.5, op3_sustain: 0.7, op3_release: 0.2, \
+        op4_ratio: 1.005, op4_level: 0.9, op4_attack: 0.035, op4_decay: 0.6, op4_sustain: 0.9, op4_release: 0.2",
+    )
+}
+
+/// FM オルガン: 4 つともキャリア (比 1・2・3・4 の加算。ドローバー風)。立ち上がりと切れが速い
+pub(crate) fn fm_organ() -> Instrument {
+    fm("algo: 8, voices: 6, \
+        op1_ratio: 1, op1_level: 0.8, op1_attack: 0.003, op1_decay: 1, op1_sustain: 1, op1_release: 0.06, \
+        op2_ratio: 2, op2_level: 0.55, op2_attack: 0.003, op2_decay: 1, op2_sustain: 1, op2_release: 0.06, \
+        op3_ratio: 3, op3_level: 0.3, op3_attack: 0.003, op3_decay: 1, op3_sustain: 1, op3_release: 0.06, \
+        op4_ratio: 4, op4_level: 0.2, op4_attack: 0.002, op4_decay: 0.15, op4_sustain: 0.4, op4_release: 0.05")
+}
+
+/// FM マリンバ: 比 4 の短い打撃で頭を硬く + 比 4 の倍音 (木琴の第 2 部分音) を短く。余韻は短め、高い音はキースケールで丸める
+pub(crate) fn fm_marimba() -> Instrument {
+    fm("algo: 5, voices: 6, key_scale: 0.6, \
+        op1_ratio: 4, op1_level: 0.45, op1_attack: 0.001, op1_decay: 0.05, op1_sustain: 0, op1_release: 0.05, \
+        op2_ratio: 1, op2_level: 1, op2_attack: 0.001, op2_decay: 0.7, op2_sustain: 0, op2_release: 0.3, \
+        op3_ratio: 1, op3_level: 0, \
+        op4_ratio: 4, op4_level: 0.18, op4_attack: 0.001, op4_decay: 0.08, op4_sustain: 0, op4_release: 0.05")
+}
+
+/// 明るい FM エレピ (DX のエレピのティンを強く長く): `fm_epiano` の比 14 の変調を深く長く、胴の倍音を少し足す
+pub(crate) fn fm_epiano_bright() -> Instrument {
+    fm("algo: 5, voices: 8, key_scale: 0.5, \
+        op1_ratio: 14, op1_level: 0.35, op1_attack: 0.001, op1_decay: 0.6, op1_sustain: 0, op1_release: 0.2, \
+        op2_ratio: 1, op2_level: 1, op2_attack: 0.001, op2_decay: 2.4, op2_sustain: 0.15, op2_release: 0.5, \
+        op3_ratio: 1, op3_level: 0.5, op3_attack: 0.001, op3_decay: 1.2, op3_sustain: 0.15, op3_release: 0.4, \
+        op4_ratio: 1, op4_level: 0.8, op4_attack: 0.001, op4_decay: 2.4, op4_sustain: 0.2, op4_release: 0.5")
+}
+
+/// 矩形に近い FM リード: 変調を全部 2 倍 (偶数倍) にして奇数倍音だけにする (帰還の鋸歯も 2 倍の上なので奇数のまま)。
+/// `fm_lead` より中域が細く鼻にかかった音
+pub(crate) fn fm_square_lead() -> Instrument {
+    fm(
+        "algo: 4, voices: 2, feedback: 0.25, key_scale: 0.3, vib_depth: 0.12, vib_rate: 5.5, \
+        op1_ratio: 2, op1_level: 0.3, op1_attack: 0.002, op1_decay: 0.4, op1_sustain: 0.6, op1_release: 0.15, \
+        op2_ratio: 2, op2_level: 0.45, op2_attack: 0.002, op2_decay: 0.3, op2_sustain: 0.7, op2_release: 0.15, \
+        op3_ratio: 2, op3_level: 0.15, op3_attack: 0.002, op3_decay: 0.5, op3_sustain: 0.6, op3_release: 0.15, \
+        op4_ratio: 1, op4_level: 1, op4_attack: 0.003, op4_decay: 0.6, op4_sustain: 0.85, op4_release: 0.15",
+    )
+}
+
+/// 音色の候補: (作る関数, 重み, トラックの音量の倍率 (単体の RMS を先頭の候補に揃える))
+pub(crate) type Cand = (fn() -> Instrument, f64, f32);
+
+pub(crate) const BASS: &[Cand] = &[
+    (fm_bass, 0.4, 1.0),
+    (fm_bass_slap, 0.3, 0.85),
+    (fm_bass_round, 0.3, 1.15),
+];
+pub(crate) const CHORDS: &[Cand] = &[
+    (fm_brass, 0.4, 1.0),
+    (fm_organ, 0.3, 1.45),
+    (fm_strings, 0.3, 0.95),
+];
+/// アルペジオとオクターブ上の重ね (lead2) は同じ表を別の乱数で引く
+pub(crate) const BELLS: &[Cand] = &[
+    (fm_bell, 0.4, 1.0),
+    (fm_marimba, 0.35, 2.0),
+    (fm_epiano_bright, 0.25, 0.7),
+];
+pub(crate) const KEYS: &[Cand] = &[
+    (fm_epiano, 0.4, 1.0),
+    (fm_epiano_bright, 0.3, 1.0),
+    (fm_organ, 0.3, 2.6),
+];
+
+/// 高域のパッドとロングトーンの候補 (既存のシンセのパッド): (プリセット, 音量の倍率 (単体の RMS を先頭に揃える))。等確率
+pub(crate) const PAD2: &[(Preset, f32)] = &[
+    (Preset::AirPad, 1.0),
+    (Preset::GlassPad, 0.75),
+    (Preset::ChoirPad, 1.1),
+];
+pub(crate) const VOX: &[(Preset, f32)] = &[
+    (Preset::StringPad, 1.0),
+    (Preset::ChoirPad, 1.4),
+    (Preset::GlassPad, 0.7),
+];
+
+/// パートの音色を候補から選び、値を曲ごとに揺らす: (音源, 音量の倍率)。乱数はパートごとの専用の系列 (`jcore-fm-<パート>`)
+fn pick_fm(p: &Plan, part: &str, cands: &[Cand]) -> (Instrument, f32) {
+    let mut r = Rng::new(p.seed, &format!("jcore-fm-{part}"));
+    let ws: Vec<(usize, f64)> = cands.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
+    let c = cands[*r.weighted(&ws)];
+    let mut inst = (c.0)();
+    vary_fm(&mut inst, &mut r);
+    (inst, c.2)
+}
+
+/// 繋ぎ方 (algo 1〜8) ごとのキャリアのビット (fm4 の `ALGOS` と同じ。bit 0 が op1)
+const CARRIERS: [u8; 8] = [
+    0b1000, 0b1000, 0b1000, 0b1000, 0b1010, 0b1110, 0b1110, 0b1111,
+];
+
+/// fm4 の曲ごとの揺らぎ (docs/sound_design.md「曲ごとの音色の揺らぎ」の fm4 版): モジュレータのレベル (明るさ) ±0.2 オクターブ、
+/// 全オペレータの減衰・リリース ±0.15 オクターブ、帰還 ±0.06。キャリアのレベル (音量) と比率 (音色の骨格) は変えない
+fn vary_fm(inst: &mut Instrument, r: &mut Rng) {
+    let Instrument::Plugin(pi) = inst else {
+        return;
+    };
+    let algo = match pi.params.get("algo") {
+        Some(ibgm_sdk::Value::Int(a)) => (*a as usize).clamp(1, 8),
+        _ => return,
+    };
+    let carriers = CARRIERS[algo - 1];
+    let mut u = |lo: f64, hi: f64| (lo + (hi - lo) * r.f()) as f32;
+    // 譜面に短く書けるよう丸める
+    let round = |x: f32| ((x as f64 * 1000.0).round() / 1000.0) as f32;
+    for (name, v) in pi.params.0.iter_mut() {
+        let ibgm_sdk::Value::Num(x) = v else {
+            continue;
+        };
+        let op = name
+            .strip_prefix("op")
+            .and_then(|n| n[..1].parse::<u32>().ok());
+        *x = match (op, name.rsplit('_').next()) {
+            (None, _) if *name == "feedback" && *x > 0.0 => (*x + u(-0.06, 0.06)).clamp(0.0, 1.0),
+            (Some(i), Some("level")) if carriers & (1 << (i - 1)) == 0 && *x > 0.0 => {
+                (*x * u(-0.2, 0.2).exp2()).min(1.0)
+            }
+            (Some(_), Some("decay" | "release")) => *x * u(-0.15, 0.15).exp2(),
+            _ => continue,
+        };
+        *x = round(*x);
+    }
+}
+
 /// ヴァース: パッドを薄く敷き、後半にベルのアルペジオをフィルタ無しで (音量で) 入れる
 fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     let (a, n, e) = (s.at, s.bars, s.end());
@@ -421,11 +578,13 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         })
     };
     let width = || fx!(Width { amount: 1.8 });
+    kit(b, p);
 
+    let (inst, gain) = pick_fm(p, "bass", BASS);
     b.track(
         "bass",
-        fm_bass(),
-        0.5,
+        inst,
+        0.5 * gain,
         0.0,
         vec![
             fx!(Eq {
@@ -458,10 +617,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // 高域のパッド (ドロップの山のブロックで重ねる。climax_block)
+    let (pre, gain) = *Rng::new(p.seed, "jcore-pad2").pick(PAD2);
     b.track(
         "pad2",
-        synth(Some(Preset::AirPad), |s| s.voices = 6),
-        0.06,
+        synth(Some(pre), |s| s.voices = 6),
+        0.06 * gain,
         0.1,
         vec![
             fx!(Eq {
@@ -475,11 +635,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::ChordNear, 1),
     );
 
-    // コード: FM ブラスの裏打ちのスタブ。キックでポンプ
+    // コード: FM ブラス / オルガン / ストリングスの裏打ちのスタブ。キックでポンプ
+    let (inst, gain) = pick_fm(p, "chords", CHORDS);
     b.track(
         "chords",
-        fm_brass(),
-        0.14,
+        inst,
+        0.14 * gain,
         -0.1,
         vec![
             fx!(Eq {
@@ -494,11 +655,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::ChordNear, 0),
     );
 
-    // アルペジオ: FM ベル
+    // アルペジオ: FM ベル / マリンバ / 明るいエレピ
+    let (inst, gain) = pick_fm(p, "arp", BELLS);
     b.track(
         "arp",
-        fm_bell(),
-        0.12,
+        inst,
+        0.12 * gain,
         0.0,
         vec![
             fx!(Eq {
@@ -523,12 +685,17 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Chord, 0),
     );
 
-    // リード: FM リード (2/3) / FM ブラス (1/3)
-    let (inst, vol) = if rng.chance(0.65) {
+    // リード: FM リード (2/3) / FM ブラス (1/3)。そのうえで 3 割は矩形に近い FM リード (専用の系列。前の 2 つの選び方は変えない)
+    let (mut inst, mut vol) = if rng.chance(0.65) {
         (fm_lead(), 0.2)
     } else {
         (fm_brass(), 0.22)
     };
+    let mut r = Rng::new(p.seed, "jcore-fm-lead");
+    if r.chance(0.3) {
+        (inst, vol) = (fm_square_lead(), 0.2 * SQUARE_GAIN);
+    }
+    vary_fm(&mut inst, &mut r);
     b.track(
         "lead",
         inst,
@@ -552,11 +719,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // オクターブ上の重ね: FM ベル
+    // オクターブ上の重ね: アルペジオと同じ候補 (別の系列)
+    let (inst, gain) = pick_fm(p, "lead2", BELLS);
     b.track(
         "lead2",
-        fm_bell(),
-        0.11,
+        inst,
+        0.11 * gain,
         0.2,
         vec![
             fx!(Eq {
@@ -571,11 +739,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // 鍵盤 (ブレイクの主題): FM エレピ
+    // 鍵盤 (ブレイクの主題): FM エレピ / 明るいエレピ / オルガン
+    let (inst, gain) = pick_fm(p, "keys", KEYS);
     b.track(
         "keys",
-        fm_epiano(),
-        0.4,
+        inst,
+        0.4 * gain,
         -0.1,
         vec![
             fx!(Eq {
@@ -596,16 +765,35 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // ロングトーン (ビルド): ストリングスのパッド
+    // ロングトーン (ビルド): ストリングス / クワイア / グラスのパッド
+    let (pre, gain) = *Rng::new(p.seed, "jcore-vox").pick(VOX);
     b.track(
         "vox",
-        synth(Some(Preset::StringPad), |s| {
+        synth(Some(pre), |s| {
             adsr(s, 0.1, 0.8, 0.9, 0.4);
         }),
-        0.16,
+        0.16 * gain,
         0.0,
         vec![fx!(Eq { hp: 300.0 }), hall(0.3)],
         (Follow::None, lo),
+    );
+
+    // ブレイクビーツのスネア (`breakbeat` が置く): キット break の明るく短いスネア。ゴーストノートは弱く、乾いたまま
+    // (リバーブはクラップのルームに任せる)。部品の変種は専用の系列で
+    let var = Rng::new(p.seed, "jcore-brk").below(crate::synth::DRUM_VARS as usize) as u8;
+    b.track(
+        "brk",
+        drum(DrumKind::Snare, |d| {
+            (d.kit, d.tone, d.var) = (DrumKit::Break, 0.6, var)
+        }),
+        0.2,
+        0.05,
+        vec![fx!(Eq {
+            hp: 180.0,
+            mid2: -3.0,
+            mid2_freq: 5000.0
+        })],
+        (Follow::None, 0),
     );
 
     for &(name, text) in PATTERNS {
@@ -613,7 +801,102 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     }
 }
 
+/// 矩形に近い FM リードの音量の倍率 (単体の RMS を `fm_lead` に揃える)
+pub(crate) const SQUARE_GAIN: f32 = 0.9;
+
+/// ドラムの型 (曲ごと)
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Drums {
+    /// ガバキック (キット gabber) の 4 つ打ちだけ
+    Gabber,
+    /// ブレイクビーツ (キット break): ビルド・イントロ・アウトロ・セットアップ以外のキックをシンコペーションの型に
+    Break,
+    /// 併用 (キット gabber): ヴァース・B メロ・谷のグルーヴはブレイクビーツ、ドロップはガバキックの 4 つ打ち
+    Mixed,
+}
+
+/// 曲のドラムの型と、ブレイクビーツのキック・スネアの型 (専用の系列 `jcore-drums`)
+fn drums(p: &Plan) -> (Drums, &'static str, &'static str) {
+    let mut r = Rng::new(p.seed, "jcore-drums");
+    let d = *r.weighted(&[
+        (Drums::Gabber, 0.4),
+        (Drums::Break, 0.25),
+        (Drums::Mixed, 0.35),
+    ]);
+    let kick = *r.pick(&["jc_brk_kick", "jc_brk_kick2", "jc_brk_kick3"]);
+    let snare = *r.pick(&["jc_brk_snare", "jc_brk_snare2"]);
+    (d, kick, snare)
+}
+
+/// キットの基準の終点 (MIDI。主音に合わせる `KickTune::Root` の値): gabber 62 Hz・break 55 Hz
+const GABBER_END: f32 = 35.1;
+const BREAK_END: f32 = 33.0;
+
+/// 共通のドラム (キット bigroom で作られる) を曲の型のキットに替える。キックは主音に合わせ直す
+fn kit(b: &mut Builder, p: &Plan) {
+    let (kit, end) = match drums(p).0 {
+        Drums::Break => (DrumKit::Break, BREAK_END),
+        _ => (DrumKit::Gabber, GABBER_END),
+    };
+    for t in &mut b.tracks {
+        if let Instrument::Drum(d) = &mut t.inst
+            && d.kit == DrumKit::Bigroom
+        {
+            d.kit = kit;
+            if d.kind == DrumKind::Kick {
+                d.tune = ((p.root as f32 - end + 6.0).rem_euclid(12.0) - 6.0).round();
+            }
+        }
+    }
+}
+
+/// ブレイクビーツ (`Hooks::rework`): 型の区間の 4 つ打ち (`four`) をシンコペーションのキックに替え、同じ小節に
+/// ブレイクのスネア (`brk`) を重ねる。展開直前のリズム変化・フィルの小節 (`four` でない) はそのまま
+fn breakbeat(b: &mut Builder, p: &Plan) {
+    let (d, kick, snare) = drums(p);
+    if d == Drums::Gabber {
+        return;
+    }
+    let on = |part: Part| match d {
+        Drums::Break => !matches!(part, Part::Build | Part::Setup | Part::Intro | Part::Outro),
+        _ => matches!(part, Part::Verse | Part::BMelo | Part::Break),
+    };
+    let spans: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| on(s.part))
+        .map(|s| (s.at, s.end()))
+        .collect();
+    let mut put = vec![];
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "kick") {
+        for pl in t.clips.iter_mut() {
+            let bar = pl.at.bar;
+            if pl.param.is_none()
+                && pl.clip == "four"
+                && spans.iter().any(|&(a, e)| (a..e).contains(&bar))
+            {
+                pl.clip = kick.into();
+                put.push((bar, pl.loops));
+            }
+        }
+    }
+    for (bar, n) in put {
+        b.put("brk", snare, bar, n);
+    }
+}
+
 const PATTERNS: &[(&str, &str)] = &[
+    // ブレイクビーツのキック (16 分): アーメン風 (1・1 拍目の 3 つ目・3 拍目の裏とその次) / 2 ステップ (1・3 拍目の裏) /
+    // 1・2 拍目の裏の 16 分・3 拍目の裏
+    ("jc_brk_kick", "x:16 . x . . . . . . . x x . . . ."),
+    ("jc_brk_kick2", "x:16 . . . . . . . . . x . . . . ."),
+    ("jc_brk_kick3", "x:16 . . . . . x . . . x . . . . ."),
+    // ブレイクのスネア: 2・4 拍 + ゴーストノート (弱い 16 分) 2 種
+    (
+        "jc_brk_snare",
+        ".:16 . . . x . . x@40 . x@45 . . x . . x@40",
+    ),
+    ("jc_brk_snare2", ".:16 . . . x . . . . . x@40 . x . x@35 ."),
     // ブラスの 8 分裏のスタブ
     (
         "jc_stab_off",
