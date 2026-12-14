@@ -435,8 +435,8 @@ impl Resolved<'_> {
                             vel,
                             tie,
                         } => {
-                            let (root, scale) = self.key(b);
-                            let chord = Self::at(&self.chords, b);
+                            let (root, scale) = self.key(b + p.ahead);
+                            let chord = Self::at(&self.chords, b + p.ahead);
                             let midis = pitches
                                 .iter()
                                 .map(|&pt| match pt {

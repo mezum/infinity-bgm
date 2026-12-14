@@ -9,6 +9,7 @@
 //!
 //! ジャンルごとの規則の根拠は docs/genres.md、メロディの作法は docs/melody.md (【確】= 出典あり、【補】= 補完)。
 
+mod backing;
 mod ending;
 mod fingerprint;
 mod form;
@@ -461,11 +462,14 @@ pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) 
         .map(|v| v.iter().map(|x| x.1).collect())
         .collect();
     plan.peaks = peaks(&plan, &mel);
+    plan.melody = backing::melody(&mel);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
     if let Some(f) = genre.hooks.arranged {
         f(&mut b, &plan);
     }
+    // バッキングのリズムの型・鳴らし方・メロディとの関係 (ジャンルの `backing`。無ければ何もしない)
+    backing::apply(&mut b, &plan);
     layer_low(&mut b, &plan);
     harmonize(&b, &plan, &harm, &mut mel);
     chop_euro(&plan, &harm, &mut mel);
@@ -1119,6 +1123,8 @@ pub(crate) struct Plan {
     kit: Kit,
     /// ドロップ (開始小節) ごとのメロディの最高音の小節
     peaks: BTreeMap<u32, u32>,
+    /// 主旋律の音の (頭, 終わり) (曲頭からの拍。バッキングのキメ・合いの手・食いの判定用。編曲の直前に載せる)
+    melody: Vec<(f64, f64)>,
     /// 最後のドロップで主題を崩して上がったか ([`climb_last_drop`])
     climbed: bool,
     /// エネルギーカーブの型 (form.rs。集計用)
@@ -1634,6 +1640,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
         genre,
         seed,
         peaks: BTreeMap::new(),
+        melody: vec![],
         climbed: false,
         arc,
         intro,
@@ -3558,6 +3565,7 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                     octave: oct,
                     follow: Follow::None,
                     param: None,
+                    ahead: 0.0,
                 },
             );
         }
@@ -3720,7 +3728,7 @@ fn no_pickup(b: &mut Builder, name: &str) -> String {
 // 編曲
 // ---------------------------------------------------------------------------
 
-/// 伴奏・ドラムのパターン clip。度数は follow: root / chord で読む
+/// 伴奏・ドラムのパターン clip。度数は follow: root / chord で読む (コード・アルペジオの型は [`backing::CHORDS`]・[`backing::ARPS`])
 const PATTERNS: &[(&str, &str)] = &[
     ("four", "x x x x"),
     ("four_stop", "x x x ."),
@@ -3753,52 +3761,12 @@ const PATTERNS: &[(&str, &str)] = &[
     // ベース (follow: root)。リズムパターンの本体は rhythm.rs の BASS
     ("tri_half", "1:2 5,"),
     ("bass_hit", "1:2 .:2"),
-    // コード (follow: chord)
-    ("pad", "[1 3 5]:1"),
-    ("pad7", "[1 3 5 7]:1"),
-    (
-        "stab",
-        "[1 3 5 7]:8 .:16 [1 3 5 7]:8 .:16 [1 3 5 7]:8. .:16 [1 3 5 7]:8 .:16 [1 3 5 7]:8 .:16",
-    ),
-    (
-        "stab_off",
-        ".:8 [1 3 5 7] . [1 3 5 7] . [1 3 5 7] . [1 3 5 7]",
-    ),
-    (
-        "gate",
-        "[1 3 5]:16 . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] . [1 3 5] . [1 3 5] [1 3 5] . [1 3 5] . [1 3 5]",
-    ),
-    (
-        "pluck",
-        "[1 3 5 8]:8 .:16 [1 3 5 8]:8 .:16 [1 3 5 8]:8 .:8 [1 3 5 8]:8 .:16 [1 3 5 8]:8 .:16",
-    ),
-    (
-        "brass",
-        "[1 3 5]:8 . . [1 3 5] . [1 3 5]:16 [1 3 5] [1 3 5]:8 .",
-    ),
-    ("chord_hit", "[1 3 5]:2 .:2"),
+    // コード・アルペジオの型は backing.rs
     // アウトロのキメ (3+3+2)
     ("kime", "x:4. x x:4"),
     ("bass_kime", "1:4. 1 1:4"),
     ("chord_kime", "[1 3 5]:4. [1 3 5] [1 3 5]:4"),
-    // アルペジオ (follow: chord, docs 2.6)
-    ("arp_up", "1:16 3 5 8 1 3 5 8 1 3 5 8 1 3 5 8"),
-    ("arp_updown", "1:16 3 5 8 5 3 1 3 5 8 5 3 1 3 5 8"),
-    ("arp_pedal", "1:16 5 1 8 1 5 1 3 1 5 1 8 1 5 1 3"),
-    ("arp_oct", "1:16 8 5 8 1 8 5 8 1 8 5 8 1 8 5 8"),
-    ("harp", "1:16 5 8 10 8 5 1 5 8 10 8 5 1 5 8 10"),
     // --- テクノ ---
-    // スタブ (follow: chord の三和音を 16 分で短く。ディレイで飛ばす): 裏の 16 分 2 発 / 8 分の裏 / 3-3 の 2 発
-    (
-        "tstab_dub",
-        ".:16 . [1 3 5] . . . . . . . [1 3 5] . . . . .",
-    ),
-    ("tstab_off", ".:8 [1 3 5]:16 . .:8 . . [1 3 5]:16 . .:8 ."),
-    (
-        "tstab_332",
-        "[1 3 5]:16 . . [1 3 5] . . . . . . . . . . . .",
-    ),
-    ("arp_techno", "1:16 8 5 3 1 8 5 3 1 8 5 3 1 8 5 3"),
     // パーカッション: 3/16 の周期のリム・タム / 8 分のライド (表を弱く)
     ("perc_techno", "x:16 . . x . . x . . x . . x . . ."),
     // --- サイケデリックトランス (テクノのパーカッションの候補にも) ---
@@ -3806,24 +3774,6 @@ const PATTERNS: &[(&str, &str)] = &[
     ("perc_psy", ".:16 . x . . x@70 . x . . x . x@70 . x ."),
     ("perc_psy2", "x:16 . x x . . x . x . x x . . x ."),
     // --- ディープハウス ---
-    // スタブ (follow: chord): 9 度を積んだ m9 / maj9 (`dstab_*`) と、9 度が根音の半音上になる和音の区間用の 4 和音
-    // (`dstab_*7`。編曲の後に genre::deephouse::safe_ninths が差し替える)。8 分の裏 2 発 / 3-3 の 3 発 / 次の小節への
-    // 16 分の食い。16 分と 8 分の頭だけで書き、スウィング (sound::groove) で 16 分の裏がハットと揃って遅れる
-    ("dstab_off", ".:8 [1 3 5 7 9]:8 .:4 .:8 [1 3 5 7 9]:8 .:4"),
-    ("dstab_off7", ".:8 [1 3 5 7]:8 .:4 .:8 [1 3 5 7]:8 .:4"),
-    (
-        "dstab_dot",
-        "[1 3 5 7 9]:16 . . [1 3 5 7 9] . . [1 3 5 7 9] . .:2",
-    ),
-    (
-        "dstab_dot7",
-        "[1 3 5 7]:16 . . [1 3 5 7] . . [1 3 5 7] . .:2",
-    ),
-    (
-        "dstab_push",
-        ".:4 .:8 [1 3 5 7 9]:8 .:4 .:8 .:16 [1 3 5 7 9]",
-    ),
-    ("dstab_push7", ".:4 .:8 [1 3 5 7]:8 .:4 .:8 .:16 [1 3 5 7]"),
     // パーカッション: リムの 3-3-4 (16 分。スウィングが掛かる)
     ("perc_deep", ".:16 . . x . . x . . . x . . . x@70 ."),
     ("ride_eighths", "x:8@60 x x@60 x x@60 x x@60 x"),
@@ -3833,9 +3783,6 @@ const PATTERNS: &[(&str, &str)] = &[
     ("dub_kick4", "x:16 . . . . . . . . . . . . . x@80 ."),
     // 裏のオープンハット (4 拍目の裏だけ。ハウスの 8 分裏の代わり)
     ("dub_ohat", ".:2. .:8 x:8"),
-    // まばらなコード (follow: chord): 1 拍目だけ / 1 拍目と 2 拍目の裏
-    ("dchord_one", "[1 3 5 8]:4. .:8 .:2"),
-    ("dchord_push", "[1 3 5 8]:8 .:8 .:8 [1 3 5 8]:8 .:2"),
     // パーカッション: リムの 2・4 拍目の裏 / 4 拍目の 3 連
     ("perc_dub", ".:16 . . . . . x . . . . . . . x@80 ."),
     // --- シンセウェーブ (docs/genres.md「シンセウェーブ」) ---
@@ -3846,10 +3793,6 @@ const PATTERNS: &[(&str, &str)] = &[
         "sw_hat",
         "x:16 x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@85 x@60 | x:16 x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x@80 x@60 x x@60 x:32@55 x@65 x@80 x@95",
     ),
-    // コード (follow: chord): 1 拍目 + 2 拍目の裏の押し / 8 分の刻み (3+3+2)
-    ("swstab_push", "[1 3 5 8]:4. [1 3 5 8]:8 .:2"),
-    ("swstab_eight", "[1 3 5 8]:8 . . [1 3 5 8] . . [1 3 5 8] ."),
-    ("arp_sw8", "1:8 3 5 8 10 8 5 3"),
     // パーカッション: 2・4 拍のタンバリン (16 分の装飾付き) / 8 分の裏
     ("perc_sw", ".:4 x:16 . x@60 . .:4 x:16 . x@60 ."),
     ("perc_sw2", ".:8 x@70 . x . x@70 . x"),
@@ -3869,6 +3812,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     for &(name, text) in PATTERNS {
         b.notes(name, text);
     }
+    backing::define(b);
     for &(name, text, ..) in rhythm::BASS {
         b.notes(name, text);
     }
@@ -4581,6 +4525,7 @@ impl Builder {
                 octave,
                 follow,
                 param: None,
+                ahead: 0.0,
             },
         );
     }
@@ -4596,6 +4541,7 @@ impl Builder {
                 octave: 0,
                 follow: Follow::None,
                 param: Some(param.into()),
+                ahead: 0.0,
             },
         );
     }

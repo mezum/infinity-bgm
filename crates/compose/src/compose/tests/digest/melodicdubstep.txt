@@ -6,7 +6,7 @@ bongo d44535f4f5cc110c
 brk aeea734308c5c4b9
 chime_down 4a142448f55139f5
 chime_up a22bf4855a7aa207
-chords c577e37ee0ad03f4
+chords 2291ee7f7468547d
 clap f94ec8fb0ec03b4c
 crash 4f6ac1205a0305ba
 downlift 0097e8c3d88a65d4
@@ -14,14 +14,14 @@ gap_kick 2de17336fab47152
 gap_snare 1d85ed7be09036cd
 hat 431e4ead43affc8a
 impact 9e2bbfe8c0020212
-keys cd670912c40f59e2
+keys 5a32467a48bd34d9
 kick 22538c93cd3df9d4
-lead 3b50703766e5c114
-lead2 f6d377f08b4c8676
-lead_click df80d2ff94a78723
-lead_dbl 98d0af7b6db04d72
-lead_oct fad409ae4b16596f
-lead_pluck bab731638fbd367d
+lead dadff20ea18dceb3
+lead2 795dea268d206e8d
+lead_click 493c11e006f750b2
+lead_dbl 3a327d47ad093bad
+lead_oct 3de28882ba1cb4f7
+lead_pluck e322cadd5ea8b0ef
 ohat d0a253a2fbcaa020
 pad 933535cf7dc31979
 pad2 8c1ab30773b5a303
@@ -34,4 +34,4 @@ siren c78a45e61a26fbef
 snare 50732775044f9814
 sub 0d0693c75ed05028
 subdrop 941b348b6c3725f4
-vox 9a19a6b4b2dff5ab
+vox 69c9ea30c41f45f6

@@ -297,6 +297,24 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    backing: Some(&super::BackingDef {
+        verse: &[
+            ((super::SAME, super::Block), 0.5),
+            (("tech_one", super::Block), 0.5),
+        ],
+        drop: &[
+            ((super::SAME, super::Block), 0.6),
+            (("call2", super::Block), 0.4),
+        ],
+        kime: 0.1,
+        arp: &[
+            (("pedal", 16), 0.3),
+            (("oct", 16), 0.2),
+            (("three", 16), 0.3),
+            (("random", 16), 0.2),
+        ],
+        ..super::BackingDef::DEFAULT
+    }),
     ..GenreDef::DEFAULT
 };
 
@@ -407,6 +425,7 @@ pub(crate) fn level_rumble(s: &mut Score) {
             octave: 0,
             follow: Follow::None,
             param: None,
+            ahead: 0.0,
         }];
         if t.name == "kick" {
             t.volume = 0.0;

@@ -2654,6 +2654,7 @@ pub(super) fn stereo(b: &mut Builder, p: &Plan) {
             octave: 0,
             follow: Follow::None,
             param: Some("fx.width.amount".into()),
+            ahead: 0.0,
         });
     }
 }
@@ -2664,31 +2665,43 @@ pub(super) fn stereo(b: &mut Builder, p: &Plan) {
 
 /// スウィング (MPC / TR-909 のシャッフル): 16 分の刻みで、8 分の中の 2 つ目の 16 分を遅らせる。量と掛けるトラックは
 /// ジャンルの表 ([`SoundDef::swing`]。50 % がストレート、66.7 % が 3 連)。キック・クラップ・コードはストレートのまま
-/// (909 も楽器ごとに掛け外しできる)。乱数は別の系列 ("groove") なので他は変わらない。
+/// (909 も楽器ごとに掛け外しできる)。バッキング ([`super::backing::BackingDef`]) の `swing` のトラックにも同じ量で掛け、
+/// `swing8` のトラックには 8 分のスウィング (拍の中の 2 つ目の 8 分を同じ割合だけ遅らせる) を掛ける。量は曲で 1 つ
+/// (ジャンルの表が無ければ [`super::backing::SWING`])。乱数は別の系列 ("groove") なので他は変わらない。
 /// 作曲の最後に呼ぶ (clip を `<名前>_sw` に差し替える)
 pub(super) fn groove(b: &mut Builder, p: &Plan) {
     use crate::score::Token;
-    let Some((amounts, tracks)) = p.genre.sound.swing else {
-        return;
+    let bk = p.genre.backing;
+    let (bk16, bk8) = bk.map_or((&[][..], &[][..]), |d| (d.swing, d.swing8));
+    let (amounts, tracks) = match p.genre.sound.swing {
+        Some(x) => x,
+        None if !bk16.is_empty() || !bk8.is_empty() => (super::backing::SWING, &[][..]),
+        None => return,
     };
     // 2 進で割り切れる長さ (1/128 拍単位) にして、ループの長さに誤差を溜めない
     let k = *Rng::new(p.seed, "groove").pick(amounts);
-    let (first, second) = (k / 128.0, (64.0 - k) / 128.0);
-    for &name in tracks {
+    let all = tracks
+        .iter()
+        .chain(bk16)
+        .map(|t| (*t, 0.5))
+        .chain(bk8.iter().map(|t| (*t, 1.0)));
+    for (name, unit) in all {
+        // unit = スウィングの単位 (拍)。16 分なら 8 分 (0.5 拍) の中、8 分なら 1 拍の中の 2 つ目を遅らせる
+        let (first, second) = (unit * k / 64.0, unit * (64.0 - k) / 64.0);
         let Some(ti) = b.tracks.iter().position(|t| t.name == name) else {
             continue;
         };
         let used: BTreeSet<String> = b.tracks[ti]
             .clips
             .iter()
-            .filter(|c| c.param.is_none())
+            .filter(|c| c.param.is_none() && !c.clip.ends_with("_sw"))
             .map(|c| c.clip.clone())
             .collect();
         for clip in used {
             let Some(seq) = b.clips[&clip].notes.clone() else {
                 continue;
             };
-            // 16 分の音・休符 (8 分の頭か裏から) と、8 分の頭から始まる 8 分の倍数の長さだけなら書き換えられる
+            // 半単位の音・休符 (単位の頭か裏から) と、単位の頭から始まる単位の倍数の長さだけなら書き換えられる
             let (mut pos, mut out, mut swung) = (0.0f64, vec![], false);
             let mut ok = true;
             for mut t in seq.0 {
@@ -2699,12 +2712,12 @@ pub(super) fn groove(b: &mut Builder, p: &Plan) {
                         continue;
                     }
                 };
-                let even = (pos * 2.0).fract() == 0.0;
+                let even = (pos / unit).fract() == 0.0;
                 let d = *dur;
-                if d == 0.25 {
+                if d == unit / 2.0 {
                     *dur = if even { first } else { second };
                     swung |= !even;
-                } else if !(even && (d * 2.0).fract() == 0.0) {
+                } else if !(even && (d / unit).fract() == 0.0) {
                     ok = false;
                     break;
                 }

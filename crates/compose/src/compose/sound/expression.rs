@@ -35,6 +35,8 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     // ドラムの刻みの変種 (`rhythm::DRUMS`) の揺らぎは別の系列で付け、`expression` の系列は変種に替える前の clip
     // (`groove_origin`) で引いた時と同じだけ進める (曲ごとの刻みの選び方でほかのトラックの揺らぎが変わらない)
     let mut rg = Rng::new(p.seed, "expression-groove");
+    // バッキングを定義したジャンル (backing.rs) の和音・アルペジオは別の系列 (型の選び方でほかのトラックの揺らぎが変わらない)
+    let mut rb = Rng::new(p.seed, "expression-backing");
     // 複数のトラックで使う clip (重ねの写し・ゴーストキック) は、使うトラックの付け方が揃うときだけ
     let mut uses: BTreeMap<String, BTreeSet<Option<Shape>>> = BTreeMap::new();
     for t in &b.tracks {
@@ -53,6 +55,7 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
         let Some(shape) = shape(g, &name) else {
             continue;
         };
+        let own = g.backing.is_some() && matches!(name.as_str(), "chords" | "arp");
         let names: Vec<(String, f64)> = b.tracks[ti]
             .clips
             .iter()
@@ -71,7 +74,8 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
                     if let Some(seq) = &mut c.notes
                         && !keeps_shape(o, &seq.0)
                     {
-                        velocity(&mut seq.0, off - pickup, shape, k, chip, &mut r);
+                        let r = if own { &mut rb } else { &mut r };
+                        velocity(&mut seq.0, off - pickup, shape, k, chip, r);
                     }
                 } else if let Some(seq) = b
                     .clips
@@ -84,6 +88,7 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
                         .iter()
                         .filter(|t| matches!(t, Token::Note { .. }))
                         .count();
+                    let r = if own { &mut rb } else { &mut r };
                     for _ in 0..n {
                         r.f();
                     }
@@ -97,7 +102,13 @@ pub(crate) fn apply(b: &mut Builder, p: &Plan) {
             if let Some(seq) = &mut c.notes
                 && !keeps_shape(&clip, &seq.0)
             {
-                let r = if origin.is_some() { &mut rg } else { &mut r };
+                let r = if own {
+                    &mut rb
+                } else if origin.is_some() {
+                    &mut rg
+                } else {
+                    &mut r
+                };
                 velocity(&mut seq.0, off - pickup, shape, k, chip, r);
             }
         }

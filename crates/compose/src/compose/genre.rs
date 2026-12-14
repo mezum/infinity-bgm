@@ -98,6 +98,12 @@ impl std::str::FromStr for Genre {
     }
 }
 
+/// ジャンルのファイルが `backing` を書くための名前 (`super::BackingDef` など)
+pub(crate) use super::backing::{
+    BackingDef, KEEP as SAME,
+    Voicing::{Block, Spread, Stride},
+};
+
 /// 登録簿の 1 ジャンル。名前と、作曲が読むジャンルごとの値 (docs/plugins.md 3.4 の「ジャンル」の層)
 #[derive(Debug, Clone)]
 pub struct GenreDef {
@@ -146,6 +152,8 @@ pub struct GenreDef {
     pub(crate) transition: TransitionDef,
     /// ジャンルのファイルが持つ手続き (None は系統の既定)
     pub(crate) hooks: Hooks,
+    /// バッキングのリズムの型・鳴らし方・メロディとの関係 (backing.rs。None は今までの型のまま)
+    pub(crate) backing: Option<&'static super::backing::BackingDef>,
 }
 
 impl GenreDef {
@@ -175,6 +183,7 @@ impl GenreDef {
         arrange: ArrangeDef::DEFAULT,
         transition: TransitionDef::DEFAULT,
         hooks: Hooks::NONE,
+        backing: None,
     };
 }
 

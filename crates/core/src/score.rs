@@ -520,6 +520,10 @@ pub struct Placement {
     /// env clip の場合のオートメーション先パラメータ名
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub param: Option<String>,
+    /// 和音・キーを読む時点を音の頭からこの拍数だけ先にする (0 = 音の頭)。小節の最後の 8 分 / 16 分で次の小節の
+    /// コードを先取りする音 (アンティシペーション) 用。和声の表は変えず、この配置の音だけが次のコードで鳴る
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ahead: f64,
 }
 
 fn is_one(v: &u32) -> bool {

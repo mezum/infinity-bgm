@@ -284,6 +284,15 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: Some(instruments),
         orch: Some(rave_orch),
     },
+    backing: Some(&super::BackingDef {
+        verse: &[
+            ((super::SAME, super::Block), 0.5),
+            (("stab332", super::Block), 0.5),
+        ],
+        anticipate: 0.2,
+        arp: &[(("up", 16), 0.4), (("oct", 16), 0.3), (("updown", 16), 0.3)],
+        ..super::BackingDef::DEFAULT
+    }),
     ..GenreDef::DEFAULT
 };
 
