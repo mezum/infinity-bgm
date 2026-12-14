@@ -11,6 +11,7 @@ mod chiptune;
 mod deephouse;
 mod euphoric;
 mod eurobeat;
+mod happy_hardcore;
 mod jcore;
 mod melodicdubstep;
 mod nudisco;
@@ -52,6 +53,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::Psytrance, psytrance::LIMITS),
     (Genre::Synthwave, synthwave::LIMITS),
     (Genre::Uplifting, uplifting::LIMITS),
+    (Genre::HappyHardcore, happy_hardcore::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)
