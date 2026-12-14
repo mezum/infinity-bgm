@@ -265,3 +265,37 @@ pub(super) fn mood_avg(v: &[Mood], f: impl Fn(&Mood) -> f64) -> f64 {
 pub(super) fn per8(v: &[Mood], f: impl Fn(&Mood) -> usize) -> f64 {
     mood_sum(v, |x| f(x) as f64) * 8.0 / mood_sum(v, |x| x.bars as f64)
 }
+
+/// 描画する重いテスト (`tests::render`) の対象のジャンル。環境変数 `IBGM_GENRES=jcore,euphoric` (登録簿の名前か別名、
+/// カンマ区切り) で絞る。未指定・空なら全部。知らない名前は落とす (打ち間違いで全部を飛ばさないように)
+pub(super) fn heavy_genres() -> Vec<Genre> {
+    let Some(v) = std::env::var("IBGM_GENRES")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    else {
+        return GENRES.to_vec();
+    };
+    let want: Vec<Genre> = v
+        .split(',')
+        .map(|x| {
+            x.trim()
+                .parse()
+                .unwrap_or_else(|e| panic!("IBGM_GENRES: {e}"))
+        })
+        .collect();
+    GENRES.into_iter().filter(|g| want.contains(g)).collect()
+}
+
+/// `heavy_genres` が全ジャンル (ジャンルをまたぐ判定をしてよい)
+pub(super) fn all_heavy() -> bool {
+    heavy_genres().len() == GENRES.len()
+}
+
+/// `IBGM_GENRES` の外のジャンルなら「飛ばした」と出して true (ジャンル専用の描画のテストの頭で使う)
+pub(super) fn skip_genre(g: Genre) -> bool {
+    let skip = !heavy_genres().contains(&g);
+    if skip {
+        println!("{g:?}: IBGM_GENRES の外なので飛ばした");
+    }
+    skip
+}

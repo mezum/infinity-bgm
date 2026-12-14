@@ -123,7 +123,11 @@ fn score_digest() {
                 None => diff.push(format!("+{k}")),
             }
         }
-        diff.extend(a.keys().filter(|k| !b.contains_key(*k)).map(|k| format!("-{k}")));
+        diff.extend(
+            a.keys()
+                .filter(|k| !b.contains_key(*k))
+                .map(|k| format!("-{k}")),
+        );
         if diff.is_empty() {
             continue;
         }
