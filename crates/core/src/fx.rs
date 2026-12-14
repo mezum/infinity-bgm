@@ -91,7 +91,7 @@ fx_spec_dispatch!(
 );
 
 /// エフェクト・オシレータ・音源の登録簿 (大域。譜面の読み込み (serde) には文脈が無いので、どこからでも引ける形にする)。
-/// 中身は `plugins::load` で読んだ WASM。組み込み (`plugins/ibgm/builtin/`。エフェクト 17 種 (ibgm-fx)・hardclip・fm4) が先頭で、
+/// 中身は `plugins::load` で読んだ WASM。組み込み (`plugins/builtin/{名前}/`。エフェクト 17 種 (ibgm-fx)・hardclip・fm4) が先頭で、
 /// その後に第三者のもの (main.rs は起動の最初に読む)。
 /// 同じ名前の二重登録はここでパニックする
 pub fn registry() -> &'static Registry {

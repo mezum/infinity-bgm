@@ -357,9 +357,7 @@ mod tests {
         assert!(touches_watcher(&[".cargo/config.toml".into()]));
         assert!(touches_watcher(&["crates/xtask/Cargo.toml".into()]));
         assert!(!touches_watcher(&["src/ui.rs".into()]));
-        assert!(!touches_watcher(&[
-            "plugins/ibgm/builtin/builtin.wasm".into()
-        ]));
+        assert!(!touches_watcher(&["plugins/builtin/eq/eq.wasm".into()]));
     }
 
     /// 差分なし → 何もしない、差分あり → ビルドして入れ替える、ビルド失敗 → 入れ替えずに次で再挑戦、

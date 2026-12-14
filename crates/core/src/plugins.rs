@@ -3,7 +3,8 @@
 //! 探す場所 (探索先) は順に `--plugin-dir` で足した場所 → `$cwd/plugins` → 実行ファイルと同じ階層の `plugins` (`search_dirs`)。
 //! 構成はどの探索先も `{作者名}/{プラグイン名}/*.yaml`・`*.wasm`。ファイルを読むのは本体だけで、各プラグインのフォルダの中だけを読む
 //! (探索先の中のシンボリックリンク・不正な名前のフォルダは辿らない。探索先そのものは辿る)。中の名前は `作者名/プラグイン名/名前` で、
-//! フォルダと食い違うファイルは読まない。ただし公式の作者名 `ibgm` のフォルダの `.wasm` は組み込みで、名前は接頭辞なし (`eq`・`synth` など)。
+//! フォルダと食い違うファイルは読まない。ただし作者名の位置が `builtin` のフォルダ (`builtin/{名前}/{名前}.wasm`) の `.wasm` は組み込みで、
+//! 名前は接頭辞なし (`eq`・`synth` など)。
 //! 同じ名前が複数あれば先に見つけたものを使う (文書の上では未定義。同じ `作者名/プラグイン名/ファイル名` は後の探索先のものを読まない)。
 //! 起動時に 1 回 `load` し、譜面の `type:`・`preset:`・`kit:` の名前から引く。読まずに引いたとき (テスト) は既定の探索先から読む。
 //! ファイルは信頼できない入力として扱い、大きさ・件数・入れ子の深さに上限を置き、非有限の値・範囲外の値・試し鳴らしで
@@ -20,8 +21,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// 公式の作者名。このフォルダの `.wasm` は組み込み (名前は接頭辞なし、時間の上限なし)
-pub const OFFICIAL: &str = "ibgm";
+/// 組み込みのフォルダ (作者名の位置)。この下の `.wasm` は組み込み (名前は接頭辞なし、時間の上限なし)
+pub const BUILTIN_DIR: &str = "builtin";
 /// 1 ファイルの大きさの上限 (バイト)
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 /// WASM の 1 ファイルの大きさの上限 (バイト)
@@ -42,8 +43,8 @@ struct Store {
     /// WASM の種類 (登録簿 `fx::registry` が最後に足す)
     wasm: Vec<crate::wasm::Kind>,
     errors: Vec<String>,
-    /// 最初に読めた組み込み (`ibgm/` の `.wasm`) のファイル
-    builtin_file: Option<PathBuf>,
+    /// 読めた組み込み (`builtin/` の `.wasm`) のファイル
+    builtin_files: Vec<PathBuf>,
 }
 
 static STORE: OnceLock<Store> = OnceLock::new();
@@ -93,28 +94,49 @@ pub fn errors() -> &'static [String] {
     STORE.get().map_or(&[], |s| &s.errors)
 }
 
-/// 見つからない組み込みの種類 (譜面の型が前提にしているシンセ・ドラムと、型のあるエフェクト 17 種)。
-/// 空でなければ main が止める (無いまま描くと鳴らないかパニックする)
+/// 作曲 (ibgm-compose) が名前で引く組み込み (hardstyle のキックの `hardclip`、J-core の `fm4`)
+const COMPOSE_USES: &[&str] = &["hardclip", "fm4"];
+
+/// 見つからない組み込みの種類のうち、本体が名前で直接引くもの (譜面の型が前提にしているシンセ・ドラム、型のあるエフェクト 17 種、
+/// 作曲が使うもの)。空でなければ main が止める (無いまま描くと鳴らないかパニックする)。
+/// ほかの組み込みは無くても起動し、譜面がその名前を引いたときに未知の `type:` のエラーになる
 pub fn missing_builtin() -> Vec<&'static str> {
     crate::wasm::HIDDEN
         .iter()
         .chain(crate::fx::BUILTIN)
+        .chain(COMPOSE_USES)
         .filter(|n| !wasm_kinds().iter().any(|k| k.name() == **n))
         .copied()
         .collect()
 }
 
-/// 組み込みを実行ファイルの横の `plugins` 以外から読んだときの知らせ (1 行。エラーではないので main が標準エラーにだけ出す)
+/// 組み込みを実行ファイルの横の `plugins` 以外から読んだときの知らせ (ファイルがいくつでも 1 行。エラーではないので
+/// main が標準エラーにだけ出す)
 pub fn builtin_notice() -> Option<String> {
-    let f = STORE.get()?.builtin_file.as_ref()?;
     let beside = search_dirs(&[], true).pop()?;
-    (!under(f, &beside)).then(|| {
-        format!(
-            "組み込みを {} から読みました (実行ファイルの横の {} のものではありません)",
-            f.display(),
-            beside.display()
-        )
-    })
+    let away: Vec<_> = STORE
+        .get()?
+        .builtin_files
+        .iter()
+        .filter(|f| !under(f, &beside))
+        .collect();
+    if away.is_empty() {
+        return None;
+    }
+    // `{探索先}/builtin/{名前}/{名前}.wasm` の探索先 (重ねない)
+    let mut dirs: Vec<String> = vec![];
+    for f in &away {
+        let d = f.ancestors().nth(3).unwrap_or(f).display().to_string();
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    Some(format!(
+        "組み込み {} 個を {} から読みました (実行ファイルの横の {} のものではありません)",
+        away.len(),
+        dirs.join("・"),
+        beside.display()
+    ))
 }
 
 /// `file` が `dir` の下にあるか (どちらもリンクを解いた実体で比べる。リポジトリの plugins/ へのリンクの target/release/plugins も「下」)
@@ -286,25 +308,34 @@ fn read_dirs(dirs: &[PathBuf], publish: bool) -> Store {
         .partition(|(_, f)| f.extension().is_some_and(|x| x == "wasm"));
     // (名前, 値, 出どころ)。同じ名前が複数あれば先に見つけたものを使う
     let (mut presets, mut kits, mut wasm) = (vec![], vec![], vec![]);
-    for (prefix, f) in wasm_files {
+    // 機械語への変換 (wasmtime は 1 ファイルを 1 スレッドで変換する) はファイルごとに別のスレッドで。結果は名前順のまま使う
+    let loaded: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = wasm_files
+            .iter()
+            .map(|(prefix, f)| {
+                sc.spawn(move || match std::fs::metadata(f) {
+                    Ok(m) if m.len() > MAX_WASM_BYTES => Err(format!(
+                        "大きすぎます ({} バイト。上限 {MAX_WASM_BYTES})",
+                        m.len()
+                    )),
+                    _ => std::fs::read(f)
+                        .map_err(|e| e.to_string())
+                        // builtin/ の下は組み込み (接頭辞なし)
+                        .and_then(|b| {
+                            let builtin = prefix.split('/').next() == Some(BUILTIN_DIR);
+                            crate::wasm::load(&b, (!builtin).then_some(prefix.as_str()))
+                        }),
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for ((prefix, f), r) in wasm_files.into_iter().zip(loaded) {
         let name = f.display().to_string();
-        let r = match std::fs::metadata(f) {
-            Ok(m) if m.len() > MAX_WASM_BYTES => Err(format!(
-                "大きすぎます ({} バイト。上限 {MAX_WASM_BYTES})",
-                m.len()
-            )),
-            _ => std::fs::read(f)
-                .map_err(|e| e.to_string())
-                // 公式の作者名のフォルダは組み込み (接頭辞なし)
-                .and_then(|b| {
-                    let builtin = prefix.split('/').next() == Some(OFFICIAL);
-                    crate::wasm::load(&b, (!builtin).then_some(prefix.as_str()))
-                }),
-        };
         match r {
             Ok(ks) => {
-                if prefix.split('/').next() == Some(OFFICIAL) && st.builtin_file.is_none() {
-                    st.builtin_file = Some(f.clone());
+                if prefix.split('/').next() == Some(BUILTIN_DIR) {
+                    st.builtin_files.push(f.clone());
                 }
                 wasm.extend(
                     ks.into_iter()
@@ -318,13 +349,17 @@ fn read_dirs(dirs: &[PathBuf], publish: bool) -> Store {
     let (fx, inst): (Vec<_>, Vec<_>) = wasm
         .into_iter()
         .partition(|k| matches!(k.1, crate::wasm::Kind::Fx(_)));
-    // 組み込み (接頭辞なし) を先に (登録簿の並び)
+    // 組み込み (接頭辞なし) を先に、組み込みのエフェクトは型の並び (`fx::BUILTIN`。「expected one of」の一覧の順) で (登録簿の並び)
     let mut w: Vec<_> = dedup(fx, "エフェクト", &mut st.errors)
         .into_iter()
         .chain(dedup(inst, "音源", &mut st.errors))
         .map(|k| k.1)
         .collect();
-    w.sort_by_key(|k| k.name().contains('/'));
+    w.sort_by_key(|k| {
+        let n = k.name();
+        let i = crate::fx::BUILTIN.iter().position(|b| *b == n);
+        (n.contains('/'), i.unwrap_or(usize::MAX))
+    });
     if publish {
         let _ = KINDS.set(w.clone());
     }
@@ -828,7 +863,7 @@ mod tests {
 
     /// `{作者}/{プラグイン}/*.wasm` を読む。同じ名前が 2 つあれば先に見つけたものを使う、名前がフォルダと合わなければ読まない、
     /// 大きすぎれば読まない。探索先は順に見て、同じ `作者/プラグイン/ファイル名` は後の探索先のものを読まない。
-    /// 公式の作者名のフォルダは組み込み (名前は接頭辞なし)
+    /// builtin/ のフォルダは組み込み (名前は接頭辞なし)
     #[test]
     fn plugin_wasm_load_rules() {
         let gain = include_bytes!("../../../examples/plugins/example/basic/gain.wasm");
@@ -844,19 +879,18 @@ mod tests {
         let dir2 = tmp("wasm2");
         std::fs::create_dir_all(dir2.join("example/basic")).unwrap();
         std::fs::write(dir2.join("example/basic/gain.wasm"), b"not wasm").unwrap();
-        std::fs::create_dir_all(dir2.join("ibgm/builtin")).unwrap();
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
-        std::fs::copy(
-            repo.join("ibgm/builtin/builtin.wasm"),
-            dir2.join("ibgm/builtin/builtin.wasm"),
-        )
-        .unwrap();
+        for n in ["eq", "synth"] {
+            let f = format!("builtin/{n}/{n}.wasm");
+            std::fs::create_dir_all(dir2.join(format!("builtin/{n}"))).unwrap();
+            std::fs::copy(repo.join(&f), dir2.join(&f)).unwrap();
+        }
         let st = read_dirs(&[dir.clone(), dir.join("none"), dir2.clone()], false);
         std::fs::remove_dir_all(&dir2).unwrap();
         assert!(st.errors.is_empty(), "{:?}", st.errors);
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
         assert_eq!(names.last(), Some(&"example/basic/gain"));
-        assert!(names.contains(&"eq") && names.contains(&"synth"));
+        assert_eq!(names, ["eq", "synth", "example/basic/gain"]);
         // 同じ名前が 2 ファイル
         std::fs::write(dir.join("example/basic/gain2.wasm"), gain).unwrap();
         // フォルダと違う名前・大きすぎ
@@ -884,8 +918,8 @@ mod tests {
     #[test]
     fn plugin_builtin_under_dir() {
         let dir = tmp("under");
-        std::fs::create_dir_all(dir.join("real/ibgm/builtin")).unwrap();
-        let f = dir.join("real/ibgm/builtin/b.wasm");
+        std::fs::create_dir_all(dir.join("real/builtin/b")).unwrap();
+        let f = dir.join("real/builtin/b/b.wasm");
         std::fs::write(&f, b"").unwrap();
         std::fs::create_dir_all(dir.join("other")).unwrap();
         assert!(under(&f, &dir.join("real")));
@@ -895,10 +929,7 @@ mod tests {
         {
             std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
             assert!(under(&f, &dir.join("link")));
-            assert!(under(
-                &dir.join("link/ibgm/builtin/b.wasm"),
-                &dir.join("real")
-            ));
+            assert!(under(&dir.join("link/builtin/b/b.wasm"), &dir.join("real")));
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
