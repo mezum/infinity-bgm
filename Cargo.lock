@@ -904,6 +904,86 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-autopan"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-chorus"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-comp"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-crush"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-delay"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-drive"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-duck"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-eq"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-filter"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-flanger"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
 name = "fx-gain"
 version = "0.1.0"
 dependencies = [
@@ -911,9 +991,65 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-haas"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
 name = "fx-hardclip"
 version = "0.1.0"
 dependencies = [
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-notepan"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-phaser"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-reverb"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-ringmod"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-tremolo"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "fx-width"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
  "ibgm-sdk",
 ]
 
@@ -1070,10 +1206,27 @@ dependencies = [
 name = "ibgm-core"
 version = "0.1.0"
 dependencies = [
+ "fx-autopan",
+ "fx-chorus",
+ "fx-comp",
+ "fx-crush",
+ "fx-delay",
+ "fx-drive",
+ "fx-duck",
+ "fx-eq",
+ "fx-filter",
+ "fx-flanger",
+ "fx-haas",
+ "fx-notepan",
+ "fx-phaser",
+ "fx-reverb",
+ "fx-ringmod",
+ "fx-tremolo",
+ "fx-width",
  "ibgm-dsp",
- "ibgm-fx",
  "ibgm-sdk",
- "ibgm-synth",
+ "inst-drum",
+ "inst-synth",
  "serde",
  "serde-saphyr",
  "wasmtime",
@@ -1086,14 +1239,6 @@ version = "0.1.0"
 dependencies = [
  "ibgm-sdk",
  "serde",
-]
-
-[[package]]
-name = "ibgm-fx"
-version = "0.1.0"
-dependencies = [
- "ibgm-dsp",
- "ibgm-sdk",
 ]
 
 [[package]]
@@ -1120,15 +1265,6 @@ dependencies = [
 [[package]]
 name = "ibgm-sdk"
 version = "0.2.0"
-
-[[package]]
-name = "ibgm-synth"
-version = "0.1.0"
-dependencies = [
- "ibgm-dsp",
- "ibgm-osc",
- "ibgm-sdk",
-]
 
 [[package]]
 name = "ibgm-transitions"
@@ -1323,9 +1459,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "inst-drum"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
 name = "inst-fm4"
 version = "0.1.0"
 dependencies = [
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "inst-synth"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-osc",
  "ibgm-sdk",
 ]
 
@@ -2751,17 +2904,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "wasm-builtin"
-version = "0.1.0"
-dependencies = [
- "fx-hardclip",
- "ibgm-fx",
- "ibgm-sdk",
- "ibgm-synth",
- "inst-fm4",
 ]
 
 [[package]]

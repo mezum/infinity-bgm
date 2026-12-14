@@ -25,16 +25,16 @@ cargo run --release                    # GUI を起動 (アプリはルートの
 cargo test --release                   # 全クレートのテスト
 ```
 
-コードは Cargo のワークスペースで、次のクレートに分かれている (`docs/crate_split.md`)。依存の向きは sdk ← dsp ← fx・osc・プラグイン ← core ← compose ← player ← アプリ:
+コードは Cargo のワークスペースで、次のクレートに分かれている (`docs/crate_split.md`)。依存の向きは sdk ← dsp ← osc・プラグイン、sdk ← dsp ← core ← compose ← player ← アプリ (本体はプラグインに依存しない。テストと dj-brake を除く):
 
 | クレート | 場所 | 中身 |
 |---|---|---|
 | `ibgm-sdk` | `crates/sdk` | プラグインの SDK (エフェクト・オシレータ・音源の trait・`Ctx`・パラメータの記述・登録簿)。第三者のプラグインはこれだけに依存する (`docs/plugins.md`) |
-| `ibgm-dsp` | `crates/dsp` | 音源とエフェクトが共有する部品 (`Svf`・`Lfo`・`LfoWave`・`read_frac` など) |
-| `ibgm-fx` | `crates/fx` | 組み込みのエフェクト 17 種 (SDK の trait で書き、登録簿に入れる。`docs/plugins.md` 4.1.5) |
+| `ibgm-dsp` | `crates/dsp` | 音源とエフェクトが共有する部品 (`Svf`・`Lfo`・`LfoWave`・`read_frac` など、パラメータの並びの部品 `params`) |
 | `ibgm-osc` | `crates/osc` | 組み込みのオシレータ 10 種 (シンセの `osc:` など。SDK の trait で書き、登録簿に入れる。`docs/plugins.md` 4.1.7) |
-| `fx-hardclip` | `crates/plugins/fx-hardclip` | エフェクトプラグイン `hardclip` (本体に組み込み、`fx::registry` で登録) |
-| `inst-fm4` | `crates/plugins/inst-fm4` | 音源プラグイン `fm4` (4 オペレータ FM。本体に組み込み、`fx::registry` で登録) |
+| `fx-eq`・`inst-synth` など 21 個 | `plugins-src/builtin/{名前}` | 組み込みのプラグイン (1 プラグイン 1 クレート。エフェクト 17 種・`hardclip`・`fm4`・`synth`・`drum`)。`cargo xtask wasm` が `plugins/builtin/{名前}/{名前}.wasm` にする。パッケージ名は種類の接頭辞 (`fx-`・`inst-`・`dj-`) + フォルダ名 |
+| `dj-brake` | `plugins-src/builtin/brake` | 繋ぎ方プラグイン `brake` (WASM にはせず、`ibgm-player` がネイティブで組み込む) |
+| `fx-gain` | `plugins-src/example/basic` | 第三者の WASM プラグインの見本 (`examples/plugins/example/basic/gain.wasm`) |
 | `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render` (譜面・音源・エフェクト・レンダラ) |
 | `ibgm-compose` | `crates/compose` | `compose` (作曲。回帰テスト・計測レポートの `compose/tests/` も) |
 | `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal) |
@@ -77,8 +77,7 @@ cargo test --release                   # 全クレートのテスト
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3   # 作曲 (compose/tests/)
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # 伸縮・DJ・エンジン
 cargo test --release -p ibgm-core                                           # 譜面・音源・エフェクト・描画
-cargo test --release -p fx-hardclip                                         # プラグイン hardclip の単体
-cargo test --release -p inst-fm4                                            # 音源プラグイン fm4 の単体
+cargo test --release -p fx-hardclip                                         # プラグインの単体 (パッケージ名は plugins-src/ の各 Cargo.toml)
 cargo test --release -p infinity-bgm                                        # GUI・再開
 cargo test --release -p xtask                                               # cargo live の監視 (取り込み・ビルド・再起動)
 cargo test --release -p ibgm-compose -- --ignored mood_report --nocapture   # 計測レポート (名前で絞る。-p 無しでも通る)
@@ -893,12 +892,12 @@ mods:
 見本は [`examples/plugins/example/basic/sounds.yaml`](examples/plugins/example/basic/sounds.yaml)。読めないファイルは標準エラー (と GUI の下端) に
 ファイル名と行を出して読み飛ばす。プラグインのプリセットを使った譜面は、そのプラグインが無い環境ではエラーで開けない。詳しくは `docs/plugins.md` 4.1.9。
 
-同じ場所の `*.wasm` は WASM のエフェクト・音源で、譜面の `type: 作者名/プラグイン名/名前` で使える (見本は `crates/plugins/fx-gain` と
+同じ場所の `*.wasm` は WASM のエフェクト・音源で、譜面の `type: 作者名/プラグイン名/名前` で使える (見本は `plugins-src/example/basic` と
 [`examples/plugins/example/basic/gain.wasm`](examples/plugins/example/basic/gain.wasm))。プラグインにはファイル・ネットワーク・時刻を渡さない。
 止まった (パニック・時間切れ) プラグインはその後ずっと無音になる。書き方は `docs/plugins.md` 3.5。
-組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。入口は `crates/wasm-builtin/src/bin/{名前}.rs`) で動く。
+組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。元のソースは `plugins-src/builtin/{名前}/` の 1 クレート) で動く。
 作者名の位置の `builtin` は組み込みの予約名で、このフォルダの `.wasm` だけは名前に接頭辞が付かない (`type: eq`・`type: synth`)。組み込みのエフェクト・音源のソース
-(`crates/fx`・`crates/dsp`・`crates/sdk`・`crates/osc`・`crates/synth`・`crates/plugins`) を変えたら `cargo xtask wasm` で作り直してコミットする (要るもの: `rustup target add wasm32-unknown-unknown`。
+(`plugins-src/`) と共有の部品 (`crates/sdk`・`crates/dsp`・`crates/osc`) を変えたら `cargo xtask wasm` で作り直してコミットする (要るもの: `rustup target add wasm32-unknown-unknown`。
 作り直し忘れはテスト `wasm_builtin_matches_source` が捕まえる)。テストは、リポジトリの `plugins/` を読む (`ibgm-core` の feature `test-util`。カレントディレクトリに依らない)。
 
 #### 逆再生 (`reverse: true`) と小節頭で終わる FX
@@ -931,7 +930,7 @@ tracks:
 
 ### 音源: `type: fm4` (プラグイン)
 
-4 オペレータ FM (音源プラグイン `crates/plugins/inst-fm4`)。作曲ではジャンル jcore の音程のあるパートで使う (エレピ・ベル・ブラス・ベース・リード。docs/sound_design.md「J-core」)。パラメータは平らな並びで、書いたものだけ既定値を上書きする。
+4 オペレータ FM (音源プラグイン `plugins-src/builtin/fm4`)。作曲ではジャンル jcore の音程のあるパートで使う (エレピ・ベル・ブラス・ベース・リード。docs/sound_design.md「J-core」)。パラメータは平らな並びで、書いたものだけ既定値を上書きする。
 
 ```yaml
 inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_sustain: 0 }
@@ -979,7 +978,7 @@ fx:
 | `duck` | `source` ("kick")、`depth` (0.6、0〜1)、`release` (0.5 拍) | ノート同期ダッキング。`source` トラックの **ノート頭** で音量を `depth` 分下げ、`release` 拍かけて (2 次カーブで) 戻す |
 | `drive` | `amount` (2、入力ゲイン倍率)、`mix` (1) | tanh サチュレーション / オーバードライブ。出力は amount に関係なくほぼ同じ音量に正規化 |
 | `crush` | `bits` (8、1〜24)、`downsample` (1 サンプル)、`mix` (1) | ビットクラッシュ + サンプルホールド |
-| `hardclip` | `drive` (1、入力ゲイン倍率)、`ceiling` (1、クリップする高さ)、`bias` (0)、`mix` (1) | ハードクリップ (プラグイン `crates/plugins/fx-hardclip`)。`clamp(x × drive + bias, ±ceiling)` から bias の分を引き戻す。`bias` で片側だけ先に潰れる非対称の歪み。音量は正規化しない |
+| `hardclip` | `drive` (1、入力ゲイン倍率)、`ceiling` (1、クリップする高さ)、`bias` (0)、`mix` (1) | ハードクリップ (プラグイン `plugins-src/builtin/hardclip`)。`clamp(x × drive + bias, ±ceiling)` から bias の分を引き戻す。`bias` で片側だけ先に潰れる非対称の歪み。音量は正規化しない |
 
 #### モジュレーション系
 
@@ -1469,7 +1468,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 | `crates/compose/src/compose/tests/common.rs` | 複数のファイルで使う補助 (`SEEDS`、帯域の計測 `measure`、1 トラックの描画 `render_one`、`rms_db`、暗さ・奇抜さの指標 `mood`) |
 | `crates/compose/src/compose/tests/reports/*.rs` | `#[ignore]` の計測レポート。上の領域と同じ名前のファイル (`structure` / `melody` / `harmony` / `sound` / `mood` / `title`) と、examples の選定用 (`examples.rs`) |
 | `crates/player/src/dj.rs`・`crates/core/src/render.rs`・`src/ui.rs` などの `mod tests` | DJ ミキサー・エンジン・レンダラ・音源・エフェクト・譜面・GUI のテスト (それぞれのファイルの末尾) |
-| `crates/plugins/*/src/lib.rs` の `mod tests` | プラグインの単体 (SDK だけで動かす)。譜面から使うテストは `crates/core/src/render.rs` (`hardclip_plugin_from_score`・`fm4_plugin_from_score` など) |
+| `plugins-src/*/*/src/lib.rs` の `mod tests` | プラグインの単体 (SDK だけで動かす)。譜面から使うテストは `crates/core/src/render.rs` (`hardclip_plugin_from_score`・`fm4_plugin_from_score` など) |
 | `crates/core/src/plugins.rs` の `mod tests` | 保存先の `plugins/` のデータのプリセット・キット (`plugin_data_*`。不正な入力・フォルダの外・名前の衝突・譜面の往復) |
 | `tests/fixtures/` | テスト用の固定譜面 (下記) |
 

@@ -2133,7 +2133,7 @@ mod tests {
         check::<ChimeDir>(d, "dir", 0, |x| x as usize);
     }
 
-    /// 譜面の既定値を写した並びが、`ibgm-synth` の既定値の並びと同じ (写し間違いと既定値のずれを捕まえる)
+    /// 譜面の既定値を写した並びが、組み込みのシンセ・ドラム (plugins-src/builtin/) の既定値の並びと同じ (写し間違いと既定値のずれを捕まえる)
     #[test]
     fn synth_params_default_matches_desc() {
         use crate::synth::{DrumKit, DrumParams, SynthParams};

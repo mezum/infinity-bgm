@@ -4,6 +4,7 @@
 2026-12-14 に `live` (`src/live.rs`・`src/bin/live.rs`) をルートから `crates/xtask` へ移した (`cargo live` はそのまま。docs/live.md)。以下の `live` の記述はその前のもの。
 2026-12-14 に `crates/wasm-builtin` (組み込みの WASM の元。ネイティブではビルドしない) を lib 1 つから bin 21 個 (`src/bin/{名前}.rs`、1 プラグイン 1 ファイル) に変えた
 (docs/plugins.md 4.1.34)。`ibgm-fx` のモジュールはそのために `pub`。
+2026-12-14 にプラグインの元のソースを 1 プラグイン 1 クレートにして `plugins-src/` へ移し、`ibgm-fx`・`ibgm-synth`・`wasm-builtin` を消した (7 章、docs/plugins.md 4.1.35)。
 計測日: 2026-12-11、Apple M4 (10 コア)、cargo 1.100.1。行数は 2026-12-11 の main (ff29f12) 時点。
 
 ## 1. 現状
@@ -424,3 +425,33 @@ cargo test --release -p ibgm-compose -- --ignored mood_report --nocapture   # �
 ```
 
 `IBGM_TEST_JOBS` のセマフォ (`test_jobs`) は core にあり、テストの実行ファイルごと (= クレートごと) に 1 つ。`cargo test` は実行ファイルを順に走らせるので、上限の意味は今までと同じ。
+
+## 7. 今のクレートの一覧と依存 (2026-12-14、プラグインを `plugins-src/` へ移した後)
+
+| クレート | 場所 | 中身 |
+|---|---|---|
+| `ibgm-sdk` | `crates/sdk` | プラグインの SDK (trait・`Ctx`・パラメータの記述・登録簿・WASM の入口 `export_plugin!`) |
+| `ibgm-dsp` | `crates/dsp` | 共有の DSP の部品 (`Svf`・`Lfo`・`read_frac`・`flush`・`ends`・`lerp`) と、パラメータの並びの部品 (`params`・`nums!`) |
+| `ibgm-osc` | `crates/osc` | 組み込みのオシレータ 10 種 (シンセの部品) |
+| `ibgm-transitions` | `crates/transitions` | 組み込みの繋ぎ方 7 種 (ネイティブ) |
+| `ibgm-core` | `crates/core` | 譜面・描画・WASM のランタイム (wasmtime)・プラグインの読み込み |
+| `ibgm-compose` | `crates/compose` | 作曲 |
+| `ibgm-player` | `crates/player` | 伸縮・DJ・再生エンジン |
+| `infinity-bgm` | ルート | GUI・CLI |
+| `xtask` | `crates/xtask` | `cargo xtask wasm`・`plugins`・`dist`・`cargo live` (std だけ) |
+| `fx-{名前}` × 17・`fx-hardclip`・`inst-synth`・`inst-drum`・`inst-fm4` | `plugins-src/builtin/{名前}` | 組み込みのプラグイン (cdylib。`cargo xtask wasm` が `plugins/builtin/{名前}/{名前}.wasm` にする) |
+| `dj-brake` | `plugins-src/builtin/brake` | 繋ぎ方プラグイン (WASM にはせず `ibgm-player` が組み込む) |
+| `fx-gain` | `plugins-src/example/basic` | 第三者の見本 (`examples/plugins/example/basic/gain.wasm`) |
+
+```
+ibgm-sdk ← ibgm-dsp ← ibgm-osc ← inst-synth
+    ↑          ↑  ↖──────────── fx-* (17)・inst-drum
+    │          └─ ibgm-core ← ibgm-compose ← ibgm-player ← infinity-bgm
+    ├─ fx-hardclip・inst-fm4・fx-gain (sdk だけ)
+    ├─ ibgm-transitions ← ibgm-player
+    └─ dj-brake ← ibgm-player
+```
+
+- 本体 (ibgm-core) は WASM のプラグインのクレートに依存しない (実行時に `.wasm` を読む)。例外は dev-dependencies の 19 個 (エフェクト 17 種・`inst-synth`・`inst-drum`。
+  WASM とネイティブの定義を比べるテスト) と、`ibgm-player` が組み込む `dj-brake`。
+- members・default-members は `plugins-src/*/*` の glob。ネイティブの `cargo build`・`cargo test` もプラグインのクレートを作る (中のテストを流すため)。

@@ -1,8 +1,0 @@
-[package]
-name = "inst-fm4"
-version = "0.1.0"
-edition = "2024"
-# 第三者が書くのと同じ形の音源プラグイン (docs/plugins.md の「音源プラグインの書き方」)。依存は ibgm-sdk だけ
-
-[dependencies]
-ibgm-sdk.workspace = true

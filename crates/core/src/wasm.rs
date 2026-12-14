@@ -74,7 +74,7 @@ impl Kind {
 /// 組み込みの音源で、登録簿には入れないもの (譜面の `type: synth` は本体が譜面の型から作る。docs/plugins.md 4.1.30)
 pub(crate) const HIDDEN: &[&str] = &["synth", "drum"];
 
-/// 組み込みの音源 (`plugins/builtin/{名前}/{名前}.wasm`。入口は crates/wasm-builtin/src/bin/、`cargo xtask wasm` が作る)。
+/// 組み込みの音源 (`plugins/builtin/{名前}/{名前}.wasm`。元のソースは plugins-src/builtin/{名前}/、`cargo xtask wasm` が作る)。
 /// 見つからなければ main が起動時に止めるので、ここに来るのはテストだけ
 fn builtin_inst(name: &str) -> &'static dyn InstrumentKind {
     crate::plugins::wasm_kinds()
@@ -626,9 +626,7 @@ mod tests {
     #[test]
     fn wasm_builtin_manifest_matches_native() {
         let w = crate::plugins::wasm_kinds();
-        let mut native = ibgm_sdk::Registry::new();
-        ibgm_fx::register(&mut native).unwrap();
-        for k in native.effects() {
+        for k in crate::fx::NATIVE {
             let x = fx(w.iter().find(|x| x.name() == k.name()).unwrap());
             assert_eq!(x.params(), k.params(), "{}", k.name());
             assert_eq!(x.source(), k.source(), "{}", k.name());
@@ -636,8 +634,8 @@ mod tests {
         for n in ["hardclip", "fm4"] {
             assert!(w.iter().any(|k| k.name() == n), "{n}");
         }
-        assert_eq!(synth().params(), ibgm_synth::SYNTH.params());
-        assert_eq!(drum().params(), ibgm_synth::DRUM.params());
+        assert_eq!(synth().params(), inst_synth::SYNTH.params());
+        assert_eq!(drum().params(), inst_drum::DRUM.params());
     }
 
     /// 組み込みの音源 (シンセは 0.5 秒ごとに 4 音の和音を 0.4 秒、ドラムは 1/8 秒ごとに 1 打) を secs 秒描く
@@ -718,7 +716,7 @@ mod tests {
             P::ChipSquare,
         ] {
             let m = crate::synth::synth_map(&crate::synth::Preset::base(Some(p))).unwrap();
-            v.push((format!("{p:?}"), synth(), &ibgm_synth::SYNTH as _, m, false));
+            v.push((format!("{p:?}"), synth(), &inst_synth::SYNTH as _, m, false));
         }
         for (kit, kind) in [
             (K::House, D::Kick),
@@ -738,7 +736,7 @@ mod tests {
             v.push((
                 format!("drum {} {kind:?}", kit.name()),
                 drum(),
-                &ibgm_synth::DRUM as _,
+                &inst_drum::DRUM as _,
                 m,
                 true,
             ));
@@ -746,7 +744,7 @@ mod tests {
         v
     }
 
-    /// WASM のシンセ・ドラムはネイティブ (ibgm-synth) とほぼ同じ音 (数学関数の実装の違いの分だけずれてよい)
+    /// WASM のシンセ・ドラムはネイティブ (plugins-src/builtin/synth・drum) とほぼ同じ音 (数学関数の実装の違いの分だけずれてよい)
     #[test]
     fn wasm_synth_close_to_native() {
         for (name, w, n, m, drum) in cases() {
@@ -795,7 +793,7 @@ mod tests {
     fn wasm_builtin_matches_source() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut stale = vec![];
-        for (wasm, src) in xtask::wasm_files() {
+        for (_, wasm, src) in xtask::wasm_files(&root).unwrap() {
             let h = xtask::src_hash(&root, &src).unwrap();
             let saved =
                 std::fs::read_to_string(root.join(xtask::src_file(&wasm))).unwrap_or_default();
@@ -808,15 +806,6 @@ mod tests {
             "WASM の材料が変わっています。cargo xtask wasm を流して作り直したものをコミットしてください:\n{}",
             stale.join("\n")
         );
-        // 入口 (crates/wasm-builtin/src/bin/) と xtask の一覧が揃っている (一覧に無い入口は置かれない)
-        let mut bins: Vec<String> = std::fs::read_dir(root.join("crates/wasm-builtin/src/bin"))
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().replace(".rs", ""))
-            .collect();
-        bins.sort();
-        let mut names: Vec<&str> = xtask::BUILTINS.iter().map(|b| b.0).collect();
-        names.sort();
-        assert_eq!(bins, names);
     }
 
     /// 256 ずつ run で (制御ブロックごとに mid_freq の set と control)。many なら出来事を欄 (MAX_EVENTS) より多くして、
@@ -858,7 +847,7 @@ mod tests {
         let mut p = ParamMap::defaults(k.params());
         p.0[1].1 = Value::Num(-6.0);
         p.0[10].1 = Value::Num(300.0);
-        let native = ibgm_fx::KINDS.iter().find(|k| k.name() == "eq").unwrap();
+        let native = crate::fx::NATIVE.iter().find(|k| k.name() == "eq").unwrap();
         let close = |a: &[f32], b: &[f32]| {
             assert!(a.iter().any(|v| v.abs() > 0.1));
             let d = a

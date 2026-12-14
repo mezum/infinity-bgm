@@ -91,7 +91,7 @@ fx_spec_dispatch!(
 );
 
 /// エフェクト・オシレータ・音源の登録簿 (大域。譜面の読み込み (serde) には文脈が無いので、どこからでも引ける形にする)。
-/// 中身は `plugins::load` で読んだ WASM。組み込み (`plugins/builtin/{名前}/`。エフェクト 17 種 (ibgm-fx)・hardclip・fm4) が先頭で、
+/// 中身は `plugins::load` で読んだ WASM。組み込み (`plugins/builtin/{名前}/`。エフェクト 17 種・hardclip・fm4・synth・drum。元のソースは plugins-src/builtin/) が先頭で、
 /// その後に第三者のもの (main.rs は起動の最初に読む)。
 /// 同じ名前の二重登録はここでパニックする
 pub fn registry() -> &'static Registry {
@@ -912,6 +912,28 @@ impl Limiter {
     }
 }
 
+/// 組み込みのエフェクト 17 種のネイティブの定義 (plugins-src/builtin/ の各クレート。WASM と比べるテスト用。並びは `BUILTIN` と同じ)
+#[cfg(test)]
+pub(crate) const NATIVE: &[&dyn EffectKind] = &[
+    &fx_filter::Filter,
+    &fx_eq::Eq,
+    &fx_drive::Drive,
+    &fx_crush::Crush,
+    &fx_chorus::Chorus,
+    &fx_delay::Delay,
+    &fx_reverb::Reverb,
+    &fx_autopan::Autopan,
+    &fx_width::Width,
+    &fx_duck::Duck,
+    &fx_comp::Comp,
+    &fx_flanger::Flanger,
+    &fx_phaser::Phaser,
+    &fx_tremolo::Tremolo,
+    &fx_ringmod::Ringmod,
+    &fx_haas::Haas,
+    &fx_notepan::Notepan,
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1218,7 +1240,7 @@ mod tests {
     /// (並びは書き出しの順、既定値は書き出しの差分の基準)
     #[test]
     fn builtin_kinds_match_typed_params() {
-        for k in ibgm_fx::KINDS {
+        for k in NATIVE {
             let spec: FxSpec = serde_saphyr::from_str(&format!("{{type: {}}}", k.name())).unwrap();
             assert_eq!(
                 spec.values(),

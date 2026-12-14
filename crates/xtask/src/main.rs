@@ -1,10 +1,10 @@
 //! 開発・配布の手順 (docs/plugins.md の「WASM プラグインの書き方」と 4.1.32)。
 //!
 //! `cargo xtask wasm`: WASM のプラグインをビルドしてリポジトリに置き、`cargo xtask plugins` もする。
-//!   crates/wasm-builtin/src/bin/{名前}.rs → plugins/builtin/{名前}/{名前}.wasm (組み込みの音源・エフェクト。1 つ 1 ファイル。本体が実行時に読む)
-//!   crates/plugins/fx-gain → examples/plugins/example/basic/gain.wasm (第三者の見本・読み込みのテスト)
+//!   plugins-src/builtin/{名前}/ → plugins/builtin/{名前}/{名前}.wasm (組み込みの音源・エフェクト。1 プラグイン 1 クレート。本体が実行時に読む)
+//!   plugins-src/example/basic/ → examples/plugins/example/basic/gain.wasm (第三者の見本・読み込みのテスト)
 //!   材料のソースのハッシュ → 各 `.wasm` の横の `.src` (テスト `wasm_builtin_matches_source` が作り直し忘れを捕まえる)
-//!   組み込みのエフェクト・音源 (crates/fx・crates/dsp・crates/plugins・crates/sdk) を変えたら流してコミットする。
+//!   プラグイン (plugins-src/) や共有の部品 (crates/sdk・crates/dsp・crates/osc) を変えたら流してコミットする。
 //!   要るもの: rustup target add wasm32-unknown-unknown
 //! `cargo xtask plugins`: リポジトリの plugins/ を target/debug・target/release の実行ファイルの横に置く
 //!   (別のカレントディレクトリから target/release/infinity-bgm を起動しても組み込みが見つかるように)。
@@ -45,6 +45,12 @@ fn root() -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())
 }
 
+fn target(root: &Path) -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map(|t| root.join(t))
+        .unwrap_or_else(|| root.join("target"))
+}
+
 fn cargo() -> Command {
     Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
 }
@@ -72,28 +78,25 @@ fn wasm() -> Result<(), String> {
             flags += &format!(" --remap-path-prefix={}={to}", p.display());
         }
     }
+    let files = xtask::wasm_files(&root).map_err(io)?;
+    // 1 回の cargo で全部 (依存のコンパイルは 1 回)
+    let pkgs = files.iter().flat_map(|(pkg, _, _)| ["-p", pkg.as_str()]);
     let ok = cargo()
         .current_dir(&root)
         .env("RUSTFLAGS", flags)
         .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
-        .args(["-p", "wasm-builtin", "-p", "fx-gain"])
+        .args(pkgs)
         .status()
         .map_err(io)?
         .success();
     if !ok {
         return Err("wasm32 のビルドに失敗しました".into());
     }
-    let t = root.join("target/wasm32-unknown-unknown/release");
-    let mut copies: Vec<(String, String)> = xtask::BUILTINS
-        .iter()
-        .map(|(n, _)| (format!("{n}.wasm"), xtask::builtin_wasm(n)))
-        .collect();
-    copies.push(("fx_gain.wasm".into(), xtask::EXAMPLE_WASM.into()));
-    for (from, to) in copies {
-        std::fs::create_dir_all(root.join(&to).parent().unwrap()).map_err(io)?;
-        std::fs::copy(t.join(from), root.join(&to)).map_err(io)?;
-    }
-    for (wasm, src) in xtask::wasm_files() {
+    let t = target(&root).join("wasm32-unknown-unknown/release");
+    for (pkg, wasm, src) in files {
+        std::fs::create_dir_all(root.join(&wasm).parent().unwrap()).map_err(io)?;
+        let built = format!("{}.wasm", pkg.replace('-', "_"));
+        std::fs::copy(t.join(built), root.join(&wasm)).map_err(io)?;
         let h = xtask::src_hash(&root, &src).map_err(io)?;
         let f = xtask::src_file(&wasm);
         std::fs::write(root.join(&f), format!("{h}\n")).map_err(io)?;
@@ -105,9 +108,7 @@ fn wasm() -> Result<(), String> {
 /// target/{debug,release}/plugins をリポジトリの plugins/ に向ける
 fn plugins() -> Result<(), String> {
     let root = root()?;
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map(|t| root.join(t))
-        .unwrap_or_else(|| root.join("target"));
+    let target = target(&root);
     for profile in ["debug", "release"] {
         let to = target.join(profile).join("plugins");
         std::fs::create_dir_all(target.join(profile)).map_err(io)?;
@@ -153,9 +154,7 @@ fn dist(dir: Option<PathBuf>) -> Result<(), String> {
     if !ok {
         return Err("cargo build --release に失敗しました".into());
     }
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map(|t| root.join(t))
-        .unwrap_or_else(|| root.join("target"));
+    let target = target(&root);
     let dir = dir.unwrap_or_else(|| target.join("dist"));
     let exe = format!("infinity-bgm{}", std::env::consts::EXE_SUFFIX);
     if dir.join("plugins").exists() {

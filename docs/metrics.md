@@ -759,6 +759,16 @@ README の「トランジション」から移した。どれも 5 ジャンル 
   (エフェクト 17 個のリンクをし直す)。
 - `scripts/baseline.sh compare`: 304 ファイル全部一致。
 
+### プラグインの元のソースを 1 プラグイン 1 クレートに (2026-12-14、Apple M4。docs/plugins.md 4.1.35)
+
+別の担当の作業で負荷がとても高い間 (1 分平均 35〜50) に測った。前 = main 5b4336f (`git archive` で取り出したもの)。ビルドはどちらも別の空の `CARGO_TARGET_DIR`。
+
+- `.wasm` の合計 (組み込み 21 + 見本 1): 1,828,251 → 1,820,521 バイト。
+- wasm32 のビルド (`cargo xtask wasm` の中の `cargo build`、同じ RUSTFLAGS): 空から 6.2 秒 → 6.4 秒、プラグイン 1 つに touch (前 `crates/fx/src/filter.rs`、
+  後 `plugins-src/builtin/eq/src/lib.rs`) 1.0 秒 → 0.4 秒、`crates/dsp` に touch 1.4 秒 → 1.2 秒。
+- ネイティブの `cargo build --release` (空から): 271.7 秒 (CPU 927.7 秒) → 249.2 秒 (CPU 962.0 秒)。実時間は負荷の揺れの内、CPU 時間は約 4% 増 (クレートが 7 個 → 23 個、ネイティブの cdylib 21 個のリンク)。
+- `scripts/baseline.sh compare`: 304 ファイル全部一致。
+
 ### ジャンルの「らしさ」の計測 (2026-12-14、Apple M4。docs/genre_character.md)
 
 - `genre_character_report` (14 ジャンル × 50 曲、作曲だけ): 約 4 秒 (`IBGM_TEST_JOBS=3`)。

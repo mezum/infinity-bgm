@@ -1,0 +1,12 @@
+[package]
+name = "fx-notepan"
+version = "0.1.0"
+edition = "2024"
+# 組み込みのエフェクト `notepan` (docs/plugins.md 「WASM プラグインの書き方」)
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ibgm-sdk.workspace = true
+ibgm-dsp.workspace = true
