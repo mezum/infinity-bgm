@@ -257,6 +257,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &["chords"],
             hall: &[("lead", 0.78, 1.0)],
         },
+        // 低い音まで鳴るスーパーソーの和音とパッドは、デチューンが大きい曲でうなりが耳障りになる
+        detune_cap: &[("chords", 0.2), ("pad", 0.14)],
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
