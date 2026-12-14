@@ -983,6 +983,41 @@ jcore 19 → 27。フレーズ末の 2 度の下降 proghouse 14 → 23・jcore 
 - 音量と同じ seed での一致 (`motion_loudness`、14 ジャンル × seed 1〜3。WAV は書かずメモリ上で描画): RMS -16.64〜-14.38 dBFS・
   peak -1.00 dBFS・モノラル化 -1.09〜-0.02 dB で全曲が範囲内、同じ seed で 2 回作った譜面は 42 曲とも一致。
 
+#### 経過音をコードに縛らない・順次の強さ (2026-12-14、`Style::step`)
+
+ユーザーの決定「経過音はコードに縛られない形にしたい」による。決まりと実装は [melody.md](melody.md) 6.21。弱拍の付点 8 分までの
+(半音でぶつかる音は 8 分までの) 前後と 2 度で繋がる音を、前後がコードトーンかどうかを問わず残し、骨格音・弱拍・仕上げ (`connect`) で
+跳躍の後の反対向きの 2 度と 2 度の慣性に重みを付ける。主題・vox・keys・pre_chorus・B メロ・後のドロップ・最後のドロップの登りに掛かる。
+主の乱数の進み方が変わるので、全ジャンルの曲が変わる。
+
+| ジャンル | 順次の強さ `step` | 理由 |
+|---|---:|---|
+| uplifting・synthwave・eurobeat・jcore | 0.8 | 歌もの。順次で歌う線 |
+| chiptune・euphoric・melodicdubstep・proghouse | 0.6 | 旋律が主役だが分散和音・跳躍のフックも型 |
+| bigroom・peaktime・pianohouse・deephouse・nudisco | 0.5 | フック寄り。フックの形は保ち、間を 2 度で繋ぐ |
+| psytrance | 0.2 | 同じ高さで回るリフが型 |
+
+6.20 で弱めた `ThemeDef::line` のうち peaktime・deephouse の `arc` を 0.5 → 0.8 に戻した (2 度の割合・ハモリの曲数は今の検査の範囲内)。
+psytrance の `arc` 0 と eurobeat の `Line::NONE` はそのまま (psytrance は とても暗い の半音進行、eurobeat は `climax_alignment` が 0.99 に下がる)。
+
+数字 (`theme_motion_report`、50 曲。main → 後): 順次 26〜49 → 31〜66% (bigroom 33 → 49、uplifting 34 → 48、jcore 49 → 66)、
+跳躍の後に反対向きの 2 度 13〜30 → 19〜48%、2 度の後に同じ向きの 2 度 18〜30 → 23〜43%、非和声音のうち 2 度で繋がらない 5〜33 → 2〜22%、
+強拍のコードトーン 75〜87 → 76〜87%。ジャンルごとの表は melody.md 6.21。`genre_character_report` の主題の順次 25.8〜48.9 → 30.3〜65.8%、
+同音 1.4〜26.2 → 2.1〜25.5%。ジャンル間の一致の表 (頭 2 拍・輪郭・リズム) の最大はほぼ同じ (頭の 2 小節の向き synthwave–uplifting 46 → 37%、
+synthwave–eurobeat 36 → 41%)。4 小節 × 4 の向きの並びの一致は psytrance 34 → 43%・eurobeat 4.3 → 9.0%・jcore 3.7 → 6.6% で上がった (melody.md 6.21)。
+
+- 変えたテストの基準 (melody.md 6.21 と `tests/melody.rs` のコメント): `melody_quality` の音階の連続の割合の上限 (フック寄り以外) 0.15 → 0.25、
+  曲ごとの 2 度の上限 0.7 → 0.8 (グルーヴ型 0.75 → 0.85)、ジャンル平均の 2 度の範囲 0.25〜0.52 → (フック寄り 0.23 / ほか 0.25)〜0.62、
+  4 度以上の下限 0.1 → 0.08、サビ相当の頭の弱起の上限 0.9 → 0.95。フック寄りの 2 度の下限は 0.04 → 0.05 に戻した。peaktime の
+  「跳躍後の反行率」の例外は戻せなかった (seed 42 で 0.5 未満)。`lead_harmony` のハモリのある曲 8 割 → 78% (55 / 70。main で 56 / 70 ちょうど)。
+  新しい回帰テスト `passing_tones_free`。
+- 音量と同じ seed での一致 (`motion_loudness`、14 ジャンル × seed 1〜3): RMS -16.60〜-14.70 dBFS・peak -1.00 dBFS・モノラル化 -1.13〜-0.02 dB で
+  全曲が範囲内、同じ seed で 2 回作った譜面は 42 曲とも一致。`master_highs` と各ジャンルの `*_loudness` も通る。
+- main のままでも落ちる検査 (この変更で曲が入れ替わって表に出た): `gap_keeps_tail_and_fills` (MelodicDubstep のギャップのフィルがキックの連打の曲は、
+  キックの尾がドロップの頭に残る。main の seed 25・30 で落ち、この変更で seed 3 がその型になった)、`lead_stands_out` (Synthwave の B メロの vox の
+  セクションで、次のドロップの主題に弱起があると lead の弱起の残響が伴奏に数えられて vox − 伴奏 < 0。main の seed 5 で落ち、この変更で seed 1・2 が
+  その型になった)。
+
 ---
 
 ## 6. 確かめていないこと (要確認)
