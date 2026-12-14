@@ -4,7 +4,8 @@
 //! トラックでハードクリップ (`hardclip`、非対称) と中域の持ち上げを掛ける ([`mixed`])。ベースはキックの後の拍の裏を
 //! 膨らんで切れるリバースベース (`bass_rev*`)。構成はダンス系の文法で、ヴァースを「キックとリバースベースだけの
 //! ミッドイントロ」、ブレイクを静かな主題、ドロップを supersaw の主題とコードの「クライマックス」にする。
-//! クライマックスは 4 小節ごとに 2 小節目の終わりを 3 連の 8 分、4 小節目の終わりを 8 分のキックのフィルにする ([`rework`])
+//! クライマックスは 4 小節ごとに 2 小節目の終わりを 3 連の 8 分、4 小節目の終わりを 8 分のキックのフィルにする ([`rework`])。
+//! 最後の山のドロップは全トラックを 8 分 3 連の格子に乗せる (`climax_grid`、grid.rs)
 
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
@@ -238,6 +239,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         climax_shaker: false,
         intro_backbeat: true,
         lead_loops: false,
+        // 最後の山のドロップ (クライマックス) は全パートが 3 連のノリ
+        climax_grid: crate::compose::grid::Grid::Triplet,
     },
     transition: TransitionDef {
         orch_fill: 0.3,

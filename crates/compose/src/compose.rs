@@ -13,6 +13,7 @@ mod ending;
 mod fingerprint;
 mod form;
 mod genre;
+mod grid;
 mod harmony;
 mod inversion;
 mod leak;
@@ -487,6 +488,8 @@ pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) 
     }
     // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)
     sound::expression::apply(&mut b, &plan);
+    // 3 連のセクションの音を 3 連の格子へ (全トラック。編曲・強弱の後)
+    grid::apply(&mut b, &plan);
     let mut score = b.finish(&plan);
     if let Some(f) = genre.hooks.finish {
         f(&mut score, &plan);
@@ -692,6 +695,8 @@ pub(crate) struct Sec {
     idx: usize,
     /// 変奏 (ギャップ・ハーフタイム・フェイクドロップ・引き算。form.rs)
     var: form::Var,
+    /// リズムの格子 (grid.rs)
+    grid: grid::Grid,
 }
 
 impl Sec {
@@ -886,6 +891,9 @@ pub(crate) struct ArrangeDef {
     pub(crate) intro_backbeat: bool,
     /// 主旋律を繰り返し (loop) で置く: ドロップ後半のオクターブ上の重ねは、後半の頭をまたぐ繰り返しの後半の分だけ
     pub(crate) lead_loops: bool,
+    /// クライマックス (最後の山のドロップ) のリズムの格子。3 連は hardstyle だけ (grid.rs)
+    #[serde(default)]
+    pub(crate) climax_grid: grid::Grid,
 }
 
 /// ヴァースで主題を予告する型 ([`ArrangeDef::verse_tease`])
@@ -1172,9 +1180,11 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
             bars,
             idx,
             var,
+            grid: grid::Grid::Straight,
         });
         at += bars;
     }
+    grid::mark_climax(&mut secs, genre.arrange.climax_grid);
     let bars = at - 1;
 
     // 明るさの設定があれば、その段階のスケールの重み (乱数は同じく 1 回)

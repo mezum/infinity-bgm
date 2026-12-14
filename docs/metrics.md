@@ -305,6 +305,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `gaps_and_half_time_are_short`
   - `drum_grooves_keep_type`
   - `build_keeps_bass`
+  - `hardstyle_climax_triplet`
 - `melody.rs`
   - `melody_quality`
   - `seeds_differ`
