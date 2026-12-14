@@ -1566,7 +1566,7 @@ fn fill_gaps(st: &Style, h: &Harm, line: &mut [Note]) {
 }
 
 /// 同音の連続を st.max_run までにする (弱拍を刺繍音に変える)
-fn limit_runs(st: &Style, h: &Harm, line: &mut [Note]) {
+pub(crate) fn limit_runs(st: &Style, h: &Harm, line: &mut [Note]) {
     let mut run = 1;
     for i in 1..line.len() {
         let same = line[i].step == line[i - 1].step && line[i].acc == line[i - 1].acc;

@@ -49,6 +49,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         line: crate::compose::melody::Line::NONE,
     },
     form: FormDef {
+        shape: super::Shape::Song,
         intro: (0.15, 0.6, 0.25),
         gap: 0.25,
         gap_fills: &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],

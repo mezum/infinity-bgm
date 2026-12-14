@@ -679,7 +679,13 @@ pub(super) fn observe_builds(g: Genre, seed: u64) -> Vec<BuildObs> {
 fn build_progressions() {
     let mut bad = vec![];
     for g in GENRES {
-        let obs: Vec<BuildObs> = (1..=60).flat_map(|s| observe_builds(g, s)).collect();
+        // グルーヴ型はビルドを使わない。漸進型はビルドが最後の山の前の 1 回だけなので、曲数を増やして同じ数ほど見る
+        let seeds = match g.def().form.shape {
+            form::Shape::Groove => continue,
+            form::Shape::Progressive => 1..=150,
+            _ => 1..=60,
+        };
+        let obs: Vec<BuildObs> = seeds.flat_map(|s| observe_builds(g, s)).collect();
         let n = obs.len() as f64;
         let share = |f: &dyn Fn(&BuildObs) -> bool| obs.iter().filter(|o| f(o)).count() as f64 / n;
         let kinds: BTreeSet<&str> = obs.iter().map(|o| o.kind).collect();

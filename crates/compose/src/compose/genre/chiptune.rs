@@ -49,6 +49,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
     },
     form: FormDef {
+        shape: super::Shape::Loop,
         intro: (0.3, 0.6, 0.1),
         gap: 0.12,
         gap_fills: &[

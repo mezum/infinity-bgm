@@ -55,6 +55,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
     },
     form: FormDef {
+        shape: super::Shape::Progressive,
         // DJ 向けにイントロを長めに (16 小節が多い)
         intro: (0.1, 0.4, 0.5),
         gap: 0.2,
@@ -64,33 +65,28 @@ pub(super) const DEF: GenreDef = GenreDef {
             (GapFill::Swell, 0.4),
         ],
         long_swell: false,
+        // 漸進型: 山 2〜3 つ。谷はキックを残すヴァースが主 (8 小節のブレイクは短く)、ビルドは最後の山の前だけ (長め)
         dance: Some(DanceForm {
-            // サビ頭は無し (ドロップは「戻ってくる」もの)。長い溜めと山 2〜3 つ
             arcs: &[
-                (Arc::Two, 0.35),
+                (Arc::Two, 0.45),
                 (Arc::Three, 0.25),
                 (Arc::Rising, 0.15),
-                (Arc::Epic, 0.25),
+                (Arc::Epic, 0.15),
             ],
             verse16: 0.7,
-            // ビルドが長い (16 小節を多めに)
-            build16: 0.4,
-            fake: 0.05,
+            build16: 0.5,
+            fake: 0.0,
             double: 0.3,
-            tail_verse: 0.0,
-            outro16: 0.4,
+            tail_verse: 0.15,
+            outro16: 0.6,
             half_draw: true,
             break32: false,
-            // ブリッジ (歌メロのハーフタイム) を使わない
             epic_bridge: false,
-            quiet: 0.1,
-            // ブレイクは短め、グルーヴのまま谷にすることも多い。ハーフタイムのブリッジ (歌メロ) は使わない
+            quiet: 0.0,
             valleys: &[
-                (Valley::Br8, 0.4),
-                (Valley::Br16, 0.15),
+                (Valley::Groove16, 0.45),
+                (Valley::Br8, 0.3),
                 (Valley::Groove8, 0.25),
-                (Valley::Groove16, 0.1),
-                (Valley::FakeBuild, 0.1),
             ],
         }),
         // テクノ・サイケデリックトランス: フィルタを開いていく入りとドラムから積む入りが多い (レイヤーの出入りとフィルタで展開する)
@@ -247,9 +243,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             kick: 0.5,
             backbeat: Backbeat::Clap,
             hat_tone: 0.45,
-            hat_vol: 0.16,
+            hat_vol: 0.23,
             hat_lp: 9000.0,
-            ohat_vol: 0.17,
+            ohat_vol: 0.25,
             notch: true,
         },
         swing: None,

@@ -474,6 +474,7 @@ const CHORD_CLIPS: &[(&str, &str)] = &[
 /// から掛かるので変化に追従する。変えた小節の数を返す
 pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
     let mut rng = Rng::new(p.seed, "accents");
+    let mut roll_rng = Rng::new(p.seed, "accents-roll");
     let d = &p.genre.rhythm;
     let mut done = 0;
     for (i, s) in p.secs.iter().enumerate() {
@@ -497,8 +498,16 @@ pub(super) fn accents(b: &mut Builder, p: &Plan) -> usize {
                 0
             };
             let prob = [0.08, 0.3, 0.5, 0.6][imp] * d.accent_scale;
-            // キメ・転調の直前の小節 (準備のコード・ライザー) は除く
-            if p.kime == Some(bar) || p.mod_at(bar + 1).is_some() || !rng.chance(prob) {
+            // キメ・転調の直前の小節 (準備のコード・ライザー) は除く。漸進型・グルーヴ型のヴァースから山へは
+            // スネアロールで入る (`dance_section` の最後) ので、キックの型を変えるのは半分に (別の系列で引く)
+            let rolled = s.part == Part::Verse
+                && imp == 3
+                && matches!(
+                    p.genre.form.shape,
+                    super::form::Shape::Progressive | super::form::Shape::Groove
+                )
+                && roll_rng.chance(0.5);
+            if p.kime == Some(bar) || p.mod_at(bar + 1).is_some() || !rng.chance(prob) || rolled {
                 continue;
             }
             let fill = b

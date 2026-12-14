@@ -70,6 +70,20 @@ fn melody_quality() {
             // フック寄りの 2 度の下限は 0.04: 同音と 3 度だけの 3 音のフックを、主題の大きな向き (docs/melody.md 6.20) で
             // 3 度下へ平行移動して繰り返す曲 (DeepHouse seed 3) は、2 度が 0.05 を少し下回る (乱高下ではない)
             let (step_lo, run_hi) = if hook { (0.04, 0.35) } else { (0.1, 0.15) };
+            // 漸進型 (form.rs の `progressive`) はビルド (順次で上がる vox のロングトーン) が最後の山の前の 1 回だけなので、
+            // 2 度の割合は主題のフック (反復と跳躍) でほぼ決まる。下限はフック寄りと同じ 0.05 まで下げる
+            let step_lo = if g.def().form.shape == form::Shape::Progressive {
+                f64::min(step_lo, 0.05)
+            } else {
+                step_lo
+            };
+            // グルーヴ型はビルド (vox のロングトーン) が無く、ヴァースに旋律を置かないので、旋律はほぼ主題とその変形だけ。
+            // 順次で動く主題 (docs/melody.md 6.20) の曲は 2 度が 0.7 を少し超える (NuDisco seed 1 で 0.72)
+            let step_hi = if g.def().form.shape == form::Shape::Groove {
+                0.75
+            } else {
+                0.7
+            };
             let checks = [
                 ("音数", m.notes > 60),
                 // 強拍の倚音 (2 度上から解決する非和声音) を意図して入れるので 1 割強は許す。
@@ -88,7 +102,7 @@ fn melody_quality() {
                 ("同音の割合", iv[0] <= same_hi),
                 // 順次がほぼ無い乱高下と、ほぼ順次だけの曲を弾く。音数の少ないフック (3 3 5 4 3 / 4 3 2 など) は
                 // 2 度が 6 割を超えても自然なので、なだらかさは下のジャンル平均で見る (旧実装は平均 0.62〜0.68)
-                ("2 度の割合", (step_lo..=0.7).contains(&iv[1])),
+                ("2 度の割合", (step_lo..=step_hi).contains(&iv[1])),
                 ("6 度以上の割合", iv[4] <= 0.25),
                 (
                     "音階の連続",
