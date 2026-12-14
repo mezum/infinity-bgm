@@ -57,6 +57,11 @@ pub(super) const DEF: GenreDef = GenreDef {
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
         qa: 0.0,
+        // 同じ高さで回り続けるリフが型なので、大きな向き (平行移動) は掛けない (掛けると とても暗い の半音進行が増える)
+        line: crate::compose::melody::Line {
+            arc: 0.0,
+            gap_fill: 0.7,
+        },
     },
     form: FormDef {
         // DJ 向けにイントロを長めに (16 小節が多い)

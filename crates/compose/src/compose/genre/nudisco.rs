@@ -59,6 +59,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
         qa: 0.0,
+        line: crate::compose::melody::Line {
+            arc: 0.8,
+            gap_fill: 0.8,
+        },
     },
     form: FormDef {
         // DJ で繋ぐディスコ・ハウスなので 8 / 16 小節のイントロ (フィルタで開いていく入りが多い)
