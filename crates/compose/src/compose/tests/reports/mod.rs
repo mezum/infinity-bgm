@@ -10,6 +10,7 @@ mod lead_layers;
 mod melody;
 mod mood;
 mod motion;
+mod preset_census;
 mod presets;
 mod reroll;
 mod sameness;
