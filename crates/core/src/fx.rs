@@ -42,7 +42,7 @@ pub enum FxSpec {
 macro_rules! fx_spec_dispatch {
     ($($v:ident($t:ty) => $n:literal),* $(,)?) => {
         /// 組み込みのエフェクトの `type:` の名前
-        const BUILTIN: &[&str] = &[$($n),*];
+        pub(crate) const BUILTIN: &[&str] = &[$($n),*];
 
         impl FxSpec {
             /// `type:` に書く名前

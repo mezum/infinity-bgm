@@ -86,16 +86,25 @@ fn main() -> ExitCode {
         extra.push(std::path::PathBuf::from(d));
     }
     for d in extra.iter().filter(|d| !d.is_dir()) {
-        eprintln!("プラグイン: --plugin-dir {}: フォルダがありません", d.display());
+        eprintln!(
+            "プラグイン: --plugin-dir {}: フォルダがありません",
+            d.display()
+        );
     }
     let dirs = infinity_bgm::plugins::search_dirs(&extra, defaults);
     for e in infinity_bgm::plugins::load(&dirs) {
         eprintln!("プラグイン: {e}");
     }
-    if infinity_bgm::plugins::builtin_missing() {
+    let missing = infinity_bgm::plugins::missing_builtin();
+    if !missing.is_empty() {
         let list: Vec<String> = dirs.iter().map(|d| format!("  {}", d.display())).collect();
+        let what = if !infinity_bgm::plugins::builtin_found() {
+            "が見つかりません".to_string()
+        } else {
+            format!("が足りません (無いもの: {})", missing.join(", "))
+        };
         eprintln!(
-            "エラー: 組み込みの音源・エフェクト (ibgm/builtin/*.wasm) が見つかりません。探した場所:\n{}\n\
+            "エラー: 組み込みの音源・エフェクト (ibgm/builtin/*.wasm) {what}。探した場所:\n{}\n\
              実行ファイルの横に plugins/ フォルダを置くか、--plugin-dir で場所を指定してください \
              (開発中はリポジトリ直下で起動するか、cargo xtask plugins で target/ に置く)",
             if list.is_empty() {

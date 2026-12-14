@@ -91,11 +91,20 @@ pub fn errors() -> &'static [String] {
     STORE.get().map_or(&[], |s| &s.errors)
 }
 
-/// 組み込みの音源 (シンセ・ドラム) が見つからない (1 音も出ない)
-pub fn builtin_missing() -> bool {
-    !crate::wasm::HIDDEN
+/// 見つからない組み込みの種類 (譜面の型が前提にしているシンセ・ドラムと、型のあるエフェクト 17 種)。
+/// 空でなければ main が止める (無いまま描くと鳴らないかパニックする)
+pub fn missing_builtin() -> Vec<&'static str> {
+    crate::wasm::HIDDEN
         .iter()
-        .all(|n| wasm_kinds().iter().any(|k| k.name() == *n))
+        .chain(crate::fx::BUILTIN)
+        .filter(|n| !wasm_kinds().iter().any(|k| k.name() == **n))
+        .copied()
+        .collect()
+}
+
+/// 組み込み (接頭辞なしの名前) を 1 つでも読んだ
+pub fn builtin_found() -> bool {
+    wasm_kinds().iter().any(|k| !k.name().contains('/'))
 }
 
 /// `genres:` のあるファイル (接頭辞 `作者名/プラグイン名/`, ファイル名, 中身)。読み込みの規則 (場所・大きさ・名前) は
@@ -249,8 +258,9 @@ fn read_dirs(dirs: &[PathBuf], publish: bool) -> Store {
         ));
         files.truncate(MAX_FILES);
     }
-    let (wasm_files, yaml_files): (Vec<_>, Vec<_>) =
-        files.iter().partition(|(_, f)| f.extension().is_some_and(|x| x == "wasm"));
+    let (wasm_files, yaml_files): (Vec<_>, Vec<_>) = files
+        .iter()
+        .partition(|(_, f)| f.extension().is_some_and(|x| x == "wasm"));
     // (名前, 値, 出どころ)。同じ名前が複数あれば先に見つけたものを使う
     let (mut presets, mut kits, mut wasm) = (vec![], vec![], vec![]);
     for (prefix, f) in wasm_files {
@@ -691,7 +701,7 @@ mod tests {
             .collect();
         std::fs::write(b.join("c.yaml"), format!("format: 1\npresets:\n{many}")).unwrap();
         std::fs::write(b.join("d.yaml"), "format: 2\n").unwrap();
-        let st = read_dirs(&[dir.clone()], false);
+        let st = read_dirs(std::slice::from_ref(&dir), false);
         std::fs::remove_dir_all(&dir).unwrap();
         // me/a/x は 2 か所にある。先に見つけたもの (x.yaml) を使う
         assert_eq!(
@@ -735,7 +745,7 @@ mod tests {
             std::os::unix::fs::symlink(&out, dir.join("ev")).unwrap();
             std::fs::create_dir_all(dir.join("me/lk")).unwrap();
             std::os::unix::fs::symlink(out.join("pk/a.yaml"), dir.join("me/lk/a.yaml")).unwrap();
-            let st = read_dirs(&[dir.clone()], false);
+            let st = read_dirs(std::slice::from_ref(&dir), false);
             std::fs::remove_dir_all(&out).unwrap();
             assert_eq!(
                 st.errors
@@ -745,7 +755,7 @@ mod tests {
                 2
             );
         }
-        let st = read_dirs(&[dir.clone()], false);
+        let st = read_dirs(std::slice::from_ref(&dir), false);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(
             st.presets.iter().map(|p| p.0).collect::<Vec<_>>(),
@@ -798,7 +808,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("example/basic")).unwrap();
         std::fs::create_dir_all(dir.join("other/pk")).unwrap();
         std::fs::write(dir.join("example/basic/gain.wasm"), gain).unwrap();
-        let st = read_dirs(&[dir.clone()], false);
+        let st = read_dirs(std::slice::from_ref(&dir), false);
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
         assert_eq!(names, ["example/basic/gain"]);
         assert!(st.errors.is_empty(), "{:?}", st.errors);
@@ -825,7 +835,7 @@ mod tests {
         std::fs::write(dir.join("other/pk/gain.wasm"), gain).unwrap();
         let f = std::fs::File::create(dir.join("other/pk/big.wasm")).unwrap();
         f.set_len(MAX_WASM_BYTES + 1).unwrap();
-        let st = read_dirs(&[dir.clone()], false);
+        let st = read_dirs(std::slice::from_ref(&dir), false);
         std::fs::remove_dir_all(&dir).unwrap();
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
         assert_eq!(names, ["example/basic/gain"]);

@@ -121,10 +121,7 @@ fn copy_plugins(from: &Path, to: &Path) -> Result<(), String> {
         let (src, dst) = (e.path(), to.join(e.file_name()));
         if e.file_type().map_err(io)?.is_dir() {
             copy_plugins(&src, &dst)?;
-        } else if src
-            .extension()
-            .is_some_and(|x| x == "wasm" || x == "yaml")
-        {
+        } else if src.extension().is_some_and(|x| x == "wasm" || x == "yaml") {
             std::fs::create_dir_all(to).map_err(io)?;
             std::fs::copy(&src, &dst).map_err(io)?;
         }
