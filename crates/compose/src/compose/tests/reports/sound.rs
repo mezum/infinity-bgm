@@ -174,7 +174,7 @@ fn track_cost() {
         crate::render(s).unwrap();
         t0.elapsed().as_secs_f64()
     };
-    for g in [Genre::Trance, Genre::Edm, Genre::Eurobeat] {
+    for g in [Genre::Uplifting, Genre::Bigroom, Genre::Eurobeat] {
         let s = generate(g, 2, &Options::default());
         let base = time(&s);
         println!("{g:?}: 全体 {base:.2} 秒");
@@ -333,7 +333,7 @@ fn preset_report() {
         let y = format!(
             r#"
 title: t
-genre: trance
+genre: uplifting
 bars: 8
 tempo: [{{at: 1, bpm: 145}}]
 key: [{{at: 1, root: A3, scale: minor}}]
@@ -955,7 +955,7 @@ fn inst_key(i: &crate::score::Instrument) -> String {
     }
 }
 
-/// ジャンルの音源の棚卸し (docs/sound_design.md「ジャンル別の音源の現状」)。`GS_GENRE=house` (既定)、`GS_SEEDS=25` (曲数)、
+/// ジャンルの音源の棚卸し (docs/sound_design.md「ジャンル別の音源の現状」)。`GS_GENRE=pianohouse` (既定)、`GS_SEEDS=25` (曲数)、
 /// `GS_MIX=2` (曲全体を描画する曲数)。(1) トラック × 音源ごとの曲数と、単体の特徴量の平均 (ドラムは 1 発、他は
 /// TIMBRE_PARTS のフレーズ。サイドチェインを外したチェーン込み): 帯域・重心・アタック・-20 / -40 dB までの長さ・
 /// キックの基音 (5 / 20 / 60 / 120 ms)、(2) スウィング (16 分の裏の位置、50% = ストレート)、(3) 曲全体とドロップの RMS・帯域。
@@ -964,7 +964,7 @@ fn inst_key(i: &crate::score::Instrument) -> String {
 #[ignore]
 fn genre_sound_report() {
     let env = |k: &str, d: &str| std::env::var(k).unwrap_or(d.into());
-    let g: Genre = env("GS_GENRE", "house").parse().unwrap();
+    let g: Genre = env("GS_GENRE", "pianohouse").parse().unwrap();
     let n: u64 = env("GS_SEEDS", "25").parse().unwrap();
     let nmix: usize = env("GS_MIX", "2").parse().unwrap();
     let seeds: Vec<u64> = SEEDS
@@ -1386,16 +1386,16 @@ fn balance_report() {
 
 /// テクノの曲ごとの作り (docs/genres.md「テクノ」): BPM・スケール・長さ・セクション・ベースの型・リードの音色・
 /// ランブルの有無を 20 曲並べ、集計する。
-/// `cargo test --release -- --ignored techno_report --nocapture`
+/// `cargo test --release -- --ignored peaktime_report --nocapture`
 #[test]
 #[ignore]
-fn techno_report() {
+fn peaktime_report() {
     use std::collections::BTreeMap;
     let mut count: BTreeMap<String, usize> = BTreeMap::new();
     println!("| seed | BPM | キー | 小節 | セクション | ベース | リード | ランブル |");
     println!("|---|---|---|---|---|---|---|---|");
     for seed in 1..=20 {
-        let s = generate(Genre::Techno, seed, &Options::default());
+        let s = generate(Genre::PeakTime, seed, &Options::default());
         let bass = s
             .tracks
             .iter()
@@ -1443,7 +1443,7 @@ fn bell_report() {
     let jobs: Vec<(Genre, u64)> = GENRES
         .into_iter()
         .flat_map(|g| {
-            let extra = matches!(g, Genre::House | Genre::Trance) as u64 * 6;
+            let extra = matches!(g, Genre::PianoHouse | Genre::Uplifting) as u64 * 6;
             SEEDS
                 .into_iter()
                 .chain(100..100 + extra)
@@ -1466,15 +1466,20 @@ fn bell_report() {
     }
 }
 
-/// ベル系の音色を変えたジャンル (ハウス・トランス・EDM・ユーロビート) × 5 曲の RMS と peak (dBFS)。
+/// ベル系の音色を変えたジャンル (ハウス・トランス・big room・ユーロビート) × 5 曲の RMS と peak (dBFS)。
 /// `cargo test --release -- --ignored bell_loudness --nocapture`
 #[test]
 #[ignore]
 fn bell_loudness() {
-    let jobs: Vec<(Genre, u64)> = [Genre::House, Genre::Trance, Genre::Edm, Genre::Eurobeat]
-        .into_iter()
-        .flat_map(|g| SEEDS.map(|s| (g, s)))
-        .collect();
+    let jobs: Vec<(Genre, u64)> = [
+        Genre::PianoHouse,
+        Genre::Uplifting,
+        Genre::Bigroom,
+        Genre::Eurobeat,
+    ]
+    .into_iter()
+    .flat_map(|g| SEEDS.map(|s| (g, s)))
+    .collect();
     let rows: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
             .iter()
@@ -1562,7 +1567,7 @@ fn orch_hit_report() {
     }
 }
 
-/// 展開の直前の合いの手 (`transition::orch_fills`) の音量と帯域: ユーロビート・EDM・トランス・ニューディスコ × 5 曲を、合いの手と
+/// 展開の直前の合いの手 (`transition::orch_fills`) の音量と帯域: ユーロビート・big room・トランス・ニューディスコ × 5 曲を、合いの手と
 /// その後の頭の 1 発を外した版と描画し、曲全体の RMS・peak と、合いの手の小節 + 次の小節の 1 拍目の区間の帯域 (<120 / 120–500 /
 /// 500–2k / 2k–8k / >8k の増え方、dB)・4 kHz より上の比・3.2〜8 kHz の山 (`Hf::peak_3k8k`)・モノラル化での低下を前後で出す。
 /// `cargo test --release -- --ignored orch_fill_report --nocapture`
@@ -1575,8 +1580,8 @@ fn orch_fill_report() {
     println!("|---|---|---|---|---|---|---|---|---|---|");
     let jobs: Vec<(Genre, u64)> = [
         Genre::Eurobeat,
-        Genre::Edm,
-        Genre::Trance,
+        Genre::Bigroom,
+        Genre::Uplifting,
         Genre::NuDisco,
         Genre::Psytrance,
     ]
@@ -2096,7 +2101,7 @@ fn lead_alt_report() {
     use std::collections::BTreeMap;
     let mut by: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut units: BTreeMap<String, Vec<f64>> = BTreeMap::new();
-    for g in [Genre::House, Genre::DeepHouse, Genre::Chiptune] {
+    for g in [Genre::PianoHouse, Genre::DeepHouse, Genre::Chiptune] {
         for seed in 1..=20 {
             let s = generate(g, seed, &Options::default());
             let (Some(a), Some(l)) = (track_feats(&s, &["lead_alt"]), track_feats(&s, &["lead"]))
@@ -2418,10 +2423,10 @@ fn drum_var_report() {
 /// ミッドベース (bass・bass2) + サブの全体に対するエネルギーの割合と帯域別 (<120 / 120–500 / 500–2k / 2k–8k Hz) の割合、
 /// ミッドベースの「重心」(1/16 拍 (16 分音符の 1/4) ごとの RMS 周波数 = fs/2π·√(Σ差分²/Σx²)、スペクトル重心の代わり) の平均・標準偏差・
 /// 隣の枠との差の平均 (オクターブ。大きいほどうねりが深く速い)
-/// (`cargo test --release -p ibgm-compose -- --ignored dubstep_bass_report --nocapture`)
+/// (`cargo test --release -p ibgm-compose -- --ignored melodicdubstep_bass_report --nocapture`)
 #[test]
 #[ignore]
-fn dubstep_bass_report() {
+fn melodicdubstep_bass_report() {
     use crate::score::SectionKind;
     let seeds = [1u64, 2, 3, 4, 5, 6];
     let rows: Vec<String> = std::thread::scope(|sc| {
@@ -2429,7 +2434,7 @@ fn dubstep_bass_report() {
             .iter()
             .map(|&seed| {
                 crate::test_jobs::spawn(sc, move || {
-                    let s = generate(Genre::Dubstep, seed, &Options::default());
+                    let s = generate(Genre::MelodicDubstep, seed, &Options::default());
                     let group: Vec<usize> = s
                         .tracks
                         .iter()

@@ -1,4 +1,4 @@
-//! ジャンル dubstep の値 (登録簿の項目。docs/plugins.md 3.4)
+//! ジャンル melodicdubstep (メロディック・ダブステップ) の値 (登録簿の項目。docs/plugins.md 3.4)
 //!
 //! ダブステップ (メロディック寄り) の音色・ビート・ウォブル・メロディの語法 (docs/genres.md「ダブステップ」、
 //! docs/sound_design.md「ダブステップ」)。
@@ -26,10 +26,11 @@ use crate::synth::{
 use std::collections::BTreeMap;
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("dubstep"),
-    label: "Dubstep",
-    aliases: &[],
-    genre: Some(Genre::Dubstep),
+    id: GenreId::new("melodicdubstep"),
+    label: "Melodic Dubstep",
+    aliases: &["melodic-dubstep"],
+    genre: Some(Genre::MelodicDubstep),
+    group: super::Group::Bass,
     seed_salt: 8,
     // 140 前後 (ハーフタイムで 70 に聞こえる)。トランスと重なり、重ねる繋ぎの相手になる
     bpm: (136.0, 144.0),
@@ -107,15 +108,15 @@ pub(super) const DEF: GenreDef = GenreDef {
     rhythm: RhythmDef {
         // ダブステップ: ウォブルの長い音 (打ち直しの位置とオクターブの跳躍で 3 種)
         bass: &["bass_wob", "bass_wob", "bass_wob_gap", "bass_wob_oct"],
-        // ダブステップのヴァース: 呼びかけと応答のウォブル (遅いレートで浅く。dubstep::wobble)
+        // ダブステップのヴァース: 呼びかけと応答のウォブル (遅いレートで浅く。melodicdubstep::wobble)
         sparse: &["dub_wob_call", "dub_wob_call2"],
         dense: ("bass_wob_gap", "bass_wob_oct"),
         // ダブステップのウォブルには 4 小節目の終わりを空けた版が無い (アプローチノートは付けない)
         fill: 0.0,
-        // ダブステップ: ハーフタイムの中のフィル (dubstep::half_time は変えた小節をそのまま残す)
+        // ダブステップ: ハーフタイムの中のフィル (melodicdubstep::half_time は変えた小節をそのまま残す)
         accent_scale: 0.8,
         accents: &[("stop", 0.35), ("332", 0.35), ("half332", 0.3)],
-        // ハーフタイム・ジャングルの要素を曲ごとに選ぶ (`dubstep::half_time`・`jungle`)
+        // ハーフタイム・ジャングルの要素を曲ごとに選ぶ (`melodicdubstep::half_time`・`jungle`)
         drums: None,
         setup_bass: "bass_sus",
         // ダブステップ: まばらなコード (1 拍目 / 1 拍目と 2 拍目の裏 / 裏拍のスカンク)、リムの裏打ち / 3 連。
@@ -282,7 +283,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         verse: Some(verse),
         drop: Some(drop),
         build: None,
-        // 鍵盤・パッドは dubstep.rs の合成の音色で作る
+        // 鍵盤・パッドは melodicdubstep.rs の合成の音色で作る
         instruments: None,
         orch: None,
     },

@@ -24,6 +24,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     label: "J-Core",
     aliases: &["j-core"],
     genre: Some(Genre::JCore),
+    group: super::Group::Hardcore,
     seed_salt: 14,
     // 160〜180 が定番。配信向けに低い側。ユーロビート・チップチューン (〜160) とは下の端で OVERLAP_STEP 以内
     bpm: (164.0, 174.0),

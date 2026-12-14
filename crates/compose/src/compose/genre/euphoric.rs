@@ -1,4 +1,4 @@
-//! ジャンル hardstyle (ハードスタイル) の値 (登録簿の項目。docs/plugins.md 3.4)
+//! ジャンル euphoric (ユーフォリック・ハードスタイル) の値 (登録簿の項目。docs/plugins.md 3.4)
 //!
 //! 150 BPM 前後。主役はキック: キット `hard` (大きく掃引して長い音程の尾を残す、強く歪ませたキック) を主音に合わせ、
 //! トラックでハードクリップ (`hardclip`、非対称) と中域の持ち上げを掛ける ([`mixed`])。ベースはキックの後の拍の裏を
@@ -22,10 +22,11 @@ use crate::score::Scale::{self, *};
 use crate::synth::{DrumKind, DrumKit, Preset};
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("hardstyle"),
-    label: "Hardstyle",
-    aliases: &["hard-style"],
-    genre: Some(Genre::Hardstyle),
+    id: GenreId::new("euphoric"),
+    label: "Euphoric Hardstyle",
+    aliases: &[],
+    genre: Some(Genre::Euphoric),
+    group: super::Group::Hardcore,
     seed_salt: 13,
     // 150〜160 が定番 (docs/new_genres.md「hardstyle」)。配信向けに低い側。
     // ユーロビート・チップチューンと重なり、サイケデリックトランス (〜145) とは OVERLAP_STEP 以内で拍を重ねる繋ぎができる

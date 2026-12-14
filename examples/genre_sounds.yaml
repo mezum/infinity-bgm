@@ -1,4 +1,4 @@
-# infinity-bgm サンプル譜面: ジャンル別のドラムキット・プリセット・変わり目の FX (16 小節 / edm)
+# infinity-bgm サンプル譜面: ジャンル別のドラムキット・プリセット・変わり目の FX (16 小節 / bigroom)
 # - 1〜8 小節: ハウス (kit: house、house_organ_bass のトレシーロ、house_stab の 9th、リムショット)
 # - 9〜16 小節: big room (kit: bigroom、bigroom_lead のピッチダイブ、bigroom_growl の付点 8 分、トライバルタム)
 # - 変わり目: 9 小節目の頭でちょうど終わるリバースシンバル (1 小節) とリバースキック (1 拍)、
@@ -19,7 +19,7 @@
 #   16 分のベース、disco_clav の 7th の刻み (chord_near)、disco_gtr のワウのカッティング、disco_strings の白玉と
 #   駆け上がり、disco_vox のボーカルチョップ風のリード)。鍵盤とギターは 41〜44 小節でチェーンの頭のローパスを開いていく
 title: Genre Sounds
-genre: edm
+genre: bigroom
 seed: 3
 bars: 48
 

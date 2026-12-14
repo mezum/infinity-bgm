@@ -188,7 +188,7 @@ impl Feel {
 }
 
 /// テーマの重み: ジャンルの印象に合うテーマを重くする (chiptune → レトロゲーム、trance → 宇宙・空・光、
-/// euro-beat → 速さ・夜の街・熱さ、house → 都会・日常・夏、EDM → 祝祭・電気)。レース系は全体で 1 割程度に抑える
+/// euro-beat → 速さ・夜の街・熱さ、house → 都会・日常・夏、big room → 祝祭・電気)。レース系は全体で 1 割程度に抑える
 fn theme_weight(theme: &str, genre: &'static GenreDef) -> f64 {
     match genre.themes.iter().find(|t| t.0 == theme) {
         Some(t) => t.1,

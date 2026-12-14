@@ -233,7 +233,7 @@ fn trance_wide() -> Instrument {
 fn trance_pluck() -> Instrument {
     layer_inst(Preset::TrancePluck, |s| s.voices = 4)
 }
-// EDM: 1 オクターブ上の saw と 5 度 (big room の重ね)
+// big room: 1 オクターブ上の saw と 5 度 (big room の重ね)
 fn edm_up() -> Instrument {
     layer_inst(Preset::Supersaw, |s| {
         (s.unison, s.detune, s.voices) = (5, 0.2, 4);

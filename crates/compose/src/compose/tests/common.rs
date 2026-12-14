@@ -82,7 +82,7 @@ pub(super) fn render_one(
     let y = format!(
         r#"
 title: t
-genre: trance
+genre: uplifting
 bars: {bars}
 tempo: [{{at: 1, bpm: 145}}]
 key: [{{at: 1, root: A3, scale: minor}}]

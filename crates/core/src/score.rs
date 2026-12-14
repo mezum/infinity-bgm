@@ -1991,20 +1991,21 @@ mod tests {
     /// ジャンルは名前のまま持つ (登録簿に無い名前・別名も読めて、同じ綴りで書き出す)
     #[test]
     fn genre_is_an_open_name() {
-        for g in ["house", "outrun", "acme/hardstyle"] {
-            let y = mini_score("1", "1").replace("genre: house", &format!("genre: {g}"));
+        for g in ["pianohouse", "outrun", "acme/hardstyle"] {
+            let y = mini_score("1", "1").replace("genre: pianohouse", &format!("genre: {g}"));
             let s = Score::from_yaml(&y).unwrap();
             assert_eq!(s.genre, GenreId::new(g));
             assert!(s.to_yaml().unwrap().contains(&format!("\ngenre: {g}\n")));
         }
         assert!(
-            Score::from_yaml(&mini_score("1", "1").replace("genre: house", "genre: ''")).is_err()
+            Score::from_yaml(&mini_score("1", "1").replace("genre: pianohouse", "genre: ''"))
+                .is_err()
         );
     }
 
     fn mini_score(notes: &str, prog: &str) -> String {
         format!(
-            "title: t\ngenre: house\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
+            "title: t\ngenre: pianohouse\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
              key: [{{ at: 1, root: F#, scale: minor }}]\nchords:\n  - {{ at: 1, prog: {prog} }}\n\
              clips:\n  a:\n    notes: {notes}\ntracks:\n  - name: t\n    \
              inst: {{ type: synth }}\n    clips: [{{ clip: a, at: 1 }}]\n"

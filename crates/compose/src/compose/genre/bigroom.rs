@@ -1,4 +1,4 @@
-//! ジャンル edm の値 (登録簿の項目。docs/plugins.md 3.4)
+//! ジャンル bigroom (big room) の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
     Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
@@ -9,9 +9,8 @@ use super::{
 };
 use crate::compose::Rng;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::sound::swap_inst;
 use crate::compose::sound::{BELL_LP, adsr, rave_orch, synth, vibrato};
-use crate::compose::sound::{amp, copy_notes, sidechain, swap_inst};
-use crate::score::Follow;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -20,16 +19,19 @@ use crate::synth::Preset;
 use crate::synth::{FilterMode, Wave};
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("edm"),
-    label: "EDM",
-    aliases: &[],
-    genre: Some(Genre::Edm),
+    id: GenreId::new("bigroom"),
+    label: "Big Room",
+    aliases: &["big-room"],
+    genre: Some(Genre::Bigroom),
+    group: super::Group::Bass,
     seed_salt: 3,
     bpm: (126.0, 132.0),
     family: Family::Dance,
-    scales: &[(Scale::Minor, 0.45), (Scale::Major, 0.55)],
+    // big room は短調が主 (docs/genres.md 3.1)
+    scales: &[(Scale::Minor, 0.75), (Scale::Major, 0.25)],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
-    master_volume: 1.15,
+    // ドロップを削った分 (コード・パッド・アルペジオ) の平均 −0.35 dB を戻す
+    master_volume: 1.2,
     // 祝祭・電気
     themes: &[
         ("festival", 3.0),
@@ -46,7 +48,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     form: FormDef {
         intro: (0.3, 0.5, 0.2),
-        gap: 0.45,
+        // ドロップの直前の無音は big room のビルドの定型 (docs/genres.md 3.4)。0.45 から上げた
+        gap: 0.65,
         gap_fills: &[
             (GapFill::Snare, 0.4),
             (GapFill::Kick, 0.35),
@@ -97,16 +100,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         valleys: &[],
     },
     rhythm: RhythmDef {
-        bass: &[
-            "bass_off",
-            "bass_electro",
-            "bass_sus",
-            "bass_dot8",
-            "bass_dot4",
-            "bass_gallop16",
-        ],
+        // ドロップはピッチ付きキック + 長いサブ (ルート)。ベースは最低限 (リフを主役にしない。electro house と分ける)
+        bass: &["bass_dot4"],
         sparse: &["bass_off", "bass_dot8", "bass_dot4", "bass_gallop16"],
-        dense: ("bass_electro", "bass_dot8"),
+        dense: ("bass_sus", "bass_dot4"),
         fill: 0.35,
         accent_scale: 1.15,
         accents: &[("332", 0.3), ("dot8", 0.2), ("stop", 0.3), ("8th", 0.2)],
@@ -127,7 +124,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.1,
         sus: 0.45,
-        // EDM: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループをそのまま・短くして使う
+        // big room: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループをそのまま・短くして使う
         builds: &[
             ("rising", 0.15),
             ("tonic pedal", 0.12),
@@ -148,7 +145,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             skip: &[],
         }),
         hook_colors: 0.4,
-        lift: Lift::Chance(0.25),
+        // ドロップで上げる転調はほとんど使わない (docs/genres.md 3.3)
+        lift: Lift::Chance(0.02),
         lift_semis: &[1, 2],
         lift_m3: false,
         away: 0.2,
@@ -158,18 +156,17 @@ pub(super) const DEF: GenreDef = GenreDef {
         sus_seven: false,
     },
     progs: ProgDef {
+        // big room: i–VI–III–VII か、i 一発 (リードの音形で聞かせる。4 小節目だけ VII に触れる)。docs/genres.md 3.3。
+        // 長調の vi–IV–I–V 系 (progressive house の定番) は使わない
         minor: &[
             ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
-            ("1 | 4 | 6 | 5(maj)", "1 | 4 | 6 5(maj) | 1"),
-            ("4 | 1 | 6 | 7", "4 | 1 | 7 | 1"),
-            ("1 | 3 | 4 | 6", "1 | 3 | 4 7 | 1"),
-            ("1 | 7 | 4 | 6", "1 | 7 | 4 5(maj) | 1"),
+            ("1 | 6 | 3 | 7", "1 | 6 | 3 7 | 1"),
+            ("1 | 1 | 1 | 7", "1 | 1 | 6 7 | 1"),
+            ("1 | 1 | 6 | 7", "1 | 1 | 6 7 | 1"),
         ],
         major: &[
-            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
-            ("4 | 1 | 5 | 6", "4 | 1 | 5 | 1"),
+            ("1 | 1 | 1 | 4", "1 | 1 | 4 5 | 1"),
             ("1 | 3 | 6 | 4", "1 | 3 | 4 5 | 1"),
-            ("2 | 4 | 1 | 5", "2 | 4 | 5 | 1"),
         ],
         phrygian: None,
         mixolydian: None,
@@ -247,9 +244,10 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     arrange: ArrangeDef {
         house: false,
-        build_arp: true,
+        // ビルドはスネアロールとライザーに場所を空ける (docs/genres.md 3.4。ドロップより薄く)
+        build_arp: false,
         fall: true,
-        bridge_arp: true,
+        bridge_arp: false,
         break_hat: false,
         build_lead: true,
         verse_tease: Tease::HalfTime,
@@ -282,25 +280,11 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
 };
 
-/// ドロップの上物 (`Hooks::drop`)
-fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
-    let k = &p.kit;
-    let (a, n, e) = (s.at, s.bars, s.end());
-    let half = n / 2;
-    // 後半から入れる (最高音が前半にあればそのブロックから)。最後のドロップは頭から (最も厚い山にする)
-    let last = p
-        .secs
-        .iter()
-        .rfind(|x| x.part == super::Part::Drop)
-        .is_some_and(|x| x.at == a);
-    let ca = if last {
-        a
-    } else {
-        cb.map_or(a + half, |c| c.min(a + half))
-    };
-    b.put("chords", k.chords, ca, e - ca);
-    b.put("arp", k.arp, ca, e - ca);
-    b.hold("arp", "filter.cutoff", a, 4000.0);
+/// ドロップの上物 (`Hooks::drop`): 置かない。big room のドロップはピッチ付きキック + 長いサブ + 音数の少ないリードの
+/// フックまで削る (docs/genres.md 3.4〜3.6)。編曲の既定が置いたパッドも外す (コード・アルペジオ・パッドで埋めない)
+fn drop(b: &mut Builder, _p: &Plan, s: &Sec, _cb: Option<u32>) {
+    let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
+    t.clips.retain(|c| c.param.is_some() || c.at.bar != s.at);
 }
 
 /// 音色の型 (`SoundDef::classic`)
@@ -353,35 +337,16 @@ fn vox() -> Instrument {
 }
 
 /// 楽器系の音源 (`Hooks::instruments`)
-fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
-    use crate::compose::Part::*;
-    let mut roll = |x: f64| rng.chance(x);
-    // ブレイクの主題をピアノで (明るめ、減衰は短め。EDM のブレイクの定番なので 7 割)
-    if roll(0.7) {
+/// (ドロップのコードに重ねていたパワーコードのスタブは、ドロップにコードを置かなくなったのでやめた)
+fn instruments(b: &mut Builder, _p: &Plan, rng: &mut Rng) {
+    // ブレイクの主題をピアノで (明るめ、減衰は短め。big room のブレイクの定番なので 7 割)
+    if rng.chance(0.7) {
         let inst = synth(Some(Preset::GrandPiano), |s| {
             adsr(s, 0.001, 3.0, 0.0, 0.45);
             s.voices = 8;
         });
         // ベルより K 特性で小さいので +1.6 dB (ヴァース・ブレイクで主役とパッドの差を保つ。balance_report)
         swap_inst(b, "keys", inst, 0.36);
-    }
-    // ドロップのコードに歪んだパワーコード (ルート + 5 度 + オクターブ) のスタブを重ねる
-    if roll(0.3) && b.clips.contains_key("pluck") {
-        b.notes(
-            "power_pluck",
-            "[1 5 8]:8 .:16 [1 5 8]:8 .:16 [1 5 8]:8 .:8 [1 5 8]:8 .:16 [1 5 8]:8 .:16",
-        );
-        let mut fx = amp(6.0, 5000.0);
-        fx.push(sidechain(8.0, 6.0, 1.0, 180.0));
-        b.track(
-            "gtr",
-            synth(Some(Preset::GtrPower), |s| adsr(s, 0.001, 1.0, 1.0, 0.06)),
-            0.05,
-            0.0,
-            fx,
-            (Follow::Chord, -1),
-        );
-        copy_notes(b, p, "chords", "gtr", &[Drop], Some("power_pluck"), false);
     }
 }
 
@@ -403,7 +368,7 @@ pub(crate) static EDM: Style = Style {
     hi: 6,
     p_app: 0.1,
     p_skip: 0.25,
-    p_repeat: 0.12,
+    p_repeat: 0.2,
     max_run: 3,
     mutate: 0.4,
     bars: 1,
@@ -418,12 +383,13 @@ pub(crate) static EDM: Style = Style {
         &[Same, Hook, Hook, Contrast, Same, Hook, Hook, Tail],
         &[Same, Hook, Same, Hook, Fake, Hook, Hook, Tail],
     ],
+    // フック: 同音連打とオクターブ跳躍を主に (docs/genres.md 3.6。2026-12-14 に Repeat 0.3・Arp 0.2・p_oct 0.15 から強めた)
     figures: &[
-        (Figure::Repeat, 0.3),
-        (Figure::Line, 0.5),
-        (Figure::Arp, 0.2),
+        (Figure::Repeat, 0.4),
+        (Figure::Line, 0.35),
+        (Figure::Arp, 0.25),
     ],
-    p_oct: 0.15,
+    p_oct: 0.25,
     leap_long: 0.0,
     motions: &[
         (melody::Motion::Chord, 0.3),

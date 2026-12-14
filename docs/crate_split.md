@@ -1,5 +1,7 @@
 # クレート分割の案 (`crates/` 以下のワークスペース)
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 **2026-12-11 に推奨案 A (4 クレート) で実施済み (6 章)**。1〜5 章は実施前の案で、`src/…` のパスと行数は分割前のもの。
 2026-12-14 に `live` (`src/live.rs`・`src/bin/live.rs`) をルートから `crates/xtask` へ移した (`cargo live` はそのまま。docs/live.md)。以下の `live` の記述はその前のもの。
 2026-12-14 に `crates/wasm-builtin` (組み込みの WASM の元。ネイティブではビルドしない) を lib 1 つから bin 21 個 (`src/bin/{名前}.rs`、1 プラグイン 1 ファイル) に変えた
@@ -52,7 +54,7 @@
 | live | | | | | | | | | |
 | main | ● | | | ● | | ● | ● | ● (+ `ui::run`) | |
 
-- 注 1: `compose/sound/techno.rs` が作曲の途中でランブルの音量を合わせるために `crate::render(&x)` で描画する。作曲は描画より下には置けない。
+- 注 1: `compose/genre/peaktime.rs` が作曲の途中でランブルの音量を合わせるために `crate::render(&x)` で描画する。作曲は描画より下には置けない。
 - **循環: `score` ↔ `synth`・`fx` ↔ `render` が 1 つの強連結成分**。譜面の型 `Score` が音源・エフェクトのパラメータの型 (`SynthParams`・`DrumParams`・`FxSpec`) を持ち、音源・エフェクトは `render::Ctx` を、`render` は全部を使う。それ以外 (compose → 描画、dj → compose、engine → dj、ui → engine) は一方向で、循環は無い (doc リンクの render → dj、compose → dj を除く)。
 - テストだけの依存: `stretch` のテストが `compose::generate`・`render`・`dj::pcm_stats` を、`compose/tests/sound.rs` が `render::render_stems` (`#[cfg(test)]`) と `fx::BandLimit` を使う。`test_jobs` は compose・dj・stretch のテストが使う。
 - いまは同じクレートなので `pub(crate)` で済んでいるが、境界をまたぐもの: `fx::{Fx, BandLimit, Limiter, ScBuf}`、`synth::{Svf, rand}`、`render::{Ctx, CTRL}` (dj が使う)、`render::render_stems` (compose のテストが使う)。
@@ -370,7 +372,7 @@ compose・player のテストは dev-dependencies で core の `test-util` を�
   (型に `#[doc(hidden)]`、メソッド・フィールドは元から `pub` だった)、`render_stems` (`cfg(any(test, feature = "test-util"))`)、`test_jobs::{with_slot, spawn}`。
   `ScBuf`・`CTRL`・`synth::rand`・`Lfo` などはクレートの外から使われていなかったので `pub(crate)` のまま。compose・player の中は変更なし。
 - **`examples_report` の `EX_FILES`** の相対パスを、リポジトリのルート (`CARGO_MANIFEST_DIR/../..`) から読むようにした。
-  `cargo test` はテストの作業ディレクトリをパッケージのディレクトリ (`crates/compose`) にするため (`EX_FILES=examples/gen_house.yaml` がそのまま使える)。
+  `cargo test` はテストの作業ディレクトリをパッケージのディレクトリ (`crates/compose`) にするため (`EX_FILES=examples/gen_pianohouse.yaml` がそのまま使える)。
 - doc リンク 2 つ (`render` → `crate::dj::Dj::process`、`compose` → `crate::dj::Dj::next_link`) はリンク無しの文字にした (別クレートの下流なのでリンクできない)。
 - compose の lib.rs の `Rendered` は `#[cfg(test)]` の `use` に入れた (テストだけが `crate::Rendered` を使う。無いと未使用の警告)。
 - `#[inline]`・`lto = "thin"` は不要だった (6.4)。
@@ -388,7 +390,7 @@ compose・player のテストは dev-dependencies で core の `test-util` を�
 
 ### 6.4 計測 (分割の前後、同じ日・同じ機械。負荷は `uptime` の 1 分平均)
 
-速さ (`bench --priority normal --genre house,techno,dubstep --songs 3`、分割前と後のバイナリを交互に 2 回ずつ、負荷 3 前後):
+速さ (`bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、分割前と後のバイナリを交互に 2 回ずつ、負荷 3 前後):
 
 | | 1 回目 | 2 回目 |
 |---|---:|---:|

@@ -69,19 +69,19 @@ fn title_variety() {
             "{t}"
         );
     }
-    let a = generate(Genre::House, 5, &Options::default()).title;
-    assert_eq!(a, generate(Genre::House, 5, &Options::default()).title);
+    let a = generate(Genre::PianoHouse, 5, &Options::default()).title;
+    assert_eq!(a, generate(Genre::PianoHouse, 5, &Options::default()).title);
     let opts = Options {
         title: Some("Fixed".into()),
         ..Options::default()
     };
-    assert_eq!(generate(Genre::House, 5, &opts).title, "Fixed");
+    assert_eq!(generate(Genre::PianoHouse, 5, &opts).title, "Fixed");
 }
 
 pub(super) const TITLE_GENRES: [Genre; 5] = [
-    Genre::House,
-    Genre::Trance,
-    Genre::Edm,
+    Genre::PianoHouse,
+    Genre::Uplifting,
+    Genre::Bigroom,
     Genre::Eurobeat,
     Genre::Chiptune,
 ];

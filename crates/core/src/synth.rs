@@ -836,7 +836,7 @@ impl Preset {
                     (FilterMode::Lp, 4800.0, 0.15, 0.8, 0.4);
                 vib(&mut s, 5.0, 0.35, 0.12);
             }
-            // --- EDM (big room) ---
+            // --- big room ---
             Preset::BigroomLead => {
                 // big room リード: saw × 9 を広くデチューン + 1 オクターブ上の矩形波。発音の頭で上からピッチが落ちる (ダイブ)
                 (s.unison, s.detune, s.spread, s.uni_mix) = (9, 0.28, 1.0, 0.9);
@@ -2317,10 +2317,10 @@ fn drum_var(kit: DrumKit, kind: DrumKind, var: u8) -> (f32, f32, f32, f32) {
         (D::Hat, K::Chip) => [(-4.0, 1.2, 0.0, -1.7), (3.0, 0.8, 0.0, 0.5)],
         (D::Snare | D::Clap | D::OpenHat, K::Chip) => [(-4.0, 1.2, 0.0, 0.0), (3.0, 0.8, 0.0, 0.0)],
         // 重いキックが型 (techno・dub) と主音に合わせる big room: 音程は動かさず、アタックの強弱と長さだけ。
-        // big room は長い尾が型 (`edm_sound` の 450 ms) なので短くしない
+        // big room は長い尾が型 (`bigroom_sound` の 450 ms) なので短くしない
         (D::Kick, K::Bigroom | K::Hard) => [(0.0, 1.0, -0.2, 0.0), (0.0, 1.0, 0.15, 0.0)],
         (D::Kick, K::Techno | K::Dub) => [(0.0, 1.0, -0.2, 0.0), (0.0, 0.88, 0.15, 0.0)],
-        // トランスは終点を 56 Hz 以下に置く (`trance_sound`) ので音程は上げない
+        // トランスは終点を 56 Hz 以下に置く (`uplifting_sound`) ので音程は上げない
         (D::Kick, K::Trance) => [(0.0, 1.02, -0.35, 0.0), (0.0, 0.85, 0.15, 0.0)],
         // 1: 丸い (クリックとアタック弱め) / 2: 短くタイト (高め・アタック強め)。どちらも `kick_punch` の基準の中
         (D::Kick, _) => [(0.0, 1.02, -0.35, 0.0), (1.0, 0.85, 0.15, 0.0)],

@@ -178,7 +178,7 @@ fn len(rng: &mut Rng, p16: f64) -> u32 {
     if rng.chance(p16) { 16 } else { 8 }
 }
 
-/// house / trance / EDM
+/// house / trance / big room
 fn dance(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
     use Arc::*;
     let d = g

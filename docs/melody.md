@@ -1,5 +1,7 @@
 # メロディの作り方: 調査と生成アルゴリズムへの反映
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 聴いた人のフィードバックは「メロディがなだらかな変化が多くて、ちょっと不自然な仕上がりかも」だった。
 この文書では、まず旧実装の生成結果を数値で分析して原因を特定する (1 章)。次に良いメロディの作り方を調べ (2〜4 章)、
 最後に `crates/compose/src/compose/melody.rs` にどう取り入れたか (5 章) と、改善前後の比較 (6 章) をまとめる。
@@ -197,7 +199,7 @@
 
 譜面の例 (同じシード・同じジャンルではないので、作りの違いだけを見る):
 
-- trance のフック (当時の examples/gen_trance.yaml = `--seed 1`。今の生成例は別のシード)
+- trance のフック (当時の examples/gen_uplifting.yaml = `--seed 1`。今の生成例は別のシード)
   - 前: `1:8. 2 3:16 5:4 4:8. 5:8 | 4:8. 5 4:2` (刺繍音の揺れ)
   - 後: `1:8. 3 5:16 3:8. 1:8 5:4 | 4:8. 4 6:2` (主和音の分散 1-3-5-3-1-5 → 同音 → 3 度上で伸ばす)
 - house のピアノリフ (seed 20261210。同音で始めて 3 度上がり、答えで 2 度下りる)

@@ -11,7 +11,7 @@ fn lead_layers_report() {
     println!(
         "| genre | 芯 | 芯 dBFS | 層 | RMS 差 dB | 層の大きさ dB (目標) | 重心 Hz | アタック ms | 減衰 ms | 広がり | 2〜8 kHz dB (芯) | 密度 Hz (芯) | モノラル化 dB |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|"
     );
-    // `LEVEL_GENRES=house,eurobeat` で絞る
+    // `LEVEL_GENRES=pianohouse,eurobeat` で絞る
     let want = std::env::var("LEVEL_GENRES").unwrap_or_default();
     let gs: Vec<_> = GENRES
         .into_iter()
@@ -45,7 +45,7 @@ fn lead_layers_report() {
 }
 
 /// ジャンル × `SEEDS` の曲全体の RMS・peak (dBFS)。層の前後の比較用。
-/// `cargo test --release -p ibgm-compose -- --ignored song_levels_report --nocapture` (`LEVEL_GENRES=house,eurobeat` で絞る)
+/// `cargo test --release -p ibgm-compose -- --ignored song_levels_report --nocapture` (`LEVEL_GENRES=pianohouse,eurobeat` で絞る)
 #[test]
 #[ignore]
 fn song_levels_report() {

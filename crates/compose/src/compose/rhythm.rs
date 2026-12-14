@@ -125,7 +125,7 @@ pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
         true,
         Some("1:8. 1@85 8:8 1:8. 1@85 .:8"),
     ),
-    // 付点 8 分の刻み (16 分 3 つ周期: 3+3+3+3+2+2、EDM のシンコペーション)
+    // 付点 8 分の刻み (16 分 3 つ周期: 3+3+3+3+2+2、big room のシンコペーション)
     (
         "bass_dot8",
         "1:8. 1@85 1 1@85 1:8 8@90",
@@ -265,7 +265,7 @@ pub(super) const BASS: &[(&str, &str, bool, Option<&str>)] = &[
         Some(".:16 1:8. .:16 8:8. .:16 1:8. .:4"),
     ),
     // ダブステップのヴァースのウォブル: 長い音で呼びかけ、間を空けて短く答える (遅いレートで浅く揺らす。
-    // dubstep::wobble) / ドロップの後半の刻み (dubstep::bass_form)
+    // melodicdubstep::wobble) / ドロップの後半の刻み (melodicdubstep::bass_form)
     ("dub_wob_call", "1:2. .:8 1:8", true, None),
     ("dub_wob_call2", "1:4. .:8 .:4 1:4", true, None),
     ("dub_wob_chop", "1:4 .:8 1:8 .:8 1:8 8:4", true, None),

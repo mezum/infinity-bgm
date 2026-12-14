@@ -41,6 +41,9 @@ struct GenreFile {
 #[serde(deny_unknown_fields)]
 struct GenreYaml {
     label: String,
+    /// GUI の系統 (省略は「その他」)
+    #[serde(default)]
+    group: super::Group,
     family: Family,
     bpm: (f64, f64),
     #[serde(deserialize_with = "crate::compose::leak::de")]
@@ -218,6 +221,7 @@ fn build(name: &str, y: GenreYaml) -> Result<&'static GenreDef, String> {
         label,
         aliases: &[],
         genre: None,
+        group: y.group,
         seed_salt: salt(name),
         bpm: y.bpm,
         family: y.family,
@@ -536,6 +540,17 @@ mod tests {
         let d = example();
         assert_eq!(d.id.as_str(), "example/progressive/progressive_house");
         assert!(d.genre.is_none() && d.seed_salt >= 1 << 63);
+        assert_eq!(d.group, super::super::Group::House);
+        // 系統は省略でき、既定は「その他」
+        let mut e = vec![];
+        let v = parse(
+            &EXAMPLE.replace("    group: house", "    #"),
+            "genres.yaml",
+            PREFIX,
+            &mut e,
+        );
+        assert!(e.is_empty(), "{e:?}");
+        assert_eq!(v[0].0.group, super::super::Group::Other);
         trial(d).unwrap();
     }
 
@@ -562,9 +577,9 @@ mod tests {
             "scales",
         );
         // 存在しない名前
-        bad("theme: trance", "theme: nosuch", "nosuch");
-        bad("progs: trance", "progs: nosuch", "nosuch");
-        bad("lead_layers: trance", "lead_layers: nosuch", "nosuch");
+        bad("theme: uplifting", "theme: nosuch", "nosuch");
+        bad("progs: uplifting", "progs: nosuch", "nosuch");
+        bad("lead_layers: uplifting", "lead_layers: nosuch", "nosuch");
         bad("setup_bass: bass_off", "setup_bass: nosuch", "nosuch");
         bad("preset: trance_pluck", "preset: me/x/nosuch", "nosuch");
         bad(

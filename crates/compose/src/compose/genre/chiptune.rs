@@ -18,6 +18,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     label: "Chiptune",
     aliases: &[],
     genre: Some(Genre::Chiptune),
+    group: super::Group::Retro,
     seed_salt: 5,
     bpm: (140.0, 160.0),
     family: Family::Chip,

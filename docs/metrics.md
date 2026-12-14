@@ -1,5 +1,7 @@
 # 聴感に対応する指標 (暗さ・奇抜さ・不自然さ)
 
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+
 耳で聴けないので、生成の良し悪しは数値で確かめている。ところが数値だけで「良い」と判断した後に、聴いた人から
 「dim を使いすぎているせいか、暗めの印象の曲や奇抜すぎる印象の曲が多い」と言われたことがあった (docs/harmony.md 8 章)。
 同じ種類の問題を早く見つけるため、聴感に対応する指標を 1 つの表 (`mood_report`) と回帰テスト (`mood_limits` と既存のテスト) に
@@ -168,7 +170,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | ベースの音間隔を 4 分音符のみだけのパターン以外が欲しい (例えば裏拍 16 分 2 個の繰り返しとか) (docs/structure.md 3.12、2026-12) | ベースの型の分布と、小節内の発音の間隔がすべて 1 拍の小節の割合をセクションの種類ごとに (`bass_pattern_distribution --nocapture`。ダンス系の全体 前 28〜38% → 後 14〜27%、イントロ 100% → 19〜33%) | ダンス系は 4 分間隔だけの小節が 3 割以下・イントロは 5 割以下 (ユーロビート・チップチューンは様式なので除く)、ジャンルごとに 4 種類以上・ジャンル間の分布の差 0.3 以上 (`bass_pattern_distribution`) |
 | パンをもう少し大袈裟に左右に振って音空間を広く使って欲しい (docs/sound_design.md「ステレオの広がり」) | Side / Mid のエネルギー比・帯域別の L/R 相関・L/R の RMS の差 (曲全体・セクション)・モノラル化の RMS の低下・1 拍ごとの L/R の動き (`stereo_report`。改善前 S/M ダンス系 -8.3〜-11.2 dB・チップ -26.0 dB、改善後 -6.8〜-8.1 dB・-22.0 dB) | S/M ダンス系 -10.5 dB 以上・チップチューン -24 dB 以上、モノラル化 -1.5 dB 以内、150 Hz 以下の相関 0.9 以上、L−R 曲全体 ±1 dB・セクション ±2.5 dB、キック・ベース・リードは中央 (`stereo_width_and_mono`) |
 | Euro Beat はもうちょっと厚みのあるリードや主旋律にしたい (docs/sound_design.md「ユーロビートのリード」) | リードの厚みの指標 (`lead_feats`: 200 Hz〜1 kHz の胴・2〜8 kHz の輝きのエネルギー比、全音符の持続部の倍音の密度 (最大 -40 dB 以上の帯域幅)、L/R 相関・モノラル化、立ち上がり)、曲中のサビでの lead と全体の RMS の差 (`euro_lead_report`。改善前 (euro_hyper_saw、チェーン込み) 胴 -5.4 dB・相関 0.60・サビの lead − 全体 平均 -10.6 dB、改善後 (euro_thick_lead) -3.2 dB・0.70・-10.1 dB) | 単体で胴が従来より 1.5 dB 以上・倍音の密度が 1.2 倍以上、音量 ±6 dB、L/R 相関 0.8 以上・モノラル化 -1 dB 以内、NaN なし・両端・ブロックサイズ非依存 (`euro_thick_lead`)。ユーロビートの曲の半分以上が厚いリード・従来のシンセリフ用も 2 曲以上 (`eurobeat_shape`) |
-| House の音源がちょっと House っぽくないかも。どんなパラメータの音源が使われているか調査してそれっぽさを高めたい (docs/sound_design.md「ジャンル別の音源の現状と調整」) | トラック × 音源ごとの曲数と単体の特徴量 (帯域・重心・アタック・-20 / -40 dB までの長さ・キックの基音の落ち方)、16 分の裏の位置 (スウィング)、曲全体とドロップの帯域 (`genre_sound_report`。ハウスの改善前: スウィング 50 %・ベースの 17/25 が鋸歯状波・ハットの重心 11.6 kHz・シェイカーの -20 dB まで 28 ms、改善後: 56.4 %・鋸歯状波 5/25 (FM 12・オルガン 5)・9.7 kHz・89 ms) | ハウス: ハット・シェイカーのスウィング 54〜58 % でキック・クラップ・ベースはストレート、キックの基音 (5 ms で 120 Hz 以上・120 ms で 45〜60 Hz)・-20 dB まで 200〜450 ms、ハットの重心 10.5 kHz 以下、シェイカーはアタック 1 ms 以上・-20 dB まで 60 ms 以上、ベースの鋸歯状波 3 割以下・オルガン + FM 半分以上、パッド・リードのリバーブ 0.75 以下 (`house_sound`)。トランス: supersaw のゲートが 6 割以上・ゲートの深さ 15 dB 以上・キック・リードのユニゾン 7 本以上とホール 0.78 以上 (`trance_sound`)。EDM: キックの長いテール (−20 dB まで 450 ms 以上)・big room のリード 6 割以上・ブレイクのピアノ半分以上 (`edm_sound`)。チップチューン: パルス・三角波だけでユニゾン無し、リバーブ・サイドチェイン無し、エコーはこもらせない、キックは DPCM 風 (`chiptune_sound`)。ユーロビートの伴奏: 硬く短いキック・16 分で切れるオープンハット・FM ベース半分以上で短く切る・ブラスの立ち上がり 10.5 ms 以内 (`eurobeat_backing_sound`) |
+| House の音源がちょっと House っぽくないかも。どんなパラメータの音源が使われているか調査してそれっぽさを高めたい (docs/sound_design.md「ジャンル別の音源の現状と調整」) | トラック × 音源ごとの曲数と単体の特徴量 (帯域・重心・アタック・-20 / -40 dB までの長さ・キックの基音の落ち方)、16 分の裏の位置 (スウィング)、曲全体とドロップの帯域 (`genre_sound_report`。ハウスの改善前: スウィング 50 %・ベースの 17/25 が鋸歯状波・ハットの重心 11.6 kHz・シェイカーの -20 dB まで 28 ms、改善後: 56.4 %・鋸歯状波 5/25 (FM 12・オルガン 5)・9.7 kHz・89 ms) | ハウス: ハット・シェイカーのスウィング 54〜58 % でキック・クラップ・ベースはストレート、キックの基音 (5 ms で 120 Hz 以上・120 ms で 45〜60 Hz)・-20 dB まで 200〜450 ms、ハットの重心 10.5 kHz 以下、シェイカーはアタック 1 ms 以上・-20 dB まで 60 ms 以上、ベースの鋸歯状波 3 割以下・オルガン + FM 半分以上、パッド・リードのリバーブ 0.75 以下 (`pianohouse_sound`)。トランス: supersaw のゲートが 6 割以上・ゲートの深さ 15 dB 以上・キック・リードのユニゾン 7 本以上とホール 0.78 以上 (`uplifting_sound`)。EDM: キックの長いテール (−20 dB まで 450 ms 以上)・big room のリード 6 割以上・ブレイクのピアノ半分以上 (`bigroom_sound`)。チップチューン: パルス・三角波だけでユニゾン無し、リバーブ・サイドチェイン無し、エコーはこもらせない、キックは DPCM 風 (`chiptune_sound`)。ユーロビートの伴奏: 硬く短いキック・16 分で切れるオープンハット・FM ベース半分以上で短く切る・ブラスの立ち上がり 10.5 ms 以内 (`eurobeat_backing_sound`) |
 | 各トラックの音量を調整して欲しい。メインとなる音が聞き取りやすくなる様に (docs/sound_design.md「主役の聞き取りやすさ」) | セクションごとの主役 (lead → keys → vox → … の順で半分以上の小節に音があるもの) と伴奏の K 特性のエネルギー差・帯域ごとの主役 − それ以外・1k–5k で負ける割合・トラックごとの主役との差・主役の S/M・リードのサイドチェイン / wet・マスターの落ち (`balance_report`。改善前: トランスのドロップ −1.8 dB・負ける割合 0.93、ユーロビートのサビ −1.5 dB、ハウスのビルド (vox) −6.2 dB でパッドが +6.1 dB 上、改善後 +4.3 / +3.7 / +5.0 dB) | 5 ジャンル × 2 曲の最初のドロップ相当まで: 主旋律 (lead・keys) が主役なら主役 − 伴奏 +2 dB 以上・1k–5k の主役 − それ以外 −4.5 dB 以上・伴奏のどのトラックも −4 dB 以下・重ね (lead2・gtr_lead) −2.5 dB 以下、vox が主役なら 0 dB 以上・伴奏 −2 dB 以下 (`lead_stands_out`) |
 | euro beat のリフや主旋律の音があまり目立っていないので、もう少しアタックが強めになる様にして欲しい (docs/sound_design.md「主役の聞き取りやすさ」) | 16 分のリフ (145 BPM) の各音の頭 0〜25 ms と 25〜80 ms の RMS の差・立ち上がり (頭 40 ms の最大の −3 dB まで)・RMS、キックのサイドチェインあり / なし (`euro_attack_report`。改善前 頭 − 胴 1.0〜1.8 dB・立ち上がり 0.9〜3.8 ms、改善後 3.2〜3.7 dB・0.9〜1.1 ms) | ユーロビート 12 曲の lead で頭 − 胴 2.5 dB 以上・立ち上がり 2 ms 以内・RMS −26.5 dBFS 以上 (キックあり)、lead の音源 3 種以上 (もとは `euro_lead_attack`。今は `euro_sabi_vs_riff` が seed 1〜12 の riff で頭 − 胴 3.5 dB 以上・立ち上がり 2 ms 以内・RMS −26.5 dBFS 以上・riff の音源 3 種以上を見る) |
 | 配信中にベル系の高音が耳痛かったと意見があり、自分もそう思ったので、今の音にローパスかけた方が良いかも (docs/sound_design.md「ベル系の高音」) | ベル系・金属系の候補のトラックの曲中の 4 kHz / 8 kHz より上のエネルギー比・3.2〜8 kHz の 1/3 オクターブ帯の山・音域・lead との音量と >4 kHz の量の差 (`bell_report`。改善前 fm_bell >4k −0.8〜−3.5 dB・山 −1.5〜+8.0 dB、改善後 −7.7〜−10.8 dB・山 −0.6〜−2.3 dB。目安のリードは −7〜−12 dB)、曲全体の RMS・peak (`bell_loudness`) | ハウスの lead2・ベルのリード、EDM の keys、トランスのベルのアルペジオ・pad2、ユーロビートの keys で >4 kHz −5.5 dB 以下・>8 kHz −14 dB 以下・山 0 dB 以下 (`bell_highs`。2026-12 の「高域の戻し」で −7 / −15 dB から緩めた) |
@@ -178,12 +180,12 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | 主旋律の音源がずっと一緒だと耳が疲れてしまうので、サビ以外のところで一時的に変えておく展開も用意すると良いかも (docs/sound_design.md「主旋律の一時的な音色替え」) | 1 曲の中で主旋律が使う音色の数と同じ音色が続く最長の時間 (`lead_timbre_report`)、替えた音色と lead のソロの RMS の差 (`lead_alt_report`) | 3 ジャンル × 20 曲で lead_alt が 5〜15 曲・音源が lead と違う・ドロップ / サビ・アウトロで始まる配置が無い・RMS ±2.5 dB、ほかのジャンルには入らない (`lead_alt_switch`) |
 | 今の音源数だと似たパターンが多くて曲のバリエーションが広くないから、組み合わせ爆発を意図的に起こしてマンネリ感を消したい (主旋律の音色。docs/sound_design.md「主旋律の層」) | 主旋律の音色 (lead + 層) の種類と直近 5 曲に同じ主旋律の音色がある割合 (`sameness_report`)、全組み合わせのソロの RMS・層の大きさ・帯域・モノラル化 (`lead_layers_report`)、曲の RMS・peak (`song_levels_report`) | 全組み合わせのソロ: NaN なし・peak 0.95 未満・RMS が基準の組 ±1.5 dB・層の大きさが目標 ±3 dB・2〜8 kHz が芯 + 3 dB 以内・モノラル化 -1.5 dB 以内 (芯だけで下回るものは芯より悪くしない) (`lead_layers_sane`) |
 | 同上 (主旋律以外の上物の音色。docs/sound_design.md「上物の音色の候補」) | 上物の音色の組の種類・最頻の組の曲数・役割ごとのエントロピー (`sameness_report`。synthwave 20 / 12 → 100 / 1、nu-disco 3 / 36 → 100 / 1 など)、型ごとの元の音との RMS・重心・アタック・減衰・広がり (`upper_shape_report`)、10 ジャンル × 5 曲の RMS・peak・120–500 Hz・モノラル化 (`uppers_mix_report`) | 全ての型のソロ: NaN なし・無音でない・倍率後の RMS が元の音 ±1.5 dB・peak が 0.88 か元の音の peak 以下 (`upper_shapes_sane`)、追加のプリセットは既存の候補と ±1.5 dB (`new_presets_level_matched`)。曲の音量・主旋律・高域・モノラル互換は既存のテスト (`*_loudness`・`lead_stands_out`・`master_highs`・`stereo_width_and_mono`) |
-| キックの音が重低音を抑えて低音〜中音域のアタックを追加した方がキレが上がるかも (docs/sound_design.md「キックのキレ」) | キック 1 発の帯域 (<60 / 60–120 / 120–500 / 500–2k / >2k)・ピークまでの時間・最初の 10 / 30 ms の割合・30 ms の 100 Hz〜2 kHz・120 Hz 未満の余韻 (-20 dB まで)・基音の下がり方・クレスト・DJ の低域カットで残る量、曲中のドロップ 8 小節のキック、曲全体の RMS / peak・120 Hz 未満・モノラル化・4〜22 kHz (`kick_report`)、ポンピング (`pump_report`) | ジャンルごとに seed 1〜3 の 1 発で 60 Hz 未満が上限以下・30 ms の 100 Hz〜2 kHz が下限以上・余韻が上限以下 (`kick_punch`)。big room の長い尾は `edm_sound` (450 ms 以上) |
+| キックの音が重低音を抑えて低音〜中音域のアタックを追加した方がキレが上がるかも (docs/sound_design.md「キックのキレ」) | キック 1 発の帯域 (<60 / 60–120 / 120–500 / 500–2k / >2k)・ピークまでの時間・最初の 10 / 30 ms の割合・30 ms の 100 Hz〜2 kHz・120 Hz 未満の余韻 (-20 dB まで)・基音の下がり方・クレスト・DJ の低域カットで残る量、曲中のドロップ 8 小節のキック、曲全体の RMS / peak・120 Hz 未満・モノラル化・4〜22 kHz (`kick_report`)、ポンピング (`pump_report`) | ジャンルごとに seed 1〜3 の 1 発で 60 Hz 未満が上限以下・30 ms の 100 Hz〜2 kHz が下限以上・余韻が上限以下 (`kick_punch`)。big room の長い尾は `bigroom_sound` (450 ms 以上) |
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: ドラムの部品の変種 (docs/sound_design.md「ドラムの部品の変種」) | 部品ごと・変種ごとの 1 発の RMS / peak の差・重心・余韻 (`drum_var_report`)、100 曲のドラムの音色の組の数と直近 5 曲に同じ組の割合 (`sameness_report`)、変種を固定したポンピング (`PUMP_KICK_VAR=0〜2 pump_report`) | 10 ジャンル × 243 通りのループで有限・peak が標準の組 + 1 dB 以下・8 kHz より上が標準 + 2 dB 以下・クラップが埋もれない (`drum_var_combos`。相性の表で弾く組は除く)、キックの全変種で `kick_punch` |
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: ドラムの刻みの変種 (docs/sound_design.md「ドラムの刻みの変種」) | 直近 5 曲に同じドラムの型 (最初のドロップの頭 4 小節の打楽器の音の頭) がある割合 (`sameness_report`) | 8 ジャンル × 20 曲のドロップでクラップ / スネアが 2 発以上の小節は 2・4 拍に音がある・裏のオープンハットが型のジャンルは 8 分の裏だけ・最初のドロップの刻みの組が 4 通り以上 (`drum_grooves_keep_type`)、構成・セットアップの既存のテスト (`four_bar_grid`・`setup_percussion_and_bass`・`break_build_kick_fade`・`*_shape`) |
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: エフェクトのチェーンの型 (docs/sound_design.md「エフェクトのチェーンの型」) | チェーンの組の種類・最頻の組の曲数・役割ごとのエントロピー (`sameness_report`。指紋は段の並び + 型の名前。組 synthwave 38 → 100・nu-disco 25 → 100・deep-house 14 → 100 など)、ジャンル × トラックのチェーンの種類と最頻の並び (`chain_report`)、10 ジャンル × 5 曲の RMS・peak・120–500 Hz・モノラル化 (`uppers_mix_report` の前後) | チップチューン以外の全ジャンルで全部の型を 1 回ずつ、最初のドロップの終わりまで描画して NaN なし・元の曲の同じ区間 ±1 dB・モノラル化 −1.5 dB 以上 (`chain_types_sane`。peak 1.0 以下はマスターのリミッタで常に真なので 2026-12-14 に外した)、主旋律・余韻・広がりの既存のテスト (`lead_stands_out`・`lead_layers_sane`・`lead_alt_switch`・`gap_keeps_tail_and_fills`・`stereo_width_and_mono`・`master_highs`・`sound_chains`) |
 | build の時のスネアロール時に、急にベース音がなくなって違和感があるので、直前にベースがあれば、細かくしないでそのまま続けていて欲しい (docs/structure.md 3.14、2026-12) | 直前にベースのあるビルド・無いビルドの数 (`build_keeps_bass --nocapture`。10 ジャンル × 12 曲で 131 / 76) | 直前のセクションの最後の小節にベースの音があるビルドは後半もベースが鳴り、無いビルドは鳴らない (`build_keeps_bass`)。10 ジャンル × 2 曲の RMS −16.6〜−14.7 dBFS・peak −1.0 |
-| dubstep のワブルベースをもっとうねりを強めにしたい。まだベースが主役になりきれていない。ベースだけで盛り上げる場面が欲しい (docs/sound_design.md「ダブステップ」の「ベースを主役に」、2026-12) | ドロップの区間のベースのエネルギーの割合・帯域別の割合・ミッドベースの重心の揺れ (`dubstep_bass_report`。500 Hz〜2 kHz のベースの割合 13〜29 % → 39〜57 %、重心の標準偏差 0.63〜0.88 → 0.72〜1.07 oct) | ドロップのウォブルの深さ 3 oct 以上・どのドロップにも応答のベース・応答の拍でウォブルを閉じる・サブはドロップの全小節で鳴る・掛け合いの型が直前のドロップと違う・どのドロップにもベースだけの場面・その位置が 3 通り以上 (`dubstep_bass_lead`)、既存の `dubstep_sound`・`dubstep_shape`・`dubstep_loudness` |
+| dubstep のワブルベースをもっとうねりを強めにしたい。まだベースが主役になりきれていない。ベースだけで盛り上げる場面が欲しい (docs/sound_design.md「ダブステップ」の「ベースを主役に」、2026-12) | ドロップの区間のベースのエネルギーの割合・帯域別の割合・ミッドベースの重心の揺れ (`melodicdubstep_bass_report`。500 Hz〜2 kHz のベースの割合 13〜29 % → 39〜57 %、重心の標準偏差 0.63〜0.88 → 0.72〜1.07 oct) | ドロップのウォブルの深さ 3 oct 以上・どのドロップにも応答のベース・応答の拍でウォブルを閉じる・サブはドロップの全小節で鳴る・掛け合いの型が直前のドロップと違う・どのドロップにもベースだけの場面・その位置が 3 通り以上 (`melodicdubstep_bass_lead`)、既存の `melodicdubstep_sound`・`melodicdubstep_shape`・`melodicdubstep_loudness` |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -305,7 +307,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `gaps_and_half_time_are_short`
   - `drum_grooves_keep_type`
   - `build_keeps_bass`
-  - `hardstyle_climax_triplet`
+  - `euphoric_climax_triplet`
 - `melody.rs`
   - `melody_quality`
   - `seeds_differ`
@@ -357,22 +359,22 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `instrument_presets_sane`
   - `wind_chime_is_smooth`
   - `euro_thick_lead`
-  - `house_sound`
-  - `trance_sound`
-  - `edm_sound`
+  - `pianohouse_sound`
+  - `uplifting_sound`
+  - `bigroom_sound`
   - `chiptune_sound`
   - `eurobeat_backing_sound`
   - `lead_stands_out`
-  - `techno_sound`
-  - `techno_shape`
-  - `techno_loudness`
+  - `peaktime_sound`
+  - `peaktime_shape`
+  - `peaktime_loudness`
   - `deephouse_sound`
   - `deephouse_shape`
   - `deephouse_loudness`
-  - `dubstep_sound`
-  - `dubstep_shape`
-  - `dubstep_bass_lead`
-  - `dubstep_loudness`
+  - `melodicdubstep_sound`
+  - `melodicdubstep_shape`
+  - `melodicdubstep_bass_lead`
+  - `melodicdubstep_loudness`
   - `synthwave_sound`
   - `synthwave_shape`
   - `synthwave_loudness`
@@ -385,8 +387,8 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
   - `psytrance_presets_level_matched`
   - `proghouse_shape`
   - `proghouse_loudness`
-  - `hardstyle_shape`
-  - `hardstyle_loudness`
+  - `euphoric_shape`
+  - `euphoric_loudness`
   - `jcore_shape`
   - `jcore_loudness`
   - `jcore_fm_presets`
@@ -427,7 +429,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/melody.rs` | `melody_report` `nct_report` `harmony_notes_report` `scale_report` `lead_rhythm_report` `euro_lines_report` `melody_motion_report` |
 | `reports/harmony.rs` | `clash_debug` `chord_report` `build_report` `spice_report` `motion_report` `bass_report` `inversion_contexts` `bass_range_report` `modulation_report` `modulation_bass_report` `voicing_report` `voicing_loudness` |
 | `reports/harmony.rs` | `progression_report` (サビの進行の種類・ジャンルをまたいだ重なり・和声リズムの型。docs/harmony.md 14 章) |
-| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `techno_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` `drum_var_report` `chain_report` `orch_fill_report` `dubstep_bass_report` |
+| `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `peaktime_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` `drum_var_report` `chain_report` `orch_fill_report` `melodicdubstep_bass_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/expression.rs` | `expression_report` |
 | `reports/presets.rs` | `new_preset_report` `upper_shape_report` `uppers_mix_report` |
@@ -574,20 +576,20 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 ### プログレッシブハウスの追加 (2026-12-13、Apple M4)
 
 - 音量: `proghouse_loudness` の 10 曲で RMS -16.1〜-14.4 dBFS・peak -1.0 dBFS・モノラル化 -0.85〜-0.54 dB・NaN 0。seed 1〜12 の `render` で RMS -16.9〜-14.4 dBFS。
-- `bench --priority normal --genre house,techno,dubstep --songs 3`: main と交互に 2 回ずつで 26.7x・26.8x (main) → 26.7x・26.7x (負荷 3 前後)。
+- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`: main と交互に 2 回ずつで 26.7x・26.8x (main) → 26.7x・26.7x (負荷 3 前後)。
 - ジャンルごとの描画速度 (`bench --songs 36` で 12 ジャンル × 3 曲、同じ回の中の比較。負荷が上がった時間帯で全体に低め): eurobeat 14.1x・dubstep 16.2x・EDM 16.6x・nu-disco 16.7x・trance 17.5x・**proghouse 18.5x**・deep house 19.0x・synthwave 20.2x・techno 20.5x・psytrance 21.4x・house 21.5x・chiptune 109x。いちばん重い eurobeat より軽い。
 
 ### ハードスタイルの追加 (2026-12-13、Apple M4)
 
-- 音量 (高域の直しの後。docs/sound_design.md「ハードスタイル」): `hardstyle_loudness` の 12 曲で RMS -16.1〜-14.9 dBFS・peak -1.0 dBFS・モノラル化 -0.47〜-0.32 dB・NaN 0。seed 11・12・21〜24 の `render` で RMS -15.7〜-14.7 dBFS。`master_highs` の seed 1〜3 で 4〜22 kHz -14.9〜-14.6 dB (直す前 -16.1〜-15.9 dB)。
-- `bench --priority normal --genre house,techno,dubstep --songs 3`: base と交互に 2 回ずつで 14.9x・14.1x (base) → 14.4x・14.8x (別の作業の負荷が高い時間帯。差は揺れの内)。
-- ジャンルごとの描画速度 (`bench --genre hardstyle,eurobeat,psytrance --songs 6`、同じ回の中の比較): hardstyle 14.0x・12.2x、eurobeat 11.5x・9.0x、psytrance 14.1x・24.4x。いちばん重い eurobeat より軽い。
+- 音量 (高域の直しの後。docs/sound_design.md「ハードスタイル」): `euphoric_loudness` の 12 曲で RMS -16.1〜-14.9 dBFS・peak -1.0 dBFS・モノラル化 -0.47〜-0.32 dB・NaN 0。seed 11・12・21〜24 の `render` で RMS -15.7〜-14.7 dBFS。`master_highs` の seed 1〜3 で 4〜22 kHz -14.9〜-14.6 dB (直す前 -16.1〜-15.9 dB)。
+- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`: base と交互に 2 回ずつで 14.9x・14.1x (base) → 14.4x・14.8x (別の作業の負荷が高い時間帯。差は揺れの内)。
+- ジャンルごとの描画速度 (`bench --genre euphoric,eurobeat,psytrance --songs 6`、同じ回の中の比較): hardstyle 14.0x・12.2x、eurobeat 11.5x・9.0x、psytrance 14.1x・24.4x。いちばん重い eurobeat より軽い。
 
 ### J-core の追加 (2026-12-13、Apple M4)
 
 - 音量: `jcore_loudness` の 10 曲で RMS -16.3〜-14.4 dBFS (ばらつき 1.92 dB)・peak -1.0 dBFS・モノラル化 -0.66〜-0.32 dB・NaN 0。seed 1〜12 の `render` で RMS -15.6〜-14.2 dBFS。
 - fm4 の音色の折り返し (`jcore_fm_presets`、20 Hz〜いちばん低い成分の 0.9 倍の帯域の全体比): エレピ -110〜-130 dB・ベル -98〜-121 dB・ブラス -81〜-96 dB・リード -84 dB 前後・ベース -44〜-77 dB (A5〜A7。ベースは A1〜A3)。
-- `bench --priority normal --genre house,techno,dubstep --songs 3`: base と交互に 2 回ずつで 27.1x・27.0x (base) → 26.8x・26.8x (差は揺れの内。jcore を足しても他のジャンルの描画は変わらない)。
+- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`: base と交互に 2 回ずつで 27.1x・27.0x (base) → 26.8x・26.8x (差は揺れの内。jcore を足しても他のジャンルの描画は変わらない)。
 - ジャンルごとの描画速度 (`bench --genre jcore,eurobeat --songs 6`、同じ回の中の比較): jcore 22.7x・22.1x・22.7x、eurobeat 20.3x・20.8x・19.5x。いちばん重い eurobeat より軽い (fm4 は 1 声 4 オペレータのサインで、supersaw より軽い)。
 
 ### WASM 段 1 (2026-12-14、Apple M4。docs/plugins.md 4.1.26)
@@ -626,7 +628,7 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 
 ### WASM 段 2 (2026-12-14、Apple M4。docs/plugins.md 4.1.28)
 
-- `bench --priority normal --genre house,techno,dubstep --songs 3`、変更前 (6cec578) と交互に 2 回:
+- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、変更前 (6cec578) と交互に 2 回:
   既定 (eq・phaser・hardclip・fm4 が WASM) 24.4x・24.6x → 26.0x・25.8x、全部ネイティブ (`IBGM_WASM_KINDS=none`) 26.9x・27.0x → 26.6x・26.6x、
   全部 WASM (`all`、試算) 18.4x・18.5x → 22.4x・22.4x。
 - 曲の中の eq 1 つあたり (house seed 1 の 25 個、Time Profiler): ネイティブ 0.22 ms / 音声 1 秒、WASM 0.28 ms。
@@ -660,7 +662,7 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 
 ### WASM 段 3 (2026-12-14、Apple M4。docs/plugins.md 4.1.29)
 
-- (A) エフェクト 17 種をすべて WASM に。`bench --priority normal --genre house,techno,dubstep --songs 3`、変更前 (bb2e594) と交互に 2 回:
+- (A) エフェクト 17 種をすべて WASM に。`bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、変更前 (bb2e594) と交互に 2 回:
   合計 25.9x・25.9x → 22.3x・22.3x、house 28.8x・29.0x → 24.0x・24.9x、techno 28.4x・28.5x → 24.5x・23.8x、dubstep 22.2x・22.1x → 19.4x・19.5x。
 - 音の差 (baseline の 38 本の WAV のうち変わった 35 本): RMS・peak・モノラル化の低下の差 0.000 dB、サンプル差の最大 2.5e-5〜2.6e-4、差の信号の RMS −109〜−89.5 dBFS。
 - (B) DJ のエフェクトをブロック単位に (WASM)。繋ぎの間の `Dj::process` (ms / 音声 1 秒、5 回の最小。変更前 = ネイティブで 1 サンプルずつ / (A) = WASM で 1 サンプルずつ / (B) = WASM でブロック):
@@ -674,11 +676,11 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 - シンセを WASM に。マイクロ計測 (`synth_speed`。0.5 秒ごとに 4 音の和音、256 ずつ `run`、20 秒 × 3 回の最小。ms / 音声 1 秒、ネイティブ → WASM):
   supersaw 6.09 → 6.94、reese 0.85 → 0.97、sub_bass 0.41 → 0.65、warm_pad 3.67 → 4.22、pluck 2.18 → 2.91、fm_epiano 3.82 → 5.67、
   ks_pluck 2.20 → 2.57、chip_square 0.34 → 0.49 (1.14〜1.61 倍)。
-- `bench --priority normal --genre house,techno,dubstep --songs 3`、変更前 (b0111c0) と交互に 2 回: 合計 21.6x・21.7x → 19.9x・20.0x、
+- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、変更前 (b0111c0) と交互に 2 回: 合計 21.6x・21.7x → 19.9x・20.0x、
   house 23.9x・24.0x → 22.4x・22.2x、techno 23.7x・23.6x → 22.4x・22.4x、dubstep 18.6x・18.9x → 16.8x・16.7x、
   パッド 8 トラックの音源 15.2・14.8 → 17.9・18.5 ms / 音声 1 秒。chiptune 96.9x → 88.9x、jcore 18.9x → 18.5x (1 回ずつ)。
 - 音の差 (baseline の 38 本の WAV のうち変わった 36 本): RMS・peak・モノラル化の低下の差 0.000 dB。サンプル差の最大 2.4e-7〜1.5e-3
-  (差の信号の RMS −159〜−88.8 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_house 9.9e-3 (−69.0 dBFS)。
+  (差の信号の RMS −159〜−88.8 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_pianohouse 9.9e-3 (−69.0 dBFS)。
 - 音量 (seed 5 の 8 ジャンル): RMS −16.22〜−14.95 dBFS、peak −1.00 dBFS、モノラル化 −1.29〜−0.32 dB、NaN 0。
 - `builtin.wasm` 175 KB → 224 KB。
 
@@ -688,17 +690,17 @@ README の「トランジション」から移した。どれも 5 ジャンル 
   175 KB 140 ms → 224 KB 177 ms → 248 KB 196 ms。
 - マイクロ計測 (`synth_speed`。別の担当の重いテストと重なったので比だけ使う。WASM / ネイティブ): シンセ 8 種 1.11〜1.58 倍、
   ドラム 7 種 (house の kick・snare・clap・hat、techno の ride、bigroom の crash、chip の kick) 1.32〜1.94 倍。
-- `bench --priority normal --genre house,techno,dubstep --songs 3`、変更前 (b0111c0) と交互に 2 回: 合計 22.2x・22.4x → 19.6x・19.6x (−12%)、
+- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、変更前 (b0111c0) と交互に 2 回: 合計 22.2x・22.4x → 19.6x・19.6x (−12%)、
   house 24.5x・24.9x → 21.9x・21.9x、techno 24.5x・24.4x → 21.6x・21.5x、dubstep 18.9x・19.3x → 16.6x・16.7x、
   パッド 8 トラックの音源 14.7・15.2 → 17.9・17.7 ms / 音声 1 秒。chiptune 97.4x → 82.0x、jcore 18.9x → 17.3x (1 回ずつ)。
 - 音の差 (baseline の 38 本の WAV のうち変わった 36 本): RMS・peak・モノラル化の低下の差 0.001 dB 以内。サンプル差の最大 1.2e-7〜7.3e-3
-  (差の信号の RMS −151〜−75.5 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_house 9.9e-3 (−68.9 dBFS)。
+  (差の信号の RMS −151〜−75.5 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_pianohouse 9.9e-3 (−68.9 dBFS)。
 - deephouse・house の差は `pad` 1 トラックの位相のずれ: そのトラックの 10 秒ごとの RMS の差 0.0098 dB・0.0062 dB 以内、1/3 オクターブの帯域の差 0.0095 dB・0.0063 dB 以内。
 - 音量 (seed 23 の 10 ジャンル): RMS −16.59〜−14.87 dBFS、peak −1.00 dBFS、モノラル化 −0.79〜−0.03 dB、NaN 0。
 
 ### 描画の並列化 (2026-12-14、Apple M4 (P 4 + E 6)。docs/plugins.md 4.1.31)
 
-- `bench --priority normal --genre house,techno,dubstep --songs 3` (house・techno・dubstep の実時間比、合計)。変更前 (e6ccd1c) とスレッド数 1〜4 を交互に 2 回。
+- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3` (house・techno・dubstep の実時間比、合計)。変更前 (e6ccd1c) とスレッド数 1〜4 を交互に 2 回。
   CPU は `/usr/bin/time -l` の user (作曲と後半の無音の表の約 5.3 秒を含む。どれも 1 スレッドで同じ):
 
   | | 1 回目 | 2 回目 | 実時間 | user |
@@ -726,7 +728,7 @@ README の「トランジション」から移した。どれも 5 ジャンル 
   | | 変更前 | 後 | 差 |
   |---|---:|---:|---:|
   | `render` (1 小節・1 トラックの譜面) | 0.110 | 0.111 | 0 |
-  | `generate --seed 1 --genre house` | 0.012 | 0.105 | +0.094 |
+  | `generate --seed 1 --genre pianohouse` | 0.012 | 0.105 | +0.094 |
   | `usage` (不明なサブコマンド) | 0.010 | 0.104 | +0.094 |
   | `gui --device null --quit-after 1` (終わるまで、3 回) | 1.08〜1.09 | 1.18〜1.19 | +0.10 |
 
@@ -751,10 +753,10 @@ README の「トランジション」から移した。どれも 5 ジャンル 
   | | 前 | 後 |
   |---|---:|---:|
   | `usage` (不明なサブコマンド) | 0.216 | 0.224 |
-  | `generate --seed 1 --genre house` | 0.221 | 0.228 |
+  | `generate --seed 1 --genre pianohouse` | 0.221 | 0.228 |
   | `render tests/fixtures/mini_b.yaml` | 0.599 | 0.638 |
 
-- `bench --priority normal --genre house,techno,dubstep --songs 3 --no-fx` (前と後を交互に 2 回ずつ): 16.7x・13.7x (前) → 17.8x・12.8x (後)。揺れの内。
+- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3 --no-fx` (前と後を交互に 2 回ずつ): 16.7x・13.7x (前) → 17.8x・12.8x (後)。揺れの内。
 - `cargo xtask wasm`: 空から (wasm32 の target を消して) 前 4.8〜4.9 秒 → 後 5.0〜5.3 秒、`crates/fx/src/space.rs` に touch して 0.9 秒 → 1.3 秒
   (エフェクト 17 個のリンクをし直す)。
 - `scripts/baseline.sh compare`: 304 ファイル全部一致。

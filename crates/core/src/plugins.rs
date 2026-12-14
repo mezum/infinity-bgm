@@ -94,7 +94,7 @@ pub fn errors() -> &'static [String] {
     STORE.get().map_or(&[], |s| &s.errors)
 }
 
-/// 作曲 (ibgm-compose) が名前で引く組み込み (hardstyle のキックの `hardclip`、J-core の `fm4`)
+/// 作曲 (ibgm-compose) が名前で引く組み込み (euphoric のキックの `hardclip`、J-core の `fm4`)
 const COMPOSE_USES: &[&str] = &["hardclip", "fm4"];
 
 /// 見つからない組み込みの種類のうち、本体が名前で直接引くもの (譜面の型が前提にしているシンセ・ドラム、型のあるエフェクト 17 種、

@@ -25,8 +25,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     label: "Progressive House",
     aliases: &["progressive", "progressive-house", "prog-house"],
     genre: Some(Genre::ProgHouse),
+    group: super::Group::House,
     seed_salt: 12,
-    // 典型 125 (docs/new_genres.md「progressive house」)。ハウス・ディープハウス・テクノ・EDM と重なる
+    // 典型 125 (docs/new_genres.md「progressive house」)。ハウス・ディープハウス・テクノ・big room と重なる
     bpm: (122.0, 128.0),
     family: Family::Dance,
     // 短調の物憂げな響きが主。ドリア・長調 (明るい曲) も

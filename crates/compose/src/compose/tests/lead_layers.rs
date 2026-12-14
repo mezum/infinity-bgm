@@ -203,7 +203,7 @@ fn lead_layers_sane() {
                 c.feats.air, c.core_feats.air
             ));
         }
-        // 芯だけで -1.5 dB を下回るもの (トランスの trance_lead・EDM の FM ブラス) は芯より悪くしない
+        // 芯だけで -1.5 dB を下回るもの (トランスの trance_lead・big room の FM ブラス) は芯より悪くしない
         if c.feats.mono_db < (-1.5f64).min(c.core_feats.mono_db) - 0.1 {
             bad.push(format!("{id}: モノラル化 {:.2} dB", c.feats.mono_db));
         }

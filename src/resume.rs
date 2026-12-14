@@ -120,7 +120,7 @@ mod tests {
             title: "Neon".into(),
             position: 83.5,
             transition: Some("long_mix".into()),
-            genres: vec![GenreId::new("house"), GenreId::new("trance")],
+            genres: vec![GenreId::new("pianohouse"), GenreId::new("uplifting")],
             mood: Some(-1),
         };
         write(&p, &st).unwrap();
@@ -171,10 +171,10 @@ mod tests {
             assert!(read(&p).is_err(), "{bad:?}");
         }
         // 登録簿に無いジャンル (外したプラグインのジャンルなど) も読める (GUI のトグルでは無視する)
-        std::fs::write(&p, "genres: [nosuchgenre, house]\n").unwrap();
+        std::fs::write(&p, "genres: [nosuchgenre, pianohouse]\n").unwrap();
         assert_eq!(
             read(&p).unwrap().genres,
-            [GenreId::new("nosuchgenre"), GenreId::new("house")]
+            [GenreId::new("nosuchgenre"), GenreId::new("pianohouse")]
         );
         // 足りない項目は既定値、範囲外は収める
         std::fs::write(&p, "volume: 7\nposition: -3\nmood: 9\nunknown_field: 1\n").unwrap();

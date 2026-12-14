@@ -25,37 +25,37 @@ use crate::score::Score;
 mod chiptune;
 mod data;
 pub use data::{genre_errors, load_genres};
+mod bigroom;
 pub(crate) mod deephouse;
-pub(crate) mod dubstep;
-mod edm;
+pub(crate) mod euphoric;
 pub(crate) mod eurobeat;
-pub(crate) mod hardstyle;
-mod house;
 pub(crate) mod jcore;
+pub(crate) mod melodicdubstep;
 pub(crate) mod nudisco;
+pub(crate) mod peaktime;
+mod pianohouse;
 mod proghouse;
 pub(crate) mod psytrance;
 pub(crate) mod synthwave;
-pub(crate) mod techno;
-mod trance;
+mod uplifting;
 
 /// 組み込みのジャンル (作曲の中の分岐に使う)。enum の番号は乱数の種に混ぜている (`mixed_seed`) ので、
 /// 足すときは末尾に足す (途中に入れると既存のジャンルの曲が変わる)。一覧・名前・表示名は登録簿 ([`genres`]) が持つ
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Genre {
-    House,
-    Trance,
-    Edm,
+    PianoHouse,
+    Uplifting,
+    Bigroom,
     Eurobeat,
     Chiptune,
-    Techno,
+    PeakTime,
     DeepHouse,
-    Dubstep,
+    MelodicDubstep,
     Synthwave,
     NuDisco,
     Psytrance,
     ProgHouse,
-    Hardstyle,
+    Euphoric,
     JCore,
 }
 
@@ -107,6 +107,8 @@ pub struct GenreDef {
     pub aliases: &'static [&'static str],
     /// 組み込みのジャンル (作曲の中の enum)。None は組み込みでないジャンル (段 4f のデータのジャンル)
     pub genre: Option<Genre>,
+    /// GUI の系統 (トグルのまとまり。作曲には使わない。`family` とは別)
+    pub group: Group,
     /// 乱数の種に混ぜる値 (`mixed_seed`)。組み込みは enum の番号 + 1 (変えると既存の曲が変わる。docs/plugins.md 1.5)
     pub(crate) seed_salt: u64,
     /// 生成テンポの範囲 (BPM)。ジャンルの典型的なテンポ (出典は docs/genres.md の「生成テンポ」)。
@@ -142,6 +144,48 @@ pub struct GenreDef {
     pub(crate) transition: TransitionDef,
     /// ジャンルのファイルが持つ手続き (None は系統の既定)
     pub(crate) hooks: Hooks,
+}
+
+/// GUI でジャンルのトグルをまとめる系統 (並びは表示の順)。データのジャンルは `group:` を省くと「その他」
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    House,
+    Techno,
+    Trance,
+    Bass,
+    Hardcore,
+    Retro,
+    #[default]
+    Other,
+}
+
+impl Group {
+    /// GUI の表示名
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::House => "ハウス系",
+            Group::Techno => "テクノ系",
+            Group::Trance => "トランス系",
+            Group::Bass => "ベース・EDM 系",
+            Group::Hardcore => "ハードコア系",
+            Group::Retro => "レトロ・ポップ系",
+            Group::Other => "その他",
+        }
+    }
+}
+
+/// 登録簿のジャンルを系統ごとにまとめたもの (系統の順、中は登録簿の順。ジャンルの無い系統は出さない)
+pub fn genres_by_group() -> Vec<(Group, Vec<&'static GenreDef>)> {
+    let mut v: Vec<(Group, Vec<&'static GenreDef>)> = vec![];
+    for d in genres() {
+        match v.iter_mut().find(|(g, _)| *g == d.group) {
+            Some((_, l)) => l.push(d),
+            None => v.push((d.group, vec![d])),
+        }
+    }
+    v.sort_by_key(|(g, _)| *g);
+    v
 }
 
 /// ジャンルのファイルが持つ手続き。どれも None なら系統の既定の作り方になる
@@ -180,17 +224,17 @@ const BUILTIN: [GenreDef; 14] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
-    house::DEF,
-    techno::DEF,
-    edm::DEF,
-    trance::DEF,
-    dubstep::DEF,
+    pianohouse::DEF,
+    peaktime::DEF,
+    bigroom::DEF,
+    uplifting::DEF,
+    melodicdubstep::DEF,
     psytrance::DEF,
     chiptune::DEF,
     eurobeat::DEF,
     // 足したジャンルは末尾に (既存の並びを変えない)
     proghouse::DEF,
-    hardstyle::DEF,
+    euphoric::DEF,
     jcore::DEF,
 ];
 
@@ -207,7 +251,7 @@ static REGISTRY: std::sync::OnceLock<Vec<GenreDef>> = std::sync::OnceLock::new()
 
 /// 組み込みのジャンル (登録簿の順)。作曲の中とテストが回す一覧
 pub const GENRES: [Genre; BUILTIN.len()] = {
-    let mut v = [Genre::House; BUILTIN.len()];
+    let mut v = [Genre::PianoHouse; BUILTIN.len()];
     let mut i = 0;
     while i < v.len() {
         v[i] = BUILTIN[i].genre.unwrap();
@@ -277,10 +321,28 @@ mod tests {
         }
         assert_eq!(find_genre("Deep-House").unwrap().id.as_str(), "deephouse");
         assert_eq!(Genre::of(GenreId::new("nosuch")), None);
+        // 付け直す前の名前は受け付けない (別名を残さない)
+        for old in ["edm", "house", "techno", "trance", "dubstep", "hardstyle"] {
+            assert!(find_genre(old).is_none(), "{old}");
+        }
         let e = parse_genre("nosuch").unwrap_err();
         assert!(
             e.contains("'nosuch'") && e.contains("synthwave / nudisco / "),
             "{e}"
         );
+    }
+
+    /// 系統ごとのまとめ: 全ジャンルがちょうど 1 回、系統の順。組み込みは「その他」に落ちない
+    #[test]
+    fn registry_groups() {
+        let g = genres_by_group();
+        assert_eq!(g.iter().map(|x| x.1.len()).sum::<usize>(), genres().len());
+        assert!(g.windows(2).all(|w| w[0].0 < w[1].0));
+        let ids = |grp| {
+            let x = g.iter().find(|x| x.0 == grp).unwrap();
+            x.1.iter().map(|d| d.id.as_str()).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(Group::Bass), ["bigroom", "melodicdubstep"]);
+        assert!(BUILTIN_DEFS.iter().all(|d| d.group != Group::Other));
     }
 }

@@ -67,7 +67,7 @@ fn generate_roundtrip_and_structure() {
 #[test]
 fn bpm_option_and_genre_parse() {
     let s = generate(
-        Genre::Trance,
+        Genre::Uplifting,
         7,
         &Options {
             bpm: Some(150.0),
@@ -262,7 +262,7 @@ fn sections_on_eight_bar_grid() {
 }
 
 /// ドロップの山がメロディの最高音に揃う: 最高音の 4 小節ブロックはドロップの平均以上に厚く、
-/// 最後のドロップが最も厚く、(ハウス / トランス / EDM は) 最も高い
+/// 最後のドロップが最も厚く、(ハウス / トランス / big room は) 最も高い
 #[test]
 fn climax_alignment() {
     for g in GENRES {
@@ -447,7 +447,7 @@ fn follows_previous_song() {
             })
         .rem_euclid(12)
     };
-    let mut prev = generate(Genre::House, 1, &Options::default());
+    let mut prev = generate(Genre::PianoHouse, 1, &Options::default());
     for i in 0..30u64 {
         let after = After::of(&prev);
         let g = next_genre(&GENRES, Some(&after), &[], (i as f64 * 0.618).fract());
@@ -473,7 +473,7 @@ fn follows_previous_song() {
 /// 有効なジャンルが少なくて守れないときは止まらずに選ぶ
 #[test]
 fn genre_cap_in_recent_songs() {
-    let mut after = After::of(&generate(Genre::House, 1, &Options::default()));
+    let mut after = After::of(&generate(Genre::PianoHouse, 1, &Options::default()));
     after.link = Link::Overlap;
     for (pool, capped) in [(&GENRES[..], true), (&GENRES[..3], false)] {
         let mut seq: Vec<Genre> = Vec::new();
@@ -636,7 +636,7 @@ pub(super) fn gap_lengths(s: &Score) -> Vec<f64> {
         .flat_map(|t| &t.clips)
         .filter(|c| c.param.as_deref() == Some("input"))
         // ダブステップのドロップの中の演出 (上物・ウォブル・打楽器の一部だけを閉じる `dub_mute_*`。ベースとサブは
-        // 閉じないので全体の無音にはならない。`dubstep_bass_lead`) はギャップではない
+        // 閉じないので全体の無音にはならない。`melodicdubstep_bass_lead`) はギャップではない
         .filter(|c| !c.clip.starts_with("dub_mute_"))
         .filter_map(|c| {
             let pts = &s.clips[&c.clip].env.as_ref()?.0;
@@ -1200,7 +1200,7 @@ fn setup_bass_leads_into_next() {
 fn drum_grooves_keep_type() {
     let mut bad = vec![];
     for g in GENRES {
-        if matches!(g, Genre::Dubstep | Genre::Chiptune) {
+        if matches!(g, Genre::MelodicDubstep | Genre::Chiptune) {
             continue;
         }
         let backbeat = if g == Genre::Eurobeat {
@@ -1210,7 +1210,11 @@ fn drum_grooves_keep_type() {
         };
         let off = matches!(
             g,
-            Genre::House | Genre::DeepHouse | Genre::NuDisco | Genre::Trance | Genre::Eurobeat
+            Genre::PianoHouse
+                | Genre::DeepHouse
+                | Genre::NuDisco
+                | Genre::Uplifting
+                | Genre::Eurobeat
         );
         let mut kinds = BTreeSet::new();
         for seed in 1..=20 {
@@ -1320,10 +1324,10 @@ fn build_keeps_bass() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// hardstyle のクライマックス (最後の山のドロップ) は全トラックが 8 分 3 連の格子に乗る (grid.rs): 3 連のセクションに頭の
+/// euphoric のクライマックス (最後の山のドロップ) は全トラックが 8 分 3 連の格子に乗る (grid.rs): 3 連のセクションに頭の
 /// ある音は 1/3 拍の倍数で、拍の中の 3 連の音がある。ほかのジャンルに 3 連のセクションは無い
 #[test]
-fn hardstyle_climax_triplet() {
+fn euphoric_climax_triplet() {
     for g in GENRES {
         let p = plan_for(g.def(), 1, &Options::default());
         let n = p
@@ -1331,11 +1335,11 @@ fn hardstyle_climax_triplet() {
             .iter()
             .filter(|s| s.grid == grid::Grid::Triplet)
             .count();
-        assert_eq!(n > 0, g == Genre::Hardstyle, "{g:?}: 3 連のセクション {n}");
+        assert_eq!(n > 0, g == Genre::Euphoric, "{g:?}: 3 連のセクション {n}");
     }
     for seed in 1..=40 {
-        let p = plan_for(Genre::Hardstyle.def(), seed, &Options::default());
-        let s = generate(Genre::Hardstyle, seed, &Options::default());
+        let p = plan_for(Genre::Euphoric.def(), seed, &Options::default());
+        let s = generate(Genre::Euphoric, seed, &Options::default());
         let secs: Vec<&Sec> = p
             .secs
             .iter()

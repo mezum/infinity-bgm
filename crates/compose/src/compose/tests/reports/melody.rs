@@ -52,7 +52,7 @@ fn melody_report() {
 }
 
 /// 非和声音の分類のジャンル別の合計 (`cargo test --release -- --ignored nct_report --nocapture`)。
-/// `NCT_DEBUG=house,1` で、その曲の説明できない音を前後の音と生成時の役割つきで表示する
+/// `NCT_DEBUG=pianohouse,1` で、その曲の説明できない音を前後の音と生成時の役割つきで表示する
 #[test]
 #[ignore]
 fn nct_report() {
@@ -276,7 +276,7 @@ fn harmony_notes_report() {
 
 /// メロディのスケール外の音 (docs/melody.md 6.6): 全ジャンル × `SCALE_SEEDS` (既定 100) シードで、旋律系のトラック
 /// ([`stats::LINE_TRACKS`] とハモリ) のスケール外の音を、そのときのコードの種類で分類する。伴奏のアルペジオ
-/// (follow: chord のトラック) のスケール外の音と、そのうち C5 以上の音の数も出す。`SCALE_GENRE=edm` で、
+/// (follow: chord のトラック) のスケール外の音と、そのうち C5 以上の音の数も出す。`SCALE_GENRE=bigroom` で、
 /// そのジャンルの例を表示する (`cargo test --release -- --ignored scale_report --nocapture`)
 #[test]
 #[ignore]
