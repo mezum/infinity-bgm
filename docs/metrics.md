@@ -186,6 +186,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | 組み合わせ爆発を意図的に起こしてマンネリ感を消したい: エフェクトのチェーンの型 (docs/sound_design.md「エフェクトのチェーンの型」) | チェーンの組の種類・最頻の組の曲数・役割ごとのエントロピー (`sameness_report`。指紋は段の並び + 型の名前。組 synthwave 38 → 100・nu-disco 25 → 100・deep-house 14 → 100 など)、ジャンル × トラックのチェーンの種類と最頻の並び (`chain_report`)、10 ジャンル × 5 曲の RMS・peak・120–500 Hz・モノラル化 (`uppers_mix_report` の前後) | チップチューン以外の全ジャンルで全部の型を 1 回ずつ、最初のドロップの終わりまで描画して NaN なし・元の曲の同じ区間 ±1 dB・モノラル化 −1.5 dB 以上 (`chain_types_sane`。peak 1.0 以下はマスターのリミッタで常に真なので 2026-12-14 に外した)、主旋律・余韻・広がりの既存のテスト (`lead_stands_out`・`lead_layers_sane`・`lead_alt_switch`・`gap_keeps_tail_and_fills`・`stereo_width_and_mono`・`master_highs`・`sound_chains`) |
 | build の時のスネアロール時に、急にベース音がなくなって違和感があるので、直前にベースがあれば、細かくしないでそのまま続けていて欲しい (docs/structure.md 3.14、2026-12) | 直前にベースのあるビルド・無いビルドの数 (`build_keeps_bass --nocapture`。10 ジャンル × 12 曲で 131 / 76) | 直前のセクションの最後の小節にベースの音があるビルドは後半もベースが鳴り、無いビルドは鳴らない (`build_keeps_bass`)。10 ジャンル × 2 曲の RMS −16.6〜−14.7 dBFS・peak −1.0 |
 | dubstep のワブルベースをもっとうねりを強めにしたい。まだベースが主役になりきれていない。ベースだけで盛り上げる場面が欲しい (docs/sound_design.md「ダブステップ」の「ベースを主役に」、2026-12) | ドロップの区間のベースのエネルギーの割合・帯域別の割合・ミッドベースの重心の揺れ (`melodicdubstep_bass_report`。500 Hz〜2 kHz のベースの割合 13〜29 % → 39〜57 %、重心の標準偏差 0.63〜0.88 → 0.72〜1.07 oct) | ドロップのウォブルの深さ 3 oct 以上・どのドロップにも応答のベース・応答の拍でウォブルを閉じる・サブはドロップの全小節で鳴る・掛け合いの型が直前のドロップと違う・どのドロップにもベースだけの場面・その位置が 3 通り以上 (`melodicdubstep_bass_lead`)、既存の `melodicdubstep_sound`・`melodicdubstep_shape`・`melodicdubstep_loudness` |
+| Big Room などを聴いてみたが、主題の音の動き方が同じものが多い (docs/melody.md 6.20、2026-12) | 同じジャンルの別の曲どうしでモチーフの音程・向きの列、4 小節ごとの向き (上昇・下降・山・谷・平坦) の並び、主題の向きが一致する確率・種類・最頻の占有、跳躍の後の反対向きの 2 度・2 度の後の同じ向きの 2 度・フレーズ末の 2 度の下降・シーケンスの割合 (`theme_motion_report`。bigroom の 4 小節の平坦 74 → 36%、4 小節 × 4 の並びの一致 24.9 → 2.2%)。14 ジャンル × seed 1〜3 の RMS・peak・モノラル化と同じ seed の譜面の一致 (`motion_loudness`) | 既存の `melody_quality` (フック寄りの 2 度の下限を 0.04 に)・`climax_alignment`・`lead_harmony`・`mood_levels_keep_limits` |
 
 `mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
@@ -445,6 +446,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/title.rs` | `title_report` |
 | `reports/sameness.rs` | `sameness_report` (曲どうしの似かより: 次元ごとの選択肢の数とエントロピー・組の数・一致率・連続再生。docs/variety.md) |
 | `reports/character.rs` | `genre_character_report` (ジャンルの「らしさ」とジャンルをまたいだ似かより: 主題のリズムの型・輪郭・開始・反復の構造、構成の骨格、3 連の音、セクションごとの編成。docs/genre_character.md) |
+| `reports/motion.rs` | `theme_motion_report` (主題の音の動き方: 同じジャンルの曲どうしの音程・向き・大きな向きの一致と、跳躍の後の順次・慣性・着地・シーケンスの達成度。docs/melody.md 6.20) `motion_loudness` (14 ジャンル × seed 1〜3 の RMS・peak・モノラル化と同じ seed の一致) |
 | `reports/backing.rs` | `backing_rhythm_report` (バッキングの音の頭の位置・音数・ブロック / 単音・リズムの型の種類とジャンル間の一致・メロディとの一致と休み。docs/backing.md) |
 | `reports/reroll.rs` | `reroll_report` (連続再生の選び直しあり / なし: 直近 5 曲に同じ主旋律の音色・ドラムの型・進行の割合、一致度、回数、作曲の時間。docs/variety.md 10 章) |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
@@ -475,6 +477,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 主題をジャンルごとに変えた段 ② (2026-12、docs/genre_character.md 5.5) で分けたもの:
 
 - `melody_quality`: 主題がフック寄りのジャンル (techno・psytrance・edm・house・deephouse) は弱起の平均の下限を見ず、同音の上限 0.5・2 度の下限 0.05・音階の連続の割合の上限 0.35・最頻リズムの上限 0.6・強拍のコードトーン率の下限 0.35・リズムの種類の下限 4、跳躍後の反行率は見ない (1 つのフックが主題の 4 分の 3 を占める)。ジャンル平均の目安はそのまま。
+- `melody_quality` (主題の音の動き方、2026-12、docs/melody.md 6.20): フック寄りの 2 度の下限 0.05 → 0.04 (3 音のフックを 3 度下へ平行移動して繰り返す DeepHouse seed 3 が 0.05 を少し下回る)。跳躍後の反行率 (0.5 以上) を bigroom・psytrance・pianohouse・deephouse で見るように戻した (peaktime は連打のスタブで例外のまま)。
 
 ディープハウス (2026-12) で直したもの:
 

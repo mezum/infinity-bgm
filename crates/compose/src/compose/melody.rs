@@ -284,7 +284,35 @@ pub(crate) struct ThemeDef {
     /// 問いと答えの向き: 4 小節ごとのフレーズ末を、奇数番目 (問い) は上行、偶数番目 (答え) は下行で終える確率
     /// (フレーズ末ごと。0 は向きを決めない)
     pub qa: f64,
+    /// 旋律の線の規則の強さ (docs/melody.md 6.20)
+    pub line: Line,
 }
+
+/// 旋律の線の規則 (docs/melody.md 6.20) の強さ。主題を作った後の仕上げとして掛け、リズム・反復の構造・アウフタクトは
+/// 変えない
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Line {
+    /// 主題の 8 小節ごとに大きな向き ([`ARCS`]) を持たせる確率。原型の反復 (`Same`・`Hook`・`Fake`) の単位を、
+    /// その向きに沿った高さへ平行移動 (シーケンス) し、主題の最後を順次の下降で着地させる
+    pub arc: f64,
+    /// 4 度以上の跳躍の直後を反対向きの順次で受ける直し ([`fill_gaps`]) を掛ける確率
+    pub gap_fill: f64,
+}
+
+impl Line {
+    pub(crate) const NONE: Line = Line {
+        arc: 0.0,
+        gap_fill: 0.0,
+    };
+}
+
+/// フレーズの大きな向きの候補 ([`Line::arc`]): 山 (高揚して下がる)・上昇・下降・谷
+const ARCS: &[(Contour, f64)] = &[
+    (Contour::Arch, 0.35),
+    (Contour::Rise, 0.3),
+    (Contour::Descend, 0.2),
+    (Contour::Valley, 0.15),
+];
 
 // ---------------------------------------------------------------------------
 // リズム
@@ -1451,6 +1479,92 @@ fn recover_leaps(st: &Style, h: &Harm, line: &mut [Note]) {
     }
 }
 
+/// 跳躍のあとの反対向きの順次 (docs/melody.md 6.20 の規則 1): 4 度以上の跳躍の後、次に動く音 (同音の連打は飛ばす。
+/// 2 拍以内・小節頭でない) が反対向きの順次でなければ、跳躍の着いた音から反対向きに 2 度の音へ直す。直す音は弱拍の音か、
+/// 直した先がコードトーン (テンションを使う型はぶつからないテンション) の骨格音だけ。その後の弱拍も、次の骨格音が
+/// 同じ向きの先にあれば順次で降りて (登って) 繋ぐ。次の骨格音へ 4 度以上の跳躍が残るなら直さない。原型の反復どうしで
+/// 同じ直し方になるよう、乱数は使わない
+fn fill_gaps(st: &Style, h: &Harm, line: &mut [Note]) {
+    for i in 1..line.len() {
+        let a = line[i].step - line[i - 1].step;
+        // モチーフの頭へ跳ぶ跳躍 (反復の継ぎ目) は見ない: 直すと原型の頭の音形が反復ごとに変わる
+        if a.abs() < 3
+            || line[i].start - line[i - 1].end() > 2 * S16
+            || line[i].start % (st.bars * BAR) == 0
+        {
+            continue;
+        }
+        let Some(j) = (i + 1..line.len()).find(|&j| line[j].step != line[i].step) else {
+            continue;
+        };
+        let n = line[j];
+        // 8 小節の終わりの音 (終止) は直さない (主題は 8 小節の境目から始まる)
+        let cadence = line[j + 1..]
+            .iter()
+            .find(|x| x.role != Role::Pickup)
+            .is_none_or(|x| x.start / (8 * BAR) != n.start / (8 * BAR));
+        if cadence {
+            continue;
+        }
+        let b = n.step - line[i].step;
+        if (b.signum() == -a.signum() && b.abs() == 1)
+            || n.start - line[i].end() > 8 * S16
+            || n.start % BAR == 0
+            || n.start - line[j - 1].end() > 2 * S16
+            || matches!(n.role, Role::Pickup | Role::Appoggiatura)
+        {
+            continue;
+        }
+        let d = -a.signum();
+        let mut s = line[i].step + d;
+        let fits = !n.anchor()
+            || h.is_ct(n.start, s)
+            || (st.motion.tensions() && tension_ok(h, n.start, s));
+        if !fits || s < st.lo - 3 || s > st.hi + 3 {
+            continue;
+        }
+        // 直す音の列: j と、その後の弱拍 (次の骨格音がまだ同じ向きに 2 段以上先なら順次で続ける)
+        let mut set = vec![(j, s)];
+        let mut k = j + 1;
+        while k < line.len()
+            && !line[k].anchor()
+            && line[k].start - line[k - 1].end() <= 2 * S16
+            && line[k].role != Role::Pickup
+        {
+            let r = (k..line.len())
+                .find(|&x| line[x].anchor())
+                .map(|x| line[x].step);
+            if r.is_none_or(|r| (r - s) * d < 2) {
+                break;
+            }
+            s += d;
+            set.push((k, s));
+            k += 1;
+        }
+        if line.get(k).is_some_and(|x| (x.step - s).abs() >= 3) {
+            continue;
+        }
+        // 仕上げ (`tidy`) で戻されないよう、コードトーンでない音は次の音へ 2 度で進む (経過音・刺繍音) ものだけ
+        let after = |m: usize| set.get(m + 1).map(|x| x.1).or(line.get(k).map(|x| x.step));
+        let explained = set.iter().enumerate().all(|(m, &(x, v))| {
+            h.is_ct(line[x].start, v)
+                || (st.motion.tensions() && tension_ok(h, line[x].start, v))
+                || after(m).is_some_and(|y| (y - v).abs() == 1)
+        });
+        if !explained {
+            continue;
+        }
+        for (x, v) in set {
+            let t = line[x].start;
+            line[x].step = v;
+            line[x].acc = h.alt(t, v);
+            if !h.is_ct(t, v) && st.motion.tensions() && tension_ok(h, t, v) {
+                line[x].role = Role::Tension;
+            }
+        }
+    }
+}
+
 /// 同音の連続を st.max_run までにする (弱拍を刺繍音に変える)
 pub(crate) fn limit_runs(st: &Style, h: &Harm, line: &mut [Note]) {
     let mut run = 1;
@@ -1885,8 +1999,106 @@ pub(crate) fn theme(
     h: &Harm,
     at: i32,
     cad: (&[i32], &[i32]),
-    qa: f64,
+    th: &ThemeDef,
 ) -> (Vec<Note>, Vec<Note>) {
+    // 線の規則は専用の乱数で掛ける (主の乱数の進み方と、主題のリズム・構造は規則の有無で変わらない)
+    let mut own = Rng::new(rng.0, "melody-line");
+    let (mut line, base, form) = theme_base(rng, st, h, at, cad, th.qa);
+    shape_line(&mut own, st, h, &mut line, at, form, th.line);
+    (shift(&line, -at, 0), base)
+}
+
+/// 線の規則 (docs/melody.md 6.20) を主題 (`at` からの 16 小節。絶対位置) に掛ける
+#[allow(clippy::too_many_arguments)]
+fn shape_line(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    line: &mut [Note],
+    at: i32,
+    form: &[Op],
+    l: Line,
+) {
+    let units = form.len() as i32;
+    let u = 8 * BAR / units;
+    let st = &Style {
+        bars: (8 / units).max(1),
+        ..*st
+    };
+    if l.arc > 0.0 && rng.chance(l.arc) {
+        let a = *rng.weighted(ARCS);
+        let x = |k: i32| (k as f64 + 0.5) / units as f64;
+        // 各半分 (8 小節) の、最初と最後 (終止) 以外の原型の反復を、向きに沿った高さへ平行移動する
+        for half in 0..2 {
+            for k in 1..units - 1 {
+                let op = form[k as usize];
+                let off = (6.0 * (a.height(x(k)) - a.height(x(0)))).round() as i32;
+                if off == 0 || !matches!(op, Same | Hook | Fake) {
+                    continue;
+                }
+                let t0 = at + half * 8 * BAR + k * u;
+                let idx: Vec<usize> = (0..line.len())
+                    .filter(|&i| {
+                        (t0..t0 + u).contains(&line[i].start) && line[i].role != Role::Pickup
+                    })
+                    .collect();
+                let v0: Vec<Note> = idx.iter().map(|&i| line[i]).collect();
+                // 目標の ±2 (同じ向き) のうち、仕上げ (`tidy`) で直る音が最も少ない移調。2 音以上直るなら
+                // (コードに合わず、移した形が崩れて跳躍が増える) 移さない
+                let moved = |k: i32| {
+                    let mut v = shift(&v0, 0, k);
+                    tidy(h, &mut v);
+                    let n = v
+                        .iter()
+                        .zip(&v0)
+                        .filter(|(a, b)| a.step != b.step + k)
+                        .count();
+                    (n, v)
+                };
+                let Some((n, v)) = (off - 2..=off + 2)
+                    .filter(|&k| k * off > 0)
+                    .map(|k| (k, moved(k)))
+                    .min_by_key(|(k, (n, _))| 4 * *n as i32 + (k - off).abs())
+                    .map(|(_, x)| x)
+                else {
+                    continue;
+                };
+                let lo_hi = v.iter().all(|n| n.step >= st.lo - 3 && n.step <= st.hi + 3);
+                if n > 1 || v.len() != v0.len() || !lo_hi {
+                    continue;
+                }
+                for (&i, n) in idx.iter().zip(v) {
+                    line[i] = n;
+                }
+            }
+        }
+        // 主題の最後は順次の下降で着地する
+        end_dir(h, line, at + 16 * BAR, false, true);
+    }
+    if l.gap_fill > 0.0 && rng.chance(l.gap_fill) {
+        fill_gaps(st, h, line);
+    }
+    if l != Line::NONE {
+        for half in 0..2 {
+            let r = |t: i32| line.partition_point(|n| n.start < t);
+            let t = at + half * 8 * BAR;
+            let (a, b) = (r(t), r(t + 8 * BAR));
+            place_climax(rng, st, h, &mut line[a..b], t, 8 * BAR);
+        }
+        limit_runs(st, h, line);
+        snap_penta(st, h, line);
+    }
+}
+
+/// [`theme`] の、線の規則を掛ける前。返り値は (主題 (絶対位置), 原型モチーフ, 反復の構造)
+fn theme_base(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    at: i32,
+    cad: (&[i32], &[i32]),
+    qa: f64,
+) -> (Vec<Note>, Vec<Note>, &'static [Op]) {
     let form = pick_form(rng, st);
     let st = &Style {
         bars: (8 / form.len() as i32).max(1),
@@ -1898,19 +2110,20 @@ pub(crate) fn theme(
     if qa > 0.0 {
         for k in 1..=4 {
             if rng.chance(qa) {
-                end_dir(h, &mut line, at + 4 * k * BAR, k % 2 == 1);
+                end_dir(h, &mut line, at + 4 * k * BAR, k % 2 == 1, false);
             }
         }
     }
     if let Some(pl) = plan_pickup(rng, st, true) {
         pickups(st, h, &mut line, at, 16, &pl);
     }
-    (shift(&line, -at, 0), base)
+    (line, base, form)
 }
 
 /// フレーズ末 (`end` の前の最後の音) へ、上行 (`up`) か下行で入るように、その前の音を終わりの音の 1〜4 段下 (上) の
-/// コードトーンへ動かす (問いは上行で開き、答えは下行で閉じる)。すでにその向きなら動かさない
-fn end_dir(h: &Harm, line: &mut [Note], end: i32, up: bool) {
+/// コードトーンへ動かす (問いは上行で開き、答えは下行で閉じる)。すでにその向きなら動かさない。
+/// `step` (線の規則。docs/melody.md 6.20) は、その前の音が 1・3 拍目でなければ終わりの音の隣 (経過音) から入る
+fn end_dir(h: &Harm, line: &mut [Note], end: i32, up: bool, step: bool) {
     let Some(l) = line
         .iter()
         .rposition(|n| n.start < end && n.role != Role::Pickup)
@@ -1922,7 +2135,14 @@ fn end_dir(h: &Harm, line: &mut [Note], end: i32, up: bool) {
     }
     let (last, p) = (line[l].step, line[l - 1]);
     let d = if up { -1 } else { 1 };
-    if (last - p.step) * d < 0 {
+    let weak = step && p.start % (8 * S16) != 0;
+    if (last - p.step) * d < 0 && (!weak || (last - p.step).abs() == 1) {
+        return;
+    }
+    if weak {
+        line[l - 1].step = last + d;
+        line[l - 1].acc = h.alt(p.start, last + d);
+        line[l - 1].role = Role::Passing;
         return;
     }
     if let Some(c) = (1..=4)
