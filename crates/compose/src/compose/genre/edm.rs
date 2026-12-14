@@ -42,6 +42,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &EDM,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
+        qa: 0.0,
     },
     form: FormDef {
         intro: (0.3, 0.5, 0.2),
@@ -421,6 +422,7 @@ pub(crate) static EDM: Style = Style {
         (Figure::Arp, 0.2),
     ],
     p_oct: 0.3,
+    leap_long: 0.0,
     motions: &[
         (melody::Motion::Chord, 0.3),
         (melody::Motion::Penta, 0.35),

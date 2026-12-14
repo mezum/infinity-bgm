@@ -43,6 +43,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &TRANCE,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
+        qa: 0.0,
     },
     form: FormDef {
         intro: (0.2, 0.5, 0.3),
@@ -464,6 +465,7 @@ pub(crate) static TRANCE: Style = Style {
         (Figure::Repeat, 0.25),
     ],
     p_oct: 0.15,
+    leap_long: 0.0,
     motions: &[
         (melody::Motion::Chord, 0.3),
         (melody::Motion::Guide, 0.15),

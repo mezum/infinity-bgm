@@ -47,6 +47,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &DEEP,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_OPEN,
+        qa: 0.0,
     },
     form: FormDef {
         // DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
@@ -353,6 +354,7 @@ pub(crate) static DEEP: Style = Style {
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.05,
+    leap_long: 0.0,
     motions: DEEP_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };

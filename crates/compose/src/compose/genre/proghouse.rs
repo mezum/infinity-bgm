@@ -49,6 +49,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &PROG,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
+        qa: 0.0,
     },
     form: FormDef {
         // 長いイントロ (16 小節が多い。DJ 向け)
@@ -318,6 +319,7 @@ static PROG: Style = Style {
         (Figure::Repeat, 0.1),
     ],
     p_oct: 0.15,
+    leap_long: 0.0,
     motions: &[
         (M::Chord, 0.3),
         (M::Guide, 0.15),

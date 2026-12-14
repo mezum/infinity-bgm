@@ -49,6 +49,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &DUB,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
+        qa: 0.0,
     },
     form: FormDef {
         // 重ねる繋ぎに使えるよう、イントロは 8 小節が主
@@ -327,6 +328,7 @@ pub(crate) static DUB: Style = Style {
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.1,
+    leap_long: 0.0,
     motions: DUB_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };

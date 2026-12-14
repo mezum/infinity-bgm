@@ -43,6 +43,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &EURO_SABI,
         mid: crate::compose::melody::CAD_TONIC,
         end: crate::compose::melody::CAD_TONIC,
+        qa: 0.0,
     },
     form: FormDef {
         intro: (0.15, 0.6, 0.25),
@@ -564,6 +565,7 @@ pub(crate) static EURO_RIFF: Style = Style {
         (Figure::Repeat, 0.15),
     ],
     p_oct: 0.3,
+    leap_long: 0.0,
     motions: &[
         (melody::Motion::Chord, 0.4),
         (melody::Motion::Common, 0.3),
@@ -614,6 +616,7 @@ pub(crate) static EURO_SABI: Style = Style {
         (Figure::Arp, 0.25),
     ],
     p_oct: 0.15,
+    leap_long: 0.0,
     motions: &[
         (melody::Motion::Chord, 0.45),
         (melody::Motion::Guide, 0.2),
@@ -647,6 +650,7 @@ pub(crate) static EURO_A: Style = Style {
     forms: &[&[Same, Seq, Same, Tail]],
     figures: &[(Figure::Repeat, 0.5), (Figure::Line, 0.5)],
     p_oct: 0.0,
+    leap_long: 0.0,
     motions: &[
         (melody::Motion::Chord, 0.4),
         (melody::Motion::Guide, 0.3),
@@ -683,6 +687,7 @@ pub(crate) static EURO_B: Style = Style {
         (Figure::Repeat, 0.25),
     ],
     p_oct: 0.1,
+    leap_long: 0.0,
     // B メロ (`pre_chorus`) は骨格音の選び方を使わない
     motions: &[(melody::Motion::Chord, 1.0)],
     motion: melody::Motion::Chord,

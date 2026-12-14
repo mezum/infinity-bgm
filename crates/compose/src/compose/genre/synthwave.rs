@@ -56,6 +56,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &SYNTHWAVE,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
+        qa: 0.0,
     },
     form: FormDef {
         // 遅いので 16 小節のイントロは少なめ (8 小節で約 17 秒)
@@ -337,6 +338,7 @@ pub(crate) static SYNTHWAVE: Style = Style {
         (Figure::Pedal, 0.1),
     ],
     p_oct: 0.1,
+    leap_long: 0.0,
     motions: SYNTHWAVE_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };

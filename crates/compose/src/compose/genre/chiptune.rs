@@ -41,6 +41,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         style: &CHIP,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
+        qa: 0.0,
     },
     form: FormDef {
         intro: (0.3, 0.6, 0.1),
@@ -301,6 +302,7 @@ pub(crate) static CHIP: Style = Style {
         (Figure::Repeat, 0.2),
     ],
     p_oct: 0.2,
+    leap_long: 0.0,
     // ガイドトーン (7 度を好む) は使わない: 三角波のウォーキングベース (tri_walk の 1-3-5-6) の 6 度が
     // 旋律の 7 度と半音でぶつかる
     motions: &[
