@@ -2412,6 +2412,18 @@ mod tests {
         assert!(dip >= -7.0, "{dip:.2} dB");
     }
 
+    /// ロングミックスの中域: 最後の 6 拍 (8 小節) で入れ替え、最後の 1 拍はそれまでの 2〜3 倍の傾きで残りを入れ替える
+    #[test]
+    fn long_mix_mid_last_beat_faster() {
+        let sw = 1.0 / 32.0;
+        let mid = |beat: f64| long_mix_eq(beat * sw, sw).0[1][1] as f64;
+        assert_eq!((mid(25.9), mid(32.0)), (0.0, 1.0));
+        let (slow, fast) = (mid(30.0) - mid(29.0), mid(32.0) - mid(31.0));
+        assert!((2.0..=3.0).contains(&(fast / slow)), "{slow} → {fast}");
+        // A は B と同じ形でフェーダーを下げる
+        assert!((long_mix_eq(30.5 * sw, sw).1 as f64 - (1.0 - mid(30.5))).abs() < 1e-6);
+    }
+
     /// 作曲した曲の組で、種類ごとの繋ぎの音量の変化を表にする。
     /// `cargo test --release -- --ignored --nocapture loudness_report`
     #[test]
