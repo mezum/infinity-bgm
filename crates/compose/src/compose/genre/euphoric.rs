@@ -55,6 +55,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
     },
     form: FormDef {
+        shape: super::Shape::DropBreak,
         intro: (0.2, 0.5, 0.3),
         gap: 0.4,
         // クライマックスの前の溜めはキックのロールが定番

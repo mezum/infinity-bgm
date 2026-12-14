@@ -55,6 +55,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
     },
     form: FormDef {
+        shape: super::Shape::Groove,
         // DJ 向けにイントロを長めに (ミックスの間に溶け込ませる)
         intro: (0.1, 0.5, 0.4),
         gap: 0.25,
@@ -64,33 +65,29 @@ pub(super) const DEF: GenreDef = GenreDef {
             (GapFill::Swell, 0.3),
         ],
         long_swell: false,
+        // グルーヴ型: グルーヴを長く保つ。谷は 16 小節のヴァース (前半でベース・コードを抜く) が主
         dance: Some(DanceForm {
-            // グルーヴを長く保つ。サビ頭・長い溜めは少なく、山 2 つが主
             arcs: &[
-                (Arc::Two, 0.45),
-                (Arc::Three, 0.2),
+                (Arc::Two, 0.3),
+                (Arc::Three, 0.4),
                 (Arc::Early, 0.1),
-                (Arc::Rising, 0.15),
-                (Arc::Epic, 0.1),
+                (Arc::Rising, 0.2),
             ],
-            verse16: 0.7,
-            build16: 0.1,
-            fake: 0.05,
-            double: 0.15,
+            verse16: 0.8,
+            build16: 0.0,
+            fake: 0.0,
+            double: 0.2,
             // 最後の山の後の余韻: グルーヴに戻してからアウトロ
-            tail_verse: 0.2,
-            outro16: 0.6,
+            tail_verse: 0.3,
+            outro16: 0.7,
             half_draw: true,
             break32: false,
-            epic_bridge: true,
+            epic_bridge: false,
             quiet: 0.25,
             valleys: &[
-                (Valley::Br8, 0.3),
-                (Valley::Br16, 0.15),
-                (Valley::Groove8, 0.15),
-                (Valley::Groove16, 0.1),
-                (Valley::Bridge8, 0.15),
-                (Valley::FakeBuild, 0.05),
+                (Valley::Groove16, 0.45),
+                (Valley::Br8, 0.35),
+                (Valley::Groove8, 0.2),
             ],
         }),
         intros: &[
@@ -258,9 +255,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             kick: 0.5,
             backbeat: Backbeat::Clap,
             hat_tone: 0.45,
-            hat_vol: 0.26,
+            hat_vol: 0.3,
             hat_lp: 11000.0,
-            ohat_vol: 0.12,
+            ohat_vol: 0.2,
             notch: false,
         },
         // ディープハウス: 強め (59.4 / 60.9 %)。ベース・パーカッション (リム・コンガ)・スタブにも同じグルーヴを掛ける

@@ -2160,7 +2160,7 @@ fn melodicdubstep_loudness() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// シンセウェーブらしい音 (docs/sound_design.md「シンセウェーブ」): ヴァースのキックは 1・3 拍 + 小節の最後の 16 分
+/// シンセウェーブらしい音 (docs/sound_design.md「シンセウェーブ」): ヴァース (落ちサビを除く) のキックは 1・3 拍 + 小節の最後の 16 分
 /// (毎小節の 1 拍目、2・4 拍目の頭には無い)、ドロップ (サビ) は 4 つ打ち。2・4 拍のスネア (clap のトラック) は
 /// ドロップの毎小節で他の拍には無い。スネアはゲートリバーブ: 1 発の 100〜180 ms がまだ頭の -20 dB 以内 (尾が残る) で、
 /// 300 ms 以降は -40 dB 以下 (ゲートで切れる)。ハットはストレート (スウィング無し) で、2 小節周期のフリックの型を使う。
@@ -2172,7 +2172,10 @@ fn synthwave_sound() {
     let mut bad = vec![];
     for &seed in &SEEDS {
         let s = generate(Genre::Synthwave, seed, &Options::default());
-        let (kick, n) = beat_hist(&s, "kick", &[K::Verse]);
+        // 落ちサビ (種類は verse。キック無し) は除く。歌もの型 (2026-12-14) で大サビの前に入るようになった
+        let (kick, n) = beat_hist_where(&s, "kick", |x| {
+            x.kind == K::Verse && !x.name.starts_with("quiet")
+        });
         if n > 0
             && (kick.get(&0) != Some(&n)
                 || kick.contains_key(&4)
@@ -3673,7 +3676,14 @@ fn break_build_kick_fade() {
             seeds.len(),
             100.0 * songs as f64 / seeds.len() as f64
         );
-        if g.def().family == Family::Dance && builds == 0 {
+        // グルーヴ型はビルドを使わず、歌もの型のビルド相当は B メロ ("B melo")
+        if g.def().family == Family::Dance
+            && matches!(
+                g.def().form.shape,
+                form::Shape::DropBreak | form::Shape::Progressive
+            )
+            && builds == 0
+        {
             bad.push(format!("{g:?}: ブレイク明けのビルドが無い"));
         }
         samples.extend(sample.map(|seed| (g, seed)));
@@ -4307,13 +4317,15 @@ fn wind_chime_is_smooth() {
     let mut bad = vec![];
     for g in GENRES.into_iter().filter(|&g| g != Genre::Chiptune) {
         for track in ["chime_up", "chime_down"] {
-            // ユーロビートはブレイクが無いので下降は出ない
-            let Some((seed, s)) = (1..=40u64)
+            // ユーロビートはブレイクが無いので下降は出ない。上昇は落ちサビ・ブリッジの頭だけなので、漸進型 (どちらも
+            // 使わない) には無く、グルーヴ型 (2 割前後の落ちサビだけ) は 120 曲まで探す
+            let Some((seed, s)) = (1..=120u64)
                 .map(|seed| (seed, generate(g, seed, &Options::default())))
                 .find(|(_, s)| s.tracks.iter().any(|t| t.name == track))
             else {
                 assert!(
-                    g == Genre::Eurobeat && track == "chime_down",
+                    (g == Genre::Eurobeat && track == "chime_down")
+                        || (track == "chime_up" && g.def().form.shape == form::Shape::Progressive),
                     "{g:?}: {track} が無い"
                 );
                 continue;

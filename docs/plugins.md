@@ -1380,6 +1380,7 @@ pub struct GenreDef {
 ```rust
 pub(crate) form: FormDef,          // form.rs
 pub(crate) struct FormDef {
+    shape: Shape,                         // 構成の型 (drop_break (既定) / progressive / groove / song / loop。docs/genre_character.md)
     intro: (f64, f64, f64),               // head: イントロ 無し / 8 / 16 小節の重み
     gap: f64,                             // variations: 山の直前のギャップの確率
     gap_fills: &'static [(GapFill, f64)], // gap: フィルの重み
@@ -1684,6 +1685,7 @@ genres:
     feel_energy: 0.8
     hook_style: trance                  # 名前 (melody::Style。旋律の語法)
     form:
+      shape: progressive                # 構成の型 (省略時は drop_break)
       intro: [0.3, 0.5, 0.2]
       gap: 0.3
       gap_fills: {snare: 0.5, kick: 0.2, swell: 0.3}

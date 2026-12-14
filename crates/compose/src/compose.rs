@@ -724,8 +724,12 @@ impl Sec {
         if self.part == Setup {
             return "setup".into();
         }
+        // 歌もの型 (ダンス系) のヴァース・ビルドは A / B メロ (ドロップはダンス系の名前のまま)
+        let song = g.form.shape == form::Shape::Song;
         let base = match (self.part, g.family) {
             (Drop, Family::Euro) => "sabi",
+            (Verse, _) if song => "A melo",
+            (Build, _) if song => "B melo",
             (Riff, _) => "synth riff",
             (AMelo, _) => "A melo",
             (BMelo, _) => "B melo",
@@ -1521,6 +1525,20 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
         } else {
             harmony::pick_away_method(&mut ar, genre)
         };
+        // sus は 1 曲に 3 個まで (docs/harmony.md 8 章): 場所で決めた sus と前の転調の準備で使い切っていれば属七で導く
+        // (ブレイクの多い曲は一時転調の行き・戻りと上げる転調が続く)
+        let m = match m {
+            harmony::ModMethod::SusDominant
+                if chords
+                    .iter()
+                    .map(|c| c.matches("(sus").count())
+                    .sum::<usize>()
+                    >= 3 =>
+            {
+                harmony::ModMethod::Dominant
+            }
+            m => m,
+        };
         let method = harmony::prepare(&mut chords, mb as usize - 2, scale, rel, m, k);
         // 転調の予兆: 準備の小節の前 (最大 7 小節前まで、イントロと、前の転調の後の 2 小節には入れない) に新しいキーへ
         // 近づく和音を置く。編曲の予兆 (ビルド・B メロのライザー、サビ内の転調の前のライザー、ユーロビートのキメ) も名前に記録する
@@ -1841,9 +1859,31 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             let unit = st.bars * BAR;
             // 鍵盤 (ピアノ / pluck) の音: ハウスはリードがピアノなので lead に入れる
             let keys = if house { "lead" } else { "keys" };
+            // 歌もの型の A メロ (ヴァース): 主題と同じ語法の 8 小節を半終止で B メロへ渡す (乱数は専用の系列)
+            let song = p.genre.form.shape == form::Shape::Song;
+            let amelo = first(Verse).filter(|_| song).map(|s| {
+                let mut r = Rng::new(p.seed, "amelo");
+                let form = pick_form(&mut r, st);
+                let (mut v, _) = phrase(&mut r, st, h, s.t(), 8, form, None, CAD_HALF, None);
+                if let Some(pl) = plan_pickup(&mut r, st, false) {
+                    pickups(st, h, &mut v, s.t(), 8, &pl);
+                }
+                // 仕上げ (`tidy`) で隣の音へ寄せて連打が 1 つ延びても上限に収まるよう、1 つ短く切る
+                let short = Style {
+                    max_run: st.max_run.saturating_sub(1).max(1),
+                    ..*st
+                };
+                limit_runs(&short, h, &mut v);
+                shift(&v, -s.t(), 0)
+            });
             for s in &p.secs {
                 match s.part {
                     Drop => mel.add("lead", "hook", &hook, s.t(), s.bars, unit, oct),
+                    Verse if song => {
+                        if let Some(v) = &amelo {
+                            mel.add("vox", "amelo", v, s.t(), s.bars, 2 * BAR, oct);
+                        }
+                    }
                     // 落ちサビ: 主題をそのまま鍵盤で (ハウスはリードがピアノ)
                     Quiet => mel.add(keys, "hook", &hook, s.t(), s.bars, unit, oct),
                     // ブリッジ (C メロ): ビルドと同じ控えめなロングトーンで次のドロップの最初の音へ上がる
@@ -1934,7 +1974,8 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         let Some(prev) = p.secs.iter().rfind(|x| x.end() == s.at) else {
                             continue;
                         };
-                        if !p.genre.arrange.build_lead {
+                        // 歌もの型の B メロはロールが無いので、主旋律を詰めない
+                        if !p.genre.arrange.build_lead || song {
                             continue;
                         }
                         let pe = prev.t() + prev.bars as i32 * BAR;
@@ -2533,6 +2574,18 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
             2
         };
         let phrases = (s.bars / 8).max(1) as i32;
+        // アシッドのベース (`bass_acid`) は根音の半音下 (7 度) を通るので、そのセクションでは根音を重ねない
+        let acid = b
+            .tracks
+            .iter()
+            .filter(|t| t.name == "bass")
+            .flat_map(|t| &t.clips)
+            .any(|pl| {
+                pl.param.is_none()
+                    && pl.clip.starts_with("bass_acid")
+                    && pl.at.bar < s.end()
+                    && pl.at.bar + pl.loops > s.at
+            });
         for ph in 0..phrases {
             if level == 1 && ph + 1 < phrases {
                 continue;
@@ -2576,6 +2629,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     && hp >= HARM_FLOOR
                     && !near(h.pc(m.start, m.step))
                     && slash_pc(m.start) != Some(hpc)
+                    && !(acid && hpc == c.root.rem_euclid(12))
                     && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(pc))
             };
             // t の次の拍の頭 (拍の頭ならその位置。和音の区間を拍に揃える。docs/melody.md 6.14)
@@ -3979,6 +4033,8 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             fills(b, s, next, rng, 0.5);
         }
         Build | BMelo => {
+            // 歌もの型のビルドは B メロ (ユーロビートの B メロと同じ編曲: ロール・長いライザー・キックのフェードイン無し)
+            let bmelo = s.part == BMelo || g.form.shape == form::Shape::Song;
             let last = e - 1;
             b.put("kick", "four", a, n - 1);
             b.put("kick", "four_stop", last, 1);
@@ -3989,14 +4045,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             // 直前にベースが無ければ前半だけビルドのパターン (後半のロールはベース無し)
             match prev_bass(b, p, s).filter(|_| s.part == Build) {
                 Some(c) => b.put("bass", &c, a, n),
-                None => rhythm::put_bass(
-                    b,
-                    p,
-                    s,
-                    "bass",
-                    a,
-                    if s.part == BMelo { n - 1 } else { half },
-                ),
+                None => rhythm::put_bass(b, p, s, "bass", a, if bmelo { n - 1 } else { half }),
             }
             b.put("pad", pad, a, n);
             b.sweep("pad", "filter.cutoff", a, n, 1200.0, 7000.0);
@@ -4015,7 +4064,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 }
             }
             // ニューディスコ: ビルドの最後の小節の後半でストリングスが駆け上がってドロップへ
-            if s.part == BMelo {
+            if bmelo {
                 b.put("snare", "backbeat", a, n - 1);
                 b.put("chords", k.chords, a + half, n - half - 1);
                 b.put("snare", "fill_bar", last, 1);
@@ -4186,6 +4235,27 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         }
         Outro => ending::dance_outro(b, p, s, backbeat, pad),
         ThemeA | ThemeB => unreachable!(),
+    }
+    // 漸進型・グルーヴ型のビルドを通らない山の前: ヴァース / ブレイクの最後の 4 小節を短いスネアロールで山へ
+    // (4 分 → 8 分 → 16 分 → 32 分。ライザーは使わない)。最後の小節のフィルの代わり
+    if matches!(s.part, Verse | Break)
+        && next == Some(Drop)
+        && n >= 8
+        && matches!(g.form.shape, form::Shape::Progressive | form::Shape::Groove)
+    {
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "snare") {
+            t.clips
+                .retain(|c| !(c.param.is_none() && c.clip == "fill" && c.at.bar == e - 1));
+        }
+        let a = e - 4;
+        let roll = roll(b, 4);
+        b.put("snare", &roll, a, 4);
+        b.ramp("snare", "volume", a, 4, 0.12, 0.3, false);
+        b.ramp("snare", "fx.filter.cutoff", a, 4, 300.0, 4000.0, true);
+        if e <= p.bars {
+            b.hold("snare", "volume", e, 0.26);
+            b.hold("snare", "fx.filter.cutoff", e, 200.0);
+        }
     }
 }
 
