@@ -148,6 +148,10 @@ impl Live {
     pub fn start(&self, args: &[String]) -> Result<Child, String> {
         if let Some(d) = self.run_copy.parent() {
             std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+            // 写しの横にも plugins を見せる (「実行ファイルの横以外から読みました」の知らせを毎回出さない)。
+            // 既にあれば失敗するだけ。Windows はリンクを張らないので知らせが出る (読むのは同じリポジトリの plugins/)
+            #[cfg(unix)]
+            let _ = std::os::unix::fs::symlink(self.repo.join("plugins"), d.join("plugins"));
         }
         std::fs::copy(&self.app, &self.run_copy)
             .map_err(|e| format!("{} → {}: {e}", self.app.display(), self.run_copy.display()))?;
