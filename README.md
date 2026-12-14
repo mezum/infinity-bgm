@@ -67,6 +67,24 @@ cargo test --release                   # 全クレートのテスト
 
 **必ず release でビルドする** (`cargo run --release`、`cargo build --release`)。`--release` を付けない (デバッグビルド) と、レンダリングが数十倍遅くなり 1 曲に数分かかる。デバッグビルドで起動すると、CLI は標準エラーに、GUI は窓のタイトルと下端の赤い行に警告を出す。
 
+### ビルドのキャッシュ (sccache)
+
+開発機には [sccache](https://github.com/mozilla/sccache) を入れ、cargo から使う設定をしておく。作業用の git worktree を並べて同時に進めると、worktree ごとの `target/` が依存ライブラリを一からビルドし直す。sccache があると、同じ依存のコンパイル結果を使い回せる (まっさらな `target/` の release ビルドが、3 分 53 秒 → 2 分 49 秒)。
+
+```sh
+brew install sccache          # macOS。Windows は scoop install sccache か cargo install sccache --locked
+```
+
+設定は機械ごとの `~/.cargo/config.toml` に書く (Windows は `%USERPROFILE%\.cargo\config.toml`)。リポジトリの `.cargo/config.toml` には書かない (sccache を入れていない機械でビルドが止まるため):
+
+```toml
+[build]
+rustc-wrapper = "sccache"
+```
+
+- 入れなくてもビルドはできる (上の設定を書いた機械では sccache が必要)。効いているかは `sccache --show-stats` で分かる
+- 使い回せるのは依存ライブラリまで。このリポジトリのクレートは worktree ごとにパスが違うので別物になり、実行ファイルのリンク・ビルドスクリプト・マクロ用のクレートもキャッシュされない
+
 ### 開発 (テスト)
 
 `cargo test --release -- --test-threads=3` の `--test-threads` は同時に走るテストの本数を絞る。テストの中で曲ごと・シードごとに並列に作曲・描画するスレッドは、プロセス全体で環境変数 `IBGM_TEST_JOBS` 本 (未設定なら CPU のコア数) までに絞る (`crates/core/src/test_jobs.rs`)。複数人が同時に流すときは `IBGM_TEST_JOBS=3 cargo test --release -- --test-threads=3` のように両方を付ける。
