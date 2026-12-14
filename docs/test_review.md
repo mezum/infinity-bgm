@@ -306,7 +306,7 @@ README にテストの件数は書いていない (書かない)。
 - **整理** (どれも今のコードで確かめてから):
   - `euro_lead_attack` を削除。`euro_sabi_vs_riff` が同じ `attack_of(track_riff(&s, "riff", true))` を計算していたので、riff の 3 条件
     (頭 − 胴 3.5 dB 以上・立ち上がり 2 ms 以内・RMS -26.5 dBFS 以上) と「seed 1〜12 で riff の音源 3 種以上」を移した。3 条件は
-    **seed 1〜12 だけ** に掛ける (40 曲に広げると seed 25・31 の riff の RMS が -26.7 / -26.8 dBFS で落ちる。今まで見ていなかった曲なので基準は触らず報告だけ)。
+    **seed 1〜12 だけ** に掛ける (40 曲に広げると seed 25・31 の riff の RMS が -26.76 / -26.67 dBFS で落ちる。今まで見ていなかった曲なので基準は触らず報告だけ)。
   - `new_sounds_sane` の重なる 12 種 (候補が 1 つだった役割の追加) を削除し、`new_presets_level_matched` に `new_sounds_sane` の検査
     (NaN・-45 dB 以上・peak 0.88 以下・倍率なしで ±6 dB) を足した。後者の ±1.5 dB は倍率込みなので、倍率が大きいプリセット
     (`synth_saw_bass` 1.93 倍 = +5.7 dB、`deep_chord_stab` 1.88 倍) では倍率なしの ±6 dB を含まない。そのため検査ごと移した
