@@ -1,6 +1,7 @@
 //! `#[ignore]` の計測レポート (表を出すもの)。どれも `cargo test --release -- --ignored <名前> --nocapture` で実行する
 //! (名前と指標の対応は docs/metrics.md)。回帰テストはここに置かない
 
+mod character;
 mod examples;
 mod expression;
 mod harmony;

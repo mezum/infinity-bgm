@@ -434,6 +434,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/lead_layers.rs` | `lead_layers_report` (主旋律の層の全組み合わせのソロの特徴量) `song_levels_report` (ジャンル × `SEEDS` の曲の RMS・peak) |
 | `reports/title.rs` | `title_report` |
 | `reports/sameness.rs` | `sameness_report` (曲どうしの似かより: 次元ごとの選択肢の数とエントロピー・組の数・一致率・連続再生。docs/variety.md) |
+| `reports/character.rs` | `genre_character_report` (ジャンルの「らしさ」とジャンルをまたいだ似かより: 主題のリズムの型・輪郭・開始・反復の構造、構成の骨格、3 連の音、セクションごとの編成。docs/genre_character.md) |
 | `reports/reroll.rs` | `reroll_report` (連続再生の選び直しあり / なし: 直近 5 曲に同じ主旋律の音色・ドラムの型・進行の割合、一致度、回数、作曲の時間。docs/variety.md 10 章) |
 | `reports/examples.rs` | `examples_report` (docs/examples.md) |
 
@@ -735,6 +736,10 @@ README の「トランジション」から移した。どれも 5 ジャンル 
     元の `.wasm` のハッシュで鍵を付けること。wasmtime の `parallel-compilation` (依存に rayon が増える) でも変換は数分の一になる見込み (未計測)。
 - 実行ファイル: 38,332,192 → 38,093,824 バイト (−238 KB。埋め込んでいた `builtin.wasm` 248 KB の分)。配布物は実行ファイル + `plugins/ibgm/builtin/builtin.wasm` (248,477 バイト)。
 - `scripts/baseline.sh` (変更前のバイナリで取った基準と比べる): 304 ファイル全部一致 (譜面・ログ・PCM)。
+
+### ジャンルの「らしさ」の計測 (2026-12-14、Apple M4。docs/genre_character.md)
+
+- `genre_character_report` (14 ジャンル × 50 曲、作曲だけ): 約 4 秒 (`IBGM_TEST_JOBS=3`)。
 
 ### テストの時間
 
