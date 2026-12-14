@@ -2,6 +2,8 @@
 //! ジャンルの一覧・名前・表示名・別名をここから引く (`Genre` の enum の一覧を直接使わない)。
 //! 組み込みのジャンルの静的な表 (+ 段 4f のデータのジャンル)。第三者のジャンル (データ・プラグイン) は段 4 でここに足す。
 //! 譜面 (ibgm-core) が持つのは名前 ([`GenreId`]) だけで、作曲の中は組み込みのジャンルを enum ([`Genre`]) のまま使う
+// ジャンルのファイルは全項目を書いていても `..GenreDef::DEFAULT` などで終える (後から項目を足してもファイルを触らない)
+#![allow(clippy::needless_update)]
 
 use super::Part;
 use super::ending::{IntroKind, OutroKind};
@@ -146,6 +148,36 @@ pub struct GenreDef {
     pub(crate) hooks: Hooks,
 }
 
+impl GenreDef {
+    /// 既定値。ジャンルのファイルは `..GenreDef::DEFAULT` で終え、部品も `..SoundDef::DEFAULT` などで終える (足す見込みの高い部品)。
+    /// 共通の処理に項目を足すときは、ここ (と部品の `DEFAULT`) に「足す前と同じ出力」になる値を書けば、ジャンルのファイルを
+    /// 触らずに済む (docs/compose_parallel.md)。名前・テンポ・系統・必須の候補は置き場所の値で、ジャンルは必ず書く
+    pub(crate) const DEFAULT: GenreDef = GenreDef {
+        id: GenreId::new(""),
+        label: "",
+        aliases: &[],
+        genre: None,
+        group: Group::Other,
+        seed_salt: 0,
+        bpm: (120.0, 130.0),
+        family: Family::Dance,
+        scales: &[],
+        mood_scales: &[],
+        master_volume: 1.0,
+        themes: &[],
+        feel_energy: 0.0,
+        theme: super::melody::ThemeDef::DEFAULT,
+        form: FormDef::DEFAULT,
+        rhythm: RhythmDef::DEFAULT,
+        harmony: HarmonyDef::DEFAULT,
+        progs: ProgDef::DEFAULT,
+        sound: SoundDef::DEFAULT,
+        arrange: ArrangeDef::DEFAULT,
+        transition: TransitionDef::DEFAULT,
+        hooks: Hooks::NONE,
+    };
+}
+
 /// GUI でジャンルのトグルをまとめる系統 (並びは表示の順)。データのジャンルは `group:` を省くと「その他」
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -214,6 +246,22 @@ pub(crate) struct Hooks {
     pub(crate) instruments: Option<fn(&mut Builder, &Plan, &mut crate::compose::Rng)>,
     /// 展開の直前の合いの手 (`transition::orch_fills`) の音のトラック `orch` を足す。None は足さない
     pub(crate) orch: Option<fn(&mut Builder)>,
+}
+
+impl Hooks {
+    /// どれも None (系統の既定の作り方)
+    pub(crate) const NONE: Hooks = Hooks {
+        tracks: None,
+        rework: None,
+        arranged: None,
+        mixed: None,
+        finish: None,
+        verse: None,
+        drop: None,
+        build: None,
+        instruments: None,
+        orch: None,
+    };
 }
 
 /// 表示の順 (テンポ順。生成テンポの範囲の中央が遅い順。近いもの同士が重ねて繋がる)。この並びは乱数の結果を決める
@@ -330,6 +378,23 @@ mod tests {
             e.contains("'nosuch'") && e.contains("synthwave / nudisco / "),
             "{e}"
         );
+    }
+
+    /// 組み込みのジャンルの種の塩 (`seed_salt`) が重ならない (新ジャンルの番号は統括が割り当てる。docs/compose_parallel.md)。
+    /// 重なると同じ seed で 2 つのジャンルが同じ乱数の系列になる
+    #[test]
+    fn builtin_seed_salts_unique() {
+        for (i, a) in BUILTIN_DEFS.iter().enumerate() {
+            for b in &BUILTIN_DEFS[..i] {
+                assert_ne!(
+                    a.seed_salt,
+                    b.seed_salt,
+                    "{} と {}",
+                    a.id.as_str(),
+                    b.id.as_str()
+                );
+            }
+        }
     }
 
     /// 系統ごとのまとめ: 全ジャンルがちょうど 1 回、系統の順。組み込みは「その他」に落ちない

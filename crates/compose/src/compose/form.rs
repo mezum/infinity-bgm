@@ -103,6 +103,21 @@ pub(crate) struct FormDef {
     pub(crate) valleys: &'static [Part],
 }
 
+impl FormDef {
+    /// 既定値 (使わない・空。`intros`・`outros` などの候補はジャンルが書く)
+    pub(crate) const DEFAULT: FormDef = FormDef {
+        shape: Shape::DropBreak,
+        intro: (0.0, 1.0, 0.0),
+        gap: 0.0,
+        gap_fills: &[],
+        long_swell: false,
+        intros: &[],
+        outros: &[],
+        dance: None,
+        valleys: &[],
+    };
+}
+
 /// dance の文法の確率 ([`dance`])
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

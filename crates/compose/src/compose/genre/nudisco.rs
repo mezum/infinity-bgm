@@ -284,6 +284,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -321,6 +322,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: Some(orch),
     },
+    ..GenreDef::DEFAULT
 };
 
 /// ドロップの主旋律 (ボーカルチョップ風): 1 拍目から入り、16 分の裏へ食う短い音の反復。句末だけ少し伸ばす

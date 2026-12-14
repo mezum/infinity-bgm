@@ -900,6 +900,23 @@ pub(crate) struct ArrangeDef {
     pub(crate) climax_grid: grid::Grid,
 }
 
+impl ArrangeDef {
+    /// 既定値 (どの型も使わない)
+    pub(crate) const DEFAULT: ArrangeDef = ArrangeDef {
+        house: false,
+        build_arp: false,
+        fall: false,
+        bridge_arp: false,
+        break_hat: false,
+        build_lead: false,
+        verse_tease: Tease::None,
+        climax_shaker: false,
+        intro_backbeat: false,
+        lead_loops: false,
+        climax_grid: grid::Grid::Straight,
+    };
+}
+
 /// ヴァースで主題を予告する型 ([`ArrangeDef::verse_tease`])
 #[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -930,6 +947,18 @@ pub(crate) struct ProgDef {
     pub(crate) sub_minor: (&'static [Pair], &'static [Pair]),
     #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) sub_major: (&'static [Pair], &'static [Pair]),
+}
+
+impl ProgDef {
+    /// 既定値 (表は空。短調系・長調系の表はジャンルが書く)
+    pub(crate) const DEFAULT: ProgDef = ProgDef {
+        minor: &[],
+        major: &[],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
+    };
 }
 
 /// フリギア (専用の表が無いジャンルの、明るさの設定が「とても暗い」とき): bII → i の終止 (フリギア終止) を使う

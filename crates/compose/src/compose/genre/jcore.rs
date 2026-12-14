@@ -226,6 +226,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -262,6 +263,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: Some(rave_orch),
     },
+    ..GenreDef::DEFAULT
 };
 
 /// 主旋律: 16 分の駆け上がり・跳躍の多い忙しい句 (1 小節 6〜11 音)。同音の連打は少なく、音域は広め

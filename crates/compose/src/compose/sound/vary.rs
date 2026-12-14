@@ -90,6 +90,15 @@ pub(crate) struct VaryDef {
     pub(crate) hall: &'static [(&'static str, f32, f32)],
 }
 
+impl VaryDef {
+    /// 既定値 (例外なし)
+    pub(crate) const DEFAULT: VaryDef = VaryDef {
+        keep_bass: false,
+        keep_env: &[],
+        hall: &[],
+    };
+}
+
 /// 作曲の `sound::instruments` の後 (`stereo`・`balance`・`gaps` の前) に呼ぶ
 pub(crate) fn apply(b: &mut Builder, p: &Plan) {
     let g = p.genre;

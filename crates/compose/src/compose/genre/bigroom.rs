@@ -246,6 +246,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -283,6 +284,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: Some(instruments),
         orch: Some(rave_orch),
     },
+    ..GenreDef::DEFAULT
 };
 
 /// ドロップの上物 (`Hooks::drop`): 置かない。big room のドロップはピッチ付きキック + 長いサブ + 音数の少ないリードの

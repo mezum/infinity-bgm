@@ -300,6 +300,17 @@ pub(crate) struct ThemeDef {
     pub line: Line,
 }
 
+impl ThemeDef {
+    /// 既定値 (項目を足すときの既定。`style` は置き場所の値で、ジャンルは必ず書く)
+    pub(crate) const DEFAULT: ThemeDef = ThemeDef {
+        style: &super::genre::synthwave::SYNTHWAVE,
+        mid: CAD_HALF,
+        end: CAD_TONIC,
+        qa: 0.0,
+        line: Line::NONE,
+    };
+}
+
 /// 旋律の線の規則 (docs/melody.md 6.20) の強さ。主題を作った後の仕上げとして掛け、リズム・反復の構造・アウフタクトは
 /// 変えない
 #[derive(Clone, Copy, Debug, PartialEq)]

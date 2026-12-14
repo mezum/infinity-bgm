@@ -61,6 +61,27 @@ pub(crate) struct HarmonyDef {
     pub(crate) sus_seven: bool,
 }
 
+impl HarmonyDef {
+    /// 既定値 (彩り・転調を使わない)
+    pub(crate) const DEFAULT: HarmonyDef = HarmonyDef {
+        hook_shapes: &[],
+        colors: &[],
+        dim: 0.0,
+        sus: 0.0,
+        builds: &[],
+        hook_colors: 0.0,
+        lift: Lift::Never,
+        lift_semis: &[2],
+        lift_m3: false,
+        away: 0.0,
+        diatonic: false,
+        inversion: None,
+        iv_over_v: false,
+        build_no_dim: false,
+        sus_seven: false,
+    };
+}
+
 /// 主音から `semis` 半音上の音の度数表記。スケールに無ければ `flat` なら半音下げ (`b`)、
 /// そうでなければ半音上げ (`#`) で書く
 pub(super) fn degree_name(scale: Scale, semis: i32, flat: bool) -> String {

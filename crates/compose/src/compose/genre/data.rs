@@ -4,7 +4,7 @@
 //! ここでは中身を `GenreDef` にし、範囲・重み・名前の参照・系統ごとの必須を検査し、試し作曲 (パニックしないこと・
 //! 同じ seed で同じ譜面) を通ったものだけを登録簿に足す。外れたジャンルは読まず、`ファイル:行: 内容` のエラーにする
 
-use super::{BUILTIN, GenreDef, GenreId, Hooks, REGISTRY, builtin};
+use super::{BUILTIN, GenreDef, GenreId, REGISTRY, builtin};
 use crate::compose::form::FormDef;
 use crate::compose::harmony::{HarmonyDef, Lift};
 use crate::compose::rhythm::RhythmDef;
@@ -238,7 +238,7 @@ fn build(name: &str, y: GenreYaml) -> Result<&'static GenreDef, String> {
         sound: y.sound,
         arrange: y.arrange,
         transition: y.transition,
-        hooks: Hooks::default(),
+        ..GenreDef::DEFAULT
     })))
 }
 

@@ -246,6 +246,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -284,6 +285,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: Some(rave_orch),
     },
+    ..GenreDef::DEFAULT
 };
 
 /// 主旋律: 3+3+2 のシンコペーションのプラック風の句 (音数は少なめ、分散和音と順次)。トランスより同音の連打が少なく、

@@ -238,6 +238,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -274,6 +275,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: Some(instruments),
         orch: Some(orch),
     },
+    ..GenreDef::DEFAULT
 };
 
 /// 音色の型 (`SoundDef::classic`)

@@ -257,6 +257,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &["chords"],
             hall: &[("lead", 0.78, 1.0)],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -293,6 +294,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: Some(instruments),
         orch: Some(rave_orch),
     },
+    ..GenreDef::DEFAULT
 };
 
 /// ヴァースの上物 (`Hooks::verse`)

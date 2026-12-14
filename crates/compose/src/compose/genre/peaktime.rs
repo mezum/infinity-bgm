@@ -259,6 +259,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: false,
@@ -296,6 +297,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    ..GenreDef::DEFAULT
 };
 
 /// 短いモチーフの反復 (スタブのリズム・2 小節のリフ)。音数は少なく、同音とペダルが多い

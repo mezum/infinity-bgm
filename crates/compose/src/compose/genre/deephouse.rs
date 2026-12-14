@@ -276,6 +276,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
         house: true,
@@ -313,6 +314,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    ..GenreDef::DEFAULT
 };
 
 /// 鍵盤の短いフレーズ: 音数は少なめで、拍の裏から入る長めの音 (レイドバック)

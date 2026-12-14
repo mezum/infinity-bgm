@@ -146,6 +146,20 @@ pub(crate) struct TransitionDef {
     pub(crate) chimes: (f64, f64),
 }
 
+impl TransitionDef {
+    /// 既定値 (変わり目の FX を使わない)
+    pub(crate) const DEFAULT: TransitionDef = TransitionDef {
+        orch_fill: 0.0,
+        long_rev: &[],
+        rev_crash: 0.0,
+        rev_kick: 0.0,
+        uplift: false,
+        impact: (0.0, 0.0),
+        downlift: false,
+        chimes: (0.0, 0.0),
+    };
+}
+
 /// 吸い込み系の FX・スネアのフィルと同じ小節になる候補の重みの倍率
 const P_ORCH_SOFT: f64 = 0.5;
 
