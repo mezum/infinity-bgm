@@ -40,6 +40,7 @@ mod proghouse;
 pub(crate) mod psytrance;
 pub(crate) mod synthwave;
 mod uplifting;
+pub(crate) mod tech_house;
 
 /// 組み込みのジャンル (作曲の中の分岐に使う)。enum の番号は乱数の種に混ぜている (`mixed_seed`) ので、
 /// 足すときは末尾に足す (途中に入れると既存のジャンルの曲が変わる)。一覧・名前・表示名は登録簿 ([`genres`]) が持つ
@@ -59,6 +60,7 @@ pub enum Genre {
     ProgHouse,
     Euphoric,
     JCore,
+    TechHouse,
 }
 
 impl Genre {
@@ -277,7 +279,7 @@ impl Hooks {
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
 /// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
-const BUILTIN: [GenreDef; 14] = [
+const BUILTIN: [GenreDef; 15] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
@@ -293,6 +295,7 @@ const BUILTIN: [GenreDef; 14] = [
     proghouse::DEF,
     euphoric::DEF,
     jcore::DEF,
+    tech_house::DEF,
 ];
 
 /// 組み込みのジャンル (データのジャンルが部品を名前で借りる先。登録簿を作る前にも引ける)

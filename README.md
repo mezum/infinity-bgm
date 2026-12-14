@@ -321,7 +321,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 
 | オプション | 説明 |
 |---|---|
-| `--genre` | `synthwave` (`outrun`・`retrowave` も可) / `nudisco` (`nu-disco`・`disco` も可) / `deephouse` (`deep-house` も可) / `pianohouse` (`piano-house` も可) / `peaktime` (`peak-time` も可) / `uplifting` / `melodicdubstep` (`melodic-dubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `bigroom` (`big-room` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `proghouse` (`progressive`・`progressive-house`・`prog-house` も可) / `euphoric` / `jcore` (`j-core` も可)。省略時はシードから選ぶ |
+| `--genre` | `synthwave` (`outrun`・`retrowave` も可) / `nudisco` (`nu-disco`・`disco` も可) / `deephouse` (`deep-house` も可) / `pianohouse` (`piano-house` も可) / `peaktime` (`peak-time` も可) / `uplifting` / `melodicdubstep` (`melodic-dubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `bigroom` (`big-room` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `proghouse` (`progressive`・`progressive-house`・`prog-house` も可) / `euphoric` / `jcore` (`j-core` も可) / `tech-house` (`techhouse` も可)。省略時はシードから選ぶ |
 | `--seed N` | 乱数シード。同じジャンル・シード・オプションからは常に同じ曲になる。省略時は時刻から決めて表示する |
 | `--bpm N` | テンポを固定する。省略時はジャンルごとの範囲 (下の「ジャンル別のパラメータ」) から中央寄りに選ぶ。範囲外の値は注意を出してそのまま使う |
 | `--title T` | 曲名。省略時は曲ができてから自動で付ける (下の「曲名の決め方」) |
