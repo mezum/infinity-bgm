@@ -35,7 +35,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     // 暗い短調とフリギアだけ (peaktime・rawstyle と同じ暗いジャンルの例外。LIMITS)
     scales: &[(Scale::Minor, 0.5), (Scale::Phrygian, 0.5)],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
-    master_volume: 1.02,
+    // 1.02 → 1.08 (キックを 0.34 → 0.27 に下げた分の peak を戻す。RMS は約 0.5 dB 下がる。docs/genres/gabber.md 9 章)
+    master_volume: 1.08,
     themes: &[("action", 3.0), ("space", 1.0), ("race", 1.0)],
     feel_energy: 0.8,
     theme: crate::compose::melody::ThemeDef {
@@ -208,8 +209,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         filter_lfo: true,
         steady: &[],
         drum_mix: DrumMix {
-            // キックが全体のエネルギーのほとんど。中央のキックが大きいと横の広がり (S/M) が足りないので rawstyle (0.4) より小さく
-            kick: 0.34,
+            // キックが全体のエネルギーのほとんど。中央のキックが大きいと横の広がり (S/M) が足りないので rawstyle (0.4) より小さく。
+            // 0.34 → 0.27: 潰したキックは RMS の大半で peak の 2〜3 割なので、キックを下げてマスターを上げると peak を保ったまま RMS が下がる
+            kick: 0.27,
             backbeat: Backbeat::Clap,
             // ハットを明るくして高域 (master_highs) を保つ
             hat_tone: 0.85,
