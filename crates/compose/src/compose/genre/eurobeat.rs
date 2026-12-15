@@ -11,9 +11,9 @@ use crate::compose::sound::{adsr, synth, tail, vibrato};
 use crate::compose::sound::{amp, copy_notes, echo, fx, hp, move_secs, sidechain, swap_inst};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
-use crate::score::Follow;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
+use crate::score::{Follow, Score};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
@@ -268,7 +268,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: None,
         mixed: None,
-        finish: None,
+        finish: Some(finish),
         verse: None,
         drop: None,
         build: None,
@@ -516,6 +516,11 @@ pub(super) fn euro_split_riff(b: &mut Builder, p: &Plan) {
     let core = lead_layers::euro_thick_core();
     swap_inst(b, "lead", core, EURO_SABI_VOL);
     // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ (今までの左右いっぱいのスーパーソー `lead_wide` も候補の 1 つ)
+}
+
+/// 譜面にした後: サビ・リフの 4 小節ごとのオケヒの合いの手のうち、主旋律・リフと半音でぶつかるものを外す (`Hooks::finish`)
+fn finish(s: &mut Score, _: &Plan) {
+    crate::compose::transition::drop_orch_call_rubs(s);
 }
 
 /// 合いの手の音 (`Hooks::orch`)

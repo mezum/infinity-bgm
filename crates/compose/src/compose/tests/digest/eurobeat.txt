@@ -21,7 +21,7 @@ lead_oct 1e5bc9bbcef3161f
 lead_pluck 4191701a3c3f896a
 lead_wide 7f8502031c307088
 ohat a37490448af08060
-orch c43f6afa7e501c7c
+orch 0b4b19ad075eef2a
 pad b4475d004f6d84ad
 pad2 3a00c3b32f79ef07
 perc 9b0248e146145263

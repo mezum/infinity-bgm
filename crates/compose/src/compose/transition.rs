@@ -171,20 +171,18 @@ fn sounds_in(b: &Builder, pl: &Placement, x: u32) -> bool {
     s < (x * 4) as f64 && e > ((x - 1) * 4) as f64
 }
 
-/// 展開の直前の合いの手のオーケストラヒット (orch トラックのある曲: ユーロビート・big room・トランス・ニューディスコ)。
-/// セクションの変わり目 (と、サビ・リフの途中の 8 小節フレーズの頭) の直前の 1 小節で、ギャップ・キメ・ロール・
-/// チャイム・既存のオケヒ・後半を抜くリズム変化 (`acc_stop`) の無いところから曲ごとに 2〜4 か所を選び (吸い込み系の FX・
-/// スネアのフィルのある所は重みを下げる)、最後の打を次の小節の頭の 1 発に繋ぐ。キックのリズム変化 (`acc_*`) がある小節は同じ
-/// リズムにする。主旋律・ロールを置いた後 (`emit_melody` の後) に呼ぶ。乱数は専用の系列 (既存のオケヒは変わらない)
-pub(super) fn orch_fills(b: &mut Builder, p: &Plan) {
-    use Part::*;
-    if !b.has(Fx::OrchHit.track()) {
-        return;
-    }
-    let mut rng = Rng::new(p.seed, "orch_fill");
-    if !rng.chance(p.genre.transition.orch_fill) {
-        return;
-    }
+/// `x` 小節で鳴っている配置 (オートメーションを除く) のうち `f(トラック, clip)` に当たるものがあるか
+fn sounding_in(b: &Builder, x: u32, f: &dyn Fn(&str, &str) -> bool) -> bool {
+    b.tracks.iter().any(|t| {
+        t.clips
+            .iter()
+            .any(|pl| pl.param.is_none() && sounds_in(b, pl, x) && f(&t.name, &pl.clip))
+    })
+}
+
+/// 小節 `a` の直前の 1 小節に合いの手を入れない所: ギャップ (無音を壊す)・キメ・ロール (濁る)・インパクトなどの FX・
+/// チャイム・既存のオケヒ・後半を抜くリズム変化
+fn orch_busy(b: &Builder, p: &Plan, a: u32) -> bool {
     let fx_tracks = [
         Fx::Impact,
         Fx::SubDrop,
@@ -194,28 +192,52 @@ pub(super) fn orch_fills(b: &mut Builder, p: &Plan) {
         Fx::ChimeDown,
     ]
     .map(Fx::track);
-    // 変わり目の直前の小節 `a - 1` で鳴っているものが `f(トラック, clip)` に当たるか
-    let sounding = |a: u32, f: &dyn Fn(&str, &str) -> bool| {
-        b.tracks.iter().any(|t| {
-            t.clips
-                .iter()
-                .any(|pl| pl.param.is_none() && sounds_in(b, pl, a - 1) && f(&t.name, &pl.clip))
+    let gap = p
+        .secs
+        .iter()
+        .any(|s| s.end() == a && matches!(s.var, super::form::Var::Gap(_)));
+    gap || p.kime == Some(a - 1)
+        || sounding_in(b, a - 1, &|t, c| {
+            fx_tracks.contains(&t)
+                || super::stats::is_roll(c)
+                || (t == "snare" && c.starts_with("roll"))
+                || (t == "kick" && c == "acc_stop")
         })
-    };
-    // 入れない: ギャップ (無音を壊す)・キメ・ロール (濁る)・チャイム・既存のオケヒ・後半を抜くリズム変化
-    let busy = |a: u32| {
-        let gap = p
-            .secs
-            .iter()
-            .any(|s| s.end() == a && matches!(s.var, super::form::Var::Gap(_)));
-        gap || p.kime == Some(a - 1)
-            || sounding(a, &|t, c| {
-                fx_tracks.contains(&t)
-                    || super::stats::is_roll(c)
-                    || (t == "snare" && c.starts_with("roll"))
-                    || (t == "kick" && c == "acc_stop")
-            })
-    };
+}
+
+/// 展開の直前の合いの手のオーケストラヒット (orch トラックのある曲: ユーロビート・big room・トランス・ニューディスコ)。
+/// セクションの変わり目 (と、サビ・リフの途中の 8 小節フレーズの頭) の直前の 1 小節で、ギャップ・キメ・ロール・
+/// チャイム・既存のオケヒ・後半を抜くリズム変化 (`acc_stop`) の無いところから曲ごとに 2〜4 か所を選び (吸い込み系の FX・
+/// スネアのフィルのある所は重みを下げる)、最後の打を次の小節の頭の 1 発に繋ぐ。キックのリズム変化 (`acc_*`) がある小節は同じ
+/// リズムにする。主旋律・ロールを置いた後 (`emit_melody` の後) に呼ぶ。乱数は専用の系列 (既存のオケヒは変わらない)
+///
+/// ユーロビートは続けて、サビ・リフの 4 小節ごとの合いの手 ([`orch_calls`]) も置く
+pub(super) fn orch_fills(b: &mut Builder, p: &Plan) {
+    fills_at_changes(b, p);
+    orch_calls(b, p);
+}
+
+/// `bar` 小節のキックのリズム変化 (`acc_*`) の clip 名
+fn kick_acc(b: &Builder, bar: u32) -> Option<String> {
+    b.tracks
+        .iter()
+        .filter(|t| t.name == "kick")
+        .flat_map(|t| &t.clips)
+        .find(|pl| pl.at == Pos::bar(bar) && pl.clip.starts_with("acc_"))
+        .map(|pl| pl.clip.clone())
+}
+
+fn fills_at_changes(b: &mut Builder, p: &Plan) {
+    use Part::*;
+    if !b.has(Fx::OrchHit.track()) {
+        return;
+    }
+    let mut rng = Rng::new(p.seed, "orch_fill");
+    if !rng.chance(p.genre.transition.orch_fill) {
+        return;
+    }
+    let sounding = |a: u32, f: &dyn Fn(&str, &str) -> bool| sounding_in(b, a - 1, f);
+    let busy = |a: u32| orch_busy(b, p, a);
     // 避けたい (重みを下げる): 吸い込み系の FX (リバースシンバル・キック・クラップ、アップリフター) とスネアのフィル。
     // ユーロビートのリフ・サビの頭の前はほぼ必ずどちらかがあるので、外さずに重みだけ下げる
     let soft = |a: u32| {
@@ -255,13 +277,7 @@ pub(super) fn orch_fills(b: &mut Builder, p: &Plan) {
         cand.retain(|c| c.0 != a);
         // キックのリズム変化がある小節は同じリズムに (3-3-2 → 1 小節の 3+3+2、後半の 3-3-2・付点 8 分 → 付点 8 分 × 2 + 8 分、
         // 後半の 8 分 → 8 分 × 4)
-        let acc = b
-            .tracks
-            .iter()
-            .filter(|t| t.name == "kick")
-            .flat_map(|t| &t.clips)
-            .find(|pl| pl.at == Pos::bar(a - 1) && pl.clip.starts_with("acc_"))
-            .map(|pl| pl.clip.clone());
+        let acc = kick_acc(b, a - 1);
         let w: Vec<(usize, f64)> = ORCH_FILLS.iter().map(|f| f.2).enumerate().collect();
         let pick = *rng.weighted(&w);
         let k = match acc.as_deref() {
@@ -282,6 +298,219 @@ pub(super) fn orch_fills(b: &mut Builder, p: &Plan) {
             fx_at(b, Fx::OrchHit, a, 1.0);
         }
     }
+}
+
+/// サビ・リフの 4 小節ごとの合いの手の確率 (ユーロビート。塊ごと)
+const P_ORCH_CALL: f64 = 0.7;
+/// サビ・リフの 4 小節ごとの合いの手の形 (2 小節の clip: 4 小節目の 3・4 拍目 + 次の小節の頭の 1 発。`H` は
+/// [`ORCH_FILLS`] と同じ和音): 8 分 × 4、付点 8 分 × 2 + 8 分 (3+3+2) と重み
+const ORCH_CALLS: &[(&str, &str, f64)] = &[
+    ("fx_orch_call8", ".:2 H:8 H H H", 0.5),
+    ("fx_orch_calldot", ".:2 H:8. H H:8", 0.5),
+];
+/// サビ・リフの 4 小節ごとの合いの手の clip 名の接頭辞 (頭の 1 発込みの 1 つの clip。変わり目の合いの手 `fx_orch_fill*` とは別に数える)
+pub(crate) const ORCH_CALL_PREFIX: &str = "fx_orch_call";
+/// 合いの手の音のベロシティ (既定 100 よりやや控えめ。4 小節ごとに鳴るので、変わり目の合いの手より一歩引く)
+const ORCH_CALL_VEL: u8 = 88;
+
+/// 合いの手の形の `H` を和音 (ベロシティ [`ORCH_CALL_VEL`]) にする
+fn call_text(text: &str) -> String {
+    text.split(' ')
+        .map(|t| match t.strip_prefix('H') {
+            Some(dur) => format!("[1, 1 5 8 10]{dur}@{ORCH_CALL_VEL}"),
+            None => t.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// ユーロビートのサビ (ドロップ)・リフの 4 小節の塊ごとに、4 小節目の 3・4 拍目に 8 分か付点のオケヒの合いの手を入れ、
+/// 次の小節 (次の塊の 1 小節目) の頭に 1 発を置く。塊ごとに [`P_ORCH_CALL`] の確率。変わり目の合いの手・キメ・ギャップ・
+/// ロール・FX・既存のオケヒのある所 ([`orch_busy`]) には入れない (二重に鳴らさない)。シンセリフの 4 拍目の 1 発
+/// (`fx_orch_beat4`) は合いの手に置き換える。次の小節の頭に既にオケヒがあれば頭の 1 発は付けない。キックのリズム変化が
+/// 8 分・付点のときは同じリズムに、1 小節の 3-3-2 のときは入れない。次がブレイク・落ちサビ・曲の終わりなら入れない。
+/// 主旋律と半音でぶつかるものは譜面にしてから外す (`eurobeat::finish`)。乱数は専用の系列 (塊ごとに 2 回引く)
+fn orch_calls(b: &mut Builder, p: &Plan) {
+    use Part::*;
+    if !b.has(Fx::OrchHit.track()) || p.genre.family != Family::Euro {
+        return;
+    }
+    let mut rng = Rng::new(p.seed, "orch_call");
+    let w: Vec<(usize, f64)> = ORCH_CALLS.iter().map(|f| f.2).enumerate().collect();
+    for (i, s) in p.secs.iter().enumerate() {
+        if !matches!(s.part, Drop | Riff) {
+            continue;
+        }
+        let next_part = p.secs.get(i + 1).map(|x| x.part);
+        for k in (s.at..s.end()).step_by(4) {
+            let (q, a) = (k + 3, k + 4);
+            let on = rng.chance(P_ORCH_CALL);
+            let pick = *rng.weighted(&w);
+            let last = a >= s.end();
+            if !on
+                || a > s.end()
+                || (last
+                    && !matches!(
+                        next_part,
+                        Some(Drop | Riff | AMelo | BMelo | Verse | Build | Outro)
+                    ))
+            {
+                continue;
+            }
+            // シンセリフの 4 拍目の 1 発は合いの手に置き換える (同じ 4 拍目を二重に鳴らさない)。入れないなら戻す
+            let ti = b
+                .tracks
+                .iter()
+                .position(|t| t.name == Fx::OrchHit.track())
+                .unwrap();
+            let held = b.tracks[ti]
+                .clips
+                .iter()
+                .position(|pl| pl.clip == "fx_orch_beat4" && pl.at == Pos::bar(q))
+                .map(|j| (j, b.tracks[ti].clips.remove(j)));
+            let k = match kick_acc(b, q).as_deref() {
+                _ if orch_busy(b, p, a) => None,
+                // 1 小節の 3-3-2 のキックとは 4 拍目の打を揃える (8 分 × 4)
+                Some("acc_332") => Some(0),
+                Some("acc_half332" | "acc_dot8") => Some(1),
+                Some("acc_8th") => Some(0),
+                _ => Some(pick),
+            };
+            let Some(k) = k else {
+                if let Some((j, pl)) = held {
+                    b.tracks[ti].clips.insert(j, pl);
+                }
+                continue;
+            };
+            let (name, text, _) = ORCH_CALLS[k];
+            let (mut name, mut text) = (name.to_string(), call_text(text));
+            // 次の小節の頭に既にオケヒ (セクション頭・フレーズ頭の 1 発、キメ、1 小節の 3+3+2) があれば頭の 1 発は付けない
+            let head = b
+                .tracks
+                .iter()
+                .filter(|t| t.name == Fx::OrchHit.track())
+                .flat_map(|t| &t.clips)
+                .any(|pl| pl.at == Pos::bar(a));
+            if !head {
+                text += &format!(" | {}", call_text("H:4 .:2."));
+                name += "_hit";
+            }
+            orch_clip(b, &name, &text, q);
+        }
+    }
+}
+
+/// 4 小節ごとの合いの手 ([`orch_calls`]) の音のうち、主旋律・リフ (ハモリ・ロール込み) の同時に鳴る音と半音
+/// (短 2 度・長 7 度。オクターブ違いも) でぶつかるもの: (orch トラックの配置の番号, [(clip の中のトークンの番号,
+/// 和音の中の音の番号 (低い順) の列)])
+pub(crate) type CallRubs = Vec<(usize, Vec<(usize, Vec<usize>)>)>;
+
+pub(crate) fn orch_call_rubs(s: &crate::score::Score) -> CallRubs {
+    use super::stats;
+    let mel: Vec<_> = stats::MELODY_TRACKS
+        .iter()
+        .flat_map(|&t| {
+            stats::expand(s, t)
+                .into_iter()
+                .chain(stats::expand_harm(s, t))
+                .chain(stats::expand_roll(s, t))
+        })
+        .collect();
+    let hits = stats::chord_hits(s, Fx::OrchHit.track());
+    let Some(t) = s.tracks.iter().find(|t| t.name == Fx::OrchHit.track()) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for (i, pl) in t.clips.iter().enumerate() {
+        if pl.param.is_some() || !pl.clip.starts_with(ORCH_CALL_PREFIX) {
+            continue;
+        }
+        let mut b = super::beat_of(pl.at);
+        let mut bad = vec![];
+        for (j, tok) in s.clips[&pl.clip]
+            .notes
+            .as_ref()
+            .unwrap()
+            .0
+            .iter()
+            .enumerate()
+        {
+            let (Token::Note { dur, .. } | Token::Rest { dur }) = tok else {
+                continue;
+            };
+            if matches!(tok, Token::Note { .. })
+                && let Some((_, hd, v)) = hits.iter().find(|h| (h.0 - b).abs() < 1e-9)
+            {
+                let voices: Vec<usize> = (0..v.len())
+                    .filter(|&k| {
+                        mel.iter().any(|e| {
+                            e.beat < b + hd - 1e-9
+                                && e.beat + e.dur > b + 1e-9
+                                && matches!((e.midi - v[k]).rem_euclid(12), 1 | 11)
+                        })
+                    })
+                    .collect();
+                if !voices.is_empty() {
+                    bad.push((j, voices));
+                }
+            }
+            b += dur;
+        }
+        if !bad.is_empty() {
+            out.push((i, bad));
+        }
+    }
+    out
+}
+
+/// 4 小節ごとの合いの手の音のうち主旋律・リフと半音でぶつかるもの ([`orch_call_rubs`]) を抜く (譜面にしてから。
+/// 曲の音高は譜面にしないと決まらないため)。clip を複製して (`<名前>_q<番号>`) その音だけを和音から抜き (和音
+/// `[1, 1 5 8 10]` は低い順なので、音の番号 = 度数の並びの番号)、全部抜けた打は休符にする。4 小節目の打が 2 つ未満に
+/// なったら合いの手ごと外す
+pub(crate) fn drop_orch_call_rubs(s: &mut crate::score::Score) {
+    let rubs = orch_call_rubs(s);
+    let Some(ti) = s.tracks.iter().position(|t| t.name == Fx::OrchHit.track()) else {
+        return;
+    };
+    let mut gone = vec![];
+    for (n, (i, bad)) in rubs.into_iter().enumerate() {
+        let pl = &s.tracks[ti].clips[i];
+        let mut c = s.clips[&pl.clip].clone();
+        let seq = c.notes.as_mut().unwrap();
+        for (j, voices) in bad {
+            if let Token::Note { pitches, dur, .. } = &mut seq.0[j] {
+                let mut k = 0;
+                pitches.retain(|_| {
+                    k += 1;
+                    !voices.contains(&(k - 1))
+                });
+                if pitches.is_empty() {
+                    seq.0[j] = Token::Rest { dur: *dur };
+                }
+            }
+        }
+        // 4 小節目 (clip の 1 小節目) に残る打の数
+        let mut b = 0.0;
+        let mut left = 0;
+        for tok in &seq.0 {
+            if let Token::Note { dur, .. } | Token::Rest { dur } = tok {
+                left += (matches!(tok, Token::Note { .. }) && b < 4.0) as usize;
+                b += dur;
+            }
+        }
+        if left < 2 {
+            gone.push(i);
+            continue;
+        }
+        let name = format!("{}_q{n}", pl.clip);
+        s.clips.insert(name.clone(), c);
+        s.tracks[ti].clips[i].clip = name;
+    }
+    let mut i = 0;
+    s.tracks[ti].clips.retain(|_| {
+        i += 1;
+        !gone.contains(&(i - 1))
+    });
 }
 
 fn orch_clip(b: &mut Builder, name: &str, text: &str, bar: u32) {
