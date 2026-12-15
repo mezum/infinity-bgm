@@ -476,17 +476,16 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.hold("chords", "filter.cutoff", ca, 1800.0);
 }
 
-/// ドロップ (`Hooks::drop`): パッドを外し、ブラスのスタブを開く。ベルのアルペジオは 16 小節以上のドロップでは後半から
-/// 重ねる (ドロップの後半で要素を足して変化を付ける [T12]。前半は 808・ドラム・フックの呼びかけとスタブの答えで間を
-/// 見せる)。8 小節のドロップは頭から
+/// ドロップ (`Hooks::drop`): パッドを外し、ブラスのスタブを開いて、ベルのアルペジオを頭から重ねる
+/// (ハーフタイムで薄くなる刻みを埋める。ビルドより密に。後半から足す案は共通の検査 `climax_alignment` に当たって
+/// 見送った。docs/genres/trap.md 10.4)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     let (a, n) = (s.at, s.bars);
     let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
     t.clips.retain(|c| c.param.is_some() || c.at.bar != a);
     b.put("chords", p.kit.chords, a, n);
     b.hold("chords", "filter.cutoff", a, 4000.0);
-    let h = if n >= 16 { n / 2 } else { 0 };
-    b.put("arp", p.kit.arp, a + h, n - h);
+    b.put("arp", p.kit.arp, a, n);
 }
 
 /// 音程のあるパートのトラック (`Hooks::tracks`)
