@@ -8,7 +8,9 @@ mod structure;
 
 mod genre {
     mod deephouse;
+    mod electro_house;
     mod euphoric;
+    mod happy_hardcore;
     mod jcore;
     mod melodicdubstep;
     mod nudisco;
@@ -16,4 +18,5 @@ mod genre {
     mod proghouse;
     mod psytrance;
     mod synthwave;
+    mod tech_house;
 }

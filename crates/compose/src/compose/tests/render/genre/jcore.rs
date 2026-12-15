@@ -41,7 +41,7 @@ fn jcore_loudness() {
 /// キックとベースの低域 (<120 Hz) の重なり: (濁り, ぶつかり) (dB)。ドロップの 4 つ打ちのキック (次のキックまで 3/4 拍以上) ごとに、
 /// 濁り = 裏 (キックの 1/2 拍後〜次のキック) のキックの低域 / ベースの低域、ぶつかり = 頭 (キックから 1/4 拍) のベースの低域 /
 /// キックの低域。キックとベースだけを描画する (ベースはキックを検出元にしたサイドチェイン込み)
-fn low_overlap(s: &crate::score::Score) -> (f64, f64) {
+pub(super) fn low_overlap(s: &crate::score::Score) -> (f64, f64) {
     use crate::score::SectionKind;
     let fpb = 48_000.0 * 60.0 / s.tempo[0].bpm;
     let drops: Vec<(f64, f64)> = s

@@ -47,7 +47,7 @@ mkdir -p "$O"
 
 # ジャンルの一覧はバイナリの使い方の表示 (generate の --genre) から取る (登録簿の並び)。
 # 不明なサブコマンドは使い方を出して終わる (引数なしや -- で始まる引数は GUI が起動するので使わない)
-GENRES=$("$B" usage 2>&1 | sed -n 's/.*--genre \([a-z|]*\)\].*/\1/p' | head -1 | tr '|' ' ' || true)
+GENRES=$("$B" usage 2>&1 | sed -n 's/.*--genre \([a-z|-]*\)\].*/\1/p' | head -1 | tr '|' ' ' || true)
 [ -n "$GENRES" ] || {
     echo "ジャンルの一覧が取れません ($B usage の表示を確かめる。組み込みが見つからないなら cargo xtask plugins)" >&2
     exit 1

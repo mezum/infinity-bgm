@@ -9,8 +9,10 @@ use crate::compose::*;
 mod bigroom;
 mod chiptune;
 mod deephouse;
+mod electro_house;
 mod euphoric;
 mod eurobeat;
+mod happy_hardcore;
 mod jcore;
 mod melodicdubstep;
 mod nudisco;
@@ -19,6 +21,7 @@ mod pianohouse;
 mod proghouse;
 mod psytrance;
 mod synthwave;
+mod tech_house;
 mod uplifting;
 
 /// 共通のテストが読むジャンルごとの基準
@@ -52,6 +55,9 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::Psytrance, psytrance::LIMITS),
     (Genre::Synthwave, synthwave::LIMITS),
     (Genre::Uplifting, uplifting::LIMITS),
+    (Genre::ElectroHouse, electro_house::LIMITS),
+    (Genre::TechHouse, tech_house::LIMITS),
+    (Genre::HappyHardcore, happy_hardcore::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)
