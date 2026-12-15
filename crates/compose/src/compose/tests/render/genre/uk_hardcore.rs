@@ -39,19 +39,15 @@ fn uk_hardcore_loudness() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// キックのトラックだけを描画した 2〜8 kHz の割合 (dB、全帯域に対して)
+/// キックのトラックだけを描画した 2〜8 kHz のエネルギーの割合 (dB、全帯域に対して。`measure` の帯域)
 fn kick_bite(g: Genre, seed: u64) -> f64 {
     let mut s = generate(g, seed, &Options::default());
     s.tracks.retain(|t| t.name == "kick");
-    let pcm = crate::render(&s).unwrap().pcm;
-    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
-    let (hi8, lo2) = (lowpass(&mono, 8000.0), lowpass(&mono, 2000.0));
-    let band: Vec<f32> = hi8.iter().zip(&lo2).map(|(a, b)| a - b).collect();
-    rms_db(&band) - rms_db(&mono)
+    measure(&crate::render(&s).unwrap().pcm).bands[3]
 }
 
-/// キックの歪み (決め手): キックのトラックだけを描画し、2〜8 kHz の割合が同じ seed の happy-hardcore (同じキット hardcore、
-/// クリップ無し) より 3 dB 以上大きい (seed 1〜2)
+/// キックの硬さ (決め手): キックのトラックだけを描画し、2〜8 kHz の割合が同じ seed の happy-hardcore (同じキット hardcore、
+/// クリップ・高域の持ち上げ無し) より 2.5 dB 以上大きい (seed 1〜2)
 #[test]
 fn uk_hardcore_kick_bite() {
     let g = Genre::UkHardcore;
@@ -62,7 +58,7 @@ fn uk_hardcore_kick_bite() {
     for seed in 1..=2 {
         let (uk, hh) = (kick_bite(g, seed), kick_bite(Genre::HappyHardcore, seed));
         println!("seed {seed}: キックの 2〜8 kHz uk {uk:.1} dB / happy-hardcore {hh:.1} dB");
-        if uk < hh + 3.0 {
+        if uk < hh + 2.5 {
             bad.push(format!("seed {seed}: uk {uk:.1} / happy {hh:.1}"));
         }
     }

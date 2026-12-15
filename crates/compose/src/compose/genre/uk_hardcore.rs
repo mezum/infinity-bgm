@@ -39,7 +39,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         (Scale::Dorian, 0.1),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
-    master_volume: 0.93,
+    master_volume: 1.12,
     themes: &[
         ("festival", 2.0),
         ("space", 2.0),
@@ -283,7 +283,7 @@ pub(super) const DEF: GenreDef = GenreDef {
 const KICK_CLIP: (f32, f32, f32) = (3.5, 0.5, 0.08);
 
 /// キックの音作り (`Hooks::mixed`): キット hardcore (happy-hardcore と同じ軽いキック) をハードクリップで硬く潰し、
-/// 胴 (≒ 150 Hz) と歪みの倍音 (≒ 4 kHz) を持ち上げる
+/// 胴 (≒ 150 Hz) と 2 kHz より上の歪みの倍音を持ち上げる (クリップだけでは低域が増えて 2〜8 kHz の割合はむしろ下がる)
 fn mixed(b: &mut Builder, _: &Plan) {
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
     t.fx.push(hardclip(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
@@ -291,8 +291,8 @@ fn mixed(b: &mut Builder, _: &Plan) {
         mid: 2.0,
         mid_freq: 150.0,
         mid_q: 0.8,
-        mid2: 6.0,
-        mid2_freq: 4000.0
+        high: 10.0,
+        high_freq: 2000.0
     }));
 }
 
@@ -450,7 +450,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             }),
             hall(0.35),
             duck("kick", 0.6, 0.6),
-            width(1.7),
+            width(1.9),
         ],
         (Follow::ChordNear, 0),
     );
@@ -468,7 +468,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 high_freq: 9000.0
             }),
             duck("kick", 0.4, 0.6),
-            width(1.7),
+            width(1.9),
         ],
         (Follow::ChordNear, 1),
     );
@@ -490,7 +490,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2_freq: 3000.0
             }),
             sidechain(8.0, 6.0, 1.0, 170.0),
-            width(1.8),
+            width(2.0),
         ],
         (Follow::ChordNear, 0),
     );
@@ -509,7 +509,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             fx!(Eq { hp: 350.0 }),
             fx!(Notepan {
                 mode: crate::fx::NotepanMode::Alternate,
-                depth: 0.5
+                depth: 0.7
             }),
             sidechain(6.0, 4.0, 2.0, 140.0),
             fx!(Delay {
@@ -578,7 +578,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 high: -2.0,
                 high_freq: 8000.0
             }),
-            width(1.8),
+            width(2.1),
             sidechain(5.0, 4.0, 2.0, 150.0),
         ],
         (Follow::None, lo),
@@ -608,7 +608,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2: -2.0,
                 mid2_freq: 2500.0
             }),
-            width(1.5),
+            width(1.8),
             fx!(Delay {
                 time: 0.75,
                 feedback: 0.35,
