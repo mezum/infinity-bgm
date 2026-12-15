@@ -55,7 +55,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         shape: super::Shape::DropBreak,
         // 曲としてのイントロはほぼ必ず置く (8 小節が主)。イントロ無しで 8 小節のヴァースの直後にビルドが来ると、セットアップの
         // ベースが予告する 2 つ目の根音 (次の 16 小節で主音と違う最初の根音) がビルドの IV・VI になり、次の頭の主音へ順次で
-        // 戻らない (setup_bass_leads_into_next。ヴァースが 1 和音のペダルなので、ビルドの和音しか候補が無い)
+        // 戻らない (setup_bass_leads_into_next。ヴァースが 1 和音のペダルなので、ビルドの和音しか候補が無い)。
+        // 無しは少しだけ (サビ頭で無しだと 9 小節目にドロップが来る。0 にすると共通の forms_variety_and_length の「イントロの長さ 3 通り」が落ちる)
         intro: (0.03, 0.77, 0.2),
         gap: 0.3,
         gap_fills: &[
@@ -65,11 +66,13 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         long_swell: false,
         dance: Some(DanceForm {
+            // 早いドロップ: サビ頭 (セットアップ 8 + イントロ 8 → 17 小節目に最初のドロップ) を 6 割。8 小節のイントロと合わせて
+            // seed 1〜60 の 5 割強 (tests/genre/hard_techno.rs の hard_techno_early_drop)。残りはいまの形 (25 小節目以降)
             arcs: &[
-                (Arc::Two, 0.3),
-                (Arc::Three, 0.35),
-                (Arc::Early, 0.2),
-                (Arc::Rising, 0.15),
+                (Arc::Two, 0.12),
+                (Arc::Three, 0.18),
+                (Arc::Early, 0.6),
+                (Arc::Rising, 0.1),
             ],
             verse16: 0.3,
             build16: 0.1,
@@ -181,7 +184,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     sound: SoundDef {
         kit: DrumKit::Techno,
         kick_tune: KickTune::Root(31.35),
-        chimes: (8, 14.0, -9.0, 1.0, 0.3),
+        // 余韻は 0.7 (他のジャンルは 1.0 前後): 速いテンポでは次のセクションの 2 拍目までの秒数が短く、上昇のチャイムの尾が残る
+        // (wind_chime_is_smooth の「次の頭 -8 dB 以下」。1.0 では seed 14・75・115 が -6.3〜-7.7 dB)
+        chimes: (8, 14.0, -9.0, 0.7, 0.3),
         // 最小限のパーカッション: 明るいライド / 低いリム / 短い低いタム
         percs: [
             Perc {
