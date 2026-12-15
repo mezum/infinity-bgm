@@ -94,3 +94,32 @@ fn hard_techno_shape() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 早いドロップ (docs/genres/hard-techno.md 2 章): seed 1〜60 のうち 4〜6 割は、セットアップ 8 小節と 8 小節のあと 17 小節目に
+/// 最初のドロップ。最初のドロップの小節の分布 (17 小節目の割合・平均・最頻) と長さの範囲を出す
+#[test]
+fn hard_techno_early_drop() {
+    let n = 60;
+    let mut firsts = vec![];
+    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+    for seed in 1..=n {
+        let s = generate(Genre::HardTechno, seed, &Options::default());
+        firsts.push(sections(&s).1);
+        let sec = s.bars as f64 * 240.0 / s.tempo[0].bpm;
+        (lo, hi) = (lo.min(sec), hi.max(sec));
+    }
+    let at17 = firsts.iter().filter(|&&b| b == 17).count() as f64 / n as f64;
+    let mean = firsts.iter().sum::<u32>() as f64 / n as f64;
+    let mut hist = std::collections::BTreeMap::new();
+    for b in &firsts {
+        *hist.entry(*b).or_insert(0) += 1;
+    }
+    let mode = hist.iter().rev().max_by_key(|x| x.1).unwrap().0;
+    println!(
+        "最初のドロップ: 17 小節目 {at17:.2}、平均 {mean:.1}、最頻 {mode} {hist:?}、長さ {lo:.0}〜{hi:.0} 秒"
+    );
+    assert!(
+        (0.4..=0.6).contains(&at17),
+        "17 小節目の最初のドロップ {at17:.2}"
+    );
+}
