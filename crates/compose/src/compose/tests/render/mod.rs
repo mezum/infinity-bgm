@@ -12,6 +12,7 @@ mod genre {
     mod electro_house;
     mod euphoric;
     mod french_house;
+    mod future_bass;
     mod future_house;
     mod happy_hardcore;
     mod jcore;
