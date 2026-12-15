@@ -140,6 +140,8 @@ struct Params {
     pw_steps: u32,
     /// オシレータの波形の量子化のビット数 (0 = 掛けない)
     osc_bits: u32,
+    /// 音量のエンベロープの量子化のビット数 (0 = 掛けない)
+    env_bits: u32,
     unison: u32,
     sub_wave: usize,
     voices: u32,
@@ -296,6 +298,8 @@ fn synth_params() -> &'static [ParamDesc] {
         }));
         // 波形の量子化 (並びの末尾。既存の番号を動かさない)
         v.push(int("osc_bits", 0));
+        // 音量のエンベロープの量子化 (同じく末尾)
+        v.push(int("env_bits", 0));
         v
     });
     &D
@@ -350,6 +354,7 @@ impl Params {
             osc: pick(m, "osc", WAVES)?,
             pw_steps: count("pw_steps")?,
             osc_bits: count("osc_bits")?,
+            env_bits: count("env_bits")?,
             unison: count("unison")?,
             sub_wave: pick(m, "sub_wave", WAVES)?,
             voices: count("voices")?,
@@ -422,6 +427,16 @@ fn quantize(x: &mut [f32], bits: u32) {
     }
     let q = (1u32 << (bits.min(24) - 1)) as f32;
     x.iter_mut().for_each(|v| *v = (*v * q).round() / q);
+}
+
+/// 音量のエンベロープの値 (0〜1) を bits ビットの階段 (`round(e * (2^bits − 1)) / (2^bits − 1)`。4 で 16 段) にする。
+/// 段の変わり目は均さない (2A03 の音量レジスタ風)。0 なら値を変えない
+fn env_quantize(e: f32, bits: u32) -> f32 {
+    if bits == 0 {
+        return e;
+    }
+    let q = ((1u32 << bits.min(24)) - 1) as f32;
+    (e * q).round() / q
 }
 
 /// 組み込みのシンセ (譜面の `inst: {type: synth}`)
@@ -675,7 +690,7 @@ impl Instrument for Synth {
                 if self.env2 {
                     v.env2.next(&self.env2_c);
                 }
-                vb.amp[m] = v.amp.next(&c) * v.vel;
+                vb.amp[m] = env_quantize(v.amp.next(&c), p.env_bits) * v.vel;
                 v.t += 1;
                 m += 1;
                 if v.amp.stage == Stage::Idle {
@@ -1266,5 +1281,42 @@ mod tests {
         let n4 = levels(4);
         assert!((15..=17).contains(&n4), "4 bit: {n4} 段");
         assert!(levels(0) > 200);
+    }
+
+    /// env_bits: 既定 (0) は値を変えない。4 bit では減衰・余韻の音量の値が 16 種類以下 (0〜15 の段)
+    #[test]
+    fn env_bits_quantizes_amp_envelope() {
+        assert_eq!(map(&[]).int("env_bits").unwrap(), 0);
+        let c = EnvC::new(0.001, 0.12, 0.5, 0.04, SR, false);
+        let mut e = Env::default();
+        e.trigger();
+        let mut raw = vec![];
+        for i in 0..24_000 {
+            if i == 12_000 {
+                e.release();
+            }
+            raw.push(e.next(&c));
+        }
+        assert!(
+            raw.iter()
+                .all(|&x| env_quantize(x, 0).to_bits() == x.to_bits())
+        );
+        let mut q: Vec<u32> = raw.iter().map(|&x| env_quantize(x, 4).to_bits()).collect();
+        q.sort();
+        q.dedup();
+        assert!(q.len() <= 16 && q.len() >= 10, "4 bit: {} 種類", q.len());
+        // シンセを通しても効く (0 と 4 で出力が変わる)
+        let m = |bits: i64| {
+            map(&[
+                ("osc", text("pulse")),
+                ("decay", Value::Num(0.12)),
+                ("sustain", Value::Num(0.5)),
+                ("env_bits", Value::Int(bits)),
+            ])
+        };
+        assert_ne!(
+            play(&m(0), 120.0, 12_000, &[CTRL]),
+            play(&m(4), 120.0, 12_000, &[CTRL])
+        );
     }
 }
