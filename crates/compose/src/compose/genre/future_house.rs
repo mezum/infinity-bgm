@@ -242,7 +242,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     arrange: ArrangeDef {
         house: false,
-        // ビルドはスネアロールとライザーに場所を空ける
+        // ビルドはスネアロールとライザーに場所を空ける。主旋律の断片を詰める鍵盤は中央へ (`mixed`)
         build_arp: false,
         fall: true,
         bridge_arp: false,
@@ -268,6 +268,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         drop: Some(drop),
+        mixed: Some(mixed),
         ..Hooks::NONE
     },
     // ヴァースは 8 分裏・2 小節の押し、ドロップは元のまま・付点 8 分 (ミッドベースの隙間に短く)。食いを多めに (ハウスのピアノ)
@@ -297,6 +298,46 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     b.hold("chords", "filter.cutoff", s.at, 1800.0);
 }
 
+/// ミックスの後 (`Hooks::mixed`): ビルドで主旋律の断片を詰める鍵盤を中央に寄せ、ビルドの後に元のパンへ戻す。
+/// 共通のパン (`sound::stereo`) は鍵盤を片側 (-0.55) に置き、ブレイクだけ中央にする。ピアノのブレイクの直後のビルドで
+/// 大きな鍵盤のロールが片側に寄ると、セクションの左右の差が 3〜6 dB になった (seed 2 のビルド)
+fn mixed(b: &mut Builder, p: &Plan) {
+    use crate::score::SectionKind as K;
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys") else {
+        return;
+    };
+    let side = t.pan;
+    let last = p.secs.last().map_or(0, |x| x.end());
+    let builds: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|x| x.kind() == K::Build)
+        .map(|x| (x.at, x.end()))
+        .filter(|&(a, e)| {
+            t.clips
+                .iter()
+                .any(|c| c.param.is_none() && (a..e).contains(&c.at.bar))
+        })
+        .collect();
+    // ビルドの頭の既存のパン (ブレイクの終わりで片側へ戻す hold) は置き換える。終わりに既存のパン (次のブレイクの中央) があればそのまま
+    let pan_at = |t: &crate::score::Track, bar: u32| {
+        t.clips
+            .iter()
+            .any(|c| c.param.as_deref() == Some("pan") && c.at.bar == bar)
+    };
+    let ends: Vec<bool> = builds.iter().map(|&(_, e)| pan_at(t, e)).collect();
+    for &(a, _) in &builds {
+        t.clips
+            .retain(|c| !(c.param.as_deref() == Some("pan") && c.at.bar == a));
+    }
+    for ((a, e), has) in builds.into_iter().zip(ends) {
+        b.hold("keys", "pan", a, 0.0);
+        if e < last && !has {
+            b.hold("keys", "pan", e, side);
+        }
+    }
+}
+
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "future-house-sound");
@@ -309,7 +350,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             adsr(s, 0.003, 0.18, 0.75, 0.05);
             s.filter.cutoff = 160.0;
         }),
-        0.26,
+        0.23,
         0.0,
         vec![fx!(Eq { hp: 30.0 }), sidechain(9.0, 8.0, 1.0, 90.0)],
         (Follow::Root, -2),
@@ -366,7 +407,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mix: 0.18,
                 lowcut: 500.0
             }),
-            fx!(Width { amount: 1.5 }),
+            fx!(Width { amount: 1.8 }),
         ],
         (Follow::Chord, 0),
     );
@@ -438,9 +479,10 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mix: 0.07,
                 lowcut: 600.0
             }),
+            // 薄いホールで横を作る (主役は中央のまま。曲全体の S/M)
             fx!(Reverb {
-                size: 0.6,
-                mix: 0.18,
+                size: 0.7,
+                mix: 0.3,
                 predelay: 15.0,
                 lowcut: 400.0,
                 highcut: 8000.0
@@ -470,7 +512,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    let (keys_p, keys_g) = *alt.pick(&[(Preset::HousePiano, 1.0), (Preset::BigroomPluck, 0.9)]);
+    let (keys_p, keys_g) = *alt.pick(&[(Preset::HousePiano, 0.6), (Preset::BigroomPluck, 0.9)]);
     // 鍵盤 (ブレイクの和音・ヴァースの予告): ハウスのピアノ / 明るいプラック
     b.track(
         "keys",
@@ -486,11 +528,13 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2: 2.5,
                 mid2_freq: 2500.0
             }),
+            // ピンポンにしない (疎なピアノの和音・ビルドの詰めでは最初のこだまの側に寄る。seed 2 のビルドで L−R +6 dB)
             fx!(Delay {
                 time: 0.75,
                 feedback: 0.3,
                 mix: 0.18,
-                lowcut: 400.0
+                lowcut: 400.0,
+                pingpong: false
             }),
             fx!(Reverb {
                 size: 0.75,
@@ -499,7 +543,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 lowcut: 300.0,
                 highcut: 9000.0
             }),
-            fx!(Width { amount: 1.4 }),
+            fx!(Width { amount: 1.6 }),
         ],
         (Follow::None, lo),
     );
