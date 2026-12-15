@@ -743,7 +743,7 @@ rising 以外の 1 つの型が 3 割以下、転調しない全てのビルド�
 
 ## 11. 明るさの設定 (要望: 明るさ・暗さを 5 段階くらいで設定したい)
 
-GUI の設定「明るさ」と CLI の `--mood` (`play` / `gui` / `generate`) で、おまかせ (既定) か 5 段階 (1 とても暗い 〜 5 とても明るい)
+GUI の設定「明るさ」と CLI の `--mood` (`play` / `gui` / `generate`) で、おまかせ (既定) か 5 段階 (-2 とても暗い 〜 +2 とても明るい)
 を選ぶ。設定は次に作曲する曲から効く (再生中の曲と、作曲済み・レンダリング中の次の曲は変えない)。コードは `compose::mood_scales`・
 `lean`・`tilt`・`choose` と `harmony::colorize` の `mood_weight`・`no_minor_iv`。指標は docs/metrics.md 6 章。
 
