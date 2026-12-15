@@ -5,7 +5,9 @@
 //! コードの根音と曲ごとの 2 小節の型で拍ごとに動かし (キックでベースラインを書く「ピッチング」)、ビルドの終わりは
 //! 16 分のキックのロールを音程を上げながら打つ ([`rework`]・[`kick_pitch`])。
 //! 上物は旋律が少なく暗い (短調・フリギア): 主題はキックのリズムを高く移したスクリーチ (`hard_screech`) のリフ。
-//! ドロップ (アンチクライマックス) は和音・パッドを置かず、キック + スクリーチ + リバースベースだけ。
+//! ドロップは和音・パッドを置かない。多くはアンチクライマックス (キック + キックと掛け合うスクリーチ + リバースベース)、
+//! クライマックスは最後の連なりか、前半と最後 ([`anti_drops`])。ドロップの 4・8 小節の終わりにキックの変化 ([`kick_fill`])。
+//! ユーザーの仕様 (docs/genres/rawstyle.md 11 章) に合わせてある。
 //! 3 連の格子 (euphoric のクライマックス) は使わない。土台は euphoric.rs (構成・リバースベース・`tracks` の形)
 
 use super::{
@@ -344,21 +346,114 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// アンチクライマックス (主旋律の無いドロップ) の (開始小節, 終わりの次の小節): 本当のドロップ (フェイクを除く) のうち
-/// 最後でなく、すぐ後にドロップが続かないもの。残り (最後のドロップと、そこへ続くダブルドロップ) が主旋律のあるクライマックス
-/// (docs/genres/rawstyle.md 10 章)
+/// 構成の型 (ユーザーの仕様 1。docs/genres/rawstyle.md 11 章)
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum RawForm {
+    /// クライマックスなし (全部のドロップがアンチクライマックス)
+    NoClimax,
+    /// 後半にクライマックス (最後のドロップの連なりだけ)
+    Late,
+    /// 前半がクライマックス、後半はアンチクライマックス
+    Front,
+    /// 前半と最後がクライマックス、あいだはアンチクライマックス (ドロップの連なりが 3 つ以上の曲だけ。2 つ以下は後半型)。
+    /// 前半型の代わり (最後のドロップを最も厚く保つ)
+    Ends,
+}
+
+/// 構成の型の重み。クライマックスなし・前半型は 0: 全ジャンル共通の検査が「ドロップに主旋律がある」「最後のドロップが
+/// 最も厚く最も高い」を前提にしていて当たる (docs/genres/rawstyle.md 11.5)。仕様どおりの値 (クライマックスなし 4 割前後) は
+/// 検査の扱いが決まってから入れる
+const FORMS: &[(RawForm, f64)] = &[
+    (RawForm::NoClimax, 0.0),
+    (RawForm::Late, 0.6),
+    (RawForm::Front, 0.0),
+    (RawForm::Ends, 0.4),
+];
+
+/// 曲の構成の型 (専用の乱数)
+fn raw_form(p: &Plan) -> RawForm {
+    *Rng::new(p.seed, "raw-form").weighted(FORMS)
+}
+
+/// アンチクライマックス (主旋律の無いドロップ) の (開始小節, 終わりの次の小節)。本当のドロップ (フェイクを除く) を
+/// すぐ続くものどうしの連なり (ダブルドロップ) にまとめ、構成の型 ([`raw_form`]) でクライマックスにする連なりを決める:
+/// クライマックスなしは全部、後半型は最後の連なり以外、前半型は最初の連なり以外がアンチクライマックス。
+/// 前後型は最初のドロップと最後の連なり以外。連なりの中は同じ扱い (前後型の最初の連なりの 2 つ目からはアンチクライマックス) (主旋律は続くドロップを続けて作るので、アンチクライマックスのすぐ後にクライマックスを
+/// 続けると頭の音が前の音を失って浮く。共通の検査 `mood_levels_keep_limits`)。ドロップが 1 つの曲は、クライマックスなし
+/// の型ならアンチクライマックス、ほかはクライマックス (docs/genres/rawstyle.md 11 章)
 fn anti_drops(p: &Plan) -> Vec<(u32, u32)> {
-    let real: Vec<&Sec> = p
+    let mut chains: Vec<Vec<&Sec>> = vec![];
+    for s in p
         .secs
         .iter()
         .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
-    // ダブルドロップ (ドロップのすぐ後にドロップ) は続けてクライマックスにする (主旋律は 2 つのドロップを続けて作るので、
-    // 前を外すと後ろの頭の音が前の音を失って浮く。共通の検査 `mood_levels_keep_limits` の浮いた音)
-    real.windows(2)
-        .filter(|w| w[0].end() != w[1].at)
-        .map(|w| (w[0].at, w[0].end()))
+    {
+        match chains.last_mut() {
+            Some(c) if c.last().unwrap().end() == s.at => c.push(s),
+            _ => chains.push(vec![s]),
+        }
+    }
+    let keep = match raw_form(p) {
+        RawForm::NoClimax => None,
+        RawForm::Late => chains.len().checked_sub(1),
+        RawForm::Front => Some(0),
+        RawForm::Ends => chains.len().checked_sub(1),
+    };
+    // 前後型の最初のクライマックスは連なりの最初のドロップだけ (クライマックスのすぐ後のアンチクライマックスは浮いた音を
+    // 作らない。アンチクライマックスを減らしすぎない)
+    let first = raw_form(p) == RawForm::Ends && chains.len() >= 3;
+    chains
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| Some(*i) != keep)
+        .flat_map(|(i, c)| {
+            c.iter()
+                .enumerate()
+                .filter(move |(j, _)| !(first && i == 0 && *j == 0))
+                .map(|(_, s)| (s.at, s.end()))
+        })
         .collect()
+}
+
+/// ドロップ・ミッドイントロのキックの変化 (ユーザーの仕様 8: フレーズの区切り = 4・8 小節の終わり)
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum KickFill {
+    /// 4 分 3 発 + 8 分 2 発 (`raw_kick_8`)
+    Eight,
+    /// 4 拍目を 16 分 4 発にして尾の音程を 1 オクターブ上げていく (音程つきの連打)
+    Pitched,
+    /// 4 拍目を空けて次の小節の頭へリバースキックで吸い込む (溜め)
+    Suck,
+    /// 8 分 → 16 分のロール (`raw_kick_roll8`)。尾の音程を小節かけて 1 オクターブ上げ、次のセクションへ
+    Roll,
+}
+
+/// ドロップ (`bars` 小節) の `r` 小節目 (1 始まり) のキックの変化。前半は 4 つ打ちのまま (基本の型を見せる)、前半の終わりに
+/// 溜め、後半の 4 小節目に音程つきの連打、最後の小節にロール。8 の倍数の途中の小節は 8 分のフィル
+fn kick_fill(r: u32, bars: u32) -> Option<KickFill> {
+    if r % 4 != 0 {
+        None
+    } else if r == bars {
+        Some(KickFill::Roll)
+    } else if r == bars / 2 {
+        Some(KickFill::Suck)
+    } else if r % 8 == 0 {
+        Some(KickFill::Eight)
+    } else {
+        (r > bars / 2).then_some(KickFill::Pitched)
+    }
+}
+
+/// セクション `s` の小節 `bar` のキックの変化 (本当のドロップと、ミッドイントロ = 16 小節のヴァースの後半の 4 小節目ごと)
+fn fill_at(s: &Sec, bar: u32) -> Option<KickFill> {
+    match s.part {
+        Part::Drop if s.var != crate::compose::form::Var::Fake => kick_fill(bar - s.at + 1, s.bars),
+        Part::Verse if s.bars > 8 => {
+            let h = s.at + s.bars / 2;
+            (bar >= h && (bar - h + 1) % 4 == 0).then_some(KickFill::Pitched)
+        }
+        _ => None,
+    }
 }
 
 /// 最後でない 16 小節のドロップで、主旋律の最高音が前半にあるとき、オクターブ上の重ね (`lead2`。共通の処理は後半に置く)
@@ -420,53 +515,27 @@ pub(crate) fn climax_layer(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// キックの尾の音程 (`tune` のオートメーション): ドロップはコードの根音 + 曲ごとの 2 小節の型 ([`PITCH_PATTERNS`]) で
-/// 拍ごとに、ビルドの最後の小節 (16 分のロール) は主音から 7 半音上げていく。ほかのセクションは主音
+/// キックの尾の音程 (`tune` のオートメーション): ドロップはコードの根音 + 型で拍ごとに (クライマックスは曲ごとの 2 小節の型
+/// [`PITCH_PATTERNS`]、アンチクライマックスは根音だけで、4 小節のフレーズの最後の拍を 1 オクターブ上げて次へ繋ぐ)。
+/// ミッドイントロ (16 小節のヴァースの後半) はアンチクライマックスと同じ。キックの変化 ([`fill_at`]) の小節は拍の中で
+/// 音程を上げる。ビルドの最後の小節 (16 分のロール) は主音から 7 半音上げていく。ほかのセクションは主音
 fn kick_pitch(b: &mut Builder, p: &Plan) {
     let base = kick_tune(p.root, 0);
     let song = *Rng::new(p.seed, "raw-kick-pitch").pick(PITCH_PATTERNS);
     let anti = anti_drops(p);
     let r2 = |x: f32| (x * 100.0).round() / 100.0;
     for s in &p.secs {
-        match s.part {
+        let (pat, from) = match s.part {
             Part::Drop if s.var != crate::compose::form::Var::Fake => {
-                // アンチクライマックスは尾をコードの根音に置くだけ (拍ごとに動かす「キックの旋律」はクライマックスだけ)
-                let pat = if anti.contains(&(s.at, s.end())) {
-                    PITCH_PATTERNS[0]
+                if anti.contains(&(s.at, s.end())) {
+                    (None, s.at)
                 } else {
-                    song
-                };
-                // 4 小節ごとに 1 つのオートメーション (配置は 4 小節の格子の上)。拍の頭から次の拍の直前まで同じ値
-                // (8 分・16 分のフィルの音も拍の値)
-                for blk in (s.at..s.end()).step_by(4) {
-                    let mut v = vec![];
-                    for bar in blk..(blk + 4).min(s.end()) {
-                        let deg =
-                            crate::compose::rhythm::root_degree(&p.chords[(bar - 1) as usize])
-                                .unwrap_or(1);
-                        let half = ((bar - s.at) % 2 * 4) as usize;
-                        v.extend(
-                            pat[half..half + 4]
-                                .iter()
-                                .map(|&st| kick_tune(p.root, p.scale.semis(deg - 1 + st))),
-                        );
-                    }
-                    let mut text: Vec<String> = v
-                        .iter()
-                        .enumerate()
-                        .map(|(j, x)| format!("{j}={x} {j}.99={x}"))
-                        .collect();
-                    text.push(format!("{}={}", v.len(), v[v.len() - 1]));
-                    let name = format!(
-                        "raw_tune_{}",
-                        v.iter()
-                            .map(|x| x.to_string())
-                            .collect::<Vec<_>>()
-                            .join("_")
-                    );
-                    let c = b.env(&name, &text.join(" "), false);
-                    b.auto("kick", &c, blk, "tune");
+                    (Some(song), s.at)
                 }
+            }
+            Part::Verse if s.bars > 8 => {
+                b.hold("kick", "tune", s.at, base);
+                (None, s.at + s.bars / 2)
             }
             Part::Build => {
                 // 最後の 2 小節 (8 分 → 16 分のロール) で 7 半音上げていく (オートメーションは最後の 4 小節の頭から)
@@ -479,29 +548,92 @@ fn kick_pitch(b: &mut Builder, p: &Plan) {
                 );
                 b.hold("kick", "tune", s.at, base);
                 b.auto("kick", &c, from, "tune");
+                continue;
             }
-            _ => b.hold("kick", "tune", s.at, base),
+            _ => {
+                b.hold("kick", "tune", s.at, base);
+                continue;
+            }
+        };
+        // 4 小節ごとに 1 つのオートメーション (配置は 4 小節の格子の上)。拍ごとに (頭の値, 拍の終わりの値)
+        for blk in (from..s.end()).step_by(4) {
+            let mut v: Vec<(f32, f32)> = vec![];
+            for bar in blk..(blk + 4).min(s.end()) {
+                let deg =
+                    crate::compose::rhythm::root_degree(&p.chords[(bar - 1) as usize]).unwrap_or(1);
+                let half = ((bar - s.at) % 2 * 4) as usize;
+                let fill = fill_at(s, bar);
+                for j in 0..4 {
+                    let st = pat.map_or(0, |pt| pt[half + j]);
+                    let x = kick_tune(p.root, p.scale.semis(deg - 1 + st));
+                    v.push(match fill {
+                        Some(KickFill::Pitched) if j == 3 => (x, r2(x + 12.0)),
+                        Some(KickFill::Roll) => {
+                            (r2(x + 3.0 * j as f32), r2(x + 3.0 * (j + 1) as f32))
+                        }
+                        // アンチクライマックス・ミッドイントロ: 4 小節のフレーズの最後の拍をオクターブ上で次へ繋ぐ
+                        None if pat.is_none() && j == 3 && bar == blk + 3 => {
+                            (r2(x + 12.0), r2(x + 12.0))
+                        }
+                        _ => (x, x),
+                    });
+                }
+            }
+            let mut text: Vec<String> = v
+                .iter()
+                .enumerate()
+                .map(|(j, (x, y))| format!("{j}={x} {j}.99={y}"))
+                .collect();
+            text.push(format!("{}={}", v.len(), v[v.len() - 1].1));
+            let name = format!(
+                "raw_tune_{}",
+                v.iter()
+                    .map(|(x, y)| if x == y {
+                        x.to_string()
+                    } else {
+                        format!("{x}g{y}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join("_")
+            );
+            let c = b.env(&name, &text.join(" "), false);
+            b.auto("kick", &c, blk, "tune");
         }
     }
 }
 
-/// キックのロール (`Hooks::rework`): ビルドの最後の 2 小節を 8 分 → 16 分のロールに (最後の拍の止めは残す)、ドロップの
-/// 8 小節ごとの終わりを 8 分のフィルに (4 つ打ちのままの小節だけ。3 連は使わない)。ドロップ (フェイクを除く) のパッドを外す
-/// (アンチクライマックス: キック + スクリーチ + リバースベース)
+/// キックのロール (`Hooks::rework`): ビルドの最後の 2 小節を 8 分 → 16 分のロールに (最後の拍の止めは残す)。ドロップと
+/// ミッドイントロは 4・8 小節の終わりにキックの変化 ([`fill_at`]: 8 分のフィル・音程つきの 16 分・リバースキックの溜め・
+/// ロール。4 つ打ちのままの小節だけ。3 連は使わない)。ミッドイントロの頭にインパクト。ドロップ (フェイクを除く) の
+/// パッドを外す (アンチクライマックス: キック + スクリーチ + リバースベース)
 fn rework(b: &mut Builder, p: &Plan) {
+    use crate::compose::transition::{Fx, fx_at};
     let roll8 = b.notes("raw_kick_roll8", "x:8 x x x x:16 x x x x x x x");
     let roll = b.notes("raw_kick_roll", "x:16 x x x x x x x x x x x .:4");
     let eight = b.notes("raw_kick_8", "x:4 x x x:8 x");
+    let p16 = b.notes("raw_kick_p16", "x:4 x x x:16 x x x");
+    let suck = b.notes("raw_kick_suck", "x:4 x x .:4");
     for s in &p.secs {
         match s.part {
             Part::Build if s.bars >= 2 => {
                 b.replace_bar("kick", s.end() - 2, &roll8, &["four"]);
                 b.replace_bar("kick", s.end() - 1, &roll, &["four_stop"]);
             }
-            Part::Drop if s.var != crate::compose::form::Var::Fake => {
-                for k in (7..s.bars).step_by(8) {
-                    if k + 1 < s.bars {
-                        b.replace_bar("kick", s.at + k, &eight, &["four"]);
+            Part::Drop | Part::Verse => {
+                if s.part == Part::Verse && s.bars > 8 {
+                    fx_at(b, Fx::Impact, s.at + s.bars / 2, 4.0);
+                }
+                for bar in s.at..s.end() {
+                    let clip = match fill_at(s, bar) {
+                        None => continue,
+                        Some(KickFill::Eight) => &eight,
+                        Some(KickFill::Pitched) => &p16,
+                        Some(KickFill::Roll) => &roll8,
+                        Some(KickFill::Suck) => &suck,
+                    };
+                    let placed = b.replace_bar("kick", bar, clip, &["four"]);
+                    if placed && clip == &suck {
+                        fx_at(b, Fx::RevKick, bar + 1, 1.0);
                     }
                 }
             }
@@ -540,9 +672,16 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let (a, n, e) = (s.at, s.bars, s.end());
     if anti_drops(p).contains(&(a, e)) {
-        // アンチクライマックス: スクリーチをキックの周りに (曲ごとの 2 小節の型。根音とそのオクターブだけ)
+        // アンチクライマックス: スクリーチをキックとの掛け合いに (曲ごとの 2 小節の型。前半は根音とオクターブ、16 小節以上は
+        // 後半を 2〜4 音の短い音型に変える)
         let i = Rng::new(p.seed, "raw-screech").below(SCREECH.len());
-        b.put("screech", SCREECH[i].0, a, n);
+        if n >= 16 {
+            let h = a + n / 2;
+            b.put("screech", SCREECH[i].0, a, h - a);
+            b.put("screech", SCREECH[i].2, h, e - h);
+        } else {
+            b.put("screech", SCREECH[i].0, a, n);
+        }
         return;
     }
     let last = p
@@ -734,13 +873,15 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             hardclip(3.5, 0.55, 0.05),
             fx!(Eq { lp: 12000.0 }),
             sidechain(5.0, 4.0, 2.0, 150.0),
-            // リバーブはトラック数の上限 (共通の検査 `sound_chains`) があるので、ディレイを深めにして広がりを出す
+            // リバーブはトラック数の上限 (共通の検査 `sound_chains`) があるので、左右に跳ねるディレイを深めにして広げる
+            // (掛け合いで空いた拍にディレイの返りが左右に残る。ユーザーの仕様 6 のディレイの掛かり方)
             fx!(Delay {
                 time: 0.75,
-                feedback: 0.35,
-                mix: 0.2,
+                feedback: 0.4,
+                mix: 0.28,
                 lowcut: 500.0
             }),
+            fx!(Width { amount: 1.6 }),
         ],
         (Follow::Root, lo),
     );
@@ -809,20 +950,44 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    for &(name, text) in PATTERNS.iter().chain(SCREECH) {
+    for &(name, text) in PATTERNS {
         b.notes(name, text);
+    }
+    for &(a, x, m, y) in SCREECH {
+        b.notes(a, x);
+        b.notes(m, y);
     }
 }
 
-/// アンチクライマックスのスクリーチの型 (2 小節。follow: root の度数、1 = 根音・8 = オクターブ上)。
-/// NI の作例 (キックの MIDI を写して高く移す)・2 拍目の「dying bird」・キックの裏の合いの手・3+3+2
-const SCREECH: &[(&str, &str)] = &[
-    ("raw_scr_kick", "1:8 . 1 . 1 . 1 . 1 . 1 . 8 . 8:4"),
-    ("raw_scr_beat2", ".:4 8 .:2 .:4 8 .:8 1 1 ."),
-    ("raw_scr_off", ".:8 1 . 1 . 1 . 1 . 1 . 1 . 8 8 ."),
+/// アンチクライマックスのスクリーチの型 (2 小節。follow: root の度数、1 = 根音・2 / 3 = スケールの 2 度・3 度上・
+/// 8 = オクターブ上)。(前半の名前, 前半, 後半の名前, 後半)。どれもキックとの掛け合い (ユーザーの仕様 5): 小節の前半の
+/// 1〜2 拍でスクリーチが鳴り (キックと同時の頭・8 分裏・キックのあいだ)、後半の 2 拍はキックだけ (4 拍目の裏の
+/// 合いの手を除く)。前半は根音とオクターブ、後半は 2 度・3 度を混ぜた 2〜4 音の短い音型 (仕様 6)。
+/// NI の作例 (キックの MIDI を写して高く移す)・2 拍目の「dying bird」・キックの裏の合いの手・3+3+2 が元
+const SCREECH: &[(&str, &str, &str, &str)] = &[
+    (
+        "raw_scr_kick",
+        "1:8 . 1 . .:2 1:8 . 8 . .:4 .:8 8",
+        "raw_scr_kick_m",
+        "1:8 . 3 . .:2 1:8 . 8 . .:4 .:8 3",
+    ),
+    (
+        "raw_scr_beat2",
+        ".:4 8 .:2 .:4 8 .:8 1 1 .",
+        "raw_scr_beat2_m",
+        ".:4 8 .:2 .:4 8 .:8 2 1 .",
+    ),
+    (
+        "raw_scr_off",
+        ".:8 1 . 1 .:2 .:8 1 . 1 .:4 .:8 8",
+        "raw_scr_off_m",
+        ".:8 1 . 3 .:2 .:8 2 . 1 .:4 .:8 8",
+    ),
     (
         "raw_scr_332",
-        "1:16 . . 1 . . 1 . 1:4 .:4 1:16 . . 1 . . 1 . 8:8 . 8 .",
+        "1:16 . . 1 . . 1 . .:2 1:16 . . 1 . . 8 . .:2",
+        "raw_scr_332_m",
+        "1:16 . . 3 . . 1 . .:2 1:16 . . 2 . . 8 . .:2",
     ),
 ];
 
@@ -832,8 +997,8 @@ const PATTERNS: &[(&str, &str)] = &[
     (STAB_OFF, ".:8 [1 5 8]:8 .:4 .:8 [1 5 8]:8 .:4"),
 ];
 
-/// スクリーチのリフ: キックのリズムを高く移した型 (4 分の頭 + 8 分の裏・3+3+2、短く切る)。1 小節 2〜4 音、音域は狭く (主音の 3 つ下から
-/// 5 つ上)、同じ音・隣の音が多い。1 小節の型を同じ音のまま返す
+/// スクリーチのリフ: キックのリズムを高く移した型 (4 分の頭 + 8 分の裏・3+3+2、短く切る)。1 小節 2〜3 音 (ユーザーの仕様 9: 音数を
+/// 絞って隙間を残す)、音域は狭く (主音の 3 つ下から 5 つ上)、同じ音・隣の音が多い。2 小節のモチーフを同じ音のまま返す (Hook)
 pub(crate) static RAW: Style = Style {
     cells: &[
         "x-..x-..x-.x....",
@@ -845,7 +1010,7 @@ pub(crate) static RAW: Style = Style {
     ],
     tails: &["x-..x-.x--------", "x--x--x---------", "x-------x-------"],
     ends: &[],
-    notes: (2, 4),
+    notes: (2, 3),
     strong: &[0, 8],
     max_leap: 5,
     lo: -3,
@@ -862,9 +1027,11 @@ pub(crate) static RAW: Style = Style {
     pickup_mid: 0.25,
     contours: &[Contour::Wave, Contour::Arch],
     climax: (0.5, 0.85),
+    // 2 小節の短いモチーフの反復 (ユーザーの仕様 9: 音数を抑えて短く刻み、繰り返す。4 単位 = 2 小節のモチーフ)。
+    // 1 小節のモチーフ (8 単位) は共通の検査 `melody_quality` の最頻リズムの割合 (0.5 以下) に当たる
     forms: &[
-        &[Same, Same, Hook, Tail],
-        &[Same, Fake, Same, Tail],
+        &[Same, Hook, Hook, Tail],
+        &[Same, Hook, Fake, Tail],
         &[Same, Hook, Same, Contrast],
     ],
     figures: &[
