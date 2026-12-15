@@ -408,6 +408,9 @@ patch_struct!(
         /// デューティ比の段階 (0 = 連続)。N なら変調後のデューティ比を 1/N 刻みに丸め、主オシレータの周期の頭で
         /// 切り替える (NES 風の段階的なデューティ切り替え。8 で 12.5 / 25 / 50 / 75 % を含む 1/8 刻み)
         pw_steps: u32 = 0,
+        /// オシレータの波形の量子化のビット数 (0 = 掛けない)。N なら主オシレータ・osc2・サブの出力をそれぞれ
+        /// (エンベロープ・フィルタの前、ボイスごとに) 2^N 段前後の階段にする (チップの DAC 風。折り返しは実機らしさとして許す)
+        osc_bits: u32 = 0,
         /// ユニゾン数 (1〜16)。saw + unison 7 程度で supersaw
         unison: u32 = 1,
         /// ユニゾンのデチューン幅 (半音、両端の差の半分)
@@ -2680,6 +2683,7 @@ pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
             "osc2" => text(p.osc2.name()),
             "sub_wave" => text(p.sub_wave.name()),
             "pw_steps" => Value::Int(p.pw_steps.into()),
+            "osc_bits" => Value::Int(p.osc_bits.into()),
             "unison" => Value::Int(p.unison.into()),
             "voices" => Value::Int(p.voices.into()),
             "arp" => text(
