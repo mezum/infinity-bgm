@@ -189,15 +189,38 @@ fn transition_text(t: Option<&TransitionInfo>, done: u64, skip_waiting: bool) ->
     }
 }
 
-/// 次の曲のレンダリング状況 (文, 進捗 0〜1)
-fn render_text(s: &Status) -> (String, f32) {
-    match (&s.rendering, &s.next) {
-        (Some((t, _, p)), _) => (
-            format!("レンダリング中 {:.0}% · {t}", p * 100.0),
+/// 「次の曲」のカードの下端の行とゲージ (文, 進捗 0〜1, つなぎか)。つなぎの最中 (橙) > レンダリング中 (紫) >
+/// つなぎの予定 (文だけ、ゲージは空) の順。次の曲待ちのループ延長・スキップ待ちはレンダリングの方に添える
+fn next_foot(s: &Status) -> (String, f32, bool) {
+    let t = s.transition.as_ref();
+    if s.stopped {
+        return ("停止中 (再生で新しい曲から始める)".into(), 0.0, false);
+    }
+    if let Some(t) = t.filter(|t| t.active && !t.waiting) {
+        let (text, p) = transition_text(Some(t), s.transitions, false);
+        return (format!("つなぎ: {text}"), p, true);
+    }
+    if let Some((_, _, p)) = &s.rendering {
+        let wait = if s.skip_waiting {
+            " · 届き次第スキップ"
+        } else if t.is_some_and(|t| t.waiting) {
+            " · ループで延長中"
+        } else {
+            ""
+        };
+        return (
+            format!("レンダリング中 {:.0}%{wait}", p * 100.0),
             quant(*p as f64, 100.0),
-        ),
-        (None, Some(_)) => ("レンダリング完了".into(), 1.0),
-        (None, None) => ("待機中".into(), 0.0),
+            false,
+        );
+    }
+    match (t, &s.next) {
+        (Some(_), _) => {
+            let (text, _) = transition_text(t, s.transitions, s.skip_waiting);
+            (format!("つなぎ: {text}"), 0.0, true)
+        }
+        (None, Some(_)) => ("準備完了".into(), 0.0, false),
+        (None, None) => ("作曲中".into(), 0.0, false),
     }
 }
 
@@ -611,9 +634,13 @@ impl TrackSignals {
 struct Sigs {
     cur: TrackSignals,
     next: TrackSignals,
-    render: Signal<(String, f32)>,
+    /// 「次の曲」のカードの下端 ([`next_foot`])
+    foot: Signal<(String, f32, bool)>,
+    /// つなぎの状態 (small な構成の A のカードに出す)
     transition: Signal<(String, f32)>,
     paused: Signal<bool>,
+    /// 完全停止中 ([`Command::Stop`])
+    stopped: Signal<bool>,
     queued: Signal<usize>,
     /// 出力先 ([`output_text`])
     output: Signal<String>,
@@ -654,9 +681,10 @@ impl Sigs {
         Sigs {
             cur: TrackSignals::new("(準備中)"),
             next: TrackSignals::new("(未定)"),
-            render: signal((String::new(), 0.0)),
+            foot: signal((String::new(), 0.0, false)),
             transition: signal((String::new(), 0.0)),
             paused: signal(false),
+            stopped: signal(false),
             queued: signal(0),
             output: signal(String::new()),
             load: signal(String::new()),
@@ -679,9 +707,15 @@ impl Sigs {
     }
 
     fn update_text(&self, s: &Status) {
-        self.cur.set(TrackView::new(s.current.as_ref(), "(準備中)"));
+        let empty = if s.stopped {
+            "停止中"
+        } else {
+            "(準備中)"
+        };
+        self.cur.set(TrackView::new(s.current.as_ref(), empty));
         // 次の曲がまだ無いとき: レンダリング中なら (譜面はできているので) 曲名とジャンル、それ以外は「未定」
         self.next.set(match (&s.next, &s.rendering) {
+            _ if s.stopped => TrackView::new(None, "-"),
             (None, Some((t, g, _))) => TrackView {
                 title: t.clone(),
                 genre: crate::compose::genre_label(*g).into(),
@@ -689,7 +723,7 @@ impl Sigs {
             },
             (n, _) => TrackView::new(n.as_ref(), "(未定)"),
         });
-        set_if(self.render, render_text(s));
+        set_if(self.foot, next_foot(s));
         set_if(
             self.transition,
             transition_text(s.transition.as_ref(), s.transitions, s.skip_waiting),
@@ -699,6 +733,7 @@ impl Sigs {
             s.skip_waiting || s.transition.is_some_and(|t| t.active || t.skip),
         );
         set_if(self.paused, s.paused);
+        set_if(self.stopped, s.stopped);
         set_if(self.queued, s.queued);
         set_if(
             self.latency,
@@ -771,14 +806,16 @@ fn poll(status: Rc<dyn Fn() -> Status>, s: Sigs, tick: u32) {
 struct Layout {
     /// 幅が狭い: カードを縦に積む
     narrow: bool,
-    /// 高さが低い: 次の曲のカード、設定のカード、凡例、カードの見出し、つなぎの進行バーを隠す
+    /// 高さが低い: 次の曲・次の曲の操作・設定のカード、カードの見出し (波形とメーターのは残す) を隠す
     compact: bool,
     /// 横長の細い帯: 左に曲名と操作、右に可視化を並べる (compact の隠し方も含む)
     strip: bool,
     /// strip の左の列の幅
     side: f32,
-    /// 設定のカード (楽曲・システム) と凡例を出す
+    /// 設定のカード (楽曲・システム) を出す
     settings: bool,
+    /// 開いている「波形とメーター」のカードを [`VIZ_MIN_H`] 以上にする (窓に収まるときだけ。[`viz_min_h`])
+    viz_min: bool,
     /// 文字・余白・全体波形の高さの倍率 (大きい窓で 1.25)
     zoom: f32,
 }
@@ -794,6 +831,7 @@ impl Layout {
             strip,
             side: if w < 640.0 { 200.0 } else { 300.0 },
             settings: !strip && !compact && h >= settings_h(w),
+            viz_min: !strip && !compact && h >= viz_min_h(w),
             zoom: if w >= 1400.0 && h >= 900.0 { 1.25 } else { 1.0 },
         }
     }
@@ -804,10 +842,11 @@ impl Layout {
     }
 }
 
-/// 設定のカードと凡例を出す窓の高さ。下段の操作のカード 4 枚は、幅が足りないと 2 枚ずつ 2 段、
+/// 設定のカードを出す窓の高さ。下段の操作のカード 4 枚は、幅が足りないと 2 枚ずつ 2 段、
 /// さらに狭いと 1 枚ずつ積む ([`CARD_BASIS`])。デッキのカード 2 枚は狭い窓 (narrow) で縦に積む。
 /// ジャンルは 1 行 (「選ぶ…」とまとめの表示。トグルはダイアログ [`genre_dialog`] に出す) なので、ジャンルの数に依らない。
-/// 拡大波形が 24 px 以上残る (テスト layout_follows_window_size)
+/// 「波形とメーター」のカードが [`VIZ_MIN_H`] 入る (テスト layout_follows_window_size)。
+/// 入る高さの実測 (凡例を外し最小の高さを付けた後): 幅 866 以上 533、720〜866 で 657、466〜720 で 786、420 で 910、400 で 1042
 fn settings_h(w: f32) -> f32 {
     // ponytail: 段の数ごとの実測の高さ。カードの中身を変えたらテストで測り直す
     let (pair0, pair1) = (
@@ -815,7 +854,7 @@ fn settings_h(w: f32) -> f32 {
         CARD_BASIS[2] + 8.0 + CARD_BASIS[3],
     );
     if w < pair0 + 20.0 {
-        // 操作のカードも 1 枚ずつ。凡例が 3 行に折り返す
+        // 操作のカードも 1 枚ずつ
         1092.0
     } else if w < 720.0 {
         836.0
@@ -823,8 +862,23 @@ fn settings_h(w: f32) -> f32 {
         // 操作のカードが 2 枚ずつ 2 段
         672.0
     } else {
-        // 拡大波形が 24 px 残るのは 534。その前に compact (560 未満) になる
+        // 入るのは 533。その前に compact (560 未満) になる
         560.0
+    }
+}
+
+/// 「波形とメーター」のカードを [`VIZ_MIN_H`] にしても下のカードが窓に収まる高さ (設定のカードを出さないとき。
+/// 出すときは [`settings_h`] の方が高い)。A・B を縦に積む狭い窓は高く要る。足りなければ最小を付けず、波形を縮める
+/// (テスト layout_follows_window_size)
+fn viz_min_h(w: f32) -> f32 {
+    // ponytail: 段の数ごとの実測の高さ (settings_h と同じく、カードの中身を変えたらテストで測り直す)
+    if w < CARD_BASIS[0] + 8.0 + CARD_BASIS[1] + 20.0 {
+        776.0
+    } else if w < 720.0 {
+        652.0
+    } else {
+        // compact (560 未満) より前に収まる (533)
+        0.0
     }
 }
 
@@ -862,7 +916,7 @@ fn hide_if_small(s: Style) -> Style {
 const BAR_BG: Color = rgb(0x262c36);
 
 /// 横向きの進行バー (アニメ無し)
-fn hbar(v: impl Fn() -> f32 + 'static, color: Color, h: f32) -> Div {
+fn hbar(v: impl Fn() -> f32 + 'static, color: impl Fn() -> Color + 'static, h: f32) -> Div {
     div()
         .w_full()
         .h(h)
@@ -872,8 +926,7 @@ fn hbar(v: impl Fn() -> f32 + 'static, color: Color, h: f32) -> Div {
         .child(
             div()
                 .h_full()
-                .bg(color)
-                .dyn_style(move |s| s.w(pct(v().clamp(0.0, 1.0) * 100.0))),
+                .dyn_style(move |s| s.bg(color()).w(pct(v().clamp(0.0, 1.0) * 100.0))),
         )
 }
 
@@ -1020,14 +1073,8 @@ fn help(body: &'static str, above: bool) -> Div {
         .child(show(move || open.get() == id, bubble))
 }
 
-/// 見出しの右に「?」を付けたカード
+/// 見出しの右に「?」を付けたカード。見出しは small な構成では隠し、余白も詰める
 fn section_help(title: &str, body: &'static str) -> Div {
-    section_with(title, Some(body), false)
-}
-
-/// カード。見出しは small な構成では隠し、余白も詰める。
-/// `above` は「?」の吹き出しを上に出す (上段の可視化のカード。下に出すと拡大波形に重なる)
-fn section_with(title: &str, body: Option<&'static str>, above: bool) -> Div {
     let head = div()
         .flex()
         .flex_row()
@@ -1044,10 +1091,7 @@ fn section_with(title: &str, body: Option<&'static str>, above: bool) -> Div {
                 })
                 .child(text(title.to_string())),
         );
-    let head = match body {
-        Some(b) => head.child(help(b, above)),
-        None => head,
-    };
+    let head = head.child(help(body, false));
     card()
         .gap(6.0)
         .p(10.0)
@@ -1321,7 +1365,7 @@ fn grab_frame(s: Sigs, i: usize, send: &Send, zoom: View) -> View {
         .into_view()
 }
 
-/// メーター + 2 デッキ + 凡例。余った高さはすべて波形とメーターが使う
+/// メーター + 2 デッキ。余った高さはすべて波形とメーターが使う
 fn viz_panel(s: Sigs, send: &Send) -> Div {
     div()
         .flex()
@@ -1353,12 +1397,6 @@ fn viz_panel(s: Sigs, send: &Send) -> Div {
                         .child(deck_panel(s, 0, send))
                         .child(deck_panel(s, 1, send)),
                 ),
-        )
-        .child(
-            note(
-                "メーター 暗 = peak / 明 = RMS (-60〜0 dB) · 波形 青 = 全体 / 橙 = 低域 · 上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション · 中央の白線 = 再生ヘッド · スペース + ドラッグで A をつかんで動かす · Shift + クリックで A の全体波形の位置へ飛ぶ",
-            )
-            .dyn_style(|st| if layout().settings { st } else { st.hidden() }),
         )
 }
 
@@ -1671,48 +1709,45 @@ fn controls_row(
         .into_view()
 }
 
-/// A: 再生中の曲と、つなぎの状態 (進行バーは small な構成では隠す)
+/// A: 再生中の曲。つなぎの状態は「次の曲」のカードの下端に出す (small な構成では次の曲のカードを隠すので、こちらに 1 行)
 fn now_card(s: Sigs) -> Div {
-    section_help(
-        "再生中",
-        "A: いま鳴っている曲。最後の行は次の曲へのつなぎの予定と進み具合",
-    )
-    .flex_1()
-    .child(
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(8.0)
-            .child(
-                line(move || s.cur.title.get(), 20.0)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .dyn_style(|st| {
-                        if layout().strip {
-                            st.text_size(16.0)
-                        } else {
-                            st
-                        }
-                    }),
-            )
-            .child(genre_badge(s.cur.genre)),
-    )
-    .child(
-        muted(move || join(s.cur.time.get(), "・", s.cur.tempo.get()))
-            .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
-    )
-    // そのほか (キー・明るさ・セクション) は次の段落に折り返して出す (右で切れないように)
-    .child(
-        wrap(
-            move || join(s.cur.meta.get(), " · ", s.cur.place.get()),
-            13.0,
+    section_help("再生中", "A: いま鳴っている曲")
+        .flex_1()
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(8.0)
+                .child(
+                    line(move || s.cur.title.get(), 20.0)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .dyn_style(|st| {
+                            if layout().strip {
+                                st.text_size(16.0)
+                            } else {
+                                st
+                            }
+                        }),
+                )
+                .child(genre_badge(s.cur.genre)),
         )
-        .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
-    )
-    .child(muted(move || {
-        format!("つなぎ: {}", s.transition.with(|t| t.0.clone()))
-    }))
-    .child(hbar(move || s.transition.with(|t| t.1), rgb(0xd29922), 4.0).dyn_style(hide_if_small))
+        .child(
+            muted(move || join(s.cur.time.get(), "・", s.cur.tempo.get()))
+                .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
+        )
+        // そのほか (キー・明るさ・セクション) は次の段落に折り返して出す (右で切れないように)
+        .child(
+            wrap(
+                move || join(s.cur.meta.get(), " · ", s.cur.place.get()),
+                13.0,
+            )
+            .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
+        )
+        .child(
+            muted(move || format!("つなぎ: {}", s.transition.with(|t| t.0.clone())))
+                .dyn_style(|st| if layout().small() { st } else { st.hidden() }),
+        )
 }
 
 /// 音量とミュート。ミュート中は音量 0 をエンジンに送り、スライダーの値 (`level`) は保つ。
@@ -1739,10 +1774,25 @@ impl Volume {
     }
 }
 
-/// 再生: 一時停止、ミュート、音量
+/// 再生: 停止・一時停止・スキップ、ミュート、音量
 fn play_card(s: Sigs, send: &Send, vol: Volume) -> Div {
     let volume = vol.level;
-    let (send1, send3, send5) = (send.clone(), send.clone(), send.clone());
+    let (send1, send2, send3, send5, send7) = (
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send.clone(),
+        send.clone(),
+    );
+    // 完全停止 (停止中は押せない)
+    let stop_all = icon_look(button(icon_char(icons::STOP)), icons::STOP, "停止")
+        .flex_none()
+        .disabled(move || s.stopped.get())
+        .on_click(move |_| {
+            s.stopped.set(true);
+            s.paused.set(true);
+            send7(Command::Stop);
+        });
     // アイコンだけ (再生 / 一時停止)。アイコンごとにフォントが違うので family も切り替える
     let (play, stop) = (icons::PLAY_ARROW, icons::PAUSE);
     let pause = icon_look(
@@ -1753,10 +1803,23 @@ fn play_card(s: Sigs, send: &Send, vol: Volume) -> Div {
     .w(56.0)
     .dyn_style(move |st| st.font_family(icon_family(if s.paused.get() { play } else { stop })))
     .on_click(move |_| {
+        // 停止中は再生 (新しい曲から始め直す)
         let p = !s.paused.get_untracked();
         s.paused.set(p);
+        if !p {
+            s.stopped.set(false);
+        }
         send1(Command::SetPaused(p));
     });
+    // トランジション中・スキップの予定があるとき・停止中は押せない (押しても無視される)
+    let skip = icon_look(
+        button(icon_char(icons::SKIP_NEXT)),
+        icons::SKIP_NEXT,
+        "スキップ",
+    )
+    .flex_none()
+    .disabled(move || s.busy.get() || s.stopped.get())
+    .on_click(move |_| send2(Command::Skip));
     let level = slider(
         Binding::new(
             move || volume.get(),
@@ -1792,9 +1855,17 @@ fn play_card(s: Sigs, send: &Send, vol: Volume) -> Div {
     });
     section_help(
         "再生",
-        "一時停止は曲も位置も止める。ミュート (M キー) は音だけを消し、再生・つなぎ・レンダリングは続く",
+        "停止は曲を止めて A・B を空にし、次の曲の作曲も止める (再生で新しい曲から)。一時停止は曲も位置も止める。スキップは次の小節頭から次の曲へつなぐ (つなぎ中は押せない)。ミュート (M キー) は音だけを消し、再生・つなぎ・レンダリングは続く",
     )
-        .child(div().flex().flex_row().gap(8.0).child(pause))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .gap(8.0)
+                .child(stop_all)
+                .child(pause)
+                .child(skip),
+        )
         .child(
             div()
                 .flex()
@@ -1811,21 +1882,11 @@ fn play_card(s: Sigs, send: &Send, vol: Volume) -> Div {
         )
 }
 
-/// 次の曲の操作: スキップ、譜面を開く (キューの曲数)、次のつなぎの種類。small な構成ではスキップだけ
+/// 次の曲の操作: 譜面を開く (キューの曲数)、次のつなぎの種類。small な構成では隠す
 fn next_ops_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> Div {
-    let (send2, send4, send6) = (send.clone(), send.clone(), send.clone());
-    // トランジション中・スキップの予定があるときは押せない (押しても無視される)
-    let skip = icon_look(
-        button(icon_char(icons::SKIP_NEXT)),
-        icons::SKIP_NEXT,
-        "スキップ",
-    )
-    .flex_none()
-    .disabled(move || s.busy.get())
-    .on_click(move |_| send2(Command::Skip));
+    let (send4, send6) = (send.clone(), send.clone());
     let open = icon_button(icons::FOLDER_OPEN, "譜面を開く…")
         .flex_none()
-        .dyn_style(hide_if_small)
         .on_click(move |_| {
             // UI スレッドで同期ダイアログ (開いている間も再生は別スレッドで続く)
             let picked = rfd::FileDialog::new()
@@ -1855,25 +1916,24 @@ fn next_ops_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> Di
     .whitespace_nowrap();
     section_help(
         "次の曲の操作",
-        "スキップは次の小節頭から次の曲へつなぐ (つなぎ中は押せない)。譜面を開くと YAML の譜面をキューに積み、作曲より先に流す",
+        "譜面を開くと YAML の譜面をキューに積み、作曲より先に流す (停止してもキューは残る)",
     )
+        .dyn_style(hide_if_small)
         .child(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(8.0)
-                .child(skip)
                 .child(open),
         )
-        .child(muted(move || format!("キュー {} 曲", s.queued.get())).dyn_style(hide_if_small))
+        .child(muted(move || format!("キュー {} 曲", s.queued.get())))
         .child(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(8.0)
-                .dyn_style(hide_if_small)
                 .child(line("つなぎ方", 12.0).flex_none())
                 .child(help(
                     "つなぎの種類を固定する。自動は毎回ランダム。テンポが離れているなど合わないときは別の種類に代わる",
@@ -1883,11 +1943,12 @@ fn next_ops_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> Di
         )
 }
 
-/// B: 次の曲と、そのレンダリングの状況
+/// B: 次の曲。下端の行とゲージは、レンダリング中 (紫) とつなぎの予定・最中 (橙) で差し替える ([`next_foot`])。
+/// 下端はカードの下に揃える (A のカードと同じ高さに伸びる)
 fn next_card(s: Sigs) -> Div {
     section_help(
         "次の曲",
-        "B: 次に流す曲。作曲とレンダリング (音の書き出し) が終わると、つなぎの準備ができる",
+        "B: 次に流す曲。下の行は、作曲とレンダリング (音の書き出し) の進み具合 (紫) と、つなぎが決まった後はつなぎ方と進み具合 (橙)",
     )
     .flex_1()
     .dyn_style(hide_if_small)
@@ -1903,49 +1964,88 @@ fn next_card(s: Sigs) -> Div {
     .child(muted(move || {
         join(s.next.tempo.get(), " · ", s.next.meta.get())
     }))
-    .child(muted(move || s.render.with(|r| r.0.clone())))
-    .child(hbar(move || s.render.with(|r| r.1), rgb(0x8957e5), 4.0))
+    .child(div().flex_1())
+    .child(muted(move || s.foot.with(|f| f.0.clone())))
+    .child(hbar(
+        move || s.foot.with(|f| f.1),
+        move || {
+            if s.foot.with(|f| f.2) {
+                rgb(0xf0883e)
+            } else {
+                rgb(0x8957e5)
+            }
+        },
+        4.0,
+    ))
 }
 
+/// 開いているときの「波形とメーター」のカードの最小の高さ (見出しを含む)。窓に収まらないときは付けない ([`Layout::viz_min`])
+const VIZ_MIN_H: f32 = 240.0;
+
+/// 上段の「波形とメーター」。見出し (左の三角と題) を押すと中身を畳む / 開く。畳んでいる間は描画も
+/// エンジン側のデッキ位置の記録も止める (`--no-viz` は畳んだ状態で始まる)。見出しは small な構成でも出す (畳む口なので)
 fn viz_card(s: Sigs, send: &Send) -> View {
     let send1 = send.clone();
-    let toggle = switch(Binding::new(
-        move || s.viz.get(),
-        move |on| {
-            s.viz.set(on);
-            send1(Command::SetVisualizer(on));
-        },
-    ));
-    section_with(
-        "可視化",
-        Some("上が A (再生中)、下が B (次の曲)。中央の白線が再生ヘッド。スペース + ドラッグで A を前後に動かし、Shift + クリックで A の全体波形の位置へ飛ぶ"),
-        true,
-    )
-        .min_h(0.0)
-        // 可視化 ON なら余った高さ (帯では幅) を全部使う
-        .dyn_style(move |st| if s.viz.get() { st.flex_1() } else { st })
+    let (open, closed) = (icons::ARROW_DROP_DOWN, icons::ARROW_RIGHT);
+    let arrow = move || if s.viz.get() { open } else { closed };
+    // 題と三角を 1 つのボタンに (「?」はその外なので押しても畳まない)
+    let fold = quiet_button("波形とメーター")
+        .flex_row_reverse()
+        .gap(2.0)
+        .pl(0.0)
+        .pr(4.0)
+        .py(0.0)
+        .text_size(11.0)
+        .font_weight(FontWeight::SEMIBOLD)
+        .dyn_style(|st| {
+            st.text_size(11.0 * layout().zoom)
+                .text_color(theme().text_muted)
+        })
         .child(
             div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(8.0)
+                .size(16.0)
                 .flex_none()
-                .child(toggle)
-                .child(line(
-                    move || {
-                        let l = layout();
-                        if !s.viz.get() {
-                            "OFF (計算も停止)"
-                        } else if l.narrow || l.small() {
-                            "ON (30 Hz)"
-                        } else {
-                            "ON (30 Hz) · A = 再生中 / B = 次の曲。B は A の OUT と同時に IN が中央に来る位置で流れる"
-                        }
-                    },
-                    12.0,
-                )),
+                .text_size(16.0)
+                .line_height(LineHeight::Relative(1.0))
+                .select_none()
+                .font_family(icon_family(open))
+                .dyn_style(move |st| st.font_family(icon_family(arrow())))
+                .child(text(move || icon_char(arrow()))),
         )
+        .on_click(move |_| {
+            let on = !s.viz.get_untracked();
+            s.viz.set(on);
+            send1(Command::SetVisualizer(on));
+        });
+    icon_family(closed);
+    let head = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(4.0)
+        .flex_none()
+        .child(fold)
+        .child(help(
+            "上が A (再生中)、下が B (次の曲)。中央の白線が再生ヘッド。B は A の OUT と同時に IN が中央に来る位置で流れる。メーターは暗 = peak / 明 = RMS (-60〜0 dB)。波形は青 = 全体 / 橙 = 低域、上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション。スペース + ドラッグで A を前後に動かし、Shift + クリックで A の全体波形の位置へ飛ぶ",
+            true,
+        ));
+    card()
+        .gap(6.0)
+        .p(10.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .dyn_style(move |st| {
+            let l = layout();
+            let p = if l.small() { 8.0 } else { 10.0 * l.zoom };
+            let st = st.p(p).gap(6.0 * l.zoom);
+            // 開いていれば余った高さ (帯では幅) を全部使う
+            match (s.viz.get(), l.viz_min) {
+                (true, true) => st.flex_1().min_h(VIZ_MIN_H),
+                (true, false) => st.flex_1(),
+                _ => st,
+            }
+        })
+        .child(head)
         .child(viz_panel(s, send))
         .into_view()
 }
@@ -2293,7 +2393,8 @@ fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Opt
                 .child(pick),
         )
         .child(muted(move || {
-            let next = s.next.title.with(|t| t != "(未定)") || s.render.with(|r| !r.0.is_empty());
+            // 次の曲の譜面がある (レンダリング中なら曲名が入る。未定・停止中は無い)
+            let next = s.next.title.with(|t| t != "(未定)" && t != "-");
             if next {
                 "次の次の曲から反映"
             } else {
@@ -2557,6 +2658,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut resume = false;
     let mut skip_after = None;
     let mut pause_after = None;
+    let mut stop_after = None;
     let mut scrub_after = None;
     let mut genre_arg = vec![];
     let mut it = args.iter();
@@ -2618,6 +2720,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     val()?
                         .parse::<f64>()
                         .map_err(|e| format!("--pause-after: {e}"))?,
+                )
+            }
+            // 試験用: 指定秒後に停止ボタンと同じコマンドを送る
+            "--stop-after" => {
+                stop_after = Some(
+                    val()?
+                        .parse::<f64>()
+                        .map_err(|e| format!("--stop-after: {e}"))?,
                 )
             }
             // 試験用: 指定秒後に波形をつかみ、2 秒戻して 3 秒進め、0.5 秒止めて離す (エンジンへのコマンドだけ。
@@ -2736,6 +2846,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 let tx = tx.clone();
                 set_timeout(Duration::from_secs_f64(secs), move || {
                     let _ = tx.send(Command::SetPaused(true));
+                });
+            }
+            if let Some(secs) = stop_after {
+                let tx = tx.clone();
+                set_timeout(Duration::from_secs_f64(secs), move || {
+                    let _ = tx.send(Command::Stop);
                 });
             }
             if let Some(secs) = scrub_after {
@@ -2942,6 +3058,9 @@ mod tests {
     fn play_icon() -> String {
         icon_char(icons::PLAY_ARROW)
     }
+    fn stop_icon() -> String {
+        icon_char(icons::STOP)
+    }
     fn skip_icon() -> String {
         icon_char(icons::SKIP_NEXT)
     }
@@ -2981,7 +3100,7 @@ mod tests {
         let (mut ui, rx) = start(true);
         let _ = sent(&rx);
         let b = help_buttons();
-        // カード 7 枚 (可視化・A・B・再生・次の曲の操作・楽曲・システム) + つなぎ方 + 明るさ
+        // カード 7 枚 (波形とメーター・A・B・再生・次の曲の操作・楽曲・システム) + つなぎ方 + 明るさ
         assert_eq!(b.len(), 9, "{b:?}");
         let viz = "上が A (再生中)";
         let a = "A: いま鳴っている曲";
@@ -3024,7 +3143,7 @@ mod tests {
         assert!(has_text("A minor · drop A"));
         // レンダリング中の次の曲は曲名とジャンルが出る (進捗も)
         assert!(has_text("Sunset Drive") && has_text("Peak Time Techno"));
-        assert!(has_text("レンダリング中 40% · Sunset Drive"));
+        assert!(has_text("レンダリング中 40%"));
 
         click(&mut ui, &pause_icon());
         assert_eq!(sent(&rx), vec![Command::SetPaused(true)]);
@@ -3034,6 +3153,16 @@ mod tests {
 
         click(&mut ui, &skip_icon());
         assert_eq!(sent(&rx), vec![Command::Skip]);
+
+        // 停止: 停止を送り、再生のアイコンになる。停止中は停止・スキップを押せない。再生で始め直す
+        click(&mut ui, &stop_icon());
+        assert_eq!(sent(&rx), vec![Command::Stop]);
+        assert!(has_text(&play_icon()));
+        click(&mut ui, &stop_icon());
+        click(&mut ui, &skip_icon());
+        assert!(sent(&rx).is_empty());
+        click(&mut ui, &play_icon());
+        assert_eq!(sent(&rx), vec![Command::SetPaused(false)]);
 
         // ミュートは音量 0 を送り、解除でスライダーの音量 (0.5) に戻す。M キーでも切り替わる
         click(&mut ui, &mute_icon());
@@ -3095,6 +3224,26 @@ mod tests {
         })
     }
 
+    /// 「波形とメーター」のカードの矩形 (見出しの題 → ボタン → 見出しの行 → カード)
+    fn viz_card_rect() -> (i32, i32, i32, i32) {
+        with_doc(|d| {
+            let id = d
+                .nodes
+                .iter()
+                .find_map(|(id, n)| match &n.kind {
+                    NodeKind::Text(t) if t.text == "波形とメーター" => Some(id),
+                    _ => None,
+                })
+                .unwrap();
+            let mut id = id;
+            for _ in 0..3 {
+                id = d.nodes[id].parent.unwrap();
+            }
+            let r = d.window_rect(id).unwrap();
+            (r.x, r.y, r.width, r.height)
+        })
+    }
+
     /// 窓の大きさで構成が変わる: どの大きさでも曲名・スキップ・一時停止が窓の中に見え、
     /// 狭い / 低い窓では優先度の低いもの (設定、次の曲のカード) を隠す。拡大波形は幅いっぱいに伸びる。
     /// 設定を出す窓でも拡大波形は 24 px 以上残る (境目の前後の大きさを並べる)
@@ -3110,6 +3259,12 @@ mod tests {
             (800, 650, false, true),
             (600, 1080, true, true),
             (400, 240, false, false),
+            // 波形とメーターに最小の高さを付ける境目 (A・B を縦に積む狭い窓)
+            (420, 776, false, true),
+            (420, 775, false, true),
+            (600, 652, false, true),
+            (600, 651, false, true),
+            (880, 560, true, true),
         ]
         .into_iter()
         .chain(
@@ -3165,7 +3320,15 @@ mod tests {
                 let r = svg_rects();
                 assert!(r[0].3 >= 24 && r[2].3 >= 24, "{w}x{h}: 波形が潰れる {r:?}");
             }
+            // 最小の高さを付けるときは、波形とメーターのカードが 240 px 以上で、下のカードが切れない (上の一時停止など)
             let lay = LAYOUT.with(|l| l.get()).unwrap().get_untracked();
+            if lay.viz_min {
+                let card_h = viz_card_rect().3;
+                assert!(
+                    card_h >= VIZ_MIN_H as i32,
+                    "{w}x{h}: 波形とメーター {card_h}"
+                );
+            }
             assert_eq!(lay, Layout::of(w as f32, h as f32));
         }
     }
@@ -3694,11 +3857,21 @@ mod tests {
         assert_eq!(seek_frame(0.5, total, 0.0), 0.0);
     }
 
+    /// `--no-viz` は畳んだ状態で始まる (何も送らない)。見出しを押すと開き、もう一度押すと畳む
     #[test]
-    fn viz_off_sends_nothing_at_start() {
-        let (_ui, rx) = start(false);
+    fn viz_fold_by_heading() {
+        let (mut ui, rx) = start(false);
         assert!(sent(&rx).is_empty());
-        assert!(has_text("OFF (計算も停止)"));
+        let closed = icon_char(icons::ARROW_RIGHT);
+        assert!(has_text(&closed) && svg_rects().is_empty());
+        click(&mut ui, "波形とメーター");
+        let _ = ui.paint(Instant::now());
+        assert_eq!(sent(&rx), vec![Command::SetVisualizer(true)]);
+        assert!(has_text(&icon_char(icons::ARROW_DROP_DOWN)) && svg_rects().len() == 4);
+        click(&mut ui, &icon_char(icons::ARROW_DROP_DOWN));
+        let _ = ui.paint(Instant::now());
+        assert_eq!(sent(&rx), vec![Command::SetVisualizer(false)]);
+        assert!(svg_rects().is_empty());
     }
 
     #[test]
@@ -3899,6 +4072,34 @@ mod tests {
             transition_text(None, 3, true).0,
             "スキップ: 次の曲のレンダリング待ち (届き次第つなぐ)"
         );
+        // 次の曲のカードの下端: つなぎの最中 (橙) > レンダリング中 (紫) > つなぎの予定 (ゲージは空)
+        let st = |tr: Option<TransitionInfo>, rendering: bool| Status {
+            transition: tr,
+            rendering: rendering.then(|| ("x".into(), Genre::PeakTime.id(), 0.4)),
+            ..Status::default()
+        };
+        assert_eq!(
+            next_foot(&st(Some(a), true)),
+            ("つなぎ: エコーアウト 進行中 43%".into(), 0.43, true)
+        );
+        assert_eq!(
+            next_foot(&st(Some(w), true)),
+            ("レンダリング中 40% · ループで延長中".into(), 0.4, false)
+        );
+        assert_eq!(
+            next_foot(&st(Some(t), false)),
+            (
+                "つなぎ: 次は エコーアウト · 開始まで 12 秒".into(),
+                0.0,
+                true
+            )
+        );
+        assert_eq!(next_foot(&st(None, false)).0, "作曲中");
+        let stopped = Status {
+            stopped: true,
+            ..st(None, true)
+        };
+        assert!(next_foot(&stopped).0.starts_with("停止中"));
         assert_eq!(mmss(125.9), "2:05");
         assert_eq!(meter_unit(1.0), 1.0);
         assert_eq!(meter_unit(0.0), 0.0);

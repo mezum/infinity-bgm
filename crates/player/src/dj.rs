@@ -1087,6 +1087,16 @@ impl Dj {
         }
     }
 
+    /// 完全停止: 曲・予定・つなぎ・つかみを捨てて空にする。つなぎ方の指定・テンポの決め方・乱数・
+    /// 出力フレーム数 (表示の位置の基準。戻さない)・完了の数と最後の記録は残す
+    pub fn clear(&mut self) {
+        let mut d = Dj::new(0);
+        (d.rng, d.forced, d.tempo, d.out) = (self.rng, self.forced, self.tempo, self.out);
+        (d.completed, d.last, d.last_kind) = (self.completed, self.last, self.last_kind);
+        (d.nudge, d.loop_bars) = (self.nudge, self.loop_bars);
+        *self = d;
+    }
+
     /// 曲を積む。最初の曲はすぐ再生され、以降は「次の曲」になる。
     /// 次の曲が既にあるときに呼ぶと置き換える ([`needs_next`](Self::needs_next) を見てから呼ぶ)
     pub fn push(&mut self, song: Arc<Song>) {
