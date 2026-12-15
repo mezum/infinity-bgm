@@ -332,10 +332,10 @@ pub const GENRE_CAP: usize = 2;
 /// 前の曲のテンポから [`OVERLAP_STEP`] 以内を範囲に含むジャンルだけから選ぶ (前の曲と同じジャンルは常に入る)。
 /// 重ねない繋ぎ・最初の曲は `pool` 全部から選ぶ。
 ///
-/// 重ねるときの重みは、前の曲と違うジャンルがそれぞれ 1 / |pool|、残りを前の曲と同じジャンルにする (重ねられる関係が
-/// 対称なら遷移が二重確率行列になり、比率が一様になる)。ただしテンポ域の幅と重なり方が違うので関係は対称ではなく、
-/// 広い域や真ん中の域 (chiptune・trance) に寄り、端の域 (house・eurobeat) が減る。そこで全ての重みに
-/// 1 / (1 + 直近の曲数) を掛けて、出ていないジャンルを選びやすくする (docs/metrics.md の「テンポとジャンル」)
+/// 重ねるときの重みは、前の曲と違う近いジャンルがそれぞれ 1 / |pool|、前の曲と同じジャンルはその 1/4 (続けて同じジャンルに
+/// なりにくくする。近いジャンルがほかに無ければ同じジャンルになる)。テンポ域の幅と重なり方が違うので、広い域や真ん中の域に
+/// 寄りやすい。そこで全ての重みに 1 / (1 + 直近の曲数) を掛けて、出ていないジャンルを選びやすくする
+/// (docs/metrics.md の「テンポとジャンル」)
 pub fn next_genre<G: Copy + Into<&'static GenreDef>>(
     pool: &[G],
     after: Option<&After>,
@@ -351,13 +351,11 @@ pub fn next_genre<G: Copy + Into<&'static GenreDef>>(
                 a.bpm >= lo - OVERLAP_STEP && a.bpm <= hi + OVERLAP_STEP
             };
             let n = pool.len() as f64;
-            let others = pool
-                .iter()
-                .filter(|&&g| id(g) != a.genre && near(g))
-                .count() as f64;
             pool.iter()
                 .map(|&g| match g {
-                    _ if id(g) == a.genre && near(g) => 1.0 - others / n,
+                    // 前の曲と同じジャンルは、ほかの近いジャンル 1 つの 1/4 の重み (続けて同じジャンルになりにくくする。
+                    // 近いジャンルがほかに無ければ、これだけが残って同じジャンルになる)
+                    _ if id(g) == a.genre && near(g) => 0.25 / n,
                     _ if near(g) => 1.0 / n,
                     _ => 0.0,
                 })

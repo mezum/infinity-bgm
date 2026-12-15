@@ -81,13 +81,14 @@ pub(super) const DEF: GenreDef = GenreDef {
             tail_verse: 0.2,
             outro16: 0.5,
             half_draw: true,
-            break32: true,
+            break32: false,
             epic_bridge: false,
             quiet: 0.0,
             // 静かな主題のブレイク (16 / 32 小節) が主
             valleys: &[
                 (Valley::Br16, 0.5),
-                (Valley::Br32, 0.25),
+                // ブレイクは最大 16 小節 (32 小節は長く感じる)
+                (Valley::Br16, 0.25),
                 (Valley::Br8, 0.1),
                 (Valley::Groove8, 0.15),
             ],

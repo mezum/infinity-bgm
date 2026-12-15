@@ -5,7 +5,7 @@ bass 9d6212b7d50577bf
 brk 5974febcab468a74
 chime_down 57062ecf68e2a290
 chime_up 22431c9b9f4aaa97
-chords 6ed4877dc824c00c
+chords 047a1dc5a9c90854
 clap f3b89d123762cd54
 crash 5971b0e1b7893dba
 downlift badd7d2e8f7f6c6f

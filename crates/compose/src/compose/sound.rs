@@ -64,6 +64,9 @@ pub(crate) struct SoundDef {
     pub(crate) drum_clash: &'static [(DrumPick, DrumPick)],
     /// 音色・チェーンの曲ごとの揺らぎの例外 (sound/vary.rs)
     pub(crate) vary: vary::VaryDef,
+    /// (トラック, 上限): ユニゾンのデチューン (半音) の上限。低い音域まで鳴る厚い和音のうなりを抑える (揺らぎのあとに掛ける)
+    #[serde(default, deserialize_with = "crate::compose::leak::de")]
+    pub(crate) detune_cap: &'static [(&'static str, f32)],
     /// 主旋律に重ねる 2 声目の音程 (音階の度数、下向き) の試す順。None は音色で決める (`harmonize`)
     #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) lead_harm: Option<&'static [i32]>,
@@ -93,6 +96,7 @@ impl SoundDef {
         ghost: false,
         drum_clash: &[],
         vary: vary::VaryDef::DEFAULT,
+        detune_cap: &[],
         lead_harm: None,
         lead_alt: &[],
         classic: None,
