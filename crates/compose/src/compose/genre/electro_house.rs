@@ -337,7 +337,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 highcut: 7000.0
             }),
             duck("kick", 0.6, 0.6),
-            fx!(Width { amount: 1.7 }),
+            fx!(Width { amount: 1.8 }),
         ],
         (Follow::ChordNear, 0),
     );
