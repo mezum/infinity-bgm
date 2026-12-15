@@ -18,7 +18,7 @@ use crate::compose::sound::{duck, fx, sidechain};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument};
+use crate::score::{Follow, Instrument, Score};
 use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -38,7 +38,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         (Scale::Mixolydian, 0.2),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
-    master_volume: 2.05,
+    master_volume: 2.3,
     themes: &[("city", 2.0), ("time", 2.5), ("nature", 1.0)],
     feel_energy: -0.2,
     theme: crate::compose::melody::ThemeDef {
@@ -266,7 +266,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: Some(arranged),
         mixed: Some(mixed),
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: Some(build),
@@ -717,6 +717,41 @@ fn mixed(b: &mut Builder, p: &Plan) {
             Part::Verse | Part::Build => b.sweep("lead", "filter.cutoff", a, n, 800.0, 1600.0),
             _ => b.hold("lead", "filter.cutoff", a, 1200.0),
         }
+    }
+}
+
+/// キットの変種 2 (短くタイト。共通の `drum_var` で減衰 0.85 倍) のキックの音量の倍率 (`finish`)
+const KICK_VAR2_GAIN: f32 = 1.1;
+
+/// キットの変種 2 のキックを 0.8 dB 上げる (`Hooks::finish`)。8 分以内で切れる短いキックをさらに短くするので、標準・変種 1 より
+/// ソロの RMS が 0.8 dB 小さく、変種 2 の曲は曲全体の RMS が平均で 0.5 dB 小さかった (seed 1〜12・101〜130 の小さい 3 曲が
+/// どれも変種 2。docs/genres/minimal-techno.md 9.6)。音量のオートメーション (ビルド明けの立ち上がり) も同じ倍率に
+fn finish(s: &mut Score, _: &Plan) {
+    let Some(t) = s.tracks.iter_mut().find(|t| t.name == "kick") else {
+        return;
+    };
+    if !matches!(&t.inst, Instrument::Drum(d) if d.var == 2) {
+        return;
+    }
+    let r4 = |v: f32| (v * 10000.0).round() / 10000.0;
+    t.volume = r4(t.volume * KICK_VAR2_GAIN);
+    for pl in t
+        .clips
+        .iter_mut()
+        .filter(|c| c.param.as_deref() == Some("volume"))
+    {
+        let name = format!("kick_{}", pl.clip);
+        if !s.clips.contains_key(&name)
+            && let Some(mut c) = s.clips.get(&pl.clip).cloned()
+        {
+            if let Some(e) = &mut c.env {
+                for p in &mut e.0 {
+                    p.1 = r4(p.1 * KICK_VAR2_GAIN);
+                }
+            }
+            s.clips.insert(name.clone(), c);
+        }
+        pl.clip = name;
     }
 }
 

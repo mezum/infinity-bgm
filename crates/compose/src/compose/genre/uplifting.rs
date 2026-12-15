@@ -15,6 +15,7 @@ use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
+use crate::score::Score;
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
@@ -30,7 +31,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     family: Family::Dance,
     scales: &[(Scale::Minor, 0.8), (Scale::Major, 0.2)],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
-    master_volume: 1.15,
+    master_volume: 1.25,
     // 宇宙・空・光
     themes: &[
         ("space", 3.0),
@@ -291,7 +292,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: None,
         mixed: None,
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: None,
@@ -335,6 +336,18 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     b.put("chords", k.chords, a, n);
     b.put("arp", k.arp, a, n);
     b.hold("arp", "filter.cutoff", a, 5000.0);
+}
+
+/// 分けたサブベース (共通の `sound::bass` の `sub`。曲の 4 割で足す) の音量の倍率 (`finish`)
+const SUB_GAIN: f32 = 0.5;
+
+/// 分けたサブベースを 6 dB 下げる (`Hooks::finish`)。サブのサイン (音量 0.24) はミッドのベースより 7 dB ほど大きく、ミッドの
+/// ベースは 110 Hz の hp でもほとんど小さくならないので、サブのある曲だけ曲全体の RMS が 1.2〜1.3 dB 大きかった
+/// (曲ごとのばらつきのいちばん大きな原因。docs/loudness_sweep.md)
+fn finish(s: &mut Score, _: &Plan) {
+    if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "sub") {
+        t.volume *= SUB_GAIN;
+    }
 }
 
 /// 音色の型 (`SoundDef::classic`)
