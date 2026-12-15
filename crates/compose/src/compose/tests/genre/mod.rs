@@ -27,6 +27,7 @@ mod psytrance;
 mod rawstyle;
 mod synthwave;
 mod tech_house;
+mod trap;
 mod uplifting;
 
 /// 共通のテストが読むジャンルごとの基準
@@ -68,6 +69,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::FrenchHouse, french_house::LIMITS),
     (Genre::Rawstyle, rawstyle::LIMITS),
     (Genre::FutureBass, future_bass::LIMITS),
+    (Genre::Trap, trap::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)

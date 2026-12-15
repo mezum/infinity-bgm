@@ -1,0 +1,733 @@
+//! ジャンル trap (EDM のトラップ) の値 (登録簿の項目。docs/genres/trap.md)
+//!
+//! 140〜150 BPM のハーフタイム。低域の主役は **長く伸びてスライドする 808** (サインのサブを長い減衰で伸ばし、違う高さへの
+//! タイ (`~`) でモノのグライド、軽い歪みで倍音を足す)。ハットは 8 分の基本に、ほぼ 1 小節おきのロール (16 分 3 連・32 分・
+//! 32 分 3 連・8 分 3 連) を重ねる。ドロップは音数の少ない暗い短調のフック (ブラス / ベル / デチューンした saw) と
+//! 短いブラスのスタブで、和音は薄く間を空ける。
+//! 編曲は 4 つ打ちの `dance_section` で組み、future-bass の [`half_time`]・[`hat_rolls`] を借りてドロップ・ヴァースなどを
+//! ハーフタイムにする (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロは 4 つ打ちのまま)。
+
+use super::future_bass::{HAT_BASES, half_time, hat_rolls};
+use super::{
+    Arc, ArrangeDef, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill, Genre,
+    GenreDef, GenreId, HarmonyDef, Hooks, IntroKind, KickTune, Lift, Mo, Motion, OutroKind, Perc,
+    ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
+};
+use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
+use crate::compose::{Builder, Part, Plan, Rng, Sec};
+use crate::fx::FxSpec;
+use crate::score::Follow;
+use crate::score::Scale::{self, *};
+use crate::synth::{DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset};
+
+pub(super) const DEF: GenreDef = GenreDef {
+    id: GenreId::new("trap"),
+    label: "Trap",
+    aliases: &["edm-trap"],
+    genre: Some(Genre::Trap),
+    group: super::Group::Bass,
+    seed_salt: 27,
+    // 145 前後 (ハーフタイムで 70〜75 に聞こえる)。future-bass・melodicdubstep・psytrance と重ねて繋がる
+    bpm: (140.0, 150.0),
+    family: Family::Dance,
+    // 暗い短調が主 (フリギアの不穏さを 2 割)。長調は 1 割未満。短調系の上限は tests/genre/trap.rs の LIMITS
+    scales: &[
+        (Scale::Minor, 0.6),
+        (Scale::Phrygian, 0.2),
+        (Scale::Dorian, 0.15),
+        (Scale::Major, 0.05),
+    ],
+    mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
+    master_volume: 1.2,
+    themes: &[("night", 2.0), ("city", 2.0), ("cyber", 1.0)],
+    feel_energy: 0.2,
+    theme: melody::ThemeDef {
+        style: &TR,
+        mid: melody::CAD_HALF,
+        end: melody::CAD_TONIC,
+        qa: 0.3,
+        line: melody::Line {
+            arc: 0.5,
+            gap_fill: 0.7,
+        },
+    },
+    form: FormDef {
+        shape: super::Shape::DropBreak,
+        intro: (0.2, 0.55, 0.25),
+        // ドロップ直前の全体の無音 (1〜2 拍) をほぼ毎回
+        gap: 0.85,
+        gap_fills: &[
+            (GapFill::Snare, 0.5),
+            (GapFill::Kick, 0.2),
+            (GapFill::Swell, 0.3),
+        ],
+        long_swell: true,
+        dance: Some(DanceForm {
+            arcs: &[
+                (Arc::Two, 0.4),
+                (Arc::Three, 0.2),
+                (Arc::Early, 0.2),
+                (Arc::Rising, 0.2),
+            ],
+            verse16: 0.5,
+            build16: 0.3,
+            // フェイクドロップは使わない (曲の性格がハーフタイム)
+            fake: 0.0,
+            double: 0.3,
+            tail_verse: 0.0,
+            outro16: 0.4,
+            half_draw: false,
+            break32: false,
+            epic_bridge: false,
+            quiet: 0.1,
+            valleys: &[
+                (Valley::Br8, 0.45),
+                (Valley::Br16, 0.2),
+                (Valley::Groove8, 0.25),
+                (Valley::FakeBuild, 0.1),
+            ],
+        }),
+        intros: &[
+            (IntroKind::Standard, 0.3),
+            (IntroKind::DrumsFirst, 0.3),
+            (IntroKind::FilterOpen, 0.2),
+            (IntroKind::Teaser, 0.2),
+        ],
+        // 元からハーフタイムなので、他ジャンル用のハーフタイムの終わり方は使わない
+        outros: &[
+            (OutroKind::Strip, 0.3),
+            (OutroKind::FilterClose, 0.2),
+            (OutroKind::BeatOnly, 0.3),
+            (OutroKind::Motif, 0.2),
+        ],
+        valleys: &[],
+    },
+    rhythm: RhythmDef {
+        // 4 つ打ちで組むときの長い音の型。ハーフタイムの区間は `rework` が 808 の型 (`tr808_*`) に差し替える
+        // (セットアップのベースが次の頭の型を予告できるよう、組む段階は共通の表の名前)
+        bass: &["bass_sus", "bass_dot4", "bass_wob"],
+        sparse: &["bass_sus", "bass_wob"],
+        dense: ("bass_dot4", "bass_wob"),
+        // 4 小節版のアプローチは使わない (808 の型に差し替えるため)
+        fill: 0.0,
+        accent_scale: 0.8,
+        accents: &[("stop", 0.4), ("332", 0.3), ("half332", 0.3)],
+        // ハーフタイムは `half_time` が差し替える (刻みの変種は使わない)
+        drums: None,
+        setup_bass: "bass_sus",
+        // ブラスの短いスタブ (間を空ける)
+        chords: &["tr_stab", "tr_stab2", "tr_stab3"],
+        arp: &["arp_up", "arp_updown"],
+        perc: &["perc_dub", "perc_dub_trip"],
+        intro_bass: &[("bass_dot4", 0.6), ("bass_sus", 0.4)],
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.7), ("slow", 0.3)],
+        colors: &[("borrowed iv", 0.5), ("dorian IV", 0.5)],
+        dim: 0.0,
+        sus: 0.15,
+        builds: &[
+            ("tonic pedal", 0.25),
+            ("drop loop", 0.12),
+            ("short loop", 0.18),
+            ("accel", 0.1),
+            ("rising", 0.1),
+            ("descending", 0.1),
+            ("contrast", 0.1),
+        ],
+        inversion: None,
+        hook_colors: 0.2,
+        // 転調しない
+        lift: Lift::Never,
+        lift_semis: &[1, 2],
+        lift_m3: false,
+        away: 0.0,
+        diatonic: false,
+        iv_over_v: false,
+        build_no_dim: false,
+        sus_seven: false,
+    },
+    progs: ProgDef {
+        // 和音の停滞 (i–VI・i–iv、各和音 1〜2 小節)
+        minor: &[
+            ("1 | 1 | 6 | 6", "1 | 1 | 4 | 4"),
+            ("1 | 6 | 1 | 6", "1 | 6 | 4 | 4"),
+            ("1 | 4 | 1 | 4", "1 | 4 | 6 | 7"),
+            ("1 | 1 | 6 | 7", "1 | 1 | 4 | 4"),
+            ("6 | 6 | 1 | 1", "6 | 6 | 7 | 7"),
+        ],
+        major: &[
+            ("6 | 6 | 4 | 4", "1 | 1 | 5 | 5"),
+            ("1 | 1 | 4 | 4", "6 | 6 | 5 | 5"),
+        ],
+        // フリギア: 1 → ♭2 の往復 (不穏)
+        phrygian: Some(&[
+            ("1 | 1 | 2 | 2", "1 | 1 | 7 | 7"),
+            ("1 | 2 | 1 | 2", "1 | 2 | 7 | 1"),
+        ]),
+        mixolydian: Some(&[
+            ("1 | 1 | 7 | 7", "1 | 1 | 4 | 4"),
+            ("1 | 7 | 4 | 1", "1 | 7 | 4 | 4"),
+        ]),
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
+    },
+    sound: SoundDef {
+        // 締まった短いキック (808 の頭と重なっても濁らない)、明るく短いスネア、乾いた短いハット
+        kit: DrumKit::Break,
+        kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
+        chimes: (10, 22.0, -4.0, 1.0, 0.35),
+        // 乾いたリム / 高いリム / 高いタム
+        percs: [
+            Perc {
+                kind: DrumKind::Rim,
+                tune: Some(2.0),
+                tone: Some(0.6),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Rim,
+                tune: Some(7.0),
+                decay: Some(0.7),
+                tone: Some(0.5),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(4.0),
+                decay: Some(0.5),
+                tone: Some(0.3),
+            },
+        ],
+        chains: ChainDef {
+            lead_motions: &[Mo::Keep],
+            pad_motions: &[Mo::M(Motion::Chorus), Mo::Keep],
+            chord_motions: &[Mo::Off],
+            chord_echoes: &[Echo::Keep],
+            pad_textures: &[Tex::Clean, Tex::Warm],
+            textures: &[Tex::Clean, Tex::Warm],
+        },
+        filter_lfo: true,
+        drum_mix: DrumMix {
+            kick: 0.55,
+            backbeat: Backbeat::Clap,
+            hat_tone: 0.85,
+            hat_vol: 0.34,
+            hat_lp: 16000.0,
+            ohat_vol: 0.12,
+            notch: false,
+        },
+        swing: None,
+        ghost: true,
+        drum_clash: &[],
+        // リードは 2〜3 声 (3 度・6 度下のハモリ)
+        lead_harm: Some(&[-2, -5, -3]),
+        vary: VaryDef {
+            keep_bass: false,
+            keep_env: &[],
+            hall: &[],
+        },
+        ..SoundDef::DEFAULT
+    },
+    arrange: ArrangeDef {
+        house: false,
+        // ビルドは主旋律の断片を詰める (アルペジオはドロップで鳴らす。ビルドに重ねるとドロップより密になる)
+        build_arp: false,
+        fall: true,
+        bridge_arp: false,
+        break_hat: false,
+        build_lead: true,
+        verse_tease: Tease::None,
+        climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
+        climax_grid: crate::compose::grid::Grid::Straight,
+    },
+    transition: TransitionDef {
+        orch_fill: 0.0,
+        long_rev: &[(16.0, 0.3), (8.0, 0.4), (4.0, 0.3)],
+        rev_crash: 0.5,
+        rev_kick: 0.0,
+        uplift: true,
+        impact: (0.7, 0.3),
+        downlift: true,
+        chimes: (0.3, 0.3),
+    },
+    hooks: Hooks {
+        tracks: Some(tracks),
+        rework: Some(rework),
+        verse: Some(verse),
+        drop: Some(drop),
+        ..Hooks::NONE
+    },
+    ..GenreDef::DEFAULT
+};
+
+/// ドロップのフック: 音数の少ない短い句 (16 分の食い・付点の 3+3+2・休符で間を空ける)。1 小節の型を返し、句末は長く。
+/// 輪郭は下がる形・波を多めに (暗い)
+pub(crate) static TR: Style = Style {
+    cells: &[
+        "x--x--x-..x-x---",
+        "x-.x..x---x-....",
+        "..x--x--x-x-----",
+        "x---x-x-..x--x--",
+        "x-x-..x-x--x....",
+        "x--x..x-x-.x-x--",
+    ],
+    tails: &["x--x--x---------", "x-.x------------", "x---------------"],
+    ends: &[],
+    notes: (3, 6),
+    strong: &[0, 8],
+    max_leap: 7,
+    lo: -3,
+    hi: 7,
+    p_app: 0.1,
+    p_skip: 0.2,
+    p_repeat: 0.2,
+    max_run: 2,
+    mutate: 0.55,
+    bars: 1,
+    pickup: 0.55,
+    pickup_unit: 1,
+    pickup_lens: &[(2, 0.5), (4, 0.5)],
+    pickup_mid: 0.35,
+    contours: &[
+        Contour::Descend,
+        Contour::Wave,
+        Contour::Arch,
+        Contour::Valley,
+    ],
+    climax: (0.4, 0.75),
+    // 4 小節ごとに対比と句末 (フックの反復だけにしない。リズムの種類を保つ)
+    forms: &[
+        &[Same, Contrast, Same, Tail, Same, Contrast, Hook, Tail],
+        &[Same, Hook, Contrast, Tail, Same, Fake, Contrast, Tail],
+        &[Same, Contrast, Fake, Contrast, Same, Hook, Contrast, Tail],
+    ],
+    figures: &[
+        (Figure::Line, 0.4),
+        (Figure::Repeat, 0.25),
+        (Figure::Arp, 0.2),
+        (Figure::Pedal, 0.15),
+    ],
+    p_oct: 0.15,
+    leap_long: 0.25,
+    step: 0.6,
+    motions: &[
+        (melody::Motion::Chord, 0.5),
+        (melody::Motion::Penta, 0.2),
+        (melody::Motion::Common, 0.3),
+    ],
+    motion: melody::Motion::Chord,
+};
+
+/// トラップのロール (1 小節。後半を 8 分 3 連・16 分 → 32 分・16 分 3 連 + 32 分 3 連)。future-bass の [`super::future_bass::HAT_ROLLS`]
+/// (偶数番目の小節) に加えて、残りの小節にも置く
+const TRAP_ROLLS: &[(&str, &str)] = &[
+    (
+        "tr_roll_trip8",
+        "x:8 x@60 x x@60 x:8t@80 x@70 x@75 x@85 x@75 x@90",
+    ),
+    (
+        "tr_roll_stutter",
+        "x:8 x@60 x x@60 x:16@70 x@60 x@75 x@65 x:32@60 x@65 x@70 x@75 x@80 x@85 x@90 x@100",
+    ),
+    (
+        "tr_roll_32t",
+        "x:8 x@60 x x@60 x x@60 x:16t@70 x@75 x@80 x:32t@65 x@70 x@75 x@85 x@90 x@100",
+    ),
+];
+
+/// [`hat_rolls`] が置かなかったハーフタイムの区間の小節 (セクションの 3・5・7… 小節目) に確率 `p` で [`TRAP_ROLLS`] を置く。
+/// 展開直前のリズム変化・キメ・セクションの最後の小節には置かない。乱数は専用の系列
+fn more_rolls(b: &mut Builder, p: &Plan, prob: f64) {
+    let mut rng = Rng::new(p.seed, "trap-roll");
+    for &(name, text) in TRAP_ROLLS {
+        b.notes(name, text);
+    }
+    let skip: Vec<u32> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "kick")
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.clip.starts_with("acc_"))
+        .map(|c| c.at.bar)
+        .collect();
+    let bases: Vec<&str> = HAT_BASES.iter().map(|x| x.0).collect();
+    for s in &p.secs {
+        for bar in (s.at + 2..s.end() - 1).step_by(2) {
+            if skip.contains(&bar) || p.kime == Some(bar) || !rng.chance(prob) {
+                continue;
+            }
+            let roll = rng.pick(TRAP_ROLLS).0;
+            // ハーフタイムの区間 (基本のハットが HAT_BASES) だけが置き換わる
+            b.replace_bar("hat", bar, roll, &bases);
+        }
+    }
+}
+
+/// ドロップの 808 の型 (長く伸ばしてスライド)
+const DROP_808: &[&str] = &[
+    "tr808_long",
+    "tr808_long",
+    "tr808_drop",
+    "tr808_bounce",
+    "tr808_low",
+];
+/// ヴァース・ブレイクの 808 の型 (音数を減らす)
+const CALM_808: &[&str] = &["tr808_hold", "tr808_long", "tr808_low"];
+
+/// ハーフタイムの区間 (ドロップ・ヴァース・ブレイク・落ちサビ。4 つ打ちのまま残す区間以外) のベースを、セクションごとに
+/// 808 の型 1 つにする。セットアップの直後のセクションは組んだ型のまま (セットアップのベースが予告した型を保つ)。
+/// 乱数は専用の系列
+fn bass_808(b: &mut Builder, p: &Plan) {
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "bass") else {
+        return;
+    };
+    for s in p.secs.iter().skip(2) {
+        if matches!(
+            s.part,
+            Part::Build | Part::BMelo | Part::Setup | Part::Intro | Part::Outro
+        ) {
+            continue;
+        }
+        let pats = if matches!(s.part, Part::Drop | Part::Riff) {
+            DROP_808
+        } else {
+            CALM_808
+        };
+        let pat = *Rng::new(p.seed, &format!("trap-808{}", s.at)).pick(pats);
+        for pl in t.clips.iter_mut() {
+            if pl.param.is_none()
+                && (s.at..s.end()).contains(&pl.at.bar)
+                && matches!(pl.clip.as_str(), "bass_sus" | "bass_dot4" | "bass_wob")
+            {
+                pl.clip = pat.into();
+            }
+        }
+    }
+}
+
+/// 4 つ打ちで組んだ後 (`Hooks::rework`): ハーフタイム・ハットのロール (future-bass より密に)・808
+fn rework(b: &mut Builder, p: &Plan) {
+    bass_808(b, p);
+    half_time(
+        b,
+        p,
+        &["dub_kick", "dub_kick4", "tr_kick", "tr_kick2"],
+        "trap-kick",
+    );
+    hat_rolls(b, p, 0.9, "trap-hat");
+    more_rolls(b, p, 0.5);
+}
+
+/// ヴァース (`Hooks::verse`): 暗いパッドを敷き、スタブは後半から (8 小節のヴァースは頭から)。閉じ気味
+fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let (a, n, e) = (s.at, s.bars, s.end());
+    b.put("pad", "pad", a, n);
+    b.hold("pad", "filter.cutoff", a, 1500.0);
+    let ca = if n > 8 { a + n / 2 } else { a };
+    b.put("chords", p.kit.chords, ca, e - ca);
+    b.hold("chords", "filter.cutoff", ca, 1800.0);
+}
+
+/// ドロップ (`Hooks::drop`): パッドを外し、ブラスのスタブを開いて、ベルのアルペジオを頭から重ねる
+/// (ハーフタイムで薄くなる刻みを埋める。ビルドより密に)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
+    let (a, n) = (s.at, s.bars);
+    let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
+    t.clips.retain(|c| c.param.is_some() || c.at.bar != a);
+    b.put("chords", p.kit.chords, a, n);
+    b.hold("chords", "filter.cutoff", a, 4000.0);
+    b.put("arp", p.kit.arp, a, n);
+}
+
+/// 音程のあるパートのトラック (`Hooks::tracks`)
+fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
+    let mut alt = Rng::new(p.seed, "preset:trap");
+    let lo = p.lead_oct;
+    let hall = |mix: f32| {
+        fx!(Reverb {
+            size: 0.75,
+            mix: mix,
+            predelay: 20.0,
+            lowcut: 300.0,
+            highcut: 8000.0
+        })
+    };
+
+    // 808: サインのサブを長い減衰で伸ばし (持続 0.45 まで落ちて残る)、違う高さへのタイでグライド (90 ms)。
+    // 頭で 2 半音上から落とす (808 の「ドン」)。軽い歪みで倍音を足し (小さいスピーカーでも音程が聞こえる)、
+    // 上を 2.5 kHz で丸める。キックとは同じ拍で鳴るので、サイドチェインは浅く
+    b.track(
+        "bass",
+        synth(Some(Preset::SubBass), |s| {
+            adsr(s, 0.003, 1.3, 0.45, 0.22);
+            s.glide = 0.09;
+            s.filter.cutoff = 1200.0;
+            s.env2 = EnvParams {
+                attack: 0.001,
+                decay: 0.035,
+                sustain: 0.0,
+                release: 0.03,
+            };
+            s.mods.push(ModRoute {
+                src: ModSrc::Env2,
+                dst: ModDst::Pitch,
+                depth: 2.0,
+            });
+        }),
+        0.22,
+        0.0,
+        vec![
+            fx!(Eq { hp: 28.0 }),
+            fx!(Drive {
+                amount: 2.2,
+                mix: 0.45
+            }),
+            fx!(Eq { lp: 2500.0 }),
+            sidechain(4.0, 8.0, 1.0, 140.0),
+        ],
+        (Follow::Root, -2),
+    );
+
+    // パッド (ヴァース・ブレイク): 暗く広い
+    b.track(
+        "pad",
+        synth(Some(Preset::DarkPad), |s| s.filter.cutoff = 2000.0),
+        0.12,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 220.0,
+                low: -3.0,
+                low_freq: 250.0
+            }),
+            hall(0.3),
+            duck("kick", 0.6, 1.0),
+            fx!(Width { amount: 1.8 }),
+        ],
+        (Follow::ChordNear, 0),
+    );
+
+    // 高域のパッド (ブレイク): ガラスのパッド / 掃引するパッドを 1 オクターブ上で薄く (曲ごと。専用の乱数)
+    let pad2 = *Rng::new(p.seed, "preset:trap:pad2").pick(&[Preset::GlassPad, Preset::SweepPad]);
+    b.track(
+        "pad2",
+        synth(Some(pad2), |s| s.filter.cutoff = 3500.0),
+        0.05,
+        0.1,
+        vec![
+            fx!(Eq {
+                hp: 500.0,
+                high: -3.0,
+                high_freq: 7000.0
+            }),
+            duck("kick", 0.4, 2.0),
+            fx!(Width { amount: 1.8 }),
+        ],
+        (Follow::ChordNear, 1),
+    );
+
+    // ブラスのスタブ (ドロップの和音。短く間を空ける): 2 種のブラスから曲ごと
+    let brass =
+        *Rng::new(p.seed, "preset:trap:chords").pick(&[Preset::EuroBrass, Preset::SynthBrass]);
+    b.track(
+        "chords",
+        synth(Some(brass), |s| {
+            adsr(s, 0.008, 0.25, 0.3, 0.12);
+            s.spread = 0.9;
+        }),
+        0.13,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 200.0,
+                mid2: -1.5,
+                mid2_freq: 3000.0,
+                high: 3.0,
+                high_freq: 7000.0
+            }),
+            sidechain(6.0, 6.0, 1.0, 160.0),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.25,
+                mix: 0.12,
+                lowcut: 500.0
+            }),
+            hall(0.26),
+            fx!(Width { amount: 1.8 }),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    // アルペジオ (ドロップ): ベル寄りの FM のプラック、左右に振る
+    b.track(
+        "arp",
+        synth(Some(Preset::TechnoFmPluck), |s| {
+            adsr(s, 0.001, 0.18, 0.0, 0.1);
+            s.voices = 4;
+        }),
+        0.08,
+        0.0,
+        vec![
+            fx!(Eq { hp: 400.0 }),
+            fx!(Notepan {
+                mode: crate::fx::NotepanMode::Alternate,
+                depth: 0.6
+            }),
+            sidechain(6.0, 4.0, 2.0, 140.0),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.3,
+                mix: 0.22,
+                lowcut: 400.0
+            }),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    // リード (フック): ブラス / ベル / デチューンした saw (曲ごと)。頭で音程を上から落とす「ザップ」。2〜3 声 (ハモリ)
+    let (lead_p, lead_g) = *alt.pick(&[
+        (Preset::SynthBrass, 0.9),
+        (Preset::FmBell, 1.3),
+        (Preset::DubLead, 1.0),
+    ]);
+    b.track(
+        "lead",
+        synth(Some(lead_p), |s| {
+            s.voices = 3;
+            adsr(s, 0.004, 0.3, 0.5, 0.18);
+            s.env2 = EnvParams {
+                attack: 0.001,
+                decay: 0.04,
+                sustain: 0.0,
+                release: 0.04,
+            };
+            s.mods.push(ModRoute {
+                src: ModSrc::Env2,
+                dst: ModDst::Pitch,
+                depth: 2.0,
+            });
+        }),
+        0.2 * lead_g,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 300.0,
+                mid: 2.0,
+                mid_freq: 2200.0,
+                high: 2.0,
+                high_freq: 7000.0
+            }),
+            sidechain(5.0, 4.0, 2.0, 150.0),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.3,
+                mix: 0.2,
+                lowcut: 500.0
+            }),
+            hall(0.26),
+        ],
+        (Follow::None, lo),
+    );
+
+    // オクターブ上の重ね (最後のドロップ): 細いプラックを薄く
+    b.track(
+        "lead2",
+        synth(Some(Preset::Pluck), |s| {
+            adsr(s, 0.002, 0.2, 0.15, 0.14);
+            s.voices = 3;
+        }),
+        0.25,
+        0.2,
+        vec![
+            fx!(Eq {
+                hp: 700.0,
+                high: -3.0,
+                high_freq: 8000.0
+            }),
+            sidechain(6.0, 4.0, 2.0, 150.0),
+            fx!(Width { amount: 1.6 }),
+        ],
+        (Follow::None, lo),
+    );
+
+    // 鍵盤 (ブレイクの和音・主題の予告): ベルの鍵盤 / FM の鍵盤 (曲ごと。専用の乱数)
+    let keys = *Rng::new(p.seed, "preset:trap:keys").pick(&[Preset::DubBellKeys, Preset::FmEpiano]);
+    b.track(
+        "keys",
+        synth(Some(keys), |s| {
+            adsr(s, 0.002, 0.9, 0.2, 0.35);
+        }),
+        0.3,
+        -0.1,
+        vec![
+            fx!(Eq {
+                hp: 200.0,
+                mid2: 2.0,
+                mid2_freq: 2500.0
+            }),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.3,
+                mix: 0.18,
+                lowcut: 400.0,
+                pingpong: false
+            }),
+            hall(0.28),
+            fx!(Width { amount: 1.5 }),
+        ],
+        (Follow::None, lo),
+    );
+
+    // ロングトーン (ビルド): ストリングスのパッド / 暗いパッド (曲ごと。専用の乱数)
+    let vox = *Rng::new(p.seed, "preset:trap:vox").pick(&[Preset::StringPad, Preset::DarkPad]);
+    b.track(
+        "vox",
+        synth(Some(vox), |s| {
+            adsr(s, 0.15, 0.6, 0.8, 0.5);
+            s.voices = 4;
+        }),
+        0.13,
+        0.0,
+        vec![
+            fx!(Eq { hp: 320.0 }),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.3,
+                mix: 0.2,
+                lowcut: 400.0
+            }),
+            fx!(Width { amount: 1.5 }),
+        ],
+        (Follow::None, lo),
+    );
+
+    for &(name, text) in PATTERNS {
+        b.notes(name, text);
+    }
+}
+
+/// 808 (follow: root)・スタブ (follow: chord)・キックの型。808 の `~` は違う高さへのタイ (モノのグライドで滑る)
+const PATTERNS: &[(&str, &str)] = &[
+    // 長く伸ばし、最後の 16 分でオクターブ上へ滑る
+    ("tr808_long", "1:2. .:8 1:16~ 8:16"),
+    // オクターブ上から根音へ滑り落ちて伸ばす
+    ("tr808_drop", "8:8~ 1:4. 1:2"),
+    // 1 拍目と 2 拍目の裏、3 拍目から伸ばして 5 度下へ滑る
+    ("tr808_bounce", "1:4. 1:8 1:4.~ 5,:8"),
+    // 伸ばして 4 拍目で 5 度下へ滑る
+    ("tr808_low", "1:2.~ 5,:4"),
+    // 全音符で伸ばす (ヴァース)
+    ("tr808_hold", "1:1"),
+    // ブラスのスタブ: 1 拍目と 2 拍目の裏 / 1 拍目と 3 拍目の裏 / 付点 8 分の 2 発
+    ("tr_stab", "[1 3 5]:8 . . [1 3 5]:8 .:2"),
+    ("tr_stab2", "[1 3 5]:8 .:8 .:4 .:8 [1 3 5]:8 .:4"),
+    ("tr_stab3", "[1 3 5]:8. [1 3 5]:8. .:8 .:2"),
+    // ハーフタイムのキック: 1 拍目 + 2 拍目の裏 / 1 拍目 + 1 拍目の 4 つ目の 16 分 + 3 拍目の裏
+    ("tr_kick", "x:16 . . . . . x@80 . . . . . . . . ."),
+    ("tr_kick2", "x:16 . . x@75 . . . . . . x@85 . . . . ."),
+];
