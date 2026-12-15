@@ -404,7 +404,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // 1 kHz 付近を持ち上げる。曲ごとにカットオフ・LFO の周期 (8 分 / 16 分)・歪みの量
     let cut = (600.0 + 400.0 * rng.f()).round() as f32;
     let period = *rng.pick(&[0.25, 0.25, 0.5]);
-    let amount = ((2.5 + 1.5 * rng.f()) * 10.0).round() as f32 / 10.0;
+    // 歪みは控えめ (2 声のハモリを強く潰すと濁って耳に痛い)
+    let amount = ((1.5 + 1.0 * rng.f()) * 10.0).round() as f32 / 10.0;
     b.track(
         "lead",
         synth(Some(Preset::DirtyMidBass), |s| {
@@ -424,12 +425,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             }),
             fx!(Drive {
                 amount: amount,
-                mix: 0.7
+                mix: 0.5
             }),
-            hardclip(2.0, 0.6),
+            hardclip(1.2, 0.8),
             fx!(Eq {
-                lp: 6000.0,
-                mid2: 2.0,
+                lp: 5000.0,
+                mid2: 0.0,
                 mid2_freq: 2500.0
             }),
             sidechain(8.0, 8.0, 1.0, 100.0),

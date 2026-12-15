@@ -159,8 +159,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         sub_major: (&[], &[]),
     },
     sound: SoundDef {
-        // 909 風 (丸く短いキック、4 連のクラップ)
-        kit: DrumKit::House,
+        // 808 風 (ユーザーの決定。低い正弦波の長い尾のキックは `mixed` で 1 拍の 8 割ほどに縮める)
+        kit: DrumKit::Tr808,
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (9, 15.0, -8.0, 1.0, 0.3),
         // リム / カウベル風の高いリム / コンガ風のタム
@@ -215,7 +215,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             &["hat", "shaker", "perc", "bass", "chords"],
         )),
         ghost: false,
-        drum_clash: &[],
+        // キット 808 の変種の相性: キック 2 (高く短い) とスネア 2 は、キックの長い尾にスネアが重なって peak が上がる (`drum_var_combos`)
+        drum_clash: &[((0, 2), (2, 2))],
         lead_alt: &[],
         classic: None,
         lead_harm: None,
@@ -351,6 +352,8 @@ fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
 /// 303 のステップ型 LFO の深さ (カットオフ オクターブ, レゾナンス)。カットオフの開き具合に合わせて 0.2〜1 倍する
 const STEP_CUT: f32 = 1.0;
 const STEP_RESO: f32 = 0.12;
+/// キックの減衰の倍率 (キット 808 の 120 Hz 未満 -20 dB まで 655 ms → 約 400 ms)
+const KICK_DECAY: f32 = 0.6;
 /// 303 の閉じたときのカットオフ (Hz。音色の既定・ヴァース)
 const CLOSED: f32 = 380.0;
 
@@ -681,6 +684,16 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
 /// ヴァース・ブレイクは閉じ気味。セットアップ・イントロ・アウトロのカットオフは共通の編曲 (フィルタを開く入り・閉じる
 /// 終わり) のままにして、ステップ型 LFO の深さだけ合わせる
 fn mixed(b: &mut Builder, p: &Plan) {
+    // キット 808 の長い尾を縮める (303 の低域とぶつからない。サイドチェインの検出元も同じ音)
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| t.name == "kick" || t.name == "kick_sc")
+    {
+        if let Instrument::Drum(d) = &mut t.inst {
+            d.decay = KICK_DECAY;
+        }
+    }
     let last = p.secs.iter().rfind(|x| x.part == Part::Drop).map(|x| x.at);
     // セットアップは次のセクションの頭の値で固定する (境目でカットオフが跳ねない)。フィルタを開く入りの前は共通の編曲が 150 Hz
     let next = p.secs.get(1).map_or(CLOSED, |s| match s.part {
