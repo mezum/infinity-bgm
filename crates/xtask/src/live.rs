@@ -1,6 +1,6 @@
 //! 自動更新して再起動する `live` コマンド (`cargo xtask live`。`cargo live -- <アプリの引数>` は .cargo/config.toml の別名)。
 //!
-//! 一定間隔で `git fetch` し、上流に新しいコミットがあれば `git merge --ff-only` で取り込み、
+//! 起動の直後と、そのあと一定間隔で `git fetch` し、上流に新しいコミットがあれば `git merge --ff-only` で取り込み、
 //! `cargo build --release --bin infinity-bgm` を (古いアプリを動かしたまま) 済ませてから、アプリを終了して
 //! 新しいバイナリで `--resume` 付きで起動し直す。設計のメモは docs/live.md。
 //!
@@ -163,9 +163,9 @@ impl Live {
             .map_err(|e| format!("{}: {e}", self.run_copy.display()))
     }
 
-    /// 1 回分の確認: 取り込んでビルドできたら true (呼び出し側がアプリを入れ替える)。
-    /// `pending` は前回取り込んだがビルドに失敗したこと (今回ビルドし直す)
-    pub fn check(&self, pending: &mut bool) -> bool {
+    /// 上流を確かめて、早送りで取り込めたら true (取り込めない・失敗は知らせるだけで、今のコードのまま)
+    pub fn pull(&self) -> bool {
+        let mut merged = false;
         match update(&self.repo, &self.upstream) {
             Ok(Update::UpToDate) => {}
             Ok(Update::Merged(changed)) => {
@@ -178,7 +178,7 @@ impl Live {
                         "監視コマンド (cargo live = crates/xtask) 自体も変わりました。反映するには cargo live を手で起動し直してください",
                     );
                 }
-                *pending = true;
+                merged = true;
             }
             Ok(Update::Dirty) => {
                 log("作業ツリーに変更があるので取り込みません (今のまま動かします)")
@@ -190,6 +190,13 @@ impl Live {
                 "更新の確認に失敗しました (今のまま動かします): {e}"
             )),
         }
+        merged
+    }
+
+    /// 1 回分の確認: 取り込んでビルドできたら true (呼び出し側がアプリを入れ替える)。
+    /// `pending` は前回取り込んだがビルドに失敗したこと (今回ビルドし直す)
+    pub fn check(&self, pending: &mut bool) -> bool {
+        *pending |= self.pull();
         if !*pending {
             return false;
         }
@@ -210,6 +217,9 @@ impl Live {
 
     /// 監視を続ける。アプリが自分で終わったら (窓を閉じた) その終了コードで戻る
     pub fn watch(&self) -> Result<i32, String> {
+        // 起動の直後にも取り込む (止めていた間の更新を、最初のビルドに入れる)
+        log("最新のコードを確認しています");
+        self.pull();
         log("ビルドしています");
         self.build()?;
         let mut child = self.start(&self.args)?;
