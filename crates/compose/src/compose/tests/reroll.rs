@@ -52,6 +52,20 @@ pub(super) fn recent_rate(fps: &[Fingerprint], key: impl Fn(&Fingerprint) -> &st
     hit as f64 / (fps.len() - 1).max(1) as f64
 }
 
+/// ドラムの型が直近の曲と同じ割合。選び直しが比べる範囲 ([`drums_recent`]: チップチューンは比べない、ユーロビートは
+/// 直近 2 曲) だけを数える (おまかせの並びにそれらのジャンルが多いと、選び直しが効かない一致で割合が決まってしまう)
+fn drums_rate(fps: &[Fingerprint]) -> f64 {
+    let hit = (1..fps.len())
+        .filter(|&i| {
+            let n = crate::compose::fingerprint::drums_recent(fps[i].genre).min(REROLL_RECENT);
+            fps[i.saturating_sub(n)..i]
+                .iter()
+                .any(|r| r.drums == fps[i].drums)
+        })
+        .count();
+    hit as f64 / (fps.len() - 1).max(1) as f64
+}
+
 /// 各曲の、直近 [`REROLL_RECENT`] 曲との一致度の最大 (2 曲目以降)
 pub(super) fn recent_sims(fps: &[Fingerprint]) -> Vec<f64> {
     (1..fps.len())
@@ -67,9 +81,7 @@ fn reroll_avoids_recent_sameness() {
         let off = simulate(5, genres, 30, 0);
         let on = simulate(5, genres, 30, REROLL_TRIES - 1);
         let rate = |r: &Run| {
-            recent_rate(&r.fps, |f| &f.lead)
-                + recent_rate(&r.fps, |f| &f.drums)
-                + recent_rate(&r.fps, |f| &f.prog)
+            recent_rate(&r.fps, |f| &f.lead) + drums_rate(&r.fps) + recent_rate(&r.fps, |f| &f.prog)
         };
         assert!(
             // おまかせはジャンルの上限 (GENRE_CAP) だけで 0 になることがある
