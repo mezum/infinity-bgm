@@ -15,6 +15,7 @@ use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
+use crate::score::Score;
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
@@ -34,7 +35,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         (Scale::Major, 0.55),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
-    master_volume: 1.15,
+    // 1.15 から上げた: サブベース・PWM のパッドを下げた分 (`finish`。docs/loudness_sweep.md 2 章)
+    master_volume: 1.29,
     // 都会・日常・夏
     themes: &[
         ("city", 3.0),
@@ -291,7 +293,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: None,
         mixed: None,
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: None,
@@ -322,6 +324,67 @@ pub(super) const DEF: GenreDef = GenreDef {
     peak_tension: 0.5,
     ..GenreDef::DEFAULT
 };
+
+/// 曲ごとに選ばれる音色の音量の倍率 (docs/loudness_sweep.md 2 章。seed 1〜12・101〜130 を描画して決めた)。
+/// サブベース (sine。曲の 3 割に入る) はソロでキックと同じくらい大きく、入った曲だけ RMS が 1.1 dB 大きかった
+const SUB_GAIN: f32 = 0.4;
+/// PWM のパッドは暖かいパッドよりソロで 4 dB ほど大きく、左右の差 (コーラス + 幅) がほとんどなので、モノラル化で
+/// 落ちる (seed 114 で -1.76 dB)。暖かいパッドの大きさに寄せる
+const PWM_PAD_GAIN: f32 = 0.65;
+/// サブが無い曲のベース (曲の低域を 1 本で持つ): FM のベースは小さく (曲が平均 0.6 dB 小さい)、アシッドは大きい
+const BASS_GAIN: &[(Preset, f32)] = &[(Preset::HouseFmBass, 1.6), (Preset::Acid, 0.85)];
+
+/// 曲ごとに選ばれる音色 (サブベースの有無・ベース・パッド) で変わる曲の大きさとモノラル化の落ち込みを揃える
+/// (`Hooks::finish`)。どれもトラックの音量 (と音量のオートメーション) の倍率で、音色・フレーズは変えない
+fn finish(s: &mut Score, _: &Plan) {
+    let preset = |s: &Score, name: &str| {
+        s.tracks
+            .iter()
+            .find(|t| t.name == name)
+            .and_then(|t| match &t.inst {
+                Instrument::Synth(x) => x.preset,
+                _ => None,
+            })
+    };
+    if preset(s, "pad") == Some(Preset::PwmPad) {
+        scale_track(s, "pad", PWM_PAD_GAIN);
+    }
+    if s.tracks.iter().any(|t| t.name == "sub") {
+        scale_track(s, "sub", SUB_GAIN);
+    } else if let Some(&(_, g)) = BASS_GAIN.iter().find(|x| Some(x.0) == preset(s, "bass")) {
+        scale_track(s, "bass", g);
+    }
+}
+
+/// トラックの音量と音量のオートメーションに同じ倍率を掛ける (トラックが無ければ何もしない)
+fn scale_track(s: &mut Score, name: &str, g: f32) {
+    let r4 = |v: f32| (v * 10000.0).round() / 10000.0;
+    let Some(t) = s.tracks.iter_mut().find(|t| t.name == name) else {
+        return;
+    };
+    t.volume = r4(t.volume * g);
+    let mut scaled = vec![];
+    for pl in t
+        .clips
+        .iter_mut()
+        .filter(|c| c.param.as_deref() == Some("volume"))
+    {
+        let n = format!("{name}_{}", pl.clip);
+        if let Some(c) = s.clips.get(&pl.clip)
+            && !scaled.iter().any(|(x, _)| *x == n)
+        {
+            let mut c = c.clone();
+            if let Some(e) = &mut c.env {
+                for p in &mut e.0 {
+                    p.1 = r4(p.1 * g);
+                }
+            }
+            scaled.push((n.clone(), c));
+        }
+        pl.clip = n;
+    }
+    s.clips.extend(scaled);
+}
 
 /// ヴァースの上物 (`Hooks::verse`)
 fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
