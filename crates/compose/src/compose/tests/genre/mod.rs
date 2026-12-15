@@ -14,6 +14,7 @@ mod electro_house;
 mod euphoric;
 mod eurobeat;
 mod french_house;
+mod future_bass;
 mod future_house;
 mod gabber;
 mod happy_hardcore;
@@ -67,6 +68,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::FutureHouse, future_house::LIMITS),
     (Genre::FrenchHouse, french_house::LIMITS),
     (Genre::Rawstyle, rawstyle::LIMITS),
+    (Genre::FutureBass, future_bass::LIMITS),
     (Genre::Gabber, gabber::LIMITS),
 ];
 

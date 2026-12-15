@@ -34,6 +34,7 @@ mod electro_house;
 pub(crate) mod euphoric;
 pub(crate) mod eurobeat;
 mod french_house;
+mod future_bass;
 mod future_house;
 pub(crate) mod gabber;
 pub(crate) mod happy_hardcore;
@@ -74,6 +75,7 @@ pub enum Genre {
     FutureHouse,
     FrenchHouse,
     Rawstyle,
+    FutureBass,
     Gabber,
 }
 
@@ -296,7 +298,7 @@ impl Hooks {
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
 /// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
-const BUILTIN: [GenreDef; 22] = [
+const BUILTIN: [GenreDef; 23] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
@@ -319,6 +321,7 @@ const BUILTIN: [GenreDef; 22] = [
     future_house::DEF,
     french_house::DEF,
     rawstyle::DEF,
+    future_bass::DEF,
     gabber::DEF,
 ];
 
@@ -445,7 +448,7 @@ mod tests {
         };
         assert_eq!(
             ids(Group::Bass),
-            ["bigroom", "melodicdubstep", "electro-house"]
+            ["bigroom", "melodicdubstep", "electro-house", "future-bass"]
         );
         assert!(BUILTIN_DEFS.iter().all(|d| d.group != Group::Other));
     }
