@@ -10,6 +10,7 @@ mod genre {
     mod acid_house;
     mod acid_techno;
     mod deephouse;
+    mod detroit_techno;
     mod electro_house;
     mod euphoric;
     mod french_house;
