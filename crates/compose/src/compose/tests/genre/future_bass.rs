@@ -254,3 +254,209 @@ fn future_bass_character() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// ドロップの和音のリズム (16 分の格子)。和音の発音と、ステップ型 LFO → 音量の刻み (段の移りが速い型で、
+/// ドロップの深さが 0.5 以上のとき) を合わせた「聞こえる打点」で数える
+#[derive(Default, Debug)]
+struct DropRhythm {
+    /// 小節の中の位置 (16 分) ごとの打点の数
+    hist: [usize; 16],
+    /// 隣り合う打点の間隔 (16 分) の数
+    gaps: std::collections::BTreeMap<u32, usize>,
+    /// 1 小節の打点の型 (16 文字) ごとの小節数
+    bars: std::collections::BTreeMap<String, usize>,
+    /// 鳴っている塊の長さ (16 分) の合計と数
+    len: (usize, usize),
+    /// ベースの打点の数と、そのうち和音の打点と同じ位置の数。和音の打点のうちベースと同じ位置の数
+    bass: (usize, usize, usize),
+    /// ドロップのキックの clip
+    kicks: std::collections::BTreeMap<String, usize>,
+}
+
+impl DropRhythm {
+    fn add(&mut self, s: &crate::score::Score) {
+        use crate::score::Instrument;
+        let t = s.tracks.iter().find(|t| t.name == "chords").unwrap();
+        let gate = match &t.inst {
+            Instrument::Synth(p) => p
+                .mods
+                .iter()
+                .position(|m| {
+                    m.src == crate::synth::ModSrc::Step && m.dst == crate::synth::ModDst::Amp
+                })
+                .filter(|_| p.step.glide < 0.5)
+                .map(|i| (format!("mods.{i}.depth"), p.step.clone())),
+            _ => None,
+        };
+        let ev = crate::compose::stats::expand(s, "chords");
+        let bass = crate::compose::stats::expand(s, "bass");
+        for x in s
+            .sections
+            .iter()
+            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+        {
+            let depth = gate
+                .as_ref()
+                .and_then(|(prm, _)| auto_at(s, "chords", prm, x.at))
+                .map_or(0.0, |v| v.0);
+            let n = x.bars as usize * 16;
+            let t0 = (x.at - 1) as f64 * 4.0;
+            let mut on = vec![false; n];
+            let mut onset = vec![false; n];
+            let mut bon = vec![false; n];
+            for i in 0..n {
+                let t = t0 + i as f64 * 0.25;
+                let open = match &gate {
+                    Some((_, st)) if depth >= 0.5 => {
+                        let k =
+                            ((t + 1e-6) / st.rate as f64).floor() as usize % st.len.max(1) as usize;
+                        1.0 + depth as f64 * st.values[k] as f64 > 0.5
+                    }
+                    _ => true,
+                };
+                let sounding = ev
+                    .iter()
+                    .any(|e| e.beat <= t + 1e-6 && t + 1e-6 < e.beat + e.dur);
+                let hit = ev.iter().any(|e| (e.beat - t).abs() < 1e-6);
+                on[i] = sounding && open;
+                onset[i] = on[i] && (hit || i == 0 || !on[i - 1]);
+                bon[i] = bass.iter().any(|e| (e.beat - t).abs() < 1e-6);
+            }
+            let idx: Vec<usize> = (0..n).filter(|&i| onset[i]).collect();
+            for w in idx.windows(2) {
+                *self.gaps.entry((w[1] - w[0]) as u32).or_default() += 1;
+            }
+            for b in 0..x.bars as usize {
+                let pat: String = (0..16)
+                    .map(|j| if onset[b * 16 + j] { 'x' } else { '.' })
+                    .collect();
+                *self.bars.entry(pat).or_default() += 1;
+            }
+            for &i in &idx {
+                self.hist[i % 16] += 1;
+                let run = (i..n)
+                    .take_while(|&j| on[j] && (j == i || !onset[j]))
+                    .count();
+                self.len.0 += run;
+                self.len.1 += 1;
+                if bon[i] {
+                    self.bass.2 += 1;
+                }
+            }
+            for i in 0..n {
+                if bon[i] {
+                    self.bass.0 += 1;
+                    if onset[i] {
+                        self.bass.1 += 1;
+                    }
+                }
+            }
+            let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
+            for c in kick
+                .clips
+                .iter()
+                .filter(|c| c.param.is_none() && (x.at..x.at + x.bars).contains(&c.at.bar))
+            {
+                *self.kicks.entry(c.clip.clone()).or_default() += c.loops as usize;
+            }
+        }
+    }
+
+    /// 付点の間隔 (3・6 の 16 分) の割合
+    fn dotted(&self) -> f64 {
+        let all: usize = self.gaps.values().sum();
+        let d = self.gaps.get(&3).unwrap_or(&0) + self.gaps.get(&6).unwrap_or(&0);
+        d as f64 / all.max(1) as f64
+    }
+
+    /// 1 小節あたりの付点の間隔の数
+    fn dotted_per_bar(&self) -> f64 {
+        let d = self.gaps.get(&3).unwrap_or(&0) + self.gaps.get(&6).unwrap_or(&0);
+        d as f64 / self.bars.values().sum::<usize>().max(1) as f64
+    }
+
+    /// 最も多い 1 小節の型の割合
+    fn top(&self) -> f64 {
+        let all: usize = self.bars.values().sum();
+        *self.bars.values().max().unwrap_or(&0) as f64 / all.max(1) as f64
+    }
+
+    /// 8 分の格子 (偶数番目の 16 分) だけの小節の割合
+    fn straight(&self) -> f64 {
+        let all: usize = self.bars.values().sum();
+        let s: usize = self
+            .bars
+            .iter()
+            .filter(|(p, _)| p.char_indices().all(|(i, c)| c == '.' || i % 2 == 0))
+            .map(|x| x.1)
+            .sum();
+        s as f64 / all.max(1) as f64
+    }
+
+    fn report(&self, name: &str) -> String {
+        let all: usize = self.bars.values().sum();
+        let mut top: Vec<(&String, &usize)> = self.bars.iter().collect();
+        top.sort_by(|a, b| b.1.cmp(a.1));
+        let gaps: usize = self.gaps.values().sum();
+        format!(
+            "{name}: 位置 {:?}\n  間隔 {:?} (全 {gaps})\n  付点の間隔 {:.2} (1 小節に {:.2})、8 分の格子だけの小節 {:.2}、型 {} 種 (最多 {:.2}: {})、塊の長さ {:.2} (16 分)\n  ベースの打点のうち和音と同じ {:.2}、和音の打点のうちベースと同じ {:.2}\n  上位の型 {:?}\n  キック {:?}",
+            self.hist,
+            self.gaps,
+            self.dotted(),
+            self.dotted_per_bar(),
+            self.straight(),
+            self.bars.len(),
+            *top[0].1 as f64 / all as f64,
+            top[0].0,
+            self.len.0 as f64 / self.len.1.max(1) as f64,
+            self.bass.1 as f64 / self.bass.0.max(1) as f64,
+            self.bass.2 as f64 / self.len.1.max(1) as f64,
+            &top[..top.len().min(6)],
+            self.kicks
+        )
+    }
+}
+
+/// ドロップの和音のリズム (seed 1〜30、`--nocapture` で値を出す。docs/genres/future-bass.md 11 章): 打点の間隔の 5 割以上が
+/// 付点 (3・6 の 16 分)、8 分の格子だけの小節が 3.5 割以下、1 小節の型が 6 種以上で最多が 3 割以下、ベースの打点の
+/// 9 割以上が和音の打点と同じ位置。1 小節あたりの付点の間隔の数が trap の 1.5 倍以上・melodic-dubstep の 5 倍以上
+#[test]
+fn future_bass_drop_rhythm() {
+    let mut out = vec![];
+    let mut r = vec![];
+    for g in [Genre::FutureBass, Genre::Trap, Genre::MelodicDubstep] {
+        let mut x = DropRhythm::default();
+        for seed in 1..=30 {
+            x.add(&generate(g, seed, &Options::default()));
+        }
+        out.push(x.report(&format!("{g:?}")));
+        r.push(x);
+    }
+    println!("{}", out.join("\n"));
+    let [f, t, d] = &r[..] else { unreachable!() };
+    let mut bad = vec![];
+    if f.dotted() < 0.5 {
+        bad.push(format!("付点の間隔 {:.2}", f.dotted()));
+    }
+    if f.straight() > 0.35 {
+        bad.push(format!("8 分の格子だけの小節 {:.2}", f.straight()));
+    }
+    if f.bars.len() < 6 || f.top() > 0.3 {
+        bad.push(format!("型 {} 種、最多 {:.2}", f.bars.len(), f.top()));
+    }
+    let bass = f.bass.1 as f64 / f.bass.0.max(1) as f64;
+    if bass < 0.9 {
+        bad.push(format!("ベースの打点のうち和音と同じ {bass:.2}"));
+    }
+    if f.dotted_per_bar() < 1.5 * t.dotted_per_bar()
+        || f.dotted_per_bar() < 5.0 * d.dotted_per_bar()
+    {
+        bad.push(format!(
+            "1 小節の付点 {:.2} (trap {:.2}、melodic-dubstep {:.2})",
+            f.dotted_per_bar(),
+            t.dotted_per_bar(),
+            d.dotted_per_bar()
+        ));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

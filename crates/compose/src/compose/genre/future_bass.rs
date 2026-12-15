@@ -448,21 +448,88 @@ fn four_floor(p: &Plan) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// 和音のうねりの型 (ステップ型 LFO → 音量。段の値は 0 = そのまま、-1 = 無音): (段の長さ (拍), 段の値, 段の間の移り)。
-/// 8 分の刻み / 16 分の刻み / 8 分の 3 連の刻み / 4 分のうねり (拍の頭で沈んで戻る) / 3+3+2 の刻み。
-/// `sound/step.rs` (カットオフ・レゾナンス) の音量版。乱数は呼ぶ側の専用の系列
+/// 和音のうねりの型 (ステップ型 LFO → 音量。段の値は 0 = そのまま、-1 = 無音、16 分 × 16 段): 段の間の移り。
+/// 区切りの頭で沈んで膨らむ「スウェル」(サイドチェイン風のうねり) にする: 4 分ごと / 3+3+2 (付点 8 分) /
+/// 3+3+3+3+4。ドロップのリズムは和音の打ち直し ([`CHOPS`]) が担うので、音を切る刻み (8 分・16 分・3 連のゲート) は
+/// 使わない (付点の位置の打点を消してしまう。docs/genres/future-bass.md 11 章)。`sound/step.rs` (カットオフ・
+/// レゾナンス) の音量版。乱数は呼ぶ側の専用の系列
 pub(crate) fn chord_wobble(rng: &mut Rng) -> (f32, Vec<f32>, f32) {
-    match rng.below(5) {
-        0 => (0.25, [0.0, -1.0].repeat(8), 0.3),
-        1 => (0.125, [0.0, -1.0].repeat(8), 0.3),
-        2 => (1.0 / 6.0, [0.0, -1.0].repeat(6), 0.3),
-        3 => (0.25, [-1.0, -0.6, -0.25, 0.0].repeat(4), 1.0),
-        _ => (
-            0.25,
-            [0.0, -0.2, -1.0, 0.0, -0.2, -1.0, 0.0, -1.0].repeat(2),
-            0.3,
-        ),
+    let groups: &[usize] = match rng.below(3) {
+        0 => &[4, 4, 4, 4],
+        1 => &[3, 3, 2, 3, 3, 2],
+        _ => &[3, 3, 3, 3, 4],
+    };
+    let values = groups
+        .iter()
+        .flat_map(|&g| SWELL[..g].iter().copied())
+        .collect();
+    (0.25, values, 0.5)
+}
+
+/// スウェルの 1 区切り (16 分ごと): 頭で沈んで膨らむ
+const SWELL: [f32; 4] = [-1.0, -0.45, -0.15, 0.0];
+
+/// ドロップの和音とベースの打ち直しの型 (1 小節、16 分。`x` = 打つ、`-` = 伸ばす)。付点 8 分 (3)・付点 4 分 (6) で
+/// 並ぶシンコペーション (docs/genres/future-bass.md 11 章)。和音は小節の中で切らずに打ち直す (頭で音程がしゃくり上がり、
+/// サイドチェインと膨らみで打点が聞こえる)
+pub(crate) const CHOPS: &[(&str, &str)] = &[
+    // 3+3+2 を 2 回 (トレシージョの 16 分版)
+    ("332", "x--x--x-x--x--x-"),
+    // 3+3+3+3+4
+    ("33334", "x--x--x--x--x---"),
+    // 付点 4 分 6+6+4
+    ("664", "x-----x-----x---"),
+    // 3+3+2 + 4+4
+    ("33244", "x--x--x-x---x---"),
+    // 3+3+4+3+3 (3 拍目の頭 = スネアを避けて 3 拍目の裏で打つ)
+    ("33433", "x--x--x---x--x--"),
+    // 4+3+3+2+4 (2 拍目から付点 8 分で食う)
+    ("43324", "x---x--x--x-x---"),
+];
+
+/// 句の終わりの小節 (付点で入って伸ばす)
+const TURNS: &[(&str, &str)] = &[
+    ("t33", "x--x--x---------"),
+    ("t6", "x-----x---------"),
+    ("t332", "x--x--x-x-------"),
+];
+
+/// 型の 1 小節を音の並び (`tone` を打ち、`-` で伸ばす) にする
+fn chop_text(pat: &str, tone: &str) -> String {
+    let mut out = vec![];
+    let b = pat.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let run = 1 + b[i + 1..].iter().take_while(|&&c| c == b'-').count();
+        let t = if b[i] == b'x' { tone } else { "." };
+        out.push(format!("{t}:{}b", run as f64 / 4.0));
+        i += run;
     }
+    out.join(" ")
+}
+
+/// ドロップの小節ごとの打ち直しの型: セクションごとに主の型 1 つと句の終わりの型 1 つを引き、2 小節 (主・終わり) か
+/// 4 小節 (主・主・主・終わり) で繰り返す。1 小節に和音が 2 つある小節は 3 拍目の頭で打つ型 (`332`) にする。
+/// 乱数は専用の系列 (`<ジャンル>-chop<小節>`)
+fn drop_chops(p: &Plan, s: &Sec) -> Vec<&'static (&'static str, &'static str)> {
+    let mut rng = Rng::new(p.seed, &format!("{}-chop{}", p.genre.rng_name(), s.at));
+    let main = rng.pick(CHOPS);
+    let turn = rng.pick(TURNS);
+    let span = if rng.chance(0.5) { 2 } else { 4 };
+    (0..s.bars)
+        .map(|k| {
+            let c = if (k + 1) % span == 0 { turn } else { main };
+            let split = p
+                .chords
+                .get((s.at + k - 1) as usize)
+                .is_some_and(|c| c.split_whitespace().count() > 1);
+            if split && c.1.as_bytes()[8] != b'x' {
+                &CHOPS[0]
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 /// キックの減衰の倍率 (キット 808 の 120 Hz 未満 -20 dB まで 655 ms → 約 520 ms。bigroom のキットのときと同じくらい)
@@ -523,13 +590,28 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.hold("chords", "filter.cutoff", ca, 1600.0);
 }
 
-/// ドロップ (`Hooks::drop`): パッドを外し、うねるスーパーソーの和音を頭から開いて (和音が主役)。
-/// 上昇するアルペジオを頭から重ねる (ハーフタイムで薄くなる刻みを埋める。ビルドより密に)
+/// ドロップ (`Hooks::drop`): パッドを外し、うねるスーパーソーの和音を頭から開いて (和音が主役)。和音とサブベースは
+/// 同じ付点のシンコペーションで打ち直す ([`drop_chops`])。上昇するアルペジオを頭から重ねる (ハーフタイムで薄くなる
+/// 刻みを埋める。ビルドより密に)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
-    let (a, n) = (s.at, s.bars);
+    let (a, n, e) = (s.at, s.bars, s.end());
     let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
     t.clips.retain(|c| c.param.is_some() || c.at.bar != a);
-    b.put("chords", p.kit.chords, a, n);
+    // ベースは 4 つ打ちの編曲が置いた型 (とフィル) を外して、和音と同じリズムに
+    let t = b.tracks.iter_mut().find(|t| t.name == "bass").unwrap();
+    t.clips
+        .retain(|c| c.param.is_some() || !(a..e).contains(&c.at.bar) || c.clip.contains("kime"));
+    for (k, &&(name, pat)) in drop_chops(p, s).iter().enumerate() {
+        let bar = a + k as u32;
+        if p.kime == Some(bar) {
+            continue;
+        }
+        let c = b.notes(&format!("fb_c{name}"), &chop_text(pat, "[1 3 5 7 9]"));
+        b.notes(&format!("fb_c{name}7"), &chop_text(pat, "[1 3 5 7]"));
+        b.put("chords", &c, bar, 1);
+        let l = b.notes(&format!("fbb_{name}"), &chop_text(pat, "1"));
+        b.put("bass", &l, bar, 1);
+    }
     b.hold("chords", "filter.cutoff", a, 5000.0);
     b.put("arp", p.kit.arp, a, n);
 }
