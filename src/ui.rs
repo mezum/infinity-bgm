@@ -226,7 +226,10 @@ fn next_foot(s: &Status) -> (String, f32, bool) {
 
 /// 出力先 (設定のカードと設定のダイアログに出す)
 fn output_text(s: &Status) -> String {
-    format!("{} ({} Hz)", s.device, s.sample_rate)
+    match s.buffer {
+        Some(n) => format!("{} ({} Hz · バッファ {n})", s.device, s.sample_rate),
+        None => format!("{} ({} Hz)", s.device, s.sample_rate),
+    }
 }
 
 /// 音切れの回数 (設定のダイアログに出す)

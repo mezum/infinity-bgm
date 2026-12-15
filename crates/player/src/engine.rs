@@ -184,6 +184,8 @@ pub struct Status {
     pub volume: f32,
     pub device: String,
     pub sample_rate: u32,
+    /// 出力のバッファのサイズ (フレーム)。None = 既定 (OS 任せ)・音を出さない出力
+    pub buffer: Option<u32>,
     pub current: Option<TrackStatus>,
     pub next: Option<TrackStatus>,
     /// レンダリング中の曲 (タイトル, ジャンル, 進捗 0〜1)。作曲 (譜面) ができた時点で入る
@@ -800,6 +802,8 @@ struct Output {
     viz: rtrb::Consumer<f32>,
     name: String,
     rate: u32,
+    /// 出力のバッファのサイズ (フレーム、[`buffer_size_for`])。None = 既定 (OS 任せ)・音を出さない出力
+    buffer: Option<u32>,
     resampler: Option<Resampler>,
 }
 
@@ -875,6 +879,7 @@ fn build_output(
                 viz,
                 name: NULL_DEVICE.into(),
                 rate: SAMPLE_RATE,
+                buffer: None,
                 resampler: None,
             },
         ));
@@ -920,106 +925,143 @@ fn build_output(
         })
         .or_else(|| ranges.first().map(|r| r.with_max_sample_rate()))
         .ok_or_else(|| format!("{dev_name}: f32 出力に対応していません"))?;
+    let supported = *config.buffer_size();
     let mut config = config.config();
-    config.buffer_size = cpal::BufferSize::Default;
+    config.buffer_size = buffer_size_for(&supported);
     let (rate, ch) = (config.sample_rate, config.channels as usize);
 
-    let (prod, mut cons) = ring(rate);
-    let (mut viz_prod, viz) = rtrb::RingBuffer::new(rate as usize / 2 * 2);
-    let sh2 = sh.clone();
-    let sh3 = sh.clone();
-    // 音量・一時停止のフェード (約 10 ms)
-    let k = 1.0 - (-1.0 / (0.01 * rate as f32)).exp();
-    let mut gain = 0f32;
-    let mut started = false;
-    let fade = ((FLUSH_FADE * rate as f32) as usize).max(1);
-    let data_cb = move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-        // リアルタイムスレッド: 確保・ロック・I/O をしない
-        let frames = data.len() / ch;
-        // この呼び出しで書く音の先頭が鳴るまでの時間 (cpal の見積もり: macOS はデバイスのバッファ +
-        // セーフティオフセット + デバイスの遅延、Windows は WASAPI のバッファの残り + ストリームの遅延)
-        let ts = info.timestamp();
-        let delay = ts.playback.duration_since(ts.callback);
-        let until =
-            sh2.epoch.elapsed() + delay + Duration::from_secs_f64(frames as f64 / rate as f64);
-        sh2.played_until.store(until.as_nanos() as u64, Relaxed);
-        sh2.cb_frames.store(frames as u32, Relaxed);
-        sh2.cb_delay_ns.store(delay.as_nanos() as u64, Relaxed);
-        if sh2.flush.swap(false, Relaxed) {
-            // 波形をつかんだ: 先行して書いてある音を短くフェードアウトして捨てる。
-            // 続き (エンジンが聞こえていた位置から書き直す) は音量 0 から通常のフェードで戻す
-            data.fill(0.0);
-            let n = cons.slots() / 2;
-            let m = n.min(frames).min(fade);
-            if let Ok(chunk) = cons.read_chunk(n * 2) {
-                let (a, b) = chunk.as_slices();
-                let mut it = a.iter().chain(b);
-                for (i, f) in data.chunks_mut(ch).take(m).enumerate() {
-                    let w = gain * (1.0 - i as f32 / m as f32);
-                    let (l, r) = (*it.next().unwrap() * w, *it.next().unwrap() * w);
-                    if ch == 1 {
-                        f[0] = (l + r) * 0.5;
-                    } else {
-                        f[0] = l;
-                        f[1] = r;
+    // ストリームを作る (リングバッファとコールバックごと。バッファのサイズを断られたら作り直す)
+    type Built = (cpal::Stream, rtrb::Producer<f32>, rtrb::Consumer<f32>);
+    let build = |config: cpal::StreamConfig| -> Result<Built, cpal::Error> {
+        let (prod, mut cons) = ring(rate);
+        let (mut viz_prod, viz) = rtrb::RingBuffer::new(rate as usize / 2 * 2);
+        let sh2 = sh.clone();
+        let sh3 = sh.clone();
+        // 音量・一時停止のフェード (約 10 ms)
+        let k = 1.0 - (-1.0 / (0.01 * rate as f32)).exp();
+        let mut gain = 0f32;
+        let mut started = false;
+        let fade = ((FLUSH_FADE * rate as f32) as usize).max(1);
+        let data_cb = move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
+            // リアルタイムスレッド: 確保・ロック・I/O をしない
+            let frames = data.len() / ch;
+            // この呼び出しで書く音の先頭が鳴るまでの時間 (cpal の見積もり: macOS はデバイスのバッファ +
+            // セーフティオフセット + デバイスの遅延、Windows は WASAPI のバッファの残り + ストリームの遅延)
+            let ts = info.timestamp();
+            let delay = ts.playback.duration_since(ts.callback);
+            let until =
+                sh2.epoch.elapsed() + delay + Duration::from_secs_f64(frames as f64 / rate as f64);
+            sh2.played_until.store(until.as_nanos() as u64, Relaxed);
+            sh2.cb_frames.store(frames as u32, Relaxed);
+            sh2.cb_delay_ns.store(delay.as_nanos() as u64, Relaxed);
+            if sh2.flush.swap(false, Relaxed) {
+                // 波形をつかんだ: 先行して書いてある音を短くフェードアウトして捨てる。
+                // 続き (エンジンが聞こえていた位置から書き直す) は音量 0 から通常のフェードで戻す
+                data.fill(0.0);
+                let n = cons.slots() / 2;
+                let m = n.min(frames).min(fade);
+                if let Ok(chunk) = cons.read_chunk(n * 2) {
+                    let (a, b) = chunk.as_slices();
+                    let mut it = a.iter().chain(b);
+                    for (i, f) in data.chunks_mut(ch).take(m).enumerate() {
+                        let w = gain * (1.0 - i as f32 / m as f32);
+                        let (l, r) = (*it.next().unwrap() * w, *it.next().unwrap() * w);
+                        if ch == 1 {
+                            f[0] = (l + r) * 0.5;
+                        } else {
+                            f[0] = l;
+                            f[1] = r;
+                        }
+                        let _ = viz_prod.push(l);
+                        let _ = viz_prod.push(r);
                     }
-                    let _ = viz_prod.push(l);
-                    let _ = viz_prod.push(r);
+                    chunk.commit_all();
                 }
-                chunk.commit_all();
+                gain = 0.0;
+                return;
             }
-            gain = 0.0;
-            return;
-        }
-        let paused = sh2.paused.load(Relaxed);
-        let target = if paused {
-            0.0
-        } else {
-            f32::from_bits(sh2.volume.load(Relaxed))
-        };
-        let avail = cons.slots() / 2;
-        if !paused && started && avail < frames {
-            sh2.underruns.fetch_add(1, Relaxed);
-        }
-        let n = if paused && gain < 1e-4 {
-            0
-        } else {
-            avail.min(frames)
-        };
-        data.fill(0.0);
-        let Ok(chunk) = cons.read_chunk(n * 2) else {
-            return;
-        };
-        let (a, b) = chunk.as_slices();
-        let mut it = a.iter().chain(b);
-        for f in data.chunks_mut(ch).take(n) {
-            let (l, r) = (*it.next().unwrap(), *it.next().unwrap());
-            gain += (target - gain) * k;
-            let (l, r) = (l * gain, r * gain);
-            if ch == 1 {
-                f[0] = (l + r) * 0.5;
+            let paused = sh2.paused.load(Relaxed);
+            let target = if paused {
+                0.0
             } else {
-                f[0] = l;
-                f[1] = r;
+                f32::from_bits(sh2.volume.load(Relaxed))
+            };
+            let avail = cons.slots() / 2;
+            if !paused && started && avail < frames {
+                sh2.underruns.fetch_add(1, Relaxed);
             }
-            let _ = viz_prod.push(l);
-            let _ = viz_prod.push(r);
-        }
-        chunk.commit_all();
-        started |= n > 0;
+            let n = if paused && gain < 1e-4 {
+                0
+            } else {
+                avail.min(frames)
+            };
+            data.fill(0.0);
+            let Ok(chunk) = cons.read_chunk(n * 2) else {
+                return;
+            };
+            let (a, b) = chunk.as_slices();
+            let mut it = a.iter().chain(b);
+            for f in data.chunks_mut(ch).take(n) {
+                let (l, r) = (*it.next().unwrap(), *it.next().unwrap());
+                gain += (target - gain) * k;
+                let (l, r) = (l * gain, r * gain);
+                if ch == 1 {
+                    f[0] = (l + r) * 0.5;
+                } else {
+                    f[0] = l;
+                    f[1] = r;
+                }
+                let _ = viz_prod.push(l);
+                let _ = viz_prod.push(r);
+            }
+            chunk.commit_all();
+            started |= n > 0;
+        };
+        let err_cb = move |e: cpal::Error| match e.kind() {
+            // 既定デバイスの切り替えに追従した (作り直し不要)
+            cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied => {}
+            cpal::ErrorKind::Xrun => {
+                sh3.xruns.fetch_add(1, Relaxed);
+            }
+            _ => sh3.stream_error.store(true, Relaxed),
+        };
+        let stream = dev.build_output_stream::<f32, _, _>(
+            config,
+            data_cb,
+            err_cb,
+            Some(Duration::from_secs(5)),
+        )?;
+        Ok((stream, prod, viz))
     };
-    let err_cb = move |e: cpal::Error| match e.kind() {
-        // 既定デバイスの切り替えに追従した (作り直し不要)
-        cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied => {}
-        cpal::ErrorKind::Xrun => {
-            sh3.xruns.fetch_add(1, Relaxed);
+    let (stream, prod, viz, buffer) = match (build(config), config.buffer_size) {
+        (Ok((s, p, v)), b) => (s, p, v, b),
+        // 指定のサイズを断られたら既定のサイズで開き直す (音が出なくなるのを避ける)
+        (Err(e), cpal::BufferSize::Fixed(n)) => {
+            eprintln!(
+                "{dev_name}: バッファ {n} フレームで開けないので既定のサイズで開きます ({e})"
+            );
+            let config = cpal::StreamConfig {
+                buffer_size: cpal::BufferSize::Default,
+                ..config
+            };
+            let (s, p, v) = build(config).map_err(|e| format!("{dev_name}: {e}"))?;
+            (s, p, v, cpal::BufferSize::Default)
         }
-        _ => sh3.stream_error.store(true, Relaxed),
+        (Err(e), _) => return Err(format!("{dev_name}: {e}")),
     };
-    let stream = dev
-        .build_output_stream::<f32, _, _>(config, data_cb, err_cb, Some(Duration::from_secs(5)))
-        .map_err(|e| format!("{dev_name}: {e}"))?;
     stream.play().map_err(|e| format!("{dev_name}: {e}"))?;
+    let buffer = match buffer {
+        cpal::BufferSize::Fixed(n) => Some(n),
+        cpal::BufferSize::Default => None,
+    };
+    eprintln!(
+        "出力: {dev_name} ({rate} Hz)、バッファ {} (対応 {})",
+        buffer.map_or("既定".into(), |n| format!("{n} フレーム")),
+        match supported {
+            cpal::SupportedBufferSize::Range { min, max } => format!("{min}〜{max}"),
+            cpal::SupportedBufferSize::Unknown => "不明".into(),
+        }
+    );
     Ok((
         Some(stream),
         Output {
@@ -1029,9 +1071,26 @@ fn build_output(
             viz,
             name: dev_name,
             rate,
+            buffer,
             resampler: (rate != SAMPLE_RATE).then(|| Resampler::new(rate)),
         },
     ))
+}
+
+/// 出力のバッファの長さ (フレーム) の上限。手で波形を動かしたときの遅れを小さくする (48 kHz で 10 ms)
+const MAX_BUFFER_FRAMES: u32 = 480;
+
+/// 出力のバッファのサイズ: デバイスの最小の整数倍のうち [`MAX_BUFFER_FRAMES`] (と最大) を超えない最大。
+/// 最小が上限を超えるなら最小。最小が 0 なら上限を最大で切った値。範囲が分からなければ既定 (OS 任せ)
+fn buffer_size_for(s: &cpal::SupportedBufferSize) -> cpal::BufferSize {
+    match *s {
+        cpal::SupportedBufferSize::Range { min, max } => {
+            let cap = MAX_BUFFER_FRAMES.min(max);
+            let n = cap.checked_div(min).map_or(cap, |k| k * min);
+            cpal::BufferSize::Fixed(n.max(min))
+        }
+        cpal::SupportedBufferSize::Unknown => cpal::BufferSize::Default,
+    }
 }
 
 /// 48 kHz → デバイスのレートへの線形補間リサンプラ
@@ -1546,6 +1605,7 @@ fn run(
             st.volume = f32::from_bits(sh.volume.load(Relaxed));
             st.device = out.as_ref().map_or(String::new(), |o| o.name.clone());
             st.sample_rate = rate;
+            st.buffer = out.as_ref().and_then(|o| o.buffer);
             let speed = dj.speeds();
             st.current = dj
                 .now_playing()
@@ -1620,6 +1680,22 @@ mod tests {
         assert_eq!(bar_floor(&bars, 1e9), 3000.0);
         assert_eq!(bar_floor(&bars, -5.0), 0.0);
         assert_eq!(bar_floor(&[500, 900], 100.0), 0.0);
+    }
+
+    /// 出力のバッファ: 最小の整数倍で 480 を超えない最大。最小が大きければ最小、最大も超えない、分からなければ既定
+    #[test]
+    fn buffer_size_stays_under_480() {
+        use cpal::{BufferSize::*, SupportedBufferSize as S};
+        let f = |min, max| buffer_size_for(&S::Range { min, max });
+        assert_eq!(f(64, 4096), Fixed(448));
+        assert_eq!(f(128, 4096), Fixed(384));
+        assert_eq!(f(480, 4096), Fixed(480));
+        assert_eq!(f(512, 4096), Fixed(512));
+        assert_eq!(f(0, 4096), Fixed(480));
+        assert_eq!(f(0, 256), Fixed(256));
+        assert_eq!(f(64, 300), Fixed(256));
+        assert_eq!(f(15, 4096), Fixed(480));
+        assert_eq!(buffer_size_for(&S::Unknown), Default);
     }
 
     #[test]
