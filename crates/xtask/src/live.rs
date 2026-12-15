@@ -224,12 +224,26 @@ impl Live {
         self.build()?;
         let mut child = self.start(&self.args)?;
         let mut pending = false;
+        // 端末で r + Enter: 次の確認を待たずに、いますぐ取り込む (差分があればビルドして入れ替える)
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for l in std::io::stdin().lines().map_while(Result::ok) {
+                if l.trim().eq_ignore_ascii_case("r") && tx.send(()).is_err() {
+                    break;
+                }
+            }
+        });
+        log("r + Enter で、いますぐ更新を確認します");
         loop {
             let t0 = Instant::now();
             while t0.elapsed() < self.interval {
                 if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
                     log(&format!("アプリが終了しました ({st})。監視も終わります"));
                     return Ok(st.code().unwrap_or(1));
+                }
+                if rx.try_recv().is_ok() {
+                    log("更新を確認します");
+                    break;
                 }
                 std::thread::sleep(Duration::from_millis(200));
             }
