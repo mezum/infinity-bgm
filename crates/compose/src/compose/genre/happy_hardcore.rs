@@ -391,9 +391,10 @@ const ARPS: &[(Preset, f32)] = &[
     (Preset::Pluck, 0.13),
     (Preset::FmBell, 0.1),
 ];
-/// ベースの候補 (等確率): (波形, 音量)。8 分裏の明るい矩形 / saw
+/// ベースの候補 (等確率): (波形, 音量)。8 分裏の明るい矩形 / saw。矩形は基音が saw より 6 dB 大きく、同じ音量では
+/// ベースが 4 dB 大きくなって曲全体の RMS が 0.85 dB 上がっていたので 0.3 → 0.2 (docs/genres/happy-hardcore.md 9 章)
 const BASSES: &[(crate::synth::Wave, f32)] = &[
-    (crate::synth::Wave::Square, 0.3),
+    (crate::synth::Wave::Square, 0.2),
     (crate::synth::Wave::Saw, 0.3),
 ];
 
