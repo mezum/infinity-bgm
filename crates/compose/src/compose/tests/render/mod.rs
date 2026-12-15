@@ -21,6 +21,7 @@ mod genre {
     mod hard_techno;
     mod jcore;
     mod melodicdubstep;
+    mod minimal_techno;
     mod nudisco;
     mod peaktime;
     mod proghouse;
