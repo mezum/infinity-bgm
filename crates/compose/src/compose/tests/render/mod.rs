@@ -7,6 +7,7 @@ mod stereo;
 mod structure;
 
 mod genre {
+    mod acid_house;
     mod acid_techno;
     mod deephouse;
     mod electro_house;
@@ -14,7 +15,9 @@ mod genre {
     mod french_house;
     mod future_bass;
     mod future_house;
+    mod gabber;
     mod happy_hardcore;
+    mod hard_techno;
     mod jcore;
     mod melodicdubstep;
     mod nudisco;

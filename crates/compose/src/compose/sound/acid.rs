@@ -135,6 +135,15 @@ pub(crate) fn synth(v: &Voice) -> SynthParams {
     s
 }
 
+/// アシッドハウスの 303 のベース (低域で動く。根音とオクターブが主、音を減らしてスライドを多めに。和音は 7 度のヴァンプなので
+/// 7 度・3 度も鳴る。4 度は IV の上でリディアの増 4 度になり、ハモリと半音でぶつかるので使わない)
+pub(crate) const HOUSE: Line = Line {
+    degrees: &[("1", 4.0), ("8", 2.5), ("5", 1.0), ("7", 0.6), ("3", 0.5)],
+    density: 0.5,
+    accent: 0.3,
+    slide: 0.6,
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;

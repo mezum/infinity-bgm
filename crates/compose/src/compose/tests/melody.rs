@@ -261,14 +261,15 @@ fn rhythm_accents() {
         varied += gv;
     }
     let rate = varied as f64 / ends as f64;
+    let songs = GENRES.len() * 20;
     println!(
-        "展開の直前のリズム変化 {rate:.2} {by_genre:?} 種類 {kinds:?} コードも変わる曲 {chord_songs}/100、全部の展開で変える曲 {all_varied}"
+        "展開の直前のリズム変化 {rate:.2} {by_genre:?} 種類 {kinds:?} コードも変わる曲 {chord_songs}/{songs}、全部の展開で変える曲 {all_varied}"
     );
     assert!((0.2..=0.7).contains(&rate), "{rate}");
     assert!(by_genre.iter().all(|x| x.1 >= 0.15), "{by_genre:?}");
     assert!(kinds.len() >= 4, "{kinds:?}");
-    assert!(chord_songs >= 20, "{chord_songs}");
-    assert!(all_varied * 4 <= 100, "{all_varied}");
+    assert!(chord_songs * 5 >= songs, "{chord_songs}");
+    assert!(all_varied * 4 <= songs, "{all_varied}");
 }
 
 /// A メロ相当とサビ相当の間 (ビルド・B メロ・ブリッジ) にメロディがあり、音価の中央値がサビ相当より長く、
