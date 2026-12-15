@@ -2037,12 +2037,15 @@ pub enum DrumKit {
     /// ロウスタイル (rawstyle。gabber・UK hardcore も借りられる): hard の変種。掃引を速く大きく (頭の音程が速く落ちる)、
     /// 胴を hard の倍近く歪ませて尾を長く (拍の 8〜9 割まで鳴る、音程の残る尾)。クラップは乾いて短く
     Raw,
+    /// TR-808 風 (acid house・future bass。trap も借りられる): 低い正弦波の長い尾のキック (音程の落ちは短く浅い、クリック弱め、
+    /// 歪みはごく軽く)、短い胴 + 明るいノイズのスネア、4 発 + 余韻のクラップ、金属的で細いハット (6 本の矩形波の比が 808 と同じ)
+    Tr808,
     /// plugins/ から読んだキット (`作者/名前`。docs/plugins.md 4.1.9)
     Data(&'static str),
 }
 
 impl DrumKit {
-    pub(crate) const BUILTIN: [(DrumKit, &'static str); 17] = [
+    pub(crate) const BUILTIN: [(DrumKit, &'static str); 18] = [
         (DrumKit::Basic, "basic"),
         (DrumKit::House, "house"),
         (DrumKit::Trance, "trance"),
@@ -2060,6 +2063,7 @@ impl DrumKit {
         (DrumKit::Break, "break"),
         (DrumKit::Hardcore, "hardcore"),
         (DrumKit::Raw, "raw"),
+        (DrumKit::Tr808, "808"),
     ];
 
     /// 譜面の名前
@@ -2110,9 +2114,9 @@ impl<'de> Deserialize<'de> for DrumKit {
                 "キット '{name}' がありません (plugins/ のデータのキット)"
             ))),
             None => {
-                const NAMES: [&str; 17] = [
+                const NAMES: [&str; 18] = [
                     "basic", "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub",
-                    "retro", "disco", "psy", "hard", "gabber", "break", "hardcore", "raw",
+                    "retro", "disco", "psy", "hard", "gabber", "break", "hardcore", "raw", "808",
                 ];
                 Err(D::Error::unknown_variant(&name, &NAMES))
             }
@@ -2218,7 +2222,7 @@ params!(CymbalDef {
     ride_gain
 });
 
-/// キットの合成の値 (種類ごとの表)。組み込みの 17 種は `builtin_kit`、データのキットは base の値に部分上書き
+/// キットの合成の値 (種類ごとの表)。組み込みの 18 種は `builtin_kit`、データのキットは base の値に部分上書き
 #[derive(Debug, Clone, PartialEq)]
 pub struct KitDef {
     /// 変種 (`var`) の表を引くキット
@@ -2258,6 +2262,8 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         K::Hardcore => (56.0, 9.0, 0.02, 0.08, 1.0, 0.003, 4.5, false, 0.6),
         // hard より掃引を大きく速く (頭の「トーン」が短く落ちる)、胴を強く歪ませて減衰を長く (音程の残る長い尾)
         K::Raw => (48.0, 13.0, 0.02, 0.11, 1.1, 0.003, 10.0, false, 0.45),
+        // 低い正弦波の長い尾 (bigroom より長い)。音程の落ちは短く浅く (2.2 倍から 12 ms)、クリックは弱く、歪みはごく軽く
+        K::Tr808 => (50.0, 2.2, 0.012, 0.3, 0.15, 0.0015, 1.1, false, 0.8),
         K::Data(_) => unreachable!("データのキットは DrumKit::def で引く"),
     };
     // アタックの歪み (docs/sound_design.md「キックのキレ」)
@@ -2300,6 +2306,8 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         K::Break => (130.0, 0.6, 0.04, 0.14, 0.15, false),
         K::Hardcore => (110.0, 1.0, 0.05, 0.15, 0.2, false),
         K::Raw => (85.0, 1.3, 0.05, 0.2, 0.25, false),
+        // 正弦波に近い丸いタム (音程の落ちは小さく、ノイズはわずか)
+        K::Tr808 => (130.0, 0.45, 0.04, 0.2, 0.04, false),
         K::Data(_) => unreachable!(),
     };
     let tom = TomDef {
@@ -2332,6 +2340,8 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         K::Break => (215.0, 140.0, 0.007, 0.04, 0.55, 0.55, 0.075, 2400.0, false),
         K::Hardcore => (200.0, 150.0, 0.009, 0.05, 0.6, 0.5, 0.11, 1800.0, false),
         K::Raw => (190.0, 150.0, 0.01, 0.05, 0.6, 0.5, 0.1, 1800.0, false),
+        // 短い胴 (238 Hz。808 の胴鳴り 2 本のうち低い方。2 本目は作れない) + 明るく短いノイズ (HPF 高め)
+        K::Tr808 => (238.0, 60.0, 0.008, 0.06, 0.5, 0.55, 0.075, 2600.0, false),
         K::Data(_) => unreachable!(),
     };
     let gate = if kit == K::Retro { GATE_SEC } else { 0.0 };
@@ -2380,6 +2390,15 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         K::Hardcore => (1.15, if ride { 0.7 } else { 0.35 }, 1.1, 0.9, 1.0),
         // 明るく金属的 (キックの尾が低域と中域を占めるので、高域はハットが受け持つ)
         K::Raw => (1.15, if ride { 0.7 } else { 0.4 }, 1.15, 0.9, 1.0),
+        // 矩形波 6 本 (金属音の周波数の倍率 1 = 808 の比) を主に、ノイズは少なく、細く (フィルタ高め)。矩形波の和は HPF で
+        // 多く削れるので音量で basic に揃える (ライドは ride_gain)
+        K::Tr808 => (
+            1.25,
+            if ride { 0.85 } else { 0.7 },
+            1.0,
+            0.9,
+            if ride { 1.1 } else { 2.1 },
+        ),
         K::Data(_) => unreachable!(),
     };
     let ((filter, mix, metal, decay, gain), (_, ride_mix, _, _, ride_gain)) =
@@ -2481,6 +2500,8 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
         K::Hardcore => (1300.0, 0.35, 0.028, 0.009, 0.12, 0.6, 0.95),
         // 乾いて短く高め (キックの尾の歪みの帯域を避ける)
         K::Raw => (1500.0, 0.4, 0.022, 0.008, 0.09, 0.55, 0.95),
+        // 前打ち 3 発 + 主バーストの 4 発、余韻は少し長め
+        K::Tr808 => (1100.0, 0.35, 0.03, 0.01, 0.15, 0.65, 1.0),
         K::Data(_) => unreachable!(),
     }
 }
@@ -2506,6 +2527,8 @@ fn kick_punch(kit: DrumKit) -> (f32, f32) {
         K::Break => (2.0, 0.01),
         K::Hardcore => (3.0, 0.015),
         K::Raw => (3.0, 0.02),
+        // ごく軽く (正弦波の胴を保つ)
+        K::Tr808 => (0.5, 0.006),
         K::Data(_) => unreachable!(),
     }
 }

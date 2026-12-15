@@ -178,7 +178,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         sub_major: (&[], &[]),
     },
     sound: SoundDef {
-        kit: DrumKit::Bigroom,
+        // 808 風 (ユーザーの決定。ハーフタイムのクラップ・スネアとハットのロールが主役)
+        kit: DrumKit::Tr808,
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         // きらきらした鈴 (ビルド・ブレイクの頭)
         chimes: (10, 22.0, -4.0, 1.0, 0.35),
@@ -216,7 +217,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         filter_lfo: true,
         drum_mix: DrumMix {
-            kick: 0.55,
+            // 0.55 → 0.5 (キット 808 のキックは尾が長く低域が多い)
+            kick: 0.5,
             backbeat: Backbeat::Clap,
             hat_tone: 0.65,
             hat_vol: 0.17,
@@ -226,7 +228,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         swing: None,
         ghost: true,
-        // キットの変種の相性 (big room と同じキット): キック 2 とスネア 2・クラップ 2 とスネア 2 は peak が上がる
+        // キットの変種の相性 (bigroom のキットのときに決めた組。808 でもそのまま): キック 2 とスネア 2・クラップ 2 とスネア 2 は peak が上がる
         drum_clash: &[((0, 2), (2, 2)), ((1, 2), (2, 2))],
         // リードは 3 声 (和音のトップノートのフックに 3 度・6 度下を重ねる)
         lead_harm: Some(&[-2, -5, -3, -4]),
@@ -463,6 +465,9 @@ pub(crate) fn chord_wobble(rng: &mut Rng) -> (f32, Vec<f32>, f32) {
     }
 }
 
+/// キックの減衰の倍率 (キット 808 の 120 Hz 未満 -20 dB まで 655 ms → 約 520 ms。bigroom のキットのときと同じくらい)
+const KICK_DECAY: f32 = 0.8;
+
 /// 和音のうねりの深さ: ドロップ / ビルド (終わりに向けて) / ほか (刻まない)
 const WOBBLE_DROP: f32 = 0.9;
 const WOBBLE_BUILD: f32 = 0.6;
@@ -480,6 +485,16 @@ fn wobble_route(b: &Builder) -> Option<usize> {
 
 /// 4 つ打ちで組んだ後 (`Hooks::rework`): ハーフタイム・ハットのロール・9 度の安全化・和音のうねりの深さ
 fn rework(b: &mut Builder, p: &Plan) {
+    // キット 808 の長い尾を少し縮める (サブベースと重なる時間を減らす。サイドチェインの検出元も同じ音)
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| t.name == "kick" || t.name == "kick_sc")
+    {
+        if let crate::score::Instrument::Drum(d) = &mut t.inst {
+            d.decay = KICK_DECAY;
+        }
+    }
     half_time(b, p, &["dub_kick", "dub_kick4", "fb_kick"], "fb-kick");
     hat_rolls(b, p, 0.6, "fb-hat");
     super::deephouse::safe_ninths(b, p, "fb_");
