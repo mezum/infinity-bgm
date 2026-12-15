@@ -10,6 +10,7 @@ mod acid_techno;
 mod bigroom;
 mod chiptune;
 mod deephouse;
+mod detroit_techno;
 mod electro_house;
 mod euphoric;
 mod eurobeat;
@@ -68,6 +69,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::FrenchHouse, french_house::LIMITS),
     (Genre::Rawstyle, rawstyle::LIMITS),
     (Genre::FutureBass, future_bass::LIMITS),
+    (Genre::DetroitTechno, detroit_techno::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)
