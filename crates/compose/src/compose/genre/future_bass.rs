@@ -541,7 +541,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             adsr(s, 0.004, 0.3, 0.85, 0.08);
             s.filter.cutoff = 150.0;
         }),
-        0.25,
+        0.22,
         0.0,
         vec![fx!(Eq { hp: 28.0 }), sidechain(9.0, 8.0, 1.0, 140.0)],
         (Follow::Root, -2),
@@ -631,8 +631,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mix: 0.1,
                 lowcut: 500.0
             }),
-            hall(0.18),
-            fx!(Width { amount: 1.6 }),
+            hall(0.24),
+            fx!(Width { amount: 1.8 }),
         ],
         (Follow::Chord, 0),
     );
@@ -710,7 +710,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mix: 0.2,
                 lowcut: 500.0
             }),
-            hall(0.2),
+            hall(0.28),
         ],
         (Follow::None, lo),
     );
