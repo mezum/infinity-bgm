@@ -184,6 +184,8 @@ pub struct GenreDef {
     pub(crate) arrange: ArrangeDef,
     /// 展開の変わり目の FX の確率 (transition.rs)
     pub(crate) transition: TransitionDef,
+    /// 空いている境界の FX とスロー (transition.rs の `space`・`throws`)。None は置かない
+    pub(crate) space: Option<&'static super::transition::SpaceDef>,
     /// ジャンルのファイルが持つ手続き (None は系統の既定)
     pub(crate) hooks: Hooks,
     /// バッキングのリズムの型・鳴らし方・メロディとの関係 (backing.rs。None は今までの型のまま)
@@ -217,6 +219,7 @@ impl GenreDef {
         sound: SoundDef::DEFAULT,
         arrange: ArrangeDef::DEFAULT,
         transition: TransitionDef::DEFAULT,
+        space: None,
         hooks: Hooks::NONE,
         backing: None,
     };
