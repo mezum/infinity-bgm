@@ -1756,7 +1756,7 @@ pub(super) fn cosine(a: &[f64], b: &[f64]) -> f64 {
 }
 
 /// キメ・最高潮の 7 度・9 度 (docs/melody.md 6.22) の決まり: 全ジャンルの主題で確率 1 にして掛け、置いた音 (`Role::Peak`) が
-/// スケールの音・コードの 9 度か短 7 度・3 度と 5 度を持つ和音の上・鳴っている間に構成音と半音でぶつからない・次の音 (8 分以内)
+/// スケールの音・コードの 9 度か短 7 度 (短調系の曲は短 3 度の和音の 11 度・13 度も)・3 度と 5 度を持つ和音の上・鳴っている間に構成音と半音でぶつからない・次の音 (8 分以内)
 /// が 2 度下のコードトーンか同じ高さのコードトーン・4 小節の最後の音でない (終止の音は動かさない) こと。確率 0 では何も変えない
 #[test]
 fn peak_tensions_rules() {
@@ -1798,10 +1798,18 @@ fn peak_tensions_rules() {
                         let rubs = (n.start..n.end())
                             .step_by(S16 as usize)
                             .any(|t| !h.is_ct(t, n.step) && h.rubs(t, n.step));
+                        // 短調系の曲では短 3 度の和音の 11 度と 13 度も
+                        let minor = p.scale.semis(2) == 3;
+                        let tension = match h.rel(n.start, n.step) {
+                            2 | 10 => true,
+                            5 => minor && c.tones.contains(&3),
+                            9 => minor,
+                            _ => false,
+                        };
                         if n.acc != 0
                             || h.alt(n.start, n.step) != 0
                             || h.color(n.start)
-                            || !matches!(h.rel(n.start, n.step), 2 | 10)
+                            || !tension
                             || !c.tones.contains(&7)
                             || rubs
                         {
@@ -1828,7 +1836,8 @@ fn peak_tensions_rules() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 7 度・9 度を強めに使うジャンル (`peak_tension` 1.0) は、ドロップの頂点とキメの音 (30 曲の合計) の 5% 以上が 7 度・9 度
+/// 7 度・9 度を強めに使うジャンル (`peak_tension` 1.0) は、ドロップの頂点とキメの音 (30 曲の合計) の 5% 以上が 7 度・9 度、
+/// 短調系の曲だけでは 15% 以上が 7・9・11・13 度 (前は bigroom・jcore・happy-hardcore が 4〜10%。11 度・13 度を入れて 17〜22%)
 /// (docs/melody.md 6.22。実測は 6〜41%。bigroom は短調の i の上で 9 度が短 3 度と半音でぶつかり、jcore は長い強拍の音が少ない)。強拍のコードトーンは
 /// 30 曲の合計で 7 割以上 (1 曲ごとには振れが大きく、前から 7 割を割る曲がある)。同じ seed で 2 回作ると同じ譜面
 #[test]
@@ -1836,11 +1845,16 @@ fn peak_tensions_share() {
     let mut bad = vec![];
     for g in GENRES.into_iter().filter(|g| g.def().peak_tension >= 1.0) {
         let (mut ext, mut all, mut ct, mut strong) = (0, 0, 0, 0);
+        let (mut mext, mut mall) = (0, 0);
         for seed in 1..=30 {
             let s = generate(g, seed, &Options::default());
             let r = stats::peak_tones(&s);
             ext += r.top_ext + r.kime_ext;
             all += r.tops + r.kimes;
+            if s.key[0].scale.semis(2) == 3 {
+                mext += r.top_ext + r.kime_ext;
+                mall += r.tops + r.kimes;
+            }
             ct += r.strong_ct;
             strong += r.strong;
             if seed == 1 && s != generate(g, seed, &Options::default()) {
@@ -1849,6 +1863,17 @@ fn peak_tensions_share() {
         }
         let share = ext as f64 / all.max(1) as f64;
         let cts = ct as f64 / strong.max(1) as f64;
+        let minor = mext as f64 / mall.max(1) as f64;
+        println!(
+            "{g:?}: 短調系の曲の頂点・キメの 7・9・11・13 度 {:.0}%",
+            minor * 100.0
+        );
+        if mall > 0 && minor < 0.15 {
+            bad.push(format!(
+                "{g:?}: 短調系の曲の頂点・キメの 7・9・11・13 度 {:.0}%",
+                minor * 100.0
+            ));
+        }
         println!(
             "{g:?}: 頂点・キメの 7 度・9 度 {:.0}%、強拍のコードトーン {:.0}%",
             share * 100.0,

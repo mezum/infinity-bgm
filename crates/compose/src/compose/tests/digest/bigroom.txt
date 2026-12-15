@@ -12,15 +12,15 @@ gap_kick d24ce6441cc35dff
 gap_snare 644c817abf0568ff
 hat 92886f8422920a45
 impact eaf3b1ecb1c9c310
-keys 2c4c8b1cb7aa4b2e
+keys b094ed26ea95b64b
 kick e785e7ff8b216581
 kick_sc 98124134df049ce3
-lead 541d3ebb9174e84d
-lead2 e32b040ea21c9600
-lead_5th 3fa802f269de5404
+lead b4ef149a41d11756
+lead2 24dfb927a84e95c0
+lead_5th 2db57ad431c43983
 lead_click 8fd67cdbfc86291b
-lead_oct 0e462e19ac15ab79
-lead_pluck d04a2d16b2558bd9
+lead_oct 23313bd34097d101
+lead_pluck 3e67b8368ec07507
 ohat c6b8fea60201a1c0
 orch 0730ac81a55cd4be
 pad 7bcd3d0a4a3fd5ea
@@ -34,4 +34,4 @@ snare 051759d9b2e9c601
 sub e82040f9e5f0c7e0
 subdrop 25eb764d27ffd469
 uplift 75c2e293f1cfc8f9
-vox a515df02d9fcb377
+vox 48b8819b30f06831
