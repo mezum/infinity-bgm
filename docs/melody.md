@@ -1456,6 +1456,13 @@ peaktime・deephouse の大きな向き `arc` は 0.5 → 0.8 に戻した。eur
 キメの数は、割った倚音を割る前の長さで数えるため前と後で揃わない (nudisco 8 → 20、proghouse 20 → 59 など。前は長い音の数)。
 置いた 7 度・9 度が構成音と半音でぶつかった数は 0 (`peak_tensions_rules`)。半音の衝突 (`clashes`、シンセのトラック全部) の割合は
 全ジャンルで前と同じ。強さ 0 のジャンル (psytrance・peaktime・chiptune・tech-house) はダイジェストが変わらない。
+音量 (`motion_loudness`、値を入れた 13 ジャンル × seed 1〜3): RMS -16.4〜-14.6 dBFS・peak -1.00・モノラル化 -0.2〜-1.1 dB で全部範囲内、
+同じ seed で 2 回作った譜面は一致。描画のテスト (`tests::render`、全ジャンル。`lead_stands_out`・`master_highs` を含む) は通る。
+
+ダイジェストが変わったのは値を入れた 13 ジャンルの主旋律とその重ね (lead・lead2・lead_oct・lead_pluck・lead_click・lead_dbl・
+lead_wide・lead_alt) のほか、keys・vox・ep・riff と (head)。keys などは音の高さ・長さは変わらず強弱だけが変わる (強弱の揺らぎ
+`sound::expression` の乱数の系列をトラックの順に共有していて、主旋律の音の数 (割った倚音) と clip の分かれ方が変わると後のトラックの
+引き方がずれる)。(head) は曲の明るさ (`mood.brightness`、譜面の音から計算) の値。
 
 ### 届かなかったもの
 
