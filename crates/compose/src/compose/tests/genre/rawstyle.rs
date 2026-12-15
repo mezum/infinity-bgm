@@ -96,7 +96,9 @@ fn rawstyle_shape() {
             }
             // 最後のドロップとそこへ続くダブルドロップはクライマックス (主旋律のリフ)、ほかはアンチクライマックス
             // (旋律の無いキック + スクリーチ)
-            let climax = drops[i..].windows(2).all(|w| w[0].at + w[0].bars == w[1].at);
+            let climax = drops[i..]
+                .windows(2)
+                .all(|w| w[0].at + w[0].bars == w[1].at);
             if on(&s, "lead", d) != climax || on(&s, "screech", d) == climax {
                 bad.push(format!(
                     "{seed}: {} 小節のドロップ (クライマックス {climax}) の lead・screech",
@@ -288,7 +290,9 @@ fn raw_metrics(s: &crate::score::Score) -> Raw {
     let scr: BTreeSet<u32> = s
         .tracks
         .iter()
-        .filter(|t| matches!(&t.inst, Instrument::Synth(x) if x.preset == Some(Preset::HardScreech)))
+        .filter(
+            |t| matches!(&t.inst, Instrument::Synth(x) if x.preset == Some(Preset::HardScreech)),
+        )
         .flat_map(|t| bars_of(&t.name))
         .collect();
     let mut r = Raw::default();
@@ -326,7 +330,11 @@ fn raw_metrics(s: &crate::score::Score) -> Raw {
         .map(|c| c.loops.max(1) as f64)
         .sum();
     let mut tv = BTreeSet::new();
-    for c in kick.clips.iter().filter(|c| c.param.as_deref() == Some("tune")) {
+    for c in kick
+        .clips
+        .iter()
+        .filter(|c| c.param.as_deref() == Some("tune"))
+    {
         if let Some(e) = s.clips.get(&c.clip).and_then(|c| c.env.as_ref()) {
             for p in &e.0 {
                 tv.insert((p.1 * 100.0).round() as i32);
@@ -381,7 +389,10 @@ fn rawstyle_source() {
     }
     let (r, e) = (sums[0], sums[1]);
     let checks = [
-        ("アンチクライマックスの割合", r.anti / r.drops >= 0.4 && e.anti == 0.0),
+        (
+            "アンチクライマックスの割合",
+            r.anti / r.drops >= 0.4 && e.anti == 0.0,
+        ),
         ("ドロップの旋律の小節", r.drop_mel <= e.drop_mel * 0.6),
         ("曲全体の旋律の小節", r.song_mel <= e.song_mel * 0.8),
         ("ドロップのスクリーチ", r.screech >= 0.99),
@@ -390,4 +401,3 @@ fn rawstyle_source() {
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {r:?} / {e:?}");
 }
-

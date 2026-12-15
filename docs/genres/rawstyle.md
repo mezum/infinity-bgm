@@ -106,6 +106,7 @@
 描画 (`tests/render/genre/rawstyle.rs`、2026-12-15、Apple M4):
 
 - `rawstyle_loudness` (seed 1〜12): RMS -15.65〜-14.46 dBFS、peak -1.00 dBFS (seed 8 -1.18・seed 11 -1.23)、モノラル化 -0.30〜-0.50 dB。
+  10 章の直しの後 (2026-12-16、コンテナ): RMS -15.68〜-14.52 dBFS、peak 同じ、モノラル化 -0.30〜-0.49 dB。
   `master_volume` 0.98。
 - `master_highs`: 4〜22 kHz -13.1 / -14.8 / -14.8 dB (seed 1〜3)。
 
