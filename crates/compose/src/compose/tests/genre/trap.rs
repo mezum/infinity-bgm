@@ -65,7 +65,7 @@ fn trap_shape() {
         }
         let bass = bars_of(&s, "bass");
         // セットアップの直後のセクションは組んだ型のまま (セットアップのベースの予告を保つ)
-        for d in s.sections.iter().skip(2).filter(|x| x.kind == K::Drop) {
+        for d in s.sections.iter().skip(1).filter(|x| x.kind == K::Drop) {
             if !bass
                 .iter()
                 .any(|(b, c)| (d.at..d.at + d.bars).contains(b) && c.starts_with("tr808_"))
@@ -81,7 +81,7 @@ fn trap_shape() {
 }
 
 /// 決め手の値 (1 曲): [短調系か, ドロップで和音が鳴っている拍の割合, ドロップの 808 の 1 音の長さ (拍),
-/// ドロップの 808 のスライド (違う高さへのタイ) の音の割合, ハーフタイムの区間でロールのある小節の割合]
+/// ドロップの 808 のスライド (違う高さへのタイ) の音の割合 (同じ高さへのタイは 1 音), ハーフタイムの区間でロールのある小節の割合]
 fn character(s: &Score) -> [f64; 5] {
     let minor = (s.key[0].scale.semis(2) == 3) as u32 as f64;
     let drops: Vec<(u32, u32)> = s
@@ -105,34 +105,15 @@ fn character(s: &Score) -> [f64; 5] {
             t += 0.25;
         }
     }
-    // 808: ドロップの音の長さとスライド (clip のトークンで数える)
+    // 808: ドロップの音の長さとスライド (clip のトークンで数える。同じ高さへのタイは 1 音)
     let (mut n, mut len, mut slide) = (0.0, 0.0, 0.0);
-    let bass = s.tracks.iter().find(|t| t.name == "bass").unwrap();
-    for c in bass
-        .clips
-        .iter()
-        .filter(|c| c.param.is_none() && in_drop(c.at.bar))
+    for x in notes_of(s, "bass")
+        .into_iter()
+        .filter(|x| in_drop((x.beat / 4.0) as u32 + 1))
     {
-        let Some(seq) = &s.clips[&c.clip].notes else {
-            continue;
-        };
-        let notes: Vec<_> = seq
-            .0
-            .iter()
-            .filter_map(|t| match t {
-                Token::Note {
-                    pitches, dur, tie, ..
-                } => Some((pitches.clone(), *dur, *tie)),
-                _ => None,
-            })
-            .collect();
-        for (i, (p, d, tie)) in notes.iter().enumerate() {
-            n += c.loops as f64;
-            len += d * c.loops as f64;
-            if *tie && notes.get(i + 1).is_some_and(|x| x.0 != *p) {
-                slide += c.loops as f64;
-            }
-        }
+        n += 1.0;
+        len += x.dur;
+        slide += x.slide as u32 as f64;
     }
     // ハットのロール: ハーフタイムの区間の小節のうちロールの小節
     let hats = bars_of(s, "hat");
@@ -154,7 +135,7 @@ fn character(s: &Score) -> [f64; 5] {
 
 /// 決め手が計測に出ている (30 曲、同じ seed の future-bass・melodicdubstep と比べる。`--nocapture` で値を出す):
 /// 短調系の曲が 8 割以上で両方より多い、ドロップで和音が鳴っている拍が future-bass の半分未満 (和音が薄い)、
-/// 808 の 1 音が 1.2 拍以上でスライドの音が 1 割以上 (相手は 0)、ロールの小節が future-bass の 1.3 倍以上
+/// 808 の 1 音が 1.2 拍以上でスライドの音が 5 % 以上 (相手は 0。スライドは句末だけなので少ない。`trap_source`)、ロールの小節が future-bass の 1.3 倍以上
 #[test]
 fn trap_character() {
     let n = 30;
@@ -187,11 +168,326 @@ fn trap_character() {
     if t[2] < 1.2 {
         bad.push(format!("808 の 1 音 {:.2} 拍", t[2]));
     }
-    if t[3] < 0.1 || t[3] <= f[3] || t[3] <= d[3] {
+    if t[3] < 0.05 || t[3] <= f[3] || t[3] <= d[3] {
         bad.push(format!("スライド {:.2}", t[3]));
     }
     if t[4] < f[4] * 1.3 {
         bad.push(format!("ロール {:.2} (future-bass {:.2})", t[4], f[4]));
     }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// clip のトークンから並べた 1 音
+struct N {
+    beat: f64,
+    dur: f64,
+    /// 度数 (deg + 7×oct。和音は一番上の音)
+    deg: i32,
+    /// 違う高さへのタイで次の音へ滑る
+    slide: bool,
+    /// 発音する (前の音から滑ってきた音でない)
+    attack: bool,
+}
+
+/// 1 トラックの音を clip のトークンから並べる。同じ高さへのタイは 1 音にまとめる。拍子は 4/4 (このジャンルは 4/4 だけ)
+fn notes_of(s: &Score, track: &str) -> Vec<N> {
+    use crate::score::Pitch;
+    let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
+        return vec![];
+    };
+    let deg = |p: &Pitch| match p {
+        Pitch::Degree { deg, oct, .. } => deg + 7 * oct,
+        Pitch::Hit => 0,
+    };
+    let mut v: Vec<N> = vec![];
+    for c in t.clips.iter().filter(|c| c.param.is_none()) {
+        let clip = &s.clips[&c.clip];
+        let Some(seq) = &clip.notes else { continue };
+        let at = (c.at.bar - 1) as f64 * 4.0 + c.at.beat - 1.0 - clip.pickup;
+        for k in 0..c.loops {
+            let mut b = at + k as f64 * clip.body_len();
+            // 直前の音がタイで続いているか
+            let mut tied = false;
+            for tok in &seq.0 {
+                match tok {
+                    Token::Note {
+                        pitches, dur, tie, ..
+                    } => {
+                        let d = pitches.iter().map(deg).max().unwrap_or(0);
+                        match v.last_mut() {
+                            Some(l) if tied && l.deg == d => l.dur += dur,
+                            Some(l) if tied => {
+                                l.slide = true;
+                                v.push(N {
+                                    beat: b,
+                                    dur: *dur,
+                                    deg: d,
+                                    slide: false,
+                                    attack: false,
+                                });
+                            }
+                            _ => v.push(N {
+                                beat: b,
+                                dur: *dur,
+                                deg: d,
+                                slide: false,
+                                attack: true,
+                            }),
+                        }
+                        tied = *tie;
+                        b += dur;
+                    }
+                    Token::Rest { dur } => {
+                        tied = false;
+                        b += dur;
+                    }
+                    Token::Bar => {}
+                }
+            }
+        }
+    }
+    v.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    v
+}
+
+/// 本場の作り方 (docs/genres/trap.md 10 章) で数える値 (数えた曲の合計)
+#[derive(Default, Debug)]
+struct Src {
+    drop_bars: f64,
+    /// ドロップの主旋律 (lead) の発音・鳴っている 16 分・音の長さの合計・半拍以下の音
+    lead_on: f64,
+    lead_sixteenths: f64,
+    lead_len: f64,
+    lead_short: f64,
+    /// ドロップの主旋律で 1 小節以上の休み (リードの鳴らない小節)
+    lead_silent_bars: f64,
+    /// ドロップの和音 (スタブ) の発音・そのうち主旋律が鳴っていない所 (答え)
+    stab_on: f64,
+    stab_answer: f64,
+    /// ドロップの 808: 発音 (スライドの行き先を除く)・長さ (同じ高さへのタイは 1 音)・スライド・句末 (4 小節目) のスライド・
+    /// オクターブ / 5 度のスライド・キックと同じ拍の発音
+    b_on: f64,
+    b_len: f64,
+    b_slide: f64,
+    b_slide_end: f64,
+    b_slide_oct5: f64,
+    b_on_kick: f64,
+    kicks: f64,
+    kicks_with_bass: f64,
+    /// ハーフタイムの区間の小節・ロールの小節・32 分を含むロール・3 連を含むロール
+    half_bars: f64,
+    roll_bars: f64,
+    /// ドロップの小節のうちクラップが 3 拍目 (`on3`)
+    clap3: f64,
+    /// ドロップ・ドロップの直前の無音の数
+    drops: f64,
+    gaps: f64,
+    songs: f64,
+    minor: f64,
+}
+
+fn source(s: &Score, v: &mut Src) {
+    use crate::compose::stats;
+    v.songs += 1.0;
+    v.minor += (s.key[0].scale.semis(2) == 3) as u32 as f64;
+    let drops: Vec<(f64, f64, u32)> = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+        .map(|x| {
+            (
+                (x.at - 1) as f64 * 4.0,
+                (x.at + x.bars - 1) as f64 * 4.0,
+                x.at,
+            )
+        })
+        .collect();
+    let in_drop = |b: f64| drops.iter().find(|d| d.0 <= b + 1e-9 && b < d.1 - 1e-9);
+    for d in &drops {
+        v.drop_bars += (d.1 - d.0) / 4.0;
+        v.drops += 1.0;
+        // 直前のセクションに全体の無音 (名前の `gap N beats`)
+        if s.sections
+            .iter()
+            .any(|x| x.at + x.bars == d.2 && x.name.contains("gap"))
+        {
+            v.gaps += 1.0;
+        }
+    }
+    // 主旋律
+    let lead = stats::expand(s, "lead");
+    for e in lead.iter().filter(|e| in_drop(e.beat).is_some()) {
+        v.lead_on += 1.0;
+        v.lead_len += e.dur;
+        v.lead_short += (e.dur <= 0.5 + 1e-9) as u32 as f64;
+    }
+    for d in &drops {
+        let mut t = d.0;
+        while t < d.1 {
+            if lead
+                .iter()
+                .any(|e| e.beat <= t + 1e-6 && t < e.beat + e.dur - 1e-6)
+            {
+                v.lead_sixteenths += 1.0;
+            }
+            t += 0.25;
+        }
+        let mut b = d.0;
+        while b < d.1 {
+            if !lead
+                .iter()
+                .any(|e| e.beat < b + 4.0 - 1e-6 && b < e.beat + e.dur - 1e-6)
+            {
+                v.lead_silent_bars += 1.0;
+            }
+            b += 4.0;
+        }
+    }
+    let chords = stats::expand(s, "chords");
+    let mut last = f64::NEG_INFINITY;
+    for e in chords.iter().filter(|e| in_drop(e.beat).is_some()) {
+        // 和音は構成音ごとに展開されるので、同じ拍は 1 打と数える
+        if (e.beat - last).abs() < 1e-6 {
+            continue;
+        }
+        last = e.beat;
+        v.stab_on += 1.0;
+        v.stab_answer += !lead
+            .iter()
+            .any(|l| l.beat <= e.beat + 1e-6 && e.beat < l.beat + l.dur - 1e-6)
+            as u32 as f64;
+    }
+    // 808 とキック
+    let kicks: Vec<f64> = stats::kick_beats(s)
+        .into_iter()
+        .filter(|&b| in_drop(b).is_some())
+        .collect();
+    let bass = notes_of(s, "bass");
+    let mut bass_on = vec![];
+    for (i, x) in bass.iter().enumerate() {
+        let Some(d) = in_drop(x.beat) else { continue };
+        if x.attack {
+            v.b_on += 1.0;
+            bass_on.push(x.beat);
+            v.b_on_kick += kicks.iter().any(|k| (k - x.beat).abs() < 1e-6) as u32 as f64;
+        }
+        v.b_len += x.dur;
+        if x.slide {
+            v.b_slide += 1.0;
+            let end = x.beat + x.dur;
+            v.b_slide_end += ((((end - 1e-6 - d.0) / 4.0).floor() as u32) % 4 == 3) as u32 as f64;
+            let iv = bass.get(i + 1).map_or(0, |y| (y.deg - x.deg).abs());
+            v.b_slide_oct5 += (iv == 7 || iv == 4) as u32 as f64;
+        }
+    }
+    v.kicks += kicks.len() as f64;
+    v.kicks_with_bass += kicks
+        .iter()
+        .filter(|k| bass_on.iter().any(|b| (b - *k).abs() < 1e-6))
+        .count() as f64;
+    // ハット・クラップ
+    for (bar, clip) in bars_of(s, "hat") {
+        if sec_of(s, bar).is_some_and(|x| half(x.kind)) {
+            v.half_bars += 1.0;
+            v.roll_bars += clip.contains("roll_") as u32 as f64;
+        }
+    }
+    for (bar, clip) in bars_of(s, "clap") {
+        if in_drop((bar - 1) as f64 * 4.0).is_some() {
+            v.clap3 += (clip == "on3") as u32 as f64;
+        }
+    }
+}
+
+/// 本場の作り方との照合 (30 曲、同じ指標で future-bass も。`--nocapture` で値を出す。docs/genres/trap.md 10 章)
+#[test]
+fn trap_source() {
+    let n = 30;
+    let mut out = vec![];
+    for g in [Genre::Trap, Genre::FutureBass] {
+        let mut v = Src::default();
+        for seed in 1..=n {
+            source(&generate(g, seed, &Options::default()), &mut v);
+        }
+        let db = v.drop_bars.max(1.0);
+        println!(
+            "{g:?}: ドロップ {:.0} 小節。主旋律 発音/小節 {:.2}・鳴る 16 分 {:.2}・1 音 {:.2} 拍・半拍以下 {:.2}・鳴らない小節 {:.2}・スタブが休みに答える {:.2}\n  \
+             808 発音/小節 {:.2}・1 音 {:.2} 拍・スライド/4 小節 {:.2}・句末のスライド {:.2}・オクターブ/5 度 {:.2}・キックと同じ拍 {:.2}・\
+             キックに 808 {:.2}\n  ロールの小節 {:.2}・ドロップのクラップ 3 拍目 {:.2}・直前の無音 {:.2}・短調系 {:.2}",
+            v.drop_bars,
+            v.lead_on / db,
+            v.lead_sixteenths / (db * 16.0),
+            v.lead_len / v.lead_on.max(1.0),
+            v.lead_short / v.lead_on.max(1.0),
+            v.lead_silent_bars / db,
+            v.stab_answer / v.stab_on.max(1.0),
+            v.b_on / db,
+            v.b_len / v.b_on.max(1.0),
+            v.b_slide / db * 4.0,
+            v.b_slide_end / v.b_slide.max(1.0),
+            v.b_slide_oct5 / v.b_slide.max(1.0),
+            v.b_on_kick / v.b_on.max(1.0),
+            v.kicks_with_bass / v.kicks.max(1.0),
+            v.roll_bars / v.half_bars.max(1.0),
+            v.clap3 / db,
+            v.gaps / v.drops.max(1.0),
+            v.minor / v.songs,
+        );
+        out.push(v);
+    }
+    let r = |v: &Src| {
+        let db = v.drop_bars.max(1.0);
+        [
+            v.lead_on / db,
+            v.lead_sixteenths / (db * 16.0),
+            v.stab_answer / v.stab_on.max(1.0),
+            v.b_on_kick / v.b_on.max(1.0),
+            v.kicks_with_bass / v.kicks.max(1.0),
+            v.b_slide / db * 4.0,
+            v.b_slide_end / v.b_slide.max(1.0),
+            v.b_slide_oct5 / v.b_slide.max(1.0),
+            v.clap3 / db,
+            v.gaps / v.drops.max(1.0),
+        ]
+    };
+    let (t, f) = (r(&out[0]), r(&out[1]));
+    let mut bad = vec![];
+    let mut check = |ok: bool, what: &str, i: usize| {
+        if !ok {
+            bad.push(format!(
+                "{what}: trap {:.2} / future-bass {:.2}",
+                t[i], f[i]
+            ));
+        }
+    };
+    // 主旋律は音数が少なく休符が多い (呼びかけ)、スタブがその休みに答える
+    check(
+        t[0] <= 4.0 && t[0] < f[0] * 0.8,
+        "ドロップの主旋律の発音 / 小節",
+        0,
+    );
+    check(t[1] <= 0.5 && t[1] < f[1] * 0.6, "主旋律の鳴る 16 分", 1);
+    check(
+        t[2] >= 0.8 && t[2] > f[2] + 0.5,
+        "スタブが主旋律の休みに答える",
+        2,
+    );
+    // 808 はキックと同じ拍で鳴り (キックとベースが 1 つ)、スライドは句末 (4 小節目) だけでオクターブか 5 度
+    check(
+        t[3] >= 0.9 && t[3] > f[3] + 0.3,
+        "808 の発音のうちキックと同じ拍",
+        3,
+    );
+    check(t[4] >= 0.85, "キックのうち 808 も鳴る拍", 4);
+    check(
+        (0.5..=1.5).contains(&t[5]) && t[5] > f[5],
+        "808 のスライド / 4 小節",
+        5,
+    );
+    check(t[6] >= 0.9, "808 のスライドのうち句末", 6);
+    check(t[7] >= 0.95, "808 のスライドのうちオクターブ・5 度", 7);
+    // クラップ (スネア) は 3 拍目、ドロップの前はほぼ毎回の全体の無音
+    check(t[8] >= 0.95, "ドロップのクラップが 3 拍目", 8);
+    check(t[9] >= 0.6, "ドロップ直前の全体の無音", 9);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
