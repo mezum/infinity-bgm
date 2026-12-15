@@ -41,7 +41,7 @@ fn drop_tunes(s: &crate::score::Score) -> std::collections::BTreeSet<&str> {
 
 /// ガバらしい形 (20 曲、docs/genres/gabber.md): 175〜190 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位のセクション、
 /// 転調しない。キックはキット gabber で 2 段のハードクリップ・ビットクラッシュを通り、尾の減衰はテンポで短くなり、ドロップで
-/// 音程 (`tune`) が動く。主旋律はフーバーかスクリーチ。ドロップ (フェイクを除く) に和音・パッドが無い。ビルドの終わりに 16 分の
+/// 音程 (`tune`) が動く。主旋律はフーバーかスーパーソー。ドロップ (フェイクを除く) に和音・パッドが無い。ビルドの終わりに 16 分の
 /// キックのロール。同じ seed で同じ譜面、書き出し → 読み込みで同じ
 #[test]
 fn gabber_shape() {
@@ -95,9 +95,9 @@ fn gabber_shape() {
             .count();
         let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
         if !matches!(&lead.inst, Instrument::Synth(x)
-            if matches!(x.preset, Some(Preset::HardHoover | Preset::HardScreech)))
+            if matches!(x.preset, Some(Preset::HardHoover | Preset::Supersaw)))
         {
-            bad.push(format!("{seed}: 主旋律がフーバー / スクリーチでない"));
+            bad.push(format!("{seed}: 主旋律がフーバー / スーパーソーでない"));
         }
         for d in s.sections.iter().filter(|x| real_drop(x)) {
             for name in ["chords", "pad", "pad2"] {
@@ -152,8 +152,8 @@ fn drop_stats(s: &crate::score::Score) -> (f64, f64) {
 
 /// 決め手が計測に出ている (30 曲、同じ seed の jcore・happy-hardcore・rawstyle と比べる): テンポの平均が 3 つより速い、
 /// 短調系の曲が 9 割以上 (jcore・happy-hardcore より多い)、ドロップの主旋律の音数 / 小節が jcore・happy-hardcore の 0.8 倍以下、
-/// ドロップで和音・パッドの鳴る小節が 0 (jcore・happy-hardcore は 9 割以上)、ドロップのキックの音程が曲の中で 2 つ以上の
-/// 高さに動く曲が 8 割以上。`--nocapture` で値を出す
+/// ドロップで和音・パッドの鳴る小節が 0 (jcore・happy-hardcore は 9 割以上)、ドロップのキックの音程 (コードの根音を追う) が
+/// 曲の中で 2 つ以上の高さに動く曲が 8 割以上 (1 和音のペダルの進行では動かない)。`--nocapture` で値を出す
 #[test]
 fn gabber_character() {
     let n = 30;
@@ -223,4 +223,205 @@ fn gabber_kick_tail() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 本場との照合の指標 (docs/genres/gabber.md 11 章)
+#[derive(Default, Debug, Clone, Copy)]
+struct Src {
+    /// 本当のドロップの小節のうち旋律 (lead・lead2・keys・vox・arp。rawstyle の根音のスクリーチは除く) が鳴る小節と、小節あたりの主旋律の音数
+    drop_mel: f64,
+    drop_npb: f64,
+    /// ドロップの主旋律の反復の周期 (小節。1・2・4・8、どれでもなければ 16)
+    period: f64,
+    /// ドロップのキックの音程が小節の途中 (2〜4 拍目) で変わる回数 / ドロップの小節
+    kick_moves: f64,
+    /// 曲全体でキックが鳴り、音程のあるパート (ベースを除く) が鳴らない小節の割合
+    kick_only: f64,
+    /// ベースが鳴る小節のうちリバースベース (`bass_rev`) の小節の割合
+    rev_bass: f64,
+    /// キックの変化 (ロール・ドロップのフィル) の小節数
+    rolls: f64,
+    /// ブレイクの小節数の平均と、ブレイクの小節のうちキックが鳴る割合
+    brk_len: f64,
+    brk_kick: f64,
+    /// lead がフーバーか (1)・スクリーチか
+    hoover: f64,
+    screech: f64,
+}
+
+fn src_metrics(s: &crate::score::Score) -> Src {
+    use crate::score::{Instrument, SectionKind};
+    use crate::synth::Preset;
+    use std::collections::{BTreeMap, BTreeSet};
+    let bars_of = |name: &str| -> BTreeSet<u32> {
+        crate::compose::stats::expand_hits(s, name)
+            .iter()
+            .map(|v| (v.beat / 4.0).floor() as u32 + 1)
+            .collect()
+    };
+    let mel: BTreeSet<u32> = ["lead", "lead2", "keys", "vox", "arp"]
+        .iter()
+        .flat_map(|n| bars_of(n))
+        .collect();
+    let pitched: BTreeSet<u32> = s
+        .tracks
+        .iter()
+        .filter(|t| matches!(t.inst, Instrument::Synth(_)) && t.name != "bass")
+        .flat_map(|t| bars_of(&t.name))
+        .collect();
+    let kick = bars_of("kick");
+    let lead = crate::compose::stats::expand(s, "lead");
+    let mut r = Src::default();
+    let (mut db, mut drops) = (0u32, 0u32);
+    for x in s.sections.iter().filter(|x| real_drop(x)) {
+        let range = x.at..x.at + x.bars;
+        let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+        let ev: Vec<_> = lead.iter().filter(|v| v.beat >= a && v.beat < e).collect();
+        r.drop_npb += ev.len() as f64;
+        r.drop_mel += range.clone().filter(|b| mel.contains(b)).count() as f64;
+        // 小節ごとの (16 分の位置, 音高) の並び
+        let mut sig: BTreeMap<u32, Vec<(i64, i32)>> = range.clone().map(|b| (b, vec![])).collect();
+        for v in &ev {
+            let b = (v.beat / 4.0).floor() as u32 + 1;
+            sig.entry(b)
+                .or_default()
+                .push((((v.beat % 4.0) * 4.0).round() as i64, v.midi));
+        }
+        let sig: Vec<_> = sig.into_values().collect();
+        let p = [1usize, 2, 4, 8]
+            .into_iter()
+            .find(|&p| {
+                let n = sig.len().saturating_sub(p);
+                n > 0 && (0..n).filter(|&i| sig[i] == sig[i + p]).count() as f64 >= 0.75 * n as f64
+            })
+            .unwrap_or(16);
+        r.period += p as f64;
+        drops += 1;
+        db += x.bars;
+    }
+    let k = s.tracks.iter().find(|t| t.name == "kick").unwrap();
+    for c in k
+        .clips
+        .iter()
+        .filter(|c| c.param.as_deref() == Some("tune"))
+    {
+        let in_drop = s
+            .sections
+            .iter()
+            .any(|x| real_drop(x) && c.at.bar >= x.at && c.at.bar < x.at + x.bars);
+        if !in_drop {
+            continue;
+        }
+        if let Some(e) = s.clips.get(&c.clip).and_then(|c| c.env.as_ref()) {
+            r.kick_moves +=
+                e.0.windows(2)
+                    .filter(|w| w[0].1 != w[1].1 && (w[1].0.round() as i64) % 4 != 0)
+                    .count() as f64;
+        }
+    }
+    r.rolls = k
+        .clips
+        .iter()
+        .filter(|c| c.param.is_none() && (c.clip.contains("roll") || c.clip.ends_with("kick_8")))
+        .map(|c| c.loops.max(1) as f64)
+        .sum();
+    let f = db.max(1) as f64;
+    r.drop_npb /= f;
+    r.drop_mel /= f;
+    r.kick_moves /= f;
+    r.period /= drops.max(1) as f64;
+    r.kick_only = kick.iter().filter(|b| !pitched.contains(b)).count() as f64 / s.bars as f64;
+    let bass = bars_of("bass");
+    let rev: BTreeSet<u32> = s
+        .tracks
+        .iter()
+        .filter(|t| t.name == "bass")
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.param.is_none() && c.clip.starts_with("bass_rev"))
+        .flat_map(|c| c.at.bar..c.at.bar + c.loops.max(1))
+        .collect();
+    r.rev_bass = bass.iter().filter(|b| rev.contains(b)).count() as f64 / bass.len().max(1) as f64;
+    let brk: Vec<_> = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Break)
+        .collect();
+    let bb: u32 = brk.iter().map(|x| x.bars).sum();
+    r.brk_len = bb as f64 / brk.len().max(1) as f64;
+    r.brk_kick = brk
+        .iter()
+        .flat_map(|x| x.at..x.at + x.bars)
+        .filter(|b| kick.contains(b))
+        .count() as f64
+        / bb.max(1) as f64;
+    let lp = s
+        .tracks
+        .iter()
+        .find(|t| t.name == "lead")
+        .and_then(|t| match &t.inst {
+            Instrument::Synth(x) => x.preset,
+            _ => None,
+        });
+    r.hoover = (lp == Some(Preset::HardHoover)) as u32 as f64;
+    r.screech = (lp == Some(Preset::HardScreech)) as u32 as f64;
+    r
+}
+
+/// 本場との照合 (30 曲、同じ seed の rawstyle・happy-hardcore・uk-hardcore と同じ指標。docs/genres/gabber.md 11 章):
+/// 主旋律の音色はフーバーが 5 割以上で 3 つより多く、スクリーチ (rawstyle の音) は無い。ドロップのキックの音程は小節の途中で
+/// 動かない (ベースラインのようにコードの根音を追う。rawstyle は拍ごとに動く)。キックの変化 (ロール・フィル) が 1 曲に 4 小節以上
+/// (happy-hardcore・uk-hardcore は 0)。ドロップの全小節に旋律がある (mainstream の「サンプルと合成の旋律」)。
+/// `--nocapture` で値と旋法の分布を出す
+#[test]
+fn gabber_source() {
+    let n = 30;
+    let gs = [
+        Genre::Gabber,
+        Genre::Rawstyle,
+        Genre::HappyHardcore,
+        Genre::UkHardcore,
+    ];
+    let mut sums = vec![];
+    for g in gs {
+        let mut m = Src::default();
+        let mut scales = std::collections::BTreeMap::new();
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let x = src_metrics(&s);
+            let f = n as f64;
+            m.drop_mel += x.drop_mel / f;
+            m.drop_npb += x.drop_npb / f;
+            m.period += x.period / f;
+            m.kick_moves += x.kick_moves / f;
+            m.kick_only += x.kick_only / f;
+            m.rev_bass += x.rev_bass / f;
+            m.rolls += x.rolls / f;
+            m.brk_len += x.brk_len / f;
+            m.brk_kick += x.brk_kick / f;
+            m.hoover += x.hoover / f;
+            m.screech += x.screech / f;
+        }
+        println!("{g:?}: {m:.2?} 旋法 {scales:?}");
+        sums.push(m);
+    }
+    let (gb, raw, hh, uk) = (sums[0], sums[1], sums[2], sums[3]);
+    let checks = [
+        (
+            "フーバー",
+            gb.hoover >= 0.5 && gb.hoover > raw.hoover.max(hh.hoover).max(uk.hoover),
+        ),
+        ("スクリーチ", gb.screech == 0.0 && raw.screech >= 0.9),
+        (
+            "キックの音程",
+            gb.kick_moves == 0.0 && raw.kick_moves >= 0.3,
+        ),
+        (
+            "キックの変化",
+            gb.rolls >= 4.0 && hh.rolls == 0.0 && uk.rolls == 0.0,
+        ),
+        ("ドロップの旋律", gb.drop_mel >= 0.99),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {sums:?}");
 }

@@ -2,7 +2,8 @@
 //!
 //! ハードテクノ: 速い (145〜155 BPM)、歪んだ硬いキックと歪んだランブルが主役、鋭い裏のオープンハット、短く区切った展開
 //! (ドロップ・ブレイクの短い区切り)。主題はレイヴのスタブ / フーバーのリフ (303 は使わない) を歪ませ、16 分のステップ型 LFO で
-//! カットオフ・レゾナンスと歪みの掛かり (歪みの前の音量) を刻む。
+//! カットオフ・レゾナンスと歪みの掛かり (歪みの前の音量) を刻む。ドロップの主役は主音の 1 小節のスタブのループ (`stab_loop`) で、
+//! 主題は最後のドロップまで取っておく (本場との照合。docs/genres/hard-techno.md 10 章)。
 //! 土台は peaktime.rs (テクノのキット・ランブル・`tracks` で全トラックを作る形) と acid_techno.rs (ステップ型 LFO の深さの書き方)。
 //! キックの歪みはキットを足さず、共通のキックのトラックのチェーンに drive と EQ を足す (`tracks`)
 
@@ -530,6 +531,21 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             highcut: 6000.0
         }),
     ]);
+    // ドロップのリフ (`stab_loop`、[`drop_riff`]): 主題と同じ音色・歪み・ステップ型 LFO。リバーブは付けない (共通の `sound_chains` の
+    // リバーブの本数。主題と同時に鳴るのは最後のドロップだけ)
+    let riff_chain: Vec<FxSpec> = chain
+        .iter()
+        .filter(|f| f.name() != "reverb")
+        .cloned()
+        .collect();
+    b.track(
+        "stab_loop",
+        Instrument::Synth(s.clone()),
+        riff_v,
+        0.0,
+        riff_chain,
+        (Follow::None, lo),
+    );
     b.track(
         "lead",
         Instrument::Synth(s),
@@ -829,18 +845,19 @@ fn step_route(b: &Builder, track: &str) -> Option<usize> {
         .position(|m| m.src == ModSrc::Step && m.dst == ModDst::Cutoff)
 }
 
-/// リフのステップ型 LFO の深さを `at` から `bars` 小節で from → to 倍 (0〜1) に。`bars` 0 は `at` で固定
-fn step_depth(b: &mut Builder, at: u32, bars: u32, from: f32, to: f32) {
-    let Some(i) = step_route(b, "lead") else {
+/// トラック `track` (主題 `lead` かリフ `stab_loop`) のステップ型 LFO の深さを `at` から `bars` 小節で from → to 倍 (0〜1) に。
+/// `bars` 0 は `at` で固定
+fn step_depth(b: &mut Builder, track: &str, at: u32, bars: u32, from: f32, to: f32) {
+    let Some(i) = step_route(b, track) else {
         return;
     };
     let r3 = |x: f32| (x * 1000.0).round() / 1000.0;
     for (j, d) in [(i, STEP_CUT), (i + 1, STEP_RESO), (i + 2, STEP_AMP)] {
         let param = format!("mods.{j}.depth");
         if bars == 0 {
-            b.hold("lead", &param, at, r3(d * to));
+            b.hold(track, &param, at, r3(d * to));
         } else {
-            b.ramp("lead", &param, at, bars, r3(d * from), r3(d * to), false);
+            b.ramp(track, &param, at, bars, r3(d * from), r3(d * to), false);
         }
     }
 }
@@ -856,33 +873,94 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.sweep("arp", "filter.cutoff", a + half, n - half, 600.0, 1800.0);
 }
 
-/// ドロップ: アルペジオは頭から開いていく (ドロップを最も密に)。山の頭に 1 発のスタブ (`Hooks::drop`)
+/// ドロップ: 16 小節のドロップは後半からアルペジオを足して開いていく (8 小節ごとに要素を足す。8 小節のドロップはキックと
+/// ランブルとリフだけ)。山の頭に 1 発のスタブ (`Hooks::drop`)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     let k = &p.kit;
-    let (a, n) = (s.at, s.bars);
-    b.put("arp", k.arp, a, n);
-    b.sweep("arp", "filter.cutoff", a, n, 1500.0, 5000.0);
+    let (h, e) = (s.at + s.bars / 2, s.end());
+    if s.bars >= 16 {
+        b.put("arp", k.arp, h, e - h);
+        b.sweep("arp", "filter.cutoff", h, e - h, 1500.0, 5000.0);
+    }
     if let Some(c) = cb {
         b.put("chords", "chord_hit", c, 1);
     }
 }
 
-/// リフのカットオフとステップ型 LFO の深さ (`Hooks::mixed`): ドロップで開いて刻みを全開、ビルドで開いていき、谷は閉じて刻みを止める
+/// ドロップのリフ (1 小節の型を繰り返す。曲の主音とそのオクターブだけ、和音が動いても主音のまま)。本場は旋律が少なく、短いスタブを
+/// 句読点のように 1〜2 小節で繰り返し、リードは曲の主音に置く (docs/genres/hard-techno.md 10 章)。型は 16 分の 3+3 / 裏の 8 分 /
+/// 3+3+4 / 頭の 2 連。どれも 1 小節に 3 音
+const RIFF: &[(&str, &str)] = &[
+    ("ht_riff_33", "1:16 . . 1 . . 1 . . . . . . . . ."),
+    ("ht_riff_off", ".:8 1 . . . 1 . 8"),
+    ("ht_riff_334", "1:16 . . . . . 1 . . . 8 . . . . ."),
+    ("ht_riff_pair", "1:16 1 . . . . . . 8 . . . . . . ."),
+];
+
+/// ドロップのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1 小節のリフ ([`RIFF`]) を主音で
+/// 繰り返す (トラック `stab_loop`)。主題 (`lead`・ハモリ・オクターブ上の `lead2`) は最後のドロップ (と、そこへ続くダブルドロップ) にだけ
+/// 残し、ほかのドロップからは外す (要素を最後まで取っておく)。主題はビルド・ブレイクなどドロップ以外にも残る
+fn drop_riff(b: &mut Builder, p: &Plan) {
+    let (name, text) = *Rng::new(p.seed, "hard-techno-riff").pick(RIFF);
+    let riff = b.notes(name, text);
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    // 主題を外すドロップ: 最後でなく、すぐ後にドロップが続かないもの (ダブルドロップの前を外すと、続けて作った主題の後ろの頭が
+    // 前の音を失って浮く。rawstyle の `anti_drops` と同じ理由)
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect();
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["lead", "lead2"].contains(&t.name.as_str()))
+    {
+        t.clips.retain(|c| {
+            c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
+    for s in drops {
+        b.place(
+            "stab_loop",
+            Placement {
+                clip: riff.clone(),
+                at: Pos::bar(s.at),
+                loops: s.bars,
+                transpose: 0,
+                octave: p.lead_oct,
+                follow: Follow::None,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
+}
+
+/// 主題とリフのカットオフとステップ型 LFO の深さ (`Hooks::mixed`): ドロップで開いて刻みを全開、ビルドで開いていき、谷は閉じて
+/// 刻みを止める。リフ (ドロップだけで鳴る) はドロップの前半 (8 小節) でカットオフを開いていく (フィルタの開閉で展開する)
 fn mixed(b: &mut Builder, p: &Plan) {
+    drop_riff(b, p);
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
             Part::Drop | Part::Riff => {
                 b.hold("lead", "filter.cutoff", a, 2600.0);
-                step_depth(b, a, 0, 1.0, 1.0);
+                step_depth(b, "lead", a, 0, 1.0, 1.0);
+                b.sweep("stab_loop", "filter.cutoff", a, n.min(8), 1300.0, 2600.0);
+                step_depth(b, "stab_loop", a, 0, 1.0, 1.0);
             }
             Part::Build => {
                 b.sweep("lead", "filter.cutoff", a, n, 700.0, 2600.0);
-                step_depth(b, a, n, 0.0, 1.0);
+                step_depth(b, "lead", a, n, 0.0, 1.0);
             }
             _ => {
                 b.hold("lead", "filter.cutoff", a, 1200.0);
-                step_depth(b, a, 0, 0.0, 0.0);
+                step_depth(b, "lead", a, 0, 0.0, 0.0);
             }
         }
     }
