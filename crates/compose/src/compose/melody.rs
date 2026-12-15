@@ -43,6 +43,9 @@ pub(crate) enum Role {
     /// 意図したテンション (コードトーンでないが、構成音と半音でぶつからない 9・11・13 度など)。動きの型
     /// ([`Motion`]) が骨格音やペンタトニックの弱拍に置く。仕上げ (`tidy`) は、そのときのコードと半音でぶつからない限り残す
     Tension,
+    /// キメ・最高潮の音に置いたコードの 7 度・9 度 ([`peak_tensions`]。docs/melody.md 6.22)。次の音で 2 度下の
+    /// コードトーンへ解決する。仕上げ (`tidy`) は [`Role::Tension`] と同じく、ぶつからない限り残す
+    Peak,
     /// 長い音を 16 分の連打に刻んだ 2 打目以降 (ユーロビートのサビと A / B / C メロ。`chop_euro`)
     Repeat,
     /// ビルドのロールの最後の段: 16 分の枠を 32 分 2 打で鳴らす (`build_roll`・`to_seq`)
@@ -1818,6 +1821,117 @@ fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32,
     }
 }
 
+/// キメ・最高潮の 7 度・9 度 (docs/melody.md 6.22): 区間 `a..e` (ドロップの 8 小節) の主旋律の最高音 (頂点) と、1・3 拍目の
+/// 頭の付点 4 分以上の音 (キメ) を、確率 `w` で、そのときのコードの 9 度か短 7 度へ動かす。動かす先はスケールの音で、構成音と
+/// 半音でぶつからず、3 度と 5 度を持つ和音 (7th 付きを含む。sus・dim・aug・借用和音は除く) の上だけ。頂点は 1〜2 段上
+/// (`ok` が許す高さまで)、キメは頂点より低い 1〜2 段上か下。次の音 (8 分以内に続く) が 2 度下のコードトーンか、同じ高さで
+/// 次のコードのコードトーンなら解決しているので、そのまま置く。そうでなければ、次の音が弱拍の 4 分以下の音のときだけ 2 度下の
+/// コードトーンへ直す。4 小節の最後の音 (フレーズの終止) と、元がコードトーンでない音は動かさない
+pub(crate) fn peak_tensions(
+    rng: &mut Rng,
+    h: &Harm,
+    line: &mut [Note],
+    (a, e): (i32, i32),
+    w: f64,
+    ok: &dyn Fn(&Note) -> bool,
+) {
+    let mut idx: Vec<usize> = (0..line.len())
+        .filter(|&i| {
+            (a..e).contains(&line[i].start)
+                && !matches!(line[i].role, Role::Pickup | Role::Repeat | Role::Roll32)
+        })
+        .collect();
+    idx.sort_by_key(|&i| line[i].start);
+    let Some(top) = idx
+        .iter()
+        .copied()
+        .max_by_key(|&i| (line[i].step, -line[i].start))
+    else {
+        return;
+    };
+    let phrase = |t: i32| (t - a) / (4 * BAR);
+    let joined = |x: &Note, y: &Note| y.start - x.end() <= 2 * S16;
+    let good = |t: i32, c: i32| {
+        let ch = h.chord(t);
+        h.alt(t, c) == 0
+            && !h.color(t)
+            && !h.rubs(t, c)
+            && matches!(h.rel(t, c), 2 | 10)
+            && ch.tones.contains(&7)
+            && ch.tones.iter().any(|&x| x == 3 || x == 4)
+    };
+    for k in 0..idx.len() {
+        let i = idx[k];
+        let n = line[i];
+        let climax = i == top;
+        if !climax && !(n.start % (8 * S16) == 0 && n.len >= 6 * S16) {
+            continue;
+        }
+        if !rng.chance(w) {
+            continue;
+        }
+        let Some(&j) = idx.get(k + 1) else { continue };
+        let q = line[j];
+        if j == top
+            || phrase(q.start) != phrase(n.start)
+            || !joined(&n, &q)
+            || !h.is_ct(n.start, n.step)
+        {
+            continue;
+        }
+        let prev = k.checked_sub(1).map(|x| line[idx[x]]);
+        let after = idx.get(k + 2).map(|&x| line[x]).filter(|r| joined(&q, r));
+        let ds: &[i32] = if climax { &[1, 2] } else { &[1, 2, -1, -2] };
+        // (段, 次の音を直すか)。そのままで解決する候補を先に選ぶ
+        let mut pick: Option<(i32, bool)> = None;
+        for &d in ds {
+            let c = n.step + d;
+            let m = Note {
+                step: c,
+                acc: 0,
+                role: Role::Peak,
+                ..n
+            };
+            // 伸ばしている間にコードが変わっても、構成音と半音でぶつからない (コードトーンになるのはよい)
+            let held = (n.start..n.end())
+                .step_by(S16 as usize)
+                .all(|t| h.is_ct(t, c) || !h.rubs(t, c));
+            if !good(n.start, c)
+                || !held
+                || !ok(&m)
+                || (!climax && c >= line[top].step)
+                || prev.is_some_and(|p| p.step == c || (p.step - c).abs() > 7)
+            {
+                continue;
+            }
+            if (q.step == c - 1 || q.step == c) && h.is_ct(q.start, q.step) {
+                pick = Some((c, false));
+                break;
+            }
+            let fix = q.start % (8 * S16) != 0
+                && q.len <= 4 * S16
+                && matches!(
+                    q.role,
+                    Role::Chord | Role::Passing | Role::Neighbor | Role::Tension
+                )
+                && h.is_ct(q.start, c - 1)
+                && after.is_none_or(|r| r.step != c - 1 && (r.step - (c - 1)).abs() <= 2);
+            if fix && pick.is_none() {
+                pick = Some((c, true));
+            }
+        }
+        let Some((c, fix)) = pick else { continue };
+        line[i].step = c;
+        line[i].acc = 0;
+        line[i].role = Role::Peak;
+        if fix {
+            line[j].step = c - 1;
+            line[j].acc = h.alt(q.start, c - 1);
+            line[j].role = Role::Chord;
+        }
+    }
+}
+
 fn semi(h: &Harm, n: &Note) -> i32 {
     h.scale.semis(n.step) + n.acc
 }
@@ -2678,7 +2792,7 @@ pub(crate) fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
             let e = line[i];
             // 動きの型が意図して置いたテンション ([`Role::Tension`]) は、そのときのコードとぶつからなければ残す
             if h.is_ct(e.start, e.step)
-                || (e.role == Role::Tension && tension_ok(h, e.start, e.step))
+                || (matches!(e.role, Role::Tension | Role::Peak) && tension_ok(h, e.start, e.step))
             {
                 continue;
             }

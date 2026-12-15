@@ -741,3 +741,85 @@ fn melody_motion_report() {
     println!("| (全ジャンル) ジャンル内 | {} |", f(&within, nw));
     println!("| (全ジャンル) ジャンル間 | {} |", f(&between, nb));
 }
+
+/// キメ・最高潮の 7 度・9 度 (docs/melody.md 6.22) のジャンル別の数 (主旋律 `lead` のドロップ。`PEAK_SEEDS` 曲、既定 30):
+/// 8 小節ごとの頂点・キメ (1・3 拍目の頭の付点 4 分以上) のうち 7 度・9 度の割合、そのうち解決した割合、構成音と半音で
+/// ぶつかった数、強拍のコードトーンの割合、浮いた非和声音の割合 (`nct`、メロディのトラック全部)、半音の衝突の割合
+/// (`clashes`、シンセのトラック全部)。`PEAK_LIST=bigroom,1,2` でその曲の 7 度・9 度の場所 (小節・拍・根音からの半音) を出す。
+/// `IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -- --ignored --nocapture peak_tension_report`
+#[test]
+#[ignore]
+fn peak_tension_report() {
+    if let Ok(v) = std::env::var("PEAK_LIST") {
+        let mut it = v.split(',');
+        let g: Genre = it.next().unwrap().parse().unwrap();
+        for seed in it.map(|s| s.parse::<u64>().unwrap()) {
+            let r = stats::peak_tones(&generate(g, seed, &Options::default()));
+            println!("{} seed {seed}:", g.name());
+            for (bar, beat, rel, top) in r.at {
+                let name = match rel {
+                    2 => "9 度",
+                    10 => "短 7 度",
+                    _ => "長 7 度",
+                };
+                let kind = if top { "頂点" } else { "キメ" };
+                println!("  小節 {bar} 拍 {beat:.2} {name} ({kind})");
+            }
+        }
+    }
+    let n: u64 = std::env::var("PEAK_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30);
+    let rows: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .into_iter()
+            .map(|g| {
+                crate::test_jobs::spawn(sc, move || {
+                    let mut r = stats::PeakTones::default();
+                    let mut nc = Nct::default();
+                    let (mut cl, mut steps) = (0, 0);
+                    for seed in 1..=n {
+                        let s = generate(g, seed, &Options::default());
+                        let x = stats::peak_tones(&s);
+                        r.tops += x.tops;
+                        r.top_ext += x.top_ext;
+                        r.kimes += x.kimes;
+                        r.kime_ext += x.kime_ext;
+                        r.resolved += x.resolved;
+                        r.rubs += x.rubs;
+                        r.strong += x.strong;
+                        r.strong_ct += x.strong_ct;
+                        nc.add(&nct(&s));
+                        let c = stats::clashes(&s);
+                        cl += c.clashes;
+                        steps += c.steps;
+                    }
+                    let pct = |a: usize, b: usize| a as f64 / b.max(1) as f64 * 100.0;
+                    format!(
+                        "| {} | {} | {:.0} | {} | {:.0} | {:.0} | {} | {:.0} | {:.2} | {:.2} |",
+                        g.name(),
+                        r.tops,
+                        pct(r.top_ext, r.tops),
+                        r.kimes,
+                        pct(r.kime_ext, r.kimes),
+                        pct(r.resolved, r.top_ext + r.kime_ext),
+                        r.rubs,
+                        pct(r.strong_ct, r.strong),
+                        pct(nc.floating, nc.total()),
+                        pct(cl, steps),
+                    )
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!("# peak_tension_report ({n} 曲 / ジャンル)\n");
+    println!(
+        "| genre | 頂点 | 頂点の 7・9 度 % | キメ | キメの 7・9 度 % | 解決 % | ぶつかり | 強拍 CT % | 浮いた音 % | 半音の衝突 % |"
+    );
+    println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+    for r in rows {
+        println!("{r}");
+    }
+}
