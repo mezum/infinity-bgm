@@ -1856,16 +1856,17 @@ fn now_card(s: Sigs) -> Div {
                 .child(genre_badge(s.cur.genre)),
         )
         .child(
-            muted(move || join(s.cur.time.get(), "・", s.cur.tempo.get()))
-                .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
-        )
-        // そのほか (キー・明るさ・セクション) は次の段落に折り返して出す (右で切れないように)
-        .child(
-            wrap(
-                move || join(s.cur.meta.get(), " · ", s.cur.place.get()),
-                13.0,
-            )
+            // 時間・小節・テンポ・調・明るさ
+            muted(move || {
+                let meta = s.cur.meta.get().replace(" · ", "・");
+                join(join(s.cur.time.get(), "・", s.cur.tempo.get()), "・", meta)
+            })
             .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
+        )
+        // 曲の構成 (セクション) だけ。長ければ折り返す (右で切れないように)
+        .child(
+            wrap(move || s.cur.place.get(), 13.0)
+                .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
         )
         .child(
             muted(move || format!("つなぎ: {}", s.transition.with(|t| t.0.clone())))
