@@ -552,3 +552,18 @@ IBGM_TEST_JOBS=4 cargo test --release -- --test-threads=4
 - 描画のテストの判定に使う `R` は、描画の材料と描画のテストそのもの (と共有の描画 `common.rs`)。ジャンル専用の基準 (`tests/genre/<名前>.rs`) だけの変更は作曲だけで足りる。
 - ダイジェストは指定したジャンルの曲だけを見るので、`BUILTIN` の並び (`next_genre`) が変わる変更 (新ジャンルの追加) では、ジャンル省略の曲・
   連続再生の並びの変化は `verify.sh` の連続再生の曲で見る。
+
+## 14. 重い処理の順番待ち (scripts/heavy.sh)
+
+描画するテスト・全テストは `scripts/heavy.sh` を通して流す。札 (`/tmp/ibgm-heavy.lock`) を取れるまで待ち、1 つずつ走る。
+3 つを同時に 2 並列ずつ流すと全員が同時に遅くなるが、順に広い並列で流せば、合計の時間は同じで、先に流した作業から早く終わる。
+
+```sh
+IBGM_TEST_JOBS=8 scripts/heavy.sh cargo test --release -p ibgm-compose -- --test-threads=8 --skip tests::render      # 作曲だけ
+IBGM_GENRES=<ジャンル> IBGM_TEST_JOBS=8 scripts/heavy.sh cargo test --release -p ibgm-compose -- --test-threads=8 tests::render
+```
+
+- 札を持ったまま長く待たせない: 通すのは 1 回のテストやビルドのコマンドだけ (シェルの塊を丸ごと通さない)
+- 待ち時間はコマンドのタイムアウトに含まれるので、タイムアウトは長め (30 分) に取る
+- 速い確認 (`score_digest`、clippy、fmt) は通さなくてよい
+
