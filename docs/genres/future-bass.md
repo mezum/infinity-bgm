@@ -40,7 +40,8 @@ docs/new_genres.md N3.9 の案を出発点に、実装の値で直したもの (
 
 ## 5. ベースライン
 
-- サブ (`sub_bass`、ローパス 150 Hz、深いサイドチェイン、音量 0.22)。型は和音と同じ長い音: `bass_dot4` (3+3+2)・`bass_tresillo`・`bass_dot8`・`bass_wob`。
+- サブ (`sub_bass`、ローパス 150 Hz、深いサイドチェイン、音量 0.22)。ドロップは和音と同じ打点で打ち直す (`fbb_<型>`、11 章)。
+  ほかのセクションは長い音: `bass_dot4` (3+3+2)・`bass_tresillo`・`bass_dot8`・`bass_wob`。
 
 ## 6. メロディ / リード
 
@@ -52,17 +53,18 @@ docs/new_genres.md N3.9 の案を出発点に、実装の値で直したもの (
 ## 7. 音色・編成
 
 - **うねるスーパーソーの和音** (`chords`、ドロップの主役): `Supersaw` のユニゾン 7・detune 0.18・spread 0.85、頭で 0.7 半音下からしゃくる。
-  **ステップ型 LFO → 音量** で刻む (型は曲ごとに `chord_wobble` (乱数 `step:chords`) から: 8 分の刻み / 16 分の刻み / 8 分 3 連の刻み /
-  4 分のうねり / 3+3+2)。深さは `mods.<i>.depth` のオートメーション: ドロップ 0.9、ビルドは 0 → 0.6、ほかは 0 (刻まない)。
+  **ステップ型 LFO → 音量** で膨らませる (型は曲ごとに `chord_wobble` (乱数 `step:chords`) から: 4 分ごと / 3+3+2 / 3+3+3+3+4 の
+  スウェル (区切りの頭で沈んで戻る、移り 0.5)。2026-12-16 に 8 分・16 分・3 連のゲートをやめた。11 章)。深さは `mods.<i>.depth` のオートメーション: ドロップ 0.9、ビルドは 0 → 0.6、ほかは 0 (刻まない)。
   サイドチェイン 9 dB、ホール 0.24、`Width` 1.8。`sound/step.rs` (カットオフ・レゾナンス) は使わず、音量版を自分のファイルに置いた。
-- 和音の型: 2 分 + 2 分 (LFO が刻む) / 3+3+2 / 2 拍目の裏の押し (`fb_hold`・`fb_332`・`fb_push` と `*7`)。
+- 和音の型 (ヴァース・ビルドなど): 2 分 + 2 分 / 3+3+2 / 2 拍目の裏の押し (`fb_hold`・`fb_332`・`fb_push` と `*7`)。
+  **ドロップは打ち直しの型の表 `CHOPS`** (11 章。`fb_c<型>`・`fb_c<型>7`、サブは `fbb_<型>`)。
 - リード: `trance_lead` / `fm_bell` (曲ごと)。アルペジオ: 頭で音程が上がるプラック (ドロップの頭から)。lead2 は `trance_pluck` (固定)。
 - 鍵盤 `fm_epiano` / `deep_keys`、ロングトーン `glass_pad` / `string_pad`、高域のパッド `air_pad` / `glass_pad`、パッド `warm_pad` (どれも専用の乱数で曲ごと)。
 - crates/core のプリセットは足していない。WASM も触っていない。キット `808` は後から足した (4 章)。
 
 ## 8. 単調さ回避
 
-曲ごと: 和音のうねりの型 (5)・和音のカットオフ・リード (2)・鍵盤 (2)・ロングトーン (2)・高域のパッド (2)・キックの型 (3)・ハットの基本 (2)・
+曲ごと: 和音のうねりの型 (3)・ドロップの打ち直しの型 (セクションごと、6 × 終わり 3 × 2/4 小節)・和音のカットオフ・リード (2)・鍵盤 (2)・ロングトーン (2)・高域のパッド (2)・キックの型 (3)・ハットの基本 (2)・
 ロールの位置と種類・和音の型・ベースの型・スケール (3)・構成。
 
 ## 9. 検証と実測
@@ -154,7 +156,120 @@ future-bass 2) で underrun 0・xrun 0。
 - seed 5 (B♭ 短調): 57 → 73 小節のダブルドロップ。
 - キット 808: seed 1 の 17 小節のドロップ (ハーフタイムのクラップ + ハットのロール、キックの尾とサブの重なり)、seed 7 (キックの尾が最長 540 ms)。
 
-## 10. 出典
+## 11. 本場との照合 (2026-12-16)
+
+ユーザーの指摘「future bass を特徴づける付点のリズムがほぼない」を受け、**調べる → いまの出力を数える → 差を直す** の順で見直した。
+
+### 11.1 調査の要点
+
+制作の解説 (チュートリアル・制作の解説記事・サンプルパックの解説) を集めた。文章で読めたものだけ (動画・画像の中の譜例は読めていない)。
+
+**複数の出典で一致した点**
+
+| 項目 | 内容 | 出典 |
+|---|---|---|
+| テンポ | 130〜175 BPM (多くは 140〜160)、ハーフタイムで 70〜85 に感じる | [S1][S2][S3][S4][S5] |
+| ドラム | ハーフタイム: キック 1 拍目・スネア (クラップ重ね) 3 拍目。ハットは 8 分に 16 分・32 分のロール | [S2][S3][S6][S7][S8] |
+| ドロップの和音 | 伸ばしっぱなしにせず **リズムに刻む** ("chop")。8 分・16 分の打点で長さを変え、ドラムに対してシンコペーション。ビルドでは長く、ドロップで刻む | [S4][S5][S7][S9] |
+| 和音の打点とほかのパート | キック・スネアを和音のリズムに合わせる / キックは和音のリズムを助ける所にだけ足す / ベースは和音の打点に合わせる | [S7][S8] |
+| ボイシング | 7 度・9 度 (add9・sus2 も)、2〜4 オクターブに広げる (ルートは低く、上に 3・5・7・9)。上の音を 1 本の線として聴く | [S2][S4][S8][S10][S11] |
+| うねり | LFO (またはオートメーション) で音量かフィルタを動かす "wobble"、サイドチェインの "pump"。LFO を 1/4・1/8 に同期 | [S1][S2][S5][S9][S10] |
+| ピッチ | 発音の頭で音程を上げるエンベロープ / 和音ごとのベンド | [S5][S7][S10] |
+| ベース | サイン寄りのサブ + 上の層。和音のルートを追う | [S2][S3][S7][S8] |
+| 構成 | イントロ 8〜16 → ビルド 8 → ドロップ 16 → ブレイク → ドロップ 16。ドロップ直前にドラムを抜く・無音 | [S2][S3][S7] |
+
+**1 つの出典だけの点**
+
+- 和音は短い打点、ベースは長い音 [S9]。ベースは和音のルートを 8 分で [S2] (と矛盾)。サブは全音符・2 分音符 [S3]。
+- 刻みのエンベロープ: アタック 0〜10 ms・サステイン 0・リリース 0.8〜1.5 s [S3]。
+- スネアの位置を空けて和音を刻む [S10]。LFO の速さを時々変えて単調にしない [S12]。異なる同期の速さの LFO をマクロで切り替える (カットオフ) [S13]。
+- kawaii future bass: 明るい音色・チップチューン・Jersey club の要素・ハットを多用 [S1]。Jersey club にはトレシージョ (3+3+2) が出る [S14]。
+
+**未確認 (文章で確かめられなかった点)**
+
+- **付点 8 分・付点 4 分の型そのもの** (3+3+2・3+3+3+3+4 などの譜例)。読んだ解説は「シンコペーションで刻む」まで。具体の型は動画・MIDI の中で、
+  文章には無かった。今回の型の表はユーザーの聴取 (付点が特徴) + 一致した点 (8 分・16 分の打点のシンコペーション、和音とベース・キックを同じ
+  打点に) + トレシージョの族 (kawaii が借りる Jersey club [S1][S14]) から組んだ **推定**。
+- 3 連の LFO の切り替え・ボーカルチョップの具体の置き方・trap / melodic dubstep との数で示した違い。
+
+**近いジャンルとの違い** (出典は概観の記事 [S1][S15] と、このリポジトリの実装・計測):
+
+| | future bass | trap | melodic dubstep |
+|---|---|---|---|
+| テンポ | 140〜152 (ハーフタイム) | 140〜150 (ハーフタイム) | 136〜144 (ハーフタイム) |
+| 主役 | 和音 (スーパーソー、7・9 度、うねり) | 808 とドラム | 重いベース + 大きなスーパーソー |
+| ドロップの和音 | 付点で打ち直し続ける (1 小節に 4〜6 打) | 疎らなスタブ (1 小節に 2 打) | 2 拍ごとの和音 |
+| 音色の印象 | 明るく、とげの少ない [S1] | 808・ロールが中心 | 陶酔・トランス寄りの和声 |
+
+### 11.2 いまの出力を数えた (seed 1〜30、ドロップ)
+
+`future_bass_drop_rhythm` (`--nocapture`) の値。「打点」は和音の発音と、ステップ型 LFO → 音量のゲート (移りが速い型で深さ 0.5 以上) を
+合わせた聞こえる打点。16 分の格子。
+
+| | 本場 (11.1) | 前 | 後 | trap | melodic-dubstep |
+|---|---|---:|---:|---:|---:|
+| 打点の間隔のうち付点 (3・6 の 16 分) | 多い (ユーザーの聴取) | 0.27 | **0.61** | 0.51 | 0.03 |
+| 1 小節あたりの付点の間隔 | — | 1.04 | **2.49** | 0.99 | 0.06 |
+| 8 分の格子だけの小節 | シンコペーション | 0.85 | **0.24** | 0.73 | 0.79 |
+| 1 小節の型の種類 (最多の割合) | — | 8 (0.25) | 9 (0.13) | 3 (0.49) | 8 (0.37) |
+| 最多の型 | — | `x.....x.x.......` (2 分 + 8 分のゲート由来) | `x.....x.....x...` (6+6+4) | `x.....x.........` | `....x.......x...` |
+| 鳴っている塊の長さ (16 分) | 長さを変える | 3.29 | 3.87 | 2.27 | 3.82 |
+| ベースの打点のうち和音と同じ | 和音の打点に合わせる | 0.47 | **1.00** | 0.38 | 0.33 |
+| うねり (LFO) | 1/4・1/8 のうねり・pump | 8 分 / 16 分 / 3 連のゲート・4 分・3+3+2 | 4 分 / 3+3+2 / 3+3+3+3+4 のスウェル | — | — |
+| ドラム | キック 1・スネア 3・ハットのロール | 同じ (キック 1 + 3 拍目の裏 / 4 拍目の裏 / 2 拍目の裏) | 変えていない | | |
+
+前の主な外れ (大きい順):
+1. **ドロップの和音が 2 分の伸ばし + ステップ型 LFO のゲートで刻まれ、打点の 85 % の小節が 8 分の格子だけ** (8 分・16 分・3 連の
+   ゲートは表拍の等間隔)。付点は `fb_332` と 3+3+2 のうねりの曲だけで、1 小節あたりの付点は trap と同じ (記録の「基準ちょうど」の正体)。
+2. ベースが和音と別のリズム (打点の一致 0.47)。
+3. 型が曲ごとに 1 つで、セクションで変わらない。
+
+### 11.3 直した点
+
+- **ドロップの打ち直しの型の表 `CHOPS`** (1 小節、`x` 打つ・`-` 伸ばす): `332` (3+3+2 ×2)・`33334`・`664` (付点 4 分)・`33244`・`33433` (3 拍目の
+  頭 = スネアを避ける)・`43324`、句の終わり `TURNS`: `t33`・`t6`・`t332` (付点で入って伸ばす)。セクションごとに主の型と終わりの型を引き
+  (乱数 `<rng_name>-chop<小節>`)、2 小節 (主・終わり) か 4 小節 (主 ×3・終わり) で繰り返す。1 小節に和音が 2 つある小節は 3 拍目の頭で
+  打つ `332` にする (和声が遅れない)。和音は小節の中で切らずに打ち直す (既存の「ドロップで和音が鳴っている拍 ≥ melodic-dubstep の 2 倍」
+  を保つため。打点は頭のピッチのしゃくり・サイドチェイン・スウェルで聞こえる)。
+- **サブベースはドロップで和音と同じ打点** (4 つ打ちの編曲が置いた型・フィルを外して置き直す)。
+- **ステップ型 LFO → 音量をスウェルに**: 8 分・16 分・3 連のゲートは付点の位置の打点を消すのでやめ、4 分 / 3+3+2 / 3+3+3+3+4 の区切りの頭で
+  沈んで戻る型 (移り 0.5) に。うねりの深さの指標は 3.87 dB (基準 melodic-dubstep 1.18 の 3 倍 = 3.54 以上)。
+- テスト `future_bass_drop_rhythm`: 付点の間隔 ≥ 0.5、8 分の格子だけの小節 ≤ 0.35、型 ≥ 6 種・最多 ≤ 0.3、ベースの一致 ≥ 0.9、
+  1 小節の付点が trap の 1.5 倍以上・melodic-dubstep の 5 倍以上。
+
+### 11.4 直さなかった点と理由
+
+- **和音の間の休符 ("chop" の隙間)**: 既存の基準「ドロップで和音が鳴っている拍が melodic-dubstep の 2 倍以上 (0.98 以上)」に掛かる
+  (1 小節に 16 分 1 つの休符で 0.94)。基準は緩めず、打ち直しで刻んだ。隙間を入れるなら基準の見直しが要る (統括の判断)。
+- **3 連・16 分の LFO の切り替え**: ステップ型 LFO の型はトラックに 1 つ (セクションで変えられない)。ゲートは付点の打点を消すので外した。
+- **キックを和音の打点に寄せる**: ハーフタイムのキックの型 (`half_time` の候補) は曲ごとのまま。`fb_kick` (1 + 2 拍目の裏) は付点の打点と
+  重なるが、型を和音に合わせて選ぶのはしていない。
+- ボーカルチョップ (ユーザーの決定で作らない)、kawaii の音色、エンベロープ (サステイン 0) は変えていない。
+
+### 11.5 聴きどころ
+
+- seed 1 (146 BPM): 17 小節のドロップ = `33244` (3+3+2+4+4) と句の終わり `t33`、57 小節のドロップ = `43324` (2 拍目から付点で食う)。
+- seed 2: 41 小節 = `33433` (3 拍目の頭を避ける) + `t6`、73 小節 = `664` (付点 4 分)、105 → 121 小節のダブルドロップ = `43324`。
+  サブが同じ打点で動くのは 41 小節が分かりやすい。
+
+
 
 - [W8] docs/new_genres.md N10 の W8 (Wikipedia「Future bass」)。BPM、カットオフ・音量の LFO のうねり、上昇のライザー。
 - [E3] docs/new_genres.md N10 の E3 (EDMProd「How to make future bass」)。146 BPM の作例、6–7–1、ハーフタイム、強いサイドチェイン、ドロップ直前の無音。
+
+11 章の出典 (2026-12-16 に読んだ):
+- [S1] Future Audio Workshop「Genre DNA: Future Bass」 https://futureaudioworkshop.com/?p=1763 / Wikipedia「Future bass」 https://en.wikipedia.org/wiki/Future_bass
+- [S2] Sean Kim「Future bass synth design & arrangement tutorial」 https://blog.imseankim.com/future-bass-synth-design-arrangement-tutorial/
+- [S3] Music Production Wiki「How to make future bass」 https://musicproductionwiki.com/articles/how-to-make-future-bass
+- [S4] Music Production Wiki「How to recreate future bass chords」 https://musicproductionwiki.com/articles/how-to-recreate-future-bass-chords
+- [S5] Tunary「How to make future bass」 https://tunaryinstruments.com/guides/how-to-make-future-bass/
+- [S6] EDMProd「How to make future bass like Flume」 https://www.edmprod.com/how-to-make-future-bass/
+- [S7] Loopmasters (Tim Cant)「How to make a future bass drop」 https://www.loopmasters.com/articles/4372-How-To-Make-A-Future-Bass-Drop-A-Future-Bass-Production-Tutorial
+- [S8] Highlife Samples「Build a future bass drop with samples and MIDI」 https://www.highlifesamples.com/build-future-bass-drop-samples-midi/
+- [S9] Feel Your Sound「Future bass tutorial」 https://feelyoursound.com/articles/future-bass-tutorial/
+- [S10] Unison「How to make future bass」 https://unison.audio/how-to-make-future-bass/
+- [S11] Native Instruments「How to make future bass」 (検索の抜粋のみ。本文は 404) https://blog.native-instruments.com/how-to-make-future-bass
+- [S12] Sleepfreaks「Xfer LFO Tool」 (検索の抜粋のみ) https://sleepfreaks-dtm.com/en/softsynth/xfer-lfo-tool
+- [S13] SoundBridge「Make future bass chords from scratch」 https://soundbridge.io/en/make-future-bass-chords-from-scratch
+- [S14] Splice「How to make drum patterns for different genres」 (Jersey club のトレシージョ、検索の抜粋) https://splice.com/blog/drum-patterns-different-genres/
+- [S15] Rolling Stone「Future bass: get familiar with EDM's sound of 2017」 (検索の抜粋のみ) https://www.rollingstone.com/music/features/future-bass-get-familiar-with-edms-sound-of-2017-w466963
