@@ -571,3 +571,18 @@ IBGM_GENRES=<ジャンル> IBGM_TEST_JOBS=8 scripts/heavy.sh cargo test --releas
 - 待ち時間はコマンドのタイムアウトに含まれるので、タイムアウトは長め (30 分) に取る
 - 速い確認 (`score_digest`、clippy、fmt) は通さなくてよい
 
+
+### 14.1 コンテナに肩代わりさせる (scripts/sandbox.sh)
+
+LAN の Linux のコンテナ (ssh_config の `sandbox`。20 スレッド) が使える環境では、描画するテストなどの重い処理をそちらに回せる。
+`scripts/sandbox.sh` が、いまの作業場所を `.git`・`target` 抜きで送り、コンテナ側の札 (`flock ~/heavy.lock`) を取ってから流す。Mac の札とは別。
+
+```sh
+scripts/sandbox.sh 'IBGM_GENRES=<ジャンル> IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -- --test-threads=8 tests::render' > out.txt 2>&1
+```
+
+- 並列は 8 まで (10 並列でメモリ不足と見られる停止が起きた)
+- 音のデバイスが無いので、再生エンジン (`ibgm-player`)・アプリのテストは Mac で流す
+- 結果のファイルは戻らない: `IBGM_BLESS=1` (ダイジェストの作り直し) は Mac で流す
+- 譜面のダイジェストは Mac と Linux で一致する
+- コンテナで流すのはこのスクリプト経由だけ (直接 ssh して別の場所を触らない)
