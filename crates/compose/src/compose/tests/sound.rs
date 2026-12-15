@@ -661,7 +661,7 @@ pub(super) fn synth_name(s: &Score, track: &str) -> Option<String> {
 /// 重さがあり (<120 Hz が全体の −20 dB 以上。旧 euro_orch_hit は −21〜−31)、4 kHz より上は −13 dB 以下 (旧 −11〜−14、
 /// ベル系の高音の指摘)、立ち上がり 10 ms 以内 (帯域制限の前は 3 ms。下の注)・−20 dB まで 200 ms 以内。使いどころ (25 曲): ドロップ頭のほかにキメの 3+3+2・
 /// サビの途中のフレーズ頭・リフの 4 拍目の合いの手がどれも出て、1 曲 20 発以内 (やりすぎない。25 曲の平均 10 発。展開の直前の
-/// 合いの手の連打は数えない)
+/// 合いの手の連打とサビ・リフの 4 小節ごとの合いの手は数えない)
 #[test]
 fn orch_hit_sound() {
     let mut bad = vec![];
@@ -678,8 +678,11 @@ fn orch_hit_sound() {
                     .filter(|x| matches!(x, crate::score::Token::Note { .. }))
                     .count()
             });
-            // 展開の直前の合いの手 (1 曲 4 か所以下) は orch_fill_places で数える
-            if !p.clip.starts_with("fx_orch_fill") {
+            // 展開の直前の合いの手 (1 曲 4 か所以下) は orch_fill_places、サビ・リフの 4 小節ごとの合いの手は
+            // eurobeat_orch_calls で数える
+            if !p.clip.starts_with("fx_orch_fill")
+                && !p.clip.starts_with(transition::ORCH_CALL_PREFIX)
+            {
                 n += hits;
             }
             let mid = p.at.bar > 1
@@ -2968,13 +2971,13 @@ pub(super) struct StepUse {
 pub(super) fn step_use(s: &crate::score::Score) -> StepUse {
     use crate::score::{Instrument, SectionKind};
     use crate::synth::ModSrc;
-    // 掛ける区間: ドロップと、曲の後半に始まるビルド (拍)
+    // 掛ける区間: ドロップと、曲の後半に始まるビルド (拍)。後半はアウトロの終わりまでで数える (後ろの終わりの小節を除く)
+    let bars = s.bars - crate::compose::ending::TAIL;
     let spans: Vec<(f64, f64)> = s
         .sections
         .iter()
         .filter(|x| {
-            x.kind == SectionKind::Drop
-                || (x.kind == SectionKind::Build && (x.at - 1) * 2 >= s.bars)
+            x.kind == SectionKind::Drop || (x.kind == SectionKind::Build && (x.at - 1) * 2 >= bars)
         })
         .map(|x| ((x.at - 1) as f64 * 4.0, (x.at - 1 + x.bars) as f64 * 4.0))
         .collect();

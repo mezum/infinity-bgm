@@ -4,6 +4,7 @@ use super::super::common::*;
 use super::super::sound::*;
 use super::Limits;
 use crate::compose::*;
+use std::collections::BTreeMap;
 
 pub(super) const LIMITS: Limits = Limits {
     minor_max: 0.8,
@@ -93,4 +94,99 @@ fn eurobeat_shape() {
         r.sabi16,
         r.lead
     );
+}
+
+/// サビ・リフの 4 小節ごとのオケヒの合いの手 (`transition::orch_calls`。docs/sound_design.md「オーケストラヒット」) の 30 曲:
+/// サビ (ドロップ)・リフの 4 小節の塊のうち、4 小節目に合いの手 (この合いの手か変わり目の合いの手) がある割合が 0.55〜0.85、
+/// 合いの手は塊の 4 小節目の 3・4 拍目と次の小節の頭だけで鳴り (頭の 1 発を付けないのは次の小節の頭に既にオケヒがあるとき)、
+/// A メロ・B メロ・ブレイクなどの中には置かず、主旋律・リフと半音でぶつかる音が 0。`--nocapture` で割合・形を出す
+#[test]
+fn eurobeat_orch_calls() {
+    use crate::score::Token;
+    let prefix = transition::ORCH_CALL_PREFIX;
+    let mut bad = vec![];
+    let (mut blocks, mut calls, mut fills, mut thinned) = (0, 0, 0, 0);
+    let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
+    for seed in 1..=30 {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let p = plan_for(Genre::Eurobeat.def(), seed, &Options::default());
+        let orch: Vec<_> = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "orch")
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.param.is_none())
+            .collect();
+        let at = |bar: u32, pre: &str| {
+            orch.iter()
+                .any(|c| c.at == Pos::bar(bar) && c.clip.starts_with(pre))
+        };
+        for sec in p
+            .secs
+            .iter()
+            .filter(|x| matches!(x.part, Part::Drop | Part::Riff))
+        {
+            for k in (sec.at..sec.end())
+                .step_by(4)
+                .filter(|k| k + 4 <= sec.end())
+            {
+                blocks += 1;
+                if at(k + 3, prefix) {
+                    calls += 1;
+                } else if at(k + 3, "fx_orch_fill") {
+                    fills += 1;
+                }
+            }
+        }
+        for c in orch.iter().filter(|c| c.clip.starts_with(prefix)) {
+            *shapes
+                .entry(c.clip.split("_q").next().unwrap().to_string())
+                .or_default() += 1;
+            thinned += c.clip.contains("_q") as usize;
+            let q = c.at.bar;
+            let sec = p.secs.iter().rfind(|x| x.at <= q).unwrap();
+            if !matches!(sec.part, Part::Drop | Part::Riff)
+                || (q - sec.at) % 4 != 3
+                || c.at.beat != 1.0
+            {
+                bad.push(format!(
+                    "{seed}: {q} 小節 ({:?}) は塊の 4 小節目でない",
+                    sec.part
+                ));
+            }
+            let mut b = 0.0;
+            let mut heads = 0;
+            for t in &s.clips[&c.clip].notes.as_ref().unwrap().0 {
+                match t {
+                    Token::Rest { dur } => b += dur,
+                    Token::Note { dur, .. } => {
+                        if b == 4.0 {
+                            heads += 1;
+                        } else if !(2.0..4.0).contains(&b) {
+                            bad.push(format!("{seed}: {q} 小節 {}: {b} 拍目の打", c.clip));
+                        }
+                        b += dur;
+                    }
+                    Token::Bar => {}
+                }
+            }
+            if heads == 0 && !at(q + 1, "") {
+                bad.push(format!("{seed}: {q} 小節の次の頭の 1 発が無い"));
+            }
+        }
+        for (i, notes) in transition::orch_call_rubs(&s) {
+            bad.push(format!(
+                "{seed}: {} 小節の合いの手の {notes:?} 番目が主旋律と半音でぶつかる",
+                orch[i].at.bar
+            ));
+        }
+    }
+    let rate = (calls + fills) as f64 / blocks as f64;
+    println!(
+        "塊 {blocks}・合いの手 {calls} (うち半音の音を抜いたもの {thinned})・変わり目の合いの手 {fills}・割合 {rate:.2} / 形 {shapes:?}"
+    );
+    if !(0.55..=0.85).contains(&rate) {
+        bad.push(format!("割合 {rate:.2}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

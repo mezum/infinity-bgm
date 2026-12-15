@@ -138,6 +138,8 @@ struct LfoP {
 struct Params {
     osc: usize,
     pw_steps: u32,
+    /// オシレータの波形の量子化のビット数 (0 = 掛けない)
+    osc_bits: u32,
     unison: u32,
     sub_wave: usize,
     voices: u32,
@@ -292,6 +294,8 @@ fn synth_params() -> &'static [ParamDesc] {
             name,
             default: Param::Num(d),
         }));
+        // 波形の量子化 (並びの末尾。既存の番号を動かさない)
+        v.push(int("osc_bits", 0));
         v
     });
     &D
@@ -345,6 +349,7 @@ impl Params {
         let mut p = Params {
             osc: pick(m, "osc", WAVES)?,
             pw_steps: count("pw_steps")?,
+            osc_bits: count("osc_bits")?,
             unison: count("unison")?,
             sub_wave: pick(m, "sub_wave", WAVES)?,
             voices: count("voices")?,
@@ -407,6 +412,16 @@ fn phase_only(wave: usize) -> bool {
 
 fn midi_to_hz(m: f32) -> f32 {
     440.0 * ((m - 69.0) / 12.0).exp2()
+}
+
+/// オシレータの出力を bits ビットの階段にする (`round(x * 2^(bits-1)) / 2^(bits-1)`。-1〜1 で 2^bits + 1 段)。
+/// 0 なら何もしない (値も計算の順番も変えない)
+fn quantize(x: &mut [f32], bits: u32) {
+    if bits == 0 {
+        return;
+    }
+    let q = (1u32 << (bits.min(24) - 1)) as f32;
+    x.iter_mut().for_each(|v| *v = (*v * q).round() / q);
 }
 
 /// 組み込みのシンセ (譜面の `inst: {type: synth}`)
@@ -693,6 +708,9 @@ impl Instrument for Synth {
             };
             let (l, r) = (&mut vb.l[..m], &mut vb.r[..m]);
             oscs[vi].render(l, r, &io);
+            // ponytail: ユニゾン 2 本以上は混ぜたあとに掛かる (ボイスごとに掛けるならオシレータの側に渡す)
+            quantize(l, p.osc_bits);
+            quantize(r, p.osc_bits);
             // osc2・サブ: 中央定位・ユニゾンなし (位相だけで決まる波形なので音程とデューティ比だけ渡す)
             fn side<'a>(inc: &'a [f32], duty: &'a [f32]) -> OscIn<'a> {
                 OscIn {
@@ -715,6 +733,7 @@ impl Instrument for Synth {
                     &mut sr[..m],
                     &side(&b.side[0][..m], &b.side[1][..m]),
                 );
+                quantize(&mut sl[..m], p.osc_bits);
                 for ((l, r), x) in l.iter_mut().zip(r.iter_mut()).zip(&sl[..m]) {
                     let x = x * p.osc2_level;
                     *l += x;
@@ -743,6 +762,7 @@ impl Instrument for Synth {
                     &mut sr[..m],
                     &side(&b.side[2][..m], &b.half[..m]),
                 );
+                quantize(&mut sl[..m], p.osc_bits);
                 for ((l, r), x) in l.iter_mut().zip(r.iter_mut()).zip(&sl[..m]) {
                     let x = x * p.sub;
                     *l += x;
@@ -1221,5 +1241,30 @@ mod tests {
         assert_eq!(x, play(&m, 128.0, 24_000, &[CTRL]));
         assert_eq!(x, play(&m, 128.0, 24_000, &[5, 27]));
         assert_eq!(x, play(&m, 128.0, 24_000, &[1, 13, 18]));
+    }
+
+    /// osc_bits: 既定 (0) は値を変えない。4 bit の三角波は 16 段前後の階段 (サンプルの値の種類)
+    #[test]
+    fn osc_bits_quantizes_waveform() {
+        let mut x: Vec<f32> = (0..1000).map(|i| (i as f32 * 0.37).sin() * 0.9).collect();
+        let y = x.clone();
+        quantize(&mut x, 0);
+        assert_eq!(x, y);
+        assert_eq!(map(&[]).int("osc_bits").unwrap(), 0);
+        let levels = |bits: i64| {
+            let m = map(&[
+                ("osc", text("triangle")),
+                ("sustain", Value::Num(1.0)),
+                ("osc_bits", Value::Int(bits)),
+            ]);
+            let x = play(&m, 120.0, 24_000, &[CTRL]);
+            let mut v: Vec<u32> = x[12_000..].iter().map(|v| v.to_bits()).collect();
+            v.sort();
+            v.dedup();
+            v.len()
+        };
+        let n4 = levels(4);
+        assert!((15..=17).contains(&n4), "4 bit: {n4} 段");
+        assert!(levels(0) > 200);
     }
 }

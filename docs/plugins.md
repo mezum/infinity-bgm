@@ -2349,7 +2349,8 @@ wasmtime の `Module::serialize` の ELF の記号に引き当てて測った):
 - **パラメータは第三者の音源と同じ平らな `ParamDesc` の並び** (`SYNTH`・`DRUM` は `InstrumentKind`。名前は `synth`・`drum`):
   - シンセ (11 + 39 + 48 = 98 項目): 数値でないもの (`osc`・`osc2`・`sub_wave` は選択肢、`pw_steps`・`unison`・`voices` は整数、`arp` は
     カンマ区切りの文字列、`curve`・`filter.mode`・`lfo1.wave`・`lfo2.wave` は選択肢) → 数値 39 個 (譜面の数値のプロパティと同じ名前。
-    `filter.cutoff` のような入れ子の名前もそのまま) → 変調の欄 `mods.<i>.src`・`dst`・`depth` を 16 組 (使う欄は頭から詰め、残りの src は `none`)。
+    `filter.cutoff` のような入れ子の名前もそのまま) → 変調の欄 `mods.<i>.src`・`dst`・`depth` を 16 組 (使う欄は頭から詰め、残りの src は `none`)
+    → ステップ型 LFO (`step.*`) → 波形の量子化 `osc_bits` (整数。末尾に足したので既存の番号は動かない)。
   - ドラム (9 + 49 = 58 項目): `kind`・`noise`・`dir`・`var`・`reverse`・`grains`・`kick.tri`・`tom.tri`・`snare.tri` → 数値
     (`tune` などの譜面の値、変種のずれ `var_tune`・`var_decay`・`var_tone`・`var_gain`、キットの値 `kick.f` 〜 `cymbal.ride_gain`)。
   - オートメーションの番号はこの並びの位置 (第三者の音源と同じ規則)。オートメーションできる名前は今までどおり

@@ -5,6 +5,32 @@ use crate::compose::*;
 use crate::score::Token;
 use std::collections::BTreeSet;
 
+/// アウトロの小節数が 4 の倍数で、曲はその後ろに終わりの小節 (`ending::TAIL`) だけ続き、終わりの合図 (クラッシュの
+/// 最後の 1 発) がアウトロの次の小節の頭 (4 小節の塊の頭) に来る (docs/endings.md 4.1)
+#[test]
+fn outro_ends_on_phrase() {
+    for g in GENRES {
+        for seed in 1..=5 {
+            let s = generate(g, seed, &Options::default());
+            let o = s.sections.last().unwrap();
+            let next = o.at + o.bars;
+            assert_eq!(o.kind, SectionKind::Outro, "{g:?} {seed}");
+            assert_eq!(o.bars % 4, 0, "{g:?} {seed}: アウトロ {} 小節", o.bars);
+            assert_eq!(next % 4, 1, "{g:?} {seed}: アウトロの次の小節 {next}");
+            assert_eq!(s.bars, next - 1 + ending::TAIL, "{g:?} {seed}");
+            let hit = s
+                .tracks
+                .iter()
+                .filter(|t| t.name == "crash")
+                .flat_map(|t| &t.clips)
+                .filter(|c| c.param.is_none())
+                .map(|c| c.at)
+                .next_back();
+            assert_eq!(hit, Some(Pos::bar(next)), "{g:?} {seed}: 合図の位置");
+        }
+    }
+}
+
 /// 生成 → YAML → 再読込が一致し、構成が要件を満たす
 #[test]
 fn generate_roundtrip_and_structure() {
@@ -30,7 +56,8 @@ fn generate_roundtrip_and_structure() {
             );
             assert_eq!(last.kind, SectionKind::Outro);
             assert!((4..=16).contains(&last.bars));
-            assert_eq!(last.at + last.bars - 1, s.bars);
+            // アウトロの後ろは終わりの小節 (どのセクションにも入らない。outro_ends_on_phrase)
+            assert_eq!(last.at + last.bars - 1 + ending::TAIL, s.bars);
             for w in s.sections.windows(2) {
                 assert_eq!(w[0].at + w[0].bars, w[1].at);
             }
@@ -96,7 +123,9 @@ fn four_bar_grid() {
         for seed in SEEDS.iter().copied().chain(100..120) {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} {seed}");
-            assert_eq!(s.bars % 8, 0, "{id}: 全体 {} 小節", s.bars);
+            // アウトロの終わりの小節 (その後ろは終わりの合図と余韻の ending::TAIL 小節)
+            let end = s.bars - ending::TAIL;
+            assert_eq!(end % 8, 0, "{id}: アウトロの終わり {end} 小節");
             for sec in &s.sections {
                 if (sec.at - 1) % 4 != 0 || sec.bars % 4 != 0 {
                     bad.push(format!(
@@ -154,8 +183,8 @@ fn four_bar_grid() {
                         // 転調の直前の小節のベース (ビルドの後半・落ちサビ、transition.rs)・ユーロビートのキメ
                         || p.clip == "mod_bass"
                         || p.clip.ends_with("kime")
-                        // 最後の 2 小節の打撃・キメ (アウトロの終わり方)
-                        || (p.at.bar + 1 >= s.bars
+                        // アウトロの最後の小節のキメと、その次の小節の終わりの合図 (アウトロの終わり方)
+                        || (p.at.bar >= end
                             && (p.clip.ends_with("hit") || p.clip.ends_with("kime")));
                     if t.name == "pulse2" && p.at.beat != 1.0 {
                         at -= 0.75; // エコー
@@ -168,9 +197,9 @@ fn four_bar_grid() {
                     }
                 }
                 for (a, e, oneshot) in runs {
-                    // 抜けは展開の 1 小節前 (ドロップ前のブレイク・キメ) までと、曲の最後の 2 小節 (アウトロの
+                    // 抜けは展開の 1 小節前 (ドロップ前のブレイク・キメ) までと、アウトロの最後の 2 小節 (アウトロの
                     // 終わり方) では許す
-                    let tail = e >= (s.bars as f64 - 2.0) * 4.0 - 1e-9;
+                    let tail = e >= (end as f64 - 2.0) * 4.0 - 1e-9;
                     if !on_grid(a) || !(oneshot || tail || on_grid(e) || on_grid(e + 4.0)) {
                         bad.push(format!(
                             "{id}: {} の連なり {}〜{} 小節",
@@ -217,7 +246,8 @@ fn forms_variety_and_length() {
                     .map(|s| format!("{:?}", s.var).chars().take(3).collect::<String>()),
             );
             kinds.insert(v);
-            let d = p.bars as f64 * 240.0 / p.bpm;
+            // 曲の長さはアウトロの後ろの終わりの小節も含める
+            let d = (p.bars + ending::TAIL) as f64 * 240.0 / p.bpm;
             assert!((120.0..=300.0).contains(&d), "{g:?} {seed}: {d} 秒");
             durs.push(d);
         }
@@ -255,7 +285,7 @@ fn sections_on_eight_bar_grid() {
                     bad.push(format!("{g:?} {seed}: 転調 {:?}", k.at));
                 }
             }
-            assert_eq!(s.bars % 8, 0);
+            assert_eq!((s.bars - ending::TAIL) % 8, 0);
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
