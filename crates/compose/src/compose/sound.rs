@@ -301,6 +301,7 @@ const KICK_PEAK_DB: f32 = 0.0;
 pub(crate) mod acid;
 pub(crate) mod chains;
 pub(super) mod expression;
+pub(crate) mod filter_loop;
 pub(super) mod lead_layers;
 pub(crate) mod step;
 pub(crate) mod uppers;
