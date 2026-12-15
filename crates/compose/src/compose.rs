@@ -301,7 +301,9 @@ impl Endless {
         self.rerolls = k;
         self.remember(f);
         self.genres.push_back(GenreDef::of_score(&s));
-        if self.genres.len() > 10 {
+        // 釣り合いを取る履歴は、選べるジャンルの 2 倍の曲数 (10 曲だけだと、ジャンルが多いときに出ていないジャンルを
+        // ほとんど区別できず、近いテンポの相手が多いジャンル (chiptune) に寄る)
+        while self.genres.len() > (2 * pool.len()).max(10) {
             self.genres.pop_front();
         }
         self.words.extend(title::words(&s.title));
@@ -334,7 +336,9 @@ pub const GENRE_CAP: usize = 2;
 ///
 /// 重ねるときの重みは、前の曲と違う近いジャンルがそれぞれ 1 / |pool|、前の曲と同じジャンルはその 1/4 (続けて同じジャンルに
 /// なりにくくする。近いジャンルがほかに無ければ同じジャンルになる)。テンポ域の幅と重なり方が違うので、広い域や真ん中の域に
-/// 寄りやすい。そこで全ての重みに 1 / (1 + 直近の曲数) を掛けて、出ていないジャンルを選びやすくする
+/// 寄りやすい。そこで全ての重みに 1 / (1 + 直近の曲数)² を掛けて、出ていないジャンルを選びやすくする
+/// (`recent` は呼び出し側が持つ履歴で、連続再生では選べるジャンルの 2 倍の曲数。2 乗と長い履歴で、19 ジャンルのとき
+/// chiptune が一様の 1.3〜1.7 倍 → 1.1〜1.3 倍)
 /// (docs/metrics.md の「テンポとジャンル」)
 pub fn next_genre<G: Copy + Into<&'static GenreDef>>(
     pool: &[G],
@@ -389,7 +393,9 @@ pub fn next_genre<G: Copy + Into<&'static GenreDef>>(
     let w: Vec<f64> = pool
         .iter()
         .zip(w)
-        .map(|(&g, w)| w / (1 + recent.iter().filter(|&&r| id(r) == id(g)).count()) as f64)
+        .map(|(&g, w)| {
+            w / ((1 + recent.iter().filter(|&&r| id(r) == id(g)).count()) as f64).powi(2)
+        })
         .collect();
     let mut x = r * w.iter().sum::<f64>();
     for (g, w) in pool.iter().zip(&w) {
