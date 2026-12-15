@@ -343,6 +343,14 @@ fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
     Instrument::Synth(s)
 }
 
+/// 組み込みのプラグイン `hardclip` (electro_house.rs と同じ書き方)
+fn hardclip(drive: f32, ceiling: f32) -> FxSpec {
+    serde_saphyr::from_str(&format!(
+        "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: 0.0}}"
+    ))
+    .expect("hardclip は組み込みのプラグイン")
+}
+
 fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
     fx!(Delay {
         time: time,
@@ -360,7 +368,7 @@ const STEP_AMP: f32 = 0.5;
 /// リフの音色の候補 (プリセット, 音量, 歪みの量): レイヴのスタブ / フーバー / パルスのリード
 const RIFFS: &[(Preset, f32, f32)] = &[
     (Preset::TechnoStab, 0.26, 3.5),
-    (Preset::HardHoover, 0.14, 2.5),
+    (Preset::HardHoover, 0.17, 2.5),
     (Preset::TechnoLead, 0.24, 3.0),
 ];
 
@@ -374,18 +382,21 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
     b.notes(STAB, "[1 4 8]:16 .:16 .:8 .:4 .:2 .:1");
 
-    // キック: 共通のキック (キット techno) を drive で歪ませ、1〜4 kHz を持ち上げる (硬い頭)。曲ごとに歪みの量
-    let kick_drive = (3.2 + 0.6 * rng.f()) as f32;
+    // キック: 共通のキック (キット techno) を drive で歪ませる (硬い頭)。曲ごとに歪みの量。2〜8 kHz が peaktime より 7 dB 前後大きい
+    // (genre_sound_report のキック単体)。クリップで平らになる分、音量を下げる
+    let kick_drive = (6.0 + 1.0 * rng.f()) as f32;
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "kick") {
         t.fx.push(fx!(Drive {
             amount: kick_drive,
             mix: 0.6
         }));
+        // 頭を潰して矩形に近づけ (高い倍音)、3 kHz を持ち上げる
+        t.fx.push(hardclip(1.5, 0.6));
         t.fx.push(fx!(Eq {
-            mid2: 3.0,
-            mid2_freq: 2500.0
+            mid2: 6.0,
+            mid2_freq: 3000.0
         }));
-        t.volume *= 0.7;
+        t.volume *= 0.65;
     }
 
     // ベース: 短いローリング (saw + サブを低いローパスで)。低域の芯はランブル
@@ -451,6 +462,8 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
     // リフ (主旋律): 曲ごとにレイヴのスタブ / フーバー / パルスのリード。2 声 (ドロップのハモリ)。歪ませて、16 分のステップ型 LFO で
     // カットオフ・レゾナンスと歪みの前の音量 (歪みの掛かり) を刻む。303 は使わない
+    // ponytail: 30 曲で TechnoLead 57 % (目安の 50 % をわずかに超える)。専用の系列に分けると 40 % になるが seed 1〜12 の音量のばらつきが
+    // 1.5 dB を超えた (1.69)。この系列のまま
     let mut alt = Rng::new(p.seed, "preset:hard-techno");
     let (riff_p, riff_v, riff_d) = *alt.pick(RIFFS);
     let mut s = Preset::base(Some(riff_p));
@@ -526,7 +539,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             }),
             fx!(Notepan {
                 mode: crate::fx::NotepanMode::Alternate,
-                depth: 0.8
+                depth: 1.0
             }),
             sidechain(5.0, 4.0, 2.0, 120.0),
             delay(dt, 0.45, 0.25, 400.0),
@@ -632,7 +645,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             }),
             sidechain(3.0, 3.0, 5.0, 150.0),
             delay(dt, 0.4, 0.25, 400.0),
-            fx!(Width { amount: 1.6 }),
+            fx!(Width { amount: 2.0 }),
             fx!(Reverb {
                 size: 0.8,
                 mix: 0.3,
