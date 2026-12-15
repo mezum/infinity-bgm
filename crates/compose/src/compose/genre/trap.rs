@@ -533,7 +533,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // ブラスのスタブ (ドロップの和音。短く間を空ける): 2 種のブラスから曲ごと
     let brass =
-        *Rng::new(p.seed, "preset:trap:chords").pick(&[Preset::EuroBrass, Preset::SynthBrass]);
+        *Rng::new(p.seed, "preset:trap:brass").pick(&[Preset::EuroBrass, Preset::SynthBrass]);
     b.track(
         "chords",
         synth(Some(brass), |s| {
