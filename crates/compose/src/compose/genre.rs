@@ -37,6 +37,7 @@ pub(crate) mod eurobeat;
 mod french_house;
 mod future_bass;
 mod future_house;
+pub(crate) mod gabber;
 pub(crate) mod happy_hardcore;
 mod hard_techno;
 pub(crate) mod jcore;
@@ -79,6 +80,7 @@ pub enum Genre {
     FutureBass,
     HardTechno,
     AcidHouse,
+    Gabber,
 }
 
 impl Genre {
@@ -300,7 +302,7 @@ impl Hooks {
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
 /// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
-const BUILTIN: [GenreDef; 24] = [
+const BUILTIN: [GenreDef; 25] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
@@ -326,6 +328,7 @@ const BUILTIN: [GenreDef; 24] = [
     future_bass::DEF,
     hard_techno::DEF,
     acid_house::DEF,
+    gabber::DEF,
 ];
 
 /// 組み込みのジャンル (データのジャンルが部品を名前で借りる先。登録簿を作る前にも引ける)

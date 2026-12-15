@@ -17,6 +17,7 @@ mod eurobeat;
 mod french_house;
 mod future_bass;
 mod future_house;
+mod gabber;
 mod happy_hardcore;
 mod hard_techno;
 mod jcore;
@@ -72,6 +73,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::FutureBass, future_bass::LIMITS),
     (Genre::HardTechno, hard_techno::LIMITS),
     (Genre::AcidHouse, acid_house::LIMITS),
+    (Genre::Gabber, gabber::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)
