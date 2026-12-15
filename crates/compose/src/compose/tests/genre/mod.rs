@@ -23,6 +23,7 @@ mod happy_hardcore;
 mod hard_techno;
 mod jcore;
 mod melodicdubstep;
+mod minimal_techno;
 mod nudisco;
 mod peaktime;
 mod pianohouse;
@@ -76,6 +77,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::AcidHouse, acid_house::LIMITS),
     (Genre::Gabber, gabber::LIMITS),
     (Genre::DetroitTechno, detroit_techno::LIMITS),
+    (Genre::MinimalTechno, minimal_techno::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)
