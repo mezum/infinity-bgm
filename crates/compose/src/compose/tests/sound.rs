@@ -2957,3 +2957,220 @@ pub(super) fn balance(s: &Score, st: &Stems) -> Vec<SecBal> {
     }
     out
 }
+
+/// ステップ型 LFO の 1 曲の使い方 (sound/step.rs): (掛けたトラックと行き先, 区間 (開始拍, 終了拍) の外で深さ・drive が 0 でない所, 制約の外)
+pub(super) struct StepUse {
+    pub(super) parts: Vec<String>,
+    outside: Vec<String>,
+    bad: Vec<String>,
+}
+
+pub(super) fn step_use(s: &crate::score::Score) -> StepUse {
+    use crate::score::{Instrument, SectionKind};
+    use crate::synth::ModSrc;
+    // 掛ける区間: ドロップと、曲の後半に始まるビルド (拍)
+    let spans: Vec<(f64, f64)> = s
+        .sections
+        .iter()
+        .filter(|x| {
+            x.kind == SectionKind::Drop
+                || (x.kind == SectionKind::Build && (x.at - 1) * 2 >= s.bars)
+        })
+        .map(|x| ((x.at - 1) as f64 * 4.0, (x.at - 1 + x.bars) as f64 * 4.0))
+        .collect();
+    let inside = |b: f64| spans.iter().any(|&(a, e)| (a..=e).contains(&b));
+    let mut u = StepUse {
+        parts: vec![],
+        outside: vec![],
+        bad: vec![],
+    };
+    for t in &s.tracks {
+        // レーンの点 (拍, 値)。最初の点より前は既定値 (深さ 0・mix 0)
+        let lane = |param: &str| {
+            let mut pts = vec![];
+            for c in t.clips.iter().filter(|c| c.param.as_deref() == Some(param)) {
+                let clip = &s.clips[&c.clip];
+                let at = (c.at.bar - 1) as f64 * 4.0 + c.at.beat - 1.0;
+                for k in 0..c.loops {
+                    for &(x, v) in &clip.env.as_ref().unwrap().0 {
+                        pts.push((at + k as f64 * clip.body_len() + x, v));
+                    }
+                }
+            }
+            pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            pts
+        };
+        let check = |param: String, u: &mut StepUse| {
+            let pts = lane(&param);
+            // 隣り合う点の間を 1/16 拍ごとに見る (直線で結ぶ)
+            for w in pts.windows(2) {
+                let ((x0, v0), (x1, v1)) = (w[0], w[1]);
+                let n = ((x1 - x0) * 16.0).ceil().max(1.0) as usize;
+                for i in 0..=n {
+                    let x = x0 + (x1 - x0) * i as f64 / n as f64;
+                    let v = if x1 > x0 {
+                        v0 + (v1 - v0) * ((x - x0) / (x1 - x0)) as f32
+                    } else {
+                        v1
+                    };
+                    if v.abs() > 1e-6 && !inside(x) {
+                        u.outside
+                            .push(format!("{} {param} 拍 {x:.2} = {v}", t.name));
+                        return;
+                    }
+                }
+            }
+            if pts
+                .last()
+                .is_some_and(|p| p.1 != 0.0 && p.0 < s.bars as f64 * 4.0)
+            {
+                u.outside
+                    .push(format!("{} {param} が 0 に戻らない", t.name));
+            }
+        };
+        let Instrument::Synth(p) = &t.inst else {
+            continue;
+        };
+        if t.clips.iter().any(|c| c.clip.starts_with("step_depth_")) {
+            for (i, m) in p
+                .mods
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.src == ModSrc::Step)
+            {
+                u.parts.push(format!("{}:{:?}", t.name, m.dst));
+                if m.depth != 0.0 {
+                    u.bad
+                        .push(format!("{} mods.{i} の既定の深さ {}", t.name, m.depth));
+                }
+                check(format!("mods.{i}.depth"), &mut u);
+            }
+            let st = &p.step;
+            if st.values.len() > 16
+                || st.values.iter().any(|v| !(-1.0..=1.0).contains(v))
+                || !(1..=16).contains(&st.len)
+                || ![0.25, 0.5].contains(&st.rate)
+                || !(0.0..=1.0).contains(&st.glide)
+                || p.mods.len() > 16
+            {
+                u.bad
+                    .push(format!("{}: step {st:?} mods {}", t.name, p.mods.len()));
+            }
+        }
+        if t.clips.iter().any(|c| c.clip.starts_with("step_drive_")) {
+            u.parts.push(format!("{}:Drive", t.name));
+            check("fx.drive.mix".into(), &mut u);
+        }
+    }
+    u
+}
+
+/// ステップ型 LFO (sound/step.rs、docs/preset_plan.md 5.6): 使い方を持つジャンル (peaktime・psytrance・uplifting・proghouse・
+/// deephouse・nudisco) だけが使い、40 曲のうち使う曲は 3〜5 割。掛けるのはドロップと後半のビルドだけ (区間の外では深さ・drive の
+/// mix が 0)。段の値・rate は音源の制約の内、既定の深さは 0、同じ seed で同じ譜面
+#[test]
+fn step_lfo_usage() {
+    let six = [
+        Genre::PeakTime,
+        Genre::Psytrance,
+        Genre::Uplifting,
+        Genre::ProgHouse,
+        Genre::DeepHouse,
+        Genre::NuDisco,
+    ];
+    let jobs: Vec<(Genre, u64)> = GENRES
+        .iter()
+        .flat_map(|&g| (1..=if six.contains(&g) { 40 } else { 8 }).map(move |seed| (g, seed)))
+        .collect();
+    let res: Vec<(Genre, u64, StepUse)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                crate::test_jobs::spawn(sc, move || {
+                    let s = generate(g, seed, &Options::default());
+                    (g, seed, step_use(&s))
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut bad = vec![];
+    for (g, seed, u) in &res {
+        let share = g.def().sound.step.share;
+        if share == 0.0 && !u.parts.is_empty() {
+            bad.push(format!(
+                "{g:?} {seed}: 使わないジャンルが使った {:?}",
+                u.parts
+            ));
+        }
+        bad.extend(
+            u.outside
+                .iter()
+                .chain(&u.bad)
+                .map(|x| format!("{g:?} {seed}: {x}")),
+        );
+    }
+    for g in six {
+        assert!(g.def().sound.step.share > 0.0, "{g:?}");
+        let n = res
+            .iter()
+            .filter(|(x, _, u)| *x == g && !u.parts.is_empty())
+            .count();
+        // 4 割 (seed × 黄金比の刻みで決めるので、続きの 40 曲で 16 曲前後。実測は 6 ジャンルとも 16)
+        if !(12..=20).contains(&n) {
+            bad.push(format!("{g:?}: 使った曲 {n} / 40"));
+        }
+    }
+    // 同じ seed で同じ譜面
+    for g in six {
+        let a = generate(g, 3, &Options::default()).to_yaml().unwrap();
+        assert_eq!(
+            a,
+            generate(g, 3, &Options::default()).to_yaml().unwrap(),
+            "{g:?}"
+        );
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ステップ型 LFO の計測 (報告のみ): ジャンルごとに 40 曲で使った曲の割合・パートの内訳・掛けた区間の数、使った seed
+#[test]
+#[ignore]
+fn step_lfo_report() {
+    for g in [
+        Genre::PeakTime,
+        Genre::Psytrance,
+        Genre::Uplifting,
+        Genre::ProgHouse,
+        Genre::DeepHouse,
+        Genre::NuDisco,
+    ] {
+        let mut parts = std::collections::BTreeMap::<String, usize>::new();
+        let mut used = vec![];
+        let (mut drops, mut builds) = (0, 0);
+        for seed in 1..=40 {
+            let s = generate(g, seed, &Options::default());
+            let u = step_use(&s);
+            if u.parts.is_empty() {
+                continue;
+            }
+            used.push(seed);
+            for x in u.parts {
+                *parts.entry(x).or_default() += 1;
+            }
+            for x in &s.sections {
+                use crate::score::SectionKind::*;
+                match x.kind {
+                    Drop => drops += 1,
+                    Build if (x.at - 1) * 2 >= s.bars => builds += 1,
+                    _ => {}
+                }
+            }
+        }
+        println!(
+            "{g:?}: {} / 40 ({:.2})  区間 ドロップ {drops}・後半のビルド {builds}  {parts:?}\n  seed {used:?}",
+            used.len(),
+            used.len() as f64 / 40.0
+        );
+    }
+}

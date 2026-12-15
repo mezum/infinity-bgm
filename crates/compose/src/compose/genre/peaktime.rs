@@ -259,6 +259,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        step: STEP,
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -812,3 +813,26 @@ const TECHNO_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
     (crate::compose::melody::Motion::Chord, 0.3),
     (crate::compose::melody::Motion::Tension, 0.15),
 ];
+
+/// ステップ型 LFO (docs/preset_plan.md 5.6): 曲の 4 割で、ドロップと後半のビルドにスタブ (16 分の硬い型、カットオフ + レゾナンス + drive) とアルペジオ
+const STEP: crate::compose::sound::step::StepDef = crate::compose::sound::step::StepDef {
+    share: 0.4,
+    parts: &[
+        crate::compose::sound::step::StepPart {
+            track: "chords",
+            rate: 0.25,
+            cutoff: 1.5,
+            reso: 0.2,
+            amp: 0.0,
+            drive: 0.35,
+        },
+        crate::compose::sound::step::StepPart {
+            track: "arp",
+            rate: 0.25,
+            cutoff: 1.2,
+            reso: 0.15,
+            amp: 0.0,
+            drive: 0.0,
+        },
+    ],
+};
