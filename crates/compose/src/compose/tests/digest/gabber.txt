@@ -13,9 +13,9 @@ gap_snare cd86a8a04ae84427
 hat 7016c7ca5f3076e1
 impact 6bce2e5a54d920e6
 keys 1f044958aa771d33
-kick fbc892d797421abb
-lead 46ce2ca961900557
-lead2 613f1fa87f09dd37
+kick def4e6cd204d42c4
+lead 5653b24c175bcde0
+lead2 8b0a7c6c6e57ef63
 ohat 83961da3c3284451
 pad efe4440dc26a8d7b
 perc c0d2a896d09ed528
