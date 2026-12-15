@@ -68,6 +68,9 @@ pub enum Command {
     /// 一時停止 (true) / 再生 (false)。10 ms でフェードする。完全停止 ([`Command::Stop`]) 中の再生は、
     /// 次の曲の作曲 (キューがあればそこ) から始め直す (曲が届くまで出力は無音のまま)
     SetPaused(bool),
+    /// 次の曲 (B) を捨てて作曲し直す (作曲・レンダリング中なら中断して捨てる)。ジャンル・明るさの設定に従って
+    /// 通常の次の曲の選び方をもう一度引く。つなぎの最中・B がキューの譜面のとき・完全停止中は無視する
+    Regenerate,
     /// 完全停止: 出力を無音にし (先行して書いた音は約 3 ms で消して捨てる)、両デッキを空にし、作曲・レンダリング中の
     /// 次の曲を中断して捨てる。キューに積んだ譜面は残す。停止中は作曲もレンダリングもしない
     Stop,
@@ -176,6 +179,8 @@ pub struct Status {
     pub paused: bool,
     /// 完全停止中 ([`Command::Stop`])。再生を押すと false に戻る (曲が届くまでは `current` が無い)
     pub stopped: bool,
+    /// 次の曲 (B、レンダリング中を含む) がキューの譜面 ([`Command::Regenerate`] で作り直さない)
+    pub next_queued: bool,
     pub volume: f32,
     pub device: String,
     pub sample_rate: u32,
@@ -452,8 +457,8 @@ struct Shared {
     /// 次の曲が必要になるまでの秒数 (f64 のビット)。ワーカーが全速にするか決める
     need_in: AtomicU64,
     quit: AtomicBool,
-    /// 完全停止の回数。ワーカーは依頼を受けたときの値と違えば、作っている曲を捨てる
-    stops: AtomicU64,
+    /// 完全停止・次の曲の作り直しの回数。ワーカーは依頼を受けたときの値と違えば、作っている曲を捨てる
+    cancels: AtomicU64,
     render_ns: AtomicU64,
     /// レンダリング進捗 (0〜1 の f32 のビット)
     render_progress: AtomicU32,
@@ -475,10 +480,10 @@ impl Shared {
     }
 }
 
-/// 末尾の u64 は依頼の [`Shared::stops`] (完全停止より前の依頼の結果は捨てる)
+/// 末尾の u64 は依頼の [`Shared::cancels`] (完全停止・作り直しより前の依頼の結果は捨てる)
 enum FromWorker {
-    /// 譜面ができてレンダリングを始めた (タイトル, ジャンル)
-    Started(String, GenreId, u64),
+    /// 譜面ができてレンダリングを始めた (タイトル, ジャンル, キューの譜面か)
+    Started(String, GenreId, bool, u64),
     Saved(PathBuf),
     /// レンダリングした曲と、その譜面を保存したファイル (保存に失敗したら None)
     Done(Arc<Song>, Option<PathBuf>, u64),
@@ -612,23 +617,25 @@ struct Worker {
 }
 
 impl Worker {
-    /// `jobs` は次の曲の依頼: 前の曲からの繋ぎの区分 ([`Dj::next_link`]) と、依頼したときの [`Shared::stops`]
+    /// `jobs` は次の曲の依頼: 前の曲からの繋ぎの区分 ([`Dj::next_link`]) と、依頼したときの [`Shared::cancels`]
     fn run(mut self, jobs: Receiver<(crate::compose::Link, u64)>) {
         set_thread_priority(self.priority);
-        while let Ok((link, stops)) = jobs.recv() {
+        while let Ok((link, cancels)) = jobs.recv() {
             // 失敗したら 1 秒おいて次の譜面で再挑戦する
             loop {
                 if self.sh.quit.load(Relaxed) {
                     return;
                 }
                 // 完全停止した: この依頼は捨てて次の依頼を待つ
-                if self.sh.stops.load(Relaxed) != stops {
+                if self.sh.cancels.load(Relaxed) != cancels {
                     break;
                 }
-                match self.next_song(link, stops) {
+                match self.next_song(link, cancels) {
                     Ok(Some(song)) => {
                         let path = self.last_saved.take();
-                        let _ = self.tx.send(FromWorker::Done(Arc::new(song), path, stops));
+                        let _ = self
+                            .tx
+                            .send(FromWorker::Done(Arc::new(song), path, cancels));
                         break;
                     }
                     // 終了か完全停止 (ループの頭で見分ける)
@@ -646,11 +653,11 @@ impl Worker {
     fn next_song(
         &mut self,
         link: crate::compose::Link,
-        stops: u64,
+        cancels: u64,
     ) -> Result<Option<Song>, String> {
         let queued = self.queue.lock().unwrap().pop_front();
-        let score = match queued {
-            Some(p) => load_score(&p)?,
+        let score = match &queued {
+            Some(p) => load_score(p)?,
             None => {
                 let mut opts = self.opts.lock().unwrap().clone();
                 opts.after = self
@@ -660,10 +667,14 @@ impl Worker {
                 (self.supplier)(&opts)?
             }
         };
-        self.after = Some(crate::compose::After::of(&score));
-        let _ = self
-            .tx
-            .send(FromWorker::Started(score.title.clone(), score.genre, stops));
+        // 次の曲の作曲に渡す「直前の曲」は、捨てずに届けた曲だけ (下で中断したら変えない)
+        let after = crate::compose::After::of(&score);
+        let _ = self.tx.send(FromWorker::Started(
+            score.title.clone(),
+            score.genre,
+            queued.is_some(),
+            cancels,
+        ));
         self.last_saved = None;
         match self.save(&score) {
             Ok(p) => {
@@ -679,7 +690,11 @@ impl Worker {
         let mut pos = 0;
         let mut busy_total = Duration::ZERO;
         while !r.is_done() {
-            if self.sh.quit.load(Relaxed) || self.sh.stops.load(Relaxed) != stops {
+            if self.sh.quit.load(Relaxed) || self.sh.cancels.load(Relaxed) != cancels {
+                // 中断したキューの譜面はキューに戻す (完全停止してもキューは残す)
+                if let Some(p) = queued {
+                    self.queue.lock().unwrap().push_front(p);
+                }
                 return Ok(None);
             }
             let t = Instant::now();
@@ -696,6 +711,7 @@ impl Worker {
                 std::thread::sleep(busy.mul_f64(1.0 / duty - 1.0));
             }
         }
+        self.after = Some(after);
         Ok(Some(Song::new(
             score.title.clone(),
             score.genre,
@@ -1154,7 +1170,7 @@ fn run(
         flush: AtomicBool::new(false),
         need_in: AtomicU64::new(0),
         quit: AtomicBool::new(false),
-        stops: AtomicU64::new(0),
+        cancels: AtomicU64::new(0),
         render_ns: AtomicU64::new(0),
         render_progress: AtomicU32::new(0),
         epoch: Instant::now(),
@@ -1209,6 +1225,8 @@ fn run(
     // 完全停止中 / 停止から再生を押して最初の曲を待っている (届くまで出力は一時停止のまま。空のリングバッファを
     // アンダーランに数えない)
     let (mut stopped, mut starting) = (false, false);
+    // 次の曲 (B) がキューの譜面 (作り直さない)
+    let mut queued_b = false;
     // 再開する位置 (最初の曲だけ)、再開のフェードインの進み (フレーム)、譜面の保存先 (再生中の曲を引くため)
     let mut resume_at = cfg.resume_at;
     let mut fade_in: Option<usize> = None;
@@ -1248,9 +1266,17 @@ fn run(
                         sh.paused.store(p, Relaxed);
                     }
                 }
+                Command::Regenerate => {
+                    if !stopped && !queued_b && dj.drop_next() {
+                        sh.cancels.fetch_add(1, Relaxed);
+                        requested = false;
+                        st.rendering = None;
+                    }
+                }
                 Command::Stop => {
                     (stopped, starting, requested) = (true, false, false);
-                    sh.stops.fetch_add(1, Relaxed);
+                    queued_b = false;
+                    sh.cancels.fetch_add(1, Relaxed);
                     // 先行して書いた音は、音の出る出力ではコールバックがフェードアウトして捨てる
                     if out.as_ref().is_some_and(|o| o.sink.is_none()) {
                         sh.flush.store(true, Relaxed);
@@ -1311,8 +1337,11 @@ fn run(
             match m {
                 // 完全停止より前の依頼の結果は捨てる
                 FromWorker::Started(.., g) | FromWorker::Done(.., g)
-                    if g != sh.stops.load(Relaxed) => {}
-                FromWorker::Started(t, g, _) => st.rendering = Some((t, g, 0.0)),
+                    if g != sh.cancels.load(Relaxed) => {}
+                FromWorker::Started(t, g, q, _) => {
+                    st.rendering = Some((t, g, 0.0));
+                    queued_b = q;
+                }
                 FromWorker::Saved(p) => st.saved = Some(p),
                 FromWorker::Done(song, path, _) => {
                     st.render_secs = render_t0.elapsed().as_secs_f64();
@@ -1342,7 +1371,7 @@ fn run(
         }
         if dj.needs_next() && !requested && !stopped {
             requested = job_tx
-                .send((dj.next_link(), sh.stops.load(Relaxed)))
+                .send((dj.next_link(), sh.cancels.load(Relaxed)))
                 .is_ok();
             render_t0 = Instant::now();
         }
@@ -1513,6 +1542,7 @@ fn run(
             st.display_offset = display_offset;
             st.paused = sh.paused.load(Relaxed) && !starting;
             st.stopped = stopped;
+            st.next_queued = queued_b && (dj.upcoming().is_some() || st.rendering.is_some());
             st.volume = f32::from_bits(sh.volume.load(Relaxed));
             st.device = out.as_ref().map_or(String::new(), |o| o.name.clone());
             st.sample_rate = rate;
@@ -1755,6 +1785,64 @@ mod tests {
         assert!(pos(&st) == p2 && st.viz.is_some(), "{p2} {st:?}");
         e.send(Command::SetPaused(false));
         wait("再開すると進み出す", &|st| pos(st) != p2);
+        e.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 次の曲の作り直し: 作曲中の 2 曲目を捨てて 3 曲目を作る。A は途切れず進み、2 曲目は一度も B・A にならない
+    #[test]
+    fn regenerate_next_headless() {
+        let dir = std::env::temp_dir().join(format!("infinity-bgm-regen-{}", std::process::id()));
+        let song = Score::from_yaml(include_str!("../../../tests/fixtures/mini_b.yaml")).unwrap();
+        let cfg = Config {
+            device: Some(NULL_DEVICE.into()),
+            save_dir: Some(dir.clone()),
+            ..Config::default()
+        };
+        // n 曲目の題は S{n}。2 曲目の作曲は go が立つまで返さない (90 秒で諦める)
+        let go = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(AtomicU64::new(0));
+        let (go2, calls2) = (go.clone(), calls.clone());
+        let sup: Supplier = Box::new(move |_| {
+            let n = calls2.fetch_add(1, Relaxed) + 1;
+            let t0 = Instant::now();
+            while n == 2 && !go2.load(Relaxed) && t0.elapsed() < Duration::from_secs(90) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let mut s = song.clone();
+            s.title = format!("S{n}");
+            Ok(s)
+        });
+        let e = Engine::start(cfg, sup).unwrap();
+        let title = |t: &Option<TrackStatus>| t.as_ref().map_or(String::new(), |t| t.title.clone());
+        let t0 = Instant::now();
+        while calls.load(Relaxed) < 2 || e.status().current.is_none() {
+            assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", e.status());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let p0 = e.status().current.unwrap().position;
+        e.send(Command::Regenerate);
+        // 受け付けてから 2 曲目の作曲を返させる (捨てられる)
+        std::thread::sleep(Duration::from_millis(100));
+        go.store(true, Relaxed);
+        let t0 = Instant::now();
+        let st = loop {
+            let st = e.status();
+            let names = [title(&st.current), title(&st.next)];
+            assert!(!names.contains(&"S2".to_string()), "{st:?}");
+            assert!(st.rendering.as_ref().is_none_or(|r| r.0 != "S2"), "{st:?}");
+            if names[1] == "S3" || names[0] == "S3" {
+                break st;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(60), "{st:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(st.underruns == 0 && !st.next_queued, "{st:?}");
+        // A は止まらずに進んでいた (S3 に繋いだ後でもよい)
+        assert!(
+            st.transitions > 0 || st.current.as_ref().is_some_and(|c| c.position > p0),
+            "{p0} {st:?}"
+        );
         e.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1097,6 +1097,17 @@ impl Dj {
         *self = d;
     }
 
+    /// 次の曲を作り直すために捨てる (予定も外す。スキップの予定は残り、新しい曲が届き次第つなぐ)。
+    /// トランジション中 (次の曲待ちのループ延長を含む)・曲が無いときは何もせず false
+    pub fn drop_next(&mut self) -> bool {
+        if self.cur.is_none() || self.tr.is_some() {
+            return false;
+        }
+        self.next = None;
+        self.plan = None;
+        true
+    }
+
     /// 曲を積む。最初の曲はすぐ再生され、以降は「次の曲」になる。
     /// 次の曲が既にあるときに呼ぶと置き換える ([`needs_next`](Self::needs_next) を見てから呼ぶ)
     pub fn push(&mut self, song: Arc<Song>) {

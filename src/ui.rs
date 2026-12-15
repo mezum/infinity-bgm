@@ -641,6 +641,10 @@ struct Sigs {
     paused: Signal<bool>,
     /// 完全停止中 ([`Command::Stop`])
     stopped: Signal<bool>,
+    /// 次の曲がキューの譜面 (作り直せない)
+    next_queued: Signal<bool>,
+    /// 次の曲を作り直せる ([`Command::Regenerate`]。つなぎの最中・次の曲がキューの譜面・停止中・曲が無いときは不可)
+    regen: Signal<bool>,
     queued: Signal<usize>,
     /// 出力先 ([`output_text`])
     output: Signal<String>,
@@ -685,6 +689,8 @@ impl Sigs {
             transition: signal((String::new(), 0.0)),
             paused: signal(false),
             stopped: signal(false),
+            next_queued: signal(false),
+            regen: signal(false),
             queued: signal(0),
             output: signal(String::new()),
             load: signal(String::new()),
@@ -734,6 +740,14 @@ impl Sigs {
         );
         set_if(self.paused, s.paused);
         set_if(self.stopped, s.stopped);
+        set_if(self.next_queued, s.next_queued);
+        set_if(
+            self.regen,
+            !s.stopped
+                && !s.next_queued
+                && s.current.is_some()
+                && s.transition.is_none_or(|t| !t.active),
+        );
         set_if(self.queued, s.queued);
         set_if(
             self.latency,
@@ -1884,7 +1898,16 @@ fn play_card(s: Sigs, send: &Send, vol: Volume) -> Div {
 
 /// 次の曲の操作: 譜面を開く (キューの曲数)、次のつなぎの種類。small な構成では隠す
 fn next_ops_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> Div {
-    let (send4, send6) = (send.clone(), send.clone());
+    let (send2, send4, send6) = (send.clone(), send.clone(), send.clone());
+    // 次の曲を作り直す (アイコンだけ。つなぎの最中・次の曲がキューの譜面・停止中は押せない)
+    let regen = icon_look(
+        button(icon_char(icons::AUTORENEW)),
+        icons::AUTORENEW,
+        "次の曲を作り直す",
+    )
+    .flex_none()
+    .disabled(move || !s.regen.get())
+    .on_click(move |_| send2(Command::Regenerate));
     let open = icon_button(icons::FOLDER_OPEN, "譜面を開く…")
         .flex_none()
         .on_click(move |_| {
@@ -1916,7 +1939,7 @@ fn next_ops_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> Di
     .whitespace_nowrap();
     section_help(
         "次の曲の操作",
-        "譜面を開くと YAML の譜面をキューに積み、作曲より先に流す (停止してもキューは残る)",
+        "左のボタンは次の曲を捨てて作り直す (別の曲・ジャンルを選び直す。つなぎの最中・次の曲がキューの譜面のときは押せない)。譜面を開くと YAML の譜面をキューに積み、作曲より先に流す (停止してもキューは残る)",
     )
         .dyn_style(hide_if_small)
         .child(
@@ -1925,9 +1948,17 @@ fn next_ops_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> Di
                 .flex_row()
                 .items_center()
                 .gap(8.0)
+                .child(regen)
                 .child(open),
         )
-        .child(muted(move || format!("キュー {} 曲", s.queued.get())))
+        .child(muted(move || {
+            let q = s.queued.get();
+            if s.next_queued.get() {
+                format!("キュー {q} 曲 · 次の曲はキューの譜面")
+            } else {
+                format!("キュー {q} 曲")
+            }
+        }))
         .child(
             div()
                 .flex()
@@ -3153,6 +3184,10 @@ mod tests {
 
         click(&mut ui, &skip_icon());
         assert_eq!(sent(&rx), vec![Command::Skip]);
+
+        // 次の曲を作り直す
+        click(&mut ui, &icon_char(icons::AUTORENEW));
+        assert_eq!(sent(&rx), vec![Command::Regenerate]);
 
         // 停止: 停止を送り、再生のアイコンになる。停止中は停止・スキップを押せない。再生で始め直す
         click(&mut ui, &stop_icon());
