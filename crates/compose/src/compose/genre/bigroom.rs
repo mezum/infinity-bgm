@@ -293,6 +293,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         arp: &[(("up", 16), 0.4), (("oct", 16), 0.3), (("updown", 16), 0.3)],
         ..super::BackingDef::DEFAULT
     }),
+    peak_tension: 1.0,
     ..GenreDef::DEFAULT
 };
 

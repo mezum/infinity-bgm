@@ -319,6 +319,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         swing: &["chords"],
         ..super::BackingDef::DEFAULT
     }),
+    peak_tension: 0.5,
     ..GenreDef::DEFAULT
 };
 

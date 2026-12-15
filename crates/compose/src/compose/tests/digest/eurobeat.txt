@@ -14,12 +14,12 @@ hat fec0bcfad4595257
 impact a7a0eb54db731263
 keys 947ef8e05f182fd4
 kick 04f2c053bc8edf0a
-lead 6d68dc997a748aec
-lead2 9eadfa0307f05328
-lead_click 789cdf19d6614175
-lead_oct 98b3148c8c811057
-lead_pluck cb576b5e7217d236
-lead_wide 6768e78bd0e6890c
+lead d4ff90c4e1160181
+lead2 919c76cc8a2b4cf8
+lead_click f3d68b3c43b19ab1
+lead_oct d445c95b7b4c08ee
+lead_pluck 422085b1703d01cd
+lead_wide 0cdad767788f7723
 ohat a37490448af08060
 orch c43f6afa7e501c7c
 pad b4475d004f6d84ad
@@ -28,7 +28,7 @@ perc 9b0248e146145263
 pno c7a8792f8133bfee
 rev_clap 24fe8f4e67ad6a31
 rev_crash 9324e9d5c9648be4
-riff 5eedfa5d1fbeee5d
+riff c29301588976bf41
 riser 55586bbbd700085b
 snare c4898507b9247bb6
 str eea2300fc396e409
