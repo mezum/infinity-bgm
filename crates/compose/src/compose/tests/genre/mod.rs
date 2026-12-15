@@ -13,6 +13,7 @@ mod deephouse;
 mod electro_house;
 mod euphoric;
 mod eurobeat;
+mod future_house;
 mod happy_hardcore;
 mod jcore;
 mod melodicdubstep;
@@ -60,6 +61,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::TechHouse, tech_house::LIMITS),
     (Genre::HappyHardcore, happy_hardcore::LIMITS),
     (Genre::AcidTechno, acid_techno::LIMITS),
+    (Genre::FutureHouse, future_house::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)

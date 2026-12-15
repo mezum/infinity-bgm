@@ -237,6 +237,10 @@ pub enum Preset {
     HardSawStab,
     /// 歪ませる前提のダーティなミッドベース (エレクトロハウスのドロップの主役。docs/genres/electro-house.md 7 章)
     DirtyMidBass,
+    /// 金属的な FM のミッドベース (フューチャーハウスのドロップの主役。docs/genres/future-house.md 7 章)。
+    /// `metal_mid_bass` は比 2 (整数比で芯のある音)、`clang_mid_bass` は比 √2 (非整数比で鐘に近い金属音)
+    MetalMidBass,
+    ClangMidBass,
     /// plugins/ から読んだプリセット (`作者/名前`。docs/plugins.md 4.1.9)
     #[serde(skip)]
     Data(&'static str),
@@ -1795,6 +1799,47 @@ impl Preset {
                 (f.mode, f.cutoff, f.reso, f.env, f.decay) =
                     (FilterMode::Lp, 700.0, 0.5, 2.5, 0.18);
                 (f.lfo_depth, f.lfo_period) = (1.0, 0.25);
+            }
+            Preset::MetalMidBass => {
+                // 比 2 の FM (矩形に近い中空の音) + 1 オクターブ上の矩形 (メタリックベースの作り: 2 つ目を +12)。
+                // 発音の頭だけ変調を深くし (env2 → fm)、音程を 3 半音上から落とす (弾む「ピュン」)。硬く短いアタック、
+                // 短い減衰。ローパスをフィルタエンベロープと強弱で開く。モノの短いグライド。高い音ほど変調を浅く (折り返し・耳に痛い上を抑える)
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 2.0, 1.0);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.3, 12.0);
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.02, 0.001, 0.18, 0.45, 0.04);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 2500.0, 0.3, 1.5, 0.12);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.1,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 3.5);
+                route(&mut s, ModSrc::Env2, ModDst::Pitch, 3.0);
+                route(&mut s, ModSrc::Velocity, ModDst::Cutoff, 1.0);
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.5);
+            }
+            Preset::ClangMidBass => {
+                // 比 √2 の FM (側帯波が基音の整数倍に乗らない鐘の金属音) を浅めの変調で。基音を 1 オクターブ下の矩形のサブで
+                // 支え (音程を聞き取りやすく)、頭は変調を深く・音程を 5 半音上から落とす。バンドパスの手前の帯域を残すローパス
+                (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, std::f32::consts::SQRT_2, 0.7);
+                (s.sub, s.sub_wave) = (0.2, Wave::Square);
+                (s.voices, s.glide, s.attack, s.decay, s.sustain, s.release) =
+                    (1, 0.02, 0.001, 0.15, 0.4, 0.04);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 3000.0, 0.25, 1.8, 0.1);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.08,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                route(&mut s, ModSrc::Env2, ModDst::Fm, 4.5);
+                route(&mut s, ModSrc::Env2, ModDst::Pitch, 5.0);
+                route(&mut s, ModSrc::Velocity, ModDst::Cutoff, 1.0);
+                route(&mut s, ModSrc::Keytrack, ModDst::Fm, -0.4);
             }
             // 上で返している
             Preset::Data(_) => {}
