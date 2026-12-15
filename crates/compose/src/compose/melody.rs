@@ -1822,9 +1822,9 @@ fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32,
 }
 
 /// キメ・最高潮の 7 度・9 度 (docs/melody.md 6.22): 区間 `a..e` (ドロップの 8 小節) の主旋律の最高音 (頂点) と、1・3 拍目の
-/// 頭の付点 4 分以上の音 (キメ) を、確率 `w` で、そのときのコードの 9 度か短 7 度へ動かす。動かす先はスケールの音で、構成音と
-/// 半音でぶつからず、3 度と 5 度を持つ和音 (7th 付きを含む。sus・dim・aug・借用和音は除く) の上だけ。頂点は 1〜2 段上
-/// (`ok` が許す高さまで)、キメは頂点より低い 1〜2 段上か下。次の音 (8 分以内に続く) が 2 度下のコードトーンか、同じ高さで
+/// 頭の付点 4 分以上の音 (キメ) を、確率 `w` で、そのときのコードの 9 度か短 7 度 (短調系の曲の頂点は 11 度と 13 度も)
+/// へ動かす。動かす先はスケールの音で、構成音と半音でぶつからず、3 度と 5 度を持つ和音 (7th 付きを含む。sus・dim・
+/// aug・借用和音は除く) の上だけ。頂点は 1〜2 段上 (短調系の曲は前後を含めた音域が 2 オクターブに収まれば 3 段上まで。`ok` が許す高さまで)、キメは頂点より低い 1〜2 段上か下。次の音 (8 分以内に続く) が 2 度下のコードトーンか、同じ高さで
 /// 次のコードのコードトーンなら解決しているので、そのまま置く。そうでなければ、次の音が弱拍の 4 分以下の音なら 2 度下の
 /// コードトーンへ直し (コードトーンからコードトーンへ)、それも無理なら 4 分以上の音を割って後半を 2 度下のコードトーンに
 /// する (倚音の解決)。
@@ -1853,12 +1853,21 @@ pub(crate) fn peak_tensions(
     };
     let phrase = |t: i32| (t - a) / (4 * BAR);
     let joined = |x: &Note, y: &Note| y.start - x.end() <= 2 * S16;
-    let good = |t: i32, c: i32| {
+    // 短調系の曲 (スケールの 3 度が短 3 度) の頂点では、短 3 度の和音の上の 11 度 (根音から 5 半音。2 度下の 3 度へ解決する) と
+    // 13 度 (9 半音。2 度下の 5 度へ解決する) も使う。短 3 度の和音の上の 9 度は 3 度と半音でぶつかる (長 3 度の和音の上の
+    // 11 度も同じ) ので、ぶつからないテンションで補う。キメ (強拍) には使わない (強拍のコードトーンを減らしすぎる。docs/melody.md 6.22)
+    let minor = h.scale.semis(2) == 3;
+    let good = |t: i32, c: i32, climax: bool| {
         let ch = h.chord(t);
         h.alt(t, c) == 0
             && !h.color(t)
             && !h.rubs(t, c)
-            && matches!(h.rel(t, c), 2 | 10)
+            && match h.rel(t, c) {
+                2 | 10 => true,
+                5 => minor && climax && ch.tones.contains(&3),
+                9 => minor && climax,
+                _ => false,
+            }
             && ch.tones.contains(&7)
             && ch.tones.iter().any(|&x| x == 3 || x == 4)
     };
@@ -1888,7 +1897,18 @@ pub(crate) fn peak_tensions(
         let after = idx.get(k + 2).map(|&x| line[x]).filter(|r| joined(&q, r));
         // 長い音を割るときの前半 (4 分以上の音の半分を 8 分に切り捨てる。8 分以上)
         let head = (n.len / 2 / (2 * S16) * (2 * S16)).max(2 * S16);
-        let ds: &[i32] = if climax { &[1, 2] } else { &[1, 2, -1, -2] };
+        // 3 段上げるときは、前後 8 小節を含めた音域を 2 オクターブに収める (セクション内の音域)
+        let low = line
+            .iter()
+            .filter(|x| (a - 8 * BAR..e + 8 * BAR).contains(&x.start))
+            .map(|x| semi(h, x))
+            .min();
+        // 短調系の曲の頂点は 3 段上まで (短 3 度の和音の根音 → 11 度、長 3 度の和音の 3 度 → 13 度。1〜2 段上はぶつかるか構成音)
+        let ds: &[i32] = match (climax, minor) {
+            (true, false) => &[1, 2],
+            (true, true) => &[1, 2, 3],
+            _ => &[1, 2, -1, -2],
+        };
         // (段, 解決の仕方)。次の音がそのまま解決する > 次の音を直す > 音を割る の順
         let mut pick: Option<(i32, Res)> = None;
         for &d in ds {
@@ -1905,8 +1925,9 @@ pub(crate) fn peak_tensions(
                     .step_by(S16 as usize)
                     .all(|t| h.is_ct(t, c) || !h.rubs(t, c))
             };
-            if !good(n.start, c)
+            if !good(n.start, c, climax)
                 || !ok(&m)
+                || (d == 3 && low.is_none_or(|l| h.scale.semis(c) - l > 24))
                 || (!climax && c >= line[top].step)
                 || prev.is_some_and(|p| p.step == c || (p.step - c).abs() > 7)
                 // 前の非和声音 (経過音・刺繍音) は 2 度で繋がったままにする (浮かせない)

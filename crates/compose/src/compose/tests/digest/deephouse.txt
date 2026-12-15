@@ -1,4 +1,4 @@
-(head) 880e620c32319cb4
+(head) 6e0c7385801d42d5
 (master) 4bc0f1d665e1f3d3
 bass 4018a97fa91c7fce
 chime_down b5368c2d65f50afc
@@ -10,13 +10,13 @@ downlift 1d6e0add9e4d56a9
 hat 33c7c11ccfb34b0c
 impact 65b570b15ab817cb
 kick 0a678c5f7c83cdb1
-lead 886014782a77bcdd
-lead2 27db8e1ea64b9fa2
-lead_alt cbc9675e24ecf58a
-lead_click f516d7ff85249223
-lead_dbl 496326c853ca7947
-lead_oct d493ed9401dc72a0
-lead_pluck 4b6445db0f34b37b
+lead c039edf51c0e18f7
+lead2 69240ddbbdea8f04
+lead_alt 95d8ebbc13398a5f
+lead_click b3f2bef61efa251b
+lead_dbl 9c8989867e8bfddd
+lead_oct 9c4f95719054b609
+lead_pluck fec4f2ff625004a0
 ohat ef179b4e8ec7ae36
 pad 1c29a89b069f8e4e
 pad2 9aed46dffc4d16ba

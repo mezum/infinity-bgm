@@ -1070,7 +1070,8 @@ fn classify_motion(ev: &[Ev], i: usize) -> NctKind {
 }
 
 /// キメ・最高潮の 7 度・9 度 (docs/melody.md 6.22) の数。主旋律 (`lead`) のドロップのセクションの 8 小節ごとに数える。
-/// 7 度・9 度は、発音時点のコードの根音から 2・10・11 半音 (コードの 7 度の構成音を含む)
+/// 7 度・9 度は、発音時点のコードの根音から 2・10・11 半音 (コードの 7 度の構成音を含む)。短調系の曲では構成音でない
+/// 11 度・13 度 (5・9 半音) も含める
 #[cfg(test)]
 #[derive(Debug, Default, Clone)]
 pub struct PeakTones {
@@ -1133,7 +1134,10 @@ pub(crate) fn peak_tones(s: &Score) -> PeakTones {
                 }
                 let is_top = Some(i) == top;
                 let rel = chord(e.beat).map_or(0, |(root, _)| (e.midi - root).rem_euclid(12));
-                let ext = matches!(rel, 2 | 10 | 11);
+                // 短調系の曲では 11 度・13 度 (構成音でないもの) も数える (docs/melody.md 6.22)
+                let minor = cx.key(e.beat).1.semis(2) == 3;
+                let ext =
+                    matches!(rel, 2 | 10 | 11) || (minor && matches!(rel, 5 | 9) && !is_ct(e));
                 let next = ev
                     .get(i + 1)
                     .filter(|n| n.beat - (e.beat + e.dur) <= 0.5 + 1e-9);

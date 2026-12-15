@@ -746,6 +746,7 @@ fn melody_motion_report() {
 /// 8 小節ごとの頂点・キメ (1・3 拍目の頭の付点 4 分以上) のうち 7 度・9 度の割合、そのうち解決した割合、構成音と半音で
 /// ぶつかった数、強拍のコードトーンの割合、浮いた非和声音の割合 (`nct`、メロディのトラック全部)、半音の衝突の割合
 /// (`clashes`、シンセのトラック全部)。`PEAK_LIST=bigroom,1,2` でその曲の 7 度・9 度の場所 (小節・拍・根音からの半音) を出す。
+/// `PEAK_MODE=minor` で短調系の曲だけ (7 度・9 度には短調系の曲の 11 度・13 度を含む。`stats::peak_tones`)。
 /// `IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -- --ignored --nocapture peak_tension_report`
 #[test]
 #[ignore]
@@ -772,6 +773,8 @@ fn peak_tension_report() {
             for (bar, beat, rel, top) in r.at {
                 let name = match rel {
                     2 => "9 度",
+                    5 => "11 度",
+                    9 => "13 度",
                     10 => "短 7 度",
                     _ => "長 7 度",
                 };
@@ -784,6 +787,9 @@ fn peak_tension_report() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(30);
+    // `PEAK_MODE=minor` (major) で短調系 (長調系) の曲だけ数える (スケールの 3 度で分ける)
+    let mode = std::env::var("PEAK_MODE").ok();
+    let mode = &mode;
     let rows: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = GENRES
             .into_iter()
@@ -794,6 +800,12 @@ fn peak_tension_report() {
                     let (mut cl, mut steps) = (0, 0);
                     for seed in 1..=n {
                         let s = generate(g, seed, &Options::default());
+                        if mode
+                            .as_deref()
+                            .is_some_and(|m| (m == "minor") != (s.key[0].scale.semis(2) == 3))
+                        {
+                            continue;
+                        }
                         let x = stats::peak_tones(&s);
                         r.tops += x.tops;
                         r.top_ext += x.top_ext;
