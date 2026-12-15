@@ -9,6 +9,7 @@ mod structure;
 mod genre {
     mod acid_house;
     mod acid_techno;
+    mod bigroom;
     mod deephouse;
     mod detroit_techno;
     mod electro_house;
@@ -31,4 +32,5 @@ mod genre {
     mod tech_house;
     mod trap;
     mod uk_hardcore;
+    mod uplifting;
 }

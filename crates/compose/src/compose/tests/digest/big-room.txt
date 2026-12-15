@@ -31,7 +31,7 @@ rev_crash 56025a6abd6d2bdc
 rev_kick d64253557bfb8dfd
 riser fda576d4df23d1ff
 snare 051759d9b2e9c601
-sub e82040f9e5f0c7e0
+sub 742b2d03e0ca3f0a
 subdrop 25eb764d27ffd469
 uplift 75c2e293f1cfc8f9
 vox 48b8819b30f06831

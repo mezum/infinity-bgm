@@ -3,7 +3,7 @@
 use super::super::super::common::*;
 use crate::compose::*;
 
-/// ハッピーハードコアの曲全体の音量: seed 1〜12 を描画し、RMS が -17〜-14 dBFS、peak がリミッタの天井 (-1 dBFS) に届く
+/// ハッピーハードコアの曲全体の音量: seed 1〜12 と 62・116 (矩形のベースで大きかった曲。docs/genres/happy-hardcore.md 9 章) を描画し、RMS が -17〜-14 dBFS、peak がリミッタの天井 (-1 dBFS) に届く
 /// (-1.3 dBFS 以上)、モノラル化 -1.5 dB 以内、NaN 無し。曲ごとのばらつきは 2 dB 以内
 #[test]
 fn happy_hardcore_loudness() {
@@ -11,7 +11,7 @@ fn happy_hardcore_loudness() {
     if skip_genre(g) {
         return;
     }
-    let seeds: Vec<u64> = (1..=12).collect();
+    let seeds: Vec<u64> = (1..=12).chain([62, 116]).collect();
     let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (g, s)).collect();
     let res: Vec<(u64, f64, f64, f64, usize)> = seeds
         .iter()
