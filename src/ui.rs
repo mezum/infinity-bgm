@@ -987,7 +987,15 @@ fn genre_badge(g: Signal<String>) -> View {
         }
         // 説明のあるジャンルは、タグを押すと特徴の吹き出しが出る
         match genre_blurb(&g) {
-            Some(b) => bubble_on(div().child(badge(g)), b, false),
+            Some(b) => {
+                // 押せると分かるように、マウスを乗せると明るくなる
+                let hover = signal(false);
+                let tag = div()
+                    .child(badge(g))
+                    .on_hover(move |h| hover.set(h))
+                    .dyn_style(move |st| st.opacity(if hover.get() { 1.0 } else { 0.8 }));
+                bubble_on(tag, b, false)
+            }
             None => badge(g),
         }
     })
@@ -1070,6 +1078,9 @@ fn genre_blurb(label: &str) -> Option<&'static str> {
         }
         "Gabber" => {
             "歪んだキックで押し切る速いハードコア (175〜190 BPM)\n・矩形に近い歪んだキックの尾が、音程を変えてベースを弾く\n・暗い短調で、フーバーの短いリフと裏のオープンハット\n・ブレイクは短く、キックのロールとスネアのロールで落とす"
+        }
+        "Detroit Techno" => {
+            "温かく情感のある、元祖のテクノ (122〜130 BPM)\n・7 度・9 度を積んだストリングスとパッドの和音が平行に動く\n・FM やアナログの短いシーケンスのリフ\n・硬すぎない 909 のドラムに、ハットとライドの軽いシャッフル"
         }
         "UK Hardcore" => {
             "スーパーソーのアンセムが主役の速いハードコア (168〜176 BPM)\n・トランス寄りの、長めの音で上がっていく主旋律\n・パッドと主題で聴かせる長いブレイクから、スネアロールで落とす\n・硬く歪んだキックと裏拍のベース、短調が多め"

@@ -139,7 +139,7 @@ CPU 名・論理コア数・ビルドの種類 (debug なら警告)・SIMD・FTZ
 | `--mute` | ミュートで起動する (下の「ミュート」。音量の値は `--volume` のまま) |
 | `譜面.yaml ...` | 最初にこれらを順に再生し、尽きたら作曲に移る |
 | `--transition 種類` | トランジションの種類を固定する (`auto` で自動、既定) |
-| `--mood 1〜5\|名前\|auto` | 起動時の明るさの設定 (下の「明るさの設定」。画面の「楽曲の設定」でも変えられる) |
+| `--mood -2〜+2\|名前\|auto` | 起動時の明るさの設定 (下の「明るさの設定」。画面の「楽曲の設定」でも変えられる) |
 | `--priority low\|normal` | ワーカー (作曲 + レンダリング) のスレッドの優先度 (`play` と同じ。既定 low) |
 | `--render-threads N` | 1 曲の描画に使うスレッド数 (`play` と同じ) |
 | `--save-dir DIR` | 再生した譜面の保存先 (`play` と同じ。既定は起動時のカレントディレクトリの `scores`) |
@@ -360,11 +360,11 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 
 | オプション | 説明 |
 |---|---|
-| `--genre` | `synthwave` (`outrun`・`retrowave` も可) / `nudisco` (`nu-disco`・`disco` も可) / `deephouse` (`deep-house` も可) / `pianohouse` (`piano-house` も可) / `peaktime` (`peak-time` も可) / `uplifting` / `melodicdubstep` (`melodic-dubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `bigroom` (`big-room` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `proghouse` (`progressive`・`progressive-house`・`prog-house` も可) / `euphoric` / `jcore` (`j-core` も可) / `electro-house` (`electrohouse` も可) / `tech-house` (`techhouse` も可) / `happy-hardcore` (`happyhardcore` も可) / `acid-techno` (`acidtechno` も可) / `future-house` (`futurehouse` も可) / `french-house` (`frenchhouse`・`filter-house` も可) / `rawstyle` / `future-bass` (`futurebass` も可) / `hard-techno` (`hardtechno` も可) / `acid-house` (`acidhouse` も可) / `gabber` / `uk-hardcore` (`ukhardcore` も可)。省略時はシードから選ぶ |
+| `--genre` | `synthwave` (`outrun`・`retrowave` も可) / `nudisco` (`nu-disco`・`disco` も可) / `deephouse` (`deep-house` も可) / `pianohouse` (`piano-house` も可) / `peaktime` (`peak-time` も可) / `uplifting` / `melodicdubstep` (`melodic-dubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `bigroom` (`big-room` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `proghouse` (`progressive`・`progressive-house`・`prog-house` も可) / `euphoric` / `jcore` (`j-core` も可) / `electro-house` (`electrohouse` も可) / `tech-house` (`techhouse` も可) / `happy-hardcore` (`happyhardcore` も可) / `acid-techno` (`acidtechno` も可) / `future-house` (`futurehouse` も可) / `french-house` (`frenchhouse`・`filter-house` も可) / `rawstyle` / `future-bass` (`futurebass` も可) / `hard-techno` (`hardtechno` も可) / `acid-house` (`acidhouse` も可) / `gabber` / `detroit-techno` (`detroittechno` も可) / `uk-hardcore` (`ukhardcore` も可)。省略時はシードから選ぶ |
 | `--seed N` | 乱数シード。同じジャンル・シード・オプションからは常に同じ曲になる。省略時は時刻から決めて表示する |
 | `--bpm N` | テンポを固定する。省略時はジャンルごとの範囲 (下の「ジャンル別のパラメータ」) から中央寄りに選ぶ。範囲外の値は注意を出してそのまま使う |
 | `--title T` | 曲名。省略時は曲ができてから自動で付ける (下の「曲名の決め方」) |
-| `--mood 1〜5\|名前\|auto` | 明るさの設定 (下の「明るさの設定」)。省略時は auto (おまかせ) |
+| `--mood -2〜+2\|名前\|auto` | 明るさの設定 (下の「明るさの設定」)。省略時は auto (おまかせ) |
 | `--after FILE` | 前の曲の譜面。DJ で重ねても濁らないよう、テンポ (前の曲から ±2 BPM 程度をジャンルの範囲に収める。重ねる繋ぎを前提にする)・キー (同じキーか 5 度関係)・イントロのコードを合わせる (下の「曲の繋ぎ目の和声」)。`--genre` を省くと前の曲のテンポに近いジャンルから選ぶ。指定したジャンルの範囲が離れていて 3 BPM 以内に寄せられないときは注意を出す |
 | `-o FILE` | 出力先。省略時は標準出力 |
 | `--stats` | メロディの品質指標とセクションごとの発音密度を表示する (検証用) |
@@ -376,11 +376,11 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 | 値 | 名前 | スケール (重み) | 進行・借用和音・転調 |
 |---|---|---|---|
 | `auto` (既定) | おまかせ | ジャンルの重みのまま (曲ごとにばらつく) | 従来どおり。同じシードから main と同じ曲になる |
-| `1` / `very-dark` | とても暗い | minor 0.6 / phrygian 0.4 | 暗い素材 (i–iv–v など) を強く選び、長調の iv・bVI-bVII を増やし、ドリアの IV を入れない。上げる転調をしない (ユーロビート・チップチューンの転調は残す)。一時転調は下へだけ |
-| `2` / `dark` | 暗い | dorian 0.5 / minor 0.5 | 同じ向きに弱く。一時転調は下へだけ |
-| `3` / `neutral` | 中間 | mixolydian 0.5 / dorian 0.5 | 選んだ旋法と逆向きに寄せて中間に近づける |
-| `4` / `bright` | 明るい | major 0.5 / mixolydian 0.5 | 明るい素材を弱く選び、長調の iv を入れない。一時転調は上へだけ |
-| `5` / `very-bright` | とても明るい | lydian 0.4 / major 0.6 | 明るい素材 (I–IV–V など) を強く選び、セカンダリードミナントを増やす。上げる転調を 2 倍に。一時転調は上へだけ |
+| `-2` / `very-dark` | とても暗い | minor 0.6 / phrygian 0.4 | 暗い素材 (i–iv–v など) を強く選び、長調の iv・bVI-bVII を増やし、ドリアの IV を入れない。上げる転調をしない (ユーロビート・チップチューンの転調は残す)。一時転調は下へだけ |
+| `-1` / `dark` | 暗い | dorian 0.5 / minor 0.5 | 同じ向きに弱く。一時転調は下へだけ |
+| `0` / `neutral` | 中間 | mixolydian 0.5 / dorian 0.5 | 選んだ旋法と逆向きに寄せて中間に近づける |
+| `+1` / `bright` | 明るい | major 0.5 / mixolydian 0.5 | 明るい素材を弱く選び、長調の iv を入れない。一時転調は上へだけ |
+| `+2` / `very-bright` | とても明るい | lydian 0.4 / major 0.6 | 明るい素材 (I–IV–V など) を強く選び、セカンダリードミナントを増やす。上げる転調を 2 倍に。一時転調は上へだけ |
 
 ジャンルの文法で成立しないスケールは外す (phrygian はトランス・big room だけ、lydian はユーロビート以外)。dim / sus の絞り込みと非ダイアトニックの
 上限はどの段階でも同じ。重ねる繋ぎでは、選んだスケールのまま前の曲と同じ音の集合 (相対調) か 5 度隣のキーにする。譜面の `mood:` に
@@ -1372,7 +1372,7 @@ while !rd.is_done() {
 | `--stop-after N` | N 回トランジションしたら終了する (試験用) |
 | `--seed N` | トランジション選択の乱数シード |
 | `--skip-every 秒` | 一定間隔でスキップを送る (試験用。トランジション中は無視される) |
-| `--mood 1〜5\|名前\|auto` | 作曲する曲の明るさ (下の「明るさの設定」。既定 auto) |
+| `--mood -2〜+2\|名前\|auto` | 作曲する曲の明るさ (下の「明るさの設定」。既定 auto) |
 | `--stretch auto\|off` | 音程を保ったテンポの変更 (下の「音程を保ったテンポの変更」)。`auto` (既定) は今の曲と次の曲が中間のテンポで落ち合うように歩み寄る。`off` は伸縮しない (以前と同じ音) |
 
 2 秒ごとに状態を 1 行表示する (曲名、位置、セクション、次の曲、レンダリング進捗、トランジション (roll はループ長、次の曲待ちはその旨)、レベル、アンダーラン数、CPU 時間の目安)。加えて、次の曲が届いたとき (作曲 + レンダリングにかかった秒数と、必要になるまでの残り秒数) とトランジションが終わったとき (種類、次の曲待ちの延長だったか、テンポ、A / B の伸縮の倍率) に 1 行ずつ出す。状態の行の BPM は実テンポ (本来のテンポ × 再生速度) で、括弧内が倍率 (例 `128.1bpm (+5.0%)`)。Ctrl+C で終了。
