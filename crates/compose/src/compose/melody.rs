@@ -1825,12 +1825,14 @@ fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32,
 /// 頭の付点 4 分以上の音 (キメ) を、確率 `w` で、そのときのコードの 9 度か短 7 度へ動かす。動かす先はスケールの音で、構成音と
 /// 半音でぶつからず、3 度と 5 度を持つ和音 (7th 付きを含む。sus・dim・aug・借用和音は除く) の上だけ。頂点は 1〜2 段上
 /// (`ok` が許す高さまで)、キメは頂点より低い 1〜2 段上か下。次の音 (8 分以内に続く) が 2 度下のコードトーンか、同じ高さで
-/// 次のコードのコードトーンなら解決しているので、そのまま置く。そうでなければ、次の音が弱拍の 4 分以下の音のときだけ 2 度下の
-/// コードトーンへ直す。4 小節の最後の音 (フレーズの終止) と、元がコードトーンでない音は動かさない
+/// 次のコードのコードトーンなら解決しているので、そのまま置く。そうでなければ、次の音が弱拍の 4 分以下の音なら 2 度下の
+/// コードトーンへ直し (コードトーンからコードトーンへ)、それも無理なら 4 分以上の音を割って後半を 2 度下のコードトーンに
+/// する (倚音の解決)。
+/// 4 小節の最後の音 (フレーズの終止) と、元がコードトーンでない音は動かさない
 pub(crate) fn peak_tensions(
     rng: &mut Rng,
     h: &Harm,
-    line: &mut [Note],
+    line: &mut Vec<Note>,
     (a, e): (i32, i32),
     w: f64,
     ok: &dyn Fn(&Note) -> bool,
@@ -1860,6 +1862,7 @@ pub(crate) fn peak_tensions(
             && ch.tones.contains(&7)
             && ch.tones.iter().any(|&x| x == 3 || x == 4)
     };
+    let mut split: Vec<Note> = vec![];
     for k in 0..idx.len() {
         let i = idx[k];
         let n = line[i];
@@ -1870,20 +1873,24 @@ pub(crate) fn peak_tensions(
         if !rng.chance(w) {
             continue;
         }
+        // 4 小節の最後の音 (フレーズの終止) は動かさない
         let Some(&j) = idx.get(k + 1) else { continue };
         let q = line[j];
-        if j == top
-            || phrase(q.start) != phrase(n.start)
-            || !joined(&n, &q)
-            || !h.is_ct(n.start, n.step)
-        {
+        if j == top || phrase(q.start) != phrase(n.start) || !h.is_ct(n.start, n.step) {
             continue;
         }
-        let prev = k.checked_sub(1).map(|x| line[idx[x]]);
+        // 直前の音 (区間の前のアウフタクトを含む)
+        let prev = line
+            .iter()
+            .filter(|x| x.start < n.start)
+            .max_by_key(|x| x.start)
+            .copied();
         let after = idx.get(k + 2).map(|&x| line[x]).filter(|r| joined(&q, r));
+        // 長い音を割るときの前半 (4 分以上の音の半分を 8 分に切り捨てる。8 分以上)
+        let head = (n.len / 2 / (2 * S16) * (2 * S16)).max(2 * S16);
         let ds: &[i32] = if climax { &[1, 2] } else { &[1, 2, -1, -2] };
-        // (段, 次の音を直すか)。そのままで解決する候補を先に選ぶ
-        let mut pick: Option<(i32, bool)> = None;
+        // (段, 解決の仕方)。次の音がそのまま解決する > 次の音を直す > 音を割る の順
+        let mut pick: Option<(i32, Res)> = None;
         for &d in ds {
             let c = n.step + d;
             let m = Note {
@@ -1893,43 +1900,99 @@ pub(crate) fn peak_tensions(
                 ..n
             };
             // 伸ばしている間にコードが変わっても、構成音と半音でぶつからない (コードトーンになるのはよい)
-            let held = (n.start..n.end())
-                .step_by(S16 as usize)
-                .all(|t| h.is_ct(t, c) || !h.rubs(t, c));
+            let held = |len: i32| {
+                (n.start..n.start + len)
+                    .step_by(S16 as usize)
+                    .all(|t| h.is_ct(t, c) || !h.rubs(t, c))
+            };
             if !good(n.start, c)
-                || !held
                 || !ok(&m)
                 || (!climax && c >= line[top].step)
                 || prev.is_some_and(|p| p.step == c || (p.step - c).abs() > 7)
+                // 前の非和声音 (経過音・刺繍音) は 2 度で繋がったままにする (浮かせない)
+                || prev.is_some_and(|p| {
+                    joined(&p, &n) && !h.is_ct(p.start, p.step) && (p.step - c).abs() != 1
+                })
             {
                 continue;
             }
-            if (q.step == c - 1 || q.step == c) && h.is_ct(q.start, q.step) {
-                pick = Some((c, false));
-                break;
+            // 5 度以上の跳躍で入るなら、跳躍の後は反対向きへ動く (上へ跳んで 2 度下へ解決する形だけ)
+            let leap = prev.filter(|p| joined(p, &n)).map_or(0, |p| c - p.step);
+            if leap <= -4 {
+                continue;
             }
-            let fix = q.start % (8 * S16) != 0
-                && q.len <= 4 * S16
+            let res = if !held(n.len) || !joined(&n, &q) {
+                None
+            } else if (q.step == c - 1 || (q.step == c && leap < 4)) && h.is_ct(q.start, q.step) {
+                Some(Res::Next)
+            } else if q.len <= 4 * S16
                 && matches!(
                     q.role,
                     Role::Chord | Role::Passing | Role::Neighbor | Role::Tension
                 )
                 && h.is_ct(q.start, c - 1)
-                && after.is_none_or(|r| r.step != c - 1 && (r.step - (c - 1)).abs() <= 2);
-            if fix && pick.is_none() {
-                pick = Some((c, true));
+                // 直した音の次は、コードトーンなら 4 度以内 (5 度以上の跳躍を新しく作らない)、そうでなければ 2 度 (経過音・刺繍音を浮かせない)
+                && after.is_none_or(|r| {
+                    let d = (r.step - (c - 1)).abs();
+                    d != 0 && (d == 1 || (d <= 3 && h.is_ct(r.start, r.step)))
+                })
+            {
+                Some(Res::Fix)
+            } else {
+                None
+            };
+            // 割る: 前半を 7 度・9 度、後半を 2 度下のコードトーン (倚音の解決)
+            let res = res.or_else(|| {
+                (n.len >= 4 * S16
+                    && held(head)
+                    && (n.start + head..n.end())
+                        .step_by(S16 as usize)
+                        .all(|t| h.is_ct(t, c - 1)))
+                .then_some(Res::Split)
+            });
+            if let Some(r) = res
+                && pick.is_none_or(|x| r < x.1)
+            {
+                pick = Some((c, r));
             }
         }
-        let Some((c, fix)) = pick else { continue };
+        let Some((c, res)) = pick else { continue };
         line[i].step = c;
         line[i].acc = 0;
         line[i].role = Role::Peak;
-        if fix {
-            line[j].step = c - 1;
-            line[j].acc = h.alt(q.start, c - 1);
-            line[j].role = Role::Chord;
+        match res {
+            Res::Next => {}
+            Res::Fix => {
+                line[j].step = c - 1;
+                line[j].acc = h.alt(q.start, c - 1);
+                line[j].role = Role::Chord;
+            }
+            Res::Split => {
+                line[i].len = head;
+                split.push(Note {
+                    start: n.start + head,
+                    len: n.len - head,
+                    step: c - 1,
+                    acc: h.alt(n.start + head, c - 1),
+                    role: Role::Chord,
+                    ..n
+                });
+            }
         }
     }
+    line.extend(split);
+    line.sort_by_key(|n| n.start);
+}
+
+/// [`peak_tensions`] の 7 度・9 度の解決の仕方 (先にあるものほど優先)
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Res {
+    /// 次の音が 2 度下のコードトーンか、同じ高さで次のコードのコードトーン
+    Next,
+    /// 次の音 (4 分以下) を 2 度下のコードトーンへ直す
+    Fix,
+    /// 長い音を割り、後半を 2 度下のコードトーンにする
+    Split,
 }
 
 fn semi(h: &Harm, n: &Note) -> i32 {

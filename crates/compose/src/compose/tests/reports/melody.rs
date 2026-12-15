@@ -754,8 +754,21 @@ fn peak_tension_report() {
         let mut it = v.split(',');
         let g: Genre = it.next().unwrap().parse().unwrap();
         for seed in it.map(|s| s.parse::<u64>().unwrap()) {
-            let r = stats::peak_tones(&generate(g, seed, &Options::default()));
+            let s = generate(g, seed, &Options::default());
+            let r = stats::peak_tones(&s);
             println!("{} seed {seed}:", g.name());
+            for &name in MELODY_TRACKS {
+                let ev = stats::expand(&s, name);
+                for i in 0..ev.len() {
+                    if stats::classify(&ev, i) == NctKind::Floating {
+                        let ctx: Vec<i32> = ev[i.saturating_sub(2)..(i + 3).min(ev.len())]
+                            .iter()
+                            .map(|e| e.midi)
+                            .collect();
+                        println!("  浮いた音 {name} 拍 {:.2} {ctx:?}", ev[i].beat);
+                    }
+                }
+            }
             for (bar, beat, rel, top) in r.at {
                 let name = match rel {
                     2 => "9 度",

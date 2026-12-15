@@ -1132,11 +1132,25 @@ pub(crate) fn peak_tones(s: &Score) -> PeakTones {
                     r.strong_ct += is_ct(e) as usize;
                 }
                 let is_top = Some(i) == top;
-                if !is_top && !(strong && e.dur >= 1.5 - 1e-9) {
-                    continue;
-                }
                 let rel = chord(e.beat).map_or(0, |(root, _)| (e.midi - root).rem_euclid(12));
                 let ext = matches!(rel, 2 | 10 | 11);
+                let next = ev
+                    .get(i + 1)
+                    .filter(|n| n.beat - (e.beat + e.dur) <= 0.5 + 1e-9);
+                // 長い音を割って 2 度下へ解決した 7 度・9 度 (倚音) は、割る前の長さで数える
+                let dur = match next {
+                    Some(n)
+                        if ext
+                            && (n.beat - (e.beat + e.dur)).abs() < 1e-9
+                            && (1..=2).contains(&(e.midi - n.midi)) =>
+                    {
+                        e.dur + n.dur
+                    }
+                    _ => e.dur,
+                };
+                if !is_top && !(strong && dur >= 1.5 - 1e-9) {
+                    continue;
+                }
                 if is_top {
                     r.tops += 1;
                     r.top_ext += ext as usize;
