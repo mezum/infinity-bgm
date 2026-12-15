@@ -511,7 +511,7 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
 /// ドロップ (`Hooks::drop`): パッドを外し、うねるスーパーソーの和音を頭から開いて (和音が主役)。
 /// 上昇するアルペジオを頭から重ねる (ハーフタイムで薄くなる刻みを埋める。ビルドより密に)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
-    let (a, n, e) = (s.at, s.bars, s.end());
+    let (a, n) = (s.at, s.bars);
     let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
     t.clips.retain(|c| c.param.is_some() || c.at.bar != a);
     b.put("chords", p.kit.chords, a, n);
