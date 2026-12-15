@@ -375,15 +375,10 @@ fn arranged(b: &mut Builder, p: &Plan) {
     super::deephouse::safe_ninths(b, p, "fh9_");
 }
 
-/// ミックスの後 (`Hooks::mixed`): ループ全体のローパスの掃引 (共通の部品)。ブレイクはフェイザーを深く
+/// ミックスの後 (`Hooks::mixed`): ループ全体のローパスの掃引 (共通の部品)。
+/// (フェイザーの mix はオートメーションにしない: チェーンの型 (`sound::chains::force`) が揺れ物を差し替えると対象が無くなる)
 fn mixed(b: &mut Builder, p: &Plan) {
     filter_loop::apply(b, p, LOOP, curve);
-    for s in &p.secs {
-        let mix = if s.part == Part::Break { 0.55 } else { 0.25 };
-        for t in ["chords", "gtr"] {
-            b.hold(t, "fx.phaser.mix", s.at, mix);
-        }
-    }
 }
 
 /// ループのトラックの質感: フェイザー (8 拍周期) → 軽いビットクラッシュ (サンプル風)
@@ -394,7 +389,7 @@ fn texture(bits: f32) -> [FxSpec; 2] {
             depth: 1.2,
             feedback: 0.45,
             sync: 8.0,
-            mix: 0.25
+            mix: 0.3
         }),
         fx!(Crush {
             bits: bits,
