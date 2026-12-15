@@ -25,7 +25,7 @@ fn outro_ends_on_phrase() {
                 .flat_map(|t| &t.clips)
                 .filter(|c| c.param.is_none())
                 .map(|c| c.at)
-                .last();
+                .next_back();
             assert_eq!(hit, Some(Pos::bar(next)), "{g:?} {seed}: 合図の位置");
         }
     }
