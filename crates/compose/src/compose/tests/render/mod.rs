@@ -31,4 +31,5 @@ mod genre {
     mod tech_house;
     mod trap;
     mod uk_hardcore;
+    mod uplifting;
 }
