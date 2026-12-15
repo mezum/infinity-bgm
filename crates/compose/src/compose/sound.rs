@@ -294,9 +294,11 @@ const SHAKER_VOL: f32 = 0.16;
 /// サイドチェインの検出元 (キック) のピーク (dBFS)。キックの eq 通過後の実測値
 const KICK_PEAK_DB: f32 = 0.0;
 
+pub(crate) mod acid;
 pub(crate) mod chains;
 pub(super) mod expression;
 pub(super) mod lead_layers;
+pub(crate) mod step;
 pub(crate) mod uppers;
 pub(super) mod vary;
 
