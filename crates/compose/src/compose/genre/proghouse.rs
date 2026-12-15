@@ -246,6 +246,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        step: STEP,
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -471,3 +472,34 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     b.put("arp", k.arp, la, e - la);
     b.hold("arp", "filter.cutoff", la, 3500.0);
 }
+
+/// ステップ型 LFO (docs/preset_plan.md 5.6): 曲の 4 割で、ドロップと後半のビルドにプラックのコード・アルペジオのカットオフと、浅いパッドのゲート
+const STEP: crate::compose::sound::step::StepDef = crate::compose::sound::step::StepDef {
+    share: 0.4,
+    parts: &[
+        crate::compose::sound::step::StepPart {
+            track: "chords",
+            rate: 0.25,
+            cutoff: 1.0,
+            reso: 0.1,
+            amp: 0.0,
+            drive: 0.0,
+        },
+        crate::compose::sound::step::StepPart {
+            track: "arp",
+            rate: 0.25,
+            cutoff: 1.0,
+            reso: 0.1,
+            amp: 0.0,
+            drive: 0.0,
+        },
+        crate::compose::sound::step::StepPart {
+            track: "pad",
+            rate: 0.25,
+            cutoff: 0.0,
+            reso: 0.0,
+            amp: 0.5,
+            drive: 0.0,
+        },
+    ],
+};

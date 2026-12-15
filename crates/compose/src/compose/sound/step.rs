@@ -102,7 +102,7 @@ pub(crate) struct StepPart {
     pub(crate) reso: f32,
     /// `step` → 音量 (ゲート。段の値は [`gates`])
     pub(crate) amp: f32,
-    /// サチュレーター: 先頭に足す drive の `mix` の上限 (段の値で 16 分ごとに 0〜これ。0 は足さない)
+    /// サチュレーター: チェーンの頭のフィルタ・EQ の後に足す drive の `mix` の上限 (段の値で 16 分ごとに 0〜これ。0 は足さない)
     pub(crate) drive: f32,
 }
 
@@ -120,16 +120,20 @@ pub(crate) fn spans(p: &Plan) -> Vec<(u32, u32, bool)> {
 
 /// 曲ごとにステップ型 LFO を使うか決め、使う曲は選んだパートの音源に `step` と変調を足し、区間の中だけ深さを上げる
 /// (`mods.<i>.depth` のオートメーション。音源の既定の深さは 0)。drive は 16 分の段差のオートメーション (`fx.drive.mix`)。
-/// 乱数は専用の系列 (`step-use`・`step:<トラック>`) で、使わない曲は何も変えない
+/// 乱数は専用の系列 (`step-use:<ジャンル>`・`step:<トラック>`) で、使わない曲は何も変えない
 pub(crate) fn song(b: &mut Builder, p: &Plan) {
     let def = p.genre.sound.step;
     if def.share <= 0.0 {
         return;
     }
-    let mut use_rng = Rng::new(p.seed, "step-use");
-    if !use_rng.chance(def.share) {
+    // 使う曲: 続きの seed で割合が揃うよう、seed × 黄金比の小数部 (ジャンルごとにずらす) で決める (独立に引くと
+    // 40 曲で ±1 割ぶれる)
+    let label = format!("step-use:{}", p.genre.id);
+    let x = (p.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 11) as f64 / (1u64 << 53) as f64;
+    if (x + Rng::new(0, &label).f()).fract() >= def.share {
         return;
     }
+    let mut use_rng = Rng::new(p.seed, &label);
     let spans = spans(p);
     // 区間の中で音を鳴らしているシンセのパートだけが候補
     let plays = |b: &Builder, track: &str| {
@@ -217,8 +221,13 @@ fn put(b: &mut Builder, p: &Plan, spans: &[(u32, u32, bool)], part: StepPart, rn
         })
         .collect();
     if part.drive > 0.0 {
+        // 頭のフィルタ・EQ の後 (フィルタのループ (nudisco) を頭のまま保ち、低域を切ってから歪ませる)
+        let at =
+            t.fx.iter()
+                .take_while(|f| matches!(f, FxSpec::Filter(_) | FxSpec::Eq(_)))
+                .count();
         t.fx.insert(
-            0,
+            at,
             fx!(Drive {
                 amount: DRIVE_AMOUNT,
                 mix: 0.0
