@@ -37,7 +37,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     scales: &[(Scale::Minor, 0.6), (Scale::Phrygian, 0.4)],
     // 明るさの設定: とても明るいで長調だけだと「明るい」と分かれないのでリディアも残す (acid-techno と同じ)
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
-    master_volume: 0.92,
+    master_volume: 0.98,
     themes: &[("action", 2.5), ("space", 1.5), ("fantasy", 1.0)],
     feel_energy: 0.7,
     theme: crate::compose::melody::ThemeDef {
@@ -214,12 +214,13 @@ pub(super) const DEF: GenreDef = GenreDef {
         steady: &[],
         drum_mix: DrumMix {
             // キックが全体のエネルギーのほとんど。ハットを明るく大きめにして高域 (master_highs) を保つ
-            kick: 0.5,
+            // (中央のキックが大きいと横の広がり (S/M) が足りないので euphoric より少し小さく)
+            kick: 0.4,
             backbeat: Backbeat::Clap,
             hat_tone: 0.7,
-            hat_vol: 0.18,
+            hat_vol: 0.21,
             hat_lp: 0.0,
-            ohat_vol: 0.2,
+            ohat_vol: 0.23,
             notch: false,
         },
         swing: None,
@@ -326,7 +327,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
     t.fx.push(fx!(Crush {
         bits: 8.0,
         downsample: 1.0,
-        mix: 0.2
+        mix: 0.3
     }));
     kick_pitch(b, p);
     climax_layer(b, p);
@@ -613,7 +614,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             fx!(Eq { hp: 350.0 }),
             fx!(Notepan {
                 mode: crate::fx::NotepanMode::Alternate,
-                depth: 0.5
+                depth: 0.8
             }),
             sidechain(6.0, 4.0, 2.0, 140.0),
             fx!(Delay {
@@ -646,7 +647,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2_freq: 2500.0
             }),
             hardclip(drive, 0.55, 0.05),
-            fx!(Eq { lp: 9000.0 }),
+            fx!(Eq { lp: 12000.0 }),
             sidechain(5.0, 4.0, 2.0, 150.0),
             fx!(Delay {
                 time: 0.5,
@@ -654,7 +655,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mix: 0.15,
                 lowcut: 500.0
             }),
-            hall(0.15),
+            hall(0.3),
         ],
         (Follow::None, lo),
     );
@@ -667,8 +668,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             s.filter.reso = 0.5;
             s.spread = 1.0;
         }),
-        0.08,
-        0.2,
+        0.1,
+        0.0,
         vec![
             fx!(Eq {
                 hp: 600.0,
@@ -677,7 +678,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             }),
             hardclip(2.0, 0.6, 0.0),
             sidechain(5.0, 4.0, 2.0, 150.0),
-            fx!(Width { amount: 1.6 }),
+            fx!(Width { amount: 1.9 }),
         ],
         (Follow::None, lo),
     );
