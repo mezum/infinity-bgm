@@ -2,8 +2,10 @@
 //!
 //! 166〜176 BPM の歪んだ 4 つ打ち (キット hardcore) + 裏のオープンハット。長調 8 割の歌もの (song) で、ヴァースと
 //! ブレイクはピアノ (8 分・16 分のスタブ、ブレイクは主題)、サビは明るいリード (saw / 矩形 / フーバー) の下で
-//! ピアノのスタブとスーパーソーの 8 分裏のスタブを重ねる。ベースは 8 分裏の明るい矩形 / saw。
-//! jcore (FM の音色・ブレイクビーツ) とは、音色 (ピアノ + ノコギリ波、fm4 を使わない)・ドラム (4 つ打ちだけ)・調で分ける。
+//! ピアノのスタブとスーパーソーの 8 分裏のスタブを重ねる。ベースは 8 分裏の明るい矩形 / saw。曲の 7 割で、ヴァースとサビの
+//! 4 つ打ちの上にブレイクビーツの層 (`brk`) を重ねる (90 年代中ごろの決め手。docs/genres/happy-hardcore.md 11 章)。
+//! jcore (FM の音色・キックをブレイクビーツの型に替える) とは、音色 (ピアノ + ノコギリ波、fm4 を使わない)・ドラム (キックは
+//! 4 つ打ちのまま)・調で分ける。
 //!
 //! ハードコア系の共通の部品 (UK hardcore・hard techno・gabber が借りる): フーバー `Preset::HardHoover`、スーパーソーのスタブ
 //! `Preset::HardSawStab`、ピアノのスタブの型 [`PIANO_STABS`]、キット `DrumKit::Hardcore` (gabber の変種)
@@ -15,7 +17,7 @@ use super::{
     VaryDef,
 };
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
-use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
+use crate::compose::sound::{adsr, drum, duck, fx, sidechain, synth};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
@@ -261,7 +263,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     hooks: Hooks {
         tracks: Some(tracks),
-        rework: None,
+        rework: Some(breakbeat),
         arranged: None,
         mixed: None,
         finish: None,
@@ -419,7 +421,53 @@ pub(crate) const PIANO_STABS: &[(&str, &str)] = &[
     ),
 ];
 
+/// ブレイクビーツの層の割合と型 (専用の系列 `hh-brk`)。曲の 7 割に、ヴァースとサビの 4 つ打ちの小節に重ねる
+/// (docs/genres/happy-hardcore.md 11 章: 90 年代中ごろは「4 つ打ちのキックと並んでブレイクビーツが走る」のが gabber との違い。
+/// 後半の年代ほどブレイクが減るので全曲にはしない)
+const BRK_SONGS: f64 = 0.7;
+const BRK_PATTERNS: &[&str] = &["hh_brk_amen", "hh_brk_two", "hh_brk_roll"];
+
+/// ブレイクビーツの層 (`Hooks::rework`): ヴァース・サビでキックが 4 つ打ち (`four`) の小節に、ブレイクのスネア (`brk`) を
+/// 重ねる。キックは替えない (jcore はキックをブレイクの型に替える。ここは 4 つ打ちのまま上に乗せる)。展開の直前の
+/// リズム変化・フィルの小節 (`four` でない) には置かない
+fn breakbeat(b: &mut Builder, p: &Plan) {
+    let mut r = Rng::new(p.seed, "hh-brk");
+    if !r.chance(BRK_SONGS) {
+        return;
+    }
+    let pat = *r.pick(BRK_PATTERNS);
+    let spans: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Verse | Part::Drop))
+        .map(|s| (s.at, s.end()))
+        .collect();
+    let put: Vec<(u32, u32)> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "kick")
+        .flat_map(|t| &t.clips)
+        .filter(|pl| {
+            pl.param.is_none()
+                && pl.clip == "four"
+                && spans.iter().any(|&(a, e)| (a..e).contains(&pl.at.bar))
+        })
+        .map(|pl| (pl.at.bar, pl.loops))
+        .collect();
+    for (bar, n) in put {
+        b.put("brk", pat, bar, n);
+    }
+}
+
 const PATTERNS: &[(&str, &str)] = &[
+    // ブレイクビーツの層 (16 分、1 小節。キックの音は持たない): アーメン風 (2・4 拍 + 2 拍目の 4 つ目・3 拍目の 2 つ目・
+    // 4 拍目の 4 つ目のゴースト) / 2 ステップ (2・4 拍 + 3 拍目の裏のゴースト) / 16 分で走る (2・4 拍 + 裏の 16 分のゴースト)
+    ("hh_brk_amen", ".:16 . . . x . . x@45 . x@40 . . x . . x@45"),
+    ("hh_brk_two", ".:16 . . . x . . . . . x@40 . x . . ."),
+    (
+        "hh_brk_roll",
+        ".:16 . x@35 . x . x@35 x@40 . x@35 . . x . x@35 x@40",
+    ),
     // スーパーソーの 8 分裏のスタブ (サビ)
     (
         "hh_saw_off",
@@ -698,6 +746,24 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         0.0,
         vec![fx!(Eq { hp: 300.0 }), hall(0.3)],
         (Follow::None, lo),
+    );
+
+    // ブレイクビーツの層 (`breakbeat` が置く): キット break の明るく短いスネアとゴーストノート。4 つ打ちのキックの上に重ねる
+    // ので、キックの音は持たない (低域はキットの 4 つ打ちとベースに任せる)。部品の変種は専用の系列
+    let var = Rng::new(p.seed, "hh-brk-var").below(crate::synth::DRUM_VARS as usize) as u8;
+    b.track(
+        "brk",
+        drum(DrumKind::Snare, |d| {
+            (d.kit, d.tone, d.var) = (DrumKit::Break, 0.7, var)
+        }),
+        0.16,
+        -0.05,
+        vec![fx!(Eq {
+            hp: 200.0,
+            mid2: -3.0,
+            mid2_freq: 5000.0
+        })],
+        (Follow::None, 0),
     );
 
     for &(name, text) in PIANO_STABS.iter().chain(PATTERNS) {
