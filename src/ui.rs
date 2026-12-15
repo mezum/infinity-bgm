@@ -2393,7 +2393,7 @@ fn preset_rows(g: &GenreSel) -> Div {
         )
 }
 
-/// 明るさの設定 (おまかせ + 5 段階)。スライダーで段階 (1〜5 = -2〜2) を選び、横の「おまかせ」で切り替える。
+/// 明るさの設定 (おまかせ + 5 段階)。スライダーで段階 (-2〜+2) を選び、横の「おまかせ」で切り替える。
 /// おまかせの間はスライダーを薄くし、動かすとおまかせが外れる。
 /// 次に作曲する曲から効く (再生中の曲と、作曲済み・レンダリング中の次の曲は変わらない)
 fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Option<i8>>) -> View {
@@ -2444,13 +2444,13 @@ fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Opt
                 .gap(6.0)
                 .child(line("明るさ", 12.0).flex_none())
                 .child(help(
-                    "次に作曲する曲の明るさ (長調・短調への寄せ方)。1 = とても暗い 〜 5 = とても明るい。おまかせは曲ごとに選ぶ。作曲済み・レンダリング中の次の曲には効かない",
+                    "次に作曲する曲の明るさ (長調・短調への寄せ方)。-2 = とても暗い 〜 +2 = とても明るい。おまかせは曲ごとに選ぶ。作曲済み・レンダリング中の次の曲には効かない",
                     false,
                 ))
                 .child(level)
                 .child(
                     line(
-                        move || mood.get().map_or("おまかせ".into(), |m| (m + 3).to_string()),
+                        move || mood.get().map_or("おまかせ".into(), |m| if m == 0 { "0".into() } else { format!("{m:+}") }),
                         12.0,
                     )
                     .w(48.0)
@@ -4257,7 +4257,7 @@ mod tests {
         click_at(&mut ui, x, y, Modifiers::default());
         assert_eq!(sent(&rx), vec![Command::SetSupply(all(Some(0)))]);
         let _ = ui.paint(Instant::now());
-        assert!(has_text("3"));
+        assert!(has_text("0"));
         let (x, y) = auto_box();
         click_at(&mut ui, x, y, Modifiers::default());
         assert_eq!(sent(&rx), vec![Command::SetSupply(all(None))]);
