@@ -5,8 +5,8 @@ use crate::compose::*;
 use crate::score::Token;
 use std::collections::BTreeSet;
 
-/// アウトロと曲全体の小節数が 4 の倍数で、終わりの合図 (クラッシュの最後の 1 発) がアウトロの次の小節の頭
-/// (4 小節の塊の頭) に来る (docs/endings.md 4.1)
+/// アウトロの小節数が 4 の倍数で、曲はその後ろに終わりの小節 (`ending::TAIL`) だけ続き、終わりの合図 (クラッシュの
+/// 最後の 1 発) がアウトロの次の小節の頭 (4 小節の塊の頭) に来る (docs/endings.md 4.1)
 #[test]
 fn outro_ends_on_phrase() {
     for g in GENRES {
@@ -16,7 +16,7 @@ fn outro_ends_on_phrase() {
             let next = o.at + o.bars;
             assert_eq!(o.kind, SectionKind::Outro, "{g:?} {seed}");
             assert_eq!(o.bars % 4, 0, "{g:?} {seed}: アウトロ {} 小節", o.bars);
-            assert_eq!(s.bars % 4, 0, "{g:?} {seed}: 曲 {} 小節", s.bars);
+            assert_eq!(next % 4, 1, "{g:?} {seed}: アウトロの次の小節 {next}");
             assert_eq!(s.bars, next - 1 + ending::TAIL, "{g:?} {seed}");
             let hit = s
                 .tracks
@@ -123,7 +123,6 @@ fn four_bar_grid() {
         for seed in SEEDS.iter().copied().chain(100..120) {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} {seed}");
-            assert_eq!(s.bars % 4, 0, "{id}: 全体 {} 小節", s.bars);
             // アウトロの終わりの小節 (その後ろは終わりの合図と余韻の ending::TAIL 小節)
             let end = s.bars - ending::TAIL;
             assert_eq!(end % 8, 0, "{id}: アウトロの終わり {end} 小節");
