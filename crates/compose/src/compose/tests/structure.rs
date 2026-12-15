@@ -437,16 +437,8 @@ fn intro_outro_kinds() {
 /// (テンポ差による音程のずれを半音に丸めて含める)
 #[test]
 fn follows_previous_song() {
-    let class = |k: &KeyChange| {
-        let iv = k.scale.intervals();
-        (k.root.midi
-            + if iv.contains(&3) && !iv.contains(&4) {
-                3
-            } else {
-                0
-            })
-        .rem_euclid(12)
-    };
+    // 相対長調の主音 (フリギアは +8・リディアは +7。作曲側・DJ と同じ [`class_offset`])
+    let class = |k: &KeyChange| (k.root.midi + class_offset(k.scale)).rem_euclid(12);
     let mut prev = generate(Genre::PianoHouse, 1, &Options::default());
     for i in 0..30u64 {
         let after = After::of(&prev);
