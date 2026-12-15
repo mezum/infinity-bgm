@@ -159,7 +159,9 @@ fn four_bar_grid() {
                         // ディレイの投げとギャップ (セクションの最後の小節) のオートメーションは小節単位。
                         // ダブステップのコードの飛ばし (`dub_throw_*`) は 4 小節の区切りの最後の小節の後半で上げ、
                         // 次の区切りの頭 (格子の上) の hold で戻す 4 小節目の中の装飾
+                        // リバーブスロー (`throw_*`、transition::throws) はドロップの最後の 1 音の頭から次のセクションの 1 小節目まで
                         let throw = p.clip == "delay_throw"
+                            || p.clip.starts_with("throw_")
                             || (p.clip.starts_with("dub_throw_") && on_grid(at + 4.0));
                         if !throw && !p.clip.starts_with("gap_") && !on_grid(at) {
                             bad.push(format!("{id}: {} の {param} が {:?}", t.name, p.at));
@@ -867,12 +869,17 @@ fn setup_percussion_and_bass() {
                 let ok = PERC.contains(&name)
                     || name.starts_with("rev_")
                     || name == "uplift"
+                    // 空いている境界の短いスイープ (transition::space) も小節頭へ向けた吸い込み
+                    || name == "riser_short"
                     // 主旋律の層 (lead_oct など) は lead のアウフタクトをそのまま写す
                     || ((matches!(name, "lead" | "riff" | "keys" | "vox") || name.starts_with("lead_"))
                         && ev.iter().all(|&b| b >= 28.0));
                 if !ok {
                     bad.push(format!("{g:?} {seed}: {name} {:?}", &ev[..ev.len().min(4)]));
-                } else if !PERC.contains(&name) && !name.starts_with("rev_") && name != "uplift" {
+                } else if !PERC.contains(&name)
+                    && !name.starts_with("rev_")
+                    && !matches!(name, "uplift" | "riser_short")
+                {
                     pickups += 1;
                 }
             }

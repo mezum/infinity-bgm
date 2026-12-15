@@ -14,6 +14,7 @@ use super::{
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{duck, fx, sidechain, step};
+use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -286,6 +287,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -885,3 +887,15 @@ fn mixed(b: &mut Builder, p: &Plan) {
         }
     }
 }
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 多めの土台 (`SPACE_BUSY`)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[
+        (Part::Intro, 0.4),
+        (Part::Verse, 0.4),
+        (Part::Outro, 0.4),
+        (Part::Build, 0.4),
+        (Part::Break, 0.4),
+    ],
+    ..SPACE_BUSY
+};

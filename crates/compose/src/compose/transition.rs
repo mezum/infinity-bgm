@@ -878,7 +878,7 @@ pub(crate) struct SpaceDef {
     pub(crate) down: &'static [(Fx, f64)],
     /// 既存の短いリバースシンバル (2・4 拍。ドロップの頭と転調の予兆以外) を `up` の別の型に替える確率 (rev_crash への偏りを減らす)
     pub(crate) swap: f64,
-    /// スロー: ドロップの終わりで、主旋律の最後の 1 音にだけディレイを深く掛ける確率 ([`throws`])
+    /// スロー: ドロップの終わりで、主旋律の最後の 1 音にだけリバーブを深く掛ける確率 ([`throws`])
     pub(crate) throw: f64,
 }
 
@@ -991,15 +991,19 @@ pub(super) fn space(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// スローのディレイの値 (mix, feedback) と、次のセクションに入ってから戻すまでの拍
-const THROW: (f32, f32) = (0.5, 0.6);
+/// スローのリバーブの mix と、次のセクションに入ってから戻し始めるまでの拍
+const THROW: f32 = 0.5;
 const THROW_HOLD: f64 = 4.0;
+/// スローの後で元の値に戻す長さ (拍。尾を急に切らない)
+const THROW_BACK: f64 = 2.0;
 
-/// スロー ([`SpaceDef::throw`]): ドロップの終わり (次がヴァース・ブレイク・アウトロ) で、主旋律 (lead、無ければ他の旋律の
-/// トラック) の最後の 1 音が最後の 1 小節に始まり、その後 次のセクションの 1 小節目まで鳴らないとき、その音の頭から
-/// ディレイの mix・feedback を上げ、次のセクションの 1 小節目の終わりで元の値に戻す (オートメーションだけ。プラグインは
-/// 今のまま)。ディレイの無いトラック・既にディレイのオートメーションがあるトラックには置かない。譜面にしてから呼ぶ
-/// (音の位置は譜面にしないと決まらない)。乱数は専用の系列
+/// スロー ([`SpaceDef::throw`]、リバーブスロー): ドロップの終わり (次がヴァース・ブレイク・アウトロ) で、主旋律 (lead、無ければ
+/// 他の旋律のトラック) の最後の 1 音が最後の 1 小節に始まり、その後 次のセクションの 1 小節目まで鳴らないとき、その音の頭から
+/// リバーブの mix を上げ、次のセクションの 1 小節目の終わりから 2 拍で元の値に戻す (オートメーションだけ。プラグインは今のまま。
+/// リバーブの入力は常に直接音なので、上げている間に聞こえる残響はほぼ最後の 1 音の尾)。ディレイは既にドロップの最後の 2 拍で
+/// 投げている (`dance_section` の `delay_throw`) ので重ねない。前後は既存のオートメーションの線に繋ぐ。リバーブの無いトラックと、
+/// スローの間に既存のリバーブの mix の点があるトラックには置かない。譜面にしてから呼ぶ (音の位置は譜面にしないと決まらない)。
+/// 乱数は専用の系列
 pub(super) fn throws(s: &mut crate::score::Score, p: &Plan) {
     use crate::fx::FxSpec;
     let Some(d) = p.genre.space else {
@@ -1019,19 +1023,12 @@ pub(super) fn throws(s: &mut crate::score::Score, p: &Plan) {
                 continue;
             };
             let t = &s.tracks[ti];
-            let Some(dl) = t.fx.iter().find_map(|f| match f {
-                FxSpec::Delay(x) => Some(x.clone()),
+            let Some(rv) = t.fx.iter().find_map(|f| match f {
+                FxSpec::Reverb(x) => Some(x.clone()),
                 _ => None,
             }) else {
                 continue;
             };
-            if t.clips.iter().any(|pl| {
-                pl.param
-                    .as_deref()
-                    .is_some_and(|x| x.starts_with("fx.delay"))
-            }) {
-                continue;
-            }
             let ev = super::stats::expand(s, name);
             let Some(t0) = ev
                 .iter()
@@ -1048,22 +1045,36 @@ pub(super) fn throws(s: &mut crate::score::Score, p: &Plan) {
                 continue;
             }
             let len = edge + THROW_HOLD - t0;
+            let end = t0 + len + THROW_BACK;
+            let params = [("fx.reverb.mix", THROW, rv.mix)];
+            // 既存のオートメーションの点がスローの間にあれば置かない (動きを壊さない)
+            let lanes: Vec<_> = params.iter().map(|x| lane(s, ti, x.0)).collect();
+            if lanes
+                .iter()
+                .flatten()
+                .any(|&(x, _, _)| x > t0 - 1e-9 && x < end + 1e-9)
+            {
+                continue;
+            }
             let at = Pos {
                 bar: (t0 / 4.0) as u32 + 1,
                 beat: t0 % 4.0 + 1.0,
             };
-            for (param, hi, lo) in [
-                ("fx.delay.mix", THROW.0.max(dl.mix), dl.mix),
-                ("fx.delay.feedback", THROW.1.max(dl.feedback), dl.feedback),
-            ] {
-                let clip = format!("throw_{hi}_{lo}_{len}");
+            for ((param, hi, base), pts) in params.into_iter().zip(&lanes) {
+                // 前後の値は既存のオートメーションの値 (無ければチェーンの値)。頭は段差で上げ、終わりは元の線に戻す
+                let (v0, v1) = (
+                    lane_at(pts, t0).unwrap_or(base),
+                    lane_at(pts, end).unwrap_or(base),
+                );
+                let hi = hi.max(v0);
+                let clip = format!("throw_{v0}_{hi}_{v1}_{len}");
                 s.clips.entry(clip.clone()).or_insert_with(|| Clip {
                     pickup: 0.0,
                     notes: None,
                     env: Some(
                         crate::score::Envelope::parse(&format!(
-                            "0={hi} {len}={hi} {}={lo}",
-                            len + 0.5
+                            "0={v0} 0={hi} {len}={hi} {}={v1}",
+                            len + THROW_BACK
                         ))
                         .unwrap(),
                     ),
@@ -1084,3 +1095,76 @@ pub(super) fn throws(s: &mut crate::score::Score, p: &Plan) {
         }
     }
 }
+
+/// トラック `ti` の `param` のオートメーションの点 (拍, 値, 次の点まで指数か)。描画のレーンと同じく配置をまたいで時刻順に並べる
+fn lane(s: &crate::score::Score, ti: usize, param: &str) -> Vec<(f64, f32, bool)> {
+    let mut pts = vec![];
+    for pl in &s.tracks[ti].clips {
+        if pl.param.as_deref() != Some(param) {
+            continue;
+        }
+        let c = &s.clips[&pl.clip];
+        let Some(env) = &c.env else {
+            continue;
+        };
+        for k in 0..pl.loops {
+            let base = super::beat_of(pl.at) + k as f64 * c.body_len() - c.pickup;
+            pts.extend(
+                env.0
+                    .iter()
+                    .map(|&(b, v)| (base + b, v, c.curve == Curve::Exp)),
+            );
+        }
+    }
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    pts
+}
+
+/// 点の列の `x` 拍での値 (描画の `Lane::value` と同じ補間)。最初の点より前は None
+fn lane_at(pts: &[(f64, f32, bool)], x: f64) -> Option<f32> {
+    let i = pts.iter().rposition(|p| p.0 <= x)?;
+    let (x0, v0, exp) = pts[i];
+    let Some(&(x1, v1, _)) = pts.get(i + 1) else {
+        return Some(v0);
+    };
+    let r = ((x - x0) / (x1 - x0)) as f32;
+    Some(if exp {
+        v0 * (v1 / v0).powf(r)
+    } else {
+        v0 + (v1 - v0) * r
+    })
+}
+
+/// 空いている境界の FX の値の土台: 控えめ (ハウス・テクノ系。FX なしの境界 30〜40% を目安)
+pub(crate) const SPACE_CALM: SpaceDef = SpaceDef {
+    at: &[(Part::Verse, 0.1), (Part::Outro, 0.1)],
+    up: &[
+        (Fx::RiserShort, 1.5),
+        (Fx::RevClap, 1.0),
+        (Fx::RevKick, 0.5),
+        (Fx::RevCrash, 0.5),
+    ],
+    down: &[(Fx::FallShort, 1.5), (Fx::Downlift, 1.0)],
+    swap: 0.4,
+    throw: 0.5,
+};
+
+/// 空いている境界の FX の値の土台: 多め (トランス・ハード系・big room。FX なしの境界 10〜20% を目安)
+pub(crate) const SPACE_BUSY: SpaceDef = SpaceDef {
+    at: &[
+        (Part::Intro, 0.3),
+        (Part::Verse, 0.3),
+        (Part::Outro, 0.3),
+        (Part::Build, 0.3),
+        (Part::Break, 0.3),
+    ],
+    up: &[
+        (Fx::RiserShort, 1.5),
+        (Fx::Uplift, 1.0),
+        (Fx::RevClap, 1.0),
+        (Fx::RevCrash, 0.5),
+    ],
+    down: &[(Fx::Downlift, 1.0), (Fx::FallShort, 1.0), (Fx::Impact, 0.5)],
+    swap: 0.3,
+    throw: 0.6,
+};
