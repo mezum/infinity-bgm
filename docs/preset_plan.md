@@ -261,7 +261,7 @@ A = 計測で 100% か 60% 以上 / 慣習で欠けている核の音、B = 1 �
 | B | `prog` | proghouse (今 house と共有) | house より丸く低いキック・柔らかいクラップ | 可 |
 | B | `hardtechno` | peaktime の一部、(予定) hard techno・acid techno | 歪んだ短いキック・金属的なハット | 可 (近似) |
 | B | bigroom ← `hard` の横展開 | bigroom (big room 寄りの曲) | sound_design.md「ハードスタイル」の提案 | 可 (キットの候補の仕組みが要る) |
-| C **済** | `808` | acid house・future bass、(予定) trap | 長いサイン + 歪みのキック (ベースを兼ねる)・808 のスネア / クラップ / カウベル | キックの値で近似可。808 のベース (音程の滑り) は 4.3 のピッチベンド (4.2.2) |
+| C **済** | `808` | acid house・future bass・trap | 長いサイン + 歪みのキック (ベースを兼ねる)・808 のスネア / クラップ / カウベル | キックの値で近似可。808 のベース (音程の滑り) は 4.3 のピッチベンド (4.2.2) |
 | C | `909` 寄りの別案 | pianohouse・deephouse・(予定) acid house・tech house・detroit techno | 909 のハットの金属の比・クラップの前打ち違い | 可 |
 
 [事実] キットの値を変えると手書きの譜面 (`examples/*.yaml` のうちそのキットを使うもの) の音が変わるので、既存のキットは変えずに新しい名前で足す
