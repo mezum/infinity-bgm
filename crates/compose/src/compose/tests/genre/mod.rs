@@ -15,6 +15,7 @@ mod euphoric;
 mod eurobeat;
 mod french_house;
 mod future_house;
+mod gabber;
 mod happy_hardcore;
 mod jcore;
 mod melodicdubstep;
@@ -66,6 +67,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::FutureHouse, future_house::LIMITS),
     (Genre::FrenchHouse, french_house::LIMITS),
     (Genre::Rawstyle, rawstyle::LIMITS),
+    (Genre::Gabber, gabber::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)
