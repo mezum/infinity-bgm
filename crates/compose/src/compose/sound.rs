@@ -1128,6 +1128,27 @@ fn fx_tracks(b: &mut Builder, g: &'static GenreDef, bpm: f64) {
         ],
         none,
     );
+    // 空いている境界の短いスイープ (transition::space。値の無いジャンルはトラックも作らない): バンドパスのノイズの掃引を
+    // 5 度上げて (600 Hz〜12 kHz) 1 小節で。リバーブの代わりにディレイの尾 (1 曲のリバーブの本数を増やさない)
+    if g.space.is_some() {
+        for (name, kind, time) in [
+            ("riser_short", DrumKind::Riser, 0.5),
+            ("fall_short", DrumKind::Fall, 0.75),
+        ] {
+            b.track(
+                name,
+                drum(kind, |d| d.tune = 7.0),
+                0.1,
+                0.0,
+                vec![
+                    fx!(Eq { hp: 400.0 }),
+                    tail(time, 0.25),
+                    fx!(Width { amount: 1.4 }),
+                ],
+                none,
+            );
+        }
+    }
     // 展開の直前の合いの手 (transition::orch_fills) の音 (無いジャンルは合いの手も無い)
     if let Some(f) = g.hooks.orch {
         f(b);
@@ -2604,7 +2625,7 @@ pub(super) fn stereo(b: &mut Builder, p: &Plan) {
                 None
             }
             "riser" | "downlift" | "uplift" | "fall" | "rev_crash" | "impact" | "chime_up"
-            | "chime_down" => {
+            | "chime_down" | "riser_short" | "fall_short" => {
                 // 2 小節で左右を 1 往復 (拍に同期)
                 fx.push(fx!(Autopan {
                     period: 8.0,
