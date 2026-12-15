@@ -142,12 +142,44 @@ pub(super) fn setup_bass(b: &mut Builder, p: &Plan) {
     });
     // 次のセクションの頭にベースが無いとき (今の型には無い) は従来のジャンルの定番
     let fallback = p.genre.rhythm.setup_bass;
-    let &(pat, text, _, fill) = BASS
-        .iter()
-        .find(|x| Some(x.0) == head.as_deref())
-        .or_else(|| BASS.iter().find(|x| x.0 == fallback))
-        .unwrap();
-    let clip = b.notes(&format!("{pat}_setup"), &tonic_only(text));
+    // 次のセクションの頭が `BASS` の表に無い、ジャンルが曲ごとに作るパターン (acid house の 303 のライン) なら、その clip を
+    // 最初の 1 小節を主音とオクターブだけにする (セットアップは 1 小節の型で置く。スライドは外す: 同じ高さに揃えると
+    // タイで 1 音に繋がる。4 小節版の型は無い)。表のパターンを使うジャンルは今までどおり
+    let own = head
+        .as_deref()
+        .filter(|h| BASS.iter().all(|x| x.0 != *h))
+        .and_then(|h| {
+            let seq = b.clips.get(h)?.notes.as_ref()?;
+            let mut t = 0.0;
+            let bar: Vec<_> = seq
+                .0
+                .iter()
+                .filter(|x| !matches!(x, crate::score::Token::Bar))
+                .take_while(|x| {
+                    let start = t;
+                    t += match x {
+                        crate::score::Token::Note { dur, .. }
+                        | crate::score::Token::Rest { dur } => *dur,
+                        crate::score::Token::Bar => 0.0,
+                    };
+                    start < 4.0 - 1e-9
+                })
+                .cloned()
+                .collect();
+            Some((h.to_string(), crate::score::NoteSeq(bar).to_string()))
+        });
+    let (pat, text, fill) = match &own {
+        Some((h, t)) => (h.as_str(), tonic_only(t).replace('~', ""), None),
+        None => {
+            let &(pat, text, _, fill) = BASS
+                .iter()
+                .find(|x| Some(x.0) == head.as_deref())
+                .or_else(|| BASS.iter().find(|x| x.0 == fallback))
+                .unwrap();
+            (pat, tonic_only(text), fill)
+        }
+    };
+    let clip = b.notes(&format!("{pat}_setup"), &text);
     let (n, last) = (s.bars, s.end() - 1);
     let a = match p.setup_bass {
         SetupBass::Half => s.at + n / 2,
