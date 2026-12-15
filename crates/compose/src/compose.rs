@@ -139,7 +139,13 @@ impl After {
     pub fn of(s: &Score) -> After {
         let k = s.key.last().unwrap();
         let mut bars = bar_masks(s);
-        let n = bars.len();
+        // 最後のセクション (アウトロ) の終わりまで (その後ろの終わりの小節は次の曲と重ならない)
+        let n = s
+            .sections
+            .last()
+            .map_or(bars.len(), |x| (x.at + x.bars - 1) as usize)
+            .min(bars.len());
+        bars.truncate(n);
         bars = if n >= 16 {
             bars.split_off(n - 16)
         } else {
@@ -1444,16 +1450,17 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
             v = (0..n)
                 .map(|i| if i / 2 % 2 == 0 { "1" } else { rel }.into())
                 .collect();
+            // 終止の I はアウトロの次の小節 (終わりの小節 ending::TAIL。譜面を書くときに主和音を置く)
             let k = v.len();
-            if genre.family == Family::Chip && !minor && k >= 3 {
-                // マリオ終止 (bVI - bVII - I)
-                v[k - 3] = "6b(maj)".into();
-                v[k - 2] = "7b(maj)".into();
-            }
             v[k - 1] = "1".into();
+            if genre.family == Family::Chip && !minor && k >= 2 {
+                // マリオ終止 (bVI - bVII - I)
+                v[k - 2] = "6b(maj)".into();
+                v[k - 1] = "7b(maj)".into();
+            }
             if outro == ending::OutroKind::Cadence && (genre.family != Family::Chip || minor) {
-                // キメの小節は IV-V (短調は iv-V) で、最後の小節の I へ終止する
-                v[k - 2] = if minor { "4 5(maj)" } else { "4 5" }.into();
+                // キメの小節 (アウトロの最後の小節) は IV-V (短調は iv-V) で、次の小節の I へ終止する
+                v[k - 1] = if minor { "4 5(maj)" } else { "4 5" }.into();
             }
             // リディアの IV は減三和音なので II にする (他のスケールでは何もしない)
             harmony::no_dim(scale, &mut v);
@@ -4765,12 +4772,17 @@ impl Builder {
                 bar = to;
             }
         }
+        // 終わりの小節 (アウトロの次の小節から ending::TAIL 小節。合図の 1 発と余韻) は主和音
+        chords.push(ChordProg {
+            at: p.bars + 1,
+            prog: ChordBars::parse(&vec!["1"; ending::TAIL as usize].join(" | ")).unwrap(),
+        });
         Score {
             title: p.title.clone(),
             genre: p.genre.id,
             seed: p.seed,
             mood: None,
-            bars: p.bars,
+            bars: p.bars + ending::TAIL,
             tempo: vec![TempoChange {
                 at: Pos::START,
                 bpm: p.bpm,

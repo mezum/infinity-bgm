@@ -2968,13 +2968,13 @@ pub(super) struct StepUse {
 pub(super) fn step_use(s: &crate::score::Score) -> StepUse {
     use crate::score::{Instrument, SectionKind};
     use crate::synth::ModSrc;
-    // 掛ける区間: ドロップと、曲の後半に始まるビルド (拍)
+    // 掛ける区間: ドロップと、曲の後半に始まるビルド (拍)。後半はアウトロの終わりまでで数える (後ろの終わりの小節を除く)
+    let bars = s.bars - crate::compose::ending::TAIL;
     let spans: Vec<(f64, f64)> = s
         .sections
         .iter()
         .filter(|x| {
-            x.kind == SectionKind::Drop
-                || (x.kind == SectionKind::Build && (x.at - 1) * 2 >= s.bars)
+            x.kind == SectionKind::Drop || (x.kind == SectionKind::Build && (x.at - 1) * 2 >= bars)
         })
         .map(|x| ((x.at - 1) as f64 * 4.0, (x.at - 1 + x.bars) as f64 * 4.0))
         .collect();

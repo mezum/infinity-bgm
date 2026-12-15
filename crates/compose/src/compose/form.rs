@@ -168,7 +168,10 @@ pub(crate) enum Valley {
 /// テンポ `bpm` で 2:00〜5:00 に収まり、ドロップ (サビ) が 4 回まで・曲の半分までの構成を作る
 /// (引き直し 60 回で収まらなければ 3:00 に最も近いもの)
 pub(super) fn generate(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> (Arc, Vec<Spec>) {
-    let dur = |f: &[Spec]| f.iter().map(|x| x.1).sum::<u32>() as f64 * 240.0 / bpm;
+    // 長さはアウトロの後ろの終わりの小節 (ending::TAIL) も含める
+    let dur = |f: &[Spec]| {
+        (f.iter().map(|x| x.1).sum::<u32>() + super::ending::TAIL) as f64 * 240.0 / bpm
+    };
     let mut best: Option<(Arc, Vec<Spec>)> = None;
     for _ in 0..60 {
         let (arc, f) = match (g.family, g.form.shape) {
