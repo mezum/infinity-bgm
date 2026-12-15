@@ -360,7 +360,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 
 | オプション | 説明 |
 |---|---|
-| `--genre` | `synthwave` (`outrun`・`retrowave` も可) / `nudisco` (`nu-disco`・`disco` も可) / `deephouse` (`deep-house` も可) / `pianohouse` (`piano-house` も可) / `peaktime` (`peak-time` も可) / `uplifting` / `melodicdubstep` (`melodic-dubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `bigroom` (`big-room` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `proghouse` (`progressive`・`progressive-house`・`prog-house` も可) / `euphoric` / `jcore` (`j-core` も可) / `electro-house` (`electrohouse` も可) / `tech-house` (`techhouse` も可) / `happy-hardcore` (`happyhardcore` も可) / `acid-techno` (`acidtechno` も可) / `future-house` (`futurehouse` も可) / `french-house` (`frenchhouse`・`filter-house` も可) / `rawstyle` / `future-bass` (`futurebass` も可) / `hard-techno` (`hardtechno` も可) / `acid-house` (`acidhouse` も可) / `gabber` / `detroit-techno` (`detroittechno` も可) / `minimal-techno` (`minimaltechno` も可)。省略時はシードから選ぶ |
+| `--genre` | `synthwave` (`outrun`・`retrowave` も可) / `nudisco` (`nu-disco`・`disco` も可) / `deephouse` (`deep-house` も可) / `pianohouse` (`piano-house` も可) / `peaktime` (`peak-time` も可) / `uplifting` / `melodicdubstep` (`melodic-dubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `bigroom` (`big-room` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `proghouse` (`progressive`・`progressive-house`・`prog-house` も可) / `euphoric` / `jcore` (`j-core` も可) / `electro-house` (`electrohouse` も可) / `tech-house` (`techhouse` も可) / `happy-hardcore` (`happyhardcore` も可) / `acid-techno` (`acidtechno` も可) / `future-house` (`futurehouse` も可) / `french-house` (`frenchhouse`・`filter-house` も可) / `rawstyle` / `future-bass` (`futurebass` も可) / `hard-techno` (`hardtechno` も可) / `acid-house` (`acidhouse` も可) / `gabber` / `detroit-techno` (`detroittechno` も可) / `trap` (`edm-trap` も可) / `minimal-techno` (`minimaltechno` も可)。省略時はシードから選ぶ |
 | `--seed N` | 乱数シード。同じジャンル・シード・オプションからは常に同じ曲になる。省略時は時刻から決めて表示する |
 | `--bpm N` | テンポを固定する。省略時はジャンルごとの範囲 (下の「ジャンル別のパラメータ」) から中央寄りに選ぶ。範囲外の値は注意を出してそのまま使う |
 | `--title T` | 曲名。省略時は曲ができてから自動で付ける (下の「曲名の決め方」) |
@@ -998,6 +998,7 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 | `break` | ブレイクビーツ: タイトで短いキック (55 Hz)、高めの胴で短いノイズの明るいスネア (ゴーストノート向き)、乾いた短いハット |
 | `hardcore` | ハードコア (happy / UK hardcore): `gabber` の変種。終点 56 Hz、歪みを半分にして尾を短く (-20 dB まで約 0.18 秒。8 分裏のベースの前に落ちる)、明るいクラップとハット |
 | `raw` | ロウスタイル: `hard` の変種。終点 48 Hz、掃引を大きく速く、胴を hard の倍近く歪ませて尾を長く (-20 dB まで約 0.34 秒、音程の残る尾)、乾いて短く高いクラップ、明るいハット |
+| `808` | TR-808 風: 低い正弦波の長い尾のキック (50 Hz、音程の落ちは短く浅い、クリック弱め、歪みはごく軽い。120 Hz 未満 -20 dB まで約 0.65 秒。`decay` で縮める)、短い胴 + 明るいノイズのスネア、4 発 + 余韻のクラップ、金属的で細いハット (6 本の矩形波が主)、丸いタム |
 
 キットごとの数値は `crates/core/src/synth.rs` の `builtin_kit`。キットは basic と同じ種類で RMS ±5 dB 以内 (タムは ±7 dB) に揃えてある (テスト `new_sounds_sane`)。`kit` / `reverse` を書かない譜面は、クラップ以外は従来と同じ PCM になる。クラップはどのキットでも前打ちのバーストを拍の前に置き、主バースト (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンを前打ちの長さだけ早める。譜面上は拍の上のまま、曲頭では前打ちを切り詰める)。拍からの位置の計測は [docs/sound_design.md](docs/sound_design.md)。
 

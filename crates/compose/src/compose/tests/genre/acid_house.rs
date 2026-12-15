@@ -128,3 +128,50 @@ fn acid_house_shape() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// キット 808 (docs/genres/acid-house.md): 各部品の 1 発の RMS が basic と ±5 dB (タムは ±7)、キックは bigroom より尾が長く
+/// (120 Hz 未満 -20 dB まで)、音程の落ちが速く (基音が 100 ms の値の 1.2 倍に下がるまで)、歪みが軽い (2 kHz 以上が bigroom より 10 dB 以上少ない)
+#[test]
+fn kit_808_parts() {
+    let hit = |kind: &str, kit: &str| {
+        let inst = format!("{{type: drum, kind: {kind}, kit: {kit}}}");
+        super::super::common::render_one(&inst, "{ notes: \"x:1\" }", "1", "none", 2).pcm
+    };
+    let mut bad = vec![];
+    for kind in [
+        "kick", "snare", "clap", "hat", "open_hat", "tom", "crash", "ride",
+    ] {
+        let x = hit(kind, "808");
+        let rms_db = super::super::common::rms_db;
+        let (r, rb) = (rms_db(&x), rms_db(&hit(kind, "basic")));
+        println!("{kind}: RMS {r:.1} (basic {rb:.1})");
+        let lim = if kind == "tom" { 7.0 } else { 5.0 };
+        if !x.iter().all(|v| v.is_finite()) || (r - rb).abs() > lim {
+            bad.push(format!("キット 808 の {kind}: RMS {r:.1} (basic {rb:.1})"));
+        }
+    }
+    let kick = |kit: &str| {
+        let pcm = hit("kick", kit);
+        let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+        kick_feats(&mono)
+    };
+    let (k, big) = (kick("808"), kick("bigroom"));
+    println!(
+        "キック 808 余韻 {:.0} ms・落ち {:.0} ms・クレスト {:.1} dB・帯域 {:?} / bigroom {:.0}・{:.0}・{:.1}・{:?}",
+        k.low_t20,
+        k.fall_ms,
+        k.crest,
+        k.bands.map(|v| (v * 10.0).round() / 10.0),
+        big.low_t20,
+        big.fall_ms,
+        big.crest,
+        big.bands.map(|v| (v * 10.0).round() / 10.0),
+    );
+    if k.low_t20 <= big.low_t20 || k.fall_ms >= big.fall_ms || k.bands[4] > big.bands[4] - 10.0 {
+        bad.push(format!(
+            "余韻 {:.0} (bigroom {:.0})・落ち {:.0} ({:.0})・2 kHz 以上 {:.1} ({:.1})",
+            k.low_t20, big.low_t20, k.fall_ms, big.fall_ms, k.bands[4], big.bands[4]
+        ));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

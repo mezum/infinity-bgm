@@ -52,6 +52,7 @@ pub(crate) mod psytrance;
 pub(crate) mod rawstyle;
 pub(crate) mod synthwave;
 pub(crate) mod tech_house;
+mod trap;
 mod uplifting;
 
 /// 組み込みのジャンル (作曲の中の分岐に使う)。enum の番号は乱数の種に混ぜている (`mixed_seed`) ので、
@@ -84,6 +85,7 @@ pub enum Genre {
     AcidHouse,
     Gabber,
     DetroitTechno,
+    Trap,
     MinimalTechno,
 }
 
@@ -306,7 +308,7 @@ impl Hooks {
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
 /// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
-const BUILTIN: [GenreDef; 27] = [
+const BUILTIN: [GenreDef; 28] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
@@ -334,6 +336,7 @@ const BUILTIN: [GenreDef; 27] = [
     acid_house::DEF,
     gabber::DEF,
     detroit_techno::DEF,
+    trap::DEF,
     minimal_techno::DEF,
 ];
 
@@ -460,7 +463,13 @@ mod tests {
         };
         assert_eq!(
             ids(Group::Bass),
-            ["bigroom", "melodicdubstep", "electro-house", "future-bass"]
+            [
+                "bigroom",
+                "melodicdubstep",
+                "electro-house",
+                "future-bass",
+                "trap"
+            ]
         );
         assert!(BUILTIN_DEFS.iter().all(|d| d.group != Group::Other));
     }

@@ -2,6 +2,7 @@
 //! (名前と指標の対応は docs/metrics.md)。回帰テストはここに置かない
 
 mod backing;
+mod bar_head;
 mod character;
 mod examples;
 mod expression;

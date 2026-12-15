@@ -29,4 +29,5 @@ mod genre {
     mod rawstyle;
     mod synthwave;
     mod tech_house;
+    mod trap;
 }

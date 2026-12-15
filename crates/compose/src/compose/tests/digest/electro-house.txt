@@ -13,7 +13,7 @@ impact 76056099609110aa
 keys 618f7c90c665a35d
 kick 20f4aec5c9ac85a0
 kick_sc 29800cabdaa0344b
-lead 2021c66fcd450502
+lead 8c5bbc3bd1436b0b
 lead2 d37566c298e84f11
 ohat 9dfd2578017fba57
 pad 34fd6cab094bcddb
