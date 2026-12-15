@@ -11,8 +11,8 @@ pub(super) const LIMITS: Limits = Limits {
 };
 
 /// ハッピーハードコアらしい形 (20 曲、docs/genres/happy-hardcore.md): 166〜176 BPM、2:00〜5:00、セットアップ 8 小節と
-/// 8 小節単位のセクション。fm4 を使わない (jcore との違い)。キットは hardcore で、キックは 4 つ打ちだけ (ブレイクビーツの
-/// 型を使わない)。サビ (ドロップ) のすべてにピアノのスタブ (chords) とスーパーソーのスタブ (stab) があり、最後のサビには
+/// 8 小節単位のセクション。fm4 を使わない (jcore との違い)。キットは hardcore で、キックは 4 つ打ちのまま (jcore の
+/// ブレイクビーツのキックの型を使わない。ブレイクビーツは上に重ねる層 `brk`: `happy_hardcore_source`)。サビ (ドロップ) のすべてにピアノのスタブ (chords) とスーパーソーのスタブ (stab) があり、最後のサビには
 /// アルペジオとリードもある。ブレイクのある曲が 7 割以上。同じ seed で同じ譜面、書き出し → 読み込みで同じ
 #[test]
 fn happy_hardcore_shape() {
@@ -185,6 +185,208 @@ fn happy_hardcore_parts() {
     );
     if h.low_t20 >= gb.low_t20 {
         bad.push(format!("余韻 {:.0} >= gabber {:.0}", h.low_t20, gb.low_t20));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 本場との照合の指標 (docs/genres/happy-hardcore.md 11 章)。30 曲の合計
+#[derive(Default)]
+struct Source {
+    /// 長調系の曲 / 曲数
+    major: u32,
+    songs: u32,
+    /// ヴァース・サビの小節 / そのうちブレイクビーツの層 (`brk`) が鳴る小節 / キックが 4 つ打ちの小節
+    groove_bars: u32,
+    brk_bars: u32,
+    four_bars: u32,
+    /// ヴァース・サビ・ブレイクの小節と、そのうちピアノのスタブ (`chords`) が鳴る小節
+    verse_bars: u32,
+    verse_pno: u32,
+    drop_bars: u32,
+    drop_pno: u32,
+    /// ピアノのスタブの発音: 拍の頭 / 8 分裏 / 16 分の裏
+    pno_on: [u32; 3],
+    /// ピアノの和音の小節ごとの音域 (最高音 - 最低音、半音) の合計と小節数
+    pno_span: u32,
+    pno_span_bars: u32,
+    /// ベースの発音: 拍の頭 / 8 分裏 / 16 分の裏
+    bass_on: [u32; 3],
+    /// サビの主旋律 (lead) の音数と小節数
+    lead_notes: u32,
+    lead_bars: u32,
+    /// ブレイクの数と小節数、鍵盤 (keys) の鳴るブレイク
+    breaks: u32,
+    break_bars: u32,
+    break_keys: u32,
+}
+
+impl Source {
+    fn add(&mut self, s: &crate::score::Score) {
+        use crate::score::SectionKind as K;
+        use std::collections::{HashMap, HashSet};
+        self.songs += 1;
+        self.major += (s.key[0].scale.semis(2) == 4) as u32;
+        let bars_of = |name: &str| -> HashSet<u32> {
+            crate::compose::stats::expand(s, name)
+                .iter()
+                .map(|e| (e.beat / 4.0) as u32 + 1)
+                .collect()
+        };
+        let (brk, pno, keys) = (bars_of("brk"), bars_of("chords"), bars_of("keys"));
+        let lead = crate::compose::stats::expand(s, "lead");
+        let mut kicks: HashMap<u32, Vec<f64>> = Default::default();
+        for e in crate::compose::stats::expand(s, "kick") {
+            kicks
+                .entry((e.beat / 4.0) as u32 + 1)
+                .or_default()
+                .push(e.beat % 4.0);
+        }
+        let pos = |b: f64| match ((b % 1.0) * 4.0).round() as u32 % 4 {
+            0 => 0,
+            2 => 1,
+            _ => 2,
+        };
+        let in_kind = |b: f64, k: &[K]| {
+            let bar = (b / 4.0) as u32 + 1;
+            s.sections
+                .iter()
+                .any(|x| k.contains(&x.kind) && (x.at..x.at + x.bars).contains(&bar))
+        };
+        let groove = [K::Verse, K::Drop];
+        let mut span: HashMap<u32, (i32, i32)> = Default::default();
+        for (b, _, v) in crate::compose::stats::chord_hits(s, "chords") {
+            if !in_kind(b, &groove) {
+                continue;
+            }
+            self.pno_on[pos(b)] += 1;
+            let e = span
+                .entry((b / 4.0) as u32 + 1)
+                .or_insert((i32::MAX, i32::MIN));
+            *e = (e.0.min(v[0]), e.1.max(*v.last().unwrap()));
+        }
+        for (lo, hi) in span.values() {
+            self.pno_span += (hi - lo) as u32;
+            self.pno_span_bars += 1;
+        }
+        for e in crate::compose::stats::expand(s, "bass") {
+            if in_kind(e.beat, &groove) {
+                self.bass_on[pos(e.beat)] += 1;
+            }
+        }
+        for x in &s.sections {
+            let r = x.at..x.at + x.bars;
+            match x.kind {
+                K::Verse => {
+                    self.verse_bars += x.bars;
+                    self.verse_pno += r.clone().filter(|b| pno.contains(b)).count() as u32;
+                }
+                K::Drop => {
+                    self.drop_bars += x.bars;
+                    self.drop_pno += r.clone().filter(|b| pno.contains(b)).count() as u32;
+                    self.lead_bars += x.bars;
+                    self.lead_notes += lead
+                        .iter()
+                        .filter(|e| r.contains(&((e.beat / 4.0) as u32 + 1)))
+                        .count() as u32;
+                }
+                K::Break => {
+                    self.breaks += 1;
+                    self.break_bars += x.bars;
+                    self.break_keys += r.clone().any(|b| keys.contains(&b)) as u32;
+                }
+                _ => {}
+            }
+            if groove.contains(&x.kind) {
+                for bar in r {
+                    self.groove_bars += 1;
+                    self.brk_bars += brk.contains(&bar) as u32;
+                    let k = kicks.get(&bar).map_or(&[][..], |v| v.as_slice());
+                    self.four_bars += (k.len() == 4 && k.iter().all(|b| b.fract() == 0.0)) as u32;
+                }
+            }
+        }
+    }
+
+    fn row(&self, name: &str) -> String {
+        let f = |a: u32, b: u32| a as f64 / b.max(1) as f64;
+        let on = |v: [u32; 3]| {
+            let t = v.iter().sum::<u32>();
+            format!("{:.2}/{:.2}/{:.2}", f(v[0], t), f(v[1], t), f(v[2], t))
+        };
+        format!(
+            "{name}: 長調系 {:.2} | 4 つ打ち {:.2} | ブレイクビーツの層 {:.2} | ピアノ ヴァース {:.2} サビ {:.2} | \
+             ピアノの発音 頭/8 分裏/16 分裏 {} | ピアノの音域 {:.1} 半音 | ベースの発音 {} | サビの主旋律 {:.1} 音/小節 | \
+             ブレイク {} 個 平均 {:.1} 小節 鍵盤 {:.2}",
+            f(self.major, self.songs),
+            f(self.four_bars, self.groove_bars),
+            f(self.brk_bars, self.groove_bars),
+            f(self.verse_pno, self.verse_bars),
+            f(self.drop_pno, self.drop_bars),
+            on(self.pno_on),
+            f(self.pno_span, self.pno_span_bars),
+            on(self.bass_on),
+            f(self.lead_notes, self.lead_bars),
+            self.breaks,
+            f(self.break_bars, self.breaks),
+            f(self.break_keys, self.breaks),
+        )
+    }
+}
+
+/// 本場との照合 (docs/genres/happy-hardcore.md 11 章、30 曲)。`--nocapture` で近いジャンルと同じ指標を出す。
+/// happy-hardcore: 4 つ打ちのキック (9 割以上) の上にブレイクビーツの層 (ヴァース・サビの小節の 45 % 以上。曲の 7 割に置く設計で実測 0.57)、長調系 8 割以上、
+/// ピアノのスタブがサビの 9 割・ヴァースの 7 割以上の小節で鳴り、発音の 6 割以上が拍の頭でない (裏・16 分の食い)、
+/// ベースは拍の頭に置かない (5 % 以下)。近いジャンルとは同じ指標で離れる: jcore はブレイクビーツでキックを替える
+/// (4 つ打ち 0.8 未満)、uk-hardcore・eurobeat・gabber はブレイクビーツの層が無く、ヴァースにピアノが無いか長調系が半分未満
+#[test]
+fn happy_hardcore_source() {
+    let gs = [
+        Genre::HappyHardcore,
+        Genre::UkHardcore,
+        Genre::JCore,
+        Genre::Eurobeat,
+        Genre::Gabber,
+    ];
+    let mut ms = vec![];
+    for g in gs {
+        let mut m = Source::default();
+        for seed in 1..=30 {
+            m.add(&generate(g, seed, &Options::default()));
+        }
+        println!("{}", m.row(&format!("{g:?}")));
+        ms.push(m);
+    }
+    let f = |a: u32, b: u32| a as f64 / b.max(1) as f64;
+    let h = &ms[0];
+    let mut bad = vec![];
+    let off = 1.0 - f(h.pno_on[0], h.pno_on.iter().sum());
+    let checks = [
+        ("4 つ打ち", f(h.four_bars, h.groove_bars) >= 0.9),
+        ("ブレイクビーツの層", f(h.brk_bars, h.groove_bars) >= 0.45),
+        ("長調系", f(h.major, h.songs) >= 0.8),
+        ("サビのピアノ", f(h.drop_pno, h.drop_bars) >= 0.9),
+        ("ヴァースのピアノ", f(h.verse_pno, h.verse_bars) >= 0.7),
+        ("ピアノの裏・食い", off >= 0.6),
+        (
+            "ベースの拍の頭",
+            f(h.bass_on[0], h.bass_on.iter().sum()) <= 0.05,
+        ),
+    ];
+    for (name, ok) in checks {
+        if !ok {
+            bad.push(format!("happy-hardcore の{name}"));
+        }
+    }
+    for (g, m) in gs.iter().zip(&ms).skip(1) {
+        let sep = if *g == Genre::JCore {
+            f(m.four_bars, m.groove_bars) < 0.8
+        } else {
+            f(m.brk_bars, m.groove_bars) < 0.05
+                && (f(m.verse_pno, m.verse_bars) < 0.2 || f(m.major, m.songs) < 0.5)
+        };
+        if !sep {
+            bad.push(format!("{g:?} と同じ指標で離れていない"));
+        }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
