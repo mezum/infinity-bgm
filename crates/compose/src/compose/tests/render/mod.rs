@@ -13,6 +13,7 @@ mod genre {
     mod euphoric;
     mod future_house;
     mod happy_hardcore;
+    mod hard_techno;
     mod jcore;
     mod melodicdubstep;
     mod nudisco;
