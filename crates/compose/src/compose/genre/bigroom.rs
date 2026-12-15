@@ -13,6 +13,7 @@ use crate::compose::sound::swap_inst;
 use crate::compose::sound::{BELL_LP, adsr, rave_orch, synth, vibrato};
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
+use crate::score::Score;
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
@@ -277,7 +278,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: None,
         mixed: None,
-        finish: None,
+        finish: Some(finish),
         verse: None,
         drop: Some(drop),
         build: None,
@@ -302,6 +303,18 @@ pub(super) const DEF: GenreDef = GenreDef {
 fn drop(b: &mut Builder, _p: &Plan, s: &Sec, _cb: Option<u32>) {
     let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
     t.clips.retain(|c| c.param.is_some() || c.at.bar != s.at);
+}
+
+/// 分けたサブベース (共通の `sound::bass` の `sub`。曲の 4 割で足す) の音量の倍率 (`finish`)
+const SUB_GAIN: f32 = 0.5;
+
+/// 分けたサブベースを 6 dB 下げる (`Hooks::finish`)。サブのサイン (音量 0.24) はミッドのベースより 7 dB ほど大きく、ミッドの
+/// ベースは 110 Hz の hp でもほとんど小さくならないので、サブのある曲だけ曲全体の RMS が 1.2〜1.3 dB 大きかった
+/// (曲ごとのばらつきのいちばん大きな原因。docs/loudness_sweep.md)
+fn finish(s: &mut Score, _: &Plan) {
+    if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "sub") {
+        t.volume *= SUB_GAIN;
+    }
 }
 
 /// 音色の型 (`SoundDef::classic`)
