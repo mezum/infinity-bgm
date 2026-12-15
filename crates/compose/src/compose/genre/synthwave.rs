@@ -42,7 +42,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     ],
     // リディアは使わない。暗い側は短調まで (フリギアの不穏さは合わない)
     mood_scales: &[Major, Mixolydian, Dorian, Minor],
-    master_volume: 1.0,
+    // 1.0 から上げた: パッドの幅を狭めて小さくなった分 (docs/loudness_sweep.md 3 章)
+    master_volume: 1.04,
     // 80 年代の懐かしさ (レトロ)・夜の都会・ネオン・時間
     themes: &[
         ("retro", 3.0),
@@ -288,7 +289,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: Some(verse_beat),
         arranged: None,
         mixed: None,
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: None,
         build: None,
@@ -313,6 +314,29 @@ pub(super) const DEF: GenreDef = GenreDef {
     peak_tension: 1.0,
     ..GenreDef::DEFAULT
 };
+
+/// パッドの幅 (`Width`)。共通のステレオの配置 (`sound::stereo`) がパッド・高域のパッドを 1.7 倍に広げるが、シンセウェーブの
+/// パッドは Juno 風のコーラス (左右逆相) とユニゾンですでに左右に広く、主旋律の出ている間は中央だけを下げる
+/// (`sound::balance`) ので、ほぼ左右の差だけになる。パッドの変種 (`sound::uppers`。音量 0.67〜1.42 倍) が大きい曲で
+/// モノラル化の落ち込みが 1.5 dB に届いた (seed 104)。パッドは 1.1 倍に、高域のパッドはこのファイルで書いた 1.5 倍に戻す
+/// (docs/loudness_sweep.md 3 章)
+const PAD_WIDTH: [(&str, f32); 2] = [("pad", 1.1), ("pad2", 1.5)];
+
+/// パッドの幅を戻す (`Hooks::finish`)
+fn finish(s: &mut crate::score::Score, _: &Plan) {
+    for (name, w) in PAD_WIDTH {
+        let fx = s
+            .tracks
+            .iter_mut()
+            .find(|t| t.name == name)
+            .map(|t| &mut t.fx);
+        if let Some(FxSpec::Width(x)) =
+            fx.and_then(|f| f.iter_mut().find(|f| matches!(f, FxSpec::Width(_))))
+        {
+            x.amount = w;
+        }
+    }
+}
 
 /// サビ (ドロップ) の主旋律: 8 分と 4 分が主の歌うような線。句末は長く伸ばす (リードのビブラートが掛かる)
 pub(crate) static SYNTHWAVE: Style = Style {

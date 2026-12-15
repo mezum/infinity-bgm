@@ -1,5 +1,5 @@
 (head) 2456dce2d6177eb7
-(master) 8b0893a264071ef6
+(master) 3621178cce92d8fa
 arp e3603c6450b456d5
 bass e93a4b98f21eaa1c
 chime_down 3bbd4bbe7c2cbe7b
@@ -21,8 +21,8 @@ lead_dbl 463ec4e6281a27a7
 lead_oct 7d9b21861bb67fdd
 lead_pluck b5b96278959bfe22
 ohat c03273ebd6bdfe29
-pad 50dda63ca82261c8
-pad2 e793b3fc27cab35b
+pad d53d559c4f544b42
+pad2 e6a148c956a4823d
 perc 1506075d837e52b1
 rev_clap 3d95cf901eca87e1
 rev_crash 1926758718ade8ef

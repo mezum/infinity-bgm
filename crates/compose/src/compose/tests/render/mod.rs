@@ -24,6 +24,7 @@ mod genre {
     mod minimal_techno;
     mod nudisco;
     mod peaktime;
+    mod pianohouse;
     mod proghouse;
     mod psytrance;
     mod rawstyle;
