@@ -27,4 +27,5 @@ mod genre {
     mod rawstyle;
     mod synthwave;
     mod tech_house;
+    mod uk_hardcore;
 }
