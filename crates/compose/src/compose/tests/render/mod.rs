@@ -19,6 +19,7 @@ mod genre {
     mod peaktime;
     mod proghouse;
     mod psytrance;
+    mod rawstyle;
     mod synthwave;
     mod tech_house;
 }
