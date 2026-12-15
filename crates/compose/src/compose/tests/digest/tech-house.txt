@@ -11,11 +11,11 @@ hat cbaf1c91d3927acc
 impact 088cf902490ffc3e
 kick 30a4e152b9489ecb
 lead 38013fae06f5aae1
-lead2 cfc6bf425c447507
+lead2 82ed867499e33eba
 ohat c29a68c56a2df403
 pad 0a629f2e90cdc2c0
 pad2 d2818e0786ffa8ef
-perc 7b8bf8001ce1231c
+perc 54a39ef5b564cb05
 rev_clap 32a3fb2c4b3ea914
 rev_crash 6a8eba69065aea16
 rev_kick 7a1c6fedc7e7d27f

@@ -170,7 +170,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         // 短く深く暗いキック (少し低め)
         kick_tune: KickTune::Pick(&[-2.0, -1.0, -1.0, 0.0]),
         chimes: (8, 14.0, -8.0, 1.0, 0.3),
-        // コンガ風の高いタム / 乾いたリム / 低めのリム (どれも短い)
+        // コンガ風の高いタム / 乾いたリム / 低めのリム (キットのリム。どれも短い)
         percs: [
             Perc {
                 kind: DrumKind::Tom,
@@ -188,6 +188,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             },
             Perc {
                 kind: DrumKind::Rim,
+                kit: true,
                 tune: Some(-3.0),
                 tone: Some(0.25),
                 ..Perc::NONE
@@ -547,14 +548,18 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // オクターブ上の重ね (最後のドロップ): 明るいプラックを薄く
+    // オクターブ上の重ね (最後のドロップ): 明るいプラック / FM のプラックを薄く (候補の乱数は専用の系列)
+    let (l2_p, l2_g) = *Rng::new(p.seed, "preset:tech-house:lead2").pick(&[
+        (Preset::TechnoPluck, 1.0),
+        (Preset::TechnoFmPluck, super::peaktime::FM_PLUCK_GAIN),
+    ]);
     b.track(
         "lead2",
-        synth(Preset::TechnoPluck, |s| {
+        synth(l2_p, |s| {
             s.filter.cutoff = 2700.0;
             s.decay = 0.2;
         }),
-        0.2,
+        0.2 * l2_g,
         0.25,
         vec![
             fx!(Eq {
