@@ -29,7 +29,7 @@ fn cases() -> Vec<(String, u64, Options)> {
         link: Link::Overlap,
         tail: c,
         bpm: 126.0,
-        genre: GenreId::new("pianohouse"),
+        genre: GenreId::new("piano-house"),
         key_class: 0,
         bars: [am, am, c, c].repeat(4),
     };

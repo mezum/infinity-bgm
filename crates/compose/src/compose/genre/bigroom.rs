@@ -1,4 +1,4 @@
-//! ジャンル bigroom (big room) の値 (登録簿の項目。docs/plugins.md 3.4)
+//! ジャンル big-room (big room) の値 (登録簿の項目。docs/plugins.md 3.4)
 
 use super::{
     Arc, Arp, ArrangeDef, Backbeat, Bass, Builder, CLAP, ChainDef, Chords, ClassicSound, DanceForm,
@@ -19,9 +19,9 @@ use crate::synth::Preset;
 use crate::synth::{FilterMode, Wave};
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("bigroom"),
+    id: GenreId::new("big-room"),
     label: "Big Room",
-    aliases: &["big-room"],
+    aliases: &["bigroom"],
     genre: Some(Genre::Bigroom),
     group: super::Group::Bass,
     seed_salt: 3,

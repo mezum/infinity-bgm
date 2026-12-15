@@ -1,4 +1,4 @@
-//! ジャンル proghouse (プログレッシブハウス) の値 (登録簿の項目。docs/plugins.md 3.4)
+//! ジャンル prog-house (プログレッシブハウス) の値 (登録簿の項目。docs/plugins.md 3.4)
 //!
 //! 122〜128 BPM の 4 つ打ち。長いイントロ・ブレイク・ビルドと、フィルタとレイヤーの出し入れでゆっくり展開する
 //! (docs/genres.md「プログレッシブハウス」)。値はデータのジャンルの見本 (examples/plugins/example/progressive/genres.yaml)
@@ -21,9 +21,9 @@ use crate::synth::DrumKit;
 use crate::synth::Preset;
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("proghouse"),
+    id: GenreId::new("prog-house"),
     label: "Progressive House",
-    aliases: &["progressive", "progressive-house", "prog-house"],
+    aliases: &["proghouse", "progressive", "progressive-house"],
     genre: Some(Genre::ProgHouse),
     group: super::Group::House,
     seed_salt: 12,

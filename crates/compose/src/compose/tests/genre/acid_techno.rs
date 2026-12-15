@@ -141,11 +141,11 @@ fn acid_techno_shape() {
         pt += acid(&generate(Genre::PeakTime, seed, &Options::default())).chords / n as f64;
     }
     println!(
-        "アクセント {:.2}、スライド {:.2}、和音の発音 / 小節 {:.2} (peaktime {pt:.2})",
+        "アクセント {:.2}、スライド {:.2}、和音の発音 / 小節 {:.2} (peak-time {pt:.2})",
         sum[0], sum[1], sum[2]
     );
     if sum[2] > pt * 0.7 {
-        bad.push(format!("和音の発音 {:.2} / peaktime {pt:.2}", sum[2]));
+        bad.push(format!("和音の発音 {:.2} / peak-time {pt:.2}", sum[2]));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

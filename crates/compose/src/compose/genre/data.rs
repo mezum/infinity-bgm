@@ -556,6 +556,18 @@ mod tests {
         trial(d).unwrap();
     }
 
+    /// 部品を借りる組み込みのジャンルは、ハイフン入りに揃える前の名前 (別名) でも引ける
+    #[test]
+    fn data_genre_borrows_by_alias() {
+        for name in ["deephouse", "deep-house"] {
+            let mut e = vec![];
+            let y = EXAMPLE.replace("progs: uplifting", &format!("progs: {name}"));
+            parse(&y, "genres.yaml", PREFIX, &mut e);
+            assert!(e.is_empty(), "{name}: {e:?}");
+        }
+        assert_eq!(builtin("jcore").unwrap().id.as_str(), "j-core");
+    }
+
     /// 組み込みのジャンルは検査を通る。外れた値はパニックせずエラーになる
     #[test]
     fn data_genre_rules() {

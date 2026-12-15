@@ -1,4 +1,4 @@
-//! ジャンル melodicdubstep (メロディック・ダブステップ) の値 (登録簿の項目。docs/plugins.md 3.4)
+//! ジャンル melodic-dubstep (メロディック・ダブステップ) の値 (登録簿の項目。docs/plugins.md 3.4)
 //!
 //! ダブステップ (メロディック寄り) の音色・ビート・ウォブル・メロディの語法 (docs/genres.md「ダブステップ」、
 //! docs/sound_design.md「ダブステップ」)。
@@ -26,9 +26,9 @@ use crate::synth::{
 use std::collections::BTreeMap;
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("melodicdubstep"),
+    id: GenreId::new("melodic-dubstep"),
     label: "Melodic Dubstep",
-    aliases: &["melodic-dubstep"],
+    aliases: &["melodicdubstep"],
     genre: Some(Genre::MelodicDubstep),
     group: super::Group::Bass,
     seed_salt: 8,

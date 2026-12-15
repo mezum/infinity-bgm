@@ -1,4 +1,4 @@
-//! ジャンル nudisco の値 (登録簿の項目。docs/plugins.md 3.4)
+//! ジャンル nu-disco の値 (登録簿の項目。docs/plugins.md 3.4)
 //!
 //! ニューディスコ (ディスコ・ハウス / フレンチ・タッチ寄り) の音色・編曲・メロディの語法 (docs/genres.md「ニューディスコ」、
 //! docs/sound_design.md「ニューディスコ」)。
@@ -27,9 +27,9 @@ use crate::synth::DrumKit;
 use crate::synth::{FilterMode, Preset, SynthParams};
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("nudisco"),
+    id: GenreId::new("nu-disco"),
     label: "Nu-Disco",
-    aliases: &["nu-disco", "disco"],
+    aliases: &["nudisco", "disco"],
     genre: Some(Genre::NuDisco),
     group: super::Group::House,
     seed_salt: 10,

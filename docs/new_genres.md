@@ -34,7 +34,7 @@
 
 | 項目 | 何を決めるか | 決め方の目安 |
 |---|---|---|
-| `id`・`label`・`aliases` | CLI・譜面の名前、GUI の表示名、別名 | 英小文字の連結 (N8)。別名はハイフン入り |
+| `id`・`label`・`aliases` | CLI・譜面の名前、GUI の表示名、別名 | 複合語はハイフン入りが正式名、ハイフン無しを別名 (N8 の追記。表の id は決定前の案) |
 | `genre` | `Genre` の enum の値 | enum の末尾に足す |
 | `group` | GUI の系統 (`Group`: House / Techno / Trance / Bass / Hardcore / Retro / Other) | 作曲には効かない |
 | `seed_salt` | 乱数の塩 | 統括が割り当て (N8)。`builtin_seed_salts_unique` が重なりを落とす |
@@ -664,6 +664,11 @@ happyhardcore の下端を 163 にする (ハッピーハードコアの 163 は
 | 15 | `minimaltechno` | Minimal Techno | `minimal-techno`, `minimal` | `MinimalTechno` | 29 | Techno |
 
 - [事実] 既存の付け方: 英小文字の連結 (`deephouse`・`melodicdubstep`)、別名はハイフン入り (`deep-house`) と短い通称 (`psy`・`outrun`)。`find_genre` は大文字小文字を区別しない。
+- **追記 (決定)**: 問 10 はユーザーの決定で「ハイフン入りを正式名」になった (上の表の id は決定前の案。実装はハイフン入りが id、ハイフン無しが別名)。
+  あわせて既存 14 ジャンルの複合語の id もハイフン入りに揃えた: `nu-disco`・`deep-house`・`piano-house`・`peak-time`・`big-room`・
+  `melodic-dubstep`・`prog-house`・`j-core` (旧名 `nudisco` などは別名に残し、旧名で書いた譜面・設定ファイル・データのジャンルの `builtin` の参照も読める)。
+  曲は変わらない (`seed_salt`・`BUILTIN` の並びは id に依らず、id を混ぜていた乱数の系列 `step-use:<ジャンル>` は `GenreDef::rng_name` で旧名のまま)。
+  1 語のもの (synthwave・uplifting・psytrance・chiptune・eurobeat・euphoric) はそのまま。この節より前の文書の本文の旧名は書いた時点のまま
 - 別名の注意: `acid` は acidtechno / acidhouse のどちらか決まらないので付けない。`hardcore` も (happy / UK / gabber) 付けない。`electro` は本来別ジャンル
   (エレクトロ・ファンク) の名前でもあるので、紛らわしければ外す (N9)。`raw` は短すぎるなら外す。
 - [事実] `BUILTIN` の並びは `next_genre` の結果を変えるので、末尾に足す順に並べる (テンポ順にはしない)。`GENRES` の配列の長さも 1 つずつ増える。

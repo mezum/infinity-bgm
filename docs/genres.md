@@ -1,6 +1,6 @@
 # ジャンル別作曲ルールガイド (synthwave / nu-disco / deep house / house / techno / trance / dubstep / EDM / euro-beat / chiptune)
 
-> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。 2026-12-15: 複合語の id をハイフン入りに揃えた (`nu-disco`・`deep-house`・`piano-house`・`peak-time`・`big-room`・`melodic-dubstep`・`prog-house`・`j-core`。ハイフン無しの名前は別名で残す。docs/new_genres.md N8 の追記)。
 > 各章はジャンルの様式の調査 (広い意味の House・Trance・EDM など)。実装のジャンルとの対応は章の見出しの → に書いた。
 
 対象: Rust 製アルゴリズム作曲ツール。合成音のみ、1 曲 2〜3 分 (後に 2〜5 分へ広げた。docs/structure.md)、120〜160 BPM、レースゲーム配信 BGM。
@@ -16,10 +16,10 @@
 | synthwave | 104〜116 (110) | 80〜118・アップテンポ 128〜140 [S1][S2] (5e 章)、Attack の例 95〜115 ([new_genres.md](new_genres.md))。遅い帯の上側にして、上端 115〜116 で deep house と拍を重ねる繋ぎができる |
 | nu-disco | 112〜122 (117) | disco 110〜130 [D4]、nu-disco 110〜124・Beatport 121〜124 [D6]、作例 121 [D3]・115 [D6] (5f 章)。synthwave と deep house の間を埋め、両方・house・techno の下端と拍を重ねる繋ぎができる |
 | deep house | 118〜125 (121.5) | deep 110〜125 [T2]、deep 約 125 [T5]、120〜128 (例は 124〜125。[new_genres.md](new_genres.md) の deep house)。house より少し遅い側に置き、house と完全に重なる |
-| piano house (`pianohouse`) | 120〜128 (124) | 115〜130 / 120〜130 (Wikipedia [T1])、classic 120〜130・deep 110〜125・progressive 124〜130 [T2]、115〜130 [T3][T4]、120〜130 (deep 約 125) [T5]。既存の [5] も 120〜128 |
-| big room (`bigroom`) | 126〜132 (129) | big room 126〜132 (Wikipedia [T6]、[T2])、electro house 125〜135 [T7][T4]・125〜130 [T2]。128 が基準 (既存の [6][8]) |
+| piano house (`piano-house`) | 120〜128 (124) | 115〜130 / 120〜130 (Wikipedia [T1])、classic 120〜130・deep 110〜125・progressive 124〜130 [T2]、115〜130 [T3][T4]、120〜130 (deep 約 125) [T5]。既存の [5] も 120〜128 |
+| big room (`big-room`) | 126〜132 (129) | big room 126〜132 (Wikipedia [T6]、[T2])、electro house 125〜135 [T7][T4]・125〜130 [T2]。128 が基準 (既存の [6][8]) |
 | uplifting trance (`uplifting`) | 134〜142 (138) | uplifting 135〜140 (Wikipedia [T8])、uplifting 136〜140・tech trance 135〜142 [T9]、trance 全体 120〜150 [T10]・135〜150 [T2]。既存の [3] は uplifting 138〜142・tech 140〜145、典型 138 |
-| melodic dubstep (`melodicdubstep`) | 136〜144 (140) | 約 140 (132〜142)、ハーフタイムで 70 に聞こえる ([new_genres.md](new_genres.md) の dubstep: SOS・EDMProd・Wikipedia)。trance (134〜142) と重なり、拍を重ねる繋ぎの相手になる |
+| melodic dubstep (`melodic-dubstep`) | 136〜144 (140) | 約 140 (132〜142)、ハーフタイムで 70 に聞こえる ([new_genres.md](new_genres.md) の dubstep: SOS・EDMProd・Wikipedia)。trance (134〜142) と重なり、拍を重ねる繋ぎの相手になる |
 | chiptune | 140〜160 (150) | ジャンルとしての決まりは無い (Wikipedia [T11] に数値なし、[T2] は「さまざま」、MusicRadar [T12] は「速いテンポが普通」)。生成 AI サイト [T13] で NES 120〜160・platformer 145・shooter 160 (信頼度低)、FamiTracker の既定の速度では 150 が区切りの良い値 [T14]。本ツールは疾走感のあるゲーム BGM なので速め |
 | euro-beat (Super Eurobeat) | 150〜160 (155) | 120〜160 前後、1980 年代は 125 前後、90 年代後半以降の日本のものは 140 以上が多い (日本語版 Wikipedia [T15])、150〜160 [T16]・Super Eurobeat 150〜165 [T17]。avex 公式 [T18] は「高速 BPM」と書くだけで数値なし。本ツールのユーロビートは 16 分のハットとリフ・裏打ちベースなので速めの側 |
 
@@ -48,7 +48,7 @@ DJ との関係 (README の「トランジション」): 拍を重ねる繋ぎ (
 
 ---
 
-## 1. House (クラシック / ピアノ / ディープ寄り) → `pianohouse`
+## 1. House (クラシック / ピアノ / ディープ寄り) → `piano-house`
 
 ### 1.1 テンポ・拍子・キー
 - 【確】BPM 120〜128 [5]。シカゴハウスのピアノ例は 124 BPM [11]。4/4 拍子。
@@ -241,7 +241,7 @@ bar8    32分を step 12 まで → step 13-16 は全休 (ドロップ前の空�
 
 ---
 
-## 3. EDM 主流 (big room / progressive house / electro house / future bass) → `bigroom` (big room)
+## 3. EDM 主流 (big room / progressive house / electro house / future bass) → `big-room` (big room)
 
 ### 3.1 テンポ・拍子・キー
 - 【確】big room / progressive house は 126〜130 BPM、128 が出発点。future bass は 140〜160 BPM でハーフタイム感 [6 検索要約]。future bass は 145〜160 BPM で、体感はハーフタイム [14 検索要約]。プログレッシブハウスは 126〜128 BPM、4/4 [8]。
@@ -510,7 +510,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ---
 
-## 5b. Techno (peak-time / melodic、2026-12 追加) → `peaktime`
+## 5b. Techno (peak-time / melodic、2026-12 追加) → `peak-time`
 
 実装は `crates/compose/src/compose/genre/peaktime.rs` (音程のあるパートの音源と `Style` TECHNO) と、各表の `Genre::PeakTime` の腕。調査の出典は [new_genres.md](new_genres.md) の「techno」と 9 章。
 
@@ -574,7 +574,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5c. Deep House (+ tech house 寄り、2026-12 追加)
 
-実装は `crates/compose/src/compose/genre/deephouse.rs` (音程のあるパートの音源・`Style` DEEP・9 度の安全化・マスターの補正) と、各表の `Genre::DeepHouse` の腕。house とは別のジャンル (`--genre deephouse`)。調査の出典は [new_genres.md](new_genres.md) の「deep house」。
+実装は `crates/compose/src/compose/genre/deephouse.rs` (音程のあるパートの音源・`Style` DEEP・9 度の安全化・マスターの補正) と、各表の `Genre::DeepHouse` の腕。house とは別のジャンル (`--genre deep-house`)。調査の出典は [new_genres.md](new_genres.md) の「deep house」。
 
 ### 5c.1 テンポ・拍子・キー
 
@@ -625,9 +625,9 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 - キックが丸くクリックが弱い。ハットが暗い。
 - 主役はピアノのフックではなくエレピ / オルガンの短いフレーズ。
 
-## 5d. Dubstep (メロディック / チルステップ寄り、2026-12 追加) → `melodicdubstep`
+## 5d. Dubstep (メロディック / チルステップ寄り、2026-12 追加) → `melodic-dubstep`
 
-実装は `crates/compose/src/compose/genre/melodicdubstep.rs` (音程のあるパートの音源・`Style` DUB・ハーフタイムへの差し替え・ウォブルのレート) と、各表の `Genre::MelodicDubstep` の腕。`--genre melodicdubstep`。調査の出典は [new_genres.md](new_genres.md) の「dubstep」。
+実装は `crates/compose/src/compose/genre/melodicdubstep.rs` (音程のあるパートの音源・`Style` DUB・ハーフタイムへの差し替え・ウォブルのレート) と、各表の `Genre::MelodicDubstep` の腕。`--genre melodic-dubstep` (別名 `melodicdubstep`)。調査の出典は [new_genres.md](new_genres.md) の「dubstep」。
 配信の BGM なので、攻撃的なブロステップ (金属的なグロウルの連続) ではなく、メロディとコードのある控えめな方向にした (統括の判断。ユーザー未確認)。
 
 ### 5d.1 テンポ・拍子・キー
@@ -756,7 +756,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5f. Nu-Disco (ディスコ・ハウス / フレンチ・タッチ寄り、2026-12 追加)
 
-実装は `crates/compose/src/compose/genre/nudisco.rs` (音程のあるパートの音源・`Style` DISCO・ヴァースとドロップの上物) と、各表の `Genre::NuDisco` の腕。`--genre nudisco` (別名 `nu-disco`・`disco`)。出典は下の D1〜D6 と [new_genres.md](new_genres.md) の house 系の出典。
+実装は `crates/compose/src/compose/genre/nudisco.rs` (音程のあるパートの音源・`Style` DISCO・ヴァースとドロップの上物) と、各表の `Genre::NuDisco` の腕。`--genre nu-disco` (別名 `nudisco`・`disco`)。出典は下の D1〜D6 と [new_genres.md](new_genres.md) の house 系の出典。
 
 ### 5f.1 テンポ・拍子・キー
 
@@ -896,7 +896,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5h. Progressive House (2026-12 追加)
 
-実装は `crates/compose/src/compose/genre/proghouse.rs` (値・`Style` PROG・ヴァース / ビルド / ドロップの上物のフック) の 1 ファイル。`--genre proghouse` (別名 `progressive`・`progressive-house`・`prog-house`)。値はデータのジャンルの見本 `examples/plugins/example/progressive/genres.yaml` (docs/plugins.md 4.1.22) を元にし、見本では書けなかった「ヴァースからドロップまでフィルタをゆっくり開く」展開をフックで足した。調査は [new_genres.md](new_genres.md) 3.2「progressive house」。
+実装は `crates/compose/src/compose/genre/proghouse.rs` (値・`Style` PROG・ヴァース / ビルド / ドロップの上物のフック) の 1 ファイル。`--genre prog-house` (別名 `proghouse`・`progressive`・`progressive-house`)。値はデータのジャンルの見本 `examples/plugins/example/progressive/genres.yaml` (docs/plugins.md 4.1.22) を元にし、見本では書けなかった「ヴァースからドロップまでフィルタをゆっくり開く」展開をフックで足した。調査は [new_genres.md](new_genres.md) 3.2「progressive house」。
 
 ### 5h.1 テンポ・拍子・キー
 
@@ -974,7 +974,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5j. J-Core (2026-12 追加)
 
-実装は `crates/compose/src/compose/genre/jcore.rs` (値・`Style` JCORE・fm4 の音色の関数・音程のあるパートのトラック・ヴァース / ドロップのフック) の 1 ファイルと、リズムの表のベース 1 型 (`bass_off_oct`)。`--genre jcore` (別名 `j-core`)。音程のあるパートの主役は音源プラグイン `fm4` (4 オペレータ FM) で、組み込みのジャンルで初めて使う。
+実装は `crates/compose/src/compose/genre/jcore.rs` (値・`Style` JCORE・fm4 の音色の関数・音程のあるパートのトラック・ヴァース / ドロップのフック) の 1 ファイルと、リズムの表のベース 1 型 (`bass_off_oct`)。`--genre j-core` (別名 `jcore`)。音程のあるパートの主役は音源プラグイン `fm4` (4 オペレータ FM) で、組み込みのジャンルで初めて使う。
 
 ### 5j.0 J-core と FM のゲーム音楽のどちらにしたか
 

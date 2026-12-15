@@ -4,10 +4,10 @@
 //! 画面の作りから独立させてある (状態とファイルだけ。画面は [`crate::ui`])
 //!
 //! ```yaml
-//! last: [deephouse, pianohouse]
+//! last: [deep-house, piano-house]
 //! presets:
 //! - name: 配信 A
-//!   genres: [deephouse, uplifting, psytrance]
+//!   genres: [deep-house, uplifting, psytrance]
 //! ```
 
 use crate::score::GenreId;

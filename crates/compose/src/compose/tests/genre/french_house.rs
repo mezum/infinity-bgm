@@ -99,11 +99,11 @@ fn french_house_shape() {
         nd_swept += nw as f64 / n as f64;
     }
     println!(
-        "ループの鳴る割合 {cover:.2} / {nd_cover:.2}、型の種類 {kinds:.2} / {nd_kinds:.2}、5 オクターブ以上の掃引 {swept:.2} / {nd_swept:.2} 本 (french / nudisco)"
+        "ループの鳴る割合 {cover:.2} / {nd_cover:.2}、型の種類 {kinds:.2} / {nd_kinds:.2}、5 オクターブ以上の掃引 {swept:.2} / {nd_swept:.2} 本 (french / nu-disco)"
     );
     if cover < nd_cover * 1.2 || kinds >= nd_kinds || swept <= nd_swept {
         bad.push(format!(
-            "nudisco との差: ループ {cover:.2} / {nd_cover:.2}、掃引 {swept:.2} / {nd_swept:.2}"
+            "nu-disco との差: ループ {cover:.2} / {nd_cover:.2}、掃引 {swept:.2} / {nd_swept:.2}"
         ));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

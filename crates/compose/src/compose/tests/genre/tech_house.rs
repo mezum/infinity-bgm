@@ -112,14 +112,14 @@ fn tech_house_shape() {
         pos.map(|x| (x * 100 + total / 2) / total)
     );
     println!(
-        "小節あたり (tech-house / deephouse): ベース {:.2} / {:.2}、和音 {:.2} / {:.2} (うちスタブ {:.2} / {:.2})、パーカッション {:.2} / {:.2}",
+        "小節あたり (tech-house / deep-house): ベース {:.2} / {:.2}、和音 {:.2} / {:.2} (うちスタブ {:.2} / {:.2})、パーカッション {:.2} / {:.2}",
         th[0], dh[0], th[1], dh[1], th[3], dh[3], th[2], dh[2]
     );
     if main * 10 < total * 8 {
         bad.push(format!("1・5・9・12・15 の割合 {main} / {total}"));
     }
     if th[3] > dh[3] * 0.55 || th[1] > dh[1] * 0.7 || th[0] <= dh[0] || th[2] <= dh[2] {
-        bad.push(format!("deephouse との差 {th:?} / {dh:?}"));
+        bad.push(format!("deep-house との差 {th:?} / {dh:?}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

@@ -3614,13 +3614,13 @@ mod tests {
                 Some(TransitionKind::LongMix),
             ),
             ("全ジャンル cut 固定", vec![], Some(TransitionKind::Cut)),
-            ("pianohouse のみ", vec![h], None),
+            ("piano-house のみ", vec![h], None),
             (
-                "pianohouse + bigroom (重なる)",
+                "piano-house + big-room (重なる)",
                 vec![h, Genre::Bigroom],
                 None,
             ),
-            ("pianohouse + eurobeat (重ならない)", vec![h, e], None),
+            ("piano-house + eurobeat (重ならない)", vec![h, e], None),
         ] {
             let (songs, pairs, _) = chain(n, &genres, forced, 11, false);
             eprintln!("## {label} ({n} 曲)");

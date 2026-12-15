@@ -104,14 +104,14 @@ fn detroit_techno_shape() {
     let me = detroit_mean(Genre::DetroitTechno, n);
     let pt = detroit_mean(Genre::PeakTime, n);
     println!("detroit-techno {me:?}\npeaktime {pt:?}");
-    println!("deephouse {:?}", detroit_mean(Genre::DeepHouse, n));
+    println!("deep-house {:?}", detroit_mean(Genre::DeepHouse, n));
     println!("acid-techno {:?}", detroit_mean(Genre::AcidTechno, n));
     if me.chord_bars < pt.chord_bars * 2.0
         || me.ext < pt.ext * 2.0
         || me.dorian <= pt.dorian
         || me.ride <= pt.ride
     {
-        bad.push(format!("peaktime と分かれない: {me:?} / {pt:?}"));
+        bad.push(format!("peak-time と分かれない: {me:?} / {pt:?}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

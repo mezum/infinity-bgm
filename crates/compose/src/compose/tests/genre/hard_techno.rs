@@ -85,11 +85,11 @@ fn hard_techno_shape() {
         pt_first += b as f64 / n as f64;
     }
     println!(
-        "8 小節以下の区切り {short:.2} (peaktime {pt_short:.2})、最初のドロップ {first:.1} 小節目 (peaktime {pt_first:.1})"
+        "8 小節以下の区切り {short:.2} (peak-time {pt_short:.2})、最初のドロップ {first:.1} 小節目 (peak-time {pt_first:.1})"
     );
     if short < pt_short + 0.1 {
         bad.push(format!(
-            "8 小節以下の区切り {short:.2} / peaktime {pt_short:.2}"
+            "8 小節以下の区切り {short:.2} / peak-time {pt_short:.2}"
         ));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

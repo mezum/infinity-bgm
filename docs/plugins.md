@@ -2728,7 +2728,7 @@ cargo xtask plugins                          # 最初に 1 回 (組み込みを 
 scripts/baseline.sh snapshot $SCRATCH/bl     # 変更前のバイナリで基準 ($SCRATCH/bl/base と base.sha)
 # … 変更してビルド …
 scripts/baseline.sh compare $SCRATCH/bl      # $SCRATCH/bl/new に作り直して比べる。「一致」か、違うファイルと譜面・ログの diff の頭
-target/release/infinity-bgm bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3   # 実時間比 ±3% (前後を交互に 2 回)
+target/release/infinity-bgm bench --priority normal --genre piano-house,peak-time,melodic-dubstep --songs 3   # 実時間比 ±3% (前後を交互に 2 回)
 ```
 
 - 書くのは引数のディレクトリの下だけ。`snapshot` は `base` が既にあれば止まる。`compare` は `new` を作り直す。

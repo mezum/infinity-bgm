@@ -214,12 +214,12 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
 
 - 作曲だけのテスト (全部で CPU 640 秒・実時間 129 秒、docs/test_review.md 2.2) は **絞らずに常に全ジャンル** (速いので。
   ジャンルの並び・繋ぎのテストもある)。
-- 描画する重いテスト (16 本、CPU 約 5100 秒 = 全体の約 9 割) だけを **環境変数 `IBGM_GENRES=jcore,euphoric`** で絞る。
+- 描画する重いテスト (16 本、CPU 約 5100 秒 = 全体の約 9 割) だけを **環境変数 `IBGM_GENRES=j-core,euphoric`** で絞る。
   読み取りは tests/common.rs の 1 関数 (`heavy_genres()` = `GENRES` から絞ったもの)。ジャンル専用の重いテスト (`jcore_loudness`) は
   対象外なら何もせずに通る。
 - 重いテストを **`tests/render/` のモジュールに集める** (今は sound.rs・stereo.rs・structure.rs に散在) と、名前のフィルタで分けられる:
   - 作曲だけ: `cargo test --release -p ibgm-compose -- --skip tests::render`
-  - 自分のジャンルの描画: `IBGM_GENRES=jcore cargo test --release -p ibgm-compose tests::render`
+  - 自分のジャンルの描画: `IBGM_GENRES=j-core cargo test --release -p ibgm-compose tests::render`
 
 ## 5. 描画の結果の持ち越し (ディスクのキャッシュ)
 
@@ -454,7 +454,7 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
 |---|---|---:|
 | ダイジェスト | `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose score_digest` | 3.8 秒 (14 ジャンル × 33 曲。ビルド済み) |
 | 作曲だけ全部 | `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --skip tests::render` | 120〜150 秒 (3 回。117 本) |
-| 描画を 1 ジャンルに絞る | `IBGM_GENRES=jcore IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 tests::render` | 105 秒 (16 本。ジャンル専用の 8 本は飛ばす) |
+| 描画を 1 ジャンルに絞る | `IBGM_GENRES=j-core IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 tests::render` | 105 秒 (16 本。ジャンル専用の 8 本は飛ばす) |
 | 作曲の全テスト | `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3` | 870 秒 (133 本、CPU 2712 秒。描画は全ジャンル) |
 | baseline | `BIN=... JOBS=3 scripts/baseline.sh compare <dir>` | 107 秒 (304 ファイル) |
 
@@ -494,6 +494,10 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
 **seed_salt (6)**: 新しい組み込みのジャンルの `seed_salt` は統括が依頼の時点で割り当てる (今は 1〜14 を使用。次は 15, 16, ...)。
 担当は自分で選ばない。重なりは `builtin_seed_salts_unique` が落とす。`genre.rs` の `mod`・`Genre` の enum・`BUILTIN` (と配列の長さ) は
 末尾に足す (並列の枝はここで必ず文字の衝突になり、統括が「両方残す」で解く。`BUILTIN` の並びは `next_genre` の結果を変える)。
+
+**id**: 複合語はハイフン入りが正式名 (`deep-house`・`electro-house`)、ハイフン無し (`deephouse`) を別名に残す。既存 14 ジャンルも
+2026-12-15 にこの形に揃えた (docs/new_genres.md N8 の追記)。id は乱数に混ぜない (乱数の系列の名前にジャンルを入れるなら
+`GenreDef::rng_name`。揃える前の名前を返すので、id を変えても曲が変わらない)。
 
 **共通の処理を変えるとき (7)**: 6.3 の 1〜4 を決まりにする。要点:
 1. 新しい判断は新しいラベルの乱数の系列 (`Rng::new(p.seed, "<名前>")`) か、親を消費しない派生 (`Rng::new(rng.0, "<名前>")`) で引く。

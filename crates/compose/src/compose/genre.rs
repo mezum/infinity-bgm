@@ -346,9 +346,11 @@ const BUILTIN: [GenreDef; 29] = [
 /// 組み込みのジャンル (データのジャンルが部品を名前で借りる先。登録簿を作る前にも引ける)
 static BUILTIN_DEFS: [GenreDef; BUILTIN.len()] = BUILTIN;
 
-/// 組み込みのジャンルを名前で引く (別名は使わない)
+/// 組み込みのジャンルを名前か別名で引く (別名: id をハイフン入りに揃える前の名前 `deephouse` などで書いたデータのジャンルも読む)
 pub(crate) fn builtin(name: &str) -> Option<&'static GenreDef> {
-    BUILTIN_DEFS.iter().find(|d| d.id.as_str() == name)
+    BUILTIN_DEFS
+        .iter()
+        .find(|d| d.id.as_str() == name || d.aliases.contains(&name))
 }
 
 /// 登録簿: 組み込みの後にデータのジャンル (段 4f)。最初に引いたときに作り、その後は変わらない
@@ -374,6 +376,22 @@ impl GenreDef {
     /// 作曲した譜面のジャンル (作曲の中だけで使う。作曲した譜面のジャンルは必ず登録簿にある)
     pub(crate) fn of_score(s: &crate::score::Score) -> &'static GenreDef {
         find_genre(s.genre.as_str()).expect("作曲した譜面のジャンルは登録簿にある")
+    }
+
+    /// 乱数の系列の名前に混ぜるジャンルの名前。id をハイフン入りに揃える前の名前のまま (変えると既存の曲が変わる)。
+    /// 新しく足すジャンルは id のまま
+    pub(crate) fn rng_name(&self) -> &str {
+        match self.genre {
+            Some(Genre::NuDisco) => "nudisco",
+            Some(Genre::DeepHouse) => "deephouse",
+            Some(Genre::PianoHouse) => "pianohouse",
+            Some(Genre::PeakTime) => "peaktime",
+            Some(Genre::Bigroom) => "bigroom",
+            Some(Genre::MelodicDubstep) => "melodicdubstep",
+            Some(Genre::ProgHouse) => "proghouse",
+            Some(Genre::JCore) => "jcore",
+            _ => self.id.as_str(),
+        }
     }
 }
 
@@ -424,7 +442,20 @@ mod tests {
                 assert_eq!(find_genre(a).unwrap().id, d.id);
             }
         }
-        assert_eq!(find_genre("Deep-House").unwrap().id.as_str(), "deephouse");
+        assert_eq!(find_genre("Deep-House").unwrap().id.as_str(), "deep-house");
+        // id をハイフン入りに揃える前の名前は別名で引ける (古い譜面・設定・`--genre`)
+        for (old, new) in [
+            ("nudisco", "nu-disco"),
+            ("deephouse", "deep-house"),
+            ("pianohouse", "piano-house"),
+            ("peaktime", "peak-time"),
+            ("bigroom", "big-room"),
+            ("melodicdubstep", "melodic-dubstep"),
+            ("proghouse", "prog-house"),
+            ("jcore", "j-core"),
+        ] {
+            assert_eq!(find_genre(old).unwrap().id.as_str(), new);
+        }
         assert_eq!(Genre::of(GenreId::new("nosuch")), None);
         // 付け直す前の名前は受け付けない (別名を残さない)
         for old in ["edm", "house", "techno", "trance", "dubstep", "hardstyle"] {
@@ -432,9 +463,22 @@ mod tests {
         }
         let e = parse_genre("nosuch").unwrap_err();
         assert!(
-            e.contains("'nosuch'") && e.contains("synthwave / nudisco / "),
+            e.contains("'nosuch'") && e.contains("synthwave / nu-disco / "),
             "{e}"
         );
+    }
+
+    /// id をハイフン入りに揃える前に書いた譜面 (`genre: deephouse`) と `--genre deephouse` は新しい名前のジャンルとして読む
+    #[test]
+    fn old_names_in_scores_and_args() {
+        let y = include_str!("../../../../examples/gen_deephouse.yaml");
+        let s = Score::from_yaml(y).unwrap();
+        assert_eq!(s.genre.as_str(), "deephouse");
+        assert_eq!(GenreDef::of_score(&s).id.as_str(), "deep-house");
+        assert_eq!(Genre::of(s.genre), Some(Genre::DeepHouse));
+        assert_eq!(super::super::After::of(&s).genre.as_str(), "deep-house");
+        assert_eq!(genre_label(s.genre), "Deep House");
+        assert_eq!(parse_genre("jcore").unwrap().id.as_str(), "j-core");
     }
 
     /// 組み込みのジャンルの種の塩 (`seed_salt`) が重ならない (新ジャンルの番号は統括が割り当てる。docs/compose_parallel.md)。
@@ -467,8 +511,8 @@ mod tests {
         assert_eq!(
             ids(Group::Bass),
             [
-                "bigroom",
-                "melodicdubstep",
+                "big-room",
+                "melodic-dubstep",
                 "electro-house",
                 "future-bass",
                 "trap"

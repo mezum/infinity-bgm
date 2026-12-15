@@ -1,6 +1,6 @@
 # examples/ の選定と検証
 
-> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
+> ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。 2026-12-15: 複合語の id をハイフン入りに揃えた (`nu-disco`・`deep-house`・`piano-house`・`peak-time`・`big-room`・`melodic-dubstep`・`prog-house`・`j-core`。ハイフン無しの名前は別名で残す。docs/new_genres.md N8 の追記)。
 
 `examples/` の生成例 (`gen_*.yaml`)・2 曲組 (`pair_a` / `pair_b`)・手書きの手本 (`neon_highway` / `sunset_drive`) をどう選び、どの数値で確かめたかの記録。耳では聴いていないので、「良い」の根拠は全て下の指標。
 
@@ -15,19 +15,19 @@ cargo build --release
 # 1. 各ジャンル N シードを作曲・描画して、点数の高い順に表にする (ジャンルごとに並列。ジャンル数 × N 曲を描画する)
 EX_SEEDS=12 cargo test --release -- --ignored examples_report --nocapture > report.md
 #    または、generate で書き出した譜面をまとめて同じ表にする (2026-12-11 はこちら。9 ジャンル × 12 シード)
-for g in deephouse house techno edm trance dubstep chiptune eurobeat synthwave nudisco psytrance proghouse hardstyle; do
+for g in deep-house piano-house peak-time big-room uplifting melodic-dubstep chiptune eurobeat synthwave nu-disco psytrance prog-house euphoric j-core; do
   for n in $(seq 1 12); do ./target/release/infinity-bgm generate --genre $g --seed $n -o /tmp/ex/${g}_$n.yaml; done
 done
 EX_FILES=$(ls /tmp/ex/*.yaml | paste -sd, -) cargo test --release -- --ignored examples_report --nocapture
 # 2. 表を見て、ジャンルごとに 1 曲選ぶ (下の「基準」)。決めたら書き出す
-./target/release/infinity-bgm generate --genre pianohouse --seed 1 -o examples/gen_pianohouse.yaml   # 他のジャンルも同様
+./target/release/infinity-bgm generate --genre piano-house --seed 1 -o examples/gen_pianohouse.yaml   # 他のジャンルも同様
 # 3. 2 曲組: pair_a を決め、--after で pair_b の候補を数シード作って同じ表で比べる
-./target/release/infinity-bgm generate --genre pianohouse --seed 22 -o examples/pair_a.yaml
+./target/release/infinity-bgm generate --genre piano-house --seed 22 -o examples/pair_a.yaml
 for n in 1 2 3 4 5 6 7 8 9 10; do
-  ./target/release/infinity-bgm generate --genre peaktime --seed $n --after examples/pair_a.yaml -o /tmp/pb_$n.yaml
+  ./target/release/infinity-bgm generate --genre peak-time --seed $n --after examples/pair_a.yaml -o /tmp/pb_$n.yaml
 done
 EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored examples_report --nocapture
-./target/release/infinity-bgm generate --genre peaktime --seed 2 --after examples/pair_a.yaml -o examples/pair_b.yaml
+./target/release/infinity-bgm generate --genre peak-time --seed 2 --after examples/pair_a.yaml -o examples/pair_b.yaml
 # 4. 検証 (下の「検証」)
 ./target/release/infinity-bgm render examples/gen_pianohouse.yaml -o /tmp/gen_pianohouse.wav    # peak / rms / NaN を表示
 ./target/release/infinity-bgm mix examples/pair_a.yaml examples/pair_b.yaml --transition all --excerpt 8 -o /tmp/pair.wav

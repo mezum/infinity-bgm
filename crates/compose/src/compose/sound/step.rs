@@ -128,7 +128,7 @@ pub(crate) fn song(b: &mut Builder, p: &Plan) {
     }
     // 使う曲: 続きの seed で割合が揃うよう、seed × 黄金比の小数部 (ジャンルごとにずらす) で決める (独立に引くと
     // 40 曲で ±1 割ぶれる)
-    let label = format!("step-use:{}", p.genre.id);
+    let label = format!("step-use:{}", p.genre.rng_name());
     let x = (p.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 11) as f64 / (1u64 << 53) as f64;
     if (x + Rng::new(0, &label).f()).fract() >= def.share {
         return;

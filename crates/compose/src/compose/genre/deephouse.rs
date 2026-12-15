@@ -1,4 +1,4 @@
-//! ジャンル deephouse の値 (登録簿の項目。docs/plugins.md 3.4)
+//! ジャンル deep-house の値 (登録簿の項目。docs/plugins.md 3.4)
 //!
 //! ディープハウスの音色とメロディの語法 (docs/genres.md「ディープハウス」、docs/sound_design.md「ディープハウス」)。
 //!
@@ -24,9 +24,9 @@ use crate::synth::DrumKit;
 use crate::synth::{Preset, SynthParams};
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("deephouse"),
+    id: GenreId::new("deep-house"),
     label: "Deep House",
-    aliases: &["deep-house"],
+    aliases: &["deephouse"],
     genre: Some(Genre::DeepHouse),
     group: super::Group::House,
     seed_salt: 7,

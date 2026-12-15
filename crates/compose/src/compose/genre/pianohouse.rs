@@ -20,9 +20,9 @@ use crate::synth::DrumKit;
 use crate::synth::Preset;
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("pianohouse"),
+    id: GenreId::new("piano-house"),
     label: "Piano House",
-    aliases: &["piano-house"],
+    aliases: &["pianohouse"],
     genre: Some(Genre::PianoHouse),
     group: super::Group::House,
     seed_salt: 1,

@@ -121,7 +121,7 @@ mod tests {
             title: "Neon".into(),
             position: 83.5,
             transition: Some("long_mix".into()),
-            genres: vec![GenreId::new("pianohouse"), GenreId::new("uplifting")],
+            genres: vec![GenreId::new("piano-house"), GenreId::new("uplifting")],
             mood: Some(-1),
         };
         write(&p, &st).unwrap();
@@ -177,6 +177,14 @@ mod tests {
             read(&p).unwrap().genres,
             [GenreId::new("nosuchgenre"), GenreId::new("pianohouse")]
         );
+        // id をハイフン入りに揃える前の名前 (別名) で保存した状態も、新しい名前のジャンルとして選ばれる
+        std::fs::write(&p, "genres: [deephouse, jcore]\n").unwrap();
+        let on = crate::genre_prefs::startup(Some(&read(&p).unwrap().genres), &[], None);
+        let want: Vec<bool> = crate::compose::genres()
+            .iter()
+            .map(|d| ["deep-house", "j-core"].contains(&d.id.as_str()))
+            .collect();
+        assert_eq!(on, want);
         // 足りない項目は既定値、範囲外は収める
         std::fs::write(&p, "volume: 7\nposition: -3\nmood: 9\nunknown_field: 1\n").unwrap();
         let st = read(&p).unwrap();

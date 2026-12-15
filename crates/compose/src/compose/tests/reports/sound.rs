@@ -966,7 +966,7 @@ fn inst_key(i: &crate::score::Instrument) -> String {
 #[ignore]
 fn genre_sound_report() {
     let env = |k: &str, d: &str| std::env::var(k).unwrap_or(d.into());
-    let g: Genre = env("GS_GENRE", "pianohouse").parse().unwrap();
+    let g: Genre = env("GS_GENRE", "piano-house").parse().unwrap();
     let n: u64 = env("GS_SEEDS", "25").parse().unwrap();
     let nmix: usize = env("GS_MIX", "2").parse().unwrap();
     let seeds: Vec<u64> = SEEDS

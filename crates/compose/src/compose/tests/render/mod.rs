@@ -1,5 +1,5 @@
 //! 曲全体を描画する重いテスト。作曲だけのテストは `--skip tests::render` で、描画は `tests::render` で選ぶ。
-//! 環境変数 `IBGM_GENRES=jcore,euphoric` で対象のジャンルを絞れる (`common::heavy_genres`。未指定なら全部。
+//! 環境変数 `IBGM_GENRES=j-core,euphoric` で対象のジャンルを絞れる (`common::heavy_genres`。未指定なら全部。
 //! 絞ったときはジャンルをまたぐ判定を飛ばして「飛ばした」と出す)。ジャンル専用の描画のテストは `genre/<名前>.rs`
 
 mod sound;

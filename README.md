@@ -94,7 +94,7 @@ rustc-wrapper = "sccache"
 ```sh
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3   # 作曲 (compose/tests/)
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --skip tests::render       # 作曲だけ (描画する重いテストを除く)
-IBGM_GENRES=jcore IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 tests::render   # 描画するテストをジャンルを絞って
+IBGM_GENRES=j-core IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 tests::render   # 描画するテストをジャンルを絞って
 IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest              # 譜面を変えたら譜面のダイジェストを書き直す (docs/compose_parallel.md)
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # 伸縮・DJ・エンジン
 cargo test --release -p ibgm-core                                           # 譜面・音源・エフェクト・描画
@@ -213,10 +213,10 @@ CPU 名・論理コア数・ビルドの種類 (debug なら警告)・SIMD・FTZ
 - `genres.state` は手で編集できる (プリセットの名前の変更もここで)。知らない名前 (外したジャンル・書き間違い) は飛ばして標準エラーに警告する (プリセットの中の知らない名前はファイルには残す)。読めない (壊れた) ファイルは警告を出して空から始め、`genres.state.broken` に写して残す
 
 ```yaml
-last: [deephouse, pianohouse]     # 前回の選択 (空 = 全部)
+last: [deep-house, piano-house]     # 前回の選択 (空 = 全部)
 presets:
 - name: 配信
-  genres: [deephouse, uplifting, psytrance]
+  genres: [deep-house, uplifting, psytrance]
 ```
 
 起動時のジャンルの優先順位:
@@ -360,7 +360,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 
 | オプション | 説明 |
 |---|---|
-| `--genre` | `synthwave` (`outrun`・`retrowave` も可) / `nudisco` (`nu-disco`・`disco` も可) / `deephouse` (`deep-house` も可) / `pianohouse` (`piano-house` も可) / `peaktime` (`peak-time` も可) / `uplifting` / `melodicdubstep` (`melodic-dubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `bigroom` (`big-room` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `proghouse` (`progressive`・`progressive-house`・`prog-house` も可) / `euphoric` / `jcore` (`j-core` も可) / `electro-house` (`electrohouse` も可) / `tech-house` (`techhouse` も可) / `happy-hardcore` (`happyhardcore` も可) / `acid-techno` (`acidtechno` も可) / `future-house` (`futurehouse` も可) / `french-house` (`frenchhouse`・`filter-house` も可) / `rawstyle` / `future-bass` (`futurebass` も可) / `hard-techno` (`hardtechno` も可) / `acid-house` (`acidhouse` も可) / `gabber` / `detroit-techno` (`detroittechno` も可) / `trap` (`edm-trap` も可) / `uk-hardcore` (`ukhardcore` も可) / `minimal-techno` (`minimaltechno` も可)。省略時はシードから選ぶ |
+| `--genre` | `synthwave` (`outrun`・`retrowave` も可) / `nu-disco` (`nudisco`・`disco` も可) / `deep-house` (`deephouse` も可) / `piano-house` (`pianohouse` も可) / `peak-time` (`peaktime` も可) / `uplifting` / `melodic-dubstep` (`melodicdubstep` も可) / `psytrance` (`psy`・`psy-trance` も可) / `big-room` (`bigroom` も可) / `eurobeat` (`euro-beat` も可) / `chiptune` / `prog-house` (`proghouse`・`progressive`・`progressive-house` も可) / `euphoric` / `j-core` (`jcore` も可) / `electro-house` (`electrohouse` も可) / `tech-house` (`techhouse` も可) / `happy-hardcore` (`happyhardcore` も可) / `acid-techno` (`acidtechno` も可) / `future-house` (`futurehouse` も可) / `french-house` (`frenchhouse`・`filter-house` も可) / `rawstyle` / `future-bass` (`futurebass` も可) / `hard-techno` (`hardtechno` も可) / `acid-house` (`acidhouse` も可) / `gabber` / `detroit-techno` (`detroittechno` も可) / `trap` (`edm-trap` も可) / `uk-hardcore` (`ukhardcore` も可) / `minimal-techno` (`minimaltechno` も可)。省略時はシードから選ぶ。ハイフンの無い旧名 (`deephouse` など) も別名で使え、旧名で書いた譜面・設定ファイルも読める |
 | `--seed N` | 乱数シード。同じジャンル・シード・オプションからは常に同じ曲になる。省略時は時刻から決めて表示する |
 | `--bpm N` | テンポを固定する。省略時はジャンルごとの範囲 (下の「ジャンル別のパラメータ」) から中央寄りに選ぶ。範囲外の値は注意を出してそのまま使う |
 | `--title T` | 曲名。省略時は曲ができてから自動で付ける (下の「曲名の決め方」) |
@@ -369,7 +369,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 | `-o FILE` | 出力先。省略時は標準出力 |
 | `--stats` | メロディの品質指標とセクションごとの発音密度を表示する (検証用) |
 
-曲名の決め方 (`crates/compose/src/compose/title.rs`、語彙は `crates/compose/src/compose/title_words.txt`): 語ごとに品詞・テーマ (レース・都会・祝祭・宇宙・時間帯・自然・冒険・ファンタジー・ミステリー・サイバー・レトロゲーム・日常・アクション・スポーツ)・明暗・勢い・分類のタグを持たせ、先頭の語を選んでから、その語の品詞とタグで次に来られる語を絞る (形容詞 / 自動詞の現在分詞 / 名詞の修飾語 → 修飾して自然な分類の名詞 (Falling + Leaves・Night + Drive)、「X of」→ X が取れる場所・時間・抽象などの語、名詞は単独か The + 名詞)。名詞は先頭の語と同じテーマか相性の良いテーマ (宇宙 × 時間帯、自然 × 時間帯、サイバー × レース など) から選ぶ。曲名は作曲が終わってから曲の性質に合わせて付ける: 明暗 (明るさスコア (下の「明るさの設定」) を丸めたもの。-0.5〜0.5 は中立) で明るい曲に暗い語 (Haunted・Midnight など)、暗い曲に明るい語 (Sunny・Picnic など) を使わず、勢い (ジャンル・テンポ・ドロップの割合・キックの密度) で勢いのある曲に穏やかな語、穏やかな曲に勢いのある語を使わない。テーマはジャンルで傾ける (pianohouse → 都会・日常、uplifting → 宇宙・自然・時間帯、bigroom → 祝祭・サイバー、euro-beat → レース・都会、chiptune → レトロゲーム・冒険)。レース系は全体の 1 割弱。乱数は曲名専用なので曲名が曲の中身を変えることはなく、同じシードなら同じ曲名。連続再生では直近 4 曲と同じ単語、直近 1000 曲と同じ曲名を避ける。実在の作品名に当たる組み合わせは弾く。
+曲名の決め方 (`crates/compose/src/compose/title.rs`、語彙は `crates/compose/src/compose/title_words.txt`): 語ごとに品詞・テーマ (レース・都会・祝祭・宇宙・時間帯・自然・冒険・ファンタジー・ミステリー・サイバー・レトロゲーム・日常・アクション・スポーツ)・明暗・勢い・分類のタグを持たせ、先頭の語を選んでから、その語の品詞とタグで次に来られる語を絞る (形容詞 / 自動詞の現在分詞 / 名詞の修飾語 → 修飾して自然な分類の名詞 (Falling + Leaves・Night + Drive)、「X of」→ X が取れる場所・時間・抽象などの語、名詞は単独か The + 名詞)。名詞は先頭の語と同じテーマか相性の良いテーマ (宇宙 × 時間帯、自然 × 時間帯、サイバー × レース など) から選ぶ。曲名は作曲が終わってから曲の性質に合わせて付ける: 明暗 (明るさスコア (下の「明るさの設定」) を丸めたもの。-0.5〜0.5 は中立) で明るい曲に暗い語 (Haunted・Midnight など)、暗い曲に明るい語 (Sunny・Picnic など) を使わず、勢い (ジャンル・テンポ・ドロップの割合・キックの密度) で勢いのある曲に穏やかな語、穏やかな曲に勢いのある語を使わない。テーマはジャンルで傾ける (piano-house → 都会・日常、uplifting → 宇宙・自然・時間帯、big-room → 祝祭・サイバー、euro-beat → レース・都会、chiptune → レトロゲーム・冒険)。レース系は全体の 1 割弱。乱数は曲名専用なので曲名が曲の中身を変えることはなく、同じシードなら同じ曲名。連続再生では直近 4 曲と同じ単語、直近 1000 曲と同じ曲名を避ける。実在の作品名に当たる組み合わせは弾く。
 
 #### 明るさの設定 (`--mood`)
 
@@ -1229,9 +1229,9 @@ setup と outro はビートが明確で DJ ミックスしやすい作り (setu
 - **展開・ループの直前のリズム変化** (`rhythm::accents`): 4 つ打ちのセクションの 4 小節ブロックの最後の小節で、キックとコード楽器を同じリズム (3-3-2・付点 8 分・後半 8 分・後半 16 分の 3-3-2・後半抜き) に変える。次がドロップ相当のセクションの終わりほど多く (60%)、4 小節の区切りはまれ (8%)。種類はジャンルとシードで選び、スネアのフィルがある小節では後半が細かい種類を避ける。サイドチェインはキックの音とゴーストキック (配置を写す) から掛かるので変化に追従する ([docs/structure.md](docs/structure.md) 3 章)
 - **変わり目の FX** (`crates/compose/src/compose/transition.rs`): ドロップ (サビ) の直前にリバースシンバル・リバースクラップ・ビルドの最後の 1 拍にリバースキック・アップリフター (小節頭でちょうど切れる)、ドロップ頭にインパクト・サブドロップ (ユーロビートはオーケストラヒット)、ブレイクの入りとアウトロにダウンリフター、ブレイク明けとドロップ内の 8 小節フレーズの頭に短い逆再生を、境界の重要度・ジャンル・シードで種類と有無を変えて置く。チップチューンは LFSR ノイズのスイープだけ。`fx_at` (この小節頭に向けて FX を置く) は他の箇所からも使える
 - **展開でのオートメーション**: ビルドでパッドのリバーブ・アルペジオのディレイ・スネアロールのリバーブを深くし、ライザーのフェイザーを上へ掃引する。ブレイクでパッドのリバーブと幅、主題を弾く鍵盤のリバーブを広げる。ドロップの頭で元の (ドライ寄りの) 値に戻し、最後の小節でリードのディレイを投げる。トランスのブレイク明けのビルドでは、キックを高域だけの薄い音から少しずつ低域まで戻す (キックの `fx.eq.hp` を 400 Hz → 30 Hz、半分ほどの曲は `volume` も 4 割 → 元の値。キックを検出元にする `duck` の深さも合わせて上げる)。詳細は [docs/sound_design.md](docs/sound_design.md)
-- **ジャンルらしさの調整** (docs/sound_design.md「ジャンル別の音源の現状と調整」、計測は `genre_sound_report`): pianohouse はハット・シェイカーの 16 分に曲ごとのスウィング (54.7〜57.8 %、`sound::groove`。キック・クラップ・ベースはストレート)、ベースはオルガンベース / FM ベース (`house_fm_bass`) が主、ハットは少し暗く、シェイカーは柔らかい立ち上がり、ホールは短め (0.6〜0.72)
+- **ジャンルらしさの調整** (docs/sound_design.md「ジャンル別の音源の現状と調整」、計測は `genre_sound_report`): piano-house はハット・シェイカーの 16 分に曲ごとのスウィング (54.7〜57.8 %、`sound::groove`。キック・クラップ・ベースはストレート)、ベースはオルガンベース / FM ベース (`house_fm_bass`) が主、ハットは少し暗く、シェイカーは柔らかい立ち上がり、ホールは短め (0.6〜0.72)
 - **主役の聞き取りやすさ** (`sound::balance`、docs/sound_design.md「主役の聞き取りやすさ」、計測は `balance_report`・`euro_attack_report`): 主旋律 (lead・keys・vox) が鳴るセクションでは、伴奏 (パッド −7 dB、pad2 −4、アルペジオ −3、コード・鍵盤・ギター −2 など) を保持で下げ、下げた分だけ幅を広げて Side を保つ。伴奏には 2.5 kHz を −3 dB 削る EQ を常時掛ける。ユーロビートのリードは頭を立てる (`punch`: D 50 ms・S 0.35・リリース 40 ms まで・フィルタエンベロープ。16 分の音でも頭 25 ms が 4〜5 dB 大きい)。チップチューンは変えない
-- **楽器系の音源** (`sound::instruments`): 編曲の後に別の乱数系列で、ジャンルの特徴に合わせて足す / 差し替える。pianohouse: ピアノハウスのグランドピアノ風コード・ヴァースの Rhodes・ドロップのストリングスのスタブ、uplifting: ブレイクの柔らかいピアノ・ストリングスのレガート (vox)・ヴァースのピチカート・ブレイクのトレモロ、bigroom: ブレイクのピアノ・ドロップの歪んだパワーコード、euro-beat: パームミュート / パワーコードのギター・リフのギターユニゾン・サビ裏のスタッカート・B メロのピアノの刻み。変わり目にウインドチャイム (ブレイクの頭は下降、落ちサビ・ブリッジの頭に向けて上昇)。チップチューンは使わない。割り当て・使用数・音量は [docs/sound_design.md](docs/sound_design.md) の「楽器系の音源」
+- **楽器系の音源** (`sound::instruments`): 編曲の後に別の乱数系列で、ジャンルの特徴に合わせて足す / 差し替える。piano-house: ピアノハウスのグランドピアノ風コード・ヴァースの Rhodes・ドロップのストリングスのスタブ、uplifting: ブレイクの柔らかいピアノ・ストリングスのレガート (vox)・ヴァースのピチカート・ブレイクのトレモロ、big-room: ブレイクのピアノ・ドロップの歪んだパワーコード、euro-beat: パームミュート / パワーコードのギター・リフのギターユニゾン・サビ裏のスタッカート・B メロのピアノの刻み。変わり目にウインドチャイム (ブレイクの頭は下降、落ちサビ・ブリッジの頭に向けて上昇)。チップチューンは使わない。割り当て・使用数・音量は [docs/sound_design.md](docs/sound_design.md) の「楽器系の音源」
 - **ステレオの配置** (`sound::stereo`): キック・ベース・スネア・リードは中央、ハット・シェイカー・パーカッションは左右に大きく、lead2 と keys・ギター 2 本・ピアノとストリングスは逆の側に振り分けて掛け合い、パッド・コードは幅を広く、変わり目の FX はオートパンで左右に流す。左右は seed で入れ替わる。マスターの幅をドロップで広げ、ヴァース・ブレイクで少し狭める。チップチューンは L / C / R。指標と改善前後は [docs/sound_design.md](docs/sound_design.md) の「ステレオの広がり」
 - **チップチューン**: リバーブとサイドチェインは使わず、`crush`、短いエコー (`delay`、pingpong なし)、ディレイビブラート、しゃくり (`env2` → pitch)、パン (Pulse1 左 / Pulse2 右)、アルペジオのノートごとのパンで作る。PWM の変種を曲ごとに選ぶ (リード: `chip_lead` / `chip_pwm_lead`、アルペジオ: `chip_pulse12` / `chip_pwm_sweep`、Pulse2: `chip_square` / `chip_duty_cycle`)。デューティの中心 (A = 25%、B = 50%、A' = 12.5%) と PWM の揺れの深さ (最初の主題 A は浅く、副主題・山で深く) をセクションで変える
 

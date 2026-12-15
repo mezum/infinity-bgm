@@ -24,9 +24,9 @@ use crate::score::{
 use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("peaktime"),
+    id: GenreId::new("peak-time"),
     label: "Peak Time Techno",
-    aliases: &["peak-time"],
+    aliases: &["peaktime"],
     genre: Some(Genre::PeakTime),
     group: super::Group::Techno,
     seed_salt: 6,

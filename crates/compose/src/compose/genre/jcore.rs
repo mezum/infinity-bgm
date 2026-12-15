@@ -1,4 +1,4 @@
-//! ジャンル jcore (J-core) の値 (登録簿の項目。docs/plugins.md 3.4)
+//! ジャンル j-core (J-core) の値 (登録簿の項目。docs/plugins.md 3.4)
 //!
 //! 164〜174 BPM の速い 4 つ打ち。音程のあるパートの主役は 4 オペレータ FM の音源プラグイン `fm4` で、エレピ・ベル・
 //! FM ベース・ブラス・リードをこのファイルの関数 (`fm_*`) で作る (パッドとロングトーンだけ既存のシンセ)。
@@ -23,9 +23,9 @@ use crate::score::{Follow, Instrument};
 use crate::synth::{DrumKind, DrumKit, Preset};
 
 pub(super) const DEF: GenreDef = GenreDef {
-    id: GenreId::new("jcore"),
+    id: GenreId::new("j-core"),
     label: "J-Core",
-    aliases: &["j-core"],
+    aliases: &["jcore"],
     genre: Some(Genre::JCore),
     group: super::Group::Hardcore,
     seed_salt: 14,
