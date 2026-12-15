@@ -3795,6 +3795,16 @@ const PATTERNS: &[(&str, &str)] = &[
     ("perc_sw", ".:4 x:16 . x@60 . .:4 x:16 . x@60 ."),
     ("perc_sw2", ".:8 x@70 . x . x@70 . x"),
     ("perc_dub_trip", ".:2. x:8t@70 x@85 x"),
+    // --- テックハウス: 16 分のシンコペーションの密なパーカッション (コンガ・リム。スウィングが掛かる) ---
+    (
+        "perc_tech",
+        ".:16 . x . x@70 . . x . . x . x@70 . x@80 . | .:16 . x . . x@70 . x . . x . . x@70 x .",
+    ),
+    ("perc_tech2", "x:16@70 . . x . . x . . x@70 . x . . x ."),
+    (
+        "perc_tech3",
+        ".:16 x@60 . x . x@60 . x . x@60 . x . x@60 x .",
+    ),
 ];
 
 pub(crate) fn filter(mode: FilterMode, cutoff: f32) -> FxSpec {

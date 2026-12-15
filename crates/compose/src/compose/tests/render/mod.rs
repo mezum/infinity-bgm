@@ -18,4 +18,5 @@ mod genre {
     mod proghouse;
     mod psytrance;
     mod synthwave;
+    mod tech_house;
 }

@@ -21,6 +21,7 @@ mod pianohouse;
 mod proghouse;
 mod psytrance;
 mod synthwave;
+mod tech_house;
 mod uplifting;
 
 /// 共通のテストが読むジャンルごとの基準
@@ -55,6 +56,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::Synthwave, synthwave::LIMITS),
     (Genre::Uplifting, uplifting::LIMITS),
     (Genre::ElectroHouse, electro_house::LIMITS),
+    (Genre::TechHouse, tech_house::LIMITS),
     (Genre::HappyHardcore, happy_hardcore::LIMITS),
 ];
 

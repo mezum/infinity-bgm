@@ -41,6 +41,7 @@ mod pianohouse;
 mod proghouse;
 pub(crate) mod psytrance;
 pub(crate) mod synthwave;
+pub(crate) mod tech_house;
 mod uplifting;
 
 /// 組み込みのジャンル (作曲の中の分岐に使う)。enum の番号は乱数の種に混ぜている (`mixed_seed`) ので、
@@ -62,6 +63,7 @@ pub enum Genre {
     Euphoric,
     JCore,
     ElectroHouse,
+    TechHouse,
     HappyHardcore,
 }
 
@@ -281,7 +283,7 @@ impl Hooks {
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
 /// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
-const BUILTIN: [GenreDef; 16] = [
+const BUILTIN: [GenreDef; 17] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
@@ -298,6 +300,7 @@ const BUILTIN: [GenreDef; 16] = [
     euphoric::DEF,
     jcore::DEF,
     electro_house::DEF,
+    tech_house::DEF,
     happy_hardcore::DEF,
 ];
 
