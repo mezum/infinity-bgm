@@ -8,6 +8,7 @@ mod structure;
 
 mod genre {
     mod deephouse;
+    mod electro_house;
     mod euphoric;
     mod happy_hardcore;
     mod jcore;
