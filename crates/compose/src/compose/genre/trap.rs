@@ -39,7 +39,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         (Scale::Major, 0.05),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
-    master_volume: 1.2,
+    master_volume: 1.25,
     themes: &[("night", 2.0), ("city", 2.0), ("cyber", 1.0)],
     feel_energy: 0.2,
     theme: melody::ThemeDef {
@@ -174,8 +174,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         sub_major: (&[], &[]),
     },
     sound: SoundDef {
-        // 締まった短いキック (808 の頭と重なっても濁らない)、明るく短いスネア、乾いた短いハット
-        kit: DrumKit::Break,
+        // 808 風 (ユーザーの決定)。キックの長い尾は `rework` で縮める (808 のサブベースが低域の主役)
+        kit: DrumKit::Tr808,
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (10, 22.0, -4.0, 1.0, 0.35),
         // 乾いたリム / 高いリム / 高いタム
@@ -221,7 +221,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         swing: None,
         ghost: true,
-        drum_clash: &[],
+        // キット 808 の変種の相性: キック 2 とスネア 2 は、キックの尾にスネアが重なって peak が上がる (`drum_var_combos`。acid-house と同じ組)
+        drum_clash: &[((0, 2), (2, 2))],
         // リードは 2〜3 声 (3 度・6 度下のハモリ)
         lead_harm: Some(&[-2, -5, -3]),
         vary: VaryDef {
@@ -410,8 +411,21 @@ fn bass_808(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// 4 つ打ちで組んだ後 (`Hooks::rework`): ハーフタイム・ハットのロール (future-bass より密に)・808
+/// キックの減衰の倍率 (キット 808 の 120 Hz 未満 -20 dB まで 655 ms を短く。サブベースの頭と重なる時間を減らす)
+const KICK_DECAY: f32 = 0.4;
+
+/// 4 つ打ちで組んだ後 (`Hooks::rework`): キックの尾・ハーフタイム・ハットのロール (future-bass より密に)・808
 fn rework(b: &mut Builder, p: &Plan) {
+    // キット 808 の長い尾を縮める (サイドチェインの検出元のゴーストキックも同じ音)
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| t.name == "kick" || t.name == "kick_sc")
+    {
+        if let crate::score::Instrument::Drum(d) = &mut t.inst {
+            d.decay = KICK_DECAY;
+        }
+    }
     bass_808(b, p);
     half_time(
         b,
