@@ -297,11 +297,11 @@ const KICK_PEAK_DB: f32 = 0.0;
 pub(crate) mod acid;
 pub(crate) mod chains;
 pub(super) mod expression;
+pub(crate) mod filter_loop;
 pub(super) mod lead_layers;
 pub(crate) mod step;
 pub(crate) mod uppers;
 pub(super) mod vary;
-pub(crate) mod filter_loop;
 
 /// キックで `gr` dB 下がるサイドチェインコンプ (閾値は整数 dB に丸める)
 pub(crate) fn sidechain(gr: f32, ratio: f32, attack: f32, release: f32) -> FxSpec {

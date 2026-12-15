@@ -13,6 +13,7 @@ mod deephouse;
 mod electro_house;
 mod euphoric;
 mod eurobeat;
+mod french_house;
 mod future_house;
 mod happy_hardcore;
 mod jcore;
@@ -25,7 +26,6 @@ mod psytrance;
 mod synthwave;
 mod tech_house;
 mod uplifting;
-mod french_house;
 
 /// 共通のテストが読むジャンルごとの基準
 pub(super) struct Limits {

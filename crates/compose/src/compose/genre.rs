@@ -33,6 +33,7 @@ pub(crate) mod deephouse;
 mod electro_house;
 pub(crate) mod euphoric;
 pub(crate) mod eurobeat;
+mod french_house;
 mod future_house;
 pub(crate) mod happy_hardcore;
 pub(crate) mod jcore;
@@ -45,7 +46,6 @@ pub(crate) mod psytrance;
 pub(crate) mod synthwave;
 pub(crate) mod tech_house;
 mod uplifting;
-mod french_house;
 
 /// 組み込みのジャンル (作曲の中の分岐に使う)。enum の番号は乱数の種に混ぜている (`mixed_seed`) ので、
 /// 足すときは末尾に足す (途中に入れると既存のジャンルの曲が変わる)。一覧・名前・表示名は登録簿 ([`genres`]) が持つ
