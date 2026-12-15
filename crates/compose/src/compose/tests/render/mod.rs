@@ -11,6 +11,8 @@ mod genre {
     mod deephouse;
     mod electro_house;
     mod euphoric;
+    mod french_house;
+    mod future_bass;
     mod future_house;
     mod happy_hardcore;
     mod hard_techno;
@@ -20,6 +22,7 @@ mod genre {
     mod peaktime;
     mod proghouse;
     mod psytrance;
+    mod rawstyle;
     mod synthwave;
     mod tech_house;
 }

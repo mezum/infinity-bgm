@@ -76,6 +76,9 @@ pub(crate) struct SoundDef {
     /// 旧 4 ジャンル (ハウス・トランス・big room・ユーロビート) の音色の型 (None は `Hooks::tracks` で作るか使わない)
     #[serde(deserialize_with = "crate::compose::leak::de")]
     pub(crate) classic: Option<&'static ClassicSound>,
+    /// ステップ型 LFO の使い方 (sound/step.rs。データのジャンルは使わない)
+    #[serde(skip)]
+    pub(crate) step: step::StepDef,
 }
 
 impl SoundDef {
@@ -100,6 +103,7 @@ impl SoundDef {
         lead_harm: None,
         lead_alt: &[],
         classic: None,
+        step: step::StepDef::NONE,
     };
 }
 
@@ -297,6 +301,7 @@ const KICK_PEAK_DB: f32 = 0.0;
 pub(crate) mod acid;
 pub(crate) mod chains;
 pub(super) mod expression;
+pub(crate) mod filter_loop;
 pub(super) mod lead_layers;
 pub(crate) mod step;
 pub(crate) mod uppers;

@@ -13,6 +13,8 @@ mod deephouse;
 mod electro_house;
 mod euphoric;
 mod eurobeat;
+mod french_house;
+mod future_bass;
 mod future_house;
 mod happy_hardcore;
 mod hard_techno;
@@ -23,6 +25,7 @@ mod peaktime;
 mod pianohouse;
 mod proghouse;
 mod psytrance;
+mod rawstyle;
 mod synthwave;
 mod tech_house;
 mod uplifting;
@@ -63,6 +66,9 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::HappyHardcore, happy_hardcore::LIMITS),
     (Genre::AcidTechno, acid_techno::LIMITS),
     (Genre::FutureHouse, future_house::LIMITS),
+    (Genre::FrenchHouse, french_house::LIMITS),
+    (Genre::Rawstyle, rawstyle::LIMITS),
+    (Genre::FutureBass, future_bass::LIMITS),
     (Genre::HardTechno, hard_techno::LIMITS),
 ];
 
