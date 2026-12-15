@@ -61,8 +61,8 @@ jobs() {
     done
     for g in $GENRES; do
         for s in 1 2 42; do echo "gen gen_${g}_$s --genre $g --seed $s"; done
-        echo "gen dark_$g --genre $g --seed 7 --mood 1"
-        echo "gen bright_$g --genre $g --seed 7 --mood 5"
+        echo "gen dark_$g --genre $g --seed 7 --mood -2"
+        echo "gen bright_$g --genre $g --seed 7 --mood +2"
         # 繋ぎ目の和声 (前の曲は固定の譜面にして、生成の変化が連鎖しないようにする)
         echo "gen after_pianohouse_$g --genre $g --seed 8 --after $ROOT/examples/gen_pianohouse.yaml"
         echo "gen after_euro_$g --genre $g --seed 8 --after $ROOT/examples/gen_eurobeat.yaml"

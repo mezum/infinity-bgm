@@ -987,7 +987,15 @@ fn genre_badge(g: Signal<String>) -> View {
         }
         // 説明のあるジャンルは、タグを押すと特徴の吹き出しが出る
         match genre_blurb(&g) {
-            Some(b) => bubble_on(div().child(badge(g)), b, false),
+            Some(b) => {
+                // 押せると分かるように、マウスを乗せると明るくなる
+                let hover = signal(false);
+                let tag = div()
+                    .child(badge(g))
+                    .on_hover(move |h| hover.set(h))
+                    .dyn_style(move |st| st.opacity(if hover.get() { 1.0 } else { 0.8 }));
+                bubble_on(tag, b, false)
+            }
             None => badge(g),
         }
     })

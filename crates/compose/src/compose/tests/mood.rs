@@ -224,13 +224,13 @@ fn mood_levels_keep_limits() {
 /// (設定を変えた直後) でも、重ねる繋ぎでは同じキーか近親調 (相対調を含む) になる
 #[test]
 fn mood_parse_auto_and_overlap_keys() {
-    assert_eq!(parse_mood("1"), Ok(Some(-2)));
-    assert_eq!(parse_mood("5"), Ok(Some(2)));
+    assert_eq!(parse_mood("-2"), Ok(Some(-2)));
+    assert_eq!(parse_mood("+2"), Ok(Some(2)));
     assert_eq!(parse_mood("very-bright"), Ok(Some(2)));
     assert_eq!(parse_mood("Very_Dark"), Ok(Some(-2)));
     assert_eq!(parse_mood("neutral"), Ok(Some(0)));
     assert_eq!(parse_mood("auto"), Ok(None));
-    assert!(parse_mood("6").is_err() && parse_mood("x").is_err());
+    assert!(parse_mood("3").is_err() && parse_mood("x").is_err());
     let auto = Options {
         mood: None,
         ..Options::default()

@@ -84,14 +84,14 @@ pub fn mood_label(m: Option<i8>) -> &'static str {
     MOODS.iter().find(|x| x.0 == m).map_or("?", |x| x.2)
 }
 
-/// `--mood` の値: 1〜5 (1 = とても暗い、5 = とても明るい)、名前 (very-dark / dark / neutral / bright / very-bright)、
+/// `--mood` の値: -2〜+2 (-2 = とても暗い、+2 = とても明るい。画面の表示と同じ)、名前 (very-dark / dark / neutral / bright / very-bright)、
 /// auto (おまかせ)
 pub fn parse_mood(v: &str) -> Result<Option<i8>, String> {
     let v = v.trim().to_ascii_lowercase().replace('_', "-");
     if let Ok(n) = v.parse::<i8>()
-        && (1..=5).contains(&n)
+        && (-2..=2).contains(&n)
     {
-        return Ok(Some(n - 3));
+        return Ok(Some(n));
     }
     let v = match v.as_str() {
         "mid" | "middle" | "normal" => "neutral",
@@ -100,7 +100,7 @@ pub fn parse_mood(v: &str) -> Result<Option<i8>, String> {
         x => x,
     };
     MOODS.iter().find(|x| x.1 == v).map(|x| x.0).ok_or(format!(
-        "--mood: '{v}' (1〜5、very-dark / dark / neutral / bright / very-bright、auto)"
+        "--mood: '{v}' (-2〜+2、very-dark / dark / neutral / bright / very-bright、auto)"
     ))
 }
 

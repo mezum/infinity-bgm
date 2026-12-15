@@ -9,13 +9,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
-  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--genre a,b,...] [--transition 種類|auto] [--mood 1〜5|auto] [--priority low|normal] [--render-threads N] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--pause-after 秒] [--scrub-after 秒]   (GUI)
+  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--genre a,b,...] [--transition 種類|auto] [--mood -2〜+2|auto] [--priority low|normal] [--render-threads N] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--pause-after 秒] [--scrub-after 秒]   (GUI)
   infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24] [--render-threads N]
   infinity-bgm play [score.yaml...] [--genre pianohouse,uplifting,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
-                    [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--render-threads N] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood 1〜5|auto] [--stretch auto|off]
+                    [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--render-threads N] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood -2〜+2|auto] [--stretch auto|off]
   infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率]
   infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--render-threads N] [--no-ftz] [--no-fx]
-  infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood 1〜5|auto] [-o song.yaml] [--stats]
+  infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood -2〜+2|auto] [-o song.yaml] [--stats]
 
 トランジションの種類: TRANSITIONS (all = 組み込みの 7 種、mix のみ)
 テンポの伸縮 (--stretch): auto = 次の曲へゆっくり寄せ、カットイン系で歩み寄る (既定)、off = 伸縮しない、
@@ -26,7 +26,7 @@ const USAGE: &str = "使い方:
 --no-default-plugins: ./plugins と実行ファイルの横の plugins を探さない (--plugin-dir だけ)
 --save-dir DIR: 再生した譜面の保存先 (play・GUI。既定 ./scores)
 --render-threads N: 1 曲の描画に使うスレッド数 (既定は min(2, 論理コア数 − 1)。トラックを並列に描く。数で PCM は変わらない)
-明るさ (--mood): 1 = very-dark (とても暗い), 2 = dark, 3 = neutral (中間), 4 = bright, 5 = very-bright (とても明るい), auto (おまかせ、既定)";
+明るさ (--mood): -2 = very-dark (とても暗い), -1 = dark, 0 = neutral (中間), +1 = bright, +2 = very-bright (とても明るい), auto (おまかせ、既定)";
 
 /// `--stretch` の値
 fn parse_tempo(v: &str, fixed: bool) -> Result<TempoMode, String> {
