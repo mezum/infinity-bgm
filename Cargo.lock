@@ -158,6 +158,11 @@ version = "0.1.0"
 source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
 
 [[package]]
+name = "anti-webui-symbols-outlined"
+version = "0.1.0"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+
+[[package]]
 name = "anti-webui-wgpu"
 version = "0.1.0"
 source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
@@ -1448,6 +1453,7 @@ name = "infinity-bgm"
 version = "0.1.0"
 dependencies = [
  "anti-webui",
+ "anti-webui-symbols-outlined",
  "ibgm-compose",
  "ibgm-core",
  "ibgm-player",
