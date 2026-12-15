@@ -142,6 +142,8 @@ pub struct GenreDef {
     pub(crate) feel_energy: f64,
     /// 主題 (ドロップ・サビ・主題 A のメロディ) の作り方 (melody.rs の `ThemeDef`)
     pub(crate) theme: super::melody::ThemeDef,
+    /// 主旋律のキメ・最高潮にコードの 7 度・9 度を置く確率 (melody.rs の `peak_tensions`。docs/melody.md 6.22)。0 は置かない
+    pub(crate) peak_tension: f64,
     /// 構成の確率 (form.rs)
     pub(crate) form: FormDef,
     /// ベース・リズムの表 (rhythm.rs)
@@ -181,6 +183,7 @@ impl GenreDef {
         themes: &[],
         feel_energy: 0.0,
         theme: super::melody::ThemeDef::DEFAULT,
+        peak_tension: 0.0,
         form: FormDef::DEFAULT,
         rhythm: RhythmDef::DEFAULT,
         harmony: HarmonyDef::DEFAULT,

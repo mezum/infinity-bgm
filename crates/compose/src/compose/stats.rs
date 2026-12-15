@@ -1069,6 +1069,122 @@ fn classify_motion(ev: &[Ev], i: usize) -> NctKind {
     }
 }
 
+/// キメ・最高潮の 7 度・9 度 (docs/melody.md 6.22) の数。主旋律 (`lead`) のドロップのセクションの 8 小節ごとに数える。
+/// 7 度・9 度は、発音時点のコードの根音から 2・10・11 半音 (コードの 7 度の構成音を含む)
+#[cfg(test)]
+#[derive(Debug, Default, Clone)]
+pub struct PeakTones {
+    /// 8 小節ごとの最高音 (頂点) の数と、そのうち 7 度・9 度
+    pub tops: usize,
+    pub top_ext: usize,
+    /// 1・3 拍目の頭の付点 4 分以上の音 (キメ。頂点を除く) の数と、そのうち 7 度・9 度
+    pub kimes: usize,
+    pub kime_ext: usize,
+    /// 7 度・9 度のうち、次の音 (8 分以内に続く) が 1〜2 半音下か同じ高さのコードトーン (解決した)
+    pub resolved: usize,
+    /// 7 度・9 度のうち、鳴っている間に (コードトーンでないまま) 構成音と半音でぶつかる音
+    pub rubs: usize,
+    /// 1・3 拍目の頭の音の数と、そのうちコードトーン
+    pub strong: usize,
+    pub strong_ct: usize,
+    /// 7 度・9 度の (小節, 小節内の拍 (1 始まり), 根音からの半音, 頂点か)。聴きどころを選ぶ用
+    pub at: Vec<(usize, f64, i32, bool)>,
+}
+
+#[cfg(test)]
+pub(crate) fn peak_tones(s: &Score) -> PeakTones {
+    let cx = Ctx::new(s);
+    let ev = expand(s, "lead");
+    let mut r = PeakTones::default();
+    // 時刻 t のコードの (根音のピッチクラス, 構成音の集合)
+    let chord = |t: f64| {
+        cx.chord(t).map(|c| {
+            let (root, scale) = cx.key(t);
+            let croot = root + scale.semis(c.root_step) + c.acc;
+            let mask = c.tones[..c.len]
+                .iter()
+                .fold(0u16, |m, &x| m | 1 << (croot + x).rem_euclid(12));
+            (croot, mask)
+        })
+    };
+    for sec in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
+        for ph in 0..sec.bars.div_ceil(8) {
+            let b0 = (sec.at + 8 * ph) as usize;
+            let b1 = (b0 + 8).min((sec.at + sec.bars) as usize);
+            let (t0, t1) = (cx.bar_start[b0 - 1], cx.bar_start[b1 - 1]);
+            let idx: Vec<usize> = (0..ev.len())
+                .filter(|&i| ev[i].beat >= t0 - 1e-9 && ev[i].beat < t1 - 1e-9)
+                .collect();
+            let top = idx.iter().copied().max_by(|&a, &b| {
+                ev[a]
+                    .midi
+                    .cmp(&ev[b].midi)
+                    .then(ev[b].beat.total_cmp(&ev[a].beat))
+            });
+            for &i in &idx {
+                let e = &ev[i];
+                let bar = cx.bar_of(e.beat);
+                let in_bar = e.beat - cx.bar_start[bar];
+                let strong =
+                    (in_bar - in_bar.round()).abs() < 1e-6 && in_bar.round() as i32 % 2 == 0;
+                if strong {
+                    r.strong += 1;
+                    r.strong_ct += is_ct(e) as usize;
+                }
+                let is_top = Some(i) == top;
+                let rel = chord(e.beat).map_or(0, |(root, _)| (e.midi - root).rem_euclid(12));
+                let ext = matches!(rel, 2 | 10 | 11);
+                let next = ev
+                    .get(i + 1)
+                    .filter(|n| n.beat - (e.beat + e.dur) <= 0.5 + 1e-9);
+                // 長い音を割って 2 度下へ解決した 7 度・9 度 (倚音) は、割る前の長さで数える
+                let dur = match next {
+                    Some(n)
+                        if ext
+                            && (n.beat - (e.beat + e.dur)).abs() < 1e-9
+                            && (1..=2).contains(&(e.midi - n.midi)) =>
+                    {
+                        e.dur + n.dur
+                    }
+                    _ => e.dur,
+                };
+                if !is_top && !(strong && dur >= 1.5 - 1e-9) {
+                    continue;
+                }
+                if is_top {
+                    r.tops += 1;
+                    r.top_ext += ext as usize;
+                } else {
+                    r.kimes += 1;
+                    r.kime_ext += ext as usize;
+                }
+                if !ext {
+                    continue;
+                }
+                r.at.push((bar + 1, in_bar + 1.0, rel, is_top));
+                let next = ev
+                    .get(i + 1)
+                    .filter(|n| n.beat - (e.beat + e.dur) <= 0.5 + 1e-9);
+                r.resolved +=
+                    next.is_some_and(|n| is_ct(n) && (0..=2).contains(&(e.midi - n.midi))) as usize;
+                let pc = e.midi.rem_euclid(12);
+                let mut t = e.beat;
+                while t < e.beat + e.dur - 1e-9 {
+                    if let Some((_, m)) = chord(t)
+                        && m >> pc & 1 == 0
+                        && [1, 11].iter().any(|d| m >> ((pc + d) % 12) & 1 == 1)
+                    {
+                        r.rubs += 1;
+                        break;
+                    }
+                    t += 0.25;
+                }
+            }
+        }
+    }
+    r
+}
+
 /// メロディのトラック (lead / vox / keys) の非和声音を分類して数える
 pub fn nct(s: &Score) -> Nct {
     let mut r = Nct::default();

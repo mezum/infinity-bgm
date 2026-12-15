@@ -352,13 +352,13 @@ fn theme_motion_report() {
 }
 
 /// 線の規則の前後の確かめ: 14 ジャンル × seed 1〜3 の曲全体の RMS・peak (dBFS)・モノラル化の低下 (dB) と、同じ seed で
-/// 2 回作った譜面が一致するか (docs/melody.md 6.20。WAV は書かない。
+/// 2 回作った譜面が一致するか (docs/melody.md 6.20。WAV は書かない。`IBGM_GENRES` で対象のジャンルを絞る。
 /// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --ignored --nocapture motion_loudness`)
 #[test]
 #[ignore]
 fn motion_loudness() {
     use super::super::common::measure;
-    let jobs: Vec<(Genre, u64)> = GENRES
+    let jobs: Vec<(Genre, u64)> = super::super::common::heavy_genres()
         .into_iter()
         .flat_map(|g| [1, 2, 3].map(|s| (g, s)))
         .collect();

@@ -303,6 +303,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         ..super::BackingDef::DEFAULT
     }),
+    peak_tension: 1.0,
     ..GenreDef::DEFAULT
 };
 
