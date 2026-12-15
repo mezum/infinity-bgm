@@ -24,6 +24,7 @@ pub use crate::score::GenreId;
 use crate::score::Scale;
 use crate::score::Score;
 
+mod acid_techno;
 mod chiptune;
 mod data;
 pub use data::{genre_errors, load_genres};
@@ -65,6 +66,7 @@ pub enum Genre {
     ElectroHouse,
     TechHouse,
     HappyHardcore,
+    AcidTechno,
 }
 
 impl Genre {
@@ -286,7 +288,7 @@ impl Hooks {
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
 /// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
-const BUILTIN: [GenreDef; 17] = [
+const BUILTIN: [GenreDef; 18] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
@@ -305,6 +307,7 @@ const BUILTIN: [GenreDef; 17] = [
     electro_house::DEF,
     tech_house::DEF,
     happy_hardcore::DEF,
+    acid_techno::DEF,
 ];
 
 /// 組み込みのジャンル (データのジャンルが部品を名前で借りる先。登録簿を作る前にも引ける)
