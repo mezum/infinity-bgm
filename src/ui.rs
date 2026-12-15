@@ -982,7 +982,78 @@ fn note(t: impl IntoTextSource) -> Div {
 fn genre_badge(g: Signal<String>) -> View {
     dyn_view(move || {
         let g = g.get();
-        if g.is_empty() { div() } else { badge(g) }
+        if g.is_empty() {
+            return div();
+        }
+        // 説明のあるジャンルは、タグを押すと特徴の吹き出しが出る
+        match genre_blurb(&g) {
+            Some(b) => bubble_on(div().child(badge(g)), b, false),
+            None => badge(g),
+        }
+    })
+}
+
+/// ジャンルの特徴の説明 (表示名で引く。タグを押すと出る)。新しいジャンルを足したらここにも 1 つ足す
+fn genre_blurb(label: &str) -> Option<&'static str> {
+    Some(match label {
+        "Synthwave" => {
+            "80 年代風のレトロなシンセ (104〜116 BPM)\n・ゲートリバーブのスネアと 8 分のベース\n・のこぎり波のリードの、歌うような旋律\n・短調が多く、夜のドライブの雰囲気"
+        }
+        "Nu-Disco" => {
+            "ディスコを現代風にしたハウス (112〜122 BPM)\n・オクターブで跳ねるファンキーなベース\n・裏拍のスタブとストリングス\n・7 度・9 度の入った明るい和音"
+        }
+        "Deep House" => {
+            "落ち着いた、暖かいハウス (118〜125 BPM)\n・7 度・9 度の和音のスタブが主役\n・丸いサブベースと控えめなドラム\n・旋律は少なく、和音の響きで聴かせる"
+        }
+        "Piano House" => {
+            "ピアノが主役の明るいハウス (120〜128 BPM)\n・裏拍で弾むピアノのコード\n・4 つ打ちとオープンハット\n・長調が多く、高揚感がある"
+        }
+        "Peak Time Techno" => {
+            "硬く暗い、フロア向けのテクノ (124〜132 BPM)\n・重いキックと低いランブル\n・短いスタブとリフの反復\n・旋律はほぼ無く、音色の変化で展開する"
+        }
+        "Big Room" => {
+            "大きな会場向けの EDM (126〜132 BPM)\n・長いビルドと、音数の少ない大きなドロップ\n・単純で覚えやすいリードのフック\n・重いキックが前に出る"
+        }
+        "Uplifting Trance" => {
+            "高揚感のあるトランス (134〜142 BPM)\n・スーパーソーの和音と長い旋律\n・ブレイクで静まり、ビルドで盛り上げる\n・16 分のアルペジオと裏拍のベース"
+        }
+        "Melodic Dubstep" => {
+            "旋律的なダブステップ (136〜144 BPM、ハーフタイム)\n・3 拍目のスネアで、ゆったり聞こえる\n・厚い和音と、感情的なリード\n・ドロップは和音のうねりが主役"
+        }
+        "Psytrance" => {
+            "速く催眠的なトランス (136〜145 BPM)\n・16 分で転がるベースが途切れず続く\n・フリギアなどの暗い音階\n・短いリフと効果音の変化で展開する"
+        }
+        "Chiptune" => {
+            "ゲーム機の音源風 (140〜160 BPM)\n・矩形波・三角波・ノイズだけで鳴らす\n・速いアルペジオで和音を表す\n・明るく跳ねる旋律"
+        }
+        "Euro Beat" => {
+            "速くて派手なユーロビート (150〜160 BPM)\n・シンセのリフが主役\n・オクターブで刻むベース\n・歌もの風の構成で、サビで一気に盛り上がる"
+        }
+        "Progressive House" => {
+            "少しずつ展開するハウス (122〜128 BPM)\n・プラックとアルペジオの反復\n・パートを 1 つずつ重ねて、長く盛り上げる\n・広がりのあるパッド"
+        }
+        "Euphoric Hardstyle" => {
+            "旋律的なハードスタイル (147〜153 BPM)\n・歪んだ硬いキックと、裏拍のベース\n・スーパーソーの壮大なリード\n・ブレイクの旋律を、ドロップでキックと重ねる"
+        }
+        "J-Core" => {
+            "日本発の速いハードコア (164〜174 BPM)\n・ガバキックやブレイクビーツ\n・アニメ・ゲーム音楽風の明るい旋律\n・音数が多く、展開が速い"
+        }
+        "Electro House" => {
+            "歪んだベースが主役のハウス (126〜130 BPM)\n・ドロップは、歪んだミッドベースのリフ\n・暗めの短調\n・ビルドで溜めて、一気に落とす"
+        }
+        "Tech House" => {
+            "グルーヴ重視のハウス (123〜128 BPM)\n・16 分で転がるベース\n・シャッフルするハットとパーカッション\n・和音や旋律はほぼ無く、リズムで聴かせる"
+        }
+        "Happy Hardcore" => {
+            "明るく速いハードコア (166〜176 BPM)\n・長調の、歌うようなリード\n・ピアノのスタブと裏拍のベース\n・サビで転調して、さらに盛り上げる"
+        }
+        "Acid Techno" => {
+            "303 が主役のテクノ (130〜138 BPM)\n・歪んだ 303 のリフが、うねり続ける\n・フィルタの開閉で展開する\n・硬い 909 風のドラム、和音はほぼ無し"
+        }
+        "Future House" => {
+            "金属的なベースのハウス (124〜128 BPM)\n・ドロップは、FM の金属的なベースのフック\n・裏で跳ねる、短い音のリズム\n・ブレイクはピアノやプラックで明るい"
+        }
+        _ => return None,
     })
 }
 
@@ -1044,6 +1115,23 @@ thread_local! {
 /// 「?」のボタン。押すと説明の吹き出しを出し、もう一度押すか外側を押すと閉じる (乗せるだけでは開かない)。
 /// 吹き出しはボタンの下 (`above` なら上) に出す。拡大波形より下のカードは下に出せば波形に重ならない
 fn help(body: &'static str, above: bool) -> Div {
+    let q = icons::QUESTION_MARK;
+    bubble_on(
+        quiet_button(icon_char(q))
+            .font_family(icon_family(q))
+            .text_size(14.0)
+            .line_height(LineHeight::Relative(1.0))
+            .px(3.0)
+            .py(1.0)
+            .flex_none()
+            .access(|a| a.label("説明")),
+        body,
+        above,
+    )
+}
+
+/// `trigger` を押すと説明の吹き出しが出るようにする (「?」とジャンルのタグ)
+fn bubble_on(trigger: Div, body: &'static str, above: bool) -> Div {
     let open = HELP_OPEN.with(|h| h.get()).unwrap_or_else(|| signal(0));
     let id = HELP_NEXT.with(|n| n.replace(n.get() + 1));
     // 吹き出しはメニューと同じ種類 (PopupKind::Menu): 開いている間の押下は外側なら閉じるだけで、下の部品には届かない
@@ -1083,15 +1171,7 @@ fn help(body: &'static str, above: bool) -> Div {
                     .gap(3.0),
             )
     };
-    let q = icons::QUESTION_MARK;
-    quiet_button(icon_char(q))
-        .font_family(icon_family(q))
-        .text_size(14.0)
-        .line_height(LineHeight::Relative(1.0))
-        .px(3.0)
-        .py(1.0)
-        .flex_none()
-        .access(|a| a.label("説明"))
+    trigger
         .on_click(move |_| {
             if open.get_untracked() == id {
                 open.set(0);
@@ -1752,15 +1832,8 @@ fn now_card(s: Sigs) -> Div {
                 .items_center()
                 .gap(8.0)
                 .child(
-                    line(move || s.cur.title.get(), 20.0)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .dyn_style(|st| {
-                            if layout().strip {
-                                st.text_size(16.0)
-                            } else {
-                                st
-                            }
-                        }),
+                    // 大きさは「次の曲」の曲名と同じ
+                    line(move || s.cur.title.get(), 15.0).font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(genre_badge(s.cur.genre)),
         )
@@ -3175,6 +3248,17 @@ mod tests {
 
     /// 「?」: 押すと説明が出る。開いている間の押下は (メニューと同じく) 閉じるだけで、下の部品には届かない。
     /// なので「?」をもう一度押すと閉じ、別の「?」は閉じてからもう一度押すと開く。同時に開くのは 1 つ
+    /// 組み込みのジャンルは、どれもタグの説明を持つ (足し忘れの検知)
+    #[test]
+    fn every_builtin_genre_has_blurb() {
+        for g in crate::compose::genres()
+            .iter()
+            .filter(|g| g.genre.is_some())
+        {
+            assert!(genre_blurb(g.label).is_some(), "{}", g.label);
+        }
+    }
+
     #[test]
     fn help_buttons_open_one_at_a_time() {
         let (mut ui, rx) = start(true);
