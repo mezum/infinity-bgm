@@ -85,11 +85,12 @@ pub(super) const DEF: GenreDef = GenreDef {
             epic_bridge: false,
             // 落ちサビ (最後の山の前の静かな谷) を少し
             quiet: 0.1,
-            // 谷は 8 小節 (キックを抜く短いブレイクか、キックを残すヴァース)
+            // 谷は 8 小節 (キックを抜く短いブレイクか、キックを残すヴァース)。サビ頭の最初の谷はいつもヴァースなので、ほかの谷は
+            // ブレイクを多めに (ヴァースばかりの曲は大きく、seed 1〜12 の音量のばらつきが 1.61 dB になった。基準 1.5)
             valleys: &[
-                (Valley::Br8, 0.45),
-                (Valley::Groove8, 0.4),
-                (Valley::Br16, 0.15),
+                (Valley::Br8, 0.55),
+                (Valley::Groove8, 0.25),
+                (Valley::Br16, 0.2),
             ],
         }),
         intros: &[
