@@ -29,4 +29,5 @@ mod genre {
     mod synthwave;
     mod tech_house;
     mod trap;
+    mod uk_hardcore;
 }
