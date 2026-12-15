@@ -47,6 +47,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         qa: 0.6,
         // サビの輪郭はジャンルの型 (下行 1 つ) で、16 分の連打に刻むので、線の規則は掛けない
         line: crate::compose::melody::Line::NONE,
+        ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
         shape: super::Shape::Song,

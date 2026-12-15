@@ -53,6 +53,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             arc: 0.8,
             gap_fill: 0.7,
         },
+        ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
         // 短い区切りの drop_break (区切りは 8 小節が主、最初のドロップは早い。N3.8)

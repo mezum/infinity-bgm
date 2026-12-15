@@ -18,7 +18,7 @@ const REPS: u64 = 20;
 
 /// 1 小節の頭の音
 #[derive(Clone, Copy)]
-struct Head {
+pub(crate) struct Head {
     /// 鳴っている音 (MIDI)。無ければ None
     midi: Option<i32>,
     /// 'O' 拍 1 で発音 / 'T' 前から伸びている (タイ・食い) / 'L' 拍 1 には無く小節の途中で最初に鳴る / '-' 音が無い
@@ -27,7 +27,7 @@ struct Head {
 
 /// 小節ごとの文脈 (小節頭の時点のキーと和音)
 #[derive(Clone)]
-struct BarCx {
+pub(crate) struct BarCx {
     key_root: i32,
     scale: Scale,
     /// 和音の根音 (主音からの半音 0〜11) と構成音 (根音からの半音)
@@ -37,7 +37,7 @@ struct BarCx {
 
 /// 1 つの主題 (8 小節) から取った値
 #[derive(Clone)]
-struct Theme {
+pub(crate) struct Theme {
     sec: String,
     at: u32,
     heads: Vec<Head>,
@@ -449,6 +449,132 @@ fn follow_rates(t: &Theme) -> [Option<f64>; 6] {
         f(v.iter().filter(|x| **x).count(), v.len())
     };
     [f(par, n), f(sgn, n), f(same, m), rep, per(2), per(4)]
+}
+
+/// 目標の指標 (docs/bar_head_contour.md の「直した結果」): 頭 4 小節の向きの一致率、ジグザグ (頭 8 小節の向きが
+/// `+-+-+-+`・`-+-+-+-`) の割合、頭 4 小節が `+-+`・`-+-` の割合、頂点が 5〜7 小節目の割合、頂点の小節の一致率と分布
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Metric {
+    pub dir4: f64,
+    pub zig8: f64,
+    pub zig4: f64,
+    pub peak57: f64,
+    pub peak_coll: f64,
+    pub peaks: [f64; 8],
+}
+
+pub(crate) fn metric(ts: &[&Theme]) -> Metric {
+    let ds: Vec<Dims> = ts.iter().map(|t| dims(t)).collect();
+    let col = |k: &str| ds.iter().map(|m| m[k].as_str()).collect::<Vec<_>>();
+    let n = ds.len().max(1) as f64;
+    let share = |k: &str, pats: &[&str]| {
+        col(k).iter().filter(|x| pats.contains(x)).count() as f64 / n
+    };
+    let mut peaks = [0.0; 8];
+    for t in ts {
+        if let Some(b) = t.peak_bar {
+            peaks[b] += 1.0 / n;
+        }
+    }
+    Metric {
+        dir4: collision(&col("c 頭 向き 4")),
+        zig8: share("c 頭 向き 8", &["+-+-+-+", "-+-+-+-"]),
+        zig4: share("c 頭 向き 4", &["+-+", "-+-"]),
+        peak57: peaks[4] + peaks[5] + peaks[6],
+        peak_coll: collision(&col("i 頂点の小節")),
+        peaks,
+    }
+}
+
+/// 乱数の基準 (頭の音をスケールの段から一様に選んだ写し、`REPS` 回の平均)
+pub(crate) fn metric_uniform(ts: &[&Theme]) -> Metric {
+    let mut rng = Rng::new(3, "bar-head-metric");
+    let ms: Vec<Metric> = (0..REPS)
+        .map(|_| {
+            let r: Vec<Theme> = ts.iter().map(|t| random_copy(t, &mut rng, false)).collect();
+            metric(&r.iter().collect::<Vec<_>>())
+        })
+        .collect();
+    let m = |f: &dyn Fn(&Metric) -> f64| mean(ms.iter().map(f));
+    Metric {
+        dir4: m(&|x| x.dir4),
+        zig8: m(&|x| x.zig8),
+        zig4: m(&|x| x.zig4),
+        peak57: m(&|x| x.peak57),
+        peak_coll: m(&|x| x.peak_coll),
+        peaks: [0.0; 8],
+    }
+}
+
+/// 全ジャンル × seed 1..=n の主題 (1 つ目)
+pub(crate) fn first_themes(n: u64) -> Vec<(Genre, Vec<Theme>)> {
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .into_iter()
+            .map(|g| {
+                crate::test_jobs::spawn(sc, move || {
+                    (g, (1..=n).filter_map(|s| themes(g, s).0).collect())
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+/// 目標の指標の表 (ジャンルごとと、まとめ)。まとめの一致率はジャンル内の一致率のジャンル平均、割合は全曲の割合
+#[test]
+#[ignore]
+fn bar_head_metric_report() {
+    let n: u64 = std::env::var("BAR_HEAD_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30);
+    let all = first_themes(n);
+    println!("# bar_head_metric_report ({n} 曲 / ジャンル)\n");
+    println!(
+        "| genre | 頭 向き 4 一致 % | 一様 % | ジグザグ 8 % | 一様 % | `+-+`・`-+-` % | 一様 % | 頂点 5〜7 % | 頂点の一致 % | 一様 % | 頂点の小節 1〜8 % |"
+    );
+    println!("|---|{}---|", "---:|".repeat(10));
+    let row = |name: &str, ms: &[(Metric, Metric)], peaks: [f64; 8]| {
+        let a = |f: &dyn Fn(&Metric) -> f64, u: bool| {
+            mean(ms.iter().map(|(r, b)| f(if u { b } else { r }) * 100.0))
+        };
+        let ps: Vec<String> = peaks.iter().map(|p| format!("{:.0}", p * 100.0)).collect();
+        println!(
+            "| {name} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.0} | {:.1} | {:.1} | {} |",
+            a(&|m| m.dir4, false),
+            a(&|m| m.dir4, true),
+            a(&|m| m.zig8, false),
+            a(&|m| m.zig8, true),
+            a(&|m| m.zig4, false),
+            a(&|m| m.zig4, true),
+            a(&|m| m.peak57, false),
+            a(&|m| m.peak_coll, false),
+            a(&|m| m.peak_coll, true),
+            ps.join(" ")
+        );
+    };
+    let per: Vec<(Genre, Metric, Metric)> = all
+        .iter()
+        .map(|(g, v)| {
+            let r: Vec<&Theme> = v.iter().collect();
+            (*g, metric(&r), metric_uniform(&r))
+        })
+        .collect();
+    for (g, r, u) in &per {
+        row(g.name(), &[(*r, *u)], r.peaks);
+    }
+    let ng = per.len();
+    for (name, range) in [("初期 14", 0..EARLY), ("新しい", EARLY..ng), ("全体", 0..ng)] {
+        let ms: Vec<(Metric, Metric)> = per[range.clone()].iter().map(|x| (x.1, x.2)).collect();
+        let mut pk = [0.0; 8];
+        for x in &per[range.clone()] {
+            for (p, q) in pk.iter_mut().zip(x.1.peaks) {
+                *p += q / range.len() as f64;
+            }
+        }
+        row(&format!("**{name}**"), &ms, pk);
+    }
 }
 
 #[test]

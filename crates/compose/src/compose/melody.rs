@@ -301,6 +301,12 @@ pub(crate) struct ThemeDef {
     pub qa: f64,
     /// 旋律の線の規則の強さ (docs/melody.md 6.20)
     pub line: Line,
+    /// 2 小節のモチーフ (4 単位の反復の構造) の反復を、同じ高さへ戻さず単位ごとに階段状にずらす確率 (主題ごと。
+    /// docs/bar_head_contour.md)。0 は掛けない (同じ高さで繰り返すフックが語法のジャンル)
+    pub stair: f64,
+    /// 頂点 (最高音) を置く位置 (8 小節のフレーズ内の割合) の候補。主題ごとに 1 つ選び、`style.climax` の代わりに使う。
+    /// 空なら `style.climax` のまま (docs/bar_head_contour.md)
+    pub climaxes: &'static [(f64, f64)],
 }
 
 impl ThemeDef {
@@ -311,6 +317,8 @@ impl ThemeDef {
         end: CAD_TONIC,
         qa: 0.0,
         line: Line::NONE,
+        stair: 0.0,
+        climaxes: &[],
     };
 }
 
@@ -2583,8 +2591,20 @@ pub(crate) fn theme(
 ) -> (Vec<Note>, Vec<Note>) {
     // 線の規則は専用の乱数で掛ける (主の乱数の進み方と、主題のリズム・構造は規則の有無で変わらない)
     let mut own = Rng::new(rng.0, "melody-line");
+    // 頂点の位置と階段状の反復 (docs/bar_head_contour.md) も専用の乱数で選ぶ
+    let mut cr = Rng::new(rng.0, "melody-climax");
+    let mut sr = Rng::new(rng.0, "melody-stair");
+    let st = &Style {
+        climax: if th.climaxes.is_empty() {
+            st.climax
+        } else {
+            *cr.pick(th.climaxes)
+        },
+        ..*st
+    };
+    let stair = (th.stair > 0.0 && sr.chance(th.stair)).then(|| *sr.pick(&[-2, -1, 1, 2]));
     let (mut line, base, form) = theme_base(rng, st, h, at, cad, th.qa);
-    shape_line(&mut own, st, h, &mut line, at, form, th.line);
+    shape_line(&mut own, st, h, &mut line, at, form, th.line, stair);
     connect(st, h, &mut line);
     (shift(&line, -at, 0), base)
 }
@@ -2599,6 +2619,7 @@ fn shape_line(
     at: i32,
     form: &[Op],
     l: Line,
+    stair: Option<i32>,
 ) {
     let units = form.len() as i32;
     let u = 8 * BAR / units;
@@ -2606,14 +2627,20 @@ fn shape_line(
         bars: (8 / units).max(1),
         ..*st
     };
-    if l.arc > 0.0 && rng.chance(l.arc) {
-        let a = *rng.weighted(ARCS);
+    let arc = (l.arc > 0.0 && rng.chance(l.arc)).then(|| *rng.weighted(ARCS));
+    // 階段状の反復 (docs/bar_head_contour.md) は 2 小節のモチーフ (4 単位) だけ。大きな向きの代わりに、単位 k を k × 段ずらす
+    let stair = stair.filter(|_| units == 4);
+    if arc.is_some() || stair.is_some() {
         let x = |k: i32| (k as f64 + 0.5) / units as f64;
         // 各半分 (8 小節) の、最初と最後 (終止) 以外の原型の反復を、向きに沿った高さへ平行移動する
         for half in 0..2 {
             for k in 1..units - 1 {
                 let op = form[k as usize];
-                let off = (6.0 * (a.height(x(k)) - a.height(x(0)))).round() as i32;
+                let off = match (stair, arc) {
+                    (Some(d), _) => k * d,
+                    (None, Some(a)) => (6.0 * (a.height(x(k)) - a.height(x(0)))).round() as i32,
+                    (None, None) => 0,
+                };
                 if off == 0 || !matches!(op, Same | Hook | Fake) {
                     continue;
                 }
@@ -2654,7 +2681,9 @@ fn shape_line(
             }
         }
         // 主題の最後は順次の下降で着地する
-        end_dir(h, line, at + 16 * BAR, false, true);
+        if arc.is_some() {
+            end_dir(h, line, at + 16 * BAR, false, true);
+        }
     }
     if l.gap_fill > 0.0 && rng.chance(l.gap_fill) {
         fill_gaps(st, h, line);
