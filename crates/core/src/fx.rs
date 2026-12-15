@@ -484,7 +484,13 @@ fx_params!(
         highcut: f32 = 0.0,
         /// 元の音 (ドライ) の量。1 で従来どおり (ドライはそのまま残り、mix は送りの量)、0 で残響だけ
         /// (キックの残響だけを低域に残すテクノのランブルなど)
-        dry: f32 = 1.0
+        dry: f32 = 1.0,
+        /// 残響の揺らぎ (0〜1)。コムの読み出し位置を 0.3〜1.1 Hz で最大 ±12 サンプル (44.1 kHz) 揺らし、鳴きを抑える。0 で掛けない
+        modulation: f32 = 0.0,
+        /// 入力が鳴っている間 wet を下げる量 (0〜1。アタック 1 ms・リリース 50 ms の包絡)。0 で掛けない
+        duck: f32 = 0.0,
+        /// 0.5 以上で入力を止め、帰還を 1 にして尾を保つ (オートメーションで途中から掛ける)。0 で掛けない
+        freeze: f32 = 0.0
     }
 );
 fx_params!(
@@ -637,7 +643,10 @@ params!(Reverb {
     predelay,
     lowcut,
     highcut,
-    dry
+    dry,
+    modulation,
+    duck,
+    freeze
 });
 params!(Autopan { period, depth });
 params!(Width { amount });
@@ -1187,6 +1196,11 @@ mod tests {
                 predelay: 40.0,
                 lowcut: 200.0,
                 highcut: 6000.0,
+                ..Default::default()
+            }),
+            FxSpec::Reverb(Reverb {
+                modulation: 1.0,
+                duck: 0.5,
                 ..Default::default()
             }),
             FxSpec::Comp(Comp::default()),
