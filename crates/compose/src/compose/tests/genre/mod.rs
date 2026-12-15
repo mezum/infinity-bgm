@@ -32,6 +32,7 @@ mod rawstyle;
 mod synthwave;
 mod tech_house;
 mod trap;
+mod uk_hardcore;
 mod uplifting;
 
 /// 共通のテストが読むジャンルごとの基準
@@ -78,6 +79,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::Gabber, gabber::LIMITS),
     (Genre::DetroitTechno, detroit_techno::LIMITS),
     (Genre::Trap, trap::LIMITS),
+    (Genre::UkHardcore, uk_hardcore::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)
