@@ -31,7 +31,9 @@
 - キット `hardcore` (新規。`gabber` の変種): 終点 56 Hz、歪み 4.5 (gabber 9)、減衰 0.08 (gabber 0.1)。120 Hz 未満の余韻 (-20 dB まで)
   は 180 ms (gabber 270 ms) で、8 分裏のベースの前に落ちる。クラップ・ハットは gabber より少し明るい。キックは主音に合わせる
   (`KickTune::Root(33.3)`)。
-- 4 つ打ちだけ (jcore のブレイクビーツの型は使わない)。裏のオープンハット (`ohat_vol` 0.18)、16 分 / 8 分のハット、2・4 拍のクラップ。
+- 4 つ打ちのキックは替えない (jcore のブレイクビーツのキックの型は使わない)。裏のオープンハット (`ohat_vol` 0.18)、16 分 / 8 分のハット、2・4 拍のクラップ。
+- ブレイクビーツの層 (2026-12-16、11 章): 曲の 7 割で、ヴァース・サビのキックが 4 つ打ちの小節に、トラック `brk` (キット break のスネア) を
+  重ねる。型は曲ごとに 3 つから 1 つ (`hh_brk_amen`・`hh_brk_two`・`hh_brk_roll`)。キックの音は持たない。
 
 ## 5. ベースライン
 
@@ -132,6 +134,105 @@ fm4・ブレイクビーツの型 6 割。
 
 転調はサビ前の上げだけ (`away` 0。一時転調はしない)。
 
-## 10. 出典
+## 10. 出典 (作った時)
 
 docs/new_genres.md N10 の [W3] (Wikipedia: Happy hardcore)・[R1] (Red Bull Music Academy: Happy hardcore)・[T1] (Toucan Music: UK hardcore)。
+
+## 11. 本場との照合 (2026-12-16)
+
+ユーザーの指摘 (本場の曲と比べてジャンルに沿っていないものが多い。雰囲気でなく作り方を調べて直す) を受けて、制作の解説・歴史の記事を
+調べ (11.1)、いまの出力を数え (11.2)、差を直した (11.3)。手順は rawstyle の 10 章・future-bass の 11 章と同じ。
+
+### 11.1 調査の要点
+
+制作の手順を数字で書いた一次資料 (製作者の解説) は少ない。MusicRadar の 24 の小技 [H1] と M1 ピアノの解説 [H3] [H4]、製作者の個人サイト
+[H8] のほかは、歴史の記事 (百科事典・音楽誌・回顧記事) [H2] [H5] [H6] [H7]。melodigging [H9] は数字が多いが生成記事らしく、**信頼度は低い**。
+
+複数の出典で一致した点:
+
+| 点 | 内容 | 出典 |
+|---|---|---|
+| BPM | 160〜180、英国の曲は 170 前後 | [H2] 「170 b.p.m.」、[H7] 「160–180-bpm four-to-the-floor」、[H5] 1993 年 160・1996〜97 年 170 前後、[H9] 165〜180 |
+| 4 つ打ち + ブレイクビーツ | 90 年代中ごろは **4 つ打ちのキックと並んでブレイクビーツが走る** のが gabber との違い。年代が進むほどブレイクが減り、4 つ打ちの比重が増す | [H2] 「tends to have breakbeats running alongside the 4/4 kick drum」「increasingly losing their breakbeats」、[H6] 1993 年「a bouncy 4/4 kick running alongside the breakbeat」・1995 年「a formula of breaks, kicks, pianos and stabs」・Toytown は「only the merest hint of breakbeat」、[H5] 1993 年「kept the breakbeats」、[H7] 「jungle's fractalized hyperbreaks」、[H1] 刻んだブレイクをキックに合わせる (2 ステップの型) |
+| キック | 歪んだ 909 の 4 つ打ち。のちに柔らかく (「clean thud」1995〜96 年、「softer kick drums」1997 年) | [H2] 「a stomping distorted 909 4/4 kick」、[H6]、[H5]、[H1] 少しずつ歪ませて締める |
+| ピアノ | ピアノのリフ (ロール) とスタブが中心。M1 のピアノを短く和音で。8 分・16 分 | [H2] 「piano rolls」、[H5] 「stabs and pianos」、[H6] 「uplifting pianos and off-beat stabs」、[H3] 「a staccato piano sound layered into chords」・Korg M1、[H8] M1・短く刺すように |
+| 裏のスタブ | 拍の裏のシンセのスタブ | [H6] 「off beat cheesy stab」(1995)、[H1] 表と裏に置く、[H9] |
+| 裏のオープンハット・2/4 のクラップ | 裏のオープンハットで転がす、クラップは 2・4 拍 | [H1] 3・4 番、[H9] |
+| 裏のベース | 8 分の裏の温かいベース + サイン波のサブ | [H9] 「off‑beat bass ... on the eighth notes」、[H1] サインのサブを足す |
+| 声 | 早回しで高くした声 (helium・chipmunk)。1996 年から歌を丸ごと入れる | [H5] 「helium style vocal」、[H7] 「pitched up」、[H6] 歌もの、[H9] 3〜5 半音上 |
+| スーパーソー | 2000 年代の UK hardcore の音 (トランスのスーパーソーが「rave stabs」に取って代わった) | [H5] 「supersaw trance synths ... at 170bpm」(2000 年代)、[H4] 「the hands-in-the-air supersaws of happy hardcore/trance」 |
+| 長調・明るい | 祝祭的な明るい曲 | [H2] 「celebratory, upful tunes」、[H9] 長調 (Ionian・Lydian) |
+
+1 つの出典だけの点: ピアノのリフは「8 分と 16 分、2 オクターブ以上に渡る」・1 つの和音のサンプルを鍵盤の上下に弾いて積む [H4]。
+フーバーは 2 つのデチューンした saw / パルス [H1] (フーバーの初出は 1991 年の Mentasm、Alpha Juno [H5])。ピアノは 500 Hz を削り 2.5 kHz を
+持ち上げ、16 bit に落とし、軽く歪ませる [H3]。進行 I–V–vi–IV・I–VI–III–VII と sus2/sus4 [H9]。構成「イントロ → ビルド → ブレイク (パッド・ピアノ +
+声) → ビルド → ドロップ → 中間 → ブレイク / 最後のドロップ → アウトロ」[H9]。歌のメロディは 80 年代のポップの歌のメロディ [H7]。
+
+未確認: ピアノのリフの具体のリズム (3+3+2 などの型の名前は出典に無い)、ピアノのリフのループの長さ、ブレイクの小節数、主旋律の音数と音域、
+ブレイクビーツの種類 (アーメンの名は jungle の文脈だけ)、ブレイクビーツが入る曲の割合 (年代で変わるとだけある)、j-core との違い
+(出典なし。既存の jcore の文書に従う)。
+
+### 11.2 いまの出力との差 (30 曲。同じ指標で近いジャンルも。`happy_hardcore_source` の `--nocapture`)
+
+| 指標 | 本場 | happy 前 | happy 後 | uk-hardcore | j-core | eurobeat | gabber |
+|---|---|---:|---:|---:|---:|---:|---:|
+| ヴァース・サビでキックが 4 つ打ちの小節 | ほぼ全部 | 0.92 | 0.92 | 0.91 | 0.55 | 0.90 | 0.89 |
+| **ヴァース・サビでブレイクビーツの層が鳴る小節** | 多い (年代で減る) | **0.00** | **0.57** | 0.00 | 0.36 (キックを替える) | 0.00 | 0.00 |
+| 長調系の曲 | 明るい (長調) | 0.83 | 0.83 | 0.07 | 0.53 | 0.23 | 0.00 |
+| サビ / ヴァースでピアノのスタブが鳴る小節 | 中心 | 1.00 / 0.83 | 同じ | 0.98 / 0.00 (スーパーソー) | 1.00 / 0.00 | 1.00 / 0.00 | 0 / 0 |
+| ピアノの発音 頭 / 8 分裏 / 16 分裏 | 裏・8 分と 16 分 | 0.25 / 0.52 / 0.24 | 同じ | 0.77 / 0.23 / 0 | 0.13 / 0.59 / 0.28 | 0.38 / 0.37 / 0.25 | – |
+| 1 小節のピアノの音域 (半音) | 2 オクターブ以上 (1 件だけ) | 8.3 | 8.3 | 9.6 | 8.3 | 7.8 | – |
+| ベースの発音 頭 / 8 分裏 / 16 分裏 | 8 分の裏 | 0.00 / 0.59 / 0.41 | 同じ | 0.00 / 0.47 / 0.53 | 0.01 / 0.46 / 0.53 | 0.23 / 0.46 / 0.31 | 0.00 / 0.56 / 0.44 |
+| サビの主旋律の音数 / 小節 | (未確認) | 5.4 | 5.4 | 3.6 | 8.3 | 4.2 | 3.8 |
+| ブレイクの長さ (小節) / 鍵盤が鳴るブレイク | ピアノのブレイク (長さは未確認) | 8.0 / 0.96 | 同じ | 14.6 / 1.00 | 8.0 / 0.80 | 8.0 / 0.09 | 9.7 / 1.00 |
+| BPM | 160〜180 (英国 170 前後) | 166〜176 | 同じ | 168〜176 | 164〜174 | – | 175〜190 |
+
+外れの大きい順: ① **ブレイクビーツの層が 0** (90 年代中ごろの決め手で、gabber との違いとして百科事典にも書かれる点。前の設計は「jcore と
+分けるため 4 つ打ちだけ」と憶測で決めていた) ② ピアノの音域 (2 オクターブ以上 [H4] に対し 8 半音。出典 1 件) ③ ベースの 16 分の裏 4 割
+(出典は 8 分の裏。ただし 16 分の裏の型も 8 分の裏を軸にした型)。ほかの決め手 (4 つ打ち・ピアノ・裏のスタブ・裏のハット・長調・BPM) は合っている。
+
+### 11.3 直した点
+
+- **ブレイクビーツの層** (`Hooks::rework` の `breakbeat`): 曲の 7 割 (専用の系列 `hh-brk`) で、ヴァース・サビのキックが 4 つ打ち (`four`) の
+  小節に、トラック `brk` (キット break のスネア、音量 0.16) を重ねる。**キックは 4 つ打ちのまま** (jcore はキックをブレイクの型に替える)。
+  型は曲ごとに 3 つから 1 つ: アーメン風 (2・4 拍 + ゴースト 3 つ)・2 ステップ (2・4 拍 + 3 拍目の裏) [H1]・16 分で走る (2・4 拍 + 裏の 16 分の
+  ゴースト) [H7]。キックの音は持たない (低域はキットの 4 つ打ちとベースに任せる。`happy_hardcore_low_end` の基準を守るため)。
+  展開の直前のリズム変化・フィルの小節には置かない。
+- 検査 `happy_hardcore_source` (30 曲、近いジャンル 4 つと同じ指標): 4 つ打ち 9 割以上かつブレイクビーツの層 45 % 以上、長調系 8 割以上、
+  サビのピアノ 9 割・ヴァースのピアノ 7 割以上、ピアノの発音の 6 割以上が拍の頭でない、ベースの拍の頭 5 % 以下。jcore は 4 つ打ち 0.8 未満
+  (キックを替える)、uk-hardcore・eurobeat・gabber はブレイクビーツの層が 5 % 未満で、ヴァースのピアノ 2 割未満か長調系 5 割未満。
+- アプリの説明文 (`genre_blurb`): 3 つ目の点を「サビで転調」(曲の 4 割) から「4 つ打ちの上を、速いブレイクビーツが走る」に。
+
+### 11.4 直さなかった点と理由
+
+- ピアノの音域 (2 オクターブ以上): 出典が 1 件 [H4] (しかも「hardcore の」ピアノの話で happy hardcore に限らない)。広げるには和音を
+  オクターブで積む型が要り、共通の検査 `chord_parts_move_smoothly` (chord_near のトラックの和音の変わり目でトップノートが 8 半音以内・
+  平均 3 半音以内。和音は声部が滑らかに動く前提) に当たる見込み。検査は変えず、そのまま。
+- ベースの 16 分の裏 (4 割): 共通の検査 `bass_pattern_distribution` が「ダンス系は 4 分間隔だけで刻む小節が 3 割以下」を求める
+  (8 分の裏だけの `bass_off` は 4 分間隔だけの型に数えられる)。8 分の裏だけに寄せると当たる。いまの 16 分の型も 8 分の裏を軸にした型
+  (`bass_off16` = 裏 + 「ン・タタ」) で拍の頭は 0 % なので、そのまま。
+- 声ネタ (早回しの高い声): 声のフォルマント合成は作らない決定。
+- スーパーソーのスタブ (`hh_saw_off`): 出典ではスーパーソーは 2000 年代の UK hardcore の音 [H5] だが、裏のスタブ自体は 90 年代の決め手 [H6]。
+  音色を変えると音量のテストの組が変わるので、型 (裏のスタブ) が合っていることを優先して残した。
+- ブレイクの長さ (8 小節が主) と主旋律の音数: 出典に数字が無い (未確認)。
+- キックの歪み: 「歪んだ 909」→ のちに柔らかく、と年代で割れる。キット hardcore (gabber の半分の歪み) は中間で、変えない。
+
+### 11.5 仮に決めた点
+
+- ブレイクビーツの層を置く曲の割合 7 割: 出典は「年代が進むほど減る」だけで割合は無い — **憶測**。検査の下限 45 % も同じ。
+- 層をヴァースとサビの全部の 4 つ打ちの小節に置くこと (ブレイク・ビルド・イントロ・アウトロには置かない): [H6] の「breaks, kicks,
+  pianos and stabs」の並びからの推論で、置く場所の出典は無い — **憶測を含む**。
+- 型 3 つの具体のリズム: アーメン風はアーメンのスネアの位置を写したもの (出典はアーメンの名前を happy hardcore には挙げていない)、
+  2 ステップは [H1] の型のスネアの部分、16 分は [H7] の「hyperbreaks」からの推論。
+
+### 11.6 出典
+
+- [H1] MusicRadar: 24 happy hardcore tips https://www.musicradar.com/tuition/tech/24-happy-hardcore-tips-33701
+- [H2] Wikipedia: Happy hardcore https://en.wikipedia.org/wiki/Happy_hardcore
+- [H3] MusicRadar: How to make '90s rave-style piano chords https://musicradar.com/how-to/how-to-make-90s-rave-style-piano-chords
+- [H4] MusicRadar: 9 tips and production tricks for rave revivalists https://www.musicradar.com/tuition/tech/9-tips-and-production-tricks-for-rave-revivalists-636301
+- [H5] Toucan Music: History of UK hardcore rave music https://toucanmusic.com/articles/ukhardcore/
+- [H6] The Ransom Note: Gone To A Rave #35 — The Rise And Fall Of Hardcore https://www.theransomnote.com/music/gone-rave/gone-to-a-rave-35-high-on-a-happy-vibe-the-rise-and-fall-of-hardcore
+- [H7] Jeff Salamon, The Village Voice (1999): Chirpy Cheap Cheese https://www.villagevoice.com/chirpy-cheap-cheese/
+- [H8] Taz's Studio: piano tricks (製作者の個人サイト) https://yeen.digital/pianotricks
+- [H9] melodigging: Happy hardcore (生成記事らしい。信頼度低) https://www.melodigging.com/genre/happy-hardcore
