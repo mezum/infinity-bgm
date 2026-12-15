@@ -411,6 +411,14 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
 /// オートメーションは除く。コードのパートの和音の並べ方 (トップノートの跳躍・各声部の移動) の計測用
 #[cfg(test)]
 pub(crate) fn chord_voicings(s: &Score, track: &str) -> Vec<(f64, Vec<i32>)> {
+    chord_hits(s, track)
+        .into_iter()
+        .map(|(b, _, v)| (b, v))
+        .collect()
+}
+
+/// [`chord_voicings`] に音符の長さを付けたもの (発音の拍, 長さ, 音高の昇順)
+pub(crate) fn chord_hits(s: &Score, track: &str) -> Vec<(f64, f64, Vec<i32>)> {
     let cx = Ctx::new(s);
     let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
         return vec![];
@@ -447,7 +455,7 @@ pub(crate) fn chord_voicings(s: &Score, track: &str) -> Vec<(f64, Vec<i32>)> {
                                 })
                                 .collect();
                             v.sort();
-                            out.push((b, v));
+                            out.push((b, *dur, v));
                         }
                         b += dur;
                     }
