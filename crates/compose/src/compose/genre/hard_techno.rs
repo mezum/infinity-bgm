@@ -17,7 +17,9 @@ use crate::compose::sound::{duck, fx, sidechain, step};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument, Score};
+use crate::score::{
+    ChordBars, ChordProg, Clip, Follow, Instrument, NoteSeq, Placement, Pos, Score,
+};
 use crate::synth::{DrumKind, DrumKit, ModDst, ModRoute, ModSrc, Preset, SynthParams};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -37,7 +39,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         (Scale::Dorian, 0.1),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
-    master_volume: 1.2,
+    // 1.2 から上げた: キックとランブルの組を揃えて下げた分 (`level_low`)、ビルドの終わりの山 (キック・スネアのロール・パッド) が
+    // リミッタに届かない曲 (seed 52 で -1.64 dBFS) が出たので、マスターで戻す (docs/genres/hard-techno.md 9.5)
+    master_volume: 1.31,
     themes: &[],
     feel_energy: 0.6,
     theme: crate::compose::melody::ThemeDef {
@@ -696,9 +700,120 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     );
 }
 
-/// ランブルの大きさを揃える (peaktime と同じ基準。上げると中央の低域が増えて曲の Side / Mid が足りない) (`Hooks::finish`)
+/// ランブルの大きさを揃え (peaktime と同じ基準。上げると中央の低域が増えて曲の Side / Mid が足りない)、そのあとキックと
+/// ランブルの組の大きさを揃える (`Hooks::finish`)
 fn finish(s: &mut Score, _: &Plan) {
     super::peaktime::level_rumble(s);
+    level_low(s);
+}
+
+/// キックとランブルの組の大きさの目標 (`low_probe_db` + 曲の中でキックの鳴る割合 (dB)、dBFS)。
+/// seed 1〜80 で曲全体の RMS が -15.4〜-14.4 dBFS になる値 (docs/genres/hard-techno.md 9.5)
+const LOW_RMS: f64 = -18.1;
+
+/// 低域の芯 (同じ tune で鳴るキックとランブル)
+const LOW: [&str; 2] = ["kick", "rumble"];
+
+/// キックとランブルだけを曲のテンポで 8 小節の 4 つ打ちで鳴らした後半 4 小節の RMS (dBFS。マスターを通さない)
+fn low_probe_db(s: &Score) -> Option<f64> {
+    s.tracks.iter().find(|t| t.name == "kick")?;
+    let bars = 8;
+    let mut x = s.clone();
+    x.bars = bars;
+    x.tempo.truncate(1);
+    x.meter.truncate(1);
+    x.key.truncate(1);
+    x.sections.clear();
+    x.chords = vec![ChordProg {
+        at: 1,
+        prog: ChordBars::parse(&vec!["1"; bars as usize].join(" | ")).unwrap(),
+    }];
+    x.clips = [(
+        "probe".to_string(),
+        Clip {
+            pickup: 0.0,
+            notes: Some(NoteSeq::parse("x x x x").unwrap()),
+            env: None,
+            curve: Default::default(),
+        },
+    )]
+    .into();
+    x.tracks.retain(|t| LOW.contains(&t.name.as_str()));
+    for t in &mut x.tracks {
+        t.clips = vec![Placement {
+            clip: "probe".into(),
+            at: Pos::START,
+            loops: bars,
+            transpose: 0,
+            octave: 0,
+            follow: Follow::None,
+            param: None,
+            ahead: 0.0,
+        }];
+    }
+    x.master.fx.clear();
+    x.master.clips.clear();
+    x.master.volume = 1.0;
+    let pcm = crate::render(&x).unwrap().pcm;
+    let tail = &pcm[pcm.len() / 2..];
+    let ms = tail.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / tail.len() as f64;
+    Some(10.0 * ms.max(1e-20).log10())
+}
+
+/// 曲の中でキックの鳴る拍の割合 (0.5〜1)
+fn kick_share(s: &Score) -> f64 {
+    let Some(k) = s.tracks.iter().find(|t| t.name == "kick") else {
+        return 1.0;
+    };
+    let beats: f64 = k
+        .clips
+        .iter()
+        .filter(|c| c.param.is_none())
+        .filter_map(|c| Some(c.loops as f64 * s.clips.get(&c.clip)?.len()))
+        .sum();
+    (beats / (s.bars as f64 * 4.0)).clamp(0.5, 1.0)
+}
+
+/// キックとランブルの音量を、同じ倍率で、試しに鳴らして測った大きさで揃える (2 つの釣り合いは変えない)。
+/// キックとランブルは主音に合わせた同じ tune (-6〜+6 半音) で鳴り、ランブルはキックの残響なので、2 つの重なりが tune・テンポ・
+/// リバーブの組み合わせで強め合ったり打ち消し合ったりして、組の大きさが 4 dB ほど変わる (キック単体はクリップで揃っていて 1 dB ほど)。
+/// これが曲全体の RMS のばらつきのいちばん大きな原因だった (D・E♭ の曲が小さく、G・B・C の曲が大きい)。次に大きいのはキックの
+/// 鳴る割合 (ブレイクの長さ) なので、その分も目標に入れる。音量のオートメーション (ブレイク明けの立ち上がりなど) も同じ倍率に
+fn level_low(s: &mut Score) {
+    let Some(db) = low_probe_db(s) else {
+        return;
+    };
+    let db = db + 10.0 * kick_share(s).log10();
+    let g = 10f32.powf(((LOW_RMS - db) / 20.0) as f32);
+    let r4 = |v: f32| (v * 10000.0).round() / 10000.0;
+    let mut scaled = vec![];
+    for t in s
+        .tracks
+        .iter_mut()
+        .filter(|t| LOW.contains(&t.name.as_str()))
+    {
+        t.volume = r4(t.volume * g);
+        for pl in t
+            .clips
+            .iter_mut()
+            .filter(|c| c.param.as_deref() == Some("volume"))
+        {
+            let name = format!("{}_{}", t.name, pl.clip);
+            if let Some(c) = s.clips.get(&pl.clip)
+                && !scaled.iter().any(|(n, _)| *n == name)
+            {
+                let mut c = c.clone();
+                if let Some(e) = &mut c.env {
+                    for p in &mut e.0 {
+                        p.1 = r4(p.1 * g);
+                    }
+                }
+                scaled.push((name.clone(), c));
+            }
+            pl.clip = name;
+        }
+    }
+    s.clips.extend(scaled);
 }
 
 /// トラックの `step` → カットオフの mods の番号 (レゾナンス・音量はその次)
