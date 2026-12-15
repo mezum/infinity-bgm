@@ -110,15 +110,16 @@ fn hard_techno_early_drop() {
     }
     let at17 = firsts.iter().filter(|&&b| b == 17).count() as f64 / n as f64;
     let mean = firsts.iter().sum::<u32>() as f64 / n as f64;
-    let mode = (1..=200)
-        .max_by_key(|b| (firsts.iter().filter(|&x| x == b).count(), std::cmp::Reverse(*b)))
-        .unwrap();
     let mut hist = std::collections::BTreeMap::new();
     for b in &firsts {
         *hist.entry(*b).or_insert(0) += 1;
     }
+    let mode = hist.iter().rev().max_by_key(|x| x.1).unwrap().0;
     println!(
         "最初のドロップ: 17 小節目 {at17:.2}、平均 {mean:.1}、最頻 {mode} {hist:?}、長さ {lo:.0}〜{hi:.0} 秒"
     );
-    assert!((0.4..=0.6).contains(&at17), "17 小節目の最初のドロップ {at17:.2}");
+    assert!(
+        (0.4..=0.6).contains(&at17),
+        "17 小節目の最初のドロップ {at17:.2}"
+    );
 }
