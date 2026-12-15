@@ -6,6 +6,7 @@
 
 use crate::compose::*;
 
+mod acid_house;
 mod acid_techno;
 mod bigroom;
 mod chiptune;
@@ -17,7 +18,9 @@ mod eurobeat;
 mod french_house;
 mod future_bass;
 mod future_house;
+mod gabber;
 mod happy_hardcore;
+mod hard_techno;
 mod jcore;
 mod melodicdubstep;
 mod nudisco;
@@ -69,6 +72,9 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::FrenchHouse, french_house::LIMITS),
     (Genre::Rawstyle, rawstyle::LIMITS),
     (Genre::FutureBass, future_bass::LIMITS),
+    (Genre::HardTechno, hard_techno::LIMITS),
+    (Genre::AcidHouse, acid_house::LIMITS),
+    (Genre::Gabber, gabber::LIMITS),
     (Genre::DetroitTechno, detroit_techno::LIMITS),
 ];
 

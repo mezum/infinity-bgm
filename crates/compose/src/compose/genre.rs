@@ -28,6 +28,7 @@ mod acid_techno;
 mod chiptune;
 mod data;
 pub use data::{genre_errors, load_genres};
+mod acid_house;
 mod bigroom;
 pub(crate) mod deephouse;
 pub(crate) mod detroit_techno;
@@ -37,7 +38,9 @@ pub(crate) mod eurobeat;
 mod french_house;
 mod future_bass;
 mod future_house;
+pub(crate) mod gabber;
 pub(crate) mod happy_hardcore;
+mod hard_techno;
 pub(crate) mod jcore;
 pub(crate) mod melodicdubstep;
 pub(crate) mod nudisco;
@@ -76,6 +79,9 @@ pub enum Genre {
     FrenchHouse,
     Rawstyle,
     FutureBass,
+    HardTechno,
+    AcidHouse,
+    Gabber,
     DetroitTechno,
 }
 
@@ -298,7 +304,7 @@ impl Hooks {
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
 /// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
-const BUILTIN: [GenreDef; 23] = [
+const BUILTIN: [GenreDef; 26] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
@@ -322,6 +328,9 @@ const BUILTIN: [GenreDef; 23] = [
     french_house::DEF,
     rawstyle::DEF,
     future_bass::DEF,
+    hard_techno::DEF,
+    acid_house::DEF,
+    gabber::DEF,
     detroit_techno::DEF,
 ];
 

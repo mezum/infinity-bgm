@@ -1,0 +1,766 @@
+//! ジャンル hard-techno の値 (登録簿の項目。docs/genres/hard-techno.md)
+//!
+//! ハードテクノ: 速い (145〜155 BPM)、歪んだ硬いキックと歪んだランブルが主役、鋭い裏のオープンハット、短く区切った展開
+//! (ドロップ・ブレイクの短い区切り)。主題はレイヴのスタブ / フーバーのリフ (303 は使わない) を歪ませ、16 分のステップ型 LFO で
+//! カットオフ・レゾナンスと歪みの掛かり (歪みの前の音量) を刻む。
+//! 土台は peaktime.rs (テクノのキット・ランブル・`tracks` で全トラックを作る形) と acid_techno.rs (ステップ型 LFO の深さの書き方)。
+//! キックの歪みはキットを足さず、共通のキックのトラックのチェーンに drive と EQ を足す (`tracks`)
+
+use super::{
+    Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
+    Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, KEEP, KickTune, Lift, Mo,
+    Motion, OFF, OutroKind, Part, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex,
+    TransitionDef, Valley, VaryDef,
+};
+use crate::compose::melody::{Contour, Figure, Op::*, Style};
+use crate::compose::sound::{duck, fx, sidechain, step};
+use crate::compose::{Builder, Plan, Rng};
+use crate::fx::FxSpec;
+use crate::score::Scale::{self, *};
+use crate::score::{Follow, Instrument, Score};
+use crate::synth::{DrumKind, DrumKit, ModDst, ModRoute, ModSrc, Preset, SynthParams};
+
+pub(super) const DEF: GenreDef = GenreDef {
+    id: GenreId::new("hard-techno"),
+    label: "Hard Techno",
+    aliases: &["hardtechno"],
+    genre: Some(Genre::HardTechno),
+    group: super::Group::Techno,
+    seed_salt: 22,
+    // docs/new_genres.md N3.8 の案どおり (出典は 145〜160 / 140〜160)
+    bpm: (145.0, 155.0),
+    family: Family::Dance,
+    // 短調系だけ (N3.8)。明るさの設定ではリディア・長調・ミクソリディアも
+    scales: &[
+        (Scale::Minor, 0.5),
+        (Scale::Phrygian, 0.4),
+        (Scale::Dorian, 0.1),
+    ],
+    mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
+    master_volume: 1.2,
+    themes: &[],
+    feel_energy: 0.6,
+    theme: crate::compose::melody::ThemeDef {
+        style: &HARD,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+        qa: 0.0,
+        line: crate::compose::melody::Line {
+            arc: 0.8,
+            gap_fill: 0.7,
+        },
+    },
+    form: FormDef {
+        // 短い区切りの drop_break (区切りは 8 小節が主、最初のドロップは早い。N3.8)
+        shape: super::Shape::DropBreak,
+        // 曲としてのイントロはほぼ必ず置く (8 小節が主)。イントロ無しで 8 小節のヴァースの直後にビルドが来ると、セットアップの
+        // ベースが予告する 2 つ目の根音 (次の 16 小節で主音と違う最初の根音) がビルドの IV・VI になり、次の頭の主音へ順次で
+        // 戻らない (setup_bass_leads_into_next。ヴァースが 1 和音のペダルなので、ビルドの和音しか候補が無い)
+        intro: (0.03, 0.77, 0.2),
+        gap: 0.3,
+        gap_fills: &[
+            (GapFill::Kick, 0.5),
+            (GapFill::Snare, 0.3),
+            (GapFill::Swell, 0.2),
+        ],
+        long_swell: false,
+        dance: Some(DanceForm {
+            arcs: &[
+                (Arc::Two, 0.3),
+                (Arc::Three, 0.35),
+                (Arc::Early, 0.2),
+                (Arc::Rising, 0.15),
+            ],
+            verse16: 0.3,
+            build16: 0.1,
+            fake: 0.0,
+            double: 0.35,
+            tail_verse: 0.0,
+            outro16: 0.5,
+            half_draw: true,
+            break32: false,
+            epic_bridge: false,
+            // 落ちサビ (最後の山の前の静かな谷) を少し
+            quiet: 0.1,
+            // 谷は 8 小節 (キックを抜く短いブレイクか、キックを残すヴァース)
+            valleys: &[
+                (Valley::Br8, 0.45),
+                (Valley::Groove8, 0.4),
+                (Valley::Br16, 0.15),
+            ],
+        }),
+        intros: &[
+            (IntroKind::DrumsFirst, 0.45),
+            (IntroKind::Standard, 0.25),
+            (IntroKind::FilterOpen, 0.2),
+            (IntroKind::Teaser, 0.1),
+        ],
+        outros: &[
+            (OutroKind::BeatOnly, 0.4),
+            (OutroKind::Strip, 0.25),
+            (OutroKind::FilterClose, 0.2),
+            (OutroKind::Motif, 0.15),
+        ],
+        valleys: &[],
+    },
+    rhythm: RhythmDef {
+        // 低域はランブルが主役。ベースは 16 分のローリング (4 分間隔の型は使わない)
+        bass: &["bass_roll16", "bass_roll16", "bass_off16", "bass_tech_roll"],
+        sparse: &["bass_off16", "bass_roll16"],
+        dense: ("bass_tech_roll", "bass_roll16"),
+        fill: 0.2,
+        accent_scale: 0.5,
+        accents: &[("stop", 0.5), ("332", 0.3), ("8th", 0.2)],
+        // 鋭い裏のオープンハットは固定 (OFF)
+        drums: Some([HAT16, HAT8, CLAP, OFF, KEEP]),
+        setup_bass: "bass_off",
+        // 和音のトラックはほぼ鳴らさない (2 小節に 1 発の短いスタブ。`tracks` で登録)
+        chords: &[STAB],
+        arp: &["arp_techno", "arp_oct", "arp_pedal"],
+        perc: &["perc_techno", "perc_psy", "ride_eighths"],
+        intro_bass: &[("bass_off", 0.5), ("bass_off16", 0.5)],
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[],
+        colors: &[
+            ("dorian IV", 0.4),
+            ("borrowed iv", 0.35),
+            ("secondary dominant", 0.25),
+        ],
+        dim: 0.0,
+        sus: 0.3,
+        builds: &[
+            ("tonic pedal", 0.26),
+            ("hold", 0.24),
+            ("drop loop", 0.2),
+            ("short loop", 0.15),
+            ("descending", 0.15),
+        ],
+        inversion: None,
+        hook_colors: 0.4,
+        lift: Lift::Never,
+        lift_semis: &[1, 2],
+        lift_m3: false,
+        away: 0.0,
+        diatonic: false,
+        iv_over_v: false,
+        build_no_dim: false,
+        sus_seven: false,
+    },
+    progs: ProgDef {
+        // 1 和音のペダルが主 (各和音 2 小節以上)
+        minor: &[
+            // 1 和音のペダルが主。主音から最初に離れる先は VII (セットアップのベースが予告する 2 つ目の音が主音の 2 度下になり、
+            // 次のセクションの頭の主音へ順次で戻る。共通の検査 setup_bass_leads_into_next)
+            ("1 | 1 | 1 | 1", "1 | 1 | 1 | 1"),
+            ("1 | 1 | 1 | 1", "7 | 7 | 6 | 6"),
+            ("1 | 1 | 7 | 7", "1 | 1 | 1 | 1"),
+            ("1 | 1 | 7 | 7", "6 | 6 | 7 | 7"),
+            ("1 | 1 | 7 | 7", "4 | 4 | 1 | 1"),
+            ("1 | 1 | 7 | 7", "6 | 6 | 4 | 4"),
+            ("1 | 1 | 1 | 1", "7 | 7 | 4 | 4"),
+            // 平行調の III へ (副次ドミナントで一時転調の彩り)
+            ("1 | 1 | 7 | 7", "3 | 3 | 4 | 4"),
+        ],
+        major: &[
+            ("1 | 1 | 1 | 1", "1 | 1 | 7 | 7"),
+            ("1 | 1 | 4 | 4", "1 | 1 | 1 | 1"),
+        ],
+        // フリギア: 1 → b2 の不穏な往復
+        phrygian: Some(&[
+            ("1 | 1 | 2 | 2", "1 | 1 | 2 | 2"),
+            ("1 | 1 | 1 | 1", "2 | 2 | 1 | 1"),
+        ]),
+        mixolydian: Some(&[
+            ("1 | 1 | 7 | 7", "1 | 1 | 1 | 1"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 7 | 7"),
+        ]),
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
+    },
+    sound: SoundDef {
+        kit: DrumKit::Techno,
+        kick_tune: KickTune::Root(31.35),
+        chimes: (8, 14.0, -9.0, 1.0, 0.3),
+        // 最小限のパーカッション: 明るいライド / 低いリム / 短い低いタム
+        percs: [
+            Perc {
+                kind: DrumKind::Ride,
+                kit: true,
+                decay: Some(0.6),
+                tone: Some(0.6),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Rim,
+                tune: Some(-3.0),
+                tone: Some(0.4),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Tom,
+                kit: true,
+                tune: Some(-6.0),
+                decay: Some(0.3),
+                ..Perc::NONE
+            },
+        ],
+        lead_db: &[],
+        chains: ChainDef {
+            lead_motions: &[Mo::Keep],
+            pad_motions: &[Mo::M(Motion::Chorus), Mo::Keep],
+            chord_motions: &[Mo::M(Motion::Phaser), Mo::M(Motion::Flanger), Mo::Off],
+            chord_echoes: &[Echo::Eighth, Echo::Dotted, Echo::Off],
+            pad_textures: &[Tex::Clean, Tex::Dark],
+            textures: &[Tex::Clean, Tex::Crush, Tex::Dark],
+        },
+        lead_layers: None,
+        expression: 1.0,
+        filter_lfo: true,
+        steady: &[],
+        // 鋭いハット: 明るく、裏のオープンハットを大きめ
+        drum_mix: DrumMix {
+            kick: 0.5,
+            backbeat: Backbeat::Clap,
+            hat_tone: 0.7,
+            hat_vol: 0.25,
+            hat_lp: 15000.0,
+            ohat_vol: 0.3,
+            notch: true,
+        },
+        swing: None,
+        ghost: true,
+        drum_clash: &[],
+        lead_alt: &[],
+        classic: None,
+        lead_harm: None,
+        vary: VaryDef {
+            keep_bass: false,
+            keep_env: &[],
+            hall: &[],
+        },
+        ..SoundDef::DEFAULT
+    },
+    arrange: ArrangeDef {
+        house: false,
+        build_arp: false,
+        fall: false,
+        bridge_arp: false,
+        break_hat: true,
+        build_lead: true,
+        verse_tease: Tease::None,
+        climax_shaker: true,
+        intro_backbeat: true,
+        lead_loops: true,
+        climax_grid: crate::compose::grid::Grid::Straight,
+    },
+    transition: TransitionDef {
+        orch_fill: 0.5,
+        long_rev: &[(4.0, 0.6), (8.0, 0.4)],
+        rev_crash: 0.6,
+        rev_kick: 0.0,
+        uplift: false,
+        impact: (0.5, 0.0),
+        downlift: false,
+        chimes: (0.2, 0.3),
+    },
+    hooks: Hooks {
+        tracks: Some(tracks),
+        rework: None,
+        arranged: None,
+        mixed: Some(mixed),
+        finish: Some(finish),
+        verse: Some(verse),
+        drop: Some(drop),
+        build: None,
+        instruments: None,
+        orch: None,
+    },
+    ..GenreDef::DEFAULT
+};
+
+/// 2 小節に 1 発の短いスタブ (follow: chord。4 度を積んだ空虚な響き)
+const STAB: &str = "ht_stab";
+
+/// 主題のリフ (レイヴのスタブ / フーバーで弾く): 16 分の 3+3+2 や裏の食いを混ぜた 1 小節の型、音域は狭く (主音の 1 つ下から 6 度)。
+/// 拍の頭の 8 分以上の音を 1 つは入れる (強拍の和音の音)
+pub(crate) static HARD: Style = Style {
+    cells: &[
+        "x-.x-.x-..x-.x-.",
+        "x-x-..x-.x-.x-..",
+        ".x-.x-..x-.x-.x-",
+        "x--.x--.x-.x-.x-",
+        "x-..x-x-..x-x-..",
+        "x-.xx-..x-.xx-..",
+    ],
+    tails: &["x-.x-.x-x-------", "x-x-..x-x-------", ".x-.x-..x-------"],
+    ends: &[],
+    notes: (3, 6),
+    strong: &[0, 8],
+    max_leap: 5,
+    lo: -2,
+    hi: 5,
+    p_app: 0.0,
+    p_skip: 0.15,
+    p_repeat: 0.15,
+    max_run: 2,
+    mutate: 0.5,
+    bars: 2,
+    pickup: 0.6,
+    pickup_unit: 2,
+    pickup_lens: &[(2, 0.5), (4, 0.5)],
+    pickup_mid: 0.1,
+    contours: &[Contour::Wave, Contour::Arch],
+    climax: (0.5, 0.85),
+    forms: &[
+        &[Same, Hook, Same, Tail],
+        &[Same, Same, Hook, Tail],
+        &[Same, Hook, Fake, Hook],
+    ],
+    figures: &[
+        (Figure::Pedal, 0.1),
+        (Figure::Repeat, 0.05),
+        (Figure::Line, 0.5),
+        (Figure::Arp, 0.35),
+    ],
+    p_oct: 0.2,
+    leap_long: 0.0,
+    step: 0.5,
+    motions: HARD_MOTIONS,
+    motion: crate::compose::melody::Motion::Chord,
+};
+
+const HARD_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
+    (crate::compose::melody::Motion::Chord, 0.4),
+    (crate::compose::melody::Motion::Common, 0.3),
+    (crate::compose::melody::Motion::Guide, 0.3),
+];
+
+fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
+    let mut s = Preset::base(Some(preset));
+    s.preset = Some(preset);
+    f(&mut s);
+    Instrument::Synth(s)
+}
+
+/// 組み込みのプラグイン `hardclip` (electro_house.rs と同じ書き方)
+fn hardclip(drive: f32, ceiling: f32) -> FxSpec {
+    serde_saphyr::from_str(&format!(
+        "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: 0.0}}"
+    ))
+    .expect("hardclip は組み込みのプラグイン")
+}
+
+fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
+    fx!(Delay {
+        time: time,
+        feedback: feedback,
+        mix: mix,
+        lowcut: lowcut
+    })
+}
+
+/// リフのステップ型 LFO の深さ (カットオフ オクターブ, レゾナンス, 歪みの前の音量)。ドロップで全開、最後のビルドで 0 から開く
+const STEP_CUT: f32 = 1.0;
+const STEP_RESO: f32 = 0.2;
+const STEP_AMP: f32 = 0.5;
+
+/// リフの音色の候補 (プリセット, 音量, 歪みの量): レイヴのスタブ / フーバー / パルスのリード
+const RIFFS: &[(Preset, f32, f32)] = &[
+    (Preset::TechnoStab, 0.26, 3.5),
+    (Preset::HardHoover, 0.17, 2.5),
+    (Preset::TechnoLead, 0.24, 3.0),
+];
+
+/// ハードテクノの音程のあるパートのトラックと、キックの歪み
+pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
+    let mut rng = Rng::new(p.seed, "hard-techno-sound");
+    let lo = p.lead_oct;
+    let src = if ghost { "kick_sc" } else { "kick" };
+    let dt = *rng.pick(&[0.75, 0.75, 0.5]);
+    let kick_tune = ((p.root as f32 - 31.35 + 6.0).rem_euclid(12.0) - 6.0).round();
+
+    b.notes(STAB, "[1 4 8]:16 .:16 .:8 .:4 .:2 .:1");
+
+    // キック: 共通のキック (キット techno) を drive で歪ませる (硬い頭)。曲ごとに歪みの量。2〜8 kHz が peaktime より 7 dB 前後大きい
+    // (genre_sound_report のキック単体)。クリップで平らになる分、音量を下げる
+    let kick_drive = (6.0 + 1.0 * rng.f()) as f32;
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "kick") {
+        t.fx.push(fx!(Drive {
+            amount: kick_drive,
+            mix: 0.6
+        }));
+        // 頭を潰して矩形に近づけ (高い倍音)、3 kHz を持ち上げる
+        t.fx.push(hardclip(1.5, 0.6));
+        t.fx.push(fx!(Eq {
+            mid2: 6.0,
+            mid2_freq: 3000.0
+        }));
+        t.volume *= 0.65;
+    }
+
+    // ベース: 短いローリング (saw + サブを低いローパスで)。低域の芯はランブル
+    b.track(
+        "bass",
+        synth(Preset::TechnoBass, |s| s.filter.cutoff = 260.0),
+        0.18,
+        0.0,
+        vec![
+            fx!(Drive {
+                amount: 2.0,
+                mix: 0.35
+            }),
+            fx!(Eq {
+                hp: 38.0,
+                mid: -3.0,
+                mid_freq: 300.0
+            }),
+            sidechain(10.0, 8.0, 1.0, 80.0),
+        ],
+        (Follow::Root, -2),
+    );
+
+    // ランブル (peaktime と同じ作り: 長いキックのリバーブの残響だけ) を歪ませて低域の主役に。キックで深く下げて裏で膨らむ。
+    // 全部の曲で使う。モノラル (リバーブの幅 0)
+    let size = ((0.8 + 0.1 * rng.f()) * 100.0).round() as f32 / 100.0;
+    let lp = (140.0 + 40.0 * rng.f()).round() as f32;
+    b.track(
+        "rumble",
+        Instrument::Drum(crate::synth::DrumParams {
+            kind: DrumKind::Kick,
+            kit: DrumKit::Techno,
+            tune: kick_tune,
+            decay: 2.5,
+            tone: 0.0,
+            ..Default::default()
+        }),
+        0.11,
+        0.0,
+        vec![
+            fx!(Reverb {
+                size: size,
+                damp: 0.7,
+                mix: 1.0,
+                width: 0.0,
+                predelay: 10.0,
+                dry: 0.0
+            }),
+            fx!(Drive {
+                amount: 3.0,
+                mix: 0.8
+            }),
+            fx!(Eq {
+                hp: 32.0,
+                lp: lp,
+                low: 2.0,
+                low_freq: 70.0
+            }),
+            duck("kick", 0.95, 0.4),
+        ],
+        (Follow::None, 0),
+    );
+
+    // リフ (主旋律): 曲ごとにレイヴのスタブ / フーバー / パルスのリード。2 声 (ドロップのハモリ)。歪ませて、16 分のステップ型 LFO で
+    // カットオフ・レゾナンスと歪みの前の音量 (歪みの掛かり) を刻む。303 は使わない
+    // ponytail: 30 曲で TechnoLead 57 % (目安の 50 % をわずかに超える)。専用の系列に分けると 40 % になるが seed 1〜12 の音量のばらつきが
+    // 1.5 dB を超えた (1.69)。この系列のまま
+    let mut alt = Rng::new(p.seed, "preset:hard-techno");
+    let (riff_p, riff_v, riff_d) = *alt.pick(RIFFS);
+    let mut s = Preset::base(Some(riff_p));
+    s.preset = Some(riff_p);
+    s.voices = s.voices.max(2);
+    if riff_p != Preset::HardHoover {
+        (s.decay, s.sustain, s.release) = (0.25, 0.3, 0.1);
+        // ユニゾンを左右に開いて厚く (レイヴのスタブの幅。トラックは中央のまま)
+        (s.unison, s.detune, s.spread) = (3, 0.12, 0.8);
+    }
+    s.filter.reso = s.filter.reso.max(0.35);
+    let (cut, _) = step::apply(
+        &mut s,
+        &mut Rng::new(p.seed, "step:lead"),
+        STEP_CUT,
+        STEP_RESO,
+    );
+    // 歪みの 16 分の刻み: 同じ段の値で音量 (歪みの前) を動かす。番号はカットオフ・レゾナンスの次
+    debug_assert_eq!(cut + 2, s.mods.len());
+    s.mods.push(ModRoute {
+        src: ModSrc::Step,
+        dst: ModDst::Amp,
+        depth: STEP_AMP,
+    });
+    let mut chain = vec![fx!(Eq {
+        hp: 180.0,
+        mid2: 2.0,
+        mid2_freq: 2500.0
+    })];
+    chain.push(fx!(Drive {
+        amount: riff_d * (0.85 + 0.3 * alt.f() as f32),
+        mix: 0.55
+    }));
+    // 左右逆相のコーラスで横に広げる (主役が中央だけだと曲の Side が足りない。stereo_width_and_mono)
+    chain.push(fx!(Chorus {
+        mix: 0.65,
+        phase: 0.5
+    }));
+    chain.extend([
+        fx!(Eq {
+            lp: 11000.0,
+            mid: -2.0,
+            mid_freq: 400.0
+        }),
+        sidechain(4.0, 3.0, 5.0, 150.0),
+        delay(dt, 0.35, 0.25, 400.0),
+        fx!(Reverb {
+            size: 0.75,
+            mix: 0.15,
+            predelay: 20.0,
+            lowcut: 300.0,
+            highcut: 6000.0
+        }),
+    ]);
+    b.track(
+        "lead",
+        Instrument::Synth(s),
+        riff_v,
+        0.0,
+        chain,
+        (Follow::None, lo),
+    );
+
+    // アルペジオ (トランス風の 16 分のシーケンス): 金属的なプラック / FM のプラック / スタブ。左右に振る
+    let (arp_p, arp_g) = *alt.pick(&[
+        (Preset::TechnoFmPluck, super::peaktime::FM_PLUCK_GAIN),
+        (Preset::TechnoPluck, 1.0),
+        (Preset::TechnoPercStab, super::peaktime::PERC_STAB_GAIN),
+    ]);
+    b.track(
+        "arp",
+        synth(arp_p, |_| {}),
+        0.12 * arp_g,
+        0.0,
+        vec![
+            fx!(Eq { hp: 300.0 }),
+            fx!(Drive {
+                amount: 1.8,
+                mix: 0.3
+            }),
+            fx!(Notepan {
+                mode: crate::fx::NotepanMode::Alternate,
+                depth: 1.0
+            }),
+            sidechain(5.0, 4.0, 2.0, 120.0),
+            delay(dt, 0.45, 0.25, 400.0),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    // ドローン / パッド (広がり。暗いローパスをゆっくり揺らし、キックでポンプ)
+    let (drone_p, drone_g) = *alt.pick(&[
+        (Preset::TechnoDrone, 1.0),
+        (Preset::TechnoPulseDrone, super::peaktime::PULSE_DRONE_GAIN),
+    ]);
+    b.track(
+        "pad",
+        synth(drone_p, |s| {
+            s.filter.lfo_period = *rng.pick(&[16.0, 16.0, 8.0]);
+        }),
+        0.1 * drone_g,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 200.0,
+                low: -3.0,
+                low_freq: 250.0,
+                lp: 6000.0
+            }),
+            fx!(Reverb {
+                size: 0.85,
+                mix: 0.3,
+                predelay: 30.0,
+                lowcut: 200.0,
+                highcut: 6000.0
+            }),
+            duck(src, 0.6, 0.9),
+            fx!(Width { amount: 2.0 }),
+        ],
+        (Follow::ChordNear, 0),
+    );
+
+    // スタブ (2 小節に 1 発・ドロップの山の 1 発。歪ませた空虚な 4 度)
+    let (stab_p, stab_g) = *Rng::new(p.seed, "preset:hard-techno:chords").pick(&[
+        (Preset::TechnoStab, 1.0),
+        (Preset::TechnoPercStab, super::peaktime::PERC_STAB_GAIN),
+    ]);
+    b.track(
+        "chords",
+        synth(stab_p, |_| {}),
+        0.12 * stab_g,
+        -0.15,
+        vec![
+            fx!(Eq {
+                hp: 220.0,
+                mid2: -2.0,
+                mid2_freq: 3500.0
+            }),
+            fx!(Drive {
+                amount: 2.0,
+                mix: 0.4
+            }),
+            sidechain(5.0, 4.0, 2.0, 150.0),
+            delay(dt, 0.5, 0.28, 400.0),
+            fx!(Width { amount: 2.0 }),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    // オクターブ上の重ね (最後のドロップ): プラック / FM のプラックを薄く
+    let (l2_p, l2_g) = *Rng::new(p.seed, "preset:hard-techno:lead2").pick(&[
+        (Preset::TechnoPluck, 1.0),
+        (Preset::TechnoFmPluck, super::peaktime::FM_PLUCK_GAIN),
+    ]);
+    b.track(
+        "lead2",
+        synth(l2_p, |s| {
+            s.filter.cutoff = 3000.0;
+            s.decay = 0.2;
+        }),
+        0.16 * l2_g,
+        0.25,
+        vec![
+            fx!(Eq {
+                hp: 400.0,
+                high: -2.0,
+                high_freq: 8000.0
+            }),
+            sidechain(3.0, 3.0, 5.0, 150.0),
+            delay(0.5, 0.3, 0.2, 500.0),
+        ],
+        (Follow::None, lo),
+    );
+
+    // 鍵盤 (ブレイクの主題・予告)
+    b.track(
+        "keys",
+        synth(Preset::TechnoKeys, |s| s.filter.cutoff *= 0.8),
+        0.28,
+        -0.1,
+        vec![
+            fx!(Eq {
+                hp: 150.0,
+                mid2: -2.0,
+                mid2_freq: 600.0
+            }),
+            sidechain(3.0, 3.0, 5.0, 150.0),
+            delay(dt, 0.4, 0.25, 400.0),
+            fx!(Width { amount: 2.0 }),
+            fx!(Reverb {
+                size: 0.8,
+                mix: 0.3,
+                predelay: 20.0,
+                lowcut: 250.0,
+                highcut: 7000.0
+            }),
+        ],
+        (Follow::None, lo),
+    );
+
+    // ビルドのロングトーン
+    b.track(
+        "vox",
+        synth(Preset::TechnoVox, |s| s.attack *= 1.3),
+        0.12,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 250.0,
+                mid2: 2.0,
+                mid2_freq: 3000.0
+            }),
+            sidechain(3.0, 3.0, 5.0, 150.0),
+            delay(0.75, 0.3, 0.18, 400.0),
+            fx!(Reverb {
+                size: 0.7,
+                damp: 0.3,
+                mix: 0.2,
+                predelay: 10.0,
+                lowcut: 300.0
+            }),
+        ],
+        (Follow::None, lo),
+    );
+}
+
+/// ランブルの大きさを揃える (peaktime と同じ基準。上げると中央の低域が増えて曲の Side / Mid が足りない) (`Hooks::finish`)
+fn finish(s: &mut Score, _: &Plan) {
+    super::peaktime::level_rumble(s);
+}
+
+/// トラックの `step` → カットオフの mods の番号 (レゾナンス・音量はその次)
+fn step_route(b: &Builder, track: &str) -> Option<usize> {
+    let t = b.tracks.iter().find(|t| t.name == track)?;
+    let Instrument::Synth(s) = &t.inst else {
+        return None;
+    };
+    s.mods
+        .iter()
+        .position(|m| m.src == ModSrc::Step && m.dst == ModDst::Cutoff)
+}
+
+/// リフのステップ型 LFO の深さを `at` から `bars` 小節で from → to 倍 (0〜1) に。`bars` 0 は `at` で固定
+fn step_depth(b: &mut Builder, at: u32, bars: u32, from: f32, to: f32) {
+    let Some(i) = step_route(b, "lead") else {
+        return;
+    };
+    let r3 = |x: f32| (x * 1000.0).round() / 1000.0;
+    for (j, d) in [(i, STEP_CUT), (i + 1, STEP_RESO), (i + 2, STEP_AMP)] {
+        let param = format!("mods.{j}.depth");
+        if bars == 0 {
+            b.hold("lead", &param, at, r3(d * to));
+        } else {
+            b.ramp("lead", &param, at, bars, r3(d * from), r3(d * to), false);
+        }
+    }
+}
+
+/// ヴァース: ドローンを開き、後半からアルペジオを閉じたフィルタから入れる (`Hooks::verse`)
+fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let k = &p.kit;
+    let (a, n) = (s.at, s.bars);
+    let half = n / 2;
+    b.put("pad", "pad", a, n);
+    b.sweep("pad", "filter.cutoff", a, n, 500.0, 2200.0);
+    b.put("arp", k.arp, a + half, n - half);
+    b.sweep("arp", "filter.cutoff", a + half, n - half, 600.0, 1800.0);
+}
+
+/// ドロップ: アルペジオは頭から開いていく (ドロップを最も密に)。山の頭に 1 発のスタブ (`Hooks::drop`)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
+    let k = &p.kit;
+    let (a, n) = (s.at, s.bars);
+    b.put("arp", k.arp, a, n);
+    b.sweep("arp", "filter.cutoff", a, n, 1500.0, 5000.0);
+    if let Some(c) = cb {
+        b.put("chords", "chord_hit", c, 1);
+    }
+}
+
+/// リフのカットオフとステップ型 LFO の深さ (`Hooks::mixed`): ドロップで開いて刻みを全開、ビルドで開いていき、谷は閉じて刻みを止める
+fn mixed(b: &mut Builder, p: &Plan) {
+    for s in &p.secs {
+        let (a, n) = (s.at, s.bars);
+        match s.part {
+            Part::Drop | Part::Riff => {
+                b.hold("lead", "filter.cutoff", a, 2600.0);
+                step_depth(b, a, 0, 1.0, 1.0);
+            }
+            Part::Build => {
+                b.sweep("lead", "filter.cutoff", a, n, 700.0, 2600.0);
+                step_depth(b, a, n, 0.0, 1.0);
+            }
+            _ => {
+                b.hold("lead", "filter.cutoff", a, 1200.0);
+                step_depth(b, a, 0, 0.0, 0.0);
+            }
+        }
+    }
+}

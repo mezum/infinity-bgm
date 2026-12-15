@@ -296,7 +296,7 @@ pub(crate) const PITCH_PATTERNS: &[[i32; 8]] = &[
 ];
 
 /// `{type: hardclip, …}` (段 2 のエフェクトプラグイン)
-fn hardclip(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
+pub(crate) fn hardclip(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
     serde_saphyr::from_str(&format!(
         "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: {bias}}}"
     ))
@@ -335,7 +335,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
 
 /// 最後でない 16 小節のドロップで、主旋律の最高音が前半にあるとき、オクターブ上の重ね (`lead2`。共通の処理は後半に置く)
 /// を前半へ移す (リフの主題は前半と後半が同じ型なので、最高音は前半に来る。山を最高音のブロックに揃える)
-fn climax_layer(b: &mut Builder, p: &Plan) {
+pub(crate) fn climax_layer(b: &mut Builder, p: &Plan) {
     let last = p.secs.iter().rfind(|x| x.part == Part::Drop).map(|x| x.at);
     for s in &p.secs {
         let (a, n, e) = (s.at, s.bars, s.end());

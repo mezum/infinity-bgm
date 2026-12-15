@@ -1062,6 +1062,15 @@ fn genre_blurb(label: &str) -> Option<&'static str> {
         "Future Bass" => {
             "うねる和音が主役の明るいベースミュージック (140〜152 BPM)\n・ドロップは、刻んでうねるスーパーソーの 7 度・9 度の和音\n・ハーフタイム (スネアは 3 拍目) と細かいハットのロール\n・頭で音程が上がる、短いフレーズとアルペジオ"
         }
+        "Hard Techno" => {
+            "速く硬いテクノ (145〜155 BPM)\n・歪んだキックと、うなる低音のランブルが主役\n・鋭い裏拍のハットと、歪んだスタブのリフ\n・8 小節ごとの短い区切りで展開する"
+        }
+        "Acid House" => {
+            "303 のベースが主役のハウス (118〜125 BPM)\n・うねる 303 のベースラインを、フィルターの開閉で回す\n・ピアノやオルガンの 7 度の和音を短く\n・跳ねる 909 風のドラム、音数は少なめ"
+        }
+        "Gabber" => {
+            "歪んだキックで押し切る速いハードコア (175〜190 BPM)\n・矩形に近い歪んだキックの尾が、音程を変えてベースを弾く\n・暗い短調で、フーバーの短いリフと裏のオープンハット\n・ブレイクは短く、キックのロールとスネアのロールで落とす"
+        }
         "Detroit Techno" => {
             "温かく情感のある、元祖のテクノ (122〜130 BPM)\n・7 度・9 度を積んだストリングスとパッドの和音が平行に動く\n・FM やアナログの短いシーケンスのリフ\n・硬すぎない 909 のドラムに、ハットとライドの軽いシャッフル"
         }
@@ -1850,16 +1859,17 @@ fn now_card(s: Sigs) -> Div {
                 .child(genre_badge(s.cur.genre)),
         )
         .child(
-            muted(move || join(s.cur.time.get(), "・", s.cur.tempo.get()))
-                .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
-        )
-        // そのほか (キー・明るさ・セクション) は次の段落に折り返して出す (右で切れないように)
-        .child(
-            wrap(
-                move || join(s.cur.meta.get(), " · ", s.cur.place.get()),
-                13.0,
-            )
+            // 時間・小節・テンポ・調・明るさ
+            muted(move || {
+                let meta = s.cur.meta.get().replace(" · ", "・");
+                join(join(s.cur.time.get(), "・", s.cur.tempo.get()), "・", meta)
+            })
             .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
+        )
+        // 曲の構成 (セクション) だけ。長ければ折り返す (右で切れないように)
+        .child(
+            wrap(move || s.cur.place.get(), 13.0)
+                .dyn_style(|st| if layout().strip { st.hidden() } else { st }),
         )
         .child(
             muted(move || format!("つなぎ: {}", s.transition.with(|t| t.0.clone())))
@@ -3315,8 +3325,8 @@ mod tests {
         // 状態が画面に出ている
         assert!(has_text("Neon Highway"));
         assert!(has_text("Uplifting Trance"));
-        assert!(has_text("0:41/1:00・13 小節目・138 bpm"));
-        assert!(has_text("A minor · drop A"));
+        assert!(has_text("0:41/1:00・13 小節目・138 bpm・A minor"));
+        assert!(has_text("drop A"));
         // レンダリング中の次の曲は曲名とジャンルが出る (進捗も)
         assert!(has_text("Sunset Drive") && has_text("Peak Time Techno"));
         assert!(has_text("レンダリング中 40%"));
