@@ -288,6 +288,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         arp: &[(("harp", 16), 0.6), (("wide", 16), 0.4)],
         ..super::BackingDef::DEFAULT
     }),
+    peak_tension: 0.5,
     ..GenreDef::DEFAULT
 };
 

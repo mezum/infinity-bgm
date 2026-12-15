@@ -1753,3 +1753,113 @@ pub(super) fn cosine(a: &[f64], b: &[f64]) -> f64 {
     let n = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
     d / (n(a) * n(b)).max(1e-12)
 }
+
+/// キメ・最高潮の 7 度・9 度 (docs/melody.md 6.22) の決まり: 全ジャンルの主題で確率 1 にして掛け、置いた音 (`Role::Peak`) が
+/// スケールの音・コードの 9 度か短 7 度・3 度と 5 度を持つ和音の上・鳴っている間に構成音と半音でぶつからない・次の音 (8 分以内)
+/// が 2 度下のコードトーンか同じ高さのコードトーン・4 小節の最後の音でない (終止の音は動かさない) こと。確率 0 では何も変えない
+#[test]
+fn peak_tensions_rules() {
+    let mut bad = vec![];
+    let mut placed = 0;
+    for g in GENRES {
+        for seed in 1..=8 {
+            let p = plan_for(g.def(), seed, &Options::default());
+            let h = Harm::new(p.scale, &p.chords);
+            let mel = compose_melody(&p, &h, &mut Rng::new(mixed_seed(g.def(), seed), "melody"));
+            let Some(mt) = mel.tracks.get("lead") else {
+                continue;
+            };
+            let mut base = mt.notes.clone();
+            melody::tidy(&h, &mut base);
+            for s in p.secs.iter().filter(|s| s.part == Drop) {
+                let end = s.t() + s.bars as i32 * BAR;
+                for ph in 0..s.bars.div_ceil(8) as i32 {
+                    let a = s.t() + ph * 8 * BAR;
+                    let r = (a, (a + 8 * BAR).min(end));
+                    let mut rng = Rng::new(seed, "test");
+                    let mut v = base.clone();
+                    melody::peak_tensions(&mut rng, &h, &mut v, r, 0.0, &|_| true);
+                    if v != base {
+                        bad.push(format!("{g:?} {seed}: 確率 0 で主旋律が変わった"));
+                    }
+                    melody::peak_tensions(&mut rng, &h, &mut v, r, 1.0, &|_| true);
+                    let ns: Vec<&melody::Note> = v
+                        .iter()
+                        .filter(|n| (r.0..r.1).contains(&n.start) && n.role != melody::Role::Pickup)
+                        .collect();
+                    for (i, n) in ns.iter().enumerate() {
+                        if n.role != melody::Role::Peak {
+                            continue;
+                        }
+                        placed += 1;
+                        let id = format!("{g:?} {seed} 小節 {}", n.start / BAR + 1);
+                        let c = h.chord(n.start);
+                        let rubs = (n.start..n.end())
+                            .step_by(S16 as usize)
+                            .any(|t| !h.is_ct(t, n.step) && h.rubs(t, n.step));
+                        if n.acc != 0
+                            || h.alt(n.start, n.step) != 0
+                            || h.color(n.start)
+                            || !matches!(h.rel(n.start, n.step), 2 | 10)
+                            || !c.tones.contains(&7)
+                            || rubs
+                        {
+                            bad.push(format!("{id}: 7 度・9 度でない / スケールの外 / ぶつかる"));
+                        }
+                        let q = ns.get(i + 1).filter(|q| q.start - n.end() <= 2 * S16);
+                        let resolved = q.is_some_and(|q| {
+                            (q.step == n.step - 1 || q.step == n.step) && h.is_ct(q.start, q.step)
+                        });
+                        if !resolved {
+                            bad.push(format!("{id}: 解決しない"));
+                        }
+                        if q.is_none_or(|q| {
+                            (q.start - r.0) / (4 * BAR) != (n.start - r.0) / (4 * BAR)
+                        }) {
+                            bad.push(format!("{id}: 4 小節の最後の音 (終止) を動かした"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(placed > 100, "置いた 7 度・9 度が少ない ({placed})");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 7 度・9 度を強めに使うジャンル (`peak_tension` 1.0) は、ドロップの頂点とキメの音 (30 曲の合計) の 5% 以上が 7 度・9 度
+/// (docs/melody.md 6.22。実測は 6〜41%。bigroom は短調の i の上で 9 度が短 3 度と半音でぶつかり、jcore は長い強拍の音が少ない)。強拍のコードトーンは
+/// 30 曲の合計で 7 割以上 (1 曲ごとには振れが大きく、前から 7 割を割る曲がある)。同じ seed で 2 回作ると同じ譜面
+#[test]
+fn peak_tensions_share() {
+    let mut bad = vec![];
+    for g in GENRES.into_iter().filter(|g| g.def().peak_tension >= 1.0) {
+        let (mut ext, mut all, mut ct, mut strong) = (0, 0, 0, 0);
+        for seed in 1..=30 {
+            let s = generate(g, seed, &Options::default());
+            let r = stats::peak_tones(&s);
+            ext += r.top_ext + r.kime_ext;
+            all += r.tops + r.kimes;
+            ct += r.strong_ct;
+            strong += r.strong;
+            if seed == 1 && s != generate(g, seed, &Options::default()) {
+                bad.push(format!("{g:?}: 同じ seed で譜面が変わる"));
+            }
+        }
+        let share = ext as f64 / all.max(1) as f64;
+        let cts = ct as f64 / strong.max(1) as f64;
+        println!(
+            "{g:?}: 頂点・キメの 7 度・9 度 {:.0}%、強拍のコードトーン {:.0}%",
+            share * 100.0,
+            cts * 100.0
+        );
+        if share < 0.05 || cts < 0.7 {
+            bad.push(format!(
+                "{g:?}: 頂点・キメの 7 度・9 度 {:.0}%、強拍のコードトーン {:.0}%",
+                share * 100.0,
+                cts * 100.0
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

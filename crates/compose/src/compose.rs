@@ -469,6 +469,7 @@ pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) 
     // バッキングのリズムの型・鳴らし方・メロディとの関係 (ジャンルの `backing`。無ければ何もしない)
     backing::apply(&mut b, &plan);
     layer_low(&mut b, &plan);
+    peak_tensions(&plan, &harm, &mut mel);
     harmonize(&b, &plan, &harm, &mut mel);
     chop_euro(&plan, &harm, &mut mel);
     spread_euro(&plan, &harm, &mut mel);
@@ -2544,6 +2545,50 @@ const HARM_VEL: [u8; 2] = [60, 52];
 const HARM_TRACKS: [&str; 2] = ["harm", "harmb"];
 /// ハモリの頭の音から、ルートを伸ばしたまま上の旋律だけ動く型にする確率 (残りは平行に動く)
 const HARM_PEDAL: f64 = 0.5;
+/// キメ・最高潮の 7 度・9 度 (docs/melody.md 6.22): ドロップの 8 小節ごとに、主旋律 (`lead`) の頂点とキメの音を、ジャンルの
+/// 確率 (`GenreDef::peak_tension`) でコードの 9 度・短 7 度へ動かす ([`melody::peak_tensions`])。最後のドロップから順に掛け、
+/// それより前のドロップの音は最後のドロップの最高音を超えない (最後のドロップを曲の山に保つ)。MIDI 96 まで。
+/// 編曲の山 (`peaks`) と転回形 (`inversion`) を決めた後に掛ける (頂点の音は同じ音のまま上げ、構成音とはぶつからない)。
+/// 乱数は専用の系列
+fn peak_tensions(p: &Plan, h: &Harm, mel: &mut Mel) {
+    let w = p.genre.peak_tension;
+    let Some(mt) = mel.tracks.get_mut("lead").filter(|_| w > 0.0) else {
+        return;
+    };
+    let mut rng = Rng::new(mixed_seed(p.genre, p.seed), "melody-peak");
+    let units = MelTrack {
+        units: mt.units.clone(),
+        ..Default::default()
+    };
+    let pitch = |n: &Note| mel_pitch(p, &units, n);
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Drop).collect();
+    let mut cap = i32::MAX;
+    for (k, s) in drops.iter().enumerate().rev() {
+        let end = s.t() + s.bars as i32 * BAR;
+        for ph in 0..s.bars.div_ceil(8) as i32 {
+            let a = s.t() + ph * 8 * BAR;
+            let ok = |m: &Note| p.root + pitch(m) <= 96 && pitch(m) <= cap;
+            melody::peak_tensions(
+                &mut rng,
+                h,
+                &mut mt.notes,
+                (a, (a + 8 * BAR).min(end)),
+                w,
+                &ok,
+            );
+        }
+        if k + 1 == drops.len() {
+            cap = mt
+                .notes
+                .iter()
+                .filter(|n| (s.t()..end).contains(&n.start) && n.role != melody::Role::Pickup)
+                .map(&pitch)
+                .max()
+                .unwrap_or(i32::MAX);
+        }
+    }
+}
+
 /// 最後のドロップの主旋律をほぼ全部和音にする確率 (docs/melody.md 6.13)
 const HARM_FULL: f64 = 0.25;
 
@@ -2729,10 +2774,11 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
             let mut cands: Vec<(i32, Note, Vec<i32>)> = vec![];
             for (i, &&n) in ns.iter().enumerate() {
                 let is_peak = Some(n.start) == peak;
-                if n.role != melody::Role::Chord
+                // キメ・最高潮の 7 度・9 度 (`Role::Peak`) にも重ねる (重ねる音は三和音の構成音)
+                let chord = n.role == melody::Role::Chord && h.is_ct(n.start, n.step);
+                if !(chord || n.role == melody::Role::Peak)
                     || n.start % (4 * S16) != 0
                     || (n.len < 4 * S16 && !is_peak)
-                    || !h.is_ct(n.start, n.step)
                     || n.acc != h.alt(n.start, n.step)
                 {
                     continue;
