@@ -268,6 +268,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: Some(rework),
         verse: Some(verse),
         drop: Some(drop),
+        finish: Some(melody_tops),
         ..Hooks::NONE
     },
     // キメ・頂点に 7 度・9 度 (明るい和声の決め手)
@@ -469,32 +470,32 @@ pub(crate) fn chord_wobble(rng: &mut Rng) -> (f32, Vec<f32>, f32) {
 /// スウェルの 1 区切り (16 分ごと): 頭で沈んで膨らむ
 const SWELL: [f32; 4] = [-1.0, -0.45, -0.15, 0.0];
 
-/// ドロップの和音とベースの打ち直しの型 (1 小節、16 分。`x` = 打つ、`-` = 伸ばす)。付点 8 分 (3)・付点 4 分 (6) で
-/// 並ぶシンコペーション (docs/genres/future-bass.md 11 章)。和音は小節の中で切らずに打ち直す (頭で音程がしゃくり上がり、
-/// サイドチェインと膨らみで打点が聞こえる)
+/// ドロップの和音とベースの打ち直しの型 (1 小節、16 分。`x` = 打つ、`-` = 伸ばす、`.` = 休む)。付点 8 分 (3)・付点 4 分 (6)
+/// で並ぶシンコペーションを、伸ばさずに刻む ("chop": 短いスタブ (16 分 1〜2 つ) とやや長い音 (3〜4 つ) の組み合わせ)。
+/// docs/genres/future-bass.md 11 章。ベースは同じ打点で次の打点まで伸ばす
 pub(crate) const CHOPS: &[(&str, &str)] = &[
     // 3+3+2 を 2 回 (トレシージョの 16 分版)
-    ("332", "x--x--x-x--x--x-"),
+    ("332", "x-.x-.x.x-.x--x-"),
     // 3+3+3+3+4
-    ("33334", "x--x--x--x--x---"),
+    ("33334", "x-.x-.x-.x-.x---"),
     // 付点 4 分 6+6+4
-    ("664", "x-----x-----x---"),
+    ("664", "x---..x---..x---"),
     // 3+3+2 + 4+4
-    ("33244", "x--x--x-x---x---"),
-    // 3+3+4+3+3 (3 拍目の頭 = スネアを避けて 3 拍目の裏で打つ)
-    ("33433", "x--x--x---x--x--"),
+    ("33244", "x-.x-.x.x---x-.."),
+    // 3+3+4+3+3 (3 拍目の頭 = スネアを空けて 3 拍目の裏で打つ)
+    ("33433", "x-.x-.x-..x-.x--"),
     // 4+3+3+2+4 (2 拍目から付点 8 分で食う)
-    ("43324", "x---x--x--x-x---"),
+    ("43324", "x--.x-.x-.x.x---"),
 ];
 
 /// 句の終わりの小節 (付点で入って伸ばす)
 const TURNS: &[(&str, &str)] = &[
-    ("t33", "x--x--x---------"),
-    ("t6", "x-----x---------"),
-    ("t332", "x--x--x-x-------"),
+    ("t33", "x-.x-.x---------"),
+    ("t6", "x---..x---------"),
+    ("t332", "x-.x-.x.x-------"),
 ];
 
-/// 型の 1 小節を音の並び (`tone` を打ち、`-` で伸ばす) にする
+/// 型の 1 小節を音の並び (`tone` を打ち、`-` で伸ばし、`.` で休む) にする
 fn chop_text(pat: &str, tone: &str) -> String {
     let mut out = vec![];
     let b = pat.as_bytes();
@@ -513,7 +514,29 @@ fn chop_text(pat: &str, tone: &str) -> String {
 /// 乱数は専用の系列 (`<ジャンル>-chop<小節>`)
 fn drop_chops(p: &Plan, s: &Sec) -> Vec<&'static (&'static str, &'static str)> {
     let mut rng = Rng::new(p.seed, &format!("{}-chop{}", p.genre.rng_name(), s.at));
-    let main = rng.pick(CHOPS);
+    let drawn = rng.pick(CHOPS);
+    // 主旋律の発音 (16 分の位置) と打点がよく重なる型 (最多の 8 割以上) から引く (和音の打点が旋律のリズムになる)。
+    // 引いた型が入っていればそれ
+    let (a, e) = ((s.at - 1) as f64 * 4.0, (s.end() - 1) as f64 * 4.0);
+    let onsets: Vec<usize> = p
+        .melody
+        .iter()
+        .filter(|m| m.0 >= a - 1e-6 && m.0 < e - 1e-6)
+        .map(|m| ((m.0 - a) * 4.0).round() as usize % 16)
+        .collect();
+    let hit = |c: &(&str, &str)| {
+        onsets
+            .iter()
+            .filter(|&&i| c.1.as_bytes()[i] == b'x')
+            .count()
+    };
+    let best = CHOPS.iter().map(hit).max().unwrap();
+    let good: Vec<&(&str, &str)> = CHOPS.iter().filter(|c| hit(c) * 5 >= best * 4).collect();
+    let main = if good.iter().any(|c| std::ptr::eq(*c, drawn)) {
+        drawn
+    } else {
+        *rng.pick(&good)
+    };
     let turn = rng.pick(TURNS);
     let span = if rng.chance(0.5) { 2 } else { 4 };
     (0..s.bars)
@@ -609,11 +632,204 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
         let c = b.notes(&format!("fb_c{name}"), &chop_text(pat, "[1 3 5 7 9]"));
         b.notes(&format!("fb_c{name}7"), &chop_text(pat, "[1 3 5 7]"));
         b.put("chords", &c, bar, 1);
-        let l = b.notes(&format!("fbb_{name}"), &chop_text(pat, "1"));
+        let l = b.notes(
+            &format!("fbb_{name}"),
+            &chop_text(&pat.replace('.', "-"), "1"),
+        );
         b.put("bass", &l, bar, 1);
     }
     b.hold("chords", "filter.cutoff", a, 5000.0);
     b.put("arp", p.kit.arp, a, n);
+}
+
+/// 主旋律が動いて打ち直すときの、打ち直しの前後の最短 (拍。8 分。16 分の細かい動きでは打ち直さない)
+const MIN_SEG: f64 = 0.5;
+
+/// 和音の上の音の帯 (MIDI。主旋律の音をこの帯へオクターブで移す)
+const TOP_RANGE: (i32, i32) = (64, 84);
+
+/// 譜面にした後 (`Hooks::finish`): ドロップの和音の打点ごとに、上の音をその時の主旋律の音にし、下に和音の構成音を
+/// 3 半音以上あけて 4 つまで積む (短 9 度になる音は除く)。和音のトップノートが旋律の線になる (future bass の旋律は
+/// 和音で担う。docs/genres/future-bass.md 11.6)。打点が主旋律の休みなら、小節の中の直前の音 (無ければ直後の音) を使う。
+/// 小節に主旋律が無い・下に 2 音積めない打点がある小節は元の積み方 (`[1 3 5 7 9]`) のまま
+fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
+    use crate::score::{SectionKind, Token};
+    let mel = crate::compose::stats::expand(s, "lead");
+    let hits = crate::compose::stats::expand(s, "chords");
+    let drops: Vec<(u32, u32)> = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop)
+        .map(|x| (x.at, x.at + x.bars))
+        .collect();
+    let key = |bar: u32| {
+        let k = s.key.iter().rfind(|k| k.at.bar <= bar).unwrap_or(&s.key[0]);
+        (k.root.midi, k.scale)
+    };
+    let Some(ti) = s.tracks.iter().position(|t| t.name == "chords") else {
+        return;
+    };
+    // 譜面にする時に続く小節の同じ型は 1 つの配置 (loop) にまとまるので、ドロップの型を 1 小節ずつに割る
+    let split: Vec<_> = std::mem::take(&mut s.tracks[ti].clips)
+        .into_iter()
+        .flat_map(|pl| {
+            let n = if pl.param.is_none() && pl.clip.starts_with("fb_c") && pl.at.beat == 1.0 {
+                pl.loops.max(1)
+            } else {
+                1
+            };
+            (0..n).map(move |k| {
+                let mut x = pl.clone();
+                if n > 1 {
+                    x.at.bar += k;
+                    x.loops = 1;
+                }
+                x
+            })
+        })
+        .collect();
+    s.tracks[ti].clips = split;
+    let mut new_clips = vec![];
+    for pi in 0..s.tracks[ti].clips.len() {
+        let pl = &s.tracks[ti].clips[pi];
+        let bar = pl.at.bar;
+        if pl.param.is_some()
+            || !pl.clip.starts_with("fb_c")
+            || pl.loops != 1
+            || !drops.iter().any(|&(a, e)| (a..e).contains(&bar))
+        {
+            continue;
+        }
+        let Some(seq) = &s.clips[&pl.clip].notes else {
+            continue;
+        };
+        let (b0, b1) = ((bar - 1) as f64 * 4.0, bar as f64 * 4.0);
+        let (root, scale) = key(bar);
+        let eps = 1e-6;
+        let mask_at = |t: f64| {
+            hits.iter()
+                .find(|e| (e.beat - t).abs() < eps)
+                .map(|e| e.mask)
+        };
+        let mut t = b0;
+        let mut toks = vec![];
+        let mut ok = true;
+        for tok in &seq.0 {
+            match tok {
+                Token::Note { dur, vel, tie, .. } => {
+                    // 鳴っている間に主旋律が動いたら、そこで打ち直して上の音を追う
+                    let mut cuts = vec![t];
+                    cuts.extend(
+                        mel.iter()
+                            .map(|e| e.beat)
+                            .filter(|&b| b >= t + MIN_SEG - eps && b <= t + dur - MIN_SEG + eps),
+                    );
+                    cuts.push(t + dur);
+                    for w in cuts.windows(2) {
+                        let u = w[0];
+                        let m = mel
+                            .iter()
+                            .find(|e| e.beat <= u + eps && u + eps < e.beat + e.dur)
+                            .or_else(|| {
+                                mel.iter()
+                                    .rfind(|e| e.beat >= b0 - eps && e.beat <= u + eps)
+                            })
+                            .or_else(|| mel.iter().find(|e| e.beat > u && e.beat < b1 - eps));
+                        let (Some(m), Some(mask)) = (m, mask_at(t)) else {
+                            ok = false;
+                            break;
+                        };
+                        let Some(pitches) = voicing(m.midi, mask, root, scale) else {
+                            ok = false;
+                            break;
+                        };
+                        toks.push(Token::Note {
+                            pitches,
+                            dur: w[1] - w[0],
+                            vel: *vel,
+                            tie: *tie && w[1] >= t + dur - eps,
+                        });
+                    }
+                    if !ok {
+                        break;
+                    }
+                    t += dur;
+                }
+                Token::Rest { dur } => {
+                    toks.push(tok.clone());
+                    t += dur;
+                }
+                Token::Bar => toks.push(tok.clone()),
+            }
+        }
+        if ok {
+            new_clips.push((pi, format!("{}_m{bar}", pl.clip), toks));
+        }
+    }
+    for (pi, name, toks) in new_clips {
+        let pl = &mut s.tracks[ti].clips[pi];
+        let mut clip = s.clips[&pl.clip].clone();
+        clip.notes = Some(crate::score::NoteSeq(toks));
+        s.clips.insert(name.clone(), clip);
+        pl.clip = name;
+        pl.follow = Follow::None;
+        pl.octave = 0;
+        pl.transpose = 0;
+    }
+    // 置き換えて使われなくなった型の clip を外す
+    let used: std::collections::BTreeSet<String> = s
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter().map(|c| c.clip.clone()))
+        .collect();
+    s.clips
+        .retain(|name, _| !name.starts_with("fb_c") || used.contains(name));
+}
+
+/// 上の音 `m` (MIDI、[`TOP_RANGE`] へオクターブで移す) の下に、和音の構成音 (`mask` の音名) を 3 半音以上あけて
+/// 4 つまで積む (上の音と短 9 度になる音は除く)。キー (`root`・`scale`) の度数の音の並び (低い順)。3 音に満たなければ None
+fn voicing(
+    m: i32,
+    mask: u16,
+    root: i32,
+    scale: crate::score::Scale,
+) -> Option<Vec<crate::score::Pitch>> {
+    let mut top = m;
+    while top > TOP_RANGE.1 {
+        top -= 12;
+    }
+    while top < TOP_RANGE.0 {
+        top += 12;
+    }
+    let mut v = vec![top];
+    for c in (top - 20..=top - 3).rev() {
+        if v.len() == 5 {
+            break;
+        }
+        if mask >> c.rem_euclid(12) & 1 == 1
+            && (top - c).rem_euclid(12) != 1
+            && v.last().unwrap() - c >= 3
+        {
+            v.push(c);
+        }
+    }
+    if v.len() < 3 {
+        return None;
+    }
+    v.reverse();
+    Some(
+        v.iter()
+            .map(|&x| {
+                let semis = x - root;
+                let st = (-21..=35).rfind(|&k| scale.semis(k) <= semis).unwrap();
+                crate::score::Pitch::Degree {
+                    deg: st.rem_euclid(7) + 1,
+                    acc: semis - scale.semis(st),
+                    oct: st.div_euclid(7),
+                }
+            })
+            .collect(),
+    )
 }
 
 /// 音程のあるパートのトラック (`Hooks::tracks`)

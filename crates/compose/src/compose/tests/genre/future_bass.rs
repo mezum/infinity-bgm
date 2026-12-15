@@ -114,8 +114,8 @@ fn future_bass_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// ドロップの和音の (1 発の音の数の平均, 和音が鳴っている拍の割合)。音の数は clip の和音のトークンから数える
-fn drop_chords(s: &crate::score::Score) -> (f64, f64) {
+/// ドロップの和音の 1 発の音の数の平均。音の数は clip の和音のトークンから数える
+fn drop_voices(s: &crate::score::Score) -> f64 {
     use crate::score::Token;
     let t = s.tracks.iter().find(|t| t.name == "chords").unwrap();
     let drops: Vec<(u32, u32)> = s
@@ -139,20 +139,44 @@ fn drop_chords(s: &crate::score::Score) -> (f64, f64) {
             }
         }
     }
-    let ev = crate::compose::stats::expand(s, "chords");
-    let (mut beats, mut on) = (0.0, 0.0);
-    for &(a, e) in &drops {
-        let (a, e) = ((a - 1) as f64 * 4.0, (e - 1) as f64 * 4.0);
-        beats += e - a;
-        let mut t = a;
-        while t < e {
-            if ev.iter().any(|x| x.beat <= t + 1e-6 && t < x.beat + x.dur) {
-                on += 0.25;
+    notes as f64 / hits.max(1) as f64
+}
+
+/// 和音のトラックの発音ごとの (頭, 長さ, 一番上の音 (MIDI))。和音の k 番目の音だけにした譜面を k ごとに展開して
+/// 同じ頭の音の最大を取る
+fn chord_tops(s: &crate::score::Score) -> Vec<(f64, f64, i32)> {
+    use crate::score::Token;
+    let names: std::collections::BTreeSet<String> = s
+        .tracks
+        .iter()
+        .filter(|t| t.name == "chords")
+        .flat_map(|t| {
+            t.clips
+                .iter()
+                .filter(|c| c.param.is_none())
+                .map(|c| c.clip.clone())
+        })
+        .collect();
+    let mut top: std::collections::BTreeMap<i64, (f64, f64, i32)> = Default::default();
+    for k in 0..6 {
+        let mut x = s.clone();
+        for n in &names {
+            if let Some(seq) = x.clips.get_mut(n).and_then(|c| c.notes.as_mut()) {
+                for tok in &mut seq.0 {
+                    if let Token::Note { pitches, .. } = tok {
+                        let p = pitches[k.min(pitches.len() - 1)];
+                        *pitches = vec![p];
+                    }
+                }
             }
-            t += 0.25;
+        }
+        for e in crate::compose::stats::expand(&x, "chords") {
+            let key = (e.beat * 48.0).round() as i64;
+            let v = top.entry(key).or_insert((e.beat, e.dur, e.midi));
+            v.2 = v.2.max(e.midi);
         }
     }
-    (notes as f64 / hits.max(1) as f64, on / f64::max(beats, 1.0))
+    top.into_values().collect()
 }
 
 /// 和音のトラックのうねりの深さ (dB): ドロップの値のステップ型 LFO で 1 和音を 2 小節伸ばしてソロで描画し、
@@ -214,8 +238,11 @@ fn chord_wobble(s: &crate::score::Score) -> (f64, Hit) {
 }
 
 /// 決め手が計測に出ている (30 曲、同じ seed の melodicdubstep と比べる。`--nocapture` で値を出す):
-/// 長調系の曲が melodicdubstep より多く 5 割以上、ドロップの和音が鳴っている拍の割合が melodicdubstep の 2 倍以上
-/// (和音が主役)、和音の声部が平均 4 以上、和音のトラックのうねりの深さが melodicdubstep の 3 倍以上
+/// 長調系の曲が melodicdubstep より多く 5 割以上、和音の声部が平均 4 以上、和音のトラックのうねりの深さが melodicdubstep の
+/// 3 倍以上。**ドロップの旋律を和音が担う**: 主旋律の発音のうち、和音の上の音が同じ音 (音名) で鳴っている割合が 0.6 以上で
+/// melodicdubstep の 2 倍以上 (2026-12-16 に「和音が鳴っている拍の割合」から置き換えた。ユーザーの言葉「和音が鳴り続けて
+/// いる、というのはメロディが和音で構成され続けているという意味で、休符なしで鳴り続けるという意味じゃない」。
+/// docs/genres/future-bass.md 11.6)
 #[test]
 fn future_bass_character() {
     let n = 30;
@@ -226,17 +253,22 @@ fn future_bass_character() {
     {
         for seed in 1..=n {
             let s = generate(g, seed, &Options::default());
-            let (voices, cover) = drop_chords(&s);
+            let voices = drop_voices(&s);
+            let mut r = DropRhythm::default();
+            r.add(&s);
             let major = matches!(s.key[0].scale.semis(2), 4) as u32 as f64;
             let (wob, h) = chord_wobble(&s);
-            for (a, b) in v[i].iter_mut().zip([major, voices, cover, wob, h.centroid]) {
+            for (a, b) in v[i]
+                .iter_mut()
+                .zip([major, voices, r.carry(), wob, h.centroid])
+            {
                 *a += b / n as f64;
             }
         }
     }
     let [f, d] = v;
     println!(
-        "長調系 {:.2} / {:.2}、ドロップの和音の声部 {:.2} / {:.2}、和音の鳴る拍 {:.2} / {:.2}、うねり {:.2} / {:.2} dB、和音の重心 {:.0} / {:.0} Hz (future-bass / melodic-dubstep)",
+        "長調系 {:.2} / {:.2}、ドロップの和音の声部 {:.2} / {:.2}、旋律を和音が担う {:.2} / {:.2}、うねり {:.2} / {:.2} dB、和音の重心 {:.0} / {:.0} Hz (future-bass / melodic-dubstep)",
         f[0], d[0], f[1], d[1], f[2], d[2], f[3], d[3], f[4], d[4]
     );
     let mut bad = vec![];
@@ -246,8 +278,11 @@ fn future_bass_character() {
     if f[1] < 4.0 {
         bad.push(format!("声部 {:.2}", f[1]));
     }
-    if f[2] < d[2] * 2.0 {
-        bad.push(format!("和音の鳴る拍 {:.2} (dubstep {:.2})", f[2], d[2]));
+    if f[2] < 0.6 || f[2] < d[2] * 2.0 {
+        bad.push(format!(
+            "旋律を和音が担う {:.2} (dubstep {:.2})",
+            f[2], d[2]
+        ));
     }
     if f[3] < d[3] * 3.0 {
         bad.push(format!("うねり {:.2} dB (dubstep {:.2})", f[3], d[3]));
@@ -271,6 +306,15 @@ struct DropRhythm {
     bass: (usize, usize, usize),
     /// ドロップのキックの clip
     kicks: std::collections::BTreeMap<String, usize>,
+    /// 和音の音の長さ (16 分、譜面の音符) ごとの数
+    lens: std::collections::BTreeMap<u32, usize>,
+    /// 和音が鳴っていない 16 分の数と全体
+    rest: (usize, usize),
+    /// 主旋律の発音の数と、そのうち和音の上の音が同じ音名で鳴っている数
+    carry: (usize, usize),
+    /// ドロップの小節の数、和音の上の音が小節の中で 2 つ以上の高さを取る小節の数、主旋律があって和音が 1 音も
+    /// 担っていない (単音のリードだけの) 小節の数
+    line: (usize, usize, usize),
 }
 
 impl DropRhythm {
@@ -290,6 +334,8 @@ impl DropRhythm {
         };
         let ev = crate::compose::stats::expand(s, "chords");
         let bass = crate::compose::stats::expand(s, "bass");
+        let tops = chord_tops(s);
+        let mel = crate::compose::stats::expand(s, "lead");
         for x in s
             .sections
             .iter()
@@ -351,6 +397,42 @@ impl DropRhythm {
                     }
                 }
             }
+            self.rest.0 += on.iter().filter(|&&x| !x).count();
+            self.rest.1 += n;
+            let (ta, te) = (t0, t0 + x.bars as f64 * 4.0);
+            for e in ev
+                .iter()
+                .filter(|e| e.beat >= ta - 1e-6 && e.beat < te - 1e-6)
+            {
+                *self.lens.entry((e.dur * 4.0).round() as u32).or_default() += 1;
+            }
+            for b in 0..x.bars {
+                let (ba, be) = (t0 + b as f64 * 4.0, t0 + b as f64 * 4.0 + 4.0);
+                let hs: std::collections::BTreeSet<i32> = tops
+                    .iter()
+                    .filter(|h| h.0 >= ba - 1e-6 && h.0 < be - 1e-6)
+                    .map(|h| h.2)
+                    .collect();
+                let ms: Vec<_> = mel
+                    .iter()
+                    .filter(|m| m.beat >= ba - 1e-6 && m.beat < be - 1e-6)
+                    .collect();
+                let carried = ms
+                    .iter()
+                    .filter(|m| {
+                        tops.iter().any(|h| {
+                            h.0 <= m.beat + 1e-6
+                                && m.beat + 1e-6 < h.0 + h.1
+                                && (h.2 - m.midi).rem_euclid(12) == 0
+                        })
+                    })
+                    .count();
+                self.carry.0 += ms.len();
+                self.carry.1 += carried;
+                self.line.0 += 1;
+                self.line.1 += (hs.len() >= 2) as usize;
+                self.line.2 += (!ms.is_empty() && carried == 0) as usize;
+            }
             let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
             for c in kick
                 .clips
@@ -360,6 +442,26 @@ impl DropRhythm {
                 *self.kicks.entry(c.clip.clone()).or_default() += c.loops as usize;
             }
         }
+    }
+
+    /// 主旋律の発音のうち、和音の上の音が同じ音名で鳴っている割合
+    fn carry(&self) -> f64 {
+        self.carry.1 as f64 / self.carry.0.max(1) as f64
+    }
+
+    /// 和音の上の音が小節の中で動く小節の割合
+    fn line(&self) -> f64 {
+        self.line.1 as f64 / self.line.0.max(1) as f64
+    }
+
+    /// 単音のリードだけが旋律を担う小節の割合
+    fn mono(&self) -> f64 {
+        self.line.2 as f64 / self.line.0.max(1) as f64
+    }
+
+    /// 和音が鳴っていない 16 分の割合
+    fn rests(&self) -> f64 {
+        self.rest.0 as f64 / self.rest.1.max(1) as f64
     }
 
     /// 付点の間隔 (3・6 の 16 分) の割合
@@ -399,7 +501,7 @@ impl DropRhythm {
         top.sort_by(|a, b| b.1.cmp(a.1));
         let gaps: usize = self.gaps.values().sum();
         format!(
-            "{name}: 位置 {:?}\n  間隔 {:?} (全 {gaps})\n  付点の間隔 {:.2} (1 小節に {:.2})、8 分の格子だけの小節 {:.2}、型 {} 種 (最多 {:.2}: {})、塊の長さ {:.2} (16 分)\n  ベースの打点のうち和音と同じ {:.2}、和音の打点のうちベースと同じ {:.2}\n  上位の型 {:?}\n  キック {:?}",
+            "{name}: 位置 {:?}\n  間隔 {:?} (全 {gaps})\n  付点の間隔 {:.2} (1 小節に {:.2})、8 分の格子だけの小節 {:.2}、型 {} 種 (最多 {:.2}: {})、塊の長さ {:.2} (16 分)\n  ベースの打点のうち和音と同じ {:.2}、和音の打点のうちベースと同じ {:.2}\n  旋律を和音が担う {:.2}、上の音が動く小節 {:.2}、単音のリードだけの小節 {:.2}、休符 {:.2}、音の長さ {:?}\n  上位の型 {:?}\n  キック {:?}",
             self.hist,
             self.gaps,
             self.dotted(),
@@ -411,6 +513,11 @@ impl DropRhythm {
             self.len.0 as f64 / self.len.1.max(1) as f64,
             self.bass.1 as f64 / self.bass.0.max(1) as f64,
             self.bass.2 as f64 / self.len.1.max(1) as f64,
+            self.carry(),
+            self.line(),
+            self.mono(),
+            self.rests(),
+            self.lens,
             &top[..top.len().min(6)],
             self.kicks
         )
@@ -419,7 +526,9 @@ impl DropRhythm {
 
 /// ドロップの和音のリズム (seed 1〜30、`--nocapture` で値を出す。docs/genres/future-bass.md 11 章): 打点の間隔の 5 割以上が
 /// 付点 (3・6 の 16 分)、8 分の格子だけの小節が 3.5 割以下、1 小節の型が 6 種以上で最多が 3 割以下、ベースの打点の
-/// 9 割以上が和音の打点と同じ位置。1 小節あたりの付点の間隔の数が trap の 1.5 倍以上・melodic-dubstep の 5 倍以上
+/// 9 割以上が和音の打点と同じ位置。1 小節あたりの付点の間隔の数が trap の 1.5 倍以上・melodic-dubstep の 5 倍以上。
+/// 伸ばさずに刻む: 和音の休符が 1〜4 割。旋律を和音が担う: 主旋律の発音の 6 割以上で和音の上の音が同じ音名 (trap・
+/// melodic-dubstep の 3 倍以上)、上の音が小節の中で動く小節が 8 割以上、単音のリードだけの小節が 1 割以下
 #[test]
 fn future_bass_drop_rhythm() {
     let mut out = vec![];
@@ -456,6 +565,24 @@ fn future_bass_drop_rhythm() {
             f.dotted_per_bar(),
             t.dotted_per_bar(),
             d.dotted_per_bar()
+        ));
+    }
+    if !(0.1..=0.4).contains(&f.rests()) {
+        bad.push(format!("休符 {:.2}", f.rests()));
+    }
+    if f.carry() < 0.6 || f.carry() < 3.0 * t.carry() || f.carry() < 3.0 * d.carry() {
+        bad.push(format!(
+            "旋律を和音が担う {:.2} (trap {:.2}、melodic-dubstep {:.2})",
+            f.carry(),
+            t.carry(),
+            d.carry()
+        ));
+    }
+    if f.line() < 0.8 || f.mono() > 0.1 {
+        bad.push(format!(
+            "上の音が動く小節 {:.2}、単音のリードだけの小節 {:.2}",
+            f.line(),
+            f.mono()
         ));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
