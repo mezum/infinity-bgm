@@ -27,7 +27,7 @@ const VIZ_PERIOD: Duration = Duration::from_millis(33);
 const TEXT_PERIOD: Duration = Duration::from_millis(250);
 /// 可視化 ON のとき、テキストを更新するのは何回に 1 回か
 const TEXT_EVERY: u32 = 8;
-/// 拡大波形の縮尺: 既定の窓 (880×720) での幅 790 px に 14 秒 (128 BPM で約 7.5 小節)
+/// 拡大波形の縮尺: 幅 790 px に 14 秒 (前の既定の窓 880×720 での幅) (128 BPM で約 7.5 小節)
 const PX_PER_SEC: f64 = 790.0 / 14.0;
 /// 拡大波形に入る実時間の範囲 (秒)。これを外れる幅では縮尺を変える
 const MIN_SECS: f64 = 6.0;
@@ -41,6 +41,8 @@ const MAX_OVER_COLS: usize = 1200;
 const OVER_H: f64 = 14.0;
 /// 窓の最小の大きさ (論理 px)。macOS は窓の最小サイズとして、それ以外はレイアウトの最小として使う
 pub const MIN_WINDOW: (f32, f32) = (400.0, 240.0);
+/// 既定の窓の大きさ (論理 px。枠・タイトルバーを除いた中身。全カードと 240 px の波形が切れずに入る)
+pub const DEFAULT_WINDOW: (f32, f32) = (960.0, 560.0);
 const SR: f64 = SAMPLE_RATE as f64;
 
 pub use crate::genre_prefs::GenreToggles;
@@ -863,7 +865,8 @@ impl Layout {
 /// さらに狭いと 1 枚ずつ積む ([`CARD_BASIS`])。デッキのカード 2 枚は狭い窓 (narrow) で縦に積む。
 /// ジャンルは 1 行 (「選ぶ…」とまとめの表示。トグルはダイアログ [`genre_dialog`] に出す) なので、ジャンルの数に依らない。
 /// 「波形とメーター」のカードが [`VIZ_MIN_H`] 入る (テスト layout_follows_window_size)。
-/// 入る高さの実測 (凡例を外し最小の高さを付けた後): 幅 866 以上 533、720〜866 で 657、466〜720 で 786、420 で 910、400 で 1042
+/// 入る高さの実測 (4 枚を同じ幅にし明るさをスライダーにした後): 幅 940 以上 541、720〜940 で 673、476〜720 で 802、476 未満 1050。
+/// 文字の折り返しで変わる分の余裕を足してある
 fn settings_h(w: f32) -> f32 {
     // ponytail: 段の数ごとの実測の高さ。カードの中身を変えたらテストで測り直す
     let (pair0, pair1) = (
@@ -872,14 +875,14 @@ fn settings_h(w: f32) -> f32 {
     );
     if w < pair0 + 20.0 {
         // 操作のカードも 1 枚ずつ
-        1092.0
+        1070.0
     } else if w < 720.0 {
-        836.0
+        820.0
     } else if w < pair0 + 8.0 + pair1 + 20.0 {
         // 操作のカードが 2 枚ずつ 2 段
-        672.0
+        690.0
     } else {
-        // 入るのは 533。その前に compact (560 未満) になる
+        // 入るのは 541。その前に compact (560 未満) になる。既定の窓 960×560 はここ
         560.0
     }
 }
@@ -889,22 +892,21 @@ fn settings_h(w: f32) -> f32 {
 /// (テスト layout_follows_window_size)
 fn viz_min_h(w: f32) -> f32 {
     // ponytail: 段の数ごとの実測の高さ (settings_h と同じく、カードの中身を変えたらテストで測り直す)
+    // 実測: 476 未満 794、476〜720 で 670 (余裕を足す)
     if w < CARD_BASIS[0] + 8.0 + CARD_BASIS[1] + 20.0 {
-        776.0
+        810.0
     } else if w < 720.0 {
-        652.0
+        690.0
     } else {
-        // compact (560 未満) より前に収まる (533)
+        // compact (560 未満) より前に収まる (541)
         0.0
     }
 }
 
-/// 下段の操作のカードの基準の幅 (再生・次の曲・楽曲・システム)。2 枚組 (再生 + 次の曲、楽曲 + システム) ごとに
-/// 折り返すので、4 枚 1 段 → 2 枚ずつ 2 段 → 1 枚ずつ と変わり、3 + 1 枚には並ばない
-const CARD_BASIS: [f32; 4] = [224.0, 214.0, 214.0, 170.0];
-/// 余った幅の分け方。次の曲の操作は「つなぎ方」の選択肢 (ロングミックス) が折り返さないよう広く、
-/// システムの設定は中身が短いので狭く
-const CARD_GROW: [f32; 4] = [1.0, 1.2, 1.0, 0.8];
+/// 下段の操作のカードの基準の幅 (4 枚とも同じ)。2 枚組 (再生 + 次の曲、楽曲 + システム) ごとに
+/// 折り返すので、4 枚 1 段 → 2 枚ずつ 2 段 → 1 枚ずつ と変わり、3 + 1 枚には並ばない。
+/// 4 枚とも同じ幅に伸ばすので、中央の隙間は A・B のカードの隙間と同じ x に来る
+const CARD_BASIS: [f32; 4] = [224.0; 4];
 
 /// ジャンルを選ぶダイアログの幅の上限と、系統の見出しの幅
 const DIALOG_MAX_W: f32 = 820.0;
@@ -918,7 +920,7 @@ thread_local! {
 fn layout() -> Layout {
     LAYOUT
         .with(|l| l.get())
-        .map_or(Layout::of(880.0, 720.0), |s| s.get())
+        .map_or(Layout::of(DEFAULT_WINDOW.0, DEFAULT_WINDOW.1), |s| s.get())
 }
 
 /// `small` な構成では隠す
@@ -1489,7 +1491,7 @@ fn view(
         level: signal(opts.volume),
         mute: signal(opts.mute),
     };
-    let lay = signal(Layout::of(880.0, 720.0));
+    let lay = signal(Layout::of(DEFAULT_WINDOW.0, DEFAULT_WINDOW.1));
     LAYOUT.with(|l| l.set(Some(lay)));
     HELP_OPEN.with(|h| h.set(Some(signal(0))));
     let send: Send = Rc::new(move |c| {
@@ -1672,10 +1674,12 @@ fn controls_row(
             .child(b)
     };
     // 帯では縦に積む (基準の幅は縦の向きでは高さになってしまうので外す)
+    // 中身の幅に依らず同じ幅にする (min_w 0)
     let card = |c: Div, i: usize| {
-        c.flex_grow(CARD_GROW[i])
+        c.flex_grow(1.0)
             .flex_shrink(1.0)
             .flex_basis(CARD_BASIS[i])
+            .min_w(0.0)
             .dyn_style(|st| {
                 if layout().strip {
                     st.flex_basis(Length::Auto)
@@ -1939,10 +1943,13 @@ fn next_ops_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> Di
     .flex_1()
     .min_w(0.0)
     .max_w(180.0)
-    .whitespace_nowrap();
+    .text_size(12.0)
+    .whitespace_nowrap()
+    .overflow_hidden();
+    // つなぎ方の説明は見出しの「?」に入れる (4 枚を同じ幅にしたカードで、選択肢 (フィルタースイープ) が入る幅を残す)
     section_help(
         "次の曲の操作",
-        "左のボタンは次の曲を捨てて作り直す (別の曲・ジャンルを選び直す。つなぎの最中・次の曲がキューの譜面のときは押せない)。譜面を開くと YAML の譜面をキューに積み、作曲より先に流す (停止してもキューは残る)",
+        "左のボタンは次の曲を捨てて作り直す (別の曲・ジャンルを選び直す。つなぎの最中・次の曲がキューの譜面のときは押せない)。譜面を開くと YAML の譜面をキューに積み、作曲より先に流す (停止してもキューは残る)。つなぎ方はつなぎの種類を固定する。自動は毎回ランダム。テンポが離れているなど合わないときは別の種類に代わる",
     )
         .dyn_style(hide_if_small)
         .child(
@@ -1969,10 +1976,6 @@ fn next_ops_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> Di
                 .items_center()
                 .gap(8.0)
                 .child(line("つなぎ方", 12.0).flex_none())
-                .child(help(
-                    "つなぎの種類を固定する。自動は毎回ランダム。テンポが離れているなど合わないときは別の種類に代わる",
-                    false,
-                ))
                 .child(pick),
         )
 }
@@ -2390,25 +2393,45 @@ fn preset_rows(g: &GenreSel) -> Div {
         )
 }
 
-/// 明るさの設定 (おまかせ + 5 段階)。次に作曲する曲から効く (再生中の曲と、作曲済み・レンダリング中の次の曲は変わらない)
+/// 明るさの設定 (おまかせ + 5 段階)。スライダーで段階 (1〜5 = -2〜2) を選び、横の「おまかせ」で切り替える。
+/// おまかせの間はスライダーを薄くし、動かすとおまかせが外れる。
+/// 次に作曲する曲から効く (再生中の曲と、作曲済み・レンダリング中の次の曲は変わらない)
 fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Option<i8>>) -> View {
-    let send = send.clone();
-    let pick = select(
+    // おまかせの間もスライダーの位置は残す (最後に選んだ段階。初めは中間)
+    let step = signal(mood.get_untracked().unwrap_or(0));
+    let set = {
+        let send = send.clone();
+        move |m: Option<i8>| {
+            mood.set(m);
+            send(Command::SetSupply(supply_options(&genres.get(), m)));
+        }
+    };
+    let set2 = set.clone();
+    let level = stepped_slider(
         Binding::new(
-            move || mood.get(),
-            move |m| {
-                mood.set(m);
-                send(Command::SetSupply(supply_options(&genres.get(), m)));
+            move || step.get() as f32,
+            move |v: f32| {
+                let v = v.round() as i8;
+                step.set(v);
+                set(Some(v));
             },
         ),
-        crate::compose::MOODS
-            .iter()
-            .map(|x| (x.0, x.2.to_string()))
-            .collect(),
+        -2.0,
+        2.0,
+        1.0,
     )
     .flex_1()
     .min_w(0.0)
-    .max_w(150.0);
+    .dyn_style(move |st| st.opacity(if mood.get().is_none() { 0.4 } else { 1.0 }));
+    let auto = checkbox(
+        Binding::new(
+            move || mood.get().is_none(),
+            move |on| set2(if on { None } else { Some(step.get_untracked()) }),
+        ),
+        "おまかせ",
+    )
+    .flex_none()
+    .text_size(12.0);
     div()
         .flex()
         .flex_col()
@@ -2421,12 +2444,27 @@ fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Opt
                 .gap(6.0)
                 .child(line("明るさ", 12.0).flex_none())
                 .child(help(
-                    "次に作曲する曲の明るさ (長調・短調への寄せ方)。作曲済み・レンダリング中の次の曲には効かない",
+                    "次に作曲する曲の明るさ (長調・短調への寄せ方)。1 = とても暗い 〜 5 = とても明るい。おまかせは曲ごとに選ぶ。作曲済み・レンダリング中の次の曲には効かない",
                     false,
                 ))
-                .child(pick),
+                .child(level)
+                .child(
+                    line(
+                        move || mood.get().map_or("おまかせ".into(), |m| (m + 3).to_string()),
+                        12.0,
+                    )
+                    .w(48.0)
+                    .flex_none(),
+                ),
         )
-        .child(muted(move || {
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(8.0)
+                .child(auto)
+                .child(muted(move || {
             // 次の曲の譜面がある (レンダリング中なら曲名が入る。未定・停止中は無い)
             let next = s.next.title.with(|t| t != "(未定)" && t != "-");
             if next {
@@ -2434,7 +2472,7 @@ fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Opt
             } else {
                 "次の曲から反映"
             }
-        }))
+        })))
         .into_view()
 }
 
@@ -2448,7 +2486,7 @@ fn genre_card(s: Sigs, send: &Send, g: &GenreSel) -> Div {
         .child(mood_row(s, send, g.on, g.mood))
 }
 
-/// システムの設定 (出力先・表示タイミング) の状態。中身は「設定を開く…」のダイアログ ([`settings_dialog`]) に出し、
+/// システムの設定 (出力先・表示タイミング) の状態。中身は「設定…」のダイアログ ([`settings_dialog`]) に出し、
 /// 閉じても選択を保つように signal はここで持つ
 #[derive(Clone, Copy)]
 struct SysSettings {
@@ -2461,12 +2499,12 @@ struct SysSettings {
     open: Signal<bool>,
 }
 
-/// システムの設定のカード: いまの出力と表示タイミングのまとめ、「設定を開く…」
+/// システムの設定のカード: いまの出力と表示タイミングのまとめ、「設定…」
 fn system_card(s: Sigs, sys: SysSettings) -> Div {
     let open = sys.open;
     section_help(
         "システムの設定",
-        "出力デバイスと表示タイミングは「設定を開く…」で変える",
+        "出力デバイスと表示タイミングは「設定…」で変える",
     )
     .child(muted(move || format!("出力: {}", s.output.get())))
     .child(muted(move || {
@@ -2474,7 +2512,7 @@ fn system_card(s: Sigs, sys: SysSettings) -> Div {
     }))
     .child(
         div().flex().flex_row().child(
-            icon_button(icons::SETTINGS, "設定を開く…")
+            icon_button(icons::SETTINGS, "設定…")
                 .flex_none()
                 .on_click(move |_| open.set(true)),
         ),
@@ -2638,7 +2676,7 @@ fn footer(s: Sigs) -> View {
 
 /// `幅x高さ` (論理 px)。[`MIN_WINDOW`] より小さい値はそこまで広げる
 fn parse_size(v: &str) -> Result<(i32, i32), String> {
-    let bad = || format!("--size: '{v}' (例: 880x720)");
+    let bad = || format!("--size: '{v}' (例: 960x560)");
     let (w, h) = v.split_once(['x', 'X', '×']).ok_or_else(bad)?;
     let (w, h): (i32, i32) = (
         w.trim().parse().map_err(|_| bad())?,
@@ -2686,7 +2724,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ..Config::default()
     };
     let (mut viz, mut quit_after, mut files) = (true, None, vec![]);
-    let mut size = (880, 720);
+    let mut size = (DEFAULT_WINDOW.0 as i32, DEFAULT_WINDOW.1 as i32);
     let mut mood = None;
     let mut mute = false;
     let mut resume = false;
@@ -3018,7 +3056,7 @@ mod tests {
             view(tx, fake_status, fake_devices, o)
         });
         ui.handle_event(WindowEvent::Resized {
-            size: SizeI::new(880, 720),
+            size: SizeI::new(DEFAULT_WINDOW.0 as i32, DEFAULT_WINDOW.1 as i32),
             scale: Scale::ONE,
         });
         ui.handle_event(WindowEvent::Focused(true));
@@ -3134,8 +3172,8 @@ mod tests {
         let (mut ui, rx) = start(true);
         let _ = sent(&rx);
         let b = help_buttons();
-        // カード 7 枚 (波形とメーター・A・B・再生・次の曲の操作・楽曲・システム) + つなぎ方 + 明るさ
-        assert_eq!(b.len(), 9, "{b:?}");
+        // カード 7 枚 (波形とメーター・A・B・再生・次の曲の操作・楽曲・システム) + 明るさ (つなぎ方は次の曲の操作の見出しに)
+        assert_eq!(b.len(), 8, "{b:?}");
         let viz = "上が A (再生中)";
         let a = "A: いま鳴っている曲";
         let press = |ui: &mut Ui, x: f32, y: f32| {
@@ -3215,7 +3253,7 @@ mod tests {
         key_m(&mut ui, Modifiers::default());
         assert_eq!(sent(&rx), vec![Command::SetVolume(0.5)]);
 
-        // ジャンルは「選ぶ…」のダイアログで (既定の 880×720 のまま)
+        // ジャンルは「ジャンル…」のダイアログで (既定の 960×560 のまま)
         open_genres(&mut ui);
         click(&mut ui, "Piano House");
         let without_house = SupplyOptions {
@@ -3231,9 +3269,9 @@ mod tests {
         click(&mut ui, "閉じる");
         assert!(!has_text("ジャンルを選ぶ"));
 
-        // 出力・表示タイミングは「設定を開く…」のダイアログで。再列挙はコマンドを送らない。選択肢は列挙結果から
+        // 出力・表示タイミングは「設定…」のダイアログで。再列挙はコマンドを送らない。選択肢は列挙結果から
         assert!(!has_text("再列挙"));
-        click(&mut ui, "設定を開く…");
+        click(&mut ui, "設定…");
         let _ = ui.paint(Instant::now());
         assert!(has_text("表示タイミング"));
         click(&mut ui, "再列挙");
@@ -3289,6 +3327,7 @@ mod tests {
     fn layout_follows_window_size() {
         let (mut ui, _rx) = start(true);
         for (w, h, settings, next) in [
+            (960, 560, true, true),
             (880, 720, true, true),
             (1600, 1000, true, true),
             (480, 360, false, false),
@@ -3298,16 +3337,16 @@ mod tests {
             (600, 1080, true, true),
             (400, 240, false, false),
             // 波形とメーターに最小の高さを付ける境目 (A・B を縦に積む狭い窓)
-            (420, 776, false, true),
-            (420, 775, false, true),
-            (600, 652, false, true),
-            (600, 651, false, true),
-            (880, 560, true, true),
+            (420, 810, false, true),
+            (420, 809, false, true),
+            (600, 690, false, true),
+            (600, 689, false, true),
+            (880, 560, false, true),
         ]
         .into_iter()
         .chain(
             [
-                1200, 880, 866, 865, 800, 720, 719, 600, 500, 466, 465, 420, 400,
+                1200, 960, 940, 939, 880, 800, 720, 719, 600, 500, 476, 475, 420, 400,
             ]
             .into_iter()
             .flat_map(|w| {
@@ -3338,8 +3377,13 @@ mod tests {
                 );
             }
             // 設定は楽曲 / システムの 2 枠。出すときは窓の中に収まる
-            for t in ["楽曲の設定", "システムの設定", "設定を開く…", "明るさ"]
-            {
+            for t in [
+                "楽曲の設定",
+                "システムの設定",
+                "設定…",
+                "明るさ",
+                "次の次の曲から反映",
+            ] {
                 let (x, y, rw, rh) = shown(t);
                 assert_eq!(rw > 0, settings, "{w}x{h}: {t}");
                 assert!(
@@ -3368,7 +3412,47 @@ mod tests {
                 );
             }
             assert_eq!(lay, Layout::of(w as f32, h as f32));
+            // 下段の中央の隙間 (4 枚なら 2・3 枚目、2 枚なら 1・2 枚目の間) は A・B の隙間と同じ位置・幅
+            if settings && !lay.narrow {
+                let gap = |l: (i32, i32, i32, i32), r: (i32, i32, i32, i32)| (l.0 + l.2, r.0);
+                let ab = gap(card_rect("再生中"), card_rect("次の曲"));
+                let (play, ops, genre) = (
+                    card_rect("再生"),
+                    card_rect("次の曲の操作"),
+                    card_rect("楽曲の設定"),
+                );
+                let mid = if genre.1 == play.1 {
+                    gap(ops, genre)
+                } else {
+                    gap(play, ops)
+                };
+                assert!(
+                    (ab.0 - mid.0).abs() <= 1 && (ab.1 - mid.1).abs() <= 1,
+                    "{w}x{h}: 中央の隙間 {ab:?} {mid:?}"
+                );
+                // 同じ段のカードは同じ幅
+                assert!((play.2 - ops.2).abs() <= 1, "{w}x{h}: {play:?} {ops:?}");
+            }
         }
+    }
+
+    /// 見出しの題からカードの矩形 (題 → 見出しの文字 → 見出しの行 → カード)
+    fn card_rect(title: &str) -> (i32, i32, i32, i32) {
+        with_doc(|d| {
+            let mut id = d
+                .nodes
+                .iter()
+                .find_map(|(id, n)| match &n.kind {
+                    NodeKind::Text(t) if t.text == title => Some(id),
+                    _ => None,
+                })
+                .unwrap();
+            for _ in 0..3 {
+                id = d.nodes[id].parent.unwrap();
+            }
+            let r = d.window_rect(id).unwrap();
+            (r.x, r.y, r.width, r.height)
+        })
     }
 
     /// 「選ぶ…」でジャンルのダイアログを開く
@@ -3520,7 +3604,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// ジャンルのダイアログは既定の窓 880×720 に収まる (いまの 14 個は実際の配置で、30 個は見積もりで)。
+    /// ジャンルのダイアログは既定の窓 960×560 に収まる (いまの 14 個は実際の配置で、30 個は見積もりで)。
     /// 見積もりは実際の折り返しより少なくない
     #[test]
     fn genre_dialog_fits_default_window() {
@@ -3531,7 +3615,7 @@ mod tests {
             .map(|(_, d)| d.iter().map(|d| d.label).collect())
             .collect();
         // 既定の窓と、系統の行が折り返す狭い窓 (高さは足りるように)
-        for (w, h) in [(880, 720), (600, 1000), (480, 1000)] {
+        for (w, h) in [(960, 560), (600, 1000), (480, 1000)] {
             ui.handle_event(WindowEvent::Resized {
                 size: SizeI::new(w, h),
                 scale: Scale::ONE,
@@ -3554,19 +3638,19 @@ mod tests {
                 "{w}x{h}: 実際 {real}、見積もり {est}"
             );
         }
-        let est = dialog_h(880.0, &groups);
-        assert!(est <= 720.0);
+        let est = dialog_h(960.0, &groups);
+        assert!(est <= 560.0);
         // 30 個相当 (系統 7 つに 7・6・5・4・3・3・2 個、どれも長い表示名)
         let long = "Euphoric Hardstyle";
         let dummy: Vec<Vec<&str>> = [7, 6, 5, 4, 3, 3, 2].map(|n| vec![long; n]).to_vec();
         assert_eq!(dummy.iter().map(Vec::len).sum::<usize>(), 30);
         assert!(
-            dialog_h(880.0, &dummy) <= 720.0,
+            dialog_h(960.0, &dummy) <= 560.0,
             "{}",
-            dialog_h(880.0, &dummy)
+            dialog_h(960.0, &dummy)
         );
-        // 設定のカードのジャンルは 1 行なので、ジャンルの数に依らず 880×720 で出る
-        assert!(settings_h(880.0) <= 720.0);
+        // 設定のカードのジャンルは 1 行なので、ジャンルの数に依らず 960×560 で出る
+        assert!(settings_h(960.0) <= 560.0);
     }
 
     /// テキストの幅
@@ -4151,8 +4235,32 @@ mod tests {
     /// (選択肢をポインタで選ぶ操作はこの試験の仕組みでは開いた一覧を押せないので見ていない)
     #[test]
     fn mood_row_and_meta() {
-        let (_ui, _rx) = start(true);
+        let (mut ui, rx) = start(true);
         assert!(has_text("明るさ") && has_text("おまかせ"));
+        let _ = sent(&rx);
+        // 「おまかせ」のチェック (値の表示と同じ文字なので下の方) を外すとスライダーの段階 (初めは中間 = 3)、付けるとおまかせ
+        let auto_box = || {
+            with_doc(|d| {
+                d.nodes
+                    .iter()
+                    .filter_map(|(id, n)| match &n.kind {
+                        NodeKind::Text(t) if t.text == "おまかせ" => d.window_rect(id),
+                        _ => None,
+                    })
+                    .max_by_key(|r| r.y)
+                    .map(|r| (r.x as f32 + 4.0, r.y as f32 + r.height as f32 / 2.0))
+                    .unwrap()
+            })
+        };
+        let all = |m| supply_options(&vec![true; GENRES.len()], m);
+        let (x, y) = auto_box();
+        click_at(&mut ui, x, y, Modifiers::default());
+        assert_eq!(sent(&rx), vec![Command::SetSupply(all(Some(0)))]);
+        let _ = ui.paint(Instant::now());
+        assert!(has_text("3"));
+        let (x, y) = auto_box();
+        click_at(&mut ui, x, y, Modifiers::default());
+        assert_eq!(sent(&rx), vec![Command::SetSupply(all(None))]);
         let o = supply_options(&GENRES.map(|g| g != Genre::PianoHouse), Some(2));
         assert_eq!((o.genres.len(), o.mood), (GENRES.len() - 1, Some(2)));
         let t = TrackStatus {
