@@ -10,8 +10,11 @@ docs/new_genres.md N3.4・N4.2・N5 #7 の案を出発点に、実装の値で�
 
 ## 1. テンポ・拍子・キー
 
-- 130〜140 BPM (中央 135)、4/4。peaktime (124〜132)・bigroom・uplifting (134〜)・psytrance (136〜)・melodicdubstep・chiptune (140〜) と ±3 BPM で重なり、
+- 130〜138 BPM (中央 134)、4/4。peaktime (124〜132)・bigroom・uplifting (134〜)・psytrance (136〜)・melodicdubstep (136〜) と ±3 BPM で重なり、
   重ねる繋ぎの相手になる。出典で数値は確かめていない (new_genres.md N9)。
+- 案は 130〜140。上端 140 では chiptune (140〜160) の下端と重なり、連続再生 (ibgm-player の `tempo_follows_genre`、600 曲・seed 11) で chiptune が
+  一様の 1.53 倍 (基準 1.4 倍以下) に寄った。chiptune は main でも seed 9〜18 の平均 1.30 倍 (seed 18 は 1.70 で main でも基準外) の寄りやすいジャンルで、
+  上端 140 で平均 1.37 倍、138 で 1.33 倍 (seed 11 は 1.38)。138 にした。
 - スケール: 短調 0.5・フリギア 0.3・ドリア 0.2 (短調系 10 割)。暗いジャンルの例外 (peaktime と同じ) で `LIMITS.minor_max` 1.0。
 - 明るさの設定: リディア・長調・ミクソリディア・ドリア・短調・フリギア (リディアが無いと「明るい」と「とても明るい」が分かれない。electro-house と同じ)。
 - 転調しない (`Lift::Never`)。
@@ -102,10 +105,10 @@ docs/new_genres.md N3.4・N4.2・N5 #7 の案を出発点に、実装の値で�
 
 - 作曲だけ: `IBGM_TEST_JOBS=8 scripts/heavy.sh cargo test --release -p ibgm-compose -- --test-threads=8 --skip tests::render` (共通の検査すべてと
   `acid_techno_shape`・`acid_pattern_parses`)。描画: `IBGM_GENRES=acid-techno ... tests::render` (`acid_techno_loudness` と共通の描画の検査)。
-- `acid_techno_shape` (20 曲): 130〜140 BPM、2:00〜5:00、転調しない。`lead` は `techno_acid` (レゾナンス 0.75 以上・step の変調 2 本) + `drive`、`arp` はモノ
+- `acid_techno_shape` (20 曲): 130〜138 BPM、2:00〜5:00、転調しない。`lead` は `techno_acid` (レゾナンス 0.75 以上・step の変調 2 本) + `drive`、`arp` はモノ
   (glide あり) の `techno_acid`。主旋律の音のアクセント 2 割以上、2 本目の 303 のスライド 1 割以上、主旋律のカットオフの掃引が 600 Hz 以下から 2 kHz 以上。
   同じ seed の peaktime より和音 (chords・pad) の発音が 0.7 倍以下。実測 (20 曲の平均): アクセント 0.30・スライド 0.2 前後・和音 1.00 / 小節 (peaktime 2.71)。
-- `acid_techno_loudness` (seed 1〜12): RMS −15.7〜−14.6 dBFS、peak −1.0、モノラル化 −0.22〜−0.55 dB、ばらつき 1.13 dB (`master_volume` 1.2)。
+- `acid_techno_loudness` (seed 1〜12): RMS −15.7〜−14.6 dBFS、peak −1.0、モノラル化 −0.23〜−0.55 dB、ばらつき 1.16 dB (`master_volume` 1.2)。
 - `acid_pattern_parses` (sound/acid.rs): パターンが読める記法・長さちょうど・頭が根音・同じ高さを滑らせない。
 
 ### 9.2 共通の検査で直したこと (どれも例外を足さずにジャンルの値で)
@@ -123,7 +126,7 @@ docs/new_genres.md N3.4・N4.2・N5 #7 の案を出発点に、実装の値で�
 
 ### 9.3 計測
 
-**区別** (`genre_character_report`、`CHARACTER_SEEDS=30`): いちばん近い既存ジャンルは peaktime (系統・構成・キット・テンポ)。
+**区別** (`genre_character_report`、`CHARACTER_SEEDS=30`。この 9.3 の区別・音の計測・偏りは上端 140 BPM のときのもので、138 に下げた後は測り直していない): いちばん近い既存ジャンルは peaktime (系統・構成・キット・テンポ)。
 
 | 次元 | acid-techno 内 % | peaktime と % | 比 | 0.8 未満 |
 |---|---:|---:|---:|---|
@@ -167,8 +170,8 @@ docs/new_genres.md N3.4・N4.2・N5 #7 の案を出発点に、実装の値で�
 
 - seed 1 (133 BPM、A マイナー、3:50): 41 小節からのドロップ 1 (主役の 303 が 500 → 2200 Hz で開く)、73 小節からの 16 小節のビルド
   (2 本目の 303 が 400 → 2600 Hz)、89 小節からの最後のドロップ (700 → 3200 Hz)。
-- seed 2 (136 BPM、E マイナー、2:49): 9 小節からのヴァースの後半 (17 小節) に 2 本目の 303 が閉じたフィルタから入る。25・65 小節のドロップ。
-- seed 3 (135 BPM、B マイナー、2:36): 33 小節のドロップ、49 小節の 8 小節のブレイク (303 が閉じる) → 57 小節のビルド → 65 小節のドロップ。
+- seed 2 (135 BPM、E マイナー、2:50): 9 小節からのヴァースの後半 (17 小節) に 2 本目の 303 が閉じたフィルタから入る。25・65 小節のドロップ。
+- seed 3 (134 BPM、B マイナー、2:37): 33 小節のドロップ、49 小節の 8 小節のブレイク (303 が閉じる) → 57 小節のビルド → 65 小節のドロップ。
 
 ## 10. 出典
 

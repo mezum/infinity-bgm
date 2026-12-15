@@ -86,7 +86,7 @@ pub(crate) fn acid(s: &Score) -> Acid {
     }
 }
 
-/// アシッドテクノの形と決め手 (20 曲、docs/genres/acid-techno.md): 130〜140 BPM、2:00〜5:00、転調しない。主旋律 `lead` は
+/// アシッドテクノの形と決め手 (20 曲、docs/genres/acid-techno.md): 130〜138 BPM、2:00〜5:00、転調しない。主旋律 `lead` は
 /// 303 (`techno_acid`、レゾナンス 0.75 以上) を drive で歪ませ、ステップ型 LFO (`step` → カットオフ・レゾナンス) を掛ける。
 /// 主旋律の音の 2 割以上にアクセント、カットオフの掃引は 600 Hz 以下から 2 kHz 以上まで。2 本目の 303 (`arp`) はモノ
 /// (glide あり) の 16 分のパターンで、音の 1 割以上がスライド。同じ seed の peaktime より和音 (chords・pad) の発音が少ない (20 曲の平均)
@@ -98,7 +98,7 @@ fn acid_techno_shape() {
     for seed in 1..=n {
         let s = generate(Genre::AcidTechno, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
-        if !(130.0..=140.0).contains(&bpm) {
+        if !(130.0..=138.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
         }
         let sec = s.bars as f64 * 240.0 / bpm;

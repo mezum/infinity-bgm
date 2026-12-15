@@ -26,7 +26,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     genre: Some(Genre::AcidTechno),
     group: super::Group::Techno,
     seed_salt: 18,
-    bpm: (130.0, 140.0),
+    // 案は 130〜140 (出典で数値は未確認)。上端 140 だと chiptune (140〜) の下端と重なり、連続再生で chiptune に寄った
+    // (ibgm-player の tempo_follows_genre: 600 曲で一様の 1.53 倍)。138 で main と同程度 (seed 9〜18 の平均 1.33 倍、main 1.30 倍)
+    bpm: (130.0, 138.0),
     family: Family::Dance,
     // 短調系だけ (docs/new_genres.md N3.4)。明るさの設定ではミクソリディア・長調も
     scales: &[
