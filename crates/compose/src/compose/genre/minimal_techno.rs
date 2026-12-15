@@ -38,7 +38,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         (Scale::Mixolydian, 0.2),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
-    master_volume: 1.3,
+    master_volume: 2.05,
     themes: &[("city", 2.0), ("time", 2.5), ("nature", 1.0)],
     feel_energy: -0.2,
     theme: crate::compose::melody::ThemeDef {
@@ -215,7 +215,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         steady: &[],
         // 細く暗めのハット、短いキックは少し控えめ
         drum_mix: DrumMix {
-            kick: 0.5,
+            kick: 0.3,
             backbeat: Backbeat::Clap,
             hat_tone: 0.4,
             hat_vol: 0.2,
@@ -469,7 +469,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             s.filter.cutoff = stab_cut;
             (s.attack, s.decay, s.sustain, s.release) = (0.002, 0.18, 0.0, 0.12);
         }),
-        0.15 * stab_g,
+        0.2 * stab_g,
         -0.2,
         vec![
             fx!(Eq {
@@ -510,7 +510,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     let presence = |hp: f32| {
         fx!(Eq {
             hp: hp,
-            mid2: 3.0,
+            mid2: 5.0,
             mid2_freq: 2600.0
         })
     };
@@ -521,7 +521,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 (s.decay, s.sustain, s.release) = (0.14, 0.0, 0.08);
                 s.filter.cutoff = 2600.0;
             }),
-            0.34 * super::peaktime::FM_PLUCK_GAIN,
+            0.46 * super::peaktime::FM_PLUCK_GAIN,
         ),
         1 => (
             synth(Preset::TechnoPluck, |s| {
@@ -529,14 +529,14 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 (s.decay, s.sustain, s.release) = (0.16, 0.05, 0.08);
                 s.filter.cutoff = 1400.0;
             }),
-            0.34,
+            0.46,
         ),
         _ => (
             synth(Preset::TechnoPercStab, |s| {
                 s.voices = 2;
                 (s.decay, s.sustain, s.release) = (0.15, 0.0, 0.08);
             }),
-            0.34 * super::peaktime::PERC_STAB_GAIN,
+            0.46 * super::peaktime::PERC_STAB_GAIN,
         ),
     };
     // 余韻で空間を作る: 左右に跳ねるディレイと長めのリバーブ
@@ -548,10 +548,10 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         vec![
             presence(250.0),
             sidechain(3.0, 3.0, 5.0, 150.0),
-            delay(dt, 0.45, 0.3, 400.0),
+            delay(dt, 0.45, 0.35, 400.0),
             fx!(Reverb {
                 size: 0.85,
-                mix: 0.22,
+                mix: 0.3,
                 predelay: 25.0,
                 lowcut: 300.0,
                 highcut: 7000.0
@@ -700,8 +700,16 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
 }
 
 /// リフのカットオフのゆっくりした動き (展開の主): ドロップは閉じ気味から開き、ヴァースは少し開いて戻らない程度、
-/// ほかのセクション (セットアップを含む) は固定 (`Hooks::mixed`)
+/// ほかのセクション (セットアップを含む) は固定。パーカッション・オープンハットを左右に振る (`Hooks::mixed`)
 fn mixed(b: &mut Builder, p: &Plan) {
+    // 打楽器を左右に少し振って広がりを作る (パッドを外したぶん。左右の釣り合いは保つ)
+    for t in b.tracks.iter_mut() {
+        match t.name.as_str() {
+            "perc" => t.pan = 0.45,
+            "ohat" => t.pan = -0.35,
+            _ => {}
+        }
+    }
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
