@@ -23,6 +23,7 @@ mod peaktime;
 mod pianohouse;
 mod proghouse;
 mod psytrance;
+mod rawstyle;
 mod synthwave;
 mod tech_house;
 mod uplifting;
@@ -64,6 +65,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::AcidTechno, acid_techno::LIMITS),
     (Genre::FutureHouse, future_house::LIMITS),
     (Genre::FrenchHouse, french_house::LIMITS),
+    (Genre::Rawstyle, rawstyle::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)
