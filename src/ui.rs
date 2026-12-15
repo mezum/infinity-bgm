@@ -3322,8 +3322,8 @@ mod tests {
         // 状態が画面に出ている
         assert!(has_text("Neon Highway"));
         assert!(has_text("Uplifting Trance"));
-        assert!(has_text("0:41/1:00・13 小節目・138 bpm"));
-        assert!(has_text("A minor · drop A"));
+        assert!(has_text("0:41/1:00・13 小節目・138 bpm・A minor"));
+        assert!(has_text("drop A"));
         // レンダリング中の次の曲は曲名とジャンルが出る (進捗も)
         assert!(has_text("Sunset Drive") && has_text("Peak Time Techno"));
         assert!(has_text("レンダリング中 40%"));
