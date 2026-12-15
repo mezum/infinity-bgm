@@ -518,7 +518,14 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             highcut: 6000.0
         }),
     ]);
-    b.track("lead", Instrument::Synth(s), riff_v, 0.0, chain, (Follow::None, lo));
+    b.track(
+        "lead",
+        Instrument::Synth(s),
+        riff_v,
+        0.0,
+        chain,
+        (Follow::None, lo),
+    );
 
     // アルペジオ (トランス風の 16 分のシーケンス): 金属的なプラック / FM のプラック / スタブ。左右に振る
     let (arp_p, arp_g) = *alt.pick(&[
