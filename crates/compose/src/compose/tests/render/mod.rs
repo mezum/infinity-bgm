@@ -21,4 +21,5 @@ mod genre {
     mod psytrance;
     mod synthwave;
     mod tech_house;
+    mod french_house;
 }

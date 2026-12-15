@@ -25,6 +25,7 @@ mod psytrance;
 mod synthwave;
 mod tech_house;
 mod uplifting;
+mod french_house;
 
 /// 共通のテストが読むジャンルごとの基準
 pub(super) struct Limits {
@@ -62,6 +63,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::HappyHardcore, happy_hardcore::LIMITS),
     (Genre::AcidTechno, acid_techno::LIMITS),
     (Genre::FutureHouse, future_house::LIMITS),
+    (Genre::FrenchHouse, french_house::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)
