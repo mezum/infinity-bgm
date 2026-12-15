@@ -411,6 +411,9 @@ patch_struct!(
         /// オシレータの波形の量子化のビット数 (0 = 掛けない)。N なら主オシレータ・osc2・サブの出力をそれぞれ
         /// (エンベロープ・フィルタの前、ボイスごとに) 2^N 段前後の階段にする (チップの DAC 風。折り返しは実機らしさとして許す)
         osc_bits: u32 = 0,
+        /// 音量のエンベロープの量子化のビット数 (0 = 掛けない)。N ならボイスごとの音量のエンベロープ (0〜1。ベロシティ・
+        /// トラックの音量を掛ける前) を 2^N − 1 刻みの階段にする (4 で 16 段。2A03 の 4 bit の音量風。段の変わり目は均さない)
+        env_bits: u32 = 0,
         /// ユニゾン数 (1〜16)。saw + unison 7 程度で supersaw
         unison: u32 = 1,
         /// ユニゾンのデチューン幅 (半音、両端の差の半分)
@@ -1879,6 +1882,19 @@ impl Preset {
             // 上で返している
             Preset::Data(_) => {}
         }
+        // 2A03 のパルスの音量は 4 bit (16 段): 立ち上がり・減衰を階段にする。三角波 (ChipTri) は音量の制御が無い
+        // (鳴る / 止まるだけ) ので掛けない
+        if matches!(
+            p,
+            Preset::ChipSquare
+                | Preset::ChipLead
+                | Preset::ChipPulse12
+                | Preset::ChipPwmLead
+                | Preset::ChipPwmSweep
+                | Preset::ChipDutyCycle
+        ) {
+            s.env_bits = 4;
+        }
         s
     }
 }
@@ -2684,6 +2700,7 @@ pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
             "sub_wave" => text(p.sub_wave.name()),
             "pw_steps" => Value::Int(p.pw_steps.into()),
             "osc_bits" => Value::Int(p.osc_bits.into()),
+            "env_bits" => Value::Int(p.env_bits.into()),
             "unison" => Value::Int(p.unison.into()),
             "voices" => Value::Int(p.voices.into()),
             "arp" => text(
