@@ -276,6 +276,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        step: STEP,
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -747,3 +748,16 @@ const DEEP_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
     (crate::compose::melody::Motion::Common, 0.25),
     (crate::compose::melody::Motion::Chord, 0.2),
 ];
+
+/// ステップ型 LFO (docs/preset_plan.md 5.6): 曲の 4 割で、ドロップと後半のビルドにコードのスタブのカットオフ (浅め。スウィングとずれないよう 8 分の段)
+const STEP: crate::compose::sound::step::StepDef = crate::compose::sound::step::StepDef {
+    share: 0.4,
+    parts: &[crate::compose::sound::step::StepPart {
+        track: "chords",
+        rate: 0.5,
+        cutoff: 0.7,
+        reso: 0.08,
+        amp: 0.0,
+        drive: 0.0,
+    }],
+};

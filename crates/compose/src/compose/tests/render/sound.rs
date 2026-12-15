@@ -355,3 +355,117 @@ fn lead_stands_out() {
     });
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// ステップ型 LFO を使った曲 (sound/step.rs) の音量: 6 ジャンル × 3 曲 (どれも使う曲。`step_lfo_report` の seed) を描画し、
+/// RMS -17〜-14 dBFS・peak -1 dBFS 以下・モノラル化 -1.5 dB 以内。掛けたトラックだけのソロ (サイドチェイン・マスターのエフェクト無し) を
+/// 掛けない譜面 (深さ・drive の mix のオートメーションを外す。既定は 0) と比べ、peak の増え・RMS の減り・6 kHz より上の瞬間の
+/// 最大値 (段差のクリック) の増えを見る
+#[test]
+fn step_lfo_loudness() {
+    let jobs: Vec<(Genre, u64)> = [
+        (Genre::PeakTime, [2, 5, 7]),
+        (Genre::Psytrance, [3, 6, 8]),
+        (Genre::Uplifting, [3, 5, 8]),
+        (Genre::ProgHouse, [3, 5, 8]),
+        (Genre::DeepHouse, [2, 5, 7]),
+        (Genre::NuDisco, [3, 5, 8]),
+    ]
+    .into_iter()
+    .filter(|(g, _)| heavy_genres().contains(g))
+    .flat_map(|(g, ss)| ss.map(|s| (g, s)))
+    .collect();
+    let full = songs(&jobs);
+    let solo: Vec<(Vec<String>, [f64; 6])> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                crate::test_jobs::spawn(sc, move || {
+                    use crate::fx::FxSpec;
+                    let s = generate(g, seed, &Options::default());
+                    let parts = step_use(&s).parts;
+                    let names: Vec<&str> =
+                        parts.iter().map(|x| x.split(':').next().unwrap()).collect();
+                    let mut on = s.clone();
+                    on.tracks.retain(|t| names.contains(&t.name.as_str()));
+                    for t in &mut on.tracks {
+                        t.fx.retain(|f| {
+                            !matches!(f, FxSpec::Comp(c) if !c.source.is_empty())
+                                && !matches!(f, FxSpec::Duck(_))
+                        });
+                        // 外したエフェクトへのオートメーションも外す
+                        t.clips.retain(|c| {
+                            !c.param.as_deref().is_some_and(|p| {
+                                p.starts_with("fx.duck") || p.starts_with("fx.comp")
+                            })
+                        });
+                    }
+                    on.master.fx.clear();
+                    on.master.clips.clear();
+                    let mut off = on.clone();
+                    for t in &mut off.tracks {
+                        // 掛けない譜面: step の深さ (既定 0) と drive の mix (既定 0) のオートメーションを外す
+                        let step: Vec<String> = match &t.inst {
+                            crate::score::Instrument::Synth(p) => p
+                                .mods
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, m)| m.src == crate::synth::ModSrc::Step)
+                                .map(|(i, _)| format!("mods.{i}.depth"))
+                                .collect(),
+                            _ => vec![],
+                        };
+                        t.clips.retain(|c| {
+                            c.param
+                                .as_ref()
+                                .is_none_or(|p| p != "fx.drive.mix" && !step.contains(p))
+                        });
+                    }
+                    let m = |x: &crate::score::Score| {
+                        let pcm = crate::render(x).unwrap().pcm;
+                        let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+                        let lo = lowpass(&mono, 6000.0);
+                        let hi = mono
+                            .iter()
+                            .zip(&lo)
+                            .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+                        let pk = pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
+                        (
+                            rms_db(&pcm),
+                            20.0 * (pk as f64).log10(),
+                            20.0 * (hi as f64).log10(),
+                        )
+                    };
+                    let (a, b) = (m(&on), m(&off));
+                    (parts, [a.0, a.1, a.2, b.0, b.1, b.2])
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut bad = vec![];
+    for ((&(g, seed), x), (parts, v)) in jobs.iter().zip(&full).zip(&solo) {
+        let line = format!(
+            "{g:?} {seed}: RMS {:.2} peak {:.2} モノラル化 {:.2} | ソロ {parts:?} RMS {:+.2} peak {:+.2} 6k 超の最大 {:+.2} dB (掛けない譜面との差)",
+            x.rms_db,
+            x.peak_db,
+            x.mono_db,
+            v[0] - v[3],
+            v[1] - v[4],
+            v[2] - v[5]
+        );
+        println!("{line}");
+        // ソロの基準: peak の増え 3 dB・RMS の減り 4 dB・6 kHz 超の瞬間の最大の増え 6 dB まで (実測は docs/preset_plan.md 5.6)
+        if parts.is_empty()
+            || !(-17.0..=-14.0).contains(&x.rms_db)
+            || x.peak_db > -1.0 + 1e-3
+            || x.mono_db < -1.5
+            || x.nan > 0
+            || v[1] - v[4] > 3.0
+            || v[0] - v[3] < -4.0
+            || v[2] - v[5] > 6.0
+        {
+            bad.push(line);
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

@@ -1,6 +1,6 @@
 (head) 087a804b2d87c367
 (master) b2d6b380fd84a70f
-arp 6562eef7e064d228
+arp 89a21a9eb6543c24
 bass 126fa1e4e878f4f4
 chime_down 09a62d469f34f563
 chime_up 24b442510f59532e
@@ -24,7 +24,7 @@ lead_oct 97763f1085bcd4f9
 lead_pluck 5abc32078f5b9c9f
 ohat fe99ccf6142f0ae5
 orch ea2ef41f79c2a0cb
-pad 4827bb801ac10a53
+pad f4cdbcf245d59211
 pad2 37766a4ea74d2074
 perc e6325b2bfc585fa5
 pizz 7c87232adb3a94f2

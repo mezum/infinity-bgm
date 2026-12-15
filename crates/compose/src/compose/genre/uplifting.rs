@@ -260,6 +260,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         // 低い音まで鳴るスーパーソーの和音とパッドは、デチューンが大きい曲でうなりが耳障りになる
         detune_cap: &[("chords", 0.2), ("pad", 0.14)],
+        step: STEP,
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -496,4 +497,27 @@ pub(crate) static TRANCE: Style = Style {
         (melody::Motion::Penta, 0.2),
     ],
     motion: melody::Motion::Chord,
+};
+
+/// ステップ型 LFO (docs/preset_plan.md 5.6): 曲の 4 割で、ドロップと後半のビルドにパッドのトランスゲート (音量) とアルペジオのカットオフ
+const STEP: crate::compose::sound::step::StepDef = crate::compose::sound::step::StepDef {
+    share: 0.4,
+    parts: &[
+        crate::compose::sound::step::StepPart {
+            track: "pad",
+            rate: 0.25,
+            cutoff: 0.0,
+            reso: 0.0,
+            amp: 0.8,
+            drive: 0.0,
+        },
+        crate::compose::sound::step::StepPart {
+            track: "arp",
+            rate: 0.25,
+            cutoff: 1.0,
+            reso: 0.1,
+            amp: 0.0,
+            drive: 0.0,
+        },
+    ],
 };

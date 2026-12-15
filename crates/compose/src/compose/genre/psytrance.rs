@@ -273,6 +273,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        step: STEP,
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -731,3 +732,26 @@ const PSY_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
     (crate::compose::melody::Motion::Penta, 0.15),
     (crate::compose::melody::Motion::Tension, 0.1),
 ];
+
+/// ステップ型 LFO (docs/preset_plan.md 5.6): 曲の 4 割で、ドロップと後半のビルドに主のシーケンス (arp) と副のシーケンス (chords) のカットオフ + レゾナンス
+const STEP: crate::compose::sound::step::StepDef = crate::compose::sound::step::StepDef {
+    share: 0.4,
+    parts: &[
+        crate::compose::sound::step::StepPart {
+            track: "arp",
+            rate: 0.25,
+            cutoff: 1.2,
+            reso: 0.2,
+            amp: 0.0,
+            drive: 0.0,
+        },
+        crate::compose::sound::step::StepPart {
+            track: "chords",
+            rate: 0.25,
+            cutoff: 1.0,
+            reso: 0.15,
+            amp: 0.0,
+            drive: 0.0,
+        },
+    ],
+};
