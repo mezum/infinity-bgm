@@ -37,7 +37,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         (Scale::Lydian, 0.1),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
-    master_volume: 1.0,
+    master_volume: 1.2,
     themes: &[("festival", 1.5), ("city", 1.5), ("sky", 2.0)],
     feel_energy: 0.3,
     theme: melody::ThemeDef {
@@ -566,10 +566,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::ChordNear, 0),
     );
 
-    // 高域のパッド (ブレイク): 空気のパッドを 1 オクターブ上で薄く
+    // 高域のパッド (ブレイク): 空気のパッド / ガラスのパッドを 1 オクターブ上で薄く (曲ごと。専用の乱数)
+    let pad2 =
+        *Rng::new(p.seed, "preset:future-bass:pad2").pick(&[Preset::AirPad, Preset::GlassPad]);
     b.track(
         "pad2",
-        synth(Some(Preset::AirPad), |s| s.filter.cutoff = 4000.0),
+        synth(Some(pad2), |s| s.filter.cutoff = 4000.0),
         0.05,
         0.1,
         vec![
@@ -592,7 +594,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     b.track(
         "chords",
         synth(Some(Preset::Supersaw), |s| {
-            (s.unison, s.detune, s.spread, s.uni_mix) = (7, 0.18, 0.7, 0.75);
+            (s.unison, s.detune, s.spread, s.uni_mix) = (7, 0.18, 0.85, 0.75);
             adsr(s, 0.006, 0.4, 0.8, 0.18);
             s.filter.cutoff = cut;
             s.env2 = EnvParams {
@@ -630,7 +632,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 lowcut: 500.0
             }),
             hall(0.18),
-            fx!(Width { amount: 1.3 }),
+            fx!(Width { amount: 1.6 }),
         ],
         (Follow::Chord, 0),
     );
@@ -734,10 +736,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // 鍵盤 (ブレイクの和音・主題の予告): ベル寄りの FM の鍵盤
+    // 鍵盤 (ブレイクの和音・主題の予告): ベル寄りの FM の鍵盤 / 柔らかい鍵盤 (曲ごと。専用の乱数)
+    let keys =
+        *Rng::new(p.seed, "preset:future-bass:keys").pick(&[Preset::FmEpiano, Preset::DeepKeys]);
     b.track(
         "keys",
-        synth(Some(Preset::FmEpiano), |s| {
+        synth(Some(keys), |s| {
             adsr(s, 0.002, 0.9, 0.25, 0.35);
         }),
         0.3,
@@ -761,10 +765,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // ロングトーン (ビルド): ガラスのパッド
+    // ロングトーン (ビルド): ガラスのパッド / ストリングスのパッド (曲ごと。専用の乱数)
+    let vox =
+        *Rng::new(p.seed, "preset:future-bass:vox").pick(&[Preset::GlassPad, Preset::StringPad]);
     b.track(
         "vox",
-        synth(Some(Preset::GlassPad), |s| {
+        synth(Some(vox), |s| {
             adsr(s, 0.1, 0.6, 0.8, 0.4);
             s.voices = 4;
         }),
