@@ -1070,8 +1070,17 @@ fn help(body: &'static str, above: bool) -> Div {
                     .font_weight(FontWeight::NORMAL)
                     .dyn_style(|st| st.bg(theme().tooltip).text_color(theme().on_tooltip))
                     .flex_col()
-                    // 1 文ごとに行を分ける (本文の "\n" が区切り)
-                    .children(body.split('\n').map(text)),
+                    // 本文の "\n" で行を分ける。"---" だけの行は区切りの線 (別のボタンの説明の前)
+                    .children(body.split('\n').map(|l| {
+                        if l == "---" {
+                            div()
+                                .h(1.0)
+                                .dyn_style(|st| st.bg(theme().on_tooltip).opacity(0.35))
+                        } else {
+                            div().child(text(l))
+                        }
+                    }))
+                    .gap(3.0),
             )
     };
     let q = icons::QUESTION_MARK;
@@ -1878,7 +1887,7 @@ fn play_card(s: Sigs, send: &Send, vol: Volume) -> Div {
     });
     section_help(
         "再生",
-        "停止は曲を止めて A・B を空にし、次の曲の作曲も止める (再生で新しい曲から)。\n一時停止は曲も位置も止める。\nスキップは次の小節頭から次の曲へつなぐ (つなぎ中は押せない)。\nミュート (M キー) は音だけを消し、再生・つなぎ・レンダリングは続く",
+        "停止ボタン: 曲を止めて A・B を空にし、次の曲の作曲も止める (再生で新しい曲から)\n---\n一時停止ボタン: 曲も位置も止める\n---\nスキップボタン: 次の小節頭から次の曲へつなぐ (つなぎ中は押せない)\n---\nミュートボタン (M キー): 音だけを消す。再生・つなぎ・レンダリングは続く",
     )
         .child(
             div()
@@ -1951,7 +1960,7 @@ fn next_ops_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> Di
     // つなぎ方の説明は見出しの「?」に入れる (4 枚を同じ幅にしたカードで、選択肢 (フィルタースイープ) が入る幅を残す)
     section_help(
         "次の曲の操作",
-        "左のボタンは次の曲を捨てて作り直す (別の曲・ジャンルを選び直す。つなぎの最中・次の曲がキューの譜面のときは押せない)。\n譜面を開くと YAML の譜面をキューに積み、作曲より先に流す (停止してもキューは残る)。\nつなぎ方はつなぎの種類を固定する。\n自動は毎回ランダム。\nテンポが離れているなど合わないときは別の種類に代わる",
+        "作り直すボタン: 次の曲を捨てて、別の曲・ジャンルを選び直す\n・つなぎの最中は押せない\n・次の曲がキューの譜面のときは押せない\n---\n譜面を開くボタン: YAML の譜面をキューに積み、作曲より先に流す (停止してもキューは残る)\n---\nつなぎ方: つなぎの種類を固定する\n・自動: 毎回ランダム\n・テンポが離れているなど合わないときは、別の種類に代わる",
     )
         .dyn_style(hide_if_small)
         .child(
@@ -1985,37 +1994,34 @@ fn next_ops_card(s: Sigs, send: &Send, transition: Option<TransitionKind>) -> Di
 /// B: 次の曲。下端の行とゲージは、レンダリング中 (紫) とつなぎの予定・最中 (橙) で差し替える ([`next_foot`])。
 /// 下端はカードの下に揃える (A のカードと同じ高さに伸びる)
 fn next_card(s: Sigs) -> Div {
-    section_help(
-        "次の曲",
-        "B: 次に流す曲。\n下の行は、作曲とレンダリング (音の書き出し) の進み具合 (紫) と、つなぎが決まった後はつなぎ方と進み具合 (橙)",
-    )
-    .flex_1()
-    .dyn_style(hide_if_small)
-    .child(
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(8.0)
-            .child(line(move || s.next.title.get(), 15.0).font_weight(FontWeight::SEMIBOLD))
-            .child(genre_badge(s.next.genre)),
-    )
-    .child(muted(move || {
-        join(s.next.tempo.get(), " · ", s.next.meta.get())
-    }))
-    .child(div().flex_1())
-    .child(muted(move || s.foot.with(|f| f.0.clone())))
-    .child(hbar(
-        move || s.foot.with(|f| f.1),
-        move || {
-            if s.foot.with(|f| f.2) {
-                rgb(0xf0883e)
-            } else {
-                rgb(0x8957e5)
-            }
-        },
-        4.0,
-    ))
+    section_help("次の曲", "B: 次に流す曲")
+        .flex_1()
+        .dyn_style(hide_if_small)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(8.0)
+                .child(line(move || s.next.title.get(), 15.0).font_weight(FontWeight::SEMIBOLD))
+                .child(genre_badge(s.next.genre)),
+        )
+        .child(muted(move || {
+            join(s.next.tempo.get(), " · ", s.next.meta.get())
+        }))
+        .child(div().flex_1())
+        .child(muted(move || s.foot.with(|f| f.0.clone())))
+        .child(hbar(
+            move || s.foot.with(|f| f.1),
+            move || {
+                if s.foot.with(|f| f.2) {
+                    rgb(0xf0883e)
+                } else {
+                    rgb(0x8957e5)
+                }
+            },
+            4.0,
+        ))
 }
 
 /// 開いているときの「波形とメーター」のカードの最小の高さ (見出しを含む)。窓に収まらないときは付けない ([`Layout::viz_min`])
@@ -2065,7 +2071,7 @@ fn viz_card(s: Sigs, send: &Send) -> View {
         .flex_none()
         .child(fold)
         .child(help(
-            "上が A (再生中)、下が B (次の曲)。\n中央の白線が再生ヘッド。\nB は A の OUT と同時に IN が中央に来る位置で流れる。\nメーターは暗 = peak / 明 = RMS (-60〜0 dB)。\n波形は青 = 全体 / 橙 = 低域、上下の目盛り = 拍 / 白線 = 小節 / 黄 = セクション。\nスペース + ドラッグで A を前後に動かし、Shift + クリックで A の全体波形の位置へ飛ぶ",
+            "・上が A (再生中)、下が B (次の曲)\n・中央の白線: 再生ヘッド\n・B は、A の OUT と同時に IN が中央に来る位置で流れる\nメーター\n・暗: peak\n・明: RMS (-60〜0 dB)\n波形\n・青: 全体\n・橙: 低域\n・上下の目盛り: 拍\n・白線: 小節\n・黄: セクション\n操作\n・スペース + ドラッグ: A を前後に動かす\n・Shift + クリック: A の全体波形の位置へ飛ぶ",
             true,
         ));
     card()
@@ -2446,7 +2452,7 @@ fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Opt
                 .gap(6.0)
                 .child(line("明るさ", 12.0).flex_none())
                 .child(help(
-                    "次に作曲する曲の明るさ (長調・短調への寄せ方)。\n-2 = とても暗い 〜 +2 = とても明るい。\nおまかせは曲ごとに選ぶ。\n作曲済み・レンダリング中の次の曲には効かない",
+                    "次に作曲する曲の明るさ (長調・短調への寄せ方)\n・-2: とても暗い\n・+2: とても明るい\n・おまかせ: 曲ごとに選ぶ\n作曲済み・レンダリング中の次の曲には効かない",
                     false,
                 ))
                 .child(level)
@@ -2482,7 +2488,7 @@ fn mood_row(s: Sigs, send: &Send, genres: Signal<GenreToggles>, mood: Signal<Opt
 fn genre_card(s: Sigs, send: &Send, g: &GenreSel) -> Div {
     section_help(
         "楽曲の設定",
-        "これから作曲する曲のジャンルと明るさ。\nジャンルを全部 OFF にすると全ジャンル。\n選択は保存して次の起動でも使う",
+        "これから作曲する曲のジャンルと明るさ\n・ジャンルを全部 OFF にすると全ジャンル\n・選択は保存して、次の起動でも使う",
     )
         .child(genre_row(g))
         .child(mood_row(s, send, g.on, g.mood))
@@ -2638,7 +2644,7 @@ fn offset_row(s: Sigs, send: &Send, ms: Signal<f32>) -> View {
         .gap(6.0)
         .child(system_label("表示タイミング"))
         .child(help(
-            "波形と再生位置の表示を音に合わせる。\n表示が音より早ければ +、遅ければ − へ",
+            "波形と再生位置の表示を音に合わせる\n・表示が音より早い: + へ\n・表示が音より遅い: − へ",
             false,
         ))
         .child(pick)
@@ -3176,7 +3182,7 @@ mod tests {
         let b = help_buttons();
         // カード 7 枚 (波形とメーター・A・B・再生・次の曲の操作・楽曲・システム) + 明るさ (つなぎ方は次の曲の操作の見出しに)
         assert_eq!(b.len(), 8, "{b:?}");
-        let viz = "上が A (再生中)";
+        let viz = "・上が A (再生中)";
         let a = "A: いま鳴っている曲";
         let press = |ui: &mut Ui, x: f32, y: f32| {
             click_at(ui, x, y, Modifiers::default());
