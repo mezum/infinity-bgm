@@ -7,6 +7,7 @@ mod stereo;
 mod structure;
 
 mod genre {
+    mod acid_house;
     mod acid_techno;
     mod deephouse;
     mod electro_house;

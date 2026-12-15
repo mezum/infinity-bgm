@@ -6,6 +6,7 @@
 
 use crate::compose::*;
 
+mod acid_house;
 mod acid_techno;
 mod bigroom;
 mod chiptune;
@@ -66,6 +67,7 @@ const LIMITS: &[(Genre, Limits)] = &[
     (Genre::FutureHouse, future_house::LIMITS),
     (Genre::FrenchHouse, french_house::LIMITS),
     (Genre::Rawstyle, rawstyle::LIMITS),
+    (Genre::AcidHouse, acid_house::LIMITS),
 ];
 
 /// ジャンルの基準 (表に無いジャンルは `Limits::DEFAULT`)
