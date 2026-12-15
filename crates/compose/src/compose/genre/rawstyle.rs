@@ -331,6 +331,34 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }));
     kick_pitch(b, p);
     climax_layer(b, p);
+    // アンチクライマックス: 旋律 (主旋律・その重ね・アルペジオ) を外し、キックとスクリーチだけにする
+    let anti = anti_drops(p);
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["lead", "lead2", "arp", "keys", "vox"].contains(&t.name.as_str()))
+    {
+        t.clips.retain(|c| {
+            c.param.is_some() || !anti.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
+}
+
+/// アンチクライマックス (主旋律の無いドロップ) の (開始小節, 終わりの次の小節): 本当のドロップ (フェイクを除く) のうち
+/// 最後でなく、すぐ後にドロップが続かないもの。残り (最後のドロップと、そこへ続くダブルドロップ) が主旋律のあるクライマックス
+/// (docs/genres/rawstyle.md 10 章)
+fn anti_drops(p: &Plan) -> Vec<(u32, u32)> {
+    let real: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    // ダブルドロップ (ドロップのすぐ後にドロップ) は続けてクライマックスにする (主旋律は 2 つのドロップを続けて作るので、
+    // 前を外すと後ろの頭の音が前の音を失って浮く。共通の検査 `mood_levels_keep_limits` の浮いた音)
+    real.windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect()
 }
 
 /// 最後でない 16 小節のドロップで、主旋律の最高音が前半にあるとき、オクターブ上の重ね (`lead2`。共通の処理は後半に置く)
@@ -396,11 +424,18 @@ pub(crate) fn climax_layer(b: &mut Builder, p: &Plan) {
 /// 拍ごとに、ビルドの最後の小節 (16 分のロール) は主音から 7 半音上げていく。ほかのセクションは主音
 fn kick_pitch(b: &mut Builder, p: &Plan) {
     let base = kick_tune(p.root, 0);
-    let pat = *Rng::new(p.seed, "raw-kick-pitch").pick(PITCH_PATTERNS);
+    let song = *Rng::new(p.seed, "raw-kick-pitch").pick(PITCH_PATTERNS);
+    let anti = anti_drops(p);
     let r2 = |x: f32| (x * 100.0).round() / 100.0;
     for s in &p.secs {
         match s.part {
             Part::Drop if s.var != crate::compose::form::Var::Fake => {
+                // アンチクライマックスは尾をコードの根音に置くだけ (拍ごとに動かす「キックの旋律」はクライマックスだけ)
+                let pat = if anti.contains(&(s.at, s.end())) {
+                    PITCH_PATTERNS[0]
+                } else {
+                    song
+                };
                 // 4 小節ごとに 1 つのオートメーション (配置は 4 小節の格子の上)。拍の頭から次の拍の直前まで同じ値
                 // (8 分・16 分のフィルの音も拍の値)
                 for blk in (s.at..s.end()).step_by(4) {
@@ -486,21 +521,30 @@ fn rework(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// ヴァース: キックとリバースベースが主。暗いパッドを閉じ気味に薄く、後半にアルペジオをフィルタで開いていく
+/// ヴァース: キックとリバースベースが主。暗いパッドを閉じ気味に薄く、16 小節なら後半にスクリーチをフィルタで開いていく
 fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     let (a, n, e) = (s.at, s.bars, s.end());
     b.put("pad", "pad", a, n);
     b.hold("pad", "filter.cutoff", a, 700.0);
+    // 後半はミッドイントロ (キック + スクリーチ、旋律なし): アンチクライマックスと同じ型のスクリーチをフィルタで開いていく
     if n > 8 {
         let h = a + n / 2;
-        b.put("arp", p.kit.arp, h, e - h);
-        b.sweep("arp", "filter.cutoff", h, e - h, 500.0, 2000.0);
+        let i = Rng::new(p.seed, "raw-screech").below(SCREECH.len());
+        b.put("screech", SCREECH[i].0, h, e - h);
+        b.sweep("screech", "filter.cutoff", h, e - h, 600.0, 1800.0);
     }
 }
 
-/// ドロップ (アンチクライマックス): 和音・パッドは置かない (キック + スクリーチ + リバースベース + 暗いアルペジオの刻み)
+/// ドロップ: 和音・パッドは置かない。アンチクライマックス ([`anti_drops`]) はキック + スクリーチ + リバースベース、
+/// クライマックス (最後のドロップ) は主旋律のスクリーチのリフ + 暗いアルペジオの刻み
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let (a, n, e) = (s.at, s.bars, s.end());
+    if anti_drops(p).contains(&(a, e)) {
+        // アンチクライマックス: スクリーチをキックの周りに (曲ごとの 2 小節の型。根音とそのオクターブだけ)
+        let i = Rng::new(p.seed, "raw-screech").below(SCREECH.len());
+        b.put("screech", SCREECH[i].0, a, n);
+        return;
+    }
     let last = p
         .secs
         .iter()
@@ -660,6 +704,47 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
+    // アンチクライマックスのスクリーチ: 主旋律と同じ音色の頭のピッチの落ち (叫んで沈む) を 1 オクターブに深め
+    // (「dying bird」)、速い揺れを大きく。音程は根音とオクターブだけ (旋律にしない)。専用の乱数
+    let mut sc = crate::synth::Preset::base(Some(Preset::HardScreech));
+    sc.preset = Some(Preset::HardScreech);
+    let mut sr = Rng::new(p.seed, "raw-screech-sound");
+    sc.filter.cutoff = (1400.0 + 800.0 * sr.f()).round() as f32;
+    sc.filter.reso = (0.65 + 0.15 * sr.f()) as f32;
+    sc.env2.decay = 0.25;
+    for m in sc.mods.iter_mut() {
+        match (m.src, m.dst) {
+            (crate::synth::ModSrc::Env2, crate::synth::ModDst::Pitch) => m.depth = 12.0,
+            (crate::synth::ModSrc::Lfo1, crate::synth::ModDst::Pitch) => m.depth = 0.6,
+            _ => {}
+        }
+    }
+    step::apply(&mut sc, &mut Rng::new(p.seed, "step:screech"), 0.9, 0.1);
+    b.track(
+        "screech",
+        Instrument::Synth(sc),
+        0.22,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 300.0,
+                mid2: 2.0,
+                mid2_freq: 2500.0
+            }),
+            hardclip(3.5, 0.55, 0.05),
+            fx!(Eq { lp: 12000.0 }),
+            sidechain(5.0, 4.0, 2.0, 150.0),
+            // リバーブはトラック数の上限 (共通の検査 `sound_chains`) があるので、ディレイを深めにして広がりを出す
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.35,
+                mix: 0.2,
+                lowcut: 500.0
+            }),
+        ],
+        (Follow::Root, lo),
+    );
+
     // オクターブ上の重ね: 細いスクリーチ (左右に広げる)
     b.track(
         "lead2",
@@ -724,10 +809,22 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    for &(name, text) in PATTERNS {
+    for &(name, text) in PATTERNS.iter().chain(SCREECH) {
         b.notes(name, text);
     }
 }
+
+/// アンチクライマックスのスクリーチの型 (2 小節。follow: root の度数、1 = 根音・8 = オクターブ上)。
+/// NI の作例 (キックの MIDI を写して高く移す)・2 拍目の「dying bird」・キックの裏の合いの手・3+3+2
+const SCREECH: &[(&str, &str)] = &[
+    ("raw_scr_kick", "1:8 . 1 . 1 . 1 . 1 . 1 . 8 . 8:4"),
+    ("raw_scr_beat2", ".:4 8 .:2 .:4 8 .:8 1 1 ."),
+    ("raw_scr_off", ".:8 1 . 1 . 1 . 1 . 1 . 1 . 8 8 ."),
+    (
+        "raw_scr_332",
+        "1:16 . . 1 . . 1 . 1:4 .:4 1:16 . . 1 . . 1 . 8:8 . 8 .",
+    ),
+];
 
 const PATTERNS: &[(&str, &str)] = &[
     // 2 小節に 1 発の暗いスタブ / 8 分裏の 2 発

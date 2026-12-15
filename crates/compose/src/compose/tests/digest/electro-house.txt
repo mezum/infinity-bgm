@@ -1,4 +1,4 @@
-(head) 705fef2ed4128417
+(head) 0c32ed5844eb1493
 (master) 3c05c2c70c2cc945
 bass b8536e68bdd5ccb6
 chords a24f9d4e0873e9fa
@@ -16,7 +16,7 @@ kick_sc 6f0d3a86314f36bc
 lead d9199f00f1d84501
 lead2 920dcf1de5043bf8
 ohat f32c3d80500d9b7b
-pad d559567d96b1879f
+pad 130152e4a8711ed2
 perc 3d618d0155433754
 rev_clap 6724067a73c7ea25
 rev_crash c780b98b1d64f6e9

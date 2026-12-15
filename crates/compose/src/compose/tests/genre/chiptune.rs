@@ -41,6 +41,11 @@ fn chiptune_sound() {
                 if p.osc != wave || p.unison > 1 || p.osc2_level > 0.0 {
                     bad.push(format!("{seed} {}: {:?} × {}", t.name, p.osc, p.unison));
                 }
+                // 音量は 2A03 の 4 bit (16 段)。三角波は音量の制御が無いので掛けない
+                let bits = if wave == Wave::Tri4 { 0 } else { 4 };
+                if p.env_bits != bits {
+                    bad.push(format!("{seed} {}: env_bits {}", t.name, p.env_bits));
+                }
             }
         }
         let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();

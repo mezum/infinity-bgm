@@ -6,8 +6,9 @@ use crate::GenreDef;
 
 /// アウトロの後ろの終わりの小節数 (どのセクションにも入れない)。アウトロ (8 / 16 小節) は最後の小節まで拍を刻み、
 /// 終わりの合図 (キック・クラッシュ・和音・ベースの 1 発) はアウトロが終わった次の小節の頭 (4 小節の塊の頭) に置いて、
-/// 残りはその余韻にする。4 小節にして曲全体の小節数も 4 の倍数に保つ (docs/endings.md 2 章)
-pub(crate) const TAIL: u32 = 4;
+/// 残りはその余韻にする。長さは合図が消えるのに要る 2 小節 (2 小節目の終わりで約 -55 dBFS。3・4 小節目はほぼ無音で、
+/// 曲全体の音量の平均を薄めるだけだった。docs/endings.md 4.1)。曲全体は 4 の倍数 + 2 小節
+pub(crate) const TAIL: u32 = 2;
 
 /// アウトロの型
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]

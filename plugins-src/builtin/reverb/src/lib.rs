@@ -1,19 +1,35 @@
 //! 組み込みのエフェクト `reverb` (`cargo xtask wasm` が plugins/builtin/reverb/reverb.wasm に置く)。
 //! パラメータの並び (`ParamDesc`) は譜面の書き出しの順、処理の計算の順番は PCM を決める (変えると既存の曲の音が変わる)
 
-use ibgm_dsp::flush;
 use ibgm_dsp::params::num;
-use ibgm_sdk::{Ctx, Effect, EffectKind, ParamDesc, ParamMap, Registry};
+use ibgm_dsp::{flush, lerp};
+use ibgm_sdk::{CTRL, Ctx, Effect, EffectKind, ParamDesc, ParamMap, Registry};
 use std::f32::consts::TAU;
 
 /// リバーブ (Freeverb 系)。size / damp / width は 0〜1。predelay は ms、lowcut / highcut は
-/// 残響への入力に掛けるフィルタ (Hz、0 で無効)。dry は元の音の量 (1 で従来どおり、0 で残響だけ)
+/// 残響への入力に掛けるフィルタ (Hz、0 で無効)。dry は元の音の量 (1 で従来どおり、0 で残響だけ)。
+/// modulation (0〜1) はコムの読み出し位置の揺れ、duck (0〜1) は入力の大きさで wet を下げる量、
+/// freeze (0.5 以上で効く) は入力を止めて尾を保つ。この 3 つは 0 なら計算の経路を通らない (既定で出力不変)
 pub struct Reverb;
 
+/// modulation 1 のときの読み出し位置の揺れ幅 (44.1 kHz のサンプル、片側)。コムの速さの上限 1.1 Hz で
+/// ピッチの揺れは最大 12·2π·1.1/44100 ≒ 0.0019 (3.3 セント)。Dattorro のプレートの揺れ (約 12 サンプル) と同じ大きさ
+const MOD_SAMPLES: f32 = 12.0;
+/// duck の検出のアタック・リリース (秒) と効きの強さ (入力の包絡 e に対して wet × 1 / (1 + duck·DUCK_K·e))
+const DUCK_ATTACK: f32 = 0.001;
+const DUCK_RELEASE: f32 = 0.05;
+const DUCK_K: f32 = 16.0;
+
 struct ReverbFx {
-    /// [size, damp, mix, width, predelay, lowcut, highcut, dry] (`params()` の番号)
-    p: [f32; 8],
+    /// [size, damp, mix, width, predelay, lowcut, highcut, dry, modulation, duck, freeze] (`params()` の番号)
+    p: [f32; 11],
     rv: Box<Freeverb>,
+    /// コムの読み出し位置のずれ (サンプル) の、制御ブロックの先頭と末尾 [ch][コム][先頭/末尾]
+    md: [[[f32; 2]; 8]; 2],
+    /// freeze の掛かり具合 (0〜1) の、制御ブロックの先頭と末尾 (切り替えを 1 ブロックの直線にする)
+    fz: [f32; 2],
+    /// duck の入力の包絡
+    env: f32,
 }
 
 impl EffectKind for Reverb {
@@ -21,6 +37,7 @@ impl EffectKind for Reverb {
         "reverb"
     }
     fn params(&self) -> &[ParamDesc] {
+        // 足す項目は末尾に (既存の番号 = オートメーションの番号を動かさない)
         const P: &[ParamDesc] = &[
             num("size", 0.7),
             num("damp", 0.4),
@@ -30,17 +47,23 @@ impl EffectKind for Reverb {
             num("lowcut", 0.0),
             num("highcut", 0.0),
             num("dry", 1.0),
+            num("modulation", 0.0),
+            num("duck", 0.0),
+            num("freeze", 0.0),
         ];
         P
     }
     fn create(&self, p: &ParamMap, sr: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
-        let mut v = [0.0; 8];
+        let mut v = [0.0; 11];
         for (x, d) in v.iter_mut().zip(self.params()) {
             *x = p.num(d.name)?;
         }
         Ok(Box::new(ReverbFx {
             p: v,
             rv: Box::new(Freeverb::new(sr)),
+            md: [[[0.0; 2]; 8]; 2],
+            fz: [0.0; 2],
+            env: 0.0,
         }))
     }
 }
@@ -49,14 +72,58 @@ impl Effect for ReverbFx {
     fn set(&mut self, i: usize, v: f32) {
         self.p[i] = v;
     }
-    fn control(&mut self, _: &Ctx) {
-        let [size, damp, ..] = self.p;
+    fn control(&mut self, ctx: &Ctx) {
+        let [size, damp, .., modulation, _, freeze] = self.p;
         self.rv.feedback = 0.7 + 0.28 * size.clamp(0.0, 1.0);
         self.rv.damp = damp.clamp(0.0, 1.0) * 0.4;
+        let z = if freeze >= 0.5 { 1.0 } else { 0.0 };
+        self.fz = [self.fz[1], z];
+        if modulation > 0.0 {
+            // コム k の速さは 0.3〜1.1 Hz、位相はコムごとに 1/8、右は 1/4 周期ずらす。位相は曲頭からのサンプル位置で決める
+            let a = modulation.min(1.0) * MOD_SAMPLES * ctx.sr / 44100.0;
+            let at = |f: u64, rate: f64, ph: f64| {
+                let x = (f as f64 * rate / ctx.sr as f64 + ph).fract() as f32;
+                a * (1.0 + (TAU * x).sin())
+            };
+            for (ch, m) in self.md.iter_mut().enumerate() {
+                for (k, e) in m.iter_mut().enumerate() {
+                    let rate = 0.3 + 0.8 * k as f64 / 7.0;
+                    let ph = k as f64 / 8.0 + ch as f64 * 0.25;
+                    *e = [
+                        at(ctx.frame, rate, ph),
+                        at(ctx.frame + CTRL as u64, rate, ph),
+                    ];
+                }
+            }
+        }
     }
     fn process(&mut self, l: &mut [f32], r: &mut [f32], _: Option<[&[f32]; 2]>, ctx: &Ctx) {
+        let [.., modulation, duck, _] = self.p;
+        if modulation > 0.0 || duck > 0.0 || self.fz != [0.0; 2] {
+            self.render::<true>(l, r, ctx);
+        } else {
+            self.render::<false>(l, r, ctx);
+        }
+    }
+}
+
+impl ReverbFx {
+    /// X が false なら modulation・duck・freeze の計算を全部外した形 (足す前と同じ計算・同じ速さ)
+    fn render<const X: bool>(&mut self, l: &mut [f32], r: &mut [f32], ctx: &Ctx) {
         let sr = ctx.sr;
-        let [_, _, mix, width, predelay, lowcut, highcut, dry] = self.p;
+        let [
+            _,
+            _,
+            mix,
+            width,
+            predelay,
+            lowcut,
+            highcut,
+            dry,
+            modulation,
+            duck,
+            _,
+        ] = self.p;
         let rv = &mut self.rv;
         let w = width.clamp(0.0, 1.0);
         let (w1, w2) = (0.5 + w * 0.5, 0.5 - w * 0.5);
@@ -64,8 +131,22 @@ impl Effect for ReverbFx {
         let pre = pre.min(rv.pre.len() - 1);
         let lc = (lowcut > 0.0).then(|| (-TAU * lowcut.min(sr * 0.45) / sr).exp());
         let hc = (highcut > 0.0).then(|| (-TAU * highcut.min(sr * 0.45) / sr).exp());
+        let off = (ctx.frame % CTRL as u64) as usize;
+        let frz = X && self.fz != [0.0; 2];
+        let modu = X && modulation > 0.0;
+        let dk = (X && duck > 0.0).then(|| {
+            let c = |t: f32| 1.0 - (-1.0 / (t * sr)).exp();
+            (duck.min(1.0) * DUCK_K, c(DUCK_ATTACK), c(DUCK_RELEASE))
+        });
+        let (fb0, damp0) = (rv.feedback, rv.damp);
+        let mut m = [[0.0f32; 8]; 2];
         for i in 0..l.len() {
             let mut x = l[i] + r[i];
+            let g = dk.map(|(k, ca, cr)| {
+                let a = x.abs();
+                self.env += (a - self.env) * if a > self.env { ca } else { cr };
+                1.0 / (1.0 + k * self.env)
+            });
             if let Some(a) = lc {
                 let [x1, y1] = rv.lc;
                 let y = flush(a * (y1 + x - x1));
@@ -82,13 +163,38 @@ impl Effect for ReverbFx {
                 x = rv.pre[(rv.pw + n - pre) % n];
                 rv.pw = (rv.pw + 1) % n;
             }
-            let (yl, yr) = rv.process(x);
+            if frz {
+                // 入力を止め、帰還を 1・damp を 0 に (損失の無い循環なので大きくならない)
+                let z = lerp(self.fz, off, i);
+                x *= 1.0 - z;
+                rv.feedback = fb0 * (1.0 - z) + z; // z = 1 でちょうど 1 (丸めで 1 を超えない)
+                rv.damp = damp0 * (1.0 - z);
+            }
+            if modu {
+                for (mc, e) in m.iter_mut().zip(&self.md) {
+                    for (v, e) in mc.iter_mut().zip(e) {
+                        *v = lerp(*e, off, i);
+                    }
+                }
+            }
+            let (mut yl, mut yr) = if modu {
+                rv.process::<true>(x, &m)
+            } else {
+                rv.process::<false>(x, &m)
+            };
+            if let Some(g) = g {
+                yl *= g;
+                yr *= g;
+            }
             if dry != 1.0 {
                 l[i] *= dry;
                 r[i] *= dry;
             }
             l[i] += (yl * w1 + yr * w2) * mix;
             r[i] += (yr * w1 + yl * w2) * mix;
+        }
+        if frz {
+            (rv.feedback, rv.damp) = (fb0, damp0);
         }
     }
 }
@@ -123,14 +229,24 @@ impl Freeverb {
         }
     }
 
+    /// MOD なら m (コムの読み出し位置のずれ。サンプル、0〜2·MOD_SAMPLES。遅れが m だけ短くなる) で線形補間して読む。
+    /// MOD でなければ m は見ず、整数の位置で読む (足す前と同じ計算)
     #[inline]
-    fn process(&mut self, x: f32) -> (f32, f32) {
+    fn process<const MOD: bool>(&mut self, x: f32, m: &[[f32; 8]; 2]) -> (f32, f32) {
         let x = x * 0.015;
         let mut out = [0.0f32; 2];
         for ch in 0..2 {
             let mut acc = 0.0;
-            for (buf, i, filt) in self.combs[ch].iter_mut() {
-                let y = buf[*i];
+            for (k, (buf, i, filt)) in self.combs[ch].iter_mut().enumerate() {
+                let y = if MOD {
+                    let n = buf.len();
+                    let d = m[ch][k];
+                    let j = d as usize;
+                    let a = buf[(*i + j) % n];
+                    a + (buf[(*i + j + 1) % n] - a) * (d - j as f32)
+                } else {
+                    buf[*i]
+                };
                 *filt = y * (1.0 - self.damp) + *filt * self.damp;
                 buf[*i] = x + *filt * self.feedback;
                 *i = (*i + 1) % buf.len();
@@ -154,3 +270,204 @@ pub fn register(r: &mut Registry) -> Result<(), String> {
 }
 
 ibgm_sdk::export_plugin!(register);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibgm_sdk::{CTRL, Value};
+
+    const SR: f32 = 48_000.0;
+
+    /// 項目 set を書き換えた reverb に (l, r) を通す (制御ブロックごとに auto(サンプル位置) → control → process)
+    fn run_auto(
+        set: &[(&str, f32)],
+        xl: &[f32],
+        xr: &[f32],
+        mut auto: impl FnMut(usize, &mut dyn Effect),
+    ) -> (Vec<f32>, Vec<f32>) {
+        let mut p = ParamMap::defaults(Reverb.params());
+        for (n, v) in set {
+            p.0.iter_mut().find(|(k, _)| k == n).unwrap().1 = Value::Num(*v);
+        }
+        let mut fx = Reverb.create(&p, SR, vec![]).unwrap();
+        let (mut l, mut r) = (xl.to_vec(), xr.to_vec());
+        for (i, (bl, br)) in l.chunks_mut(CTRL).zip(r.chunks_mut(CTRL)).enumerate() {
+            let ctx = Ctx {
+                sr: SR,
+                spb: 24_000.0,
+                beat: 0.0,
+                frame: (i * CTRL) as u64,
+            };
+            auto(i * CTRL, fx.as_mut());
+            fx.control(&ctx);
+            fx.process(bl, br, None, &ctx);
+        }
+        (l, r)
+    }
+
+    fn run(set: &[(&str, f32)], xl: &[f32], xr: &[f32]) -> (Vec<f32>, Vec<f32>) {
+        run_auto(set, xl, xr, |_, _| {})
+    }
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    fn db(x: f32) -> f32 {
+        20.0 * x.log10()
+    }
+
+    /// 秒の範囲 [a, b) のサンプル
+    fn span(x: &[f32], a: f32, b: f32) -> &[f32] {
+        &x[(a * SR) as usize..(b * SR) as usize]
+    }
+
+    fn noise(n: usize, seed: u32) -> Vec<f32> {
+        let mut s = seed;
+        (0..n).map(|_| ibgm_dsp::rand(&mut s) * 0.3).collect()
+    }
+
+    /// 出力のビット列の FNV-1a
+    fn hash(l: &[f32], r: &[f32]) -> u64 {
+        l.iter().chain(r).fold(0xcbf2_9ce4_8422_2325, |h, x| {
+            (h ^ x.to_bits() as u64).wrapping_mul(0x100_0000_01b3)
+        })
+    }
+
+    /// 既定値 (mod・duck・freeze が 0) は足す前の出力とビット一致 (値は足す前のコードで取った)。
+    /// exp を使う lowcut・highcut は OS の数学ライブラリで変わりうるので外す
+    #[test]
+    fn default_matches_before() {
+        let (xl, xr) = (noise(24_000, 1), noise(24_000, 7));
+        let (l, r) = run(&[], &xl, &xr);
+        let (l2, r2) = run(
+            &[
+                ("size", 0.9),
+                ("predelay", 30.0),
+                ("dry", 0.5),
+                ("width", 0.6),
+            ],
+            &xl,
+            &xr,
+        );
+        println!("{:#x} {:#x}", hash(&l, &r), hash(&l2, &r2));
+        assert_eq!(
+            [hash(&l, &r), hash(&l2, &r2)],
+            [0x362e_1956_660c_6a7a, 0xfaa8_2f48_8efc_296f]
+        );
+    }
+
+    /// modulation の効き (インパルスの尾 0.5〜2.5 秒、size 0.9)。Freeverb の左右はコムの長さが違うので mod 0 でも相関はほぼ 0
+    /// (0.007) で、mod で下がる余地が無い。効くのはコムの共振の鳴き: 200〜1200 Hz のスペクトルの尖り (上位 1% と中央値の比)
+    /// が 14.7 → 11.7 dB。尾の大きさは線形補間の読みの高域の損失で 1.3 dB ほど下がる
+    #[test]
+    fn modulation_smears_ringing() {
+        let mut x = vec![0.0; (3.0 * SR) as usize];
+        x[0] = 1.0;
+        let corr = |l: &[f32], r: &[f32]| {
+            let lr: f32 = l.iter().zip(r).map(|(a, b)| a * b).sum();
+            let ll: f32 = l.iter().map(|a| a * a).sum();
+            let rr: f32 = r.iter().map(|a| a * a).sum();
+            lr / (ll * rr).sqrt()
+        };
+        // 200〜1200 Hz を 1 Hz おきに Goertzel で測り、上位 1% と中央値の比 (dB)
+        let peaky = |x: &[f32]| {
+            let mut m: Vec<f32> = (200..1200)
+                .map(|hz| {
+                    let c = 2.0 * (TAU * hz as f32 / SR).cos();
+                    let (mut s1, mut s2) = (0.0f32, 0.0f32);
+                    for v in x {
+                        (s1, s2) = (v + c * s1 - s2, s1);
+                    }
+                    s1 * s1 + s2 * s2 - c * s1 * s2
+                })
+                .collect();
+            m.sort_by(f32::total_cmp);
+            10.0 * (m[990] / m[500]).log10()
+        };
+        let m = [0.0, 1.0].map(|mo| {
+            let (l, r) = run(
+                &[
+                    ("modulation", mo),
+                    ("dry", 0.0),
+                    ("mix", 1.0),
+                    ("size", 0.9),
+                ],
+                &x,
+                &x,
+            );
+            let (l, r) = (span(&l, 0.5, 2.5), span(&r, 0.5, 2.5));
+            (peaky(l), corr(l, r), db(rms(l)))
+        });
+        println!(
+            "mod 0 → 1: 尖り {:.2} → {:.2} dB、相関 {:.4} → {:.4}、尾の RMS {:.2} → {:.2} dB",
+            m[0].0, m[1].0, m[0].1, m[1].1, m[0].2, m[1].2
+        );
+        assert!(m[1].0 < m[0].0 - 2.0);
+        assert!(m[1].1.abs() < 0.05);
+        assert!((m[1].2 - m[0].2).abs() < 2.0);
+    }
+
+    /// duck 1 で音が鳴っている間は wet が下がり、切れたあとは尾が戻る (440 Hz を 1 秒、そのあと無音)
+    #[test]
+    fn duck_lowers_wet_while_playing() {
+        let n = (2.0 * SR) as usize;
+        let x: Vec<f32> = (0..n)
+            .map(|i| {
+                if i < SR as usize {
+                    0.3 * (TAU * 440.0 * i as f32 / SR).sin()
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let wet = |d: f32| run(&[("duck", d), ("dry", 0.0), ("mix", 1.0)], &x, &x).0;
+        let (w0, w1) = (wet(0.0), wet(1.0));
+        let on = db(rms(span(&w1, 0.5, 1.0)) / rms(span(&w0, 0.5, 1.0)));
+        let off = db(rms(span(&w1, 1.2, 1.6)) / rms(span(&w0, 1.2, 1.6)));
+        println!("鳴っている間 {on:.2} dB、切れたあと (0.2〜0.6 秒) {off:.2} dB");
+        assert!(on < -10.0, "{on}");
+        assert!(off > -1.0, "{off}");
+    }
+
+    /// 途中 (0.5 秒) から freeze 1 をオートメーションで掛けると、入力が続いても止まり、尾が 10 秒残って大きくならない
+    /// (mod 0 は損失の無い循環でほぼ一定。mod 1 は線形補間の読みの高域の損失で 10 秒に −5 dB ほど減る)。
+    /// 入力が 1 秒で止まる場合に 6 秒で外すと、尾は普通に減る
+    #[test]
+    fn freeze_holds_tail() {
+        let x = noise((12.0 * SR) as usize, 5);
+        let mut x1 = x.clone();
+        x1[SR as usize..].fill(0.0);
+        let go = |x: &[f32], m: f32, off: Option<f32>| {
+            run_auto(
+                &[("modulation", m), ("dry", 0.0), ("mix", 1.0)],
+                x,
+                x,
+                |f, fx| {
+                    if f == (0.5 * SR) as usize {
+                        fx.set(10, 1.0);
+                    }
+                    if off.is_some_and(|t| f == (t * SR) as usize) {
+                        fx.set(10, 0.0);
+                    }
+                },
+            )
+        };
+        for (m, lo) in [(0.0, 0.9), (1.0, 0.4)] {
+            let (l, r) = go(&x, m, None);
+            assert!(l.iter().chain(&r).all(|v| v.is_finite()));
+            let a = rms(span(&l, 0.6, 1.6));
+            let b = rms(span(&l, 10.0, 11.0));
+            println!("mod {m}: 1 秒目 {:.2} dB → 10 秒目 {:.2} dB", db(a), db(b));
+            assert!(b > a * lo, "{a} → {b}");
+            // 1 秒ごとの窓で 1 秒目より大きくならない
+            for k in 2..11 {
+                assert!(rms(span(&l, k as f32, k as f32 + 1.0)) <= a * 1.05);
+            }
+        }
+        let (l, _) = go(&x1, 0.0, Some(6.0));
+        let t = db(rms(span(&l, 10.0, 11.0)) / rms(span(&l, 0.6, 1.6)));
+        println!("6 秒で外したあと 10 秒目 {t:.1} dB");
+        assert!(t < -40.0, "{t}");
+    }
+}
