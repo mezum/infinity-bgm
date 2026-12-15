@@ -65,8 +65,15 @@ const OPEN_TIMEOUT: Duration = if cfg!(test) {
 /// UI → エンジンのコマンド
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    /// 一時停止 (true) / 再生 (false)。10 ms でフェードする
+    /// 一時停止 (true) / 再生 (false)。10 ms でフェードする。完全停止 ([`Command::Stop`]) 中の再生は、
+    /// 次の曲の作曲 (キューがあればそこ) から始め直す (曲が届くまで出力は無音のまま)
     SetPaused(bool),
+    /// 次の曲 (B) を捨てて作曲し直す (作曲・レンダリング中なら中断して捨てる)。ジャンル・明るさの設定に従って
+    /// 通常の次の曲の選び方をもう一度引く。つなぎの最中・B がキューの譜面のとき・完全停止中は無視する
+    Regenerate,
+    /// 完全停止: 出力を無音にし (先行して書いた音は約 3 ms で消して捨てる)、両デッキを空にし、作曲・レンダリング中の
+    /// 次の曲を中断して捨てる。キューに積んだ譜面は残す。停止中は作曲もレンダリングもしない
+    Stop,
     /// 今すぐ (次の小節頭から) 次の曲へ繋ぐ
     Skip,
     /// マスター音量 (0〜1)
@@ -170,9 +177,15 @@ pub fn bar_floor(bars: &[u64], frame: f64) -> f64 {
 #[derive(Debug, Clone, Default)]
 pub struct Status {
     pub paused: bool,
+    /// 完全停止中 ([`Command::Stop`])。再生を押すと false に戻る (曲が届くまでは `current` が無い)
+    pub stopped: bool,
+    /// 次の曲 (B、レンダリング中を含む) がキューの譜面 ([`Command::Regenerate`] で作り直さない)
+    pub next_queued: bool,
     pub volume: f32,
     pub device: String,
     pub sample_rate: u32,
+    /// 出力のバッファのサイズ (フレーム)。None = 既定 (OS 任せ)・音を出さない出力
+    pub buffer: Option<u32>,
     pub current: Option<TrackStatus>,
     pub next: Option<TrackStatus>,
     /// レンダリング中の曲 (タイトル, ジャンル, 進捗 0〜1)。作曲 (譜面) ができた時点で入る
@@ -446,6 +459,8 @@ struct Shared {
     /// 次の曲が必要になるまでの秒数 (f64 のビット)。ワーカーが全速にするか決める
     need_in: AtomicU64,
     quit: AtomicBool,
+    /// 完全停止・次の曲の作り直しの回数。ワーカーは依頼を受けたときの値と違えば、作っている曲を捨てる
+    cancels: AtomicU64,
     render_ns: AtomicU64,
     /// レンダリング進捗 (0〜1 の f32 のビット)
     render_progress: AtomicU32,
@@ -467,12 +482,13 @@ impl Shared {
     }
 }
 
+/// 末尾の u64 は依頼の [`Shared::cancels`] (完全停止・作り直しより前の依頼の結果は捨てる)
 enum FromWorker {
-    /// 譜面ができてレンダリングを始めた (タイトル, ジャンル)
-    Started(String, GenreId),
+    /// 譜面ができてレンダリングを始めた (タイトル, ジャンル, キューの譜面か)
+    Started(String, GenreId, bool, u64),
     Saved(PathBuf),
     /// レンダリングした曲と、その譜面を保存したファイル (保存に失敗したら None)
-    Done(Arc<Song>, Option<PathBuf>),
+    Done(Arc<Song>, Option<PathBuf>, u64),
     Error(String),
 }
 
@@ -603,22 +619,29 @@ struct Worker {
 }
 
 impl Worker {
-    /// `jobs` は次の曲の依頼。値は前の曲からの繋ぎの区分 ([`Dj::next_link`])
-    fn run(mut self, jobs: Receiver<crate::compose::Link>) {
+    /// `jobs` は次の曲の依頼: 前の曲からの繋ぎの区分 ([`Dj::next_link`]) と、依頼したときの [`Shared::cancels`]
+    fn run(mut self, jobs: Receiver<(crate::compose::Link, u64)>) {
         set_thread_priority(self.priority);
-        while let Ok(link) = jobs.recv() {
+        while let Ok((link, cancels)) = jobs.recv() {
             // 失敗したら 1 秒おいて次の譜面で再挑戦する
             loop {
                 if self.sh.quit.load(Relaxed) {
                     return;
                 }
-                match self.next_song(link) {
+                // 完全停止した: この依頼は捨てて次の依頼を待つ
+                if self.sh.cancels.load(Relaxed) != cancels {
+                    break;
+                }
+                match self.next_song(link, cancels) {
                     Ok(Some(song)) => {
                         let path = self.last_saved.take();
-                        let _ = self.tx.send(FromWorker::Done(Arc::new(song), path));
+                        let _ = self
+                            .tx
+                            .send(FromWorker::Done(Arc::new(song), path, cancels));
                         break;
                     }
-                    Ok(None) => return,
+                    // 終了か完全停止 (ループの頭で見分ける)
+                    Ok(None) => {}
                     Err(e) => {
                         let _ = self.tx.send(FromWorker::Error(e));
                         std::thread::sleep(Duration::from_secs(1));
@@ -628,11 +651,15 @@ impl Worker {
         }
     }
 
-    /// 次の譜面を取って保存し、レンダリングする (終了要求なら None)
-    fn next_song(&mut self, link: crate::compose::Link) -> Result<Option<Song>, String> {
+    /// 次の譜面を取って保存し、レンダリングする (終了要求・完全停止なら None)
+    fn next_song(
+        &mut self,
+        link: crate::compose::Link,
+        cancels: u64,
+    ) -> Result<Option<Song>, String> {
         let queued = self.queue.lock().unwrap().pop_front();
-        let score = match queued {
-            Some(p) => load_score(&p)?,
+        let score = match &queued {
+            Some(p) => load_score(p)?,
             None => {
                 let mut opts = self.opts.lock().unwrap().clone();
                 opts.after = self
@@ -642,10 +669,14 @@ impl Worker {
                 (self.supplier)(&opts)?
             }
         };
-        self.after = Some(crate::compose::After::of(&score));
-        let _ = self
-            .tx
-            .send(FromWorker::Started(score.title.clone(), score.genre));
+        // 次の曲の作曲に渡す「直前の曲」は、捨てずに届けた曲だけ (下で中断したら変えない)
+        let after = crate::compose::After::of(&score);
+        let _ = self.tx.send(FromWorker::Started(
+            score.title.clone(),
+            score.genre,
+            queued.is_some(),
+            cancels,
+        ));
         self.last_saved = None;
         match self.save(&score) {
             Ok(p) => {
@@ -661,7 +692,11 @@ impl Worker {
         let mut pos = 0;
         let mut busy_total = Duration::ZERO;
         while !r.is_done() {
-            if self.sh.quit.load(Relaxed) {
+            if self.sh.quit.load(Relaxed) || self.sh.cancels.load(Relaxed) != cancels {
+                // 中断したキューの譜面はキューに戻す (完全停止してもキューは残す)
+                if let Some(p) = queued {
+                    self.queue.lock().unwrap().push_front(p);
+                }
                 return Ok(None);
             }
             let t = Instant::now();
@@ -678,6 +713,7 @@ impl Worker {
                 std::thread::sleep(busy.mul_f64(1.0 / duty - 1.0));
             }
         }
+        self.after = Some(after);
         Ok(Some(Song::new(
             score.title.clone(),
             score.genre,
@@ -766,6 +802,8 @@ struct Output {
     viz: rtrb::Consumer<f32>,
     name: String,
     rate: u32,
+    /// 出力のバッファのサイズ (フレーム、[`buffer_size_for`])。None = 既定 (OS 任せ)・音を出さない出力
+    buffer: Option<u32>,
     resampler: Option<Resampler>,
 }
 
@@ -841,6 +879,7 @@ fn build_output(
                 viz,
                 name: NULL_DEVICE.into(),
                 rate: SAMPLE_RATE,
+                buffer: None,
                 resampler: None,
             },
         ));
@@ -886,106 +925,143 @@ fn build_output(
         })
         .or_else(|| ranges.first().map(|r| r.with_max_sample_rate()))
         .ok_or_else(|| format!("{dev_name}: f32 出力に対応していません"))?;
+    let supported = *config.buffer_size();
     let mut config = config.config();
-    config.buffer_size = cpal::BufferSize::Default;
+    config.buffer_size = buffer_size_for(&supported);
     let (rate, ch) = (config.sample_rate, config.channels as usize);
 
-    let (prod, mut cons) = ring(rate);
-    let (mut viz_prod, viz) = rtrb::RingBuffer::new(rate as usize / 2 * 2);
-    let sh2 = sh.clone();
-    let sh3 = sh.clone();
-    // 音量・一時停止のフェード (約 10 ms)
-    let k = 1.0 - (-1.0 / (0.01 * rate as f32)).exp();
-    let mut gain = 0f32;
-    let mut started = false;
-    let fade = ((FLUSH_FADE * rate as f32) as usize).max(1);
-    let data_cb = move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-        // リアルタイムスレッド: 確保・ロック・I/O をしない
-        let frames = data.len() / ch;
-        // この呼び出しで書く音の先頭が鳴るまでの時間 (cpal の見積もり: macOS はデバイスのバッファ +
-        // セーフティオフセット + デバイスの遅延、Windows は WASAPI のバッファの残り + ストリームの遅延)
-        let ts = info.timestamp();
-        let delay = ts.playback.duration_since(ts.callback);
-        let until =
-            sh2.epoch.elapsed() + delay + Duration::from_secs_f64(frames as f64 / rate as f64);
-        sh2.played_until.store(until.as_nanos() as u64, Relaxed);
-        sh2.cb_frames.store(frames as u32, Relaxed);
-        sh2.cb_delay_ns.store(delay.as_nanos() as u64, Relaxed);
-        if sh2.flush.swap(false, Relaxed) {
-            // 波形をつかんだ: 先行して書いてある音を短くフェードアウトして捨てる。
-            // 続き (エンジンが聞こえていた位置から書き直す) は音量 0 から通常のフェードで戻す
-            data.fill(0.0);
-            let n = cons.slots() / 2;
-            let m = n.min(frames).min(fade);
-            if let Ok(chunk) = cons.read_chunk(n * 2) {
-                let (a, b) = chunk.as_slices();
-                let mut it = a.iter().chain(b);
-                for (i, f) in data.chunks_mut(ch).take(m).enumerate() {
-                    let w = gain * (1.0 - i as f32 / m as f32);
-                    let (l, r) = (*it.next().unwrap() * w, *it.next().unwrap() * w);
-                    if ch == 1 {
-                        f[0] = (l + r) * 0.5;
-                    } else {
-                        f[0] = l;
-                        f[1] = r;
+    // ストリームを作る (リングバッファとコールバックごと。バッファのサイズを断られたら作り直す)
+    type Built = (cpal::Stream, rtrb::Producer<f32>, rtrb::Consumer<f32>);
+    let build = |config: cpal::StreamConfig| -> Result<Built, cpal::Error> {
+        let (prod, mut cons) = ring(rate);
+        let (mut viz_prod, viz) = rtrb::RingBuffer::new(rate as usize / 2 * 2);
+        let sh2 = sh.clone();
+        let sh3 = sh.clone();
+        // 音量・一時停止のフェード (約 10 ms)
+        let k = 1.0 - (-1.0 / (0.01 * rate as f32)).exp();
+        let mut gain = 0f32;
+        let mut started = false;
+        let fade = ((FLUSH_FADE * rate as f32) as usize).max(1);
+        let data_cb = move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
+            // リアルタイムスレッド: 確保・ロック・I/O をしない
+            let frames = data.len() / ch;
+            // この呼び出しで書く音の先頭が鳴るまでの時間 (cpal の見積もり: macOS はデバイスのバッファ +
+            // セーフティオフセット + デバイスの遅延、Windows は WASAPI のバッファの残り + ストリームの遅延)
+            let ts = info.timestamp();
+            let delay = ts.playback.duration_since(ts.callback);
+            let until =
+                sh2.epoch.elapsed() + delay + Duration::from_secs_f64(frames as f64 / rate as f64);
+            sh2.played_until.store(until.as_nanos() as u64, Relaxed);
+            sh2.cb_frames.store(frames as u32, Relaxed);
+            sh2.cb_delay_ns.store(delay.as_nanos() as u64, Relaxed);
+            if sh2.flush.swap(false, Relaxed) {
+                // 波形をつかんだ: 先行して書いてある音を短くフェードアウトして捨てる。
+                // 続き (エンジンが聞こえていた位置から書き直す) は音量 0 から通常のフェードで戻す
+                data.fill(0.0);
+                let n = cons.slots() / 2;
+                let m = n.min(frames).min(fade);
+                if let Ok(chunk) = cons.read_chunk(n * 2) {
+                    let (a, b) = chunk.as_slices();
+                    let mut it = a.iter().chain(b);
+                    for (i, f) in data.chunks_mut(ch).take(m).enumerate() {
+                        let w = gain * (1.0 - i as f32 / m as f32);
+                        let (l, r) = (*it.next().unwrap() * w, *it.next().unwrap() * w);
+                        if ch == 1 {
+                            f[0] = (l + r) * 0.5;
+                        } else {
+                            f[0] = l;
+                            f[1] = r;
+                        }
+                        let _ = viz_prod.push(l);
+                        let _ = viz_prod.push(r);
                     }
-                    let _ = viz_prod.push(l);
-                    let _ = viz_prod.push(r);
+                    chunk.commit_all();
                 }
-                chunk.commit_all();
+                gain = 0.0;
+                return;
             }
-            gain = 0.0;
-            return;
-        }
-        let paused = sh2.paused.load(Relaxed);
-        let target = if paused {
-            0.0
-        } else {
-            f32::from_bits(sh2.volume.load(Relaxed))
-        };
-        let avail = cons.slots() / 2;
-        if !paused && started && avail < frames {
-            sh2.underruns.fetch_add(1, Relaxed);
-        }
-        let n = if paused && gain < 1e-4 {
-            0
-        } else {
-            avail.min(frames)
-        };
-        data.fill(0.0);
-        let Ok(chunk) = cons.read_chunk(n * 2) else {
-            return;
-        };
-        let (a, b) = chunk.as_slices();
-        let mut it = a.iter().chain(b);
-        for f in data.chunks_mut(ch).take(n) {
-            let (l, r) = (*it.next().unwrap(), *it.next().unwrap());
-            gain += (target - gain) * k;
-            let (l, r) = (l * gain, r * gain);
-            if ch == 1 {
-                f[0] = (l + r) * 0.5;
+            let paused = sh2.paused.load(Relaxed);
+            let target = if paused {
+                0.0
             } else {
-                f[0] = l;
-                f[1] = r;
+                f32::from_bits(sh2.volume.load(Relaxed))
+            };
+            let avail = cons.slots() / 2;
+            if !paused && started && avail < frames {
+                sh2.underruns.fetch_add(1, Relaxed);
             }
-            let _ = viz_prod.push(l);
-            let _ = viz_prod.push(r);
-        }
-        chunk.commit_all();
-        started |= n > 0;
+            let n = if paused && gain < 1e-4 {
+                0
+            } else {
+                avail.min(frames)
+            };
+            data.fill(0.0);
+            let Ok(chunk) = cons.read_chunk(n * 2) else {
+                return;
+            };
+            let (a, b) = chunk.as_slices();
+            let mut it = a.iter().chain(b);
+            for f in data.chunks_mut(ch).take(n) {
+                let (l, r) = (*it.next().unwrap(), *it.next().unwrap());
+                gain += (target - gain) * k;
+                let (l, r) = (l * gain, r * gain);
+                if ch == 1 {
+                    f[0] = (l + r) * 0.5;
+                } else {
+                    f[0] = l;
+                    f[1] = r;
+                }
+                let _ = viz_prod.push(l);
+                let _ = viz_prod.push(r);
+            }
+            chunk.commit_all();
+            started |= n > 0;
+        };
+        let err_cb = move |e: cpal::Error| match e.kind() {
+            // 既定デバイスの切り替えに追従した (作り直し不要)
+            cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied => {}
+            cpal::ErrorKind::Xrun => {
+                sh3.xruns.fetch_add(1, Relaxed);
+            }
+            _ => sh3.stream_error.store(true, Relaxed),
+        };
+        let stream = dev.build_output_stream::<f32, _, _>(
+            config,
+            data_cb,
+            err_cb,
+            Some(Duration::from_secs(5)),
+        )?;
+        Ok((stream, prod, viz))
     };
-    let err_cb = move |e: cpal::Error| match e.kind() {
-        // 既定デバイスの切り替えに追従した (作り直し不要)
-        cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied => {}
-        cpal::ErrorKind::Xrun => {
-            sh3.xruns.fetch_add(1, Relaxed);
+    let (stream, prod, viz, buffer) = match (build(config), config.buffer_size) {
+        (Ok((s, p, v)), b) => (s, p, v, b),
+        // 指定のサイズを断られたら既定のサイズで開き直す (音が出なくなるのを避ける)
+        (Err(e), cpal::BufferSize::Fixed(n)) => {
+            eprintln!(
+                "{dev_name}: バッファ {n} フレームで開けないので既定のサイズで開きます ({e})"
+            );
+            let config = cpal::StreamConfig {
+                buffer_size: cpal::BufferSize::Default,
+                ..config
+            };
+            let (s, p, v) = build(config).map_err(|e| format!("{dev_name}: {e}"))?;
+            (s, p, v, cpal::BufferSize::Default)
         }
-        _ => sh3.stream_error.store(true, Relaxed),
+        (Err(e), _) => return Err(format!("{dev_name}: {e}")),
     };
-    let stream = dev
-        .build_output_stream::<f32, _, _>(config, data_cb, err_cb, Some(Duration::from_secs(5)))
-        .map_err(|e| format!("{dev_name}: {e}"))?;
     stream.play().map_err(|e| format!("{dev_name}: {e}"))?;
+    let buffer = match buffer {
+        cpal::BufferSize::Fixed(n) => Some(n),
+        cpal::BufferSize::Default => None,
+    };
+    eprintln!(
+        "出力: {dev_name} ({rate} Hz)、バッファ {} (対応 {})",
+        buffer.map_or("既定".into(), |n| format!("{n} フレーム")),
+        match supported {
+            cpal::SupportedBufferSize::Range { min, max } => format!("{min}〜{max}"),
+            cpal::SupportedBufferSize::Unknown => "不明".into(),
+        }
+    );
     Ok((
         Some(stream),
         Output {
@@ -995,9 +1071,26 @@ fn build_output(
             viz,
             name: dev_name,
             rate,
+            buffer,
             resampler: (rate != SAMPLE_RATE).then(|| Resampler::new(rate)),
         },
     ))
+}
+
+/// 出力のバッファの長さ (フレーム) の上限。手で波形を動かしたときの遅れを小さくする (48 kHz で 10 ms)
+const MAX_BUFFER_FRAMES: u32 = 480;
+
+/// 出力のバッファのサイズ: デバイスの最小の整数倍のうち [`MAX_BUFFER_FRAMES`] (と最大) を超えない最大。
+/// 最小が上限を超えるなら最小。最小が 0 なら上限を最大で切った値。範囲が分からなければ既定 (OS 任せ)
+fn buffer_size_for(s: &cpal::SupportedBufferSize) -> cpal::BufferSize {
+    match *s {
+        cpal::SupportedBufferSize::Range { min, max } => {
+            let cap = MAX_BUFFER_FRAMES.min(max);
+            let n = cap.checked_div(min).map_or(cap, |k| k * min);
+            cpal::BufferSize::Fixed(n.max(min))
+        }
+        cpal::SupportedBufferSize::Unknown => cpal::BufferSize::Default,
+    }
 }
 
 /// 48 kHz → デバイスのレートへの線形補間リサンプラ
@@ -1136,6 +1229,7 @@ fn run(
         flush: AtomicBool::new(false),
         need_in: AtomicU64::new(0),
         quit: AtomicBool::new(false),
+        cancels: AtomicU64::new(0),
         render_ns: AtomicU64::new(0),
         render_progress: AtomicU32::new(0),
         epoch: Instant::now(),
@@ -1187,6 +1281,11 @@ fn run(
     dj.set_transition(cfg.transition);
     dj.tempo = cfg.tempo;
     let mut requested = false;
+    // 完全停止中 / 停止から再生を押して最初の曲を待っている (届くまで出力は一時停止のまま。空のリングバッファを
+    // アンダーランに数えない)
+    let (mut stopped, mut starting) = (false, false);
+    // 次の曲 (B) がキューの譜面 (作り直さない)
+    let mut queued_b = false;
     // 再開する位置 (最初の曲だけ)、再開のフェードインの進み (フレーム)、譜面の保存先 (再生中の曲を引くため)
     let mut resume_at = cfg.resume_at;
     let mut fade_in: Option<usize> = None;
@@ -1219,7 +1318,35 @@ fn run(
         // コマンド
         while let Ok(c) = rx.try_recv() {
             match c {
-                Command::SetPaused(p) => sh.paused.store(p, Relaxed),
+                Command::SetPaused(p) => {
+                    stopped &= p;
+                    starting = !p && dj.now_playing().is_none() && sh.paused.load(Relaxed);
+                    if !starting {
+                        sh.paused.store(p, Relaxed);
+                    }
+                }
+                Command::Regenerate => {
+                    if !stopped && !queued_b && dj.drop_next() {
+                        sh.cancels.fetch_add(1, Relaxed);
+                        requested = false;
+                        st.rendering = None;
+                    }
+                }
+                Command::Stop => {
+                    (stopped, starting, requested) = (true, false, false);
+                    queued_b = false;
+                    sh.cancels.fetch_add(1, Relaxed);
+                    // 先行して書いた音は、音の出る出力ではコールバックがフェードアウトして捨てる
+                    if out.as_ref().is_some_and(|o| o.sink.is_none()) {
+                        sh.flush.store(true, Relaxed);
+                    }
+                    sh.paused.store(true, Relaxed);
+                    dj.clear();
+                    (fade_in, resume_at) = (None, None);
+                    paths.clear();
+                    hist.clear();
+                    st.rendering = None;
+                }
                 Command::Skip => dj.skip(),
                 Command::SetVolume(v) => sh.volume.store(v.clamp(0.0, 1.0).to_bits(), Relaxed),
                 Command::SetTransition(k) => dj.set_transition(k),
@@ -1267,9 +1394,15 @@ fn run(
         // ワーカーからの結果
         while let Ok(m) = wrx.try_recv() {
             match m {
-                FromWorker::Started(t, g) => st.rendering = Some((t, g, 0.0)),
+                // 完全停止より前の依頼の結果は捨てる
+                FromWorker::Started(.., g) | FromWorker::Done(.., g)
+                    if g != sh.cancels.load(Relaxed) => {}
+                FromWorker::Started(t, g, q, _) => {
+                    st.rendering = Some((t, g, 0.0));
+                    queued_b = q;
+                }
                 FromWorker::Saved(p) => st.saved = Some(p),
-                FromWorker::Done(song, path) => {
+                FromWorker::Done(song, path, _) => {
                     st.render_secs = render_t0.elapsed().as_secs_f64();
                     st.render_lead = dj.secs_until_needed();
                     let first = dj.now_playing().is_none();
@@ -1295,9 +1428,15 @@ fn run(
                 FromWorker::Error(e) => st.error = Some(e),
             }
         }
-        if dj.needs_next() && !requested {
-            requested = job_tx.send(dj.next_link()).is_ok();
+        if dj.needs_next() && !requested && !stopped {
+            requested = job_tx
+                .send((dj.next_link(), sh.cancels.load(Relaxed)))
+                .is_ok();
             render_t0 = Instant::now();
+        }
+        if starting && dj.now_playing().is_some() {
+            starting = false;
+            sh.paused.store(false, Relaxed);
         }
         // ストリームの異常 (切断など) → 作り直す
         if sh.stream_error.swap(false, Relaxed) {
@@ -1460,10 +1599,13 @@ fn run(
                 sh.cb_delay_ns.load(Relaxed) as f64 * 1e-9,
             );
             st.display_offset = display_offset;
-            st.paused = sh.paused.load(Relaxed);
+            st.paused = sh.paused.load(Relaxed) && !starting;
+            st.stopped = stopped;
+            st.next_queued = queued_b && (dj.upcoming().is_some() || st.rendering.is_some());
             st.volume = f32::from_bits(sh.volume.load(Relaxed));
             st.device = out.as_ref().map_or(String::new(), |o| o.name.clone());
             st.sample_rate = rate;
+            st.buffer = out.as_ref().and_then(|o| o.buffer);
             let speed = dj.speeds();
             st.current = dj
                 .now_playing()
@@ -1538,6 +1680,22 @@ mod tests {
         assert_eq!(bar_floor(&bars, 1e9), 3000.0);
         assert_eq!(bar_floor(&bars, -5.0), 0.0);
         assert_eq!(bar_floor(&[500, 900], 100.0), 0.0);
+    }
+
+    /// 出力のバッファ: 最小の整数倍で 480 を超えない最大。最小が大きければ最小、最大も超えない、分からなければ既定
+    #[test]
+    fn buffer_size_stays_under_480() {
+        use cpal::{BufferSize::*, SupportedBufferSize as S};
+        let f = |min, max| buffer_size_for(&S::Range { min, max });
+        assert_eq!(f(64, 4096), Fixed(448));
+        assert_eq!(f(128, 4096), Fixed(384));
+        assert_eq!(f(480, 4096), Fixed(480));
+        assert_eq!(f(512, 4096), Fixed(512));
+        assert_eq!(f(0, 4096), Fixed(480));
+        assert_eq!(f(0, 256), Fixed(256));
+        assert_eq!(f(64, 300), Fixed(256));
+        assert_eq!(f(15, 4096), Fixed(480));
+        assert_eq!(buffer_size_for(&S::Unknown), Default);
     }
 
     #[test]
@@ -1703,6 +1861,125 @@ mod tests {
         assert!(pos(&st) == p2 && st.viz.is_some(), "{p2} {st:?}");
         e.send(Command::SetPaused(false));
         wait("再開すると進み出す", &|st| pos(st) != p2);
+        e.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 次の曲の作り直し: 作曲中の 2 曲目を捨てて 3 曲目を作る。A は途切れず進み、2 曲目は一度も B・A にならない
+    #[test]
+    fn regenerate_next_headless() {
+        let dir = std::env::temp_dir().join(format!("infinity-bgm-regen-{}", std::process::id()));
+        let song = Score::from_yaml(include_str!("../../../tests/fixtures/mini_b.yaml")).unwrap();
+        let cfg = Config {
+            device: Some(NULL_DEVICE.into()),
+            save_dir: Some(dir.clone()),
+            ..Config::default()
+        };
+        // n 曲目の題は S{n}。2 曲目の作曲は go が立つまで返さない (90 秒で諦める)
+        let go = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(AtomicU64::new(0));
+        let (go2, calls2) = (go.clone(), calls.clone());
+        let sup: Supplier = Box::new(move |_| {
+            let n = calls2.fetch_add(1, Relaxed) + 1;
+            let t0 = Instant::now();
+            while n == 2 && !go2.load(Relaxed) && t0.elapsed() < Duration::from_secs(90) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let mut s = song.clone();
+            s.title = format!("S{n}");
+            Ok(s)
+        });
+        let e = Engine::start(cfg, sup).unwrap();
+        let title = |t: &Option<TrackStatus>| t.as_ref().map_or(String::new(), |t| t.title.clone());
+        let t0 = Instant::now();
+        while calls.load(Relaxed) < 2 || e.status().current.is_none() {
+            assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", e.status());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let p0 = e.status().current.unwrap().position;
+        e.send(Command::Regenerate);
+        // 受け付けてから 2 曲目の作曲を返させる (捨てられる)
+        std::thread::sleep(Duration::from_millis(100));
+        go.store(true, Relaxed);
+        let t0 = Instant::now();
+        let st = loop {
+            let st = e.status();
+            let names = [title(&st.current), title(&st.next)];
+            assert!(!names.contains(&"S2".to_string()), "{st:?}");
+            assert!(st.rendering.as_ref().is_none_or(|r| r.0 != "S2"), "{st:?}");
+            if names[1] == "S3" || names[0] == "S3" {
+                break st;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(60), "{st:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(st.underruns == 0 && !st.next_queued, "{st:?}");
+        // A は止まらずに進んでいた (S3 に繋いだ後でもよい)
+        assert!(
+            st.transitions > 0 || st.current.as_ref().is_some_and(|c| c.position > p0),
+            "{p0} {st:?}"
+        );
+        e.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 完全停止 → デッキが空・無音・作曲が止まる (作曲中の次の曲は捨てる) → 再生で新しい曲から復帰
+    #[test]
+    fn stop_and_restart_headless() {
+        let dir = std::env::temp_dir().join(format!("infinity-bgm-stop-{}", std::process::id()));
+        let song = Score::from_yaml(include_str!("../../../tests/fixtures/mini_b.yaml")).unwrap();
+        let cfg = Config {
+            device: Some(NULL_DEVICE.into()),
+            save_dir: Some(dir.clone()),
+            ..Config::default()
+        };
+        // 2 曲目の作曲は go が立つまで返さない (停止したときに作曲中にするため。90 秒で諦める)
+        let go = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(AtomicU64::new(0));
+        let (go2, calls2) = (go.clone(), calls.clone());
+        let sup: Supplier = Box::new(move |_| {
+            let n = calls2.fetch_add(1, Relaxed) + 1;
+            let t0 = Instant::now();
+            while n == 2 && !go2.load(Relaxed) && t0.elapsed() < Duration::from_secs(90) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(song.clone())
+        });
+        let e = Engine::start(cfg, sup).unwrap();
+        let wait = |what: &str, f: &dyn Fn(&Status) -> bool| {
+            let t0 = Instant::now();
+            loop {
+                let st = e.status();
+                if f(&st) {
+                    return st;
+                }
+                assert!(t0.elapsed() < Duration::from_secs(60), "{what}: {st:?}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait("曲が始まり、2 曲目を作曲中", &|st| {
+            st.current.is_some() && calls.load(Relaxed) == 2
+        });
+        e.send(Command::Stop);
+        wait("止まる", &|st| st.stopped && st.current.is_none());
+        // 作曲中だった 2 曲目を返させても、捨てて次を頼まない (停止中は作曲もレンダリングもしない)
+        go.store(true, Relaxed);
+        std::thread::sleep(Duration::from_millis(500));
+        let st = e.status();
+        assert!(
+            st.paused && st.next.is_none() && st.rendering.is_none(),
+            "{st:?}"
+        );
+        assert_eq!((st.peak, calls.load(Relaxed)), ([0.0; 2], 2), "{st:?}");
+        // 再生: 新しい曲 (3 回目の作曲) から始め直す
+        e.send(Command::SetPaused(false));
+        let st = wait("新しい曲で復帰", &|st| {
+            st.current.as_ref().is_some_and(|c| c.position > 0.5)
+        });
+        assert!(
+            !st.stopped && !st.paused && calls.load(Relaxed) >= 3,
+            "{st:?}"
+        );
         e.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
