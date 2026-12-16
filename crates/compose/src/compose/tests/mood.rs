@@ -112,9 +112,17 @@ fn mood_levels_keep_limits() {
         let cc: Vec<ChordColors> = v.iter().map(chord_colors).collect();
         let sum = |f: &dyn Fn(&ChordColors) -> usize| cc.iter().map(f).sum::<usize>() as f64;
         let bars: f64 = v.iter().map(|s| s.bars as f64).sum();
-        let ms: Vec<MelodyStats> = v.iter().map(analyze).collect();
+        // リフが主役の曲 (`riff_only`) は旋律の平均と山の位置 (場所外の sus) をリフで見る (`melody_view`)
+        let ms: Vec<MelodyStats> = v
+            .iter()
+            .map(|s| analyze(&melody_view(*g, s.clone())))
+            .collect();
         let avg = |f: &dyn Fn(&MelodyStats) -> f64| ms.iter().map(f).sum::<f64>() / ms.len() as f64;
-        let sus_out = v.iter().map(|s| sus_places(s)[4]).sum::<usize>() as f64 / v.len() as f64;
+        let sus_out = v
+            .iter()
+            .map(|s| sus_places(&melody_view(*g, s.clone()))[4])
+            .sum::<usize>() as f64
+            / v.len() as f64;
         for (what, x, hi) in [
             (
                 "非ダイアトニック和音の割合",

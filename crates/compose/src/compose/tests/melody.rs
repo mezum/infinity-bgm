@@ -27,7 +27,10 @@ fn melody_quality() {
         let mut pickup = [0.0; 5];
         // 動きの型 (docs/melody.md 6.16) を曲ごとに選ぶので、ジャンル平均は 5 曲では振れが大きい。20 曲で見る
         let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..115).collect();
-        let mut no_climax_songs = 0;
+        // ドロップのリフを主役とするジャンル (`RIFF_LEAD`。主旋律のある曲が 3〜4 割) は、主旋律のある曲が 20 曲の半分になるまで seed を足す
+        let base = seeds.len();
+        let seeds = riff_lead_seeds(g, seeds);
+        let (mut no_climax_songs, mut main) = (0, 0);
         for &seed in &seeds {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
@@ -36,7 +39,8 @@ fn melody_quality() {
             // 1 曲ごとの外れ値の検査は `SEEDS` の 5 曲 (追加の 15 曲は平均だけ)
             let each = SEEDS.contains(&seed);
             // ドロップに主旋律の無い曲 (`ANTI_END`。下の `no_climax`) は弱起の平均に入れない (主旋律がビルド・ブレイクの断片だけ)
-            let no_climax = ANTI_END.contains(&g) && !lead_drops(&s).contains(&true);
+            let no_climax =
+                ANTI_END.contains(&g) && !lead_drops(&s).contains(&true) || riff_only(g, &s);
             for (a, x) in pickup.iter_mut().zip([
                 m.entry_pickup_ratio,
                 m.inner_pickup_ratio,
@@ -62,8 +66,12 @@ fn melody_quality() {
                     }
                 }
             }
-            for (a, x) in sum.iter_mut().zip(iv) {
-                *a += x / seeds.len() as f64;
+            // リフが主役の曲 (`riff_only`) の旋律は断片だけなので、音程の平均に入れない
+            if !riff_only(g, &s) {
+                main += 1;
+                for (a, x) in sum.iter_mut().zip(iv) {
+                    *a += x;
+                }
             }
             // テクノ・サイケデリックトランスは 1〜2 コードの停滞の上で短いモチーフを反復する様式 (docs/genres.md
             // 「テクノ」「サイケデリックトランス」) なので、同じリズムの割合を 1 割ほど広く見る。主題をフック寄り
@@ -162,9 +170,12 @@ fn melody_quality() {
             }
         }
         assert!(
-            no_climax_songs * 2 <= seeds.len(),
+            (seeds.len() - no_climax_songs) * 2 >= base,
             "{g:?}: 外した曲 {no_climax_songs}"
         );
+        for a in &mut sum {
+            *a /= main as f64;
+        }
         for a in &mut pickup {
             *a /= (seeds.len() - no_climax_songs) as f64;
         }
@@ -213,7 +224,7 @@ fn seeds_differ() {
         let sigs: Vec<BTreeSet<[(i32, i32); 3]>> = SEEDS
             .iter()
             .map(|&seed| {
-                let sig = stats::signature(&generate(g, seed, &Options::default()));
+                let sig = stats::signature(&melody_view(g, generate(g, seed, &Options::default())));
                 sig.windows(3).map(|w| [w[0], w[1], w[2]]).collect()
             })
             .collect();
