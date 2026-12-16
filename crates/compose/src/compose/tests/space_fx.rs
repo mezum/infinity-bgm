@@ -110,7 +110,19 @@ const CALM: &[&str] = &[
     "detroit-techno",
     "synthwave",
 ];
-const BUSY: &[&str] = &["uplifting", "big-room", "euphoric", "hard-techno"];
+const BUSY: &[&str] = &[
+    "uplifting",
+    "big-room",
+    "euphoric",
+    "hard-techno",
+    "psytrance",
+    "j-core",
+    "rawstyle",
+    "gabber",
+    "happy-hardcore",
+    "uk-hardcore",
+    "breakbeat-hardcore",
+];
 /// 入れる前から FX なしの境界が 30% を下回る控えめ・中のジャンル: 空いている境界には足さず (`at` が空)、短いリバースシンバルの
 /// 置き換えとスローだけ (docs/space_fx_plan.md 11 章)
 const FULL: &[&str] = &[

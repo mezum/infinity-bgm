@@ -15,6 +15,7 @@ use super::{
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::parts::rawstyle::{PITCH_PATTERNS, climax_layer, hardclip};
 use crate::compose::sound::{adsr, drum, duck, fx, sidechain, step, synth};
+use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
@@ -277,6 +278,7 @@ pub const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -939,4 +941,16 @@ pub static GABBER: Style = Style {
         (melody::Motion::Guide, 0.3),
     ],
     motion: melody::Motion::Chord,
+};
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章)。型の表は多めの土台 (`SPACE_BUSY`)。
+/// イントロの頭には置かない (イントロに吸い込むスイープでマスターのコンプが沈み、`gabber_loudness` の peak が −1.3 dBFS を割った)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[
+        (Part::Verse, 0.5),
+        (Part::Outro, 0.5),
+        (Part::Build, 0.5),
+        (Part::Break, 0.5),
+    ],
+    ..SPACE_BUSY
 };

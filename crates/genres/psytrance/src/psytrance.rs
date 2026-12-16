@@ -16,6 +16,7 @@ use super::{
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{duck, fx, sidechain, tail};
+use crate::compose::transition::{Fx, SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -314,6 +315,7 @@ pub const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: Some(orch),
     },
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -823,4 +825,20 @@ const STEP: crate::compose::sound::step::StepDef = crate::compose::sound::step::
             drive: 0.0,
         },
     ],
+};
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章)。型の表は多めの土台 (`SPACE_BUSY`) の `down` と、
+/// 吸い込みはリバースクラップ・リバースキック・リバースシンバルだけ (アップリフター・短いライザーを使うと、それまで空だった FX の
+/// トラックが曲に加わり、後ろのトラックの音源の乱数 (トラックの番号で決まる) がずれて、`stereo_width_and_mono` の曲で
+/// ビルドの左右の差が 2.25 → 2.56 dB (基準 2.5) になった。docs/space_fx_plan.md 11.1)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[
+        (Part::Intro, 0.5),
+        (Part::Verse, 0.5),
+        (Part::Outro, 0.5),
+        (Part::Build, 0.5),
+        (Part::Break, 0.5),
+    ],
+    up: &[(Fx::RevClap, 1.0), (Fx::RevKick, 0.5), (Fx::RevCrash, 0.5)],
+    ..SPACE_BUSY
 };
