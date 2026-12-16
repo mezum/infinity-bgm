@@ -11,7 +11,7 @@ ep c5c1baa8066215a3
 hat 6aa66dd871f9ed39
 impact 7ee3a9f3dc72f79b
 kick 544ae869fde4dd6a
-lead 4ecb9b7da4a7ca3b
+lead ede9c509f3f46a13
 lead2 bf705287c8f9ea66
 lead_alt 91f4a2c834480a12
 lead_click c7fd62a48db0f1cb
@@ -22,10 +22,11 @@ ohat c7f9e2f42042767e
 pad 0ebaacfbce71513c
 pad2 0bcba29b63f5d3ba
 perc 010daf99c414860f
-rev_clap 21a2c33562c1d344
-rev_crash 9e4a7acfb4e2d083
-rev_kick 5a264a9cc056deaf
+rev_clap 410f2f84b135baa6
+rev_crash 2bba2f0298138710
+rev_kick 7bcd02567bc85c6b
 riser 2150d97fe50b3cd1
+riser_short f5604fa611770fcb
 shaker 51e9254fdfeb9b6e
 snare c0b1af9a5cac1c29
 stab_loop 390b9deaaf47105c

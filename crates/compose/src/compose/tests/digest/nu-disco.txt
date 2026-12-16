@@ -13,7 +13,7 @@ hat c2bae168d30eecf2
 impact 56bc9e35aba91340
 keys 147fd84c11694142
 kick e2d5f11882ea4886
-lead feffbaaaf21659f7
+lead fe338bc420356b7b
 lead2 ed3f51114dbedf2c
 lead_click 76d0428217315979
 lead_dbl 837d7de4cc84fac2
@@ -24,9 +24,10 @@ orch 94f0cbe9d91d9de7
 pad 79d026e024e76cec
 pad2 cbc5b7ae131bd636
 perc f5dabd265059d1fa
-rev_clap a06d687dc2f3e08f
-rev_crash 12f08c96bc3937e7
-rev_kick 8dfec74ad6c9f639
+rev_clap 38e38885cda6688a
+rev_crash bf02342d65ffbe23
+rev_kick 4cceda4d45975cab
 riser 932a57652b3bb5c4
+riser_short ab6969a5283cfb56
 snare 1da2934eafb02acd
 stab_loop 75ba77be5702ef35

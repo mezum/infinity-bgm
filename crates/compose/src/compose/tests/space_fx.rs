@@ -59,11 +59,11 @@ pub(super) fn gaps(s: &Score) -> (Vec<Boundary>, BTreeMap<String, usize>) {
     (out, kinds)
 }
 
-/// ジャンルの集計: (境界の数, FX なしの数, 型の数, 一番多い型, その割合, スローの数)
+/// ジャンルの集計: (境界の数, FX なしの数, 型の数, 一番多い型, その割合, スローの数, rev_crash の割合)
 fn summary(
     g: Genre,
     seeds: std::ops::RangeInclusive<u64>,
-) -> (usize, usize, usize, String, f64, usize) {
+) -> (usize, usize, usize, String, f64, usize, f64) {
     let (mut n, mut empty, mut throws) = (0, 0, 0);
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     for seed in seeds {
@@ -96,6 +96,7 @@ fn summary(
         top,
         c as f64 / total.max(1) as f64,
         throws,
+        kinds.get("rev_crash").copied().unwrap_or(0) as f64 / total.max(1) as f64,
     )
 }
 
@@ -107,25 +108,36 @@ const CALM: &[&str] = &[
     "acid-techno",
     "minimal-techno",
     "detroit-techno",
+    "synthwave",
 ];
 const BUSY: &[&str] = &["uplifting", "big-room", "euphoric", "hard-techno"];
+/// 入れる前から FX なしの境界が 30% を下回る控えめ・中のジャンル: 空いている境界には足さず (`at` が空)、短いリバースシンバルの
+/// 置き換えとスローだけ (docs/space_fx_plan.md 11 章)
+const FULL: &[&str] = &[
+    "deep-house",
+    "piano-house",
+    "tech-house",
+    "acid-house",
+    "nu-disco",
+    "electro-house",
+    "future-house",
+    "melodic-dubstep",
+    "future-bass",
+    "trap",
+];
+/// 値を入れたジャンル
+fn on(g: Genre) -> bool {
+    [CALM, BUSY, FULL].iter().any(|l| l.contains(&g.name()))
+}
 
-/// 計測の表 (`--ignored --nocapture`): 境界の種類ごと・ジャンルごとの FX なしの割合と型の偏り。全 29 ジャンル × seed 1〜4
-/// (docs/space_fx_plan.md 2.2 と同じ) と、値を入れた 10 ジャンル × seed 1〜20
+/// 計測の表 (`--ignored --nocapture`): 境界の種類ごと・ジャンルごとの FX なしの割合と型の偏り。全ジャンル × seed 1〜4
+/// (docs/space_fx_plan.md 2.2 と同じ) と、全ジャンル × seed 1〜20
 #[test]
 #[ignore]
 fn space_fx_report() {
     for (label, gs, seeds) in [
         ("全ジャンル seed 1〜4", GENRES.to_vec(), 1..=4u64),
-        (
-            "値を入れた 10 ジャンル seed 1〜20",
-            GENRES
-                .iter()
-                .copied()
-                .filter(|g| CALM.contains(&g.name()) || BUSY.contains(&g.name()))
-                .collect(),
-            1..=20,
-        ),
+        ("全ジャンル seed 1〜20", GENRES.to_vec(), 1..=20),
     ] {
         println!("## {label}");
         let mut by: BTreeMap<(String, String), (usize, usize)> = BTreeMap::new();
@@ -148,7 +160,7 @@ fn space_fx_report() {
         }
         println!("| ジャンル | 境界 | FX なし | 種類 | 一番多い | スロー |");
         for &g in &gs {
-            let (n, e, k, top, share, throws) = summary(g, seeds.clone());
+            let (n, e, k, top, share, throws, _) = summary(g, seeds.clone());
             println!(
                 "| {} | {n} | {:.0}% | {k} | {top} {:.0}% | {throws} |",
                 g.name(),
@@ -160,20 +172,21 @@ fn space_fx_report() {
 }
 
 /// 空いている境界の FX の値を入れたジャンル: 控えめ (ハウス・テクノ系) は FX なしの境界が 30〜40%、多め (トランス・ハード系・
-/// big room) は 10〜20%。どれも型が 3 種以上で一番多い型が 40% 以下 (seed 1〜20)。値の無いジャンルは `space` が None
-/// (出力不変はダイジェストで見る)。チップチューンは対象外
+/// big room) は 10〜20%。どれも型が 3 種以上で一番多い型が 40% 以下 (seed 1〜20)。入れる前から 30% を下回るジャンル (FULL) は
+/// 境界に足さず (`at` が空、40% 以下)、rev_crash が 40% 以下。値の無いジャンル (chiptune・eurobeat) は `space` が None
+/// (出力不変はダイジェストで見る)
 #[test]
 fn space_fx_targets() {
     let rows: Vec<_> = std::thread::scope(|sc| {
         let hs: Vec<_> = heavy_genres()
             .iter()
-            .filter(|g| CALM.contains(&g.name()) || BUSY.contains(&g.name()))
+            .filter(|&&g| on(g))
             .map(|&g| crate::test_jobs::spawn(sc, move || (g, summary(g, 1..=20))))
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
     let mut bad = vec![];
-    for (g, (n, e, k, top, share, throws)) in rows {
+    for (g, (n, e, k, top, share, throws, crash)) in rows {
         let empty = e as f64 / n as f64;
         println!(
             "{}: 境界 {n} FX なし {:.0}% 型 {k} 一番多い {top} {:.0}% スロー {throws}",
@@ -181,18 +194,22 @@ fn space_fx_targets() {
             100.0 * empty,
             100.0 * share
         );
-        let (lo, hi) = if CALM.contains(&g.name()) {
-            (0.3, 0.4)
+        // 埋まっているジャンル (FULL) は足していないので下限は無く、偏りは rev_crash で見る (nu-disco はオケヒが 4 割を超えるが
+        // ジャンルの合いの手なので減らさない)
+        let (lo, hi, share) = if CALM.contains(&g.name()) {
+            (0.3, 0.4, share)
+        } else if FULL.contains(&g.name()) {
+            (0.0, 0.4, crash)
         } else {
-            (0.1, 0.2)
+            (0.1, 0.2, share)
         };
         if !(lo..=hi).contains(&empty) || k < 3 || share > 0.4 || throws == 0 {
             bad.push(g.name());
         }
     }
     for &g in GENRES.iter() {
-        let on = g.def().space.is_some();
-        if on != (CALM.contains(&g.name()) || BUSY.contains(&g.name())) {
+        let d = g.def().space;
+        if d.is_some() != on(g) || FULL.contains(&g.name()) != d.is_some_and(|d| d.at.is_empty()) {
             bad.push(g.name());
         }
     }
