@@ -204,10 +204,11 @@ struct PsySrc {
     seq_npb: f64,
     seq_pcs: f64,
     seq_loop: f64,
-    /// 前半 8 小節にキック以外のドラム (ハット・オープンハット・クラップ) の無いドロップの数と、そのうち 8 小節目にスネアの
-    /// フィルがあり 9 小節目からオープンハットとクラップが揃って入るものの数
+    /// 前半 8 小節にオープンハット・クラップの無いドロップの数と、そのうち 8 小節目にスネアのフィルがあり 9 小節目から
+    /// オープンハットとクラップが揃って入るものの数、前半 8 小節の全小節に音量を下げたクローズドハットが鳴るものの数
     bare_drums: f64,
     bare_cue: f64,
+    bare_hat: f64,
 }
 
 fn psy_metrics(s: &crate::score::Score) -> PsySrc {
@@ -243,11 +244,19 @@ fn psy_metrics(s: &crate::score::Score) -> PsySrc {
                 .len() as f64;
             r.seq_loop += super::tech_house::loop_len(&ev, a, x.bars);
             let a8 = x.at + 8;
-            if x.bars > 8 && hats.iter().all(|h| !(x.at..a8).any(|b| h.contains(&b))) {
+            if x.bars > 8
+                && hats[1..]
+                    .iter()
+                    .all(|h| !(x.at..a8).any(|b| h.contains(&b)))
+            {
                 r.bare_drums += 1.0;
                 r.bare_cue += (snare.contains(&(a8 - 1))
                     && hats[1].contains(&a8)
                     && hats[2].contains(&a8)) as u32 as f64;
+                let vol = |b| param_vals(s, "hat", "volume", b, b + 1);
+                let soft =
+                    matches!((&vol(x.at)[..], &vol(a8)[..]), (&[lo], &[hi]) if lo < hi * 0.75);
+                r.bare_hat += ((x.at..a8).all(|b| hats[0].contains(&b)) && soft) as u32 as f64;
             }
         } else if x.kind == SectionKind::Break {
             nb += 1.0;
@@ -338,7 +347,7 @@ fn drop_growth(s: &crate::score::Score) -> Option<[bool; 3]> {
 /// 本場との照合 (30 曲、同じ seed の acid-techno・tech-house・minimal-techno と同じ指標。docs/genres/psytrance.md 1 章):
 /// ドロップの頭はキック・転がるベース・16 分のシーケンスで、4 割以上のドロップで前半 8 小節に主題が無い。主のシーケンスは
 /// ドロップの全小節で 16 分 (12 音 / 小節以上、ほかより多い)、ベースはキックの拍に置かずほかより多く刻む、ドロップは 1 曲 2〜3 個。
-/// 前半 8 小節にドラム (キック以外) の無いドロップが半分より多く、8 小節目のフィルから揃って入る。山が進むと主のシーケンスの
+/// 前半 8 小節がキックと控えめな 16 分のクローズドハットだけのドロップが半分より多く、8 小節目のフィルから揃って入る。山が進むと主のシーケンスの
 /// 開きとディレイの帰還が増える (ドロップが 2 つ以上の全曲)。`--nocapture` で値と旋法を出す
 #[test]
 fn psytrance_source() {
@@ -399,6 +408,7 @@ fn psytrance_source() {
             p.seq_loop += y.seq_loop / f;
             p.bare_drums += y.bare_drums;
             p.bare_cue += y.bare_cue;
+            p.bare_hat += y.bare_hat;
             if y.long_break > 0.0 {
                 with_break += 1.0;
                 p.melodic_breaks += y.melodic_breaks;
@@ -415,7 +425,7 @@ fn psytrance_source() {
              ベース {:.2} 音/小節・1 小節の音程 {:.2}・繰り返し {:.1}・キックと同じ拍 {:.2}・8 分の裏 {:.2}、パーカッション {:.1}、スタブ {:.2}、\
              最初のドロップまで {:.1}・アウトロ {:.1}・ドロップ {:.1}・最長の山 {:.1}・ブレイク {:.1} 個・曲 {:.0} 秒、\
              シーケンスの小節 {:.2}・{:.1} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、ドロップ {:.1} 個、ブレイクのある曲 {with_break}・旋律のあるブレイク {:.2}・最長のブレイク {:.1} 小節・位置 {:.2}、\
-             頭にドラムの無いドロップ {}・うち 8 小節目のフィルから揃って入る {}、\
+             頭にドラムの無いドロップ {}・うち 8 小節目のフィルから揃って入る {}・頭に控えめなクローズドハット {}、\
              最後の山が最初の山より (シーケンスのカットオフ・ディレイの帰還・オクターブ上の重ね) {:?} / {} 曲、旋法 {scales:?}",
             m.no_lead,
             m.drops,
@@ -446,6 +456,7 @@ fn psytrance_source() {
             p.break_pos,
             p.bare_drums,
             p.bare_cue,
+            p.bare_hat,
             &growth[..3],
             growth[3],
         );
@@ -466,8 +477,10 @@ fn psytrance_source() {
         ),
         ("ドロップの数", (2.0..=3.5).contains(&tp.drops)),
         (
-            "頭にドラムの無いドロップ (半分以上、8 小節目のフィルから揃って入る)",
-            tp.bare_drums * 2.0 > t.drops && tp.bare_cue == tp.bare_drums,
+            "頭にキックと控えめなクローズドハットだけのドロップ (半分以上、8 小節目のフィルから揃って入る)",
+            tp.bare_drums * 2.0 > t.drops
+                && tp.bare_cue == tp.bare_drums
+                && tp.bare_hat == tp.bare_drums,
         ),
         (
             "最後の山でシーケンスが開き、ディレイの帰還が多い",
