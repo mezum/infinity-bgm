@@ -187,3 +187,183 @@ fn psytrance_presets_level_matched() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 照合の追加の指標 (1 曲): ドロップで主のシーケンス (arp) の鳴る小節の割合、ブレイクのうち旋律 (lead・keys) が鳴るものの割合、
+/// 最長のブレイクの長さと位置 (曲の中の割合)、ドロップの数
+#[derive(Debug, Default, Clone, Copy)]
+struct PsySrc {
+    seq_bars: f64,
+    melodic_breaks: f64,
+    long_break: f64,
+    break_pos: f64,
+    drops: f64,
+    /// ドロップの主のシーケンス (arp) の音数 / 小節・音程の種類 (ピッチクラス)・繰り返しの長さ (小節)
+    seq_npb: f64,
+    seq_pcs: f64,
+    seq_loop: f64,
+}
+
+fn psy_metrics(s: &crate::score::Score) -> PsySrc {
+    use crate::score::SectionKind;
+    let bars_of = |name: &str| -> BTreeSet<u32> {
+        stats::expand(s, name)
+            .iter()
+            .map(|v| (v.beat / 4.0).floor() as u32 + 1)
+            .collect()
+    };
+    let arp = bars_of("arp");
+    let arp_ev = stats::expand(s, "arp");
+    let mel: BTreeSet<u32> = bars_of("lead").union(&bars_of("keys")).copied().collect();
+    let mut r = PsySrc::default();
+    let (mut db, mut nb) = (0.0, 0.0);
+    for x in &s.sections {
+        let range = x.at..x.at + x.bars;
+        if x.kind == SectionKind::Drop && !x.name.contains("fake") {
+            r.drops += 1.0;
+            db += x.bars as f64;
+            r.seq_bars += range.filter(|b| arp.contains(b)).count() as f64;
+            let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+            let ev: Vec<&stats::Ev> = arp_ev
+                .iter()
+                .filter(|v| v.beat >= a - 1e-6 && v.beat < e - 1e-6)
+                .collect();
+            r.seq_npb += ev.len() as f64;
+            r.seq_pcs += ev
+                .iter()
+                .map(|v| v.midi.rem_euclid(12))
+                .collect::<BTreeSet<_>>()
+                .len() as f64;
+            r.seq_loop += super::tech_house::loop_len(&ev, a, x.bars);
+        } else if x.kind == SectionKind::Break {
+            nb += 1.0;
+            r.melodic_breaks += range.clone().any(|b| mel.contains(&b)) as u32 as f64;
+            if x.bars as f64 > r.long_break {
+                r.long_break = x.bars as f64;
+                r.break_pos = (x.at - 1) as f64 / s.bars as f64;
+            }
+        }
+    }
+    r.seq_npb /= f64::max(db, 1.0);
+    r.seq_pcs /= f64::max(r.drops, 1.0);
+    r.seq_loop /= f64::max(r.drops, 1.0);
+    r.seq_bars /= f64::max(db, 1.0);
+    r.melodic_breaks /= f64::max(nb, 1.0);
+    r
+}
+
+/// 本場との照合 (30 曲、同じ seed の acid-techno・tech-house・minimal-techno と同じ指標。docs/genres/psytrance.md 1 章):
+/// ドロップの頭はキック・転がるベース・16 分のシーケンスで、4 割以上のドロップで前半 8 小節に主題が無い。主のシーケンスは
+/// ドロップの全小節で 16 分 (12 音 / 小節以上、ほかより多い)、ベースはキックの拍に置かずほかより多く刻む、ドロップは 1 曲 2〜3 個。
+/// `--nocapture` で値と旋法を出す
+#[test]
+fn psytrance_source() {
+    use super::tech_house::{Src, src_metrics};
+    let n = 30;
+    let mut sums = vec![];
+    for g in [
+        Genre::Psytrance,
+        Genre::AcidTechno,
+        Genre::TechHouse,
+        Genre::MinimalTechno,
+    ] {
+        let (mut m, mut p) = (Src::default(), PsySrc::default());
+        let mut scales = std::collections::BTreeMap::new();
+        let f = n as f64;
+        let mut with_break = 0.0;
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let x = src_metrics(&s);
+            m.drops += x.drops;
+            m.no_lead += x.no_lead;
+            for (a, b) in [
+                (&mut m.lead_npb, x.lead_npb),
+                (&mut m.lead_pcs, x.lead_pcs),
+                (&mut m.lead_loop, x.lead_loop),
+                (&mut m.layers, x.layers),
+                (&mut m.mel_bars, x.mel_bars),
+                (&mut m.bass_npb, x.bass_npb),
+                (&mut m.bass_pcs_bar, x.bass_pcs_bar),
+                (&mut m.bass_loop, x.bass_loop),
+                (&mut m.bass_on_kick, x.bass_on_kick),
+                (&mut m.bass_off8, x.bass_off8),
+                (&mut m.perc, x.perc),
+                (&mut m.stabs, x.stabs),
+                (&mut m.intro, x.intro),
+                (&mut m.outro, x.outro),
+                (&mut m.drop_len, x.drop_len),
+                (&mut m.peak_len, x.peak_len),
+                (&mut m.breaks, x.breaks),
+                (&mut m.secs, x.secs),
+            ] {
+                *a += b / f;
+            }
+            let y = psy_metrics(&s);
+            p.seq_bars += y.seq_bars / f;
+            p.drops += y.drops / f;
+            p.seq_npb += y.seq_npb / f;
+            p.seq_pcs += y.seq_pcs / f;
+            p.seq_loop += y.seq_loop / f;
+            if y.long_break > 0.0 {
+                with_break += 1.0;
+                p.melodic_breaks += y.melodic_breaks;
+                p.long_break += y.long_break;
+                p.break_pos += y.break_pos;
+            }
+        }
+        let wb = f64::max(with_break, 1.0);
+        p.melodic_breaks /= wb;
+        p.long_break /= wb;
+        p.break_pos /= wb;
+        println!(
+            "{g:?}: 前半に主題の無いドロップ {}/{}、主題 {:.2} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、上モノの層 {:.2}、\
+             ベース {:.2} 音/小節・1 小節の音程 {:.2}・繰り返し {:.1}・キックと同じ拍 {:.2}・8 分の裏 {:.2}、パーカッション {:.1}、スタブ {:.2}、\
+             最初のドロップまで {:.1}・アウトロ {:.1}・ドロップ {:.1}・最長の山 {:.1}・ブレイク {:.1} 個・曲 {:.0} 秒、\
+             シーケンスの小節 {:.2}・{:.1} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、ドロップ {:.1} 個、ブレイクのある曲 {with_break}・旋律のあるブレイク {:.2}・最長のブレイク {:.1} 小節・位置 {:.2}、旋法 {scales:?}",
+            m.no_lead,
+            m.drops,
+            m.lead_npb,
+            m.lead_pcs,
+            m.lead_loop,
+            m.layers,
+            m.bass_npb,
+            m.bass_pcs_bar,
+            m.bass_loop,
+            m.bass_on_kick,
+            m.bass_off8,
+            m.perc,
+            m.stabs,
+            m.intro,
+            m.outro,
+            m.drop_len,
+            m.peak_len,
+            m.breaks,
+            m.secs,
+            p.seq_bars,
+            p.seq_npb,
+            p.seq_pcs,
+            p.seq_loop,
+            p.drops,
+            p.melodic_breaks,
+            p.long_break,
+            p.break_pos,
+        );
+        sums.push((m, p));
+    }
+    let ((t, tp), others) = (sums[0], &sums[1..]);
+    let all = |f: &dyn Fn(&(Src, PsySrc)) -> bool| others.iter().all(f);
+    let checks = [
+        ("前半に主題の無いドロップ", t.no_lead / t.drops >= 0.4),
+        (
+            "16 分のシーケンス",
+            tp.seq_bars >= 0.99 && tp.seq_npb >= 12.0 && all(&|o| o.1.seq_npb < tp.seq_npb / 2.0),
+        ),
+        (
+            "転がるベース",
+            t.bass_on_kick < 0.01 && all(&|o| o.0.bass_npb < t.bass_npb),
+        ),
+        ("ドロップの数", (2.0..=3.5).contains(&tp.drops)),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {t:?} {tp:?}");
+}
