@@ -1,6 +1,6 @@
 //! ジャンル j-core (J-core) の値 (登録簿の項目。docs/plugins.md 3.4)
 //!
-//! 164〜174 BPM の速い 4 つ打ち。音程のあるパートの主役は 4 オペレータ FM の音源プラグイン `fm4` で、エレピ・ベル・
+//! 172〜180 BPM の速い 4 つ打ち。音程のあるパートの主役は 4 オペレータ FM の音源プラグイン `fm4` で、エレピ・ベル・
 //! FM ベース・ブラス・リードをこのファイルの関数 (`fm_*`) で作る (パッドとロングトーンだけ既存のシンセ)。
 //! 構成はダンス系の文法で、ブレイクを FM エレピの主題、ドロップをブラスの裏打ちのスタブとベルのアルペジオの上の
 //! FM リードにする。ベースは 8 分裏 / 裏のオクターブ跳躍 (`bass_off_oct`) / ローリング
@@ -29,8 +29,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     genre: Some(Genre::JCore),
     group: super::Group::Hardcore,
     seed_salt: 14,
-    // 160〜180 が定番。配信向けに低い側。ユーロビート・チップチューン (〜160) とは下の端で OVERLAP_STEP 以内
-    bpm: (164.0, 174.0),
+    // 160〜200 の幅で 170〜190 (平均 179) が中心 (docs/genres/j-core.md 1 章)。ガバ (175〜190) より遅く、ハッピー・UK ハードコア
+    // (166〜176) より速い側
+    bpm: (172.0, 180.0),
     family: Family::Dance,
     // 明るい長調が主 (泣きの短調も)
     scales: &[(Scale::Major, 0.55), (Scale::Minor, 0.45)],
@@ -877,6 +878,8 @@ fn kit(b: &mut Builder, p: &Plan) {
             d.kit = kit;
             if d.kind == DrumKind::Kick {
                 d.tune = ((p.root as f32 - end + 6.0).rem_euclid(12.0) - 6.0).round();
+                // 尾を 1 拍に対して前のテンポ (164〜174、中央 169) と同じ割合に (速くした分だけ短く。裏のベースを濁さない `jcore_low_end`)
+                d.decay = (d.decay as f64 * 169.0 / p.bpm * 100.0).round() as f32 / 100.0;
             }
         }
     }

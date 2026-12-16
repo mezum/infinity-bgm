@@ -228,8 +228,8 @@ fn deephouse_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 本場との照合 (30 曲、同じ seed の nu-disco・piano-house・future-house と tech-house の指標 `src_metrics` で比べる。
-/// docs/genres/deep-house.md): ドロップの 3 割以上で前半 8 小節に主題が無く (ほかの 3 つは主題が頭から)、その頭は 9 度のスタブ
+/// 本場との照合 (30 曲、同じ seed の prog-house・future-house と tech-house の指標 `src_metrics` で比べる。
+/// docs/genres/deep-house.md): ドロップの 3 割以上で前半 8 小節に主題が無く (ほかの 2 つは主題が頭から)、その頭は 9 度のスタブ
 /// (1 小節に 2 発以上) のヴァンプ。ベースはキックと同じ拍より 8 分の裏が多い (キックの間)、裏のオープンハット、
 /// 最初のドロップまで 16 小節以上 (DJ 向けの長いイントロ)、ブレイクがある。`--nocapture` で値と旋法を出す
 #[test]
@@ -237,12 +237,8 @@ fn deep_house_source() {
     use super::tech_house::{Src, src_metrics};
     let n = 30;
     let mut sums = vec![];
-    for g in [
-        Genre::DeepHouse,
-        Genre::NuDisco,
-        Genre::PianoHouse,
-        Genre::FutureHouse,
-    ] {
+    // nu-disco・piano-house は照合でドロップの頭がリフになったので比べない (prog-house に替えた。docs/genres/nu-disco.md 10.6)
+    for g in [Genre::DeepHouse, Genre::ProgHouse, Genre::FutureHouse] {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
         let f = n as f64;

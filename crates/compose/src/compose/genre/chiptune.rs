@@ -5,10 +5,11 @@ use super::{
     GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OutroKind, Perc,
     ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, VaryDef, Voice, lead_layers,
 };
+use crate::compose::Plan;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, synth};
-use crate::score::Instrument;
 use crate::score::Scale::{self, *};
+use crate::score::{Instrument, Score};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
@@ -249,7 +250,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: None,
         mixed: None,
-        finish: None,
+        finish: Some(two_pulses),
         verse: None,
         drop: None,
         build: None,
@@ -268,6 +269,69 @@ pub(super) const DEF: GenreDef = GenreDef {
     }),
     ..GenreDef::DEFAULT
 };
+
+/// 2A03 のパルスは 2 本 (docs/genres/chiptune.md 10 章): 1 本目は主旋律 (`lead`・`lead_alt`)、2 本目は小節ごとに
+/// エコー / ハモリ (`pulse2`) > アルペジオ (`arp`) > 主旋律に重ねたハモリ (`lead` の `harm*`) のどれか 1 つだけ。
+/// `pulse2` の鳴る小節からアルペジオを外し、`pulse2` かアルペジオの鳴る小節にかかる主旋律のハモリを外す
+fn two_pulses(s: &mut Score, _: &Plan) {
+    use crate::compose::stats;
+    use std::collections::BTreeSet;
+    let bars = |s: &Score, t: &str| -> BTreeSet<u32> {
+        stats::expand(s, t)
+            .iter()
+            .flat_map(|e| {
+                let a = (e.beat / 4.0).floor() as u32 + 1;
+                let b = ((e.beat + e.dur - 1e-6) / 4.0).floor() as u32 + 1;
+                a..=b
+            })
+            .collect()
+    };
+    let p2 = bars(s, "pulse2");
+    let clips = &s.clips;
+    if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "arp") {
+        let mut out = vec![];
+        for pl in t.clips.drain(..) {
+            // 小節単位の音の配置だけを分ける (アウフタクト・拍の途中の配置はそのまま)
+            let len = clips.get(&pl.clip).map_or(0.0, |c| c.len());
+            let n = (len / 4.0).round() as u32;
+            if pl.param.is_some() || pl.at.beat != 1.0 || n == 0 || len != n as f64 * 4.0 {
+                out.push(pl);
+                continue;
+            }
+            // 4 小節の塊ごとに残すか外す (`four_bar_grid`。配置の頭はセクションの頭)
+            let m = (4 / n).max(1);
+            let mut run: Option<crate::score::Placement> = None;
+            for k in (0..pl.loops).step_by(m as usize) {
+                let at = pl.at.bar + k * n;
+                let c = m.min(pl.loops - k);
+                if (at..at + c * n).any(|b| p2.contains(&b)) {
+                    out.extend(run.take());
+                } else if let Some(r) = &mut run {
+                    r.loops += c;
+                } else {
+                    let mut r = pl.clone();
+                    (r.at.bar, r.loops) = (at, c);
+                    run = Some(r);
+                }
+            }
+            out.extend(run);
+        }
+        t.clips = out;
+    }
+    let busy: BTreeSet<u32> = p2.union(&bars(s, "arp")).copied().collect();
+    let clips = &s.clips;
+    for t in s
+        .tracks
+        .iter_mut()
+        .filter(|t| matches!(t.name.as_str(), "lead" | "lead_alt"))
+    {
+        t.clips.retain(|pl| {
+            let n = clips.get(&pl.clip).map_or(0.0, |c| c.len() / 4.0).ceil() as u32;
+            !stats::is_harm(&pl.clip)
+                || !(pl.at.bar..pl.at.bar + n.max(1)).any(|b| busy.contains(&b))
+        });
+    }
+}
 
 /// 主旋律の替え (`SoundDef::lead_alt`): 2A03 の矩形波のデューティ違い (三角波はベースのチャンネル)
 fn pulse12() -> Instrument {

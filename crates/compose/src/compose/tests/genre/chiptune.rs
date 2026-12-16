@@ -59,3 +59,139 @@ fn chiptune_sound() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 2A03 の制約の指標 (docs/genres/chiptune.md。1 曲の値。16 分の格子で数える。セットアップ・イントロを含む曲全体)
+#[derive(Debug, Default, Clone, Copy)]
+struct Src {
+    bpm: f64,
+    /// 鳴っているパルス (矩形波のトラック) の声の数の平均と、2 声を超える格子の割合・最大
+    pulse_avg: f64,
+    pulse_over2: f64,
+    pulse_max: f64,
+    /// パルスの 1 トラックの中で 2 音以上が同時に鳴る格子の割合 (1 チャンネルに和音)
+    pulse_poly: f64,
+    /// 三角波が 2 音以上の格子の割合
+    tri_poly: f64,
+    /// 音程のある声 (パルス + 三角波) が 3 声を超える格子の割合
+    tonal_over3: f64,
+    /// ノイズの打楽器 (kick 以外のドラム) が同じ 16 分に 2 つ以上鳴る割合 (ノイズの発音のうち)
+    noise_clash: f64,
+    /// アルペジオ (arp) が鳴る小節の割合と、その 16 分あたりの発音
+    arp_bars: f64,
+    /// パルスのトラックの数 (曲に出てくる名前)
+    pulse_tracks: f64,
+}
+
+fn src_metrics(s: &crate::score::Score) -> Src {
+    use crate::score::Instrument;
+    use crate::synth::Wave;
+    use std::collections::BTreeMap;
+    let steps = s.bars as usize * 16;
+    let mut pulse = vec![0u32; steps];
+    let mut tri = vec![0u32; steps];
+    let mut poly = vec![false; steps];
+    let mut names = std::collections::BTreeSet::new();
+    let mut noise: BTreeMap<i64, u32> = BTreeMap::new();
+    for t in &s.tracks {
+        match &t.inst {
+            Instrument::Synth(p) => {
+                let mut own = vec![0u32; steps];
+                // 主旋律に重ねたハモリ・ビルドのロールも同じチャンネルの声として数える
+                let ev = [
+                    stats::expand(s, &t.name),
+                    stats::expand_harm(s, &t.name),
+                    stats::expand_roll(s, &t.name),
+                ];
+                for e in ev.iter().flatten() {
+                    let a = (e.beat * 4.0).round() as usize;
+                    let b = ((e.beat + e.dur) * 4.0).round().max(a as f64 + 1.0) as usize;
+                    for x in own.iter_mut().take(b.min(steps)).skip(a) {
+                        *x += 1;
+                    }
+                }
+                let dst = if p.osc == Wave::Tri4 {
+                    &mut tri
+                } else {
+                    &mut pulse
+                };
+                if p.osc != Wave::Tri4 && own.iter().any(|&x| x > 0) {
+                    names.insert(t.name.clone());
+                }
+                for i in 0..steps {
+                    dst[i] += own[i];
+                    poly[i] |= p.osc != Wave::Tri4 && own[i] >= 2;
+                }
+            }
+            Instrument::Drum(_) if t.name != "kick" => {
+                for e in stats::expand(s, &t.name) {
+                    *noise.entry((e.beat * 4.0).round() as i64).or_insert(0) += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    let n = steps.max(1) as f64;
+    let frac = |f: &dyn Fn(usize) -> bool| (0..steps).filter(|&i| f(i)).count() as f64 / n;
+    let arp_bars: std::collections::BTreeSet<u32> = stats::expand(s, "arp")
+        .iter()
+        .map(|e| (e.beat / 4.0) as u32)
+        .collect();
+    let hits: u32 = noise.values().sum();
+    Src {
+        bpm: s.tempo[0].bpm,
+        pulse_avg: pulse.iter().sum::<u32>() as f64 / n,
+        pulse_over2: frac(&|i| pulse[i] > 2),
+        pulse_max: *pulse.iter().max().unwrap_or(&0) as f64,
+        pulse_poly: frac(&|i| poly[i]),
+        tri_poly: frac(&|i| tri[i] >= 2),
+        tonal_over3: frac(&|i| pulse[i] + tri[i] > 3),
+        noise_clash: noise
+            .values()
+            .filter(|&&c| c >= 2)
+            .map(|&c| c as f64)
+            .sum::<f64>()
+            / hits.max(1) as f64,
+        arp_bars: arp_bars.len() as f64 / s.bars as f64,
+        pulse_tracks: names.len() as f64,
+    }
+}
+
+/// 本場との照合 (30 曲。docs/genres/chiptune.md の照合の章): 2A03 のチャンネルの制約 (パルス 2 声 + 三角波 1 声 + ノイズ)。
+/// パルスの声は主旋律・pulse2 (エコー / ハモリ)・アルペジオ・主旋律に重ねたハモリを足した数。`--nocapture` で値と旋法を出す
+#[test]
+fn chiptune_source() {
+    let n = 30;
+    let mut m = Src::default();
+    let mut scales = std::collections::BTreeMap::new();
+    for seed in 1..=n {
+        let s = generate(Genre::Chiptune, seed, &Options::default());
+        *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+        let x = src_metrics(&s);
+        for (a, b) in [
+            (&mut m.bpm, x.bpm),
+            (&mut m.pulse_avg, x.pulse_avg),
+            (&mut m.pulse_over2, x.pulse_over2),
+            (&mut m.pulse_poly, x.pulse_poly),
+            (&mut m.tri_poly, x.tri_poly),
+            (&mut m.tonal_over3, x.tonal_over3),
+            (&mut m.noise_clash, x.noise_clash),
+            (&mut m.arp_bars, x.arp_bars),
+            (&mut m.pulse_tracks, x.pulse_tracks),
+        ] {
+            *a += b / n as f64;
+        }
+        m.pulse_max = m.pulse_max.max(x.pulse_max);
+    }
+    println!("Chiptune: {m:?} 旋法 {scales:?}");
+    // パルスは 2 声まで (例外は曲の最後の和音のヒットだけ。直す前は 45 % の格子で 3〜4 声)、三角波は単音、
+    // アルペジオはパルス 2 本目の空いた所に残る、テンポ 140〜160
+    let checks = [
+        ("パルス 2 声まで", m.pulse_over2 < 0.005),
+        ("三角波は単音", m.tri_poly == 0.0),
+        ("音程のある声は 3 声まで", m.tonal_over3 < 0.005),
+        ("アルペジオ", m.arp_bars >= 0.05),
+        ("テンポ", (140.0..=160.0).contains(&m.bpm)),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {m:?}");
+}
