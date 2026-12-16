@@ -233,6 +233,10 @@ struct Src {
     drop_npb: f64,
     /// ドロップの主旋律の反復の周期 (小節。1・2・4・8、どれでもなければ 16)
     period: f64,
+    /// ドロップの主旋律の小節のうち、2 小節前か 4 小節前 (多い方) と同じ小節の割合
+    loop_share: f64,
+    /// 同、リズムだけで比べた割合
+    loop_rhythm: f64,
     /// ドロップのキックの音程が小節の途中 (2〜4 拍目) で変わる回数 / ドロップの小節
     kick_moves: f64,
     /// 曲全体でキックが鳴り、音程のあるパート (ベースを除く) が鳴らない小節の割合
@@ -247,6 +251,25 @@ struct Src {
     /// lead がフーバーか (1)・スクリーチか
     hoover: f64,
     screech: f64,
+    /// (作業用) ドロップの主旋律の音の数、頭に旋律の無い区間のあるドロップの数 (`bare_len` はその区間の小節の和。集計の後に平均)
+    stacc_n: f64,
+    bare_n: f64,
+    /// (作業用) ブレイクの数 (`brk_tease` は予兆のあるブレイクの数。集計の後に割合)
+    brk_n: f64,
+    /// 本当のドロップのうち、頭に旋律の無い 4 小節以上の区間があるものの割合と、その区間の長さの平均 (小節)
+    bare: f64,
+    bare_len: f64,
+    /// ドロップの主旋律の音のうち 8 分以下 (スタッカート) / 4 分以上 (伸ばす音) の割合、旋律の鳴る小節の 16 分のうち
+    /// 音の鳴っていない (休符の) 割合
+    stacc: f64,
+    long: f64,
+    rest: f64,
+    /// ブレイクのうち、最後の 4 小節の前 (その直前のアウフタクトの 1 小節を除く) に旋律が無く、最後の 4 小節に旋律かキックの
+    /// 予兆があるものの割合
+    brk_tease: f64,
+    /// ドロップの小節のうちハットが 16 分の裏 (16 分の 2・4 つ目) を刻む割合、ライドの鳴る割合
+    hat16: f64,
+    ride: f64,
 }
 
 fn src_metrics(s: &crate::score::Score) -> Src {
@@ -287,7 +310,8 @@ fn src_metrics(s: &crate::score::Score) -> Src {
                 .or_default()
                 .push((((v.beat % 4.0) * 4.0).round() as i64, v.midi));
         }
-        let sig: Vec<_> = sig.into_values().collect();
+        // 頭の旋律の無い区間は除く (空の小節どうしは同じに数えてしまう)
+        let sig: Vec<_> = sig.into_values().skip_while(|v| v.is_empty()).collect();
         let p = [1usize, 2, 4, 8]
             .into_iter()
             .find(|&p| {
@@ -296,6 +320,55 @@ fn src_metrics(s: &crate::score::Score) -> Src {
             })
             .unwrap_or(16);
         r.period += p as f64;
+        // 2 小節・4 小節前と同じ小節の割合 (多い方。末尾変化の小節があっても繰り返しの強さが分かる)
+        r.loop_share += [2usize, 4]
+            .into_iter()
+            .map(|p| {
+                let n = sig.len().saturating_sub(p);
+                (0..n).filter(|&i| sig[i] == sig[i + p]).count() as f64 / n.max(1) as f64
+            })
+            .fold(0.0, f64::max);
+        // 同、リズム (16 分の位置) だけで比べる (コードに合わせて音高を直した反復も繰り返しに数える)
+        let rh: Vec<Vec<i64>> = sig
+            .iter()
+            .map(|v| v.iter().map(|x| x.0).collect())
+            .collect();
+        r.loop_rhythm += [2usize, 4]
+            .into_iter()
+            .map(|p| {
+                let n = rh.len().saturating_sub(p);
+                (0..n).filter(|&i| rh[i] == rh[i + p]).count() as f64 / n.max(1) as f64
+            })
+            .fold(0.0, f64::max);
+        // 頭の旋律の無い区間
+        let head = range.clone().take_while(|b| !mel.contains(b)).count();
+        if head >= 4 {
+            r.bare += 1.0;
+            r.bare_len += head as f64;
+        }
+        // 音価と休符 (旋律の鳴る小節の 16 分の格子で)
+        for v in &ev {
+            r.stacc += (v.dur <= 0.5 + 1e-6) as u32 as f64;
+            r.long += (v.dur >= 1.0 - 1e-6) as u32 as f64;
+        }
+        let mut cover = std::collections::BTreeSet::new();
+        for v in &ev {
+            let a16 = (v.beat * 4.0).round() as i64;
+            for k in a16..a16 + ((v.dur * 4.0).round() as i64).max(1) {
+                cover.insert(k);
+            }
+        }
+        let mb: Vec<u32> = range.clone().filter(|b| mel.contains(b)).collect();
+        let steps = mb.len() as f64 * 16.0;
+        let on = mb
+            .iter()
+            .map(|&b| {
+                let a = (b as i64 - 1) * 16;
+                (a..a + 16).filter(|k| cover.contains(k)).count()
+            })
+            .sum::<usize>() as f64;
+        r.rest += if steps > 0.0 { 1.0 - on / steps } else { 0.0 };
+        r.stacc_n += ev.len() as f64;
         drops += 1;
         db += x.bars;
     }
@@ -326,10 +399,33 @@ fn src_metrics(s: &crate::score::Score) -> Src {
         .map(|c| c.loops.max(1) as f64)
         .sum();
     let f = db.max(1) as f64;
+    let nd = drops.max(1) as f64;
+    r.bare_n = r.bare;
+    r.bare /= nd;
+    r.rest /= nd;
+    r.stacc /= r.stacc_n.max(1.0);
+    r.long /= r.stacc_n.max(1.0);
+    // ハット・ライド (ドロップの小節)
+    let hat = crate::compose::stats::expand_hits(s, "hat");
+    let ride = bars_of("ride");
+    let (mut h16, mut rd) = (0u32, 0u32);
+    for x in s.sections.iter().filter(|x| real_drop(x)) {
+        for b in x.at..x.at + x.bars {
+            let a = (b - 1) as f64 * 4.0;
+            h16 += hat.iter().any(|v| {
+                v.beat >= a && v.beat < a + 4.0 && ((v.beat * 4.0).round() as i64) % 2 == 1
+            }) as u32;
+            rd += ride.contains(&b) as u32;
+        }
+    }
+    r.hat16 = h16 as f64 / f;
+    r.ride = rd as f64 / f;
     r.drop_npb /= f;
     r.drop_mel /= f;
     r.kick_moves /= f;
     r.period /= drops.max(1) as f64;
+    r.loop_share /= drops.max(1) as f64;
+    r.loop_rhythm /= drops.max(1) as f64;
     r.kick_only = kick.iter().filter(|b| !pitched.contains(b)).count() as f64 / s.bars as f64;
     let bass = bars_of("bass");
     let rev: BTreeSet<u32> = s
@@ -348,6 +444,15 @@ fn src_metrics(s: &crate::score::Score) -> Src {
         .collect();
     let bb: u32 = brk.iter().map(|x| x.bars).sum();
     r.brk_len = bb as f64 / brk.len().max(1) as f64;
+    r.brk_tease = brk
+        .iter()
+        .filter(|x| {
+            let e = x.at + x.bars;
+            (x.at..e - 5).all(|b| !mel.contains(&b))
+                && (e - 4..e).any(|b| mel.contains(&b) || kick.contains(&b))
+        })
+        .count() as f64;
+    r.brk_n = brk.len() as f64;
     r.brk_kick = brk
         .iter()
         .flat_map(|x| x.at..x.at + x.bars)
@@ -370,8 +475,8 @@ fn src_metrics(s: &crate::score::Score) -> Src {
 /// 本場との照合 (30 曲、同じ seed の rawstyle・happy-hardcore・uk-hardcore と同じ指標。docs/genres/gabber.md 11 章):
 /// 主旋律の音色はフーバーが 5 割以上で 3 つより多く、スクリーチ (rawstyle の音) は無い。ドロップのキックの音程は小節の途中で
 /// 動かない (ベースラインのようにコードの根音を追う。rawstyle は拍ごとに動く)。キックの変化 (ロール・フィル) が 1 曲に 4 小節以上
-/// (happy-hardcore・uk-hardcore は 0)。ドロップの全小節に旋律がある (mainstream の「サンプルと合成の旋律」)。
-/// `--nocapture` で値と旋法の分布を出す
+/// (happy-hardcore・uk-hardcore は 0)。ユーザーの仕様 (2026-12-16、docs/genres/gabber.md 12 章) の 1・2・4・5・7 (裏拍のベース・
+/// 旋律の無い区間・ブレイク・ハット・リフ。値は下の checks)。`--nocapture` で値と旋法の分布を出す
 #[test]
 fn gabber_source() {
     let n = 30;
@@ -393,6 +498,8 @@ fn gabber_source() {
             m.drop_mel += x.drop_mel / f;
             m.drop_npb += x.drop_npb / f;
             m.period += x.period / f;
+            m.loop_share += x.loop_share / f;
+            m.loop_rhythm += x.loop_rhythm / f;
             m.kick_moves += x.kick_moves / f;
             m.kick_only += x.kick_only / f;
             m.rev_bass += x.rev_bass / f;
@@ -401,7 +508,19 @@ fn gabber_source() {
             m.brk_kick += x.brk_kick / f;
             m.hoover += x.hoover / f;
             m.screech += x.screech / f;
+            m.bare += x.bare / f;
+            m.bare_n += x.bare_n;
+            m.bare_len += x.bare_len;
+            m.stacc += x.stacc / f;
+            m.long += x.long / f;
+            m.rest += x.rest / f;
+            m.brk_tease += x.brk_tease;
+            m.brk_n += x.brk_n;
+            m.hat16 += x.hat16 / f;
+            m.ride += x.ride / f;
         }
+        m.bare_len /= m.bare_n.max(1.0);
+        m.brk_tease /= m.brk_n.max(1.0);
         println!("{g:?}: {m:.2?} 旋法 {scales:?}");
         sums.push(m);
     }
@@ -420,7 +539,40 @@ fn gabber_source() {
             "キックの変化",
             gb.rolls >= 4.0 && hh.rolls == 0.0 && uk.rolls == 0.0,
         ),
-        ("ドロップの旋律", gb.drop_mel >= 0.99),
+        // ユーザーの仕様 (2026-12-16) の 1: 裏拍の別のベース (リバースベース風) は変化を付けるギミックだけ
+        (
+            "裏拍のベース",
+            gb.rev_bass <= 0.12 && raw.rev_bass.min(uk.rev_bass) >= 0.3,
+        ),
+        // 2: ドロップの頭の旋律の無い区間 (キックで押す) が「ときどき〜よくある」、4〜8 小節 (まれに 16)。ドロップの小節の 7 割以上には旋律
+        (
+            "旋律の無い区間",
+            (0.35..=0.7).contains(&gb.bare)
+                && (4.0..=8.0).contains(&gb.bare_len)
+                && gb.drop_mel >= 0.7
+                && hh.bare == 0.0
+                && uk.bare == 0.0,
+        ),
+        // 7: リフは 2 小節か 4 小節の繰り返し (リズム)、1 小節に数音、スタッカートと伸ばす音の両方と休符
+        (
+            "リフ",
+            gb.loop_rhythm >= 0.75
+                && (2.0..=12.0).contains(&gb.drop_npb)
+                && gb.stacc >= 0.3
+                && gb.long >= 0.2
+                && gb.rest >= 0.1,
+        ),
+        // 4: ブレイクは旋律を休ませ、最後の 4 小節で予兆
+        ("ブレイク", gb.brk_tease >= 0.9 && raw.brk_tease == 0.0),
+        // 5: ドロップのハットは 8 分 + 裏のオープンハットが主、16 分は盛り上げ (最後のドロップの後半) だけ、ライドの刻みが一部に
+        (
+            "ハット",
+            gb.hat16 > 0.0
+                && gb.hat16 <= 0.35
+                && raw.hat16.min(hh.hat16) >= 0.9
+                && gb.ride >= 0.3
+                && raw.ride.max(hh.ride).max(uk.ride) == 0.0,
+        ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {sums:?}");

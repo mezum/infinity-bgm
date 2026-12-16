@@ -14,7 +14,7 @@ use super::{
     OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
-use crate::compose::sound::{adsr, duck, fx, sidechain, step, synth};
+use crate::compose::sound::{adsr, drum, duck, fx, sidechain, step, synth};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
@@ -44,8 +44,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
         qa: 0.0,
+        // 反復を向きに沿って平行移動しない (arc 0。リフは 2 小節・4 小節の同じ高さの繰り返し。ユーザーの仕様 2026-12-16 の 7)
         line: crate::compose::melody::Line {
-            arc: 0.5,
+            arc: 0.0,
             gap_fill: 0.7,
         },
     },
@@ -95,10 +96,14 @@ pub(super) const DEF: GenreDef = GenreDef {
         valleys: &[],
     },
     rhythm: RhythmDef {
-        // ベースは補助 (低域の主役はキックの尾): 16 分の裏・リバースベース風・ギャロップ
-        bass: &["bass_off16", "bass_off16", "bass_rev2", "bass_gallop16"],
-        sparse: &["bass_off16", "bass_rev2"],
-        dense: ("bass_gallop16", "bass_off16"),
+        // ベースは補助 (低域の主役はキックの尾): 16 分の裏・ギャロップ。裏拍で膨らむリバースベース風 (`bass_rev2`) は
+        // 変化を付けるギミックとして、ヴァースの 4 曲に 1 曲・イントロの 15 % だけ (ユーザーの仕様 2026-12-16 の 1。割合は憶測。
+        // docs/genres/gabber.md 12 章)
+        // (ギャロップを 3 曲に 1 曲にすると happy-hardcore の分布に近づく: 共通の検査 `bass_pattern_distribution`)
+        bass: &["bass_off16", "bass_off16", "bass_off16", "bass_gallop16"],
+        sparse: &["bass_off16", "bass_off16", "bass_off16", "bass_rev2"],
+        // 2 回目以降のドロップで時々: 8 分の根音の連打で押す (ギャロップにすると happy-hardcore の分布に近づく)
+        dense: ("bass_pump", "bass_off16"),
         fill: 0.3,
         accent_scale: 0.8,
         accents: &[("stop", 0.5), ("8th", 0.3), ("332", 0.2)],
@@ -109,7 +114,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         chords: &[STAB, STAB_OFF],
         arp: &["arp_updown", "arp_up"],
         perc: &["perc_tribal"],
-        intro_bass: &[("bass_off16", 0.6), ("bass_rev2", 0.4)],
+        intro_bass: &[("bass_off16", 0.85), ("bass_rev2", 0.15)],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.5), ("slow", 0.5)],
@@ -319,6 +324,137 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }));
     kick_pitch(b, p, KIT_END_MIDI, "gb_tune");
     climax_layer(b, p);
+    for (a, z) in bare_heads(p) {
+        strip(b, a, z);
+        // リフが戻る直前の 4 小節にノイズのライザー (声ネタの代わりの FX。声は作らない)
+        let r = b.notes("riser4", "x:15b");
+        b.put("riser", &r, z - 4, 1);
+        b.sweep("riser", "fx.phaser.freq", z - 4, 4, 400.0, 6000.0);
+    }
+    // ブレイク: パッドと環境音 (落ちるノイズ) が中心で、旋律 (鍵盤の主題) は最後の 4 小節だけ (リフの予兆)
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Break && s.bars > 4)
+    {
+        strip(b, s.at, s.end() - 4);
+    }
+    drop_hats(b, p);
+}
+
+/// 旋律のトラック (ドロップの頭の旋律の無い区間・ブレイクの前半で外す)
+const MELODIC: &[&str] = &["lead", "lead2", "arp", "keys", "vox"];
+
+/// 旋律の無いドロップの頭の区間を入れる割合 (最後でない本当のドロップごと)。ユーザーの仕様 (2026-12-16) の「ときどき〜よくある」を
+/// 仮にドロップの半分ほどに (最後のドロップは除くので、最後でないドロップの 8 割) — 憶測
+const BARE: f64 = 0.8;
+
+/// ドロップの頭の旋律の無い区間 (開始小節, 終わりの次の小節): 最後でない本当のドロップ (フェイクを除く) の 8 割で、頭の 4 小節
+/// (8 小節のドロップ)・4 か 8 小節 (16 小節)・8 か まれに 16 小節 (32 小節)。リフを休ませてキックだけで押し、戻ったときに効かせる。
+/// 最後のドロップは主旋律の山 (共通の検査 `climax_alignment`) なので外さない。乱数は専用の系列 (ドロップごとに必ず 3 回引く)
+fn bare_heads(p: &Plan) -> Vec<(u32, u32)> {
+    let mut rng = Rng::new(p.seed, "gabber-bare");
+    let real: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    let last = real.last().map(|s| s.at);
+    real.iter()
+        .filter_map(|s| {
+            let (on, long, rare) = (rng.chance(BARE), rng.chance(0.5), rng.chance(0.2));
+            let len = match s.bars {
+                0..=7 => return None,
+                8..=15 => 4,
+                16..=31 => 4 * (1 + long as u32),
+                _ => 8 * (1 + rare as u32),
+            };
+            (on && Some(s.at) != last).then_some((s.at, s.at + len))
+        })
+        .collect()
+}
+
+/// 区間 [from, to) に頭のある旋律の配置 ([`MELODIC`]) を外す。区間をまたいで繰り返す配置は、区間の後ろから始まるように詰める
+fn strip(b: &mut Builder, from: u32, to: u32) {
+    let clips = &b.clips;
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| MELODIC.contains(&t.name.as_str()))
+    {
+        let mut out = vec![];
+        for mut c in std::mem::take(&mut t.clips) {
+            if c.param.is_some() || c.at.bar < from || c.at.bar >= to {
+                out.push(c);
+                continue;
+            }
+            let len = (clips[&c.clip].body_len() / 4.0).round() as u32;
+            if len > 0
+                && c.at.beat == 1.0
+                && (to - c.at.bar).is_multiple_of(len)
+                && c.at.bar + c.loops * len > to
+            {
+                c.loops -= (to - c.at.bar) / len;
+                c.at.bar = to;
+                out.push(c);
+            }
+        }
+        t.clips = out;
+    }
+}
+
+/// ドロップのハットとライド: ハットは 8 分 (共通の編曲の 16 分を差し替える)、最後のドロップの後半だけ盛り上げの 16 分
+/// (16 分の裏は弱く。BPM が高いので詰まらないように)。ライドの 8 分 (裏を強く) は最後のドロップの全体と、ほかの 16 小節以上の
+/// ドロップの後半 (ユーザーの仕様 2026-12-16 の 5。置く場所は仮)
+fn drop_hats(b: &mut Builder, p: &Plan) {
+    let h16 = b.notes(
+        "gb_hat16",
+        "x:16 x@45 x x@45 x x@45 x x@45 x x@45 x x@45 x x@45 x x@45",
+    );
+    let real: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .map(|s| (s.at, s.end()))
+        .collect();
+    let last = real.last().map(|x| x.0);
+    let is_hat = |c: &str| {
+        c == "sixteenths" || super::HAT8.contains(&c) || crate::compose::rhythm::HAT16.contains(&c)
+    };
+    for &(a, e) in &real {
+        // 差し替える刻みが覆っていた小節
+        let mut covered = std::collections::BTreeSet::new();
+        let clips = &b.clips;
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "hat") {
+            t.clips.retain(|c| {
+                let hit = c.param.is_none() && (a..e).contains(&c.at.bar) && is_hat(&c.clip);
+                if hit {
+                    let len = (clips[&c.clip].body_len() / 4.0).round().max(1.0) as u32;
+                    covered.extend(c.at.bar..(c.at.bar + c.loops * len).min(e));
+                }
+                !hit
+            });
+        }
+        let h = if Some(a) == last { a + (e - a) / 2 } else { e };
+        for bar in covered {
+            b.put("hat", if bar < h { "eighths" } else { &h16 }, bar, 1);
+        }
+        let r = if Some(a) == last {
+            a
+        } else if e - a >= 16 {
+            a + (e - a) / 2
+        } else {
+            e
+        };
+        b.put("ride", "ride_eighths", r, e - r);
+    }
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "hat") {
+        t.clips.sort_by(|x, y| {
+            (x.at.bar, x.at.beat)
+                .partial_cmp(&(y.at.bar, y.at.beat))
+                .unwrap()
+        });
+    }
 }
 
 /// キックの尾の音程 (`tune` のオートメーション。clip の名前は `<prefix>_…`): ドロップはコードの根音を追い (ベースラインに
@@ -661,6 +797,16 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
+    // ライド (ドロップの後半・最後のドロップの 8 分の刻み。`drop_hats`): キット gabber のライドを高域だけ、少し右へ
+    b.track(
+        "ride",
+        drum(DrumKind::Ride, |d| d.kit = DrumKit::Gabber),
+        0.1,
+        0.3,
+        vec![fx!(Eq { hp: 2500.0 })],
+        (Follow::None, 0),
+    );
+
     for &(name, text) in PATTERNS {
         b.notes(name, text);
     }
@@ -703,9 +849,9 @@ pub(crate) static GABBER: Style = Style {
     contours: &[Contour::Wave, Contour::Arch],
     climax: (0.5, 0.85),
     forms: &[
-        &[Same, Same, Hook, Tail],
+        &[Same, Hook, Hook, Tail],
         &[Same, Hook, Same, Tail],
-        &[Same, Fake, Same, Contrast],
+        &[Same, Tail],
     ],
     figures: &[
         (Figure::Pedal, 0.3),
