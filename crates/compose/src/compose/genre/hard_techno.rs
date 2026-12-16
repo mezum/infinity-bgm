@@ -159,32 +159,32 @@ pub(super) const DEF: GenreDef = GenreDef {
         sus_seven: false,
     },
     progs: ProgDef {
-        // 1 和音のペダルが主 (各和音 2 小節以上)
+        // ドロップ (サビの素材 8 小節) は主音にとどまり、要所 (8 小節の最後の 1〜2 小節) だけ少し動かす (ユーザーの仕様
+        // 2026-12-16 の 4)。主音から最初に離れる先は VII が主 (セットアップのベースが予告する 2 つ目の音が主音の 2 度下になり、
+        // 次のセクションの頭の主音へ順次で戻る。共通の検査 setup_bass_leads_into_next)
         minor: &[
-            // 1 和音のペダルが主。主音から最初に離れる先は VII (セットアップのベースが予告する 2 つ目の音が主音の 2 度下になり、
-            // 次のセクションの頭の主音へ順次で戻る。共通の検査 setup_bass_leads_into_next)
             ("1 | 1 | 1 | 1", "1 | 1 | 1 | 1"),
-            ("1 | 1 | 1 | 1", "7 | 7 | 6 | 6"),
-            ("1 | 1 | 7 | 7", "1 | 1 | 1 | 1"),
-            ("1 | 1 | 7 | 7", "6 | 6 | 7 | 7"),
-            ("1 | 1 | 7 | 7", "4 | 4 | 1 | 1"),
-            ("1 | 1 | 7 | 7", "6 | 6 | 4 | 4"),
-            ("1 | 1 | 1 | 1", "7 | 7 | 4 | 4"),
-            // 平行調の III へ (副次ドミナントで一時転調の彩り)
-            ("1 | 1 | 7 | 7", "3 | 3 | 4 | 4"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 7 | 7"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 1 | 7"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 7 | 6"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 6 | 7"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 4 | 4"),
+            ("1 | 1 | 1 | 7", "1 | 1 | 1 | 1"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 6 | 6"),
         ],
         major: &[
             ("1 | 1 | 1 | 1", "1 | 1 | 7 | 7"),
-            ("1 | 1 | 4 | 4", "1 | 1 | 1 | 1"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 4 | 4"),
         ],
-        // フリギア: 1 → b2 の不穏な往復
+        // フリギア: 主音にとどまり、最後に b2 へ触れる (不穏な往復)
         phrygian: Some(&[
-            ("1 | 1 | 2 | 2", "1 | 1 | 2 | 2"),
-            ("1 | 1 | 1 | 1", "2 | 2 | 1 | 1"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 2 | 2"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 1 | 2"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 7 | 7"),
         ]),
         mixolydian: Some(&[
-            ("1 | 1 | 7 | 7", "1 | 1 | 1 | 1"),
             ("1 | 1 | 1 | 1", "1 | 1 | 7 | 7"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 1 | 7"),
         ]),
         sub_minor: (&[], &[]),
         sub_major: (&[], &[]),
@@ -379,6 +379,10 @@ const STEP_CUT: f32 = 1.0;
 const STEP_RESO: f32 = 0.2;
 const STEP_AMP: f32 = 0.5;
 
+/// ドロップのリフ (`stab_loop`) のディレイの帰還と返しの量
+const STAB_FB: f32 = 0.4;
+const STAB_MIX: f32 = 0.3;
+
 /// リフの音色の候補 (プリセット, 音量, 歪みの量): レイヴのスタブ / フーバー / パルスのリード
 const RIFFS: &[(Preset, f32, f32)] = &[
     (Preset::TechnoStab, 0.26, 3.5),
@@ -533,11 +537,19 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         }),
     ]);
     // ドロップのリフ (`stab_loop`、[`drop_riff`]): 主題と同じ音色・歪み・ステップ型 LFO。リバーブは付けない (共通の `sound_chains` の
-    // リバーブの本数。主題と同時に鳴るのは最後のドロップだけ)
+    // リバーブの本数。主題と同時に鳴るのは最後のドロップだけ)。空間はピンポンのディレイで飛ばす: 付点 8 分か 16 分
+    // (ユーザーの仕様 2026-12-16 の 1。曲ごとに専用の系列で選ぶ)、主題より少し多めに返す
+    let stab_dt = *Rng::new(p.seed, "hard-techno-stab-delay").pick(&[0.75, 0.75, 0.25]);
     let riff_chain: Vec<FxSpec> = chain
         .iter()
         .filter(|f| f.name() != "reverb")
-        .cloned()
+        .map(|f| {
+            if f.name() == "delay" {
+                delay(stab_dt, STAB_FB, STAB_MIX, 400.0)
+            } else {
+                f.clone()
+            }
+        })
         .collect();
     b.track(
         "stab_loop",
@@ -888,33 +900,138 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     }
 }
 
-/// ドロップのリフ (1 小節の型を繰り返す。曲の主音とそのオクターブだけ、和音が動いても主音のまま)。本場は旋律が少なく、短いスタブを
-/// 句読点のように 1〜2 小節で繰り返し、リードは曲の主音に置く (docs/genres/hard-techno.md 10 章)。型は 16 分の 3+3 / 裏の 8 分 /
-/// 3+3+4 / 頭の 2 連。どれも 1 小節に 3 音
-const RIFF: &[(&str, &str)] = &[
-    ("ht_riff_33", "1:16 . . 1 . . 1 . . . . . . . . ."),
-    ("ht_riff_off", ".:8 1 . . . 1 . 8"),
-    ("ht_riff_334", "1:16 . . . . . 1 . . . 8 . . . . ."),
-    ("ht_riff_pair", "1:16 1 . . . . . . 8 . . . . . . ."),
+/// ドロップのリフ (曲の主音とそのオクターブが主。和音が動いても主音のまま)。本場は旋律が少なく、短いスタブを句読点のように
+/// 1〜2 小節で繰り返す (docs/genres/hard-techno.md 10 章、ユーザーの仕様 2026-12-16 の 1)。(名前, 譜面, 小節数)。
+/// 1 小節の型: 16 分の 3+3 / 裏の 8 分 / 3+3+4 / 頭の 2 連 / 16 分の裏の食い (4 音) / 拍の裏の 2 発。
+/// 2 小節の型: 2 小節目の前半は 1 小節目と同じで、後半だけ音程 (5 度・オクターブ) かリズムを変える。どれも 1 小節に 2〜4 音
+const RIFF: &[(&str, &str, u32)] = &[
+    ("ht_riff_33", "1:16 . . 1 . . 1 . . . . . . . . .", 1),
+    ("ht_riff_off", ".:8 1 . . . 1 . 8", 1),
+    ("ht_riff_334", "1:16 . . . . . 1 . . . 8 . . . . .", 1),
+    ("ht_riff_pair", "1:16 1 . . . . . . 8 . . . . . . .", 1),
+    ("ht_riff_sync", ".:16 . 1 . . 1 . . 1 . . 1 . . . .", 1),
+    ("ht_riff_two", ".:16 . . 1 . . . . . . . 8 . . . .", 1),
+    (
+        "ht_riff_33_2",
+        "1:16 . . 1 . . 1 . . . . . . . . . 1 . . 1 . . 1 . . . 5 . . . . .",
+        2,
+    ),
+    ("ht_riff_off_2", ".:8 1 . . . 1 . 8 . 1 . . . 5 8 .", 2),
+    (
+        "ht_riff_pair_2",
+        "1:16 1 . . . . . . 8 . . . . . . . 1 1 . . . . . . . . 8 . . 8 . .",
+        2,
+    ),
+    (
+        "ht_riff_sync_2",
+        ".:16 . 1 . . 1 . . 1 . . 1 . . . . . . 1 . . 1 . . . 5 . . 1 . . .",
+        2,
+    ),
 ];
 
-/// ドロップのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1 小節のリフ ([`RIFF`]) を主音で
-/// 繰り返す (トラック `stab_loop`)。主題 (`lead`・ハモリ・オクターブ上の `lead2`) は最後のドロップ (と、そこへ続くダブルドロップ) にだけ
-/// 残し、ほかのドロップからは外す (要素を最後まで取っておく)。主題はビルド・ブレイクなどドロップ以外にも残る
+/// ブレイクの頭で 1 回だけ鳴らすスタブ (ディレイの残響を聴かせる)。後ろの 3 小節は休み (配置を 4 小節の区切りに揃える。
+/// 共通の検査 four_bar_grid)
+const ECHO: (&str, &str) = ("ht_stab_echo", "1:8 . . 8 . . . . .:1 . .");
+
+/// ドロップのベース (`bass` の 16 分のローリング) の入れ方 (ユーザーの仕様 2026-12-16 の 3: 全ドロップで鳴らし続けず緩急を)
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum DropBass {
+    /// キック + ランブルだけ
+    Off,
+    /// 後半だけ足す
+    Late,
+    /// 全部
+    Full,
+}
+
+/// ドロップのベースの入れ方の重み (最初のドロップ, 2 つ目以降)。割合は仕様に無いので仮の値 (憶測)
+const BASS_FIRST: &[(DropBass, f64)] = &[(DropBass::Off, 0.4), (DropBass::Late, 0.6)];
+const BASS_LATER: &[(DropBass, f64)] = &[
+    (DropBass::Off, 0.2),
+    (DropBass::Late, 0.5),
+    (DropBass::Full, 0.3),
+];
+
+/// 主題 (長い旋律) をどのドロップに出すか (ユーザーの仕様 2026-12-16 の 2)。割合は仕様に無いので仮の値 (憶測)。
+/// どのドロップにも出さない曲は作らない: 主題がビルド・ブレイクの断片だけになり、共通の旋律の検査 (melody_quality の音数・
+/// seeds_differ・climax_alignment の最高音のブロック) に当たった (docs/genres/hard-techno.md 12.5)
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Theme {
+    /// 最後のドロップ (と、そこへ続くダブルドロップ) だけ
+    Last,
+    /// 最後のドロップと、ブレイク明けのドロップ
+    AfterBreak,
+}
+
+const THEMES: &[(Theme, f64)] = &[(Theme::Last, 0.6), (Theme::AfterBreak, 0.4)];
+
+/// トラック `track` のノートの配置のうち、`from`〜`to` 小節に始まるものを外す。`to` をまたいで続く配置 (小節の整数倍の
+/// clip) は `to` 以降の分を残す
+fn clear_notes(b: &mut Builder, track: &str, from: u32, to: u32) {
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) else {
+        return;
+    };
+    let mut rest = vec![];
+    t.clips.retain(|pl| {
+        if pl.param.is_some() || pl.at.bar < from || pl.at.bar >= to {
+            return true;
+        }
+        let body = b.clips[&pl.clip].body_len() / 4.0;
+        if pl.at.beat == 1.0 && body.fract() == 0.0 && body >= 1.0 {
+            let body = body as u32;
+            let skip = (to - pl.at.bar).div_ceil(body);
+            if skip < pl.loops {
+                let mut x = pl.clone();
+                x.at = Pos::bar(pl.at.bar + skip * body);
+                x.loops -= skip;
+                rest.push(x);
+            }
+        }
+        false
+    });
+    t.clips.extend(rest);
+}
+
+/// ドロップのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1〜2 小節のリフ ([`RIFF`]) を主音で
+/// 繰り返す (トラック `stab_loop`)。主題 (`lead`・ハモリ・オクターブ上の `lead2`) は [`Theme`] で選んだドロップにだけ残す
+/// (要素を後まで取っておく)。主題はビルド・ブレイクなどドロップ以外にも残る。ベースはドロップごとに [`DropBass`] で緩急を付ける
 fn drop_riff(b: &mut Builder, p: &Plan) {
-    let (name, text) = *Rng::new(p.seed, "hard-techno-riff").pick(RIFF);
+    let (name, text, len) = *Rng::new(p.seed, "hard-techno-riff").pick(RIFF);
     let riff = b.notes(name, text);
     let drops: Vec<&Sec> = p
         .secs
         .iter()
         .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
         .collect();
-    // 主題を外すドロップ: 最後でなく、すぐ後にドロップが続かないもの (ダブルドロップの前を外すと、続けて作った主題の後ろの頭が
-    // 前の音を失って浮く。rawstyle の `anti_drops` と同じ理由)
+    // 主題を残すドロップ: 最後のドロップと、そこへ続くダブルドロップ。ブレイク明け (ブレイクの後、ビルドを挟んでもよい) の
+    // ドロップも残す型がある。残すドロップの直前に続くドロップも残す (ダブルドロップの前だけ外すと、続けて作った主題の
+    // 後ろの頭が前の音を失って浮く。rawstyle の `anti_drops` と同じ理由)
+    let theme = *Rng::new(p.seed, "hard-techno-theme").weighted(THEMES);
+    let mut keep = vec![false; drops.len()];
+    if let Some(l) = keep.last_mut() {
+        *l = true;
+    }
+    if theme == Theme::AfterBreak {
+        for (i, d) in drops.iter().enumerate() {
+            let j = p.secs.iter().position(|x| x.at == d.at).unwrap();
+            let before = p.secs[..j]
+                .iter()
+                .rev()
+                .find(|x| x.part != Part::Build)
+                .map(|x| x.part);
+            keep[i] |= before == Some(Part::Break);
+        }
+    }
+    for i in (0..drops.len().saturating_sub(1)).rev() {
+        if drops[i].end() == drops[i + 1].at && keep[i + 1] {
+            keep[i] = true;
+        }
+    }
     let bare: Vec<(u32, u32)> = drops
-        .windows(2)
-        .filter(|w| w[0].end() != w[1].at)
-        .map(|w| (w[0].at, w[0].end()))
+        .iter()
+        .zip(&keep)
+        .filter(|x| !x.1)
+        .map(|(d, _)| (d.at, d.end()))
         .collect();
     for t in b
         .tracks
@@ -925,13 +1042,29 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
             c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
         });
     }
+    // ベース: セットアップの直後のドロップ (イントロ無し) と、ドロップに続くドロップは全部 (セットアップのベースの繋がり・
+    // ダブルドロップの途中でベースが消えない)
+    let mut rng = Rng::new(p.seed, "hard-techno-bass");
+    for (i, s) in drops.iter().enumerate() {
+        let w = if i == 0 { BASS_FIRST } else { BASS_LATER };
+        let mode = *rng.weighted(w);
+        let after_drop = i > 0 && drops[i - 1].end() == s.at;
+        if p.secs.get(1).is_some_and(|x| x.at == s.at) || after_drop {
+            continue;
+        }
+        match mode {
+            DropBass::Off => clear_notes(b, "bass", s.at, s.end()),
+            DropBass::Late => clear_notes(b, "bass", s.at, s.at + s.bars / 2),
+            DropBass::Full => {}
+        }
+    }
     for s in drops {
         b.place(
             "stab_loop",
             Placement {
                 clip: riff.clone(),
                 at: Pos::bar(s.at),
-                loops: s.bars,
+                loops: s.bars / len,
                 transpose: 0,
                 octave: p.lead_oct,
                 follow: Follow::None,
@@ -942,10 +1075,51 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ブレイクの中身 (`Hooks::mixed`。ユーザーの仕様 2026-12-16 の 5): 共通のパッド (フィルタを開いていく) と後半の裏のハットに、
+/// 頭のスタブ 1 発のディレイの残響 (帰還を上げる)、後半のライザー (ノイズ)、後半にキック無しのランブルを薄く残す「溜め」を足す
+fn break_fill(b: &mut Builder, p: &Plan) {
+    let echo = b.notes(ECHO.0, ECHO.1);
+    for s in p.secs.iter().filter(|s| s.part == Part::Break) {
+        let (a, n, e) = (s.at, s.bars, s.end());
+        let h = a + n / 2;
+        b.place(
+            "stab_loop",
+            Placement {
+                clip: echo.clone(),
+                at: Pos::bar(a),
+                loops: 1,
+                transpose: 0,
+                octave: p.lead_oct,
+                follow: Follow::None,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+        b.hold("stab_loop", "filter.cutoff", a, 1800.0);
+        b.hold("stab_loop", "fx.delay.feedback", a, 0.7);
+        b.hold("stab_loop", "fx.delay.mix", a, 0.45);
+        let r = super::super::riser(b, n - n / 2);
+        b.put("riser", &r, h, 1);
+        b.sweep("riser", "fx.phaser.freq", h, e - h, 400.0, 6000.0);
+        // ランブルはキックの残響なので、キックの無いブレイクでは押されずに伸びる。入力を絞って薄く
+        b.put("rumble", "four", h, e - h);
+        b.hold("rumble", "input", h, RUMBLE_HOLD);
+        if e <= p.bars {
+            b.hold("rumble", "input", e, 1.0);
+            b.hold("stab_loop", "fx.delay.feedback", e, STAB_FB);
+            b.hold("stab_loop", "fx.delay.mix", e, STAB_MIX);
+        }
+    }
+}
+
+/// ブレイクの後半のランブルの入力の大きさ (仮の値。憶測)
+const RUMBLE_HOLD: f32 = 0.35;
+
 /// 主題とリフのカットオフとステップ型 LFO の深さ (`Hooks::mixed`): ドロップで開いて刻みを全開、ビルドで開いていき、谷は閉じて
 /// 刻みを止める。リフ (ドロップだけで鳴る) はドロップの前半 (8 小節) でカットオフを開いていく (フィルタの開閉で展開する)
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_riff(b, p);
+    break_fill(b, p);
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
