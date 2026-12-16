@@ -189,7 +189,7 @@ fn drop_stats(s: &crate::score::Score) -> (f64, f64) {
 }
 
 /// 決め手が計測に出ている (30 曲、同じ seed の euphoric と比べる): 短調系の曲が 9 割以上 (euphoric は長調 2.5 割)、
-/// ドロップの主旋律の音数 / 小節が euphoric の 0.8 倍以下、ドロップで和音・パッドの鳴る小節が 0 (euphoric は 9 割以上)、
+/// ドロップの主旋律の音数 / 小節が euphoric の 0.8 倍以下、ドロップで和音・パッドの鳴る小節が 0 (euphoric は 7 割以上。euphoric の 1 回目のドロップの 3〜4 割がアンチクライマックスで和音が無い。docs/genres/euphoric.md 11 章)、
 /// ドロップのキックの音程が曲の中で 2 つ以上の高さに動く曲が 8 割以上。`--nocapture` で値を出す
 #[test]
 fn rawstyle_character() {
@@ -227,7 +227,7 @@ fn rawstyle_character() {
          ドロップの和音・パッドの小節 {rh:.2} (euphoric {eh:.2})"
     );
     assert!(
-        minor >= 0.9 && moving >= 0.8 && rn <= en * 0.8 && rh == 0.0 && eh >= 0.9,
+        minor >= 0.9 && moving >= 0.8 && rn <= en * 0.8 && rh == 0.0 && eh >= 0.7,
         "短調系 {minor:.2}、音程 {moving:.2}、音数 {rn:.2} / {en:.2}、和音 {rh:.2} / {eh:.2}"
     );
 }
@@ -387,7 +387,7 @@ fn raw_metrics(s: &crate::score::Score) -> Raw {
 }
 
 /// 本場との照合 (30 曲、同じ seed の euphoric と。docs/genres/rawstyle.md 10 章・11 章): 本当のドロップの 4 割以上が主旋律の無い
-/// アンチクライマックス (euphoric は 0)、ドロップで旋律の鳴る小節が euphoric の 0.6 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
+/// アンチクライマックス (euphoric は 1/4 以下。docs/genres/euphoric.md 11 章)、ドロップで旋律の鳴る小節が euphoric の 0.6 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
 /// ドロップの全小節でスクリーチが鳴り、キックのロールが 1 曲に 2 小節以上。`--nocapture` で値と旋法の分布を出す
 #[test]
 fn rawstyle_source() {
@@ -432,7 +432,7 @@ fn rawstyle_source() {
     let checks = [
         (
             "アンチクライマックスの割合",
-            r.anti / r.drops >= 0.4 && e.anti == 0.0,
+            r.anti / r.drops >= 0.4 && e.anti / e.drops <= 0.25,
         ),
         ("ドロップの旋律の小節", r.drop_mel <= e.drop_mel * 0.6),
         ("曲全体の旋律の小節", r.song_mel <= e.song_mel * 0.8),
