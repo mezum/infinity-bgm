@@ -262,6 +262,21 @@ fn peak_break(s: &crate::score::Score) -> Option<(u32, u32)> {
         .then_some((v.at, v.bars))
 }
 
+/// 最後の山の前の 8 小節のブレイクが短い曲だけか (回答 7 通目の 1。`GenreDef::short_break`): 8 小節なら曲の長さが上限より短く、
+/// 16・32 小節ならブレイクを 8 小節にしても上限以上。外れたら説明
+fn short_break_miss(s: &crate::score::Score) -> Option<String> {
+    let lim = Genre::ProgHouse.def().short_break;
+    let (_, l) = peak_break(s)?;
+    let sec = |bars: u32| bars as f64 * 240.0 / s.tempo[0].bpm;
+    match l {
+        8 if sec(s.bars) >= lim => Some(format!("8 小節で {:.0} 秒", sec(s.bars))),
+        16 | 32 if sec(s.bars - l + 8) < lim => {
+            Some(format!("{l} 小節で 8 小節なら {:.0} 秒", sec(s.bars - l + 8)))
+        }
+        _ => None,
+    }
+}
+
 /// ブレイク明けのビルドのキックの型
 enum BuildKick {
     None,
@@ -348,6 +363,7 @@ fn proghouse_answers() {
     let (mut valleys, mut kickless, mut mids) = (0, 0, 0);
     let (mut kick_none, mut kick_late, mut kick_bad) = (0, 0, vec![]);
     let mut downlifts = 0;
+    let (mut swells, mut mid_builds) = (vec![], 0);
     for seed in 1..=n as u64 {
         let s = generate(Genre::ProgHouse, seed, &Options::default());
         *scales.entry(format!("{:?}", s.key[0].scale)).or_default() += 1;
@@ -383,6 +399,40 @@ fn proghouse_answers() {
                     x.kind == K::Break && !kick.iter().any(|k| k.beat >= a && k.beat < e)
                 });
                 kickless += (brk && !mid.iter().any(|x| x.kind == K::Verse)) as u32;
+            }
+            // 途中の谷 (最後の山の前以外) はビルド無しで次のドロップへ (回答 7 通目の 3)
+            // 最後のドロップの塊の頭
+            let last = d
+                .iter()
+                .rfind(|&&i| i == 0 || s.sections[i - 1].kind != K::Drop)
+                .copied()
+                .unwrap_or(0);
+            for w in d.windows(2).filter(|w| w[1] > w[0] + 1 && w[1] < last) {
+                mid_builds += s.sections[w[0] + 1..w[1]]
+                    .iter()
+                    .filter(|x| x.kind == K::Build)
+                    .count() as u32;
+            }
+        }
+        // ブレイク → ビルドの境目に吸い込み (リバースのキック・クラップ・シンバル) を置かない (回答 7 通目の 2。転調する境目は除く)
+        {
+            use crate::score::SectionKind as K;
+            for w in s.sections.windows(2) {
+                if w[0].kind != K::Break
+                    || w[1].kind != K::Build
+                    || s.key.iter().skip(1).any(|k| k.at.bar == w[1].at)
+                {
+                    continue;
+                }
+                let head = (w[1].at - 1) as f64 * 4.0;
+                for t in ["rev_kick", "rev_clap", "rev_crash"] {
+                    if stats::expand(&s, t)
+                        .iter()
+                        .any(|v| v.beat < head && (v.beat + v.dur - head).abs() < 0.01)
+                    {
+                        swells.push(format!("{seed}: {t}"));
+                    }
+                }
             }
         }
         // ブレイクの入りのダウンリフター (回答 6 通目の 2): ドロップ → ブレイクのすべての境界の頭に 2〜4 小節
@@ -425,6 +475,9 @@ fn proghouse_answers() {
         let (c, j) = bass_jumps(&s);
         (ch, jumps) = (ch + c, jumps + j);
         secs.push(s.bars as f64 * 240.0 / s.tempo[0].bpm);
+        if let Some(x) = short_break_miss(&s) {
+            swells.push(format!("{seed}: {x}"));
+        }
     }
     let (lo, hi) = secs
         .iter()
@@ -472,6 +525,22 @@ fn proghouse_answers() {
     // ダウンリフター: 8〜9 割の曲 (30 曲で 22〜29)
     if !(22..=29).contains(&downlifts) {
         bad.push(format!("ダウンリフター {downlifts} / {n}"));
+    }
+    // 回答 7 通目 (docs/genres/prog-house.md 13 章): (1) 8 小節のブレイクは短い曲だけ (`short_break_miss` を上で 30 曲)、
+    // 200 曲で 1〜2 割。(2) ブレイク → ビルドの境目に吸い込みが無い。(3) 途中の谷にビルドが無い
+    let short = (1..=200u64)
+        .filter(|&seed| {
+            peak_break(&generate(Genre::ProgHouse, seed, &Options::default()))
+                .is_some_and(|x| x.1 == 8)
+        })
+        .count();
+    println!(
+        "(7) 最後の山の前の 8 小節のブレイク {short} / 200 曲、外れ {swells:?}、途中の谷のビルド {mid_builds}"
+    );
+    if !(20..=40).contains(&short) || !swells.is_empty() || mid_builds > 0 {
+        bad.push(format!(
+            "回答 7: 8 小節 {short} / 200・外れ {swells:?}・途中の谷のビルド {mid_builds}"
+        ));
     }
     if theme < with || pluck < with {
         bad.push(format!("ブレイクの主題 {theme}・プラック {pluck} / {with}"));
