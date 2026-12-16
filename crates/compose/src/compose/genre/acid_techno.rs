@@ -780,6 +780,17 @@ fn acid_sweep(b: &mut Builder, track: &str, at: u32, bars: u32, from: f32, to: f
     }
 }
 
+/// 最後のドロップの溜めと爆発 (ユーザーの回答 2 通目の 1。docs/genres/acid-techno.md 15 章): 終わりの 8 小節の前は `pre` の狭い幅で
+/// 絞ったまま少しずつ開き、終わりの 8 小節の頭で `open` へ一気に開く (区切りは 4 小節の格子の上)。8 小節以下のドロップは全部 `open`
+fn burst(b: &mut Builder, track: &str, at: u32, bars: u32, pre: (f32, f32), open: (f32, f32)) {
+    let k = bars.saturating_sub(8);
+    acid_sweep(b, track, at, k, pre.0, pre.1);
+    acid_sweep(b, track, at + k, bars - k, open.0, open.1);
+}
+
+/// 最後のドロップの絞った区間の主題の音量の倍率 (-3 dB。値は憶測)
+const HELD: f32 = 0.708;
+
 /// カットオフを固定する (と、それに合わせたステップ型 LFO の深さ)
 fn acid_hold(b: &mut Builder, track: &str, at: u32, hz: f32) {
     b.hold(track, "filter.cutoff", at, hz);
@@ -865,13 +876,21 @@ fn mixed(b: &mut Builder, p: &Plan) {
             acid::articulate(seq, &mut rng, 0.3);
         }
     }
-    // 主役の 303 の掃引: ドロップで開き (最後のドロップは大きく)、ビルドで開いていき、谷は閉じる
+    // 主役の 303 の掃引: ドロップで開き (最後のドロップは終わりの 8 小節で一気に)、ビルドで開いていき、谷は閉じる
     let last = p.secs.iter().rfind(|x| x.part == Part::Drop).map(|x| x.at);
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
             Part::Drop | Part::Riff if Some(a) == last => {
-                acid_sweep(b, "lead", a, n, 700.0, 3200.0)
+                burst(b, "lead", a, n, (600.0, 1200.0), (2800.0, 3600.0));
+                // 絞った区間は主題を -3 dB (終わりの 8 小節の頭で元の音量に)
+                let k = n.saturating_sub(8);
+                if k > 0
+                    && let Some(v) = b.tracks.iter().find(|t| t.name == "lead").map(|t| t.volume)
+                {
+                    b.hold("lead", "volume", a, (v * HELD * 1000.0).round() / 1000.0);
+                    b.hold("lead", "volume", a + k, v);
+                }
             }
             Part::Drop | Part::Riff => acid_sweep(b, "lead", a, n, 500.0, 2200.0),
             Part::Build => acid_sweep(b, "lead", a, n, 350.0, 1800.0),
@@ -879,7 +898,9 @@ fn mixed(b: &mut Builder, p: &Plan) {
         }
         // 主役の 303 のパターン: ドロップの全体でゆっくり開く (最後のドロップは大きく)
         match s.part {
-            Part::Drop if Some(a) == last => acid_sweep(b, "acid_main", a, n, 450.0, 3000.0),
+            Part::Drop if Some(a) == last => {
+                burst(b, "acid_main", a, n, (400.0, 1200.0), (2400.0, 3200.0))
+            }
             Part::Drop => acid_sweep(b, "acid_main", a, n, 350.0, 2400.0),
             _ => {}
         }
