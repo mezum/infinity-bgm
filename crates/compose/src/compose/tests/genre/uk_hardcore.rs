@@ -645,7 +645,10 @@ fn uk_hardcore_spec() {
 
 /// 主旋律の 4 小節の句 (区間 `drop` の中) の数と、語尾の飾りのある句: 1 オクターブ上への跳躍 / 最後の 4 音が 16 分の順次の上行
 /// (数え方は `jcore_spec` と同じ)
-fn end_flourish(s: &crate::score::Score, drop: impl Fn(&crate::score::Section) -> bool) -> [u32; 3] {
+fn end_flourish(
+    s: &crate::score::Score,
+    drop: impl Fn(&crate::score::Section) -> bool,
+) -> [u32; 3] {
     let bar_of = |b: f64| (b / 4.0) as u32 + 1;
     let lead = crate::compose::stats::expand(s, "lead");
     let mut m = [0u32; 3];

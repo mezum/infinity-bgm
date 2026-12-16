@@ -752,6 +752,10 @@ pub(super) fn gaps(b: &mut Builder, p: &Plan) {
         }
         gap(b, p, bar, beats);
     }
+    // ユーロビートのキメの全休止の型 (docs/genres/eurobeat.md 4 章): キメの小節の最後の 1〜2 拍をギャップと同じく閉じる
+    if let (Some(bar), super::Kime::Rest(beats)) = (p.kime, p.kime_kind) {
+        gap(b, p, bar, beats);
+    }
 }
 
 /// `bar` 小節の最後の `beats` 拍のギャップ
@@ -804,7 +808,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                 .any(|pl| pl.param.is_none() && pl.at == Pos::bar(drop));
             if !placed {
                 // 16 分のリバースシンバルは吸い込みに聞こえないので半拍以上に (ギャップは閉じたまま、
-                // 吸い込みが半拍前から鳴る)。ponytail: シンセウェーブ・プログレッシブハウス・ダブステップだけ (他のジャンルの譜面を変えないため)
+                // 吸い込みが半拍前から鳴る)。ponytail: シンセウェーブ・プログレッシブハウス・ダブステップ・ユーロビートだけ (他のジャンルの譜面を変えないため)
                 let len = if p.genre.form.long_swell {
                     flen.max(0.5)
                 } else {
@@ -976,7 +980,7 @@ fn half_time(b: &mut Builder, backbeat: &str, a: u32, e: u32) {
 }
 
 /// `track` の [from, to) 小節の音の配置を除く (ループの途中で割る。1 ループが整数小節の小節頭の配置だけ)
-fn cut(b: &mut Builder, track: &str, from: u32, to: u32) {
+pub(super) fn cut(b: &mut Builder, track: &str, from: u32, to: u32) {
     let Some(t) = b.tracks.iter().position(|t| t.name == track) else {
         return;
     };

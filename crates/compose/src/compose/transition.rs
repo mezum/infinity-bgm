@@ -104,7 +104,11 @@ pub(super) fn orch_hits(b: &mut Builder, p: &Plan) {
     if let Some(k) = p.kime
         && rng.chance(P_ORCH_KIME)
     {
-        orch_clip(b, "fx_orch_kime", ORCH_KIME, k);
+        // 全休止・タム回しの型は頭の 1 発だけ (キック・ベース・パッドの頭に重ねる)
+        match p.kime_kind {
+            super::Kime::Hits => orch_clip(b, "fx_orch_kime", ORCH_KIME, k),
+            _ => orch_clip(b, "fx_orch_hold_kime", ORCH_HIT, k),
+        }
     }
     for s in &p.secs {
         match s.part {
@@ -736,9 +740,25 @@ fn herald(b: &mut Builder, p: &Plan, g: &'static GenreDef, m: u32) {
     } else {
         // ユーロビートのキメ: 全休止にせず、キック・ベース・パッドが同じリズム (3+3+2) で準備の和音 (新しいキーの V) を
         // 打ち、ベースが最後の拍まで鳴る
-        b.put("kick", "kime", m - 1, 1);
-        b.put("bass", "bass_kime", m - 1, 1);
-        b.put("pad", "chord_kime", m - 1, 1);
+        // 型は 3 つ (docs/genres/eurobeat.md 4 章): 3+3+2 の打ち込み / 頭の 1 発で和音を伸ばして最後の 1〜2 拍を全休止
+        // (無音は `form::gaps` がギャップと同じく入力を閉じて作る) / 頭の 1 発の後にタム回し (スネアのフィルの代わり)
+        let k = m - 1;
+        match p.kime_kind {
+            super::Kime::Hits => {
+                b.put("kick", "kime", k, 1);
+                b.put("bass", "bass_kime", k, 1);
+                b.put("pad", "chord_kime", k, 1);
+            }
+            super::Kime::Rest(_) | super::Kime::Toms => {
+                b.put("kick", "hold_kime", k, 1);
+                b.put("bass", "bass_hold_kime", k, 1);
+                b.put("pad", "chord_hold_kime", k, 1);
+            }
+        }
+        if p.kime_kind == super::Kime::Toms {
+            super::form::cut(b, "snare", k, m);
+            toms(b, k);
+        }
     }
 }
 
@@ -1174,3 +1194,28 @@ pub(crate) const SPACE_BUSY: SpaceDef = SpaceDef {
     swap: 0.3,
     throw: 0.6,
 };
+
+/// キメの小節 `bar` のタム回し (ユーロビートの最後のサビの前。docs/genres/eurobeat.md 4 章): 2 拍目から 16 分で
+/// 高いタムから低いタムへ下りる。タムのトラックはこの型の曲だけ作る (リバーブは付けない。リバーブの本数を増やさない)
+fn toms(b: &mut Builder, bar: u32) {
+    if !b.has("toms") {
+        b.track(
+            "toms",
+            super::sound::drum(crate::synth::DrumKind::Tom, |d| {
+                (d.tune, d.decay, d.tone) = (-5.0, 0.8, 0.5)
+            }),
+            0.22,
+            0.0,
+            vec![crate::fx::FxSpec::Eq(crate::fx::Eq {
+                hp: 70.0,
+                ..Default::default()
+            })],
+            (Follow::None, 0),
+        );
+    }
+    b.notes(
+        "fill_tom_kime",
+        ".:4 8:16@90 8@80 8@95 8@85 5@95 5@85 5@100 5@90 3@100 3@95 1@110 1@120",
+    );
+    b.put("toms", "fill_tom_kime", bar, 1);
+}

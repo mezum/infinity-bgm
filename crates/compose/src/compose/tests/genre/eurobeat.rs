@@ -438,3 +438,81 @@ fn eurobeat_spec() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// ユーザーの回答 7 通目 (docs/genres/eurobeat.md 4 章、200 曲): 最後のサビの前のキメは 3 つの型 (3+3+2 の打ち込み・
+/// 全休止・タム回し) から曲ごとに選び、どれも出て偏りすぎない (どれも 2〜5 割)。全休止は最後の 1〜2 拍 (ドロップ直前の
+/// 全体の無音は最長 2 拍)、タム回しはその小節にスネアが無くタムが鳴る。`--nocapture` で値を出す
+#[test]
+fn eurobeat_answers() {
+    use crate::compose::Kime;
+    let n = 200;
+    let (mut kinds, mut bad) = ([0u32; 3], vec![]);
+    for seed in 1..=n {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let p = plan_for(Genre::Eurobeat.def(), seed, &Options::default());
+        let Some(k) = p.kime else { continue };
+        let on = |name: &str| {
+            stats::expand(&s, name)
+                .iter()
+                .any(|e| (e.beat / 4.0) as u32 + 1 == k)
+        };
+        let clip_at = |name: &str, clip: &str| {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == name)
+                .flat_map(|t| &t.clips)
+                .any(|c| c.param.is_none() && c.at.bar == k && c.clip == clip)
+        };
+        // キメの小節の入力ゲインを閉じている長さ (拍)
+        let closed: Vec<f64> = s
+            .tracks
+            .iter()
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.param.as_deref() == Some("input") && c.at.bar == k)
+            .filter(|c| c.clip != "gap_fill_cut")
+            .filter_map(|c| {
+                let pts = &s.clips[&c.clip].env.as_ref()?.0;
+                let a = pts.iter().find(|p| p.1 == 0.0)?.0;
+                let e = pts.iter().rfind(|p| p.1 == 0.0)?.0;
+                Some(e - a)
+            })
+            .collect();
+        let rest = closed.iter().copied().fold(0.0, f64::max);
+        match p.kime_kind {
+            Kime::Hits => {
+                kinds[0] += 1;
+                if !clip_at("kick", "kime") || !clip_at("pad", "chord_kime") || rest > 0.0 {
+                    bad.push(format!("{seed}: 3+3+2 の型"));
+                }
+            }
+            Kime::Rest(b) => {
+                kinds[1] += 1;
+                if !clip_at("kick", "hold_kime")
+                    || !(0.9..=2.0).contains(&rest)
+                    || rest > b as f64 + 1e-6
+                {
+                    bad.push(format!("{seed}: 全休止 {b} 拍 (閉じた長さ {rest})"));
+                }
+            }
+            Kime::Toms => {
+                kinds[2] += 1;
+                if !on("toms") || on("snare") || rest > 0.0 {
+                    bad.push(format!(
+                        "{seed}: タム回し {} {} {rest}",
+                        on("toms"),
+                        on("snare")
+                    ));
+                }
+            }
+        }
+    }
+    let all = kinds.iter().sum::<u32>();
+    println!("キメの型 (3+3+2・全休止・タム回し) {kinds:?} / {all}");
+    if kinds
+        .iter()
+        .any(|&c| !(0.2..=0.5).contains(&(c as f64 / all as f64)))
+    {
+        bad.push(format!("型の割合 {kinds:?} / {all}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

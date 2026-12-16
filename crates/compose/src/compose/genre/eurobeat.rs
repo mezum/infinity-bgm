@@ -55,7 +55,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         intro: (0.15, 0.6, 0.25),
         gap: 0.25,
         gap_fills: &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],
-        long_swell: false,
+        // キメの全休止 (1 拍) のフィルが 16 分のリバースシンバルにならないよう半拍以上 (docs/genres/eurobeat.md 4 章)
+        long_swell: true,
         dance: None,
         intros: &[
             (IntroKind::Standard, 0.5),

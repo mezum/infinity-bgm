@@ -1103,6 +1103,17 @@ fn stretch(v: &[String], k: u32, n: u32) -> Vec<String> {
     cycle(&s, n)
 }
 
+/// ユーロビートの最後のサビの前のキメの型 (docs/genres/eurobeat.md 4 章)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kime {
+    /// キック・ベース・パッドが 3+3+2 で同じ和音を打つ
+    Hits,
+    /// 頭で和音を伸ばし、最後の 1〜2 拍を全休止 (ドロップ前のギャップと同じ仕組み。最長 2 拍)
+    Rest(u8),
+    /// 頭で和音を伸ばし、2 拍目からタム回し
+    Toms,
+}
+
 pub(crate) struct Plan {
     genre: &'static GenreDef,
     seed: u64,
@@ -1119,6 +1130,8 @@ pub(crate) struct Plan {
     mods: Vec<harmony::Mod>,
     /// 全パートを止める「キメ」の小節 (ユーロビートの転調前)
     kime: Option<u32>,
+    /// キメの小節の型 (キメのある曲だけ意味を持つ)
+    kime_kind: Kime,
     /// 進行に入れた借用和音・変化和音の種類 (テストの集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     colors: Vec<&'static str>,
@@ -1404,14 +1417,33 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     // キメ (全休止) は転調するセクションの直前の 1 小節。転調そのものはセクションの頭 (8 小節の倍数 + 1 小節目) で行う
     // 転調しない曲も半分は最後のサビの直前にキメを入れる (ユーザーの仕様 2026-12-16 回答 6、docs/genres/eurobeat.md 3.2)。
     // 乱数は専用の系列 (ほかの選択を変えない)
+    let mut kr = Rng::new(seed, "euro-kime");
     let kime_at = match (genre.family, target) {
         (Family::Euro, Some(i)) => Some(i),
-        (Family::Euro, None) if Rng::new(seed, "euro-kime").chance(0.5) => {
+        (Family::Euro, None) if kr.chance(0.5) => {
             secs.iter().rposition(|s| s.part == Drop).filter(|&i| i > 0)
         }
         _ => None,
     };
     let kime = kime_at.map(|i| secs[i].at - 1);
+    // キメの型 (回答 7 通目、docs/genres/eurobeat.md 4 章): 全体で 3+3+2 の打ち込み 4・全休止 3・タム回し 3 の目安。
+    // 転調の直前の小節はベースを止めない (docs/harmony.md 7.6) ので、全休止は転調しない曲だけ: 転調する曲は打ち込み 6・
+    // タム回し 4、しない曲は打ち込み 2・全休止 6・タム回し 2 (キメのある曲は転調する曲としない曲がほぼ半々)。
+    // キメの無い曲では引かない (同じ系列の続き。ほかの選択は変えない)
+    // (一時転調の戻りがキメの次の小節に来る曲も転調する曲と同じ)
+    let modulates = kime_at.is_some_and(|i| keys.iter().any(|k| k.0 == i));
+    let kime_kind = match (kime, modulates) {
+        (None, _) => Kime::Hits,
+        (Some(_), true) => match kr.below(10) {
+            0..=5 => Kime::Hits,
+            _ => Kime::Toms,
+        },
+        (Some(_), false) => match kr.below(10) {
+            0..=1 => Kime::Hits,
+            2..=7 => Kime::Rest(*kr.pick(&[1, 2])),
+            _ => Kime::Toms,
+        },
+    };
     // 転調する小節: 常にセクションの頭 (前のセクションの最後の 1〜2 小節で予兆 → 新しい展開の頭で転調)。
     // 以前はダンス系の 16 小節のサビで 40% を 9 小節目 (サビの途中) にしていたが、中途半端な位置に聞こえるのでやめた。
     // 予兆の乱数の系列をずらさないため、その判定の分は引いておく
@@ -1686,6 +1718,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
         chords,
         mods,
         kime,
+        kime_kind,
         colors,
         hook_shape,
         build_kinds: builds.kinds(),
@@ -3862,6 +3895,10 @@ const PATTERNS: &[(&str, &str)] = &[
     ("kime", "x:4. x x:4"),
     ("bass_kime", "1:4. 1 1:4"),
     ("chord_kime", "[1 3 5]:4. [1 3 5] [1 3 5]:4"),
+    // 最後のサビの前のキメの別の型 (全休止・タム回し): 頭の 1 発で和音を伸ばす (全休止はギャップが最後の拍を閉じる)
+    ("hold_kime", "x:4 .:2."),
+    ("bass_hold_kime", "1:1"),
+    ("chord_hold_kime", "[1 3 5]:1"),
     // --- テクノ ---
     // パーカッション: 3/16 の周期のリム・タム / 8 分のライド (表を弱く)
     ("perc_techno", "x:16 . . x . . x . . x . . x . . ."),
