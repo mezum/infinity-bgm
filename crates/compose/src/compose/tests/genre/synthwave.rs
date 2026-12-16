@@ -176,3 +176,184 @@ fn synthwave_shape() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 本場との照合の指標 (docs/genres/synthwave.md。1 曲の値。ドロップ = サビ、フェイクは除く)
+#[derive(Debug, Default, Clone, Copy)]
+struct Src {
+    /// テンポ、曲の長さ (秒)、最初のサビまでの小節、転調のある曲
+    bpm: f64,
+    secs: f64,
+    intro: f64,
+    lift: f64,
+    /// ヴァースのうちキックが 1・3 拍型 (2・4 拍の頭に無い) の小節の割合、サビのうち 4 つ打ちの小節の割合
+    verse_13: f64,
+    drop_four: f64,
+    /// サビの 2・4 拍のスネア (clap のトラック) の小節の割合、ハットの発音位置 / 小節
+    snare24: f64,
+    hat_npb: f64,
+    /// サビのベースの音数 / 小節、1 小節の音程の種類、和音のベース音 (オクターブ違いを含む) の割合
+    bass_npb: f64,
+    bass_pcs_bar: f64,
+    bass_root: f64,
+    /// サビでアルペジオの鳴る小節の割合と発音位置 / 小節 (鳴る小節で)
+    arp_bars: f64,
+    arp_npb: f64,
+    /// サビで主題 (lead) の鳴る小節の割合、和音の数 / 小節 (曲全体)
+    lead_bars: f64,
+    chord_rate: f64,
+    /// タムのフィルのある曲、ヴァースのある曲
+    toms: f64,
+    verse: f64,
+}
+
+fn src_metrics(s: &crate::score::Score) -> Src {
+    use crate::score::SectionKind as K;
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut r = Src {
+        bpm: s.tempo[0].bpm,
+        secs: s.bars as f64 * 240.0 / s.tempo[0].bpm,
+        lift: (s.key.len() > 1) as u32 as f64,
+        ..Src::default()
+    };
+    r.intro = s
+        .sections
+        .iter()
+        .find(|x| x.kind == K::Drop)
+        .map_or(0, |x| x.at - 1) as f64;
+    r.verse = s.sections.iter().any(|x| x.kind == K::Verse) as u32 as f64;
+    r.toms = s
+        .tracks
+        .iter()
+        .any(|t| t.name == "toms" && !t.clips.is_empty()) as u32 as f64;
+    // 小節ごとの 16 分の発音位置
+    let per_bar = |name: &str| -> BTreeMap<u32, BTreeSet<u32>> {
+        let mut m: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+        for e in stats::expand(s, name) {
+            m.entry((e.beat / 4.0) as u32 + 1)
+                .or_default()
+                .insert(((e.beat % 4.0) * 4.0).round() as u32);
+        }
+        m
+    };
+    let (kick, clap, hat) = (per_bar("kick"), per_bar("clap"), per_bar("hat"));
+    let bars = |pick: &dyn Fn(&crate::score::Section) -> bool| -> Vec<u32> {
+        s.sections
+            .iter()
+            .filter(|x| pick(x))
+            .flat_map(|x| x.at..x.at + x.bars)
+            .collect()
+    };
+    let verse = bars(&|x| x.kind == K::Verse && !x.name.starts_with("quiet"));
+    let drop = bars(&|x| x.kind == K::Drop && !x.name.contains("fake"));
+    let frac = |v: &[u32], f: &dyn Fn(u32) -> bool| {
+        v.iter().filter(|&&b| f(b)).count() as f64 / v.len().max(1) as f64
+    };
+    let has = |m: &BTreeMap<u32, BTreeSet<u32>>, b: u32, p: u32| {
+        m.get(&b).is_some_and(|x| x.contains(&p))
+    };
+    r.verse_13 = frac(&verse, &|b| {
+        has(&kick, b, 0) && has(&kick, b, 8) && !has(&kick, b, 4) && !has(&kick, b, 12)
+    });
+    r.drop_four = frac(&drop, &|b| [0, 4, 8, 12].iter().all(|&p| has(&kick, b, p)));
+    r.snare24 = frac(&drop, &|b| has(&clap, b, 4) && has(&clap, b, 12));
+    let nd = drop.len().max(1) as f64;
+    r.hat_npb = drop
+        .iter()
+        .map(|b| hat.get(b).map_or(0, |x| x.len()))
+        .sum::<usize>() as f64
+        / nd;
+    let dset: BTreeSet<u32> = drop.iter().copied().collect();
+    let bar_of = |e: &stats::Ev| (e.beat / 4.0) as u32 + 1;
+    let bass: Vec<stats::Ev> = stats::expand(s, "bass")
+        .into_iter()
+        .filter(|e| dset.contains(&bar_of(e)))
+        .collect();
+    r.bass_npb = bass.len() as f64 / nd;
+    let mut pcs: BTreeMap<u32, BTreeSet<i32>> = BTreeMap::new();
+    for e in &bass {
+        pcs.entry(bar_of(e))
+            .or_default()
+            .insert(e.midi.rem_euclid(12));
+    }
+    r.bass_pcs_bar = pcs.values().map(|x| x.len()).sum::<usize>() as f64 / pcs.len().max(1) as f64;
+    // その小節の和音のベース音 (小節に 2 つあるときはどちらか)
+    let line = stats::bass_line(s);
+    r.bass_root = bass
+        .iter()
+        .filter(|e| {
+            line.iter()
+                .filter(|c| c.bar == bar_of(e))
+                .any(|c| c.midi.rem_euclid(12) == e.midi.rem_euclid(12))
+        })
+        .count() as f64
+        / bass.len().max(1) as f64;
+    let arp = per_bar("arp");
+    r.arp_bars = frac(&drop, &|b| arp.contains_key(&b));
+    let ab: Vec<usize> = drop
+        .iter()
+        .filter_map(|b| arp.get(b).map(|x| x.len()))
+        .collect();
+    r.arp_npb = ab.iter().sum::<usize>() as f64 / ab.len().max(1) as f64;
+    let lead = per_bar("lead");
+    r.lead_bars = frac(&drop, &|b| lead.contains_key(&b));
+    r.chord_rate = line.len() as f64 / s.bars as f64;
+    r
+}
+
+/// 本場との照合 (30 曲。docs/genres/synthwave.md の照合の章): 出典どおりの点を固定する。テンポは 80〜118 の帯の中、
+/// ヴァースのキックは 1・3 拍・サビは 4 つ打ち (出典は両方を挙げる)、サビの 2・4 拍のスネア、8 分以上のハット、
+/// サビのベースは和音のベース音 (オクターブ違いを含む) の 8 分 / 16 分の連打、アルペジオがサビの大半で鳴る、
+/// 1 小節 1 和音前後、タムのフィル、歌もの型 (ヴァースがある)。`--nocapture` で値と旋法を出す (参考に deep-house も)
+#[test]
+fn synthwave_source() {
+    let n = 30;
+    let mut sums = vec![];
+    for g in [Genre::Synthwave, Genre::DeepHouse] {
+        let mut m = Src::default();
+        let mut scales = std::collections::BTreeMap::new();
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let x = src_metrics(&s);
+            for (a, b) in [
+                (&mut m.bpm, x.bpm),
+                (&mut m.secs, x.secs),
+                (&mut m.intro, x.intro),
+                (&mut m.lift, x.lift),
+                (&mut m.verse_13, x.verse_13),
+                (&mut m.drop_four, x.drop_four),
+                (&mut m.snare24, x.snare24),
+                (&mut m.hat_npb, x.hat_npb),
+                (&mut m.bass_npb, x.bass_npb),
+                (&mut m.bass_pcs_bar, x.bass_pcs_bar),
+                (&mut m.bass_root, x.bass_root),
+                (&mut m.arp_bars, x.arp_bars),
+                (&mut m.arp_npb, x.arp_npb),
+                (&mut m.lead_bars, x.lead_bars),
+                (&mut m.chord_rate, x.chord_rate),
+                (&mut m.toms, x.toms),
+                (&mut m.verse, x.verse),
+            ] {
+                *a += b / n as f64;
+            }
+        }
+        println!("{g:?}: {m:?} 旋法 {scales:?}");
+        sums.push(m);
+    }
+    let t = sums[0];
+    let checks = [
+        ("テンポ", (100.0..=118.0).contains(&t.bpm)),
+        ("ヴァースのキック 1・3 拍", t.verse_13 >= 0.9),
+        ("サビの 4 つ打ち", t.drop_four >= 0.9),
+        ("2・4 拍のスネア", t.snare24 >= 0.95),
+        ("ハット 8 分以上", t.hat_npb >= 8.0),
+        ("ベースの連打", t.bass_npb >= 8.0 && t.bass_pcs_bar <= 1.3),
+        ("ベースは和音のベース音", t.bass_root >= 0.9),
+        ("アルペジオ", t.arp_bars >= 0.5),
+        ("1 小節 1 和音前後", (0.6..=1.4).contains(&t.chord_rate)),
+        ("タムのフィル", t.toms >= 0.6),
+        ("ヴァースのある曲", t.verse >= 0.9),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {t:?}");
+}
