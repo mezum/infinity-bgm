@@ -359,7 +359,10 @@ fn deep_house_answers() {
         .collect();
     println!("サブ寄りのベース {sub_songs} 曲、ドロップの 16 分の位置ごとの音 / 小節: {per_bar:?}");
     for (k, (c, b)) in &stab {
-        println!("スタブ {k}: {:.2} 発 / 小節 ({b} 小節)", *c as f64 / *b as f64);
+        println!(
+            "スタブ {k}: {:.2} 発 / 小節 ({b} 小節)",
+            *c as f64 / *b as f64
+        );
     }
     let sw = |f: fn(f64, f64) -> f64| swing.iter().copied().fold(swing[0], f);
     println!(
@@ -379,7 +382,9 @@ fn deep_house_answers() {
     let (c, b) = stab.values().fold((0, 0), |s, v| (s.0 + v.0, s.1 + v.1));
     let avg = c as f64 / b as f64;
     if !(1.0..=2.5).contains(&avg)
-        || stab.values().any(|v| !(1.0..=3.0).contains(&(v.0 as f64 / v.1 as f64)))
+        || stab
+            .values()
+            .any(|v| !(1.0..=3.0).contains(&(v.0 as f64 / v.1 as f64)))
     {
         bad.push(format!("スタブ {stab:?}"));
     }

@@ -258,7 +258,8 @@ fn peak_break(s: &crate::score::Score) -> Option<(u32, u32)> {
     // 無音のゴーストキック (kick_sc) は数えない
     let (a, e) = ((v.at - 1) as f64 * 4.0, (v.at + v.bars - 1) as f64 * 4.0);
     let kick = stats::expand(s, "kick");
-    (v.kind == K::Break && !kick.iter().any(|k| k.beat >= a && k.beat < e)).then_some((v.at, v.bars))
+    (v.kind == K::Break && !kick.iter().any(|k| k.beat >= a && k.beat < e))
+        .then_some((v.at, v.bars))
 }
 
 /// ドロップの中で、次の小節で和音の根音が変わる小節の数と、そのうち小節の最後のベースの音が、その小節の最低音より 5 度以上
@@ -321,7 +322,11 @@ fn proghouse_answers() {
             *lens.entry(b).or_default() += 1;
             // ブレイクで主題 (鍵盤か主旋律) とプラックのコードが鳴る
             let (a, e) = ((at - 1) as f64 * 4.0, (at + b - 1) as f64 * 4.0);
-            let has = |t: &str| stats::expand(&s, t).iter().any(|v| v.beat >= a && v.beat < e);
+            let has = |t: &str| {
+                stats::expand(&s, t)
+                    .iter()
+                    .any(|v| v.beat >= a && v.beat < e)
+            };
             theme += (has("keys") || has("lead")) as u32;
             pluck += has("chords") as u32;
         }

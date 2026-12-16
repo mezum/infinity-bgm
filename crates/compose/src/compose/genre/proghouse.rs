@@ -12,13 +12,13 @@ use super::{
     Hooks, IntroKind, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc, Plan, ProgDef,
     RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, Voice, lead_layers,
 };
+use crate::compose::Rng;
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
+use crate::compose::rhythm::{BASS, next_root};
 use crate::compose::sound::{adsr, rave_orch, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
-use crate::compose::Rng;
-use crate::compose::rhythm::{BASS, next_root};
-use crate::score::{Instrument, Placement, Pos};
 use crate::score::Scale::{self, *};
+use crate::score::{Instrument, Placement, Pos};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
