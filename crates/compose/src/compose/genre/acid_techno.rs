@@ -15,6 +15,7 @@ use super::{
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{acid, duck, fx, sidechain, step};
+use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -280,6 +281,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -884,3 +886,9 @@ fn drop_line(b: &mut Builder, p: &Plan) {
         );
     }
 }
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 控えめの土台 (`SPACE_CALM`)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[(Part::Outro, 0.1)],
+    ..SPACE_CALM
+};

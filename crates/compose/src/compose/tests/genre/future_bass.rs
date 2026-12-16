@@ -105,7 +105,7 @@ fn future_bass_shape() {
         rolls += hat
             .clips
             .iter()
-            .filter(|c| c.param.is_none() && c.clip.starts_with("roll_"))
+            .filter(|c| c.param.is_none() && c.clip.starts_with("fbr_"))
             .count();
     }
     if rolls < 20 {
@@ -585,5 +585,422 @@ fn future_bass_drop_rhythm() {
             f.mono()
         ));
     }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ドラムのトラックの発音 (拍。曲頭 = 0) とベロシティ
+fn drum_hits(s: &crate::score::Score, track: &str) -> Vec<(f64, u8)> {
+    use crate::score::Token;
+    let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for pl in t.clips.iter().filter(|c| c.param.is_none()) {
+        let Some(clip) = s.clips.get(&pl.clip) else {
+            continue;
+        };
+        let Some(seq) = &clip.notes else { continue };
+        let body = clip.body_len();
+        let t0 = (pl.at.bar - 1) as f64 * 4.0 + pl.at.beat - 1.0 - clip.pickup;
+        for k in 0..pl.loops {
+            let mut x = t0 + k as f64 * body;
+            for tok in &seq.0 {
+                match tok {
+                    Token::Note { dur, vel, .. } => {
+                        out.push((x, vel.unwrap_or(crate::score::DEFAULT_VEL)));
+                        x += dur;
+                    }
+                    Token::Rest { dur } => x += dur,
+                    Token::Bar => {}
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+/// 和音のトラックを沈める (サイドチェイン・ダッキングの) 検出元のトラック名
+fn chord_duckers(s: &crate::score::Score) -> Vec<String> {
+    use crate::fx::FxSpec;
+    let t = s.tracks.iter().find(|t| t.name == "chords").unwrap();
+    t.fx.iter()
+        .filter_map(|f| match f {
+            FxSpec::Comp(c) if !c.source.is_empty() => Some(c.source.clone()),
+            FxSpec::Duck(d) => Some(d.source.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// ユーザーの仕様 (docs/future-bass.md 12 章) の項目を数える。セクションの小節 (16 分 × 16) ごとに集める
+#[derive(Default, Debug)]
+struct Spec {
+    /// ドロップの小節数
+    bars: usize,
+    /// キックが 1 拍目にある小節 / ステップ 7〜8 / ステップ 11 / ステップ 14〜16 にある小節 / 裏拍のキックがある小節
+    k1: usize,
+    k78: usize,
+    k11: usize,
+    k1416: usize,
+    ksync: usize,
+    /// キックの連打 (16 分以下の間隔で 3 つ以上) がある小節: ドロップの中 / ドロップの直前の小節の数と全体
+    kfill: usize,
+    kfill_pre: (usize, usize),
+    /// 1 小節のキックの型 (16 文字) の種類
+    kpats: std::collections::BTreeSet<String>,
+    /// クラップの発音の 16 分の位置
+    clap_pos: [usize; 16],
+    /// 3 拍目でクラップとスネアが重なる小節
+    layer: usize,
+    /// 後半 (ステップ 12〜16) に弱いスネア・リムがある小節
+    ghost: usize,
+    /// ハット (クローズ) が 16 分の裏 (奇数のステップ) で鳴る小節、16 分より細かい (32 分・3 連) 発音がある小節
+    hat16: usize,
+    hat_fine: usize,
+    /// ハット (クローズ・オープン) の発音が無い 16 分の数、1 小節の最長の連続の合計
+    hat_rest: usize,
+    hat_run: usize,
+    /// ハットの発音の数 (ドロップ / ビルド) とビルドの小節数
+    hat_n: usize,
+    build_hat: (usize, usize),
+    /// オープンハットの発音の数
+    ohat: usize,
+    /// パーカッションの発音の数と、そのうち 16 分の裏 (奇数のステップ)
+    perc: (usize, usize),
+    /// ハットのベロシティ (和・二乗和・数)
+    vel: (f64, f64, usize),
+    /// キックとクラップの発音の数と、そのうち和音を沈める (検出元の) もの
+    dips: (usize, usize),
+    /// 沈む位置 (キック・クラップ) の間が 4 (16 分) 以下の組がある小節 (1 拍に 2 回)、沈む位置の型の種類
+    dip2: usize,
+    dpats: std::collections::BTreeSet<String>,
+    /// 和音が鳴っていない 16 分 / 和音とベースが両方鳴っていない 16 分 / 全体
+    crest: usize,
+    both: usize,
+    n16: usize,
+    /// 1 拍目に和音の発音がある小節
+    c1: usize,
+    /// 主旋律の発音の数と、そのうちキック・クラップと同じ 16 分
+    lead: (usize, usize),
+    /// 1 拍目の頭以外の主旋律の発音の数と、そのうちキック・クラップと同じ 16 分
+    lead_off: (usize, usize),
+    /// テンポ (最小, 最大)
+    bpm: (f64, f64),
+}
+
+impl Spec {
+    fn add(&mut self, s: &crate::score::Score) {
+        let bpm = s.tempo[0].bpm;
+        if self.bpm == (0.0, 0.0) {
+            self.bpm = (bpm, bpm);
+        }
+        self.bpm = (self.bpm.0.min(bpm), self.bpm.1.max(bpm));
+        let kick = drum_hits(s, "kick");
+        let mut pre = kick.clone();
+        pre.extend(drum_hits(s, "gap_kick"));
+        pre.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let clap = drum_hits(s, "clap");
+        let snare = drum_hits(s, "snare");
+        let hat = drum_hits(s, "hat");
+        let ohat = drum_hits(s, "ohat");
+        let perc = drum_hits(s, "perc");
+        let chords = crate::compose::stats::expand(s, "chords");
+        let bass = crate::compose::stats::expand(s, "bass");
+        let lead = crate::compose::stats::expand(s, "lead");
+        let duck = chord_duckers(s);
+        let eps = 1e-6;
+        let pos = |h: &[(f64, u8)], a: f64| -> Vec<(f64, u8)> {
+            h.iter()
+                .filter(|x| x.0 >= a - eps && x.0 < a + 4.0 - eps)
+                .map(|x| ((x.0 - a) * 4.0, x.1))
+                .collect()
+        };
+        let pat = |v: &[(f64, u8)]| -> String {
+            (0..16)
+                .map(|i| {
+                    if v.iter().any(|x| (x.0 - i as f64).abs() < eps) {
+                        'x'
+                    } else {
+                        '.'
+                    }
+                })
+                .collect()
+        };
+        let fill = |v: &[(f64, u8)]| {
+            v.windows(3)
+                .any(|w| w[1].0 - w[0].0 <= 1.0 + eps && w[2].0 - w[1].0 <= 1.0 + eps)
+        };
+        for (i, x) in s.sections.iter().enumerate() {
+            let next_drop = s
+                .sections
+                .get(i + 1)
+                .is_some_and(|y| y.kind == K::Drop && !y.name.contains("fake"));
+            if next_drop {
+                let a = (x.at + x.bars - 2) as f64 * 4.0;
+                self.kfill_pre.1 += 1;
+                self.kfill_pre.0 += fill(&pos(&pre, a)) as usize;
+            }
+            if x.kind == K::Build {
+                for b in 0..x.bars {
+                    let a = (x.at + b - 1) as f64 * 4.0;
+                    self.build_hat.0 += pos(&hat, a).len() + pos(&ohat, a).len();
+                    self.build_hat.1 += 1;
+                }
+            }
+            if x.kind != K::Drop || x.name.contains("fake") {
+                continue;
+            }
+            for b in 0..x.bars {
+                let a = (x.at + b - 1) as f64 * 4.0;
+                self.bars += 1;
+                let k = pos(&kick, a);
+                let has = |v: &[(f64, u8)], r: std::ops::Range<usize>| {
+                    v.iter().any(|x| r.contains(&(x.0.round() as usize)))
+                };
+                self.k1 += has(&k, 0..1) as usize;
+                self.k78 += has(&k, 6..8) as usize;
+                self.k11 += has(&k, 10..11) as usize;
+                self.k1416 += has(&k, 13..16) as usize;
+                self.ksync += k
+                    .iter()
+                    .any(|x| !(x.0.round() as usize).is_multiple_of(4) && x.0 > eps)
+                    as usize;
+                self.kfill += fill(&k) as usize;
+                self.kpats.insert(pat(&k));
+                let c = pos(&clap, a);
+                for h in &c {
+                    if (h.0 - h.0.round()).abs() < eps {
+                        self.clap_pos[h.0.round() as usize % 16] += 1;
+                    }
+                }
+                let sn = pos(&snare, a);
+                let at8 = |v: &[(f64, u8)]| v.iter().any(|x| (x.0 - 8.0).abs() < eps);
+                self.layer += (at8(&c) && at8(&sn)) as usize;
+                let pc = pos(&perc, a);
+                self.ghost += sn.iter().chain(&pc).any(|x| x.0 >= 11.0 - eps && x.1 <= 80) as usize;
+                let h = pos(&hat, a);
+                let o = pos(&ohat, a);
+                self.hat16 += h
+                    .iter()
+                    .any(|x| (x.0 - x.0.round()).abs() < eps && x.0.round() as usize % 2 == 1)
+                    as usize;
+                self.hat_fine += h.iter().any(|x| (x.0 - x.0.round()).abs() > eps) as usize;
+                let mut run = 0;
+                let mut best = 0;
+                for j in 0..16 {
+                    let any = h
+                        .iter()
+                        .chain(&o)
+                        .any(|x| x.0 >= j as f64 - eps && x.0 < j as f64 + 1.0 - eps);
+                    if any {
+                        run = 0;
+                    } else {
+                        run += 1;
+                        best = best.max(run);
+                        self.hat_rest += 1;
+                    }
+                }
+                self.hat_run += best;
+                self.hat_n += h.len() + o.len();
+                self.ohat += o.len();
+                self.perc.0 += pc.len();
+                self.perc.1 += pc
+                    .iter()
+                    .filter(|x| (x.0 - x.0.round()).abs() < eps && x.0.round() as usize % 2 == 1)
+                    .count();
+                for x in &h {
+                    let v = x.1 as f64;
+                    self.vel.0 += v;
+                    self.vel.1 += v * v;
+                    self.vel.2 += 1;
+                }
+                self.dips.0 += k.len() + c.len();
+                self.dips.1 += if duck.iter().any(|d| d == "kick") {
+                    k.len()
+                } else {
+                    0
+                } + if duck.iter().any(|d| d == "clap") {
+                    c.len()
+                } else {
+                    0
+                };
+                let mut d: Vec<f64> = vec![];
+                if duck.iter().any(|d| d == "kick") {
+                    d.extend(k.iter().map(|x| x.0));
+                }
+                if duck.iter().any(|d| d == "clap") {
+                    d.extend(c.iter().map(|x| x.0));
+                }
+                d.sort_by(f64::total_cmp);
+                self.dip2 += d.windows(2).any(|w| w[1] - w[0] <= 2.0 + eps) as usize;
+                self.dpats
+                    .insert(pat(&d.iter().map(|&x| (x, 0)).collect::<Vec<_>>()));
+                let sounding = |ev: &[crate::compose::stats::Ev], t: f64| {
+                    ev.iter()
+                        .any(|e| e.beat <= t + eps && t + eps < e.beat + e.dur)
+                };
+                for j in 0..16 {
+                    let t = a + j as f64 * 0.25;
+                    let cs = sounding(&chords, t);
+                    self.crest += !cs as usize;
+                    self.both += (!cs && !sounding(&bass, t)) as usize;
+                    self.n16 += 1;
+                }
+                self.c1 += chords.iter().any(|e| (e.beat - a).abs() < eps) as usize;
+                let drums: Vec<f64> = k.iter().chain(&c).map(|x| x.0).collect();
+                for m in lead
+                    .iter()
+                    .filter(|m| m.beat >= a - eps && m.beat < a + 4.0 - eps)
+                {
+                    let p = (m.beat - a) * 4.0;
+                    let hit = drums.iter().any(|&d| (d - p).abs() < 0.5) as usize;
+                    self.lead.0 += 1;
+                    self.lead.1 += hit;
+                    // 1 拍目 (仕様で和音の発音とキックが重なる所) を除く
+                    if p > 0.5 {
+                        self.lead_off.0 += 1;
+                        self.lead_off.1 += hit;
+                    }
+                }
+            }
+        }
+    }
+
+    fn report(&self) -> String {
+        let n = self.bars.max(1) as f64;
+        let r = |x: usize| x as f64 / n;
+        let vm = self.vel.0 / self.vel.2.max(1) as f64;
+        let vs = (self.vel.1 / self.vel.2.max(1) as f64 - vm * vm)
+            .max(0.0)
+            .sqrt();
+        let drop_hat = self.hat_n as f64 / n;
+        let build_hat = self.build_hat.0 as f64 / self.build_hat.1.max(1) as f64;
+        format!(
+            "ドロップ {} 小節、BPM {:.0}〜{:.0}\n\
+             キック 1 拍目 {:.2} / ステップ 7〜8 {:.2} / 11 {:.2} / 14〜16 {:.2} / 裏拍のどれか {:.2}、型 {} 種、連打の小節 {:.2}、ドロップ直前の連打 {}/{}\n\
+             クラップの位置 {:?}、3 拍目の重ね {:.2}、後半のゴースト {:.2}\n\
+             ハット: 16 分の裏 {:.2}、32 分・3 連 {:.2}、休符の 16 分 {:.2}、1 小節の最長の休符 {:.2}、オープン {:.2}/小節、密度 ビルド {:.1} / ドロップ {:.1} (比 {:.2})\n\
+             パーカッション {:.2}/小節、16 分の裏 {:.2}、ハットのベロシティ 平均 {:.0} 標準偏差 {:.1}\n\
+             沈む: キック・クラップのうち {:.2}、1 拍に 2 回の小節 {:.2}、型 {} 種\n\
+             和音の休符 {:.2}、和音とベースが両方止まる {:.2}、1 拍目の和音 {:.2}、主旋律の発音がキック・クラップと重なる {:.2} (1 拍目の頭を除くと {:.2})",
+            self.bars,
+            self.bpm.0,
+            self.bpm.1,
+            r(self.k1),
+            r(self.k78),
+            r(self.k11),
+            r(self.k1416),
+            r(self.ksync),
+            self.kpats.len(),
+            r(self.kfill),
+            self.kfill_pre.0,
+            self.kfill_pre.1,
+            self.clap_pos,
+            r(self.layer),
+            r(self.ghost),
+            r(self.hat16),
+            r(self.hat_fine),
+            self.hat_rest as f64 / self.n16.max(1) as f64,
+            r(self.hat_run),
+            r(self.ohat),
+            build_hat,
+            drop_hat,
+            build_hat / drop_hat.max(1e-9),
+            r(self.perc.0),
+            self.perc.1 as f64 / self.perc.0.max(1) as f64,
+            vm,
+            vs,
+            self.dips.1 as f64 / self.dips.0.max(1) as f64,
+            r(self.dip2),
+            self.dpats.len(),
+            self.crest as f64 / self.n16.max(1) as f64,
+            self.both as f64 / self.n16.max(1) as f64,
+            r(self.c1),
+            self.lead.1 as f64 / self.lead.0.max(1) as f64,
+            self.lead_off.1 as f64 / self.lead_off.0.max(1) as f64,
+        )
+    }
+}
+
+/// ユーザーの仕様 (docs/genres/future-bass.md 12 章) の照合 (seed 1〜30 のドロップ、`--nocapture` で値を出す。表は 13 章):
+/// キックは 1 拍目と裏拍 (ステップ 7〜8 が 4 割以上・14〜16 が 5 割以上)、区切りの連打があり、ドロップ直前の 7 割以上で連打。
+/// クラップは 3 拍目の頭だけで、スネアと重なり、後半に弱いゴースト。ハットは 16 分の裏・32 分 / 3 連があり、休符の 16 分が
+/// 3〜6 割・1 小節の最長の休符が平均 2 以上、ベロシティの標準偏差 10 以上。オープンハットは短く (減衰 0.3 以下)。パーカッションは
+/// 16 分の裏。和音はキックとクラップの両方で沈み、1 拍に 2 回沈む小節が半分以上。和音とベースが両方止まる 16 分が 1 割以上。
+/// 1 拍目に和音の発音。主旋律の発音 (1 拍目の頭を除く) がキック・クラップと重なるのは 15 % 以下。ビルドのハットはドロップの
+/// 1.15 倍以上。130〜170 BPM
+#[test]
+fn future_bass_spec() {
+    let mut x = Spec::default();
+    let mut ohat = 0.0f32;
+    for seed in 1..=30 {
+        let s = generate(Genre::FutureBass, seed, &Options::default());
+        if let Some(crate::score::Instrument::Drum(d)) =
+            s.tracks.iter().find(|t| t.name == "ohat").map(|t| &t.inst)
+        {
+            ohat = ohat.max(d.decay);
+        }
+        x.add(&s);
+    }
+    println!("{}\nオープンハットの減衰 {ohat:.2}", x.report());
+    let n = x.bars.max(1) as f64;
+    let r = |v: usize| v as f64 / n;
+    let n16 = x.n16.max(1) as f64;
+    let mut bad = vec![];
+    let mut want = |ok: bool, what: &str| {
+        if !ok {
+            bad.push(what.to_string());
+        }
+    };
+    want(r(x.k1) >= 0.95, "キックの 1 拍目");
+    want(
+        r(x.k78) >= 0.4 && r(x.k1416) >= 0.5 && r(x.ksync) >= 0.95,
+        "裏拍のキック",
+    );
+    want(r(x.kfill) >= 0.03, "区切りのキックの連打");
+    want(
+        x.kfill_pre.0 as f64 >= 0.7 * x.kfill_pre.1 as f64,
+        "ドロップ直前のキックの連打",
+    );
+    let claps: usize = x.clap_pos.iter().sum();
+    want(
+        x.clap_pos[8] as f64 >= 0.95 * claps as f64,
+        "クラップの位置",
+    );
+    want(r(x.layer) >= 0.9, "スネアとクラップの重ね");
+    want(r(x.ghost) >= 0.9, "後半のゴースト");
+    want(
+        r(x.hat16) >= 0.9 && r(x.hat_fine) >= 0.3,
+        "ハットの 16 分・32 分・3 連",
+    );
+    let rest = x.hat_rest as f64 / n16;
+    want(
+        (0.3..=0.6).contains(&rest) && r(x.hat_run) >= 2.0,
+        "ハットの休符",
+    );
+    want(ohat <= 0.3 && r(x.ohat) >= 0.9, "短いオープンハット");
+    want(
+        x.perc.1 as f64 >= 0.9 * x.perc.0 as f64,
+        "パーカッションの 16 分の裏",
+    );
+    let vm = x.vel.0 / x.vel.2.max(1) as f64;
+    want(
+        (x.vel.1 / x.vel.2.max(1) as f64 - vm * vm).sqrt() >= 10.0,
+        "ハットのベロシティの変化",
+    );
+    want(
+        x.dips.1 >= x.dips.0 && r(x.dip2) >= 0.5,
+        "キック・スネアで沈む",
+    );
+    want(x.both as f64 / n16 >= 0.1, "和音とベースが止まる");
+    want(r(x.c1) >= 0.95, "1 拍目の和音");
+    want(
+        (x.lead_off.1 as f64) <= 0.15 * x.lead_off.0 as f64,
+        "主旋律とキック・スネアの重なり",
+    );
+    let hat_ratio = x.build_hat.0 as f64 / x.build_hat.1.max(1) as f64 / (x.hat_n as f64 / n);
+    want(hat_ratio >= 1.15, "ビルドの刻み");
+    want(x.bpm.0 >= 130.0 && x.bpm.1 <= 170.0, "BPM");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

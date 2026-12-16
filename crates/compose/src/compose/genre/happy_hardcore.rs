@@ -1,14 +1,17 @@
 //! ジャンル happy-hardcore (Happy Hardcore) の値 (登録簿の項目。docs/genres/happy-hardcore.md)
 //!
 //! 166〜176 BPM の歪んだ 4 つ打ち (キット hardcore) + 裏のオープンハット。長調 8 割の歌もの (song) で、ヴァースと
-//! ブレイクはピアノ (8 分・16 分のスタブ、ブレイクは主題)、サビは明るいリード (saw / 矩形 / フーバー) の下で
-//! ピアノのスタブとスーパーソーの 8 分裏のスタブを重ねる。ベースは 8 分裏の明るい矩形 / saw。曲の 7 割で、ヴァースとサビの
-//! 4 つ打ちの上にブレイクビーツの層 (`brk`) を重ねる (90 年代中ごろの決め手。docs/genres/happy-hardcore.md 11 章)。
+//! ブレイクはピアノ (跳ねるスタブ + つなぎの短いパッセージの 2 小節のリフ、ブレイクは主題)、サビは明るいリード
+//! (saw / 矩形 / フーバー) の下で、トップノートを上げたピアノのリフとスーパーソーの 8 分裏のスタブを重ねる。ベースは
+//! 8 分裏の明るい矩形 / saw。90 年代後半 (4 つ打ち中心) の型: ブレイクビーツは曲の 3 割だけ、ヴァース (助走) と
+//! サビの前のフィルに置き、サビは 4 つ打ちだけで突き抜ける。イントロ・ブレイク・フィルにレイヴのスタブのアクセント
+//! (docs/genres/happy-hardcore.md 12 章、ユーザーの仕様)。90 年代前半 (ブレイクビーツ中心) は breakbeat-hardcore、
+//! 2000 年代 (スーパーソー) は uk-hardcore。
 //! jcore (FM の音色・キックをブレイクビーツの型に替える) とは、音色 (ピアノ + ノコギリ波、fm4 を使わない)・ドラム (キックは
 //! 4 つ打ちのまま)・調で分ける。
 //!
-//! ハードコア系の共通の部品 (UK hardcore・hard techno・gabber が借りる): フーバー `Preset::HardHoover`、スーパーソーのスタブ
-//! `Preset::HardSawStab`、ピアノのスタブの型 [`PIANO_STABS`]、キット `DrumKit::Hardcore` (gabber の変種)
+//! ハードコア系の共通の部品 (UK hardcore・hard techno・gabber・breakbeat-hardcore が借りる): フーバー `Preset::HardHoover`、
+//! スーパーソーのスタブ `Preset::HardSawStab`、ピアノのリフ [`PIANO_RIFFS`]、キット `DrumKit::Hardcore` (gabber の変種)
 
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
@@ -119,8 +122,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         accents: &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
         drums: Some([HAT16, HAT8, CLAP, OFF, &["perc_trance", "perc_trance2"]]),
         setup_bass: "bass_off16",
-        // ピアノのスタブ (裏打ち / 16 分のロール / 3+3+2)
-        chords: &["hh_pno_off", "hh_pno_roll", "hh_pno_332"],
+        // ピアノのリフ (8 分裏 / 16 分のロール / 3+3+2) の 1 小節目 (ヴァース・サビは [`riff`] が 4 小節の組で置く)
+        chords: &["hh_pno_off_a", "hh_pno_roll_a", "hh_pno_332_a"],
         arp: &["arp_updown", "arp_up"],
         perc: &["perc_trance"],
         intro_bass: &[("bass_off16", 0.6), ("bass_gallop16", 0.4)],
@@ -158,16 +161,17 @@ pub(super) const DEF: GenreDef = GenreDef {
         sus_seven: false,
     },
     progs: ProgDef {
-        // I–V–vi–IV、vi–IV–I–V、I–vi–IV–V、IV–V–iii–vi (docs/new_genres.md N3.3)
+        // I–V–vi–IV、vi–IV–I–V、I–vi–IV–V、IV–V–iii–vi (docs/new_genres.md N3.3)。答えは最後の小節だけ変える
+        // (ターンアラウンド。ユーザーの仕様 2: 8・16 小節ごとに、進行の最後の小節だけ解決の仕方を変える)
         major: &[
-            ("1 | 5 | 6 | 4", "1 | 5 | 4 | 5"),
-            ("6 | 4 | 1 | 5", "6 | 4 | 5 | 1"),
-            ("1 | 6 | 4 | 5", "1 | 6 | 4 5 | 1"),
-            ("4 | 5 | 3 | 6", "4 | 5 | 1 | 1"),
+            ("1 | 5 | 6 | 4", "1 | 5 | 6 | 4 5"),
+            ("6 | 4 | 1 | 5", "6 | 4 | 1 | 4 5"),
+            ("1 | 6 | 4 | 5", "1 | 6 | 4 | 4 5"),
+            ("4 | 5 | 3 | 6", "4 | 5 | 3 | 5"),
         ],
         minor: &[
-            ("6 | 7 | 1 | 1", "6 | 7 | 5(maj) | 1"),
-            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
+            ("6 | 7 | 1 | 1", "6 | 7 | 1 | 5(maj)"),
+            ("1 | 6 | 3 | 7", "1 | 6 | 3 | 5(maj)"),
         ],
         phrygian: None,
         mixolydian: None,
@@ -263,9 +267,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     hooks: Hooks {
         tracks: Some(tracks),
-        rework: Some(breakbeat),
+        rework: Some(rework),
         arranged: None,
-        mixed: None,
+        mixed: Some(passages),
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
@@ -273,25 +277,15 @@ pub(super) const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
-    // ピアノのスタブ: ヴァースは元の型 / 8 分裏 + 押し / 付点、サビは元の型 / 付点 / 8 分裏、ブレイクはストライドか分散。
-    // 食い (先取り) を多めに
+    // ピアノ: ヴァース・サビはリフ (2 小節のループ + 4 小節目の変化 + 最後の小節のターンアラウンド) のまま作り直さない
+    // (合いの手・食いも入れない。ループの形を崩すため)。ブレイクはストライドか分散
     backing: Some(&super::BackingDef {
-        verse: &[
-            ((super::SAME, super::Block), 0.5),
-            (("offpush", super::Block), 0.3),
-            (("eighth", super::Spread), 0.2),
-        ],
-        drop: &[
-            ((super::SAME, super::Block), 0.5),
-            (("dot8", super::Block), 0.25),
-            (("off8", super::Block), 0.25),
-        ],
+        verse: &[((super::SAME, super::Block), 1.0)],
+        drop: &[((super::SAME, super::Block), 1.0)],
         brk: &[
             (("stride", super::Stride), 0.5),
             (("eighth", super::Spread), 0.5),
         ],
-        answer: 0.2,
-        anticipate: 0.35,
         arp: &[(("updown", 16), 0.4), (("up", 16), 0.3), (("oct", 16), 0.3)],
         ..super::BackingDef::DEFAULT
     }),
@@ -348,10 +342,10 @@ static HAPPY: Style = Style {
     motion: M::Chord,
 };
 
-/// ヴァース: ピアノのスタブを頭から、パッドを薄く。後半に (16 小節のヴァースだけ) アルペジオ
-fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+/// ヴァース: ピアノのリフを頭から、パッドを薄く。後半に (16 小節のヴァースだけ) アルペジオ
+pub(super) fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     let (a, n, e) = (s.at, s.bars, s.end());
-    b.put("chords", p.kit.chords, a, n);
+    riff(b, p, a, n);
     b.put("pad", "pad", a, n);
     b.hold("pad", "filter.cutoff", a, 1500.0);
     if n > 8 {
@@ -360,10 +354,11 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     }
 }
 
-/// サビ: ピアノのスタブとスーパーソーの 8 分裏のスタブを頭から、アルペジオは後半から (山のブロックがあればそこ。最後は頭から)
-fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
+/// サビ: ピアノのリフ (パッセージは 1 オクターブ上) とスーパーソーの 8 分裏のスタブ (`stab`) を頭から、アルペジオは後半から
+/// (山のブロックがあればそこ。最後は頭から)
+pub(super) fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let (a, n, e) = (s.at, s.bars, s.end());
-    b.put("chords", p.kit.chords, a, n);
+    riff(b, p, a, n);
     b.put("stab", "hh_saw_off", a, n);
     if climax != Some(a) {
         b.hold("pad", "filter.cutoff", a, 3000.0);
@@ -400,62 +395,220 @@ const BASSES: &[(crate::synth::Wave, f32)] = &[
     (crate::synth::Wave::Saw, 0.3),
 ];
 
-/// ピアノのスタブの型 (ハードコア系の共通の部品。和音は 3 声。分散 (2 音ずつ) でトップノートが跳ばない): 8 分裏 / 16 分のロール / 3+3+2。
-/// ジャンルの `rhythm.chords` に名前を書き、`tracks` で `b.notes` に登録する
-pub(crate) const PIANO_STABS: &[(&str, &str)] = &[
+/// ピアノのリフ (ハードコア系の共通の部品。ユーザーの仕様 2・3。docs/genres/happy-hardcore.md 12 章): (型の名前, [1・3 小節目,
+/// 2 小節目, 4 小節目, セクションの最後の小節])。跳ねる和音の塊 (スタブ、3 声 `[1 3 5]`、follow: chord_near) と、次の
+/// 和音へつなぐ単音の短いパッセージ。発音の多くは裏 (8 分裏・16 分の食い) だが、どの小節も 1 拍目 (コードの変わり目) に
+/// 着地する。2 小節のループ (1・2 小節目) を基本に、4 小節目は後半 (3〜4 拍目) を 1 オクターブ上へ上がる経過音に、
+/// セクションの最後の小節は次のセクションへ駆け上がるターンアラウンドにする。サビはパッセージを 1 オクターブ上で鳴らす ([`passages`])
+pub(crate) const PIANO_RIFFS: &[(&str, [&str; 4])] = &[
+    // 8 分裏の跳ね: x.x.x.x.x (1 拍目 + 裏 4 つ)
     (
         "hh_pno_off",
-        ".:8 [1 3 5]:8 .:8 [1 3 5]:8 .:8 [1 3 5]:8 .:8 [1 3 5]:8",
+        [
+            "[1 3 5]:8 [1 3 5] . [1 3 5] . [1 3 5] . [1 3 5]",
+            "[1 3 5]:8 . . [1 3 5] . [1 3 5] .:16 3 5 8",
+            "[1 3 5]:8 . . [1 3 5] 8:16 10 12 10 12:8 10:16 8",
+            "[1 3 5]:8 . [1 3 5] . 1:16 3 5 8 10 8 12:8",
+        ],
     ),
-    // x.xx.xx.x.xx.xx. (16 分)
+    // 16 分のロール: x.xx.xx. を 2 回
     (
         "hh_pno_roll",
-        "[1 3 5]:16 . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] . \
-         [1 3 5] . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] .",
+        [
+            "[1 3 5]:16 . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] . [1 3 5] . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] .",
+            "[1 3 5]:16 . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] . [1 3 5] . . [1 3 5] 1 3 5 8",
+            "[1 3 5]:16 . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] . 8 10 12 10 12 10 8 5",
+            "[1 3 5]:16 . [1 3 5] [1 3 5] . [1 3 5] [1 3 5] . 3 5 8 10 12 10 8 12",
+        ],
     ),
-    // x..x..x.x..x..x. (16 分)
+    // 3+3+2: x..x..x. を 2 回
     (
         "hh_pno_332",
-        "[1 3 5]:16 . . [1 3 5] . . [1 3 5] . \
-         [1 3 5] . . [1 3 5] . . [1 3 5] .",
+        [
+            "[1 3 5]:16 . . [1 3 5] . . [1 3 5] . [1 3 5] . . [1 3 5] . . [1 3 5] .",
+            "[1 3 5]:16 . . [1 3 5] . . [1 3 5] . [1 3 5] . . [1 3 5] . 5 8 10",
+            "[1 3 5]:16 . . [1 3 5] . . [1 3 5] . 8 . 10 12 . 10 8 5",
+            "[1 3 5]:16 . . [1 3 5] . . [1 3 5] . 5 8 10 12 10 8 10 12",
+        ],
     ),
 ];
 
-/// ブレイクビーツの層の割合と型 (専用の系列 `hh-brk`)。曲の 7 割に、ヴァースとサビの 4 つ打ちの小節に重ねる
-/// (docs/genres/happy-hardcore.md 11 章: 90 年代中ごろは「4 つ打ちのキックと並んでブレイクビーツが走る」のが gabber との違い。
-/// 後半の年代ほどブレイクが減るので全曲にはしない)
-const BRK_SONGS: f64 = 0.7;
+/// リフの小節の接尾辞 ([`PIANO_RIFFS`] の並び)
+const RIFF_BARS: [&str; 4] = ["a", "b", "c", "t"];
+
+/// リフの 1 小節を、和音のスタブ (単音を休符にしたもの) と単音のパッセージ (和音を休符にしたもの) に分ける。
+/// パッセージは follow: chord_scale で鳴らす (借用和音・セカンダリードミナント・短調の V の上でもスケールの音だけ:
+/// `melody_stays_in_scale`)。パッセージが無ければ None
+fn split_riff(text: &str) -> (String, Option<String>) {
+    let (mut chord, mut run, mut in_chord, mut has_run) = (vec![], vec![], false, false);
+    for tok in text.split(' ') {
+        let (body, dur) = tok.split_once(':').unwrap_or((tok, ""));
+        let rest = if dur.is_empty() {
+            ".".to_string()
+        } else {
+            format!(".:{dur}")
+        };
+        in_chord |= body.starts_with('[');
+        if in_chord {
+            // 和音は閉じ括弧の 1 つで休符にする (音価は閉じ括弧に付く)
+            chord.push(tok.to_string());
+            if body.ends_with(']') {
+                run.push(rest);
+                in_chord = false;
+            }
+        } else if body == "." {
+            chord.push(tok.to_string());
+            run.push(tok.to_string());
+        } else {
+            chord.push(rest);
+            run.push(tok.to_string());
+            has_run = true;
+        }
+    }
+    (chord.join(" "), has_run.then(|| run.join(" ")))
+}
+
+/// ピアノのリフの clip を登録する (和音 `<型>_<a|b|c|t>`、パッセージ `fill_<型>_<..>_run`。パッセージは和音の配置に重ねる
+/// つなぎの飾りなので、展開の格子の検査 `four_bar_grid` などが飾りとして扱う `fill` で始める)
+pub(super) fn riff_notes(b: &mut Builder) {
+    for (name, bars) in PIANO_RIFFS {
+        for (k, text) in RIFF_BARS.iter().zip(bars) {
+            let (chord, run) = split_riff(text);
+            b.notes(&format!("{name}_{k}"), &chord);
+            if let Some(run) = run {
+                b.notes(&format!("fill_{name}_{k}_run"), &run);
+            }
+        }
+    }
+}
+
+/// ピアノのリフ (和音のスタブ) を `a` から `n` 小節置く: 4 小節の組 a b a c (2 小節のループ + 4 小節目の変化) を
+/// 繰り返し、セクションの最後の小節はターンアラウンド (t)。単音のパッセージは [`passages`] が後で重ねる
+pub(super) fn riff(b: &mut Builder, p: &Plan, a: u32, n: u32) {
+    let fam = p.kit.chords.trim_end_matches("_a");
+    for i in 0..n {
+        let k = if i + 1 == n && n >= 4 {
+            "t"
+        } else {
+            ["a", "b", "a", "c"][i as usize % 4]
+        };
+        b.put("chords", &format!("{fam}_{k}"), a + i, 1);
+    }
+}
+
+/// リフの単音のパッセージ (`Hooks::mixed`): ピアノのリフの小節に、パッセージ (`fill_<型>_<..>_run`) を同じトラックに
+/// follow: chord_scale で重ねる。バッキングの作り直し (`backing`) の後に置くのは、和音の配置の後ろに並べるため
+/// (配置の並びで展開の連なりを見る検査 `four_bar_grid` が、同じ小節の重ねを飾りとして飛ばせる)。ヴァースでは
+/// 1 オクターブ下げて和音と同じ音域に、サビでは下げずに 1 オクターブ上で鳴らす (ユーザーの仕様 3: サビや折り返しで
+/// 1 オクターブ上へ上げる。単音なので和音の跳躍の検査 `chord_parts_move_smoothly` には掛からない。和音を上げると、
+/// ヴァースからの変わり目でトップノートが 9〜11 半音跳ぶ)
+fn passages(b: &mut Builder, p: &Plan) {
+    let Some(t) = b.tracks.iter().find(|t| t.name == "chords") else {
+        return;
+    };
+    let put: Vec<(String, u32)> = t
+        .clips
+        .iter()
+        .filter(|pl| pl.param.is_none())
+        .flat_map(|pl| {
+            (pl.at.bar..pl.at.bar + pl.loops).map(move |bar| (format!("fill_{}_run", pl.clip), bar))
+        })
+        .filter(|(run, _)| b.clips.contains_key(run))
+        .collect();
+    for (clip, bar) in put {
+        let drop = p
+            .secs
+            .iter()
+            .any(|s| s.part == Part::Drop && (s.at..s.end()).contains(&bar));
+        b.place(
+            "chords",
+            crate::score::Placement {
+                clip,
+                at: crate::score::Pos::bar(bar),
+                loops: 1,
+                transpose: 0,
+                octave: if drop { 0 } else { -1 },
+                follow: Follow::ChordScale,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
+}
+
+/// ブレイクビーツの割合と型 (専用の系列 `hh-brk`)。曲の 3 割に、ヴァースの 4 つ打ちの小節に重ね、サビの前の
+/// 区切りの小節はチョップのフィルにする。サビには置かない (ユーザーの仕様 1: 1996 年以降の 4 つ打ち中心の Happy Hardcore は
+/// 2〜4 割、定番はヴァースや繋ぎで力を溜め、サビを 4 つ打ちで一気に抜ける形。docs/genres/happy-hardcore.md 12 章)
+const BRK_SONGS: f64 = 0.3;
 const BRK_PATTERNS: &[&str] = &["hh_brk_amen", "hh_brk_two", "hh_brk_roll"];
 
-/// ブレイクビーツの層 (`Hooks::rework`): ヴァース・サビでキックが 4 つ打ち (`four`) の小節に、ブレイクのスネア (`brk`) を
-/// 重ねる。キックは替えない (jcore はキックをブレイクの型に替える。ここは 4 つ打ちのまま上に乗せる)。展開の直前の
-/// リズム変化・フィルの小節 (`four` でない) には置かない
-fn breakbeat(b: &mut Builder, p: &Plan) {
-    let mut r = Rng::new(p.seed, "hh-brk");
-    if !r.chance(BRK_SONGS) {
-        return;
+/// 編曲の手直し (`Hooks::rework`): ブレイクビーツ ([`breakbeat`]) とレイヴのスタブのアクセント ([`rave_accents`])
+fn rework(b: &mut Builder, p: &Plan) {
+    if Rng::new(p.seed, "hh-brk").chance(BRK_SONGS) {
+        let pat = *Rng::new(p.seed, "hh-brk-pat").pick(BRK_PATTERNS);
+        breakbeat(b, p, pat, &[Part::Verse], "fill_brk_chop");
     }
-    let pat = *r.pick(BRK_PATTERNS);
+    rave_accents(b, p);
+}
+
+/// サビの直前の区切りの小節 (サビでないセクションの最後の小節で、次がサビ)
+pub(super) fn fill_bars(p: &Plan) -> Vec<u32> {
+    p.secs
+        .windows(2)
+        .filter(|w| w[1].part == Part::Drop && !matches!(w[0].part, Part::Drop | Part::Setup))
+        .map(|w| w[0].end() - 1)
+        .collect()
+}
+
+/// ブレイクビーツの層: `parts` のセクションでキックが 4 つ打ち (`four`) の小節に、ブレイクのスネア (`brk` の型 `pat`) を
+/// 重ね、サビの直前の区切りの小節は 1 小節のチョップのフィル (`chop`) にする。キックは替えない (jcore はキックを
+/// ブレイクの型に替える。ここは 4 つ打ちのまま上に乗せる)。展開の直前のリズム変化の小節 (`four` でない) には層を置かない
+pub(super) fn breakbeat(b: &mut Builder, p: &Plan, pat: &str, parts: &[Part], chop: &str) {
+    let fills = fill_bars(p);
     let spans: Vec<(u32, u32)> = p
         .secs
         .iter()
-        .filter(|s| matches!(s.part, Part::Verse | Part::Drop))
+        .filter(|s| parts.contains(&s.part))
         .map(|s| (s.at, s.end()))
         .collect();
-    let put: Vec<(u32, u32)> = b
-        .tracks
+    let bars: Vec<u32> = four_bars(b)
+        .into_iter()
+        .filter(|bar| !fills.contains(bar) && spans.iter().any(|&(a, e)| (a..e).contains(bar)))
+        .collect();
+    for bar in bars {
+        b.put("brk", pat, bar, 1);
+    }
+    for bar in fills {
+        b.put("brk", chop, bar, 1);
+    }
+}
+
+/// キックが 4 つ打ち (`four`) の小節
+pub(super) fn four_bars(b: &Builder) -> Vec<u32> {
+    b.tracks
         .iter()
         .filter(|t| t.name == "kick")
         .flat_map(|t| &t.clips)
-        .filter(|pl| {
-            pl.param.is_none()
-                && pl.clip == "four"
-                && spans.iter().any(|&(a, e)| (a..e).contains(&pl.at.bar))
-        })
-        .map(|pl| (pl.at.bar, pl.loops))
-        .collect();
-    for (bar, n) in put {
-        b.put("brk", pat, bar, n);
+        .filter(|pl| pl.param.is_none() && pl.clip == "four")
+        .flat_map(|pl| pl.at.bar..pl.at.bar + pl.loops)
+        .collect()
+}
+
+/// レイヴのスタブのアクセント (ユーザーの仕様 4 の折衷): イントロの最後の小節、ブレイクの 4 小節ごとの頭、サビの直前の
+/// 区切りの小節に、短い和音の 3 発 (`rave`、オルガンのスタブ)
+pub(super) fn rave_accents(b: &mut Builder, p: &Plan) {
+    let mut bars = fill_bars(p);
+    for s in &p.secs {
+        match s.part {
+            Part::Intro => bars.push(s.end() - 1),
+            Part::Break => bars.extend((s.at..s.end()).step_by(4)),
+            _ => {}
+        }
+    }
+    bars.sort();
+    bars.dedup();
+    for bar in bars {
+        b.put("rave", "fill_rave_hit", bar, 1);
     }
 }
 
@@ -468,6 +621,13 @@ const PATTERNS: &[(&str, &str)] = &[
         "hh_brk_roll",
         ".:16 . x@35 . x . x@35 x@40 . x@35 . . x . x@35 x@40",
     ),
+    // ブレイクビーツのチョップのフィル (区切りの 1 小節、16 分): アーメン風の 2 拍 + 16 分で詰めるスネア
+    (
+        "fill_brk_chop",
+        ".:16 . . . x . . x@45 . x@40 x . x x@60 x@70 x@85",
+    ),
+    // レイヴのスタブのアクセント (x..x..x. の 3 発 + 休み)
+    ("fill_rave_hit", "[1 3 5]:16 . . [1 3 5] . . [1 3 5]:8 .:2"),
     // スーパーソーの 8 分裏のスタブ (サビ)
     (
         "hh_saw_off",
@@ -476,7 +636,7 @@ const PATTERNS: &[(&str, &str)] = &[
 ];
 
 /// 音程のあるパートのトラック (`Hooks::tracks`)。fm4 は使わない (jcore との違い)
-fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
+pub(super) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let lo = p.lead_oct;
     let hall = |mix: f32| {
         fx!(Reverb {
@@ -766,7 +926,31 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, 0),
     );
 
-    for &(name, text) in PIANO_STABS.iter().chain(PATTERNS) {
+    // レイヴのスタブ (アクセント): M1 風のオルガンを短く。和音は平行に動かす (follow: chord)
+    b.track(
+        "rave",
+        synth(Some(Preset::HouseOrgan), |s| adsr(s, 0.001, 0.2, 0.0, 0.1)),
+        0.08,
+        0.15,
+        vec![
+            fx!(Eq {
+                hp: 250.0,
+                mid2: 1.5,
+                mid2_freq: 1500.0
+            }),
+            width(1.6),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.25,
+                mix: 0.15,
+                lowcut: 400.0
+            }),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    riff_notes(b);
+    for &(name, text) in PATTERNS {
         b.notes(name, text);
     }
 }
