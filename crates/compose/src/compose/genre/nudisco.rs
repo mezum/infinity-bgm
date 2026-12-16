@@ -102,12 +102,13 @@ pub(super) const DEF: GenreDef = GenreDef {
                 (Valley::Groove16, 0.2),
             ],
         }),
-        // ニューディスコ: フィルタを開いていく入り (フレンチ・タッチ) が主
+        // ニューディスコ: ドラム (キックとハット) とベースから始め 8 小節ごとに足す入りが 55 %、フィルタを閉じた全体を開く入りが
+        // 30 % (ユーザーの仕様。docs/genres/nu-disco.md 12 章)。残り 15 % の分け方は憶測
         intros: &[
-            (IntroKind::Standard, 0.2),
-            (IntroKind::DrumsFirst, 0.25),
-            (IntroKind::FilterOpen, 0.45),
-            (IntroKind::Teaser, 0.1),
+            (IntroKind::Standard, 0.1),
+            (IntroKind::DrumsFirst, 0.55),
+            (IntroKind::FilterOpen, 0.3),
+            (IntroKind::Teaser, 0.05),
         ],
         // テクノ: ビートを保って抜いていく (キメ・ハーフタイムで終わらない。DJ が次の曲を重ねやすい)
         // ニューディスコ: フィルタを閉じていく終わりが主 (4 つ打ちを保つ。キメ・ハーフタイムで終わらない)

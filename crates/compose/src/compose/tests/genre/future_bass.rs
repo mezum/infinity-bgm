@@ -940,19 +940,378 @@ impl Spec {
     }
 }
 
+/// 和音の並び (拍, 根音の音名 0〜11, 構成音 (根音からの半音))。1 小節に 2 つあれば小節を等分する
+fn chord_roots(s: &crate::score::Score) -> Vec<(f64, i32, Vec<i32>)> {
+    let seq = crate::compose::stats::chord_seq(s);
+    seq.iter()
+        .enumerate()
+        .map(|(i, (bar, r, tones, _))| {
+            let n = seq.iter().filter(|x| x.0 == *bar).count();
+            let k = seq[..i].iter().filter(|x| x.0 == *bar).count();
+            let tonic = s
+                .key
+                .iter()
+                .rfind(|k| k.at.bar <= *bar)
+                .unwrap_or(&s.key[0])
+                .root
+                .midi;
+            (
+                (*bar - 1) as f64 * 4.0 + 4.0 * k as f64 / n as f64,
+                (tonic + r).rem_euclid(12),
+                tones.clone(),
+            )
+        })
+        .collect()
+}
+
+/// 時刻 `t` の和音 (根音の音名, 構成音) と、次の和音の頭の拍
+fn chord_at(roots: &[(f64, i32, Vec<i32>)], t: f64) -> Option<(i32, &[i32], f64)> {
+    let i = roots.partition_point(|c| c.0 <= t + 1e-6).checked_sub(1)?;
+    let next = roots.get(i + 1).map_or(f64::MAX, |c| c.0);
+    Some((roots[i].1, &roots[i].2, next))
+}
+
+/// 根音 `root` の上の鳴っている音 `v` の和音の種類 (仕様 15 章の分け方): sus4・sus2・maj7 (maj9 を含む)・m9・m7・7・
+/// add9・triad (三和音だけ)
+fn chord_kind(root: i32, v: &[i32]) -> &'static str {
+    let has = |x: i32| v.iter().any(|m| (m - root).rem_euclid(12) == x);
+    let third = has(3) || has(4);
+    match () {
+        _ if !third && has(5) => "sus4",
+        _ if !third && has(2) => "sus2",
+        _ if has(4) && has(11) => "maj7",
+        _ if has(3) && has(10) && has(2) => "m9",
+        _ if has(3) && has(10) => "m7",
+        _ if has(10) => "7",
+        _ if has(2) => "add9",
+        _ => "triad",
+    }
+}
+
+/// ユーザーの追加の説明 (docs/genres/future-bass.md 15 章) の項目を数える (和声と旋律・リズムの細部)
+#[derive(Default, Debug)]
+struct Spec2 {
+    /// 和音のトラックの発音の種類 (ドロップ / それ以外)
+    kinds: [std::collections::BTreeMap<&'static str, usize>; 2],
+    /// 和音のある小節と、そのうち三和音だけの小節 (ドロップ / それ以外)
+    triad_bars: [(usize, usize); 2],
+    /// ボイシング: 発音の数・音域の幅の合計・オクターブを超える (幅 13 以上) 数・隣が 2 半音以下の組がある数・
+    /// 隣り合う音の間隔の合計と数 (ドロップ)
+    voicing: (usize, i32, usize, usize, i32, usize),
+    /// 主旋律の発音の数・ペンタトニックの音の数・ペンタトニックの外の音の和音の根音からの音程ごとの数 (ドロップ)
+    penta: (usize, usize),
+    outside: std::collections::BTreeMap<i32, usize>,
+    /// ドロップの前の和音の種類 / ドロップの頭の和音の種類
+    pre_drop: std::collections::BTreeMap<&'static str, usize>,
+    drop_head: std::collections::BTreeMap<&'static str, usize>,
+    /// ドロップの数と、頭の発音が sus4 で次の発音で 3 度のある和音に解決するドロップの数
+    sus_head: (usize, usize),
+    /// ドロップの頭からベース・和音の最初の発音までの拍の合計と数
+    late: (f64, f64, usize),
+    /// 曲のスケール
+    modes: std::collections::BTreeMap<String, usize>,
+    /// ドロップの小節: キックが 16 分の 10 番目 / 14 番目 (0 始まり)
+    k10: usize,
+    k14: usize,
+    bars: usize,
+    /// ハーフタイムの小節 (ドロップ・ヴァース)、ロールのある小節、ロールが 4 拍目にかかる小節、ロールの数、
+    /// ロールの中でベロシティが上がる (最後 > 最初) 数、ロールの 1 打あたりのベロシティの増分の合計、64 分のある小節
+    hbars: usize,
+    roll_bars: usize,
+    roll_end: usize,
+    rolls: usize,
+    roll_up: usize,
+    roll_slope: f64,
+    roll64: usize,
+    /// ロールの型 (`fbr_*`) の小節と、そのうちハットの音程 (`tune`) を動かす小節
+    fbr_bars: usize,
+    roll_tune: usize,
+    /// 和音のうねりの型 (ステップ型 LFO の段の値) を切り替える小節の数の合計と曲数、切り替えのある曲
+    lfo: (usize, usize, usize),
+    /// ドロップの和音の変わり目の数と、そのうち次の和音の音を 16 分〜半拍先に鳴らす (先取り) 数
+    changes: usize,
+    antic: usize,
+}
+
+impl Spec2 {
+    fn add(&mut self, s: &crate::score::Score) {
+        use crate::score::Scale as Sc;
+        let eps = 1e-6;
+        let roots = chord_roots(s);
+        let hits = crate::compose::stats::chord_hits(s, "chords");
+        let lead = crate::compose::stats::expand(s, "lead");
+        let bass = crate::compose::stats::expand(s, "bass");
+        *self
+            .modes
+            .entry(format!("{:?}", s.key[0].scale))
+            .or_default() += 1;
+        let scale = s.key[0].scale;
+        let penta: &[i32] = match scale {
+            Sc::Minor | Sc::Dorian | Sc::Phrygian | Sc::HarmonicMinor => &[0, 3, 5, 7, 10],
+            _ => &[0, 2, 4, 7, 9],
+        };
+        let tonic = s.key[0].root.midi;
+        let drops: Vec<&crate::score::Section> = s
+            .sections
+            .iter()
+            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+            .collect();
+        let in_drop = |t: f64| {
+            drops.iter().any(|x| {
+                t >= (x.at - 1) as f64 * 4.0 - eps && t < (x.at + x.bars - 1) as f64 * 4.0 - eps
+            })
+        };
+        // 和音の種類・三和音だけの小節
+        let mut bar_kinds: std::collections::BTreeMap<(usize, u32), bool> = Default::default();
+        for (t, _, v) in &hits {
+            let Some((root, _, _)) = chord_at(&roots, *t) else {
+                continue;
+            };
+            let k = chord_kind(root, v);
+            let d = (!in_drop(*t)) as usize;
+            *self.kinds[d].entry(k).or_default() += 1;
+            let e = bar_kinds.entry((d, (*t / 4.0) as u32)).or_insert(true);
+            *e &= k == "triad";
+            if d == 0 {
+                let span = v.last().unwrap() - v[0];
+                self.voicing.0 += 1;
+                self.voicing.1 += span;
+                self.voicing.2 += (span >= 13) as usize;
+                self.voicing.3 += v.windows(2).any(|w| w[1] - w[0] <= 2) as usize;
+                self.voicing.4 += span;
+                self.voicing.5 += v.len() - 1;
+            }
+        }
+        for ((d, _), triad) in bar_kinds {
+            self.triad_bars[d].0 += 1;
+            self.triad_bars[d].1 += triad as usize;
+        }
+        // 旋律のペンタトニック
+        for m in lead.iter().filter(|m| in_drop(m.beat)) {
+            self.penta.0 += 1;
+            if penta.contains(&(m.midi - tonic).rem_euclid(12)) {
+                self.penta.1 += 1;
+            } else if let Some((root, _, _)) = chord_at(&roots, m.beat) {
+                *self
+                    .outside
+                    .entry((m.midi - root).rem_euclid(12))
+                    .or_default() += 1;
+            }
+        }
+        // ドロップの前後の和音・遅らせる解決
+        for x in &drops {
+            let a = (x.at - 1) as f64 * 4.0;
+            if let Some((r, tones, _)) = chord_at(&roots, a - 0.5) {
+                let v: Vec<i32> = tones.iter().map(|t| r + t).collect();
+                *self.pre_drop.entry(chord_kind(r, &v)).or_default() += 1;
+            }
+            if let Some((r, tones, _)) = chord_at(&roots, a) {
+                let v: Vec<i32> = tones.iter().map(|t| r + t).collect();
+                *self.drop_head.entry(chord_kind(r, &v)).or_default() += 1;
+            }
+            let head: Vec<&'static str> = hits
+                .iter()
+                .filter(|h| h.0 >= a - eps)
+                .take(2)
+                .filter_map(|h| chord_at(&roots, h.0).map(|c| chord_kind(c.0, &h.2)))
+                .collect();
+            self.sus_head.0 += 1;
+            self.sus_head.1 += (head.len() == 2
+                && head[0] == "sus4"
+                && !["sus4", "sus2"].contains(&head[1])) as usize;
+            let first = |ev: &[(f64, f64)]| {
+                ev.iter()
+                    .map(|e| e.0)
+                    .find(|&b| b >= a - eps)
+                    .map_or(0.0, |b| b - a)
+            };
+            let bv: Vec<(f64, f64)> = bass.iter().map(|e| (e.beat, e.dur)).collect();
+            let cv: Vec<(f64, f64)> = hits.iter().map(|e| (e.0, e.1)).collect();
+            self.late.0 += first(&bv);
+            self.late.1 += first(&cv);
+            self.late.2 += 1;
+        }
+        // キックの 10・14 番目
+        let kick = drum_hits(s, "kick");
+        let hat = drum_hits(s, "hat");
+        for x in &drops {
+            for b in 0..x.bars {
+                let a = (x.at + b - 1) as f64 * 4.0;
+                self.bars += 1;
+                let at = |st: f64| kick.iter().any(|k| (k.0 - a - st / 4.0).abs() < eps);
+                self.k10 += at(10.0) as usize;
+                self.k14 += at(14.0) as usize;
+            }
+        }
+        // ハットのロール (ドロップ・ヴァース): 16 分より細かい間隔で 3 打以上続く塊
+        for x in s
+            .sections
+            .iter()
+            .filter(|x| matches!(x.kind, K::Drop | K::Verse) && !x.name.contains("fake"))
+        {
+            for b in 0..x.bars {
+                let a = (x.at + b - 1) as f64 * 4.0;
+                self.hbars += 1;
+                let h: Vec<(f64, u8)> = hat
+                    .iter()
+                    .filter(|h| h.0 >= a - eps && h.0 < a + 4.0 - eps)
+                    .map(|h| ((h.0 - a) * 4.0, h.1))
+                    .collect();
+                let mut runs: Vec<Vec<(f64, u8)>> = vec![];
+                for w in h.windows(2) {
+                    if w[1].0 - w[0].0 < 1.0 - eps {
+                        match runs.last_mut() {
+                            Some(r) if (r.last().unwrap().0 - w[0].0).abs() < eps => r.push(w[1]),
+                            _ => runs.push(vec![w[0], w[1]]),
+                        }
+                    }
+                }
+                runs.retain(|r| r.len() >= 3);
+                let bar = x.at + b;
+                let hat_t = s.tracks.iter().filter(|t| t.name == "hat");
+                let fbr = hat_t.clone().any(|t| {
+                    t.clips.iter().any(|c| {
+                        c.param.is_none()
+                            && c.clip.starts_with("fbr_")
+                            && (c.at.bar..c.at.bar + c.loops.max(1)).contains(&bar)
+                    })
+                });
+                self.fbr_bars += fbr as usize;
+                self.roll_tune += (fbr
+                    && hat_t.clone().any(|t| {
+                        t.clips.iter().any(|c| {
+                            c.param.as_deref() == Some("tune")
+                                && (c.at.bar..c.at.bar + 4).contains(&bar)
+                                && c.clip
+                                    .split('_')
+                                    .skip(3)
+                                    .any(|k| k == (bar - c.at.bar).to_string())
+                        })
+                    })) as usize;
+                self.roll_bars += !runs.is_empty() as usize;
+                self.roll_end += runs.iter().any(|r| r.last().unwrap().0 >= 12.0 - eps) as usize;
+                self.roll64 += h.windows(2).any(|w| w[1].0 - w[0].0 < 0.5 - eps) as usize;
+                for r in &runs {
+                    let (f, l) = (r[0].1 as f64, r.last().unwrap().1 as f64);
+                    self.rolls += 1;
+                    self.roll_up += (l > f) as usize;
+                    self.roll_slope += (l - f) / (r.len() - 1) as f64;
+                }
+            }
+        }
+        // 和音のうねりの型の切り替え (段の値・速さ `step.*` のオートメーションのある小節)
+        let n_pats = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "chords")
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.param.as_deref().is_some_and(|p| p.starts_with("step.")))
+            .map(|c| c.at.bar)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        self.lfo.0 += n_pats;
+        self.lfo.1 += 1;
+        self.lfo.2 += (n_pats >= 1) as usize;
+        // 先取り: ドロップの和音の変わり目 (根音か構成音が変わる所) の 16 分〜半拍前に、次の和音の構成音 (+9 度) だけの発音
+        for w in roots.windows(2) {
+            let t = w[1].0;
+            if !in_drop(t) || !in_drop(t - 0.5) || (w[0].1 == w[1].1 && w[0].2 == w[1].2) {
+                continue;
+            }
+            self.changes += 1;
+            let fits = |r: i32, tones: &[i32], v: &[i32]| {
+                v.iter().all(|m| {
+                    let x = (m - r).rem_euclid(12);
+                    tones.contains(&x) || x == 2
+                })
+            };
+            self.antic += hits.iter().any(|h| {
+                h.0 >= t - 0.5 - eps
+                    && h.0 <= t - 0.25 + eps
+                    && fits(w[1].1, &w[1].2, &h.2)
+                    && !fits(w[0].1, &w[0].2, &h.2)
+            }) as usize;
+        }
+    }
+
+    fn report(&self) -> String {
+        let pct = |m: &std::collections::BTreeMap<&str, usize>| {
+            let all: usize = m.values().sum();
+            m.iter()
+                .map(|(k, v)| format!("{k} {:.2}", *v as f64 / all.max(1) as f64))
+                .collect::<Vec<_>>()
+                .join(" / ")
+        };
+        let v = &self.voicing;
+        let n = self.bars.max(1) as f64;
+        let hb = self.hbars.max(1) as f64;
+        format!(
+            "和音の種類 ドロップ: {}\n和音の種類 ほか: {}\n三和音だけの小節 ドロップ {}/{} ほか {}/{}\n\
+             ボイシング (ドロップ): 幅 {:.1} 半音、オクターブを超える {:.2}、2 半音以下の隣がある {:.2}、隣の間隔 {:.1}\n\
+             旋律のペンタトニック {:.2} ({} 音)、外の音 (和音の根音から) {:?}\n\
+             ドロップの頭の sus4 → 解決 {}/{}、ドロップの前の和音 {:?}、ドロップの頭の和音 {:?}、頭からの遅れ ベース {:.2} 拍 / 和音 {:.2} 拍\n\
+             スケール {:?}\n\
+             キック 10 番目 {:.2} / 14 番目 {:.2}\n\
+             ハット: ロールのある小節 {:.2}、4 拍目にかかる {:.2}、64 分 {:.2}、ロール {} 個のうち上がる {:.2}、1 打の増分 {:.1}、ロールの型の小節のうち音程を動かす {:.2}\n\
+             うねりの型の切り替え 1 曲 {:.2} 回、切り替えのある曲 {}/{}\n\
+             先取り {}/{} ({:.2})",
+            pct(&self.kinds[0]),
+            pct(&self.kinds[1]),
+            self.triad_bars[0].1,
+            self.triad_bars[0].0,
+            self.triad_bars[1].1,
+            self.triad_bars[1].0,
+            v.1 as f64 / v.0.max(1) as f64,
+            v.2 as f64 / v.0.max(1) as f64,
+            v.3 as f64 / v.0.max(1) as f64,
+            v.4 as f64 / v.5.max(1) as f64,
+            self.penta.1 as f64 / self.penta.0.max(1) as f64,
+            self.penta.0,
+            self.outside,
+            self.sus_head.1,
+            self.sus_head.0,
+            self.pre_drop,
+            self.drop_head,
+            self.late.0 / self.late.2.max(1) as f64,
+            self.late.1 / self.late.2.max(1) as f64,
+            self.modes,
+            self.k10 as f64 / n,
+            self.k14 as f64 / n,
+            self.roll_bars as f64 / hb,
+            self.roll_end as f64 / hb,
+            self.roll64 as f64 / hb,
+            self.rolls,
+            self.roll_up as f64 / self.rolls.max(1) as f64,
+            self.roll_slope / self.rolls.max(1) as f64,
+            self.roll_tune as f64 / self.fbr_bars.max(1) as f64,
+            self.lfo.0 as f64 / self.lfo.1.max(1) as f64,
+            self.lfo.2,
+            self.lfo.1,
+            self.antic,
+            self.changes,
+            self.antic as f64 / self.changes.max(1) as f64,
+        )
+    }
+}
+
 /// ユーザーの仕様 (docs/genres/future-bass.md 12 章) の照合 (seed 1〜30 のドロップ、`--nocapture` で値を出す。表は 13 章):
 /// キックは 1 拍目と裏拍 (ステップ 7〜8 が 4 割以上・14〜16 が 5 割以上)、区切りの連打があり、ドロップ直前の 7 割以上で連打。
 /// クラップは 3 拍目の頭だけで、スネアと重なり、後半に弱いゴースト。ハットは 16 分の裏・32 分 / 3 連があり、休符の 16 分が
 /// 3〜6 割・1 小節の最長の休符が平均 2 以上、ベロシティの標準偏差 10 以上。オープンハットは短く (減衰 0.3 以下)。パーカッションは
 /// 16 分の裏。和音はキックとクラップの両方で沈み、1 拍に 2 回沈む小節が半分以上。和音とベースが両方止まる 16 分が 1 割以上。
 /// 1 拍目に和音の発音。主旋律の発音 (1 拍目の頭を除く) がキック・クラップと重なるのは 15 % 以下。ビルドのハットはドロップの
-/// 1.15 倍以上。130〜170 BPM
+/// 1.15 倍以上。130〜170 BPM。
+/// ユーザーの追加の説明 (15 章、`Spec2`。表は 16 章): ドロップの和音に 7 度・9 度 (三和音は 15 % 以下)、オープンボイシング、
+/// 旋律の 7 割以上がペンタトニック、ドロップの頭の sus4 → 解決、キックの 10・14 番目、小節の終わりのロール (64 分・だんだん強く・
+/// 音程が上がる)、うねりの周期の切り替え、先取り 25 % 以上
 #[test]
 fn future_bass_spec() {
     let mut x = Spec::default();
+    let mut y = Spec2::default();
     let mut ohat = 0.0f32;
     for seed in 1..=30 {
         let s = generate(Genre::FutureBass, seed, &Options::default());
+        y.add(&s);
         if let Some(crate::score::Instrument::Drum(d)) =
             s.tracks.iter().find(|t| t.name == "ohat").map(|t| &t.inst)
         {
@@ -960,7 +1319,11 @@ fn future_bass_spec() {
         }
         x.add(&s);
     }
-    println!("{}\nオープンハットの減衰 {ohat:.2}", x.report());
+    println!(
+        "{}\nオープンハットの減衰 {ohat:.2}\n{}",
+        x.report(),
+        y.report()
+    );
     let n = x.bars.max(1) as f64;
     let r = |v: usize| v as f64 / n;
     let n16 = x.n16.max(1) as f64;
@@ -1019,5 +1382,43 @@ fn future_bass_spec() {
     let hat_ratio = x.build_hat.0 as f64 / x.build_hat.1.max(1) as f64 / (x.hat_n as f64 / n);
     want(hat_ratio >= 1.15, "ビルドの刻み");
     want(x.bpm.0 >= 130.0 && x.bpm.1 <= 170.0, "BPM");
+    // 15 章 (ユーザーの追加の説明): 和声
+    let all: usize = y.kinds[0].values().sum();
+    let k = |n: &str| *y.kinds[0].get(n).unwrap_or(&0) as f64 / all.max(1) as f64;
+    want(
+        k("triad") <= 0.15 && y.triad_bars[0].1 * 20 <= y.triad_bars[0].0,
+        "ドロップの和音に 7 度・9 度",
+    );
+    want(
+        k("maj7") >= 0.15 && k("m9") >= 0.08 && k("add9") >= 0.08,
+        "maj7・m9・add9",
+    );
+    let v = &y.voicing;
+    want(
+        v.1 as f64 >= 13.0 * v.0 as f64 && v.2 * 10 >= v.0 * 8 && v.3 * 20 <= v.0,
+        "オープンボイシング",
+    );
+    want(y.penta.1 * 10 >= y.penta.0 * 7, "旋律のペンタトニック");
+    want(
+        y.sus_head.1 * 4 >= y.sus_head.0,
+        "ドロップの頭の sus4 → 解決",
+    );
+    // リズム
+    let nb = y.bars.max(1) as f64;
+    want(
+        y.k10 as f64 >= 0.6 * nb && y.k14 as f64 >= 0.2 * nb,
+        "キックの 10・14 番目",
+    );
+    let hb = y.hbars.max(1) as f64;
+    want(
+        y.roll_bars as f64 >= 0.4 * hb
+            && y.roll_end as f64 >= 0.3 * hb
+            && y.roll64 as f64 >= 0.03 * hb
+            && y.roll_up * 10 >= y.rolls * 9,
+        "ハットのロール (小節の終わり・64 分・だんだん強く)",
+    );
+    want(y.roll_tune * 10 >= y.fbr_bars * 9, "ロールのハットの音程");
+    want(y.lfo.2 * 10 >= y.lfo.1 * 9, "うねりの周期の切り替え");
+    want(y.antic * 4 >= y.changes, "先取り");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

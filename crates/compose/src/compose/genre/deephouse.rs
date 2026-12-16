@@ -108,18 +108,20 @@ pub(super) const DEF: GenreDef = GenreDef {
         valleys: &[Part::Break],
     },
     rhythm: RhythmDef {
-        // ディープハウス: キックの間のサブ寄りのベースが主。3 割はテックハウス寄りのローリング
+        // ディープハウス: サブ寄りのベースが主。キックの間だけでなく、1 拍目と 4 拍目の頭にも置き 4 拍目から次の 1 拍目へ
+        // 食い込む型 (bass_deep_on。ベースのサイドチェインでキックの直後に持ち上がる。ユーザーの回答 6 通目、
+        // docs/genres/deep-house.md 12 章)。3 割はテックハウス寄りのローリング
         bass: &[
-            "bass_deep",
-            "bass_deep",
-            "bass_off",
+            "bass_deep_on",
+            "bass_deep_on",
+            "bass_deep_on",
             "bass_funk",
             "bass_tech",
             "bass_tech",
             "bass_off16",
         ],
-        sparse: &["bass_off", "bass_deep", "bass_off16"],
-        dense: ("bass_tech", "bass_deep"),
+        sparse: &["bass_off", "bass_deep_on", "bass_off16"],
+        dense: ("bass_tech", "bass_deep_on"),
         fill: 0.5,
         // ディープハウスは 4 つ打ちを崩さない (リズムの変化は控えめ)
         accent_scale: 0.5,
@@ -476,7 +478,10 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                     mid: -2.0,
                     mid_freq: 300.0
                 }),
-                sidechain(6.0, 8.0, 1.0, (0.25 * beat_ms).round()),
+                // キックと同じ拍 (1・4 拍目の頭) にも音がある (bass_deep_on) ので強め: キックの頭で約 8 dB 下がり、半拍で
+                // -3 dB まで持ち上がる (`pump_report` の低域。ユーザーの回答 6 通目。前は 6 dB・0.25 拍で頭 -3 dB、
+                // docs/genres/deep-house.md 12 章)
+                sidechain(12.0, 8.0, 1.0, (0.3 * beat_ms).round()),
             ],
         )
     };

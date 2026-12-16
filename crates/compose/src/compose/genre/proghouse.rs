@@ -12,11 +12,11 @@ use super::{
     Hooks, IntroKind, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc, Plan, ProgDef,
     RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, Voice, lead_layers,
 };
-use crate::compose::Rng;
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
 use crate::compose::rhythm::{BASS, next_root};
 use crate::compose::sound::{adsr, rave_orch, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
+use crate::compose::{Rng, transition};
 use crate::score::Scale::{self, *};
 use crate::score::{Instrument, Placement, Pos};
 use crate::synth::DrumKind;
@@ -74,9 +74,10 @@ pub(super) const DEF: GenreDef = GenreDef {
             (GapFill::Kick, 0.15),
         ],
         long_swell: true,
-        // 漸進型: ゆっくり積む (ビルドは 16 小節が主)。最後の山の前の谷は 8〜9 割がキック抜きのブレイク (16 小節が主、時々 32。
-        // 長すぎて 5:00 を超える曲は form が引き直す)、残りはヴァース。途中の谷 (山 3 つの曲) はヴァース
-        // (ユーザーの回答 4 通目。docs/genres/prog-house.md 11 章)
+        // 漸進型: ゆっくり積む (ビルドは 16 小節が主)。ドロップとドロップの間の谷はすべてキック抜きのブレイク (ユーザーの回答
+        // 6 通目。docs/genres/prog-house.md 12 章)。最後の山の前は 8〜9 割が長いブレイク (16 小節が主、時々 32。長すぎて 5:00 を
+        // 超える曲は form が引き直す。回答 4 通目、11 章)、残りは短いブレイク (8 小節。長い溜めの型 `Epic` では 16)。途中の谷 (山 3 つの曲) は 16 小節
+        // (`Br8` なら 8 小節)
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.4),
@@ -95,9 +96,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             epic_bridge: false,
             quiet: 0.0,
             valleys: &[
-                (Valley::PeakBr16, 0.6),
-                (Valley::PeakBr32, 0.25),
-                (Valley::Groove16, 0.15),
+                (Valley::AllBr16, 0.6),
+                (Valley::AllBr32, 0.25),
+                (Valley::Br8, 0.15),
             ],
         }),
         // フィルタを開く入りとドラムから積む入り
@@ -279,9 +280,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         rev_kick: 0.3,
         uplift: true,
         impact: (0.3, 0.2),
-        // ブレイクの入りのダウンリフターは使わない: 最後の山の前のブレイクを増やして (docs/genres/prog-house.md 11 章) FX のある
-        // 境界 (ドロップ → ブレイク・ブレイク → ビルド) が増え、FX なしの境界が控えめのジャンルの目安 (30〜40 %、`space_fx_targets`)
-        // を割った (27 %)
+        // ブレイクの入りのダウンリフターは共通の 6 割ではなく、`arranged` ([`downlift`]) で曲の 85 % に置く (ユーザーの回答 6 通目。
+        // docs/genres/prog-house.md 12 章)
         downlift: false,
         chimes: (0.3, 0.4),
     },
@@ -470,7 +470,69 @@ fn arranged(b: &mut Builder, p: &Plan) {
             b.sweep("chords", "filter.cutoff", s.at, s.bars, CUT[0], CUT[1]);
         }
     }
+    build_kick(b, p);
+    downlift(b, p);
     bass_jumps(b, p);
+}
+
+/// ブレイクの入りのダウンリフター (ユーザーの回答 6 通目の 2。docs/genres/prog-house.md 12 章): 曲の 85 % で、ドロップから
+/// ブレイクへ入るすべての境界に、下がっていくノイズのスイープを 2 か 4 小節 (半々。憶測) 置く。
+/// FX の量の釣り合い (控えめのジャンルの FX なしの境界 30〜40 %、`space_fx_targets`): 同じ境界のインパクト (共通の変わり目の
+/// FX が 3 割で置く) は外し、ブレイク → ビルドの境界の吸い込み (リバースキック・クラップ・シンバル) も外す (ブレイクから
+/// ビルドへはプラックのフィルタの開きで続けてつなぐ。[`arranged`]。転調する境界は除く)
+fn downlift(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "proghouse-downlift");
+    let on = rng.chance(0.85);
+    let drop_at = |b: &mut Builder, tracks: &[&str], bar: u32| {
+        for t in b
+            .tracks
+            .iter_mut()
+            .filter(|t| tracks.contains(&t.name.as_str()))
+        {
+            t.clips
+                .retain(|pl| pl.param.is_some() || pl.at != Pos::bar(bar));
+        }
+    };
+    for (i, s) in p.secs.iter().enumerate().skip(1) {
+        match (p.secs[i - 1].part, s.part) {
+            (Part::Drop, Part::Break) if on => {
+                let beats = if rng.chance(0.5) { 8.0 } else { 16.0 };
+                drop_at(b, &["impact"], s.at);
+                transition::fx_at(b, transition::Fx::Downlift, s.at, beats);
+            }
+            // 転調するビルドの頭は吸い込みで知らせるので残す
+            (Part::Break, Part::Build) if !p.mods.iter().any(|m| m.bar == s.at) => {
+                drop_at(b, &["rev_kick", "rev_clap", "rev_crash"], s.at)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// ブレイク明けのビルドのキック (ユーザーの回答 6 通目の 1。docs/genres/prog-house.md 12 章): 曲ごとに 6 割はキック無し
+/// (スネアロール・ライザー・プラックのフィルタの開きだけ。フェス系)、4 割は後半からハイパスの掛かった軽いキックの 4 つ打ち
+/// (共通の `kick_fade_in` のフェードの途中から鳴る) を入れ、ドロップの直前で再び抜く (最後の 1 小節か 2 拍を半々。クラブ系)。
+/// 割合は仕様の値、1 小節か 2 拍かの半々は憶測
+fn build_kick(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "proghouse-build-kick");
+    let none = rng.chance(0.6);
+    let two_beats = rng.chance(0.5);
+    for (i, s) in p.secs.iter().enumerate() {
+        if s.part != Part::Build || i == 0 || p.secs[i - 1].part != Part::Break {
+            continue;
+        }
+        let (a, e) = (s.at, s.end());
+        if none {
+            super::hard_techno::clear_notes(b, "kick", a, e);
+            continue;
+        }
+        super::hard_techno::clear_notes(b, "kick", a, a + s.bars / 2);
+        super::hard_techno::clear_notes(b, "kick", e - 1, e);
+        if two_beats {
+            let c = b.notes("four_half", "x x . .");
+            b.put("kick", &c, e - 1, 1);
+        }
+    }
 }
 
 /// 最後の音が根音のままのベースの型 (3+3+2 `bass_tresillo` は 5 度・付点 8 分 `bass_dot8` はオクターブで終わる)

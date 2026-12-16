@@ -191,6 +191,15 @@ fn nudisco_source() {
     let mut last_theme = 0;
     let mut cut = (0u32, 0u32);
     let mut intro = [0u32; 3];
+    // 高域のストリングスの白玉 (`pad2`): (最後のドロップに鳴る曲, 最後のドロップの鳴る小節, 最後のドロップの小節, ほかのドロップの鳴る小節, ほかのドロップの小節)
+    let mut high = [0u32; 5];
+    // イントロの入り方 (`IntroKind`) の数 (200 曲。曲を作らず構成だけ)
+    let mut kinds = std::collections::BTreeMap::<&str, u32>::new();
+    for seed in 1..=200 {
+        let p = plan_for(Genre::NuDisco.def(), seed, &Options::default());
+        *kinds.entry(p.intro.label()).or_default() += 1;
+    }
+    let share = |k: &str| kinds.get(k).copied().unwrap_or(0) as f64 / 200.0;
     for g in [Genre::NuDisco, Genre::DeepHouse, Genre::ProgHouse] {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
@@ -242,6 +251,19 @@ fn nudisco_source() {
                     .iter()
                     .rfind(|x| x.kind == SectionKind::Drop)
                     .unwrap();
+                let hb: std::collections::BTreeSet<u32> = stats::expand(&s, "pad2")
+                    .iter()
+                    .map(|v| (v.beat / 4.0) as u32 + 1)
+                    .collect();
+                for d in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
+                    let on = (d.at..d.at + d.bars).filter(|b| hb.contains(b)).count() as u32;
+                    let i = if d.at == last.at { 1 } else { 3 };
+                    high[i] += on;
+                    high[i + 1] += d.bars;
+                    if d.at == last.at {
+                        high[0] += (on > 0) as u32;
+                    }
+                }
                 let a = (last.at - 1) as f64 * 4.0;
                 last_theme += (stats::expand(&s, "lead")
                     .iter()
@@ -292,9 +314,20 @@ fn nudisco_source() {
             "イントロ無し",
             intro[0] * 10 < n as u32 && intro[1] > 0 && intro[2] > 0,
         ),
+        // 高域のストリングスの白玉 (`pad2`。ブラスの代わり、12 章): 全曲の最後のドロップで鳴り、最後のドロップの 4 割以上の小節
+        (
+            "高域のストリングス",
+            high[0] == n as u32 && high[1] * 10 >= high[2] * 4,
+        ),
+        // イントロの入り方: ドラムとベースから 55 %・フィルタで開く 30 % (12 章。200 曲で ±8 %)
+        (
+            "イントロの入り方",
+            (share("drums first") - 0.55).abs() <= 0.08
+                && (share("filter open") - 0.3).abs() <= 0.08,
+        ),
     ];
     println!(
-        "ドロップの裏拍のカッティング {}/{} 小節、イントロ 0 / 8 / 16 小節 {intro:?}",
+        "ドロップの裏拍のカッティング {}/{} 小節、イントロ 0 / 8 / 16 小節 {intro:?}、入り方 (200 曲) {kinds:?}、高域のストリングス {high:?}",
         cut.0, cut.1
     );
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();

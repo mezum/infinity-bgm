@@ -410,7 +410,15 @@ const FB_HAT_ROLLS: &[(&str, &str)] = &[
         "fbr_t8",
         "x:8t@85 x@60 x@70 x:16 . x@60 . x . . . x:32@60 x@70 x@80 x@95 .:8",
     ),
+    // 小節の最後の 8 分を 64 分の連打 (15 章。だんだん強く)
+    (
+        "fbr_64",
+        "x:16 . x@60 x@75 x . x@60 . . . x@60 . x@70 x@80 x:64@65 x@70 x@75 x@80 x@90 x@100 x@110 x@120",
+    ),
 ];
+
+/// ロールの小節のハットの音程の上がり方 (半音。後半の 2 拍で上げ、次の小節の頭で戻す。15 章「ピッチを細かく変化」)
+const ROLL_TUNE: f32 = 3.0;
 
 /// future-bass のハーフタイムのキック (1 小節、16 分。1 拍目 + 裏拍・シンコペーション。docs/genres/future-bass.md 12 章の
 /// 1 章・4 章)。セクションごとに [`fb_kicks`] が選ぶ。名前の後ろは 1 拍目以外の打点 (0 始まりの 16 分)
@@ -423,6 +431,8 @@ const FB_KICKS: &[(&str, &str)] = &[
     ("fbk_6_10_15", "x:16 . . . . . x@85 . . . x@80 . . . . x@75"),
     // 3 拍目の裏・4 拍目の 16 分の裏
     ("fbk_10_13", "x:16 . . . . . . . . . x@85 . . x@80 . ."),
+    // ユーザーの追加の説明 (15 章) の例: 1 拍目 + 後半のシンコペーション (3 拍目の裏・4 拍目の裏)
+    ("fbk_10_14", "x:16 . . . . . . . . . x@85 . . . x@80 ."),
 ];
 
 /// フレーズの区切りの小節のキックのフィル (16 分・32 分の連打で次の小節へ)
@@ -664,6 +674,38 @@ fn hat_rolls_from(
     }
 }
 
+/// ハットのロールの小節 (`fbr_*`) で、後半の 2 拍に音程を [`ROLL_TUNE`] まで上げ、小節の終わりで戻す。オートメーションは
+/// 4 小節の格子の頭に 4 小節分のエンベロープ 1 つで置き (ロールの小節だけ上がる)、次の格子の頭で 0 に戻す
+fn roll_tune(b: &mut Builder) {
+    let bars: std::collections::BTreeSet<u32> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "hat")
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.param.is_none() && c.clip.starts_with("fbr_"))
+        .flat_map(|c| c.at.bar..c.at.bar + c.loops.max(1))
+        .collect();
+    let blocks: std::collections::BTreeSet<u32> =
+        bars.iter().map(|x| (x - 1) / 4 * 4 + 1).collect();
+    for &g in &blocks {
+        let mut pts = vec!["0=0".to_string()];
+        let mut name = "fb_roll_tune".to_string();
+        for k in 0..4 {
+            if bars.contains(&(g + k)) {
+                let a = k * 4;
+                pts.push(format!("{}=0 {}={ROLL_TUNE} {}=0", a + 2, a + 4, a + 4));
+                name.push_str(&format!("_{k}"));
+            }
+        }
+        pts.push("16=0".into());
+        let c = b.env(&name, &pts.join(" "), false);
+        b.auto("hat", &c, g, "tune");
+        if !blocks.contains(&(g + 4)) {
+            b.hold("hat", "tune", g + 4, 0.0);
+        }
+    }
+}
+
 fn four_floor_part(part: Part) -> bool {
     matches!(
         part,
@@ -686,20 +728,71 @@ fn four_floor(p: &Plan) -> Vec<(u32, u32)> {
 /// 使わない (付点の位置の打点を消してしまう。docs/genres/future-bass.md 11 章)。`sound/step.rs` (カットオフ・
 /// レゾナンス) の音量版。乱数は呼ぶ側の専用の系列
 pub(crate) fn chord_wobble(rng: &mut Rng) -> (f32, Vec<f32>, f32) {
-    let groups: &[usize] = match rng.below(3) {
-        0 => &[4, 4, 4, 4],
-        1 => &[3, 3, 2, 3, 3, 2],
-        _ => &[3, 3, 3, 3, 4],
-    };
-    let values = groups
+    (0.25, swell(WOBBLES[rng.below(3)]), 0.5)
+}
+
+/// うねりの区切り (16 分の数。1 小節 16): 4 分 / 付点 8 分の 3+3+2 / 3+3+3+3+4 / 8 分。曲の既定の型は前の 3 つから
+/// ([`chord_wobble`])、8 分はフレーズで切り替える先だけ ([`lfo_phrases`])
+const WOBBLES: [&[usize]; 4] = [
+    &[4, 4, 4, 4],
+    &[3, 3, 2, 3, 3, 2],
+    &[3, 3, 3, 3, 4],
+    &[2, 2, 2, 2, 2, 2, 2, 2],
+];
+
+/// 区切りの並びをステップ型 LFO の段の値 (16 個) にする
+fn swell(groups: &[usize]) -> Vec<f32> {
+    groups
         .iter()
-        .flat_map(|&g| SWELL[..g].iter().copied())
-        .collect();
-    (0.25, values, 0.5)
+        .flat_map(|&g| {
+            if g == 2 {
+                SWELL2.to_vec()
+            } else {
+                SWELL[..g].to_vec()
+            }
+        })
+        .collect()
 }
 
 /// スウェルの 1 区切り (16 分ごと): 頭で沈んで膨らむ
 const SWELL: [f32; 4] = [-1.0, -0.45, -0.15, 0.0];
+/// 8 分の区切り (16 分 2 つで沈んで戻る)
+const SWELL2: [f32; 2] = [-1.0, -0.2];
+
+/// ドロップのうねりの周期をフレーズ (8 小節) ごとに切り替える (ユーザーの追加の説明 15 章「LFO の周期を 4 分・8 分・付点 8 分に
+/// 切り替える規則」): ドロップの奇数番目のフレーズは曲の既定の型、偶数番目は周期の違う型 (既定が 4 分なら付点 8 分か 8 分、
+/// 付点 8 分なら 4 分か 8 分。乱数 `<rng_name>-lfo<小節>`)。段の値 `step.v<i>` のオートメーションで替え、ドロップの後は既定に戻す
+fn lfo_phrases(b: &mut Builder, p: &Plan) {
+    let base = Rng::new(p.seed, "step:chords").below(3);
+    let mut cur = base;
+    let set = |b: &mut Builder, bar: u32, k: usize| {
+        for (i, v) in swell(WOBBLES[k]).into_iter().enumerate() {
+            b.hold("chords", &format!("step.v{i}"), bar, v);
+        }
+    };
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
+    {
+        for (j, bar) in (s.at..s.end()).step_by(8).enumerate() {
+            let k = if j % 2 == 0 {
+                base
+            } else {
+                let alt: &[usize] = if base == 0 { &[1, 3] } else { &[0, 3] };
+                *Rng::new(p.seed, &format!("{}-lfo{bar}", p.genre.rng_name())).pick(alt)
+            };
+            if k != cur {
+                set(b, bar, k);
+                cur = k;
+            }
+        }
+        if cur != base && s.end() <= p.bars {
+            set(b, s.end(), base);
+            cur = base;
+        }
+    }
+}
 
 /// ドロップの和音とベースの打ち直しの型 (1 小節、16 分。`x` = 打つ、`-` = 伸ばす、`.` = 休む)。付点 8 分 (3)・付点 4 分 (6)
 /// で並ぶシンコペーションを、伸ばさずに刻む ("chop": 短いスタブ (16 分 1〜2 つ) とやや長い音 (3〜4 つ) の組み合わせ)。
@@ -826,6 +919,7 @@ fn rework(b: &mut Builder, p: &Plan) {
     half_time(b, p, &["dub_kick"], "fb-kick");
     fb_kicks(b, p, "dub_kick");
     hat_rolls_from(b, p, 0.6, "fb-hat", FB_HATS, FB_HAT_ROLLS);
+    roll_tune(b);
     fb_snares(b, p);
     // オープンハットは短く切る (「シュッ」と抜ける)
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "ohat")
@@ -841,6 +935,7 @@ fn rework(b: &mut Builder, p: &Plan) {
     let Some(i) = wobble_route(b) else {
         return;
     };
+    lfo_phrases(b, p);
     let param = format!("mods.{i}.depth");
     for s in &p.secs {
         match s.part {
@@ -900,9 +995,11 @@ const TOP_RANGE: (i32, i32) = (64, 84);
 /// 3 半音以上あけて 4 つまで積む (短 9 度になる音は除く)。和音のトップノートが旋律の線になる (future bass の旋律は
 /// 和音で担う。docs/genres/future-bass.md 11.6)。打点が主旋律の休みなら、小節の中の直前の音 (無ければ直後の音) を使う。
 /// 小節に主旋律が無い・下に 2 音積めない打点がある小節は元の積み方 (`[1 3 5 7 9]`) のまま
-fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
+fn melody_tops(s: &mut crate::score::Score, p: &Plan) {
     use crate::score::{SectionKind, Token};
     let mel = crate::compose::stats::expand(s, "lead");
+    let harm = crate::compose::stats::expand_harm(s, "lead");
+    let roots = chord_roots(s);
     let hits = crate::compose::stats::expand(s, "chords");
     let drops: Vec<(u32, u32)> = s
         .sections
@@ -953,6 +1050,10 @@ fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
         };
         let (b0, b1) = ((bar - 1) as f64 * 4.0, bar as f64 * 4.0);
         let (root, scale) = key(bar);
+        let mut ant = Rng::new(p.seed, &format!("{}-ant{bar}", p.genre.rng_name()));
+        // ドロップの頭の小節は、最初の発音を sus4 で鳴らし、2 つ目の発音で長三和音に落ち着かせる (解決の音を少し遅らせる。15 章)
+        let mut sus = drops.iter().any(|&(a, _)| a == bar)
+            && Rng::new(p.seed, &format!("{}-sus{bar}", p.genre.rng_name())).chance(SUS_HEAD);
         let eps = 1e-6;
         let mask_at = |t: f64| {
             hits.iter()
@@ -972,7 +1073,23 @@ fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
                             .map(|e| e.beat)
                             .filter(|&b| b >= t + MIN_SEG - eps && b <= t + dur - MIN_SEG + eps),
                     );
+                    // 先取り (15 章): 和音の変わり目で終わる 1 拍以上の音は、確率で変わり目の半拍前で打ち直す (次の和音で積む)
+                    let change = roots.iter().position(|c| c.0 > t + eps).filter(|&i| {
+                        i > 0 && (roots[i].1, &roots[i].2) != (roots[i - 1].1, &roots[i - 1].2)
+                    });
+                    if let Some(i) = change
+                        && (roots[i].0 - t - dur).abs() < eps
+                        && *dur >= 1.0 - eps
+                        && drops
+                            .iter()
+                            .any(|&(_, e)| roots[i].0 < (e - 1) as f64 * 4.0 - eps)
+                        && ant.chance(ANTICIPATE)
+                    {
+                        cuts.push(t + dur - 0.5);
+                    }
                     cuts.push(t + dur);
+                    cuts.sort_by(f64::total_cmp);
+                    cuts.dedup_by(|a, b| (*a - *b).abs() < eps);
                     for w in cuts.windows(2) {
                         let u = w[0];
                         let m = mel
@@ -987,7 +1104,49 @@ fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
                             ok = false;
                             break;
                         };
-                        let Some(pitches) = voicing(m.midi, mask, root, scale) else {
+                        let Some(i) = roots.iter().rposition(|c| c.0 <= u + eps) else {
+                            ok = false;
+                            break;
+                        };
+                        // 先取り (15 章): 和音の変わり目の 16 分〜半拍前に始まって変わり目までに終わる発音は、次の和音で積む
+                        let ahead = roots.get(i + 1).is_some_and(|n| {
+                            (n.1, &n.2) != (roots[i].1, &roots[i].2)
+                                && (0.25 - eps..=0.5 + eps).contains(&(n.0 - u))
+                                && w[1] <= n.0 + eps
+                                && drops.iter().any(|&(_, e)| n.0 < (e - 1) as f64 * 4.0 - eps)
+                        });
+                        let (_, cr, ref tones) = roots[i + ahead as usize];
+                        let mask = if ahead {
+                            tones
+                                .iter()
+                                .fold(0u16, |a, x| a | 1 << (cr + x).rem_euclid(12))
+                        } else {
+                            mask
+                        };
+                        // sus4 は長三和音で、上の音・ハモリが 3 度でないときだけ (4 度と半音でぶつからない)
+                        let third = (cr + 4).rem_euclid(12);
+                        let use_sus = sus
+                            && w[0] == t
+                            && tones.contains(&4)
+                            && m.midi.rem_euclid(12) != third
+                            && !harm.iter().any(|h| {
+                                h.beat < t + dur - eps
+                                    && h.beat + h.dur > t + eps
+                                    && h.midi.rem_euclid(12) == third
+                            });
+                        let mask = if use_sus {
+                            mask & !(1 << third) | 1 << (cr + 5).rem_euclid(12)
+                        } else {
+                            mask
+                        };
+                        let colors = color_tones(cr, tones, root, scale, use_sus);
+                        let third = if use_sus || !tones.iter().any(|x| [3, 4].contains(x)) {
+                            0
+                        } else {
+                            1 << (cr + if tones.contains(&4) { 4 } else { 3 }).rem_euclid(12)
+                        };
+                        let Some(pitches) = voicing(m.midi, mask, colors, third, root, scale)
+                        else {
                             ok = false;
                             break;
                         };
@@ -1001,6 +1160,7 @@ fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
                     if !ok {
                         break;
                     }
+                    sus = false;
                     t += dur;
                 }
                 Token::Rest { dur } => {
@@ -1034,11 +1194,66 @@ fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
         .retain(|name, _| !name.starts_with("fb_c") || used.contains(name));
 }
 
-/// 上の音 `m` (MIDI、[`TOP_RANGE`] へオクターブで移す) の下に、和音の構成音 (`mask` の音名) を 3 半音以上あけて
-/// 4 つまで積む (上の音と短 9 度になる音は除く)。キー (`root`・`scale`) の度数の音の並び (低い順)。3 音に満たなければ None
+/// 和音の変わり目で終わる長い音を、変わり目の半拍前で打ち直して次の和音を先に鳴らす確率 (15 章)
+const ANTICIPATE: f64 = 0.5;
+
+/// ドロップの頭の小節の最初の発音を sus4 にする確率 (長三和音のときだけ。15 章)
+const SUS_HEAD: f64 = 0.7;
+
+/// 和音の並び (拍, 根音の音名 0〜11, 構成音 (根音からの半音))。1 小節に 2 つあれば小節を等分する
+pub(crate) fn chord_roots(s: &crate::score::Score) -> Vec<(f64, i32, Vec<i32>)> {
+    let seq = crate::compose::stats::chord_seq(s);
+    seq.iter()
+        .enumerate()
+        .map(|(i, (bar, r, tones, _))| {
+            let n = seq.iter().filter(|x| x.0 == *bar).count();
+            let k = seq[..i].iter().filter(|x| x.0 == *bar).count();
+            let tonic = s
+                .key
+                .iter()
+                .rfind(|k| k.at.bar <= *bar)
+                .unwrap_or(&s.key[0])
+                .root
+                .midi;
+            (
+                (*bar - 1) as f64 * 4.0 + 4.0 * k as f64 / n as f64,
+                (tonic + r).rem_euclid(12),
+                tones.clone(),
+            )
+        })
+        .collect()
+}
+
+/// 和音 (根音の音名 `cr`、構成音 `tones`) に足す彩りの音 (音名のビット集合。キー `root`・`scale` の音だけ): 長三和音は
+/// 長 7 度 (maj7。無ければ 9 度 = add9)、短三和音は短 7 度と 9 度 (m9)、7 度のある和音は 9 度。sus4 は 9 度。
+/// 減・増三和音は足さない (15 章)
+fn color_tones(cr: i32, tones: &[i32], root: i32, scale: Scale, sus: bool) -> u16 {
+    let diatonic = |x: i32| (0..7).any(|d| (root + scale.semis(d) - cr - x).rem_euclid(12) == 0);
+    let has = |x: i32| tones.contains(&x);
+    let add: &[i32] = if !has(7) {
+        &[]
+    } else if sus {
+        &[2]
+    } else if has(4) && !has(10) && !has(11) && diatonic(11) {
+        &[11]
+    } else if has(3) && !has(10) && !has(11) {
+        &[10, 2]
+    } else {
+        &[2]
+    };
+    add.iter()
+        .filter(|&&x| diatonic(x))
+        .fold(0, |m, &x| m | 1 << (cr + x).rem_euclid(12))
+}
+
+/// 上の音 `m` (MIDI、[`TOP_RANGE`] へオクターブで移す) の下に、和音の構成音 (`mask` の音名) と彩りの音 (`colors`) を
+/// 3 半音以上あけて 4 つまで積む (上の音と短 9 度になる音は除く。音名の種類が多い積み方。いちばん下は構成音)。キー
+/// (`root`・`scale`) の度数の音の並び (低い順)。3 音に満たなければ None
 fn voicing(
     m: i32,
     mask: u16,
+    colors: u16,
+    third: u16,
     root: i32,
     scale: crate::score::Scale,
 ) -> Option<Vec<crate::score::Pitch>> {
@@ -1049,21 +1264,39 @@ fn voicing(
     while top < TOP_RANGE.0 {
         top += 12;
     }
-    let mut v = vec![top];
-    for c in (top - 20..=top - 3).rev() {
-        if v.len() == 5 {
-            break;
+    // 帯の中の候補 (構成音・彩りの音、上の音と短 9 度にならない) から 4 つまでを、隣を 3 半音以上あけて選ぶ。
+    // 音名の種類 > 彩りの音の数 > 音の数 の順に多いもの (上から順に取るだけだと、7 度・9 度が隣の構成音と近くて
+    // 飛ばされ、三和音の重ねになる)。3 度 (`third`) は必ず入れる (抜くと sus2 の響きになる)。いちばん下は構成音
+    let pcs = mask | colors;
+    let cands: Vec<i32> = (top - 20..=top - 3)
+        .rev()
+        .filter(|&c| pcs >> c.rem_euclid(12) & 1 == 1 && (top - c).rem_euclid(12) != 1)
+        .collect();
+    let mut best: Option<(i32, Vec<i32>)> = None;
+    for bits in 1u32..1 << cands.len() {
+        if bits.count_ones() > 4 {
+            continue;
         }
-        if mask >> c.rem_euclid(12) & 1 == 1
-            && (top - c).rem_euclid(12) != 1
-            && v.last().unwrap() - c >= 3
-        {
-            v.push(c);
+        let mut v = vec![top];
+        v.extend(
+            (0..cands.len())
+                .filter(|i| bits >> i & 1 == 1)
+                .map(|i| cands[i]),
+        );
+        let low = *v.last().unwrap();
+        if v.windows(2).any(|w| w[0] - w[1] < 3) || mask >> low.rem_euclid(12) & 1 == 0 {
+            continue;
+        }
+        let names = v.iter().fold(0u16, |m, x| m | 1 << x.rem_euclid(12));
+        let score = (names & third != 0) as i32 * 1000
+            + names.count_ones() as i32 * 100
+            + (names & colors & !mask).count_ones() as i32 * 10
+            + v.len() as i32;
+        if best.as_ref().is_none_or(|b| score > b.0) {
+            best = Some((score, v));
         }
     }
-    if v.len() < 3 {
-        return None;
-    }
+    let mut v = best.map(|b| b.1).filter(|v| v.len() >= 3)?;
     v.reverse();
     Some(
         v.iter()
