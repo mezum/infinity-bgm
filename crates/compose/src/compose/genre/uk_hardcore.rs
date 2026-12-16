@@ -391,6 +391,19 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     };
     b.put("arp", p.kit.arp, la, e - la);
     b.hold("arp", "filter.cutoff", la, 3500.0);
+    // 最後のドロップは高域のパッドを山のブロック (共通の処理が置く 8 小節) の外にも重ね、全体で最も厚くする
+    // (12.4 の 8 小節目のフィルで山の位置と繋ぎの FX の数が動き、共通の検査 climax_alignment の「最後のドロップが最も厚い」が
+    // 17 / 20 → 15 / 20 になったため。前は FX の 1〜2 小節の差で決まっていた)
+    if last && b.has("pad2") {
+        let cb = climax.filter(|c| (a..e).contains(c)).unwrap_or(e);
+        if cb > a {
+            b.put("pad2", "pad", a, cb - a);
+        }
+        let ce = (cb + 8).min(e);
+        if ce < e {
+            b.put("pad2", "pad", ce, e - ce);
+        }
+    }
 }
 
 /// リードの候補: (重み, 音量)。スーパーソー / トランスのリード (スーパーソー + 1 オクターブ下)。

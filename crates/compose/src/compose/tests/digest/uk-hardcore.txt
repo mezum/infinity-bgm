@@ -19,7 +19,7 @@ lead c564f423213966be
 lead2 9ef54028e0857464
 ohat 33c9111be39fafe9
 pad 87770afd059238f8
-pad2 fc8e5e8f19eae068
+pad2 5c8e6bcb1ef2fe91
 perc 8dd22817a8a870a0
 rev_clap 13fc851e4bfeef13
 rev_crash 33273247cbe425e1
