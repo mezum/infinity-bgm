@@ -158,3 +158,117 @@ fn future_house_character() {
     assert!(seen.len() >= 2, "{seen:?}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 本場との照合の指標 (docs/genres/future-house.md 10 章。30 曲の平均、ドロップはフェイクを除く)
+#[derive(Debug, Default, Clone, Copy)]
+struct Src {
+    /// 前半 8 小節にリフ (主旋律のトラック `lead`) が小節あたり 0.5 音を超えて鳴るドロップの割合
+    head: f64,
+    /// ドロップのリフの小節のうち、前の小節と打点の位置 (16 分) が同じ小節の割合 (8 小節の句の頭の小節と句末の小節は数えない)
+    cell: f64,
+    /// リフの打点のうち 8 分の裏の割合
+    off8: f64,
+    /// リフの打点のうちサブ (`bass`) と同じ時刻に鳴る割合
+    lock: f64,
+    /// リフの音数 / 小節
+    npb: f64,
+}
+
+fn src_metrics(s: &crate::score::Score) -> Src {
+    use crate::score::SectionKind as K;
+    use std::collections::BTreeSet;
+    let lead = stats::expand(s, "lead");
+    let bass = stats::expand(s, "bass");
+    let bar_of = |b: f64| (b / 4.0 + 1e-6).floor() as u32 + 1;
+    let row = |bar: u32| -> BTreeSet<i64> {
+        lead.iter()
+            .filter(|v| bar_of(v.beat) == bar)
+            .map(|v| ((v.beat % 4.0) * 4.0).round() as i64)
+            .collect()
+    };
+    let (mut r, mut drops) = (Src::default(), 0.0);
+    let (mut cells, mut cell_n, mut on, mut off, mut lock, mut bars) =
+        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for d in s
+        .sections
+        .iter()
+        .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+    {
+        drops += 1.0;
+        let (a, e) = ((d.at - 1) as f64 * 4.0, (d.at + d.bars - 1) as f64 * 4.0);
+        let h8 = a + 4.0 * d.bars.min(8) as f64;
+        let ev: Vec<&stats::Ev> = lead
+            .iter()
+            .filter(|v| v.beat >= a - 1e-6 && v.beat < e - 1e-6)
+            .collect();
+        let head = ev.iter().filter(|v| v.beat < h8 - 1e-6).count() as f64;
+        r.head += (head / d.bars.min(8) as f64 > 0.5) as u32 as f64;
+        bars += d.bars as f64;
+        for v in &ev {
+            on += 1.0;
+            off += ((v.beat.rem_euclid(1.0) - 0.5).abs() < 0.1) as u32 as f64;
+            lock += bass.iter().any(|b| (b.beat - v.beat).abs() < 0.05) as u32 as f64;
+        }
+        for b in d.at + 1..d.at + d.bars {
+            let k = (b - d.at) % 8;
+            if k == 0 || k == 7 {
+                continue;
+            }
+            cell_n += 1.0;
+            cells += (!row(b).is_empty() && row(b) == row(b - 1)) as u32 as f64;
+        }
+    }
+    r.head /= f64::max(drops, 1.0);
+    r.cell = cells / f64::max(cell_n, 1.0);
+    r.off8 = off / f64::max(on, 1.0);
+    r.lock = lock / f64::max(on, 1.0);
+    r.npb = on / f64::max(bars, 1.0);
+    r
+}
+
+/// 本場との照合 (30 曲、同じ seed の deep-house・bigroom と同じ指標。docs/genres/future-house.md 10 章):
+/// ドロップの主役は主旋律のトラックのミッドベースのリフで、ドロップの頭から鳴る。1 小節のリズムの型を返し
+/// (前の小節と同じ打点が 7 割以上)、打点は 8 分の裏が主 (5 割以上) で、
+/// サブ (`bass`) が同じ打点で鳴る (5 割以上)。どれも deep-house・bigroom より大きい。`--nocapture` で値と旋法を出す
+#[test]
+fn future_house_source() {
+    let n = 30;
+    let mut sums = vec![];
+    for g in [Genre::FutureHouse, Genre::DeepHouse, Genre::Bigroom] {
+        let mut m = Src::default();
+        let mut scales = std::collections::BTreeMap::new();
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let x = src_metrics(&s);
+            for (a, b) in [
+                (&mut m.head, x.head),
+                (&mut m.cell, x.cell),
+                (&mut m.off8, x.off8),
+                (&mut m.lock, x.lock),
+                (&mut m.npb, x.npb),
+            ] {
+                *a += b / n as f64;
+            }
+        }
+        println!(
+            "{g:?}: 頭からリフのあるドロップ {:.2}・1 小節の型の反復 {:.2}・\
+             8 分の裏 {:.2}・サブと同じ打点 {:.2}・{:.2} 音/小節、旋法 {scales:?}",
+            m.head, m.cell, m.off8, m.lock, m.npb
+        );
+        sums.push(m);
+    }
+    let (f, others) = (sums[0], &sums[1..]);
+    let all = |p: &dyn Fn(&Src) -> bool| others.iter().all(p);
+    let checks = [
+        ("頭からリフ", f.head >= 0.95),
+        (
+            "1 小節の型の反復",
+            f.cell >= 0.7 && all(&|o| o.cell < f.cell),
+        ),
+        ("8 分の裏", f.off8 >= 0.5 && all(&|o| o.off8 < f.off8)),
+        ("サブと同じ打点", f.lock >= 0.5 && all(&|o| o.lock < f.lock)),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {f:?} / {others:?}");
+}
