@@ -728,7 +728,7 @@ fn four_floor(p: &Plan) -> Vec<(u32, u32)> {
 /// 使わない (付点の位置の打点を消してしまう。docs/genres/future-bass.md 11 章)。`sound/step.rs` (カットオフ・
 /// レゾナンス) の音量版。乱数は呼ぶ側の専用の系列
 pub(crate) fn chord_wobble(rng: &mut Rng) -> (f32, Vec<f32>, f32) {
-    (0.25, swell(WOBBLES[rng.below(3) as usize]), 0.5)
+    (0.25, swell(WOBBLES[rng.below(3)]), 0.5)
 }
 
 /// うねりの区切り (16 分の数。1 小節 16): 4 分 / 付点 8 分の 3+3+2 / 3+3+3+3+4 / 8 分。曲の既定の型は前の 3 つから
@@ -763,7 +763,7 @@ const SWELL2: [f32; 2] = [-1.0, -0.2];
 /// 切り替える規則」): ドロップの奇数番目のフレーズは曲の既定の型、偶数番目は周期の違う型 (既定が 4 分なら付点 8 分か 8 分、
 /// 付点 8 分なら 4 分か 8 分。乱数 `<rng_name>-lfo<小節>`)。段の値 `step.v<i>` のオートメーションで替え、ドロップの後は既定に戻す
 fn lfo_phrases(b: &mut Builder, p: &Plan) {
-    let base = Rng::new(p.seed, "step:chords").below(3) as usize;
+    let base = Rng::new(p.seed, "step:chords").below(3);
     let mut cur = base;
     let set = |b: &mut Builder, bar: u32, k: usize| {
         for (i, v) in swell(WOBBLES[k]).into_iter().enumerate() {
