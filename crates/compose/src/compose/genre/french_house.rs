@@ -133,13 +133,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         dim: 0.0,
         sus: 0.3,
-        builds: &[
-            ("fifths", 0.2),
-            ("drop loop", 0.3),
-            ("rising", 0.2),
-            ("short loop", 0.2),
-            ("cliche", 0.1),
-        ],
+        // ビルドでも和音を変えない (ドロップのループのまま。緊張を高めるのはフィルタが開くこととスネアロールだけ。
+        // ユーザーの仕様、docs/genres/french-house.md 11 章)。short loop はループの最後の 2 小節 (= 同じ 2 小節のループ) を回す。
+        // 2 回目のビルドは 1 回目と別の型を引くことがあるので 2 つ置く
+        builds: &[("drop loop", 0.5), ("short loop", 0.5)],
         inversion: None,
         // サビの素材 (ドロップ・ヴァース・ブレイクのループ) に彩りを入れない (ループの和音を崩さない)。彩りはビルドの上昇の進行だけ。
         // テクノと同じく彩りの種類の検査 (`harmony_variety_and_clashes`) の下限を 1 にした (docs/genres/french-house.md 10.6)
@@ -214,15 +211,16 @@ pub(super) const DEF: GenreDef = GenreDef {
             kick: 0.55,
             backbeat: Backbeat::Clap,
             hat_tone: 0.65,
-            hat_vol: 0.22,
+            hat_vol: 0.25,
             // 11000 → 0 (ローパスなし。nudisco と同じ): ループを 2 小節の繰り返しにして 4〜22 kHz が −16.0 dB に下がった
             // (`master_highs` の下限 −15.9)。909 の 16 分のハット [FH5] の高域を戻す。docs/genres/french-house.md 10.6
             hat_lp: 0.0,
-            ohat_vol: 0.22,
+            ohat_vol: 0.25,
             notch: false,
         },
-        // 8 分裏・16 分のハットとパーカッションを少し跳ねる (53.1 / 54.7 / 56.3 %)。ループとベースはストレート
-        swing: Some((&[34.0, 35.0, 36.0], &["hat", "perc"])),
+        // 8 分裏・16 分のハットとパーカッションを強めに跳ねる (55.5 / 56.3 / 57.8 %。ユーザーの仕様の 55〜58 %、
+        // docs/genres/french-house.md 11 章)。ループとベースはストレート
+        swing: Some((&[35.5, 36.0, 37.0], &["hat", "perc"])),
         ghost: true,
         lead_harm: Some(&[-2, -5, -3, -4]),
         vary: VaryDef {
@@ -265,6 +263,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         ..Hooks::NONE
     },
     space: Some(&SPACE),
+    // 同じ 2 小節のループを曲の最初から最後まで (ブレイク・アウトロも)。docs/genres/french-house.md 11 章
+    chord_loop: true,
     ..GenreDef::DEFAULT
 };
 
@@ -388,16 +388,58 @@ fn arranged(b: &mut Builder, p: &Plan) {
 /// ミックスの後 (`Hooks::mixed`): ループ全体のローパスの掃引 (共通の部品)。
 /// (フェイザーの mix はオートメーションにしない: チェーンの型 (`sound::chains::force`) が揺れ物を差し替えると対象が無くなる)
 fn mixed(b: &mut Builder, p: &Plan) {
-    late_theme(b, p);
+    let first = late_theme(b, p);
     filter_loop::apply(b, p, LOOP, curve);
-    // 打楽器もループと一緒に閉じる (グループのフィルタ。docs/genres/french-house.md 10.3)
-    for &(name, _) in DRUMS {
+    if let Some((a, e)) = first {
+        loop_drop_filter(b, a, e);
+    }
+    // 打楽器もループと一緒に閉じる (グループのフィルタ。docs/genres/french-house.md 10.3)。イントロを閉じる曲はキックも
+    let shut = shut_intro(p);
+    let kick: &[(&str, f32)] = if shut { KICK } else { &[] };
+    for &(name, _) in DRUMS.iter().chain(kick) {
         if let Some(t) = b.tracks.iter_mut().find(|t| t.name == name) {
             t.fx.insert(0, filter_loop::lowpass(OPEN, 0.0));
         }
     }
-    filter_loop::apply(b, p, DRUMS, drum_curve);
+    filter_loop::apply(b, p, DRUMS, |s| drum_curve(s, shut));
+    filter_loop::apply(b, p, kick, |s| drum_curve(s, shut));
 }
+
+/// ループだけのドロップ (1 回目) の中のフィルタの動き: 16 小節以上なら、前半は全開、後半の前の半分でループのローパスを 2.5 kHz まで
+/// 閉じていき、残りで全開に戻す (主題が無くても単調にならない「焦らしと解放」)。8 小節なら最後の 4 小節で閉じていく (次の
+/// ヴァース・ブレイクの閉じたループへ繋ぐ)。オートメーションの点は 4 小節の格子 (`four_bar_grid`)。
+/// docs/genres/french-house.md 11 章。値は憶測
+fn loop_drop_filter(b: &mut Builder, a: u32, e: u32) {
+    let n = e - a;
+    for &(t, floor) in LOOP {
+        let dip = DIP.max(floor);
+        if !b.has(t) {
+            continue;
+        }
+        if n >= 16 {
+            let (h, q) = (a + n / 2 / 4 * 4, a + n * 3 / 4 / 4 * 4);
+            b.sweep(t, filter_loop::PARAM, h, q - h, OPEN, dip);
+            b.sweep(t, filter_loop::PARAM, q, e - q, dip, OPEN);
+        } else if n >= 8 {
+            b.sweep(t, filter_loop::PARAM, e - 4, 4, OPEN, dip);
+        }
+    }
+}
+
+/// ループだけのドロップで閉じる底 (Hz)
+const DIP: f32 = 2500.0;
+
+/// イントロを閉じる曲の打楽器の、セットアップの終わり (イントロの頭) のカットオフ (Hz)。セットアップとイントロの 16〜24 小節を
+/// かけて開く (仕様では 16〜32 小節の間にゆっくり開ける)
+const SHUT_MID: f32 = 4000.0;
+
+/// イントロを打楽器ごと閉じた所から始めるか (曲の半分。新しい系列 `french-house-intro-drums`。docs/genres/french-house.md 11 章)
+fn shut_intro(p: &Plan) -> bool {
+    Rng::new(p.seed, "french-house-intro-drums").chance(0.5)
+}
+
+/// イントロを閉じる曲で、キックにも掛けるローパスの下限 (低音の胴は残し、アタックの明るさを閉じる)
+const KICK: &[(&str, f32)] = &[("kick", 300.0)];
 
 /// ループと一緒にローパスを通す打楽器と、カットオフの下限 (ハットの 500 Hz の低域カットの上に高域の擦れを残す)。
 /// キック (ポンプの源・低域) とスネア (別のフィルタを持つ) は通さない
@@ -409,19 +451,22 @@ const DRUMS: &[(&str, f32)] = &[
     ("shaker", 1200.0),
 ];
 
-/// 打楽器のカットオフ: イントロ・ブレイク・落ちサビ・アウトロだけループと同じ掃引 (下限で切り上げ)。
-/// ほか (セットアップの DJ 用の素材・ヴァース・ビルド・ドロップ) は開いたまま
-fn drum_curve(s: &Sec) -> (f32, f32) {
+/// 打楽器のカットオフ: ブレイク・落ちサビはループと同じ掃引 (下限で切り上げ)。イントロを閉じる曲 (`shut`) は、セットアップの頭の
+/// ループの閉じた値から、セットアップとイントロをかけて全開まで開ける (キックの胴とハットの明るさが現れていく)。
+/// ほか (ヴァース・ビルド・ドロップ・アウトロ) は開いたまま
+fn drum_curve(s: &Sec, shut: bool) -> (f32, f32) {
     match s.part {
         Part::Break | Part::Quiet => curve(s),
+        Part::Setup if shut => (curve(s).0, SHUT_MID),
+        Part::Intro if shut => (SHUT_MID, OPEN),
         _ => (OPEN, OPEN),
     }
 }
 
-/// ドロップの主役はループ (`Hooks::mixed`): 最後のドロップ (と、そこへ続くダブルドロップ) 以外では、主題 (`lead`) を前半 8 小節から
-/// 外して後半 8 小節で足し、オクターブ上の `lead2` は外す (ドロップの頭はループのチョップ・ギター・ベース・ストリングスだけ)。
-/// tech-house・minimal-techno と同じ規則 (主題を丸ごと外すと 2 山の曲で主旋律が足りない (`melody_quality`))
-fn late_theme(b: &mut Builder, p: &Plan) {
+/// ドロップの主役はループ (`Hooks::mixed`): 最後のドロップ (と、そこへ続くダブルドロップ) 以外では、オクターブ上の `lead2` を外し、
+/// 主題 (`lead`) は、1 回目のドロップでは丸ごと外し (16 小節ずっとループだけ)、2 回目以降は前半 8 小節から外して後半 8 小節で足す
+/// (ユーザーの仕様、docs/genres/french-house.md 11 章)。主題を丸ごと外した 1 回目のドロップ (始まり, 終わり) を返す
+fn late_theme(b: &mut Builder, p: &Plan) -> Option<(u32, u32)> {
     let drops: Vec<&Sec> = p
         .secs
         .iter()
@@ -432,6 +477,7 @@ fn late_theme(b: &mut Builder, p: &Plan) {
         .filter(|w| w[0].end() != w[1].at)
         .map(|w| (w[0].at, w[0].end()))
         .collect();
+    let first = bare.first().copied().filter(|x| x.0 == drops[0].at);
     for t in b
         .tracks
         .iter_mut()
@@ -440,11 +486,17 @@ fn late_theme(b: &mut Builder, p: &Plan) {
         let half = t.name == "lead";
         t.clips.retain(|c| {
             c.param.is_some()
-                || !bare
-                    .iter()
-                    .any(|&(a, e)| (a..if half { e.min(a + 8) } else { e }).contains(&c.at.bar))
+                || !bare.iter().any(|&(a, e)| {
+                    (a..if half && Some((a, e)) != first {
+                        e.min(a + 8)
+                    } else {
+                        e
+                    })
+                        .contains(&c.at.bar)
+                })
         });
     }
+    first
 }
 
 /// ループのトラックの質感: フェイザー (8 拍周期) → 軽いビットクラッシュ (サンプル風)
