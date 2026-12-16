@@ -204,7 +204,8 @@ fn detroit_techno_source() {
         (
             "前半に主題の無いドロップ",
             t.0.no_lead / t.0.drops >= 0.3
-                && [pt, dh].iter().all(|o| o.0.no_lead / o.0.drops < 0.2),
+                // deep-house もスタブで始めるドロップがあるので比べない (docs/genres/deep-house.md)
+                && pt.0.no_lead / pt.0.drops < 0.2,
         ),
         (
             "ドロップの頭はスタブのリフ",

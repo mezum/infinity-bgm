@@ -434,11 +434,11 @@ fn minimal_techno_source() {
     let (t, th, others) = (sums[0], sums[1], &sums[2..]);
     let all = |f: &dyn Fn(&Src) -> bool| others.iter().all(f);
     let checks = [
-        // ドロップはループで始める: 4 割以上のドロップで前半 8 小節に主題が無い (deep-house・peak-time は主題が頭から。detroit-techno は
-        // 和音のリフで始めるドロップがあるので比べない: docs/genres/detroit-techno.md 10 章)
+        // ドロップはループで始める: 4 割以上のドロップで前半 8 小節に主題が無い (peak-time は主題が頭から。detroit-techno・deep-house は
+        // 和音のスタブで始めるドロップがあるので比べない: docs/genres/detroit-techno.md 10 章・docs/genres/deep-house.md)
         (
             "前半に主題の無いドロップ",
-            t.no_lead / t.drops >= 0.4 && others[1..].iter().all(|o| o.no_lead / o.drops < 0.2),
+            t.no_lead / t.drops >= 0.4 && others[2..].iter().all(|o| o.no_lead / o.drops < 0.2),
         ),
         // ドロップの主役は主音 (とオクターブ) だけ: tech-house のフック (1・5・7・8 度) より少なく、ほかの主題 (5〜7 種) の 1/3 以下
         (
