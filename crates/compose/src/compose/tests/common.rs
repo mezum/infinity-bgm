@@ -27,8 +27,8 @@ pub(super) fn lead_drops(s: &crate::score::Score) -> Vec<bool> {
 }
 
 /// ドロップに主旋律 (lead) の無い曲で、ドロップのリフ (`stab_loop`) を主役として見るジャンル (peak-time の主題の無い曲。
-/// 曲の 6〜7 割。docs/genres/peak-time.md 2 章)
-pub(super) const RIFF_LEAD: &[Genre] = &[Genre::PeakTime];
+/// 曲の 6〜7 割。docs/genres/peak-time.md 2 章。synthwave の器楽型のうちリフが主役の曲。docs/genres/synthwave.md 12.2)
+pub(super) const RIFF_LEAD: &[Genre] = &[Genre::PeakTime, Genre::Synthwave];
 
 /// [`RIFF_LEAD`] のジャンルで、ドロップに主旋律の無い曲 (リフが主役)
 pub(super) fn riff_only(g: Genre, s: &crate::score::Score) -> bool {

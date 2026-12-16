@@ -159,7 +159,13 @@ fn synthwave_shape() {
             .iter()
             .rfind(|x| x.kind == SectionKind::Drop)
             .unwrap();
-        for t in ["lead", "chords", "pad", "arp"] {
+        // リフが主役の曲 (回答 6) は主旋律の代わりにリフ (stab_loop)
+        let lead = if super::super::common::riff_only(Genre::Synthwave, &s) {
+            "stab_loop"
+        } else {
+            "lead"
+        };
+        for t in [lead, "chords", "pad", "arp"] {
             let lo = (last.at - 1) as f64 * 4.0;
             let hi = lo + last.bars as f64 * 4.0;
             if !stats::expand(&s, t)
@@ -365,6 +371,8 @@ fn synthwave_source() {
 ///   mix 0.3 以上。リバーブは 1 曲 7 本まで (`sound_chains` と同じ数え方)。アウトロで鳴る曲は 1.5〜3.5 割 (回答 6: 2〜3 割)
 /// - 器楽型 (A メロ・B メロの無い漸進型) が 2.5〜5.5 割の曲。器楽型は A メロ (vox) が無く、主題 (lead) はサビ (drop) だけで
 ///   鳴り、最後のサビの直前 (ビルドを挟む) にブレイクがある。器楽型の 5 割以上の曲で後半にサックスのソロ
+/// - 器楽型の 2〜5 割 (回答 6: 3〜4 割) はリフが主役: どのドロップにも主題 (lead) が無く、全小節でリフ (`stab_loop`) が
+///   鳴り、和音 (`chords`) はブラス
 ///
 /// `--nocapture` で値を出す
 #[test]
@@ -375,7 +383,7 @@ fn synthwave_spec() {
     use std::collections::BTreeMap;
     let n = 60;
     let (mut modulated, mut toms, mut sax) = (0, 0, 0);
-    let (mut inst, mut inst_sax, mut outro_sax) = (0, 0, 0);
+    let (mut inst, mut inst_sax, mut outro_sax, mut inst_riff) = (0, 0, 0, 0);
     let mut where_: BTreeMap<String, usize> = BTreeMap::new();
     let mut bad = vec![];
     for seed in 1..=n {
@@ -416,6 +424,26 @@ fn synthwave_spec() {
             }
             if pre_break(&s).is_none() {
                 bad.push(format!("{seed}: 器楽型の最後のサビの直前にブレイクが無い"));
+            }
+            // 回答 6: リフが主役の曲は、どのドロップにも主題 (lead) が無く、全小節でリフ (stab_loop) が鳴り、和音はブラス
+            let riff = stats::expand(&s, "stab_loop");
+            if !riff.is_empty() {
+                inst_riff += 1;
+                let lead = super::super::common::lead_drops(&s);
+                let drops: Vec<_> = s
+                    .sections
+                    .iter()
+                    .filter(|x| x.name.starts_with("drop") && !x.name.contains("fake"))
+                    .collect();
+                let every = drops.iter().all(|x| {
+                    (0..x.bars).all(|i| {
+                        let a = (x.at - 1 + i) as f64 * 4.0;
+                        riff.iter().any(|e| e.beat >= a && e.beat < a + 4.0)
+                    })
+                });
+                if lead.contains(&true) || !every || synth_name(&s, "chords").as_deref() != Some("SynthBrass") {
+                    bad.push(format!("{seed}: リフが主役の曲のドロップ (主題 {lead:?}・リフが全小節 {every})"));
+                }
             }
         }
         let Some(t) = s.tracks.iter().find(|t| t.name == "sax") else {
@@ -472,7 +500,10 @@ fn synthwave_spec() {
         f(sax),
         f(inst)
     );
-    println!("アウトロでサックスが鳴る曲 {:.2}", f(outro_sax));
+    println!("アウトロでサックスが鳴る曲 {:.2}・器楽型のうちリフが主役 {inst_riff} / {inst}", f(outro_sax));
+    if !(0.2..=0.5).contains(&(inst_riff as f64 / inst as f64)) {
+        bad.push(format!("器楽型のうちリフが主役 {inst_riff} / {inst}"));
+    }
     if !(0.15..=0.35).contains(&f(outro_sax)) {
         bad.push(format!("アウトロでサックスが鳴る曲 {:.2}", f(outro_sax)));
     }

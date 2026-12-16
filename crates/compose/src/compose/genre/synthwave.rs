@@ -333,7 +333,7 @@ const SONG: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: Some(verse_beat),
         arranged: None,
-        mixed: None,
+        mixed: Some(drop_riff),
         finish: Some(finish),
         verse: Some(verse),
         drop: None,
@@ -591,11 +591,17 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // スタブ: ポリシンセのブラス (または Juno 風の saw のスタブ)。付点 8 分のディレイを薄く。
     // 候補の乱数は役割ごとの専用の系列 (上の `preset:synthwave` の並びを変えない)
+    // リフが主役の曲 ([`riff_song`]) は厚いブラスに決める (回答 6)
     let (stab_p, stab_g) = *Rng::new(p.seed, "preset:synthwave:chords").pick(&[
         (Preset::SynthBrass, 1.0),
         (Preset::SynthBrass, 1.0),
         (Preset::SynthPolyStab, POLY_STAB_GAIN),
     ]);
+    let (stab_p, stab_g) = if riff_song(p) {
+        (Preset::SynthBrass, RIFF_BRASS_GAIN)
+    } else {
+        (stab_p, stab_g)
+    };
     b.track(
         "chords",
         synth(stab_p, |_| {}),
@@ -726,6 +732,30 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         ],
         (Follow::None, lo),
     );
+
+    // ドロップのシンセリフ (リフが主役の曲だけ。[`drop_riff`]): 角の立った矩形波のリードを短く切って、和音の構成音を
+    // 刻む。付点 8 分のディレイ (リバーブは曲の上限 7 本に掛かるので足さない)。音量は憶測 (リードの音量から)
+    if riff_song(p) {
+        b.track(
+            "stab_loop",
+            synth(Preset::SynthSquareLead, |s| {
+                (s.attack, s.decay, s.sustain, s.release) = (0.003, 0.22, 0.35, 0.12);
+                s.voices = 4;
+            }),
+            0.24 * SQUARE_LEAD_GAIN,
+            0.0,
+            vec![
+                fx!(Eq {
+                    hp: 250.0,
+                    mid2: -2.0,
+                    mid2_freq: 3500.0
+                }),
+                sidechain(3.0, 3.0, 5.0, 150.0),
+                delay(0.75, 0.35, 0.22, 400.0),
+            ],
+            (Follow::Chord, 1),
+        );
+    }
 
     // シンセタム (フィル): キット retro のタム。音高はノートの度数で (下行)。ルームを深めに
     b.track(
@@ -947,3 +977,68 @@ const SAX_TAIL: (&str, &str) = ("sw_sax_tail", "5:4. 8:8 8:2 5:1 3:4. 5:8 5:2 3:
 
 /// 主題の無いアウトロでもサックスで主題を繰り返す曲の割合 (サックスの曲のうち。曲全体でアウトロのサックスが 2〜3 割になる値)
 pub(crate) const SAX_OUTRO: f64 = 0.3;
+
+/// 器楽型のうち、サビ (ドロップ) の主役を長い旋律でなく短いシンセのリフの繰り返し + 厚いブラスの和音にする曲の割合
+/// (ユーザーの仕様 2026-12-16 回答 6 では器楽型の 3〜4 割。docs/genres/synthwave.md 12.2)
+pub(crate) const RIFF_P: f64 = 0.35;
+
+/// リフが主役の曲で、ブラスの和音を厚くする音量の倍率 (憶測)
+const RIFF_BRASS_GAIN: f32 = 1.3;
+
+/// リフが主役の曲か: 器楽型 (構成が漸進型) の [`RIFF_P`] (専用の系列 `synthwave-riff`)
+pub(crate) fn riff_song(p: &Plan) -> bool {
+    p.genre.form.shape == super::Shape::Progressive && Rng::new(p.seed, "synthwave-riff").chance(RIFF_P)
+}
+
+/// ドロップのシンセリフの型 (基本形の和音に追従する度数 (`follow: chord`)。1 小節 16 分 16 個、または 2 小節)。キックの頭を避けた食いで、和音の根音・5 度・
+/// オクターブだけを跳ねる短いフック (3 度は使わない: 短調の V の長 3 度 (導音) がスケールの外に出て、旋律の検査
+/// `melody_stays_in_scale`・`mood_levels_keep_limits` に当たった)。型は憶測 (peak-time のリフ・piano-house の `stab_loop` を手本に)
+const RIFF: &[(&str, &str, u32)] = &[
+    // 3+3+2 の食い: 8 . . 8 . . 5 . / 8 . . 5 . . 1 .
+    ("sw_riff_332", "8:16 . . 8 . . 5 . 8 . . 5 . . 1 .", 1),
+    // 16 分の裏の転がり
+    ("sw_riff_roll", ".:16 5 8 . . 5 8 . . 5 8 . . 8 5 1", 1),
+    // 2 小節: 上ってオクターブで伸ばし、2 小節目で下りる
+    (
+        "sw_riff_rise",
+        "1:16 . 5 . 8 . 5 . 8:8 . 5:16 . 1 . 5 . 8 . 5 . 1 . 5 . 1 . 5 . . .",
+        2,
+    ),
+];
+
+/// サビのシンセリフ (`Hooks::mixed`、リフが主役の曲だけ): ドロップ (フェイクを除く) の主題 (`lead`・`lead2`・重ね `lead_*`) を外し、
+/// 曲ごとに 1 つ選んだ短いリフ ([`RIFF`]、トラック `stab_loop`) をドロップの全小節で繰り返す。和音はブラスの厚い和音 (`chords`)
+/// とパッドのまま。ビルド・ブレイクの主題の断片、アウトロ・ブレイクのサックスは残る
+fn drop_riff(b: &mut Builder, p: &Plan) {
+    if !riff_song(p) {
+        return;
+    }
+    let (name, text, len) = *Rng::new(p.seed, "synthwave-riff-shape").pick(RIFF);
+    let riff = b.notes(name, text);
+    let drops: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .map(|s| (s.at, s.end()))
+        .collect();
+    for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
+        t.clips
+            .retain(|c| c.param.is_some() || !drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar)));
+    }
+    for (a, e) in drops {
+        b.place(
+            "stab_loop",
+            Placement {
+                clip: riff.clone(),
+                at: crate::score::Pos::bar(a),
+                loops: (e - a) / len,
+                transpose: 0,
+                octave: 1,
+                // 基本形の和音に追従 (chord_near だと転回した和音の度数になり、短調の V の 3 度 (導音) に当たった)
+                follow: Follow::Chord,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
+}
