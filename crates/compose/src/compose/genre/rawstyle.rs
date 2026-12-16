@@ -431,13 +431,13 @@ enum KickFill {
 /// ドロップ (`bars` 小節) の `r` 小節目 (1 始まり) のキックの変化。前半は 4 つ打ちのまま (基本の型を見せる)、前半の終わりに
 /// 溜め、後半の 4 小節目に音程つきの連打、最後の小節にロール。8 の倍数の途中の小節は 8 分のフィル
 fn kick_fill(r: u32, bars: u32) -> Option<KickFill> {
-    if r % 4 != 0 {
+    if !r.is_multiple_of(4) {
         None
     } else if r == bars {
         Some(KickFill::Roll)
     } else if r == bars / 2 {
         Some(KickFill::Suck)
-    } else if r % 8 == 0 {
+    } else if r.is_multiple_of(8) {
         Some(KickFill::Eight)
     } else {
         (r > bars / 2).then_some(KickFill::Pitched)
@@ -450,7 +450,7 @@ fn fill_at(s: &Sec, bar: u32) -> Option<KickFill> {
         Part::Drop if s.var != crate::compose::form::Var::Fake => kick_fill(bar - s.at + 1, s.bars),
         Part::Verse if s.bars > 8 => {
             let h = s.at + s.bars / 2;
-            (bar >= h && (bar - h + 1) % 4 == 0).then_some(KickFill::Pitched)
+            (bar >= h && (bar - h + 1).is_multiple_of(4)).then_some(KickFill::Pitched)
         }
         _ => None,
     }
