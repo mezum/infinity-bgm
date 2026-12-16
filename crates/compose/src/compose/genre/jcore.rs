@@ -826,7 +826,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         "keys_arp",
         inst,
         0.3 * gain,
-        0.1,
+        0.0,
         vec![
             fx!(Eq {
                 hp: 200.0,

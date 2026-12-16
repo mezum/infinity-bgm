@@ -15,7 +15,7 @@ gap_snare 687931381300bffc
 hat d78c58d2b2807484
 impact c1098dfa80e13cb9
 keys 153bcb455f9d4224
-keys_arp defaeda119e9b0d6
+keys_arp 926707edf13800aa
 kick 642f00f95a0d4824
 lead 4fe667a761ef18d8
 lead2 a95498512374859b
