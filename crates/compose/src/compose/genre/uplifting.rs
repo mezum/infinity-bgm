@@ -76,7 +76,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             verse16: 0.7,
             build16: 0.35,
             fake: 0.12,
-            double: 0.35,
+            // 山は 16 + 16 小節が定番 (ユーザーの仕様。docs/genres/uplifting.md 12 章)。長い溜めは +0.2。曲の長さ (2:00〜5:00)・
+            // ドロップの量の制約で引き直すので、16 + 16 の曲は 7〜8 割になる (割合は憶測)
+            double: 0.7,
             tail_verse: 0.0,
             outro16: 0.4,
             half_draw: true,
@@ -294,7 +296,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: None,
         rework: None,
-        arranged: None,
+        arranged: Some(arranged),
         mixed: Some(mixed),
         finish: Some(finish),
         verse: Some(verse),
@@ -341,6 +343,36 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     b.put("chords", k.chords, a, n);
     b.put("arp", k.arp, a, n);
     b.hold("arp", "filter.cutoff", a, 5000.0);
+}
+
+/// 16 + 16 小節の山 (`Hooks::arranged`): 続けて鳴るドロップの 1 つ目 (前半 16 小節) はパーカッションを外して主旋律とベースで
+/// 押し、2 つ目 (17 小節目から) の頭からパーカッションを、主旋律の最高音のブロックからシェイカーを足して最高潮にする (ユーザーの仕様。docs/genres/uplifting.md
+/// 12 章)。共通の編曲はドロップごとに後半 8 小節からパーカッションを置くので、そのままでは 9〜16・25〜32 小節に鳴って 17 小節目で消える
+fn arranged(b: &mut Builder, p: &Plan) {
+    let pairs: Vec<(u32, u32, u32)> = p
+        .secs
+        .windows(2)
+        .filter(|w| w[0].part == Part::Drop && w[1].part == Part::Drop && w[0].end() == w[1].at)
+        .map(|w| (w[0].at, w[1].at, w[1].end()))
+        .collect();
+    for &(a, m, e) in &pairs {
+        let Some(t) = b.tracks.iter_mut().find(|t| t.name == "perc") else {
+            return;
+        };
+        // 刻みの型 (`drum_grooves` の後の名前) は前半に置かれたものを引き継ぐ
+        let clip = t
+            .clips
+            .iter()
+            .find(|c| c.param.is_none() && (a..e).contains(&c.at.bar))
+            .map_or(p.kit.perc.to_string(), |c| c.clip.clone());
+        t.clips
+            .retain(|c| c.param.is_some() || !(a..e).contains(&c.at.bar));
+        b.put("perc", &clip, m, e - m);
+        // シェイカーは 2 つ目の主旋律の最高音の 8 小節ブロックから (共通の編曲がパーカッションを置く位置と同じ規則。山の頂点を
+        // いちばん厚くする。`climax_alignment`)
+        let c = p.peaks.get(&m).map_or(m, |&c| m + (c - m) / 8 * 8);
+        b.put("shaker", "shaker", c, e - c);
+    }
 }
 
 /// 主題はブレイクダウンで初めて聴かせる (`Hooks::mixed`): 最初のブレイクより前のドロップ (フェイクを含む) から、主旋律と

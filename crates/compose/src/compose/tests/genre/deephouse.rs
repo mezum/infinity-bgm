@@ -228,8 +228,8 @@ fn deephouse_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 本場との照合 (30 曲、同じ seed の nu-disco・piano-house・future-house と tech-house の指標 `src_metrics` で比べる。
-/// docs/genres/deep-house.md): ドロップの 3 割以上で前半 8 小節に主題が無く (ほかの 3 つは主題が頭から)、その頭は 9 度のスタブ
+/// 本場との照合 (30 曲、同じ seed の prog-house・future-house と tech-house の指標 `src_metrics` で比べる。
+/// docs/genres/deep-house.md): ドロップの 3 割以上で前半 8 小節に主題が無く (ほかの 2 つは主題が頭から)、その頭は 9 度のスタブ
 /// (1 小節に 2 発以上) のヴァンプ。ベースはキックと同じ拍より 8 分の裏が多い (キックの間)、裏のオープンハット、
 /// 最初のドロップまで 16 小節以上 (DJ 向けの長いイントロ)、ブレイクがある。`--nocapture` で値と旋法を出す
 #[test]
@@ -237,12 +237,8 @@ fn deep_house_source() {
     use super::tech_house::{Src, src_metrics};
     let n = 30;
     let mut sums = vec![];
-    for g in [
-        Genre::DeepHouse,
-        Genre::NuDisco,
-        Genre::PianoHouse,
-        Genre::FutureHouse,
-    ] {
+    // nu-disco・piano-house は照合でドロップの頭がリフになったので比べない (prog-house に替えた。docs/genres/nu-disco.md 10.6)
+    for g in [Genre::DeepHouse, Genre::ProgHouse, Genre::FutureHouse] {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
         let f = n as f64;
@@ -310,4 +306,100 @@ fn deep_house_source() {
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");
+}
+
+/// ユーザーの回答 4 通目 (docs/genres/deep-house.md 11 章) の数え: サブ寄りのベース (bass_tech 以外) のドロップの 16 分の位置、
+/// スタブの 1 小節の発数 (型ごと) とコードのディレイの時間、ハットのスウィング、旋法。`--nocapture` で値を出す
+#[test]
+fn deep_house_answers() {
+    use crate::fx::FxSpec;
+    use crate::score::SectionKind;
+    use std::collections::BTreeMap;
+    let n = 30;
+    let mut pos = [0u32; 16];
+    let (mut sub_bars, mut sub_songs) = (0u32, 0u32);
+    let mut stab: BTreeMap<String, (u32, u32)> = BTreeMap::new();
+    let mut echo: BTreeMap<String, u32> = BTreeMap::new();
+    let mut scales: BTreeMap<String, u32> = BTreeMap::new();
+    let mut swing = vec![];
+    for seed in 1..=n {
+        let s = generate(Genre::DeepHouse, seed, &Options::default());
+        let p = plan_for(Genre::DeepHouse.def(), seed, &Options::default());
+        *scales.entry(format!("{:?}", s.key[0].scale)).or_default() += 1;
+        swing.extend(swing_of(&s, "hat"));
+        let ch = s.tracks.iter().find(|t| t.name == "chords").unwrap();
+        let d = ch.fx.iter().find_map(|f| match f {
+            FxSpec::Delay(d) => Some(d.time),
+            _ => None,
+        });
+        *echo.entry(format!("{d:?}")).or_default() += 1;
+        let (bass, chords) = (stats::expand(&s, "bass"), stats::expand(&s, "chords"));
+        let sub = p.kit.bass != "bass_tech";
+        sub_songs += sub as u32;
+        for x in s
+            .sections
+            .iter()
+            .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+        {
+            let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+            let e2 = stab.entry(p.kit.chords.to_string()).or_default();
+            e2.0 += chords.iter().filter(|v| v.beat >= a && v.beat < e).count() as u32;
+            e2.1 += x.bars;
+            if sub {
+                sub_bars += x.bars;
+                for v in bass.iter().filter(|v| v.beat >= a && v.beat < e) {
+                    pos[((v.beat - a) * 4.0).round() as usize % 16] += 1;
+                }
+            }
+        }
+    }
+    let per_bar: Vec<String> = pos
+        .iter()
+        .map(|&c| format!("{:.2}", c as f64 / sub_bars as f64))
+        .collect();
+    println!("サブ寄りのベース {sub_songs} 曲、ドロップの 16 分の位置ごとの音 / 小節: {per_bar:?}");
+    for (k, (c, b)) in &stab {
+        println!(
+            "スタブ {k}: {:.2} 発 / 小節 ({b} 小節)",
+            *c as f64 / *b as f64
+        );
+    }
+    let sw = |f: fn(f64, f64) -> f64| swing.iter().copied().fold(swing[0], f);
+    println!(
+        "コードのディレイ {echo:?}、ハットのスウィング {:.1}〜{:.1} %、旋法 {scales:?}",
+        sw(f64::min),
+        sw(f64::max)
+    );
+    let mut bad = vec![];
+    // サブ寄りのベースは隙間を空けて (1 小節に 6 音以下)、2 拍目の裏 (16 分の 6) に置く (「ドゥン…ドゥドゥン」)。キックの拍
+    // (0・4・8・12。4 拍目の頭を含む) の音は 3 割未満 (ドロップの一部で使う bass_tech・bass_funk の分)
+    let total: u32 = pos.iter().sum();
+    let on_kick: u32 = [0, 4, 8, 12].iter().map(|&i| pos[i]).sum();
+    if total > 6 * sub_bars || pos[6] < sub_bars / 2 || on_kick * 10 >= total * 3 {
+        bad.push(format!("サブ寄りのベースの位置 {per_bar:?}"));
+    }
+    // スタブは 1 小節に 1〜3 発 (付点 8 分の型 dstab_dot だけ 3 発) で、平均 1〜2.5 発
+    let (c, b) = stab.values().fold((0, 0), |s, v| (s.0 + v.0, s.1 + v.1));
+    let avg = c as f64 / b as f64;
+    if !(1.0..=2.5).contains(&avg)
+        || stab
+            .values()
+            .any(|v| !(1.0..=3.0).contains(&(v.0 as f64 / v.1 as f64)))
+    {
+        bad.push(format!("スタブ {stab:?}"));
+    }
+    // スタブのディレイは全曲で付点 8 分 (0.75 拍)
+    if echo.keys().any(|k| k != "Some(0.75)") {
+        bad.push(format!("コードのディレイ {echo:?}"));
+    }
+    // スウィングは 56〜62 % (中心 60 %)
+    if swing.iter().any(|x| !(56.0..=62.0).contains(x)) {
+        bad.push(format!("スウィング {swing:?}"));
+    }
+    // 旋法: 短調 5・ドリア 4・長調 1 (30 曲で短調 14・ドリア 12・長調 4) を保つ
+    let c = |k: &str| scales.get(k).copied().unwrap_or(0);
+    if !(11..=18).contains(&c("Minor")) || !(9..=15).contains(&c("Dorian")) || c("Major") > 6 {
+        bad.push(format!("旋法 {scales:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

@@ -305,6 +305,13 @@ const RIFF: &[(&str, &str)] = &[
     ("eh_riff_stop", "1:8 .:16 1:8 .:16 8:8 .:4 7:8 .:8"),
 ];
 
+/// 最後でないドロップの頭 8 小節の和音の合いの手 (4 小節): 2 小節目の 1 拍目の裏と 4 小節目の小節末に 16 分の単発。
+/// docs/genres/electro-house.md 12 章 (仕様 4)
+const STAB_HITS: (&str, &str) = (
+    "eh_stab_hits",
+    ".:1 .:8 [1 3 5]:16 . .:2 .:4 .:1 .:2 .:4 .:8 [1 3 5]:16 .",
+);
+
 /// ドロップのリフ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、前半 8 小節の主題
 /// (`lead`・ハモリ) とオクターブ上の重ね (`lead2`) を外し、代わりに曲ごとに 1 つ選んだ 1 小節のリフ ([`RIFF`]) を同じミッドベースで
 /// 繰り返す (トラック `stab_loop`)。主題は後半 8 小節から入り、最後のドロップ (とダブルドロップ) は頭から主題。主題とリフは
@@ -312,7 +319,14 @@ const RIFF: &[(&str, &str)] = &[
 /// 要素を足す)。tech-house の `drop_hook` と同じ規則
 fn drop_riff(b: &mut Builder, p: &Plan) {
     let (name, text) = *Rng::new(p.seed, "electro-house-riff").pick(RIFF);
-    let riff = b.notes(name, text);
+    // フリギアの曲はつなぎを 7 度でなく ♭2 に (スケール内。この時代のエレクトロハウスの半音上の動き。仕様 3 の
+    // 「フラット 7 度、フラット 2 度など」)
+    let riff = if p.scale == Scale::Phrygian {
+        b.notes(&format!("{name}_b2"), &text.replace("7:", "2:"))
+    } else {
+        b.notes(name, text)
+    };
+    b.notes(STAB_HITS.0, STAB_HITS.1);
     let drops: Vec<&Sec> = p
         .secs
         .iter()
@@ -333,9 +347,10 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
         });
     }
     for (a, e) in bare {
-        // 和音のスタブも後半から (頭 8 小節はリフ・サブ・ドラムだけ。主題の最高音のある後半が前半より薄くならない。
-        // `climax_alignment`)
+        // 和音のスタブは後半から。頭 8 小節は 2 小節に 1 発の合いの手だけ (2 小節目の 1 拍目の裏・4 小節目の小節末)。
+        // 鳴る小節を半分に抑えて、主題の最高音のある後半が前半より薄くならないようにする (`climax_alignment`)
         super::hard_techno::clear_notes(b, "chords", a, e);
+        b.put("chords", STAB_HITS.0, a, e - a);
         b.place(
             "stab_loop",
             Placement {
