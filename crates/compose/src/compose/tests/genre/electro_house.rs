@@ -63,7 +63,7 @@ fn electro_house_shape() {
 
 /// ドロップの頭 (前半 8 小節) の主役 (リフ `stab_loop`、無ければ主題 `lead`) の 1 曲の値: (ドロップの数, 頭が 2 小節以下の
 /// 繰り返しのドロップの数, その音程の種類の合計, 頭の音数 / 小節の合計, 最後のドロップの頭に主題があるか)
-fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
+pub(crate) fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
     use super::tech_house::loop_len;
     use crate::score::SectionKind;
     let (riff, lead) = (stats::expand(s, "stab_loop"), stats::expand(s, "lead"));
@@ -102,7 +102,7 @@ fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
     (n, short, pcs, npb, last)
 }
 
-/// 本場との照合 (30 曲、同じ seed の bigroom・proghouse・peaktime と同じ指標。docs/genres/electro-house.md 11 章): ドロップの主役は
+/// 本場との照合 (30 曲、同じ seed の bigroom・proghouse と同じ指標。docs/genres/electro-house.md 11 章): ドロップの主役は
 /// 短く繰り返すミッドベースのリフ。4 割以上のドロップの頭 8 小節が 2 小節以下の繰り返し (ほかは 2 割未満) で、音程は 4 種以下、長い主題は最後のドロップの頭に残る。`--nocapture` で値と、ベース・構成・スウィング・旋法を出す
 #[test]
 fn electro_house_source() {
@@ -113,7 +113,7 @@ fn electro_house_source() {
         Genre::ElectroHouse,
         Genre::Bigroom,
         Genre::ProgHouse,
-        Genre::PeakTime,
+        // peak-time は外した: ドロップの主役が 1〜2 小節のリフになった (docs/genres/peak-time.md)
     ] {
         let mut scales = std::collections::BTreeMap::new();
         let (mut drops, mut short, mut pcs, mut npb, mut last) = (0.0, 0.0, 0.0, 0.0, 0);
