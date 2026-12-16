@@ -83,7 +83,7 @@ peak-time は「主題が頭から鳴る隣のジャンル」として比べら�
 
 `electro_house::drop_heads` は `peaktime_source` から使うため `pub(crate)` にした。
 
-### 1.7 ユーザーへの質問の案
+### 1.7 ユーザーへの質問の案 (回答済み: 2 章)
 
 1. ドロップの頭の 16 分のリフ (主題と同じ音色) は peak-time らしく聴こえるか。— いまは 1〜2 小節の型を全部のドロップで繰り返す。
 2. 長い主題は「最後でないドロップは後半 8 小節から、最後のドロップは頭から」でよいか (主題を最後のドロップだけにする案もある)。— いまは後半から。
@@ -101,3 +101,11 @@ peak-time は「主題が頭から鳴る隣のジャンル」として比べら�
 - [PT5] The Producer School「How to Create Drumcode Style Techno」 https://theproducerschool.com/blogs/featured-blogs/how-to-create-techno-beats-inspired-by-drumcode-artists
 - [PT6] Attack Magazine「Adding reverb to a techno kick」 https://www.attackmagazine.com/technique/tutorials/adding-reverb-techno-kick/
 - [PT7] Attack Magazine「Dark techno rumble」 https://www.attackmagazine.com/technique/beat-dissected/dark-techno-rumble/
+
+## 2. ユーザーの仕様 (回答 4 通目、2026-12-16 夜)
+
+1.7 の質問への回答 (前提: シンセ合成のみ)。**ウェブの調査 (1 章) より優先する仕様**として扱う。全ジャンルを通じた優先度の 4 が peak-time の 2。
+
+### 2.1 仕様 (全文)
+
+(回答の原文は公開のリポジトリには載せていない。)
