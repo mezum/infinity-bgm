@@ -203,7 +203,8 @@ fn detroit_techno_source() {
     let checks = [
         (
             "前半に主題の無いドロップ",
-            t.0.no_lead / t.0.drops >= 0.3 && dh.0.no_lead / dh.0.drops < 0.2,
+            // deep-house・peak-time もスタブやリフで始めるドロップがあるので比べない (docs/genres/deep-house.md・peak-time.md)
+            t.0.no_lead / t.0.drops >= 0.3,
         ),
         ("ドロップの頭はスタブのリフ", t.1.head_stab >= 2.0),
         (
