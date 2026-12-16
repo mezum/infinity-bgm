@@ -56,7 +56,8 @@ fn eurobeat_backing_sound() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// ユーロビートの形 (25 曲): サビ・リフのハットは C C O - の基本形、ベースは裏打ちが主でオクターブ系も残る、
+/// ユーロビートの形 (25 曲): サビ・リフのハットは C C O - の基本形、ベースは 8 分のオクターブが主で、裏打ち・ギャロップ・
+/// 16 分のオクターブも使う (サビ・リフと A メロの割合は `eurobeat_spec`)、
 /// リフは 16 分主体、サビも長い音を同じ高さの連打にして 16 分主体 (鳴っている粒の 8 割以上。docs/melody.md 6.12)、リードは既定の厚いリード (euro_thick_lead) が多数で、
 /// 従来のシンセリフ用 (euro_hyper_saw) ほかも使う
 #[test]
@@ -69,10 +70,12 @@ fn eurobeat_shape() {
     let others = seeds.len() - thick;
     let checks = [
         ("ハットの基本形", r.hat_basic >= 0.9),
-        ("裏打ちベース", b("bass_off") >= 0.5),
         (
-            "オクターブ系のベース",
-            b("bass_oct") > 0.0 && b("bass_gallop") > 0.0 && b("bass_oct16") > 0.0,
+            "ベースの型",
+            b("bass_oct") >= 0.3
+                && b("bass_off") > 0.1
+                && b("bass_gallop") > 0.0
+                && b("bass_oct16") > 0.0,
         ),
         (
             "リフの 16 分",
@@ -292,4 +295,113 @@ fn eurobeat_source() {
         bad.push("短調の割合・テンポ");
     }
     assert!(bad.is_empty(), "{bad:?}: {rows:?}");
+}
+
+/// ユーザーの仕様 (docs/genres/eurobeat.md 2 章、回答 5 通目) の 40 曲:
+/// - シンセリフはどのリフの区間 (イントロの後・サビの後) も同じ旋律 (区間の頭と最後の 1 拍の繋ぎを除く)
+/// - サビ・シンセリフのベースは、オクターブ系 (8 分のオクターブ・ギャロップ・16 分のオクターブ) が 6〜8 割、うち 8 分の
+///   オクターブが 3 割以上。裏打ちは残り (2〜4 割)。A メロは裏打ちが主 (5 割以上)
+///
+/// `--nocapture` で値を出す
+#[test]
+fn eurobeat_spec() {
+    use crate::compose::harmony::ModKind;
+    let n = 40;
+    let mut bad = vec![];
+    let (mut drop_bars, mut amelo_bars): (BTreeMap<String, f64>, BTreeMap<String, f64>) =
+        Default::default();
+    let (mut lifts, mut semis, mut riff_same) = (0, BTreeMap::<i32, usize>::new(), 0);
+    for seed in 1..=n {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let p = plan_for(Genre::Eurobeat.def(), seed, &Options::default());
+        let sec_at = |bar: u32| p.secs.iter().rfind(|x| x.at <= bar).unwrap();
+        // リフの旋律: リフの区間ごとの (区間の頭からの拍, その時点の主音からの半音) の並びが、どの区間も同じ
+        // (アウトロは除く。転調の後は主音からの高さで比べる)。区間の頭の 1 拍 (前の区間からの繋ぎで音を寄せる) と最後の
+        // 1 拍 (次の区間への弱起) は除く
+        let riff = stats::expand_hits(&s, "riff");
+        let root_at = |beat: f64| {
+            s.key
+                .iter()
+                .rfind(|k| (k.at.bar - 1) as f64 * 4.0 <= beat + 1e-6)
+                .map_or(0, |k| k.root.midi)
+        };
+        let lines: Vec<Vec<(i64, i32)>> = p
+            .secs
+            .iter()
+            .filter(|x| x.part == Part::Riff)
+            .map(|x| {
+                let (a, e) = ((x.at - 1) as f64 * 4.0, (x.end() - 1) as f64 * 4.0);
+                riff.iter()
+                    .filter(|v| v.beat >= a + 1.0 - 1e-6 && v.beat < e - 1.0 - 1e-6)
+                    .map(|v| {
+                        (
+                            ((v.beat - a) * 4.0).round() as i64,
+                            v.midi - root_at(v.beat),
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        // 同じ位置で高さが食い違う音が無い (ギャップ・キメで抜けた音はよい)
+        let mut at: BTreeMap<i64, i32> = BTreeMap::new();
+        let mut same = lines.len() >= 2;
+        for &(k, m) in lines.iter().flatten() {
+            same &= *at.entry(k).or_insert(m) == m;
+        }
+        riff_same += same as usize;
+        if !same {
+            println!("{seed}: リフの旋律が区間で違う {lines:?}");
+        }
+        let bass = s.tracks.iter().find(|t| t.name == "bass").unwrap();
+        for c in bass.clips.iter().filter(|c| c.param.is_none()) {
+            if c.clip.starts_with("fill_") {
+                continue;
+            }
+            let name = c
+                .clip
+                .trim_end_matches("_f")
+                .trim_end_matches("_setup")
+                .to_string();
+            let bars = c.loops as f64 * s.clips[&c.clip].body_len() / 4.0;
+            match sec_at(c.at.bar).part {
+                Part::Drop | Part::Riff => *drop_bars.entry(name).or_default() += bars,
+                Part::AMelo => *amelo_bars.entry(name).or_default() += bars,
+                _ => {}
+            }
+        }
+        for m in p.mods.iter().filter(|m| m.kind == ModKind::Lift) {
+            lifts += 1;
+            *semis.entry(p.key_off(m.bar)).or_default() += 1;
+        }
+    }
+    let share = |m: &BTreeMap<String, f64>, ks: &[&str]| {
+        ks.iter()
+            .map(|k| m.get(*k).copied().unwrap_or(0.0))
+            .sum::<f64>()
+            / m.values().sum::<f64>()
+    };
+    let oct = share(&drop_bars, &["bass_oct", "bass_gallop", "bass_oct16"]);
+    let oct8 = share(&drop_bars, &["bass_oct"]);
+    let off = share(&drop_bars, &["bass_off"]);
+    let a_off = share(&amelo_bars, &["bass_off"]);
+    let lift = lifts as f64 / n as f64;
+    println!("リフが区間で同じ旋律 {riff_same} / {n}");
+    if riff_same < n as usize {
+        bad.push(format!(
+            "リフの旋律が区間で違う曲 {}",
+            n as usize - riff_same
+        ));
+    }
+    println!(
+        "サビ・リフのベース: オクターブ系 {oct:.2} (8 分のオクターブ {oct8:.2})・裏打ち {off:.2} {drop_bars:?}\nA メロ: 裏打ち {a_off:.2} {amelo_bars:?}\n上げる転調 {lift:.2} {semis:?}"
+    );
+    if !(0.6..=0.8).contains(&oct) || oct8 < 0.3 || !(0.2..=0.4).contains(&off) {
+        bad.push(format!(
+            "サビ・リフのベース: オクターブ系 {oct:.2}・8 分 {oct8:.2}・裏打ち {off:.2}"
+        ));
+    }
+    if a_off < 0.5 {
+        bad.push(format!("A メロの裏打ち {a_off:.2}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
