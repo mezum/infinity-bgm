@@ -1790,6 +1790,7 @@ pub(super) fn chime_shape(s: &Score, track: &str) -> Option<ChimeShape> {
     x.sections = vec![Section {
         kind: SectionKind::Drop,
         name: "x".into(),
+        label: String::new(),
         at: 1,
         bars,
     }];

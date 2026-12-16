@@ -180,6 +180,10 @@ pub struct GenreDef {
     /// ジャンルが宣言する構成の雛形 (重みつき。form.rs の `from_templates`、docs/form_per_genre.md)。空は `form` の確率で生成
     /// (今まで通り)。`FormDef` に置かないのは、ジャンルの crate の `FormDef` が `..DEFAULT` で終わっていないため
     pub form_templates: &'static [super::form::FormTemplate],
+    /// 曲頭のセットアップ (8 小節) の中身 (ユーザーの決定 1。docs/form_per_genre.md 0 章)。既定はドラムと主音のベースだけ (今まで通り)
+    pub setup: super::ending::SetupDef,
+    /// ドロップの直前の全体の無音の上限 (拍。ユーザーの決定 2)。既定 2、ジャンルの表に 1 小節の無音があるジャンルは 4
+    pub silence_max: u8,
 }
 
 impl GenreDef {
@@ -217,6 +221,8 @@ impl GenreDef {
         short_break: 0.0,
         variant: None,
         form_templates: &[],
+        setup: super::ending::SetupDef::DRUMS,
+        silence_max: 2,
     };
 }
 

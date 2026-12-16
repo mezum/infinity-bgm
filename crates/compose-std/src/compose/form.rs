@@ -1097,8 +1097,10 @@ pub struct FormSec {
     pub energy: (u8, u8),
     /// 鳴らす役。None は `part` の既定の編曲のまま (読むのは次の段)
     pub plays: Option<&'static [Role]>,
-    /// 最後の 1〜2 拍を無音にする確率 (次のセクションがドロップのときだけ)
+    /// 最後を無音にする確率 (次のセクションがドロップのときだけ)
     pub gap: f64,
+    /// 無音の長さ (拍) の候補と重み。空は今の 1 / 1 / 2 / 2 拍から等確率。`GenreDef::silence_max` まで
+    pub gap_beats: &'static [(u8, f64)],
 }
 
 impl FormSec {
@@ -1109,6 +1111,7 @@ impl FormSec {
         energy: (3, 3),
         plays: None,
         gap: 0.0,
+        gap_beats: &[],
     };
 }
 
@@ -1126,7 +1129,8 @@ pub struct FormTemplate {
 pub type Templated = (Arc, Vec<(Spec, Option<&'static FormSec>)>);
 
 /// 雛形から構成を作る: 雛形を重みで選び、セクションごとに小節数を引く。2:00〜5:00 に収まるまで 60 回引き直し、
-/// 収まらなければ 3:00 に最も近いもの
+/// 収まらなければ 3:00 に最も近いもの。32 小節のドロップは今の編曲の山の単位 (16 + 16 のダブルドロップ。転調・クライマックス・
+/// 17 小節目からの足し算が読む) に写す
 pub fn from_templates(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> Templated {
     let dur = |f: &Templated| {
         (f.1.iter().map(|x| x.0.1).sum::<u32>() + super::ending::TAIL) as f64 * 240.0 / bpm
@@ -1141,11 +1145,20 @@ pub fn from_templates(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> Template
             let bars = *rng.weighted(s.bars);
             let into_drop = t.secs.get(i + 1).is_some_and(|x| x.part == Drop);
             let var = if s.gap > 0.0 && into_drop && rng.chance(s.gap) {
-                Var::Gap(*rng.pick(&[1, 1, 2, 2]))
+                Var::Gap(if s.gap_beats.is_empty() {
+                    *rng.pick(&[1, 1, 2, 2])
+                } else {
+                    *rng.weighted(s.gap_beats)
+                })
             } else {
                 Var::Plain
             };
-            f.push(((s.part, bars, var), Some(s)));
+            if s.part == Drop && bars == 32 {
+                f.push(((Drop, 16, Var::Plain), Some(s)));
+                f.push(((Drop, 16, var), Some(s)));
+            } else {
+                f.push(((s.part, bars, var), Some(s)));
+            }
         }
         let out = (t.arc, f);
         if (120.0..=300.0).contains(&dur(&out)) {
@@ -1209,6 +1222,18 @@ pub fn check_templates(g: &GenreDef) -> Vec<String> {
             if !(0.0..=1.0).contains(&s.gap) {
                 e.push(format!("{}: gap は 0〜1 に ({})", at(i), s.gap));
             }
+            if s.part == Outro && s.bars.iter().any(|x| x.0 > 16) {
+                e.push(format!("{}: アウトロは 16 小節まで", at(i)));
+            }
+            for &(n, w) in s.gap_beats {
+                if n == 0 || n > g.silence_max.min(4) || w.is_nan() || w <= 0.0 {
+                    e.push(format!(
+                        "{}: 無音 {n} 拍 (重み {w}) は 1〜{} 拍と正の重みに",
+                        at(i),
+                        g.silence_max.min(4)
+                    ));
+                }
+            }
             let into_drop = t.secs.get(i + 1).is_some_and(|x| x.part == Drop);
             if s.gap > 0.0 && (s.part == Intro || !into_drop) {
                 e.push(format!(
@@ -1230,4 +1255,60 @@ pub fn check_templates(g: &GenreDef) -> Vec<String> {
         }
     }
     e
+}
+
+impl Role {
+    /// トラックの役 (役の決まらないトラックは None で、`plays` で抜かない)。ギャップのフィルの専用トラック (`gap_*`) は除く
+    pub fn of(track: &str) -> Option<Role> {
+        use Role::*;
+        let pre = |p: &[&str]| {
+            p.iter()
+                .any(|x| track == *x || track.starts_with(&format!("{x}_")))
+        };
+        if track.starts_with("gap_") {
+            None
+        } else if pre(&["kick"]) {
+            Some(Kick)
+        } else if pre(&["bass", "sub", "tri"]) {
+            Some(Bass)
+        } else if pre(&["hat", "ohat", "shaker", "perc", "ride"]) {
+            Some(Hat)
+        } else if pre(&["clap", "snare"]) {
+            Some(Clap)
+        } else if pre(&["chords", "pad", "pad2", "pad7", "stab"]) {
+            Some(Chords)
+        } else if pre(&["lead", "lead2", "keys", "vox", "riff"]) {
+            Some(Lead)
+        } else if pre(&["arp"]) {
+            Some(Arp)
+        } else if pre(&["riser", "crash", "fall", "fx", "rev", "uplift"]) {
+            Some(Fx)
+        } else {
+            None
+        }
+    }
+}
+
+/// 雛形の `plays` を読む: `plays` を持つセクションで、そこに無い役のトラックの音の配置を抜く (編曲・旋律・変わり目の後)。
+/// 足すのはキック抜きの Part (ブレイク・落ちサビ) のキック (4 つ打ち) だけ。
+/// ponytail: ほかの役は足さない (Part の既定の編曲に無い役は鳴らない。次の段)。1 小節単位の配置だけ割る (`cut`) ので、
+/// セクションをまたぐ小節の途中の配置 (弱起など) は残る
+pub fn apply_plays(b: &mut Builder, p: &Plan) {
+    for s in &p.secs {
+        let Some(plays) = s.tpl.and_then(|t| t.plays) else {
+            continue;
+        };
+        let names: Vec<String> = b
+            .tracks
+            .iter()
+            .filter(|t| Role::of(&t.name).is_some_and(|r| !plays.contains(&r)))
+            .map(|t| t.name.clone())
+            .collect();
+        for t in names {
+            cut(b, &t, s.at, s.end());
+        }
+        if plays.contains(&Role::Kick) && matches!(s.part, Break | Quiet) {
+            b.put("kick", "four", s.at, s.bars);
+        }
+    }
 }

@@ -78,6 +78,34 @@ pub fn pick(rng: &mut Rng, g: &'static GenreDef) -> (IntroKind, OutroKind) {
     (intro, outro)
 }
 
+/// セットアップ (曲頭の 8 小節) の中身 (`GenreDef::setup`。docs/form_per_genre.md 0 章の決定 1)。長さと位置は変えない
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SetupDef {
+    /// 後半 4 小節に、フィルタを閉じた薄いパッド (前の曲の余韻・重なりの多い前半は避ける)
+    pub pad: bool,
+    /// ベースを 1 小節目から薄く (3 割の音量から上げる `SetupBass::Swell`。余韻の残る繋ぎは今どおり後半から)
+    pub bass: bool,
+}
+
+impl SetupDef {
+    pub const DRUMS: SetupDef = SetupDef {
+        pad: false,
+        bass: false,
+    };
+}
+
+/// セットアップのパッド (`SetupDef::pad`)。ダンス系だけ
+pub fn setup_pad(b: &mut Builder, p: &Plan) {
+    if !p.genre.setup.pad || p.genre.family == Family::Chip {
+        return;
+    }
+    let s = &p.secs[0];
+    let pad = if p.genre.arrange.house { "pad7" } else { "pad" };
+    let a = s.at + s.bars / 2;
+    b.put("pad", pad, a, s.end() - a);
+    b.hold("pad", "filter.cutoff", a, 400.0);
+}
+
 /// セットアップのベースの入り方
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupBass {

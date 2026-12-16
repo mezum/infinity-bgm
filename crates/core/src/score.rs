@@ -178,6 +178,9 @@ pub struct Section {
     pub kind: SectionKind,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
+    /// ジャンルでの呼び名 (構成の雛形の行の名前。アプリの表示用。docs/form_per_genre.md)。無いジャンルは空
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
     /// 開始小節
     pub at: u32,
     /// 長さ (小節数)

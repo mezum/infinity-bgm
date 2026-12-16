@@ -493,6 +493,8 @@ pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) 
     layer_copies(&mut b, &plan);
     transition::orch_fills(&mut b, &plan);
     transition::space(&mut b, &plan);
+    // 雛形の `plays` に無い役を抜く (雛形のジャンルだけ)
+    form::apply_plays(&mut b, &plan);
     sound::instruments(&mut b, &plan);
     sound::vary::apply(&mut b, &plan);
     // エフェクトのチェーンの型 (役割ごとの専用の乱数)。値の揺らぎの後に掛けて、型で替えない段の値 (揺らぎ込み) を今のまま保つ
@@ -1302,10 +1304,14 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     // 借用和音・変化和音: 進行の素材に入れる (同じ素材のセクションは同じ和音になる)
     let mut hr = Rng::new(seed, "harmony");
     let (intro, outro) = ending::pick(&mut Rng::new(seed, "ending"), genre);
-    let setup_bass = ending::pick_setup_bass(
-        &mut Rng::new(seed, "setup-bass"),
-        opts.after.as_ref().is_some_and(|a| a.link == Link::Tail),
-    );
+    let tail = opts.after.as_ref().is_some_and(|a| a.link == Link::Tail);
+    let setup_bass = ending::pick_setup_bass(&mut Rng::new(seed, "setup-bass"), tail);
+    // セットアップのベースを頭から薄く (`SetupDef::bass`。余韻の残る繋ぎは後半からのまま)
+    let setup_bass = if genre.setup.bass && !tail {
+        ending::SetupBass::Swell
+    } else {
+        setup_bass
+    };
     // 基本はダイアトニック。彩りは要所だけ (docs/harmony.md 8 章: 以前はサビに 1〜2 個、A/B メロに 6 割、ビルドに 5 割)
     let p_hook = genre.harmony.hook_colors;
     let n_hook = if p_hook > 0.0 {
@@ -3996,6 +4002,7 @@ fn arrange(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     }
     // セットアップのベースは次のセクションのベースに合わせるので、それを置いた後に
     ending::setup_bass(b, p);
+    ending::setup_pad(b, p);
     form::vary(b, p);
     transition::transitions(b, p);
     transition::orch_hits(b, p);
@@ -4894,6 +4901,7 @@ impl Builder {
                         }
                         _ => s.name(p.genre),
                     },
+                    label: s.tpl.map_or(String::new(), |t| t.name.to_string()),
                     at: s.at,
                     bars: s.bars,
                 })
