@@ -174,6 +174,8 @@ tests/melody.rs・harmony.rs・structure.rs の例外) は、曲を変えてい�
   減り、サイレンの位置が曲によって変わる (melodic-dubstep だけ)
 
 **数えた (直した後、30 曲)**: 壁は 4 声、1 発 4 拍 (白玉)、ドロップの全小節で鳴る。ドロップの鍵盤の和音 0 拍。
+共通の描画の検査の伴奏の一覧 (`tests/sound.rs` の `ACCOMP`) に `wall` を足した (主旋律が和音に埋もれないかを見る
+`lead_stands_out` が壁を伴奏として数える。`wall` のトラックがあるのは melodic-dubstep だけ)。
 
 **相手の検査 (future-bass)**: `future_bass_character`・`future_bass_drop_rhythm` は melodic-dubstep の `chords` を比べていた。
 ドロップの和音が `wall` に移ったので、比べるときは melodic-dubstep の `wall` を `chords` として読む (`drop_chords`)。

@@ -2421,6 +2421,8 @@ pub(super) fn lead_stack(s: &Score) -> Vec<&'static str> {
 pub(super) const ACCOMP: &[&str] = &[
     "lead", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr", "gtr2", "pad",
     "pad2", "pulse2",
+    // melodic-dubstep のドロップのスーパーソーの壁 (docs/genres/melodic-dubstep.md 2.2)
+    "wall",
 ];
 pub(super) const BASSES: &[&str] = &["bass", "sub", "tri"];
 /// 打楽器。変わり目の FX (ライザー・インパクトなど) は伴奏にもドラムにも数えない
