@@ -31,8 +31,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     genre: Some(Genre::DetroitTechno),
     group: super::Group::Techno,
     seed_salt: 26,
-    // 古典の帯 (125 前後)。docs/new_genres.md N3.12
-    bpm: (122.0, 130.0),
+    // 古典の帯 (120〜125 前後。docs/genres/detroit-techno.md 10 章)
+    bpm: (120.0, 126.0),
     family: Family::Dance,
     // 短調だが暗すぎない: ドリアが主 (peaktime の短調 5 割・フリギアと分ける)、長調 2 割
     scales: &[
@@ -270,7 +270,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: None,
         arranged: Some(arranged),
-        mixed: None,
+        mixed: Some(mixed),
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
@@ -728,6 +728,36 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     };
     b.put("arp", k.arp, ca, e - ca);
     b.sweep("arp", "filter.cutoff", ca, e - ca, 1200.0, 4000.0);
+}
+
+/// ドロップの頭は和音のリフ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、主題 (`lead`) を
+/// 前半 8 小節から外して後半から足し、オクターブ上の `lead2` は外す (ドロップの頭は 7 度・9 度のスタブとストリングスのパッド・ベース・
+/// リズム)。最後のドロップ (とダブルドロップ) は頭から主題が揃う。tech-house の `drop_hook`・minimal-techno の `drop_loop` と同じ規則。
+/// docs/genres/detroit-techno.md 10 章
+fn mixed(b: &mut Builder, p: &Plan) {
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect();
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["lead", "lead2"].contains(&t.name.as_str()))
+    {
+        let half = t.name == "lead";
+        t.clips.retain(|c| {
+            c.param.is_some()
+                || !bare
+                    .iter()
+                    .any(|&(a, e)| (a..if half { e.min(a + 8) } else { e }).contains(&c.at.bar))
+        });
+    }
 }
 
 /// ビルド: スタブのフィルタを開いていく (`Hooks::build`)
