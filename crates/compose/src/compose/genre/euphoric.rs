@@ -548,12 +548,19 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
         b.put("arp", p.kit.arp, h, e - h);
         b.sweep("arp", "filter.cutoff", h, e - h, 600.0, 2500.0);
     }
-    // 短いスクリーチ (ユーザーの仕様 3。docs/genres/euphoric.md 11 章): 後半の 4 小節ごとの最後の小節 (8・16 小節の節目と
-    // その間) に、裏拍か 4 拍目の 16 分の 1 小節の型を差し込む (曲ごとに 1 つ。専用の乱数)
-    // (配置は 4 小節の格子の上: 3 小節の休みの後に型を置いた 4 小節の clip)
-    let clip = SCREECH[Rng::new(p.seed, "eu-screech").below(SCREECH.len())].0;
-    for bar in (a + n / 2..e).step_by(4).filter(|&b| b + 4 <= e) {
-        b.put("screech", clip, bar, 4);
+    // 短いスクリーチ (ユーザーの仕様 3、回答 6 通目の 3。docs/genres/euphoric.md 11.4・12.4): 前半はキックとリバースベースだけ。
+    // 後半の 4 小節ごとに、1 小節の型を 2・4 小節目 (2 小節ごと) か 3・4 小節目 (連続) に差し込む (型と置き方は曲ごとに 1 つ。
+    // 専用の乱数。置き方は回答 6 で足した系列で、型の選び方は変えない)
+    // (配置は 4 小節の格子の上: 休みと型を並べた 4 小節の clip。共通の検査 `four_bar_grid`)
+    let (name, bar) = SCREECH[Rng::new(p.seed, "eu-screech").below(SCREECH.len())];
+    let (tag, text) = if Rng::new(p.seed, "eu-screech-dense").chance(0.5) {
+        ("2", format!(".:1 {bar} .:1 {bar}"))
+    } else {
+        ("34", format!(".:1 .:1 {bar} {bar}"))
+    };
+    let clip = b.notes(&format!("{name}_{tag}"), &text);
+    for at in (a + n / 2..e).step_by(4).filter(|&b| b + 4 <= e) {
+        b.put("screech", &clip, at, 4);
     }
 }
 
@@ -564,11 +571,11 @@ const ANTI_SCREECH: &[(&str, &str)] = &[
     ("eu_scr_anti_off", ".:8 1 . 1 .:2 .:8 1 . 1 .:4 .:8 8"),
 ];
 
-/// ミッドイントロの短いスクリーチの型 (4 小節の最後の 1 小節。follow: root の度数、1 = 根音・8 = オクターブ上)。キックの拍を避けた裏拍の
+/// ミッドイントロの短いスクリーチの 1 小節の型 (follow: root の度数、1 = 根音・8 = オクターブ上)。キックの拍を避けた裏拍の
 /// 3 発 (2 発目からオクターブ上へ) / 前半を空けて 3 拍目の 16 分裏から 2 拍の 16 分の合いの手 (次の小節の頭へ繋ぐ)。型は**憶測**
 const SCREECH: &[(&str, &str)] = &[
-    ("eu_scr_off", ".:1 .:1 .:1 .:8 1:8 .:8 8:8 .:8 8:8 .:4"),
-    ("eu_scr_332", ".:1 .:1 .:1 .:2 .:16 1:16 . 1 . . 8 ."),
+    ("eu_scr_off", ".:8 1:8 .:8 8:8 .:8 8:8 .:4"),
+    ("eu_scr_332", ".:2 .:16 1:16 . 1 . . 8 ."),
 ];
 
 /// クライマックス: supersaw のコードを頭から、アルペジオは後半から (山のブロックがあればそこ。最後は頭から)
@@ -880,7 +887,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Root, lo),
     );
 
-    for &(name, text) in PATTERNS.iter().chain(SCREECH).chain(ANTI_SCREECH) {
+    for &(name, text) in PATTERNS.iter().chain(ANTI_SCREECH) {
         b.notes(name, text);
     }
 }
