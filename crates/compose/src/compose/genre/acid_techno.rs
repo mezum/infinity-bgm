@@ -882,8 +882,8 @@ fn mixed(b: &mut Builder, p: &Plan) {
 }
 
 /// ドロップの主役 (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとの 4 小節の 303 のパターン ([`main_line`]) を
-/// 繰り返す (トラック `acid_main`)。主題 (`lead`・ハモリ・オクターブ上の `lead2`) は最後のドロップ (と、そこへ続くダブルドロップ) にだけ
-/// 残し、ほかのドロップからは外す (hard-techno の `drop_riff` と同じ選び方)。主題はビルド・ブレイクなどドロップ以外にも残る
+/// 繰り返す (トラック `acid_main`)。主題 (`lead`・ハモリ・オクターブ上の `lead2`) は最後のドロップの頭の 8 小節にだけ残し、
+/// ほかのドロップからは外す。主題はビルド・ブレイクなどドロップ以外にも残る
 fn drop_line(b: &mut Builder, p: &Plan) {
     let line = main_line(&mut Rng::new(p.seed, "acid-main"));
     let var = variation(&line);
@@ -896,9 +896,10 @@ fn drop_line(b: &mut Builder, p: &Plan) {
         .collect();
     let spans: Vec<(u32, u32)> = drops.iter().map(|s| (s.at, s.end())).collect();
     let in_drop = |bar: u32| spans.iter().any(|&(a, e)| (a..e).contains(&bar));
-    // 主題 (と重ね) は最後のドロップの最後の 8 小節だけ (ユーザーの仕様 2 では長い旋律をずっとは鳴らさない・仕様 5 では 3 本重ねるのは山場の
-    // 短い間に限る)。ほかのドロップ (ダブルドロップの前半も) からは外す
-    let climax = drops.last().map(|s| s.end().saturating_sub(8)..s.end());
+    // 主題 (と重ね) は最後のドロップの頭の 8 小節だけ (ユーザーの仕様 2 では長い旋律をずっとは鳴らさない・仕様 5 では 3 本重ねるのは山場の
+    // 短い間に限る)。ほかのドロップ (ダブルドロップの前半も) からは外す。終わりの 8 小節ではなく頭にするのは、主題がドロップの頭から
+    // 入る形を保つため (終わりの 8 小節では主題の後半だけが鳴り、共通の検査 `melody_quality` の弱起・`bar_head_contour` の頭 4 小節の形に当たった)
+    let climax = drops.last().map(|s| s.at..(s.at + 8).min(s.end()));
     // ドロップは 303 + ドラムに削ぐ (ユーザーの仕様 2): ドローンのパッドはブレイク・ビルドで鳴らし、ドロップの頭で消す。
     // 単発のスタブ (山の頭の 1 発) は残す
     let sub = Rng::new(p.seed, "acid-sub").chance(SUB_SHARE);
@@ -960,8 +961,9 @@ fn drop_line(b: &mut Builder, p: &Plan) {
             );
         }
         if sub {
-            // 低域を足す曲: キックの裏の主音のサブ (8 分裏。ローパス済みの `bass`)
-            b.put("bass", "bass_off", s.at, s.bars);
+            // 低域を足す曲: キックの裏の主音のサブ (ローパス済みの `bass`)。8 分裏と「ン・タタ」の交互 (`bass_off16`。8 分裏だけの
+            // `bass_off` では共通の検査 `bass_pattern_distribution` の「4 分間隔だけの小節 3 割以下」を越えた)
+            b.put("bass", "bass_off16", s.at, s.bars);
         }
     }
 }
