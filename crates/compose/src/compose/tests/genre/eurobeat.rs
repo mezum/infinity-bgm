@@ -303,6 +303,7 @@ fn eurobeat_source() {
 /// - サビ・シンセリフのベースは、8 分のオクターブ 4〜6 割、16 分のオクターブ / ギャロップ 2.5〜4.5 割、裏打ち 0.07〜0.23。
 ///   A メロは裏打ちが主 (5 割以上)
 /// - 最後のサビの上げる転調は 2.5〜4.5 割の曲だけで、幅は +1 か +2 半音だけ
+/// - 最後のサビの直前のキメは、転調する曲は全部、転調しない曲は 3〜7 割
 ///
 /// `--nocapture` で値を出す
 #[test]
@@ -313,6 +314,7 @@ fn eurobeat_spec() {
     let (mut drop_bars, mut amelo_bars): (BTreeMap<String, f64>, BTreeMap<String, f64>) =
         Default::default();
     let (mut lifts, mut semis, mut riff_same) = (0, BTreeMap::<i32, usize>::new(), 0);
+    let (mut lift_kime, mut plain_kime) = ((0, 0), (0, 0));
     for seed in 1..=n {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         let p = plan_for(Genre::Eurobeat.def(), seed, &Options::default());
@@ -371,9 +373,24 @@ fn eurobeat_spec() {
                 _ => {}
             }
         }
+        let mut lifted = false;
         for m in p.mods.iter().filter(|m| m.kind == ModKind::Lift) {
             lifts += 1;
+            lifted = true;
             *semis.entry(p.key_off(m.bar)).or_default() += 1;
+        }
+        // 最後のサビの直前のキメ: 転調する曲は全部、しない曲は半分ほど
+        let last = p.secs.iter().rfind(|x| x.part == Part::Drop).unwrap();
+        let kimed = p.kime == Some(last.at - 1);
+        if p.kime.is_some() && !kimed {
+            bad.push(format!("{seed}: キメが最後のサビの直前でない"));
+        }
+        if lifted {
+            lift_kime.0 += kimed as usize;
+            lift_kime.1 += 1;
+        } else {
+            plain_kime.0 += kimed as usize;
+            plain_kime.1 += 1;
         }
     }
     let share = |m: &BTreeMap<String, f64>, ks: &[&str]| {
@@ -408,6 +425,13 @@ fn eurobeat_spec() {
     }
     if a_off < 0.5 {
         bad.push(format!("A メロの裏打ち {a_off:.2}"));
+    }
+    let plain = plain_kime.0 as f64 / plain_kime.1 as f64;
+    println!("キメ: 転調する曲 {lift_kime:?}・しない曲 {plain_kime:?} ({plain:.2})");
+    if lift_kime.0 < lift_kime.1 || !(0.3..=0.7).contains(&plain) {
+        bad.push(format!(
+            "最後のサビの前のキメ: 転調する曲 {lift_kime:?}・しない曲 {plain:.2}"
+        ));
     }
     if !(0.25..=0.45).contains(&lift) || semis.keys().any(|k| !matches!(k, 1 | 2)) {
         bad.push(format!("上げる転調 {lift:.2} {semis:?}"));

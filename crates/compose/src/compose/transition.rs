@@ -651,6 +651,12 @@ pub(super) fn transitions(b: &mut Builder, p: &Plan) {
     for m in p.mods.iter().map(|x| x.bar) {
         herald(b, p, g, m);
     }
+    // 転調しないキメ (ユーロビートの最後のサビの直前): キメの打ち込みだけ
+    if let Some(k) = p.kime
+        && !p.mods.iter().any(|x| x.bar == k + 1)
+    {
+        herald(b, p, g, k + 1);
+    }
 }
 
 /// 転調の予兆: 転調する小節 `m` の頭に向けて 1 小節の吸い込み (キメの直後は除く)。境界の FX で既に

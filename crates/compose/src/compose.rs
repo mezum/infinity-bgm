@@ -1402,10 +1402,16 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
         keys.push((t, semis, harmony::ModKind::Lift));
     }
     // キメ (全休止) は転調するセクションの直前の 1 小節。転調そのものはセクションの頭 (8 小節の倍数 + 1 小節目) で行う
-    let kime = match (genre.family, target) {
-        (Family::Euro, Some(i)) => Some(secs[i].at - 1),
+    // 転調しない曲も半分は最後のサビの直前にキメを入れる (ユーザーの仕様 2026-12-16 回答 6、docs/genres/eurobeat.md 3.2)。
+    // 乱数は専用の系列 (ほかの選択を変えない)
+    let kime_at = match (genre.family, target) {
+        (Family::Euro, Some(i)) => Some(i),
+        (Family::Euro, None) if Rng::new(seed, "euro-kime").chance(0.5) => {
+            secs.iter().rposition(|s| s.part == Drop).filter(|&i| i > 0)
+        }
         _ => None,
     };
+    let kime = kime_at.map(|i| secs[i].at - 1);
     // 転調する小節: 常にセクションの頭 (前のセクションの最後の 1〜2 小節で予兆 → 新しい展開の頭で転調)。
     // 以前はダンス系の 16 小節のサビで 40% を 9 小節目 (サビの途中) にしていたが、中途半端な位置に聞こえるのでやめた。
     // 予兆の乱数の系列をずらさないため、その判定の分は引いておく
@@ -1427,7 +1433,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
         .collect();
     // 転調の直前にはギャップを作らない (準備の和音のベースが途中で止まり、転調が唐突に聞こえる。docs/structure.md 3.7)。
     // 乱数は form で引き終えているので、転調しない曲は変わらない
-    for &(i, ..) in &keys {
+    for i in keys.iter().map(|k| k.0).chain(kime_at) {
         if i > 0 && matches!(secs[i - 1].var, form::Var::Gap(_)) {
             secs[i - 1].var = form::Var::Plain;
         }
