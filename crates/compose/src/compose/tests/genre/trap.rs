@@ -269,6 +269,9 @@ struct Src {
     stab_call: f64,
     /// 2 小節の掛け合いの 2 小節目 (答え) の 2 拍目以降で主旋律が鳴っている 16 分
     lead_answer: f64,
+    /// ドロップの 4 小節の句・そのうち 4 小節の掛け合い (3・4 小節目にリードの音の頭が無く、3 小節目でスタブが答える。回答 2 通目)
+    phrases: f64,
+    call4: f64,
     /// ドロップの 808: 発音 (スライドの行き先を除く)・長さ (同じ高さへのタイは 1 音)・スライド・句末 (4 小節目) のスライド・
     /// オクターブ / 5 度のスライド・キックと同じ拍の発音
     b_on: f64,
@@ -372,11 +375,30 @@ fn source(s: &Score, v: &mut Src) {
         last = e.beat;
         v.stab_on += 1.0;
         let d = in_drop(e.beat).unwrap();
-        v.stab_call += ((e.beat - d.0) % 8.0 < 4.0 - 1e-9) as u32 as f64;
+        // 呼びかけの小節 (2 小節の 1 小節目) のうち、リードが鳴っている小節 (4 小節の掛け合いの答えの 1 小節目はリードが休む)
+        let bar = (e.beat / 4.0).floor() * 4.0;
+        v.stab_call += ((e.beat - d.0) % 8.0 < 4.0 - 1e-9
+            && lead
+                .iter()
+                .any(|l| l.beat < bar + 4.0 - 1e-6 && bar < l.beat + l.dur - 1e-6))
+            as u32 as f64;
         v.stab_answer += !lead
             .iter()
             .any(|l| l.beat <= e.beat + 1e-6 && e.beat < l.beat + l.dur - 1e-6)
             as u32 as f64;
+    }
+    for d in &drops {
+        let mut ph = d.0;
+        while ph + 16.0 <= d.1 + 1e-9 {
+            v.phrases += 1.0;
+            // 次の句への弱起 (最後の 1 拍) は数えない
+            let quiet = !lead.iter().any(|l| (ph + 8.0..ph + 15.0).contains(&l.beat));
+            let answer = chords
+                .iter()
+                .any(|c| (ph + 8.0..ph + 12.0).contains(&c.beat));
+            v.call4 += (quiet && answer) as u32 as f64;
+            ph += 16.0;
+        }
     }
     // 808 とキック
     // ダブルタイムの小節 (キックが 4 つ打ち。ユーザーの仕様 11 章の 4) は 808 とキックの照合から外す
@@ -443,7 +465,7 @@ fn trap_source() {
         println!(
             "{g:?}: ドロップ {:.0} 小節。主旋律 発音/小節 {:.2}・鳴る 16 分 {:.2}・1 音 {:.2} 拍・半拍以下 {:.2}・鳴らない小節 {:.2}・スタブが休みに答える {:.2}・スタブが呼びかけの小節 {:.2}・答えの小節の 2 拍目以降の主旋律 {:.2}\n  \
              808 発音/小節 {:.2}・1 音 {:.2} 拍・スライド/4 小節 {:.2}・句末のスライド {:.2}・オクターブ/5 度 {:.2}・下向き {:.2}・キックと同じ拍 {:.2}・\
-             キックに 808 {:.2}\n  ロールの小節 {:.2}・ドロップのクラップ 3 拍目 {:.2}・直前の無音 {:.2}・短調系 {:.2}",
+             キックに 808 {:.2}\n  ロールの小節 {:.2}・ドロップのクラップ 3 拍目 {:.2}・直前の無音 {:.2}・短調系 {:.2}・4 小節の掛け合いの句 {:.2}",
             v.drop_bars,
             v.lead_on / db,
             v.lead_sixteenths / (db * 16.0),
@@ -465,6 +487,7 @@ fn trap_source() {
             v.clap3 / v.clap_bars.max(1.0),
             v.gaps / v.drops.max(1.0),
             v.minor / v.songs,
+            v.call4 / v.phrases.max(1.0),
         );
         out.push(v);
     }
@@ -484,6 +507,7 @@ fn trap_source() {
             v.b_slide_down / v.b_slide.max(1.0),
             v.stab_call / v.stab_on.max(1.0),
             v.lead_answer / (db / 2.0 * 12.0),
+            v.call4 / v.phrases.max(1.0),
         ]
     };
     let (t, f) = (r(&out[0]), r(&out[1]));
@@ -511,6 +535,8 @@ fn trap_source() {
     // 掛け合いは 2 小節単位 (ユーザーの仕様 11 章の 2): 1 小節目はリードだけ (スタブは休む)、2 小節目は 2 拍目からスタブだけ
     check(t[11] <= 0.05, "スタブが呼びかけの小節で鳴る", 11);
     check(t[12] <= 0.1, "答えの小節の 2 拍目以降の主旋律", 12);
+    // 4 小節単位 (呼びかけ 2 小節 → 答え 2 小節) を 2〜3 割混ぜる (ユーザーの回答 2 通目。docs/genres/trap.md 13 章)
+    check((0.15..=0.4).contains(&t[13]), "4 小節の掛け合いの句", 13);
     // 808 はキックと同じ拍で鳴り (キックとベースが 1 つ)。スライドは句末 (4 小節目) が主で、句の途中にも混ぜる。
     // 行き先はオクターブ・5 度の上と、下の 5 度 (下向き。ユーザーの仕様 11 章の 1)
     check(
@@ -547,6 +573,7 @@ fn trap_spec() {
     let (mut roll_first, mut roll_later, mut bounce_first, mut bounce_later) =
         (vec![], vec![], 0, 0);
     let mut dt_bars = 0.0;
+    let mut bright_bad = vec![];
     for seed in 1..=30 {
         let s = generate(Genre::Trap, seed, &Options::default());
         let (kick, clap, hat, bass) = (
@@ -560,7 +587,23 @@ fn trap_spec() {
             .iter()
             .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
             .collect();
+        // リードのカットオフを開いたドロップ (頭に元の値の 1.3 倍以上を置く。回答 2 通目: 2 回目以降は音色を明るく)
+        let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+        let crate::score::Instrument::Synth(sp) = &lead.inst else {
+            panic!("seed {seed}: リードがシンセでない")
+        };
+        let bright = |bar: u32| {
+            lead.clips.iter().any(|c| {
+                c.param.as_deref() == Some("filter.cutoff")
+                    && c.at.bar == bar
+                    && c.clip.split('_').nth(1).and_then(|v| v.parse::<f32>().ok())
+                        >= Some(sp.filter.cutoff * 1.3)
+            })
+        };
         for (i, d) in ds.iter().enumerate() {
+            if bright(d.at) != (i > 0) {
+                bright_bad.push(format!("{seed}: {} 小節のドロップ ({} 回目)", d.at, i + 1));
+            }
             let inside = |b: &u32| (d.at..d.at + d.bars).contains(b);
             let four: Vec<u32> = kick
                 .iter()
@@ -621,6 +664,12 @@ fn trap_spec() {
     if bounce_first > 0 || (bounce_later as f64) < later {
         bad.push(format!(
             "808 の跳ね: 最初 {bounce_first}・2 回目以降 {bounce_later}"
+        ));
+    }
+    if !bright_bad.is_empty() {
+        bad.push(format!(
+            "リードのカットオフ (2 回目以降だけ開く): {}",
+            bright_bad.join(", ")
         ));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

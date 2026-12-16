@@ -261,6 +261,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: Some(rework),
         verse: Some(verse),
         drop: Some(drop),
+        mixed: Some(mixed),
         ..Hooks::NONE
     },
     ..GenreDef::DEFAULT
@@ -604,7 +605,19 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     let (a, n) = (s.at, s.bars);
     let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
     t.clips.retain(|c| c.param.is_some() || c.at.bar != a);
-    b.put("chords", p.kit.chords, a, n);
+    // ブラスのスタブ: 4 小節の掛け合いの句は 3・4 小節目で答える型 (`<型>_c4`)、ほかは 2 小節の型
+    let mut at = a;
+    for ph in call4_bars(p, s) {
+        b.put("chords", p.kit.chords, at, ph - at);
+        let text = PATTERNS.iter().find(|x| x.0 == p.kit.chords).unwrap().1;
+        let c = b.notes(
+            &format!("{}_c4", p.kit.chords),
+            &format!(".:1 .:1 {CALL4_ANSWER} {}", &text[".:1 ".len()..]),
+        );
+        b.put("chords", &c, ph, 4);
+        at = ph + 4;
+    }
+    b.put("chords", p.kit.chords, at, s.end() - at);
     b.hold("chords", "filter.cutoff", a, 4000.0);
     b.put("arp", p.kit.arp, a, n);
     // リードのグライド: 4 小節の句の終わりの掛け合い (3・4 小節目) だけ。毎音にはかけない (音がぼやける)。
@@ -622,6 +635,79 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
 
 /// 句の終わりのリードのグライドの時間 (秒。[T5] の 50〜80 ms の中ほど)
 const LEAD_GLIDE: f32 = 0.07;
+
+/// 8 小節のフレーズの前半 4 小節を「呼びかけ 2 小節 → 答え 2 小節」の掛け合いにする確率 (ユーザーの回答 2 通目: 4 小節単位を
+/// 2〜3 割混ぜる。前半だけなので 4 小節の句の 2.5 割。docs/genres/trap.md 13 章)
+const CALL4: f64 = 0.5;
+
+/// 4 小節の掛け合いの答えの 1 小節目 (句の 3 小節目) のスタブ: 1 拍目・2 拍目・その裏・4 拍目・その裏 (3 拍目のクラップは避ける)。
+/// 2 小節目 (句の 4 小節目) は曲の 2 小節の型の 2 小節目 (2 拍目からの連打) で締める
+const CALL4_ANSWER: &str = "[1 3 5]:8 .:8 [1 3 5]:8 [1 3 5]:8 .:4 [1 3 5]:8 [1 3 5]:8";
+
+/// 4 小節の掛け合いにする句の頭の小節: ドロップ (フェイクを除く) の 8 小節のフレーズの前半ごとに確率 [`CALL4`]。句の 1・2 小節目は
+/// リードの呼びかけ (2 小節のモチーフ: 呼びかけと着地) でスタブは休み、3・4 小節目はリードが休んでスタブが答える。後半は選ばない
+/// (フレーズの末尾変化のモチーフを残す。後半も選ぶと 1 曲のリズムが偏る曲が出た: 共通の検査 `melody_quality` の最頻リズムの割合
+/// 0.51)。乱数は句ごとの専用の系列
+fn call4_bars(p: &Plan, s: &Sec) -> Vec<u32> {
+    if !real_drop(s) {
+        return vec![];
+    }
+    (s.at..s.end())
+        .step_by(4)
+        .filter(|&ph| {
+            (ph - s.at) % 8 == 0
+                && ph + 4 <= s.end()
+                && Rng::new(p.seed, &format!("trap-call4{ph}")).chance(CALL4)
+        })
+        .collect()
+}
+
+/// 4 小節の掛け合いの答えの 2 小節でリードが休む clip
+const CALL4_REST: &str = "trap_call4_rest";
+
+/// 2 回目以降のドロップのリードのカットオフの倍率 (ユーザーの回答 2 通目: フックは変えず、音色の明るさを変える。値は憶測)
+const LATER_BRIGHT: f32 = 1.6;
+
+/// 主旋律を置いた後 (`Hooks::mixed`): 4 小節の掛け合いの句の 3・4 小節目のリード (と重ねの `lead2`) を外す。2 回目以降のドロップは
+/// リードのフィルタを開いて明るくし、ドロップの後で戻す (音色の揺らぎ `vary` の後の値から)
+fn mixed(b: &mut Builder, p: &Plan) {
+    // 外す配置は 2 小節の休符の clip に置き換える (配置の連なりを 4 小節の格子の上で切らない。共通の検査 `four_bar_grid`)
+    let rest = b.notes(CALL4_REST, ".:1 .:1");
+    for s in &p.secs {
+        for ph in call4_bars(p, s) {
+            for t in b
+                .tracks
+                .iter_mut()
+                .filter(|t| t.name == "lead" || t.name == "lead2")
+            {
+                for c in t.clips.iter_mut() {
+                    if c.param.is_none() && (ph + 2..ph + 4).contains(&c.at.bar) {
+                        c.clip = rest.clone();
+                    }
+                }
+            }
+        }
+    }
+    let Some(base) = b
+        .tracks
+        .iter()
+        .find(|t| t.name == "lead")
+        .and_then(|t| match &t.inst {
+            crate::score::Instrument::Synth(x) => Some(x.filter.cutoff),
+            _ => None,
+        })
+    else {
+        return;
+    };
+    let later: Vec<&Sec> = p.secs.iter().filter(|s| later_drop(p, s)).collect();
+    for s in &later {
+        b.hold("lead", "filter.cutoff", s.at, base * LATER_BRIGHT);
+        // 続けて 2 回目以降のドロップ (ダブルドロップ) なら戻さない
+        if !later.iter().any(|x| x.at == s.end()) {
+            b.hold("lead", "filter.cutoff", s.end(), base);
+        }
+    }
+}
 
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
