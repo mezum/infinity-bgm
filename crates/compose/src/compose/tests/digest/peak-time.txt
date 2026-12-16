@@ -29,6 +29,6 @@ riser_short 3e56b10e5816e088
 rumble bcb421650449ae53
 shaker aff2f76a15dfcd91
 snare 30692237ee039f6b
-stab_loop a22aaecf109652a1
+stab_loop bf78374799c3966d
 subdrop bf0d3e6cdc35fe6c
 vox 89ff2c8c3f5cb835

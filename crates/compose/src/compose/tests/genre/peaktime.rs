@@ -156,6 +156,17 @@ fn peaktime_source() {
         println!("{g:?}: {m:?}\n  最後のドロップの頭に主題 {last}/{n}、旋法 {scales:?}");
         rows.push((m, last));
     }
+    // リフの音使い (ユーザーの仕様の 1): 主音の 2 度上 (フリギアは♭2) か短 3 度を使う曲
+    let step = (1..=n)
+        .filter(|&seed| {
+            let s = generate(Genre::PeakTime, seed, &Options::default());
+            let root = s.key[0].root.midi;
+            stats::expand(&s, "stab_loop")
+                .iter()
+                .any(|e| (1..=3).contains(&(e.midi - root).rem_euclid(12)))
+        })
+        .count();
+    println!("リフに 2 度・短 3 度 {step}/{n}");
     let ((t, last), mt, th) = (rows[0], rows[1].0, rows[2].0);
     let checks = [
         ("前半に主題の無いドロップ", t.no_lead / t.drops >= 0.4),
@@ -171,6 +182,7 @@ fn peaktime_source() {
         ),
         ("ベース", t.bass_on_kick < 0.2 && t.bass_npb >= 6.0),
         ("裏のオープンハット", t.ohat >= 0.99),
+        ("リフの 2 度・短 3 度", step * 5 >= n as usize),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {rows:?}");
