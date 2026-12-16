@@ -304,7 +304,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: None,
         arranged: None,
-        mixed: None,
+        mixed: Some(lead_late),
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
@@ -437,6 +437,27 @@ pub(crate) fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
             b.put("zap", "fx_psy_zap", bar, 1);
         }
         bar += 8;
+    }
+}
+
+/// ドロップの頭はキック・転がるベース・16 分のシーケンスで始める (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かない
+/// ドロップでは、主題 (`lead` とその重ね `lead_*`・`lead2`) を前半 8 小節から外し、後半 8 小節で足す (8 小節ごとに層を足す)。
+/// 最後のドロップ (とダブルドロップ) は頭から主題。tech-house の `drop_hook` と同じ規則。docs/genres/psytrance.md 1 章
+fn lead_late(b: &mut Builder, p: &Plan) {
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].at + w[0].bars.min(8)))
+        .collect();
+    for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
+        t.clips.retain(|c| {
+            c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
     }
 }
 
