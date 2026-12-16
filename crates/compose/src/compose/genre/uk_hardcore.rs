@@ -2,7 +2,7 @@
 //!
 //! 168〜176 BPM。トランス寄りのスーパーソーのアンセム (長めの音価で上向きの旋律) と、長い感情的なブレイクダウン
 //! (パッド + 主題の提示、最大 16 小節) → 大きいスネアロールとライザーのビルド → ドロップ。キックはキット hardcore を
-//! ハードクリップで硬く歪ませ ([`mixed`])、ベースは拍の裏で膨らむリバースベース風 (ドンク寄り)。短調が多め。
+//! ハードクリップで硬く歪ませ ([`mixed`])、ベースは 8 分裏・16 分のオフビート / ローリング (リバースベース風は 1〜2 割)。短調が多め。
 //! happy-hardcore (長調・ピアノのスタブ・歌もの型) とは、調・主役の音色 (スーパーソー、ピアノのスタブ無し)・構成
 //! (drop_break の長いブレイク) で分ける。ブレイクビーツは使わない (4 つ打ちだけ)。
 //! 借りた部品: rawstyle の `hardclip`、キット hardcore (happy-hardcore)
@@ -106,28 +106,24 @@ pub(super) const DEF: GenreDef = GenreDef {
         valleys: &[],
     },
     rhythm: RhythmDef {
-        // 拍の裏で膨らむリバースベース風 (2 音)・8 分裏のオクターブ跳躍 (ドンク寄り)・ローリング。4 分間隔だけの型
-        // (bass_off_oct) は 1 つまで、16 分の裏 (bass_off16) は gabber・happy-hardcore と分布を離すため使わない
-        // (bass_pattern_distribution)
-        bass: &[
-            "bass_off_oct",
-            "bass_rev2",
-            "bass_roll",
-            "bass_rev2",
-            "bass_roll",
-        ],
-        sparse: &["bass_rev2", "bass_roll"],
+        // ユーザーの仕様 (docs/genres/uk-hardcore.md 12 章): 8 分裏・16 分のローリングかオクターブの型が中心で、拍の裏で音が膨らむ
+        // リバースベース風 (bass_rev2) は 1〜2 割。8 分裏のオクターブ跳躍 (bass_off_oct)・16 分のローリング (bass_roll)・
+        // 16 分の裏の 2 連 (bass_techno)。4 分間隔だけの型 (bass_off_oct) は 1 つまで、16 分の裏 (bass_off16) は gabber・
+        // happy-hardcore と分布を離すため主には使わない (bass_pattern_distribution)
+        // (リバースベース風はヴァースの 4 回に 1 回・2 回目以降のドロップの密な型・イントロの 2 割だけ)
+        bass: &["bass_off_oct", "bass_roll", "bass_techno", "bass_roll"],
+        sparse: &["bass_roll", "bass_techno", "bass_roll", "bass_rev2"],
         dense: ("bass_rev2", "bass_roll"),
         fill: 0.4,
         accent_scale: 0.9,
         accents: &[("8th", 0.3), ("332", 0.35), ("stop", 0.35)],
         drums: Some([HAT16, HAT8, CLAP, OFF, &["perc_trance", "perc_trance2"]]),
-        setup_bass: "bass_rev2",
+        setup_bass: "bass_roll",
         // スーパーソーの和音: 2 分の再打 / 3+3+2 の付点 4 分 (ピアノのスタブは置かない)
         chords: &["uk_saw_hold", "uk_saw_332"],
         arp: &["arp_updown", "arp_up"],
         perc: &["perc_trance"],
-        intro_bass: &[("bass_rev2", 0.6), ("bass_off16", 0.4)],
+        intro_bass: &[("bass_roll", 0.4), ("bass_off16", 0.4), ("bass_rev2", 0.2)],
     },
     harmony: HarmonyDef {
         hook_shapes: &[("loop", 0.55), ("slow", 0.3), ("push", 0.15)],
@@ -421,12 +417,13 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     };
     let width = |amount: f32| fx!(Width { amount: amount });
 
-    // ベース: 拍の裏で膨らんで切れる歪んだ saw (リバースベース / ドンク寄り)。1 オクターブ下のサインで胴
+    // ベース: 歪んだ saw の短いオフビート / ローリング (12 章の仕様。立ち上がりは前の 60 ms (リバースベース風に膨らむ) から
+    // 15 ms に。bass_rev2 の膨らみは強弱で付く)。1 オクターブ下のサインで胴
     let cut = (600.0 + 300.0 * rng.f()).round() as f32;
     b.track(
         "bass",
         synth(Some(Preset::Reese), |s| {
-            adsr(s, 0.06, 0.1, 1.0, 0.015);
+            adsr(s, 0.015, 0.1, 1.0, 0.015);
             (s.glide, s.sub) = (0.0, 0.4);
             s.filter.cutoff = cut;
         }),
