@@ -1061,3 +1061,173 @@ pub fn curve_shape(density: &[f64]) -> String {
     let late = top * 2 >= body.len();
     format!("{peaks} peaks, top {}", if late { "late" } else { "early" })
 }
+
+// ---------------------------------------------------------------------------
+// ジャンルが宣言する構成の雛形 (docs/form_per_genre.md)。`GenreDef::form_templates` が空のジャンルは上の生成のまま
+// ---------------------------------------------------------------------------
+
+/// 雛形のセクションで鳴らす役 (回答の表の「鳴っているもの」の単位。トラックとの対応は docs/form_per_genre.md 3.3)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Kick,
+    Bass,
+    /// ハット・オープンハット・シェイカー・パーカッション
+    Hat,
+    /// クラップ・スネアのバックビート
+    Clap,
+    /// コード・パッド
+    Chords,
+    /// 主旋律 (とその写し)
+    Lead,
+    Arp,
+    /// ライザー・クラッシュなどの効果音
+    Fx,
+}
+
+/// 雛形の 1 セクション (回答の表の 1 行)
+#[derive(Clone, Copy, Debug)]
+pub struct FormSec {
+    /// 既存の編曲・旋律・ビルド・ギャップ・検査がこのセクションをどれとして読むか
+    pub part: Part,
+    /// ジャンルでの呼び名 (回答の表の「セクション名」。いまは譜面に出さない)
+    pub name: &'static str,
+    /// 小節数の候補と重み (いまは 8 / 16 / 32)
+    pub bars: &'static [(u32, f64)],
+    /// エネルギー 1〜5 (下限, 上限)。共通の検査が期待値に使う (次の段)
+    pub energy: (u8, u8),
+    /// 鳴らす役。None は `part` の既定の編曲のまま (読むのは次の段)
+    pub plays: Option<&'static [Role]>,
+    /// 最後の 1〜2 拍を無音にする確率 (次のセクションがドロップのときだけ)
+    pub gap: f64,
+}
+
+impl FormSec {
+    pub const DEFAULT: FormSec = FormSec {
+        part: Verse,
+        name: "",
+        bars: &[(16, 1.0)],
+        energy: (3, 3),
+        plays: None,
+        gap: 0.0,
+    };
+}
+
+/// 雛形 1 つ (回答の「型」。セットアップ 8 小節は自動で前に付くので書かない)
+#[derive(Clone, Copy, Debug)]
+pub struct FormTemplate {
+    /// 選ばれる重み (回答の割合)
+    pub weight: f64,
+    /// 集計用のカーブの型 (`Plan::arc`)
+    pub arc: Arc,
+    pub secs: &'static [FormSec],
+}
+
+/// 雛形の構成 (セクションと、その元の雛形の行。セットアップは None)
+pub type Templated = (Arc, Vec<(Spec, Option<&'static FormSec>)>);
+
+/// 雛形から構成を作る: 雛形を重みで選び、セクションごとに小節数を引く。2:00〜5:00 に収まるまで 60 回引き直し、
+/// 収まらなければ 3:00 に最も近いもの
+pub fn from_templates(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> Templated {
+    let dur = |f: &Templated| {
+        (f.1.iter().map(|x| x.0.1).sum::<u32>() + super::ending::TAIL) as f64 * 240.0 / bpm
+    };
+    let tpls: Vec<(&'static FormTemplate, f64)> =
+        g.form_templates.iter().map(|t| (t, t.weight)).collect();
+    let mut best: Option<Templated> = None;
+    for _ in 0..60 {
+        let t = *rng.weighted(&tpls);
+        let mut f = vec![((Setup, 8, Var::Plain), None)];
+        for (i, s) in t.secs.iter().enumerate() {
+            let bars = *rng.weighted(s.bars);
+            let into_drop = t.secs.get(i + 1).is_some_and(|x| x.part == Drop);
+            let var = if s.gap > 0.0 && into_drop && rng.chance(s.gap) {
+                Var::Gap(*rng.pick(&[1, 1, 2, 2]))
+            } else {
+                Var::Plain
+            };
+            f.push(((s.part, bars, var), Some(s)));
+        }
+        let out = (t.arc, f);
+        if (120.0..=300.0).contains(&dur(&out)) {
+            return out;
+        }
+        if best
+            .as_ref()
+            .is_none_or(|b| (dur(b) - 180.0).abs() > (dur(&out) - 180.0).abs())
+        {
+            best = Some(out);
+        }
+    }
+    best.unwrap()
+}
+
+/// 雛形の検査 (空なら問題なし)。今の編曲が読めない形 (4 小節のセクション・ダンス系以外の系統など) は
+/// 次の段まで弾く (docs/form_per_genre.md 6 章)
+pub fn check_templates(g: &GenreDef) -> Vec<String> {
+    let mut e = vec![];
+    if g.form_templates.is_empty() {
+        return e;
+    }
+    if g.family != Family::Dance {
+        e.push("雛形はいまダンス系の系統だけ".to_string());
+    }
+    for (k, t) in g.form_templates.iter().enumerate() {
+        let k = k + 1;
+        let at = |i: usize| format!("雛形 {k} のセクション {}", i + 1);
+        if t.weight.is_nan() || t.weight <= 0.0 {
+            e.push(format!("雛形 {k} の重みは正に ({})", t.weight));
+        }
+        if t.secs.last().is_none_or(|s| s.part != Outro) {
+            e.push(format!("雛形 {k} の最後はアウトロに"));
+        }
+        if !t.secs.iter().any(|s| s.part == Drop) {
+            e.push(format!("雛形 {k} に山 (Drop) が要る"));
+        }
+        // セットアップ 8 小節と終わりの小節を含めた最短・最長
+        let (mut lo, mut hi) = (8 + super::ending::TAIL, 8 + super::ending::TAIL);
+        for (i, s) in t.secs.iter().enumerate() {
+            if matches!(s.part, Setup | ThemeA | ThemeB) {
+                e.push(format!("{}: {:?} は書けない", at(i), s.part));
+            }
+            if s.bars.is_empty() {
+                e.push(format!("{}: 小節数の候補が無い", at(i)));
+            }
+            for &(n, w) in s.bars {
+                if ![8, 16, 32].contains(&n) || w.is_nan() || w <= 0.0 {
+                    e.push(format!(
+                        "{}: 小節数 {n} (重み {w}) は 8 / 16 / 32 と正の重みに",
+                        at(i)
+                    ));
+                }
+            }
+            lo += s.bars.iter().map(|x| x.0).min().unwrap_or(0);
+            hi += s.bars.iter().map(|x| x.0).max().unwrap_or(0);
+            let (a, b) = s.energy;
+            if !(1 <= a && a <= b && b <= 5) {
+                e.push(format!("{}: エネルギー {a}〜{b} は 1〜5 に", at(i)));
+            }
+            if !(0.0..=1.0).contains(&s.gap) {
+                e.push(format!("{}: gap は 0〜1 に ({})", at(i), s.gap));
+            }
+            let into_drop = t.secs.get(i + 1).is_some_and(|x| x.part == Drop);
+            if s.gap > 0.0 && (s.part == Intro || !into_drop) {
+                e.push(format!(
+                    "{}: gap は次がドロップのセクションだけ (イントロは不可)",
+                    at(i)
+                ));
+            }
+        }
+        // テンポの範囲の両端で、2:00〜5:00 に入る小節数の組み合わせがあるか
+        for bpm in [g.bpm.0, g.bpm.1] {
+            let sec = |n: u32| n as f64 * 240.0 / bpm;
+            if sec(lo) > 300.0 || sec(hi) < 120.0 {
+                e.push(format!(
+                    "雛形 {k}: {bpm} BPM で {:.0}〜{:.0} 秒 (2:00〜5:00 に入らない)",
+                    sec(lo),
+                    sec(hi)
+                ));
+            }
+        }
+    }
+    e
+}
