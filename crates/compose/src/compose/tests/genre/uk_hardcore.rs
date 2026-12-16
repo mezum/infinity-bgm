@@ -642,3 +642,61 @@ fn uk_hardcore_spec() {
     }
     assert!(bad.is_empty(), "{bad:?}");
 }
+
+/// 主旋律の 4 小節の句 (区間 `drop` の中) の数と、語尾の飾りのある句: 1 オクターブ上への跳躍 / 最後の 4 音が 16 分の順次の上行
+/// (数え方は `jcore_spec` と同じ)
+fn end_flourish(s: &crate::score::Score, drop: impl Fn(&crate::score::Section) -> bool) -> [u32; 3] {
+    let bar_of = |b: f64| (b / 4.0) as u32 + 1;
+    let lead = crate::compose::stats::expand(s, "lead");
+    let mut m = [0u32; 3];
+    for x in s.sections.iter().filter(|x| drop(x)) {
+        for g in (x.at..x.at + x.bars).step_by(4) {
+            let ph: Vec<_> = lead
+                .iter()
+                .filter(|e| (g..g + 4).contains(&bar_of(e.beat)))
+                .collect();
+            if ph.len() < 2 {
+                continue;
+            }
+            m[0] += 1;
+            m[1] += (ph[ph.len() - 1].midi - ph[ph.len() - 2].midi == 12) as u32;
+            m[2] += (ph.len() >= 4
+                && ph[ph.len() - 4..].windows(2).all(|w| {
+                    (w[1].beat - w[0].beat - 0.25).abs() < 1e-6
+                        && (1..=2).contains(&(w[1].midi - w[0].midi))
+                })) as u32;
+        }
+    }
+    m
+}
+
+/// ユーザーの回答 7 通目 (docs/genres/uk-hardcore.md 13 章、30 曲): ドロップの主旋律の語尾の飾りは J-core より少なく、
+/// 8 小節あたり 0.5 回以下 (0 にはしない)、オクターブ跳躍が中心 (16 分の駆け上がりはごく少なく)。`--nocapture` で値を出す
+#[test]
+fn uk_hardcore_answers() {
+    let count = |g: Genre, drop: fn(&crate::score::Section) -> bool| {
+        (1..=30).fold([0u32; 3], |a, seed| {
+            let m = end_flourish(&generate(g, seed, &Options::default()), drop);
+            [a[0] + m[0], a[1] + m[1], a[2] + m[2]]
+        })
+    };
+    let per8 = |m: [u32; 3]| 2.0 * (m[1] + m[2]) as f64 / m[0].max(1) as f64;
+    let uk = count(Genre::UkHardcore, real_drop);
+    let jc = count(Genre::JCore, |x| x.kind == crate::score::SectionKind::Drop);
+    println!(
+        "語尾の飾り 8 小節あたり: uk-hardcore {:.2} (句 {} 跳躍 {} 駆け上がり {}) / j-core {:.2} (句 {} 跳躍 {} 駆け上がり {})",
+        per8(uk),
+        uk[0],
+        uk[1],
+        uk[2],
+        per8(jc),
+        jc[0],
+        jc[1],
+        jc[2]
+    );
+    assert!(
+        per8(uk) > 0.0 && per8(uk) <= 0.5 && per8(uk) < per8(jc),
+        "語尾の飾りの頻度"
+    );
+    assert!(uk[1] >= 3 * uk[2], "オクターブ跳躍が中心");
+}

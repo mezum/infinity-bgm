@@ -59,6 +59,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         stair: 0.85,
         climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
+        // 句末の語尾の飾りは J-core より少なく、オクターブ跳躍が中心 (8 小節に 0.5 回以下。docs/genres/uk-hardcore.md 13 章、
+        // 回答 7 通目)。跳躍できない句末だけ 16 分の駆け上がりに回る
+        flourish: 0.2,
+        flourish_oct: 1.0,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

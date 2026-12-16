@@ -310,6 +310,8 @@ pub(crate) struct ThemeDef {
     /// 句の語尾の飾り ([`flourish`]): 主題の 4 小節ごとの句末で、語尾を 1 オクターブ上へ跳ねさせるか 16 分の順次で駆け上がる確率
     /// (句末ごと)。0 は掛けない
     pub flourish: f64,
+    /// 語尾の飾りでオクターブ跳躍を先に試す割合 (残りは 16 分の駆け上がりを先に試す。できなければもう片方)
+    pub flourish_oct: f64,
 }
 
 impl ThemeDef {
@@ -325,6 +327,7 @@ impl ThemeDef {
         stair: 0.0,
         climaxes: &[],
         flourish: 0.0,
+        flourish_oct: 0.65,
     };
 }
 
@@ -2619,6 +2622,7 @@ pub(crate) fn theme(
             &mut line,
             at,
             th.flourish,
+            th.flourish_oct,
         );
     }
     (shift(&line, -at, 0), base)
@@ -2626,9 +2630,9 @@ pub(crate) fn theme(
 
 /// 句の語尾の飾り (J-core の手癖。docs/genres/j-core.md 3 章): 主題 (`at` からの 16 小節。絶対位置) の 4 小節ごとの句末で、
 /// 確率 `p` で最後の音 (終止の音) を後ろ半分で 1 オクターブ上へ跳ねさせるか、最後の 1 拍を 16 分の順次の駆け上がり
-/// (語尾の近くから 2〜6 段上のコードトーンへ上がる 4 音) にする。跳躍 6.5 割・駆け上がり 3.5 割で選び (駆け上がりは半音を含みやすい)、できなければもう片方。前半 (8 小節) は頂点
+/// (語尾の近くから 2〜6 段上のコードトーンへ上がる 4 音) にする。跳躍 `oct` (J-core は 6.5 割)・駆け上がり残りで選び (駆け上がりは半音を含みやすい)、できなければもう片方。前半 (8 小節) は頂点
 /// (`place_climax`) を超えず、後半は頂点の 2 段上まで (曲の山を後半へ寄せる)。主題の音域は 12 段 (1 オクターブ半強) まで
-fn flourish(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
+fn flourish(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, oct: f64) {
     let main = |n: &&Note| n.role != Role::Pickup;
     let top = |v: &[Note], a: i32, b: i32| {
         v.iter()
@@ -2639,7 +2643,7 @@ fn flourish(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
     };
     for k in 1..=4 {
         // 判断ごとに必ず 2 回引く (できなかった句末でも系列を揃える)
-        let (go, oct) = (rng.chance(p), rng.chance(0.65));
+        let (go, oct) = (rng.chance(p), rng.chance(oct));
         let end = at + 4 * k * BAR;
         let Some(l) = line.iter().rposition(|n| n.start < end && main(&n)) else {
             continue;
