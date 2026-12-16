@@ -3,7 +3,7 @@
 bass c88d92c73a60bf0a
 chime_down b5368c2d65f50afc
 chime_up 3347da85525a63ea
-chords addf440c9b639722
+chords 25b5606c488db16e
 clap 9d3ddda39bbccf78
 crash 0afa9585d51f9731
 downlift 1d6e0add9e4d56a9
