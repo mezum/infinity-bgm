@@ -31,11 +31,11 @@ pub(super) const DEF: GenreDef = GenreDef {
     // 典型 125 (docs/new_genres.md「progressive house」)。ハウス・ディープハウス・テクノ・big room と重なる
     bpm: (122.0, 128.0),
     family: Family::Dance,
-    // 短調の物憂げな響きが主。ドリア・長調 (明るい曲) も
+    // 長調 5・短調 4・ドリア 1 (2010 年代前半の多幸感のあるアンセム。ユーザーの回答 4 通目。docs/genres/prog-house.md 11 章)
     scales: &[
-        (Scale::Minor, 0.45),
-        (Scale::Dorian, 0.2),
-        (Scale::Major, 0.35),
+        (Scale::Major, 0.5),
+        (Scale::Minor, 0.4),
+        (Scale::Dorian, 0.1),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
     master_volume: 1.25,

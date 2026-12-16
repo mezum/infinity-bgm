@@ -4,8 +4,8 @@ use super::Limits;
 use crate::compose::*;
 
 pub(super) const LIMITS: Limits = Limits {
-    // プログレッシブハウスは短調・ドリアが 6.5 割 (docs/genres.md「プログレッシブハウス」)
-    minor_max: 0.75,
+    // プログレッシブハウスは短調・ドリアが 5 割 (長調 5・短調 4・ドリア 1。docs/genres/prog-house.md 11 章。200 曲で 0.49)
+    minor_max: 0.6,
     ..Limits::DEFAULT
 };
 
@@ -342,6 +342,11 @@ fn proghouse_answers() {
     let l16 = lens.get(&16).copied().unwrap_or(0);
     if !(24..=29).contains(&with) || lens.keys().any(|&b| b != 16 && b != 32) || l16 * 2 < with {
         bad.push(format!("最後の山の前のブレイク {with} {lens:?}"));
+    }
+    // 旋法: 長調 5・短調 4・ドリア 1 (30 曲で長調 12〜19・短調 8〜16・ドリア 6 以下)
+    let c = |k: &str| scales.get(k).copied().unwrap_or(0);
+    if !(12..=19).contains(&c("Major")) || !(8..=16).contains(&c("Minor")) || c("Dorian") > 6 {
+        bad.push(format!("旋法 {scales:?}"));
     }
     if theme < with || pluck < with {
         bad.push(format!("ブレイクの主題 {theme}・プラック {pluck} / {with}"));
