@@ -489,18 +489,38 @@ pub(crate) fn half_time(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// 4 つ打ちのまま残すセクション (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロ) の (開始, 終了) 小節
+/// 4 つ打ちのまま残すセクション (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロ、[`trance_drop`]) の
+/// (開始, 終了) 小節
 fn four_floor(p: &Plan) -> Vec<(u32, u32)> {
+    let trance = trance_drop(p);
     p.secs
         .iter()
         .filter(|s| {
             matches!(
                 s.part,
                 Part::Build | Part::BMelo | Part::Setup | Part::Intro | Part::Outro
-            )
+            ) || trance == Some(s.at)
         })
         .map(|s| (s.at, s.end()))
         .collect()
+}
+
+/// ドロップの後半を 4 つ打ちにする曲の割合 (2 つ続くドロップのある曲 (100 曲で 33) のうち。曲全体で 2〜3 割になる値。
+/// docs/genres/melodic-dubstep.md 2.6)
+pub(crate) const FOUR_DROP: f64 = 0.75;
+
+/// ドロップの後半 (16 小節目以降) だけ 4 つ打ちにする (メロディック・トランス化。仕様 5): 2 つ続くドロップ (16 + 16 小節) の
+/// 2 つ目の開始小節。続くドロップの無い曲・引かなかった曲は None (専用の系列)
+fn trance_drop(p: &Plan) -> Option<u32> {
+    let peak = |x: &Sec| matches!(x.part, Part::Drop | Part::Riff);
+    let at = p
+        .secs
+        .windows(2)
+        .find(|w| peak(&w[0]) && peak(&w[1]))
+        .map(|w| w[1].at)?;
+    Rng::new(p.seed, "dub-trance-drop")
+        .chance(FOUR_DROP)
+        .then_some(at)
 }
 
 /// 展開直前のリズム変化 (キックの `acc_*`。止め・3-3-2 など) の小節
