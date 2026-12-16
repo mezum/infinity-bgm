@@ -15,7 +15,7 @@ use crate::score::{Clip, Curve, Follow, NoteSeq, Placement, Pos, Token};
 
 /// 変わり目の FX の種類
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Fx {
+pub(crate) enum Fx {
     /// リバースシンバル (小節頭で終わる)
     RevCrash,
     /// リバースキック (吸い込むような立ち上がり、小節頭で終わる)
@@ -40,6 +40,10 @@ pub(super) enum Fx {
     ChimeUp,
     /// ウインドチャイムの下降グリッサンド (小節頭から)
     ChimeDown,
+    /// 短いノイズの上昇スイープ (1 小節、高めの帯域。小節頭で終わる。空いている境界用 [`space`])
+    RiserShort,
+    /// 短いノイズの下降スイープ (1 小節、小節頭から。空いている境界用 [`space`])
+    FallShort,
 }
 
 impl Fx {
@@ -57,6 +61,8 @@ impl Fx {
             Fx::ChipFall => "chip_fall",
             Fx::ChimeUp => "chime_up",
             Fx::ChimeDown => "chime_down",
+            Fx::RiserShort => "riser_short",
+            Fx::FallShort => "fall_short",
         }
     }
 
@@ -64,7 +70,13 @@ impl Fx {
     pub(super) fn lead_in(self) -> bool {
         matches!(
             self,
-            Fx::RevCrash | Fx::RevKick | Fx::RevClap | Fx::Uplift | Fx::ChipSweep | Fx::ChimeUp
+            Fx::RevCrash
+                | Fx::RevKick
+                | Fx::RevClap
+                | Fx::Uplift
+                | Fx::ChipSweep
+                | Fx::ChimeUp
+                | Fx::RiserShort
         )
     }
 }
@@ -854,3 +866,305 @@ fn chimes(b: &mut Builder, p: &Plan) {
         }
     }
 }
+
+/// 空いている境界の FX の値 ([`crate::GenreDef::space`]。docs/space_fx_plan.md 10 章)。None のジャンルは何もしない (出力不変)
+#[derive(Debug, Clone)]
+pub(crate) struct SpaceDef {
+    /// 向かう先のセクションと確率: 前後 2 小節に変わり目の FX が無い境界にだけ置く (ここに無いセクションには置かない)
+    pub(crate) at: &'static [(Part, f64)],
+    /// 盛り上がる境界 (ドロップ以外から) の型と重み。小節頭で終わる吸い込みの型 ([`Fx::lead_in`])
+    pub(crate) up: &'static [(Fx, f64)],
+    /// 落ち着く境界 (ドロップから) の型と重み。小節頭から鳴る型
+    pub(crate) down: &'static [(Fx, f64)],
+    /// 既存の短いリバースシンバル (2・4 拍。ドロップの頭と転調の予兆以外) を `up` の別の型に替える確率 (rev_crash への偏りを減らす)
+    pub(crate) swap: f64,
+    /// スロー: ドロップの終わりで、主旋律の最後の 1 音にだけリバーブを深く掛ける確率 ([`throws`])
+    pub(crate) throw: f64,
+}
+
+/// 空いている境界の FX の長さ (拍)
+fn space_beats(fx: Fx) -> f64 {
+    match fx {
+        Fx::RevKick => 1.0,
+        Fx::RevClap => 2.0,
+        Fx::Uplift | Fx::Downlift => 8.0,
+        _ => 4.0,
+    }
+}
+
+/// 変わり目の FX のトラック (空いているかの判定。docs/space_fx_plan.md 2.1 と同じ 14 種 + 短いスイープ)
+fn is_fx_track(t: &str) -> bool {
+    matches!(t, "riser" | "fall" | "orch")
+        || [
+            Fx::RevCrash,
+            Fx::RevKick,
+            Fx::RevClap,
+            Fx::Uplift,
+            Fx::Impact,
+            Fx::SubDrop,
+            Fx::Downlift,
+            Fx::ChipSweep,
+            Fx::ChipFall,
+            Fx::ChimeUp,
+            Fx::ChimeDown,
+            Fx::RiserShort,
+            Fx::FallShort,
+        ]
+        .iter()
+        .any(|f| f.track() == t)
+}
+
+/// 空いている境界 (前後 2 小節に変わり目の FX が無いセクションの境界) に、ジャンルの値 ([`SpaceDef`]) で既存・短いスイープの
+/// FX を置き、既存の短いリバースシンバルの一部を別の型に替える。同じ型が続かないよう直前に置いた型を避ける。ギャップ・キメ・
+/// ロール・既存の合いの手のある所 ([`orch_busy`]) と、吸い込みの型はスネアのフィルの小節には置かない。合いの手・ロールを
+/// 置いた後 (`orch_fills` の後) に呼ぶ。乱数は専用の系列 (他の配置は変わらない)
+pub(super) fn space(b: &mut Builder, p: &Plan) {
+    let Some(d) = p.genre.space else {
+        return;
+    };
+    if p.genre.family == Family::Chip {
+        return;
+    }
+    let mut rng = Rng::new(p.seed, "space-fx");
+    let mut last: Option<Fx> = None;
+    let pick = |rng: &mut Rng, xs: &'static [(Fx, f64)], last: Option<Fx>| {
+        let c: Vec<(Fx, f64)> = xs.iter().copied().filter(|x| Some(x.0) != last).collect();
+        (!c.is_empty()).then(|| *rng.weighted(&c))
+    };
+    // 既存の短いリバースシンバルを替える (ドロップの頭・転調の予兆は残す)
+    let heads: Vec<u32> = p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
+        .map(|s| s.at)
+        .chain(p.mods.iter().map(|m| m.bar))
+        .collect();
+    let swaps: Vec<u32> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == Fx::RevCrash.track())
+        .flat_map(|t| &t.clips)
+        .filter(|pl| {
+            pl.param.is_none()
+                && matches!(pl.clip.as_str(), "fx_in_2" | "fx_in_4")
+                && !heads.contains(&pl.at.bar)
+        })
+        .map(|pl| pl.at.bar)
+        .collect();
+    for a in swaps {
+        let on = rng.chance(d.swap);
+        let Some(fx) = pick(&mut rng, d.up, Some(Fx::RevCrash)) else {
+            continue;
+        };
+        if !on || !b.has(fx.track()) {
+            continue;
+        }
+        for t in b
+            .tracks
+            .iter_mut()
+            .filter(|t| t.name == Fx::RevCrash.track())
+        {
+            t.clips.retain(|pl| {
+                !(pl.param.is_none() && pl.at.bar == a && pl.clip.starts_with("fx_in_"))
+            });
+        }
+        fx_at(b, fx, a, space_beats(fx));
+    }
+    for w in p.secs.windows(2) {
+        let a = w[1].at;
+        let prob = d.at.iter().find(|x| x.0 == w[1].part).map_or(0.0, |x| x.1);
+        let down = w[0].kind() == crate::score::SectionKind::Drop;
+        // 判断ごとに同じ回数引く
+        let on = rng.chance(prob);
+        let Some(fx) = pick(&mut rng, if down { d.down } else { d.up }, last) else {
+            continue;
+        };
+        let near =
+            (a.saturating_sub(2).max(1)..=a + 1).any(|x| sounding_in(b, x, &|t, _| is_fx_track(t)));
+        let fill =
+            fx.lead_in() && sounding_in(b, a - 1, &|t, c| t == "snare" && c.starts_with("fill"));
+        if !on || near || fill || orch_busy(b, p, a) || !b.has(fx.track()) {
+            continue;
+        }
+        fx_at(b, fx, a, space_beats(fx));
+        last = Some(fx);
+    }
+}
+
+/// スローのリバーブの mix と、次のセクションに入ってから戻し始めるまでの拍
+const THROW: f32 = 0.5;
+const THROW_HOLD: f64 = 4.0;
+/// スローの後で元の値に戻す長さ (拍。尾を急に切らない)
+const THROW_BACK: f64 = 2.0;
+
+/// スロー ([`SpaceDef::throw`]、リバーブスロー): ドロップの終わり (次がヴァース・ブレイク・アウトロ) で、主旋律 (lead、無ければ
+/// 他の旋律のトラック) の最後の 1 音が最後の 1 小節に始まり、その後 次のセクションの 1 小節目まで鳴らないとき、その音の頭から
+/// リバーブの mix を上げ、次のセクションの 1 小節目の終わりから 2 拍で元の値に戻す (オートメーションだけ。プラグインは今のまま。
+/// リバーブの入力は常に直接音なので、上げている間に聞こえる残響はほぼ最後の 1 音の尾)。ディレイは既にドロップの最後の 2 拍で
+/// 投げている (`dance_section` の `delay_throw`) ので重ねない。前後は既存のオートメーションの線に繋ぐ。リバーブの無いトラックと、
+/// スローの間に既存のリバーブの mix の点があるトラックには置かない。譜面にしてから呼ぶ (音の位置は譜面にしないと決まらない)。
+/// 乱数は専用の系列
+pub(super) fn throws(s: &mut crate::score::Score, p: &Plan) {
+    use crate::fx::FxSpec;
+    let Some(d) = p.genre.space else {
+        return;
+    };
+    let mut rng = Rng::new(p.seed, "space-throw");
+    for w in p.secs.windows(2) {
+        if !(matches!(w[0].part, Part::Drop)
+            && matches!(w[1].part, Part::Verse | Part::Break | Part::Outro))
+            || !rng.chance(d.throw)
+        {
+            continue;
+        }
+        let edge = (w[1].at - 1) as f64 * 4.0;
+        for name in super::stats::MELODY_TRACKS {
+            let Some(ti) = s.tracks.iter().position(|t| t.name == *name) else {
+                continue;
+            };
+            let t = &s.tracks[ti];
+            let Some(rv) = t.fx.iter().find_map(|f| match f {
+                FxSpec::Reverb(x) => Some(x.clone()),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let ev = super::stats::expand(s, name);
+            let Some(t0) = ev
+                .iter()
+                .map(|e| e.beat)
+                .filter(|&x| (edge - 4.0..edge).contains(&x))
+                .reduce(f64::max)
+            else {
+                continue;
+            };
+            if ev
+                .iter()
+                .any(|e| e.beat > t0 + 1e-9 && e.beat < edge + THROW_HOLD)
+            {
+                continue;
+            }
+            let len = edge + THROW_HOLD - t0;
+            let end = t0 + len + THROW_BACK;
+            let params = [("fx.reverb.mix", THROW, rv.mix)];
+            // 既存のオートメーションの点がスローの間にあれば置かない (動きを壊さない)
+            let lanes: Vec<_> = params.iter().map(|x| lane(s, ti, x.0)).collect();
+            if lanes
+                .iter()
+                .flatten()
+                .any(|&(x, _, _)| x > t0 - 1e-9 && x < end + 1e-9)
+            {
+                continue;
+            }
+            let at = Pos {
+                bar: (t0 / 4.0) as u32 + 1,
+                beat: t0 % 4.0 + 1.0,
+            };
+            for ((param, hi, base), pts) in params.into_iter().zip(&lanes) {
+                // 前後の値は既存のオートメーションの値 (無ければチェーンの値)。頭は段差で上げ、終わりは元の線に戻す
+                let (v0, v1) = (
+                    lane_at(pts, t0).unwrap_or(base),
+                    lane_at(pts, end).unwrap_or(base),
+                );
+                let hi = hi.max(v0);
+                let clip = format!("throw_{v0}_{hi}_{v1}_{len}");
+                s.clips.entry(clip.clone()).or_insert_with(|| Clip {
+                    pickup: 0.0,
+                    notes: None,
+                    env: Some(
+                        crate::score::Envelope::parse(&format!(
+                            "0={v0} 0={hi} {len}={hi} {}={v1}",
+                            len + THROW_BACK
+                        ))
+                        .unwrap(),
+                    ),
+                    curve: Curve::Lin,
+                });
+                s.tracks[ti].clips.push(Placement {
+                    clip,
+                    at,
+                    loops: 1,
+                    transpose: 0,
+                    octave: 0,
+                    follow: Follow::None,
+                    param: Some(param.into()),
+                    ahead: 0.0,
+                });
+            }
+            break;
+        }
+    }
+}
+
+/// トラック `ti` の `param` のオートメーションの点 (拍, 値, 次の点まで指数か)。描画のレーンと同じく配置をまたいで時刻順に並べる
+fn lane(s: &crate::score::Score, ti: usize, param: &str) -> Vec<(f64, f32, bool)> {
+    let mut pts = vec![];
+    for pl in &s.tracks[ti].clips {
+        if pl.param.as_deref() != Some(param) {
+            continue;
+        }
+        let c = &s.clips[&pl.clip];
+        let Some(env) = &c.env else {
+            continue;
+        };
+        for k in 0..pl.loops {
+            let base = super::beat_of(pl.at) + k as f64 * c.body_len() - c.pickup;
+            pts.extend(
+                env.0
+                    .iter()
+                    .map(|&(b, v)| (base + b, v, c.curve == Curve::Exp)),
+            );
+        }
+    }
+    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    pts
+}
+
+/// 点の列の `x` 拍での値 (描画の `Lane::value` と同じ補間)。最初の点より前は None
+fn lane_at(pts: &[(f64, f32, bool)], x: f64) -> Option<f32> {
+    let i = pts.iter().rposition(|p| p.0 <= x)?;
+    let (x0, v0, exp) = pts[i];
+    let Some(&(x1, v1, _)) = pts.get(i + 1) else {
+        return Some(v0);
+    };
+    let r = ((x - x0) / (x1 - x0)) as f32;
+    Some(if exp {
+        v0 * (v1 / v0).powf(r)
+    } else {
+        v0 + (v1 - v0) * r
+    })
+}
+
+/// 空いている境界の FX の値の土台: 控えめ (ハウス・テクノ系。FX なしの境界 30〜40% を目安)
+pub(crate) const SPACE_CALM: SpaceDef = SpaceDef {
+    at: &[(Part::Verse, 0.1), (Part::Outro, 0.1)],
+    up: &[
+        (Fx::RiserShort, 1.5),
+        (Fx::RevClap, 1.0),
+        (Fx::RevKick, 0.5),
+        (Fx::RevCrash, 0.5),
+    ],
+    down: &[(Fx::FallShort, 1.5), (Fx::Downlift, 1.0)],
+    swap: 0.4,
+    throw: 0.5,
+};
+
+/// 空いている境界の FX の値の土台: 多め (トランス・ハード系・big room。FX なしの境界 10〜20% を目安)
+pub(crate) const SPACE_BUSY: SpaceDef = SpaceDef {
+    at: &[
+        (Part::Intro, 0.3),
+        (Part::Verse, 0.3),
+        (Part::Outro, 0.3),
+        (Part::Build, 0.3),
+        (Part::Break, 0.3),
+    ],
+    up: &[
+        (Fx::RiserShort, 1.5),
+        (Fx::Uplift, 1.0),
+        (Fx::RevClap, 1.0),
+        (Fx::RevCrash, 0.5),
+    ],
+    down: &[(Fx::Downlift, 1.0), (Fx::FallShort, 1.0), (Fx::Impact, 0.5)],
+    swap: 0.3,
+    throw: 0.6,
+};

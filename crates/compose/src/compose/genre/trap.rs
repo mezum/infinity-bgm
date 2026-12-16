@@ -1,9 +1,9 @@
 //! ジャンル trap (EDM のトラップ) の値 (登録簿の項目。docs/genres/trap.md)
 //!
-//! 140〜150 BPM のハーフタイム。低域の主役は **長く伸びてスライドする 808** (サインのサブを長い減衰で伸ばし、違う高さへの
-//! タイ (`~`) でモノのグライド、軽い歪みで倍音を足す)。ハットは 8 分の基本に、ほぼ 1 小節おきのロール (16 分 3 連・32 分・
-//! 32 分 3 連・8 分 3 連) を重ねる。ドロップは音数の少ない暗い短調のフック (ブラス / ベル / デチューンした saw) と
-//! 短いブラスのスタブで、和音は薄く間を空ける。
+//! 140〜150 BPM のハーフタイム。低域の主役は **キックと同じ拍で鳴って伸びる 808** (サインのサブを長い減衰で伸ばし、
+//! 4 小節ごとの句末だけ違う高さへのタイ (`~`) でオクターブ上・5 度上へグライド、軽い歪みで倍音を足す)。ハットは 8 分の基本に、
+//! ほぼ 1 小節おきのロール (16 分 3 連・32 分・32 分 3 連・8 分 3 連) を重ねる。ドロップは暗い短調のフックが小節の前半で短く
+//! 呼びかけ、後半にブラスのスタブが答える (音数を少なく間を空ける)。本場の作り方との照合は docs/genres/trap.md 10 章。
 //! 編曲は 4 つ打ちの `dance_section` で組み、future-bass の [`half_time`]・[`hat_rolls`] を借りてドロップ・ヴァースなどを
 //! ハーフタイムにする (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロは 4 つ打ちのまま)。
 
@@ -31,11 +31,12 @@ pub(super) const DEF: GenreDef = GenreDef {
     // 145 前後 (ハーフタイムで 70〜75 に聞こえる)。future-bass・melodicdubstep・psytrance と重ねて繋がる
     bpm: (140.0, 150.0),
     family: Family::Dance,
-    // 暗い短調が主 (フリギアの不穏さを 2 割)。長調は 1 割未満。短調系の上限は tests/genre/trap.rs の LIMITS
+    // 暗い短調が主 (フリギアの不穏さを 3 割)。制作の解説は短調・フリギア (・和声的短音階) で、ドリアは挙がらないので
+    // 少しだけ (docs/genres/trap.md 10 章)。長調は 1 割未満。短調系の上限は tests/genre/trap.rs の LIMITS
     scales: &[
         (Scale::Minor, 0.6),
-        (Scale::Phrygian, 0.2),
-        (Scale::Dorian, 0.15),
+        (Scale::Phrygian, 0.3),
+        (Scale::Dorian, 0.05),
         (Scale::Major, 0.05),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
@@ -267,21 +268,29 @@ pub(super) const DEF: GenreDef = GenreDef {
     ..GenreDef::DEFAULT
 };
 
-/// ドロップのフック: 音数の少ない短い句 (16 分の食い・付点の 3+3+2・休符で間を空ける)。1 小節の型を返し、句末は長く。
+/// ドロップのフック: 小節の前半 (1〜2 拍目) に短い音の「呼びかけ」、後半は休んでブラスのスタブ (`tr_stab*`) が
+/// 「答える」(コールアンドレスポンス。音数を少なく、休符で間を空ける。docs/genres/trap.md 10 章)。句末だけ少し伸ばす。
 /// 輪郭は下がる形・波を多めに (暗い)
 pub(crate) static TR: Style = Style {
     cells: &[
-        "x--x--x-..x-x---",
-        "x-.x..x---x-....",
-        "..x--x--x-x-----",
-        "x---x-x-..x--x--",
-        "x-x-..x-x--x....",
-        "x--x..x-x-.x-x--",
+        "x-x-..x-........",
+        "x--x--x-........",
+        "x-.x.x-.........",
+        "..x-x-.x........",
+        "x-x.x-x-........",
+        "x--x..x-x-......",
+        "x.x.x-..........",
+        ".x-x-x..........",
+        "x--.x--.x-......",
+        "..x--x-x........",
+        "x-x--x..........",
+        "x---x-x.........",
     ],
-    tails: &["x--x--x---------", "x-.x------------", "x---------------"],
+    tails: &["x--x----........", "x-.x-----.......", "x-------........"],
     ends: &[],
-    notes: (3, 6),
-    strong: &[0, 8],
+    notes: (2, 4),
+    // 呼びかけは前半に寄るので、2 拍目の頭も強拍に (和音の音にする)
+    strong: &[0, 4, 8],
     max_leap: 7,
     lo: -3,
     hi: 7,
@@ -316,11 +325,11 @@ pub(crate) static TR: Style = Style {
     ],
     p_oct: 0.15,
     leap_long: 0.25,
-    step: 0.6,
+    step: 0.5,
     motions: &[
-        (melody::Motion::Chord, 0.5),
+        (melody::Motion::Chord, 0.6),
         (melody::Motion::Penta, 0.2),
-        (melody::Motion::Common, 0.3),
+        (melody::Motion::Common, 0.2),
     ],
     motion: melody::Motion::Chord,
 };
@@ -370,44 +379,64 @@ fn more_rolls(b: &mut Builder, p: &Plan, prob: f64) {
     }
 }
 
-/// ドロップの 808 の型 (長く伸ばしてスライド)
-const DROP_808: &[&str] = &[
-    "tr808_long",
-    "tr808_long",
-    "tr808_drop",
-    "tr808_bounce",
-    "tr808_low",
+/// ドロップの 808 (キックの型ごと): (キックの型, 通常の小節, 4 小節目の句末)。
+/// 808 はキックと同じ拍で鳴らし (キックとベースが 1 つのパート)、次の打点まで伸ばす。スライドは句末 (4 小節目の
+/// 最後の 1〜2 拍) だけで、行き先はオクターブ上か 5 度上 (docs/genres/trap.md 10 章 [T3][T4][T5][T6])。
+/// 句末の `{}` に行き先の度数が入る
+const DROP_808: &[(&str, &str, &str)] = &[
+    // キック 1 拍目・3 拍目の裏
+    ("dub_kick", "1:2~ 1:8 1:4.", "1:2~ 1:8 1:8~ {}:4"),
+    // キック 1 拍目・4 拍目の裏
+    ("dub_kick4", "1:2.~ 1:8 1:8", "1:2.~ {}:8 {}:8"),
+    // キック 1 拍目・2 拍目の裏
+    ("tr_kick", "1:4. 1:2~ 1:8", "1:4. 1:4.~ {}:4"),
+    // キック 1 拍目・1 拍目の 4 つ目の 16 分・3 拍目の裏
+    (
+        "tr_kick2",
+        "1:8. 1:4~ 1:8. 1:4.",
+        "1:8. 1:4~ 1:8. 1:8~ {}:4",
+    ),
 ];
-/// ヴァース・ブレイクの 808 の型 (音数を減らす)
-const CALM_808: &[&str] = &["tr808_hold", "tr808_long", "tr808_low"];
+/// 句末のスライドの行き先 (度数): オクターブ上 / 5 度上
+const SLIDE_TO: &[(&str, f64)] = &[("8", 0.65), ("5", 0.35)];
+/// ヴァース・ブレイク (と、キックの型が読めないとき) の 808: 全音符で伸ばし、句末だけスライド
+const CALM_808: (&str, &str, &str) = ("hold", "1:1", "1:2.~ {}:4");
 
-/// ハーフタイムの区間 (ドロップ・ヴァース・ブレイク・落ちサビ。4 つ打ちのまま残す区間以外) のベースを、セクションごとに
-/// 808 の型 1 つにする。セットアップの直後のセクションは組んだ型のまま (セットアップのベースが予告した型を保つ)。
+/// ハーフタイムの区間 (ドロップ・ヴァース・ブレイク・落ちサビ。4 つ打ちのまま残す区間以外) のベースを 808 にする。
+/// ドロップはキックの型に合わせた型 ([`DROP_808`]) を 3 小節、4 小節目 (句末) だけスライドで次へ渡す型。ほかは
+/// [`CALM_808`] (同じく句末だけスライド)。セットアップの直後のセクションは最初の 4 小節を組んだ型のまま (セットアップの
+/// ベースが予告した型を頭で保つ。`setup_bass_leads_into_next`)。[`half_time`] の後に呼ぶ (キックの型を読む)。
 /// 乱数は専用の系列
 fn bass_808(b: &mut Builder, p: &Plan) {
-    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "bass") else {
-        return;
-    };
-    for s in p.secs.iter().skip(2) {
+    let kick = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "kick")
+        .flat_map(|t| &t.clips)
+        .find_map(|c| DROP_808.iter().find(|d| d.0 == c.clip))
+        .copied();
+    let after_setup = p.secs.first().is_some_and(|s| s.part == Part::Setup);
+    for (i, s) in p.secs.iter().enumerate().skip(1) {
         if matches!(
             s.part,
             Part::Build | Part::BMelo | Part::Setup | Part::Intro | Part::Outro
         ) {
             continue;
         }
-        let pats = if matches!(s.part, Part::Drop | Part::Riff) {
-            DROP_808
+        let drop = matches!(s.part, Part::Drop | Part::Riff);
+        let (k, main, turn) = kick.filter(|_| drop).unwrap_or(CALM_808);
+        let to = *Rng::new(p.seed, &format!("trap-slide{}", s.at)).weighted(SLIDE_TO);
+        let pat = b.notes(&format!("tr808_{k}"), main);
+        let turn = b.notes(&format!("tr808_{k}_to{to}"), &turn.replace("{}", to));
+        let from = if i == 1 && after_setup {
+            s.at + 4
         } else {
-            CALM_808
+            s.at
         };
-        let pat = *Rng::new(p.seed, &format!("trap-808{}", s.at)).pick(pats);
-        for pl in t.clips.iter_mut() {
-            if pl.param.is_none()
-                && (s.at..s.end()).contains(&pl.at.bar)
-                && matches!(pl.clip.as_str(), "bass_sus" | "bass_dot4" | "bass_wob")
-            {
-                pl.clip = pat.into();
-            }
+        // 4 小節ごとの句末 (セクションの 4・8・12… 小節目) だけスライドの型
+        for bar in from..s.end() {
+            let clip = if (bar - s.at) % 4 == 3 { &turn } else { &pat };
+            b.replace_bar("bass", bar, clip, &["bass_sus", "bass_dot4", "bass_wob"]);
         }
     }
 }
@@ -427,13 +456,13 @@ fn rework(b: &mut Builder, p: &Plan) {
             d.decay = KICK_DECAY;
         }
     }
-    bass_808(b, p);
     half_time(
         b,
         p,
         &["dub_kick", "dub_kick4", "tr_kick", "tr_kick2"],
         "trap-kick",
     );
+    bass_808(b, p);
     hat_rolls(b, p, 0.9, "trap-hat");
     more_rolls(b, p, 0.5);
 }
@@ -449,7 +478,8 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
 }
 
 /// ドロップ (`Hooks::drop`): パッドを外し、ブラスのスタブを開いて、ベルのアルペジオを頭から重ねる
-/// (ハーフタイムで薄くなる刻みを埋める。ビルドより密に)
+/// (ハーフタイムで薄くなる刻みを埋める。ビルドより密に。後半から足す案は共通の検査 `climax_alignment` に当たって
+/// 見送った。docs/genres/trap.md 10.4)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     let (a, n) = (s.at, s.bars);
     let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
@@ -728,20 +758,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
 /// 808 (follow: root)・スタブ (follow: chord)・キックの型。808 の `~` は違う高さへのタイ (モノのグライドで滑る)
 const PATTERNS: &[(&str, &str)] = &[
-    // 長く伸ばし、最後の 16 分でオクターブ上へ滑る
-    ("tr808_long", "1:2. .:8 1:16~ 8:16"),
-    // オクターブ上から根音へ滑り落ちて伸ばす
-    ("tr808_drop", "8:8~ 1:4. 1:2"),
-    // 1 拍目と 2 拍目の裏、3 拍目から伸ばして 5 度下へ滑る
-    ("tr808_bounce", "1:4. 1:8 1:4.~ 5,:8"),
-    // 伸ばして 4 拍目で 5 度下へ滑る
-    ("tr808_low", "1:2.~ 5,:4"),
-    // 全音符で伸ばす (ヴァース)
-    ("tr808_hold", "1:1"),
-    // ブラスのスタブ: 1 拍目と 2 拍目の裏 / 1 拍目と 3 拍目の裏 / 付点 8 分の 2 発
-    ("tr_stab", "[1 3 5]:8 . . [1 3 5]:8 .:2"),
-    ("tr_stab2", "[1 3 5]:8 .:8 .:4 .:8 [1 3 5]:8 .:4"),
-    ("tr_stab3", "[1 3 5]:8. [1 3 5]:8. .:8 .:2"),
+    // ブラスのスタブ (リードの呼びかけに後半で答える。3 拍目のクラップは避ける): 3 拍目の裏と 4 拍目の裏 /
+    // 3 拍目の 4 つ目の 16 分と 4 拍目の裏 / 4 拍目と 4 拍目の裏
+    ("tr_stab", ".:2 .:8 [1 3 5]:8 .:8 [1 3 5]:8"),
+    ("tr_stab2", ".:2 .:8. [1 3 5]:8. [1 3 5]:8"),
+    ("tr_stab3", ".:2. [1 3 5]:8 [1 3 5]:8"),
     // ハーフタイムのキック: 1 拍目 + 2 拍目の裏 / 1 拍目 + 1 拍目の 4 つ目の 16 分 + 3 拍目の裏
     ("tr_kick", "x:16 . . . . . x@80 . . . . . . . . ."),
     ("tr_kick2", "x:16 . . x@75 . . . . . . x@85 . . . . ."),

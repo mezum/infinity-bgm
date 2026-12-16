@@ -14,6 +14,7 @@ use super::{
 };
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
 use crate::compose::sound::{adsr, rave_orch, synth};
+use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
@@ -308,6 +309,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ..super::BackingDef::DEFAULT
     }),
     peak_tension: 1.0,
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -511,4 +513,10 @@ const STEP: crate::compose::sound::step::StepDef = crate::compose::sound::step::
             drive: 0.0,
         },
     ],
+};
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 控えめの土台 (`SPACE_CALM`)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[(Part::Verse, 0.1), (Part::Outro, 0.1)],
+    ..SPACE_CALM
 };

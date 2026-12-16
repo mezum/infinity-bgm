@@ -21,6 +21,7 @@ mod render;
 mod reports;
 mod reroll;
 mod sound;
+mod space_fx;
 mod stereo;
 mod structure;
 mod title;

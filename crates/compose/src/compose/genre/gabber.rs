@@ -2,9 +2,9 @@
 //!
 //! 175〜190 BPM。主役は歪んだガバキック (キット `gabber`): 胴の tanh の後にハードクリップ → 中域を削り低域を上げる EQ →
 //! もう一度ハードクリップ → 軽いビットクラッシュ ([`mixed`])。キックの尾は音程を持ってベースを兼ね、ドロップでは
-//! コードの根音と曲ごとの 2 小節の型 (rawstyle の [`PITCH_PATTERNS`]) で拍ごとに動く。尾の長さはテンポに合わせて
+//! コードの根音を追う (小節の途中では動かさない。docs/genres/gabber.md 11 章)。尾の長さはテンポに合わせて
 //! 次のキックの手前で落とす ([`kick_decay`])。ビルドの終わりは 16 分のキックのロール (rawstyle の型を写す)。
-//! 上物は旋律が少なく暗い (短調・フリギア): 主題はフーバー (またはスクリーチ) の短いリフ。ドロップは和音・パッドを
+//! 上物は旋律が少なく暗い (短調・フリギア): 主題はフーバー (または mainstream のスーパーソー) の短いリフ。ドロップは和音・パッドを
 //! 置かず、キック + リフ + 裏のオープンハット。土台は rawstyle.rs (構成・`tracks` の形)、キットと終点は jcore.rs のガバ
 
 use super::rawstyle::{PITCH_PATTERNS, climax_layer, hardclip};
@@ -322,12 +322,12 @@ fn mixed(b: &mut Builder, p: &Plan) {
     climax_layer(b, p);
 }
 
-/// キックの尾の音程 (`tune` のオートメーション。clip の名前は `<prefix>_…`): ドロップはコードの根音 + 曲ごとの 2 小節の型
-/// ([`PITCH_PATTERNS`]) で拍ごとに、ビルドの最後の 4 小節は主音から 7 半音上げていく。ほかのセクションは主音。
-/// オートメーションは 4 小節の格子の上 (rawstyle の `kick_pitch` を、キットの終点 `end` と名前を引数にしたもの)
+/// キックの尾の音程 (`tune` のオートメーション。clip の名前は `<prefix>_…`): ドロップはコードの根音を追い (ベースラインに
+/// 沿って変わる。拍ごとに旋律を弾く rawstyle のクライマックスの型は使わない。docs/genres/gabber.md 11 章)、ビルドの最後の
+/// 4 小節は主音から 7 半音上げていく。ほかのセクションは主音。オートメーションは 4 小節の格子の上
 pub(crate) fn kick_pitch(b: &mut Builder, p: &Plan, end: f32, prefix: &str) {
     let base = kick_tune_at(end, p.root, 0);
-    let pat = *Rng::new(p.seed, &format!("{prefix}-kick-pitch")).pick(PITCH_PATTERNS);
+    let pat = PITCH_PATTERNS[0];
     let r2 = |x: f32| (x * 100.0).round() / 100.0;
     for s in &p.secs {
         match s.part {
@@ -445,10 +445,11 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     b.hold("arp", "filter.cutoff", la, 2200.0);
 }
 
-/// リフの音色の候補: (プリセット, 重み, 音量)。フーバー / スクリーチ (rawstyle の音色)
+/// リフの音色の候補: (プリセット, 重み, 音量)。early のフーバー (Alpha Juno) / mainstream のデチューンしたスーパーソー。
+/// スクリーチ (rawstyle の音) は使わない (docs/genres/gabber.md 11 章)。重みは仮
 pub(crate) const LEADS: &[(Preset, f64, f32)] = &[
-    (Preset::HardHoover, 0.55, 0.17),
-    (Preset::HardScreech, 0.45, 0.22),
+    (Preset::HardHoover, 0.65, 0.17),
+    (Preset::Supersaw, 0.35, 0.18),
 ];
 
 /// 音程のあるパートのトラック (`Hooks::tracks`)
@@ -559,7 +560,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Chord, 0),
     );
 
-    // リフ (主題): フーバー / スクリーチ (専用の乱数)。16 分のステップ型 LFO をカットオフへ、ハードクリップで歪ませる。
+    // リフ (主題): フーバー / スーパーソー (専用の乱数)。16 分のステップ型 LFO をカットオフへ、ハードクリップで歪ませる。
     // 速いテンポで 16 分が濁らないようリリースを短く
     let mut alt = Rng::new(p.seed, "preset:gabber");
     let ws: Vec<(usize, f64)> = LEADS.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
@@ -567,12 +568,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut s = crate::synth::Preset::base(Some(pre));
     s.preset = Some(pre);
     s.release = s.release.min(0.08);
-    if pre == Preset::HardScreech {
-        s.filter.cutoff = (1300.0 + 700.0 * alt.f()).round() as f32;
-        s.filter.reso = (0.62 + 0.15 * alt.f()) as f32;
-    } else {
-        s.filter.cutoff = (2500.0 + 1500.0 * alt.f()).round() as f32;
-    }
+    s.filter.cutoff = (2500.0 + 1500.0 * alt.f()).round() as f32;
     step::apply(&mut s, &mut Rng::new(p.seed, "step:lead"), 0.8, 0.1);
     let drive = (2.5 + 1.5 * alt.f()) as f32;
     b.track(

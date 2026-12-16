@@ -14,6 +14,7 @@ use super::{
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, duck, filter_loop, fx, sidechain, synth};
+use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
@@ -258,6 +259,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         build: Some(build),
         ..Hooks::NONE
     },
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -732,3 +734,9 @@ const PATTERNS: &[(&str, &str)] = &[
     // ストリングスの駆け上がり (小節の後半)。名前の fill_ は 4 小節の格子の検査で飾り扱い
     ("fill_fh_run", ".:2 1:16 3 5 8 10 12 15 17"),
 ];
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 控えめの土台 (`SPACE_CALM`)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[(Part::Outro, 0.15)],
+    ..SPACE_CALM
+};

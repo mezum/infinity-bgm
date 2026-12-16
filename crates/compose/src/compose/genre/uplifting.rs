@@ -11,6 +11,7 @@ use crate::compose::Rng;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, fm_epiano_keys, rave_orch, synth};
 use crate::compose::sound::{copy_notes, fx, hp, sidechain, swap_inst};
+use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Instrument;
@@ -318,6 +319,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ..super::BackingDef::DEFAULT
     }),
     peak_tension: 1.0,
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -542,4 +544,16 @@ const STEP: crate::compose::sound::step::StepDef = crate::compose::sound::step::
             drive: 0.0,
         },
     ],
+};
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 多めの土台 (`SPACE_BUSY`)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[
+        (Part::Intro, 0.1),
+        (Part::Verse, 0.1),
+        (Part::Outro, 0.1),
+        (Part::Build, 0.1),
+        (Part::Break, 0.1),
+    ],
+    ..SPACE_BUSY
 };
