@@ -71,8 +71,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         valleys: &[],
     },
     rhythm: RhythmDef {
-        // サビ・リフの主はオクターブの 8 分 (低・高の交互)。裏打ちは 3 割 (ユーザーの仕様 2026-12-16、docs/genres/eurobeat.md 2 章)。
-        // A メロは `sparse` の裏打ちが主。2 回目以降のサビ・リフは時々 16 分のオクターブ (`dense`)
+        // サビ・リフは 8 分のオクターブ 5 割・16 分のオクターブ / ギャロップ 3.5 割・裏打ち 1.5 割 (ユーザーの仕様 2026-12-16 回答 6、
+        // docs/genres/eurobeat.md 3 章)。曲の型の重みは 8 分のオクターブ 13・ギャロップ 4・裏打ち 3 で、2 回目以降のサビ・リフの
+        // 35 % が 16 分のオクターブ (`dense`) になる分を足して仕様の割合になる。A メロは `sparse` の裏打ちが主
         bass: &[
             "bass_oct",
             "bass_oct",
@@ -80,7 +81,17 @@ pub(super) const DEF: GenreDef = GenreDef {
             "bass_oct",
             "bass_oct",
             "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
             "bass_gallop",
+            "bass_gallop",
+            "bass_gallop",
+            "bass_gallop",
+            "bass_oct",
             "bass_off",
             "bass_off",
             "bass_off",

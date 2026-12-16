@@ -298,17 +298,17 @@ fn eurobeat_source() {
     assert!(bad.is_empty(), "{bad:?}: {rows:?}");
 }
 
-/// ユーザーの仕様 (docs/genres/eurobeat.md 2 章、回答 5 通目) の 40 曲:
+/// ユーザーの仕様 (docs/genres/eurobeat.md 2・3 章、回答 5・6 通目) の 100 曲:
 /// - シンセリフはどのリフの区間 (イントロの後・サビの後) も同じ旋律 (区間の頭と最後の 1 拍の繋ぎを除く)
-/// - サビ・シンセリフのベースは、オクターブ系 (8 分のオクターブ・ギャロップ・16 分のオクターブ) が 6〜8 割、うち 8 分の
-///   オクターブが 3 割以上。裏打ちは残り (2〜4 割)。A メロは裏打ちが主 (5 割以上)
+/// - サビ・シンセリフのベースは、8 分のオクターブ 4〜6 割、16 分のオクターブ / ギャロップ 2.5〜4.5 割、裏打ち 0.07〜0.23。
+///   A メロは裏打ちが主 (5 割以上)
 /// - 最後のサビの上げる転調は 2.5〜4.5 割の曲だけで、幅は +1 か +2 半音だけ
 ///
 /// `--nocapture` で値を出す
 #[test]
 fn eurobeat_spec() {
     use crate::compose::harmony::ModKind;
-    let n = 40;
+    let n = 100;
     let mut bad = vec![];
     let (mut drop_bars, mut amelo_bars): (BTreeMap<String, f64>, BTreeMap<String, f64>) =
         Default::default();
@@ -382,8 +382,8 @@ fn eurobeat_spec() {
             .sum::<f64>()
             / m.values().sum::<f64>()
     };
-    let oct = share(&drop_bars, &["bass_oct", "bass_gallop", "bass_oct16"]);
     let oct8 = share(&drop_bars, &["bass_oct"]);
+    let oct16 = share(&drop_bars, &["bass_gallop", "bass_oct16"]);
     let off = share(&drop_bars, &["bass_off"]);
     let a_off = share(&amelo_bars, &["bass_off"]);
     let lift = lifts as f64 / n as f64;
@@ -395,11 +395,15 @@ fn eurobeat_spec() {
         ));
     }
     println!(
-        "サビ・リフのベース: オクターブ系 {oct:.2} (8 分のオクターブ {oct8:.2})・裏打ち {off:.2} {drop_bars:?}\nA メロ: 裏打ち {a_off:.2} {amelo_bars:?}\n上げる転調 {lift:.2} {semis:?}"
+        "サビ・リフのベース: 8 分のオクターブ {oct8:.2}・16 分のオクターブ / ギャロップ {oct16:.2}・裏打ち {off:.2} {drop_bars:?}\nA メロ: 裏打ち {a_off:.2} {amelo_bars:?}\n上げる転調 {lift:.2} {semis:?}"
     );
-    if !(0.6..=0.8).contains(&oct) || oct8 < 0.3 || !(0.2..=0.4).contains(&off) {
+    // 仕様 (回答 6): 8 分のオクターブ 5 割・16 分のオクターブ / ギャロップ 3.5 割・裏打ち 1.5 割 (100 曲の見本のぶれを見込む)
+    if !(0.4..=0.6).contains(&oct8)
+        || !(0.25..=0.45).contains(&oct16)
+        || !(0.07..=0.23).contains(&off)
+    {
         bad.push(format!(
-            "サビ・リフのベース: オクターブ系 {oct:.2}・8 分 {oct8:.2}・裏打ち {off:.2}"
+            "サビ・リフのベース: 8 分のオクターブ {oct8:.2}・16 分 / ギャロップ {oct16:.2}・裏打ち {off:.2}"
         ));
     }
     if a_off < 0.5 {

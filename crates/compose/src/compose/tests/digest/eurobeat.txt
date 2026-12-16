@@ -1,14 +1,14 @@
 (head) cc2c5ee3770d77c4
 (master) 2f7dc975ada78ad8
 arp 0fd64412ef64f992
-bass 66b55aa2a46526de
+bass 7a8b7f828afd48b6
 chime_up f0dd57df79389160
 chords f9ffe05b8d8aee18
 crash 34e164d70c5059b8
 downlift 4442042e336c57bb
 gap_snare 5145bdf75e1b5212
-gtr fd56ac7909b7b443
-gtr2 f0574ef11d912611
+gtr 309a5d20ba0829b3
+gtr2 b67e832a983cc17d
 gtr_lead a348188742e39db2
 hat 94cd9e16f8c67214
 impact 6fefb6f2bdab9f31
