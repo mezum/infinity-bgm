@@ -931,9 +931,7 @@ fn sax_solo(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         .filter(|t| t.name == "lead")
         .flat_map(|t| &t.clips)
         .filter(|pl| {
-            pl.param.is_none()
-                && pl.at.bar >= d.at
-                && pl.at.bar + bars(b, pl) <= d.at + span
+            pl.param.is_none() && pl.at.bar >= d.at && pl.at.bar + bars(b, pl) <= d.at + span
         })
         .cloned()
         .collect();
@@ -987,7 +985,8 @@ const RIFF_BRASS_GAIN: f32 = 1.3;
 
 /// リフが主役の曲か: 器楽型 (構成が漸進型) の [`RIFF_P`] (専用の系列 `synthwave-riff`)
 pub(crate) fn riff_song(p: &Plan) -> bool {
-    p.genre.form.shape == super::Shape::Progressive && Rng::new(p.seed, "synthwave-riff").chance(RIFF_P)
+    p.genre.form.shape == super::Shape::Progressive
+        && Rng::new(p.seed, "synthwave-riff").chance(RIFF_P)
 }
 
 /// ドロップのシンセリフの型 (基本形の和音に追従する度数 (`follow: chord`)。1 小節 16 分 16 個、または 2 小節)。キックの頭を避けた食いで、和音の根音・5 度・
@@ -1022,8 +1021,9 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
         .map(|s| (s.at, s.end()))
         .collect();
     for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
-        t.clips
-            .retain(|c| c.param.is_some() || !drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar)));
+        t.clips.retain(|c| {
+            c.param.is_some() || !drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
     }
     for (a, e) in drops {
         b.place(

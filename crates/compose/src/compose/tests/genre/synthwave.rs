@@ -441,8 +441,13 @@ fn synthwave_spec() {
                         riff.iter().any(|e| e.beat >= a && e.beat < a + 4.0)
                     })
                 });
-                if lead.contains(&true) || !every || synth_name(&s, "chords").as_deref() != Some("SynthBrass") {
-                    bad.push(format!("{seed}: リフが主役の曲のドロップ (主題 {lead:?}・リフが全小節 {every})"));
+                if lead.contains(&true)
+                    || !every
+                    || synth_name(&s, "chords").as_deref() != Some("SynthBrass")
+                {
+                    bad.push(format!(
+                        "{seed}: リフが主役の曲のドロップ (主題 {lead:?}・リフが全小節 {every})"
+                    ));
                 }
             }
         }
@@ -469,12 +474,16 @@ fn synthwave_spec() {
         }
         let brk = pre_break(&s);
         // アウトロで鳴る曲 (回答 6: 全体の 2〜3 割)
-        outro_sax += s.sections.iter().filter(|x| x.name.starts_with("outro")).any(|x| {
-            stats::expand(&s, "sax").iter().any(|e| {
-                let bar = (e.beat / 4.0) as u32 + 1;
-                (x.at..x.at + x.bars).contains(&bar)
-            })
-        }) as usize;
+        outro_sax += s
+            .sections
+            .iter()
+            .filter(|x| x.name.starts_with("outro"))
+            .any(|x| {
+                stats::expand(&s, "sax").iter().any(|e| {
+                    let bar = (e.beat / 4.0) as u32 + 1;
+                    (x.at..x.at + x.bars).contains(&bar)
+                })
+            }) as usize;
         for c in t.clips.iter().filter(|c| c.param.is_none()) {
             let sec = s.sections.iter().rfind(|x| x.at <= c.at.bar).unwrap();
             let name = sec.name.split(' ').next().unwrap().to_string();
@@ -500,7 +509,10 @@ fn synthwave_spec() {
         f(sax),
         f(inst)
     );
-    println!("アウトロでサックスが鳴る曲 {:.2}・器楽型のうちリフが主役 {inst_riff} / {inst}", f(outro_sax));
+    println!(
+        "アウトロでサックスが鳴る曲 {:.2}・器楽型のうちリフが主役 {inst_riff} / {inst}",
+        f(outro_sax)
+    );
     if !(0.2..=0.5).contains(&(inst_riff as f64 / inst as f64)) {
         bad.push(format!("器楽型のうちリフが主役 {inst_riff} / {inst}"));
     }
