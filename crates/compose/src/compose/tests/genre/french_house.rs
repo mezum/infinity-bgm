@@ -350,3 +350,128 @@ fn french_house_source() {
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");
 }
+
+/// ユーザーの仕様 (docs/genres/french-house.md 11 章、40 曲。`--nocapture` で数を出す)
+/// 1. 1 回目のドロップ (最後でなく、すぐ後にドロップが続かないもの) は主題 (lead・lead2) が無くループだけで、ループのローパスが
+///    ドロップの中で動く。2 回目以降の最後でないドロップは主題が後半 (9 小節目〜。8 小節目の弱起を除く) だけ。
+/// 2. ハットのスウィングは 55〜58 %。
+/// 3. 3〜7 割の曲で、曲の頭 (セットアップ) は打楽器 (キック・ハットを含む) もローパスで閉じていて、イントロの終わりまでに開き切る。
+/// 5. 和音は曲を通して同じループ: どの小節の和音もドロップの和音のどれか (ビルドも同じ)
+#[test]
+fn french_house_spec() {
+    use crate::score::SectionKind;
+    let n = 40;
+    let mut bad = vec![];
+    let (mut firsts, mut closed, mut other_build) = (0, 0, 0);
+    let cutoffs = |s: &Score, track: &str| -> Vec<(u32, f32, f32)> {
+        s.tracks
+            .iter()
+            .filter(|t| t.name == track)
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.param.as_deref() == Some("fx.filter.cutoff"))
+            .map(|c| {
+                let e = &s.clips[&c.clip].env.as_ref().unwrap().0;
+                (c.at.bar, e[0].1, e[e.len() - 1].1)
+            })
+            .collect()
+    };
+    for seed in 1..=n {
+        let s = generate(Genre::FrenchHouse, seed, &Options::default());
+        let p = plan_for(Genre::FrenchHouse.def(), seed, &Options::default());
+        let drops: Vec<_> = s
+            .sections
+            .iter()
+            .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+            .collect();
+        let lead = stats::expand(&s, "lead");
+        let lead2 = stats::expand(&s, "lead2");
+        let count = |v: &[stats::Ev], a: u32, e: u32| {
+            v.iter()
+                .filter(|x| {
+                    let b = (x.beat / 4.0).floor() as u32 + 1;
+                    (a..e).contains(&b)
+                })
+                .count()
+        };
+        for (i, w) in drops.windows(2).enumerate() {
+            let (a, e) = (w[0].at, w[0].at + w[0].bars);
+            if e == w[1].at {
+                continue;
+            }
+            if i == 0 {
+                firsts += 1;
+                if count(&lead, a, e) + count(&lead2, a, e) > 0 {
+                    bad.push(format!("{seed}: 1 回目のドロップ ({a}) に主題"));
+                }
+                if cutoffs(&s, "chords")
+                    .iter()
+                    .filter(|c| c.0 > a && c.0 < e && c.1 != c.2)
+                    .count()
+                    == 0
+                {
+                    bad.push(format!(
+                        "{seed}: 1 回目のドロップ ({a}) の中でフィルタが動かない"
+                    ));
+                }
+            } else if count(&lead, a, a + 7) > 0 || count(&lead2, a, e) > 0 {
+                // 8 小節目は 9 小節目の入りの弱起が掛かるので数えない
+                bad.push(format!("{seed}: {a} のドロップの前半に主題"));
+            }
+        }
+        let sw = super::super::sound::swing_of(&s, "hat").unwrap_or(50.0);
+        if !(55.0..=58.0).contains(&sw) {
+            bad.push(format!("{seed}: スウィング {sw:.1} %"));
+        }
+        if let Some(intro) = s.sections.iter().find(|x| x.kind == SectionKind::Intro) {
+            // 曲の頭 (セットアップ。イントロの前の DJ 用の 8 小節) の値
+            let head = |t: &str| cutoffs(&s, t).iter().min_by_key(|c| c.0).map(|c| c.1);
+            let end = |t: &str| {
+                cutoffs(&s, t)
+                    .iter()
+                    .filter(|c| c.0 < intro.at + intro.bars)
+                    .max_by_key(|c| c.0)
+                    .map(|c| c.2)
+            };
+            let shut = ["kick", "hat"]
+                .iter()
+                .all(|t| head(t).is_some_and(|v| v <= 1500.0));
+            if shut {
+                closed += 1;
+                if !["kick", "hat"]
+                    .iter()
+                    .all(|t| end(t).is_some_and(|v| v >= 15000.0))
+                {
+                    bad.push(format!("{seed}: イントロの終わりで打楽器が開き切らない"));
+                }
+            }
+        }
+        let loop_chords: std::collections::BTreeSet<&String> = p
+            .secs
+            .iter()
+            .filter(|x| x.part == Part::Drop)
+            .flat_map(|x| &p.chords[x.at as usize - 1..x.end() as usize - 1])
+            .collect();
+        for x in &p.secs {
+            let off = p.chords[x.at as usize - 1..x.end() as usize - 1]
+                .iter()
+                .filter(|c| !loop_chords.contains(c))
+                .count();
+            if off > 0 {
+                if x.part == Part::Build {
+                    other_build += 1;
+                }
+                bad.push(format!(
+                    "{seed}: {:?} ({}) にループ以外の和音 {off} 小節",
+                    x.part, x.at
+                ));
+            }
+        }
+    }
+    println!(
+        "1 回目のドロップ {firsts}、イントロで打楽器を閉じる曲 {closed} / {n}、ループ以外の和音のビルド {other_build}"
+    );
+    if !(0.3..=0.7).contains(&(closed as f64 / n as f64)) {
+        bad.push(format!("イントロで打楽器を閉じる曲 {closed} / {n}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
