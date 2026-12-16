@@ -896,6 +896,25 @@ fn sax_solo(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     move_secs(b, p, "vox", "sax", false, |s| s.part == Part::Bridge);
     move_secs(b, p, "keys", "sax", false, |s| Some(s.at) == brk);
     move_secs(b, p, "lead", "sax", false, |s| s.part == Part::Outro);
+    sax_outro(b, p, last_drop);
+    // アウトロの後半は休符を増やす (回答 7。docs/genres/synthwave.md 13.1): 後半で始まる写した句を 1 つおきに休む
+    if let Some(o) = p.secs.iter().find(|s| s.part == Part::Outro) {
+        let half = o.at + o.bars / 2;
+        let mut k = 0;
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "sax") {
+            t.clips.retain(|pl| {
+                if pl.param.is_some() || pl.at.bar < half || pl.at.bar >= o.end() {
+                    return true;
+                }
+                k += 1;
+                k % 2 == 1
+            });
+        }
+    }
+}
+
+/// アウトロのサックス (回答 6。docs/genres/synthwave.md 12.1)
+fn sax_outro(b: &mut Builder, p: &Plan, last_drop: Option<usize>) {
     // ほかのアウトロ (主題の無いアウトロ) でも、`SAX_OUTRO` の曲 (専用の系列) で最後のサビの頭の主題をサックスで繰り返し、
     // フェードアウトの間も鳴らす (ユーザーの仕様 2026-12-16 回答 6: アウトロで鳴り続ける曲を全体の 2〜3 割に。
     // docs/genres/synthwave.md 12.1)。アウトロに収まり、和音がサビと同じ小節の配置だけ写す
@@ -944,32 +963,47 @@ fn sax_solo(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     // (`SAX_TAIL`、`follow: chord`) をアウトロの頭から繰り返す。臨時記号・括弧の付いた和音 (短調の V など) のある
     // アウトロには置かない (構成音がスケールの外に出る)
     let n = o.bars / 4 * 4;
-    let plain = (o.at..o.at + n).all(|bar| {
-        p.chords[(bar - 1) as usize]
-            .split_whitespace()
-            .all(|c| c.chars().all(|ch| ch.is_ascii_digit()))
-    });
-    if n == 0 || !plain {
+    if n == 0 || !(o.at..o.at + n).all(|bar| plain(p, bar)) {
         return;
     }
-    let clip = b.notes(SAX_TAIL.0, SAX_TAIL.1);
-    b.place(
-        "sax",
-        Placement {
-            clip,
-            at: crate::score::Pos::bar(o.at),
-            loops: n / 4,
-            transpose: 0,
-            octave: 1,
-            follow: Follow::Chord,
-            param: None,
-            ahead: 0.0,
-        },
-    );
+    // 後半 (4 小節単位) は構成音を 1 つ上げ、休符を足した線 (回答 7: 音域を少し上げて休符を増やし、余韻に)
+    let half = n / 8 * 4;
+    for (at, loops, (name, text)) in [
+        (o.at, n - half, SAX_TAIL),
+        (o.at + n - half, half, SAX_TAIL_HI),
+    ] {
+        if loops == 0 {
+            continue;
+        }
+        let clip = b.notes(name, text);
+        b.place(
+            "sax",
+            Placement {
+                clip,
+                at: crate::score::Pos::bar(at),
+                loops: loops / 4,
+                transpose: 0,
+                octave: 1,
+                follow: Follow::Chord,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
+}
+
+/// その小節の和音がどれも臨時記号・括弧の無い度数だけ (スケールの中の三和音。短調の V などは外れる)
+fn plain(p: &Plan, bar: u32) -> bool {
+    p.chords[(bar - 1) as usize]
+        .split_whitespace()
+        .all(|c| c.chars().all(|ch| ch.is_ascii_digit()))
 }
 
 /// アウトロのサックスの伸ばす線 (4 小節。基本形の和音の構成音の度数。憶測)
 const SAX_TAIL: (&str, &str) = ("sw_sax_tail", "5:4. 8:8 8:2 5:1 3:4. 5:8 5:2 3:1");
+
+/// アウトロの後半の線: [`SAX_TAIL`] を構成音 1 つ分上げ (5 → 8、8 → 10、3 → 5)、2・4 小節目の後半を休む (憶測)
+const SAX_TAIL_HI: (&str, &str) = ("sw_sax_tail_hi", "8:2. 10:4 8:2 r:2 5:2. 8:4 5:2 r:2");
 
 /// 主題の無いアウトロでもサックスで主題を繰り返す曲の割合 (サックスの曲のうち。曲全体でアウトロのサックスが 2〜3 割になる値)
 pub(crate) const SAX_OUTRO: f64 = 0.3;
@@ -1012,6 +1046,17 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
     }
     let (name, text, len) = *Rng::new(p.seed, "synthwave-riff-shape").pick(RIFF);
     let riff = b.notes(name, text);
+    // 4 小節に 1 回、最後の小節で和音の 3 度をアクセントに挿す (回答 7。docs/genres/synthwave.md 13.2)。
+    // その小節の和音がスケールの中の三和音のときだけ (短調の V の 3 度 = 導音はスケールの外)
+    let (accent, ahead) = RIFF_ACCENT
+        .iter()
+        .find(|a| a.0 == name)
+        .map(|a| (a.1, a.2))
+        .unwrap();
+    let four = b.notes(
+        &format!("{name}_3rd"),
+        &format!("{} {accent}", vec![text; ahead as usize].join(" ")),
+    );
     let drops: Vec<(u32, u32)> = p
         .secs
         .iter()
@@ -1023,13 +1068,13 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
             c.param.is_some() || !drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
         });
     }
-    for (a, e) in drops {
+    let place = |b: &mut Builder, clip: &String, at: u32, loops: u32| {
         b.place(
             "stab_loop",
             Placement {
-                clip: riff.clone(),
-                at: crate::score::Pos::bar(a),
-                loops: (e - a) / len,
+                clip: clip.clone(),
+                at: crate::score::Pos::bar(at),
+                loops,
                 transpose: 0,
                 octave: 1,
                 // 基本形の和音に追従 (chord_near だと転回した和音の度数になり、短調の V の 3 度 (導音) に当たった)
@@ -1037,6 +1082,32 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
                 param: None,
                 ahead: 0.0,
             },
-        );
+        )
+    };
+    for (a, e) in drops {
+        let mut at = a;
+        while at + 4 <= e {
+            if plain(p, at + 3) {
+                place(b, &four, at, 1);
+            } else {
+                place(b, &riff, at, 4 / len);
+            }
+            at += 4;
+        }
+        if at < e {
+            place(b, &riff, at, (e - at) / len);
+        }
     }
 }
+
+/// リフの 4 小節目 (3 度のアクセント入り) と、その前に繰り返す元のリフの数 ([`RIFF`] と同じ順。憶測):
+/// 3+3+2 と転がりは小節の後半の 5 度を 1 つオクターブ上の 3 度 (10) に、2 小節の型は下りの 5 度を 3 度に
+const RIFF_ACCENT: &[(&str, &str, u32)] = &[
+    ("sw_riff_332", "8:16 . . 8 . . 5 . 8 . . 10 . . 1 .", 3),
+    ("sw_riff_roll", ".:16 5 8 . . 5 8 . . 5 10 . . 8 5 1", 3),
+    (
+        "sw_riff_rise",
+        "1:16 . 5 . 8 . 5 . 8:8 . 5:16 . 1 . 5 . 8 . 5 . 1 . 3 . 1 . 5 . . .",
+        1,
+    ),
+];

@@ -318,6 +318,10 @@ pub(super) const DEF: GenreDef = GenreDef {
     }),
     peak_tension: 1.0,
     space: Some(&SPACE),
+    // 最後の山の前の短いブレイク (8 小節) は短めの曲だけ (ユーザーの回答 7 通目の 1: 曲が短めのとき。docs/genres/prog-house.md
+    // 13 章)。仕様の目安は 3 分未満だが、この構成では 8 小節にしても 3 分未満の曲が 200 曲で 4 曲 (2 %) しか無いので、8 小節の割合 (≈15 %) を保つ
+    // 3:20 にした (**憶測**の値)
+    short_break: 200.0,
     ..GenreDef::DEFAULT
 };
 

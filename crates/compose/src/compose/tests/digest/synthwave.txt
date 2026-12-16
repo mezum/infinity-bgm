@@ -28,9 +28,9 @@ rev_clap 99bbe77b8b5633e1
 rev_crash a660d55c5556598b
 rev_kick a4dbaff25de3487b
 riser 50047a901ac2c616
-sax 861069d6cf9f4d8c
+sax 60769847f7448ce1
 snare 331a06c470932512
-stab_loop 590ec54153c6575d
+stab_loop 8a68fcd5b083a374
 subdrop 6f05576bf3ca9604
 toms 6ba3d7f95555b60d
 vox a66d758999f6e2ae

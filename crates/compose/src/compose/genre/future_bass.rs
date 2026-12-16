@@ -34,10 +34,12 @@ pub(super) const DEF: GenreDef = GenreDef {
     // 146 前後 (ハーフタイムで 70〜76 に聞こえる)。melodicdubstep・psytrance・chiptune と重ねて繋がる
     bpm: (140.0, 152.0),
     family: Family::Dance,
-    // 長調が主 (明るい)。短調は 4 割、リディアの浮遊感を少し。短調系の上限は tests/genre/future_bass.rs の LIMITS
+    // 長調が主 (明るい)。短調系は 4 割 (うち 1 割はドリア。回答 7: docs/genres/future-bass.md 17 章。ドリアの vi° は
+    // `harmony::no_dim` が IV に置き換える)、リディアの浮遊感を少し。短調系の上限は tests/genre/future_bass.rs の LIMITS
     scales: &[
         (Scale::Major, 0.5),
-        (Scale::Minor, 0.4),
+        (Scale::Minor, 0.3),
+        (Scale::Dorian, 0.1),
         (Scale::Lydian, 0.1),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
