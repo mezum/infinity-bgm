@@ -307,6 +307,9 @@ pub(crate) struct ThemeDef {
     /// 頂点 (最高音) を置く位置 (8 小節のフレーズ内の割合) の候補。主題ごとに 1 つ選び、`style.climax` の代わりに使う。
     /// 空なら `style.climax` のまま (docs/bar_head_contour.md)
     pub climaxes: &'static [(f64, f64)],
+    /// 句の語尾の飾り ([`flourish`]): 主題の 4 小節ごとの句末で、語尾を 1 オクターブ上へ跳ねさせるか 16 分の順次で駆け上がる確率
+    /// (句末ごと)。0 は掛けない
+    pub flourish: f64,
 }
 
 impl ThemeDef {
@@ -319,6 +322,7 @@ impl ThemeDef {
         line: Line::NONE,
         stair: 0.0,
         climaxes: &[],
+        flourish: 0.0,
     };
 }
 
@@ -2606,7 +2610,102 @@ pub(crate) fn theme(
     let (mut line, base, form) = theme_base(rng, st, h, at, cad, th.qa);
     shape_line(&mut own, st, h, &mut line, at, form, th.line, stair);
     connect(st, h, &mut line);
+    if th.flourish > 0.0 {
+        flourish(
+            &mut Rng::new(rng.0, "melody-flourish"),
+            h,
+            &mut line,
+            at,
+            th.flourish,
+        );
+    }
     (shift(&line, -at, 0), base)
+}
+
+/// 句の語尾の飾り (J-core の手癖。docs/genres/j-core.md 3 章): 主題 (`at` からの 16 小節。絶対位置) の 4 小節ごとの句末で、
+/// 確率 `p` で最後の音 (終止の音) を後ろ半分で 1 オクターブ上へ跳ねさせるか、最後の 1 拍を 16 分の順次の駆け上がり
+/// (語尾からコードトーンへ上がる 4 音) にする。どちらかを半々に選び、できなければもう片方。前半 (8 小節) は頂点
+/// (`place_climax`) を超えず、後半は頂点の 2 段上まで (曲の山を後半へ寄せる)。主題の音域は 12 段 (1 オクターブ半強) まで
+fn flourish(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
+    let main = |n: &&Note| n.role != Role::Pickup;
+    let top = |v: &[Note], a: i32, b: i32| {
+        v.iter()
+            .filter(main)
+            .filter(|n| (a..b).contains(&n.start))
+            .map(|n| n.step)
+            .max()
+    };
+    for k in 1..=4 {
+        // 判断ごとに必ず 2 回引く (できなかった句末でも系列を揃える)
+        let (go, oct) = (rng.chance(p), rng.chance(0.5));
+        let end = at + 4 * k * BAR;
+        let Some(l) = line.iter().rposition(|n| n.start < end && main(&n)) else {
+            continue;
+        };
+        let n = line[l];
+        // 終止の音の後ろに次の句のアウフタクトなどが重ならない
+        if !go || n.end() > end || line.get(l + 1).is_some_and(|x| x.start < n.end()) {
+            continue;
+        }
+        let half_top = if k <= 2 {
+            top(line, at, at + 8 * BAR)
+        } else {
+            top(line, at, at + 16 * BAR).map(|t| t + 2)
+        };
+        let lo = line.iter().filter(main).map(|x| x.step).min();
+        let fits = |s: i32| half_top.is_some_and(|t| s <= t) && lo.is_some_and(|m| s - m <= 12);
+        let leap = || {
+            let half = (n.len / 2 / S16 * S16).max(2 * S16);
+            let s = n.step + 7;
+            (n.len >= 4 * S16 && fits(s)).then(|| {
+                let t = n.start + half;
+                (
+                    half,
+                    vec![Note {
+                        start: t,
+                        len: n.len - half,
+                        step: s,
+                        acc: h.alt(t, s),
+                        role: Role::Chord,
+                        ..n
+                    }],
+                )
+            })
+        };
+        let run = || {
+            let t0 = n.end() - 4 * S16;
+            let last = t0 + 3 * S16;
+            let target = [4, 3, 5]
+                .iter()
+                .map(|d| n.step + d)
+                .find(|&s| h.is_ct(last, s) && fits(s))?;
+            (n.len >= 6 * S16).then(|| {
+                let v = (0..4)
+                    .map(|i| {
+                        let (t, s) = (t0 + i * S16, target - 3 + i);
+                        Note {
+                            start: t,
+                            len: S16,
+                            step: s,
+                            acc: h.alt(t, s),
+                            role: if i == 3 { Role::Chord } else { Role::Passing },
+                            fig: Figure::Line,
+                        }
+                    })
+                    .collect();
+                (n.len - 4 * S16, v)
+            })
+        };
+        let got = if oct {
+            leap().or_else(run)
+        } else {
+            run().or_else(leap)
+        };
+        if let Some((len, add)) = got {
+            line[l].len = len;
+            line.splice(l + 1..l + 1, add);
+        }
+    }
 }
 
 /// 線の規則 (docs/melody.md 6.20) を主題 (`at` からの 16 小節。絶対位置) に掛ける
