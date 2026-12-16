@@ -878,6 +878,8 @@ fn kit(b: &mut Builder, p: &Plan) {
             d.kit = kit;
             if d.kind == DrumKind::Kick {
                 d.tune = ((p.root as f32 - end + 6.0).rem_euclid(12.0) - 6.0).round();
+                // 尾を 1 拍に対して前のテンポ (164〜174、中央 169) と同じ割合に (速くした分だけ短く。裏のベースを濁さない `jcore_low_end`)
+                d.decay = (d.decay as f64 * 169.0 / p.bpm * 100.0).round() as f32 / 100.0;
             }
         }
     }

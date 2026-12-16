@@ -10,12 +10,12 @@ clap c4ff35473ecfaf43
 crash e27cd5c1a4d86975
 downlift badd7d2e8f7f6c6f
 fall 360f37047ade9307
-gap_kick fe4e9e876c936eba
+gap_kick dcbba12c8f43bc09
 gap_snare 687931381300bffc
 hat d78c58d2b2807484
 impact c1098dfa80e13cb9
 keys b8b6fa890f43bc20
-kick cdb911f3ed147ef8
+kick 8ff56c943d89bb00
 lead ee18dca1a339fbab
 lead2 32b155fe559710a8
 ohat 079e58c40fccaf6b
@@ -24,7 +24,7 @@ pad2 928935c36e542822
 perc 03a8821e5d56073f
 rev_clap 0f44537865926f45
 rev_crash 5a2cd7c358885380
-rev_kick f6c1f52505e755d6
+rev_kick c4f70d68f09b5147
 riser 49dec92bd7c49ca7
 snare d04025e7fae16f59
 subdrop 425909fcfc5c9e84
