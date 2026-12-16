@@ -1023,6 +1023,8 @@ struct Spec2 {
     roll_up: usize,
     roll_slope: f64,
     roll64: usize,
+    /// ロールの小節のうち、ハットの音程 (`tune`) を動かす小節
+    roll_tune: usize,
     /// 和音のうねりの型 (ステップ型 LFO の段の値の並び) の種類の合計と曲数、曲の中で型が 2 つ以上ある曲
     lfo: (usize, usize, usize),
     /// ドロップの和音の変わり目の数と、そのうち次の和音の音を 16 分〜半拍先に鳴らす (先取り) 数
@@ -1164,6 +1166,15 @@ impl Spec2 {
                     }
                 }
                 runs.retain(|r| r.len() >= 3);
+                let bar = x.at + b;
+                self.roll_tune += (!runs.is_empty()
+                    && s.tracks.iter().filter(|t| t.name == "hat").any(|t| {
+                        t.clips.iter().any(|c| {
+                            c.param.as_deref() == Some("tune")
+                                && c.at.bar == bar
+                                && c.clip != "hold_0"
+                        })
+                    })) as usize;
                 self.roll_bars += !runs.is_empty() as usize;
                 self.roll_end += runs.iter().any(|r| r.last().unwrap().0 >= 12.0 - eps) as usize;
                 self.roll64 += h.windows(2).any(|w| w[1].0 - w[0].0 < 0.5 - eps) as usize;
@@ -1242,7 +1253,7 @@ impl Spec2 {
              ドロップの頭の sus4 → 解決 {}/{}、ドロップの前の和音 {:?}、ドロップの頭の和音 {:?}、頭からの遅れ ベース {:.2} 拍 / 和音 {:.2} 拍\n\
              スケール {:?}\n\
              キック 10 番目 {:.2} / 14 番目 {:.2}\n\
-             ハット: ロールのある小節 {:.2}、4 拍目にかかる {:.2}、64 分 {:.2}、ロール {} 個のうち上がる {:.2}、1 打の増分 {:.1}\n\
+             ハット: ロールのある小節 {:.2}、4 拍目にかかる {:.2}、64 分 {:.2}、ロール {} 個のうち上がる {:.2}、1 打の増分 {:.1}、音程を動かす小節 {:.2}\n\
              うねりの型 1 曲 {:.2} 種、2 つ以上の曲 {}/{}\n\
              先取り {}/{} ({:.2})",
             pct(&self.kinds[0]),
@@ -1273,6 +1284,7 @@ impl Spec2 {
             self.rolls,
             self.roll_up as f64 / self.rolls.max(1) as f64,
             self.roll_slope / self.rolls.max(1) as f64,
+            self.roll_tune as f64 / hb,
             self.lfo.0 as f64 / self.lfo.1.max(1) as f64,
             self.lfo.2,
             self.lfo.1,
@@ -1389,5 +1401,20 @@ fn future_bass_spec() {
         y.sus_head.1 * 4 >= y.sus_head.0,
         "ドロップの頭の sus4 → 解決",
     );
+    // リズム
+    let nb = y.bars.max(1) as f64;
+    want(
+        y.k10 as f64 >= 0.6 * nb && y.k14 as f64 >= 0.2 * nb,
+        "キックの 10・14 番目",
+    );
+    let hb = y.hbars.max(1) as f64;
+    want(
+        y.roll_bars as f64 >= 0.4 * hb
+            && y.roll_end as f64 >= 0.3 * hb
+            && y.roll64 as f64 >= 0.03 * hb
+            && y.roll_up * 10 >= y.rolls * 9,
+        "ハットのロール (小節の終わり・64 分・だんだん強く)",
+    );
+    want(y.roll_tune * 2 >= y.roll_bars, "ロールのハットの音程");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

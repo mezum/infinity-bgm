@@ -410,7 +410,15 @@ const FB_HAT_ROLLS: &[(&str, &str)] = &[
         "fbr_t8",
         "x:8t@85 x@60 x@70 x:16 . x@60 . x . . . x:32@60 x@70 x@80 x@95 .:8",
     ),
+    // 小節の最後の 8 分を 64 分の連打 (15 章。だんだん強く)
+    (
+        "fbr_64",
+        "x:16 . x@60 x@75 x . x@60 . . . x@60 . x@70 x@80 x:64@65 x@70 x@75 x@80 x@90 x@100 x@110 x@120",
+    ),
 ];
+
+/// ロールの小節のハットの音程の上がり方 (半音。後半の 2 拍で上げ、次の小節の頭で戻す。15 章「ピッチを細かく変化」)
+const ROLL_TUNE: f32 = 3.0;
 
 /// future-bass のハーフタイムのキック (1 小節、16 分。1 拍目 + 裏拍・シンコペーション。docs/genres/future-bass.md 12 章の
 /// 1 章・4 章)。セクションごとに [`fb_kicks`] が選ぶ。名前の後ろは 1 拍目以外の打点 (0 始まりの 16 分)
@@ -423,6 +431,8 @@ const FB_KICKS: &[(&str, &str)] = &[
     ("fbk_6_10_15", "x:16 . . . . . x@85 . . . x@80 . . . . x@75"),
     // 3 拍目の裏・4 拍目の 16 分の裏
     ("fbk_10_13", "x:16 . . . . . . . . . x@85 . . x@80 . ."),
+    // ユーザーの追加の説明 (15 章) の例: 1 拍目 + 後半のシンコペーション (3 拍目の裏・4 拍目の裏)
+    ("fbk_10_14", "x:16 . . . . . . . . . x@85 . . . x@80 ."),
 ];
 
 /// フレーズの区切りの小節のキックのフィル (16 分・32 分の連打で次の小節へ)
@@ -664,6 +674,23 @@ fn hat_rolls_from(
     }
 }
 
+/// ハットのロールの小節 (`fbr_*`) で、後半の 2 拍に音程を [`ROLL_TUNE`] まで上げ、次の小節の頭で戻す
+fn roll_tune(b: &mut Builder) {
+    let bars: Vec<u32> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "hat")
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.param.is_none() && c.clip.starts_with("fbr_"))
+        .flat_map(|c| c.at.bar..c.at.bar + c.loops.max(1))
+        .collect();
+    let up = b.env("fb_roll_tune", &format!("0=0 2=0 4={ROLL_TUNE}"), false);
+    for bar in bars {
+        b.auto("hat", &up, bar, "tune");
+        b.hold("hat", "tune", bar + 1, 0.0);
+    }
+}
+
 fn four_floor_part(part: Part) -> bool {
     matches!(
         part,
@@ -826,6 +853,7 @@ fn rework(b: &mut Builder, p: &Plan) {
     half_time(b, p, &["dub_kick"], "fb-kick");
     fb_kicks(b, p, "dub_kick");
     hat_rolls_from(b, p, 0.6, "fb-hat", FB_HATS, FB_HAT_ROLLS);
+    roll_tune(b);
     fb_snares(b, p);
     // オープンハットは短く切る (「シュッ」と抜ける)
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "ohat")
