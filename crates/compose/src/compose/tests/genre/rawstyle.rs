@@ -119,10 +119,16 @@ fn rawstyle_shape() {
             no_climax += 1;
             for d in &drops {
                 let fill = kick.clips.iter().any(|c| {
-                    c.param.is_none() && c.clip != "four" && c.at.bar >= d.at && c.at.bar < d.at + d.bars
+                    c.param.is_none()
+                        && c.clip != "four"
+                        && c.at.bar >= d.at
+                        && c.at.bar < d.at + d.bars
                 });
                 if !fill {
-                    bad.push(format!("{seed}: {} 小節のドロップにキックの変化が無い", d.at));
+                    bad.push(format!(
+                        "{seed}: {} 小節のドロップにキックの変化が無い",
+                        d.at
+                    ));
                 }
             }
         }
@@ -134,7 +140,9 @@ fn rawstyle_shape() {
     }
     println!("キックのロール {rolls}、ドロップのキックの音程のオートメーション (4 小節) {pitched}");
     if rolls < n as usize || pitched < 4 * n as usize || no_climax == 0 {
-        bad.push(format!("ロール {rolls}・音程 {pitched}・クライマックスなし {no_climax}"));
+        bad.push(format!(
+            "ロール {rolls}・音程 {pitched}・クライマックスなし {no_climax}"
+        ));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

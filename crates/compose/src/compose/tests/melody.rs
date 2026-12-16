@@ -159,7 +159,10 @@ fn melody_quality() {
                 assert!(d.2 < max_drop * 0.6, "{id}");
             }
         }
-        assert!(no_climax_songs * 2 <= seeds.len(), "{g:?}: 外した曲 {no_climax_songs}");
+        assert!(
+            no_climax_songs * 2 <= seeds.len(),
+            "{g:?}: 外した曲 {no_climax_songs}"
+        );
         // ジャンル平均の目安 (docs/melody.md 5 章)。歌曲コーパスは同音 20% / 2 度 49% / 3 度 16% /
         // 4〜5 度 11% / 6 度以上 4%。器楽は声楽より同音が少なくオクターブが多い (docs/melody.md 1 章) ので、
         // 同音は下限を下げ、跳躍側に寄せた範囲にしている

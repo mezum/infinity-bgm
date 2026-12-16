@@ -907,6 +907,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         }
     }
     step::apply(&mut sc, &mut Rng::new(p.seed, "step:screech"), 0.9, 0.1);
+    // クライマックスなしの曲は広い lead2・アルペジオがドロップに無いので、スクリーチのユニゾンを左右に広げきる
+    // (下の Width と合わせて。共通の検査 `stereo_width_and_mono` の S/M)
+    let no_climax = raw_form(p) == RawForm::NoClimax;
+    if no_climax {
+        sc.spread = 1.0;
+    }
     b.track(
         "screech",
         Instrument::Synth(sc),
@@ -929,7 +935,9 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mix: 0.28,
                 lowcut: 500.0
             }),
-            fx!(Width { amount: 1.6 }),
+            fx!(Width {
+                amount: if no_climax { 2.3 } else { 1.6 }
+            }),
         ],
         (Follow::Root, lo),
     );

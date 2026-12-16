@@ -23,7 +23,7 @@ rev_clap 1898e7dd56671514
 rev_crash 78ab5446fc27cab2
 rev_kick 15906e6a28bc80a3
 riser c6d0f56886cd4814
-screech 9064620e33d39574
+screech 144f1690edf4d4dc
 snare 55dac57d34e35daf
 subdrop 7789ed5b4ca09267
 uplift b4c1c9721e04c2a2
