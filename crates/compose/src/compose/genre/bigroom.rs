@@ -168,12 +168,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     progs: ProgDef {
         // big room: i–VI–III–VII か、i 一発 (リードの音形で聞かせる。4 小節目だけ VII に触れる)。docs/genres.md 3.3。
         // 長調の vi–IV–I–V 系 (progressive house の定番) は使わない
-        minor: &[
-            ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
-            ("1 | 6 | 3 | 7", "1 | 6 | 3 7 | 1"),
-            ("1 | 1 | 1 | 7", "1 | 1 | 6 7 | 1"),
-            ("1 | 1 | 6 | 7", "1 | 1 | 6 7 | 1"),
-        ],
+        minor: MINOR_PROGS,
         major: &[
             ("1 | 1 | 1 | 4", "1 | 1 | 4 5 | 1"),
             ("1 | 3 | 6 | 4", "1 | 3 | 4 5 | 1"),
@@ -302,6 +297,14 @@ pub(super) const DEF: GenreDef = GenreDef {
     space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
+
+/// 短調 (とフリギア) の進行
+const MINOR_PROGS: &[(&str, &str)] = &[
+    ("1 | 6 | 3 | 7", "1 | 6 | 7 | 1"),
+    ("1 | 6 | 3 | 7", "1 | 6 | 3 7 | 1"),
+    ("1 | 1 | 1 | 7", "1 | 1 | 6 7 | 1"),
+    ("1 | 1 | 6 | 7", "1 | 1 | 6 7 | 1"),
+];
 
 /// ドロップの上物 (`Hooks::drop`): 置かない。big room のドロップはピッチ付きキック + 長いサブ + 音数の少ないリードの
 /// フックまで削る (docs/genres.md 3.4〜3.6)。編曲の既定が置いたパッドも外す (コード・アルペジオ・パッドで埋めない)
@@ -442,10 +445,10 @@ const MOTIF_B: &[&str] = &[
     "8:8 .:16 X:8 .:16 1:4 .:4 .:8",
 ];
 
-/// ドロップのモチーフ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) の前半 8 小節は、
-/// 主題 (`lead`・ハモリ・`lead2`・主旋律の層 `lead_*`) を外し、曲ごとに選んだ 1 小節のモチーフを A A A B の 4 小節で
-/// 繰り返す (トラック `stab_loop`、主題と同じ big room のリード。共通の旋律の検査の対象外)。主題は後半 8 小節から、
-/// 最後のドロップ (とダブルドロップ) は頭から主題。tech-house・electro-house と同じ規則。乱数は新しい系列 `big-room-motif`
+/// ドロップのモチーフ: 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) の前半 8 小節 (1 回目のドロップは
+/// まるごと。docs/genres/big-room.md 2.5) は、主題 (`lead`・ハモリ・`lead2`・主旋律の層 `lead_*`) を外し、曲ごとに選んだ
+/// 1 小節のモチーフを A A A B の 4 小節で繰り返す (トラック `stab_loop`、主題と同じ big room のリード。共通の旋律の検査の対象外)。
+/// 2 回目以降の最後でないドロップは主題が後半 8 小節から、最後のドロップ (とダブルドロップ) は頭から主題。乱数は新しい系列 `big-room-motif`
 fn drop_motif(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "big-room-motif");
     let (a, bb) = (*rng.pick(MOTIF_A), *rng.pick(MOTIF_B));
@@ -463,7 +466,15 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
     let bare: Vec<(u32, u32)> = drops
         .windows(2)
         .filter(|w| w[0].end() != w[1].at)
-        .map(|w| (w[0].at, w[0].at + w[0].bars.min(8)))
+        .map(|w| {
+            // 1 回目のドロップはまるごとモチーフ (主題を初めてドロップのリードで鳴らすのは 2 回目のドロップか最後のドロップ)
+            let n = if w[0].at == drops[0].at {
+                w[0].bars
+            } else {
+                w[0].bars.min(8)
+            };
+            (w[0].at, w[0].at + n)
+        })
         .collect();
     if bare.is_empty() {
         return;
@@ -473,6 +484,33 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
         t.clips.retain(|c| {
             c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
         });
+    }
+    // まるごとモチーフにした 1 回目のドロップのすぐ後のビルドは、主旋律のロール (直前の主旋律を刻む) を外す
+    // (直前の 8 小節に主旋律が無くなったので。ロールはスネアが受け持つ)
+    if let Some(nx) = p
+        .secs
+        .iter()
+        .find(|s| s.at == drops[0].end() && s.part == Part::Build)
+        .filter(|_| bare[0].0 == drops[0].at)
+        .filter(|_| {
+            !b.tracks.iter().filter(|t| t.name == "keys").any(|t| {
+                t.clips.iter().any(|c| {
+                    c.param.is_none() && (drops[0].end() - 8..drops[0].end()).contains(&c.at.bar)
+                })
+            })
+        })
+    {
+        for t in b
+            .tracks
+            .iter_mut()
+            .filter(|t| t.name.starts_with("lead") || t.name == "keys")
+        {
+            t.clips.retain(|c| {
+                c.param.is_some()
+                    || !stats::is_roll(&c.clip)
+                    || !(nx.at..nx.end()).contains(&c.at.bar)
+            });
+        }
     }
     // 主題の芯の音色とチェーンを写す。リバーブは外す (曲のリバーブは 7 本まで。残響は下の `stab_hall` が受け持つ)
     let mut t = b.tracks.iter().find(|t| t.name == "lead").unwrap().clone();

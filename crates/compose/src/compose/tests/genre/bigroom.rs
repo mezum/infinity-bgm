@@ -202,11 +202,13 @@ fn bigroom_source() {
 /// - ビルドの最後: ビルドからドロップへの境界 (キメを除く) の 9 割以上で、ドロップの直前の 1 拍 (ギャップがあればその直前の 1 拍) に
 ///   クラップが 1 発鳴り、その小節でクラップのリバーブの大きさを 0.85 以上にする。ギャップは 2 拍まで
 /// - ライド: フェイクを除く 16 小節以上のドロップの後半 8 小節に 8 分のライドがあり、前半には無い
+/// - 1 回目のドロップ: フェイクを除く 1 回目のドロップが最後でなく、すぐ後にドロップが続かなければ、まるごとモチーフだけ
+///   (どの小節にもモチーフがあり、主題 `lead` の音は無い)。主題は後のドロップで鳴る
 #[test]
 fn bigroom_spec() {
     let n = 30;
     let mut bad = vec![];
-    let (mut motif, mut hits, mut edges) = (0, 0, 0);
+    let (mut motif, mut hits, mut edges, mut firsts) = (0, 0, 0, 0);
     for seed in 1..=n {
         let s = generate(Genre::Bigroom, seed, &Options::default());
         let core = stats::expand(&s, "stab_loop");
@@ -214,8 +216,32 @@ fn bigroom_spec() {
             motif += 1;
             motif_layers(&s, &core, seed, &mut bad);
         }
-        // ビルドの最後のクラップ
         use crate::score::SectionKind;
+        // 1 回目のドロップ
+        let drops: Vec<&crate::score::Section> = s
+            .sections
+            .iter()
+            .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+            .collect();
+        if drops.len() > 1 && drops[0].at + drops[0].bars != drops[1].at {
+            firsts += 1;
+            let d = drops[0];
+            let inside = |name: &str, a: u32, e: u32| {
+                stats::expand(&s, name)
+                    .iter()
+                    .filter(|v| v.beat >= (a - 1) as f64 * 4.0 && v.beat < (e - 1) as f64 * 4.0)
+                    .count()
+            };
+            let full = (d.at..d.at + d.bars).all(|b| inside("stab_loop", b, b + 1) > 0);
+            let theme = inside("lead", d.at, d.at + d.bars);
+            let later = inside("lead", d.at + d.bars, s.bars + 1);
+            if !full || theme > 0 || later == 0 {
+                bad.push(format!(
+                    "{seed}: 1 回目のドロップ (モチーフ {full}・主題 {theme} 音・後の主題 {later} 音)"
+                ));
+            }
+        }
+        // ビルドの最後のクラップ
         let clap = stats::expand_hits(&s, "clap");
         for w in s.sections.windows(2) {
             if w[0].kind != SectionKind::Build || w[1].kind != SectionKind::Drop {
@@ -276,7 +302,7 @@ fn bigroom_spec() {
     if hits * 10 < edges * 9 {
         bad.push(format!("ビルドの最後のクラップ {hits} / {edges}"));
     }
-    println!("モチーフのある曲 {motif} / {n}");
+    println!("モチーフのある曲 {motif} / {n}、1 回目のドロップがモチーフだけの曲 {firsts}");
     if motif * 2 < n {
         bad.push(format!("モチーフのある曲 {motif}"));
     }
