@@ -2,6 +2,8 @@
 //!
 //! アシッドテクノ: 歪んだ 303 が主役 (主題のリフを 303 で弾き、アクセントとスライドを付ける)、硬い 909 風のドラム
 //! (キット `techno`)、カットオフの掃引で展開 (セクションごとの `filter.cutoff` + 16 分のステップ型 LFO)。和音はほぼ無い。
+//! ドロップの主役は 1 小節 (か 12 段) の 303 のパターンの繰り返し (`acid_main`。モノでスライドする 3 本目の 303)。主題は最後の
+//! ドロップまで取っておく (本場との照合。docs/genres/acid-techno.md 11 章)。
 //! 土台は peaktime.rs (漸進型の構成・`tracks` で全トラックを作る形)。303 のパターン・弾き方・音色は共通の部品
 //! `sound::acid` (acid house が借りる)、ステップ型 LFO は `sound::step`。
 
@@ -17,7 +19,7 @@ use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument};
+use crate::score::{Follow, Instrument, Placement, Pos};
 use crate::synth::{DrumKind, DrumKit, ModDst, ModSrc, Preset, SynthParams, Wave};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -287,6 +289,69 @@ pub(super) const DEF: GenreDef = GenreDef {
 const ACID_LINE: &str = "acid_line";
 /// 2 小節に 1 発の短いスタブ (follow: chord)
 const STAB: &str = "acid_stab";
+/// ドロップの主役の 303 のパターン (4 小節の clip。曲ごとに `mixed` で作る)
+const MAIN_LINE: &str = "acid_main_line";
+
+/// ドロップの主役の 303 (`acid_main`) のパターンの作り方 (曲の主音から読む度数。和音を追わない): 主音とオクターブが主 (オクターブの跳びでスライドが「曲がる」)、
+/// 2 本目の 303 (`acid::TECHNO`、1 オクターブ上) より音を少し減らす。スライドは違う高さの次の音の半分 (鳴る音の 2 割前後)
+const MAIN: acid::Line = acid::Line {
+    degrees: &[("1", 4.0), ("8", 2.5), ("5", 1.0), ("7,", 1.0), ("3", 0.8)],
+    density: 0.55,
+    accent: 0.3,
+    slide: 0.5,
+};
+
+/// 12 段 (4 つ打ちに対してずれていく型) にする曲の割合 (憶測。出典は「定番の技」とだけ)
+const ODD_STEPS: f64 = 0.3;
+
+/// ドロップの主役の 303 の 4 小節のパターン (16 分 × 64 段)。16 段の型: 1 小節の型を 3 回 + 4 小節目の後ろ 4 段だけ別の型
+/// (「単純な反復に 1〜2 か所の飾り」)。12 段の型: 12 段を繰り返して 4 小節ごとに頭へ戻る。小節の終わりと型の終わりはスライドしない
+fn main_line(rng: &mut Rng) -> String {
+    let toks = |rng: &mut Rng| -> Vec<String> {
+        acid::pattern(rng, &MAIN, 1)
+            .split(' ')
+            .map(String::from)
+            .collect()
+    };
+    let unslide = |t: &str| t.trim_end_matches('~').to_string();
+    let odd = rng.chance(ODD_STEPS);
+    // 主の型はアクセントが音の 2〜4.5 割・スライドが 1 つ以上のものを引き直して選ぶ (アクセントは溝の要、多すぎると平らになる。
+    // 1 小節の型を繰り返すので、引いた 1 本の偏りが曲全体に出る)
+    let accent = format!("@{}", acid::ACCENT_VEL);
+    let ok = |t: &[String]| {
+        let notes = t[..12]
+            .iter()
+            .filter(|x| !x.starts_with('.'))
+            .count()
+            .max(1);
+        let acc = t[..12].iter().filter(|x| x.contains(&accent)).count();
+        let r = acc as f64 / notes as f64;
+        (0.2..=0.45).contains(&r) && t[..11].iter().any(|x| x.ends_with('~'))
+    };
+    let mut a = toks(rng);
+    for _ in 0..16 {
+        if ok(&a) {
+            break;
+        }
+        a = toks(rng);
+    }
+    let b = toks(rng);
+    let mut out: Vec<String> = if odd {
+        let mut cell = a[..12].to_vec();
+        cell[11] = unslide(&cell[11]);
+        cell.iter().cycle().take(64).cloned().collect()
+    } else {
+        let mut last = a[..12].to_vec();
+        last[11] = unslide(&last[11]);
+        last.extend(b[12..].iter().cloned());
+        [a.clone(), a.clone(), a, last].concat()
+    };
+    // 16 段ごと (小節の終わり) はスライドしない (型の切れ目で次の小節の頭と同じ高さに繋がらないように)
+    for i in (15..64).step_by(16) {
+        out[i] = unslide(&out[i]);
+    }
+    out.join(" ")
+}
 
 /// 主題のリフ (303 で弾く): 16 分の頭・裏の混ざった 1 小節の型、音域は主音の 1 つ下からオクターブ上まで (オクターブの跳躍を混ぜる)。
 /// 拍の頭の 8 分以上の音 (アクセントの乗る音・強拍の和音の音) を 1 つは入れる
@@ -479,6 +544,46 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             delay(dt, 0.4, 0.25, 400.0),
         ],
         (Follow::Root, 0),
+    );
+
+    // ドロップの主役の 303 (主題の 1 オクターブ下で、和音が動いても曲の主音のままパターンを繰り返す): モノ・グライドでスライド、
+    // 主題の 303 と同じ波形・歪み
+    let mut s3 = acid::synth(&acid::Voice {
+        osc,
+        cutoff: 500.0,
+        reso,
+        env: 3.0,
+        decay: 0.2,
+        voices: 1,
+        glide: 0.06,
+        accent: 2.0,
+    });
+    step::apply(
+        &mut s3,
+        &mut Rng::new(p.seed, "step:main"),
+        STEP_CUT,
+        STEP_RESO,
+    );
+    b.track(
+        "acid_main",
+        Instrument::Synth(s3),
+        0.23 * gain,
+        0.0,
+        vec![
+            fx!(Eq { hp: 90.0 }),
+            fx!(Drive {
+                amount: drive,
+                mix: 0.55
+            }),
+            fx!(Eq {
+                lp: 7000.0,
+                mid2: 1.5,
+                mid2_freq: 1800.0
+            }),
+            sidechain(3.0, 3.0, 5.0, 150.0),
+            delay(dt, 0.35, 0.2, 400.0),
+        ],
+        (Follow::None, lo - 1),
     );
 
     // ドローン / パッド (広がり。暗いローパスをゆっくり揺らす)
@@ -701,6 +806,7 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
 
 /// 主役の 303 の弾き方 (主題の clip にアクセント) と、セクションごとのカットオフの掃引 (`Hooks::mixed`)
 fn mixed(b: &mut Builder, p: &Plan) {
+    drop_line(b, p);
     let mut rng = Rng::new(p.seed, "acid-articulate");
     // ハモリ・ロールの clip は元の強さの型のまま
     let clips: Vec<String> = b
@@ -730,6 +836,54 @@ fn mixed(b: &mut Builder, p: &Plan) {
             Part::Build => acid_sweep(b, "lead", a, n, 350.0, 1800.0),
             _ => acid_hold(b, "lead", a, 450.0),
         }
+        // 主役の 303 のパターン: ドロップの全体でゆっくり開く (最後のドロップは大きく)
+        match s.part {
+            Part::Drop if Some(a) == last => acid_sweep(b, "acid_main", a, n, 450.0, 3000.0),
+            Part::Drop => acid_sweep(b, "acid_main", a, n, 350.0, 2400.0),
+            _ => {}
+        }
+    }
+}
+
+/// ドロップの主役 (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとの 4 小節の 303 のパターン ([`main_line`]) を
+/// 繰り返す (トラック `acid_main`)。主題 (`lead`・ハモリ・オクターブ上の `lead2`) は最後のドロップ (と、そこへ続くダブルドロップ) にだけ
+/// 残し、ほかのドロップからは外す (hard-techno の `drop_riff` と同じ選び方)。主題はビルド・ブレイクなどドロップ以外にも残る
+fn drop_line(b: &mut Builder, p: &Plan) {
+    let line = main_line(&mut Rng::new(p.seed, "acid-main"));
+    let clip = b.notes(MAIN_LINE, &line);
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect();
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["lead", "lead2"].contains(&t.name.as_str()))
+    {
+        t.clips.retain(|c| {
+            c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
+    for s in drops {
+        b.place(
+            "acid_main",
+            Placement {
+                clip: clip.clone(),
+                at: Pos::bar(s.at),
+                loops: (s.bars / 4).max(1),
+                transpose: 0,
+                octave: p.lead_oct - 1,
+                follow: Follow::None,
+                param: None,
+                ahead: 0.0,
+            },
+        );
     }
 }
 

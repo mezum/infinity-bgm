@@ -82,6 +82,7 @@ docs/new_genres.md N3.4・N4.2・N5 #7 の案を出発点に、実装の値で�
   **末尾に足す** (プリセットの velocity → cutoff は残る)。返り値の番号で `mods.<i>.depth` を動かす。乱数は呼ぶ側の専用の系列 (`step:lead`・`step:arp`)。
 - このジャンルの深さ: カットオフ 1.2 oct・レゾナンス 0.15 を、カットオフの値に合わせて 0.2〜1 倍 (300 Hz で 0.2 倍、2.4 kHz 以上で 1 倍)。掃引と同じ区間に
   `mods.<i>.depth` のランプを書く (`acid_sweep`・`acid_hold`)。閉じた区間で刻みだけが目立たない。曲全体に掛ける (N7 #8 の既定)。
+- ドロップの主役の 303 (`acid_main`、11 章): ドロップ 350 → 2400 Hz、最後のドロップ 450 → 3000 Hz (ドロップの長さ全体で)。
 - 主役の 303 の掃引 (`Hooks::mixed`): ドロップ 500 → 2200 Hz、最後のドロップ 700 → 3200 Hz、ビルド 350 → 1800 Hz、ほかのセクションは 450 Hz で固定。
   2 本目の 303: ヴァースの後半 300 → 1000 Hz、ビルド 400 → 2600 Hz、ドロップ 600 → 2200 Hz。
 
@@ -177,3 +178,137 @@ docs/new_genres.md N3.4・N4.2・N5 #7 の案を出発点に、実装の値で�
 
 - docs/new_genres.md N10 の [R2] (硬いテクノのビート、重ねた 303)・[W4] (レゾナンス・カットオフ・アクセント・スライド・オクターブ)・[M1] (303 の 18 dB のフィルタ、
   12 段のパターンをずらす定番。12 段は作っていない)。
+
+## 11. 本場との照合 (2026-12-16)
+
+ユーザーの指摘 (本場の曲と比べてジャンルに沿っていないものが多い。雰囲気でなく作り方を調べて直す) を受け、hard-techno の 10 章・
+gabber の 11 章と同じ手順で、制作の解説・百科事典・記事・サンプルパックの説明を調べ (11.1)、いまの出力を数え (11.2)、差を直した (11.3)。
+
+### 11.1 調査の要点
+
+acid techno そのものの制作解説は少なく、303 の打ち込み方 (acid house と共通) の解説が中心。数字まで出典があるのは BPM とパターンの長さだけ。
+BPM の表は一覧記事 (生成記事らしいものを含む) なので信頼度は低い。
+
+複数の出典で一致した点:
+
+| 点 | 内容 | 出典 |
+|---|---|---|
+| 303 のラインの作り | 16 分の段のパターン (1 小節・16 段)。アクセント・スライド・オクターブで単純な型に変化を付ける | [A1] 「accent, slide, and octave parameters」、[A3] 16 段・「a simple, repetitive pattern livened up with one or two flourishes」、[A4] 1 小節の clip・16 分、[A5] 16 段、[A6] 1 小節 |
+| 型の反復 | 単純な型の繰り返し。旋律より質感 (texture) | [A3]、[A2]「Exploration of texture is preferred over melody」 |
+| スライドとアクセント | 選んで置く (全部にスライド・アクセントを付けると効かない)。オクターブの跳びとスライドで「曲がる」 | [A3]「Don't overdo it」、[A7]「If every note slides, the effect loses its punch」「Too many accents can flatten the groove」、[A5] |
+| 4 つ打ちとずれる長さの型 | 12 段 (や 9・11・13 段) の型を 4 つ打ちの上で回すと、型が拍に対してずれていく | [A3]「a 12-step pattern cycling over a 4/4 kick drum is a classic acid techno trick」、[A7]「odd number of steps (e.g., 9, 11, 13)」、[A8] 5 段 |
+| フィルタ | レゾナンス高め・カットオフ低めから、カットオフ (とレゾナンス・減衰) をゆっくり動かし続ける | [A1] [A2]、[A3] レゾナンス 2/3 以上、[A4] 70 %、[A5]「sweep the cutoff slowly」、[A7]「continuously adjusted」 |
+| 歪み | 303 を歪ませるのが定番 | [A3]「the classic choice」、[A7]、[A4] Saturator 20 dB、[A8] |
+| 303 の本数 | 何本も重ねる | [A9]「layered 303s」、[A10]「acid squiggles layered」、[A11] Acperience は 3 本、[A12] Higher State は 2 本 |
+| 成り立ち | acid house の 303 を硬いテクノに載せたもの | [A1] [A9] |
+| BPM | 125〜135 / 130〜140 (一覧記事)。パックは 129・130・138・150 | [A13] [A14]、パック [A15] [A16] [A17] [A18] |
+
+1 つの出典だけの点:
+
+- 削ぎ落とした (stripped back) 音、トランスの浮遊感を切った [A10]。一方で初期の Stay Up Forever は「uplifting synths」「melodic synths」を含む [A9]。
+  長いブレイク・アルペジオを使う製作者 (Choci) もいる [A10]。和音・パッドの量は**食い違い**。
+- 「synthetic strings and stabs were usually minimal」(acid house) [A2]。
+- ブレイクでスライドやアクセントを外して溜める [A7]。アクセントはキックの直前に置いて跳ねさせる [A7]。
+- 歪みはフィルタの中で掛ける・中域に寄せて超低域と超高域を削る [A8]。
+- 2 本の 303 (saw と square) を同じパートで重ねて太くする [A4]。
+
+未確認: 303 の 1 小節の音数・音域の数値、スライドとアクセントの割合の数値、303 がベースを兼ねるか (別のサブがあるか)、構成の小節数
+(イントロ・ブレイク・ドロップの長さ)、ハット・ライドの置き方、旋法、ラウドネス、hard-techno・peak-time との制作上の差を書いた資料。
+
+### 11.2 いまの出力との差 (30 曲。同じ指標で近いジャンルも。`acid_techno_source` の `--nocapture`)
+
+「上モノの主役」は acid-techno の後は `acid_main` (ドロップの 303 のパターン)、ほかは主旋律 `lead`。
+
+| 指標 | 本場 | acid-techno 前 | acid-techno 後 | acid-house | hard-techno | peak-time |
+|---|---|---:|---:|---:|---:|---:|
+| **ドロップの上モノの主役の繰り返しの長さ (小節)** | 1 小節 (か 12 段) の単純な型 | **15.6** | **3.8** | 15.4 | 16.0 | 15.4 |
+| ドロップの上モノの主役の音程の種類 (ピッチクラス) | (未確認。単純な型) | 6.3 | 3.0 | 6.2 | 6.3 | 5.7 |
+| ドロップの上モノの主役の音数 / 小節 | (未確認。16 分の段) | 5.3 | 10.2 | 3.2 | 2.1 | 3.6 |
+| **ドロップの上モノの主役の 8 分より長い音** | 無い (16 分の段。長い音はスライドで繋ぐ) | **0.17** | **0.00** | 0.46 | 0.22 | 0.24 |
+| **ドロップの上モノの主役のスライド (違う高さへのタイ)** | 選んで置く | **0.04** | **0.23** | 0.05 | 0.02 | 0.01 |
+| 主題 (lead) の無いドロップ | (未確認) | 0 / 73 | 38 / 73 | 0 / 85 | 51 / 97 | 0 / 80 |
+| ドロップの 303 の本数 / 小節 | 重ねる | 2.0 | 2.5 | 1.0 | 0.0 | 0.63 |
+| ドロップの主旋律のハモリ (2 音目) の小節 | 303 はモノ | 0.28 | 0.25 | 0.22 | 0.17 | 0.24 |
+| ドロップで 303 でない上モノ (pad・chords・lead2・keys・vox) の鳴る小節 | 食い違い | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| ドロップでベース (`bass`) の鳴る小節 | 未確認 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| BPM | 125〜140 (一覧記事) | 130〜138 | 同じ | 118〜125 | 145〜155 | 124〜132 |
+| 旋法 | 未確認 | 短調 14・フリギア 9・ドリア 7 | 同じ | 短調 17・長調 9・ドリア 4 | 短調 16・フリギア 11・ドリア 3 | 短調 17・ドリア 9 ほか |
+
+外れの大きい順: ① **ドロップの上モノの主役が 16 小節の主題** (繰り返しが見つからない。peak-time・acid-house と同じ形)。本場は 1 小節の
+303 の型の反復で、展開はフィルタ。② **主役の 303 にスライドが無い** (主題のトラックはハモリのために 2 声で、グライドが効かない)。
+③ 主役の 303 が伸ばす音 (主題の型の末尾の長い音) を弾く。303 の段は 16 分で、長い音はスライド (タイ) でしか出ない。
+BPM・歪み・303 を重ねること・フィルタで展開することは本場どおり。
+
+### 11.3 直した点
+
+- **ドロップの主役を 303 のパターンの繰り返しに** (`drop_line`、`Hooks::mixed`、新しいトラック `acid_main`): ドロップ (フェイクを除く) の全小節に、
+  曲ごとの 4 小節のパターン (`main_line`) を繰り返す。
+  - 16 段の型 (7 割): 1 小節の型を 3 回 + 4 小節目の後ろ 4 段だけ別の型 ([A3] の「単純な反復に 1〜2 か所の飾り」)。
+  - 12 段の型 (3 割): 12 段を繰り返し、4 つ打ちに対してずれていく ([A3] [A7])。4 小節ごとに頭へ戻る。
+  - 音は曲の主音から読む度数 (主音 4・オクターブ上 2.5・5 度・下の ♭7・3 度、密度 0.55、アクセント 0.3、スライド 0.5。`acid::Line` の値 `MAIN`)。
+    和音が動いても主音のまま (`Follow::None`。hard-techno のループと同じ)。主の型はアクセントが音の 2〜4.5 割・スライドが 1 つ以上のものを
+    引き直して選ぶ (多すぎると平らになる [A7])。小節の終わりと型の終わりではスライドしない。
+  - 音色は主題の 303 と同じ波形・レゾナンス・歪み (`drive`) で、**モノ + グライド 60 ms** (スライドが効く)、主題の 1 オクターブ下。
+    16 分のステップ型 LFO (専用の乱数 `step:main`)。音量 0.23、左右に跳ねるディレイ (mix 0.2) で少し広げる (共通の検査
+    `stereo_width_and_mono` の S/M −10.5 dB 以上。ディレイ 0.12・音量 0.26 では acid-techno が −10.6 dB で当たった)。カットオフはドロップの長さ全体でゆっくり開く (350 → 2400 Hz、最後のドロップは 450 → 3000 Hz)。
+  - 乱数は新しい系列 `acid-main`・`step:main`。
+- **主題は最後のドロップまで取っておく**: 最後でなく、すぐ後にドロップが続かないドロップ (30 曲で 38 / 73) から主題・ハモリ・オクターブ上の重ね
+  (`lead`・`lead2`) を外した (hard-techno の `drop_riff` と同じ選び方)。最後のドロップは 303 のパターン + 2 本目の 303 + 主題の 303 (3 本)。
+  主題はビルド・ブレイク・イントロの予告に残る。
+- 聴こえ方: 最初のドロップ (と途中のドロップ) は、低めの 303 が 1 小節の型をアクセントとスライドで「曲げ」ながら繰り返し、その上で 2 本目の 303
+  が絡み、フィルタが 16 小節かけてゆっくり開いていく。旋律らしい主題は最後のドロップで初めて全部が乗る。
+- 検査 `acid_techno_source` (30 曲): 繰り返しの長さ 4.5 小節以下でほかの 3 つの 1/3 以下、伸ばす音 5 % 以下 (ほかは 15 % 以上)、スライド 1 割以上
+  (ほかは 6 % 以下)、主題の無いドロップ 4 割以上 (acid-house・peak-time は 0)、ドロップの 303 が 2 本以上 (ほかは 1 本以下)。
+  `acid_techno_shape` のアクセントの割合は主題の 303 とドロップの主役の 303 の両方で数える。
+- アプリの説明文 (`genre_blurb`): 「303 を重ね、ドロップは 1 小節の型をスライドさせて繰り返す」「旋律は最後のドロップまで取っておく」に。
+
+### 11.4 直さなかった点と理由
+
+- **主題の 303 のハモリ (2 声)**: 303 はモノだが、共通の検査 `lead_harmony` (全ジャンルでハモリのある曲 78 % 以上) のために主題のトラックは 2 声
+  (7 章)。ハモリは最後のドロップの主題にだけ残る。検査は変えない。
+- **主題そのもの**: ユーザーの決定「acid techno は 303 がリード、主旋律の無いのが普通のジャンルはリフとして置く」を残した。主題 (リフ) は 303 で弾き、
+  ドロップの主役も 303 にしたので、決定とぶつかってはいない。主題の型 (`ACID`) は変えていない (ブレイク・ビルドでも使うため)。
+- 303 でない上モノ (ドローンのパッド・スタブ・鍵盤・ロングトーン): 出典が食い違う (「削ぎ落とした」[A10] と「uplifting / melodic synths」[A9])。質問 2。
+- ベースのサブ: 303 がベースを兼ねるかの出典が無い。質問 1。
+- BPM 130〜138: 出典 (一覧記事) の 125〜140 に入る。パックは 150 もある (hard acid)。変えない。
+- ブレイクでスライド・アクセントを外す [A7]: 1 件だけ。
+- 構成の長さ・ハット・旋法: 未確認。
+
+### 11.5 仮に決めた点 (と当たった共通の検査)
+
+- 共通の検査 `stereo_width_and_mono` (S/M −10.5 dB 以上) に当たった (中央の 303 が増えて −10.6 dB)。検査は変えず、`acid_main` のディレイを
+  左右に跳ねる量を増やし音量を下げて通した (11.3)。
+
+- 12 段の型の割合 0.3、16 段の型の飾りを 4 小節目の後ろ 4 段にすること、度数の重み・密度 0.55 — **憶測** (出典は「定番の技」「1〜2 か所の飾り」だけ)。
+- ドロップの主役を主題の 1 オクターブ下に置くこと、和音を追わず主音のままにすること — 憶測 (hard-techno の [H2] に揃えた)。
+- 主題を外すドロップの選び方は hard-techno と同じ (出典なし)。
+
+### 11.6 ユーザーへの質問の案
+
+1. アシッドテクノのドロップで、303 の下に別の低いベース (サブ) は鳴っていますか? それとも 303 とキックだけで低音を出していますか?
+2. ドロップで 303 以外の音 (パッド・和音・シンセのメロディ) はよく鳴っていますか? (よくある / ときどき / ほとんど無い)
+3. 303 の型は、コードが変わると一緒に移りますか? それとも曲の主音のままですか?
+4. 303 の型は 1 小節がそのまま繰り返されますか? それとも小節ごとに少しずつ違いますか? (12 段のように拍とずれていく型はよく聴きますか?)
+5. 303 は同時に何本くらい聴こえますか? (1 本 / 2 本 / 3 本以上)
+6. テンポは 130〜138 で合っていますか? もっと速い (140〜150) 曲が多いですか?
+
+### 11.7 出典
+
+- [A1] Wikipedia: Acid techno https://en.wikipedia.org/wiki/Acid_techno
+- [A2] Wikipedia: Acid house https://en.wikipedia.org/wiki/Acid_house
+- [A3] MusicRadar: The producer's guide to the Roland TB-303 https://www.musicradar.com/news/producers-guide-roland-tb-303
+- [A4] MusicRadar: How to make a 303-style acid bassline in Ableton Live https://www.musicradar.com/tuition/tech/how-to-make-a-303-style-acid-bassline-in-ableton-live-218788
+- [A5] Roland: Beyond acid https://articles.roland.com/beyond-acid-pushing-the-tb-303-into-new-sonic-territory/
+- [A6] Syntorial: Roland TB-303 bassline https://www.syntorial.com/tutorials/roland-tb-303-bassline/
+- [A7] Roland: TB-303 の打ち込み (classic acid) https://articles.roland.com/?p=92325
+- [A8] Attack Magazine: Tearing acid techno bassline with SynthMaster 2 https://www.attackmagazine.com/technique/tutorials/tearing-acid-techno-bassline-with-synthmaster2/
+- [A9] Red Bull Music Academy: London acid techno https://daily.redbullmusicacademy.com/2016/06/london-acid-techno-feature
+- [A10] The Ransom Note: Gone To A Rave #13: Acid Techno https://theransomnote.com/?p=9851
+- [A11] Melodic Distraction: Backtracks — Hardfloor Acperience 1 https://www.melodicdistraction.com/backtracks-hardfloor-acperience-1 (検索の抜粋。「up to six 303s」は伝聞)
+- [A12] Mixmag: Josh Wink, Higher State of Consciousness https://mixmag.net/feature/josh-wink-tells-us-how-he-really-made-higher-state-of-consciousness
+- [A13] ZIPDJ: Techno BPM (一覧記事。信頼度低) https://zipdj.com/?p=35416
+- [A14] EDMsauce (一覧記事。信頼度低) https://www.edmsauce.com/?p=46192
+- [A15] Loopmasters: Acid Techno (129 BPM) https://www.loopmasters.com/genres/169-Acid-House/products/12256-Acid-Techno/
+- [A16] Loopmasters: Sektor Hard Acid Techno (150 BPM) https://www.loopmasters.com/genres/40-Techno/products/20561-Sektor-Hard-Acid-Techno
+- [A17] Loopmasters: Acid Techno Resonance (138 BPM。検索の抜粋) https://www.loopmasters.com/genres/199-Peak-Time-Driving/products/21343-Acid-Techno-Resonance
+- [A18] Loopmasters: Chemical Rush Acid Techno (130 BPM。検索の抜粋) https://www.loopmasters.com/genres/169-Acid-House/products/18858-Chemical-Rush-Acid-Techno
