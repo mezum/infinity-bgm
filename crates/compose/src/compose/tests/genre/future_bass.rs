@@ -1025,7 +1025,7 @@ struct Spec2 {
     roll64: usize,
     /// ロールの小節のうち、ハットの音程 (`tune`) を動かす小節
     roll_tune: usize,
-    /// 和音のうねりの型 (ステップ型 LFO の段の値の並び) の種類の合計と曲数、曲の中で型が 2 つ以上ある曲
+    /// 和音のうねりの型 (ステップ型 LFO の段の値) を切り替える小節の数の合計と曲数、切り替えのある曲
     lfo: (usize, usize, usize),
     /// ドロップの和音の変わり目の数と、そのうち次の和音の音を 16 分〜半拍先に鳴らす (先取り) 数
     changes: usize,
@@ -1186,33 +1186,19 @@ impl Spec2 {
                 }
             }
         }
-        // 和音のうねりの型の種類 (段の値・速さ `step.*` のオートメーションを小節ごとにまとめた組の種類。無ければトラックの既定の 1 つ)
-        let mut per_bar: std::collections::BTreeMap<u32, Vec<String>> = Default::default();
-        for c in s
+        // 和音のうねりの型の切り替え (段の値・速さ `step.*` のオートメーションのある小節)
+        let n_pats = s
             .tracks
             .iter()
             .filter(|t| t.name == "chords")
             .flat_map(|t| &t.clips)
-        {
-            if let Some(p) = c.param.as_deref().filter(|p| p.starts_with("step.")) {
-                per_bar
-                    .entry(c.at.bar)
-                    .or_default()
-                    .push(format!("{p}={}", c.clip));
-            }
-        }
-        let n_pats = per_bar
-            .into_values()
-            .map(|mut v| {
-                v.sort();
-                v.join(",")
-            })
+            .filter(|c| c.param.as_deref().is_some_and(|p| p.starts_with("step.")))
+            .map(|c| c.at.bar)
             .collect::<std::collections::BTreeSet<_>>()
-            .len()
-            .max(1);
+            .len();
         self.lfo.0 += n_pats;
         self.lfo.1 += 1;
-        self.lfo.2 += (n_pats >= 2) as usize;
+        self.lfo.2 += (n_pats >= 1) as usize;
         // 先取り: ドロップの和音の変わり目 (根音か構成音が変わる所) の 16 分〜半拍前に、次の和音の構成音 (+9 度) だけの発音
         for w in roots.windows(2) {
             let t = w[1].0;
@@ -1254,7 +1240,7 @@ impl Spec2 {
              スケール {:?}\n\
              キック 10 番目 {:.2} / 14 番目 {:.2}\n\
              ハット: ロールのある小節 {:.2}、4 拍目にかかる {:.2}、64 分 {:.2}、ロール {} 個のうち上がる {:.2}、1 打の増分 {:.1}、音程を動かす小節 {:.2}\n\
-             うねりの型 1 曲 {:.2} 種、2 つ以上の曲 {}/{}\n\
+             うねりの型の切り替え 1 曲 {:.2} 回、切り替えのある曲 {}/{}\n\
              先取り {}/{} ({:.2})",
             pct(&self.kinds[0]),
             pct(&self.kinds[1]),
@@ -1416,5 +1402,6 @@ fn future_bass_spec() {
         "ハットのロール (小節の終わり・64 分・だんだん強く)",
     );
     want(y.roll_tune * 2 >= y.roll_bars, "ロールのハットの音程");
+    want(y.lfo.2 * 10 >= y.lfo.1 * 9, "うねりの周期の切り替え");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

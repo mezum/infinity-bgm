@@ -713,20 +713,71 @@ fn four_floor(p: &Plan) -> Vec<(u32, u32)> {
 /// 使わない (付点の位置の打点を消してしまう。docs/genres/future-bass.md 11 章)。`sound/step.rs` (カットオフ・
 /// レゾナンス) の音量版。乱数は呼ぶ側の専用の系列
 pub(crate) fn chord_wobble(rng: &mut Rng) -> (f32, Vec<f32>, f32) {
-    let groups: &[usize] = match rng.below(3) {
-        0 => &[4, 4, 4, 4],
-        1 => &[3, 3, 2, 3, 3, 2],
-        _ => &[3, 3, 3, 3, 4],
-    };
-    let values = groups
+    (0.25, swell(WOBBLES[rng.below(3) as usize]), 0.5)
+}
+
+/// うねりの区切り (16 分の数。1 小節 16): 4 分 / 付点 8 分の 3+3+2 / 3+3+3+3+4 / 8 分。曲の既定の型は前の 3 つから
+/// ([`chord_wobble`])、8 分はフレーズで切り替える先だけ ([`lfo_phrases`])
+const WOBBLES: [&[usize]; 4] = [
+    &[4, 4, 4, 4],
+    &[3, 3, 2, 3, 3, 2],
+    &[3, 3, 3, 3, 4],
+    &[2, 2, 2, 2, 2, 2, 2, 2],
+];
+
+/// 区切りの並びをステップ型 LFO の段の値 (16 個) にする
+fn swell(groups: &[usize]) -> Vec<f32> {
+    groups
         .iter()
-        .flat_map(|&g| SWELL[..g].iter().copied())
-        .collect();
-    (0.25, values, 0.5)
+        .flat_map(|&g| {
+            if g == 2 {
+                SWELL2.to_vec()
+            } else {
+                SWELL[..g].to_vec()
+            }
+        })
+        .collect()
 }
 
 /// スウェルの 1 区切り (16 分ごと): 頭で沈んで膨らむ
 const SWELL: [f32; 4] = [-1.0, -0.45, -0.15, 0.0];
+/// 8 分の区切り (16 分 2 つで沈んで戻る)
+const SWELL2: [f32; 2] = [-1.0, -0.2];
+
+/// ドロップのうねりの周期をフレーズ (8 小節) ごとに切り替える (ユーザーの追加の説明 15 章「LFO の周期を 4 分・8 分・付点 8 分に
+/// 切り替える規則」): ドロップの奇数番目のフレーズは曲の既定の型、偶数番目は周期の違う型 (既定が 4 分なら付点 8 分か 8 分、
+/// 付点 8 分なら 4 分か 8 分。乱数 `<rng_name>-lfo<小節>`)。段の値 `step.v<i>` のオートメーションで替え、ドロップの後は既定に戻す
+fn lfo_phrases(b: &mut Builder, p: &Plan) {
+    let base = Rng::new(p.seed, "step:chords").below(3) as usize;
+    let mut cur = base;
+    let set = |b: &mut Builder, bar: u32, k: usize| {
+        for (i, v) in swell(WOBBLES[k]).into_iter().enumerate() {
+            b.hold("chords", &format!("step.v{i}"), bar, v);
+        }
+    };
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
+    {
+        for (j, bar) in (s.at..s.end()).step_by(8).enumerate() {
+            let k = if j % 2 == 0 {
+                base
+            } else {
+                let alt: &[usize] = if base == 0 { &[1, 3] } else { &[0, 3] };
+                *Rng::new(p.seed, &format!("{}-lfo{bar}", p.genre.rng_name())).pick(alt)
+            };
+            if k != cur {
+                set(b, bar, k);
+                cur = k;
+            }
+        }
+        if cur != base && s.end() <= p.bars {
+            set(b, s.end(), base);
+            cur = base;
+        }
+    }
+}
 
 /// ドロップの和音とベースの打ち直しの型 (1 小節、16 分。`x` = 打つ、`-` = 伸ばす、`.` = 休む)。付点 8 分 (3)・付点 4 分 (6)
 /// で並ぶシンコペーションを、伸ばさずに刻む ("chop": 短いスタブ (16 分 1〜2 つ) とやや長い音 (3〜4 つ) の組み合わせ)。
@@ -869,6 +920,7 @@ fn rework(b: &mut Builder, p: &Plan) {
     let Some(i) = wobble_route(b) else {
         return;
     };
+    lfo_phrases(b, p);
     let param = format!("mods.{i}.depth");
     for s in &p.secs {
         match s.part {
