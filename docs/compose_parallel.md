@@ -515,7 +515,8 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
 
 ```
 - 作業中のテストは作曲だけ: `IBGM_TEST_JOBS=2 CARGO_BUILD_JOBS=2 cargo test --release -p ibgm-compose -- --test-threads=2 --skip tests::render`
-  (ダイジェスト `score_digest` もここに入る)。描画は自分のジャンルだけ:
+  (ダイジェスト `score_digest` もここに入る)。作業中は `IBGM_GENRES=<ジャンル>` を付けて作曲だけの共通の検査も絞る (14 章)。
+  main に入れる前の 1 回は絞らない。描画は自分のジャンルだけ:
   `IBGM_GENRES=<ジャンル> IBGM_TEST_JOBS=2 CARGO_BUILD_JOBS=2 cargo test --release -p ibgm-compose -- --test-threads=2 tests::render`。
   描画の全ジャンルは流さない (統括が流す)。
 - 譜面が変わる変更は `IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest` でダイジェストを書き直してコミットし、
@@ -570,6 +571,24 @@ IBGM_GENRES=<ジャンル> IBGM_TEST_JOBS=8 scripts/heavy.sh cargo test --releas
 - 札を持ったまま長く待たせない: 通すのは 1 回のテストやビルドのコマンドだけ (シェルの塊を丸ごと通さない)
 - 待ち時間はコマンドのタイムアウトに含まれるので、タイムアウトは長め (30 分) に取る
 - 速い確認 (`score_digest`、clippy、fmt) は通さなくてよい
+
+**作業中は作曲だけのテストも `IBGM_GENRES=<ジャンル>` で絞る。main に入れる前の 1 回 (担当の最終報告の前・統括の検証) は絞らない。**
+絞ると、全ジャンルを回す共通の検査 (structure・melody・harmony・sound・mood・stereo・expression・lead_layers・space_fx の
+`for g in ...`) が対象のジャンルだけを回す (`common::heavy_genres`。描画と同じ仕組み)。ジャンル専用のテスト (`tests::genre::`) は
+絞りに関係なく全部流れるので、作業中は別に外して自分のジャンルの分だけ流す:
+
+```sh
+IBGM_GENRES=<ジャンル> IBGM_TEST_JOBS=8 scripts/heavy.sh cargo test --release -p ibgm-compose -- --test-threads=8 --skip tests::render --skip tests::genre::
+cargo test --release -p ibgm-compose tests::genre::<ジャンルのファイル名>     # 例: tests::genre::tech_house
+```
+
+- 絞ったときの扱い: ジャンルを合わせた数・割合の判定 (「全体で 4 割以上」など) は飛ばす。ジャンルどうしを比べる検査は、
+  `bass_pattern_distribution` は絞ったジャンルどうしだけ、`melody_parts_per_genre` は絞ったジャンルと基準のジャンル (uplifting・
+  big room・eurobeat) だけで比べる。決まったジャンルを見る判定 (`sound_chains` の 4 ジャンル・`step_lfo_usage` の 6 ジャンル) は
+  対象の外なら飛ばす。ダイジェスト `score_digest`・曲名 `title_variety`・`bar_head_contour`・連続再生の検査などは絞らずに全部流す
+  (ほかのジャンルへの波及を見るため)
+- 隣のジャンルと比べる `*_source` (`tests/genre/<名前>.rs`) は、比べる相手に自分のジャンルが入っていることがある
+  (`grep -l 'Genre::<名前>' crates/compose/src/compose/tests/genre/`)。それも流すか、main に入れる前の絞らない 1 回で見る
 
 
 ### 14.1 コンテナに肩代わりさせる (scripts/sandbox.sh)
