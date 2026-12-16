@@ -177,7 +177,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     sound: SoundDef {
         kit: DrumKit::Hard,
         // キックの尾を曲の主音に (キットの終点 50 Hz ≒ MIDI 31.35 から最短で)
-        kick_tune: KickTune::Root(31.35),
+        kick_tune: KickTune::Root(KIT_END),
         chimes: (12, 26.0, -2.0, 0.9, 0.35),
         // トライバルの低いタム / リム
         percs: [
@@ -299,8 +299,10 @@ fn hardclip(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
 }
 
 /// キックの音作り (`Hooks::mixed`): 胴の tanh の後に非対称のハードクリップで頭を潰し (偶数次の倍音)、
-/// 500 Hz〜1 kHz を持ち上げる (docs/new_genres.md「hardstyle」。マスターではなくキックのトラックの EQ)
-fn mixed(b: &mut Builder, _: &Plan) {
+/// 500 Hz〜1 kHz を持ち上げる (docs/new_genres.md「hardstyle」。マスターではなくキックのトラックの EQ)。
+/// キックの尾の音程 ([`kick_pitch`])
+fn mixed(b: &mut Builder, p: &Plan) {
+    kick_pitch(b, p);
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
     t.fx.push(hardclip(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
     t.fx.push(fx!(Eq {
@@ -308,6 +310,59 @@ fn mixed(b: &mut Builder, _: &Plan) {
         mid_freq: 800.0,
         mid_q: 0.8
     }));
+}
+
+/// キット hard のキックの尾の終点 (50 Hz。MIDI)
+const KIT_END: f32 = 31.35;
+
+/// キックの尾 (キットの終点) を MIDI の高さ `midi` のピッチクラスに合わせる音程 (半音、-6〜+5。`KickTune::Root` と同じ式)
+fn kick_tune(midi: i32) -> f32 {
+    ((midi as f32 - KIT_END + 6.0).rem_euclid(12.0) - 6.0).round()
+}
+
+/// キックの尾の音程 (`tune` のオートメーション): クライマックス (フェイクを除くドロップ) は尾をコードの根音に合わせ、
+/// コードが変わる拍で動かす (尾がベースを兼ねてコード進行をなぞる。docs/genres/euphoric.md 10 章)。4 小節ごとに
+/// 1 つのオートメーション。ほかのセクションはその時のキーの主音
+fn kick_pitch(b: &mut Builder, p: &Plan) {
+    for s in &p.secs {
+        if s.part != Part::Drop || s.var == crate::compose::form::Var::Fake {
+            b.hold("kick", "tune", s.at, kick_tune(p.root + p.key_off(s.at)));
+            continue;
+        }
+        for blk in (s.at..s.end()).step_by(4) {
+            let end = (blk + 4).min(s.end());
+            // (拍, 音程): コードの変わり目ごと
+            let mut pts: Vec<(f64, f32)> = vec![];
+            for bar in blk..end {
+                let root = p.root + p.key_off(bar);
+                let cs: Vec<&str> = p.chords[(bar - 1) as usize].split_whitespace().collect();
+                for (k, c) in cs.iter().enumerate() {
+                    let rc = crate::score::Chord::parse(c).unwrap().resolve(p.scale);
+                    let v = kick_tune(root + p.scale.semis(rc.root_step) + rc.acc);
+                    if pts.last().is_none_or(|x| x.1 != v) {
+                        let t = (bar - blk) as f64 * 4.0 + 4.0 * k as f64 / cs.len() as f64;
+                        pts.push(((t * 1000.0).round() / 1000.0, v));
+                    }
+                }
+            }
+            let len = ((end - blk) * 4) as f64;
+            let mut text = vec![];
+            for (i, &(t, v)) in pts.iter().enumerate() {
+                let next = pts.get(i + 1).map_or(len, |x| x.0);
+                text.push(format!("{t}={v} {}={v}", next - 0.01));
+            }
+            text.push(format!("{len}={}", pts[pts.len() - 1].1));
+            let name = format!(
+                "hs_tune_{}",
+                pts.iter()
+                    .map(|(t, v)| format!("{t}:{v}"))
+                    .collect::<Vec<_>>()
+                    .join("_")
+            );
+            let c = b.env(&name, &text.join(" "), false);
+            b.auto("kick", &c, blk, "tune");
+        }
+    }
 }
 
 /// キックのハードクリップ (drive, ceiling, bias)
