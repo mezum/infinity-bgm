@@ -287,7 +287,17 @@ pub(crate) static TR: Style = Style {
         "x---x-x...x-....",
     ],
     // 2 小節目 (答えの小節): 頭の 1 拍で着地して休む
-    tails: &["x---............", "x-..............", "x-x-............"],
+    // (種類を多めに: 答えの小節は小節の半分を占めるので、同じ型ばかりだと 1 曲のリズムが単調になる。`melody_quality`)
+    tails: &[
+        "x---............",
+        "x-..............",
+        "x-x-............",
+        "x--x............",
+        "x.x-............",
+        ".x--............",
+        "..x-............",
+        "x.x.x...........",
+    ],
     ends: &[],
     notes: (3, 5),
     // 呼びかけは前半に寄るので、2 拍目の頭も強拍に (和音の音にする)
@@ -297,7 +307,7 @@ pub(crate) static TR: Style = Style {
     hi: 7,
     p_app: 0.1,
     p_skip: 0.2,
-    p_repeat: 0.2,
+    p_repeat: 0.1,
     max_run: 2,
     mutate: 0.55,
     bars: 2,
@@ -313,10 +323,11 @@ pub(crate) static TR: Style = Style {
     ],
     climax: (0.4, 0.75),
     // 2 小節の掛け合いを 4 つ (8 小節)。対比と句末を混ぜる (フックの反復だけにしない。リズムの種類を保つ)
+    // (同じモチーフの反復は頭の 1 回だけ: 答えの小節が半分を占めるので、反復を増やすと 1 曲のリズムの種類が足りなくなる)
     forms: &[
-        &[Same, Contrast, Same, Tail],
+        &[Same, Contrast, Fake, Tail],
         &[Same, Fake, Contrast, Tail],
-        &[Same, Hook, Contrast, Tail],
+        &[Same, Contrast, Contrast, Tail],
     ],
     figures: &[
         (Figure::Line, 0.4),
