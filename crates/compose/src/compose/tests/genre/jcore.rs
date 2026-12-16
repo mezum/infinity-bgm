@@ -321,7 +321,8 @@ fn jcore_source() {
         ),
         ("テンポの平均 172〜178", (172.0..=178.0).contains(&bpms[0])),
         ("fm4", jc.fm_songs == jc.songs),
-        ("スーパーソーが無い", jc.saw_songs == 0),
+        // サビの主旋律にスーパーソーの層 (2 章、ユーザーの仕様。前は「無い」)
+        ("スーパーソーの層", jc.saw_songs == jc.songs),
         (
             "ブレイクビーツの曲 5 割以上",
             f(jc.brk_songs, jc.songs) >= 0.5,
@@ -355,4 +356,212 @@ fn jcore_source() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ユーザーの仕様 (回答 5 通目。docs/genres/j-core.md 2 章) の指標 (30 曲の合計)
+#[derive(Default, Debug)]
+struct Spec {
+    songs: u32,
+    /// サビの主旋律にスーパーソーの層 (`lead_wide`) が重なり、芯が fm4 の曲
+    saw_fm: u32,
+    /// ブレイク (鍵盤が鳴るもの) と、そのうち鍵盤が明るいピアノ (ハウスピアノ・グランドピアノ) のもの
+    breaks: u32,
+    break_piano: u32,
+    /// サビの小節 / キックが 4 つ打ちの小節 / シンコペーションのキック (`jc_brk_kick*`) の小節
+    drop_bars: u32,
+    drop_four: u32,
+    drop_syncop: u32,
+    /// サビの前半・後半の小節と、そのうちブレイクビーツの層 (`brk`)・ライドが鳴る小節
+    early: u32,
+    early_brk: u32,
+    early_ride: u32,
+    late: u32,
+    late_brk: u32,
+    late_ride: u32,
+    /// サビに王道進行・小室進行・カノン進行 (根音の 4 小節の並び) がある曲
+    prog: [u32; 3],
+    prog_any: u32,
+    /// サビの主旋律: 4 小節の句の数、語尾 (最後の音) へ 7 半音以上 / 1 オクターブ上へ跳ねる句、
+    /// 16 分の 4 音以上の順次の駆け上がりがある 2 小節の単位 / 単位の数
+    phrases: u32,
+    end_leap: u32,
+    end_oct: u32,
+    units: u32,
+    runs: u32,
+}
+
+impl Spec {
+    fn add(&mut self, s: &crate::score::Score) {
+        use crate::score::{Instrument, SectionKind as K};
+        use crate::synth::Preset;
+        use std::collections::{HashMap, HashSet};
+        self.songs += 1;
+        let bar_of = |b: f64| (b / 4.0) as u32 + 1;
+        let bars_of = |name: &str| -> HashSet<u32> {
+            crate::compose::stats::expand(s, name)
+                .iter()
+                .map(|e| bar_of(e.beat))
+                .collect()
+        };
+        let drops: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Drop).collect();
+        let in_drop = |b: u32| drops.iter().any(|x| (x.at..x.at + x.bars).contains(&b));
+        let track = |n: &str| s.tracks.iter().find(|t| t.name == n);
+        let wide = bars_of("lead_wide");
+        let saw = track("lead_wide").is_some_and(
+            |t| matches!(&t.inst, Instrument::Synth(x) if x.preset == Some(Preset::Supersaw)),
+        );
+        let fm = track("lead")
+            .is_some_and(|t| matches!(&t.inst, Instrument::Plugin(p) if p.kind.name() == "fm4"));
+        self.saw_fm += (saw && fm && wide.iter().any(|&b| in_drop(b))) as u32;
+        let keys = bars_of("keys");
+        let piano = track("keys").is_some_and(|t| {
+            matches!(&t.inst, Instrument::Synth(x)
+                if matches!(x.preset, Some(Preset::HousePiano | Preset::GrandPiano)))
+        });
+        for x in s.sections.iter().filter(|x| x.kind == K::Break) {
+            if (x.at..x.at + x.bars).any(|b| keys.contains(&b)) {
+                self.breaks += 1;
+                self.break_piano += piano as u32;
+            }
+        }
+        let mut kicks: HashMap<u32, Vec<f64>> = Default::default();
+        for e in crate::compose::stats::expand(s, "kick") {
+            kicks.entry(bar_of(e.beat)).or_default().push(e.beat % 4.0);
+        }
+        let four = |bar: u32| {
+            let k = kicks.get(&bar).map_or(&[][..], |v| v.as_slice());
+            k.len() == 4 && k.iter().all(|b| b.fract() == 0.0)
+        };
+        let syncop: HashSet<u32> = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "kick")
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.clip.starts_with("jc_brk_kick"))
+            .flat_map(|c| c.at.bar..c.at.bar + c.loops)
+            .collect();
+        let (brk, ride) = (bars_of("brk"), bars_of("ride"));
+        let lead = crate::compose::stats::expand(s, "lead");
+        let seq = crate::compose::stats::chord_seq(s);
+        // 根音の 4 小節の並び (長調 / 平行調の短調): 王道 IV–V–iii–vi、小室 vi–IV–V–I、カノン I–V–vi–iii
+        let progs: [[[i32; 4]; 2]; 3] = [
+            [[5, 7, 4, 9], [8, 10, 7, 0]],
+            [[9, 5, 7, 0], [0, 8, 10, 3]],
+            [[0, 7, 9, 4], [3, 10, 0, 7]],
+        ];
+        let mut found = [false; 3];
+        for x in &drops {
+            let r = x.at..x.at + x.bars;
+            self.drop_bars += x.bars;
+            self.drop_four += r.clone().filter(|&b| four(b)).count() as u32;
+            self.drop_syncop += r.clone().filter(|b| syncop.contains(b)).count() as u32;
+            let h = x.at + x.bars / 2;
+            for b in r.clone() {
+                if b < h {
+                    self.early += 1;
+                    self.early_brk += brk.contains(&b) as u32;
+                    self.early_ride += ride.contains(&b) as u32;
+                } else {
+                    self.late += 1;
+                    self.late_brk += brk.contains(&b) as u32;
+                    self.late_ride += ride.contains(&b) as u32;
+                }
+            }
+            // 小節の頭のコードの根音
+            let roots: Vec<i32> = r
+                .clone()
+                .map(|b| {
+                    seq.iter()
+                        .rfind(|c| c.0 <= b)
+                        .map_or(-1, |c| c.1.rem_euclid(12))
+                })
+                .collect();
+            for (i, p) in progs.iter().enumerate() {
+                found[i] |= roots.windows(4).any(|w| p.iter().any(|q| w == q));
+            }
+            // 主旋律の句
+            let ev: Vec<_> = lead
+                .iter()
+                .filter(|e| r.contains(&bar_of(e.beat)))
+                .collect();
+            for g in r.clone().step_by(4) {
+                let ph: Vec<_> = ev
+                    .iter()
+                    .filter(|e| (g..g + 4).contains(&bar_of(e.beat)))
+                    .collect();
+                if ph.len() < 2 {
+                    continue;
+                }
+                self.phrases += 1;
+                let d = ph[ph.len() - 1].midi - ph[ph.len() - 2].midi;
+                self.end_leap += (d >= 7) as u32;
+                self.end_oct += (d == 12) as u32;
+            }
+            for g in r.clone().step_by(2) {
+                let u: Vec<_> = ev
+                    .iter()
+                    .filter(|e| (g..g + 2).contains(&bar_of(e.beat)))
+                    .collect();
+                if u.is_empty() {
+                    continue;
+                }
+                self.units += 1;
+                let mut run = 1;
+                let mut best = 1;
+                for w in u.windows(2) {
+                    let (gap, d) = (w[1].beat - w[0].beat, w[1].midi - w[0].midi);
+                    run = if (gap - 0.25).abs() < 1e-6 && (1..=2).contains(&d) {
+                        run + 1
+                    } else {
+                        1
+                    };
+                    best = best.max(run);
+                }
+                self.runs += (best >= 4) as u32;
+            }
+        }
+        for (i, f) in found.iter().enumerate() {
+            self.prog[i] += *f as u32;
+        }
+        self.prog_any += found.iter().any(|&f| f) as u32;
+    }
+}
+
+/// ユーザーの仕様 (回答 5 通目。docs/genres/j-core.md 2 章、30 曲): サビの主旋律はスーパーソーの層の上に fm4 の芯 (全曲)、
+/// ブレイクの鍵盤は明るいピアノ (8 割以上)、サビのキックは 4 つ打ち (シンコペーションのキック 0、4 つ打ち 9 割以上)、
+/// サビの後半にブレイクビーツの層とライド (後半の 8 割以上、前半 0)、王道・小室・カノン進行のどれかがサビにある曲 7 割以上。
+/// 旋律の語尾の跳躍と 16 分の駆け上がりは数えて出すだけ (見送り。2.4)。`--nocapture` で表を出す
+#[test]
+fn jcore_spec() {
+    let mut m = Spec::default();
+    for seed in 1..=30 {
+        m.add(&generate(Genre::JCore, seed, &Options::default()));
+    }
+    let f = super::happy_hardcore::Source::f;
+    println!("{m:?}");
+    println!(
+        "スーパーソー + fm4 {:.2} | ブレイクのピアノ {:.2} | サビ 4 つ打ち {:.2} シンコペーション {:.2} | \
+         ブレイクビーツの層 前半 {:.2} 後半 {:.2} | ライド 前半 {:.2} 後半 {:.2} | 王道 {:.2} 小室 {:.2} カノン {:.2} どれか {:.2} | \
+         語尾の跳躍 {:.2} (オクターブ {:.2}) | 16 分の駆け上がり {:.2}",
+        f(m.saw_fm, m.songs),
+        f(m.break_piano, m.breaks),
+        f(m.drop_four, m.drop_bars),
+        f(m.drop_syncop, m.drop_bars),
+        f(m.early_brk, m.early),
+        f(m.late_brk, m.late),
+        f(m.early_ride, m.early),
+        f(m.late_ride, m.late),
+        f(m.prog[0], m.songs),
+        f(m.prog[1], m.songs),
+        f(m.prog[2], m.songs),
+        f(m.prog_any, m.songs),
+        f(m.end_leap, m.phrases),
+        f(m.end_oct, m.phrases),
+        f(m.runs, m.units),
+    );
+    let checks = [
+        ("スーパーソー + fm4 の主旋律", m.saw_fm == m.songs),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}");
 }

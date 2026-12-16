@@ -208,8 +208,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             pad_textures: &[Tex::Clean, Tex::Warm],
             textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
         },
-        // 重ねの層は既存のシンセなので使わない (FM の統一感)
-        lead_layers: None,
+        // サビの主旋律はスーパーソーの層の上に FM の芯 (docs/genres/j-core.md 2 章)
+        lead_layers: Some(&super::lead_layers::JCORE),
         expression: 1.0,
         filter_lfo: true,
         steady: &[],
