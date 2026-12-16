@@ -323,6 +323,13 @@ pub const DEF: GenreDef = GenreDef {
     }),
     peak_tension: 1.0,
     space: Some(&SPACE),
+    // 構成の雛形 (構成の回答 3 回目の表。docs/genres/uplifting.md 14 章)。型 1・型 2 の割合 (約 80 / 20 %) を書かれた型だけで正規化
+    form_templates: FORMS,
+    // セットアップの後半に薄いパッド、ベースは頭から薄く (回答 3 回目の注。ユーザーの決定 1)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: true,
+    },
     ..GenreDef::DEFAULT
 };
 
@@ -631,3 +638,128 @@ const SPACE: SpaceDef = SpaceDef {
     ],
     ..SPACE_BUSY
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 3 回目「1. Uplifting Trance」の表のとおり)。アウトロの「16 または 32」は共通の決まり (アウトロは 16 小節まで)
+/// で 16 だけ。32 小節のクライマックスは 16 + 16 (17 小節目からライド・パーカッション。12・13 章) になる。テック・ドロップはリードを抜いた
+/// グルーヴなので、最後の山を Drop (クライマックス) に保つためヴァースとして読む (docs/genres/uplifting.md 14 章)
+const FORMS: &[FormTemplate] = &[
+    // 型 1: 王道ユーフォリック・クライマックス型 (約 80 %)
+    FormTemplate {
+        weight: 0.8,
+        arc: Arc::Epic,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "ローリング・イントロ",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ドライビング・セクション",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (3, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン (前半: 静)",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (1, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Quiet,
+                name: "ブレイクダウン (後半: 昇華)",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 0.6), (16, 0.4)],
+                energy: (4, 4),
+                gap: 0.3,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "クライマックス (メイン)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "クールダウン (アウトロ)",
+                bars: &[(16, 1.0)],
+                energy: (2, 3),
+                ..S
+            },
+        ],
+    },
+    // 型 2: テック・トランス・ハイブリッド型 (約 20 %)
+    FormTemplate {
+        weight: 0.2,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "テック・イントロ",
+                bars: &[(16, 0.8), (32, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ドライビング & アシッド",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (4, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (4, 4),
+                gap: 0.3,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "クライマックス (メイン)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "テック・ドロップ (後奏)",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (4, 5),
+                plays: Some(&[Kick, Bass, Hat, Clap, Arp, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 1.0)],
+                energy: (2, 2),
+                ..S
+            },
+        ],
+    },
+];

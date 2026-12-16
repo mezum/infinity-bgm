@@ -209,6 +209,8 @@ struct PsySrc {
     bare_drums: f64,
     bare_cue: f64,
     bare_hat: f64,
+    /// 山 (すぐ続くドロップの連なり。32 小節の山は 16 + 16) の数
+    peaks: f64,
 }
 
 fn psy_metrics(s: &crate::score::Score) -> PsySrc {
@@ -225,9 +227,12 @@ fn psy_metrics(s: &crate::score::Score) -> PsySrc {
     let mut r = PsySrc::default();
     let (mut db, mut nb) = (0.0, 0.0);
     let (hats, snare) = (["hat", "ohat", "clap"].map(bars_of), bars_of("snare"));
+    let mut drop_end = 0;
     for x in &s.sections {
         let range = x.at..x.at + x.bars;
         if x.kind == SectionKind::Drop && !x.name.contains("fake") {
+            r.peaks += (drop_end != x.at) as u32 as f64;
+            drop_end = x.at + x.bars;
             r.drops += 1.0;
             db += x.bars as f64;
             r.seq_bars += range.filter(|b| arp.contains(b)).count() as f64;
@@ -294,6 +299,8 @@ pub(super) fn param_vals(
             match v[0] {
                 "sweep" => v.get(2)?.parse().ok(),
                 "hold" => v.get(1)?.parse().ok(),
+                // ストップ & ビルドの無音の後半拍から山の帰還へ戻す env (psytrance の `gap_feedback`)
+                "gap" if v.get(2) == Some(&"psy") => v.last()?.parse().ok(),
                 _ => None,
             }
         })
@@ -329,7 +336,8 @@ fn drop_growth(s: &crate::score::Score) -> Option<[bool; 3]> {
         return None;
     }
     let up = |param: &str, base: f64| {
-        let v = |a, e| param_peak(s, "arp", param, a, e).unwrap_or(base);
+        // 無音の後の山は、帰還を直前の小節 (無音) の env が受け持つ (docs/genres/psytrance.md 4 章)
+        let v = |a: u32, e| param_peak(s, "arp", param, a - 1, e).unwrap_or(base);
         v(a1, e1) > v(a0, e0) + 1e-6
     };
     let oct = stats::expand(s, "lead2");
@@ -409,6 +417,7 @@ fn psytrance_source() {
             p.bare_drums += y.bare_drums;
             p.bare_cue += y.bare_cue;
             p.bare_hat += y.bare_hat;
+            p.peaks += y.peaks;
             if y.long_break > 0.0 {
                 with_break += 1.0;
                 p.melodic_breaks += y.melodic_breaks;
@@ -466,7 +475,9 @@ fn psytrance_source() {
     let ((t, tp), others) = (sums[0], &sums[1..]);
     let all = |f: &dyn Fn(&(Src, PsySrc)) -> bool| others.iter().all(f);
     let checks = [
-        ("前半に主題の無いドロップ", t.no_lead / t.drops >= 0.4),
+        // 山 (ドロップの連なり) ごとに数える: 構成の雛形 (docs/genres/psytrance.md 4 章) で 32 小節の山が 16 + 16 の 2 セクションに
+        // なったので、セクションごとの割合ではなく山ごと
+        ("前半に主題の無い山", t.no_lead / tp.peaks >= 0.4),
         (
             "16 分のシーケンス",
             tp.seq_bars >= 0.99 && tp.seq_npb >= 12.0 && all(&|o| o.1.seq_npb < tp.seq_npb / 2.0),
@@ -478,7 +489,7 @@ fn psytrance_source() {
         ("ドロップの数", (2.0..=3.5).contains(&tp.drops)),
         (
             "頭にキックと控えめなクローズドハットだけのドロップ (半分以上、8 小節目のフィルから揃って入る)",
-            tp.bare_drums * 2.0 > t.drops
+            tp.bare_drums * 2.0 > tp.peaks
                 && tp.bare_cue == tp.bare_drums
                 && tp.bare_hat == tp.bare_drums,
         ),

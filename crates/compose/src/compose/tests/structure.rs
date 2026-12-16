@@ -256,7 +256,10 @@ fn forms_variety_and_length() {
         }
         println!("{g:?}: 構成 {} 種", kinds.len());
         assert!(kinds.len() >= 15, "{g:?}: 構成 {} 種", kinds.len());
-        assert_eq!(intros.len(), 3, "{g:?}: イントロの長さ {intros:?}");
+        // 雛形のジャンルはイントロの長さを宣言する (form_templates_followed)
+        if g.def().form_templates.is_empty() {
+            assert_eq!(intros.len(), 3, "{g:?}: イントロの長さ {intros:?}");
+        }
     }
     // Plain・Gap・Fake・Strip (本物のドロップのハーフタイム `HalfTime` は廃止。docs/structure.md 3.10)
     assert_eq!(vars.len(), 4, "変奏の種類 {}", vars.len());
@@ -578,11 +581,34 @@ fn form_energy_curve() {
     for g in heavy_genres() {
         let mut arcs = BTreeSet::new();
         let (mut ok, mut n, mut skip) = (0, 0, 0);
+        // 雛形のジャンル: 宣言のエネルギーの順に密度が並ぶ曲 (下限が別の行の上限より高い組で、密度が 0.25 トラック以上逆転しない)
+        let (mut order_ok, mut order_n) = (0, 0);
         for seed in 1..=60 {
             let p = plan_for(g.def(), seed, &Options::default());
             let s = generate(g, seed, &Options::default());
             arcs.insert(format!("{:?}", p.arc));
             let d = section_density(&s);
+            if !g.def().form_templates.is_empty() {
+                let e: Vec<Option<(u8, u8)>> =
+                    p.secs.iter().map(|x| x.tpl.map(|t| t.energy)).collect();
+                let flip = (0..d.len()).find_map(|i| {
+                    // 密度 (鳴るトラックの数) はエネルギーの粗い目安なので、2 段以上の差だけ比べる (ビルドのロール・落ちサビの主題は
+                    // トラックの数に出ない)
+                    let j = (0..d.len()).find(|&j| match (e[i], e[j]) {
+                        (Some(a), Some(b)) => a.0 >= b.1 + 2 && d[i] + 0.25 < d[j],
+                        _ => false,
+                    })?;
+                    Some(format!(
+                        "{} {:.2} < {} {:.2}",
+                        s.sections[i].name, d[i], s.sections[j].name, d[j]
+                    ))
+                });
+                order_n += 1;
+                match flip {
+                    None => order_ok += 1,
+                    Some(f) => println!("{g:?} {seed}: エネルギーの順 {f}"),
+                }
+            }
             let peaks: Vec<usize> = (0..s.sections.len())
                 .filter(|&i| s.sections[i].kind == SectionKind::Drop)
                 .collect();
@@ -640,8 +666,23 @@ fn form_energy_curve() {
                 }
             }
         }
-        let need = if g == Genre::Chiptune { 3 } else { 4 };
-        assert!(arcs.len() >= need, "{g:?}: {arcs:?}");
+        // 雛形のジャンルは宣言した雛形のカーブの型がどれも出る (型の数は宣言から)
+        let declared: BTreeSet<String> = g
+            .def()
+            .form_templates
+            .iter()
+            .map(|t| format!("{:?}", t.arc))
+            .collect();
+        if declared.is_empty() {
+            let need = if g == Genre::Chiptune { 3 } else { 4 };
+            assert!(arcs.len() >= need, "{g:?}: {arcs:?}");
+        } else {
+            assert_eq!(arcs, declared, "{g:?}");
+            assert!(
+                order_ok * 10 >= order_n * 9,
+                "{g:?}: エネルギーの順 {order_ok}/{order_n}"
+            );
+        }
         assert!(ok * 10 >= n * 9, "{g:?}: 最後の山が最も厚い {ok}/{n}");
         assert!(skip * 2 <= 60, "{g:?}: 外した曲 {skip}");
     }
@@ -712,14 +753,18 @@ fn gaps_and_half_time_are_short() {
         for seed in 1..=60 {
             let p = plan_for(g.def(), seed, &Options::default());
             for x in &p.secs {
+                // 上限はジャンルの宣言 (既定 2 拍、1 小節の無音のあるジャンルは 4 拍。docs/form_per_genre.md 0 章の決定 2)
                 if let form::Var::Gap(n) = x.var {
-                    assert!(n <= 2, "{g:?} {seed}: ギャップ {n} 拍");
+                    assert!(n <= g.def().silence_max, "{g:?} {seed}: ギャップ {n} 拍");
                     gaps += 1;
                 }
             }
             let s = generate(g, seed, &Options::default());
             for len in gap_lengths(&s) {
-                assert!(len <= 2.0 + 1e-6, "{g:?} {seed}: 入力を {len} 拍閉じている");
+                assert!(
+                    len <= g.def().silence_max as f64 + 1e-6,
+                    "{g:?} {seed}: 入力を {len} 拍閉じている"
+                );
             }
             for run in half_time_runs(&s) {
                 assert!(run <= 8, "{g:?} {seed}: ハーフタイム {run} 小節");
@@ -897,7 +942,12 @@ fn setup_percussion_and_bass() {
                     }
                     continue;
                 }
-                let ok = PERC.contains(&name)
+                // セットアップの中身をジャンルが決める (docs/form_per_genre.md 0 章の決定 1): パッドは後半 4 小節だけ
+                let pad = g.def().setup.pad
+                    && matches!(name, "pad" | "pad7")
+                    && ev.iter().all(|&b| b >= 16.0);
+                let ok = pad
+                    || PERC.contains(&name)
                     || name.starts_with("rev_")
                     || name == "uplift"
                     // 空いている境界の短いスイープ (transition::space) も小節頭へ向けた吸い込み
@@ -907,7 +957,8 @@ fn setup_percussion_and_bass() {
                         && ev.iter().all(|&b| b >= 28.0));
                 if !ok {
                     bad.push(format!("{g:?} {seed}: {name} {:?}", &ev[..ev.len().min(4)]));
-                } else if !PERC.contains(&name)
+                } else if !pad
+                    && !PERC.contains(&name)
                     && !name.starts_with("rev_")
                     && !matches!(name, "uplift" | "riser_short")
                 {
@@ -1426,15 +1477,25 @@ mod form_template {
         let mut lens = BTreeSet::new();
         for seed in 1..=8 {
             let p = plan_for(g, seed, &Options::default());
-            let want: Vec<Part> = DEEP[0].secs.iter().map(|s| s.part).collect();
-            let got: Vec<Part> = p.secs[1..].iter().map(|s| s.part).collect();
-            assert_eq!(got, want, "{seed}");
             assert_eq!((p.secs[0].part, p.secs[0].bars), (Setup, 8));
             assert!(p.secs[0].tpl.is_none());
-            for (s, t) in p.secs[1..].iter().zip(DEEP[0].secs) {
-                assert!(t.bars.iter().any(|b| b.0 == s.bars), "{seed}: {}", t.name);
-                assert_eq!(s.tpl.map(|x| x.name), Some(t.name));
+            // 雛形の行ごとにまとめる (32 小節のドロップは 16 + 16 の 2 セクション)
+            let mut rows: Vec<(&str, Part, u32)> = vec![];
+            for s in &p.secs[1..] {
+                let t = s.tpl.unwrap();
+                match rows.last_mut() {
+                    Some(r) if r.0 == t.name && s.part == Drop && r.2 == 16 && s.bars == 16 => {
+                        r.2 += 16
+                    }
+                    _ => rows.push((t.name, s.part, s.bars)),
+                }
             }
+            assert_eq!(rows.len(), DEEP[0].secs.len(), "{seed}: {rows:?}");
+            for (r, t) in rows.iter().zip(DEEP[0].secs) {
+                assert_eq!((r.0, r.1), (t.name, t.part), "{seed}");
+                assert!(t.bars.iter().any(|b| b.0 == r.2), "{seed}: {}", t.name);
+            }
+            assert!(p.secs.iter().all(|s| s.part != Drop || s.bars == 16));
             lens.insert(p.bars);
             let s = generate(g, seed, &Options::default());
             let secs = s.bars as f64 * 240.0 / s.tempo[0].bpm;
@@ -1445,4 +1506,86 @@ mod form_template {
         // 小節数の候補を引いている
         assert!(lens.len() > 1, "{lens:?}");
     }
+}
+
+/// 雛形を宣言したジャンル (docs/form_per_genre.md): 60 曲の構成がどれも宣言した雛形のどれかの並び (32 小節のドロップは 16 + 16)・
+/// 候補の小節数で、譜面のセクションに呼び名 (`label`) が載り、雛形の割合が重みから 0.15 以内。`--nocapture` で雛形の割合・行ごとの
+/// 小節数の分布・曲の長さを出す
+#[test]
+fn form_templates_followed() {
+    use std::collections::BTreeMap;
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        let d = g.def();
+        if d.form_templates.is_empty() {
+            continue;
+        }
+        let n = 60;
+        let mut used = vec![0u32; d.form_templates.len()];
+        let mut lens: BTreeMap<(usize, &str), BTreeMap<u32, u32>> = BTreeMap::new();
+        let mut secs = vec![];
+        for seed in 1..=n {
+            let p = plan_for(d, seed, &Options::default());
+            let s = generate(g, seed, &Options::default());
+            secs.push(s.bars as f64 * 240.0 / s.tempo[0].bpm);
+            let mut rows: Vec<(&form::FormSec, u32)> = vec![];
+            for x in &p.secs[1..] {
+                let t = x.tpl.unwrap();
+                match rows.last_mut() {
+                    Some(r) if std::ptr::eq(r.0, t) && x.part == Part::Drop && r.1 == 16 => {
+                        r.1 += 16
+                    }
+                    _ => rows.push((t, x.bars)),
+                }
+            }
+            let k = d.form_templates.iter().position(|t| {
+                t.secs.len() == rows.len()
+                    && t.secs
+                        .iter()
+                        .zip(&rows)
+                        .all(|(a, r)| std::ptr::eq(a, r.0) && a.bars.iter().any(|b| b.0 == r.1))
+            });
+            let Some(k) = k else {
+                bad.push(format!("{g:?} {seed}: 雛形どおりでない"));
+                continue;
+            };
+            used[k] += 1;
+            for r in &rows {
+                *lens
+                    .entry((k, r.0.name))
+                    .or_default()
+                    .entry(r.1)
+                    .or_default() += 1;
+            }
+            for (x, y) in p.secs.iter().zip(&s.sections) {
+                if y.label != x.tpl.map_or("", |t| t.name) {
+                    bad.push(format!("{g:?} {seed}: 呼び名 {}", y.label));
+                }
+            }
+        }
+        let total: f64 = d.form_templates.iter().map(|t| t.weight).sum();
+        for (k, t) in d.form_templates.iter().enumerate() {
+            let share = used[k] as f64 / n as f64;
+            println!(
+                "{g:?} 雛形 {} ({:?}): {share:.2} (重み {:.2})",
+                k + 1,
+                t.arc,
+                t.weight / total
+            );
+            if (share - t.weight / total).abs() > 0.15 {
+                bad.push(format!("{g:?} 雛形 {}: {share:.2}", k + 1));
+            }
+        }
+        for ((k, name), m) in &lens {
+            println!("{g:?} 雛形 {} {name}: {m:?}", k + 1);
+        }
+        secs.sort_by(f64::total_cmp);
+        println!(
+            "{g:?} 曲の長さ: 最短 {:.0} 秒・中央 {:.0} 秒・最長 {:.0} 秒",
+            secs[0],
+            secs[secs.len() / 2],
+            secs[secs.len() - 1]
+        );
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

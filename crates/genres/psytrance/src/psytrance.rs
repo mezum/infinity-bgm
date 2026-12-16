@@ -305,7 +305,7 @@ pub const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: None,
         arranged: None,
-        mixed: Some(lead_late),
+        mixed: Some(mixed),
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
@@ -314,6 +314,15 @@ pub const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: Some(orch),
     },
+    // 構成の雛形 (構成の回答 3 回目の表。docs/genres/psytrance.md 4 章)。型 1・型 2 の割合 (約 80 / 20 %)
+    form_templates: FORMS,
+    // セットアップのベースを頭から薄く (回答 3 回目の注では、フィルタで絞ったローリングベースを小さく入れる。ユーザーの決定 1)
+    setup: crate::compose::ending::SetupDef {
+        pad: false,
+        bass: true,
+    },
+    // ストップ & ビルドの最後の 1 小節の無音 (ユーザーの決定 2)
+    silence_max: 4,
     ..GenreDef::DEFAULT
 };
 
@@ -463,16 +472,31 @@ pub fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 /// ドロップでは、主題 (`lead` とその重ね `lead_*`・`lead2`) を前半 8 小節から外し、後半 8 小節で足す (8 小節ごとに層を足す)。
 /// 最後のドロップ (とダブルドロップ) は頭から主題。tech-house の `drop_hook` と同じ規則。docs/genres/psytrance.md 1 章。
 /// 最後でないドロップは前半 8 小節でキック以外のドラムも抜く (2 章)
+/// `Hooks::mixed`: 山の頭の抜き ([`lead_late`]) と、無音の後のディレイの帰還 ([`gap_feedback`])
+fn mixed(b: &mut Builder, p: &Plan) {
+    lead_late(b, p);
+    gap_feedback(b, p);
+}
+
 fn lead_late(b: &mut Builder, p: &Plan) {
     let drops: Vec<&Sec> = p
         .secs
         .iter()
         .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
         .collect();
-    let bare: Vec<(u32, u32)> = drops
-        .windows(2)
-        .filter(|w| w[0].end() != w[1].at)
-        .map(|w| (w[0].at, w[0].at + w[0].bars.min(8)))
+    // すぐ続くドロップの連なり (32 小節の山は 16 + 16) ごとに、最後でない連なりの頭の 8 小節から主題を外す
+    let mut runs: Vec<Vec<&Sec>> = vec![];
+    for &s in &drops {
+        match runs.last_mut() {
+            Some(r) if r.last().unwrap().end() == s.at => r.push(s),
+            _ => runs.push(vec![s]),
+        }
+    }
+    let bare: Vec<(u32, u32)> = runs
+        .iter()
+        .rev()
+        .skip(1)
+        .map(|r| (r[0].at, r[0].at + r[0].bars.min(8)))
         .collect();
     for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
         t.clips.retain(|c| {
@@ -483,7 +507,14 @@ fn lead_late(b: &mut Builder, p: &Plan) {
     // ベース・16 分のシーケンス)。8 小節目のスネアのフィルを合図に、9 小節目からオープンハット・クラップ・パーカッションが
     // 一斉に入り、ハットも元の音量に戻る (フィルが無ければ足す)。docs/genres/psytrance.md 2 章・3 章
     let hat_vol = b.tracks.iter().find(|t| t.name == "hat").map(|t| t.volume);
-    for s in drops.iter().rev().skip(1).filter(|s| s.bars > 8) {
+    // 連なりの頭のドロップ (最後の連なりが 1 つだけのドロップなら除く。ダブルドロップの前の山も抜く)
+    let heads: Vec<&Sec> = runs
+        .iter()
+        .enumerate()
+        .filter(|(i, r)| *i + 1 < runs.len() || r.len() > 1)
+        .map(|(_, r)| r[0])
+        .collect();
+    for s in heads.into_iter().filter(|s| s.bars > 8) {
         let a8 = s.at + 8;
         for t in DRUM_LATE {
             crate::compose::parts::hard_techno::clear_notes(b, t, s.at, a8);
@@ -499,6 +530,59 @@ fn lead_late(b: &mut Builder, p: &Plan) {
         });
         if !cue && b.clips.contains_key("fill") {
             b.put("snare", "fill", a8 - 1, 1);
+        }
+    }
+}
+
+/// ストップ & ビルドの無音 (`form::gaps`) は次の小節の半拍目でディレイの帰還をトラックの値に戻すので、山の帰還
+/// ([`drop`] の何個目の山かで上げた値) に直し、山の頭の帰還の hold を外す (docs/genres/psytrance.md 4 章)
+fn gap_feedback(b: &mut Builder, p: &Plan) {
+    for (i, s) in p.secs.iter().enumerate() {
+        let (crate::compose::form::Var::Gap(_), Some(next)) = (s.var, p.secs.get(i + 1)) else {
+            continue;
+        };
+        if next.part != Part::Drop {
+            continue;
+        }
+        let nth = p
+            .secs
+            .iter()
+            .filter(|x| {
+                x.part == Part::Drop && x.var != crate::compose::form::Var::Fake && x.at < next.at
+            })
+            .count()
+            .min(3) as f32;
+        let bar = s.end() - 1;
+        for (t, fb) in [("arp", ARP_FB), ("lead", LEAD_FB)] {
+            let to = ((fb + 0.08 * nth) * 1000.0).round() / 1000.0;
+            let Some(ti) = b.tracks.iter().position(|x| x.name == t) else {
+                continue;
+            };
+            let Some(pi) = b.tracks[ti].clips.iter().position(|c| {
+                c.at.bar == bar
+                    && c.param.as_deref() == Some("fx.delay.feedback")
+                    && c.clip.starts_with("gap_tail_")
+            }) else {
+                continue;
+            };
+            let from = b.tracks[ti].clips[pi]
+                .clip
+                .rsplit('_')
+                .next()
+                .unwrap()
+                .to_string();
+            let c = b.env(
+                &format!("gap_tail_psy_{from}_{to}"),
+                &format!("0={from} 4={from} 4=0 4.5=0 4.5={to}"),
+                false,
+            );
+            b.tracks[ti].clips[pi].clip = c;
+            // 山の頭の帰還は無音の後半拍から上の値が受け持つ (同じ拍に 2 つの値を置かない)
+            b.tracks[ti].clips.retain(|c| {
+                !(c.at == crate::score::Pos::bar(next.at)
+                    && c.param.as_deref() == Some("fx.delay.feedback")
+                    && c.clip.starts_with("hold_"))
+            });
         }
     }
 }
@@ -824,3 +908,160 @@ const STEP: crate::compose::sound::step::StepDef = crate::compose::sound::step::
         },
     ],
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 型 2 の最後の「レイヤー C (収束)」(キック・ベース・残響だけ。32 小節が 8 割) の後半 16 小節。アウトロは 16 小節までなので、
+/// 32 小節はヴァース 16 (キック・ベース・効果音だけ) + アウトロ 16 にする
+const LAYER_C: FormSec = FormSec {
+    part: Part::Outro,
+    name: "レイヤー C (収束)",
+    bars: &[(16, 1.0)],
+    energy: (3, 3),
+    ..S
+};
+
+/// 型 2 の最後の行より前 (ディープ・イン → レイヤー A → フィルタ・ディップ → レイヤー B)
+macro_rules! journey {
+    ($($tail:expr),*) => {
+        &[
+            FormSec {
+                part: Part::Verse,
+                name: "ディープ・イン",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "レイヤー A",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (4, 4),
+                ..S
+            },
+            // ベースを HPF で細くして遠ざける短い休み: キックを残したブレイク (ベース抜き・主題を倍の音価で。フィルタの演出は次の段)。
+            // 谷が無いと主題がドロップだけになり、旋律のリズムが単調になる (`FormDef::valleys` と同じ理由)
+            FormSec {
+                part: Part::Break,
+                name: "フィルタ・ディップ",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (3, 3),
+                plays: Some(&[Kick, Hat, Clap, Chords, Lead, Arp, Fx]),
+                ..S
+            },
+            // 表に無い行 (仮。docs/genres/psytrance.md 4 章の質問): 以前の実装 (漸進型) は最後の山の前に必ずビルドがあり、
+            // その旋律 (ロングトーン) が無いと曲の旋律の音価が 2〜3 種類になる (共通の検査 `melody_quality`)。ストップの無いビルド
+            FormSec {
+                part: Part::Build,
+                name: "ビルド (仮)",
+                bars: &[(8, 1.0)],
+                energy: (3, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "レイヤー B (ピーク)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            $($tail),*
+        ]
+    };
+}
+
+/// 構成の雛形 (構成の回答 3 回目「2. Psytrance」の表のとおり)。32 小節のドロップは 16 + 16 (山の頭のドラム抜きは最後でない山ごと。
+/// docs/genres/psytrance.md 2・3 章のまま)。ストップ & ビルドの「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。
+/// アウトロの「16 または 32」は共通の決まり (16 小節まで) で 16 だけ
+const FORMS: &[FormTemplate] = &[
+    // 型 1: Full-on / Progressive Psytrance 型 (約 80 %)
+    FormTemplate {
+        weight: 0.8,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ・グラインド",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "テクスチャ積層 A",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (4, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ミニ・ブレイク (ゲート)",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "リエントリー (ドロップ A)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            // 主旋律の音色をほかのもの (アルペジオや金属的な FM) に替える: 主旋律を抜いてシーケンスを残す
+            FormSec {
+                part: Part::Verse,
+                name: "テクスチャ転換",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (4, 4),
+                plays: Some(&[Kick, Bass, Hat, Clap, Arp, Fx]),
+                ..S
+            },
+            // 最後の 1 小節 (または 2〜4 拍) だけ無音にしてワンショットの FX (重みは憶測)
+            FormSec {
+                part: Part::Build,
+                name: "ストップ & ビルド",
+                bars: &[(8, 1.0)],
+                energy: (2, 4),
+                gap: 1.0,
+                gap_beats: &[(4, 0.5), (3, 0.25), (2, 0.25)],
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ドロップ B (ピーク)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 1.0)],
+                energy: (2, 3),
+                ..S
+            },
+        ],
+    },
+    // 型 2: サイケデリック・ジャーニー型 (約 20 %)。レイヤー C が 32 小節 (8 割) と 16 小節 (2 割) の 2 つに分ける
+    FormTemplate {
+        weight: 0.16,
+        arc: Arc::Rising,
+        secs: journey!(
+            FormSec {
+                part: Part::Verse,
+                bars: &[(16, 1.0)],
+                energy: (3, 4),
+                plays: Some(&[Kick, Bass, Fx]),
+                ..LAYER_C
+            },
+            LAYER_C
+        ),
+    },
+    FormTemplate {
+        weight: 0.04,
+        arc: Arc::Rising,
+        secs: journey!(LAYER_C),
+    },
+];

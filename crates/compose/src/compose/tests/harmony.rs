@@ -87,8 +87,16 @@ fn harmony_variety_and_clashes() {
         // docs/genres.md「テクノ」) ので、彩りは場所で決める sus / dim だけ
         // サイケデリックトランスも同じ (1 和音の持続)。フレンチハウスは同じ 2 小節のループの和音をビルドも含めて曲の最初から
         // 最後まで回す (ユーザーの仕様。docs/genres/french-house.md 11 章) ので、彩りが無くてよい
+        // 構成の雛形でドロップの直後のブレイク (sus2 の場所) が無く、ドロップの前が V で終わらないジャンルは場所が無いので 0
+        // (psytrance。docs/genres/psytrance.md 4 章)
+        let post_drop_break = g.def().form_templates.is_empty()
+            || g.def().form_templates.iter().any(|t| {
+                t.secs
+                    .windows(2)
+                    .any(|w| w[0].part == Drop && w[1].part == Break)
+            });
         let min = if matches!(g, Genre::PeakTime | Genre::Psytrance) {
-            1
+            post_drop_break as usize
         } else if g == Genre::FrenchHouse {
             0
         } else {
@@ -701,7 +709,16 @@ fn build_progressions() {
     let mut bad = vec![];
     for g in heavy_genres() {
         // グルーヴ型はビルドを使わない。漸進型はビルドが最後の山の前の 1 回だけなので、曲数を増やして同じ数ほど見る
-        let seeds = match g.def().form.shape {
+        // 雛形のジャンルは、宣言からの 1 曲あたりのビルドの数で、漸進型と同じ数ほど (150 個) 見る
+        let d = g.def();
+        let per_song = d
+            .form_templates
+            .iter()
+            .map(|t| t.weight * t.secs.iter().filter(|x| x.part == Build).count() as f64)
+            .sum::<f64>()
+            / d.form_templates.iter().map(|t| t.weight).sum::<f64>();
+        let seeds = match d.form.shape {
+            _ if !d.form_templates.is_empty() => 1..=(150.0 / per_song).ceil() as u64,
             form::Shape::Groove => continue,
             form::Shape::Progressive => 1..=150,
             _ => 1..=60,
@@ -727,7 +744,18 @@ fn build_progressions() {
             ));
         }
         // テクノは和音の停滞 (1〜2 コード) が様式なので、根音の列の種類は少なくてよい (docs/genres.md「テクノ」)
-        let min_shapes = if g == Genre::PeakTime { 15 } else { 25 };
+        // 雛形でビルドが 8 小節だけのジャンル (psytrance) は根音の列が短いので peak-time と同じ 15 (docs/genres/psytrance.md 4 章)
+        let only8 = !d.form_templates.is_empty()
+            && d.form_templates
+                .iter()
+                .flat_map(|t| t.secs)
+                .filter(|x| x.part == Build)
+                .all(|x| x.bars.iter().all(|b| b.0 == 8));
+        let min_shapes = if g == Genre::PeakTime || only8 {
+            15
+        } else {
+            25
+        };
         if kinds.len() < 5 || shapes.len() < min_shapes {
             bad.push(format!(
                 "{g:?}: 型 {} 種・根音の列 {} 種",

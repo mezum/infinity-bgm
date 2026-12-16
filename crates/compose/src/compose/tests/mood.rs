@@ -81,13 +81,24 @@ pub(super) fn mood_songs(n: u64) -> Vec<(i8, Genre, Vec<Score>)> {
     })
 }
 
-/// 低い段階の曲のスコアが高い段階の曲以上になる組の割合 (分布の重なり。0 = 完全に分かれる、0.5 = 区別できない)
+/// 低い段階の曲のスコアが高い段階の曲より高くなる組の割合 (分布の重なり。0 = 完全に分かれる、0.5 = 区別できない)。
+/// 同点の組は半分に数える (同じ分布で 0.5 になるように。1 和音の持続のジャンルは長調の曲がスコアの上限で同点に並び、
+/// 同点を重なりに数えると、上の段階の長調の曲まで「区別できない」側に入る。docs/genres/psytrance.md 4 章)
 pub(super) fn mood_overlap(lo: &[f64], hi: &[f64]) -> f64 {
     let n = lo
         .iter()
-        .map(|a| hi.iter().filter(|b| a >= *b).count())
-        .sum::<usize>();
-    n as f64 / (lo.len() * hi.len()) as f64
+        .flat_map(|a| hi.iter().map(move |b| (a, b)))
+        .map(|(a, b)| {
+            if a > b {
+                1.0
+            } else if a == b {
+                0.5
+            } else {
+                0.0
+            }
+        })
+        .sum::<f64>();
+    n / (lo.len() * hi.len()) as f64
 }
 
 /// 段階 × ジャンルの曲のスコア
