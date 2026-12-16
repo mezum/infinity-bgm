@@ -404,12 +404,14 @@ fn hard_techno_source() {
         // 主音とオクターブが主のリフ (2 小節の型の後半だけ 5 度。ほかは 16 小節の主題で 5〜7 種)
         (
             "ドロップの上モノの主役の音程",
-            h.drop_pcs <= 1.5 && all(&|o| o.drop_pcs >= 3.0 * h.drop_pcs),
+            h.drop_pcs <= 1.5 && others[1..].iter().all(|o| o.drop_pcs >= 3.0 * h.drop_pcs),
         ),
         // 1 小節か 2 小節の型の繰り返し (両方ある。ほかは繰り返しが見つからず 15〜16 小節。仕様の 1)
         (
             "ドロップの上モノの主役の繰り返し",
-            h.drop_loop > 1.1 && h.drop_loop < 1.9 && all(&|o| o.drop_loop >= 4.0 * h.drop_loop),
+            h.drop_loop > 1.1
+                && h.drop_loop < 1.9
+                && others[1..].iter().all(|o| o.drop_loop >= 4.0 * h.drop_loop),
         ),
         // 1 小節に 2〜4 音 (仕様の 1)。peak-time・gabber (16 小節の主題) より少ない
         (

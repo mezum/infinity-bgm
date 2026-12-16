@@ -131,3 +131,47 @@ fn peaktime_shape() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 本場との照合 (30 曲、同じ seed の minimal-techno・tech-house・detroit-techno と同じ指標。docs/genres/peak-time.md 1 章):
+/// ドロップの上モノの主役は 16 分を転がす 1〜2 小節のリフ (`stab_loop`)。音程は 2〜3 種 (minimal-techno の主音だけより多い)、
+/// 1 小節に 5 音以上 (minimal-techno・tech-house より多い)、4 割以上のドロップで前半 8 小節に主題が無く、長い主題は最後の
+/// ドロップの頭に残る (9 割以上の曲)。ベースは 16 分でキックの間 (キックと同じ拍は 2 割未満)、裏のオープンハット。
+/// `--nocapture` で値と旋法を出す
+#[test]
+fn peaktime_source() {
+    let n = 30;
+    let mut rows = vec![];
+    for g in [
+        Genre::PeakTime,
+        Genre::MinimalTechno,
+        Genre::TechHouse,
+        Genre::DetroitTechno,
+    ] {
+        let (m, scales) = super::minimal_techno::src_mean(g, n);
+        let last = (1..=n)
+            .filter(|&seed| {
+                super::electro_house::drop_heads(&generate(g, seed, &Options::default())).4
+            })
+            .count();
+        println!("{g:?}: {m:?}\n  最後のドロップの頭に主題 {last}/{n}、旋法 {scales:?}");
+        rows.push((m, last));
+    }
+    let ((t, last), mt, th) = (rows[0], rows[1].0, rows[2].0);
+    let checks = [
+        ("前半に主題の無いドロップ", t.no_lead / t.drops >= 0.4),
+        ("最後のドロップの頭の主題", last * 10 >= n as usize * 9),
+        ("ドロップの主役の繰り返し", t.lead_loop <= 2.0),
+        (
+            "ドロップの主役の音程",
+            (2.0..=3.0).contains(&t.lead_pcs) && t.lead_pcs > mt.lead_pcs,
+        ),
+        (
+            "ドロップの主役の音数",
+            t.lead_npb >= 5.0 && t.lead_npb > mt.lead_npb && t.lead_npb > th.lead_npb,
+        ),
+        ("ベース", t.bass_on_kick < 0.2 && t.bass_npb >= 6.0),
+        ("裏のオープンハット", t.ohat >= 0.99),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {rows:?}");
+}
