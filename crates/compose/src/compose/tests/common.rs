@@ -9,6 +9,10 @@ pub(super) const SEEDS: [u64; 5] = [1, 2, 3, 42, 20261210];
 /// hard-techno の主題の無い曲。docs/genres/hard-techno.md 13 章)
 pub(super) const ANTI_END: &[Genre] = &[Genre::Rawstyle, Genre::HardTechno];
 
+/// ドロップ (フェイクを除く) にベースのトラックを鳴らさず、低域をキックの長い尾だけで埋めるジャンル (euphoric。
+/// docs/genres/euphoric.md 11 章)。「ドロップでベースが鳴る」を前提にする検査は、ドロップではキックをベースとして扱う
+pub(super) const KICK_BASS: &[Genre] = &[Genre::Euphoric];
+
 /// 本当のドロップ (`kind: drop`、フェイクドロップを除く) ごとに、主旋律 (lead) の音があるか (4/4 の曲)
 pub(super) fn lead_drops(s: &crate::score::Score) -> Vec<bool> {
     let lead = stats::expand(s, "lead");

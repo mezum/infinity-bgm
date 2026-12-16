@@ -2,7 +2,8 @@
 //!
 //! 150 BPM 前後。主役はキック: キット `hard` (大きく掃引して長い音程の尾を残す、強く歪ませたキック) を主音に合わせ、
 //! トラックでハードクリップ (`hardclip`、非対称) と中域の持ち上げを掛ける ([`mixed`])。ベースはキックの後の拍の裏を
-//! 膨らんで切れるリバースベース (`bass_rev*`)。構成はダンス系の文法で、ヴァースを「キックとリバースベースだけの
+//! 膨らんで切れるリバースベース (`bass_rev*`) で、ミッドイントロ (ヴァース) などだけ。ドロップはベースを抜き、尾を伸ばした
+//! キックだけで低域を埋める ([`finish`]・[`drop_decay`]。docs/genres/euphoric.md 11 章)。構成はダンス系の文法で、ヴァースを「キックとリバースベースだけの
 //! ミッドイントロ」、ブレイクを静かな主題、ドロップを supersaw の主題とコードの「クライマックス」にする。
 //! クライマックスは 4 小節ごとに 2 小節目の終わりを 3 連の 8 分、4 小節目の終わりを 8 分のキックのフィルにする ([`rework`])。
 //! 最後の山のドロップは全トラックを 8 分 3 連の格子に乗せる (`climax_grid`、grid.rs)
@@ -18,8 +19,8 @@ use crate::compose::sound::{adsr, duck, fx, rave_orch, sidechain, synth};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
-use crate::score::Follow;
 use crate::score::Scale::{self, *};
+use crate::score::{Follow, Score};
 use crate::synth::{DrumKind, DrumKit, Preset};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -270,7 +271,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: Some(rework),
         arranged: None,
         mixed: Some(mixed),
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: None,
@@ -304,6 +305,16 @@ fn hardclip(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
 /// キックの尾の音程 ([`kick_pitch`])
 fn mixed(b: &mut Builder, p: &Plan) {
     kick_pitch(b, p);
+    // アンチクライマックス: 旋律 (主旋律とその重ね・アルペジオ・鍵盤・合唱) と supersaw の和音を外し、キック + スクリーチ
+    // (+ 下に敷くパッド) にする
+    let anti = anti_drops(p);
+    for t in b.tracks.iter_mut().filter(|t| {
+        t.name.starts_with("lead") || ["arp", "keys", "vox", "chords"].contains(&t.name.as_str())
+    }) {
+        t.clips.retain(|c| {
+            c.param.is_some() || !anti.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
     t.fx.push(hardclip(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
     t.fx.push(fx!(Eq {
@@ -311,6 +322,56 @@ fn mixed(b: &mut Builder, p: &Plan) {
         mid_freq: 800.0,
         mid_q: 0.8
     }));
+}
+
+/// ドロップ (フェイクを除く) はリバースベースを抜き、低域をキックの長い尾 ([`drop_decay`]) だけにする (`Hooks::finish`。
+/// ユーザーの仕様 4: リバースベースはミッドイントロだけで使う。docs/genres/euphoric.md 11 章)。強弱の後で抜く (強弱の乱数の
+/// 引き方を変えず、ほかのパートの譜面を変えない)
+fn finish(s: &mut Score, p: &Plan) {
+    let drops = real_drops(p);
+    if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "bass") {
+        t.clips.retain(|c| {
+            c.param.is_some() || !drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
+}
+
+/// 本当のドロップ (フェイクを除く) の (開始小節, 終わりの次の小節)
+fn real_drops(p: &Plan) -> Vec<(u32, u32)> {
+    p.secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .map(|s| (s.at, s.end()))
+        .collect()
+}
+
+/// アンチクライマックスにする曲の割合 (ドロップの連なりが 2 つ以上の曲の中で。ほぼ全曲が該当)。全曲の 3〜4 割 (ユーザーの仕様 2) の
+/// 中ほどになるように選んだ (300 曲で 0.35 前後。`euphoric_spec`)
+const ANTI: f64 = 0.37;
+
+/// アンチクライマックス (旋律の無い 1 回目のドロップ。ユーザーの仕様 2、docs/genres/euphoric.md 11 章) の (開始小節, 終わりの次の小節)。
+/// 本当のドロップをすぐ続くものどうしの連なり (ダブルドロップ) にまとめ、連なりが 2 つ以上の曲の一部 ([`ANTI`]、専用の乱数) で、
+/// 最初の連なりを全部アンチクライマックスにする (最後は必ずクライマックス。rawstyle の `anti_drops` と同じく連なりの中は同じ扱い)
+fn anti_drops(p: &Plan) -> Vec<(u32, u32)> {
+    let mut chains: Vec<Vec<(u32, u32)>> = vec![];
+    for d in real_drops(p) {
+        match chains.last_mut() {
+            Some(c) if c.last().unwrap().1 == d.0 => c.push(d),
+            _ => chains.push(vec![d]),
+        }
+    }
+    if chains.len() < 2 || !Rng::new(p.seed, "eu-anti").chance(ANTI) {
+        return vec![];
+    }
+    chains.swap_remove(0)
+}
+
+/// ドロップのキックの減衰の倍率 (曲ごとの減衰に掛ける。ほかのセクションは曲ごとの値のまま)。尾がベースを兼ねるので、
+/// 低域 (120 Hz 未満) が -20 dB に落ちるまで (キットのままで 195 ms = 150 BPM の 1 拍の 0.49) を 1 拍の 9 割前後まで
+/// 伸ばし、次のキックまで低域を途切れさせない (`euphoric_kick_tail`。docs/genres/euphoric.md 11 章)。テンポに反比例。
+/// アタック・歪みの性格 (キット・ハードクリップ) は変えない
+pub(crate) fn drop_decay(bpm: f64) -> f32 {
+    (1.75 * 150.0 / bpm * 100.0).round() as f32 / 100.0
 }
 
 /// キット hard のキックの尾の終点 (50 Hz。MIDI)
@@ -325,8 +386,22 @@ fn kick_tune(midi: i32) -> f32 {
 /// コードが変わる拍で動かす (尾がベースを兼ねてコード進行をなぞる。docs/genres/euphoric.md 10 章)。4 小節ごとに
 /// 1 つのオートメーション。ほかのセクションはその時のキーの主音
 fn kick_pitch(b: &mut Builder, p: &Plan) {
+    // 曲ごとの揺らぎ込みの減衰 (ドロップはその倍率。ほかのセクションはそのまま)
+    let base = b
+        .tracks
+        .iter()
+        .find(|t| t.name == "kick")
+        .and_then(|t| match &t.inst {
+            crate::score::Instrument::Drum(d) => Some(d.decay),
+            _ => None,
+        })
+        .unwrap_or(1.0);
+    let long = (base * drop_decay(p.bpm) * 100.0).round() / 100.0;
+    let anti = anti_drops(p);
     for s in &p.secs {
-        if s.part != Part::Drop || s.var == crate::compose::form::Var::Fake {
+        let real = s.part == Part::Drop && s.var != crate::compose::form::Var::Fake;
+        b.hold("kick", "decay", s.at, if real { long } else { base });
+        if !real {
             b.hold("kick", "tune", s.at, kick_tune(p.root + p.key_off(s.at)));
             continue;
         }
@@ -347,6 +422,12 @@ fn kick_pitch(b: &mut Builder, p: &Plan) {
                 }
             }
             let len = ((end - blk) * 4) as f64;
+            // アンチクライマックス: 4 小節のフレーズの最後の拍で尾を 1 オクターブ上げて次へ繋ぐ (キックの音程の変化。rawstyle と同じ)
+            if anti.contains(&(s.at, s.end())) && end - blk == 4 {
+                let v = pts[pts.len() - 1].1 + 12.0;
+                pts.retain(|x| x.0 < len - 1.0);
+                pts.push((len - 1.0, v));
+            }
             let mut text = vec![];
             for (i, &(t, v)) in pts.iter().enumerate() {
                 let next = pts.get(i + 1).map_or(len, |x| x.0);
@@ -394,11 +475,41 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
         b.put("arp", p.kit.arp, h, e - h);
         b.sweep("arp", "filter.cutoff", h, e - h, 600.0, 2500.0);
     }
+    // 短いスクリーチ (ユーザーの仕様 3。docs/genres/euphoric.md 11 章): 後半の 4 小節ごとの最後の小節 (8・16 小節の節目と
+    // その間) に、裏拍か 4 拍目の 16 分の 1 小節の型を差し込む (曲ごとに 1 つ。専用の乱数)
+    // (配置は 4 小節の格子の上: 3 小節の休みの後に型を置いた 4 小節の clip)
+    let clip = SCREECH[Rng::new(p.seed, "eu-screech").below(SCREECH.len())].0;
+    for bar in (a + n / 2..e).step_by(4).filter(|&b| b + 4 <= e) {
+        b.put("screech", clip, bar, 4);
+    }
 }
+
+/// アンチクライマックスのスクリーチの型 (2 小節。follow: root の度数)。rawstyle のアンチクライマックスの型 (`raw_scr_kick`・`raw_scr_off`) と
+/// 同じリズム: 小節の前半 1〜2 拍で鳴り (キックと同時の頭・8 分裏)、後半の 2 拍はキックだけ (4 拍目の裏の合いの手を除く)
+const ANTI_SCREECH: &[(&str, &str)] = &[
+    ("eu_scr_anti_kick", "1:8 . 1 . .:2 1:8 . 8 . .:4 .:8 8"),
+    ("eu_scr_anti_off", ".:8 1 . 1 .:2 .:8 1 . 1 .:4 .:8 8"),
+];
+
+/// ミッドイントロの短いスクリーチの型 (4 小節の最後の 1 小節。follow: root の度数、1 = 根音・8 = オクターブ上)。キックの拍を避けた裏拍の
+/// 3 発 (2 発目からオクターブ上へ) / 前半を空けて 3 拍目の 16 分裏から 2 拍の 16 分の合いの手 (次の小節の頭へ繋ぐ)。型は**憶測**
+const SCREECH: &[(&str, &str)] = &[
+    ("eu_scr_off", ".:1 .:1 .:1 .:8 1:8 .:8 8:8 .:8 8:8 .:4"),
+    ("eu_scr_332", ".:1 .:1 .:1 .:2 .:16 1:16 . 1 . . 8 ."),
+];
 
 /// クライマックス: supersaw のコードを頭から、アルペジオは後半から (山のブロックがあればそこ。最後は頭から)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let (a, n, e) = (s.at, s.bars, s.end());
+    if anti_drops(p).contains(&(a, e)) {
+        // アンチクライマックス: 和音・アルペジオを置かず、キックと掛け合うスクリーチ (曲ごとの 2 小節の型。専用の乱数)。
+        // 主旋律などは `mixed` で外す。パッド (pad・pad2) は残し、pad はクライマックスより少し閉じて敷く (広がりを保つ。パッドを
+        // 外すと共通の検査 `stereo_width_and_mono` の S/M が足りなかった。docs/genres/euphoric.md 11.5)
+        let i = Rng::new(p.seed, "eu-anti-screech").below(ANTI_SCREECH.len());
+        b.put("screech", ANTI_SCREECH[i].0, a, n);
+        b.hold("pad", "filter.cutoff", a, 2500.0);
+        return;
+    }
     b.put("chords", p.kit.chords, a, n);
     // 山のブロックが頭ならパッドは開いたまま (climax_block)
     if climax != Some(a) {
@@ -471,7 +582,9 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             }),
             hall(0.3),
             duck("kick", 0.6, 0.6),
-            fx!(Width { amount: 1.3 }),
+            // 1.3 → 2.0 (pad2 は 1.6 → 2.2): ドロップの低域をキックの長い尾 (中央) だけにしたら全体の広がり (S/M) が
+            // 下がった (共通の検査 `stereo_width_and_mono`。docs/genres/euphoric.md 11 章)
+            fx!(Width { amount: 2.0 }),
         ],
         (Follow::ChordNear, 0),
     );
@@ -489,7 +602,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 high_freq: 9000.0
             }),
             duck("kick", 0.4, 0.6),
-            fx!(Width { amount: 1.6 }),
+            fx!(Width { amount: 2.2 }),
         ],
         (Follow::ChordNear, 1),
     );
@@ -643,7 +756,59 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    for &(name, text) in PATTERNS {
+    // スクリーチ (ミッドイントロの短い差し込み): rawstyle と同じ音色の定義 (`Preset::HardScreech`。頭のピッチの落ち = ピッチベンドと
+    // 速い揺れ = LFO でうねる金属的な音)。落ちを 1 オクターブに深め、揺れを大きく (rawstyle のアンチクライマックスのスクリーチと同じ値)。
+    // 音量は控えめ・左右に跳ねるディレイ。専用の乱数
+    let mut sc = crate::synth::Preset::base(Some(Preset::HardScreech));
+    sc.preset = Some(Preset::HardScreech);
+    let mut sr = Rng::new(p.seed, "eu-screech-sound");
+    sc.filter.cutoff = (1600.0 + 800.0 * sr.f()).round() as f32;
+    sc.filter.reso = (0.6 + 0.15 * sr.f()) as f32;
+    sc.env2.decay = 0.25;
+    for m in sc.mods.iter_mut() {
+        match (m.src, m.dst) {
+            (crate::synth::ModSrc::Env2, crate::synth::ModDst::Pitch) => m.depth = 12.0,
+            (crate::synth::ModSrc::Lfo1, crate::synth::ModDst::Pitch) => m.depth = 0.6,
+            _ => {}
+        }
+    }
+    // アンチクライマックスのある曲は、1 回目のドロップに広いパッド・和音・重ねが無いので、スクリーチを広げる (rawstyle の
+    // クライマックスなしの曲と同じ値。共通の検査 `stereo_width_and_mono` の S/M。docs/genres/euphoric.md 11.5)
+    let anti = !anti_drops(p).is_empty();
+    if anti {
+        sc.spread = 0.8;
+    }
+    let (dmix, dfb, width) = if anti {
+        (0.5, 0.5, 2.0)
+    } else {
+        (0.28, 0.4, 1.6)
+    };
+    b.track(
+        "screech",
+        crate::score::Instrument::Synth(sc),
+        0.16,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 300.0,
+                mid2: 2.0,
+                mid2_freq: 2500.0
+            }),
+            hardclip(3.5, 0.55, 0.05),
+            fx!(Eq { lp: 12000.0 }),
+            sidechain(5.0, 4.0, 2.0, 150.0),
+            fx!(Delay {
+                time: 0.75,
+                feedback: dfb,
+                mix: dmix,
+                lowcut: 500.0
+            }),
+            fx!(Width { amount: width }),
+        ],
+        (Follow::Root, lo),
+    );
+
+    for &(name, text) in PATTERNS.iter().chain(SCREECH).chain(ANTI_SCREECH) {
         b.notes(name, text);
     }
 }

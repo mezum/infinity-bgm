@@ -387,7 +387,7 @@ fn raw_metrics(s: &crate::score::Score) -> Raw {
 }
 
 /// 本場との照合 (30 曲、同じ seed の euphoric と。docs/genres/rawstyle.md 10 章・11 章): 本当のドロップの 4 割以上が主旋律の無い
-/// アンチクライマックス (euphoric は 0)、ドロップで旋律の鳴る小節が euphoric の 0.6 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
+/// アンチクライマックス (euphoric は 1/4 以下。docs/genres/euphoric.md 11 章)、ドロップで旋律の鳴る小節が euphoric の 0.6 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
 /// ドロップの全小節でスクリーチが鳴り、キックのロールが 1 曲に 2 小節以上。`--nocapture` で値と旋法の分布を出す
 #[test]
 fn rawstyle_source() {
@@ -432,7 +432,7 @@ fn rawstyle_source() {
     let checks = [
         (
             "アンチクライマックスの割合",
-            r.anti / r.drops >= 0.4 && e.anti == 0.0,
+            r.anti / r.drops >= 0.4 && e.anti / e.drops <= 0.25,
         ),
         ("ドロップの旋律の小節", r.drop_mel <= e.drop_mel * 0.6),
         ("曲全体の旋律の小節", r.song_mel <= e.song_mel * 0.8),
