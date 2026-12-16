@@ -17,8 +17,8 @@ use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
-use crate::score::Follow;
 use crate::score::Scale::{self, *};
+use crate::score::{Follow, SectionKind};
 use crate::synth::{DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -225,8 +225,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         ghost: true,
         // キット 808 の変種の相性: キック 2 とスネア 2 は、キックの尾にスネアが重なって peak が上がる (`drum_var_combos`。acid-house と同じ組)
         drum_clash: &[((0, 2), (2, 2))],
-        // リードは 2〜3 声 (3 度・6 度下のハモリ)
-        lead_harm: Some(&[-2, -5, -3]),
         vary: VaryDef {
             keep_bass: false,
             keep_env: &[],
@@ -268,27 +266,38 @@ pub(super) const DEF: GenreDef = GenreDef {
     ..GenreDef::DEFAULT
 };
 
-/// ドロップのフック: 小節の前半 (1〜2 拍目) に短い音の「呼びかけ」、後半は休んでブラスのスタブ (`tr_stab*`) が
-/// 「答える」(コールアンドレスポンス。音数を少なく、休符で間を空ける。docs/genres/trap.md 10 章)。句末だけ少し伸ばす。
+/// ドロップのフック: 2 小節の掛け合い (コールアンドレスポンス。ユーザーの仕様 docs/genres/trap.md 11 章の 2)。1 小節目でリードが
+/// 呼びかけ (休符で間を空けた 3〜5 音)、2 小節目は頭の 1 拍で着地して休み、ブラスのスタブ (`tr_stab*`) が残りで答える。
 /// 輪郭は下がる形・波を多めに (暗い)
 pub(crate) static TR: Style = Style {
     cells: &[
-        "x-x-..x-........",
-        "x--x--x-........",
-        "x-.x.x-.........",
-        "..x-x-.x........",
-        "x-x.x-x-........",
+        "x-x-..x-..x-x-..",
+        "x--x--x-..x-x-..",
+        "x-.x.x-...x-x-..",
+        "..x-x-.x..x-x-..",
+        "x-x.x-....x-x-..",
         "x--x..x-x-......",
-        "x.x.x-..........",
-        ".x-x-x..........",
+        "x.x.x-....x-x-..",
+        ".x-x-x....x-x-..",
         "x--.x--.x-......",
-        "..x--x-x........",
-        "x-x--x..........",
-        "x---x-x.........",
+        "..x--x-x..x-....",
+        "x-x--x....x-x-..",
+        "x---x-x...x-....",
     ],
-    tails: &["x--x----........", "x-.x-----.......", "x-------........"],
+    // 2 小節目 (答えの小節): 頭の 1 拍で着地して休む
+    // (種類を多めに: 答えの小節は小節の半分を占めるので、同じ型ばかりだと 1 曲のリズムが単調になる。`melody_quality`)
+    tails: &[
+        "x---............",
+        "x-..............",
+        "x-x-............",
+        "x--x............",
+        "x.x-............",
+        ".x--............",
+        "..x-............",
+        "x.x.x...........",
+    ],
     ends: &[],
-    notes: (2, 4),
+    notes: (3, 5),
     // 呼びかけは前半に寄るので、2 拍目の頭も強拍に (和音の音にする)
     strong: &[0, 4, 8],
     max_leap: 7,
@@ -296,10 +305,10 @@ pub(crate) static TR: Style = Style {
     hi: 7,
     p_app: 0.1,
     p_skip: 0.2,
-    p_repeat: 0.2,
+    p_repeat: 0.1,
     max_run: 2,
     mutate: 0.55,
-    bars: 1,
+    bars: 2,
     pickup: 0.55,
     pickup_unit: 1,
     pickup_lens: &[(2, 0.5), (4, 0.5)],
@@ -311,11 +320,12 @@ pub(crate) static TR: Style = Style {
         Contour::Valley,
     ],
     climax: (0.4, 0.75),
-    // 4 小節ごとに対比と句末 (フックの反復だけにしない。リズムの種類を保つ)
+    // 2 小節の掛け合いを 4 つ (8 小節)。対比と句末を混ぜる (フックの反復だけにしない。リズムの種類を保つ)
+    // (同じモチーフの反復は頭の 1 回だけ: 答えの小節が半分を占めるので、反復を増やすと 1 曲のリズムの種類が足りなくなる)
     forms: &[
-        &[Same, Contrast, Same, Tail, Same, Contrast, Hook, Tail],
-        &[Same, Hook, Contrast, Tail, Same, Fake, Contrast, Tail],
-        &[Same, Contrast, Fake, Contrast, Same, Hook, Contrast, Tail],
+        &[Same, Contrast, Fake, Tail],
+        &[Same, Fake, Contrast, Tail],
+        &[Same, Contrast, Contrast, Tail],
     ],
     figures: &[
         (Figure::Line, 0.4),
@@ -351,9 +361,12 @@ const TRAP_ROLLS: &[(&str, &str)] = &[
     ),
 ];
 
-/// [`hat_rolls`] が置かなかったハーフタイムの区間の小節 (セクションの 3・5・7… 小節目) に確率 `p` で [`TRAP_ROLLS`] を置く。
-/// 展開直前のリズム変化・キメ・セクションの最後の小節には置かない。乱数は専用の系列
-fn more_rolls(b: &mut Builder, p: &Plan, prob: f64) {
+/// 足すロールの確率 (ふつう, 2 回目以降のドロップ)。2 回目以降のドロップはハットを細かくする (11 章の 3。値は憶測)
+const MORE_ROLLS: (f64, f64) = (0.5, 0.9);
+
+/// [`hat_rolls`] が置かなかったハーフタイムの区間の小節 (セクションの 3・5・7… 小節目) に確率 [`MORE_ROLLS`] で
+/// [`TRAP_ROLLS`] を置く。展開直前のリズム変化・キメ・セクションの最後の小節には置かない。乱数は専用の系列
+fn more_rolls(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "trap-roll");
     for &(name, text) in TRAP_ROLLS {
         b.notes(name, text);
@@ -368,6 +381,11 @@ fn more_rolls(b: &mut Builder, p: &Plan, prob: f64) {
         .collect();
     let bases: Vec<&str> = HAT_BASES.iter().map(|x| x.0).collect();
     for s in &p.secs {
+        let prob = if later_drop(p, s) {
+            MORE_ROLLS.1
+        } else {
+            MORE_ROLLS.0
+        };
         for bar in (s.at + 2..s.end() - 1).step_by(2) {
             if skip.contains(&bar) || p.kime == Some(bar) || !rng.chance(prob) {
                 continue;
@@ -379,35 +397,71 @@ fn more_rolls(b: &mut Builder, p: &Plan, prob: f64) {
     }
 }
 
-/// ドロップの 808 (キックの型ごと): (キックの型, 通常の小節, 4 小節目の句末)。
-/// 808 はキックと同じ拍で鳴らし (キックとベースが 1 つのパート)、次の打点まで伸ばす。スライドは句末 (4 小節目の
-/// 最後の 1〜2 拍) だけで、行き先はオクターブ上か 5 度上 (docs/genres/trap.md 10 章 [T3][T4][T5][T6])。
-/// 句末の `{}` に行き先の度数が入る
-const DROP_808: &[(&str, &str, &str)] = &[
+/// ドロップの 808 (キックの型ごと): (キックの型, 通常の小節, 2 回目以降のドロップの通常の小節, スライドの小節)。
+/// 808 はキックと同じ拍で鳴らし (キックとベースが 1 つのパート)、次の打点まで伸ばす (docs/genres/trap.md 10 章 [T3][T4][T5][T6])。
+/// 2 回目以降のドロップは 2 打目をオクターブ上に跳ねさせる (打点は同じ。11 章の 3 の、808 の型を込み入らせる点、[T2] の
+/// オクターブの跳ね)。スライドの小節は最後の 1〜2 拍で `{}` (行き先の度数) へ滑る
+const DROP_808: &[(&str, &str, &str, &str)] = &[
     // キック 1 拍目・3 拍目の裏
-    ("dub_kick", "1:2~ 1:8 1:4.", "1:2~ 1:8 1:8~ {}:4"),
+    (
+        "dub_kick",
+        "1:2~ 1:8 1:4.",
+        "1:2~ 1:8 8:4.",
+        "1:2~ 1:8 1:8~ {}:4",
+    ),
     // キック 1 拍目・4 拍目の裏
-    ("dub_kick4", "1:2.~ 1:8 1:8", "1:2.~ {}:8 {}:8"),
+    (
+        "dub_kick4",
+        "1:2.~ 1:8 1:8",
+        "1:2.~ 1:8 8:8",
+        "1:2.~ {}:8 {}:8",
+    ),
     // キック 1 拍目・2 拍目の裏
-    ("tr_kick", "1:4. 1:2~ 1:8", "1:4. 1:4.~ {}:4"),
+    (
+        "tr_kick",
+        "1:4. 1:2~ 1:8",
+        "1:4. 8:2~ 8:8",
+        "1:4. 1:4.~ {}:4",
+    ),
     // キック 1 拍目・1 拍目の 4 つ目の 16 分・3 拍目の裏
     (
         "tr_kick2",
         "1:8. 1:4~ 1:8. 1:4.",
+        "1:8. 8:4~ 8:8. 1:4.",
         "1:8. 1:4~ 1:8. 1:8~ {}:4",
     ),
 ];
-/// 句末のスライドの行き先 (度数): オクターブ上 / 5 度上
-const SLIDE_TO: &[(&str, f64)] = &[("8", 0.65), ("5", 0.35)];
+/// ダブルタイムの小節 (キックは 4 つ打ち) の 808: 1・3 拍目のキックで打つ
+const FOUR_808: (&str, &str, &str, &str) = ("four", "1:2 1:2", "1:2 1:2", "1:2 1:4~ {}:4");
+/// スライドの行き先 (度数, clip の名前の接尾辞): オクターブ上 / 5 度上 (アタック・次への跳躍) / 下の 5 度 (4 度下へ
+/// 落ちる。重さの着地。ユーザーの仕様 docs/genres/trap.md 11 章の 1)
+const SLIDE_TO: &[((&str, &str), f64)] = &[
+    (("8", "to8"), 0.4),
+    (("5", "to5"), 0.25),
+    (("5,", "dn5"), 0.35),
+];
+/// 句の途中 (4 小節の 2・3 小節目のどちらか) にもスライドを置く確率 (句ごと。句末だけに固定すると予測できすぎる。
+/// 11 章の 1。値は憶測)
+const SLIDE_MID: f64 = 0.35;
 /// ヴァース・ブレイク (と、キックの型が読めないとき) の 808: 全音符で伸ばし、句末だけスライド
-const CALM_808: (&str, &str, &str) = ("hold", "1:1", "1:2.~ {}:4");
+const CALM_808: (&str, &str, &str, &str) = ("hold", "1:1", "1:1", "1:2.~ {}:4");
+
+/// ドロップ (譜面の種類がドロップ。リフを含み、フェイクドロップを除く)
+fn real_drop(s: &Sec) -> bool {
+    s.kind() == SectionKind::Drop && s.var != crate::compose::form::Var::Fake
+}
+
+/// 2 回目以降のドロップ ([`real_drop`] の 2 つ目から)
+fn later_drop(p: &Plan, s: &Sec) -> bool {
+    real_drop(s) && p.secs.iter().any(|x| real_drop(x) && x.at < s.at)
+}
 
 /// ハーフタイムの区間 (ドロップ・ヴァース・ブレイク・落ちサビ。4 つ打ちのまま残す区間以外) のベースを 808 にする。
-/// ドロップはキックの型に合わせた型 ([`DROP_808`]) を 3 小節、4 小節目 (句末) だけスライドで次へ渡す型。ほかは
-/// [`CALM_808`] (同じく句末だけスライド)。セットアップの直後のセクションは最初の 4 小節を組んだ型のまま (セットアップの
-/// ベースが予告した型を頭で保つ。`setup_bass_leads_into_next`)。[`half_time`] の後に呼ぶ (キックの型を読む)。
-/// 乱数は専用の系列
-fn bass_808(b: &mut Builder, p: &Plan) {
+/// ドロップはキックの型に合わせた型 ([`DROP_808`])、ダブルタイムの小節 (`double`) は [`FOUR_808`]、ほかは [`CALM_808`]。
+/// 4 小節目 (句末) と、確率で句の途中の 1 小節はスライドで次へ渡す型。セットアップの直後のセクションは最初の 4 小節を
+/// 組んだ型のまま (セットアップのベースが予告した型を頭で保つ。`setup_bass_leads_into_next`)。[`half_time`] の後に呼ぶ
+/// (キックの型を読む)。乱数は専用の系列
+fn bass_808(b: &mut Builder, p: &Plan, double: &[u32]) {
     let kick = b
         .tracks
         .iter()
@@ -424,19 +478,87 @@ fn bass_808(b: &mut Builder, p: &Plan) {
             continue;
         }
         let drop = matches!(s.part, Part::Drop | Part::Riff);
-        let (k, main, turn) = kick.filter(|_| drop).unwrap_or(CALM_808);
-        let to = *Rng::new(p.seed, &format!("trap-slide{}", s.at)).weighted(SLIDE_TO);
-        let pat = b.notes(&format!("tr808_{k}"), main);
-        let turn = b.notes(&format!("tr808_{k}_to{to}"), &turn.replace("{}", to));
+        let later = later_drop(p, s);
         let from = if i == 1 && after_setup {
             s.at + 4
         } else {
             s.at
         };
-        // 4 小節ごとの句末 (セクションの 4・8・12… 小節目) だけスライドの型
-        for bar in from..s.end() {
-            let clip = if (bar - s.at) % 4 == 3 { &turn } else { &pat };
-            b.replace_bar("bass", bar, clip, &["bass_sus", "bass_dot4", "bass_wob"]);
+        // 4 小節ごとの句末 (セクションの 4・8・12… 小節目) はスライドの型。句の途中 (2・3 小節目) にも確率で 1 回。
+        // 行き先は 1 回ごと (乱数は句ごとの専用の系列)
+        for ph in (s.at..s.end()).step_by(4) {
+            let mut rng = Rng::new(p.seed, &format!("trap-slide{ph}"));
+            let end = *rng.weighted(SLIDE_TO);
+            let mid = rng
+                .chance(SLIDE_MID)
+                .then(|| (ph + 1 + rng.below(2) as u32, *rng.weighted(SLIDE_TO)));
+            for bar in ph.max(from)..(ph + 4).min(s.end()) {
+                let (k, main, main2, turn) = if double.contains(&bar) {
+                    FOUR_808
+                } else {
+                    kick.filter(|_| drop).unwrap_or(CALM_808)
+                };
+                let to = match mid {
+                    _ if bar - ph == 3 => Some(end),
+                    Some((m, to)) if m == bar => Some(to),
+                    _ => None,
+                };
+                let clip = match to {
+                    Some((to, name)) => {
+                        b.notes(&format!("tr808_{k}_{name}"), &turn.replace("{}", to))
+                    }
+                    None if later => b.notes(&format!("tr808_{k}_b"), main2),
+                    None => b.notes(&format!("tr808_{k}"), main),
+                };
+                b.replace_bar("bass", bar, &clip, &["bass_sus", "bass_dot4", "bass_wob"]);
+            }
+        }
+    }
+}
+
+/// ドロップの後半をダブルタイムにする確率 (最初のドロップ, 2 回目以降)。11 章の 4 (割合は回答でも分からないとされる。値は憶測)
+const DOUBLE: (f64, f64) = (0.2, 0.6);
+
+/// ダブルタイムにする小節: ドロップごとに確率 [`DOUBLE`] で、最後の 4 小節か (16 小節以上なら半々で) 最後の 8 小節。
+/// 乱数はドロップごとの専用の系列
+fn double_bars(p: &Plan) -> Vec<u32> {
+    let mut v = vec![];
+    for s in p.secs.iter().filter(|s| real_drop(s)) {
+        let mut rng = Rng::new(p.seed, &format!("trap-double{}", s.at));
+        let prob = if later_drop(p, s) { DOUBLE.1 } else { DOUBLE.0 };
+        if s.bars < 8 || !rng.chance(prob) {
+            continue;
+        }
+        let n = if s.bars >= 16 && rng.chance(0.5) {
+            8
+        } else {
+            4
+        };
+        v.extend(s.end() - n..s.end());
+    }
+    v
+}
+
+/// ダブルタイムの小節 (`double`) のドラムを、ハーフタイムから 4 つ打ち・2 拍目と 4 拍目のクラップ・16 分のハット・裏の
+/// オープンハットに戻す。展開直前のリズム変化 (`acc_*`) の小節は触らない (差し替え元の型だけを置き換える)。
+/// ハットのロールの後に呼ぶ
+fn double_time(b: &mut Builder, double: &[u32], kicks: &[&str]) {
+    let hats: Vec<&str> = HAT_BASES
+        .iter()
+        .chain(super::future_bass::HAT_ROLLS)
+        .chain(TRAP_ROLLS)
+        .map(|x| x.0)
+        .collect();
+    for &bar in double {
+        for (track, to, from) in [
+            ("kick", "four", kicks),
+            ("kick_sc", "four", kicks),
+            ("clap", "backbeat", &["on3"][..]),
+            ("snare", "backbeat", &["on3"]),
+            ("ohat", "offbeat", &["dub_ohat"]),
+            ("hat", "sixteenths", &hats),
+        ] {
+            b.replace_bar(track, bar, to, from);
         }
     }
 }
@@ -456,15 +578,13 @@ fn rework(b: &mut Builder, p: &Plan) {
             d.decay = KICK_DECAY;
         }
     }
-    half_time(
-        b,
-        p,
-        &["dub_kick", "dub_kick4", "tr_kick", "tr_kick2"],
-        "trap-kick",
-    );
-    bass_808(b, p);
+    const KICKS: &[&str] = &["dub_kick", "dub_kick4", "tr_kick", "tr_kick2"];
+    half_time(b, p, KICKS, "trap-kick");
+    let double = double_bars(p);
+    bass_808(b, p, &double);
     hat_rolls(b, p, 0.9, "trap-hat");
-    more_rolls(b, p, 0.5);
+    more_rolls(b, p);
+    double_time(b, &double, KICKS);
 }
 
 /// ヴァース (`Hooks::verse`): 暗いパッドを敷き、スタブは後半から (8 小節のヴァースは頭から)。閉じ気味
@@ -487,7 +607,21 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     b.put("chords", p.kit.chords, a, n);
     b.hold("chords", "filter.cutoff", a, 4000.0);
     b.put("arp", p.kit.arp, a, n);
+    // リードのグライド: 4 小節の句の終わりの掛け合い (3・4 小節目) だけ。毎音にはかけない (音がぼやける)。
+    // オートメーションは 4 小節の格子の頭に置く (`four_bar_grid`)。セクションの後は 0 に戻す
+    let c = b.env(
+        "trap_glide",
+        &format!("0=0 8=0 8={LEAD_GLIDE} 16={LEAD_GLIDE}"),
+        false,
+    );
+    for ph in (a..s.end()).step_by(4) {
+        b.auto("lead", &c, ph, "glide");
+    }
+    b.hold("lead", "glide", s.end(), 0.0);
 }
+
+/// 句の終わりのリードのグライドの時間 (秒。[T5] の 50〜80 ms の中ほど)
+const LEAD_GLIDE: f32 = 0.07;
 
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
@@ -634,7 +768,9 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Chord, 0),
     );
 
-    // リード (フック): ブラス / ベル / デチューンした saw (曲ごと)。頭で音程を上から落とす「ザップ」。2〜3 声 (ハモリ)
+    // リード (フック): ブラス / ベル / デチューンした saw (曲ごと)。頭で音程を上から落とす「ザップ」。
+    // モノ (1 声): 続けて弾く音の間をグライドで滑らせる (グライドの時間は `drop` が句末の小節だけ入れる。ユーザーの仕様
+    // docs/genres/trap.md 11 章の 5)。モノなのでハモリは付かない (共通の `harmonize` はボイス 1 のリードを和音にしない)
     let (lead_p, lead_g) = *alt.pick(&[
         (Preset::SynthBrass, 0.9),
         (Preset::FmBell, 1.3),
@@ -643,7 +779,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     b.track(
         "lead",
         synth(Some(lead_p), |s| {
-            s.voices = 3;
+            s.voices = 1;
             adsr(s, 0.004, 0.3, 0.5, 0.18);
             s.env2 = EnvParams {
                 attack: 0.001,
@@ -758,11 +894,21 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
 /// 808 (follow: root)・スタブ (follow: chord)・キックの型。808 の `~` は違う高さへのタイ (モノのグライドで滑る)
 const PATTERNS: &[(&str, &str)] = &[
-    // ブラスのスタブ (リードの呼びかけに後半で答える。3 拍目のクラップは避ける): 3 拍目の裏と 4 拍目の裏 /
-    // 3 拍目の 4 つ目の 16 分と 4 拍目の裏 / 4 拍目と 4 拍目の裏
-    ("tr_stab", ".:2 .:8 [1 3 5]:8 .:8 [1 3 5]:8"),
-    ("tr_stab2", ".:2 .:8. [1 3 5]:8. [1 3 5]:8"),
-    ("tr_stab3", ".:2. [1 3 5]:8 [1 3 5]:8"),
+    // ブラスのスタブ (2 小節。1 小節目はリードの呼びかけの間は休み、2 小節目の 2 拍目からリードの着地に答えて連打して締める。
+    // 3 拍目のクラップは避ける): 2 拍目・その裏・3 拍目の裏・4 拍目・その裏 / 2 拍目・2 拍目の 4 つ目の 16 分・3 拍目の裏・
+    // 4 拍目・その裏 / 2 拍目の裏・3 拍目の裏・4 拍目・その 16 分後・4 拍目の裏
+    (
+        "tr_stab",
+        ".:1 .:4 [1 3 5]:8 [1 3 5]:8 .:8 [1 3 5]:8 [1 3 5]:8 [1 3 5]:8",
+    ),
+    (
+        "tr_stab2",
+        ".:1 .:4 [1 3 5]:8. [1 3 5]:8. [1 3 5]:8 [1 3 5]:8 [1 3 5]:8",
+    ),
+    (
+        "tr_stab3",
+        ".:1 .:4. [1 3 5]:8 .:8 [1 3 5]:8 [1 3 5]:16 [1 3 5]:16 [1 3 5]:8",
+    ),
     // ハーフタイムのキック: 1 拍目 + 2 拍目の裏 / 1 拍目 + 1 拍目の 4 つ目の 16 分 + 3 拍目の裏
     ("tr_kick", "x:16 . . . . . x@80 . . . . . . . . ."),
     ("tr_kick2", "x:16 . . x@75 . . . . . . x@85 . . . . ."),
