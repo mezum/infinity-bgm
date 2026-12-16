@@ -461,4 +461,4 @@ uk-hardcore (裏拍のベース 0.46・旋律の無い区間 0) と分かれて�
 - `gabber_loudness` (peak −1.3 dBFS 以上): 最後のドロップの 16 分を最後の 4 小節だけにする型で seed 2 の peak が −1.52 dBFS に下がった。
   その型をやめた (13.2)。
 - `gabber_source` の「裏拍のベース」: main の uk-hardcore (仕様 2 通目でリバースベース風を 1〜2 割に) を取り込むと uk-hardcore が 0.14 になり、
-  「rawstyle・uk-hardcore は 0.3 以上」に当たった。uk-hardcore を比べる相手から外した (rawstyle とは比べたまま)。
+  「rawstyle・uk-hardcore は 0.3 以上」に当たった。main 側の直し (uk-hardcore とは大小だけ比べる) と同じ趣旨なので、マージでそちらを採った。
