@@ -325,12 +325,15 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }));
     kick_pitch(b, p, KIT_END_MIDI, "gb_tune");
     climax_layer(b, p);
-    for (a, z) in bare_heads(p) {
+    let bare = bare_heads(p);
+    let mut entry = Rng::new(p.seed, "gabber-entry");
+    for &(a, z) in &bare {
         strip(b, a, z);
         // リフが戻る直前の 4 小節にノイズのライザー (声ネタの代わりの FX。声は作らない)
         let r = b.notes("riser4", "x:15b");
         b.put("riser", &r, z - 4, 1);
         b.sweep("riser", "fx.phaser.freq", z - 4, 4, 400.0, 6000.0);
+        entry_cue(b, z, &mut entry);
     }
     // ブレイク: パッドと環境音 (落ちるノイズ) が中心で、旋律 (鍵盤の主題) は最後の 4 小節だけ (リフの予兆)
     for s in p
@@ -340,7 +343,52 @@ fn mixed(b: &mut Builder, p: &Plan) {
     {
         strip(b, s.at, s.end() - 4);
     }
-    drop_hats(b, p);
+    drop_hats(b, p, &bare);
+}
+
+/// リフが戻る小節 `z` の直前の合図 (ユーザーの仕様 2026-12-16 夜の 1。ライザーと併用): 直前の 1〜2 拍のキック抜き、
+/// 1 小節前の低い予告音 (リフの音色でコードの根音 → オクターブか 5 度の 2 音、3・4 拍目)、または両方。キックを抜く拍も
+/// ライザー・ハット・ベースは鳴るので全体は無音にならない。割合は憶測。乱数は専用の系列 (ドロップごとに必ず 3 回引く)
+fn entry_cue(b: &mut Builder, z: u32, rng: &mut Rng) {
+    let (k, gap2, fifth) = (rng.f(), rng.chance(0.5), rng.chance(0.5));
+    let (kick, mut tease) = (k < 0.65, k >= 0.35);
+    if kick {
+        let gap = if gap2 {
+            b.notes("gb_kick_gap2", "x:4 x .:2")
+        } else {
+            b.notes("gb_kick_gap1", "x:4 x x .:4")
+        };
+        // 4 つ打ちでない小節 (アクセントなど) は抜かずに予告音へ
+        tease |= !b.replace_bar("kick", z - 1, &gap, &["four", "gb_kick_8"]);
+    }
+    if tease {
+        let c = if fifth {
+            b.notes("gb_tease5", ".:2 1:8 .:8 5:8 .:8")
+        } else {
+            b.notes("gb_tease8", ".:2 1:8 .:8 8:8 .:8")
+        };
+        let lo = b.defaults.get("lead").map_or(0, |d| d.1);
+        b.place(
+            "lead",
+            crate::score::Placement {
+                clip: c,
+                at: crate::score::Pos::bar(z - 1),
+                loops: 1,
+                transpose: 0,
+                octave: lo - 1,
+                follow: Follow::Chord,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead") {
+            t.clips.sort_by(|x, y| {
+                (x.at.bar, x.at.beat)
+                    .partial_cmp(&(y.at.bar, y.at.beat))
+                    .unwrap()
+            });
+        }
+    }
 }
 
 /// 旋律のトラック (ドロップの頭の旋律の無い区間・ブレイクの前半で外す)
@@ -404,10 +452,14 @@ fn strip(b: &mut Builder, from: u32, to: u32) {
     }
 }
 
-/// ドロップのハットとライド: ハットは 8 分 (共通の編曲の 16 分を差し替える)、最後のドロップの後半だけ盛り上げの 16 分
-/// (16 分の裏は弱く。BPM が高いので詰まらないように)。ライドの 8 分 (裏を強く) は最後のドロップの全体と、ほかの 16 小節以上の
-/// ドロップの後半 (ユーザーの仕様 2026-12-16 の 5。置く場所は仮)
-fn drop_hats(b: &mut Builder, p: &Plan) {
+/// ドロップのハットとライド: ハットは 8 分 (共通の編曲の 16 分を差し替える)、盛り上げの 16 分 (16 分の裏は弱く。BPM が高いので
+/// 詰まらないように) とライドの 8 分 (裏を強く) の入る所はドロップごとに引く (ユーザーの仕様 2026-12-16 夜の 2。割合は憶測):
+/// - ライド: 頭に旋律の無い区間 (`bare`) があればリフと同時に入る (ハットの密度がリフと一緒に上がる。仕様の 1)。ほかは
+///   最後のドロップは頭から 6 割・後半から 4 割、2 回目以降のドロップは頭から 5 割・残りは 16 小節以上なら後半から、1 回目は後半から
+/// - 16 分: 最後のドロップの終盤の 8 小節 6 割・最後の 4 小節だけ 4 割。最後でない 2 回目以降の 16 小節以上のドロップの 3 割で終盤の 8 小節
+/// 乱数は専用の系列 `gabber-hats` (ドロップごとに必ず 2 回引く)
+fn drop_hats(b: &mut Builder, p: &Plan, bare: &[(u32, u32)]) {
+    let mut rng = Rng::new(p.seed, "gabber-hats");
     let h16 = b.notes(
         "gb_hat16",
         "x:16 x@45 x x@45 x x@45 x x@45 x x@45 x x@45 x x@45 x x@45",
@@ -422,7 +474,28 @@ fn drop_hats(b: &mut Builder, p: &Plan) {
     let is_hat = |c: &str| {
         c == "sixteenths" || super::HAT8.contains(&c) || crate::compose::rhythm::HAT16.contains(&c)
     };
-    for &(a, e) in &real {
+    for (i, &(a, e)) in real.iter().enumerate() {
+        let (x, y) = (rng.f(), rng.f());
+        let is_last = Some(a) == last;
+        let mid = a + (e - a) / 2;
+        let h = if is_last {
+            if x < 0.6 { e - 8.min(e - a) } else { e - 4.min(e - a) }
+        } else if i > 0 && e - a >= 16 && x < 0.3 {
+            e - 8
+        } else {
+            e
+        };
+        let r = if let Some(&(_, z)) = bare.iter().find(|q| q.0 == a) {
+            z
+        } else if is_last {
+            if y < 0.6 { a } else { mid }
+        } else if i > 0 && y < 0.5 {
+            a
+        } else if e - a >= 16 {
+            mid
+        } else {
+            e
+        };
         // 差し替える刻みが覆っていた小節
         let mut covered = std::collections::BTreeSet::new();
         let clips = &b.clips;
@@ -436,17 +509,9 @@ fn drop_hats(b: &mut Builder, p: &Plan) {
                 !hit
             });
         }
-        let h = if Some(a) == last { a + (e - a) / 2 } else { e };
         for bar in covered {
             b.put("hat", if bar < h { "eighths" } else { &h16 }, bar, 1);
         }
-        let r = if Some(a) == last {
-            a
-        } else if e - a >= 16 {
-            a + (e - a) / 2
-        } else {
-            e
-        };
         b.put("ride", "ride_eighths", r, e - r);
     }
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "hat") {
