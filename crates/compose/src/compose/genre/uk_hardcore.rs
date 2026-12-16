@@ -278,6 +278,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     ..GenreDef::DEFAULT
 };
 
+/// ブレイクの鍵盤を FM のピアノ (エレピ / ベル) にする曲の割合 (12 章の仕様ではピアノありを 2〜3 割)
+const PIANO: f64 = 0.25;
+
 /// キックのハードクリップ (drive, ceiling, bias): rawstyle (3.0, 0.5, 0.1) より少し強く、gabber (4.0, 0.5, 0.08) より弱い
 const KICK_CLIP: (f32, f32, f32) = (3.5, 0.5, 0.08);
 
@@ -586,23 +589,36 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // 鍵盤 (ブレイクの主題の提示): 柔らかいスーパーソー / ストリングスのレガート (ピアノは使わない)
-    let keys = if Rng::new(p.seed, "uk-keys").chance(0.55) {
-        synth(Some(Preset::Supersaw), |s| {
-            adsr(s, 0.06, 0.8, 0.8, 0.6);
-            (s.unison, s.voices) = (5, 6);
-            s.filter.cutoff = 2500.0;
-        })
+    // 鍵盤 (ブレイクの主題の提示): 4 曲に 1 曲は FM のピアノ (エレピ / ベル。パッドの面と重ねる。12 章の仕様)、ほかは
+    // 柔らかいスーパーソー / ストリングスのレガート。ピアノは専用の系列 (前の `uk-keys` の引き方は変えない)
+    let mut pr = Rng::new(p.seed, "uk-piano");
+    let (keys, keys_vol) = if !pr.chance(PIANO) {
+        let keys = if Rng::new(p.seed, "uk-keys").chance(0.55) {
+            synth(Some(Preset::Supersaw), |s| {
+                adsr(s, 0.06, 0.8, 0.8, 0.6);
+                (s.unison, s.voices) = (5, 6);
+                s.filter.cutoff = 2500.0;
+            })
+        } else {
+            synth(Some(Preset::StringLegato), |s| {
+                adsr(s, 0.08, 0.6, 0.85, 0.5);
+                s.voices = 4;
+            })
+        };
+        (keys, 0.22)
+    } else if pr.chance(0.5) {
+        (crate::compose::sound::fm_epiano_keys(), 0.24)
     } else {
-        synth(Some(Preset::StringLegato), |s| {
-            adsr(s, 0.08, 0.6, 0.85, 0.5);
-            s.voices = 4;
-        })
+        let bell = synth(Some(Preset::FmBell), |s| {
+            adsr(s, 0.002, 1.2, 0.15, 0.6);
+            s.voices = 6;
+        });
+        (bell, 0.18)
     };
     b.track(
         "keys",
         keys,
-        0.22,
+        keys_vol,
         -0.1,
         vec![
             fx!(Eq {

@@ -25,7 +25,7 @@ fn on(s: &crate::score::Score, name: &str, x: &crate::score::Section) -> bool {
 
 /// UK ハードコアらしい形 (20 曲、docs/genres/uk-hardcore.md): 168〜176 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位の
 /// セクション、ブレイクは 16 小節まで。キックはキット hardcore + ハードクリップ、4 つ打ちだけ (ブレイクビーツの型が無い)。
-/// 主旋律・和音はスーパーソー系 (フーバー・ピアノを使わない)。ドロップ (フェイクを除く) に lead・chords がある。ブレイクのある曲が
+/// 主旋律・和音はスーパーソー系 (フーバー・ピアノを使わない。FM のピアノはブレイクの鍵盤 `keys` だけ、12 章)。ドロップ (フェイクを除く) に lead・chords がある。ブレイクのある曲が
 /// 9 割以上。同じ seed で同じ譜面、書き出し → 読み込みで同じ
 #[test]
 fn uk_hardcore_shape() {
@@ -66,10 +66,11 @@ fn uk_hardcore_shape() {
         }
         for t in &s.tracks {
             if let Instrument::Synth(x) = &t.inst
-                && matches!(
+                && (matches!(
                     x.preset,
                     Some(Preset::GrandPiano | Preset::HousePiano | Preset::SoftPiano)
-                )
+                ) || t.name != "keys"
+                    && matches!(x.preset, Some(Preset::FmEpiano | Preset::FmBell)))
             {
                 bad.push(format!("{seed}: {} がピアノ", t.name));
             }
@@ -504,7 +505,7 @@ fn uk_hardcore_spec() {
     let (mut units, mut same, mut fill, mut differ) = (0u32, 0u32, [0u32; 2], 0u32);
     let (mut tonic, mut up, mut late, mut dur) = ([0u32; 2], [0u32; 2], [0usize; 2], [0.0f64; 2]);
     // (4) ピアノの鳴るブレイクのある曲、そのうちパッドも鳴る曲
-    let (mut piano, mut piano_pad) = (0, 0);
+    let (mut piano, mut piano_pad, mut piano_secs) = (0, 0, BTreeMap::<String, u32>::new());
     // (5)
     let (mut brks, mut brk_bars, mut brk_max) = (0u32, 0u32, 0u32);
     for seed in 1..=n {
@@ -570,11 +571,15 @@ fn uk_hardcore_spec() {
         };
         let on = |name: &str, x: &crate::score::Section| on(&s, name, x);
         let brk: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Break).collect();
-        if matches!(preset("keys"), Some(Preset::FmEpiano | Preset::FmBell))
-            && brk.iter().any(|x| on("keys", x))
-        {
+        let is_piano = matches!(preset("keys"), Some(Preset::FmEpiano | Preset::FmBell));
+        if is_piano && brk.iter().any(|x| on("keys", x)) {
             piano += 1;
-            piano_pad += brk.iter().any(|x| on("keys", x) && on("pad", x)) as u32;
+            piano_pad += brk.iter().all(|x| !on("keys", x) || on("pad", x)) as u32;
+        }
+        if is_piano {
+            for x in s.sections.iter().filter(|x| on("keys", x)) {
+                *piano_secs.entry(format!("{:?}", x.kind)).or_default() += 1;
+            }
         }
         for x in brk {
             brks += 1;
@@ -587,7 +592,8 @@ fn uk_hardcore_spec() {
         "(1) リバースベース風の小節 {rev:.2}、8 分裏・16 分の型の小節 {offbeat:.2}\n(2) 短調系 {minor} / {n}、長調系の曲の最初のドロップの頭の和音 (主音からの半音) {major_heads:?}\n\
          (3) 16 小節の組 {units}: 8・16 小節目が同じリズム {:.2}、主音で終わる {:.2} / {:.2}、上行で入る {:.2} / {:.2}、\
          後半 2 拍の発音 {:.2} / {:.2}、最後の音の長さ {:.2} / {:.2} 拍、4 拍目のフィル {:.2} / {:.2}、\
-         終わり方が違う組 {:.2}\n(4) ピアノのブレイクの曲 {piano} / {n} (パッドと {piano_pad})\n\
+         終わり方が違う組 {:.2}\n(4) ピアノのブレイクの曲 {piano} / {n} (どのブレイクもパッドと重なる {piano_pad})、\
+         ピアノの鍵盤が鳴るセクション {piano_secs:?}\n\
          (5) ブレイク {brks}、平均 {:.1} 小節、最長 {brk_max}",
         same as f64 / u,
         tonic[0] as f64 / u,
@@ -612,6 +618,10 @@ fn uk_hardcore_spec() {
     // (2) 短調系 (短調・ドリア) 9 割以上のまま
     if minor * 10 < n * 9 {
         bad.push(format!("(2) 短調系 {minor} / {n}"));
+    }
+    // (4) ブレイクのピアノ (FM のエレピ / ベル) は 2〜3 割の曲で、パッドの面と重ねる
+    if !(0.2..=0.35).contains(&(piano as f64 / n as f64)) || piano_pad != piano {
+        bad.push(format!("(4) ピアノ {piano} / {n}、パッドと {piano_pad}"));
     }
     // (3) 8 小節目は次の句へのフィル・折り返し (4 拍目に発音) が 5 割以上、16 小節目は主音の解決が 7 割以上でフィルは 3 割以下、
     // 終わり方 (主音・フィル・上行) が違う組が 8 割以上
