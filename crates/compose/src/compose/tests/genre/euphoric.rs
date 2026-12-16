@@ -342,6 +342,13 @@ struct Spec {
     /// (7-1) アンチクライマックスのパッドの音の数と、うちその時のキーの主音・5 度でない音
     anti_pad_notes: u32,
     anti_pad_off: u32,
+    /// (7-2) 16 小節以上のビルドのある曲・うちサブの持続音 (`build_sub`) のある曲、サブの音の数と、うち長いビルドの最後の
+    /// 8 小節の外・主音でない・ドロップ前のギャップに掛かる音、ビルドの最後の小節まで鳴る音
+    long_build: u32,
+    sub_song: u32,
+    sub_notes: u32,
+    sub_bad: u32,
+    sub_to_end: u32,
     /// (6-3) ヴァースの後半の 4 小節の区切りの数と、うちスクリーチが 2 小節以上で鳴る区切りの数
     scr_blocks: u32,
     scr_dense: u32,
@@ -449,6 +456,36 @@ fn spec_count(s: &crate::score::Score) -> Spec {
             c.anti_pad_cut = c.anti_pad_cut.max(v);
         }
     }
+    // (7-2) 長いビルドの最後のサブの持続音
+    let long: Vec<&crate::score::Section> = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == K::Build && x.bars >= 16)
+        .collect();
+    let sub = expand(s, "build_sub");
+    c.long_build = !long.is_empty() as u32;
+    c.sub_song = !sub.is_empty() as u32;
+    for v in &sub {
+        c.sub_notes += 1;
+        let bar = (v.beat / 4.0).floor() as u32 + 1;
+        let k = s.key.iter().rev().find(|k| k.at.bar <= bar).unwrap_or(&s.key[0]);
+        let end = v.beat + v.dur;
+        let ok = long.iter().any(|x| {
+            let e = (x.at + x.bars - 1) as f64 * 4.0;
+            v.beat >= e - 32.0 - 1e-6 && end <= e + 1e-6 && {
+                // ドロップ前のギャップ (入力ゲインを絞る) の頭より前で止める
+                let gap = s.tracks.iter().flat_map(|t| &t.clips).find(|pl| {
+                    pl.param.as_deref() == Some("input") && pl.at.bar == x.at + x.bars - 1
+                });
+                gap.is_none() || end <= e - 0.25 + 1e-6
+            }
+        });
+        c.sub_bad += (!ok || (v.midi - k.root.midi).rem_euclid(12) != 0) as u32;
+        c.sub_to_end += long
+            .iter()
+            .any(|x| end >= (x.at + x.bars - 1) as f64 * 4.0 - 4.0)
+            as u32;
+    }
     c.multi = (chains.len() >= 2) as u32;
     c.anti_song = chains.iter().flatten().any(|&a| a) as u32;
     c.anti_first = (c.anti_song == 1
@@ -504,6 +541,8 @@ fn spec_count(s: &crate::score::Score) -> Spec {
 /// 3・4 小節目。最後の小節がギャップになる区切りは 1 小節)。(6-4) ビルドにベースが無く、イントロ・アウトロの 9 割以上でベースが鳴る
 /// (30 曲で 54 → 下限 49 の固定値)。
 /// 回答 7 通目 (13 章): (7-1) アンチクライマックスのパッドの音は、その時のキー (転調した区間はその調) の主音か 5 度だけ。
+/// (7-2) 16 小節以上のビルドのある曲の 3〜7 割で、そのビルドの最後の 8 小節の中にサブの持続音 (主音) があり、ビルドの最後の小節まで
+/// 続き、ドロップ前のギャップの頭で止まる (ベースのトラックは (6-4) でビルドに無いまま)。
 /// `--nocapture` で数を出す
 #[test]
 fn euphoric_spec() {
@@ -532,6 +571,11 @@ fn euphoric_spec() {
         t.anti_pad_cut = t.anti_pad_cut.max(c.anti_pad_cut);
         t.anti_pad_notes += c.anti_pad_notes;
         t.anti_pad_off += c.anti_pad_off;
+        t.long_build += c.long_build;
+        t.sub_song += c.sub_song;
+        t.sub_notes += c.sub_notes;
+        t.sub_bad += c.sub_bad;
+        t.sub_to_end += c.sub_to_end;
         t.scr_blocks += c.scr_blocks;
         t.scr_dense += c.scr_dense;
         t.build_bass += c.build_bass;
@@ -564,7 +608,8 @@ fn euphoric_spec() {
         "(6-1) アンチクライマックスのパッドの小節 {}/{}、度数の種類 最大 {}、カットオフ 最大 {}\n\
          (6-3) ヴァースの後半の 4 小節の区切り {}、うちスクリーチが 2 小節以上 {}\n\
          (6-4) ビルドのベースの音 {}、ベースの鳴るイントロ・アウトロ {}\n\
-         (7-1) アンチクライマックスのパッドの音 {}、うち主音・5 度でない音 {}",
+         (7-1) アンチクライマックスのパッドの音 {}、うち主音・5 度でない音 {}\n\
+         (7-2) 16 小節以上のビルドのある曲 {}、うちサブの持続音のある曲 {}、サブの音 {} (最後の 8 小節の外・主音でない・ギャップに掛かる {}、ビルドの最後の小節まで {})",
         t.anti_pad,
         t.anti_bars,
         t.anti_pad_pcs,
@@ -574,7 +619,12 @@ fn euphoric_spec() {
         t.build_bass,
         t.edge_bass,
         t.anti_pad_notes,
-        t.anti_pad_off
+        t.anti_pad_off,
+        t.long_build,
+        t.sub_song,
+        t.sub_notes,
+        t.sub_bad,
+        t.sub_to_end
     );
     let checks = [
         (
@@ -618,6 +668,15 @@ fn euphoric_spec() {
         (
             "(7-1) アンチクライマックスのドローンの主音",
             t.anti_pad_notes > 0 && t.anti_pad_off == 0,
+        ),
+        // 回答 7 通目の 2: 長いビルドの曲の半分ほどで、最後の 4〜8 小節に薄いサブの持続音 (主音)。リバースベースは (6-4) で無いまま
+        (
+            "(7-2) ビルドのサブの持続音",
+            t.sub_song * 10 >= t.long_build * 3
+                && t.sub_song * 10 <= t.long_build * 7
+                && t.sub_notes > 0
+                && t.sub_bad == 0
+                && t.sub_to_end == t.sub_notes,
         ),
     ];
     // 割合は 300 曲で見る (30 曲では揺れが大きい)

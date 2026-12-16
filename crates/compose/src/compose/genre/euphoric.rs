@@ -318,6 +318,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
         });
     }
     anti_drone(b, p, &anti);
+    build_sub(b, p);
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
     t.fx.push(hardclip(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
     t.fx.push(fx!(Eq {
@@ -408,6 +409,56 @@ fn anti_drone(b: &mut Builder, p: &Plan, anti: &[(u32, u32)]) {
                 }
             }
         }
+    }
+}
+
+/// ビルドのサブの持続音を入れる曲の割合 (16 小節以上のビルドがある曲の中で。回答 7 通目の 2 の「バリエーション」。**憶測**の値)
+const BUILD_SUB: f64 = 0.5;
+
+/// 長いビルド (16 小節以上) の最後の 4 か 8 小節 (曲ごと) に、ごく薄いサブの持続音 (その時のキーの主音) を敷く (回答 7 通目の 2。
+/// docs/genres/euphoric.md 13 章)。リバースベースのトラック (`bass`) とは別のトラック `build_sub` (ビルドで抜くのはリバースベース・
+/// ミッドベースで、`bass` は鳴らさないまま)。立ち上がりを長くして下から滲ませ、ドロップ前のギャップ (無音) の頭で止める。
+/// 強弱・ミックスの後に足すので、ほかのトラックの譜面は変わらない (専用の乱数)
+fn build_sub(b: &mut Builder, p: &Plan) {
+    let builds: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Build && s.bars >= 16)
+        .collect();
+    let mut r = Rng::new(p.seed, "eu-build-sub");
+    if builds.is_empty() || !r.chance(BUILD_SUB) {
+        return;
+    }
+    let len = if r.chance(0.5) { 8 } else { 4 };
+    // サイン波のサブ。ごく薄く (既定のサブ `sub` の 0.24 の半分以下)、2 秒かけて立ち上がる (値は**憶測**)
+    b.track(
+        "build_sub",
+        synth(Some(Preset::SubBass), |s| {
+            adsr(s, 2.0, 0.1, 1.0, 0.2);
+            s.voices = 1;
+        }),
+        0.1,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 30.0,
+                lp: 200.0
+            }),
+            duck("kick", 0.85, 0.8),
+        ],
+        (Follow::None, -2),
+    );
+    for s in builds {
+        let gap = match s.var {
+            crate::compose::form::Var::Gap(g) => g as u32,
+            _ => 0,
+        };
+        let text = match gap {
+            0 => format!("1:{}b", len * 4),
+            g => format!("1:{}b .:{g}b", len * 4 - g),
+        };
+        let clip = b.notes(&format!("eu_build_sub{len}_{gap}"), &text);
+        b.put("build_sub", &clip, s.end() - len, len);
     }
 }
 
