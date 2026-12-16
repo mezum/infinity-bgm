@@ -226,7 +226,7 @@ euphoric (hardstyle) との制作上の差 (「BPM だけの違いになるこ�
   (gabber は 5 割以上)、ドロップの和音のスーパーソー 95 % 以上 (happy-hardcore・gabber・jcore は 5 % 未満)、ドロップの 4 つ打ち 9 割以上
   (jcore は 0.8 未満)、ベースの拍の頭とキックと同じ拍が 5 % 以下、ブレイクにキックが無くパッドか鍵盤が 95 % 以上で鳴り、近い 3 つより長い、
   ドロップの前のスネアロール 9 割以上。`uk_hardcore_shape` の lead の条件からフーバーを外した。
-- 音量 (直した後): 11.6 に。
+- 音量 (直した後): 11.6 に。`genre_blurb` (アプリの説明文) は実態と変わらないので直していない。
 
 ### 11.4 直さなかった点と理由
 
@@ -252,7 +252,11 @@ euphoric (hardstyle) との制作上の差 (「BPM だけの違いになるこ�
 
 ### 11.6 音量 (直した後)
 
-(描画の結果をここに書く)
+描画のテスト (`IBGM_GENRES=uk-hardcore ... tests::render`、LAN のコンテナ、40 本すべて通る):
+
+- `uk_hardcore_loudness` (seed 1〜12): RMS -15.57〜-14.79 dBFS、peak -1.00 dBFS、モノラル化 -0.33〜-0.49 dB、ばらつき 0.78 dB
+  (前は -15.55〜-14.76・ばらつき 0.79 dB。`master_volume` 1.12 は変えていない)。
+- `master_highs`: 4〜22 kHz -12.6 / -13.3 / -14.1 dB (seed 1〜3。前と同じ)。`uk_hardcore_kick_bite`・`stereo_width_and_mono` も通る。
 
 ### 11.7 ユーザーへの質問の案
 
