@@ -744,11 +744,39 @@ fn melodicdubstep_source() {
     assert!(bad.is_empty(), "{bad:?}: {rows:?}");
 }
 
+/// どれかのドロップの頭 4 小節の和音 (小節の頭の度数) が vi–IV–I–V の循環か (短調は平行調の長調から見た同じ和音
+/// i–VI–III–VII。回転も同じ循環に数える)
+fn emo_loop(s: &crate::score::Score) -> bool {
+    use crate::score::SectionKind as K;
+    let target: [i32; 4] = if s.key[0].scale.semis(2) == 3 {
+        [1, 6, 3, 7]
+    } else {
+        [6, 4, 1, 5]
+    };
+    s.sections.iter().filter(|x| x.kind == K::Drop).any(|x| {
+        let Some(c) = s.chords.iter().rfind(|c| c.at <= x.at) else {
+            return false;
+        };
+        let off = (x.at - c.at) as usize;
+        let d: Vec<i32> = (0..4)
+            .filter_map(|i| {
+                c.prog
+                    .0
+                    .get(off + i)
+                    .and_then(|b| b.first())
+                    .map(|ch| ch.degree)
+            })
+            .collect();
+        d.len() == 4 && (0..4).any(|r| (0..4).all(|i| d[i] == target[(i + r) % 4]))
+    })
+}
+
 /// ユーザーの仕様 (回答 5 通目。docs/genres/melodic-dubstep.md 2 章) の固定 (30 曲。`--nocapture` で値を出す)。
 /// 1. ドロップの和音: スーパーソー (`wall`) の 4 声以上の和音を白玉 (1 発 4 拍以上) で、ドロップの 9 割以上の小節で
 ///    鳴らし続ける。鍵盤のまばらな和音 (`chords`) はドロップに置かない
 /// 2. ブレイクのアルペジオ (`arp`、ピアノかギター風のプラック): 75〜95 % の曲にあり、その曲ではブレイクのある曲のブレイクと、
 ///    どれかのドロップの直前 4 小節で鳴り、ドロップでは鳴らない
+/// 3. 平行長調との間を往復する進行 (vi–IV–I–V の繰り返し) のドロップがある曲が 2 曲以上 (候補に足した。直す前は 0)
 #[test]
 fn melodicdubstep_spec() {
     use crate::score::SectionKind as K;
@@ -793,6 +821,13 @@ fn melodicdubstep_spec() {
         }
     }
     println!("アルペジオ {arp_songs} / {n} 曲 {presets:?}");
+    let emo = (1..=n)
+        .filter(|&seed| emo_loop(&generate(Genre::MelodicDubstep, seed, &Options::default())))
+        .count() as u64;
+    println!("平行調と行き来する進行 (vi–IV–I–V の循環) のドロップがある曲 {emo} / {n}");
+    if emo < 2 {
+        bad.push(format!("平行調と行き来する進行 {emo} / {n} 曲"));
+    }
     if !(n * 75..=n * 95).contains(&(arp_songs * 100)) {
         bad.push(format!("アルペジオ {arp_songs} / {n} 曲"));
     }
