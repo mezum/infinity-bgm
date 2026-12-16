@@ -1,8 +1,8 @@
 //! ジャンル acid-house の値 (登録簿の項目。docs/genres/acid-house.md)
 //!
 //! アシッドハウス: 303 がベース (16 分のライン、スライドとアクセント、レゾナンスの高いローパスの開閉 + 16 分のステップ型 LFO) が
-//! 曲の中心。その上にハウスの和音 (ピアノ / オルガンの 7 度のスタブ)、スウィングする 909 風のドラム (キット `house`。クラップ・
-//! オープンハット)、音数は少なめ。土台は tech_house.rs (groove の構成・スウィング・`tracks` で全トラックを作る形)。
+//! 曲の中心。ドロップの 303 は 1 小節 (か 12 段) の型の繰り返し (本場との照合。docs/genres/acid-house.md 11 章)。その上にハウスの
+//! 和音 (ピアノ / オルガンの 7 度のスタブ)、スウィングする 808 風のドラム (キット `808`。クラップ・オープンハット)、音数は少なめ。土台は tech_house.rs (groove の構成・スウィング・`tracks` で全トラックを作る形)。
 //! 303 のパターン・音色は共通の部品 `sound::acid` (値 `acid::HOUSE`)、ステップ型 LFO は `sound::step`。
 
 use super::{
@@ -16,7 +16,7 @@ use crate::compose::sound::{acid, duck, fx, sidechain, step};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument};
+use crate::score::{Follow, Instrument, Placement, Pos};
 use crate::synth::{DrumKind, DrumKit, ModDst, ModSrc, Preset, SynthParams, Wave};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -256,7 +256,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         rework: None,
-        arranged: None,
+        arranged: Some(drop_line),
         mixed: Some(mixed),
         finish: None,
         verse: Some(verse),
@@ -272,6 +272,107 @@ pub(super) const DEF: GenreDef = GenreDef {
 const ACID_BASS: &str = "acid_bass";
 const ACID_BASS_LO: &str = "acid_bass_lo";
 const ACID_BASS2: &str = "acid_bass2";
+
+/// ドロップの 303 の 4 小節の clip (曲ごとに `arranged` で作る。本場との照合。docs/genres/acid-house.md 11 章)。名前を `bass_acid` で
+/// 始めて、主旋律のハモリがこのセクションでは和音の根音を重ねないようにする (303 は根音の半音下の 7 度を通る。compose.rs の `harmonize`)
+const DROP_LINE: &str = "bass_acid_drop";
+/// 12 段 (4 つ打ちに対してずれていく型) にする曲の割合 (憶測。出典は「定番の技」とだけ)
+const ODD_STEPS: f64 = 0.3;
+
+/// ドロップの 303 の 4 小節のパターン (16 分 × 64 段、度数は `acid::HOUSE`)。16 段の型: 1 小節の型を 3 回 + 4 小節目の後ろ 4 段だけ
+/// 別の型 (「単純な反復に 1〜2 か所の飾り」)。12 段の型: 12 段を繰り返して 4 小節ごとに頭へ戻る。小節の終わりと型の終わりは
+/// スライドしない (和音の変わり目を越えて繋がらない)。作り方は acid_techno.rs の `main_line` と同じ (値だけ違う)
+fn drop_pattern(rng: &mut Rng) -> String {
+    let toks = |rng: &mut Rng| -> Vec<String> {
+        acid::pattern(rng, &acid::HOUSE, 1)
+            .split(' ')
+            .map(String::from)
+            .collect()
+    };
+    let unslide = |t: &str| t.trim_end_matches('~').to_string();
+    let odd = rng.chance(ODD_STEPS);
+    // 主の型はアクセントが音の 2〜4.5 割・スライドが 1 つ以上のものを引き直して選ぶ (1 小節の型を繰り返すので、引いた 1 本の偏りが曲全体に出る)
+    let accent = format!("@{}", acid::ACCENT_VEL);
+    let ok = |t: &[String]| {
+        let notes = t[..12]
+            .iter()
+            .filter(|x| !x.starts_with('.'))
+            .count()
+            .max(1);
+        let acc = t[..12].iter().filter(|x| x.contains(&accent)).count();
+        (0.2..=0.45).contains(&(acc as f64 / notes as f64))
+            && t[..11].iter().any(|x| x.ends_with('~'))
+    };
+    let mut a = toks(rng);
+    for _ in 0..16 {
+        if ok(&a) {
+            break;
+        }
+        a = toks(rng);
+    }
+    let b = toks(rng);
+    let mut out: Vec<String> = if odd {
+        let mut cell = a[..12].to_vec();
+        cell[11] = unslide(&cell[11]);
+        cell.iter().cycle().take(64).cloned().collect()
+    } else {
+        let mut last = a[..12].to_vec();
+        last[11] = unslide(&last[11]);
+        last.extend(b[12..].iter().cloned());
+        [a.clone(), a.clone(), a, last].concat()
+    };
+    for i in (15..64).step_by(16) {
+        out[i] = unslide(&out[i]);
+    }
+    // 先頭の音長の書き方 (`1:16@..`) は 1 つ目の音にだけ残す (以降の段は 16 分のまま)
+    for t in out.iter_mut().skip(1) {
+        *t = t.replacen(":16", "", 1);
+    }
+    if !out[0].contains(":16") {
+        out[0] = if out[0] == "." {
+            ".:16".into()
+        } else {
+            out[0].replacen('@', ":16@", 1)
+        };
+    }
+    out.join(" ")
+}
+
+/// ドロップの 303 (`Hooks::arranged`。ハモリ・スウィング・強弱の前に置く): ドロップ (フェイクを除く) の `bass` を、曲ごとの 4 小節のパターン ([`drop_pattern`]) の繰り返しに
+/// 置き換える (和音の根音に付いて移る読み方 (`Follow::Root`) は今までのまま)。ほかのセクションの 303 (2 小節のライン) は変えない
+fn drop_line(b: &mut Builder, p: &Plan) {
+    let clip = b.notes(
+        DROP_LINE,
+        &drop_pattern(&mut Rng::new(p.seed, "acid-house-drop")),
+    );
+    let (follow, octave) = b.defaults.get("bass").copied().unwrap_or_default();
+    let drops: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .map(|s| (s.at, s.bars))
+        .collect();
+    for t in b.tracks.iter_mut().filter(|t| t.name == "bass") {
+        t.clips.retain(|c| {
+            c.param.is_some() || !drops.iter().any(|&(a, n)| (a..a + n).contains(&c.at.bar))
+        });
+    }
+    for (at, bars) in drops {
+        b.place(
+            "bass",
+            Placement {
+                clip: clip.clone(),
+                at: Pos::bar(at),
+                loops: (bars / 4).max(1),
+                transpose: 0,
+                octave,
+                follow,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
+}
 
 /// ピアノ / オルガンのリフ: 8 分の頭・裏が主の短い句 (スウィングが乗る)、拍の頭の 4 分以上の音を 1 つは入れる
 pub(crate) static ACIDH: Style = Style {
