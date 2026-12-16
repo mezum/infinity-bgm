@@ -215,7 +215,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             backbeat: Backbeat::Clap,
             hat_tone: 0.65,
             hat_vol: 0.22,
-            hat_lp: 11000.0,
+            // 11000 → 0 (ローパスなし。nudisco と同じ): ループを 2 小節の繰り返しにして 4〜22 kHz が −16.0 dB に下がった
+            // (`master_highs` の下限 −15.9)。909 の 16 分のハット [FH5] の高域を戻す。docs/genres/french-house.md 10.6
+            hat_lp: 0.0,
             ohat_vol: 0.22,
             notch: false,
         },
@@ -411,7 +413,7 @@ const DRUMS: &[(&str, f32)] = &[
 /// ほか (セットアップの DJ 用の素材・ヴァース・ビルド・ドロップ) は開いたまま
 fn drum_curve(s: &Sec) -> (f32, f32) {
     match s.part {
-        Part::Intro | Part::Break | Part::Quiet | Part::Outro => curve(s),
+        Part::Break | Part::Quiet => curve(s),
         _ => (OPEN, OPEN),
     }
 }
