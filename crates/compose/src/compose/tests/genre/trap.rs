@@ -263,9 +263,12 @@ struct Src {
     lead_short: f64,
     /// ドロップの主旋律で 1 小節以上の休み (リードの鳴らない小節)
     lead_silent_bars: f64,
-    /// ドロップの和音 (スタブ) の発音・そのうち主旋律が鳴っていない所 (答え)
+    /// ドロップの和音 (スタブ) の発音・そのうち主旋律が鳴っていない所 (答え)・2 小節の掛け合いの 1 小節目 (呼びかけ) の発音
     stab_on: f64,
     stab_answer: f64,
+    stab_call: f64,
+    /// 2 小節の掛け合いの 2 小節目 (答え) の 2 拍目以降で主旋律が鳴っている 16 分
+    lead_answer: f64,
     /// ドロップの 808: 発音 (スライドの行き先を除く)・長さ (同じ高さへのタイは 1 音)・スライド・句末 (4 小節目) のスライド・
     /// オクターブ / 5 度のスライド・キックと同じ拍の発音
     b_on: f64,
@@ -337,6 +340,17 @@ fn source(s: &Score, v: &mut Src) {
             }
             t += 0.25;
         }
+        let mut t = d.0 + 4.0;
+        while t < d.1 {
+            if (t - d.0) % 8.0 >= 5.0 - 1e-9
+                && lead
+                    .iter()
+                    .any(|e| e.beat <= t + 1e-6 && t < e.beat + e.dur - 1e-6)
+            {
+                v.lead_answer += 1.0;
+            }
+            t += 0.25;
+        }
         let mut b = d.0;
         while b < d.1 {
             if !lead
@@ -357,6 +371,8 @@ fn source(s: &Score, v: &mut Src) {
         }
         last = e.beat;
         v.stab_on += 1.0;
+        let d = in_drop(e.beat).unwrap();
+        v.stab_call += ((e.beat - d.0) % 8.0 < 4.0 - 1e-9) as u32 as f64;
         v.stab_answer += !lead
             .iter()
             .any(|l| l.beat <= e.beat + 1e-6 && e.beat < l.beat + l.dur - 1e-6)
@@ -425,7 +441,7 @@ fn trap_source() {
         }
         let db = v.drop_bars.max(1.0);
         println!(
-            "{g:?}: ドロップ {:.0} 小節。主旋律 発音/小節 {:.2}・鳴る 16 分 {:.2}・1 音 {:.2} 拍・半拍以下 {:.2}・鳴らない小節 {:.2}・スタブが休みに答える {:.2}\n  \
+            "{g:?}: ドロップ {:.0} 小節。主旋律 発音/小節 {:.2}・鳴る 16 分 {:.2}・1 音 {:.2} 拍・半拍以下 {:.2}・鳴らない小節 {:.2}・スタブが休みに答える {:.2}・スタブが呼びかけの小節 {:.2}・答えの小節の 2 拍目以降の主旋律 {:.2}\n  \
              808 発音/小節 {:.2}・1 音 {:.2} 拍・スライド/4 小節 {:.2}・句末のスライド {:.2}・オクターブ/5 度 {:.2}・下向き {:.2}・キックと同じ拍 {:.2}・\
              キックに 808 {:.2}\n  ロールの小節 {:.2}・ドロップのクラップ 3 拍目 {:.2}・直前の無音 {:.2}・短調系 {:.2}",
             v.drop_bars,
@@ -435,6 +451,8 @@ fn trap_source() {
             v.lead_short / v.lead_on.max(1.0),
             v.lead_silent_bars / db,
             v.stab_answer / v.stab_on.max(1.0),
+            v.stab_call / v.stab_on.max(1.0),
+            v.lead_answer / (db / 2.0 * 12.0),
             v.b_on / db,
             v.b_len / v.b_on.max(1.0),
             v.b_slide / db * 4.0,
@@ -464,6 +482,8 @@ fn trap_source() {
             v.clap3 / v.clap_bars.max(1.0),
             v.gaps / v.drops.max(1.0),
             v.b_slide_down / v.b_slide.max(1.0),
+            v.stab_call / v.stab_on.max(1.0),
+            v.lead_answer / (db / 2.0 * 12.0),
         ]
     };
     let (t, f) = (r(&out[0]), r(&out[1]));
@@ -488,6 +508,9 @@ fn trap_source() {
         "スタブが主旋律の休みに答える",
         2,
     );
+    // 掛け合いは 2 小節単位 (ユーザーの仕様 11 章の 2): 1 小節目はリードだけ (スタブは休む)、2 小節目は 2 拍目からスタブだけ
+    check(t[11] <= 0.05, "スタブが呼びかけの小節で鳴る", 11);
+    check(t[12] <= 0.1, "答えの小節の 2 拍目以降の主旋律", 12);
     // 808 はキックと同じ拍で鳴り (キックとベースが 1 つ)。スライドは句末 (4 小節目) が主で、句の途中にも混ぜる。
     // 行き先はオクターブ・5 度の上と、下の 5 度 (下向き。ユーザーの仕様 11 章の 1)
     check(
