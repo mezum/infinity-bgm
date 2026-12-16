@@ -870,7 +870,7 @@ fn sax_solo(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     move_secs(b, p, "lead", "sax", false, |s| s.part == Part::Outro);
     // ほかのアウトロ (主題の無いアウトロ) でも、`SAX_OUTRO` の曲 (専用の系列) で最後のサビの頭の主題をサックスで繰り返し、
     // フェードアウトの間も鳴らす (ユーザーの仕様 2026-12-16 回答 6: アウトロで鳴り続ける曲を全体の 2〜3 割に。
-    // docs/genres/synthwave.md 12.1)。アウトロに収まる配置だけ写す
+    // docs/genres/synthwave.md 12.1)。アウトロに収まり、和音がサビと同じ小節の配置だけ写す
     let Some((o, d)) = p
         .secs
         .iter()
@@ -891,7 +891,10 @@ fn sax_solo(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     if has || !Rng::new(p.seed, "sax-outro").chance(SAX_OUTRO) {
         return;
     }
-    let span = o.bars.min(d.bars);
+    // 和音がサビの頭と同じ小節が続く間だけ (アウトロの進行が違うと、写した主題が和音から浮く: `mood_levels_keep_limits`)
+    let span = (0..o.bars.min(d.bars))
+        .take_while(|&i| p.chords[(o.at + i - 1) as usize] == p.chords[(d.at + i - 1) as usize])
+        .count() as u32;
     let theme: Vec<Placement> = b
         .tracks
         .iter()
@@ -904,11 +907,43 @@ fn sax_solo(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         })
         .cloned()
         .collect();
-    for mut pl in theme {
-        pl.at.bar += o.at - d.at;
-        b.place("sax", pl);
+    if !theme.is_empty() {
+        for mut pl in theme {
+            pl.at.bar += o.at - d.at;
+            b.place("sax", pl);
+        }
+        return;
     }
+    // 和音が違う (多くのアウトロは 1 と 6 / 3 を 2 小節ずつ行き来する) なら、その和音の構成音を伸ばす 4 小節の線
+    // (`SAX_TAIL`、`follow: chord`) をアウトロの頭から繰り返す。臨時記号・括弧の付いた和音 (短調の V など) のある
+    // アウトロには置かない (構成音がスケールの外に出る)
+    let n = o.bars / 4 * 4;
+    let plain = (o.at..o.at + n).all(|bar| {
+        p.chords[(bar - 1) as usize]
+            .split_whitespace()
+            .all(|c| c.chars().all(|ch| ch.is_ascii_digit()))
+    });
+    if n == 0 || !plain {
+        return;
+    }
+    let clip = b.notes(SAX_TAIL.0, SAX_TAIL.1);
+    b.place(
+        "sax",
+        Placement {
+            clip,
+            at: crate::score::Pos::bar(o.at),
+            loops: n / 4,
+            transpose: 0,
+            octave: 1,
+            follow: Follow::Chord,
+            param: None,
+            ahead: 0.0,
+        },
+    );
 }
+
+/// アウトロのサックスの伸ばす線 (4 小節。基本形の和音の構成音の度数。憶測)
+const SAX_TAIL: (&str, &str) = ("sw_sax_tail", "5:4. 8:8 8:2 5:1 3:4. 5:8 5:2 3:1");
 
 /// 主題の無いアウトロでもサックスで主題を繰り返す曲の割合 (サックスの曲のうち。曲全体でアウトロのサックスが 2〜3 割になる値)
 pub(crate) const SAX_OUTRO: f64 = 0.3;
