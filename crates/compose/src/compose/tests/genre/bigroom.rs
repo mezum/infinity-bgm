@@ -197,58 +197,133 @@ fn bigroom_source() {
 
 /// ユーザーの仕様 (2026-12-16 の回答 4 通目。docs/genres/big-room.md 2 章) の固定 (30 曲):
 /// - モチーフの音作り: モチーフ (`stab_loop`) のある曲は、1 オクターブ上 (`stab_loop_up`)・1 オクターブ下 (`stab_loop_low`)・
-///   残響だけの大きいホール (`stab_hall`) が同じ位置で鳴る。低中域は 80 Hz より下を切り (サブに被らない)、ホールは dry 0・
+///   残響だけの大きいホール (`stab_hall`) がモチーフの小節で同じ位置で鳴る (ドロップの主題にも付く。主題の側は見ない)。低中域は 80 Hz より下を切り (サブに被らない)、ホールは dry 0・
 ///   大きさ 0.85 以上で、その後ろでキックで 0.8 以上ダッキングする
+/// - ビルドの最後: ビルドからドロップへの境界 (キメを除く) の 9 割以上で、ドロップの直前の 1 拍 (ギャップがあればその直前の 1 拍) に
+///   クラップが 1 発鳴り、その小節でクラップのリバーブの大きさを 0.85 以上にする。ギャップは 2 拍まで
+/// - ライド: フェイクを除く 16 小節以上のドロップの後半 8 小節に 8 分のライドがあり、前半には無い
 #[test]
 fn bigroom_spec() {
-    use crate::fx::FxSpec;
     let n = 30;
     let mut bad = vec![];
-    let mut motif = 0;
+    let (mut motif, mut hits, mut edges) = (0, 0, 0);
     for seed in 1..=n {
         let s = generate(Genre::Bigroom, seed, &Options::default());
         let core = stats::expand(&s, "stab_loop");
-        if core.is_empty() {
-            continue;
+        if !core.is_empty() {
+            motif += 1;
+            motif_layers(&s, &core, seed, &mut bad);
         }
-        motif += 1;
-        let key = |v: &[stats::Ev], d: i32| -> Vec<(i64, i32)> {
-            v.iter()
-                .map(|e| ((e.beat * 4.0).round() as i64, e.midi + d))
-                .collect()
-        };
-        for (name, d) in [
-            ("stab_loop_up", -12),
-            ("stab_loop_low", 12),
-            ("stab_hall", 0),
-        ] {
-            if key(&stats::expand(&s, name), d) != key(&core, 0) {
-                bad.push(format!("{seed}: {name} がモチーフと揃っていない"));
+        // ビルドの最後のクラップ
+        use crate::score::SectionKind;
+        let clap = stats::expand_hits(&s, "clap");
+        for w in s.sections.windows(2) {
+            if w[0].kind != SectionKind::Build || w[1].kind != SectionKind::Drop {
+                continue;
+            }
+            edges += 1;
+            let gap = (1..=4)
+                .find(|g| w[0].name.contains(&format!("gap {g} beats")))
+                .unwrap_or(0);
+            if gap > 2 {
+                bad.push(format!("{seed}: ギャップ {gap} 拍"));
+            }
+            let at = (w[1].at - 1) as f64 * 4.0 - 1.0 - gap as f64;
+            let bar = w[1].at - 1;
+            let deep = s
+                .tracks
+                .iter()
+                .find(|t| t.name == "clap")
+                .unwrap()
+                .clips
+                .iter()
+                .any(|c| {
+                    c.param.as_deref() == Some("fx.reverb.size")
+                        && c.at.bar == bar
+                        && s.clips[&c.clip]
+                            .env
+                            .as_ref()
+                            .is_some_and(|e| e.0.iter().any(|p| p.1 >= 0.85))
+                });
+            hits += (deep && clap.iter().any(|v| (v.beat - at).abs() < 1e-3)) as u32;
+        }
+        // ドロップのライド
+        let ride = stats::expand_hits(&s, "ride");
+        for x in s
+            .sections
+            .iter()
+            .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake") && x.bars >= 16)
+        {
+            let (a, h, e) = (
+                (x.at - 1) as f64 * 4.0,
+                (x.at + x.bars - 9) as f64 * 4.0,
+                (x.at + x.bars - 1) as f64 * 4.0,
+            );
+            let back: Vec<f64> = ride
+                .iter()
+                .filter(|v| v.beat >= h && v.beat < e)
+                .map(|v| v.beat)
+                .collect();
+            if back.len() < 7 * 8 || back.iter().any(|b| (b * 2.0).fract() != 0.0) {
+                bad.push(format!("{seed} {}: 後半のライド {}", x.name, back.len()));
+            }
+            if ride.iter().any(|v| v.beat >= a && v.beat < h) {
+                bad.push(format!("{seed} {}: 前半にライド", x.name));
             }
         }
-        let fx = |name: &str| &s.tracks.iter().find(|t| t.name == name).unwrap().fx;
-        if !fx("stab_loop_low")
-            .iter()
-            .any(|f| matches!(f, FxSpec::Eq(e) if e.hp >= 80.0))
-        {
-            bad.push(format!("{seed}: 低中域の低域を切っていない"));
-        }
-        let hall = fx("stab_hall");
-        let rv = hall
-            .iter()
-            .position(|f| matches!(f, FxSpec::Reverb(r) if r.dry == 0.0 && r.size >= 0.85));
-        let dk = hall.iter().position(
-            |f| matches!(f, FxSpec::Duck(d) if d.source.starts_with("kick") && d.depth >= 0.8),
-        );
-        if !matches!((rv, dk), (Some(r), Some(d)) if r < d) {
-            bad.push(format!(
-                "{seed}: ホールの残響がキックでダッキングされていない"
-            ));
-        }
+    }
+    println!("ビルドの最後のクラップ {hits} / {edges}");
+    if hits * 10 < edges * 9 {
+        bad.push(format!("ビルドの最後のクラップ {hits} / {edges}"));
     }
     println!("モチーフのある曲 {motif} / {n}");
     if motif * 2 < n {
         bad.push(format!("モチーフのある曲 {motif}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// `bigroom_spec` のモチーフの重ねとホール
+fn motif_layers(s: &crate::score::Score, core: &[stats::Ev], seed: u64, bad: &mut Vec<String>) {
+    use crate::fx::FxSpec;
+    // モチーフの鳴る小節だけで比べる (重ねとホールはドロップの主題にも付く)
+    let bars: std::collections::BTreeSet<i64> =
+        core.iter().map(|e| (e.beat / 4.0).floor() as i64).collect();
+    let key = |v: &[stats::Ev], d: i32| -> Vec<(i64, i32)> {
+        v.iter()
+            .filter(|e| bars.contains(&((e.beat / 4.0).floor() as i64)))
+            .map(|e| ((e.beat * 4.0).round() as i64, e.midi + d))
+            .collect()
+    };
+    for (name, d) in [
+        ("stab_loop_up", -12),
+        ("stab_loop_low", 12),
+        ("stab_hall", 0),
+    ] {
+        // 主題の弱起がモチーフの小節に掛かることがあるので、モチーフの音が全部あるかを見る
+        let have: std::collections::BTreeSet<(i64, i32)> =
+            key(&stats::expand(s, name), d).into_iter().collect();
+        if !key(core, 0).iter().all(|k| have.contains(k)) {
+            bad.push(format!("{seed}: {name} がモチーフと揃っていない"));
+        }
+    }
+    let fx = |name: &str| &s.tracks.iter().find(|t| t.name == name).unwrap().fx;
+    if !fx("stab_loop_low")
+        .iter()
+        .any(|f| matches!(f, FxSpec::Eq(e) if e.hp >= 80.0))
+    {
+        bad.push(format!("{seed}: 低中域の低域を切っていない"));
+    }
+    let hall = fx("stab_hall");
+    let rv = hall
+        .iter()
+        .position(|f| matches!(f, FxSpec::Reverb(r) if r.dry == 0.0 && r.size >= 0.85));
+    let dk = hall.iter().position(
+        |f| matches!(f, FxSpec::Duck(d) if d.source.starts_with("kick") && d.depth >= 0.8),
+    );
+    if !matches!((rv, dk), (Some(r), Some(d)) if r < d) {
+        bad.push(format!(
+            "{seed}: ホールの残響がキックでダッキングされていない"
+        ));
+    }
 }

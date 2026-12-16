@@ -7,11 +7,12 @@ use super::{
     Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, Voice,
     lead_layers,
 };
-use crate::compose::Rng;
+use crate::compose::form::Var;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::swap_inst;
-use crate::compose::sound::{BELL_LP, adsr, duck, fx, rave_orch, synth, vibrato};
+use crate::compose::sound::{BELL_LP, adsr, drum, duck, fx, rave_orch, synth, vibrato};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
+use crate::compose::{Rng, stats};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::Score;
@@ -280,7 +281,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: None,
         rework: None,
         arranged: None,
-        mixed: Some(drop_motif),
+        mixed: Some(mixed),
         finish: Some(finish),
         verse: None,
         drop: Some(drop),
@@ -307,6 +308,125 @@ pub(super) const DEF: GenreDef = GenreDef {
 fn drop(b: &mut Builder, _p: &Plan, s: &Sec, _cb: Option<u32>) {
     let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
     t.clips.retain(|c| c.param.is_some() || c.at.bar != s.at);
+}
+
+/// ギャップの後の仕上げ (`Hooks::mixed`): ドロップのモチーフ、ビルドの最後のクラップ、ドロップのライド
+fn mixed(b: &mut Builder, p: &Plan) {
+    drop_motif(b, p);
+    build_clap(b, p);
+    drop_ride(b, p);
+}
+
+/// ビルドの最後のリバーブの深いクラップの値 (大きさ・返り・プリディレイ ms)。[推定] 出典は「プリディレイ長め・リバーブ深め」まで
+const CLAP_VERB: (f32, f32, f32) = (0.92, 0.55, 60.0);
+
+/// ビルドの最後の 1 発 (docs/genres/big-room.md 2.4): ドロップの直前のビルドの最後の 1 拍 (ギャップがあればギャップの直前の
+/// 1 拍) にクラップを 1 発、そのトラックのリバーブを深くして鳴らす。直接音はギャップの頭で止まり (ギャップの入力ゲインは
+/// そのまま。無音は最長 2 拍のまま)、残響が無音の間に鳴る。ドロップの頭で残響を切り (ギャップと同じく大きさ 0 を半拍)、
+/// 元の値に戻す。クラップはビルドで鳴っていないので、そのリバーブを借りる (曲のリバーブは 7 本まで。変わり目の FX の仕組みに
+/// リバーブを深く掛けた 1 発は無い)。ギャップがその小節に付けた残響の長さのオートメーションは、これで置き換える
+fn build_clap(b: &mut Builder, p: &Plan) {
+    let Some(ti) = b.tracks.iter().position(|t| t.name == "clap") else {
+        return;
+    };
+    let Some(rv) = b.tracks[ti].fx.iter().find_map(|f| match f {
+        FxSpec::Reverb(r) => Some(r.clone()),
+        _ => None,
+    }) else {
+        return;
+    };
+    let (size, mix, pre) = CLAP_VERB;
+    let hit = b.notes("fill_verb_clap", "x:4@120");
+    for w in p.secs.windows(2) {
+        let (bd, d) = (&w[0], &w[1]);
+        let bar = d.at - 1;
+        if bd.part != Part::Build || d.part != Part::Drop || p.kime == Some(bar) {
+            continue;
+        }
+        // その小節でクラップが鳴っていれば置かない
+        let clips = &b.clips;
+        let busy = b.tracks[ti].clips.iter().any(|c| {
+            let len = (clips[&c.clip].body_len() / 4.0).ceil().max(1.0) as u32;
+            c.param.is_none() && c.at.bar <= bar && bar < c.at.bar + c.loops * len
+        });
+        if busy {
+            continue;
+        }
+        let at = match bd.var {
+            Var::Gap(n) => 3.0 - n as f64,
+            _ => 3.0,
+        };
+        b.tracks[ti].clips.retain(|c| {
+            c.at.bar != bar
+                || !c
+                    .param
+                    .as_deref()
+                    .is_some_and(|x| x.starts_with("fx.reverb"))
+        });
+        let (s0, m0, p0) = (rv.size, rv.mix, rv.predelay);
+        for (param, text) in [
+            (
+                "fx.reverb.size",
+                format!("0={s0} {at}={s0} {at}={size} 4={size} 4=0 4.5=0 4.5={s0}"),
+            ),
+            (
+                "fx.reverb.mix",
+                format!("0={m0} {at}={m0} {at}={mix} 4={mix} 4={m0}"),
+            ),
+            (
+                "fx.reverb.predelay",
+                format!("0={p0} {at}={p0} {at}={pre} 4.5={pre} 4.5={p0}"),
+            ),
+        ] {
+            // 名前は gap_ で始める (ギャップのオートメーションと同じく小節単位。four_bar_grid の例外)
+            let c = b.env(&format!("gap_verb_{param}_{text}"), &text, false);
+            b.auto("clap", &c, bar, param);
+        }
+        b.place(
+            "clap",
+            Placement {
+                clip: hit.clone(),
+                at: Pos {
+                    bar,
+                    beat: at + 1.0,
+                },
+                loops: 1,
+                transpose: 0,
+                octave: 0,
+                follow: Follow::None,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
+}
+
+/// ドロップのライド (docs/genres/big-room.md 2.4): フェイクを除く 16 小節以上のドロップの後半 8 小節に、短い金属的なライドの
+/// 8 分 (裏を強く。共通の `ride_eighths`)。ドロップの最後にギャップがあればその小節は置かない
+fn drop_ride(b: &mut Builder, p: &Plan) {
+    let spans: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != Var::Fake && s.bars >= 16)
+        .map(|s| (s.end() - 8, 8 - matches!(s.var, Var::Gap(_)) as u32))
+        .collect();
+    if spans.is_empty() {
+        return;
+    }
+    // [推定] 音量・減衰・明るさ (gabber のライドの 0.1・高域だけに倣う)
+    b.track(
+        "ride",
+        drum(DrumKind::Ride, |d| {
+            (d.kit, d.decay, d.tone) = (DrumKit::Bigroom, 0.45, 0.8);
+        }),
+        0.09,
+        0.25,
+        vec![fx!(Eq { hp: 2500.0 })],
+        (Follow::None, 0),
+    );
+    for (a, n) in spans {
+        b.put("ride", "ride_eighths", a, n);
+    }
 }
 
 /// ドロップのモチーフの 1 小節 (16 分 16 個)。A は主音とオクターブだけ (同音連打とオクターブ跳躍。和音が動いても
@@ -386,6 +506,8 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
             damp: 0.45,
             mix: 1.0,
             dry: 0.0,
+            // 残響の左右の広さを抑える (モノラル化で 1.5 dB 以内。主題にも付けると 1.0 で 1.7 dB 落ちた)
+            width: 0.5,
             predelay: 20.0,
             lowcut: 300.0,
             highcut: 9000.0
@@ -401,6 +523,43 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
         });
     }
     b.tracks.extend([t, up, low, hall]);
+    // ドロップの主題 (最後のドロップ・後半 8 小節) にも同じ重ねと残響を付ける (ドロップのリードの音作りを揃える)。
+    // ハモリ・下支え・分散和音は写さない。主題に 1 オクターブ上の層 (`lead_oct`) があれば上は写さない
+    let theme: Vec<Placement> = b
+        .tracks
+        .iter()
+        .find(|t| t.name == "lead")
+        .unwrap()
+        .clips
+        .iter()
+        .filter(|c| {
+            c.param.is_none()
+                && !(stats::is_harm(&c.clip)
+                    || stats::is_under(&c.clip)
+                    || stats::is_spread(&c.clip))
+                && p.secs.iter().any(|s| {
+                    s.part == Part::Drop
+                        && s.var != Var::Fake
+                        && (s.at..s.end()).contains(&c.at.bar)
+                })
+        })
+        .cloned()
+        .collect();
+    let oct_layer = b.has("lead_oct");
+    for (name, oct) in [("stab_loop_up", 1), ("stab_loop_low", -1), ("stab_hall", 0)] {
+        if name == "stab_loop_up" && oct_layer {
+            continue;
+        }
+        for c in &theme {
+            b.place(
+                name,
+                Placement {
+                    octave: c.octave + oct,
+                    ..c.clone()
+                },
+            );
+        }
+    }
     for (name, oct) in [
         ("stab_loop", 0),
         ("stab_loop_up", 1),
