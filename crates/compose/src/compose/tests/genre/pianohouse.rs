@@ -78,3 +78,89 @@ fn pianohouse_sound() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 本場との照合 (30 曲、同じ seed の deep-house・prog-house と同じ指標。docs/genres/piano-house.md 10 章): ドロップの 4 割以上で
+/// 前半 8 小節に主題が無く、ドロップの頭の主役はピアノのリフ (和音の 2 小節の型の繰り返し。和音の発音のリズムが 2 小節以下で
+/// 繰り返し、ほかの主題のリズムは 8 小節を超える)。和音の刻み (`chords`) はドロップでリフに替わる。最後のドロップは頭から主題が
+/// 鳴る。`--nocapture` で値と旋法を出す
+#[test]
+fn pianohouse_source() {
+    use super::tech_house::{loop_len, src_metrics};
+    use crate::score::SectionKind;
+    let n = 30;
+    let f = n as f64;
+    let mut rows = vec![];
+    for g in [Genre::PianoHouse, Genre::DeepHouse, Genre::ProgHouse] {
+        let mut scales = std::collections::BTreeMap::new();
+        let (mut drops, mut no_lead, mut rhythm, mut rn, mut chords, mut last_theme) =
+            (0.0, 0.0, 0.0, 0.0f64, 0.0, 0);
+        let (mut intro, mut drop_len, mut secs) = (0.0, 0.0, 0.0);
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let x = src_metrics(&s);
+            drops += x.drops;
+            no_lead += x.no_lead;
+            intro += x.intro / f;
+            drop_len += x.drop_len / f;
+            secs += x.secs / f;
+            // 主役 (リフ `stab_loop`、無ければ主題 `lead`) の発音のリズムだけの繰り返し
+            let main = if s.tracks.iter().any(|t| t.name == "stab_loop") {
+                "stab_loop"
+            } else {
+                "lead"
+            };
+            let ev = stats::expand(&s, main);
+            let ch = stats::expand(&s, "chords");
+            let ds: Vec<_> = s
+                .sections
+                .iter()
+                .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+                .collect();
+            for x in &ds {
+                let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+                let v: Vec<stats::Ev> = ev
+                    .iter()
+                    .filter(|v| v.beat >= a - 1e-6 && v.beat < e - 1e-6)
+                    .map(|v| stats::Ev { midi: 0, ..*v })
+                    .collect();
+                if !v.is_empty() {
+                    rhythm += loop_len(&v.iter().collect::<Vec<_>>(), a, x.bars);
+                    rn += 1.0;
+                }
+                chords +=
+                    ch.iter().filter(|v| v.beat >= a && v.beat < e).count() as f64 / x.bars as f64;
+            }
+            if let Some(x) = ds.last() {
+                let a = (x.at - 1) as f64 * 4.0;
+                last_theme += (stats::expand(&s, "lead")
+                    .iter()
+                    .filter(|v| v.beat >= a && v.beat < a + 32.0)
+                    .count()
+                    > 8) as u32;
+            }
+        }
+        let rhythm = rhythm / rn.max(1.0);
+        let chords = chords / drops;
+        println!(
+            "{g:?}: 前半に主題の無いドロップ {no_lead}/{drops}、ドロップの主役のリズムの繰り返し {rhythm:.1} 小節、ドロップの和音の刻み {chords:.2} 音/小節、\
+             最後のドロップの頭の主題 {last_theme}/{n}、最初のドロップまで {intro:.1} 小節・ドロップの長さ {drop_len:.1}・曲 {secs:.0} 秒、旋法 {scales:?}"
+        );
+        rows.push((no_lead / drops, rhythm, chords, last_theme));
+    }
+    let (t, others) = (rows[0], &rows[1..]);
+    let checks = [
+        (
+            "前半に主題の無いドロップ",
+            t.0 >= 0.4 && others.iter().all(|o| o.0 < 0.2),
+        ),
+        (
+            "ドロップの主役のリズムの繰り返し",
+            t.1 <= 2.0 && others.iter().all(|o| o.1 >= 4.0 * t.1),
+        ),
+        ("ドロップの和音の刻みがリフに替わる", t.2 < 0.05),
+        ("最後のドロップの頭の主題", t.3 == n as u32),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");
+}
