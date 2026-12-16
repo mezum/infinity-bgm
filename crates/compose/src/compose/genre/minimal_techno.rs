@@ -742,7 +742,8 @@ fn hat_vary(b: &mut Builder, p: &Plan) {
     for pi in 0..b.tracks[ti].clips.len() {
         let pl = &b.tracks[ti].clips[pi];
         let c = &b.clips[&pl.clip];
-        if pl.param.is_some() || pl.loops % 4 != 0 || !drop(pl.at.bar) || c.pickup != 0.0 {
+        if pl.param.is_some() || !pl.loops.is_multiple_of(4) || !drop(pl.at.bar) || c.pickup != 0.0
+        {
             continue;
         }
         if (c.body_len() - 4.0).abs() > 1e-9 {

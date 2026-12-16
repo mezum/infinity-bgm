@@ -476,7 +476,10 @@ fn minimal_techno_source() {
         let n = odd_loop_beats(&s);
         assert!(!n.is_empty(), "seed {seed}: ドロップに奇数長のループが無い");
         for &(at, b) in &n {
-            assert!(b % 2 == 1 && b >= 3, "seed {seed}: {at} 小節のループの周期 {b} 拍");
+            assert!(
+                b % 2 == 1 && b >= 3,
+                "seed {seed}: {at} 小節のループの周期 {b} 拍"
+            );
         }
         lens.extend(n.iter().map(|x| x.1));
     }
@@ -497,11 +500,11 @@ fn odd_loop_beats(s: &Score) -> Vec<(u32, u32)> {
         .iter()
         .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
     {
-        let Some(p) = t.clips.iter().find(|c| {
-            c.param.is_none()
-                && c.at.bar == x.at
-                && c.clip.starts_with("mt_poly")
-        }) else {
+        let Some(p) = t
+            .clips
+            .iter()
+            .find(|c| c.param.is_none() && c.at.bar == x.at && c.clip.starts_with("mt_poly"))
+        else {
             return vec![];
         };
         // 打つ位置 (拍) の間隔
@@ -524,4 +527,3 @@ fn odd_loop_beats(s: &Score) -> Vec<(u32, u32)> {
     }
     out
 }
-
