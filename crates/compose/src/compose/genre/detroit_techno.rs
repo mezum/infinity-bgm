@@ -31,8 +31,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     genre: Some(Genre::DetroitTechno),
     group: super::Group::Techno,
     seed_salt: 26,
-    // 古典の帯 (125 前後)。docs/new_genres.md N3.12
-    bpm: (122.0, 130.0),
+    // 古典の帯 (120〜125 前後。docs/genres/detroit-techno.md 10 章)
+    bpm: (120.0, 126.0),
     family: Family::Dance,
     // 短調だが暗すぎない: ドリアが主 (peaktime の短調 5 割・フリギアと分ける)、長調 2 割
     scales: &[
@@ -270,7 +270,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: None,
         arranged: Some(arranged),
-        mixed: None,
+        mixed: Some(mixed),
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
@@ -335,7 +335,8 @@ pub(crate) static DETROIT: Style = Style {
     pickup: 0.85,
     pickup_unit: 2,
     pickup_lens: &[(2, 0.5), (4, 0.5)],
-    pickup_mid: 0.2,
+    // 主題を前半から外すドロップ (`mixed`) では 9 小節目の入りに弱起が付く
+    pickup_mid: 0.5,
     contours: &[Contour::Wave, Contour::Arch, Contour::Wave],
     climax: (0.5, 0.85),
     forms: &[
@@ -546,7 +547,13 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         vol,
         0.0,
         vec![
-            presence(220.0),
+            // プレゼンスは vox より 0.5 dB 強く: 主題を前半から外したドロップでは、主題がアルペジオと同時に入る
+            // (主役の聞き取りやすさ `lead_stands_out` の 1k–5k)
+            fx!(Eq {
+                hp: 220.0,
+                mid2: 3.5,
+                mid2_freq: 2800.0
+            }),
             sidechain(3.0, 3.0, 5.0, 150.0),
             delay(dt, 0.4, 0.22, 400.0),
             hall(0.16),
@@ -707,7 +714,8 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.sweep("chords", "filter.cutoff", a + half, n - half, 600.0, 1500.0);
 }
 
-/// ドロップ: スタブとストリングスのパッドは頭から。アルペジオは後半から (最後のドロップは頭から) (`Hooks::drop`)
+/// ドロップ: スタブとストリングスのパッドは頭から。アルペジオは後半から (最後のドロップは頭から、主題を前半から外すドロップは
+/// 主題と一緒に後半から) (`Hooks::drop`)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     let k = &p.kit;
     let (a, n, e) = (s.at, s.bars, s.end());
@@ -723,11 +731,49 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     b.hold("pad", "filter.cutoff", a, 2400.0);
     let ca = if last {
         a
+    } else if bare_drops(p).iter().any(|x| x.0 == a) {
+        a + half
     } else {
         cb.map_or(a + half, |c| c.min(a + half))
     };
     b.put("arp", k.arp, ca, e - ca);
     b.sweep("arp", "filter.cutoff", ca, e - ca, 1200.0, 4000.0);
+}
+
+/// 主題を前半から外すドロップ (始まり, 終わり): 最後でなく、すぐ後にドロップが続かないもの (フェイクを除く。ダブルドロップの前を
+/// 外すと続けて作った主題の頭が浮く)
+fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect()
+}
+
+/// ドロップの頭は和音のリフ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、主題 (`lead`) を
+/// 前半 8 小節から外して後半から足し、オクターブ上の `lead2` は外す (ドロップの頭は 7 度・9 度のスタブとストリングスのパッド・ベース・
+/// リズム)。最後のドロップ (とダブルドロップ) は頭から主題が揃う。tech-house の `drop_hook`・minimal-techno の `drop_loop` と同じ規則。
+/// docs/genres/detroit-techno.md 10 章
+fn mixed(b: &mut Builder, p: &Plan) {
+    let bare = bare_drops(p);
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["lead", "lead2"].contains(&t.name.as_str()))
+    {
+        let half = t.name == "lead";
+        t.clips.retain(|c| {
+            c.param.is_some()
+                || !bare
+                    .iter()
+                    .any(|&(a, e)| (a..if half { e.min(a + 8) } else { e }).contains(&c.at.bar))
+        });
+    }
 }
 
 /// ビルド: スタブのフィルタを開いていく (`Hooks::build`)

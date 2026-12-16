@@ -72,7 +72,7 @@ pub(crate) fn detroit_mean(g: Genre, n: u64) -> Detroit {
     m
 }
 
-/// デトロイトテクノの形 (20 曲、docs/genres/detroit-techno.md): 122〜130 BPM、2:00〜5:00、転調しない、同じ seed で同じ譜面。
+/// デトロイトテクノの形 (20 曲、docs/genres/detroit-techno.md): 120〜126 BPM、2:00〜5:00、転調しない、同じ seed で同じ譜面。
 /// 4 音以上 (7 度・9 度) の和音 (chords・pad) が曲の 6 割以上の小節で鳴り、和音の 5 割以上が 4 音以上、perc はライド、ハットに 52〜56 % の
 /// シャッフル。同じ seed の peaktime・deephouse・acid-techno と比べて (20 曲の平均): 4 音以上の和音の鳴る小節が peaktime の 2 倍以上、
 /// 4 音以上の和音の割合が peaktime の 2 倍以上、ドリアの曲が peaktime より多い、ライドの曲が peaktime より多い
@@ -83,7 +83,7 @@ fn detroit_techno_shape() {
     for seed in 1..=n {
         let s = generate(Genre::DetroitTechno, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
-        if !(122.0..=130.0).contains(&bpm) {
+        if !(120.0..=126.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
         }
         let sec = s.bars as f64 * 240.0 / bpm;
@@ -114,4 +114,109 @@ fn detroit_techno_shape() {
         bad.push(format!("peak-time と分かれない: {me:?} / {pt:?}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 本場との照合の指標のうち detroit-techno で足すもの (1 曲): BPM、ドロップのスタブ (`chords`) の繰り返しの長さ (小節)、
+/// ドロップの前半 8 小節の主題 (`lead`) とスタブの発音 / 小節
+#[derive(Debug, Default, Clone, Copy)]
+struct DtSrc {
+    bpm: f64,
+    stab_loop: f64,
+    head_lead: f64,
+    head_stab: f64,
+}
+
+fn dt_src(s: &Score) -> DtSrc {
+    use crate::score::SectionKind;
+    let stab = stats::expand(s, "chords");
+    let lead = stats::expand(s, "lead");
+    let mut r = DtSrc {
+        bpm: s.tempo[0].bpm,
+        ..DtSrc::default()
+    };
+    let (mut nd, mut hb) = (0.0, 0.0);
+    for x in s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+    {
+        let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+        let h = a + 4.0 * x.bars.min(8) as f64;
+        let ev: Vec<&stats::Ev> = stab
+            .iter()
+            .filter(|v| v.beat >= a - 1e-6 && v.beat < e - 1e-6)
+            .collect();
+        nd += 1.0;
+        r.stab_loop += super::minimal_techno::loop_len(&ev, a, x.bars);
+        let head = |ev: &[stats::Ev]| {
+            ev.iter()
+                .filter(|v| v.beat >= a - 1e-6 && v.beat < h - 1e-6)
+                .map(|v| (v.beat * 48.0).round() as i64)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len() as f64
+        };
+        r.head_lead += head(&lead);
+        r.head_stab += head(&stab);
+        hb += x.bars.min(8) as f64;
+    }
+    r.stab_loop /= f64::max(nd, 1.0);
+    r.head_lead /= f64::max(hb, 1.0);
+    r.head_stab /= f64::max(hb, 1.0);
+    r
+}
+
+fn dt_src_mean(g: Genre, n: u64) -> DtSrc {
+    let mut m = DtSrc::default();
+    for seed in 1..=n {
+        let x = dt_src(&generate(g, seed, &Options::default()));
+        let k = 1.0 / n as f64;
+        m.bpm += x.bpm * k;
+        m.stab_loop += x.stab_loop * k;
+        m.head_lead += x.head_lead * k;
+        m.head_stab += x.head_stab * k;
+    }
+    m
+}
+
+/// 本場との照合 (30 曲、同じ seed の minimal-techno・peak-time・deep-house・tech-house と同じ指標。docs/genres/detroit-techno.md 10 章)。
+/// ドロップの 3 割以上は前半 8 小節が 7 度・9 度のスタブのリフで主題が無い (peak-time・deep-house は主題が頭から)、ドロップの頭の主題の
+/// 発音が peak-time の 8 割未満でスタブの発音は 2 発 / 小節以上、BPM は 120〜126 で peak-time より遅い、裏のオープンハット、
+/// 4 音以上の和音・ライド (`detroit_techno_shape` と同じ値)。`--nocapture` で値と旋法を出す
+#[test]
+fn detroit_techno_source() {
+    let n = 30;
+    let mut rows = vec![];
+    for g in [
+        Genre::DetroitTechno,
+        Genre::MinimalTechno,
+        Genre::PeakTime,
+        Genre::DeepHouse,
+        Genre::TechHouse,
+    ] {
+        let (m, scales) = super::minimal_techno::src_mean(g, n);
+        let d = dt_src_mean(g, n);
+        let c = detroit_mean(g, n);
+        println!("{g:?}: {m:?}\n  {d:?}\n  {c:?}\n  旋法 {scales:?}");
+        rows.push((m, d, c));
+    }
+    let (t, pt, dh) = (rows[0], rows[2], rows[3]);
+    let checks = [
+        (
+            "前半に主題の無いドロップ",
+            t.0.no_lead / t.0.drops >= 0.3
+                && [pt, dh].iter().all(|o| o.0.no_lead / o.0.drops < 0.2),
+        ),
+        (
+            "ドロップの頭はスタブのリフ",
+            t.1.head_lead < pt.1.head_lead * 0.8 && t.1.head_stab >= 2.0,
+        ),
+        (
+            "BPM",
+            (120.0..=126.0).contains(&t.1.bpm) && t.1.bpm < pt.1.bpm,
+        ),
+        ("裏のオープンハット", t.0.ohat >= 0.99),
+        ("和音とライド", t.2.ext >= 0.9 && t.2.ride >= 0.99),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {t:?} / {pt:?} / {dh:?}");
 }
