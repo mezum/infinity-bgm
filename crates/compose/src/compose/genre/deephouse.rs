@@ -308,7 +308,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: None,
         arranged: Some(arranged),
-        mixed: None,
+        mixed: Some(mixed),
         finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
@@ -694,6 +694,27 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 /// 9 度を積んだスタブを、主旋律・ベースとぶつかる小節だけ 7 度に替える (`Hooks::arranged`)
 fn arranged(b: &mut Builder, p: &Plan) {
     safe_ninths(b, p, "dstab_");
+}
+
+/// ドロップの頭はスタブのヴァンプ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、主題 (`lead`
+/// と重ねの層 `lead_*`) を前半 8 小節から外して後半から足し、オクターブ上の `lead2` は外す (ドロップの頭は 9 度のスタブ・パッド・ベース・
+/// リズム。「短いスタブの繰り返しが主役で、柔らかい旋律は後から」)。最後のドロップ (とダブルドロップ) は頭から主題が揃う。
+/// detroit-techno の `mixed` と同じ規則。ただし該当するドロップが 1 つだけの曲 (山 2 つ) は減らさない (主題が半分になり、主旋律の
+/// 音数が足りない: `melody_quality`)。docs/genres/deep-house.md
+fn mixed(b: &mut Builder, p: &Plan) {
+    let bare = super::detroit_techno::bare_drops(p);
+    if bare.len() < 2 {
+        return;
+    }
+    for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
+        let whole = t.name == "lead2";
+        t.clips.retain(|c| {
+            c.param.is_some()
+                || !bare
+                    .iter()
+                    .any(|&(a, e)| (a..if whole { e } else { e.min(a + 8) }).contains(&c.at.bar))
+        });
+    }
 }
 
 /// ベースの種類で変わる曲の大きさを揃える (`Hooks::finish`)

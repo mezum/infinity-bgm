@@ -295,7 +295,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: None,
         rework: None,
         arranged: None,
-        mixed: None,
+        mixed: Some(mixed),
         finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
@@ -341,6 +341,30 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     b.put("chords", k.chords, a, n);
     b.put("arp", k.arp, a, n);
     b.hold("arp", "filter.cutoff", a, 5000.0);
+}
+
+/// 主題はブレイクダウンで初めて聴かせる (`Hooks::mixed`): 最初のブレイクより前のドロップ (フェイクを含む) から、主旋律と
+/// その重ね (名前が `lead` で始まるトラック) を外す (直後のビルドのロールも)。前のドロップはゲートの和音・アルペジオ・ベースで押し、主題はブレイクで
+/// 鍵盤が静かに出し、ブレイク明けのドロップで supersaw に戻る (docs/genres/uplifting.md 11 章)。ブレイクの無い曲は変えない
+fn mixed(b: &mut Builder, p: &Plan) {
+    let Some(brk) = p.secs.iter().find(|s| s.part == Part::Break).map(|s| s.at) else {
+        return;
+    };
+    // ブレイクより前のドロップと、その直後のビルド (前のドロップの主題から作るロール。`build_roll`)
+    let early: Vec<(u32, u32)> = p
+        .secs
+        .windows(2)
+        .flat_map(|w| [(&w[0], false), (&w[1], w[0].part == Part::Drop)])
+        .filter(|&(s, after_drop)| {
+            s.end() <= brk && (s.part == Part::Drop || s.part == Part::Build && after_drop)
+        })
+        .map(|(s, _)| (s.at, s.end()))
+        .collect();
+    for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
+        t.clips.retain(|c| {
+            c.param.is_some() || !early.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
 }
 
 /// 分けたサブベース (共通の `sound::bass` の `sub`。曲の 4 割で足す) の音量の倍率 (`finish`)
