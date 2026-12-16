@@ -56,7 +56,9 @@ fn trap_shape() {
         for (bar, clip) in bars_of(&s, "kick") {
             let Some(x) = sec_of(&s, bar) else { continue };
             let four = matches!(x.kind, K::Build | K::Setup | K::Intro);
-            if matches!(x.kind, K::Drop | K::Verse) && clip == "four" {
+            // ドロップの後半はダブルタイム (4 つ打ち) にしてよい (ユーザーの仕様 11 章の 4。`trap_spec`)
+            let late = x.kind == K::Drop && bar >= x.at + x.bars / 2;
+            if matches!(x.kind, K::Drop | K::Verse) && clip == "four" && !late {
                 bad.push(format!("{seed}: {} の {bar} 小節が 4 つ打ち", x.name));
             }
             if four && clip != "four" && !clip.starts_with("acc_") && !clip.contains("four") {
@@ -279,7 +281,8 @@ struct Src {
     /// ハーフタイムの区間の小節・ロールの小節・32 分を含むロール・3 連を含むロール
     half_bars: f64,
     roll_bars: f64,
-    /// ドロップの小節のうちクラップが 3 拍目 (`on3`)
+    /// ドロップのハーフタイムの小節・そのうちクラップが 3 拍目 (`on3`)
+    clap_bars: f64,
     clap3: f64,
     /// ドロップ・ドロップの直前の無音の数
     drops: f64,
@@ -360,15 +363,21 @@ fn source(s: &Score, v: &mut Src) {
             as u32 as f64;
     }
     // 808 とキック
+    // ダブルタイムの小節 (キックが 4 つ打ち。ユーザーの仕様 11 章の 4) は 808 とキックの照合から外す
+    let four: Vec<u32> = bars_of(s, "kick")
+        .into_iter()
+        .filter(|(_, c)| c == "four")
+        .map(|(b, _)| b)
+        .collect();
     let kicks: Vec<f64> = stats::kick_beats(s)
         .into_iter()
-        .filter(|&b| in_drop(b).is_some())
+        .filter(|&b| in_drop(b).is_some() && !four.contains(&((b / 4.0) as u32 + 1)))
         .collect();
     let bass = notes_of(s, "bass");
     let mut bass_on = vec![];
     for (i, x) in bass.iter().enumerate() {
         let Some(d) = in_drop(x.beat) else { continue };
-        if x.attack {
+        if x.attack && !four.contains(&((x.beat / 4.0) as u32 + 1)) {
             v.b_on += 1.0;
             bass_on.push(x.beat);
             v.b_on_kick += kicks.iter().any(|k| (k - x.beat).abs() < 1e-6) as u32 as f64;
@@ -395,8 +404,10 @@ fn source(s: &Score, v: &mut Src) {
             v.roll_bars += clip.contains("roll_") as u32 as f64;
         }
     }
+    // クラップ: ハーフタイムの小節 (ダブルタイムの小節を除く) のうち 3 拍目
     for (bar, clip) in bars_of(s, "clap") {
-        if in_drop((bar - 1) as f64 * 4.0).is_some() {
+        if in_drop((bar - 1) as f64 * 4.0).is_some() && !four.contains(&bar) {
+            v.clap_bars += 1.0;
             v.clap3 += (clip == "on3") as u32 as f64;
         }
     }
@@ -433,7 +444,7 @@ fn trap_source() {
             v.b_on_kick / v.b_on.max(1.0),
             v.kicks_with_bass / v.kicks.max(1.0),
             v.roll_bars / v.half_bars.max(1.0),
-            v.clap3 / db,
+            v.clap3 / v.clap_bars.max(1.0),
             v.gaps / v.drops.max(1.0),
             v.minor / v.songs,
         );
@@ -450,7 +461,7 @@ fn trap_source() {
             v.b_slide / db * 4.0,
             v.b_slide_end / v.b_slide.max(1.0),
             v.b_slide_oct5 / v.b_slide.max(1.0),
-            v.clap3 / db,
+            v.clap3 / v.clap_bars.max(1.0),
             v.gaps / v.drops.max(1.0),
             v.b_slide_down / v.b_slide.max(1.0),
         ]
@@ -500,5 +511,94 @@ fn trap_source() {
     // クラップ (スネア) は 3 拍目、ドロップの前はほぼ毎回の全体の無音
     check(t[8] >= 0.95, "ドロップのクラップが 3 拍目", 8);
     check(t[9] >= 0.6, "ドロップ直前の全体の無音", 9);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ユーザーの仕様 (docs/genres/trap.md 11 章) の 3・4: 2 回目以降のドロップは 1 回目から変える (808 のオクターブの跳ね・
+/// ハットのロールを細かく)、ドロップの後半 (最後の 4 / 8 小節) を確率でダブルタイム (4 つ打ち・2 拍目と 4 拍目のクラップ)。
+/// 30 曲。`--nocapture` で値を出す
+#[test]
+fn trap_spec() {
+    let (mut drops, mut later, mut dt_first, mut dt_later, mut dt_early, mut dt_clap) =
+        (0.0_f64, 0.0_f64, 0.0, 0.0, 0, 0);
+    let (mut roll_first, mut roll_later, mut bounce_first, mut bounce_later) =
+        (vec![], vec![], 0, 0);
+    let mut dt_bars = 0.0;
+    for seed in 1..=30 {
+        let s = generate(Genre::Trap, seed, &Options::default());
+        let (kick, clap, hat, bass) = (
+            bars_of(&s, "kick"),
+            bars_of(&s, "clap"),
+            bars_of(&s, "hat"),
+            bars_of(&s, "bass"),
+        );
+        let ds: Vec<_> = s
+            .sections
+            .iter()
+            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+            .collect();
+        for (i, d) in ds.iter().enumerate() {
+            let inside = |b: &u32| (d.at..d.at + d.bars).contains(b);
+            let four: Vec<u32> = kick
+                .iter()
+                .filter(|(b, c)| inside(b) && c == "four")
+                .map(|x| x.0)
+                .collect();
+            dt_bars += four.len() as f64;
+            dt_early += four.iter().filter(|&&b| b < d.at + d.bars / 2).count();
+            dt_clap += four
+                .iter()
+                .filter(|b| !clap.iter().any(|(x, c)| x == *b && c == "backbeat"))
+                .count();
+            let rolls = hat
+                .iter()
+                .filter(|(b, c)| inside(b) && !four.contains(b) && c.contains("roll_"))
+                .count() as f64
+                / hat
+                    .iter()
+                    .filter(|(b, _)| inside(b) && !four.contains(b))
+                    .count()
+                    .max(1) as f64;
+            let bounce = bass.iter().any(|(b, c)| inside(b) && c.ends_with("_b"));
+            drops += 1.0;
+            if i == 0 {
+                dt_first += !four.is_empty() as u32 as f64;
+                roll_first.push(rolls);
+                bounce_first += bounce as usize;
+            } else {
+                later += 1.0;
+                dt_later += !four.is_empty() as u32 as f64;
+                roll_later.push(rolls);
+                bounce_later += bounce as usize;
+            }
+        }
+    }
+    let avg = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+    let (first, rest) = (drops - later, later.max(1.0));
+    println!(
+        "ドロップ {drops} (2 回目以降 {later})。ダブルタイム: 最初 {:.2}・2 回目以降 {:.2}・小節 {dt_bars}・前半 {dt_early}・\
+         クラップが 2/4 拍目でない {dt_clap}。ロールの小節: 最初 {:.2}・2 回目以降 {:.2}。808 の跳ね: 最初 {bounce_first}・2 回目以降 {bounce_later}",
+        dt_first / first,
+        dt_later / rest,
+        avg(&roll_first),
+        avg(&roll_later),
+    );
+    let mut bad = vec![];
+    if !(0.05..=0.4).contains(&(dt_first / first)) || !(0.4..=0.8).contains(&(dt_later / rest)) {
+        bad.push("ダブルタイムの割合".to_string());
+    }
+    if dt_early > 0 || dt_clap > 0 {
+        bad.push(format!(
+            "ダブルタイムが前半 {dt_early}・クラップが違う {dt_clap}"
+        ));
+    }
+    if avg(&roll_later) < avg(&roll_first) + 0.1 {
+        bad.push("2 回目以降のドロップのロールが増えていない".to_string());
+    }
+    if bounce_first > 0 || (bounce_later as f64) < later {
+        bad.push(format!(
+            "808 の跳ね: 最初 {bounce_first}・2 回目以降 {bounce_later}"
+        ));
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
