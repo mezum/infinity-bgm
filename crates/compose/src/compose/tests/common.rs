@@ -22,6 +22,48 @@ pub(super) fn lead_drops(s: &crate::score::Score) -> Vec<bool> {
         .collect()
 }
 
+/// ドロップに主旋律 (lead) の無い曲で、ドロップのリフ (`stab_loop`) を主役として見るジャンル (peak-time の主題の無い曲。
+/// 曲の 6〜7 割。docs/genres/peak-time.md 2 章)
+pub(super) const RIFF_LEAD: &[Genre] = &[Genre::PeakTime];
+
+/// [`RIFF_LEAD`] のジャンルで、ドロップに主旋律の無い曲 (リフが主役)
+pub(super) fn riff_only(g: Genre, s: &crate::score::Score) -> bool {
+    RIFF_LEAD.contains(&g) && !lead_drops(s).contains(&true)
+}
+
+/// 旋律の検査が見る譜面: [`RIFF_LEAD`] のジャンルでドロップに主旋律の無い曲は、リフの配置を主旋律 (lead) に足す
+pub(super) fn melody_view(g: Genre, mut s: crate::score::Score) -> crate::score::Score {
+    if riff_only(g, &s) {
+        let riff: Vec<_> = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "stab_loop")
+            .flat_map(|t| t.clips.iter().filter(|c| c.param.is_none()).cloned())
+            .collect();
+        if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "lead") {
+            t.clips.extend(riff);
+        }
+    }
+    s
+}
+
+/// 主旋律の検査の seed: [`RIFF_LEAD`] のジャンルは、ドロップに主旋律のある曲が `seeds` の半分になるまで seed (1000 から) を足す
+pub(super) fn riff_lead_seeds(g: Genre, mut seeds: Vec<u64>) -> Vec<u64> {
+    if !RIFF_LEAD.contains(&g) {
+        return seeds;
+    }
+    let lead = |x: u64| lead_drops(&generate(g, x, &Options::default())).contains(&true);
+    let need = seeds.len().div_ceil(2);
+    let mut have = seeds.iter().filter(|&&x| lead(x)).count();
+    let mut next = 1000;
+    while have < need {
+        have += lead(next) as usize;
+        seeds.push(next);
+        next += 1;
+    }
+    seeds
+}
+
 /// [`ANTI_END`] のジャンルで、最後のドロップに主旋律が無い曲 (クライマックスなし・前半型)。「最後のドロップが最も厚く
 /// 最も高い」を前提にする検査はこの曲を外す
 pub(super) fn anti_end(g: Genre, s: &crate::score::Score) -> bool {

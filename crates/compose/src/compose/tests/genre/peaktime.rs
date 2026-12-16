@@ -134,8 +134,10 @@ fn peaktime_shape() {
 
 /// 本場との照合 (30 曲、同じ seed の minimal-techno・tech-house・detroit-techno と同じ指標。docs/genres/peak-time.md 1 章):
 /// ドロップの上モノの主役は 16 分を転がす 1〜2 小節のリフ (`stab_loop`)。音程は 2〜3 種 (minimal-techno の主音だけより多い)、
-/// 1 小節に 5 音以上 (minimal-techno・tech-house より多い)、4 割以上のドロップで前半 8 小節に主題が無く、長い主題は最後の
-/// ドロップの頭に残る (9 割以上の曲)。ベースは 16 分でキックの間 (キックと同じ拍は 2 割未満)、裏のオープンハット。
+/// 1 小節に 5 音以上 (minimal-techno・tech-house より多い)、4 割以上のドロップで前半 8 小節に主題が無い。長い主題 (旋律) が
+/// どこかのドロップに出る曲は 3〜4 割 (ユーザーの仕様。docs/genres/peak-time.md 2 章) で、その曲は最後のドロップの頭に主題があり、
+/// 主題が鳴るドロップではリフのカットオフを元の半分未満に下げる。主題の無い曲は最後のドロップのリフのカットオフの開き・歪み・
+/// リバーブの返しが最初のドロップより大きい。ベースは 16 分でキックの間 (キックと同じ拍は 2 割未満)、裏のオープンハット。
 /// `--nocapture` で値と旋法を出す
 #[test]
 fn peaktime_source() {
@@ -167,10 +169,72 @@ fn peaktime_source() {
         })
         .count();
     println!("リフに 2 度・短 3 度 {step}/{n}");
+    // 主題の有無 (ユーザーの仕様の 2・3): 主題がどこかのドロップに出る曲、主題の無い曲 (ドロップ 2 つ以上) のうち最後のドロップの
+    // リフのカットオフの開き・歪み・リバーブの返しが最初のドロップより大きい曲、主題のあるドロップのうち主題の入る小節までにリフの
+    // カットオフを元の半分未満に下げるもの
+    use super::psytrance::{param_peak, param_vals};
+    let (mut themed, mut grow, mut many, mut under, mut with_lead) = (0, [0; 3], 0, 0, 0);
+    for seed in 1..=n {
+        let s = generate(Genre::PeakTime, seed, &Options::default());
+        let ld = super::super::common::lead_drops(&s);
+        let drops: Vec<(u32, u32)> = s
+            .sections
+            .iter()
+            .filter(|x| x.kind == crate::score::SectionKind::Drop && !x.name.contains("fake"))
+            .map(|x| (x.at, x.at + x.bars))
+            .collect();
+        let st = s.tracks.iter().find(|t| t.name == "stab_loop").unwrap();
+        let cut = match &st.inst {
+            crate::score::Instrument::Synth(x) => x.filter.cutoff as f64,
+            _ => unreachable!(),
+        };
+        if ld.contains(&true) {
+            themed += 1;
+            let lead = stats::expand(&s, "lead");
+            for &(a, e) in &drops {
+                let Some(first) = lead
+                    .iter()
+                    .map(|v| (v.beat / 4.0).floor() as u32 + 1)
+                    .find(|b| (a..e).contains(b))
+                else {
+                    continue;
+                };
+                with_lead += 1;
+                under += param_vals(&s, "stab_loop", "filter.cutoff", a, first + 1)
+                    .last()
+                    .is_some_and(|&v| v < cut * 0.5) as usize;
+            }
+        } else if drops.len() >= 2 {
+            many += 1;
+            let ((a0, e0), (a1, e1)) = (drops[0], drops[drops.len() - 1]);
+            for (i, param) in ["filter.cutoff", "fx.drive.amount", "fx.reverb.mix"]
+                .iter()
+                .enumerate()
+            {
+                let v = |a, e| param_peak(&s, "stab_loop", param, a, e).unwrap_or(0.0);
+                grow[i] += (v(a1, e1) > v(a0, e0)) as usize;
+            }
+        }
+    }
+    println!(
+        "主題のある曲 {themed}/{n}、主題のあるドロップでリフがこもる {under}/{with_lead}、\
+         主題の無い曲で最後のドロップのリフが開く・歪む・響く {grow:?}/{many}"
+    );
     let ((t, last), mt, th) = (rows[0], rows[1].0, rows[2].0);
     let checks = [
         ("前半に主題の無いドロップ", t.no_lead / t.drops >= 0.4),
-        ("最後のドロップの頭の主題", last * 10 >= n as usize * 9),
+        (
+            "主題のある曲は 3〜4 割で、最後のドロップの頭に主題",
+            (n as usize * 25..=n as usize * 45).contains(&(themed * 100)) && last == themed,
+        ),
+        (
+            "主題と重なるリフはこもる",
+            under == with_lead && with_lead > 0,
+        ),
+        (
+            "主題の無い曲はドロップごとにリフが開き、歪み、響く",
+            many > 0 && grow.iter().all(|&x| x == many),
+        ),
         ("ドロップの主役の繰り返し", t.lead_loop <= 2.0),
         (
             "ドロップの主役の音程",

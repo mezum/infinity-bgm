@@ -223,10 +223,7 @@ fn psy_metrics(s: &crate::score::Score) -> PsySrc {
     let mel: BTreeSet<u32> = bars_of("lead").union(&bars_of("keys")).copied().collect();
     let mut r = PsySrc::default();
     let (mut db, mut nb) = (0.0, 0.0);
-    let (hats, snare) = (
-        ["hat", "ohat", "clap"].map(bars_of),
-        bars_of("snare"),
-    );
+    let (hats, snare) = (["hat", "ohat", "clap"].map(bars_of), bars_of("snare"));
     for x in &s.sections {
         let range = x.at..x.at + x.bars;
         if x.kind == SectionKind::Drop && !x.name.contains("fake") {
@@ -269,9 +266,15 @@ fn psy_metrics(s: &crate::score::Score) -> PsySrc {
     r
 }
 
-/// トラック `track` の `param` のオートメーション (clip の名前 `sweep_<始め>_<終わり>_..`・`hold_<値>_..`) が `a`〜`e` 小節に
-/// 始まるものの最大値
-fn param_peak(s: &crate::score::Score, track: &str, param: &str, a: u32, e: u32) -> Option<f64> {
+/// トラック `track` の `param` のオートメーション (clip の名前 `sweep_<始め>_<終わり>_..`・`hold_<値>_..`) のうち `a`〜`e` 小節に
+/// 始まるものの値 (sweep は終わりの値)
+pub(super) fn param_vals(
+    s: &crate::score::Score,
+    track: &str,
+    param: &str,
+    a: u32,
+    e: u32,
+) -> Vec<f64> {
     s.tracks
         .iter()
         .filter(|t| t.name == track)
@@ -285,6 +288,19 @@ fn param_peak(s: &crate::score::Score, track: &str, param: &str, a: u32, e: u32)
                 _ => None,
             }
         })
+        .collect()
+}
+
+/// [`param_vals`] の最大値
+pub(super) fn param_peak(
+    s: &crate::score::Score,
+    track: &str,
+    param: &str,
+    a: u32,
+    e: u32,
+) -> Option<f64> {
+    param_vals(s, track, param, a, e)
+        .into_iter()
         .reduce(f64::max)
 }
 

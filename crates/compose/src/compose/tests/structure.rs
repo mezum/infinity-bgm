@@ -304,7 +304,7 @@ fn climax_alignment() {
         // 最後のドロップに主旋律の無い曲 (rawstyle のクライマックスなし・前半型。`anti_end`) は外す (半分まで)
         let mut skip = 0;
         for &seed in &seeds {
-            let s = generate(g, seed, &Options::default());
+            let s = melody_view(g, generate(g, seed, &Options::default()));
             if anti_end(g, &s) {
                 skip += 1;
                 continue;

@@ -389,11 +389,12 @@ fn hard_techno_source() {
         // 主題 (長い旋律) を後のドロップまで取っておく (ほかは主題が全部のドロップ)。
         // 主題がどのドロップにも無い曲を 3 割ほど混ぜる (ユーザーの仕様 2026-12-16 夜の 2。割合は憶測。docs/genres/hard-techno.md 13 章)。
         // rawstyle (sums[2]) は比べない: ドロップの多くがアンチクライマックスでクライマックスなしの曲もある (docs/genres/rawstyle.md 11.6。
-        // 主題の無いドロップは hard-techno と同じ 5 割)。違いは次の「主題がどのドロップにも無い曲」(rawstyle は 2 割) で見る
+        // 主題の無いドロップは hard-techno と同じ 5 割)。違いは次の「主題がどのドロップにも無い曲」(rawstyle は 2 割) で見る。
+        // peak-time (sums[1]) も比べない: 主題の無い曲が 6〜7 割になった (ユーザーの仕様。docs/genres/peak-time.md 2 章)
         (
             "主題の無いドロップ",
             h.no_lead / h.drops >= 0.4
-                && [sums[1], sums[3]]
+                && [sums[3]]
                     .iter()
                     .all(|o| o.no_lead / o.drops < h.no_lead / h.drops),
         ),
