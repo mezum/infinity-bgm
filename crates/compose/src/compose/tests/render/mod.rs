@@ -10,6 +10,7 @@ mod genre {
     mod acid_house;
     mod acid_techno;
     mod bigroom;
+    mod breakbeat_hardcore;
     mod deephouse;
     mod detroit_techno;
     mod electro_house;

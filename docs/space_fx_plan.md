@@ -343,3 +343,108 @@ duck は包絡のアタック 1 ms・リリース 50 ms・wet × 1 / (1 + duck·
 - イントロ → ヴァースで FX が少ない理由 (計画の区切りと描画の区切りの違い) は確かめていない (2.2)。
 - CPU の目安 (4.2) は計算の量からの見込みで、実測していない。
 - 試聴はしていない。atmos・スローの音量は計測と試聴で決める必要がある。
+
+## 10. 実装 1: 空いている境界の FX とスロー (2026-12-16)
+
+6.1 の作業 1 を、ユーザーの決定「埋める強さはジャンルごとに (ハウス・テクノ系は FX なしの変わり目 30〜40%、トランス・ハード系・big room は
+10〜20%)、chiptune は対象外」で入れた。作曲の側だけ (プラグインは変えていない)。
+
+### 10.1 下地 (出力不変)
+
+- `GenreDef::space: Option<&'static SpaceDef>` (既定 None)。`SpaceDef` (transition.rs) の項目:
+  `at` (向かう先のセクション → 確率。前後 2 小節に変わり目の FX が無い境界にだけ置く)・`up` (盛り上がる境界 = ドロップ以外からの境界の、
+  小節頭で終わる吸い込みの型と重み)・`down` (落ち着く境界 = ドロップからの境界の、小節頭から鳴る型と重み)・`swap` (既存の 2・4 拍の
+  リバースシンバルを `up` の別の型に替える確率。ドロップの頭と転調の予兆は替えない)・`throw` (スローの確率)。
+- `transition::space` (乱数 `space-fx`) を `orch_fills` の後に、`transition::throws` (乱数 `space-throw`) を譜面にした後に呼ぶ。
+  既存の乱数の系列は 1 回も余計に引かない。置かない所: ギャップ・キメ・ロール・既存の合いの手やインパクト等のある小節 (`orch_busy`)、
+  吸い込みの型はスネアのフィルの小節にも置かない。同じ型が続かないよう直前に置いた型を避ける。
+- 新しい型 (トラック。値のあるジャンルだけ作る): `riser_short` (ドラムの Riser を 5 度上げて 600 Hz〜12 kHz のバンドパスの掃引を 1 小節、
+  小節頭で終わる)・`fall_short` (同じく Fall の下降を 1 小節、小節頭から)。チェーンは eq (hp 400) → ディレイの尾 (0.5 / 0.75 拍、mix 0.25) →
+  width 1.4 と、ステレオの段のオートパン (他の FX と同じ)。リバーブは足さない (1 曲 7 本の上限は変わらない)。音程が無いのでスケールの制約は無い。
+- 段 1 のコミットで全 29 ジャンルのダイジェストが変わらないことを確かめた。
+
+### 10.2 スロー
+
+- 計画では「lead の `fx.delay.mix` をドロップの最後で上げる」としたが、**ダンス系のドロップは既に lead のディレイを最後の 2 拍で投げている**
+  (`dance_section` の `delay_throw`。1.2 の棚卸しで見落としていた)。そこで重ねず、**リバーブスロー**にした: ドロップの終わり (次がヴァース・
+  ブレイク・アウトロ) で、主旋律 (lead、無ければ他の旋律のトラック) の最後の 1 音が最後の 1 小節に始まり、次のセクションの 1 小節目の
+  終わりまで次の音が無いとき、その音の頭から `fx.reverb.mix` を 0.5 に段差で上げ、次のセクションの 1 小節目の終わりから 2 拍で元の値に戻す。
+  リバーブの入力は常に直接音なので、上げている間に聞こえる残響はほぼ最後の 1 音の尾になる。前後は既存のオートメーションの線に繋ぎ
+  (描画のレーンと同じ補間で前後の値を求める)、スローの間に既存の `fx.reverb.mix` の点があるトラックには置かない。clip 名は `throw_*`。
+
+### 10.3 ジャンルごとの値と根拠
+
+| ジャンル | 側 | at (向かう先: 確率) | 型 (up / down) | swap | throw |
+|---|---|---|---|---|---|
+| french-house | 控えめ | アウトロ 0.15 | 控えめの土台 | 0.4 | 0.5 |
+| peak-time | 控えめ | アウトロ 0.1 | 〃 | 0.4 | 0.5 |
+| prog-house | 控えめ | ヴァース 0.1・アウトロ 0.1 | 〃 | 0.4 | 0.5 |
+| acid-techno | 控えめ | アウトロ 0.1 | 〃 | 0.4 | 0.5 |
+| minimal-techno | 控えめ | アウトロ 0.05 | 〃 | 0.4 | 0.5 |
+| detroit-techno | 控えめ | アウトロ 0.05 | 〃 | 0.4 | 0.5 |
+| uplifting | 多め | イントロ・ヴァース・アウトロ・ビルド・ブレイク 0.1 | 多めの土台 | 0.3 | 0.6 |
+| big-room | 多め | 同 0.15 | 〃 | 0.3 | 0.6 |
+| euphoric | 多め | 同 0.3 | 〃 | 0.3 | 0.6 |
+| hard-techno | 多め | 同 0.4 | 〃 | 0.3 | 0.6 |
+
+- 控えめの土台 (`SPACE_CALM`): up = riser_short 1.5・rev_clap 1・rev_kick 0.5・rev_crash 0.5、down = fall_short 1.5・downlift 1。
+- 多めの土台 (`SPACE_BUSY`): up = riser_short 1.5・uplift 1・rev_clap 1・rev_crash 0.5、down = downlift 1・fall_short 1・impact 0.5。
+- 根拠 [出典あり]: フィルタを掛けたノイズのスイープは「ライザーの代わりにテクノでも使える基本の繋ぎ」で、ディレイ/リバーブに送って
+  溝になじませる ([MusicRadar: synth sweep FX](https://www.musicradar.com/how-to/synth-sweep-fx)・
+  [Attack Magazine: Essential transition FX](https://www.attackmagazine.com/technique/tutorials/essential-transition-fx-technique-masterclass/))。
+  テクノの効果は「リターンのリバーブ/ディレイに打楽器を投げて尾を使う」「長いリバーブの尾を逆にして繋ぎにする」
+  ([MusicRadar: techno effects](https://www.musicradar.com/how-to/techno-effects))。トランスは 8・16 小節の区切りにリバースシンバル、
+  ブレイクに入るとダウンリフター、頭の 1 拍にインパクト ([MusicRadar: 26 trance tips](https://www.musicradar.com/tuition/tech/26-trance-tips-34006)・
+  [MusicRadar: 10 steps to more effective transitions](https://www.musicradar.com/tuition/tech/10-steps-to-more-effective-transitions-605656))。
+  フレンチハウスはフィルタそのものが主役で、スイープは強調したい所だけに絞る
+  ([MusicRadar: 9 ways to create better transitions](https://www.musicradar.com/tuition/tech/9-ways-to-create-better-transitions-641798)・
+  [Splice: filter house](https://splice.com/blog/filter-house-history-ingredients-techniques))。どの解説も「毎回の変わり目に置くと予想が付いて
+  効かなくなる」と控えめを勧める。
+- [推定]: 確率の数字・型の重み・どのジャンルをどちらの土台にするかは、上の一般論とユーザーの決定 (強さの範囲) から決めた推定。ジャンルごとに
+  「どの境界に何を置くか」を書いた制作の解説は見つからなかった。確率は seed 1〜20 の計測 (10.4) で範囲に入るように合わせた。
+
+### 10.4 前後の表 (値を入れた 10 ジャンル × seed 1〜20、`space_fx_report`)
+
+| ジャンル | FX なし 前 → 後 | 型の数 前 → 後 | 一番多い型 前 → 後 | スロー (20 曲) |
+|---|---|---|---|---:|
+| french-house | 34% → 33% | 7 → 9 | rev_crash 48% → rev_crash 33% | 27 |
+| peak-time | 32% → 32% | 7 → 8 | rev_crash 42% → rev_crash 28% | 24 |
+| prog-house | 34% → 32% | 9 → 11 | rev_crash 45% → rev_crash 31% | 27 |
+| acid-techno | 32% → 32% | 7 → 8 | rev_crash 45% → rev_crash 28% | 29 |
+| minimal-techno | 32% → 32% | 6 → 7 | rev_crash 50% → rev_crash 34% | 28 |
+| detroit-techno | 31% → 31% | 7 → 8 | rev_crash 44% → rev_crash 29% | 25 |
+| uplifting | 14% → 13% | 12 → 13 | rev_crash 22% → orch 20% | 29 |
+| big-room | 17% → 15% | 12 → 13 | orch 20% → orch 20% | 28 |
+| euphoric | 21% → 16% | 12 → 14 | rev_crash 19% → fall 17% | 32 |
+| hard-techno | 24% → 17% | 8 → 11 | rev_crash 39% → rev_crash 31% | 36 |
+
+境界の種類ごと (同じ 10 ジャンル × seed 1〜20): ドロップ → ブレイク 23% → 22%、ドロップ → アウトロ 55% → 50%、ドロップ → ヴァース 60% → 58%、
+イントロ → ヴァース 43% → 42%、セットアップ → イントロ 55% → 50%、セットアップ → ヴァース 55% → 41%、ヴァース → ビルド 14% → 13%
+(ドロップの頭・ブレイク明けは前後とも 0%)。全 29 ジャンル × seed 1〜4 の表 (2.2 と同じ取り方) は、値を入れていない 19 ジャンルは
+2.2 と同じ数字 (ダイジェスト不変)。
+
+- **seed 1〜20 で見ると、控えめの 6 ジャンルは入れる前から 31〜34% で目標の範囲に入っていた** (2.2 の 37〜42% は seed 1〜4 だけの数字)。
+  そのため控えめの側は「空いている境界を少し埋める」より「型の偏りを減らす (rev_crash 42〜50% → 28〜34%)」と「スロー」が主な変化。
+  埋める確率をこれ以上上げると 30% を割る。
+- テスト `space_fx_targets` (seed 1〜20): 控えめは FX なし 30〜40%、多めは 10〜20%、型 3 種以上・一番多い型 40% 以下・スロー 1 回以上。
+  値の無いジャンルは `space` が None (出力不変はダイジェストで見る)。
+
+### 10.5 残りのジャンル (今回は既定のまま) と次に入れるときの値の案 [推定]
+
+| ジャンル | 側の案 | 案 |
+|---|---|---|
+| deep-house・piano-house・tech-house・acid-house | 控えめ | 控えめの土台、アウトロ 0.1。rev_crash 39〜48% なので swap 0.4 が主 |
+| electro-house・future-house・nu-disco・synthwave | 控えめ〜中 | 控えめの土台に impact を足さない。synthwave は rev_crash 47% → swap 0.4 |
+| melodic-dubstep・future-bass・trap | 中 | ハーフタイムのブレイクが長いので downlift・fall_short を down に。スローはリバーブが長めの鍵盤にも |
+| psytrance・j-core | 多め | 多めの土台、0.2 前後 |
+| rawstyle・gabber・happy-hardcore・uk-hardcore | 多め | 多めの土台、0.2〜0.3。rawstyle は別の担当の変更の検証後に |
+| eurobeat | 対象外の案 | オケヒの合いの手が既に多い (orch 61%)。入れるなら swap だけ |
+| chiptune | 対象外 | ユーザーの決定 (今の 2 種のまま) |
+
+### 10.6 音量と確かめていないこと
+
+- 音量 (値を入れた 10 ジャンルの `*_loudness`、計 115 曲): RMS の平均 −15.58 → −15.57 dBFS (最小 −16.67 → −16.62、最大 −14.60 → −14.60)、
+  peak は前後とも −1.00、モノラル化の最小は前後とも −1.02 dB。描画のテスト (`tests::render`、10 ジャンル) は全部通る。
+- 試聴はしていない。短いスイープの音量 (0.1)・スローの mix 0.5 は計測と既存の FX の値からの推定。
+- 境界の「FX」はトラック名で数えた (2.1 と同じ)。スネアのフィル・ロール、スローは数えていない。
+- データのジャンル (YAML) からは `space` を書けない (組み込みのジャンルだけ)。

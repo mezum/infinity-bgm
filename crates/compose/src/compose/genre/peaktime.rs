@@ -13,8 +13,10 @@ use super::{
     Motion, OFF2, OutroKind, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef,
     Valley, VaryDef, lead_layers,
 };
+use crate::compose::Part;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{duck, fx, sidechain};
+use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -316,6 +318,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         ..super::BackingDef::DEFAULT
     }),
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -835,4 +838,10 @@ const STEP: crate::compose::sound::step::StepDef = crate::compose::sound::step::
             drive: 0.0,
         },
     ],
+};
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 控えめの土台 (`SPACE_CALM`)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[(Part::Outro, 0.1)],
+    ..SPACE_CALM
 };

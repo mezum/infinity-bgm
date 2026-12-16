@@ -30,6 +30,7 @@ mod data;
 pub use data::{genre_errors, load_genres};
 mod acid_house;
 mod bigroom;
+mod breakbeat_hardcore;
 pub(crate) mod deephouse;
 pub(crate) mod detroit_techno;
 mod electro_house;
@@ -89,6 +90,7 @@ pub enum Genre {
     Trap,
     UkHardcore,
     MinimalTechno,
+    BreakbeatHardcore,
 }
 
 impl Genre {
@@ -182,6 +184,8 @@ pub struct GenreDef {
     pub(crate) arrange: ArrangeDef,
     /// 展開の変わり目の FX の確率 (transition.rs)
     pub(crate) transition: TransitionDef,
+    /// 空いている境界の FX とスロー (transition.rs の `space`・`throws`)。None は置かない
+    pub(crate) space: Option<&'static super::transition::SpaceDef>,
     /// ジャンルのファイルが持つ手続き (None は系統の既定)
     pub(crate) hooks: Hooks,
     /// バッキングのリズムの型・鳴らし方・メロディとの関係 (backing.rs。None は今までの型のまま)
@@ -215,6 +219,7 @@ impl GenreDef {
         sound: SoundDef::DEFAULT,
         arrange: ArrangeDef::DEFAULT,
         transition: TransitionDef::DEFAULT,
+        space: None,
         hooks: Hooks::NONE,
         backing: None,
     };
@@ -310,7 +315,7 @@ impl Hooks {
 /// (`next_genre` は候補を順に回して重みの区間を選ぶ。docs/plugins.md 1.5) ので、足すときは既存の並びを変えない位置に。
 /// const なのは `GENRES` (const) を作るため。実体は登録簿 (`REGISTRY`) の 1 つだけ
 #[allow(clippy::large_const_arrays)]
-const BUILTIN: [GenreDef; 29] = [
+const BUILTIN: [GenreDef; 30] = [
     synthwave::DEF,
     nudisco::DEF,
     deephouse::DEF,
@@ -341,6 +346,7 @@ const BUILTIN: [GenreDef; 29] = [
     trap::DEF,
     uk_hardcore::DEF,
     minimal_techno::DEF,
+    breakbeat_hardcore::DEF,
 ];
 
 /// 組み込みのジャンル (データのジャンルが部品を名前で借りる先。登録簿を作る前にも引ける)
