@@ -58,6 +58,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         stair: 0.85,
         climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
+        // 4 小節ごとの句末の語尾のオクターブ跳躍・16 分の駆け上がり (8 小節に 1〜2 回。docs/genres/j-core.md 3 章、ユーザーの仕様)
+        flourish: 1.0,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
