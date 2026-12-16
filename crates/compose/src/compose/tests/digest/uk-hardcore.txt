@@ -13,10 +13,10 @@ gap_kick 0b295c24480a8f32
 gap_snare 4a72b61ee4ceb571
 hat 032ff234b1908c1d
 impact 23491ab66716ce61
-keys 17bd8461b501eaf7
+keys d7291697795c94e0
 kick cd906cb4993e2a21
-lead b8517aac468b41ce
-lead2 ddeb417b75402348
+lead c564f423213966be
+lead2 9ef54028e0857464
 ohat 33c9111be39fafe9
 pad 87770afd059238f8
 pad2 fc8e5e8f19eae068
@@ -28,4 +28,4 @@ riser c21fa3b52c392941
 snare c479e5df923e5dc1
 subdrop cb94f5ca5e96cc85
 uplift 3aa06a9543279c15
-vox 02af61d9ad0fca3d
+vox 6cff6e3ead3736ff

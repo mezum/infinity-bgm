@@ -460,6 +460,8 @@ struct End {
     up: bool,
     late: usize,
     last_dur: f64,
+    /// 4 拍目に発音がある (次の句へのフィル・折り返し)
+    fill: bool,
 }
 
 fn bar_end(s: &crate::score::Score, lead: &[crate::compose::stats::Ev], bar: u32) -> Option<End> {
@@ -480,6 +482,7 @@ fn bar_end(s: &crate::score::Score, lead: &[crate::compose::stats::Ev], bar: u32
         up: i > 0 && lead[i].midi > lead[i - 1].midi,
         late: ev.iter().filter(|v| v.beat >= a + 2.0).count(),
         last_dur: lead[i].dur,
+        fill: ev.iter().any(|v| v.beat >= a + 3.0),
     })
 }
 
@@ -498,7 +501,7 @@ fn uk_hardcore_spec() {
     // (2)
     let (mut minor, mut major_heads) = (0, BTreeMap::<i32, u32>::new());
     // (3) 16 小節の組の数、8・16 小節目が同じリズム、主音で終わる、上行で入る、後半 2 拍の発音の数、最後の音の長さ
-    let (mut units, mut same) = (0u32, 0u32);
+    let (mut units, mut same, mut fill, mut differ) = (0u32, 0u32, [0u32; 2], 0u32);
     let (mut tonic, mut up, mut late, mut dur) = ([0u32; 2], [0u32; 2], [0usize; 2], [0.0f64; 2]);
     // (4) ピアノの鳴るブレイクのある曲、そのうちパッドも鳴る曲
     let (mut piano, mut piano_pad) = (0, 0);
@@ -544,11 +547,15 @@ fn uk_hardcore_spec() {
                 };
                 units += 1;
                 same += (e8.sig == e16.sig) as u32;
+                // 終わり方 (主音で終わるか・4 拍目のフィル・上行で入るか) が違う組
+                let kind = |e: &End| (e.last_pc == 0, e.fill, e.up);
+                differ += (kind(&e8) != kind(&e16)) as u32;
                 for (i, e) in [e8, e16].iter().enumerate() {
                     tonic[i] += (e.last_pc == 0) as u32;
                     up[i] += e.up as u32;
                     late[i] += e.late;
                     dur[i] += e.last_dur;
+                    fill[i] += e.fill as u32;
                 }
             }
         }
@@ -579,7 +586,8 @@ fn uk_hardcore_spec() {
     println!(
         "(1) リバースベース風の小節 {rev:.2}、8 分裏・16 分の型の小節 {offbeat:.2}\n(2) 短調系 {minor} / {n}、長調系の曲の最初のドロップの頭の和音 (主音からの半音) {major_heads:?}\n\
          (3) 16 小節の組 {units}: 8・16 小節目が同じリズム {:.2}、主音で終わる {:.2} / {:.2}、上行で入る {:.2} / {:.2}、\
-         後半 2 拍の発音 {:.2} / {:.2}、最後の音の長さ {:.2} / {:.2} 拍\n(4) ピアノのブレイクの曲 {piano} / {n} (パッドと {piano_pad})\n\
+         後半 2 拍の発音 {:.2} / {:.2}、最後の音の長さ {:.2} / {:.2} 拍、4 拍目のフィル {:.2} / {:.2}、\
+         終わり方が違う組 {:.2}\n(4) ピアノのブレイクの曲 {piano} / {n} (パッドと {piano_pad})\n\
          (5) ブレイク {brks}、平均 {:.1} 小節、最長 {brk_max}",
         same as f64 / u,
         tonic[0] as f64 / u,
@@ -590,6 +598,9 @@ fn uk_hardcore_spec() {
         late[1] as f64 / u,
         dur[0] / u,
         dur[1] / u,
+        fill[0] as f64 / u,
+        fill[1] as f64 / u,
+        differ as f64 / u,
         brk_bars as f64 / brks.max(1) as f64,
     );
     // (1) リバースベース風は 1〜2 割、8 分裏・16 分のローリングかオクターブの型が中心 (6 割以上)
@@ -601,6 +612,18 @@ fn uk_hardcore_spec() {
     // (2) 短調系 (短調・ドリア) 9 割以上のまま
     if minor * 10 < n * 9 {
         bad.push(format!("(2) 短調系 {minor} / {n}"));
+    }
+    // (3) 8 小節目は次の句へのフィル・折り返し (4 拍目に発音) が 5 割以上、16 小節目は主音の解決が 7 割以上でフィルは 3 割以下、
+    // 終わり方 (主音・フィル・上行) が違う組が 8 割以上
+    let r = |x: u32| x as f64 / u;
+    if r(fill[0]) < 0.5 || r(tonic[1]) < 0.7 || r(fill[1]) > 0.3 || r(differ) < 0.8 {
+        bad.push(format!(
+            "(3) 終わり方: フィル {:.2} / {:.2}、主音 {:.2}、違う組 {:.2}",
+            r(fill[0]),
+            r(fill[1]),
+            r(tonic[1]),
+            r(differ)
+        ));
     }
     assert!(bad.is_empty(), "{bad:?}");
 }
