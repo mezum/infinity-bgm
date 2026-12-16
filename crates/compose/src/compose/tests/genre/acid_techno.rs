@@ -400,7 +400,7 @@ fn src_metrics(s: &Score) -> Src {
     r
 }
 
-/// 本場との照合とユーザーの仕様 (30 曲、同じ seed の acid-house・hard-techno・peak-time と同じ指標。docs/genres/acid-techno.md 11・12・13 章):
+/// 本場との照合とユーザーの仕様 (30 曲、同じ seed の acid-house・hard-techno と同じ指標。docs/genres/acid-techno.md 11・12・13 章):
 /// ドロップの上モノの主役は 4 小節で頭に戻る 303 のパターン (16 分の段・スライドあり。8 小節ごとに型を差し替える) で、伸ばす音 5 % 以下・
 /// スライド 1 割以上。主題は最後のドロップだけ (3 本になるのはその終わりの 8 小節)。303 は 1〜2 本が中心で 3 本は一部。ドロップの 303 でない上モノ・ベースは一部。
 /// `--nocapture` で値と旋法の分布を出す
@@ -412,7 +412,7 @@ fn acid_techno_source() {
         Genre::AcidTechno,
         Genre::AcidHouse,
         Genre::HardTechno,
-        Genre::PeakTime,
+        // peak-time は外した: ドロップの主役が 1〜2 小節のリフになり、主題が前半に無いドロップがある (docs/genres/peak-time.md)
     ] {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
@@ -465,12 +465,9 @@ fn acid_techno_source() {
             "ドロップの主役のスライド",
             at.slide >= 0.1 && all(&|o| o.slide <= 0.06),
         ),
-        // ユーザーの仕様 2: 主題 (長い旋律) は最後のドロップだけ (ドロップの小節の 5.5 割以下。peak-time は全部。acid-house は自身の
+        // ユーザーの仕様 2: 主題 (長い旋律) は最後のドロップだけ (ドロップの小節の 5.5 割以下。acid-house は自身の
         // 回答 2 通目でドロップの上モノを減らしたので比べない)
-        (
-            "主題の鳴るドロップの小節",
-            at.lead > 0.0 && at.lead <= 0.55 && others[2].lead >= 0.99,
-        ),
+        ("主題の鳴るドロップの小節", at.lead > 0.0 && at.lead <= 0.55),
         // ユーザーの仕様 5: 303 は 1〜2 本が中心。1 本だけの小節も、3 本の小節 (クライマックスの短い区間) も一部
         (
             "303 の本数",
@@ -481,16 +478,16 @@ fn acid_techno_source() {
                 && all(&|o| o.n303 <= 1.0 && o.three == 0.0),
         ),
         // ユーザーの仕様 2: ドロップの 303 でない上モノは「ほとんど無い〜ときどき」(単発のスタブと最後のドロップの終わりの 8 小節の重ねだけ)。
-        // hard-techno・peak-time は全部の小節 (acid-house は自身の回答 2 通目で減らしたので比べない)
+        // hard-techno は全部の小節 (acid-house は自身の回答 2 通目で減らしたので比べない)
         (
             "ドロップの 303 でない上モノ",
             at.other <= 0.35 && others[1..].iter().all(|o| o.other >= 0.9),
         ),
-        // ユーザーの仕様 1: 低域は 303 + キックが基本。サブベースを足す曲は一部 (acid-house・peak-time は全部の小節にベース。hard-techno は
+        // ユーザーの仕様 1: 低域は 303 + キックが基本。サブベースを足す曲は一部 (acid-house は全部の小節にベース。hard-techno は
         // 自身の仕様でドロップのベースを減らしたので比べない)
         (
             "ドロップのベース",
-            at.bass > 0.0 && at.bass <= 0.5 && others[0].bass >= 0.9 && others[2].bass >= 0.9,
+            at.bass > 0.0 && at.bass <= 0.5 && others[0].bass >= 0.9,
         ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
