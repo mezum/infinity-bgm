@@ -18,7 +18,7 @@ use crate::compose::{Builder, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Scale::{self, *};
-use crate::synth::{DrumKind, DrumKit, Preset};
+use crate::synth::{DrumKind, DrumKit, ModDst, Preset};
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("future-house"),
@@ -29,12 +29,12 @@ pub(super) const DEF: GenreDef = GenreDef {
     seed_salt: 19,
     bpm: (124.0, 128.0),
     family: Family::Dance,
-    // 短調・ドリアが主で、長調・ミクソリディアの明るい曲が 4 割 (electro-house より明るい。フリギアは使わない)。
-    // 短調系の上限は tests/genre/future_house.rs の LIMITS
+    // 短調 (自然短音階)・ドリアが 7.5 割、長調・ミクソリディアの明るい曲が 2.5 割 (仕様: 明るい曲は 2〜3 割。
+    // docs/genres/future-house.md 12 章。フリギアは使わない)。短調系の上限は tests/genre/future_house.rs の LIMITS
     scales: &[
-        (Scale::Minor, 0.4),
-        (Scale::Dorian, 0.2),
-        (Scale::Major, 0.3),
+        (Scale::Minor, 0.45),
+        (Scale::Dorian, 0.3),
+        (Scale::Major, 0.15),
         (Scale::Mixolydian, 0.1),
     ],
     // 明るさの設定ではリディアまで (とても明るいで長調と分ける)
@@ -230,9 +230,12 @@ pub(super) const DEF: GenreDef = GenreDef {
             ohat_vol: 0.2,
             notch: false,
         },
-        // 弱いシャッフル (53.1 / 54.7 / 55.5 %)。ハット・シェイカー・パーカッション・スタブに掛ける。
+        // シャッフル (53.1 / 54.7 / 56.3 / 57.8 %。仕様: 上限を 57〜58 % まで)。ハット・シェイカー・パーカッション・スタブに掛ける。
         // サブ (bass) と主役のミッドベースはストレート (フックの裏の跳ねは型で出す)
-        swing: Some((&[34.0, 35.0, 35.5], &["hat", "shaker", "perc", "chords"])),
+        swing: Some((
+            &[34.0, 35.0, 36.0, 37.0],
+            &["hat", "shaker", "perc", "chords"],
+        )),
         ghost: true,
         // ミッドベースは 2 声 (ドロップのハモリ)。3 度・6 度下を先に (明るい和音)
         lead_harm: Some(&[-2, -5, -3, -4]),
@@ -305,6 +308,7 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
 /// 共通のパン (`sound::stereo`) は鍵盤を片側 (-0.55) に置き、ブレイクだけ中央にする。ピアノのブレイクの直後のビルドで
 /// 大きな鍵盤のロールが片側に寄ると、セクションの左右の差が 3〜6 dB になった (seed 2 のビルド)
 fn mixed(b: &mut Builder, p: &Plan) {
+    sub_follows_lead(b, p);
     use crate::score::SectionKind as K;
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys") else {
         return;
@@ -338,6 +342,73 @@ fn mixed(b: &mut Builder, p: &Plan) {
         if e < last && !has {
             b.hold("keys", "pan", e, side);
         }
+    }
+}
+
+/// サブの最低音を置く範囲 (MIDI。F1〜C2。仕様 3)
+const SUB_LOW: (i32, i32) = (29, 36);
+
+/// ドロップのサブ (`bass`) はミッドベースのリフ (主旋律のトラック `lead` の主旋律。ハモリは除く) を同じ打点・同じ音程の
+/// オクターブ下でなぞる (サブとミッドで 1 つの太いベース。仕様 3、docs/genres/future-house.md 12 章)。何オクターブ下げるかは
+/// 曲で 1 つ: ドロップのリフの最低音が F1〜C2 ([`SUB_LOW`]) に最も近くなる数 (1 以上)。
+/// 例外: 曲頭のセットアップ (DJ の繋ぎの 8 小節) の直後がドロップの曲 (約 5 %) のそのドロップは、セットアップのベースの型を
+/// そのまま続ける (繋ぎの境目でベースの型・根音が替わらない。共通の検査 `setup_bass_leads_into_next`。12 章)
+fn sub_follows_lead(b: &mut Builder, p: &Plan) {
+    use crate::compose::stats::is_harm;
+    use crate::score::{Pitch, SectionKind as K, Token, Transform, degree_to_midi};
+    let drops: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .skip(2)
+        .chain(p.secs.get(1).filter(|x| x.kind() != K::Drop))
+        .filter(|x| x.kind() == K::Drop)
+        .map(|x| (x.at, x.end()))
+        .collect();
+    let Some(lead) = b.tracks.iter().find(|t| t.name == "lead") else {
+        return;
+    };
+    let pls: Vec<_> = lead
+        .clips
+        .iter()
+        .filter(|c| {
+            c.param.is_none()
+                && !is_harm(&c.clip)
+                && drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        })
+        .cloned()
+        .collect();
+    let low = pls
+        .iter()
+        .flat_map(|c| {
+            let tf = Transform {
+                transpose: c.transpose,
+                octave: c.octave,
+                follow: Follow::None,
+            };
+            b.clips[&c.clip]
+                .notes
+                .iter()
+                .flat_map(|seq| &seq.0)
+                .filter_map(move |t| match t {
+                    Token::Note { pitches, .. } => pitches.first().copied(),
+                    _ => None,
+                })
+                .filter(|x| matches!(x, Pitch::Degree { .. }))
+                .map(move |x| degree_to_midi(x, p.root, p.scale, None, tf))
+        })
+        .min();
+    let Some(low) = low else {
+        return;
+    };
+    // 範囲に最も近くなるオクターブ (1 オクターブ以上下げる)
+    let dist = |m: i32| (SUB_LOW.0 - m).max(m - SUB_LOW.1).max(0);
+    let n = (1..=4).min_by_key(|&n| dist(low - 12 * n)).unwrap();
+    for &(a, e) in &drops {
+        super::hard_techno::clear_notes(b, "bass", a, e);
+    }
+    for mut c in pls {
+        c.octave -= n;
+        b.place("bass", c);
     }
 }
 
@@ -445,6 +516,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // ミッドベース (主旋律のトラック。ドロップの主役): 金属的な FM のミッドベース (比 2 / 比 √2 の 2 種を曲ごとに)。
     // 歪みは薄く (きれいで明るい)、1.5 kHz・3 kHz を持ち上げて金属の鳴りを前に出す。曲ごとにカットオフ・変調の深さ
     let (bass_p, bass_g) = *alt.pick(&[(Preset::MetalMidBass, 1.0), (Preset::ClangMidBass, 1.0)]);
+    // 頭の音程の落ちの幅 (専用の乱数。12 半音が主、24 半音を 3 曲に 1 曲。割合は憶測)
+    let drop_semis = *Rng::new(p.seed, "future-house-pitch-drop").pick(&[12.0, 12.0, 24.0]);
     let cut = (2200.0 + 1200.0 * rng.f()).round() as f32;
     let index = ((0.8 + 0.5 * rng.f()) * 10.0).round() as f32 / 10.0;
     let amount = ((1.2 + 0.6 * rng.f()) * 10.0).round() as f32 / 10.0;
@@ -453,6 +526,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         synth(Some(bass_p), |s| {
             s.filter.cutoff = cut;
             s.fm_index = index;
+            // 頭の音程の落ち: 12 / 24 半音上から約 30 ms (env2 の減衰。−35 dB までの時間) で落とす (音程のしゃくりでなく
+            // アタックの打撃感。仕様 5)。env2 は変調の深さ (fm) と共有なので、頭の金属の鳴りも同じ 30 ms に短くなる
+            s.env2.decay = 0.03;
+            for m in s.mods.iter_mut().filter(|m| m.dst == ModDst::Pitch) {
+                m.depth = drop_semis;
+            }
             // 2 小節で開閉するゆっくりしたフィルタの揺れ (フックの繰り返しに表情)
             (s.filter.lfo_depth, s.filter.lfo_period) = (0.4, 8.0);
             // ドロップのハモリ (`lead_harm`) を鳴らせるように 2 声。ユニゾン 2 を左右に広げる (曲全体の広がり。パンは中央)
@@ -601,7 +680,9 @@ pub(crate) static FUTURE: Style = Style {
     max_run: 3,
     mutate: 0.45,
     bars: 1,
-    pickup: 0.6,
+    // ドロップの頭の弱起 (旋法の割合を変えた 12 章で、共通の検査の 20 曲のサビ相当の頭の弱起が 0.20 (基準 0.3 以上) に
+    // 下がった。100 曲の平均は 0.38 で基準に近かったので、0.6 → 0.75 で余裕を取った)
+    pickup: 0.75,
     pickup_unit: 1,
     pickup_lens: &[(2, 0.5), (4, 0.5)],
     pickup_mid: 0.3,
