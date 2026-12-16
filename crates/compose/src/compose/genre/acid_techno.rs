@@ -612,7 +612,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 mid2_freq: 1800.0
             }),
             sidechain(3.0, 3.0, 5.0, 150.0),
-            delay(dt, 0.35, 0.2, 400.0),
+            delay(dt, 0.35, 0.3, 400.0),
         ],
         (Follow::None, lo - 1),
     );
@@ -627,7 +627,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         synth(drone_p, |s| {
             s.filter.lfo_period = *rng.pick(&[16.0, 16.0, 8.0]);
         }),
-        0.1 * drone_g,
+        0.15 * drone_g,
         0.0,
         vec![
             fx!(Eq {
@@ -644,7 +644,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 highcut: 6000.0
             }),
             duck(src, 0.5, 0.9),
-            fx!(Width { amount: 1.5 }),
+            fx!(Width { amount: 2.0 }),
         ],
         (Follow::ChordNear, 0),
     );

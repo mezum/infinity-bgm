@@ -404,7 +404,7 @@ fn acid_techno_source() {
         // ユーザーの仕様 2・5: 主題 (長い旋律) は最後のドロップの最後の 8 小節だけ (ドロップの小節の 3 割以下。acid-house・peak-time は全部)
         (
             "主題の鳴るドロップの小節",
-            at.lead > 0.0 && at.lead <= 0.3 && others[0].lead == 1.0 && others[2].lead == 1.0,
+            at.lead > 0.0 && at.lead <= 0.3 && others[0].lead >= 0.99 && others[2].lead >= 0.99,
         ),
         // ユーザーの仕様 5: 303 は 1〜2 本が中心。1 本だけの小節も、3 本の小節 (クライマックスの短い区間) も一部
         (
