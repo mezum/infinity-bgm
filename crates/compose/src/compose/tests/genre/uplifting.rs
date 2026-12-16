@@ -320,7 +320,8 @@ fn src_metrics(s: &crate::score::Score) -> Src {
 /// 本場との照合 (30 曲、同じ seed の uk-hardcore・eurobeat・tech-house と同じ指標。docs/genres/uplifting.md 11 章): 主題 (lead) は
 /// 最初のブレイクより前に鳴らず (近い 3 つは 15 % 以上が前)、最後のドロップでは全小節、ブレイクはキック無しで鍵盤が主題を弾く、
 /// ドロップはゲートの和音・4 つ打ち・2・4 拍のクラップ・裏のオープンハット・16 分のハット、ベースはキックの間、ドロップの前に
-/// スネアロール、138 BPM 前後で短調が主。`--nocapture` で値と旋法の分布を出す
+/// スネアロール、138 BPM 前後で短調が主、山は 7 割以上が 16 + 16 小節で 17 小節目から打楽器が足される (12 章)。`--nocapture` で
+/// 値と旋法の分布を出す
 #[test]
 fn uplifting_source() {
     let n = 30;
@@ -331,6 +332,8 @@ fn uplifting_source() {
         Genre::TechHouse,
     ];
     let mut sums = vec![];
+    // (16 + 16 小節の山の曲, そのうち 17 小節目から打楽器が足される曲)
+    let mut double = (0u32, 0u32);
     for g in gs {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
@@ -339,6 +342,30 @@ fn uplifting_source() {
             let s = generate(g, seed, &Options::default());
             *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
             let x = src_metrics(&s);
+            if g == Genre::Uplifting {
+                // 16 + 16 小節の山: 続けて鳴るドロップ。1 つ目はパーカッション (perc・shaker) 無し、2 つ目は頭から全小節
+                use crate::score::SectionKind;
+                let bars = |t: &str, a: u32, e: u32| -> std::collections::BTreeSet<u32> {
+                    stats::expand(&s, t)
+                        .iter()
+                        .map(|v| (v.beat / 4.0) as u32 + 1)
+                        .filter(|b| (a..e).contains(b))
+                        .collect()
+                };
+                if let Some(w) = s.sections.windows(2).find(|w| {
+                    w[0].kind == SectionKind::Drop
+                        && w[1].kind == SectionKind::Drop
+                        && w[0].at + w[0].bars == w[1].at
+                }) {
+                    let (a, m, e) = (w[0].at, w[1].at, w[1].at + w[1].bars);
+                    double.0 += 1;
+                    let first = bars("perc", a, m).len() + bars("shaker", a, m).len();
+                    // ハーフの区間 (ギャップ・キメ) の抜けを許して 4 分の 3 以上
+                    let second =
+                        ["perc", "shaker"].map(|t| bars(t, m, e).len() as u32 * 4 >= (e - m) * 3);
+                    double.1 += (first == 0 && second == [true, true]) as u32;
+                }
+            }
             for (a, b) in [
                 (&mut m.bpm, x.bpm),
                 (&mut m.major, x.major),
@@ -403,7 +430,16 @@ fn uplifting_source() {
             "テンポと調",
             (136.0..=140.0).contains(&up.bpm) && up.major <= 0.4,
         ),
+        // 山は 16 + 16 小節が 7 割以上 (ユーザーの仕様。割合は憶測)、どれも 17 小節目からパーカッションとシェイカーが足される
+        (
+            "16 + 16 小節の山",
+            double.0 * 10 >= n as u32 * 7 && double.1 == double.0,
+        ),
     ];
+    println!(
+        "16 + 16 小節の山 {}/{n} 曲、17 小節目から打楽器 {}",
+        double.0, double.1
+    );
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {sums:?}");
 }
