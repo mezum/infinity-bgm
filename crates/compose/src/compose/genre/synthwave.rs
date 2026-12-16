@@ -16,12 +16,14 @@ use super::{
     lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{drum, duck, fx, sidechain};
+use crate::compose::sound::{drum, duck, fx, move_secs, sidechain, vibrato};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Instrument};
-use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
+use crate::synth::{
+    DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset, SynthParams, Wave,
+};
 
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("synthwave"),
@@ -295,8 +297,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         verse: Some(verse),
         drop: None,
         build: None,
-        // 鍵盤・ブラスは synthwave.rs の合成の音色で作る
-        instruments: None,
+        // 鍵盤・ブラスは synthwave.rs の合成の音色で作る。サックス風のソロ (`sax_solo`) はここで
+        instruments: Some(sax_solo),
         orch: None,
     },
     backing: Some(&super::BackingDef {
@@ -734,3 +736,82 @@ const SYNTHWAVE_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
     (crate::compose::melody::Motion::Tension, 0.25),
     (crate::compose::melody::Motion::Common, 0.25),
 ];
+
+/// サックス風のソロが入る曲の割合 (憶測。ユーザーの仕様 5 は「大定番」で割合の指定は無い)
+pub(crate) const SAX_P: f64 = 0.7;
+
+/// 80 年代のシンセ・サックス風のソロ (ユーザーの仕様 5。docs/genres/synthwave.md 11 章、`Hooks::instruments`): 少しレゾナンスを
+/// 効かせたノコギリ波に、音の頭のピッチのしゃくり上げ (env2 → ピッチ。1.5 半音下から 90 ms で戻る)、強めのビブラート
+/// (5.5 Hz ±0.4 半音、0.12 秒後から)、深めのホール。曲の `SAX_P` で、C メロ (ブリッジ。vox の線)・最後のサビの前のブレイク
+/// (鍵盤の主題の拡大)・アウトロのモチーフ (lead) をこのトラックに移す (旋律は変えない。乱数は "instruments" の系列から 1 回)。
+/// その曲の鍵盤はホールを外す (リバーブの本数)
+fn sax_solo(b: &mut Builder, p: &Plan, rng: &mut Rng) {
+    if !rng.chance(SAX_P) {
+        return;
+    }
+    let last_drop = p.secs.iter().rposition(|s| s.part == Part::Drop);
+    // 最後のサビの前のブレイクは曲の後半にあるものだけ (落ちサビの曲は 1 番の後の間奏が最後のブレイクになる)
+    let end = p.secs.last().map_or(0, |s| s.end());
+    let brk = last_drop
+        .and_then(|i| p.secs[..i].iter().rfind(|s| s.part == Part::Break))
+        .filter(|s| s.at * 2 >= end)
+        .map(|s| s.at);
+    let lo = p.lead_oct;
+    let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;
+    b.track(
+        "sax",
+        synth(Preset::SynthLead, |s| {
+            // 矩形波の重ねは外し、ノコギリ波 1 本に。レゾナンスを少し、フィルタの開きは控えめ
+            (s.osc, s.osc2_level) = (Wave::Saw, 0.0);
+            (s.attack, s.decay, s.sustain, s.release) = (0.03, 0.5, 0.8, 0.25);
+            (s.filter.cutoff, s.filter.reso, s.filter.env) = (2200.0, 0.35, 0.3);
+            // しゃくり上げ: env2 (頭で 1 → 90 ms で 0) をピッチへ -1.5 半音
+            s.env2 = EnvParams {
+                attack: 0.001,
+                decay: 0.09,
+                sustain: 0.0,
+                release: 0.05,
+            };
+            s.mods.push(ModRoute {
+                src: ModSrc::Env2,
+                dst: ModDst::Pitch,
+                depth: -1.5,
+            });
+            vibrato(s, 5.5, 0.12, 0.4);
+        }),
+        0.2,
+        0.05,
+        vec![
+            fx!(Eq {
+                hp: 200.0,
+                mid: 2.0,
+                mid_freq: 1200.0,
+                high: -3.0,
+                high_freq: 6000.0
+            }),
+            sidechain(3.0, 3.0, 5.0, (0.3 * beat_ms).round()),
+            delay(0.75, 0.3, 0.18, 400.0),
+            fx!(Reverb {
+                size: 0.9,
+                mix: 0.38,
+                predelay: 30.0,
+                lowcut: 300.0,
+                highcut: 6500.0
+            }),
+        ],
+        (Follow::None, lo),
+    );
+    // リバーブは 1 曲 7 本まで (`sound_chains`)。サックスのホールの分、鍵盤 (DX 風のエレピ。イントロの予告・落ちサビ) の
+    // ホールを外す (コーラスと付点 8 分のディレイは残る)
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys") {
+        t.fx.retain(|f| !matches!(f, FxSpec::Reverb(_)));
+        t.clips.retain(|c| {
+            !c.param
+                .as_ref()
+                .is_some_and(|x| x.starts_with("fx.reverb."))
+        });
+    }
+    move_secs(b, p, "vox", "sax", false, |s| s.part == Part::Bridge);
+    move_secs(b, p, "keys", "sax", false, |s| Some(s.at) == brk);
+    move_secs(b, p, "lead", "sax", false, |s| s.part == Part::Outro);
+}

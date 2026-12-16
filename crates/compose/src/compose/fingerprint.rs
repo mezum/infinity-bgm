@@ -9,8 +9,8 @@ use crate::score::{Instrument, Score, SectionKind};
 
 /// 主役の候補 (この順に、最初のドロップ相当で鳴るトラックを主旋律とみなす)
 pub(crate) const MAIN_ORDER: &[&str] = &[
-    "lead", "riff", "lead_alt", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr",
-    "pad", "pad2",
+    "lead", "riff", "lead_alt", "keys", "vox", "sax", "arp", "pizz", "chords", "ep", "str", "pno",
+    "gtr", "pad", "pad2",
 ];
 /// 主旋律の層 (`sound::lead_layers`。ドロップ / サビの lead と同じ音符)
 pub(crate) const LEAD_LAYERS: &[&str] = &[

@@ -358,12 +358,23 @@ fn synthwave_source() {
     assert!(bad.is_empty(), "{bad:?}: {t:?}");
 }
 
-/// ユーザーの仕様 (docs/genres/synthwave.md 11 章、回答 5 通目) の 60 曲: 転調 (上げる転調・一時転調) のある曲は 1 割以下、
-/// 同じキーのままの盛り上げのタムのフィルは 8 割以上の曲。`--nocapture` で値を出す
+/// ユーザーの仕様 (docs/genres/synthwave.md 11 章、回答 5 通目) の 60 曲:
+/// - 転調 (上げる転調・一時転調) のある曲は 1 割以下、同じキーのままの盛り上げのタムのフィルは 8 割以上の曲
+/// - サックス風のソロ (`sax`) が 5〜9 割の曲で、曲の後半 (C メロ・最後のサビの前のブレイク・アウトロ) だけで鳴る。音色は
+///   ノコギリ波・レゾナンス 0.3 以上・頭のピッチのしゃくり上げ (env2 → ピッチが負)・ビブラート ±0.3 半音以上・ホールの
+///   mix 0.3 以上。リバーブは 1 曲 7 本まで (`sound_chains` と同じ数え方)
+///
+/// `--nocapture` で値を出す
 #[test]
 fn synthwave_spec() {
+    use crate::fx::FxSpec;
+    use crate::score::Instrument;
+    use crate::synth::{ModDst, ModSrc, Wave};
+    use std::collections::BTreeMap;
     let n = 60;
-    let (mut modulated, mut toms) = (0, 0);
+    let (mut modulated, mut toms, mut sax) = (0, 0, 0);
+    let mut where_: BTreeMap<String, usize> = BTreeMap::new();
+    let mut bad = vec![];
     for seed in 1..=n {
         let s = generate(Genre::Synthwave, seed, &Options::default());
         modulated += (s.key.len() > 1) as usize;
@@ -371,19 +382,71 @@ fn synthwave_spec() {
             .tracks
             .iter()
             .any(|t| t.name == "toms" && !t.clips.is_empty()) as usize;
+        let reverbs = s
+            .tracks
+            .iter()
+            .filter(|t| !t.name.starts_with("chime_"))
+            .flat_map(|t| &t.fx)
+            .filter(|f| matches!(f, FxSpec::Reverb(_)))
+            .count();
+        if reverbs > 7 {
+            let names: Vec<_> = s
+                .tracks
+                .iter()
+                .filter(|t| t.fx.iter().any(|f| matches!(f, FxSpec::Reverb(_))))
+                .map(|t| t.name.as_str())
+                .collect();
+            bad.push(format!("{seed}: リバーブ {reverbs} 本 {names:?}"));
+        }
+        let Some(t) = s.tracks.iter().find(|t| t.name == "sax") else {
+            continue;
+        };
+        sax += 1;
+        let Instrument::Synth(x) = &t.inst else {
+            panic!("sax がシンセでない")
+        };
+        let scoop = x
+            .mods
+            .iter()
+            .any(|m| m.src == ModSrc::Env2 && m.dst == ModDst::Pitch && m.depth < 0.0);
+        let vib = x
+            .mods
+            .iter()
+            .any(|m| m.src == ModSrc::Lfo1 && m.dst == ModDst::Pitch && m.depth >= 0.3);
+        let hall =
+            t.fx.iter()
+                .any(|f| matches!(f, FxSpec::Reverb(r) if r.mix >= 0.3));
+        if x.osc != Wave::Saw || x.filter.reso < 0.3 || !scoop || !vib || !hall {
+            bad.push(format!("{seed}: サックスの音色"));
+        }
+        let half = s.bars / 2;
+        for c in t.clips.iter().filter(|c| c.param.is_none()) {
+            let sec = s.sections.iter().rfind(|x| x.at <= c.at.bar).unwrap();
+            let name = sec.name.split(' ').next().unwrap().to_string();
+            *where_.entry(name.clone()).or_default() += 1;
+            if c.at.bar < half || !matches!(name.as_str(), "bridge" | "break" | "outro") {
+                bad.push(format!(
+                    "{seed}: {} 小節 ({}) にサックス",
+                    c.at.bar, sec.name
+                ));
+            }
+        }
     }
     let f = |x: usize| x as f64 / n as f64;
     println!(
-        "転調のある曲 {:.2}・タムのフィル {:.2}",
+        "転調のある曲 {:.2}・タムのフィル {:.2}・サックスのソロ {:.2} {where_:?}",
         f(modulated),
-        f(toms)
+        f(toms),
+        f(sax)
     );
-    let mut bad = vec![];
     if f(modulated) > 0.1 {
         bad.push(format!("転調のある曲 {:.2}", f(modulated)));
     }
     if f(toms) < 0.8 {
         bad.push(format!("タムのフィル {:.2}", f(toms)));
+    }
+    if !(0.5..=0.9).contains(&f(sax)) {
+        bad.push(format!("サックスのソロ {:.2}", f(sax)));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
