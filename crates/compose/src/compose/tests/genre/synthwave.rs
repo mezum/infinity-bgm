@@ -453,10 +453,19 @@ fn synthwave_spec() {
                 // 回答 7: 4 小節に 1 回まで、3 度のアクセント入りの 4 小節 (`*_3rd`)。リフの音はどれも和音の構成音
                 let t = s.tracks.iter().find(|t| t.name == "stab_loop").unwrap();
                 let blocks: u32 = drops.iter().map(|x| x.bars / 4).sum();
-                let acc: u32 = t.clips.iter().filter(|c| c.clip.ends_with("_3rd")).map(|c| c.loops).sum();
+                let acc: u32 = t
+                    .clips
+                    .iter()
+                    .filter(|c| c.clip.ends_with("_3rd"))
+                    .map(|c| c.loops)
+                    .sum();
                 accents.0 += acc;
                 accents.1 += blocks;
-                if acc > blocks || riff.iter().any(|e| e.mask >> e.midi.rem_euclid(12) & 1 == 0) {
+                if acc > blocks
+                    || riff
+                        .iter()
+                        .any(|e| e.mask >> e.midi.rem_euclid(12) & 1 == 0)
+                {
                     bad.push(format!(
                         "{seed}: リフの 3 度のアクセント {acc} / {blocks}、または構成音でない音"
                     ));

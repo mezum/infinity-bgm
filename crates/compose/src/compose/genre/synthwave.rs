@@ -968,7 +968,10 @@ fn sax_outro(b: &mut Builder, p: &Plan, last_drop: Option<usize>) {
     }
     // 後半 (4 小節単位) は構成音を 1 つ上げ、休符を足した線 (回答 7: 音域を少し上げて休符を増やし、余韻に)
     let half = n / 8 * 4;
-    for (at, loops, (name, text)) in [(o.at, n - half, SAX_TAIL), (o.at + n - half, half, SAX_TAIL_HI)] {
+    for (at, loops, (name, text)) in [
+        (o.at, n - half, SAX_TAIL),
+        (o.at + n - half, half, SAX_TAIL_HI),
+    ] {
         if loops == 0 {
             continue;
         }
@@ -1086,7 +1089,6 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
         while at + 4 <= e {
             if plain(p, at + 3) {
                 place(b, &four, at, 1);
-
             } else {
                 place(b, &riff, at, 4 / len);
             }
