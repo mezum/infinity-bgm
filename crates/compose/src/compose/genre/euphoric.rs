@@ -399,9 +399,11 @@ fn anti_drone(b: &mut Builder, p: &Plan, anti: &[(u32, u32)]) {
 
 /// ドロップ (フェイクを除く) はリバースベースを抜き、低域をキックの長い尾 ([`drop_decay`]) だけにする (`Hooks::finish`。
 /// ユーザーの仕様 4: リバースベースはミッドイントロだけで使う。docs/genres/euphoric.md 11 章)。強弱の後で抜く (強弱の乱数の
-/// 引き方を変えず、ほかのパートの譜面を変えない)
+/// 引き方を変えず、ほかのパートの譜面を変えない)。ビルドも抜く (回答 6 通目の 4: ビルドの低域はスネアロールとライザーに譲る。
+/// リバースベースはイントロ・ミッドイントロ・アウトロだけ。docs/genres/euphoric.md 12 章)
 fn finish(s: &mut Score, p: &Plan) {
-    let drops = real_drops(p);
+    let mut drops = real_drops(p);
+    drops.extend(p.secs.iter().filter(|s| s.part == Part::Build).map(|s| (s.at, s.end())));
     if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "bass") {
         t.clips.retain(|c| {
             c.param.is_some() || !drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))

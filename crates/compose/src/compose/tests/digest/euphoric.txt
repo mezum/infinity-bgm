@@ -1,7 +1,7 @@
 (head) 84a8bc0234021658
 (master) 448ed77c6dd7d045
 arp 605970ac49edfa25
-bass 43aae5e1a1e51f37
+bass 3a8c3f05f5996327
 chime_down 0be755080f257ee3
 chime_up ba6768dc3d3f60ef
 chords 9c144e828864139a
