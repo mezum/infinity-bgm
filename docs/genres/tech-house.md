@@ -186,7 +186,7 @@ minimal-techno・deep-house との制作上の差を数値で書いた資料 (de
   主役の音程 3 種以下でほかの半分以下、繰り返し 2 小節以下でほかの 4 分の 1 以下、音数 3 / 小節以下でほかより少ない、ベースの 1 小節の音程 1.2 種以下、
   パーカッションが deep-house より多く minimal-techno の 2 倍超、スタブが deep-house の 0.6 倍未満、裏のオープンハットとライドがドロップの全小節、
   最初のドロップまで 24 小節以上、最長の山が 24 小節以上でほかより長い。
-- 音量 (直した後、`tech_house_loudness`、seed 1〜12。LAN のコンテナ): RMS LOUD_RANGE dBFS、peak −1.0 dBFS、モノラル化 MONO_RANGE dB。
+- 音量 (直した後、`tech_house_loudness`、seed 1〜12。LAN のコンテナ): RMS −16.5〜−15.5 dBFS、peak −1.0 dBFS、モノラル化 −0.33〜−0.75 dB。
   `stereo_width_and_mono`・`master_highs` も通る。`master_volume` は変えていない。
 
 ### 10.4 直さなかった点と理由
