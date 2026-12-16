@@ -31,9 +31,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     genre: Some(Genre::Psytrance),
     group: super::Group::Trance,
     seed_salt: 11,
-    // 本来 138〜148 (full-on は 140〜148)。配信向けにプログレッシブ寄り (136〜140) を中心にした帯。
+    // ユーザーの仕様で 138〜145 (中心 140〜142。136 はプログレッシブ寄りで遅い。docs/genres/psytrance.md 2 章)。
     // トランス・ダブステップ・チップチューンと OVERLAP_STEP 以内で重なる (docs/genres.md「サイケデリックトランス」)
-    bpm: (136.0, 145.0),
+    bpm: (138.0, 145.0),
     family: Family::Dance,
     // 短調とフリギア (bII の不穏さ) が主。ゴアの明るい曲として長調も少し
     scales: &[
@@ -389,6 +389,9 @@ pub(crate) const KEYS_BELL_GAIN: f32 = 1.0;
 /// 主のシーケンスのカットオフを開閉する範囲 (Hz。ヴァースで開いていき、ドロップで開いたまま揺らす)
 const SEQ_LO: f32 = 350.0;
 const SEQ_HI: f32 = 2400.0;
+/// 主のシーケンス・主題のディレイの帰還 (山で上げる値の元)
+const ARP_FB: f32 = 0.4;
+const LEAD_FB: f32 = 0.4;
 
 /// ヴァース: 暗いパッドを敷き、主のシーケンスのフィルタを開いていく。副のシーケンス (掛け合い) は後半から
 /// (8 小節のヴァースは置かない)
@@ -409,11 +412,26 @@ pub(crate) fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
 pub(crate) fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let (a, n, e) = (s.at, s.bars, s.end());
     b.put("arp", p.kit.arp, a, n);
+    // 山ごとに同じ旋律を深める (docs/genres/psytrance.md 2 章): 何個目の山かで、主のシーケンスの開きの上限と、主のシーケンスと
+    // 主題のディレイの帰還を上げる (値は憶測)。次のセクションで元の帰還に戻す
+    let nth = p
+        .secs
+        .iter()
+        .filter(|x| x.part == Part::Drop && x.var != crate::compose::form::Var::Fake && x.at < a)
+        .count()
+        .min(3) as f32;
+    let hi = SEQ_HI * (1.1 + 0.3 * nth);
     let mut k = a;
     while k < e {
         let m = (e - k).min(8);
-        b.sweep("arp", "filter.cutoff", k, m, SEQ_LO * 1.5, SEQ_HI * 1.3);
+        b.sweep("arp", "filter.cutoff", k, m, SEQ_LO * 1.5, hi);
         k += m;
+    }
+    for (t, fb) in [("arp", ARP_FB), ("lead", LEAD_FB)] {
+        b.hold(t, "fx.delay.feedback", a, fb + 0.08 * nth);
+        if e <= p.bars {
+            b.hold(t, "fx.delay.feedback", e, fb);
+        }
     }
     let last = p
         .secs
@@ -442,7 +460,8 @@ pub(crate) fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 
 /// ドロップの頭はキック・転がるベース・16 分のシーケンスで始める (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かない
 /// ドロップでは、主題 (`lead` とその重ね `lead_*`・`lead2`) を前半 8 小節から外し、後半 8 小節で足す (8 小節ごとに層を足す)。
-/// 最後のドロップ (とダブルドロップ) は頭から主題。tech-house の `drop_hook` と同じ規則。docs/genres/psytrance.md 1 章
+/// 最後のドロップ (とダブルドロップ) は頭から主題。tech-house の `drop_hook` と同じ規則。docs/genres/psytrance.md 1 章。
+/// 最後でないドロップは前半 8 小節でキック以外のドラムも抜く (2 章)
 fn lead_late(b: &mut Builder, p: &Plan) {
     let drops: Vec<&Sec> = p
         .secs
@@ -459,7 +478,27 @@ fn lead_late(b: &mut Builder, p: &Plan) {
             c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
         });
     }
+    // 最後でないドロップ (ダブルドロップの前のものも) の前半 8 小節はキック以外のドラムも抜く (キック・転がるベース・16 分の
+    // シーケンスだけ)。8 小節目のスネアのフィルを合図に、9 小節目からハット・オープンハット・クラップ・パーカッションが一斉に
+    // 入る (フィルが無ければ足す)。docs/genres/psytrance.md 2 章
+    for s in drops.iter().rev().skip(1).filter(|s| s.bars > 8) {
+        let a8 = s.at + 8;
+        for t in DRUM_LATE {
+            super::hard_techno::clear_notes(b, t, s.at, a8);
+        }
+        let cue = b.tracks.iter().filter(|t| t.name == "snare").any(|t| {
+            t.clips
+                .iter()
+                .any(|c| c.param.is_none() && c.at.bar == a8 - 1)
+        });
+        if !cue && b.clips.contains_key("fill") {
+            b.put("snare", "fill", a8 - 1, 1);
+        }
+    }
 }
+
+/// 山の頭で抜くドラム ([`lead_late`])
+const DRUM_LATE: [&str; 5] = ["hat", "ohat", "clap", "perc", "shaker"];
 
 /// サイケデリックトランスの音程のあるパートのトラック。`ghost` はゴーストキックの有無 (ブレイクでもパッドをうねらせる)
 pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
@@ -537,7 +576,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 mid2_freq: 3500.0
             }),
             sidechain(4.0, 4.0, 2.0, 120.0),
-            delay(dt, 0.4, 0.2, 400.0),
+            delay(dt, ARP_FB, 0.2, 400.0),
         ],
         (Follow::Chord, 0),
     );
@@ -606,7 +645,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         vec![
             presence(220.0),
             sidechain(3.0, 3.0, 5.0, 150.0),
-            delay(dt, 0.4, 0.22, 400.0),
+            delay(dt, LEAD_FB, 0.22, 400.0),
             hall(0.16),
         ],
         (Follow::None, lo),

@@ -304,7 +304,7 @@ fn climax_alignment() {
         // 最後のドロップに主旋律の無い曲 (rawstyle のクライマックスなし・前半型。`anti_end`) は外す (半分まで)
         let mut skip = 0;
         for &seed in &seeds {
-            let s = generate(g, seed, &Options::default());
+            let s = melody_view(g, generate(g, seed, &Options::default()));
             if anti_end(g, &s) {
                 skip += 1;
                 continue;
@@ -1175,15 +1175,23 @@ fn drum_grooves_keep_type() {
                 .iter()
                 .find(|x| x.kind == SectionKind::Drop)
                 .unwrap();
-            let clips: Vec<String> = ["hat", backbeat, "ohat", "perc"]
-                .iter()
-                .filter_map(|n| s.tracks.iter().find(|t| t.name == *n))
-                .flat_map(|t| {
-                    t.clips
-                        .iter()
-                        .filter(|c| c.param.is_none() && c.at.bar == first.at)
-                        .map(|c| c.clip.clone())
-                })
+            let names = ["hat", backbeat, "ohat", "perc"];
+            let tracks = || {
+                names
+                    .iter()
+                    .filter_map(|n| s.tracks.iter().find(|t| t.name == *n))
+                    .flat_map(|t| t.clips.iter().filter(|c| c.param.is_none()))
+            };
+            // 刻みが入る小節 (psytrance は山の頭の 8 小節でドラムを抜く。docs/genres/psytrance.md 2 章)
+            let (a, e) = (first.at, first.at + first.bars);
+            let head = tracks()
+                .map(|c| c.at.bar)
+                .filter(|b| (a..e).contains(b))
+                .min()
+                .unwrap_or(a);
+            let clips: Vec<String> = tracks()
+                .filter(|c| c.at.bar == head)
+                .map(|c| c.clip.clone())
                 .collect();
             kinds.insert(clips.join(" "));
         }

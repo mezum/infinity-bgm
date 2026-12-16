@@ -189,6 +189,8 @@ fn nudisco_source() {
     let n = 30;
     let mut sums = vec![];
     let mut last_theme = 0;
+    let mut cut = (0u32, 0u32);
+    let mut intro = [0u32; 3];
     for g in [Genre::NuDisco, Genre::DeepHouse, Genre::ProgHouse] {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
@@ -214,6 +216,27 @@ fn nudisco_source() {
                 *a += b / f;
             }
             if g == Genre::NuDisco {
+                // イントロ (先頭のセットアップ 8 小節の後の曲としてのイントロ) の長さ 0 / 8 / 16 小節
+                let len: u32 = s
+                    .sections
+                    .iter()
+                    .filter(|x| x.kind == SectionKind::Intro)
+                    .map(|x| x.bars)
+                    .sum();
+                intro[(len / 8).min(2) as usize] += 1;
+                // ドロップの裏拍のカッティング: ギター (`gtr`) が 8 分の裏を打つ小節 / ドロップの小節
+                let ev = stats::expand(&s, "gtr");
+                for d in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
+                    let a = (d.at - 1) as f64 * 4.0;
+                    let bars: std::collections::BTreeSet<u32> = ev
+                        .iter()
+                        .filter(|v| v.beat >= a && v.beat < a + d.bars as f64 * 4.0)
+                        .filter(|v| (v.beat.rem_euclid(1.0) - 0.5).abs() < 0.01)
+                        .map(|v| (v.beat / 4.0) as u32)
+                        .collect();
+                    cut.0 += bars.len() as u32;
+                    cut.1 += d.bars;
+                }
                 let last = s
                     .sections
                     .iter()
@@ -262,7 +285,18 @@ fn nudisco_source() {
             t.lead_loop <= 2.0 && all(&|o| o.lead_loop >= 4.0 * t.lead_loop),
         ),
         ("最後のドロップの頭の主題", last_theme == n as u32),
+        // ユーザーの仕様 (docs/genres/nu-disco.md 11 章): ドロップの裏拍にギターのカッティングに似せた短い和音
+        ("ドロップの裏拍のカッティング", cut.0 == cut.1),
+        // イントロは 8 か 16 小節が標準、無し (セットアップから直接) は 1 割未満
+        (
+            "イントロ無し",
+            intro[0] * 10 < n as u32 && intro[1] > 0 && intro[2] > 0,
+        ),
     ];
+    println!(
+        "ドロップの裏拍のカッティング {}/{} 小節、イントロ 0 / 8 / 16 小節 {intro:?}",
+        cut.0, cut.1
+    );
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");
 }

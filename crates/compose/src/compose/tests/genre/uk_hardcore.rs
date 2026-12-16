@@ -431,8 +431,8 @@ fn uk_hardcore_source() {
             "ドロップのスーパーソーの和音",
             uk.saw_chords >= 0.95 && hh.saw_chords.max(gb.saw_chords).max(jc.saw_chords) < 0.05,
         ),
-        // 4 つ打ちのキック (ブレイクビーツに替えない。jcore は替える)
-        ("4 つ打ち", uk.four >= 0.9 && jc.four < 0.8),
+        // 4 つ打ちのキック (ブレイクビーツに替えない。jcore もサビは 4 つ打ち: docs/genres/j-core.md 2 章)
+        ("4 つ打ち", uk.four >= 0.9),
         // ベースはキックと重ねない (拍の頭 5 % 以下)
         (
             "ベースの位置",

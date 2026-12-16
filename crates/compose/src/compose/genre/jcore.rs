@@ -2,11 +2,12 @@
 //!
 //! 172〜180 BPM の速い 4 つ打ち。音程のあるパートの主役は 4 オペレータ FM の音源プラグイン `fm4` で、エレピ・ベル・
 //! FM ベース・ブラス・リードをこのファイルの関数 (`fm_*`) で作る (パッドとロングトーンだけ既存のシンセ)。
-//! 構成はダンス系の文法で、ブレイクを FM エレピの主題、ドロップをブラスの裏打ちのスタブとベルのアルペジオの上の
-//! FM リードにする。ベースは 8 分裏 / 裏のオクターブ跳躍 (`bass_off_oct`) / ローリング
+//! 構成はダンス系の文法で、ブレイクを明るいピアノの主題、ドロップをブラスの裏打ちのスタブとベルのアルペジオの上の
+//! FM リード (スーパーソーの層を重ねる。`lead_layers::JCORE`) にする。ベースは 8 分裏 / 裏のオクターブ跳躍 (`bass_off_oct`) / ローリング
 //!
 //! 音色はパートごとの候補 (`BASS`・`CHORDS` など) から曲ごとに選び、fm4 の値を曲ごとに少し揺らす (`vary_fm`)。
-//! ドラムはガバキックの 4 つ打ち / ブレイクビーツ / 併用 (ヴァースだけブレイクビーツ) を曲ごとに選ぶ (`Drums`)
+//! ドラムはガバキックの 4 つ打ち / ブレイクビーツ / 併用 (ヴァースだけブレイクビーツ) を曲ごとに選ぶ (`Drums`)。サビのキックは
+//! どの型でも 4 つ打ちで、後半にブレイクビーツの層とライドを重ねる
 
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
@@ -155,7 +156,9 @@ pub(super) const DEF: GenreDef = GenreDef {
         sus_seven: false,
     },
     progs: ProgDef {
-        // IV→V→iii→vi の下降と、vi→IV→V→I の上昇が軸 (アニメ・ゲーム音楽の語法)
+        // 王道進行 IV→V→iii→vi・小室進行 vi→IV→V→I・カノン進行 I→V→vi→iii→IV→I→IV→V が軸 (アニメ・ゲーム音楽の語法。
+        // 短調は平行調の長調の同じ並び: 王道 = VI→VII→v→i、小室 = i→VI→VII→III。docs/genres/j-core.md 2 章)。
+        // 短調のカノン (i→v→VI→III) は melody_quality (セクション内の音域) に当たって見送った
         major: &[
             ("4 | 5 | 3 | 6", "4 | 5 | 3 6 | 2 5"),
             ("6 | 4 | 5 | 1", "6 | 4 | 5 | 1"),
@@ -208,8 +211,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             pad_textures: &[Tex::Clean, Tex::Warm],
             textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
         },
-        // 重ねの層は既存のシンセなので使わない (FM の統一感)
-        lead_layers: None,
+        // サビの主旋律はスーパーソーの層の上に FM の芯 (docs/genres/j-core.md 2 章)
+        lead_layers: Some(&super::lead_layers::JCORE),
         expression: 1.0,
         filter_lfo: true,
         steady: &[],
@@ -492,11 +495,27 @@ pub(crate) const BELLS: &[Cand] = &[
     (fm_marimba, 0.35, 2.0),
     (fm_epiano_bright, 0.25, 0.7),
 ];
+/// ブレイクの主題の鍵盤: 明るいピアノ (ハウスピアノ / 明るいグランドピアノ) が 9.5 割 (docs/genres/j-core.md 2 章、ユーザーの仕様)、
+/// 残りは明るい FM エレピ。先頭の `fm_epiano` (重み 0、引かない) は音量の基準 (今までの音色)
 pub(crate) const KEYS: &[Cand] = &[
-    (fm_epiano, 0.4, 1.0),
-    (fm_epiano_bright, 0.3, 1.0),
-    (fm_organ, 0.3, 2.6),
+    (fm_epiano, 0.0, 1.0),
+    (piano_house, 0.5, 0.85),
+    (piano_bright, 0.45, 1.84),
+    (fm_epiano_bright, 0.05, 1.0),
 ];
+
+/// 明るいピアノ (M1 風のハウスピアノ。FM のアタックが強く、すぐ減衰する)
+pub(crate) fn piano_house() -> Instrument {
+    synth(Some(Preset::HousePiano), |s| s.voices = 10)
+}
+
+/// 明るいグランドピアノ: フィルタを開いて頭の倍音を長めに残す (倍音の多い、アタックの強い減衰音)
+pub(crate) fn piano_bright() -> Instrument {
+    synth(Some(Preset::GrandPiano), |s| {
+        s.filter.cutoff *= 1.6;
+        s.filter.decay *= 1.5;
+    })
+}
 
 /// 高域のパッドとロングトーンの候補 (既存のシンセのパッド): (プリセット, 音量の倍率 (単体の RMS を先頭に揃える))。等確率
 pub(crate) const PAD2: &[(Preset, f32)] = &[
@@ -772,7 +791,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // 鍵盤 (ブレイクの主題): FM エレピ / 明るいエレピ / オルガン
+    // 鍵盤 (ブレイクの主題): 明るいピアノ 9.5 割 / 明るい FM エレピ
     let (inst, gain) = pick_fm(p, "keys", KEYS);
     b.track(
         "keys",
@@ -829,6 +848,20 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, 0),
     );
 
+    // ライド (サビの後半の 16 分。`breakbeat` が置く): 高域だけ、少し右へ
+    let kit = match drums(p).0 {
+        Drums::Break => DrumKit::Break,
+        _ => DrumKit::Gabber,
+    };
+    b.track(
+        "ride",
+        drum(DrumKind::Ride, |d| d.kit = kit),
+        0.1,
+        0.3,
+        vec![fx!(Eq { hp: 2500.0 })],
+        (Follow::None, 0),
+    );
+
     for &(name, text) in PATTERNS {
         b.notes(name, text);
     }
@@ -842,7 +875,7 @@ pub(crate) const SQUARE_GAIN: f32 = 0.9;
 enum Drums {
     /// ガバキック (キット gabber) の 4 つ打ちだけ
     Gabber,
-    /// ブレイクビーツ (キット break): ビルド・イントロ・アウトロ・セットアップ以外のキックをシンコペーションの型に
+    /// ブレイクビーツ (キット break): ビルド・イントロ・アウトロ・セットアップ・サビ以外のキックをシンコペーションの型に
     Break,
     /// 併用 (キット gabber): ヴァース・B メロ・谷のグルーヴはブレイクビーツ、ドロップはガバキックの 4 つ打ち
     Mixed,
@@ -885,16 +918,18 @@ fn kit(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// ブレイクビーツ (`Hooks::rework`): 型の区間の 4 つ打ち (`four`) をシンコペーションのキックに替え、同じ小節に
-/// ブレイクのスネア (`brk`) を重ねる。展開直前のリズム変化・フィルの小節 (`four` でない) はそのまま
+/// ブレイクビーツ (`Hooks::rework`): 型の区間 (サビを除く) の 4 つ打ち (`four`) をシンコペーションのキックに替え、同じ小節に
+/// ブレイクのスネア (`brk`) を重ねる。サビ (ドロップ) はどの型でもキックを 4 つ打ちのまま、後半にブレイクのスネアと
+/// ライドを重ねる (後半の裏拍はクラップの代わりにブレイクのスネア) (docs/genres/j-core.md 2 章、ユーザーの仕様)。展開直前のリズム変化・フィルの小節 (`four` でない) はそのまま
 fn breakbeat(b: &mut Builder, p: &Plan) {
     let (d, kick, snare) = drums(p);
-    if d == Drums::Gabber {
-        return;
-    }
     let on = |part: Part| match d {
-        Drums::Break => !matches!(part, Part::Build | Part::Setup | Part::Intro | Part::Outro),
-        _ => matches!(part, Part::Verse | Part::BMelo | Part::Break),
+        Drums::Gabber => false,
+        Drums::Break => !matches!(
+            part,
+            Part::Build | Part::Setup | Part::Intro | Part::Outro | Part::Drop
+        ),
+        Drums::Mixed => matches!(part, Part::Verse | Part::BMelo | Part::Break),
     };
     let spans: Vec<(u32, u32)> = p
         .secs
@@ -902,25 +937,96 @@ fn breakbeat(b: &mut Builder, p: &Plan) {
         .filter(|s| on(s.part))
         .map(|s| (s.at, s.end()))
         .collect();
+    // サビの後半 (16 小節なら後半 8 小節)
+    let late: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop)
+        .map(|s| (s.at + s.bars / 2, s.end()))
+        .collect();
+    // サビの後半の裏拍 (2・4 拍) はブレイクのスネアが、16 分の刻みはライドが打つので、クラップの裏打ち (`backbeat`) と閉じたハットを
+    // 抜く (オープンハットは残す)。層を足すだけだと後半だけが厚くなり、主旋律の山 (前半のことが多い) が最も厚いブロックで
+    // なくなる (共通の規則 climax_alignment)
+    cut(b, "clap", &late, |c| c == "backbeat");
+    cut(b, "hat", &late, |c| {
+        HAT8.contains(&c) || crate::compose::rhythm::HAT16.contains(&c)
+    });
     let mut put = vec![];
+    let mut layer = vec![];
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "kick") {
         for pl in t.clips.iter_mut() {
             let bar = pl.at.bar;
-            if pl.param.is_none()
-                && pl.clip == "four"
-                && spans.iter().any(|&(a, e)| (a..e).contains(&bar))
-            {
+            if pl.param.is_some() || pl.clip != "four" {
+                continue;
+            }
+            if spans.iter().any(|&(a, e)| (a..e).contains(&bar)) {
                 pl.clip = kick.into();
                 put.push((bar, pl.loops));
+            } else {
+                // 4 つ打ちの配置とサビの後半の重なり (配置はサビの頭から始まることが多い。1 小節 1 周の `four`)
+                for &(a, e) in &late {
+                    let (x, y) = (bar.max(a), (bar + pl.loops).min(e));
+                    if x < y {
+                        layer.push((x, y - x));
+                    }
+                }
             }
         }
     }
     for (bar, n) in put {
         b.put("brk", snare, bar, n);
     }
+    // 4 つ打ちの上の層
+    for (bar, n) in layer {
+        b.put("brk", snare, bar, n);
+    }
+    for (a, e) in late {
+        b.put("ride", "jc_ride16", a, e - a);
+    }
+}
+
+/// トラックの 1 小節の型 (`keep` が真の clip) の配置から、区間 (`spans`) に掛かる小節を抜く (配置を前後に分ける)
+fn cut(b: &mut Builder, track: &str, spans: &[(u32, u32)], keep: impl Fn(&str) -> bool) {
+    let one = |c: &str| {
+        b.clips
+            .get(c)
+            .is_some_and(|x| (x.body_len() - 4.0).abs() < 1e-9)
+    };
+    let Some(i) = b.tracks.iter().position(|t| t.name == track) else {
+        return;
+    };
+    let mut out = vec![];
+    for pl in std::mem::take(&mut b.tracks[i].clips) {
+        let (a, e) = (pl.at.bar, pl.at.bar + pl.loops);
+        let hit = spans.iter().find(|&&(x, y)| x < e && a < y);
+        match hit {
+            Some(&(x, y))
+                if pl.param.is_none() && pl.at.beat == 1.0 && keep(&pl.clip) && one(&pl.clip) =>
+            {
+                if a < x {
+                    let mut q = pl.clone();
+                    q.loops = x - a;
+                    out.push(q);
+                }
+                if y < e {
+                    let mut q = pl.clone();
+                    q.at.bar = y;
+                    q.loops = e - y;
+                    out.push(q);
+                }
+            }
+            _ => out.push(pl),
+        }
+    }
+    b.tracks[i].clips = out;
 }
 
 const PATTERNS: &[(&str, &str)] = &[
+    // サビの後半のライド (16 分。拍の頭を強く)
+    (
+        "jc_ride16",
+        "x:16 x@50 x@70 x@50 x x@50 x@70 x@50 x x@50 x@70 x@50 x x@50 x@70 x@50",
+    ),
     // ブレイクビーツのキック (16 分): アーメン風 (1・1 拍目の 3 つ目・3 拍目の裏とその次) / 2 ステップ (1・3 拍目の裏) /
     // 1・2 拍目の裏の 16 分・3 拍目の裏
     ("jc_brk_kick", "x:16 . x . . . . . . . x x . . . ."),

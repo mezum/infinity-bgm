@@ -68,8 +68,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     },
     form: FormDef {
         shape: super::Shape::Groove,
-        // DJ で繋ぐディスコ・ハウスなので 8 / 16 小節のイントロ (フィルタで開いていく入りが多い)
-        intro: (0.15, 0.55, 0.3),
+        // DJ で繋ぐディスコ・ハウスなので 8 / 16 小節のイントロ (フィルタで開いていく入りが多い)。イントロ無し (セットアップから
+        // 直接) は 1 割未満 (ユーザーの仕様。サビ頭の型は無しの重みが 3 倍になるので、曲全体で 1 割未満に収まる値。docs/genres/nu-disco.md 11 章)
+        intro: (0.05, 0.55, 0.3),
         gap: 0.25,
         gap_fills: &[
             (GapFill::Snare, 0.35),

@@ -6,8 +6,9 @@ use super::Limits;
 use crate::compose::*;
 
 pub(super) const LIMITS: Limits = Limits {
-    // big room は短調が主 (docs/genres.md 3.1。2026-12-14 に長調 5.5 割 → 2.5 割)
-    minor_max: 0.85,
+    // big room は短調 (自然短音階・フリギア) が 9 割以上 (2026-12-16 のユーザーの回答で長調を 1 割未満に。docs/genres/big-room.md 2.6。
+    // `bigroom_spec` が 200 曲で長調系 3〜10 % 未満を見る)
+    minor_max: 0.97,
     // キックのキレ: 控えめ (big room は主音の聞こえる長い尾が型。`bigroom_sound` が 450 ms 以上を見る): -2.5 → -2.6、-13.5 → -12.4、520 → 470
     kick: Some((-2.1, -12.9, 560.0)),
     ..Limits::DEFAULT
@@ -193,4 +194,187 @@ fn bigroom_source() {
         bad.push("キックに付くサブ");
     }
     assert!(bad.is_empty(), "{bad:?}: {rows:?}");
+}
+
+/// ユーザーの仕様 (2026-12-16 の回答 4 通目。docs/genres/big-room.md 2 章) の固定 (30 曲):
+/// - モチーフの音作り: モチーフ (`stab_loop`) のある曲は、1 オクターブ上 (`stab_loop_up`)・1 オクターブ下 (`stab_loop_low`)・
+///   残響だけの大きいホール (`stab_hall`) がモチーフの小節で同じ位置で鳴る (ドロップの主題にも付く。主題の側は見ない)。低中域は 80 Hz より下を切り (サブに被らない)、ホールは dry 0・
+///   大きさ 0.85 以上で、その後ろでキックで 0.8 以上ダッキングする
+/// - ビルドの最後: ビルドからドロップへの境界 (キメを除く) の 9 割以上で、ドロップの直前の 1 拍 (ギャップがあればその直前の 1 拍) に
+///   クラップが 1 発鳴り、その小節でクラップのリバーブの大きさを 0.85 以上にする。ギャップは 2 拍まで
+/// - ライド: フェイクを除く 16 小節以上のドロップの後半 8 小節に 8 分のライドがあり、前半には無い
+/// - モチーフの音程: 主音 (とオクターブ) ともう 1 音だけ。フリギアの曲はその 1 音が ♭2 (主音の半音上)
+/// - 旋法 (200 曲の計画): 長調系 (短 3 度でない旋法) は 5〜10 % 未満、フリギアは 2 割以上
+/// - 1 回目のドロップ: フェイクを除く 1 回目のドロップが最後でなく、すぐ後にドロップが続かなければ、まるごとモチーフだけ
+///   (どの小節にもモチーフがあり、主題 `lead` の音は無い)。主題は後のドロップで鳴る
+#[test]
+fn bigroom_spec() {
+    let n = 30;
+    let mut bad = vec![];
+    let (mut motif, mut hits, mut edges, mut firsts, mut phr_songs) = (0, 0, 0, 0, 0);
+    for seed in 1..=n {
+        let s = generate(Genre::Bigroom, seed, &Options::default());
+        let core = stats::expand(&s, "stab_loop");
+        if !core.is_empty() {
+            motif += 1;
+            motif_layers(&s, &core, seed, &mut bad);
+            let root = s.key[0].root.midi;
+            let pcs: std::collections::BTreeSet<i32> = core
+                .iter()
+                .map(|v| (v.midi - root).rem_euclid(12))
+                .collect();
+            let phr = s.key[0].scale == crate::score::Scale::Phrygian;
+            phr_songs += phr as u32;
+            if pcs.len() > 2 || !pcs.contains(&0) || (phr && !pcs.contains(&1)) {
+                bad.push(format!("{seed}: モチーフの音程 {pcs:?} (フリギア {phr})"));
+            }
+        }
+        use crate::score::SectionKind;
+        // 1 回目のドロップ
+        let drops: Vec<&crate::score::Section> = s
+            .sections
+            .iter()
+            .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+            .collect();
+        if drops.len() > 1 && drops[0].at + drops[0].bars != drops[1].at {
+            firsts += 1;
+            let d = drops[0];
+            let inside = |name: &str, a: u32, e: u32| {
+                stats::expand(&s, name)
+                    .iter()
+                    .filter(|v| v.beat >= (a - 1) as f64 * 4.0 && v.beat < (e - 1) as f64 * 4.0)
+                    .count()
+            };
+            let full = (d.at..d.at + d.bars).all(|b| inside("stab_loop", b, b + 1) > 0);
+            let theme = inside("lead", d.at, d.at + d.bars);
+            let later = inside("lead", d.at + d.bars, s.bars + 1);
+            if !full || theme > 0 || later == 0 {
+                bad.push(format!(
+                    "{seed}: 1 回目のドロップ (モチーフ {full}・主題 {theme} 音・後の主題 {later} 音)"
+                ));
+            }
+        }
+        // ビルドの最後のクラップ
+        let clap = stats::expand_hits(&s, "clap");
+        for w in s.sections.windows(2) {
+            if w[0].kind != SectionKind::Build || w[1].kind != SectionKind::Drop {
+                continue;
+            }
+            edges += 1;
+            let gap = (1..=4)
+                .find(|g| w[0].name.contains(&format!("gap {g} beats")))
+                .unwrap_or(0);
+            if gap > 2 {
+                bad.push(format!("{seed}: ギャップ {gap} 拍"));
+            }
+            let at = (w[1].at - 1) as f64 * 4.0 - 1.0 - gap as f64;
+            let bar = w[1].at - 1;
+            let deep = s
+                .tracks
+                .iter()
+                .find(|t| t.name == "clap")
+                .unwrap()
+                .clips
+                .iter()
+                .any(|c| {
+                    c.param.as_deref() == Some("fx.reverb.size")
+                        && c.at.bar == bar
+                        && s.clips[&c.clip]
+                            .env
+                            .as_ref()
+                            .is_some_and(|e| e.0.iter().any(|p| p.1 >= 0.85))
+                });
+            hits += (deep && clap.iter().any(|v| (v.beat - at).abs() < 1e-3)) as u32;
+        }
+        // ドロップのライド
+        let ride = stats::expand_hits(&s, "ride");
+        for x in s
+            .sections
+            .iter()
+            .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake") && x.bars >= 16)
+        {
+            let (a, h, e) = (
+                (x.at - 1) as f64 * 4.0,
+                (x.at + x.bars - 9) as f64 * 4.0,
+                (x.at + x.bars - 1) as f64 * 4.0,
+            );
+            let back: Vec<f64> = ride
+                .iter()
+                .filter(|v| v.beat >= h && v.beat < e)
+                .map(|v| v.beat)
+                .collect();
+            if back.len() < 7 * 8 || back.iter().any(|b| (b * 2.0).fract() != 0.0) {
+                bad.push(format!("{seed} {}: 後半のライド {}", x.name, back.len()));
+            }
+            if ride.iter().any(|v| v.beat >= a && v.beat < h) {
+                bad.push(format!("{seed} {}: 前半にライド", x.name));
+            }
+        }
+    }
+    let (mut major, mut phr) = (0, 0);
+    for seed in 1..=200 {
+        let sc = plan_for(Genre::Bigroom.def(), seed, &Options::default()).scale;
+        major += (sc.semis(2) != 3) as u32;
+        phr += (sc == crate::score::Scale::Phrygian) as u32;
+    }
+    println!("200 曲の長調系 {major}、フリギア {phr}");
+    if !(10..20).contains(&major) || phr < 40 {
+        bad.push(format!("旋法: 長調系 {major} / 200、フリギア {phr}"));
+    }
+    println!("ビルドの最後のクラップ {hits} / {edges}");
+    if hits * 10 < edges * 9 {
+        bad.push(format!("ビルドの最後のクラップ {hits} / {edges}"));
+    }
+    println!(
+        "モチーフのある曲 {motif} / {n} (フリギア {phr_songs})、1 回目のドロップがモチーフだけの曲 {firsts}"
+    );
+    if motif * 2 < n {
+        bad.push(format!("モチーフのある曲 {motif}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// `bigroom_spec` のモチーフの重ねとホール
+fn motif_layers(s: &crate::score::Score, core: &[stats::Ev], seed: u64, bad: &mut Vec<String>) {
+    use crate::fx::FxSpec;
+    // モチーフの鳴る小節だけで比べる (重ねとホールはドロップの主題にも付く)
+    let bars: std::collections::BTreeSet<i64> =
+        core.iter().map(|e| (e.beat / 4.0).floor() as i64).collect();
+    let key = |v: &[stats::Ev], d: i32| -> Vec<(i64, i32)> {
+        v.iter()
+            .filter(|e| bars.contains(&((e.beat / 4.0).floor() as i64)))
+            .map(|e| ((e.beat * 4.0).round() as i64, e.midi + d))
+            .collect()
+    };
+    for (name, d) in [
+        ("stab_loop_up", -12),
+        ("stab_loop_low", 12),
+        ("stab_hall", 0),
+    ] {
+        // 主題の弱起がモチーフの小節に掛かることがあるので、モチーフの音が全部あるかを見る
+        let have: std::collections::BTreeSet<(i64, i32)> =
+            key(&stats::expand(s, name), d).into_iter().collect();
+        if !key(core, 0).iter().all(|k| have.contains(k)) {
+            bad.push(format!("{seed}: {name} がモチーフと揃っていない"));
+        }
+    }
+    let fx = |name: &str| &s.tracks.iter().find(|t| t.name == name).unwrap().fx;
+    if !fx("stab_loop_low")
+        .iter()
+        .any(|f| matches!(f, FxSpec::Eq(e) if e.hp >= 80.0))
+    {
+        bad.push(format!("{seed}: 低中域の低域を切っていない"));
+    }
+    let hall = fx("stab_hall");
+    let rv = hall
+        .iter()
+        .position(|f| matches!(f, FxSpec::Reverb(r) if r.dry == 0.0 && r.size >= 0.85));
+    let dk = hall.iter().position(
+        |f| matches!(f, FxSpec::Duck(d) if d.source.starts_with("kick") && d.depth >= 0.8),
+    );
+    if !matches!((rv, dk), (Some(r), Some(d)) if r < d) {
+        bad.push(format!(
+            "{seed}: ホールの残響がキックでダッキングされていない"
+        ));
+    }
 }

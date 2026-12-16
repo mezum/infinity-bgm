@@ -305,7 +305,16 @@ fn synth_up() -> Instrument {
 fn synth_brass() -> Instrument {
     layer_inst(Preset::SynthBrass, |s| s.voices = 4)
 }
+// J-core: 芯 (FM / 矩形に近い FM) の下に敷く広いスーパーソー (厚みと広がり。頭の硬さは芯に任せて少し遅らせる)
+fn jcore_saw() -> Instrument {
+    layer_inst(Preset::Supersaw, |s| {
+        (s.unison, s.detune, s.spread, s.uni_mix, s.voices) = (9, 0.35, 0.8, 1.0, 4);
+        adsr(s, 0.004, 0.2, 0.75, 0.15);
+        s.filter.cutoff = 6500.0;
+    })
+}
 
+static JC_SAW: Layer = layer("lead_wide", 0, -3.0, 1.0, jcore_saw);
 static TR_UP: Layer = layer("lead_oct", 1, -10.0, 1.85, trance_up);
 static TR_WIDE: Layer = layer("lead_dbl", 0, -6.0, 1.41, trance_wide);
 static TR_PLUCK: Layer = layer("lead_pluck", 1, -9.0, 1.45, trance_pluck);
@@ -563,6 +572,15 @@ pub(crate) static PSY: Table = Table {
     attacks: &[None, Some(&PS_PLUCK), Some(&PS_TICK)],
     base: 0.0,
     bad: psy_bad,
+};
+/// J-core (docs/genres/j-core.md 2 章、ユーザーの仕様): スーパーソーと FM (または矩形に近い FM) の芯の重ねが定番なので、
+/// 全曲で重ねる (芯は jcore の選択のまま)。今までの音は層なし (base 0) で、重ねた分だけ芯を下げて合計の大きさを保つ
+pub(crate) static JCORE: Table = Table {
+    cores: &[],
+    bodies: &[&[&JC_SAW]],
+    attacks: &[None],
+    base: 0.0,
+    bad: never,
 };
 /// チップチューン: 層のトラックは足さない (2A03 のチャンネル数)。芯の作りを `chip` で選ぶ
 pub(crate) static CHIP: Table = Table {

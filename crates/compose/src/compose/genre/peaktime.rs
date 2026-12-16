@@ -32,7 +32,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     genre: Some(Genre::PeakTime),
     group: super::Group::Techno,
     seed_salt: 6,
-    bpm: (124.0, 132.0),
+    // ユーザーの仕様で 128〜135 (中心 130〜132。124〜127 はテックハウス・メロディックハウスの域。docs/genres/peak-time.md 2 章)
+    bpm: (128.0, 135.0),
     family: Family::Dance,
     // 短調系が基本 (docs/genres.md「テクノ」)。フリギアは暗すぎるので 1 割、ミクソリディアで少し明るい曲も
     scales: &[
@@ -673,6 +674,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             0.0,
         ),
     };
+    let themed = themed(p);
     let mut fx = vec![presence(220.0)];
     if drive > 0.0 {
         fx.push(fx!(Drive {
@@ -680,26 +682,36 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             mix: 0.35
         }));
     }
-    // ドロップのリフ (`stab_loop`、[`drop_riff`]): 主題と同じ音色・歪みの 1〜2 小節の型。ディレイで飛ばし、リバーブは付けない
-    // (1 曲 7 本まで)。tech-house・minimal-techno の `stab_loop` と同じ
+    // ドロップのリフ (`stab_loop`、[`mixed`]): 主題と同じ音色・歪みの 1〜2 小節の型。ディレイで飛ばす。tech-house・minimal-techno の
+    // `stab_loop` と同じ。主題と重なる区間は音量ではなくカットオフを下げる ([`mixed`]) ので、音量は主題と同じ。
+    // 主題の無い曲 ([`themed`]) はリフが主役: 歪み (無ければ足す) と、主題のリバーブ (1 曲 7 本までなので主題から移す) をリフに
+    // 付け、ドロップごとに開いていく
     let mut riff_fx = fx.clone();
+    if !themed && drive == 0.0 {
+        riff_fx.push(fx!(Drive {
+            amount: RIFF_DRIVE,
+            mix: 0.35
+        }));
+    }
     riff_fx.extend([
         sidechain(3.0, 3.0, 5.0, 150.0),
         delay(dt, 0.35, 0.25, 400.0),
     ]);
+    if !themed {
+        riff_fx.push(hall(RIFF_HALL));
+    }
     b.track(
         "stab_loop",
         inst.clone(),
-        vol * 0.85,
+        vol,
         0.0,
         riff_fx,
         (Follow::None, lo),
     );
-    fx.extend([
-        sidechain(3.0, 3.0, 5.0, 150.0),
-        delay(dt, 0.35, 0.2, 400.0),
-        hall(0.16),
-    ]);
+    fx.extend([sidechain(3.0, 3.0, 5.0, 150.0), delay(dt, 0.35, 0.2, 400.0)]);
+    if themed {
+        fx.push(hall(0.16));
+    }
     b.track("lead", inst, vol, 0.0, fx, (Follow::None, lo));
 
     // オクターブ上のレイヤー (最後のドロップ): 明るいプラックを薄く
@@ -769,8 +781,29 @@ fn kick_tune(p: &Plan) -> f32 {
     ((p.root as f32 - 31.35 + 6.0).rem_euclid(12.0) - 6.0).round()
 }
 
-/// ランブルの大きさを揃える (`Hooks::finish`)
-fn finish(s: &mut Score, _: &Plan) {
+/// ランブルの大きさを揃える (`Hooks::finish`)。主題の無い曲 ([`themed`]) は、ドロップの中 (最後の小節を除く) の sus を三和音に戻す
+/// (sus は主題の頂点に合わせて置いたもの。主題を外すと頂点の無い所に残る)
+fn finish(s: &mut Score, p: &Plan) {
+    use crate::score::Quality as Q;
+    if !themed(p) {
+        let inside: Vec<u32> = p
+            .secs
+            .iter()
+            .filter(|x| x.part == Part::Drop)
+            .flat_map(|x| x.at..x.end() - 1)
+            .collect();
+        for prog in &mut s.chords {
+            for (i, bar) in prog.prog.0.iter_mut().enumerate() {
+                if inside.contains(&(prog.at + i as u32)) {
+                    for c in bar {
+                        if matches!(c.quality, Some(Q::Sus2 | Q::Sus4 | Q::Dom7Sus4)) {
+                            c.quality = None;
+                        }
+                    }
+                }
+            }
+        }
+    }
     level_rumble(s);
 }
 
@@ -831,9 +864,20 @@ fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// ドロップのリフの型 (16 分の格子。度数は主音から 1・5・7・8 だけ (どの和音の上でも半音でぶつからない)。キックの拍を避けて
-/// 16 分の裏を転がす。1 小節に 5〜8 音、音程は 2〜3 種。1 小節の型と 2 小節の型 (2 小節目の終わりだけ変える))
+/// ドロップのリフの型 (16 分の格子。度数は主音から 1・2・3・5・7・8 (スケールの度数。2 はフリギアで♭2、ほかは全音上。3 は短調系で
+/// 短 3 度)。キックの拍を避けて 16 分の裏を転がす。1 小節に 5〜8 音、音程は 2〜3 種。1 小節の型と 2 小節の型 (2 小節目の終わりだけ
+/// 変える)。王道の往復「主音と半音 / 全音上」「5 度と短 7 度」はユーザーの仕様 (docs/genres/peak-time.md 2 章)
 const RIFF: &[(&str, &str, u32)] = &[
+    // 主音と 2 度上の往復 (フリギアなら半音上)
+    ("pt_riff_step", ".:16 . 1 2 . . 1 2 . . 1 2 . . 2 1", 1),
+    // 5 度と短 7 度の往復の 2 小節。2 小節目の最後を主音・オクターブに
+    (
+        "pt_riff_57",
+        ".:16 . 5 7 . . 5 7 . . 5 7 . . 5 . . . 5 7 . . 5 7 . . 5 7 . 1 . 8",
+        2,
+    ),
+    // 主音・短 3 度・5 度の転がり
+    ("pt_riff_m3", ".:16 . 1 1 . . 3 1 . . 1 5 . . 3 1", 1),
     // 各拍の 3・4 つ目の 16 分 (ローリング)
     ("pt_riff_roll", ".:16 . 1 1 . . 1 8 . . 1 1 . . 5 1", 1),
     // 16 分の裏を全部 (ギャロップ)
@@ -852,21 +896,46 @@ const RIFF: &[(&str, &str, u32)] = &[
     ),
 ];
 
+/// 長い旋律 (主題) がドロップに出る曲の割合 (ユーザーの仕様で全曲の 3〜4 割。0.35 は憶測)
+const THEME_SHARE: f64 = 0.35;
+/// 主題の無い曲のリフの歪み (元の音色に歪みが無いとき) とリバーブの返しの元の値 (憶測)
+const RIFF_DRIVE: f32 = 1.0;
+const RIFF_HALL: f32 = 0.08;
+
+/// 主題 (長い旋律) がドロップに出る曲か (専用の乱数 `peak-time-theme`)。出ない曲は短いリフの反復と音色の変化で押す
+/// (docs/genres/peak-time.md 2 章)。共通の旋律・山の検査は、主題の無い曲ではリフ (`stab_loop`) を主役として見る
+/// (`tests/common.rs` の `RIFF_LEAD`)
+pub(crate) fn themed(p: &Plan) -> bool {
+    Rng::new(p.seed, "peak-time-theme").chance(THEME_SHARE)
+}
+
 /// ドロップのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1〜2 小節の型 ([`RIFF`]) を主音から
-/// 繰り返す (トラック `stab_loop`。共通の旋律の検査の対象外)。最後のドロップ (と、そこへ続くダブルドロップ) 以外では、主題 (`lead`)
-/// を前半 8 小節から外して後半 8 小節で足し、オクターブ上の `lead2` は外す (ドロップの頭はリフ・スタブ・ベース・リズム)。
-/// tech-house の `drop_hook`・minimal-techno の `drop_loop` と同じ形。docs/genres/peak-time.md
+/// 繰り返す (トラック `stab_loop`)。
+/// - 主題のある曲 ([`themed`]): 最後のドロップ (と、そこへ続くダブルドロップ) 以外では、主題 (`lead` と重ね `lead_*`) を前半 8 小節から
+///   外して後半 8 小節で足し、オクターブ上の `lead2` は外す (tech-house の `drop_hook`・minimal-techno の `drop_loop` と同じ形)。
+///   主題が鳴る区間はリフのカットオフを下げて中低域のうねりだけを受け持たせる (音量は下げない)。
+/// - 主題の無い曲: どのドロップからも主題 (`lead`・`lead2`・`lead_*`) を外す (ビルド・ブレイクの断片は残る)。ドロップごとにリフの
+///   カットオフの開き・歪み・リバーブの返しを上げていく。
+///
+/// docs/genres/peak-time.md
 fn mixed(b: &mut Builder, p: &Plan) {
     let (name, text, len) = *Rng::new(p.seed, "peak-time-riff").pick(RIFF);
     let riff = b.notes(name, text);
-    let bare = bare_drops(p);
+    let themed = themed(p);
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    let bare = if themed {
+        bare_drops(p)
+    } else {
+        drops.iter().map(|s| (s.at, s.end())).collect()
+    };
     let clips = &b.clips;
-    for t in b
-        .tracks
-        .iter_mut()
-        .filter(|t| ["lead", "lead2"].contains(&t.name.as_str()))
-    {
-        let half = t.name == "lead";
+    for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
+        // 主題のある曲の `lead` と重ねは後半を残す。`lead2` と主題の無い曲は全部外す
+        let half = themed && t.name != "lead2";
         // 同じモチーフの繰り返し (`lead_loops`) が後半の頭をまたぐなら、後半の分だけ残す (`lead2` の重ねと同じ切り方)
         if half {
             for c in t
@@ -892,17 +961,30 @@ fn mixed(b: &mut Builder, p: &Plan) {
                     .any(|&(a, e)| (a..if half { e.min(a + 8) } else { e }).contains(&c.at.bar))
         });
     }
-    for s in p
-        .secs
+    let (cut, drive) = b
+        .tracks
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-    {
+        .find(|t| t.name == "stab_loop")
+        .map(|t| {
+            let cut = match &t.inst {
+                Instrument::Synth(s) => s.filter.cutoff,
+                _ => 1500.0,
+            };
+            let drive = t.fx.iter().find_map(|f| match f {
+                FxSpec::Drive(d) => Some(d.amount),
+                _ => None,
+            });
+            (cut, drive.unwrap_or(RIFF_DRIVE))
+        })
+        .unwrap_or((1500.0, RIFF_DRIVE));
+    for (k, s) in drops.iter().enumerate() {
+        let (a, n, e) = (s.at, s.bars, s.end());
         b.place(
             "stab_loop",
             Placement {
                 clip: riff.clone(),
-                at: Pos::bar(s.at),
-                loops: s.bars / len,
+                at: Pos::bar(a),
+                loops: n / len,
                 transpose: 0,
                 octave: p.lead_oct,
                 follow: Follow::None,
@@ -910,8 +992,38 @@ fn mixed(b: &mut Builder, p: &Plan) {
                 ahead: 0.0,
             },
         );
+        if themed {
+            // 主題が鳴る区間 (前半を外したドロップは後半、ほかは頭から) はリフをこもらせる (値は憶測)
+            let from = if bare.iter().any(|x| x.0 == a) {
+                a + 8
+            } else {
+                a
+            };
+            if from > a {
+                b.hold("stab_loop", "filter.cutoff", a, cut);
+            }
+            if from < e {
+                b.hold("stab_loop", "filter.cutoff", from, cut * RIFF_UNDER);
+            }
+        } else {
+            // 何個目のドロップか (3 で頭打ち) でカットオフの開きの上限・歪み・リバーブの返しを上げる (値は憶測)
+            let k = k.min(3) as f32;
+            b.sweep(
+                "stab_loop",
+                "filter.cutoff",
+                a,
+                n.min(8),
+                cut * 0.6,
+                cut * (1.0 + 0.4 * k),
+            );
+            b.hold("stab_loop", "fx.drive.amount", a, drive + 0.6 * k);
+            b.hold("stab_loop", "fx.reverb.mix", a, RIFF_HALL + 0.06 * k);
+        }
     }
 }
+
+/// 主題と重なる区間のリフのカットオフの倍率 (憶測)
+const RIFF_UNDER: f32 = 0.4;
 
 /// ビルドでスタブのフィルタを開き、アシッドのベースも開いていく (`Hooks::build`)
 fn build(b: &mut Builder, p: &Plan, s: &Sec) {
