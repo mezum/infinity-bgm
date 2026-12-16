@@ -384,6 +384,7 @@ fn synthwave_spec() {
     let n = 60;
     let (mut modulated, mut toms, mut sax) = (0, 0, 0);
     let (mut inst, mut inst_sax, mut outro_sax, mut inst_riff) = (0, 0, 0, 0);
+    let (mut outro_notes, mut accents) = ((0, 0), (0u32, 0u32));
     let mut where_: BTreeMap<String, usize> = BTreeMap::new();
     let mut bad = vec![];
     for seed in 1..=n {
@@ -449,6 +450,17 @@ fn synthwave_spec() {
                         "{seed}: リフが主役の曲のドロップ (主題 {lead:?}・リフが全小節 {every})"
                     ));
                 }
+                // 回答 7: 4 小節に 1 回まで、3 度のアクセント入りの 4 小節 (`*_3rd`)。リフの音はどれも和音の構成音
+                let t = s.tracks.iter().find(|t| t.name == "stab_loop").unwrap();
+                let blocks: u32 = drops.iter().map(|x| x.bars / 4).sum();
+                let acc: u32 = t.clips.iter().filter(|c| c.clip.ends_with("_3rd")).map(|c| c.loops).sum();
+                accents.0 += acc;
+                accents.1 += blocks;
+                if acc > blocks || riff.iter().any(|e| e.mask >> e.midi.rem_euclid(12) & 1 == 0) {
+                    bad.push(format!(
+                        "{seed}: リフの 3 度のアクセント {acc} / {blocks}、または構成音でない音"
+                    ));
+                }
             }
         }
         let Some(t) = s.tracks.iter().find(|t| t.name == "sax") else {
@@ -473,17 +485,27 @@ fn synthwave_spec() {
             bad.push(format!("{seed}: サックスの音色"));
         }
         let brk = pre_break(&s);
-        // アウトロで鳴る曲 (回答 6: 全体の 2〜3 割)
-        outro_sax += s
-            .sections
-            .iter()
-            .filter(|x| x.name.starts_with("outro"))
-            .any(|x| {
-                stats::expand(&s, "sax").iter().any(|e| {
-                    let bar = (e.beat / 4.0) as u32 + 1;
-                    (x.at..x.at + x.bars).contains(&bar)
-                })
-            }) as usize;
+        // アウトロで鳴る曲 (回答 6: 全体の 2〜3 割)。回答 7: 後半は休符を増やす (発音が前半より少ない)
+        let ev = stats::expand(&s, "sax");
+        if let Some(x) = s.sections.iter().find(|x| x.name.starts_with("outro")) {
+            let half = x.at + x.bars / 2;
+            let bar = |e: &stats::Ev| (e.beat / 4.0) as u32 + 1;
+            let first = ev.iter().filter(|e| (x.at..half).contains(&bar(e))).count();
+            let second = ev
+                .iter()
+                .filter(|e| (half..x.at + x.bars).contains(&bar(e)))
+                .count();
+            if first + second > 0 {
+                outro_sax += 1;
+                outro_notes.0 += first;
+                outro_notes.1 += second;
+                if second >= first {
+                    bad.push(format!(
+                        "{seed}: アウトロの後半のサックスが前半より少なくない ({first} → {second})"
+                    ));
+                }
+            }
+        }
         for c in t.clips.iter().filter(|c| c.param.is_none()) {
             let sec = s.sections.iter().rfind(|x| x.at <= c.at.bar).unwrap();
             let name = sec.name.split(' ').next().unwrap().to_string();
@@ -510,9 +532,13 @@ fn synthwave_spec() {
         f(inst)
     );
     println!(
-        "アウトロでサックスが鳴る曲 {:.2}・器楽型のうちリフが主役 {inst_riff} / {inst}",
+        "アウトロでサックスが鳴る曲 {:.2} (前半 / 後半の発音 {outro_notes:?})・器楽型のうちリフが主役 {inst_riff} / {inst}・3 度のアクセントの 4 小節 {accents:?}",
         f(outro_sax)
     );
+    // 3 度は 4 小節に 1 回の目安 (和音がスケールの中の三和音の小節だけなので、半分以上)
+    if accents.0 * 2 < accents.1 {
+        bad.push(format!("リフの 3 度のアクセント {accents:?}"));
+    }
     if !(0.2..=0.5).contains(&(inst_riff as f64 / inst as f64)) {
         bad.push(format!("器楽型のうちリフが主役 {inst_riff} / {inst}"));
     }
