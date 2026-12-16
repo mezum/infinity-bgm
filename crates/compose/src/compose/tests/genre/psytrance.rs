@@ -80,7 +80,7 @@ fn psytrance_sound() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// サイケデリックトランスの形 (20 曲、docs/genres.md「サイケデリックトランス」): 136〜145 BPM、フリギアが 2 割以上、長調は
+/// サイケデリックトランスの形 (20 曲、docs/genres.md「サイケデリックトランス」): 138〜145 BPM、フリギアが 2 割以上、長調は
 /// 3 割以下、セットアップ 8 小節と 8 小節単位のセクション、曲の長さ 2:00〜5:00、ブレイクがある曲が 8 割以上。ドロップのベースは
 /// サイの型 (KBBB・KBB・8 分裏) で、16 分で転がる型 (KBBB・KBB) が半分以上。ドロップの 16 小節の中のコードの種類は 3 以下
 /// (1 和音の持続)。最後のドロップにリード・2 本のシーケンス・パッドが揃う
@@ -93,7 +93,7 @@ fn psytrance_shape() {
     for seed in 1..=n {
         let s = generate(Genre::Psytrance, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
-        if !(136.0..=145.0).contains(&bpm) {
+        if !(138.0..=145.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
         }
         let sec = s.bars as f64 * 240.0 / bpm;

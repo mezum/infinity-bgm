@@ -31,9 +31,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     genre: Some(Genre::Psytrance),
     group: super::Group::Trance,
     seed_salt: 11,
-    // 本来 138〜148 (full-on は 140〜148)。配信向けにプログレッシブ寄り (136〜140) を中心にした帯。
+    // ユーザーの仕様で 138〜145 (中心 140〜142。136 はプログレッシブ寄りで遅い。docs/genres/psytrance.md 2 章)。
     // トランス・ダブステップ・チップチューンと OVERLAP_STEP 以内で重なる (docs/genres.md「サイケデリックトランス」)
-    bpm: (136.0, 145.0),
+    bpm: (138.0, 145.0),
     family: Family::Dance,
     // 短調とフリギア (bII の不穏さ) が主。ゴアの明るい曲として長調も少し
     scales: &[
