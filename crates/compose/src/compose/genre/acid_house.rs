@@ -256,7 +256,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         rework: None,
-        arranged: None,
+        arranged: Some(drop_line),
         mixed: Some(mixed),
         finish: None,
         verse: Some(verse),
@@ -273,8 +273,9 @@ const ACID_BASS: &str = "acid_bass";
 const ACID_BASS_LO: &str = "acid_bass_lo";
 const ACID_BASS2: &str = "acid_bass2";
 
-/// ドロップの 303 の 4 小節の clip (曲ごとに `mixed` で作る。本場との照合。docs/genres/acid-house.md 11 章)
-const DROP_LINE: &str = "acid_drop";
+/// ドロップの 303 の 4 小節の clip (曲ごとに `arranged` で作る。本場との照合。docs/genres/acid-house.md 11 章)。名前を `bass_acid` で
+/// 始めて、主旋律のハモリがこのセクションでは和音の根音を重ねないようにする (303 は根音の半音下の 7 度を通る。compose.rs の `harmonize`)
+const DROP_LINE: &str = "bass_acid_drop";
 /// 12 段 (4 つ打ちに対してずれていく型) にする曲の割合 (憶測。出典は「定番の技」とだけ)
 const ODD_STEPS: f64 = 0.3;
 
@@ -299,7 +300,8 @@ fn drop_pattern(rng: &mut Rng) -> String {
             .count()
             .max(1);
         let acc = t[..12].iter().filter(|x| x.contains(&accent)).count();
-        (0.2..=0.45).contains(&(acc as f64 / notes as f64)) && t[..11].iter().any(|x| x.ends_with('~'))
+        (0.2..=0.45).contains(&(acc as f64 / notes as f64))
+            && t[..11].iter().any(|x| x.ends_with('~'))
     };
     let mut a = toks(rng);
     for _ in 0..16 {
@@ -336,10 +338,13 @@ fn drop_pattern(rng: &mut Rng) -> String {
     out.join(" ")
 }
 
-/// ドロップの 303 (`Hooks::mixed`): ドロップ (フェイクを除く) の `bass` を、曲ごとの 4 小節のパターン ([`drop_pattern`]) の繰り返しに
+/// ドロップの 303 (`Hooks::arranged`。ハモリ・スウィング・強弱の前に置く): ドロップ (フェイクを除く) の `bass` を、曲ごとの 4 小節のパターン ([`drop_pattern`]) の繰り返しに
 /// 置き換える (和音の根音に付いて移る読み方 (`Follow::Root`) は今までのまま)。ほかのセクションの 303 (2 小節のライン) は変えない
 fn drop_line(b: &mut Builder, p: &Plan) {
-    let clip = b.notes(DROP_LINE, &drop_pattern(&mut Rng::new(p.seed, "acid-house-drop")));
+    let clip = b.notes(
+        DROP_LINE,
+        &drop_pattern(&mut Rng::new(p.seed, "acid-house-drop")),
+    );
     let (follow, octave) = b.defaults.get("bass").copied().unwrap_or_default();
     let drops: Vec<(u32, u32)> = p
         .secs
@@ -367,8 +372,6 @@ fn drop_line(b: &mut Builder, p: &Plan) {
             },
         );
     }
-    // スウィングは `mixed` の前に掛かっているので、足した clip にだけ同じ量で掛ける (掛け済みの `_sw` は素通し)
-    crate::compose::sound::groove(b, p);
 }
 
 /// ピアノ / オルガンのリフ: 8 分の頭・裏が主の短い句 (スウィングが乗る)、拍の頭の 4 分以上の音を 1 つは入れる
@@ -785,7 +788,6 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
 /// ヴァース・ブレイクは閉じ気味。セットアップ・イントロ・アウトロのカットオフは共通の編曲 (フィルタを開く入り・閉じる
 /// 終わり) のままにして、ステップ型 LFO の深さだけ合わせる
 fn mixed(b: &mut Builder, p: &Plan) {
-    drop_line(b, p);
     // キット 808 の長い尾を縮める (303 の低域とぶつからない。サイドチェインの検出元も同じ音)
     for t in b
         .tracks
