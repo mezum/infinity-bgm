@@ -228,8 +228,10 @@ pub(super) const DEF: GenreDef = GenreDef {
             ohat_vol: 0.22,
             notch: true,
         },
-        // 軽いシャッフル 53.1 / 54.7 %。ハット・シェイカー・ライド (perc) だけ (キック・クラップ・ベース・和音はストレート)
-        swing: Some((&[34.0, 35.0], &["hat", "shaker", "perc"])),
+        // 曲ごとに 2 つのモード (ユーザーの仕様、docs/genres/detroit-techno.md 11 章): ストレート系 50.0 / 51.6 % と
+        // シャッフル系 56.3 / 57.8 % が半々 (半々は憶測)。ハット・シェイカー・ライド (perc)・リムショットだけ
+        // (キック・クラップ・ベース・和音はストレート)
+        swing: Some((&[32.0, 33.0, 36.0, 37.0], &["hat", "shaker", "perc", "rim"])),
         ghost: true,
         drum_clash: &[],
         lead_alt: &[],
@@ -309,6 +311,39 @@ pub(crate) const RIDES: &[(&str, &str)] = &[
     ),
 ];
 
+/// リムショットのシンコペーション (1 小節、16 分の隙間): キックの拍の頭 (1・5・9・13 番目の 16 分) には置かない ([DT1])
+const RIMS: &[(&str, &str)] = &[
+    ("dt_rim_a", ".:16 . . x . . x@85 . . x . . . . x@85 ."),
+    ("dt_rim_b", ".:16 . . x . . . x@85 . . x . . x@85 . ."),
+];
+
+/// ライドに足すパーカッション (曲ごと、新しい系列 `detroit-techno-perc2`): 0 = 足さない (5 割)・1 = リムショットの
+/// シンコペーション・2 = シェイカーの 16 分 (2.5 割ずつ。割合は憶測)。ユーザーの仕様 (docs/genres/detroit-techno.md 11 章)
+fn extra_perc(p: &Plan) -> (u8, &'static str) {
+    let mut r = Rng::new(p.seed, "detroit-techno-perc2");
+    let kind = if r.chance(0.5) {
+        0
+    } else if r.chance(0.5) {
+        1
+    } else {
+        2
+    };
+    (kind, r.pick(RIMS).0)
+}
+
+/// 足すパーカッションを `a`〜`e` に置く。シェイカーは共通の編曲が山の 8 小節 (`cb`〜) に置く分を避ける
+fn put_extra(b: &mut Builder, p: &Plan, a: u32, e: u32, cb: Option<u32>) {
+    match extra_perc(p) {
+        (1, rim) => b.put("rim", rim, a, e - a),
+        (2, _) => {
+            let (c, ce) = cb.map_or((e, e), |c| (c.clamp(a, e), (c + 8).clamp(a, e)));
+            b.put("shaker", "shaker", a, c - a);
+            b.put("shaker", "shaker", ce, e - ce);
+        }
+        _ => {}
+    }
+}
+
 /// 主題のリフ (FM / アナログの短いシーケンス): 16 分の食いと付点 8 分の 3+3+…の型。拍の頭の 8 分以上の音を 1 つは入れる
 pub(crate) static DETROIT: Style = Style {
     cells: &[
@@ -381,7 +416,7 @@ fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
 
 /// デトロイトテクノの音程のあるパートのトラック
 pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
-    for &(name, text) in STABS.iter().chain(RIDES) {
+    for &(name, text) in STABS.iter().chain(RIDES).chain(RIMS) {
         b.notes(name, text);
     }
     // 9 度は内声 (2 度として最低音から 1 オクターブの中。トップノートは三和音のまま滑らかに動く)
@@ -391,6 +426,16 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     let lo = p.lead_oct;
     let src = if ghost { "kick_sc" } else { "kick" };
     let dt = *rng.pick(&[0.75, 0.75, 0.5]);
+
+    // リムショット (909 の乾いた短い音。曲の 1/4 でドロップ・ヴァースの後半に、[`put_extra`])
+    b.track(
+        "rim",
+        crate::compose::sound::drum(DrumKind::Rim, |d| d.kit = DrumKit::Techno),
+        0.12,
+        0.2,
+        vec![fx!(Eq { hp: 400.0 })],
+        (Follow::None, 0),
+    );
 
     // ベース: saw + サブの短いベース (シンプルな反復)。浅めのサイドチェイン
     let bass_cut = (240.0 + 80.0 * rng.f()).round() as f32;
@@ -712,6 +757,7 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.sweep("pad", "filter.cutoff", a, n, 900.0, 2600.0);
     b.put("chords", k.chords, a + half, n - half);
     b.sweep("chords", "filter.cutoff", a + half, n - half, 600.0, 1500.0);
+    put_extra(b, p, a + half, a + n, None);
 }
 
 /// ドロップ: スタブとストリングスのパッドは頭から。アルペジオは後半から (最後のドロップは頭から、主題を前半から外すドロップは
@@ -738,11 +784,12 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     };
     b.put("arp", k.arp, ca, e - ca);
     b.sweep("arp", "filter.cutoff", ca, e - ca, 1200.0, 4000.0);
+    put_extra(b, p, a, e, cb);
 }
 
 /// 主題を前半から外すドロップ (始まり, 終わり): 最後でなく、すぐ後にドロップが続かないもの (フェイクを除く。ダブルドロップの前を
 /// 外すと続けて作った主題の頭が浮く)
-fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
+pub(super) fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
     let drops: Vec<&Sec> = p
         .secs
         .iter()

@@ -9,7 +9,7 @@ pub(super) const LIMITS: Limits = Limits {
     ..Limits::DEFAULT
 };
 
-/// J-core らしい音と形 (20 曲、docs/genres.md「J-core」): 164〜174 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位の
+/// J-core らしい音と形 (20 曲、docs/genres.md「J-core」): 172〜180 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位の
 /// セクション。音程のあるパートの主役 (bass・chords・arp・lead2・keys) は fm4、リードも fm4。ブレイクがある曲が 7 割以上、
 /// 最後のドロップにコード・アルペジオ・リードがある。譜面は書き出し → 読み込みで同じ (fm4 の値も往復する)
 #[test]
@@ -21,7 +21,7 @@ fn jcore_shape() {
     for seed in 1..=n {
         let s = generate(Genre::JCore, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
-        if !(164.0..=174.0).contains(&bpm) {
+        if !(172.0..=180.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
         }
         let sec = s.bars as f64 * 240.0 / bpm;
@@ -258,6 +258,101 @@ fn jcore_drums() {
     );
     if count.iter().any(|&c| c * 5 < n) {
         bad.push(format!("型の割合 {count:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 本場との照合 (docs/genres/j-core.md 1 章、30 曲。happy-hardcore・uk-hardcore・gabber と同じ指標 (`happy_hardcore::Source`) と
+/// テンポ)。`--nocapture` で表を出す
+#[test]
+fn jcore_source() {
+    use super::happy_hardcore::Source;
+    let gs = [
+        Genre::JCore,
+        Genre::HappyHardcore,
+        Genre::UkHardcore,
+        Genre::Gabber,
+    ];
+    use crate::score::SectionKind as K;
+    let mut ms = vec![];
+    let mut bpms = vec![];
+    let mut loops = vec![];
+    for g in gs {
+        let mut m = Source::default();
+        let (mut bpm, mut secs, mut lp) = (vec![], vec![], vec![]);
+        for seed in 1..=30 {
+            let s = generate(g, seed, &Options::default());
+            bpm.push(s.tempo[0].bpm);
+            secs.push(s.bars as f64 * 240.0 / s.tempo[0].bpm);
+            let lead = crate::compose::stats::expand(&s, "lead");
+            for x in s.sections.iter().filter(|x| x.kind == K::Drop) {
+                let a = (x.at - 1) as f64 * 4.0;
+                let ev: Vec<_> = lead
+                    .iter()
+                    .filter(|e| e.beat >= a && e.beat < a + x.bars as f64 * 4.0)
+                    .collect();
+                if !ev.is_empty() {
+                    lp.push(super::tech_house::loop_len(&ev, a, x.bars));
+                }
+            }
+            m.add(&s);
+        }
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+        println!(
+            "{g:?}: BPM 平均 {:.1} (最小 {:.0} 最大 {:.0}) | 曲 {:.0} 秒 | サビの主旋律の繰り返し {:.1} 小節 | {}",
+            mean(&bpm),
+            bpm.iter().cloned().fold(f64::MAX, f64::min),
+            bpm.iter().cloned().fold(0.0, f64::max),
+            mean(&secs),
+            mean(&lp),
+            m.row("")
+        );
+        ms.push(m);
+        bpms.push(mean(&bpm));
+        loops.push(mean(&lp));
+    }
+    let f = Source::f;
+    let jc = &ms[0];
+    let mut bad = vec![];
+    let checks = [
+        (
+            "テンポがハッピー・UK より速く、ガバより遅い",
+            bpms[0] > bpms[1] && bpms[0] > bpms[2] && bpms[0] < bpms[3],
+        ),
+        ("テンポの平均 172〜178", (172.0..=178.0).contains(&bpms[0])),
+        ("fm4", jc.fm_songs == jc.songs),
+        ("スーパーソーが無い", jc.saw_songs == 0),
+        (
+            "ブレイクビーツの曲 5 割以上",
+            f(jc.brk_songs, jc.songs) >= 0.5,
+        ),
+        (
+            "サビの 4 つ打ちだけ 6 割以上",
+            f(jc.drop_pure, jc.drop_bars) >= 0.6,
+        ),
+        (
+            "サビの主旋律が忙しい (5 音 / 小節以上、ハッピー・UK より多い)",
+            f(jc.lead_notes, jc.lead_bars) >= 5.0
+                && f(jc.lead_notes, jc.lead_bars) > f(ms[1].lead_notes, ms[1].lead_bars)
+                && f(jc.lead_notes, jc.lead_bars) > f(ms[2].lead_notes, ms[2].lead_bars),
+        ),
+        (
+            "サビの主旋律が短いループでない (平均 8 小節以上)",
+            loops[0] >= 8.0,
+        ),
+        (
+            "ブレイクの鍵盤 7 割以上",
+            f(jc.break_keys, jc.breaks) >= 0.7,
+        ),
+        (
+            "ベースの拍の頭 2 割以下",
+            f(jc.bass_on[0], jc.bass_on.iter().sum()) <= 0.2,
+        ),
+    ];
+    for (name, ok) in checks {
+        if !ok {
+            bad.push(name.to_string());
+        }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

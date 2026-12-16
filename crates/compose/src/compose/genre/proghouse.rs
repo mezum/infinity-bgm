@@ -344,10 +344,11 @@ static PROG: Style = Style {
     // Descend・Valley を足すと小節頭の往復 (`-+-+-+-`) が増えたので元の 4 つ (docs/bar_head_contour.md)
     contours: &[Contour::Arch, Contour::Wave, Contour::Rise, Contour::Wave],
     climax: (0.5, 0.85),
+    // 2 つ目か 3 つ目の句をシーケンスにして、同じ高さへ戻る小節頭の往復を減らす (docs/genres/prog-house.md 10.3)
     forms: &[
-        &[Same, Fake, Same, Tail],
+        &[Same, Fake, Seq, Tail],
         &[Same, Hook, Seq, Tail],
-        &[Same, Tail, Same, Tail],
+        &[Same, Seq, Same, Tail],
     ],
     figures: &[
         (Figure::Line, 0.35),

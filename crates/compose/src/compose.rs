@@ -1435,7 +1435,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
             Setup => vec!["1".into(); n as usize],
             Build => builds.lay(scale, s.idx, n),
             Bridge if genre.family == Family::Chip => builds.lay(scale, s.idx, n),
-            Break => stretch(&progs.hook, 2, n),
+            Break if !genre.chord_loop => stretch(&progs.hook, 2, n),
             Verse if genre.arrange.verse_tease == Tease::HalfTime => stretch(&progs.hook, 2, n),
             AMelo => cycle(&progs.a, n),
             BMelo => cycle(&progs.b, n),
@@ -1446,7 +1446,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
         if s.part == BMelo {
             *v.last_mut().unwrap() = if minor { "5(maj)" } else { "5" }.into();
         }
-        if s.part == Outro {
+        if s.part == Outro && !genre.chord_loop {
             // 次の曲と重ねる区間なので、主和音と平行調の主和音 (半音を含まない) を 2 小節ずつ
             let rel = if minor { "3" } else { "6" };
             v = (0..n)
