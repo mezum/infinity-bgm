@@ -194,3 +194,61 @@ fn bigroom_source() {
     }
     assert!(bad.is_empty(), "{bad:?}: {rows:?}");
 }
+
+/// ユーザーの仕様 (2026-12-16 の回答 4 通目。docs/genres/big-room.md 2 章) の固定 (30 曲):
+/// - モチーフの音作り: モチーフ (`stab_loop`) のある曲は、1 オクターブ上 (`stab_loop_up`)・1 オクターブ下 (`stab_loop_low`)・
+///   残響だけの大きいホール (`stab_hall`) が同じ位置で鳴る。低中域は 80 Hz より下を切り (サブに被らない)、ホールは dry 0・
+///   大きさ 0.85 以上で、その後ろでキックで 0.8 以上ダッキングする
+#[test]
+fn bigroom_spec() {
+    use crate::fx::FxSpec;
+    let n = 30;
+    let mut bad = vec![];
+    let mut motif = 0;
+    for seed in 1..=n {
+        let s = generate(Genre::Bigroom, seed, &Options::default());
+        let core = stats::expand(&s, "stab_loop");
+        if core.is_empty() {
+            continue;
+        }
+        motif += 1;
+        let key = |v: &[stats::Ev], d: i32| -> Vec<(i64, i32)> {
+            v.iter()
+                .map(|e| ((e.beat * 4.0).round() as i64, e.midi + d))
+                .collect()
+        };
+        for (name, d) in [
+            ("stab_loop_up", -12),
+            ("stab_loop_low", 12),
+            ("stab_hall", 0),
+        ] {
+            if key(&stats::expand(&s, name), d) != key(&core, 0) {
+                bad.push(format!("{seed}: {name} がモチーフと揃っていない"));
+            }
+        }
+        let fx = |name: &str| &s.tracks.iter().find(|t| t.name == name).unwrap().fx;
+        if !fx("stab_loop_low")
+            .iter()
+            .any(|f| matches!(f, FxSpec::Eq(e) if e.hp >= 80.0))
+        {
+            bad.push(format!("{seed}: 低中域の低域を切っていない"));
+        }
+        let hall = fx("stab_hall");
+        let rv = hall
+            .iter()
+            .position(|f| matches!(f, FxSpec::Reverb(r) if r.dry == 0.0 && r.size >= 0.85));
+        let dk = hall.iter().position(
+            |f| matches!(f, FxSpec::Duck(d) if d.source.starts_with("kick") && d.depth >= 0.8),
+        );
+        if !matches!((rv, dk), (Some(r), Some(d)) if r < d) {
+            bad.push(format!(
+                "{seed}: ホールの残響がキックでダッキングされていない"
+            ));
+        }
+    }
+    println!("モチーフのある曲 {motif} / {n}");
+    if motif * 2 < n {
+        bad.push(format!("モチーフのある曲 {motif}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

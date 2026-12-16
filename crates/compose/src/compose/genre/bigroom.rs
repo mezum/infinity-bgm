@@ -10,8 +10,9 @@ use super::{
 use crate::compose::Rng;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::swap_inst;
-use crate::compose::sound::{BELL_LP, adsr, rave_orch, synth, vibrato};
+use crate::compose::sound::{BELL_LP, adsr, duck, fx, rave_orch, synth, vibrato};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
+use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::Score;
 use crate::score::{Follow, Instrument, Placement, Pos};
@@ -353,27 +354,92 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
             c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
         });
     }
-    // 主題の芯の音色とチェーンを写す。リバーブは外す (曲のリバーブは 7 本まで)
+    // 主題の芯の音色とチェーンを写す。リバーブは外す (曲のリバーブは 7 本まで。残響は下の `stab_hall` が受け持つ)
     let mut t = b.tracks.iter().find(|t| t.name == "lead").unwrap().clone();
     t.name = "stab_loop".into();
     t.clips.clear();
     t.fx.retain(|f| f.name() != "reverb");
-    b.tracks.push(t);
-    for (a, e) in bare {
-        b.place(
-            "stab_loop",
-            Placement {
-                clip: motif.clone(),
-                at: Pos::bar(a),
-                loops: (e - a) / 4,
-                transpose: 0,
-                octave: p.lead_oct,
-                follow: Follow::None,
-                param: None,
-                ahead: 0.0,
-            },
-        );
+    // 重ね (docs/genres/big-room.md 2.3): 中域の芯 (`stab_loop`) + 1 オクターブ上のノイズ混じりのリード (`stab_loop_up`) +
+    // サブに被らない 1 オクターブ下の低中域 (`stab_loop_low`。サブは 200 Hz より下)。チェーンは芯と同じ (歪み・EQ・キックの
+    // サイドチェイン・ディレイ)。低中域は EQ を 100 Hz〜1.5 kHz に替える
+    let mut up = t.clone();
+    (up.name, up.inst, up.volume) = ("stab_loop_up".into(), motif_up(), t.volume * UP_GAIN);
+    let mut low = t.clone();
+    (low.name, low.volume) = ("stab_loop_low".into(), t.volume * LOW_GAIN);
+    for f in &mut low.fx {
+        if matches!(f, FxSpec::Eq(_)) {
+            *f = fx!(Eq {
+                hp: 100.0,
+                lp: 1500.0
+            });
+        }
     }
+    // 空間の壁: 芯の写しを残響だけ (dry 0) の大きいホールに通し、残響の後ろでキックで強くダッキングする (パッドと同じ並び。
+    // 残響が拍ごとに引いて戻り、音と音の隙間を埋める)。曲のリバーブを 7 本に保つため、ビルドの旋律 (vox) の小さいルームを外す
+    let src = if b.has("kick_sc") { "kick_sc" } else { "kick" };
+    let mut hall = t.clone();
+    (hall.name, hall.volume) = ("stab_hall".into(), t.volume * HALL_GAIN);
+    hall.fx = vec![
+        fx!(Eq { hp: 300.0 }),
+        fx!(Reverb {
+            size: 0.92,
+            damp: 0.45,
+            mix: 1.0,
+            dry: 0.0,
+            predelay: 20.0,
+            lowcut: 300.0,
+            highcut: 9000.0
+        }),
+        duck(src, HALL_DUCK, 0.7),
+    ];
+    if let Some(v) = b.tracks.iter_mut().find(|t| t.name == "vox") {
+        v.fx.retain(|f| !matches!(f, FxSpec::Reverb(_)));
+        v.clips.retain(|c| {
+            !c.param
+                .as_deref()
+                .is_some_and(|x| x.starts_with("fx.reverb"))
+        });
+    }
+    b.tracks.extend([t, up, low, hall]);
+    for (name, oct) in [
+        ("stab_loop", 0),
+        ("stab_loop_up", 1),
+        ("stab_loop_low", -1),
+        ("stab_hall", 0),
+    ] {
+        for &(a, e) in &bare {
+            b.place(
+                name,
+                Placement {
+                    clip: motif.clone(),
+                    at: Pos::bar(a),
+                    loops: (e - a) / 4,
+                    transpose: 0,
+                    octave: p.lead_oct + oct,
+                    follow: Follow::None,
+                    param: None,
+                    ahead: 0.0,
+                },
+            );
+        }
+    }
+}
+
+/// モチーフの重ねの音量 (芯に対する倍率)。[推定] 芯を主役に保つ値 (lead_layers の 1 オクターブ上 −10 dB・5 度 −9 dB に倣う)
+const UP_GAIN: f32 = 0.35;
+const LOW_GAIN: f32 = 0.45;
+/// 空間の壁 (残響だけ) の音量と、キックでのダッキングの深さ。[推定]
+const HALL_GAIN: f32 = 0.8;
+const HALL_DUCK: f32 = 0.9;
+
+/// モチーフの 1 オクターブ上: デチューンしたノコギリにノイズを混ぜる (持続中も残るノイズ `noise_floor`)
+fn motif_up() -> Instrument {
+    synth(Some(Preset::Supersaw), |s| {
+        (s.unison, s.detune, s.voices) = (5, 0.2, 4);
+        adsr(s, 0.002, 0.15, 0.6, 0.15);
+        s.filter.cutoff = 7000.0;
+        (s.noise, s.noise_decay, s.noise_floor) = (0.25, 0.05, 0.5);
+    })
 }
 
 /// 分けたサブベース (共通の `sound::bass` の `sub`。曲の 4 割で足す) の音量の倍率 (`finish`)

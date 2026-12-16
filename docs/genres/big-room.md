@@ -104,7 +104,7 @@ progressive house の一般論。[BR8] (Attack Magazine の「big room house」)
 electro-house・future-house の照合の検査は big-room を比較相手に使うが、どちらも通る (electro-house の「2 小節以下の繰り返し」は
 big-room の 4 小節の A A A B を数えない。future-house は主題 `lead` の頭を見る) ので、比較相手からは外していない。
 
-### 1.7 ユーザーへの質問の案
+### 1.7 ユーザーへの質問の案 (回答済み: 2 章)
 
 1. 最後でないドロップの頭 8 小節を、1 小節のモチーフの A A A B (主音とオクターブの連打) にしました。モチーフはこの単純さでよいですか、
    もう少し音の動き (3 度・5 度) がある方がよいですか。
@@ -126,3 +126,38 @@ big-room の 4 小節の A A A B を数えない。future-house は主題 `lead`
 - [BR9] Magnetic Magazine: 7 Ways To Make Progressive House Productions Hit Harder In A Club https://magneticmag.com/?p=5169 (progressive house)
 - [BR10] MusicRadar: 8 classic recipes for a perfect drop https://www.musicradar.com/how-to/8-classic-recipes-for-a-perfect-drop (一般論)
 - [BR11] UJAM: How to Construct Hard-Hitting EDM Drops https://www.ujam.com/tutorials/how-to-construct-hard-hitting-edm-drops/ (「big room は旋律寄り」)
+
+## 2. ユーザーの回答 (2026-12-16、4 通目) と直した点
+
+1.7 の質問への回答。ウェブの調査 (1 章) より優先する。
+
+### 2.1 仕様の原文
+
+(回答の原文は公開のリポジトリには載せていない。)
+
+### 2.2 直した順
+
+優先度の高い 4 (モチーフの音作り)・5 (ビルドの最後のスネアとドロップのライド) から、2 (1 回目のドロップ)・3 (長調の割合)・1 (フリギアの ♭2) の順。
+項目ごとにコミットを分けた。検査は `tests/genre/bigroom.rs` の `bigroom_spec` (新設)。
+
+### 2.3 モチーフの音作り (回答 4)
+
+**数えた (前)**: モチーフ (`stab_loop`) は主題の芯の写し 1 本で、リバーブ無し (30 曲)。曲のリバーブは seed 1〜20 の全曲で 7 本
+(clap・snare・riser・pad・lead・keys・vox。`sound_chains` の上限が 7 本) で、空きは無かった。リバーブを他のトラックと共有する
+バス (センド) は描画の側に無い (リバーブは各トラックの挿し込み)。サイドチェインは `duck` (キックのノート頭で下げる) と
+`comp` (キックの信号で圧縮) があり、パッドは「リバーブの後ろに duck」の並びで残響ごとポンピングさせている (sound.rs の `pad`)。
+
+**直した**: モチーフを鳴らす所 (`drop_motif`) で次の 3 本を足し、モチーフと同じ位置で鳴らす。
+- `stab_loop_up`: 1 オクターブ上。デチューンしたノコギリ (5 声) に、持続中も残るノイズ (`noise_floor`) を混ぜる。芯の −9 dB
+- `stab_loop_low`: 1 オクターブ下。芯と同じ音色で、EQ を 100 Hz〜1.5 kHz に替える (サブは 200 Hz より下・2 オクターブ下なので被らない)。芯の −7 dB
+- `stab_hall`: 芯の写しを **残響だけ** (dry 0、mix 1) の大きいホール (大きさ 0.92・プリディレイ 20 ms・300 Hz〜9 kHz) に通し、
+  **残響の後ろでキック (kick_sc) で深さ 0.9 のダッキング** (パッドと同じ並び)。残響が拍ごとに引いて戻り、モチーフの音と音の隙間を埋める
+- リバーブの本数: 「既にあるリバーブを使う」はバスが無いのでできず、代わりにビルドの旋律 (`vox`。ビルドの中だけで鳴る) の小さいルーム
+  (大きさ 0.42・mix 0.12。ディレイは残す) を外して 7 本に保った。モチーフの無い曲 (いまは無い) は vox のルームを残す。
+- 聴こえ方: モチーフのドロップで、リードが中域の芯・上のざらついた倍音・下の太さの 3 層になり、後ろにキックで息をする大きい残響の
+  壁が鳴る。ビルドの旋律 (vox) はルームが無くなりディレイだけで少し乾く。
+- [推定] 音量の倍率 (上 0.35・下 0.45・ホール 0.8)・ホールの値・ダッキングの深さは、出典に数値が無く、lead_layers の 1 オクターブ上
+  (−10 dB) に倣った推定。描画の検査 (`IBGM_GENRES=big-room` の `tests::render` 40 本。`lead_stands_out`・`stereo_width_and_mono`・
+  `bigroom_loudness` を含む) は通る。
+- 検査 `bigroom_spec`: モチーフのある曲で 3 本がモチーフと同じ位置・高さ (±1 オクターブ) で鳴る、低中域の EQ が 80 Hz 以上を切る、
+  ホールが dry 0・大きさ 0.85 以上で、その後ろにキックの duck (深さ 0.8 以上)。リバーブの本数は共通の `sound_chains` (7 本まで)。

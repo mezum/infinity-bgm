@@ -32,8 +32,11 @@ rev_kick d64253557bfb8dfd
 riser fda576d4df23d1ff
 riser_short 15956ed517dbf068
 snare 8010b6914c201884
+stab_hall 55a2f72158aefe19
 stab_loop b09bfab0e3084d08
+stab_loop_low 888827206be12593
+stab_loop_up e6e3305f7cf8bc12
 sub a14f52c4eca06dcd
 subdrop 25eb764d27ffd469
 uplift 649d1d409d89a0d2
-vox e85ac2e831bc8e3f
+vox abcc3c67f0bf7a4f
