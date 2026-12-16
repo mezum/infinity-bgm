@@ -467,8 +467,9 @@ fn build_roll() {
                 builds += 1;
                 let prev = &s.sections[i - 1];
                 // テクノ・ダブステップはビルドにメロディを置かない様式なので対象外 (ロールが無いことを確かめる)
+                // synthwave のサックスのソロ (`sax`) は、ブレイクの鍵盤の主題を移したもの (ロールはその主題から作る)
                 let melody = !matches!(g, Genre::PeakTime | Genre::MelodicDubstep)
-                    && ["lead", "keys"]
+                    && ["lead", "keys", "sax"]
                         .iter()
                         .flat_map(|t| stats::expand(&s, t))
                         .any(|x| {

@@ -360,9 +360,11 @@ fn synthwave_source() {
 
 /// ユーザーの仕様 (docs/genres/synthwave.md 11 章、回答 5 通目) の 60 曲:
 /// - 転調 (上げる転調・一時転調) のある曲は 1 割以下、同じキーのままの盛り上げのタムのフィルは 8 割以上の曲
-/// - サックス風のソロ (`sax`) が 5〜9 割の曲で、曲の後半 (C メロ・最後のサビの前のブレイク・アウトロ) だけで鳴る。音色は
+/// - サックス風のソロ (`sax`) が 5〜9 割の曲で、曲の後半 (C メロ・最後のサビの直前のブレイク・アウトロ) だけで鳴る。音色は
 ///   ノコギリ波・レゾナンス 0.3 以上・頭のピッチのしゃくり上げ (env2 → ピッチが負)・ビブラート ±0.3 半音以上・ホールの
 ///   mix 0.3 以上。リバーブは 1 曲 7 本まで (`sound_chains` と同じ数え方)
+/// - 器楽型 (A メロ・B メロの無い漸進型) が 2.5〜5.5 割の曲。器楽型は A メロ (vox) が無く、主題 (lead) はサビ (drop) だけで
+///   鳴り、最後のサビの直前 (ビルドを挟む) にブレイクがある。器楽型の 5 割以上の曲で後半にサックスのソロ
 ///
 /// `--nocapture` で値を出す
 #[test]
@@ -373,6 +375,7 @@ fn synthwave_spec() {
     use std::collections::BTreeMap;
     let n = 60;
     let (mut modulated, mut toms, mut sax) = (0, 0, 0);
+    let (mut inst, mut inst_sax) = (0, 0);
     let mut where_: BTreeMap<String, usize> = BTreeMap::new();
     let mut bad = vec![];
     for seed in 1..=n {
@@ -398,6 +401,23 @@ fn synthwave_spec() {
                 .collect();
             bad.push(format!("{seed}: リバーブ {reverbs} 本 {names:?}"));
         }
+        let has_sax = s.tracks.iter().any(|t| t.name == "sax");
+        if !s.sections.iter().any(|x| x.name.starts_with("A melo")) {
+            inst += 1;
+            inst_sax += has_sax as usize;
+            if stats::expand(&s, "vox").iter().any(|e| {
+                let bar = (e.beat / 4.0) as u32 + 1;
+                s.sections
+                    .iter()
+                    .rfind(|x| x.at <= bar)
+                    .is_some_and(|x| x.name.starts_with("verse"))
+            }) {
+                bad.push(format!("{seed}: 器楽型のヴァースに vox"));
+            }
+            if pre_break(&s).is_none() {
+                bad.push(format!("{seed}: 器楽型の最後のサビの直前にブレイクが無い"));
+            }
+        }
         let Some(t) = s.tracks.iter().find(|t| t.name == "sax") else {
             continue;
         };
@@ -419,12 +439,17 @@ fn synthwave_spec() {
         if x.osc != Wave::Saw || x.filter.reso < 0.3 || !scoop || !vib || !hall {
             bad.push(format!("{seed}: サックスの音色"));
         }
-        let half = s.bars / 2;
+        let brk = pre_break(&s);
         for c in t.clips.iter().filter(|c| c.param.is_none()) {
             let sec = s.sections.iter().rfind(|x| x.at <= c.at.bar).unwrap();
             let name = sec.name.split(' ').next().unwrap().to_string();
             *where_.entry(name.clone()).or_default() += 1;
-            if c.at.bar < half || !matches!(name.as_str(), "bridge" | "break" | "outro") {
+            let ok = match name.as_str() {
+                "bridge" | "outro" => true,
+                "break" => brk == Some(sec.at),
+                _ => false,
+            };
+            if !ok {
                 bad.push(format!(
                     "{seed}: {} 小節 ({}) にサックス",
                     c.at.bar, sec.name
@@ -434,11 +459,15 @@ fn synthwave_spec() {
     }
     let f = |x: usize| x as f64 / n as f64;
     println!(
-        "転調のある曲 {:.2}・タムのフィル {:.2}・サックスのソロ {:.2} {where_:?}",
+        "転調のある曲 {:.2}・タムのフィル {:.2}・サックスのソロ {:.2} {where_:?}・器楽型 {:.2} (うちサックス {inst_sax})",
         f(modulated),
         f(toms),
-        f(sax)
+        f(sax),
+        f(inst)
     );
+    if !(0.25..=0.55).contains(&f(inst)) || inst_sax * 2 < inst {
+        bad.push(format!("器楽型 {:.2} (うちサックス {inst_sax})", f(inst)));
+    }
     if f(modulated) > 0.1 {
         bad.push(format!("転調のある曲 {:.2}", f(modulated)));
     }
@@ -449,4 +478,20 @@ fn synthwave_spec() {
         bad.push(format!("サックスのソロ {:.2}", f(sax)));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 最後のサビ (ドロップ。続けて 2 回あれば 1 回目) の直前 (ビルド・B メロを挟んでよい) のブレイクの頭の小節
+fn pre_break(s: &crate::score::Score) -> Option<u32> {
+    use crate::score::SectionKind as K;
+    let secs = &s.sections;
+    let mut i = secs.iter().rposition(|x| x.kind == K::Drop)?;
+    while i > 0 && secs[i - 1].kind == K::Drop {
+        i -= 1;
+    }
+    let j = if i >= 2 && secs[i - 1].kind == K::Build {
+        i - 2
+    } else {
+        i.checked_sub(1)?
+    };
+    secs[j].name.starts_with("break").then_some(secs[j].at)
 }

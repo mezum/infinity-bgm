@@ -25,7 +25,48 @@ use crate::synth::{
     DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset, SynthParams, Wave,
 };
 
+/// 歌もの型 (A メロ → B メロ → サビ)。器楽型の割合 (`INST_P`) で、構成だけ漸進型に替えた [`INST`] で作る
 pub(super) const DEF: GenreDef = GenreDef {
+    variant: Some((&INST, INST_P)),
+    ..SONG
+};
+
+/// 器楽型の曲の割合 (憶測。ユーザーの仕様 3 の本場の割合は器楽型 6・歌もの型 4 だが、いまの全曲歌もの型でも聞きやすいが、
+/// 器楽型をときどき混ぜると本場に近づく、とあるので、まず 4 割。docs/genres/synthwave.md 11.3)
+pub(crate) const INST_P: f64 = 0.4;
+
+/// 器楽型 (ユーザーの仕様 3): リフとアルペジオの反復でパートを積み上げる漸進型の構成 (form.rs の `progressive`。テクノ・
+/// サイケデリックトランスと同じ)。ヴァースは A メロではなく、パッド・アルペジオ・ベースを積む区間 (旋律を置かない)。
+/// 谷は 8 小節のブレイク (長い溜めは 16 小節) だけにして、最後のサビの前のブレイクにリードのソロ (`sax_solo`) を置けるように。
+/// 構成以外は歌もの型と同じ
+const INST: GenreDef = GenreDef {
+    form: FormDef {
+        shape: super::Shape::Progressive,
+        dance: Some(DanceForm {
+            arcs: &[
+                (Arc::Two, 0.35),
+                (Arc::Three, 0.25),
+                (Arc::Rising, 0.15),
+                (Arc::Epic, 0.25),
+            ],
+            verse16: 0.0,
+            build16: 0.0,
+            fake: 0.0,
+            double: 0.15,
+            tail_verse: 0.0,
+            outro16: 0.4,
+            half_draw: true,
+            break32: false,
+            epic_bridge: false,
+            quiet: 0.0,
+            valleys: &[(Valley::Br8, 1.0)],
+        }),
+        ..SONG.form
+    },
+    ..SONG
+};
+
+const SONG: GenreDef = GenreDef {
     id: GenreId::new("synthwave"),
     label: "Synthwave",
     aliases: &["outrun", "retrowave"],
@@ -742,20 +783,33 @@ pub(crate) const SAX_P: f64 = 0.7;
 
 /// 80 年代のシンセ・サックス風のソロ (ユーザーの仕様 5。docs/genres/synthwave.md 11 章、`Hooks::instruments`): 少しレゾナンスを
 /// 効かせたノコギリ波に、音の頭のピッチのしゃくり上げ (env2 → ピッチ。1.5 半音下から 90 ms で戻る)、強めのビブラート
-/// (5.5 Hz ±0.4 半音、0.12 秒後から)、深めのホール。曲の `SAX_P` で、C メロ (ブリッジ。vox の線)・最後のサビの前のブレイク
+/// (5.5 Hz ±0.4 半音、0.12 秒後から)、深めのホール。曲の `SAX_P` で、C メロ (ブリッジ。vox の線)・最後のサビの直前のブレイク
 /// (鍵盤の主題の拡大)・アウトロのモチーフ (lead) をこのトラックに移す (旋律は変えない。乱数は "instruments" の系列から 1 回)。
 /// その曲の鍵盤はホールを外す (リバーブの本数)
 fn sax_solo(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     if !rng.chance(SAX_P) {
         return;
     }
-    let last_drop = p.secs.iter().rposition(|s| s.part == Part::Drop);
-    // 最後のサビの前のブレイクは曲の後半にあるものだけ (落ちサビの曲は 1 番の後の間奏が最後のブレイクになる)
-    let end = p.secs.last().map_or(0, |s| s.end());
-    let brk = last_drop
-        .and_then(|i| p.secs[..i].iter().rfind(|s| s.part == Part::Break))
-        .filter(|s| s.at * 2 >= end)
-        .map(|s| s.at);
+    // 最後のサビ (続けて 2 回あれば 1 回目)
+    let last_drop = p
+        .secs
+        .iter()
+        .rposition(|s| s.part == Part::Drop)
+        .map(|mut i| {
+            while i > 0 && p.secs[i - 1].part == Part::Drop {
+                i -= 1;
+            }
+            i
+        });
+    // 最後のサビの直前 (B メロ・ビルドを挟んでよい) のブレイクだけ (落ちサビの曲の 1 番の後の間奏は使わない)
+    let brk = last_drop.and_then(|i| {
+        let j = if i >= 2 && p.secs[i - 1].part == Part::Build {
+            i - 2
+        } else {
+            i.checked_sub(1)?
+        };
+        (p.secs[j].part == Part::Break).then_some(p.secs[j].at)
+    });
     let lo = p.lead_oct;
     let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;
     b.track(
