@@ -144,8 +144,14 @@ struct Src {
     rumble: f64,
     bass: f64,
     ohat: f64,
-    /// ドロップの中の和音の根音の種類 (平均)
+    /// ドロップの中の和音の根音の種類 (平均) と、ドロップの小節のうち根音が主音の割合
     roots: f64,
+    tonic: f64,
+    /// ドロップの前半・後半の小節のうちベース (`bass`) が鳴る割合
+    bass_a: f64,
+    bass_b: f64,
+    /// ドロップに主題 (lead) が 1 つも無い曲 (0 か 1)
+    themeless: f64,
     /// ブレイクの数と小節数 (1 曲あたり)
     breaks: f64,
     break_bars: f64,
@@ -209,6 +215,13 @@ fn src_metrics(s: &Score) -> Src {
             .filter_map(|b| root.get(&b))
             .collect::<BTreeSet<_>>()
             .len() as f64;
+        r.tonic += range
+            .clone()
+            .filter(|b| root.get(b) == Some(&(1, 0)))
+            .count() as f64;
+        let h = x.at + x.bars / 2;
+        r.bass_a += (x.at..h).filter(|b| bass.contains(b)).count() as f64;
+        r.bass_b += (h..x.at + x.bars).filter(|b| bass.contains(b)).count() as f64;
         db += x.bars;
         if ev.len() as f64 / x.bars as f64 > 0.5 {
             with_lead += 1.0;
@@ -247,9 +260,13 @@ fn src_metrics(s: &Score) -> Src {
         &mut r.rumble,
         &mut r.bass,
         &mut r.ohat,
+        &mut r.tonic,
     ] {
         *v /= db;
     }
+    r.bass_a /= db / 2.0;
+    r.bass_b /= db / 2.0;
+    r.themeless = (r.drops > 0.0 && r.no_lead == r.drops) as u32 as f64;
     r.roots /= r.drops.max(1.0);
     r.drop_pcs /= with_lead.max(1.0);
     r.drop_loop /= with_lead.max(1.0);
@@ -273,14 +290,17 @@ fn src_metrics(s: &Score) -> Src {
     r
 }
 
-/// 本場との照合 (30 曲、同じ seed の peak-time・rawstyle・gabber と同じ指標。docs/genres/hard-techno.md 10 章): ドロップの上モノの
-/// 主役は主音 (とオクターブ) の 1 小節のリフの繰り返しで、音程の種類と繰り返しの長さがほかの 3 つの 1/3・1/4 以下、音数は
-/// peak-time・gabber より少ない。主題はドロップの半分以下にしか無い (ほかの 3 つより少ない)。ドロップの全小節にランブルと
-/// 裏のオープンハット (ほかはランブルが 8 割以下)。`--nocapture` で値と旋法の分布を出す
+/// 本場との照合とユーザーの仕様 (30 曲、同じ seed の peak-time・rawstyle・gabber と同じ指標。docs/genres/hard-techno.md 10・12 章):
+/// ドロップの上モノの主役は主音 (とオクターブ) の 1〜2 小節のリフの繰り返しで、音程の種類と繰り返しの長さがほかの 3 つの
+/// 1/3・1/4 以下、音数は 1 小節に 2〜4 音。主題はドロップの半分以下にしか無い (最後のドロップと、曲によってブレイク明け)。
+/// ドロップの全小節にランブルと裏のオープンハット、ベースは後半に寄せる。ドロップの和音は主音中心。ブレイクは 2 回まで・
+/// 4〜16 小節。`--nocapture` で値と旋法の分布を出す
 #[test]
 fn hard_techno_source() {
     let n = 30;
     let mut sums = vec![];
+    // hard-techno のブレイクの数 (曲あたりの最大) と長さ (最小, 最大)
+    let (mut br_max, mut br_len) = (0, (u32::MAX, 0));
     for g in [
         Genre::HardTechno,
         Genre::PeakTime,
@@ -289,10 +309,26 @@ fn hard_techno_source() {
     ] {
         let mut sum = Src::default();
         let mut scales = std::collections::BTreeMap::new();
+        // ブレイクの数ごとの曲数と、ブレイクの長さごとの数
+        let (mut nbr, mut lbr) = (
+            std::collections::BTreeMap::new(),
+            std::collections::BTreeMap::new(),
+        );
         let f = n as f64;
         for seed in 1..=n {
             let s = generate(g, seed, &Options::default());
             *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let br: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Break).collect();
+            *nbr.entry(br.len()).or_insert(0) += 1;
+            if g == Genre::HardTechno {
+                br_max = br_max.max(br.len());
+                for x in &br {
+                    br_len = (br_len.0.min(x.bars), br_len.1.max(x.bars));
+                }
+            }
+            for x in br {
+                *lbr.entry(x.bars).or_insert(0) += 1;
+            }
             let m = src_metrics(&s);
             sum.drops += m.drops;
             sum.no_lead += m.no_lead;
@@ -307,6 +343,10 @@ fn hard_techno_source() {
                 (&mut sum.bass, m.bass),
                 (&mut sum.ohat, m.ohat),
                 (&mut sum.roots, m.roots),
+                (&mut sum.tonic, m.tonic),
+                (&mut sum.bass_a, m.bass_a),
+                (&mut sum.bass_b, m.bass_b),
+                (&mut sum.themeless, m.themeless),
                 (&mut sum.breaks, m.breaks),
                 (&mut sum.break_bars, m.break_bars),
                 (&mut sum.filt, m.filt),
@@ -317,7 +357,9 @@ fn hard_techno_source() {
         println!(
             "{g:?}: 主題の無いドロップ {}/{} ({:.2})、ドロップの上モノの主役 {:.2} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、\
              ドロップで旋律の鳴る小節 {:.2}、曲全体 {:.2}、主題のあるセクション {:.2}、ドロップのランブル {:.2}・ベース {:.2}・\
-             裏のオープンハット {:.2}、ドロップの根音 {:.1} 種、ブレイク {:.1} 個 {:.1} 小節、フィルタの動き {:.2} / 8 小節、旋法 {scales:?}",
+             裏のオープンハット {:.2}、ドロップの根音 {:.1} 種・主音の小節 {:.2}、ドロップの前半のベース {:.2}・後半 {:.2}、\
+             主題がどのドロップにも無い曲 {:.2}、ブレイク {:.1} 個 {:.1} 小節 (個数ごとの曲数 {nbr:?}・長さごとの数 {lbr:?})、\
+             フィルタの動き {:.2} / 8 小節、旋法 {scales:?}",
             sum.no_lead,
             sum.drops,
             sum.no_lead / sum.drops,
@@ -331,6 +373,10 @@ fn hard_techno_source() {
             sum.bass,
             sum.ohat,
             sum.roots,
+            sum.tonic,
+            sum.bass_a,
+            sum.bass_b,
+            sum.themeless,
             sum.breaks,
             sum.break_bars,
             sum.filt,
@@ -340,25 +386,29 @@ fn hard_techno_source() {
     let (h, others) = (sums[0], &sums[1..]);
     let all = |f: &dyn Fn(&Src) -> bool| others.iter().all(f);
     let checks = [
-        // 主題を最後のドロップまで取っておく (ほかは主題が全部のドロップか、rawstyle は 4 割が無い)
+        // 主題 (長い旋律) を後のドロップまで取っておく (ほかは主題が全部のドロップか、rawstyle は 4 割が無い)。
+        // 最後のドロップにはいつも出す (どのドロップにも無い曲は共通の旋律の検査に当たって見送り。docs/genres/hard-techno.md 12.5)
         (
             "主題の無いドロップ",
             h.no_lead / h.drops >= 0.4 && all(&|o| o.no_lead / o.drops < h.no_lead / h.drops),
         ),
-        // 主音とオクターブだけのリフ (ほかは 16 小節の主題で 5〜7 種)
+        ("主題がどのドロップにも無い曲", h.themeless < 0.01),
+        // 主音とオクターブが主のリフ (2 小節の型の後半だけ 5 度。ほかは 16 小節の主題で 5〜7 種)
         (
             "ドロップの上モノの主役の音程",
             h.drop_pcs <= 1.5 && all(&|o| o.drop_pcs >= 3.0 * h.drop_pcs),
         ),
-        // 1 小節の型の繰り返し (ほかは繰り返しが見つからず 15〜16 小節)
+        // 1 小節か 2 小節の型の繰り返し (両方ある。ほかは繰り返しが見つからず 15〜16 小節。仕様の 1)
         (
             "ドロップの上モノの主役の繰り返し",
-            h.drop_loop <= 2.0 && all(&|o| o.drop_loop >= 4.0 * h.drop_loop),
+            h.drop_loop > 1.1 && h.drop_loop < 1.9 && all(&|o| o.drop_loop >= 4.0 * h.drop_loop),
         ),
-        // 旋律を句読点に: peak-time・gabber (16 小節の主題) より音が少ない
+        // 1 小節に 2〜4 音 (仕様の 1)。peak-time・gabber (16 小節の主題) より少ない
         (
             "ドロップの上モノの主役の音数",
-            h.drop_npb < sums[1].drop_npb && h.drop_npb < sums[3].drop_npb,
+            (2.0..=4.0).contains(&h.drop_npb)
+                && h.drop_npb < sums[1].drop_npb
+                && h.drop_npb < sums[3].drop_npb,
         ),
         // 低域の芯はキック + ランブル (全部のドロップ。peak-time は一部、rawstyle・gabber は無し)
         (
@@ -366,6 +416,21 @@ fn hard_techno_source() {
             h.rumble >= 0.99 && all(&|o| o.rumble <= 0.8),
         ),
         ("ドロップの裏のオープンハット", h.ohat >= 0.99),
+        // ベースは全ドロップで鳴らし続けず、前半はキック + ランブルだけが多く、後半に足す (仕様の 3。ほかは全部)
+        (
+            "ドロップのベースの緩急",
+            h.bass <= 0.75 && h.bass_a <= 0.5 && h.bass_b >= h.bass_a + 0.3,
+        ),
+        // ドロップの中は主音を中心に、ところどころで少し動かす (仕様の 4。ほかは主音の小節が 4〜6 割)
+        (
+            "ドロップの主音の小節",
+            h.tonic >= 0.75 && h.roots <= 2.2 && all(&|o| o.tonic < h.tonic - 0.15),
+        ),
+        // ブレイクは 1 曲に 2 回まで・4〜16 小節 (仕様の 5)
+        (
+            "ブレイクの数と長さ",
+            br_max <= 2 && br_len.0 >= 4 && br_len.1 <= 16,
+        ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {h:?} / {others:?}");
