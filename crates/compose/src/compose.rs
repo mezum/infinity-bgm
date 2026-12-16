@@ -2084,7 +2084,7 @@ fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         }
         Family::Euro => {
             // 動きの型はリフ・A メロ・サビで別々に選ぶ。サビが主題 (`theme`)、リフ・A/B メロはユーロビートの素材
-            use genre::eurobeat::{EURO_A, EURO_B, EURO_RIFF};
+            use melody::{EURO_A, EURO_B, EURO_RIFF};
             let th = p.genre.theme;
             let riff_st = EURO_RIFF.with_motion(&mut mr);
             let a_st = EURO_A.with_motion(&mut mr);
