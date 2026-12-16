@@ -429,6 +429,8 @@ pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) 
     let genre: &'static GenreDef = genre.into();
     let mixed = mixed_seed(genre, seed);
     let mut plan = plan_for(genre, seed, opts);
+    // 型違い (`GenreDef::variant`) を選んだ曲は、その定義の手続きを使う
+    let genre = plan.genre;
     let harm = Harm::new(plan.scale, &plan.chords);
     // メロディを先に作り、ドロップの最高音の小節に編曲の山 (レイヤー・クラッシュ・フィル) を合わせる
     let mut mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
@@ -1204,6 +1206,11 @@ struct Kit {
 }
 
 fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
+    // 曲ごとの型違い (`GenreDef::variant`): 専用の乱数の系列で、この曲だけ別の定義で作る
+    let genre = match genre.variant {
+        Some((v, p)) if Rng::new(seed, "genre-variant").chance(p) => v,
+        _ => genre,
+    };
     let mut rng = Rng::new(seed, "plan");
     let (lo, hi) = genre.bpm;
     // 範囲の中で中央に寄せる (2 つの一様乱数の平均 = 三角分布)。典型的なテンポが多く、端も出る
