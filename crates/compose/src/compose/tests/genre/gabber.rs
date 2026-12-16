@@ -504,10 +504,10 @@ struct Entry {
     /// 2 回目以降のドロップの数と、そのうち頭からライドのもの
     later: u32,
     later_ride_head: u32,
-    /// 16 小節以上の最後のドロップの数と、そのうち 16 分が終盤の 8 小節からのもの・最後の 4 小節だけのもの
+    /// 16 小節以上の最後のドロップの数と、そのうち 16 分が終盤の 8 小節からのもの。最後でないドロップのうち 16 分のあるもの
     last: u32,
     last_late8: u32,
-    last_late4: u32,
+    mid_h16: u32,
     /// 曲ごとの「ドロップごとのライド・16 分の入る位置 (ドロップの頭からの小節)」の並び
     sigs: std::collections::BTreeSet<String>,
 }
@@ -559,7 +559,9 @@ fn entry_metrics(s: &crate::score::Score, m: &mut Entry) {
         if i + 1 == drops.len() && x.bars >= 16 {
             m.last += 1;
             m.last_late8 += (h16 == Some(e - 8)) as u32;
-            m.last_late4 += (h16 == Some(e - 4)) as u32;
+        }
+        if i + 1 < drops.len() {
+            m.mid_h16 += h16.is_some() as u32;
         }
     }
     m.sigs.insert(sig);
@@ -680,13 +682,14 @@ fn gabber_source() {
                 && ent.kick_gap + ent.tease > ent.bare
                 && ent.ride_riff * 10 >= ent.bare * 9,
         ),
-        // 2: ライド・16 分の入る位置がドロップごとに違う (2 回目以降のドロップで頭からのライドとそうでないもの、最後のドロップの
-        // 16 分は終盤の 8 小節から / 最後の 4 小節だけ)。曲ごとの並びが 30 曲で 15 通り以上
+        // 2: ライド・16 分の入る位置がドロップごとに違う (2 回目以降のドロップで頭からのライドとそうでないもの、16 分は最後の
+        // ドロップの終盤の 8 小節と、一部の途中のドロップの終盤)。曲ごとの並びが 30 曲で 15 通り以上
         (
             "ハットの順番",
             ent.later_ride_head * 5 >= ent.later
                 && ent.later_ride_head * 5 <= ent.later * 4
-                && ent.last_late8.min(ent.last_late4) * 4 >= ent.last
+                && ent.last_late8 == ent.last
+                && ent.mid_h16 > 0
                 && ent.sigs.len() >= 15,
         ),
     ];
