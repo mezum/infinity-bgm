@@ -381,6 +381,11 @@ struct Spec {
     late: u32,
     late_brk: u32,
     late_ride: u32,
+    /// サビの前半・後半でクラップ・閉じたハット (`hat`) が鳴る小節 (回答 6 通目の 1: 後半も残す)
+    early_clap: u32,
+    early_hat: u32,
+    late_clap: u32,
+    late_hat: u32,
     /// サビに王道進行・小室進行・カノン進行 (根音の 4 つの並び) がある曲
     prog: [u32; 3],
     prog_any: u32,
@@ -446,6 +451,7 @@ impl Spec {
             .flat_map(|c| c.at.bar..c.at.bar + c.loops)
             .collect();
         let (brk, ride) = (bars_of("brk"), bars_of("ride"));
+        let (clap, hat) = (bars_of("clap"), bars_of("hat"));
         let lead = crate::compose::stats::expand(s, "lead");
         let seq = crate::compose::stats::chord_seq(s);
         // 根音の 4 つの並び (長調 / 短調は平行調の長調と同じ並び。カノンは短調の主音から i–v–VI–III も):
@@ -467,10 +473,14 @@ impl Spec {
                     self.early += 1;
                     self.early_brk += brk.contains(&b) as u32;
                     self.early_ride += ride.contains(&b) as u32;
+                    self.early_clap += clap.contains(&b) as u32;
+                    self.early_hat += hat.contains(&b) as u32;
                 } else {
                     self.late += 1;
                     self.late_brk += brk.contains(&b) as u32;
                     self.late_ride += ride.contains(&b) as u32;
+                    self.late_clap += clap.contains(&b) as u32;
+                    self.late_hat += hat.contains(&b) as u32;
                 }
             }
             // 小節の頭のコードの根音の並び (同じ根音の続きは 1 つに。1 和音 2 小節の進行も拾い、小節の後半の
@@ -561,7 +571,7 @@ fn jcore_spec() {
     println!(
         "スーパーソー + fm4 {:.2} | ブレイクのピアノ {:.2} | サビ 4 つ打ち {:.2} シンコペーション {:.2} | \
          ブレイクビーツの層 前半 {:.2} 後半 {:.2} | ライド 前半 {:.2} 後半 {:.2} | 王道 {:.2} 小室 {:.2} カノン {:.2} どれか {:.2} | \
-         語尾の跳躍 {:.2} (オクターブ {:.2}) | 16 分の駆け上がり {:.2} | 語尾の飾り 8 小節あたり {:.2}",
+         語尾の跳躍 {:.2} (オクターブ {:.2}) | 16 分の駆け上がり {:.2} | 語尾の飾り 8 小節あたり {:.2} | クラップ 前半 {:.2} 後半 {:.2} | 閉じたハット 前半 {:.2} 後半 {:.2}",
         f(m.saw_fm, m.songs),
         f(m.break_piano, m.breaks),
         f(m.drop_four, m.drop_bars),
@@ -578,6 +588,10 @@ fn jcore_spec() {
         f(m.end_oct, m.phrases),
         f(m.runs, m.units),
         2.0 * f(m.end_flourish, m.phrases),
+        f(m.early_clap, m.early),
+        f(m.late_clap, m.late),
+        f(m.early_hat, m.early),
+        f(m.late_hat, m.late),
     );
     let checks = [
         ("スーパーソー + fm4 の主旋律", m.saw_fm == m.songs),
@@ -602,6 +616,11 @@ fn jcore_spec() {
         (
             "王道・小室・カノン進行のどれかがサビにある曲 7 割以上",
             f(m.prog_any, m.songs) >= 0.7,
+        ),
+        // 回答 6 通目の 1: サビの後半もクラップと閉じたハットを抜かない (前半と同じ割合)
+        (
+            "サビの後半のクラップ・閉じたハットが前半と同じ",
+            m.late_clap >= m.early_clap && m.late_hat >= m.early_hat,
         ),
         // 回答 6 通目の 3 (docs/genres/j-core.md 3 章): 8 小節に 1〜2 回
         (
