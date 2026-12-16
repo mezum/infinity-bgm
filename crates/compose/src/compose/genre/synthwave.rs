@@ -72,6 +72,7 @@ const INST: GenreDef = GenreDef {
 const SONG: GenreDef = GenreDef {
     id: GenreId::new("synthwave"),
     label: "Synthwave",
+    blurb: "80 年代風のレトロなシンセ (104〜116 BPM)\n・ゲートリバーブのスネアと 16 分で刻むベース\n・のこぎり波のリードの歌うような旋律と、サックス風のソロ\n・短調が多く、夜のドライブの雰囲気",
     aliases: &["outrun", "retrowave"],
     genre: Some(Genre::Synthwave),
     group: super::Group::Retro,

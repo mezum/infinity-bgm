@@ -25,6 +25,7 @@ use crate::synth::{DrumKind, DrumKit, ModDst, ModSrc, Preset, SynthParams, Wave}
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("acid-techno"),
     label: "Acid Techno",
+    blurb: "303 が主役のテクノ (132〜144 BPM)\n・ドロップは 303 とドラムだけ。1 小節の型をスライドさせて繰り返し、8 小節ごとに型と歪みを変える\n・フィルタをゆっくり開閉して展開する。旋律は最後のドロップだけで、絞って溜めてから終わりの 8 小節で一気に開く\n・パッドはブレイクとビルドで鳴らし、ドロップの頭で消す",
     aliases: &["acidtechno"],
     genre: Some(Genre::AcidTechno),
     group: super::Group::Techno,

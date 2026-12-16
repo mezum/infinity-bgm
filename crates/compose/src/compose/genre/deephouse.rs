@@ -26,6 +26,7 @@ use crate::synth::{Preset, SynthParams};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("deep-house"),
     label: "Deep House",
+    blurb: "落ち着いた、暖かいハウス (118〜125 BPM)\n・7 度・9 度の和音のスタブが主役\n・丸いサブベースと控えめなドラム\n・旋律は少なく、和音の響きで聴かせる",
     aliases: &["deephouse"],
     genre: Some(Genre::DeepHouse),
     group: super::Group::House,

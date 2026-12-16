@@ -25,6 +25,7 @@ use crate::synth::{DrumKind, DrumKit, Preset};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("uk-hardcore"),
     label: "UK Hardcore",
+    blurb: "スーパーソーのアンセムが主役の速いハードコア (168〜176 BPM)\n・トランス寄りの、長めの音で上がっていく主旋律\n・パッドと主題で聴かせる長いブレイクから、スネアロールで落とす\n・硬く歪んだキックと裏拍のベース、短調が多め",
     aliases: &["ukhardcore"],
     genre: Some(Genre::UkHardcore),
     group: super::Group::Hardcore,

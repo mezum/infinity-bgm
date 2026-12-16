@@ -21,6 +21,7 @@ use crate::synth::{Preset, SynthParams, Wave};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("breakbeat-hardcore"),
     label: "Breakbeat Hardcore",
+    blurb: "90 年代前半の、ブレイクビーツが主役のハードコア (155〜165 BPM)\n・ヴァースはブレイクビーツ、サビは 4 つ打ち + ブレイクで開く\n・オルガンやブラスのレイヴ・スタブ、フーバー\n・跳ねるピアノのリフとサイン波のサブベース",
     aliases: &[],
     genre: Some(Genre::BreakbeatHardcore),
     seed_salt: 34,

@@ -26,6 +26,7 @@ use crate::synth::Preset;
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("prog-house"),
     label: "Progressive House",
+    blurb: "少しずつ展開するハウス (122〜128 BPM)\n・プラックとアルペジオの反復\n・パートを 1 つずつ重ねて、長く盛り上げる\n・広がりのあるパッド",
     aliases: &["proghouse", "progressive", "progressive-house"],
     genre: Some(Genre::ProgHouse),
     group: super::Group::House,

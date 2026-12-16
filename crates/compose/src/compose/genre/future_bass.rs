@@ -26,6 +26,7 @@ use crate::synth::{DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Prese
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("future-bass"),
     label: "Future Bass",
+    blurb: "うねる和音が主役の明るいベースミュージック (140〜152 BPM)\n・ドロップは、付点のシンコペーションで刻むスーパーソーの 7 度・9 度の和音。和音の上の音が主旋律 (サブも同じリズム)\n・ハーフタイム (スネアは 3 拍目) に裏拍で跳ねるキック、区切りでキックの連打\n・細かい刻みと休符が交互のハット。和音とベースは止める所を作り、キックとスネアで沈む",
     aliases: &["futurebass"],
     genre: Some(Genre::FutureBass),
     group: super::Group::Bass,

@@ -29,6 +29,7 @@ use crate::synth::{FilterMode, Preset, SynthParams};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("nu-disco"),
     label: "Nu-Disco",
+    blurb: "ディスコを現代風にしたハウス (112〜122 BPM)\n・オクターブで跳ねるファンキーなベース\n・裏拍のスタブとストリングスの短いリフ\n・7 度・9 度の入った明るい和音",
     aliases: &["nudisco", "disco"],
     genre: Some(Genre::NuDisco),
     group: super::Group::House,

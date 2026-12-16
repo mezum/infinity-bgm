@@ -27,6 +27,7 @@ use crate::synth::{Preset, SynthParams};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("psytrance"),
     label: "Psytrance",
+    blurb: "速く催眠的なトランス (138〜145 BPM)\n・16 分で転がるベースが途切れず続く\n・フリギアなどの暗い音階\n・短いリフと効果音の変化で展開する",
     aliases: &["psy", "psy-trance"],
     genre: Some(Genre::Psytrance),
     group: super::Group::Trance,

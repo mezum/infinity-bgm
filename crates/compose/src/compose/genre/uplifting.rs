@@ -24,6 +24,7 @@ use crate::synth::Preset;
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("uplifting"),
     label: "Uplifting Trance",
+    blurb: "高揚感のあるトランス (134〜142 BPM)\n・ゲートで刻むスーパーソーの和音\n・長い主旋律はブレイクで初めて現れ、明けのドロップで全開に\n・16 分のアルペジオと裏拍のベース",
     aliases: &[],
     genre: Some(Genre::Uplifting),
     group: super::Group::Trance,

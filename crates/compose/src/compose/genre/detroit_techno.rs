@@ -27,6 +27,7 @@ use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("detroit-techno"),
     label: "Detroit Techno",
+    blurb: "温かく情感のある、元祖のテクノ (120〜126 BPM)\n・7 度・9 度を積んだストリングスとパッドの和音が平行に動く。ドロップはこの和音のリフで始まることが多い\n・FM やアナログの短いシーケンスのリフが後から加わる\n・硬すぎない 909 のドラムに、ほぼまっすぐか強めに跳ねるハットとライド。曲によってリムショットやシェイカーも",
     aliases: &["detroittechno"],
     genre: Some(Genre::DetroitTechno),
     group: super::Group::Techno,

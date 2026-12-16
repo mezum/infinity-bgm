@@ -22,6 +22,7 @@ use crate::synth::{DrumKind, DrumKit, Preset};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("electro-house"),
     label: "Electro House",
+    blurb: "歪んだベースが主役のハウス (126〜130 BPM)\n・ドロップは、歪んだミッドベースのリフ\n・暗めの短調\n・ビルドで溜めて、一気に落とす",
     aliases: &["electrohouse"],
     genre: Some(Genre::ElectroHouse),
     group: super::Group::Bass,

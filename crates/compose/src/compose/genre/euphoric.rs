@@ -26,6 +26,7 @@ use crate::synth::{DrumKind, DrumKit, Preset};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("euphoric"),
     label: "Euphoric Hardstyle",
+    blurb: "旋律的なハードスタイル (147〜153 BPM)\n・ドロップは歪んだキックの長い尾だけで低域を埋め、尾がコードをなぞる\n・スーパーソーの壮大なリード\n・ブレイクの旋律を、ドロップでキックと重ねる",
     aliases: &[],
     genre: Some(Genre::Euphoric),
     group: super::Group::Hardcore,

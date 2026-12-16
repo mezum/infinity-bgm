@@ -30,6 +30,7 @@ use crate::synth::{DrumKind, DrumKit, Preset};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("happy-hardcore"),
     label: "Happy Hardcore",
+    blurb: "90 年代後半の、明るく速いハードコア (166〜176 BPM)\n・長調の、歌うようなリード\n・跳ねるピアノのリフと裏拍のベース\n・サビは 4 つ打ちで突き抜ける (ブレイクビーツは一部の曲のヴァースだけ)",
     aliases: &["happyhardcore"],
     genre: Some(Genre::HappyHardcore),
     group: super::Group::Hardcore,

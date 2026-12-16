@@ -27,6 +27,7 @@ use crate::synth::{DrumKind, DrumKit, ModDst, ModRoute, ModSrc, Preset, SynthPar
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("hard-techno"),
     label: "Hard Techno",
+    blurb: "速く硬いテクノ (145〜155 BPM)\n・歪んだキックと、うなる低音のランブルが主役\n・鋭い裏拍のハットと、主音を短く刻む歪んだスタブの 1〜2 小節のループ (ディレイで飛ばす。旋律は少ない)\n・和音は主音にとどまり、ベースはドロップの後半から足す\n・8 小節ごとの短い区切りと、フィルターの開閉で展開する",
     aliases: &["hardtechno"],
     genre: Some(Genre::HardTechno),
     group: super::Group::Techno,

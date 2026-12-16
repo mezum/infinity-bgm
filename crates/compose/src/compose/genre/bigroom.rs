@@ -25,6 +25,7 @@ use crate::synth::{FilterMode, Wave};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("big-room"),
     label: "Big Room",
+    blurb: "大きな会場向けの EDM (126〜132 BPM)\n・長いビルドと、音数の少ない大きなドロップ\n・単純で覚えやすいリードのフック\n・重いキックが前に出る",
     aliases: &["bigroom"],
     genre: Some(Genre::Bigroom),
     group: super::Group::Bass,

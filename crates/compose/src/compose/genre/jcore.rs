@@ -26,6 +26,7 @@ use crate::synth::{DrumKind, DrumKit, Preset};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("j-core"),
     label: "J-Core",
+    blurb: "日本発の速いハードコア (172〜180 BPM)\n・ガバキックやブレイクビーツ\n・アニメ・ゲーム音楽風の明るい旋律\n・音数が多く、展開が速い",
     aliases: &["jcore"],
     genre: Some(Genre::JCore),
     group: super::Group::Hardcore,

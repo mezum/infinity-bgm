@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("melodic-dubstep"),
     label: "Melodic Dubstep",
+    blurb: "旋律的なダブステップ (136〜144 BPM、ハーフタイム)\n・3 拍目のスネアで、ゆったり聞こえる\n・ドロップはスーパーソーの厚い和音の壁\n・隙間をウォブルベースが埋め、上に長い旋律",
     aliases: &["melodicdubstep"],
     genre: Some(Genre::MelodicDubstep),
     group: super::Group::Bass,

@@ -24,6 +24,7 @@ use crate::synth::{DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Prese
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("trap"),
     label: "Trap",
+    blurb: "808 が低域を担う暗いハーフタイム (140〜150 BPM)\n・キックと一緒に鳴って伸び、句末で音程が滑る、歪ませた 808\n・3 拍目のクラップと、16 分・32 分・3 連が切り替わるハットのロール\n・短調の短いフックの呼びかけにブラスのスタブが答え、ドロップ前は無音",
     aliases: &["edm-trap"],
     genre: Some(Genre::Trap),
     group: super::Group::Bass,

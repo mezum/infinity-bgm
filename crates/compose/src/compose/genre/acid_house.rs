@@ -22,6 +22,7 @@ use crate::synth::{DrumKind, DrumKit, ModDst, ModSrc, Preset, SynthParams, Wave}
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("acid-house"),
     label: "Acid House",
+    blurb: "303 のベースが主役のハウス (118〜125 BPM)\n・ドロップは、うねる 303 のベースの 1 小節の型をスライドさせて繰り返し、フィルターの開閉で回す\n・ドロップは 303 とドラムが主。ピアノやオルガンの 7 度の和音はときどき差し込む\n・跳ねる 808 風のドラム、音数は少なめ",
     aliases: &["acidhouse"],
     genre: Some(Genre::AcidHouse),
     group: super::Group::House,

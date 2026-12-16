@@ -23,6 +23,7 @@ use crate::synth::Preset;
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("piano-house"),
     label: "Piano House",
+    blurb: "ピアノが主役の明るいハウス (120〜128 BPM)\n・2 小節の型で繰り返すピアノのコードのリフ\n・4 つ打ちとオープンハット\n・長調が多く、高揚感がある",
     aliases: &["pianohouse"],
     genre: Some(Genre::PianoHouse),
     group: super::Group::House,

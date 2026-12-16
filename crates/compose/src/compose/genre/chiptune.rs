@@ -17,6 +17,7 @@ use crate::synth::Preset;
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("chiptune"),
     label: "Chiptune",
+    blurb: "ゲーム機の音源風 (140〜160 BPM)\n・矩形波・三角波・ノイズだけで鳴らす\n・2 本の矩形波の旋律とハモリ、三角波のベースで和音を表す\n・明るく跳ねる旋律",
     aliases: &[],
     genre: Some(Genre::Chiptune),
     group: super::Group::Retro,

@@ -25,6 +25,7 @@ use crate::synth::{DrumKind, DrumKit, Preset};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("gabber"),
     label: "Gabber",
+    blurb: "歪んだキックで押し切る速いハードコア (175〜190 BPM)\n・矩形に近い歪んだキックの尾が、コードの根音を追ってベースを兼ねる\n・暗い短調で、フーバー (またはスーパーソー) の 2〜4 小節で回るリフ。ドロップの頭はリフを休ませキックだけで押すことも\n・裏のオープンハットに、盛り上げでライドと 16 分。短いブレイクは暗いパッドから、終わりにリフの予兆",
     aliases: &[],
     genre: Some(Genre::Gabber),
     group: super::Group::Hardcore,

@@ -143,6 +143,8 @@ pub struct GenreDef {
     pub id: GenreId,
     /// GUI の表示名
     pub label: &'static str,
+    /// GUI のタグを押すと出る特徴の説明 (改行で区切る。空は説明なし。データのジャンルは空)
+    pub blurb: &'static str,
     /// 別名 (CLI の `--genre` と譜面で受け付ける)
     pub aliases: &'static [&'static str],
     /// 組み込みのジャンル (作曲の中の enum)。None は組み込みでないジャンル (段 4f のデータのジャンル)
@@ -205,6 +207,7 @@ impl GenreDef {
     pub(crate) const DEFAULT: GenreDef = GenreDef {
         id: GenreId::new(""),
         label: "",
+        blurb: "",
         aliases: &[],
         genre: None,
         group: Group::Other,

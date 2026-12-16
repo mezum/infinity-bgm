@@ -24,6 +24,7 @@ use crate::synth::{DrumKind, DrumKit, Preset};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("french-house"),
     label: "French House",
+    blurb: "フィルターで展開するディスコ風のハウス (120〜126 BPM)\n・7 度・9 度の和音の 2 小節のループを最初から最後まで繰り返す (最初のドロップはループだけ)\n・ループと打楽器のフィルターをゆっくり開け閉めする。打楽器ごとこもった所から始まる曲も\n・キックで深く沈むポンプと、フェイザーのざらつき、強めに跳ねるハット",
     aliases: &["frenchhouse", "filter-house"],
     genre: Some(Genre::FrenchHouse),
     group: super::Group::House,

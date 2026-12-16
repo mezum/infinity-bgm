@@ -22,6 +22,7 @@ use crate::synth::{FilterMode, Wave};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("eurobeat"),
     label: "Euro Beat",
+    blurb: "速くて派手なユーロビート (150〜160 BPM)\n・シンセのリフが主役\n・8 分や 16 分のオクターブ (時々裏打ち) で刻むベース\n・歌もの風の構成で、最後のサビで転調して盛り上がる曲もある",
     aliases: &["euro-beat"],
     genre: Some(Genre::Eurobeat),
     group: super::Group::Retro,

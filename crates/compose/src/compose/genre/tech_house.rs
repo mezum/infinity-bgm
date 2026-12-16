@@ -22,6 +22,7 @@ use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("tech-house"),
     label: "Tech House",
+    blurb: "グルーヴ重視のハウス (123〜128 BPM)\n・16 分で転がるベース\n・シャッフルするハットとパーカッション、拍の頭のライド\n・ドロップは主音まわりの 2 小節の短いフックの繰り返し。和音はほぼ無く、主題は後から足す",
     aliases: &["techhouse"],
     genre: Some(Genre::TechHouse),
     group: super::Group::House,

@@ -23,6 +23,7 @@ use crate::synth::{DrumKind, DrumKit, ModDst, Preset};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("future-house"),
     label: "Future House",
+    blurb: "金属的なベースのハウス (124〜128 BPM)\n・ドロップは、FM の金属的なベースのフック\n・裏で跳ねる、短い音のリズム\n・ブレイクはピアノやプラックで明るい",
     aliases: &["futurehouse"],
     genre: Some(Genre::FutureHouse),
     group: super::Group::House,

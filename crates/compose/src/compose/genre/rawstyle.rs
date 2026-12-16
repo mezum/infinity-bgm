@@ -28,6 +28,7 @@ use crate::synth::{DrumKind, DrumKit, Preset};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("rawstyle"),
     label: "Rawstyle",
+    blurb: "暗く荒いハードスタイル (150〜158 BPM)\n・強く歪んだ長い尾のキックが、音程を変えてベースを弾く\n・ドロップの多くは旋律の無いアンチクライマックス (キックと叫ぶスクリーチの掛け合い)\n・クライマックスの無い曲も。置くなら前半・後半・その両方。短いモチーフを繰り返す暗いリフ",
     aliases: &[],
     genre: Some(Genre::Rawstyle),
     group: super::Group::Hardcore,

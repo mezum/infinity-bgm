@@ -30,6 +30,7 @@ use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("peak-time"),
     label: "Peak Time Techno",
+    blurb: "硬く暗い、フロア向けのテクノ (128〜135 BPM)\n・重いキックと低いランブル\n・ドロップは 16 分で転がる 1〜2 小節のリフと短いスタブの反復\n・長い旋律は 3 曲に 1 曲ほど。リフのフィルタ・歪み・残響の変化で押す",
     aliases: &["peaktime"],
     genre: Some(Genre::PeakTime),
     group: super::Group::Techno,

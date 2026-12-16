@@ -26,6 +26,7 @@ use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 pub(super) const DEF: GenreDef = GenreDef {
     id: GenreId::new("minimal-techno"),
     label: "Minimal Techno",
+    blurb: "音数を絞り、少しずつ変化させるテクノ (124〜130 BPM)\n・主音だけの 1 小節の短いループを、フィルタの動きで少しずつ変える\n・乾いた短いキックと細いハット、和音はほぼ無い\n・ディレイとリバーブの余韻で空間を作る",
     aliases: &["minimaltechno"],
     genre: Some(Genre::MinimalTechno),
     group: super::Group::Techno,
