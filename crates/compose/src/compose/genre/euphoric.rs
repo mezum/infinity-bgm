@@ -37,8 +37,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     // ユーフォリックな短調が主
     scales: &[(Scale::Minor, 0.75), (Scale::Major, 0.25)],
     mood_scales: &[Major, Mixolydian, Dorian, Minor, Phrygian],
-    // 0.92 → 0.97: キックの尾をコードの根音に合わせたら peak が天井 (-1 dBFS) に届かない曲があった (docs/genres/euphoric.md 10.3)
-    master_volume: 0.97,
+    // 0.92 → 0.97: キックの尾をコードの根音に合わせたら peak が天井 (-1 dBFS) に届かない曲があった (docs/genres/euphoric.md 10.3)。
+    // 0.97 → 1.0: ビルドのリバースベースを抜き、アンチクライマックスのパッドをドローンにしたら同じく届かない曲があった (12.6)
+    master_volume: 1.0,
     // 祝祭・幻想・活劇
     themes: &[
         ("festival", 2.5),
