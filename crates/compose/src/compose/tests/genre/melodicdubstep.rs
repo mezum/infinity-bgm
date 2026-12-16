@@ -585,19 +585,21 @@ fn src_row(s: &crate::score::Score) -> Src {
     }
     v.lead_npb = lead.iter().filter(|e| in_drop(e.beat)).count() as f64 / db;
     // ハーフタイムの数え方は、後半を 4 つ打ちにしたドロップ (仕様 5) を除く
-    let four = four_drops(s);
-    let in_half = |b: f64| {
-        in_drop(b)
-            && !four
-                .iter()
-                .any(|&at| ((at - 1) as f64 * 4.0..(at + 15) as f64 * 4.0).contains(&b))
+    let four: Vec<(f64, f64)> = {
+        let at = four_drops(s);
+        s.sections
+            .iter()
+            .filter(|x| at.contains(&x.at))
+            .map(|x| ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0))
+            .collect()
     };
+    let in_half = |b: f64| in_drop(b) && !four.iter().any(|r| (r.0..r.1).contains(&b));
     let kicks: Vec<f64> = stats::kick_beats(s)
         .into_iter()
         .filter(|&b| in_half(b))
         .collect();
     let on = |b: f64, r: f64| (b.rem_euclid(4.0) - r).abs() < 1e-6;
-    let hb = db - 16.0 * four.len() as f64;
+    let hb = db - four.iter().map(|r| r.1 - r.0).sum::<f64>() / 4.0;
     v.kick_pb = kicks.len() as f64 / hb.max(1.0);
     v.kick_24 = kicks.iter().filter(|&&b| on(b, 1.0) || on(b, 3.0)).count() as f64
         / (kicks.len() as f64).max(1.0);
@@ -759,18 +761,20 @@ fn melodicdubstep_source() {
 fn four_drops(s: &crate::score::Score) -> BTreeSet<u32> {
     use crate::score::SectionKind as K;
     let kicks = stats::kick_beats(s);
+    // 後半 (2 つ続くドロップの 2 つ目は全体が 4 つ打ちなので、後半を見れば足りる) の小節の半分以上が 4 つ打ちのドロップ
     s.sections
-        .windows(2)
-        .filter(|w| w[0].kind == K::Drop && w[1].kind == K::Drop)
-        .map(|w| &w[1])
+        .iter()
+        .filter(|x| x.kind == K::Drop)
         .filter(|x| {
-            let four = (0..x.bars)
+            let half = x.bars / 2..x.bars;
+            let four = half
+                .clone()
                 .filter(|i| {
                     let a = (x.at - 1 + i) as f64 * 4.0;
                     (0..4).all(|k| kicks.iter().any(|&b| (b - a - k as f64).abs() < 1e-6))
                 })
                 .count();
-            four * 2 >= x.bars as usize
+            four * 2 >= half.len()
         })
         .map(|x| x.at)
         .collect()
@@ -811,8 +815,8 @@ fn emo_loop(s: &crate::score::Score) -> bool {
 ///    どれかのドロップの直前 4 小節で鳴り、ドロップでは鳴らない
 /// 3. 平行長調との間を往復する進行 (vi–IV–I–V の繰り返し) のドロップがある曲が 2 曲以上 (候補に足した。直す前は 0)
 /// 4. ハットのシャッフル (`dub_hat_shuf`) の曲は 100 曲で 8〜22 % (まっすぐが 8〜9 割)
-/// 5. ドロップの後半 (2 つ続くドロップの 2 つ目、17 小節目から) を 4 つ打ちにする曲が 100 曲で 15〜35 %、その区間の
-///    クラップは 2・4 拍目 (ほかのドロップのハーフタイムは `melodicdubstep_sound`・`melodicdubstep_source` が見る)
+/// 5. ドロップの後半 (2 つ続くドロップの 2 つ目、17 小節目から) を 4 つ打ちにする曲が 100 曲で 15〜35 %、2 つ続く
+///    ドロップの無い曲で 16 小節のドロップの 9 小節目から 4 つ打ちにする曲が 5〜16 % (回答 6)。その区間のクラップは 2・4 拍目 (ほかのドロップのハーフタイムは `melodicdubstep_sound`・`melodicdubstep_source` が見る)
 #[test]
 fn melodicdubstep_spec() {
     use crate::score::SectionKind as K;
@@ -891,28 +895,61 @@ fn melodicdubstep_spec() {
         d.voices >= 3.99 && d.wall_len >= 3.99 && d.wall_bars >= 0.9 && d.keys_beats == 0.0,
     )];
     // シャッフルは曲ごとの確率なので 100 曲で数える (30 曲だと見本のぶれが大きい: seed 1〜30 は 8 曲)
-    // 5. ドロップの後半 (2 つ続くドロップの 2 つ目) を 4 つ打ちにする曲 (100 曲で 15〜35 %)。その区間はクラップが 2・4 拍目
-    let (mut doubles, mut fours) = (0, 0);
+    // 5. ドロップの後半 (2 つ続くドロップの 2 つ目) を 4 つ打ちにする曲 (100 曲で 15〜35 %)。2 つ続くドロップの無い曲で
+    //    16 小節のドロップの 9 小節目から 4 つ打ちにする曲 (回答 6。100 曲で 5〜16 %)。その区間はクラップが 2・4 拍目
+    let (mut doubles, mut fours, mut halves) = (0, 0, 0);
     for seed in 1..=100 {
         let s = generate(Genre::MelodicDubstep, seed, &Options::default());
-        doubles += s
+        let double = s
             .sections
             .windows(2)
-            .any(|w| w[0].kind == K::Drop && w[1].kind == K::Drop) as u32;
+            .any(|w| w[0].kind == K::Drop && w[1].kind == K::Drop);
+        doubles += double as u32;
         let four = four_drops(&s);
-        fours += !four.is_empty() as u32;
-        let (clap, n) = beat_hist_where(&s, "clap", |x| four.contains(&x.at));
-        if n > 0
-            && (clap.get(&4).is_none_or(|&c| c + 2 < n) || clap.get(&12).is_none_or(|&c| c + 2 < n))
-        {
-            bad.push(format!(
-                "{seed}: 4 つ打ちのドロップのクラップ {clap:?} / {n} 小節"
-            ));
+        if !four.is_empty() {
+            if double {
+                fours += 1;
+            } else {
+                halves += 1;
+            }
+        }
+        // 4 つ打ちにした区間 (2 つ続くドロップの 2 つ目は全体、それ以外は後半) の小節ごとのクラップ
+        let clap = stats::expand_hits(&s, "clap");
+        for x in s.sections.iter().filter(|x| four.contains(&x.at)) {
+            let from = if double { 0 } else { x.bars / 2 };
+            let (mut ok, mut n) = (0, 0);
+            for i in from..x.bars {
+                let a = (x.at - 1 + i) as f64 * 4.0;
+                let hit = |b: f64| clap.iter().any(|e| (e.beat - a - b).abs() < 1e-6);
+                n += 1;
+                ok += (hit(1.0) && hit(3.0)) as u32;
+            }
+            if ok + 2 < n {
+                bad.push(format!(
+                    "{seed}: 4 つ打ちのドロップ {} のクラップが 2・4 拍目 {ok} / {n} 小節",
+                    x.at
+                ));
+            }
+            // 1 つだけのドロップは前半がハーフタイム (9 小節目からの切り替え)
+            if !double {
+                let kicks = stats::kick_beats(&s);
+                let a = (x.at - 1) as f64 * 4.0;
+                if kicks.iter().any(|&b| (b - a - 1.0).abs() < 1e-6) {
+                    bad.push(format!("{seed}: ドロップ {} の前半が 4 つ打ち", x.at));
+                }
+            }
         }
     }
-    println!("2 つ続くドロップの曲 {doubles} / 100、その後半を 4 つ打ちにした曲 {fours} / 100");
+    println!(
+        "2 つ続くドロップの曲 {doubles} / 100、その後半を 4 つ打ちにした曲 {fours} / 100、1 つのドロップの 9 小節目から 4 つ打ちにした曲 {halves} / 100"
+    );
     if !(15..=35).contains(&fours) {
         bad.push(format!("後半を 4 つ打ちにした曲 {fours} / 100"));
+    }
+    if !(5..=16).contains(&halves) {
+        bad.push(format!(
+            "1 つのドロップの 9 小節目から 4 つ打ちにした曲 {halves} / 100"
+        ));
     }
     let shuf = src_mean(Genre::MelodicDubstep, 100).shuffle;
     println!("ハットのシャッフルの曲 {shuf:.2} (100 曲)");

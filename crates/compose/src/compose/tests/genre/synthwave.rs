@@ -375,7 +375,7 @@ fn synthwave_spec() {
     use std::collections::BTreeMap;
     let n = 60;
     let (mut modulated, mut toms, mut sax) = (0, 0, 0);
-    let (mut inst, mut inst_sax) = (0, 0);
+    let (mut inst, mut inst_sax, mut outro_sax) = (0, 0, 0);
     let mut where_: BTreeMap<String, usize> = BTreeMap::new();
     let mut bad = vec![];
     for seed in 1..=n {
@@ -440,6 +440,13 @@ fn synthwave_spec() {
             bad.push(format!("{seed}: サックスの音色"));
         }
         let brk = pre_break(&s);
+        // アウトロで鳴る曲 (回答 6: 全体の 2〜3 割)
+        outro_sax += s.sections.iter().filter(|x| x.name.starts_with("outro")).any(|x| {
+            stats::expand(&s, "sax").iter().any(|e| {
+                let bar = (e.beat / 4.0) as u32 + 1;
+                (x.at..x.at + x.bars).contains(&bar)
+            })
+        }) as usize;
         for c in t.clips.iter().filter(|c| c.param.is_none()) {
             let sec = s.sections.iter().rfind(|x| x.at <= c.at.bar).unwrap();
             let name = sec.name.split(' ').next().unwrap().to_string();
@@ -465,6 +472,7 @@ fn synthwave_spec() {
         f(sax),
         f(inst)
     );
+    println!("アウトロでサックスが鳴る曲 {:.2}", f(outro_sax));
     if !(0.25..=0.55).contains(&f(inst)) || inst_sax * 2 < inst {
         bad.push(format!("器楽型 {:.2} (うちサックス {inst_sax})", f(inst)));
     }

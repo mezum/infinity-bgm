@@ -8,7 +8,7 @@ brk 10802d6953be38da
 chime_down 4a142448f55139f5
 chime_up a22bf4855a7aa207
 chords 0aef4782f7c40ffa
-clap 168f6dca913d3962
+clap 3c52ae51410b8dbc
 crash aa1d91f768b49b6b
 downlift 0097e8c3d88a65d4
 gap_kick 2de17336fab47152
@@ -16,14 +16,14 @@ gap_snare c5c885b183af3621
 hat abe3710edce39de7
 impact 9e2bbfe8c0020212
 keys 67549b0b8fa8494a
-kick 5cb7a1896a0ba2c0
+kick 5ef5b1e4d25aa275
 lead 81b507ec76b8d6c6
 lead2 5f943f7f2578790c
 lead_click d9a21272e5bc31c9
 lead_dbl 5e035e267052f586
 lead_oct 932d6efabe6396b2
 lead_pluck 3c81aecade2b4aff
-ohat 9502c46bb49fc2db
+ohat f8f8e8605d2ddebf
 pad 3bccb75ad43e4510
 pad2 e885c2f1f2c2b84e
 perc 1f8026fee4f7311d
