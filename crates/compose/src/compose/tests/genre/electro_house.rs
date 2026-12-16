@@ -60,3 +60,108 @@ fn electro_house_shape() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// ドロップの頭 (前半 8 小節) の主役 (リフ `stab_loop`、無ければ主題 `lead`) の 1 曲の値: (ドロップの数, 頭が 2 小節以下の
+/// 繰り返しのドロップの数, その音程の種類の合計, 頭の音数 / 小節の合計, 最後のドロップの頭に主題があるか)
+fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
+    use super::tech_house::loop_len;
+    use crate::score::SectionKind;
+    let (riff, lead) = (stats::expand(s, "stab_loop"), stats::expand(s, "lead"));
+    let (mut n, mut short, mut pcs, mut npb, mut last) = (0.0, 0.0, 0.0, 0.0, false);
+    for x in s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+    {
+        let bars = x.bars.min(8);
+        let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at - 1 + bars) as f64 * 4.0);
+        let head = |v: &[stats::Ev]| -> Vec<stats::Ev> {
+            v.iter()
+                .filter(|v| v.beat >= a - 1e-6 && v.beat < e - 1e-6)
+                .cloned()
+                .collect()
+        };
+        let th = head(&lead);
+        last = th.len() as f64 / bars as f64 > 0.5;
+        let mut ev = head(&riff);
+        if ev.is_empty() {
+            ev = th;
+        }
+        let ev: Vec<&stats::Ev> = ev.iter().collect();
+        n += 1.0;
+        npb += ev.len() as f64 / bars as f64;
+        if loop_len(&ev, a, bars) <= 2.0 {
+            short += 1.0;
+            pcs += ev
+                .iter()
+                .map(|v| v.midi.rem_euclid(12))
+                .collect::<std::collections::BTreeSet<_>>()
+                .len() as f64;
+        }
+    }
+    (n, short, pcs, npb, last)
+}
+
+/// 本場との照合 (30 曲、同じ seed の bigroom・proghouse・peaktime と同じ指標。docs/genres/electro-house.md 11 章): ドロップの主役は
+/// 短く繰り返すミッドベースのリフ。4 割以上のドロップの頭 8 小節が 2 小節以下の繰り返し (ほかは 2 割未満) で、音程は 4 種以下、長い主題は最後のドロップの頭に残る。`--nocapture` で値と、ベース・構成・スウィング・旋法を出す
+#[test]
+fn electro_house_source() {
+    use super::tech_house::src_metrics;
+    let n = 30;
+    let mut rows = vec![];
+    for g in [
+        Genre::ElectroHouse,
+        Genre::Bigroom,
+        Genre::ProgHouse,
+        Genre::PeakTime,
+    ] {
+        let mut scales = std::collections::BTreeMap::new();
+        let (mut drops, mut short, mut pcs, mut npb, mut last) = (0.0, 0.0, 0.0, 0.0, 0);
+        let mut v = [0.0; 9];
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let h = drop_heads(&s);
+            drops += h.0;
+            short += h.1;
+            pcs += h.2;
+            npb += h.3;
+            last += h.4 as u32;
+            let x = src_metrics(&s);
+            let sw = swing_of(&s, "hat").unwrap_or(50.0);
+            for (a, b) in v.iter_mut().zip([
+                x.bass_npb,
+                x.bass_pcs_bar,
+                x.perc,
+                x.stabs,
+                x.intro,
+                x.drop_len,
+                x.peak_len,
+                x.secs,
+                sw,
+            ]) {
+                *a += b / n as f64;
+            }
+        }
+        let (pcs, npb) = (pcs / f64::max(short, 1.0), npb / drops);
+        println!(
+            "{g:?}: 頭が短い繰り返しのドロップ {short}/{drops}・その音程 {pcs:.1} 種、頭の主役 {npb:.2} 音/小節、最後のドロップの頭に主題 {last}/{n}、\
+             ベース {:.2} 音/小節・1 小節の音程 {:.2}、パーカッション {:.1}/小節、スタブ {:.2}/小節、最初のドロップまで {:.1} 小節・\
+             ドロップ {:.1}・最長の山 {:.1}・曲 {:.0} 秒、ハットのスウィング {:.1} %、旋法 {scales:?}",
+            v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]
+        );
+        rows.push((short / drops, pcs, npb, last));
+    }
+    let (e, others) = (rows[0], &rows[1..]);
+    let mut bad = vec![];
+    if e.0 < 0.4 || others.iter().any(|o| o.0 >= 0.2) {
+        bad.push("頭が短い繰り返しのドロップの割合");
+    }
+    if e.1 > 4.0 {
+        bad.push("リフの音程の種類");
+    }
+    if e.3 < n as u32 * 9 / 10 {
+        bad.push("最後のドロップの頭の主題");
+    }
+    assert!(bad.is_empty(), "{bad:?}: {rows:?}");
+}

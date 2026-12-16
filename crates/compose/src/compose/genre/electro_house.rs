@@ -13,10 +13,10 @@ use super::{
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
-use crate::compose::{Builder, Plan, Rng, Sec};
+use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
-use crate::score::Follow;
 use crate::score::Scale::{self, *};
+use crate::score::{Follow, Placement, Pos};
 use crate::synth::{DrumKind, DrumKit, Preset};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -261,6 +261,7 @@ pub(super) const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         drop: Some(drop),
+        mixed: Some(drop_riff),
         ..Hooks::NONE
     },
     // スタブ中心: ヴァースは 3+3+2・8 分裏、ドロップは付点 8 分・3+3+2 (ミッドベースの隙間に短く)
@@ -289,6 +290,66 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     t.clips.retain(|c| c.param.is_some() || c.at.bar != s.at);
     b.put("chords", p.kit.chords, s.at, s.bars);
     b.hold("chords", "filter.cutoff", s.at, 1400.0);
+}
+
+/// ドロップのリフ (1 小節、16 分 16 個)。度数は曲の主音・オクターブと、つなぎの 7 度だけ (和音が動いても同じ音のまま繰り返す。
+/// 5 度は VI・♭II の和音と半音でぶつかるので使わない)。3+3+2 のシンコペーション・裏の食い・オクターブの跳ね・止め。
+/// 1 小節に 4〜6 音。docs/genres/electro-house.md 11 章
+const RIFF: &[(&str, &str)] = &[
+    ("eh_riff_332", "1:8 .:16 8:8 .:16 1:8 1:8 .:16 8:8 .:16 7:8"),
+    (
+        "eh_riff_push",
+        ".:16 1:8 .:16 1:8 8:8 .:16 1:8 .:16 8:8 .:16 .:16",
+    ),
+    ("eh_riff_oct", "1:8 8:16 .:16 1:8 .:8 1:8 8:16 .:16 7:8 .:8"),
+    ("eh_riff_stop", "1:8 .:16 1:8 .:16 8:8 .:4 7:8 .:8"),
+];
+
+/// ドロップのリフ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、前半 8 小節の主題
+/// (`lead`・ハモリ) とオクターブ上の重ね (`lead2`) を外し、代わりに曲ごとに 1 つ選んだ 1 小節のリフ ([`RIFF`]) を同じミッドベースで
+/// 繰り返す (トラック `stab_loop`)。主題は後半 8 小節から入り、最後のドロップ (とダブルドロップ) は頭から主題。主題とリフは
+/// 同時に鳴らさない (ミッドベースが 2 本重なると濁る)。和音のスタブ (`chords`) も主題と一緒に後半から入る (8 小節ごとに
+/// 要素を足す)。tech-house の `drop_hook` と同じ規則
+fn drop_riff(b: &mut Builder, p: &Plan) {
+    let (name, text) = *Rng::new(p.seed, "electro-house-riff").pick(RIFF);
+    let riff = b.notes(name, text);
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].at + w[0].bars.min(8)))
+        .collect();
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["lead", "lead2"].contains(&t.name.as_str()))
+    {
+        t.clips.retain(|c| {
+            c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
+    for (a, e) in bare {
+        // 和音のスタブも後半から (頭 8 小節はリフ・サブ・ドラムだけ。主題の最高音のある後半が前半より薄くならない。
+        // `climax_alignment`)
+        super::hard_techno::clear_notes(b, "chords", a, e);
+        b.place(
+            "stab_loop",
+            Placement {
+                clip: riff.clone(),
+                at: Pos::bar(a),
+                loops: e - a,
+                transpose: 0,
+                octave: p.lead_oct,
+                follow: Follow::None,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
 }
 
 /// ミッドベースの歪み: 前段の tanh (`drive`) で倍音を足し、`hardclip` で頭を潰す (今のエフェクトの組み合わせ。
@@ -407,50 +468,58 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let period = *rng.pick(&[0.25, 0.25, 0.5]);
     // 歪みは控えめ (2 声のハモリを強く潰すと濁って耳に痛い)
     let amount = ((1.5 + 1.0 * rng.f()) * 10.0).round() as f32 / 10.0;
+    let mid = synth(Some(Preset::DirtyMidBass), |s| {
+        s.filter.cutoff = cut;
+        s.filter.lfo_period = period;
+        // ドロップのハモリ (`lead_harm`) を鳴らせるように 2 声。ユニゾンを左右に広げる (曲全体の広がり。パンは中央)
+        s.voices = 2;
+        s.spread = 1.0;
+    });
+    let mid_fx = vec![
+        fx!(Eq {
+            hp: 80.0,
+            mid: 2.0,
+            mid_freq: 1000.0
+        }),
+        fx!(Drive {
+            amount: amount,
+            mix: 0.5
+        }),
+        hardclip(1.2, 0.8),
+        fx!(Eq {
+            lp: 5000.0,
+            mid2: 0.0,
+            mid2_freq: 2500.0
+        }),
+        sidechain(8.0, 8.0, 1.0, 100.0),
+        fx!(Delay {
+            time: 0.75,
+            feedback: 0.25,
+            mix: 0.08,
+            lowcut: 500.0
+        }),
+        fx!(Reverb {
+            size: 0.75,
+            mix: 0.2,
+            predelay: 20.0,
+            lowcut: 400.0,
+            highcut: 7000.0
+        }),
+    ];
     b.track(
         "lead",
-        synth(Some(Preset::DirtyMidBass), |s| {
-            s.filter.cutoff = cut;
-            s.filter.lfo_period = period;
-            // ドロップのハモリ (`lead_harm`) を鳴らせるように 2 声。ユニゾンを左右に広げる (曲全体の広がり。パンは中央)
-            s.voices = 2;
-            s.spread = 1.0;
-        }),
+        mid.clone(),
         0.22,
         0.0,
-        vec![
-            fx!(Eq {
-                hp: 80.0,
-                mid: 2.0,
-                mid_freq: 1000.0
-            }),
-            fx!(Drive {
-                amount: amount,
-                mix: 0.5
-            }),
-            hardclip(1.2, 0.8),
-            fx!(Eq {
-                lp: 5000.0,
-                mid2: 0.0,
-                mid2_freq: 2500.0
-            }),
-            sidechain(8.0, 8.0, 1.0, 100.0),
-            fx!(Delay {
-                time: 0.75,
-                feedback: 0.25,
-                mix: 0.08,
-                lowcut: 500.0
-            }),
-            fx!(Reverb {
-                size: 0.75,
-                mix: 0.2,
-                predelay: 20.0,
-                lowcut: 400.0,
-                highcut: 7000.0
-            }),
-        ],
+        mid_fx.clone(),
         (Follow::None, lo),
     );
+    // ドロップのリフ ([`drop_riff`]): 主題と同じミッドベース。主題の無い小節だけ鳴らす (共通の旋律の検査の対象外)。
+    // リバーブは外し (曲のリバーブが 7 本の上限)、代わりに少し広げる (単音のリフは 2 声のハモリの主題より Side が小さく、
+    // 曲全体の S/M が -10.6 dB で下限を割った)
+    let mut riff_fx = mid_fx[..mid_fx.len() - 1].to_vec();
+    riff_fx.push(fx!(Width { amount: 1.3 }));
+    b.track("stab_loop", mid, 0.22, 0.0, riff_fx, (Follow::None, lo));
 
     // オクターブ上の重ね (最後のドロップ): 細い saw を薄く
     b.track(
