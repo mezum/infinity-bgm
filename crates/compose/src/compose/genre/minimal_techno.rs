@@ -694,9 +694,11 @@ fn arranged(b: &mut Builder, p: &Plan) {
     });
 }
 
-/// 拍からずれるループ (docs/genres/minimal-techno.md 12 章、ユーザーの回答 3): ドロップ (フェイクを除く) のパーカッションに、
-/// 曲ごとに 3 / 5 / 7 拍の周期で 1 打ずつ弱く (@60) 重ね、周期が小節とずれて回る。4 小節ごとに位相を戻し、4 小節に収まらない
-/// 最後の周期は鳴らさない (4・8 小節の格子とセクションの頭で揃う)。打つのは拍の頭でない 16 分 (キックの間)。主軸のベースと
+/// 拍からずれるループ (docs/genres/minimal-techno.md 12 章、ユーザーの回答 3): ドロップ (フェイクを除く) に、曲ごとに
+/// 3 / 5 / 7 拍の周期で 1 打ずつ弱く重ね、周期が小節とずれて回る。打つのは拍の頭でない 16 分 (キックの間)。
+/// 回答 2 通目 (13 章) で、全部をパーカッションの乾いたクリック (@60) にせず、1 打おきに短いシンセのクリック (スタブの音色の
+/// 根音を @40。`chords` のトラック。トラックは増やさない) を混ぜる。周期の頭で位相を戻し、収まらない最後の周期は鳴らさない:
+/// 3・5 拍は 4 小節、7 拍は 8 小節 (ずれを長く聴かせる。8 小節に収まらないドロップの端数は 4 小節の型)。主軸のベースと
 /// 主音の 1 小節のループ (`stab_loop`) は変えない。乱数は新しい系列 `minimal-techno-poly`
 fn odd_loop(b: &mut Builder, p: &Plan) {
     if !b.tracks.iter().any(|t| t.name == "perc") {
@@ -705,18 +707,42 @@ fn odd_loop(b: &mut Builder, p: &Plan) {
     let mut r = Rng::new(p.seed, "minimal-techno-poly");
     let n = *r.pick(&[3usize, 5, 7]);
     let off = *r.pick(&[1usize, 3]);
-    let mut steps = vec!["."; 64];
-    for k in 0..16 / n {
-        steps[off + 4 * n * k] = "x@60";
-    }
-    let text = format!("{}:16 {}", steps[0], steps[1..].join(" "));
-    let clip = b.notes(&format!("{POLY}{n}_{off}"), &text);
+    // (小節数, パーカッションの clip, シンセの clip)
+    let mut make = |bars: usize| {
+        let len = 16 * bars;
+        let (mut perc, mut syn) = (vec!["."; len], vec!["."; len]);
+        for k in 0..len / 4 / n {
+            if k % 2 == 0 {
+                perc[off + 4 * n * k] = "x@60";
+            } else {
+                syn[off + 4 * n * k] = "1@40";
+            }
+        }
+        let text = |v: &[&str]| format!("{}:16 {}", v[0], v[1..].join(" "));
+        let tag = if bars == 4 {
+            String::new()
+        } else {
+            format!("_{bars}")
+        };
+        (
+            bars as u32,
+            b.notes(&format!("{POLY}{n}_{off}{tag}"), &text(&perc)),
+            b.notes(&format!("{POLY}s{n}_{off}{tag}"), &text(&syn)),
+        )
+    };
+    let short = make(4);
+    let long = if n == 7 { make(8) } else { short.clone() };
     for s in p
         .secs
         .iter()
         .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
     {
-        b.put("perc", &clip, s.at, s.bars);
+        let main = s.bars / long.0 * long.0;
+        let rest = s.bars - main;
+        for (track, a, z) in [("perc", &long.1, &short.1), ("chords", &long.2, &short.2)] {
+            b.put(track, a, s.at, main);
+            b.put(track, z, s.at + main, rest);
+        }
     }
 }
 

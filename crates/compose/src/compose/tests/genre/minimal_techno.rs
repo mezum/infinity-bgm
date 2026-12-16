@@ -468,17 +468,23 @@ fn minimal_techno_source() {
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} / {th:?} / {others:?}");
-    // 拍からずれるループ (ユーザーの回答 3。12 章): 全曲・全ドロップのパーカッションに奇数拍の周期のループがあり、周期は曲で変わる
+    // 拍からずれるループ (ユーザーの回答 3。12 章): 全曲・全ドロップのパーカッションと 1 打おきのシンセのクリックに奇数拍の周期のループがあり、周期は曲で変わる (13 章)
     // (主軸の `stab_loop` が 1 小節のままなのは上の「繰り返し」で見る)
     let mut lens = BTreeSet::new();
     for seed in 1..=n {
         let s = generate(Genre::MinimalTechno, seed, &Options::default());
         let n = odd_loop_beats(&s);
         assert!(!n.is_empty(), "seed {seed}: ドロップに奇数長のループが無い");
-        for &(at, b) in &n {
+        for &(at, b, bars) in &n {
             assert!(
                 b % 2 == 1 && b >= 3,
                 "seed {seed}: {at} 小節のループの周期 {b} 拍"
+            );
+            // 7 拍は 8 小節で位相を戻す (ずれを長く。回答 2 通目の 2)、3・5 拍は 4 小節
+            assert_eq!(
+                bars,
+                if b == 7 { 8 } else { 4 },
+                "seed {seed}: {at} 小節の {b} 拍のループの長さ"
             );
         }
         lens.extend(n.iter().map(|x| x.1));
@@ -487,43 +493,45 @@ fn minimal_techno_source() {
     assert!(lens.len() >= 2, "周期が曲で変わらない: {lens:?}");
 }
 
-/// ドロップ (フェイクを除く) ごとの、パーカッションの拍からずれるループ (clip `mt_poly…`) の周期 (拍)。
-/// ドロップの頭から置かれていないドロップがあれば空を返す
-fn odd_loop_beats(s: &Score) -> Vec<(u32, u32)> {
+/// ドロップ (フェイクを除く) ごとの、拍からずれるループ (パーカッションの clip `mt_poly…` と、1 打おきに混ぜるシンセのクリックの
+/// `chords` の clip `mt_polys…`) の周期 (拍) と clip の長さ (小節)。ドロップの頭から両方が置かれていないドロップがあれば空を返す
+fn odd_loop_beats(s: &Score) -> Vec<(u32, u32, u32)> {
     use crate::score::Token;
-    let Some(t) = s.tracks.iter().find(|t| t.name == "perc") else {
-        return vec![];
-    };
     let mut out = vec![];
     for x in s
         .sections
         .iter()
         .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
     {
-        let Some(p) = t
-            .clips
-            .iter()
-            .find(|c| c.param.is_none() && c.at.bar == x.at && c.clip.starts_with("mt_poly"))
-        else {
-            return vec![];
-        };
-        // 打つ位置 (拍) の間隔
-        let (mut at, mut on) = (0.0, vec![]);
-        for tok in &s.clips[&p.clip].notes.as_ref().unwrap().0 {
-            match tok {
-                Token::Note { dur, .. } => {
-                    on.push(at);
-                    at += dur;
+        // 打つ位置 (拍)。パーカッションとシンセを合わせる (パーカッションはスウィングの clip `…_sw` なので 16 分に丸める)
+        let (mut on, mut len) = (vec![], 0.0);
+        for track in ["perc", "chords"] {
+            let Some(p) = s.tracks.iter().find(|t| t.name == track).and_then(|t| {
+                t.clips.iter().find(|c| {
+                    c.param.is_none() && c.at.bar == x.at && c.clip.starts_with("mt_poly")
+                })
+            }) else {
+                return vec![];
+            };
+            let mut at = 0.0;
+            for tok in &s.clips[&p.clip].notes.as_ref().unwrap().0 {
+                match tok {
+                    Token::Note { dur, .. } => {
+                        on.push((at * 4.0_f64).round() / 4.0);
+                        at += dur;
+                    }
+                    Token::Rest { dur } => at += dur,
+                    Token::Bar => {}
                 }
-                Token::Rest { dur } => at += dur,
-                Token::Bar => {}
             }
+            len = at;
         }
+        on.sort_by(f64::total_cmp);
         let gap = on.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>();
         if gap.is_empty() || gap.iter().any(|g| (g - gap[0]).abs() > 1e-6) {
             return vec![];
         }
-        out.push((x.at, gap[0].round() as u32));
+        out.push((x.at, gap[0].round() as u32, (len / 4.0).round() as u32));
     }
     out
 }
