@@ -7,347 +7,9 @@
 //! `IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose bar_head_contour_report -- --ignored --nocapture`
 //! (曲数は `BAR_HEAD_SEEDS`、既定 40)
 
+use super::super::bar_head::*;
 use crate::compose::*;
-use crate::score::Scale;
 use std::collections::BTreeMap;
-
-/// 最初の 14 ジャンル (synthwave〜jcore) の数。これより後 (electro-house 以降) が新しいジャンル
-const EARLY: usize = 14;
-/// 乱数の基準の繰り返しの数
-const REPS: u64 = 20;
-
-/// 1 小節の頭の音
-#[derive(Clone, Copy)]
-struct Head {
-    /// 鳴っている音 (MIDI)。無ければ None
-    midi: Option<i32>,
-    /// 'O' 拍 1 で発音 / 'T' 前から伸びている (タイ・食い) / 'L' 拍 1 には無く小節の途中で最初に鳴る / '-' 音が無い
-    kind: char,
-}
-
-/// 小節ごとの文脈 (小節頭の時点のキーと和音)
-#[derive(Clone)]
-struct BarCx {
-    key_root: i32,
-    scale: Scale,
-    /// 和音の根音 (主音からの半音 0〜11) と構成音 (根音からの半音)
-    root: i32,
-    tones: Vec<i32>,
-}
-
-/// 1 つの主題 (8 小節) から取った値
-#[derive(Clone)]
-struct Theme {
-    sec: String,
-    at: u32,
-    heads: Vec<Head>,
-    /// 各小節の最高音 (発音した音)
-    tops: Vec<Option<i32>>,
-    /// 2 小節ごとの最後に発音した音
-    ends: Vec<Option<i32>>,
-    /// 頂点 (8 小節の最高音) が最初に出る小節 (0 始まり)
-    peak_bar: Option<usize>,
-    cx: Vec<BarCx>,
-    /// 2 小節ごとの最後の音の時点の文脈
-    end_cx: Vec<BarCx>,
-}
-
-fn deg(midi: i32, c: &BarCx) -> i32 {
-    let r = midi - c.key_root;
-    // 半音で一致する段。無ければ (スケールの外) その下の段
-    (-40..60)
-        .rev()
-        .find(|&s| c.scale.semis(s) <= r)
-        .unwrap_or(0)
-}
-
-fn chord_label(midi: i32, c: &BarCx) -> &'static str {
-    let rel = (midi - c.key_root - c.root).rem_euclid(12);
-    if let Some(i) = c.tones.iter().position(|&t| t.rem_euclid(12) == rel) {
-        return ["R", "3", "5", "7", "9", "11"][i.min(5)];
-    }
-    match rel {
-        2 => "9",
-        5 => "11",
-        9 => "13",
-        10 | 11 => "7",
-        _ => "他",
-    }
-}
-
-fn theme_of(
-    s: &crate::score::Score,
-    ev: &[stats::Ev],
-    pick: &dyn Fn(&str) -> bool,
-) -> Option<Theme> {
-    let mut bs = vec![];
-    let (mut b, mut mi) = (0.0, 0);
-    for bar in 1..=s.bars + 1 {
-        if mi + 1 < s.meter.len() && s.meter[mi + 1].at == bar {
-            mi += 1;
-        }
-        bs.push(b);
-        b += s.meter[mi].sig.beats();
-    }
-    // 主旋律が鳴っている最初のセクション (チップチューンの 1 回目の主題 A は lead 以外で鳴ることがある)
-    let sec = s.sections.iter().find(|x| {
-        pick(&x.name) && {
-            let (a, b) = (bs[x.at as usize - 1], bs[(x.at + x.bars) as usize - 1]);
-            ev.iter().any(|e| e.beat >= a && e.beat < b)
-        }
-    })?;
-    let seq = stats::chord_seq(s);
-    let key_at = |bar: u32| {
-        let k = s
-            .key
-            .iter()
-            .rev()
-            .find(|k| k.at.bar <= bar)
-            .unwrap_or(&s.key[0]);
-        (k.root.midi, k.scale)
-    };
-    let cx_at = |t: f64| -> BarCx {
-        let bar = bs.partition_point(|&x| x <= t + 1e-9).max(1) as u32;
-        let (key_root, scale) = key_at(bar);
-        let in_bar: Vec<_> = seq.iter().filter(|c| c.0 == bar).collect();
-        let c = if in_bar.is_empty() {
-            seq.iter().rev().find(|c| c.0 < bar)
-        } else {
-            let len = bs[bar as usize] - bs[bar as usize - 1];
-            let k = (((t - bs[bar as usize - 1]) / len * in_bar.len() as f64 + 1e-9) as usize)
-                .min(in_bar.len() - 1);
-            Some(in_bar[k])
-        };
-        BarCx {
-            key_root,
-            scale,
-            root: c.map_or(0, |c| c.1),
-            tones: c.map_or(vec![0, 4, 7], |c| c.2.clone()),
-        }
-    };
-    let bars = 8.min(sec.bars);
-    let mut t = Theme {
-        sec: sec.name.clone(),
-        at: sec.at,
-        heads: vec![],
-        tops: vec![],
-        ends: vec![],
-        peak_bar: None,
-        cx: vec![],
-        end_cx: vec![],
-    };
-    for k in 0..bars {
-        let bar = sec.at + k;
-        let (t0, t1) = (bs[bar as usize - 1], bs[bar as usize]);
-        let held = ev
-            .iter()
-            .filter(|e| e.beat <= t0 + 1e-6 && e.beat + e.dur > t0 + 1e-6)
-            .max_by(|a, b| a.beat.total_cmp(&b.beat));
-        let head = match held {
-            Some(e) if (e.beat - t0).abs() < 1e-6 => Head {
-                midi: Some(e.midi),
-                kind: 'O',
-            },
-            Some(e) => Head {
-                midi: Some(e.midi),
-                kind: 'T',
-            },
-            None => match ev.iter().find(|e| e.beat > t0 && e.beat < t1 - 1e-9) {
-                Some(e) => Head {
-                    midi: Some(e.midi),
-                    kind: 'L',
-                },
-                None => Head {
-                    midi: None,
-                    kind: '-',
-                },
-            },
-        };
-        t.heads.push(head);
-        t.cx.push(cx_at(t0));
-        let on: Vec<&stats::Ev> = ev
-            .iter()
-            .filter(|e| e.beat >= t0 - 1e-9 && e.beat < t1 - 1e-9)
-            .collect();
-        t.tops.push(on.iter().map(|e| e.midi).max());
-        if k % 2 == 1 {
-            let p0 = bs[bar as usize - 2];
-            let last = ev
-                .iter()
-                .rfind(|e| e.beat >= p0 - 1e-9 && e.beat < t1 - 1e-9);
-            t.ends.push(last.map(|e| e.midi));
-            t.end_cx.push(cx_at(last.map_or(t0, |e| e.beat)));
-        }
-    }
-    let top = t.tops.iter().flatten().max().copied();
-    t.peak_bar = top.and_then(|m| t.tops.iter().position(|x| *x == Some(m)));
-    Some(t)
-}
-
-/// 曲の主題 (1 つ目) と 2 つ目の主題 (ユーロビートのシンセリフ (`riff` のトラック)・チップチューンの主題 B)
-fn themes(g: Genre, seed: u64) -> (Option<Theme>, Option<Theme>) {
-    let s = generate(g, seed, &Options::default());
-    let ev = stats::expand(&s, "lead");
-    let first = theme_of(&s, &ev, &|n| {
-        n.starts_with("drop") || n.starts_with("sabi") || n.starts_with("theme A")
-    });
-    // ユーロビートのシンセリフは `riff` のトラックで鳴る
-    let pick2 = |n: &str| n.starts_with("synth riff") || n.starts_with("theme B");
-    let second =
-        theme_of(&s, &ev, &pick2).or_else(|| theme_of(&s, &stats::expand(&s, "riff"), &pick2));
-    (first, second)
-}
-
-fn diffs(v: &[Option<i32>]) -> Vec<Option<i32>> {
-    v.windows(2).map(|w| Some(w[1]? - w[0]?)).collect()
-}
-
-fn fmt_num(v: &[Option<i32>]) -> String {
-    v.iter()
-        .map(|d| d.map_or("?".into(), |d| format!("{d:+}")))
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
-fn fmt_sign(v: &[Option<i32>]) -> String {
-    v.iter()
-        .map(|d| match d.map(|d| d.signum()) {
-            Some(1) => '+',
-            Some(-1) => '-',
-            Some(_) => '=',
-            None => '?',
-        })
-        .collect()
-}
-
-/// 主題の次元 → 値 (一致を数える型)
-fn dims(t: &Theme) -> BTreeMap<&'static str, String> {
-    let mut m = BTreeMap::new();
-    let hm: Vec<Option<i32>> = t.heads.iter().map(|h| h.midi).collect();
-    let hd: Vec<Option<i32>> = hm
-        .iter()
-        .zip(&t.cx)
-        .map(|(x, c)| x.map(|x| deg(x, c)))
-        .collect();
-    let td: Vec<Option<i32>> = t
-        .tops
-        .iter()
-        .zip(&t.cx)
-        .map(|(x, c)| x.map(|x| deg(x, c)))
-        .collect();
-    let ed: Vec<Option<i32>> = t
-        .ends
-        .iter()
-        .zip(&t.end_cx)
-        .map(|(x, c)| x.map(|x| deg(x, c)))
-        .collect();
-    let n4 = hm.len().min(4);
-    m.insert("a 頭 半音 8", fmt_num(&diffs(&hm)));
-    m.insert("b 頭 段 8", fmt_num(&diffs(&hd)));
-    m.insert("c 頭 向き 8", fmt_sign(&diffs(&hd)));
-    m.insert("a 頭 半音 4", fmt_num(&diffs(&hm[..n4])));
-    m.insert("b 頭 段 4", fmt_num(&diffs(&hd[..n4])));
-    m.insert("c 頭 向き 4", fmt_sign(&diffs(&hd[..n4])));
-    let lab: Vec<&str> = hm
-        .iter()
-        .zip(&t.cx)
-        .map(|(x, c)| x.map_or("?", |x| chord_label(x, c)))
-        .collect();
-    m.insert("d 頭 和音の度数 8", lab.join(" "));
-    m.insert("d 頭 和音の度数 4", lab[..n4].join(" "));
-    m.insert(
-        "e 頭 主音からの段 8",
-        hd.iter()
-            .map(|d| d.map_or("?".into(), |d| (d.rem_euclid(7) + 1).to_string()))
-            .collect::<Vec<_>>()
-            .join(""),
-    );
-    m.insert(
-        "f 頭 鳴り方 8",
-        t.heads.iter().map(|h| h.kind).collect::<String>(),
-    );
-    m.insert("g 最高音 段 8", fmt_num(&diffs(&td)));
-    m.insert("g 最高音 向き 8", fmt_sign(&diffs(&td)));
-    m.insert("h 2 小節末 段", fmt_num(&diffs(&ed)));
-    m.insert("h 2 小節末 向き", fmt_sign(&diffs(&ed)));
-    m.insert(
-        "i 頂点の小節",
-        t.peak_bar.map_or("?".into(), |b| (b + 1).to_string()),
-    );
-    // 和音の根音の動き (スケールの段。-3〜+3 に畳む) と根音の段の並び
-    let rd: Vec<Option<i32>> =
-        t.cx.iter()
-            .map(|c| Some(deg(c.key_root + c.root, c)))
-            .collect();
-    let rmv: Vec<Option<i32>> = diffs(&rd)
-        .into_iter()
-        .map(|d| d.map(|d| (d + 3).rem_euclid(7) - 3))
-        .collect();
-    m.insert("j 根音の動き 8", fmt_num(&rmv));
-    m.insert(
-        "j 根音の段 8",
-        rd.iter()
-            .map(|d| (d.unwrap().rem_euclid(7) + 1).to_string())
-            .collect::<String>(),
-    );
-    m
-}
-
-/// 頭の音を乱数で置き換えた写し。`chord` なら小節頭の和音の構成音 (段) だけから、そうでなければスケールの段から、
-/// 曲の実際の頭の音の範囲 (最低〜最高の段) で一様に選ぶ。最高音・2 小節末も同じ範囲の作り方で置き換える
-fn random_copy(t: &Theme, rng: &mut Rng, chord: bool) -> Theme {
-    let mut r = t.clone();
-    let redo = |v: &[Option<i32>], cx: &[BarCx], rng: &mut Rng| -> Vec<Option<i32>> {
-        let ds: Vec<i32> = v
-            .iter()
-            .zip(cx)
-            .filter_map(|(x, c)| x.map(|x| deg(x, c)))
-            .collect();
-        let (Some(&lo), Some(&hi)) = (ds.iter().min(), ds.iter().max()) else {
-            return v.to_vec();
-        };
-        v.iter()
-            .zip(cx)
-            .map(|(x, c)| {
-                x.map(|_| {
-                    let cand: Vec<i32> = (lo..=hi)
-                        .filter(|&d| {
-                            !chord || {
-                                let rel = (c.scale.semis(d) - c.root).rem_euclid(12);
-                                c.tones.iter().any(|&t| t.rem_euclid(12) == rel)
-                            }
-                        })
-                        .collect();
-                    let d = if cand.is_empty() {
-                        rng.range(lo, hi)
-                    } else {
-                        *rng.pick(&cand)
-                    };
-                    c.key_root + c.scale.semis(d)
-                })
-            })
-            .collect()
-    };
-    let hm: Vec<Option<i32>> = t.heads.iter().map(|h| h.midi).collect();
-    for (h, m) in r.heads.iter_mut().zip(redo(&hm, &t.cx, rng)) {
-        h.midi = m;
-    }
-    r.tops = redo(&t.tops, &t.cx, rng);
-    r.ends = redo(&t.ends, &t.end_cx, rng);
-    let top = r.tops.iter().flatten().max().copied();
-    r.peak_bar = top.and_then(|m| r.tops.iter().position(|x| *x == Some(m)));
-    r
-}
-
-/// 一致率 (同じ組の 2 曲が同じ値になる確率)
-fn collision(v: &[&str]) -> f64 {
-    let mut c: BTreeMap<&str, f64> = BTreeMap::new();
-    for x in v {
-        *c.entry(x).or_default() += 1.0;
-    }
-    let n = v.len() as f64;
-    c.values().map(|k| k * (k - 1.0)).sum::<f64>() / (n * (n - 1.0)).max(1.0)
-}
 
 fn counts<'a>(v: &[&'a str]) -> Vec<(&'a str, usize)> {
     let mut c: BTreeMap<&str, usize> = BTreeMap::new();
@@ -386,7 +48,6 @@ fn cross(per: &[Vec<&str>]) -> f64 {
     hit / all.max(1.0)
 }
 
-type Dims = BTreeMap<&'static str, String>;
 /// 曲ごとの (1 つ目の主題, 2 つ目の主題)
 type Pair = (Option<Theme>, Option<Theme>);
 /// 同じ型の曲 (ジャンル, seed, 主題)
@@ -406,11 +67,6 @@ fn vals<'a>(
                 .collect()
         })
         .collect()
-}
-
-fn mean(x: impl Iterator<Item = f64>) -> f64 {
-    let v: Vec<f64> = x.collect();
-    v.iter().sum::<f64>() / v.len().max(1) as f64
 }
 
 /// 小節頭の段の差が和音の根音の段の差と同じ割合・向きが同じ割合 (根音が動く小節だけ)、同じ高さが続く割合、
@@ -449,6 +105,80 @@ fn follow_rates(t: &Theme) -> [Option<f64>; 6] {
         f(v.iter().filter(|x| **x).count(), v.len())
     };
     [f(par, n), f(sgn, n), f(same, m), rep, per(2), per(4)]
+}
+
+/// 目標の指標の表 (ジャンルごとと、まとめ)。まとめの一致率はジャンル内の一致率のジャンル平均、割合は全曲の割合
+#[test]
+#[ignore]
+fn bar_head_metric_report() {
+    let n: u64 = std::env::var("BAR_HEAD_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30);
+    let all = first_themes(n);
+    println!("# bar_head_metric_report ({n} 曲 / ジャンル)\n");
+    println!(
+        "| genre | 頭 向き 4 一致 % | 一様 % | ジグザグ 8 % | 一様 % | `+-+`・`-+-` % | 一様 % | 頂点 5〜7 % | 頂点の一致 % | 一様 % | 1・3・5 小節の頭が同じ % | 頂点の小節 1〜8 % |"
+    );
+    println!("|---|{}---|", "---:|".repeat(11));
+    let row = |name: &str, ms: &[(Metric, Metric)], peaks: [f64; 8]| {
+        let a = |f: &dyn Fn(&Metric) -> f64, u: bool| {
+            mean(ms.iter().map(|(r, b)| f(if u { b } else { r }) * 100.0))
+        };
+        let ps: Vec<String> = peaks.iter().map(|p| format!("{:.0}", p * 100.0)).collect();
+        println!(
+            "| {name} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.0} | {:.1} | {:.1} | {:.0} | {} |",
+            a(&|m| m.dir4, false),
+            a(&|m| m.dir4, true),
+            a(&|m| m.zig8, false),
+            a(&|m| m.zig8, true),
+            a(&|m| m.zig4, false),
+            a(&|m| m.zig4, true),
+            a(&|m| m.peak57, false),
+            a(&|m| m.peak_coll, false),
+            a(&|m| m.peak_coll, true),
+            a(&|m| m.same135, false),
+            ps.join(" ")
+        );
+    };
+    let per: Vec<(Genre, Metric, Metric)> = all
+        .iter()
+        .map(|(g, v)| {
+            let r: Vec<&Theme> = v.iter().collect();
+            (*g, metric(&r), metric_uniform(&r))
+        })
+        .collect();
+    for (g, r, u) in &per {
+        row(g.name(), &[(*r, *u)], r.peaks);
+    }
+    let ng = per.len();
+    let groups: [(&str, Vec<usize>); 6] = [
+        ("初期 14", (0..EARLY).collect()),
+        ("新しい", (EARLY..ng).collect()),
+        ("全体", (0..ng).collect()),
+        (
+            "全体 (eurobeat を除く)",
+            (0..ng).filter(|&i| per[i].0 != Genre::Eurobeat).collect(),
+        ),
+        (
+            "値を入れたジャンル",
+            (0..ng).filter(|&i| tuned(per[i].0)).collect(),
+        ),
+        (
+            "変えていないジャンル",
+            (0..ng).filter(|&i| !tuned(per[i].0)).collect(),
+        ),
+    ];
+    for (name, ix) in &groups {
+        let ms: Vec<(Metric, Metric)> = ix.iter().map(|&i| (per[i].1, per[i].2)).collect();
+        let mut pk = [0.0; 8];
+        for &i in ix {
+            for (p, q) in pk.iter_mut().zip(per[i].1.peaks) {
+                *p += q / ix.len() as f64;
+            }
+        }
+        row(&format!("**{name}** ({})", ix.len()), &ms, pk);
+    }
 }
 
 #[test]

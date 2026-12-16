@@ -52,6 +52,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             arc: 0.7,
             gap_fill: 0.8,
         },
+        stair: 0.85,
+        climaxes: &[(0.625, 0.875)],
+        ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {
         shape: super::Shape::DropBreak,

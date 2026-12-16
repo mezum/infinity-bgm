@@ -50,6 +50,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             arc: 0.6,
             gap_fill: 0.6,
         },
+        ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {
         shape: super::Shape::DropBreak,

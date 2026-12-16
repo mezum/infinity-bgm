@@ -47,6 +47,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             arc: 0.8,
             gap_fill: 0.8,
         },
+        stair: 0.85,
+        ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
         shape: super::Shape::Loop,
@@ -306,7 +308,13 @@ pub(crate) static CHIP: Style = Style {
     pickup_unit: 1,
     pickup_lens: &[(2, 0.3), (3, 0.1), (4, 0.35), (6, 0.15), (8, 0.1)],
     pickup_mid: 0.4,
-    contours: &[Contour::Arch, Contour::Wave],
+    contours: &[
+        Contour::Arch,
+        Contour::Rise,
+        Contour::Wave,
+        Contour::Descend,
+        Contour::Valley,
+    ],
     climax: (0.55, 0.8),
     forms: &[
         &[Same, Seq, Contrast, Tail],
