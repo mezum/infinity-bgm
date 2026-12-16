@@ -180,7 +180,7 @@ fn nudisco_shape() {
 }
 
 /// 本場との照合 (30 曲、同じ seed の deep-house・prog-house と同じ指標。docs/genres/nu-disco.md 10 章): ドロップの 4 割以上で
-/// 前半 8 小節に主題が無く、ドロップの上モノの主役は 2 小節のリフの繰り返し (音程 3 種以下・ほかの半分以下、繰り返し 2 小節以下・
+/// 前半 8 小節に主題が無く (prog-house は主題が頭から。deep-house も照合で頭から外したので比べない)、ドロップの上モノの主役は 2 小節のリフの繰り返し (音程 3 種以下・ほかの半分以下、繰り返し 2 小節以下・
 /// ほかの 4 分の 1 以下)。最後のドロップは頭から主題が鳴る。`--nocapture` で値と旋法を出す
 #[test]
 fn nudisco_source() {
@@ -250,7 +250,8 @@ fn nudisco_source() {
     let checks = [
         (
             "前半に主題の無いドロップ",
-            t.no_lead / t.drops >= 0.4 && all(&|o| o.no_lead / o.drops < 0.2),
+            // deep-house も照合で頭から外した (prog-house だけと比べる)
+            t.no_lead / t.drops >= 0.4 && others[1].no_lead / others[1].drops < 0.2,
         ),
         (
             "ドロップの上モノの主役の音程",
