@@ -12,7 +12,7 @@ fn mood_limits() {
     let mut bad = vec![];
     // 短調の割合 (作曲の計画だけで決まるので 200 シードで見る)。トランスとユーロビートは短調寄りで自然、
     // 他は長調系を半分以上 (docs/harmony.md 8.2)。上限はジャンルごとのファイル (tests/genre/<名前>.rs の `LIMITS.minor_max`)
-    for g in GENRES {
+    for g in heavy_genres() {
         let n = 200;
         let minor = (1..=n)
             .filter(|&s| plan_for(g.def(), s, &Options::default()).scale.semis(2) == 3)
@@ -63,7 +63,7 @@ pub(super) fn mood_songs(n: u64) -> Vec<(i8, Genre, Vec<Score>)> {
     std::thread::scope(|sc| {
         let hs: Vec<_> = MOOD_LEVELS
             .iter()
-            .flat_map(|&m| GENRES.iter().map(move |&g| (m, g)))
+            .flat_map(|&m| heavy_genres().into_iter().map(move |g| (m, g)))
             .map(|(m, g)| {
                 crate::test_jobs::spawn(sc, move || {
                     let opts = Options {
@@ -187,14 +187,19 @@ fn mood_levels_keep_limits() {
             "{}: 半音の衝突 平均 {avg:.4}、0.12 を超える曲 {n}",
             mood_label(Some(*m))
         );
-        if *n > 1 || *avg >= 0.03 {
+        // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす (全体の重なりも下で飛ばす)
+        if all_heavy() && (*n > 1 || *avg >= 0.03) {
             bad.push(format!(
                 "{}: 半音の衝突 平均 {avg:.4}・0.12 を超える曲 {n}",
                 mood_label(Some(*m))
             ));
         }
     }
-    for g in GENRES.iter().copied().map(Some).chain([None]) {
+    for g in heavy_genres()
+        .into_iter()
+        .map(Some)
+        .chain(all_heavy().then_some(None))
+    {
         let mean = |m: i8| {
             let v = mood_scores(&songs, m, g);
             v.iter().sum::<f64>() / v.len() as f64
@@ -240,7 +245,7 @@ fn mood_parse_auto_and_overlap_keys() {
             == generate(Genre::PianoHouse, 3, &Options::default())
     );
     let mut diffs: BTreeMap<i32, usize> = BTreeMap::new();
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in 1..=20 {
             for (a, b) in [(-2, 2), (2, -2), (0, 2)] {
                 let opts = |m: i8| Options {

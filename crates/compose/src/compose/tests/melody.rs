@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 #[test]
 fn melody_quality() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         // 主題がフック寄りのジャンル (docs/genre_character.md 5.5 の段 ②): 1〜2 小節の同じ音型を繰り返し、頭か休符から入る
         let hook = matches!(
             g,
@@ -204,7 +204,7 @@ fn melody_quality() {
 /// シードが違えばメロディが十分に違う (リズム位置と音程の 3-gram の Jaccard 係数)
 #[test]
 fn seeds_differ() {
-    for g in GENRES {
+    for g in heavy_genres() {
         let sigs: Vec<BTreeSet<[(i32, i32); 3]>> = SEEDS
             .iter()
             .map(|&seed| {
@@ -236,7 +236,7 @@ fn rhythm_accents() {
     let mut kinds = BTreeSet::new();
     let (mut ends, mut varied, mut chord_songs, mut all_varied) = (0, 0, 0, 0);
     let mut by_genre = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         let (mut ge, mut gv) = (0, 0);
         for seed in 1..=20 {
             let s = generate(g, seed, &Options::default());
@@ -278,15 +278,18 @@ fn rhythm_accents() {
         varied += gv;
     }
     let rate = varied as f64 / ends as f64;
-    let songs = GENRES.len() * 20;
+    let songs = heavy_genres().len() * 20;
     println!(
         "展開の直前のリズム変化 {rate:.2} {by_genre:?} 種類 {kinds:?} コードも変わる曲 {chord_songs}/{songs}、全部の展開で変える曲 {all_varied}"
     );
-    assert!((0.2..=0.7).contains(&rate), "{rate}");
     assert!(by_genre.iter().all(|x| x.1 >= 0.15), "{by_genre:?}");
-    assert!(kinds.len() >= 4, "{kinds:?}");
-    assert!(chord_songs * 5 >= songs, "{chord_songs}");
-    assert!(all_varied * 4 <= songs, "{all_varied}");
+    // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!((0.2..=0.7).contains(&rate), "{rate}");
+        assert!(kinds.len() >= 4, "{kinds:?}");
+        assert!(chord_songs * 5 >= songs, "{chord_songs}");
+        assert!(all_varied * 4 <= songs, "{all_varied}");
+    }
 }
 
 /// A メロ相当とサビ相当の間 (ビルド・B メロ・ブリッジ) にメロディがあり、音価の中央値がサビ相当より長く、
@@ -294,7 +297,7 @@ fn rhythm_accents() {
 #[test]
 fn pre_chorus_melody() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());
             let mut ev: Vec<stats::Ev> = MELODY_TRACKS
@@ -434,7 +437,7 @@ fn build_roll() {
     use crate::score::Token;
     let mut bad = vec![];
     let mut rates = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         let (mut builds, mut rolled, mut songs, mut thirty2) = (0, 0, 0, 0);
         for seed in 1..=20 {
             let s = generate(g, seed, &Options::default());
@@ -572,7 +575,10 @@ fn build_roll() {
         rates.push((g, rolled, builds));
     }
     // ハウス・トランス・big room のどれでも出る
-    assert!(rates.iter().filter(|r| r.1 > 0).count() >= 3, "{rates:?}");
+    // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!(rates.iter().filter(|r| r.1 > 0).count() >= 3, "{rates:?}");
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -614,7 +620,7 @@ fn passing_tones_free() {
 /// 1% 未満 (改善前は 5〜10%)
 #[test]
 fn melody_tones_are_explained() {
-    for g in GENRES {
+    for g in heavy_genres() {
         let mut t = Nct::default();
         for seed in SEEDS {
             t.add(&nct(&generate(g, seed, &Options::default())));
@@ -635,7 +641,7 @@ fn melody_tones_are_explained() {
 #[test]
 fn melody_stays_in_scale() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         let songs = (1..=20).map(|seed| (None, seed)).chain(
             super::mood::MOOD_LEVELS
                 .iter()
@@ -748,7 +754,7 @@ pub(super) fn full_harm_sections(
 fn lead_harmony() {
     let mut bad = vec![];
     let (mut songs, mut with) = (0, 0);
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} seed {seed}");
@@ -863,7 +869,10 @@ fn lead_harmony() {
     }
     // 8 割 (56 / 70) ちょうどだったので、経過音をコードに縛らない決まり (docs/melody.md 6.21) で主題が変わると 1 曲の
     // 出入りで割る (Psytrance seed 1 は最高音が低い主音になり重ねられる音が無い)。55 / 70 (78%) まで許す
-    assert!(with * 100 >= songs * 78, "ハモリのある曲 {with} / {songs}");
+    // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!(with * 100 >= songs * 78, "ハモリのある曲 {with} / {songs}");
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -874,7 +883,7 @@ fn lead_harmony() {
 fn harmony_holds() {
     let (mut groups, mut extended, mut held, mut beats) = (0usize, 0usize, 0usize, 0.0);
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         let (mut gg, mut ge, mut gh) = (0, 0, 0);
         for seed in 1..=20 {
             let s = generate(g, seed, &Options::default());
@@ -932,8 +941,11 @@ fn harmony_holds() {
         "全体: 箇所 {groups}、後続まで続く {e:.2}、伸ばしたまま {h:.2}、平均 {:.2} 拍",
         beats / groups as f64
     );
-    assert!(e >= 0.4, "{e}");
-    assert!((0.05..=0.7).contains(&h), "{h}");
+    // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!(e >= 0.4, "{e}");
+        assert!((0.05..=0.7).contains(&h), "{h}");
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -946,7 +958,7 @@ fn harmony_holds() {
 fn last_drop_full_harmony() {
     let mut bad = vec![];
     let (mut with, mut full, mut cover) = (0, 0, 0.0);
-    for g in GENRES {
+    for g in heavy_genres() {
         let (mut gw, mut gf, mut gc, mut climbed) = (0, 0, 0.0, 0);
         for seed in 1..=30 {
             let s = generate(g, seed, &Options::default());
@@ -990,8 +1002,11 @@ fn last_drop_full_harmony() {
         "全体: {full} / {with} ({rate:.2})、和音の割合 {:.2}",
         cover / full as f64
     );
-    assert!((0.15..=0.4).contains(&rate), "{rate}");
-    assert!(cover / full as f64 >= 0.9, "{}", cover / full as f64);
+    // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!((0.15..=0.4).contains(&rate), "{rate}");
+        assert!(cover / full as f64 >= 0.9, "{}", cover / full as f64);
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -1002,7 +1017,7 @@ fn last_drop_full_harmony() {
 #[test]
 fn harmony_beat_aligned() {
     let (mut all_g, mut all_s, mut all_e) = (0, 0, 0);
-    for g in GENRES {
+    for g in heavy_genres() {
         let (mut on, mut total, mut gs, mut ss, mut es) = (0, 0, 0, 0, 0);
         let mut lens = [0usize; 5];
         for seed in SEEDS {
@@ -1043,7 +1058,10 @@ fn harmony_beat_aligned() {
     }
     let (s, e) = (all_s as f64 / all_g as f64, all_e as f64 / all_g as f64);
     println!("全体: 箇所 {all_g}、頭が拍 {s:.3}、終わりが拍 {e:.3}");
-    assert!(s >= 0.9 && e >= 0.9, "{s:.3} {e:.3}");
+    // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!(s >= 0.9 && e >= 0.9, "{s:.3} {e:.3}");
+    }
 }
 
 /// アプローチノートの行き先: 臨時記号 (後置の # / b) 付きのルートは None
@@ -1092,7 +1110,9 @@ pub(super) fn quarter_bass_bars(s: &crate::score::Score) -> Vec<(String, usize, 
 fn bass_pattern_distribution() {
     let mut dist: Vec<BTreeMap<String, f64>> = vec![];
     let mut bad = vec![];
-    for g in GENRES {
+    // IBGM_GENRES で絞ったときは、絞ったジャンルどうしだけ比べる
+    let hg = heavy_genres();
+    for &g in &hg {
         let mut m: BTreeMap<String, f64> = BTreeMap::new();
         let mut fills = 0;
         // セクションの種類ごとの (4 分間隔だけの小節, ベースのある小節)
@@ -1201,12 +1221,9 @@ fn bass_pattern_distribution() {
                 .map(|k| (dist[i].get(*k).unwrap_or(&0.0) - dist[j].get(*k).unwrap_or(&0.0)).abs())
                 .sum::<f64>()
                 / 2.0;
-            println!("{:?}-{:?}: {tv:.2}", GENRES[i], GENRES[j]);
+            println!("{:?}-{:?}: {tv:.2}", hg[i], hg[j]);
             if tv < 0.3 {
-                bad.push(format!(
-                    "{:?}-{:?}: 分布が近い {tv:.2}",
-                    GENRES[i], GENRES[j]
-                ));
+                bad.push(format!("{:?}-{:?}: 分布が近い {tv:.2}", hg[i], hg[j]));
             }
         }
     }
@@ -1860,7 +1877,10 @@ fn peak_tensions_rules() {
 #[test]
 fn peak_tensions_share() {
     let mut bad = vec![];
-    for g in GENRES.into_iter().filter(|g| g.def().peak_tension >= 1.0) {
+    for g in heavy_genres()
+        .into_iter()
+        .filter(|g| g.def().peak_tension >= 1.0)
+    {
         let (mut ext, mut all, mut ct, mut strong) = (0, 0, 0, 0);
         let (mut mext, mut mall) = (0, 0);
         for seed in 1..=30 {
