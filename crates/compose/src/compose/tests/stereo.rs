@@ -1,7 +1,9 @@
 //! ステレオの広がりの回帰テスト (docs/sound_design.md「ステレオの広がり」)
 
 use super::common::*;
-use crate::compose::*;
+use crate::compose::internals::*;
+use crate::compose::public::*;
+use crate::score::{Placement, Score, SectionKind};
 
 // ---------------------------------------------------------------------------
 // ステレオの広がり (docs/sound_design.md「ステレオの広がり」)

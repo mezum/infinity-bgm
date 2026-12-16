@@ -3,7 +3,7 @@
 //! 入れていないジャンルは値を持たない (ダイジェストで出力不変を見る)
 
 use super::common::heavy_genres;
-use crate::compose::*;
+use crate::compose::public::*;
 use crate::score::{Score, SectionKind};
 use std::collections::BTreeMap;
 

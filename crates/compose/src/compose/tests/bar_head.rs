@@ -1,7 +1,8 @@
 //! 小節の頭の音の輪郭 (docs/bar_head_contour.md): 主題 (最初のドロップ・サビ・主題 A) の主旋律 `lead` の頭 8 小節の、各小節の頭の音の
 //! 上下の形が曲どうしで同じになりすぎない (「上・下・上・下」のジグザグに偏らない) こと、頂点 (最高音) の小節が 5〜7 小節目に
 //! 集まらないことを見る。主題と頭の音の取り出し・指標は計測のレポート (`reports/bar_head.rs`) と共通
-use crate::compose::*;
+use crate::compose::internals::*;
+use crate::compose::public::*;
 use crate::score::Scale;
 use std::collections::BTreeMap;
 

@@ -2,8 +2,8 @@
 
 use super::common::*;
 use super::sound::{LEAD_PHRASE, LeadFeats, lead_feats, one_score, traits};
-use crate::compose::sound::lead_layers::{Layer, Table, layer_track, norm, sig};
-use crate::compose::*;
+use crate::compose::internals::sound::lead_layers::{Layer, Table, layer_track, norm, sig};
+use crate::compose::public::*;
 use crate::score::{Follow, Placement, Pos, Score, Track};
 use std::collections::BTreeMap;
 

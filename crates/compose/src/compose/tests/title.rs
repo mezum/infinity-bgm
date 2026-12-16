@@ -1,6 +1,8 @@
 //! 曲名の回帰テスト
 
-use crate::compose::*;
+use crate::compose::internals::*;
+use crate::compose::public::*;
+use crate::score::Scale;
 use std::collections::BTreeSet;
 
 /// 連続再生の 1000 曲の曲名と、その集計 (曲名の重複率、最頻の単語の割合、レース系の単語を含む割合、型の数)

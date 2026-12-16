@@ -1,10 +1,15 @@
 //! 音作り (チェーン・プリセット・楽器系の音源・変わり目の FX・ジャンル固有の音色) の回帰テスト
 
 use super::common::*;
-use crate::compose::sound::REV_SWELL;
-use crate::compose::*;
+use crate::compose::internals::sound::REV_SWELL;
+use crate::compose::internals::*;
+use crate::compose::public::*;
+use crate::score::{
+    ChordBars, ChordProg, Clip, Curve, Follow, Instrument, NoteSeq, Placement, Pos, Score, Section,
+    SectionKind, TempoChange, Track,
+};
 use crate::synth::DRUM_VARS;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// 音作り: チェーンとオートメーションの参照が描画側で解決でき、役割どおりのチェーンが書かれている
 #[test]
@@ -319,21 +324,21 @@ pub(super) fn traits(x: &[f32]) -> (f64, f64, f64, f64, f64) {
 #[test]
 fn new_presets_level_matched() {
     let gain = |p: &str| match p {
-        "synth_poly_stab" => crate::compose::sound::POLY_STAB_GAIN,
-        "disco_synth_stab" => crate::compose::sound::SYNTH_STAB_GAIN,
-        "techno_perc_stab" => crate::compose::sound::PERC_STAB_GAIN,
-        "deep_chord_stab" => crate::compose::sound::CHORD_STAB_GAIN,
-        "dub_air_pad" => crate::compose::sound::AIR_PAD_GAIN,
-        "synth_saw_bass" => crate::compose::sound::SAW_BASS_GAIN,
-        "synth_poly_pad" => crate::compose::sound::POLY_PAD_GAIN,
-        "synth_square_lead" => crate::compose::sound::SQUARE_LEAD_GAIN,
-        "deep_string_pad" => crate::compose::sound::STRING_PAD_GAIN,
-        "techno_pulse_drone" => crate::compose::sound::PULSE_DRONE_GAIN,
-        "techno_fm_pluck" => crate::compose::sound::FM_PLUCK_GAIN,
-        "dub_bell_keys" => crate::compose::sound::BELL_KEYS_GAIN,
-        "psy_acid" => crate::compose::sound::PSY_ACID_GAIN,
-        "psy_bass" => crate::compose::sound::PSY_ROLL_GAIN,
-        "psy_fm" => crate::compose::sound::PSY_FM_ARP_GAIN,
+        "synth_poly_stab" => crate::compose::internals::sound::POLY_STAB_GAIN,
+        "disco_synth_stab" => crate::compose::internals::sound::SYNTH_STAB_GAIN,
+        "techno_perc_stab" => crate::compose::internals::sound::PERC_STAB_GAIN,
+        "deep_chord_stab" => crate::compose::internals::sound::CHORD_STAB_GAIN,
+        "dub_air_pad" => crate::compose::internals::sound::AIR_PAD_GAIN,
+        "synth_saw_bass" => crate::compose::internals::sound::SAW_BASS_GAIN,
+        "synth_poly_pad" => crate::compose::internals::sound::POLY_PAD_GAIN,
+        "synth_square_lead" => crate::compose::internals::sound::SQUARE_LEAD_GAIN,
+        "deep_string_pad" => crate::compose::internals::sound::STRING_PAD_GAIN,
+        "techno_pulse_drone" => crate::compose::internals::sound::PULSE_DRONE_GAIN,
+        "techno_fm_pluck" => crate::compose::internals::sound::FM_PLUCK_GAIN,
+        "dub_bell_keys" => crate::compose::internals::sound::BELL_KEYS_GAIN,
+        "psy_acid" => crate::compose::internals::sound::PSY_ACID_GAIN,
+        "psy_bass" => crate::compose::internals::sound::PSY_ROLL_GAIN,
+        "psy_fm" => crate::compose::internals::sound::PSY_FM_ARP_GAIN,
         _ => unreachable!(),
     };
     let mut bad = vec![];
@@ -356,7 +361,7 @@ fn new_presets_level_matched() {
 pub(super) fn shape_phrase(
     track: &str,
     preset: crate::synth::Preset,
-    shape: Option<&crate::compose::sound::uppers::Shape>,
+    shape: Option<&crate::compose::internals::sound::uppers::Shape>,
 ) -> Vec<f32> {
     let o = if matches!(track, "bass" | "sub") {
         ",,"
@@ -378,7 +383,7 @@ pub(super) fn shape_phrase(
 /// 型の音量の倍率を掛けると同じフレーズのソロの RMS が元の音 (素) と ±1.5 dB 以内 (曲ごとに型が替わっても音量が揃う)
 #[test]
 fn upper_shapes_sane() {
-    use crate::compose::sound::uppers::TABLE;
+    use crate::compose::internals::sound::uppers::TABLE;
     let bad: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = TABLE
             .iter()
@@ -2165,8 +2170,8 @@ pub(super) fn track_feats(s: &Score, names: &[&str]) -> Option<LeadFeats> {
             .iter()
             .find(|c| {
                 c.param.is_none()
-                    && !crate::compose::stats::is_under(&c.clip)
-                    && !crate::compose::stats::is_harm(&c.clip)
+                    && !crate::compose::internals::stats::is_under(&c.clip)
+                    && !crate::compose::internals::stats::is_harm(&c.clip)
             })
             .map_or(0, |c| c.octave)
     };
@@ -2298,7 +2303,7 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
     let ar = attack_of(&track_riff(&s, "riff", true).unwrap());
     println!(
         "seed {seed} {:?} {:?} {:?}: 密度 {:.0} / {:.0}、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
-        crate::compose::sound::lead_layers::sig(
+        crate::compose::internals::sound::lead_layers::sig(
             &s.tracks.iter().find(|t| t.name == "lead").unwrap().inst
         ),
         synth_name(&s, "riff"),
@@ -2392,7 +2397,7 @@ pub(super) const BAL_FRAME: usize = 480;
 pub(super) const BAL_EDGES: [f64; 4] = [200.0, 500.0, 1000.0, 5000.0];
 /// 主役の候補 (この順に、セクションの半分以上の小節でノートがあるトラックを主役とみなす) と、主旋律の層
 /// (`sound::lead_layers`。ドロップ / サビの lead と同じ音符)。曲の指紋 (`fingerprint`) と同じ並び
-pub(super) use crate::compose::fingerprint::{LEAD_LAYERS, MAIN_ORDER};
+pub(super) use crate::compose::internals::fingerprint::{LEAD_LAYERS, MAIN_ORDER};
 /// 主旋律と同じ旋律を重ねるレイヤー (伴奏にもマスキングにも数えず、主役との差だけ見る)
 pub(super) const LAYERS: &[&str] = &[
     "lead2",
@@ -2980,7 +2985,7 @@ pub(super) fn step_use(s: &crate::score::Score) -> StepUse {
     use crate::score::{Instrument, SectionKind};
     use crate::synth::ModSrc;
     // 掛ける区間: ドロップと、曲の後半に始まるビルド (拍)。後半はアウトロの終わりまでで数える (後ろの終わりの小節を除く)
-    let bars = s.bars - crate::compose::ending::TAIL;
+    let bars = s.bars - crate::compose::internals::ending::TAIL;
     let spans: Vec<(f64, f64)> = s
         .sections
         .iter()

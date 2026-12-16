@@ -1,8 +1,10 @@
 //! メロディ・リズム・ベースの回帰テスト
 
 use super::common::*;
-use crate::compose::*;
-use std::collections::BTreeSet;
+use crate::compose::internals::*;
+use crate::compose::public::*;
+use crate::score::SectionKind;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// メロディの品質指標 (docs/genres.md 7.4 と docs/melody.md 5 章の目安)
 #[test]
@@ -390,7 +392,7 @@ fn pre_chorus_melody() {
 /// 全ジャンルの 300 曲と修正前に食い違った曲で、直前の 2 小節の主旋律の有無とロールの有無が一致する
 #[test]
 fn build_roll_after_away_return() {
-    use crate::compose::harmony::ModKind;
+    use crate::compose::internals::harmony::ModKind;
     let (mut n, mut bad) = (0, vec![]);
     // 修正前に食い違った曲 (5000 seed の走査で見つけたもの) + 全ジャンルの 300 曲
     let known = [
@@ -1091,7 +1093,7 @@ fn harmony_beat_aligned() {
 /// アプローチノートの行き先: 臨時記号 (後置の # / b) 付きのルートは None
 #[test]
 fn bass_root_degree() {
-    use crate::compose::rhythm::root_degree;
+    use crate::compose::internals::rhythm::root_degree;
     assert_eq!(root_degree("5"), Some(5));
     assert_eq!(root_degree("4(sus4)"), Some(4));
     assert_eq!(root_degree("6b(maj)"), None);

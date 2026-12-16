@@ -1,6 +1,7 @@
 //! 連続再生の選び直し ([`Endless`]、docs/variety.md 10 章) の回帰テストと、その模擬 (描画なしで曲順だけ回す)
 
-use crate::compose::*;
+use crate::compose::public::*;
+use crate::score::Score;
 use std::time::Instant;
 
 /// 連続再生の模擬の結果
@@ -57,7 +58,8 @@ pub(super) fn recent_rate(fps: &[Fingerprint], key: impl Fn(&Fingerprint) -> &st
 fn drums_rate(fps: &[Fingerprint]) -> f64 {
     let hit = (1..fps.len())
         .filter(|&i| {
-            let n = crate::compose::fingerprint::drums_recent(fps[i].genre).min(REROLL_RECENT);
+            let n = crate::compose::internals::fingerprint::drums_recent(fps[i].genre)
+                .min(REROLL_RECENT);
             fps[i.saturating_sub(n)..i]
                 .iter()
                 .any(|r| r.drums == fps[i].drums)

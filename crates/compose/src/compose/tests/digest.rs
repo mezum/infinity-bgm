@@ -2,7 +2,7 @@
 //! トラック名ごと) のハッシュを `digest/<ジャンル>.txt` と比べる。変更が「どのジャンルのどのパートを変えたか」が作曲だけで分かる。
 //! 譜面を変える変更では `IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest` で書き直してコミットする
 
-use crate::compose::*;
+use crate::compose::public::*;
 use std::collections::BTreeMap;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/compose/tests/digest");

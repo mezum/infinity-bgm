@@ -1,7 +1,7 @@
 //! 曲全体を描画するステレオの広がりのテスト (stereo.rs から移した)
 
 use super::super::common::*;
-use crate::compose::*;
+use crate::compose::public::*;
 
 /// ステレオの広がりの回帰 (各ジャンル 1 曲): 広がり (Side / Mid) が一定以上、モノラルにしたときの RMS の低下が
 /// 1.5 dB 以内、150 Hz 以下の L/R 相関 0.9 以上、L/R の RMS の差が曲全体で ±1 dB・セクション単位で ±2.5 dB 以内。

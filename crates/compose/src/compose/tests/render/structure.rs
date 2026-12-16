@@ -2,7 +2,9 @@
 
 use super::super::common::*;
 use super::super::structure::*;
-use crate::compose::*;
+use crate::compose::internals::*;
+use crate::compose::public::*;
+use crate::score::{Clip, Curve, Pos};
 use std::collections::BTreeSet;
 
 /// ドロップ前のギャップ (form.rs の `gaps`)。ギャップの直前の 1 拍の音量 (pre) に対して:

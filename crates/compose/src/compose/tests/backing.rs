@@ -2,9 +2,9 @@
 //! `tests/genre/<名前>.rs` と既存の和声・音量の検査が見る。ここでは全部の機能を入れた試験用の定義を既存のジャンルに
 //! 足して作曲する
 
-use crate::compose::backing::*;
-use crate::compose::stats;
-use crate::compose::*;
+use crate::compose::internals::backing::*;
+use crate::compose::internals::stats;
+use crate::compose::public::*;
 use crate::score::{Clip, Curve, NoteSeq, Pos, Score, Token};
 use std::collections::BTreeSet;
 

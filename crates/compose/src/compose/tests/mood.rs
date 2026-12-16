@@ -1,7 +1,10 @@
 //! 「暗さ・奇抜さ」の上限と明るさの設定 (`--mood`) の回帰テスト (docs/metrics.md)
 
 use super::common::*;
-use crate::compose::*;
+use crate::compose::internals::*;
+use crate::compose::public::*;
+use crate::score::Score;
+use std::collections::BTreeMap;
 
 /// 聴いて問題になった「暗さ・奇抜さ」の上限 (docs/metrics.md の対応表)。dim の場所と数・sus の数と続く長さ・
 /// 非ダイアトニック全体の割合 (`dim_and_sus_places`)、セクションの長さ (`sections_on_eight_bar_grid`)、

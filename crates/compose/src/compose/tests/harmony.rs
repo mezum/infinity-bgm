@@ -1,8 +1,10 @@
 //! 和声 (転調・借用和音・dim / sus・ビルドの進行) の回帰テスト
 
 use super::common::*;
-use crate::compose::*;
-use std::collections::BTreeSet;
+use crate::compose::internals::*;
+use crate::compose::public::*;
+use crate::score::{Follow, Scale, Score, SectionKind};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// 転調の手法・借用和音の種類がシードとジャンルで複数出て、その箇所で各パートの音がコードとぶつからない
 /// (同時に鳴る持続音どうしの半音の衝突の割合。彩りの小節が全体より極端に多くない)
@@ -360,7 +362,7 @@ fn modulation_keeps_bass_to_the_end() {
 /// 曲の終わりのキーは上げる転調の後のキー (無ければ曲頭のキー)
 #[test]
 fn modulation_kinds_and_rates() {
-    use crate::compose::harmony::ModKind;
+    use crate::compose::internals::harmony::ModKind;
     use std::collections::BTreeMap;
     let n = 200;
     let mut bad = vec![];
@@ -459,7 +461,7 @@ fn modulation_kinds_and_rates() {
 /// 暗い側なら下へ、明るい側なら上へだけ行く
 #[test]
 fn away_modulation_in_scale_and_end_key() {
-    use crate::compose::harmony::ModKind;
+    use crate::compose::internals::harmony::ModKind;
     let mut bad = vec![];
     let mut n = 0;
     let genres = [

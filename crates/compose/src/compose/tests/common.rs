@@ -1,6 +1,8 @@
 //! 複数の領域のテスト・レポートで使う補助: シード、帯域の計測 (`measure`)、1 トラックの描画、「暗さ・奇抜さ」の指標 (`mood`)
 
-use crate::compose::*;
+use crate::compose::internals::*;
+use crate::compose::public::*;
+use crate::score::{Score, SectionKind};
 use std::collections::BTreeSet;
 
 pub(super) const SEEDS: [u64; 5] = [1, 2, 3, 42, 20261210];

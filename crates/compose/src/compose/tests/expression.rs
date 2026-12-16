@@ -1,8 +1,9 @@
 //! 強弱とフィルタの動き (docs/sound_design.md「強弱とフィルタの動き」) の回帰テストと計測の補助
 
 use super::common::heavy_genres;
-use crate::compose::*;
-use crate::score::{Instrument, Token};
+use crate::compose::internals::*;
+use crate::compose::public::*;
+use crate::score::{Instrument, Score, Token};
 use crate::synth::{FilterMode, ModDst, ModSrc};
 
 /// 展開した 1 音 (拍、ベロシティ)

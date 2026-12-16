@@ -2,14 +2,15 @@
 
 use super::super::common::*;
 use super::super::sound::*;
-use crate::compose::*;
+use crate::compose::internals::*;
+use crate::compose::public::*;
 
 /// エフェクトのチェーンの型 (`sound::chains`) をすべて 1 回ずつ、チップチューン以外の全ジャンルの seed 1 の曲の上物の
 /// 全トラックに当てて、最初のドロップ相当 (drop / sabi / theme A。`lead_stands_out` と同じ) の終わりまで描画: 描画側で解決でき、
 /// NaN なし・RMS が元の曲の同じ区間 ±1 dB・モノラル化 -1.5 dB 以内 (peak はマスターのリミッタで常に天井以下なので見ない)
 #[test]
 fn chain_types_sane() {
-    use crate::compose::sound::chains::{KINDS, force};
+    use crate::compose::internals::sound::chains::{KINDS, force};
     let jobs: Vec<(Genre, Option<usize>)> = heavy_genres()
         .into_iter()
         .filter(|&g| g != Genre::Chiptune)

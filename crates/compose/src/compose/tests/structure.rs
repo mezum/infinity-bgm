@@ -1,8 +1,9 @@
 //! 構成・セクション・DJ の繋ぎに関わる作曲の回帰テスト (YAML 往復、テンポ、4 / 8 小節グリッド、構成の種類と長さ、イントロ / アウトロ / セットアップ、エネルギーカーブ、前の曲に合わせた作曲)
 
 use super::common::*;
-use crate::compose::*;
-use crate::score::Token;
+use crate::compose::internals::*;
+use crate::compose::public::*;
+use crate::score::{Clip, Follow, KeyChange, Placement, Pos, Score, SectionKind, Token, Track};
 use std::collections::BTreeSet;
 
 /// アウトロの小節数が 4 の倍数で、曲はその後ろに終わりの小節 (`ending::TAIL`) だけ続き、終わりの合図 (クラッシュの

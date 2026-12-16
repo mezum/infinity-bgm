@@ -4863,5 +4863,39 @@ impl Builder {
     }
 }
 
+/// 公開の面 (lib.rs が `pub use compose::*` で出すもの) の写し。全ジャンル共通の検査はここと [`internals`] だけから引く
+/// (crate の中では `crate::*` や `crate::compose::*` から `pub(crate)` も非公開の部品も見えてしまうため、公開の項目だけを並べた)。
+/// 段 3 で検査の crate に移すときに `ibgm_compose::*` に置き換えて消す。公開の項目を足して検査で使うときは、ここにも足す
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) mod public {
+    pub(crate) use super::{
+        After, Brightness, ChordColors, Clashes, Climax, Endless, Fingerprint, GENRE_CAP,
+        GENRE_SPAN, GENRES, Genre, GenreDef, GenreId, Group, LINE_TRACKS, Link, MELODY_TRACKS,
+        MOODS, MelodyStats, Nct, NctKind, OVERLAP_STEP, Options, OutKind, OutNote, REROLL_RECENT,
+        REROLL_TRIES, TOO_SIMILAR, analyze, bar_masks, bpm_range, brightness, chord_colors,
+        chord_follow_tracks, chord_mono_outs, chromatic_rubs, clashes, class_offset, climax,
+        color_places, endless, find_genre, foreshadow_lead, generate, genre_errors, genre_label,
+        genre_names, genres, genres_by_group, kick_beats, load_genres, mode_brightness, mood_label,
+        nct, next_genre, parse_genre, parse_mood, rubs, scale_outs, sus_places,
+    };
+}
+
+/// 全ジャンル共通の検査 (`tests/*.rs`・`tests/render/*.rs`) が使う、公開していない部品 (docs/compose_split_plan.md 段 2)。
+/// 検査は公開の面 ([`public`]) とここだけから引く。非公開の関数もあるので `pub(super)` (compose とその下の tests から見える)。
+/// crate を分けるとき (段 3) に `#[doc(hidden)] pub mod internals` にし、ここの部品を `pub` にする
+#[cfg(test)]
+pub(crate) mod internals {
+    pub(super) use super::Part::{self, *};
+    pub(super) use super::{
+        BAR, Family, HOLD_EDGE, Harm, Rng, S16, Sec, beat_of, climb_last_drop, compose_melody,
+        mixed_seed, plan_for,
+    };
+    pub(super) use super::{
+        backing, ending, fingerprint, form, grid, harmony, melody, rhythm, sound, stats, title,
+        transition,
+    };
+}
+
 #[cfg(test)]
 mod tests;
