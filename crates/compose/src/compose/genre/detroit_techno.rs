@@ -335,7 +335,8 @@ pub(crate) static DETROIT: Style = Style {
     pickup: 0.85,
     pickup_unit: 2,
     pickup_lens: &[(2, 0.5), (4, 0.5)],
-    pickup_mid: 0.2,
+    // 主題を前半から外すドロップ (`mixed`) では 9 小節目の入りに弱起が付く
+    pickup_mid: 0.5,
     contours: &[Contour::Wave, Contour::Arch, Contour::Wave],
     climax: (0.5, 0.85),
     forms: &[
@@ -707,7 +708,8 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.sweep("chords", "filter.cutoff", a + half, n - half, 600.0, 1500.0);
 }
 
-/// ドロップ: スタブとストリングスのパッドは頭から。アルペジオは後半から (最後のドロップは頭から) (`Hooks::drop`)
+/// ドロップ: スタブとストリングスのパッドは頭から。アルペジオは後半から (最後のドロップは頭から、主題を前半から外すドロップは
+/// 主題と一緒に後半から) (`Hooks::drop`)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     let k = &p.kit;
     let (a, n, e) = (s.at, s.bars, s.end());
@@ -723,6 +725,8 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     b.hold("pad", "filter.cutoff", a, 2400.0);
     let ca = if last {
         a
+    } else if bare_drops(p).iter().any(|x| x.0 == a) {
+        a + half
     } else {
         cb.map_or(a + half, |c| c.min(a + half))
     };
@@ -730,21 +734,27 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     b.sweep("arp", "filter.cutoff", ca, e - ca, 1200.0, 4000.0);
 }
 
-/// ドロップの頭は和音のリフ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、主題 (`lead`) を
-/// 前半 8 小節から外して後半から足し、オクターブ上の `lead2` は外す (ドロップの頭は 7 度・9 度のスタブとストリングスのパッド・ベース・
-/// リズム)。最後のドロップ (とダブルドロップ) は頭から主題が揃う。tech-house の `drop_hook`・minimal-techno の `drop_loop` と同じ規則。
-/// docs/genres/detroit-techno.md 10 章
-fn mixed(b: &mut Builder, p: &Plan) {
+/// 主題を前半から外すドロップ (始まり, 終わり): 最後でなく、すぐ後にドロップが続かないもの (フェイクを除く。ダブルドロップの前を
+/// 外すと続けて作った主題の頭が浮く)
+fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
     let drops: Vec<&Sec> = p
         .secs
         .iter()
         .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
         .collect();
-    let bare: Vec<(u32, u32)> = drops
+    drops
         .windows(2)
         .filter(|w| w[0].end() != w[1].at)
         .map(|w| (w[0].at, w[0].end()))
-        .collect();
+        .collect()
+}
+
+/// ドロップの頭は和音のリフ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、主題 (`lead`) を
+/// 前半 8 小節から外して後半から足し、オクターブ上の `lead2` は外す (ドロップの頭は 7 度・9 度のスタブとストリングスのパッド・ベース・
+/// リズム)。最後のドロップ (とダブルドロップ) は頭から主題が揃う。tech-house の `drop_hook`・minimal-techno の `drop_loop` と同じ規則。
+/// docs/genres/detroit-techno.md 10 章
+fn mixed(b: &mut Builder, p: &Plan) {
+    let bare = bare_drops(p);
     for t in b
         .tracks
         .iter_mut()

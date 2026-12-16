@@ -87,8 +87,9 @@ pub(crate) fn minimal_mean(g: Genre, n: u64) -> Minimal {
 }
 
 /// ミニマルテクノの形 (20 曲、docs/genres/minimal-techno.md): 124〜130 BPM、2:00〜5:00、転調しない、同じ seed で同じ譜面、
-/// 和音の 1 発の音の数の平均は 2.1 以下 (1 音・空虚 5 度。sus などで 3 音になる和音が少しある)。同じ seed の peaktime・detroit-techno・tech-house と比べて (20 曲の平均): ドロップで鳴るトラックの数・
-/// 1 小節あたりの発音数・和音の音の数・山と谷の編成の差がどれよりも小さい
+/// 和音の 1 発の音の数の平均は 2.1 以下 (1 音・空虚 5 度。sus などで 3 音になる和音が少しある)。同じ seed の peaktime・tech-house と比べて (20 曲の平均): ドロップで鳴るトラックの数・
+/// 1 小節あたりの発音数・和音の音の数・山と谷の編成の差がどれよりも小さい。detroit-techno はドロップの頭で主題を休ませるようになり
+/// (docs/genres/detroit-techno.md 10 章) トラックの数の差が 1 を切るので、ここでは比べない (要素の数は `minimal_techno_source` で比べる)
 #[test]
 fn minimal_techno_shape() {
     let mut bad = vec![];
@@ -116,7 +117,7 @@ fn minimal_techno_shape() {
     }
     let me = minimal_mean(Genre::MinimalTechno, n);
     println!("minimal-techno {me:?} (山と谷の差 {:.2})", me.rise());
-    for g in [Genre::PeakTime, Genre::DetroitTechno, Genre::TechHouse] {
+    for g in [Genre::PeakTime, Genre::TechHouse] {
         let o = minimal_mean(g, n);
         println!("{} {o:?} (山と谷の差 {:.2})", g.def().id, o.rise());
         if me.drop_tracks >= o.drop_tracks - 1.0
