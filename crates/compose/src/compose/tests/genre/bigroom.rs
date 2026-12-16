@@ -6,8 +6,9 @@ use super::Limits;
 use crate::compose::*;
 
 pub(super) const LIMITS: Limits = Limits {
-    // big room は短調が主 (docs/genres.md 3.1。2026-12-14 に長調 5.5 割 → 2.5 割)
-    minor_max: 0.85,
+    // big room は短調 (自然短音階・フリギア) が 9 割以上 (2026-12-16 のユーザーの回答で長調を 1 割未満に。docs/genres/big-room.md 2.6。
+    // `bigroom_spec` が 200 曲で長調系 3〜10 % 未満を見る)
+    minor_max: 0.97,
     // キックのキレ: 控えめ (big room は主音の聞こえる長い尾が型。`bigroom_sound` が 450 ms 以上を見る): -2.5 → -2.6、-13.5 → -12.4、520 → 470
     kick: Some((-2.1, -12.9, 560.0)),
     ..Limits::DEFAULT
@@ -202,6 +203,7 @@ fn bigroom_source() {
 /// - ビルドの最後: ビルドからドロップへの境界 (キメを除く) の 9 割以上で、ドロップの直前の 1 拍 (ギャップがあればその直前の 1 拍) に
 ///   クラップが 1 発鳴り、その小節でクラップのリバーブの大きさを 0.85 以上にする。ギャップは 2 拍まで
 /// - ライド: フェイクを除く 16 小節以上のドロップの後半 8 小節に 8 分のライドがあり、前半には無い
+/// - 旋法 (200 曲の計画): 長調系 (短 3 度でない旋法) は 5〜10 % 未満、フリギアは 2 割以上
 /// - 1 回目のドロップ: フェイクを除く 1 回目のドロップが最後でなく、すぐ後にドロップが続かなければ、まるごとモチーフだけ
 ///   (どの小節にもモチーフがあり、主題 `lead` の音は無い)。主題は後のドロップで鳴る
 #[test]
@@ -297,6 +299,16 @@ fn bigroom_spec() {
                 bad.push(format!("{seed} {}: 前半にライド", x.name));
             }
         }
+    }
+    let (mut major, mut phr) = (0, 0);
+    for seed in 1..=200 {
+        let sc = plan_for(Genre::Bigroom.def(), seed, &Options::default()).scale;
+        major += (sc.semis(2) != 3) as u32;
+        phr += (sc == crate::score::Scale::Phrygian) as u32;
+    }
+    println!("200 曲の長調系 {major}、フリギア {phr}");
+    if !(10..20).contains(&major) || phr < 40 {
+        bad.push(format!("旋法: 長調系 {major} / 200、フリギア {phr}"));
     }
     println!("ビルドの最後のクラップ {hits} / {edges}");
     if hits * 10 < edges * 9 {

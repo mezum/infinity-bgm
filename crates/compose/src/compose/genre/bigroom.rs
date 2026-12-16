@@ -31,8 +31,13 @@ pub(super) const DEF: GenreDef = GenreDef {
     seed_salt: 3,
     bpm: (126.0, 132.0),
     family: Family::Dance,
-    // big room は短調が主 (docs/genres.md 3.1)
-    scales: &[(Scale::Minor, 0.75), (Scale::Major, 0.25)],
+    // 短調 (自然短音階) とフリギアが 9 割以上、長調は 1 割未満 (ユーザーの回答。docs/genres/big-room.md 2.6。
+    // 短調とフリギアの比は憶測)
+    scales: &[
+        (Scale::Minor, 0.67),
+        (Scale::Phrygian, 0.3),
+        (Scale::Major, 0.03),
+    ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
     // ドロップを削った分 (コード・パッド・アルペジオ) の平均 −0.35 dB を戻す
     master_volume: 1.2,
@@ -137,9 +142,10 @@ pub(super) const DEF: GenreDef = GenreDef {
         // big room: ドロップの頭まで和音を動かさない (ペダル・1 和音) か、ドロップのループをそのまま・短くして使う
         builds: &[
             ("rising", 0.15),
-            ("tonic pedal", 0.12),
+            // 属音のペダル (dominant pedal、0.08) は主音のペダルへ寄せた: フリギアでは v が減三和音で ♭III に替わり、
+            // IV/5 のペダルの次でベースが動いてしまう (`inversions_smooth_the_bass`。docs/genres/big-room.md 2.6)
+            ("tonic pedal", 0.2),
             ("hold", 0.12),
-            ("dominant pedal", 0.08),
             ("drop loop", 0.15),
             ("short loop", 0.15),
             ("accel", 0.08),
@@ -173,7 +179,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("1 | 1 | 1 | 4", "1 | 1 | 4 5 | 1"),
             ("1 | 3 | 6 | 4", "1 | 3 | 4 5 | 1"),
         ],
-        phrygian: None,
+        // フリギアも短調と同じ進行 (♭II の和音は使わない。主音とオクターブのモチーフ・主音のサブと半音でぶつかるため。
+        // フリギアの色は旋律の ♭2 で出す。docs/genres/big-room.md 2.6)
+        phrygian: Some(MINOR_PROGS),
         mixolydian: None,
         sub_minor: (&[], &[]),
         sub_major: (&[], &[]),
