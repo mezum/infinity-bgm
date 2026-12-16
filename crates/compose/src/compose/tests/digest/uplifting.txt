@@ -32,7 +32,7 @@ rev_crash 2614acda7de611cc
 rev_kick 8757103cdf8ef8f3
 riser abdc9d7175a49483
 riser_short b9bd193cf8fea8b7
-shaker 34efd7012f8d4fca
+shaker 2f896d3eb7de376b
 snare bcc352ecaf261b5a
 str 0f2b76d898e74757
 sub 7f12f5d98ab5bd79

@@ -346,7 +346,7 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
 }
 
 /// 16 + 16 小節の山 (`Hooks::arranged`): 続けて鳴るドロップの 1 つ目 (前半 16 小節) はパーカッションを外して主旋律とベースで
-/// 押し、2 つ目 (17 小節目から) の頭からパーカッションとシェイカーを足して最高潮にする (ユーザーの仕様。docs/genres/uplifting.md
+/// 押し、2 つ目 (17 小節目から) の頭からパーカッションを、主旋律の最高音のブロックからシェイカーを足して最高潮にする (ユーザーの仕様。docs/genres/uplifting.md
 /// 12 章)。共通の編曲はドロップごとに後半 8 小節からパーカッションを置くので、そのままでは 9〜16・25〜32 小節に鳴って 17 小節目で消える
 fn arranged(b: &mut Builder, p: &Plan) {
     let pairs: Vec<(u32, u32, u32)> = p
@@ -368,7 +368,10 @@ fn arranged(b: &mut Builder, p: &Plan) {
         t.clips
             .retain(|c| c.param.is_some() || !(a..e).contains(&c.at.bar));
         b.put("perc", &clip, m, e - m);
-        b.put("shaker", "shaker", m, e - m);
+        // シェイカーは 2 つ目の主旋律の最高音の 8 小節ブロックから (共通の編曲がパーカッションを置く位置と同じ規則。山の頂点を
+        // いちばん厚くする。`climax_alignment`)
+        let c = p.peaks.get(&m).map_or(m, |&c| m + (c - m) / 8 * 8);
+        b.put("shaker", "shaker", c, e - c);
     }
 }
 

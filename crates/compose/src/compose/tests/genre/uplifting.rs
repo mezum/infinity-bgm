@@ -332,8 +332,8 @@ fn uplifting_source() {
         Genre::TechHouse,
     ];
     let mut sums = vec![];
-    // (16 + 16 小節の山の曲, そのうち 17 小節目から打楽器が足される曲)
-    let mut double = (0u32, 0u32);
+    // (16 + 16 小節の山の曲, そのうち 17 小節目から打楽器が足される曲, シェイカーも 17 小節目からの曲)
+    let mut double = (0u32, 0u32, 0u32);
     for g in gs {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
@@ -343,7 +343,7 @@ fn uplifting_source() {
             *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
             let x = src_metrics(&s);
             if g == Genre::Uplifting {
-                // 16 + 16 小節の山: 続けて鳴るドロップ。1 つ目はパーカッション (perc・shaker) 無し、2 つ目は頭から全小節
+                // 16 + 16 小節の山: 続けて鳴るドロップ。1 つ目はパーカッション (perc・shaker) 無し、2 つ目は perc が頭から、shaker も鳴る
                 use crate::score::SectionKind;
                 let bars = |t: &str, a: u32, e: u32| -> std::collections::BTreeSet<u32> {
                     stats::expand(&s, t)
@@ -360,10 +360,12 @@ fn uplifting_source() {
                     let (a, m, e) = (w[0].at, w[1].at, w[1].at + w[1].bars);
                     double.0 += 1;
                     let first = bars("perc", a, m).len() + bars("shaker", a, m).len();
-                    // ハーフの区間 (ギャップ・キメ) の抜けを許して 4 分の 3 以上
-                    let second =
-                        ["perc", "shaker"].map(|t| bars(t, m, e).len() as u32 * 4 >= (e - m) * 3);
-                    double.1 += (first == 0 && second == [true, true]) as u32;
+                    // パーカッションは後半の頭から (ギャップ・キメの抜けを許して 4 分の 3 以上)、シェイカーは後半の主旋律の
+                    // 最高音のブロックから
+                    let perc = bars("perc", m, e).len() as u32 * 4 >= (e - m) * 3;
+                    let shaker = !bars("shaker", m, e).is_empty();
+                    double.1 += (first == 0 && perc && shaker) as u32;
+                    double.2 += bars("shaker", m, e).contains(&m) as u32;
                 }
             }
             for (a, b) in [
@@ -437,8 +439,8 @@ fn uplifting_source() {
         ),
     ];
     println!(
-        "16 + 16 小節の山 {}/{n} 曲、17 小節目から打楽器 {}",
-        double.0, double.1
+        "16 + 16 小節の山 {}/{n} 曲、17 小節目から打楽器 {} (シェイカーも 17 小節目から {})",
+        double.0, double.1, double.2
     );
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {sums:?}");
