@@ -1,6 +1,6 @@
 (head) 74e0cc2947fac641
 (master) 5d9b61ca29592c6c
-arp 55995a4fef014d79
+arp 6ce8839e41e143f5
 bass 03c6d4ef64ac58cb
 chime_down d725b2410dc38979
 chords e639fdf645468d0f
@@ -12,7 +12,7 @@ impact 2b55540478483156
 keys 4358b28cdb42875e
 kick def21ebb9f1866af
 kick_sc 572f39939b8ad38f
-lead 1fff98134a30cbcf
+lead a091bf3026f1996b
 lead2 986a10ce2bc43f0a
 lead_click f2b0df1d03803751
 lead_dbl c30fcbf46a07e5cd

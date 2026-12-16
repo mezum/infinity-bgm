@@ -389,6 +389,9 @@ pub(crate) const KEYS_BELL_GAIN: f32 = 1.0;
 /// 主のシーケンスのカットオフを開閉する範囲 (Hz。ヴァースで開いていき、ドロップで開いたまま揺らす)
 const SEQ_LO: f32 = 350.0;
 const SEQ_HI: f32 = 2400.0;
+/// 主のシーケンス・主題のディレイの帰還 (山で上げる値の元)
+const ARP_FB: f32 = 0.4;
+const LEAD_FB: f32 = 0.4;
 
 /// ヴァース: 暗いパッドを敷き、主のシーケンスのフィルタを開いていく。副のシーケンス (掛け合い) は後半から
 /// (8 小節のヴァースは置かない)
@@ -409,11 +412,26 @@ pub(crate) fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
 pub(crate) fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let (a, n, e) = (s.at, s.bars, s.end());
     b.put("arp", p.kit.arp, a, n);
+    // 山ごとに同じ旋律を深める (docs/genres/psytrance.md 2 章): 何個目の山かで、主のシーケンスの開きの上限と、主のシーケンスと
+    // 主題のディレイの帰還を上げる (値は憶測)。次のセクションで元の帰還に戻す
+    let nth = p
+        .secs
+        .iter()
+        .filter(|x| x.part == Part::Drop && x.var != crate::compose::form::Var::Fake && x.at < a)
+        .count()
+        .min(3) as f32;
+    let hi = SEQ_HI * (1.1 + 0.3 * nth);
     let mut k = a;
     while k < e {
         let m = (e - k).min(8);
-        b.sweep("arp", "filter.cutoff", k, m, SEQ_LO * 1.5, SEQ_HI * 1.3);
+        b.sweep("arp", "filter.cutoff", k, m, SEQ_LO * 1.5, hi);
         k += m;
+    }
+    for (t, fb) in [("arp", ARP_FB), ("lead", LEAD_FB)] {
+        b.hold(t, "fx.delay.feedback", a, fb + 0.08 * nth);
+        if e <= p.bars {
+            b.hold(t, "fx.delay.feedback", e, fb);
+        }
     }
     let last = p
         .secs
@@ -558,7 +576,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 mid2_freq: 3500.0
             }),
             sidechain(4.0, 4.0, 2.0, 120.0),
-            delay(dt, 0.4, 0.2, 400.0),
+            delay(dt, ARP_FB, 0.2, 400.0),
         ],
         (Follow::Chord, 0),
     );
@@ -627,7 +645,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         vec![
             presence(220.0),
             sidechain(3.0, 3.0, 5.0, 150.0),
-            delay(dt, 0.4, 0.22, 400.0),
+            delay(dt, LEAD_FB, 0.22, 400.0),
             hall(0.16),
         ],
         (Follow::None, lo),
