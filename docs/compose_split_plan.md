@@ -475,8 +475,8 @@ SDK のプリミティブと std の追記だけの決まり)、**WASM 化 = 段
 | 段 | 中身 | 大きさ | ほかの担当を止める切れ目 |
 |---|---|---|---|
 | 0 | **作曲だけの検査も `IBGM_GENRES` で絞れるようにする** (済み、5.1。前は描画だけ。3.2 の見積りで一番効く)。release の増分ビルドは効果を測ってから (3.1 で未了。sccache と併用できない) | 小 | 不要 |
-| 1 | 逆向きの参照を切る (1.4 の 3 か所: ユーロビートの定数・`ThemeDef::DEFAULT` の `SYNTHWAVE`・`EURO_SABI_VOL`)。ジャンルどうしの借りの定数 (peak-time の音量の倍率ほか) を共通の音色の表へ。説明文 `genre_blurb` を `GenreDef::blurb` へ | 小 (100〜200 行の移動) | 不要 (触るジャンルのファイルが 10 個ほど。行単位の衝突は小さい) |
-| 2 | 共通の検査が使う内部を `internals` に集める (`pub(crate)` のまま、検査は `internals::*` から引く形に書き換える) | 中 (検査のファイルの `use` の書き換え) | 不要 (検査のファイルだけ) |
+| 1 | (済み、5.2) 逆向きの参照を切る (1.4 の 3 か所: ユーロビートの定数・`ThemeDef::DEFAULT` の `SYNTHWAVE`・`EURO_SABI_VOL`)。ジャンルどうしの借りの定数 (peak-time の音量の倍率ほか) を共通の音色の表へ。説明文 `genre_blurb` を `GenreDef::blurb` へ | 小 (100〜200 行の移動) | 不要 (触るジャンルのファイルが 10 個ほど。行単位の衝突は小さい) |
+| 2 | (済み、5.2) 共通の検査が使う内部を `internals` に集める (`pub(crate)` のまま、検査は `internals::*` から引く形に書き換える) | 中 (検査のファイルの `use` の書き換え) | 不要 (検査のファイルだけ) |
 | 3 | **切れ目**: crate を分ける。`crates/compose-std` (今の共通をそのまま `git mv`) / `crates/genres/<id>` × 30 (または 3.2 の推奨の形) / `crates/compose-tests` (全ジャンル共通の検査・ダイジェスト) / 入口 (`ibgm-compose` の名前を入口に残すと、player・アプリの `use` が変わらない)。`pub(crate)` → `pub`、ジャンルのファイルの `use super::…` の書き換え | 大 (ファイルの移動 約 150、`use` の書き換え 全ジャンル) | **要る**: 作業中の枝を全部マージしてから、1 日以内に一気に。移動と `use` の書き換えだけで、中身の変更を混ぜない |
 | 4 | ジャンルごとのダイジェストと専用の検査をジャンルの crate へ (2.4.3) | 中 | 不要 (新しい置き場所に移るだけ。並列の担当は段 3 の後の形で作業) |
 | 5 | 共通の検査のジャンルの例外を `Limits` の宣言へ (2.4.3。1 検査ずつ) | 中 (30 本前後) | 不要 |
@@ -523,6 +523,96 @@ SDK のプリミティブと std の追記だけの決まり)、**WASM 化 = 段
   `*_source`。段 4 でジャンルの crate に移せば、絞り込みの外にあるこの分も自然に外れる
 - release の増分ビルドは今回も測っていない (未了のまま)
 
+### 5.2 段 1・2 の結果 (2026-12-17)
+
+[事実] どれも出力を変えない (各コミットで `cargo test --release -p ibgm-compose -- score_digest` が bless なしで通り、
+区切りで `scripts/baseline.sh compare` (CLI の譜面・描画の PCM・mix 530 ファイル) が段 1・2 の前と一致)。移動と `use` の書き換えだけ。
+
+#### 数え直した逆向きの参照 (共通の処理 → 個別のジャンルのファイル、main 1071ffc)
+
+`compose.rs`・`compose/*.rs`・`compose/sound/*.rs`・全ジャンル共通の検査 (`tests/*.rs`・`tests/render/*.rs`) から
+`genre::<ジャンル>`・`<ジャンル>::` を grep した (コメントの中の言及は除く)。
+
+| 場所 | 参照 | 扱い |
+|---|---|---|
+| compose.rs `compose_melody` の `Family::Euro` | `eurobeat::{EURO_A, EURO_B, EURO_RIFF}` | **切った**: 3 つの `Style` を melody.rs の末尾 (「ユーロビートの系統の素材」) へ移した。使うのは共通の Euro の分岐だけ (サビの `EURO_SABI` は eurobeat の `theme` なのでジャンルに残した) |
+| melody.rs `ThemeDef::DEFAULT` | `synthwave::SYNTHWAVE` | **切った**: 置き場所の値を共通の `EURO_A` に。組み込み 30 ジャンルは全部 `style` を書き、データのジャンルは組み込みの `theme` を借りるので、この値は曲に出ない (ダイジェスト不変で確かめた) |
+| sound/lead_layers.rs `EURO_CORES` | `eurobeat::EURO_SABI_VOL` | **切った**: 定数を lead_layers.rs へ移し、eurobeat.rs が `lead_layers::EURO_SABI_VOL` を読む |
+| tests/sound.rs `new_presets_level_matched` | `{synthwave, nudisco, peaktime, deephouse, melodicdubstep}::*_GAIN` (13 個) | **切った**: 下の音量の倍率と一緒に sound.rs へ |
+| genre.rs | `mod` 30 行・`BUILTIN` の表 (全ジャンルの `DEF`) | 残した: 登録簿そのもの。段 3 で `BUILTIN` を入口の crate に移す (3.5) |
+
+逆向きでないと確かめたもの (仕分け):
+
+- `lead_layers.rs` の `JCORE`・`SYNTHWAVE`・`DISCO`・`PSY`・`CHIP` などの表: 共通の側の表をジャンルのファイルが `lead_layers: Some(&lead_layers::JCORE)` で
+  選ぶ (順向き)。名前がジャンルなだけで、ジャンルのファイルは参照していない。段 6 で std に置くか、ジャンル側に移すかを決める
+- `GenreDef::variant`: 共通の型の項目。値 (`&'static GenreDef`) はジャンルのファイル (synthwave) が自分の別の定義を入れる (順向き)
+- `euro-kime` (compose.rs の計画のキメ): `Family::Euro` の分岐 (1.5 の系統の分岐の 1 つ)。ジャンルのファイルは参照していない
+- `ThemeDef::flourish`: 共通の項目と共通の関数 `flourish`。ジャンルは値を書くだけ
+- `rng_name` の `Genre::X` (8 ジャンル): enum の名前で、ジャンルのファイルは参照していない
+- tests/common.rs の `KICK_BASS`・`RIFF_LEAD`・`ANTI_END` (と共通の検査の `Genre::X` 177 か所): ジャンルの例外の一覧で、`Genre` の enum だけを使う。
+  ファイルの参照ではないので段 3 は妨げない。段 5 (`Limits` の宣言) で消す
+- コメントの中の言及 (compose.rs の `melodicdubstep::half_time`・`synthwave::verse_beat`、backing.rs・rhythm.rs の `deephouse::safe_ninths` など 6 か所): コードではない
+
+#### ジャンルどうしの借り (段 1 で切ったもの・残したもの)
+
+**切った**: 音色の音量の倍率 13 個を sound.rs の `PSY_ROLL_GAIN` の隣 (共通の音色の表) へ移した。
+`SAW_BASS_GAIN`・`POLY_PAD_GAIN`・`SQUARE_LEAD_GAIN`・`POLY_STAB_GAIN` (synthwave)・`STRING_PAD_GAIN`・`CHORD_STAB_GAIN` (deep-house)・
+`SYNTH_STAB_GAIN` (nu-disco)・`BELL_KEYS_GAIN`・`AIR_PAD_GAIN` (melodic-dubstep)・`PULSE_DRONE_GAIN`・`FM_PLUCK_GAIN`・`PSY_ACID_GAIN`・`PERC_STAB_GAIN` (peak-time)。
+これで acid-techno・detroit-techno・hard-techno・minimal-techno・tech-house → peak-time、detroit-techno → deep-house、french-house → nu-disco の
+定数の借りが無くなった。どれも「その音色のソロの RMS を揃える倍率」で、音色 (プリセット) の性質なので共通の表に置くのが自然と判断した
+(psytrance の `PAD_DARK_GAIN` などは psytrance とその専用の検査しか使わないので残した)。
+
+**残した** (関数・型の表。std に上げるか写すかは 6 章の Q3 の答え待ち):
+
+| 借りる側 | 貸す側 | 借りるもの | 計画を書いた後の変化 |
+|---|---|---|---|
+| breakbeat-hardcore | happy-hardcore | 定義の大半 (`use super::happy_hardcore as hh`) | |
+| trap | future-bass | `HAT_BASES`・`HAT_ROLLS`・`half_time`・`hat_rolls` | `HAT_ROLLS` が増えた |
+| gabber | rawstyle | `PITCH_PATTERNS`・`climax_layer`・`hardclip` | |
+| uk-hardcore | rawstyle | `hardclip` | |
+| french-house・future-bass・nu-disco | deep-house | `safe_ninths` | |
+| deep-house | detroit-techno | `bare_drops` | **新しい** |
+| electro-house・future-house・prog-house・psytrance | hard-techno | `clear_notes` (区間のノートを消す 10 行ほどの道具) | **新しい** (4 ジャンル) |
+| hard-techno | peak-time | `level_rumble` (作曲の中の描画、1.6) | |
+| minimal-techno | detroit-techno | `RIDES` (ライドの型の表) | |
+
+[推測] `clear_notes` は普遍的な譜面の操作なので SDK のプリミティブ (2.1) の候補。`RIDES`・`HAT_*`・`PITCH_PATTERNS` は定数の表だが、
+借りる側が関数 (`half_time` など) も借りていて、表だけ移しても依存は切れないので一緒に扱う。
+
+ジャンル専用の検査どうしの借り (段 4 で検査をジャンルの crate に移すときに切る): `tests/genre/` の
+`tech_house::{loop_len, src_metrics, Src, groove}`・`minimal_techno::{loop_len, src_mean}`・`happy_hardcore::Source`・`psytrance::{param_peak, param_vals}`・
+`electro_house::drop_heads`、`tests/render/genre/` の `jcore::low_overlap`・`uplifting::loudness`。計測の道具なので検査の crate (共通) に上げるのが簡単。
+
+#### 説明文
+
+`src/ui.rs` の `genre_blurb` の 30 項目を `GenreDef::blurb` (公開の項目、空は説明なし) に移し、GUI は登録簿から表示名で引く。
+新ジャンルで src/ui.rs を触らなくてよくなった (3.4 の衝突の元が 1 つ減る)。足し忘れの検査 `every_builtin_genre_has_blurb` はそのまま。
+
+#### 段 2: 共通の検査の内部
+
+compose.rs に `#[cfg(test)]` のモジュールを 2 つ置いた:
+
+- `public`: 公開の面 (lib.rs が出す `pub` の 60 項目) の写し。crate の中では `crate::*` や `crate::compose::*` から `pub(crate)` も
+  非公開の部品も見えてしまい、検査が内部を使っても気付けないので、公開の項目だけを並べた (段 3 で `ibgm_compose::*` に置き換えて消す)
+- `internals`: 検査が使う非公開の部品。項目 13 個 (`plan_for`・`mixed_seed`・`compose_melody`・`climb_last_drop`・`Harm`・`Rng`・`Sec`・`Family`・
+  `Part` とその値・`BAR`・`S16`・`beat_of`・`HOLD_EDGE`) とモジュール 12 個 (`backing`・`ending`・`fingerprint`・`form`・`grid`・`harmony`・`melody`・
+  `rhythm`・`sound`・`stats`・`title`・`transition`)。非公開の関数を含むので `pub(super)`
+
+全ジャンル共通の検査 18 本 (`tests/*.rs` 15 本・`tests/render/{sound,stereo,structure}.rs`) は `use crate::compose::*` をやめ、
+`public::*`・`internals::*`・`crate::score::…` (譜面の型。以前は compose.rs の非公開の `use` 経由で見えていた)・`std::collections::BTreeMap` から引く。
+`crate::compose::<モジュール>::…` の道は `crate::compose::internals::<モジュール>::…` に書き換えた。6 本 (backing・digest・lead_layers・reroll・space_fx・
+render/stereo) は内部を使っていない。
+
+#### 段 3 の前に残る作業
+
+- 6 章の Q3 (残したジャンルどうしの借り、上の表) と Q4 (切れ目の日) の答え
+- `internals` のモジュール 12 個は丸ごとなので、段 3 で std の crate に移すと、検査が呼ぶ `pub(crate)` のメソッド・項目 (`Plan` の項目、`Harm::new`、
+  `Builder` のメソッドなど) を `pub` にする必要がある (今の `pub(super)`/`pub(crate)` のままでは crate の外から見えない。コンパイラが全部教える)
+- ジャンル専用の検査 (`tests/genre/*.rs`・`tests/render/genre/*.rs`) と計測のレポート (`tests/reports/`) はまだ `use crate::compose::*` で内部を
+  自由に使っている。段 2 の範囲外 (段 4 でジャンルの crate に移すときと、レポートの crate を作るときに整える)
+- 共通の中の系統の分岐 (`Family::Euro`・`Chip`、1.5) は std に残る。ユーロビートの素材 (`EURO_RIFF` など) も今は std の側
+- `level_rumble` (作曲の中の描画) は peak-time と hard-techno の 2 ジャンルが使う。段 3 では peak-time の crate (または std) が ibgm-core の描画に依存する
+
 ## 6. ユーザーに決めてもらう点 (選択式)
 
 **Q1. crate の単位**
@@ -535,7 +625,7 @@ SDK のプリミティブと std の追記だけの決まり)、**WASM 化 = 段
 2. 各ジャンルが方針の写しを持つ — 完全に独立するが、共通の直しが 30 回になる (最大 56 万行)
 3. 系統ごとの共有 crate — 系統の中 (ダンス系は 28 ジャンル) には波及が残る
 
-**Q3. ジャンルどうしの部品の借り (peak-time の定数・deep-house の `safe_ninths`・future-bass のハット・rawstyle の部品・happy-hardcore の大半)**
+**Q3. ジャンルどうしの部品の借り (deep-house の `safe_ninths`・future-bass のハット・rawstyle の部品・happy-hardcore の大半・hard-techno の `clear_notes`・detroit-techno の `bare_drops`・`RIDES`、5.2 の表。peak-time などの音量の倍率は段 1 で共通の音色の表に移した)**
 1. 共有の部品は std / 系統の共有 crate に上げ、ジャンルどうしの直接の借りは禁止 (推奨) — 貸す側の変更が借り手を黙って変えなくなる
 2. 借りる側が写しを持つ — 完全に独立するが、同じ直しを 2 回する
 3. 今のまま (ジャンルの crate どうしの依存として残す) — 手間は無いが、波及が残る
