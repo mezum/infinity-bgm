@@ -692,7 +692,7 @@ fn four_floor_share(g: Genre, n: u64) -> BTreeMap<String, f64> {
 /// テンポは 140 前後で曲の中で変えない (ハーフタイムはテンポではなくドラムの置き方: ドロップのキックは 2・4 拍目の頭に
 /// ほぼ無く、クラップ / スネアは 3 拍目)。短調系が 7 割以上。最初のドロップは 16〜40 小節の後。ドロップは頭から長い
 /// 主題が鳴る (メロディックの決め手。9 割以上のドロップで前半 8 小節に主題、繰り返しは 6 小節以上で big-room より長く、
-/// 音程は 5 種以上)。ドロップに和音 (3 声以上) とパッド。ハットのシャッフルの曲が 4 割以上 (future-bass・trap より多い)。
+/// 音程は 5 種以上)。ドロップに和音 (3 声以上) とパッド。ハットのシャッフルの曲は 3 割以下 (まっすぐが 8〜9 割。仕様 4)。
 /// ブレイクが曲に 0.5 個以上。`--nocapture` で値と、セクションごとの 4 つ打ちの小節の割合を出す
 #[test]
 fn melodicdubstep_source() {
@@ -711,7 +711,7 @@ fn melodicdubstep_source() {
         "4 つ打ちの小節の割合 (melodic-dubstep): {:.2?}",
         four_floor_share(Genre::MelodicDubstep, n)
     );
-    let (d, fb, tr, br) = (rows[0], rows[1], rows[2], rows[3]);
+    let (d, tr, br) = (rows[0], rows[2], rows[3]);
     let checks = [
         (
             "テンポ",
@@ -734,10 +734,9 @@ fn melodicdubstep_source() {
             "ドロップの和音とパッド",
             d.voices >= 3.0 && d.chord_beats > 0.0 && d.pad >= 0.9,
         ),
-        (
-            "シャッフル",
-            d.shuffle >= 0.4 && d.shuffle > fb.shuffle && d.shuffle > tr.shuffle,
-        ),
+        // ユーザーの仕様 (docs/genres/melodic-dubstep.md 2.5): まっすぐが 8〜9 割 (2026-12-16 に「4 割以上」から。
+        // 割合は melodicdubstep_spec が 100 曲で見る。ここは 30 曲の見本のぶれを見込んで 3 割以下)
+        ("シャッフル", d.shuffle <= 0.3),
         ("ブレイク", d.breaks >= 0.5),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
@@ -777,6 +776,7 @@ fn emo_loop(s: &crate::score::Score) -> bool {
 /// 2. ブレイクのアルペジオ (`arp`、ピアノかギター風のプラック): 75〜95 % の曲にあり、その曲ではブレイクのある曲のブレイクと、
 ///    どれかのドロップの直前 4 小節で鳴り、ドロップでは鳴らない
 /// 3. 平行長調との間を往復する進行 (vi–IV–I–V の繰り返し) のドロップがある曲が 2 曲以上 (候補に足した。直す前は 0)
+/// 4. ハットのシャッフル (`dub_hat_shuf`) の曲は 100 曲で 8〜22 % (まっすぐが 8〜9 割)
 #[test]
 fn melodicdubstep_spec() {
     use crate::score::SectionKind as K;
@@ -837,6 +837,14 @@ fn melodicdubstep_spec() {
         "ドロップのスーパーソーの壁",
         d.voices >= 3.99 && d.wall_len >= 3.99 && d.wall_bars >= 0.9 && d.keys_beats == 0.0,
     )];
+    // シャッフルは曲ごとの確率なので 100 曲で数える (30 曲だと見本のぶれが大きい: seed 1〜30 は 8 曲)
+    let shuf = src_mean(Genre::MelodicDubstep, 100).shuffle;
+    println!("ハットのシャッフルの曲 {shuf:.2} (100 曲)");
+    if !(0.08..=0.22).contains(&shuf) {
+        bad.push(format!(
+            "ハットのシャッフルの曲 {shuf:.2} (まっすぐが 8〜9 割)"
+        ));
+    }
     bad.extend(checks.iter().filter(|c| !c.1).map(|c| c.0.to_string()));
     assert!(bad.is_empty(), "{bad:?}: {d:?}");
 }

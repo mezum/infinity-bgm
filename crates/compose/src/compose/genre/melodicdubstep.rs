@@ -532,7 +532,8 @@ fn put_except(b: &mut Builder, track: &str, clip: &str, a: u32, n: u32, skip: &[
 /// 最後の 4 小節 0.35) はブレイクビーツ寄りの密な刻み (`dub_brk`) に替える。展開直前のリズム変化の小節には置かない
 pub(crate) fn jungle(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "jungle");
-    let shuffle = rng.chance(0.6);
+    // ハット・ボンゴのシャッフルは 15 % の曲だけ (まっすぐが 8〜9 割。docs/genres/melodic-dubstep.md 2.5。乱数を引く回数は同じ)
+    let shuffle = rng.chance(SHUFFLE_SONGS);
     let ghost = *rng.pick(&["dub_ghost", "dub_ghost2"]);
     let skip = accent_bars(b);
     let keep = four_floor(p);
@@ -579,6 +580,9 @@ pub(crate) fn jungle(b: &mut Builder, p: &Plan) {
         }
     }
 }
+
+/// ハットのシャッフルの曲の割合 (仕様 4 ではまっすぐが 8〜9 割の残りの中ほど。0.6 から)
+pub(crate) const SHUFFLE_SONGS: f64 = 0.15;
 
 /// ダブの要素: コードの一部の小節だけディレイを深くして飛ばす (4 小節ごとの最後の小節の後半、0.4)、
 /// ダブサイレン (ブレイク・落ちサビの頭、ドロップ明けのヴァースの頭、各 0.5)
