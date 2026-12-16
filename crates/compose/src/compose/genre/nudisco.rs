@@ -822,7 +822,7 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
 
 /// 9 度の押しのスタブを、ぶつかる小節だけ 7 度に替える (ディープハウスと同じ。`Hooks::arranged`)
 fn arranged(b: &mut Builder, p: &Plan) {
-    super::deephouse::safe_ninths(b, p, "nd9_");
+    crate::compose::parts::deephouse::safe_ninths(b, p, "nd9_");
 }
 
 /// ビルドの最後の小節の後半でストリングスが駆け上がってドロップへ (`Hooks::build`)

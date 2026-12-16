@@ -383,7 +383,7 @@ fn arranged(b: &mut Builder, p: &Plan) {
             b.put("chords", p.kit.chords, s.at + h, s.bars - h - 1);
         }
     }
-    super::deephouse::safe_ninths(b, p, "fh9_");
+    crate::compose::parts::deephouse::safe_ninths(b, p, "fh9_");
 }
 
 /// ミックスの後 (`Hooks::mixed`): ループ全体のローパスの掃引 (共通の部品)。

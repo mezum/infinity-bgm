@@ -486,7 +486,7 @@ fn lead_late(b: &mut Builder, p: &Plan) {
     for s in drops.iter().rev().skip(1).filter(|s| s.bars > 8) {
         let a8 = s.at + 8;
         for t in DRUM_LATE {
-            super::hard_techno::clear_notes(b, t, s.at, a8);
+            crate::compose::parts::hard_techno::clear_notes(b, t, s.at, a8);
         }
         if let Some(v) = hat_vol {
             b.hold("hat", "volume", s.at, v * HAT_SOFT);

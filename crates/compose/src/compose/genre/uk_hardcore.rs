@@ -7,7 +7,6 @@
 //! (drop_break の長いブレイク) で分ける。ブレイクビーツは使わない (4 つ打ちだけ)。
 //! 借りた部品: rawstyle の `hardclip`、キット hardcore (happy-hardcore)
 
-use super::rawstyle::hardclip;
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
     Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, KickTune, Lift, Mo,
@@ -15,6 +14,7 @@ use super::{
     VaryDef,
 };
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
+use crate::compose::parts::rawstyle::hardclip;
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;

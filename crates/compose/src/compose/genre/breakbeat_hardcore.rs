@@ -10,8 +10,8 @@
 //! とはサビのドラム (4 つ打ち + ブレイクの層) と音色で分ける。
 //! 借りた部品: happy-hardcore の定義の残り・ピアノのリフ・ブレイクビーツの層の型とフィル・トラック (音色を差し替える)
 
-use super::happy_hardcore as hh;
 use super::{Genre, GenreDef, GenreId, Hooks};
+use crate::compose::parts::happy_hardcore as hh;
 use crate::compose::sound::{adsr, fx};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
@@ -49,16 +49,16 @@ pub(super) const DEF: GenreDef = GenreDef {
         dense: ("bass_dot8", "bass_off16"),
         setup_bass: "bass_tresillo",
         intro_bass: &[("bass_tresillo", 0.6), ("bass_dot8", 0.4)],
-        ..hh::DEF.rhythm
+        ..hh::BASE.rhythm
     },
     hooks: Hooks {
         tracks: Some(tracks),
         rework: Some(rework),
         verse: Some(hh::verse),
         drop: Some(hh::drop),
-        ..hh::DEF.hooks
+        ..hh::BASE.hooks
     },
-    ..hh::DEF
+    ..hh::BASE
 };
 
 /// ブレイクビーツの層の型 (happy-hardcore の型。専用の系列) とヴァースのキックの型 (16 分。jcore と同じ形: アーメン風 /

@@ -401,7 +401,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         .iter()
         .chain(ARPS)
         .chain(CLICKS)
-        .chain(super::detroit_techno::RIDES)
+        .chain(crate::compose::parts::detroit_techno::RIDES)
     {
         b.notes(name, text);
     }

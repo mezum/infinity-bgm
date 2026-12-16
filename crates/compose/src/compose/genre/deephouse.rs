@@ -14,11 +14,12 @@ use super::{
     TransitionDef, Valley, VaryDef, Voice, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
+use crate::compose::parts::deephouse::safe_ninths;
 use crate::compose::sound::{CHORD_STAB_GAIN, STRING_PAD_GAIN, duck, fx, sidechain};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Chord, Follow, Instrument};
+use crate::score::{Follow, Instrument};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::{Preset, SynthParams};
@@ -402,35 +403,6 @@ fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
     })
 }
 
-/// 和音の 9 度 (根音の 1 つ上のスケールの音) が根音の半音上 (短 9 度) にならないか
-fn ninth_ok(p: &Plan, chord: &str) -> bool {
-    chord.split_whitespace().all(|c| {
-        let rc = Chord::parse(c).unwrap().resolve(p.scale);
-        p.scale.semis(rc.root_step + 1) - p.scale.semis(rc.root_step) != 1
-    })
-}
-
-/// 9 度を積んだスタブ (名前が `prefix` で始まる clip。ディープハウスは `dstab_*`、ニューディスコは `nd9_*`) の配置のうち、
-/// 鳴る小節に短 9 度になる和音 (長調の iii・短調の v や V など) を含むものを 4 和音の版 (`<名前>7`) に差し替える。
-/// 編曲の後に呼ぶ (乱数は使わない)
-pub(crate) fn safe_ninths(b: &mut Builder, p: &Plan, prefix: &str) {
-    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "chords") else {
-        return;
-    };
-    for pl in t.clips.iter_mut().filter(|c| c.param.is_none()) {
-        if !pl.clip.starts_with(prefix) || pl.clip.ends_with('7') {
-            continue;
-        }
-        let bars = (pl.at.bar..pl.at.bar + pl.loops.max(1)).map(|bar| bar as usize - 1);
-        if bars
-            .filter_map(|i| p.chords.get(i))
-            .any(|c| !ninth_ok(p, c))
-        {
-            pl.clip = format!("{}7", pl.clip);
-        }
-    }
-}
-
 /// マスター音量の補正 (倍率)。サブ寄りのベースはキックの間を長い音で埋めるので、テックハウスのローリング
 /// (短い音・キックと同じ拍) の曲より RMS が 0.7 dB ほど大きい (リミッタの手前の音量はほぼ同じ)。ローリングの曲を
 /// その分上げて揃える
@@ -706,7 +678,7 @@ fn arranged(b: &mut Builder, p: &Plan) {
 /// detroit-techno の `mixed` と同じ規則。ただし該当するドロップが 1 つだけの曲 (山 2 つ) は減らさない (主題が半分になり、主旋律の
 /// 音数が足りない: `melody_quality`)。docs/genres/deep-house.md
 fn mixed(b: &mut Builder, p: &Plan) {
-    let bare = super::detroit_techno::bare_drops(p);
+    let bare = crate::compose::parts::detroit_techno::bare_drops(p);
     if bare.len() < 2 {
         return;
     }

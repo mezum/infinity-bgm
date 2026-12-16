@@ -19,6 +19,7 @@ mod harmony;
 mod inversion;
 mod leak;
 mod melody;
+mod parts;
 mod rhythm;
 mod sound;
 mod stats;

@@ -7,13 +7,13 @@
 //! 編曲は 4 つ打ちの `dance_section` で組み、future-bass の [`half_time`]・[`hat_rolls`] を借りてドロップ・ヴァースなどを
 //! ハーフタイムにする (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロは 4 つ打ちのまま)。
 
-use super::future_bass::{HAT_BASES, half_time, hat_rolls};
 use super::{
     Arc, ArrangeDef, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill, Genre,
     GenreDef, GenreId, HarmonyDef, Hooks, IntroKind, KickTune, Lift, Mo, Motion, OutroKind, Perc,
     ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::parts::future_bass::{HAT_BASES, half_time, hat_rolls};
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
@@ -346,7 +346,7 @@ pub(crate) static TR: Style = Style {
     motion: melody::Motion::Chord,
 };
 
-/// トラップのロール (1 小節。後半を 8 分 3 連・16 分 → 32 分・16 分 3 連 + 32 分 3 連)。future-bass の [`super::future_bass::HAT_ROLLS`]
+/// トラップのロール (1 小節。後半を 8 分 3 連・16 分 → 32 分・16 分 3 連 + 32 分 3 連)。future-bass の [`crate::compose::parts::future_bass::HAT_ROLLS`]
 /// (偶数番目の小節) に加えて、残りの小節にも置く
 const TRAP_ROLLS: &[(&str, &str)] = &[
     (
@@ -547,7 +547,7 @@ fn double_bars(p: &Plan) -> Vec<u32> {
 fn double_time(b: &mut Builder, double: &[u32], kicks: &[&str]) {
     let hats: Vec<&str> = HAT_BASES
         .iter()
-        .chain(super::future_bass::HAT_ROLLS)
+        .chain(crate::compose::parts::future_bass::HAT_ROLLS)
         .chain(TRAP_ROLLS)
         .map(|x| x.0)
         .collect();

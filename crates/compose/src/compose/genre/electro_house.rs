@@ -350,7 +350,7 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
     for (a, e) in bare {
         // 和音のスタブは後半から。頭 8 小節は 2 小節に 1 発の合いの手だけ (2 小節目の 1 拍目の裏・4 小節目の小節末)。
         // 鳴る小節を半分に抑えて、主題の最高音のある後半が前半より薄くならないようにする (`climax_alignment`)
-        super::hard_techno::clear_notes(b, "chords", a, e);
+        crate::compose::parts::hard_techno::clear_notes(b, "chords", a, e);
         b.put("chords", STAB_HITS.0, a, e - a);
         b.place(
             "stab_loop",

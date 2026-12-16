@@ -14,6 +14,7 @@ use super::{
     TransitionDef, Valley, VaryDef,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
+use crate::compose::parts::hard_techno::clear_notes;
 use crate::compose::sound::{duck, fx, sidechain, step};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
@@ -744,7 +745,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 /// ランブルの大きさを揃え (peaktime と同じ基準。上げると中央の低域が増えて曲の Side / Mid が足りない)、そのあとキックと
 /// ランブルの組の大きさを揃える (`Hooks::finish`)
 fn finish(s: &mut Score, _: &Plan) {
-    super::peaktime::level_rumble(s);
+    crate::compose::parts::peaktime::level_rumble(s);
     level_low(s);
 }
 
@@ -988,33 +989,6 @@ const NO_THEME: f64 = 0.3;
 /// 主題がどのドロップにも出ない曲か (専用の乱数 `hard-techno-themeless`。ほかの曲の主題の選び方は変えない)
 fn no_theme(p: &Plan) -> bool {
     Rng::new(p.seed, "hard-techno-themeless").chance(NO_THEME)
-}
-
-/// トラック `track` のノートの配置のうち、`from`〜`to` 小節に始まるものを外す。`to` をまたいで続く配置 (小節の整数倍の
-/// clip) は `to` 以降の分を残す
-pub(super) fn clear_notes(b: &mut Builder, track: &str, from: u32, to: u32) {
-    let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) else {
-        return;
-    };
-    let mut rest = vec![];
-    t.clips.retain(|pl| {
-        if pl.param.is_some() || pl.at.bar < from || pl.at.bar >= to {
-            return true;
-        }
-        let body = b.clips[&pl.clip].body_len() / 4.0;
-        if pl.at.beat == 1.0 && body.fract() == 0.0 && body >= 1.0 {
-            let body = body as u32;
-            let skip = (to - pl.at.bar).div_ceil(body);
-            if skip < pl.loops {
-                let mut x = pl.clone();
-                x.at = Pos::bar(pl.at.bar + skip * body);
-                x.loops -= skip;
-                rest.push(x);
-            }
-        }
-        false
-    });
-    t.clips.extend(rest);
 }
 
 /// ドロップのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1〜2 小節のリフ ([`RIFF`]) を主音で

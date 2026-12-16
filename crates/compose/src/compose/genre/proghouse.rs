@@ -528,11 +528,11 @@ fn build_kick(b: &mut Builder, p: &Plan) {
         }
         let (a, e) = (s.at, s.end());
         if none {
-            super::hard_techno::clear_notes(b, "kick", a, e);
+            crate::compose::parts::hard_techno::clear_notes(b, "kick", a, e);
             continue;
         }
-        super::hard_techno::clear_notes(b, "kick", a, a + s.bars / 2);
-        super::hard_techno::clear_notes(b, "kick", e - 1, e);
+        crate::compose::parts::hard_techno::clear_notes(b, "kick", a, a + s.bars / 2);
+        crate::compose::parts::hard_techno::clear_notes(b, "kick", e - 1, e);
         if two_beats {
             let c = b.notes("four_half", "x x . .");
             b.put("kick", &c, e - 1, 1);

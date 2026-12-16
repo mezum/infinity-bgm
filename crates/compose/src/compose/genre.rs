@@ -5,21 +5,21 @@
 // ジャンルのファイルは全項目を書いていても `..GenreDef::DEFAULT` などで終える (後から項目を足してもファイルを触らない)
 #![allow(clippy::needless_update)]
 
-use super::Part;
-use super::ending::{IntroKind, OutroKind};
-use super::form::{Arc, DanceForm, FormDef, GapFill, Shape, Valley};
-use super::harmony::{HarmonyDef, Lift};
-use super::inversion::Inversion;
-use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
-use super::sound::chains::{ChainDef, Echo, Mo, Tex};
+pub(crate) use super::Part;
+pub(crate) use super::ending::{IntroKind, OutroKind};
+pub(crate) use super::form::{Arc, DanceForm, FormDef, GapFill, Shape, Valley};
+pub(crate) use super::harmony::{HarmonyDef, Lift};
+pub(crate) use super::inversion::Inversion;
+pub(crate) use super::rhythm::{BACK, CLAP, HAT8, HAT16, KEEP, OFF, OFF2, RhythmDef};
+pub(crate) use super::sound::chains::{ChainDef, Echo, Mo, Tex};
 use super::sound::lead_layers;
-use super::sound::vary::VaryDef;
-use super::sound::{
+pub(crate) use super::sound::vary::VaryDef;
+pub(crate) use super::sound::{
     Arp, Backbeat, Bass, Chords, ClassicSound, DrumMix, KickTune, Lead, Motion, Perc, SoundDef,
     Voice,
 };
-use super::transition::TransitionDef;
-use super::{ArrangeDef, Builder, Family, Plan, ProgDef, Sec, Tease};
+pub(crate) use super::transition::TransitionDef;
+pub(crate) use super::{ArrangeDef, Builder, Family, Plan, ProgDef, Sec, Tease};
 pub use crate::score::GenreId;
 use crate::score::Scale;
 use crate::score::Score;

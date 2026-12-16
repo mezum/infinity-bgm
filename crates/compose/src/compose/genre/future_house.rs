@@ -405,7 +405,7 @@ fn sub_follows_lead(b: &mut Builder, p: &Plan) {
     let dist = |m: i32| (SUB_LOW.0 - m).max(m - SUB_LOW.1).max(0);
     let n = (1..=4).min_by_key(|&n| dist(low - 12 * n)).unwrap();
     for &(a, e) in &drops {
-        super::hard_techno::clear_notes(b, "bass", a, e);
+        crate::compose::parts::hard_techno::clear_notes(b, "bass", a, e);
     }
     for mut c in pls {
         c.octave -= n;

@@ -7,13 +7,13 @@
 //! 上物は旋律が少なく暗い (短調・フリギア): 主題はフーバー (または mainstream のスーパーソー) の短いリフ。ドロップは和音・パッドを
 //! 置かず、キック + リフ + 裏のオープンハット。土台は rawstyle.rs (構成・`tracks` の形)、キットと終点は jcore.rs のガバ
 
-use super::rawstyle::{PITCH_PATTERNS, climax_layer, hardclip};
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
     Genre, GenreDef, GenreId, HAT8, HarmonyDef, Hooks, IntroKind, KickTune, Lift, Mo, Motion, OFF,
     OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::parts::rawstyle::{PITCH_PATTERNS, climax_layer, hardclip};
 use crate::compose::sound::{adsr, drum, duck, fx, sidechain, step, synth};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
