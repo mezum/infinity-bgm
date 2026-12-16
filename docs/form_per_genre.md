@@ -1,0 +1,290 @@
+# ジャンルごとの構成 (展開) の雛形 (設計と下地)
+
+ユーザーの要望: 「本来ジャンルごとに異なる曲展開が 1 つの画一されたフォーマットになっているので、それを各ジャンルで定義する形にしたい」。
+仕様の見本は、音楽に詳しい別の AI の回答 6 回分 (30 ジャンル全部。ハウス・ディスコ系 → プログレッシブハウス・テクノ系 → トランス・
+ハードダンス系 → ハードコア・ユーロビート系 → ベース・シンセ・チップチューン系 → Big Room・Electro House・Future House と全体のまとめ)。
+回答の形は「ジャンルごとに 1〜3 の型 (割合つき)。各型はセクションの並びで、行ごとに呼び名・小節数の候補と割合・エネルギー 1〜5・
+鳴っているもの / 抜けているもの・役割」と、固有のセクション、2 回目の変え方、長さの決まり。
+6 回目の末尾の「9 つの型 (A〜I)」の表は相手のまとめで、ジャンルごとの表と合わない所がある (例: peak-time は表ではブレイクダウン +
+ビルド + ドロップなのに漸進型に入っている)。**仕様として採るのはジャンルごとの表で、型の分類は参考**。設計も「型の enum を増やす」の
+ではなく「ジャンルが雛形を宣言する」。
+
+構成: 0. ユーザーの決定、1. 調査 (いまの共通の決め打ち)、2. 推奨の設計、3. 入れた下地 (出力不変)、4. 次の段、5. ユーザーに決めて
+もらう点、6. 適用の手順と見積り。
+
+## 0. ユーザーの決定 (2026-12-17)
+
+1. **曲頭の導入 (setup) は全ジャンル 8 小節のまま、中身をジャンルが決める**。ドラムだけでは不自然なジャンル (eurobeat・future-bass・trap・
+   melodic-dubstep・synthwave・chiptune ほか) は薄いパッド・アルペジオ・リフの断片を混ぜる。プレイヤー側の繋ぎは変えない。
+2. **ドロップ直前の全体の無音は、ジャンルの表で 1 小節の無音が書かれているジャンルだけ 1 小節まで**。ほかは最長 2 拍のまま。全ジャンル
+   共通の定数ではなくジャンルの宣言 (上限) にし、該当の検査も宣言から期待値を引く。
+3. **以前のジャンルごとの回答と食い違うとき**: セクションの並び・小節数・型の割合は今回の構成の回答を優先。各セクションの中で何をどう
+   鳴らすかは以前の回答で決めた実装を保つ。どちらにも当てはまらない食い違いだけ一覧にして聞く (5 章)。
+4. **適用の順はいまとの差が大きい系統から**: uplifting・psytrance → trap・future-bass・melodic-dubstep → hard-techno・gabber・
+   breakbeat-hardcore → 残り。1 系統ごとに main へ。
+
+## 1. 調査: いまの共通の決め打ち
+
+### 1.1 構成の作り方
+
+- `form::generate` が系統と `FormDef::shape` で 5 つの文法のどれかを呼ぶ: `dance` (break/drop。13 ジャンル)、`progressive` (7)、
+  `groove` (6)、`song` (j-core。eurobeat は `euro`)、`chip` (chiptune)。ジャンルが変えられるのは確率の表 (`DanceForm`: 山の数の型 `Arc`、
+  ヴァース・ビルドが 16 になる確率、谷の種類の重み、ダブルドロップ、落ちサビ…) だけで、**セクションの並びそのものは 5 つの関数に書かれている**。
+- 曲頭は全曲 `Setup 8` + `Intro 0/8/16` (`head`)、最後は `Outro 8/16`。セクションは 8 / 16 / 32 小節だけ (`form.rs` の冒頭のコメント
+  「開始小節は常に 8 の倍数 + 1」)。setup の中身は全曲ドラム + 主音のベース (`ending::dance_setup`・`chip_setup`)。
+- 変奏 (`variations`) も共通: 2 回目以降の 16 小節のヴァースの前半を引き算 (`Var::Strip`)、ドロップの直前に 1/2 拍のギャップ
+  (`Var::Gap`。漸進型・グルーヴ型は使わない。1 小節は以前の感想で外した)、フェイクドロップ (`Var::Fake`)。「2 回目は足し算」は書けない。
+- 長さは 2:00〜5:00 に入るまで 60 回引き直す。ドロップは 4 回まで・曲の半分までの縛りもここ。
+
+### 1.2 `Part` を見て分岐している所
+
+`Part` は 14 種 (Setup・Intro・Verse・Build・Drop・Break・Outro・Riff・AMelo・BMelo・ThemeA・ThemeB・Bridge・Quiet)。
+譜面の `SectionKind` (7 種) へは `Sec::kind` で写す。`.part`・`SectionKind::` を読む箇所は std でおよそ 150、ジャンルの crate で 130
+(26 ファイル。フック `verse`・`drop`・`build`・`rework` の中)。主な読み手:
+
+| 読み手 | 場所 | Part で決めていること |
+|---|---|---|
+| 編曲 (どのトラックが鳴るか) | `compose.rs` の `dance_section` (Part ごとの match)、`chip_section`、`ending::dance_setup`・`dance_intro`・`dance_outro` | **鳴るトラックは Part で固定**。Verse = キック・バックビート・8 分ハット・ベース・コード・パッド、Drop = 全部 + 後半からパーカッション・アルペジオ、Break = パッド (+ pad2・ゴーストキック)、Build = ロール・ライザー・キックのフェードイン、Quiet = キック・ベース抜き、Bridge = ハーフタイム。ジャンルの差はフック (`hooks.*`) と `ArrangeDef` の旗だけ |
+| 旋律 | `compose_melody` | Drop = 主題、Break = 主題の倍の音価、Quiet = 鍵盤の主題、Build・Bridge = プリコーラス、歌もの型の Verse = A メロ、Intro/Outro の型で断片 |
+| 和声 | `plan` (転調の場所)、`progs`、`harmony::builds`、`inversion::grammar` | 上げる転調は最後の Drop (チップは ThemeA)、一時転調は Break (ユーロは Bridge・Quiet、チップは ThemeB)、ビルドの進行 |
+| 変わり目 | `transition.rs` (約 20 箇所)、`fills`、`rhythm::accents`・`drum_grooves` | 前後の Part の組で効果音の重み (`importance`)、Drop/Riff の前のフィル |
+| ギャップ | `form::gaps`・`variations` | 次が Drop のセクションの最後 1/2 拍 |
+| 山・クライマックス | `grid::mark_climax`、`climax_block`、`climb_last_drop`、`backing.rs`、`stats.rs` | 最後の Drop (kind) が最も厚く・高い |
+| 漸進型・グルーヴ型の 4 小節ロール | `dance_section` の最後 | Verse/Break の次が Drop で 8 小節以上 |
+
+### 1.3 8 / 16 / 32 小節の前提
+
+std で小節数を 8・16 と比べる・8 を足す箇所は約 40。主なもの:
+
+- `fills`: 8 小節ごと (`s.at + 7`) の最後の小節にフィル。Drop の 2 発目のクラッシュ (`a + 8`)、パーカッションは後半 8 小節から
+  (`n > 8`)、`Var::Strip` は前半 8 小節、ビルドのロールは最後の `min(n, 8)` 小節、フェイクドロップは 8 小節。
+- 検査: `four_bar_grid` (セクション頭・長さが 4 の倍数、**アウトロの終わりが 8 の倍数**)、`outro_ends_on_phrase` (アウトロ 4 の倍数)、
+  `generate_roundtrip_and_structure` (setup が 1 小節目から 8 小節・アウトロ 4〜16 小節)、`form_energy_curve` (ギャップは 16 小節より後・
+  アウトロの 8 小節より前、**ジャンルごとに `Arc` が 4 種以上**、最後の山が最も厚い)。
+
+### 1.4 4 小節のセクションを入れると壊れる所
+
+- `four_bar_grid` の「アウトロの終わりが 8 の倍数」: 4 小節のセクションが奇数個あると落ちる (4 の倍数に緩める)。
+- 主題 (8 小節) を 4 小節の Drop/Break に置く所 (`mel.add` の長さ・主題の単位)、和声の素材 (8 小節単位の `cycle`・`stretch`) は未確認。
+- `fills` は 4 小節のセクションでは鳴らない (8 小節目が無い)。漸進型の 4 小節ロールは `n >= 8` で付かない。
+- 4 小節の Build は `roll(b, 4)` で作れるが、キックのフェードイン・ライザーの長さは試していない。
+
+### 1.5 回答から出てきた、いまの仕組みで書けないもの
+
+| 項目 | ジャンル | いま |
+|---|---|---|
+| 小節数の候補と割合 (16 が 7 割・32 が 3 割) | 全部 | 確率は数種類だけ (`verse16`・`build16`・`outro16`) |
+| セクションごとの鳴らす役・抜く役 (キックだけ抜く、ベース抜きのストリップ、リードを抜いたテック・ドロップ、音数を削る big room のドロップ 1) | minimal・tech-house・uplifting 型 2・big-room ほか | Part で固定 |
+| 山が 1 つだけ・ヴァースが無い・ビルドなしでループ | prog-house 型 1・uplifting・hard-techno・trap 型 2 | 文法が山 2 つ以上・ヴァースから |
+| ブレイクダウンを前半 (静) と後半 (昇華) の 2 セクションに | uplifting | 1 つの Break |
+| 4 小節のセクション (ビルド・キック抜き・イントロ・アウトロ) | hard-techno (6 割)・gabber (7 割)・breakbeat-hc・acid-techno・synthwave・chiptune・eurobeat ほか 2 割 | 不可 |
+| 最後の 1 小節だけキック抜き・ビルド末の 1 小節や 2〜4 拍の無音 + ワンショット | peak-time・psytrance・big-room・future-bass・trap・melodic-dubstep・rawstyle・future-house | ギャップは最長 2 拍 |
+| 2 回目以降のビルドの縮め方・ビルドの有無が型ごとに違う (piano-house はビルドあり、prog-house 型 2 は無し) | 多数 | 文法 (shape) ごとに固定 |
+| 1 セクションの前半 / 後半で中身を変える (2 回目のドロップの作り変え・後半 16 小節だけ足す) | melodic-dubstep・future-bass・trap・big-room・electro-house | 前半 8 小節の引き算 (`Strip`) だけ |
+| ドロップの途中でキックの音色を 4〜8 小節ごとに切り替え、キックの型の切り替え (ブレイクビーツ ↔ 4 つ打ち) | rawstyle・breakbeat-hc | ジャンルのフックで個別 |
+| フィルターを 16〜32 小節かけて開く・マスター全体の LPF | deep-house・french-house・prog-house | イントロの型 `FilterOpen`、ビルドのパッドの掃引だけ |
+| キックの連打のビルド・タムロールのビルド | gabber・synthwave | ビルドはスネアロール (rawstyle はキックのロールを個別に) |
+| setup がドラムだけでは不自然 | eurobeat・future-bass・trap・melodic-dubstep・synthwave・chiptune (uplifting・psytrance も薄く混ぜる方がよい) | 全曲ドラム + 主音のベース |
+| アウトロ 4 小節のカットアウト・フェードアウト | eurobeat・chiptune・synthwave | アウトロは 8/16 とその型 (`OutroKind`) |
+| 同じリフのセクションが何度も戻る、部分列の繰り返し (A2 → B2 → サビ2) | eurobeat・j-core | `euro` の中に固定 |
+
+## 2. 推奨の設計: ジャンルが「重みつきの雛形の一覧」を宣言する
+
+### 2.1 形
+
+回答の表の 1 行 = `FormSec`、1 つの型 = `FormTemplate`。ジャンルは `GenreDef::form_templates` に並べる (空なら今の文法のまま)。
+
+```rust
+pub struct FormTemplate { pub weight: f64, pub arc: Arc, pub secs: &'static [FormSec] }
+pub struct FormSec {
+    pub part: Part,                       // 既存の処理がどれとして読むか (2.2)
+    pub name: &'static str,               // ジャンルの呼び名
+    pub bars: &'static [(u32, f64)],      // 小節数の候補と重み
+    pub energy: (u8, u8),                 // エネルギー 1〜5 (下限, 上限)
+    pub plays: Option<&'static [Role]>,   // 鳴らす役 (None = Part の既定の編曲)
+    pub gap: f64,                         // 次がドロップのとき最後を無音にする確率
+    // 次の段で足す (4 章): gap_beats、half、tricks
+}
+pub enum Role { Kick, Bass, Hat, Clap, Chords, Lead, Arp, Fx }
+```
+
+- **並びは表をそのまま写す**。setup 8 小節だけは自動で頭に付く (決定 1。中身は 2.4)。
+- **2 回目の変え方は別の行として書く**: 「グルーヴ A / グルーヴ B」「メイン A / メイン B」は別の行なので、2 回目の行の `plays` (足す役)
+  と演出で表す。共通の変奏の規則 (`variations`) は雛形のジャンルでは使わない。
+- **1 行の中の前半 / 後半** (big-room のドロップ 2「前半はドロップ 1 と同じ、後半 16 小節で足す」、melodic-dubstep のドロップ 2「前半は
+  グロウル主体、後半はメロディック」) は次の段で `half: Option<Half>` (`Half { plays, tricks }` = 後半 (候補が 32 小節なら後半 16) の差分)
+  を足す。行を 2 つに割らないのは、表の 1 行 = 1 つの山 (Drop の回数・最後の山の判定・転調の位置) を保つため。
+- **複合のセクション・部分列の繰り返し** (A2 → B2 → サビ2、eurobeat のリフの再演) は行を展開して書く。省略されることがある行は、
+  省略した型を別の雛形にして重みで分ける (行ごとの省略の確率は作らない)。
+- **固有の演出** は次の段で `tricks: &'static [Trick]` を足す (例: `FilterOpen { bars }`、`KickOut { last_bars }`、`KickRoll`、`TomRoll`、
+  `FadeOut`、`KickSwitch { every }`、`Beat(Breaks | Four)`)。演出は適用の順 (6 章) で要るものから足す。
+- `FormSec::DEFAULT` を `..` で使って書くので、後から項目を足してもジャンルの雛形はそのまま通る。
+- `FormDef` ではなく `GenreDef` に置く: ジャンルの crate の `FormDef` は `..DEFAULT` で終わっていない (29 ファイル)。`GenreDef` は全ジャンルが
+  `..GenreDef::DEFAULT` で終える。雛形のあるジャンルでは `FormDef` の `shape`・`dance`・`intro`・`gap`・`valleys` は使わない
+  (`intros`・`outros`・`gap_fills`・`long_swell` は引き続き使う)。
+
+### 2.2 既存の `Part` との対応
+
+雛形の行は必ず既存の `Part` を 1 つ持ち、旋律の置き方・ビルド・ギャップ・転調・変わり目・検査は今まで通り `Part` で読む。
+新しい `Part` は作らない (作ると 1.2 の 280 箇所すべてに分岐が要る)。違いは `plays`・`half`・演出で付ける。
+
+| 回答の呼び名の例 | Part | 既存の処理での読まれ方 |
+|---|---|---|
+| グルーヴ・イン、イントロ、ローリング・イントロ、キック・イン、ミッドイントロ | Intro | `ending::dance_intro` (イントロの型)。旋律は Teaser のときだけ |
+| ベース・イン、グルーヴ A、ドライビング、ヴァース、マイクロ・レイヤー、テクスチャ積層 | Verse | 主題なし (歌もの型は A メロ) |
+| エレメント・イン、グルーヴ B、メイン、ドロップ、クライマックス、サビ、リエントリー、アンチクライマックス、テック・ドロップ | Drop | 主題・山 (最後の Drop が最も厚い・高い)・上げる転調の場所 |
+| ミニ・ブレイク、ブレイクダウン (前半)、ストリップ、キック・ドロップ、ショート・ブレイク | Break | キック抜き・主題の倍の音価・一時転調の候補 |
+| ブレイクダウン (後半: 昇華)、落ちサビ、ピアノ・ブレイク (主題を鍵盤で) | Quiet | キック・ベース抜きで主題 |
+| ビルド、ロング・ビルド、ショート・ビルド、プリ・ブレイク (ライズ)、ストップ & ビルド、B メロ | Build (歌もの型は B メロ) | ロール・ライザー・ギャップの前 |
+| ブリッジ (コードが変わる間奏) | Bridge | ハーフタイム・新しい進行 |
+| アウトロ、ストリップ・アウト、クールダウン | Outro | `ending::dance_outro` |
+
+「キックを残したストリップ」(tech-house の 2nd ストリップ、detroit のストリップ) は Verse + `plays`、「キックだけ抜く」(minimal) は
+Break + `plays` (ベース・ハットを残す) のように、**近い Part を選んで `plays` で差を付ける**。決定 3 により、各セクションの中身 (euphoric の
+アンチクライマックス、rawstyle のスクリーチ、eurobeat のリフの編曲など) は今のフックの実装をそのまま使い、雛形は並び・小節数・割合と
+`plays` だけを決める。
+
+### 2.3 ジャンルの呼び名
+
+`FormSec::name` に持つ。譜面 YAML の `sections[].name` は今は英語の Part 名 (`drop 2` など。検査・DJ の繋ぎが読む) なので、
+出すかどうかは問 1。
+
+### 2.4 決まりとの関係
+
+- 曲の長さ 2:00〜5:00: `from_templates` が今と同じく 60 回引き直し、収まらなければ 3:00 に最も近いもの。`check_templates` がテンポの範囲の
+  両端で「最短〜最長の組み合わせが 2:00〜5:00 にかかる」ことを見る。
+- **setup 8 小節 (決定 1)**: 雛形には書かず自動で付ける。中身は `GenreDef::setup: SetupKind` (`Drums` (既定・今の中身) / `Pad` / `Arp` /
+  `Riff`) で選ぶ。混ぜるのは薄い断片で、繋ぎ (`After`・`Link`) が読む setup の長さ・位置は変えない。雛形の有無に関係なく使える
+  (雛形を持たないジャンルにも効く)。
+- **ドロップ直前の無音 (決定 2)**: 上限は `GenreDef::silence_max: u8` (拍。既定 2、1 小節を許すジャンルは 4)。行ごとの長さの候補は
+  `FormSec::gap_beats: &[(u8, f64)]` (既定は今の 1/1/2/2) で、`check_templates` が上限を超える候補を弾く。1 小節の無音もギャップの仕組み
+  (直接音を止め、余韻・フィル・ワンショットを残す) のまま長くする。`form_energy_curve` などのギャップの検査は `silence_max` から期待値を引く。
+  1 小節を許すのは、ジャンルの表に 1 小節の無音が書かれているもの: big-room・psytrance・rawstyle・future-bass・trap・melodic-dubstep・
+  peak-time・future-house (ビルドの「最後の 1 拍〜1 小節を無音に」)。electro-house (「無音ストップ」の長さが書かれていない)・
+  uk-hardcore (「1〜2 拍」)・euphoric (「1〜2 小節のキック抜き」は無音ではない) は 2 拍のまま。
+- 転調はセクション頭: 今の仕組み (最後の Drop の頭で上げる、Break の頭で一時転調) のまま。j-core の大サビの半音上げは `Lift::Last`。
+
+### 2.5 共通の検査がジャンルの宣言から期待値を引く形
+
+`Sec::tpl` (雛形の行) を検査が読む。
+
+- `form_energy_curve`: 雛形のジャンルは「最後の山が最も厚い」の代わりに、**宣言のエネルギーの順に密度が並ぶこと** を見る
+  (エネルギーの下限が別の行の上限より高い組で、密度が 0.25 トラック以上逆転しない曲が 9 割)。hard-techno の「終始 4〜5」は比べる組が
+  少なくなるだけで通る。`Arc` が 4 種以上の要件は「宣言した雛形がどれも出る」に替える。
+- `climax_alignment`・`melody_quality` の「最後の Drop が最も厚く・高い」は、最後の Drop の行のエネルギーが最大のときだけ見る
+  (今の手書きの `ANTI_END` を宣言から引ける)。
+- `plays` は「`plays` に無い役のトラックがそのセクションで鳴らない」を検査で固定する。ギャップの長さは `silence_max` 以下。
+
+### 2.6 WASM 化との相性
+
+雛形は `&'static` の値だけ (関数を持たない) なので、ジャンルの crate が構成を全部持ち、std は読むだけになる。WASM の境界では
+雛形をそのままシリアライズして渡せる (データのジャンルの YAML にも `leak` の `plain!` で載る)。今の 5 つの文法は、雛形を持たない
+ジャンルの既定として std に残し、全ジャンルが雛形に移ったら消せる。
+
+### 2.7 deep-house の宣言の例 (回答 1 回目の型 1 をそのまま)
+
+```rust
+const S: FormSec = FormSec::DEFAULT;
+form_templates: &[FormTemplate {
+    weight: 0.8,
+    arc: Arc::Two,
+    secs: &[
+        FormSec { part: Intro, name: "groove in", bars: &[(16, 1.0)], energy: (2, 2),
+                  plays: Some(&[Kick, Hat, Chords]), ..S },
+        FormSec { part: Verse, name: "bass in", bars: &[(16, 0.5), (32, 0.5)], energy: (3, 3),
+                  plays: Some(&[Kick, Bass, Hat, Clap, Chords]), ..S },
+        FormSec { part: Drop, name: "elements in", bars: &[(16, 0.5), (32, 0.5)], energy: (4, 4),
+                  plays: Some(&[Kick, Bass, Hat, Clap, Chords, Arp, Lead]), ..S },
+        FormSec { part: Break, name: "mini break", bars: &[(8, 0.5), (16, 0.5)], energy: (2, 2),
+                  plays: Some(&[Chords, Fx]), ..S },
+        FormSec { part: Drop, name: "groove B", bars: &[(32, 1.0)], energy: (4, 5), ..S },
+        FormSec { part: Outro, name: "strip out", bars: &[(16, 1.0)], energy: (2, 3),
+                  plays: Some(&[Kick, Bass, Hat, Clap]), ..S },
+    ],
+}],
+```
+
+回答 1 回目は小節数の割合が無いので「16 または 32」は 5 割ずつ (憶測)。型 1 の約 80 % の残りは書かれていない (問 2)。
+固有の「フィルター・オープン (16〜32 小節)」は次の段の `Trick::FilterOpen`。この雛形は検査の中の仮のジャンル定義として
+`crates/compose/src/compose/tests/structure.rs` の `form_template` に入れてあり、譜面が作れることを確かめた。
+
+## 3. 入れた下地 (出力不変)
+
+| 変更 | 場所 | 中身 |
+|---|---|---|
+| 型の追加 | `crates/compose-std/src/compose/form.rs` (末尾に追記) | `Role`・`FormSec` (+ `DEFAULT`)・`FormTemplate`・`Templated`、`from_templates` (雛形を重みで選び、行ごとに小節数を引き、`gap` の確率で `Var::Gap(1/2)`、2:00〜5:00 まで 60 回引き直し)、`check_templates` (系統はダンス系だけ・最後はアウトロ・Drop が 1 つ以上・Setup/ThemeA/B は不可・小節数は 8/16/32 と正の重み・エネルギー 1〜5・gap は次がドロップの行だけ (イントロ不可)・テンポの両端で長さが入る) |
+| 項目の追加 | `GenreDef::form_templates` (既定 `&[]`) | 空のジャンルは今まで通り |
+| 項目の追加 | `Sec::tpl` | 雛形の行 (setup と雛形の無いジャンルは None) |
+| **既存の関数の書き換え (1 箇所)** | `compose.rs` の `plan` | `form::generate` の呼び出しを「雛形が空なら `generate`、あれば `from_templates`」の分岐にし、`Sec` に `tpl` を入れる。乱数の系列 (`form`) は同じ。雛形の無いジャンルは同じ値になる |
+| 検査 | `crates/compose/src/compose/tests/structure.rs` の `form_template` | `form_templates_check` (全ジャンルの雛形が通る (今は 0 個)・試験用の deep-house の雛形が通る・壊した雛形を弾く)、`form_template_compose` (試験用の雛形 (2.7) で 8 曲: 並びが雛形どおり・頭に setup 8・小節数は候補のどれか・2:00〜5:00・YAML 往復・決定的・小節数を引いている)。Drop 32・Verse 32 でも譜面が作れる |
+
+`plays`・`energy`・`name` はまだどの処理も読まない (次の段)。
+
+## 4. 次の段 (適用の順に合わせた切り分け)
+
+各段は「出力不変の下地 → 値」の 2 段。段の中の項目は、その系統の適用の前に要るもの。
+
+**段 A (uplifting・psytrance の前)**
+1. `plays` を読む: 編曲の後に `plays` に無い役のトラックを `form::cut` で抜き (旋律は `emit_melody` で置かない)、`plays` にあって Part の
+   既定に無い役を足す (Part ごとの役の既定のパターン。例: Break に Bass・Hat)。役とトラックの対応 (Kick = kick・kick_sc、
+   Bass = bass・sub・tri、Hat = hat・ohat・shaker・perc、Clap = clap・snare のバックビート、Chords = chords・pad・pad2・keys、
+   Lead = lead と写し・vox、Arp = arp、Fx = riser・crash・fall・fx_*)。
+2. 検査を宣言から引く (2.5)。
+3. setup の中身 (`GenreDef::setup`、決定 1)。
+4. 無音の上限 (`GenreDef::silence_max`・`FormSec::gap_beats`、決定 2)。psytrance のストップ & ビルドの「最後の 1 小節の無音 + FX 1 発」。
+5. 山が 1 つ・ヴァースが無い雛形 (今の `from_templates` で書ける。検査の `Arc` 4 種の要件を外す所だけ)。
+   psytrance の「4 小節のストップ」(2 割) は段 C までは 8 小節に寄せる。
+
+**段 B (trap・future-bass・melodic-dubstep の前)**
+6. `half` (1 行の前半 / 後半の差分)。2 回目のドロップの作り変え (リズム・音色の差し替えはジャンルのフックが `Sec::tpl` を見て行う)。
+7. trap 型 2 (ビルドなしのループ) はそのまま書ける。4 小節のビルド (2 割) は段 C まで 8 小節に寄せる。
+
+**段 C (hard-techno・gabber・breakbeat-hardcore の前)**
+8. 4 小節のセクション (1.4: `four_bar_grid` の終わりを 4 の倍数に、旋律・和声の単位、フィル・ロール・ライザーの長さ)。
+9. `tricks` のうち `KickRoll`・`KickOut`・`Beat(Breaks | Four)` (キックの型の切り替え)・`KickSwitch` (rawstyle は残りの段で)。
+
+**残りの段**
+10. `tricks` の残り (`FilterOpen`・`TomRoll`・`FadeOut`)、アウトロ 4 小節のカットアウト、呼び名の表示 (問 1)。
+11. ダンス系以外 (`Family::Euro`・`Family::Chip`) の雛形 (`chip_section`・`euro` の Riff/AMelo/BMelo/ThemeA/B)。chiptune の 4 小節イントロ。
+12. データのジャンルの YAML に `form_templates` を足す (`leak` の `plain!` に `Role` など)。
+
+## 5. ユーザーに決めてもらう点
+
+**問 1. ジャンルの呼び名 (グルーヴ・イン、アンチクライマックス、サブリフ…) を出すか** (いま: 譜面もアプリも英語の Part 名)
+- (推奨) A. アプリの表示だけジャンルの呼び名、譜面 YAML の `sections[].name` は今のまま (検査・繋ぎが読む名前を変えない)
+- B. 譜面 YAML もジャンルの呼び名にする
+- C. 出さない
+
+**問 2. 回答の割合が 100 % に足りない型 (deep-house の型 1 が約 80 %、big-room 型 1 約 90 % など、残りの型が書かれていない) の残り**
+(いま: 全曲が今の文法)
+- (推奨) A. 書かれた型だけで 100 % にする (重みを正規化。今の文法は使わない)
+- B. 残りの割合は今の文法 (`groove` など) で作る
+
+**問 3. 決定 3 で割り切れない食い違い** (型の割合は今回優先だが、その割合が以前の回答で「何をどう鳴らすか」として決めたものと重なる):
+
+| ジャンル | 以前に決めたこと | 今回の構成の回答 |
+|---|---|---|
+| euphoric | 1 回目のドロップをアンチクライマックスにする曲は全曲の 30〜40 % (docs/genres/euphoric.md 11.5) | 「アンチクライマックス → クライマックス」が型 1 で約 85 % |
+| rawstyle | 構成の型の重み: クライマックスなし 0.2・後半型 0.4・前半型 0.2・前後型 0.2 (rawstyle.md 11.6、ユーザーの決定) | 型 1 (約 85 %): アンチクライマックス 1 → ブレイク → アンチクライマックス 2 (またはメロディック) |
+
+- (推奨) A. 以前の割合を保つ (アンチクライマックスにするかどうかは「中身」とみなす。雛形は並びと小節数だけ)
+- B. 今回の割合にする (euphoric は約 85 % がアンチクライマックスで始まる、rawstyle は後半型が中心)
+- C. ジャンルごとに別々に決める
+
+## 6. 適用の手順と見積り (決定 4 の順)
+
+各系統で共通の手順 (`crates/genres/<id>` と `docs/genres/<id>.md` だけ。std はその前の段で入れる):
+1. 回答の表を `docs/genres/<id>.md` に新しい章として全文載せる (割合の書かれていない候補は憶測と書く)。
+2. 表を `form_templates` に写す (2.7 の形。呼び名 → Part は 2.2、中身は今のフックのまま (決定 3))。
+3. 雛形の検査 (`<id>_spec`): 並び・小節数・鳴る役・エネルギーの順。ダイジェストを bless (そのジャンルだけ変わる)。
+4. 共通の検査に当たったら、基準を緩める前に宣言との食い違いを見る。1 系統ごとに main へ。
+
+| 順 | 系統 | 前に要る段 | 見積り |
+|---|---|---|---|
+| 1 | uplifting・psytrance | 段 A (std 1 担当、1 日) | ジャンル 1 担当ずつ並列で半日。uplifting はブレイクダウン前半 (Break) + 後半 (Quiet)、山 1 つ。psytrance は 1 小節の無音とリエントリー、型 2 はブレイクなし |
+| 2 | trap・future-bass・melodic-dubstep | 段 B (半日) | 3 担当並列で半日。2 回目のドロップの前半 / 後半、setup の中身 (段 A で入れたもの) |
+| 3 | hard-techno・gabber・breakbeat-hardcore | 段 C (4 小節のセクションが重い。1〜1.5 日) | 3 担当並列で半日〜1 日。breakbeat-hc のキックの型の切り替えが重め |
+| 4 | 残り 22 ジャンル (ハウス系 6・テクノ系 4・トランス / ハード系 3・ハードコア 3・big-room 系 3・synthwave・eurobeat・chiptune) | 残りの段 (演出・Euro/Chip の雛形。1〜1.5 日) | 1 ジャンル 1〜2 時間、3 担当並列で 2〜3 日 |
+
+合計: 共通の段 3.5〜4.5 日 + ジャンル 3.5〜5 日。共通の段とジャンルは系統ごとに交互に進むので、系統 1 が聴ける形で main に入るのは
+段 A の後の 1.5 日目。
