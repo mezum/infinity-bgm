@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 
 pub(super) const SEEDS: [u64; 5] = [1, 2, 3, 42, 20261210];
 
-/// 主旋律 (lead) の無いドロップで終わる曲を作るジャンル (rawstyle のクライマックスなし・前半型。docs/genres/rawstyle.md 11.6)
-pub(super) const ANTI_END: &[Genre] = &[Genre::Rawstyle];
+/// 主旋律 (lead) の無いドロップで終わる曲を作るジャンル (rawstyle のクライマックスなし・前半型。docs/genres/rawstyle.md 11.6。
+/// hard-techno の主題の無い曲。docs/genres/hard-techno.md 13 章)
+pub(super) const ANTI_END: &[Genre] = &[Genre::Rawstyle, Genre::HardTechno];
 
 /// 本当のドロップ (`kind: drop`、フェイクドロップを除く) ごとに、主旋律 (lead) の音があるか (4/4 の曲)
 pub(super) fn lead_drops(s: &crate::score::Score) -> Vec<bool> {
