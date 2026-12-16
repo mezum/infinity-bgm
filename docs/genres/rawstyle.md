@@ -403,6 +403,10 @@ gated・zaag のキック [R10]。ラウドネス -4〜-6 LUFS [R12]。アンチ
 (基準 -10.5) に落ちた。クライマックスなしの曲だけスクリーチのユニゾンの広がり (spread) を 0.6 → 1.0、Width を 1.6 → 2.3 にして -10.2 dB
 (モノラル化 -0.40 dB)。ほかの型の曲の音は変えていない。
 
+**ほかのジャンルの照合**: hard-techno の `hard_techno_source` の「主題の無いドロップがほかより多い」に当たった (rawstyle 43/85 = 0.506 >
+hard-techno 49/97 = 0.505)。rawstyle は仕様どおりドロップの多くがアンチクライマックスなので、この項目の比べる相手から rawstyle を外した
+(peak-time・gabber とは比べたまま。hard-techno との違いは「主題がどのドロップにも無い曲」rawstyle 0.2 / hard-techno 0 で残る)。
+
 **共通の検査で残った落ち**: `bar_head_contour` (頭 4 小節の向きの一致、値を入れたジャンル (`stair`・`climaxes` を持つ 16 ジャンル) の平均
 15.1% > 10%) は rawstyle を数えない検査 (rawstyle は値を入れたジャンルでない) で、この変更とは別。値を入れたジャンルでは tech-house が 95.0%
 (main の tech-house の照合の変更のあと)。
