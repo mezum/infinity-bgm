@@ -4,8 +4,8 @@
 (peak-time・tech-house などと同じ手順)。
 
 - 実装: `crates/compose/src/compose/genre/melodicdubstep.rs` (`seed_salt`: 8、id `melodic-dubstep`、別名 `melodicdubstep`、系統 `Group::Bass`)
-- テストと基準: `crates/compose/src/compose/tests/genre/melodicdubstep.rs` (`melodicdubstep_source` を足した)
-- 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/melodic-dubstep.txt` (今回は変わらない)
+- テストと基準: `crates/compose/src/compose/tests/genre/melodicdubstep.rs` (照合の `melodicdubstep_source`、仕様の `melodicdubstep_spec`)
+- 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/melodic-dubstep.txt` (1 章では変わらない。2 章で変わる)
 
 ## 1. 本場との照合 (2026-12-16)
 
@@ -120,7 +120,7 @@ tests/melody.rs・harmony.rs・structure.rs の例外) は、曲を変えてい�
 
 - 1.3 の「決まりとぶつかっていない」は、決まりの「half time」を共通の演出 (`Var::HalfTime`) のことと読んだ解釈。
 
-### 1.8 ユーザーへの質問の案
+### 1.8 ユーザーへの質問の案 (回答済み: 2 章)
 
 1. ハーフタイムの扱い: melodic-dubstep はテンポ 140 のまま、ヴァース・ドロップ・ブレイクのドラムだけを半分 (キック 1 拍目・
    スネア 3 拍目) にしている。これは決まり「half time はフェイクドロップだけ」の例外として認めてよいか。— いまは「ジャンルの
@@ -129,6 +129,9 @@ tests/melody.rs・harmony.rs・structure.rs の例外) は、曲を変えてい�
 3. ブレイクやビルドにプラックのアルペジオを足すか。— いまはアルペジオ無し。
 4. 長調の曲 (約 2 割) は残してよいか。— いまは短調系 8 割・長調 2 割。
 5. ハットの跳ね (3 連の長短) は強すぎないか。— いまは曲の 6 割で強いシャッフル、4 割はまっすぐ。
+
+**回答済み (2026-12-16、ユーザーの回答 5 通目)**: 1 は「完璧」(例外として確定)、2 はスーパーソーの壁にする、3 は入れる
+(8〜9 割の曲)、4 は長調 2 割のまま、5 はまっすぐを 8〜9 割に。対応は 2 章。
 
 ### 1.9 出典
 
@@ -142,3 +145,43 @@ tests/melody.rs・harmony.rs・structure.rs の例外) は、曲を変えてい�
 - [MD8] EDMProd「How to make dubstep」 https://www.edmprod.com/how-to-make-dubstep/
 - [MD9] Cymatics「How to make dubstep」 https://cymatics.fm/blogs/production/how-to-make-dubstep
 (UJAM「How to Produce the Top 3 Subgenres of Dubstep」は melodic dubstep を扱っていなかったので使っていない)
+
+## 2. ユーザーの仕様 (回答 5 通目、2026-12-16) と対応
+
+ウェブの調査 (1 章) より優先する。回答の最後に挙げられた、手を入れる効果の大きい 3 項目の 1 番目も melodic dubstep で、
+ドロップにスーパーソーの厚い和音を、ブレイクにアルペジオを足すこと (いちばん本場から遠い所とされた)。
+以前の「配信の BGM なので控えめな方向」(docs/genres.md 5d) の音色の方針より、この仕様を優先する。
+
+### 2.1 仕様の原文 (Melodic Dubstep の節)
+
+(回答の原文は公開のリポジトリには載せていない。)
+
+### 2.2 ドロップの和音: スーパーソーの壁 (仕様 1)
+
+**数えた (直す前、30 曲)**: ドロップの和音は鍵盤 (`chords`、DubKeys / DubBellKeys) のまばらな打点で 1 小節 1.95 拍、4 声。
+その下に柔らかいパッド (`pad`) が全小節。スーパーソーは使っていない。
+
+**直した**:
+- 新しいトラック `wall`: スーパーソー (ユニゾン 7・デチューン 0.24・6 声。uk-hardcore の `chords` を手本に、ユニゾンは描画の
+  負荷の上限 7) の 4 声の和音 `[1 3 5 8]` を 1 小節の白玉 (`dub_wall`、follow: chord_near) で、ドロップの頭から終わりまで
+  鳴らし続ける。キック (1 拍目と裏の遅れたキック) で深く (0.6)、3 拍目のスネアで浅く (0.35) ダッキングしてうねらせる。
+  主旋律の帯域 (3 kHz) を 3 dB 空ける。音量 0.09 (憶測。描画の検査 (主旋律が埋もれない `lead_stands_out`・音量・S/M・モノラル互換) は通った)
+- ドロップの鍵盤のまばらな和音は置かない (ヴァースは今のまま)。パッドは壁の下にそのまま残す
+- フェイクドロップ (ドラムだけの型) には置かない。「ベースだけの場面」(`bass_lead`) では壁も抜く。ドロップの上物の −3 dB
+  (`bass_lead` の倍率) は壁には掛けない (ドロップだけのトラックで、音量はトラックの値で決めた)
+- 同じ曲の乱数の系列は増やしていない。ダブのディレイの飛ばし (`dub_fx`) はドロップの鍵盤が無くなった分だけ引く回数が
+  減り、サイレンの位置が曲によって変わる (melodic-dubstep だけ)
+
+**数えた (直した後、30 曲)**: 壁は 4 声、1 発 4 拍 (白玉)、ドロップの全小節で鳴る。ドロップの鍵盤の和音 0 拍。
+
+**相手の検査 (future-bass)**: `future_bass_character`・`future_bass_drop_rhythm` は melodic-dubstep の `chords` を比べていた。
+ドロップの和音が `wall` に移ったので、比べるときは melodic-dubstep の `wall` を `chords` として読む (`drop_chords`)。
+そのうえで違いが残る指標に替えた (future-bass の出力と基準は変えていない):
+- 「旋律を和音が担う」: future-bass 0.73 / 壁 0.25 で 3 倍に届かない (白玉の上の音に旋律が時々重なる)。melodic-dubstep
+  とは「上の音が小節の中で動く小節」(future-bass 0.97 / 壁 0.00) の差 0.5 以上で比べる。trap との 3 倍はそのまま
+- 「うねり」: future-bass 3.87 dB / 壁 1.65 dB (LFO の無い白玉。残りはユニゾンのデチューンのうなり)。3 倍 → 2 倍
+- 和音の打点の付点の数 (5 倍以上) はそのまま (壁は 0)
+
+**アプリの説明文** (`src/ui.rs` の `genre_blurb`): 「柔らかいパッドと、まばらな鍵盤の和音」「ドロップはウォブルベースと長い旋律が主役」
+→「ドロップはスーパーソーの厚い和音の壁」「隙間をウォブルベースが埋め、上に長い旋律」。
+

@@ -750,7 +750,8 @@ fn response(c: char) -> (f64, &'static str) {
 
 /// ベースだけで鳴らす場面で抜く上物のトラック
 const UPPERS: &[&str] = &[
-    "pad", "pad2", "chords", "lead", "lead2", "lead_oct", "keys", "vox", "siren", "perc", "bongo",
+    "pad", "pad2", "chords", "wall", "lead", "lead2", "lead_oct", "keys", "vox", "siren", "perc",
+    "bongo",
 ];
 /// 「数拍ベースだけ」の場面で抜く打楽器
 const DRUMS: &[&str] = &["kick", "kick_sc", "clap", "snare", "hat", "ohat", "brk"];
@@ -861,7 +862,7 @@ pub(crate) fn bass_lead(b: &mut Builder, p: &Plan) {
         for t in UPPERS
             .iter()
             .copied()
-            .filter(|t| !matches!(*t, "siren" | "perc" | "bongo"))
+            .filter(|t| !matches!(*t, "siren" | "perc" | "bongo" | "wall"))
             .chain(["bass"])
         {
             let f = match t {
@@ -1152,6 +1153,40 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::ChordNear, 0),
     );
 
+    // ドロップの壁 (docs/genres/melodic-dubstep.md 2 章): デチューンしたスーパーソーの和音 (ユニゾン 7。uk-hardcore・
+    // future-bass の和音と同じ上限) を白玉で鳴らし続け、キック (1 拍目) とスネア (3 拍目) の深いダッキングでうねらせる。
+    // 主旋律の帯域 (2.5〜3.5 kHz) を空け、ドロップの間だけの上物なので `bass_lead` のミックスの倍率は掛けない
+    b.track(
+        "wall",
+        synth(Preset::Supersaw, |s| {
+            (s.unison, s.detune, s.spread, s.uni_mix) = (7, 0.24, 0.85, 0.8);
+            (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.01, 0.6, 0.85, 0.3);
+            s.filter.cutoff = 4000.0;
+        }),
+        0.09,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 220.0,
+                mid2: -3.0,
+                mid2_freq: 3000.0,
+                high: -2.0,
+                high_freq: 7000.0
+            }),
+            duck("kick", 0.6, 1.5),
+            duck("clap", 0.35, 1.0),
+            fx!(Reverb {
+                size: 0.7,
+                mix: 0.18,
+                predelay: 20.0,
+                lowcut: 300.0,
+                highcut: 6000.0
+            }),
+            fx!(Width { amount: 1.8 }),
+        ],
+        (Follow::ChordNear, 0),
+    );
+
     let hall = |mix: f32| {
         fx!(Reverb {
             size: 0.8,
@@ -1340,6 +1375,8 @@ const PATTERNS: &[(&str, &str)] = &[
         "dub_hat_shuf",
         "x:8t@90 . x@55 x@80 . x@55 x@90 . x@55 x@80 . x@60",
     ),
+    // ドロップの壁: 4 声の和音を 1 小節の白玉で (follow: chord_near)
+    ("dub_wall", "[1 3 5 8]:1"),
     // スカンク: ハーフタイムの裏拍 (2・4 拍目) の短い和音 (follow: chord)
     (
         "dchord_skank",
@@ -1370,11 +1407,14 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.put("chords", k.chords, ca, e - ca);
 }
 
-/// ダブステップ: まばらなコードは頭から。パッドは少し暗く (山のブロックだけ climax_block が開く) (`Hooks::drop`)
-fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
-    let k = &p.kit;
+/// ドロップ: スーパーソーの和音の壁 (`wall`) を白玉で頭から鳴らし続ける (鍵盤のまばらな和音は置かない。
+/// docs/genres/melodic-dubstep.md 2 章)。フェイクドロップ (ドラムだけの型) には置かない。
+/// パッドは少し暗く (山のブロックだけ climax_block が開く) (`Hooks::drop`)
+fn drop(b: &mut Builder, _p: &Plan, s: &Sec, cb: Option<u32>) {
     let (a, n) = (s.at, s.bars);
-    b.put("chords", k.chords, a, n);
+    if s.var != crate::compose::form::Var::Fake {
+        b.put("wall", "dub_wall", a, n);
+    }
     if cb != Some(a) {
         b.hold("pad", "filter.cutoff", a, 2000.0);
     }

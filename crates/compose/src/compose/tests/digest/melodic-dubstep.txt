@@ -6,7 +6,7 @@ bongo d44535f4f5cc110c
 brk aeea734308c5c4b9
 chime_down 4a142448f55139f5
 chime_up a22bf4855a7aa207
-chords 2291ee7f7468547d
+chords 0aef4782f7c40ffa
 clap b1c2fb4cf4829fd6
 crash aa1d91f768b49b6b
 downlift 0097e8c3d88a65d4
@@ -30,8 +30,9 @@ rev_clap 180237b5c4c96687
 rev_crash ed54456043d2a5f1
 rev_kick cb4a4a1069cd01bc
 riser 1967e26995ab7aee
-siren c78a45e61a26fbef
+siren daaafa63478fb886
 snare 50732775044f9814
 sub 878f277085c7bbaa
 subdrop 941b348b6c3725f4
 vox 67da3badd6081ab2
+wall cf3a73892ad7304b
