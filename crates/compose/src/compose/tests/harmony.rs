@@ -83,18 +83,17 @@ fn harmony_variety_and_clashes() {
     for g in heavy_genres() {
         // テクノ・サイケデリックトランスは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする。
         // docs/genres.md「テクノ」) ので、彩りは場所で決める sus / dim だけ
-        // サイケデリックトランスも同じ (1 和音の持続)。フレンチハウスはサンプルのループの和音を曲中繰り返す (サビの素材に
-        // 彩りを入れない。docs/genres/french-house.md 10.6) ので、彩りはビルドの上昇の進行だけ
-        let min = if matches!(g, Genre::PeakTime | Genre::Psytrance | Genre::FrenchHouse) {
+        // サイケデリックトランスも同じ (1 和音の持続)。フレンチハウスは同じ 2 小節のループの和音をビルドも含めて曲の最初から
+        // 最後まで回す (ユーザーの仕様。docs/genres/french-house.md 11 章) ので、彩りが無くてよい
+        let min = if matches!(g, Genre::PeakTime | Genre::Psytrance) {
             1
+        } else if g == Genre::FrenchHouse {
+            0
         } else {
             3
         };
-        assert!(
-            colors[&(g as u8)].len() >= min,
-            "{g:?}: {:?}",
-            colors[&(g as u8)]
-        );
+        let c = colors.get(&(g as u8)).cloned().unwrap_or_default();
+        assert!(c.len() >= min, "{g:?}: {c:?}");
     }
     let kinds: BTreeSet<&str> = colors.values().flat_map(|c| c.keys().copied()).collect();
     if all_heavy() {

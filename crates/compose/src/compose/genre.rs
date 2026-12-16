@@ -190,6 +190,9 @@ pub struct GenreDef {
     pub(crate) hooks: Hooks,
     /// バッキングのリズムの型・鳴らし方・メロディとの関係 (backing.rs。None は今までの型のまま)
     pub(crate) backing: Option<&'static super::backing::BackingDef>,
+    /// サビの進行のループをブレイク・アウトロでもそのまま回す (ブレイクの和声リズムを倍にしない・アウトロを主和音と平行調の
+    /// 行き来にしない)。french-house (docs/genres/french-house.md 11 章)。false は今まで通り
+    pub(crate) chord_loop: bool,
 }
 
 impl GenreDef {
@@ -222,6 +225,7 @@ impl GenreDef {
         space: None,
         hooks: Hooks::NONE,
         backing: None,
+        chord_loop: false,
     };
 }
 

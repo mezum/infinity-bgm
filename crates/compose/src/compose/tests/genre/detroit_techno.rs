@@ -73,8 +73,8 @@ pub(crate) fn detroit_mean(g: Genre, n: u64) -> Detroit {
 }
 
 /// デトロイトテクノの形 (20 曲、docs/genres/detroit-techno.md): 120〜126 BPM、2:00〜5:00、転調しない、同じ seed で同じ譜面。
-/// 4 音以上 (7 度・9 度) の和音 (chords・pad) が曲の 6 割以上の小節で鳴り、和音の 5 割以上が 4 音以上、perc はライド、ハットに 52〜56 % の
-/// シャッフル。同じ seed の peaktime・deephouse・acid-techno と比べて (20 曲の平均): 4 音以上の和音の鳴る小節が peaktime の 2 倍以上、
+/// 4 音以上 (7 度・9 度) の和音 (chords・pad) が曲の 6 割以上の小節で鳴り、和音の 5 割以上が 4 音以上、perc はライド、ハットは
+/// 50〜52 % か 56〜58 % (11 章)。同じ seed の peaktime・deephouse・acid-techno と比べて (20 曲の平均): 4 音以上の和音の鳴る小節が peaktime の 2 倍以上、
 /// 4 音以上の和音の割合が peaktime の 2 倍以上、ドリアの曲が peaktime より多い、ライドの曲が peaktime より多い
 #[test]
 fn detroit_techno_shape() {
@@ -97,7 +97,11 @@ fn detroit_techno_shape() {
             bad.push(format!("{seed}: 同じ seed で譜面が違う"));
         }
         let d = detroit(&s);
-        if d.chord_bars < 0.6 || d.ext < 0.5 || d.ride < 1.0 || !(52.0..=56.0).contains(&d.swing) {
+        if d.chord_bars < 0.6
+            || d.ext < 0.5
+            || d.ride < 1.0
+            || !((50.0..=52.0).contains(&d.swing) || (56.0..=58.0).contains(&d.swing))
+        {
             bad.push(format!("{seed}: {d:?}"));
         }
     }
@@ -203,7 +207,8 @@ fn detroit_techno_source() {
     let checks = [
         (
             "前半に主題の無いドロップ",
-            t.0.no_lead / t.0.drops >= 0.3 && dh.0.no_lead / dh.0.drops < 0.2,
+            // deep-house・peak-time もスタブやリフで始めるドロップがあるので比べない (docs/genres/deep-house.md・peak-time.md)
+            t.0.no_lead / t.0.drops >= 0.3,
         ),
         ("ドロップの頭はスタブのリフ", t.1.head_stab >= 2.0),
         (
@@ -215,4 +220,73 @@ fn detroit_techno_source() {
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} / {pt:?} / {dh:?}");
+}
+
+/// ユーザーの仕様 (docs/genres/detroit-techno.md 11 章、40 曲): ハットのスウィングは曲ごとにストレート (50〜52 %) か
+/// シャッフル (56〜58 %) で、どちらも 3〜7 割。perc は全曲ライドのまま、約半数 (3〜7 割) の曲でドロップにリムショットの
+/// シンコペーション (キックの拍の頭に置かない) かシェイカーの 16 分 (ドロップの 9 割以上の小節) を足す。旋法・BPM・ドロップの頭は変えない
+/// (`detroit_techno_shape`・`detroit_techno_source`)
+#[test]
+fn detroit_techno_spec() {
+    use crate::score::SectionKind;
+    let n = 40;
+    let (mut straight, mut shuffle, mut rim, mut shaker) = (0, 0, 0, 0);
+    let mut bad = vec![];
+    for seed in 1..=n {
+        let s = generate(Genre::DetroitTechno, seed, &Options::default());
+        let d = detroit(&s);
+        if (50.0..=52.0).contains(&d.swing) {
+            straight += 1;
+        } else if (56.0..=58.0).contains(&d.swing) {
+            shuffle += 1;
+        } else {
+            bad.push(format!("{seed}: スウィング {:.1} %", d.swing));
+        }
+        if d.ride < 1.0 {
+            bad.push(format!("{seed}: perc がライドでない"));
+        }
+        let drops: Vec<(f64, f64)> = s
+            .sections
+            .iter()
+            .filter(|x| x.kind == SectionKind::Drop)
+            .map(|x| ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0))
+            .collect();
+        let in_drop = |b: f64| drops.iter().any(|&(a, e)| b >= a - 1e-6 && b < e - 1e-6);
+        let rims: Vec<f64> = stats::expand(&s, "rim")
+            .iter()
+            .map(|e| e.beat)
+            .filter(|&b| in_drop(b))
+            .collect();
+        if rims.iter().any(|b| (b % 1.0) < 0.01) {
+            bad.push(format!("{seed}: リムショットがキックの拍の頭にある"));
+        }
+        let bars = |t: &str| {
+            stats::expand(&s, t)
+                .iter()
+                .filter(|e| in_drop(e.beat))
+                .map(|e| (e.beat / 4.0).floor() as i64)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len() as f64
+        };
+        let drop_bars: f64 = drops.iter().map(|&(a, e)| (e - a) / 4.0).sum();
+        let (has_rim, has_shaker) = (!rims.is_empty(), bars("shaker") >= drop_bars * 0.9);
+        if has_rim && has_shaker {
+            bad.push(format!("{seed}: リムショットとシェイカーの両方"));
+        }
+        rim += has_rim as u32;
+        shaker += has_shaker as u32;
+    }
+    println!(
+        "ストレート系 {straight}・シャッフル系 {shuffle} / {n}、リムショット {rim}・シェイカー {shaker}"
+    );
+    let share = |k: u32| (0.3..=0.7).contains(&(k as f64 / n as f64));
+    if !share(straight) || !share(shuffle) {
+        bad.push(format!("スウィングのモードの割合 {straight} / {shuffle}"));
+    }
+    if !share(rim + shaker) || rim == 0 || shaker == 0 {
+        bad.push(format!(
+            "足すパーカッションの割合 リム {rim}・シェイカー {shaker}"
+        ));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
