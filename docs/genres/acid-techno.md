@@ -312,3 +312,39 @@ BPM・歪み・303 を重ねること・フィルタで展開することは本�
 - [A16] Loopmasters: Sektor Hard Acid Techno (150 BPM) https://www.loopmasters.com/genres/40-Techno/products/20561-Sektor-Hard-Acid-Techno
 - [A17] Loopmasters: Acid Techno Resonance (138 BPM。検索の抜粋) https://www.loopmasters.com/genres/199-Peak-Time-Driving/products/21343-Acid-Techno-Resonance
 - [A18] Loopmasters: Chemical Rush Acid Techno (130 BPM。検索の抜粋) https://www.loopmasters.com/genres/169-Acid-House/products/18858-Chemical-Rush-Acid-Techno
+
+## 12. ユーザーの仕様 (2026-12-16)
+
+11.6 の質問への回答 (全文。ウェブの調査より優先する仕様。13 章でこれに合わせた)。
+
+統括が acid-techno の照合のあとに出した 6 つの質問に対して、ユーザーが別の AI にまとめさせ、内容を見たうえで渡した文章。ウェブの調査より優先する仕様として扱う。
+
+(回答の原文は公開のリポジトリには載せていない。)
+
+### 12.1 ドロップの低域構成 (別サブベースの有無 vs 303 + キック)
+
+(回答の原文は公開のリポジトリには載せていない。)
+
+### 12.2 ドロップでの「303 以外の音 (パッド・和音・メロディ)」の有無
+
+(回答の原文は公開のリポジトリには載せていない。)
+
+### 12.3 303 パターンのコード追従 (コード移動 vs 主音固定)
+
+(回答の原文は公開のリポジトリには載せていない。)
+
+### 12.4 303 パターンの小節ループと拍ズレ
+
+(回答の原文は公開のリポジトリには載せていない。)
+
+### 12.5 同時発音する 303 の本数
+
+(回答の原文は公開のリポジトリには載せていない。)
+
+### 12.6 テンポ (BPM)
+
+(回答の原文は公開のリポジトリには載せていない。)
+
+### 12.7 要約
+
+(回答の原文は公開のリポジトリには載せていない。)
