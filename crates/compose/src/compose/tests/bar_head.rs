@@ -119,10 +119,18 @@ pub(crate) fn theme_of(
             tones: c.map_or(vec![0, 4, 7], |c| c.2.clone()),
         }
     };
-    let bars = 8.min(sec.bars);
+    // 主題はセクションの中で主旋律が最初に鳴る小節から (tech-house・minimal-techno のドロップは前半がループで、主題は後半から)
+    let k0 = (0..sec.bars)
+        .find(|&k| {
+            let (a, b) = (bs[(sec.at + k) as usize - 1], bs[(sec.at + k) as usize]);
+            ev.iter().any(|e| e.beat >= a && e.beat < b)
+        })
+        .unwrap_or(0);
+    let sec_at = sec.at + k0;
+    let bars = 8.min(sec.bars - k0);
     let mut t = Theme {
         sec: sec.name.clone(),
-        at: sec.at,
+        at: sec_at,
         heads: vec![],
         tops: vec![],
         ends: vec![],
@@ -131,7 +139,7 @@ pub(crate) fn theme_of(
         end_cx: vec![],
     };
     for k in 0..bars {
-        let bar = sec.at + k;
+        let bar = sec_at + k;
         let (t0, t1) = (bs[bar as usize - 1], bs[bar as usize]);
         let held = ev
             .iter()
