@@ -6,12 +6,13 @@
 #   scripts/sandbox.sh 'IBGM_GENRES=rawstyle IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -- --test-threads=8 tests::render' > out.txt 2>&1
 #
 # 1 本の並列は 8 まで (メモリ。コンテナは 15 GB で、8 並列の描画 1 本が約 3 GB)。音のデバイスが無いので再生エンジン (ibgm-player)・アプリのテストは Mac で流す。
+# ビルドの置き場は作業場所ごと (共有すると、別の作業場所の古いバイナリでテストが走ることがあった)。
 # 送るのはコミット前の内容も含む作業場所そのまま。結果のファイル (ダイジェストなど) は戻らないので、IBGM_BLESS は Mac で。
 set -eu
 root=$(git rev-parse --show-toplevel)
 name=$(basename "$root")
 rsync -a --delete --exclude .git --exclude target --exclude .claude "$root"/ "sandbox:w/$name/"
 # 空いている札を順に試し (99 = 取れなかった)、どれも埋まっていたら 1 枚を待つ。
-exec ssh sandbox "cd ~/w/$name && run() { flock \"\$@\" bash -lc 'export RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=\$HOME/w/target; $1'; }
+exec ssh sandbox "cd ~/w/$name && run() { flock \"\$@\" bash -lc 'export RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=\$HOME/w/target-$name; $1'; }
 for i in 1 2 3; do run -n -E 99 ~/heavy.lock.\$i; r=\$?; [ \$r -ne 99 ] && exit \$r; done
 run ~/heavy.lock.\$((\$\$ % 3 + 1))"

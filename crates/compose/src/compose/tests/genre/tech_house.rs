@@ -3,7 +3,7 @@
 use super::super::sound::*;
 use super::Limits;
 use crate::compose::*;
-use crate::score::SectionKind;
+use crate::score::{Score, SectionKind};
 
 pub(super) const LIMITS: Limits = Limits {
     // 短調・ドリアが 9 割 (ミクソリディア 1 割)。実測 + 0.05 の余裕
@@ -122,4 +122,354 @@ fn tech_house_shape() {
         bad.push(format!("deep-house との差 {th:?} / {dh:?}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 本場との照合の指標 (docs/genres/tech-house.md 10 章。1 曲の値、ドロップはフェイクを除く)
+#[derive(Debug, Default, Clone, Copy)]
+struct Src {
+    /// ドロップの数と、そのうち前半 8 小節に主題 (lead) が小節あたり 0.5 音以下のもの
+    drops: f64,
+    no_lead: f64,
+    /// ドロップの上モノの主役 (フック `stab_loop`、無ければ主題 `lead`) の音数 / 小節、音程の種類 (ピッチクラス)、
+    /// 繰り返しの長さ (小節)
+    lead_npb: f64,
+    lead_pcs: f64,
+    lead_loop: f64,
+    /// ドロップの上モノの層 (lead・lead2・keys・vox・arp・stab_loop・chords・pad・pad2) の 1 小節あたりの数
+    layers: f64,
+    /// ドロップの上モノ (旋律系: lead・lead2・keys・vox・arp・stab_loop) の鳴る小節の割合
+    mel_bars: f64,
+    /// ドロップのベースの音数 / 小節、1 小節の中の音程の種類 (ピッチクラス)、ドロップの中の音程の種類、繰り返しの長さ (小節)
+    bass_npb: f64,
+    bass_pcs_bar: f64,
+    bass_pcs: f64,
+    bass_loop: f64,
+    /// ドロップのベースの発音のうちキックと同じ拍の割合 / 8 分の裏の割合
+    bass_on_kick: f64,
+    bass_off8: f64,
+    /// ドロップのパーカッション (perc・shaker) の発音 / 小節、裏のオープンハットの小節の割合
+    perc: f64,
+    ohat: f64,
+    /// ドロップでライドの鳴る小節の割合
+    ride: f64,
+    /// ドロップのスタブ (chords) の発音 / 小節
+    stabs: f64,
+    /// 最初のドロップまでの小節 (セットアップを含む)、アウトロの小節、ドロップの平均の長さ、ブレイクの数、曲の長さ (秒)
+    intro: f64,
+    outro: f64,
+    drop_len: f64,
+    /// 続けて鳴るドロップ (ダブルドロップは 1 つ) の最長の長さ (小節)
+    peak_len: f64,
+    breaks: f64,
+    secs: f64,
+}
+
+/// 16 分の格子で (位置, 高さ) が p 小節ずらして重なる最小の p (1・2・4・8。無ければ区間の長さ)
+fn loop_len(ev: &[&stats::Ev], a: f64, bars: u32) -> f64 {
+    use std::collections::BTreeSet;
+    let set: BTreeSet<(i64, i32)> = ev
+        .iter()
+        .map(|v| (((v.beat - a) * 4.0).round() as i64, v.midi))
+        .collect();
+    let len = bars as i64 * 16;
+    [1, 2, 4, 8]
+        .into_iter()
+        .filter(|&p| (p as u32) < bars)
+        .find(|&p| {
+            let d = p * 16;
+            set.iter()
+                .filter(|v| v.0 + d < len)
+                .all(|v| set.contains(&(v.0 + d, v.1)))
+                && set
+                    .iter()
+                    .filter(|v| v.0 >= d)
+                    .all(|v| set.contains(&(v.0 - d, v.1)))
+        })
+        .unwrap_or(bars as i64) as f64
+}
+
+fn src_metrics(s: &Score) -> Src {
+    use std::collections::BTreeSet;
+    let bars_of = |name: &str| -> BTreeSet<u32> {
+        stats::expand(s, name)
+            .iter()
+            .map(|v| (v.beat / 4.0).floor() as u32 + 1)
+            .collect()
+    };
+    let upper = [
+        "lead",
+        "lead2",
+        "keys",
+        "vox",
+        "arp",
+        "stab_loop",
+        "chords",
+        "pad",
+        "pad2",
+    ];
+    let up_bars: Vec<BTreeSet<u32>> = upper.iter().map(|n| bars_of(n)).collect();
+    let mel: BTreeSet<u32> = up_bars[..6].iter().flatten().copied().collect();
+    let lead = stats::expand(s, "lead");
+    let hook = stats::expand(s, "stab_loop");
+    let bass = stats::expand(s, "bass");
+    let kicks = stats::kick_beats(s);
+    let on_kick = |b: f64| {
+        let i = kicks.partition_point(|&k| k < b - 0.05);
+        kicks.get(i).is_some_and(|&k| (k - b).abs() < 0.05)
+    };
+    let count = |name: &str, a: f64, e: f64| {
+        stats::expand(s, name)
+            .iter()
+            .filter(|v| v.beat >= a && v.beat < e)
+            .count()
+    };
+    let ohat: BTreeSet<u32> = stats::expand(s, "ohat")
+        .iter()
+        .filter(|v| (v.beat.rem_euclid(1.0) - 0.5).abs() < 0.1)
+        .map(|v| (v.beat / 4.0).floor() as u32 + 1)
+        .collect();
+    let ride = bars_of("ride");
+    let mut r = Src::default();
+    let (mut db, mut nd, mut with_lead, mut bass_bars) = (0u32, 0.0, 0.0, 0.0);
+    let (mut bass_n, mut bk, mut b8) = (0.0, 0.0, 0.0);
+    for x in s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+    {
+        let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+        let range = x.at..x.at + x.bars;
+        nd += 1.0;
+        db += x.bars;
+        let inside = |v: &&stats::Ev| v.beat >= a - 1e-6 && v.beat < e - 1e-6;
+        let h8 = a + 4.0 * x.bars.min(8) as f64;
+        let theme = lead
+            .iter()
+            .filter(|v| v.beat >= a - 1e-6 && v.beat < h8 - 1e-6)
+            .count();
+        r.drops += 1.0;
+        r.no_lead += (theme as f64 / x.bars.min(8) as f64 <= 0.5) as u32 as f64;
+        let mut ev: Vec<&stats::Ev> = hook.iter().filter(inside).collect();
+        if ev.is_empty() {
+            ev = lead.iter().filter(inside).collect();
+        }
+        r.lead_npb += ev.len() as f64;
+        if ev.len() as f64 / x.bars as f64 > 0.5 {
+            with_lead += 1.0;
+            r.lead_pcs += ev
+                .iter()
+                .map(|v| v.midi.rem_euclid(12))
+                .collect::<BTreeSet<_>>()
+                .len() as f64;
+            r.lead_loop += loop_len(&ev, a, x.bars);
+        }
+        for b in range.clone() {
+            r.layers += up_bars.iter().filter(|s| s.contains(&b)).count() as f64;
+            r.mel_bars += mel.contains(&b) as u32 as f64;
+            r.ohat += ohat.contains(&b) as u32 as f64;
+            r.ride += ride.contains(&b) as u32 as f64;
+            let bb: Vec<&stats::Ev> = bass
+                .iter()
+                .filter(|v| (v.beat / 4.0).floor() as u32 + 1 == b)
+                .collect();
+            if !bb.is_empty() {
+                bass_bars += 1.0;
+                r.bass_pcs_bar += bb
+                    .iter()
+                    .map(|v| v.midi.rem_euclid(12))
+                    .collect::<BTreeSet<_>>()
+                    .len() as f64;
+            }
+        }
+        let bv: Vec<&stats::Ev> = bass.iter().filter(inside).collect();
+        r.bass_pcs += bv
+            .iter()
+            .map(|v| v.midi.rem_euclid(12))
+            .collect::<BTreeSet<_>>()
+            .len() as f64;
+        r.bass_loop += loop_len(&bv, a, x.bars);
+        for v in &bv {
+            bass_n += 1.0;
+            bk += on_kick(v.beat) as u32 as f64;
+            b8 += ((v.beat.rem_euclid(1.0) - 0.5).abs() < 0.1) as u32 as f64;
+        }
+        r.perc += (count("perc", a, e) + count("shaker", a, e)) as f64;
+        r.stabs += count("chords", a, e) as f64;
+        r.drop_len += x.bars as f64;
+    }
+    let dbf = (db.max(1)) as f64;
+    for v in [
+        &mut r.lead_npb,
+        &mut r.layers,
+        &mut r.mel_bars,
+        &mut r.ohat,
+        &mut r.ride,
+        &mut r.perc,
+        &mut r.stabs,
+    ] {
+        *v /= dbf;
+    }
+    r.bass_npb = bass_n / dbf;
+    r.bass_pcs_bar /= f64::max(bass_bars, 1.0);
+    r.bass_pcs /= f64::max(nd, 1.0);
+    r.bass_loop /= f64::max(nd, 1.0);
+    r.bass_on_kick = bk / f64::max(bass_n, 1.0);
+    r.bass_off8 = b8 / f64::max(bass_n, 1.0);
+    r.lead_pcs /= f64::max(with_lead, 1.0);
+    r.lead_loop /= f64::max(with_lead, 1.0);
+    r.drop_len /= f64::max(nd, 1.0);
+    r.intro = s
+        .sections
+        .iter()
+        .find(|x| x.kind == SectionKind::Drop)
+        .map_or(0, |x| x.at - 1) as f64;
+    r.outro = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Outro)
+        .map(|x| x.bars)
+        .sum::<u32>() as f64;
+    let mut run = 0;
+    for (i, x) in s.sections.iter().enumerate() {
+        if x.kind == SectionKind::Drop && !x.name.contains("fake") {
+            run = if i > 0 && s.sections[i - 1].kind == SectionKind::Drop {
+                run + x.bars
+            } else {
+                x.bars
+            };
+            r.peak_len = r.peak_len.max(run as f64);
+        }
+    }
+    r.breaks = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Break)
+        .count() as f64;
+    r.secs = s.bars as f64 * 240.0 / s.tempo[0].bpm;
+    r
+}
+
+/// 本場との照合 (30 曲、同じ seed の deep-house・minimal-techno・future-house と同じ指標。docs/genres/tech-house.md 10 章):
+/// ドロップの上モノの主役は 2 小節の短いフックの繰り返し (音程 3 種以下・音数 3 / 小節以下)、ドロップの 4 割以上で前半 8 小節に主題が無い、
+/// ベースは 1 小節に 1〜2 音、パーカッションが多くスタブが少ない、裏のオープンハットとライド、
+/// 最初のドロップまで 24 小節以上、最長の山 (ダブルドロップ) が 24 小節以上でほかより長い。`--nocapture` で値と旋法を出す
+#[test]
+fn tech_house_source() {
+    let n = 30;
+    let mut sums = vec![];
+    for g in [
+        Genre::TechHouse,
+        Genre::DeepHouse,
+        Genre::MinimalTechno,
+        Genre::FutureHouse,
+    ] {
+        let mut m = Src::default();
+        let mut scales = std::collections::BTreeMap::new();
+        let f = n as f64;
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let x = src_metrics(&s);
+            m.drops += x.drops;
+            m.no_lead += x.no_lead;
+            for (a, b) in [
+                (&mut m.lead_npb, x.lead_npb),
+                (&mut m.lead_pcs, x.lead_pcs),
+                (&mut m.lead_loop, x.lead_loop),
+                (&mut m.layers, x.layers),
+                (&mut m.mel_bars, x.mel_bars),
+                (&mut m.bass_npb, x.bass_npb),
+                (&mut m.bass_pcs_bar, x.bass_pcs_bar),
+                (&mut m.bass_pcs, x.bass_pcs),
+                (&mut m.bass_loop, x.bass_loop),
+                (&mut m.bass_on_kick, x.bass_on_kick),
+                (&mut m.bass_off8, x.bass_off8),
+                (&mut m.perc, x.perc),
+                (&mut m.ohat, x.ohat),
+                (&mut m.ride, x.ride),
+                (&mut m.stabs, x.stabs),
+                (&mut m.intro, x.intro),
+                (&mut m.outro, x.outro),
+                (&mut m.drop_len, x.drop_len),
+                (&mut m.peak_len, x.peak_len),
+                (&mut m.breaks, x.breaks),
+                (&mut m.secs, x.secs),
+            ] {
+                *a += b / f;
+            }
+        }
+        println!(
+            "{g:?}: 前半に主題の無いドロップ {}/{}、ドロップの上モノの主役 {:.2} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、上モノの層 {:.2}・旋律の鳴る小節 {:.2}、\
+             ベース {:.2} 音/小節・1 小節の音程 {:.2} 種・ドロップの音程 {:.1} 種・繰り返し {:.1} 小節・キックと同じ拍 {:.2}・8 分の裏 {:.2}、\
+             パーカッション {:.1}/小節、裏のオープンハット {:.2}、ライド {:.2}、スタブ {:.2}/小節、最初のドロップまで {:.1} 小節・アウトロ {:.1}・\
+             ドロップの長さ {:.1}・最長の山 {:.1}・ブレイク {:.1} 個・曲 {:.0} 秒、旋法 {scales:?}",
+            m.no_lead,
+            m.drops,
+            m.lead_npb,
+            m.lead_pcs,
+            m.lead_loop,
+            m.layers,
+            m.mel_bars,
+            m.bass_npb,
+            m.bass_pcs_bar,
+            m.bass_pcs,
+            m.bass_loop,
+            m.bass_on_kick,
+            m.bass_off8,
+            m.perc,
+            m.ohat,
+            m.ride,
+            m.stabs,
+            m.intro,
+            m.outro,
+            m.drop_len,
+            m.peak_len,
+            m.breaks,
+            m.secs,
+        );
+        sums.push(m);
+    }
+    let (t, others) = (sums[0], &sums[1..]);
+    let all = |f: &dyn Fn(&Src) -> bool| others.iter().all(f);
+    let checks = [
+        // ドロップはフックで始める: 4 割以上のドロップで前半 8 小節に主題が無い (ほかは主題が全部のドロップの頭から)
+        (
+            "前半に主題の無いドロップ",
+            t.no_lead / t.drops >= 0.4 && all(&|o| o.no_lead / o.drops < 0.2),
+        ),
+        // ドロップの主役は主音・5 度・7 度・オクターブの短いフック (ほかは 16 小節の主題で 5〜7 種)
+        (
+            "ドロップの上モノの主役の音程",
+            t.lead_pcs <= 3.0 && all(&|o| o.lead_pcs >= 2.0 * t.lead_pcs),
+        ),
+        // 2 小節の型の繰り返し (ほかは繰り返しが見つからず 15〜16 小節)
+        (
+            "ドロップの上モノの主役の繰り返し",
+            t.lead_loop <= 2.0 && all(&|o| o.lead_loop >= 4.0 * t.lead_loop),
+        ),
+        // フックは短い (ほかの 3 つの主題より音が少ない)
+        (
+            "ドロップの上モノの主役の音数",
+            t.lead_npb <= 3.0 && all(&|o| o.lead_npb > t.lead_npb),
+        ),
+        // ベースは 1 小節に 1〜2 音 (ほぼ根音とオクターブだけ)
+        ("ベースの 1 小節の音程", t.bass_pcs_bar <= 1.2),
+        // パーカッションが多く、和音のスタブが少ない (deep-house・minimal-techno と比べて)
+        (
+            "パーカッション",
+            t.perc > others[0].perc && t.perc > 2.0 * others[1].perc,
+        ),
+        ("スタブ", t.stabs < 0.6 * others[0].stabs),
+        ("裏のオープンハット", t.ohat >= 0.99),
+        // 拍の頭のライド (ドロップの全小節)
+        ("ライド", t.ride >= 0.99),
+        // DJ 向けの長いイントロ (最初のドロップまで 24 小節以上) と、最後の山 (ダブルドロップ) が長い
+        ("イントロ", t.intro >= 24.0),
+        (
+            "最長の山",
+            t.peak_len >= 24.0 && all(&|o| o.peak_len < t.peak_len),
+        ),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");
 }
