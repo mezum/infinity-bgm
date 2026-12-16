@@ -263,7 +263,7 @@ pub(super) fn mood(g: Genre, seed: u64) -> Mood {
 
 pub(super) fn moods(n: u64) -> Vec<(Genre, Vec<Mood>)> {
     std::thread::scope(|sc| {
-        let hs: Vec<_> = GENRES
+        let hs: Vec<_> = heavy_genres()
             .iter()
             .map(|&g| {
                 crate::test_jobs::spawn(sc, move || {
@@ -288,8 +288,9 @@ pub(super) fn per8(v: &[Mood], f: impl Fn(&Mood) -> usize) -> f64 {
     mood_sum(v, |x| f(x) as f64) * 8.0 / mood_sum(v, |x| x.bars as f64)
 }
 
-/// 描画する重いテスト (`tests::render`) の対象のジャンル。環境変数 `IBGM_GENRES=j-core,euphoric` (登録簿の名前か別名、
-/// カンマ区切り) で絞る。未指定・空なら全部。知らない名前は落とす (打ち間違いで全部を飛ばさないように)
+/// 全ジャンルを回すテスト (描画する `tests::render` と作曲だけの共通の検査) の対象のジャンル。環境変数
+/// `IBGM_GENRES=j-core,euphoric` (登録簿の名前か別名、カンマ区切り) で絞る。未指定・空なら全部。知らない名前は落とす
+/// (打ち間違いで全部を飛ばさないように)。ジャンルを合わせた数・割合の判定は、絞ったとき (`!all_heavy()`) は飛ばす
 pub(super) fn heavy_genres() -> Vec<Genre> {
     let Some(v) = std::env::var("IBGM_GENRES")
         .ok()

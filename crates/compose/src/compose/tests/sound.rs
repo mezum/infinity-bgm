@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 fn sound_chains() {
     use crate::fx::FxSpec;
     let mut leads = BTreeSet::new();
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in SEEDS.iter().copied().chain(100..110) {
             let s = generate(g, seed, &Options::default());
             // オートメーション先 (fx.reverb.mix など) とサイドチェインの参照を描画側で検証する
@@ -95,6 +95,9 @@ fn sound_chains() {
         Genre::Bigroom,
         Genre::Eurobeat,
     ] {
+        if skip_genre(g) {
+            continue;
+        }
         let n = leads.iter().filter(|x| x.0 == g as u8).count();
         assert!(n >= 2, "{g:?}: リードの音色が 1 種類しかない");
     }
@@ -500,7 +503,7 @@ fn reverse_ends_on_bar() {
 fn rev_crash_lengths() {
     use crate::score::Instrument;
     let mut bad = vec![];
-    for g in GENRES.into_iter().filter(|&g| g != Genre::Chiptune) {
+    for g in heavy_genres().into_iter().filter(|&g| g != Genre::Chiptune) {
         let mut long = 0;
         for seed in SEEDS.iter().copied().chain(100..110) {
             let p = plan_for(g.def(), seed, &Options::default());
@@ -563,7 +566,7 @@ pub(super) const FX_TRACKS: [&str; 10] = [
 #[test]
 fn transition_fx_variety() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         let mut count: BTreeMap<&str, usize> = BTreeMap::new();
         let mut at_kind: BTreeMap<(&str, String), usize> = BTreeMap::new();
         for seed in SEEDS.iter().copied().chain(100..120) {
@@ -744,7 +747,7 @@ fn orch_hit_sound() {
 #[test]
 fn orch_fill_places() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         let target = matches!(
             g,
             Genre::Eurobeat
@@ -1162,7 +1165,11 @@ fn melody_parts_per_genre() {
     ] {
         let mut insts: Vec<(Genre, BTreeSet<String>)> = vec![];
         let mut rms: Vec<(Genre, f64)> = vec![];
-        for g in GENRES {
+        // IBGM_GENRES で絞ったときは、絞ったジャンルと基準のジャンルどうしだけ比べる
+        for g in GENRES
+            .into_iter()
+            .filter(|&g| g == reference || heavy_genres().contains(&g))
+        {
             let mut set = BTreeSet::new();
             for seed in SEEDS {
                 let s = generate(g, seed, &Options::default());
@@ -1504,7 +1511,7 @@ fn drum_var_combos() {
         ("ohat", ".:8 x . x . x . x . x . x . x . x"),
     ];
     let bad: Vec<String> = std::thread::scope(|sc| {
-        let hs: Vec<_> = GENRES
+        let hs: Vec<_> = heavy_genres()
             .into_iter()
             .map(|g| {
                 crate::test_jobs::spawn(sc, move || {
@@ -1571,7 +1578,7 @@ fn kick_punch() {
     // 基準はジャンルごとのファイル (tests/genre/<名前>.rs の `LIMITS.kick`): (<60 Hz の上限 dB, 30 ms の 100 Hz〜2 kHz の下限 dB,
     // 余韻の上限 ms)。big room・ダブステップの <60 は主音に合わせた tune で曲ごとに大きく違う
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         let Some((sub, mid, t20)) = super::genre::limits(g).kick else {
             continue;
         };
@@ -1879,7 +1886,7 @@ pub(super) fn chime_shape(s: &Score, track: &str) -> Option<ChimeShape> {
 #[test]
 fn wind_chime_is_smooth() {
     let mut bad = vec![];
-    for g in GENRES.into_iter().filter(|&g| g != Genre::Chiptune) {
+    for g in heavy_genres().into_iter().filter(|&g| g != Genre::Chiptune) {
         for track in ["chime_up", "chime_down"] {
             // ユーロビートはブレイクが無いので下降は出ない。上昇は落ちサビ・ブリッジの頭だけなので、漸進型 (どちらも
             // 使わない) には無く、グルーヴ型 (2 割前後の落ちサビだけ) は 120 曲まで探す
@@ -2328,7 +2335,7 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
 fn lead_alt_switch() {
     use crate::score::SectionKind as K;
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         let mut n = 0;
         for seed in 1..=20u64 {
             let s = generate(g, seed, &Options::default());
@@ -2694,7 +2701,7 @@ pub(super) fn audible_highs(b: &[f64; 9]) -> f64 {
 /// low / mid / mid2 / high が 0 dB 以下 (明るさはトラック側のカットを緩めて出す)
 #[test]
 fn master_eq_no_boost() {
-    for g in GENRES {
+    for g in heavy_genres() {
         let s = generate(g, 1, &Options::default());
         for f in &s.master.fx {
             if let crate::fx::FxSpec::Eq(e) = f {
@@ -2721,7 +2728,7 @@ fn timbre_varies_per_seed() {
             .find(|t| t.name == name)
             .map(|t| format!("{:?}{:?}", t.inst, t.fx))
     };
-    for g in GENRES {
+    for g in heavy_genres() {
         let a = generate(g, 1, &Options::default());
         let a2 = generate(g, 1, &Options::default());
         let b = generate(g, 2, &Options::default());
@@ -3081,7 +3088,7 @@ fn step_lfo_usage() {
         Genre::DeepHouse,
         Genre::NuDisco,
     ];
-    let jobs: Vec<(Genre, u64)> = GENRES
+    let jobs: Vec<(Genre, u64)> = heavy_genres()
         .iter()
         .flat_map(|&g| (1..=if six.contains(&g) { 40 } else { 8 }).map(move |seed| (g, seed)))
         .collect();
@@ -3114,6 +3121,9 @@ fn step_lfo_usage() {
         );
     }
     for g in six {
+        if skip_genre(g) {
+            continue;
+        }
         assert!(g.def().sound.step.share > 0.0, "{g:?}");
         let n = res
             .iter()
