@@ -59,7 +59,7 @@ fn peaktime_sound() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// テクノの形 (20 曲、docs/genres.md「テクノ」): 124〜132 BPM、短調系 (3 度が短い) が 8 割以上、転調しない、
+/// テクノの形 (20 曲、docs/genres.md「テクノ」): 128〜135 BPM、短調系 (3 度が短い) が 8 割以上、転調しない、
 /// セットアップ 8 小節と 8 小節単位のセクション、ベース・スタブ・アルペジオはスケール内の音だけ、
 /// ランブルはヴァース・ビルド・ドロップだけ (前後の曲と重ねるセットアップ・イントロ・アウトロには無い)、
 /// 最後のドロップにスタブとアルペジオが揃う
@@ -72,7 +72,7 @@ fn peaktime_shape() {
     for seed in 1..=n {
         let s = generate(Genre::PeakTime, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
-        if !(124.0..=132.0).contains(&bpm) {
+        if !(128.0..=135.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
         }
         minor += (s.key[0].scale.semis(2) == 3) as u64;

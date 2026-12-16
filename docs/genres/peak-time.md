@@ -109,3 +109,13 @@ peak-time は「主題が頭から鳴る隣のジャンル」として比べら�
 ### 2.1 仕様 (全文)
 
 (回答の原文は公開のリポジトリには載せていない。)
+
+### 2.2 直した点と聴こえ方
+
+- **4. テンポ**: 124〜132 → **128〜135 BPM** (`bpm`。範囲の中央は 131.5 で、連続再生のテンポの歩みが中央の側へ寄るので 130〜132 が中心になる)。
+  `peaktime_shape` の範囲も 128〜135 に。docs/genres.md 5b.1 の BPM の行も直した。
+  - ほかのジャンルの検査で peak-time の BPM と比べているもの (grep `Genre::PeakTime`): `detroit_techno_source` の「BPM が peak-time より低い」だけ
+    (detroit-techno は 120〜126 なので通る)。acid-techno (132〜144) とは 132〜135 で帯が重なるが、acid-techno・hard-techno (145〜155) の検査は
+    BPM で peak-time と区別していない (比べるのは主役の音程・スタブ・セクション)。`IBGM_GENRES=peak-time` の作曲だけの検査 192 本 (ジャンル専用の
+    検査は全ジャンル分) と ibgm-player の `tempo_follows_genre` (Mac) が通った。
+  - 聴こえ方: 124〜127 BPM のゆったりした曲が無くなり、どの曲も 128 以上で押す。

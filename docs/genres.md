@@ -516,7 +516,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ### 5b.1 テンポ・拍子・キー
 
-- 124〜132 BPM、4/4。
+- 128〜135 BPM (中心 130〜132)、4/4。2026-12-16 にユーザーの仕様で 124〜132 から上げた (docs/genres/peak-time.md 2 章)。
 - スケール: minor 0.5 / dorian 0.3 / phrygian 0.1 / mixolydian 0.1 (短調系 9 割)。lydian は明るさの設定でも使わない。
 - 明るさとの対応: とても暗い・暗いは minor / phrygian 寄り、中間は dorian、明るい側は mixolydian / major (`mood_scales`)。音色とテンポは変えない (他のジャンルと同じ方針)。
 - 転調しない。

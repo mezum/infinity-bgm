@@ -32,7 +32,8 @@ pub(super) const DEF: GenreDef = GenreDef {
     genre: Some(Genre::PeakTime),
     group: super::Group::Techno,
     seed_salt: 6,
-    bpm: (124.0, 132.0),
+    // ユーザーの仕様で 128〜135 (中心 130〜132。124〜127 はテックハウス・メロディックハウスの域。docs/genres/peak-time.md 2 章)
+    bpm: (128.0, 135.0),
     family: Family::Dance,
     // 短調系が基本 (docs/genres.md「テクノ」)。フリギアは暗すぎるので 1 割、ミクソリディアで少し明るい曲も
     scales: &[
