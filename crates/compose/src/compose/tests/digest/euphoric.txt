@@ -24,8 +24,8 @@ lead_oct 00795a4b9db94e9e
 lead_pluck 08d2683473cb8cd4
 ohat 1aa1f2a2c05e5222
 orch f8032178a43ef729
-pad 818d6a703d39283c
-pad2 1e7ee5d3a0e4a07e
+pad 0803a492c60e2a81
+pad2 6615f31385c70daf
 perc 79df6087120491e0
 rev_clap c702a36396755d26
 rev_crash 01e015f2ceec664d

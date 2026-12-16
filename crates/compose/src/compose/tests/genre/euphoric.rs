@@ -333,12 +333,15 @@ struct Spec {
     /// (3) ヴァースのスクリーチの音の数と、うちキックの拍 (4 分の頭) の音
     scr_notes: u32,
     scr_on_kick: u32,
-    /// (6-1) アンチクライマックスの小節のうちパッド (pad・pad2) が鳴る小節、パッドの配置の度数の種類の最大 (和音の根音を追う
-    /// 配置 (follow: root) の 1 度・5 度なら 2。和音の積み (follow: chord_near など) は 3 度を含むとみなす)、
+    /// (6-1) アンチクライマックスの小節のうちパッド (pad・pad2) が鳴る小節、パッドの配置の度数の種類の最大 (主音に固定した
+    /// 配置 (follow: none) の 1 度・5 度なら 2。和音の積み・根音を追う配置 (follow: chord_near・root など) は 3 度を含むとみなす)、
     /// パッドのカットオフ (pad の filter.cutoff の固定・スイープの値) の最大
     anti_pad: u32,
     anti_pad_pcs: u32,
     anti_pad_cut: f64,
+    /// (7-1) アンチクライマックスのパッドの音の数と、うちその時のキーの主音・5 度でない音
+    anti_pad_notes: u32,
+    anti_pad_off: u32,
     /// (6-3) ヴァースの後半の 4 小節の区切りの数と、うちスクリーチが 2 小節以上で鳴る区切りの数
     scr_blocks: u32,
     scr_dense: u32,
@@ -403,12 +406,19 @@ fn spec_count(s: &crate::score::Score) -> Spec {
     {
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
         let inside: Vec<_> = pads.iter().filter(|v| v.beat >= a && v.beat < e).collect();
+        // (7-1) 主音 (+5 度) のペダル: その時のキー (転調した区間はその調) の主音・5 度だけ
+        for v in &inside {
+            let bar = (v.beat / 4.0).floor() as u32 + 1;
+            let k = s.key.iter().rev().find(|k| k.at.bar <= bar).unwrap_or(&s.key[0]);
+            c.anti_pad_notes += 1;
+            c.anti_pad_off += ![0, 7].contains(&(v.midi - k.root.midi).rem_euclid(12)) as u32;
+        }
         c.anti_pad += inside
             .iter()
             .map(|v| (v.beat / 4.0).floor() as u32)
             .collect::<std::collections::BTreeSet<_>>()
             .len() as u32;
-        // パッドの配置の度数 (follow: root 以外は和音の積みとして 3 度扱い)
+        // パッドの配置の度数 (follow: none 以外は和音の積み・根音を追う配置として 3 度扱い)
         for t in s
             .tracks
             .iter()
@@ -429,7 +439,7 @@ fn spec_count(s: &crate::score::Score) -> Spec {
                         }
                     }
                 }
-                if p.follow != crate::score::Follow::Root {
+                if p.follow != crate::score::Follow::None {
                     degs.insert(2);
                 }
                 c.anti_pad_pcs = c.anti_pad_pcs.max(degs.len() as u32);
@@ -489,10 +499,12 @@ fn spec_count(s: &crate::score::Score) -> Spec {
 /// (ブレイクの後の 8 小節のヴァースは、スクリーチを置く最後の小節がドロップの前のギャップ (無音) になることがある)。
 /// (2) 全曲の 3〜4 割で 1 回目 (最初の連なり) のドロップがアンチクライマックス (旋律・和音が無く、全小節でスクリーチ)、ほかは
 /// クライマックス (最後は必ずクライマックス)。
-/// 回答 6 通目 (12 章): (6-1) アンチクライマックスの全小節にパッドが残り、和音の根音と 5 度のドローン (follow: root の 1・5 度) で、
+/// 回答 6 通目 (12 章): (6-1) アンチクライマックスの全小節にパッドが残り、主音と 5 度のドローン (follow: none の 1・5 度) で、
 /// カットオフは 1500 Hz 以下。(6-3) ヴァースの後半の 4 小節の区切りの 9 割以上で、スクリーチが 2 小節以上で鳴る (2 小節ごと /
 /// 3・4 小節目。最後の小節がギャップになる区切りは 1 小節)。(6-4) ビルドにベースが無く、イントロ・アウトロの 9 割以上でベースが鳴る
-/// (30 曲で 54 → 下限 49 の固定値)。`--nocapture` で数を出す
+/// (30 曲で 54 → 下限 49 の固定値)。
+/// 回答 7 通目 (13 章): (7-1) アンチクライマックスのパッドの音は、その時のキー (転調した区間はその調) の主音か 5 度だけ。
+/// `--nocapture` で数を出す
 #[test]
 fn euphoric_spec() {
     let n = 30;
@@ -518,6 +530,8 @@ fn euphoric_spec() {
         t.anti_pad += c.anti_pad;
         t.anti_pad_pcs = t.anti_pad_pcs.max(c.anti_pad_pcs);
         t.anti_pad_cut = t.anti_pad_cut.max(c.anti_pad_cut);
+        t.anti_pad_notes += c.anti_pad_notes;
+        t.anti_pad_off += c.anti_pad_off;
         t.scr_blocks += c.scr_blocks;
         t.scr_dense += c.scr_dense;
         t.build_bass += c.build_bass;
@@ -549,7 +563,8 @@ fn euphoric_spec() {
     println!(
         "(6-1) アンチクライマックスのパッドの小節 {}/{}、度数の種類 最大 {}、カットオフ 最大 {}\n\
          (6-3) ヴァースの後半の 4 小節の区切り {}、うちスクリーチが 2 小節以上 {}\n\
-         (6-4) ビルドのベースの音 {}、ベースの鳴るイントロ・アウトロ {}",
+         (6-4) ビルドのベースの音 {}、ベースの鳴るイントロ・アウトロ {}\n\
+         (7-1) アンチクライマックスのパッドの音 {}、うち主音・5 度でない音 {}",
         t.anti_pad,
         t.anti_bars,
         t.anti_pad_pcs,
@@ -557,7 +572,9 @@ fn euphoric_spec() {
         t.scr_blocks,
         t.scr_dense,
         t.build_bass,
-        t.edge_bass
+        t.edge_bass,
+        t.anti_pad_notes,
+        t.anti_pad_off
     );
     let checks = [
         (
@@ -596,6 +613,11 @@ fn euphoric_spec() {
         (
             "(6-4) ビルドのリバースベース",
             t.build_bass == 0 && t.edge_bass >= 49,
+        ),
+        // 回答 7 通目の 1: ドローンは和音の根音を追わず、キーの主音 (+5 度) に固定 (docs/genres/euphoric.md 13 章)
+        (
+            "(7-1) アンチクライマックスのドローンの主音",
+            t.anti_pad_notes > 0 && t.anti_pad_off == 0,
         ),
     ];
     // 割合は 300 曲で見る (30 曲では揺れが大きい)

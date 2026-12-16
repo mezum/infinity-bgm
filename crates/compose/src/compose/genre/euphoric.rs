@@ -334,8 +334,9 @@ const ANTI_PAD_CUT: (f32, f32) = (1200.0, 2000.0);
 const ANTI_PAD_WIDTH: (f32, f32) = (4.0, 4.0);
 
 /// アンチクライマックスのパッド (ユーザーの回答 6 通目の 1。docs/genres/euphoric.md 12 章): 2 枚は残し、和音の積みを
-/// 和音の根音 + 5 度 (pad) と根音 (pad2、1 オクターブ上) のドローンに替え (3 度が無く明るい和音に聴こえない)、ローパスで
-/// 高域を削る (区間の中のカットオフのオートメーションは外して固定し、区間の後で元へ戻す)
+/// 主音 + 5 度 (pad) と主音 (pad2、1 オクターブ上) のドローンに替え (3 度が無く明るい和音に聴こえない)、ローパスで
+/// 高域を削る (区間の中のカットオフのオートメーションは外して固定し、区間の後で元へ戻す)。音は和音の根音を追わず、その時の
+/// キーの主音に固定する (回答 7 通目の 1: 主音 (+5 度) のペダル。転調した区間はその調の主音。docs/genres/euphoric.md 13 章)
 fn anti_drone(b: &mut Builder, p: &Plan, anti: &[(u32, u32)]) {
     if anti.is_empty() {
         return;
@@ -362,7 +363,7 @@ fn anti_drone(b: &mut Builder, p: &Plan, anti: &[(u32, u32)]) {
             .filter(|c| c.param.is_none() && inside(c.at.bar))
         {
             c.clip = clip.clone();
-            c.follow = Follow::Root;
+            c.follow = Follow::None;
         }
     }
     for &(a, e) in anti {
