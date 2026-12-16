@@ -305,11 +305,11 @@ fn hardclip(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
 /// キックの尾の音程 ([`kick_pitch`])
 fn mixed(b: &mut Builder, p: &Plan) {
     kick_pitch(b, p);
-    // アンチクライマックス: 旋律 (主旋律とその重ね・アルペジオ・鍵盤・合唱) と和音・パッドを外し、キック + スクリーチだけにする
+    // アンチクライマックス: 旋律 (主旋律とその重ね・アルペジオ・鍵盤・合唱) と supersaw の和音を外し、キック + スクリーチ
+    // (+ 下に敷くパッド) にする
     let anti = anti_drops(p);
     for t in b.tracks.iter_mut().filter(|t| {
-        t.name.starts_with("lead")
-            || ["arp", "keys", "vox", "chords", "pad", "pad2"].contains(&t.name.as_str())
+        t.name.starts_with("lead") || ["arp", "keys", "vox", "chords"].contains(&t.name.as_str())
     }) {
         t.clips.retain(|c| {
             c.param.is_some() || !anti.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
@@ -503,9 +503,11 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let (a, n, e) = (s.at, s.bars, s.end());
     if anti_drops(p).contains(&(a, e)) {
         // アンチクライマックス: 和音・アルペジオを置かず、キックと掛け合うスクリーチ (曲ごとの 2 小節の型。専用の乱数)。
-        // 主旋律などは `mixed` で外す
+        // 主旋律などは `mixed` で外す。パッド (pad・pad2) は残し、pad はクライマックスより少し閉じて敷く (広がりを保つ。パッドを
+        // 外すと共通の検査 `stereo_width_and_mono` の S/M が足りなかった。docs/genres/euphoric.md 11.5)
         let i = Rng::new(p.seed, "eu-anti-screech").below(ANTI_SCREECH.len());
         b.put("screech", ANTI_SCREECH[i].0, a, n);
+        b.hold("pad", "filter.cutoff", a, 2500.0);
         return;
     }
     b.put("chords", p.kit.chords, a, n);
@@ -770,6 +772,17 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             _ => {}
         }
     }
+    // アンチクライマックスのある曲は、1 回目のドロップに広いパッド・和音・重ねが無いので、スクリーチを広げる (rawstyle の
+    // クライマックスなしの曲と同じ値。共通の検査 `stereo_width_and_mono` の S/M。docs/genres/euphoric.md 11.5)
+    let anti = !anti_drops(p).is_empty();
+    if anti {
+        sc.spread = 0.8;
+    }
+    let (dmix, dfb, width) = if anti {
+        (0.5, 0.5, 2.0)
+    } else {
+        (0.28, 0.4, 1.6)
+    };
     b.track(
         "screech",
         crate::score::Instrument::Synth(sc),
@@ -786,11 +799,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             sidechain(5.0, 4.0, 2.0, 150.0),
             fx!(Delay {
                 time: 0.75,
-                feedback: 0.4,
-                mix: 0.28,
+                feedback: dfb,
+                mix: dmix,
                 lowcut: 500.0
             }),
-            fx!(Width { amount: 1.6 }),
+            fx!(Width { amount: width }),
         ],
         (Follow::Root, lo),
     );

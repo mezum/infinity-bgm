@@ -325,7 +325,7 @@ struct Spec {
     multi: u32,
     anti_song: u32,
     anti_first: u32,
-    /// (2) アンチクライマックスの小節と、うちスクリーチ・旋律 (lead*・arp・keys・vox。最後の小節を除く)・和音 (chords・pad・pad2) の鳴る小節
+    /// (2) アンチクライマックスの小節と、うちスクリーチ・旋律 (lead*・arp・keys・vox。最後の小節を除く)・supersaw の和音 (chords。下に敷くパッドは残す) の鳴る小節
     anti_bars: u32,
     anti_scr: u32,
     anti_mel: u32,
@@ -355,7 +355,7 @@ fn spec_count(s: &crate::score::Score) -> Spec {
     };
     let scr_bars = bars_of(&|n| n == "screech");
     let mel_bars = bars_of(&|n| n.starts_with("lead") || ["arp", "keys", "vox"].contains(&n));
-    let harm_bars = bars_of(&|n| ["chords", "pad", "pad2"].contains(&n));
+    let harm_bars = bars_of(&|n| n == "chords");
     let lead = expand(s, "lead");
     let drops: Vec<&crate::score::Section> = s
         .sections

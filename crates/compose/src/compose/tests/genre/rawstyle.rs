@@ -189,7 +189,7 @@ fn drop_stats(s: &crate::score::Score) -> (f64, f64) {
 }
 
 /// 決め手が計測に出ている (30 曲、同じ seed の euphoric と比べる): 短調系の曲が 9 割以上 (euphoric は長調 2.5 割)、
-/// ドロップの主旋律の音数 / 小節が euphoric の 0.8 倍以下、ドロップで和音・パッドの鳴る小節が 0 (euphoric は 7 割以上。euphoric の 1 回目のドロップの 3〜4 割がアンチクライマックスで和音が無い。docs/genres/euphoric.md 11 章)、
+/// ドロップの主旋律の音数 / 小節が euphoric の 0.8 倍以下、ドロップで和音・パッドの鳴る小節が 0 (euphoric は 9 割以上)、
 /// ドロップのキックの音程が曲の中で 2 つ以上の高さに動く曲が 8 割以上。`--nocapture` で値を出す
 #[test]
 fn rawstyle_character() {
@@ -227,7 +227,7 @@ fn rawstyle_character() {
          ドロップの和音・パッドの小節 {rh:.2} (euphoric {eh:.2})"
     );
     assert!(
-        minor >= 0.9 && moving >= 0.8 && rn <= en * 0.8 && rh == 0.0 && eh >= 0.7,
+        minor >= 0.9 && moving >= 0.8 && rn <= en * 0.8 && rh == 0.0 && eh >= 0.9,
         "短調系 {minor:.2}、音程 {moving:.2}、音数 {rn:.2} / {en:.2}、和音 {rh:.2} / {eh:.2}"
     );
 }
