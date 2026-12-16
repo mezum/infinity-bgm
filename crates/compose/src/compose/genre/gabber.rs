@@ -347,7 +347,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
 }
 
 /// リフが戻る小節 `z` の直前の合図 (ユーザーの仕様 2026-12-16 夜の 1。ライザーと併用): 直前の 1〜2 拍のキック抜き、
-/// 1 小節前の低い予告音 (リフの音色でコードの根音 → オクターブか 5 度の 2 音、3・4 拍目)、または両方。キックを抜く拍も
+/// 1 小節前の低い予告音 (リフの音色でコードの根音 → オクターブか 5 度の 2 音、2・3 拍目。4 拍目はリフの弱起と重ならないよう空ける)、または両方。キックを抜く拍も
 /// ライザー・ハット・ベースは鳴るので全体は無音にならない。割合は憶測。乱数は専用の系列 (ドロップごとに必ず 3 回引く)
 fn entry_cue(b: &mut Builder, z: u32, rng: &mut Rng) {
     let (k, gap2, fifth) = (rng.f(), rng.chance(0.5), rng.chance(0.5));
@@ -363,9 +363,9 @@ fn entry_cue(b: &mut Builder, z: u32, rng: &mut Rng) {
     }
     if tease {
         let c = if fifth {
-            b.notes("gb_tease5", ".:2 1:8 .:8 5:8 .:8")
+            b.notes("gb_tease5", ".:4 1:8 .:8 5:8 .:8 .:4")
         } else {
-            b.notes("gb_tease8", ".:2 1:8 .:8 8:8 .:8")
+            b.notes("gb_tease8", ".:4 1:8 .:8 8:8 .:8 .:4")
         };
         let lo = b.defaults.get("lead").map_or(0, |d| d.1);
         b.place(
