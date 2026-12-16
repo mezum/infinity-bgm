@@ -262,6 +262,37 @@ fn peak_break(s: &crate::score::Score) -> Option<(u32, u32)> {
         .then_some((v.at, v.bars))
 }
 
+/// ブレイク明けのビルドのキックの型
+enum BuildKick {
+    None,
+    Late,
+    Other(String),
+}
+
+/// 1 曲の最後の山の前の、ブレイク明けのビルドのキックの型: 鳴らない (`None`)、後半から鳴り最後の 2 拍に無い (`Late`)、それ以外
+fn build_kick(s: &crate::score::Score) -> Option<BuildKick> {
+    use crate::score::SectionKind as K;
+    let i = s
+        .sections
+        .windows(2)
+        .rposition(|w| w[0].kind == K::Break && w[1].kind == K::Build)?;
+    let x = &s.sections[i + 1];
+    let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+    let half = a + (x.bars / 2) as f64 * 4.0;
+    let k: Vec<f64> = stats::expand(s, "kick")
+        .iter()
+        .map(|v| v.beat)
+        .filter(|&t| t >= a && t < e)
+        .collect();
+    Some(if k.is_empty() {
+        BuildKick::None
+    } else if k.iter().all(|&t| t >= half && t < e - 2.0) && k.iter().any(|&t| t < half + 4.0) {
+        BuildKick::Late
+    } else {
+        BuildKick::Other(format!("{k:?}"))
+    })
+}
+
 /// ドロップの中で、次の小節で和音の根音が変わる小節の数と、そのうち小節の最後のベースの音が、その小節の最低音より 5 度以上
 /// 上 (5 度・オクターブへ跳ねる) の数
 fn bass_jumps(s: &crate::score::Score) -> (u32, u32) {
@@ -314,6 +345,9 @@ fn proghouse_answers() {
     let (mut lens, mut scales) = (BTreeMap::<u32, u32>::new(), BTreeMap::<String, u32>::new());
     let (mut with, mut ch, mut jumps, mut secs) = (0, 0, 0, vec![]);
     let (mut theme, mut pluck) = (0, 0);
+    let (mut valleys, mut kickless, mut mids) = (0, 0, 0);
+    let (mut kick_none, mut kick_late, mut kick_bad) = (0, 0, vec![]);
+    let mut downlifts = 0;
     for seed in 1..=n as u64 {
         let s = generate(Genre::ProgHouse, seed, &Options::default());
         *scales.entry(format!("{:?}", s.key[0].scale)).or_default() += 1;
@@ -330,6 +364,64 @@ fn proghouse_answers() {
             theme += (has("keys") || has("lead")) as u32;
             pluck += has("chords") as u32;
         }
+        // ドロップとドロップの間の谷 (回答 6 通目の 3): 最初のドロップから最後のドロップの塊までのドロップ以外のセクションに
+        // ブレイク (キック抜き) が 1 つはあり、ヴァース (キックあり) は無い
+        {
+            use crate::score::SectionKind as K;
+            let d: Vec<usize> = (0..s.sections.len())
+                .filter(|&i| s.sections[i].kind == K::Drop)
+                .collect();
+            let kick = stats::expand(&s, "kick");
+            let gaps: Vec<_> = d.windows(2).filter(|w| w[1] > w[0] + 1).collect();
+            // 途中の谷 = 最後の山の前のもの以外 (山 3 つの曲)
+            mids += gaps.len().saturating_sub(1) as u32;
+            for w in gaps {
+                valleys += 1;
+                let mid = &s.sections[w[0] + 1..w[1]];
+                let brk = mid.iter().any(|x| {
+                    let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+                    x.kind == K::Break && !kick.iter().any(|k| k.beat >= a && k.beat < e)
+                });
+                kickless += (brk && !mid.iter().any(|x| x.kind == K::Verse)) as u32;
+            }
+        }
+        // ブレイクの入りのダウンリフター (回答 6 通目の 2): ドロップ → ブレイクのすべての境界の頭に 2〜4 小節
+        {
+            use crate::score::SectionKind as K;
+            let dl: Vec<_> = s
+                .tracks
+                .iter()
+                .filter(|t| t.name == "downlift")
+                .flat_map(|t| &t.clips)
+                .filter(|pl| pl.param.is_none())
+                .map(|pl| (pl.at.bar, s.clips[&pl.clip].body_len()))
+                .collect();
+            let entries: Vec<u32> = s
+                .sections
+                .windows(2)
+                .filter(|w| w[0].kind == K::Drop && w[1].kind == K::Break)
+                .map(|w| w[1].at)
+                .collect();
+            let hit = entries
+                .iter()
+                .filter(|&&a| {
+                    dl.iter()
+                        .any(|&(b, len)| b == a && (8.0..=16.0).contains(&len))
+                })
+                .count();
+            if hit == entries.len() && hit > 0 {
+                downlifts += 1;
+            } else if hit > 0 {
+                kick_bad.push(format!("{seed}: ダウンリフター {hit} / {}", entries.len()));
+            }
+        }
+        // ブレイク明けのビルドのキック (回答 6 通目の 1)
+        match build_kick(&s) {
+            Some(BuildKick::None) => kick_none += 1,
+            Some(BuildKick::Late) => kick_late += 1,
+            Some(BuildKick::Other(x)) => kick_bad.push(format!("{seed}: {x}")),
+            None => {}
+        }
         let (c, j) = bass_jumps(&s);
         (ch, jumps) = (ch + c, jumps + j);
         secs.push(s.bars as f64 * 240.0 / s.tempo[0].bpm);
@@ -339,14 +431,28 @@ fn proghouse_answers() {
         .fold((f64::MAX, 0.0f64), |m, &x| (m.0.min(x), m.1.max(x)));
     println!(
         "最後の山の前のキック抜きのブレイク {with} / {n} (小節数ごと {lens:?}、主題が鳴る {theme}・プラックが鳴る {pluck})、曲 {lo:.0}〜{hi:.0} 秒、旋法 {scales:?}、\
-         ドロップで和音が変わる直前の小節 {ch}・うち最後のベースが 5 度以上跳ねる {jumps} ({:.0} %)",
+         ドロップで和音が変わる直前の小節 {ch}・うち最後のベースが 5 度以上跳ねる {jumps} ({:.0} %)、\
+         ドロップの間の谷 {valleys} (うち途中 {mids})・キック抜きのブレイク {kickless}、\
+         ブレイク明けのビルドのキック: 無し {kick_none}・後半から {kick_late}、ブレイクの入りのダウンリフター {downlifts} 曲",
         100.0 * jumps as f64 / ch.max(1) as f64
     );
     let mut bad = vec![];
-    // 8〜9 割 (30 曲では 24〜29 曲。200 曲で 85 %)、16 小節が主で 32 小節も
-    let l16 = lens.get(&16).copied().unwrap_or(0);
-    if !(24..=29).contains(&with) || lens.keys().any(|&b| b != 16 && b != 32) || l16 * 2 < with {
+    // 長いブレイク (16・32 小節) が 8〜9 割 (30 曲では 24〜29 曲。200 曲で 85 %)、16 小節が主。残りは短いブレイク (8 小節)
+    let (l16, l32) = (
+        lens.get(&16).copied().unwrap_or(0),
+        lens.get(&32).copied().unwrap_or(0),
+    );
+    if !(24..=29).contains(&(l16 + l32))
+        || lens.keys().any(|&b| ![8, 16, 32].contains(&b))
+        || l16 * 2 < with
+    {
         bad.push(format!("最後の山の前のブレイク {with} {lens:?}"));
+    }
+    // ドロップの間の谷はどれもキック抜きのブレイク (回答 6 通目の 3)
+    if kickless != valleys || with != n {
+        bad.push(format!(
+            "ドロップの間の谷 {valleys}・キック抜きのブレイク {kickless}・最後の山の前 {with}"
+        ));
     }
     // 旋法: 長調 5・短調 4・ドリア 1 (30 曲で長調 12〜19・短調 8〜16・ドリア 6 以下)
     let c = |k: &str| scales.get(k).copied().unwrap_or(0);
@@ -356,6 +462,16 @@ fn proghouse_answers() {
     // 和音が変わる直前の小節の 7 割以上でベースが跳ねる (直す前 57 %: 3+3+2・付点 8 分の型の分)
     if jumps * 10 < ch * 7 {
         bad.push(format!("ベースの跳ね {jumps} / {ch}"));
+    }
+    // ビルドのキック: 無し 6 割・後半から 4 割 (30 曲で無し 12〜24)。後半からの型は前半と最後の 2 拍に無い
+    if !(12..=24).contains(&kick_none) || kick_none + kick_late != with || !kick_bad.is_empty() {
+        bad.push(format!(
+            "ビルドのキック 無し {kick_none}・後半から {kick_late} / {with} {kick_bad:?}"
+        ));
+    }
+    // ダウンリフター: 8〜9 割の曲 (30 曲で 22〜29)
+    if !(22..=29).contains(&downlifts) {
+        bad.push(format!("ダウンリフター {downlifts} / {n}"));
     }
     if theme < with || pluck < with {
         bad.push(format!("ブレイクの主題 {theme}・プラック {pluck} / {with}"));

@@ -10,7 +10,7 @@ use super::{
 use crate::compose::Rng;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, fm_epiano_keys, rave_orch, synth};
-use crate::compose::sound::{copy_notes, fx, hp, sidechain, swap_inst};
+use crate::compose::sound::{copy_notes, drum, fx, hp, sidechain, swap_inst};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::fx::FxSpec;
 use crate::score::Follow;
@@ -345,9 +345,10 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     b.hold("arp", "filter.cutoff", a, 5000.0);
 }
 
-/// 16 + 16 小節の山 (`Hooks::arranged`): 続けて鳴るドロップの 1 つ目 (前半 16 小節) はパーカッションを外して主旋律とベースで
-/// 押し、2 つ目 (17 小節目から) の頭からパーカッションを、主旋律の最高音のブロックからシェイカーを足して最高潮にする (ユーザーの仕様。docs/genres/uplifting.md
-/// 12 章)。共通の編曲はドロップごとに後半 8 小節からパーカッションを置くので、そのままでは 9〜16・25〜32 小節に鳴って 17 小節目で消える
+/// 16 + 16 小節の山 (`Hooks::arranged`): 続けて鳴るドロップの 1 つ目 (前半 16 小節) はパーカッションを外して主旋律とベース・
+/// 16 分のクローズドハットで押し、2 つ目 (17 小節目から) の頭から主軸のライド (8 分裏) とパーカッションを、主旋律の最高音の
+/// ブロックからシェイカーを足して最高潮にする (ユーザーの仕様。docs/genres/uplifting.md 12・13 章)。共通の編曲はドロップごとに
+/// 後半 8 小節からパーカッションを置くので、そのままでは 9〜16・25〜32 小節に鳴って 17 小節目で消える
 fn arranged(b: &mut Builder, p: &Plan) {
     let pairs: Vec<(u32, u32, u32)> = p
         .secs
@@ -355,6 +356,21 @@ fn arranged(b: &mut Builder, p: &Plan) {
         .filter(|w| w[0].part == Part::Drop && w[1].part == Part::Drop && w[0].end() == w[1].at)
         .map(|w| (w[0].at, w[1].at, w[1].end()))
         .collect();
+    if !pairs.is_empty() {
+        // ライド: big-room の `drop_ride` の音色に倣う (キットは uplifting のもの。音量・減衰・明るさは憶測)。高域だけ、少し右へ
+        b.track(
+            "ride",
+            drum(DrumKind::Ride, |d| {
+                (d.kit, d.decay, d.tone) = (DrumKit::Trance, 0.45, 0.8);
+            }),
+            0.1,
+            0.25,
+            vec![fx!(Eq { hp: 2500.0 })],
+            (Follow::None, 0),
+        );
+        // 8 分裏 (共通の `offbeat` と同じ形。オープンハットと clip を共有すると強弱の揺らぎの付け方が変わるので別の名前)
+        b.notes("up_ride", ".:8 x . x . x . x");
+    }
     for &(a, m, e) in &pairs {
         let Some(t) = b.tracks.iter_mut().find(|t| t.name == "perc") else {
             return;
@@ -368,6 +384,7 @@ fn arranged(b: &mut Builder, p: &Plan) {
         t.clips
             .retain(|c| c.param.is_some() || !(a..e).contains(&c.at.bar));
         b.put("perc", &clip, m, e - m);
+        b.put("ride", "up_ride", m, e - m);
         // シェイカーは 2 つ目の主旋律の最高音の 8 小節ブロックから (共通の編曲がパーカッションを置く位置と同じ規則。山の頂点を
         // いちばん厚くする。`climax_alignment`)
         let c = p.peaks.get(&m).map_or(m, |&c| m + (c - m) / 8 * 8);

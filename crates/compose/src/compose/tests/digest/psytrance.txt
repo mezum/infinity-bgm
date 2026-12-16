@@ -7,7 +7,7 @@ chords da1042316ce957c2
 clap 93aa8f50b8629a7c
 crash 3c4ff40d0d6979ac
 downlift 9794b50c85f3e08a
-hat f87745652da1afd0
+hat d720b4c9ea3fcaf8
 impact 2b55540478483156
 keys cad38dc2cf3b966e
 kick 67738fa7c4ee5444

@@ -230,7 +230,7 @@ fn deephouse_shape() {
 
 /// 本場との照合 (30 曲、同じ seed の prog-house・future-house と tech-house の指標 `src_metrics` で比べる。
 /// docs/genres/deep-house.md): ドロップの 3 割以上で前半 8 小節に主題が無く (ほかの 2 つは主題が頭から)、その頭は 9 度のスタブ
-/// (1 小節に 2 発以上) のヴァンプ。ベースはキックと同じ拍より 8 分の裏が多い (キックの間)、裏のオープンハット、
+/// (1 小節に 2 発以上) のヴァンプ。ベースはキックと同じ拍と 8 分の裏の両方にある (ユーザーの回答 6 通目。docs/genres/deep-house.md 12 章)、裏のオープンハット、
 /// 最初のドロップまで 16 小節以上 (DJ 向けの長いイントロ)、ブレイクがある。`--nocapture` で値と旋法を出す
 #[test]
 fn deep_house_source() {
@@ -299,7 +299,11 @@ fn deep_house_source() {
             t.no_lead / t.drops >= 0.3 && others.iter().all(|o| o.no_lead / o.drops < 0.2),
         ),
         ("ドロップのスタブ", t.stabs >= 2.0),
-        ("ベースはキックの間", t.bass_off8 > t.bass_on_kick),
+        // 前 (回答 6 通目の前) はキックの間だけ (8 分の裏がキックと同じ拍より多い)
+        (
+            "ベースはキックと同じ拍と裏",
+            t.bass_on_kick >= 0.3 && t.bass_off8 >= 0.25,
+        ),
         ("裏のオープンハット", t.ohat >= 0.99),
         ("イントロ", t.intro >= 16.0),
         ("ブレイク", t.breaks >= 1.0),
@@ -371,11 +375,19 @@ fn deep_house_answers() {
         sw(f64::max)
     );
     let mut bad = vec![];
-    // サブ寄りのベースは隙間を空けて (1 小節に 6 音以下)、2 拍目の裏 (16 分の 6) に置く (「ドゥン…ドゥドゥン」)。キックの拍
-    // (0・4・8・12。4 拍目の頭を含む) の音は 3 割未満 (ドロップの一部で使う bass_tech・bass_funk の分)
+    // サブ寄りのベースは隙間を空けて (1 小節に 6 音以下)、2 拍目の裏 (16 分の 6) に置く (「ドゥン…ドゥドゥン」。回答 4 通目)。
+    // 回答 6 通目: キックと同じ拍 (特に 1 拍目と 4 拍目の頭) にも置き、4 拍目から次の 1 拍目へ食い込む (4 拍目の最後の 16 分)。
+    // 前は 1 拍目の頭 0.19・4 拍目の頭 0.19 / 小節 (キックの拍は全体の 21 %)
     let total: u32 = pos.iter().sum();
     let on_kick: u32 = [0, 4, 8, 12].iter().map(|&i| pos[i]).sum();
-    if total > 6 * sub_bars || pos[6] < sub_bars / 2 || on_kick * 10 >= total * 3 {
+    let half = |i: usize| pos[i] * 2 >= sub_bars;
+    if total > 6 * sub_bars
+        || !half(6)
+        || !half(0)
+        || pos[12] * 5 < sub_bars * 2
+        || pos[15] * 10 < sub_bars * 3
+        || on_kick * 10 < total * 3
+    {
         bad.push(format!("サブ寄りのベースの位置 {per_bar:?}"));
     }
     // スタブは 1 小節に 1〜3 発 (付点 8 分の型 dstab_dot だけ 3 発) で、平均 1〜2.5 発

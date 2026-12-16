@@ -370,6 +370,12 @@ struct Spec {
     /// ブレイク (鍵盤が鳴るもの) と、そのうち鍵盤が明るいピアノ (ハウスピアノ・グランドピアノ) のもの
     breaks: u32,
     break_piano: u32,
+    /// 8 小節以上のブレイク (前半に鍵盤) のうち、後半が 16 分のピアノのアルペジオ (`keys_arp`) だけ (主題なし) のもの /
+    /// 直後のビルドと、そのうちアルペジオが続くもの (回答 6 通目の 2)
+    long_breaks: u32,
+    arp_breaks: u32,
+    builds: u32,
+    arp_builds: u32,
     /// サビの小節 / キックが 4 つ打ちの小節 / シンコペーションのキック (`jc_brk_kick*`) の小節
     drop_bars: u32,
     drop_four: u32,
@@ -381,6 +387,11 @@ struct Spec {
     late: u32,
     late_brk: u32,
     late_ride: u32,
+    /// サビの前半・後半でクラップ・閉じたハット (`hat`) が鳴る小節 (回答 6 通目の 1: 後半も残す)
+    early_clap: u32,
+    early_hat: u32,
+    late_clap: u32,
+    late_hat: u32,
     /// サビに王道進行・小室進行・カノン進行 (根音の 4 つの並び) がある曲
     prog: [u32; 3],
     prog_any: u32,
@@ -389,6 +400,8 @@ struct Spec {
     phrases: u32,
     end_leap: u32,
     end_oct: u32,
+    /// 語尾に飾り (1 オクターブ上への跳躍か、最後の 4 音が 16 分の順次の上行) がある句
+    end_flourish: u32,
     units: u32,
     runs: u32,
 }
@@ -421,6 +434,23 @@ impl Spec {
             matches!(&t.inst, Instrument::Synth(x)
                 if matches!(x.preset, Some(Preset::HousePiano | Preset::GrandPiano)))
         });
+        let karp = bars_of("keys_arp");
+        for (i, x) in s.sections.iter().enumerate() {
+            let h = x.at + x.bars / 2;
+            if x.kind != K::Break || x.bars < 8 || !(x.at..h).any(|b| keys.contains(&b)) {
+                continue;
+            }
+            self.long_breaks += 1;
+            let late = h..x.at + x.bars;
+            let arp = late
+                .clone()
+                .all(|b| karp.contains(&b) && !keys.contains(&b));
+            self.arp_breaks += arp as u32;
+            if let Some(n) = s.sections.get(i + 1).filter(|n| n.kind == K::Build) {
+                self.builds += 1;
+                self.arp_builds += (arp && (n.at..n.at + n.bars).all(|b| karp.contains(&b))) as u32;
+            }
+        }
         for x in s.sections.iter().filter(|x| x.kind == K::Break) {
             if (x.at..x.at + x.bars).any(|b| keys.contains(&b)) {
                 self.breaks += 1;
@@ -444,6 +474,7 @@ impl Spec {
             .flat_map(|c| c.at.bar..c.at.bar + c.loops)
             .collect();
         let (brk, ride) = (bars_of("brk"), bars_of("ride"));
+        let (clap, hat) = (bars_of("clap"), bars_of("hat"));
         let lead = crate::compose::stats::expand(s, "lead");
         let seq = crate::compose::stats::chord_seq(s);
         // 根音の 4 つの並び (長調 / 短調は平行調の長調と同じ並び。カノンは短調の主音から i–v–VI–III も):
@@ -465,10 +496,14 @@ impl Spec {
                     self.early += 1;
                     self.early_brk += brk.contains(&b) as u32;
                     self.early_ride += ride.contains(&b) as u32;
+                    self.early_clap += clap.contains(&b) as u32;
+                    self.early_hat += hat.contains(&b) as u32;
                 } else {
                     self.late += 1;
                     self.late_brk += brk.contains(&b) as u32;
                     self.late_ride += ride.contains(&b) as u32;
+                    self.late_clap += clap.contains(&b) as u32;
+                    self.late_hat += hat.contains(&b) as u32;
                 }
             }
             // 小節の頭のコードの根音の並び (同じ根音の続きは 1 つに。1 和音 2 小節の進行も拾い、小節の後半の
@@ -507,6 +542,12 @@ impl Spec {
                 let d = ph[ph.len() - 1].midi - ph[ph.len() - 2].midi;
                 self.end_leap += (d >= 7) as u32;
                 self.end_oct += (d == 12) as u32;
+                let run = ph.len() >= 4
+                    && ph[ph.len() - 4..].windows(2).all(|w| {
+                        (w[1].beat - w[0].beat - 0.25).abs() < 1e-6
+                            && (1..=2).contains(&(w[1].midi - w[0].midi))
+                    });
+                self.end_flourish += (d == 12 || run) as u32;
             }
             for g in r.clone().step_by(2) {
                 let u: Vec<_> = ev
@@ -541,7 +582,7 @@ impl Spec {
 /// ユーザーの仕様 (回答 5 通目。docs/genres/j-core.md 2 章、30 曲): サビの主旋律はスーパーソーの層の上に fm4 の芯 (全曲)、
 /// ブレイクの鍵盤は明るいピアノ (8 割以上)、サビのキックは 4 つ打ち (シンコペーションのキック 0、4 つ打ち 9 割以上)、
 /// サビの後半にブレイクビーツの層とライド (後半の 8 割以上、前半 0)、王道・小室・カノン進行のどれかがサビにある曲 7 割以上。
-/// 旋律の語尾の跳躍と 16 分の駆け上がりは数えて出すだけ (見送り。2.4)。`--nocapture` で表を出す
+/// 旋律の語尾の飾り (1 オクターブ上への跳躍か 16 分の駆け上がり) が 8 小節あたり 1〜2 回 (回答 6 通目。3 章)。`--nocapture` で表を出す
 #[test]
 fn jcore_spec() {
     let mut m = Spec::default();
@@ -553,7 +594,8 @@ fn jcore_spec() {
     println!(
         "スーパーソー + fm4 {:.2} | ブレイクのピアノ {:.2} | サビ 4 つ打ち {:.2} シンコペーション {:.2} | \
          ブレイクビーツの層 前半 {:.2} 後半 {:.2} | ライド 前半 {:.2} 後半 {:.2} | 王道 {:.2} 小室 {:.2} カノン {:.2} どれか {:.2} | \
-         語尾の跳躍 {:.2} (オクターブ {:.2}) | 16 分の駆け上がり {:.2}",
+         語尾の跳躍 {:.2} (オクターブ {:.2}) | 16 分の駆け上がり {:.2} | 語尾の飾り 8 小節あたり {:.2} | クラップ 前半 {:.2} 後半 {:.2} | 閉じたハット 前半 {:.2} 後半 {:.2} | \
+         ブレイクの後半のアルペジオ {:.2} ({}) ビルドへ続く {:.2} ({})",
         f(m.saw_fm, m.songs),
         f(m.break_piano, m.breaks),
         f(m.drop_four, m.drop_bars),
@@ -569,6 +611,15 @@ fn jcore_spec() {
         f(m.end_leap, m.phrases),
         f(m.end_oct, m.phrases),
         f(m.runs, m.units),
+        2.0 * f(m.end_flourish, m.phrases),
+        f(m.early_clap, m.early),
+        f(m.late_clap, m.late),
+        f(m.early_hat, m.early),
+        f(m.late_hat, m.late),
+        f(m.arp_breaks, m.long_breaks),
+        m.long_breaks,
+        f(m.arp_builds, m.builds),
+        m.builds,
     );
     let checks = [
         ("スーパーソー + fm4 の主旋律", m.saw_fm == m.songs),
@@ -593,6 +644,21 @@ fn jcore_spec() {
         (
             "王道・小室・カノン進行のどれかがサビにある曲 7 割以上",
             f(m.prog_any, m.songs) >= 0.7,
+        ),
+        // 回答 6 通目の 1: サビの後半もクラップと閉じたハットを抜かない (前半と同じ割合)
+        (
+            "サビの後半のクラップ・閉じたハットが前半と同じ",
+            m.late_clap >= m.early_clap && m.late_hat >= m.early_hat,
+        ),
+        // 回答 6 通目の 2: ブレイクの後半は 16 分のピアノのアルペジオ (ビルドへ続く)
+        (
+            "ブレイクの後半のアルペジオ 9 割以上・ビルドへ続く",
+            f(m.arp_breaks, m.long_breaks) >= 0.9 && m.arp_builds == m.builds,
+        ),
+        // 回答 6 通目の 3 (docs/genres/j-core.md 3 章): 8 小節に 1〜2 回
+        (
+            "サビの主旋律の語尾の飾り 8 小節あたり 1〜2 回",
+            (1.0..=2.0).contains(&(2.0 * f(m.end_flourish, m.phrases))),
         ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();

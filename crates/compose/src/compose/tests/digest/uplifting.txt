@@ -30,6 +30,7 @@ pizz 7c87232adb3a94f2
 rev_clap b27db5838a904709
 rev_crash 2614acda7de611cc
 rev_kick 8757103cdf8ef8f3
+ride e11205eb75fcce09
 riser abdc9d7175a49483
 riser_short b9bd193cf8fea8b7
 shaker 2f896d3eb7de376b
