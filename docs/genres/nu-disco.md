@@ -161,3 +161,11 @@ deep-house の列は main に入った deep-house の照合の後 (最後でな�
 - `french_house_source`・`french_house_shape` (tests/genre/french_house.rs) は nu-disco の鍵盤の刻み・ギターのループの特徴 (`loop_feats`)、前半に主題の無い
   ドロップを比べる。イントロの長さが変わる曲があるので流して確かめた (11.3)。
 - `deep_house_source`・`pianohouse_source` は nu-disco を比較相手にしていない (10.6 で外した)。
+
+### 11.3 検証
+
+- `french_house_source`・`french_house_shape`・`deep_house_source`・`pianohouse_source` を含むジャンルのテストは通る。
+- 作曲だけ全部 (絞らない、Mac): 198 本すべて通る (`score_digest`・`forms_variety_and_length`・`form_energy_curve`・`climax_alignment`・
+  `melody_parts_per_genre`・ほかのジャンルの `*_source` を含む)
+- 描画 (`IBGM_GENRES=uplifting,nu-disco ... tests::render`): 40 本すべて通る (`uplifting_loudness`・nu-disco の描画のテスト・`stereo_width_and_mono` を含む)
+- `cargo clippy --release --all-targets` 警告 0、`cargo test --release -p infinity-bgm` 通る、`cargo fmt --check` 通る

@@ -182,3 +182,10 @@ main を取り込んだ後 (2026-12-16):
   `sound.rs`・`harmony.rs` の一覧 (転調・和音の色)、`space_fx` の `BUSY`、`backing` の一覧。ジャンルのテスト (`tests/genre/*.rs`) で
   uplifting を比較相手にしているものは無い (uk-hardcore・eurobeat などは uplifting_source の側から比べられているだけ)。
   変わるのは uplifting の構成とパーカッションだけで、これらは 12.3 の作曲だけの全テストで確かめた。
+
+### 12.3 検証
+
+- 作曲だけ全部 (絞らない、Mac): 198 本すべて通る (`score_digest`・`forms_variety_and_length`・`form_energy_curve`・`climax_alignment`・
+  `melody_parts_per_genre`・ほかのジャンルの `*_source` を含む)
+- 描画 (`IBGM_GENRES=uplifting,nu-disco ... tests::render`): 40 本すべて通る (`uplifting_loudness`・nu-disco の描画のテスト・`stereo_width_and_mono` を含む)
+- `cargo clippy --release --all-targets` 警告 0、`cargo test --release -p infinity-bgm` 通る、`cargo fmt --check` 通る
