@@ -126,46 +126,46 @@ fn tech_house_shape() {
 
 /// 本場との照合の指標 (docs/genres/tech-house.md 10 章。1 曲の値、ドロップはフェイクを除く)
 #[derive(Debug, Default, Clone, Copy)]
-struct Src {
+pub(super) struct Src {
     /// ドロップの数と、そのうち前半 8 小節に主題 (lead) が小節あたり 0.5 音以下のもの
-    drops: f64,
-    no_lead: f64,
+    pub(super) drops: f64,
+    pub(super) no_lead: f64,
     /// ドロップの上モノの主役 (フック `stab_loop`、無ければ主題 `lead`) の音数 / 小節、音程の種類 (ピッチクラス)、
     /// 繰り返しの長さ (小節)
-    lead_npb: f64,
-    lead_pcs: f64,
-    lead_loop: f64,
+    pub(super) lead_npb: f64,
+    pub(super) lead_pcs: f64,
+    pub(super) lead_loop: f64,
     /// ドロップの上モノの層 (lead・lead2・keys・vox・arp・stab_loop・chords・pad・pad2) の 1 小節あたりの数
-    layers: f64,
+    pub(super) layers: f64,
     /// ドロップの上モノ (旋律系: lead・lead2・keys・vox・arp・stab_loop) の鳴る小節の割合
-    mel_bars: f64,
+    pub(super) mel_bars: f64,
     /// ドロップのベースの音数 / 小節、1 小節の中の音程の種類 (ピッチクラス)、ドロップの中の音程の種類、繰り返しの長さ (小節)
-    bass_npb: f64,
-    bass_pcs_bar: f64,
-    bass_pcs: f64,
-    bass_loop: f64,
+    pub(super) bass_npb: f64,
+    pub(super) bass_pcs_bar: f64,
+    pub(super) bass_pcs: f64,
+    pub(super) bass_loop: f64,
     /// ドロップのベースの発音のうちキックと同じ拍の割合 / 8 分の裏の割合
-    bass_on_kick: f64,
-    bass_off8: f64,
+    pub(super) bass_on_kick: f64,
+    pub(super) bass_off8: f64,
     /// ドロップのパーカッション (perc・shaker) の発音 / 小節、裏のオープンハットの小節の割合
-    perc: f64,
-    ohat: f64,
+    pub(super) perc: f64,
+    pub(super) ohat: f64,
     /// ドロップでライドの鳴る小節の割合
-    ride: f64,
+    pub(super) ride: f64,
     /// ドロップのスタブ (chords) の発音 / 小節
-    stabs: f64,
+    pub(super) stabs: f64,
     /// 最初のドロップまでの小節 (セットアップを含む)、アウトロの小節、ドロップの平均の長さ、ブレイクの数、曲の長さ (秒)
-    intro: f64,
-    outro: f64,
-    drop_len: f64,
+    pub(super) intro: f64,
+    pub(super) outro: f64,
+    pub(super) drop_len: f64,
     /// 続けて鳴るドロップ (ダブルドロップは 1 つ) の最長の長さ (小節)
-    peak_len: f64,
-    breaks: f64,
-    secs: f64,
+    pub(super) peak_len: f64,
+    pub(super) breaks: f64,
+    pub(super) secs: f64,
 }
 
 /// 16 分の格子で (位置, 高さ) が p 小節ずらして重なる最小の p (1・2・4・8。無ければ区間の長さ)
-fn loop_len(ev: &[&stats::Ev], a: f64, bars: u32) -> f64 {
+pub(super) fn loop_len(ev: &[&stats::Ev], a: f64, bars: u32) -> f64 {
     use std::collections::BTreeSet;
     let set: BTreeSet<(i64, i32)> = ev
         .iter()
@@ -188,7 +188,7 @@ fn loop_len(ev: &[&stats::Ev], a: f64, bars: u32) -> f64 {
         .unwrap_or(bars as i64) as f64
 }
 
-fn src_metrics(s: &Score) -> Src {
+pub(super) fn src_metrics(s: &Score) -> Src {
     use std::collections::BTreeSet;
     let bars_of = |name: &str| -> BTreeSet<u32> {
         stats::expand(s, name)

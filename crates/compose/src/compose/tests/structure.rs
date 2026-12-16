@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 /// 最後の 1 発) がアウトロの次の小節の頭 (4 小節の塊の頭) に来る (docs/endings.md 4.1)
 #[test]
 fn outro_ends_on_phrase() {
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in 1..=5 {
             let s = generate(g, seed, &Options::default());
             let o = s.sections.last().unwrap();
@@ -34,7 +34,7 @@ fn outro_ends_on_phrase() {
 /// 生成 → YAML → 再読込が一致し、構成が要件を満たす
 #[test]
 fn generate_roundtrip_and_structure() {
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());
             let y = s.to_yaml().unwrap();
@@ -119,7 +119,7 @@ fn bpm_option_and_genre_parse() {
 fn four_bar_grid() {
     let on_grid = |beat: f64| (beat / 16.0 - (beat / 16.0).round()).abs() < 1e-9;
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in SEEDS.iter().copied().chain(100..120) {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} {seed}");
@@ -271,7 +271,7 @@ fn forms_variety_and_length() {
 #[test]
 fn sections_on_eight_bar_grid() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in 1..=60 {
             let s = generate(g, seed, &Options::default());
             for sec in &s.sections {
@@ -297,7 +297,7 @@ fn sections_on_eight_bar_grid() {
 /// 最後のドロップが最も厚く、(ハウス / トランス / big room は) 最も高い
 #[test]
 fn climax_alignment() {
-    for g in GENRES {
+    for g in heavy_genres() {
         let (mut ratio, mut hi, mut thick) = (0.0, 0, 0);
         // メロディの動きの型 (docs/melody.md 6.16) で最高音の位置が曲ごとに振れるので 20 曲で見る
         let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..115).collect();
@@ -337,7 +337,7 @@ fn climax_alignment() {
 fn last_drop_climbs() {
     let mut bad = vec![];
     let (mut long, mut climbed, mut top_after) = (0, 0, 0);
-    for g in GENRES {
+    for g in heavy_genres() {
         let (mut gl, mut gc) = (0, 0);
         for seed in 1..=30 {
             let opts = Options::default();
@@ -413,8 +413,11 @@ fn last_drop_climbs() {
     println!(
         "長い曲 {long}、崩した曲 {climbed} ({r:.2})、そのうち最後のドロップが最高音 {top_after}"
     );
-    assert!((0.4..=0.8).contains(&r), "{r}");
-    assert!(top_after * 10 >= climbed * 9, "{top_after} / {climbed}");
+    // 全ジャンルを合わせた割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!((0.4..=0.8).contains(&r), "{r}");
+        assert!(top_after * 10 >= climbed * 9, "{top_after} / {climbed}");
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -426,7 +429,7 @@ fn intro_outro_kinds() {
     use std::collections::BTreeMap;
     let mut kinds: BTreeMap<u8, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in SEEDS.iter().copied().chain(100..125) {
             let p = plan_for(g.def(), seed, &Options::default());
             let k = kinds.entry(g as u8).or_default();
@@ -462,10 +465,13 @@ fn intro_outro_kinds() {
     }
     let outros: BTreeSet<&str> = kinds.values().flat_map(|k| k.1.iter().copied()).collect();
     let intros: BTreeSet<&str> = kinds.values().flat_map(|k| k.0.iter().copied()).collect();
-    assert!(
-        outros.len() >= 7 && intros.len() >= 4,
-        "{intros:?} {outros:?}"
-    );
+    // 全ジャンルを合わせた種類の数の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!(
+            outros.len() >= 7 && intros.len() >= 4,
+            "{intros:?} {outros:?}"
+        );
+    }
     for (g, (_, o)) in &kinds {
         assert!(o.len() >= 3, "{g}: {o:?}");
     }
@@ -568,7 +574,7 @@ pub(super) fn section_density(s: &Score) -> Vec<f64> {
 #[test]
 fn form_energy_curve() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         let mut arcs = BTreeSet::new();
         let (mut ok, mut n, mut skip) = (0, 0, 0);
         for seed in 1..=60 {
@@ -701,7 +707,7 @@ pub(super) fn gap_lengths(s: &Score) -> Vec<f64> {
 #[test]
 fn gaps_and_half_time_are_short() {
     let (mut gaps, mut halves) = (0, 0);
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in 1..=60 {
             let p = plan_for(g.def(), seed, &Options::default());
             for x in &p.secs {
@@ -734,10 +740,13 @@ fn gaps_and_half_time_are_short() {
             }
         }
     }
-    assert!(
-        gaps > 0 && halves > 0,
-        "ギャップ {gaps}、ハーフタイム {halves}"
-    );
+    // 全ジャンルを合わせた数の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!(
+            gaps > 0 && halves > 0,
+            "ギャップ {gaps}、ハーフタイム {halves}"
+        );
+    }
 }
 
 /// 重ねない繋ぎのキー: 余韻が残る繋ぎ (Link::Tail) の余韻 (2 小節) は次の曲のセットアップ (和声無し、ベースは後半 4 小節から)
@@ -796,7 +805,7 @@ fn setup_percussion_and_bass() {
     ];
     let mut bad = vec![];
     let (mut pickups, mut basses, mut seconds) = (0, 0, 0);
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in 1..=60 {
             let s = generate(g, seed, &Options::default());
             let first = &s.sections[0];
@@ -907,12 +916,15 @@ fn setup_percussion_and_bass() {
             basses += has_bass as usize;
         }
     }
-    let n = GENRES.len() * 60;
+    let n = heavy_genres().len() * 60;
     println!(
         "セットアップの最後の小節のアウフタクト: {pickups} / {n} 曲、ベース {basses} / {n} 曲、2 種類以上の音 {seconds} / {n} 曲"
     );
     assert_eq!(basses, n);
-    assert!(seconds * 10 >= n * 9, "2 種類以上の音 {seconds} / {n}");
+    // 全ジャンルを合わせた割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!(seconds * 10 >= n * 9, "2 種類以上の音 {seconds} / {n}");
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -1015,7 +1027,7 @@ fn setup_bass_leads_into_next() {
          (c) 根音が変わる | (c) うちアプローチ無し | (d) 音量・フィルタの段差 |"
     );
     println!("|---|---|---|---|---|---|---|---|---|");
-    for g in GENRES {
+    for g in heavy_genres() {
         let n = 80;
         let mut c = [0usize; 7];
         for seed in 1..=n {
@@ -1105,7 +1117,7 @@ fn setup_bass_leads_into_next() {
 #[test]
 fn drum_grooves_keep_type() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         if matches!(g, Genre::MelodicDubstep | Genre::Chiptune) {
             continue;
         }
@@ -1188,7 +1200,7 @@ fn drum_grooves_keep_type() {
 fn build_keeps_bass() {
     let mut bad = vec![];
     let (mut with, mut without) = (0, 0);
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in 1..=12 {
             let s = generate(g, seed, &Options::default());
             let bass = stats::expand(&s, "bass");
@@ -1226,7 +1238,10 @@ fn build_keeps_bass() {
         }
     }
     println!("直前にベースのあるビルド {with}・無いビルド {without}");
-    assert!(with >= 10 && without >= 10, "{with} {without}");
+    // 全ジャンルを合わせた数の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!(with >= 10 && without >= 10, "{with} {without}");
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 

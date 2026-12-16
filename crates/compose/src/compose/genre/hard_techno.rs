@@ -967,7 +967,7 @@ const THEMES: &[(Theme, f64)] = &[(Theme::Last, 0.6), (Theme::AfterBreak, 0.4)];
 
 /// トラック `track` のノートの配置のうち、`from`〜`to` 小節に始まるものを外す。`to` をまたいで続く配置 (小節の整数倍の
 /// clip) は `to` 以降の分を残す
-fn clear_notes(b: &mut Builder, track: &str, from: u32, to: u32) {
+pub(super) fn clear_notes(b: &mut Builder, track: &str, from: u32, to: u32) {
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) else {
         return;
     };

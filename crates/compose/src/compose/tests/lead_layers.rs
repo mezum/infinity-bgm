@@ -172,7 +172,7 @@ fn measure_combo(
 #[test]
 fn lead_layers_sane() {
     let mut bad = vec![];
-    let cs = combos(&GENRES);
+    let cs = combos(&heavy_genres());
     for c in &cs {
         let id = format!("{:?} {} [{}]", c.genre, c.core, c.layers);
         println!(
@@ -209,6 +209,6 @@ fn lead_layers_sane() {
             bad.push(format!("{id}: モノラル化 {:.2} dB", c.feats.mono_db));
         }
     }
-    assert!(!cs.is_empty());
+    assert!(!cs.is_empty() || !all_heavy());
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
