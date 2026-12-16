@@ -1,4 +1,4 @@
-(head) 36b5a542e65eb21b
+(head) fb55c060fdb452fb
 (master) 5001c471f15fe89e
 arp 89a21a9eb6543c24
 bass 24557c5db6a94269
@@ -12,15 +12,15 @@ fall ca4c0f14da368476
 gap_snare 99152de1228af4c4
 hat 2bfedaebcfc9003f
 impact 0d179647a70a65c9
-keys b017543e5ffe38ac
+keys 85a83a8393ab76f2
 kick 08424721f66828ea
 kick_sc 2f1ca0f1531122f1
-lead 6209f36dd4393819
-lead2 49e623e33b36e809
-lead_click ed4bd5903b314fea
-lead_dbl 4b999835faa4b1b6
-lead_oct 55f04a293d4bc72c
-lead_pluck a4595c418c18cf5d
+lead dad47dd26db3f501
+lead2 978ccf6ce46c2a84
+lead_click 8539ab252d8e9226
+lead_dbl a374a2fe731ec67f
+lead_oct b53e7d6518f7dac0
+lead_pluck 501c75140cb3111f
 ohat 57fbd2cb2ef72455
 orch ea2ef41f79c2a0cb
 pad ace9a6004fd48d9c
@@ -37,4 +37,4 @@ str 750aaf3772d48ceb
 sub 88fbfc5af1fac7de
 subdrop 360622254b728c38
 uplift 8291403e8a504178
-vox c1204a9f0201d6fd
+vox 9d35e0435e9ce7d4
