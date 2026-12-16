@@ -900,9 +900,11 @@ const TOP_RANGE: (i32, i32) = (64, 84);
 /// 3 半音以上あけて 4 つまで積む (短 9 度になる音は除く)。和音のトップノートが旋律の線になる (future bass の旋律は
 /// 和音で担う。docs/genres/future-bass.md 11.6)。打点が主旋律の休みなら、小節の中の直前の音 (無ければ直後の音) を使う。
 /// 小節に主旋律が無い・下に 2 音積めない打点がある小節は元の積み方 (`[1 3 5 7 9]`) のまま
-fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
+fn melody_tops(s: &mut crate::score::Score, p: &Plan) {
     use crate::score::{SectionKind, Token};
     let mel = crate::compose::stats::expand(s, "lead");
+    let harm = crate::compose::stats::expand_harm(s, "lead");
+    let roots = chord_roots(s);
     let hits = crate::compose::stats::expand(s, "chords");
     let drops: Vec<(u32, u32)> = s
         .sections
@@ -953,6 +955,9 @@ fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
         };
         let (b0, b1) = ((bar - 1) as f64 * 4.0, bar as f64 * 4.0);
         let (root, scale) = key(bar);
+        // ドロップの頭の小節は、最初の発音を sus4 で鳴らし、2 つ目の発音で長三和音に落ち着かせる (解決の音を少し遅らせる。15 章)
+        let mut sus = drops.iter().any(|&(a, _)| a == bar)
+            && Rng::new(p.seed, &format!("{}-sus{bar}", p.genre.rng_name())).chance(SUS_HEAD);
         let eps = 1e-6;
         let mask_at = |t: f64| {
             hits.iter()
@@ -987,7 +992,35 @@ fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
                             ok = false;
                             break;
                         };
-                        let Some(pitches) = voicing(m.midi, mask, root, scale) else {
+                        let Some(&(_, cr, ref tones)) = roots.iter().rfind(|c| c.0 <= t + eps)
+                        else {
+                            ok = false;
+                            break;
+                        };
+                        // sus4 は長三和音で、上の音・ハモリが 3 度でないときだけ (4 度と半音でぶつからない)
+                        let third = (cr + 4).rem_euclid(12);
+                        let use_sus = sus
+                            && w[0] == t
+                            && tones.contains(&4)
+                            && m.midi.rem_euclid(12) != third
+                            && !harm.iter().any(|h| {
+                                h.beat < t + dur - eps
+                                    && h.beat + h.dur > t + eps
+                                    && h.midi.rem_euclid(12) == third
+                            });
+                        let mask = if use_sus {
+                            mask & !(1 << third) | 1 << (cr + 5).rem_euclid(12)
+                        } else {
+                            mask
+                        };
+                        let colors = color_tones(cr, tones, root, scale, use_sus);
+                        let third = if use_sus || !tones.iter().any(|x| [3, 4].contains(x)) {
+                            0
+                        } else {
+                            1 << (cr + if tones.contains(&4) { 4 } else { 3 }).rem_euclid(12)
+                        };
+                        let Some(pitches) = voicing(m.midi, mask, colors, third, root, scale)
+                        else {
                             ok = false;
                             break;
                         };
@@ -1001,6 +1034,7 @@ fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
                     if !ok {
                         break;
                     }
+                    sus = false;
                     t += dur;
                 }
                 Token::Rest { dur } => {
@@ -1034,11 +1068,63 @@ fn melody_tops(s: &mut crate::score::Score, _p: &Plan) {
         .retain(|name, _| !name.starts_with("fb_c") || used.contains(name));
 }
 
-/// 上の音 `m` (MIDI、[`TOP_RANGE`] へオクターブで移す) の下に、和音の構成音 (`mask` の音名) を 3 半音以上あけて
-/// 4 つまで積む (上の音と短 9 度になる音は除く)。キー (`root`・`scale`) の度数の音の並び (低い順)。3 音に満たなければ None
+/// ドロップの頭の小節の最初の発音を sus4 にする確率 (長三和音のときだけ。15 章)
+const SUS_HEAD: f64 = 0.7;
+
+/// 和音の並び (拍, 根音の音名 0〜11, 構成音 (根音からの半音))。1 小節に 2 つあれば小節を等分する
+pub(crate) fn chord_roots(s: &crate::score::Score) -> Vec<(f64, i32, Vec<i32>)> {
+    let seq = crate::compose::stats::chord_seq(s);
+    seq.iter()
+        .enumerate()
+        .map(|(i, (bar, r, tones, _))| {
+            let n = seq.iter().filter(|x| x.0 == *bar).count();
+            let k = seq[..i].iter().filter(|x| x.0 == *bar).count();
+            let tonic = s
+                .key
+                .iter()
+                .rfind(|k| k.at.bar <= *bar)
+                .unwrap_or(&s.key[0])
+                .root
+                .midi;
+            (
+                (*bar - 1) as f64 * 4.0 + 4.0 * k as f64 / n as f64,
+                (tonic + r).rem_euclid(12),
+                tones.clone(),
+            )
+        })
+        .collect()
+}
+
+/// 和音 (根音の音名 `cr`、構成音 `tones`) に足す彩りの音 (音名のビット集合。キー `root`・`scale` の音だけ): 長三和音は
+/// 長 7 度 (maj7。無ければ 9 度 = add9)、短三和音は短 7 度と 9 度 (m9)、7 度のある和音は 9 度。sus4 は 9 度。
+/// 減・増三和音は足さない (15 章)
+fn color_tones(cr: i32, tones: &[i32], root: i32, scale: Scale, sus: bool) -> u16 {
+    let diatonic = |x: i32| (0..7).any(|d| (root + scale.semis(d) - cr - x).rem_euclid(12) == 0);
+    let has = |x: i32| tones.contains(&x);
+    let add: &[i32] = if !has(7) {
+        &[]
+    } else if sus {
+        &[2]
+    } else if has(4) && !has(10) && !has(11) && diatonic(11) {
+        &[11]
+    } else if has(3) && !has(10) && !has(11) {
+        &[10, 2]
+    } else {
+        &[2]
+    };
+    add.iter()
+        .filter(|&&x| diatonic(x))
+        .fold(0, |m, &x| m | 1 << (cr + x).rem_euclid(12))
+}
+
+/// 上の音 `m` (MIDI、[`TOP_RANGE`] へオクターブで移す) の下に、和音の構成音 (`mask` の音名) と彩りの音 (`colors`) を
+/// 3 半音以上あけて 4 つまで積む (上の音と短 9 度になる音は除く。音名の種類が多い積み方。いちばん下は構成音)。キー
+/// (`root`・`scale`) の度数の音の並び (低い順)。3 音に満たなければ None
 fn voicing(
     m: i32,
     mask: u16,
+    colors: u16,
+    third: u16,
     root: i32,
     scale: crate::score::Scale,
 ) -> Option<Vec<crate::score::Pitch>> {
@@ -1049,21 +1135,39 @@ fn voicing(
     while top < TOP_RANGE.0 {
         top += 12;
     }
-    let mut v = vec![top];
-    for c in (top - 20..=top - 3).rev() {
-        if v.len() == 5 {
-            break;
+    // 帯の中の候補 (構成音・彩りの音、上の音と短 9 度にならない) から 4 つまでを、隣を 3 半音以上あけて選ぶ。
+    // 音名の種類 > 彩りの音の数 > 音の数 の順に多いもの (上から順に取るだけだと、7 度・9 度が隣の構成音と近くて
+    // 飛ばされ、三和音の重ねになる)。3 度 (`third`) は必ず入れる (抜くと sus2 の響きになる)。いちばん下は構成音
+    let pcs = mask | colors;
+    let cands: Vec<i32> = (top - 20..=top - 3)
+        .rev()
+        .filter(|&c| pcs >> c.rem_euclid(12) & 1 == 1 && (top - c).rem_euclid(12) != 1)
+        .collect();
+    let mut best: Option<(i32, Vec<i32>)> = None;
+    for bits in 1u32..1 << cands.len() {
+        if bits.count_ones() > 4 {
+            continue;
         }
-        if mask >> c.rem_euclid(12) & 1 == 1
-            && (top - c).rem_euclid(12) != 1
-            && v.last().unwrap() - c >= 3
-        {
-            v.push(c);
+        let mut v = vec![top];
+        v.extend(
+            (0..cands.len())
+                .filter(|i| bits >> i & 1 == 1)
+                .map(|i| cands[i]),
+        );
+        let low = *v.last().unwrap();
+        if v.windows(2).any(|w| w[0] - w[1] < 3) || mask >> low.rem_euclid(12) & 1 == 0 {
+            continue;
+        }
+        let names = v.iter().fold(0u16, |m, x| m | 1 << x.rem_euclid(12));
+        let score = (names & third != 0) as i32 * 1000
+            + names.count_ones() as i32 * 100
+            + (names & colors & !mask).count_ones() as i32 * 10
+            + v.len() as i32;
+        if best.as_ref().is_none_or(|b| score > b.0) {
+            best = Some((score, v));
         }
     }
-    if v.len() < 3 {
-        return None;
-    }
+    let mut v = best.map(|b| b.1).filter(|v| v.len() >= 3)?;
     v.reverse();
     Some(
         v.iter()

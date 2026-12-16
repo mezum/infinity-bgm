@@ -1004,6 +1004,8 @@ struct Spec2 {
     /// ドロップの前の和音の種類 / ドロップの頭の和音の種類
     pre_drop: std::collections::BTreeMap<&'static str, usize>,
     drop_head: std::collections::BTreeMap<&'static str, usize>,
+    /// ドロップの数と、頭の発音が sus4 で次の発音で 3 度のある和音に解決するドロップの数
+    sus_head: (usize, usize),
     /// ドロップの頭からベース・和音の最初の発音までの拍の合計と数
     late: (f64, f64, usize),
     /// 曲のスケール
@@ -1104,6 +1106,16 @@ impl Spec2 {
                 let v: Vec<i32> = tones.iter().map(|t| r + t).collect();
                 *self.drop_head.entry(chord_kind(r, &v)).or_default() += 1;
             }
+            let head: Vec<&'static str> = hits
+                .iter()
+                .filter(|h| h.0 >= a - eps)
+                .take(2)
+                .filter_map(|h| chord_at(&roots, h.0).map(|c| chord_kind(c.0, &h.2)))
+                .collect();
+            self.sus_head.0 += 1;
+            self.sus_head.1 += (head.len() == 2
+                && head[0] == "sus4"
+                && !["sus4", "sus2"].contains(&head[1])) as usize;
             let first = |ev: &[(f64, f64)]| {
                 ev.iter()
                     .map(|e| e.0)
@@ -1227,7 +1239,7 @@ impl Spec2 {
             "和音の種類 ドロップ: {}\n和音の種類 ほか: {}\n三和音だけの小節 ドロップ {}/{} ほか {}/{}\n\
              ボイシング (ドロップ): 幅 {:.1} 半音、オクターブを超える {:.2}、2 半音以下の隣がある {:.2}、隣の間隔 {:.1}\n\
              旋律のペンタトニック {:.2} ({} 音)、外の音 (和音の根音から) {:?}\n\
-             ドロップの前の和音 {:?}、ドロップの頭の和音 {:?}、頭からの遅れ ベース {:.2} 拍 / 和音 {:.2} 拍\n\
+             ドロップの頭の sus4 → 解決 {}/{}、ドロップの前の和音 {:?}、ドロップの頭の和音 {:?}、頭からの遅れ ベース {:.2} 拍 / 和音 {:.2} 拍\n\
              スケール {:?}\n\
              キック 10 番目 {:.2} / 14 番目 {:.2}\n\
              ハット: ロールのある小節 {:.2}、4 拍目にかかる {:.2}、64 分 {:.2}、ロール {} 個のうち上がる {:.2}、1 打の増分 {:.1}\n\
@@ -1246,6 +1258,8 @@ impl Spec2 {
             self.penta.1 as f64 / self.penta.0.max(1) as f64,
             self.penta.0,
             self.outside,
+            self.sus_head.1,
+            self.sus_head.0,
             self.pre_drop,
             self.drop_head,
             self.late.0 / self.late.2.max(1) as f64,
@@ -1354,5 +1368,26 @@ fn future_bass_spec() {
     let hat_ratio = x.build_hat.0 as f64 / x.build_hat.1.max(1) as f64 / (x.hat_n as f64 / n);
     want(hat_ratio >= 1.15, "ビルドの刻み");
     want(x.bpm.0 >= 130.0 && x.bpm.1 <= 170.0, "BPM");
+    // 15 章 (ユーザーの追加の説明): 和声
+    let all: usize = y.kinds[0].values().sum();
+    let k = |n: &str| *y.kinds[0].get(n).unwrap_or(&0) as f64 / all.max(1) as f64;
+    want(
+        k("triad") <= 0.15 && y.triad_bars[0].1 * 20 <= y.triad_bars[0].0,
+        "ドロップの和音に 7 度・9 度",
+    );
+    want(
+        k("maj7") >= 0.15 && k("m9") >= 0.08 && k("add9") >= 0.08,
+        "maj7・m9・add9",
+    );
+    let v = &y.voicing;
+    want(
+        v.1 as f64 >= 13.0 * v.0 as f64 && v.2 * 10 >= v.0 * 8 && v.3 * 20 <= v.0,
+        "オープンボイシング",
+    );
+    want(y.penta.1 * 10 >= y.penta.0 * 7, "旋律のペンタトニック");
+    want(
+        y.sus_head.1 * 4 >= y.sus_head.0,
+        "ドロップの頭の sus4 → 解決",
+    );
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
