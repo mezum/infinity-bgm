@@ -94,12 +94,10 @@ fn rawstyle_shape() {
                     bad.push(format!("{seed}: {} 小節のドロップに {name}", d.at));
                 }
             }
-            // 最後のドロップとそこへ続くダブルドロップはクライマックス (主旋律のリフ)、ほかはアンチクライマックス
-            // (旋律の無いキック + スクリーチ)
-            let climax = drops[i..]
-                .windows(2)
-                .all(|w| w[0].at + w[0].bars == w[1].at);
-            if on(&s, "lead", d) != climax || on(&s, "screech", d) == climax {
+            // ドロップは主旋律のリフ (クライマックス) か、旋律の無いキック + スクリーチ (アンチクライマックス) のどちらか。
+            // すぐ続くドロップ (ダブルドロップ) は同じ扱い (docs/genres/rawstyle.md 11 章)
+            let climax = on(&s, "lead", d);
+            if on(&s, "screech", d) == climax {
                 bad.push(format!(
                     "{seed}: {} 小節のドロップ (クライマックス {climax}) の lead・screech",
                     d.at
@@ -107,6 +105,12 @@ fn rawstyle_shape() {
             }
             if !climax && ["lead2", "arp", "keys", "vox"].iter().any(|n| on(&s, n, d)) {
                 bad.push(format!("{seed}: {} 小節のアンチクライマックスに旋律", d.at));
+            }
+            if let Some(n) = drops.get(i + 1)
+                && d.at + d.bars == n.at
+                && on(&s, "lead", n) != climax
+            {
+                bad.push(format!("{seed}: {} 小節のダブルドロップの扱いが違う", d.at));
             }
         }
         let y = s.to_yaml().unwrap();
@@ -345,8 +349,8 @@ fn raw_metrics(s: &crate::score::Score) -> Raw {
     r
 }
 
-/// 本場との照合 (30 曲、同じ seed の euphoric と。docs/genres/rawstyle.md 10 章): 本当のドロップの 4 割以上が主旋律の無い
-/// アンチクライマックス (ダブルドロップは続けてクライマックスにするので 5 割に届かない) (euphoric は 0)、ドロップで旋律の鳴る小節が euphoric の 0.6 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
+/// 本場との照合 (30 曲、同じ seed の euphoric と。docs/genres/rawstyle.md 10 章・11 章): 本当のドロップの 1/3 以上が主旋律の無い
+/// アンチクライマックス (euphoric は 0)、ドロップで旋律の鳴る小節が euphoric の 0.7 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
 /// ドロップの全小節でスクリーチが鳴り、キックのロールが 1 曲に 2 小節以上。`--nocapture` で値と旋法の分布を出す
 #[test]
 fn rawstyle_source() {
@@ -389,15 +393,430 @@ fn rawstyle_source() {
     }
     let (r, e) = (sums[0], sums[1]);
     let checks = [
+        // 11 章の仕様 1 (クライマックスを最後だけに固定しない) で前後型を入れたので、10 章の「4 割以上」「0.6 倍以下」
+        // (最後だけクライマックスの実測 0.42・0.58 から決めた値) を 1/3 以上・0.7 倍以下に置き換えた (docs/genres/rawstyle.md 11.3)
         (
             "アンチクライマックスの割合",
-            r.anti / r.drops >= 0.4 && e.anti == 0.0,
+            r.anti / r.drops >= 1.0 / 3.0 && e.anti == 0.0,
         ),
-        ("ドロップの旋律の小節", r.drop_mel <= e.drop_mel * 0.6),
+        ("ドロップの旋律の小節", r.drop_mel <= e.drop_mel * 0.7),
         ("曲全体の旋律の小節", r.song_mel <= e.song_mel * 0.8),
         ("ドロップのスクリーチ", r.screech >= 0.99),
         ("キックのロール", r.rolls >= 2.0),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {r:?} / {e:?}");
+}
+
+/// ユーザーの仕様 (docs/genres/rawstyle.md 11 章) の項目ごとの数 (1 曲分。割合は呼ぶ側で足して割る)
+#[derive(Default, Debug, Clone)]
+struct SpecCount {
+    /// 構成の型: クライマックスなし / 後半にクライマックス / 前半がクライマックスで後半がアンチ / 全部クライマックス
+    form: [u32; 4],
+    /// アンチクライマックスの長さ (8 / 16 / 32 小節)
+    anti_len: [u32; 3],
+    /// 16 小節以上のアンチクライマックスの数と、後半でキック・スクリーチの型が前半と変わる数
+    anti_long: u32,
+    anti_var_kick: u32,
+    anti_var_scr: u32,
+    /// ミッドイントロ (16 小節のヴァースの後半) の数・スクリーチが鳴る数・キックが変わる (前半に無い型か音程の動き) 数
+    mid: u32,
+    mid_scr: u32,
+    mid_kick: u32,
+    /// アンチクライマックスのスクリーチの打点: キックと同時 / 8 分裏 / それ以外 (あいだ)
+    scr_hit: [u32; 3],
+    /// アンチクライマックスの 2 拍の窓 (キックが鳴る) と、そのうちスクリーチが鳴らない窓 (コール&レスポンスの「レスポンス」)
+    win: u32,
+    win_rest: u32,
+    /// スクリーチの音程の動き: 全部 / 短 2 度 / 短 3 度 / オクターブ / 同音。音の高さの種類 (曲ごとの最大)
+    scr_iv: [u32; 5],
+    scr_pitches: u32,
+    /// アンチクライマックスのキックの尾: 拍の数・値が変わる拍・4 小節の最後の拍で変わる (繋ぎ) ブロック / ブロック
+    tune_beats: u32,
+    tune_moves: u32,
+    tune_link: u32,
+    tune_blocks: u32,
+    /// ドロップの中のキックの変化 (4 つ打ちでない小節): 全部 / 4・8 小節の終わり (4 の倍数の小節) /
+    /// 音程つき (小節の中で尾が動く) / リバースキック (ドロップの頭以外の吸い込み)
+    kchg: u32,
+    kchg_end: u32,
+    kchg_pitch: u32,
+    rev_mid: u32,
+    /// クライマックスの主旋律: 小節・音数・1〜2 小節前と同じ (リズムと高さ) 小節・音域 (半音) の和とドロップ数
+    cl_bars: u32,
+    cl_notes: u32,
+    cl_rep: u32,
+    cl_range: u32,
+    cl_drops: u32,
+}
+
+/// 1 曲の [`SpecCount`]。ドロップは主旋律 (lead) が 0.5 音 / 小節を超えるものをクライマックスとして数える
+fn spec_count(s: &crate::score::Score) -> SpecCount {
+    use crate::compose::stats::{expand, expand_hits};
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut c = SpecCount::default();
+    let lead = expand(s, "lead");
+    let notes_in = |v: &[crate::compose::stats::Ev], a: u32, e: u32| -> Vec<(f64, i32)> {
+        let (a, e) = ((a - 1) as f64 * 4.0, (e - 1) as f64 * 4.0);
+        v.iter()
+            .filter(|n| n.beat >= a - 1e-9 && n.beat < e - 1e-9)
+            .map(|n| (n.beat, n.midi))
+            .collect()
+    };
+    let kick_hits: BTreeSet<i64> = expand_hits(s, "kick")
+        .iter()
+        .map(|n| (n.beat * 4.0).round() as i64)
+        .collect();
+    let scr = expand_hits(s, "screech");
+    let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
+    // 拍 (曲頭から 0 始まり) ごとのキックの尾の音程
+    let mut tune: BTreeMap<i64, f32> = BTreeMap::new();
+    for p in kick
+        .clips
+        .iter()
+        .filter(|p| p.param.as_deref() == Some("tune"))
+    {
+        if let Some(env) = s.clips.get(&p.clip).and_then(|c| c.env.as_ref()) {
+            let at = (p.at.bar as i64 - 1) * 4;
+            for &(t, v) in &env.0 {
+                if (t - t.round()).abs() < 1e-9 {
+                    tune.insert(at + t.round() as i64, v);
+                }
+            }
+        }
+    }
+    let tune_at = |beat: i64| tune.range(..=beat).next_back().map(|x| *x.1);
+    // 小節 (1 始まり) ごとのキックの clip
+    let mut kclip: BTreeMap<u32, &str> = BTreeMap::new();
+    for p in kick.clips.iter().filter(|p| p.param.is_none()) {
+        let len = (s.clips[&p.clip].body_len() / 4.0).round().max(1.0) as u32;
+        for k in 0..p.loops.max(1) * len {
+            kclip.insert(p.at.bar + k, p.clip.as_str());
+        }
+    }
+    // 小節ごとのスクリーチの clip
+    let mut sclip: BTreeMap<u32, &str> = BTreeMap::new();
+    for p in s
+        .tracks
+        .iter()
+        .filter(|t| t.name == "screech")
+        .flat_map(|t| &t.clips)
+        .filter(|p| p.param.is_none())
+    {
+        let len = (s.clips[&p.clip].body_len() / 4.0).round().max(1.0) as u32;
+        for k in 0..p.loops.max(1) * len {
+            sclip.insert(p.at.bar + k, p.clip.as_str());
+        }
+    }
+    let scr_clips = |a: u32, e: u32| -> BTreeSet<&str> {
+        (a..e).filter_map(|b| sclip.get(&b).copied()).collect()
+    };
+    // 拍の中で尾の音程が動く拍 (音程つきの連打。曲頭から 0 始まりの拍)
+    let mut glide: BTreeSet<i64> = BTreeSet::new();
+    for p in kick
+        .clips
+        .iter()
+        .filter(|p| p.param.as_deref() == Some("tune"))
+    {
+        if let Some(env) = s.clips.get(&p.clip).and_then(|c| c.env.as_ref()) {
+            let at = (p.at.bar as i64 - 1) * 4;
+            for w in env.0.windows(2) {
+                if w[0].0.floor() == w[1].0.floor() && w[0].1 != w[1].1 {
+                    glide.insert(at + w[0].0.floor() as i64);
+                }
+            }
+        }
+    }
+    let rev: Vec<u32> = s
+        .tracks
+        .iter()
+        .filter(|t| t.name == "rev_kick")
+        .flat_map(|t| &t.clips)
+        .map(|p| p.at.bar)
+        .collect();
+    let drops: Vec<_> = s.sections.iter().filter(|x| real_drop(x)).collect();
+    let climax: Vec<bool> = drops
+        .iter()
+        .map(|d| notes_in(&lead, d.at, d.at + d.bars).len() as f64 / d.bars as f64 > 0.5)
+        .collect();
+    let ty = if !climax.iter().any(|&x| x) {
+        0
+    } else if climax.iter().all(|&x| x) {
+        3
+    } else if climax[0] {
+        2
+    } else {
+        1
+    };
+    c.form[ty] += 1;
+    let mut pitches = BTreeSet::new();
+    for (d, &cl) in drops.iter().zip(&climax) {
+        let (a, e) = (d.at, d.at + d.bars);
+        // キックの変化 (ドロップの中の 4 つ打ちでない小節)
+        for bar in a..e {
+            let k = kclip.get(&bar).copied().unwrap_or("");
+            if k != "four" {
+                c.kchg += 1;
+                c.kchg_end += ((bar - a + 1) % 4 == 0) as u32;
+                let b0 = (bar as i64 - 1) * 4;
+                c.kchg_pitch += glide.range(b0..b0 + 4).next().is_some() as u32;
+            }
+        }
+        c.rev_mid += rev.iter().filter(|&&r| r > a && r < e).count() as u32;
+        if cl {
+            let v = notes_in(&lead, a, e);
+            c.cl_bars += d.bars;
+            c.cl_notes += v.len() as u32;
+            c.cl_drops += 1;
+            if let (Some(lo), Some(hi)) = (v.iter().map(|x| x.1).min(), v.iter().map(|x| x.1).max())
+            {
+                c.cl_range += (hi - lo) as u32;
+            }
+            let bar_of = |bar: u32| -> Vec<(i64, i32)> {
+                notes_in(&lead, bar, bar + 1)
+                    .iter()
+                    .map(|&(b, m)| (((b - (bar - 1) as f64 * 4.0) * 4.0).round() as i64, m))
+                    .collect()
+            };
+            // 1 小節か 2 小節前と同じ (1〜2 小節のモチーフの反復)
+            for bar in a + 1..e {
+                let x = bar_of(bar);
+                c.cl_rep += (!x.is_empty()
+                    && (x == bar_of(bar - 1) || (bar >= a + 2 && x == bar_of(bar - 2))))
+                    as u32;
+            }
+            continue;
+        }
+        // アンチクライマックス
+        c.anti_len[match d.bars {
+            8 => 0,
+            16 => 1,
+            _ => 2,
+        }] += 1;
+        if d.bars >= 16 {
+            let h = a + d.bars / 2;
+            c.anti_long += 1;
+            let ks = |x: u32, y: u32| -> BTreeSet<&str> {
+                (x..y).filter_map(|b| kclip.get(&b).copied()).collect()
+            };
+            let rv = |x: u32, y: u32| rev.iter().filter(|&&r| r > x && r < y).count();
+            // 後半に、前半に無いキックの型・リバースキック・スクリーチの型がある
+            let (k1, k2) = (ks(a, h), ks(h, e));
+            c.anti_var_kick += (!k2.is_subset(&k1) || rv(h - 1, e) > rv(a, h - 1)) as u32;
+            c.anti_var_scr += !scr_clips(h, e).is_subset(&scr_clips(a, h)) as u32;
+        }
+        let v: Vec<_> = scr
+            .iter()
+            .filter(|n| n.beat >= (a - 1) as f64 * 4.0 && n.beat < (e - 1) as f64 * 4.0)
+            .collect();
+        for n in &v {
+            let q = (n.beat * 4.0).round() as i64;
+            c.scr_hit[if kick_hits.contains(&q) {
+                0
+            } else if q % 4 == 2 {
+                1
+            } else {
+                2
+            }] += 1;
+            pitches.insert(n.midi);
+        }
+        for w in v.windows(2) {
+            let iv = (w[1].midi - w[0].midi).abs();
+            c.scr_iv[0] += 1;
+            match iv {
+                1 => c.scr_iv[1] += 1,
+                3 => c.scr_iv[2] += 1,
+                12 => c.scr_iv[3] += 1,
+                0 => c.scr_iv[4] += 1,
+                _ => {}
+            }
+        }
+        for w in ((a - 1) as i64 * 2)..((e - 1) as i64 * 2) {
+            let (x, y) = (w * 8, w * 8 + 8);
+            if kick_hits.range(x..y).next().is_some() {
+                c.win += 1;
+                let hit = v.iter().any(|n| {
+                    let q = (n.beat * 4.0).round() as i64;
+                    q >= x && q < y
+                });
+                c.win_rest += !hit as u32;
+            }
+        }
+        for blk in (a..e).step_by(4) {
+            c.tune_blocks += 1;
+            let b0 = (blk as i64 - 1) * 4;
+            for beat in b0 + 1..b0 + 16 {
+                c.tune_beats += 1;
+                let moved = tune_at(beat) != tune_at(beat - 1);
+                c.tune_moves += moved as u32;
+                if beat == b0 + 15 && moved {
+                    c.tune_link += 1;
+                }
+            }
+        }
+    }
+    c.scr_pitches = pitches.len() as u32;
+    // ミッドイントロ (16 小節以上のヴァースの後半)
+    for x in s
+        .sections
+        .iter()
+        .filter(|x| x.kind == crate::score::SectionKind::Verse && x.bars >= 16)
+    {
+        let (a, h, e) = (x.at, x.at + x.bars / 2, x.at + x.bars);
+        c.mid += 1;
+        c.mid_scr += !scr_clips(h, e).is_empty() as u32;
+        let first: BTreeSet<&str> = (a..h).filter_map(|b| kclip.get(&b).copied()).collect();
+        let tv: BTreeSet<i32> = ((h as i64 - 1) * 4..(e as i64 - 1) * 4)
+            .filter_map(tune_at)
+            .map(|v| (v * 100.0).round() as i32)
+            .collect();
+        let new = (h..e).any(|b| kclip.get(&b).is_some_and(|k| !first.contains(k)));
+        c.mid_kick += (new || tv.len() > 1) as u32;
+    }
+    c
+}
+
+/// ユーザーの仕様 (docs/genres/rawstyle.md 11 章) の照合 (30 曲、euphoric と): 項目ごとの数を数えて基準 (下の `checks`) を見る。
+/// `--nocapture` で数を出す
+#[test]
+fn rawstyle_spec() {
+    let n = 30;
+    let mut t = SpecCount::default();
+    let (mut eu_bars, mut eu_notes, mut eu_rep, mut eu_range, mut eu_drops) = (0, 0, 0, 0, 0);
+    for seed in 1..=n {
+        let c = spec_count(&generate(Genre::Rawstyle, seed, &Options::default()));
+        for i in 0..4 {
+            t.form[i] += c.form[i];
+        }
+        for i in 0..3 {
+            t.anti_len[i] += c.anti_len[i];
+            t.scr_hit[i] += c.scr_hit[i];
+        }
+        for i in 0..5 {
+            t.scr_iv[i] += c.scr_iv[i];
+        }
+        t.anti_long += c.anti_long;
+        t.anti_var_kick += c.anti_var_kick;
+        t.anti_var_scr += c.anti_var_scr;
+        t.mid += c.mid;
+        t.mid_scr += c.mid_scr;
+        t.mid_kick += c.mid_kick;
+        t.win += c.win;
+        t.win_rest += c.win_rest;
+        t.scr_pitches = t.scr_pitches.max(c.scr_pitches);
+        t.tune_beats += c.tune_beats;
+        t.tune_moves += c.tune_moves;
+        t.tune_link += c.tune_link;
+        t.tune_blocks += c.tune_blocks;
+        t.kchg += c.kchg;
+        t.kchg_end += c.kchg_end;
+        t.kchg_pitch += c.kchg_pitch;
+        t.rev_mid += c.rev_mid;
+        t.cl_bars += c.cl_bars;
+        t.cl_notes += c.cl_notes;
+        t.cl_rep += c.cl_rep;
+        t.cl_range += c.cl_range;
+        t.cl_drops += c.cl_drops;
+        let e = spec_count(&generate(Genre::Euphoric, seed, &Options::default()));
+        eu_bars += e.cl_bars;
+        eu_notes += e.cl_notes;
+        eu_rep += e.cl_rep;
+        eu_range += e.cl_range;
+        eu_drops += e.cl_drops;
+    }
+    let r = |a: u32, b: u32| a as f64 / b.max(1) as f64;
+    let sh = t.scr_hit.iter().sum::<u32>();
+    println!(
+        "構成の型 (なし / 後半 / 前半から / 全部) {:?}\n\
+         アンチクライマックスの長さ (8 / 16 / 32) {:?}、16 小節以上 {} のうち後半でキックが変わる {} ・スクリーチが変わる {}\n\
+         ミッドイントロ {}: スクリーチ {}・キックが変わる {}\n\
+         スクリーチの打点 キックと同時 {:.2} / 裏 {:.2} / あいだ {:.2}、2 拍の窓でスクリーチが休む {:.2}\n\
+         スクリーチの音程 (音の種類の最大 {}) 短 2 度 {:.2}・短 3 度 {:.2}・オクターブ {:.2}・同音 {:.2}\n\
+         アンチのキックの尾 拍ごとに変わる {:.3} (平均 {:.1} 拍で変わる)、4 小節の最後の拍で変わる {:.2}\n\
+         ドロップのキックの変化 {} 小節: 4 の倍数の小節 {:.2}・拍の中で音程が動く {:.2}、ドロップ途中のリバースキック {}\n\
+         クライマックスの主旋律 {:.2} 音/小節・1〜2 小節前と同じ {:.2}・音域 {:.1} 半音 (euphoric {:.2}・{:.2}・{:.1})",
+        t.form,
+        t.anti_len,
+        t.anti_long,
+        t.anti_var_kick,
+        t.anti_var_scr,
+        t.mid,
+        t.mid_scr,
+        t.mid_kick,
+        r(t.scr_hit[0], sh),
+        r(t.scr_hit[1], sh),
+        r(t.scr_hit[2], sh),
+        r(t.win_rest, t.win),
+        t.scr_pitches,
+        r(t.scr_iv[1], t.scr_iv[0]),
+        r(t.scr_iv[2], t.scr_iv[0]),
+        r(t.scr_iv[3], t.scr_iv[0]),
+        r(t.scr_iv[4], t.scr_iv[0]),
+        r(t.tune_moves, t.tune_beats),
+        1.0 / r(t.tune_moves, t.tune_beats).max(1e-9),
+        r(t.tune_link, t.tune_blocks),
+        t.kchg,
+        r(t.kchg_end, t.kchg),
+        r(t.kchg_pitch, t.kchg),
+        t.rev_mid,
+        r(t.cl_notes, t.cl_bars),
+        r(t.cl_rep, t.cl_bars),
+        r(t.cl_range, t.cl_drops),
+        r(eu_notes, eu_bars),
+        r(eu_rep, eu_bars),
+        r(eu_range, eu_drops),
+    );
+    let songs = n as u32;
+    let checks = [
+        // 1: 後半にクライマックスの曲が 3 割以上、前半 (と最後) にクライマックスの曲が 1.5 割以上 (「最後のドロップだけ」に
+        // 固定しない)。クライマックスなしの曲は共通の検査に当たるので入れていない (docs/genres/rawstyle.md 11.5)
+        (
+            "構成の型",
+            r(t.form[1], songs) >= 0.3 && r(t.form[2], songs) >= 0.15,
+        ),
+        // 3: 16 小節以上のアンチクライマックスは後半でキックとスクリーチが変わる
+        (
+            "アンチクライマックスの後半の変化",
+            t.anti_long > 0 && t.anti_var_kick == t.anti_long && t.anti_var_scr == t.anti_long,
+        ),
+        // 4: ミッドイントロはスクリーチが鳴り、後半でキックが変わる
+        (
+            "ミッドイントロ",
+            t.mid > 0 && t.mid_scr == t.mid && t.mid_kick == t.mid,
+        ),
+        // 5: 打点はキックと同時・裏・あいだのどれも 1 割以上、2 拍の窓の 2.5 割以上でスクリーチが休む (掛け合い)
+        (
+            "スクリーチの打点",
+            t.scr_hit.iter().all(|&x| r(x, sh) >= 0.1) && r(t.win_rest, t.win) >= 0.25,
+        ),
+        // 6: 短 2 度か短 3 度の動きがある (スケール内で取れる分だけ)
+        (
+            "スクリーチの音型",
+            r(t.scr_iv[1] + t.scr_iv[2], t.scr_iv[0]) >= 0.05,
+        ),
+        // 7: アンチクライマックスのキックの尾は 4 拍以上同じ高さが続き (根音に合わせる)、フレーズ末の 4 割以上で動く
+        (
+            "アンチクライマックスのキックの音程",
+            r(t.tune_moves, t.tune_beats) <= 0.25 && r(t.tune_link, t.tune_blocks) >= 0.4,
+        ),
+        // 8: キックの変化は全部 4 の倍数の小節、3 割以上は拍の中で音程が動き、ドロップの途中にリバースキック
+        (
+            "キックの変化",
+            t.kchg > 0
+                && t.kchg_end == t.kchg
+                && r(t.kchg_pitch, t.kchg) >= 0.3
+                && t.rev_mid >= t.anti_long,
+        ),
+        // 9: クライマックスの主旋律は euphoric の 0.8 倍以下の音数、1〜2 小節前と同じ小節が 1 割以上で euphoric の 3 倍以上、
+        // 音域は euphoric より狭い
+        (
+            "クライマックスの主旋律",
+            r(t.cl_notes, t.cl_bars) <= r(eu_notes, eu_bars) * 0.8
+                && r(t.cl_rep, t.cl_bars) >= 0.1
+                && r(t.cl_rep, t.cl_bars) >= r(eu_rep, eu_bars) * 3.0
+                && r(t.cl_range, t.cl_drops) < r(eu_range, eu_drops),
+        ),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}");
 }

@@ -575,7 +575,7 @@ IBGM_GENRES=<ジャンル> IBGM_TEST_JOBS=8 scripts/heavy.sh cargo test --releas
 ### 14.1 コンテナに肩代わりさせる (scripts/sandbox.sh)
 
 LAN の Linux のコンテナ (ssh_config の `sandbox`。20 スレッド) が使える環境では、描画するテストなどの重い処理をそちらに回せる。
-`scripts/sandbox.sh` が、いまの作業場所を `.git`・`target` 抜きで送り、コンテナ側の札 (`flock ~/heavy.lock`) を取ってから流す。Mac の札とは別。
+`scripts/sandbox.sh` が、いまの作業場所を `.git`・`target` 抜きで送り、コンテナ側の札 (`flock ~/heavy.lock.1`〜`.3` の 3 枚。同時に 3 本まで) を取ってから流す。Mac の札とは別。
 
 ```sh
 scripts/sandbox.sh 'IBGM_GENRES=<ジャンル> IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -- --test-threads=8 tests::render' > out.txt 2>&1

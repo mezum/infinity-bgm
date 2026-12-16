@@ -489,6 +489,7 @@ pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) 
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
     transition::orch_fills(&mut b, &plan);
+    transition::space(&mut b, &plan);
     sound::instruments(&mut b, &plan);
     sound::vary::apply(&mut b, &plan);
     // エフェクトのチェーンの型 (役割ごとの専用の乱数)。値の揺らぎの後に掛けて、型で替えない段の値 (揺らぎ込み) を今のまま保つ
@@ -511,6 +512,7 @@ pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) 
     if let Some(f) = genre.hooks.finish {
         f(&mut score, &plan);
     }
+    transition::throws(&mut score, &plan);
     scale_safe_arps(&mut score);
     quiet_pulse2_rubs(&mut score);
     score.mood = Some(crate::score::MoodInfo {

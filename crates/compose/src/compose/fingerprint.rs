@@ -91,6 +91,8 @@ pub(crate) fn is_fx_track(name: &str) -> bool {
         Fx::ChipFall,
         Fx::ChimeUp,
         Fx::ChimeDown,
+        Fx::RiserShort,
+        Fx::FallShort,
     ]
     .iter()
     .any(|f| f.track() == name)
