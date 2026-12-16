@@ -183,14 +183,52 @@ fn chiptune_source() {
         m.pulse_max = m.pulse_max.max(x.pulse_max);
     }
     println!("Chiptune: {m:?} 旋法 {scales:?}");
+    // 主旋律の休む隙間 (1 拍以上続く主旋律の休みで、前後 2 小節以内に主旋律があるもの。16 分の格子) で 2 本目のパルスが
+    // 鳴らすもの: [隙間, アルペジオ, pulse2 (エコー / ハモリ)]
+    let mut gap = [0usize; 3];
+    for seed in 1..=n {
+        let s = generate(Genre::Chiptune, seed, &Options::default());
+        let steps = s.bars as usize * 16;
+        let on = |names: &[&str]| {
+            let mut v = vec![false; steps];
+            for e in names.iter().flat_map(|t| stats::expand(&s, t)) {
+                let a = (e.beat * 4.0).round() as usize;
+                let b = ((e.beat + e.dur) * 4.0).round().max(a as f64 + 1.0) as usize;
+                v.iter_mut()
+                    .take(b.min(steps))
+                    .skip(a)
+                    .for_each(|x| *x = true);
+            }
+            v
+        };
+        let (lead, p2, arp) = (on(&["lead", "lead_alt"]), on(&["pulse2"]), on(&["arp"]));
+        for i in (0..steps).filter(|&i| !lead[i]) {
+            let near = lead[i.saturating_sub(32)..i].contains(&true)
+                && lead[i..(i + 32).min(steps)].contains(&true);
+            let run = (0..i).rev().take_while(|&j| !lead[j]).count()
+                + (i..steps).take_while(|&j| !lead[j]).count();
+            if near && run >= 4 {
+                gap[0] += 1;
+                gap[1] += arp[i] as usize;
+                gap[2] += (!arp[i] && p2[i]) as usize;
+            }
+        }
+    }
+    println!(
+        "主旋律の休む隙間 {} 格子: アルペジオ {}、pulse2 {}",
+        gap[0], gap[1], gap[2]
+    );
     // パルスは 2 声まで (例外は曲の最後の和音のヒットだけ。直す前は 45 % の格子で 3〜4 声)、三角波は単音、
-    // アルペジオはパルス 2 本目の空いた所に残る、テンポ 140〜160
+    // アルペジオはパルス 2 本目の空いた所に残る、テンポ 140〜160、主旋律の休む隙間の 4 割以上でアルペジオ、5 割以上で 2 本目が鳴る
     let checks = [
         ("パルス 2 声まで", m.pulse_over2 < 0.005),
         ("三角波は単音", m.tri_poly == 0.0),
         ("音程のある声は 3 声まで", m.tonal_over3 < 0.005),
         ("アルペジオ", m.arp_bars >= 0.05),
         ("テンポ", (140.0..=160.0).contains(&m.bpm)),
+        // 主旋律が休む隙間は 2 本目が埋める (ユーザーの仕様: 隙間でアルペジオに切り替える。いまは半分がアルペジオ)
+        ("隙間のアルペジオ", gap[1] * 5 >= gap[0] * 2),
+        ("隙間の 2 本目", (gap[1] + gap[2]) * 2 >= gap[0]),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {m:?}");
