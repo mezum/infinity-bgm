@@ -341,13 +341,8 @@ static PROG: Style = Style {
     pickup_unit: 1,
     pickup_lens: &[(2, 0.4), (4, 0.4), (6, 0.2)],
     pickup_mid: 0.4,
-    contours: &[
-        Contour::Arch,
-        Contour::Rise,
-        Contour::Wave,
-        Contour::Descend,
-        Contour::Valley,
-    ],
+    // Descend・Valley を足すと小節頭の往復 (`-+-+-+-`) が増えたので元の 4 つ (docs/bar_head_contour.md)
+    contours: &[Contour::Arch, Contour::Wave, Contour::Rise, Contour::Wave],
     climax: (0.5, 0.85),
     forms: &[
         &[Same, Fake, Same, Tail],

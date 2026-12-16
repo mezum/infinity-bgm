@@ -919,9 +919,13 @@ pub fn clashes(s: &Score) -> Clashes {
 }
 
 #[cfg(test)]
-/// シードどうしの違いを比べるための指紋: (小節内の 16 分位置, 直前の音からの音程) の列
+/// シードどうしの違いを比べるための指紋: (小節内の 16 分位置, 直前の音からの音程) の列。主旋律 (lead) の無い曲
+/// (rawstyle のクライマックスなし) はアンチクライマックスの主役のスクリーチで
 pub(crate) fn signature(s: &Score) -> Vec<(i32, i32)> {
-    let ev = expand(s, "lead");
+    let mut ev = expand(s, "lead");
+    if ev.is_empty() {
+        ev = expand(s, "screech");
+    }
     ev.windows(2)
         .map(|w| {
             let in_bar = w[1].beat.rem_euclid(4.0);

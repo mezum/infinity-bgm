@@ -27,14 +27,14 @@ fn on(s: &crate::score::Score, name: &str, x: &crate::score::Section) -> bool {
 /// ロウスタイルらしい形 (20 曲、docs/genres/rawstyle.md): 150〜158 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位の
 /// セクション、転調しない。キックはキット raw でハードクリップ・ビットクラッシュを通り、ドロップで音程 (`tune`) が動く。
 /// 主旋律はスクリーチ (`hard_screech`)。ドロップ (フェイクを除く) に和音・パッドが無い。ビルドの終わりに 16 分のキックの
-/// ロール、3 連のキックのフィル (euphoric) は無い。同じ seed で同じ譜面、書き出し → 読み込みで同じ
+/// ロール、3 連のキックのフィル (euphoric) は無い。クライマックスなしの曲があり、そのドロップはスクリーチとキックの変化が主役。同じ seed で同じ譜面、書き出し → 読み込みで同じ
 #[test]
 fn rawstyle_shape() {
     use crate::score::{Instrument, Score};
     use crate::synth::{DrumKit, Preset};
     let g = Genre::Rawstyle;
     let mut bad = vec![];
-    let (mut rolls, mut pitched) = (0, 0);
+    let (mut rolls, mut pitched, mut no_climax) = (0, 0, 0);
     let n = 20;
     for seed in 1..=n {
         let s = generate(g, seed, &Options::default());
@@ -113,6 +113,25 @@ fn rawstyle_shape() {
                 bad.push(format!("{seed}: {} 小節のダブルドロップの扱いが違う", d.at));
             }
         }
+        // クライマックスなしの曲 (docs/genres/rawstyle.md 11.6): どのドロップもスクリーチ (上で確かめた) とキックの変化
+        // (4 つ打ちでない小節) が主役
+        if drops.iter().all(|d| !on(&s, "lead", d)) {
+            no_climax += 1;
+            for d in &drops {
+                let fill = kick.clips.iter().any(|c| {
+                    c.param.is_none()
+                        && c.clip != "four"
+                        && c.at.bar >= d.at
+                        && c.at.bar < d.at + d.bars
+                });
+                if !fill {
+                    bad.push(format!(
+                        "{seed}: {} 小節のドロップにキックの変化が無い",
+                        d.at
+                    ));
+                }
+            }
+        }
         let y = s.to_yaml().unwrap();
         let back = Score::from_yaml(&y).unwrap();
         if back != s || back.to_yaml().unwrap() != y {
@@ -120,8 +139,10 @@ fn rawstyle_shape() {
         }
     }
     println!("キックのロール {rolls}、ドロップのキックの音程のオートメーション (4 小節) {pitched}");
-    if rolls < n as usize || pitched < 4 * n as usize {
-        bad.push(format!("ロール {rolls}・音程 {pitched}"));
+    if rolls < n as usize || pitched < 4 * n as usize || no_climax == 0 {
+        bad.push(format!(
+            "ロール {rolls}・音程 {pitched}・クライマックスなし {no_climax}"
+        ));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
@@ -349,8 +370,8 @@ fn raw_metrics(s: &crate::score::Score) -> Raw {
     r
 }
 
-/// 本場との照合 (30 曲、同じ seed の euphoric と。docs/genres/rawstyle.md 10 章・11 章): 本当のドロップの 1/3 以上が主旋律の無い
-/// アンチクライマックス (euphoric は 0)、ドロップで旋律の鳴る小節が euphoric の 0.7 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
+/// 本場との照合 (30 曲、同じ seed の euphoric と。docs/genres/rawstyle.md 10 章・11 章): 本当のドロップの 4 割以上が主旋律の無い
+/// アンチクライマックス (euphoric は 0)、ドロップで旋律の鳴る小節が euphoric の 0.6 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
 /// ドロップの全小節でスクリーチが鳴り、キックのロールが 1 曲に 2 小節以上。`--nocapture` で値と旋法の分布を出す
 #[test]
 fn rawstyle_source() {
@@ -393,13 +414,11 @@ fn rawstyle_source() {
     }
     let (r, e) = (sums[0], sums[1]);
     let checks = [
-        // 11 章の仕様 1 (クライマックスを最後だけに固定しない) で前後型を入れたので、10 章の「4 割以上」「0.6 倍以下」
-        // (最後だけクライマックスの実測 0.42・0.58 から決めた値) を 1/3 以上・0.7 倍以下に置き換えた (docs/genres/rawstyle.md 11.3)
         (
             "アンチクライマックスの割合",
-            r.anti / r.drops >= 1.0 / 3.0 && e.anti == 0.0,
+            r.anti / r.drops >= 0.4 && e.anti == 0.0,
         ),
-        ("ドロップの旋律の小節", r.drop_mel <= e.drop_mel * 0.7),
+        ("ドロップの旋律の小節", r.drop_mel <= e.drop_mel * 0.6),
         ("曲全体の旋律の小節", r.song_mel <= e.song_mel * 0.8),
         ("ドロップのスクリーチ", r.screech >= 0.99),
         ("キックのロール", r.rolls >= 2.0),
@@ -411,8 +430,9 @@ fn rawstyle_source() {
 /// ユーザーの仕様 (docs/genres/rawstyle.md 11 章) の項目ごとの数 (1 曲分。割合は呼ぶ側で足して割る)
 #[derive(Default, Debug, Clone)]
 struct SpecCount {
-    /// 構成の型: クライマックスなし / 後半にクライマックス / 前半がクライマックスで後半がアンチ / 全部クライマックス
-    form: [u32; 4],
+    /// 構成の型: クライマックスなし / 後半にクライマックス (最初はアンチ) / 前半がクライマックスで最後がアンチ (前半型) /
+    /// 最初と最後がクライマックスであいだにアンチ (前後型) / 全部クライマックス
+    form: [u32; 5],
     /// アンチクライマックスの長さ (8 / 16 / 32 小節)
     anti_len: [u32; 3],
     /// 16 小節以上のアンチクライマックスの数と、後半でキック・スクリーチの型が前半と変わる数
@@ -542,11 +562,13 @@ fn spec_count(s: &crate::score::Score) -> SpecCount {
     let ty = if !climax.iter().any(|&x| x) {
         0
     } else if climax.iter().all(|&x| x) {
-        3
-    } else if climax[0] {
+        4
+    } else if !climax[0] {
+        1
+    } else if !climax[climax.len() - 1] {
         2
     } else {
-        1
+        3
     };
     c.form[ty] += 1;
     let mut pitches = BTreeSet::new();
@@ -685,7 +707,7 @@ fn rawstyle_spec() {
     let (mut eu_bars, mut eu_notes, mut eu_rep, mut eu_range, mut eu_drops) = (0, 0, 0, 0, 0);
     for seed in 1..=n {
         let c = spec_count(&generate(Genre::Rawstyle, seed, &Options::default()));
-        for i in 0..4 {
+        for i in 0..5 {
             t.form[i] += c.form[i];
         }
         for i in 0..3 {
@@ -727,7 +749,7 @@ fn rawstyle_spec() {
     let r = |a: u32, b: u32| a as f64 / b.max(1) as f64;
     let sh = t.scr_hit.iter().sum::<u32>();
     println!(
-        "構成の型 (なし / 後半 / 前半から / 全部) {:?}\n\
+        "構成の型 (なし / 後半 / 前半 / 前後 / 全部) {:?}\n\
          アンチクライマックスの長さ (8 / 16 / 32) {:?}、16 小節以上 {} のうち後半でキックが変わる {} ・スクリーチが変わる {}\n\
          ミッドイントロ {}: スクリーチ {}・キックが変わる {}\n\
          スクリーチの打点 キックと同時 {:.2} / 裏 {:.2} / あいだ {:.2}、2 拍の窓でスクリーチが休む {:.2}\n\
@@ -768,11 +790,14 @@ fn rawstyle_spec() {
     );
     let songs = n as u32;
     let checks = [
-        // 1: 後半にクライマックスの曲が 3 割以上、前半 (と最後) にクライマックスの曲が 1.5 割以上 (「最後のドロップだけ」に
-        // 固定しない)。クライマックスなしの曲は共通の検査に当たるので入れていない (docs/genres/rawstyle.md 11.5)
+        // 1: 構成の型 (ユーザーの決定 2026-12-16。docs/genres/rawstyle.md 11.6): クライマックスなしが 1〜3 割 (重み 0.2)、
+        // 後半型が 3 割以上、前半型 (クライマックス → アンチクライマックスで終わる) と前後型がそれぞれ 1 割以上
         (
             "構成の型",
-            r(t.form[1], songs) >= 0.3 && r(t.form[2], songs) >= 0.15,
+            (0.1..=0.3).contains(&r(t.form[0], songs))
+                && r(t.form[1], songs) >= 0.3
+                && r(t.form[2], songs) >= 0.1
+                && r(t.form[3], songs) >= 0.1,
         ),
         // 3: 16 小節以上のアンチクライマックスは後半でキックとスクリーチが変わる
         (

@@ -6,7 +6,7 @@
 //! 16 分のキックのロールを音程を上げながら打つ ([`rework`]・[`kick_pitch`])。
 //! 上物は旋律が少なく暗い (短調・フリギア): 主題はキックのリズムを高く移したスクリーチ (`hard_screech`) のリフ。
 //! ドロップは和音・パッドを置かない。多くはアンチクライマックス (キック + キックと掛け合うスクリーチ + リバースベース)、
-//! クライマックスは最後の連なりか、前半と最後 ([`anti_drops`])。ドロップの 4・8 小節の終わりにキックの変化 ([`kick_fill`])。
+//! クライマックスは無いか、最後の連なり・最初の連なり・前半と最後のどれか ([`anti_drops`])。ドロップの 4・8 小節の終わりにキックの変化 ([`kick_fill`])。
 //! ユーザーの仕様 (docs/genres/rawstyle.md 11 章) に合わせてある。
 //! 3 連の格子 (euphoric のクライマックス) は使わない。土台は euphoric.rs (構成・リバースベース・`tracks` の形)
 
@@ -334,6 +334,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }));
     kick_pitch(b, p);
     climax_layer(b, p);
+    front_layer(b, p);
     // アンチクライマックス: 旋律 (主旋律・その重ね・アルペジオ) を外し、キックとスクリーチだけにする
     let anti = anti_drops(p);
     for t in b
@@ -357,18 +358,19 @@ enum RawForm {
     /// 前半がクライマックス、後半はアンチクライマックス
     Front,
     /// 前半と最後がクライマックス、あいだはアンチクライマックス (ドロップの連なりが 3 つ以上の曲だけ。2 つ以下は後半型)。
-    /// 前半型の代わり (最後のドロップを最も厚く保つ)
+    /// (前半型と同じ「前半・後半でメリハリ」で、最後のドロップを最も厚く保つ)
     Ends,
 }
 
-/// 構成の型の重み。クライマックスなし・前半型は 0: 全ジャンル共通の検査が「ドロップに主旋律がある」「最後のドロップが
-/// 最も厚く最も高い」を前提にしていて当たる (docs/genres/rawstyle.md 11.5)。仕様どおりの値 (クライマックスなし 4 割前後) は
-/// 検査の扱いが決まってから入れる
+/// 構成の型の重み (ユーザーの決定 2026-12-16。docs/genres/rawstyle.md 11.6)。クライマックスなしは「割合を低くして」2 割、
+/// 前半型 (クライマックス → アンチクライマックスで終わる) も作る。値は憶測: 仕様 1 の 3 つの流れ (なし・後半・前半と後半で
+/// メリハリ) のうち「最後だけクライマックス」を分かりやすい展開として最も多く、前半型と前後型 (前半と最後) で「メリハリ」を分ける。
+/// クライマックスなし・前半型の曲は「最後のドロップが最も厚い」などの共通の検査から外す (`tests/common.rs` の `anti_end`)
 const FORMS: &[(RawForm, f64)] = &[
-    (RawForm::NoClimax, 0.0),
-    (RawForm::Late, 0.6),
-    (RawForm::Front, 0.0),
-    (RawForm::Ends, 0.4),
+    (RawForm::NoClimax, 0.2),
+    (RawForm::Late, 0.4),
+    (RawForm::Front, 0.2),
+    (RawForm::Ends, 0.2),
 ];
 
 /// 曲の構成の型 (専用の乱数)
@@ -414,6 +416,16 @@ fn anti_drops(p: &Plan) -> Vec<(u32, u32)> {
                 .map(|(_, s)| (s.at, s.end()))
         })
         .collect()
+}
+
+/// 最後のクライマックスの (開始小節, 終わりの次の小節) (前半型は最初の連なりの最後、後半型・前後型は最後のドロップ)
+fn last_climax(p: &Plan) -> Option<(u32, u32)> {
+    let anti = anti_drops(p);
+    p.secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .map(|s| (s.at, s.end()))
+        .rfind(|x| !anti.contains(x))
 }
 
 /// ドロップ・ミッドイントロのキックの変化 (ユーザーの仕様 8: フレーズの区切り = 4・8 小節の終わり)
@@ -514,6 +526,44 @@ pub(crate) fn climax_layer(b: &mut Builder, p: &Plan) {
                 .unwrap()
         });
     }
+}
+
+/// 前半型の曲の最後のクライマックス (曲の唯一の山) は、オクターブ上の重ね (`lead2`) をドロップ全体に置く (共通の処理と
+/// [`climax_layer`] は半分だけ)。山を曲でいちばん厚く (ビルドの刻みより密に。共通の検査 `melody_quality`)
+fn front_layer(b: &mut Builder, p: &Plan) {
+    if raw_form(p) != RawForm::Front {
+        return;
+    }
+    let Some((a, e)) = last_climax(p) else {
+        return;
+    };
+    let inside = |c: &crate::score::Placement| c.param.is_none() && c.at.bar >= a && c.at.bar < e;
+    let copies: Vec<crate::score::Placement> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "lead")
+        .flat_map(|t| &t.clips)
+        .filter(|c| {
+            inside(c)
+                && !crate::compose::stats::is_harm(&c.clip)
+                && !crate::compose::stats::is_under(&c.clip)
+        })
+        .map(|c| {
+            let mut c = c.clone();
+            c.octave += 1;
+            c
+        })
+        .collect();
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead2") else {
+        return;
+    };
+    t.clips.retain(|c| !inside(c));
+    t.clips.extend(copies);
+    t.clips.sort_by(|x, y| {
+        (x.at.bar, x.at.beat)
+            .partial_cmp(&(y.at.bar, y.at.beat))
+            .unwrap()
+    });
 }
 
 /// キックの尾の音程 (`tune` のオートメーション): ドロップはコードの根音 + 型で拍ごとに (クライマックスは曲ごとの 2 小節の型
@@ -669,10 +719,11 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
 }
 
 /// ドロップ: 和音・パッドは置かない。アンチクライマックス ([`anti_drops`]) はキック + スクリーチ + リバースベース、
-/// クライマックス (最後のドロップ) は主旋律のスクリーチのリフ + 暗いアルペジオの刻み
+/// クライマックスは主旋律のスクリーチのリフ + 暗いアルペジオの刻み
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let (a, n, e) = (s.at, s.bars, s.end());
-    if anti_drops(p).contains(&(a, e)) {
+    let anti = anti_drops(p);
+    if anti.contains(&(a, e)) {
         // アンチクライマックス: スクリーチをキックとの掛け合いに (曲ごとの 2 小節の型。前半は根音とオクターブ、16 小節以上は
         // 後半を 2〜4 音の短い音型に変える)
         let i = Rng::new(p.seed, "raw-screech").below(SCREECH.len());
@@ -685,13 +736,9 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
         }
         return;
     }
-    let last = p
-        .secs
-        .iter()
-        .rfind(|x| x.part == Part::Drop)
-        .is_some_and(|x| x.at == a);
-    // 暗いアルペジオ (16 分の刻み): 最後のドロップは頭から、ほかは後半から (主旋律の最高音の 8 小節ブロック・山の
-    // ブロックが前ならそこから)
+    let last = last_climax(p) == Some((a, e));
+    // 暗いアルペジオ (16 分の刻み): 最後のクライマックスは頭から、ほかは後半から (主旋律の最高音の 8 小節ブロック・山の
+    // ブロックが前ならそこから。前半型でもクライマックスがビルドより厚い。共通の検査 `melody_quality`)
     let mut la = if last { a } else { a + n / 2 };
     if let Some(&c) = p.peaks.get(&a) {
         la = la.min(a + (c - a) / 8 * 8);
@@ -860,6 +907,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         }
     }
     step::apply(&mut sc, &mut Rng::new(p.seed, "step:screech"), 0.9, 0.1);
+    // クライマックスなしの曲は広い lead2・アルペジオがドロップに無いので、スクリーチのユニゾンを左右に広げきる
+    // (下の Width と合わせて。共通の検査 `stereo_width_and_mono` の S/M)
+    let no_climax = raw_form(p) == RawForm::NoClimax;
+    if no_climax {
+        sc.spread = 1.0;
+    }
     b.track(
         "screech",
         Instrument::Synth(sc),
@@ -882,7 +935,9 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mix: 0.28,
                 lowcut: 500.0
             }),
-            fx!(Width { amount: 1.6 }),
+            fx!(Width {
+                amount: if no_climax { 2.3 } else { 1.6 }
+            }),
         ],
         (Follow::Root, lo),
     );
@@ -1033,7 +1088,8 @@ pub(crate) static RAW: Style = Style {
     forms: &[
         &[Same, Hook, Hook, Tail],
         &[Same, Hook, Fake, Tail],
-        &[Same, Hook, Same, Contrast],
+        &[Same, Hook, Hook, Hook, Fake, Hook, Hook, Tail],
+        &[Same, Hook, Hook, Hook, Same, Hook, Hook, Tail],
     ],
     figures: &[
         (Figure::Pedal, 0.25),

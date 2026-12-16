@@ -5,6 +5,28 @@ use std::collections::BTreeSet;
 
 pub(super) const SEEDS: [u64; 5] = [1, 2, 3, 42, 20261210];
 
+/// 主旋律 (lead) の無いドロップで終わる曲を作るジャンル (rawstyle のクライマックスなし・前半型。docs/genres/rawstyle.md 11.6)
+pub(super) const ANTI_END: &[Genre] = &[Genre::Rawstyle];
+
+/// 本当のドロップ (`kind: drop`、フェイクドロップを除く) ごとに、主旋律 (lead) の音があるか (4/4 の曲)
+pub(super) fn lead_drops(s: &crate::score::Score) -> Vec<bool> {
+    let lead = stats::expand(s, "lead");
+    s.sections
+        .iter()
+        .filter(|x| x.kind == crate::score::SectionKind::Drop && !x.name.contains("fake"))
+        .map(|x| {
+            let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+            lead.iter().any(|v| v.beat >= a && v.beat < e)
+        })
+        .collect()
+}
+
+/// [`ANTI_END`] のジャンルで、最後のドロップに主旋律が無い曲 (クライマックスなし・前半型)。「最後のドロップが最も厚く
+/// 最も高い」を前提にする検査はこの曲を外す
+pub(super) fn anti_end(g: Genre, s: &crate::score::Score) -> bool {
+    ANTI_END.contains(&g) && lead_drops(s).last() == Some(&false)
+}
+
 /// ミックスの計測値 (帯域ごとのエネルギー比、L/R 相関、モノラル化での低下)
 pub(super) struct Mix {
     pub(super) rms_db: f64,
