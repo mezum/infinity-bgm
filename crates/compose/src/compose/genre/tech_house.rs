@@ -16,7 +16,7 @@ use crate::compose::sound::{duck, fx, sidechain};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument};
+use crate::score::{Follow, Instrument, Placement, Pos};
 use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -72,7 +72,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             verse16: 0.8,
             build16: 0.0,
             fake: 0.0,
-            double: 0.3,
+            double: 0.6,
             tail_verse: 0.3,
             outro16: 0.7,
             half_draw: true,
@@ -409,6 +409,18 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Root, -2),
     );
 
+    // ライド (ドロップの拍の頭、[`drop_hook`]): 909 系の短いライドを小さく (キックの下で目立たせない)
+    b.track(
+        "ride",
+        crate::compose::sound::drum(DrumKind::Ride, |d| {
+            (d.kit, d.decay, d.tone) = (DrumKit::Techno, 0.6, 0.5);
+        }),
+        0.12,
+        0.3,
+        vec![fx!(Eq { hp: 3000.0 }), duck("kick", 0.4, 0.6)],
+        (Follow::None, 0),
+    );
+
     // パッド: ブレイク・ビルドだけの暗く薄いパッド (ドロップ・ヴァースからは `arranged` で外す)
     b.track(
         "pad",
@@ -529,21 +541,39 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             highcut: 7000.0
         })
     };
+    let lead_eq = fx!(Eq {
+        hp: 220.0,
+        mid2: 2.0,
+        mid2_freq: 2800.0
+    });
     b.track(
         "lead",
         inst.clone(),
         vol,
         0.0,
         vec![
-            fx!(Eq {
-                hp: 220.0,
-                mid2: 2.0,
-                mid2_freq: 2800.0
-            }),
+            lead_eq.clone(),
             sidechain(3.0, 3.0, 5.0, 150.0),
             // パッドが少ないぶん、左右に跳ねるディレイとリバーブを多めにして広がりを作る
             delay(dt, 0.4, 0.3, 400.0),
             hall(0.2),
+        ],
+        (Follow::None, lo),
+    );
+
+    // ドロップのフック (`stab_loop`、[`drop_hook`]): 主題と同じ音色の短い音を 2 小節の型で繰り返す。ディレイで飛ばし、
+    // リバーブは付けない (主題と同時に鳴るのは最後のドロップだけ。hard-techno の `stab_loop` と同じ)。パッドを外したドロップの
+    // 幅はスタブ `chords` と同じ
+    b.track(
+        "stab_loop",
+        inst.clone(),
+        vol,
+        0.0,
+        vec![
+            lead_eq,
+            sidechain(3.0, 3.0, 5.0, 150.0),
+            delay(dt, 0.4, 0.3, 400.0),
+            fx!(Width { amount: 1.6 }),
         ],
         (Follow::None, lo),
     );
@@ -668,9 +698,88 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     }
 }
 
+/// ドロップのフックの型 (2 小節、16 分 32 個。度数は主音から: 1・5・7・8 だけ (どの和音の上でも半音でぶつからない)、
+/// 1 つの型の音程は 2〜3 種、短い音で 2 小節に 4〜6 音。拍の裏・16 分の食いで「拍の周りを動く」スタブ)
+const HOOK: &[(&str, &str)] = &[
+    // 8 分の裏 2 つ + 3 拍目の 4 つ目の 16 分 / 2 小節目は最後を 7 度に
+    (
+        "th_hook_off",
+        ".:16 . 1 . . . 1 . . . . 8 . . . . . . 1 . . . 1 . . . . . . . 7 .",
+    ),
+    // 3+3+4 の食い (1 拍目の 4 つ目・2 拍目の 3 つ目・3 拍目の 3 つ目)
+    (
+        "th_hook_33",
+        ".:16 . . 1 . . 1 . . . 8 . . . . . . . . 1 . . 1 . . . . . 5 . . .",
+    ),
+    // 裏の 2 打と、2 小節目の最後の 16 分で次の頭へ食う
+    (
+        "th_hook_push",
+        ".:16 . 1 . . . . 8 . . . . . . . . . . 1 . . . . 8 . . . . . . . 5",
+    ),
+    // 呼びかけ (1 小節目の前半に 3 打) と答え (2 小節目の後半に 2 打)
+    (
+        "th_hook_call",
+        "1:16 . . 1 . . 8 . . . . . . . . . . . . . . . . . . . 7 . . 5 . .",
+    ),
+];
+
+/// ドロップのフック (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 2 小節の型 ([`HOOK`]) を主音から
+/// 繰り返す (トラック `stab_loop`。共通の旋律の検査の対象外)。最後のドロップ (と、そこへ続くダブルドロップ) 以外では、主題 (`lead`・
+/// ハモリ) を前半 8 小節から外して後半 8 小節で足し (8 小節ごとに要素を足す)、オクターブ上の `lead2` と高域のパッド `pad2` は外す
+/// (上モノはフック・1 小節に 1 発のスタブ・後半の薄いパッドと主題。全部が揃うのは最後の山)。主題を丸ごと外すと 2 山の曲で
+/// 主旋律が 60 音を切る (`melody_quality`)。パッドまで外すと広がりが足りない (`stereo_width_and_mono` の Side / Mid が -11 dB)。
+/// hard-techno の `drop_riff` と同じ形。ドロップには拍の頭のライド (`ride`) も足す。docs/genres/tech-house.md 10 章
+fn drop_hook(b: &mut Builder, p: &Plan) {
+    let (name, text) = *Rng::new(p.seed, "tech-house-hook").pick(HOOK);
+    let hook = b.notes(name, text);
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    // 主題を減らすドロップ: 最後でなく、すぐ後にドロップが続かないもの (ダブルドロップの前を外すと、続けて作った主題の後ろの
+    // 頭が前の音を失って浮く。hard-techno・rawstyle と同じ理由)
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect();
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["lead", "lead2", "pad2"].contains(&t.name.as_str()))
+    {
+        let half = t.name == "lead";
+        t.clips.retain(|c| {
+            c.param.is_some()
+                || !bare
+                    .iter()
+                    .any(|&(a, e)| (a..if half { e.min(a + 8) } else { e }).contains(&c.at.bar))
+        });
+    }
+    let ride = b.notes("th_ride", "x x x x");
+    for s in drops {
+        b.put("ride", &ride, s.at, s.bars);
+        b.place(
+            "stab_loop",
+            Placement {
+                clip: hook.clone(),
+                at: Pos::bar(s.at),
+                loops: s.bars / 2,
+                transpose: 0,
+                octave: p.lead_oct,
+                follow: Follow::None,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
+}
+
 /// パーカッション・シェイカーを前に出す (左右に振ってある打楽器が主役の一つ。和音・パッドが少ないぶんの広がりにもなる)
 /// (`Hooks::mixed`)
-fn mixed(b: &mut Builder, _p: &Plan) {
+fn mixed(b: &mut Builder, p: &Plan) {
+    drop_hook(b, p);
     for t in b.tracks.iter_mut() {
         match t.name.as_str() {
             "perc" => t.volume *= 1.4,
