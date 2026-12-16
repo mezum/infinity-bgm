@@ -468,4 +468,60 @@ fn minimal_techno_source() {
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} / {th:?} / {others:?}");
+    // 拍からずれるループ (ユーザーの回答 3。12 章): 全曲・全ドロップのパーカッションに奇数拍の周期のループがあり、周期は曲で変わる
+    // (主軸の `stab_loop` が 1 小節のままなのは上の「繰り返し」で見る)
+    let mut lens = BTreeSet::new();
+    for seed in 1..=n {
+        let s = generate(Genre::MinimalTechno, seed, &Options::default());
+        let n = odd_loop_beats(&s);
+        assert!(!n.is_empty(), "seed {seed}: ドロップに奇数長のループが無い");
+        for &(at, b) in &n {
+            assert!(b % 2 == 1 && b >= 3, "seed {seed}: {at} 小節のループの周期 {b} 拍");
+        }
+        lens.extend(n.iter().map(|x| x.1));
+    }
+    println!("奇数長のループの周期 (拍): {lens:?}");
+    assert!(lens.len() >= 2, "周期が曲で変わらない: {lens:?}");
 }
+
+/// ドロップ (フェイクを除く) ごとの、パーカッションの拍からずれるループ (clip `mt_poly…`) の周期 (拍)。
+/// ドロップの頭から置かれていないドロップがあれば空を返す
+fn odd_loop_beats(s: &Score) -> Vec<(u32, u32)> {
+    use crate::score::Token;
+    let Some(t) = s.tracks.iter().find(|t| t.name == "perc") else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for x in s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+    {
+        let Some(p) = t.clips.iter().find(|c| {
+            c.param.is_none()
+                && c.at.bar == x.at
+                && c.clip.starts_with("mt_poly")
+        }) else {
+            return vec![];
+        };
+        // 打つ位置 (拍) の間隔
+        let (mut at, mut on) = (0.0, vec![]);
+        for tok in &s.clips[&p.clip].notes.as_ref().unwrap().0 {
+            match tok {
+                Token::Note { dur, .. } => {
+                    on.push(at);
+                    at += dur;
+                }
+                Token::Rest { dur } => at += dur,
+                Token::Bar => {}
+            }
+        }
+        let gap = on.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>();
+        if gap.is_empty() || gap.iter().any(|g| (g - gap[0]).abs() > 1e-6) {
+            return vec![];
+        }
+        out.push((x.at, gap[0].round() as u32));
+    }
+    out
+}
+
