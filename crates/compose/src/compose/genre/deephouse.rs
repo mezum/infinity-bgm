@@ -478,7 +478,10 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                     mid: -2.0,
                     mid_freq: 300.0
                 }),
-                sidechain(6.0, 8.0, 1.0, (0.25 * beat_ms).round()),
+                // キックと同じ拍 (1・4 拍目の頭) にも音がある (bass_deep_on) ので強め: キックの頭で約 8 dB 下がり、半拍で
+                // -3 dB まで持ち上がる (`pump_report` の低域。ユーザーの回答 6 通目。前は 6 dB・0.25 拍で頭 -3 dB、
+                // docs/genres/deep-house.md 12 章)
+                sidechain(12.0, 8.0, 1.0, (0.3 * beat_ms).round()),
             ],
         )
     };
