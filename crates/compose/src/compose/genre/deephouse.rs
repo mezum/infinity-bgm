@@ -699,9 +699,13 @@ fn arranged(b: &mut Builder, p: &Plan) {
 /// ドロップの頭はスタブのヴァンプ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、主題 (`lead`
 /// と重ねの層 `lead_*`) を前半 8 小節から外して後半から足し、オクターブ上の `lead2` は外す (ドロップの頭は 9 度のスタブ・パッド・ベース・
 /// リズム。「短いスタブの繰り返しが主役で、柔らかい旋律は後から」)。最後のドロップ (とダブルドロップ) は頭から主題が揃う。
-/// detroit-techno の `mixed` と同じ規則。docs/genres/deep-house.md
+/// detroit-techno の `mixed` と同じ規則。ただし該当するドロップが 1 つだけの曲 (山 2 つ) は減らさない (主題が半分になり、主旋律の
+/// 音数が足りない: `melody_quality`)。docs/genres/deep-house.md
 fn mixed(b: &mut Builder, p: &Plan) {
     let bare = super::detroit_techno::bare_drops(p);
+    if bare.len() < 2 {
+        return;
+    }
     for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
         let whole = t.name == "lead2";
         t.clips.retain(|c| {
