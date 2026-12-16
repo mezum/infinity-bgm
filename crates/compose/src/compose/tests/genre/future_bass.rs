@@ -1422,3 +1422,93 @@ fn future_bass_spec() {
     want(y.antic * 4 >= y.changes, "先取り");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// ユーザーの回答 7 通目 (docs/genres/future-bass.md 17 章):
+/// - ドリアは曲の 5〜15 % (200 曲)。短調の一部をドリアに替えた分だけで、長調・リディアの割合は変えない
+/// - ドリアの曲の和音: ♭6 を含む和音は経過の減七だけ (ドリアの vi° は IV に置き換わる)。半分以上の曲で ♮6 を含む IV の長三和音
+/// - 定番どおりと確認された 2 点を固定: ドロップの頭の sus4 → 次の発音で解決 (25 % 以上、`future_bass_spec` と同じ数え方)、
+///   先取りは和音だけで、サブベースは変わり目の前に次の和音の根音へ移らない (16 分〜半拍前に移るのは 2 % 以下)
+#[test]
+fn future_bass_answers() {
+    use crate::score::Scale as Sc;
+    let mut modes: std::collections::BTreeMap<String, usize> = Default::default();
+    let (mut dorian, mut iv_major) = (0, 0);
+    let mut bad = vec![];
+    for seed in 1..=200 {
+        let s = generate(Genre::FutureBass, seed, &Options::default());
+        let scale = s.key[0].scale;
+        *modes.entry(format!("{scale:?}")).or_default() += 1;
+        if scale != Sc::Dorian {
+            continue;
+        }
+        dorian += 1;
+        let tonic = s.key[0].root.midi.rem_euclid(12);
+        let roots = chord_roots(&s);
+        let mut iv = false;
+        for (t, r, tones) in &roots {
+            let has = |x: i32| tones.iter().any(|&m| (r + m - tonic).rem_euclid(12) == x);
+            let dim7 = tones.contains(&3) && tones.contains(&6) && tones.contains(&9);
+            if has(8) && !dim7 {
+                bad.push(format!("{seed}: 拍 {t} の和音 {r} {tones:?} に ♭6"));
+            }
+            iv |= (r - tonic).rem_euclid(12) == 5 && tones.contains(&4);
+        }
+        iv_major += iv as usize;
+    }
+    // 先取りとベース (seed 1〜30 のドロップ)
+    let (mut changes, mut bass_ahead) = (0, 0);
+    let mut y = Spec2::default();
+    for seed in 1..=30 {
+        let s = generate(Genre::FutureBass, seed, &Options::default());
+        y.add(&s);
+        let eps = 1e-6;
+        let roots = chord_roots(&s);
+        let bass = crate::compose::stats::expand(&s, "bass");
+        let in_drop = |t: f64| {
+            s.sections.iter().any(|x| {
+                x.kind == K::Drop
+                    && !x.name.contains("fake")
+                    && t >= (x.at - 1) as f64 * 4.0 - eps
+                    && t < (x.at + x.bars - 1) as f64 * 4.0 - eps
+            })
+        };
+        for w in roots.windows(2) {
+            let t = w[1].0;
+            if !in_drop(t) || !in_drop(t - 0.5) || w[0].1 == w[1].1 {
+                continue;
+            }
+            changes += 1;
+            bass_ahead += bass.iter().any(|e| {
+                e.beat >= t - 0.5 - eps
+                    && e.beat <= t - 0.25 + eps
+                    && e.midi.rem_euclid(12) == w[1].1
+            }) as usize;
+        }
+    }
+    let n = modes.values().sum::<usize>() as f64;
+    println!(
+        "スケール {modes:?}・ドリア {:.3}・♮6 の IV の長三和音のある曲 {iv_major}/{dorian}\n\
+         ドロップの頭の sus4 → 解決 {}/{}・先取り {}/{}・根音の変わり目の前にベースが移る {bass_ahead}/{changes}",
+        dorian as f64 / n,
+        y.sus_head.1,
+        y.sus_head.0,
+        y.antic,
+        y.changes
+    );
+    if !(0.05..=0.15).contains(&(dorian as f64 / n)) {
+        bad.push(format!("ドリア {dorian} / {n}"));
+    }
+    if iv_major * 2 < dorian {
+        bad.push(format!("♮6 の IV の長三和音のある曲 {iv_major}/{dorian}"));
+    }
+    if y.sus_head.1 * 4 < y.sus_head.0 {
+        bad.push(format!("ドロップの頭の sus4 → 解決 {:?}", y.sus_head));
+    }
+    if y.antic * 4 < y.changes || bass_ahead * 50 > changes {
+        bad.push(format!(
+            "先取り {}/{}・ベースが先に移る {bass_ahead}/{changes}",
+            y.antic, y.changes
+        ));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
