@@ -20,7 +20,7 @@ use crate::compose::sound::{drum, duck, fx, move_secs, sidechain, vibrato};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument};
+use crate::score::{Follow, Instrument, Placement};
 use crate::synth::{
     DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset, SynthParams, Wave,
 };
@@ -868,4 +868,47 @@ fn sax_solo(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     move_secs(b, p, "vox", "sax", false, |s| s.part == Part::Bridge);
     move_secs(b, p, "keys", "sax", false, |s| Some(s.at) == brk);
     move_secs(b, p, "lead", "sax", false, |s| s.part == Part::Outro);
+    // ほかのアウトロ (主題の無いアウトロ) でも、`SAX_OUTRO` の曲 (専用の系列) で最後のサビの頭の主題をサックスで繰り返し、
+    // フェードアウトの間も鳴らす (ユーザーの仕様 2026-12-16 回答 6: アウトロで鳴り続ける曲を全体の 2〜3 割に。
+    // docs/genres/synthwave.md 12.1)。アウトロに収まる配置だけ写す
+    let Some((o, d)) = p
+        .secs
+        .iter()
+        .find(|s| s.part == Part::Outro)
+        .zip(last_drop.map(|i| &p.secs[i]))
+    else {
+        return;
+    };
+    let bars = |b: &Builder, pl: &Placement| {
+        (b.clips[&pl.clip].body_len() * pl.loops as f64 / 4.0).ceil() as u32
+    };
+    let in_outro = |pl: &Placement| pl.param.is_none() && (o.at..o.end()).contains(&pl.at.bar);
+    let has = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "sax")
+        .any(|t| t.clips.iter().any(in_outro));
+    if has || !Rng::new(p.seed, "sax-outro").chance(SAX_OUTRO) {
+        return;
+    }
+    let span = o.bars.min(d.bars);
+    let theme: Vec<Placement> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "lead")
+        .flat_map(|t| &t.clips)
+        .filter(|pl| {
+            pl.param.is_none()
+                && pl.at.bar >= d.at
+                && pl.at.bar + bars(b, pl) <= d.at + span
+        })
+        .cloned()
+        .collect();
+    for mut pl in theme {
+        pl.at.bar += o.at - d.at;
+        b.place("sax", pl);
+    }
 }
+
+/// 主題の無いアウトロでもサックスで主題を繰り返す曲の割合 (サックスの曲のうち。曲全体でアウトロのサックスが 2〜3 割になる値)
+pub(crate) const SAX_OUTRO: f64 = 0.3;
