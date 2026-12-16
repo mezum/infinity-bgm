@@ -598,5 +598,9 @@ fn uk_hardcore_spec() {
             "(1) ベース: リバースベース風 {rev:.2}、8 分裏・16 分 {offbeat:.2}"
         ));
     }
+    // (2) 短調系 (短調・ドリア) 9 割以上のまま
+    if minor * 10 < n * 9 {
+        bad.push(format!("(2) 短調系 {minor} / {n}"));
+    }
     assert!(bad.is_empty(), "{bad:?}");
 }
