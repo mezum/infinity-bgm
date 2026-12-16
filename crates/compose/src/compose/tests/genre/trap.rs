@@ -625,3 +625,74 @@ fn trap_spec() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// ユーザーの仕様 (docs/genres/trap.md 11 章) の 5: リードはモノで、句の終わり (4 小節の 3・4 小節目) だけグライドを入れる
+/// (毎音にはかけない)。続けて弾く違う高さの音の組のうち、グライドの時間が 0 より大きい小節のものを「滑る音」と数える。30 曲
+#[test]
+fn trap_glide() {
+    use crate::compose::stats;
+    use crate::score::Instrument;
+    let (mut bars, mut notes, mut glides, mut glides_out) = (0.0, 0.0, 0.0, 0.0);
+    for seed in 1..=30 {
+        let s = generate(Genre::Trap, seed, &Options::default());
+        let t = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+        let Instrument::Synth(sp) = &t.inst else {
+            panic!("リードがシンセでない")
+        };
+        assert_eq!(sp.voices, 1, "{seed}: リードがモノでない");
+        // 小節ごとのグライドの有無: 4 小節の `trap_glide` (3 小節目から 0 より大きく、次の配置まで続く) と、0 に戻す `hold_0`
+        let mut holds: Vec<(u32, bool)> = t
+            .clips
+            .iter()
+            .filter(|c| c.param.as_deref() == Some("glide"))
+            .flat_map(|c| {
+                let on = c.clip == "trap_glide";
+                let a = c.at.bar;
+                if on {
+                    vec![(a, false), (a + 2, true)]
+                } else {
+                    vec![(a, false)]
+                }
+            })
+            .collect();
+        holds.sort_by_key(|h| h.0);
+        let glide = |bar: u32| holds.iter().rfind(|h| h.0 <= bar).is_some_and(|h| h.1);
+        let ds: Vec<(f64, f64, u32)> = s
+            .sections
+            .iter()
+            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+            .map(|x| {
+                (
+                    (x.at - 1) as f64 * 4.0,
+                    (x.at + x.bars - 1) as f64 * 4.0,
+                    x.at,
+                )
+            })
+            .collect();
+        bars += ds.iter().map(|d| (d.1 - d.0) / 4.0).sum::<f64>();
+        let lead = stats::expand(&s, "lead");
+        for w in lead.windows(2) {
+            let (a, b) = (&w[0], &w[1]);
+            let Some(d) = ds.iter().find(|d| d.0 <= b.beat && b.beat < d.1) else {
+                continue;
+            };
+            let bar = (b.beat / 4.0) as u32 + 1;
+            if (a.beat + a.dur - b.beat).abs() < 1e-6 && a.midi != b.midi && glide(bar) {
+                glides += 1.0;
+                glides_out += ((bar - d.2) % 4 < 2) as u32 as f64;
+            }
+        }
+        notes += lead
+            .iter()
+            .filter(|e| ds.iter().any(|d| d.0 <= e.beat && e.beat < d.1))
+            .count() as f64;
+    }
+    let (per4, share) = (glides / bars * 4.0, glides / notes.max(1.0));
+    println!(
+        "ドロップ {bars} 小節: グライド / 4 小節 {per4:.2}・主旋律の音のうち {share:.2}・句の前半 {glides_out}"
+    );
+    assert!(
+        (0.4..=2.5).contains(&per4) && share <= 0.3 && glides_out == 0.0,
+        "グライド / 4 小節 {per4:.2}・割合 {share:.2}・句の前半 {glides_out}"
+    );
+}

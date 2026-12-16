@@ -225,8 +225,6 @@ pub(super) const DEF: GenreDef = GenreDef {
         ghost: true,
         // キット 808 の変種の相性: キック 2 とスネア 2 は、キックの尾にスネアが重なって peak が上がる (`drum_var_combos`。acid-house と同じ組)
         drum_clash: &[((0, 2), (2, 2))],
-        // リードは 2〜3 声 (3 度・6 度下のハモリ)
-        lead_harm: Some(&[-2, -5, -3]),
         vary: VaryDef {
             keep_bass: false,
             keep_env: &[],
@@ -609,7 +607,21 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     b.put("chords", p.kit.chords, a, n);
     b.hold("chords", "filter.cutoff", a, 4000.0);
     b.put("arp", p.kit.arp, a, n);
+    // リードのグライド: 4 小節の句の終わりの掛け合い (3・4 小節目) だけ。毎音にはかけない (音がぼやける)。
+    // オートメーションは 4 小節の格子の頭に置く (`four_bar_grid`)。セクションの後は 0 に戻す
+    let c = b.env(
+        "trap_glide",
+        &format!("0=0 8=0 8={LEAD_GLIDE} 16={LEAD_GLIDE}"),
+        false,
+    );
+    for ph in (a..s.end()).step_by(4) {
+        b.auto("lead", &c, ph, "glide");
+    }
+    b.hold("lead", "glide", s.end(), 0.0);
 }
+
+/// 句の終わりのリードのグライドの時間 (秒。[T5] の 50〜80 ms の中ほど)
+const LEAD_GLIDE: f32 = 0.07;
 
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
@@ -756,7 +768,9 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Chord, 0),
     );
 
-    // リード (フック): ブラス / ベル / デチューンした saw (曲ごと)。頭で音程を上から落とす「ザップ」。2〜3 声 (ハモリ)
+    // リード (フック): ブラス / ベル / デチューンした saw (曲ごと)。頭で音程を上から落とす「ザップ」。
+    // モノ (1 声): 続けて弾く音の間をグライドで滑らせる (グライドの時間は `drop` が句末の小節だけ入れる。ユーザーの仕様
+    // docs/genres/trap.md 11 章の 5)。モノなのでハモリは付かない (共通の `harmonize` はボイス 1 のリードを和音にしない)
     let (lead_p, lead_g) = *alt.pick(&[
         (Preset::SynthBrass, 0.9),
         (Preset::FmBell, 1.3),
@@ -765,7 +779,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     b.track(
         "lead",
         synth(Some(lead_p), |s| {
-            s.voices = 3;
+            s.voices = 1;
             adsr(s, 0.004, 0.3, 0.5, 0.18);
             s.env2 = EnvParams {
                 attack: 0.001,
