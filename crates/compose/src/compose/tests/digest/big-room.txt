@@ -32,7 +32,7 @@ rev_kick d64253557bfb8dfd
 ride 8401e7d5d0d80f18
 riser fda576d4df23d1ff
 riser_short 15956ed517dbf068
-snare 8010b6914c201884
+snare 49c2200f5e9ea07d
 stab_hall 66bd7ab7764a810f
 stab_loop 0673e393fbf1d12d
 stab_loop_low 2ca5d638c5999d76
@@ -40,4 +40,4 @@ stab_loop_up e4d5dddd418dc4bd
 sub e188c2af8b282cad
 subdrop 25eb764d27ffd469
 uplift 649d1d409d89a0d2
-vox a5a74b3635c68961
+vox 0d6b11931baa42c5

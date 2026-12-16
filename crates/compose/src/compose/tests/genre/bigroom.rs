@@ -205,6 +205,8 @@ fn bigroom_source() {
 /// - ライド: フェイクを除く 16 小節以上のドロップの後半 8 小節に 8 分のライドがあり、前半には無い
 /// - モチーフの音程: 主音 (とオクターブ) ともう 1 音だけ。フリギアの曲はその 1 音が ♭2 (主音の半音上) で、回答 6 通目 (3 章) により
 ///   モチーフのどの小節 (繰り返す A の小節も) にも「根音 → ♭2 → 根音」(オクターブ違いの根音を含む) の続く 3 音がある
+/// - ビルドの旋律 (回答 6 通目の 5): ドロップの直前のビルドで vox が鳴れば、vox にリバーブがあり、ビルドの間に大きさ 0.85 以上・
+///   返りが増えて 0.5 以上に届き、最後の小節で大きさ 0 (ドロップの頭で残響を切る)。モチーフの残響のある曲はスネアのリバーブを外す
 /// - 旋法 (200 曲の計画): 長調系 (短 3 度でない旋法) は 5〜10 % 未満、フリギアは 2 割以上
 /// - 1 回目のドロップ: フェイクを除く 1 回目のドロップが最後でなく、すぐ後にドロップが続かなければ、まるごとモチーフだけ
 ///   (どの小節にもモチーフがあり、主題 `lead` の音は無い)。主題は後のドロップで鳴る
@@ -214,6 +216,8 @@ fn bigroom_spec() {
     let mut bad = vec![];
     let (mut motif, mut hits, mut edges, mut firsts, mut phr_songs) = (0, 0, 0, 0, 0);
     let (mut phr_bars, mut phr_turns) = (0u32, 0u32);
+    let (mut vox_edges, mut vox_deep) = (0u32, 0u32);
+    use crate::fx::FxSpec;
     for seed in 1..=n {
         let s = generate(Genre::Bigroom, seed, &Options::default());
         let core = stats::expand(&s, "stab_loop");
@@ -301,6 +305,44 @@ fn bigroom_spec() {
                             .is_some_and(|e| e.0.iter().any(|p| p.1 >= 0.85))
                 });
             hits += (deep && clap.iter().any(|v| (v.beat - at).abs() < 1e-3)) as u32;
+            // 回答 6 通目の 5: ビルドの旋律 (vox) の深いリバーブ。返りがビルドの間に増え、ドロップの頭で残響を切る
+            let vox = stats::expand(&s, "vox");
+            let (va, ve) = ((w[0].at - 1) as f64 * 4.0, (w[1].at - 1) as f64 * 4.0);
+            if vox.iter().any(|v| v.beat >= va && v.beat < ve) {
+                vox_edges += 1;
+                let t = s.tracks.iter().find(|t| t.name == "vox").unwrap();
+                let env = |param: &str, a: u32, e: u32| -> Vec<f32> {
+                    t.clips
+                        .iter()
+                        .filter(|c| c.param.as_deref() == Some(param) && (a..e).contains(&c.at.bar))
+                        .flat_map(|c| s.clips[&c.clip].env.as_ref().unwrap().0.iter().map(|p| p.1))
+                        .collect()
+                };
+                let has_rv = t.fx.iter().any(|f| matches!(f, FxSpec::Reverb(_)));
+                let size = env("fx.reverb.size", w[0].at, w[1].at);
+                let mix = env("fx.reverb.mix", w[0].at, w[1].at);
+                let big = size.iter().any(|&v| v >= 0.85);
+                let cut = env("fx.reverb.size", bar, bar + 1).contains(&0.0);
+                let swell = mix.len() >= 2 && mix.last() > mix.first() && mix.iter().any(|&v| v >= 0.5);
+                if has_rv && big && cut && swell {
+                    vox_deep += 1;
+                } else {
+                    bad.push(format!(
+                        "{seed} {}: ビルドの vox のリバーブ (あり {has_rv}・大きさ {size:?}・返り {mix:?}・切る {cut})",
+                        w[0].name
+                    ));
+                }
+            }
+        }
+        // モチーフの残響を足した曲は、リバーブを 7 本に保つためスネアのリバーブを外す
+        if s.tracks.iter().any(|t| t.name == "stab_hall")
+            && s.tracks
+                .iter()
+                .filter(|t| t.name == "snare")
+                .flat_map(|t| &t.fx)
+                .any(|f| matches!(f, FxSpec::Reverb(_)))
+        {
+            bad.push(format!("{seed}: スネアにリバーブが残る"));
         }
         // ドロップのライド
         let ride = stats::expand_hits(&s, "ride");
@@ -346,6 +388,10 @@ fn bigroom_spec() {
     );
     if motif * 2 < n {
         bad.push(format!("モチーフのある曲 {motif}"));
+    }
+    println!("ビルド → ドロップのうち vox の鳴るビルド {vox_edges}、深いリバーブ {vox_deep}");
+    if vox_edges == 0 {
+        bad.push("vox の鳴るビルドが無い".into());
     }
     println!("フリギアの曲のモチーフの小節 {phr_bars}、うち「根音 → ♭2 → 根音」のある小節 {phr_turns}");
     if phr_turns < phr_bars || phr_bars == 0 {
