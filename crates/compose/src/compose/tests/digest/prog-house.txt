@@ -1,4 +1,4 @@
-(head) 9bb55a583648b37c
+(head) fe996bf66756ffe6
 (master) ca240291d7099bd3
 arp cf51a8e847c723f0
 bass 293809e97088d6e2
@@ -10,8 +10,8 @@ downlift fc49f28b21f49e0e
 hat e9b5e4c7d365d2b3
 impact 81c852c729097e79
 keys b875a6e71979fc97
-kick 42ce50db83331c5c
-kick_sc ca1ef4c279bde061
+kick 593d68045641ff60
+kick_sc f8bf117c006c1f82
 lead d1d7880fb9c562f3
 lead2 9969c26309bfccf6
 lead_click f9be28f64301e0ea

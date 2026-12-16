@@ -471,7 +471,34 @@ fn arranged(b: &mut Builder, p: &Plan) {
             b.sweep("chords", "filter.cutoff", s.at, s.bars, CUT[0], CUT[1]);
         }
     }
+    build_kick(b, p);
     bass_jumps(b, p);
+}
+
+/// ブレイク明けのビルドのキック (ユーザーの回答 6 通目の 1。docs/genres/prog-house.md 12 章): 曲ごとに 6 割はキック無し
+/// (スネアロール・ライザー・プラックのフィルタの開きだけ。フェス系)、4 割は後半からハイパスの掛かった軽いキックの 4 つ打ち
+/// (共通の `kick_fade_in` のフェードの途中から鳴る) を入れ、ドロップの直前で再び抜く (最後の 1 小節か 2 拍を半々。クラブ系)。
+/// 割合は仕様の値、1 小節か 2 拍かの半々は憶測
+fn build_kick(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "proghouse-build-kick");
+    let none = rng.chance(0.6);
+    let two_beats = rng.chance(0.5);
+    for (i, s) in p.secs.iter().enumerate() {
+        if s.part != Part::Build || i == 0 || p.secs[i - 1].part != Part::Break {
+            continue;
+        }
+        let (a, e) = (s.at, s.end());
+        if none {
+            super::hard_techno::clear_notes(b, "kick", a, e);
+            continue;
+        }
+        super::hard_techno::clear_notes(b, "kick", a, a + s.bars / 2);
+        super::hard_techno::clear_notes(b, "kick", e - 1, e);
+        if two_beats {
+            let c = b.notes("four_half", "x x . .");
+            b.put("kick", &c, e - 1, 1);
+        }
+    }
 }
 
 /// 最後の音が根音のままのベースの型 (3+3+2 `bass_tresillo` は 5 度・付点 8 分 `bass_dot8` はオクターブで終わる)
