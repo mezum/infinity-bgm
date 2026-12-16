@@ -887,10 +887,13 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
 }
 
 /// ドロップ: 16 小節のドロップは後半からアルペジオを足して開いていく (8 小節ごとに要素を足す。8 小節のドロップはキックと
-/// ランブルとリフだけ)。山の頭に 1 発のスタブ (`Hooks::drop`)
+/// ランブルとリフだけ)。主旋律の山 (最高音) が前半にあれば、その 8 小節から足す (共通の編曲のパーカッションと同じ。山の
+/// ブロックを厚く: 共通の検査 climax_alignment。docs/genres/hard-techno.md 13 章)。山の頭に 1 発のスタブ (`Hooks::drop`)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     let k = &p.kit;
-    let (h, e) = (s.at + s.bars / 2, s.end());
+    let e = s.end();
+    let h = s.at + s.bars / 2;
+    let h = p.peaks.get(&s.at).map_or(h, |&c| h.min(s.at + (c - s.at) / 8 * 8));
     if s.bars >= 16 {
         b.put("arp", k.arp, h, e - h);
         b.sweep("arp", "filter.cutoff", h, e - h, 1500.0, 5000.0);
@@ -953,8 +956,7 @@ const BASS_LATER: &[(DropBass, f64)] = &[
 ];
 
 /// 主題 (長い旋律) をどのドロップに出すか (ユーザーの仕様 2026-12-16 の 2)。割合は仕様に無いので仮の値 (憶測)。
-/// どのドロップにも出さない曲は作らない: 主題がビルド・ブレイクの断片だけになり、共通の旋律の検査 (melody_quality の音数・
-/// seeds_differ・climax_alignment の最高音のブロック) に当たった (docs/genres/hard-techno.md 12.5)
+/// どのドロップにも出さない曲は [`NO_THEME`] で別に引く
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Theme {
     /// 最後のドロップ (と、そこへ続くダブルドロップ) だけ
@@ -964,6 +966,16 @@ enum Theme {
 }
 
 const THEMES: &[(Theme, f64)] = &[(Theme::Last, 0.6), (Theme::AfterBreak, 0.4)];
+
+/// 主題 (長い旋律) がどのドロップにも出ない曲の割合 (ユーザーの仕様 2026-12-16 夜の 2「旋律なしを混ぜる」。3 割は憶測)。
+/// 主題はビルド・ブレイクの予告の断片だけになり、ドロップはスタブのループ・リズム・音色の変化 (フィルタ・ディレイ) で引っ張る
+/// ([`no_theme_drive`])。共通の旋律・山の検査はこの曲を外す (`tests/common.rs` の `ANTI_END`。docs/genres/hard-techno.md 13 章)
+const NO_THEME: f64 = 0.3;
+
+/// 主題がどのドロップにも出ない曲か (専用の乱数 `hard-techno-themeless`。ほかの曲の主題の選び方は変えない)
+fn no_theme(p: &Plan) -> bool {
+    Rng::new(p.seed, "hard-techno-themeless").chance(NO_THEME)
+}
 
 /// トラック `track` のノートの配置のうち、`from`〜`to` 小節に始まるものを外す。`to` をまたいで続く配置 (小節の整数倍の
 /// clip) は `to` 以降の分を残す
@@ -1009,9 +1021,9 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
     let theme = *Rng::new(p.seed, "hard-techno-theme").weighted(THEMES);
     let mut keep = vec![false; drops.len()];
     if let Some(l) = keep.last_mut() {
-        *l = true;
+        *l = !no_theme(p);
     }
-    if theme == Theme::AfterBreak {
+    if theme == Theme::AfterBreak && !no_theme(p) {
         for (i, d) in drops.iter().enumerate() {
             let j = p.secs.iter().position(|x| x.at == d.at).unwrap();
             let before = p.secs[..j]
@@ -1120,13 +1132,27 @@ const RUMBLE_HOLD: f32 = 0.35;
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_riff(b, p);
     break_fill(b, p);
+    let none = no_theme(p);
+    // 主題の無い曲の最後のドロップ: スタブのループのカットオフをドロップ全体で 4500 Hz まで開く (主題の代わりの山。憶測)
+    let top = none
+        .then(|| {
+            p.secs
+                .iter()
+                .rfind(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+                .map(|s| s.at)
+        })
+        .flatten();
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
             Part::Drop | Part::Riff => {
                 b.hold("lead", "filter.cutoff", a, 2600.0);
                 step_depth(b, "lead", a, 0, 1.0, 1.0);
-                b.sweep("stab_loop", "filter.cutoff", a, n.min(8), 1300.0, 2600.0);
+                if top == Some(a) {
+                    b.sweep("stab_loop", "filter.cutoff", a, n, 1300.0, 4500.0);
+                } else {
+                    b.sweep("stab_loop", "filter.cutoff", a, n.min(8), 1300.0, 2600.0);
+                }
                 step_depth(b, "stab_loop", a, 0, 1.0, 1.0);
             }
             Part::Build => {
@@ -1137,6 +1163,29 @@ fn mixed(b: &mut Builder, p: &Plan) {
                 b.hold("lead", "filter.cutoff", a, 1200.0);
                 step_depth(b, "lead", a, 0, 0.0, 0.0);
             }
+        }
+    }
+    if none {
+        no_theme_drive(b, p);
+    }
+}
+
+/// 主題の無い曲 ([`NO_THEME`]) のドロップの引っ張り方: どのドロップも後半でスタブのディレイの帰還と返しを上げて残響を厚くする
+/// (次のセクションで戻す。最後のドロップのカットオフは `mixed`)。値は憶測
+fn no_theme_drive(b: &mut Builder, p: &Plan) {
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+    {
+        let (a, n, e) = (s.at, s.bars, s.end());
+        let h = a + n / 2;
+        b.hold("stab_loop", "fx.delay.feedback", h, 0.55);
+        b.hold("stab_loop", "fx.delay.mix", h, 0.4);
+        // ブレイクが続くならブレイクの値 (`break_fill`) がそのまま上書きする
+        if e <= p.bars && !p.secs.iter().any(|x| x.at == e && x.part == Part::Break) {
+            b.hold("stab_loop", "fx.delay.feedback", e, STAB_FB);
+            b.hold("stab_loop", "fx.delay.mix", e, STAB_MIX);
         }
     }
 }
