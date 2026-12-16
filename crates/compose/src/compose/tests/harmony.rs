@@ -314,11 +314,12 @@ fn modulation_keeps_bass_to_the_end() {
             }
             let s = generate(g, seed, &Options::default());
             for m in p.mods.iter().map(|x| x.bar) {
-                // ドロップの低域がキックの尾だけのジャンル (`KICK_BASS`) は、ドロップの最後の小節 (キックが 4 拍目で止まる) を見ない
+                // ドロップの低域がキックの尾だけのジャンル (`KICK_BASS`) は、ドロップの最後の小節 (キックが 4 拍目で止まる) と、
+                // ベースを鳴らさないビルドの最後の小節を見ない
                 if KICK_BASS.contains(&g)
                     && s.sections.iter().any(|x| {
-                        x.kind == crate::score::SectionKind::Drop
-                            && !x.name.contains("fake")
+                        (x.kind == crate::score::SectionKind::Drop && !x.name.contains("fake")
+                            || x.kind == crate::score::SectionKind::Build)
                             && x.at + x.bars == m
                     })
                 {

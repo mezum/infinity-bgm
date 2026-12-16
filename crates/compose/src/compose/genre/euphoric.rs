@@ -37,8 +37,9 @@ pub(super) const DEF: GenreDef = GenreDef {
     // ユーフォリックな短調が主
     scales: &[(Scale::Minor, 0.75), (Scale::Major, 0.25)],
     mood_scales: &[Major, Mixolydian, Dorian, Minor, Phrygian],
-    // 0.92 → 0.97: キックの尾をコードの根音に合わせたら peak が天井 (-1 dBFS) に届かない曲があった (docs/genres/euphoric.md 10.3)
-    master_volume: 0.97,
+    // 0.92 → 0.97: キックの尾をコードの根音に合わせたら peak が天井 (-1 dBFS) に届かない曲があった (docs/genres/euphoric.md 10.3)。
+    // 0.97 → 1.0: ビルドのリバースベースを抜き、アンチクライマックスのパッドをドローンにしたら同じく届かない曲があった (12.6)
+    master_volume: 1.0,
     // 祝祭・幻想・活劇
     themes: &[
         ("festival", 2.5),
@@ -315,6 +316,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
             c.param.is_some() || !anti.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
         });
     }
+    anti_drone(b, p, &anti);
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
     t.fx.push(hardclip(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
     t.fx.push(fx!(Eq {
@@ -324,11 +326,101 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }));
 }
 
+/// アンチクライマックスのパッドのカットオフ (pad・pad2。Hz)。明るい和音の響きを消し、暗いドローンにする値 (**憶測**)
+const ANTI_PAD_CUT: (f32, f32) = (1200.0, 2000.0);
+/// アンチクライマックスのパッドの広がり (pad・pad2 の Width)。ドローンにすると和音の積みより左右の差が減り、共通の検査
+/// `stereo_width_and_mono` の S/M (基準 -10.5 dB) を割ったので、区間の中だけ広げる (**憶測**の値)
+const ANTI_PAD_WIDTH: (f32, f32) = (4.0, 4.0);
+
+/// アンチクライマックスのパッド (ユーザーの回答 6 通目の 1。docs/genres/euphoric.md 12 章): 2 枚は残し、和音の積みを
+/// 和音の根音 + 5 度 (pad) と根音 (pad2、1 オクターブ上) のドローンに替え (3 度が無く明るい和音に聴こえない)、ローパスで
+/// 高域を削る (区間の中のカットオフのオートメーションは外して固定し、区間の後で元へ戻す)
+fn anti_drone(b: &mut Builder, p: &Plan, anti: &[(u32, u32)]) {
+    if anti.is_empty() {
+        return;
+    }
+    let clips = [
+        ("pad", b.notes("eu_drone", "[1 5]:1")),
+        ("pad2", b.notes("eu_drone2", "1:1")),
+    ];
+    let inside = |bar: u32| anti.iter().any(|&(a, e)| (a..e).contains(&bar));
+    let names: Vec<&str> = ["pad", "pad2"].into_iter().filter(|n| b.has(n)).collect();
+    for (name, clip) in &clips {
+        let Some(t) = b.tracks.iter_mut().find(|t| t.name == *name) else {
+            continue;
+        };
+        t.clips.retain(|c| {
+            !matches!(
+                c.param.as_deref(),
+                Some("filter.cutoff" | "fx.width.amount")
+            ) || !inside(c.at.bar)
+        });
+        for c in t
+            .clips
+            .iter_mut()
+            .filter(|c| c.param.is_none() && inside(c.at.bar))
+        {
+            c.clip = clip.clone();
+            c.follow = Follow::Root;
+        }
+    }
+    for &(a, e) in anti {
+        for (name, cut, width) in [
+            ("pad", ANTI_PAD_CUT.0, ANTI_PAD_WIDTH.0),
+            ("pad2", ANTI_PAD_CUT.1, ANTI_PAD_WIDTH.1),
+        ] {
+            if !names.contains(&name) {
+                continue;
+            }
+            for (param, v) in [("filter.cutoff", cut), ("fx.width.amount", width)] {
+                // 区間の後へ戻す値 (区間の前に効いていた値。無ければ音色・エフェクトの値)。次のセクションが自分で決めるなら戻さない
+                let t = b.tracks.iter().find(|t| t.name == name).unwrap();
+                let base = match param {
+                    "filter.cutoff" => match &t.inst {
+                        crate::score::Instrument::Synth(s) => Some(s.filter.cutoff),
+                        _ => None,
+                    },
+                    _ => t.fx.iter().find_map(|f| match f {
+                        FxSpec::Width(w) => Some(w.amount),
+                        _ => None,
+                    }),
+                };
+                let prev = t
+                    .clips
+                    .iter()
+                    .filter(|c| c.param.as_deref() == Some(param) && c.at.bar < a)
+                    .max_by(|x, y| {
+                        x.at.bar
+                            .cmp(&y.at.bar)
+                            .then(x.at.beat.total_cmp(&y.at.beat))
+                    })
+                    .and_then(|c| b.clips[&c.clip].env.as_ref()?.0.last().map(|x| x.1))
+                    .or(base);
+                let next = t
+                    .clips
+                    .iter()
+                    .any(|c| c.param.as_deref() == Some(param) && c.at.bar == e);
+                b.hold(name, param, a, v);
+                if let Some(back) = prev.filter(|_| !next && e <= p.bars) {
+                    b.hold(name, param, e, back);
+                }
+            }
+        }
+    }
+}
+
 /// ドロップ (フェイクを除く) はリバースベースを抜き、低域をキックの長い尾 ([`drop_decay`]) だけにする (`Hooks::finish`。
 /// ユーザーの仕様 4: リバースベースはミッドイントロだけで使う。docs/genres/euphoric.md 11 章)。強弱の後で抜く (強弱の乱数の
-/// 引き方を変えず、ほかのパートの譜面を変えない)
+/// 引き方を変えず、ほかのパートの譜面を変えない)。ビルドも抜く (回答 6 通目の 4: ビルドの低域はスネアロールとライザーに譲る。
+/// リバースベースはイントロ・ミッドイントロ・アウトロだけ。docs/genres/euphoric.md 12 章)
 fn finish(s: &mut Score, p: &Plan) {
-    let drops = real_drops(p);
+    let mut drops = real_drops(p);
+    drops.extend(
+        p.secs
+            .iter()
+            .filter(|s| s.part == Part::Build)
+            .map(|s| (s.at, s.end())),
+    );
     if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "bass") {
         t.clips.retain(|c| {
             c.param.is_some() || !drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
@@ -475,12 +567,19 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
         b.put("arp", p.kit.arp, h, e - h);
         b.sweep("arp", "filter.cutoff", h, e - h, 600.0, 2500.0);
     }
-    // 短いスクリーチ (ユーザーの仕様 3。docs/genres/euphoric.md 11 章): 後半の 4 小節ごとの最後の小節 (8・16 小節の節目と
-    // その間) に、裏拍か 4 拍目の 16 分の 1 小節の型を差し込む (曲ごとに 1 つ。専用の乱数)
-    // (配置は 4 小節の格子の上: 3 小節の休みの後に型を置いた 4 小節の clip)
-    let clip = SCREECH[Rng::new(p.seed, "eu-screech").below(SCREECH.len())].0;
-    for bar in (a + n / 2..e).step_by(4).filter(|&b| b + 4 <= e) {
-        b.put("screech", clip, bar, 4);
+    // 短いスクリーチ (ユーザーの仕様 3、回答 6 通目の 3。docs/genres/euphoric.md 11.4・12.4): 前半はキックとリバースベースだけ。
+    // 後半の 4 小節ごとに、1 小節の型を 2・4 小節目 (2 小節ごと) か 3・4 小節目 (連続) に差し込む (型と置き方は曲ごとに 1 つ。
+    // 専用の乱数。置き方は回答 6 で足した系列で、型の選び方は変えない)
+    // (配置は 4 小節の格子の上: 休みと型を並べた 4 小節の clip。共通の検査 `four_bar_grid`)
+    let (name, bar) = SCREECH[Rng::new(p.seed, "eu-screech").below(SCREECH.len())];
+    let (tag, text) = if Rng::new(p.seed, "eu-screech-dense").chance(0.5) {
+        ("2", format!(".:1 {bar} .:1 {bar}"))
+    } else {
+        ("34", format!(".:1 .:1 {bar} {bar}"))
+    };
+    let clip = b.notes(&format!("{name}_{tag}"), &text);
+    for at in (a + n / 2..e).step_by(4).filter(|&b| b + 4 <= e) {
+        b.put("screech", &clip, at, 4);
     }
 }
 
@@ -491,11 +590,11 @@ const ANTI_SCREECH: &[(&str, &str)] = &[
     ("eu_scr_anti_off", ".:8 1 . 1 .:2 .:8 1 . 1 .:4 .:8 8"),
 ];
 
-/// ミッドイントロの短いスクリーチの型 (4 小節の最後の 1 小節。follow: root の度数、1 = 根音・8 = オクターブ上)。キックの拍を避けた裏拍の
+/// ミッドイントロの短いスクリーチの 1 小節の型 (follow: root の度数、1 = 根音・8 = オクターブ上)。キックの拍を避けた裏拍の
 /// 3 発 (2 発目からオクターブ上へ) / 前半を空けて 3 拍目の 16 分裏から 2 拍の 16 分の合いの手 (次の小節の頭へ繋ぐ)。型は**憶測**
 const SCREECH: &[(&str, &str)] = &[
-    ("eu_scr_off", ".:1 .:1 .:1 .:8 1:8 .:8 8:8 .:8 8:8 .:4"),
-    ("eu_scr_332", ".:1 .:1 .:1 .:2 .:16 1:16 . 1 . . 8 ."),
+    ("eu_scr_off", ".:8 1:8 .:8 8:8 .:8 8:8 .:4"),
+    ("eu_scr_332", ".:2 .:16 1:16 . 1 . . 8 ."),
 ];
 
 /// クライマックス: supersaw のコードを頭から、アルペジオは後半から (山のブロックがあればそこ。最後は頭から)
@@ -503,11 +602,10 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let (a, n, e) = (s.at, s.bars, s.end());
     if anti_drops(p).contains(&(a, e)) {
         // アンチクライマックス: 和音・アルペジオを置かず、キックと掛け合うスクリーチ (曲ごとの 2 小節の型。専用の乱数)。
-        // 主旋律などは `mixed` で外す。パッド (pad・pad2) は残し、pad はクライマックスより少し閉じて敷く (広がりを保つ。パッドを
-        // 外すと共通の検査 `stereo_width_and_mono` の S/M が足りなかった。docs/genres/euphoric.md 11.5)
+        // 主旋律などは `mixed` で外す。パッド (pad・pad2) は残し、`mixed` で閉じたドローンに替える (広がりを保つ。パッドを
+        // 外すと共通の検査 `stereo_width_and_mono` の S/M が足りなかった。docs/genres/euphoric.md 11.5・12 章)
         let i = Rng::new(p.seed, "eu-anti-screech").below(ANTI_SCREECH.len());
         b.put("screech", ANTI_SCREECH[i].0, a, n);
-        b.hold("pad", "filter.cutoff", a, 2500.0);
         return;
     }
     b.put("chords", p.kit.chords, a, n);
@@ -808,7 +906,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Root, lo),
     );
 
-    for &(name, text) in PATTERNS.iter().chain(SCREECH).chain(ANTI_SCREECH) {
+    for &(name, text) in PATTERNS.iter().chain(ANTI_SCREECH) {
         b.notes(name, text);
     }
 }

@@ -333,6 +333,18 @@ struct Spec {
     /// (3) ヴァースのスクリーチの音の数と、うちキックの拍 (4 分の頭) の音
     scr_notes: u32,
     scr_on_kick: u32,
+    /// (6-1) アンチクライマックスの小節のうちパッド (pad・pad2) が鳴る小節、パッドの配置の度数の種類の最大 (和音の根音を追う
+    /// 配置 (follow: root) の 1 度・5 度なら 2。和音の積み (follow: chord_near など) は 3 度を含むとみなす)、
+    /// パッドのカットオフ (pad の filter.cutoff の固定・スイープの値) の最大
+    anti_pad: u32,
+    anti_pad_pcs: u32,
+    anti_pad_cut: f64,
+    /// (6-3) ヴァースの後半の 4 小節の区切りの数と、うちスクリーチが 2 小節以上で鳴る区切りの数
+    scr_blocks: u32,
+    scr_dense: u32,
+    /// (6-4) ビルドのベースの音の数、ベースが鳴るイントロ・アウトロの数
+    build_bass: u32,
+    edge_bass: u32,
 }
 
 fn spec_count(s: &crate::score::Score) -> Spec {
@@ -380,6 +392,53 @@ fn spec_count(s: &crate::score::Score) -> Spec {
             _ => chains.push(vec![anti]),
         }
     }
+    // (6-1) アンチクライマックスのパッド
+    let pads: Vec<crate::compose::stats::Ev> = expand(s, "pad")
+        .into_iter()
+        .chain(expand(s, "pad2"))
+        .collect();
+    for x in drops
+        .iter()
+        .filter(|x| notes_in(&lead, x) as f64 / x.bars as f64 <= 0.5)
+    {
+        let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+        let inside: Vec<_> = pads.iter().filter(|v| v.beat >= a && v.beat < e).collect();
+        c.anti_pad += inside
+            .iter()
+            .map(|v| (v.beat / 4.0).floor() as u32)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len() as u32;
+        // パッドの配置の度数 (follow: root 以外は和音の積みとして 3 度扱い)
+        for t in s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "pad" || t.name == "pad2")
+        {
+            for p in t
+                .clips
+                .iter()
+                .filter(|p| p.param.is_none() && (x.at..x.at + x.bars).contains(&p.at.bar))
+            {
+                let mut degs = std::collections::BTreeSet::new();
+                for tok in &s.clips[&p.clip].notes.as_ref().unwrap().0 {
+                    if let crate::score::Token::Note { pitches, .. } = tok {
+                        for pt in pitches {
+                            if let crate::score::Pitch::Degree { deg, .. } = pt {
+                                degs.insert((deg - 1).rem_euclid(7));
+                            }
+                        }
+                    }
+                }
+                if p.follow != crate::score::Follow::Root {
+                    degs.insert(2);
+                }
+                c.anti_pad_pcs = c.anti_pad_pcs.max(degs.len() as u32);
+            }
+        }
+        for v in super::psytrance::param_vals(s, "pad", "filter.cutoff", x.at, x.at + x.bars) {
+            c.anti_pad_cut = c.anti_pad_cut.max(v);
+        }
+    }
     c.multi = (chains.len() >= 2) as u32;
     c.anti_song = chains.iter().flatten().any(|&a| a) as u32;
     c.anti_first = (c.anti_song == 1
@@ -388,6 +447,8 @@ fn spec_count(s: &crate::score::Score) -> Spec {
     for x in &s.sections {
         match x.kind {
             K::Drop if !x.name.contains("fake") => c.drop_bass += notes_in(&bass, x),
+            K::Build => c.build_bass += notes_in(&bass, x),
+            K::Intro | K::Outro => c.edge_bass += (notes_in(&bass, x) > 0) as u32,
             K::Verse => {
                 c.verses += 1;
                 c.bass_verses += (notes_in(&bass, x) > 0) as u32;
@@ -405,6 +466,16 @@ fn spec_count(s: &crate::score::Score) -> Spec {
                 c.scr_mids += (mid && !late.is_empty()) as u32;
                 c.scr_notes += late.len() as u32;
                 c.scr_on_kick += late.iter().filter(|v| v.beat.fract() < 1e-6).count() as u32;
+                // 後半の 4 小節の区切りごとに、スクリーチの鳴る小節の数
+                for blk in (x.at + x.bars / 2..x.at + x.bars).step_by(4) {
+                    let bars: std::collections::BTreeSet<u32> = late
+                        .iter()
+                        .map(|v| (v.beat / 4.0).floor() as u32 + 1)
+                        .filter(|b| (blk..blk + 4).contains(b))
+                        .collect();
+                    c.scr_blocks += 1;
+                    c.scr_dense += (bars.len() >= 2) as u32;
+                }
             }
             _ => {}
         }
@@ -414,10 +485,14 @@ fn spec_count(s: &crate::score::Score) -> Spec {
 
 /// ユーザーの仕様 (回答 4 通目。docs/genres/euphoric.md 11 章) の照合 (30 曲): (4) ドロップにベースが無く (低域はキックの尾。
 /// 尾の長さは `euphoric_kick_tail`)、ヴァース (ミッドイントロ) の 9 割以上でリバースベースが鳴る。(3) 最初のドロップの前のヴァース
-/// (ミッドイントロ) は全部、ヴァース全体の 8 割以上で、後半 (4 小節ごとの最後の小節) にだけ短いスクリーチが鳴り、キックの拍に音が無い
+/// (ミッドイントロ) は全部、ヴァース全体の 8 割以上で、後半にだけ短いスクリーチが鳴り、キックの拍に音が無い
 /// (ブレイクの後の 8 小節のヴァースは、スクリーチを置く最後の小節がドロップの前のギャップ (無音) になることがある)。
 /// (2) 全曲の 3〜4 割で 1 回目 (最初の連なり) のドロップがアンチクライマックス (旋律・和音が無く、全小節でスクリーチ)、ほかは
-/// クライマックス (最後は必ずクライマックス)。`--nocapture` で数を出す
+/// クライマックス (最後は必ずクライマックス)。
+/// 回答 6 通目 (12 章): (6-1) アンチクライマックスの全小節にパッドが残り、和音の根音と 5 度のドローン (follow: root の 1・5 度) で、
+/// カットオフは 1500 Hz 以下。(6-3) ヴァースの後半の 4 小節の区切りの 9 割以上で、スクリーチが 2 小節以上で鳴る (2 小節ごと /
+/// 3・4 小節目。最後の小節がギャップになる区切りは 1 小節)。(6-4) ビルドにベースが無く、イントロ・アウトロの 9 割以上でベースが鳴る
+/// (30 曲で 54 → 下限 49 の固定値)。`--nocapture` で数を出す
 #[test]
 fn euphoric_spec() {
     let n = 30;
@@ -440,6 +515,13 @@ fn euphoric_spec() {
         t.anti_harm += c.anti_harm;
         t.scr_notes += c.scr_notes;
         t.scr_on_kick += c.scr_on_kick;
+        t.anti_pad += c.anti_pad;
+        t.anti_pad_pcs = t.anti_pad_pcs.max(c.anti_pad_pcs);
+        t.anti_pad_cut = t.anti_pad_cut.max(c.anti_pad_cut);
+        t.scr_blocks += c.scr_blocks;
+        t.scr_dense += c.scr_dense;
+        t.build_bass += c.build_bass;
+        t.edge_bass += c.edge_bass;
     }
     println!(
         "(4) ドロップのベースの音 {}、ベースの鳴るヴァース {}/{}\n\
@@ -464,6 +546,19 @@ fn euphoric_spec() {
         t.anti_mel,
         t.anti_harm
     );
+    println!(
+        "(6-1) アンチクライマックスのパッドの小節 {}/{}、度数の種類 最大 {}、カットオフ 最大 {}\n\
+         (6-3) ヴァースの後半の 4 小節の区切り {}、うちスクリーチが 2 小節以上 {}\n\
+         (6-4) ビルドのベースの音 {}、ベースの鳴るイントロ・アウトロ {}",
+        t.anti_pad,
+        t.anti_bars,
+        t.anti_pad_pcs,
+        t.anti_pad_cut,
+        t.scr_blocks,
+        t.scr_dense,
+        t.build_bass,
+        t.edge_bass
+    );
     let checks = [
         (
             "(4) ドロップの低域",
@@ -476,7 +571,7 @@ fn euphoric_spec() {
                 && t.scr_verses * 10 >= t.verses * 8
                 && t.scr_first == 0
                 && t.scr_on_kick == 0
-                && t.scr_notes <= t.verses * 12,
+                && t.scr_notes <= t.verses * 24,
         ),
         // 1 回目 (最初の連なり) だけ、スクリーチとキックだけ (割合は下で 300 曲)
         (
@@ -486,6 +581,21 @@ fn euphoric_spec() {
                 && t.anti_scr == t.anti_bars
                 && t.anti_mel == 0
                 && t.anti_harm == 0,
+        ),
+        // 回答 6 通目の 1: パッド 2 枚は残し、根音と 5 度のドローンに、ローパスで高域を削る (docs/genres/euphoric.md 12 章)
+        (
+            "(6-1) アンチクライマックスのパッド",
+            t.anti_pad == t.anti_bars && t.anti_pad_pcs <= 2 && t.anti_pad_cut <= 1500.0,
+        ),
+        // 回答 6 通目の 3: 後半は 2 小節ごと / 3・4 小節目に連続 (前半に無いのは (3) で見る)
+        (
+            "(6-3) ミッドイントロのスクリーチの頻度",
+            t.scr_dense * 10 >= t.scr_blocks * 9,
+        ),
+        // 回答 6 通目の 4: ビルドからリバースベースを抜く (イントロ・ミッドイントロ・アウトロは残す)
+        (
+            "(6-4) ビルドのリバースベース",
+            t.build_bass == 0 && t.edge_bass >= 49,
         ),
     ];
     // 割合は 300 曲で見る (30 曲では揺れが大きい)

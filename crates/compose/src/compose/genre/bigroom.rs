@@ -324,8 +324,49 @@ fn drop(b: &mut Builder, _p: &Plan, s: &Sec, _cb: Option<u32>) {
 /// ギャップの後の仕上げ (`Hooks::mixed`): ドロップのモチーフ、ビルドの最後のクラップ、ドロップのライド
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_motif(b, p);
+    build_vox(b, p);
     build_clap(b, p);
     drop_ride(b, p);
+}
+
+/// ビルドの旋律 (vox) のリバーブ: ビルドの間の大きさと、返りの量 (ビルドの頭 → 終わり)。[推定] 出典は「深いリバーブ (または
+/// センドを徐々に増やす)」まで
+const VOX_VERB: (f32, f32, f32) = (0.9, 0.3, 0.6);
+
+/// ビルドの旋律の深いリバーブ (ユーザーの回答 6 通目の 5。docs/genres/big-room.md 3.4): ドロップの直前のビルドでは、vox のリバーブを
+/// 大きいホールにして返りをビルドの間に徐々に増やし (空間が膨らむ)、ドロップの頭で残響を切って (大きさ 0 を半拍。`build_clap` と同じ)
+/// 元の値に戻す (ドロップの 1 拍目で乾く)。ほかのセクションの vox は元のルームのまま。曲のリバーブを 7 本に保つため、モチーフの
+/// 残響 (`stab_hall`) を足した曲ではスネアのリバーブを外した (`drop_motif`)。vox の既存のリバーブのオートメーションはこれで置き換える
+fn build_vox(b: &mut Builder, p: &Plan) {
+    let Some(ti) = b.tracks.iter().position(|t| t.name == "vox") else {
+        return;
+    };
+    let Some(rv) = b.tracks[ti].fx.iter().find_map(|f| match f {
+        FxSpec::Reverb(r) => Some(r.clone()),
+        _ => None,
+    }) else {
+        return;
+    };
+    b.tracks[ti].clips.retain(|c| {
+        !c.param
+            .as_deref()
+            .is_some_and(|x| x.starts_with("fx.reverb"))
+    });
+    let (size, from, to) = VOX_VERB;
+    let (s0, m0) = (rv.size, rv.mix);
+    for w in p.secs.windows(2) {
+        let (bd, d) = (&w[0], &w[1]);
+        if bd.part != Part::Build || d.part != Part::Drop {
+            continue;
+        }
+        b.hold("vox", "fx.reverb.size", bd.at, size);
+        b.ramp("vox", "fx.reverb.mix", bd.at, bd.bars, from, to, false);
+        // 最後の小節: ドロップの頭で残響を切って元の大きさへ (名前は gap_ で始める。小節単位のオートメーションで four_bar_grid の例外)
+        let text = format!("0={size} 4={size} 4=0 4.5=0 4.5={s0}");
+        let c = b.env(&format!("gap_vox_verb_{text}"), &text, false);
+        b.auto("vox", &c, d.at - 1, "fx.reverb.size");
+        b.hold("vox", "fx.reverb.mix", d.at, m0);
+    }
 }
 
 /// ビルドの最後のリバーブの深いクラップの値 (大きさ・返り・プリディレイ ms)。[推定] 出典は「プリディレイ長め・リバーブ深め」まで
@@ -442,11 +483,13 @@ fn drop_ride(b: &mut Builder, p: &Plan) {
 
 /// ドロップのモチーフの 1 小節 (16 分 16 個)。A は主音とオクターブだけ (同音連打とオクターブ跳躍。和音が動いても
 /// 半音でぶつからない)。B (4 小節目) は `X` (短調系は 7 度、長調系は 5 度。どちらも曲の和音と半音でぶつからない) を通って
-/// 後半を空ける (タメ)。docs/genres.md 3.6、docs/genres/big-room.md 1 章
-const MOTIF_A: &[&str] = &[
-    "1:8 .:16 1:8 .:16 1:8 8:8 .:8 1:8 .:8",
-    "1:8 .:16 8:8 .:16 1:8 8:4 .:4",
-    "1:16 1:16 .:8 8:8 .:16 1:8 .:16 1:8 8:8 .:8",
+/// 後半を空ける (タメ)。docs/genres.md 3.6、docs/genres/big-room.md 1 章。
+/// A の `Y` はフリギアの曲だけ ♭2 (`2`) にして「根音 → ♭2 → 根音」を繰り返す小節の頭の核にする (ユーザーの回答 6 通目の 4。
+/// big-room.md 3.3)。ほかの旋法の曲は元の音 (A の組の 2 つ目) のまま
+const MOTIF_A: &[(&str, &str)] = &[
+    ("1:8 .:16 Y:8 .:16 1:8 8:8 .:8 1:8 .:8", "1"),
+    ("1:8 .:16 Y:8 .:16 1:8 8:4 .:4", "8"),
+    ("1:16 1:16 .:8 Y:8 .:16 1:8 .:16 1:8 8:8 .:8", "8"),
 ];
 const MOTIF_B: &[&str] = &[
     "1:8 .:16 1:8 .:16 X:8 8:4 .:4",
@@ -459,7 +502,7 @@ const MOTIF_B: &[&str] = &[
 /// 2 回目以降の最後でないドロップは主題が後半 8 小節から、最後のドロップ (とダブルドロップ) は頭から主題。乱数は新しい系列 `big-room-motif`
 fn drop_motif(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "big-room-motif");
-    let (a, bb) = (*rng.pick(MOTIF_A), *rng.pick(MOTIF_B));
+    let ((a, y), bb) = (*rng.pick(MOTIF_A), *rng.pick(MOTIF_B));
     // 4 小節目に 1 音だけ通る音: 長調系は 5 度、フリギアは ♭2 (主音の半音上。ユーザーの回答 1。docs/genres/big-room.md 2.7)、
     // ほかの短調系は 7 度
     let x = match p.scale {
@@ -467,6 +510,7 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
         Phrygian => "2",
         _ => "7",
     };
+    let a = a.replace('Y', if p.scale == Phrygian { "2" } else { y });
     let text = format!("{a} | {a} | {a} | {}", bb.replace('X', x));
     let drops: Vec<&Sec> = p
         .secs
@@ -543,7 +587,7 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
         }
     }
     // 空間の壁: 芯の写しを残響だけ (dry 0) の大きいホールに通し、残響の後ろでキックで強くダッキングする (パッドと同じ並び。
-    // 残響が拍ごとに引いて戻り、音と音の隙間を埋める)。曲のリバーブを 7 本に保つため、ビルドの旋律 (vox) の小さいルームを外す
+    // 残響が拍ごとに引いて戻り、音と音の隙間を埋める)。曲のリバーブを 7 本に保つため、スネアのリバーブを外す ([`build_vox`])
     let src = if b.has("kick_sc") { "kick_sc" } else { "kick" };
     let mut hall = t.clone();
     (hall.name, hall.volume) = ("stab_hall".into(), t.volume * HALL_GAIN);
@@ -562,7 +606,7 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
         }),
         duck(src, HALL_DUCK, 0.7),
     ];
-    if let Some(v) = b.tracks.iter_mut().find(|t| t.name == "vox") {
+    if let Some(v) = b.tracks.iter_mut().find(|t| t.name == "snare") {
         v.fx.retain(|f| !matches!(f, FxSpec::Reverb(_)));
         v.clips.retain(|c| {
             !c.param

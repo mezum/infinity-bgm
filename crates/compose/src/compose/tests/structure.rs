@@ -1240,7 +1240,7 @@ fn build_keeps_bass() {
                 } else {
                     without += 1
                 }
-                if had != has {
+                if had != has && !(KICK_BASS.contains(&g) && !has) {
                     bad.push(format!(
                         "{g:?} {seed} {}: 直前 {had}・ロール中 {has}",
                         sec.name
