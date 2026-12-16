@@ -497,9 +497,6 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     }
 }
 
-/// ユーロビートのサビの主旋律の音量 (`euro_sabi_report` の LEAD_PHRASE の RMS をリフの厚いリードに揃える)
-pub(crate) const EURO_SABI_VOL: f32 = 0.24;
-
 /// ユーロビート: リフ (synth riff・アウトロ) を今の lead の音色のまま別のトラック `riff` に移し、lead (サビの主旋律) は
 /// 層にした厚い音色に替える (docs/sound_design.md「ユーロビートのサビの主旋律」)。リフとサビが同じ音色で区間を変えて
 /// 鳴っていたので、サビがリフの続きに聞こえた。乱数は使わない (他の音色の選択は変わらない)
@@ -528,7 +525,7 @@ pub(super) fn euro_split_riff(b: &mut Builder, p: &Plan) {
     });
     // 層 1 (lead): 中央の芯。厚いリードを狭く寄せ、頭を立てたもの (`lead_layers::euro_thick_core`)
     let core = lead_layers::euro_thick_core();
-    swap_inst(b, "lead", core, EURO_SABI_VOL);
+    swap_inst(b, "lead", core, lead_layers::EURO_SABI_VOL);
     // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ (今までの左右いっぱいのスーパーソー `lead_wide` も候補の 1 つ)
 }
 

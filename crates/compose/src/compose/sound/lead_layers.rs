@@ -472,11 +472,14 @@ fn euro_core_wide() -> Instrument {
     euro_thick_with(|s| (s.unison, s.detune, s.spread) = (9, 0.22, 0.7))
 }
 
+/// ユーロビートのサビの主旋律の音量 (`euro_sabi_report` の LEAD_PHRASE の RMS をリフの厚いリードに揃える)
+pub(crate) const EURO_SABI_VOL: f32 = 0.24;
+
 // 見送った芯 (どれも倍音の密度がリフ (euro_sabi_vs_riff) を下回る曲が出た): 上の層を 1 オクターブ上の saw にした
 // 「明るい」・25 % のパルスにした「鼻声」・サブを矩形波にした「中空」・euro_hyper_saw / euro_lead から作ったもの
 static EURO_CORES: [Core; 1] = [Core {
     inst: euro_core_wide,
-    vol: crate::compose::genre::eurobeat::EURO_SABI_VOL * 0.89,
+    vol: EURO_SABI_VOL * 0.89,
 }];
 
 // ---------------------------------------------------------------------------
