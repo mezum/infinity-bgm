@@ -442,7 +442,8 @@ pub(crate) fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 
 /// ドロップの頭はキック・転がるベース・16 分のシーケンスで始める (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かない
 /// ドロップでは、主題 (`lead` とその重ね `lead_*`・`lead2`) を前半 8 小節から外し、後半 8 小節で足す (8 小節ごとに層を足す)。
-/// 最後のドロップ (とダブルドロップ) は頭から主題。tech-house の `drop_hook` と同じ規則。docs/genres/psytrance.md 1 章
+/// 最後のドロップ (とダブルドロップ) は頭から主題。tech-house の `drop_hook` と同じ規則。docs/genres/psytrance.md 1 章。
+/// 最後でないドロップは前半 8 小節でキック以外のドラムも抜く (2 章)
 fn lead_late(b: &mut Builder, p: &Plan) {
     let drops: Vec<&Sec> = p
         .secs
@@ -459,7 +460,27 @@ fn lead_late(b: &mut Builder, p: &Plan) {
             c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
         });
     }
+    // 最後でないドロップ (ダブルドロップの前のものも) の前半 8 小節はキック以外のドラムも抜く (キック・転がるベース・16 分の
+    // シーケンスだけ)。8 小節目のスネアのフィルを合図に、9 小節目からハット・オープンハット・クラップ・パーカッションが一斉に
+    // 入る (フィルが無ければ足す)。docs/genres/psytrance.md 2 章
+    for s in drops.iter().rev().skip(1).filter(|s| s.bars > 8) {
+        let a8 = s.at + 8;
+        for t in DRUM_LATE {
+            super::hard_techno::clear_notes(b, t, s.at, a8);
+        }
+        let cue = b.tracks.iter().filter(|t| t.name == "snare").any(|t| {
+            t.clips
+                .iter()
+                .any(|c| c.param.is_none() && c.at.bar == a8 - 1)
+        });
+        if !cue && b.clips.contains_key("fill") {
+            b.put("snare", "fill", a8 - 1, 1);
+        }
+    }
 }
+
+/// 山の頭で抜くドラム ([`lead_late`])
+const DRUM_LATE: [&str; 5] = ["hat", "ohat", "clap", "perc", "shaker"];
 
 /// サイケデリックトランスの音程のあるパートのトラック。`ghost` はゴーストキックの有無 (ブレイクでもパッドをうねらせる)
 pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {

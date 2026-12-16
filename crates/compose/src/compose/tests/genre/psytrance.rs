@@ -31,11 +31,14 @@ fn psytrance_sound() {
         {
             bad.push(format!("{seed}: ドロップのキック {kick:?} / {n} 小節"));
         }
-        let (clap, n) = beat_hist_where(&s, "clap", real);
+        // 最後でないドロップの頭の 8 小節はクラップ・オープンハットを抜く (docs/genres/psytrance.md 2 章)。残りの小節で見る
+        let last = s.sections.iter().rfind(|x| real(x)).map(|x| x.at);
+        let full = |x: &crate::score::Section| real(x) && (Some(x.at) == last || x.bars <= 8);
+        let (clap, n) = beat_hist_where(&s, "clap", full);
         if clap.get(&4) != Some(&n) || clap.get(&12) != Some(&n) {
             bad.push(format!("{seed}: ドロップのクラップ {clap:?} / {n} 小節"));
         }
-        let (ohat, n) = beat_hist_where(&s, "ohat", real);
+        let (ohat, n) = beat_hist_where(&s, "ohat", full);
         if [2, 6, 10, 14].iter().any(|b| ohat.get(b) != Some(&n)) {
             bad.push(format!(
                 "{seed}: ドロップのオープンハット {ohat:?} / {n} 小節"
@@ -201,6 +204,10 @@ struct PsySrc {
     seq_npb: f64,
     seq_pcs: f64,
     seq_loop: f64,
+    /// 前半 8 小節にキック以外のドラム (ハット・オープンハット・クラップ) の無いドロップの数と、そのうち 8 小節目にスネアの
+    /// フィルがあり 9 小節目からオープンハットとクラップが揃って入るものの数
+    bare_drums: f64,
+    bare_cue: f64,
 }
 
 fn psy_metrics(s: &crate::score::Score) -> PsySrc {
@@ -216,6 +223,10 @@ fn psy_metrics(s: &crate::score::Score) -> PsySrc {
     let mel: BTreeSet<u32> = bars_of("lead").union(&bars_of("keys")).copied().collect();
     let mut r = PsySrc::default();
     let (mut db, mut nb) = (0.0, 0.0);
+    let (hats, snare) = (
+        ["hat", "ohat", "clap"].map(bars_of),
+        bars_of("snare"),
+    );
     for x in &s.sections {
         let range = x.at..x.at + x.bars;
         if x.kind == SectionKind::Drop && !x.name.contains("fake") {
@@ -234,6 +245,13 @@ fn psy_metrics(s: &crate::score::Score) -> PsySrc {
                 .collect::<BTreeSet<_>>()
                 .len() as f64;
             r.seq_loop += super::tech_house::loop_len(&ev, a, x.bars);
+            let a8 = x.at + 8;
+            if x.bars > 8 && hats.iter().all(|h| !(x.at..a8).any(|b| h.contains(&b))) {
+                r.bare_drums += 1.0;
+                r.bare_cue += (snare.contains(&(a8 - 1))
+                    && hats[1].contains(&a8)
+                    && hats[2].contains(&a8)) as u32 as f64;
+            }
         } else if x.kind == SectionKind::Break {
             nb += 1.0;
             r.melodic_breaks += range.clone().any(|b| mel.contains(&b)) as u32 as f64;
@@ -304,6 +322,8 @@ fn psytrance_source() {
             p.seq_npb += y.seq_npb / f;
             p.seq_pcs += y.seq_pcs / f;
             p.seq_loop += y.seq_loop / f;
+            p.bare_drums += y.bare_drums;
+            p.bare_cue += y.bare_cue;
             if y.long_break > 0.0 {
                 with_break += 1.0;
                 p.melodic_breaks += y.melodic_breaks;
@@ -319,7 +339,8 @@ fn psytrance_source() {
             "{g:?}: 前半に主題の無いドロップ {}/{}、主題 {:.2} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、上モノの層 {:.2}、\
              ベース {:.2} 音/小節・1 小節の音程 {:.2}・繰り返し {:.1}・キックと同じ拍 {:.2}・8 分の裏 {:.2}、パーカッション {:.1}、スタブ {:.2}、\
              最初のドロップまで {:.1}・アウトロ {:.1}・ドロップ {:.1}・最長の山 {:.1}・ブレイク {:.1} 個・曲 {:.0} 秒、\
-             シーケンスの小節 {:.2}・{:.1} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、ドロップ {:.1} 個、ブレイクのある曲 {with_break}・旋律のあるブレイク {:.2}・最長のブレイク {:.1} 小節・位置 {:.2}、旋法 {scales:?}",
+             シーケンスの小節 {:.2}・{:.1} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、ドロップ {:.1} 個、ブレイクのある曲 {with_break}・旋律のあるブレイク {:.2}・最長のブレイク {:.1} 小節・位置 {:.2}、\
+             頭にドラムの無いドロップ {}・うち 8 小節目のフィルから揃って入る {}、旋法 {scales:?}",
             m.no_lead,
             m.drops,
             m.lead_npb,
@@ -347,6 +368,8 @@ fn psytrance_source() {
             p.melodic_breaks,
             p.long_break,
             p.break_pos,
+            p.bare_drums,
+            p.bare_cue,
         );
         sums.push((m, p));
     }
@@ -363,6 +386,10 @@ fn psytrance_source() {
             t.bass_on_kick < 0.01 && all(&|o| o.0.bass_npb < t.bass_npb),
         ),
         ("ドロップの数", (2.0..=3.5).contains(&tp.drops)),
+        (
+            "頭にドラムの無いドロップ (半分以上、8 小節目のフィルから揃って入る)",
+            tp.bare_drums * 2.0 > t.drops && tp.bare_cue == tp.bare_drums,
+        ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} {tp:?}");
