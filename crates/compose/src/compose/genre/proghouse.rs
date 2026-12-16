@@ -12,11 +12,11 @@ use super::{
     Hooks, IntroKind, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc, Plan, ProgDef,
     RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, Voice, lead_layers,
 };
-use crate::compose::Rng;
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
 use crate::compose::rhythm::{BASS, next_root};
 use crate::compose::sound::{adsr, rave_orch, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
+use crate::compose::{Rng, transition};
 use crate::score::Scale::{self, *};
 use crate::score::{Instrument, Placement, Pos};
 use crate::synth::DrumKind;
@@ -280,9 +280,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         rev_kick: 0.3,
         uplift: true,
         impact: (0.3, 0.2),
-        // ブレイクの入りのダウンリフターは使わない: 最後の山の前のブレイクを増やして (docs/genres/prog-house.md 11 章) FX のある
-        // 境界 (ドロップ → ブレイク・ブレイク → ビルド) が増え、FX なしの境界が控えめのジャンルの目安 (30〜40 %、`space_fx_targets`)
-        // を割った (27 %)
+        // ブレイクの入りのダウンリフターは共通の 6 割ではなく、`arranged` ([`downlift`]) で曲の 85 % に置く (ユーザーの回答 6 通目。
+        // docs/genres/prog-house.md 12 章)
         downlift: false,
         chimes: (0.3, 0.4),
     },
@@ -472,7 +471,42 @@ fn arranged(b: &mut Builder, p: &Plan) {
         }
     }
     build_kick(b, p);
+    downlift(b, p);
     bass_jumps(b, p);
+}
+
+/// ブレイクの入りのダウンリフター (ユーザーの回答 6 通目の 2。docs/genres/prog-house.md 12 章): 曲の 85 % で、ドロップから
+/// ブレイクへ入るすべての境界に、下がっていくノイズのスイープを 2 か 4 小節 (半々。憶測) 置く。
+/// FX の量の釣り合い (控えめのジャンルの FX なしの境界 30〜40 %、`space_fx_targets`): 同じ境界のインパクト (共通の変わり目の
+/// FX が 3 割で置く) は外し、ブレイク → ビルドの境界の吸い込み (リバースキック・クラップ・シンバル) も外す (ブレイクから
+/// ビルドへはプラックのフィルタの開きで続けてつなぐ。[`arranged`]。転調する境界は除く)
+fn downlift(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "proghouse-downlift");
+    let on = rng.chance(0.85);
+    let drop_at = |b: &mut Builder, tracks: &[&str], bar: u32| {
+        for t in b
+            .tracks
+            .iter_mut()
+            .filter(|t| tracks.contains(&t.name.as_str()))
+        {
+            t.clips
+                .retain(|pl| pl.param.is_some() || pl.at != Pos::bar(bar));
+        }
+    };
+    for (i, s) in p.secs.iter().enumerate().skip(1) {
+        match (p.secs[i - 1].part, s.part) {
+            (Part::Drop, Part::Break) if on => {
+                let beats = if rng.chance(0.5) { 8.0 } else { 16.0 };
+                drop_at(b, &["impact"], s.at);
+                transition::fx_at(b, transition::Fx::Downlift, s.at, beats);
+            }
+            // 転調するビルドの頭は吸い込みで知らせるので残す
+            (Part::Break, Part::Build) if !p.mods.iter().any(|m| m.bar == s.at) => {
+                drop_at(b, &["rev_kick", "rev_clap", "rev_crash"], s.at)
+            }
+            _ => {}
+        }
+    }
 }
 
 /// ブレイク明けのビルドのキック (ユーザーの回答 6 通目の 1。docs/genres/prog-house.md 12 章): 曲ごとに 6 割はキック無し

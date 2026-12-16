@@ -347,6 +347,7 @@ fn proghouse_answers() {
     let (mut theme, mut pluck) = (0, 0);
     let (mut valleys, mut kickless, mut mids) = (0, 0, 0);
     let (mut kick_none, mut kick_late, mut kick_bad) = (0, 0, vec![]);
+    let mut downlifts = 0;
     for seed in 1..=n as u64 {
         let s = generate(Genre::ProgHouse, seed, &Options::default());
         *scales.entry(format!("{:?}", s.key[0].scale)).or_default() += 1;
@@ -384,6 +385,36 @@ fn proghouse_answers() {
                 kickless += (brk && !mid.iter().any(|x| x.kind == K::Verse)) as u32;
             }
         }
+        // ブレイクの入りのダウンリフター (回答 6 通目の 2): ドロップ → ブレイクのすべての境界の頭に 2〜4 小節
+        {
+            use crate::score::SectionKind as K;
+            let dl: Vec<_> = s
+                .tracks
+                .iter()
+                .filter(|t| t.name == "downlift")
+                .flat_map(|t| &t.clips)
+                .filter(|pl| pl.param.is_none())
+                .map(|pl| (pl.at.bar, s.clips[&pl.clip].body_len()))
+                .collect();
+            let entries: Vec<u32> = s
+                .sections
+                .windows(2)
+                .filter(|w| w[0].kind == K::Drop && w[1].kind == K::Break)
+                .map(|w| w[1].at)
+                .collect();
+            let hit = entries
+                .iter()
+                .filter(|&&a| {
+                    dl.iter()
+                        .any(|&(b, len)| b == a && (8.0..=16.0).contains(&len))
+                })
+                .count();
+            if hit == entries.len() && hit > 0 {
+                downlifts += 1;
+            } else if hit > 0 {
+                kick_bad.push(format!("{seed}: ダウンリフター {hit} / {}", entries.len()));
+            }
+        }
         // ブレイク明けのビルドのキック (回答 6 通目の 1)
         match build_kick(&s) {
             Some(BuildKick::None) => kick_none += 1,
@@ -402,7 +433,7 @@ fn proghouse_answers() {
         "最後の山の前のキック抜きのブレイク {with} / {n} (小節数ごと {lens:?}、主題が鳴る {theme}・プラックが鳴る {pluck})、曲 {lo:.0}〜{hi:.0} 秒、旋法 {scales:?}、\
          ドロップで和音が変わる直前の小節 {ch}・うち最後のベースが 5 度以上跳ねる {jumps} ({:.0} %)、\
          ドロップの間の谷 {valleys} (うち途中 {mids})・キック抜きのブレイク {kickless}、\
-         ブレイク明けのビルドのキック: 無し {kick_none}・後半から {kick_late}",
+         ブレイク明けのビルドのキック: 無し {kick_none}・後半から {kick_late}、ブレイクの入りのダウンリフター {downlifts} 曲",
         100.0 * jumps as f64 / ch.max(1) as f64
     );
     let mut bad = vec![];
@@ -437,6 +468,10 @@ fn proghouse_answers() {
         bad.push(format!(
             "ビルドのキック 無し {kick_none}・後半から {kick_late} / {with} {kick_bad:?}"
         ));
+    }
+    // ダウンリフター: 8〜9 割の曲 (30 曲で 22〜29)
+    if !(22..=29).contains(&downlifts) {
+        bad.push(format!("ダウンリフター {downlifts} / {n}"));
     }
     if theme < with || pluck < with {
         bad.push(format!("ブレイクの主題 {theme}・プラック {pluck} / {with}"));
