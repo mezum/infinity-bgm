@@ -3,7 +3,8 @@
 //! ミニマルテクノ: 音数が極端に少ない。短いクリック / ブリップの 1〜2 小節のリフが、カットオフの遅い動きとステップ型 LFO・
 //! 1 音の抜き差しで少しずつ変わる (旋律らしい旋律は無い)。乾いた短いキック (キット `psy` の 8 分以内で切れるキック) と
 //! 細いハット、サブに近い短いベース、和音はほぼ無い (1 音か空虚 5 度のスタブを 1〜2 小節に 1〜3 発)。空間はディレイと
-//! リバーブの余韻で作り、パッド・アルペジオはドロップ・ヴァースに置かない (山と谷の編成の差が小さい)。
+//! リバーブの余韻で作り、パッド・アルペジオはドロップ・ヴァースに置かない (山と谷の編成の差が小さい)。ドロップの主役は主音だけの
+//! 1 小節のループ (`stab_loop`。主題は最後でないドロップでは後半から。docs/genres/minimal-techno.md 10 章)。
 //! 土台は peaktime.rs (漸進型の構成・`tracks` で全トラックを作る形) と detroit_techno.rs (主題の数値の型・ライドの型 `RIDES`)。
 
 use super::{
@@ -19,7 +20,7 @@ use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument, Score};
+use crate::score::{Follow, Instrument, Placement, Pos, Score};
 use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -542,6 +543,22 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             0.46 * super::peaktime::PERC_STAB_GAIN,
         ),
     };
+    // ドロップのループ (`stab_loop`、[`drop_loop`]): 主題と同じ音色の 1 小節の短いループ。付点 8 分のディレイで飛ばし (ループの
+    // 1 小節に 3/16 の食い違いが乗る)、リバーブは付けない (1 曲 7 本まで)。パッドを外したドロップの幅はスタブと同じくらい
+    b.track(
+        "stab_loop",
+        inst.clone(),
+        vol,
+        0.0,
+        vec![
+            presence(250.0),
+            sidechain(3.0, 3.0, 5.0, 150.0),
+            delay(dt, 0.45, 0.35, 400.0),
+            fx!(Width { amount: 1.6 }),
+        ],
+        (Follow::None, lo),
+    );
+
     // 余韻で空間を作る: 左右に跳ねるディレイと長めのリバーブ
     b.track(
         "lead",
@@ -705,6 +722,7 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
 /// リフのカットオフのゆっくりした動き (展開の主): ドロップは閉じ気味から開き、ヴァースは少し開いて戻らない程度、
 /// ほかのセクション (セットアップを含む) は固定。パーカッション・オープンハットを左右に振る (`Hooks::mixed`)
 fn mixed(b: &mut Builder, p: &Plan) {
+    drop_loop(b, p);
     // 打楽器を左右に少し振って広がりを作る (パッドを外したぶん。左右の釣り合いは保つ)
     for t in b.tracks.iter_mut() {
         match t.name.as_str() {
@@ -716,10 +734,74 @@ fn mixed(b: &mut Builder, p: &Plan) {
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
-            Part::Drop | Part::Riff => b.sweep("lead", "filter.cutoff", a, n, 1000.0, 2600.0),
+            Part::Drop | Part::Riff => {
+                b.sweep("lead", "filter.cutoff", a, n, 1000.0, 2600.0);
+                b.sweep("stab_loop", "filter.cutoff", a, n, 900.0, 2600.0);
+            }
             Part::Verse | Part::Build => b.sweep("lead", "filter.cutoff", a, n, 800.0, 1600.0),
             _ => b.hold("lead", "filter.cutoff", a, 1200.0),
         }
+    }
+}
+
+/// ドロップのループの型 (1 小節、16 分 16 個。度数は主音とオクターブだけ (どの和音の上でも半音でぶつからない)、1 小節に 3〜4 音の
+/// 短い音。拍の頭を避けてキックの間に置く)。tech-house のフック (2 小節に 4〜6 音、1・5・7・8 度) より短く少ない
+const LOOP: &[(&str, &str)] = &[
+    // 裏の 16 分 3 つ (1 拍目の 2 つ目・2 拍目の 4 つ目・4 拍目の 3 つ目)
+    ("mt_loop_a", ".:16 1 . . . . . 1 . . . . . . 8 ."),
+    // 3+3+... の食い (付点 8 分の間隔で 3 打 + 最後の裏)
+    ("mt_loop_b", ".:16 . . 1 . . 1 . . 8 . . . . 1 ."),
+    // 8 分の裏 2 つと 16 分の食い
+    ("mt_loop_c", ".:16 . 1 . . . . 1 . . 1 . . . 8 ."),
+    // 呼びかけ (前半 2 打) と答え (後半の高い 1 打)
+    ("mt_loop_d", ".:16 1 . 1 . . . . . . . . 8 . . ."),
+];
+
+/// ドロップのループ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1 小節の型 ([`LOOP`]) を主音から
+/// 繰り返す (トラック `stab_loop`。共通の旋律の検査の対象外)。最後のドロップ (と、そこへ続くダブルドロップ) 以外では、主題 (`lead`)
+/// を前半 8 小節から外して後半 8 小節で足し、オクターブ上の `lead2` は外す (ドロップの頭はループ・スタブ・リズムだけ。主題を丸ごと
+/// 外すと 2 山の曲で主旋律が足りない (`melody_quality`))。tech-house の `drop_hook` と同じ形。docs/genres/minimal-techno.md 10 章
+fn drop_loop(b: &mut Builder, p: &Plan) {
+    let (name, text) = *Rng::new(p.seed, "minimal-techno-loop").pick(LOOP);
+    let lp = b.notes(name, text);
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    // 主題を減らすドロップ: 最後でなく、すぐ後にドロップが続かないもの (ダブルドロップの前を外すと続けて作った主題の頭が浮く)
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect();
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["lead", "lead2"].contains(&t.name.as_str()))
+    {
+        let half = t.name == "lead";
+        t.clips.retain(|c| {
+            c.param.is_some()
+                || !bare
+                    .iter()
+                    .any(|&(a, e)| (a..if half { e.min(a + 8) } else { e }).contains(&c.at.bar))
+        });
+    }
+    for s in drops {
+        b.place(
+            "stab_loop",
+            Placement {
+                clip: lp.clone(),
+                at: Pos::bar(s.at),
+                loops: s.bars,
+                transpose: 0,
+                octave: p.lead_oct,
+                follow: Follow::None,
+                param: None,
+                ahead: 0.0,
+            },
+        );
     }
 }
 
@@ -762,14 +844,24 @@ fn finish(s: &mut Score, _: &Plan) {
 /// (少しずつ変わるのが決め手なので、テクノ系の既定 3〜5 割の上端)
 const STEP: StepDef = StepDef {
     share: 0.5,
-    parts: &[StepPart {
-        track: "lead",
-        rate: 0.25,
-        cutoff: 1.0,
-        reso: 0.15,
-        amp: 0.0,
-        drive: 0.0,
-    }],
+    parts: &[
+        StepPart {
+            track: "stab_loop",
+            rate: 0.25,
+            cutoff: 1.0,
+            reso: 0.15,
+            amp: 0.0,
+            drive: 0.0,
+        },
+        StepPart {
+            track: "lead",
+            rate: 0.25,
+            cutoff: 1.0,
+            reso: 0.15,
+            amp: 0.0,
+            drive: 0.0,
+        },
+    ],
 };
 
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 控えめの土台 (`SPACE_CALM`)
