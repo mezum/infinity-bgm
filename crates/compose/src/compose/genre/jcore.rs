@@ -58,6 +58,8 @@ pub(super) const DEF: GenreDef = GenreDef {
         },
         stair: 0.85,
         climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
+        // 4 小節ごとの句末の語尾のオクターブ跳躍・16 分の駆け上がり (8 小節に 1〜2 回。docs/genres/j-core.md 3 章、ユーザーの仕様)
+        flourish: 1.0,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
@@ -265,7 +267,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: Some(breakbeat),
         arranged: None,
-        mixed: None,
+        mixed: Some(break_arp),
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
@@ -817,6 +819,32 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
+    // ブレイクの後半からビルドの 16 分のピアノのアルペジオ (`break_arp` が置く): 鍵盤と同じ音色 (同じ系列で引く)、コードに付いて
+    // スケールの音だけで動く (単音の線なので `chord_scale`。melody_stays_in_scale)。リバーブは足さない (上限 7 本。ディレイだけ)
+    let (inst, gain) = pick_fm(p, "keys", KEYS);
+    b.track(
+        "keys_arp",
+        inst,
+        0.3 * gain,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 200.0,
+                mid2: -2.0,
+                mid2_freq: 600.0
+            }),
+            chorus(),
+            width(),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.25,
+                mix: 0.15,
+                lowcut: 400.0
+            }),
+        ],
+        (Follow::ChordScale, 0),
+    );
+
     // ロングトーン (ビルド): ストリングス / クワイア / グラスのパッド
     let (pre, gain) = *Rng::new(p.seed, "jcore-vox").pick(VOX);
     b.track(
@@ -920,7 +948,7 @@ fn kit(b: &mut Builder, p: &Plan) {
 
 /// ブレイクビーツ (`Hooks::rework`): 型の区間 (サビを除く) の 4 つ打ち (`four`) をシンコペーションのキックに替え、同じ小節に
 /// ブレイクのスネア (`brk`) を重ねる。サビ (ドロップ) はどの型でもキックを 4 つ打ちのまま、後半にブレイクのスネアと
-/// ライドを重ねる (後半の裏拍はクラップの代わりにブレイクのスネア) (docs/genres/j-core.md 2 章、ユーザーの仕様)。展開直前のリズム変化・フィルの小節 (`four` でない) はそのまま
+/// ライドを重ねる (クラップの裏打ちと閉じたハットは残す) (docs/genres/j-core.md 2・3 章、ユーザーの仕様)。展開直前のリズム変化・フィルの小節 (`four` でない) はそのまま
 fn breakbeat(b: &mut Builder, p: &Plan) {
     let (d, kick, snare) = drums(p);
     let on = |part: Part| match d {
@@ -944,13 +972,7 @@ fn breakbeat(b: &mut Builder, p: &Plan) {
         .filter(|s| s.part == Part::Drop)
         .map(|s| (s.at + s.bars / 2, s.end()))
         .collect();
-    // サビの後半の裏拍 (2・4 拍) はブレイクのスネアが、16 分の刻みはライドが打つので、クラップの裏打ち (`backbeat`) と閉じたハットを
-    // 抜く (オープンハットは残す)。層を足すだけだと後半だけが厚くなり、主旋律の山 (前半のことが多い) が最も厚いブロックで
-    // なくなる (共通の規則 climax_alignment)
-    cut(b, "clap", &late, |c| c == "backbeat");
-    cut(b, "hat", &late, |c| {
-        HAT8.contains(&c) || crate::compose::rhythm::HAT16.contains(&c)
-    });
+    // サビの後半はクラップの裏打ちと閉じたハットを残したまま、ブレイクのスネアとライドを重ねる (docs/genres/j-core.md 3 章)
     let mut put = vec![];
     let mut layer = vec![];
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "kick") {
@@ -985,43 +1007,33 @@ fn breakbeat(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// トラックの 1 小節の型 (`keep` が真の clip) の配置から、区間 (`spans`) に掛かる小節を抜く (配置を前後に分ける)
-fn cut(b: &mut Builder, track: &str, spans: &[(u32, u32)], keep: impl Fn(&str) -> bool) {
-    let one = |c: &str| {
-        b.clips
-            .get(c)
-            .is_some_and(|x| (x.body_len() - 4.0).abs() < 1e-9)
-    };
-    let Some(i) = b.tracks.iter().position(|t| t.name == track) else {
-        return;
-    };
-    let mut out = vec![];
-    for pl in std::mem::take(&mut b.tracks[i].clips) {
-        let (a, e) = (pl.at.bar, pl.at.bar + pl.loops);
-        let hit = spans.iter().find(|&&(x, y)| x < e && a < y);
-        match hit {
-            Some(&(x, y))
-                if pl.param.is_none() && pl.at.beat == 1.0 && keep(&pl.clip) && one(&pl.clip) =>
-            {
-                if a < x {
-                    let mut q = pl.clone();
-                    q.loops = x - a;
-                    out.push(q);
-                }
-                if y < e {
-                    let mut q = pl.clone();
-                    q.at.bar = y;
-                    q.loops = e - y;
-                    out.push(q);
-                }
-            }
-            _ => out.push(pl),
+/// ブレイクのピアノ (`Hooks::mixed`): 8 小節以上のブレイクは前半を主題のソロ (鍵盤)、後半を 16 分のピアノのアルペジオ (`keys_arp`) にし、
+/// 直後がビルドならビルドの間もアルペジオを続ける (docs/genres/j-core.md 3 章、ユーザーの仕様)。後半の主題の clip は抜く
+fn break_arp(b: &mut Builder, p: &Plan) {
+    for (i, s) in p.secs.iter().enumerate() {
+        if s.part != Part::Break || s.bars < 8 {
+            continue;
         }
+        let h = s.at + s.bars / 2;
+        let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys") else {
+            return;
+        };
+        // 主題の clip が後半の頭で切れていないブレイクはソロのまま
+        if !t.clips.iter().any(|c| c.at.bar == h) {
+            continue;
+        }
+        t.clips.retain(|c| !(h..s.end()).contains(&c.at.bar));
+        let e = match p.secs.get(i + 1) {
+            Some(n) if n.part == Part::Build && n.at == s.end() => n.end(),
+            _ => s.end(),
+        };
+        b.put("keys_arp", "jc_piano_arp", h, e - h);
     }
-    b.tracks[i].clips = out;
 }
 
 const PATTERNS: &[(&str, &str)] = &[
+    // ブレイクの後半のピアノのアルペジオ (16 分の上下)
+    ("jc_piano_arp", "1:16 3 5 8 5 3 1 3 5 8 5 3 1 3 5 8"),
     // サビの後半のライド (16 分。拍の頭を強く)
     (
         "jc_ride16",
