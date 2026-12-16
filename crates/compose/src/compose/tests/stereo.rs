@@ -135,7 +135,7 @@ fn holds_step_at_section_heads() {
     };
     let mut bad = vec![];
     let (mut drops, mut keys) = (0, 0);
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in [1, 2, 3] {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} {seed}");
@@ -211,6 +211,9 @@ fn holds_step_at_section_heads() {
             }
         }
     }
-    assert!(drops > 10 && keys > 0, "drops {drops}, keys {keys}");
+    // 全ジャンルを合わせた数の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!(drops > 10 && keys > 0, "drops {drops}, keys {keys}");
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

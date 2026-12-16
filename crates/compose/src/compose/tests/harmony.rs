@@ -14,7 +14,7 @@ fn harmony_variety_and_clashes() {
     let mut bad = vec![];
     let mut total = Clashes::default();
     let mut places: BTreeMap<u8, [usize; 5]> = BTreeMap::new();
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in SEEDS.iter().copied().chain(100..130) {
             let p = plan_for(g.def(), seed, &Options::default());
             for m in &p.mods {
@@ -72,16 +72,20 @@ fn harmony_variety_and_clashes() {
             p[0], p[1], p[2], p[3], p[4]
         );
     }
+    // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす
     let all_methods: BTreeSet<&str> = methods.values().flatten().copied().collect();
-    assert!(all_methods.len() >= 5, "{all_methods:?}");
-    for g in [Genre::Eurobeat, Genre::Chiptune] {
-        assert!(methods[&(g as u8)].len() >= 2, "{g:?}");
+    if all_heavy() {
+        assert!(all_methods.len() >= 5, "{all_methods:?}");
+        for g in [Genre::Eurobeat, Genre::Chiptune] {
+            assert!(methods[&(g as u8)].len() >= 2, "{g:?}");
+        }
     }
-    for g in GENRES {
+    for g in heavy_genres() {
         // テクノ・サイケデリックトランスは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする。
         // docs/genres.md「テクノ」) ので、彩りは場所で決める sus / dim だけ
-        // サイケデリックトランスも同じ (1 和音の持続)
-        let min = if matches!(g, Genre::PeakTime | Genre::Psytrance) {
+        // サイケデリックトランスも同じ (1 和音の持続)。フレンチハウスはサンプルのループの和音を曲中繰り返す (サビの素材に
+        // 彩りを入れない。docs/genres/french-house.md 10.6) ので、彩りはビルドの上昇の進行だけ
+        let min = if matches!(g, Genre::PeakTime | Genre::Psytrance | Genre::FrenchHouse) {
             1
         } else {
             3
@@ -93,8 +97,10 @@ fn harmony_variety_and_clashes() {
         );
     }
     let kinds: BTreeSet<&str> = colors.values().flat_map(|c| c.keys().copied()).collect();
-    assert!(kinds.len() >= harmony::COLORS.len() - 1, "{kinds:?}");
-    assert!(total.rate() < 0.03 && total.colored_rate() < total.rate() * 2.0 + 0.02);
+    if all_heavy() {
+        assert!(kinds.len() >= harmony::COLORS.len() - 1, "{kinds:?}");
+        assert!(total.rate() < 0.03 && total.colored_rate() < total.rate() * 2.0 + 0.02);
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -106,7 +112,7 @@ fn dim_and_sus_places() {
     let mut bad = vec![];
     let (mut no_dim_all, mut no_sus_all, mut total) = (0, 0, 0);
     let (mut chords, mut chromatic) = (0, 0);
-    for g in GENRES {
+    for g in heavy_genres() {
         let mut no_dim = 0;
         let n = 40;
         for seed in 1..=n {
@@ -137,12 +143,15 @@ fn dim_and_sus_places() {
         "dim の無い曲 {no_dim_all}/{total}、sus の無い曲 {no_sus_all}/{total}、非ダイアトニック {:.3}",
         chromatic as f64 / chords as f64
     );
-    assert!(
-        no_dim_all * 100 >= total * 85,
-        "dim の無い曲 {no_dim_all}/{total}"
-    );
-    assert!(no_sus_all * 2 >= total, "sus の無い曲 {no_sus_all}/{total}");
-    assert!(chromatic as f64 / chords as f64 <= 0.12);
+    // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() {
+        assert!(
+            no_dim_all * 100 >= total * 85,
+            "dim の無い曲 {no_dim_all}/{total}"
+        );
+        assert!(no_sus_all * 2 >= total, "sus の無い曲 {no_sus_all}/{total}");
+        assert!(chromatic as f64 / chords as f64 <= 0.12);
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -678,7 +687,7 @@ pub(super) fn observe_builds(g: Genre, seed: u64) -> Vec<BuildObs> {
 #[test]
 fn build_progressions() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         // グルーヴ型はビルドを使わない。漸進型はビルドが最後の山の前の 1 回だけなので、曲数を増やして同じ数ほど見る
         let seeds = match g.def().form.shape {
             form::Shape::Groove => continue,
@@ -753,7 +762,7 @@ fn build_progressions() {
 /// 曲ごとの dim / sus (全ジャンル × SPICE_SEEDS (既定 60) シード)
 pub(super) fn spice_songs(n: u64) -> Vec<(Genre, Vec<Vec<stats::Spice>>)> {
     std::thread::scope(|sc| {
-        let hs: Vec<_> = GENRES
+        let hs: Vec<_> = heavy_genres()
             .iter()
             .map(|&g| {
                 crate::test_jobs::spawn(sc, move || {
@@ -820,7 +829,8 @@ fn spice_rules() {
         zero_all += zero;
         total += n;
     }
-    if zero_all * 2 < total {
+    // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy() && zero_all * 2 < total {
         bad.push(format!("dim も sus も無い曲 {zero_all}/{total}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -833,7 +843,7 @@ fn spice_rules() {
 /// 1 曲のベース音の並び (`stats::bass_line`)。セットアップ (和声楽器・コードの無い区間) は除く
 pub(super) fn bass_songs(n: u64) -> Vec<(Genre, Vec<Vec<stats::BassNote>>)> {
     std::thread::scope(|sc| {
-        let hs: Vec<_> = GENRES
+        let hs: Vec<_> = heavy_genres()
             .iter()
             .map(|&g| {
                 crate::test_jobs::spawn(sc, move || {
@@ -968,9 +978,12 @@ fn inversions_smooth_the_bass() {
         per_song.insert(g as u8, per);
     }
     let p = |g: Genre| per_song[&(g as u8)];
-    if !(p(Genre::Eurobeat).min(p(Genre::Chiptune)) > p(Genre::PianoHouse).max(p(Genre::Uplifting))
-        && p(Genre::PianoHouse).min(p(Genre::Uplifting)) > p(Genre::Bigroom)
-        && p(Genre::Bigroom) <= 0.5)
+    // ジャンルどうしを比べる判定は、IBGM_GENRES で絞ったときは飛ばす
+    if all_heavy()
+        && !(p(Genre::Eurobeat).min(p(Genre::Chiptune))
+            > p(Genre::PianoHouse).max(p(Genre::Uplifting))
+            && p(Genre::PianoHouse).min(p(Genre::Uplifting)) > p(Genre::Bigroom)
+            && p(Genre::Bigroom) <= 0.5)
     {
         bad.push(format!("ジャンルごとの量: {per_song:?}"));
     }
@@ -1007,7 +1020,7 @@ pub(super) fn voice_moves(s: &Score, track: &str) -> Vec<(f64, i32, f64)> {
 #[test]
 fn chord_parts_move_smoothly() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         let (mut sum, mut k, mut max) = (0, 0, 0);
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());

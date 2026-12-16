@@ -141,7 +141,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             ("cliche", 0.1),
         ],
         inversion: None,
-        hook_colors: 0.25,
+        // サビの素材 (ドロップ・ヴァース・ブレイクのループ) に彩りを入れない (ループの和音を崩さない)。彩りはビルドの上昇の進行だけ。
+        // テクノと同じく彩りの種類の検査 (`harmony_variety_and_clashes`) の下限を 1 にした (docs/genres/french-house.md 10.6)
+        hook_colors: 0.0,
         lift: Lift::Never,
         lift_semis: &[1, 2],
         lift_m3: false,
@@ -152,18 +154,19 @@ pub(super) const DEF: GenreDef = GenreDef {
         sus_seven: false,
     },
     progs: ProgDef {
-        // 7 度の 2 小節のループ (i7–iv7・i7–VII・iv7–i7)。短調・ドリアでは 6 (ドリアで減三和音) を使わない
+        // 7 度の 2 小節のループ (i7–iv7・i7–VII・iv7–i7)。短調・ドリアでは 6 (ドリアで減三和音) を使わない。
+        // 答えも問いと同じ (サンプルのループは曲中同じ和音を繰り返す。docs/genres/french-house.md 10.3)
         minor: &[
-            ("1(7) | 4(7) | 1(7) | 4(7)", "1(7) | 4(7) | 1(7) | 7"),
-            ("1(7) | 7 | 1(7) | 7", "1(7) | 7 | 4(7) | 7"),
-            ("4(7) | 1(7) | 4(7) | 1(7)", "4(7) | 1(7) | 7 | 1(7)"),
+            ("1(7) | 4(7) | 1(7) | 4(7)", "1(7) | 4(7) | 1(7) | 4(7)"),
+            ("1(7) | 7 | 1(7) | 7", "1(7) | 7 | 1(7) | 7"),
+            ("4(7) | 1(7) | 4(7) | 1(7)", "4(7) | 1(7) | 4(7) | 1(7)"),
         ],
-        // 長調: ii7–V・Imaj7–IVmaj7・vi7–ii7 のループ
+        // 長調: ii7–V・Imaj7–IVmaj7・vi7–ii7・IVmaj7–iii7 のループ
         major: &[
-            ("2(7) | 5 | 2(7) | 5", "2(7) | 5 | 1(7) | 1(7)"),
-            ("1(7) | 4(7) | 1(7) | 4(7)", "1(7) | 4(7) | 2(7) | 5"),
-            ("6(7) | 2(7) | 6(7) | 2(7)", "6(7) | 2(7) | 5 | 1(7)"),
-            ("4(7) | 3(7) | 4(7) | 3(7)", "4(7) | 3(7) | 2(7) | 1(7)"),
+            ("2(7) | 5 | 2(7) | 5", "2(7) | 5 | 2(7) | 5"),
+            ("1(7) | 4(7) | 1(7) | 4(7)", "1(7) | 4(7) | 1(7) | 4(7)"),
+            ("6(7) | 2(7) | 6(7) | 2(7)", "6(7) | 2(7) | 6(7) | 2(7)"),
+            ("4(7) | 3(7) | 4(7) | 3(7)", "4(7) | 3(7) | 4(7) | 3(7)"),
         ],
         phrygian: None,
         mixolydian: None,
@@ -212,7 +215,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             backbeat: Backbeat::Clap,
             hat_tone: 0.65,
             hat_vol: 0.22,
-            hat_lp: 11000.0,
+            // 11000 → 0 (ローパスなし。nudisco と同じ): ループを 2 小節の繰り返しにして 4〜22 kHz が −16.0 dB に下がった
+            // (`master_highs` の下限 −15.9)。909 の 16 分のハット [FH5] の高域を戻す。docs/genres/french-house.md 10.6
+            hat_lp: 0.0,
             ohat_vol: 0.22,
             notch: false,
         },
@@ -383,7 +388,63 @@ fn arranged(b: &mut Builder, p: &Plan) {
 /// ミックスの後 (`Hooks::mixed`): ループ全体のローパスの掃引 (共通の部品)。
 /// (フェイザーの mix はオートメーションにしない: チェーンの型 (`sound::chains::force`) が揺れ物を差し替えると対象が無くなる)
 fn mixed(b: &mut Builder, p: &Plan) {
+    late_theme(b, p);
     filter_loop::apply(b, p, LOOP, curve);
+    // 打楽器もループと一緒に閉じる (グループのフィルタ。docs/genres/french-house.md 10.3)
+    for &(name, _) in DRUMS {
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == name) {
+            t.fx.insert(0, filter_loop::lowpass(OPEN, 0.0));
+        }
+    }
+    filter_loop::apply(b, p, DRUMS, drum_curve);
+}
+
+/// ループと一緒にローパスを通す打楽器と、カットオフの下限 (ハットの 500 Hz の低域カットの上に高域の擦れを残す)。
+/// キック (ポンプの源・低域) とスネア (別のフィルタを持つ) は通さない
+const DRUMS: &[(&str, f32)] = &[
+    ("clap", 1200.0),
+    ("hat", 1200.0),
+    ("ohat", 1200.0),
+    ("perc", 1200.0),
+    ("shaker", 1200.0),
+];
+
+/// 打楽器のカットオフ: イントロ・ブレイク・落ちサビ・アウトロだけループと同じ掃引 (下限で切り上げ)。
+/// ほか (セットアップの DJ 用の素材・ヴァース・ビルド・ドロップ) は開いたまま
+fn drum_curve(s: &Sec) -> (f32, f32) {
+    match s.part {
+        Part::Break | Part::Quiet => curve(s),
+        _ => (OPEN, OPEN),
+    }
+}
+
+/// ドロップの主役はループ (`Hooks::mixed`): 最後のドロップ (と、そこへ続くダブルドロップ) 以外では、主題 (`lead`) を前半 8 小節から
+/// 外して後半 8 小節で足し、オクターブ上の `lead2` は外す (ドロップの頭はループのチョップ・ギター・ベース・ストリングスだけ)。
+/// tech-house・minimal-techno と同じ規則 (主題を丸ごと外すと 2 山の曲で主旋律が足りない (`melody_quality`))
+fn late_theme(b: &mut Builder, p: &Plan) {
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect();
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["lead", "lead2"].contains(&t.name.as_str()))
+    {
+        let half = t.name == "lead";
+        t.clips.retain(|c| {
+            c.param.is_some()
+                || !bare
+                    .iter()
+                    .any(|&(a, e)| (a..if half { e.min(a + 8) } else { e }).contains(&c.at.bar))
+        });
+    }
 }
 
 /// ループのトラックの質感: フェイザー (8 拍周期) → 軽いビットクラッシュ (サンプル風)

@@ -87,8 +87,9 @@ pub(crate) fn minimal_mean(g: Genre, n: u64) -> Minimal {
 }
 
 /// ミニマルテクノの形 (20 曲、docs/genres/minimal-techno.md): 124〜130 BPM、2:00〜5:00、転調しない、同じ seed で同じ譜面、
-/// 和音の 1 発の音の数の平均は 2.1 以下 (1 音・空虚 5 度。sus などで 3 音になる和音が少しある)。同じ seed の peaktime・detroit-techno・tech-house と比べて (20 曲の平均): ドロップで鳴るトラックの数・
-/// 1 小節あたりの発音数・和音の音の数・山と谷の編成の差がどれよりも小さい
+/// 和音の 1 発の音の数の平均は 2.1 以下 (1 音・空虚 5 度。sus などで 3 音になる和音が少しある)。同じ seed の peaktime・tech-house と比べて (20 曲の平均): ドロップで鳴るトラックの数・
+/// 1 小節あたりの発音数・和音の音の数・山と谷の編成の差がどれよりも小さい。detroit-techno はドロップの頭で主題を休ませるようになり
+/// (docs/genres/detroit-techno.md 10 章) トラックの数の差が 1 を切るので、ここでは比べない (要素の数は `minimal_techno_source` で比べる)
 #[test]
 fn minimal_techno_shape() {
     let mut bad = vec![];
@@ -116,7 +117,7 @@ fn minimal_techno_shape() {
     }
     let me = minimal_mean(Genre::MinimalTechno, n);
     println!("minimal-techno {me:?} (山と谷の差 {:.2})", me.rise());
-    for g in [Genre::PeakTime, Genre::DetroitTechno, Genre::TechHouse] {
+    for g in [Genre::PeakTime, Genre::TechHouse] {
         let o = minimal_mean(g, n);
         println!("{} {o:?} (山と谷の差 {:.2})", g.def().id, o.rise());
         if me.drop_tracks >= o.drop_tracks - 1.0
@@ -132,41 +133,41 @@ fn minimal_techno_shape() {
 
 /// 本場との照合の指標 (docs/genres/minimal-techno.md 10 章。1 曲の値、ドロップはフェイクを除く)
 #[derive(Debug, Default, Clone, Copy)]
-struct Src {
+pub(crate) struct Src {
     /// ドロップの数と、そのうち前半 8 小節に主題 (lead) が小節あたり 0.5 音以下のもの
-    drops: f64,
-    no_lead: f64,
+    pub(crate) drops: f64,
+    pub(crate) no_lead: f64,
     /// ドロップの上モノの主役 (ループ `stab_loop`、無ければ主題 `lead`) の音数 / 小節、音程の種類、繰り返しの長さ (小節)
-    lead_npb: f64,
-    lead_pcs: f64,
-    lead_loop: f64,
+    pub(crate) lead_npb: f64,
+    pub(crate) lead_pcs: f64,
+    pub(crate) lead_loop: f64,
     /// ドロップで鳴るトラックの数 / 小節、全トラックの発音 / 小節
-    tracks: f64,
-    hits: f64,
+    pub(crate) tracks: f64,
+    pub(crate) hits: f64,
     /// ドロップのベースの音数 / 小節、1 小節の音程の種類、繰り返しの長さ、キックと同じ拍・8 分の裏の割合
-    bass_npb: f64,
-    bass_pcs_bar: f64,
-    bass_loop: f64,
-    bass_on_kick: f64,
-    bass_off8: f64,
+    pub(crate) bass_npb: f64,
+    pub(crate) bass_pcs_bar: f64,
+    pub(crate) bass_loop: f64,
+    pub(crate) bass_on_kick: f64,
+    pub(crate) bass_off8: f64,
     /// ドロップのハット / クラップ / パーカッション / スタブの発音 / 小節、裏のオープンハットの小節の割合
-    hat: f64,
-    clap: f64,
-    perc: f64,
-    stabs: f64,
-    ohat: f64,
+    pub(crate) hat: f64,
+    pub(crate) clap: f64,
+    pub(crate) perc: f64,
+    pub(crate) stabs: f64,
+    pub(crate) ohat: f64,
     /// 最初のドロップまで (小節)、ブレイクの数・小節、最長の山、アウトロ、曲 (秒)、フィルタのオートメーション / 8 小節
-    intro: f64,
-    breaks: f64,
-    break_bars: f64,
-    peak_len: f64,
-    outro: f64,
-    secs: f64,
-    filt: f64,
+    pub(crate) intro: f64,
+    pub(crate) breaks: f64,
+    pub(crate) break_bars: f64,
+    pub(crate) peak_len: f64,
+    pub(crate) outro: f64,
+    pub(crate) secs: f64,
+    pub(crate) filt: f64,
 }
 
 /// 16 分の格子で (位置, 高さ) が p 小節ずらして重なる最小の p (1・2・4・8。無ければ区間の長さ。tech_house.rs と同じ)
-fn loop_len(ev: &[&stats::Ev], a: f64, bars: u32) -> f64 {
+pub(crate) fn loop_len(ev: &[&stats::Ev], a: f64, bars: u32) -> f64 {
     let set: BTreeSet<(i64, i32)> = ev
         .iter()
         .map(|v| (((v.beat - a) * 4.0).round() as i64, v.midi))
@@ -343,7 +344,7 @@ fn src_metrics(s: &Score) -> Src {
 }
 
 /// 30 曲の平均と旋法の分布
-fn src_mean(g: Genre, n: u64) -> (Src, std::collections::BTreeMap<String, u32>) {
+pub(crate) fn src_mean(g: Genre, n: u64) -> (Src, std::collections::BTreeMap<String, u32>) {
     let mut m = Src::default();
     let mut scales = std::collections::BTreeMap::new();
     let f = n as f64;
@@ -433,10 +434,11 @@ fn minimal_techno_source() {
     let (t, th, others) = (sums[0], sums[1], &sums[2..]);
     let all = |f: &dyn Fn(&Src) -> bool| others.iter().all(f);
     let checks = [
-        // ドロップはループで始める: 4 割以上のドロップで前半 8 小節に主題が無い (detroit-techno・deep-house・peak-time は主題が頭から)
+        // ドロップはループで始める: 4 割以上のドロップで前半 8 小節に主題が無い (deep-house・peak-time は主題が頭から。detroit-techno は
+        // 和音のリフで始めるドロップがあるので比べない: docs/genres/detroit-techno.md 10 章)
         (
             "前半に主題の無いドロップ",
-            t.no_lead / t.drops >= 0.4 && all(&|o| o.no_lead / o.drops < 0.2),
+            t.no_lead / t.drops >= 0.4 && others[1..].iter().all(|o| o.no_lead / o.drops < 0.2),
         ),
         // ドロップの主役は主音 (とオクターブ) だけ: tech-house のフック (1・5・7・8 度) より少なく、ほかの主題 (5〜7 種) の 1/3 以下
         (

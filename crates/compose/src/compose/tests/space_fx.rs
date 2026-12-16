@@ -2,6 +2,7 @@
 //! FX の型の偏り (一番多い型の割合)。空いている境界の FX (`transition::space`) を入れたジャンルは目標の範囲に入り、
 //! 入れていないジャンルは値を持たない (ダイジェストで出力不変を見る)
 
+use super::common::heavy_genres;
 use crate::compose::*;
 use crate::score::{Score, SectionKind};
 use std::collections::BTreeMap;
@@ -164,7 +165,7 @@ fn space_fx_report() {
 #[test]
 fn space_fx_targets() {
     let rows: Vec<_> = std::thread::scope(|sc| {
-        let hs: Vec<_> = GENRES
+        let hs: Vec<_> = heavy_genres()
             .iter()
             .filter(|g| CALM.contains(&g.name()) || BUSY.contains(&g.name()))
             .map(|&g| crate::test_jobs::spawn(sc, move || (g, summary(g, 1..=20))))
