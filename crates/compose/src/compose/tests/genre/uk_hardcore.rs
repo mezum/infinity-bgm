@@ -623,6 +623,11 @@ fn uk_hardcore_spec() {
     if !(0.2..=0.35).contains(&(piano as f64 / n as f64)) || piano_pad != piano {
         bad.push(format!("(4) ピアノ {piano} / {n}、パッドと {piano_pad}"));
     }
+    // (5) ブレイクは 16 小節まで、平均は 8〜16 小節の定番の中で長め (前のまま 14.6)
+    let brk_mean = brk_bars as f64 / brks.max(1) as f64;
+    if brk_max > 16 || !(12.0..=16.0).contains(&brk_mean) {
+        bad.push(format!("(5) ブレイク: 平均 {brk_mean:.1}、最長 {brk_max}"));
+    }
     // (3) 8 小節目は次の句へのフィル・折り返し (4 拍目に発音) が 5 割以上、16 小節目は主音の解決が 7 割以上でフィルは 3 割以下、
     // 終わり方 (主音・フィル・上行) が違う組が 8 割以上
     let r = |x: u32| x as f64 / u;
