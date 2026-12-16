@@ -371,3 +371,13 @@ euphoric (hardstyle) との制作上の差 (「BPM だけの違いになるこ�
   解説が多い) で決着した。
 - 検査: ブレイクは 16 小節まで (`uk_hardcore_shape` も見る)、平均 12〜16 小節。
 
+
+### 12.7 音量・共通の検査 (直した後)
+
+- 描画 (`IBGM_GENRES=uk-hardcore ... tests::render`、LAN のコンテナ、40 本すべて通る): `uk_hardcore_loudness` (seed 1〜12) RMS
+  -15.51〜-14.77 dBFS、peak -1.00 dBFS、モノラル化 -0.32〜-0.47 dB、ばらつき 0.74 dB (前は 0.78 dB。`master_volume` 1.12 は変えていない)。
+  ピアノの鍵盤の音量 (エレピ 0.24・ベル 0.18) は推定で、曲ごとのばらつきは広がっていない。
+- 作曲だけの全テスト: `gabber_source` の「裏拍のベース」だけ落ちる。gabber の検査が **uk-hardcore のリバースベース風 0.3 以上**を前提に
+  していて (gabber は 0.12 以下・rawstyle と uk は 0.3 以上)、12.2 のユーザーの仕様 (uk は 1〜2 割) とぶつかる。gabber のファイルは
+  別の担当の範囲なので触っていない (統括への報告に書いた)。
+- `hardcore_eras_apart` (happy-hardcore・breakbeat-hardcore との区別) は通る。
