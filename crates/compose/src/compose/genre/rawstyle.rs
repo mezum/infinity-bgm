@@ -907,12 +907,20 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         }
     }
     step::apply(&mut sc, &mut Rng::new(p.seed, "step:screech"), 0.9, 0.1);
-    // クライマックスなしの曲は広い lead2・アルペジオがドロップに無いので、スクリーチのユニゾンを左右に広げきる
-    // (下の Width と合わせて。共通の検査 `stereo_width_and_mono` の S/M)
+    // クライマックスなしの曲は広い lead2・アルペジオがドロップに無いので、スクリーチを広げる (共通の検査 `stereo_width_and_mono`
+    // の S/M)。ユーザーの仕様 (docs/genres/rawstyle.md 12 章): 芯は中央寄りに置き、広がりはディレイでも作る。帯域で分ける幅の
+    // 仕組みは無いので、ユニゾンの広がり・Width は控えめにし (前は 1.0・2.3 で左右いっぱい)、低域を切った (lowcut 500 Hz)
+    // 左右に跳ねるディレイを深めて中高域の広がりを足す (リバーブは 1 曲 7 本の上限に達している)
     let no_climax = raw_form(p) == RawForm::NoClimax;
     if no_climax {
-        sc.spread = 1.0;
+        sc.spread = 0.8;
     }
+    // (ディレイの mix・feedback, Width)
+    let (dmix, dfb, width) = if no_climax {
+        (0.5, 0.5, 2.0)
+    } else {
+        (0.28, 0.4, 1.6)
+    };
     b.track(
         "screech",
         Instrument::Synth(sc),
@@ -931,13 +939,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             // (掛け合いで空いた拍にディレイの返りが左右に残る。ユーザーの仕様 6 のディレイの掛かり方)
             fx!(Delay {
                 time: 0.75,
-                feedback: 0.4,
-                mix: 0.28,
+                feedback: dfb,
+                mix: dmix,
                 lowcut: 500.0
             }),
-            fx!(Width {
-                amount: if no_climax { 2.3 } else { 1.6 }
-            }),
+            fx!(Width { amount: width }),
         ],
         (Follow::Root, lo),
     );

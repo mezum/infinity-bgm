@@ -117,6 +117,22 @@ fn rawstyle_shape() {
         // (4 つ打ちでない小節) が主役
         if drops.iter().all(|d| !on(&s, "lead", d)) {
             no_climax += 1;
+            // スクリーチの定位 (ユーザーの回答 2 通目。docs/genres/rawstyle.md 12 章): 芯は中央寄り (ユニゾンの広がり 1 未満・
+            // Width 2 以下)、広がりは低域を切ったディレイで足す (mix 0.4 以上・lowcut 400 Hz 以上)
+            let t = s.tracks.iter().find(|t| t.name == "screech").unwrap();
+            let spread = match &t.inst {
+                crate::score::Instrument::Synth(x) => x.spread,
+                _ => 0.0,
+            };
+            let ok = spread < 1.0
+                && t.fx.iter().all(|f| match f {
+                    crate::fx::FxSpec::Width(w) => w.amount <= 2.0,
+                    crate::fx::FxSpec::Delay(d) => d.mix >= 0.4 && d.lowcut >= 400.0,
+                    _ => true,
+                });
+            if !ok {
+                bad.push(format!("{seed}: クライマックスなしのスクリーチの広げ方"));
+            }
             for d in &drops {
                 let fill = kick.clips.iter().any(|c| {
                     c.param.is_none()
