@@ -2,7 +2,8 @@
 //!
 //! 150 BPM 前後。主役はキック: キット `hard` (大きく掃引して長い音程の尾を残す、強く歪ませたキック) を主音に合わせ、
 //! トラックでハードクリップ (`hardclip`、非対称) と中域の持ち上げを掛ける ([`mixed`])。ベースはキックの後の拍の裏を
-//! 膨らんで切れるリバースベース (`bass_rev*`)。構成はダンス系の文法で、ヴァースを「キックとリバースベースだけの
+//! 膨らんで切れるリバースベース (`bass_rev*`) で、ミッドイントロ (ヴァース) などだけ。ドロップはベースを抜き、尾を伸ばした
+//! キックだけで低域を埋める ([`finish`]・[`drop_decay`]。docs/genres/euphoric.md 11 章)。構成はダンス系の文法で、ヴァースを「キックとリバースベースだけの
 //! ミッドイントロ」、ブレイクを静かな主題、ドロップを supersaw の主題とコードの「クライマックス」にする。
 //! クライマックスは 4 小節ごとに 2 小節目の終わりを 3 連の 8 分、4 小節目の終わりを 8 分のキックのフィルにする ([`rework`])。
 //! 最後の山のドロップは全トラックを 8 分 3 連の格子に乗せる (`climax_grid`、grid.rs)
@@ -18,8 +19,8 @@ use crate::compose::sound::{adsr, duck, fx, rave_orch, sidechain, synth};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
-use crate::score::Follow;
 use crate::score::Scale::{self, *};
+use crate::score::{Follow, Score};
 use crate::synth::{DrumKind, DrumKit, Preset};
 
 pub(super) const DEF: GenreDef = GenreDef {
@@ -270,7 +271,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         rework: Some(rework),
         arranged: None,
         mixed: Some(mixed),
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: None,
@@ -313,6 +314,35 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }));
 }
 
+/// ドロップ (フェイクを除く) はリバースベースを抜き、低域をキックの長い尾 ([`drop_decay`]) だけにする (`Hooks::finish`。
+/// ユーザーの仕様 4: リバースベースはミッドイントロだけで使う。docs/genres/euphoric.md 11 章)。強弱の後で抜く (強弱の乱数の
+/// 引き方を変えず、ほかのパートの譜面を変えない)
+fn finish(s: &mut Score, p: &Plan) {
+    let drops = real_drops(p);
+    if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "bass") {
+        t.clips.retain(|c| {
+            c.param.is_some() || !drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
+}
+
+/// 本当のドロップ (フェイクを除く) の (開始小節, 終わりの次の小節)
+fn real_drops(p: &Plan) -> Vec<(u32, u32)> {
+    p.secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .map(|s| (s.at, s.end()))
+        .collect()
+}
+
+/// ドロップのキックの減衰の倍率 (曲ごとの減衰に掛ける。ほかのセクションは曲ごとの値のまま)。尾がベースを兼ねるので、
+/// 低域 (120 Hz 未満) が -20 dB に落ちるまで (キットのままで 195 ms = 150 BPM の 1 拍の 0.49) を 1 拍の 9 割前後まで
+/// 伸ばし、次のキックまで低域を途切れさせない (`euphoric_kick_tail`。docs/genres/euphoric.md 11 章)。テンポに反比例。
+/// アタック・歪みの性格 (キット・ハードクリップ) は変えない
+pub(crate) fn drop_decay(bpm: f64) -> f32 {
+    (1.75 * 150.0 / bpm * 100.0).round() as f32 / 100.0
+}
+
 /// キット hard のキックの尾の終点 (50 Hz。MIDI)
 const KIT_END: f32 = 31.35;
 
@@ -325,8 +355,21 @@ fn kick_tune(midi: i32) -> f32 {
 /// コードが変わる拍で動かす (尾がベースを兼ねてコード進行をなぞる。docs/genres/euphoric.md 10 章)。4 小節ごとに
 /// 1 つのオートメーション。ほかのセクションはその時のキーの主音
 fn kick_pitch(b: &mut Builder, p: &Plan) {
+    // 曲ごとの揺らぎ込みの減衰 (ドロップはその倍率。ほかのセクションはそのまま)
+    let base = b
+        .tracks
+        .iter()
+        .find(|t| t.name == "kick")
+        .and_then(|t| match &t.inst {
+            crate::score::Instrument::Drum(d) => Some(d.decay),
+            _ => None,
+        })
+        .unwrap_or(1.0);
+    let long = (base * drop_decay(p.bpm) * 100.0).round() / 100.0;
     for s in &p.secs {
-        if s.part != Part::Drop || s.var == crate::compose::form::Var::Fake {
+        let real = s.part == Part::Drop && s.var != crate::compose::form::Var::Fake;
+        b.hold("kick", "decay", s.at, if real { long } else { base });
+        if !real {
             b.hold("kick", "tune", s.at, kick_tune(p.root + p.key_off(s.at)));
             continue;
         }
@@ -471,7 +514,9 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             }),
             hall(0.3),
             duck("kick", 0.6, 0.6),
-            fx!(Width { amount: 1.3 }),
+            // 1.3 → 2.0 (pad2 は 1.6 → 2.2): ドロップの低域をキックの長い尾 (中央) だけにしたら全体の広がり (S/M) が
+            // 下がった (共通の検査 `stereo_width_and_mono`。docs/genres/euphoric.md 11 章)
+            fx!(Width { amount: 2.0 }),
         ],
         (Follow::ChordNear, 0),
     );
@@ -489,7 +534,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 high_freq: 9000.0
             }),
             duck("kick", 0.4, 0.6),
-            fx!(Width { amount: 1.6 }),
+            fx!(Width { amount: 2.2 }),
         ],
         (Follow::ChordNear, 1),
     );

@@ -1034,6 +1034,10 @@ fn setup_bass_leads_into_next() {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} {seed}");
             let next = &s.sections[1];
+            // ドロップの低域がキックの尾だけのジャンルは、setup から直接ドロップへ入る曲を見ない (`KICK_BASS`)
+            if KICK_BASS.contains(&g) && next.kind == SectionKind::Drop {
+                continue;
+            }
             let e = (next.at - 1) as f64 * 4.0;
             let name = if g == Genre::Chiptune { "tri" } else { "bass" };
             let t = s.tracks.iter().find(|t| t.name == name).unwrap();

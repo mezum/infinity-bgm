@@ -12,8 +12,8 @@ pub(super) const LIMITS: Limits = Limits {
 };
 
 /// ハードスタイルらしい音と形 (20 曲、docs/genres.md「ハードスタイル」): 147〜153 BPM、2:00〜5:00、セットアップ 8 小節と
-/// 8 小節単位のセクション。キックのトラックはキット hard でハードクリップを通る。ドロップ (クライマックス) のベースは
-/// リバースベース (`bass_rev*`) でキックの拍 (16 分の 0・4・8・12) に音が無く、4 小節ごとに 2 小節目の終わりが 3 連の 8 分・
+/// 8 小節単位のセクション。キックのトラックはキット hard でハードクリップを通る。ドロップ (クライマックス) にベースは無く
+/// (低域はキックの尾。docs/genres/euphoric.md 11 章)、ヴァース (ミッドイントロ) のベースはリバースベース (`bass_rev*`)。ドロップは 4 小節ごとに 2 小節目の終わりが 3 連の 8 分・
 /// 4 小節目の終わりが 8 分のキックのフィル。ブレイクがある曲が 8 割以上。キット hard のキックは尾が長い (-20 dB まで
 /// 250 ms 以上 = 150 BPM の 4 分の 6 割) が 1 拍 (400 ms) の中で切れる
 #[test]
@@ -49,21 +49,20 @@ fn euphoric_shape() {
         eight += kick.clips.iter().filter(|c| c.clip == "hs_kick_8").count();
         let real = |x: &crate::score::Section| x.kind == K::Drop && !x.name.contains("fake");
         let (bass, _) = beat_hist_where(&s, "bass", real);
-        if [0, 4, 8, 12].iter().any(|b| bass.contains_key(b)) {
-            bad.push(format!(
-                "{seed}: ドロップのベースがキックの拍にある {bass:?}"
-            ));
+        if !bass.is_empty() {
+            bad.push(format!("{seed}: ドロップにベースがある {bass:?}"));
         }
+        let verse = |x: &crate::score::Section| x.kind == K::Verse;
         for c in s
             .tracks
             .iter()
             .filter(|t| t.name == "bass")
             .flat_map(|t| &t.clips)
-            .filter(|c| c.param.is_none())
-            .filter(|c| s.sections.iter().any(|x| real(x) && x.at == c.at.bar))
+            .filter(|c| c.param.is_none() && !c.clip.starts_with("fill_"))
+            .filter(|c| s.sections.iter().any(|x| verse(x) && x.at == c.at.bar))
         {
             if !c.clip.starts_with("bass_rev") {
-                bad.push(format!("{seed}: ドロップのベース {}", c.clip));
+                bad.push(format!("{seed}: ヴァースのベース {}", c.clip));
             }
         }
     }
@@ -107,7 +106,7 @@ struct Src {
     /// ヴァース (ミッドイントロ) の数と、主旋律 (lead) が鳴るヴァースの数
     verses: f64,
     lead_verses: f64,
-    /// 本当のドロップのベースの音のうち、そのときのキックの尾と同じピッチクラスの割合
+    /// 本当のドロップの和音のうち、その頭のキックの尾が和音の根音と同じピッチクラスの割合
     agree: f64,
     /// 本当のドロップのキックの尾の高さの種類
     heights: f64,
@@ -151,8 +150,6 @@ fn src_metrics(s: &crate::score::Score, end: f32) -> Src {
             .count()
     };
     let mut heights = std::collections::BTreeSet::new();
-    let (mut agree, mut bass_n) = (0, 0);
-    let bass = expand(s, "bass");
     for x in &s.sections {
         match x.kind {
             K::Drop if !x.name.contains("fake") => {
@@ -161,12 +158,6 @@ fn src_metrics(s: &crate::score::Score, end: f32) -> Src {
                 for b in 0..x.bars * 4 {
                     let t = (x.at - 1 + b / 4) as f64 * 4.0 + (b % 4) as f64;
                     heights.insert((kick_tune_at(s, t) * 100.0).round() as i32);
-                }
-                let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
-                for v in bass.iter().filter(|v| v.beat >= a && v.beat < e) {
-                    let pc = (end + kick_tune_at(s, v.beat)).round() as i32;
-                    agree += ((pc - v.midi).rem_euclid(12) == 0) as u32;
-                    bass_n += 1;
                 }
             }
             K::Break => {
@@ -191,8 +182,28 @@ fn src_metrics(s: &crate::score::Score, end: f32) -> Src {
             _ => {}
         }
     }
-    r.agree = agree as f64 / bass_n.max(1) as f64;
     r.heights = heights.len() as f64;
+    // 和音の頭の拍 (小節の中の和音の数で等分。kick_pitch と同じ)
+    let line = crate::compose::stats::bass_line(s);
+    let (mut agree, mut n) = (0, 0);
+    for (i, c) in line.iter().enumerate() {
+        let k = line[..i]
+            .iter()
+            .rev()
+            .take_while(|x| x.bar == c.bar)
+            .count();
+        let per = line.iter().filter(|x| x.bar == c.bar).count();
+        let t = (c.bar - 1) as f64 * 4.0 + 4.0 * k as f64 / per as f64;
+        let real = s.sections.iter().any(|x| {
+            x.kind == K::Drop && !x.name.contains("fake") && (x.at..x.at + x.bars).contains(&c.bar)
+        });
+        if real {
+            let pc = (end + kick_tune_at(s, t + 0.1)).round() as i32;
+            agree += ((pc - c.midi).rem_euclid(12) == 0) as u32;
+            n += 1;
+        }
+    }
+    r.agree = agree as f64 / n.max(1) as f64;
     r.trip = s
         .tracks
         .iter()
@@ -205,8 +216,7 @@ fn src_metrics(s: &crate::score::Score, end: f32) -> Src {
 
 /// 本場との照合 (30 曲、同じ seed の rawstyle と同じ指標。docs/genres/euphoric.md 10 章): 本当のドロップのほとんどが
 /// 主旋律のあるクライマックス (rawstyle より多い)、ブレイクで旋律 (ピアノ・リード・合唱) が鳴る、ビルドにスネアのロール、
-/// ドロップのキックの尾がコードの根音 (= リバースベースの音) をなぞり 1 曲で 2 つ以上の高さに動く、ドロップに 3 連の
-/// キックのフィル。`--nocapture` で値と旋法の分布を出す
+/// ドロップのキックの尾がコードの根音をなぞり 1 曲で 2 つ以上の高さに動く、ドロップに 3 連のキックのフィル。`--nocapture` で値と旋法の分布を出す
 #[test]
 fn euphoric_source() {
     let n = 30;
@@ -235,8 +245,7 @@ fn euphoric_source() {
         }
         println!(
             "{g:?}: {bpm:.1} BPM、メロディのあるドロップ {}/{}、旋律のあるブレイク {}/{}、スネアのロールのあるビルド {}/{}、\
-             主旋律のあるヴァース {}/{}、ドロップのベースとキックの尾が同じ音 {:.2}、ドロップのキックの高さ {:.1} 種/曲、\
-             3 連のキックのフィル {:.1} /曲、旋法 {scales:?}",
+             主旋律のあるヴァース {}/{}、ドロップのキックの尾が和音の根音 {:.2}、ドロップのキックの高さ {:.1} 種/曲、3 連のキックのフィル {:.1} /曲、旋法 {scales:?}",
             m.mel_drops,
             m.drops,
             m.mel_breaks,
@@ -267,4 +276,87 @@ fn euphoric_source() {
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {e:?} / {r:?}");
+}
+
+/// ドロップのキックの尾 (ユーザーの仕様 4。docs/genres/euphoric.md 11 章): ドロップの減衰 (`drop_decay`) で、低域 (120 Hz 未満) が
+/// -20 dB に落ちるまでが 1 拍の 0.85〜1.0 (次のキックまで低域が途切れない・重なりすぎない)。147・150・153 BPM。
+/// キットのまま (減衰 1.0) は 1 拍の約半分
+#[test]
+fn euphoric_kick_tail() {
+    use super::super::sound::kick_feats;
+    let mut bad = vec![];
+    for bpm in [147.0, 150.0, 153.0] {
+        let dec = crate::compose::genre::euphoric::drop_decay(bpm);
+        for d in [1.0, dec] {
+            let inst = format!("{{type: drum, kind: kick, kit: hard, decay: {d}}}");
+            let pcm = render_one(&inst, "{ notes: \"x:1\" }", "1", "none", 2).pcm;
+            let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+            let k = kick_feats(&mono);
+            let r = k.low_t20 / (60_000.0 / bpm);
+            println!(
+                "{bpm} BPM: 減衰 {d}、尾 {:.0} ms (1 拍の {r:.2})、クレスト {:.1} dB",
+                k.low_t20, k.crest
+            );
+            if d == dec && !(0.85..=1.0).contains(&r) {
+                bad.push(format!("{bpm} BPM: 尾 {:.0} ms ({r:.2} 拍)", k.low_t20));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ユーザーの仕様 (回答 4 通目。docs/genres/euphoric.md 11 章) の数 (1 曲分)
+#[derive(Default, Debug, Clone, Copy)]
+struct Spec {
+    /// (4) 本当のドロップのベースの音の数
+    drop_bass: u32,
+    /// (4) ヴァース (ミッドイントロ) の数と、ベースが鳴るヴァースの数
+    verses: u32,
+    bass_verses: u32,
+}
+
+fn spec_count(s: &crate::score::Score) -> Spec {
+    use crate::compose::stats::expand;
+    use crate::score::SectionKind as K;
+    let mut c = Spec::default();
+    let bass = expand(s, "bass");
+    let notes_in = |v: &[crate::compose::stats::Ev], x: &crate::score::Section| {
+        let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+        v.iter().filter(|v| v.beat >= a && v.beat < e).count() as u32
+    };
+    for x in &s.sections {
+        match x.kind {
+            K::Drop if !x.name.contains("fake") => c.drop_bass += notes_in(&bass, x),
+            K::Verse => {
+                c.verses += 1;
+                c.bass_verses += (notes_in(&bass, x) > 0) as u32;
+            }
+            _ => {}
+        }
+    }
+    c
+}
+
+/// ユーザーの仕様 (回答 4 通目。docs/genres/euphoric.md 11 章) の照合 (30 曲): (4) ドロップにベースが無く (低域はキックの尾。
+/// 尾の長さは `euphoric_kick_tail`)、ヴァース (ミッドイントロ) の 9 割以上でリバースベースが鳴る。`--nocapture` で数を出す
+#[test]
+fn euphoric_spec() {
+    let n = 30;
+    let mut t = Spec::default();
+    for seed in 1..=n {
+        let c = spec_count(&generate(Genre::Euphoric, seed, &Options::default()));
+        t.drop_bass += c.drop_bass;
+        t.verses += c.verses;
+        t.bass_verses += c.bass_verses;
+    }
+    println!(
+        "(4) ドロップのベースの音 {}、ベースの鳴るヴァース {}/{}",
+        t.drop_bass, t.bass_verses, t.verses
+    );
+    let checks = [(
+        "(4) ドロップの低域",
+        t.drop_bass == 0 && t.bass_verses * 10 >= t.verses * 9,
+    )];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {t:?}");
 }
