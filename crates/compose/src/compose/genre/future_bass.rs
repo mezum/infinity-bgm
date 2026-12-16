@@ -53,7 +53,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             gap_fill: 0.8,
         },
         stair: 0.85,
-        climaxes: &[(0.625, 0.875)],
+        // 資料の「6〜7 小節目」(0.625, 0.875) だけでは頂点が 5〜7 小節目に 9 割集まったので、旋律が主役のジャンルと同じ候補 (docs/bar_head_contour.md)
+        climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
         ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {
