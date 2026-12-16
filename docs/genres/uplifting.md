@@ -106,11 +106,16 @@ sus 和音を「心地よいより 1 小節長く」[UP4]。キックを抜い�
 
 - `build_roll`: 主題を外したドロップの直後のビルドに、前の主題から作ったロールが残った (直前の主旋律が無いのにロール)。ロールも外して通った。
 - そのほかの作曲の共通の検査 (`melody_quality`・`climax_alignment`・`form_energy_curve` など。`IBGM_GENRES=uplifting`) と `melody_parts_per_genre`
-  (keys の基準のジャンル。keys は変えていない) は通る。結果は 11.7。
+  (keys の基準のジャンル。keys は変えていない) は通る (11.7)。
 
 ### 11.7 検証
 
-(最終の検証の結果を記入)
+main を取り込んだ後 (2026-12-16):
+
+- 作曲だけ全部 (絞らない。LAN のコンテナ): 184 本すべて通る (`score_digest`・`melody_parts_per_genre`・ほかのジャンルの `*_source` を含む)
+- 描画 (`IBGM_GENRES=uplifting ... tests::render`、LAN のコンテナ): 40 本すべて通る (`uplifting_loudness`・`stereo_width_and_mono` を含む。
+  外したのは主旋律の音符だけで音量の設定は変えていない)
+- `cargo clippy --release --all-targets` 警告 0、`cargo test --release -p infinity-bgm` 通る、`cargo fmt --check` 通る
 
 ### 11.8 ユーザーへの質問の案
 
