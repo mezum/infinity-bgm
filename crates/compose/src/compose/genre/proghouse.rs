@@ -15,7 +15,9 @@ use super::{
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
 use crate::compose::sound::{adsr, rave_orch, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
-use crate::score::Instrument;
+use crate::compose::Rng;
+use crate::compose::rhythm::{BASS, next_root};
+use crate::score::{Instrument, Placement, Pos};
 use crate::score::Scale::{self, *};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
@@ -468,6 +470,73 @@ fn arranged(b: &mut Builder, p: &Plan) {
             b.sweep("chords", "filter.cutoff", s.at, s.bars, CUT[0], CUT[1]);
         }
     }
+    bass_jumps(b, p);
+}
+
+/// 最後の音が根音のままのベースの型 (3+3+2 `bass_tresillo` は 5 度・付点 8 分 `bass_dot8` はオクターブで終わる)
+const JUMPERS: &[&str] = &["bass_off16", "bass_roll"];
+
+/// ドロップのベースで、次の小節で和音の根音が変わる小節の最後の音 (16 分) を、5 度上かオクターブ上へ跳ねさせる
+/// (ユーザーの回答 4 通目の 3 では、和音が変わる手前で一瞬 5 度上かオクターブ上へ跳ぶ)。根音のままで終わる型 ([`JUMPERS`]) の
+/// 1 小節の配置だけを小節ごとに分けて、その小節を最後の音だけ替えた型にする (4 小節目にアプローチノートのある `_f` は替えない)。
+/// 5 度かオクターブかは半々 (憶測。新しい乱数の系列)。docs/genres/prog-house.md 11 章
+fn bass_jumps(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "proghouse-bass-jump");
+    let in_drop = |bar: u32| {
+        p.secs
+            .iter()
+            .any(|s| s.part == Part::Drop && (s.at..s.end()).contains(&bar))
+    };
+    let Some(i) = b.tracks.iter().position(|t| t.name == "bass") else {
+        return;
+    };
+    let clips = std::mem::take(&mut b.tracks[i].clips);
+    let mut out = Vec::with_capacity(clips.len());
+    for pl in clips {
+        let text = BASS
+            .iter()
+            .find(|x| x.0 == pl.clip && JUMPERS.contains(&x.0))
+            .map(|x| x.1);
+        let Some(text) = text.filter(|_| pl.param.is_none() && pl.at.beat == 1.0) else {
+            out.push(pl);
+            continue;
+        };
+        let (mut run, end) = (pl.at.bar, pl.at.bar + pl.loops);
+        for bar in pl.at.bar..end {
+            if !(in_drop(bar) && bar < p.bars && next_root(p, bar).is_some()) {
+                continue;
+            }
+            if bar > run {
+                out.push(Placement {
+                    at: Pos::bar(run),
+                    loops: bar - run,
+                    ..pl.clone()
+                });
+            }
+            let up = if rng.chance(0.5) { "5" } else { "8" };
+            // 最後の音の度数 `1` (強さ `@..` は残す) を替える
+            let (head, last) = text.rsplit_once(' ').unwrap();
+            let clip = b.notes(
+                &format!("{}_jump{up}", pl.clip),
+                &format!("{head} {up}{}", &last[1..]),
+            );
+            out.push(Placement {
+                clip,
+                at: Pos::bar(bar),
+                loops: 1,
+                ..pl.clone()
+            });
+            run = bar + 1;
+        }
+        if run < end {
+            out.push(Placement {
+                at: Pos::bar(run),
+                loops: end - run,
+                ..pl
+            });
+        }
+    }
+    b.tracks[i].clips = out;
 }
 
 /// ドロップ: 落とさずに積み上げる。プラックのコードは頭から鳴らし、前半 (最長 16 小節) をかけてフィルタを開き切る。

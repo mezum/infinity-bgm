@@ -348,6 +348,10 @@ fn proghouse_answers() {
     if !(12..=19).contains(&c("Major")) || !(8..=16).contains(&c("Minor")) || c("Dorian") > 6 {
         bad.push(format!("旋法 {scales:?}"));
     }
+    // 和音が変わる直前の小節の 7 割以上でベースが跳ねる (直す前 57 %: 3+3+2・付点 8 分の型の分)
+    if jumps * 10 < ch * 7 {
+        bad.push(format!("ベースの跳ね {jumps} / {ch}"));
+    }
     if theme < with || pluck < with {
         bad.push(format!("ブレイクの主題 {theme}・プラック {pluck} / {with}"));
     }
