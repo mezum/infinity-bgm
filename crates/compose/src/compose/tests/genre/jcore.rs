@@ -370,6 +370,12 @@ struct Spec {
     /// ブレイク (鍵盤が鳴るもの) と、そのうち鍵盤が明るいピアノ (ハウスピアノ・グランドピアノ) のもの
     breaks: u32,
     break_piano: u32,
+    /// 8 小節以上のブレイク (前半に鍵盤) のうち、後半が 16 分のピアノのアルペジオ (`keys_arp`) だけ (主題なし) のもの /
+    /// 直後のビルドと、そのうちアルペジオが続くもの (回答 6 通目の 2)
+    long_breaks: u32,
+    arp_breaks: u32,
+    builds: u32,
+    arp_builds: u32,
     /// サビの小節 / キックが 4 つ打ちの小節 / シンコペーションのキック (`jc_brk_kick*`) の小節
     drop_bars: u32,
     drop_four: u32,
@@ -428,6 +434,23 @@ impl Spec {
             matches!(&t.inst, Instrument::Synth(x)
                 if matches!(x.preset, Some(Preset::HousePiano | Preset::GrandPiano)))
         });
+        let karp = bars_of("keys_arp");
+        for (i, x) in s.sections.iter().enumerate() {
+            let h = x.at + x.bars / 2;
+            if x.kind != K::Break || x.bars < 8 || !(x.at..h).any(|b| keys.contains(&b)) {
+                continue;
+            }
+            self.long_breaks += 1;
+            let late = h..x.at + x.bars;
+            let arp = late
+                .clone()
+                .all(|b| karp.contains(&b) && !keys.contains(&b));
+            self.arp_breaks += arp as u32;
+            if let Some(n) = s.sections.get(i + 1).filter(|n| n.kind == K::Build) {
+                self.builds += 1;
+                self.arp_builds += (arp && (n.at..n.at + n.bars).all(|b| karp.contains(&b))) as u32;
+            }
+        }
         for x in s.sections.iter().filter(|x| x.kind == K::Break) {
             if (x.at..x.at + x.bars).any(|b| keys.contains(&b)) {
                 self.breaks += 1;
@@ -571,7 +594,8 @@ fn jcore_spec() {
     println!(
         "スーパーソー + fm4 {:.2} | ブレイクのピアノ {:.2} | サビ 4 つ打ち {:.2} シンコペーション {:.2} | \
          ブレイクビーツの層 前半 {:.2} 後半 {:.2} | ライド 前半 {:.2} 後半 {:.2} | 王道 {:.2} 小室 {:.2} カノン {:.2} どれか {:.2} | \
-         語尾の跳躍 {:.2} (オクターブ {:.2}) | 16 分の駆け上がり {:.2} | 語尾の飾り 8 小節あたり {:.2} | クラップ 前半 {:.2} 後半 {:.2} | 閉じたハット 前半 {:.2} 後半 {:.2}",
+         語尾の跳躍 {:.2} (オクターブ {:.2}) | 16 分の駆け上がり {:.2} | 語尾の飾り 8 小節あたり {:.2} | クラップ 前半 {:.2} 後半 {:.2} | 閉じたハット 前半 {:.2} 後半 {:.2} | \
+         ブレイクの後半のアルペジオ {:.2} ({}) ビルドへ続く {:.2} ({})",
         f(m.saw_fm, m.songs),
         f(m.break_piano, m.breaks),
         f(m.drop_four, m.drop_bars),
@@ -592,6 +616,10 @@ fn jcore_spec() {
         f(m.late_clap, m.late),
         f(m.early_hat, m.early),
         f(m.late_hat, m.late),
+        f(m.arp_breaks, m.long_breaks),
+        m.long_breaks,
+        f(m.arp_builds, m.builds),
+        m.builds,
     );
     let checks = [
         ("スーパーソー + fm4 の主旋律", m.saw_fm == m.songs),
@@ -621,6 +649,11 @@ fn jcore_spec() {
         (
             "サビの後半のクラップ・閉じたハットが前半と同じ",
             m.late_clap >= m.early_clap && m.late_hat >= m.early_hat,
+        ),
+        // 回答 6 通目の 2: ブレイクの後半は 16 分のピアノのアルペジオ (ビルドへ続く)
+        (
+            "ブレイクの後半のアルペジオ 9 割以上・ビルドへ続く",
+            f(m.arp_breaks, m.long_breaks) >= 0.9 && m.arp_builds == m.builds,
         ),
         // 回答 6 通目の 3 (docs/genres/j-core.md 3 章): 8 小節に 1〜2 回
         (

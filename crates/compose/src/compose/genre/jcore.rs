@@ -267,7 +267,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: Some(breakbeat),
         arranged: None,
-        mixed: None,
+        mixed: Some(break_arp),
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
@@ -819,6 +819,32 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
+    // ブレイクの後半からビルドの 16 分のピアノのアルペジオ (`break_arp` が置く): 鍵盤と同じ音色 (同じ系列で引く)、コードに付いて
+    // スケールの音だけで動く (単音の線なので `chord_scale`。melody_stays_in_scale)。リバーブは足さない (上限 7 本。ディレイだけ)
+    let (inst, gain) = pick_fm(p, "keys", KEYS);
+    b.track(
+        "keys_arp",
+        inst,
+        0.3 * gain,
+        0.1,
+        vec![
+            fx!(Eq {
+                hp: 200.0,
+                mid2: -2.0,
+                mid2_freq: 600.0
+            }),
+            chorus(),
+            width(),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.25,
+                mix: 0.15,
+                lowcut: 400.0
+            }),
+        ],
+        (Follow::ChordScale, 0),
+    );
+
     // ロングトーン (ビルド): ストリングス / クワイア / グラスのパッド
     let (pre, gain) = *Rng::new(p.seed, "jcore-vox").pick(VOX);
     b.track(
@@ -981,7 +1007,33 @@ fn breakbeat(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ブレイクのピアノ (`Hooks::mixed`): 8 小節以上のブレイクは前半を主題のソロ (鍵盤)、後半を 16 分のピアノのアルペジオ (`keys_arp`) にし、
+/// 直後がビルドならビルドの間もアルペジオを続ける (docs/genres/j-core.md 3 章、ユーザーの仕様)。後半の主題の clip は抜く
+fn break_arp(b: &mut Builder, p: &Plan) {
+    for (i, s) in p.secs.iter().enumerate() {
+        if s.part != Part::Break || s.bars < 8 {
+            continue;
+        }
+        let h = s.at + s.bars / 2;
+        let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys") else {
+            return;
+        };
+        // 主題の clip が後半の頭で切れていないブレイクはソロのまま
+        if !t.clips.iter().any(|c| c.at.bar == h) {
+            continue;
+        }
+        t.clips.retain(|c| !(h..s.end()).contains(&c.at.bar));
+        let e = match p.secs.get(i + 1) {
+            Some(n) if n.part == Part::Build && n.at == s.end() => n.end(),
+            _ => s.end(),
+        };
+        b.put("keys_arp", "jc_piano_arp", h, e - h);
+    }
+}
+
 const PATTERNS: &[(&str, &str)] = &[
+    // ブレイクの後半のピアノのアルペジオ (16 分の上下)
+    ("jc_piano_arp", "1:16 3 5 8 5 3 1 3 5 8 5 3 1 3 5 8"),
     // サビの後半のライド (16 分。拍の頭を強く)
     (
         "jc_ride16",
