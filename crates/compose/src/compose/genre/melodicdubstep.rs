@@ -1182,7 +1182,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // ドロップの壁 (docs/genres/melodic-dubstep.md 2 章): デチューンしたスーパーソーの和音 (ユニゾン 7。uk-hardcore・
     // future-bass の和音と同じ上限) を白玉で鳴らし続け、キック (1 拍目) とスネア (3 拍目) の深いダッキングでうねらせる。
-    // 主旋律の帯域 (2.5〜3.5 kHz) を空け、ドロップの間だけの上物なので `bass_lead` のミックスの倍率は掛けない
+    // 主旋律の帯域 (2.5〜3.5 kHz) を空ける。リバーブは足さない (曲の上限 7 本。下のパッドの残響と幅で広げる)。ドロップの間だけの上物なので `bass_lead` のミックスの倍率は掛けない
     b.track(
         "wall",
         synth(Preset::Supersaw, |s| {
@@ -1202,13 +1202,6 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             }),
             duck("kick", 0.6, 1.5),
             duck("clap", 0.35, 1.0),
-            fx!(Reverb {
-                size: 0.7,
-                mix: 0.18,
-                predelay: 20.0,
-                lowcut: 300.0,
-                highcut: 6000.0
-            }),
             fx!(Width { amount: 1.8 }),
         ],
         (Follow::ChordNear, 0),
@@ -1224,7 +1217,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         })
     };
     // ブレイクのアルペジオ (`break_arp`。鳴らす曲だけ): ピアノかギター風のプラック (Karplus-Strong) を半々 (専用の系列)。
-    // 音ごとに左右へ振り、付点 8 分のディレイとホールで広げる。音量は憶測 (gabber の鍵盤のピアノ・共通の KS のアルペジオから)
+    // 音ごとに左右へ振り、付点 8 分のディレイで広げる (リバーブは曲の上限 7 本 (`sound_chains`) に掛かるので足さない)。音量は憶測 (gabber の鍵盤のピアノ・共通の KS のアルペジオから)
     if arp_on(p) {
         let piano = Rng::new(p.seed, "preset:dubstep:arp").chance(0.5);
         let (inst, vol) = if piano {
@@ -1257,8 +1250,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                     depth: 0.6
                 }),
                 sidechain(6.0, 4.0, 2.0, 140.0),
-                delay(0.75, 0.35, 0.25, 400.0),
-                hall(0.3),
+                delay(0.75, 0.4, 0.3, 400.0),
             ],
             (Follow::Chord, 0),
         );
@@ -1463,7 +1455,7 @@ fn arp_on(p: &Plan) -> bool {
 
 /// ブレイクのアルペジオ (docs/genres/melodic-dubstep.md 2.3): ピアノかギター風のプラック (`tracks`) で、ブレイク・落ちサビ・
 /// ブリッジの頭から鳴らし、続くビルドでもフィルタを開きながら鳴らし続けてドロップの壁へなだれ込む (ドロップでは止める)。
-/// 静かなセクションの無い曲は最後のビルドだけ。型は 16 分 3 種・8 分 1 種 (専用の系列)
+/// 静かなセクションの無い曲は最後のビルドだけ。型は 16 分 3 種・8 分 1 種 (専用の系列)。ビルドでは同じ型を 8 分で
 pub(crate) fn break_arp(b: &mut Builder, p: &Plan) {
     if !arp_on(p) {
         return;
@@ -1476,6 +1468,11 @@ pub(crate) fn break_arp(b: &mut Builder, p: &Plan) {
         (&["1", "3", "5", "8", "10", "8", "5", "3"][..], 8),
     ]);
     b.notes("dub_arp", &crate::compose::backing::arp_text(cycle, rate));
+    // ビルドは 8 分 (スネアのロールと重なるので、ドロップより音数を多くしない: 「ドロップが最も厚い」`melody_quality`)
+    b.notes(
+        "dub_arp_build",
+        &crate::compose::backing::arp_text(cycle, 8),
+    );
     let calm = |x: Part| matches!(x, Part::Break | Part::Quiet | Part::Bridge);
     let mut builds: Vec<&Sec> = vec![];
     for (i, s) in p.secs.iter().enumerate() {
@@ -1491,7 +1488,7 @@ pub(crate) fn break_arp(b: &mut Builder, p: &Plan) {
         builds.extend(p.secs.iter().rfind(|s| s.part == Part::Build));
     }
     for s in builds {
-        b.put("arp", "dub_arp", s.at, s.bars);
+        b.put("arp", "dub_arp_build", s.at, s.bars);
         b.sweep("arp", "filter.cutoff", s.at, s.bars, ARP_CUT, 7000.0);
     }
 }
