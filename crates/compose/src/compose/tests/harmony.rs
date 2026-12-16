@@ -80,8 +80,9 @@ fn harmony_variety_and_clashes() {
     for g in GENRES {
         // テクノ・サイケデリックトランスは借用和音を入れない (和音の停滞と、スタブ・アルペジオをスケール内の音だけにする。
         // docs/genres.md「テクノ」) ので、彩りは場所で決める sus / dim だけ
-        // サイケデリックトランスも同じ (1 和音の持続)
-        let min = if matches!(g, Genre::PeakTime | Genre::Psytrance) {
+        // サイケデリックトランスも同じ (1 和音の持続)。フレンチハウスはサンプルのループの和音を曲中繰り返す (サビの素材に
+        // 彩りを入れない。docs/genres/french-house.md 10.6) ので、彩りはビルドの上昇の進行だけ
+        let min = if matches!(g, Genre::PeakTime | Genre::Psytrance | Genre::FrenchHouse) {
             1
         } else {
             3
