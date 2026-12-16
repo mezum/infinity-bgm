@@ -1,7 +1,7 @@
 (head) a64f0087b2b2fce7
 (master) 3c05c2c70c2cc945
 bass b8536e68bdd5ccb6
-chords 9d871781fbb485c1
+chords 7563428238b05c49
 clap 6adf8dc5b2ffd8c5
 crash 3e2b420cb25160ba
 downlift b37a764f556fb303
@@ -24,7 +24,7 @@ rev_kick 2d4be7f639836fc4
 riser 3c9237b7e087c3d6
 shaker 24bb91241be2ed2d
 snare b0b6bc09c64e2141
-stab_loop df6ad3698e2c47c3
+stab_loop 8d2ea1c32f3ded41
 subdrop 483d9e5101f555b7
 uplift 6c89ff8e407c811e
 vox f62ebf9f0c5e0e03

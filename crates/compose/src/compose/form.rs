@@ -163,6 +163,11 @@ pub(crate) enum Valley {
     Bridge16,
     /// フェイクビルド: ビルドしてドロップではなくブレイクに落とす
     FakeBuild,
+    /// 最後の山の前ならキック抜きのブレイク 16 小節、ほかの谷ならヴァース 16 小節 (プログレッシブハウスの
+    /// 「最後の山の前の長いブレイク」。docs/genres/prog-house.md 11 章)
+    PeakBr16,
+    /// 同じく、最後の山の前ならブレイク 32 小節
+    PeakBr32,
 }
 
 /// テンポ `bpm` で 2:00〜5:00 に収まり、ドロップ (サビ) が 4 回まで・曲の半分までの構成を作る
@@ -370,16 +375,20 @@ fn valley(r: &mut Rng, g: &'static GenreDef, arc: Arc, last: bool, f: &mut Vec<S
             f.push((Build, 8, Var::Plain));
             f.push((Break, len(r, 0.5), Var::Plain));
         }
+        V::PeakBr16 | V::PeakBr32 => f.push(shallow(v, 8, last)),
     }
     false
 }
 
 /// 谷の種類 `v` を、ビルドを使わない型 (漸進型・グルーヴ型) の谷 1 つにする: ブレイク (キック抜き) は `brk` 小節、
-/// `Groove16` はヴァース 16 (2 回目以降は前半のベース・コードを抜く `variations`)、他はヴァース 8
-fn shallow(v: Valley, brk: u32) -> Spec {
+/// `Groove16` はヴァース 16 (2 回目以降は前半のベース・コードを抜く `variations`)、他はヴァース 8。
+/// `PeakBr16`・`PeakBr32` は最後の山の前 (`last`) ならブレイク 16・32 小節、ほかはヴァース 16
+fn shallow(v: Valley, brk: u32, last: bool) -> Spec {
     match v {
         Valley::Br8 | Valley::Br16 | Valley::Br32 => (Break, brk, Var::Plain),
-        Valley::Groove16 => (Verse, 16, Var::Plain),
+        Valley::PeakBr16 if last => (Break, 16, Var::Plain),
+        Valley::PeakBr32 if last => (Break, 32, Var::Plain),
+        Valley::Groove16 | Valley::PeakBr16 | Valley::PeakBr32 => (Verse, 16, Var::Plain),
         _ => (Verse, 8, Var::Plain),
     }
 }
@@ -402,7 +411,7 @@ fn progressive(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
         let last = k + 1 == peaks;
         if k > 0 {
             let brk = if last && arc == Epic { 16 } else { 8 };
-            f.push(shallow(*r.weighted(d.valleys), brk));
+            f.push(shallow(*r.weighted(d.valleys), brk, last));
         }
         if last {
             f.push((Build, len(r, d.build16), Var::Plain));
@@ -446,7 +455,7 @@ fn groove(r: &mut Rng, g: &'static GenreDef) -> (Arc, Vec<Spec>) {
             if k + 1 == peaks && d.quiet > 0.0 && r.chance(d.quiet) {
                 f.push((Quiet, 8, Var::Plain));
             } else {
-                f.push(shallow(*r.weighted(d.valleys), 8));
+                f.push(shallow(*r.weighted(d.valleys), 8, k + 1 == peaks));
             }
         } else if arc != Early {
             f.push((Verse, len(r, d.verse16), Var::Plain));

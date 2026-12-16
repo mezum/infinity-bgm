@@ -5,8 +5,8 @@ use super::Limits;
 use crate::compose::*;
 
 pub(super) const LIMITS: Limits = Limits {
-    // 短調系 (短調・ドリア) が 6 割、長調系 (長調・ミクソリディア) が 4 割の設計 + 余裕
-    minor_max: 0.75,
+    // 短調系 (短調・ドリア) が 7.5 割、長調系 (長調・ミクソリディア) が 2.5 割の設計 (仕様。docs/genres/future-house.md 12 章) + 余裕
+    minor_max: 0.9,
     ..Limits::DEFAULT
 };
 
@@ -229,7 +229,7 @@ fn src_metrics(s: &crate::score::Score) -> Src {
 /// 本場との照合 (30 曲、同じ seed の deep-house・bigroom と同じ指標。docs/genres/future-house.md 10 章):
 /// ドロップの主役は主旋律のトラックのミッドベースのリフで、ドロップの頭から鳴る。1 小節のリズムの型を返し
 /// (前の小節と同じ打点が 7 割以上)、打点は 8 分の裏が主 (5 割以上) で、
-/// サブ (`bass`) が同じ打点で鳴る (5 割以上)。どれも deep-house・bigroom より大きい。`--nocapture` で値と旋法を出す
+/// サブ (`bass`) が同じ打点で鳴る (仕様でリフをなぞるので 9.5 割以上。12 章)。どれも deep-house・bigroom より大きい。`--nocapture` で値と旋法を出す
 #[test]
 fn future_house_source() {
     let n = 30;
@@ -267,8 +267,101 @@ fn future_house_source() {
             f.cell >= 0.7 && all(&|o| o.cell < f.cell),
         ),
         ("8 分の裏", f.off8 >= 0.5 && all(&|o| o.off8 < f.off8)),
-        ("サブと同じ打点", f.lock >= 0.5 && all(&|o| o.lock < f.lock)),
+        (
+            "サブと同じ打点",
+            f.lock >= 0.95 && all(&|o| o.lock < f.lock),
+        ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {f:?} / {others:?}");
+}
+
+/// ユーザーの仕様 (docs/genres/future-house.md 12 章) の固定 (30 曲): 明るい曲 (長調・ミクソリディア) は 2〜3 割前後 (15〜40 %)。
+/// ドロップのサブ (`bass`) はミッドベースのリフ (`lead` の主旋律) と同じ打点で、同じ音のオクターブ下 (95 % 以上。逆にサブの音の
+/// 95 % 以上がリフの打点)、ドロップのサブの最低音は F1〜C2 の近く (4 半音以内)。ハットのスウィングは 53〜58 % で、56 % を超える
+/// 曲がある。ミッドベースの頭の音程の落ちは 12 / 24 半音 (両方出る)、減衰 (env2) は 20〜50 ms。`--nocapture` で値を出す
+#[test]
+fn future_house_spec() {
+    use crate::score::{Instrument, SectionKind as K};
+    use crate::synth::{ModDst, ModSrc};
+    let n = 30;
+    let (mut bright, mut leads, mut locked, mut subs, mut on_riff) = (0, 0.0, 0.0, 0.0, 0.0);
+    let (mut in_range, mut swings, mut drops_semis) =
+        (0, vec![], std::collections::BTreeSet::new());
+    let mut bad = vec![];
+    for seed in 1..=n {
+        let s = generate(Genre::FutureHouse, seed, &Options::default());
+        bright += matches!(s.key[0].scale.semis(2), 4) as u32;
+        let in_drop = |b: f64| {
+            let bar = (b / 4.0 + 1e-6).floor() as u32 + 1;
+            s.sections
+                .iter()
+                .any(|x| x.kind == K::Drop && (x.at..x.at + x.bars).contains(&bar))
+        };
+        let lead: Vec<_> = stats::expand(&s, "lead")
+            .into_iter()
+            .filter(|e| in_drop(e.beat))
+            .collect();
+        let bass: Vec<_> = stats::expand(&s, "bass")
+            .into_iter()
+            .filter(|e| in_drop(e.beat))
+            .collect();
+        for l in &lead {
+            leads += 1.0;
+            locked += bass.iter().any(|b| {
+                (b.beat - l.beat).abs() < 1e-6 && l.midi > b.midi && (l.midi - b.midi) % 12 == 0
+            }) as u32 as f64;
+        }
+        for b in &bass {
+            subs += 1.0;
+            on_riff += lead.iter().any(|l| (b.beat - l.beat).abs() < 1e-6) as u32 as f64;
+        }
+        let low = bass.iter().map(|b| b.midi).min().unwrap_or(0);
+        if !(25..=40).contains(&low) {
+            bad.push(format!("{seed}: サブの最低音 {low}"));
+        }
+        in_range += (29..=36).contains(&low) as u32;
+        let sw = swing_of(&s, "hat").unwrap_or(50.0);
+        swings.push(sw);
+        let lead_t = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+        if let Instrument::Synth(p) = &lead_t.inst {
+            if !(0.02..=0.05).contains(&p.env2.decay) {
+                bad.push(format!("{seed}: 音程の落ちの減衰 {} 秒", p.env2.decay));
+            }
+            for m in p
+                .mods
+                .iter()
+                .filter(|m| m.src == ModSrc::Env2 && m.dst == ModDst::Pitch)
+            {
+                drops_semis.insert(m.depth as i32);
+            }
+        }
+    }
+    let (lo_sw, hi_sw) = swings
+        .iter()
+        .fold((f64::MAX, f64::MIN), |a, &x| (a.0.min(x), a.1.max(x)));
+    println!(
+        "明るい曲 {bright}/{n}、リフの音にサブが同じ打点のオクターブ下 {:.3}、サブの音がリフの打点 {:.3}、\
+         サブの最低音が F1〜C2 {in_range}/{n}、ハットのスウィング {lo_sw:.1}〜{hi_sw:.1} %、音程の落ち {drops_semis:?} 半音",
+        locked / leads,
+        on_riff / subs
+    );
+    let r = bright as f64 / n as f64;
+    if !(0.15..=0.4).contains(&r) {
+        bad.push(format!("明るい曲 {r:.2}"));
+    }
+    if locked / leads < 0.95 || on_riff / subs < 0.95 {
+        bad.push(format!(
+            "サブのなぞり {:.3} / {:.3}",
+            locked / leads,
+            on_riff / subs
+        ));
+    }
+    if lo_sw < 52.5 || hi_sw > 58.5 || hi_sw < 56.0 {
+        bad.push(format!("スウィング {lo_sw:.1}〜{hi_sw:.1}"));
+    }
+    if drops_semis != [12, 24].into() {
+        bad.push(format!("音程の落ち {drops_semis:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
