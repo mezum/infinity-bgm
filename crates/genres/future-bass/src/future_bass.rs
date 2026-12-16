@@ -1,0 +1,1477 @@
+//! ジャンル future-bass (フューチャーベース) の値 (登録簿の項目。docs/genres/future-bass.md)
+//!
+//! 140〜152 BPM のハーフタイム。ドロップの主役は **付点のシンコペーションで刻むスーパーソーの和音** (7 度・9 度の
+//! 明るい和音を [`CHOPS`] の型で刻み、上の音が主旋律 ([`melody_tops`])。サブベースも同じ打点。ステップ型 LFO のスウェルと
+//! 深いサイドチェインで膨らむ)。主旋律はその上のトップノートのフック
+//! (頭のピッチが上がるリード)。編曲は 4 つ打ちの `dance_section` で組み、[`half_time`] がドロップ・ヴァースなど
+//! (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロ以外) をハーフタイム (キック 1 拍目、スネア 3 拍目) に
+//! 差し替える。future-bass のドラムはユーザーの仕様 (docs/genres/future-bass.md 12・13 章) に合わせ、キックは 1 拍目 +
+//! 裏拍の型をセクションごとに ([`FB_KICKS`]。区切りに連打)、ハットは刻みと休符の型 ([`FB_HATS`]・[`FB_HAT_ROLLS`])、
+//! 3 拍目にスネアを重ねて後半にゴースト ([`FB_SNARES`])。ハーフタイムとハットのロール ([`HAT_BASES`]・[`HAT_ROLLS`]) は
+//! trap が借りる共通の部品 (`super::future_bass::{half_time, hat_rolls}`。ハットの 2 つの表はいまは trap だけが使う)。
+
+use super::{
+    Arc, ArrangeDef, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill, Genre,
+    GenreDef, GenreId, HarmonyDef, Hooks, IntroKind, KickTune, Lift, Mo, Motion, OutroKind, Perc,
+    ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
+};
+use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::parts::future_bass::{four_floor_part, half_time, hat_rolls_from};
+use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
+use crate::compose::{Builder, Part, Plan, Rng, Sec};
+use crate::fx::FxSpec;
+use crate::score::Follow;
+use crate::score::Scale::{self, *};
+use crate::synth::{DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset};
+
+pub const DEF: GenreDef = GenreDef {
+    id: GenreId::new("future-bass"),
+    label: "Future Bass",
+    blurb: "うねる和音が主役の明るいベースミュージック (140〜152 BPM)\n・ドロップは、付点のシンコペーションで刻むスーパーソーの 7 度・9 度の和音。和音の上の音が主旋律 (サブも同じリズム)\n・ハーフタイム (スネアは 3 拍目) に裏拍で跳ねるキック、区切りでキックの連打\n・細かい刻みと休符が交互のハット。和音とベースは止める所を作り、キックとスネアで沈む",
+    aliases: &["futurebass"],
+    genre: Some(Genre::FutureBass),
+    group: super::Group::Bass,
+    seed_salt: 23,
+    // 146 前後 (ハーフタイムで 70〜76 に聞こえる)。melodicdubstep・psytrance・chiptune と重ねて繋がる
+    bpm: (140.0, 152.0),
+    family: Family::Dance,
+    // 長調が主 (明るい)。短調系は 4 割 (うち 1 割はドリア。回答 7: docs/genres/future-bass.md 17 章。ドリアの vi° は
+    // `harmony::no_dim` が IV に置き換える)、リディアの浮遊感を少し。短調系の上限は tests/genre/future_bass.rs の LIMITS
+    scales: &[
+        (Scale::Major, 0.5),
+        (Scale::Minor, 0.3),
+        (Scale::Dorian, 0.1),
+        (Scale::Lydian, 0.1),
+    ],
+    mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
+    master_volume: 1.2,
+    themes: &[("festival", 1.5), ("city", 1.5), ("sky", 2.0)],
+    feel_energy: 0.3,
+    theme: melody::ThemeDef {
+        style: &FB,
+        mid: melody::CAD_HALF,
+        end: melody::CAD_TONIC,
+        qa: 0.3,
+        line: melody::Line {
+            arc: 0.7,
+            gap_fill: 0.8,
+        },
+        stair: 0.85,
+        // 資料の「6〜7 小節目」(0.625, 0.875) だけでは頂点が 5〜7 小節目に 9 割集まったので、旋律が主役のジャンルと同じ候補 (docs/bar_head_contour.md)
+        climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
+        ..melody::ThemeDef::DEFAULT
+    },
+    form: FormDef {
+        shape: super::Shape::DropBreak,
+        intro: (0.2, 0.55, 0.25),
+        // ドロップ直前の無音 (1〜2 拍) を多めに
+        gap: 0.6,
+        gap_fills: &[
+            (GapFill::Snare, 0.4),
+            (GapFill::Kick, 0.2),
+            (GapFill::Swell, 0.4),
+        ],
+        long_swell: true,
+        dance: Some(DanceForm {
+            arcs: &[
+                (Arc::Two, 0.35),
+                (Arc::Three, 0.2),
+                (Arc::Early, 0.2),
+                (Arc::Rising, 0.25),
+            ],
+            verse16: 0.5,
+            build16: 0.1,
+            // フェイクドロップは使わない (曲の性格がハーフタイム)
+            fake: 0.0,
+            double: 0.25,
+            tail_verse: 0.0,
+            outro16: 0.4,
+            half_draw: false,
+            break32: false,
+            epic_bridge: false,
+            quiet: 0.15,
+            valleys: &[
+                (Valley::Br8, 0.4),
+                (Valley::Br16, 0.25),
+                (Valley::Groove8, 0.2),
+                (Valley::FakeBuild, 0.15),
+            ],
+        }),
+        intros: &[
+            (IntroKind::Standard, 0.3),
+            (IntroKind::DrumsFirst, 0.25),
+            (IntroKind::FilterOpen, 0.25),
+            (IntroKind::Teaser, 0.2),
+        ],
+        // 元からハーフタイムなので、他ジャンル用のハーフタイムの終わり方は使わない
+        outros: &[
+            (OutroKind::Strip, 0.25),
+            (OutroKind::FilterClose, 0.25),
+            (OutroKind::BeatOnly, 0.2),
+            (OutroKind::Motif, 0.15),
+            (OutroKind::Ambient, 0.15),
+        ],
+        valleys: &[],
+    },
+    rhythm: RhythmDef {
+        // サブ: 和音と同じ長い音 (付点 4 分の 3+3+2・トレシージョ・付点 8 分・2 分 + 4 拍目)
+        bass: &[
+            "bass_dot4",
+            "bass_dot4",
+            "bass_tresillo",
+            "bass_dot8",
+            "bass_wob",
+        ],
+        sparse: &["bass_dot4", "bass_wob"],
+        dense: ("bass_dot8", "bass_tresillo"),
+        fill: 0.3,
+        accent_scale: 0.8,
+        accents: &[("stop", 0.35), ("332", 0.35), ("half332", 0.3)],
+        // ハーフタイムは `half_time` が差し替える (刻みの変種は使わない)
+        drums: None,
+        setup_bass: "bass_sus",
+        // スーパーソーの和音: 長く伸ばしてステップ型 LFO で刻む / 3+3+2 / 2 拍目の裏の押し。9 度入りは
+        // 短 9 度になる和音の区間で `*7` に差し替える (`deephouse::safe_ninths`)
+        chords: &["fb_hold", "fb_332", "fb_push"],
+        arp: &["arp_up", "arp_updown"],
+        // 16 分の裏に散らす (docs/genres/future-bass.md 13 章)
+        perc: &["fb_perc", "fb_perc2"],
+        intro_bass: &[("bass_dot4", 1.0)],
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.6), ("slow", 0.4)],
+        colors: &[
+            ("borrowed iv", 0.3),
+            ("borrowed bVI-bVII", 0.25),
+            ("secondary dominant", 0.25),
+            ("dorian IV", 0.2),
+        ],
+        dim: 0.05,
+        sus: 0.4,
+        // (リディアの 4 は減三和音になるので subdominant hold は使わない。hold はロングトーンが同じ音に留まる)
+        builds: &[
+            ("rising", 0.2),
+            ("drop loop", 0.25),
+            ("tonic pedal", 0.1),
+            ("short loop", 0.15),
+            ("accel", 0.1),
+            ("descending", 0.1),
+            ("contrast", 0.1),
+        ],
+        inversion: None,
+        hook_colors: 0.4,
+        // 転調しない
+        lift: Lift::Never,
+        lift_semis: &[1, 2],
+        lift_m3: false,
+        away: 0.0,
+        diatonic: false,
+        iv_over_v: false,
+        build_no_dim: false,
+        sus_seven: false,
+    },
+    progs: ProgDef {
+        // 短調: VI–VII–i (作例の 6–7–1)・i7–VI–III–VII・VI–iv7–i–VII
+        minor: &[
+            ("6 | 7 | 1(7) | 1(7)", "6 | 7 | 1(7) | 7"),
+            ("1(7) | 6 | 3 | 7", "1(7) | 6 | 7 | 7"),
+            ("6 | 4(7) | 1(7) | 7", "6 | 4(7) | 7 | 1(7)"),
+        ],
+        // 長調: IVmaj7–V–iii7–vi7 (王道)・Imaj7–V–vi7–IVmaj7・vi7–IVmaj7–I–V
+        major: &[
+            ("4(7) | 5 | 3(7) | 6(7)", "4(7) | 5 | 6(7) | 6(7)"),
+            ("1(7) | 5 | 6(7) | 4(7)", "1(7) | 5 | 4(7) | 4(7)"),
+            ("6(7) | 4(7) | 1(7) | 5", "6(7) | 4(7) | 5 | 1(7)"),
+            ("4(7) | 5 | 6(7) | 1(7)", "4(7) | 5 | 4(7) 5 | 1(7)"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (&[], &[]),
+        sub_major: (&[], &[]),
+    },
+    sound: SoundDef {
+        // 808 風 (ユーザーの決定。ハーフタイムのクラップ・スネアとハットのロールが主役)
+        kit: DrumKit::Tr808,
+        kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
+        // きらきらした鈴 (ビルド・ブレイクの頭)
+        chimes: (10, 22.0, -4.0, 1.0, 0.35),
+        // 仕様のスナップ・木・金属をキットの音で代用 (docs/genres/future-bass.md 13 章): 短く高いクラップ (指パッチン) /
+        // 高いリム (ウッドブロック) / 短いカウベル (金属)
+        percs: [
+            Perc {
+                kind: DrumKind::Clap,
+                kit: true,
+                tune: Some(5.0),
+                decay: Some(0.35),
+                tone: Some(0.6),
+            },
+            Perc {
+                kind: DrumKind::Rim,
+                tune: Some(5.0),
+                decay: Some(0.8),
+                tone: Some(0.4),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Cowbell,
+                decay: Some(0.4),
+                ..Perc::NONE
+            },
+        ],
+        chains: ChainDef {
+            // 主旋律・和音はジャンルで組んだまま (和音の揺れはステップ型 LFO が担う。揺れ物は重ねない)
+            lead_motions: &[Mo::Keep],
+            pad_motions: &[Mo::M(Motion::Chorus), Mo::Keep],
+            chord_motions: &[Mo::Off],
+            chord_echoes: &[Echo::Keep],
+            pad_textures: &[Tex::Clean, Tex::Warm],
+            textures: &[Tex::Clean, Tex::Warm],
+        },
+        filter_lfo: true,
+        drum_mix: DrumMix {
+            // 0.55 → 0.5 (キット 808 のキックは尾が長く低域が多い)
+            kick: 0.5,
+            backbeat: Backbeat::Clap,
+            hat_tone: 0.65,
+            hat_vol: 0.17,
+            hat_lp: 13000.0,
+            ohat_vol: 0.12,
+            notch: false,
+        },
+        swing: None,
+        ghost: true,
+        // キットの変種の相性 (bigroom のキットのときに決めた組。808 でもそのまま): キック 2 とスネア 2・クラップ 2 とスネア 2 は peak が上がる
+        drum_clash: &[((0, 2), (2, 2)), ((1, 2), (2, 2))],
+        // リードは 3 声 (和音のトップノートのフックに 3 度・6 度下を重ねる)
+        lead_harm: Some(&[-2, -5, -3, -4]),
+        vary: VaryDef {
+            keep_bass: false,
+            keep_env: &[],
+            hall: &[],
+        },
+        ..SoundDef::DEFAULT
+    },
+    arrange: ArrangeDef {
+        house: false,
+        // ビルドは主旋律の断片を詰める (アルペジオはドロップで鳴らす。ビルドに重ねるとドロップより密になる)
+        build_arp: false,
+        fall: true,
+        bridge_arp: false,
+        break_hat: false,
+        build_lead: true,
+        verse_tease: Tease::None,
+        climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
+        climax_grid: crate::compose::grid::Grid::Straight,
+    },
+    transition: TransitionDef {
+        orch_fill: 0.0,
+        long_rev: &[(16.0, 0.3), (8.0, 0.4), (4.0, 0.3)],
+        rev_crash: 0.6,
+        rev_kick: 0.0,
+        uplift: true,
+        impact: (0.6, 0.3),
+        downlift: false,
+        chimes: (0.3, 0.3),
+    },
+    hooks: Hooks {
+        tracks: Some(tracks),
+        rework: Some(rework),
+        verse: Some(verse),
+        drop: Some(drop),
+        finish: Some(melody_tops),
+        ..Hooks::NONE
+    },
+    // キメ・頂点に 7 度・9 度 (明るい和声の決め手)
+    peak_tension: 1.0,
+    ..GenreDef::DEFAULT
+};
+
+/// ドロップのフック: 和音のトップノートを歌う短い句 (8 分・付点 8 分の 3+3+2・16 分の食い)。1 小節の型を返し、
+/// 句末は長く伸ばす。輪郭は上がる形を多めに (ピッチの上がるフレーズ)。3 拍目の頭 (スネア・クラップ) では発音しない
+/// (ドラムの隙間にフレーズをはめる。docs/genres/future-bass.md 13 章。前は 3 つの型が 3 拍目の頭で発音した)
+pub static FB: Style = Style {
+    cells: &[
+        "x-x-..x--x..x---",
+        "x--x--x--x--x-x-",
+        "..x-x-x--x-x----",
+        "x-.xx-x-..x-x---",
+        "x---x--x--x-x-x-",
+        "x--x--x---x-x---",
+    ],
+    tails: &["x--x--x---------", "x-x-x-----------", "x---------------"],
+    ends: &[],
+    notes: (3, 6),
+    // 3 拍目の頭 (スネア) を空けたので、骨格の音は 1 拍目の頭と 3 拍目の 16 分後
+    strong: &[0, 9],
+    max_leap: 7,
+    lo: -3,
+    hi: 9,
+    p_app: 0.1,
+    p_skip: 0.2,
+    p_repeat: 0.1,
+    max_run: 2,
+    mutate: 0.55,
+    bars: 1,
+    pickup: 0.5,
+    pickup_unit: 1,
+    pickup_lens: &[(2, 0.5), (4, 0.5)],
+    pickup_mid: 0.3,
+    contours: &[Contour::Rise, Contour::Rise, Contour::Arch, Contour::Wave],
+    climax: (0.5, 0.85),
+    // 4 小節ごとに対比と句末 (フックの反復だけにしない。リズムの種類を保つ)
+    forms: &[
+        &[Same, Contrast, Same, Tail, Same, Contrast, Hook, Tail],
+        &[Same, Hook, Contrast, Tail, Same, Fake, Contrast, Tail],
+        &[Same, Contrast, Fake, Contrast, Same, Hook, Contrast, Tail],
+    ],
+    figures: &[
+        (Figure::Line, 0.45),
+        (Figure::Arp, 0.3),
+        (Figure::Repeat, 0.15),
+        (Figure::Pedal, 0.1),
+    ],
+    p_oct: 0.1,
+    leap_long: 0.25,
+    step: 0.6,
+    motions: &[
+        (melody::Motion::Chord, 0.35),
+        (melody::Motion::Penta, 0.2),
+        (melody::Motion::Tension, 0.25),
+        (melody::Motion::Common, 0.2),
+    ],
+    motion: melody::Motion::Chord,
+};
+
+/// future-bass のハーフタイムのハット (docs/genres/future-bass.md 12・13 章): 16 分を基調に、細かい刻み (16 分の連打・
+/// 32 分・3 連) と無音 (休符) を交互に置く。スネア (3 拍目の頭) の周りは空ける。曲ごとに 1 つ
+const FB_HATS: &[(&str, &str)] = &[
+    // 仕様のミニ・パターン: ステップ 3〜4 を細かく、11〜12 を 32 分のロール、後半を休符で溜める
+    (
+        "fbh_mini",
+        "x:16 . x@60 x@75 x . x@60 . . . x:32@55 x@65 x@75 x@90 x:16@80 . . .",
+    ),
+    // 拍の頭の 16 分 2 つ + 休符
+    (
+        "fbh_pair",
+        "x:16 x@55 . . x x@55 . . x@70 . . . x x@55 x@70 x@85",
+    ),
+    // 16 分の裏の刻み (トラップ寄り)
+    (
+        "fbh_off",
+        "x:16 . . x@60 x . . x@60 . . x@65 . x . x@60 x@80",
+    ),
+];
+
+/// future-bass のハットのロール (セクションの偶数番目の小節。32 分・3 連と休符)
+const FB_HAT_ROLLS: &[(&str, &str)] = &[
+    // ミニ・パターン + 4 拍目を 16 分 3 連
+    (
+        "fbr_t16",
+        "x:16 . x@60 x@75 x . x@60 . . . x:32@55 x@65 x@75 x@90 x:16t@60 x@70 x@80 x@90 x@100 x@110",
+    ),
+    // 3 拍目を 32 分の 8 連打、4 拍目は休んで最後に 16 分 2 つ
+    (
+        "fbr_32",
+        "x:16 x@55 . . x . . . x:32@60 x@70 x@80 x@90 x@100 x@110 x@120 x@127 .:8 x:16@70 x@90",
+    ),
+    // 1 拍目を 8 分 3 連、2・3 拍目は 8 分、3 拍目の裏に 32 分
+    (
+        "fbr_t8",
+        "x:8t@85 x@60 x@70 x:16 . x@60 . x . . . x:32@60 x@70 x@80 x@95 .:8",
+    ),
+    // 小節の最後の 8 分を 64 分の連打 (15 章。だんだん強く)
+    (
+        "fbr_64",
+        "x:16 . x@60 x@75 x . x@60 . . . x@60 . x@70 x@80 x:64@65 x@70 x@75 x@80 x@90 x@100 x@110 x@120",
+    ),
+];
+
+/// ロールの小節のハットの音程の上がり方 (半音。後半の 2 拍で上げ、次の小節の頭で戻す。15 章「ピッチを細かく変化」)
+const ROLL_TUNE: f32 = 3.0;
+
+/// future-bass のハーフタイムのキック (1 小節、16 分。1 拍目 + 裏拍・シンコペーション。docs/genres/future-bass.md 12 章の
+/// 1 章・4 章)。セクションごとに [`fb_kicks`] が選ぶ。名前の後ろは 1 拍目以外の打点 (0 始まりの 16 分)
+const FB_KICKS: &[(&str, &str)] = &[
+    // 仕様のミニ・パターン: ステップ 1・7 (2 拍目の裏)・15 (4 拍目の裏で次の小節へ引き込む)
+    ("fbk_6_14", "x:16 . . . . . x@85 . . . . . . . x@80 ."),
+    // 2 拍目の最後の 16 分・3 拍目の裏
+    ("fbk_7_10", "x:16 . . . . . . x@80 . . x@85 . . . . ."),
+    // 2 拍目の裏・3 拍目の裏・小節の最後の 16 分
+    ("fbk_6_10_15", "x:16 . . . . . x@85 . . . x@80 . . . . x@75"),
+    // 3 拍目の裏・4 拍目の 16 分の裏
+    ("fbk_10_13", "x:16 . . . . . . . . . x@85 . . x@80 . ."),
+    // ユーザーの追加の説明 (15 章) の例: 1 拍目 + 後半のシンコペーション (3 拍目の裏・4 拍目の裏)
+    ("fbk_10_14", "x:16 . . . . . . . . . x@85 . . . x@80 ."),
+];
+
+/// フレーズの区切りの小節のキックのフィル (16 分・32 分の連打で次の小節へ)
+const FB_KICK_FILLS: &[(&str, &str)] = &[
+    (
+        "fbk_f16",
+        "x:16 . . . . . x@85 . . . . . x@70 x@80 x@90 x@105",
+    ),
+    (
+        "fbk_f32",
+        "x:16 . . . . . x@85 . . . . . . x@70 x:32@75 x@85 x@95 x@110",
+    ),
+];
+
+/// ビルドの最後の小節 (ドロップの直前): 4 つ打ちから 16 分・32 分の連打へ (4 拍目は空ける。`four_stop` の置き換え)
+const FB_FOUR_ROLL: (&str, &str) = (
+    "fb_four_roll",
+    "x:4 x:16@70 x@75 x@85 x@95 x:32@70 x@75 x@80 x@85 x@95 x@105 x@115 x@127 .:4",
+);
+
+/// ドロップのスネアの重ね (3 拍目の頭にクラップと重ねる弱いスネア) と、後半のゴースト (4 拍目の裏など)。セクションごと
+const FB_SNARES: &[(&str, &str)] = &[
+    ("fbs_14", ".:2 x:16@60 . . . . . x@40 ."),
+    ("fbs_15", ".:2 x:16@60 . . . . . . x@45"),
+    ("fbs_13_15", ".:2 x:16@60 . . . . x@35 . x@45"),
+];
+
+/// 16 分の裏 (奇数のステップ) に散らすパーカッション (スナップ・木・金属の代わりの音は `SoundDef::percs`)
+const FB_PERCS: &[(&str, &str)] = &[
+    ("fb_perc", ".:16 . . x@70 . . . . . . . x@55 . x@85 . ."),
+    ("fb_perc2", ".:16 x@60 . . . . . x@80 . . . . . x@65 . x@90"),
+];
+
+/// セクション `s` の主旋律の発音の 16 分の位置 (小節の中、0〜15)
+fn melody_onsets(p: &Plan, s: &Sec) -> Vec<usize> {
+    let (a, e) = ((s.at - 1) as f64 * 4.0, (s.end() - 1) as f64 * 4.0);
+    p.melody
+        .iter()
+        .filter(|m| m.0 >= a - 1e-6 && m.0 < e - 1e-6)
+        .map(|m| ((m.0 - a) * 4.0).round() as usize % 16)
+        .collect()
+}
+
+/// 1 小節の型 (16 分のテキスト) の打点の位置 (0 始まりの 16 分。16 分の格子の上の音だけ)
+fn hit_steps(text: &str) -> Vec<usize> {
+    crate::score::NoteSeq::parse(text)
+        .unwrap()
+        .0
+        .iter()
+        .scan(0.0, |t, tok| {
+            let at = *t;
+            Some(match tok {
+                crate::score::Token::Note { dur, .. } => {
+                    *t += dur;
+                    Some(at)
+                }
+                crate::score::Token::Rest { dur } => {
+                    *t += dur;
+                    None
+                }
+                crate::score::Token::Bar => None,
+            })
+        })
+        .flatten()
+        .filter(|&x: &f64| (x * 4.0).fract().abs() < 1e-6)
+        .map(|x| (x * 4.0).round() as usize)
+        .collect()
+}
+
+/// ハーフタイムのセクション (ドロップ・ヴァースなど) のキックをセクションごとの型 ([`FB_KICKS`]) にし、フレーズの区切り
+/// (8 小節目ごと、ドロップの直前の小節は必ず) にフィル ([`FB_KICK_FILLS`]) を入れる。型は主旋律の発音と 1 拍目以外の
+/// 打点が重なりにくいもの (最少 + 2 小節に 1 つまで) から選ぶ (フレーズはドラムの隙間に)。ビルドの最後の小節 (`four_stop`) は連打 ([`FB_FOUR_ROLL`]) に。
+/// `half` は `half_time` が置いたキックの型。ゴーストキック (`kick_sc`) も同じ形。乱数は `<rng_name>-kick<小節>`
+fn fb_kicks(b: &mut Builder, p: &Plan, half: &str) {
+    for &(name, text) in FB_KICKS.iter().chain(FB_KICK_FILLS).chain([&FB_FOUR_ROLL]) {
+        b.notes(name, text);
+    }
+    for (i, s) in p.secs.iter().enumerate() {
+        let next_drop = p
+            .secs
+            .get(i + 1)
+            .is_some_and(|x| matches!(x.part, Part::Drop | Part::Riff));
+        if four_floor_part(s.part) {
+            if next_drop {
+                for t in ["kick", "kick_sc"] {
+                    b.replace_bar(t, s.end() - 1, FB_FOUR_ROLL.0, &["four_stop"]);
+                }
+            }
+            continue;
+        }
+        let mut rng = Rng::new(p.seed, &format!("{}-kick{}", p.genre.rng_name(), s.at));
+        let on = melody_onsets(p, s);
+        let clash = |c: &(&str, &str)| {
+            hit_steps(c.1)
+                .iter()
+                .filter(|&&k| k > 0)
+                .map(|k| on.iter().filter(|&&m| m == *k).count())
+                .sum::<usize>()
+        };
+        let best = FB_KICKS.iter().map(clash).min().unwrap();
+        // 最少から 2 小節に 1 つ多いまで (最少だけにすると旋律の休みやすい 3 拍目の裏の型に偏る)
+        let good: Vec<&(&str, &str)> = FB_KICKS
+            .iter()
+            .filter(|c| clash(c) <= best + s.bars as usize / 2)
+            .collect();
+        let main = rng.pick(&good).0;
+        for t in ["kick", "kick_sc"] {
+            let Some(tr) = b.tracks.iter_mut().find(|x| x.name == t) else {
+                continue;
+            };
+            for pl in tr.clips.iter_mut() {
+                if pl.param.is_none() && pl.clip == half && (s.at..s.end()).contains(&pl.at.bar) {
+                    pl.clip = main.into();
+                }
+            }
+        }
+        for k in 0..s.bars {
+            let bar = s.at + k;
+            let last = bar == s.end() - 1;
+            let fill = (last && next_drop) || ((k + 1) % 8 == 0 && rng.chance(0.7));
+            if !fill || p.kime == Some(bar) {
+                continue;
+            }
+            let f = rng.pick(FB_KICK_FILLS).0;
+            for t in ["kick", "kick_sc"] {
+                b.replace_bar(t, bar, f, &[main]);
+            }
+        }
+    }
+}
+
+/// ドロップの小節にスネアの重ねとゴースト ([`FB_SNARES`]、セクションごと) を置く (スネアのフィル・キメの小節は除く)。
+/// 乱数は `<rng_name>-snare<小節>`
+fn fb_snares(b: &mut Builder, p: &Plan) {
+    for &(name, text) in FB_SNARES {
+        b.notes(name, text);
+    }
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
+    {
+        let clip = Rng::new(p.seed, &format!("{}-snare{}", p.genre.rng_name(), s.at))
+            .pick(FB_SNARES)
+            .0;
+        for bar in s.at..s.end() {
+            let busy = b
+                .tracks
+                .iter()
+                .filter(|t| t.name == "snare")
+                .flat_map(|t| &t.clips)
+                .any(|c| c.param.is_none() && c.at.bar <= bar && bar < c.at.bar + c.loops.max(1));
+            if !busy && p.kime != Some(bar) {
+                b.put("snare", clip, bar, 1);
+            }
+        }
+    }
+}
+
+/// ハットのロールの小節 (`fbr_*`) で、後半の 2 拍に音程を [`ROLL_TUNE`] まで上げ、小節の終わりで戻す。オートメーションは
+/// 4 小節の格子の頭に 4 小節分のエンベロープ 1 つで置き (ロールの小節だけ上がる)、次の格子の頭で 0 に戻す
+fn roll_tune(b: &mut Builder) {
+    let bars: std::collections::BTreeSet<u32> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "hat")
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.param.is_none() && c.clip.starts_with("fbr_"))
+        .flat_map(|c| c.at.bar..c.at.bar + c.loops.max(1))
+        .collect();
+    let blocks: std::collections::BTreeSet<u32> =
+        bars.iter().map(|x| (x - 1) / 4 * 4 + 1).collect();
+    for &g in &blocks {
+        let mut pts = vec!["0=0".to_string()];
+        let mut name = "fb_roll_tune".to_string();
+        for k in 0..4 {
+            if bars.contains(&(g + k)) {
+                let a = k * 4;
+                pts.push(format!("{}=0 {}={ROLL_TUNE} {}=0", a + 2, a + 4, a + 4));
+                name.push_str(&format!("_{k}"));
+            }
+        }
+        pts.push("16=0".into());
+        let c = b.env(&name, &pts.join(" "), false);
+        b.auto("hat", &c, g, "tune");
+        if !blocks.contains(&(g + 4)) {
+            b.hold("hat", "tune", g + 4, 0.0);
+        }
+    }
+}
+
+/// 和音のうねりの型 (ステップ型 LFO → 音量。段の値は 0 = そのまま、-1 = 無音、16 分 × 16 段): 段の間の移り。
+/// 区切りの頭で沈んで膨らむ「スウェル」(サイドチェイン風のうねり) にする: 4 分ごと / 3+3+2 (付点 8 分) /
+/// 3+3+3+3+4。ドロップのリズムは和音の打ち直し ([`CHOPS`]) が担うので、音を切る刻み (8 分・16 分・3 連のゲート) は
+/// 使わない (付点の位置の打点を消してしまう。docs/genres/future-bass.md 11 章)。`sound/step.rs` (カットオフ・
+/// レゾナンス) の音量版。乱数は呼ぶ側の専用の系列
+pub fn chord_wobble(rng: &mut Rng) -> (f32, Vec<f32>, f32) {
+    (0.25, swell(WOBBLES[rng.below(3)]), 0.5)
+}
+
+/// うねりの区切り (16 分の数。1 小節 16): 4 分 / 付点 8 分の 3+3+2 / 3+3+3+3+4 / 8 分。曲の既定の型は前の 3 つから
+/// ([`chord_wobble`])、8 分はフレーズで切り替える先だけ ([`lfo_phrases`])
+const WOBBLES: [&[usize]; 4] = [
+    &[4, 4, 4, 4],
+    &[3, 3, 2, 3, 3, 2],
+    &[3, 3, 3, 3, 4],
+    &[2, 2, 2, 2, 2, 2, 2, 2],
+];
+
+/// 区切りの並びをステップ型 LFO の段の値 (16 個) にする
+fn swell(groups: &[usize]) -> Vec<f32> {
+    groups
+        .iter()
+        .flat_map(|&g| {
+            if g == 2 {
+                SWELL2.to_vec()
+            } else {
+                SWELL[..g].to_vec()
+            }
+        })
+        .collect()
+}
+
+/// スウェルの 1 区切り (16 分ごと): 頭で沈んで膨らむ
+const SWELL: [f32; 4] = [-1.0, -0.45, -0.15, 0.0];
+/// 8 分の区切り (16 分 2 つで沈んで戻る)
+const SWELL2: [f32; 2] = [-1.0, -0.2];
+
+/// ドロップのうねりの周期をフレーズ (8 小節) ごとに切り替える (ユーザーの追加の説明 15 章「LFO の周期を 4 分・8 分・付点 8 分に
+/// 切り替える規則」): ドロップの奇数番目のフレーズは曲の既定の型、偶数番目は周期の違う型 (既定が 4 分なら付点 8 分か 8 分、
+/// 付点 8 分なら 4 分か 8 分。乱数 `<rng_name>-lfo<小節>`)。段の値 `step.v<i>` のオートメーションで替え、ドロップの後は既定に戻す
+fn lfo_phrases(b: &mut Builder, p: &Plan) {
+    let base = Rng::new(p.seed, "step:chords").below(3);
+    let mut cur = base;
+    let set = |b: &mut Builder, bar: u32, k: usize| {
+        for (i, v) in swell(WOBBLES[k]).into_iter().enumerate() {
+            b.hold("chords", &format!("step.v{i}"), bar, v);
+        }
+    };
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
+    {
+        for (j, bar) in (s.at..s.end()).step_by(8).enumerate() {
+            let k = if j % 2 == 0 {
+                base
+            } else {
+                let alt: &[usize] = if base == 0 { &[1, 3] } else { &[0, 3] };
+                *Rng::new(p.seed, &format!("{}-lfo{bar}", p.genre.rng_name())).pick(alt)
+            };
+            if k != cur {
+                set(b, bar, k);
+                cur = k;
+            }
+        }
+        if cur != base && s.end() <= p.bars {
+            set(b, s.end(), base);
+            cur = base;
+        }
+    }
+}
+
+/// ドロップの和音とベースの打ち直しの型 (1 小節、16 分。`x` = 打つ、`-` = 伸ばす、`.` = 休む)。付点 8 分 (3)・付点 4 分 (6)
+/// で並ぶシンコペーションを、伸ばさずに刻む ("chop": 短いスタブ (16 分 1〜2 つ) とやや長い音 (3〜4 つ) の組み合わせ)。
+/// docs/genres/future-bass.md 11 章。ベースは同じ打点で次の打点まで伸ばす
+pub const CHOPS: &[(&str, &str)] = &[
+    // 3+3+2 を 2 回 (トレシージョの 16 分版)
+    ("332", "x-.x-.x.x-.x--x-"),
+    // 3+3+3+3+4
+    ("33334", "x-.x-.x-.x-.x---"),
+    // 付点 4 分 6+6+4
+    ("664", "x---..x---..x---"),
+    // 3+3+2 + 4+4
+    ("33244", "x-.x-.x.x---x-.."),
+    // 3+3+4+3+3 (3 拍目の頭 = スネアを空けて 3 拍目の裏で打つ)
+    ("33433", "x-.x-.x-..x-.x--"),
+    // 4+3+3+2+4 (2 拍目から付点 8 分で食う)
+    ("43324", "x--.x-.x-.x.x---"),
+];
+
+/// 句の終わりの小節 (付点で入って伸ばす)
+const TURNS: &[(&str, &str)] = &[
+    ("t33", "x-.x-.x---------"),
+    ("t6", "x---..x---------"),
+    ("t332", "x-.x-.x.x-------"),
+];
+
+/// 型の 1 小節を音の並び (`tone` を打ち、`-` で伸ばし、`.` で休む) にする
+fn chop_text(pat: &str, tone: &str) -> String {
+    let mut out = vec![];
+    let b = pat.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let run = 1 + b[i + 1..].iter().take_while(|&&c| c == b'-').count();
+        let t = if b[i] == b'x' { tone } else { "." };
+        out.push(format!("{t}:{}b", run as f64 / 4.0));
+        i += run;
+    }
+    out.join(" ")
+}
+
+/// ドロップの小節ごとの打ち直しの型: セクションごとに主の型 1 つと句の終わりの型 1 つを引き、2 小節 (主・終わり) か
+/// 4 小節 (主・主・主・終わり) で繰り返す。1 小節に和音が 2 つある小節は 3 拍目の頭で打つ型 (`332`) にする。
+/// 乱数は専用の系列 (`<ジャンル>-chop<小節>`)
+fn drop_chops(p: &Plan, s: &Sec) -> Vec<&'static (&'static str, &'static str)> {
+    let mut rng = Rng::new(p.seed, &format!("{}-chop{}", p.genre.rng_name(), s.at));
+    let drawn = rng.pick(CHOPS);
+    // 主旋律の発音 (16 分の位置) と打点がよく重なる型 (最多の 8 割以上) から引く (和音の打点が旋律のリズムになる)。
+    // 引いた型が入っていればそれ
+    let (a, e) = ((s.at - 1) as f64 * 4.0, (s.end() - 1) as f64 * 4.0);
+    let onsets: Vec<usize> = p
+        .melody
+        .iter()
+        .filter(|m| m.0 >= a - 1e-6 && m.0 < e - 1e-6)
+        .map(|m| ((m.0 - a) * 4.0).round() as usize % 16)
+        .collect();
+    let hit = |c: &(&str, &str)| {
+        onsets
+            .iter()
+            .filter(|&&i| c.1.as_bytes()[i] == b'x')
+            .count()
+    };
+    let best = CHOPS.iter().map(hit).max().unwrap();
+    let good: Vec<&(&str, &str)> = CHOPS.iter().filter(|c| hit(c) * 5 >= best * 4).collect();
+    let main = if good.iter().any(|c| std::ptr::eq(*c, drawn)) {
+        drawn
+    } else {
+        *rng.pick(&good)
+    };
+    let turn = rng.pick(TURNS);
+    let span = if rng.chance(0.5) { 2 } else { 4 };
+    (0..s.bars)
+        .map(|k| {
+            let c = if (k + 1) % span == 0 { turn } else { main };
+            let split = p
+                .chords
+                .get((s.at + k - 1) as usize)
+                .is_some_and(|c| c.split_whitespace().count() > 1);
+            if split && c.1.as_bytes()[8] != b'x' {
+                &CHOPS[0]
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// 和音をクラップで沈める割合
+const CLAP_DUCK: f32 = 0.4;
+
+/// オープンハットの減衰の倍率 (共通の 0.5 から短く)
+const OHAT_DECAY: f32 = 0.25;
+
+/// キックの減衰の倍率 (キット 808 の 120 Hz 未満 -20 dB まで 655 ms → 約 520 ms。bigroom のキットのときと同じくらい)
+const KICK_DECAY: f32 = 0.8;
+
+/// 和音のうねりの深さ: ドロップ / ビルド (終わりに向けて) / ほか (刻まない)
+const WOBBLE_DROP: f32 = 0.9;
+const WOBBLE_BUILD: f32 = 0.6;
+
+/// `chords` のステップ型 LFO → 音量の mods の番号
+fn wobble_route(b: &Builder) -> Option<usize> {
+    let t = b.tracks.iter().find(|t| t.name == "chords")?;
+    let crate::score::Instrument::Synth(s) = &t.inst else {
+        return None;
+    };
+    s.mods
+        .iter()
+        .position(|m| m.src == ModSrc::Step && m.dst == ModDst::Amp)
+}
+
+/// 4 つ打ちで組んだ後 (`Hooks::rework`): ハーフタイム・ハットのロール・9 度の安全化・和音のうねりの深さ
+fn rework(b: &mut Builder, p: &Plan) {
+    // キット 808 の長い尾を少し縮める (サブベースと重なる時間を減らす。サイドチェインの検出元も同じ音)
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| t.name == "kick" || t.name == "kick_sc")
+    {
+        if let crate::score::Instrument::Drum(d) = &mut t.inst {
+            d.decay = KICK_DECAY;
+        }
+    }
+    // キックは `half_time` が置いた仮の型をセクションごとに差し替える (`fb_kicks`)
+    half_time(b, p, &["dub_kick"], "fb-kick");
+    fb_kicks(b, p, "dub_kick");
+    hat_rolls_from(b, p, 0.6, "fb-hat", FB_HATS, FB_HAT_ROLLS);
+    roll_tune(b);
+    fb_snares(b, p);
+    // オープンハットは短く切る (「シュッ」と抜ける)
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "ohat")
+        && let crate::score::Instrument::Drum(d) = &mut t.inst
+    {
+        d.decay = OHAT_DECAY;
+    }
+    // ビルドは刻みを増やす: ハットの無い前半に 8 分 (後半は 16 分。ドロップは休符のある刻み)
+    for s in p.secs.iter().filter(|s| s.part == Part::Build) {
+        b.put("hat", "eighths", s.at, s.bars / 2);
+    }
+    crate::compose::parts::deephouse::safe_ninths(b, p, "fb_");
+    let Some(i) = wobble_route(b) else {
+        return;
+    };
+    lfo_phrases(b, p);
+    let param = format!("mods.{i}.depth");
+    for s in &p.secs {
+        match s.part {
+            Part::Drop | Part::Riff => b.hold("chords", &param, s.at, WOBBLE_DROP),
+            Part::Build | Part::BMelo => {
+                b.ramp("chords", &param, s.at, s.bars, 0.0, WOBBLE_BUILD, false)
+            }
+            _ => b.hold("chords", &param, s.at, 0.0),
+        }
+    }
+}
+
+/// ヴァース (`Hooks::verse`): パッドを敷き、和音は後半から (8 小節のヴァースは頭から)。刻まずに閉じ気味
+fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
+    let (a, n, e) = (s.at, s.bars, s.end());
+    b.put("pad", "pad", a, n);
+    b.hold("pad", "filter.cutoff", a, 1800.0);
+    let ca = if n > 8 { a + n / 2 } else { a };
+    b.put("chords", p.kit.chords, ca, e - ca);
+    b.hold("chords", "filter.cutoff", ca, 1600.0);
+}
+
+/// ドロップ (`Hooks::drop`): パッドを外し、うねるスーパーソーの和音を頭から開いて (和音が主役)。和音とサブベースは
+/// 同じ付点のシンコペーションで打ち直す ([`drop_chops`])。上昇するアルペジオを頭から重ねる (ハーフタイムで薄くなる
+/// 刻みを埋める。ビルドより密に)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
+    let (a, n, e) = (s.at, s.bars, s.end());
+    let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
+    t.clips.retain(|c| c.param.is_some() || c.at.bar != a);
+    // ベースは 4 つ打ちの編曲が置いた型 (とフィル) を外して、和音と同じリズムに
+    let t = b.tracks.iter_mut().find(|t| t.name == "bass").unwrap();
+    t.clips
+        .retain(|c| c.param.is_some() || !(a..e).contains(&c.at.bar) || c.clip.contains("kime"));
+    for (k, &&(name, pat)) in drop_chops(p, s).iter().enumerate() {
+        let bar = a + k as u32;
+        if p.kime == Some(bar) {
+            continue;
+        }
+        let c = b.notes(&format!("fb_c{name}"), &chop_text(pat, "[1 3 5 7 9]"));
+        b.notes(&format!("fb_c{name}7"), &chop_text(pat, "[1 3 5 7]"));
+        b.put("chords", &c, bar, 1);
+        // ベースも和音と同じ所で止める (和音とベースが両方止まる瞬間で、次のキック・スネアが立つ)
+        let l = b.notes(&format!("fbb_{name}"), &chop_text(pat, "1"));
+        b.put("bass", &l, bar, 1);
+    }
+    b.hold("chords", "filter.cutoff", a, 5000.0);
+    b.put("arp", p.kit.arp, a, n);
+}
+
+/// 主旋律が動いて打ち直すときの、打ち直しの前後の最短 (拍。8 分。16 分の細かい動きでは打ち直さない)
+const MIN_SEG: f64 = 0.5;
+
+/// 和音の上の音の帯 (MIDI。主旋律の音をこの帯へオクターブで移す)
+const TOP_RANGE: (i32, i32) = (64, 84);
+
+/// 譜面にした後 (`Hooks::finish`): ドロップの和音の打点ごとに、上の音をその時の主旋律の音にし、下に和音の構成音を
+/// 3 半音以上あけて 4 つまで積む (短 9 度になる音は除く)。和音のトップノートが旋律の線になる (future bass の旋律は
+/// 和音で担う。docs/genres/future-bass.md 11.6)。打点が主旋律の休みなら、小節の中の直前の音 (無ければ直後の音) を使う。
+/// 小節に主旋律が無い・下に 2 音積めない打点がある小節は元の積み方 (`[1 3 5 7 9]`) のまま
+fn melody_tops(s: &mut crate::score::Score, p: &Plan) {
+    use crate::score::{SectionKind, Token};
+    let mel = crate::compose::stats::expand(s, "lead");
+    let harm = crate::compose::stats::expand_harm(s, "lead");
+    let roots = chord_roots(s);
+    let hits = crate::compose::stats::expand(s, "chords");
+    let drops: Vec<(u32, u32)> = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop)
+        .map(|x| (x.at, x.at + x.bars))
+        .collect();
+    let key = |bar: u32| {
+        let k = s.key.iter().rfind(|k| k.at.bar <= bar).unwrap_or(&s.key[0]);
+        (k.root.midi, k.scale)
+    };
+    let Some(ti) = s.tracks.iter().position(|t| t.name == "chords") else {
+        return;
+    };
+    // 譜面にする時に続く小節の同じ型は 1 つの配置 (loop) にまとまるので、ドロップの型を 1 小節ずつに割る
+    let split: Vec<_> = std::mem::take(&mut s.tracks[ti].clips)
+        .into_iter()
+        .flat_map(|pl| {
+            let n = if pl.param.is_none() && pl.clip.starts_with("fb_c") && pl.at.beat == 1.0 {
+                pl.loops.max(1)
+            } else {
+                1
+            };
+            (0..n).map(move |k| {
+                let mut x = pl.clone();
+                if n > 1 {
+                    x.at.bar += k;
+                    x.loops = 1;
+                }
+                x
+            })
+        })
+        .collect();
+    s.tracks[ti].clips = split;
+    let mut new_clips = vec![];
+    for pi in 0..s.tracks[ti].clips.len() {
+        let pl = &s.tracks[ti].clips[pi];
+        let bar = pl.at.bar;
+        if pl.param.is_some()
+            || !pl.clip.starts_with("fb_c")
+            || pl.loops != 1
+            || !drops.iter().any(|&(a, e)| (a..e).contains(&bar))
+        {
+            continue;
+        }
+        let Some(seq) = &s.clips[&pl.clip].notes else {
+            continue;
+        };
+        let (b0, b1) = ((bar - 1) as f64 * 4.0, bar as f64 * 4.0);
+        let (root, scale) = key(bar);
+        let mut ant = Rng::new(p.seed, &format!("{}-ant{bar}", p.genre.rng_name()));
+        // ドロップの頭の小節は、最初の発音を sus4 で鳴らし、2 つ目の発音で長三和音に落ち着かせる (解決の音を少し遅らせる。15 章)
+        let mut sus = drops.iter().any(|&(a, _)| a == bar)
+            && Rng::new(p.seed, &format!("{}-sus{bar}", p.genre.rng_name())).chance(SUS_HEAD);
+        let eps = 1e-6;
+        let mask_at = |t: f64| {
+            hits.iter()
+                .find(|e| (e.beat - t).abs() < eps)
+                .map(|e| e.mask)
+        };
+        let mut t = b0;
+        let mut toks = vec![];
+        let mut ok = true;
+        for tok in &seq.0 {
+            match tok {
+                Token::Note { dur, vel, tie, .. } => {
+                    // 鳴っている間に主旋律が動いたら、そこで打ち直して上の音を追う
+                    let mut cuts = vec![t];
+                    cuts.extend(
+                        mel.iter()
+                            .map(|e| e.beat)
+                            .filter(|&b| b >= t + MIN_SEG - eps && b <= t + dur - MIN_SEG + eps),
+                    );
+                    // 先取り (15 章): 和音の変わり目で終わる 1 拍以上の音は、確率で変わり目の半拍前で打ち直す (次の和音で積む)
+                    let change = roots.iter().position(|c| c.0 > t + eps).filter(|&i| {
+                        i > 0 && (roots[i].1, &roots[i].2) != (roots[i - 1].1, &roots[i - 1].2)
+                    });
+                    if let Some(i) = change
+                        && (roots[i].0 - t - dur).abs() < eps
+                        && *dur >= 1.0 - eps
+                        && drops
+                            .iter()
+                            .any(|&(_, e)| roots[i].0 < (e - 1) as f64 * 4.0 - eps)
+                        && ant.chance(ANTICIPATE)
+                    {
+                        cuts.push(t + dur - 0.5);
+                    }
+                    cuts.push(t + dur);
+                    cuts.sort_by(f64::total_cmp);
+                    cuts.dedup_by(|a, b| (*a - *b).abs() < eps);
+                    for w in cuts.windows(2) {
+                        let u = w[0];
+                        let m = mel
+                            .iter()
+                            .find(|e| e.beat <= u + eps && u + eps < e.beat + e.dur)
+                            .or_else(|| {
+                                mel.iter()
+                                    .rfind(|e| e.beat >= b0 - eps && e.beat <= u + eps)
+                            })
+                            .or_else(|| mel.iter().find(|e| e.beat > u && e.beat < b1 - eps));
+                        let (Some(m), Some(mask)) = (m, mask_at(t)) else {
+                            ok = false;
+                            break;
+                        };
+                        let Some(i) = roots.iter().rposition(|c| c.0 <= u + eps) else {
+                            ok = false;
+                            break;
+                        };
+                        // 先取り (15 章): 和音の変わり目の 16 分〜半拍前に始まって変わり目までに終わる発音は、次の和音で積む
+                        let ahead = roots.get(i + 1).is_some_and(|n| {
+                            (n.1, &n.2) != (roots[i].1, &roots[i].2)
+                                && (0.25 - eps..=0.5 + eps).contains(&(n.0 - u))
+                                && w[1] <= n.0 + eps
+                                && drops.iter().any(|&(_, e)| n.0 < (e - 1) as f64 * 4.0 - eps)
+                        });
+                        let (_, cr, ref tones) = roots[i + ahead as usize];
+                        let mask = if ahead {
+                            tones
+                                .iter()
+                                .fold(0u16, |a, x| a | 1 << (cr + x).rem_euclid(12))
+                        } else {
+                            mask
+                        };
+                        // sus4 は長三和音で、上の音・ハモリが 3 度でないときだけ (4 度と半音でぶつからない)
+                        let third = (cr + 4).rem_euclid(12);
+                        let use_sus = sus
+                            && w[0] == t
+                            && tones.contains(&4)
+                            && m.midi.rem_euclid(12) != third
+                            && !harm.iter().any(|h| {
+                                h.beat < t + dur - eps
+                                    && h.beat + h.dur > t + eps
+                                    && h.midi.rem_euclid(12) == third
+                            });
+                        let mask = if use_sus {
+                            mask & !(1 << third) | 1 << (cr + 5).rem_euclid(12)
+                        } else {
+                            mask
+                        };
+                        let colors = color_tones(cr, tones, root, scale, use_sus);
+                        let third = if use_sus || !tones.iter().any(|x| [3, 4].contains(x)) {
+                            0
+                        } else {
+                            1 << (cr + if tones.contains(&4) { 4 } else { 3 }).rem_euclid(12)
+                        };
+                        let Some(pitches) = voicing(m.midi, mask, colors, third, root, scale)
+                        else {
+                            ok = false;
+                            break;
+                        };
+                        toks.push(Token::Note {
+                            pitches,
+                            dur: w[1] - w[0],
+                            vel: *vel,
+                            tie: *tie && w[1] >= t + dur - eps,
+                        });
+                    }
+                    if !ok {
+                        break;
+                    }
+                    sus = false;
+                    t += dur;
+                }
+                Token::Rest { dur } => {
+                    toks.push(tok.clone());
+                    t += dur;
+                }
+                Token::Bar => toks.push(tok.clone()),
+            }
+        }
+        if ok {
+            new_clips.push((pi, format!("{}_m{bar}", pl.clip), toks));
+        }
+    }
+    for (pi, name, toks) in new_clips {
+        let pl = &mut s.tracks[ti].clips[pi];
+        let mut clip = s.clips[&pl.clip].clone();
+        clip.notes = Some(crate::score::NoteSeq(toks));
+        s.clips.insert(name.clone(), clip);
+        pl.clip = name;
+        pl.follow = Follow::None;
+        pl.octave = 0;
+        pl.transpose = 0;
+    }
+    // 置き換えて使われなくなった型の clip を外す
+    let used: std::collections::BTreeSet<String> = s
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter().map(|c| c.clip.clone()))
+        .collect();
+    s.clips
+        .retain(|name, _| !name.starts_with("fb_c") || used.contains(name));
+}
+
+/// 和音の変わり目で終わる長い音を、変わり目の半拍前で打ち直して次の和音を先に鳴らす確率 (15 章)
+const ANTICIPATE: f64 = 0.5;
+
+/// ドロップの頭の小節の最初の発音を sus4 にする確率 (長三和音のときだけ。15 章)
+const SUS_HEAD: f64 = 0.7;
+
+/// 和音の並び (拍, 根音の音名 0〜11, 構成音 (根音からの半音))。1 小節に 2 つあれば小節を等分する
+pub fn chord_roots(s: &crate::score::Score) -> Vec<(f64, i32, Vec<i32>)> {
+    let seq = crate::compose::stats::chord_seq(s);
+    seq.iter()
+        .enumerate()
+        .map(|(i, (bar, r, tones, _))| {
+            let n = seq.iter().filter(|x| x.0 == *bar).count();
+            let k = seq[..i].iter().filter(|x| x.0 == *bar).count();
+            let tonic = s
+                .key
+                .iter()
+                .rfind(|k| k.at.bar <= *bar)
+                .unwrap_or(&s.key[0])
+                .root
+                .midi;
+            (
+                (*bar - 1) as f64 * 4.0 + 4.0 * k as f64 / n as f64,
+                (tonic + r).rem_euclid(12),
+                tones.clone(),
+            )
+        })
+        .collect()
+}
+
+/// 和音 (根音の音名 `cr`、構成音 `tones`) に足す彩りの音 (音名のビット集合。キー `root`・`scale` の音だけ): 長三和音は
+/// 長 7 度 (maj7。無ければ 9 度 = add9)、短三和音は短 7 度と 9 度 (m9)、7 度のある和音は 9 度。sus4 は 9 度。
+/// 減・増三和音は足さない (15 章)
+fn color_tones(cr: i32, tones: &[i32], root: i32, scale: Scale, sus: bool) -> u16 {
+    let diatonic = |x: i32| (0..7).any(|d| (root + scale.semis(d) - cr - x).rem_euclid(12) == 0);
+    let has = |x: i32| tones.contains(&x);
+    let add: &[i32] = if !has(7) {
+        &[]
+    } else if sus {
+        &[2]
+    } else if has(4) && !has(10) && !has(11) && diatonic(11) {
+        &[11]
+    } else if has(3) && !has(10) && !has(11) {
+        &[10, 2]
+    } else {
+        &[2]
+    };
+    add.iter()
+        .filter(|&&x| diatonic(x))
+        .fold(0, |m, &x| m | 1 << (cr + x).rem_euclid(12))
+}
+
+/// 上の音 `m` (MIDI、[`TOP_RANGE`] へオクターブで移す) の下に、和音の構成音 (`mask` の音名) と彩りの音 (`colors`) を
+/// 3 半音以上あけて 4 つまで積む (上の音と短 9 度になる音は除く。音名の種類が多い積み方。いちばん下は構成音)。キー
+/// (`root`・`scale`) の度数の音の並び (低い順)。3 音に満たなければ None
+fn voicing(
+    m: i32,
+    mask: u16,
+    colors: u16,
+    third: u16,
+    root: i32,
+    scale: crate::score::Scale,
+) -> Option<Vec<crate::score::Pitch>> {
+    let mut top = m;
+    while top > TOP_RANGE.1 {
+        top -= 12;
+    }
+    while top < TOP_RANGE.0 {
+        top += 12;
+    }
+    // 帯の中の候補 (構成音・彩りの音、上の音と短 9 度にならない) から 4 つまでを、隣を 3 半音以上あけて選ぶ。
+    // 音名の種類 > 彩りの音の数 > 音の数 の順に多いもの (上から順に取るだけだと、7 度・9 度が隣の構成音と近くて
+    // 飛ばされ、三和音の重ねになる)。3 度 (`third`) は必ず入れる (抜くと sus2 の響きになる)。いちばん下は構成音
+    let pcs = mask | colors;
+    let cands: Vec<i32> = (top - 20..=top - 3)
+        .rev()
+        .filter(|&c| pcs >> c.rem_euclid(12) & 1 == 1 && (top - c).rem_euclid(12) != 1)
+        .collect();
+    let mut best: Option<(i32, Vec<i32>)> = None;
+    for bits in 1u32..1 << cands.len() {
+        if bits.count_ones() > 4 {
+            continue;
+        }
+        let mut v = vec![top];
+        v.extend(
+            (0..cands.len())
+                .filter(|i| bits >> i & 1 == 1)
+                .map(|i| cands[i]),
+        );
+        let low = *v.last().unwrap();
+        if v.windows(2).any(|w| w[0] - w[1] < 3) || mask >> low.rem_euclid(12) & 1 == 0 {
+            continue;
+        }
+        let names = v.iter().fold(0u16, |m, x| m | 1 << x.rem_euclid(12));
+        let score = (names & third != 0) as i32 * 1000
+            + names.count_ones() as i32 * 100
+            + (names & colors & !mask).count_ones() as i32 * 10
+            + v.len() as i32;
+        if best.as_ref().is_none_or(|b| score > b.0) {
+            best = Some((score, v));
+        }
+    }
+    let mut v = best.map(|b| b.1).filter(|v| v.len() >= 3)?;
+    v.reverse();
+    Some(
+        v.iter()
+            .map(|&x| {
+                let semis = x - root;
+                let st = (-21..=35).rfind(|&k| scale.semis(k) <= semis).unwrap();
+                crate::score::Pitch::Degree {
+                    deg: st.rem_euclid(7) + 1,
+                    acc: semis - scale.semis(st),
+                    oct: st.div_euclid(7),
+                }
+            })
+            .collect(),
+    )
+}
+
+/// 音程のあるパートのトラック (`Hooks::tracks`)
+fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
+    let mut rng = Rng::new(p.seed, "future-bass-sound");
+    let mut alt = Rng::new(p.seed, "preset:future-bass");
+    let lo = p.lead_oct;
+    let hall = |mix: f32| {
+        fx!(Reverb {
+            size: 0.8,
+            mix: mix,
+            predelay: 25.0,
+            lowcut: 300.0,
+            highcut: 9000.0
+        })
+    };
+
+    // サブ: 丸いサイン寄りのベース。キックで深く沈める
+    b.track(
+        "bass",
+        synth(Some(Preset::SubBass), |s| {
+            adsr(s, 0.004, 0.3, 0.85, 0.08);
+            s.filter.cutoff = 150.0;
+        }),
+        0.22,
+        0.0,
+        vec![fx!(Eq { hp: 28.0 }), sidechain(9.0, 8.0, 1.0, 140.0)],
+        (Follow::Root, -2),
+    );
+
+    // パッド (ヴァース・ブレイク): 明るく広い
+    b.track(
+        "pad",
+        synth(Some(Preset::WarmPad), |s| s.filter.cutoff = 2800.0),
+        0.09,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 220.0,
+                low: -3.0,
+                low_freq: 250.0
+            }),
+            hall(0.3),
+            duck("kick", 0.6, 1.0),
+            fx!(Width { amount: 1.7 }),
+        ],
+        (Follow::ChordNear, 0),
+    );
+
+    // 高域のパッド (ブレイク): 空気のパッド / ガラスのパッドを 1 オクターブ上で薄く (曲ごと。専用の乱数)
+    let pad2 =
+        *Rng::new(p.seed, "preset:future-bass:pad2").pick(&[Preset::AirPad, Preset::GlassPad]);
+    b.track(
+        "pad2",
+        synth(Some(pad2), |s| s.filter.cutoff = 4000.0),
+        0.05,
+        0.1,
+        vec![
+            fx!(Eq {
+                hp: 500.0,
+                high: -3.0,
+                high_freq: 7000.0
+            }),
+            duck("kick", 0.4, 2.0),
+            fx!(Width { amount: 1.8 }),
+        ],
+        (Follow::ChordNear, 1),
+    );
+
+    // うねるスーパーソーの和音 (ドロップの主役): ユニゾン 7 (描画の負荷の上限)、広がりはモノラル化で痩せない程度に。
+    // 発音の頭で音程を 0.7 半音下からしゃくる (env2 → pitch)。ステップ型 LFO → 音量で刻み (型は曲ごと、深さは `rework` が
+    // セクションごとに置く)、深いサイドチェインで拍の頭に沈む
+    let cut = (4200.0 + 1600.0 * rng.f()).round() as f32;
+    let (rate, values, glide) = chord_wobble(&mut Rng::new(p.seed, "step:chords"));
+    b.track(
+        "chords",
+        synth(Some(Preset::Supersaw), |s| {
+            (s.unison, s.detune, s.spread, s.uni_mix) = (7, 0.18, 0.85, 0.75);
+            adsr(s, 0.006, 0.4, 0.8, 0.18);
+            s.filter.cutoff = cut;
+            s.env2 = EnvParams {
+                attack: 0.001,
+                decay: 0.09,
+                sustain: 0.0,
+                release: 0.05,
+            };
+            s.mods.push(ModRoute {
+                src: ModSrc::Env2,
+                dst: ModDst::Pitch,
+                depth: -0.7,
+            });
+            (s.step.rate, s.step.len, s.step.glide) = (rate, values.len() as u32, glide);
+            s.step.values = values;
+            s.mods.push(ModRoute {
+                src: ModSrc::Step,
+                dst: ModDst::Amp,
+                depth: 0.0,
+            });
+        }),
+        0.11,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 180.0,
+                mid2: -1.5,
+                mid2_freq: 3000.0
+            }),
+            sidechain(9.0, 8.0, 1.0, 160.0),
+            // クラップ (3 拍目) の瞬間にも沈める (キックとスネアの両方でうねる)
+            duck("clap", CLAP_DUCK, 0.25),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.25,
+                mix: 0.1,
+                lowcut: 500.0
+            }),
+            hall(0.24),
+            fx!(Width { amount: 1.8 }),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    // アルペジオ (ビルド・ドロップの後半): 上昇する明るいプラック (頭で音程が上がる)
+    b.track(
+        "arp",
+        synth(Some(Preset::Pluck), |s| {
+            adsr(s, 0.001, 0.16, 0.0, 0.1);
+            s.voices = 4;
+            s.filter.cutoff = 2600.0;
+            s.env2 = EnvParams {
+                attack: 0.001,
+                decay: 0.05,
+                sustain: 0.0,
+                release: 0.05,
+            };
+            s.mods.push(ModRoute {
+                src: ModSrc::Env2,
+                dst: ModDst::Pitch,
+                depth: -1.0,
+            });
+        }),
+        0.07,
+        0.0,
+        vec![
+            fx!(Eq { hp: 400.0 }),
+            fx!(Notepan {
+                mode: crate::fx::NotepanMode::Alternate,
+                depth: 0.5
+            }),
+            sidechain(6.0, 4.0, 2.0, 140.0),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.3,
+                mix: 0.22,
+                lowcut: 400.0
+            }),
+        ],
+        (Follow::Chord, 0),
+    );
+
+    // リード (和音のトップノートのフック): 明るい saw のリード (ユニゾン 3) か、ベル寄りの FM のプラック (曲ごと)。
+    // 頭で音程を下からしゃくる (ピッチの上がるフレーズ)。3 声 (ハモリ)
+    let (lead_p, lead_g) = *alt.pick(&[(Preset::TranceLead, 1.0), (Preset::FmBell, 1.3)]);
+    b.track(
+        "lead",
+        synth(Some(lead_p), |s| {
+            s.voices = 3;
+            adsr(s, 0.004, 0.3, 0.55, 0.2);
+            s.env2 = EnvParams {
+                attack: 0.001,
+                decay: 0.07,
+                sustain: 0.0,
+                release: 0.05,
+            };
+            s.mods.push(ModRoute {
+                src: ModSrc::Env2,
+                dst: ModDst::Pitch,
+                depth: -1.5,
+            });
+        }),
+        0.2 * lead_g,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 300.0,
+                mid: 2.0,
+                mid_freq: 2500.0
+            }),
+            sidechain(5.0, 4.0, 2.0, 150.0),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.3,
+                mix: 0.2,
+                lowcut: 500.0
+            }),
+            hall(0.28),
+        ],
+        (Follow::None, lo),
+    );
+
+    // オクターブ上の重ね (最後のドロップ): 細いプラックを薄く
+    b.track(
+        "lead2",
+        synth(Some(Preset::TrancePluck), |s| {
+            adsr(s, 0.002, 0.2, 0.15, 0.14);
+            s.voices = 3;
+        }),
+        0.27,
+        0.2,
+        vec![
+            fx!(Eq {
+                hp: 700.0,
+                high: -3.0,
+                high_freq: 8000.0
+            }),
+            sidechain(6.0, 4.0, 2.0, 150.0),
+            fx!(Width { amount: 1.5 }),
+        ],
+        (Follow::None, lo),
+    );
+
+    // 鍵盤 (ブレイクの和音・主題の予告): ベル寄りの FM の鍵盤 / 柔らかい鍵盤 (曲ごと。専用の乱数)
+    let keys =
+        *Rng::new(p.seed, "preset:future-bass:keys").pick(&[Preset::FmEpiano, Preset::DeepKeys]);
+    b.track(
+        "keys",
+        synth(Some(keys), |s| {
+            adsr(s, 0.002, 0.9, 0.25, 0.35);
+        }),
+        0.3,
+        -0.1,
+        vec![
+            fx!(Eq {
+                hp: 200.0,
+                mid2: 2.5,
+                mid2_freq: 2500.0
+            }),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.3,
+                mix: 0.18,
+                lowcut: 400.0,
+                pingpong: false
+            }),
+            hall(0.28),
+            fx!(Width { amount: 1.5 }),
+        ],
+        (Follow::None, lo),
+    );
+
+    // ロングトーン (ビルド): ガラスのパッド / ストリングスのパッド (曲ごと。専用の乱数)
+    let vox =
+        *Rng::new(p.seed, "preset:future-bass:vox").pick(&[Preset::GlassPad, Preset::StringPad]);
+    b.track(
+        "vox",
+        synth(Some(vox), |s| {
+            adsr(s, 0.1, 0.6, 0.8, 0.4);
+            s.voices = 4;
+        }),
+        0.13,
+        0.0,
+        vec![
+            fx!(Eq { hp: 320.0 }),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.3,
+                mix: 0.2,
+                lowcut: 400.0
+            }),
+            fx!(Width { amount: 1.5 }),
+        ],
+        (Follow::None, lo),
+    );
+
+    for &(name, text) in PATTERNS.iter().chain(FB_PERCS) {
+        b.notes(name, text);
+    }
+}
+
+/// 和音とキックの型 (follow: chord)。`fb_*` は 9 度入り、`fb_*7` は短 9 度になる区間の 4 和音 (`safe_ninths`)
+const PATTERNS: &[(&str, &str)] = &[
+    // 長く伸ばす (ステップ型 LFO が刻む): 2 分 + 2 分
+    ("fb_hold", "[1 3 5 7 9]:2 [1 3 5 7 9]:2"),
+    ("fb_hold7", "[1 3 5 7]:2 [1 3 5 7]:2"),
+    // 3+3+2 (付点 4 分 2 つ + 4 分)
+    ("fb_332", "[1 3 5 7 9]:4. [1 3 5 7 9]:4. [1 3 5 7 9]:4"),
+    ("fb_3327", "[1 3 5 7]:4. [1 3 5 7]:4. [1 3 5 7]:4"),
+    // 1 拍目と 2 拍目の裏の押し、3 拍目から伸ばす
+    ("fb_push", "[1 3 5 7 9]:4. [1 3 5 7 9]:8 [1 3 5 7 9]:2"),
+    ("fb_push7", "[1 3 5 7]:4. [1 3 5 7]:8 [1 3 5 7]:2"),
+];

@@ -1,0 +1,10 @@
+[package]
+name = "genre-uplifting"
+version = "0.1.0"
+edition = "2024"
+
+# ジャンル uplifting (docs/compose_split_plan.md 5.3)。依存は共通の処理 (ibgm-compose-std) と譜面の型 (ibgm-core) だけで、
+# ほかのジャンルの crate には依存しない (借りる部品は ibgm-compose-std の compose::parts に上げる)
+[dependencies]
+ibgm-compose-std.workspace = true
+ibgm-core.workspace = true

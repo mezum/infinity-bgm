@@ -1,0 +1,620 @@
+//! ジャンル eurobeat の値 (登録簿の項目。docs/plugins.md 3.4)
+
+use super::{
+    Arp, ArrangeDef, Backbeat, Bass, CLAP, ChainDef, Chords, ClassicSound, DrumMix, Echo, Family,
+    FormDef, GapFill, Genre, GenreDef, GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune,
+    Lead, Lift, Mo, Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
+    TransitionDef, VaryDef, Voice, lead_layers,
+};
+use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::sound::{adsr, synth, tail, vibrato};
+use crate::compose::sound::{amp, copy_notes, echo, fx, hp, move_secs, sidechain, swap_inst};
+use crate::compose::{Builder, Plan, Rng};
+use crate::fx::FxSpec;
+use crate::score::Instrument;
+use crate::score::Scale::{self, *};
+use crate::score::{Follow, Score};
+use crate::synth::DrumKind;
+use crate::synth::DrumKit;
+use crate::synth::Preset;
+use crate::synth::{FilterMode, Wave};
+
+pub const DEF: GenreDef = GenreDef {
+    id: GenreId::new("eurobeat"),
+    label: "Euro Beat",
+    blurb: "速くて派手なユーロビート (150〜160 BPM)\n・シンセのリフが主役\n・8 分や 16 分のオクターブ (時々裏打ち) で刻むベース\n・歌もの風の構成で、最後のサビで転調して盛り上がる曲もある",
+    aliases: &["euro-beat"],
+    genre: Some(Genre::Eurobeat),
+    group: super::Group::Retro,
+    seed_salt: 4,
+    bpm: (150.0, 160.0),
+    family: Family::Euro,
+    scales: &[(Scale::Minor, 0.7), (Scale::Major, 0.3)],
+    mood_scales: &[Major, Mixolydian, Dorian, Minor],
+    master_volume: 1.09,
+    // 速さ・夜の街・熱さ
+    themes: &[
+        ("race", 2.2),
+        ("city", 2.0),
+        ("action", 1.5),
+        ("cyber", 1.0),
+        ("sports", 1.0),
+    ],
+    feel_energy: 0.5,
+    theme: crate::compose::melody::ThemeDef {
+        style: &EURO_SABI,
+        mid: crate::compose::melody::CAD_TONIC,
+        end: crate::compose::melody::CAD_TONIC,
+        qa: 0.6,
+        // サビの輪郭はジャンルの型 (下行 1 つ) で、16 分の連打に刻むので、線の規則は掛けない
+        line: crate::compose::melody::Line::NONE,
+        ..crate::compose::melody::ThemeDef::DEFAULT
+    },
+    form: FormDef {
+        shape: super::Shape::Song,
+        intro: (0.15, 0.6, 0.25),
+        gap: 0.25,
+        gap_fills: &[(GapFill::Snare, 0.7), (GapFill::Swell, 0.3)],
+        // キメの全休止 (1 拍) のフィルが 16 分のリバースシンバルにならないよう半拍以上 (docs/genres/eurobeat.md 4 章)
+        long_swell: true,
+        dance: None,
+        intros: &[
+            (IntroKind::Standard, 0.5),
+            (IntroKind::DrumsFirst, 0.25),
+            (IntroKind::FilterOpen, 0.25),
+        ],
+        // ユーロビートはリフで終わる (Motif 相当は常に入る) ので、キメと抜きを多めに
+        outros: &[
+            (OutroKind::Strip, 0.25),
+            (OutroKind::Cadence, 0.35),
+            (OutroKind::FilterClose, 0.2),
+            (OutroKind::HalfTime, 0.2),
+        ],
+        valleys: &[],
+    },
+    rhythm: RhythmDef {
+        // サビ・リフは 8 分のオクターブ 5 割・16 分のオクターブ / ギャロップ 3.5 割・裏打ち 1.5 割 (ユーザーの仕様 2026-12-16 回答 6、
+        // docs/genres/eurobeat.md 3 章)。曲の型の重みは 8 分のオクターブ 13・ギャロップ 4・裏打ち 3 で、2 回目以降のサビ・リフの
+        // 35 % が 16 分のオクターブ (`dense`) になる分を足して仕様の割合になる。A メロは `sparse` の裏打ちが主
+        bass: &[
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_gallop",
+            "bass_gallop",
+            "bass_gallop",
+            "bass_gallop",
+            "bass_oct",
+            "bass_off",
+            "bass_off",
+            "bass_off",
+        ],
+        sparse: &["bass_off", "bass_off", "bass_pump"],
+        dense: ("bass_oct16", "bass_gallop"),
+        fill: 0.7,
+        accent_scale: 1.0,
+        accents: &[("8th", 0.35), ("332", 0.35), ("half332", 0.3)],
+        drums: Some([
+            &["euro_hat"],
+            &["four"],
+            CLAP,
+            OFF,
+            &["backbeat", "perc_euro2"],
+        ]),
+        setup_bass: "bass_off",
+        chords: &["brass"],
+        arp: &["harp"],
+        perc: &["backbeat"],
+        intro_bass: &[("bass_off", 1.0)],
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.6), ("push", 0.4)],
+        colors: &[("secondary dominant", 0.7), ("V+", 0.3)],
+        dim: 0.08,
+        sus: 0.3,
+        // ユーロビート・チップチューン: B メロらしい進行 (サブドミナント / vi 始まり、下降、ii–V、V で終わる)
+        builds: &[
+            ("rising", 0.25),
+            ("descending", 0.25),
+            ("contrast", 0.2),
+            ("subdominant hold", 0.1),
+            ("fifths", 0.1),
+            ("cliche", 0.1),
+        ],
+        // ベースラインの動き (B メロの下降・カノン型) が定番
+        inversion: Some(Inversion {
+            p: 0.6,
+            cap: 6,
+            only: &[],
+            skip: &[],
+        }),
+        hook_colors: 0.6,
+        // 最後のサビで上げるのは 3〜4 割の曲だけ、幅は +1 か +2 半音 (ユーザーの仕様 2026-12-16。短 3 度は使わない)
+        lift: Lift::Chance(0.35),
+        lift_semis: &[1, 2],
+        lift_m3: false,
+        away: 0.3,
+        diatonic: false,
+        iv_over_v: true,
+        build_no_dim: false,
+        sus_seven: false,
+    },
+    progs: ProgDef {
+        // ユーロビート: 短調は VI–VII–v–i (平行長調の王道進行)・i–VI–VII–III (平行長調の小室進行)、長調は王道進行・小室進行・カノン進行
+        minor: &[
+            ("6 | 7 | 5 | 1", "6 | 7 | 5(maj) | 1"),
+            ("1 | 6 | 7 | 1", "1 | 6 | 7 | 1"),
+            ("1 | 6 | 7 | 3", "1 | 6 | 7 | 1"),
+            ("4 | 5(maj) | 1 | 1", "4 | 5(maj) | 6 7 | 1"),
+            ("6 | 7 | 3 | 6", "4 | 7 | 5(maj) | 1"),
+        ],
+        major: &[
+            ("4 | 5 | 3 | 6", "4 | 5 | 1 | 1"),
+            ("4 | 5 | 3 | 6", "2 | 5 | 1 | 1"),
+            ("6 | 4 | 5 | 1", "6 | 4 | 5 | 1"),
+            ("1 | 5 | 6 | 3", "4 | 1 | 2 5 | 1"),
+        ],
+        phrygian: None,
+        mixolydian: None,
+        sub_minor: (
+            &[
+                ("1 | 1 | 6 | 7", "1 | 1 | 6 | 7"),
+                ("1 | 5 | 6 | 7", "1 | 5 | 6 | 7"),
+            ],
+            &[
+                ("4 | 5 | 6 | 7", "4 | 5 | 6 | 5(maj)"),
+                ("6 | 7 | 1 | 1", "4 | 5 | 6 | 5(maj)"),
+            ],
+        ),
+        sub_major: (
+            &[
+                ("1 | 1 | 4 | 5", "1 | 1 | 4 | 5"),
+                ("1 | 3 | 4 | 5", "1 | 3 | 4 | 5"),
+            ],
+            &[
+                ("2 | 3 | 4 | 5", "2 | 3 | 4 | 5"),
+                ("4 | 5 | 6 | 5", "4 | 5 | 4 | 5"),
+            ],
+        ),
+    },
+    sound: SoundDef {
+        kit: DrumKit::Euro,
+        kick_tune: KickTune::Pick(&[0.0, 1.0, 2.0]),
+        chimes: (16, 22.0, -1.0, 0.9, 0.2),
+        // タンバリン風の金属的なハット / カウベル
+        percs: [
+            Perc {
+                kind: DrumKind::Cowbell,
+                tune: Some(2.0),
+                decay: Some(0.6),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(0.7),
+                tone: Some(0.95),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(0.7),
+                tone: Some(0.95),
+                ..Perc::NONE
+            },
+        ],
+        lead_db: &[],
+        chains: ChainDef {
+            // 主旋律はジャンルで組んだまま (揺れ物を足すと伴奏との差が減った: techno seed 2 のドロップで 2 dB を割った。
+            // ユーロビートはフェイザーをコーラスに替えるとサビの頭 − 胴が 3.5 dB を割った: seed 2)
+            lead_motions: &[Mo::Keep],
+            pad_motions: &[Mo::M(Motion::Chorus), Mo::M(Motion::Phaser)],
+            chord_motions: &[
+                Mo::M(Motion::Chorus),
+                Mo::M(Motion::Phaser),
+                Mo::M(Motion::Flanger),
+                Mo::M(Motion::Tremolo),
+                Mo::Off,
+            ],
+            chord_echoes: &[Echo::Eighth, Echo::Dotted, Echo::Off],
+            pad_textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
+            textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
+        },
+        lead_layers: Some(&lead_layers::EURO),
+        expression: 1.0,
+        filter_lfo: true,
+        steady: &[],
+        drum_mix: DrumMix {
+            kick: 0.5,
+            backbeat: Backbeat::Clap,
+            hat_tone: 0.7,
+            hat_vol: 0.16,
+            hat_lp: 0.0,
+            ohat_vol: 0.2,
+            notch: false,
+        },
+        swing: None,
+        ghost: false,
+        drum_clash: &[],
+        lead_alt: &[],
+        classic: Some(&CLASSIC),
+        lead_harm: None,
+        vary: VaryDef {
+            keep_bass: false,
+            keep_env: &[],
+            hall: &[],
+        },
+        ..SoundDef::DEFAULT
+    },
+    arrange: ArrangeDef {
+        house: false,
+        build_arp: false,
+        fall: false,
+        bridge_arp: false,
+        break_hat: false,
+        build_lead: true,
+        verse_tease: Tease::None,
+        climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
+        climax_grid: crate::compose::grid::Grid::Straight,
+    },
+    transition: TransitionDef {
+        orch_fill: 0.85,
+        long_rev: &[(16.0, 0.3), (8.0, 0.4), (4.0, 0.3)],
+        rev_crash: 0.85,
+        rev_kick: 0.0,
+        uplift: false,
+        impact: (0.4, 0.0),
+        downlift: true,
+        chimes: (0.3, 0.5),
+    },
+    hooks: Hooks {
+        tracks: None,
+        rework: None,
+        arranged: None,
+        mixed: None,
+        finish: Some(finish),
+        verse: None,
+        drop: None,
+        build: None,
+        instruments: Some(instruments),
+        orch: Some(orch),
+    },
+    backing: Some(&super::BackingDef {
+        verse: &[
+            ((super::SAME, super::Block), 0.6),
+            (("eighth", super::Block), 0.4),
+        ],
+        drop: &[
+            ((super::SAME, super::Block), 0.7),
+            (("dot8", super::Block), 0.3),
+        ],
+        kime: 0.3,
+        arp: &[(("harp", 16), 0.6), (("wide", 16), 0.4)],
+        ..super::BackingDef::DEFAULT
+    }),
+    peak_tension: 0.5,
+    ..GenreDef::DEFAULT
+};
+
+/// 音色の型 (`SoundDef::classic`)
+const CLASSIC: ClassicSound = ClassicSound {
+    // 既定は厚いリード (6/10)。従来のシンセリフ用の歪んだ supersaw・明るい saw リード・矩形波重ねは時々
+    lead: &[
+        Lead::Thick,
+        Lead::Thick,
+        Lead::Thick,
+        Lead::Thick,
+        Lead::Thick,
+        Lead::Thick,
+        Lead::Hyper,
+        Lead::Hyper,
+        Lead::Euro,
+        Lead::SawSquare,
+    ],
+    // ベースは硬い FM が定番 (オクターブベースの saw と半々より FM 寄りに)
+    bass: &[Bass::Octave, Bass::Fm, Bass::Fm],
+    acid_alt: Bass::SawPluck,
+    chords: &[Chords::Brass],
+    chords_by_lead: &[],
+    arp: &[Arp::Ks, Arp::Tri],
+    motion: &[Motion::Chorus, Motion::Chorus, Motion::Phaser],
+    hall: &[0.78, 0.85, 0.92],
+    pad: &[Preset::StringPad, Preset::StringPad, Preset::ChoirPad],
+    pad2: 0.75,
+    sub: false,
+    bright_bass: false,
+    pump: 0.3,
+    open_lead: true,
+    lead2: (Voice::Fn(lead2), 0.09),
+    keys: (Voice::Fn(keys), 0.28),
+    vox: (Voice::Fn(vox), 0.17),
+};
+
+/// オクターブ上のレイヤー: 明るい saw リード
+fn lead2() -> Instrument {
+    synth(Some(Preset::EuroLead), |s| {
+        adsr(s, 0.004, 0.25, 0.7, 0.15);
+        s.voices = 3;
+    })
+}
+
+/// 鍵盤: 明るい FM ピアノ
+fn keys() -> Instrument {
+    synth(Some(Preset::EuroPiano), |s| {
+        adsr(s, 0.001, 1.2, 0.2, 0.4);
+        s.voices = 6;
+    })
+}
+
+/// 歌メロ代わり: 矩形波 + ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)。16 分の連打と下支えの和音を弾くので、
+/// リリースを詰めて声を足す (docs/melody.md 6.15)
+fn vox() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.4, 2);
+        adsr(s, 0.01, 0.2, 0.8, 0.15);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 3500.0);
+        vibrato(s, 5.5, 0.2, 0.2);
+        (s.release, s.voices) = (0.05, 4);
+    })
+}
+
+/// 楽器系の音源 (`Hooks::instruments`)
+fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
+    use crate::compose::Part::*;
+    let mut roll = |x: f64| rng.chance(x);
+    euro_split_riff(b, p);
+    // ギターのバッキング: A / B メロはパームミュートの 8 分刻み、サビはブラスと同じリズムのパワーコード
+    if roll(0.55) {
+        b.notes(
+            "chug",
+            "[1 5]:8 [1 5]@80 [1 5] [1 5]@80 [1 5] [1 5]@80 [1 5] [1 5]@80",
+        );
+        b.notes(
+            "power_brass",
+            "[1 5 8]:8 . . [1 5 8] . [1 5 8]:16 [1 5 8] [1 5 8]:8 .",
+        );
+        let mut fx = amp(5.0, 4500.0);
+        fx.push(sidechain(3.0, 4.0, 2.0, 100.0));
+        b.track(
+            "gtr",
+            synth(Some(Preset::GtrMute), |s| adsr(s, 0.001, 0.18, 0.0, 0.04)),
+            0.09,
+            -0.3,
+            fx.clone(),
+            (Follow::Chord, -1),
+        );
+        b.track(
+            "gtr2",
+            synth(Some(Preset::GtrPower), |s| {
+                adsr(s, 0.001, 1.0, 1.0, 0.08);
+                s.ks_damp = 0.25;
+            }),
+            0.05,
+            0.3,
+            fx,
+            (Follow::Chord, -1),
+        );
+        for s in p.secs.iter().filter(|s| matches!(s.part, AMelo | BMelo)) {
+            let n = if s.part == BMelo { s.bars - 1 } else { s.bars };
+            b.put("gtr", "chug", s.at, n);
+        }
+        copy_notes(b, p, "chords", "gtr2", &[Drop], Some("power_brass"), false);
+    }
+    // シンセリフのユニゾン: リフのリードを歪んだギターで 1 オクターブ下に重ねる
+    if roll(0.4) {
+        let lo = b.defaults.get("riff").map_or(0, |d| d.1);
+        let mut fx = amp(8.0, 5500.0);
+        fx.push(sidechain(3.0, 4.0, 5.0, 150.0));
+        fx.push(fx!(Delay {
+            time: 0.75,
+            feedback: 0.3,
+            mix: 0.15,
+            lowcut: 400.0
+        }));
+        b.track(
+            "gtr_lead",
+            synth(Some(Preset::GtrLead), |_| {}),
+            0.05,
+            -0.15,
+            fx,
+            (Follow::None, lo - 1),
+        );
+        copy_notes(b, p, "riff", "gtr_lead", &[Riff], None, false);
+    }
+    // サビの裏のストリングスのスタッカート (8 分、上の声部)
+    if roll(0.4) {
+        b.notes(
+            "str_stac",
+            "[3 5 8]:8 [3 5 8]@75 [3 5 8]@90 [3 5 8]@75 [3 5 8] [3 5 8]@75 [3 5 8]@90 [3 5 8]@75",
+        );
+        b.track(
+            "str",
+            synth(Some(Preset::StringStac), |s| {
+                adsr(s, 0.003, 0.12, 0.0, 0.06)
+            }),
+            0.2,
+            0.2,
+            vec![
+                hp(300.0),
+                fx!(Chorus {
+                    sync: 4.0,
+                    mix: 0.25,
+                    phase: 0.5
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                fx!(Width { amount: 1.4 }),
+            ],
+            (Follow::ChordNear, 1),
+        );
+        for s in p.secs.iter().filter(|s| s.part == Drop) {
+            b.put("str", "str_stac", s.at, s.bars);
+        }
+    }
+    // 落ちサビの鍵盤をグランドピアノ風に + B メロの前半に 8 分のピアノの刻み (コードはまだ入らない所)
+    if roll(0.4) {
+        let piano = |vel_cut: f32| {
+            synth(Some(Preset::GrandPiano), |s| {
+                adsr(s, 0.001, 3.5, 0.0, 0.4);
+                s.filter.cutoff = 1300.0;
+                s.voices = 8;
+                s.mods[1].depth = vel_cut;
+            })
+        };
+        swap_inst(b, "keys", piano(1.0), 0.28);
+        b.notes(
+            "pno_comp",
+            "[1 3 5]:8 [3 5 8]@80 [1 3 5]@90 [3 5 8]@80 [1 3 5] [3 5 8]@80 [1 3 5]@90 [3 5 8]@80",
+        );
+        b.track(
+            "pno",
+            piano(1.2),
+            0.05,
+            0.1,
+            vec![
+                fx!(Eq {
+                    hp: 200.0,
+                    mid2: 2.0,
+                    mid2_freq: 2500.0
+                }),
+                sidechain(3.0, 4.0, 2.0, 100.0),
+                echo(0.12),
+            ],
+            (Follow::ChordNear, 0),
+        );
+        for s in p.secs.iter().filter(|s| s.part == BMelo) {
+            b.put("pno", "pno_comp", s.at, s.bars / 2);
+        }
+    }
+}
+
+/// ユーロビート: リフ (synth riff・アウトロ) を今の lead の音色のまま別のトラック `riff` に移し、lead (サビの主旋律) は
+/// 層にした厚い音色に替える (docs/sound_design.md「ユーロビートのサビの主旋律」)。リフとサビが同じ音色で区間を変えて
+/// 鳴っていたので、サビがリフの続きに聞こえた。乱数は使わない (他の音色の選択は変わらない)
+pub fn euro_split_riff(b: &mut Builder, p: &Plan) {
+    use crate::compose::Part::{Outro, Riff};
+    let Some(lead) = b.tracks.iter().find(|t| t.name == "lead").cloned() else {
+        return;
+    };
+    let def = b.defaults.get("lead").copied().unwrap_or((Follow::None, 0));
+    // リフの空間は控えめに: ディレイの付点 4 分 (主旋律の曲ごとの選択) は付点 8 分に縮め、ホールの送りは 0.7 倍。16 分の刻みに
+    // 長いエコー・残響が重なると隣の音の高さが混ざって倍音の密度が上がり (`euro_sabi_vs_riff` の 40 曲でリフ 1.5〜3.2 kHz、
+    // 残響を外すと 1.5〜1.8 kHz)、サビの主旋律より厚く聞こえた
+    let mut fx = lead.fx;
+    for f in &mut fx {
+        match f {
+            FxSpec::Delay(d) if d.time == 1.5 => d.time = 0.75,
+            FxSpec::Reverb(r) => r.mix = ((r.mix * 0.7 * 100.0).round() / 100.0).max(0.01),
+            _ => {}
+        }
+    }
+    b.track("riff", lead.inst, lead.volume, lead.pan, fx, def);
+    // リフの区間 (synth riff・アウトロ) の配置を全部移す: ノート (セットアップに掛かるアウフタクト付きの頭も)、
+    // オートメーション (ディレイを投げる・ギャップ前の保持)
+    move_secs(b, p, "lead", "riff", true, |s| {
+        matches!(s.part, Riff | Outro)
+    });
+    // 層 1 (lead): 中央の芯。厚いリードを狭く寄せ、頭を立てたもの (`lead_layers::euro_thick_core`)
+    let core = lead_layers::euro_thick_core();
+    swap_inst(b, "lead", core, lead_layers::EURO_SABI_VOL);
+    // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ (今までの左右いっぱいのスーパーソー `lead_wide` も候補の 1 つ)
+}
+
+/// 譜面にした後: サビ・リフの 4 小節ごとのオケヒの合いの手のうち、主旋律・リフと半音でぶつかるものを外す (`Hooks::finish`)
+fn finish(s: &mut Score, _: &Plan) {
+    crate::compose::transition::drop_orch_call_rubs(s);
+}
+
+/// 合いの手の音 (`Hooks::orch`)
+fn orch(b: &mut Builder) {
+    // オーケストラヒット: 和音を 2 オクターブ半に重ねて 1 発 (follow: chord)。古い 8 bit サンプラーの粗さを crush で
+    // 足し (8 bit・2 サンプルのホールド = 24 kHz 相当を半分混ぜる)、その後のローパスで 4 kHz より上の量化ノイズを抑える。
+    // 共通の音色なので他のジャンルでも同じチェーンで使える
+    b.track(
+        "orch",
+        synth(Some(Preset::OrchHit), |_| {}),
+        // 旧 euro_orch_hit (0.1) と 1 発の RMS を揃える (低域が増え、減衰が速くなった分)
+        0.14,
+        0.0,
+        vec![
+            fx!(Crush {
+                bits: 8.0,
+                downsample: 2.0,
+                mix: 0.5
+            }),
+            fx!(Eq {
+                hp: 70.0,
+                mid2: 2.0,
+                mid2_freq: 1500.0,
+                lp: 5000.0
+            }),
+            sidechain(3.0, 4.0, 2.0, 100.0),
+            tail(0.75, 0.15),
+        ],
+        (Follow::Chord, 0),
+    );
+}
+
+/// サビ (歌メロ相当)。シンセリードがユニゾンで重なる前提で、リフのように 8 分と 16 分で刻む (docs/melody.md 6.7):
+/// 8 分の連打に 16 分の対と 3+3+2 の食いを混ぜる。モチーフ内の区切りは 1 拍前後の音と短い休符で息継ぎし、
+/// 2 拍以上伸ばすのはフレーズ末 (4・8 小節目の終止) だけ (`ends`)
+pub static EURO_SABI: Style = Style {
+    cells: &[
+        "x-xx-xx-x-x-x-x-",
+        "x-x-x-x-x-xx-x-.",
+        "x-x-x-x---x-x-x-",
+        "x-x---x-x-x-x-x-",
+        "x-x-x-x-x-xx-xx-",
+        "xx-xx-x-x-x-x-x-",
+    ],
+    tails: &["x-xx-xx-x-x-x---", "x-x-x-xx-x-x-x-.", "x-x-x-xx-----..."],
+    ends: &["x-xx-xx-x-------", "x-x-xx-x--------", "x-x-x-x-x-------"],
+    notes: (7, 11),
+    strong: &[0, 4, 8, 12],
+    max_leap: 5,
+    lo: -3,
+    hi: 6,
+    p_app: 0.2,
+    p_skip: 0.25,
+    // 同音の連打 (刻み) を語法として使う。仕上げ (tidy) でコードトーンへ寄せた音が続くことがあるので、
+    // 生成時の連続は 2 音まで (曲全体の同音連続の上限 4 を守る)
+    p_repeat: 0.3,
+    max_run: 2,
+    mutate: 0.2,
+    bars: 2,
+    pickup: 0.85,
+    pickup_unit: 2,
+    // サビ頭の 1〜2 拍前から 8 分 2〜4 音で入る (docs/genres.md 4.6)。3 拍の長い弱起は、転調の前で新しいキーの
+    // 構成音へ寄せたときに同じ高さの連打が 5 音以上になるので使わない
+    pickup_lens: &[(4, 0.35), (6, 0.4), (8, 0.25)],
+    pickup_mid: 0.5,
+    contours: &[Contour::Arch],
+    climax: (0.7, 0.9),
+    forms: &[&[Same, Tail, Same, Tail], &[Same, Seq, Same, Tail]],
+    figures: &[
+        (Figure::Repeat, 0.4),
+        (Figure::Line, 0.35),
+        (Figure::Arp, 0.25),
+    ],
+    p_oct: 0.15,
+    leap_long: 0.4,
+    step: 0.8,
+    motions: &[
+        (melody::Motion::Chord, 0.45),
+        (melody::Motion::Guide, 0.2),
+        (melody::Motion::Penta, 0.2),
+        (melody::Motion::Tension, 0.15),
+    ],
+    motion: melody::Motion::Chord,
+};

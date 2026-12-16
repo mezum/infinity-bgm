@@ -1,0 +1,406 @@
+//! ジャンル chiptune の値 (登録簿の項目。docs/plugins.md 3.4)
+
+use super::{
+    ArrangeDef, Backbeat, ChainDef, DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef,
+    GenreId, HarmonyDef, Hooks, IntroKind, Inversion, KickTune, Lift, Mo, Motion, OutroKind, Perc,
+    ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, VaryDef, Voice, lead_layers,
+};
+use crate::compose::Plan;
+use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::sound::{adsr, synth};
+use crate::score::Scale::{self, *};
+use crate::score::{Instrument, Score};
+use crate::synth::DrumKind;
+use crate::synth::DrumKit;
+use crate::synth::Preset;
+
+pub const DEF: GenreDef = GenreDef {
+    id: GenreId::new("chiptune"),
+    label: "Chiptune",
+    blurb: "ゲーム機の音源風 (140〜160 BPM)\n・矩形波・三角波・ノイズだけで鳴らす\n・2 本の矩形波の旋律とハモリ、三角波のベースで和音を表す\n・明るく跳ねる旋律",
+    aliases: &[],
+    genre: Some(Genre::Chiptune),
+    group: super::Group::Retro,
+    seed_salt: 5,
+    bpm: (140.0, 160.0),
+    family: Family::Chip,
+    scales: &[
+        (Scale::Major, 0.6),
+        (Scale::Minor, 0.2),
+        (Scale::Mixolydian, 0.2),
+    ],
+    mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
+    master_volume: 0.9,
+    // レトロゲーム
+    themes: &[
+        ("puzzle", 3.0),
+        ("adventure", 1.5),
+        ("fantasy", 1.5),
+        ("action", 1.0),
+        ("sports", 0.8),
+    ],
+    feel_energy: 0.0,
+    theme: crate::compose::melody::ThemeDef {
+        style: &CHIP,
+        mid: crate::compose::melody::CAD_HALF,
+        end: crate::compose::melody::CAD_TONIC,
+        qa: 0.3,
+        line: crate::compose::melody::Line {
+            arc: 0.8,
+            gap_fill: 0.8,
+        },
+        stair: 0.85,
+        ..crate::compose::melody::ThemeDef::DEFAULT
+    },
+    form: FormDef {
+        shape: super::Shape::Loop,
+        intro: (0.3, 0.6, 0.1),
+        gap: 0.12,
+        gap_fills: &[
+            (GapFill::Snare, 0.5),
+            (GapFill::Kick, 0.3),
+            (GapFill::Swell, 0.2),
+        ],
+        long_swell: false,
+        dance: None,
+        intros: &[(IntroKind::Standard, 1.0)],
+        outros: &[
+            (OutroKind::Strip, 0.4),
+            (OutroKind::Cadence, 0.35),
+            (OutroKind::HalfTime, 0.25),
+        ],
+        valleys: &[],
+    },
+    rhythm: RhythmDef {
+        bass: &["bass_oct", "tri_arp", "tri_root5", "tri_walk"],
+        sparse: &["tri_arp", "tri_walk", "tri_root5"],
+        dense: ("bass_oct", "tri_arp"),
+        fill: 0.5,
+        accent_scale: 0.8,
+        accents: &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
+        // 2A03 の 3 声のドラムの型 (`chip_section`)
+        drums: None,
+        setup_bass: "bass_oct",
+        chords: &[""],
+        arp: &["arp_up", "arp_updown"],
+        perc: &[""],
+        intro_bass: &[("bass_off", 1.0)],
+    },
+    harmony: HarmonyDef {
+        hook_shapes: &[("loop", 0.6), ("push", 0.4)],
+        colors: &[
+            ("borrowed bVI-bVII", 0.3),
+            ("secondary dominant", 0.3),
+            ("aug cliche", 0.2),
+            ("V+", 0.2),
+        ],
+        dim: 0.15,
+        sus: 0.35,
+        builds: &[
+            ("rising", 0.3),
+            ("descending", 0.2),
+            ("contrast", 0.15),
+            ("fifths", 0.15),
+            ("subdominant hold", 0.1),
+            ("cliche", 0.1),
+        ],
+        // 三角波のベースが旋律的に動く
+        inversion: Some(Inversion {
+            p: 0.6,
+            cap: 5,
+            only: &[],
+            skip: &[],
+        }),
+        hook_colors: 0.6,
+        // 最後の主題 A (再現) の頭で必ず上げる
+        lift: Lift::Last,
+        lift_semis: &[2, 2, 1],
+        lift_m3: true,
+        away: 0.25,
+        diatonic: false,
+        iv_over_v: true,
+        build_no_dim: false,
+        sus_seven: false,
+    },
+    progs: ProgDef {
+        minor: &[
+            ("1 | 7 | 6 | 7", "1 | 4 | 5(maj) | 1"),
+            ("1 | 6 | 7 | 1", "4 | 5 | 6 7 | 1"),
+            ("1 | 1 | 6 | 7", "1 | 1 | 4 5(maj) | 1"),
+        ],
+        major: &[
+            ("1 | 5 | 6 | 4", "1 | 5 | 4 5 | 1"),
+            ("1 | 4 | 5 | 1", "6 | 4 | 5 | 1"),
+            ("1 | 6 | 2 | 5", "1 | 6 | 2 5 | 1"),
+            ("1 | 3 | 4 | 5", "1 | 3 | 4 5 | 1"),
+            ("1 | 2 | 4 | 5", "1 | 2 | 4 5 | 1"),
+        ],
+        phrygian: None,
+        mixolydian: Some(&[("1 | 7 | 4 | 1", "1 | 7 | 4 5 | 1")]),
+        sub_minor: (
+            &[("6 | 7 | 1 | 1", "4 | 5 | 6 | 5(maj)")],
+            &[("6 | 6 | 7 | 7", "6 | 6 | 7 | 7")],
+        ),
+        sub_major: (
+            &[
+                ("4 | 5 | 3 | 6", "4 | 5 | 6 | 5"),
+                ("6 | 4 | 1 | 5", "2 | 4 | 5 | 5"),
+            ],
+            &[("4 | 4 | 5 | 5", "4 | 4 | 5 | 5")],
+        ),
+    },
+    sound: SoundDef {
+        kit: DrumKit::Chip,
+        kick_tune: KickTune::Fixed(0.0),
+        chimes: (16, 22.0, -1.0, 0.9, 0.2),
+        percs: [
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(0.7),
+                tone: Some(0.95),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(0.7),
+                tone: Some(0.95),
+                ..Perc::NONE
+            },
+            Perc {
+                kind: DrumKind::Hat,
+                kit: true,
+                decay: Some(0.7),
+                tone: Some(0.95),
+                ..Perc::NONE
+            },
+        ],
+        lead_db: &[
+            (Preset::ChipLead, -6.9),
+            (Preset::ChipPwmLead, -7.2),
+            (Preset::ChipPulse12, -9.7),
+            (Preset::ChipDutyCycle, -6.5),
+        ],
+        chains: ChainDef {
+            lead_motions: &[Mo::M(Motion::Chorus), Mo::M(Motion::Phaser), Mo::Off],
+            pad_motions: &[Mo::M(Motion::Chorus), Mo::M(Motion::Phaser)],
+            chord_motions: &[
+                Mo::M(Motion::Chorus),
+                Mo::M(Motion::Phaser),
+                Mo::M(Motion::Flanger),
+                Mo::M(Motion::Tremolo),
+                Mo::Off,
+            ],
+            chord_echoes: &[Echo::Eighth, Echo::Dotted, Echo::Off],
+            pad_textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
+            textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
+        },
+        lead_layers: Some(&lead_layers::CHIP),
+        expression: 0.5,
+        filter_lfo: true,
+        steady: &[],
+        drum_mix: DrumMix {
+            kick: 0.45,
+            backbeat: Backbeat::Clap,
+            hat_tone: 0.7,
+            hat_vol: 0.16,
+            hat_lp: 0.0,
+            ohat_vol: 0.17,
+            notch: false,
+        },
+        swing: None,
+        ghost: false,
+        drum_clash: &[((0, 1), (3, 2))],
+        lead_alt: &[Voice::Fn(pulse12), Voice::Fn(duty_cycle)],
+        classic: None,
+        // 3 度・6 度の 2 声だけ (Pulse の 2 声)
+        lead_harm: Some(&[-2, -5]),
+        vary: VaryDef {
+            keep_bass: false,
+            keep_env: &[],
+            hall: &[],
+        },
+        ..SoundDef::DEFAULT
+    },
+    arrange: ArrangeDef {
+        house: false,
+        build_arp: false,
+        fall: false,
+        bridge_arp: false,
+        break_hat: false,
+        build_lead: true,
+        verse_tease: Tease::None,
+        climax_shaker: false,
+        intro_backbeat: true,
+        lead_loops: false,
+        climax_grid: crate::compose::grid::Grid::Straight,
+    },
+    transition: TransitionDef {
+        orch_fill: 0.5,
+        long_rev: &[(16.0, 0.3), (8.0, 0.4), (4.0, 0.3)],
+        rev_crash: 0.6,
+        rev_kick: 0.0,
+        uplift: false,
+        impact: (0.4, 0.0),
+        downlift: false,
+        chimes: (0.2, 0.3),
+    },
+    hooks: Hooks {
+        tracks: None,
+        rework: None,
+        arranged: None,
+        mixed: None,
+        finish: Some(two_pulses),
+        verse: None,
+        drop: None,
+        build: None,
+        // チップ音源の統一感を保つ
+        instruments: None,
+        orch: None,
+    },
+    backing: Some(&super::BackingDef {
+        arp: &[
+            (("up", 16), 0.3),
+            (("updown", 16), 0.3),
+            (("pedal", 16), 0.2),
+            (("random", 16), 0.2),
+        ],
+        ..super::BackingDef::DEFAULT
+    }),
+    ..GenreDef::DEFAULT
+};
+
+/// 2A03 のパルスは 2 本 (docs/genres/chiptune.md 10 章): 1 本目は主旋律 (`lead`・`lead_alt`)、2 本目は小節ごとに
+/// エコー / ハモリ (`pulse2`) > アルペジオ (`arp`) > 主旋律に重ねたハモリ (`lead` の `harm*`) のどれか 1 つだけ。
+/// `pulse2` の鳴る小節からアルペジオを外し、`pulse2` かアルペジオの鳴る小節にかかる主旋律のハモリを外す
+fn two_pulses(s: &mut Score, _: &Plan) {
+    use crate::compose::stats;
+    use std::collections::BTreeSet;
+    let bars = |s: &Score, t: &str| -> BTreeSet<u32> {
+        stats::expand(s, t)
+            .iter()
+            .flat_map(|e| {
+                let a = (e.beat / 4.0).floor() as u32 + 1;
+                let b = ((e.beat + e.dur - 1e-6) / 4.0).floor() as u32 + 1;
+                a..=b
+            })
+            .collect()
+    };
+    let p2 = bars(s, "pulse2");
+    let clips = &s.clips;
+    if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "arp") {
+        let mut out = vec![];
+        for pl in t.clips.drain(..) {
+            // 小節単位の音の配置だけを分ける (アウフタクト・拍の途中の配置はそのまま)
+            let len = clips.get(&pl.clip).map_or(0.0, |c| c.len());
+            let n = (len / 4.0).round() as u32;
+            if pl.param.is_some() || pl.at.beat != 1.0 || n == 0 || len != n as f64 * 4.0 {
+                out.push(pl);
+                continue;
+            }
+            // 4 小節の塊ごとに残すか外す (`four_bar_grid`。配置の頭はセクションの頭)
+            let m = (4 / n).max(1);
+            let mut run: Option<crate::score::Placement> = None;
+            for k in (0..pl.loops).step_by(m as usize) {
+                let at = pl.at.bar + k * n;
+                let c = m.min(pl.loops - k);
+                if (at..at + c * n).any(|b| p2.contains(&b)) {
+                    out.extend(run.take());
+                } else if let Some(r) = &mut run {
+                    r.loops += c;
+                } else {
+                    let mut r = pl.clone();
+                    (r.at.bar, r.loops) = (at, c);
+                    run = Some(r);
+                }
+            }
+            out.extend(run);
+        }
+        t.clips = out;
+    }
+    let busy: BTreeSet<u32> = p2.union(&bars(s, "arp")).copied().collect();
+    let clips = &s.clips;
+    for t in s
+        .tracks
+        .iter_mut()
+        .filter(|t| matches!(t.name.as_str(), "lead" | "lead_alt"))
+    {
+        t.clips.retain(|pl| {
+            let n = clips.get(&pl.clip).map_or(0.0, |c| c.len() / 4.0).ceil() as u32;
+            !stats::is_harm(&pl.clip)
+                || !(pl.at.bar..pl.at.bar + n.max(1)).any(|b| busy.contains(&b))
+        });
+    }
+}
+
+/// 主旋律の替え (`SoundDef::lead_alt`): 2A03 の矩形波のデューティ違い (三角波はベースのチャンネル)
+fn pulse12() -> Instrument {
+    synth(Some(Preset::ChipPulse12), |s| {
+        adsr(s, 0.002, 0.2, 0.7, 0.12);
+    })
+}
+
+/// 主旋律の替え: デューティを動かす矩形波
+fn duty_cycle() -> Instrument {
+    synth(Some(Preset::ChipDutyCycle), |_| {})
+}
+
+pub static CHIP: Style = Style {
+    cells: &[
+        "x-xx-xx-x---x-x-",
+        "x---x-xxx---x---",
+        "x--xx-x-x--x--x-",
+        "x-x-xx-xx-xxx---",
+        "x-xxx--x--x-x---",
+        "x--x-xx-x---x-xx",
+        "x-xx-x-xx-x-x-x-",
+    ],
+    tails: &["x--x--x-x-------", "x-xxx-x-x-------"],
+    ends: &[],
+    notes: (5, 11),
+    strong: &[0, 4, 8, 12],
+    max_leap: 6,
+    lo: -4,
+    hi: 7,
+    p_app: 0.2,
+    p_skip: 0.2,
+    p_repeat: 0.1,
+    max_run: 3,
+    mutate: 0.4,
+    bars: 2,
+    pickup: 0.75,
+    pickup_unit: 1,
+    pickup_lens: &[(2, 0.3), (3, 0.1), (4, 0.35), (6, 0.15), (8, 0.1)],
+    pickup_mid: 0.4,
+    contours: &[
+        Contour::Arch,
+        Contour::Rise,
+        Contour::Wave,
+        Contour::Descend,
+        Contour::Valley,
+    ],
+    climax: (0.55, 0.8),
+    forms: &[
+        &[Same, Seq, Contrast, Tail],
+        &[Same, Tail, Contrast, Same],
+        &[Same, Seq, Invert, Tail],
+    ],
+    figures: &[
+        (Figure::Line, 0.45),
+        (Figure::Arp, 0.25),
+        (Figure::Pedal, 0.1),
+        (Figure::Repeat, 0.2),
+    ],
+    p_oct: 0.2,
+    leap_long: 0.0,
+    step: 0.6,
+    // ガイドトーン (7 度を好む) は使わない: 三角波のウォーキングベース (tri_walk の 1-3-5-6) の 6 度が
+    // 旋律の 7 度と半音でぶつかる
+    motions: &[
+        (melody::Motion::Chord, 0.45),
+        (melody::Motion::Penta, 0.35),
+        (melody::Motion::Common, 0.2),
+    ],
+    motion: melody::Motion::Chord,
+};

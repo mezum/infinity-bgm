@@ -1069,6 +1069,251 @@ dependencies = [
 ]
 
 [[package]]
+name = "genre-acid-house"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-acid-techno"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-big-room"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-breakbeat-hardcore"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-chiptune"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-deep-house"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-detroit-techno"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-electro-house"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+ "serde-saphyr",
+]
+
+[[package]]
+name = "genre-euphoric"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+ "serde-saphyr",
+]
+
+[[package]]
+name = "genre-eurobeat"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-french-house"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-future-bass"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-future-house"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-gabber"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-happy-hardcore"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-hard-techno"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+ "serde-saphyr",
+]
+
+[[package]]
+name = "genre-j-core"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+ "ibgm-sdk",
+ "serde-saphyr",
+]
+
+[[package]]
+name = "genre-melodic-dubstep"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-minimal-techno"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-nu-disco"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-peak-time"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-piano-house"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-prog-house"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-psytrance"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-rawstyle"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-synthwave"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-tech-house"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-trap"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-uk-hardcore"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
+name = "genre-uplifting"
+version = "0.1.0"
+dependencies = [
+ "ibgm-compose-std",
+ "ibgm-core",
+]
+
+[[package]]
 name = "gif"
 version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1200,6 +1445,47 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "ibgm-compose"
+version = "0.1.0"
+dependencies = [
+ "genre-acid-house",
+ "genre-acid-techno",
+ "genre-big-room",
+ "genre-breakbeat-hardcore",
+ "genre-chiptune",
+ "genre-deep-house",
+ "genre-detroit-techno",
+ "genre-electro-house",
+ "genre-euphoric",
+ "genre-eurobeat",
+ "genre-french-house",
+ "genre-future-bass",
+ "genre-future-house",
+ "genre-gabber",
+ "genre-happy-hardcore",
+ "genre-hard-techno",
+ "genre-j-core",
+ "genre-melodic-dubstep",
+ "genre-minimal-techno",
+ "genre-nu-disco",
+ "genre-peak-time",
+ "genre-piano-house",
+ "genre-prog-house",
+ "genre-psytrance",
+ "genre-rawstyle",
+ "genre-synthwave",
+ "genre-tech-house",
+ "genre-trap",
+ "genre-uk-hardcore",
+ "genre-uplifting",
+ "ibgm-compose-std",
+ "ibgm-core",
+ "ibgm-sdk",
+ "serde",
+ "serde-saphyr",
+]
+
+[[package]]
+name = "ibgm-compose-std"
 version = "0.1.0"
 dependencies = [
  "ibgm-core",

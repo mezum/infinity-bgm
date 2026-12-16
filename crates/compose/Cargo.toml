@@ -3,13 +3,48 @@ name = "ibgm-compose"
 version = "0.1.0"
 edition = "2024"
 
+# 作曲の入口 (公開の面と組み込みのジャンルの表 `BUILTIN`) と、作曲の検査 (src/compose/tests/。全ジャンル共通の検査・
+# ジャンル専用の検査・ダイジェスト・描画の検査)。中身は ibgm-compose-std とジャンルの crate。docs/compose_split_plan.md 5.3
 [dependencies]
-ibgm-core.workspace = true
-# fm4 の値 (`Value`) を作曲で揺らす (J-core)
-ibgm-sdk.workspace = true
-serde.workspace = true
-serde-saphyr.workspace = true
+ibgm-compose-std.workspace = true
+genre-acid-house = { path = "../genres/acid-house" }
+genre-acid-techno = { path = "../genres/acid-techno" }
+genre-big-room = { path = "../genres/big-room" }
+genre-breakbeat-hardcore = { path = "../genres/breakbeat-hardcore" }
+genre-chiptune = { path = "../genres/chiptune" }
+genre-deep-house = { path = "../genres/deep-house" }
+genre-detroit-techno = { path = "../genres/detroit-techno" }
+genre-electro-house = { path = "../genres/electro-house" }
+genre-euphoric = { path = "../genres/euphoric" }
+genre-eurobeat = { path = "../genres/eurobeat" }
+genre-french-house = { path = "../genres/french-house" }
+genre-future-bass = { path = "../genres/future-bass" }
+genre-future-house = { path = "../genres/future-house" }
+genre-gabber = { path = "../genres/gabber" }
+genre-happy-hardcore = { path = "../genres/happy-hardcore" }
+genre-hard-techno = { path = "../genres/hard-techno" }
+genre-j-core = { path = "../genres/j-core" }
+genre-melodic-dubstep = { path = "../genres/melodic-dubstep" }
+genre-minimal-techno = { path = "../genres/minimal-techno" }
+genre-nu-disco = { path = "../genres/nu-disco" }
+genre-peak-time = { path = "../genres/peak-time" }
+genre-piano-house = { path = "../genres/piano-house" }
+genre-prog-house = { path = "../genres/prog-house" }
+genre-psytrance = { path = "../genres/psytrance" }
+genre-rawstyle = { path = "../genres/rawstyle" }
+genre-synthwave = { path = "../genres/synthwave" }
+genre-tech-house = { path = "../genres/tech-house" }
+genre-trap = { path = "../genres/trap" }
+genre-uk-hardcore = { path = "../genres/uk-hardcore" }
+genre-uplifting = { path = "../genres/uplifting" }
 
 [dev-dependencies]
 # test_jobs と render_stems
 ibgm-core = { workspace = true, features = ["test-util"] }
+ibgm-sdk.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+
+[features]
+# 計測のレポート (src/compose/tests/reports/、全部 #[ignore]) をテストに入れる。毎回のビルドには入れない
+reports = []

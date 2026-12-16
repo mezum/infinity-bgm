@@ -7,13 +7,14 @@ edition = "2024"
 [workspace]
 # plugins-src/{builtin,example}/{プラグイン名} は 1 プラグイン 1 クレート (出来上がりの plugins/builtin/{名前}/・examples/plugins/example/{名前}/ と同じ並び。
 # cdylib のものを cargo xtask wasm が WASM にする)
-members = ["crates/core", "crates/compose", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "crates/xtask", "plugins-src/*/*"]
+members = ["crates/core", "crates/compose", "crates/compose-std", "crates/genres/*", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "crates/xtask", "plugins-src/*/*"]
 # ルートで cargo build / cargo test したときに全クレートを対象にする (無いとルートのアプリだけになる)。xtask だけ外す
-default-members = [".", "crates/core", "crates/compose", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "plugins-src/*/*"]
+default-members = [".", "crates/core", "crates/compose", "crates/compose-std", "crates/genres/*", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "plugins-src/*/*"]
 
 [workspace.dependencies]
 ibgm-core = { path = "crates/core" }
 ibgm-compose = { path = "crates/compose" }
+ibgm-compose-std = { path = "crates/compose-std" }
 ibgm-player = { path = "crates/player" }
 ibgm-sdk = { path = "crates/sdk" }
 ibgm-dsp = { path = "crates/dsp" }

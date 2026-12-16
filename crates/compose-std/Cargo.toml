@@ -1,0 +1,13 @@
+[package]
+name = "ibgm-compose-std"
+version = "0.1.0"
+edition = "2024"
+
+# 作曲の共通の処理 (生成の手順・計画・旋律・和声・構成・変わり目・音色・登録簿の型・ジャンルどうしで共有する部品)。
+# ジャンルの crate (crates/genres/*) と入口の ibgm-compose が依存する。docs/compose_split_plan.md 5.3
+[dependencies]
+ibgm-core.workspace = true
+# fm4 の値 (`Value`) を作曲で揺らす (J-core)
+ibgm-sdk.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
