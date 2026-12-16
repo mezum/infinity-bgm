@@ -102,6 +102,22 @@ pub(crate) fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) 
     (n, short, pcs, npb, last)
 }
 
+/// 仕様 (docs/genres/electro-house.md 12 章) の 1 曲の値: リフ (`stab_loop`) のある小節の (数, そこで鳴る和音のスタブの打点の数,
+/// リフの音程のうち主音の半音上 (♭2) があるか)
+fn riff_spec(s: &crate::score::Score) -> (f64, f64, bool) {
+    use std::collections::BTreeSet;
+    let riff = stats::expand(s, "stab_loop");
+    let bars: BTreeSet<i64> = riff.iter().map(|v| (v.beat / 4.0).floor() as i64).collect();
+    let hits: BTreeSet<i64> = stats::expand(s, "chords")
+        .iter()
+        .filter(|v| bars.contains(&((v.beat / 4.0).floor() as i64)))
+        .map(|v| (v.beat * 4.0).round() as i64)
+        .collect();
+    let root = s.key[0].root.midi.rem_euclid(12);
+    let b2 = riff.iter().any(|v| (v.midi - root).rem_euclid(12) == 1);
+    (bars.len() as f64, hits.len() as f64, b2)
+}
+
 /// 本場との照合 (30 曲、同じ seed の bigroom・proghouse と同じ指標。docs/genres/electro-house.md 11 章): ドロップの主役は
 /// 短く繰り返すミッドベースのリフ。4 割以上のドロップの頭 8 小節が 2 小節以下の繰り返し (ほかは 2 割未満) で、音程は 4 種以下、長い主題は最後のドロップの頭に残る。`--nocapture` で値と、ベース・構成・スウィング・旋法を出す
 #[test]
@@ -152,8 +168,33 @@ fn electro_house_source() {
         );
         rows.push((short / drops, pcs, npb, last));
     }
+    // 仕様 (12 章): リフの頭 8 小節にも和音の短い合いの手が少しある (2 小節に 1 発前後。0.3〜0.7 発 / 小節)。
+    // フリギアの曲のリフはつなぎに ♭2 を使い (つなぎの無い型 `eh_riff_push` があるので半分以上)、ほかの旋法では使わない
+    let (mut bars, mut hits, mut phr, mut b2, mut b2_other) = (0.0, 0.0, 0, 0, 0);
+    for seed in 1..=n {
+        let s = generate(Genre::ElectroHouse, seed, &Options::default());
+        let (rb, h, has) = riff_spec(&s);
+        bars += rb;
+        hits += h;
+        if s.key[0].scale == crate::score::Scale::Phrygian {
+            phr += (rb > 0.0) as u32;
+            b2 += (rb > 0.0 && has) as u32;
+        } else {
+            b2_other += has as u32;
+        }
+    }
+    println!(
+        "リフの小節の和音の合いの手 {:.2} 発/小節 ({hits}/{bars})、フリギアのリフに ♭2 {b2}/{phr}、ほかの旋法で ♭2 {b2_other}",
+        hits / bars
+    );
     let (e, others) = (rows[0], &rows[1..]);
     let mut bad = vec![];
+    if !(0.3..=0.7).contains(&(hits / bars)) {
+        bad.push("頭 8 小節の和音の合いの手");
+    }
+    if phr == 0 || b2 * 2 < phr || b2_other > 0 {
+        bad.push("フリギアのリフの ♭2");
+    }
     if e.0 < 0.4 || others.iter().any(|o| o.0 >= 0.2) {
         bad.push("頭が短い繰り返しのドロップの割合");
     }

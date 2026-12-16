@@ -12,11 +12,13 @@ use super::{
     Hooks, IntroKind, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc, Plan, ProgDef,
     RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, Voice, lead_layers,
 };
+use crate::compose::Rng;
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
+use crate::compose::rhythm::{BASS, next_root};
 use crate::compose::sound::{adsr, rave_orch, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
-use crate::score::Instrument;
 use crate::score::Scale::{self, *};
+use crate::score::{Instrument, Placement, Pos};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
@@ -31,11 +33,11 @@ pub(super) const DEF: GenreDef = GenreDef {
     // 典型 125 (docs/new_genres.md「progressive house」)。ハウス・ディープハウス・テクノ・big room と重なる
     bpm: (122.0, 128.0),
     family: Family::Dance,
-    // 短調の物憂げな響きが主。ドリア・長調 (明るい曲) も
+    // 長調 5・短調 4・ドリア 1 (2010 年代前半の多幸感のあるアンセム。ユーザーの回答 4 通目。docs/genres/prog-house.md 11 章)
     scales: &[
-        (Scale::Minor, 0.45),
-        (Scale::Dorian, 0.2),
-        (Scale::Major, 0.35),
+        (Scale::Major, 0.5),
+        (Scale::Minor, 0.4),
+        (Scale::Dorian, 0.1),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
     master_volume: 1.25,
@@ -72,7 +74,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             (GapFill::Kick, 0.15),
         ],
         long_swell: true,
-        // 漸進型: ゆっくり積む (ビルドは 16 小節が主)。谷はヴァース (プラックのフィルタをビルドまで続けて開く) が主で、時々ブレイク
+        // 漸進型: ゆっくり積む (ビルドは 16 小節が主)。最後の山の前の谷は 8〜9 割がキック抜きのブレイク (16 小節が主、時々 32。
+        // 長すぎて 5:00 を超える曲は form が引き直す)、残りはヴァース。途中の谷 (山 3 つの曲) はヴァース
+        // (ユーザーの回答 4 通目。docs/genres/prog-house.md 11 章)
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.4),
@@ -91,9 +95,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             epic_bridge: false,
             quiet: 0.0,
             valleys: &[
-                (Valley::Br16, 0.3),
-                (Valley::Groove16, 0.55),
-                (Valley::Br8, 0.15),
+                (Valley::PeakBr16, 0.6),
+                (Valley::PeakBr32, 0.25),
+                (Valley::Groove16, 0.15),
             ],
         }),
         // フィルタを開く入りとドラムから積む入り
@@ -275,13 +279,16 @@ pub(super) const DEF: GenreDef = GenreDef {
         rev_kick: 0.3,
         uplift: true,
         impact: (0.3, 0.2),
-        downlift: true,
+        // ブレイクの入りのダウンリフターは使わない: 最後の山の前のブレイクを増やして (docs/genres/prog-house.md 11 章) FX のある
+        // 境界 (ドロップ → ブレイク・ブレイク → ビルド) が増え、FX なしの境界が控えめのジャンルの目安 (30〜40 %、`space_fx_targets`)
+        // を割った (27 %)
+        downlift: false,
         chimes: (0.3, 0.4),
     },
     hooks: Hooks {
         tracks: None,
         rework: None,
-        arranged: None,
+        arranged: Some(arranged),
         mixed: None,
         finish: None,
         verse: Some(verse),
@@ -440,17 +447,96 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
 }
 
 /// ビルド: プラックのコードを鳴らし続けてフィルタをさらに開く (最後の小節はキックと一緒に止める)。
-/// ヴァースの後なら続きから、ブレイクの後なら閉じた所から
+/// ヴァース・ブレイク ([`arranged`] がプラックを開いていく) の後なら続きから
 fn build(b: &mut Builder, p: &Plan, s: &Sec) {
     let k = &p.kit;
     let (a, n) = (s.at, s.bars);
-    let from = if prev(p, s) == Some(Part::Verse) {
+    let from = if matches!(prev(p, s), Some(Part::Verse | Part::Break)) {
         CUT[1]
     } else {
         CUT[0]
     };
     b.put("chords", k.chords, a, n - 1);
     b.sweep("chords", "filter.cutoff", a, n - 1, from, CUT[2]);
+}
+
+/// 最後の山の前のブレイク (ビルドの前のブレイク。`Hooks::arranged`): キック抜きのパッドと鍵盤の主題の下で、プラックのコードを
+/// 閉じた所からヴァースと同じだけ開いていき、ビルド → ドロップへ続けて開く (ユーザーの回答 4 通目では、プラックのフィルタを
+/// ブレイクの前半かヴァースの間に少しずつ開ける。ブレイク全体にかけるのは憶測。docs/genres/prog-house.md 11 章)
+fn arranged(b: &mut Builder, p: &Plan) {
+    for (i, s) in p.secs.iter().enumerate() {
+        if s.part == Part::Break && p.secs.get(i + 1).is_some_and(|x| x.part == Part::Build) {
+            b.put("chords", p.kit.chords, s.at, s.bars);
+            b.sweep("chords", "filter.cutoff", s.at, s.bars, CUT[0], CUT[1]);
+        }
+    }
+    bass_jumps(b, p);
+}
+
+/// 最後の音が根音のままのベースの型 (3+3+2 `bass_tresillo` は 5 度・付点 8 分 `bass_dot8` はオクターブで終わる)
+const JUMPERS: &[&str] = &["bass_off16", "bass_roll"];
+
+/// ドロップのベースで、次の小節で和音の根音が変わる小節の最後の音 (16 分) を、5 度上かオクターブ上へ跳ねさせる
+/// (ユーザーの回答 4 通目の 3 では、和音が変わる手前で一瞬 5 度上かオクターブ上へ跳ぶ)。根音のままで終わる型 ([`JUMPERS`]) の
+/// 1 小節の配置だけを小節ごとに分けて、その小節を最後の音だけ替えた型にする (4 小節目にアプローチノートのある `_f` は替えない)。
+/// 5 度かオクターブかは半々 (憶測。新しい乱数の系列)。docs/genres/prog-house.md 11 章
+fn bass_jumps(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "proghouse-bass-jump");
+    let in_drop = |bar: u32| {
+        p.secs
+            .iter()
+            .any(|s| s.part == Part::Drop && (s.at..s.end()).contains(&bar))
+    };
+    let Some(i) = b.tracks.iter().position(|t| t.name == "bass") else {
+        return;
+    };
+    let clips = std::mem::take(&mut b.tracks[i].clips);
+    let mut out = Vec::with_capacity(clips.len());
+    for pl in clips {
+        let text = BASS
+            .iter()
+            .find(|x| x.0 == pl.clip && JUMPERS.contains(&x.0))
+            .map(|x| x.1);
+        let Some(text) = text.filter(|_| pl.param.is_none() && pl.at.beat == 1.0) else {
+            out.push(pl);
+            continue;
+        };
+        let (mut run, end) = (pl.at.bar, pl.at.bar + pl.loops);
+        for bar in pl.at.bar..end {
+            if !(in_drop(bar) && bar < p.bars && next_root(p, bar).is_some()) {
+                continue;
+            }
+            if bar > run {
+                out.push(Placement {
+                    at: Pos::bar(run),
+                    loops: bar - run,
+                    ..pl.clone()
+                });
+            }
+            let up = if rng.chance(0.5) { "5" } else { "8" };
+            // 最後の音の度数 `1` (強さ `@..` は残す) を替える
+            let (head, last) = text.rsplit_once(' ').unwrap();
+            let clip = b.notes(
+                &format!("{}_jump{up}", pl.clip),
+                &format!("{head} {up}{}", &last[1..]),
+            );
+            out.push(Placement {
+                clip,
+                at: Pos::bar(bar),
+                loops: 1,
+                ..pl.clone()
+            });
+            run = bar + 1;
+        }
+        if run < end {
+            out.push(Placement {
+                at: Pos::bar(run),
+                loops: end - run,
+                ..pl
+            });
+        }
+    }
+    b.tracks[i].clips = out;
 }
 
 /// ドロップ: 落とさずに積み上げる。プラックのコードは頭から鳴らし、前半 (最長 16 小節) をかけてフィルタを開き切る。

@@ -12,10 +12,10 @@ use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
 use crate::compose::sound::{copy_notes, echo, fx, hp, sidechain, swap, track_preset};
 use crate::fx::FxSpec;
-use crate::score::Follow;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::score::Score;
+use crate::score::{Follow, Placement, Pos};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
@@ -294,7 +294,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: None,
         rework: None,
         arranged: None,
-        mixed: None,
+        mixed: Some(drop_riff),
         finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
@@ -400,6 +400,87 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     let k = &p.kit;
     let (a, n) = (s.at, s.bars);
     b.put("chords", k.chords, a, n);
+}
+
+/// ドロップのピアノのリフの型 (2 小節、16 分 32 個、和音は `follow: chord_near`)。シカゴハウスのスプレッドのピアノ: 4 分の格子から
+/// 16 分 1〜3 つ前へずらし、3 発目を 16 分 2 つに伸ばす (docs/genres.md 1.6 [11]) / 3+3+2 の食いを 2 小節目の終わりで次の頭へ食わせる
+const RIFF: &[(&str, &str)] = &[
+    (
+        "ph_riff_spread",
+        "[1 3 5 7]:16 . . . [1 3 5 7] . . . [1 3 5 7]:8 .:16 [1 3 5 7] . . [1 3 5 7] . . . [1 3 5 7] . . \
+         [1 3 5 7]:8 .:16 . . . [1 3 5 7] . . . .",
+    ),
+    (
+        "ph_riff_332",
+        "[1 3 5 7]:16 . . [1 3 5 7] . . [1 3 5 7]:8 .:16 . [1 3 5 7] . . [1 3 5 7] . . \
+         [1 3 5 7]:16 . . [1 3 5 7] . . [1 3 5 7]:8 .:16 . [1 3 5 7] . . . . [1 3 5 7]",
+    ),
+];
+
+/// ドロップのピアノのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の和音の刻み (`chords` と、それを写す `str`) を、曲ごとに
+/// 1 つ選んだ 2 小節のピアノのリフ ([`RIFF`]、トラック `stab_loop`、M1 風のピアノ) の繰り返しに替える。最後のドロップ (と、そこへ
+/// 続くダブルドロップ) 以外では、主題 (`lead` と音色の重ね `lead_*`) を前半 8 小節から外して後半 8 小節で足し、オクターブ上の
+/// `lead2` も外す (ドロップの頭はピアノのリフ。主題が頭から鳴るのは最後のドロップ)。nu-disco の `drop_riff` と同じ形。
+/// docs/genres/piano-house.md 10 章
+fn drop_riff(b: &mut Builder, p: &Plan) {
+    let (name, text) = *Rng::new(p.seed, "pianohouse-riff").pick(RIFF);
+    let riff = b.notes(name, text);
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect();
+    let spans: Vec<(u32, u32)> = drops.iter().map(|s| (s.at, s.end())).collect();
+    for t in b.tracks.iter_mut() {
+        let name = t.name.as_str();
+        let cut: Vec<(u32, u32)> = if name == "chords" || name == "str" {
+            spans.clone()
+        } else if name == "lead2" {
+            bare.clone()
+        } else if name.starts_with("lead") {
+            bare.iter().map(|&(a, e)| (a, e.min(a + 8))).collect()
+        } else {
+            continue;
+        };
+        t.clips
+            .retain(|c| c.param.is_some() || !cut.iter().any(|&(a, e)| (a..e).contains(&c.at.bar)));
+    }
+    b.track(
+        "stab_loop",
+        synth(Some(Preset::HousePiano), |s| {
+            adsr(s, 0.001, 0.6, 0.0, 0.2);
+            s.voices = 8;
+        }),
+        0.15,
+        -0.1,
+        vec![
+            hp(180.0),
+            sidechain(5.0, 4.0, 2.0, 150.0),
+            echo(0.15),
+            fx!(Width { amount: 1.3 }),
+        ],
+        (Follow::ChordNear, 0),
+    );
+    for s in drops {
+        b.place(
+            "stab_loop",
+            Placement {
+                clip: riff.clone(),
+                at: Pos::bar(s.at),
+                loops: s.bars / 2,
+                transpose: 0,
+                octave: 0,
+                follow: Follow::ChordNear,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
 }
 
 /// 音色の型 (`SoundDef::classic`)

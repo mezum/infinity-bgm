@@ -21,7 +21,7 @@ use crate::compose::sound::{duck, fx, sidechain, tail};
 use crate::compose::{Builder, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument};
+use crate::score::{Follow, Instrument, Placement, Pos};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::{FilterMode, Preset, SynthParams};
@@ -316,7 +316,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: None,
         arranged: Some(arranged),
-        mixed: None,
+        mixed: Some(drop_riff),
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
@@ -596,6 +596,28 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Chord, 0),
     );
 
+    // ドロップのリフ (`stab_loop`、[`drop_riff`]): ストリングスを短いスタッカートにして、2 小節の型をオクターブで跳ねて繰り返す
+    // (ディスコのストリングスのリフ)。ストリングスのヒット (`orch`) と同じ音色の作り
+    b.track(
+        "stab_loop",
+        synth(Preset::DiscoStrings, |s| {
+            (s.attack, s.decay, s.sustain, s.release) = (0.005, 0.18, 0.0, 0.12);
+        }),
+        0.2,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 250.0,
+                mid2: -2.0,
+                mid2_freq: 3500.0
+            }),
+            sidechain(3.0, 4.0, 2.0, 120.0),
+            delay(0.75, 0.25, 0.15, 400.0),
+            fx!(Width { amount: 1.4 }),
+        ],
+        (Follow::None, lo),
+    );
+
     // リード: ボーカルチョップ風 (バンドパスのワウ)。ディスコはドライなので小さいルームと 8 分 / 付点 8 分のディレイ
     let dly = *rng.pick(&[0.5, 0.75, 0.75]);
     b.track(
@@ -733,6 +755,70 @@ const PATTERNS: &[(&str, &str)] = &[
         ".:16 . x@70 x . . x@70 x@90 . . x@70 x . . x@70 x@90",
     ),
 ];
+
+/// ドロップのリフの型 (2 小節、16 分 32 個。度数は主音から 1・5・8 だけ: 7 度の和音が 1 小節ずつ動いても半音でぶつからない。
+/// 低い主音と上のオクターブを跳ねるディスコのリフ。2 小節に 5〜7 音、16 分の短い音)
+const RIFF: &[(&str, &str)] = &[
+    // 8 分の裏でオクターブを跳ねる / 2 小節目の最後は 5 度
+    (
+        "nd_riff_oct",
+        ".:16 . 8 . . . 8 . 1 . . . 8 . . . . . 8 . . . 8 . 1 . . . . . 5 .",
+    ),
+    // 3+3+2 の食い (1 拍目・2 拍目の 4 つ目・3 拍目の 3 つ目) とオクターブの答え
+    (
+        "nd_riff_332",
+        "1:16 . . 8 . . 8 . . . . . . . . . 1 . . 8 . . 8 . . . 5 . 8 . . .",
+    ),
+    // 呼びかけ (1 小節目の前半の 16 分 3 打) と答え (2 小節目の後半)
+    (
+        "nd_riff_call",
+        "8:16 . 8 . 8 . . . . . . . . . . . . . . . . . . . 5 . 8 . 1 . . .",
+    ),
+];
+
+/// ドロップのリフ (`Hooks::mixed`): ドロップの全小節に、曲ごとに 1 つ選んだ 2 小節の型 ([`RIFF`]) を主音から繰り返す (トラック
+/// `stab_loop`。共通の旋律の検査の対象外)。最後のドロップ (と、そこへ続くダブルドロップ) 以外では、ボーカルチョップ風の主題
+/// (`lead` と音色の重ね `lead_*`) を前半 8 小節から外して後半 8 小節で足し、オクターブ上の `lead2` も外す (ドロップの頭はリフとギター・鍵盤の刻み・
+/// ストリングスのループ。主題が頭から鳴るのは最後のドロップ)。tech-house の `drop_hook` と同じ形。docs/genres/nu-disco.md 10 章
+fn drop_riff(b: &mut Builder, p: &Plan) {
+    let (name, text) = *Rng::new(p.seed, "nudisco-riff").pick(RIFF);
+    let riff = b.notes(name, text);
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect();
+    for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
+        // 主題とその音色の重ね (`lead_dbl`・`lead_pluck` など。共通の編曲が主題と同じ位置に写す) は後半から、オクターブ上は外す
+        let half = t.name != "lead2";
+        t.clips.retain(|c| {
+            c.param.is_some()
+                || !bare
+                    .iter()
+                    .any(|&(a, e)| (a..if half { e.min(a + 8) } else { e }).contains(&c.at.bar))
+        });
+    }
+    for s in drops {
+        b.place(
+            "stab_loop",
+            Placement {
+                clip: riff.clone(),
+                at: Pos::bar(s.at),
+                loops: s.bars / 2,
+                transpose: 0,
+                octave: p.lead_oct,
+                follow: Follow::None,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
+}
 
 /// 9 度の押しのスタブを、ぶつかる小節だけ 7 度に替える (ディープハウスと同じ。`Hooks::arranged`)
 fn arranged(b: &mut Builder, p: &Plan) {
