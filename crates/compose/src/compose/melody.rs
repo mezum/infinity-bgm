@@ -313,9 +313,11 @@ pub(crate) struct ThemeDef {
 }
 
 impl ThemeDef {
-    /// 既定値 (項目を足すときの既定。`style` は置き場所の値で、ジャンルは必ず書く)
+    /// 既定値 (項目を足すときの既定。`style` は置き場所の値で、ジャンルは必ず書く)。置き場所の値は共通の側の型
+    /// ([`EURO_A`]) にする (以前は genre/synthwave.rs の `SYNTHWAVE` を指していた逆向きの参照。組み込みの 30 ジャンルは
+    /// どれも `style` を書き、データのジャンルは組み込みの `theme` を借りるので、この値は曲に出ない)
     pub(crate) const DEFAULT: ThemeDef = ThemeDef {
-        style: &super::genre::synthwave::SYNTHWAVE,
+        style: &EURO_A,
         mid: CAD_HALF,
         end: CAD_TONIC,
         qa: 0.0,
