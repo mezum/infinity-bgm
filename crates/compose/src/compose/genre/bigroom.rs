@@ -442,11 +442,13 @@ fn drop_ride(b: &mut Builder, p: &Plan) {
 
 /// ドロップのモチーフの 1 小節 (16 分 16 個)。A は主音とオクターブだけ (同音連打とオクターブ跳躍。和音が動いても
 /// 半音でぶつからない)。B (4 小節目) は `X` (短調系は 7 度、長調系は 5 度。どちらも曲の和音と半音でぶつからない) を通って
-/// 後半を空ける (タメ)。docs/genres.md 3.6、docs/genres/big-room.md 1 章
-const MOTIF_A: &[&str] = &[
-    "1:8 .:16 1:8 .:16 1:8 8:8 .:8 1:8 .:8",
-    "1:8 .:16 8:8 .:16 1:8 8:4 .:4",
-    "1:16 1:16 .:8 8:8 .:16 1:8 .:16 1:8 8:8 .:8",
+/// 後半を空ける (タメ)。docs/genres.md 3.6、docs/genres/big-room.md 1 章。
+/// A の `Y` はフリギアの曲だけ ♭2 (`2`) にして「根音 → ♭2 → 根音」を繰り返す小節の頭の核にする (ユーザーの回答 6 通目の 4。
+/// big-room.md 3.3)。ほかの旋法の曲は元の音 (A の組の 2 つ目) のまま
+const MOTIF_A: &[(&str, &str)] = &[
+    ("1:8 .:16 Y:8 .:16 1:8 8:8 .:8 1:8 .:8", "1"),
+    ("1:8 .:16 Y:8 .:16 1:8 8:4 .:4", "8"),
+    ("1:16 1:16 .:8 Y:8 .:16 1:8 .:16 1:8 8:8 .:8", "8"),
 ];
 const MOTIF_B: &[&str] = &[
     "1:8 .:16 1:8 .:16 X:8 8:4 .:4",
@@ -459,7 +461,7 @@ const MOTIF_B: &[&str] = &[
 /// 2 回目以降の最後でないドロップは主題が後半 8 小節から、最後のドロップ (とダブルドロップ) は頭から主題。乱数は新しい系列 `big-room-motif`
 fn drop_motif(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "big-room-motif");
-    let (a, bb) = (*rng.pick(MOTIF_A), *rng.pick(MOTIF_B));
+    let ((a, y), bb) = (*rng.pick(MOTIF_A), *rng.pick(MOTIF_B));
     // 4 小節目に 1 音だけ通る音: 長調系は 5 度、フリギアは ♭2 (主音の半音上。ユーザーの回答 1。docs/genres/big-room.md 2.7)、
     // ほかの短調系は 7 度
     let x = match p.scale {
@@ -467,6 +469,7 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
         Phrygian => "2",
         _ => "7",
     };
+    let a = a.replace('Y', if p.scale == Phrygian { "2" } else { y });
     let text = format!("{a} | {a} | {a} | {}", bb.replace('X', x));
     let drops: Vec<&Sec> = p
         .secs

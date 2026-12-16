@@ -203,7 +203,8 @@ fn bigroom_source() {
 /// - ビルドの最後: ビルドからドロップへの境界 (キメを除く) の 9 割以上で、ドロップの直前の 1 拍 (ギャップがあればその直前の 1 拍) に
 ///   クラップが 1 発鳴り、その小節でクラップのリバーブの大きさを 0.85 以上にする。ギャップは 2 拍まで
 /// - ライド: フェイクを除く 16 小節以上のドロップの後半 8 小節に 8 分のライドがあり、前半には無い
-/// - モチーフの音程: 主音 (とオクターブ) ともう 1 音だけ。フリギアの曲はその 1 音が ♭2 (主音の半音上)
+/// - モチーフの音程: 主音 (とオクターブ) ともう 1 音だけ。フリギアの曲はその 1 音が ♭2 (主音の半音上) で、回答 6 通目 (3 章) により
+///   モチーフのどの小節 (繰り返す A の小節も) にも「根音 → ♭2 → 根音」(オクターブ違いの根音を含む) の続く 3 音がある
 /// - 旋法 (200 曲の計画): 長調系 (短 3 度でない旋法) は 5〜10 % 未満、フリギアは 2 割以上
 /// - 1 回目のドロップ: フェイクを除く 1 回目のドロップが最後でなく、すぐ後にドロップが続かなければ、まるごとモチーフだけ
 ///   (どの小節にもモチーフがあり、主題 `lead` の音は無い)。主題は後のドロップで鳴る
@@ -212,6 +213,7 @@ fn bigroom_spec() {
     let n = 30;
     let mut bad = vec![];
     let (mut motif, mut hits, mut edges, mut firsts, mut phr_songs) = (0, 0, 0, 0, 0);
+    let (mut phr_bars, mut phr_turns) = (0u32, 0u32);
     for seed in 1..=n {
         let s = generate(Genre::Bigroom, seed, &Options::default());
         let core = stats::expand(&s, "stab_loop");
@@ -227,6 +229,20 @@ fn bigroom_spec() {
             phr_songs += phr as u32;
             if pcs.len() > 2 || !pcs.contains(&0) || (phr && !pcs.contains(&1)) {
                 bad.push(format!("{seed}: モチーフの音程 {pcs:?} (フリギア {phr})"));
+            }
+            // 回答 6 通目の 4: フリギアの曲は、モチーフのどの小節 (繰り返す A も) にも「根音 → ♭2 → 根音」の続く 3 音がある
+            if phr {
+                let mut bars: std::collections::BTreeMap<i64, Vec<i32>> = Default::default();
+                for v in &core {
+                    bars.entry((v.beat / 4.0).floor() as i64)
+                        .or_default()
+                        .push((v.midi - root).rem_euclid(12));
+                }
+                phr_bars += bars.len() as u32;
+                phr_turns += bars
+                    .values()
+                    .filter(|v| v.windows(3).any(|w| w == [0, 1, 0]))
+                    .count() as u32;
             }
         }
         use crate::score::SectionKind;
@@ -330,6 +346,10 @@ fn bigroom_spec() {
     );
     if motif * 2 < n {
         bad.push(format!("モチーフのある曲 {motif}"));
+    }
+    println!("フリギアの曲のモチーフの小節 {phr_bars}、うち「根音 → ♭2 → 根音」のある小節 {phr_turns}");
+    if phr_turns < phr_bars || phr_bars == 0 {
+        bad.push(format!("フリギアのモチーフの ♭2 {phr_turns} / {phr_bars} 小節"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
