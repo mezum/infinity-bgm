@@ -655,7 +655,7 @@ fn call4_bars(p: &Plan, s: &Sec) -> Vec<u32> {
     (s.at..s.end())
         .step_by(4)
         .filter(|&ph| {
-            (ph - s.at) % 8 == 0
+            (ph - s.at).is_multiple_of(8)
                 && ph + 4 <= s.end()
                 && Rng::new(p.seed, &format!("trap-call4{ph}")).chance(CALL4)
         })
