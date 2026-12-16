@@ -381,7 +381,7 @@ fn more_rolls(b: &mut Builder, p: &Plan, prob: f64) {
 
 /// ドロップの 808 (キックの型ごと): (キックの型, 通常の小節, 4 小節目の句末)。
 /// 808 はキックと同じ拍で鳴らし (キックとベースが 1 つのパート)、次の打点まで伸ばす。スライドは句末 (4 小節目の
-/// 最後の 1〜2 拍) だけで、行き先はオクターブ上か 5 度上 (docs/genres/trap.md 10 章 [T3][T4][T5][T6])。
+/// 最後の 1〜2 拍) が主で、句の途中にも混ぜる (docs/genres/trap.md 10 章 [T3][T4][T5][T6]、11 章の 1)。
 /// 句末の `{}` に行き先の度数が入る
 const DROP_808: &[(&str, &str, &str)] = &[
     // キック 1 拍目・3 拍目の裏
@@ -397,8 +397,16 @@ const DROP_808: &[(&str, &str, &str)] = &[
         "1:8. 1:4~ 1:8. 1:8~ {}:4",
     ),
 ];
-/// 句末のスライドの行き先 (度数): オクターブ上 / 5 度上
-const SLIDE_TO: &[(&str, f64)] = &[("8", 0.65), ("5", 0.35)];
+/// スライドの行き先 (度数, clip の名前の接尾辞): オクターブ上 / 5 度上 (アタック・次への跳躍) / 下の 5 度 (4 度下へ
+/// 落ちる。重さの着地。ユーザーの仕様 docs/genres/trap.md 11 章の 1)
+const SLIDE_TO: &[((&str, &str), f64)] = &[
+    (("8", "to8"), 0.4),
+    (("5", "to5"), 0.25),
+    (("5,", "dn5"), 0.35),
+];
+/// 句の途中 (4 小節の 2・3 小節目のどちらか) にもスライドを置く確率 (句ごと。句末だけに固定すると予測できすぎる。
+/// 11 章の 1。値は憶測)
+const SLIDE_MID: f64 = 0.35;
 /// ヴァース・ブレイク (と、キックの型が読めないとき) の 808: 全音符で伸ばし、句末だけスライド
 const CALM_808: (&str, &str, &str) = ("hold", "1:1", "1:2.~ {}:4");
 
@@ -425,18 +433,32 @@ fn bass_808(b: &mut Builder, p: &Plan) {
         }
         let drop = matches!(s.part, Part::Drop | Part::Riff);
         let (k, main, turn) = kick.filter(|_| drop).unwrap_or(CALM_808);
-        let to = *Rng::new(p.seed, &format!("trap-slide{}", s.at)).weighted(SLIDE_TO);
         let pat = b.notes(&format!("tr808_{k}"), main);
-        let turn = b.notes(&format!("tr808_{k}_to{to}"), &turn.replace("{}", to));
         let from = if i == 1 && after_setup {
             s.at + 4
         } else {
             s.at
         };
-        // 4 小節ごとの句末 (セクションの 4・8・12… 小節目) だけスライドの型
-        for bar in from..s.end() {
-            let clip = if (bar - s.at) % 4 == 3 { &turn } else { &pat };
-            b.replace_bar("bass", bar, clip, &["bass_sus", "bass_dot4", "bass_wob"]);
+        // 4 小節ごとの句末 (セクションの 4・8・12… 小節目) はスライドの型。句の途中 (2・3 小節目) にも確率で 1 回。
+        // 行き先は 1 回ごと (乱数は句ごとの専用の系列)
+        let slide = |b: &mut Builder, rng: &mut Rng| {
+            let &(to, name) = rng.weighted(SLIDE_TO);
+            b.notes(&format!("tr808_{k}_{name}"), &turn.replace("{}", to))
+        };
+        for ph in (s.at..s.end()).step_by(4) {
+            let mut rng = Rng::new(p.seed, &format!("trap-slide{ph}"));
+            let end = slide(b, &mut rng);
+            let mid = rng
+                .chance(SLIDE_MID)
+                .then(|| (ph + 1 + rng.below(2) as u32, slide(b, &mut rng)));
+            for bar in ph.max(from)..(ph + 4).min(s.end()) {
+                let clip = match mid {
+                    _ if bar - ph == 3 => &end,
+                    Some((m, ref c)) if m == bar => c,
+                    _ => &pat,
+                };
+                b.replace_bar("bass", bar, clip, &["bass_sus", "bass_dot4", "bass_wob"]);
+            }
         }
     }
 }

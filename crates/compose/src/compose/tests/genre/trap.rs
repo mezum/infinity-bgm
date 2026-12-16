@@ -271,6 +271,8 @@ struct Src {
     b_slide: f64,
     b_slide_end: f64,
     b_slide_oct5: f64,
+    /// 下向きのスライド
+    b_slide_down: f64,
     b_on_kick: f64,
     kicks: f64,
     kicks_with_bass: f64,
@@ -376,8 +378,9 @@ fn source(s: &Score, v: &mut Src) {
             v.b_slide += 1.0;
             let end = x.beat + x.dur;
             v.b_slide_end += ((((end - 1e-6 - d.0) / 4.0).floor() as u32) % 4 == 3) as u32 as f64;
-            let iv = bass.get(i + 1).map_or(0, |y| (y.deg - x.deg).abs());
-            v.b_slide_oct5 += (iv == 7 || iv == 4) as u32 as f64;
+            let iv = bass.get(i + 1).map_or(0, |y| y.deg - x.deg);
+            v.b_slide_oct5 += [7, 4, -3].contains(&iv) as u32 as f64;
+            v.b_slide_down += (iv < 0) as u32 as f64;
         }
     }
     v.kicks += kicks.len() as f64;
@@ -412,7 +415,7 @@ fn trap_source() {
         let db = v.drop_bars.max(1.0);
         println!(
             "{g:?}: ドロップ {:.0} 小節。主旋律 発音/小節 {:.2}・鳴る 16 分 {:.2}・1 音 {:.2} 拍・半拍以下 {:.2}・鳴らない小節 {:.2}・スタブが休みに答える {:.2}\n  \
-             808 発音/小節 {:.2}・1 音 {:.2} 拍・スライド/4 小節 {:.2}・句末のスライド {:.2}・オクターブ/5 度 {:.2}・キックと同じ拍 {:.2}・\
+             808 発音/小節 {:.2}・1 音 {:.2} 拍・スライド/4 小節 {:.2}・句末のスライド {:.2}・オクターブ/5 度 {:.2}・下向き {:.2}・キックと同じ拍 {:.2}・\
              キックに 808 {:.2}\n  ロールの小節 {:.2}・ドロップのクラップ 3 拍目 {:.2}・直前の無音 {:.2}・短調系 {:.2}",
             v.drop_bars,
             v.lead_on / db,
@@ -426,6 +429,7 @@ fn trap_source() {
             v.b_slide / db * 4.0,
             v.b_slide_end / v.b_slide.max(1.0),
             v.b_slide_oct5 / v.b_slide.max(1.0),
+            v.b_slide_down / v.b_slide.max(1.0),
             v.b_on_kick / v.b_on.max(1.0),
             v.kicks_with_bass / v.kicks.max(1.0),
             v.roll_bars / v.half_bars.max(1.0),
@@ -448,6 +452,7 @@ fn trap_source() {
             v.b_slide_oct5 / v.b_slide.max(1.0),
             v.clap3 / db,
             v.gaps / v.drops.max(1.0),
+            v.b_slide_down / v.b_slide.max(1.0),
         ]
     };
     let (t, f) = (r(&out[0]), r(&out[1]));
@@ -472,7 +477,8 @@ fn trap_source() {
         "スタブが主旋律の休みに答える",
         2,
     );
-    // 808 はキックと同じ拍で鳴り (キックとベースが 1 つ)、スライドは句末 (4 小節目) だけでオクターブか 5 度
+    // 808 はキックと同じ拍で鳴り (キックとベースが 1 つ)。スライドは句末 (4 小節目) が主で、句の途中にも混ぜる。
+    // 行き先はオクターブ・5 度の上と、下の 5 度 (下向き。ユーザーの仕様 11 章の 1)
     check(
         t[3] >= 0.9 && t[3] > f[3] + 0.3,
         "808 の発音のうちキックと同じ拍",
@@ -480,12 +486,17 @@ fn trap_source() {
     );
     check(t[4] >= 0.85, "キックのうち 808 も鳴る拍", 4);
     check(
-        (0.5..=1.5).contains(&t[5]) && t[5] > f[5],
+        (1.0..=1.6).contains(&t[5]) && t[5] > f[5],
         "808 のスライド / 4 小節",
         5,
     );
-    check(t[6] >= 0.9, "808 のスライドのうち句末", 6);
+    check((0.65..=0.9).contains(&t[6]), "808 のスライドのうち句末", 6);
     check(t[7] >= 0.95, "808 のスライドのうちオクターブ・5 度", 7);
+    check(
+        (0.2..=0.5).contains(&t[10]),
+        "808 のスライドのうち下向き",
+        10,
+    );
     // クラップ (スネア) は 3 拍目、ドロップの前はほぼ毎回の全体の無音
     check(t[8] >= 0.95, "ドロップのクラップが 3 拍目", 8);
     check(t[9] >= 0.6, "ドロップ直前の全体の無音", 9);
