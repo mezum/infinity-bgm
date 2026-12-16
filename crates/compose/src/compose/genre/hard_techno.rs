@@ -893,7 +893,10 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     let k = &p.kit;
     let e = s.end();
     let h = s.at + s.bars / 2;
-    let h = p.peaks.get(&s.at).map_or(h, |&c| h.min(s.at + (c - s.at) / 8 * 8));
+    let h = p
+        .peaks
+        .get(&s.at)
+        .map_or(h, |&c| h.min(s.at + (c - s.at) / 8 * 8));
     if s.bars >= 16 {
         b.put("arp", k.arp, h, e - h);
         b.sweep("arp", "filter.cutoff", h, e - h, 1500.0, 5000.0);

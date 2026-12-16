@@ -363,16 +363,18 @@ fn entry_cue(b: &mut Builder, z: u32, rng: &mut Rng) {
     }
     if tease {
         let c = if fifth {
-            b.notes("gb_tease5", ".:4 1:8 .:8 5:8 .:8 .:4")
+            b.notes("gb_tease5", ".:1 .:1 .:1 .:4 1:8 .:8 5:8 .:8 .:4")
         } else {
-            b.notes("gb_tease8", ".:4 1:8 .:8 8:8 .:8 .:4")
+            b.notes("gb_tease8", ".:1 .:1 .:1 .:4 1:8 .:8 8:8 .:8 .:4")
         };
         let lo = b.defaults.get("lead").map_or(0, |d| d.1);
         b.place(
             "lead",
             crate::score::Placement {
                 clip: c,
-                at: crate::score::Pos::bar(z - 1),
+                // 4 小節の clip (3 小節の休み + 予告音) を区間の最後の 4 小節に置く (配置の連なりを 4 小節の格子に揃える:
+                // 共通の検査 four_bar_grid)
+                at: crate::score::Pos::bar(z - 4),
                 loops: 1,
                 transpose: 0,
                 octave: lo - 1,
@@ -458,6 +460,7 @@ fn strip(b: &mut Builder, from: u32, to: u32) {
 ///   最後のドロップは頭から 6 割・後半から 4 割、2 回目以降のドロップは頭から 5 割・残りは 16 小節以上なら後半から、1 回目は後半から
 /// - 16 分: 最後のドロップの終盤の 8 小節 (32 小節のドロップでも 8 小節だけ)。最後でない 2 回目以降の 16 小節以上のドロップの 3 割でも
 ///   終盤の 8 小節 (最後のドロップを 4 小節だけにする型は、曲の peak が下がって `gabber_loudness` に当たった)
+///
 /// 乱数は専用の系列 `gabber-hats` (ドロップごとに必ず 2 回引く)
 fn drop_hats(b: &mut Builder, p: &Plan, bare: &[(u32, u32)]) {
     let mut rng = Rng::new(p.seed, "gabber-hats");

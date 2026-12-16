@@ -480,14 +480,14 @@ fn src_metrics(s: &crate::score::Score) -> Src {
     r
 }
 
-/// リフの入りの予告音 (lead の `gb_tease*`) の小節
+/// リフの入りの予告音 (lead の `gb_tease*`。4 小節の clip の最後の小節だけに音がある) の小節
 fn tease_bars(s: &crate::score::Score) -> std::collections::BTreeSet<u32> {
     s.tracks
         .iter()
         .filter(|t| t.name == "lead")
         .flat_map(|t| &t.clips)
         .filter(|c| c.param.is_none() && c.clip.starts_with("gb_tease"))
-        .map(|c| c.at.bar)
+        .map(|c| c.at.bar + 3)
         .collect()
 }
 
