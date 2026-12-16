@@ -102,3 +102,308 @@ fn uplifting_sound() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 本場との照合の指標 (docs/genres/uplifting.md の照合の章。1 曲の値、ドロップはフェイクを除く)
+#[derive(Debug, Default, Clone, Copy)]
+struct Src {
+    /// テンポ、長調系か、曲の長さ (秒)
+    bpm: f64,
+    major: f64,
+    secs: f64,
+    /// 最初のドロップまでの小節、ドロップの数・平均の長さ (小節)
+    intro: f64,
+    drops: f64,
+    drop_len: f64,
+    /// ブレイクの数・平均の長さ・キックの鳴る割合・主題 (lead か keys) の鳴るブレイクの割合
+    breaks: f64,
+    brk_len: f64,
+    brk_kick: f64,
+    brk_theme: f64,
+    /// 主旋律 (lead) の音のうち、最初のブレイクより前にある割合 (ブレイクの無い曲は 0)
+    lead_pre: f64,
+    /// 最初・最後のドロップで lead の鳴る小節の割合
+    lead_first: f64,
+    lead_last: f64,
+    /// ドロップの主旋律の音数 / 小節、平均の音価 (拍)、反復の周期 (小節。1・2・4・8、どれでもなければ 16)
+    drop_npb: f64,
+    drop_dur: f64,
+    period: f64,
+    /// ドロップで和音 (chords) の鳴る小節、キックが 4 つ打ちの小節
+    chords: f64,
+    four: f64,
+    /// ベースの発音 (ヴァース・ドロップ): 拍の頭 / 8 分裏 / 16 分の裏、キックと同じ拍の割合
+    bass_on: [f64; 3],
+    bass_on_kick: f64,
+    /// ドロップのクラップが 2・4 拍の割合、オープンハットが 8 分裏の割合、16 分のハットの小節 (12 打以上)
+    clap24: f64,
+    ohat_off: f64,
+    hat16: f64,
+    /// ドロップの直前の小節にスネアロールがある割合
+    roll: f64,
+}
+
+fn src_metrics(s: &crate::score::Score) -> Src {
+    use crate::compose::stats;
+    use crate::score::SectionKind as K;
+    use std::collections::{BTreeMap, BTreeSet};
+    let bar_of = |b: f64| (b / 4.0).floor() as u32 + 1;
+    let bars_of = |name: &str| -> BTreeSet<u32> {
+        stats::expand_hits(s, name)
+            .iter()
+            .map(|v| bar_of(v.beat))
+            .collect()
+    };
+    let in_sec = |x: &crate::score::Section, b: u32| (x.at..x.at + x.bars).contains(&b);
+    let real = |x: &&crate::score::Section| x.kind == K::Drop && !x.name.contains("fake");
+    let mut r = Src {
+        bpm: s.tempo[0].bpm,
+        major: (s.key[0].scale.semis(2) == 4) as u32 as f64,
+        secs: s.bars as f64 * 240.0 / s.tempo[0].bpm,
+        ..Src::default()
+    };
+    let drops: Vec<_> = s.sections.iter().filter(real).collect();
+    let lead = stats::expand(s, "lead");
+    let lead_bars: BTreeSet<u32> = lead.iter().map(|v| bar_of(v.beat)).collect();
+    let keys_bars = bars_of("keys");
+    let kicks = stats::kick_beats(s);
+    let mut kick_bar: BTreeMap<u32, Vec<f64>> = BTreeMap::new();
+    for &k in &kicks {
+        kick_bar
+            .entry(bar_of(k))
+            .or_default()
+            .push(k.rem_euclid(4.0));
+    }
+    let four = |b: u32| {
+        kick_bar
+            .get(&b)
+            .is_some_and(|v| v.len() == 4 && v.iter().all(|x| x.fract() == 0.0))
+    };
+    let chords = bars_of("chords");
+    let in_drop = |beat: f64| drops.iter().any(|x| in_sec(x, bar_of(beat)));
+    let (mut db, mut ln, mut ld) = (0u32, 0.0, 0.0);
+    for x in &drops {
+        let range = x.at..x.at + x.bars;
+        let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+        let ev: Vec<_> = lead.iter().filter(|v| v.beat >= a && v.beat < e).collect();
+        ln += ev.len() as f64;
+        ld += ev.iter().map(|v| v.dur).sum::<f64>();
+        let mut sig: BTreeMap<u32, Vec<(i64, i32)>> = range.clone().map(|b| (b, vec![])).collect();
+        for v in &ev {
+            sig.entry(bar_of(v.beat))
+                .or_default()
+                .push((((v.beat % 4.0) * 4.0).round() as i64, v.midi));
+        }
+        let sig: Vec<_> = sig.into_values().collect();
+        r.period += [1usize, 2, 4, 8]
+            .into_iter()
+            .find(|&p| {
+                let n = sig.len().saturating_sub(p);
+                n > 0 && (0..n).filter(|&i| sig[i] == sig[i + p]).count() as f64 >= 0.75 * n as f64
+            })
+            .unwrap_or(16) as f64;
+        for b in range {
+            r.chords += chords.contains(&b) as u32 as f64;
+            r.four += four(b) as u32 as f64;
+        }
+        db += x.bars;
+    }
+    let frac = |x: &crate::score::Section| {
+        (x.at..x.at + x.bars)
+            .filter(|b| lead_bars.contains(b))
+            .count() as f64
+            / x.bars as f64
+    };
+    if let (Some(f), Some(l)) = (drops.first(), drops.last()) {
+        r.lead_first = frac(f);
+        r.lead_last = frac(l);
+        r.intro = (f.at - 1) as f64;
+    }
+    let nd = drops.len().max(1) as f64;
+    let dbf = db.max(1) as f64;
+    r.drops = drops.len() as f64;
+    r.drop_len = db as f64 / nd;
+    r.drop_npb = ln / dbf;
+    r.drop_dur = ld / ln.max(1.0);
+    r.period /= nd;
+    r.chords /= dbf;
+    r.four /= dbf;
+    // ブレイクより前の主旋律
+    let theme = |b: &u32| lead_bars.contains(b) || keys_bars.contains(b);
+    if let Some(x) = s.sections.iter().find(|x| x.kind == K::Break) {
+        let a = (x.at - 1) as f64 * 4.0;
+        r.lead_pre = lead.iter().filter(|v| v.beat < a).count() as f64 / lead.len().max(1) as f64;
+    }
+    // ベース (ヴァース・ドロップ)
+    let groove = |b: f64| {
+        s.sections
+            .iter()
+            .any(|x| matches!(x.kind, K::Verse | K::Drop) && in_sec(x, bar_of(b)))
+    };
+    let on_kick = |b: f64| {
+        let i = kicks.partition_point(|&k| k < b - 0.05);
+        kicks.get(i).is_some_and(|&k| (k - b).abs() < 0.05)
+    };
+    let (mut bn, mut bk) = (0.0, 0.0);
+    for v in stats::expand(s, "bass").iter().filter(|v| groove(v.beat)) {
+        let i = match ((v.beat % 1.0) * 4.0).round() as u32 % 4 {
+            0 => 0,
+            2 => 1,
+            _ => 2,
+        };
+        r.bass_on[i] += 1.0;
+        bn += 1.0;
+        bk += on_kick(v.beat) as u32 as f64;
+    }
+    r.bass_on = r.bass_on.map(|x| x / f64::max(bn, 1.0));
+    r.bass_on_kick = bk / f64::max(bn, 1.0);
+    // ドラムの位置 (ドロップ)
+    let ratio = |name: &str, ok: &dyn Fn(f64) -> bool| {
+        let v: Vec<f64> = stats::expand_hits(s, name)
+            .iter()
+            .map(|v| v.beat)
+            .filter(|&b| in_drop(b))
+            .collect();
+        v.iter().filter(|&&b| ok(b)).count() as f64 / v.len().max(1) as f64
+    };
+    r.clap24 = ratio("clap", &|b| {
+        let x = b.rem_euclid(4.0);
+        (x - 1.0).abs() < 0.01 || (x - 3.0).abs() < 0.01
+    });
+    r.ohat_off = ratio("ohat", &|b| (b.rem_euclid(1.0) - 0.5).abs() < 0.01);
+    let mut hat: BTreeMap<u32, u32> = BTreeMap::new();
+    for v in stats::expand_hits(s, "hat") {
+        *hat.entry(bar_of(v.beat)).or_default() += 1;
+    }
+    r.hat16 = drops
+        .iter()
+        .flat_map(|x| x.at..x.at + x.bars)
+        .filter(|b| hat.get(b).is_some_and(|&n| n >= 12))
+        .count() as f64
+        / dbf;
+    // ブレイク
+    let kick = bars_of("kick");
+    let brk: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Break).collect();
+    let bb: u32 = brk.iter().map(|x| x.bars).sum();
+    r.breaks = brk.len() as f64;
+    r.brk_len = bb as f64 / brk.len().max(1) as f64;
+    r.brk_kick = brk
+        .iter()
+        .flat_map(|x| x.at..x.at + x.bars)
+        .filter(|b| kick.contains(b))
+        .count() as f64
+        / bb.max(1) as f64;
+    r.brk_theme = brk
+        .iter()
+        .filter(|x| (x.at..x.at + x.bars).any(|b| theme(&b)))
+        .count() as f64
+        / brk.len().max(1) as f64;
+    // ドロップの直前の小節のスネアロール (16 分以下の間隔の連打が 4 つ以上)
+    let snare = stats::expand_hits(s, "snare");
+    let (mut pre, mut rolls) = (0.0, 0.0);
+    for (i, x) in s.sections.iter().enumerate().skip(1) {
+        if !real(&x) || s.sections[i - 1].kind == K::Drop {
+            continue;
+        }
+        pre += 1.0;
+        let a = (x.at - 2) as f64 * 4.0;
+        let v: Vec<f64> = snare
+            .iter()
+            .map(|v| v.beat)
+            .filter(|&b| b >= a && b < a + 4.0)
+            .collect();
+        rolls += (v.windows(2).filter(|w| w[1] - w[0] <= 0.26).count() >= 3) as u32 as f64;
+    }
+    r.roll = rolls / f64::max(pre, 1.0);
+    r
+}
+
+/// 本場との照合 (30 曲、同じ seed の uk-hardcore・eurobeat・tech-house と同じ指標。docs/genres/uplifting.md 11 章): 主題 (lead) は
+/// 最初のブレイクより前に鳴らず (近い 3 つは 15 % 以上が前)、最後のドロップでは全小節、ブレイクはキック無しで鍵盤が主題を弾く、
+/// ドロップはゲートの和音・4 つ打ち・2・4 拍のクラップ・裏のオープンハット・16 分のハット、ベースはキックの間、ドロップの前に
+/// スネアロール、138 BPM 前後で短調が主。`--nocapture` で値と旋法の分布を出す
+#[test]
+fn uplifting_source() {
+    let n = 30;
+    let gs = [
+        Genre::Uplifting,
+        Genre::UkHardcore,
+        Genre::Eurobeat,
+        Genre::TechHouse,
+    ];
+    let mut sums = vec![];
+    for g in gs {
+        let mut m = Src::default();
+        let mut scales = std::collections::BTreeMap::new();
+        let f = n as f64;
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let x = src_metrics(&s);
+            for (a, b) in [
+                (&mut m.bpm, x.bpm),
+                (&mut m.major, x.major),
+                (&mut m.secs, x.secs),
+                (&mut m.intro, x.intro),
+                (&mut m.drops, x.drops),
+                (&mut m.drop_len, x.drop_len),
+                (&mut m.breaks, x.breaks),
+                (&mut m.brk_len, x.brk_len),
+                (&mut m.brk_kick, x.brk_kick),
+                (&mut m.brk_theme, x.brk_theme),
+                (&mut m.lead_pre, x.lead_pre),
+                (&mut m.lead_first, x.lead_first),
+                (&mut m.lead_last, x.lead_last),
+                (&mut m.drop_npb, x.drop_npb),
+                (&mut m.drop_dur, x.drop_dur),
+                (&mut m.period, x.period),
+                (&mut m.chords, x.chords),
+                (&mut m.four, x.four),
+                (&mut m.bass_on_kick, x.bass_on_kick),
+                (&mut m.clap24, x.clap24),
+                (&mut m.ohat_off, x.ohat_off),
+                (&mut m.hat16, x.hat16),
+                (&mut m.roll, x.roll),
+            ] {
+                *a += b / f;
+            }
+            for (a, b) in m.bass_on.iter_mut().zip(x.bass_on) {
+                *a += b / f;
+            }
+        }
+        println!("{g:?}: {m:.2?} 旋法 {scales:?}");
+        sums.push(m);
+    }
+    let (up, uk, eb, th) = (sums[0], sums[1], sums[2], sums[3]);
+    let checks = [
+        // 主題はブレイクダウンで初めて出る (前のドロップは和音・アルペジオ・ベース)。近いジャンルはブレイクの前から鳴る
+        (
+            "ブレイクの前の主題",
+            up.lead_pre <= 0.01 && uk.lead_pre.min(eb.lead_pre).min(th.lead_pre) >= 0.15,
+        ),
+        // ブレイク明けの最後のドロップは主題が全小節
+        ("最後のドロップの主題", up.lead_last >= 0.95),
+        // ブレイクはキックが止まり、主題 (鍵盤) が鳴る
+        ("ブレイク", up.brk_kick == 0.0 && up.brk_theme >= 0.9),
+        // ドロップはゲートの和音が全小節
+        ("ドロップの和音", up.chords >= 0.95),
+        // ベースはキックの間 (8 分裏・16 分のローリング)
+        (
+            "ベースの位置",
+            up.bass_on_kick <= 0.15 && up.bass_on_kick * 3.0 < th.bass_on_kick,
+        ),
+        // 4 つ打ち・2・4 拍のクラップ・裏のオープンハット・16 分のハット
+        (
+            "ドラム",
+            up.four >= 0.9 && up.clap24 >= 0.7 && up.ohat_off >= 0.95 && up.hat16 >= 0.9,
+        ),
+        // ドロップの前のスネアロール
+        ("スネアロール", up.roll >= 0.9),
+        // 138 BPM 前後、短調が主
+        (
+            "テンポと調",
+            (136.0..=140.0).contains(&up.bpm) && up.major <= 0.4,
+        ),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {sums:?}");
+}

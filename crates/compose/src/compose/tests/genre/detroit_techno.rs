@@ -179,8 +179,8 @@ fn dt_src_mean(g: Genre, n: u64) -> DtSrc {
 }
 
 /// 本場との照合 (30 曲、同じ seed の minimal-techno・peak-time・deep-house・tech-house と同じ指標。docs/genres/detroit-techno.md 10 章)。
-/// ドロップの 3 割以上は前半 8 小節が 7 度・9 度のスタブのリフで主題が無い (peak-time・deep-house は主題が頭から)、ドロップの頭の主題の
-/// 発音が peak-time の 8 割未満でスタブの発音は 2 発 / 小節以上、BPM は 120〜126 で peak-time より遅い、裏のオープンハット、
+/// ドロップの 3 割以上は前半 8 小節が 7 度・9 度のスタブのリフで主題が無い (deep-house は主題が頭から。peak-time も前半に主題の無い
+/// ドロップを持つようになったので比べない: docs/genres/peak-time.md)、ドロップの頭のスタブの発音は 2 発 / 小節以上、BPM は 120〜126 で peak-time より遅い、裏のオープンハット、
 /// 4 音以上の和音・ライド (`detroit_techno_shape` と同じ値)。`--nocapture` で値と旋法を出す
 #[test]
 fn detroit_techno_source() {
@@ -203,13 +203,10 @@ fn detroit_techno_source() {
     let checks = [
         (
             "前半に主題の無いドロップ",
-            t.0.no_lead / t.0.drops >= 0.3
-                && [pt, dh].iter().all(|o| o.0.no_lead / o.0.drops < 0.2),
+            // deep-house・peak-time もスタブやリフで始めるドロップがあるので比べない (docs/genres/deep-house.md・peak-time.md)
+            t.0.no_lead / t.0.drops >= 0.3,
         ),
-        (
-            "ドロップの頭はスタブのリフ",
-            t.1.head_lead < pt.1.head_lead * 0.8 && t.1.head_stab >= 2.0,
-        ),
+        ("ドロップの頭はスタブのリフ", t.1.head_stab >= 2.0),
         (
             "BPM",
             (120.0..=126.0).contains(&t.1.bpm) && t.1.bpm < pt.1.bpm,

@@ -292,7 +292,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: None,
         arranged: None,
-        mixed: None,
+        mixed: Some(mixed),
         finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
@@ -680,6 +680,21 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             mix: 0.35
         }));
     }
+    // ドロップのリフ (`stab_loop`、[`drop_riff`]): 主題と同じ音色・歪みの 1〜2 小節の型。ディレイで飛ばし、リバーブは付けない
+    // (1 曲 7 本まで)。tech-house・minimal-techno の `stab_loop` と同じ
+    let mut riff_fx = fx.clone();
+    riff_fx.extend([
+        sidechain(3.0, 3.0, 5.0, 150.0),
+        delay(dt, 0.35, 0.25, 400.0),
+    ]);
+    b.track(
+        "stab_loop",
+        inst.clone(),
+        vol * 0.85,
+        0.0,
+        riff_fx,
+        (Follow::None, lo),
+    );
     fx.extend([
         sidechain(3.0, 3.0, 5.0, 150.0),
         delay(dt, 0.35, 0.2, 400.0),
@@ -786,6 +801,8 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     b.hold("chords", "filter.cutoff", a, 1600.0);
     let ca = if last {
         a
+    } else if bare_drops(p).iter().any(|x| x.0 == a) {
+        a + half
     } else {
         cb.map_or(a + half, |c| c.min(a + half))
     };
@@ -796,6 +813,103 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
         if e <= p.bars {
             b.hold("bass", "filter.cutoff", e, 300.0);
         }
+    }
+}
+
+/// 主題を前半から外すドロップ (始まり, 終わり): 最後でなく、すぐ後にドロップが続かないもの (フェイクを除く。ダブルドロップの前を
+/// 外すと続けて作った主題の頭が浮く)。detroit-techno・minimal-techno と同じ規則
+fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].end()))
+        .collect()
+}
+
+/// ドロップのリフの型 (16 分の格子。度数は主音から 1・5・7・8 だけ (どの和音の上でも半音でぶつからない)。キックの拍を避けて
+/// 16 分の裏を転がす。1 小節に 5〜8 音、音程は 2〜3 種。1 小節の型と 2 小節の型 (2 小節目の終わりだけ変える))
+const RIFF: &[(&str, &str, u32)] = &[
+    // 各拍の 3・4 つ目の 16 分 (ローリング)
+    ("pt_riff_roll", ".:16 . 1 1 . . 1 8 . . 1 1 . . 5 1", 1),
+    // 16 分の裏を全部 (ギャロップ)
+    ("pt_riff_gallop", ".:16 1 . 1 . 1 . 8 . 1 . 1 . 5 . 7", 1),
+    // 3+3+... の食いの 2 小節。2 小節目の最後を 7・5 度に
+    (
+        "pt_riff_33",
+        ".:16 . 1 . . 1 . . 1 . . 1 . 8 . . . . 1 . . 1 . . 1 . . 1 . 7 . 5",
+        2,
+    ),
+    // 主音とオクターブを跳ねる 2 小節。2 小節目の最後を 5・7 度に
+    (
+        "pt_riff_oct",
+        ".:16 1 8 . . 1 8 . . 1 8 . . 1 8 . . 1 8 . . 1 8 . . 1 8 . . 5 7 .",
+        2,
+    ),
+];
+
+/// ドロップのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1〜2 小節の型 ([`RIFF`]) を主音から
+/// 繰り返す (トラック `stab_loop`。共通の旋律の検査の対象外)。最後のドロップ (と、そこへ続くダブルドロップ) 以外では、主題 (`lead`)
+/// を前半 8 小節から外して後半 8 小節で足し、オクターブ上の `lead2` は外す (ドロップの頭はリフ・スタブ・ベース・リズム)。
+/// tech-house の `drop_hook`・minimal-techno の `drop_loop` と同じ形。docs/genres/peak-time.md
+fn mixed(b: &mut Builder, p: &Plan) {
+    let (name, text, len) = *Rng::new(p.seed, "peak-time-riff").pick(RIFF);
+    let riff = b.notes(name, text);
+    let bare = bare_drops(p);
+    let clips = &b.clips;
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["lead", "lead2"].contains(&t.name.as_str()))
+    {
+        let half = t.name == "lead";
+        // 同じモチーフの繰り返し (`lead_loops`) が後半の頭をまたぐなら、後半の分だけ残す (`lead2` の重ねと同じ切り方)
+        if half {
+            for c in t
+                .clips
+                .iter_mut()
+                .filter(|c| c.param.is_none() && c.loops > 1)
+            {
+                let len = (clips[&c.clip].body_len() / 4.0).round() as u32;
+                let Some(&(a, _)) = bare.iter().find(|&&(a, _)| (a..a + 8).contains(&c.at.bar))
+                else {
+                    continue;
+                };
+                let skip = (a + 8 - c.at.bar).div_ceil(len.max(1));
+                if len > 0 && skip < c.loops && c.at.bar + skip * len == a + 8 {
+                    (c.at.bar, c.loops) = (a + 8, c.loops - skip);
+                }
+            }
+        }
+        t.clips.retain(|c| {
+            c.param.is_some()
+                || !bare
+                    .iter()
+                    .any(|&(a, e)| (a..if half { e.min(a + 8) } else { e }).contains(&c.at.bar))
+        });
+    }
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+    {
+        b.place(
+            "stab_loop",
+            Placement {
+                clip: riff.clone(),
+                at: Pos::bar(s.at),
+                loops: s.bars / len,
+                transpose: 0,
+                octave: p.lead_oct,
+                follow: Follow::None,
+                param: None,
+                ahead: 0.0,
+            },
+        );
     }
 }
 

@@ -227,3 +227,87 @@ fn deephouse_shape() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 本場との照合 (30 曲、同じ seed の nu-disco・piano-house・future-house と tech-house の指標 `src_metrics` で比べる。
+/// docs/genres/deep-house.md): ドロップの 3 割以上で前半 8 小節に主題が無く (ほかの 3 つは主題が頭から)、その頭は 9 度のスタブ
+/// (1 小節に 2 発以上) のヴァンプ。ベースはキックと同じ拍より 8 分の裏が多い (キックの間)、裏のオープンハット、
+/// 最初のドロップまで 16 小節以上 (DJ 向けの長いイントロ)、ブレイクがある。`--nocapture` で値と旋法を出す
+#[test]
+fn deep_house_source() {
+    use super::tech_house::{Src, src_metrics};
+    let n = 30;
+    let mut sums = vec![];
+    for g in [
+        Genre::DeepHouse,
+        Genre::NuDisco,
+        Genre::PianoHouse,
+        Genre::FutureHouse,
+    ] {
+        let mut m = Src::default();
+        let mut scales = std::collections::BTreeMap::new();
+        let f = n as f64;
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let x = src_metrics(&s);
+            m.drops += x.drops;
+            m.no_lead += x.no_lead;
+            for (a, b) in [
+                (&mut m.lead_npb, x.lead_npb),
+                (&mut m.lead_pcs, x.lead_pcs),
+                (&mut m.lead_loop, x.lead_loop),
+                (&mut m.layers, x.layers),
+                (&mut m.bass_npb, x.bass_npb),
+                (&mut m.bass_on_kick, x.bass_on_kick),
+                (&mut m.bass_off8, x.bass_off8),
+                (&mut m.perc, x.perc),
+                (&mut m.ohat, x.ohat),
+                (&mut m.stabs, x.stabs),
+                (&mut m.intro, x.intro),
+                (&mut m.outro, x.outro),
+                (&mut m.drop_len, x.drop_len),
+                (&mut m.breaks, x.breaks),
+                (&mut m.secs, x.secs),
+            ] {
+                *a += b / f;
+            }
+        }
+        println!(
+            "{g:?}: 前半に主題の無いドロップ {}/{}、主題 {:.2} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、上モノの層 {:.2}、\
+             ベース {:.2} 音/小節・キックと同じ拍 {:.2}・8 分の裏 {:.2}、パーカッション {:.1}/小節、裏のオープンハット {:.2}、\
+             スタブ {:.2}/小節、最初のドロップまで {:.1} 小節・アウトロ {:.1}・ドロップの長さ {:.1}・ブレイク {:.1} 個・曲 {:.0} 秒、旋法 {scales:?}",
+            m.no_lead,
+            m.drops,
+            m.lead_npb,
+            m.lead_pcs,
+            m.lead_loop,
+            m.layers,
+            m.bass_npb,
+            m.bass_on_kick,
+            m.bass_off8,
+            m.perc,
+            m.ohat,
+            m.stabs,
+            m.intro,
+            m.outro,
+            m.drop_len,
+            m.breaks,
+            m.secs,
+        );
+        sums.push(m);
+    }
+    let (t, others) = (sums[0], &sums[1..]);
+    let checks = [
+        (
+            "前半に主題の無いドロップ",
+            t.no_lead / t.drops >= 0.3 && others.iter().all(|o| o.no_lead / o.drops < 0.2),
+        ),
+        ("ドロップのスタブ", t.stabs >= 2.0),
+        ("ベースはキックの間", t.bass_off8 > t.bass_on_kick),
+        ("裏のオープンハット", t.ohat >= 0.99),
+        ("イントロ", t.intro >= 16.0),
+        ("ブレイク", t.breaks >= 1.0),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");
+}

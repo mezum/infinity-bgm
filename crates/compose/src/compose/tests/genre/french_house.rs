@@ -323,10 +323,11 @@ fn french_house_source() {
     let (t, others) = (sums[0], &sums[1..]);
     let all = |f: &dyn Fn(&Src) -> bool| others.iter().all(f);
     let checks = [
-        // ドロップはループで始める: 4 割以上のドロップで前半 8 小節に主題が無い (ほかは主題が全部のドロップの頭から)
+        // ドロップはループで始める: 4 割以上のドロップで前半 8 小節に主題が無い (nu-disco は主題が全部のドロップの頭から。deep-house は
+        // スタブで始めるドロップがあるので比べない: docs/genres/deep-house.md)
         (
             "前半に主題の無いドロップ",
-            t.no_lead / t.drops >= 0.4 && all(&|o| o.no_lead / o.drops < 0.2),
+            t.no_lead / t.drops >= 0.4 && others[0].no_lead / others[0].drops < 0.2,
         ),
         // 主題の無いドロップの頭は上モノ全体が 2〜4 小節のループで回る
         ("主題の無いドロップの上モノの繰り返し", t.upper_loop <= 4.0),
