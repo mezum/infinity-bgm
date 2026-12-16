@@ -195,6 +195,10 @@ pub struct GenreDef {
     /// サビの進行のループをブレイク・アウトロでもそのまま回す (ブレイクの和声リズムを倍にしない・アウトロを主和音と平行調の
     /// 行き来にしない)。french-house (docs/genres/french-house.md 11 章)。false は今まで通り
     pub(crate) chord_loop: bool,
+    /// 漸進型 (`Shape::Progressive`) の最後の山の前のブレイクを 8 小節にする曲の長さの上限 (秒。ブレイクを 8 小節にしたときの
+    /// 長さ)。これより短い曲は 8 小節、長い曲は谷の種類のまま (8 小節を引いたら 16)。0 は使わない (谷の種類のまま)。
+    /// prog-house (docs/genres/prog-house.md 13 章。form.rs の `fit_last_break`)
+    pub(crate) short_break: f64,
     /// 曲ごとの型違い (別の定義, 確率)。この確率で、この曲だけ別の定義 (同じジャンルの構成違いなど) で作る。乱数は専用の
     /// 系列 "genre-variant" (None のジャンルは引かない)。synthwave の器楽型 (docs/genres/synthwave.md 11.3)
     pub(crate) variant: Option<(&'static GenreDef, f64)>,
@@ -232,6 +236,7 @@ impl GenreDef {
         hooks: Hooks::NONE,
         backing: None,
         chord_loop: false,
+        short_break: 0.0,
         variant: None,
     };
 }

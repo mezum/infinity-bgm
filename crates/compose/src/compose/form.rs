@@ -187,7 +187,8 @@ pub(super) fn generate(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> (Arc, V
             (_, Shape::Song) => song(rng, g),
             _ => dance(rng, g),
         };
-        let f = variations(rng, g, f);
+        let mut f = variations(rng, g, f);
+        fit_last_break(g, bpm, &mut f);
         // 同じ主題の山ばかりにしない: ドロップ (サビ) は 4 回まで、曲の半分まで
         let drops = f.iter().filter(|x| x.0 == Drop);
         // 谷 (`FormDef::valleys`) の要るジャンルは、どれか 1 つある曲だけ
@@ -206,6 +207,27 @@ pub(super) fn generate(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> (Arc, V
         }
     }
     best.unwrap()
+}
+
+/// 漸進型の最後の山の前のブレイク (最後のビルドの直前) の長さを曲の長さで決める (`GenreDef::short_break`。0 なら何もしない):
+/// ブレイクを 8 小節にした曲の長さ (`generate` と同じ数え方) が上限より短ければ 8 小節、そうでなければ谷の種類のまま
+/// (8 小節を引いていたら 16)。乱数は引かない
+fn fit_last_break(g: &GenreDef, bpm: f64, f: &mut [Spec]) {
+    if g.short_break <= 0.0 || g.form.shape != Shape::Progressive {
+        return;
+    }
+    let Some(i) = f.iter().rposition(|x| x.0 == Build) else {
+        return;
+    };
+    let Some(brk) = i.checked_sub(1).filter(|&j| f[j].0 == Break) else {
+        return;
+    };
+    let bars = f.iter().map(|x| x.1).sum::<u32>() - f[brk].1 + 8 + super::ending::TAIL;
+    f[brk].1 = if (bars as f64 * 240.0 / bpm) < g.short_break {
+        8
+    } else {
+        f[brk].1.max(16)
+    };
 }
 
 /// 曲頭: セットアップ (8 小節、DJ のミックスイン用の打楽器だけの素材) と、曲としてのイントロ (無し / 8 / 16 小節)。
