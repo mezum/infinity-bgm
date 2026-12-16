@@ -1392,7 +1392,12 @@ mod form_template {
     #[test]
     fn form_templates_check() {
         for g in genres() {
-            assert_eq!(form::check_templates(g), Vec::<String>::new(), "{}", g.id.as_str());
+            assert_eq!(
+                form::check_templates(g),
+                Vec::<String>::new(),
+                "{}",
+                g.id.as_str()
+            );
         }
         assert_eq!(form::check_templates(deep()), Vec::<String>::new());
         let bad = Box::leak(Box::new(GenreDef {
