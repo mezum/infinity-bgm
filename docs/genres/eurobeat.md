@@ -2,7 +2,7 @@
 
 作った時の調査と実装は docs/genres.md 4 章 (動かさない)。この文書は本場との照合の章だけ。
 
-- 実装: `crates/compose/src/compose/genre/eurobeat.rs` (`seed_salt` 4)
+- 実装: `crates/genres/eurobeat/src/eurobeat.rs` (`seed_salt` 4)
 - テストと基準: `crates/compose/src/compose/tests/genre/eurobeat.rs`
 
 ## 1. 本場との照合 (2026-12-16)

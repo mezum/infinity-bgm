@@ -2,7 +2,7 @@
 
 docs/new_genres.md N3.13 の案を出発点に、実装の値で直したもの (2026-12-15)。本場の作り方との照合と直しは 10 章 (2026-12-16)。
 
-- 実装: `crates/compose/src/compose/genre/trap.rs` (`seed_salt`: 27、別名 `edm-trap`、系統 `Group::Bass`)
+- 実装: `crates/genres/trap/src/trap.rs` (`seed_salt`: 27、別名 `edm-trap`、系統 `Group::Bass`)
 - テストと基準: `crates/compose/src/compose/tests/genre/trap.rs`、曲全体を描画するテストは `tests/render/genre/trap.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/trap.txt`
 - 借りた部品: `future_bass::half_time`・`hat_rolls`・`HAT_BASES` (future_bass.rs は書き換えていない)

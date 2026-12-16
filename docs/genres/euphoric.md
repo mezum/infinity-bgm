@@ -3,7 +3,7 @@
 作ったときの作曲ルールと調査は [docs/genres.md](../genres.md) の「5i. Hardstyle」と [docs/new_genres.md](../new_genres.md)「hardstyle」。
 この文書は照合の章だけ (docs/genres/TEMPLATE.md の 10 章に当たる)。
 
-- 実装: `crates/compose/src/compose/genre/euphoric.rs` (`seed_salt`: 13)
+- 実装: `crates/genres/euphoric/src/euphoric.rs` (`seed_salt`: 13)
 - テストと基準: `crates/compose/src/compose/tests/genre/euphoric.rs`、描画は `tests/render/genre/euphoric.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/euphoric.txt`
 

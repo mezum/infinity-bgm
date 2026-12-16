@@ -1,6 +1,6 @@
 # Tech House (`tech-house`) の作曲ルール
 
-- 実装: `crates/compose/src/compose/genre/tech_house.rs` (`seed_salt`: 16、別名 `techhouse`、系統 `Group::House`)
+- 実装: `crates/genres/tech-house/src/tech_house.rs` (`seed_salt`: 16、別名 `techhouse`、系統 `Group::House`)
 - テストと基準: `crates/compose/src/compose/tests/genre/tech_house.rs`、曲全体を描画するテストは `tests/render/genre/tech_house.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/tech-house.txt`
 - 仕様の案: docs/new_genres.md N3.2・N4.3。土台は deephouse.rs (groove の構成・スウィング・`tracks` で全トラックを作る形)

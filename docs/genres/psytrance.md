@@ -3,7 +3,7 @@
 古い 14 ジャンルの 1 つ。作ったときの規則と調査は [docs/genres.md](../genres.md) の「5g. Psytrance」(出典 P1〜P6) にあり、
 ここには本場との照合の結果だけを書く (雛形 `docs/genres/TEMPLATE.md` の 1〜9 章は docs/genres.md 5g.1〜5g.8 を参照)。
 
-- 実装: `crates/compose/src/compose/genre/psytrance.rs` (`seed_salt` 11)
+- 実装: `crates/genres/psytrance/src/psytrance.rs` (`seed_salt` 11)
 - テストと基準: `crates/compose/src/compose/tests/genre/psytrance.rs`、曲全体を描画するテストは `tests/render/genre/psytrance.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/psytrance.txt`
 

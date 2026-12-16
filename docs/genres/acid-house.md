@@ -3,7 +3,7 @@
 docs/new_genres.md N3.10・N4.2・N5 #7 の案を出発点に、実装の値で直したもの (2026-12-15)。ユーザーの決定: **acid house は 303 がベース**
 (acid techno は 303 がリード)。
 
-- 実装: `crates/compose/src/compose/genre/acid_house.rs` (`seed_salt`: 24、別名 `acidhouse`、系統 `Group::House`)
+- 実装: `crates/genres/acid-house/src/acid_house.rs` (`seed_salt`: 24、別名 `acidhouse`、系統 `Group::House`)
 - 借りた共通の部品: `sound/acid.rs` (303 のパターン・音色。値 `acid::HOUSE` を末尾に足した)、`sound/step.rs` (ステップ型 LFO。使うだけ)
 - テストと基準: `crates/compose/src/compose/tests/genre/acid_house.rs`、曲全体を描画するテストは `tests/render/genre/acid_house.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/acid-house.txt`

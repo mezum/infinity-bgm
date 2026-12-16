@@ -3,7 +3,7 @@
 新しいジャンルの文書の雛形 (docs/compose_parallel.md)。`docs/genres/<名前>.md` に写して埋める。既存の 14 ジャンルは docs/genres.md の
 節のまま (動かさない)。docs/genres.md の冒頭の表・docs/metrics.md には書き足さない (並行の作業と衝突するため)。
 
-- 実装: `crates/compose/src/compose/genre/<名前>.rs` (`seed_salt`: 統括が割り当てた番号)
+- 実装: `crates/genres/<id>/src/<名前>.rs` (`seed_salt`: 統括が割り当てた番号)
 - テストと基準: `crates/compose/src/compose/tests/genre/<名前>.rs`、曲全体を描画するテストは `tests/render/genre/<名前>.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/<名前>.txt`
 

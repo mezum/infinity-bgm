@@ -151,7 +151,7 @@ libtest は名前の順にテストを始めるので、`stereo::*`・`structure
 
 | 案 | 見込みの短縮 | 失う検出力 | 根拠 | 確信 |
 |---|---|---|---|---|
-| D. `chain_types_sane` のジャンルを 13 → 4 前後に (7 章の値で余裕の小さいジャンル: psytrance・trance・eurobeat・deephouse) | 約 1200 CPU 秒 (78 → 24 曲)、実時間 約 3.5 分 | 型と、外したジャンル固有の上物 (プリセット・チェーン) の組み合わせの事故 (Crush の歪みで peak が 1 を超えるなど)。`force` は全部の上物に同じ型を当てる強めの検査で、型そのものの事故 (NaN・大きな音量差) はどのジャンルでも出る | sound.rs:414〜461、`chains::force` (crates/compose/src/compose/sound/chains.rs:324)。型は 5 組 (`KINDS`) で、ジャンルに依らない | 中 (7 章の値。13 ジャンルの差は型ごとに同じ向きで、外れそうなのは決まったジャンル) |
+| D. `chain_types_sane` のジャンルを 13 → 4 前後に (7 章の値で余裕の小さいジャンル: psytrance・trance・eurobeat・deephouse) | 約 1200 CPU 秒 (78 → 24 曲)、実時間 約 3.5 分 | 型と、外したジャンル固有の上物 (プリセット・チェーン) の組み合わせの事故 (Crush の歪みで peak が 1 を超えるなど)。`force` は全部の上物に同じ型を当てる強めの検査で、型そのものの事故 (NaN・大きな音量差) はどのジャンルでも出る | sound.rs:414〜461、`chains::force` (crates/compose-std/src/compose/sound/chains.rs:324)。型は 5 組 (`KINDS`) で、ジャンルに依らない | 中 (7 章の値。13 ジャンルの差は型ごとに同じ向きで、外れそうなのは決まったジャンル) |
 | E. `chain_types_sane` を最初のドロップの終わりまでの抜粋にする (`lead_stands_out` と同じ切り方。RMS の比較は元の曲の同じ区間と) | D と別に 約 50〜60% (13 ジャンルのままなら 約 900 CPU 秒、D と合わせて 約 1500 CPU 秒) | ドロップより後 (転調・最後のドロップ・アウトロ) でだけ起きる事故 | `lead_stands_out` は 28 曲の抜粋 + トラックごとの解析で 341 CPU 秒 (1 曲あたり全体の描画の約半分) | 中 (推測。抜粋の長さは曲次第) |
 | F. `gap_keeps_tail_and_fills` を `test_jobs::spawn` で曲ごとに並列に | CPU は同じ。終わり際の 1〜1.5 分 (いつも最後に終わる) | なし | structure.rs:914 (2 重の for で直列)、2.4 節 | 中 (効くのは終わり際だけ) |
 

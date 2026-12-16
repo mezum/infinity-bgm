@@ -418,7 +418,7 @@ seed 1〜100 を順に聴き、次の曲が直近 5 曲と同じ値なら、ま�
 
 6 章の案 (e)。音色・ドラムの候補を増やした後の仕上げとして、連続再生 (`play`・GUI) で次の曲を作るときに直近の曲と似ていれば作曲し直す。
 
-**指紋** (`crates/compose/src/compose/fingerprint.rs` の `Fingerprint::of`): 譜面 (`Score`) だけから読む (描画しない。作曲 1 回 (数 ms) より軽い)。
+**指紋** (`crates/compose-std/src/compose/fingerprint.rs` の `Fingerprint::of`): 譜面 (`Score`) だけから読む (描画しない。作曲 1 回 (数 ms) より軽い)。
 値は譜面のトラック名・音色・音符・エフェクトから取るので、音色・リズム・チェーンの候補が増えても自動で追従する。`sameness_report` の
 音色の呼び名 (`fingerprint::track_timbres`)・主旋律の音色・ドラムの型・進行・ドラムの音色の組は、この本体の指紋の関数・値を使う (同じ計算を二重に持たない)。
 

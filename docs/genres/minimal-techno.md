@@ -2,7 +2,7 @@
 
 docs/new_genres.md N3.15・N4.3 の案を出発点に、実装の値で直したもの (2026-12-15)。
 
-- 実装: `crates/compose/src/compose/genre/minimal_techno.rs` (`seed_salt`: 29、別名 `minimaltechno`、系統 `Group::Techno`)
+- 実装: `crates/genres/minimal-techno/src/minimal_techno.rs` (`seed_salt`: 29、別名 `minimaltechno`、系統 `Group::Techno`)
 - テストと基準: `crates/compose/src/compose/tests/genre/minimal_techno.rs`、曲全体を描画するテストは `tests/render/genre/minimal_techno.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/minimal-techno.txt`
 - 土台: peaktime.rs (漸進型の構成・`tracks` で全トラックを作る形)、detroit_techno.rs (主題の数値の型・ライドの型 `RIDES` を借りる)、

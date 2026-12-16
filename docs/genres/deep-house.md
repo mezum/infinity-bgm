@@ -2,7 +2,7 @@
 
 作った時の仕様と調査は [docs/genres.md](../genres.md) の 5c 章 (出典は [new_genres.md](../new_genres.md) の「deep house」)。この文書は本場との照合の章だけ。
 
-- 実装: `crates/compose/src/compose/genre/deephouse.rs` (`seed_salt`: 7、別名 `deephouse`、系統 `Group::House`)
+- 実装: `crates/genres/deep-house/src/deephouse.rs` (`seed_salt`: 7、別名 `deephouse`、系統 `Group::House`)
 - テストと基準: `crates/compose/src/compose/tests/genre/deephouse.rs`、曲全体を描画するテストは `tests/render/genre/deephouse.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/deep-house.txt`
 

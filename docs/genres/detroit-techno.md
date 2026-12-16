@@ -2,7 +2,7 @@
 
 docs/new_genres.md N3.12・N4.8 の案を出発点に、実装の値で直したもの (2026-12-15)。
 
-- 実装: `crates/compose/src/compose/genre/detroit_techno.rs` (`seed_salt`: 26、別名 `detroittechno`、系統 `Group::Techno`)
+- 実装: `crates/genres/detroit-techno/src/detroit_techno.rs` (`seed_salt`: 26、別名 `detroittechno`、系統 `Group::Techno`)
 - テストと基準: `crates/compose/src/compose/tests/genre/detroit_techno.rs`、曲全体を描画するテストは `tests/render/genre/detroit_techno.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/detroit-techno.txt`
 - 土台: peaktime.rs (漸進型の構成・`tracks` で全トラックを作る形・テクノのキット)、deephouse.rs (9 度の和音の扱い)。主題の型の数値は tech_house.rs (共通の検査を例外なしで通る形)

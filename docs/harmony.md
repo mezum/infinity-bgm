@@ -2,7 +2,7 @@
 
 > ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
 
-作曲 (`crates/compose/src/compose/harmony.rs`) が使う転調の手法と、ダイアトニック以外の和音 (借用和音・セカンダリードミナントなど) の
+作曲 (`crates/compose-std/src/compose/harmony.rs`) が使う転調の手法と、ダイアトニック以外の和音 (借用和音・セカンダリードミナントなど) の
 まとめ。出典は一般的な和声学の教科書的な知識と、ジャンルの定番進行の聞き取り・解説記事による。数値は実装の計測値。
 
 ## 1. 定番の進行 (ジャンル別)

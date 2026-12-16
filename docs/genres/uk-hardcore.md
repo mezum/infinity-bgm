@@ -1,6 +1,6 @@
 # UK Hardcore (`uk-hardcore`) の作曲ルール
 
-- 実装: `crates/compose/src/compose/genre/uk_hardcore.rs` (`seed_salt`: 28、`Genre::UkHardcore`、系統 `Group::Hardcore`)。
+- 実装: `crates/genres/uk-hardcore/src/uk_hardcore.rs` (`seed_salt`: 28、`Genre::UkHardcore`、系統 `Group::Hardcore`)。
   別名 `ukhardcore`
 - テストと基準: `crates/compose/src/compose/tests/genre/uk_hardcore.rs`、曲全体を描画するテストは `tests/render/genre/uk_hardcore.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/uk-hardcore.txt`

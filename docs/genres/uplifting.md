@@ -3,7 +3,7 @@
 古い 14 ジャンルの 1 つ。作ったときの調査と作り方は docs/genres.md の 2 章 (Trance → `uplifting`) にある。この文書には本場との照合 (11 章) だけを書く
 (1〜10 章は docs/genres.md 2 章を参照)。
 
-- 実装: `crates/compose/src/compose/genre/uplifting.rs` (`seed_salt`: 2)
+- 実装: `crates/genres/uplifting/src/uplifting.rs` (`seed_salt`: 2)
 - テストと基準: `crates/compose/src/compose/tests/genre/uplifting.rs`、曲全体を描画するテストは `tests/render/genre/uplifting.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/uplifting.txt`
 

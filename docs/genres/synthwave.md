@@ -1,6 +1,6 @@
 # Synthwave (`synthwave`) の作曲ルール
 
-- 実装: `crates/compose/src/compose/genre/synthwave.rs` (`seed_salt`: 9)
+- 実装: `crates/genres/synthwave/src/synthwave.rs` (`seed_salt`: 9)
 - テストと基準: `crates/compose/src/compose/tests/genre/synthwave.rs`、曲全体を描画するテストは `tests/render/genre/synthwave.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/synthwave.txt`
 - 作ったときの調査と仕様: [docs/genres.md](../genres.md) の「5e. Synthwave」(この文書は照合の章だけ)

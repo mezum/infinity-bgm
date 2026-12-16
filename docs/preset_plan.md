@@ -31,7 +31,7 @@
 |---|---|---|---|
 | シンセのプリセット `Preset` | 107 | `crates/core/src/synth.rs` の enum (115 行) と `Preset::base` (513 行〜) | 汎用 (supersaw・pad・pluck・stab・reese・acid・sub_bass・FM 3 種・organ・ks_pluck・chip 2 種)、パッド 8、ジャンル特化 (house_*・trance_*・bigroom_*・euro_*・chip_*・techno_*・deep_*・dub_*・synth_*・disco_*・psy_*)、楽器系 12 (rhodes・wurli・grand_piano・soft_piano・string_* 4・gtr_* 4)、`orch_hit` |
 | ドラムのキット `DrumKit` | 13 | `synth.rs` の enum (1836 行)・`BUILTIN` (1870)・`builtin_kit` (2055)・変種の表 `drum_var` (2306) | basic・house・trance・bigroom・euro・chip・techno・deep・dub・retro・disco・psy・hard |
-| fm4 の音色 | 5 | `crates/compose/src/compose/genre/jcore.rs` の `fm_epiano`・`fm_bell`・`fm_bass`・`fm_brass`・`fm_lead` (321〜358 行) | `{type: fm4, …}` の値の組。プリセットの仕組みは無く、ジャンルのファイルの関数 |
+| fm4 の音色 | 5 | `crates/genres/j-core/src/jcore.rs` の `fm_epiano`・`fm_bell`・`fm_bass`・`fm_brass`・`fm_lead` (321〜358 行) | `{type: fm4, …}` の値の組。プリセットの仕組みは無く、ジャンルのファイルの関数 |
 | データのプリセット・キット | — | `plugins/` の YAML (`作者/名前`、`Preset::Data`・`DrumKit::Data`) | 組み込みのジャンルは使っていない |
 
 ### 1.2 作曲がパートごとの音色を選ぶ流れ

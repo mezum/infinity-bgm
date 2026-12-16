@@ -2,7 +2,7 @@
 
 docs/new_genres.md N3.9 の案を出発点に、実装の値で直したもの (2026-12-15)。
 
-- 実装: `crates/compose/src/compose/genre/future_bass.rs` (`seed_salt`: 23、別名 `futurebass`、系統 `Group::Bass`)
+- 実装: `crates/genres/future-bass/src/future_bass.rs` (`seed_salt`: 23、別名 `futurebass`、系統 `Group::Bass`)
 - テストと基準: `crates/compose/src/compose/tests/genre/future_bass.rs`、曲全体を描画するテストは `tests/render/genre/future_bass.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/future-bass.txt`
 - 共通の部品 (このジャンルで作り、trap が借りる): `future_bass::half_time`・`hat_rolls` (`HAT_BASES`・`HAT_ROLLS`)・`chord_wobble` (7 章)

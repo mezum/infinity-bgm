@@ -38,6 +38,9 @@ serde-saphyr.workspace = true
 [dev-dependencies]
 # テストの組み込みの音源・エフェクトをリポジトリの plugins/ から読む (ibgm-core の plugins.rs の store)
 ibgm-core = { workspace = true, features = ["test-util"] }
+# ルートで `cargo test` したとき (-p なし) は作曲の計測のレポート (`--ignored <名前>`) も入れる。`-p ibgm-compose` だけのときは
+# 入らない (毎回のビルドを軽くする。docs/compose_split_plan.md 5.3)
+ibgm-compose = { workspace = true, features = ["reports"] }
 
 # 窓の最小サイズを付けるため (AntiWebUI に API が無い)。AntiWebUI の macOS 版が既に使っている版
 [target.'cfg(target_os = "macos")'.dependencies]

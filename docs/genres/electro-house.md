@@ -2,7 +2,7 @@
 
 docs/new_genres.md N3.1 の案を出発点に、実装の値で直したもの (2026-12-15)。
 
-- 実装: `crates/compose/src/compose/genre/electro_house.rs` (`seed_salt`: 15、別名 `electrohouse`、系統 `Group::Bass`)
+- 実装: `crates/genres/electro-house/src/electro_house.rs` (`seed_salt`: 15、別名 `electrohouse`、系統 `Group::Bass`)
 - テストと基準: `crates/compose/src/compose/tests/genre/electro_house.rs`、曲全体を描画するテストは `tests/render/genre/electro_house.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/electro-house.txt`
 - 音色: `crates/core/src/synth.rs` のプリセット `dirty_mid_bass` (このジャンルで足した共通の部品)

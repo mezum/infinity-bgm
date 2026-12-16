@@ -844,7 +844,7 @@ grid:
 #### big room に寄せる (2026-12-14、`bigroom`)
 
 ジャンルの名前を付け直した後 (edm → `bigroom`)、プログレッシブハウスの名残を外して big room に寄せた ([genres.md](genres.md) 3 章)。
-変えたのは `crates/compose/src/compose/genre/bigroom.rs` だけ (と bigroom のテストの基準 1 つ)。
+変えたのは `crates/genres/big-room/src/bigroom.rs` だけ (と bigroom のテストの基準 1 つ)。
 
 - キー: 長調 55% → 25% (短調 75%)。
 - 進行: 短調は i–VI–III–VII (2 通りの答え) と i 一発 (4 小節目だけ VII に触れる。全部 i だとセットアップのベースの予告が 5 度から主音へ跳ぶ)。

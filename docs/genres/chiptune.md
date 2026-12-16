@@ -1,6 +1,6 @@
 # Chiptune (`chiptune`) の作曲ルール
 
-- 実装: `crates/compose/src/compose/genre/chiptune.rs` (`seed_salt`: 5)。音色・トラックは `sound.rs` の `chip`
+- 実装: `crates/genres/chiptune/src/chiptune.rs` (`seed_salt`: 5)。音色・トラックは `sound.rs` の `chip`
 - テストと基準: `crates/compose/src/compose/tests/genre/chiptune.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/chiptune.txt`
 - 作ったときの調査と仕様: [docs/genres.md](../genres.md) の「5. Chiptune」(この文書は照合の章だけ)

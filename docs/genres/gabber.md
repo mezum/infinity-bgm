@@ -1,6 +1,6 @@
 # Gabber (`gabber`) の作曲ルール
 
-- 実装: `crates/compose/src/compose/genre/gabber.rs` (`seed_salt`: 25、`Genre::Gabber`、系統 `Group::Hardcore`)。別名は無し
+- 実装: `crates/genres/gabber/src/gabber.rs` (`seed_salt`: 25、`Genre::Gabber`、系統 `Group::Hardcore`)。別名は無し
 - テストと基準: `crates/compose/src/compose/tests/genre/gabber.rs`、曲全体を描画するテストは `tests/render/genre/gabber.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/gabber.txt`
 - 仕様の案: docs/new_genres.md N3.11・N4.7 (ユーザーの決定: **gabber だけ 175〜190 BPM**、暗いジャンルは `LIMITS` の短調の上限で外す、

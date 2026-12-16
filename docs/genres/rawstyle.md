@@ -1,6 +1,6 @@
 # Rawstyle (`rawstyle`) の作曲ルール
 
-- 実装: `crates/compose/src/compose/genre/rawstyle.rs` (`seed_salt`: 21、`Genre::Rawstyle`、系統 `Group::Hardcore`)。別名は無し
+- 実装: `crates/genres/rawstyle/src/rawstyle.rs` (`seed_salt`: 21、`Genre::Rawstyle`、系統 `Group::Hardcore`)。別名は無し
 - テストと基準: `crates/compose/src/compose/tests/genre/rawstyle.rs`、曲全体を描画するテストは `tests/render/genre/rawstyle.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/rawstyle.txt`
 - 仕様の案: docs/new_genres.md N3.7・N4.6 (ユーザーの決定: 暗いジャンルは peaktime と同じく `LIMITS` の短調の上限で外す、主旋律の無いジャンルの

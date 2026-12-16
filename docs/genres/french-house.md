@@ -2,8 +2,8 @@
 
 docs/new_genres.md N3.6・N4.5・N5 #8 の案を出発点に、実装の値で直したもの (2026-12-15)。
 
-- 実装: `crates/compose/src/compose/genre/french_house.rs` (`seed_salt`: 20、別名 `frenchhouse`・`filter-house`、系統 `Group::House`)
-- 共通の部品 (このジャンルで作った): `crates/compose/src/compose/sound/filter_loop.rs` (ループ全体のフィルタの掃引)
+- 実装: `crates/genres/french-house/src/french_house.rs` (`seed_salt`: 20、別名 `frenchhouse`・`filter-house`、系統 `Group::House`)
+- 共通の部品 (このジャンルで作った): `crates/compose-std/src/compose/sound/filter_loop.rs` (ループ全体のフィルタの掃引)
 - テストと基準: `crates/compose/src/compose/tests/genre/french_house.rs`、曲全体を描画するテストは `tests/render/genre/french_house.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/french-house.txt`
 - 土台: nudisco.rs (グルーヴ型の構成・ディスコの音色・`tracks` で全トラックを作る形)。ユーザーの決定: サンプルは使わず、合成の短いループ +

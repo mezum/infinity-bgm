@@ -4,7 +4,7 @@
 
 音色プリセットとエフェクトチェーンの組み合わせ例。プロパティの意味と既定値は README の「音源」「エフェクトチェーン」を参照。数値は出発点で、曲ごとに調整する。チェーンは **上から順に信号が流れる**。
 
-作曲アルゴリズム (`crates/compose/src/compose/sound.rs`) が実際に使っている組み合わせは、後半の「作曲が使う音色とチェーン」にまとめた。
+作曲アルゴリズム (`crates/compose-std/src/compose/sound.rs`) が実際に使っている組み合わせは、後半の「作曲が使う音色とチェーン」にまとめた。
 
 全体の方針:
 
@@ -100,7 +100,7 @@ threshold を -30 dB のように低くすると GR が 20 dB を超え、次の
 
 ---
 
-## 作曲が使う音色とチェーン (`crates/compose/src/compose/sound.rs`)
+## 作曲が使う音色とチェーン (`crates/compose-std/src/compose/sound.rs`)
 
 `generate` が書き出す譜面の音作り。音色は `preset` を土台にして、ADSR (常に書き出す) と主要な上書き (フィルタ、ユニゾン、`mods`) を書く。曲ごとの選択は、メロディとは別の乱数系列で決める (同じシードならメロディは音作りの変更の影響を受けない)。
 
@@ -197,7 +197,7 @@ glass_pad は 1.69〜1.76 倍 (4 回中 3 回。残り 1 回は 0.82)。軽く�
 ### トランスのブレイク明けのキックのフェードイン
 
 ブレイクの直後のビルドで、キックを「高域だけの薄い音」から少しずつ低域まで戻し、ドロップの頭で元の音にする
-(`kick_fade_in`、`crates/compose/src/compose.rs`)。キックのトラックのオートメーションで書く:
+(`kick_fade_in`、`crates/compose-std/src/compose.rs`)。キックのトラックのオートメーションで書く:
 
 | 型 (重み) | オートメーション (ビルドの頭 → 終わり、ビルドの長さに合わせる) | ドロップの頭 |
 |---|---|---|
@@ -483,7 +483,7 @@ vox の EDM は最初 PWM パッドにしたが、ユーロビートの矩形波
 ドラムは改善前、ダンスジャンルどうしでクラップ・オープンハットなどが全く同じ音 (距離 0.00) だった。改善後はどのパートも同一音源の共有が無い
 (ベースのアシッドはハウスとトランスでパラメータを変えた)。
 
-### 変わり目の FX (`crates/compose/src/compose/transition.rs`)
+### 変わり目の FX (`crates/compose-std/src/compose/transition.rs`)
 
 `fx_at(b, Fx::X, bar, beats)` が「`bar` 小節の頭に向けて FX を置く」汎用の関数 (lead-in 系 = リバースシンバル・リバースキック・
 リバースクラップ・アップリフターは `beats` 拍かけて膨らみ `bar` の頭でちょうど切れる。他は `bar` の頭から鳴る)。
@@ -576,7 +576,7 @@ vox の EDM は最初 PWM パッドにしたが、ユーロビートの矩形波
 フレーズ頭 16)。キメの 3+3+2 とリフの 4 拍目の合いの手は変わり目の FX ではないので、この表と `transition_fx_variety` では数えない
 (「オーケストラヒット」)。
 
-### ベースのリズムパターン (`crates/compose/src/compose/rhythm.rs`)
+### ベースのリズムパターン (`crates/compose-std/src/compose/rhythm.rs`)
 
 1 小節・16 分グリッドのパターン (`follow: root`)。`x` = 発音、`8` = オクターブ上、`5` = 5 度、`g` = ゴーストノート (弱い音)。
 
@@ -1045,7 +1045,7 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 
 #### 現状 (分岐元 0fa506f、25 曲)
 
-音源とチェーン (`crates/compose/src/compose/sound.rs`、`crates/core/src/synth.rs`)。確率は曲ごとの選択、s は曲ごとの左右の入れ替え:
+音源とチェーン (`crates/compose-std/src/compose/sound.rs`、`crates/core/src/synth.rs`)。確率は曲ごとの選択、s は曲ごとの左右の入れ替え:
 
 | トラック | 音源 (確率) | 主なパラメータ | チェーン | 音量 / パン |
 |---|---|---|---|---|
@@ -1195,7 +1195,7 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 3. **プラックのアルペジオが短すぎる**: 減衰 0.15 秒・フィルタ 0.1 秒で −20 dB まで 74 ms の「チッ」。トランスのプラックの余韻 (ディレイで飛ぶ粒) が出ない
 4. キック (213 → 49 Hz、339 ms)・ハット・オープンハットの裏・ロングトーンのホール・付点 8 分のディレイは定番の範囲で、変えない
 
-#### 直した内容 (`crates/compose/src/compose/sound.rs`)
+#### 直した内容 (`crates/compose-std/src/compose/sound.rs`)
 
 | 項目 | 変更 |
 |---|---|
@@ -1272,7 +1272,7 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 3. **ブレイクの主題が 6 割の曲で FM ベル** (重心 5.1 kHz): EDM のブレイクの定番のピアノは 4 割
 4. キック (音程の付いた長いテール、歪み 3.5)・プラックのコード・深いサイドチェイン・トライバルのタム・スネアのビルドは定番の範囲で、変えない
 
-#### 直した内容 (`crates/compose/src/compose/sound.rs`)
+#### 直した内容 (`crates/compose-std/src/compose/sound.rs`)
 
 | 項目 | 変更 |
 |---|---|
@@ -1345,7 +1345,7 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 3. (エンジンの機能が要るもの、見送り) ノイズのチャンネルが 1 本でない (ハットとスネアが重なる)、1 フレームの高速アルペジオで和音を出していない、
    ミキサーが線形 (音量のエンベロープの 16 段は下の「音量のエンベロープの量子化」で入れた)
 
-#### 直した内容 (`crates/compose/src/compose/sound.rs`)
+#### 直した内容 (`crates/compose-std/src/compose/sound.rs`)
 
 | 項目 | 変更 |
 |---|---|
@@ -1453,7 +1453,7 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 2. **ブラスのヒットの頭が遅い**: 立ち上がり 12 ms + フィルタが開くまで 40 ms。16 分 (97 ms) の刻みで頭がぼやける
 3. キック・スネア・ハット (C C O 休)・オケヒ・ギター・ストリングスのスタッカート・ピアノは定番の範囲で、変えない (決定済みの仕様も多い)
 
-#### 直した内容 (`crates/compose/src/compose/sound.rs`)
+#### 直した内容 (`crates/compose-std/src/compose/sound.rs`)
 
 | 項目 | 変更 |
 |---|---|
@@ -1708,7 +1708,7 @@ house・deep house・techno・dubstep・synthwave・chiptune には orch トラ�
 | vox (ビルドのロングトーン) が主役 | 主役 − 伴奏 0 dB 以上、どの伴奏も 2 dB 以上小さい (ビルドはパッドの盛り上がりも聴かせる) | 同じ |
 | ユーロビートのリフ・主旋律 | 頭 − 胴 2.5 dB 以上 (2026-12 の見直しで 3.5 dB 以上)、立ち上がり 2 ms 以内、16 分のリフの RMS が修正前から 1 dB 以内 | `euro_sabi_vs_riff` (seed 1〜12 の riff、頭 − 胴 3.5 dB 以上・立ち上がり 2 ms 以内・RMS −26.5 dBFS 以上。もとは `euro_lead_attack`) |
 
-### 直した内容 (`crates/compose/src/compose/sound.rs`)
+### 直した内容 (`crates/compose-std/src/compose/sound.rs`)
 
 | 項目 | 変更 |
 |---|---|
@@ -1778,7 +1778,7 @@ Side も下げると (幅を広げない) ユーロビートの S/M が −11〜
 - **ハモリ (`harm*`) の音量**: lead トラックの中の音で、作曲側 (`harmonize`) の担当範囲。和音の合計の跳ねは `lead_harmony` で 2.5 dB 以内
 - **主旋律を 16 分で刻む**: 作曲側の変更 (別の担当)。アタックは短い音でも保たれる形にした
 
-### テクノ (2026-12 追加、`crates/compose/src/compose/genre/peaktime.rs`)
+### テクノ (2026-12 追加、`crates/genres/peak-time/src/peaktime.rs`)
 
 音程のあるパートはすべて `peaktime.rs` の `tracks` で作る。ドラムと変わり目の FX は sound.rs の共通の作り方にキット `techno` を当てる。
 
@@ -1812,7 +1812,7 @@ Side も下げると (幅を広げない) ユーロビートの S/M が −11〜
   - 残る差 (1.6 dB) は主に編曲 (キックの鳴る小節の割合、ブレイクの長さ) による。回帰テストは `peaktime_loudness` (8 曲、RMS -17〜-14・peak -1.3 以上・有無の差 1 dB 以内)。
 - リバーブの本数の検査 (`sound_chains`) では、ランブルのリバーブを数えない。100% wet でキックを伸ばす音作りで、空間ではないため。
 
-### ディープハウス (2026-12 追加、`crates/compose/src/compose/genre/deephouse.rs`)
+### ディープハウス (2026-12 追加、`crates/genres/deep-house/src/deephouse.rs`)
 
 音程のあるパートはすべて `deephouse.rs` の `tracks` で作る (テクノと同じ形)。ドラムと変わり目の FX は sound.rs の共通の作り方にキット `deep` を当てる。他のジャンルと音源を共有しない (`timbre_report` の共有 0)。
 
@@ -1845,7 +1845,7 @@ Side も下げると (幅を広げない) ユーロビートの S/M が −11〜
 - 短い声ネタ: 合成では難しい。
 - スウィングの 70〜80 % (調査の検索結果の要約にあった値): 本文で確かめられなかったので、house より強い 59〜61 % にした (推定)。
 
-### ダブステップ (2026-12 追加、`crates/compose/src/compose/genre/melodicdubstep.rs`)
+### ダブステップ (2026-12 追加、`crates/genres/melodic-dubstep/src/melodicdubstep.rs`)
 
 音程のあるパートはすべて `melodicdubstep.rs` の `tracks` で作る (テクノ・ディープハウスと同じ形)。ドラムと変わり目の FX は sound.rs の共通の作り方にキット `dub` を当てる。他のジャンルと音源を共有しない。
 配信の BGM なので、ブロステップの金属的なグロウルではなく、メロディとコードのある控えめな方向 (メロディック・ダブステップ / チルステップ寄り) にした (統括の判断。ユーザー未確認)。
@@ -1970,7 +1970,7 @@ Side も下げると (幅を広げない) ユーロビートの S/M が −11〜
 - 歪み → フィルタの順: synth の中のフィルタはエフェクト (drive) より前に固定。fx に LFO 付きのフィルタ (`filter` の fx に sync の LFO) を足すと順を入れ替えられる
 - ピッチベンドのダイブ・フィル: 今のグライド (30 ms) だけ。応答の最後に 1 オクターブ下げるベンドは `ModDst::Pitch` を env2 で掛ければ作れるが、サブと音程がずれるので見送り
 
-### シンセウェーブ (2026-12 追加、`crates/compose/src/compose/genre/synthwave.rs`)
+### シンセウェーブ (2026-12 追加、`crates/genres/synthwave/src/synthwave.rs`)
 
 音程のあるパートとシンセタムは `synthwave.rs` の `tracks` で作る (テクノ・ディープハウス・ダブステップと同じ形)。ドラムと変わり目の FX は sound.rs の共通の作り方にキット `retro` を当てる。他のジャンルと音源を共有しない。出典は [genres.md](genres.md) 5e の S1〜S4。EQ はすべてカット。
 
@@ -2000,7 +2000,7 @@ Side も下げると (幅を広げない) ユーロビートの S/M が −11〜
 - 128〜140 BPM の速いアウトラン: テンポの帯を DJ の繋がりで決めたため (genres.md 5e.1)。
 - ボーカル (シンセポップ): 方針どおり器楽だけ。
 
-### ニューディスコ (2026-12 追加、`crates/compose/src/compose/genre/nudisco.rs`)
+### ニューディスコ (2026-12 追加、`crates/genres/nu-disco/src/nudisco.rs`)
 
 音程のあるパートは `nudisco.rs` の `tracks` で作る (シンセウェーブ・ディープハウスと同じ形)。ドラムと変わり目の FX は sound.rs の共通の作り方にキット `disco` を当てる。他のジャンルと音源を共有しない。出典は [genres.md](genres.md) 5f の D1〜D6。EQ はすべてカット (トラックもブーストしない)。
 
@@ -2042,7 +2042,7 @@ lead の高域の調整 (`nudisco_sound`): 最初はバンドパス 1.2 kHz + 1 
 - ハウスの `lead_alt` (主旋律の音色替え): ニューディスコはサビ以外で lead が鳴らない (genres.md 5f.6)。
 - シェイカーのサイドチェイン [D3]: パーカッションはサイドチェインしない共通の作り方のまま。
 
-### サイケデリックトランス (2026-12 追加、`crates/compose/src/compose/genre/psytrance.rs`)
+### サイケデリックトランス (2026-12 追加、`crates/genres/psytrance/src/psytrance.rs`)
 
 音程のあるパートは `psytrance.rs` の `tracks` で作る (ニューディスコ・シンセウェーブと同じ形)。ドラムと変わり目の FX は sound.rs の共通の作り方にキット `psy` を当てる。出典は [genres.md](genres.md) 5g の P1〜P6。トラックの EQ はカットが主で、ブーストはリード・ロングトーンの 3 kHz +2 dB (テクノ・ディープハウスのリードと同じ「存在感」の山) だけ。マスターの EQ はブーストしない。
 
@@ -2096,7 +2096,7 @@ lead の高域の調整 (`nudisco_sound`): 最初はバンドパス 1.2 kHz + 1 
 
 効果音 (`psy_zap`) は EDM・トランスには足していない: 両方とも合いの手の orch はオケヒ (`orch_hit`) が型で、ドロップに別の効果音のトラックを足すのは新しい置き場所になるため。
 
-### プログレッシブハウス (2026-12 追加、`crates/compose/src/compose/genre/proghouse.rs`)
+### プログレッシブハウス (2026-12 追加、`crates/genres/prog-house/src/proghouse.rs`)
 
 音色は旧 4 ジャンルと同じ音色の型 (`SoundDef::classic`) で、既存のプリセットだけで作る (新しいプリセット・キットは無し)。展開はヴァース・ビルド・ドロップのフックでプラックのコードのフィルタを開いていく ([genres.md](genres.md) 5h.2)。マスターの EQ はブーストしない。
 
@@ -2116,7 +2116,7 @@ lead の高域の調整 (`nudisco_sound`): 最初はバンドパス 1.2 kHz + 1 
 
 音量 (`proghouse_loudness`、10 曲): RMS -16.1〜-14.4 dBFS (ばらつき 1.68 dB。長いブレイク・イントロの有無で差が出る)、peak は全曲 -1.0 dBFS、モノラル化 -0.85〜-0.54 dB、NaN 0。examples の選定の 12 曲 (seed 1〜12) は RMS -16.9〜-14.4 dBFS (静かな区間の長い曲ほど低い。範囲には入るが幅は 2.5 dB)。
 
-### ハードスタイル (2026-12 追加、`crates/compose/src/compose/genre/euphoric.rs`)
+### ハードスタイル (2026-12 追加、`crates/genres/euphoric/src/euphoric.rs`)
 
 主役はキック。音程のあるパートは `euphoric.rs` の `tracks` で作る (サイケデリックトランスと同じ形)。マスターの EQ はブーストしない (キックの 800 Hz の持ち上げはトラックの EQ)。
 
@@ -2143,7 +2143,7 @@ lead の高域の調整 (`nudisco_sound`): 最初はバンドパス 1.2 kHz + 1 
 
 **横展開の候補** (提案のみ、未実装): キット `hard` のキックとトラックのハードクリップを EDM の big room 寄りの曲の候補に、リバースベース (`bass_rev*`) をトランス・EDM のビルド / 2 回目のドロップの候補に。
 
-### J-core (2026-12 追加、`crates/compose/src/compose/genre/jcore.rs`)
+### J-core (2026-12 追加、`crates/genres/j-core/src/jcore.rs`)
 
 音程のあるパートの主役は音源プラグイン `fm4` (4 オペレータ FM)。音色はジャンルのファイルの関数 (`fm_epiano`・`fm_bell`・`fm_bass`・`fm_brass`・`fm_lead`) で、譜面には `inst: {type: fm4, …}` (既定値と違う値だけ) が出る。パッド・高域のパッド・ロングトーンは既存のシンセ、ドラムはキット `gabber` か `break` (曲ごと。下の「音色・キットの追加」)。マスターの EQ はブーストしない。
 
@@ -2291,7 +2291,7 @@ fm_bell は比 3.5 の FM (変調指数 1.5 + env2 で頭 +3.0、1.5 秒かけ�
 - **fm_bell** (`crates/core/src/synth.rs`): 変調 (env2) の減衰を 1.5 → 0.5 秒 (高い倍音ほど早く消える本物の鐘に近い)、keytrack → fm −1.0
   (C4 から 1 オクターブごとに変調指数を 1 下げる。高い音ほどローパスを強めるのと同じ向き)、ローパス 2.5 kHz (reso 0.1) を足し、
   フィルタエンベロープで頭の約 50 ms だけ 1 オクターブ (5 kHz) 開いてアタックのきらめきを残す
-- **トランスのベルのアルペジオ** (`crates/compose/src/compose/sound.rs`): シンセのローパス 4 kHz の上書きをやめ (プリセットのまま)、チェーンの EQ に
+- **トランスのベルのアルペジオ** (`crates/compose-std/src/compose/sound.rs`): シンセのローパス 4 kHz の上書きをやめ (プリセットのまま)、チェーンの EQ に
   ローパス 3 kHz を足す。アルペジオのカットオフはセクションのオートメーション (〜7 kHz) が開けるため。他のアルペジオの EQ は不変
 - **euro_piano**: keytrack → fm −0.5 とローパス 6 kHz (reso 0.1)
 - **glass_pad**: keytrack → fm −0.25 だけ (高い pad2 で効く)。フィルタは足さない (EDM で主役の pad になったときにカットオフの
@@ -2466,7 +2466,7 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
 ## 曲ごとの音色の揺らぎ (2026-12)
 
 要望: 同じジャンルの曲が、音色の選択 (プリセット・チェーンの並び) が同じだと同じ音に聞こえる。音源とエフェクトの値を曲ごとに
-揺らす。実装は `crates/compose/src/compose/sound/vary.rs` (`vary::apply`)。作曲の `sound::instruments` の直後 (`stereo`・`balance`・`gaps` の前)
+揺らす。実装は `crates/compose-std/src/compose/sound/vary.rs` (`vary::apply`)。作曲の `sound::instruments` の直後 (`stereo`・`balance`・`gaps` の前)
 に 1 回呼ぶ。
 
 - 乱数: トラックごとの専用の系列 `Rng::new(seed, "timbre:<鍵>")`。既存の乱数の並びは変わらない (ノート・構成・音色の選択は
@@ -2522,7 +2522,7 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
 リフ (synth riff) とサビの主旋律は同じ `lead` トラック・同じ音色で、鳴る区間が別だった (同時には鳴らない)。サビがリフの
 続きに聞こえていた。
 
-### 直した内容 (`euro_split_riff`、crates/compose/src/compose/sound.rs)
+### 直した内容 (`euro_split_riff`、crates/compose-std/src/compose/sound.rs)
 
 - リフの区間 (synth riff・アウトロ) の配置 (ノート・オートメーション) を `riff` トラックに移す。音源・音量・チェーンは
   今の lead のまま (厚いリード 6/10・歪んだ supersaw・明るい saw・矩形波重ね)。揺らぎ (vary) は lead と同じ系列なので値も同じ
@@ -2576,7 +2576,7 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
 
 要望: 「主旋律の音源がずっと一緒だと耳が疲れてしまうので、サビ以外のところで一時的に変えておく展開も用意すると良いかも」。
 
-### 作り (`lead_alt`、crates/compose/src/compose/sound.rs)
+### 作り (`lead_alt`、crates/compose-std/src/compose/sound.rs)
 
 - 対象: lead がサビ / ドロップ以外 (イントロ・ヴァース・ビルド・ブレイク、`SectionKind` で判定) でも弾くジャンル
   (ハウス・ディープハウス・チップチューン)。曲ごとに 5 割 (`LEAD_ALT_P`、専用の乱数 `lead_alt`) で、それらのセクションの
@@ -2626,7 +2626,7 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
   イントロ・ビルドのカットオフのスイープ (アルペジオ・コード・ベース) がほとんど。ドロップ・ヴァースのコード・ベース・
   アルペジオは hold (段の切り替え) だけで止まっている
 
-### 入れたもの (`crates/compose/src/compose/sound/expression.rs`、作曲の最後 `form::gaps` の後)
+### 入れたもの (`crates/compose-std/src/compose/sound/expression.rs`、作曲の最後 `form::gaps` の後)
 
 役割は `vary::role` (トラック名) で決めるので、ジャンルを足しても同じ名前のトラックに効く。乱数は専用の系列 `expression`。
 
@@ -2804,7 +2804,7 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
 | ダブステップ | dub_lead のみ | lead2 (dub_keys) |
 | シンセウェーブ | synth_lead・synth_square_lead 1/2 ずつ | lead2 (synth_keys) |
 
-### 作り (`crates/compose/src/compose/sound/lead_layers.rs`、`sound::instruments` の最後)
+### 作り (`crates/compose-std/src/compose/sound/lead_layers.rs`、`sound::instruments` の最後)
 
 - 主旋律の音色 = **芯 × 重ねる層 × アタックの層**。それぞれ専用の乱数の系列 (`lead-core`・`lead-body`・`lead-attack`) で独立に選ぶ。
   既存の乱数の並び・音符・構成・他のパートの音色は変わらない
@@ -2888,7 +2888,7 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
 - **(a) プリセット 5 種** (`Preset::base` の末尾。既存の値は変えない): `synth_poly_stab`・`disco_synth_stab`・`techno_perc_stab`・
   `deep_chord_stab`・`dub_air_pad`。コード / スタブは既存 2 : 追加 1、ダブステップのパッドは 1 : 1。乱数は役割ごとの専用の系列
   (`preset:<ジャンル>:<役割>`。前節の `preset:<ジャンル>` の並びは変えない)。音量は `*_GAIN` (`new_presets_level_matched`)
-- **(b) 型** (`crates/compose/src/compose/sound/uppers.rs`): 1 つの音色 (プリセット) の中で、明暗・立ち上がり・声数・デチューン・
+- **(b) 型** (`crates/compose-std/src/compose/sound/uppers.rs`): 1 つの音色 (プリセット) の中で、明暗・立ち上がり・声数・デチューン・
   波形の混ぜ方・フィルタのエンベロープ / レゾナンス / LFO・減衰の形を、ジャンルに合う範囲から**離散的な型** (2〜3 種類 + 元の音)
   として曲ごとに 1 つ引く。表 `TABLE` は (トラック, プリセット) ごと (プリセットがジャンル専用なので、型もジャンル間で共有しない。
   元の 5 ジャンルのパッド・プラックは形 (`PAD`・`PLUCK`) を共有するが、当てるプリセットがジャンルごとに違う)
@@ -3113,7 +3113,7 @@ RMS の差は倍率を掛ける前 (→ 型の倍率)。重心・アタック・
 変わるのは揺れ物 1 つ (曲の全上物で共有) と値の揺らぎ (`vary`) だけだった。後から足した 5 ジャンル (synthwave・nu-disco・
 deep-house・techno・dubstep) はパッドのチェーンが全曲同じだった。
 
-### 仕組み (`crates/compose/src/compose/sound/chains.rs`)
+### 仕組み (`crates/compose-std/src/compose/sound/chains.rs`)
 
 上物の役割 (主旋律・パッド・コード・鍵盤・アルペジオ・歌メロ) ごとに専用の乱数 (`chain:<役割>`) で型を引き、ジャンルで組んだ
 チェーンを書き換える。値の揺らぎ (`vary`) の後に掛けるので、型で替えない段の値は今までと同じ (段を足し引きしても揺らぎの

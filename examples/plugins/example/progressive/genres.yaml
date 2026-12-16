@@ -1,6 +1,6 @@
 # データのジャンルの見本 (docs/plugins.md 4.1.20・4.1.22): progressive house。
 # 保存先の plugins/ に `example/progressive/genres.yaml` として置くと、ジャンル `example/progressive/progressive_house` が増える。
-# 項目は組み込みのジャンル (crates/compose/src/compose/genre/*.rs の DEF) と同じ。フックは書けない (系統 dance の既定の作り方)。
+# 項目は組み込みのジャンル (crates/genres/*/src/*.rs の DEF) と同じ。フックは書けない (系統 dance の既定の作り方)。
 # 重みの表は [値, 重み] の並び。部品の名前 (theme・progs・lead_layers) は組み込みのジャンルの名前で借りる
 # (theme は主題の語法と終止の組。piano-house を借りると主題の最後が開いた終止になる)
 format: 1

@@ -124,7 +124,7 @@ bigroom・peaktime は乱数並みで、仮説の「初期のジャンル全部�
 
 ## 原因 (コード)
 
-1. **モチーフの中の輪郭がモチーフの長さで評価される** (`crates/compose/src/compose/melody.rs`)。
+1. **モチーフの中の輪郭がモチーフの長さで評価される** (`crates/compose-std/src/compose/melody.rs`)。
    - `phrase` (1181 行) が `let contour = *rng.pick(st.contours);` で輪郭を選び (主の乱数の系列 `melody`)、原型モチーフ `motif` → `assign` に渡す。
    - `assign` (913〜914 行) の目標の高さは `x = (start - span.0) / len` で、`span` はモチーフの長さ (`motif` の 1159 行: `(at, at + st.bars * BAR)`)。
    - `Contour::height` (160〜167 行): `Arch` は x = 0.5 で最大 (0.85)、x = 0 で 0.3。2 小節のモチーフでは **2 小節目の頭がちょうど頂点**。

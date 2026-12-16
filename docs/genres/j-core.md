@@ -2,7 +2,7 @@
 
 作ったときの調査と作りは docs/genres.md「5j. J-Core」。この文書は本場との照合の章だけ。
 
-- 実装: `crates/compose/src/compose/genre/jcore.rs` (`seed_salt` 14)
+- 実装: `crates/genres/j-core/src/jcore.rs` (`seed_salt` 14)
 - テストと基準: `crates/compose/src/compose/tests/genre/jcore.rs` (照合の検査 `jcore_source`)、描画は `tests/render/genre/jcore.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/j-core.txt`
 

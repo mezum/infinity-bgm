@@ -1,6 +1,6 @@
 # Breakbeat Hardcore (`breakbeat-hardcore`) の作曲ルール
 
-- 実装: `crates/compose/src/compose/genre/breakbeat_hardcore.rs` (`seed_salt`: 34、`Genre::BreakbeatHardcore`、系統 `Group::Hardcore`)。
+- 実装: `crates/genres/breakbeat-hardcore/src/breakbeat_hardcore.rs` (`seed_salt`: 34、`Genre::BreakbeatHardcore`、系統 `Group::Hardcore`)。
   別名なし
 - テストと基準: `crates/compose/src/compose/tests/genre/breakbeat_hardcore.rs`、曲全体を描画するテストは `tests/render/genre/breakbeat_hardcore.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/breakbeat-hardcore.txt`

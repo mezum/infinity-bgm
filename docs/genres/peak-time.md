@@ -3,7 +3,7 @@
 作ったときの調査と作曲ルールは [docs/genres.md](../genres.md) の 5b 章 (「Techno」)。この文書は 2026-12-16 の本場との照合だけを書く
 (tech-house・minimal-techno・detroit-techno の 10 章と同じ手順)。
 
-- 実装: `crates/compose/src/compose/genre/peaktime.rs` (`seed_salt`: 6、id `peak-time`、別名 `peaktime`、系統 `Group::Techno`)
+- 実装: `crates/genres/peak-time/src/peaktime.rs` (`seed_salt`: 6、id `peak-time`、別名 `peaktime`、系統 `Group::Techno`)
 - テストと基準: `crates/compose/src/compose/tests/genre/peaktime.rs` (`peaktime_source` を足した)、描画は `tests/render/genre/peaktime.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/peak-time.txt`
 

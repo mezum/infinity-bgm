@@ -22,7 +22,7 @@
   peak-time・hard-techno の `level_rumble` だけ作曲中に描画している (表に焼き込む案)。作曲は 1 曲 約 27 ms (ネイティブ、混んだ時) で、WASM でも 100 ms 以下の見込み。
 - **段取り** (5 章): crate を分けるだけ (段 0〜3。切れ目は段 3 の 1 回) → 波及を止める (段 4〜6) → WASM 化 (段 7〜9)。最初は段 1 (逆向きの参照を切る) と
   「作曲だけの検査も `IBGM_GENRES` で絞る」。
-- この文書は 2026-12-16 のセッションの区切りで止めた。**未了**: release の増分ビルドの計測、crate を分けた後の実測、2.1 の分類の行数の精査 (概算)。
+- 段 0〜3 は済み (5.1〜5.3。段 3 で crate を分けた)。この文書は 2026-12-16 のセッションの区切りで止めた。**未了**: release の増分ビルドの計測、crate を分けた後の実測、2.1 の分類の行数の精査 (概算)。
 
 
 ## 1. いまの依存の地図
@@ -612,6 +612,135 @@ render/stereo) は内部を使っていない。
   自由に使っている。段 2 の範囲外 (段 4 でジャンルの crate に移すときと、レポートの crate を作るときに整える)
 - 共通の中の系統の分岐 (`Family::Euro`・`Chip`、1.5) は std に残る。ユーロビートの素材 (`EURO_RIFF` など) も今は std の側
 - `level_rumble` (作曲の中の描画) は peak-time と hard-techno の 2 ジャンルが使う。段 3 では peak-time の crate (または std) が ibgm-core の描画に依存する
+
+### 5.3 段 3 の結果 (2026-12-17)
+
+[事実] 6 章の決定 (Q1 ジャンルごとに 1 crate・Q2 追記だけの std・Q3 借りは std に上げる) と 7 章の仮の決定で分けた。どれも出力を変えない
+(`score_digest` が bless なしで通り、`scripts/baseline.sh compare` (CLI の譜面・描画の PCM・mix 530 ファイル) が分ける前の main e0a094c と一致)。
+移動 (`git mv`) と `use`・公開範囲の書き換えだけで、中身は変えていない (例外は下の「妥協」)。
+
+#### できた crate と依存
+
+| crate | 場所 | 中身 | 依存 |
+|---|---|---|---|
+| `ibgm-compose` (入口、名前は同じ) | crates/compose | 公開の面の再エクスポート (`pub use ibgm_compose_std::*`)・組み込みのジャンルの表 `BUILTIN`・`GENRES`。作曲の検査 (`src/compose/tests/`、動かしていない) | std・ジャンル 30 |
+| `ibgm-compose-std` | crates/compose-std | 今までの共通の処理をそのまま (`compose.rs`・`compose/*.rs`・`sound/`)。登録簿の型 (`Genre` の enum・`GenreDef`・`Hooks`)・データのジャンル (`genre/data.rs`)・ジャンルどうしで共有する部品 `compose/parts/` | ibgm-core・ibgm-sdk・serde |
+| `genre-<id>` × 30 | crates/genres/<id> | ジャンルのファイル (`src/<名前>.rs`、名前は分ける前のまま) と、分ける前の道を通す `src/lib.rs` (12 行) | std・ibgm-core (j-core は ibgm-sdk、`hardclip` を自前で持つ 4 つは serde-saphyr) |
+
+```
+infinity-bgm (アプリ) ─┐
+ibgm-player ───────────┼─> ibgm-compose ──┬─> genre-trap ──┐
+                       │   (入口・検査)   ├─> genre-...  ──┼─> ibgm-compose-std ─> ibgm-core
+                       │                  └───────────────(30)┘
+```
+
+- **ジャンルの crate どうしの依存は無い** (Cargo.toml で確かめられる)。ジャンルのファイルだけを変えると、そのジャンルの crate と入口 (とその検査)
+  だけが作り直される。ほかのジャンルの crate が作り直されないことが、ほかのジャンルに波及していないことの証拠になる (2.4.4)
+- **登録簿の向き**: 共通の処理 (`Genre::def`・`genres`・`find_genre`・`builtin`・データのジャンルの借り) は組み込みのジャンルの表を引くが、
+  std はジャンルの crate に依存できない。表は入口の crate に置き、std は `unsafe extern "Rust" { safe fn ibgm_builtin_genres() }` で宣言し、
+  入口が `#[unsafe(no_mangle)]` で定義する (リンクのときに繋ぐ。getrandom の独自の乱数源と同じ形)。Mac (ld64) と Linux のコンテナ (rust 1.100 の
+  既定の lld) で動くことを確かめた。**Windows (MSVC の link.exe) では確かめていない** (link.exe は後ろの参照も解決するはずだが、Windows 機の
+  ビルドで確かめること)。std だけの単体の検査 (`cargo test -p ibgm-compose-std`) では空の表を `#[cfg(test)]` で定義する
+- **ジャンルのファイルの道は分ける前のまま**: `super::…` (登録簿の部品。std の `genre.rs` の `pub use` を glob で)・`crate::compose::…` (std の
+  `compose` モジュール)・`crate::score` など (ibgm-core) を、各ジャンルの `src/lib.rs` が通す。ジャンルのファイルの差分は公開範囲 (`pub(super)`/
+  `pub(crate)` → `pub`) と借りの道の書き換えだけ (git の名前の変更の追跡が効く。作業中の枝を後から取り込みやすい)
+- `fx!` のマクロは `#[macro_export]` にして `compose::sound::fx` から再公開した (中身の `crate::fx` は呼ぶ側の crate の道のまま。clippy の
+  `crate_in_macro_def` を許した)
+
+#### std に上げた借り (Q3)
+
+`compose/parts/<貸していたジャンル>.rs` に、値も乱数の引き方も変えずに移した (コミット 54c1a89。ダイジェスト不変):
+
+| モジュール | 移したもの | 使うジャンル |
+|---|---|---|
+| `parts::deephouse` | `safe_ninths` (と中の `ninth_ok`) | deep-house・french-house・future-bass・nu-disco |
+| `parts::detroit_techno` | `RIDES`・`bare_drops` | detroit-techno・minimal-techno (`RIDES`)・deep-house (`bare_drops`) |
+| `parts::future_bass` | `HAT_BASES`・`HAT_ROLLS`・`half_time`・`hat_rolls`・`hat_rolls_from`・`four_floor_part`・`four_floor` | future-bass・trap |
+| `parts::hard_techno` | `clear_notes` | hard-techno・electro-house・future-house・prog-house・psytrance |
+| `parts::peaktime` | `level_rumble`・`RUMBLE_RMS` (作曲の中の描画、1.6) | peak-time・hard-techno |
+| `parts::rawstyle` | `PITCH_PATTERNS`・`climax_layer`・`hardclip` | rawstyle・gabber・uk-hardcore (`hardclip`) |
+| `parts::happy_hardcore` | 定義の土台 `BASE` (happy-hardcore の `DEF` から名前・テンポ・調・音量・`rework` を除いたもの)・ピアノのリフ・ブレイクビーツの層・レイヴのスタブ・トラック・主旋律の型ほか (元のファイルの大半。git mv) | happy-hardcore (`DEF` = 名前などと `rework` + `..BASE`)・breakbeat-hardcore (`..hh::DEF` → `..hh::BASE`) |
+
+happy-hardcore の `DEF` を `BASE` と名前などに分けたのは、breakbeat-hardcore が `..hh::DEF` で借りていた項目 (系統・構成・和声・音色・バッキング
+など全部) を std に置き、happy-hardcore だけのもの (名前・説明・テンポ・調・音量・`rework`) をジャンルの crate に残すため。どちらのジャンルの
+`GenreDef` も項目の値は前と同じ (ダイジェストで確かめた)。
+
+#### 公開範囲を広げた数
+
+- std: `pub(crate)` → `pub` 549 か所、`pub(super)` → `pub` 86 か所 (機械的に全部)、非公開 → `pub` 91 か所 (ジャンルと検査が使う分だけ、
+  コンパイラが示したもの: `compose.rs` の `Builder` のメソッド・`Plan`・`Sec` の欄・`Rng` の中身・`plan_for` など 88、`genre.rs` の `use` 3)。
+  `compose` モジュールは `#[doc(hidden)] pub`、外向きの面は `compose::public` の 60 項目の一覧 (前は `#[cfg(test)]` の写し) を std の根と入口が出す
+- ジャンル: `pub(crate)` → `pub` 107 か所、`pub(super)` → `pub` 31 か所 (機械的に全部。`DEF` を入口が引き、ジャンル専用の検査が部品を引くため)
+- `#[cfg(test)]` だけで作っていた検査用の部品 (`stats::expand_hits`・`signature`・`peak_tones`・`chains::labels`・`force`・`form::curve_shape` など 12 個)
+  は、検査が別の crate (入口) になったので常に作る (`pub`。使わなければ最適化で消える)。`internals` も `#[doc(hidden)] pub mod`
+
+#### 検査の置き場所 (3.3 からの変更) と判断
+
+- **作曲の検査は入口の crate `ibgm-compose` のテストのまま** (`crates/compose/src/compose/tests/` を動かしていない)。入口の `src/lib.rs` の
+  `#[cfg(test)] mod compose` が分ける前の道 (`crate::compose::…`・`crate::compose::genre::<名前>`・`public`・`internals`) を std とジャンルの crate に繋ぐ。
+  3.3 の推奨 (ジャンル専用の検査をジャンルの crate へ・共通の検査を `ibgm-compose-tests` へ) は採らなかった。理由:
+  1. ジャンル専用の検査は `generate` を通して曲を作る → 登録簿 (入口の crate) が要る。ジャンルの crate のテストから入口に依存すると循環する
+     (dev-dependency の循環は crate が 2 重にコンパイルされて型が合わない)
+  2. ジャンル専用の検査 59 本のうち多くが共通の検査の補助 (`tests/common.rs` の曲の生成・描画・`heavy_genres`、`tests/sound.rs` の `kick_feats`・
+     `phrase`、ほかのジャンルの検査の補助 `tech_house::src_metrics` など) を使う。分けるには補助を別の crate に切り出す必要があり、今回の範囲を超える
+  3. 入口の crate のテストにすると、**テストのコマンドとテストの名前・ダイジェストの場所が 1 つも変わらない** (rules.md・compose_parallel.md の
+     コマンドがそのまま使える)。入口の crate の本体は小さい (表と再エクスポート) ので、別の検査の crate を作るのとビルドの量は同じ
+- 共通の処理だけの単体の検査 (grid・harmony・acid の 3 本) は std に残した (`cargo test -p ibgm-compose-std`)。登録簿の検査 (genre.rs の 4 本) と
+  データのジャンルの検査 (data.rs の 4 本) は組み込みのジャンルの表を引くので、入口の検査 (`tests/registry.rs`・`tests/data_genre.rs`) へ移した
+- **計測のレポートは別の crate にせず、入口の crate の feature `reports`** にした (7 章の仮の決定からの変更)。レポートは検査の補助
+  (`super::super::<領域>::*`) を広く使い、別の crate にすると補助をライブラリとして出す必要がある。毎回のビルドに入れないという目的は feature で
+  満たせる: `-p ibgm-compose` では入らず (作り直し 4.7 秒の差)、ルートで `-p` なしに流すとルートの dev-dependencies が有効にする (今までの
+  `cargo test --release -- --ignored <名前> --nocapture` がそのまま動く)。feature なしではレポートだけが使う補助が dead_code になるので、
+  検査のモジュールで許した
+
+#### テストのコマンド
+
+**変わらない**。`cargo test --release -p ibgm-compose …` (`tests::render`・`tests::genre::<名前>`・`--skip …`・`IBGM_GENRES`・`IBGM_BLESS=1 … score_digest`)、
+`scripts/heavy.sh`・`scripts/sandbox.sh` の使い方も同じ。足したのは:
+
+- 共通の処理だけの単体の検査 3 本: `cargo test --release -p ibgm-compose-std` (作曲の全部を流すときは `-p ibgm-compose -p ibgm-compose-std`。
+  ルートの `cargo test --release` は全部を含む)
+- 計測のレポートを `-p ibgm-compose` で流すときは `--features reports`
+- `scripts/verify/verify_split.sh` は `ibgm-compose-std` をコンテナの側に足した
+
+#### 実測 (Apple M4、load 12〜18、分ける前の main e0a094c の作業場所と交互に。sccache が効かないよう毎回違う注釈を足した)
+
+| 何を | 前 | 後 |
+|---|---:|---:|
+| ジャンル (trap) のファイルを 1 行変えた後の `cargo test --release -p ibgm-compose --no-run` | 36.8・38.6 秒 | **12.5・13.8 秒** (作り直すのは genre-trap と入口の本体・検査) |
+| 同じく、`--features reports` 付き | | 16.7 秒 |
+| 共通の処理 (melody.rs) を 1 行変えた後 | 37.5 秒 | 31.6 秒 (std の後に 30 ジャンルを並列) |
+| そのジャンルの専用の検査 `tests::genre::trap` | 0.15 秒 | 0.16 秒 |
+| 共通の検査をそのジャンルに絞る `IBGM_GENRES=trap … --skip tests::render --skip tests::genre::` (heavy.sh、8 並列) | 23.3 秒 | 22.9 秒 |
+| 1 ジャンルを触った担当の待ち (作り直し + 上の 2 つ) | 約 61 秒 | **約 36 秒** |
+
+- 速くなったのはビルドだけ (3 分の 1)。検査の実行は同じ (中身を変えていない)。絞った共通の検査の 23 秒は、絞っても全ジャンルを回す
+  `title_variety`・`score_digest`・`bar_head_contour` などが占める (5.1)。段 4 でダイジェストをジャンルの crate に移すと縮む
+- 全体のテスト件数: 分ける前の `ibgm-compose` 332 本 = 後の `ibgm-compose` 249 本 (レポート 80 本は feature の側) + `ibgm-compose-std` 3 本
+
+#### 残した逆向きの参照・妥協
+
+- **リンクのときの名前で繋ぐ登録簿** (上)。Windows 機での確認が要る。だめなら、入口が起動時に表を渡す形 (`OnceLock`) に変える
+  (player・アプリの入口で 1 回呼ぶ必要がある)
+- **書き換えた 2 か所** (同じ値になることを確かめた): `genre/data.rs` の部品の名前の集め方 `crate::GENRES.iter().filter_map(|g| builtin(g.name()))` →
+  `builtin_defs()` (同じ表を同じ順に回す)、登録簿の初期値 `BUILTIN.into()` → `builtin_defs().to_vec()`。hard-techno の `super::super::riser` →
+  `crate::compose::riser` (道だけ)
+- **データのジャンルの試し作曲のパニック表示**: `trial` の `#[cfg(not(test))]` (テストでは他のテストのパニックの表示を消さない) は、std が検査から見て
+  別の crate になったので、検査の中でも表示を止めるようになった (止めるのは試し作曲の数 ms だけ。検査の結果は変わらない)
+- 共通の処理の中の系統の分岐 (`Family::Euro`・`Chip`) とユーロビートの素材 (`EURO_A` など)・`lead_layers` のジャンル名の表は std のまま (5.2 の通り)
+- `parts::peaktime::level_rumble` (作曲の中の描画) は std に入ったので、std が ibgm-core の描画に依存したまま (段 7 で表に焼き込む)
+- ジャンル専用の検査どうしの借り (`tech_house::src_metrics` など、5.2) は検査が 1 つの crate のままなので残っている
+- 計測のレポートは feature (上)。docs の 68 か所の `--ignored` の書き方は、ルートで流す形なのでそのまま
+- `pub(crate)`/`pub(super)` は std とジャンルで全部 `pub` にした (必要な分だけに絞らなかった)。`compose` が `#[doc(hidden)]` で、外向きの面は
+  `public` の一覧なので、player・アプリから見える面は変わらない
+
+#### 次の段で要ること
+
+- 段 4: ジャンルごとのダイジェストと専用の検査をジャンルの crate へ。上の理由 1・2 を解く必要がある: (a) 曲の生成に要る登録簿を、ジャンルの crate の
+  テストからも引ける形 (例: テストだけ自分の `DEF` を 1 つ登録する) にする、(b) 検査の補助 (`common.rs` など) を検査用のライブラリ crate に切り出す
+- 段 5: 共通の検査の `Genre::X` の例外を `Limits` の宣言へ (変わらず)
+- 段 6: SDK に下ろすとき、ジャンルのファイルの `crate::compose::…` の道を書き換える (今は分ける前の道を lib.rs で通しているだけ)
+- 新ジャンルの手順は docs/compose_parallel.md 14.2
 
 ## 6. ユーザーに決めてもらう点 (選択式)
 

@@ -6,7 +6,7 @@
 
 > バッキングが拍以外の位置でもリズムを刻めるようにしたい。ブロック (和音を同時に鳴らす) だけでなく、アルペジオ、メインメロディに合わせる、シンコペーション、ストライド、スウィングもできるようにしたい。そうすればジャンルごとの差も出しやすいはず。
 
-- 行番号はすべてコミット `1915d3f` のもの。パスは `crates/compose/src/compose/` から書き、`../compose.rs` は `crates/compose/src/compose.rs`、`core/` は `crates/core/src/` を指す。
+- 行番号はすべてコミット `1915d3f` のもの。パスは `crates/compose-std/src/compose/` から書き、`../compose.rs` は `crates/compose-std/src/compose.rs`、`core/` は `crates/core/src/` を指す。
 - 計測は `backing_rhythm_report` (tests/reports/backing.rs) で行った。14 ジャンル × 40 曲、作曲だけで描画はしていない。実行方法は次のとおり。
 
   ```

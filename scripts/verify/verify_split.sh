@@ -7,7 +7,7 @@ git merge -q "$1" 2>&1 | tail -3; git merge-base --is-ancestor "$1" HEAD || { ec
 mkdir -p $T
 if [ -z "$SKIP_REMOTE" ]; then
   rsync -az --delete --exclude .git --exclude target --exclude .claude ./ sandbox:ibgm/ || exit 1
-  ssh sandbox 'cd ~/ibgm && flock ~/heavy.lock bash -lc "export RUSTC_WRAPPER=sccache; IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -p ibgm-core --no-fail-fast -- --test-threads=8 > ~/all.txt 2>&1"; grep -a -c . ~/all.txt >/dev/null; grep -a -E "^test result|FAILED|failed|panicked|^error" ~/all.txt | grep -v " 0 passed" | cut -c1-300' > $T/remote.txt 2>&1 &
+  ssh sandbox 'cd ~/ibgm && flock ~/heavy.lock bash -lc "export RUSTC_WRAPPER=sccache; IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -p ibgm-compose-std -p ibgm-core --no-fail-fast -- --test-threads=8 > ~/all.txt 2>&1"; grep -a -c . ~/all.txt >/dev/null; grep -a -E "^test result|FAILED|failed|panicked|^error" ~/all.txt | grep -v " 0 passed" | cut -c1-300' > $T/remote.txt 2>&1 &
   R=$!
 fi
 cargo build --release 2>&1 | tail -1
@@ -18,5 +18,5 @@ $B generate --genre $g --seed $s -o $T/$g.yaml 2>$T/$g.log >/dev/null && $B gene
 EOS
 for g in synthwave nudisco deephouse pianohouse peaktime bigroom uplifting melodicdubstep chiptune eurobeat psytrance proghouse euphoric jcore $EXTRA; do echo $g; done | xargs -P 5 -n 1 -I{} sh $T/one.sh $B $T {} $2
 python3 $S/v41/meas.py $T/*.wav; rm -f "${T:?}"/*.wav; grep -ho "[0-9]*:[0-9][0-9]," $T/*.log | sort | sed -n '1p;$p' | tr '\n' ' '; echo
-O=$T/test.txt; cargo test --release --no-fail-fast --workspace --exclude ibgm-compose --exclude ibgm-core -- --test-threads=4 >$O 2>&1; grep -E "^test result|FAILED|failed" $O | grep -v " 0 passed"; echo "clippy $(cargo clippy --workspace --all-targets 2>&1 | grep -cE '^(warning|error)')"; cargo fmt --check && echo fmt-ok
+O=$T/test.txt; cargo test --release --no-fail-fast --workspace --exclude ibgm-compose --exclude ibgm-compose-std --exclude ibgm-core -- --test-threads=4 >$O 2>&1; grep -E "^test result|FAILED|failed" $O | grep -v " 0 passed"; echo "clippy $(cargo clippy --workspace --all-targets 2>&1 | grep -cE '^(warning|error)')"; cargo fmt --check && echo fmt-ok
 [ -n "$R" ] && { wait $R; echo "--- コンテナ"; cat $T/remote.txt; }

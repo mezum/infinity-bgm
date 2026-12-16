@@ -512,7 +512,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5b. Techno (peak-time / melodic、2026-12 追加) → `peak-time`
 
-実装は `crates/compose/src/compose/genre/peaktime.rs` (音程のあるパートの音源と `Style` TECHNO) と、各表の `Genre::PeakTime` の腕。調査の出典は [new_genres.md](new_genres.md) の「techno」と 9 章。
+実装は `crates/genres/peak-time/src/peaktime.rs` (音程のあるパートの音源と `Style` TECHNO) と、各表の `Genre::PeakTime` の腕。調査の出典は [new_genres.md](new_genres.md) の「techno」と 9 章。
 
 ### 5b.1 テンポ・拍子・キー
 
@@ -574,7 +574,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5c. Deep House (+ tech house 寄り、2026-12 追加)
 
-実装は `crates/compose/src/compose/genre/deephouse.rs` (音程のあるパートの音源・`Style` DEEP・9 度の安全化・マスターの補正) と、各表の `Genre::DeepHouse` の腕。house とは別のジャンル (`--genre deep-house`)。調査の出典は [new_genres.md](new_genres.md) の「deep house」。
+実装は `crates/genres/deep-house/src/deephouse.rs` (音程のあるパートの音源・`Style` DEEP・9 度の安全化・マスターの補正) と、各表の `Genre::DeepHouse` の腕。house とは別のジャンル (`--genre deep-house`)。調査の出典は [new_genres.md](new_genres.md) の「deep house」。
 
 ### 5c.1 テンポ・拍子・キー
 
@@ -627,7 +627,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5d. Dubstep (メロディック / チルステップ寄り、2026-12 追加) → `melodic-dubstep`
 
-実装は `crates/compose/src/compose/genre/melodicdubstep.rs` (音程のあるパートの音源・`Style` DUB・ハーフタイムへの差し替え・ウォブルのレート) と、各表の `Genre::MelodicDubstep` の腕。`--genre melodic-dubstep` (別名 `melodicdubstep`)。調査の出典は [new_genres.md](new_genres.md) の「dubstep」。
+実装は `crates/genres/melodic-dubstep/src/melodicdubstep.rs` (音程のあるパートの音源・`Style` DUB・ハーフタイムへの差し替え・ウォブルのレート) と、各表の `Genre::MelodicDubstep` の腕。`--genre melodic-dubstep` (別名 `melodicdubstep`)。調査の出典は [new_genres.md](new_genres.md) の「dubstep」。
 配信の BGM なので、攻撃的なブロステップ (金属的なグロウルの連続) ではなく、メロディとコードのある控えめな方向にした (統括の判断。ユーザー未確認)。
 
 ### 5d.1 テンポ・拍子・キー
@@ -691,7 +691,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5e. Synthwave (アウトラン / レトロウェーブ、2026-12 追加)
 
-実装は `crates/compose/src/compose/genre/synthwave.rs` (音程のあるパートとシンセタムの音源・`Style` SYNTHWAVE・ヴァースのビートの差し替え) と、各表の `Genre::Synthwave` の腕。`--genre synthwave` (別名 `outrun`・`retrowave`)。調査の出典は [new_genres.md](new_genres.md) の「synthwave / outrun」と下の S1〜S4。
+実装は `crates/genres/synthwave/src/synthwave.rs` (音程のあるパートとシンセタムの音源・`Style` SYNTHWAVE・ヴァースのビートの差し替え) と、各表の `Genre::Synthwave` の腕。`--genre synthwave` (別名 `outrun`・`retrowave`)。調査の出典は [new_genres.md](new_genres.md) の「synthwave / outrun」と下の S1〜S4。
 
 ### 5e.1 テンポ・拍子・キー
 
@@ -756,7 +756,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5f. Nu-Disco (ディスコ・ハウス / フレンチ・タッチ寄り、2026-12 追加)
 
-実装は `crates/compose/src/compose/genre/nudisco.rs` (音程のあるパートの音源・`Style` DISCO・ヴァースとドロップの上物) と、各表の `Genre::NuDisco` の腕。`--genre nu-disco` (別名 `nudisco`・`disco`)。出典は下の D1〜D6 と [new_genres.md](new_genres.md) の house 系の出典。
+実装は `crates/genres/nu-disco/src/nudisco.rs` (音程のあるパートの音源・`Style` DISCO・ヴァースとドロップの上物) と、各表の `Genre::NuDisco` の腕。`--genre nu-disco` (別名 `nudisco`・`disco`)。出典は下の D1〜D6 と [new_genres.md](new_genres.md) の house 系の出典。
 
 ### 5f.1 テンポ・拍子・キー
 
@@ -828,7 +828,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5g. Psytrance (プログレッシブ・サイ寄り、2026-12 追加)
 
-実装は `crates/compose/src/compose/genre/psytrance.rs` (音程のあるパートの音源・`Style` PSY・ヴァースとドロップの上物) と、各表の `Genre::Psytrance` の腕。`--genre psytrance` (別名 `psy`・`psy-trance`)。計画は [new_genres.md](new_genres.md) 3.2「psytrance」と 4.7。疲れにくいようにプログレッシブ寄り (裏打ちのベースを混ぜる・暗く速すぎない) にして、既定で有効 (new_genres.md 7 の質問 4)。出典は下の P1〜P6。
+実装は `crates/genres/psytrance/src/psytrance.rs` (音程のあるパートの音源・`Style` PSY・ヴァースとドロップの上物) と、各表の `Genre::Psytrance` の腕。`--genre psytrance` (別名 `psy`・`psy-trance`)。計画は [new_genres.md](new_genres.md) 3.2「psytrance」と 4.7。疲れにくいようにプログレッシブ寄り (裏打ちのベースを混ぜる・暗く速すぎない) にして、既定で有効 (new_genres.md 7 の質問 4)。出典は下の P1〜P6。
 
 ### 5g.1 テンポ・拍子・キー
 
@@ -896,7 +896,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5h. Progressive House (2026-12 追加)
 
-実装は `crates/compose/src/compose/genre/proghouse.rs` (値・`Style` PROG・ヴァース / ビルド / ドロップの上物のフック) の 1 ファイル。`--genre prog-house` (別名 `proghouse`・`progressive`・`progressive-house`)。値はデータのジャンルの見本 `examples/plugins/example/progressive/genres.yaml` (docs/plugins.md 4.1.22) を元にし、見本では書けなかった「ヴァースからドロップまでフィルタをゆっくり開く」展開をフックで足した。調査は [new_genres.md](new_genres.md) 3.2「progressive house」。
+実装は `crates/genres/prog-house/src/proghouse.rs` (値・`Style` PROG・ヴァース / ビルド / ドロップの上物のフック) の 1 ファイル。`--genre prog-house` (別名 `proghouse`・`progressive`・`progressive-house`)。値はデータのジャンルの見本 `examples/plugins/example/progressive/genres.yaml` (docs/plugins.md 4.1.22) を元にし、見本では書けなかった「ヴァースからドロップまでフィルタをゆっくり開く」展開をフックで足した。調査は [new_genres.md](new_genres.md) 3.2「progressive house」。
 
 ### 5h.1 テンポ・拍子・キー
 
@@ -935,7 +935,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5i. Hardstyle (2026-12 追加) → `euphoric`
 
-実装は `crates/compose/src/compose/genre/euphoric.rs` (値・音程のあるパートのトラック・キックの音作りとフィルのフック) の 1 ファイルと、コアのキット `hard`、リズムの表のリバースベース 3 型 (`bass_rev`・`bass_rev2`・`bass_rev_oct`)。`--genre euphoric` (別名 `hard-style`)。調査は [new_genres.md](new_genres.md)「hardstyle」。
+実装は `crates/genres/euphoric/src/euphoric.rs` (値・音程のあるパートのトラック・キックの音作りとフィルのフック) の 1 ファイルと、コアのキット `hard`、リズムの表のリバースベース 3 型 (`bass_rev`・`bass_rev2`・`bass_rev_oct`)。`--genre euphoric` (別名 `hard-style`)。調査は [new_genres.md](new_genres.md)「hardstyle」。
 
 ### 5i.1 テンポ・拍子・キー
 
@@ -974,7 +974,7 @@ Kick          x.......x.x.....   (三角波のピッチを急降下させる (�
 
 ## 5j. J-Core (2026-12 追加)
 
-実装は `crates/compose/src/compose/genre/jcore.rs` (値・`Style` JCORE・fm4 の音色の関数・音程のあるパートのトラック・ヴァース / ドロップのフック) の 1 ファイルと、リズムの表のベース 1 型 (`bass_off_oct`)。`--genre j-core` (別名 `jcore`)。音程のあるパートの主役は音源プラグイン `fm4` (4 オペレータ FM) で、組み込みのジャンルで初めて使う。
+実装は `crates/genres/j-core/src/jcore.rs` (値・`Style` JCORE・fm4 の音色の関数・音程のあるパートのトラック・ヴァース / ドロップのフック) の 1 ファイルと、リズムの表のベース 1 型 (`bass_off_oct`)。`--genre j-core` (別名 `jcore`)。音程のあるパートの主役は音源プラグイン `fm4` (4 オペレータ FM) で、組み込みのジャンルで初めて使う。
 
 ### 5j.0 J-core と FM のゲーム音楽のどちらにしたか
 
@@ -1139,7 +1139,7 @@ fn variant(m, op) -> Motif = match op {
 | 主要音色 | ピアノ FM、スタブ | supersaw 7v、pluck、ゲートパッド | 鋸歯状波 9v+矩形波 1 オクターブ上 | supersaw コードチョップ | supersaw+ブラス+ハープ | 矩形波 / 鋸歯状波+ビブラート | パルス 25%/12.5%/50%、三角波、ノイズ |
 | 付随パターン | オフビートのスタブ | 16 分アルペジオ (1-3-5-8-5-3) | なし (少ない要素で) | 弱起の pluck | 16 分ハープアルペジオ | リフの断片を間奏に | 高速アルペジオ (1-2 フレーム/音)、エコー (3 ステップ遅れ、音量 40%) |
 
-実装では、ジャンルごとの値は各ジャンルのファイル (`crates/compose/src/compose/genre/*.rs`) の `GenreDef::theme` (`ThemeDef`) に書く:
+実装では、ジャンルごとの値は各ジャンルのファイル (`crates/genres/*/src/*.rs`) の `GenreDef::theme` (`ThemeDef`) に書く:
 `style` (旋律の語法 `Style`。リズムの型・音数・強拍・跳躍・音域・倚音・弱起・輪郭・最高音の位置・フレーズ形式・音型・動きの型) と、
 主題の前半 8 小節の終止 `mid`・最後の終止 `end` (house・deephouse は開いた終止、ユーロビートのサビは前半も主音)。
 データのジャンル (YAML) は `theme: <組み込みのジャンル>` で借りる (docs/plugins.md 4.1.33)。

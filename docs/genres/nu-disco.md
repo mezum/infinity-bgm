@@ -1,6 +1,6 @@
 # Nu-Disco (`nu-disco`) の作曲ルール
 
-- 実装: `crates/compose/src/compose/genre/nudisco.rs` (`seed_salt`: 10、別名 `nudisco`・`disco`、系統 `Group::House`)
+- 実装: `crates/genres/nu-disco/src/nudisco.rs` (`seed_salt`: 10、別名 `nudisco`・`disco`、系統 `Group::House`)
 - テストと基準: `crates/compose/src/compose/tests/genre/nudisco.rs`、曲全体を描画するテストは `tests/render/genre/nudisco.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/nu-disco.txt`
 - 作ったときの調査と仕様は docs/genres.md の「5f. Nu-Disco」(1〜9 章にあたる内容はそちら)。この文書は照合の章だけ。

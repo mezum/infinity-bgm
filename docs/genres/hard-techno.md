@@ -2,7 +2,7 @@
 
 docs/new_genres.md N3.8 の案を出発点に、実装の値で直したもの (2026-12-15)。
 
-- 実装: `crates/compose/src/compose/genre/hard_techno.rs` (`seed_salt`: 22、別名 `hardtechno`、系統 `Group::Techno`)
+- 実装: `crates/genres/hard-techno/src/hard_techno.rs` (`seed_salt`: 22、別名 `hardtechno`、系統 `Group::Techno`)
 - テストと基準: `crates/compose/src/compose/tests/genre/hard_techno.rs`、曲全体を描画するテストは `tests/render/genre/hard_techno.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/hard-techno.txt`
 - 土台: peaktime.rs (ランブル・`tracks` で全トラックを作る形・テクノのキット)、acid_techno.rs (ステップ型 LFO の深さの書き方)

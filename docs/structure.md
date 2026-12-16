@@ -2,7 +2,7 @@
 
 > ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
 
-作曲 (`crates/compose/src/compose/form.rs`) が作る曲構成と、展開・ループの直前のリズム変化 (`crates/compose/src/compose/rhythm.rs` の `accents`) のまとめ。
+作曲 (`crates/compose-std/src/compose/form.rs`) が作る曲構成と、展開・ループの直前のリズム変化 (`crates/compose-std/src/compose/rhythm.rs` の `accents`) のまとめ。
 出典の記号は 6 章。【確】は本文で確かめたこと (WebFetch で本文を取得し、抽出用のモデルが要点を抜き出したものを読んだ)、
 (要約) は検索結果の要約だけで本文を読めなかったこと、【補】は調査からの推定 (実装の判断)。
 
@@ -90,7 +90,7 @@
 テンポごとに満たすのは引き直しの方が簡単。一方で、ジャンルの「らしさ」(ユーロビートのリフの挟み方・チップのブリッジの後は主題 A) は
 文法として固定した。代わりに失うもの: 型の一覧を目で見て確かめられない → `form_report` で全部の並びを出す。
 
-**メロディ・編曲側の変更** (`crates/compose/src/compose.rs`、最小限):
+**メロディ・編曲側の変更** (`crates/compose-std/src/compose.rs`、最小限):
 
 - 16 小節のビルドは前半をロール無しの溜めにして、スネアロールとライザーは最後の 8 小節 (D1「最後の 8 小節に riser」)
 - 8 小節のドロップ (フェイク・右肩上がりの最初の山) には 1 オクターブ上の重ね (lead2) を付けない (4 小節目で変わらないよう)

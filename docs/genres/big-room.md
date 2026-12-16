@@ -2,7 +2,7 @@
 
 古い 14 ジャンルの 1 つ。作った時の調査と仕様は docs/genres.md 3 章 (EDM 主流) のまま。この文書は本場との照合の章だけ。
 
-- 実装: `crates/compose/src/compose/genre/bigroom.rs` (`seed_salt` 3、別名 `bigroom`)
+- 実装: `crates/genres/big-room/src/bigroom.rs` (`seed_salt` 3、別名 `bigroom`)
 - テストと基準: `crates/compose/src/compose/tests/genre/bigroom.rs` (`bigroom_sound`・`bigroom_source`・`LIMITS`)、描画は `tests/render/genre/bigroom.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/big-room.txt`
 

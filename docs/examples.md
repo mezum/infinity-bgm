@@ -37,7 +37,7 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 
 ## 指標と点数
 
-表の列 (どれも最終的な譜面から計算する。`crates/compose/src/compose/stats.rs`):
+表の列 (どれも最終的な譜面から計算する。`crates/compose-std/src/compose/stats.rs`):
 
 | 列 | 中身 |
 |---|---|

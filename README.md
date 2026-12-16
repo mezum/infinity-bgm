@@ -36,7 +36,9 @@ cargo test --release                   # 全クレートのテスト
 | `dj-brake` | `plugins-src/builtin/brake` | 繋ぎ方プラグイン `brake` (WASM にはせず、`ibgm-player` がネイティブで組み込む) |
 | `fx-gain` | `plugins-src/example/basic` | 第三者の WASM プラグインの見本 (`examples/plugins/example/basic/gain.wasm`) |
 | `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render` (譜面・音源・エフェクト・レンダラ) |
-| `ibgm-compose` | `crates/compose` | `compose` (作曲。回帰テスト・計測レポートの `compose/tests/` も) |
+| `ibgm-compose` | `crates/compose` | 作曲の入口 (公開の面と組み込みのジャンルの表 `BUILTIN`・`GENRES`)。作曲の検査 (`src/compose/tests/`。計測レポートは feature `reports`) もここ |
+| `ibgm-compose-std` | `crates/compose-std` | 作曲の共通の処理 `compose` (形式・和声・旋律・リズム・音色・題名・統計・登録簿の型・データのジャンル・ジャンルどうしで共有する部品 `compose::parts`) |
+| `genre-<id>` × 30 | `crates/genres/<id>` | 組み込みのジャンル (1 ジャンル 1 クレート。依存は `ibgm-compose-std` と `ibgm-core` だけで、ほかのジャンルには依存しない。docs/compose_split_plan.md 5.3) |
 | `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal) |
 | `infinity-bgm` | ルート (`src/`) | `ui`・`resume`・CLI (`main.rs`) |
 | `xtask` | `crates/xtask` | 開発用の手順 (`cargo xtask wasm`・`plugins`・`dist`) と `cargo live` の監視 (`live.rs`)。依存は std だけ |
@@ -101,7 +103,7 @@ cargo test --release -p ibgm-core                                           # �
 cargo test --release -p fx-hardclip                                         # プラグインの単体 (パッケージ名は plugins-src/ の各 Cargo.toml)
 cargo test --release -p infinity-bgm                                        # GUI・再開
 cargo test --release -p xtask                                               # cargo live の監視 (取り込み・ビルド・再起動)
-cargo test --release -p ibgm-compose -- --ignored mood_report --nocapture   # 計測レポート (名前で絞る。-p 無しでも通る)
+cargo test --release -- --ignored mood_report --nocapture                  # 計測レポート (名前で絞る。-p ibgm-compose なら --features reports が要る)
 ```
 
 ### 速さの計測 (`bench`)
@@ -369,7 +371,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 | `-o FILE` | 出力先。省略時は標準出力 |
 | `--stats` | メロディの品質指標とセクションごとの発音密度を表示する (検証用) |
 
-曲名の決め方 (`crates/compose/src/compose/title.rs`、語彙は `crates/compose/src/compose/title_words.txt`): 語ごとに品詞・テーマ (レース・都会・祝祭・宇宙・時間帯・自然・冒険・ファンタジー・ミステリー・サイバー・レトロゲーム・日常・アクション・スポーツ)・明暗・勢い・分類のタグを持たせ、先頭の語を選んでから、その語の品詞とタグで次に来られる語を絞る (形容詞 / 自動詞の現在分詞 / 名詞の修飾語 → 修飾して自然な分類の名詞 (Falling + Leaves・Night + Drive)、「X of」→ X が取れる場所・時間・抽象などの語、名詞は単独か The + 名詞)。名詞は先頭の語と同じテーマか相性の良いテーマ (宇宙 × 時間帯、自然 × 時間帯、サイバー × レース など) から選ぶ。曲名は作曲が終わってから曲の性質に合わせて付ける: 明暗 (明るさスコア (下の「明るさの設定」) を丸めたもの。-0.5〜0.5 は中立) で明るい曲に暗い語 (Haunted・Midnight など)、暗い曲に明るい語 (Sunny・Picnic など) を使わず、勢い (ジャンル・テンポ・ドロップの割合・キックの密度) で勢いのある曲に穏やかな語、穏やかな曲に勢いのある語を使わない。テーマはジャンルで傾ける (piano-house → 都会・日常、uplifting → 宇宙・自然・時間帯、big-room → 祝祭・サイバー、euro-beat → レース・都会、chiptune → レトロゲーム・冒険)。レース系は全体の 1 割弱。乱数は曲名専用なので曲名が曲の中身を変えることはなく、同じシードなら同じ曲名。連続再生では直近 4 曲と同じ単語、直近 1000 曲と同じ曲名を避ける。実在の作品名に当たる組み合わせは弾く。
+曲名の決め方 (`crates/compose-std/src/compose/title.rs`、語彙は `crates/compose-std/src/compose/title_words.txt`): 語ごとに品詞・テーマ (レース・都会・祝祭・宇宙・時間帯・自然・冒険・ファンタジー・ミステリー・サイバー・レトロゲーム・日常・アクション・スポーツ)・明暗・勢い・分類のタグを持たせ、先頭の語を選んでから、その語の品詞とタグで次に来られる語を絞る (形容詞 / 自動詞の現在分詞 / 名詞の修飾語 → 修飾して自然な分類の名詞 (Falling + Leaves・Night + Drive)、「X of」→ X が取れる場所・時間・抽象などの語、名詞は単独か The + 名詞)。名詞は先頭の語と同じテーマか相性の良いテーマ (宇宙 × 時間帯、自然 × 時間帯、サイバー × レース など) から選ぶ。曲名は作曲が終わってから曲の性質に合わせて付ける: 明暗 (明るさスコア (下の「明るさの設定」) を丸めたもの。-0.5〜0.5 は中立) で明るい曲に暗い語 (Haunted・Midnight など)、暗い曲に明るい語 (Sunny・Picnic など) を使わず、勢い (ジャンル・テンポ・ドロップの割合・キックの密度) で勢いのある曲に穏やかな語、穏やかな曲に勢いのある語を使わない。テーマはジャンルで傾ける (piano-house → 都会・日常、uplifting → 宇宙・自然・時間帯、big-room → 祝祭・サイバー、euro-beat → レース・都会、chiptune → レトロゲーム・冒険)。レース系は全体の 1 割弱。乱数は曲名専用なので曲名が曲の中身を変えることはなく、同じシードなら同じ曲名。連続再生では直近 4 曲と同じ単語、直近 1000 曲と同じ曲名を避ける。実在の作品名に当たる組み合わせは弾く。
 
 #### 明るさの設定 (`--mood`)
 
@@ -918,7 +920,7 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 | `hard_screech` | スクリーチ (ロウスタイル): saw × 3 + 5 度上の矩形をレゾナンスの強いバンドパス 1.6 kHz に通す。頭を 7 半音上から 150 ms で落とし、7 Hz の音程の揺れ、2 拍周期でバンドパスを動かす (2 声)。歪みはチェーンで |
 
 作曲は上物 (パッド・コード・アルペジオ・鍵盤・ベース) のプリセットに、曲ごとに「型」(明暗・立ち上がり・声数・減衰など。
-`crates/compose/src/compose/sound/uppers.rs`) を 1 つ当てる。譜面にはプリセット + 上書きとして書かれる
+`crates/compose-std/src/compose/sound/uppers.rs`) を 1 つ当てる。譜面にはプリセット + 上書きとして書かれる
 ([docs/sound_design.md](docs/sound_design.md) の「上物の音色の候補」)。
 
 楽器系 (鍵盤・ストリングス・エレキギター。合成だけの「それっぽい」音。作り方と計測は [docs/sound_design.md](docs/sound_design.md) の「楽器系の音源」):
@@ -1211,7 +1213,7 @@ master:
 
 setup と outro はビートが明確で DJ ミックスしやすい作り (setup 8 小節、outro 8 か 16 小節) にし、`sections` に記録する (名前に型を書く。転調するセクションの名前には `(key +2: pivot; foreshadow: ii-V + riser)` のように上げ幅・手法・予兆を書く。一時転調は `(key -3 away: …)` と戻りの `(key +3 home: …)`)。音作り (音源とエフェクトチェーン) は次の節。
 
-### 音作り (`crates/compose/src/compose/sound.rs`)
+### 音作り (`crates/compose-std/src/compose/sound.rs`)
 
 パートごとに、プリセットを土台にした音源と、役割に応じた順のエフェクトチェーンを譜面に書く。全パートの一覧は [docs/sound_design.md](docs/sound_design.md) の「作曲が使う音色とチェーン」。
 
@@ -1225,11 +1227,11 @@ setup と outro はビートが明確で DJ ミックスしやすい作り (setu
 - **主旋律の層**: ドロップ / サビの主旋律を「芯 × 重ねる層 × アタックの層」の組み合わせにする。層は lead と同じ音符の別トラック (`lead_oct` 1 オクターブ上・`lead_dbl` 同じ高さの別の音色・`lead_5th` 5 度上・`lead_wide` 広げた saw・`lead_pluck` 1 オクターブ上の短いプラック・`lead_click` 頭の打撃)、芯 (lead の音源) の候補も一部のジャンルで足す。それぞれ専用の乱数で選び、相性の悪い組は除く。音量は層の数だけの値から計算して合計を揃える。チップチューンは層を足さず (2A03 のチャンネル数)、デューティ・ビブラート・頭の装飾を選ぶ。ジャンルごとの組は 12〜48 通り ([docs/sound_design.md](docs/sound_design.md)「主旋律の層」)
 - **曲ごとの音色の揺らぎ**: 選んだプリセットとチェーンの値 (減衰・リリース・カットオフ・デチューン・リバーブ・ディレイ・揺れ物・EQ の傾き (カットだけ) など) を、トラックごとの専用の乱数で役割ごとの範囲だけ揺らす。同じ seed なら同じ値で、ノートは揺らぎ無しと同じ。キック・ベースの低域・サブ・サイドチェインとジャンルの型 (ユーロビートの punch・トランスのゲートなど) は揺らさない ([docs/sound_design.md](docs/sound_design.md)「曲ごとの音色の揺らぎ」)
 - **強弱とフィルタの動き**: 音符はそのままで、役割ごとにベロシティの強弱 (拍の表裏・高い音 / 長い音・ベースのオクターブ上・小さな揺らぎ。clip ごとに 2 乗平均は保つ) とベロシティ → カットオフを付け、パッド・コード・アルペジオ・ベースに拍に同期したゆっくりのフィルタの LFO をセクションごとに掛ける (ビルドとスイープのあるセクションは除く。チップチューンは音量の 16 段、シンセウェーブは控えめ) ([docs/sound_design.md](docs/sound_design.md)「強弱とフィルタの動き」)
-- **ジャンル別の音色**: リード・ベース・コード・アルペジオ・パッドに加えて、鍵盤 (keys)・オクターブ上の重ね (lead2)・歌メロ / ロングトーン (vox) もジャンルごとに別の音源 (keys: トランス fm_epiano / big room fm_bell / ユーロビート euro_piano、lead2: ハウス fm_bell / トランス trance_pluck / big room パルス / ユーロビート euro_lead、vox: ハウス choir_pad / トランス string_pad / big room glass_pad / ユーロビート 矩形波)。ジャンルごとにドラムキット (`kit`: house / deep / techno / trance / dub / retro / disco / psy / bigroom / euro / chip) と、ジャンル特化のプリセット (`house_piano`・`trance_rolling_bass`・`bigroom_lead`・`euro_brass`・`chip_tri` など) から選び、ジャンル間で同じ音色を使い回さない (共有するのはサブベース・ゴーストキックなど意図したものだけ)。big room のキックは曲の主音に合わせて tune する。パーカッションはハウス = コンガ / リム / カウベル、トランス = ボンゴ / コンガ、big room = トライバルタム / リム、ユーロビート = カウベル / タンバリン風、テクノ = 8 分のライド / リム / 低いタム、ディープハウス = リム / コンガ風のタム。テクノの音程のあるパートは `crates/compose/src/compose/genre/peaktime.rs` で作り、楽器系の音源は使わない ([docs/sound_design.md](docs/sound_design.md)「テクノ」)。ディープハウスも同じく `crates/compose/src/compose/genre/deephouse.rs` (「ディープハウス」)、ダブステップは `crates/compose/src/compose/genre/melodicdubstep.rs` (「ダブステップ」。パーカッションはリム / 低いタム)、シンセウェーブは `crates/compose/src/compose/genre/synthwave.rs` (「シンセウェーブ」。パーカッションはタンバリン風、フィルはシンセタム)、ニューディスコは `crates/compose/src/compose/genre/nudisco.rs` (「ニューディスコ」。パーカッションはコンガ / タンバリン / カウベル)、サイケデリックトランスは `crates/compose/src/compose/genre/psytrance.rs` (「サイケデリックトランス」。パーカッションは高いタム / リム / 低いタム)。ドラムはキットの中の部品の変種 (kick・clap・snare・hat・ohat を 3 変種から) と、ドロップ・ヴァースの刻みの変種 (ハット・クラップ / スネア・オープンハット・パーカッション。ジャンルの型は残す) を曲ごとに選ぶ (docs/sound_design.md「ドラムの部品の変種」「ドラムの刻みの変種」)
+- **ジャンル別の音色**: リード・ベース・コード・アルペジオ・パッドに加えて、鍵盤 (keys)・オクターブ上の重ね (lead2)・歌メロ / ロングトーン (vox) もジャンルごとに別の音源 (keys: トランス fm_epiano / big room fm_bell / ユーロビート euro_piano、lead2: ハウス fm_bell / トランス trance_pluck / big room パルス / ユーロビート euro_lead、vox: ハウス choir_pad / トランス string_pad / big room glass_pad / ユーロビート 矩形波)。ジャンルごとにドラムキット (`kit`: house / deep / techno / trance / dub / retro / disco / psy / bigroom / euro / chip) と、ジャンル特化のプリセット (`house_piano`・`trance_rolling_bass`・`bigroom_lead`・`euro_brass`・`chip_tri` など) から選び、ジャンル間で同じ音色を使い回さない (共有するのはサブベース・ゴーストキックなど意図したものだけ)。big room のキックは曲の主音に合わせて tune する。パーカッションはハウス = コンガ / リム / カウベル、トランス = ボンゴ / コンガ、big room = トライバルタム / リム、ユーロビート = カウベル / タンバリン風、テクノ = 8 分のライド / リム / 低いタム、ディープハウス = リム / コンガ風のタム。テクノの音程のあるパートは `crates/genres/peak-time/src/peaktime.rs` で作り、楽器系の音源は使わない ([docs/sound_design.md](docs/sound_design.md)「テクノ」)。ディープハウスも同じく `crates/genres/deep-house/src/deephouse.rs` (「ディープハウス」)、ダブステップは `crates/genres/melodic-dubstep/src/melodicdubstep.rs` (「ダブステップ」。パーカッションはリム / 低いタム)、シンセウェーブは `crates/genres/synthwave/src/synthwave.rs` (「シンセウェーブ」。パーカッションはタンバリン風、フィルはシンセタム)、ニューディスコは `crates/genres/nu-disco/src/nudisco.rs` (「ニューディスコ」。パーカッションはコンガ / タンバリン / カウベル)、サイケデリックトランスは `crates/genres/psytrance/src/psytrance.rs` (「サイケデリックトランス」。パーカッションは高いタム / リム / 低いタム)。ドラムはキットの中の部品の変種 (kick・clap・snare・hat・ohat を 3 変種から) と、ドロップ・ヴァースの刻みの変種 (ハット・クラップ / スネア・オープンハット・パーカッション。ジャンルの型は残す) を曲ごとに選ぶ (docs/sound_design.md「ドラムの部品の変種」「ドラムの刻みの変種」)
 - **曲ごとの個性**: リード・ベース・コード・アルペジオ・パッドの音色、パーカッションの種類、揺れ物の種類、ディレイタイム、ホールの大きさを、ジャンルごとの候補からシードで選ぶ。ベースの音色はパターンとの相性で直す (アシッドのパターンは acid、reese は長い音のパターンだけ)。メロディとは別の乱数系列なので、音作りを変えてもメロディは変わらない
-- **ベースのリズム** (`crates/compose/src/compose/rhythm.rs`): ジャンルごとに 4〜6 種類の主パターン (オフビート・ローリング・16 分の裏のギャロップ・8 分のルート連打・トレシーロ (3+3+2)・付点 8 分 (3+3+3+3+2+2)・休符とゴーストのファンク・アシッドのスライド・エレクトロ・8 分 / 16 分のオクターブ・ギャロップ・三角波のアルペジオ / ルート + 5 度 / ウォーキング) から曲ごとに選び、ヴァースは疎なパターン、2 回目以降のドロップは時々密なパターン、ビルドは時々 8 分で押す。4 小節ブロックの終わりに、次のコードのルートへ 1 音下から近づくアプローチノートを入れる。一覧と分布は [docs/sound_design.md](docs/sound_design.md)
+- **ベースのリズム** (`crates/compose-std/src/compose/rhythm.rs`): ジャンルごとに 4〜6 種類の主パターン (オフビート・ローリング・16 分の裏のギャロップ・8 分のルート連打・トレシーロ (3+3+2)・付点 8 分 (3+3+3+3+2+2)・休符とゴーストのファンク・アシッドのスライド・エレクトロ・8 分 / 16 分のオクターブ・ギャロップ・三角波のアルペジオ / ルート + 5 度 / ウォーキング) から曲ごとに選び、ヴァースは疎なパターン、2 回目以降のドロップは時々密なパターン、ビルドは時々 8 分で押す。4 小節ブロックの終わりに、次のコードのルートへ 1 音下から近づくアプローチノートを入れる。一覧と分布は [docs/sound_design.md](docs/sound_design.md)
 - **展開・ループの直前のリズム変化** (`rhythm::accents`): 4 つ打ちのセクションの 4 小節ブロックの最後の小節で、キックとコード楽器を同じリズム (3-3-2・付点 8 分・後半 8 分・後半 16 分の 3-3-2・後半抜き) に変える。次がドロップ相当のセクションの終わりほど多く (60%)、4 小節の区切りはまれ (8%)。種類はジャンルとシードで選び、スネアのフィルがある小節では後半が細かい種類を避ける。サイドチェインはキックの音とゴーストキック (配置を写す) から掛かるので変化に追従する ([docs/structure.md](docs/structure.md) 3 章)
-- **変わり目の FX** (`crates/compose/src/compose/transition.rs`): ドロップ (サビ) の直前にリバースシンバル・リバースクラップ・ビルドの最後の 1 拍にリバースキック・アップリフター (小節頭でちょうど切れる)、ドロップ頭にインパクト・サブドロップ (ユーロビートはオーケストラヒット)、ブレイクの入りとアウトロにダウンリフター、ブレイク明けとドロップ内の 8 小節フレーズの頭に短い逆再生を、境界の重要度・ジャンル・シードで種類と有無を変えて置く。チップチューンは LFSR ノイズのスイープだけ。`fx_at` (この小節頭に向けて FX を置く) は他の箇所からも使える
+- **変わり目の FX** (`crates/compose-std/src/compose/transition.rs`): ドロップ (サビ) の直前にリバースシンバル・リバースクラップ・ビルドの最後の 1 拍にリバースキック・アップリフター (小節頭でちょうど切れる)、ドロップ頭にインパクト・サブドロップ (ユーロビートはオーケストラヒット)、ブレイクの入りとアウトロにダウンリフター、ブレイク明けとドロップ内の 8 小節フレーズの頭に短い逆再生を、境界の重要度・ジャンル・シードで種類と有無を変えて置く。チップチューンは LFSR ノイズのスイープだけ。`fx_at` (この小節頭に向けて FX を置く) は他の箇所からも使える
 - **展開でのオートメーション**: ビルドでパッドのリバーブ・アルペジオのディレイ・スネアロールのリバーブを深くし、ライザーのフェイザーを上へ掃引する。ブレイクでパッドのリバーブと幅、主題を弾く鍵盤のリバーブを広げる。ドロップの頭で元の (ドライ寄りの) 値に戻し、最後の小節でリードのディレイを投げる。トランスのブレイク明けのビルドでは、キックを高域だけの薄い音から少しずつ低域まで戻す (キックの `fx.eq.hp` を 400 Hz → 30 Hz、半分ほどの曲は `volume` も 4 割 → 元の値。キックを検出元にする `duck` の深さも合わせて上げる)。詳細は [docs/sound_design.md](docs/sound_design.md)
 - **ジャンルらしさの調整** (docs/sound_design.md「ジャンル別の音源の現状と調整」、計測は `genre_sound_report`): piano-house はハット・シェイカーの 16 分に曲ごとのスウィング (54.7〜57.8 %、`sound::groove`。キック・クラップ・ベースはストレート)、ベースはオルガンベース / FM ベース (`house_fm_bass`) が主、ハットは少し暗く、シェイカーは柔らかい立ち上がり、ホールは短め (0.6〜0.72)
 - **主役の聞き取りやすさ** (`sound::balance`、docs/sound_design.md「主役の聞き取りやすさ」、計測は `balance_report`・`euro_attack_report`): 主旋律 (lead・keys・vox) が鳴るセクションでは、伴奏 (パッド −7 dB、pad2 −4、アルペジオ −3、コード・鍵盤・ギター −2 など) を保持で下げ、下げた分だけ幅を広げて Side を保つ。伴奏には 2.5 kHz を −3 dB 削る EQ を常時掛ける。ユーロビートのリードは頭を立てる (`punch`: D 50 ms・S 0.35・リリース 40 ms まで・フィルタエンベロープ。16 分の音でも頭 25 ms が 4〜5 dB 大きい)。チップチューンは変えない
@@ -1237,7 +1239,7 @@ setup と outro はビートが明確で DJ ミックスしやすい作り (setu
 - **ステレオの配置** (`sound::stereo`): キック・ベース・スネア・リードは中央、ハット・シェイカー・パーカッションは左右に大きく、lead2 と keys・ギター 2 本・ピアノとストリングスは逆の側に振り分けて掛け合い、パッド・コードは幅を広く、変わり目の FX はオートパンで左右に流す。左右は seed で入れ替わる。マスターの幅をドロップで広げ、ヴァース・ブレイクで少し狭める。チップチューンは L / C / R。指標と改善前後は [docs/sound_design.md](docs/sound_design.md) の「ステレオの広がり」
 - **チップチューン**: リバーブとサイドチェインは使わず、`crush`、短いエコー (`delay`、pingpong なし)、ディレイビブラート、しゃくり (`env2` → pitch)、パン (Pulse1 左 / Pulse2 右)、アルペジオのノートごとのパンで作る。PWM の変種を曲ごとに選ぶ (リード: `chip_lead` / `chip_pwm_lead`、アルペジオ: `chip_pulse12` / `chip_pwm_sweep`、Pulse2: `chip_square` / `chip_duty_cycle`)。デューティの中心 (A = 25%、B = 50%、A' = 12.5%) と PWM の揺れの深さ (最初の主題 A は浅く、副主題・山で深く) をセクションで変える
 
-### メロディ生成の手順 (`crates/compose/src/compose/melody.rs`)
+### メロディ生成の手順 (`crates/compose-std/src/compose/melody.rs`)
 
 音高はキーの主音からのスケール段数 (0 = 主音) で扱い、譜面の度数表記にそのまま書き出す。
 

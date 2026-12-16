@@ -2,8 +2,8 @@
 
 docs/new_genres.md N3.4・N4.2・N5 #7 の案を出発点に、実装の値で直したもの (2026-12-15)。
 
-- 実装: `crates/compose/src/compose/genre/acid_techno.rs` (`seed_salt`: 18、別名 `acidtechno`、系統 `Group::Techno`)
-- 共通の部品 (このジャンルで作った): `crates/compose/src/compose/sound/acid.rs` (303 のアシッドライン)、`crates/compose/src/compose/sound/step.rs` (ステップ型 LFO の作曲側)
+- 実装: `crates/genres/acid-techno/src/acid_techno.rs` (`seed_salt`: 18、別名 `acidtechno`、系統 `Group::Techno`)
+- 共通の部品 (このジャンルで作った): `crates/compose-std/src/compose/sound/acid.rs` (303 のアシッドライン)、`crates/compose-std/src/compose/sound/step.rs` (ステップ型 LFO の作曲側)
 - テストと基準: `crates/compose/src/compose/tests/genre/acid_techno.rs`、曲全体を描画するテストは `tests/render/genre/acid_techno.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/acid-techno.txt`
 - 土台: peaktime.rs (漸進型の構成・`tracks` で全トラックを作る形・テクノのキット)。和声・主題の型は tech_house.rs の値 (共通の検査を例外なしで通る形)

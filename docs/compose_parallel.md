@@ -58,7 +58,7 @@
 |---|---:|---|
 | docs/metrics.md | 12 | ほぼ全部の作業が「テスト一覧」と「末尾の実測の節」に追記 |
 | docs/plugins.md | 7 | |
-| crates/compose/src/compose.rs | 6 | |
+| crates/compose-std/src/compose.rs | 6 | |
 | README.md | 5 | |
 | docs/genre_character.md | 5 | 5.5 節 (実施の記録) の末尾に追記 |
 | crates/player/src/dj.rs | 5 | |
@@ -492,8 +492,9 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
 ### 13.4 決まり
 
 **seed_salt (6)**: 新しい組み込みのジャンルの `seed_salt` は統括が依頼の時点で割り当てる (今は 1〜14 を使用。次は 15, 16, ...)。
-担当は自分で選ばない。重なりは `builtin_seed_salts_unique` が落とす。`genre.rs` の `mod`・`Genre` の enum・`BUILTIN` (と配列の長さ) は
-末尾に足す (並列の枝はここで必ず文字の衝突になり、統括が「両方残す」で解く。`BUILTIN` の並びは `next_genre` の結果を変える)。
+担当は自分で選ばない。重なりは `builtin_seed_salts_unique` が落とす。`Genre` の enum (crates/compose-std/src/compose/genre.rs)・
+`BUILTIN` (と配列の長さ。crates/compose/src/lib.rs)・入口の Cargo.toml の依存は末尾に足す (並列の枝はここで必ず文字の衝突になり、
+統括が「両方残す」で解く。`BUILTIN` の並びは `next_genre` の結果を変える)。2026-12-17 の crate の分割の後の置き場所は 14.2。
 
 **id**: 複合語はハイフン入りが正式名 (`deep-house`・`electro-house`)、ハイフン無し (`deephouse`) を別名に残す。既存 14 ジャンルも
 2026-12-15 にこの形に揃えた (docs/new_genres.md N8 の追記)。id は乱数に混ぜない (乱数の系列の名前にジャンルを入れるなら
@@ -525,8 +526,10 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
 - 共通の処理を変えるときは 2 段に分ける (出力を変えない下地 → ジャンルの値)。新しい判断は新しいラベルの乱数の系列で引き、
   共有の系列 (plan・harmony・melody・arrange・sound) から引く回数を変えない。ジャンルの定義に項目を足すときは部品の `DEFAULT` に
   「足す前と同じ出力」の値を書き、ジャンルのファイルは触らない (docs/compose_parallel.md 13.4)。
-- 新ジャンル: seed_salt は <統括が割り当てた番号>。触るのは genre/<名前>.rs (`..GenreDef::DEFAULT`・`..SoundDef::DEFAULT` で終える)、
-  genre.rs の末尾 3 か所 (mod・enum・BUILTIN と配列の長さ)、tests/genre/<名前>.rs と tests/genre/mod.rs の 1〜2 行 (mod と、基準が既定で
+- 新ジャンル: seed_salt は <統括が割り当てた番号>。触るのは新しい crate crates/genres/<id>/ (Cargo.toml・src/lib.rs は既存のジャンルの写し、
+  src/<名前>.rs は `..GenreDef::DEFAULT`・`..SoundDef::DEFAULT` で終える)、crates/compose/Cargo.toml の依存 1 行、crates/compose/src/lib.rs の
+  `BUILTIN` の末尾 1 行と配列の長さ・検査の `genre` モジュールの 1 行、crates/compose-std/src/compose/genre.rs の `Genre` の enum の末尾 1 行
+  (14.2)、tests/genre/<名前>.rs と tests/genre/mod.rs の 1〜2 行 (mod と、基準が既定で
   なければ LIMITS の表)、描画するテストがあれば tests/render/genre/<名前>.rs と tests/render/mod.rs の 1 行、tests/digest/<名前>.txt (BLESS で作る)、
   docs/genres/<名前>.md (雛形 docs/genres/TEMPLATE.md)、README の `generate --genre` の表の 1 行。共通のテストのファイル・docs/metrics.md・
   docs/genres.md には書かない。
@@ -590,6 +593,32 @@ cargo test --release -p ibgm-compose tests::genre::<ジャンルのファイル�
 - 隣のジャンルと比べる `*_source` (`tests/genre/<名前>.rs`) は、比べる相手に自分のジャンルが入っていることがある
   (`grep -l 'Genre::<名前>' crates/compose/src/compose/tests/genre/`)。それも流すか、main に入れる前の絞らない 1 回で見る
 
+
+### 14.2 作曲の crate の分割の後 (2026-12-17、docs/compose_split_plan.md 5.3)
+
+作曲は 3 種類の crate に分かれた。**テストのコマンドは変わらない** (作曲の検査は入口の crate `ibgm-compose` のテストのまま。
+テストの名前 `tests::render`・`tests::genre::<名前>`・`score_digest` も、ダイジェストの場所 `crates/compose/src/compose/tests/digest/` も同じ)。
+
+| crate | 場所 | 中身 |
+|---|---|---|
+| `ibgm-compose` (入口) | crates/compose | 公開の面の再エクスポート・組み込みのジャンルの表 `BUILTIN`・`GENRES`、作曲の検査 (`src/compose/tests/`) |
+| `ibgm-compose-std` (共通) | crates/compose-std | 共通の処理 (`compose.rs`・`compose/*.rs`)、登録簿の型 (`Genre` の enum・`GenreDef`)、データのジャンル、ジャンルどうしで共有する部品 `compose/parts/` |
+| `genre-<id>` × 30 | crates/genres/<id> | ジャンルのファイル (`src/<名前>.rs`。中身と書き方は分ける前と同じ) |
+
+- ジャンルのファイルの道は分ける前のまま書く: `super::…` は登録簿の部品、`crate::compose::…` は共通の処理、`crate::score` などは譜面の型
+  (各ジャンルの `src/lib.rs` がこの道を通す)。**ほかのジャンルの crate には依存しない**。借りたい部品は共通の `compose/parts/<貸すジャンル>.rs`
+  に上げる (値も乱数の引き方も変えずに移し、使うジャンルを先頭に書く。そこを変えると使うジャンル全部が変わる)。
+- ジャンルのファイルだけを変えたときは、そのジャンルの crate と入口 (とその検査) だけが作り直される (ほかのジャンルの crate は作り直されない =
+  ほかのジャンルの譜面は変わっていない)。`crates/compose-std` を触ったときは全ジャンルが作り直される (ダイジェストで波及を見る)。
+- 共通の処理だけの単体の検査 (3 本) は `cargo test --release -p ibgm-compose-std`。作曲の全部は `-p ibgm-compose -p ibgm-compose-std`
+  (ルートで `-p` なしの `cargo test --release` は全部を含む)。
+- 計測のレポート (`tests/reports/`) は feature `reports` のときだけ入る。ルートで `-p` なしに流せば入る (`cargo test --release -- --ignored
+  <名前> --nocapture`、今まで通り)。`-p ibgm-compose` で流すなら `--features reports` を付ける。
+- 新ジャンルの手順: `crates/genres/<id>/` を既存のジャンル (例 trap) から写し (Cargo.toml の `name`、`src/lib.rs` の `pub mod <名前>`)、
+  `crates/compose/Cargo.toml` の依存に 1 行、`crates/compose/src/lib.rs` の `BUILTIN` の末尾に 1 行 (配列の長さも) と検査の `genre` モジュールに 1 行、
+  `crates/compose-std/src/compose/genre.rs` の `Genre` の enum の末尾に 1 行。ワークスペースの `members` は `crates/genres/*` なので触らない。
+- 実測 (同じ機械・同じ負荷で前後を交互に): ジャンルのファイルを 1 行変えたあとのテストの実行ファイルの作り直し 37〜39 秒 → 12〜14 秒、
+  共通の処理を 1 行変えたあと 38 秒 → 32 秒 (docs/compose_split_plan.md 5.3)。
 
 ### 14.1 コンテナに肩代わりさせる (scripts/sandbox.sh)
 

@@ -6,7 +6,7 @@ def both(path, sep=""):
     s = re.sub(r"<<<<<<< [^\n]*\n(.*?)=======\n(.*?)>>>>>>> [^\n]*\n", lambda m: m.group(1) + sep + m.group(2), s, flags=re.S)
     open(path, "w", encoding="utf-8").write(s)
     return s
-g = "crates/compose/src/compose/genre.rs"
+g = "crates/compose-std/src/compose/genre.rs"
 s = re.sub(r"(const BUILTIN: \[GenreDef; \d+\] = \[\n)+", f"const BUILTIN: [GenreDef; {n}] = [\n", both(g)); open(g, "w", encoding="utf-8").write(s)
 both("crates/compose/src/compose/tests/genre/mod.rs")
 both("crates/compose/src/compose/tests/render/mod.rs")

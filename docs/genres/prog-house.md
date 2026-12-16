@@ -2,7 +2,7 @@
 
 作った時の調査と仕様は [docs/genres.md](../genres.md) の 5h 章 (と [new_genres.md](../new_genres.md)「progressive house」)。この文書は本場との照合の章だけを書く。
 
-- 実装: `crates/compose/src/compose/genre/proghouse.rs` (`seed_salt` 12)
+- 実装: `crates/genres/prog-house/src/proghouse.rs` (`seed_salt` 12)
 - テストと基準: `crates/compose/src/compose/tests/genre/proghouse.rs` (`proghouse_shape`・`proghouse_source`)、曲全体を描画するテストは `tests/render/genre/proghouse.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/prog-house.txt`
 

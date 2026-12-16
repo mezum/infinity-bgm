@@ -1,6 +1,6 @@
 # Piano House (`piano-house`) の作曲ルール
 
-- 実装: `crates/compose/src/compose/genre/pianohouse.rs` (`seed_salt`: 1、別名 `pianohouse`、系統 `Group::House`)
+- 実装: `crates/genres/piano-house/src/pianohouse.rs` (`seed_salt`: 1、別名 `pianohouse`、系統 `Group::House`)
 - テストと基準: `crates/compose/src/compose/tests/genre/pianohouse.rs`、曲全体を描画するテストは `tests/render/genre/pianohouse.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/piano-house.txt`
 - 作ったときの調査と仕様は docs/genres.md の「1. House」(1〜9 章にあたる内容はそちら)。この文書は照合の章だけ。

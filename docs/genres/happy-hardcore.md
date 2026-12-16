@@ -1,6 +1,6 @@
 # Happy Hardcore (`happy-hardcore`) の作曲ルール
 
-- 実装: `crates/compose/src/compose/genre/happy_hardcore.rs` (`seed_salt`: 17、`Genre::HappyHardcore`、系統 `Group::Hardcore`)。
+- 実装: `crates/genres/happy-hardcore/src/happy_hardcore.rs` (`seed_salt`: 17、`Genre::HappyHardcore`、系統 `Group::Hardcore`)。
   別名 `happyhardcore`
 - テストと基準: `crates/compose/src/compose/tests/genre/happy_hardcore.rs`、曲全体を描画するテストは `tests/render/genre/happy_hardcore.rs`
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/happy-hardcore.txt`

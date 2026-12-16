@@ -829,7 +829,7 @@ impl EffectKind for Gain {
 - 段 0: `scripts/baseline.sh` (4.2)。`ibgm-sdk` の空のクレートは作らない (中身が入る段 2 で作る)。
 - 段 1 の結果:
   - `ibgm-core` の `Score::genre` は `GenreId` (名前)。`Genre` の enum・一覧・表示名・`FromStr` は core から無くなった。
-  - 登録簿は `crates/compose/src/compose/genre.rs` の静的な表 `BUILTIN` (`GenreDef { id, label, aliases, genre }`) と
+  - 登録簿は `crates/compose-std/src/compose/genre.rs` の静的な表 `BUILTIN` (`GenreDef { id, label, aliases, genre }`) と
     `genres()`・`find_genre`・`parse_genre`・`genre_label`・`genre_names`。
   - `Genre` の enum は同じファイルに移した (作曲の中の分岐の実体。enum の番号 = 種の塩は不変)。
     `GENRES` (作曲の中とテストが回す組み込みジャンルの一覧) は表から const で作るので、表と別に並びを書く場所は無い。
@@ -1321,7 +1321,7 @@ kits:
 
 #### 4.1.12 段 4a の実施の記録と、4b の繰り延べ (2026-12-13)
 
-**4a で `GenreDef` に移したもの** (`crates/compose/src/compose/genre.rs` の `BUILTIN`。11 ジャンルを構造体のリテラルで 1 か所に):
+**4a で `GenreDef` に移したもの** (`crates/compose-std/src/compose/genre.rs` の `BUILTIN`。11 ジャンルを構造体のリテラルで 1 か所に):
 
 ```rust
 pub struct GenreDef {
@@ -1371,7 +1371,7 @@ pub struct GenreDef {
 
 #### 4.1.13 段 4c の実施の記録 (1: ジャンルのファイルへの移動、form.rs・rhythm.rs)
 
-**順番の変更**: 4e の「移動」のうち、`BUILTIN` を 1 ジャンル 1 ファイル (`crates/compose/src/compose/genre/<名前>.rs` の `DEF`) に分ける移動を 4c の前に行った。
+**順番の変更**: 4e の「移動」のうち、`BUILTIN` を 1 ジャンル 1 ファイル (`crates/genres/<id>/src/<名前>.rs` の `DEF`) に分ける移動を 4c の前に行った。
 4c で表が増えるたびに、値が最初からジャンルのファイルに入る (`genre.rs` が数千行の 1 ファイルにならない)。`genre.rs` の `BUILTIN` は `<名前>::DEF` の並び (登録簿の順) だけ。
 `sound/<ジャンル>.rs` の移動は 4e のまま。
 

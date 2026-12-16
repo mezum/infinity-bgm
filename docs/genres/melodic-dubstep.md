@@ -3,7 +3,7 @@
 作ったときの調査と作曲ルールは [docs/genres.md](../genres.md) の 5d 章 (「Dubstep」)。この文書は 2026-12-16 の本場との照合だけを書く
 (peak-time・tech-house などと同じ手順)。
 
-- 実装: `crates/compose/src/compose/genre/melodicdubstep.rs` (`seed_salt`: 8、id `melodic-dubstep`、別名 `melodicdubstep`、系統 `Group::Bass`)
+- 実装: `crates/genres/melodic-dubstep/src/melodicdubstep.rs` (`seed_salt`: 8、id `melodic-dubstep`、別名 `melodicdubstep`、系統 `Group::Bass`)
 - テストと基準: `crates/compose/src/compose/tests/genre/melodicdubstep.rs` (照合の `melodicdubstep_source`、仕様の `melodicdubstep_spec`)
 - 譜面のダイジェスト: `crates/compose/src/compose/tests/digest/melodic-dubstep.txt` (1 章では変わらない。2 章で変わる)
 
