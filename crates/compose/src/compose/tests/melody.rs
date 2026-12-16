@@ -17,6 +17,7 @@ fn melody_quality() {
                 | Genre::Bigroom
                 | Genre::PianoHouse
                 | Genre::DeepHouse
+                | Genre::Rawstyle
         );
         // 音程の分布はフック (1 つのモチーフの反復) の型で曲ごとに大きく振れるので、
         // 1 曲ごとには外れ値だけを弾き、目安の範囲はジャンル内の平均で確かめる
@@ -26,6 +27,7 @@ fn melody_quality() {
         let mut pickup = [0.0; 5];
         // 動きの型 (docs/melody.md 6.16) を曲ごとに選ぶので、ジャンル平均は 5 曲では振れが大きい。20 曲で見る
         let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..115).collect();
+        let mut no_climax_songs = 0;
         for &seed in &seeds {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
@@ -87,8 +89,17 @@ fn melody_quality() {
             } else {
                 0.8
             };
+            // ドロップに主旋律の無い曲 (rawstyle のクライマックスなし。`lead_drops`) は、アンチクライマックスの主役のスクリーチを
+            // 音数に数え、「ドロップが最も厚い」と主旋律のリズムの多様さから外す (ビルドの刻みのほうが密。半分まで)
+            let no_climax = ANTI_END.contains(&g) && !lead_drops(&s).contains(&true);
+            no_climax_songs += no_climax as usize;
+            let screech = if no_climax {
+                stats::expand(&s, "screech").len()
+            } else {
+                0
+            };
             let checks = [
-                ("音数", m.notes > 60),
+                ("音数", m.notes + screech > 60),
                 // 強拍の倚音 (2 度上から解決する非和声音) を意図して入れるので 1 割強は許す。
                 // テンション着地・共通音保持などの動きの型 (docs/melody.md 6.16) は強拍に構成音とぶつからない
                 // テンションを置くので、コードトーンだけの率は 4 割まで下がってよい (テンションの多い曲で 0.46)
@@ -126,8 +137,10 @@ fn melody_quality() {
                     m.distinct_rhythms >= if hook { 4 } else { 5 },
                 ),
             ];
+            // 主旋律が無い曲はビルド・ブレイクの短い旋律だけなので、主旋律のリズムの多様さ (音価・リズムの種類) は見ない
+            let rhythm = ["音価の種類", "最頻リズムの割合", "リズムの種類"];
             for (what, ok) in checks {
-                if each && !ok {
+                if each && !ok && !(no_climax && rhythm.contains(&what)) {
                     bad.push(format!("{what}: {id}"));
                 }
             }
@@ -138,7 +151,7 @@ fn melody_quality() {
                 .filter(|d| d.0 == SectionKind::Drop)
                 .map(|d| d.2)
                 .fold(0.0, f64::max);
-            for d in &m.density {
+            for d in m.density.iter().filter(|_| !no_climax) {
                 assert!(d.2 <= max_drop, "{id}");
             }
             let brk = m.density.iter().filter(|d| d.0 == SectionKind::Break);
@@ -146,6 +159,7 @@ fn melody_quality() {
                 assert!(d.2 < max_drop * 0.6, "{id}");
             }
         }
+        assert!(no_climax_songs * 2 <= seeds.len(), "{g:?}: 外した曲 {no_climax_songs}");
         // ジャンル平均の目安 (docs/melody.md 5 章)。歌曲コーパスは同音 20% / 2 度 49% / 3 度 16% /
         // 4〜5 度 11% / 6 度以上 4%。器楽は声楽より同音が少なくオクターブが多い (docs/melody.md 1 章) ので、
         // 同音は下限を下げ、跳躍側に寄せた範囲にしている

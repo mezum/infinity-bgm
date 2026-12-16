@@ -301,13 +301,21 @@ fn climax_alignment() {
         let (mut ratio, mut hi, mut thick) = (0.0, 0, 0);
         // メロディの動きの型 (docs/melody.md 6.16) で最高音の位置が曲ごとに振れるので 20 曲で見る
         let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..115).collect();
+        // 最後のドロップに主旋律の無い曲 (rawstyle のクライマックスなし・前半型。`anti_end`) は外す (半分まで)
+        let mut skip = 0;
         for &seed in &seeds {
-            let c = climax(&generate(g, seed, &Options::default()));
+            let s = generate(g, seed, &Options::default());
+            if anti_end(g, &s) {
+                skip += 1;
+                continue;
+            }
+            let c = climax(&s);
             ratio += c.block_ratio();
             hi += c.last_highest as usize;
             thick += c.last_thickest as usize;
         }
-        let n = seeds.len();
+        assert!(skip * 2 <= seeds.len(), "{g:?}: 外した曲 {skip}");
+        let n = seeds.len() - skip;
         assert!(ratio / n as f64 >= 1.0, "{g:?}: {:.2}", ratio / n as f64);
         assert!(
             thick * 5 >= n * 4,
@@ -562,7 +570,7 @@ fn form_energy_curve() {
     let mut bad = vec![];
     for g in GENRES {
         let mut arcs = BTreeSet::new();
-        let (mut ok, mut n) = (0, 0);
+        let (mut ok, mut n, mut skip) = (0, 0, 0);
         for seed in 1..=60 {
             let p = plan_for(g.def(), seed, &Options::default());
             let s = generate(g, seed, &Options::default());
@@ -572,10 +580,23 @@ fn form_energy_curve() {
                 .filter(|&i| s.sections[i].kind == SectionKind::Drop)
                 .collect();
             let last = *peaks.last().unwrap();
-            n += 1;
+            // 最後のドロップに主旋律の無い曲 (rawstyle のクライマックスなし・前半型。`anti_end`) は「最後の山が最も厚い」から
+            // 外し (半分まで)、フェイクドロップは本当のドロップの最も厚い山と比べる
+            let end = anti_end(g, &s);
+            let top = if end {
+                skip += 1;
+                peaks
+                    .iter()
+                    .filter(|&&i| p.secs[i].var != form::Var::Fake)
+                    .map(|&i| d[i])
+                    .fold(0.0, f64::max)
+            } else {
+                d[last]
+            };
+            n += !end as usize;
             // 0.25 トラックの差 (フィル 1 つ程度) は同じとみなす
-            let fine = peaks.iter().all(|&i| d[last] + 0.25 >= d[i]);
-            ok += fine as usize;
+            let fine = end || peaks.iter().all(|&i| d[last] + 0.25 >= d[i]);
+            ok += (fine && !end) as usize;
             if !fine {
                 let v: Vec<String> = peaks
                     .iter()
@@ -585,9 +606,9 @@ fn form_energy_curve() {
             }
             for (i, x) in p.secs.iter().enumerate() {
                 match x.var {
-                    form::Var::Fake if d[i] >= d[last] => bad.push(format!(
+                    form::Var::Fake if d[i] >= top => bad.push(format!(
                         "{g:?} {seed}: {} {:.1} >= {:.1}",
-                        s.sections[i].name, d[i], d[last]
+                        s.sections[i].name, d[i], top
                     )),
                     form::Var::Gap(_) => {
                         let next = &p.secs[i + 1];
@@ -615,6 +636,7 @@ fn form_energy_curve() {
         let need = if g == Genre::Chiptune { 3 } else { 4 };
         assert!(arcs.len() >= need, "{g:?}: {arcs:?}");
         assert!(ok * 10 >= n * 9, "{g:?}: 最後の山が最も厚い {ok}/{n}");
+        assert!(skip * 2 <= 60, "{g:?}: 外した曲 {skip}");
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
