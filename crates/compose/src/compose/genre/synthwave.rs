@@ -166,11 +166,12 @@ pub(super) const DEF: GenreDef = GenreDef {
         ],
         inversion: None,
         hook_colors: 0.4,
-        // 最後のサビで上げる (80 年代のポップの転調)
-        lift: Lift::Chance(0.25),
+        // 転調はほとんどしない (ユーザーの仕様 2026-12-16: 1 割未満。docs/genres/synthwave.md 11 章)。盛り上げは同じキーのまま
+        // ゲートリバーブのタムのフィルとサックス風のソロで。最後のサビで上げるのは 5 % (明るさの設定で 0〜7.5 %)、一時転調は無し
+        lift: Lift::Chance(0.05),
         lift_semis: &[1, 2],
         lift_m3: false,
-        away: 0.15,
+        away: 0.0,
         diatonic: false,
         iv_over_v: false,
         build_no_dim: false,

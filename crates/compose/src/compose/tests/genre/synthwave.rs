@@ -357,3 +357,33 @@ fn synthwave_source() {
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?}");
 }
+
+/// ユーザーの仕様 (docs/genres/synthwave.md 11 章、回答 5 通目) の 60 曲: 転調 (上げる転調・一時転調) のある曲は 1 割以下、
+/// 同じキーのままの盛り上げのタムのフィルは 8 割以上の曲。`--nocapture` で値を出す
+#[test]
+fn synthwave_spec() {
+    let n = 60;
+    let (mut modulated, mut toms) = (0, 0);
+    for seed in 1..=n {
+        let s = generate(Genre::Synthwave, seed, &Options::default());
+        modulated += (s.key.len() > 1) as usize;
+        toms += s
+            .tracks
+            .iter()
+            .any(|t| t.name == "toms" && !t.clips.is_empty()) as usize;
+    }
+    let f = |x: usize| x as f64 / n as f64;
+    println!(
+        "転調のある曲 {:.2}・タムのフィル {:.2}",
+        f(modulated),
+        f(toms)
+    );
+    let mut bad = vec![];
+    if f(modulated) > 0.1 {
+        bad.push(format!("転調のある曲 {:.2}", f(modulated)));
+    }
+    if f(toms) < 0.8 {
+        bad.push(format!("タムのフィル {:.2}", f(toms)));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
