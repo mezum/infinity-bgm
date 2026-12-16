@@ -5,7 +5,7 @@
 //! ハードクリップで硬く歪ませ ([`mixed`])、ベースは拍の裏で膨らむリバースベース風 (ドンク寄り)。短調が多め。
 //! happy-hardcore (長調・ピアノのスタブ・歌もの型) とは、調・主役の音色 (スーパーソー、ピアノのスタブ無し)・構成
 //! (drop_break の長いブレイク) で分ける。ブレイクビーツは使わない (4 つ打ちだけ)。
-//! 借りた部品: rawstyle の `hardclip`、キット hardcore (happy-hardcore)、`HardHoover`
+//! 借りた部品: rawstyle の `hardclip`、キット hardcore (happy-hardcore)
 
 use super::rawstyle::hardclip;
 use super::{
@@ -382,11 +382,12 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     b.hold("arp", "filter.cutoff", la, 3500.0);
 }
 
-/// リードの候補: (重み, 音量)。スーパーソー / トランスのリード (スーパーソー + 1 オクターブ下) / フーバー
+/// リードの候補: (重み, 音量)。スーパーソー / トランスのリード (スーパーソー + 1 オクターブ下)。
+/// フーバー (90 年代のレイヴ・gabber の音) は使わない: 2000 年代はトランスのスーパーソーがレイヴの音に代わった
+/// (docs/genres/uk-hardcore.md 11 章)
 const LEADS: &[(Preset, f64, f32)] = &[
     (Preset::Supersaw, 0.5, 0.2),
     (Preset::TranceLead, 0.35, 0.19),
-    (Preset::HardHoover, 0.15, 0.15),
 ];
 
 const PATTERNS: &[(&str, &str)] = &[
@@ -533,7 +534,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             s.filter.cutoff = 6000.0;
         }
     });
-    let mut chain = vec![
+    let chain = vec![
         fx!(Eq {
             hp: 250.0,
             mid2: 2.0,
@@ -543,14 +544,6 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             amount: 1.8,
             mix: 0.25
         }),
-    ];
-    if pre == Preset::HardHoover {
-        chain.push(fx!(Chorus {
-            mix: 0.5,
-            phase: 0.5
-        }));
-    }
-    chain.extend([
         sidechain(5.0, 4.0, 2.0, 150.0),
         fx!(Delay {
             time: 0.75,
@@ -559,7 +552,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             lowcut: 400.0
         }),
         hall(0.2),
-    ]);
+    ];
     b.track("lead", inst, vol, 0.0, chain, (Follow::None, lo));
 
     // オクターブ上の重ね: 細いスーパーソー
