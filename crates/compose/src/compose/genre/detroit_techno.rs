@@ -547,7 +547,13 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         vol,
         0.0,
         vec![
-            presence(220.0),
+            // プレゼンスは vox より 0.5 dB 強く: 主題を前半から外したドロップでは、主題がアルペジオと同時に入る
+            // (主役の聞き取りやすさ `lead_stands_out` の 1k–5k)
+            fx!(Eq {
+                hp: 220.0,
+                mid2: 3.5,
+                mid2_freq: 2800.0
+            }),
             sidechain(3.0, 3.0, 5.0, 150.0),
             delay(dt, 0.4, 0.22, 400.0),
             hall(0.16),

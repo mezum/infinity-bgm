@@ -231,7 +231,9 @@ tech-house・minimal-techno (10 章) と同じ手順で、制作の解説を調�
   鳴るトラックの数の差が 0.89 になり「1 以上多い」を割る。要素の数は `minimal_techno_source` で今どおり detroit-techno と比べる)。比べるために、その検査の `Src`・`src_mean`・`loop_len` を `pub(crate)` にした
   (値は変えていない)。
 - `src/ui.rs` の説明文: BPM を 120〜126 に、「ドロップはこの和音のリフで始まることが多い」「リフが後から加わる」を足した。
-- 音量 (`detroit_techno_loudness`、seed 1〜12) は直した後も通る。
+- **主題のプレゼンスを +3 → +3.5 dB** (2.8 kHz): 前半を外したドロップでは主題がアルペジオと同時に入り、主役の聞き取りやすさ
+  (`lead_stands_out`、seed 1 の最初のドロップ) の 1k–5k の差が −4.58 dB (基準 −4.5) になったため。
+- 音量 (`detroit_techno_loudness`、seed 1〜12) と描画の検査 40 本 (detroit-techno の分) は直した後も通る。
 
 ### 10.4 直さなかった点と理由
 
@@ -256,6 +258,7 @@ tech-house・minimal-techno (10 章) と同じ手順で、制作の解説を調�
 ### 10.6 共通の検査で当たったもの
 
 - `melody_quality` (1 曲の弱起の回数 0.55、下限 1) と `climax_alignment` (0.99、下限 1.0): 検査は変えず、弱起の確率とアルペジオの入りで直した (10.3)。
+- `lead_stands_out` (1k–5k −4.58 dB、基準 −4.5): 検査は変えず、主題のプレゼンスを 0.5 dB 上げた (10.3)。
 - minimal-techno の `minimal_techno_source`・`minimal_techno_shape` が detroit-techno を「主題が頭から・厚いジャンル」として比べていたので、
   その点の相手から外した (10.3)。
 - 譜面のダイジェスト: detroit-techno だけが変わる (テンポ・主題の前半の削除・アルペジオの入り・9 小節目の弱起)。
