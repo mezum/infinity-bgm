@@ -107,7 +107,7 @@ fn auto_points(s: &Score, track: &str, param: &str) -> Vec<(u32, f64, f32)> {
                 .unwrap()
                 .0
                 .iter()
-                .map(move |&(b, x)| (c.at.bar, c.at.bar as f64 + b as f64 / 4.0, x))
+                .map(move |&(b, x)| (c.at.bar, c.at.bar as f64 + b / 4.0, x))
         })
         .collect();
     v.sort_by(|a, b| a.1.total_cmp(&b.1));
