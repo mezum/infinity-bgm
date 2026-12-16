@@ -30,11 +30,14 @@ fn melodicdubstep_sound() {
     let mut vshare: BTreeMap<i32, f64> = BTreeMap::new();
     for &seed in &SEEDS {
         let s = generate(Genre::MelodicDubstep, seed, &Options::default());
-        let (kick, n) = beat_hist(&s, "kick", &[K::Drop]);
+        // 後半を 4 つ打ちにしたドロップ (仕様 5。`melodicdubstep_spec`) は除く
+        let four = four_drops(&s);
+        let half = |x: &crate::score::Section| x.kind == K::Drop && !four.contains(&x.at);
+        let (kick, n) = beat_hist_where(&s, "kick", half);
         if kick.get(&0) != Some(&n) || kick.contains_key(&4) || kick.contains_key(&12) {
             bad.push(format!("{seed}: ドロップのキック {kick:?} / {n} 小節"));
         }
-        let (snare, n) = beat_hist(&s, "clap", &[K::Drop]);
+        let (snare, n) = beat_hist_where(&s, "clap", half);
         if snare.get(&8) != Some(&n) || snare.len() != 1 {
             bad.push(format!("{seed}: ドロップのスネア {snare:?} / {n} 小節"));
         }
@@ -225,9 +228,9 @@ fn melodicdubstep_sound() {
 
 /// ダブステップの形 (20 曲、docs/genres.md「ダブステップ」): 136〜144 BPM、短調系 (3 度が短い) が 5 割以上、転調しない、
 /// セットアップ 8 小節と 8 小節単位のセクション。他ジャンル用のハーフタイムの演出 (ドロップの half time・アウトロの half time)
-/// は使わない。ドロップのベースはウォブルのパターン、最後のドロップにリード・コード・パッド・サブが揃う。
-/// ジャングル・ダブの要素: どの曲もドロップにスネアのゴーストノート、ブレイクビーツ風のフィル・ボンゴ・コードの飛ばしは
-/// 15 曲以上、確率で入る要素 (密な刻み・シャッフル・スカンク・サイレン・リース) は 2 曲以上。
+/// は使わない。ドロップのベースはウォブルのパターン、最後のドロップにリード・和音の壁 (`wall`)・パッド・サブが揃う。
+/// ジャングル・ダブの要素: どの曲もドロップにスネアのゴーストノート、ブレイクビーツ風のフィル・ボンゴは 15 曲以上、
+/// コードの飛ばし (ヴァースの鍵盤) は 10 曲以上、確率で入る要素 (密な刻み・シャッフル・スカンク・サイレン・リース) は 2 曲以上。
 /// 曲構造 (docs/structure.md 3.13): ヴァースのベースは呼びかけと応答のウォブル (`dub_wob_call*`、深さ 2 oct 未満) で
 /// 15 曲以上に鳴り、16 小節のドロップは前半と後半でベースの型が違う
 #[test]
@@ -362,7 +365,7 @@ fn melodicdubstep_shape() {
             .iter()
             .rfind(|x| x.kind == SectionKind::Drop)
             .unwrap();
-        for t in ["lead", "chords", "pad", "sub"] {
+        for t in ["lead", "wall", "pad", "sub"] {
             let lo = (last.at - 1) as f64 * 4.0;
             let hi = lo + last.bars as f64 * 4.0;
             if !stats::expand(&s, t)
@@ -377,11 +380,14 @@ fn melodicdubstep_shape() {
     if minor * 10 < n * 5 {
         bad.push(format!("短調系 {minor} / {n}"));
     }
-    // 確率で入る要素は 20 曲のうち 2 曲以上 (フィル・ボンゴ・飛ばしはほぼ毎曲)
+    // 確率で入る要素は 20 曲のうち 2 曲以上 (フィル・ボンゴはほぼ毎曲、飛ばしは半分以上)
     println!("{seen:?}");
     for (k, &c) in &seen {
         let lo = match *k {
-            "フィル" | "ボンゴ" | "飛ばし" | "ヴァースのウォブル" => 15,
+            "フィル" | "ボンゴ" | "ヴァースのウォブル" => 15,
+            // 鍵盤の和音はドロップに置かなくなった (スーパーソーの壁。docs/genres/melodic-dubstep.md 2.2) ので、
+            // 飛ばしはヴァースの鍵盤だけ (20 曲中 12 曲)
+            "飛ばし" => 10,
             _ => 2,
         };
         if c < lo {
@@ -527,10 +533,14 @@ struct Src {
     clap_3: f64,
     /// ハットのシャッフルがある曲
     shuffle: f64,
-    /// ドロップの和音 (`chords`) の鳴る拍 / 小節・声部・パッドが鳴る小節の割合
+    /// ドロップの和音の壁 (`wall`) の鳴る拍 / 小節・声部・パッドが鳴る小節の割合
     chord_beats: f64,
     voices: f64,
     pad: f64,
+    /// 壁の 1 発の長さ (拍)・壁が鳴る小節の割合・鍵盤のまばらな和音 (`chords`) の鳴る拍 / 小節 (いずれもドロップ)
+    wall_len: f64,
+    wall_bars: f64,
+    keys_beats: f64,
     /// 曲あたりのブレイク・アルペジオの音
     breaks: f64,
     arp: f64,
@@ -574,17 +584,26 @@ fn src_row(s: &crate::score::Score) -> Src {
             / nd;
     }
     v.lead_npb = lead.iter().filter(|e| in_drop(e.beat)).count() as f64 / db;
+    // ハーフタイムの数え方は、後半を 4 つ打ちにしたドロップ (仕様 5) を除く
+    let four = four_drops(s);
+    let in_half = |b: f64| {
+        in_drop(b)
+            && !four
+                .iter()
+                .any(|&at| ((at - 1) as f64 * 4.0..(at + 15) as f64 * 4.0).contains(&b))
+    };
     let kicks: Vec<f64> = stats::kick_beats(s)
         .into_iter()
-        .filter(|&b| in_drop(b))
+        .filter(|&b| in_half(b))
         .collect();
     let on = |b: f64, r: f64| (b.rem_euclid(4.0) - r).abs() < 1e-6;
-    v.kick_pb = kicks.len() as f64 / db;
+    let hb = db - 16.0 * four.len() as f64;
+    v.kick_pb = kicks.len() as f64 / hb.max(1.0);
     v.kick_24 = kicks.iter().filter(|&&b| on(b, 1.0) || on(b, 3.0)).count() as f64
         / (kicks.len() as f64).max(1.0);
     let clap: Vec<f64> = stats::expand_hits(s, "clap")
         .into_iter()
-        .filter(|e| in_drop(e.beat))
+        .filter(|e| in_half(e.beat))
         .map(|e| e.beat)
         .collect();
     v.clap_3 = clap.iter().filter(|&&b| on(b, 2.0)).count() as f64 / (clap.len() as f64).max(1.0);
@@ -593,19 +612,28 @@ fn src_row(s: &crate::score::Score) -> Src {
             .iter()
             .find(|t| t.name == "hat")
             .is_some_and(|t| t.clips.iter().any(|c| c.clip.contains("shuf"))) as u32 as f64;
-    let ch: Vec<(f64, f64, Vec<i32>)> = stats::chord_hits(s, "chords")
-        .into_iter()
-        .filter(|c| in_drop(c.0))
-        .collect();
+    let hits = |track: &str| -> Vec<(f64, f64, Vec<i32>)> {
+        stats::chord_hits(s, track)
+            .into_iter()
+            .filter(|c| in_drop(c.0))
+            .collect()
+    };
+    let ch = hits("wall");
     v.chord_beats = ch.iter().map(|c| c.1).sum::<f64>() / db;
     v.voices = ch.iter().map(|c| c.2.len() as f64).sum::<f64>() / (ch.len() as f64).max(1.0);
-    let pad = stats::expand(s, "pad");
-    v.pad = drops
-        .iter()
-        .flat_map(|x| (0..x.bars).map(move |i| span(x).0 + i as f64 * 4.0))
-        .filter(|&a| pad.iter().any(|e| e.beat < a + 4.0 && a < e.beat + e.dur))
-        .count() as f64
-        / db;
+    v.wall_len = ch.iter().map(|c| c.1).sum::<f64>() / (ch.len() as f64).max(1.0);
+    v.keys_beats = hits("chords").iter().map(|c| c.1).sum::<f64>() / db;
+    let bars_with = |track: &str| {
+        let ev = stats::expand(s, track);
+        drops
+            .iter()
+            .flat_map(|x| (0..x.bars).map(move |i| span(x).0 + i as f64 * 4.0))
+            .filter(|&a| ev.iter().any(|e| e.beat < a + 4.0 && a < e.beat + e.dur))
+            .count() as f64
+            / db
+    };
+    v.pad = bars_with("pad");
+    v.wall_bars = bars_with("wall");
     v.bpm = s.tempo[0].bpm;
     v.tempo_changes = (s.tempo.len() - 1) as f64;
     v.minor = (s.key[0].scale.semis(2) == 3) as u32 as f64;
@@ -641,6 +669,9 @@ fn src_mean(g: Genre, n: u64) -> Src {
             (&mut m.chord_beats, x.chord_beats),
             (&mut m.voices, x.voices),
             (&mut m.pad, x.pad),
+            (&mut m.wall_len, x.wall_len),
+            (&mut m.wall_bars, x.wall_bars),
+            (&mut m.keys_beats, x.keys_beats),
             (&mut m.breaks, x.breaks),
             (&mut m.arp, x.arp),
         ] {
@@ -673,7 +704,7 @@ fn four_floor_share(g: Genre, n: u64) -> BTreeMap<String, f64> {
 /// テンポは 140 前後で曲の中で変えない (ハーフタイムはテンポではなくドラムの置き方: ドロップのキックは 2・4 拍目の頭に
 /// ほぼ無く、クラップ / スネアは 3 拍目)。短調系が 7 割以上。最初のドロップは 16〜40 小節の後。ドロップは頭から長い
 /// 主題が鳴る (メロディックの決め手。9 割以上のドロップで前半 8 小節に主題、繰り返しは 6 小節以上で big-room より長く、
-/// 音程は 5 種以上)。ドロップに和音 (3 声以上) とパッド。ハットのシャッフルの曲が 4 割以上 (future-bass・trap より多い)。
+/// 音程は 5 種以上)。ドロップに和音 (3 声以上) とパッド。ハットのシャッフルの曲は 3 割以下 (まっすぐが 8〜9 割。仕様 4)。
 /// ブレイクが曲に 0.5 個以上。`--nocapture` で値と、セクションごとの 4 つ打ちの小節の割合を出す
 #[test]
 fn melodicdubstep_source() {
@@ -692,7 +723,7 @@ fn melodicdubstep_source() {
         "4 つ打ちの小節の割合 (melodic-dubstep): {:.2?}",
         four_floor_share(Genre::MelodicDubstep, n)
     );
-    let (d, fb, tr, br) = (rows[0], rows[1], rows[2], rows[3]);
+    let (d, tr, br) = (rows[0], rows[2], rows[3]);
     let checks = [
         (
             "テンポ",
@@ -715,12 +746,163 @@ fn melodicdubstep_source() {
             "ドロップの和音とパッド",
             d.voices >= 3.0 && d.chord_beats > 0.0 && d.pad >= 0.9,
         ),
-        (
-            "シャッフル",
-            d.shuffle >= 0.4 && d.shuffle > fb.shuffle && d.shuffle > tr.shuffle,
-        ),
+        // ユーザーの仕様 (docs/genres/melodic-dubstep.md 2.5): まっすぐが 8〜9 割 (2026-12-16 に「4 割以上」から。
+        // 割合は melodicdubstep_spec が 100 曲で見る。ここは 30 曲の見本のぶれを見込んで 3 割以下)
+        ("シャッフル", d.shuffle <= 0.3),
         ("ブレイク", d.breaks >= 0.5),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {rows:?}");
+}
+
+/// 後半を 4 つ打ちにしたドロップ (2 つ続くドロップの 2 つ目で、半分以上の小節でキックが 4 拍とも頭にある) の開始小節
+fn four_drops(s: &crate::score::Score) -> BTreeSet<u32> {
+    use crate::score::SectionKind as K;
+    let kicks = stats::kick_beats(s);
+    s.sections
+        .windows(2)
+        .filter(|w| w[0].kind == K::Drop && w[1].kind == K::Drop)
+        .map(|w| &w[1])
+        .filter(|x| {
+            let four = (0..x.bars)
+                .filter(|i| {
+                    let a = (x.at - 1 + i) as f64 * 4.0;
+                    (0..4).all(|k| kicks.iter().any(|&b| (b - a - k as f64).abs() < 1e-6))
+                })
+                .count();
+            four * 2 >= x.bars as usize
+        })
+        .map(|x| x.at)
+        .collect()
+}
+
+/// どれかのドロップの頭 4 小節の和音 (小節の頭の度数) が vi–IV–I–V の循環か (短調は平行調の長調から見た同じ和音
+/// i–VI–III–VII。回転も同じ循環に数える)
+fn emo_loop(s: &crate::score::Score) -> bool {
+    use crate::score::SectionKind as K;
+    let target: [i32; 4] = if s.key[0].scale.semis(2) == 3 {
+        [1, 6, 3, 7]
+    } else {
+        [6, 4, 1, 5]
+    };
+    s.sections.iter().filter(|x| x.kind == K::Drop).any(|x| {
+        let Some(c) = s.chords.iter().rfind(|c| c.at <= x.at) else {
+            return false;
+        };
+        let off = (x.at - c.at) as usize;
+        let d: Vec<i32> = (0..4)
+            .filter_map(|i| {
+                c.prog
+                    .0
+                    .get(off + i)
+                    .and_then(|b| b.first())
+                    .map(|ch| ch.degree)
+            })
+            .collect();
+        d.len() == 4 && (0..4).any(|r| (0..4).all(|i| d[i] == target[(i + r) % 4]))
+    })
+}
+
+/// ユーザーの仕様 (回答 5 通目。docs/genres/melodic-dubstep.md 2 章) の固定 (30 曲。`--nocapture` で値を出す)。
+/// 1. ドロップの和音: スーパーソー (`wall`) の 4 声以上の和音を白玉 (1 発 4 拍以上) で、ドロップの 9 割以上の小節で
+///    鳴らし続ける。鍵盤のまばらな和音 (`chords`) はドロップに置かない
+/// 2. ブレイクのアルペジオ (`arp`、ピアノかギター風のプラック): 75〜95 % の曲にあり、その曲ではブレイクのある曲のブレイクと、
+///    どれかのドロップの直前 4 小節で鳴り、ドロップでは鳴らない
+/// 3. 平行長調との間を往復する進行 (vi–IV–I–V の繰り返し) のドロップがある曲が 2 曲以上 (候補に足した。直す前は 0)
+/// 4. ハットのシャッフル (`dub_hat_shuf`) の曲は 100 曲で 8〜22 % (まっすぐが 8〜9 割)
+/// 5. ドロップの後半 (2 つ続くドロップの 2 つ目、17 小節目から) を 4 つ打ちにする曲が 100 曲で 15〜35 %、その区間の
+///    クラップは 2・4 拍目 (ほかのドロップのハーフタイムは `melodicdubstep_sound`・`melodicdubstep_source` が見る)
+#[test]
+fn melodicdubstep_spec() {
+    use crate::score::SectionKind as K;
+    let n = 30;
+    let mut bad = vec![];
+    let mut arp_songs = 0;
+    let mut presets: BTreeMap<String, u32> = BTreeMap::new();
+    for seed in 1..=n {
+        let s = generate(Genre::MelodicDubstep, seed, &Options::default());
+        if synth_name(&s, "wall").as_deref() != Some("Supersaw") {
+            bad.push(format!("{seed}: wall が {:?}", synth_name(&s, "wall")));
+        }
+        let arp = stats::expand(&s, "arp");
+        if arp.is_empty() {
+            continue;
+        }
+        arp_songs += 1;
+        *presets
+            .entry(synth_name(&s, "arp").unwrap_or_default())
+            .or_default() += 1;
+        let span =
+            |x: &crate::score::Section| ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+        let any_in = |a: f64, e: f64| arp.iter().any(|x| x.beat >= a - 1e-6 && x.beat < e - 1e-6);
+        let drops: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Drop).collect();
+        if drops.iter().any(|x| {
+            let (a, e) = span(x);
+            any_in(a, e)
+        }) {
+            bad.push(format!("{seed}: ドロップにアルペジオ"));
+        }
+        if !drops.iter().any(|x| {
+            let a = span(x).0;
+            any_in(a - 16.0, a)
+        }) {
+            bad.push(format!("{seed}: ドロップの直前にアルペジオが無い"));
+        }
+        for x in s.sections.iter().filter(|x| x.kind == K::Break) {
+            let (a, e) = span(x);
+            if !any_in(a, e) {
+                bad.push(format!("{seed}: ブレイク {} にアルペジオが無い", x.at));
+            }
+        }
+    }
+    println!("アルペジオ {arp_songs} / {n} 曲 {presets:?}");
+    let emo = (1..=n)
+        .filter(|&seed| emo_loop(&generate(Genre::MelodicDubstep, seed, &Options::default())))
+        .count() as u64;
+    println!("平行調と行き来する進行 (vi–IV–I–V の循環) のドロップがある曲 {emo} / {n}");
+    if emo < 2 {
+        bad.push(format!("平行調と行き来する進行 {emo} / {n} 曲"));
+    }
+    if !(n * 75..=n * 95).contains(&(arp_songs * 100)) {
+        bad.push(format!("アルペジオ {arp_songs} / {n} 曲"));
+    }
+    let d = src_mean(Genre::MelodicDubstep, n);
+    println!("{d:.2?}");
+    let checks = [(
+        "ドロップのスーパーソーの壁",
+        d.voices >= 3.99 && d.wall_len >= 3.99 && d.wall_bars >= 0.9 && d.keys_beats == 0.0,
+    )];
+    // シャッフルは曲ごとの確率なので 100 曲で数える (30 曲だと見本のぶれが大きい: seed 1〜30 は 8 曲)
+    // 5. ドロップの後半 (2 つ続くドロップの 2 つ目) を 4 つ打ちにする曲 (100 曲で 15〜35 %)。その区間はクラップが 2・4 拍目
+    let (mut doubles, mut fours) = (0, 0);
+    for seed in 1..=100 {
+        let s = generate(Genre::MelodicDubstep, seed, &Options::default());
+        doubles += s
+            .sections
+            .windows(2)
+            .any(|w| w[0].kind == K::Drop && w[1].kind == K::Drop) as u32;
+        let four = four_drops(&s);
+        fours += !four.is_empty() as u32;
+        let (clap, n) = beat_hist_where(&s, "clap", |x| four.contains(&x.at));
+        if n > 0
+            && (clap.get(&4).is_none_or(|&c| c + 2 < n) || clap.get(&12).is_none_or(|&c| c + 2 < n))
+        {
+            bad.push(format!(
+                "{seed}: 4 つ打ちのドロップのクラップ {clap:?} / {n} 小節"
+            ));
+        }
+    }
+    println!("2 つ続くドロップの曲 {doubles} / 100、その後半を 4 つ打ちにした曲 {fours} / 100");
+    if !(15..=35).contains(&fours) {
+        bad.push(format!("後半を 4 つ打ちにした曲 {fours} / 100"));
+    }
+    let shuf = src_mean(Genre::MelodicDubstep, 100).shuffle;
+    println!("ハットのシャッフルの曲 {shuf:.2} (100 曲)");
+    if !(0.08..=0.22).contains(&shuf) {
+        bad.push(format!(
+            "ハットのシャッフルの曲 {shuf:.2} (まっすぐが 8〜9 割)"
+        ));
+    }
+    bad.extend(checks.iter().filter(|c| !c.1).map(|c| c.0.to_string()));
+    assert!(bad.is_empty(), "{bad:?}: {d:?}");
 }

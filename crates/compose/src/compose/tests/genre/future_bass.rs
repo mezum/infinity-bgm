@@ -237,9 +237,21 @@ fn chord_wobble(s: &crate::score::Score) -> (f64, Hit) {
     (wob, hit_feats(&pcm[..2 * bar]))
 }
 
+/// melodic-dubstep のドロップの和音はスーパーソーの白玉の壁 `wall` が担う (鍵盤の `chords` はドロップに無い。
+/// docs/genres/melodic-dubstep.md 2 章) ので、比べるときは `wall` を `chords` として読む。ほかのジャンルはそのまま
+fn drop_chords(mut s: crate::score::Score) -> crate::score::Score {
+    if s.tracks.iter().any(|t| t.name == "wall") {
+        s.tracks.retain(|t| t.name != "chords");
+        for t in s.tracks.iter_mut().filter(|t| t.name == "wall") {
+            t.name = "chords".into();
+        }
+    }
+    s
+}
+
 /// 決め手が計測に出ている (30 曲、同じ seed の melodicdubstep と比べる。`--nocapture` で値を出す):
 /// 長調系の曲が melodicdubstep より多く 5 割以上、和音の声部が平均 4 以上、和音のトラックのうねりの深さが melodicdubstep の
-/// 3 倍以上。**ドロップの旋律を和音が担う**: 主旋律の発音のうち、和音の上の音が同じ音 (音名) で鳴っている割合が 0.6 以上で
+/// 2 倍以上 (melodicdubstep はドロップの壁 `wall` を和音として読む)。**ドロップの旋律を和音が担う**: 主旋律の発音のうち、和音の上の音が同じ音 (音名) で鳴っている割合が 0.6 以上で
 /// melodicdubstep の 2 倍以上 (2026-12-16 に「和音が鳴っている拍の割合」から置き換えた。ユーザーの言葉「和音が鳴り続けて
 /// いる、というのはメロディが和音で構成され続けているという意味で、休符なしで鳴り続けるという意味じゃない」。
 /// docs/genres/future-bass.md 11.6)
@@ -252,7 +264,7 @@ fn future_bass_character() {
         .enumerate()
     {
         for seed in 1..=n {
-            let s = generate(g, seed, &Options::default());
+            let s = drop_chords(generate(g, seed, &Options::default()));
             let voices = drop_voices(&s);
             let mut r = DropRhythm::default();
             r.add(&s);
@@ -284,7 +296,9 @@ fn future_bass_character() {
             f[2], d[2]
         ));
     }
-    if f[3] < d[3] * 3.0 {
+    // melodic-dubstep の和音は LFO の無いスーパーソーの白玉 (残りはユニゾンのデチューンのうなり。2026-12-16 に 3 倍から
+    // 2 倍に。docs/genres/melodic-dubstep.md 2 章)
+    if f[3] < d[3] * 2.0 {
         bad.push(format!("うねり {:.2} dB (dubstep {:.2})", f[3], d[3]));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -527,8 +541,8 @@ impl DropRhythm {
 /// ドロップの和音のリズム (seed 1〜30、`--nocapture` で値を出す。docs/genres/future-bass.md 11 章): 打点の間隔の 5 割以上が
 /// 付点 (3・6 の 16 分)、8 分の格子だけの小節が 3.5 割以下、1 小節の型が 6 種以上で最多が 3 割以下、ベースの打点の
 /// 9 割以上が和音の打点と同じ位置。1 小節あたりの付点の間隔の数が trap の 1.5 倍以上・melodic-dubstep の 5 倍以上。
-/// 伸ばさずに刻む: 和音の休符が 1〜4 割。旋律を和音が担う: 主旋律の発音の 6 割以上で和音の上の音が同じ音名 (trap・
-/// melodic-dubstep の 3 倍以上)、上の音が小節の中で動く小節が 8 割以上、単音のリードだけの小節が 1 割以下
+/// 伸ばさずに刻む: 和音の休符が 1〜4 割。旋律を和音が担う: 主旋律の発音の 6 割以上で和音の上の音が同じ音名 (trap の
+/// 3 倍以上)、上の音が小節の中で動く小節が 8 割以上で melodic-dubstep (白玉の壁 `wall`) より 0.5 以上多い、単音のリードだけの小節が 1 割以下
 #[test]
 fn future_bass_drop_rhythm() {
     let mut out = vec![];
@@ -536,7 +550,7 @@ fn future_bass_drop_rhythm() {
     for g in [Genre::FutureBass, Genre::Trap, Genre::MelodicDubstep] {
         let mut x = DropRhythm::default();
         for seed in 1..=30 {
-            x.add(&generate(g, seed, &Options::default()));
+            x.add(&drop_chords(generate(g, seed, &Options::default())));
         }
         out.push(x.report(&format!("{g:?}")));
         r.push(x);
@@ -570,12 +584,15 @@ fn future_bass_drop_rhythm() {
     if !(0.1..=0.4).contains(&f.rests()) {
         bad.push(format!("休符 {:.2}", f.rests()));
     }
-    if f.carry() < 0.6 || f.carry() < 3.0 * t.carry() || f.carry() < 3.0 * d.carry() {
+    // melodic-dubstep の和音は白玉の壁 (上の音が小節の中で動かない) なので、旋律を和音が担うかは trap とだけ比べ、
+    // melodic-dubstep とは「上の音が動く小節」の差で比べる (docs/genres/melodic-dubstep.md 2 章)
+    if f.carry() < 0.6 || f.carry() < 3.0 * t.carry() || f.line() < d.line() + 0.5 {
         bad.push(format!(
-            "旋律を和音が担う {:.2} (trap {:.2}、melodic-dubstep {:.2})",
+            "旋律を和音が担う {:.2} (trap {:.2})、上の音が動く小節 {:.2} (melodic-dubstep {:.2})",
             f.carry(),
             t.carry(),
-            d.carry()
+            f.line(),
+            d.line()
         ));
     }
     if f.line() < 0.8 || f.mono() > 0.1 {
