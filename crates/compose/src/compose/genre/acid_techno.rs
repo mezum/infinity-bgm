@@ -907,7 +907,9 @@ fn drop_line(b: &mut Builder, p: &Plan) {
     // `space_fx_targets` (ドロップの終わりのリバーブのスロー) に当たった (docs/genres/acid-techno.md 13.2)
     let climax = drops.last().map(|s| s.at..s.end());
     // オクターブ上の重ね (`lead2`。303 でない上モノ) は最後のドロップの終わりの 8 小節だけ (仕様 2 ではほとんど無い〜ときどき)
-    let tail = drops.last().map(|s| s.end().saturating_sub(8).max(s.at)..s.end());
+    let tail = drops
+        .last()
+        .map(|s| s.end().saturating_sub(8).max(s.at)..s.end());
     // ドロップは 303 + ドラムに削ぐ (ユーザーの仕様 2): ドローンのパッドはブレイク・ビルドで鳴らし、ドロップの頭で消す。
     // 単発のスタブ (山の頭の 1 発) は残す
     let sub = Rng::new(p.seed, "acid-sub").chance(SUB_SHARE);
