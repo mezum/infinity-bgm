@@ -492,11 +492,27 @@ pub(crate) const BELLS: &[Cand] = &[
     (fm_marimba, 0.35, 2.0),
     (fm_epiano_bright, 0.25, 0.7),
 ];
+/// ブレイクの主題の鍵盤: 明るいピアノ (ハウスピアノ / 明るいグランドピアノ) が 9.5 割 (docs/genres/j-core.md 2 章、ユーザーの仕様)、
+/// 残りは明るい FM エレピ。先頭の `fm_epiano` (重み 0、引かない) は音量の基準 (今までの音色)
 pub(crate) const KEYS: &[Cand] = &[
-    (fm_epiano, 0.4, 1.0),
-    (fm_epiano_bright, 0.3, 1.0),
-    (fm_organ, 0.3, 2.6),
+    (fm_epiano, 0.0, 1.0),
+    (piano_house, 0.5, 0.85),
+    (piano_bright, 0.45, 1.84),
+    (fm_epiano_bright, 0.05, 1.0),
 ];
+
+/// 明るいピアノ (M1 風のハウスピアノ。FM のアタックが強く、すぐ減衰する)
+pub(crate) fn piano_house() -> Instrument {
+    synth(Some(Preset::HousePiano), |s| s.voices = 10)
+}
+
+/// 明るいグランドピアノ: フィルタを開いて頭の倍音を長めに残す (倍音の多い、アタックの強い減衰音)
+pub(crate) fn piano_bright() -> Instrument {
+    synth(Some(Preset::GrandPiano), |s| {
+        s.filter.cutoff *= 1.6;
+        s.filter.decay *= 1.5;
+    })
+}
 
 /// 高域のパッドとロングトーンの候補 (既存のシンセのパッド): (プリセット, 音量の倍率 (単体の RMS を先頭に揃える))。等確率
 pub(crate) const PAD2: &[(Preset, f32)] = &[
@@ -772,7 +788,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // 鍵盤 (ブレイクの主題): FM エレピ / 明るいエレピ / オルガン
+    // 鍵盤 (ブレイクの主題): 明るいピアノ 9.5 割 / 明るい FM エレピ
     let (inst, gain) = pick_fm(p, "keys", KEYS);
     b.track(
         "keys",

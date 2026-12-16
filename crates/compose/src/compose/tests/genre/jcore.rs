@@ -10,7 +10,7 @@ pub(super) const LIMITS: Limits = Limits {
 };
 
 /// J-core らしい音と形 (20 曲、docs/genres.md「J-core」): 172〜180 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位の
-/// セクション。音程のあるパートの主役 (bass・chords・arp・lead2・keys) は fm4、リードも fm4。ブレイクがある曲が 7 割以上、
+/// セクション。音程のあるパートの主役 (bass・chords・arp・lead2) は fm4、リードも fm4 (鍵盤はピアノが主。2 章)。ブレイクがある曲が 7 割以上、
 /// 最後のドロップにコード・アルペジオ・リードがある。譜面は書き出し → 読み込みで同じ (fm4 の値も往復する)
 #[test]
 fn jcore_shape() {
@@ -32,7 +32,7 @@ fn jcore_shape() {
             bad.push(format!("{seed}: セクションの長さ"));
         }
         brk += s.sections.iter().any(|x| x.kind == K::Break) as u64;
-        for name in ["bass", "chords", "arp", "lead", "lead2", "keys"] {
+        for name in ["bass", "chords", "arp", "lead", "lead2"] {
             let fm = s
                 .tracks
                 .iter()
@@ -150,7 +150,9 @@ fn jcore_fm_presets() {
                         .max(1e-9)
                         .log10();
                 row += &format!(" MIDI {midi} 折り返し {alias:.1} dB RMS {rms:.1} >2k {hi:.1} /");
-                if alias > -40.0 || pcm.iter().any(|v| !v.is_finite()) {
+                // 折り返しは fm4 だけ見る (鍵盤のピアノは既存のシンセ)
+                let fm4 = matches!(inst(), crate::score::Instrument::Plugin(_));
+                if (fm4 && alias > -40.0) || pcm.iter().any(|v| !v.is_finite()) {
                     bad.push(format!("{name}[{i}] MIDI {midi}: {alias:.1} dB"));
                 }
             }
@@ -561,6 +563,7 @@ fn jcore_spec() {
     );
     let checks = [
         ("スーパーソー + fm4 の主旋律", m.saw_fm == m.songs),
+        ("ブレイクの明るいピアノ 8 割以上", f(m.break_piano, m.breaks) >= 0.8),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}");
