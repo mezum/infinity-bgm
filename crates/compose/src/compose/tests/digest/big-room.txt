@@ -33,10 +33,10 @@ ride 8401e7d5d0d80f18
 riser fda576d4df23d1ff
 riser_short 15956ed517dbf068
 snare 8010b6914c201884
-stab_hall 491f3c8623eba524
-stab_loop 8714ae9934719a64
-stab_loop_low bd039c048ce156ad
-stab_loop_up a2c3ebf24d779c46
+stab_hall 802bbf53edd3c7db
+stab_loop 2e564505d413b407
+stab_loop_low 2482e3ca77accc36
+stab_loop_up f8f197b1602aa1ab
 sub e188c2af8b282cad
 subdrop 25eb764d27ffd469
 uplift 649d1d409d89a0d2

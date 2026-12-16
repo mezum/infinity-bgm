@@ -203,6 +203,7 @@ fn bigroom_source() {
 /// - ビルドの最後: ビルドからドロップへの境界 (キメを除く) の 9 割以上で、ドロップの直前の 1 拍 (ギャップがあればその直前の 1 拍) に
 ///   クラップが 1 発鳴り、その小節でクラップのリバーブの大きさを 0.85 以上にする。ギャップは 2 拍まで
 /// - ライド: フェイクを除く 16 小節以上のドロップの後半 8 小節に 8 分のライドがあり、前半には無い
+/// - モチーフの音程: 主音 (とオクターブ) ともう 1 音だけ。フリギアの曲はその 1 音が ♭2 (主音の半音上)
 /// - 旋法 (200 曲の計画): 長調系 (短 3 度でない旋法) は 5〜10 % 未満、フリギアは 2 割以上
 /// - 1 回目のドロップ: フェイクを除く 1 回目のドロップが最後でなく、すぐ後にドロップが続かなければ、まるごとモチーフだけ
 ///   (どの小節にもモチーフがあり、主題 `lead` の音は無い)。主題は後のドロップで鳴る
@@ -210,13 +211,23 @@ fn bigroom_source() {
 fn bigroom_spec() {
     let n = 30;
     let mut bad = vec![];
-    let (mut motif, mut hits, mut edges, mut firsts) = (0, 0, 0, 0);
+    let (mut motif, mut hits, mut edges, mut firsts, mut phr_songs) = (0, 0, 0, 0, 0);
     for seed in 1..=n {
         let s = generate(Genre::Bigroom, seed, &Options::default());
         let core = stats::expand(&s, "stab_loop");
         if !core.is_empty() {
             motif += 1;
             motif_layers(&s, &core, seed, &mut bad);
+            let root = s.key[0].root.midi;
+            let pcs: std::collections::BTreeSet<i32> = core
+                .iter()
+                .map(|v| (v.midi - root).rem_euclid(12))
+                .collect();
+            let phr = s.key[0].scale == crate::score::Scale::Phrygian;
+            phr_songs += phr as u32;
+            if pcs.len() > 2 || !pcs.contains(&0) || (phr && !pcs.contains(&1)) {
+                bad.push(format!("{seed}: モチーフの音程 {pcs:?} (フリギア {phr})"));
+            }
         }
         use crate::score::SectionKind;
         // 1 回目のドロップ
@@ -314,7 +325,9 @@ fn bigroom_spec() {
     if hits * 10 < edges * 9 {
         bad.push(format!("ビルドの最後のクラップ {hits} / {edges}"));
     }
-    println!("モチーフのある曲 {motif} / {n}、1 回目のドロップがモチーフだけの曲 {firsts}");
+    println!(
+        "モチーフのある曲 {motif} / {n} (フリギア {phr_songs})、1 回目のドロップがモチーフだけの曲 {firsts}"
+    );
     if motif * 2 < n {
         bad.push(format!("モチーフのある曲 {motif}"));
     }

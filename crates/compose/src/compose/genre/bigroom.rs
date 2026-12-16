@@ -460,10 +460,12 @@ const MOTIF_B: &[&str] = &[
 fn drop_motif(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "big-room-motif");
     let (a, bb) = (*rng.pick(MOTIF_A), *rng.pick(MOTIF_B));
-    let x = if matches!(p.scale, Major | Lydian) {
-        "5"
-    } else {
-        "7"
+    // 4 小節目に 1 音だけ通る音: 長調系は 5 度、フリギアは ♭2 (主音の半音上。ユーザーの回答 1。docs/genres/big-room.md 2.7)、
+    // ほかの短調系は 7 度
+    let x = match p.scale {
+        Major | Lydian => "5",
+        Phrygian => "2",
+        _ => "7",
     };
     let text = format!("{a} | {a} | {a} | {}", bb.replace('X', x));
     let drops: Vec<&Sec> = p
