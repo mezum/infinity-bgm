@@ -178,3 +178,91 @@ fn nudisco_shape() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 本場との照合 (30 曲、同じ seed の deep-house・prog-house と同じ指標。docs/genres/nu-disco.md 10 章): ドロップの 4 割以上で
+/// 前半 8 小節に主題が無く (prog-house は主題が頭から。deep-house も照合で頭から外したので比べない)、ドロップの上モノの主役は 2 小節のリフの繰り返し (音程 3 種以下・ほかの半分以下、繰り返し 2 小節以下・
+/// ほかの 4 分の 1 以下)。最後のドロップは頭から主題が鳴る。`--nocapture` で値と旋法を出す
+#[test]
+fn nudisco_source() {
+    use super::tech_house::{Src, src_metrics};
+    use crate::score::SectionKind;
+    let n = 30;
+    let mut sums = vec![];
+    let mut last_theme = 0;
+    for g in [Genre::NuDisco, Genre::DeepHouse, Genre::ProgHouse] {
+        let mut m = Src::default();
+        let mut scales = std::collections::BTreeMap::new();
+        let f = n as f64;
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let x = src_metrics(&s);
+            m.drops += x.drops;
+            m.no_lead += x.no_lead;
+            for (a, b) in [
+                (&mut m.lead_npb, x.lead_npb),
+                (&mut m.lead_pcs, x.lead_pcs),
+                (&mut m.lead_loop, x.lead_loop),
+                (&mut m.layers, x.layers),
+                (&mut m.bass_pcs_bar, x.bass_pcs_bar),
+                (&mut m.bass_loop, x.bass_loop),
+                (&mut m.intro, x.intro),
+                (&mut m.drop_len, x.drop_len),
+                (&mut m.peak_len, x.peak_len),
+                (&mut m.secs, x.secs),
+            ] {
+                *a += b / f;
+            }
+            if g == Genre::NuDisco {
+                let last = s
+                    .sections
+                    .iter()
+                    .rfind(|x| x.kind == SectionKind::Drop)
+                    .unwrap();
+                let a = (last.at - 1) as f64 * 4.0;
+                last_theme += (stats::expand(&s, "lead")
+                    .iter()
+                    .filter(|v| v.beat >= a && v.beat < a + 32.0)
+                    .count()
+                    > 8) as u32;
+            }
+        }
+        println!(
+            "{g:?}: 前半に主題の無いドロップ {}/{}、ドロップの上モノの主役 {:.2} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、上モノの層 {:.2}、\
+             ベースの 1 小節の音程 {:.2} 種・繰り返し {:.1} 小節、最初のドロップまで {:.1} 小節・ドロップの長さ {:.1}・最長の山 {:.1}・曲 {:.0} 秒、旋法 {scales:?}",
+            m.no_lead,
+            m.drops,
+            m.lead_npb,
+            m.lead_pcs,
+            m.lead_loop,
+            m.layers,
+            m.bass_pcs_bar,
+            m.bass_loop,
+            m.intro,
+            m.drop_len,
+            m.peak_len,
+            m.secs,
+        );
+        sums.push(m);
+    }
+    let (t, others) = (sums[0], &sums[1..]);
+    let all = |f: &dyn Fn(&Src) -> bool| others.iter().all(f);
+    let checks = [
+        (
+            "前半に主題の無いドロップ",
+            // deep-house も照合で頭から外した (prog-house だけと比べる)
+            t.no_lead / t.drops >= 0.4 && others[1].no_lead / others[1].drops < 0.2,
+        ),
+        (
+            "ドロップの上モノの主役の音程",
+            t.lead_pcs <= 3.0 && all(&|o| o.lead_pcs >= 2.0 * t.lead_pcs),
+        ),
+        (
+            "ドロップの上モノの主役の繰り返し",
+            t.lead_loop <= 2.0 && all(&|o| o.lead_loop >= 4.0 * t.lead_loop),
+        ),
+        ("最後のドロップの頭の主題", last_theme == n as u32),
+    ];
+    let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");
+}
