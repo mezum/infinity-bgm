@@ -190,3 +190,106 @@ fn eurobeat_orch_calls() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 本場との照合 (docs/genres/eurobeat.md 1 章) の 30 曲。同じ seed の happy-hardcore・big-room (いま動いていない隣のジャンル) と
+/// 同じ指標で比べる: 歌もの (B メロ → サビ) が 2 周以上ある、最後のサビの頭で転調する、サビ (シンセリフを除く) は頭から主旋律が
+/// 鳴る (歌の旋律をリードが担う)。ユーロビートだけ: 1 回目のサビの後にシンセリフが続き、そのリフはサビと同じ進行 (度数で 6/8 小節以上)、
+/// 短調が多数、150〜160 BPM。`--nocapture` で値を出す
+#[test]
+fn eurobeat_source() {
+    use crate::score::SectionKind;
+    let n = 30;
+    let mut rows = vec![];
+    for g in [Genre::Eurobeat, Genre::HappyHardcore, Genre::Bigroom] {
+        let (mut cycles2, mut lift, mut heads, mut drops) = (0, 0, 0, 0);
+        let (mut riff_after, mut sabi_mid, mut same_prog, mut minor, mut bpm_ok) = (0, 0, 0, 0, 0);
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            let secs = &s.sections;
+            let is_riff = |x: &crate::score::Section| x.name.starts_with("synth riff");
+            let sabi: Vec<_> = secs
+                .iter()
+                .filter(|x| x.kind == SectionKind::Drop && !is_riff(x) && !x.name.contains("fake"))
+                .collect();
+            let cycles = secs
+                .windows(2)
+                .filter(|w| w[0].kind == SectionKind::Build && w[1].kind == SectionKind::Drop)
+                .count();
+            cycles2 += (cycles >= 2) as usize;
+            if let Some(last) = sabi.last() {
+                lift += s
+                    .key
+                    .iter()
+                    .any(|k| k.at.bar == last.at && k.at.beat == 1.0)
+                    as usize;
+            }
+            let lead = stats::expand(&s, "lead");
+            for x in &sabi {
+                drops += 1;
+                let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + 1) as f64 * 4.0);
+                heads += lead.iter().any(|v| v.beat >= a && v.beat < e) as usize;
+            }
+            minor += matches!(s.key[0].scale, crate::score::Scale::Minor) as usize;
+            bpm_ok += (150.0..=160.0).contains(&s.tempo[0].bpm) as usize;
+            // サビの後のシンセリフとその進行 (度数と変化記号だけ。転回形・オクターブは見ない)
+            let mut bars: Vec<Vec<(i32, i32)>> = vec![vec![]; s.bars as usize + 2];
+            for c in &s.chords {
+                for (i, b) in c.prog.0.iter().enumerate() {
+                    if let Some(x) = bars.get_mut(c.at as usize + i) {
+                        *x = b.iter().map(|c| (c.degree as i32, c.acc as i32)).collect();
+                    }
+                }
+            }
+            // 1 回目のサビ (2 回目の後はブリッジ・落ちサビに進む曲がある)
+            if let Some((i, x)) = secs
+                .iter()
+                .enumerate()
+                .find(|(_, x)| Some(x) == sabi.first())
+                .filter(|_| sabi.len() > 1)
+            {
+                sabi_mid += 1;
+                if let Some(r) = secs.get(i + 1).filter(|r| is_riff(r)) {
+                    riff_after += 1;
+                    let k = (0..8)
+                        .filter(|&j| bars[(x.at + j) as usize] == bars[(r.at + j) as usize])
+                        .count();
+                    same_prog += (k >= 6) as usize;
+                }
+            }
+        }
+        let f = |a: usize, b: usize| a as f64 / b.max(1) as f64;
+        let row = (
+            f(cycles2, n as usize),
+            f(lift, n as usize),
+            f(heads, drops),
+            f(riff_after, sabi_mid),
+            f(same_prog, riff_after),
+            f(minor, n as usize),
+            f(bpm_ok, n as usize),
+        );
+        println!(
+            "{g:?}: 歌もの 2 周以上 {:.2}・最後のサビの頭で転調 {:.2}・サビの頭に主旋律 {:.2}・サビの後のリフ {:.2}・リフがサビと同じ進行 {:.2}・短調 {:.2}・150〜160 BPM {:.2}",
+            row.0, row.1, row.2, row.3, row.4, row.5, row.6
+        );
+        rows.push(row);
+    }
+    let (e, others) = (rows[0], &rows[1..]);
+    let mut bad = vec![];
+    // happy-hardcore も歌もの型でサビの頭から主旋律が鳴る (同じ値でよい)。big-room より多い
+    if e.0 < 0.9 || others[1].0 >= e.0 {
+        bad.push("歌もの (B メロ → サビ) の 2 周");
+    }
+    if e.1 < 0.9 || others.iter().any(|o| o.1 >= e.1) {
+        bad.push("最後のサビの転調");
+    }
+    if e.2 < 0.95 || others[1].2 >= e.2 {
+        bad.push("サビの頭の主旋律");
+    }
+    if e.3 < 0.8 || e.4 < 0.7 {
+        bad.push("サビの後のシンセリフとその進行");
+    }
+    if !(0.55..=0.85).contains(&e.5) || e.6 < 1.0 {
+        bad.push("短調の割合・テンポ");
+    }
+    assert!(bad.is_empty(), "{bad:?}: {rows:?}");
+}
