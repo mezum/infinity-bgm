@@ -333,8 +333,8 @@ fn uplifting_source() {
     ];
     let mut sums = vec![];
     // (16 + 16 小節の山の曲, そのうち 17 小節目から打楽器が足される曲, シェイカーも 17 小節目からの曲,
-    //  前半 16 小節の全小節に 16 分のクローズドハット (12 打以上) がある曲)
-    let mut double = (0u32, 0u32, 0u32, 0u32);
+    //  前半 16 小節の全小節に 16 分のクローズドハット (12 打以上) がある曲, 17 小節目からライドが 8 分裏で鳴り前半に無い曲)
+    let mut double = (0u32, 0u32, 0u32, 0u32, 0u32);
     for g in gs {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
@@ -372,6 +372,13 @@ fn uplifting_source() {
                         *hat.entry((v.beat / 4.0) as u32 + 1).or_default() += 1;
                     }
                     double.3 += (a..m).all(|b| hat.get(&b).is_some_and(|&n| n >= 12)) as u32;
+                    let ride = stats::expand_hits(&s, "ride");
+                    let off = ride.iter().all(|v| (v.beat.fract() - 0.5).abs() < 1e-6);
+                    double.4 += (off
+                        && bars("ride", a, m).is_empty()
+                        && bars("ride", m, e).contains(&m)
+                        && bars("ride", m, e).len() as u32 * 4 >= (e - m) * 3)
+                        as u32;
                 }
             }
             for (a, b) in [
@@ -439,15 +446,18 @@ fn uplifting_source() {
             (136.0..=140.0).contains(&up.bpm) && up.major <= 0.4,
         ),
         // 山は 16 + 16 小節が 7 割以上 (ユーザーの仕様。割合は憶測)、どれも前半 16 小節は 16 分のクローズドハットで押し、
-        // 17 小節目からパーカッション・シェイカーが足される (13 章)
+        // 17 小節目から主軸のライド (8 分裏) とパーカッション・シェイカーが足される (13 章)
         (
             "16 + 16 小節の山",
-            double.0 * 10 >= n as u32 * 7 && double.1 == double.0 && double.3 == double.0,
+            double.0 * 10 >= n as u32 * 7
+                && double.1 == double.0
+                && double.3 == double.0
+                && double.4 == double.0,
         ),
     ];
     println!(
-        "16 + 16 小節の山 {}/{n} 曲、17 小節目から打楽器 {} (シェイカーも 17 小節目から {})、前半に 16 分のハット {}",
-        double.0, double.1, double.2, double.3
+        "16 + 16 小節の山 {}/{n} 曲、17 小節目から打楽器 {} (シェイカーも 17 小節目から {})、前半に 16 分のハット {}、17 小節目からライド {}",
+        double.0, double.1, double.2, double.3, double.4
     );
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {sums:?}");

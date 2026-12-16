@@ -244,13 +244,18 @@ fn psy_metrics(s: &crate::score::Score) -> PsySrc {
                 .len() as f64;
             r.seq_loop += super::tech_house::loop_len(&ev, a, x.bars);
             let a8 = x.at + 8;
-            if x.bars > 8 && hats[1..].iter().all(|h| !(x.at..a8).any(|b| h.contains(&b))) {
+            if x.bars > 8
+                && hats[1..]
+                    .iter()
+                    .all(|h| !(x.at..a8).any(|b| h.contains(&b)))
+            {
                 r.bare_drums += 1.0;
                 r.bare_cue += (snare.contains(&(a8 - 1))
                     && hats[1].contains(&a8)
                     && hats[2].contains(&a8)) as u32 as f64;
                 let vol = |b| param_vals(s, "hat", "volume", b, b + 1);
-                let soft = matches!((&vol(x.at)[..], &vol(a8)[..]), (&[lo], &[hi]) if lo < hi * 0.75);
+                let soft =
+                    matches!((&vol(x.at)[..], &vol(a8)[..]), (&[lo], &[hi]) if lo < hi * 0.75);
                 r.bare_hat += ((x.at..a8).all(|b| hats[0].contains(&b)) && soft) as u32 as f64;
             }
         } else if x.kind == SectionKind::Break {
