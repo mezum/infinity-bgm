@@ -55,6 +55,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             arc: 0.8,
             gap_fill: 0.9,
         },
+        stair: 0.85,
+        climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
@@ -337,7 +339,13 @@ static PROG: Style = Style {
     pickup_unit: 1,
     pickup_lens: &[(2, 0.4), (4, 0.4), (6, 0.2)],
     pickup_mid: 0.4,
-    contours: &[Contour::Arch, Contour::Wave, Contour::Rise, Contour::Wave],
+    contours: &[
+        Contour::Arch,
+        Contour::Rise,
+        Contour::Wave,
+        Contour::Descend,
+        Contour::Valley,
+    ],
     climax: (0.5, 0.85),
     forms: &[
         &[Same, Fake, Same, Tail],

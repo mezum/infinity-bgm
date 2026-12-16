@@ -2602,7 +2602,7 @@ pub(crate) fn theme(
         },
         ..*st
     };
-    let stair = (th.stair > 0.0 && sr.chance(th.stair)).then(|| *sr.pick(&[-2, -1, 1, 2]));
+    let stair = (th.stair > 0.0 && sr.chance(th.stair)).then_some(&mut sr);
     let (mut line, base, form) = theme_base(rng, st, h, at, cad, th.qa);
     shape_line(&mut own, st, h, &mut line, at, form, th.line, stair);
     connect(st, h, &mut line);
@@ -2619,7 +2619,7 @@ fn shape_line(
     at: i32,
     form: &[Op],
     l: Line,
-    stair: Option<i32>,
+    stair: Option<&mut Rng>,
 ) {
     let units = form.len() as i32;
     let u = 8 * BAR / units;
@@ -2628,20 +2628,19 @@ fn shape_line(
         ..*st
     };
     let arc = (l.arc > 0.0 && rng.chance(l.arc)).then(|| *rng.weighted(ARCS));
-    // 階段状の反復 (docs/bar_head_contour.md) は 2 小節のモチーフ (4 単位) だけ。大きな向きの代わりに、単位 k を k × 段ずらす
-    let stair = stair.filter(|_| units == 4);
-    if arc.is_some() || stair.is_some() {
+    // 階段状の反復 (docs/bar_head_contour.md) は 2 小節のモチーフ (4 単位) だけ。掛けるときは大きな向きの平行移動の代わりにする
+    // 階段で 1 つでも単位を移したときは、大きな向きの平行移動を掛けない (移せなかった主題はこれまでどおり)
+    let stair = stair
+        .filter(|_| units == 4)
+        .is_some_and(|sr| stair_line(sr, st, h, line, at, form, u));
+    if let Some(a) = arc {
         let x = |k: i32| (k as f64 + 0.5) / units as f64;
         // 各半分 (8 小節) の、最初と最後 (終止) 以外の原型の反復を、向きに沿った高さへ平行移動する
         for half in 0..2 {
             for k in 1..units - 1 {
                 let op = form[k as usize];
-                let off = match (stair, arc) {
-                    (Some(d), _) => k * d,
-                    (None, Some(a)) => (6.0 * (a.height(x(k)) - a.height(x(0)))).round() as i32,
-                    (None, None) => 0,
-                };
-                if off == 0 || !matches!(op, Same | Hook | Fake) {
+                let off = (6.0 * (a.height(x(k)) - a.height(x(0)))).round() as i32;
+                if stair || off == 0 || !matches!(op, Same | Hook | Fake) {
                     continue;
                 }
                 let t0 = at + half * 8 * BAR + k * u;
@@ -2681,9 +2680,7 @@ fn shape_line(
             }
         }
         // 主題の最後は順次の下降で着地する
-        if arc.is_some() {
-            end_dir(h, line, at + 16 * BAR, false, true);
-        }
+        end_dir(h, line, at + 16 * BAR, false, true);
     }
     if l.gap_fill > 0.0 && rng.chance(l.gap_fill) {
         fill_gaps(st, h, line);
@@ -2698,6 +2695,122 @@ fn shape_line(
         limit_runs(st, h, line);
         snap_penta(st, h, line);
     }
+}
+
+/// 階段状の反復 (docs/bar_head_contour.md): 2 小節のモチーフ (`u` = 2 小節) の主題で、原型の 1 小節目の頭から 2 小節目の頭へ
+/// 動く (向き `a`) とき、次の単位の頭が前の小節の頭から逆向きへ戻る (頭の並びが「上・下・上・下」の往復になる) 単位を、
+/// 戻らない高さ (前の小節の頭と同じか、`a` の向きへ先) まで平行移動する。各半分 (8 小節) の 2・3 番目の単位
+/// (最後の単位は終止なので動かさない) のうち、原型の 1 小節目を保つもの (`Same`・`Hook`・`Fake`・`Seq`・`Tail`) が対象。
+/// 移した単位は `Seq` と同じく強拍をコードトーンへ直す。直した後に頭が戻る・主題の音域がスタイルの音域より広がる・音階の上り下りが
+/// 増えるなら移さない。1 つでも移したら true
+fn stair_line(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    line: &mut [Note],
+    at: i32,
+    form: &[Op],
+    u: i32,
+) -> bool {
+    let Some(a) = bar_head(line, at + BAR)
+        .zip(bar_head(line, at))
+        .map(|(b, a)| (b - a).signum())
+        .filter(|&a| a != 0)
+    else {
+        return false;
+    };
+    let mut moved = false;
+    for half in 0..2 {
+        for k in 1..form.len() as i32 - 1 {
+            if !matches!(form[k as usize], Same | Hook | Fake | Seq | Tail) {
+                continue;
+            }
+            let t0 = at + half * 8 * BAR + k * u;
+            let (Some(prev), Some(cur)) = (bar_head(line, t0 - BAR), bar_head(line, t0)) else {
+                continue;
+            };
+            // 戻らないのに要る最小の移動 (a の向き)。移した後の音域は下で確かめる
+            let need = (prev - cur) * a;
+            if need <= 0 {
+                continue;
+            }
+            let idx: Vec<usize> = (0..line.len())
+                .filter(|&i| (t0..t0 + u).contains(&line[i].start) && line[i].role != Role::Pickup)
+                .collect();
+            let v0: Vec<Note> = idx.iter().map(|&i| line[i]).collect();
+            let last = line[..idx.first().copied().unwrap_or(0)]
+                .last()
+                .map(|n| n.step);
+            // シーケンス (`Seq`) と同じく、移してから強拍をコードトーンへ直す。直した後も頭が戻らず、主題の音域を
+            // スタイルの音域 (`lo`〜`hi`) より広げない (広い主題は後の頂点の上げで 2 オクターブを超える) 最小の移動
+            let others = || {
+                line.iter()
+                    .enumerate()
+                    .filter(|(i, n)| !idx.contains(i) && n.role != Role::Pickup)
+                    .map(|(_, n)| n.step)
+            };
+            let (lo, hi) = (others().min(), others().max());
+            let best = (need..=need + 2).find_map(|m| {
+                let mut v = shift(&v0, 0, m * a);
+                refit(rng, st, h, &mut v, last);
+                let (vlo, vhi) = (
+                    v.iter().map(|x| x.step).min(),
+                    v.iter().map(|x| x.step).max(),
+                );
+                let span = vhi.max(hi).zip(vlo.min(lo)).map_or(0, |(x, y)| x - y);
+                // 繋ぎ目で音階の上り下りを増やさない
+                let mut after = line.to_vec();
+                for (&i, x) in idx.iter().zip(&v) {
+                    after[i] = *x;
+                }
+                let ok = bar_head(&v, t0).is_some_and(|c| (c - prev) * a >= 0)
+                    && span <= st.hi - st.lo
+                    && scale_run_len(&after) <= scale_run_len(line)
+                    && v.iter().all(|x| x.step >= st.lo - 3 && x.step <= st.hi + 3);
+                ok.then_some(v)
+            });
+            if let Some(v) = best {
+                for (&i, x) in idx.iter().zip(v) {
+                    line[i] = x;
+                }
+                moved = true;
+            }
+        }
+    }
+    moved
+}
+
+/// 同じ向きの順次 (1 段) が 4 音程以上続く所の音程の数 (音階の上り下り。docs/melody.md 1 章)
+fn scale_run_len(line: &[Note]) -> usize {
+    let (mut all, mut run) = (0, (0, 0));
+    for w in line.windows(2) {
+        let d = w[1].step - w[0].step;
+        run = if d.abs() == 1 && d == run.1 {
+            (run.0 + 1, d)
+        } else if d.abs() == 1 {
+            (1, d)
+        } else {
+            (0, 0)
+        };
+        if run.0 == 4 {
+            all += 4;
+        } else if run.0 > 4 {
+            all += 1;
+        }
+    }
+    all
+}
+
+/// 時刻 `t` の小節頭の音の高さ (段): `t` で鳴っている音 (アウフタクトを除く)、無ければ `t` から 1 小節の中で最初に鳴る音
+fn bar_head(line: &[Note], t: i32) -> Option<i32> {
+    let ns = || line.iter().filter(|n| n.role != Role::Pickup);
+    ns().filter(|n| n.start <= t && n.end() > t)
+        .max_by_key(|n| n.start)
+        .or_else(|| {
+            ns().filter(|n| n.start > t && n.start < t + BAR)
+                .min_by_key(|n| n.start)
+        })
+        .map(|n| n.step)
 }
 
 /// [`theme`] の、線の規則を掛ける前。返り値は (主題 (絶対位置), 原型モチーフ, 反復の構造)

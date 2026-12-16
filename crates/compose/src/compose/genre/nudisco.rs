@@ -63,6 +63,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             arc: 0.8,
             gap_fill: 0.8,
         },
+        climaxes: &[(0.0, 0.45), (0.25, 0.6), (0.5, 0.85)],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
@@ -368,7 +369,13 @@ pub(crate) static DISCO: Style = Style {
     pickup_unit: 2,
     pickup_lens: &[(2, 0.4), (4, 0.4), (6, 0.2)],
     pickup_mid: 0.2,
-    contours: &[Contour::Arch, Contour::Wave, Contour::Rise],
+    contours: &[
+        Contour::Arch,
+        Contour::Rise,
+        Contour::Wave,
+        Contour::Descend,
+        Contour::Valley,
+    ],
     climax: (0.5, 0.85),
     forms: &[
         &[Same, Hook, Same, Tail],

@@ -50,6 +50,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             arc: 0.7,
             gap_fill: 0.8,
         },
+        stair: 0.85,
+        climaxes: &[(0.625, 0.875)],
         ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {
@@ -306,7 +308,13 @@ pub(crate) static FB: Style = Style {
     pickup_unit: 1,
     pickup_lens: &[(2, 0.5), (4, 0.5)],
     pickup_mid: 0.3,
-    contours: &[Contour::Rise, Contour::Rise, Contour::Arch, Contour::Wave],
+    contours: &[
+        Contour::Arch,
+        Contour::Rise,
+        Contour::Wave,
+        Contour::Descend,
+        Contour::Valley,
+    ],
     climax: (0.5, 0.85),
     // 4 小節ごとに対比と句末 (フックの反復だけにしない。リズムの種類を保つ)
     forms: &[

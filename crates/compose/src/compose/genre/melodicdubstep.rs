@@ -55,6 +55,7 @@ pub(super) const DEF: GenreDef = GenreDef {
             arc: 0.8,
             gap_fill: 0.9,
         },
+        stair: 0.85,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

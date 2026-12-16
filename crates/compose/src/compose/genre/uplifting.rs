@@ -50,6 +50,8 @@ pub(super) const DEF: GenreDef = GenreDef {
             arc: 0.9,
             gap_fill: 0.9,
         },
+        stair: 0.85,
+        climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
@@ -492,7 +494,13 @@ pub(crate) static TRANCE: Style = Style {
     pickup_unit: 1,
     pickup_lens: &[(2, 0.3), (4, 0.35), (6, 0.2), (8, 0.1), (12, 0.05)],
     pickup_mid: 0.15,
-    contours: &[Contour::Arch, Contour::Arch, Contour::Rise, Contour::Wave],
+    contours: &[
+        Contour::Arch,
+        Contour::Rise,
+        Contour::Wave,
+        Contour::Descend,
+        Contour::Valley,
+    ],
     climax: (0.5, 0.85),
     forms: &[&[Same, Tail], &[Same, Keep], &[Same, Tail], &[Same, Seq]],
     figures: &[

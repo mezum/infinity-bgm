@@ -8,6 +8,7 @@
 //! - 譜面のダイジェスト (`digest.rs`、`digest/<ジャンル>.txt`) で、変更がどのジャンルのどのパートを変えたかを見る
 
 mod backing;
+mod bar_head;
 mod common;
 mod digest;
 mod expression;
