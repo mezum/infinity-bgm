@@ -805,7 +805,8 @@ fn emo_loop(s: &crate::score::Score) -> bool {
 
 /// ユーザーの仕様 (回答 5 通目。docs/genres/melodic-dubstep.md 2 章) の固定 (30 曲。`--nocapture` で値を出す)。
 /// 1. ドロップの和音: スーパーソー (`wall`) の 4 声以上の和音を白玉 (1 発 4 拍以上) で、ドロップの 9 割以上の小節で
-///    鳴らし続ける。鍵盤のまばらな和音 (`chords`) はドロップに置かない
+///    鳴らし続ける。鍵盤のまばらな和音 (`chords`) はドロップに置かない。壁には大きめのホールを掛け、その後ろでキックと
+///    スネアで強くダッキングする (回答 6)
 /// 2. ブレイクのアルペジオ (`arp`、ピアノかギター風のプラック): 75〜95 % の曲にあり、その曲ではブレイクのある曲のブレイクと、
 ///    どれかのドロップの直前 4 小節で鳴り、ドロップでは鳴らない
 /// 3. 平行長調との間を往復する進行 (vi–IV–I–V の繰り返し) のドロップがある曲が 2 曲以上 (候補に足した。直す前は 0)
@@ -823,6 +824,23 @@ fn melodicdubstep_spec() {
         let s = generate(Genre::MelodicDubstep, seed, &Options::default());
         if synth_name(&s, "wall").as_deref() != Some("Supersaw") {
             bad.push(format!("{seed}: wall が {:?}", synth_name(&s, "wall")));
+        }
+        // 回答 6: 壁に大きめのホール (size 0.75 以上) を掛け、その後ろでキックとスネア (clap) で強く (0.5 以上) ダッキングする
+        {
+            use crate::fx::FxSpec;
+            let fx = &s.tracks.iter().find(|t| t.name == "wall").unwrap().fx;
+            let rev = fx
+                .iter()
+                .position(|f| matches!(f, FxSpec::Reverb(r) if r.size >= 0.75));
+            let duck_after = |src: &str| {
+                fx.iter().enumerate().any(|(i, f)| {
+                    matches!(f, FxSpec::Duck(d) if d.source == src && d.depth >= 0.5)
+                        && rev.is_some_and(|r| r < i)
+                })
+            };
+            if !(duck_after("kick") && duck_after("clap")) {
+                bad.push(format!("{seed}: 壁のホールとダッキング {fx:?}"));
+            }
         }
         let arp = stats::expand(&s, "arp");
         if arp.is_empty() {

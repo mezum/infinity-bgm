@@ -1182,7 +1182,9 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // ドロップの壁 (docs/genres/melodic-dubstep.md 2 章): デチューンしたスーパーソーの和音 (ユニゾン 7。uk-hardcore・
     // future-bass の和音と同じ上限) を白玉で鳴らし続け、キック (1 拍目) とスネア (3 拍目) の深いダッキングでうねらせる。
-    // 主旋律の帯域 (2.5〜3.5 kHz) を空ける。リバーブは足さない (曲の上限 7 本。下のパッドの残響と幅で広げる)。ドロップの間だけの上物なので `bass_lead` のミックスの倍率は掛けない
+    // 主旋律の帯域 (2.5〜3.5 kHz) を空ける。大きめのホール (減衰 2〜3 秒) を掛け、その後ろでキックとスネアで強くダッキングして
+    // 残響ごと拍で引かせる (回答 6。big-room の `stab_hall` と同じ並び。曲の上限 7 本は brk のルームを外して回す)。
+    // ドロップの間だけの上物なので `bass_lead` のミックスの倍率は掛けない
     b.track(
         "wall",
         synth(Preset::Supersaw, |s| {
@@ -1200,8 +1202,17 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 high: -2.0,
                 high_freq: 7000.0
             }),
-            duck("kick", 0.6, 1.5),
-            duck("clap", 0.35, 1.0),
+            // 帰還 0.7 + 0.28 × size: size 0.8 で減衰 2.5〜3 秒ほど [推測。Freeverb のコムの長さからの見積もり]
+            fx!(Reverb {
+                size: 0.8,
+                mix: WALL_HALL,
+                width: 0.7,
+                predelay: 20.0,
+                lowcut: 300.0,
+                highcut: 7000.0
+            }),
+            duck("kick", 0.7, 1.5),
+            duck("clap", 0.5, 1.0),
             fx!(Width { amount: 1.8 }),
         ],
         (Follow::ChordNear, 0),
@@ -1356,14 +1367,8 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2: -5.0,
                 mid2_freq: 5000.0
             }),
-            fx!(Reverb {
-                size: 0.3,
-                damp: 0.6,
-                mix: 0.12,
-                predelay: 8.0,
-                lowcut: 300.0,
-                highcut: 9000.0
-            }),
+            // 小さいルーム (size 0.3・mix 0.12) は外した: 曲のリバーブ 7 本の枠をドロップの壁 (`wall`) のホールに回す
+            // (ユーザーの仕様 2026-12-16 回答 6、docs/genres/melodic-dubstep.md 3 章)
         ],
         none,
     );
@@ -1517,6 +1522,9 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     let ca = if n > 8 { a + half } else { a };
     b.put("chords", k.chords, ca, e - ca);
 }
+
+/// ドロップの壁 (`wall`) のホールの量 (憶測)
+pub(crate) const WALL_HALL: f32 = 0.25;
 
 /// ドロップ: スーパーソーの和音の壁 (`wall`) を白玉で頭から鳴らし続ける (鍵盤のまばらな和音は置かない。
 /// docs/genres/melodic-dubstep.md 2 章)。フェイクドロップ (ドラムだけの型) には置かない。
