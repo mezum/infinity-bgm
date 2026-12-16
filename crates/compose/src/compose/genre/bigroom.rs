@@ -12,9 +12,9 @@ use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::swap_inst;
 use crate::compose::sound::{BELL_LP, adsr, rave_orch, synth, vibrato};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
-use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::score::Score;
+use crate::score::{Follow, Instrument, Placement, Pos};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
@@ -279,7 +279,7 @@ pub(super) const DEF: GenreDef = GenreDef {
         tracks: None,
         rework: None,
         arranged: None,
-        mixed: None,
+        mixed: Some(drop_motif),
         finish: Some(finish),
         verse: None,
         drop: Some(drop),
@@ -306,6 +306,74 @@ pub(super) const DEF: GenreDef = GenreDef {
 fn drop(b: &mut Builder, _p: &Plan, s: &Sec, _cb: Option<u32>) {
     let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
     t.clips.retain(|c| c.param.is_some() || c.at.bar != s.at);
+}
+
+/// ドロップのモチーフの 1 小節 (16 分 16 個)。A は主音とオクターブだけ (同音連打とオクターブ跳躍。和音が動いても
+/// 半音でぶつからない)。B (4 小節目) は `X` (短調系は 7 度、長調系は 5 度。どちらも曲の和音と半音でぶつからない) を通って
+/// 後半を空ける (タメ)。docs/genres.md 3.6、docs/genres/big-room.md 1 章
+const MOTIF_A: &[&str] = &[
+    "1:8 .:16 1:8 .:16 1:8 8:8 .:8 1:8 .:8",
+    "1:8 .:16 8:8 .:16 1:8 8:4 .:4",
+    "1:16 1:16 .:8 8:8 .:16 1:8 .:16 1:8 8:8 .:8",
+];
+const MOTIF_B: &[&str] = &[
+    "1:8 .:16 1:8 .:16 X:8 8:4 .:4",
+    "8:8 .:16 X:8 .:16 1:4 .:4 .:8",
+];
+
+/// ドロップのモチーフ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) の前半 8 小節は、
+/// 主題 (`lead`・ハモリ・`lead2`・主旋律の層 `lead_*`) を外し、曲ごとに選んだ 1 小節のモチーフを A A A B の 4 小節で
+/// 繰り返す (トラック `stab_loop`、主題と同じ big room のリード。共通の旋律の検査の対象外)。主題は後半 8 小節から、
+/// 最後のドロップ (とダブルドロップ) は頭から主題。tech-house・electro-house と同じ規則。乱数は新しい系列 `big-room-motif`
+fn drop_motif(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "big-room-motif");
+    let (a, bb) = (*rng.pick(MOTIF_A), *rng.pick(MOTIF_B));
+    let x = if matches!(p.scale, Major | Lydian) {
+        "5"
+    } else {
+        "7"
+    };
+    let text = format!("{a} | {a} | {a} | {}", bb.replace('X', x));
+    let drops: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .collect();
+    let bare: Vec<(u32, u32)> = drops
+        .windows(2)
+        .filter(|w| w[0].end() != w[1].at)
+        .map(|w| (w[0].at, w[0].at + w[0].bars.min(8)))
+        .collect();
+    if bare.is_empty() {
+        return;
+    }
+    let motif = b.notes("br_motif", &text);
+    for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
+        t.clips.retain(|c| {
+            c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
+    // 主題の芯の音色とチェーンを写す。リバーブは外す (曲のリバーブは 7 本まで)
+    let mut t = b.tracks.iter().find(|t| t.name == "lead").unwrap().clone();
+    t.name = "stab_loop".into();
+    t.clips.clear();
+    t.fx.retain(|f| f.name() != "reverb");
+    b.tracks.push(t);
+    for (a, e) in bare {
+        b.place(
+            "stab_loop",
+            Placement {
+                clip: motif.clone(),
+                at: Pos::bar(a),
+                loops: (e - a) / 4,
+                transpose: 0,
+                octave: p.lead_oct,
+                follow: Follow::None,
+                param: None,
+                ahead: 0.0,
+            },
+        );
+    }
 }
 
 /// 分けたサブベース (共通の `sound::bass` の `sub`。曲の 4 割で足す) の音量の倍率 (`finish`)
