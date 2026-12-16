@@ -661,6 +661,9 @@ const PAD5: &str = "mtpad5";
 /// 残り (イントロ・ブレイク・ビルド・アウトロ) は空虚 5 度にする。ビルドの後半の 16 分のハットは 8 分に (ビルドを
 /// ドロップより薄く保つ。山と谷の差を小さく) (`Hooks::arranged`)
 fn arranged(b: &mut Builder, p: &Plan) {
+    // スウィング (`sound::groove`) と強弱 (`expression`) が掛かるよう、ここで置く
+    odd_loop(b, p);
+    hat_vary(b, p);
     b.notes(PAD5, "[1 5 8]:1");
     let build = |bar: u32| {
         p.secs
@@ -689,6 +692,89 @@ fn arranged(b: &mut Builder, p: &Plan) {
                     && (s.at..s.end()).contains(&c.at.bar)
             })
     });
+}
+
+/// 拍からずれるループ (docs/genres/minimal-techno.md 12 章、ユーザーの回答 3): ドロップ (フェイクを除く) のパーカッションに、
+/// 曲ごとに 3 / 5 / 7 拍の周期で 1 打ずつ弱く (@60) 重ね、周期が小節とずれて回る。4 小節ごとに位相を戻し、4 小節に収まらない
+/// 最後の周期は鳴らさない (4・8 小節の格子とセクションの頭で揃う)。打つのは拍の頭でない 16 分 (キックの間)。主軸のベースと
+/// 主音の 1 小節のループ (`stab_loop`) は変えない。乱数は新しい系列 `minimal-techno-poly`
+fn odd_loop(b: &mut Builder, p: &Plan) {
+    if !b.tracks.iter().any(|t| t.name == "perc") {
+        return;
+    }
+    let mut r = Rng::new(p.seed, "minimal-techno-poly");
+    let n = *r.pick(&[3usize, 5, 7]);
+    let off = *r.pick(&[1usize, 3]);
+    let mut steps = vec!["."; 64];
+    for k in 0..16 / n {
+        steps[off + 4 * n * k] = "x@60";
+    }
+    let text = format!("{}:16 {}", steps[0], steps[1..].join(" "));
+    let clip = b.notes(&format!("{POLY}{n}_{off}"), &text);
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+    {
+        b.put("perc", &clip, s.at, s.bars);
+    }
+}
+
+/// 拍からずれるループの clip の名前の頭 (`mt_poly<周期の拍数>_<16 分のずれ>`)
+const POLY: &str = "mt_poly";
+
+/// ドロップのクローズドハットの弱い音 (ベロシティ 90 未満) だけ、4 小節の中で ±8 % 揺らす (ユーザーの回答 2: 全体のスウィングは
+/// 上げず、一部だけベロシティを微調整)。1 小節の型をそのまま繰り返す配置を、揺らした 4 小節の写し (`<名前>_mt4`) に替える。
+/// タイミングの微調整は音ごとに時刻をずらす下地が無いので見送り。乱数は新しい系列 `minimal-techno-hat`
+fn hat_vary(b: &mut Builder, p: &Plan) {
+    use crate::score::Token;
+    let drop = |bar: u32| {
+        p.secs.iter().any(|s| {
+            s.part == Part::Drop
+                && s.var != crate::compose::form::Var::Fake
+                && (s.at..s.end()).contains(&bar)
+        })
+    };
+    let Some(ti) = b.tracks.iter().position(|t| t.name == "hat") else {
+        return;
+    };
+    let mut r = Rng::new(p.seed, "minimal-techno-hat");
+    for pi in 0..b.tracks[ti].clips.len() {
+        let pl = &b.tracks[ti].clips[pi];
+        let c = &b.clips[&pl.clip];
+        if pl.param.is_some() || !pl.loops.is_multiple_of(4) || !drop(pl.at.bar) || c.pickup != 0.0
+        {
+            continue;
+        }
+        if (c.body_len() - 4.0).abs() > 1e-9 {
+            continue;
+        }
+        let name = format!("{}_mt4", pl.clip);
+        if !b.clips.contains_key(&name) {
+            let mut c = c.clone();
+            let Some(one) = c.notes.take().map(|n| n.0) else {
+                continue;
+            };
+            let mut toks = vec![];
+            for _ in 0..4 {
+                for t in &one {
+                    let mut t = t.clone();
+                    if let Token::Note { vel, .. } = &mut t {
+                        let v = vel.unwrap_or(crate::score::DEFAULT_VEL) as f64;
+                        if v < 90.0 {
+                            *vel = Some((v * (1.0 + 0.08 * (2.0 * r.f() - 1.0))).round() as u8);
+                        }
+                    }
+                    toks.push(t);
+                }
+            }
+            c.notes = Some(crate::score::NoteSeq(toks));
+            b.clips.insert(name.clone(), c);
+        }
+        let pl = &mut b.tracks[ti].clips[pi];
+        pl.clip = name;
+        pl.loops /= 4;
+    }
 }
 
 /// ヴァース: スタブは後半だけ、閉じ気味に (`Hooks::verse`)
