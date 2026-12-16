@@ -270,9 +270,10 @@ fn short_break_miss(s: &crate::score::Score) -> Option<String> {
     let sec = |bars: u32| bars as f64 * 240.0 / s.tempo[0].bpm;
     match l {
         8 if sec(s.bars) >= lim => Some(format!("8 小節で {:.0} 秒", sec(s.bars))),
-        16 | 32 if sec(s.bars - l + 8) < lim => {
-            Some(format!("{l} 小節で 8 小節なら {:.0} 秒", sec(s.bars - l + 8)))
-        }
+        16 | 32 if sec(s.bars - l + 8) < lim => Some(format!(
+            "{l} 小節で 8 小節なら {:.0} 秒",
+            sec(s.bars - l + 8)
+        )),
         _ => None,
     }
 }

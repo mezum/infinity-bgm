@@ -416,7 +416,12 @@ fn spec_count(s: &crate::score::Score) -> Spec {
         // (7-1) 主音 (+5 度) のペダル: その時のキー (転調した区間はその調) の主音・5 度だけ
         for v in &inside {
             let bar = (v.beat / 4.0).floor() as u32 + 1;
-            let k = s.key.iter().rev().find(|k| k.at.bar <= bar).unwrap_or(&s.key[0]);
+            let k = s
+                .key
+                .iter()
+                .rev()
+                .find(|k| k.at.bar <= bar)
+                .unwrap_or(&s.key[0]);
             c.anti_pad_notes += 1;
             c.anti_pad_off += ![0, 7].contains(&(v.midi - k.root.midi).rem_euclid(12)) as u32;
         }
@@ -468,7 +473,12 @@ fn spec_count(s: &crate::score::Score) -> Spec {
     for v in &sub {
         c.sub_notes += 1;
         let bar = (v.beat / 4.0).floor() as u32 + 1;
-        let k = s.key.iter().rev().find(|k| k.at.bar <= bar).unwrap_or(&s.key[0]);
+        let k = s
+            .key
+            .iter()
+            .rev()
+            .find(|k| k.at.bar <= bar)
+            .unwrap_or(&s.key[0]);
         let end = v.beat + v.dur;
         let ok = long.iter().any(|x| {
             let e = (x.at + x.bars - 1) as f64 * 4.0;
@@ -483,8 +493,7 @@ fn spec_count(s: &crate::score::Score) -> Spec {
         c.sub_bad += (!ok || (v.midi - k.root.midi).rem_euclid(12) != 0) as u32;
         c.sub_to_end += long
             .iter()
-            .any(|x| end >= (x.at + x.bars - 1) as f64 * 4.0 - 4.0)
-            as u32;
+            .any(|x| end >= (x.at + x.bars - 1) as f64 * 4.0 - 4.0) as u32;
     }
     c.multi = (chains.len() >= 2) as u32;
     c.anti_song = chains.iter().flatten().any(|&a| a) as u32;
