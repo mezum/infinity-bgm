@@ -93,10 +93,11 @@ pub(crate) fn acid(s: &Score) -> Acid {
     }
 }
 
-/// アシッドテクノの形と決め手 (20 曲、docs/genres/acid-techno.md): 130〜138 BPM、2:00〜5:00、転調しない。主旋律 `lead` は
+/// アシッドテクノの形と決め手 (20 曲、docs/genres/acid-techno.md): 132〜144 BPM、2:00〜5:00、転調しない。主旋律 `lead` は
 /// 303 (`techno_acid`、レゾナンス 0.75 以上) を drive で歪ませ、ステップ型 LFO (`step` → カットオフ・レゾナンス) を掛ける。
 /// 主旋律とドロップの主役の 303 (`acid_main`) の音の 2 割以上にアクセント、カットオフの掃引は 600 Hz 以下から 2 kHz 以上まで。2 本目の 303 (`arp`) はモノ
-/// (glide あり) の 16 分のパターンで、音の 1 割以上がスライド。同じ seed の peaktime より和音 (chords・pad) の発音が少ない (20 曲の平均)
+/// (glide あり) の 16 分のパターンで、音の 1 割以上がスライド。同じ seed の peaktime より和音 (chords・pad) の発音が少ない (20 曲の平均)。
+/// 16 小節以上のドロップがある曲は、主役の 303 の型の差し替えと歪みの量の変化がある
 #[test]
 fn acid_techno_shape() {
     let mut bad = vec![];
@@ -105,7 +106,7 @@ fn acid_techno_shape() {
     for seed in 1..=n {
         let s = generate(Genre::AcidTechno, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
-        if !(130.0..=138.0).contains(&bpm) {
+        if !(132.0..=144.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
         }
         let sec = s.bars as f64 * 240.0 / bpm;
@@ -134,6 +135,23 @@ fn acid_techno_shape() {
         let mono = matches!(&arp.inst, crate::score::Instrument::Synth(p) if p.voices == 1 && p.glide > 0.0);
         if synth_name(&s, "arp").as_deref() != Some("TechnoAcid") || !mono {
             bad.push(format!("{seed}: arp がモノの 303 でない"));
+        }
+        // ユーザーの仕様 3: 16 小節以上のドロップがある曲は、主役の 303 の型の差し替え (`acid_main_var`) と歪みの量の変化がある
+        let long = s
+            .sections
+            .iter()
+            .any(|x| x.kind == SectionKind::Drop && x.bars >= 16);
+        let main = s.tracks.iter().find(|t| t.name == "acid_main").unwrap();
+        let var = main.clips.iter().any(|c| c.clip == "acid_main_var");
+        let drive: std::collections::BTreeSet<u32> = main
+            .clips
+            .iter()
+            .filter(|c| c.param.as_deref() == Some("fx.drive.amount"))
+            .flat_map(|c| &s.clips[&c.clip].env.as_ref().unwrap().0)
+            .map(|&(_, v)| (v * 100.0).round() as u32)
+            .collect();
+        if long && (!var || drive.len() < 2) {
+            bad.push(format!("{seed}: 型の差し替え {var}・歪みの値 {drive:?}"));
         }
         let a = acid(&s);
         if a.accent < 0.2 || a.slide < 0.1 || a.cutoff.0 > 600.0 || a.cutoff.1 < 2000.0 {
@@ -173,8 +191,12 @@ struct Src {
     slide: f64,
     /// ドロップの小節のうち主旋律にハモリ (同時の 2 音目) がある割合
     harm: f64,
-    /// ドロップの小節あたりに鳴る 303 (`techno_acid`) のトラックの数
+    /// ドロップの小節あたりに鳴る 303 (`techno_acid`) のトラックの数、303 が 1 本だけの小節・3 本以上の小節の割合
     n303: f64,
+    one: f64,
+    three: f64,
+    /// ドロップの小節のうち主題 (`lead`) が鳴る割合
+    lead: f64,
     /// ドロップの小節のうち 303 でない上モノ (pad・chords・lead2・keys・vox) が鳴る割合、ベース (`bass`) が鳴る割合
     other: f64,
     bass: f64,
@@ -195,6 +217,7 @@ fn src_metrics(s: &Score) -> Src {
         .collect();
     let bass = bars(&expand_hits(s, "bass"));
     let harm = bars(&expand_harm(s, "lead"));
+    let lead_bars = bars(&expand_hits(s, "lead"));
     let acid: Vec<BTreeSet<u32>> = s
         .tracks
         .iter()
@@ -234,10 +257,13 @@ fn src_metrics(s: &Score) -> Src {
         r.harm += range.clone().filter(|b| harm.contains(b)).count() as f64;
         r.other += range.clone().filter(|b| other.contains(b)).count() as f64;
         r.bass += range.clone().filter(|b| bass.contains(b)).count() as f64;
-        r.n303 += range
-            .clone()
-            .map(|b| acid.iter().filter(|t| t.contains(&b)).count())
-            .sum::<usize>() as f64;
+        for b in range.clone() {
+            let k = acid.iter().filter(|t| t.contains(&b)).count();
+            r.n303 += k as f64;
+            r.one += (k == 1) as u32 as f64;
+            r.three += (k >= 3) as u32 as f64;
+            r.lead += lead_bars.contains(&b) as u32 as f64;
+        }
         for c in lt.clips.iter().filter(|c| {
             c.param.is_none()
                 && !stats::is_harm(&c.clip)
@@ -263,22 +289,34 @@ fn src_metrics(s: &Score) -> Src {
                 .iter()
                 .map(|v| (((v.beat - a) * 4.0).round() as i64, v.midi))
                 .collect();
-            let len = x.bars as i64 * 16;
-            let p = [1, 2, 4, 8]
-                .into_iter()
-                .filter(|&p| (p as u32) < x.bars)
-                .find(|&p| {
-                    let d = p * 16;
-                    set.iter()
-                        .filter(|v| v.0 + d < len)
-                        .all(|v| set.contains(&(v.0 + d, v.1)))
-                        && set
-                            .iter()
-                            .filter(|v| v.0 >= d)
-                            .all(|v| set.contains(&(v.0 - d, v.1)))
-                })
-                .unwrap_or(x.bars as i64);
-            r.drop_loop += p as f64;
+            // 8 小節ごとの区切りの中で探す (型を 8 小節ごとに差し替えるので。ユーザーの仕様 3)
+            let blocks = x.bars.div_ceil(8) as i64;
+            let mut sum = 0.0;
+            for k in 0..blocks {
+                let (lo, hi) = (k * 128, ((k + 1) * 128).min(x.bars as i64 * 16));
+                let len = hi - lo;
+                let set: BTreeSet<(i64, i32)> = set
+                    .iter()
+                    .filter(|v| (lo..hi).contains(&v.0))
+                    .map(|v| (v.0 - lo, v.1))
+                    .collect();
+                let p = [1, 2, 4]
+                    .into_iter()
+                    .filter(|&p| p * 16 < len)
+                    .find(|&p| {
+                        let d = p * 16;
+                        set.iter()
+                            .filter(|v| v.0 + d < len)
+                            .all(|v| set.contains(&(v.0 + d, v.1)))
+                            && set
+                                .iter()
+                                .filter(|v| v.0 >= d)
+                                .all(|v| set.contains(&(v.0 - d, v.1)))
+                    })
+                    .unwrap_or(len / 16);
+                sum += p as f64;
+            }
+            r.drop_loop += sum / blocks as f64;
         }
     }
     let f = db.max(1) as f64;
@@ -286,6 +324,9 @@ fn src_metrics(s: &Score) -> Src {
         &mut r.drop_npb,
         &mut r.harm,
         &mut r.n303,
+        &mut r.one,
+        &mut r.three,
+        &mut r.lead,
         &mut r.other,
         &mut r.bass,
     ] {
@@ -298,9 +339,10 @@ fn src_metrics(s: &Score) -> Src {
     r
 }
 
-/// 本場との照合 (30 曲、同じ seed の acid-house・hard-techno・peak-time と同じ指標。docs/genres/acid-techno.md 11 章): ドロップの
-/// 上モノの主役は 4 小節で頭に戻る 303 のパターン (16 分の段・スライドあり) で、ほかの 3 つ (16 小節の主題) の 1/3 以下の繰り返しの
-/// 長さ・伸ばす音 5 % 以下・スライド 1 割以上。主題はドロップの 4 割以上で外す。ドロップに 303 が 2 本以上。`--nocapture` で値と旋法の分布を出す
+/// 本場との照合とユーザーの仕様 (30 曲、同じ seed の acid-house・hard-techno・peak-time と同じ指標。docs/genres/acid-techno.md 11・12・13 章):
+/// ドロップの上モノの主役は 4 小節で頭に戻る 303 のパターン (16 分の段・スライドあり。8 小節ごとに型を差し替える) で、伸ばす音 5 % 以下・
+/// スライド 1 割以上。主題は最後のドロップの最後の 8 小節だけ。303 は 1〜2 本が中心で 3 本は一部。ドロップの 303 でない上モノ・ベースは一部。
+/// `--nocapture` で値と旋法の分布を出す
 #[test]
 fn acid_techno_source() {
     let n = 30;
@@ -328,6 +370,9 @@ fn acid_techno_source() {
                 (&mut m.slide, x.slide),
                 (&mut m.harm, x.harm),
                 (&mut m.n303, x.n303),
+                (&mut m.one, x.one),
+                (&mut m.three, x.three),
+                (&mut m.lead, x.lead),
                 (&mut m.other, x.other),
                 (&mut m.bass, x.bass),
             ] {
@@ -340,10 +385,11 @@ fn acid_techno_source() {
     let (at, others) = (sums[0], &sums[1..]);
     let all = |f: &dyn Fn(&Src) -> bool| others.iter().all(f);
     let checks = [
-        // 単純な反復 (1 小節の型 + 飾り、か 12 段の型。4 小節で頭に戻る)。ほかは 16 小節の主題で繰り返しが見つからない
+        // 単純な反復 (1 小節の型 + 飾り、か 12・14・15 段の型。4 小節で頭に戻る)。8 小節の区切りごとに型を差し替えるので、区切りの中で見る。
+        // ほかは主題で区切りの中に繰り返しが見つからない
         (
             "ドロップの主役の繰り返し",
-            at.drop_loop <= 4.5 && all(&|o| o.drop_loop >= 3.0 * at.drop_loop),
+            at.drop_loop <= 4.5 && all(&|o| o.drop_loop >= 1.8 * at.drop_loop),
         ),
         // 303 のパターンは 16 分の段 (長い音はスライドで繋ぐだけ)。ほかは主題の伸ばす音が 2 割以上
         (
@@ -355,13 +401,30 @@ fn acid_techno_source() {
             "ドロップの主役のスライド",
             at.slide >= 0.1 && all(&|o| o.slide <= 0.06),
         ),
-        // 主題を最後のドロップまで取っておく (acid-house・peak-time は全部のドロップに主題)
+        // ユーザーの仕様 2・5: 主題 (長い旋律) は最後のドロップの最後の 8 小節だけ (ドロップの小節の 3 割以下。acid-house・peak-time は全部)
         (
-            "主題の無いドロップ",
-            at.no_lead / at.drops >= 0.4 && others[0].no_lead == 0.0 && others[2].no_lead == 0.0,
+            "主題の鳴るドロップの小節",
+            at.lead > 0.0 && at.lead <= 0.3 && others[0].lead == 1.0 && others[2].lead == 1.0,
         ),
-        // 303 を重ねる (ドロップの全小節に 2 本以上。ほかは 1 本以下)
-        ("303 の本数", at.n303 >= 2.0 && all(&|o| o.n303 <= 1.0)),
+        // ユーザーの仕様 5: 303 は 1〜2 本が中心。1 本だけの小節も、3 本の小節 (クライマックスの短い区間) も一部
+        (
+            "303 の本数",
+            (1.2..=2.2).contains(&at.n303)
+                && at.one >= 0.2
+                && at.three > 0.0
+                && at.three <= 0.3
+                && all(&|o| o.n303 <= 1.0 && o.three == 0.0),
+        ),
+        // ユーザーの仕様 2: ドロップの 303 でない上モノは「ほとんど無い〜ときどき」(単発のスタブと最後の 8 小節の重ねだけ)。ほかは全部の小節
+        (
+            "ドロップの 303 でない上モノ",
+            at.other <= 0.35 && all(&|o| o.other >= 0.9),
+        ),
+        // ユーザーの仕様 1: 低域は 303 + キックが基本。サブベースを足す曲は一部 (ほかは全部の小節にベース)
+        (
+            "ドロップのベース",
+            at.bass > 0.0 && at.bass <= 0.5 && all(&|o| o.bass >= 0.9),
+        ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {at:?} / {others:?}");
