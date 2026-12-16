@@ -191,6 +191,13 @@ fn nudisco_source() {
     let mut last_theme = 0;
     let mut cut = (0u32, 0u32);
     let mut intro = [0u32; 3];
+    // イントロの入り方 (`IntroKind`) の数 (200 曲。曲を作らず構成だけ)
+    let mut kinds = std::collections::BTreeMap::<&str, u32>::new();
+    for seed in 1..=200 {
+        let p = plan_for(Genre::NuDisco.def(), seed, &Options::default());
+        *kinds.entry(p.intro.label()).or_default() += 1;
+    }
+    let share = |k: &str| kinds.get(k).copied().unwrap_or(0) as f64 / 200.0;
     for g in [Genre::NuDisco, Genre::DeepHouse, Genre::ProgHouse] {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
@@ -292,9 +299,15 @@ fn nudisco_source() {
             "イントロ無し",
             intro[0] * 10 < n as u32 && intro[1] > 0 && intro[2] > 0,
         ),
+        // イントロの入り方: ドラムとベースから 55 %・フィルタで開く 30 % (12 章。200 曲で ±8 %)
+        (
+            "イントロの入り方",
+            (share("drums first") - 0.55).abs() <= 0.08
+                && (share("filter open") - 0.3).abs() <= 0.08,
+        ),
     ];
     println!(
-        "ドロップの裏拍のカッティング {}/{} 小節、イントロ 0 / 8 / 16 小節 {intro:?}",
+        "ドロップの裏拍のカッティング {}/{} 小節、イントロ 0 / 8 / 16 小節 {intro:?}、入り方 (200 曲) {kinds:?}",
         cut.0, cut.1
     );
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
