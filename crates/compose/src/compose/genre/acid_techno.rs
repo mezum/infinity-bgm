@@ -617,7 +617,8 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         (Follow::None, lo - 1),
     );
 
-    // ドローン / パッド (広がり。暗いローパスをゆっくり揺らす)
+    // ドローン / パッド (広がり。暗いローパスをゆっくり揺らす)。ドロップでは鳴らさない (ユーザーの仕様 2) ので、曲の S/M はほぼこれが作る:
+    // 幅 2.0・音量 0.15 (1.5・0.1 では共通の検査 `stereo_width_and_mono` の S/M が −12.6 dB。docs/genres/acid-techno.md 13.1)
     let (drone_p, drone_g) = *alt.pick(&[
         (Preset::TechnoDrone, 1.0),
         (Preset::TechnoPulseDrone, super::peaktime::PULSE_DRONE_GAIN),
