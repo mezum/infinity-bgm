@@ -332,8 +332,9 @@ fn uplifting_source() {
         Genre::TechHouse,
     ];
     let mut sums = vec![];
-    // (16 + 16 小節の山の曲, そのうち 17 小節目から打楽器が足される曲, シェイカーも 17 小節目からの曲)
-    let mut double = (0u32, 0u32, 0u32);
+    // (16 + 16 小節の山の曲, そのうち 17 小節目から打楽器が足される曲, シェイカーも 17 小節目からの曲,
+    //  前半 16 小節の全小節に 16 分のクローズドハット (12 打以上) がある曲)
+    let mut double = (0u32, 0u32, 0u32, 0u32);
     for g in gs {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
@@ -366,6 +367,11 @@ fn uplifting_source() {
                     let shaker = !bars("shaker", m, e).is_empty();
                     double.1 += (first == 0 && perc && shaker) as u32;
                     double.2 += bars("shaker", m, e).contains(&m) as u32;
+                    let mut hat = std::collections::BTreeMap::<u32, u32>::new();
+                    for v in stats::expand_hits(&s, "hat") {
+                        *hat.entry((v.beat / 4.0) as u32 + 1).or_default() += 1;
+                    }
+                    double.3 += (a..m).all(|b| hat.get(&b).is_some_and(|&n| n >= 12)) as u32;
                 }
             }
             for (a, b) in [
@@ -432,15 +438,16 @@ fn uplifting_source() {
             "テンポと調",
             (136.0..=140.0).contains(&up.bpm) && up.major <= 0.4,
         ),
-        // 山は 16 + 16 小節が 7 割以上 (ユーザーの仕様。割合は憶測)、どれも 17 小節目からパーカッションとシェイカーが足される
+        // 山は 16 + 16 小節が 7 割以上 (ユーザーの仕様。割合は憶測)、どれも前半 16 小節は 16 分のクローズドハットで押し、
+        // 17 小節目からパーカッション・シェイカーが足される (13 章)
         (
             "16 + 16 小節の山",
-            double.0 * 10 >= n as u32 * 7 && double.1 == double.0,
+            double.0 * 10 >= n as u32 * 7 && double.1 == double.0 && double.3 == double.0,
         ),
     ];
     println!(
-        "16 + 16 小節の山 {}/{n} 曲、17 小節目から打楽器 {} (シェイカーも 17 小節目から {})",
-        double.0, double.1, double.2
+        "16 + 16 小節の山 {}/{n} 曲、17 小節目から打楽器 {} (シェイカーも 17 小節目から {})、前半に 16 分のハット {}",
+        double.0, double.1, double.2, double.3
     );
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {sums:?}");
