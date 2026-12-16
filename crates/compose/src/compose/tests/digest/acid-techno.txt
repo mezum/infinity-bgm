@@ -1,6 +1,6 @@
 (head) 654b349f30337e84
 (master) 932c0bd6c454c0be
-acid_main eaf4e1500f20eee2
+acid_main a494e0dd3e129ef4
 arp 9ca9a3dd6c43f865
 bass 8023268fd06cf603
 chime_down a62816db96b68845
@@ -13,7 +13,7 @@ impact 22f84211a891c7de
 keys 2b133b60619cf3a5
 kick 40a8f81775b6aa46
 kick_sc dc44996eed45d66e
-lead 949c9f73ea4b15e6
+lead 68e27a3bfa4d0ef0
 lead2 6947848f8d113360
 ohat fbe47b5dde9f4bb9
 pad f6ddc78a0b78c432

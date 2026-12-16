@@ -93,6 +93,27 @@ pub(crate) fn acid(s: &Score) -> Acid {
     }
 }
 
+/// トラックの `param` のオートメーションの点 (配置の小節, 小節の位置 (1 始まり、小数), 値)。時刻順
+fn auto_points(s: &Score, track: &str, param: &str) -> Vec<(u32, f64, f32)> {
+    let t = s.tracks.iter().find(|t| t.name == track).unwrap();
+    let mut v: Vec<(u32, f64, f32)> = t
+        .clips
+        .iter()
+        .filter(|c| c.param.as_deref() == Some(param))
+        .flat_map(|c| {
+            s.clips[&c.clip]
+                .env
+                .as_ref()
+                .unwrap()
+                .0
+                .iter()
+                .map(move |&(b, x)| (c.at.bar, c.at.bar as f64 + b / 4.0, x))
+        })
+        .collect();
+    v.sort_by(|a, b| a.1.total_cmp(&b.1));
+    v
+}
+
 /// アシッドテクノの形と決め手 (20 曲、docs/genres/acid-techno.md): 132〜144 BPM、2:00〜5:00、転調しない。主旋律 `lead` は
 /// 303 (`techno_acid`、レゾナンス 0.75 以上) を drive で歪ませ、ステップ型 LFO (`step` → カットオフ・レゾナンス) を掛ける。
 /// 主旋律とドロップの主役の 303 (`acid_main`) の音の 2 割以上にアクセント、カットオフの掃引は 600 Hz 以下から 2 kHz 以上まで。2 本目の 303 (`arp`) はモノ
@@ -152,6 +173,46 @@ fn acid_techno_shape() {
             .collect();
         if long && (!var || drive.len() < 2) {
             bad.push(format!("{seed}: 型の差し替え {var}・歪みの値 {drive:?}"));
+        }
+        // ユーザーの仕様 (回答 2 通目の 1): 16 小節以上の最後のドロップは、終わりの 8 小節の前はフィルタを絞り (主題の 303・主役の 303 の
+        // カットオフ 1.5 kHz 以下)、主題を小さく。終わりの 8 小節の頭で一気に開く (2.4 kHz 以上) と主題が元の音量に戻る
+        if let Some(d) = s
+            .sections
+            .iter()
+            .rfind(|x| x.kind == SectionKind::Drop)
+            .filter(|x| x.bars >= 16)
+        {
+            let e8 = d.at + d.bars - 8;
+            for name in ["lead", "acid_main"] {
+                let pts = auto_points(&s, name, "filter.cutoff");
+                let pre = pts
+                    .iter()
+                    .filter(|x| (d.at..e8).contains(&x.0))
+                    .fold(0f32, |m, x| m.max(x.2));
+                let at8 = pts
+                    .iter()
+                    .filter(|x| x.1 == e8 as f64)
+                    .fold(0f32, |m, x| m.max(x.2));
+                if pre > 1500.0 || at8 < 2400.0 {
+                    bad.push(format!(
+                        "{seed}: 最後のドロップの {name} のカットオフ 前 {pre:.0}・終わりの 8 小節の頭 {at8:.0}"
+                    ));
+                }
+            }
+            let vol = auto_points(&s, "lead", "volume");
+            let at = |bar: u32| {
+                vol.iter()
+                    .rfind(|x| x.1 <= bar as f64)
+                    .map(|x| x.2)
+                    .unwrap_or(lead.volume)
+            };
+            if at(d.at) >= at(e8) * 0.8 {
+                bad.push(format!(
+                    "{seed}: 最後のドロップの主題の音量 {:.3} → {:.3}",
+                    at(d.at),
+                    at(e8)
+                ));
+            }
         }
         let a = acid(&s);
         if a.accent < 0.2 || a.slide < 0.1 || a.cutoff.0 > 600.0 || a.cutoff.1 < 2000.0 {
@@ -393,10 +454,13 @@ fn acid_techno_source() {
     let all = |f: &dyn Fn(&Src) -> bool| others.iter().all(f);
     let checks = [
         // 単純な反復 (1 小節の型 + 飾り、か 12・14・15 段の型。4 小節で頭に戻る)。8 小節の区切りごとに型を差し替えるので、区切りの中で見る。
-        // ほかは主題で区切りの中に繰り返しが見つからない
+        // ほかは主題で区切りの中に繰り返しが見つからない (acid-house は回答 2 通目でドロップのリフを後半だけにし、区切りの半分が空なので比べない)
         (
             "ドロップの主役の繰り返し",
-            at.drop_loop <= 4.5 && all(&|o| o.drop_loop >= 1.8 * at.drop_loop),
+            at.drop_loop <= 4.5
+                && others[1..]
+                    .iter()
+                    .all(|o| o.drop_loop >= 1.8 * at.drop_loop),
         ),
         // 303 のパターンは 16 分の段 (長い音はスライドで繋ぐだけ)。ほかは主題の伸ばす音が 2 割以上
         (
@@ -408,10 +472,11 @@ fn acid_techno_source() {
             "ドロップの主役のスライド",
             at.slide >= 0.1 && all(&|o| o.slide <= 0.06),
         ),
-        // ユーザーの仕様 2: 主題 (長い旋律) は最後のドロップだけ (ドロップの小節の 5.5 割以下。acid-house・peak-time は全部)
+        // ユーザーの仕様 2: 主題 (長い旋律) は最後のドロップだけ (ドロップの小節の 5.5 割以下。peak-time は全部。acid-house は自身の
+        // 回答 2 通目でドロップの上モノを減らしたので比べない)
         (
             "主題の鳴るドロップの小節",
-            at.lead > 0.0 && at.lead <= 0.55 && others[0].lead >= 0.99 && others[2].lead >= 0.99,
+            at.lead > 0.0 && at.lead <= 0.55 && others[2].lead >= 0.99,
         ),
         // ユーザーの仕様 5: 303 は 1〜2 本が中心。1 本だけの小節も、3 本の小節 (クライマックスの短い区間) も一部
         (
@@ -422,10 +487,11 @@ fn acid_techno_source() {
                 && at.three <= 0.3
                 && all(&|o| o.n303 <= 1.0 && o.three == 0.0),
         ),
-        // ユーザーの仕様 2: ドロップの 303 でない上モノは「ほとんど無い〜ときどき」(単発のスタブと最後のドロップの終わりの 8 小節の重ねだけ)。ほかは全部の小節
+        // ユーザーの仕様 2: ドロップの 303 でない上モノは「ほとんど無い〜ときどき」(単発のスタブと最後のドロップの終わりの 8 小節の重ねだけ)。
+        // hard-techno・peak-time は全部の小節 (acid-house は自身の回答 2 通目で減らしたので比べない)
         (
             "ドロップの 303 でない上モノ",
-            at.other <= 0.35 && all(&|o| o.other >= 0.9),
+            at.other <= 0.35 && others[1..].iter().all(|o| o.other >= 0.9),
         ),
         // ユーザーの仕様 1: 低域は 303 + キックが基本。サブベースを足す曲は一部 (acid-house・peak-time は全部の小節にベース。hard-techno は
         // 自身の仕様でドロップのベースを減らしたので比べない)

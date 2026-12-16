@@ -278,6 +278,98 @@ const ACID_BASS2: &str = "acid_bass2";
 const DROP_LINE: &str = "bass_acid_drop";
 /// 12 段 (4 つ打ちに対してずれていく型) にする曲の割合 (憶測。出典は「定番の技」とだけ)
 const ODD_STEPS: f64 = 0.3;
+/// 303 のラインをコードに付けて移さず、曲の主音の軸で回す曲の割合 (ユーザーの回答 2 通目の 1。割合は憶測。docs/genres/acid-house.md 13 章)
+const AXIS_SHARE: f64 = 0.5;
+/// 最後でなく、すぐ後にドロップが続かないドロップを「303 + ドラムだけ」にする割合 (回答 2 通目の 2。残りは「ときどき差し込む」。割合は憶測)
+const BARE_SHARE: f64 = 0.5;
+
+/// ドロップの 303 以外の上モノの置き方 (回答 2 通目の 2)
+#[derive(Clone, Copy, PartialEq)]
+enum Mix {
+    /// 303 + ドラムだけ
+    Bare,
+    /// ときどき差し込む: スタブは 4 小節おき (2・4 つ目の 4 小節)、リフ・パッドなどは後半だけ
+    Sparse,
+    /// 最後のドロップ (山): スタブは 4 小節おき、リフ・パッド・重ねは全体 (前のドロップより厚く、主旋律の山を残す)
+    Climax,
+}
+
+/// ドロップ `s` の上モノの置き方。最後のドロップは `Climax`、すぐ後にドロップが続くドロップ (主題の続きが浮かないように) は `Sparse`
+fn mix(p: &Plan, s: &Sec) -> Mix {
+    let next = p.secs.iter().find(|x| x.at == s.end()).map(|x| x.part);
+    let last = p.secs.iter().rfind(|x| x.part == Part::Drop).map(|x| x.at) == Some(s.at);
+    if last {
+        Mix::Climax
+    } else if next != Some(Part::Drop)
+        && Rng::new(p.seed, &format!("acid-house-mix:{}", s.at)).chance(BARE_SHARE)
+    {
+        Mix::Bare
+    } else {
+        Mix::Sparse
+    }
+}
+
+/// `Sparse` のドロップで後半が始まる小節 (4 小節の格子の上)
+fn late(s: &Sec) -> u32 {
+    s.at + (s.bars / 2) / 4 * 4
+}
+
+/// ドロップ (フェイクを除く) の 303 でない上モノ (スタブは `drop` が置く) を、`mix` に合わせて外す (`Hooks::mixed`)。
+/// `Bare` は全部、`Sparse` は前半を外す (ループの配置は後半の頭まで詰める)。`Climax` はスタブだけ
+fn thin_drops(b: &mut Builder, p: &Plan) {
+    let cuts: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .filter_map(|s| match mix(p, s) {
+            Mix::Bare => Some((s.at, s.end())),
+            Mix::Sparse => Some((s.at, late(s))),
+            Mix::Climax => None,
+        })
+        .collect();
+    let clips = &b.clips;
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| ["pad", "pad2", "lead", "lead2", "keys", "vox"].contains(&t.name.as_str()))
+    {
+        t.clips.retain_mut(|c| {
+            if c.param.is_some() {
+                return true;
+            }
+            let Some(&(_, e)) = cuts.iter().find(|&&(a, e)| (a..e).contains(&c.at.bar)) else {
+                return true;
+            };
+            // 小節の長さのループなら、切る区間の終わりまで頭を詰める
+            let body = clips[&c.clip].body_len() / 4.0;
+            if body.fract() != 0.0 || body < 1.0 {
+                return false;
+            }
+            let k = ((e - c.at.bar) as f64 / body).ceil() as u32;
+            if k >= c.loops {
+                return false;
+            }
+            c.at = Pos::bar(c.at.bar + k * body as u32);
+            c.loops -= k;
+            true
+        });
+    }
+}
+
+/// パッド (ストリングス) の音量と幅。ドロップの上モノを減らした (回答 2 通目の 2) ので、曲の広がりはパッドが作る: 0.13・1.6 のままでは
+/// 共通の検査 `stereo_width_and_mono` の S/M が −12.3 dB、0.16・2.0 で −10.9 dB (基準 −10.5。docs/genres/acid-house.md 13 章)
+const PAD_VOL: f32 = 0.18;
+const PAD_WIDTH: f32 = 2.0;
+
+/// 303 の歪み (`drive` の amount, mix) を曲ごとに (回答 2 通目の 5 ではクリーン〜軽いオーバードライブ。上限は acid-techno の 3.0・0.55 より弱い。値は憶測)
+fn drive(seed: u64) -> (f32, f32) {
+    let mut r = Rng::new(seed, "acid-house-drive");
+    let k = r.f() as f32;
+    (
+        ((1.0 + 1.4 * k) * 100.0).round() / 100.0,
+        ((0.05 + 0.3 * k) * 100.0).round() / 100.0,
+    )
+}
 
 /// ドロップの 303 の 4 小節のパターン (16 分 × 64 段、度数は `acid::HOUSE`)。16 段の型: 1 小節の型を 3 回 + 4 小節目の後ろ 4 段だけ
 /// 別の型 (「単純な反復に 1〜2 か所の飾り」)。12 段の型: 12 段を繰り返して 4 小節ごとに頭へ戻る。小節の終わりと型の終わりは
@@ -346,6 +438,23 @@ fn drop_line(b: &mut Builder, p: &Plan) {
         &drop_pattern(&mut Rng::new(p.seed, "acid-house-drop")),
     );
     let (follow, octave) = b.defaults.get("bass").copied().unwrap_or_default();
+    // 主音の軸の曲 (ユーザーの回答 2 通目の 1): 303 のラインを和音に付けて移さず、曲の主音から読む (ドロップ以外のラインも)
+    let axis = Rng::new(p.seed, "acid-house-axis").chance(AXIS_SHARE);
+    let follow = if axis { Follow::None } else { follow };
+    if axis {
+        for c in b
+            .tracks
+            .iter_mut()
+            .filter(|t| t.name == "bass")
+            .flat_map(|t| t.clips.iter_mut())
+            .filter(|c| {
+                c.param.is_none()
+                    && [ACID_BASS, ACID_BASS_LO, ACID_BASS2].contains(&c.clip.as_str())
+            })
+        {
+            c.follow = Follow::None;
+        }
+    }
     let drops: Vec<(u32, u32)> = p
         .secs
         .iter()
@@ -515,8 +624,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid_freq: 250.0
             }),
             fx!(Drive {
-                amount: 1.4,
-                mix: 0.2
+                amount: drive(p.seed).0,
+                mix: drive(p.seed).1
             }),
             fx!(Eq { lp: 6000.0 }),
             sidechain(8.0, 8.0, 1.0, 90.0),
@@ -531,7 +640,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             s.filter.cutoff = 1800.0;
             s.filter.lfo_period = 16.0;
         }),
-        0.13,
+        PAD_VOL,
         0.0,
         vec![
             fx!(Eq {
@@ -552,7 +661,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 highcut: 6000.0
             }),
             duck("kick", 0.45, 0.9),
-            fx!(Width { amount: 1.6 }),
+            fx!(Width { amount: PAD_WIDTH }),
         ],
         (Follow::ChordNear, 0),
     );
@@ -779,15 +888,20 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.put("chords", k.chords, ca, s.end() - ca);
 }
 
-/// ドロップ: スタブはセクションの頭から (`Hooks::drop`)
+/// ドロップ: スタブは `mix` に合わせて (`Bare` は無し、ほかは 4 小節おき。回答 2 通目の 2) (`Hooks::drop`)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
-    b.put("chords", p.kit.chords, s.at, s.bars);
+    if mix(p, s) != Mix::Bare {
+        for a in (s.at + 4..s.end()).step_by(8) {
+            b.put("chords", p.kit.chords, a, 4.min(s.end() - a));
+        }
+    }
 }
 
 /// 303 のセクションごとのカットオフの掃引 (`Hooks::mixed`): ドロップで開き (最後のドロップは大きく)、ビルドで開いていき、
 /// ヴァース・ブレイクは閉じ気味。セットアップ・イントロ・アウトロのカットオフは共通の編曲 (フィルタを開く入り・閉じる
 /// 終わり) のままにして、ステップ型 LFO の深さだけ合わせる
 fn mixed(b: &mut Builder, p: &Plan) {
+    thin_drops(b, p);
     // キット 808 の長い尾を縮める (303 の低域とぶつからない。サイドチェインの検出元も同じ音)
     for t in b
         .tracks

@@ -1,5 +1,6 @@
 //! 強弱とフィルタの動き (docs/sound_design.md「強弱とフィルタの動き」) の回帰テストと計測の補助
 
+use super::common::heavy_genres;
 use crate::compose::*;
 use crate::score::{Instrument, Token};
 use crate::synth::{FilterMode, ModDst, ModSrc};
@@ -108,7 +109,7 @@ pub(super) fn vel_cutoff(s: &Score, track: &str) -> bool {
 #[test]
 fn velocity_has_dynamics() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         for seed in [1, 2] {
             let s = generate(g, seed, &Options::default());
             let mut n = 0;
@@ -145,7 +146,7 @@ fn velocity_has_dynamics() {
 #[test]
 fn filter_moves_in_songs() {
     let mut bad = vec![];
-    for g in GENRES {
+    for g in heavy_genres() {
         // J-core は音程のあるパートの主役が fm4 (フィルタが無く、明るさは変調の包絡とベロシティで動く)
         if matches!(g, Genre::Chiptune | Genre::Synthwave | Genre::JCore) {
             continue;

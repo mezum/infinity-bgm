@@ -2671,17 +2671,38 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
         };
         let phrases = (s.bars / 8).max(1) as i32;
         // アシッドのベース (`bass_acid`) は根音の半音下 (7 度) を通るので、そのセクションでは根音を重ねない
-        let acid = b
+        let acid_pls: Vec<&Placement> = b
             .tracks
             .iter()
             .filter(|t| t.name == "bass")
             .flat_map(|t| &t.clips)
-            .any(|pl| {
+            .filter(|pl| {
                 pl.param.is_none()
                     && pl.clip.starts_with("bass_acid")
                     && pl.at.bar < s.end()
                     && pl.at.bar + pl.loops > s.at
-            });
+            })
+            .collect();
+        let acid = !acid_pls.is_empty();
+        // そのうち和音に付いて移らない (`follow: none`。曲の主音の軸で回す) ラインの音のピッチクラス (主音基準)。
+        // 和音が動いても鳴り続けるので、ハモリはこれと半音でぶつからない音にする (acid-house。docs/genres/acid-house.md 13 章)
+        let axis_pcs: Vec<i32> = acid_pls
+            .iter()
+            .filter(|pl| pl.follow == Follow::None)
+            .filter_map(|pl| b.clips.get(&pl.clip)?.notes.as_ref())
+            .flat_map(|seq| seq.0.iter())
+            .filter_map(|t| match t {
+                crate::score::Token::Note { pitches, .. } => Some(pitches),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|x| match *x {
+                crate::score::Pitch::Degree { deg, acc, .. } => {
+                    Some((p.scale.semis(deg - 1) + acc).rem_euclid(12))
+                }
+                _ => None,
+            })
+            .collect();
         for ph in 0..phrases {
             if level == 1 && ph + 1 < phrases {
                 continue;
@@ -2726,6 +2747,7 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                     && !near(h.pc(m.start, m.step))
                     && slash_pc(m.start) != Some(hpc)
                     && !(acid && hpc == c.root.rem_euclid(12))
+                    && !axis_pcs.iter().any(|&pc| near(pc))
                     && !(0..12).any(|pc| c.mask >> pc & 1 == 1 && near(pc))
             };
             // t の次の拍の頭 (拍の頭ならその位置。和音の区間を拍に揃える。docs/melody.md 6.14)

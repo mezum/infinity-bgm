@@ -63,6 +63,7 @@ fn acid_house_shape() {
     let mut bad = vec![];
     let n = 20;
     let (mut sum, mut at) = ([0.0; 4], [0.0; 2]);
+    let mut drives: Vec<f32> = vec![];
     for seed in 1..=n {
         let s = generate(Genre::AcidHouse, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
@@ -88,6 +89,12 @@ fn acid_house_shape() {
         };
         if synth_name(&s, "bass").as_deref() != Some("TechnoAcid") || !ok {
             bad.push(format!("{seed}: bass がモノの 303 でない"));
+        }
+        if let Some(d) = bass.fx.iter().find_map(|f| match f {
+            crate::fx::FxSpec::Drive(d) => Some(d.amount),
+            _ => None,
+        }) {
+            drives.push(d);
         }
         let (acc, slide) = articulation(&s);
         let cut = cutoff_range(&s, "bass");
@@ -123,6 +130,13 @@ fn acid_house_shape() {
     if sum[1] < 0.1 {
         bad.push(format!("スライド {:.2}", sum[1]));
     }
+    // ユーザーの回答 2 通目の 5: 歪みの量に曲ごとの幅 (クリーン寄り〜軽いオーバードライブ)。上限は acid-techno (3.0〜) より弱い
+    let lo = drives.iter().copied().fold(f32::MAX, f32::min);
+    let hi = drives.iter().copied().fold(0.0, f32::max);
+    println!("303 の歪み {lo:.2}〜{hi:.2} ({} 曲)", drives.len());
+    if drives.len() < n as usize || lo > 1.3 || hi < 2.0 || hi >= 3.0 {
+        bad.push(format!("303 の歪み {lo:.2}〜{hi:.2}"));
+    }
     if sum[2] < at[0] * 1.5 || sum[3] > at[1] - 12.0 {
         bad.push(format!("acid-techno との差 {sum:?} / {at:?}"));
     }
@@ -150,6 +164,11 @@ struct Src {
     /// ドロップの小節のうち、303 でない上モノ (pad・pad2・chords・lead・lead2・keys・vox) が鳴る割合・主旋律 (`lead`) が鳴る割合
     other: f64,
     lead: f64,
+    /// ドロップのうち、303 でない上モノが 1 小節も鳴らない (303 + ドラムだけ) 割合 / スタブ (`chords`) が全部の小節で鳴る割合
+    bare: f64,
+    full: f64,
+    /// ドロップのうち、303 の配置がコードに付いて移らない (主音の軸。`follow: none`) 割合
+    axis: f64,
 }
 
 fn src_metrics(s: &Score) -> Src {
@@ -167,6 +186,7 @@ fn src_metrics(s: &Score) -> Src {
         .flat_map(|n| bars(&expand_hits(s, n)))
         .collect();
     let lead = bars(&expand_hits(s, "lead"));
+    let stab = bars(&expand_hits(s, "chords"));
     let acid: Vec<BTreeSet<u32>> = s
         .tracks
         .iter()
@@ -196,7 +216,17 @@ fn src_metrics(s: &Score) -> Src {
         nn += inn.len() as f64;
         r.npb += inn.len() as f64;
         r.long += inn.iter().filter(|v| v.dur > 0.51).count() as f64;
-        r.other += range.clone().filter(|b| other.contains(b)).count() as f64;
+        let k = range.clone().filter(|b| other.contains(b)).count();
+        r.other += k as f64;
+        r.bare += (k == 0) as u32 as f64;
+        r.full += range.clone().all(|b| stab.contains(&b)) as u32 as f64;
+        let ps: Vec<_> = track
+            .clips
+            .iter()
+            .filter(|c| c.param.is_none() && range.contains(&c.at.bar))
+            .collect();
+        r.axis += (!ps.is_empty() && ps.iter().all(|c| c.follow == crate::score::Follow::None))
+            as u32 as f64;
         r.lead += range.clone().filter(|b| lead.contains(b)).count() as f64;
         r.n303 += range
             .clone()
@@ -279,6 +309,9 @@ fn src_metrics(s: &Score) -> Src {
     r.cell /= r.drops.max(1.0);
     r.odd /= r.drops.max(1.0);
     r.pcs /= r.drops.max(1.0);
+    r.bare /= r.drops.max(1.0);
+    r.full /= r.drops.max(1.0);
+    r.axis /= r.drops.max(1.0);
     r
 }
 
@@ -315,6 +348,9 @@ fn acid_house_source() {
                 (&mut m.n303, x.n303),
                 (&mut m.other, x.other),
                 (&mut m.lead, x.lead),
+                (&mut m.bare, x.bare),
+                (&mut m.full, x.full),
+                (&mut m.axis, x.axis),
             ] {
                 *a += b / n as f64;
             }
@@ -333,6 +369,13 @@ fn acid_house_source() {
         (
             "acid-techno との区別",
             at.n303 <= 1.0 && techno.n303 >= 1.5 && bpm.1 < tbpm.0,
+        ),
+        // ユーザーの回答 2 通目の 1: 主音の軸で回す曲を混ぜる (半分ほど。ほかは根音に付いて移る)
+        ("主音の軸", (0.3..=0.7).contains(&at.axis)),
+        // 回答 2 通目の 2: 303 + ドラムだけのドロップと、ときどき差し込むドロップが主。スタブが全部の小節で鳴るドロップは無い
+        (
+            "ドロップの 303 以外の音",
+            at.bare >= 0.2 && at.full == 0.0 && at.other <= 0.75,
         ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
