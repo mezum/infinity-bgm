@@ -674,9 +674,10 @@ fn hat_rolls_from(
     }
 }
 
-/// ハットのロールの小節 (`fbr_*`) で、後半の 2 拍に音程を [`ROLL_TUNE`] まで上げ、次の小節の頭で戻す
+/// ハットのロールの小節 (`fbr_*`) で、後半の 2 拍に音程を [`ROLL_TUNE`] まで上げ、小節の終わりで戻す。オートメーションは
+/// 4 小節の格子の頭に 4 小節分のエンベロープ 1 つで置き (ロールの小節だけ上がる)、次の格子の頭で 0 に戻す
 fn roll_tune(b: &mut Builder) {
-    let bars: Vec<u32> = b
+    let bars: std::collections::BTreeSet<u32> = b
         .tracks
         .iter()
         .filter(|t| t.name == "hat")
@@ -684,10 +685,24 @@ fn roll_tune(b: &mut Builder) {
         .filter(|c| c.param.is_none() && c.clip.starts_with("fbr_"))
         .flat_map(|c| c.at.bar..c.at.bar + c.loops.max(1))
         .collect();
-    let up = b.env("fb_roll_tune", &format!("0=0 2=0 4={ROLL_TUNE}"), false);
-    for bar in bars {
-        b.auto("hat", &up, bar, "tune");
-        b.hold("hat", "tune", bar + 1, 0.0);
+    let blocks: std::collections::BTreeSet<u32> =
+        bars.iter().map(|x| (x - 1) / 4 * 4 + 1).collect();
+    for &g in &blocks {
+        let mut pts = vec!["0=0".to_string()];
+        let mut name = "fb_roll_tune".to_string();
+        for k in 0..4 {
+            if bars.contains(&(g + k)) {
+                let a = k * 4;
+                pts.push(format!("{}=0 {}={ROLL_TUNE} {}=0", a + 2, a + 4, a + 4));
+                name.push_str(&format!("_{k}"));
+            }
+        }
+        pts.push("16=0".into());
+        let c = b.env(&name, &pts.join(" "), false);
+        b.auto("hat", &c, g, "tune");
+        if !blocks.contains(&(g + 4)) {
+            b.hold("hat", "tune", g + 4, 0.0);
+        }
     }
 }
 
@@ -1035,6 +1050,7 @@ fn melody_tops(s: &mut crate::score::Score, p: &Plan) {
         };
         let (b0, b1) = ((bar - 1) as f64 * 4.0, bar as f64 * 4.0);
         let (root, scale) = key(bar);
+        let mut ant = Rng::new(p.seed, &format!("{}-ant{bar}", p.genre.rng_name()));
         // ドロップの頭の小節は、最初の発音を sus4 で鳴らし、2 つ目の発音で長三和音に落ち着かせる (解決の音を少し遅らせる。15 章)
         let mut sus = drops.iter().any(|&(a, _)| a == bar)
             && Rng::new(p.seed, &format!("{}-sus{bar}", p.genre.rng_name())).chance(SUS_HEAD);
@@ -1057,7 +1073,23 @@ fn melody_tops(s: &mut crate::score::Score, p: &Plan) {
                             .map(|e| e.beat)
                             .filter(|&b| b >= t + MIN_SEG - eps && b <= t + dur - MIN_SEG + eps),
                     );
+                    // 先取り (15 章): 和音の変わり目で終わる 1 拍以上の音は、確率で変わり目の半拍前で打ち直す (次の和音で積む)
+                    let change = roots.iter().position(|c| c.0 > t + eps).filter(|&i| {
+                        i > 0 && (roots[i].1, &roots[i].2) != (roots[i - 1].1, &roots[i - 1].2)
+                    });
+                    if let Some(i) = change
+                        && (roots[i].0 - t - dur).abs() < eps
+                        && *dur >= 1.0 - eps
+                        && drops
+                            .iter()
+                            .any(|&(_, e)| roots[i].0 < (e - 1) as f64 * 4.0 - eps)
+                        && ant.chance(ANTICIPATE)
+                    {
+                        cuts.push(t + dur - 0.5);
+                    }
                     cuts.push(t + dur);
+                    cuts.sort_by(f64::total_cmp);
+                    cuts.dedup_by(|a, b| (*a - *b).abs() < eps);
                     for w in cuts.windows(2) {
                         let u = w[0];
                         let m = mel
@@ -1072,10 +1104,24 @@ fn melody_tops(s: &mut crate::score::Score, p: &Plan) {
                             ok = false;
                             break;
                         };
-                        let Some(&(_, cr, ref tones)) = roots.iter().rfind(|c| c.0 <= t + eps)
-                        else {
+                        let Some(i) = roots.iter().rposition(|c| c.0 <= u + eps) else {
                             ok = false;
                             break;
+                        };
+                        // 先取り (15 章): 和音の変わり目の 16 分〜半拍前に始まって変わり目までに終わる発音は、次の和音で積む
+                        let ahead = roots.get(i + 1).is_some_and(|n| {
+                            (n.1, &n.2) != (roots[i].1, &roots[i].2)
+                                && (0.25 - eps..=0.5 + eps).contains(&(n.0 - u))
+                                && w[1] <= n.0 + eps
+                                && drops.iter().any(|&(_, e)| n.0 < (e - 1) as f64 * 4.0 - eps)
+                        });
+                        let (_, cr, ref tones) = roots[i + ahead as usize];
+                        let mask = if ahead {
+                            tones
+                                .iter()
+                                .fold(0u16, |a, x| a | 1 << (cr + x).rem_euclid(12))
+                        } else {
+                            mask
                         };
                         // sus4 は長三和音で、上の音・ハモリが 3 度でないときだけ (4 度と半音でぶつからない)
                         let third = (cr + 4).rem_euclid(12);
@@ -1147,6 +1193,9 @@ fn melody_tops(s: &mut crate::score::Score, p: &Plan) {
     s.clips
         .retain(|name, _| !name.starts_with("fb_c") || used.contains(name));
 }
+
+/// 和音の変わり目で終わる長い音を、変わり目の半拍前で打ち直して次の和音を先に鳴らす確率 (15 章)
+const ANTICIPATE: f64 = 0.5;
 
 /// ドロップの頭の小節の最初の発音を sus4 にする確率 (長三和音のときだけ。15 章)
 const SUS_HEAD: f64 = 0.7;

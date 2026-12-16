@@ -1023,7 +1023,8 @@ struct Spec2 {
     roll_up: usize,
     roll_slope: f64,
     roll64: usize,
-    /// ロールの小節のうち、ハットの音程 (`tune`) を動かす小節
+    /// ロールの型 (`fbr_*`) の小節と、そのうちハットの音程 (`tune`) を動かす小節
+    fbr_bars: usize,
     roll_tune: usize,
     /// 和音のうねりの型 (ステップ型 LFO の段の値) を切り替える小節の数の合計と曲数、切り替えのある曲
     lfo: (usize, usize, usize),
@@ -1167,12 +1168,24 @@ impl Spec2 {
                 }
                 runs.retain(|r| r.len() >= 3);
                 let bar = x.at + b;
-                self.roll_tune += (!runs.is_empty()
-                    && s.tracks.iter().filter(|t| t.name == "hat").any(|t| {
+                let hat_t = s.tracks.iter().filter(|t| t.name == "hat");
+                let fbr = hat_t.clone().any(|t| {
+                    t.clips.iter().any(|c| {
+                        c.param.is_none()
+                            && c.clip.starts_with("fbr_")
+                            && (c.at.bar..c.at.bar + c.loops.max(1)).contains(&bar)
+                    })
+                });
+                self.fbr_bars += fbr as usize;
+                self.roll_tune += (fbr
+                    && hat_t.clone().any(|t| {
                         t.clips.iter().any(|c| {
                             c.param.as_deref() == Some("tune")
-                                && c.at.bar == bar
-                                && c.clip != "hold_0"
+                                && (c.at.bar..c.at.bar + 4).contains(&bar)
+                                && c.clip
+                                    .split('_')
+                                    .skip(3)
+                                    .any(|k| k == (bar - c.at.bar).to_string())
                         })
                     })) as usize;
                 self.roll_bars += !runs.is_empty() as usize;
@@ -1239,7 +1252,7 @@ impl Spec2 {
              ドロップの頭の sus4 → 解決 {}/{}、ドロップの前の和音 {:?}、ドロップの頭の和音 {:?}、頭からの遅れ ベース {:.2} 拍 / 和音 {:.2} 拍\n\
              スケール {:?}\n\
              キック 10 番目 {:.2} / 14 番目 {:.2}\n\
-             ハット: ロールのある小節 {:.2}、4 拍目にかかる {:.2}、64 分 {:.2}、ロール {} 個のうち上がる {:.2}、1 打の増分 {:.1}、音程を動かす小節 {:.2}\n\
+             ハット: ロールのある小節 {:.2}、4 拍目にかかる {:.2}、64 分 {:.2}、ロール {} 個のうち上がる {:.2}、1 打の増分 {:.1}、ロールの型の小節のうち音程を動かす {:.2}\n\
              うねりの型の切り替え 1 曲 {:.2} 回、切り替えのある曲 {}/{}\n\
              先取り {}/{} ({:.2})",
             pct(&self.kinds[0]),
@@ -1270,7 +1283,7 @@ impl Spec2 {
             self.rolls,
             self.roll_up as f64 / self.rolls.max(1) as f64,
             self.roll_slope / self.rolls.max(1) as f64,
-            self.roll_tune as f64 / hb,
+            self.roll_tune as f64 / self.fbr_bars.max(1) as f64,
             self.lfo.0 as f64 / self.lfo.1.max(1) as f64,
             self.lfo.2,
             self.lfo.1,
@@ -1401,7 +1414,8 @@ fn future_bass_spec() {
             && y.roll_up * 10 >= y.rolls * 9,
         "ハットのロール (小節の終わり・64 分・だんだん強く)",
     );
-    want(y.roll_tune * 2 >= y.roll_bars, "ロールのハットの音程");
+    want(y.roll_tune * 10 >= y.fbr_bars * 9, "ロールのハットの音程");
     want(y.lfo.2 * 10 >= y.lfo.1 * 9, "うねりの周期の切り替え");
+    want(y.antic * 4 >= y.changes, "先取り");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
