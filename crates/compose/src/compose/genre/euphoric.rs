@@ -350,9 +350,16 @@ fn anti_drone(b: &mut Builder, p: &Plan, anti: &[(u32, u32)]) {
             continue;
         };
         t.clips.retain(|c| {
-            !matches!(c.param.as_deref(), Some("filter.cutoff" | "fx.width.amount")) || !inside(c.at.bar)
+            !matches!(
+                c.param.as_deref(),
+                Some("filter.cutoff" | "fx.width.amount")
+            ) || !inside(c.at.bar)
         });
-        for c in t.clips.iter_mut().filter(|c| c.param.is_none() && inside(c.at.bar)) {
+        for c in t
+            .clips
+            .iter_mut()
+            .filter(|c| c.param.is_none() && inside(c.at.bar))
+        {
             c.clip = clip.clone();
             c.follow = Follow::Root;
         }
@@ -382,7 +389,11 @@ fn anti_drone(b: &mut Builder, p: &Plan, anti: &[(u32, u32)]) {
                     .clips
                     .iter()
                     .filter(|c| c.param.as_deref() == Some(param) && c.at.bar < a)
-                    .max_by(|x, y| x.at.bar.cmp(&y.at.bar).then(x.at.beat.total_cmp(&y.at.beat)))
+                    .max_by(|x, y| {
+                        x.at.bar
+                            .cmp(&y.at.bar)
+                            .then(x.at.beat.total_cmp(&y.at.beat))
+                    })
                     .and_then(|c| b.clips[&c.clip].env.as_ref()?.0.last().map(|x| x.1))
                     .or(base);
                 let next = t
@@ -404,7 +415,12 @@ fn anti_drone(b: &mut Builder, p: &Plan, anti: &[(u32, u32)]) {
 /// リバースベースはイントロ・ミッドイントロ・アウトロだけ。docs/genres/euphoric.md 12 章)
 fn finish(s: &mut Score, p: &Plan) {
     let mut drops = real_drops(p);
-    drops.extend(p.secs.iter().filter(|s| s.part == Part::Build).map(|s| (s.at, s.end())));
+    drops.extend(
+        p.secs
+            .iter()
+            .filter(|s| s.part == Part::Build)
+            .map(|s| (s.at, s.end())),
+    );
     if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "bass") {
         t.clips.retain(|c| {
             c.param.is_some() || !drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))

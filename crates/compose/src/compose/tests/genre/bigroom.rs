@@ -323,7 +323,8 @@ fn bigroom_spec() {
                 let mix = env("fx.reverb.mix", w[0].at, w[1].at);
                 let big = size.iter().any(|&v| v >= 0.85);
                 let cut = env("fx.reverb.size", bar, bar + 1).contains(&0.0);
-                let swell = mix.len() >= 2 && mix.last() > mix.first() && mix.iter().any(|&v| v >= 0.5);
+                let swell =
+                    mix.len() >= 2 && mix.last() > mix.first() && mix.iter().any(|&v| v >= 0.5);
                 if has_rv && big && cut && swell {
                     vox_deep += 1;
                 } else {
@@ -393,9 +394,13 @@ fn bigroom_spec() {
     if vox_edges == 0 {
         bad.push("vox の鳴るビルドが無い".into());
     }
-    println!("フリギアの曲のモチーフの小節 {phr_bars}、うち「根音 → ♭2 → 根音」のある小節 {phr_turns}");
+    println!(
+        "フリギアの曲のモチーフの小節 {phr_bars}、うち「根音 → ♭2 → 根音」のある小節 {phr_turns}"
+    );
     if phr_turns < phr_bars || phr_bars == 0 {
-        bad.push(format!("フリギアのモチーフの ♭2 {phr_turns} / {phr_bars} 小節"));
+        bad.push(format!(
+            "フリギアのモチーフの ♭2 {phr_turns} / {phr_bars} 小節"
+        ));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

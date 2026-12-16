@@ -393,9 +393,14 @@ fn spec_count(s: &crate::score::Score) -> Spec {
         }
     }
     // (6-1) アンチクライマックスのパッド
-    let pads: Vec<crate::compose::stats::Ev> =
-        expand(s, "pad").into_iter().chain(expand(s, "pad2")).collect();
-    for x in drops.iter().filter(|x| notes_in(&lead, x) as f64 / x.bars as f64 <= 0.5) {
+    let pads: Vec<crate::compose::stats::Ev> = expand(s, "pad")
+        .into_iter()
+        .chain(expand(s, "pad2"))
+        .collect();
+    for x in drops
+        .iter()
+        .filter(|x| notes_in(&lead, x) as f64 / x.bars as f64 <= 0.5)
+    {
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
         let inside: Vec<_> = pads.iter().filter(|v| v.beat >= a && v.beat < e).collect();
         c.anti_pad += inside
@@ -404,10 +409,16 @@ fn spec_count(s: &crate::score::Score) -> Spec {
             .collect::<std::collections::BTreeSet<_>>()
             .len() as u32;
         // パッドの配置の度数 (follow: root 以外は和音の積みとして 3 度扱い)
-        for t in s.tracks.iter().filter(|t| t.name == "pad" || t.name == "pad2") {
-            for p in t.clips.iter().filter(|p| {
-                p.param.is_none() && (x.at..x.at + x.bars).contains(&p.at.bar)
-            }) {
+        for t in s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "pad" || t.name == "pad2")
+        {
+            for p in t
+                .clips
+                .iter()
+                .filter(|p| p.param.is_none() && (x.at..x.at + x.bars).contains(&p.at.bar))
+            {
                 let mut degs = std::collections::BTreeSet::new();
                 for tok in &s.clips[&p.clip].notes.as_ref().unwrap().0 {
                     if let crate::score::Token::Note { pitches, .. } = tok {
