@@ -474,7 +474,7 @@ SDK のプリミティブと std の追記だけの決まり)、**WASM 化 = 段
 
 | 段 | 中身 | 大きさ | ほかの担当を止める切れ目 |
 |---|---|---|---|
-| 0 | **作曲だけの検査も `IBGM_GENRES` で絞れるようにする** (今は描画だけ。3.2 の見積りで一番効く)。release の増分ビルドは効果を測ってから (3.1 で未了。sccache と併用できない) | 小 | 不要 |
+| 0 | **作曲だけの検査も `IBGM_GENRES` で絞れるようにする** (済み、5.1。前は描画だけ。3.2 の見積りで一番効く)。release の増分ビルドは効果を測ってから (3.1 で未了。sccache と併用できない) | 小 | 不要 |
 | 1 | 逆向きの参照を切る (1.4 の 3 か所: ユーロビートの定数・`ThemeDef::DEFAULT` の `SYNTHWAVE`・`EURO_SABI_VOL`)。ジャンルどうしの借りの定数 (peak-time の音量の倍率ほか) を共通の音色の表へ。説明文 `genre_blurb` を `GenreDef::blurb` へ | 小 (100〜200 行の移動) | 不要 (触るジャンルのファイルが 10 個ほど。行単位の衝突は小さい) |
 | 2 | 共通の検査が使う内部を `internals` に集める (`pub(crate)` のまま、検査は `internals::*` から引く形に書き換える) | 中 (検査のファイルの `use` の書き換え) | 不要 (検査のファイルだけ) |
 | 3 | **切れ目**: crate を分ける。`crates/compose-std` (今の共通をそのまま `git mv`) / `crates/genres/<id>` × 30 (または 3.2 の推奨の形) / `crates/compose-tests` (全ジャンル共通の検査・ダイジェスト) / 入口 (`ibgm-compose` の名前を入口に残すと、player・アプリの `use` が変わらない)。`pub(crate)` → `pub`、ジャンルのファイルの `use super::…` の書き換え | 大 (ファイルの移動 約 150、`use` の書き換え 全ジャンル) | **要る**: 作業中の枝を全部マージしてから、1 日以内に一気に。移動と `use` の書き換えだけで、中身の変更を混ぜない |
@@ -487,6 +487,41 @@ SDK のプリミティブと std の追記だけの決まり)、**WASM 化 = 段
 
 **最初の 1 段**: 段 0 (作曲だけの検査の絞り込み) と段 1 (逆向きの参照を切る) を同じ担当で。どちらも小さく、出力が変わらず、
 ほかの担当を止めない。段 3 の切れ目の日を統括が決める。
+
+### 5.1 段 0 の結果 (2026-12-16)
+
+[事実] 作曲だけの共通の検査 (tests の structure・melody・harmony・sound・mood・stereo・expression・lead_layers・space_fx・common の
+`moods`) の全ジャンルの `for g in GENRES` を、描画と同じ `common::heavy_genres()` に通した。`IBGM_GENRES` が無いときは今までと同じ
+(全ジャンル、検査の中身・基準は同じ、件数も同じ 176 本、ダイジェストは不変)。絞ったときの扱いは検査ごとに選んだ:
+
+- ジャンルごとの判定だけの検査 (大半) は、対象のジャンルだけを回す
+- ジャンルを合わせた数・割合の判定 (`last_drop_climbs` の 4〜8 割、`dim_and_sus_places` の 85% など 20 か所ほど) は、絞ったとき
+  (`!all_heavy()`) は飛ばす (ジャンルごとの判定は流す)。描画の `gap_keeps_tail_and_fills` と同じ形
+- ジャンルどうしを比べる検査: `bass_pattern_distribution` は絞ったジャンルどうし、`melody_parts_per_genre` は絞ったジャンルと基準の
+  ジャンルだけで比べる。`inversions_smooth_the_bass` のジャンル間の量の並びは飛ばす。決まったジャンルを見る判定 (`sound_chains` の
+  4 ジャンル・`step_lfo_usage` の 6 ジャンル・`harmony_variety_and_clashes` のユーロビートとチップチューン) は対象の外なら飛ばす
+- 絞らずに全部流す: ダイジェスト `score_digest` (ほかのジャンルへの波及を見る)・`title_variety`・`bar_head_contour`・
+  `tail_link_avoids_semitone_clash`・`follows_previous_song`・連続再生・`modulation_*` など (ジャンルをまたぐか、1 秒未満)
+- ジャンル専用のテスト (`tests/genre/<名前>.rs`、71 本) は絞りに関係なく全部流れる (ジャンルのファイルは触っていない)。作業中は
+  `--skip tests::genre::` で外し、自分のジャンルの分を名前で流す (docs/compose_parallel.md 14 章)
+
+[事実] 実測 (`IBGM_TEST_JOBS=8 ... -- --test-threads=8 --skip tests::render`、ビルド済み、`finished in` の秒数):
+
+| 何を | コンテナ (Linux 20 スレッド) | Mac (M4、別の担当が動いていて load 45〜78) |
+|---|---:|---:|
+| 絞らない (176 本) | 265 秒 | 395 秒 |
+| `IBGM_GENRES=trap` (176 本) | 62 秒 | 146 秒 |
+| `IBGM_GENRES=trap` + `--skip tests::genre::` (105 本) | **36 秒** | 134 秒 |
+| `IBGM_GENRES=tech-house,deep-house` (176 本) | 77 秒 | 290 秒 |
+| `IBGM_GENRES=tech-house,deep-house` + `--skip tests::genre::` (105 本) | **32 秒** | 177 秒 |
+
+- コンテナでは見込みどおり、共通の検査は 1〜2 ジャンルで 30〜40 秒 (+ 自分のジャンルの専用のテスト)。Mac の数字は混んでいる時のもので、
+  空いていれば同じ程度の見込み ([推測])
+- 絞っても残る重い検査 (コンテナ、trap、1 本ごと): `title_variety` 20 秒・`score_digest` 17 秒・`bar_head_contour` 16 秒・
+  `euro_sabi_vs_riff` 10 秒。これが下限を決める
+- ジャンル専用のテストは全部で CPU 約 240 秒 (Mac、混んだ時)。重いのは `synthwave_sound`・`melodicdubstep_sound`・`hard_techno_*`・
+  `*_source`。段 4 でジャンルの crate に移せば、絞り込みの外にあるこの分も自然に外れる
+- release の増分ビルドは今回も測っていない (未了のまま)
 
 ## 6. ユーザーに決めてもらう点 (選択式)
 
