@@ -475,7 +475,10 @@ impl Spec {
             // 経過和音 (副属和音など) は数えない)
             let mut roots: Vec<i32> = vec![];
             for b in r.clone() {
-                let Some(c) = seq.iter().find(|c| c.0 == b).or_else(|| seq.iter().rfind(|c| c.0 < b))
+                let Some(c) = seq
+                    .iter()
+                    .find(|c| c.0 == b)
+                    .or_else(|| seq.iter().rfind(|c| c.0 < b))
                 else {
                     continue;
                 };
@@ -569,13 +572,28 @@ fn jcore_spec() {
     );
     let checks = [
         ("スーパーソー + fm4 の主旋律", m.saw_fm == m.songs),
-        ("ブレイクの明るいピアノ 8 割以上", f(m.break_piano, m.breaks) >= 0.8),
+        (
+            "ブレイクの明るいピアノ 8 割以上",
+            f(m.break_piano, m.breaks) >= 0.8,
+        ),
         ("サビのキックにシンコペーションが無い", m.drop_syncop == 0),
-        ("サビの 4 つ打ち 9 割以上", f(m.drop_four, m.drop_bars) >= 0.9),
-        ("サビの前半にブレイクビーツ・ライドが無い", m.early_brk + m.early_ride == 0),
-        ("サビの後半のブレイクビーツの層 8 割以上", f(m.late_brk, m.late) >= 0.8),
+        (
+            "サビの 4 つ打ち 9 割以上",
+            f(m.drop_four, m.drop_bars) >= 0.9,
+        ),
+        (
+            "サビの前半にブレイクビーツ・ライドが無い",
+            m.early_brk + m.early_ride == 0,
+        ),
+        (
+            "サビの後半のブレイクビーツの層 8 割以上",
+            f(m.late_brk, m.late) >= 0.8,
+        ),
         ("サビの後半のライド 9 割以上", f(m.late_ride, m.late) >= 0.9),
-        ("王道・小室・カノン進行のどれかがサビにある曲 7 割以上", f(m.prog_any, m.songs) >= 0.7),
+        (
+            "王道・小室・カノン進行のどれかがサビにある曲 7 割以上",
+            f(m.prog_any, m.songs) >= 0.7,
+        ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}");

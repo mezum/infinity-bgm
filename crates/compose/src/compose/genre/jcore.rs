@@ -987,7 +987,11 @@ fn breakbeat(b: &mut Builder, p: &Plan) {
 
 /// トラックの 1 小節の型 (`keep` が真の clip) の配置から、区間 (`spans`) に掛かる小節を抜く (配置を前後に分ける)
 fn cut(b: &mut Builder, track: &str, spans: &[(u32, u32)], keep: impl Fn(&str) -> bool) {
-    let one = |c: &str| b.clips.get(c).is_some_and(|x| (x.body_len() - 4.0).abs() < 1e-9);
+    let one = |c: &str| {
+        b.clips
+            .get(c)
+            .is_some_and(|x| (x.body_len() - 4.0).abs() < 1e-9)
+    };
     let Some(i) = b.tracks.iter().position(|t| t.name == track) else {
         return;
     };
