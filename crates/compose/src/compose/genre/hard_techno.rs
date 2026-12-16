@@ -570,9 +570,12 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
     // アルペジオ (トランス風の 16 分のシーケンス): 金属的なプラック / FM のプラック / スタブ。左右に振る
     let (arp_p, arp_g) = *alt.pick(&[
-        (Preset::TechnoFmPluck, super::peaktime::FM_PLUCK_GAIN),
+        (Preset::TechnoFmPluck, crate::compose::sound::FM_PLUCK_GAIN),
         (Preset::TechnoPluck, 1.0),
-        (Preset::TechnoPercStab, super::peaktime::PERC_STAB_GAIN),
+        (
+            Preset::TechnoPercStab,
+            crate::compose::sound::PERC_STAB_GAIN,
+        ),
     ]);
     b.track(
         "arp",
@@ -598,7 +601,10 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     // ドローン / パッド (広がり。暗いローパスをゆっくり揺らし、キックでポンプ)
     let (drone_p, drone_g) = *alt.pick(&[
         (Preset::TechnoDrone, 1.0),
-        (Preset::TechnoPulseDrone, super::peaktime::PULSE_DRONE_GAIN),
+        (
+            Preset::TechnoPulseDrone,
+            crate::compose::sound::PULSE_DRONE_GAIN,
+        ),
     ]);
     b.track(
         "pad",
@@ -630,7 +636,10 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     // スタブ (2 小節に 1 発・ドロップの山の 1 発。歪ませた空虚な 4 度)
     let (stab_p, stab_g) = *Rng::new(p.seed, "preset:hard-techno:chords").pick(&[
         (Preset::TechnoStab, 1.0),
-        (Preset::TechnoPercStab, super::peaktime::PERC_STAB_GAIN),
+        (
+            Preset::TechnoPercStab,
+            crate::compose::sound::PERC_STAB_GAIN,
+        ),
     ]);
     b.track(
         "chords",
@@ -657,7 +666,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     // オクターブ上の重ね (最後のドロップ): プラック / FM のプラックを薄く
     let (l2_p, l2_g) = *Rng::new(p.seed, "preset:hard-techno:lead2").pick(&[
         (Preset::TechnoPluck, 1.0),
-        (Preset::TechnoFmPluck, super::peaktime::FM_PLUCK_GAIN),
+        (Preset::TechnoFmPluck, crate::compose::sound::FM_PLUCK_GAIN),
     ]);
     b.track(
         "lead2",

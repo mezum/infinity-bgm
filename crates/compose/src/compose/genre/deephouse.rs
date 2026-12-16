@@ -14,7 +14,7 @@ use super::{
     TransitionDef, Valley, VaryDef, Voice, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{duck, fx, sidechain};
+use crate::compose::sound::{CHORD_STAB_GAIN, STRING_PAD_GAIN, duck, fx, sidechain};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -436,10 +436,6 @@ pub(crate) fn safe_ninths(b: &mut Builder, p: &Plan, prefix: &str) {
 pub(crate) fn master_trim(p: &Plan) -> f32 {
     if p.kit.bass == "bass_tech" { 1.08 } else { 1.0 }
 }
-
-/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
-pub(crate) const STRING_PAD_GAIN: f32 = 0.79;
-pub(crate) const CHORD_STAB_GAIN: f32 = 1.88;
 
 /// ディープハウスの音程のあるパートのトラック
 pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {

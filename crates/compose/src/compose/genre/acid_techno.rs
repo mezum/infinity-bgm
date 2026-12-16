@@ -623,7 +623,10 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     // 幅 2.0・音量 0.15 (1.5・0.1 では共通の検査 `stereo_width_and_mono` の S/M が −12.6 dB。docs/genres/acid-techno.md 13.1)
     let (drone_p, drone_g) = *alt.pick(&[
         (Preset::TechnoDrone, 1.0),
-        (Preset::TechnoPulseDrone, super::peaktime::PULSE_DRONE_GAIN),
+        (
+            Preset::TechnoPulseDrone,
+            crate::compose::sound::PULSE_DRONE_GAIN,
+        ),
     ]);
     b.track(
         "pad",
@@ -655,7 +658,10 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     // スタブ (ドロップの山の 1 発と、展開の直前の変化だけ)
     let (stab_p, stab_g) = *Rng::new(p.seed, "preset:acid-techno:chords").pick(&[
         (Preset::TechnoStab, 1.0),
-        (Preset::TechnoPercStab, super::peaktime::PERC_STAB_GAIN),
+        (
+            Preset::TechnoPercStab,
+            crate::compose::sound::PERC_STAB_GAIN,
+        ),
     ]);
     b.track(
         "chords",
@@ -678,7 +684,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     // オクターブ上の重ね (最後のドロップ): プラック / FM のプラックを薄く
     let (l2_p, l2_g) = *Rng::new(p.seed, "preset:acid-techno:lead2").pick(&[
         (Preset::TechnoPluck, 1.0),
-        (Preset::TechnoFmPluck, super::peaktime::FM_PLUCK_GAIN),
+        (Preset::TechnoFmPluck, crate::compose::sound::FM_PLUCK_GAIN),
     ]);
     b.track(
         "lead2",

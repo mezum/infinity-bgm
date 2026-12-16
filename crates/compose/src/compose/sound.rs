@@ -354,6 +354,38 @@ fn fit_bass(g: &'static GenreDef, pattern: &str, bass: Bass) -> Bass {
 pub(crate) const PSY_ROLL_GAIN: f32 = 1.51;
 pub(crate) const PSY_FM_ARP_GAIN: f32 = 0.55;
 
+// ジャンルが足した音色の音量の倍率 (ほかのジャンルも同じ音色に掛けて借りるので共通の表に置く。全ジャンル共通の
+// 検査 `new_presets_level_matched` が固定する)。genre/ のファイルから移した (docs/compose_split_plan.md 5.2)
+
+// synthwave
+/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
+pub(crate) const SAW_BASS_GAIN: f32 = 1.93;
+pub(crate) const POLY_PAD_GAIN: f32 = 0.98;
+pub(crate) const SQUARE_LEAD_GAIN: f32 = 0.76;
+pub(crate) const POLY_STAB_GAIN: f32 = 1.64;
+
+// deephouse
+/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
+pub(crate) const STRING_PAD_GAIN: f32 = 0.79;
+pub(crate) const CHORD_STAB_GAIN: f32 = 1.88;
+
+// nudisco
+/// 追加の音色の音量の倍率 (同じフレーズのソロの RMS で元の音色に揃える。`new_presets_level_matched`)
+pub(crate) const SYNTH_STAB_GAIN: f32 = 1.41;
+
+// melodicdubstep
+/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
+pub(crate) const BELL_KEYS_GAIN: f32 = 1.06;
+pub(crate) const AIR_PAD_GAIN: f32 = 0.87;
+
+// peaktime
+/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
+pub(crate) const PULSE_DRONE_GAIN: f32 = 0.68;
+pub(crate) const FM_PLUCK_GAIN: f32 = 0.72;
+/// サイの 16 分のアシッド (アルペジオの候補) の倍率
+pub(crate) const PSY_ACID_GAIN: f32 = 0.62;
+pub(crate) const PERC_STAB_GAIN: f32 = 0.6;
+
 pub(crate) fn synth(preset: Option<Preset>, f: impl FnOnce(&mut SynthParams)) -> Instrument {
     let mut p = Preset::base(preset);
     p.preset = preset;

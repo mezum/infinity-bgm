@@ -17,7 +17,7 @@ use super::{
     TransitionDef, Valley, VaryDef, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{duck, fx, sidechain, tail};
+use crate::compose::sound::{SYNTH_STAB_GAIN, duck, fx, sidechain, tail};
 use crate::compose::{Builder, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -456,9 +456,6 @@ pub(crate) fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
         bar += step;
     }
 }
-
-/// 追加の音色の音量の倍率 (同じフレーズのソロの RMS で元の音色に揃える。`new_presets_level_matched`)
-pub(crate) const SYNTH_STAB_GAIN: f32 = 1.41;
 
 /// ニューディスコの音程のあるパートのトラック
 pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {

@@ -463,7 +463,10 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
     // スタブ: 1 音 / 空虚 5 度の短いヒットを付点 8 分のディレイで飛ばして広げる (リバーブは 1 曲 7 本までなので使わない)
     let (stab_p, stab_g) = *Rng::new(p.seed, "preset:minimal-techno:chords").pick(&[
-        (Preset::TechnoPercStab, super::peaktime::PERC_STAB_GAIN),
+        (
+            Preset::TechnoPercStab,
+            crate::compose::sound::PERC_STAB_GAIN,
+        ),
         (Preset::DeepStab, 1.0),
     ]);
     let stab_cut = (900.0 + 500.0 * rng.f()).round() as f32;
@@ -525,7 +528,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 (s.decay, s.sustain, s.release) = (0.14, 0.0, 0.08);
                 s.filter.cutoff = 2600.0;
             }),
-            0.46 * super::peaktime::FM_PLUCK_GAIN,
+            0.46 * crate::compose::sound::FM_PLUCK_GAIN,
         ),
         1 => (
             synth(Preset::TechnoPluck, |s| {
@@ -540,7 +543,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 s.voices = 2;
                 (s.decay, s.sustain, s.release) = (0.15, 0.0, 0.08);
             }),
-            0.46 * super::peaktime::PERC_STAB_GAIN,
+            0.46 * crate::compose::sound::PERC_STAB_GAIN,
         ),
     };
     // ドロップのループ (`stab_loop`、[`drop_loop`]): 主題と同じ音色の 1 小節の短いループ。付点 8 分のディレイで飛ばし (ループの

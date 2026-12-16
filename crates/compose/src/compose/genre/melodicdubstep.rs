@@ -15,7 +15,7 @@ use super::{
     ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{drum, duck, fx, sidechain};
+use crate::compose::sound::{AIR_PAD_GAIN, BELL_KEYS_GAIN, drum, duck, fx, sidechain};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -1010,10 +1010,6 @@ fn steps(b: &mut Builder, segs: &[(f32, f32)]) -> String {
     }
     b.env(&format!("wob_{}", name.join("_")), &text.join(" "), false)
 }
-
-/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
-pub(crate) const BELL_KEYS_GAIN: f32 = 1.06;
-pub(crate) const AIR_PAD_GAIN: f32 = 0.87;
 
 /// ダブステップの音程のあるパートのトラック
 pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {

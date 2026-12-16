@@ -15,7 +15,9 @@ use super::{
 };
 use crate::compose::Part;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{duck, fx, sidechain};
+use crate::compose::sound::{
+    FM_PLUCK_GAIN, PERC_STAB_GAIN, PSY_ACID_GAIN, PULSE_DRONE_GAIN, duck, fx, sidechain,
+};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
@@ -447,13 +449,6 @@ pub(crate) fn level_rumble(s: &mut Score) {
     let v = s.tracks[ri].volume as f64 * 10f64.powf((RUMBLE_RMS - db) / 20.0);
     s.tracks[ri].volume = ((v * 1000.0).round() / 1000.0) as f32;
 }
-
-/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
-pub(crate) const PULSE_DRONE_GAIN: f32 = 0.68;
-pub(crate) const FM_PLUCK_GAIN: f32 = 0.72;
-/// サイの 16 分のアシッド (アルペジオの候補) の倍率
-pub(crate) const PSY_ACID_GAIN: f32 = 0.62;
-pub(crate) const PERC_STAB_GAIN: f32 = 0.6;
 
 /// テクノの音程のあるパートのトラック。`kick_tune` はキックの音程 (ランブルを同じ高さにする)、`ghost` はゴーストキックの有無
 pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {

@@ -372,7 +372,7 @@ fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
 }
 
 /// 追加の音色の音量の倍率 (peaktime.rs と同じ: ソロの RMS を元の音色に揃える)
-const PERC_STAB_GAIN: f32 = super::peaktime::PERC_STAB_GAIN;
+const PERC_STAB_GAIN: f32 = crate::compose::sound::PERC_STAB_GAIN;
 
 /// テックハウスの音程のあるパートのトラック
 pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
@@ -584,7 +584,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // オクターブ上の重ね (最後のドロップ): 明るいプラック / FM のプラックを薄く (候補の乱数は専用の系列)
     let (l2_p, l2_g) = *Rng::new(p.seed, "preset:tech-house:lead2").pick(&[
         (Preset::TechnoPluck, 1.0),
-        (Preset::TechnoFmPluck, super::peaktime::FM_PLUCK_GAIN),
+        (Preset::TechnoFmPluck, crate::compose::sound::FM_PLUCK_GAIN),
     ]);
     b.track(
         "lead2",

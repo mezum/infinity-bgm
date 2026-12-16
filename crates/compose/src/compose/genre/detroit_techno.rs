@@ -461,7 +461,10 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
     // 温かいストリングスのパッド (9 度を足した和音が主。キックで軽くうねらせる)
     let (pad_p, pad_g) = *alt.pick(&[
-        (Preset::DeepStringPad, super::deephouse::STRING_PAD_GAIN),
+        (
+            Preset::DeepStringPad,
+            crate::compose::sound::STRING_PAD_GAIN,
+        ),
         (Preset::StringPad, 0.8),
     ]);
     b.track(
@@ -500,7 +503,10 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     // スタブ: 7 度・9 度を積んだシンセストリングス / コードメモリー風の saw。follow: root で同じ積み方のまま平行に動く
     let stab_cut = (900.0 + 500.0 * rng.f()).round() as f32;
     let (stab_p, stab_g) = *Rng::new(p.seed, "preset:detroit-techno:chords").pick(&[
-        (Preset::DeepChordStab, super::deephouse::CHORD_STAB_GAIN),
+        (
+            Preset::DeepChordStab,
+            crate::compose::sound::CHORD_STAB_GAIN,
+        ),
         (Preset::DiscoStrings, 0.9),
     ]);
     b.track(
@@ -527,7 +533,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
     // アルペジオ: FM のプラック (ドロップの後半・ビルド)
     let (arp_p, arp_g) = *alt.pick(&[
-        (Preset::TechnoFmPluck, super::peaktime::FM_PLUCK_GAIN),
+        (Preset::TechnoFmPluck, crate::compose::sound::FM_PLUCK_GAIN),
         (Preset::FmBell, 0.6),
     ]);
     b.track(
@@ -574,7 +580,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 (s.decay, s.release) = (0.28, 0.12);
                 s.filter.cutoff = 3200.0;
             }),
-            0.3 * super::peaktime::FM_PLUCK_GAIN,
+            0.3 * crate::compose::sound::FM_PLUCK_GAIN,
         )
     } else {
         (

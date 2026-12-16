@@ -597,7 +597,10 @@ fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
     // ループのチョップ (主役): 9 度を積んだ和音の短い刻み。ローパス → 質感 → 深いポンプ → 薄いディレイ
     let (stab_p, stab_g) = *alt.pick(&[
-        (Preset::DiscoSynthStab, super::nudisco::SYNTH_STAB_GAIN),
+        (
+            Preset::DiscoSynthStab,
+            crate::compose::sound::SYNTH_STAB_GAIN,
+        ),
         (Preset::HouseStab, 1.0),
     ]);
     let mut chord_fx = vec![

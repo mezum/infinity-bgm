@@ -16,7 +16,10 @@ use super::{
     lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{drum, duck, fx, move_secs, sidechain, vibrato};
+use crate::compose::sound::{
+    POLY_PAD_GAIN, POLY_STAB_GAIN, SAW_BASS_GAIN, SQUARE_LEAD_GAIN, drum, duck, fx, move_secs,
+    sidechain, vibrato,
+};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -496,12 +499,6 @@ pub(crate) fn verse_beat(b: &mut Builder, p: &Plan) {
         b.put("toms", "fill_sw_tom", bar, 1);
     }
 }
-
-/// 追加の音色の音量の倍率 (`new_preset_report` の同じフレーズのソロの RMS で元の音色に揃える)
-pub(crate) const SAW_BASS_GAIN: f32 = 1.93;
-pub(crate) const POLY_PAD_GAIN: f32 = 0.98;
-pub(crate) const SQUARE_LEAD_GAIN: f32 = 0.76;
-pub(crate) const POLY_STAB_GAIN: f32 = 1.64;
 
 /// シンセウェーブの音程のあるパートとシンセタムのトラック
 pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
