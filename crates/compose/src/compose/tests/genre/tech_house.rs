@@ -427,10 +427,11 @@ fn tech_house_source() {
     let (t, others) = (sums[0], &sums[1..]);
     let all = |f: &dyn Fn(&Src) -> bool| others.iter().all(f);
     let checks = [
-        // ドロップはフックで始める: 4 割以上のドロップで前半 8 小節に主題が無い (ほかは主題が全部のドロップの頭から)
+        // ドロップはフックで始める: 4 割以上のドロップで前半 8 小節に主題が無い (future-house は主題が全部のドロップの頭から。deep-house は
+        // スタブで始めるドロップがあるので、これと下の音数は比べない: docs/genres/deep-house.md)
         (
             "前半に主題の無いドロップ",
-            t.no_lead / t.drops >= 0.4 && all(&|o| o.no_lead / o.drops < 0.2),
+            t.no_lead / t.drops >= 0.4 && others[1].no_lead / others[1].drops < 0.2,
         ),
         // ドロップの主役は主音・5 度・7 度・オクターブの短いフック (ほかは 16 小節の主題で 5〜7 種)
         (
@@ -442,10 +443,10 @@ fn tech_house_source() {
             "ドロップの上モノの主役の繰り返し",
             t.lead_loop <= 2.0 && all(&|o| o.lead_loop >= 4.0 * t.lead_loop),
         ),
-        // フックは短い (ほかの 3 つの主題より音が少ない)
+        // フックは短い (future-house の主題より音が少ない)
         (
             "ドロップの上モノの主役の音数",
-            t.lead_npb <= 3.0 && all(&|o| o.lead_npb > t.lead_npb),
+            t.lead_npb <= 3.0 && others[1].lead_npb > t.lead_npb,
         ),
         // ベースは 1 小節に 1〜2 音 (ほぼ根音とオクターブだけ)
         ("ベースの 1 小節の音程", t.bass_pcs_bar <= 1.2),

@@ -789,7 +789,7 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
 
 /// 主題を前半から外すドロップ (始まり, 終わり): 最後でなく、すぐ後にドロップが続かないもの (フェイクを除く。ダブルドロップの前を
 /// 外すと続けて作った主題の頭が浮く)
-fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
+pub(super) fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
     let drops: Vec<&Sec> = p
         .secs
         .iter()
