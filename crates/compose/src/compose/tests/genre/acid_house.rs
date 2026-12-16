@@ -328,10 +328,11 @@ fn acid_house_source() {
         ("型の長さ", at.cell <= 20.0 && at.odd >= 0.1),
         // 16 分の段 (長い音はスライドで繋ぐだけ)、スライドを選んで置く
         ("長い音とスライド", at.long <= 0.05 && at.slide >= 0.15),
-        // acid-techno との区別: 303 は 1 本 (ベース) で acid-techno は 2 本以上、テンポの帯が重ならない
+        // acid-techno との区別: 303 は 1 本 (ベース) で acid-techno は平均 1.5 本以上 (acid-techno はユーザーの仕様で最初のドロップが
+        // 1 本・ほかは 2 本、30 曲で 1.81)、テンポの帯が重ならない
         (
             "acid-techno との区別",
-            at.n303 <= 1.0 && techno.n303 >= 2.0 && bpm.1 < tbpm.0,
+            at.n303 <= 1.0 && techno.n303 >= 1.5 && bpm.1 < tbpm.0,
         ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
