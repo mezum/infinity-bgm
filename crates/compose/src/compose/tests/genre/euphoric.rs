@@ -313,6 +313,15 @@ struct Spec {
     /// (4) ヴァース (ミッドイントロ) の数と、ベースが鳴るヴァースの数
     verses: u32,
     bass_verses: u32,
+    /// (3) スクリーチが後半に鳴るヴァースの数、ヴァースの前半に鳴るヴァースの数
+    scr_verses: u32,
+    scr_first: u32,
+    /// (3) 最初のドロップの前のヴァース (ミッドイントロ) の数と、うち後半にスクリーチが鳴る数
+    mids: u32,
+    scr_mids: u32,
+    /// (3) ヴァースのスクリーチの音の数と、うちキックの拍 (4 分の頭) の音
+    scr_notes: u32,
+    scr_on_kick: u32,
 }
 
 fn spec_count(s: &crate::score::Score) -> Spec {
@@ -320,6 +329,7 @@ fn spec_count(s: &crate::score::Score) -> Spec {
     use crate::score::SectionKind as K;
     let mut c = Spec::default();
     let bass = expand(s, "bass");
+    let scr = expand(s, "screech");
     let notes_in = |v: &[crate::compose::stats::Ev], x: &crate::score::Section| {
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
         v.iter().filter(|v| v.beat >= a && v.beat < e).count() as u32
@@ -330,6 +340,20 @@ fn spec_count(s: &crate::score::Score) -> Spec {
             K::Verse => {
                 c.verses += 1;
                 c.bass_verses += (notes_in(&bass, x) > 0) as u32;
+                let (a, h, e) = (
+                    (x.at - 1) as f64 * 4.0,
+                    (x.at - 1 + x.bars / 2) as f64 * 4.0,
+                    (x.at + x.bars - 1) as f64 * 4.0,
+                );
+                let first = scr.iter().filter(|v| v.beat >= a && v.beat < h).count();
+                let late: Vec<_> = scr.iter().filter(|v| v.beat >= h && v.beat < e).collect();
+                c.scr_first += (first > 0) as u32;
+                c.scr_verses += !late.is_empty() as u32;
+                let mid = s.sections.iter().all(|y| y.kind != K::Drop || y.at > x.at);
+                c.mids += mid as u32;
+                c.scr_mids += (mid && !late.is_empty()) as u32;
+                c.scr_notes += late.len() as u32;
+                c.scr_on_kick += late.iter().filter(|v| v.beat.fract() < 1e-6).count() as u32;
             }
             _ => {}
         }
@@ -338,7 +362,9 @@ fn spec_count(s: &crate::score::Score) -> Spec {
 }
 
 /// ユーザーの仕様 (回答 4 通目。docs/genres/euphoric.md 11 章) の照合 (30 曲): (4) ドロップにベースが無く (低域はキックの尾。
-/// 尾の長さは `euphoric_kick_tail`)、ヴァース (ミッドイントロ) の 9 割以上でリバースベースが鳴る。`--nocapture` で数を出す
+/// 尾の長さは `euphoric_kick_tail`)、ヴァース (ミッドイントロ) の 9 割以上でリバースベースが鳴る。(3) 最初のドロップの前のヴァース
+/// (ミッドイントロ) は全部、ヴァース全体の 8 割以上で、後半 (4 小節ごとの最後の小節) にだけ短いスクリーチが鳴り、キックの拍に音が無い
+/// (ブレイクの後の 8 小節のヴァースは、スクリーチを置く最後の小節がドロップの前のギャップ (無音) になることがある)。`--nocapture` で数を出す
 #[test]
 fn euphoric_spec() {
     let n = 30;
@@ -348,15 +374,42 @@ fn euphoric_spec() {
         t.drop_bass += c.drop_bass;
         t.verses += c.verses;
         t.bass_verses += c.bass_verses;
+        t.scr_verses += c.scr_verses;
+        t.scr_first += c.scr_first;
+        t.mids += c.mids;
+        t.scr_mids += c.scr_mids;
+        t.scr_notes += c.scr_notes;
+        t.scr_on_kick += c.scr_on_kick;
     }
     println!(
-        "(4) ドロップのベースの音 {}、ベースの鳴るヴァース {}/{}",
-        t.drop_bass, t.bass_verses, t.verses
+        "(4) ドロップのベースの音 {}、ベースの鳴るヴァース {}/{}\n\
+         (3) 後半にスクリーチのあるヴァース {}/{} (最初のドロップの前 {}/{}、前半にある {})、スクリーチの音 {} のうちキックの拍 {}",
+        t.drop_bass,
+        t.bass_verses,
+        t.verses,
+        t.scr_verses,
+        t.verses,
+        t.scr_mids,
+        t.mids,
+        t.scr_first,
+        t.scr_notes,
+        t.scr_on_kick
     );
-    let checks = [(
-        "(4) ドロップの低域",
-        t.drop_bass == 0 && t.bass_verses * 10 >= t.verses * 9,
-    )];
+    let checks = [
+        (
+            "(4) ドロップの低域",
+            t.drop_bass == 0 && t.bass_verses * 10 >= t.verses * 9,
+        ),
+        // 後半の節目だけに短く (前半には置かない)、キックの拍を避ける
+        (
+            "(3) ミッドイントロのスクリーチ",
+            t.scr_mids == t.mids
+                && t.scr_verses * 10 >= t.verses * 8
+                && t.scr_first == 0
+                && t.scr_on_kick == 0
+                && t.scr_notes <= t.verses * 12,
+        ),
+    ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?}");
 }

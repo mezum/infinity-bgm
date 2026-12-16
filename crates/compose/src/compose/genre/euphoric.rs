@@ -437,7 +437,20 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
         b.put("arp", p.kit.arp, h, e - h);
         b.sweep("arp", "filter.cutoff", h, e - h, 600.0, 2500.0);
     }
+    // 短いスクリーチ (ユーザーの仕様 3。docs/genres/euphoric.md 11 章): 後半の 4 小節ごとの最後の小節 (8・16 小節の節目と
+    // その間) に、裏拍か 4 拍目の 16 分の 1 小節の型を差し込む (曲ごとに 1 つ。専用の乱数)
+    let clip = SCREECH[Rng::new(p.seed, "eu-screech").below(SCREECH.len())].0;
+    for bar in (a + n / 2..e).filter(|b| (b - a + 1) % 4 == 0) {
+        b.put("screech", clip, bar, 1);
+    }
 }
+
+/// ミッドイントロの短いスクリーチの型 (1 小節。follow: root の度数、1 = 根音・8 = オクターブ上)。キックの拍を避けた裏拍の
+/// 3 発 (2 発目からオクターブ上へ) / 前半を空けて 3 拍目の 16 分裏から 2 拍の 16 分の合いの手 (次の小節の頭へ繋ぐ)。型は**憶測**
+const SCREECH: &[(&str, &str)] = &[
+    ("eu_scr_off", ".:8 1:8 .:8 8:8 .:8 8:8 .:4"),
+    ("eu_scr_332", ".:2 .:16 1:16 . 1 . . 8 ."),
+];
 
 /// クライマックス: supersaw のコードを頭から、アルペジオは後半から (山のブロックがあればそこ。最後は頭から)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
@@ -688,7 +701,48 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    for &(name, text) in PATTERNS {
+    // スクリーチ (ミッドイントロの短い差し込み): rawstyle と同じ音色の定義 (`Preset::HardScreech`。頭のピッチの落ち = ピッチベンドと
+    // 速い揺れ = LFO でうねる金属的な音)。落ちを 1 オクターブに深め、揺れを大きく (rawstyle のアンチクライマックスのスクリーチと同じ値)。
+    // 音量は控えめ・左右に跳ねるディレイ。専用の乱数
+    let mut sc = crate::synth::Preset::base(Some(Preset::HardScreech));
+    sc.preset = Some(Preset::HardScreech);
+    let mut sr = Rng::new(p.seed, "eu-screech-sound");
+    sc.filter.cutoff = (1600.0 + 800.0 * sr.f()).round() as f32;
+    sc.filter.reso = (0.6 + 0.15 * sr.f()) as f32;
+    sc.env2.decay = 0.25;
+    for m in sc.mods.iter_mut() {
+        match (m.src, m.dst) {
+            (crate::synth::ModSrc::Env2, crate::synth::ModDst::Pitch) => m.depth = 12.0,
+            (crate::synth::ModSrc::Lfo1, crate::synth::ModDst::Pitch) => m.depth = 0.6,
+            _ => {}
+        }
+    }
+    b.track(
+        "screech",
+        crate::score::Instrument::Synth(sc),
+        0.16,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 300.0,
+                mid2: 2.0,
+                mid2_freq: 2500.0
+            }),
+            hardclip(3.5, 0.55, 0.05),
+            fx!(Eq { lp: 12000.0 }),
+            sidechain(5.0, 4.0, 2.0, 150.0),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.4,
+                mix: 0.28,
+                lowcut: 500.0
+            }),
+            fx!(Width { amount: 1.6 }),
+        ],
+        (Follow::Root, lo),
+    );
+
+    for &(name, text) in PATTERNS.iter().chain(SCREECH) {
         b.notes(name, text);
     }
 }
