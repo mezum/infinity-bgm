@@ -236,7 +236,7 @@ fn eurobeat_source() {
             for c in &s.chords {
                 for (i, b) in c.prog.0.iter().enumerate() {
                     if let Some(x) = bars.get_mut(c.at as usize + i) {
-                        *x = b.iter().map(|c| (c.degree as i32, c.acc as i32)).collect();
+                        *x = b.iter().map(|c| (c.degree, c.acc)).collect();
                     }
                 }
             }
