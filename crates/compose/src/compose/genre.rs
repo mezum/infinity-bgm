@@ -193,6 +193,9 @@ pub struct GenreDef {
     /// サビの進行のループをブレイク・アウトロでもそのまま回す (ブレイクの和声リズムを倍にしない・アウトロを主和音と平行調の
     /// 行き来にしない)。french-house (docs/genres/french-house.md 11 章)。false は今まで通り
     pub(crate) chord_loop: bool,
+    /// 曲ごとの型違い (別の定義, 確率)。この確率で、この曲だけ別の定義 (同じジャンルの構成違いなど) で作る。乱数は専用の
+    /// 系列 "genre-variant" (None のジャンルは引かない)。synthwave の器楽型 (docs/genres/synthwave.md 11.3)
+    pub(crate) variant: Option<(&'static GenreDef, f64)>,
 }
 
 impl GenreDef {
@@ -226,6 +229,7 @@ impl GenreDef {
         hooks: Hooks::NONE,
         backing: None,
         chord_loop: false,
+        variant: None,
     };
 }
 

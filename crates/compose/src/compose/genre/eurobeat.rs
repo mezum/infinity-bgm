@@ -71,17 +71,19 @@ pub(super) const DEF: GenreDef = GenreDef {
         valleys: &[],
     },
     rhythm: RhythmDef {
-        // 裏打ち (オフビート) が基本。オクターブ系は時々
+        // サビ・リフの主はオクターブの 8 分 (低・高の交互)。裏打ちは 3 割 (ユーザーの仕様 2026-12-16、docs/genres/eurobeat.md 2 章)。
+        // A メロは `sparse` の裏打ちが主。2 回目以降のサビ・リフは時々 16 分のオクターブ (`dense`)
         bass: &[
-            "bass_off",
-            "bass_off",
-            "bass_off",
-            "bass_off",
-            "bass_off",
-            "bass_off",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
+            "bass_oct",
             "bass_oct",
             "bass_gallop",
-            "bass_oct16",
+            "bass_off",
+            "bass_off",
+            "bass_off",
         ],
         sparse: &["bass_off", "bass_off", "bass_pump"],
         dense: ("bass_oct16", "bass_gallop"),
@@ -123,10 +125,10 @@ pub(super) const DEF: GenreDef = GenreDef {
             skip: &[],
         }),
         hook_colors: 0.6,
-        // 最後のサビで必ず上げる
-        lift: Lift::Last,
+        // 最後のサビで上げるのは 3〜4 割の曲だけ、幅は +1 か +2 半音 (ユーザーの仕様 2026-12-16。短 3 度は使わない)
+        lift: Lift::Chance(0.35),
         lift_semis: &[1, 2],
-        lift_m3: true,
+        lift_m3: false,
         away: 0.3,
         diatonic: false,
         iv_over_v: true,
