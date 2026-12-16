@@ -245,7 +245,9 @@ pub(super) const DEF: GenreDef = GenreDef {
                 Mo::M(Motion::Tremolo),
                 Mo::Off,
             ],
-            chord_echoes: &[Echo::Eighth, Echo::Dotted, Echo::Off],
+            // スタブは全曲で付点 8 分のディレイ (ユーザーの回答 4 通目では、付点 8 分のステレオのディレイで左右に広げるのは欠かせない扱い。
+            // 前は 8 分・付点 8 分・なしを曲ごとに選んでいた。docs/genres/deep-house.md 11 章)
+            chord_echoes: &[Echo::Dotted],
             pad_textures: &[Tex::Clean, Tex::Clean, Tex::Dark],
             textures: &[Tex::Clean, Tex::Clean, Tex::Warm, Tex::Dark],
         },
