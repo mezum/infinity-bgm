@@ -1196,6 +1196,46 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             highcut: 6500.0
         })
     };
+    // ブレイクのアルペジオ (`break_arp`。鳴らす曲だけ): ピアノかギター風のプラック (Karplus-Strong) を半々 (専用の系列)。
+    // 音ごとに左右へ振り、付点 8 分のディレイとホールで広げる。音量は憶測 (gabber の鍵盤のピアノ・共通の KS のアルペジオから)
+    if arp_on(p) {
+        let piano = Rng::new(p.seed, "preset:dubstep:arp").chance(0.5);
+        let (inst, vol) = if piano {
+            let i = synth(Preset::GrandPiano, |s| {
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 1.2, 0.0, 0.4);
+                s.voices = 8;
+            });
+            (i, 0.3)
+        } else {
+            let i = synth(Preset::KsPluck, |s| {
+                (s.attack, s.decay, s.sustain, s.release) = (0.001, 0.6, 1.0, 0.2);
+                (s.ks_damp, s.voices) = (0.3, 4);
+                (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, ARP_CUT);
+            });
+            (i, 0.17)
+        };
+        b.track(
+            "arp",
+            inst,
+            vol,
+            0.0,
+            vec![
+                fx!(Eq {
+                    hp: 250.0,
+                    mid2: -2.0,
+                    mid2_freq: 3000.0
+                }),
+                fx!(Notepan {
+                    mode: crate::fx::NotepanMode::Alternate,
+                    depth: 0.6
+                }),
+                sidechain(6.0, 4.0, 2.0, 140.0),
+                delay(0.75, 0.35, 0.25, 400.0),
+                hall(0.3),
+            ],
+            (Follow::Chord, 0),
+        );
+    }
     // リード: 歌うような saw のリード。付点 8 分 / 4 分のディレイとホール
     let dly = *rng.pick(&[0.75, 0.75, 1.0]);
     b.track(
@@ -1386,6 +1426,52 @@ const PATTERNS: &[(&str, &str)] = &[
     ("fx_dub_siren", "8:2 .:2"),
 ];
 
+/// ブレイクのアルペジオを鳴らす曲の割合 (仕様 2「8〜9 割の曲」の中ほど)
+pub(crate) const ARP_SONGS: f64 = 0.85;
+
+/// ブレイクのアルペジオを鳴らす曲か (専用の系列)
+fn arp_on(p: &Plan) -> bool {
+    Rng::new(p.seed, "dub-arp").chance(ARP_SONGS)
+}
+
+/// ブレイクのアルペジオ (docs/genres/melodic-dubstep.md 2.3): ピアノかギター風のプラック (`tracks`) で、ブレイク・落ちサビ・
+/// ブリッジの頭から鳴らし、続くビルドでもフィルタを開きながら鳴らし続けてドロップの壁へなだれ込む (ドロップでは止める)。
+/// 静かなセクションの無い曲は最後のビルドだけ。型は 16 分 3 種・8 分 1 種 (専用の系列)
+pub(crate) fn break_arp(b: &mut Builder, p: &Plan) {
+    if !arp_on(p) {
+        return;
+    }
+    let mut r = Rng::new(p.seed, "dub-arp-shape");
+    let (cycle, rate): (&[&str], u32) = *r.pick(&[
+        (&["1", "3", "5", "8"][..], 16),
+        (&["1", "5", "8", "10", "8", "5"][..], 16),
+        (&["1", "5", "8", "5", "10", "5", "8", "5"][..], 16),
+        (&["1", "3", "5", "8", "10", "8", "5", "3"][..], 8),
+    ]);
+    b.notes("dub_arp", &crate::compose::backing::arp_text(cycle, rate));
+    let calm = |x: Part| matches!(x, Part::Break | Part::Quiet | Part::Bridge);
+    let mut builds: Vec<&Sec> = vec![];
+    for (i, s) in p.secs.iter().enumerate() {
+        if calm(s.part) {
+            b.put("arp", "dub_arp", s.at, s.bars);
+            b.hold("arp", "filter.cutoff", s.at, ARP_CUT);
+        } else if s.part == Part::Build && i > 0 && calm(p.secs[i - 1].part) {
+            builds.push(s);
+        }
+    }
+    // 静かなセクションが無い曲は最後のビルドだけ
+    if !p.secs.iter().any(|s| calm(s.part)) {
+        builds.extend(p.secs.iter().rfind(|s| s.part == Part::Build));
+    }
+    for s in builds {
+        b.put("arp", "dub_arp", s.at, s.bars);
+        b.sweep("arp", "filter.cutoff", s.at, s.bars, ARP_CUT, 7000.0);
+    }
+}
+
+/// アルペジオのフィルタ (ブレイク。ビルドで 7 kHz まで開く)
+const ARP_CUT: f32 = 3500.0;
+
 /// 4 つ打ちで組んだ後、展開直前のリズム変化 (acc_*) を残してハーフタイムに差し替える (`Hooks::rework`)
 fn rework(b: &mut Builder, p: &Plan) {
     half_time(b, p);
@@ -1393,6 +1479,7 @@ fn rework(b: &mut Builder, p: &Plan) {
     wobble(b, p);
     jungle(b, p);
     dub_fx(b, p);
+    break_arp(b, p);
 }
 
 /// ダブステップ: 暗いパッドを敷いて、まばらなコードは後半から (8 小節のヴァースは頭から) (`Hooks::verse`)

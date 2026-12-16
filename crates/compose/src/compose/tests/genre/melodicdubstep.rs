@@ -747,15 +747,54 @@ fn melodicdubstep_source() {
 /// ユーザーの仕様 (回答 5 通目。docs/genres/melodic-dubstep.md 2 章) の固定 (30 曲。`--nocapture` で値を出す)。
 /// 1. ドロップの和音: スーパーソー (`wall`) の 4 声以上の和音を白玉 (1 発 4 拍以上) で、ドロップの 9 割以上の小節で
 ///    鳴らし続ける。鍵盤のまばらな和音 (`chords`) はドロップに置かない
+/// 2. ブレイクのアルペジオ (`arp`、ピアノかギター風のプラック): 75〜95 % の曲にあり、その曲ではブレイクのある曲のブレイクと、
+///    どれかのドロップの直前 4 小節で鳴り、ドロップでは鳴らない
 #[test]
 fn melodicdubstep_spec() {
+    use crate::score::SectionKind as K;
     let n = 30;
     let mut bad = vec![];
+    let mut arp_songs = 0;
+    let mut presets: BTreeMap<String, u32> = BTreeMap::new();
     for seed in 1..=n {
         let s = generate(Genre::MelodicDubstep, seed, &Options::default());
         if synth_name(&s, "wall").as_deref() != Some("Supersaw") {
             bad.push(format!("{seed}: wall が {:?}", synth_name(&s, "wall")));
         }
+        let arp = stats::expand(&s, "arp");
+        if arp.is_empty() {
+            continue;
+        }
+        arp_songs += 1;
+        *presets
+            .entry(synth_name(&s, "arp").unwrap_or_default())
+            .or_default() += 1;
+        let span =
+            |x: &crate::score::Section| ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+        let any_in = |a: f64, e: f64| arp.iter().any(|x| x.beat >= a - 1e-6 && x.beat < e - 1e-6);
+        let drops: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Drop).collect();
+        if drops.iter().any(|x| {
+            let (a, e) = span(x);
+            any_in(a, e)
+        }) {
+            bad.push(format!("{seed}: ドロップにアルペジオ"));
+        }
+        if !drops.iter().any(|x| {
+            let a = span(x).0;
+            any_in(a - 16.0, a)
+        }) {
+            bad.push(format!("{seed}: ドロップの直前にアルペジオが無い"));
+        }
+        for x in s.sections.iter().filter(|x| x.kind == K::Break) {
+            let (a, e) = span(x);
+            if !any_in(a, e) {
+                bad.push(format!("{seed}: ブレイク {} にアルペジオが無い", x.at));
+            }
+        }
+    }
+    println!("アルペジオ {arp_songs} / {n} 曲 {presets:?}");
+    if !(n * 75..=n * 95).contains(&(arp_songs * 100)) {
+        bad.push(format!("アルペジオ {arp_songs} / {n} 曲"));
     }
     let d = src_mean(Genre::MelodicDubstep, n);
     println!("{d:.2?}");
