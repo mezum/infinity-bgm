@@ -719,6 +719,8 @@ pub struct Sec {
     pub var: form::Var,
     /// リズムの格子 (grid.rs)
     pub grid: grid::Grid,
+    /// 雛形の行 (`GenreDef::form_templates` のジャンルだけ。セットアップは None。docs/form_per_genre.md)
+    pub tpl: Option<&'static form::FormSec>,
 }
 
 impl Sec {
@@ -1244,10 +1246,16 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     // 構成: エネルギーカーブの型 × ジャンルの文法 × 変奏の規則から、2:00〜5:00 に収まるものを作る (form.rs)。
     // 以前の固定の一覧から選んでいたときと同じだけ plan の乱数を進めて、キーや進行の選び方を変えない
     rng.f();
-    let (arc, form) = form::generate(&mut Rng::new(seed, "form"), genre, bpm);
+    // 雛形を宣言したジャンルは雛形から (同じ乱数の系列。雛形の無いジャンルは今まで通り)
+    let (arc, form) = if genre.form_templates.is_empty() {
+        let (arc, f) = form::generate(&mut Rng::new(seed, "form"), genre, bpm);
+        (arc, f.into_iter().map(|x| (x, None)).collect())
+    } else {
+        form::from_templates(&mut Rng::new(seed, "form"), genre, bpm)
+    };
     let mut secs = vec![];
     let mut at = 1;
-    for (part, bars, var) in form {
+    for ((part, bars, var), tpl) in form {
         let idx = secs.iter().filter(|s: &&Sec| s.part == part).count();
         secs.push(Sec {
             part,
@@ -1256,6 +1264,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
             idx,
             var,
             grid: grid::Grid::Straight,
+            tpl,
         });
         at += bars;
     }

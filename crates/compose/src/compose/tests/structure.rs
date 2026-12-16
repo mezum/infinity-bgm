@@ -1319,3 +1319,125 @@ fn euphoric_climax_triplet() {
         assert!(trip > 100, "{seed}: 拍の中の 3 連の音 {trip}");
     }
 }
+
+/// 構成の雛形 (docs/form_per_genre.md): 回答 1 回目の deep-house の型 1 をそのまま書いた試験用の雛形
+mod form_template {
+    use super::*;
+    use form::{FormSec, FormTemplate, Role::*};
+
+    const S: FormSec = FormSec::DEFAULT;
+    pub(super) const DEEP: &[FormTemplate] = &[FormTemplate {
+        weight: 0.8,
+        arc: form::Arc::Two,
+        secs: &[
+            FormSec {
+                part: Intro,
+                name: "groove in",
+                bars: &[(16, 1.0)],
+                energy: (2, 2),
+                plays: Some(&[Kick, Hat, Chords]),
+                ..S
+            },
+            FormSec {
+                part: Verse,
+                name: "bass in",
+                bars: &[(16, 0.5), (32, 0.5)],
+                energy: (3, 3),
+                plays: Some(&[Kick, Bass, Hat, Clap, Chords]),
+                ..S
+            },
+            FormSec {
+                part: Drop,
+                name: "elements in",
+                bars: &[(16, 0.5), (32, 0.5)],
+                energy: (4, 4),
+                plays: Some(&[Kick, Bass, Hat, Clap, Chords, Arp, Lead]),
+                ..S
+            },
+            FormSec {
+                part: Break,
+                name: "mini break",
+                bars: &[(8, 0.5), (16, 0.5)],
+                energy: (2, 2),
+                plays: Some(&[Chords, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Drop,
+                name: "groove B",
+                bars: &[(32, 1.0)],
+                energy: (4, 5),
+                plays: None,
+                ..S
+            },
+            FormSec {
+                part: Outro,
+                name: "strip out",
+                bars: &[(16, 1.0)],
+                energy: (2, 3),
+                plays: Some(&[Kick, Bass, Hat, Clap]),
+                ..S
+            },
+        ],
+    }];
+
+    fn deep() -> &'static GenreDef {
+        Box::leak(Box::new(GenreDef {
+            form_templates: DEEP,
+            ..Genre::DeepHouse.def().clone()
+        }))
+    }
+
+    /// 組み込みのジャンルの雛形は検査を通る (今は 0 個)、試験用の雛形も通り、壊した雛形は弾く
+    #[test]
+    fn form_templates_check() {
+        for g in genres() {
+            assert_eq!(form::check_templates(g), Vec::<String>::new(), "{}", g.id.as_str());
+        }
+        assert_eq!(form::check_templates(deep()), Vec::<String>::new());
+        let bad = Box::leak(Box::new(GenreDef {
+            form_templates: &[FormTemplate {
+                weight: 1.0,
+                arc: form::Arc::Two,
+                secs: &[FormSec {
+                    part: Verse,
+                    bars: &[(4, 1.0)],
+                    energy: (0, 6),
+                    gap: 0.5,
+                    ..S
+                }],
+            }],
+            ..Genre::DeepHouse.def().clone()
+        }));
+        let e = form::check_templates(bad);
+        // 最後がアウトロでない・山が無い・4 小節・エネルギー・次がドロップでない gap・短すぎる
+        assert!(e.len() >= 5, "{e:?}");
+    }
+
+    /// 雛形のジャンルは雛形の並びどおりに構成ができ (先頭にセットアップ 8 小節)、譜面として通る
+    #[test]
+    fn form_template_compose() {
+        let g = deep();
+        let mut lens = BTreeSet::new();
+        for seed in 1..=8 {
+            let p = plan_for(g, seed, &Options::default());
+            let want: Vec<Part> = DEEP[0].secs.iter().map(|s| s.part).collect();
+            let got: Vec<Part> = p.secs[1..].iter().map(|s| s.part).collect();
+            assert_eq!(got, want, "{seed}");
+            assert_eq!((p.secs[0].part, p.secs[0].bars), (Setup, 8));
+            assert!(p.secs[0].tpl.is_none());
+            for (s, t) in p.secs[1..].iter().zip(DEEP[0].secs) {
+                assert!(t.bars.iter().any(|b| b.0 == s.bars), "{seed}: {}", t.name);
+                assert_eq!(s.tpl.map(|x| x.name), Some(t.name));
+            }
+            lens.insert(p.bars);
+            let s = generate(g, seed, &Options::default());
+            let secs = s.bars as f64 * 240.0 / s.tempo[0].bpm;
+            assert!((120.0..=300.0).contains(&secs), "{seed}: {secs} 秒");
+            assert_eq!(Score::from_yaml(&s.to_yaml().unwrap()).unwrap(), s);
+            assert_eq!(generate(g, seed, &Options::default()), s);
+        }
+        // 小節数の候補を引いている
+        assert!(lens.len() > 1, "{lens:?}");
+    }
+}

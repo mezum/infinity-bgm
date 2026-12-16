@@ -177,6 +177,9 @@ pub struct GenreDef {
     /// 曲ごとの型違い (別の定義, 確率)。この確率で、この曲だけ別の定義 (同じジャンルの構成違いなど) で作る。乱数は専用の
     /// 系列 "genre-variant" (None のジャンルは引かない)。synthwave の器楽型 (docs/genres/synthwave.md 11.3)
     pub variant: Option<(&'static GenreDef, f64)>,
+    /// ジャンルが宣言する構成の雛形 (重みつき。form.rs の `from_templates`、docs/form_per_genre.md)。空は `form` の確率で生成
+    /// (今まで通り)。`FormDef` に置かないのは、ジャンルの crate の `FormDef` が `..DEFAULT` で終わっていないため
+    pub form_templates: &'static [super::form::FormTemplate],
 }
 
 impl GenreDef {
@@ -213,6 +216,7 @@ impl GenreDef {
         chord_loop: false,
         short_break: 0.0,
         variant: None,
+        form_templates: &[],
     };
 }
 
