@@ -11,7 +11,7 @@
 set -eu
 root=$(git rev-parse --show-toplevel)
 name=$(basename "$root")
-rsync -a --delete --exclude .git --exclude target --exclude .claude "$root"/ "sandbox:w/$name/"
+rsync -a --delete --rsync-path="mkdir -p w/$name && rsync" --exclude .git --exclude target --exclude .claude "$root"/ "sandbox:w/$name/"
 # 空いている札を順に試し (99 = 取れなかった)、どれも埋まっていたら 1 枚を待つ。
 exec ssh sandbox "cd ~/w/$name && run() { flock \"\$@\" bash -lc 'export RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=\$HOME/w/target-$name; $1'; }
 for i in 1 2 3; do run -n -E 99 ~/heavy.lock.\$i; r=\$?; [ \$r -ne 99 ] && exit \$r; done

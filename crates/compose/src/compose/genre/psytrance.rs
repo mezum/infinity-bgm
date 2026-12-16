@@ -478,13 +478,18 @@ fn lead_late(b: &mut Builder, p: &Plan) {
             c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
         });
     }
-    // 最後でないドロップ (ダブルドロップの前のものも) の前半 8 小節はキック以外のドラムも抜く (キック・転がるベース・16 分の
-    // シーケンスだけ)。8 小節目のスネアのフィルを合図に、9 小節目からハット・オープンハット・クラップ・パーカッションが一斉に
-    // 入る (フィルが無ければ足す)。docs/genres/psytrance.md 2 章
+    // 最後でないドロップ (ダブルドロップの前のものも) の前半 8 小節はキックと控えめな 16 分のクローズドハットだけ (と転がる
+    // ベース・16 分のシーケンス)。8 小節目のスネアのフィルを合図に、9 小節目からオープンハット・クラップ・パーカッションが
+    // 一斉に入り、ハットも元の音量に戻る (フィルが無ければ足す)。docs/genres/psytrance.md 2 章・3 章
+    let hat_vol = b.tracks.iter().find(|t| t.name == "hat").map(|t| t.volume);
     for s in drops.iter().rev().skip(1).filter(|s| s.bars > 8) {
         let a8 = s.at + 8;
         for t in DRUM_LATE {
             super::hard_techno::clear_notes(b, t, s.at, a8);
+        }
+        if let Some(v) = hat_vol {
+            b.hold("hat", "volume", s.at, v * HAT_SOFT);
+            b.hold("hat", "volume", a8, v);
         }
         let cue = b.tracks.iter().filter(|t| t.name == "snare").any(|t| {
             t.clips
@@ -497,8 +502,10 @@ fn lead_late(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// 山の頭で抜くドラム ([`lead_late`])
-const DRUM_LATE: [&str; 5] = ["hat", "ohat", "clap", "perc", "shaker"];
+/// 山の頭で抜くドラム ([`lead_late`])。クローズドハットは残して音量を [`HAT_SOFT`] 倍に下げる
+const DRUM_LATE: [&str; 4] = ["ohat", "clap", "perc", "shaker"];
+/// 山の頭の 8 小節のクローズドハットの音量の倍率 (控えめに。値は憶測: -6 dB)
+pub(crate) const HAT_SOFT: f32 = 0.5;
 
 /// サイケデリックトランスの音程のあるパートのトラック。`ghost` はゴーストキックの有無 (ブレイクでもパッドをうねらせる)
 pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
