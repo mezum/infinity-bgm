@@ -6,7 +6,8 @@
 //! FM リードにする。ベースは 8 分裏 / 裏のオクターブ跳躍 (`bass_off_oct`) / ローリング
 //!
 //! 音色はパートごとの候補 (`BASS`・`CHORDS` など) から曲ごとに選び、fm4 の値を曲ごとに少し揺らす (`vary_fm`)。
-//! ドラムはガバキックの 4 つ打ち / ブレイクビーツ / 併用 (ヴァースだけブレイクビーツ) を曲ごとに選ぶ (`Drums`)
+//! ドラムはガバキックの 4 つ打ち / ブレイクビーツ / 併用 (ヴァースだけブレイクビーツ) を曲ごとに選ぶ (`Drums`)。サビのキックは
+//! どの型でも 4 つ打ちで、後半にブレイクビーツの層とライドを重ねる
 
 use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
@@ -845,6 +846,20 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, 0),
     );
 
+    // ライド (サビの後半の 8 分 / 16 分。`breakbeat` が置く): 高域だけ、少し右へ
+    let kit = match drums(p).0 {
+        Drums::Break => DrumKit::Break,
+        _ => DrumKit::Gabber,
+    };
+    b.track(
+        "ride",
+        drum(DrumKind::Ride, |d| d.kit = kit),
+        0.1,
+        0.3,
+        vec![fx!(Eq { hp: 2500.0 })],
+        (Follow::None, 0),
+    );
+
     for &(name, text) in PATTERNS {
         b.notes(name, text);
     }
@@ -858,7 +873,7 @@ pub(crate) const SQUARE_GAIN: f32 = 0.9;
 enum Drums {
     /// ガバキック (キット gabber) の 4 つ打ちだけ
     Gabber,
-    /// ブレイクビーツ (キット break): ビルド・イントロ・アウトロ・セットアップ以外のキックをシンコペーションの型に
+    /// ブレイクビーツ (キット break): ビルド・イントロ・アウトロ・セットアップ・サビ以外のキックをシンコペーションの型に
     Break,
     /// 併用 (キット gabber): ヴァース・B メロ・谷のグルーヴはブレイクビーツ、ドロップはガバキックの 4 つ打ち
     Mixed,
@@ -901,16 +916,18 @@ fn kit(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// ブレイクビーツ (`Hooks::rework`): 型の区間の 4 つ打ち (`four`) をシンコペーションのキックに替え、同じ小節に
-/// ブレイクのスネア (`brk`) を重ねる。展開直前のリズム変化・フィルの小節 (`four` でない) はそのまま
+/// ブレイクビーツ (`Hooks::rework`): 型の区間 (サビを除く) の 4 つ打ち (`four`) をシンコペーションのキックに替え、同じ小節に
+/// ブレイクのスネア (`brk`) を重ねる。サビ (ドロップ) はどの型でもキックを 4 つ打ちのまま、後半にブレイクのスネアと
+/// ライドを重ねる (docs/genres/j-core.md 2 章、ユーザーの仕様)。展開直前のリズム変化・フィルの小節 (`four` でない) はそのまま
 fn breakbeat(b: &mut Builder, p: &Plan) {
     let (d, kick, snare) = drums(p);
-    if d == Drums::Gabber {
-        return;
-    }
     let on = |part: Part| match d {
-        Drums::Break => !matches!(part, Part::Build | Part::Setup | Part::Intro | Part::Outro),
-        _ => matches!(part, Part::Verse | Part::BMelo | Part::Break),
+        Drums::Gabber => false,
+        Drums::Break => !matches!(
+            part,
+            Part::Build | Part::Setup | Part::Intro | Part::Outro | Part::Drop
+        ),
+        Drums::Mixed => matches!(part, Part::Verse | Part::BMelo | Part::Break),
     };
     let spans: Vec<(u32, u32)> = p
         .secs
@@ -918,25 +935,54 @@ fn breakbeat(b: &mut Builder, p: &Plan) {
         .filter(|s| on(s.part))
         .map(|s| (s.at, s.end()))
         .collect();
+    // サビの後半 (16 小節なら後半 8 小節)
+    let late: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop)
+        .map(|s| (s.at + s.bars / 2, s.end()))
+        .collect();
     let mut put = vec![];
+    let mut layer = vec![];
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "kick") {
         for pl in t.clips.iter_mut() {
             let bar = pl.at.bar;
-            if pl.param.is_none()
-                && pl.clip == "four"
-                && spans.iter().any(|&(a, e)| (a..e).contains(&bar))
-            {
+            if pl.param.is_some() || pl.clip != "four" {
+                continue;
+            }
+            if spans.iter().any(|&(a, e)| (a..e).contains(&bar)) {
                 pl.clip = kick.into();
                 put.push((bar, pl.loops));
+            } else {
+                // 4 つ打ちの配置とサビの後半の重なり (配置はサビの頭から始まることが多い。1 小節 1 周の `four`)
+                for &(a, e) in &late {
+                    let (x, y) = (bar.max(a), (bar + pl.loops).min(e));
+                    if x < y {
+                        layer.push((x, y - x));
+                    }
+                }
             }
         }
     }
     for (bar, n) in put {
         b.put("brk", snare, bar, n);
     }
+    // 4 つ打ちの上の層
+    for (bar, n) in layer {
+        b.put("brk", snare, bar, n);
+    }
+    let ride = *Rng::new(p.seed, "jcore-ride").pick(&["ride_eighths", "jc_ride16"]);
+    for (a, e) in late {
+        b.put("ride", ride, a, e - a);
+    }
 }
 
 const PATTERNS: &[(&str, &str)] = &[
+    // サビの後半のライド (16 分。拍の頭を強く)
+    (
+        "jc_ride16",
+        "x:16 x@50 x@70 x@50 x x@50 x@70 x@50 x x@50 x@70 x@50 x x@50 x@70 x@50",
+    ),
     // ブレイクビーツのキック (16 分): アーメン風 (1・1 拍目の 3 つ目・3 拍目の裏とその次) / 2 ステップ (1・3 拍目の裏) /
     // 1・2 拍目の裏の 16 分・3 拍目の裏
     ("jc_brk_kick", "x:16 . x . . . . . . . x x . . . ."),

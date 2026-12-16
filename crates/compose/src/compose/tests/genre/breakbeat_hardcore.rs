@@ -87,8 +87,9 @@ fn breakbeat_hardcore_shape() {
 /// サビが 4 つ打ちだけの小節: breakbeat-hardcore 1 割以下 (4 つ打ち + ブレイクの層が 8 割以上)、ほかの 2 つは 9 割以上。
 /// ヴァースのキック: breakbeat-hardcore はブレイクビーツ (4 つ打ち 1 割以下)、happy-hardcore は 4 つ打ち (7 割以上)。
 /// リード: スーパーソーの曲が breakbeat-hardcore 0・ほか 9 割以上、レイヴ・スタブの曲が uk-hardcore 0・ほか 9 割以上。
-/// 長調系: uk-hardcore < breakbeat-hardcore < happy-hardcore。jcore (キックをブレイクビーツに替える) とは、サビの
-/// 「4 つ打ち + ブレイクの層」(jcore 0)・fm4 (breakbeat-hardcore 0)・ヴァースのピアノ (jcore 2 割未満) で分かれる
+/// 長調系: uk-hardcore < breakbeat-hardcore < happy-hardcore。jcore (ヴァースのキックをブレイクビーツに替え、サビは後半だけ
+/// 層を重ねる。docs/genres/j-core.md 2 章) とは、サビの「4 つ打ち + ブレイクの層」(jcore 5 割以下)・fm4 (breakbeat-hardcore 0)・
+/// ヴァースのピアノ (jcore 2 割未満) で分かれる
 #[test]
 fn hardcore_eras_apart() {
     let gs = [
@@ -142,7 +143,10 @@ fn hardcore_eras_apart() {
         ("レイヴ・スタブ hh", f(hh.rave_songs, hh.songs) >= 0.9),
         ("レイヴ・スタブ uk", uk.rave_songs == 0),
         ("長調系", major(uk) < major(bh) && major(bh) < major(hh)),
-        ("jcore のサビの 4 つ打ち + 層", jc.drop_layer == 0),
+        (
+            "jcore のサビの 4 つ打ち + 層",
+            f(jc.drop_layer, jc.drop_bars) <= 0.5,
+        ),
         ("fm4 bh", bh.fm_songs == 0),
         ("ヴァースのピアノ bh", f(bh.verse_pno, bh.verse_bars) >= 0.7),
         (

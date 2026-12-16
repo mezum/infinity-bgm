@@ -329,9 +329,10 @@ fn jcore_source() {
             "ブレイクビーツの曲 5 割以上",
             f(jc.brk_songs, jc.songs) >= 0.5,
         ),
+        // サビのキックは 4 つ打ち (後半はブレイクビーツの層つき。2 章、ユーザーの仕様。前は「4 つ打ちだけ 6 割以上」)
         (
-            "サビの 4 つ打ちだけ 6 割以上",
-            f(jc.drop_pure, jc.drop_bars) >= 0.6,
+            "サビの 4 つ打ち 9 割以上",
+            f(jc.drop_pure + jc.drop_layer, jc.drop_bars) >= 0.9,
         ),
         (
             "サビの主旋律が忙しい (5 音 / 小節以上、ハッピー・UK より多い)",
@@ -564,6 +565,11 @@ fn jcore_spec() {
     let checks = [
         ("スーパーソー + fm4 の主旋律", m.saw_fm == m.songs),
         ("ブレイクの明るいピアノ 8 割以上", f(m.break_piano, m.breaks) >= 0.8),
+        ("サビのキックにシンコペーションが無い", m.drop_syncop == 0),
+        ("サビの 4 つ打ち 9 割以上", f(m.drop_four, m.drop_bars) >= 0.9),
+        ("サビの前半にブレイクビーツ・ライドが無い", m.early_brk + m.early_ride == 0),
+        ("サビの後半のブレイクビーツの層 8 割以上", f(m.late_brk, m.late) >= 0.8),
+        ("サビの後半のライド 9 割以上", f(m.late_ride, m.late) >= 0.9),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}");
