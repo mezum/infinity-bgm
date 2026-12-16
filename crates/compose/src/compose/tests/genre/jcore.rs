@@ -381,7 +381,7 @@ struct Spec {
     late: u32,
     late_brk: u32,
     late_ride: u32,
-    /// サビに王道進行・小室進行・カノン進行 (根音の 4 小節の並び) がある曲
+    /// サビに王道進行・小室進行・カノン進行 (根音の 4 つの並び) がある曲
     prog: [u32; 3],
     prog_any: u32,
     /// サビの主旋律: 4 小節の句の数、語尾 (最後の音) へ 7 半音以上 / 1 オクターブ上へ跳ねる句、
@@ -446,11 +446,12 @@ impl Spec {
         let (brk, ride) = (bars_of("brk"), bars_of("ride"));
         let lead = crate::compose::stats::expand(s, "lead");
         let seq = crate::compose::stats::chord_seq(s);
-        // 根音の 4 小節の並び (長調 / 平行調の短調): 王道 IV–V–iii–vi、小室 vi–IV–V–I、カノン I–V–vi–iii
-        let progs: [[[i32; 4]; 2]; 3] = [
-            [[5, 7, 4, 9], [8, 10, 7, 0]],
-            [[9, 5, 7, 0], [0, 8, 10, 3]],
-            [[0, 7, 9, 4], [3, 10, 0, 7]],
+        // 根音の 4 つの並び (長調 / 短調は平行調の長調と同じ並び。カノンは短調の主音から i–v–VI–III も):
+        // 王道 IV–V–iii–vi、小室 vi–IV–V–I、カノン I–V–vi–iii
+        let progs: [&[[i32; 4]]; 3] = [
+            &[[5, 7, 4, 9], [8, 10, 7, 0]],
+            &[[9, 5, 7, 0], [0, 8, 10, 3]],
+            &[[0, 7, 9, 4], [3, 10, 0, 7], [0, 7, 8, 3]],
         ];
         let mut found = [false; 3];
         for x in &drops {
@@ -470,15 +471,19 @@ impl Spec {
                     self.late_ride += ride.contains(&b) as u32;
                 }
             }
-            // 小節の頭のコードの根音
-            let roots: Vec<i32> = r
-                .clone()
-                .map(|b| {
-                    seq.iter()
-                        .rfind(|c| c.0 <= b)
-                        .map_or(-1, |c| c.1.rem_euclid(12))
-                })
-                .collect();
+            // 小節の頭のコードの根音の並び (同じ根音の続きは 1 つに。1 和音 2 小節の進行も拾い、小節の後半の
+            // 経過和音 (副属和音など) は数えない)
+            let mut roots: Vec<i32> = vec![];
+            for b in r.clone() {
+                let Some(c) = seq.iter().find(|c| c.0 == b).or_else(|| seq.iter().rfind(|c| c.0 < b))
+                else {
+                    continue;
+                };
+                let x = c.1.rem_euclid(12);
+                if roots.last() != Some(&x) {
+                    roots.push(x);
+                }
+            }
             for (i, p) in progs.iter().enumerate() {
                 found[i] |= roots.windows(4).any(|w| p.iter().any(|q| w == q));
             }

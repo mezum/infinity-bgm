@@ -6,13 +6,13 @@ brk f12dababe4fd077e
 chime_down aa26b570a978c5a9
 chime_up b1553be2d852f852
 chords 692ad00cbb0c4582
-clap c4ff35473ecfaf43
+clap fce5f1482d1fecc1
 crash e27cd5c1a4d86975
 downlift badd7d2e8f7f6c6f
 fall 360f37047ade9307
 gap_kick dcbba12c8f43bc09
 gap_snare 687931381300bffc
-hat d78c58d2b2807484
+hat b6943cf53b9ef6be
 impact c1098dfa80e13cb9
 keys 8b7a9e30c3d55831
 kick 642f00f95a0d4824
@@ -26,7 +26,7 @@ perc 03a8821e5d56073f
 rev_clap 0f44537865926f45
 rev_crash 5a2cd7c358885380
 rev_kick c4f70d68f09b5147
-ride 2425e79665fb9445
+ride 59a1a6c12a89914c
 riser 49dec92bd7c49ca7
 snare d04025e7fae16f59
 subdrop 425909fcfc5c9e84

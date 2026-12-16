@@ -846,7 +846,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, 0),
     );
 
-    // ライド (サビの後半の 8 分 / 16 分。`breakbeat` が置く): 高域だけ、少し右へ
+    // ライド (サビの後半の 16 分。`breakbeat` が置く): 高域だけ、少し右へ
     let kit = match drums(p).0 {
         Drums::Break => DrumKit::Break,
         _ => DrumKit::Gabber,
@@ -918,7 +918,7 @@ fn kit(b: &mut Builder, p: &Plan) {
 
 /// ブレイクビーツ (`Hooks::rework`): 型の区間 (サビを除く) の 4 つ打ち (`four`) をシンコペーションのキックに替え、同じ小節に
 /// ブレイクのスネア (`brk`) を重ねる。サビ (ドロップ) はどの型でもキックを 4 つ打ちのまま、後半にブレイクのスネアと
-/// ライドを重ねる (docs/genres/j-core.md 2 章、ユーザーの仕様)。展開直前のリズム変化・フィルの小節 (`four` でない) はそのまま
+/// ライドを重ねる (後半の裏拍はクラップの代わりにブレイクのスネア) (docs/genres/j-core.md 2 章、ユーザーの仕様)。展開直前のリズム変化・フィルの小節 (`four` でない) はそのまま
 fn breakbeat(b: &mut Builder, p: &Plan) {
     let (d, kick, snare) = drums(p);
     let on = |part: Part| match d {
@@ -942,6 +942,13 @@ fn breakbeat(b: &mut Builder, p: &Plan) {
         .filter(|s| s.part == Part::Drop)
         .map(|s| (s.at + s.bars / 2, s.end()))
         .collect();
+    // サビの後半の裏拍 (2・4 拍) はブレイクのスネアが、16 分の刻みはライドが打つので、クラップの裏打ち (`backbeat`) と閉じたハットを
+    // 抜く (オープンハットは残す)。層を足すだけだと後半だけが厚くなり、主旋律の山 (前半のことが多い) が最も厚いブロックで
+    // なくなる (共通の規則 climax_alignment)
+    cut(b, "clap", &late, |c| c == "backbeat");
+    cut(b, "hat", &late, |c| {
+        HAT8.contains(&c) || crate::compose::rhythm::HAT16.contains(&c)
+    });
     let mut put = vec![];
     let mut layer = vec![];
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "kick") {
@@ -971,10 +978,41 @@ fn breakbeat(b: &mut Builder, p: &Plan) {
     for (bar, n) in layer {
         b.put("brk", snare, bar, n);
     }
-    let ride = *Rng::new(p.seed, "jcore-ride").pick(&["ride_eighths", "jc_ride16"]);
     for (a, e) in late {
-        b.put("ride", ride, a, e - a);
+        b.put("ride", "jc_ride16", a, e - a);
     }
+}
+
+/// トラックの 1 小節の型 (`keep` が真の clip) の配置から、区間 (`spans`) に掛かる小節を抜く (配置を前後に分ける)
+fn cut(b: &mut Builder, track: &str, spans: &[(u32, u32)], keep: impl Fn(&str) -> bool) {
+    let one = |c: &str| b.clips.get(c).is_some_and(|x| (x.body_len() - 4.0).abs() < 1e-9);
+    let Some(i) = b.tracks.iter().position(|t| t.name == track) else {
+        return;
+    };
+    let mut out = vec![];
+    for pl in std::mem::take(&mut b.tracks[i].clips) {
+        let (a, e) = (pl.at.bar, pl.at.bar + pl.loops);
+        let hit = spans.iter().find(|&&(x, y)| x < e && a < y);
+        match hit {
+            Some(&(x, y))
+                if pl.param.is_none() && pl.at.beat == 1.0 && keep(&pl.clip) && one(&pl.clip) =>
+            {
+                if a < x {
+                    let mut q = pl.clone();
+                    q.loops = x - a;
+                    out.push(q);
+                }
+                if y < e {
+                    let mut q = pl.clone();
+                    q.at.bar = y;
+                    q.loops = e - y;
+                    out.push(q);
+                }
+            }
+            _ => out.push(pl),
+        }
+    }
+    b.tracks[i].clips = out;
 }
 
 const PATTERNS: &[(&str, &str)] = &[
