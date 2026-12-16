@@ -35,6 +35,8 @@ fn melody_quality() {
             let iv = m.intervals;
             // 1 曲ごとの外れ値の検査は `SEEDS` の 5 曲 (追加の 15 曲は平均だけ)
             let each = SEEDS.contains(&seed);
+            // ドロップに主旋律の無い曲 (`ANTI_END`。下の `no_climax`) は弱起の平均に入れない (主旋律がビルド・ブレイクの断片だけ)
+            let no_climax = ANTI_END.contains(&g) && !lead_drops(&s).contains(&true);
             for (a, x) in pickup.iter_mut().zip([
                 m.entry_pickup_ratio,
                 m.inner_pickup_ratio,
@@ -42,7 +44,7 @@ fn melody_quality() {
                 m.pickup_count as f64,
                 m.main_entry_pickup_ratio,
             ]) {
-                *a += x / seeds.len() as f64;
+                *a += if no_climax { 0.0 } else { x };
             }
             // アウフタクトが導く先は必ず小節の 1 拍目
             if m.pickup_off_downbeat > 0 {
@@ -89,12 +91,12 @@ fn melody_quality() {
             } else {
                 0.8
             };
-            // ドロップに主旋律の無い曲 (rawstyle のクライマックスなし。`lead_drops`) は、アンチクライマックスの主役のスクリーチを
-            // 音数に数え、「ドロップが最も厚い」と主旋律のリズムの多様さから外す (ビルドの刻みのほうが密。半分まで)
-            let no_climax = ANTI_END.contains(&g) && !lead_drops(&s).contains(&true);
+            // ドロップに主旋律の無い曲 (rawstyle のクライマックスなし・hard-techno の主題の無い曲。`lead_drops`) は、ドロップの主役
+            // (rawstyle のスクリーチ・hard-techno のスタブのループ) を音数に数え、「ドロップが最も厚い」と主旋律のリズムの多様さから
+            // 外す (ビルドの刻みのほうが密。半分まで)
             no_climax_songs += no_climax as usize;
             let screech = if no_climax {
-                stats::expand(&s, "screech").len()
+                stats::expand(&s, "screech").len() + stats::expand(&s, "stab_loop").len()
             } else {
                 0
             };
@@ -163,6 +165,9 @@ fn melody_quality() {
             no_climax_songs * 2 <= seeds.len(),
             "{g:?}: 外した曲 {no_climax_songs}"
         );
+        for a in &mut pickup {
+            *a /= (seeds.len() - no_climax_songs) as f64;
+        }
         // ジャンル平均の目安 (docs/melody.md 5 章)。歌曲コーパスは同音 20% / 2 度 49% / 3 度 16% /
         // 4〜5 度 11% / 6 度以上 4%。器楽は声楽より同音が少なくオクターブが多い (docs/melody.md 1 章) ので、
         // 同音は下限を下げ、跳躍側に寄せた範囲にしている
