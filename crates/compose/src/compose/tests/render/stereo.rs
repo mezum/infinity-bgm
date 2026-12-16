@@ -31,6 +31,10 @@ fn stereo_width_and_mono() {
         }
         // 改善前 (パンが控えめ) は dance 系 -12.4〜-7.0 dB、チップチューン -26 dB
         let min_sm = if g == Genre::Chiptune { -24.0 } else { -10.5 };
+        println!(
+            "{id}: S/M {:.2} dB、モノラル化 {:.2} dB",
+            x.sm_db, x.mono_db
+        );
         if x.sm_db < min_sm {
             bad.push(format!("{id}: S/M {:.1} dB < {min_sm}", x.sm_db));
         }
