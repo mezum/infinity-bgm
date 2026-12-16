@@ -567,7 +567,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     b.track(
         "acid_main",
         Instrument::Synth(s3),
-        0.26 * gain,
+        0.23 * gain,
         0.0,
         vec![
             fx!(Eq { hp: 90.0 }),
@@ -581,7 +581,7 @@ pub(crate) fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 mid2_freq: 1800.0
             }),
             sidechain(3.0, 3.0, 5.0, 150.0),
-            delay(dt, 0.3, 0.12, 400.0),
+            delay(dt, 0.35, 0.2, 400.0),
         ],
         (Follow::None, lo - 1),
     );
