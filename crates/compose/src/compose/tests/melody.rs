@@ -18,9 +18,6 @@ fn melody_quality() {
                 | Genre::PianoHouse
                 | Genre::DeepHouse
                 | Genre::Rawstyle
-                // 主題は 1 小節の 303 のリフで、ユーザーの仕様 (docs/genres/acid-techno.md 12.2・12.5) でドロップでは最後のドロップの
-                // 頭の 8 小節にしか鳴らない (1 曲の弱起の回数が平均 0.75 回になる)
-                | Genre::AcidTechno
         );
         // 音程の分布はフック (1 つのモチーフの反復) の型で曲ごとに大きく振れるので、
         // 1 曲ごとには外れ値だけを弾き、目安の範囲はジャンル内の平均で確かめる

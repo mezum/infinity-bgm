@@ -411,7 +411,9 @@ pub(crate) static ACID: Style = Style {
     pickup: 0.8,
     pickup_unit: 2,
     pickup_lens: &[(2, 0.5), (4, 0.5)],
-    pickup_mid: 0.2,
+    // 8 小節フレーズの頭の弱起 (0.2 → 0.4)。主題がドロップでは最後のドロップにしか鳴らない (ユーザーの仕様 2) ので、共通の検査
+    // `melody_quality` の「1 曲の弱起の回数 1 回以上」(平均) が 0.9 回で当たった
+    pickup_mid: 0.4,
     contours: &[Contour::Wave, Contour::Wave, Contour::Arch],
     climax: (0.5, 0.85),
     forms: &[
@@ -823,9 +825,12 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     let k = &p.kit;
     let (a, n) = (s.at, s.bars);
     let first = p.secs.iter().find(|x| x.part == Part::Drop).map(|x| x.at) == Some(a);
+    let last = p.secs.iter().rfind(|x| x.part == Part::Drop).map(|x| x.at) == Some(a);
     if !first {
-        b.put("arp", k.arp, a, n);
-        acid_sweep(b, "arp", a, n, 600.0, 2200.0);
+        // 最後のドロップは主題の 303 が頭から鳴るので、2 本目は終わりの 8 小節だけ (3 本重ねるのは山場の短い間に限る。仕様 5)
+        let at = if last { a + n.saturating_sub(8) } else { a };
+        b.put("arp", k.arp, at, a + n - at);
+        acid_sweep(b, "arp", at, a + n - at, 600.0, 2200.0);
     }
     if let Some(c) = cb {
         b.put("chords", "chord_hit", c, 1);
@@ -882,7 +887,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
 }
 
 /// ドロップの主役 (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとの 4 小節の 303 のパターン ([`main_line`]) を
-/// 繰り返す (トラック `acid_main`)。主題 (`lead`・ハモリ・オクターブ上の `lead2`) は最後のドロップの頭の 8 小節にだけ残し、
+/// 繰り返す (トラック `acid_main`)。主題 (`lead`・ハモリ・オクターブ上の `lead2`) は最後のドロップにだけ残し、
 /// ほかのドロップからは外す。主題はビルド・ブレイクなどドロップ以外にも残る
 fn drop_line(b: &mut Builder, p: &Plan) {
     let line = main_line(&mut Rng::new(p.seed, "acid-main"));
@@ -896,24 +901,27 @@ fn drop_line(b: &mut Builder, p: &Plan) {
         .collect();
     let spans: Vec<(u32, u32)> = drops.iter().map(|s| (s.at, s.end())).collect();
     let in_drop = |bar: u32| spans.iter().any(|&(a, e)| (a..e).contains(&bar));
-    // 主題 (と重ね) は最後のドロップの頭の 8 小節だけ (ユーザーの仕様 2 では長い旋律をずっとは鳴らさない・仕様 5 では 3 本重ねるのは山場の
-    // 短い間に限る)。ほかのドロップ (ダブルドロップの前半も) からは外す。終わりの 8 小節ではなく頭にするのは、主題がドロップの頭から
-    // 入る形を保つため (終わりの 8 小節では主題の後半だけが鳴り、共通の検査 `melody_quality` の弱起・`bar_head_contour` の頭 4 小節の形に当たった)
-    let climax = drops.last().map(|s| s.at..(s.at + 8).min(s.end()));
+    // 主題 (と重ね) は最後のドロップだけ (ユーザーの仕様 2 では長い旋律をずっとは鳴らさない)。ほかのドロップ (ダブルドロップの前半も)
+    // からは外す。3 本 (主題 + 主役 + 2 本目) になるのは最後のドロップの終わりの 8 小節だけ (仕様 5。2 本目の置き方は `drop`)。
+    // 主題を最後のドロップの一部 (頭か終わりの 8 小節) に絞ると、共通の検査 `melody_quality` (主旋律の音数・弱起)・`mood_levels_keep_limits`・
+    // `space_fx_targets` (ドロップの終わりのリバーブのスロー) に当たった (docs/genres/acid-techno.md 13.2)
+    let climax = drops.last().map(|s| s.at..s.end());
+    // オクターブ上の重ね (`lead2`。303 でない上モノ) は最後のドロップの終わりの 8 小節だけ (仕様 2 ではほとんど無い〜ときどき)
+    let tail = drops.last().map(|s| s.end().saturating_sub(8).max(s.at)..s.end());
     // ドロップは 303 + ドラムに削ぐ (ユーザーの仕様 2): ドローンのパッドはブレイク・ビルドで鳴らし、ドロップの頭で消す。
     // 単発のスタブ (山の頭の 1 発) は残す
     let sub = Rng::new(p.seed, "acid-sub").chance(SUB_SHARE);
     // 低域 (ユーザーの仕様 1): 基本は 303 + キックだけ (`bass` を外す)。サブベースを足す曲は下で置き直す
     for t in b.tracks.iter_mut() {
-        let lead = matches!(t.name.as_str(), "lead" | "lead2");
-        if !lead && !matches!(t.name.as_str(), "pad" | "bass") {
-            continue;
-        }
+        let keep = match t.name.as_str() {
+            "lead" => climax.clone(),
+            "lead2" => tail.clone(),
+            "pad" | "bass" => None,
+            _ => continue,
+        };
         t.clips.retain(|c| {
             let bar = c.at.bar;
-            c.param.is_some()
-                || !in_drop(bar)
-                || (lead && climax.as_ref().is_some_and(|r| r.contains(&bar)))
+            c.param.is_some() || !in_drop(bar) || keep.as_ref().is_some_and(|r| r.contains(&bar))
         });
     }
     // サブベースの無い曲は主役の 303 の低音域を残す (ローカットを 90 → 45 Hz。キックとはサイドチェインで整理。仕様 1 の
