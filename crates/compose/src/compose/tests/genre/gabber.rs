@@ -293,7 +293,11 @@ fn src_metrics(s: &crate::score::Score) -> Src {
         .flat_map(|t| bars_of(&t.name))
         .collect();
     let kick = bars_of("kick");
-    let lead = crate::compose::stats::expand(s, "lead");
+    let tease = tease_bars(s);
+    let lead: Vec<_> = crate::compose::stats::expand(s, "lead")
+        .into_iter()
+        .filter(|v| !tease.contains(&((v.beat / 4.0).floor() as u32 + 1)))
+        .collect();
     let mut r = Src::default();
     let (mut db, mut drops) = (0u32, 0u32);
     for x in s.sections.iter().filter(|x| real_drop(x)) {
@@ -341,7 +345,11 @@ fn src_metrics(s: &crate::score::Score) -> Src {
             })
             .fold(0.0, f64::max);
         // 頭の旋律の無い区間
-        let head = range.clone().take_while(|b| !mel.contains(b)).count();
+        // (リフの入りの予告音の小節は区間に含める)
+        let head = range
+            .clone()
+            .take_while(|b| !mel.contains(b) || tease.contains(b))
+            .count();
         if head >= 4 {
             r.bare += 1.0;
             r.bare_len += head as f64;
@@ -472,6 +480,93 @@ fn src_metrics(s: &crate::score::Score) -> Src {
     r
 }
 
+/// リフの入りの予告音 (lead の `gb_tease*`。4 小節の clip の最後の小節だけに音がある) の小節
+fn tease_bars(s: &crate::score::Score) -> std::collections::BTreeSet<u32> {
+    s.tracks
+        .iter()
+        .filter(|t| t.name == "lead")
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.param.is_none() && c.clip.starts_with("gb_tease"))
+        .map(|c| c.at.bar + 3)
+        .collect()
+}
+
+/// リフの入りとハットの順番 (ユーザーの仕様 2026-12-16 夜。docs/genres/gabber.md 13 章)
+#[derive(Default, Debug)]
+struct Entry {
+    /// 頭に旋律の無い区間のあるドロップの数と、そのうちリフの入る直前の小節の 4 拍目のキックが無いもの・予告音のあるもの・
+    /// どちらも無いもの・ライドがリフと同時に入るもの
+    bare: u32,
+    kick_gap: u32,
+    tease: u32,
+    none: u32,
+    ride_riff: u32,
+    /// 2 回目以降のドロップの数と、そのうち頭からライドのもの
+    later: u32,
+    later_ride_head: u32,
+    /// 16 小節以上の最後のドロップの数と、そのうち 16 分が終盤の 8 小節からのもの。最後でないドロップのうち 16 分のあるもの
+    last: u32,
+    last_late8: u32,
+    mid_h16: u32,
+    /// 曲ごとの「ドロップごとのライド・16 分の入る位置 (ドロップの頭からの小節)」の並び
+    sigs: std::collections::BTreeSet<String>,
+}
+
+fn entry_metrics(s: &crate::score::Score, m: &mut Entry) {
+    use std::collections::BTreeSet;
+    let mel: BTreeSet<u32> = ["lead", "lead2", "keys", "vox", "arp"]
+        .iter()
+        .flat_map(|n| crate::compose::stats::expand_hits(s, n))
+        .map(|v| (v.beat / 4.0).floor() as u32 + 1)
+        .collect();
+    let tease = tease_bars(s);
+    let kick = crate::compose::stats::expand_hits(s, "kick");
+    let hat = crate::compose::stats::expand_hits(s, "hat");
+    let ride: BTreeSet<u32> = crate::compose::stats::expand_hits(s, "ride")
+        .iter()
+        .map(|v| (v.beat / 4.0).floor() as u32 + 1)
+        .collect();
+    let drops: Vec<_> = s.sections.iter().filter(|x| real_drop(x)).collect();
+    let mut sig = String::new();
+    for (i, x) in drops.iter().enumerate() {
+        let (a, e) = (x.at, x.at + x.bars);
+        let h16 = (a..e).find(|&b| {
+            let o = (b - 1) as f64 * 4.0;
+            hat.iter().any(|v| {
+                v.beat >= o && v.beat < o + 4.0 && ((v.beat * 4.0).round() as i64) % 2 == 1
+            })
+        });
+        let rd = (a..e).find(|b| ride.contains(b));
+        sig += &format!("{:?}/{:?} ", rd.map(|b| b - a), h16.map(|b| b - a));
+        let head = (a..e)
+            .take_while(|b| !mel.contains(b) || tease.contains(b))
+            .count() as u32;
+        if head >= 4 {
+            let z = a + head;
+            m.bare += 1;
+            let o = (z - 2) as f64 * 4.0 + 3.0;
+            let gap = !kick.iter().any(|v| v.beat >= o && v.beat < o + 1.0);
+            let t = tease.contains(&(z - 1));
+            m.kick_gap += gap as u32;
+            m.tease += t as u32;
+            m.none += (!gap && !t) as u32;
+            m.ride_riff += (rd == Some(z)) as u32;
+        }
+        if i > 0 {
+            m.later += 1;
+            m.later_ride_head += (rd == Some(a)) as u32;
+        }
+        if i + 1 == drops.len() && x.bars >= 16 {
+            m.last += 1;
+            m.last_late8 += (h16 == Some(e - 8)) as u32;
+        }
+        if i + 1 < drops.len() {
+            m.mid_h16 += h16.is_some() as u32;
+        }
+    }
+    m.sigs.insert(sig);
+}
+
 /// 本場との照合 (30 曲、同じ seed の rawstyle・happy-hardcore・uk-hardcore と同じ指標。docs/genres/gabber.md 11 章):
 /// 主旋律の音色はフーバーが 5 割以上で 3 つより多く、スクリーチ (rawstyle の音) は無い。ドロップのキックの音程は小節の途中で
 /// 動かない (ベースラインのようにコードの根音を追う。rawstyle は拍ごとに動く)。キックの変化 (ロール・フィル) が 1 曲に 4 小節以上
@@ -487,6 +582,7 @@ fn gabber_source() {
         Genre::UkHardcore,
     ];
     let mut sums = vec![];
+    let mut ent = Entry::default();
     for g in gs {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
@@ -494,6 +590,9 @@ fn gabber_source() {
             let s = generate(g, seed, &Options::default());
             *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
             let x = src_metrics(&s);
+            if g == Genre::Gabber {
+                entry_metrics(&s, &mut ent);
+            }
             let f = n as f64;
             m.drop_mel += x.drop_mel / f;
             m.drop_npb += x.drop_npb / f;
@@ -524,6 +623,7 @@ fn gabber_source() {
         println!("{g:?}: {m:.2?} 旋法 {scales:?}");
         sums.push(m);
     }
+    println!("Gabber のリフの入りとハット: {ent:?}");
     let (gb, raw, hh, uk) = (sums[0], sums[1], sums[2], sums[3]);
     let checks = [
         (
@@ -573,6 +673,25 @@ fn gabber_source() {
                 && raw.hat16.min(hh.hat16) >= 0.9
                 && gb.ride >= 0.3
                 && raw.ride.max(hh.ride).max(uk.ride) == 0.0,
+        ),
+        // 仕様 2026-12-16 夜の 1: リフの入りはライザーに加えてキック抜きか予告音 (両方の曲も)、ライドがリフと同時に入る
+        (
+            "リフの入り",
+            ent.bare >= 10
+                && ent.none == 0
+                && ent.kick_gap.min(ent.tease) * 4 >= ent.bare
+                && ent.kick_gap + ent.tease > ent.bare
+                && ent.ride_riff * 10 >= ent.bare * 9,
+        ),
+        // 2: ライド・16 分の入る位置がドロップごとに違う (2 回目以降のドロップで頭からのライドとそうでないもの、16 分は最後の
+        // ドロップの終盤の 8 小節と、一部の途中のドロップの終盤)。曲ごとの並びが 30 曲で 15 通り以上
+        (
+            "ハットの順番",
+            ent.later_ride_head * 5 >= ent.later
+                && ent.later_ride_head * 5 <= ent.later * 4
+                && ent.last_late8 == ent.last
+                && ent.mid_h16 > 0
+                && ent.sigs.len() >= 15,
         ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
