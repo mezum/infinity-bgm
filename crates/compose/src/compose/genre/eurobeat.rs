@@ -125,10 +125,10 @@ pub(super) const DEF: GenreDef = GenreDef {
             skip: &[],
         }),
         hook_colors: 0.6,
-        // 最後のサビで必ず上げる
-        lift: Lift::Last,
+        // 最後のサビで上げるのは 3〜4 割の曲だけ、幅は +1 か +2 半音 (ユーザーの仕様 2026-12-16。短 3 度は使わない)
+        lift: Lift::Chance(0.35),
         lift_semis: &[1, 2],
-        lift_m3: true,
+        lift_m3: false,
         away: 0.3,
         diatonic: false,
         iv_over_v: true,
