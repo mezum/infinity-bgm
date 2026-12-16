@@ -387,7 +387,7 @@ fn hard_techno_source() {
     let all = |f: &dyn Fn(&Src) -> bool| others.iter().all(f);
     let checks = [
         // 主題 (長い旋律) を後のドロップまで取っておく (ほかは主題が全部のドロップ)。
-        // 最後のドロップにはいつも出す (どのドロップにも無い曲は共通の旋律の検査に当たって見送り。docs/genres/hard-techno.md 12.5)。
+        // 主題がどのドロップにも無い曲を 3 割ほど混ぜる (ユーザーの仕様 2026-12-16 夜の 2。割合は憶測。docs/genres/hard-techno.md 13 章)。
         // rawstyle (sums[2]) は比べない: ドロップの多くがアンチクライマックスでクライマックスなしの曲もある (docs/genres/rawstyle.md 11.6。
         // 主題の無いドロップは hard-techno と同じ 5 割)。違いは次の「主題がどのドロップにも無い曲」(rawstyle は 2 割) で見る
         (
@@ -397,7 +397,10 @@ fn hard_techno_source() {
                     .iter()
                     .all(|o| o.no_lead / o.drops < h.no_lead / h.drops),
         ),
-        ("主題がどのドロップにも無い曲", h.themeless < 0.01),
+        (
+            "主題がどのドロップにも無い曲",
+            (0.15..=0.45).contains(&h.themeless),
+        ),
         // 主音とオクターブが主のリフ (2 小節の型の後半だけ 5 度。ほかは 16 小節の主題で 5〜7 種)
         (
             "ドロップの上モノの主役の音程",

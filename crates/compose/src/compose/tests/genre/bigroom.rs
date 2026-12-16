@@ -40,3 +40,157 @@ fn bigroom_sound() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// ドロップ (フェイクを除く) の頭 8 小節の主役 (モチーフ `stab_loop`、無ければ主題 `lead`) の 1 曲の値: (ドロップの数,
+/// 頭が 4 小節以下の繰り返しで、前の小節と同じ音 (位置と高さ) の小節が半分以上のドロップの数, その音程の種類の合計,
+/// 頭の音数 / 小節の合計, 最後のドロップの頭に主題があるか)
+fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
+    use super::tech_house::loop_len;
+    use crate::score::SectionKind;
+    use std::collections::BTreeSet;
+    let (motif, lead) = (stats::expand(s, "stab_loop"), stats::expand(s, "lead"));
+    let (mut n, mut short, mut pcs, mut npb, mut last) = (0.0, 0.0, 0.0, 0.0, false);
+    for x in s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+    {
+        let bars = x.bars.min(8);
+        let a = (x.at - 1) as f64 * 4.0;
+        let in_bar = |v: &[stats::Ev], b: u32| -> BTreeSet<(i64, i32)> {
+            let s = a + b as f64 * 4.0;
+            v.iter()
+                .filter(|v| v.beat >= s - 1e-6 && v.beat < s + 4.0 - 1e-6)
+                .map(|v| (((v.beat - s) * 4.0).round() as i64, v.midi))
+                .collect()
+        };
+        let head = |v: &[stats::Ev]| -> Vec<stats::Ev> {
+            v.iter()
+                .filter(|v| v.beat >= a - 1e-6 && v.beat < a + bars as f64 * 4.0 - 1e-6)
+                .cloned()
+                .collect()
+        };
+        let th = head(&lead);
+        last = th.len() as f64 / bars as f64 > 0.5;
+        let mut ev = head(&motif);
+        if ev.is_empty() {
+            ev = th;
+        }
+        n += 1.0;
+        npb += ev.len() as f64 / bars as f64;
+        let same = (1..bars)
+            .filter(|&b| !in_bar(&ev, b).is_empty() && in_bar(&ev, b) == in_bar(&ev, b - 1))
+            .count();
+        let r: Vec<&stats::Ev> = ev.iter().collect();
+        if loop_len(&r, a, bars) <= 4.0 && same * 2 >= (bars - 1) as usize {
+            short += 1.0;
+            pcs += ev
+                .iter()
+                .map(|v| v.midi.rem_euclid(12))
+                .collect::<BTreeSet<_>>()
+                .len() as f64;
+        }
+    }
+    (n, short, pcs, npb, last)
+}
+
+/// 本場との照合 (30 曲、同じ seed の electro-house・future-house・tech-house と同じ指標。docs/genres/big-room.md):
+/// 最後でないドロップの頭は 1 小節のモチーフの A A A B (4 割以上のドロップ、音程 3 種以下。future-house・tech-house は 2 割未満)、
+/// 長い主題は最後のドロップの頭に残る (9 割以上)。ドロップは要素が少ない: スタブ (和音) 無し、上モノの層・パーカッションが
+/// ほかの 3 つより少ない。サブはキックに付く (ベースのうちキックと同じ拍が 6 割以上でほかより多い)。
+/// `--nocapture` で値と、ベース・構成・旋法を出す (electro-house も頭はリフなので、頭の割合は比べない)
+#[test]
+fn bigroom_source() {
+    use super::tech_house::src_metrics;
+    let n = 30;
+    let mut rows = vec![];
+    for g in [
+        Genre::Bigroom,
+        Genre::ElectroHouse,
+        Genre::FutureHouse,
+        Genre::TechHouse,
+    ] {
+        let mut scales = std::collections::BTreeMap::new();
+        let mut m = [0.0; 5];
+        let mut lastn = 0;
+        let mut v = [0.0; 14];
+        for seed in 1..=n {
+            let s = generate(g, seed, &Options::default());
+            *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
+            let d = drop_heads(&s);
+            for (a, b) in m.iter_mut().zip([d.0, d.1, d.2, d.3]) {
+                *a += b;
+            }
+            lastn += d.4 as u32;
+            let x = src_metrics(&s);
+            for (a, b) in v.iter_mut().zip([
+                x.lead_npb,
+                x.lead_loop,
+                x.layers,
+                x.bass_npb,
+                x.bass_pcs_bar,
+                x.bass_on_kick,
+                x.bass_off8,
+                x.perc,
+                x.stabs,
+                x.intro,
+                x.drop_len,
+                x.peak_len,
+                x.breaks,
+                x.secs,
+            ]) {
+                *a += b / n as f64;
+            }
+        }
+        println!(
+            "{g:?}: 頭が短い繰り返し {}/{}・その音程 {:.1} 種・頭 {:.2} 音/小節、最後の頭に主題 {lastn}/{n}、主役 {:.2} 音/小節・繰り返し {:.1}、層 {:.2}、\
+             ベース {:.2} 音/小節・音程 {:.2}・キックと同じ {:.2}・裏 {:.2}、パーカッション {:.1}、スタブ {:.2}、最初のドロップまで {:.1}・ドロップ {:.1}・山 {:.1}・ブレイク {:.1}・{:.0} 秒、旋法 {scales:?}",
+            m[1],
+            m[0],
+            m[2] / f64::max(m[1], 1.0),
+            m[3] / m[0],
+            v[0],
+            v[1],
+            v[2],
+            v[3],
+            v[4],
+            v[5],
+            v[6],
+            v[7],
+            v[8],
+            v[9],
+            v[10],
+            v[11],
+            v[12],
+            v[13]
+        );
+        // (頭が短い繰り返しの割合, その音程, 最後の頭の主題, 層, キックと同じ拍, パーカッション, スタブ)
+        rows.push((
+            m[1] / m[0],
+            m[2] / f64::max(m[1], 1.0),
+            lastn,
+            v[2],
+            v[5],
+            v[7],
+            v[8],
+        ));
+    }
+    let (b, others) = (rows[0], &rows[1..]);
+    let mut bad = vec![];
+    if b.0 < 0.4 || others[1..].iter().any(|o| o.0 >= 0.2) {
+        bad.push("頭が短い繰り返しのドロップの割合");
+    }
+    if b.1 > 3.0 {
+        bad.push("モチーフの音程の種類");
+    }
+    if b.2 < n as u32 * 9 / 10 {
+        bad.push("最後のドロップの頭の主題");
+    }
+    if b.6 > 0.1 || others.iter().any(|o| o.3 <= b.3 || o.5 <= b.5) {
+        bad.push("ドロップの要素の少なさ (スタブ・層・パーカッション)");
+    }
+    if b.4 < 0.6 || others.iter().any(|o| o.4 >= b.4) {
+        bad.push("キックに付くサブ");
+    }
+    assert!(bad.is_empty(), "{bad:?}: {rows:?}");
+}

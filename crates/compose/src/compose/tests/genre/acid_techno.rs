@@ -417,16 +417,21 @@ fn acid_techno_source() {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
         let f = n as f64;
+        // 主役の音程・繰り返しを測れるドロップのある曲の数 (hard-techno の主題の無い曲は 0 で平均を下げないよう外す)
+        let mut k = 0.0;
         for seed in 1..=n {
             let s = generate(g, seed, &Options::default());
             *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
             let x = src_metrics(&s);
             m.drops += x.drops;
             m.no_lead += x.no_lead;
+            if x.drop_loop > 0.0 {
+                k += 1.0;
+                m.drop_pcs += x.drop_pcs;
+                m.drop_loop += x.drop_loop;
+            }
             for (a, b) in [
                 (&mut m.drop_npb, x.drop_npb),
-                (&mut m.drop_pcs, x.drop_pcs),
-                (&mut m.drop_loop, x.drop_loop),
                 (&mut m.long, x.long),
                 (&mut m.slide, x.slide),
                 (&mut m.harm, x.harm),
@@ -440,6 +445,8 @@ fn acid_techno_source() {
                 *a += b / f;
             }
         }
+        m.drop_pcs /= f64::max(k, 1.0);
+        m.drop_loop /= f64::max(k, 1.0);
         println!("{g:?}: {m:.2?} 旋法 {scales:?}");
         sums.push(m);
     }
