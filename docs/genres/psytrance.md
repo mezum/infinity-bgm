@@ -100,7 +100,7 @@ r/psytranceproduction の 28 曲の構成の分析 (「8〜32 小節の単位で
 
 - なし (`IBGM_GENRES=psytrance` の作曲だけの共通の検査 105 本、`tests::genre::psytrance` 4 本が通った)。
 
-### 1.7 ユーザーへの質問の案
+### 1.7 ユーザーへの質問の案 (回答済み: 2 章)
 
 1. 1 回目・2 回目の山の頭は、主題を抜いて「キック + 転がるベース + 16 分のシーケンス」だけにしました。山の頭から主題が鳴る方が
    よいですか (いま: 最後の山だけ頭から主題)。
@@ -121,3 +121,11 @@ r/psytranceproduction の 28 曲の構成の分析 (「8〜32 小節の単位で
 - [PS7] KVR Audio の掲示板 https://www.kvraudio.com/forum/viewtopic.php?p=3272796 (= P6)
 - [PS8] Magnetic Magazine「How It Was Made: Pretence "Dragon"」 https://magneticmag.com/2025/08/how-it-was-made-pretence-dragon-hypnovizion/ (140 BPM のテクノとサイの混成。主旋律はブレイクダウン、ドロップはベース)
 - [PS9] Ableton の掲示板「any good tutorials on progressive psychedelic trance?」 https://forum.ableton.com/viewtopic.php?p=1397553 (プログレッシブ・サイは「問いと答え」。中身の説明は無い)
+
+## 2. ユーザーの仕様 (回答 4 通目、2026-12-16 夜)
+
+1.7 の質問への回答 (前提: シンセ合成のみ)。**ウェブの調査 (1 章) より優先する仕様**として扱う。
+
+### 2.1 仕様 (全文)
+
+(回答の原文は公開のリポジトリには載せていない。)
