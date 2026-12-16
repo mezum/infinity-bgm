@@ -314,6 +314,7 @@ fn proghouse_answers() {
     let (mut lens, mut scales) = (BTreeMap::<u32, u32>::new(), BTreeMap::<String, u32>::new());
     let (mut with, mut ch, mut jumps, mut secs) = (0, 0, 0, vec![]);
     let (mut theme, mut pluck) = (0, 0);
+    let (mut valleys, mut kickless, mut mids) = (0, 0, 0);
     for seed in 1..=n as u64 {
         let s = generate(Genre::ProgHouse, seed, &Options::default());
         *scales.entry(format!("{:?}", s.key[0].scale)).or_default() += 1;
@@ -330,6 +331,27 @@ fn proghouse_answers() {
             theme += (has("keys") || has("lead")) as u32;
             pluck += has("chords") as u32;
         }
+        // ドロップとドロップの間の谷 (回答 6 通目の 3): 最初のドロップから最後のドロップの塊までのドロップ以外のセクションに
+        // ブレイク (キック抜き) が 1 つはあり、ヴァース (キックあり) は無い
+        {
+            use crate::score::SectionKind as K;
+            let d: Vec<usize> = (0..s.sections.len())
+                .filter(|&i| s.sections[i].kind == K::Drop)
+                .collect();
+            let kick = stats::expand(&s, "kick");
+            let gaps: Vec<_> = d.windows(2).filter(|w| w[1] > w[0] + 1).collect();
+            // 途中の谷 = 最後の山の前のもの以外 (山 3 つの曲)
+            mids += gaps.len().saturating_sub(1) as u32;
+            for w in gaps {
+                valleys += 1;
+                let mid = &s.sections[w[0] + 1..w[1]];
+                let brk = mid.iter().any(|x| {
+                    let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+                    x.kind == K::Break && !kick.iter().any(|k| k.beat >= a && k.beat < e)
+                });
+                kickless += (brk && !mid.iter().any(|x| x.kind == K::Verse)) as u32;
+            }
+        }
         let (c, j) = bass_jumps(&s);
         (ch, jumps) = (ch + c, jumps + j);
         secs.push(s.bars as f64 * 240.0 / s.tempo[0].bpm);
@@ -339,14 +361,27 @@ fn proghouse_answers() {
         .fold((f64::MAX, 0.0f64), |m, &x| (m.0.min(x), m.1.max(x)));
     println!(
         "最後の山の前のキック抜きのブレイク {with} / {n} (小節数ごと {lens:?}、主題が鳴る {theme}・プラックが鳴る {pluck})、曲 {lo:.0}〜{hi:.0} 秒、旋法 {scales:?}、\
-         ドロップで和音が変わる直前の小節 {ch}・うち最後のベースが 5 度以上跳ねる {jumps} ({:.0} %)",
+         ドロップで和音が変わる直前の小節 {ch}・うち最後のベースが 5 度以上跳ねる {jumps} ({:.0} %)、\
+         ドロップの間の谷 {valleys} (うち途中 {mids})・キック抜きのブレイク {kickless}",
         100.0 * jumps as f64 / ch.max(1) as f64
     );
     let mut bad = vec![];
-    // 8〜9 割 (30 曲では 24〜29 曲。200 曲で 85 %)、16 小節が主で 32 小節も
-    let l16 = lens.get(&16).copied().unwrap_or(0);
-    if !(24..=29).contains(&with) || lens.keys().any(|&b| b != 16 && b != 32) || l16 * 2 < with {
+    // 長いブレイク (16・32 小節) が 8〜9 割 (30 曲では 24〜29 曲。200 曲で 85 %)、16 小節が主。残りは短いブレイク (8 小節)
+    let (l16, l32) = (
+        lens.get(&16).copied().unwrap_or(0),
+        lens.get(&32).copied().unwrap_or(0),
+    );
+    if !(24..=29).contains(&(l16 + l32))
+        || lens.keys().any(|&b| ![8, 16, 32].contains(&b))
+        || l16 * 2 < with
+    {
         bad.push(format!("最後の山の前のブレイク {with} {lens:?}"));
+    }
+    // ドロップの間の谷はどれもキック抜きのブレイク (回答 6 通目の 3)
+    if kickless != valleys || with != n {
+        bad.push(format!(
+            "ドロップの間の谷 {valleys}・キック抜きのブレイク {kickless}・最後の山の前 {with}"
+        ));
     }
     // 旋法: 長調 5・短調 4・ドリア 1 (30 曲で長調 12〜19・短調 8〜16・ドリア 6 以下)
     let c = |k: &str| scales.get(k).copied().unwrap_or(0);

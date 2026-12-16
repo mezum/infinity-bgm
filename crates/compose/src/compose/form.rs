@@ -163,11 +163,6 @@ pub(crate) enum Valley {
     Bridge16,
     /// フェイクビルド: ビルドしてドロップではなくブレイクに落とす
     FakeBuild,
-    /// 最後の山の前ならキック抜きのブレイク 16 小節、ほかの谷ならヴァース 16 小節 (プログレッシブハウスの
-    /// 「最後の山の前の長いブレイク」。docs/genres/prog-house.md 11 章)
-    PeakBr16,
-    /// 同じく、最後の山の前ならブレイク 32 小節
-    PeakBr32,
     /// どの谷もキック抜きのブレイク: 最後の山の前なら 16 小節、ほかの谷も 16 小節 (プログレッシブハウスでは、ドロップの
     /// 間の谷をどれもキック抜きのブレイクにする。docs/genres/prog-house.md 12 章)
     AllBr16,
@@ -380,22 +375,21 @@ fn valley(r: &mut Rng, g: &'static GenreDef, arc: Arc, last: bool, f: &mut Vec<S
             f.push((Build, 8, Var::Plain));
             f.push((Break, len(r, 0.5), Var::Plain));
         }
-        V::PeakBr16 | V::PeakBr32 | V::AllBr16 | V::AllBr32 => f.push(shallow(v, 8, last)),
+        V::AllBr16 | V::AllBr32 => f.push(shallow(v, 8, last)),
     }
     false
 }
 
 /// 谷の種類 `v` を、ビルドを使わない型 (漸進型・グルーヴ型) の谷 1 つにする: ブレイク (キック抜き) は `brk` 小節、
 /// `Groove16` はヴァース 16 (2 回目以降は前半のベース・コードを抜く `variations`)、他はヴァース 8。
-/// `PeakBr16`・`PeakBr32` は最後の山の前 (`last`) ならブレイク 16・32 小節、ほかはヴァース 16。
-/// `AllBr16`・`AllBr32` は最後の山の前なら同じ、ほかはブレイク 16
+/// `AllBr16`・`AllBr32` は最後の山の前 (`last`) ならブレイク 16・32 小節、ほかはブレイク 16
 fn shallow(v: Valley, brk: u32, last: bool) -> Spec {
     match v {
         Valley::Br8 | Valley::Br16 | Valley::Br32 => (Break, brk, Var::Plain),
-        Valley::PeakBr16 | Valley::AllBr16 if last => (Break, 16, Var::Plain),
-        Valley::PeakBr32 | Valley::AllBr32 if last => (Break, 32, Var::Plain),
+        Valley::AllBr16 if last => (Break, 16, Var::Plain),
+        Valley::AllBr32 if last => (Break, 32, Var::Plain),
         Valley::AllBr16 | Valley::AllBr32 => (Break, 16, Var::Plain),
-        Valley::Groove16 | Valley::PeakBr16 | Valley::PeakBr32 => (Verse, 16, Var::Plain),
+        Valley::Groove16 => (Verse, 16, Var::Plain),
         _ => (Verse, 8, Var::Plain),
     }
 }

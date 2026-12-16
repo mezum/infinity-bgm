@@ -74,9 +74,10 @@ pub(super) const DEF: GenreDef = GenreDef {
             (GapFill::Kick, 0.15),
         ],
         long_swell: true,
-        // 漸進型: ゆっくり積む (ビルドは 16 小節が主)。最後の山の前の谷は 8〜9 割がキック抜きのブレイク (16 小節が主、時々 32。
-        // 長すぎて 5:00 を超える曲は form が引き直す)、残りはヴァース。途中の谷 (山 3 つの曲) はヴァース
-        // (ユーザーの回答 4 通目。docs/genres/prog-house.md 11 章)
+        // 漸進型: ゆっくり積む (ビルドは 16 小節が主)。ドロップとドロップの間の谷はすべてキック抜きのブレイク (ユーザーの回答
+        // 6 通目。docs/genres/prog-house.md 12 章)。最後の山の前は 8〜9 割が長いブレイク (16 小節が主、時々 32。長すぎて 5:00 を
+        // 超える曲は form が引き直す。回答 4 通目、11 章)、残りは短いブレイク (8 小節。長い溜めの型 `Epic` では 16)。途中の谷 (山 3 つの曲) は 16 小節
+        // (`Br8` なら 8 小節)
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.4),
@@ -95,9 +96,9 @@ pub(super) const DEF: GenreDef = GenreDef {
             epic_bridge: false,
             quiet: 0.0,
             valleys: &[
-                (Valley::PeakBr16, 0.6),
-                (Valley::PeakBr32, 0.25),
-                (Valley::Groove16, 0.15),
+                (Valley::AllBr16, 0.6),
+                (Valley::AllBr32, 0.25),
+                (Valley::Br8, 0.15),
             ],
         }),
         // フィルタを開く入りとドラムから積む入り
