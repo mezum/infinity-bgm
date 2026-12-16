@@ -349,7 +349,7 @@ fn src_metrics(s: &Score) -> Src {
     r
 }
 
-/// 本場との照合 (30 曲、同じ seed の deep-house・minimal-techno・future-house と同じ指標。docs/genres/tech-house.md 10 章):
+/// 本場との照合 (30 曲、同じ seed の deep-house・future-house と同じ指標。minimal-techno は照合でドロップの主役がループになったので比べない。docs/genres/tech-house.md 10 章):
 /// ドロップの上モノの主役は 2 小節の短いフックの繰り返し (音程 3 種以下・音数 3 / 小節以下)、ドロップの 4 割以上で前半 8 小節に主題が無い、
 /// ベースは 1 小節に 1〜2 音、パーカッションが多くスタブが少ない、裏のオープンハットとライド、
 /// 最初のドロップまで 24 小節以上、最長の山 (ダブルドロップ) が 24 小節以上でほかより長い。`--nocapture` で値と旋法を出す
@@ -357,12 +357,7 @@ fn src_metrics(s: &Score) -> Src {
 fn tech_house_source() {
     let n = 30;
     let mut sums = vec![];
-    for g in [
-        Genre::TechHouse,
-        Genre::DeepHouse,
-        Genre::MinimalTechno,
-        Genre::FutureHouse,
-    ] {
+    for g in [Genre::TechHouse, Genre::DeepHouse, Genre::FutureHouse] {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
         let f = n as f64;
