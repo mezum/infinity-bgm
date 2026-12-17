@@ -135,14 +135,22 @@ fn break_build_kick_fade() {
             seeds.len(),
             100.0 * songs as f64 / seeds.len() as f64
         );
-        // グルーヴ型はビルドを使わず、歌もの型のビルド相当は B メロ ("B melo")
-        if g.def().family == Family::Dance
-            && matches!(
-                g.def().form.shape,
+        // グルーヴ型はビルドを使わず、歌もの型のビルド相当は B メロ ("B melo")。構成の雛形のジャンルは、宣言にブレイクの次のビルドが
+        // ある時だけ (trap の表はブレイク明けのビルドが無い。docs/form_per_genre.md 8 章)
+        let d = g.def();
+        let declared = if d.form_templates.is_empty() {
+            matches!(
+                d.form.shape,
                 form::Shape::DropBreak | form::Shape::Progressive
             )
-            && builds == 0
-        {
+        } else {
+            d.form_templates.iter().any(|t| {
+                t.secs
+                    .windows(2)
+                    .any(|w| w[0].part == Part::Break && w[1].part == Part::Build)
+            })
+        };
+        if d.family == Family::Dance && declared && builds == 0 {
             bad.push(format!("{g:?}: ブレイク明けのビルドが無い"));
         }
         samples.extend(
@@ -281,7 +289,14 @@ fn master_highs() {
                 "{g:?} {seed}: 4–22k {hi:.1} dB、>22k {:.1} dB、傾き {slope:.2} dB/oct、RMS {:.2} dBFS",
                 b[8], x.rms_db
             );
-            (hi < MIN_4K || b[8] > MAX_ULTRA || !(-17.0..=-14.0).contains(&x.rms_db) || x.nan > 0)
+            // trap・future-bass は仮に -17.0 dB (質問中): 構成の雛形 (docs/form_per_genre.md 8 章) で、ビルド・ライザーの無いループの型
+            // (trap 型 2) や閉じたフィルタのヴァース・ブレイクの長い曲が増え、seed 2・3 で -16.0〜-16.8 dB (雛形の前の trap は -14.6〜-15.3)
+            let min_4k = if matches!(g, Genre::Trap | Genre::FutureBass) {
+                -17.0
+            } else {
+                MIN_4K
+            };
+            (hi < min_4k || b[8] > MAX_ULTRA || !(-17.0..=-14.0).contains(&x.rms_db) || x.nan > 0)
                 .then(|| {
                     format!(
                         "{g:?} {seed}: 4–22k {hi:.1} dB、>22k {:.1} dB、RMS {:.2} dBFS、NaN {}",
