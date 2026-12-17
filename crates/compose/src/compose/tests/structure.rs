@@ -1083,8 +1083,10 @@ fn setup_percussion_and_bass() {
                     continue;
                 }
                 // セットアップの中身をジャンルが決める (docs/form_per_genre.md 0 章の決定 1): パッドは後半 4 小節だけ
+                // (パッドの無いチップチューンの系統は矩形波のアルペジオ)
                 let pad = g.def().setup.pad
-                    && matches!(name, "pad" | "pad7")
+                    && (matches!(name, "pad" | "pad7")
+                        || name == "arp" && g.def().family == Family::Chip)
                     && ev.iter().all(|&b| b >= 16.0);
                 let ok = pad
                     || PERC.contains(&name)
@@ -1680,10 +1682,9 @@ fn form_templates_followed() {
             let mut rows: Vec<(&form::FormSec, u32)> = vec![];
             for x in &p.secs[1..] {
                 let t = x.tpl.unwrap();
+                // 1 行を分けたセクション (32 小節の山は 16 + 16、ユーロビートの 16 小節のリフ・A / B メロは 8 + 8) は 1 行
                 match rows.last_mut() {
-                    Some(r) if std::ptr::eq(r.0, t) && x.part == Part::Drop && r.1 == 16 => {
-                        r.1 += 16
-                    }
+                    Some(r) if std::ptr::eq(r.0, t) => r.1 += x.bars,
                     _ => rows.push((t, x.bars)),
                 }
             }

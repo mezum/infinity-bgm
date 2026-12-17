@@ -127,7 +127,9 @@ fn synthwave_shape() {
             bad.push(format!("{seed}: {sec:.0} 秒"));
         }
         minor += (s.key[0].scale.semis(2) == 3) as u64;
-        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+        // 4 小節のセクションは雛形の宣言 (器楽型のビルド) だけ
+        let unit = if tpl_four(Genre::Synthwave) { 4 } else { 8 };
+        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % unit != 0) {
             bad.push(format!("{seed}: セクションの長さ"));
         }
         let bass: BTreeSet<String> = s
@@ -369,7 +371,7 @@ fn synthwave_source() {
 /// - サックス風のソロ (`sax`) が 5〜9 割の曲で、曲の後半 (C メロ・最後のサビの直前のブレイク・アウトロ) だけで鳴る。音色は
 ///   ノコギリ波・レゾナンス 0.3 以上・頭のピッチのしゃくり上げ (env2 → ピッチが負)・ビブラート ±0.3 半音以上・ホールの
 ///   mix 0.3 以上。リバーブは 1 曲 7 本まで (`sound_chains` と同じ数え方)。アウトロで鳴る曲は 1.5〜3.5 割 (回答 6: 2〜3 割)
-/// - 器楽型 (A メロ・B メロの無い漸進型) が 2.5〜5.5 割の曲。器楽型は A メロ (vox) が無く、主題 (lead) はサビ (drop) だけで
+/// - 器楽型 (A メロ・B メロの無い漸進型) が雛形の宣言の割合 ±0.15 の曲。器楽型は A メロ (vox) が無く、主題 (lead) はサビ (drop) だけで
 ///   鳴り、最後のサビの直前 (ビルドを挟む) にブレイクがある。器楽型の 5 割以上の曲で後半にサックスのソロ
 /// - 器楽型の 2〜5 割 (回答 6: 3〜4 割) はリフが主役: どのドロップにも主題 (lead) が無く、全小節でリフ (`stab_loop`) が
 ///   鳴り、和音 (`chords`) はブラス
@@ -554,7 +556,17 @@ fn synthwave_spec() {
     if !(0.15..=0.35).contains(&f(outro_sax)) {
         bad.push(format!("アウトロでサックスが鳴る曲 {:.2}", f(outro_sax)));
     }
-    if !(0.25..=0.55).contains(&f(inst)) || inst_sax * 2 < inst {
+    // 器楽型の割合は雛形の宣言 (型違いの雛形 `Trick::Variant` の重み) から ±0.15 (以前は 2.5〜5.5 割。docs/genres/synthwave.md 14 章)
+    let d = Genre::Synthwave.def();
+    let total: f64 = d.form_templates.iter().map(|t| t.weight).sum();
+    let want = d
+        .form_templates
+        .iter()
+        .filter(|t| t.secs.iter().any(|x| x.has(form::Trick::Variant)))
+        .map(|t| t.weight)
+        .sum::<f64>()
+        / total;
+    if (f(inst) - want).abs() > 0.15 || inst_sax * 2 < inst {
         bad.push(format!("器楽型 {:.2} (うちサックス {inst_sax})", f(inst)));
     }
     if f(modulated) > 0.1 {

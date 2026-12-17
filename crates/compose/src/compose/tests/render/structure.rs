@@ -29,12 +29,15 @@ fn gap_keeps_tail_and_fills() {
     };
     // 各ジャンルでギャップのある最初の 2 曲 (作曲だけなので直列)。描画は曲ごとに並列
     let mut jobs = vec![];
-    // 漸進型・グルーヴ型はギャップを使わない (form.rs の `variations`)
+    // 漸進型・グルーヴ型はギャップを使わない (form.rs の `variations`)。構成の雛形のジャンルは、無音を宣言する行のあるものだけ
+    // (synthwave の表では 1 拍の無音ストップは無い)
     for g in heavy_genres().into_iter().filter(|g| {
-        !matches!(
-            g.def().form.shape,
-            form::Shape::Progressive | form::Shape::Groove
-        )
+        let d = g.def();
+        !matches!(d.form.shape, form::Shape::Progressive | form::Shape::Groove)
+            && (d.form_templates.is_empty()
+                || d.form_templates
+                    .iter()
+                    .any(|t| t.secs.iter().any(|x| x.gap > 0.0)))
     }) {
         let seeds: Vec<u64> = (1..=60u64)
             .filter(|&s| gap(g, s).is_some())

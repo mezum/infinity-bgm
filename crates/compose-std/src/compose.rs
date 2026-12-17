@@ -1225,8 +1225,13 @@ pub struct Kit {
 
 fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     // 曲ごとの型違い (`GenreDef::variant`): 専用の乱数の系列で、この曲だけ別の定義で作る
+    // (雛形のジャンルは引かず、選んだ雛形が `Trick::Variant` を宣言していれば型違いにする。構成の後で)
     let genre = match genre.variant {
-        Some((v, p)) if Rng::new(seed, "genre-variant").chance(p) => v,
+        Some((v, p))
+            if genre.form_templates.is_empty() && Rng::new(seed, "genre-variant").chance(p) =>
+        {
+            v
+        }
         _ => genre,
     };
     let mut rng = Rng::new(seed, "plan");
@@ -1254,6 +1259,16 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
         (arc, f.into_iter().map(|x| (x, None)).collect())
     } else {
         form::from_templates(&mut Rng::new(seed, "form"), genre, bpm)
+    };
+    let genre = match genre.variant {
+        Some((v, _))
+            if form
+                .iter()
+                .any(|x| x.1.is_some_and(|t| t.has(form::Trick::Variant))) =>
+        {
+            v
+        }
+        _ => genre,
     };
     let mut secs = vec![];
     let mut at = 1;
@@ -1372,8 +1387,14 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     };
     let dance = genre.family == Family::Dance;
     // ダンス系でドロップが続く (ダブルドロップ) ときは、続きの 2 つ目ではなく最初のドロップの頭 (ビルドの後) で上げる
+    // 雛形の 1 行を分けたセクション (チップチューンの 32 小節の主題 A) も行の頭で上げる
+    let same_row = |i: usize| {
+        secs[i]
+            .tpl
+            .is_some_and(|t| secs[i - 1].tpl.is_some_and(|u| std::ptr::eq(t, u)))
+    };
     let target = target.map(|mut i| {
-        while dance && i > 0 && secs[i - 1].part == Drop {
+        while i > 0 && (dance && secs[i - 1].part == Drop || same_row(i)) {
             i -= 1;
         }
         i

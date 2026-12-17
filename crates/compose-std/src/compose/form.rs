@@ -1116,6 +1116,11 @@ pub enum Trick {
     /// この行 (ドロップ) の頭で必ず上げる転調 (j-core の大サビ)。`HarmonyDef::lift` の確率より優先し、`lift_semis` から選ぶ。
     /// std の `plan` が読む
     Lift,
+    /// この行のセクションを引き算 (`Var::Strip`) にする (以前の文法の変奏を行で宣言する。eurobeat の最後のサビの後のリフ)
+    Strip,
+    /// この行を持つ雛形を選んだ曲は `GenreDef::variant` の定義で作る (synthwave の器楽型。雛形の最初の行に付ける)。
+    /// `plan` が読み、雛形のジャンルは型違いを別の乱数で引かない
+    Variant,
 }
 
 /// 雛形の 1 行の後半 (`FormSec::half`)
@@ -1157,6 +1162,50 @@ pub struct FormTemplate {
 /// 雛形の構成 (セクションと、その元の雛形の行。セットアップは None)
 pub type Templated = (Arc, Vec<(Spec, Option<&'static FormSec>)>);
 
+/// 雛形の山の Part (チップチューンは主題 A、ほかはドロップ)。ギャップ・転調の行の相手
+fn peak_part(g: &GenreDef) -> Part {
+    if g.family == Family::Chip {
+        ThemeA
+    } else {
+        Drop
+    }
+}
+
+/// ギャップを置ける行の次の Part。チップチューンは主題 A・B (以前の文法は最後の主題の前。最後の主題 A は転調で、
+/// その前のギャップは消える)、ほかはドロップ
+fn gap_into(g: &GenreDef, p: Part) -> bool {
+    if g.family == Family::Chip {
+        matches!(p, ThemeA | ThemeB)
+    } else {
+        p == Drop
+    }
+}
+
+/// 行を分けるセクションの単位 (小節)。山 (ドロップ・主題) は 16 (今の編曲の山の単位)、ユーロビートのリフ・A / B メロは
+/// 8 (旋律の素材が 8 小節で、以前の文法も 8 小節を続けて並べていた)。None は分けない
+fn row_unit(p: Part) -> Option<u32> {
+    match p {
+        Drop | ThemeA | ThemeB => Some(16),
+        Riff | AMelo | BMelo => Some(8),
+        _ => None,
+    }
+}
+
+/// 系統ごとの、雛形に要る Part と書ける Part (旋律の素材の元になるセクションが要る。`compose_melody`)
+fn family_parts(f: Family) -> (&'static [Part], &'static [Part]) {
+    match f {
+        Family::Dance => (
+            &[Drop],
+            &[Intro, Verse, Build, Drop, Break, Outro, Bridge, Quiet],
+        ),
+        Family::Euro => (
+            &[Riff, AMelo, BMelo, Drop],
+            &[Intro, Riff, AMelo, BMelo, Drop, Bridge, Quiet, Outro],
+        ),
+        Family::Chip => (&[ThemeA, ThemeB], &[Intro, ThemeA, ThemeB, Bridge, Outro]),
+    }
+}
+
 /// 雛形から構成を作る: 雛形を重みで選び、セクションごとに小節数を引く。2:00〜5:00 に収まるまで 60 回引き直し、
 /// 収まらなければ 3:00 に最も近いもの。32 小節のドロップは今の編曲の山の単位 (16 + 16 のダブルドロップ。転調・クライマックス・
 /// 17 小節目からの足し算が読む) に写す
@@ -1172,7 +1221,7 @@ pub fn from_templates(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> Template
         let mut f = vec![((Setup, 8, Var::Plain), None)];
         for (i, s) in t.secs.iter().enumerate() {
             let bars = *rng.weighted(s.bars);
-            let into_drop = t.secs.get(i + 1).is_some_and(|x| x.part == Drop);
+            let into_drop = t.secs.get(i + 1).is_some_and(|x| gap_into(g, x.part));
             let var = if s.gap > 0.0 && into_drop && rng.chance(s.gap) {
                 Var::Gap(if s.gap_beats.is_empty() {
                     *rng.pick(&[1, 1, 2, 2])
@@ -1182,11 +1231,16 @@ pub fn from_templates(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> Template
             } else {
                 Var::Plain
             };
-            if s.part == Drop && bars == 32 {
-                f.push(((Drop, 16, Var::Plain), Some(s)));
-                f.push(((Drop, 16, var), Some(s)));
-            } else {
-                f.push(((s.part, bars, var), Some(s)));
+            // 山の単位より長い行は単位ごとのセクションに分ける (ギャップは最後のセクション)
+            let n = bars / row_unit(s.part).filter(|&u| bars > u).unwrap_or(bars);
+            let strip = s.has(Trick::Strip);
+            for k in 0..n {
+                let v = match (strip, k + 1 == n) {
+                    (true, _) => Var::Strip,
+                    (false, true) => var,
+                    (false, false) => Var::Plain,
+                };
+                f.push(((s.part, bars / n, v), Some(s)));
             }
         }
         let out = (t.arc, f);
@@ -1210,9 +1264,8 @@ pub fn check_templates(g: &GenreDef) -> Vec<String> {
     if g.form_templates.is_empty() {
         return e;
     }
-    if g.family != Family::Dance {
-        e.push("雛形はいまダンス系の系統だけ".to_string());
-    }
+    let (need, can) = family_parts(g.family);
+    let peak = peak_part(g);
     for (k, t) in g.form_templates.iter().enumerate() {
         let k = k + 1;
         let at = |i: usize| format!("雛形 {k} のセクション {}", i + 1);
@@ -1222,21 +1275,33 @@ pub fn check_templates(g: &GenreDef) -> Vec<String> {
         if t.secs.last().is_none_or(|s| s.part != Outro) {
             e.push(format!("雛形 {k} の最後はアウトロに"));
         }
-        if !t.secs.iter().any(|s| s.part == Drop) {
-            e.push(format!("雛形 {k} に山 (Drop) が要る"));
+        for p in need {
+            if !t.secs.iter().any(|s| s.part == *p) {
+                e.push(format!("雛形 {k} に {p:?} が要る"));
+            }
         }
         // セットアップ 8 小節と終わりの小節を含めた最短・最長
         let (mut lo, mut hi) = (8 + super::ending::TAIL, 8 + super::ending::TAIL);
         for (i, s) in t.secs.iter().enumerate() {
-            if matches!(s.part, Setup | ThemeA | ThemeB) {
+            if !can.contains(&s.part) {
                 e.push(format!("{}: {:?} は書けない", at(i), s.part));
             }
             if s.bars.is_empty() {
                 e.push(format!("{}: 小節数の候補が無い", at(i)));
             }
-            // 4 小節はドロップ以外 (ドロップは 16 小節の山の単位で読む。docs/form_per_genre.md 9 章)
+            if s.has(Trick::Variant) && (i > 0 || g.variant.is_none()) {
+                e.push(format!(
+                    "{}: Variant は型違いのあるジャンルの最初の行だけ",
+                    at(i)
+                ));
+            }
+            // 4 小節は山以外 (山は 16 小節の単位で読む。docs/form_per_genre.md 9 章)。分ける行は単位の倍数
             for &(n, w) in s.bars {
-                let four = n == 4 && s.part != Drop;
+                let four = n == 4 && row_unit(s.part) != Some(16);
+                let unit = row_unit(s.part).is_none_or(|u| n <= u || n % u == 0);
+                if !unit {
+                    e.push(format!("{}: 小節数 {n} は分ける単位の倍数に", at(i)));
+                }
                 if !(four || [8, 16, 32].contains(&n)) || w.is_nan() || w <= 0.0 {
                     e.push(format!(
                         "{}: 小節数 {n} (重み {w}) は 8 / 16 / 32 (ドロップ以外は 4 も) と正の重みに",
@@ -1265,13 +1330,13 @@ pub fn check_templates(g: &GenreDef) -> Vec<String> {
                     ));
                 }
             }
-            if s.has(Trick::Lift) && s.part != Drop {
-                e.push(format!("{}: Lift はドロップの行だけ", at(i)));
+            if s.has(Trick::Lift) && s.part != peak {
+                e.push(format!("{}: Lift は山の行だけ", at(i)));
             }
             if s.half.is_some() && s.bars.iter().any(|x| x.0 < 16) {
                 e.push(format!("{}: half は 16 小節以上の行だけ", at(i)));
             }
-            let into_drop = t.secs.get(i + 1).is_some_and(|x| x.part == Drop);
+            let into_drop = t.secs.get(i + 1).is_some_and(|x| gap_into(g, x.part));
             if s.gap > 0.0 && (s.part == Intro || !into_drop) {
                 e.push(format!(
                     "{}: gap は次がドロップのセクションだけ (イントロは不可)",

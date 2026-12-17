@@ -94,12 +94,17 @@ impl SetupDef {
     };
 }
 
-/// セットアップのパッド (`SetupDef::pad`)。ダンス系だけ
+/// セットアップのパッド (`SetupDef::pad`)。チップチューンはパッドが無いので、後半 4 小節に矩形波のアルペジオ
 pub fn setup_pad(b: &mut Builder, p: &Plan) {
-    if !p.genre.setup.pad || p.genre.family == Family::Chip {
+    if !p.genre.setup.pad {
         return;
     }
     let s = &p.secs[0];
+    if p.genre.family == Family::Chip {
+        let a = s.at + s.bars / 2;
+        b.put("arp", p.kit.arp, a, s.end() - a);
+        return;
+    }
     let pad = if p.genre.arrange.house { "pad7" } else { "pad" };
     let a = s.at + s.bars / 2;
     b.put("pad", pad, a, s.end() - a);
