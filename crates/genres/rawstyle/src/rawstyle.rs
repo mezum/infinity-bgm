@@ -6,7 +6,7 @@
 //! 16 分のキックのロールを音程を上げながら打つ ([`rework`]・[`kick_pitch`])。
 //! 上物は旋律が少なく暗い (短調・フリギア): 主題はキックのリズムを高く移したスクリーチ (`hard_screech`) のリフ。
 //! ドロップは和音・パッドを置かない。多くはアンチクライマックス (キック + キックと掛け合うスクリーチ + リバースベース)、
-//! クライマックスは無いか、最後の連なり・最初の連なり・前半と最後のどれか ([`anti_drops`])。ドロップの 4・8 小節の終わりにキックの変化 ([`kick_fill`])。
+//! 構成は雛形 ([`FORMS`]): 1 回目のドロップはアンチクライマックス、2 回目はメロディック (クライマックス) か、アンチクライマックス ([`anti_drops`])。ドロップの 4・8 小節の終わりにキックの変化 ([`kick_fill`])。
 //! ユーザーの仕様 (docs/genres/rawstyle.md 11 章) に合わせてある。
 //! 3 連の格子 (euphoric のクライマックス) は使わない。土台は euphoric.rs (構成・リバースベース・`tracks` の形)
 
@@ -30,7 +30,7 @@ use crate::synth::{DrumKind, DrumKit, Preset};
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("rawstyle"),
     label: "Rawstyle",
-    blurb: "暗く荒いハードスタイル (150〜158 BPM)\n・強く歪んだ長い尾のキックが、音程を変えてベースを弾く\n・ドロップの多くは旋律の無いアンチクライマックス (キックと叫ぶスクリーチの掛け合い)\n・クライマックスの無い曲も。置くなら前半・後半・その両方。短いモチーフを繰り返す暗いリフ",
+    blurb: "暗く荒いハードスタイル (150〜158 BPM)\n・強く歪んだ長い尾のキックが、音程を変えてベースを弾く\n・ドロップの多くは旋律の無いアンチクライマックス (キックと叫ぶスクリーチの掛け合い)\n・1 回目のドロップはアンチクライマックス、2 回目で短いモチーフを繰り返す暗いリフのクライマックス (無い曲も)",
     aliases: &[],
     genre: Some(Genre::Rawstyle),
     group: super::Group::Hardcore,
@@ -279,6 +279,10 @@ pub const DEF: GenreDef = GenreDef {
         orch: None,
     },
     space: Some(&SPACE),
+    // 構成の雛形 (構成の回答 3 回目「4. Rawstyle」の表。docs/genres/rawstyle.md 14 章)。セットアップは 8 小節のドラムのまま (4 つ打ち)。
+    // 2 回目のビルドの「無音 1 小節 (フェイクアウト)」のため無音は 4 拍まで
+    form_templates: FORMS,
+    silence_max: 4,
     ..GenreDef::DEFAULT
 };
 
@@ -320,7 +324,6 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }));
     kick_pitch(b, p);
     climax_layer(b, p);
-    front_layer(b, p);
     // アンチクライマックス: 旋律 (主旋律・その重ね・アルペジオ) を外し、キックとスクリーチだけにする
     let anti = anti_drops(p);
     for t in b
@@ -334,77 +337,18 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// 構成の型 (ユーザーの仕様 1。docs/genres/rawstyle.md 11 章)
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum RawForm {
-    /// クライマックスなし (全部のドロップがアンチクライマックス)
-    NoClimax,
-    /// 後半にクライマックス (最後のドロップの連なりだけ)
-    Late,
-    /// 前半がクライマックス、後半はアンチクライマックス
-    Front,
-    /// 前半と最後がクライマックス、あいだはアンチクライマックス (ドロップの連なりが 3 つ以上の曲だけ。2 つ以下は後半型)。
-    /// (前半型と同じ「前半・後半でメリハリ」で、最後のドロップを最も厚く保つ)
-    Ends,
-}
-
-/// 構成の型の重み (ユーザーの決定 2026-12-16。docs/genres/rawstyle.md 11.6)。クライマックスなしは「割合を低くして」2 割、
-/// 前半型 (クライマックス → アンチクライマックスで終わる) も作る。値は憶測: 仕様 1 の 3 つの流れ (なし・後半・前半と後半で
-/// メリハリ) のうち「最後だけクライマックス」を分かりやすい展開として最も多く、前半型と前後型 (前半と最後) で「メリハリ」を分ける。
-/// クライマックスなし・前半型の曲は「最後のドロップが最も厚い」などの共通の検査から外す (`tests/common.rs` の `anti_end`)
-const FORMS: &[(RawForm, f64)] = &[
-    (RawForm::NoClimax, 0.2),
-    (RawForm::Late, 0.4),
-    (RawForm::Front, 0.2),
-    (RawForm::Ends, 0.2),
-];
-
-/// 曲の構成の型 (専用の乱数)
-fn raw_form(p: &Plan) -> RawForm {
-    *Rng::new(p.seed, "raw-form").weighted(FORMS)
-}
-
-/// アンチクライマックス (主旋律の無いドロップ) の (開始小節, 終わりの次の小節)。本当のドロップ (フェイクを除く) を
-/// すぐ続くものどうしの連なり (ダブルドロップ) にまとめ、構成の型 ([`raw_form`]) でクライマックスにする連なりを決める:
-/// クライマックスなしは全部、後半型は最後の連なり以外、前半型は最初の連なり以外がアンチクライマックス。
-/// 前後型は最初のドロップと最後の連なり以外。連なりの中は同じ扱い (前後型の最初の連なりの 2 つ目からはアンチクライマックス) (主旋律は続くドロップを続けて作るので、アンチクライマックスのすぐ後にクライマックスを
-/// 続けると頭の音が前の音を失って浮く。共通の検査 `mood_levels_keep_limits`)。ドロップが 1 つの曲は、クライマックスなし
-/// の型ならアンチクライマックス、ほかはクライマックス (docs/genres/rawstyle.md 11 章)
+/// アンチクライマックス (主旋律の無いドロップ) の (開始小節, 終わりの次の小節): 雛形のアンチクライマックスの行 (呼び名が
+/// [`ANTI_ROW`] で始まる行。32 小節なら 16 + 16 の両方) のセクション。1 回目のドロップは必ずアンチクライマックス、2 回目は
+/// 雛形で「アンチクライマックス 2」か「メロディック」(構成の回答。以前の構成の型の重みは上書き。docs/genres/rawstyle.md 14 章)
 fn anti_drops(p: &Plan) -> Vec<(u32, u32)> {
-    let mut chains: Vec<Vec<&Sec>> = vec![];
-    for s in p
-        .secs
+    p.secs
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-    {
-        match chains.last_mut() {
-            Some(c) if c.last().unwrap().end() == s.at => c.push(s),
-            _ => chains.push(vec![s]),
-        }
-    }
-    let keep = match raw_form(p) {
-        RawForm::NoClimax => None,
-        RawForm::Late => chains.len().checked_sub(1),
-        RawForm::Front => Some(0),
-        RawForm::Ends => chains.len().checked_sub(1),
-    };
-    // 前後型の最初のクライマックスは連なりの最初のドロップだけ (クライマックスのすぐ後のアンチクライマックスは浮いた音を
-    // 作らない。アンチクライマックスを減らしすぎない)
-    let first = raw_form(p) == RawForm::Ends && chains.len() >= 3;
-    chains
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| Some(*i) != keep)
-        .flat_map(|(i, c)| {
-            c.iter()
-                .enumerate()
-                .filter(move |(j, _)| !(first && i == 0 && *j == 0))
-                .map(|(_, s)| (s.at, s.end()))
-        })
+        .filter(|s| s.tpl.is_some_and(|t| t.name.starts_with(ANTI_ROW)))
+        .map(|s| (s.at, s.end()))
         .collect()
 }
 
-/// 最後のクライマックスの (開始小節, 終わりの次の小節) (前半型は最初の連なりの最後、後半型・前後型は最後のドロップ)
+/// 最後のクライマックスの (開始小節, 終わりの次の小節) (メロディックの曲の最後のドロップ。クライマックスの無い曲は None)
 fn last_climax(p: &Plan) -> Option<(u32, u32)> {
     let anti = anti_drops(p);
     p.secs
@@ -453,44 +397,6 @@ fn fill_at(s: &Sec, bar: u32) -> Option<KickFill> {
         }
         _ => None,
     }
-}
-
-/// 前半型の曲の最後のクライマックス (曲の唯一の山) は、オクターブ上の重ね (`lead2`) をドロップ全体に置く (共通の処理と
-/// [`climax_layer`] は半分だけ)。山を曲でいちばん厚く (ビルドの刻みより密に。共通の検査 `melody_quality`)
-fn front_layer(b: &mut Builder, p: &Plan) {
-    if raw_form(p) != RawForm::Front {
-        return;
-    }
-    let Some((a, e)) = last_climax(p) else {
-        return;
-    };
-    let inside = |c: &crate::score::Placement| c.param.is_none() && c.at.bar >= a && c.at.bar < e;
-    let copies: Vec<crate::score::Placement> = b
-        .tracks
-        .iter()
-        .filter(|t| t.name == "lead")
-        .flat_map(|t| &t.clips)
-        .filter(|c| {
-            inside(c)
-                && !crate::compose::stats::is_harm(&c.clip)
-                && !crate::compose::stats::is_under(&c.clip)
-        })
-        .map(|c| {
-            let mut c = c.clone();
-            c.octave += 1;
-            c
-        })
-        .collect();
-    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead2") else {
-        return;
-    };
-    t.clips.retain(|c| !inside(c));
-    t.clips.extend(copies);
-    t.clips.sort_by(|x, y| {
-        (x.at.bar, x.at.beat)
-            .partial_cmp(&(y.at.bar, y.at.beat))
-            .unwrap()
-    });
 }
 
 /// キックの尾の音程 (`tune` のオートメーション): ドロップはコードの根音 + 型で拍ごとに (クライマックスは曲ごとの 2 小節の型
@@ -838,7 +744,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // の S/M)。ユーザーの仕様 (docs/genres/rawstyle.md 12 章): 芯は中央寄りに置き、広がりはディレイでも作る。帯域で分ける幅の
     // 仕組みは無いので、ユニゾンの広がり・Width は控えめにし (前は 1.0・2.3 で左右いっぱい)、低域を切った (lowcut 500 Hz)
     // 左右に跳ねるディレイを深めて中高域の広がりを足す (リバーブは 1 曲 7 本の上限に達している)
-    let no_climax = raw_form(p) == RawForm::NoClimax;
+    let no_climax = last_climax(p).is_none();
     if no_climax {
         sc.spread = 0.8;
     }
@@ -1045,10 +951,107 @@ pub static RAW: Style = Style {
 const SPACE: SpaceDef = SpaceDef {
     at: &[
         (Part::Intro, 0.3),
-        (Part::Verse, 0.3),
-        (Part::Outro, 0.3),
+        // ヴァース・アウトロの頭は 0.3 → 0.05: 構成の雛形では境界のほとんど (ブレイク → ビルド → ドロップ → ブレイク) に変わり目の FX が
+        // 付き、空いているのはセットアップ → ミッドイントロとドロップ → アウトロだけ。多めのジャンルの FX なし 10〜20 % (`space_fx_targets`)
+        // を割った (7 %) ので、その 2 つを空けておく (docs/form_per_genre.md 9 章)
+        (Part::Verse, 0.05),
+        (Part::Outro, 0.05),
         (Part::Build, 0.3),
         (Part::Break, 0.3),
     ],
     ..SPACE_BUSY
 };
+
+use crate::compose::form::{FormSec, FormTemplate};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 雛形のアンチクライマックスの行の呼び名の頭 ([`anti_drops`] が読む)
+const ANTI_ROW: &str = "アンチクライマックス";
+
+/// 構成の雛形 (構成の回答 3 回目「4. Rawstyle」の表のとおり)。型 1 (約 85 %) だけなので 100 %。ダーク・イントロはキックと
+/// スクリーチの今のヴァース ([`verse`]。16 小節なら後半がミッドイントロ) として読む。ビルドの「4 小節 (2 割)」は 4 小節のセクション
+/// (段 C) まで 8 小節だけ。「8〜16 小節ごとのキックの音色の切り替え」は今のキックの変化 ([`kick_fill`]: 8 小節目の溜めとリバース
+/// キック、16 小節目のロール) のまま。2 回目のドロップの「アンチクライマックス 2 (またはメロディック)」は雛形を 2 つに分け、
+/// アンチクライマックス 2 (= クライマックスの無い曲) は以前のユーザーの決定の 2 割を仮に保つ (**憶測**。docs/genres/rawstyle.md 14 章の問)
+macro_rules! raw_form {
+    ($drop2:expr) => {
+        &[
+            FormSec {
+                part: Part::Verse,
+                name: "ダーク・イントロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 4),
+                ..S
+            },
+            // ドロップ頭の 1〜2 拍の無音 (以前の確率 0.4)
+            FormSec {
+                part: Part::Build,
+                name: "ショート・ビルド",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 0.4,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "アンチクライマックス 1",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク (ダーク / シネマ)",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 2),
+                ..S
+            },
+            // 無音 1 小節 (フェイクアウト)
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 1.0,
+                gap_beats: &[(4, 1.0)],
+                ..S
+            },
+            $drop2,
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+        ]
+    };
+}
+
+const FORMS: &[FormTemplate] = &[
+    // 2 回目のドロップがメロディック (クライマックス)
+    FormTemplate {
+        weight: 0.8,
+        arc: Arc::Two,
+        secs: raw_form!(FormSec {
+            part: Part::Drop,
+            name: "メロディック (ドロップ 2)",
+            bars: &[(32, 0.7), (16, 0.3)],
+            energy: (5, 5),
+            ..S
+        }),
+    },
+    // 2 回目のドロップもアンチクライマックス (クライマックスの無い曲)
+    FormTemplate {
+        weight: 0.2,
+        arc: Arc::Two,
+        secs: raw_form!(FormSec {
+            part: Part::Drop,
+            name: "アンチクライマックス 2",
+            bars: &[(32, 0.7), (16, 0.3)],
+            energy: (5, 5),
+            ..S
+        }),
+    },
+];

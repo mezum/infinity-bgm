@@ -1031,7 +1031,13 @@ fn classify_motion(ev: &[Ev], i: usize) -> NctKind {
     if is_ct(e) {
         return NctKind::ChordTone;
     }
-    let joined = |a: &Ev, b: &Ev| b.beat - (a.beat + a.dur) <= 0.5 + 1e-9;
+    // 間が 8 分まで。3 連の格子 (euphoric のクライマックス。grid.rs) の音は 3 連の 4 分 (2/3 拍) まで: 8 分の格子の「8 分の休み」が
+    // 3 連の格子に移ると 2/3 拍になる (16 分の格子の音どうしの間は 0.25 の倍数なので、ほかの曲の分類は変わらない)
+    let joined = |a: &Ev, b: &Ev| {
+        let off = |t: f64| ((t * 4.0).round() - t * 4.0).abs() > 1e-6;
+        let gap = b.beat - (a.beat + a.dur);
+        gap <= 0.5 + 1e-9 || ((off(a.beat) || off(b.beat)) && gap <= 2.0 / 3.0 + 1e-9)
+    };
     let p = i.checked_sub(1).map(|k| &ev[k]).filter(|p| joined(p, e));
     let n = ev.get(i + 1).filter(|n| joined(e, n));
     let step = |a: i32, b: i32| (1..=2).contains(&(a - b).abs());
