@@ -18,7 +18,7 @@ use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Placement, Pos};
-use crate::synth::{DrumKind, DrumKit, Preset};
+use crate::synth::{DrumKind, DrumKit, FilterMode, LfoParams, ModDst, ModRoute, ModSrc, Preset};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("electro-house"),
@@ -333,13 +333,29 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
         b.notes(name, text)
     };
     b.notes(STAB_HITS.0, STAB_HITS.1);
-    // 最後でないドロップの行の頭 8 小節 (32 小節の行も頭 8 小節だけ。docs/genres/electro-house.md 13 章)
+    // 最後でないドロップの行の頭 8 小節 (32 小節の行も頭 8 小節だけ。docs/genres/electro-house.md 13 章)。型 1 のドロップ 2
+    // (最後の行) も 32 小節なら頭 8 小節はリフ (音色の切り替えの型を変える。14 章)。16 小節のドロップ 2 は頭から主題のまま
+    // (前半 8 小節をリフにすると曲の最後の山の主題が 8 小節だけになり、頂点の sus が主題の無い所に残る。`mood_levels_keep_limits`)
     let rows = crate::compose::form::drop_rows(p);
+    let name_at = |a: u32| {
+        p.secs
+            .iter()
+            .find(|s| s.at == a)
+            .and_then(|s| s.tpl)
+            .map(|t| t.name)
+    };
     let bare: Vec<(u32, u32)> = rows
         .iter()
-        .take(rows.len().saturating_sub(1))
-        .map(|&(a, _, e)| (a, e.min(a + 8)))
+        .enumerate()
+        .filter(|&(i, r)| i + 1 < rows.len() || (name_at(r.0) == Some(DROP2) && r.2 - r.0 >= 32))
+        .map(|(_, &(a, _, e))| (a, e.min(a + 8)))
         .collect();
+    let cx_text = if p.scale == Scale::Phrygian {
+        text.replace("7:", "2:")
+    } else {
+        text.to_string()
+    };
+    let cx = complextro(b, p, &cx_text);
     for t in b
         .tracks
         .iter_mut()
@@ -354,20 +370,177 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
         // 鳴る小節を半分に抑えて、主題の最高音のある後半が前半より薄くならないようにする (`climax_alignment`)
         crate::compose::parts::hard_techno::clear_notes(b, "chords", a, e);
         b.put("chords", STAB_HITS.0, a, e - a);
-        b.place(
-            "stab_loop",
-            Placement {
-                clip: riff.clone(),
-                at: Pos::bar(a),
-                loops: e - a,
-                transpose: 0,
-                octave: p.lead_oct,
-                follow: Follow::None,
-                param: None,
-                ahead: 0.0,
-            },
-        );
+        // 型 1 のドロップ 1 / 2 はリフの音を 3 つの音色のトラックへ振り分ける (コンプレクストロ)。ほかは 1 本のミッドベース
+        let clips: Vec<(&str, String, u32)> = match (name_at(a), &cx) {
+            (Some(DROP1), Some(c)) => c.0.clone(),
+            (Some(DROP2), Some(c)) => c.1.clone(),
+            _ => vec![("stab_loop", riff.clone(), 1)],
+        };
+        for (track, clip, period) in clips {
+            b.place(
+                track,
+                Placement {
+                    clip,
+                    at: Pos::bar(a),
+                    loops: (e - a) / period,
+                    transpose: 0,
+                    octave: p.lead_oct,
+                    follow: Follow::None,
+                    param: None,
+                    ahead: 0.0,
+                },
+            );
+        }
     }
+}
+
+/// 型 1 のドロップの行の呼び名 ([`drop_riff`] がコンプレクストロの切り替えを置く)
+const DROP1: &str = "ドロップ 1 (暴れるベース)";
+const DROP2: &str = "ドロップ 2 (バリエーション)";
+
+/// 音色の切り替えの型 (4 区切り。0 = ミッドベースのソー波 `stab_loop`、1 = FM のグロウル `stab_growl`、2 = プラック `stab_pluck`)。
+/// A-B-A-C などの掛け合い
+const SWITCH: &[[usize; 4]] = &[
+    [0, 1, 0, 2],
+    [0, 2, 0, 1],
+    [0, 1, 2, 1],
+    [0, 1, 1, 2],
+    [0, 2, 1, 2],
+];
+/// 切り替えの単位 (拍) と重み (回答では 1〜2 拍ごと。2 拍と 1 小節を半分ずつは憶測。1 拍は 1 区切り 1 音前後になり細切れなので入れない)
+const SWITCH_UNIT: &[(u32, f64)] = &[(2, 0.5), (4, 0.5)];
+/// 切り替えの音色のトラック
+const SWITCH_TRACKS: [&str; 3] = ["stab_loop", "stab_growl", "stab_pluck"];
+
+/// コンプレクストロの切り替え (docs/genres/electro-house.md 14 章): 型 1 の曲だけ、1 小節のリフ `text` の音を、曲ごとに選んだ単位
+/// ([`SWITCH_UNIT`]) で区切り、型 ([`SWITCH`]) どおりに 3 つの音色のトラックへ振り分けた clip を作る (音程・リズムは同じ。
+/// 鳴らすトラックだけ変える)。型 4 区切りの長さ (2 拍なら 2 小節、1 小節なら 4 小節) で繰り返す。ドロップ 2 はドロップ 1 と別の型。
+/// 返すのは (ドロップ 1, ドロップ 2) の (トラック, clip, 小節数) の並び。型 1 でなければ None (トラックも足さない)
+#[allow(clippy::type_complexity)]
+fn complextro(
+    b: &mut Builder,
+    p: &Plan,
+    text: &str,
+) -> Option<(
+    Vec<(&'static str, String, u32)>,
+    Vec<(&'static str, String, u32)>,
+)> {
+    if !p
+        .secs
+        .iter()
+        .any(|s| s.tpl.is_some_and(|t| t.name == DROP1))
+    {
+        return None;
+    }
+    let mut rng = Rng::new(p.seed, "electro-house-complextro");
+    let unit = *rng.weighted(SWITCH_UNIT);
+    let i = rng.below(SWITCH.len());
+    let j = (i + 1 + rng.below(SWITCH.len() - 1)) % SWITCH.len();
+    // リフの音 (16 分の位置, 長さ, 字句)。長さの無い字句は直前の長さ
+    let mut notes = vec![];
+    let (mut at, mut len) = (0u32, 4u32);
+    for tok in text.split_whitespace() {
+        let (x, d) = tok.split_once(':').unwrap_or((tok, ""));
+        if !d.is_empty() {
+            len = 16 / d.parse::<u32>().expect("リフの長さ");
+        }
+        notes.push((at, len, x));
+        at += len;
+    }
+    complextro_tracks(b, p.lead_oct);
+    let mut make = |k: usize| {
+        let bars = unit; // 4 区切り × unit 拍 = unit 小節
+        SWITCH_TRACKS
+            .iter()
+            .enumerate()
+            .map(|(t, &track)| {
+                let body: Vec<String> = (0..bars)
+                    .flat_map(|bar| {
+                        notes.iter().map(move |&(at, len, x)| {
+                            let slot = ((bar * 16 + at) / (unit * 4)) as usize % 4;
+                            let x = if SWITCH[k][slot] == t { x } else { "." };
+                            format!("{x}:{}", 16 / len)
+                        })
+                    })
+                    .collect();
+                let name = format!("eh_cx{k}_{unit}_{track}");
+                (track, b.notes(&name, &body.join(" ")), bars)
+            })
+            .collect::<Vec<_>>()
+    };
+    Some((make(i), make(j)))
+}
+
+/// コンプレクストロの音色のトラック (トラックの並びの最後。描画の乱数の番号をずらさない)。いまのミッドベース `stab_loop` に、
+/// melodic-dubstep の応答のベース (FM のグロウル) と、big room のプラックを足す。低域はサブ (`bass`) 1 本のまま。少し左右に振る
+fn complextro_tracks(b: &mut Builder, lo: i32) {
+    b.track(
+        "stab_growl",
+        synth(Some(Preset::FmBass), |s| {
+            (s.fm_ratio, s.fm_index, s.sub) = (1.0, 2.0, 0.0);
+            (s.glide, s.decay, s.sustain, s.release) = (0.03, 0.3, 0.85, 0.06);
+            // ユニゾン 2 を左右に (曲全体の S/M。単音のままでは横が出ない)
+            (s.unison, s.detune, s.spread) = (2, 0.06, 1.0);
+            (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Bp, 750.0, 0.55);
+            (s.filter.lfo_depth, s.filter.lfo_period) = (1.4, 0.5);
+            s.lfo1 = LfoParams {
+                sync: 0.25,
+                ..Default::default()
+            };
+            s.mods.push(ModRoute {
+                src: ModSrc::Lfo1,
+                dst: ModDst::Fm,
+                depth: 2.5,
+            });
+            s.mods.push(ModRoute {
+                src: ModSrc::Lfo1,
+                dst: ModDst::Cutoff,
+                depth: 0.8,
+            });
+        }),
+        0.3,
+        -0.35,
+        vec![
+            fx!(Drive {
+                amount: 3.5,
+                mix: 0.6
+            }),
+            fx!(Eq {
+                hp: 150.0,
+                lp: 4500.0,
+                mid2: -3.0,
+                mid2_freq: 2500.0,
+                high: -4.0,
+                high_freq: 5000.0
+            }),
+            sidechain(8.0, 8.0, 1.0, 100.0),
+            fx!(Width { amount: 1.6 }),
+        ],
+        (Follow::None, lo),
+    );
+    b.track(
+        "stab_pluck",
+        synth(Some(Preset::BigroomPluck), |s| {
+            adsr(s, 0.001, 0.25, 0.0, 0.1);
+            (s.unison, s.detune, s.spread) = (2, 0.06, 1.0);
+        }),
+        0.25,
+        0.35,
+        vec![
+            fx!(Eq {
+                hp: 150.0,
+                mid2: 2.0,
+                mid2_freq: 1500.0
+            }),
+            fx!(Drive {
+                amount: 2.0,
+                mix: 0.4
+            }),
+            sidechain(8.0, 8.0, 1.0, 100.0),
+            fx!(Width { amount: 1.6 }),
+        ],
+        (Follow::None, lo),
+    );
 }
 
 /// ギャップの後の仕上げ (`Hooks::mixed`): ドロップのリフと、ドロップ 2 の後半のライド
@@ -759,7 +932,7 @@ const FORMS: &[FormTemplate] = &[
             },
             FormSec {
                 part: Part::Drop,
-                name: "ドロップ 1 (暴れるベース)",
+                name: DROP1,
                 bars: &[(32, 0.6), (16, 0.4)],
                 energy: (5, 5),
                 ..S
@@ -783,7 +956,7 @@ const FORMS: &[FormTemplate] = &[
             // 後半でライド・高域のリード (`mixed`)
             FormSec {
                 part: Part::Drop,
-                name: "ドロップ 2 (バリエーション)",
+                name: DROP2,
                 bars: &[(32, 0.7), (16, 0.3)],
                 energy: (5, 5),
                 half: Some(Half { plays: None }),

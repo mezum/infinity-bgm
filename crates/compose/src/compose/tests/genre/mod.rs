@@ -13,7 +13,7 @@ mod breakbeat_hardcore;
 mod chiptune;
 mod deephouse;
 mod detroit_techno;
-mod electro_house;
+pub(super) mod electro_house;
 mod euphoric;
 mod eurobeat;
 mod french_house;

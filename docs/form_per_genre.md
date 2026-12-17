@@ -563,3 +563,6 @@ future-house が共有するドロップのライド `parts::house_ride`。ほ�
   - `modulation_at_section_head_with_herald`: `plays` がクラップの役を抜く行の後の転調は、ドラムの予兆を問わない。
   - `modulation_keeps_bass_to_the_end`: `plays` がベースの役を抜く行の直後の転調は見ない。
 - electro-house の `long_swell`: 4 小節のビルドの後のギャップのフィルで 16 分のリバースシンバルが出た (`rev_crash_lengths`)。
+- electro-house 型 1 のコンプレクストロの切り替え (ユーザーの依頼): ドロップ 1 の頭 8 小節のリフを 2 拍 / 1 小節ごとに 3 つの音色
+  (ソー波のミッドベース・FM のグロウル・プラック) へ振り分ける。32 小節のドロップ 2 は頭 8 小節を別の型で (electro-house.md 14 章)。
+  旋律の検査が見る譜面 (`melody_view`) は切り替えの 2 本を 1 本のリフに戻す。

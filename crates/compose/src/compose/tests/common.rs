@@ -69,8 +69,23 @@ pub(super) fn riff_only(g: Genre, s: &crate::score::Score) -> bool {
     RIFF_LEAD.contains(&g) && !lead_drops(s).contains(&true)
 }
 
-/// 旋律の検査が見る譜面: [`RIFF_LEAD`] のジャンルでドロップに主旋律の無い曲は、リフの配置を主旋律 (lead) に足す
+/// 旋律の検査が見る譜面: [`RIFF_LEAD`] のジャンルでドロップに主旋律の無い曲は、リフの配置を主旋律 (lead) に足す。
+/// コンプレクストロの切り替え (electro-house 型 1。1 つのリフの音を音色のトラックへ振り分ける。docs/genres/electro-house.md 14 章) は
+/// 1 本のリフ (`stab_loop`) に戻して見る (編曲の厚みに 3 本と数えない)
 pub(super) fn melody_view(g: Genre, mut s: crate::score::Score) -> crate::score::Score {
+    let switched: Vec<_> = s
+        .tracks
+        .iter()
+        .filter(|t| super::genre::electro_house::SWITCHED.contains(&t.name.as_str()))
+        .flat_map(|t| t.clips.iter().filter(|c| c.param.is_none()).cloned())
+        .collect();
+    if !switched.is_empty() {
+        s.tracks
+            .retain(|t| !super::genre::electro_house::SWITCHED.contains(&t.name.as_str()));
+        if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "stab_loop") {
+            t.clips.extend(switched);
+        }
+    }
     if riff_only(g, &s) {
         let riff: Vec<_> = s
             .tracks
