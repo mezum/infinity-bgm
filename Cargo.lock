@@ -74,7 +74,7 @@ checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
 [[package]]
 name = "anti-webui"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 dependencies = [
  "anti-webui-internal",
 ]
@@ -82,7 +82,7 @@ dependencies = [
 [[package]]
 name = "anti-webui-app"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 dependencies = [
  "anti-webui-core",
  "anti-webui-macos",
@@ -97,7 +97,7 @@ dependencies = [
 [[package]]
 name = "anti-webui-core"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 dependencies = [
  "anti-webui-style",
  "icu_properties",
@@ -115,7 +115,7 @@ dependencies = [
 [[package]]
 name = "anti-webui-internal"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 dependencies = [
  "anti-webui-app",
  "anti-webui-core",
@@ -128,7 +128,7 @@ dependencies = [
 [[package]]
 name = "anti-webui-macos"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 dependencies = [
  "anti-webui-core",
  "dispatch2",
@@ -145,7 +145,7 @@ dependencies = [
 [[package]]
 name = "anti-webui-macros"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -155,17 +155,17 @@ dependencies = [
 [[package]]
 name = "anti-webui-style"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 
 [[package]]
 name = "anti-webui-symbols-outlined"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 
 [[package]]
 name = "anti-webui-wgpu"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 dependencies = [
  "anti-webui-core",
  "ash",
@@ -189,7 +189,7 @@ dependencies = [
 [[package]]
 name = "anti-webui-widgets"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 dependencies = [
  "anti-webui-core",
 ]
@@ -197,7 +197,7 @@ dependencies = [
 [[package]]
 name = "anti-webui-windows"
 version = "0.1.0"
-source = "git+https://github.com/bea4dev/AntiWebUI?rev=92f70e2#92f70e211bb9bdeebcaf28b00998a9457c2ad0aa"
+source = "git+https://github.com/bea4dev/AntiWebUI?rev=a4a7121#a4a71215f5bb874f31fff868980ece5a2ad3a763"
 dependencies = [
  "anti-webui-core",
  "raw-window-handle",

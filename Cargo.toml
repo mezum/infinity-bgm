@@ -28,9 +28,9 @@ serde-saphyr = "3.1.0"
 ibgm-core.workspace = true
 ibgm-compose.workspace = true
 ibgm-player.workspace = true
-anti-webui = { git = "https://github.com/bea4dev/AntiWebUI", rev = "92f70e2", version = "0.1.0", default-features = false, features = ["macos", "windows"] }
+anti-webui = { git = "https://github.com/bea4dev/AntiWebUI", rev = "a4a7121", version = "0.1.0", default-features = false, features = ["macos", "windows"] }
 # ボタンのアイコン (Material Symbols Outlined。アイコンごとに 1 グリフのフォントで、使った分だけ実行ファイルに入る。Apache-2.0)
-anti-webui-symbols-outlined = { git = "https://github.com/bea4dev/AntiWebUI", rev = "92f70e2", version = "0.1.0" }
+anti-webui-symbols-outlined = { git = "https://github.com/bea4dev/AntiWebUI", rev = "a4a7121", version = "0.1.0" }
 rfd = "0.18.0"
 serde.workspace = true
 serde-saphyr.workspace = true
