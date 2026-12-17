@@ -2,7 +2,7 @@
 (master) 974cba1eaa4879b7
 arp 0a6a09167db5ce7a
 bass 9fb01256b877e0fe
-chords 69fda883017df650
+chords 40ab290575165dc0
 clap a30ab6d33c69ad0a
 crash 0174b0814b82ce82
 downlift 9ce366ac2c41f9cf
@@ -12,7 +12,7 @@ kick_sc ba15d42a3c3a5400
 lead aa899403b9eec4f4
 lead2 b73b8a9c5bf8d5e6
 ohat f4b7ce3476cfda42
-pad 5f8240941e3f61a6
+pad 331e9232717ea246
 perc cbe3440e5031af60
 rev_clap 26f448562f0d77b8
 rev_crash 5a6ff2d66d317fd5

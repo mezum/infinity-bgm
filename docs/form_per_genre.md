@@ -590,7 +590,8 @@ future-house が共有するドロップのライド `parts::house_ride`。ほ�
 基準を緩めずに中身で直したもの: `space_fx_targets` (控えめの FX なしの境界 30〜40 %。peak-time 27 %・acid 24 %・detroit 29.9 %・minimal 43 %) は、
 32 小節の山の継ぎ目 (16 + 16) の FX を半分にする部品 `thin_seams` (peak-time・acid・detroit。34・30・38 %) と minimal のヴァースの頭の空いた境界の
 FX 0.4 (39 %)。`form_energy_curve` (prog-house のビルドがイントロ・アウトロより薄い、minimal のマイクロ・レイヤーがイントロより薄い) は、表の
-「鳴っているもの」をイントロ・アウトロの `plays` に写して直した。`build_roll`・`build_keeps_bass` (acid のセカンド・ブレイク) は、主題とベースの無い
+「鳴っているもの」をイントロ・アウトロの `plays` に写して直した。`stereo_width_and_mono` (acid −11.3 dB・minimal −15.8 dB。表の「鳴っているもの」どおりにパッドを抜いた) は、以前の中身の
+広がりのパッド (acid のブレイクのドローン、minimal の空虚 5 度) を行に残して直した。`build_roll`・`build_keeps_bass` (acid のセカンド・ブレイク) は、主題とベースの無い
 ドロップの直後のビルドでロールとベースを外して直した (hard-techno と同じ)。`climax_alignment` は peak-time のライドで直した。
 
 ### 13.3 仮に決めた点・質問

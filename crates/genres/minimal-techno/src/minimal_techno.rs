@@ -683,6 +683,16 @@ fn arranged(b: &mut Builder, p: &Plan) {
             }
         }
     }
+    // キック・ドロップ (構成の雛形のキックを抜くヴァース) は、以前のキック抜きの谷 (ブレイク・ビルド) と同じく空虚 5 度のパッドを敷く
+    // (左右の広がり。抜くと描画の S/M が -10.8 dB で共通の -10.5 を下回った。docs/genres/minimal-techno.md 14 章)
+    let kick_out = |s: &Sec| {
+        s.tpl
+            .and_then(|t| t.plays)
+            .is_some_and(|r| !r.contains(&crate::compose::form::Role::Kick))
+    };
+    for s in p.secs.iter().filter(|s| kick_out(s)) {
+        b.put("pad", PAD5, s.at, s.bars);
+    }
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == "pad") else {
         return;
     };
@@ -695,6 +705,7 @@ fn arranged(b: &mut Builder, p: &Plan) {
         c.param.is_some()
             || !p.secs.iter().any(|s| {
                 matches!(s.part, Part::Verse | Part::Drop | Part::Riff)
+                    && !kick_out(s)
                     && (s.at..s.end()).contains(&c.at.bar)
             })
     });
@@ -1012,8 +1023,9 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
             name: "クリック & キック",
             bars: &[(16, 0.7), (32, 0.3)],
             energy: (2, 2),
-            // キックと短いハット・クリックだけ
-            plays: Some(&[Kick, Hat, Fx]),
+            // キックと短いハット・クリック。以前の中身の空虚 5 度のパッド (左右の広がり) は残す (ユーザーの決定 3。
+            // docs/genres/minimal-techno.md 14 章)
+            plays: Some(&[Kick, Hat, Chords, Fx]),
             ..S
         },
         FormSec {
@@ -1053,8 +1065,8 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
             name: "アウトロ",
             bars: &[(16, 1.0)],
             energy: (2, 2),
-            // 要素を削り、キックとクリックだけに
-            plays: Some(&[Kick, Hat, Fx]),
+            // 要素を削り、キックとクリック (と以前の中身のパッド) に
+            plays: Some(&[Kick, Hat, Chords, Fx]),
             ..S
         },
     ],

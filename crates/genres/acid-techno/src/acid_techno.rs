@@ -879,6 +879,10 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
 /// 主役の 303 の弾き方 (主題の clip にアクセント) と、セクションごとのカットオフの掃引 (`Hooks::mixed`)
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_line(b, p);
+    // 303 ソロ・ブレイクは 303 だけ (表)。共通の伴奏が置く鍵盤の主題を外す
+    for s in p.secs.iter().filter(|s| s.part == Part::Break) {
+        crate::compose::parts::hard_techno::clear_notes(b, "keys", s.at, s.end());
+    }
     let mut rng = Rng::new(p.seed, "acid-articulate");
     // ハモリ・ロールの clip は元の強さの型のまま
     let clips: Vec<String> = b
@@ -1074,13 +1078,14 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
             energy: (4, 4),
             ..S
         },
-        // キック抜き。暴れる 303 (主題の 303 と 2 本目) と FX だけ
+        // キック抜き。暴れる 303 (主題の 303 と 2 本目) と FX。ブレイクの暗いドローンは以前の回答 (14 章の 2 で、ブレイクのドローンから
+        // ドロップへの差は良いという評価) の中身として残す
         FormSec {
             part: Part::Break,
             name: "ブレイク (303 ソロ)",
             bars: &[(8, 0.6), (16, 0.4)],
             energy: (2, 3),
-            plays: Some(&[Lead, Arp, Fx]),
+            plays: Some(&[Chords, Lead, Arp, Fx]),
             ..S
         },
         FormSec {
@@ -1097,7 +1102,7 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
             name: "セカンド・ブレイク (短)",
             bars: &[(8, 0.8), (4, 0.2)],
             energy: (3, 3),
-            plays: Some(&[Bass, Hat, Clap, Lead, Arp, Fx]),
+            plays: Some(&[Bass, Hat, Clap, Chords, Lead, Arp, Fx]),
             gap: 0.1,
             gap_beats: &[(2, 1.0)],
             ..S
