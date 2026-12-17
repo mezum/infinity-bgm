@@ -151,7 +151,7 @@ TA / TB = 主題 A / B, O = outro。数字は小節数):
 
 - `cargo test --release` 全件成功、`cargo clippy --all-targets` 警告 0、`cargo fmt --check`、`cargo check --target x86_64-pc-windows-msvc`
 - 描画 (`form_render`、5 ジャンル × seed 1〜3): NaN 0、RMS -16.1〜-14.1 dBFS。`render_all` (5 ジャンル × 5 シード) も NaN 0・RMS 範囲内。
-  描画時間: 検証中は他の作業で負荷が高く、`render_all` の描画時間の検査 (曲の長さの 1/15 以内) が EDM seed 2 で落ちた。
+  描画時間: 検証中は他の作業で負荷が高く、`render_all` の描画時間の検査 が EDM seed 2 で落ちた。
   そこで以前の版 (25585fb) と今回の版を同じシード (5 ジャンル × 2) で交互に描画し、CPU 時間 (user) の合計と曲の長さの合計の比を比べ、
   1 秒あたりの負荷は同等だった。負荷の無い状態での `render_all` は未確認
 - `play --device null --stop-after 12` を seed 11・23 で 2 回: どちらもトランジション 12 回 (cut・long_mix・filter_sweep・echo_out・reverb_out・scratch・roll)、次の曲待ち 0、underrun 0、xrun 0

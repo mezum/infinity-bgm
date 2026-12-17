@@ -92,8 +92,10 @@ cargo test --release -- --ignored <名前> --nocapture  # 計測レポート 1 �
 cargo test --release -- --ignored                     # 計測レポート全部 (重い。最も長いのは track_cost)
 ```
 
-`render_all` (描画時間 1/15 以下) と `preset_report` (描画負荷 pad の 2 倍以内) は描画時間を assert するので、他のテストや別の処理と並ぶと
+`render_all` と `preset_report` は描画時間を assert するので、他のテストや別の処理と並ぶと
 失敗することがある。時間を見るレポートは単独で `--test-threads=1` を付けて実行する。
+
+描画の時間や負荷は機械で変わるので、文書には数値を書かない。時間や負荷に効く変更をするときは、その都度、変更の前後を同じ機械で測って比べる (`infinity-bgm bench`、時間を見るレポート)。
 
 デバッグビルドでは作曲・描画がとても遅いので、テストも `--release` で実行する。テスト名は関数名で指定する (部分一致。モジュールのパスは要らない)。
 
