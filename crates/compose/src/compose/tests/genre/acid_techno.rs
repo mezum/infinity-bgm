@@ -420,12 +420,27 @@ fn acid_techno_source() {
         // 主役の音程・繰り返し・長い音を測れるドロップのある曲の数 (hard-techno の主題の無い曲は 0 で平均を下げないよう外す。
         // 長い音は構成の雛形の型 2 (主題なし 25 %) で主題の無い曲が増えて当たったので同じく外す。docs/genres/hard-techno.md 14 章)
         let mut k = 0.0;
+        // 303 でない上モノは、構成の雛形でどのドロップも和音を抜く曲 (hard-techno の型 2。スタブ・和音・アルペジオを使わない。
+        // ユーザーの決定 2026-12-17) を除いて平均
+        let mut ko = 0.0;
         for seed in 1..=n {
             let s = generate(g, seed, &Options::default());
             *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
             let x = src_metrics(&s);
             m.drops += x.drops;
             m.no_lead += x.no_lead;
+            let p = plan_for(g.def(), seed, &Options::default());
+            let drops: Vec<usize> = (0..p.secs.len())
+                .filter(|&i| p.secs[i].part == Part::Drop)
+                .collect();
+            let no_chords = !drops.is_empty()
+                && drops
+                    .iter()
+                    .all(|&i| super::super::common::tpl_cuts(&p, i, form::Role::Chords));
+            if !no_chords {
+                ko += 1.0;
+                m.other += x.other;
+            }
             if x.drop_loop > 0.0 {
                 k += 1.0;
                 m.drop_pcs += x.drop_pcs;
@@ -440,7 +455,6 @@ fn acid_techno_source() {
                 (&mut m.one, x.one),
                 (&mut m.three, x.three),
                 (&mut m.lead, x.lead),
-                (&mut m.other, x.other),
                 (&mut m.bass, x.bass),
             ] {
                 *a += b / f;
@@ -449,6 +463,7 @@ fn acid_techno_source() {
         m.drop_pcs /= f64::max(k, 1.0);
         m.drop_loop /= f64::max(k, 1.0);
         m.long /= f64::max(k, 1.0);
+        m.other /= f64::max(ko, 1.0);
         println!("{g:?}: {m:.2?} 旋法 {scales:?}");
         sums.push(m);
     }

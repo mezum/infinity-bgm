@@ -1183,10 +1183,11 @@ fn industrial(s: &Sec) -> bool {
 }
 
 /// 型 2 のドロップの中身 (表にある細かい不規則なパーカッションと高域のノイズ FXを既存の部品で): パーカッションを 16 分の裏の
-/// 不規則な型 (psytrance の `perc_psy` と同じ型) に替え、8 小節ごとの最後の 2 小節にノイズのライザーを足す
+/// 不規則な型 (psytrance の `perc_psy` と同じ型) に替え、8 小節ごとの後半 4 小節にノイズのライザーを足す (4 小節の格子の上。
+/// セクションの終わりに届くものは置かない: 境界の FX は共通の `space` に任せる)
 fn industrial_drops(b: &mut Builder, p: &Plan) {
     let irr = b.notes("ht_perc_irr", ".:16 . x . . x@70 . x . . x . x@70 . x .");
-    let riser = crate::compose::riser(b, 2);
+    let riser = crate::compose::riser(b, 4);
     for s in p.secs.iter().filter(|s| industrial(s)) {
         let (a, e) = (s.at, s.end());
         if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "perc") {
@@ -1194,9 +1195,9 @@ fn industrial_drops(b: &mut Builder, p: &Plan) {
                 .retain(|c| c.param.is_some() || !(a..e).contains(&c.at.bar));
         }
         b.put("perc", &irr, a, e - a);
-        for h in (a..e).step_by(8).map(|x| x + 6).filter(|&h| h + 2 <= e) {
+        for h in (a..e).step_by(8).map(|x| x + 4).filter(|&h| h + 4 < e) {
             b.put("riser", &riser, h, 1);
-            b.sweep("riser", "fx.phaser.freq", h, 2, 400.0, 6000.0);
+            b.sweep("riser", "fx.phaser.freq", h, 4, 400.0, 6000.0);
         }
     }
 }
