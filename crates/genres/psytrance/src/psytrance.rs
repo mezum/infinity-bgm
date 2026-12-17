@@ -479,7 +479,88 @@ pub fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 fn mixed(b: &mut Builder, p: &Plan) {
     lead_late(b, p);
     gap_feedback(b, p);
+    texture(b, p);
 }
+
+/// 層を積むヴァース ([`layered`]: テクスチャ積層 A・テクスチャ転換・レイヤー A) に、
+/// 表にあるスウィープ FX、FM の短いノイズ / クリック、FM プラックやアシッドの断片(構成の回答 3 回目) を左右に散らして足す
+/// (ユーザーの決定。docs/genres/psytrance.md 4.4): フィルタが開閉する広いパッド (`sweep`。イントロの後半にも)、1 音ごとに左右へ
+/// 振る FM のクリック (`tex`)、8 小節ごとのズワップ。キックと転がるベース (中央) が主のヴァースが曲の半分近くになった構成で、
+/// 左右の広がりを以前の構成のヴァース系と同じほどに戻す。トラックは描画の乱数 (トラックの番号) をずらさないよう最後に足す。
+/// 音量・広がりの量は憶測
+fn texture(b: &mut Builder, p: &Plan) {
+    let secs: Vec<&Sec> = p.secs.iter().filter(|s| layered(s)).collect();
+    if secs.is_empty() {
+        return;
+    }
+    b.track(
+        "tex",
+        synth(Preset::TechnoFmPluck, |s| s.filter.cutoff *= 1.4),
+        TEX_VOL,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 700.0,
+                high: -2.0,
+                high_freq: 9000.0
+            }),
+            fx!(Notepan {
+                mode: crate::fx::NotepanMode::Alternate,
+                depth: 0.9
+            }),
+            fx!(Width { amount: 1.5 }),
+            sidechain(4.0, 4.0, 2.0, 120.0),
+            delay(0.75, 0.45, 0.3, 600.0),
+        ],
+        (Follow::Chord, 1),
+    );
+    b.notes(
+        "fx_psy_tick",
+        ".:16 8@90 . . 5@70 . . 8@90 . . 3@70 . 8@90 . . .",
+    );
+    // スウィープ: フィルタが 16 拍の周期で開閉する広いパッド (既存の SweepPad) をパッドと同じ和音で
+    b.track(
+        "sweep",
+        synth(Preset::SweepPad, |_| {}),
+        SWEEP_VOL,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: 300.0,
+                lp: 8000.0
+            }),
+            duck("kick", 0.5, 0.9),
+            fx!(Width { amount: 2.0 }),
+        ],
+        (Follow::ChordNear, 0),
+    );
+    // イントロ (表の薄い FX / ドローン) の後半にもスウィープを薄く敷く
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Intro && s.tpl.is_some())
+    {
+        let h = s.bars / 2;
+        b.put("sweep", "pad", s.at + h, s.bars - h);
+    }
+    for s in secs {
+        b.put("sweep", "pad", s.at, s.bars);
+        b.put("tex", "fx_psy_tick", s.at, s.bars);
+        for bar in (s.at + 3..s.end()).step_by(8) {
+            b.put("zap", "fx_psy_zap", bar, 1);
+        }
+    }
+}
+
+/// 層を積むヴァース: 雛形のエネルギー 4 のヴァース (テクスチャ積層 A・テクスチャ転換・レイヤー A。ディープ・インと収束は除く)
+fn layered(s: &Sec) -> bool {
+    s.part == Part::Verse && s.tpl.is_some_and(|t| t.energy.0 >= 4)
+}
+
+/// テクスチャのスウィープの音量 (憶測)
+const SWEEP_VOL: f32 = 0.24;
+/// テクスチャの FM のクリックの音量 (憶測)
+const TEX_VOL: f32 = 0.12;
 
 fn lead_late(b: &mut Builder, p: &Plan) {
     let drops: Vec<&Sec> = p
@@ -952,15 +1033,6 @@ macro_rules! journey {
                 bars: &[(16, 0.7), (8, 0.3)],
                 energy: (3, 3),
                 plays: Some(&[Kick, Hat, Clap, Chords, Lead, Arp, Fx]),
-                ..S
-            },
-            // 表に無い行 (仮。docs/genres/psytrance.md 4 章の質問): 以前の実装 (漸進型) は最後の山の前に必ずビルドがあり、
-            // その旋律 (ロングトーン) が無いと曲の旋律の音価が 2〜3 種類になる (共通の検査 `melody_quality`)。ストップの無いビルド
-            FormSec {
-                part: Part::Build,
-                name: "ビルド (仮)",
-                bars: &[(8, 1.0)],
-                energy: (3, 4),
                 ..S
             },
             FormSec {
