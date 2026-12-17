@@ -883,6 +883,12 @@ fn mixed(b: &mut Builder, p: &Plan) {
     for s in p.secs.iter().filter(|s| s.part == Part::Break) {
         crate::compose::parts::hard_techno::clear_notes(b, "keys", s.at, s.end());
     }
+    // 音の無くなった鍵盤に残る定位の自動化も外す (トラックごと鳴らない。音源の重なりの検査 `melody_parts_per_genre`)
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys")
+        && t.clips.iter().all(|c| c.param.is_some())
+    {
+        t.clips.clear();
+    }
     let mut rng = Rng::new(p.seed, "acid-articulate");
     // ハモリ・ロールの clip は元の強さの型のまま
     let clips: Vec<String> = b
