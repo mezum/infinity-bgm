@@ -331,7 +331,7 @@ inst:
 
 | プロパティ | 既定 | 単位・範囲 | 説明 |
 |---|---|---|---|
-| `mode` | `off` | | `off` / `lp` / `hp` / `bp` |
+| `mode` | `off` | | `off` / `lp` / `hp` / `bp` / `lp24`。`lp` / `hp` / `bp` は 12 dB/oct。`lp24` は 24 dB/oct のローパス (`lp` の後ろに Butterworth の 2 段目を重ねる。`reso` が効くのは 1 段目、`reso` 0 でカットオフの 1 オクターブ上が約 -26 dB) |
 | `cutoff` | 8000 | Hz | |
 | `reso` | 0.2 | 0〜1 | レゾナンス |
 | `env` | 0 | オクターブ | フィルタエンベロープの深さ (負数も可) |
@@ -704,7 +704,7 @@ fx:
 | type | プロパティ (既定) | 説明 |
 |---|---|---|
 | `eq` | `low` `mid` `high` `mid2` (0 dB)、`low_freq` (150 Hz)、`mid_freq` (1000 Hz)、`mid_q` (0.8)、`high_freq` (6000 Hz)、`mid2_freq` (2500 Hz)、`mid2_q` (1.0)、`hp` (0 Hz = 無効)、`lp` (0 Hz = 無効) | パラメトリック EQ (RBJ biquad)。low / high はシェルフ (傾き 1)、mid / mid2 はピーキング、hp / lp は 12 dB/oct (Butterworth)。周波数は 20 Hz〜21.6 kHz に制限。それ以上のバンドが要るときは eq を 2 つ挿す |
-| `filter` | `mode` (lp)、`cutoff` (20000 Hz)、`reso` (0.1、0〜1) | 状態変数フィルタ (lp / hp / bp)。レゾナンス付きの DJ 風スイープ向き |
+| `filter` | `mode` (lp)、`cutoff` (20000 Hz)、`reso` (0.1、0〜1) | 状態変数フィルタ (lp / hp / bp / lp24。lp24 は 24 dB/oct、シンセの `filter.mode` と同じ)。レゾナンス付きの DJ 風スイープ向き |
 | `comp` | `threshold` (-18 dB)、`ratio` (4、1 以上)、`attack` (5 ms)、`release` (120 ms)、`knee` (6 dB)、`makeup` (0 dB)、`mix` (1)、`source` (なし) | コンプレッサー。ピーク検出・左右リンク・ソフトニー。attack / release はゲインリダクションの時定数。`mix` < 1 でパラレルコンプ。`source` にトラック名を書くとサイドチェイン (下記) |
 | `duck` | `source` ("kick")、`depth` (0.6、0〜1)、`release` (0.5 拍) | ノート同期ダッキング。`source` トラックの **ノート頭** で音量を `depth` 分下げ、`release` 拍かけて (2 次カーブで) 戻す |
 | `drive` | `amount` (2、入力ゲイン倍率)、`mix` (1) | tanh サチュレーション / オーバードライブ。出力は amount に関係なくほぼ同じ音量に正規化 |

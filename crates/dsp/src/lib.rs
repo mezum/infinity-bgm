@@ -16,18 +16,21 @@ pub enum FilterMode {
     Lp,
     Hp,
     Bp,
+    /// 24 dB/oct のローパス (`lp` の後に Butterworth の 2 段目を重ねる。レゾナンスは 1 段目だけ)
+    Lp24,
 }
 
 impl FilterMode {
     /// 全種類 (譜面の名前は `NAMES`)
-    pub const ALL: [FilterMode; 4] = [
+    pub const ALL: [FilterMode; 5] = [
         FilterMode::Off,
         FilterMode::Lp,
         FilterMode::Hp,
         FilterMode::Bp,
+        FilterMode::Lp24,
     ];
     /// 譜面の名前 (`ALL` の順)。エフェクトのパラメータの選択肢 (`Param::Choice`) に使う
-    pub const NAMES: &[&str] = &["off", "lp", "hp", "bp"];
+    pub const NAMES: &[&str] = &["off", "lp", "hp", "bp", "lp24"];
 
     pub fn from_name(s: &str) -> Option<FilterMode> {
         Self::NAMES
@@ -85,7 +88,8 @@ impl LfoWave {
     }
 }
 
-/// 状態変数フィルタ (Simper の TPT SVF)
+/// 状態変数フィルタ (Simper の TPT SVF)。`Lp24` のときだけ 2 段目 (`jc*`・`b*`、k = √2) も通す。
+/// 係数を毎サンプル変えても状態が飛ばない形なので、カットオフを速く動かしても破綻しない
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Svf {
     ic1: f32,
@@ -94,6 +98,11 @@ pub struct Svf {
     a2: f32,
     a3: f32,
     k: f32,
+    jc1: f32,
+    jc2: f32,
+    b1: f32,
+    b2: f32,
+    b3: f32,
 }
 
 impl Svf {
@@ -104,6 +113,9 @@ impl Svf {
         self.a1 = 1.0 / (1.0 + g * (g + self.k));
         self.a2 = g * self.a1;
         self.a3 = g * self.a2;
+        self.b1 = 1.0 / (1.0 + g * (g + std::f32::consts::SQRT_2));
+        self.b2 = g * self.b1;
+        self.b3 = g * self.b2;
     }
 
     #[inline]
@@ -118,6 +130,14 @@ impl Svf {
             FilterMode::Lp => v2,
             FilterMode::Bp => v1,
             FilterMode::Hp => x - self.k * v1 - v2,
+            FilterMode::Lp24 => {
+                let w3 = v2 - self.jc2;
+                let w1 = self.b1 * self.jc1 + self.b2 * w3;
+                let w2 = self.jc2 + self.b2 * self.jc1 + self.b3 * w3;
+                self.jc1 = 2.0 * w1 - self.jc1;
+                self.jc2 = 2.0 * w2 - self.jc2;
+                w2
+            }
         }
     }
 }
@@ -190,4 +210,67 @@ pub fn ends(lfo: &Lfo, w: LfoWave, phase: f32) -> [[f32; 2]; 2] {
 #[inline]
 pub fn lerp(v: [f32; 2], off: usize, i: usize) -> f32 {
     v[0] + (v[1] - v[0]) * ((off + i) as f32 / CTRL as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: f32 = 48_000.0;
+
+    /// 正弦波 f Hz を通したときの利得 (dB。立ち上がりを捨てた後半の RMS の比)
+    fn gain_db(mode: FilterMode, cutoff: f32, reso: f32, f: f32) -> f32 {
+        let mut svf = Svf::default();
+        svf.set(cutoff, reso, SR);
+        let n = 48_000;
+        let (mut e_in, mut e_out) = (0.0f64, 0.0f64);
+        for i in 0..n {
+            let x = (TAU * f * i as f32 / SR).sin();
+            let y = svf.process(x, mode);
+            if i >= n / 2 {
+                e_in += (x as f64).powi(2);
+                e_out += (y as f64).powi(2);
+            }
+        }
+        (10.0 * (e_out / e_in).log10()) as f32
+    }
+
+    /// lp24: レゾナンス 0 でカットオフの 1 オクターブ上が約 -26 dB (lp は約 -14 dB)。その先も 1 オクターブで 20 dB 以上落ちる
+    #[test]
+    fn lp24_slope() {
+        let fc = 1000.0;
+        let g = |m, f| gain_db(m, fc, 0.0, f);
+        let (pass, at2, at4) = (
+            g(FilterMode::Lp24, 100.0),
+            g(FilterMode::Lp24, 2.0 * fc),
+            g(FilterMode::Lp24, 4.0 * fc),
+        );
+        let lp = g(FilterMode::Lp, 2.0 * fc);
+        println!(
+            "lp24: 100 Hz {pass:.2} dB、2 kHz {at2:.1} dB、4 kHz {at4:.1} dB (lp の 2 kHz {lp:.1} dB)"
+        );
+        assert!(pass.abs() < 0.2, "{pass}");
+        assert!((-28.0..-22.0).contains(&at2), "{at2}");
+        assert!(at4 - at2 < -20.0, "{at2} {at4}");
+        // レゾナンスで カットオフの山が立つ (1 段目と同じ値の付け方)
+        assert!(gain_db(FilterMode::Lp24, fc, 0.9, fc) > g(FilterMode::Lp24, fc) + 12.0);
+    }
+
+    /// カットオフ・レゾナンスを毎サンプル大きく動かしても (音符ごとの跳び + 速い掃引)、値が発散しない
+    #[test]
+    fn lp24_survives_per_sample_modulation() {
+        let mut svf = Svf::default();
+        let mut s = 1u32;
+        let mut peak = 0.0f32;
+        for i in 0..96_000 {
+            let jump = if (i / 300) % 2 == 0 { 60.0 } else { 15_000.0 };
+            let sweep = 20.0 * 1000f32.powf(0.5 + 0.5 * (i as f32 * 0.01).sin());
+            let fc = if i < 48_000 { jump } else { sweep };
+            svf.set(fc, 1.0, SR);
+            let y = svf.process(rand(&mut s), FilterMode::Lp24);
+            assert!(y.is_finite());
+            peak = peak.max(y.abs());
+        }
+        assert!(peak < 20.0, "{peak}");
+    }
 }

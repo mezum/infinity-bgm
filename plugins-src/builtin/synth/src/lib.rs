@@ -1115,6 +1115,25 @@ mod tests {
         (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
     }
 
+    /// 譜面の `filter.mode: lp24` が効く (同じカットオフの lp より高域が少ない。2 階差分のエネルギーで比べる)
+    #[test]
+    fn lp24_from_params() {
+        let run = |mode: &str| {
+            let m = map(&[
+                ("filter.mode", text(mode)),
+                ("filter.cutoff", Value::Num(800.0)),
+                ("sustain", Value::Num(1.0)),
+            ]);
+            let x = play(&m, 120.0, 9600, &[CTRL]);
+            x[4800..]
+                .windows(3)
+                .map(|w| (w[2] - 2.0 * w[1] + w[0]).powi(2))
+                .sum::<f32>()
+        };
+        let (lp, lp24) = (run("lp"), run("lp24"));
+        assert!(lp24 < lp * 0.5, "{lp} {lp24}");
+    }
+
     /// 16 分ごとに段の値どおりにカットオフが動く (高域のエネルギーが段の値の順に並ぶ)
     #[test]
     fn step_moves_cutoff_per_16th() {
