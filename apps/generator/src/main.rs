@@ -143,7 +143,8 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
     let peak = r.pcm.iter().fold(0f32, |m, x| m.max(x.abs()));
     let rms =
         (r.pcm.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / r.pcm.len().max(1) as f64).sqrt();
-    let nan = r.pcm.iter().filter(|x| !x.is_finite()).count();
+    // renderer が 0 にした NaN・無限大の数 (docs/node_graph.md 10.3 の N1)
+    let nan = r.nonfinite;
     let secs = frames as f64 / r.meta.sample_rate as f64;
     println!(
         "{} ({} 小節, {:.2} 秒, {} フレーム) -> {output} ({bits}bit)",

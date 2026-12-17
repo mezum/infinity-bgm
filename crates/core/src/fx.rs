@@ -716,6 +716,14 @@ impl FxSpec {
         if os { OS4_DELAY } else { 0 }
     }
 
+    /// 数値のパラメータ name の譜面の値 (数値でない・無い名前なら None)
+    pub(crate) fn num(&self, name: &str) -> Option<f32> {
+        match self.values().into_iter().find(|(n, _)| *n == name)?.1 {
+            Value::Num(v) => Some(v),
+            _ => None,
+        }
+    }
+
     /// 種類 (登録簿の `EffectKind`)
     pub fn kind(&self) -> &'static dyn EffectKind {
         match self {
@@ -823,12 +831,12 @@ impl Fx {
     }
 
     /// 出来事 (オートメーションの set・control) を挟みながら、ブロック (`MAX_BLOCK` 以下) をまとめて処理する (描画用)。
-    /// key は `self.sc` のトラックのいまのブロックの信号 (呼び出し側が引く)
+    /// key はサイドチェインの検出元のいまのブロックの信号 (`l` 以上の長さ。呼び出し側が引く)
     pub(crate) fn run_sc(
         &mut self,
         l: &mut [f32],
         r: &mut [f32],
-        key: Option<&ScBuf>,
+        key: Option<[&[f32]; 2]>,
         ev: &[(u32, BlockEvent)],
     ) {
         let n = l.len();
