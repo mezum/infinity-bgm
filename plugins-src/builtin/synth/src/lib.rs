@@ -161,6 +161,8 @@ struct Params {
     release: f32,
     arp_rate: f32,
     uni_mix: f32,
+    /// 中央以外の音量を外側ほど下げる割合 (並びの末尾の `uni_taper`。オートメーションは `set_index` の頭)
+    uni_taper: f32,
     osc2_level: f32,
     osc2_pitch: f32,
     noise: f32,
@@ -300,6 +302,11 @@ fn synth_params() -> &'static [ParamDesc] {
         v.push(int("osc_bits", 0));
         // 音量のエンベロープの量子化 (同じく末尾)
         v.push(int("env_bits", 0));
+        // ユニゾンの音量を外側ほど下げる割合 (同じく末尾)
+        v.push(ParamDesc {
+            name: "uni_taper",
+            default: Param::Num(0.0),
+        });
         v
     });
     &D
@@ -377,6 +384,7 @@ impl Params {
             ..Params::default()
         };
         read_nums(m, &mut p, NUMS, num_mut)?;
+        p.uni_taper = m.num("uni_taper")?;
         for (i, (name, _)) in STEP_NUMS.iter().enumerate() {
             *step_mut(&mut p.step, i).unwrap() = m.num(name)?;
         }
@@ -386,6 +394,10 @@ impl Params {
 
 /// オートメーション: パラメータの並びの番号 index の値を v にする (数値のものだけ。それ以外・使っていない変調の欄は何もしない)
 fn set_index(p: &mut Params, index: usize, v: f32) {
+    if index + 1 == synth_params().len() {
+        p.uni_taper = v;
+        return;
+    }
     let Some(i) = index.checked_sub(FIXED) else {
         return;
     };
@@ -830,7 +842,7 @@ impl Instrument for Synth {
         };
         let n = self.unison();
         let spread = self.p.spread;
-        let uni_mix = self.p.uni_mix;
+        let (uni_mix, uni_taper) = (self.p.uni_mix, self.p.uni_taper);
         let seed = self
             .rng
             .wrapping_add((self.clock as u32).wrapping_mul(0x9E37_79B9))
@@ -881,14 +893,16 @@ impl Instrument for Synth {
         self.oscs[vi].trigger(seed);
         let norm = 1.0 / (n as f32).sqrt();
         for (i, g) in v.gain[..n].iter_mut().enumerate() {
-            let pan = if n > 1 {
-                spread * (2.0 * i as f32 / (n - 1) as f32 - 1.0)
+            let x = if n > 1 {
+                2.0 * i as f32 / (n - 1) as f32 - 1.0
             } else {
                 0.0
             };
-            // 奇数ユニゾンの中央以外は uni_mix 倍
+            let pan = spread * x;
+            // 奇数ユニゾンの中央以外は uni_mix 倍。uni_taper (0〜1) で、中央 1 → 両端 uni_mix の直線 (並びの位置 |x| に
+            // 比例して外側ほど小さい) へ寄せる
             let m = if n > 1 && 2 * i + 1 != n {
-                uni_mix
+                uni_mix + (1.0 - uni_mix) * (1.0 - x.abs()) * uni_taper
             } else {
                 1.0
             };

@@ -29,6 +29,8 @@ pub struct Layer {
     /// 音源の大きさの補正 (音量の倍率)。トラックの音量 = 芯の音量 × `db` × `gain`
     pub gain: f32,
     pub inst: fn() -> Instrument,
+    /// 2 回目以降のドロップ / サビにだけ足す (1 回目は抜いて、後のサビを厚くする)
+    pub later: bool,
 }
 
 /// 芯の候補 (ジャンルの既存の芯に足すもの)
@@ -132,6 +134,7 @@ static HOUSE_UP: Layer = Layer {
     db: -9.0,
     gain: 1.33,
     inst: house_organ_up,
+    later: false,
 };
 static HOUSE_DBL: Layer = Layer {
     track: "lead_dbl",
@@ -139,6 +142,7 @@ static HOUSE_DBL: Layer = Layer {
     db: -6.0,
     gain: 1.38,
     inst: house_rhodes,
+    later: false,
 };
 static HOUSE_PLUCK: Layer = Layer {
     track: "lead_pluck",
@@ -146,6 +150,7 @@ static HOUSE_PLUCK: Layer = Layer {
     db: -8.0,
     gain: 5.25,
     inst: house_ks,
+    later: false,
 };
 static HOUSE_CLICK: Layer = Layer {
     track: "lead_click",
@@ -153,6 +158,7 @@ static HOUSE_CLICK: Layer = Layer {
     db: -9.0,
     gain: 3.55,
     inst: fm_click,
+    later: false,
 };
 
 /// 今までのユーロビートのサビの層 (芯より 6 dB 小さい = 音量 0.6 倍)
@@ -162,6 +168,7 @@ static EURO_WIDE: Layer = Layer {
     db: -4.437,
     gain: 1.0,
     inst: euro_wide,
+    later: false,
 };
 static EURO_UP: Layer = Layer {
     track: "lead_oct",
@@ -169,6 +176,7 @@ static EURO_UP: Layer = Layer {
     db: -8.0,
     gain: 1.0,
     inst: euro_up,
+    later: false,
 };
 static EURO_PLUCK: Layer = Layer {
     track: "lead_pluck",
@@ -176,6 +184,7 @@ static EURO_PLUCK: Layer = Layer {
     db: -9.0,
     gain: 1.29,
     inst: saw_pluck,
+    later: false,
 };
 static EURO_CLICK: Layer = Layer {
     track: "lead_click",
@@ -183,6 +192,7 @@ static EURO_CLICK: Layer = Layer {
     db: -10.0,
     gain: 1.33,
     inst: fm_click,
+    later: false,
 };
 
 /// 短いノイズの粒 (ハイハットより短い 10 ms の「チッ」)
@@ -212,6 +222,7 @@ const fn layer(
         db,
         gain,
         inst,
+        later: false,
     }
 }
 
@@ -751,6 +762,10 @@ pub fn apply(b: &mut Builder, p: &Plan) {
     let lead = b.tracks[li].clone();
     let layers: Vec<&Layer> = body.iter().copied().chain(attack).collect();
     let n = norm(t, body);
+    // 1 回目のドロップの芯の倍率 (`later` の層を除いた組)
+    let first: Vec<&Layer> = body.iter().copied().filter(|l| !l.later).collect();
+    let n1 = norm(t, &first);
+    let first_drop = p.secs.iter().find(|s| s.part == Part::Drop).map(|s| s.at);
     let (fol, lo) = b.defaults.get("lead").copied().unwrap_or((Follow::None, 0));
     for l in &layers {
         let tr = layer_track(&lead, l, lead.volume * n);
@@ -770,9 +785,12 @@ pub fn apply(b: &mut Builder, p: &Plan) {
             .filter(|pl| {
                 pl.param.is_none()
                     && !crate::compose::stats::is_under(&pl.clip)
-                    && p.secs
-                        .iter()
-                        .any(|s| s.part == Part::Drop && s.at <= pl.at.bar && pl.at.bar < s.end())
+                    && p.secs.iter().any(|s| {
+                        s.part == Part::Drop
+                            && s.at <= pl.at.bar
+                            && pl.at.bar < s.end()
+                            && !(l.later && Some(s.at) == first_drop)
+                    })
             })
             .cloned()
         {
@@ -780,18 +798,18 @@ pub fn apply(b: &mut Builder, p: &Plan) {
             b.place(l.track, pl);
         }
     }
-    // ドロップ / サビの間だけ芯を下げる (層の無い区間の lead の音量は変えない)
-    if (n - 1.0).abs() > 1e-3 {
-        let v = (lead.volume * n * 1e4).round() / 1e4;
-        let mut on = false;
+    // ドロップ / サビの間だけ芯を下げる (層の無い区間の lead の音量は変えない)。`later` の層がある組は、1 回目の
+    // ドロップを層の少ない分だけ下げ方を浅くする (層のトラックの音量は全部の組の値のまま)
+    if (n - 1.0).abs() > 1e-3 || (n1 - 1.0).abs() > 1e-3 {
+        let vol = |n: f32| (lead.volume * n * 1e4).round() / 1e4;
+        let mut on = None;
         for s in &p.secs {
-            let drop = s.part == Part::Drop;
-            if drop && !on {
-                b.hold("lead", "volume", s.at, v);
-            } else if !drop && on {
-                b.hold("lead", "volume", s.at, lead.volume);
+            let want =
+                (s.part == Part::Drop).then(|| vol(if Some(s.at) == first_drop { n1 } else { n }));
+            if want != on {
+                b.hold("lead", "volume", s.at, want.unwrap_or(lead.volume));
             }
-            on = drop;
+            on = want;
         }
     }
 }

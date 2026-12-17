@@ -6,7 +6,7 @@
 
 use crate::render::Ctx;
 use crate::synth::{FilterMode, LfoWave};
-use ibgm_dsp::os::{UP4_DELAY, Up4};
+use ibgm_dsp::os::{OS4_DELAY, UP4_DELAY, Up4};
 use ibgm_sdk::{
     BlockEvent, Effect, EffectKind, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Source, Value,
 };
@@ -705,6 +705,15 @@ impl FxSpec {
             },
             _ => None,
         }
+    }
+
+    /// 出力の遅れ (サンプル)。`oversample: true` の段 (drive・hardclip) は 4 倍の往復の分 (`OS4_DELAY` = 64)
+    pub fn latency(&self) -> usize {
+        let os = self
+            .values()
+            .iter()
+            .any(|(n, v)| *n == "oversample" && *v == Value::Bool(true));
+        if os { OS4_DELAY } else { 0 }
     }
 
     /// 種類 (登録簿の `EffectKind`)
