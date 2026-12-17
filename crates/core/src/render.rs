@@ -379,6 +379,10 @@ struct TrackRt {
     fx_ev: Vec<Events>,
     /// いまの区間の `MAX_BLOCK` ごとの、volume / pan を掛けた寄与 (マスターの合計に足す)
     mixed: Vec<ScBuf>,
+    /// 寄与を遅らせる輪 (長さ = 曲でいちばん遅れるトラックとのチェーンの遅れの差。`FxSpec::latency`)。
+    /// 全トラックの寄与の遅れを揃え、揃えた遅れはマスターで頭を詰める (`Renderer::head`)
+    lag: Vec<[f32; 2]>,
+    lag_at: usize,
 }
 
 /// 譜面を解決した結果の時間軸情報
@@ -579,6 +583,11 @@ pub struct Renderer {
     limiter: Limiter,
     /// マスターの `lookahead: true` のとき、`limiter` の代わりに掛ける
     lookahead: Option<LookaheadLimiter>,
+    /// 出力の遅れ (トラックのチェーン・マスターのエフェクト・先読みの和)。描いた頭のこの長さを捨て、終わりを同じだけ
+    /// 長く描く (拍の位置を譜面どおりにする)
+    head: u64,
+    /// 描き終えたフレーム数 (渡し終えた `pos` より `head` だけ先へ進む)
+    rpos: u64,
     /// 渡し終えたフレーム数
     pos: u64,
     sr: f32,
@@ -759,12 +768,23 @@ impl Renderer {
                 inst_ev: vec![],
                 fx_ev: vec![vec![]; t.fx.len()],
                 mixed: vec![[[0.0; MAX_BLOCK]; 2]; SEG / MAX_BLOCK],
+                lag: vec![],
+                lag_at: 0,
             });
         }
-        for t in &mut tracks {
+        // チェーンの遅れ (オーバーサンプリングの段) を揃える: 遅れの少ないトラックの寄与を最大に合わせて遅らせる
+        let lat = |fx: &[FxSpec]| fx.iter().map(FxSpec::latency).sum::<usize>();
+        let lats: Vec<usize> = score.tracks.iter().map(|t| lat(&t.fx)).collect();
+        let lmax = lats.iter().copied().max().unwrap_or(0);
+        for (t, l) in tracks.iter_mut().zip(&lats) {
             (t.gl, t.gr) = balance(t.volume, t.pan);
+            t.lag = vec![[0.0; 2]; lmax - l];
         }
         let master_fx = build_fx(&score.master.fx, score, &all_events, sr, "master", None)?;
+        let lookahead = score.master.lookahead.then(|| LookaheadLimiter::new(sr));
+        let head = (lmax
+            + lat(&score.master.fx)
+            + lookahead.as_ref().map_or(0, LookaheadLimiter::delay)) as u64;
         let levels = sc_levels(&tracks, score)?;
         let master_lanes = res.lanes(&score.master.clips, &score.master.fx, None, "master")?;
 
@@ -832,7 +852,9 @@ impl Renderer {
             ceiling: 10f32.powf(score.master.ceiling.min(0.0) / 20.0),
             band: BandLimit::new(sr),
             limiter: Limiter::new(sr),
-            lookahead: score.master.lookahead.then(|| LookaheadLimiter::new(sr)),
+            lookahead,
+            head,
+            rpos: 0,
             pos: 0,
             sr,
             buf: vec![0.0; 2 * SEG],
@@ -959,8 +981,8 @@ impl Renderer {
     /// 次の `SEG` フレーム (曲の終わりでは残り) を `buf` に描く。トラックは段ごとに (並列に) 区間の全部を描き、
     /// そのあとマスターを `MAX_BLOCK` ずつ通す。どのブロックも 1 ブロックずつ描くのと同じ計算・同じ順番
     fn render_seg(&mut self) {
-        let p0 = self.pos;
-        let n = (self.meta.total_frames - p0).min(SEG as u64) as usize;
+        let p0 = self.rpos;
+        let n = (self.meta.total_frames + self.head - p0).min(SEG as u64) as usize;
         // 制御ブロックの頭ごとのテンポ (オートメーションは各トラック・マスターで出来事の列にする)
         let ctxs = (0..n.div_ceil(CTRL))
             .map(|j| {
@@ -1054,7 +1076,8 @@ impl Renderer {
                 self.buf[(b0 + i) * 2 + 1] = r;
             }
         }
-        (self.buf_at, self.buf_len) = (0, n);
+        self.rpos += n as u64;
+        (self.buf_at, self.buf_len) = (self.head.saturating_sub(p0).min(n as u64) as usize, n);
     }
 }
 
@@ -1321,6 +1344,11 @@ impl TrackRt {
             self.gr += (tr - self.gr) * 0.004;
             out_l[i] += b[0][i] * self.gl;
             out_r[i] += b[1][i] * self.gr;
+            if let Some(x) = self.lag.get_mut(self.lag_at) {
+                std::mem::swap(&mut x[0], &mut out_l[i]);
+                std::mem::swap(&mut x[1], &mut out_r[i]);
+                self.lag_at = (self.lag_at + 1) % self.lag.len();
+            }
         }
     }
 }
@@ -1621,7 +1649,7 @@ mod tests {
         assert_eq!(Score::from_yaml(&yaml).unwrap(), os);
     }
 
-    /// マスターの `lookahead: true`: 書き出しに残る。天井より下の音は遅れの分ずれるだけ、大きい音も天井以下
+    /// マスターの `lookahead: true`: 書き出しに残る。天井より下の音は変わらない (遅れは頭を詰めて消す)、大きい音も天井以下
     #[test]
     fn lookahead_limiter_from_score() {
         let with = |s: &Score| {
@@ -1636,10 +1664,7 @@ mod tests {
         assert!(yaml.contains("lookahead: true"), "{yaml}");
         assert!(!quiet.to_yaml().unwrap().contains("lookahead"));
         assert_eq!(Score::from_yaml(&yaml).unwrap(), s);
-        let (a, b) = (first_beat(&quiet), first_beat(&s));
-        let d = LookaheadLimiter::new(48_000.0).delay();
-        assert!(b[..d].iter().all(|v| *v == 0.0));
-        assert_eq!(a[..a.len() - d], b[d..]);
+        assert_eq!(first_beat(&quiet), first_beat(&s));
         let ceiling = 10f32.powf(-1.0 / 20.0);
         let loud = with(&one_track(
             "{ type: synth, osc: saw }",
@@ -1648,6 +1673,60 @@ mod tests {
         let b = first_beat(&loud);
         let peak = b.iter().fold(0f32, |m, v| m.max(v.abs()));
         assert!(peak <= ceiling && peak > ceiling * 0.9, "{peak}");
+    }
+
+    /// チェーンの遅れ (`oversample` の段・マスターの先読み) は描画で揃える: 自分・別のトラックの oversample、
+    /// 先読みのどれを使っても、拍の頭の立ち上がりの位置は使わない譜面と同じ (±1 サンプル)。長さも同じ
+    #[test]
+    fn latency_keeps_beats_in_place() {
+        let score = |fx: &str, kick_fx: &str, la: bool| {
+            let mut s = Score::from_yaml(&format!(
+                "title: t\ngenre: pianohouse\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
+                 key: [{{ at: 1, root: C, scale: major }}]\n\
+                 clips: {{ n: {{ notes: \"1:8 . 1 . 1 . 1 .\" }}, k: {{ notes: x x x x }} }}\n\
+                 tracks:\n\
+                 - {{ name: kick, inst: {{ type: drum }}, volume: 0, fx: [{kick_fx}], clips: [{{ clip: k, at: 1, loop: 2 }}] }}\n\
+                 - {{ name: a, inst: {{ type: synth, attack: 0.001 }}, volume: 0.3, fx: [{fx}], clips: [{{ clip: n, at: 1, loop: 2 }}] }}\n"
+            ))
+            .unwrap();
+            s.master.lookahead = la;
+            s
+        };
+        // 拍ごとの立ち上がり (拍の 10 ms 前から探し、最大の 5 % を越えた所)
+        let onsets = |s: &Score| {
+            let pcm = render(s).unwrap().pcm;
+            let x: Vec<f32> = pcm.iter().step_by(2).copied().collect();
+            let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+            let on = (0..8)
+                .map(|k| {
+                    let b = (k * 24_000usize).saturating_sub(480);
+                    b + x[b..].iter().position(|v| v.abs() > peak * 0.05).unwrap()
+                })
+                .collect::<Vec<_>>();
+            (on, x.len())
+        };
+        let (drive, os) = (
+            "{ type: drive, amount: 2 }",
+            "{ type: drive, amount: 2, oversample: true }",
+        );
+        let (base, len) = onsets(&score(drive, "", false));
+        assert!(
+            base.iter()
+                .enumerate()
+                .all(|(k, &f)| f.abs_diff(k * 24_000) < 100),
+            "{base:?}"
+        );
+        for (fx, kick_fx, la) in [
+            (os, "", false),
+            (drive, os, false),
+            (drive, "", true),
+            (os, os, true),
+        ] {
+            let (on, n) = onsets(&score(fx, kick_fx, la));
+            assert_eq!(n, len);
+            let ok = on.iter().zip(&base).all(|(a, b)| a.abs_diff(*b) <= 1);
+            assert!(ok, "{fx} / {kick_fx} / {la}: {on:?} {base:?}");
+        }
     }
 
     /// 音源プラグイン fm4: 譜面から鳴る、往復が安定、オートメーションが届く、`type:` が先頭でなくても読める
@@ -2135,8 +2214,8 @@ mod tests {
                 assert_eq!(play(&mut *a), play(&mut *b), "{}", d.name);
             }
         }
-        // シンセの数値のプロパティ 39・使っている mods の depth 3・ステップ型 LFO 19、ドラムの PARAMS
-        assert_eq!(names.len(), 39 + 3 + 19 + DrumParams::PARAMS.len());
+        // シンセの数値のプロパティ 40 (末尾の uni_taper を含む)・使っている mods の depth 3・ステップ型 LFO 19、ドラムの PARAMS
+        assert_eq!(names.len(), 40 + 3 + 19 + DrumParams::PARAMS.len());
         for n in [
             "mods.3.depth",
             "step.v16",

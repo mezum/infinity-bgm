@@ -441,6 +441,9 @@ patch_struct!(
         arp_rate: f32 = 30.0,
         /// ユニゾンの中央以外のボイスの音量 (JP-8000 の mix 相当、0〜1)
         uni_mix: f32 = 1.0,
+        /// ユニゾンの音量を外側ほど下げる割合 (0〜1)。0 = 中央以外は一律 `uni_mix`、1 = 中央 1 から両端の `uni_mix` まで
+        /// 並びの位置に比例して下げる (7 本で uni_mix 0.55 なら 0.55・0.7・0.85・1・0.85・0.7・0.55)
+        uni_taper: f32 = 0.0,
         /// 2 つめのオシレータ (中央定位・ユニゾンなし)
         osc2: Wave = Wave::Saw,
         /// osc2 の音量。0 で無効
@@ -1919,7 +1922,8 @@ params!(SynthParams {
     noise_floor,
     fm_ratio,
     fm_index,
-    ks_damp
+    ks_damp,
+    uni_taper
 });
 params!(FilterParams {
     cutoff,
