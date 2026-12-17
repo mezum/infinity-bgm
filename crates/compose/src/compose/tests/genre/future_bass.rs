@@ -18,191 +18,6 @@ fn sec_of(s: &crate::score::Score, bar: u32) -> Option<&crate::score::Section> {
         .find(|x| (x.at..x.at + x.bars).contains(&bar))
 }
 
-/// 密度を 2 倍にする前の形に戻す (`genre/future_bass.rs` の `double_density` の逆。docs/genres/future-bass.md 20 章)。
-/// 区間の前半の縮めた配置 (`*_h`) を 2 倍に伸ばし、後半の繰り返しを外し、和音の表と拍の周期を戻す。型の性質
-/// (付点・休符・キックの位置など) を 2 小節を 1 小節として数える検査はこの形で読む (テンポ・小節数は変わらない)
-fn undouble(mut s: crate::score::Score) -> crate::score::Score {
-    use crate::fx::FxSpec;
-    use crate::score::{ChordBars, Instrument, Pos, Token};
-    let beats = |x: &Pos| (x.bar - 1) as f64 * 4.0 + x.beat - 1.0;
-    let pos = |b: f64| Pos {
-        bar: (b / 4.0).floor() as u32 + 1,
-        beat: b.rem_euclid(4.0) + 1.0,
-    };
-    let secs: Vec<(u32, u32)> = s
-        .sections
-        .iter()
-        .filter(|x| x.bars % 2 == 0)
-        .map(|x| (x.at, x.bars))
-        .collect();
-    // 和音の表
-    let mut bars: Vec<Vec<crate::score::Chord>> = vec![vec![]; s.bars as usize];
-    for c in &s.chords {
-        for (i, b) in c.prog.0.iter().enumerate() {
-            if let Some(x) = bars.get_mut((c.at - 1) as usize + i) {
-                *x = b.clone();
-            }
-        }
-    }
-    let old = bars.clone();
-    for &(a, n) in &secs {
-        let a = (a - 1) as usize;
-        for k in 0..n as usize / 2 {
-            let m = &old[a + k];
-            let (x, y) = if m.len().is_multiple_of(2) {
-                (m[..m.len() / 2].to_vec(), m[m.len() / 2..].to_vec())
-            } else {
-                (m.clone(), m.clone())
-            };
-            bars[a + 2 * k] = x;
-            bars[a + 2 * k + 1] = y;
-        }
-    }
-    for c in &mut s.chords {
-        let n = c.prog.0.len();
-        c.prog = ChordBars(bars[(c.at - 1) as usize..(c.at - 1) as usize + n].to_vec());
-    }
-    // 配置
-    let mut names = std::collections::BTreeSet::new();
-    for t in &mut s.tracks {
-        let mut out = vec![];
-        for mut pl in std::mem::take(&mut t.clips) {
-            let Some(orig) = pl.clip.strip_suffix("_h").map(str::to_string) else {
-                out.push(pl);
-                continue;
-            };
-            let b = beats(&pl.at);
-            let Some(&(a, n)) = secs.iter().find(|&&(a, n)| {
-                (beats(&Pos::bar(a))..beats(&Pos::bar(a + n))).contains(&(b + 1e-9))
-            }) else {
-                out.push(pl);
-                continue;
-            };
-            let a = beats(&Pos::bar(a));
-            if b - a >= n as f64 * 2.0 - 1e-9 {
-                continue;
-            }
-            names.insert(pl.clip.clone());
-            pl.at = pos(a + 2.0 * (b - a));
-            pl.ahead *= 2.0;
-            pl.clip = orig;
-            out.push(pl);
-        }
-        t.clips = out;
-    }
-    for name in names {
-        let mut c = s.clips[&name].clone();
-        c.pickup *= 2.0;
-        if let Some(n) = &mut c.notes {
-            for tok in &mut n.0 {
-                if let Token::Note { dur, .. } | Token::Rest { dur } = tok {
-                    *dur *= 2.0;
-                }
-            }
-        }
-        s.clips
-            .insert(name.strip_suffix("_h").unwrap().to_string(), c);
-    }
-    for t in &mut s.tracks {
-        if let Instrument::Synth(x) = &mut t.inst {
-            x.step.rate *= 2.0;
-            x.lfo1.sync *= 2.0;
-            x.lfo2.sync *= 2.0;
-            x.filter.lfo_period *= 2.0;
-            if t.name == "chords" {
-                x.release *= 2.0;
-            }
-        }
-        for f in &mut t.fx {
-            match f {
-                FxSpec::Delay(d) => d.time *= 2.0,
-                FxSpec::Duck(d) => d.release *= 2.0,
-                FxSpec::Tremolo(d) => d.sync *= 2.0,
-                FxSpec::Autopan(d) => d.period *= 2.0,
-                _ => {}
-            }
-        }
-    }
-    s
-}
-
-/// 密度を 2 倍にした形 (ユーザーの指摘 2026-12-18。docs/genres/future-bass.md 20 章。30 曲、`--nocapture` で値を出す):
-/// テンポ・小節数・区間は戻した形と同じで、ドロップの 1 小節あたりの和音の打点・キック・クラップ・ハット・主旋律の発音が
-/// 戻した形のちょうど 2 倍。和音の変わり目の間隔の中央値が半分。ドロップのクラップは 2・4 拍目 (ハーフタイムの 3 拍目が
-/// 2 倍の細かさで 2 拍ごとに)。和音のうねり (ステップ型 LFO) の 1 段が 32 分
-#[test]
-fn future_bass_double_density() {
-    let mut bad = vec![];
-    // (和音・キック・クラップ・ハット・主旋律) の発音の数 (2 倍の形, 戻した形)、和音の変わり目の間隔 (拍)
-    let mut n = [[0usize; 2]; 5];
-    let mut gaps = [vec![], vec![]];
-    let mut clap_pos = std::collections::BTreeMap::new();
-    for seed in 1..=30 {
-        let s = generate(Genre::FutureBass, seed, &Options::default());
-        let r = undouble(s.clone());
-        if (s.tempo[0].bpm, s.bars, &s.sections) != (r.tempo[0].bpm, r.bars, &r.sections) {
-            bad.push(format!("{seed}: テンポ・小節数・区間が変わる"));
-        }
-        for (i, x) in [&s, &r].into_iter().enumerate() {
-            for d in x.sections.iter().filter(|d| d.kind == K::Drop) {
-                let (a, e) = ((d.at - 1) as f64 * 4.0, (d.at - 1 + d.bars) as f64 * 4.0);
-                let inside = |b: f64| b >= a - 1e-6 && b < e - 1e-6;
-                for (j, tr) in ["chords", "kick", "clap", "hat", "lead"].iter().enumerate() {
-                    let ev = crate::compose::stats::expand(x, tr);
-                    let mut on: Vec<f64> =
-                        ev.iter().map(|e| e.beat).filter(|&b| inside(b)).collect();
-                    on.dedup_by(|p, q| (*p - *q).abs() < 1e-6);
-                    n[j][i] += on.len();
-                    if i == 0 && *tr == "clap" {
-                        for b in on {
-                            *clap_pos
-                                .entry(((b - a).rem_euclid(4.0) * 4.0).round() as u32)
-                                .or_insert(0) += 1;
-                        }
-                    }
-                }
-                let roots = chord_roots(x);
-                let ch: Vec<f64> = roots
-                    .windows(2)
-                    .filter(|w| (w[0].1, &w[0].2) != (w[1].1, &w[1].2) && inside(w[1].0))
-                    .map(|w| w[1].0)
-                    .collect();
-                gaps[i].extend(ch.windows(2).map(|w| w[1] - w[0]));
-            }
-            let t = x.tracks.iter().find(|t| t.name == "chords").unwrap();
-            if let crate::score::Instrument::Synth(p) = &t.inst
-                && i == 0
-                && (p.step.rate - 0.125).abs() > 1e-6
-            {
-                bad.push(format!("{seed}: うねりの 1 段 {} 拍", p.step.rate));
-            }
-        }
-    }
-    let names = ["和音の打点", "キック", "クラップ", "ハット", "主旋律"];
-    for (j, name) in names.iter().enumerate() {
-        let ratio = n[j][0] as f64 / n[j][1].max(1) as f64;
-        println!("{name}: {} / {} ({ratio:.2} 倍)", n[j][0], n[j][1]);
-        if (ratio - 2.0).abs() > 0.02 {
-            bad.push(format!("{name} {ratio:.2} 倍"));
-        }
-    }
-    let med = |v: &mut Vec<f64>| {
-        v.sort_by(f64::total_cmp);
-        v.get(v.len() / 2).copied().unwrap_or(0.0)
-    };
-    let (g0, g1) = (med(&mut gaps[0]), med(&mut gaps[1]));
-    println!(
-        "和音の変わり目の間隔の中央値 {g0} / {g1} 拍、ドロップのクラップの位置 (16 分) {clap_pos:?}"
-    );
-    if (g0 * 2.0 - g1).abs() > 1e-6 {
-        bad.push(format!("和音の変わり目の間隔 {g0} / {g1} 拍"));
-    }
-    if clap_pos.keys().any(|&k| k != 4 && k != 12) {
-        bad.push(format!("クラップの位置 {clap_pos:?}"));
-    }
-    assert!(bad.is_empty(), "{}", bad.join("\n"));
-}
-
 /// キックの 1 小節の clip の配置 (小節, clip)
 fn kick_bars(s: &crate::score::Score) -> Vec<(u32, String)> {
     let t = s.tracks.iter().find(|t| t.name == "kick").unwrap();
@@ -227,8 +42,6 @@ fn future_bass_shape() {
         if s != generate(g, seed, &Options::default()) {
             bad.push(format!("{seed}: 同じ seed で譜面が変わる"));
         }
-        // 型の検査は 2 倍にする前の形で読む (小節あたりの型。テンポ・長さは同じ)
-        let s = undouble(s);
         let bpm = s.tempo[0].bpm;
         if !(140.0..=152.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
@@ -725,9 +538,10 @@ impl DropRhythm {
     }
 }
 
-/// ドロップの和音のリズム (seed 1〜30、`--nocapture` で値を出す。docs/genres/future-bass.md 11 章): 打点の間隔の 5 割以上が
-/// 付点 (3・6 の 16 分)、8 分の格子だけの小節が 3.5 割以下、1 小節の型が 6 種以上で最多が 3 割以下、ベースの打点の
-/// 9 割以上が和音の打点と同じ位置。1 小節あたりの付点の間隔の数が trap の 1.5 倍以上・melodic-dubstep の 5 倍以上。
+/// ドロップの和音のリズム (seed 1〜30、`--nocapture` で値を出す。docs/genres/future-bass.md 11 章): 8 分の格子だけの小節が
+/// 3.5 割以下、ベースの打点の
+/// 9 割以上が和音の打点と同じ位置。1 小節あたりの付点の間隔の数が trap の 1.5 倍以上・melodic-dubstep の 5 倍以上
+/// (2026-12-18 に主な型を 4+4+3+3+2 にしたので、付点の割合と型の種類の基準は外し、`future_bass_main_rhythm` が型を見張る。20 章)。
 /// 伸ばさずに刻む: 和音の休符が 1〜4 割。旋律を和音が担う: 主旋律の発音の 6 割以上で和音の上の音が同じ音名 (trap の
 /// 3 倍以上)、上の音が小節の中で動く小節が 8 割以上で melodic-dubstep (白玉の壁 `wall`) より 0.5 以上多い、単音のリードだけの小節が 1 割以下
 #[test]
@@ -737,14 +551,7 @@ fn future_bass_drop_rhythm() {
     for g in [Genre::FutureBass, Genre::Trap, Genre::MelodicDubstep] {
         let mut x = DropRhythm::default();
         for seed in 1..=30 {
-            let s = generate(g, seed, &Options::default());
-            // future-bass は 2 倍にする前の形で読む (2 小節を 1 小節として型を数える。20 章)
-            let s = if g == Genre::FutureBass {
-                undouble(s)
-            } else {
-                s
-            };
-            x.add(&drop_chords(s));
+            x.add(&drop_chords(generate(g, seed, &Options::default())));
         }
         out.push(x.report(&format!("{g:?}")));
         r.push(x);
@@ -752,14 +559,8 @@ fn future_bass_drop_rhythm() {
     println!("{}", out.join("\n"));
     let [f, t, d] = &r[..] else { unreachable!() };
     let mut bad = vec![];
-    if f.dotted() < 0.5 {
-        bad.push(format!("付点の間隔 {:.2}", f.dotted()));
-    }
     if f.straight() > 0.35 {
         bad.push(format!("8 分の格子だけの小節 {:.2}", f.straight()));
-    }
-    if f.bars.len() < 6 || f.top() > 0.3 {
-        bad.push(format!("型 {} 種、最多 {:.2}", f.bars.len(), f.top()));
     }
     let bass = f.bass.1 as f64 / f.bass.0.max(1) as f64;
     if bass < 0.9 {
@@ -795,6 +596,93 @@ fn future_bass_drop_rhythm() {
             f.line(),
             f.mono()
         ));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ドロップの主なリズム (ユーザーの指摘 2026-12-18、docs/genres/future-bass.md 20 章。seed 1〜30、`--nocapture` で値を出す):
+/// 和音・ベース・主旋律の 1 小節の発音の型 (16 分) で `x...x...x..x..x.` (4+4+3+3+2) がいちばん多く、和音とベースは 5 割以上、
+/// 主旋律は 3 割以上。崩し (句の終わり・主旋律の動き) があり、どれも 9 割以下。スネア・クラップはドロップで 3 拍目の頭だけ
+/// (8 小節の句の終わり・区間の最後の小節の、3 拍目からのロールは除く)
+#[test]
+fn future_bass_main_rhythm() {
+    const MAIN: &str = "x...x...x..x..x.";
+    let names = ["chords", "bass", "lead"];
+    let mut bars: [std::collections::BTreeMap<String, usize>; 3] = Default::default();
+    let mut drum = std::collections::BTreeMap::new();
+    for seed in 1..=30 {
+        let s = generate(Genre::FutureBass, seed, &Options::default());
+        let ev: Vec<_> = names
+            .iter()
+            .map(|t| crate::compose::stats::expand(&s, t))
+            .collect();
+        let hits: Vec<_> = ["snare", "clap"].iter().map(|t| drum_hits(&s, t)).collect();
+        for d in s
+            .sections
+            .iter()
+            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+        {
+            for b in 0..d.bars {
+                let t0 = (d.at - 1 + b) as f64 * 4.0;
+                for (i, e) in ev.iter().enumerate() {
+                    let pat: String = (0..16)
+                        .map(|j| {
+                            let t = t0 + j as f64 * 0.25;
+                            if e.iter().any(|x| (x.beat - t).abs() < 1e-6) {
+                                'x'
+                            } else {
+                                '.'
+                            }
+                        })
+                        .collect();
+                    if pat.contains('x') {
+                        *bars[i].entry(pat).or_default() += 1;
+                    }
+                }
+                let mut ps: Vec<u32> = hits
+                    .iter()
+                    .flatten()
+                    .filter(|h| h.0 >= t0 - 1e-6 && h.0 < t0 + 4.0 - 1e-6)
+                    .map(|h| ((h.0 - t0) * 4.0).round() as u32)
+                    .collect();
+                ps.sort();
+                ps.dedup();
+                // 8 小節の句の終わり・区間の最後の小節の 3 拍目からのロール (次の句へのフィル) は別に数える
+                let key = if ps == [8] {
+                    "3 拍目だけ"
+                } else if (b + 1 == d.bars || (b + 1) % 8 == 0) && ps.len() >= 4 && ps[0] == 8 {
+                    "句の終わりのロール"
+                } else {
+                    "ほか"
+                };
+                *drum.entry(key).or_insert(0usize) += 1;
+            }
+        }
+    }
+    let mut bad = vec![];
+    for (i, m) in bars.iter().enumerate() {
+        let all: usize = m.values().sum();
+        let mut top: Vec<(&String, &usize)> = m.iter().collect();
+        top.sort_by(|a, b| b.1.cmp(a.1));
+        let main = *m.get(MAIN).unwrap_or(&0) as f64 / all.max(1) as f64;
+        println!(
+            "{}: {all} 小節、主な型 {main:.2}、型 {} 種、上位 {:?}",
+            names[i],
+            m.len(),
+            &top[..top.len().min(5)]
+        );
+        let min = if i == 2 { 0.3 } else { 0.5 };
+        if top.first().map(|x| x.0.as_str()) != Some(MAIN) || main < min || main > 0.9 {
+            bad.push(format!(
+                "{}: 主な型 {main:.2} (最多 {:?})",
+                names[i],
+                top.first()
+            ));
+        }
+    }
+    println!("ドロップのスネア・クラップの小節 {drum:?}");
+    if drum.contains_key("ほか") {
+        bad.push(format!("スネア・クラップの位置 {drum:?}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
@@ -1068,8 +956,8 @@ impl Spec {
                     let hit = drums.iter().any(|&d| (d - p).abs() < 0.5) as usize;
                     self.lead.0 += 1;
                     self.lead.1 += hit;
-                    // 1 拍目 (仕様で和音の発音とキックが重なる所) を除く
-                    if p > 0.5 {
+                    // 1 拍目 (仕様で和音の発音とキックが重なる所) と 3 拍目の頭 (主な型 4+4+3+3+2 の打点。20 章) を除く
+                    if p > 0.5 && (p - 8.0).abs() > 0.5 {
                         self.lead_off.0 += 1;
                         self.lead_off.1 += hit;
                     }
@@ -1094,7 +982,7 @@ impl Spec {
              ハット: 16 分の裏 {:.2}、32 分・3 連 {:.2}、休符の 16 分 {:.2}、1 小節の最長の休符 {:.2}、オープン {:.2}/小節、密度 ビルド {:.1} / ドロップ {:.1} (比 {:.2})\n\
              パーカッション {:.2}/小節、16 分の裏 {:.2}、ハットのベロシティ 平均 {:.0} 標準偏差 {:.1}\n\
              沈む: キック・クラップのうち {:.2}、1 拍に 2 回の小節 {:.2}、型 {} 種\n\
-             和音の休符 {:.2}、和音とベースが両方止まる {:.2}、1 拍目の和音 {:.2}、主旋律の発音がキック・クラップと重なる {:.2} (1 拍目の頭を除くと {:.2})",
+             和音の休符 {:.2}、和音とベースが両方止まる {:.2}、1 拍目の和音 {:.2}、主旋律の発音がキック・クラップと重なる {:.2} (1 拍目と 3 拍目の頭を除くと {:.2})",
             self.bars,
             self.bpm.0,
             self.bpm.1,
@@ -1490,10 +1378,10 @@ impl Spec2 {
 
 /// ユーザーの仕様 (docs/genres/future-bass.md 12 章) の照合 (seed 1〜30 のドロップ、`--nocapture` で値を出す。表は 13 章):
 /// キックは 1 拍目と裏拍 (ステップ 7〜8 が 4 割以上・14〜16 が 5 割以上)、区切りの連打があり、ドロップ直前の 7 割以上で連打。
-/// クラップは 3 拍目の頭だけで、スネアと重なり、後半に弱いゴースト。ハットは 16 分の裏・32 分 / 3 連があり、休符の 16 分が
+/// クラップは 3 拍目の頭だけで、スネアと重なり、後半に弱いゴースト (パーカッション。スネアのゴーストは 20 章でやめた)。ハットは 16 分の裏・32 分 / 3 連があり、休符の 16 分が
 /// 3〜6 割・1 小節の最長の休符が平均 2 以上、ベロシティの標準偏差 10 以上。オープンハットは短く (減衰 0.3 以下)。パーカッションは
 /// 16 分の裏。和音はキックとクラップの両方で沈み、1 拍に 2 回沈む小節が半分以上。和音とベースが両方止まる 16 分が 1 割以上。
-/// 1 拍目に和音の発音。主旋律の発音 (1 拍目の頭を除く) がキック・クラップと重なるのは 15 % 以下。ビルドのハットはドロップの
+/// 1 拍目に和音の発音。主旋律の発音 (1 拍目と 3 拍目の頭を除く) がキック・クラップと重なるのは 15 % 以下。ビルドのハットはドロップの
 /// 1.15 倍以上。130〜170 BPM。
 /// ユーザーの追加の説明 (15 章、`Spec2`。表は 16 章): ドロップの和音に 7 度・9 度 (三和音は 15 % 以下)、オープンボイシング、
 /// 旋律の 7 割以上がペンタトニック、ドロップの頭の sus4 → 解決、キックの 10・14 番目、小節の終わりのロール (64 分・だんだん強く・
@@ -1504,7 +1392,7 @@ fn future_bass_spec() {
     let mut y = Spec2::default();
     let mut ohat = 0.0f32;
     for seed in 1..=30 {
-        let s = undouble(generate(Genre::FutureBass, seed, &Options::default()));
+        let s = generate(Genre::FutureBass, seed, &Options::default());
         y.add(&s);
         if let Some(crate::score::Instrument::Drum(d)) =
             s.tracks.iter().find(|t| t.name == "ohat").map(|t| &t.inst)
