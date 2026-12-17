@@ -49,6 +49,14 @@ pub(super) fn gaps(s: &Score) -> (Vec<Boundary>, BTreeMap<String, usize>) {
     let out = s
         .sections
         .windows(2)
+        // 雛形の 32 小節の行を 16 + 16 に分けた継ぎ目 (同じ呼び名の続くドロップ) は境界に数えない (表の 1 行の中。
+        // docs/form_per_genre.md 13 章)
+        .filter(|w| {
+            !(w[0].kind == SectionKind::Drop
+                && w[1].kind == SectionKind::Drop
+                && !w[0].label.is_empty()
+                && w[0].label == w[1].label)
+        })
         .map(|w| {
             let a = w[1].at as f64;
             let (lo, hi) = ((a - 3.0) * 4.0, (a + 1.0) * 4.0);

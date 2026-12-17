@@ -23,7 +23,7 @@ perc efc16af9a0b3a7e5
 rev_clap 805d6c8a574cd941
 rev_crash ae7950e0f0d72076
 rev_kick 810c0c0649894bd8
-riser 787f5f43b0808bd0
+riser 2e9b46157b12408c
 riser_short f28eb33ba8783fd8
 shaker 217112f09d4bb373
 snare 3c0c1dd59ab66350

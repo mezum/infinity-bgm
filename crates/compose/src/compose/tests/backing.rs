@@ -58,6 +58,22 @@ fn songs() -> Vec<(String, Score)> {
     v
 }
 
+/// `bar` 小節のセクションが、雛形の行の `plays` でベースを抜く行か (呼び名 `label` で引く)
+fn cuts_bass(s: &Score, bar: u32) -> bool {
+    use crate::compose::internals::form::Role;
+    s.sections
+        .iter()
+        .find(|x| x.at <= bar && bar < x.at + x.bars)
+        .is_some_and(|x| {
+            !x.label.is_empty()
+                && BASES
+                    .iter()
+                    .flat_map(|g| g.def().form_templates)
+                    .flat_map(|t| t.secs)
+                    .any(|r| r.name == x.label && r.plays.is_some_and(|p| !p.contains(&Role::Bass)))
+        })
+}
+
 /// clip の音の (頭の拍, 長さ, 音の数)
 fn notes(s: &Score, clip: &str) -> Vec<(f64, f64, usize)> {
     let (mut t, mut v) = (0.0, vec![]);
@@ -173,8 +189,12 @@ fn backing_generator() {
                     }
                 }
                 for k in 0..pl.loops {
-                    stride_bars += 1;
                     let bar = pl.at.bar + k;
+                    // 雛形の行の `plays` がベースを抜くセクション (deep-house のミニ・ブレイク) では、ストライドの低音も抜ける
+                    if cuts_bass(s, bar) {
+                        continue;
+                    }
+                    stride_bars += 1;
                     for t in s
                         .tracks
                         .iter()
