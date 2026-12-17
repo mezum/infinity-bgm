@@ -267,6 +267,9 @@ pub const DEF: GenreDef = GenreDef {
         instruments: None,
         orch: None,
     },
+    // 構成は表の雛形 (構成の回答 1 回目「3. Acid House」。docs/genres/acid-house.md 14 章)。ドロップ前の無音は使わない
+    // (表にある明確なビルドアップは無い)
+    form_templates: FORMS,
     space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
@@ -297,24 +300,33 @@ enum Mix {
     Climax,
 }
 
-/// ドロップ `s` の上モノの置き方。最後のドロップは `Climax`、すぐ後にドロップが続くドロップ (主題の続きが浮かないように) は `Sparse`
+/// ドロップ `s` の上モノの置き方。雛形の行ごと (32 小節の行は 16 + 16 を 1 つの山として): 最後の行は `Climax`、すぐ後にドロップの行が
+/// 続く行 (主題の続きが浮かないように) は `Sparse`
 fn mix(p: &Plan, s: &Sec) -> Mix {
-    let next = p.secs.iter().find(|x| x.at == s.end()).map(|x| x.part);
-    let last = p.secs.iter().rfind(|x| x.part == Part::Drop).map(|x| x.at) == Some(s.at);
+    let (row, last, next) = row_of(p, s);
     if last {
         Mix::Climax
-    } else if next != Some(Part::Drop)
-        && Rng::new(p.seed, &format!("acid-house-mix:{}", s.at)).chance(BARE_SHARE)
-    {
+    } else if !next && Rng::new(p.seed, &format!("acid-house-mix:{}", row.0)).chance(BARE_SHARE) {
         Mix::Bare
     } else {
         Mix::Sparse
     }
 }
 
-/// `Sparse` のドロップで後半が始まる小節 (4 小節の格子の上)
-fn late(s: &Sec) -> u32 {
-    s.at + (s.bars / 2) / 4 * 4
+/// ドロップ `s` の行 (始まり, 終わり) と、それが最後の行か、すぐ後にドロップの行が続くか ([`crate::compose::form::drop_rows_any`])
+fn row_of(p: &Plan, s: &Sec) -> ((u32, u32), bool, bool) {
+    let rows = crate::compose::form::drop_rows_any(p);
+    let i = rows
+        .iter()
+        .position(|r| (r.0..r.1).contains(&s.at))
+        .unwrap_or(rows.len() - 1);
+    let next = rows.get(i + 1).is_some_and(|r| r.0 == rows[i].1);
+    (rows[i], i + 1 == rows.len(), next)
+}
+
+/// `Sparse` のドロップの行で後半が始まる小節 (4 小節の格子の上)
+fn late(row: (u32, u32)) -> u32 {
+    row.0 + ((row.1 - row.0) / 2) / 4 * 4
 }
 
 /// ドロップ (フェイクを除く) の 303 でない上モノ (スタブは `drop` が置く) を、`mix` に合わせて外す (`Hooks::mixed`)。
@@ -326,7 +338,7 @@ fn thin_drops(b: &mut Builder, p: &Plan) {
         .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
         .filter_map(|s| match mix(p, s) {
             Mix::Bare => Some((s.at, s.end())),
-            Mix::Sparse => Some((s.at, late(s))),
+            Mix::Sparse => Some((s.at, late(row_of(p, s).0).min(s.end()))).filter(|x| x.0 < x.1),
             Mix::Climax => None,
         })
         .collect();
@@ -442,6 +454,10 @@ fn drop_line(b: &mut Builder, p: &Plan) {
     );
     let (follow, octave) = b.defaults.get("bass").copied().unwrap_or_default();
     // 主音の軸の曲 (ユーザーの回答 2 通目の 1): 303 のラインを和音に付けて移さず、曲の主音から読む (ドロップ以外のラインも)
+    // ストリップ・ブレイク (構成の雛形の表): キックが抜けて 303 だけが残り、カットオフの開閉で暴れる (`mixed`)。以前のブレイクは 303 を置かない
+    for x in p.secs.iter().filter(|x| x.part == Part::Break) {
+        b.put("bass", ACID_BASS, x.at, x.bars);
+    }
     let axis = Rng::new(p.seed, "acid-house-axis").chance(AXIS_SHARE);
     let follow = if axis { Follow::None } else { follow };
     if axis {
@@ -930,8 +946,18 @@ fn mixed(b: &mut Builder, p: &Plan) {
             Part::Drop | Part::Riff if Some(a) == last => acid_sweep(b, a, n, 500.0, 2400.0),
             Part::Drop | Part::Riff => acid_sweep(b, a, n, 450.0, 1600.0),
             Part::Build => acid_sweep(b, a, n, 350.0, 1500.0),
+            // 303 フィルター・ジャム (構成の雛形の表): 和音・旋律を変えず、303 のカットオフ (とステップ型 LFO のカットオフ・レゾナンスの
+            // 深さ) を前半で開き、後半で次のドロップの頭の値へ閉じる。開き切る値は憶測
+            Part::Verse if n >= 16 => {
+                acid_sweep(b, a, n / 2, CLOSED, OPEN_JAM);
+                acid_sweep(b, a + n / 2, n - n / 2, OPEN_JAM, 450.0);
+            }
             Part::Verse => acid_sweep(b, a, n, CLOSED, 700.0),
-            Part::Break => acid_hold(b, a, 300.0, true),
+            // ストリップ・ブレイクの 303 も前半で開いて後半で閉じる
+            Part::Break => {
+                acid_sweep(b, a, n / 2, 300.0, OPEN_JAM);
+                acid_sweep(b, a + n / 2, n - n / 2, OPEN_JAM, 300.0);
+            }
             // 閉じる終わりは後半で 1500 → 150 Hz に掃引する (共通の編曲)。前半はその頭の値で
             Part::Outro if p.outro == OutroKind::FilterClose => acid_hold(b, a, 1500.0, true),
             Part::Outro => acid_hold(b, a, 500.0, true),
@@ -947,9 +973,73 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ヴァース・ブレイクの 303 の開閉で開き切るカットオフ (Hz。憶測)
+const OPEN_JAM: f32 = 1100.0;
+
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章): FX なしの境界が入れる前から 30% を下回るので
 /// 空いている境界には足さず (`at` は空)、既存の短いリバースシンバルの置き換え (`swap`) とリバーブのスローだけ。型の表は控えめの土台
 const SPACE: SpaceDef = SpaceDef {
     at: &[],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 1 回目「3. Acid House」の型 1。約 85 % の型だけが書かれているので全曲この型 (ユーザーの決定 7))。
+/// 「16 または 32」「8 または 16」は割合が無いので 5 割ずつ (憶測)。クライマックス・ジャム (32 小節) は 16 + 16。
+/// 303 のカットオフの開閉は `mixed` (フィルター・スウィープ A は開いて閉じる、ストリップ・ブレイクは 303 だけで開閉)
+const FORMS: &[FormTemplate] = &[FormTemplate {
+    weight: 1.0,
+    arc: Arc::Two,
+    secs: &[
+        FormSec {
+            part: Part::Intro,
+            name: "ドラム & アシッド・イントロ",
+            bars: &[(16, 1.0)],
+            energy: (2, 3),
+            ..S
+        },
+        // ドラムと 303 だけ (和音は次の行から)。303 のカットオフを開いて閉じる
+        FormSec {
+            part: Part::Verse,
+            name: "フィルター・スウィープ A",
+            bars: &[(32, 1.0)],
+            energy: (4, 4),
+            plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "パーカッション & コード追加",
+            bars: &[(16, 0.5), (32, 0.5)],
+            energy: (4, 5),
+            ..S
+        },
+        // キック抜け。303 が開閉して暴れる (`drop_line` が 303 を置く)
+        FormSec {
+            part: Part::Break,
+            name: "ストリップ・ブレイク",
+            bars: &[(8, 0.5), (16, 0.5)],
+            energy: (2, 2),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "クライマックス・ジャム",
+            bars: &[(32, 1.0)],
+            energy: (5, 5),
+            ..S
+        },
+        // 303 を閉じ、ドラムのみへ (和音・上モノを抜く)
+        FormSec {
+            part: Part::Outro,
+            name: "フェード / ストリップ・アウト",
+            bars: &[(16, 1.0)],
+            energy: (2, 2),
+            plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+            ..S
+        },
+    ],
+}];

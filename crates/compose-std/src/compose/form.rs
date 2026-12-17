@@ -1403,6 +1403,35 @@ pub fn apply_plays(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ドロップの行 (始まり, 終わり) を曲の順に (フェイクを除く)。雛形の 32 小節の行 (16 + 16 のセクション) は 1 つに数える。雛形の無い
+/// 曲はセクションごと (下の [`drop_rows`] は雛形の曲だけ)。ドロップの頭の主題を外すジャンルのフック (deep-house・tech-house・french-house・nu-disco・acid-house) が読む
+pub fn drop_rows_any(p: &Plan) -> Vec<(u32, u32)> {
+    let mut rows: Vec<(u32, u32, Option<&'static FormSec>)> = vec![];
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| s.part == Drop && s.var != Var::Fake)
+    {
+        match rows.last_mut() {
+            Some(r) if r.1 == s.at && r.2.zip(s.tpl).is_some_and(|(a, b)| std::ptr::eq(a, b)) => {
+                r.1 = s.end()
+            }
+            _ => rows.push((s.at, s.end(), s.tpl)),
+        }
+    }
+    rows.into_iter().map(|r| (r.0, r.1)).collect()
+}
+
+/// [`drop_rows_any`] のうち、最後でなく、すぐ後にドロップの行が続かない行 (主題を頭から外す山。雛形の無い曲では
+/// `parts::detroit_techno::bare_drops` と同じ)
+pub fn bare_rows(p: &Plan) -> Vec<(u32, u32)> {
+    drop_rows_any(p)
+        .windows(2)
+        .filter(|w| w[0].1 != w[1].0)
+        .map(|w| w[0])
+        .collect()
+}
+
 /// 雛形の山 (Drop) の行ごとの (頭, 後半の頭, 終わり) の小節 (曲の頭から順。32 小節の行の 16 + 16 は 1 つ)。
 /// 雛形の無いジャンルは空
 pub fn drop_rows(p: &Plan) -> Vec<(u32, u32, u32)> {

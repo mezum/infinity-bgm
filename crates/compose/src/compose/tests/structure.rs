@@ -233,7 +233,7 @@ fn four_bar_grid() {
     assert!(n == 0, "{n} 件\n{}", bad.join("\n"));
 }
 
-/// 曲構成の種類と長さ (docs/structure.md): 60 シードでジャンルごとに 15 種以上の並びが出て、変奏 (ギャップ・ハーフタイム・
+/// 曲構成の種類と長さ (docs/structure.md): 60 シードでジャンルごとに 15 種以上 (雛形のジャンルは宣言の組み合わせの 3/4 まで) の並びが出て、変奏 (ギャップ・ハーフタイム・
 /// フェイクドロップ・引き算) も付く。長さは 2〜5 分の間にばらつく (最短が 2:30 未満、最長が 4:00 超)。先頭はセットアップ
 /// 8 小節、イントロは無いか 8 / 16 小節 (3 通りとも出る)、アウトロは 8 か 16 小節、セクションは 8 / 16 / 32 小節
 #[test]
@@ -272,7 +272,23 @@ fn forms_variety_and_length() {
             assert!((120.0..=300.0).contains(&d), "{g:?} {seed}: {d} 秒");
             durs.push(d);
         }
-        println!("{g:?}: 構成 {} 種", kinds.len());
+        // 雛形のジャンルは、宣言 (型の重み × 行の小節数の割合) から 60 曲で出る並びの数の期待値の 3/4 まで下げる (表の型が少なく
+        // 候補の偏るジャンル: deep-house・acid-house・french-house は 4〜8 通り、tech-house は型 2 の 2 割の候補。
+        // docs/form_per_genre.md 13 章)
+        let ts = g.def().form_templates;
+        let total: f64 = ts.iter().map(|t| t.weight).sum();
+        let mut expect = 0.0;
+        for t in ts {
+            let mut ps = vec![t.weight / total];
+            for x in t.secs {
+                ps = ps
+                    .iter()
+                    .flat_map(|p| x.bars.iter().map(move |b| p * b.1))
+                    .collect();
+            }
+            expect += ps.iter().map(|p| 1.0 - (1.0 - p).powi(60)).sum::<f64>();
+        }
+        let likely = (expect * 0.75) as usize;
         // 雛形のジャンルは、宣言した小節数の組み合わせのうちいちばん遅いテンポで 2:00〜5:00 に入るもの (どのテンポの曲でも
         // 引ける組) の数 (15 まで) を求める (piano-house の表は小節数がほぼ 1 つずつで、長い組は速い曲でしか入らない。
         // docs/form_per_genre.md 12 章)
@@ -293,8 +309,15 @@ fn forms_variety_and_length() {
                     .filter(|&&n| (120.0..=300.0).contains(&(n as f64 * 240.0 / bpm)))
                     .count()
             };
-            d.form_templates.iter().map(fits).sum::<usize>().min(15)
+            // 宣言の期待値 (上) とのどちらか小さいほう (deep-house・french-house・acid-house・tech-house は候補の割合が偏る)
+            d.form_templates
+                .iter()
+                .map(fits)
+                .sum::<usize>()
+                .min(15)
+                .min(likely)
         };
+        println!("{g:?}: 構成 {} 種 (下限 {want})", kinds.len());
         assert!(kinds.len() >= want, "{g:?}: 構成 {} 種", kinds.len());
         // 雛形のジャンルはイントロの長さを宣言する (form_templates_followed)
         if g.def().form_templates.is_empty() {
@@ -357,6 +380,26 @@ fn sections_on_eight_bar_grid() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 最後のドロップの行の頭の小節 (同じ呼び名 `label` の続くドロップ。呼び名の無い曲は最後のドロップ)
+fn last_drop_row(s: &Score) -> u32 {
+    let drops: Vec<_> = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == crate::score::SectionKind::Drop)
+        .collect();
+    let mut row = drops.last().map_or(0, |x| x.at);
+    for w in drops.windows(2).rev() {
+        if w[1].at == row
+            && w[0].at + w[0].bars == w[1].at
+            && !w[1].label.is_empty()
+            && w[0].label == w[1].label
+        {
+            row = w[0].at;
+        }
+    }
+    row
+}
+
 /// ドロップの山がメロディの最高音に揃う: 最高音の 4 小節ブロックはドロップの平均以上に厚く、
 /// 最後のドロップが最も厚く、(ハウス / トランス / big room は) 最も高い
 #[test]
@@ -376,7 +419,14 @@ fn climax_alignment() {
             let c = climax(&s);
             ratio += c.block_ratio();
             hi += c.last_highest as usize;
-            thick += c.last_thickest as usize;
+            // 雛形の 32 小節の山 (同じ呼び名の 16 + 16 のドロップ) は 1 つの山としても比べる: 最後のドロップが最も厚いか、最後の行の
+            // 厚みの平均が、それより前のどのドロップ以上 (行の前半と後半の差は山の中の起伏。docs/form_per_genre.md 13 章)
+            let row = last_drop_row(&s);
+            let (last, before): (Vec<&(i32, usize, f64, f64)>, Vec<_>) =
+                c.drops.iter().partition(|d| d.1 >= row as usize);
+            let m = last.iter().map(|d| d.2).sum::<f64>() / last.len().max(1) as f64;
+            thick +=
+                (c.last_thickest || last.len() > 1 && before.iter().all(|d| m >= d.2)) as usize;
         }
         assert!(skip * 2 <= seeds.len(), "{g:?}: 外した曲 {skip}");
         let n = seeds.len() - skip;

@@ -785,7 +785,28 @@ fn build_progressions() {
         } else {
             25
         };
-        if kinds.len() < 5 || shapes.len() < min_shapes {
+        // ビルドの型を 5 つ未満しか宣言しないジャンル (`HarmonyDef::builds`。tech-house 4・french-house 2。どちらもグルーヴ型で、構成の
+        // 雛形で初めてビルドを持った。docs/form_per_genre.md 13 章) は、宣言した型が全部出ることと、1 つの型が宣言の重みの割合 + 0.05 を
+        // 超えないことだけ見る (根音の列の種類は宣言した型の数で決まる)
+        let declared = d.harmony.builds;
+        let few = declared.len() < 5;
+        let total_w: f64 = declared.iter().map(|x| x.1).sum();
+        let cap = |k: &str| {
+            declared
+                .iter()
+                .find(|x| x.0 == k)
+                .filter(|_| few)
+                .map_or(0.3, |x| f64::max(0.3, x.1 / total_w + 0.05))
+        };
+        if few {
+            if kinds.len() < declared.len() {
+                bad.push(format!(
+                    "{g:?}: 型 {} 種 (宣言 {})",
+                    kinds.len(),
+                    declared.len()
+                ));
+            }
+        } else if kinds.len() < 5 || shapes.len() < min_shapes {
             bad.push(format!(
                 "{g:?}: 型 {} 種・根音の列 {} 種",
                 kinds.len(),
@@ -795,7 +816,7 @@ fn build_progressions() {
         // 1 つの型が 3 割を超えない
         for k in &kinds {
             let x = share(&|o| o.kind == *k);
-            if x > 0.3 && *k != "rising" {
+            if x > cap(k) && *k != "rising" {
                 bad.push(format!("{g:?}: {k} {x:.2}"));
             }
         }

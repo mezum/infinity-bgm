@@ -122,11 +122,12 @@ fn nudisco_shape() {
         if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
             bad.push(format!("{seed}: セクションの長さ"));
         }
-        if !s
-            .sections
-            .iter()
-            .any(|x| x.kind == SectionKind::Break || x.name.starts_with("quiet drop"))
-        {
+        if !s.sections.iter().any(|x| {
+            x.kind == SectionKind::Break
+                    || x.name.starts_with("quiet drop")
+                    // 構成の雛形の型 2 の「ドラム & ベース・ブレイク」(和音・主旋律を抜いたヴァース。docs/genres/nu-disco.md 13 章)
+                    || x.label.contains("ブレイク")
+        }) {
             bad.push(format!("{seed}: ブレイクも落ちサビも無い"));
         }
         for c in s
@@ -210,6 +211,7 @@ fn nudisco_source() {
             let x = src_metrics(&s);
             m.drops += x.drops;
             m.no_lead += x.no_lead;
+            m.heads += x.heads;
             for (a, b) in [
                 (&mut m.lead_npb, x.lead_npb),
                 (&mut m.lead_pcs, x.lead_pcs),
@@ -295,8 +297,11 @@ fn nudisco_source() {
     let checks = [
         (
             "前半に主題の無いドロップ",
-            // deep-house も照合で頭から外した (prog-house だけと比べる)
-            t.no_lead / t.drops >= 0.4 && others[1].no_lead / others[1].drops < 0.2,
+            // deep-house も照合で頭から外した (prog-house だけと比べる)。構成の雛形の後: 割合はドロップの行の数と長さで決まるので、
+            // 宣言どおりに数えた「頭から外す行」の 9 割以上で見る (docs/genres/nu-disco.md 13 章)
+            t.heads > 0.0
+                && t.no_lead >= 0.9 * t.heads
+                && others[1].no_lead / others[1].drops < 0.2,
         ),
         (
             "ドロップの上モノの主役の音程",
