@@ -227,8 +227,8 @@ fn melodicdubstep_sound() {
 }
 
 /// ダブステップの形 (20 曲、docs/genres.md「ダブステップ」): 136〜144 BPM、短調系 (3 度が短い) が 5 割以上、転調しない、
-/// セットアップ 8 小節と 8 小節単位のセクション。他ジャンル用のハーフタイムの演出 (ドロップの half time・アウトロの half time)
-/// は使わない。ドロップのベースはウォブルのパターン、最後のドロップにリード・和音の壁 (`wall`)・パッド・サブが揃う。
+/// セットアップ 8 小節と 8 小節単位のセクション (雛形の 4 小節のビルドは 4)。他ジャンル用のハーフタイムの演出 (ドロップの half time・アウトロの half time)
+/// は使わない。ドロップのベースはウォブルのパターン、最後のドロップ (宣言で主旋律を抜く区間を除く) にリード・和音の壁 (`wall`)・パッド・サブが揃う。
 /// ジャングル・ダブの要素: どの曲もドロップにスネアのゴーストノート、ブレイクビーツ風のフィル・ボンゴは 15 曲以上、
 /// コードの飛ばし (ヴァースの鍵盤) は 10 曲以上、確率で入る要素 (密な刻み・シャッフル・スカンク・サイレン・リース) は 2 曲以上。
 /// 曲構造 (docs/structure.md 3.13): ヴァースのベースは呼びかけと応答のウォブル (`dub_wob_call*`、深さ 2 oct 未満) で
@@ -250,7 +250,13 @@ fn melodicdubstep_shape() {
         if s.key.len() != 1 {
             bad.push(format!("{seed}: 転調 {}", s.key.len() - 1));
         }
-        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+        // 4 小節のビルド (雛形の宣言。docs/genres/melodic-dubstep.md 5 章) は 4 の倍数
+        let unit = if tpl_four(Genre::MelodicDubstep) {
+            4
+        } else {
+            8
+        };
+        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % unit != 0) {
             bad.push(format!("{seed}: セクションの長さ"));
         }
         if let Some(x) = s.sections.iter().find(|x| x.name.contains("half time")) {
@@ -360,10 +366,15 @@ fn melodicdubstep_shape() {
         ] {
             *seen.entry(k).or_insert(0) += on as u64;
         }
-        let last = s
-            .sections
-            .iter()
-            .rfind(|x| x.kind == SectionKind::Drop)
+        // 最後のドロップの区間のうち、雛形の宣言で主旋律を抜く区間 (「全開 → ヘビー・スイッチ」の後半) は除く
+        let p = plan_for(Genre::MelodicDubstep.def(), seed, &Options::default());
+        let last = (0..s.sections.len())
+            .rev()
+            .find(|&i| {
+                s.sections[i].kind == SectionKind::Drop
+                    && !tpl_cuts(&p, i, crate::compose::form::Role::Lead)
+            })
+            .map(|i| &s.sections[i])
             .unwrap();
         for t in ["lead", "wall", "pad", "sub"] {
             let lo = (last.at - 1) as f64 * 4.0;
@@ -551,10 +562,12 @@ fn src_row(s: &crate::score::Score) -> Src {
     use super::minimal_techno::loop_len;
     use crate::score::SectionKind as K;
     // 構成の雛形のドロップ 2 のグロウル主体の前半 (主旋律・和音の壁・パッドを抜いた区間。docs/genres/melodic-dubstep.md 4 章) は、
-    // メロディックなドロップの値に数えない (行の 1 つ目のセクション)
+    // メロディックなドロップの値に数えない (「ヘビー・スイッチ → 全開」は行の 1 つ目、逆の「全開 → ヘビー・スイッチ」は 2 つ目のセクション)
     let heavy = |i: usize| {
         let x = &s.sections[i];
-        x.label.contains("ヘビー・スイッチ →") && (i == 0 || s.sections[i - 1].label != x.label)
+        let first = i == 0 || s.sections[i - 1].label != x.label;
+        (x.label.contains("ヘビー・スイッチ →") && first)
+            || (x.label.contains("→ ヘビー・スイッチ") && !first)
     };
     let drops: Vec<&crate::score::Section> = s
         .sections

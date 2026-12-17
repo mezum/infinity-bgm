@@ -92,10 +92,20 @@ fn melody_quality() {
             // フックは 1 つのモチーフが主題の 4 分の 3 を占めるので、同音・2 度・音階の連続の割合はそのモチーフ 1 つで
             // 決まる (連打のスタブ、分散和音のフック、4 音の音階のフック)。乱高下・音階だけの曲を弾く目安として広めに見る
             let (same_hi, rhythm_hi) = if hook { (0.5, 0.6) } else { (0.35, 0.5) };
-            // trap の主題もフック (`TR`: 2 小節の呼びかけと着地。docs/genres/trap.md 6 章)。構成の雛形 (14 章) で主題の倍の音価を
-            // 鳴らすブレイクが無い曲 (型 1) は旋律がドロップのフックとビルドの断片だけになり、同音の割合はフックで決まる
-            // (seed 20261210 で 0.38。雛形の前は 0.36)。同音だけフック寄りと同じ 0.5 まで見る
-            let same_hi = if g == Genre::Trap { 0.5 } else { same_hi };
+            // 雛形の宣言で、ドロップ・ビルド・イントロ・アウトロ以外の行 (ヴァース・ブレイク) がどれも主旋律を抜く曲 (trap の型 1 の
+            // ブレイク (ヴァース)・型 2 のベース抜きのブレイク。docs/genres/trap.md 14・15 章) は、旋律がドロップのフックとビルドの
+            // 断片だけになり、同音の割合はフックで決まる。同音だけフック寄りと同じ 0.5 まで見る
+            let hook_only = {
+                let p = plan_for(g.def(), seed, &Options::default());
+                let mid: Vec<usize> = (0..p.secs.len())
+                    .filter(|&i| {
+                        p.secs[i].tpl.is_some()
+                            && !matches!(p.secs[i].part, Drop | Build | Intro | Outro)
+                    })
+                    .collect();
+                !mid.is_empty() && mid.iter().all(|&i| tpl_cuts(&p, i, form::Role::Lead))
+            };
+            let same_hi = if hook_only { 0.5 } else { same_hi };
             // euphoric の 1 回目のドロップがアンチクライマックス (主旋律なし) の曲は、主旋律が最後のクライマックスの反復に偏るので
             // 最頻リズムをフック寄りと同じ 0.6 まで見る (docs/genres/euphoric.md 11.5。seed 2 で 0.52)
             let rhythm_hi = if g == Genre::Euphoric && lead_drops(&s).contains(&false) {

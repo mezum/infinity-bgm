@@ -1588,7 +1588,7 @@ const FORMS: &[FormTemplate] = &[
             FormSec {
                 part: Part::Build,
                 name: "ビルドアップ 2",
-                bars: &[(8, 1.0)],
+                bars: &[(8, 0.8), (4, 0.2)],
                 energy: (4, 4),
                 gap: 1.0,
                 gap_beats: STOP,
@@ -1633,7 +1633,7 @@ const FORMS: &[FormTemplate] = &[
             FormSec {
                 part: Part::Build,
                 name: "ビルド",
-                bars: &[(8, 1.0)],
+                bars: &[(8, 0.8), (4, 0.2)],
                 energy: (4, 4),
                 gap: 0.6,
                 gap_beats: STOP,
@@ -1656,7 +1656,7 @@ const FORMS: &[FormTemplate] = &[
             FormSec {
                 part: Part::Build,
                 name: "ビルド 2",
-                bars: &[(8, 1.0)],
+                bars: &[(8, 0.8), (4, 0.2)],
                 energy: (4, 4),
                 gap: 1.0,
                 gap_beats: STOP,

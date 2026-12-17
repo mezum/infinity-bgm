@@ -668,9 +668,10 @@ fn form_energy_curve() {
                 .filter(|&i| s.sections[i].kind == SectionKind::Drop)
                 .collect();
             let last = *peaks.last().unwrap();
-            // 最後のドロップに主旋律の無い曲 (rawstyle のクライマックスなし・前半型。`anti_end`) は「最後の山が最も厚い」から
-            // 外し (半分まで)、フェイクドロップは本当のドロップの最も厚い山と比べる
-            let end = anti_end(g, &s);
+            // 最後のドロップに主旋律の無い曲 (rawstyle のクライマックスなし・前半型。`anti_end`) と、雛形の宣言で最後のドロップの
+            // 区間が主旋律を抜く曲 (melodic-dubstep の「全開 → ヘビー・スイッチ」の後半) は「最後の山が最も厚い」から外し (半分まで)、
+            // フェイクドロップは本当のドロップの最も厚い山と比べる
+            let end = anti_end(g, &s) || tpl_cuts(&p, last, form::Role::Lead);
             let top = if end {
                 skip += 1;
                 peaks
