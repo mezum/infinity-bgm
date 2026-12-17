@@ -599,6 +599,18 @@ fn rework(b: &mut Builder, p: &Plan) {
     more_rolls(b, p);
     switch_rolls(b, p);
     double_time(b, &double, KICKS);
+    break_snare(b, p);
+}
+
+/// 型 2 のブレイク ([`BEAT_BREAK`]。表ではパッドとスネアのみ): 3 拍目のスネア (ハーフタイムのクラップの型) を足す
+fn break_snare(b: &mut Builder, p: &Plan) {
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| s.tpl.is_some_and(|t| t.name == BEAT_BREAK))
+    {
+        b.put("clap", "on3", s.at, s.bars);
+    }
 }
 
 /// スイッチアップ (雛形の `half` の行 = 2 回目のドロップ) の前半: ハットのロールの型を変える。小節ごとに [`TRAP_ROLLS`] (8 分 3 連・
@@ -1058,6 +1070,9 @@ use crate::compose::form::{FormSec, FormTemplate, Half, Role::*};
 
 const S: FormSec = FormSec::DEFAULT;
 
+/// 型 2 のブレイクの呼び名 (スネアを足す。[`break_snare`])
+const BEAT_BREAK: &str = "ブレイク (ベース抜き)";
+
 /// ビルドの最後の 1 拍〜1 小節の無音 (拍と重み。重みは憶測)
 const STOP: &[(u8, f64)] = &[(4, 0.4), (2, 0.3), (1, 0.3)];
 
@@ -1080,7 +1095,7 @@ const FORMS: &[FormTemplate] = &[
             FormSec {
                 part: Part::Build,
                 name: "ビルドアップ",
-                bars: &[(8, 1.0)],
+                bars: &[(8, 0.8), (4, 0.2)],
                 energy: (4, 4),
                 gap: 1.0,
                 gap_beats: STOP,
@@ -1105,7 +1120,7 @@ const FORMS: &[FormTemplate] = &[
             FormSec {
                 part: Part::Build,
                 name: "ビルドアップ 2",
-                bars: &[(8, 1.0)],
+                bars: &[(8, 0.8), (4, 0.2)],
                 energy: (4, 4),
                 gap: 1.0,
                 gap_beats: STOP,
@@ -1137,7 +1152,7 @@ const FORMS: &[FormTemplate] = &[
             FormSec {
                 part: Part::Intro,
                 name: "イントロ",
-                bars: &[(8, 1.0)],
+                bars: &[(8, 0.8), (4, 0.2)],
                 energy: (2, 3),
                 ..S
             },
@@ -1155,13 +1170,14 @@ const FORMS: &[FormTemplate] = &[
                 energy: (5, 5),
                 ..S
             },
-            // 表では 808 を抜き、パッドとスネアのみ。今のブレイクの中身 (パッド・鍵盤の和音・主題の倍の音価。キックと 808 は無い) を
-            // 保つ (docs/genres/trap.md 14 章の問)
+            // 表どおり 808 を抜き、パッドとスネアのみ(ユーザーの決定 2026-12-17): 鍵盤 (主題の倍の音価) を抜き、ハーフタイムの
+            // スネアを足す (`break_snare`)。変わり目の FX は残す
             FormSec {
                 part: Part::Break,
-                name: "ブレイク (ベース抜き)",
-                bars: &[(8, 1.0)],
+                name: BEAT_BREAK,
+                bars: &[(8, 0.7), (4, 0.2)],
                 energy: (2, 2),
+                plays: Some(&[Clap, Chords, Fx]),
                 ..S
             },
             // 「ヴァース 2 → フック 2」(32 小節) は 16 + 16 の 2 行に

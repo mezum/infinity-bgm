@@ -97,7 +97,7 @@ fn harmony_variety_and_clashes() {
             });
         // 構成の雛形で、ドロップの前のビルドがどれもドロップの直後 (またはビルドが無い) のジャンルは、サビ前の sus4
         // (ビルドの終わりの V。ヴァースの進行は V で終わるとは限らない) の置き場が無いので 1 種少なく (hard-techno・
-        // minimal-techno・detroit-techno・acid-techno。docs/genres/hard-techno.md 14 章、docs/form_per_genre.md 11 章)
+        // minimal-techno・detroit-techno・acid-techno。docs/genres/hard-techno.md 14 章、docs/form_per_genre.md 13 章)
         let pre_climax = g.def().form_templates.is_empty()
             || g.def().form_templates.iter().any(|t| {
                 t.secs

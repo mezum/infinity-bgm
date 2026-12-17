@@ -11,12 +11,16 @@ pub(super) const SEEDS: [u64; 5] = [1, 2, 3, 42, 20261210];
 /// hard-techno の主題の無い曲。docs/genres/hard-techno.md 13 章)
 pub(super) const ANTI_END: &[Genre] = &[Genre::Rawstyle, Genre::HardTechno];
 
-/// 雛形の行の `plays` が役 `r` を抜いたセクション (`p.secs[i]`。雛形の無いジャンル・セットアップは false。docs/form_per_genre.md)
+/// 雛形の行の `plays` が役 `r` を抜いたセクション (`p.secs[i]`。行の後半 (`half`) のセクションは `Half::plays`。雛形の無いジャンル・
+/// セットアップは false。docs/form_per_genre.md)
 pub(super) fn tpl_cuts(p: &crate::compose::Plan, i: usize, r: form::Role) -> bool {
-    p.secs[i]
-        .tpl
-        .and_then(|t| t.plays)
-        .is_some_and(|x| !x.contains(&r))
+    let x = &p.secs[i];
+    let Some(t) = x.tpl else { return false };
+    let plays = match (t.half, form::half_of(p, x)) {
+        (Some(h), Some((_, mid, _))) if x.at >= mid => h.plays,
+        _ => t.plays,
+    };
+    plays.is_some_and(|x| !x.contains(&r))
 }
 
 /// 雛形の行の `plays` が、曲のどのドロップでも主旋律を抜く曲 (hard-techno の型 2。docs/genres/hard-techno.md 14 章)。

@@ -263,7 +263,7 @@ pub const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         drop: Some(drop),
-        mixed: Some(drop_riff),
+        mixed: Some(mixed),
         ..Hooks::NONE
     },
     // スタブ中心: ヴァースは 3+3+2・8 分裏、ドロップは付点 8 分・3+3+2 (ミッドベースの隙間に短く)
@@ -284,6 +284,8 @@ pub const DEF: GenreDef = GenreDef {
     }),
     peak_tension: 0.5,
     space: Some(&SPACE),
+    // 構成の雛形 (docs/genres/electro-house.md 13 章)。無音は「無音ストップ」の長さが書かれていないので 2 拍まで (既定)
+    form_templates: FORMS,
     ..GenreDef::DEFAULT
 };
 
@@ -315,9 +317,9 @@ const STAB_HITS: (&str, &str) = (
     ".:1 .:8 [1 3 5]:16 . .:2 .:4 .:1 .:2 .:4 .:8 [1 3 5]:16 .",
 );
 
-/// ドロップのリフ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、前半 8 小節の主題
+/// ドロップのリフ (`Hooks::mixed`): 最後でないドロップの行 (雛形の行。32 小節の行は 16 + 16 で 1 つ) では、前半 8 小節の主題
 /// (`lead`・ハモリ) とオクターブ上の重ね (`lead2`) を外し、代わりに曲ごとに 1 つ選んだ 1 小節のリフ ([`RIFF`]) を同じミッドベースで
-/// 繰り返す (トラック `stab_loop`)。主題は後半 8 小節から入り、最後のドロップ (とダブルドロップ) は頭から主題。主題とリフは
+/// 繰り返す (トラック `stab_loop`)。主題は 9 小節目から入り、最後のドロップの行は頭から主題。主題とリフは
 /// 同時に鳴らさない (ミッドベースが 2 本重なると濁る)。和音のスタブ (`chords`) も主題と一緒に後半から入る (8 小節ごとに
 /// 要素を足す)。tech-house の `drop_hook` と同じ規則
 fn drop_riff(b: &mut Builder, p: &Plan) {
@@ -330,15 +332,12 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
         b.notes(name, text)
     };
     b.notes(STAB_HITS.0, STAB_HITS.1);
-    let drops: Vec<&Sec> = p
-        .secs
+    // 最後でないドロップの行の頭 8 小節 (32 小節の行も頭 8 小節だけ。docs/genres/electro-house.md 13 章)
+    let rows = crate::compose::form::drop_rows(p);
+    let bare: Vec<(u32, u32)> = rows
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
-    let bare: Vec<(u32, u32)> = drops
-        .windows(2)
-        .filter(|w| w[0].end() != w[1].at)
-        .map(|w| (w[0].at, w[0].at + w[0].bars.min(8)))
+        .take(rows.len().saturating_sub(1))
+        .map(|&(a, _, e)| (a, e.min(a + 8)))
         .collect();
     for t in b
         .tracks
@@ -368,6 +367,24 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
             },
         );
     }
+}
+
+/// ギャップの後の仕上げ (`Hooks::mixed`): ドロップのリフと、ドロップ 2 の後半のライド
+fn mixed(b: &mut Builder, p: &Plan) {
+    drop_riff(b, p);
+    // 型 1 のドロップ 2 の後半 (回答では後半 16 小節に一番目立つ高音のリードやライドを足す。高域のリードは今の
+    // 1 オクターブ上の重ね `lead2`)。最後にギャップがあればその小節は置かない
+    let spans: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter_map(|s| {
+            let (_, mid, _) = crate::compose::form::half_of(p, s)?;
+            let a = mid.max(s.at);
+            let e = s.end() - matches!(s.var, crate::compose::form::Var::Gap(_)) as u32;
+            (a < e).then_some((a, e - a))
+        })
+        .collect();
+    crate::compose::parts::house_ride::drop_ride(b, &spans);
 }
 
 /// ミッドベースの歪み: 前段の tanh (`drive`) で倍音を足し、`hardclip` で頭を潰す (今のエフェクトの組み合わせ。
@@ -691,3 +708,144 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Half, Role};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 6 回目「2. Electro House」の表。docs/genres/electro-house.md 13 章)。型 1・型 2 の割合 (約 70 / 30 %)。
+/// ビルドの「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・ブレイク・アウトロの中身は今のまま (`plays` を
+/// 書かない)。ドロップの中身も今のまま (最後でないドロップの行は頭 8 小節がリフ、最後のドロップの行は頭から主題。[`drop_riff`])
+const FORMS: &[FormTemplate] = &[
+    // 型 1: コンプレクストロ / アグレッシブ型 (約 70 %)
+    FormTemplate {
+        weight: 0.7,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ・パンピング",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            // キック抜き (または薄いビート)。コードパッド・主旋律。パートはヴァース (以前の中身: 疎らなベースの型 `sparse`。
+            // ブレイクにするとベースが鳴らず、ベースの型の分布が minimal-techno に近づく。共通の `bass_pattern_distribution`)。
+            // 「キック抜き」でキックとクラップを外し、ハットだけの薄いビート
+            FormSec {
+                part: Part::Verse,
+                name: "ブレイクダウン (ヴァース)",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 3),
+                plays: Some(&[
+                    Role::Bass,
+                    Role::Hat,
+                    Role::Chords,
+                    Role::Lead,
+                    Role::Arp,
+                    Role::Fx,
+                ]),
+                ..S
+            },
+            // 無音は書かれていない (確率は以前の `FormDef::gap` の 0.6)
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 0.8), (16, 0.2)],
+                energy: (4, 4),
+                gap: 0.6,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ドロップ 1 (暴れるベース)",
+                bars: &[(32, 0.6), (16, 0.4)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン 2",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 2),
+                ..S
+            },
+            // スネアロール + 無音ストップ
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ 2",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 1.0,
+                ..S
+            },
+            // 後半でライド・高域のリード (`mixed`)
+            FormSec {
+                part: Part::Drop,
+                name: "ドロップ 2 (バリエーション)",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                half: Some(Half { plays: None }),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+        ],
+    },
+    // 型 2: ファンキー・エレクトロ型 (約 30 %)。リフのグルーヴ A → ブレイク → ビルド → グルーヴ B
+    FormTemplate {
+        weight: 0.3,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ",
+                bars: &[(16, 0.8), (32, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            // 太く歪んだベースリフ (ドロップのリフの部品。Part は山)
+            FormSec {
+                part: Part::Drop,
+                name: "リフ・グルーヴ A",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (4, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク (フィルターダウン)",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルド",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 0.6,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "リフ・グルーヴ B (全開)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+        ],
+    },
+];

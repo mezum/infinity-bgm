@@ -82,7 +82,7 @@ fn pianohouse_sound() {
 /// 本場との照合 (30 曲、同じ seed の deep-house・prog-house と同じ指標。docs/genres/piano-house.md 10 章): ドロップの 4 割以上で
 /// 前半 8 小節に主題が無く (prog-house は主題が頭から。deep-house も照合で頭から外したので比べない)、ドロップの頭の主役はピアノのリフ (和音の 2 小節の型の繰り返し。和音の発音のリズムが 2 小節以下で
 /// 繰り返し、ほかの主題のリズムは 8 小節を超える)。和音の刻み (`chords`) はドロップでリフに替わる。最後のドロップは頭から主題が
-/// 鳴る。`--nocapture` で値と旋法を出す
+/// 鳴る。構成の雛形の 32 小節の行 (16 + 16) は、前半に主題の無いドロップの数では 1 つに数える。`--nocapture` で値と旋法を出す
 #[test]
 fn pianohouse_source() {
     use super::tech_house::{loop_len, src_metrics};
@@ -94,13 +94,30 @@ fn pianohouse_source() {
         let mut scales = std::collections::BTreeMap::new();
         let (mut drops, mut no_lead, mut rhythm, mut rn, mut chords, mut last_theme) =
             (0.0, 0.0, 0.0, 0.0f64, 0.0, 0);
-        let (mut intro, mut drop_len, mut secs) = (0.0, 0.0, 0.0);
+        let (mut intro, mut drop_len, mut secs, mut nsec) = (0.0, 0.0, 0.0, 0.0);
         for seed in 1..=n {
             let s = generate(g, seed, &Options::default());
             *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
             let x = src_metrics(&s);
-            drops += x.drops;
-            no_lead += x.no_lead;
+            nsec += x.drops;
+            // 前半 8 小節に主題の無いドロップ: 構成の雛形の 32 小節の行 (16 + 16 の同じ呼び名) は行の頭 8 小節で 1 つに数える
+            let lead = stats::expand(&s, "lead");
+            for (i, x) in s.sections.iter().enumerate() {
+                if x.kind != SectionKind::Drop
+                    || x.name.contains("fake")
+                    || (!x.label.is_empty() && s.sections[i - 1].label == x.label)
+                {
+                    continue;
+                }
+                let a = (x.at - 1) as f64 * 4.0;
+                let h = x.bars.min(8);
+                let theme = lead
+                    .iter()
+                    .filter(|v| v.beat >= a - 1e-6 && v.beat < a + 4.0 * h as f64 - 1e-6)
+                    .count();
+                drops += 1.0;
+                no_lead += (theme as f64 / h as f64 <= 0.5) as u32 as f64;
+            }
             intro += x.intro / f;
             drop_len += x.drop_len / f;
             secs += x.secs / f;
@@ -141,7 +158,7 @@ fn pianohouse_source() {
             }
         }
         let rhythm = rhythm / rn.max(1.0);
-        let chords = chords / drops;
+        let chords = chords / nsec;
         println!(
             "{g:?}: 前半に主題の無いドロップ {no_lead}/{drops}、ドロップの主役のリズムの繰り返し {rhythm:.1} 小節、ドロップの和音の刻み {chords:.2} 音/小節、\
              最後のドロップの頭の主題 {last_theme}/{n}、最初のドロップまで {intro:.1} 小節・ドロップの長さ {drop_len:.1}・曲 {secs:.0} 秒、旋法 {scales:?}"

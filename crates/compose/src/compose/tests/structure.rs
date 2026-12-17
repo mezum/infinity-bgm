@@ -273,7 +273,28 @@ fn forms_variety_and_length() {
             durs.push(d);
         }
         println!("{g:?}: 構成 {} 種", kinds.len());
-        assert!(kinds.len() >= 15, "{g:?}: 構成 {} 種", kinds.len());
+        // 雛形のジャンルは、宣言した小節数の組み合わせのうちテンポの中央で 2:00〜5:00 に入るものの数 (15 まで) を求める
+        // (piano-house の表は小節数がほぼ 1 つずつ。docs/form_per_genre.md 11 章)
+        let d = g.def();
+        let want = if d.form_templates.is_empty() {
+            15
+        } else {
+            let bpm = (d.bpm.0 + d.bpm.1) / 2.0;
+            let fits = |t: &form::FormTemplate| {
+                let mut sums = vec![8 + ending::TAIL];
+                for r in t.secs {
+                    sums = sums
+                        .iter()
+                        .flat_map(|x| r.bars.iter().map(move |b| x + b.0))
+                        .collect();
+                }
+                sums.iter()
+                    .filter(|&&n| (120.0..=300.0).contains(&(n as f64 * 240.0 / bpm)))
+                    .count()
+            };
+            d.form_templates.iter().map(fits).sum::<usize>().min(15)
+        };
+        assert!(kinds.len() >= want, "{g:?}: 構成 {} 種", kinds.len());
         // 雛形のジャンルはイントロの長さを宣言する (form_templates_followed)
         if g.def().form_templates.is_empty() {
             assert_eq!(intros.len(), 3, "{g:?}: イントロの長さ {intros:?}");
@@ -668,9 +689,10 @@ fn form_energy_curve() {
                 .filter(|&i| s.sections[i].kind == SectionKind::Drop)
                 .collect();
             let last = *peaks.last().unwrap();
-            // 最後のドロップに主旋律の無い曲 (rawstyle のクライマックスなし・前半型。`anti_end`) は「最後の山が最も厚い」から
-            // 外し (半分まで)、フェイクドロップは本当のドロップの最も厚い山と比べる
-            let end = anti_end(g, &s);
+            // 最後のドロップに主旋律の無い曲 (rawstyle のクライマックスなし・前半型。`anti_end`) と、雛形の宣言で最後のドロップの
+            // 区間が主旋律を抜く曲 (melodic-dubstep の「全開 → ヘビー・スイッチ」の後半) は「最後の山が最も厚い」から外し (半分まで)、
+            // フェイクドロップは本当のドロップの最も厚い山と比べる
+            let end = anti_end(g, &s) || tpl_cuts(&p, last, form::Role::Lead);
             let top = if end {
                 skip += 1;
                 peaks

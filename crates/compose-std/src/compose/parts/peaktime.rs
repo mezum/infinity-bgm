@@ -64,7 +64,7 @@ pub fn level_rumble(s: &mut Score) {
 
 /// 構成の雛形の 32 小節の山 (16 + 16 のセクションに割る) の継ぎ目の変わり目の FX (リバースのシンバル・クラップ・キック、インパクト) を、
 /// 継ぎ目ごとに `keep` の確率で残し、残りは外す (表の 1 行の途中なのでセクションの頭ほど迎えない。控えめのジャンルの FX なしの境界
-/// 30〜40 % を保つ。docs/form_per_genre.md 11 章)。`Hooks::arranged` から呼ぶ。乱数は専用の系列 `row-seam-fx`。
+/// 30〜40 % を保つ。docs/form_per_genre.md 13 章)。`Hooks::arranged` から呼ぶ。乱数は専用の系列 `row-seam-fx`。
 /// 使うジャンル: peak-time・acid-techno・detroit-techno
 pub fn thin_seams(b: &mut crate::compose::Builder, p: &crate::compose::Plan, keep: f64) {
     use crate::compose::Part;

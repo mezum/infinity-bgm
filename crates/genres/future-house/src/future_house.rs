@@ -15,7 +15,7 @@ use super::{
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
-use crate::compose::{Builder, Plan, Rng, Sec};
+use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Scale::{self, *};
@@ -296,6 +296,10 @@ pub const DEF: GenreDef = GenreDef {
         ..super::BackingDef::DEFAULT
     }),
     space: Some(&SPACE),
+    // 構成の雛形 (docs/genres/future-house.md 13 章)
+    form_templates: FORMS,
+    // ビルドの最後の 1 拍〜1 小節の無音 (ユーザーの決定 2)
+    silence_max: 4,
     ..GenreDef::DEFAULT
 };
 
@@ -312,6 +316,17 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
 /// 大きな鍵盤のロールが片側に寄ると、セクションの左右の差が 3〜6 dB になった (seed 2 のビルド)
 fn mixed(b: &mut Builder, p: &Plan) {
     sub_follows_lead(b, p);
+    // ドロップ 2 のライド (回答ではライドシンバル…を重ねる)。最後にギャップがあればその小節は置かない
+    let spans: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.tpl.is_some_and(|t| t.name == DROP2))
+        .map(|s| {
+            let gap = matches!(s.var, crate::compose::form::Var::Gap(_)) as u32;
+            (s.at, s.bars - gap)
+        })
+        .collect();
+    crate::compose::parts::house_ride::drop_ride(b, &spans);
     use crate::score::SectionKind as K;
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys") else {
         return;
@@ -720,3 +735,87 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// ドロップ 2 の呼び名 ([`mixed`] が読む)
+const DROP2: &str = "ドロップ 2 (リード追加・強化)";
+
+/// ビルドの最後の 1 拍〜1 小節の無音 (拍と重み。回答では最後の 1 拍〜1 小節を無音にし、よく使うのは 1〜2 拍の無音
+/// (かクラップ 1 発) とされる。重みは憶測)
+const STOP: &[(u8, f64)] = &[(1, 0.35), (2, 0.35), (4, 0.3)];
+
+/// 構成の雛形 (構成の回答 6 回目「3. Future House」の表。docs/genres/future-house.md 13 章)。型 1 (約 85 %) だけなので 100 % に。
+/// ビルド 2 の「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・ヴァース・ブレイク・アウトロの中身は今のまま
+/// (`plays` を書かない)。ドロップ 2 はライドを足す (高域のリードは今の最後のドロップの 1 オクターブ上の重ね `lead2`。「オクターブ・
+/// プラック」のアルペジオは progressive house の決め手 (ドロップのアルペジオ) と重なるので足さない。docs/genres/future-house.md 13 章)
+const FORMS: &[FormTemplate] = &[FormTemplate {
+    weight: 1.0,
+    arc: Arc::Two,
+    secs: &[
+        FormSec {
+            part: Part::Intro,
+            name: "イントロ・グルーヴ",
+            bars: &[(16, 0.7), (8, 0.3)],
+            energy: (2, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Verse,
+            name: "ヴァース (コード & メロディ)",
+            bars: &[(16, 0.7), (8, 0.3)],
+            energy: (3, 3),
+            ..S
+        },
+        // 最後の 1 拍〜1 小節を無音に (「または クラップ 1 発」があるので確率は 0.8。憶測)
+        FormSec {
+            part: Part::Build,
+            name: "ビルドアップ",
+            bars: &[(8, 0.8), (16, 0.2)],
+            energy: (4, 4),
+            gap: 0.8,
+            gap_beats: STOP,
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "ドロップ 1 (金属的 FM ベース)",
+            bars: &[(16, 0.6), (32, 0.4)],
+            energy: (5, 5),
+            ..S
+        },
+        // ベースを外し、コードと主旋律のかけら
+        FormSec {
+            part: Part::Break,
+            name: "ブレイク / ヴァース 2",
+            bars: &[(16, 0.8), (8, 0.2)],
+            energy: (2, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Build,
+            name: "ビルドアップ 2",
+            bars: &[(8, 1.0)],
+            energy: (4, 4),
+            gap: 0.8,
+            gap_beats: STOP,
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: DROP2,
+            bars: &[(32, 0.7), (16, 0.3)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Outro,
+            name: "アウトロ",
+            bars: &[(16, 0.8), (8, 0.2)],
+            energy: (2, 3),
+            ..S
+        },
+    ],
+}];
