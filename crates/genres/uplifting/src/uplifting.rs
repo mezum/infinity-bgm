@@ -5,10 +5,10 @@ use super::{
     DrumMix, Echo, Family, FormDef, GapFill, Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef,
     Hooks, IntroKind, Inversion, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc,
     Plan, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, Voice,
-    lead_layers,
 };
 use crate::compose::Rng;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::sound::lead_layers::{Layer, Table};
 use crate::compose::sound::{adsr, fm_epiano_keys, rave_orch, synth};
 use crate::compose::sound::{copy_notes, drum, fx, hp, sidechain, swap_inst};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
@@ -20,6 +20,7 @@ use crate::score::Score;
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
+use crate::synth::{EnvParams, FilterMode, ModDst, ModRoute, ModSrc, SynthParams, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("uplifting"),
@@ -241,7 +242,7 @@ pub const DEF: GenreDef = GenreDef {
             pad_textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
             textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
         },
-        lead_layers: Some(&lead_layers::TRANCE),
+        lead_layers: Some(&UPLIFT),
         expression: 1.0,
         filter_lfo: true,
         // トランスゲートのコード
@@ -434,6 +435,15 @@ fn finish(s: &mut Score, _: &Plan) {
     if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "sub") {
         t.volume *= SUB_GAIN;
     }
+    // 歪みはすべて 4 倍で (折り返しを減らす)、マスターは先読み (トゥルーピーク) のリミッタ (15 章)
+    for f in s.tracks.iter_mut().flat_map(|t| t.fx.iter_mut()) {
+        if let FxSpec::Drive(x) = f {
+            x.oversample = true;
+        }
+    }
+    s.master.lookahead = true;
+    // 計器 (16 タップの補間) とリミッタ (4 倍の補間) の差の分だけ天井を下げ、トゥルーピークを -1 dBTP 以下に
+    s.master.ceiling = -1.1;
 }
 
 /// 音色の型 (`SoundDef::classic`)
@@ -489,6 +499,8 @@ fn vox() -> Instrument {
 /// 楽器系の音源 (`Hooks::instruments`)
 fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     use crate::compose::Part::*;
+    lead_family(b, p);
+    bass_family(b, p);
     let mut roll = |x: f64| rng.chance(x);
     // ブレイクで主題を弾く鍵盤を柔らかいピアノに
     if roll(0.45) {
@@ -763,3 +775,228 @@ const FORMS: &[FormTemplate] = &[
         ],
     },
 ];
+
+// ---------------------------------------------------------------------------
+// リード・ベースの系統 (docs/genres/uplifting.md 15 章)
+// ---------------------------------------------------------------------------
+
+/// ベロシティでカットオフを開く (強い音ほど明るく)
+fn vel(s: &mut SynthParams, depth: f32) {
+    s.mods.push(ModRoute {
+        src: ModSrc::Velocity,
+        dst: ModDst::Cutoff,
+        depth,
+    });
+}
+
+/// スーパーソーを 9 本・外側ほど小さく (中央寄せ 1.6 乗、両端 0.6) し、上を 24 dB/oct で整える (今までの 2 系統の作り直し)
+fn wide9(s: &mut SynthParams, cutoff: f32) {
+    (s.unison, s.detune, s.detune_shape) = (9, 0.24, 1.6);
+    (s.uni_mix, s.uni_taper) = (0.6, 1.0);
+    (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, cutoff);
+    vel(s, 0.5);
+}
+
+fn lead_saw() -> Instrument {
+    synth(Some(Preset::Supersaw), |s| {
+        adsr(s, 0.005, 0.4, 0.75, 0.3);
+        s.voices = 4;
+        wide9(s, 7000.0);
+    })
+}
+fn lead_trance() -> Instrument {
+    synth(Some(Preset::TranceLead), |s| {
+        adsr(s, 0.008, 0.5, 0.75, 0.35);
+        wide9(s, 7200.0);
+    })
+}
+fn lead_anthem() -> Instrument {
+    synth(Some(Preset::UpliftAnthem), |s| vel(s, 0.5))
+}
+fn lead_legato() -> Instrument {
+    synth(Some(Preset::UpliftLegato), |s| vel(s, 0.5))
+}
+fn lead_pluck() -> Instrument {
+    synth(Some(Preset::UpliftPluckLead), |s| vel(s, 1.0))
+}
+fn lead_gate() -> Instrument {
+    synth(Some(Preset::UpliftGateLead), |s| vel(s, 0.5))
+}
+
+/// 系統 1 つ (音源, トラックの音量)
+pub type Tone = (fn() -> Instrument, f32);
+
+/// 主旋律の芯の系統と音量 (同じフレーズのソロの RMS を揃える。`uplifting_families_level`)。重複は重み
+pub const LEADS: &[Tone] = &[
+    (lead_saw, 0.2),
+    (lead_trance, 0.175),
+    (lead_anthem, 0.217),
+    (lead_anthem, 0.217),
+    (lead_legato, 0.2),
+    (lead_pluck, 0.233),
+    (lead_gate, 0.214),
+];
+
+/// 主旋律の残響 (ホール) の送りの倍率。芯は乾き気味に (輪郭を残響に埋めない)
+const LEAD_HALL: f32 = 0.6;
+/// 残響を浅くして減った分の主旋律の音量の戻し (+1 dB)
+const LEAD_DRY: f32 = 1.12;
+
+/// 主旋律の芯を曲ごとに選ぶ (専用の乱数 `uplift-lead`。ほかの選択は変わらない)。チェーンは今までのもの (残響だけ浅く)
+fn lead_family(b: &mut Builder, p: &Plan) {
+    let (f, vol) = *Rng::new(p.seed, "uplift-lead").pick(LEADS);
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead") else {
+        return;
+    };
+    (t.inst, t.volume) = (f(), vol * LEAD_DRY);
+    for x in &mut t.fx {
+        if let FxSpec::Reverb(r) = x {
+            r.mix = (r.mix * LEAD_HALL * 100.0).round() / 100.0;
+        }
+    }
+}
+
+fn bass_off() -> Instrument {
+    synth(Some(Preset::UpliftOffBass), |s| vel(s, 0.6))
+}
+fn bass_reese() -> Instrument {
+    synth(Some(Preset::UpliftReeseRoll), |s| vel(s, 0.6))
+}
+fn bass_pluck() -> Instrument {
+    synth(Some(Preset::UpliftPluckBass), |s| vel(s, 0.8))
+}
+fn bass_psy() -> Instrument {
+    synth(Some(Preset::PsyBass), |_| {})
+}
+
+/// ベースの系統と音量 (None = 今までの選択 (ほぼローリング) のまま)。重複は重み
+pub const BASSES: &[Option<Tone>] = &[
+    None,
+    None,
+    Some((bass_off, 0.243)),
+    Some((bass_reese, 0.249)),
+    Some((bass_pluck, 0.508)),
+    Some((bass_psy, 0.27 * crate::compose::sound::PSY_ROLL_GAIN)),
+];
+
+/// ベースの音源を曲ごとに選ぶ (専用の乱数 `uplift-bass`)。アシッドのパターンの曲は acid のまま。チェーンは今までのもの
+fn bass_family(b: &mut Builder, p: &Plan) {
+    let Some((f, vol)) = *Rng::new(p.seed, "uplift-bass").pick(BASSES) else {
+        return;
+    };
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "bass") else {
+        return;
+    };
+    if matches!(&t.inst, Instrument::Synth(s) if s.preset == Some(Preset::Acid)) {
+        return;
+    }
+    (t.inst, t.volume) = (f(), vol);
+}
+
+// 主旋律の層 (lead_layers の表。芯は上の系統): 広がり (全曲)・1 オクターブ上 (2 回目以降のドロップ)・空気 (2 オクターブ上の
+// ハイパス)・アタック (プラック / クリック)
+
+fn layer_wide() -> Instrument {
+    synth(Some(Preset::Supersaw), |s| {
+        (s.unison, s.detune, s.detune_shape, s.spread) = (11, 0.32, 1.6, 1.0);
+        (s.uni_mix, s.uni_taper, s.voices) = (0.55, 1.0, 4);
+        adsr(s, 0.01, 0.3, 0.8, 0.2);
+        s.filter.cutoff = 7000.0;
+    })
+}
+fn layer_oct() -> Instrument {
+    synth(Some(Preset::Supersaw), |s| {
+        (s.unison, s.detune, s.uni_taper, s.voices) = (5, 0.2, 1.0, 4);
+        adsr(s, 0.005, 0.25, 0.8, 0.18);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 9000.0);
+    })
+}
+fn layer_air() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.unison, s.detune, s.spread, s.voices) = (Wave::Saw, 3, 0.25, 1.0, 4);
+        adsr(s, 0.005, 0.25, 0.8, 0.18);
+        (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Hp, 7000.0, 0.1);
+    })
+}
+fn layer_pluck() -> Instrument {
+    synth(Some(Preset::TrancePluck), |s| s.voices = 4)
+}
+/// 短い FM の打撃 (変調の深さを 20 ms で落とし、音量も 40 ms で消す)
+fn layer_click() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.fm_ratio, s.fm_index, s.voices) = (Wave::Fm, 3.0, 0.0, 4);
+        adsr(s, 0.001, 0.04, 0.0, 0.03);
+        s.env2 = EnvParams {
+            attack: 0.001,
+            decay: 0.02,
+            sustain: 0.0,
+            release: 0.02,
+        };
+        s.mods.push(ModRoute {
+            src: ModSrc::Env2,
+            dst: ModDst::Fm,
+            depth: 5.0,
+        });
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 6000.0);
+    })
+}
+
+static WIDE: Layer = Layer {
+    track: "lead_wide",
+    oct: 0,
+    db: -3.0,
+    gain: 1.07,
+    inst: layer_wide,
+    later: false,
+};
+static OCT: Layer = Layer {
+    track: "lead_oct",
+    oct: 1,
+    db: -5.0,
+    gain: 1.0,
+    inst: layer_oct,
+    later: true,
+};
+static AIR: Layer = Layer {
+    track: "lead_air",
+    oct: 2,
+    db: -12.0,
+    gain: 2.45,
+    inst: layer_air,
+    later: false,
+};
+static PLUCK: Layer = Layer {
+    track: "lead_pluck",
+    oct: 1,
+    db: -6.0,
+    gain: 1.23,
+    inst: layer_pluck,
+    later: false,
+};
+static CLICK: Layer = Layer {
+    track: "lead_click",
+    oct: 0,
+    db: -8.0,
+    gain: 1.66,
+    inst: layer_click,
+    later: false,
+};
+
+fn never(_: &str, _: &[&Layer], _: Option<&Layer>) -> bool {
+    false
+}
+
+/// uplifting の主旋律の層。広がりの層 (大きなスーパーソー) は全曲で重ねる
+pub static UPLIFT: Table = Table {
+    cores: &[],
+    bodies: &[
+        &[&WIDE, &AIR],
+        &[&WIDE, &OCT, &AIR],
+        &[&WIDE, &OCT, &AIR],
+        &[&WIDE],
+        &[&WIDE, &OCT],
+    ],
+    attacks: &[None, Some(&PLUCK), Some(&PLUCK), Some(&CLICK)],
+    base: 0.0,
+    bad: never,
+};

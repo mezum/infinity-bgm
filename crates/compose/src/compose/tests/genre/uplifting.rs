@@ -484,3 +484,60 @@ fn uplifting_source() {
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {sums:?}");
 }
+
+/// リード・ベースの系統 (docs/genres/uplifting.md 15 章): 系統ごとの音量で同じフレーズのソロの RMS が今までの音 (リードは
+/// supersaw、ベースは trance_rolling_bass) と ±1.5 dB 以内 (曲ごとに系統が替わっても大きさが揃う)。NaN なし・peak 0.9 未満
+#[test]
+fn uplifting_families_level() {
+    use crate::compose::genre::uplifting::{BASSES, LEADS};
+    use crate::compose::sound::{adsr, synth};
+    use crate::score::Instrument;
+    use crate::synth::{ModDst, ModRoute, ModSrc, Preset};
+    let vel = |s: &mut crate::synth::SynthParams, d: f32| {
+        s.mods.push(ModRoute {
+            src: ModSrc::Velocity,
+            dst: ModDst::Cutoff,
+            depth: d,
+        })
+    };
+    let solo = |inst: Instrument, vol: f32, notes: &str| {
+        let mut x = one_score("{type: synth}", notes, 3);
+        (x.tracks[0].inst, x.tracks[0].volume) = (inst, vol);
+        crate::render(&x).unwrap().pcm
+    };
+    let bass_notes = ". 1,,:16 1,, 1,, . 1,, 1,, 1,, . 1,, 1,, 1,, . 1,, 1,, 1,, | . 1,, 1,, 1,, . 1,, 1,, 1,, . 1,, 1,, 1,, . 1,, 1,, 1,, | .:1";
+    let old_lead = synth(Some(Preset::Supersaw), |s| {
+        adsr(s, 0.005, 0.4, 0.75, 0.3);
+        (s.voices, s.filter.cutoff, s.detune_shape) = (4, 6750.0, 1.45);
+        vel(s, 0.5);
+    });
+    let old_bass = synth(Some(Preset::TranceRollingBass), |s| {
+        adsr(s, 0.002, 0.14, 0.4, 0.03);
+        vel(s, 0.8);
+    });
+    let cases: Vec<(Instrument, f32, Instrument, f32, &str)> = LEADS
+        .iter()
+        .map(|&(f, v)| (f(), v, old_lead.clone(), 0.2, LEAD_PHRASE))
+        .chain(
+            BASSES
+                .iter()
+                .flatten()
+                .map(|&(f, v)| (f(), v, old_bass.clone(), 0.27, bass_notes)),
+        )
+        .collect();
+    let mut bad = vec![];
+    for (inst, v, base, bv, notes) in cases {
+        let name = match &inst {
+            Instrument::Synth(s) => format!("{:?}", s.preset),
+            _ => unreachable!(),
+        };
+        let x = solo(inst, v, notes);
+        let d = rms_db(&x) - rms_db(&solo(base, bv, notes));
+        let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        println!("{name}: {d:+.2} dB / peak {peak:.2}");
+        if d.abs() > 1.5 || peak >= 0.9 || !x.iter().all(|v| v.is_finite()) {
+            bad.push(format!("{name}: {d:+.1} dB / peak {peak:.2}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

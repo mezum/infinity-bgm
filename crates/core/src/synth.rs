@@ -150,6 +150,14 @@ pub enum Preset {
     TrancePluck,
     TranceGate,
     TranceLead,
+    /// uplifting トランスのリード・ベースの系統 (docs/genres/uplifting.md 15 章)
+    UpliftAnthem,
+    UpliftLegato,
+    UpliftPluckLead,
+    UpliftGateLead,
+    UpliftOffBass,
+    UpliftReeseRoll,
+    UpliftPluckBass,
     BigroomLead,
     BigroomPluck,
     BigroomGrowl,
@@ -891,6 +899,74 @@ impl Preset {
                 (f.mode, f.cutoff, f.reso, f.env, f.decay) =
                     (FilterMode::Lp, 4800.0, 0.15, 0.8, 0.4);
                 vib(&mut s, 5.0, 0.35, 0.12);
+            }
+            // --- uplifting トランスの系統 ---
+            Preset::UpliftAnthem => {
+                // アンセムのスーパーソー: saw × 11・片側 28 セント、並びを中央に寄せ (1.65 乗)、外側ほど小さく (両端 0.55)。
+                // 10 kHz の 24 dB/oct で上を整える
+                (s.unison, s.detune, s.detune_shape, s.spread) = (11, 0.28, 1.65, 1.0);
+                (s.uni_mix, s.uni_taper) = (0.55, 1.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.005, 0.25, 0.8, 0.18);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp24, 10000.0, 0.1, 0.5, 0.3);
+            }
+            Preset::UpliftLegato => {
+                // 歌うレガートのリード: saw × 7・片側 18 セントのモノ、70 ms のグライド、遅れて掛かるビブラート
+                (s.unison, s.detune, s.detune_shape, s.spread) = (7, 0.18, 1.5, 0.8);
+                (s.uni_mix, s.uni_taper) = (0.7, 1.0);
+                (s.voices, s.glide) = (1, 0.07);
+                (s.attack, s.decay, s.sustain, s.release) = (0.015, 0.4, 0.85, 0.22);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 5000.0, 0.15, 0.6, 0.35);
+                vib(&mut s, 5.0, 0.4, 0.1);
+            }
+            Preset::UpliftPluckLead => {
+                // プラックのリード: saw × 7 を狭く + 1 オクターブ上の矩形波を薄く、600 Hz の 24 dB/oct を 3.5 oct の
+                // エンベロープで弾く。フィルタと音量の持続を少し残して、長い音も痩せきらない
+                (s.unison, s.detune, s.spread) = (7, 0.1, 0.7);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.2, 12.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.3, 0.35, 0.08);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay, f.sustain) =
+                    (FilterMode::Lp24, 600.0, 0.25, 3.5, 0.16, 0.3);
+            }
+            Preset::UpliftGateLead => {
+                // 刻むリード: saw × 9 のカットオフを 16 分のステップ型 LFO で 1.2 oct 開閉する (音量は切らない)
+                (s.unison, s.detune, s.detune_shape, s.spread) = (9, 0.22, 1.5, 0.9);
+                (s.uni_mix, s.uni_taper) = (0.6, 1.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.003, 0.3, 0.8, 0.15);
+                (f.mode, f.cutoff, f.reso) = (FilterMode::Lp24, 3500.0, 0.2);
+                s.step = StepParams {
+                    rate: 0.25,
+                    len: 16,
+                    glide: 0.15,
+                    values: vec![
+                        1.0, -0.6, 0.2, -0.6, 1.0, -0.6, 0.2, -1.0, 1.0, -0.6, 0.2, -0.6, 1.0, 0.2,
+                        -0.6, -1.0,
+                    ],
+                };
+                route(&mut s, ModSrc::Step, ModDst::Cutoff, 1.2);
+            }
+            Preset::UpliftOffBass => {
+                // 裏拍のベース: saw × 3 (片側 12 セント、広げない) + サブ、700 Hz を浅いエンベロープで弾く。S 0.4 で 8 分の裏を太く
+                (s.unison, s.detune, s.spread, s.sub) = (3, 0.12, 0.0, 0.4);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (1, 0.005, 0.18, 0.4, 0.08);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 700.0, 0.2, 1.5, 0.15);
+            }
+            Preset::UpliftReeseRoll => {
+                // うなるローリング: saw × 4 (片側 22 セント、広げない) + サブ、500 Hz の 24 dB/oct を 8 拍の LFO でゆっくり動かす
+                (s.unison, s.detune, s.spread, s.sub) = (4, 0.22, 0.0, 0.45);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (1, 0.002, 0.14, 0.45, 0.04);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp24, 500.0, 0.2, 1.5, 0.12);
+                (f.lfo_depth, f.lfo_period) = (0.5, 8.0);
+            }
+            Preset::UpliftPluckBass => {
+                // プラックのベース: saw + 6 セント上の矩形波 + サブ、500 Hz を 2 oct のエンベロープで弾く短い音 (S 0.1)
+                (s.osc2, s.osc2_level, s.osc2_pitch, s.sub) = (Wave::Square, 0.6, 0.06, 0.4);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (1, 0.001, 0.13, 0.1, 0.04);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                    (FilterMode::Lp, 500.0, 0.3, 2.0, 0.11);
             }
             // --- big room ---
             Preset::BigroomLead => {
