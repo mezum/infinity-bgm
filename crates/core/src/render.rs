@@ -774,7 +774,16 @@ impl Renderer {
         }
         // チェーンの遅れ (オーバーサンプリングの段) を揃える: 遅れの少ないトラックの寄与を最大に合わせて遅らせる
         let lat = |fx: &[FxSpec]| fx.iter().map(FxSpec::latency).sum::<usize>();
-        let lats: Vec<usize> = score.tracks.iter().map(|t| lat(&t.fx)).collect();
+        // 音源の遅れ: `oversample` のシンセは内側の 4 倍のレートから落とす分
+        let inst_lat = |i: &crate::score::Instrument| match i {
+            crate::score::Instrument::Synth(p) if p.oversample => ibgm_dsp::os::DOWN4_DELAY,
+            _ => 0,
+        };
+        let lats: Vec<usize> = score
+            .tracks
+            .iter()
+            .map(|t| lat(&t.fx) + inst_lat(&t.inst))
+            .collect();
         let lmax = lats.iter().copied().max().unwrap_or(0);
         for (t, l) in tracks.iter_mut().zip(&lats) {
             (t.gl, t.gr) = balance(t.volume, t.pan);
@@ -1675,23 +1684,24 @@ mod tests {
         assert!(peak <= ceiling && peak > ceiling * 0.9, "{peak}");
     }
 
-    /// チェーンの遅れ (`oversample` の段・マスターの先読み) は描画で揃える: 自分・別のトラックの oversample、
-    /// 先読みのどれを使っても、拍の頭の立ち上がりの位置は使わない譜面と同じ (±1 サンプル)。長さも同じ
+    /// チェーンの遅れ (`oversample` の段・シンセの `oversample`・マスターの先読み) は描画で揃える: 自分・別のトラックの
+    /// oversample、先読みのどれを使っても、拍の頭の立ち上がりの位置は使わない譜面と同じ (±1 サンプル)。長さも同じ
     #[test]
     fn latency_keeps_beats_in_place() {
-        let score = |fx: &str, kick_fx: &str, la: bool| {
+        let score_with = |fx: &str, kick_fx: &str, la: bool, inst: &str| {
             let mut s = Score::from_yaml(&format!(
                 "title: t\ngenre: pianohouse\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
                  key: [{{ at: 1, root: C, scale: major }}]\n\
                  clips: {{ n: {{ notes: \"1:8 . 1 . 1 . 1 .\" }}, k: {{ notes: x x x x }} }}\n\
                  tracks:\n\
                  - {{ name: kick, inst: {{ type: drum }}, volume: 0, fx: [{kick_fx}], clips: [{{ clip: k, at: 1, loop: 2 }}] }}\n\
-                 - {{ name: a, inst: {{ type: synth, attack: 0.001 }}, volume: 0.3, fx: [{fx}], clips: [{{ clip: n, at: 1, loop: 2 }}] }}\n"
+                 - {{ name: a, inst: {{ type: synth, attack: 0.001{inst} }}, volume: 0.3, fx: [{fx}], clips: [{{ clip: n, at: 1, loop: 2 }}] }}\n"
             ))
             .unwrap();
             s.master.lookahead = la;
             s
         };
+        let score = |fx: &str, kick_fx: &str, la: bool| score_with(fx, kick_fx, la, "");
         // 拍ごとの立ち上がり (拍の 10 ms 前から探し、最大の 5 % を越えた所)
         let onsets = |s: &Score| {
             let pcm = render(s).unwrap().pcm;
@@ -1726,6 +1736,13 @@ mod tests {
             assert_eq!(n, len);
             let ok = on.iter().zip(&base).all(|(a, b)| a.abs_diff(*b) <= 1);
             assert!(ok, "{fx} / {kick_fx} / {la}: {on:?} {base:?}");
+        }
+        // シンセの oversample (単独・歪みの oversample と重ねる)
+        for fx in [drive, os] {
+            let (on, n) = onsets(&score_with(fx, "", false, ", oversample: true"));
+            assert_eq!(n, len);
+            let ok = on.iter().zip(&base).all(|(a, b)| a.abs_diff(*b) <= 1);
+            assert!(ok, "synth oversample / {fx}: {on:?} {base:?}");
         }
     }
 
