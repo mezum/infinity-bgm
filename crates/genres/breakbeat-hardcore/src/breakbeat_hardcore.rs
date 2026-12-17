@@ -295,7 +295,9 @@ const FORMS: &[FormTemplate] = &[
                 name: "ブレイク・セクション",
                 bars: &[(16, 0.7), (8, 0.3)],
                 energy: (2, 2),
-                gap: 0.4,
+                // ドロップ前の無音はビルド・ヴァースの後だけ (静かなブレイクの後の無音は残響に埋もれて間にならない。
+                // 共通の gap_keeps_tail_and_fills。docs/genres/breakbeat-hardcore.md 12 章)
+                gap: 0.0,
                 ..S
             },
             FormSec {

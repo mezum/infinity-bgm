@@ -1255,7 +1255,9 @@ const FORMS: &[FormTemplate] = &[
                 name: "ショート・ブレイク",
                 bars: &[(8, 0.7), (16, 0.3)],
                 energy: (2, 3),
-                gap: 0.3,
+                // ドロップ前の無音はビルドの後だけ (以前の文法と同じ。静かなブレイクの後の無音は残響に埋もれて間にならない。
+                // 共通の gap_keeps_tail_and_fills。docs/genres/hard-techno.md 14 章)
+                gap: 0.0,
                 ..S
             },
             FormSec {
@@ -1273,6 +1275,8 @@ const FORMS: &[FormTemplate] = &[
                 energy: (3, 3),
                 plays: Some(&[Bass, Hat, Clap, Chords, Lead, Arp, Fx]),
                 gap: 0.3,
+                // 無音は 2 拍 (キックの無い上モノの残響が 1 拍では消えず間にならない。共通の gap_keeps_tail_and_fills)
+                gap_beats: &[(2, 1.0)],
                 ..S
             },
             FormSec {
@@ -1316,7 +1320,8 @@ const FORMS: &[FormTemplate] = &[
                 name: "テクスチャ・ブレイク",
                 bars: &[(8, 0.7), (16, 0.3)],
                 energy: (2, 2),
-                gap: 0.3,
+                // ドロップ前の無音はビルドの後だけ (ショート・ブレイクと同じ)
+                gap: 0.0,
                 ..S
             },
             FormSec {
