@@ -9,7 +9,7 @@
 //! トラックは `SEG` (8192 フレーム) の区間ごとに、サイドチェインの段ごとに並列に描ける ([`Renderer::set_threads`]。
 //! docs/plugins.md 4.1.31)。スレッド数で PCM は変わらない。
 
-use crate::fx::{BandLimit, Fx, FxSpec, Limiter, ScBuf};
+use crate::fx::{BandLimit, Fx, FxSpec, Limiter, LookaheadLimiter, ScBuf};
 use crate::score::{
     Curve, KeyChange, Placement, Pos, ResolvedChord, Root, Scale, Score, SectionKind, Token,
     Transform, degree_to_midi,
@@ -577,6 +577,8 @@ pub struct Renderer {
     /// リミッタの前の帯域制限 (20 Hz〜20 kHz。譜面に依らず常に)
     band: BandLimit,
     limiter: Limiter,
+    /// マスターの `lookahead: true` のとき、`limiter` の代わりに掛ける
+    lookahead: Option<LookaheadLimiter>,
     /// 渡し終えたフレーム数
     pos: u64,
     sr: f32,
@@ -830,6 +832,7 @@ impl Renderer {
             ceiling: 10f32.powf(score.master.ceiling.min(0.0) / 20.0),
             band: BandLimit::new(sr),
             limiter: Limiter::new(sr),
+            lookahead: score.master.lookahead.then(|| LookaheadLimiter::new(sr)),
             pos: 0,
             sr,
             buf: vec![0.0; 2 * SEG],
@@ -1043,7 +1046,10 @@ impl Renderer {
                 self.master_gain += (vol[i / CTRL] - self.master_gain) * 0.004;
                 let (mut l, mut r) = (ml[i] * self.master_gain, mr[i] * self.master_gain);
                 self.band.process(&mut l, &mut r);
-                self.limiter.process(&mut l, &mut r, self.ceiling);
+                match &mut self.lookahead {
+                    Some(la) => la.process(&mut l, &mut r, self.ceiling),
+                    None => self.limiter.process(&mut l, &mut r, self.ceiling),
+                }
                 self.buf[(b0 + i) * 2] = l;
                 self.buf[(b0 + i) * 2 + 1] = r;
             }
@@ -1613,6 +1619,35 @@ mod tests {
         let yaml = os.to_yaml().unwrap();
         assert!(yaml.contains("oversample: true"), "{yaml}");
         assert_eq!(Score::from_yaml(&yaml).unwrap(), os);
+    }
+
+    /// マスターの `lookahead: true`: 書き出しに残る。天井より下の音は遅れの分ずれるだけ、大きい音も天井以下
+    #[test]
+    fn lookahead_limiter_from_score() {
+        let with = |s: &Score| {
+            let mut s = s.clone();
+            s.master.lookahead = true;
+            s
+        };
+        let mut quiet = one_track("{ type: synth, osc: sine }", "");
+        quiet.tracks[1].volume = 0.5;
+        let s = with(&quiet);
+        let yaml = s.to_yaml().unwrap();
+        assert!(yaml.contains("lookahead: true"), "{yaml}");
+        assert!(!quiet.to_yaml().unwrap().contains("lookahead"));
+        assert_eq!(Score::from_yaml(&yaml).unwrap(), s);
+        let (a, b) = (first_beat(&quiet), first_beat(&s));
+        let d = LookaheadLimiter::new(48_000.0).delay();
+        assert!(b[..d].iter().all(|v| *v == 0.0));
+        assert_eq!(a[..a.len() - d], b[d..]);
+        let ceiling = 10f32.powf(-1.0 / 20.0);
+        let loud = with(&one_track(
+            "{ type: synth, osc: saw }",
+            "{ type: drive, amount: 4 }",
+        ));
+        let b = first_beat(&loud);
+        let peak = b.iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!(peak <= ceiling && peak > ceiling * 0.9, "{peak}");
     }
 
     /// 音源プラグイン fm4: 譜面から鳴る、往復が安定、オートメーションが届く、`type:` が先頭でなくても読める

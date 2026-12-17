@@ -564,6 +564,9 @@ pub struct Master {
     pub volume: f32,
     /// リミッタの上限 (dBFS)
     pub ceiling: f32,
+    /// true でリミッタを先読み 5 ms・トゥルーピーク (4 倍) のものにする (出力は 5.6 ms 遅れる)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lookahead: bool,
     #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "flow_items")]
     pub fx: Vec<FxSpec>,
     /// env clip の配置のみ (param: volume / fx.* )
@@ -576,6 +579,7 @@ impl Default for Master {
         Master {
             volume: 1.0,
             ceiling: -1.0,
+            lookahead: false,
             fx: vec![],
             clips: vec![],
         }

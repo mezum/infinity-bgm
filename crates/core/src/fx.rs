@@ -6,11 +6,13 @@
 
 use crate::render::Ctx;
 use crate::synth::{FilterMode, LfoWave};
+use ibgm_dsp::os::{UP4_DELAY, Up4};
 use ibgm_sdk::{
     BlockEvent, Effect, EffectKind, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Source, Value,
 };
 use serde::de::{self, IntoDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::VecDeque;
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::LazyLock;
@@ -922,6 +924,74 @@ impl Limiter {
     }
 }
 
+/// 先読みリミッタ (マスターの `lookahead: true`)。4 倍に補間したトゥルーピークから要るゲインを求め、先読み 5 ms の窓の
+/// 最小を取り、リリース (100 ms) を掛けてから同じ 5 ms の移動平均で滑らかにして、その分だけ遅らせた音に掛ける。
+/// 移動平均の窓は全部がピークの要るゲイン以下なので、ピークの時刻のゲインは必ず足りる (潰す前に下げ始める)。
+/// 出力は `delay()` サンプル遅れる (48 kHz で 271 サンプル = 5.6 ms)。最後に標本値を ceiling で切る (保険)
+pub struct LookaheadLimiter {
+    up: [Up4; 2],
+    /// 遅らせる音の輪
+    delay: Vec<[f32; 2]>,
+    at: usize,
+    /// 先読みの窓の中の要るゲインの最小 (番号と値の単調な列)
+    mins: VecDeque<(u64, f32)>,
+    /// リリースを掛けたゲインの移動平均の窓 (輪) と和
+    hold: Vec<f32>,
+    sum: f64,
+    gain: f32,
+    rel: f32,
+    n: u64,
+}
+
+impl LookaheadLimiter {
+    pub fn new(sr: f32) -> LookaheadLimiter {
+        let w = (0.005 * sr).round() as usize;
+        LookaheadLimiter {
+            up: Default::default(),
+            delay: vec![[0.0; 2]; UP4_DELAY + w - 1],
+            at: 0,
+            mins: VecDeque::new(),
+            hold: vec![1.0; w],
+            sum: w as f64,
+            gain: 1.0,
+            rel: 1.0 - (-1.0 / (0.1 * sr)).exp(),
+            n: 0,
+        }
+    }
+
+    /// 出力の遅れ (サンプル数)
+    pub fn delay(&self) -> usize {
+        self.delay.len()
+    }
+
+    #[inline]
+    pub fn process(&mut self, l: &mut f32, r: &mut f32, ceiling: f32) {
+        let up = [self.up[0].push(*l), self.up[1].push(*r)];
+        let peak = up.iter().flatten().fold(0f32, |m, v| m.max(v.abs()));
+        // 補間の丸めとゲインの揺れで天井をわずかに超えないよう、0.01 dB 下を狙う
+        let target = ceiling * 0.999;
+        let need = if peak > target { target / peak } else { 1.0 };
+        let w = self.hold.len();
+        while self.mins.back().is_some_and(|b| b.1 >= need) {
+            self.mins.pop_back();
+        }
+        self.mins.push_back((self.n, need));
+        while self.mins[0].0 + (w as u64) <= self.n {
+            self.mins.pop_front();
+        }
+        self.gain = self.mins[0].1.min(self.gain + (1.0 - self.gain) * self.rel);
+        let i = (self.n % w as u64) as usize;
+        self.sum += (self.gain - self.hold[i]) as f64;
+        self.hold[i] = self.gain;
+        self.n += 1;
+        let g = ((self.sum / w as f64) as f32).min(1.0);
+        let [dl, dr] = std::mem::replace(&mut self.delay[self.at], [*l, *r]);
+        self.at = (self.at + 1) % self.delay.len();
+        *l = (dl * g).clamp(-ceiling, ceiling);
+        *r = (dr * g).clamp(-ceiling, ceiling);
+    }
+}
+
 /// 組み込みのエフェクト 17 種のネイティブの定義 (plugins-src/builtin/ の各クレート。WASM と比べるテスト用。並びは `BUILTIN` と同じ)
 #[cfg(test)]
 pub(crate) const NATIVE: &[&dyn EffectKind] = &[
@@ -1440,5 +1510,103 @@ mod tests {
         // 1 つめのノートは右、2 つめは左
         assert!(l[20_000] < 0.01 && r[20_000] > 0.99);
         assert!(l[40_000] > 0.99 && r[40_000] < 0.01);
+    }
+
+    /// 先読みリミッタに l・r を通す (出力は遅れの分を詰めて、入力と同じ時刻に揃える)
+    fn limit(l: &[f32], r: &[f32], ceiling: f32) -> (Vec<f32>, Vec<f32>) {
+        let mut lim = LookaheadLimiter::new(SR);
+        let d = lim.delay();
+        let (mut ol, mut or) = (vec![], vec![]);
+        for i in 0..l.len() + d {
+            let (mut a, mut b) = (
+                l.get(i).copied().unwrap_or(0.0),
+                r.get(i).copied().unwrap_or(0.0),
+            );
+            lim.process(&mut a, &mut b, ceiling);
+            if i >= d {
+                ol.push(a);
+                or.push(b);
+            }
+        }
+        (ol, or)
+    }
+
+    /// 4 倍に補間したトゥルーピーク
+    fn true_peak(x: &[f32]) -> f32 {
+        let mut up = Up4::default();
+        x.iter()
+            .chain(&[0.0; 64])
+            .flat_map(|v| up.push(*v))
+            .fold(0.0, |m, v| m.max(v.abs()))
+    }
+
+    /// 1 秒 (整数 Hz) の x のうち f Hz の正弦に乗らない成分の割合 (dB)
+    fn residual_db(x: &[f32], f: f32) -> f32 {
+        let (mut c, mut s, mut e) = (0.0f64, 0.0f64, 0.0f64);
+        for (i, v) in x.iter().enumerate() {
+            let ph = (TAU * f * i as f32 / SR) as f64;
+            c += *v as f64 * ph.cos();
+            s += *v as f64 * ph.sin();
+            e += (*v as f64).powi(2);
+        }
+        let fund = 2.0 * (c * c + s * s) / x.len() as f64;
+        (10.0 * ((e - fund).max(1e-30) / e).log10()) as f32
+    }
+
+    /// 標本の間に山がある音 (12 kHz を 45° ずらす) と急な大音量でも、トゥルーピークが天井を超えない
+    #[test]
+    fn lookahead_limiter_holds_true_peak() {
+        let ceiling = 10f32.powf(-1.0 / 20.0);
+        let mut s = 9u32;
+        let x: Vec<f32> = (0..96_000)
+            .map(|i| {
+                let t = i as f32 / SR;
+                let isp = 1.6 * (TAU * 12_000.0 * t + TAU / 8.0).sin();
+                let burst = if (i / 4800) % 3 == 1 { 4.0 } else { 0.3 };
+                let jump = if (i / 2400) % 2 == 1 { 10.0 } else { 0.01 };
+                match i / 32_000 {
+                    0 => isp,
+                    1 => burst * rand(&mut s),
+                    _ => jump * (TAU * 9_000.0 * t + TAU / 8.0).sin(),
+                }
+            })
+            .collect();
+        // 入力の標本値は 1.6 × 0.707 ≒ 1.13 でも、山は 1.6
+        assert!(true_peak(&x[..32_000]) > 1.55);
+        let (l, r) = limit(&x, &x, ceiling);
+        for k in 0..3 {
+            let tp = true_peak(&l[k * 32_000..(k + 1) * 32_000]);
+            println!(
+                "区間 {k}: トゥルーピーク {:.4} dBTP (天井 -1)",
+                20.0 * tp.log10()
+            );
+            assert!(tp <= ceiling, "{k}: {tp}");
+        }
+        assert_eq!(l, r);
+    }
+
+    /// ゆっくりした音は歪ませない: 天井より下はそのまま (遅れるだけ)、天井の 2 倍の 1 kHz・100 Hz も
+    /// 一定のゲインで下げるだけ (正弦に乗らない成分が -60 dB 未満)
+    #[test]
+    fn lookahead_limiter_keeps_slow_signals_clean() {
+        let ceiling = 10f32.powf(-1.0 / 20.0);
+        let sine = |f: f32, a: f32| -> Vec<f32> {
+            (0..96_000)
+                .map(|i| a * (TAU * f * i as f32 / SR).sin())
+                .collect()
+        };
+        let quiet = sine(440.0, 0.5);
+        assert_eq!(limit(&quiet, &quiet, ceiling).0, quiet);
+        for f in [1000.0, 100.0] {
+            let x = sine(f, 2.0 * ceiling);
+            let (y, _) = limit(&x, &x, ceiling);
+            let res = residual_db(&y[48_000..], f);
+            let peak = y[48_000..].iter().fold(0f32, |m, v| m.max(v.abs()));
+            println!(
+                "{f} Hz: 正弦に乗らない成分 {res:.1} dB、ピーク {:.2} dBFS",
+                20.0 * peak.log10()
+            );
+            assert!(res < -60.0 && peak > ceiling * 0.97, "{f} Hz: {res} {peak}");
+        }
     }
 }
