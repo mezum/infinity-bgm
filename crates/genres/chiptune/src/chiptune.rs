@@ -289,7 +289,8 @@ const S: FormSec = FormSec::DEFAULT;
 
 /// 構成の雛形 (構成の回答 5 回目「5. Chiptune」の表のとおり)。チップチューンの Part (主題 A・主題 B・ブリッジ) で書く:
 /// 2 回目以降の主題が山 (1 オクターブ上・16 分のハット・アルペジオ・クラッシュ。以前の実装)。32 小節の主題は 16 + 16。
-/// 最後の主題 A の頭で上げる転調は以前のまま (`Lift::Last`)。最後の主題 A の前の無音は以前の `FormDef::gap` (0.12)
+/// 最後の主題 A の頭で上げる転調は以前のまま (`Lift::Last`)。最後の主題 (型 1 の 2 周目の主題 B) の前の無音は以前の `FormDef::gap` (0.12)。
+/// 型 2 の最後の主題はラストサビ (主題 A) で、転調の直前は無音にしないので置かない
 const FORMS: &[FormTemplate] = &[
     // 型 1: ゲーム BGM ループ型 (約 75 %)
     FormTemplate {
@@ -322,12 +323,12 @@ const FORMS: &[FormTemplate] = &[
                 name: "ブリッジ (上昇)",
                 bars: &[(8, 0.7), (16, 0.3)],
                 energy: (3, 4),
-                gap: 0.12,
                 ..S
             },
             FormSec {
                 part: Part::ThemeA,
                 name: "主題 A (2 周目・強化)",
+                gap: 0.12,
                 bars: &[(16, 0.8), (32, 0.2)],
                 energy: (5, 5),
                 ..S
@@ -391,7 +392,6 @@ const FORMS: &[FormTemplate] = &[
                 bars: &[(16, 0.7), (8, 0.3)],
                 energy: (3, 4),
                 plays: Some(&[Bass, Arp, Lead, Fx]),
-                gap: 0.12,
                 ..S
             },
             FormSec {

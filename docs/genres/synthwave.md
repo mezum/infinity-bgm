@@ -330,3 +330,4 @@
 
 - `synthwave_spec`: 器楽型の割合 2.5〜5.5 割 → 雛形の宣言 (`Trick::Variant` の型の重み) ±0.15。
 - `synthwave_shape`: セクションの長さは 8 の倍数 → 宣言に 4 小節の行があれば 4 の倍数 (`tpl_four`)。
+- `gap_keeps_tail_and_fills` (描画): 雛形のジャンルは無音を宣言する行のあるものだけ見る (synthwave の表は無音のストップが無い)。

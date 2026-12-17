@@ -748,6 +748,7 @@ deep-house・tech-house・french-house・nu-disco・acid-house の「最後で�
   別の乱数で引かず、構成の後に雛形で決める。
 - 上げる転調を、雛形の 1 行を分けたセクション (32 小節の主題 A) では行の頭へ寄せる (ダンス系のダブルドロップと同じ扱い)。
 - セットアップの断片 (`SetupDef::pad`) をチップの系統では後半 4 小節の矩形波のアルペジオに (以前はチップでは何もしなかった)。
+- チップの系統の無音の行は、次が主題 A・B のどちらでもよい (以前の文法の「最後の主題の前」。`form::gap_into`)。
 
 ### 16.2 書き換えた検査 (理由)
 
@@ -762,6 +763,9 @@ deep-house・tech-house・french-house・nu-disco・acid-house の「最後で�
 | `eurobeat_underpin` | シンセリフの和音の打の下限 0.25 → 0.24 | 200 曲の分布は雛形の前後で同じ (下端 0.199 / 0.194)。見る 25 曲の 1 曲が 0.251 → 0.248 |
 | `synthwave_spec` | 器楽型の割合 2.5〜5.5 割 → 宣言の重み ±0.15 | 表の 65 % (以前の 4 割を上書き) |
 | `synthwave_shape` | セクションの長さは宣言に 4 小節の行があれば 4 の倍数 | 器楽型のビルド 4 小節 |
+| `gap_keeps_tail_and_fills` (描画) | 雛形のジャンルは無音を宣言する行のあるものだけ | synthwave の表は無音のストップが無い |
+| `stereo_width_and_mono` (描画) | eurobeat の S/M の下限 -10.5 → 仮に -11.0 dB (いま -10.53) | 落ちサビ (左に振った鍵盤とパッドだけ) が無くなった。質問 |
+| `bell_highs` (描画) | eurobeat の鍵盤を外す | 鍵盤は落ちサビのピアノだけで、鳴らなくなった |
 
 中身で直したもの: chiptune の `mood_limits` (彩りの和音の密度。曲が短くなった分) は `hook_colors` 0.6 → 0.5、`mood_levels_keep_limits` (リディアの
 16 小節のブリッジの減三和音) は `build_no_dim`。

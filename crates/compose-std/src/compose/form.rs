@@ -1171,6 +1171,16 @@ fn peak_part(g: &GenreDef) -> Part {
     }
 }
 
+/// ギャップを置ける行の次の Part。チップチューンは主題 A・B (以前の文法は最後の主題の前。最後の主題 A は転調で、
+/// その前のギャップは消える)、ほかはドロップ
+fn gap_into(g: &GenreDef, p: Part) -> bool {
+    if g.family == Family::Chip {
+        matches!(p, ThemeA | ThemeB)
+    } else {
+        p == Drop
+    }
+}
+
 /// 行を分けるセクションの単位 (小節)。山 (ドロップ・主題) は 16 (今の編曲の山の単位)、ユーロビートのリフ・A / B メロは
 /// 8 (旋律の素材が 8 小節で、以前の文法も 8 小節を続けて並べていた)。None は分けない
 fn row_unit(p: Part) -> Option<u32> {
@@ -1211,7 +1221,7 @@ pub fn from_templates(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> Template
         let mut f = vec![((Setup, 8, Var::Plain), None)];
         for (i, s) in t.secs.iter().enumerate() {
             let bars = *rng.weighted(s.bars);
-            let into_drop = t.secs.get(i + 1).is_some_and(|x| x.part == peak_part(g));
+            let into_drop = t.secs.get(i + 1).is_some_and(|x| gap_into(g, x.part));
             let var = if s.gap > 0.0 && into_drop && rng.chance(s.gap) {
                 Var::Gap(if s.gap_beats.is_empty() {
                     *rng.pick(&[1, 1, 2, 2])
@@ -1326,7 +1336,7 @@ pub fn check_templates(g: &GenreDef) -> Vec<String> {
             if s.half.is_some() && s.bars.iter().any(|x| x.0 < 16) {
                 e.push(format!("{}: half は 16 小節以上の行だけ", at(i)));
             }
-            let into_drop = t.secs.get(i + 1).is_some_and(|x| x.part == peak);
+            let into_drop = t.secs.get(i + 1).is_some_and(|x| gap_into(g, x.part));
             if s.gap > 0.0 && (s.part == Intro || !into_drop) {
                 e.push(format!(
                     "{}: gap は次がドロップのセクションだけ (イントロは不可)",
