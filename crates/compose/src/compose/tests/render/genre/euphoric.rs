@@ -22,7 +22,8 @@ fn euphoric_loudness() {
         println!(
             "seed {seed}: RMS {rms:.2} / peak {peak:.2} dBFS / モノラル化 {mono:.2} dB / NaN {nan}"
         );
-        if !(-17.0..=-14.0).contains(&rms) || peak < -1.3 || mono < -1.5 || nan > 0 {
+        // peak の下限は -1.35: 先読みのリミッタは天井 (-1 dBFS) の 0.3 dB 下を狙うので、山がちょうど -1.3 に揃う曲がある
+        if !(-17.0..=-14.0).contains(&rms) || peak < -1.35 || mono < -1.5 || nan > 0 {
             bad.push(format!(
                 "seed {seed}: RMS {rms:.1} / peak {peak:.1} / モノ {mono:.2} / NaN {nan}"
             ));

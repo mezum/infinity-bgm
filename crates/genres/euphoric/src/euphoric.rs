@@ -1060,6 +1060,8 @@ static LAYERS: Table = Table {
     attacks: &[None, Some(&EU_PLUCK)],
     base: 0.0,
     bad: bad_layers,
+    // 層の大きさはスーパーソーの芯 (音量 0.2) の基準で、どの芯にも同じ大きさで重ねる
+    layer_vol: Some(0.2),
 };
 
 const PATTERNS: &[(&str, &str)] = &[

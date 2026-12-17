@@ -16,9 +16,9 @@ keys b50ba0fa63a23214
 kick ce45a4f6b1f30118
 lead a0514331af1657cc
 lead2 37e053698485e068
-lead_oct 8c14dae385d2ac77
-lead_pluck dd5b07df1a7b137d
-lead_wide db7e7355da48bf82
+lead_oct 25bf035cb428e00e
+lead_pluck d0843e44b706d5a2
+lead_wide 123ac9fb1c871ec7
 ohat 117b4a45831346a6
 orch 3f14eac8c290ed72
 pad b321a935b6bfad5d
