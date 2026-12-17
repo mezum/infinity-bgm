@@ -318,10 +318,14 @@ pub const DEF: GenreDef = GenreDef {
     }),
     peak_tension: 1.0,
     space: Some(&SPACE),
-    // 最後の山の前の短いブレイク (8 小節) は短めの曲だけ (ユーザーの回答 7 通目の 1: 曲が短めのとき。docs/genres/prog-house.md
-    // 13 章)。仕様の目安は 3 分未満だが、この構成では 8 小節にしても 3 分未満の曲が 200 曲で 4 曲 (2 %) しか無いので、8 小節の割合 (≈15 %) を保つ
-    // 3:20 にした (**憶測**の値)
-    short_break: 200.0,
+    // 構成は表の雛形 (構成の回答 2 回目「1. Progressive House」。docs/genres/prog-house.md 14 章)。以前の「山 3 つ」「最後の山の前の
+    // 8 小節のブレイクは短い曲だけ (`short_break`)」は並び・長さなので今回の表で上書き (ユーザーの決定 3)
+    form_templates: FORMS,
+    // 曲頭の 8 小節に薄いパッドを混ぜる (表の注では、淡いパッドやアルペジオのかけらを後ろに入れた方が自然とある)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: false,
+    },
     ..GenreDef::DEFAULT
 };
 
@@ -470,9 +474,17 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
 /// ブレイクの前半かヴァースの間に少しずつ開ける。ブレイク全体にかけるのは憶測。docs/genres/prog-house.md 11 章)
 fn arranged(b: &mut Builder, p: &Plan) {
     for (i, s) in p.secs.iter().enumerate() {
-        if s.part == Part::Break && p.secs.get(i + 1).is_some_and(|x| x.part == Part::Build) {
-            b.put("chords", p.kit.chords, s.at, s.bars);
-            b.sweep("chords", "filter.cutoff", s.at, s.bars, CUT[0], CUT[1]);
+        match p.secs.get(i + 1).map(|x| x.part) {
+            Some(Part::Build) if s.part == Part::Break => {
+                b.put("chords", p.kit.chords, s.at, s.bars);
+                b.sweep("chords", "filter.cutoff", s.at, s.bars, CUT[0], CUT[1]);
+            }
+            // ビルドの無い型 2 のミニ・ブレイク: ヴァースの続きから、ビルドの代わりに開く (表ではフィルタの開け閉めで 1 本の上り坂)
+            Some(Part::Drop) if s.part == Part::Break => {
+                b.put("chords", p.kit.chords, s.at, s.bars);
+                b.sweep("chords", "filter.cutoff", s.at, s.bars, CUT[1], CUT[2]);
+            }
+            _ => {}
         }
     }
     build_kick(b, p);
@@ -500,7 +512,8 @@ fn downlift(b: &mut Builder, p: &Plan) {
     };
     for (i, s) in p.secs.iter().enumerate().skip(1) {
         match (p.secs[i - 1].part, s.part) {
-            (Part::Drop, Part::Break) if on => {
+            // 構成の雛形 (14 章) ではブレイクの前はヴァース (山は 1 回)。ヴァースからの入りにも置く (仮)
+            (Part::Drop | Part::Verse, Part::Break) if on => {
                 let beats = if rng.chance(0.5) { 8.0 } else { 16.0 };
                 drop_at(b, &["impact"], s.at);
                 transition::fx_at(b, transition::Fx::Downlift, s.at, beats);
@@ -616,7 +629,9 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     match prev(p, s) {
         // 続けてのドロップ (ダブルドロップ) は開いたまま
         Some(Part::Drop) => b.hold("chords", "filter.cutoff", a, CUT[3]),
-        Some(Part::Build) => b.sweep("chords", "filter.cutoff", a, open, CUT[2], CUT[3]),
+        Some(Part::Build | Part::Break) => {
+            b.sweep("chords", "filter.cutoff", a, open, CUT[2], CUT[3])
+        }
         _ => b.sweep("chords", "filter.cutoff", a, open, CUT[1], CUT[3]),
     }
     let last = p
@@ -669,3 +684,121 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[(Part::Verse, 0.1), (Part::Outro, 0.1)],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 2 回目「1. Progressive House」の表のとおり)。32 小節のドロップは 16 + 16。各セクションの中身は以前の
+/// 実装のまま (ヴァース → ブレイク → ビルド → ドロップと続けて開くプラック、ブレイク明けのビルドのキック、ブレイクの入りのダウンリフター)。
+/// アウトロの「32 (2〜3 割)」は共通の決まり (16 小節まで) で 16 だけ。ビルド → ドロップの無音は以前の `FormDef::gap` (0.15)
+const FORMS: &[FormTemplate] = &[
+    // 型 1: メロディック・ビルド型 (約 65 %)。山は 1 回
+    FormTemplate {
+        weight: 0.65,
+        arc: Arc::Epic,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ・ビルド",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (2, 2),
+                // キック・ハット・薄いパッド・閉じ気味のアルペジオ (ベース・クラップ・主旋律は後から)
+                plays: Some(&[Kick, Hat, Chords, Arp, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ベース & テーマ導入",
+                bars: &[(32, 0.6), (16, 0.4)],
+                energy: (3, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ロング・ビルド",
+                bars: &[(8, 0.6), (16, 0.4)],
+                energy: (4, 4),
+                gap: 0.15,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "クライマックス",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 1.0)],
+                energy: (2, 2),
+                // リードとパッドを抜き、ドラムとベースに
+                plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+                ..S
+            },
+        ],
+    },
+    // 型 2: ジャーニー (漸進・反復) 型 (約 35 %)。ブレイクもスネアロールも置かず、足し引きとフィルタの開きで 1 つの坂道にする
+    FormTemplate {
+        weight: 0.35,
+        arc: Arc::Rising,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "ベースレス・イントロ",
+                bars: &[(16, 0.8), (32, 0.2)],
+                energy: (2, 2),
+                plays: Some(&[Kick, Hat, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ベース・イン",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (3, 3),
+                plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "アルペジオ & スタブ積層",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (4, 4),
+                plays: Some(&[Kick, Bass, Hat, Clap, Chords, Arp, Fx]),
+                ..S
+            },
+            // キック抜き。パッドとアルペジオ (ベースは抜く)。スネアロールを置かない (クラップの役を抜く)
+            FormSec {
+                part: Part::Break,
+                name: "ミニ・ブレイク",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (2, 3),
+                plays: Some(&[Hat, Chords, Arp, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ピーク・レイヤー",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "段階的アウトロ",
+                bars: &[(16, 1.0)],
+                energy: (2, 2),
+                ..S
+            },
+        ],
+    },
+];

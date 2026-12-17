@@ -167,10 +167,11 @@ fn melody_quality() {
                 // 雛形にビルドの無い曲 (psytrance の型 2。docs/genres/psytrance.md 4.4) はビルドのロングトーンが無いので 2 種から
                 ("音価の種類", m.dur_kinds >= if no_build { 2 } else { 5 }),
                 ("最頻リズムの割合", m.top_rhythm_share <= rhythm_hi),
-                // フック寄りのジャンルは 1〜2 小節のリズムとそのリズムフェイクで組むので 4 種から
+                // フック寄りのジャンルは 1〜2 小節のリズムとそのリズムフェイクで組むので 4 種から。主旋律を鳴らすビルドの
+                // 無い雛形の曲 (`no_build`。detroit-techno・prog-house の型 2) もビルドのロール・ロングトーンの分が無いので 4 種から
                 (
                     "リズムの種類",
-                    m.distinct_rhythms >= if hook { 4 } else { 5 },
+                    m.distinct_rhythms >= if hook || no_build { 4 } else { 5 },
                 ),
             ];
             // 主旋律が無い曲はビルド・ブレイクの短い旋律だけなので、主旋律のリズムの多様さ (音価・リズムの種類) は見ない

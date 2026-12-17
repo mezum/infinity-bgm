@@ -262,22 +262,6 @@ fn peak_break(s: &crate::score::Score) -> Option<(u32, u32)> {
         .then_some((v.at, v.bars))
 }
 
-/// 最後の山の前の 8 小節のブレイクが短い曲だけか (回答 7 通目の 1。`GenreDef::short_break`): 8 小節なら曲の長さが上限より短く、
-/// 16・32 小節ならブレイクを 8 小節にしても上限以上。外れたら説明
-fn short_break_miss(s: &crate::score::Score) -> Option<String> {
-    let lim = Genre::ProgHouse.def().short_break;
-    let (_, l) = peak_break(s)?;
-    let sec = |bars: u32| bars as f64 * 240.0 / s.tempo[0].bpm;
-    match l {
-        8 if sec(s.bars) >= lim => Some(format!("8 小節で {:.0} 秒", sec(s.bars))),
-        16 | 32 if sec(s.bars - l + 8) < lim => Some(format!(
-            "{l} 小節で 8 小節なら {:.0} 秒",
-            sec(s.bars - l + 8)
-        )),
-        _ => None,
-    }
-}
-
 /// ブレイク明けのビルドのキックの型
 enum BuildKick {
     None,
@@ -351,8 +335,8 @@ fn bass_jumps(s: &crate::score::Score) -> (u32, u32) {
     (n, j)
 }
 
-/// ユーザーの回答 4 通目 (docs/genres/prog-house.md 11 章) の数え (30 曲): 最後の山の前のキック抜きのブレイクが 8〜9 割
-/// (16〜32 小節、16 が主)、曲は 2:00〜5:00、旋法は長調 5・短調 4・ドリア 1 に近い、ドロップで和音が変わる直前の小節の最後の
+/// ユーザーの回答 4 通目 (docs/genres/prog-house.md 11 章) の数え (30 曲): 最後の山の前にキック抜きのブレイク (長さは構成の雛形の
+/// 表。14 章で回答 4・7 通目の長さを上書き)、曲は 2:00〜5:00、旋法は長調 5・短調 4・ドリア 1 に近い、ドロップで和音が変わる直前の小節の最後の
 /// ベースが 5 度・オクターブへ跳ねる割合。`--nocapture` で値を出す
 #[test]
 fn proghouse_answers() {
@@ -378,7 +362,13 @@ fn proghouse_answers() {
                     .iter()
                     .any(|v| v.beat >= a && v.beat < e)
             };
-            theme += (has("keys") || has("lead")) as u32;
+            // 主旋律を抜く行 (型 2 のミニ・ブレイク) は主題を見ない
+            let p = plan_for(Genre::ProgHouse.def(), seed, &Options::default());
+            let i = p.secs.iter().position(|x| x.at == at).unwrap();
+            theme += (has("keys")
+                || has("lead")
+                || super::super::common::tpl_cuts(&p, i, form::Role::Lead))
+                as u32;
             pluck += has("chords") as u32;
         }
         // ドロップとドロップの間の谷 (回答 6 通目の 3): 最初のドロップから最後のドロップの塊までのドロップ以外のセクションに
@@ -436,7 +426,7 @@ fn proghouse_answers() {
                 }
             }
         }
-        // ブレイクの入りのダウンリフター (回答 6 通目の 2): ドロップ → ブレイクのすべての境界の頭に 2〜4 小節
+        // ブレイクの入りのダウンリフター (回答 6 通目の 2): ドロップ (構成の雛形ではヴァース) → ブレイクのすべての境界の頭に 2〜4 小節
         {
             use crate::score::SectionKind as K;
             let dl: Vec<_> = s
@@ -450,7 +440,7 @@ fn proghouse_answers() {
             let entries: Vec<u32> = s
                 .sections
                 .windows(2)
-                .filter(|w| w[0].kind == K::Drop && w[1].kind == K::Break)
+                .filter(|w| matches!(w[0].kind, K::Drop | K::Verse) && w[1].kind == K::Break)
                 .map(|w| w[1].at)
                 .collect();
             let hit = entries
@@ -476,9 +466,6 @@ fn proghouse_answers() {
         let (c, j) = bass_jumps(&s);
         (ch, jumps) = (ch + c, jumps + j);
         secs.push(s.bars as f64 * 240.0 / s.tempo[0].bpm);
-        if let Some(x) = short_break_miss(&s) {
-            swells.push(format!("{seed}: {x}"));
-        }
     }
     let (lo, hi) = secs
         .iter()
@@ -491,15 +478,9 @@ fn proghouse_answers() {
         100.0 * jumps as f64 / ch.max(1) as f64
     );
     let mut bad = vec![];
-    // 長いブレイク (16・32 小節) が 8〜9 割 (30 曲では 24〜29 曲。200 曲で 85 %)、16 小節が主。残りは短いブレイク (8 小節)
-    let (l16, l32) = (
-        lens.get(&16).copied().unwrap_or(0),
-        lens.get(&32).copied().unwrap_or(0),
-    );
-    if !(24..=29).contains(&(l16 + l32))
-        || lens.keys().any(|&b| ![8, 16, 32].contains(&b))
-        || l16 * 2 < with
-    {
+    // ブレイクの長さは雛形の行の候補 (`form_templates_followed`)。回答 4・7 通目 (16〜32 小節が 8〜9 割で、8 小節は短めの曲に限る) には
+    // 構成の雛形の表で上書き (docs/genres/prog-house.md 14 章)
+    if lens.keys().any(|&b| ![8, 16, 32].contains(&b)) {
         bad.push(format!("最後の山の前のブレイク {with} {lens:?}"));
     }
     // ドロップの間の谷はどれもキック抜きのブレイク (回答 6 通目の 3)
@@ -517,8 +498,10 @@ fn proghouse_answers() {
     if jumps * 10 < ch * 7 {
         bad.push(format!("ベースの跳ね {jumps} / {ch}"));
     }
-    // ビルドのキック: 無し 6 割・後半から 4 割 (30 曲で無し 12〜24)。後半からの型は前半と最後の 2 拍に無い
-    if !(12..=24).contains(&kick_none) || kick_none + kick_late != with || !kick_bad.is_empty() {
+    // ビルドのキック: 無し 6 割・後半から 4 割 (ブレイク明けのビルドのある曲の 4〜8 割が無し)。後半からの型は前半と最後の 2 拍に無い
+    let builds = kick_none + kick_late;
+    if !(builds * 4..=builds * 8).contains(&(kick_none * 10)) || builds == 0 || !kick_bad.is_empty()
+    {
         bad.push(format!(
             "ビルドのキック 無し {kick_none}・後半から {kick_late} / {with} {kick_bad:?}"
         ));
@@ -527,20 +510,12 @@ fn proghouse_answers() {
     if !(22..=29).contains(&downlifts) {
         bad.push(format!("ダウンリフター {downlifts} / {n}"));
     }
-    // 回答 7 通目 (docs/genres/prog-house.md 13 章): (1) 8 小節のブレイクは短い曲だけ (`short_break_miss` を上で 30 曲)、
-    // 200 曲で 1〜2 割。(2) ブレイク → ビルドの境目に吸い込みが無い。(3) 途中の谷にビルドが無い
-    let short = (1..=200u64)
-        .filter(|&seed| {
-            peak_break(&generate(Genre::ProgHouse, seed, &Options::default()))
-                .is_some_and(|x| x.1 == 8)
-        })
-        .count();
-    println!(
-        "(7) 最後の山の前の 8 小節のブレイク {short} / 200 曲、外れ {swells:?}、途中の谷のビルド {mid_builds}"
-    );
-    if !(20..=40).contains(&short) || !swells.is_empty() || mid_builds > 0 {
+    // 回答 7 通目 (docs/genres/prog-house.md 13 章): (2) ブレイク → ビルドの境目に吸い込みが無い。(3) 途中の谷にビルドが無い。
+    // (1) の「8 小節のブレイクは短い曲だけ」は構成の雛形の表で上書き (14 章)
+    println!("(7) 外れ {swells:?}、途中の谷のビルド {mid_builds}");
+    if !swells.is_empty() || mid_builds > 0 {
         bad.push(format!(
-            "回答 7: 8 小節 {short} / 200・外れ {swells:?}・途中の谷のビルド {mid_builds}"
+            "回答 7: 外れ {swells:?}・途中の谷のビルド {mid_builds}"
         ));
     }
     if theme < with || pluck < with {
