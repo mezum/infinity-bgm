@@ -4,7 +4,7 @@
 //! マスターは `master` → `master/fx0`〜 → `master/gain` → `master/band` → `master/limit` → `out` (renderer)。
 //! マスターの env の clip は音符の無い track (`master/clips`)。サイドチェイン (comp の `source`) は相手の fader の手前のノードの
 //! `audio` → `sidechain`。duck・notepan のトリガーは今と同じく作る時に渡す (段 4 でポートにする)。
-//! 音源の乱数の種はトラックの位置から今と同じ式で作る (N3)。
+//! 音源の乱数の種はトラックの位置から今と同じ式で作る (N3)。クラップの前打ちは音源の遅れにする (D7)。
 
 use crate::fx::{BandLimit, Limiter, LookaheadLimiter};
 use crate::graph::{Band, Effect, Fader, Gain, Inst, Limit, Mixer, NodeDef, Ref, Renderer, Track};
@@ -83,19 +83,23 @@ pub(crate) fn lower(
             inits.push(init);
         }
         let has_input = lanes.iter().any(|l| l.target == Target::Input);
+        let mut events = all_events[ti].clone();
+        let pre = preroll(&mut events, &t.inst, sr);
         defs.push(NodeDef {
             id: name.clone(),
             node: Box::new(Track {
-                events: preroll(&all_events[ti], &t.inst, sr),
+                events,
                 ei: 0,
                 lanes: lanes.into_iter().zip(inits).collect(),
             }),
             ins: vec![],
         });
-        let inst_lat = match &t.inst {
-            Instrument::Synth(p) if p.oversample => ibgm_dsp::os::DOWN4_DELAY,
-            _ => 0,
-        };
+        // 音源の遅れ: シンセの oversample と、クラップの前打ち (D7)
+        let inst_lat = pre
+            + match &t.inst {
+                Instrument::Synth(p) if p.oversample => ibgm_dsp::os::DOWN4_DELAY,
+                _ => 0,
+            };
         let (params, mut ins) = params_of(&routes, name, &id("inst"));
         ins.insert(0, ("notes".into(), Ref::to(name)));
         defs.push(NodeDef {

@@ -248,7 +248,7 @@ pub(crate) enum Ev {
         vel: f32,
         legato: bool,
         len: u32,
-        /// 音源の preroll で拍より早めたサンプル数 (frame は早めた後の位置)
+        /// クラップの前打ちの長さ (音源はその分だけ前から鳴らす。frame は拍の位置のまま。D7)
         pre: u32,
     },
     Off {
@@ -931,33 +931,19 @@ pub(crate) fn build_fx(
         .collect()
 }
 
-/// 音源が拍より前から鳴る分 (クラップの前打ち) だけノートオンを早める (曲頭より前には出さず、早めた量を
-/// `pre` で音源に伝える)。fx のトリガー (duck など) は早めない元のイベントを使う
-pub(crate) fn preroll(evs: &[Event], inst: &crate::score::Instrument, sr: f32) -> Vec<Event> {
+/// クラップの前打ち (D7): ノートオンは拍の位置のまま、`pre` に前打ちの長さを渡す。音源は前打ちから鳴らし、主バーストは
+/// その長さだけ後ろに出る。返す値 (前打ちの長さ) を音源のノードの遅れにすると、エンジンの揃えで主バーストが拍の上に来る
+pub(crate) fn preroll(evs: &mut [Event], inst: &crate::score::Instrument, sr: f32) -> usize {
     let crate::score::Instrument::Drum(d) = inst else {
-        return evs.to_vec();
+        return 0;
     };
-    let n = (d.preroll() * sr) as u64;
-    if n == 0 {
-        return evs.to_vec();
+    let n = (d.preroll() * sr) as u32;
+    for e in evs {
+        if let Ev::On { pre, .. } = &mut e.ev {
+            *pre = n;
+        }
     }
-    let mut out: Vec<Event> = evs
-        .iter()
-        .map(|e| match e.ev {
-            Ev::On { .. } => {
-                let k = n.min(e.frame);
-                let mut e = *e;
-                e.frame -= k;
-                if let Ev::On { pre, .. } = &mut e.ev {
-                    *pre = k as u32;
-                }
-                e
-            }
-            Ev::Off { .. } => *e,
-        })
-        .collect();
-    out.sort_by_key(|e| (e.frame, matches!(e.ev, Ev::Off { .. })));
-    out
+    n as usize
 }
 
 #[cfg(test)]
@@ -1244,7 +1230,7 @@ mod tests {
     }
 
     /// 遅れを足しても音は変わらない (N4・D8): 1 トラック (bass。サイドチェインの検出元でも掛かる側でもある) の音源の後に、
-    /// 遅れだけを宣言するノード (CTRL の倍数でない長さ) を挟んでも、PCM が 1 ビットも変わらない
+    /// 遅れだけを宣言するノード (CTRL の倍数でない長さ。クラップの前打ちより長くし、曲全体の遅れも変える) を挟んでも、PCM が 1 ビットも変わらない
     #[test]
     fn added_latency_does_not_change_pcm() {
         use crate::graph::{Buf, Chunk, Kind, Node, NodeDef, Port, Ref};
@@ -1284,7 +1270,7 @@ mod tests {
             }
             defs.push(NodeDef {
                 id: "bass/late".into(),
-                node: Box::new(Late(vec![[0.0; 2]; 100], 0)),
+                node: Box::new(Late(vec![[0.0; 2]; 2000], 0)),
                 ins: vec![("audio".into(), Ref::to("bass/inst"))],
             });
         })
