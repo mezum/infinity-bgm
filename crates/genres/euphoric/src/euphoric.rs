@@ -1028,22 +1028,27 @@ static CORES: [Core; 5] = [
             })
         },
         vol: 0.21,
+        attack_db: 0.0,
     },
     Core {
         inst: || synth(Some(Preset::EuphPluckLead), |_| {}),
         vol: 0.24,
+        attack_db: 0.0,
     },
     Core {
         inst: || synth(Some(Preset::EuphRaveLead), |_| {}),
         vol: 0.22,
+        attack_db: 0.0,
     },
     Core {
         inst: || synth(Some(Preset::EuphPowerLead), |_| {}),
         vol: 0.16,
+        attack_db: 0.0,
     },
     Core {
         inst: || synth(Some(Preset::EuphFilterLead), |_| {}),
         vol: 0.23,
+        attack_db: 0.0,
     },
 ];
 

@@ -1165,8 +1165,10 @@ fn euro_attack_report() {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         // リフは `riff` トラック (euro_split_riff)
         let key = synth_name(&s, "riff").unwrap_or_default();
-        let (Some(a), Some(b)) = (track_riff(&s, "riff", false), track_riff(&s, "riff", true))
-        else {
+        let (Some(a), Some(b)) = (
+            track_riff(&s, &["riff"], false),
+            track_riff(&s, &["riff"], true),
+        ) else {
             continue;
         };
         by.entry(key)
@@ -2068,7 +2070,7 @@ fn euro_sabi_report() {
             ("sabi", "lead", sabi.clone()),
         ] {
             let f = track_feats(&s, &stack).unwrap();
-            let a = attack_of(&track_riff(&s, name, true).unwrap());
+            let a = attack_of(&track_riff(&s, &[name], true).unwrap());
             let (d, b, w) = st
                 .as_ref()
                 .and_then(|st| track_in_secs(&s, st, &stack, label))

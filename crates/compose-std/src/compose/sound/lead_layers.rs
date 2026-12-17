@@ -39,6 +39,8 @@ pub struct Core {
     pub inst: fn() -> Instrument,
     /// トラックの音量 (既存の芯の音量は芯ごとに揃えてあるので、置き換える芯も絶対値で。同じフレーズのソロの RMS を揃える)
     pub vol: f32,
+    /// アタックの層を上げる幅 (dB)。立ち上がりの遅い芯 (ふくらむ・つなぐ) は、芯の頭を速めずにアタックの層で頭を作る
+    pub attack_db: f32,
 }
 
 /// ジャンルの候補
@@ -434,10 +436,12 @@ static DISCO_CORES: [Core; 2] = [
     Core {
         inst: disco_vox_bright,
         vol: 0.26,
+        attack_db: 0.0,
     },
     Core {
         inst: disco_vox_fat,
         vol: 0.26,
+        attack_db: 0.0,
     },
 ];
 
@@ -463,15 +467,18 @@ static DUB_CORES: [Core; 2] = [
     Core {
         inst: dub_hollow,
         vol: 0.26,
+        attack_db: 0.0,
     },
     Core {
         inst: dub_core_wide,
         vol: 0.26,
+        attack_db: 0.0,
     },
 ];
 static SYNTH_CORES: [Core; 1] = [Core {
     inst: synth_oct_saw,
     vol: 0.33,
+    attack_db: 0.0,
 }];
 
 /// ユーロビートのサビの芯 (`euro_split_riff` が使う今までの芯): 厚いリード (euro_thick_lead) のユニゾンを狭く寄せ
@@ -527,45 +534,62 @@ fn euro_solo_core() -> Instrument {
         super::vibrato(s, 5.0, 0.25, 0.2);
     })
 }
-/// オクターブのスタッカート: saw × 3・片側 8 セント + 1 オクターブ上のパルス、D 90 ms・S 0・R 40 ms で切る、ローパス 4 kHz
+/// オクターブのスタッカート: saw × 3・片側 8 セント + 1 オクターブ上のパルス、A 1 ms・D 90 ms・S 0・R 40 ms で切る、ローパス 4 kHz
 fn euro_stac_core() -> Instrument {
     layer_inst(Preset::EuroLead, |s| {
         (s.unison, s.detune, s.spread, s.osc2_level) = (3, 0.08, 0.3, 0.45);
-        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.002, 0.09, 0.0, 0.04);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.09, 0.0, 0.04);
         let f = &mut s.filter;
         (f.mode, f.cutoff, f.env, f.decay) = (FilterMode::Lp24, 4000.0, 1.0, 0.06);
     })
 }
 /// 5 度のスタブ: シンセリフ用の saw × 7 の 1 オクターブ上の矩形波を 5 度上にして、1 音で根音 + 5 度の和音のスタブにする
-/// (回答の「コード・スタブ」は 3 和音だが、主旋律の音符は変えないので 5 度の重ねにした)。A 5 ms・D 180 ms・S 0.2
+/// (回答の「コード・スタブ」は 3 和音だが、主旋律の音符は変えないので 5 度の重ねにした)。A 1 ms・D 180 ms・S 0.2
 fn euro_stab_core() -> Instrument {
     layer_inst(Preset::EuroHyperSaw, |s| {
-        (s.unison, s.detune, s.spread) = (5, 0.07, 0.3);
+        (s.unison, s.detune, s.spread) = (5, 0.1, 0.3);
         (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.6, 7.0);
-        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.005, 0.18, 0.2, 0.06);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.18, 0.2, 0.06);
         (s.filter.mode, s.filter.env) = (FilterMode::Lp24, 1.5);
     })
 }
+/// サビの芯の系統ごとの `euro_sabi_vs_riff` の対象外 (`sig` の頭, 倍音の密度がリフ以上, 立ち上がりがリフ + 0.3 ms 以内)。
+/// 頭 − 胴はどの系統も対象。理由は docs/genres/eurobeat.md 6.6
+/// - FM のプラック・明るいシンセブラス・ソロのレガート: 全音符の持続が厚いリードのリフより薄いのが系統の作り (減衰させる /
+///   saw × 6 を 35 ms でふくらませる / saw × 4 のモノ)。リフとは系統の違いで分かれる
+/// - 5 度のスタブ: 持続 0.2 で前の音の残りが小さく、1 ms 刻みの立ち上がりが芯だけで 1.0〜1.4 ms (リフは前の音の残りで 0.8〜0.9)
+pub const EURO_SABI_EXEMPT: &[(&str, bool, bool)] = &[
+    ("EuroPiano", true, false),
+    ("EuroBrass", true, false),
+    ("SynthLead", true, false),
+    ("EuroHyperSaw uni5 osc2 Saw+7", false, true),
+];
+
 static EURO_CORES: [Core; 5] = [
     Core {
         inst: euro_brass_core,
         vol: 0.166,
+        attack_db: 14.0,
     },
     Core {
         inst: euro_fm_core,
         vol: EURO_SABI_VOL,
+        attack_db: 0.0,
     },
     Core {
         inst: euro_solo_core,
         vol: 0.129,
+        attack_db: 12.0,
     },
     Core {
         inst: euro_stac_core,
         vol: 0.5,
+        attack_db: 0.0,
     },
     Core {
         inst: euro_stab_core,
         vol: 0.211,
+        attack_db: 0.0,
     },
 ];
 
@@ -583,8 +607,10 @@ fn psy_bad(core: &str, body: &[&Layer], _attack: Option<&Layer>) -> bool {
     core.starts_with("PsyFm") && body.iter().any(|l| l.track == "lead_dbl")
 }
 
-fn euro_bad(_core: &str, _body: &[&Layer], _attack: Option<&Layer>) -> bool {
-    false
+fn euro_bad(core: &str, _body: &[&Layer], attack: Option<&Layer>) -> bool {
+    // 立ち上がりの遅い芯 (ふくらむブラス・レガート。`Core::attack_db` で上げる芯) の頭は、同じ高さの FM の打撃で作る
+    // (1 オクターブ上のプラックを上げても頭が速くならない。`euro_sabi_vs_riff`)
+    (core.starts_with("EuroBrass") || core.starts_with("SynthLead")) && name(attack) != "lead_click"
 }
 
 pub static HOUSE: Table = Table {
@@ -776,6 +802,18 @@ pub fn norm(t: &Table, body: &[&Layer]) -> f32 {
     ((1.0 + t.base) / (1.0 + sum)).sqrt()
 }
 
+/// アタックの層を `db` 上げる (`Core::attack_db`) ときの (芯と重ねる層の倍率, アタックの層の倍率)。上げた分のパワーだけ
+/// 芯と重ねる層を下げて合計の大きさを保つ (アタックの層の 16 分 1 音の平均のパワーは頭 30 ms の約 1/4 として数える)
+pub fn lift(body: &[&Layer], attack: Option<&Layer>, db: f32) -> (f32, f32) {
+    let Some(a) = attack.filter(|_| db != 0.0) else {
+        return (1.0, 1.0);
+    };
+    let p = |x: f32| 10f32.powf(x / 10.0);
+    let sum = 1.0 + body.iter().map(|l| p(l.db)).sum::<f32>();
+    let k = (sum / (sum + 0.25 * (p(a.db + db) - p(a.db)))).sqrt();
+    (k, 10f32.powf(db / 20.0) / k)
+}
+
 /// 芯 (音量 `core_vol`) に重ねる層のトラック (ノート無し)。チェーンは lead と同じで残響を外す
 pub fn layer_track(lead: &Track, l: &Layer, core_vol: f32) -> Track {
     let mut fx = lead.fx.clone();
@@ -819,7 +857,13 @@ pub fn choose(
         }
     }
     if (t.bad)(core, body, attack) {
-        (body, attack) = (t.bodies[0], None);
+        body = t.bodies[0];
+        attack = t
+            .attacks
+            .iter()
+            .copied()
+            .find(|a| !(t.bad)(core, body, *a))
+            .flatten();
     }
     (k, body, attack)
 }
@@ -849,15 +893,19 @@ pub fn apply(b: &mut Builder, p: &Plan) {
     }
     let lead = b.tracks[li].clone();
     let layers: Vec<&Layer> = body.iter().copied().chain(attack).collect();
-    let n = norm(t, body);
+    let (down, up) = lift(body, attack, k.map_or(0.0, |i| t.cores[i].attack_db));
+    let n = norm(t, body) * down;
     // 1 回目のドロップの芯の倍率 (`later` の層を除いた組)
     let first: Vec<&Layer> = body.iter().copied().filter(|l| !l.later).collect();
-    let n1 = norm(t, &first);
+    let n1 = norm(t, &first) * down;
     let first_drop = p.secs.iter().find(|s| s.part == Part::Drop).map(|s| s.at);
     let (fol, lo) = b.defaults.get("lead").copied().unwrap_or((Follow::None, 0));
     let base = t.layer_vol.unwrap_or(lead.volume);
     for l in &layers {
-        let tr = layer_track(&lead, l, base * n);
+        let mut tr = layer_track(&lead, l, base * n);
+        if attack.is_some_and(|a| std::ptr::eq(a, *l)) {
+            tr.volume *= up;
+        }
         b.track(
             &tr.name,
             tr.inst,
