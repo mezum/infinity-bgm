@@ -1048,7 +1048,7 @@ macro_rules! journey {
 }
 
 /// 構成の雛形 (構成の回答 3 回目「2. Psytrance」の表のとおり)。32 小節のドロップは 16 + 16 (山の頭のドラム抜きは最後でない山ごと。
-/// docs/genres/psytrance.md 2・3 章のまま)。ストップ & ビルドの「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。
+/// docs/genres/psytrance.md 2・3 章のまま)。ストップ & ビルドは表のとおり 8 小節 8 割・4 小節 2 割 (4 小節は段 C から)。
 /// アウトロの「16 または 32」は共通の決まり (16 小節まで) で 16 だけ
 const FORMS: &[FormTemplate] = &[
     // 型 1: Full-on / Progressive Psytrance 型 (約 80 %)
@@ -1098,7 +1098,7 @@ const FORMS: &[FormTemplate] = &[
             FormSec {
                 part: Part::Build,
                 name: "ストップ & ビルド",
-                bars: &[(8, 1.0)],
+                bars: &[(8, 0.8), (4, 0.2)],
                 energy: (2, 4),
                 gap: 1.0,
                 gap_beats: &[(4, 0.5), (3, 0.25), (2, 0.25)],

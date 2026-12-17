@@ -754,13 +754,14 @@ fn build_progressions() {
             ));
         }
         // テクノは和音の停滞 (1〜2 コード) が様式なので、根音の列の種類は少なくてよい (docs/genres.md「テクノ」)
-        // 雛形でビルドが 8 小節だけのジャンル (psytrance) は根音の列が短いので peak-time と同じ 15 (docs/genres/psytrance.md 4 章)
+        // 雛形でビルドが 8 小節以下だけのジャンル (psytrance の 8 / 4 小節) は根音の列が短いので peak-time と同じ 15
+        // (docs/genres/psytrance.md 4 章。4 小節のビルドは段 C で足した。docs/form_per_genre.md 8 章)
         let only8 = !d.form_templates.is_empty()
             && d.form_templates
                 .iter()
                 .flat_map(|t| t.secs)
                 .filter(|x| x.part == Build)
-                .all(|x| x.bars.iter().all(|b| b.0 == 8));
+                .all(|x| x.bars.iter().all(|b| b.0 <= 8));
         let min_shapes = if g == Genre::PeakTime || only8 {
             15
         } else {

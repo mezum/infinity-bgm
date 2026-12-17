@@ -103,7 +103,13 @@ fn psytrance_shape() {
         phr += (s.key[0].scale.semis(1) == 1) as u64;
         major += (s.key[0].scale.semis(2) == 4) as u64;
         brk += s.sections.iter().any(|x| x.kind == SectionKind::Break) as u64;
-        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+        // 4 小節は構成の雛形の 4 小節の行 (ストップ & ビルドの 2 割) だけ (docs/genres/psytrance.md 4 章)
+        let four = super::super::common::tpl_four(Genre::Psytrance);
+        if s.sections[0].bars != 8
+            || s.sections
+                .iter()
+                .any(|x| x.bars % 8 != 0 && !(four && x.bars == 4))
+        {
             bad.push(format!("{seed}: セクションの長さ"));
         }
         for c in s
