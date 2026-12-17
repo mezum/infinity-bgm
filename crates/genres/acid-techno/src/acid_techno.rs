@@ -862,6 +862,21 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
 fn arranged(b: &mut Builder, p: &Plan) {
     // 32 小節の山の継ぎ目の FX は半分だけ (控えめのジャンルの FX なしの境界 30〜40 %。値は憶測)
     crate::compose::parts::peaktime::thin_seams(b, p, 0.5);
+    // 8 小節のセカンド・ブレイク (ドロップの直後のビルド) の 7 割は、ライザーを後半の 4 小節だけにする (ドロップ → セカンド・ブレイクの
+    // 境界が毎回ライザーで埋まり、控えめの FX なしの境界 30〜40 % の下端だった。docs/genres/acid-techno.md 16 章。確率は憶測)
+    let mut rng = Rng::new(p.seed, "acid-second-riser");
+    for w in p.secs.windows(2) {
+        let s = &w[1];
+        if w[0].part != Part::Drop || s.part != Part::Build || s.bars != 8 || !rng.chance(0.7) {
+            continue;
+        }
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "riser") {
+            t.clips
+                .retain(|pl| pl.param.is_some() || pl.at != Pos::bar(s.at));
+        }
+        let r = crate::compose::riser(b, 4);
+        b.put("riser", &r, s.at + 4, 1);
+    }
     for s in p.secs.iter().filter(|s| s.part == Part::Break) {
         b.put("arp", p.kit.arp, s.at, s.bars);
         acid_sweep(b, "arp", s.at, s.bars, 400.0, 3200.0);

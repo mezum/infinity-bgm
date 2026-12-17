@@ -14,9 +14,9 @@ lead2 b73b8a9c5bf8d5e6
 ohat f4b7ce3476cfda42
 pad 331e9232717ea246
 perc cbe3440e5031af60
-rev_clap 26f448562f0d77b8
-rev_crash 5a6ff2d66d317fd5
-rev_kick cca71fadcf53ca75
-riser_short b60b5e36eebd287d
+rev_clap 6e8d9ddc6caa6e66
+rev_crash 2d6ce6511b4e385a
+rev_kick f7a871703c75e6f8
+riser_short 917d9187d80ac7cd
 snare 1583825ef26ac1a5
 stab_loop 8c4f6086c41c3209
