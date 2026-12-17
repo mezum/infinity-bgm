@@ -1604,7 +1604,9 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
             harmony::Span {
                 at: s.at as usize - 1,
                 len: s.bars as usize,
-                next_drop: next.is_some_and(drop),
+                // 構成の雛形でブレイクから直接ドロップへ入る所 (ビルドを挟まない。breakbeat-hardcore の型 2) は、ブレイクの
+                // 鍵盤の長い音がサビ前の sus4 の 3 度とぶつかるので、盛り上げる直前の彩りを置かない (docs/form_per_genre.md 8 章)
+                next_drop: next.is_some_and(drop) && !(s.part == Break && s.tpl.is_some()),
                 // ドロップの直後の sus2 はブレイクだけ (ユーロビートのリフの後の A メロなどはメロディを使い回すので入れない)
                 after_drop: i > 0 && drop(&secs[i - 1]) && s.part == Break,
                 group: s.part as usize,

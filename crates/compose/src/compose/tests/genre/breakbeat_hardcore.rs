@@ -10,7 +10,8 @@ pub(super) const LIMITS: Limits = Limits {
     ..Limits::DEFAULT
 };
 
-/// 形 (20 曲、docs/genres/breakbeat-hardcore.md): 155〜165 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位のセクション。
+/// 形 (20 曲、docs/genres/breakbeat-hardcore.md): 155〜165 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位のセクション
+/// (構成の雛形の 4 小節の行を除く)。
 /// キックはキット hardcore、fm4 とスーパーソーを使わない。イントロ・アウトロのキックはブレイクビーツの型に替えない。
 /// 同じ seed で同じ譜面、書き出し → 読み込みで同じ
 #[test]
@@ -32,7 +33,13 @@ fn breakbeat_hardcore_shape() {
         if !(120.0..=300.0).contains(&sec) {
             bad.push(format!("{seed}: {sec:.0} 秒"));
         }
-        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+        // 4 小節は構成の雛形に 4 小節の行がある (型 1 のドラム・ビルド) ときだけ (docs/genres/breakbeat-hardcore.md 12 章)
+        let four = super::super::common::tpl_four(g);
+        if s.sections[0].bars != 8
+            || s.sections
+                .iter()
+                .any(|x| x.bars % 8 != 0 && !(four && x.bars == 4))
+        {
             bad.push(format!("{seed}: セクションの長さ"));
         }
         for t in &s.tracks {
@@ -84,12 +91,13 @@ fn breakbeat_hardcore_shape() {
 
 /// 年代で分けた 3 つのハードコア (docs/genres/happy-hardcore.md 12 章、ユーザーの仕様) が同じ指標で分かれる (30 曲ずつ。
 /// `--nocapture` で表を出す)。ブレイクビーツのある曲: breakbeat-hardcore 9 割以上 > happy-hardcore 2〜4 割 > uk-hardcore 0。
-/// サビが 4 つ打ちだけの小節: breakbeat-hardcore 1 割以下 (4 つ打ち + ブレイクの層が 8 割以上)、ほかの 2 つは 9 割以上。
+/// サビが 4 つ打ちだけの小節: breakbeat-hardcore 1 割以下 (4 つ打ち + ブレイクの層は構成の雛形の 4 つ打ちのドロップの行の
+/// 割合から ±0.15、残りはキックごとブレイクビーツ)、ほかの 2 つは 9 割以上。
 /// ヴァースのキック: breakbeat-hardcore はブレイクビーツ (4 つ打ち 1 割以下)、happy-hardcore は 4 つ打ち (7 割以上)。
 /// リード: スーパーソーの曲が breakbeat-hardcore 0・ほか 9 割以上、レイヴ・スタブの曲が uk-hardcore 0・ほか 9 割以上。
 /// 長調系: uk-hardcore < breakbeat-hardcore < happy-hardcore。jcore (ヴァースのキックをブレイクビーツに替え、サビは後半だけ
 /// 層を重ねる。docs/genres/j-core.md 2 章) とは、サビの「4 つ打ち + ブレイクの層」(jcore 5 割以下)・fm4 (breakbeat-hardcore 0)・
-/// ヴァースのピアノ (jcore 2 割未満) で分かれる
+/// ヴァースのピアノ (jcore 2 割未満。breakbeat-hardcore は雛形のヴァースの行がピアノを抜くなら 1 割以下、抜かないなら 7 割以上) で分かれる
 #[test]
 fn hardcore_eras_apart() {
     let gs = [
@@ -105,6 +113,23 @@ fn hardcore_eras_apart() {
     let f = Source::f;
     let (bh, hh, uk, jc) = (&ms[0], &ms[1], &ms[2], &ms[3]);
     let major = |m: &Source| f(m.major, m.songs);
+    use crate::compose::form::{Role, Trick};
+    let ts = Genre::BreakbeatHardcore.def().form_templates;
+    let w: f64 = ts.iter().map(|t| t.weight).sum();
+    let layer_want = ts
+        .iter()
+        .map(|t| {
+            let d: Vec<_> = t.secs.iter().filter(|x| x.part == Part::Drop).collect();
+            let four = d.iter().filter(|x| !x.has(Trick::Breaks)).count();
+            t.weight * four as f64 / d.len().max(1) as f64
+        })
+        .sum::<f64>()
+        / w;
+    let verse_cut = ts
+        .iter()
+        .flat_map(|t| t.secs)
+        .filter(|x| x.part == Part::Verse)
+        .all(|x| x.plays.is_some_and(|p| !p.contains(&Role::Chords)));
     let checks = [
         ("ブレイクビーツの曲 bh", f(bh.brk_songs, bh.songs) >= 0.9),
         (
@@ -124,9 +149,11 @@ fn hardcore_eras_apart() {
             "サビが 4 つ打ちだけ uk",
             f(uk.drop_pure, uk.drop_bars) >= 0.9,
         ),
+        // サビの 4 つ打ち + ブレイクの層は、構成の雛形でブレイクビーツにしない (`Trick::Breaks` の無い) ドロップの行の
+        // 割合 (型 2 の約 2 割) から ±0.15。型 1 のサビはキックごとブレイクビーツ (docs/genres/breakbeat-hardcore.md 12 章)
         (
             "サビの 4 つ打ち + 層 bh",
-            f(bh.drop_layer, bh.drop_bars) >= 0.8,
+            (f(bh.drop_layer, bh.drop_bars) - layer_want).abs() <= 0.15,
         ),
         (
             "ヴァースのキック bh",
@@ -148,7 +175,15 @@ fn hardcore_eras_apart() {
             f(jc.drop_layer, jc.drop_bars) <= 0.5,
         ),
         ("fm4 bh", bh.fm_songs == 0),
-        ("ヴァースのピアノ bh", f(bh.verse_pno, bh.verse_bars) >= 0.7),
+        // ヴァースの行がどれもピアノ (和音) を抜く雛形 (サブ & ドラム・ストリップ・ブレイクビーツ・セクション) は 1 割以下
+        (
+            "ヴァースのピアノ bh",
+            if verse_cut {
+                f(bh.verse_pno, bh.verse_bars) <= 0.1
+            } else {
+                f(bh.verse_pno, bh.verse_bars) >= 0.7
+            },
+        ),
         (
             "ヴァースのピアノ jcore",
             f(jc.verse_pno, jc.verse_bars) < 0.2,

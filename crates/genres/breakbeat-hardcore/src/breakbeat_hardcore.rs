@@ -11,6 +11,7 @@
 //! 借りた部品: happy-hardcore の定義の残り・ピアノのリフ・ブレイクビーツの層の型とフィル・トラック (音色を差し替える)
 
 use super::{Genre, GenreDef, GenreId, Hooks};
+use crate::compose::form::{FormSec, FormTemplate, Role::*, Trick};
 use crate::compose::parts::happy_hardcore as hh;
 use crate::compose::sound::{adsr, fx};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
@@ -60,6 +61,9 @@ pub const DEF: GenreDef = GenreDef {
         ..hh::BASE.hooks
     },
     space: Some(&SPACE),
+    // 構成は表の雛形 (構成の回答 4 回目「3. Breakbeat Hardcore」。docs/genres/breakbeat-hardcore.md 12 章)。ドロップ前の
+    // 無音は 2 拍まで (表に 1 小節の無音は無い)
+    form_templates: FORMS,
     ..hh::BASE
 };
 
@@ -71,19 +75,26 @@ const KICKS: &[(&str, &str)] = &[
     ("bh_brk_kick2", "x:16 . . . . . . . . . x . . . . ."),
 ];
 
-/// ブレイクビーツ (`Hooks::rework`、全曲。ユーザーの仕様 1 の 1993〜1995 年の型): ヴァース・サビの 4 つ打ちの小節に
+/// ブレイクビーツ (`Hooks::rework`、全曲。ユーザーの仕様 1 の 1993〜1995 年の型): ヴァース・サビ・ビルドの 4 つ打ちの小節に
 /// ブレイクのスネアの層を重ね、サビの前の区切りの小節はチョップのフィル (happy-hardcore の [`hh::breakbeat`])。
-/// そのあとヴァースの 4 つ打ちのキックをブレイクビーツのキックに替える (ヴァースはブレイクビーツが主、サビは
-/// 4 つ打ちに切り替えて開放する)。イントロ・アウトロのキックは替えない (DJ のミックス用に毎拍)。
+/// そのあとヴァースと、構成の雛形で 4 つ打ちでない行 (`Trick::Breaks`: 型 1 のサビ・ドラム・ビルド) の 4 つ打ちのキックを
+/// ブレイクビーツのキックに替える (型 1 は 4 つ打ちでない区間が主役、型 2 はヴァースがブレイクビーツでサビは 4 つ打ちに
+/// 切り替えて開放する。docs/genres/breakbeat-hardcore.md 12 章)。イントロ・アウトロのキックは替えない (DJ のミックス用に毎拍)。
 /// 最後にレイヴのスタブのアクセント (イントロ・ブレイク・フィル)
 fn rework(b: &mut Builder, p: &Plan) {
     let pat = *Rng::new(p.seed, "bh-brk").pick(BRK_PATTERNS);
-    hh::breakbeat(b, p, pat, &[Part::Verse, Part::Drop], "fill_brk_chop");
+    hh::breakbeat(
+        b,
+        p,
+        pat,
+        &[Part::Verse, Part::Drop, Part::Build],
+        "fill_brk_chop",
+    );
     let kick = Rng::new(p.seed, "bh-kick").pick(KICKS).0;
     let verses: Vec<(u32, u32)> = p
         .secs
         .iter()
-        .filter(|s| s.part == Part::Verse)
+        .filter(|s| s.part == Part::Verse || s.tpl.is_some_and(|t| t.has(Trick::Breaks)))
         .map(|s| (s.at, s.end()))
         .collect();
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "kick") {
@@ -195,3 +206,129 @@ const SPACE: SpaceDef = SpaceDef {
     ],
     ..SPACE_BUSY
 };
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 4 つ打ちでないブレイクビーツの行 (キックをブレイクビーツの型に替える。[`rework`])
+const BREAKS: &[Trick] = &[Trick::Breaks];
+
+/// 構成の雛形 (構成の回答 4 回目「3. Breakbeat Hardcore」の表のとおり)。32 小節のドロップは 16 + 16。各セクションの中身は
+/// 以前の実装のまま (ピアノのリフ・レイヴ・スタブ・ブレイクのスネアの層・チョップのフィル)。谷 → ドロップの無音は以前の
+/// `FormDef::gap` (0.4) の確率。ビルドは happy-hardcore の歌もの型の B メロの編曲 (`FormDef::shape`)
+const FORMS: &[FormTemplate] = &[
+    // 型 1: 90 年代レイヴ・ループ型 (約 80 %)。サビもビルドもブレイクビーツ (4 つ打ちでない)
+    FormTemplate {
+        weight: 0.8,
+        arc: crate::compose::form::Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "アーメンドラム・イントロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "レイヴ・スタブ & ベース A",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                tricks: BREAKS,
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ピアノ / パッド・ブレイク",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ドラム・ビルド",
+                bars: &[(8, 0.6), (4, 0.4)],
+                energy: (4, 4),
+                gap: 0.4,
+                tricks: BREAKS,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "レイヴ・スタブ & ベース B",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                tricks: BREAKS,
+                ..S
+            },
+            // スタブとピアノを外し、ブレイクビーツと太いベースのみ
+            FormSec {
+                part: Part::Verse,
+                name: "サブ & ドラム・ストリップ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 4),
+                plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (2, 3),
+                ..S
+            },
+        ],
+    },
+    // 型 2: 4 つ打ちハイブリッド (約 20 %)。サビだけ 4 つ打ち (+ 裏のブレイクの層)、間はブレイクビーツ
+    FormTemplate {
+        weight: 0.2,
+        arc: crate::compose::form::Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "ブレイクビーツ・イントロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク・セクション",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 2),
+                gap: 0.4,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "4 つ打ちメイン A",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            // 4 つ打ちを外してブレイクビーツとベースだけに戻る
+            FormSec {
+                part: Part::Verse,
+                name: "ブレイクビーツ・セクション",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (4, 4),
+                plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+                gap: 0.4,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "4 つ打ちメイン B",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+        ],
+    },
+];
