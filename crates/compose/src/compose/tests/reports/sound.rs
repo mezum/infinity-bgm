@@ -790,7 +790,7 @@ fn preset_of(s: &Score, track: &str) -> Option<String> {
 
 /// 楽器系の音源の使用数 (25 曲 × ジャンル) と音量: 使うジャンルでは 25 曲中 1 曲以上、チップチューンは 0。
 /// 音量は同じ役割の既存の音 (同じ曲の役割のトラック、差し替えは差し替えていない曲の同じトラック) と平均で ±6 dB 以内。
-/// 曲全体を描画するので重い (約 3 分)。`cargo test --release -- --ignored instrument_usage_and_levels --nocapture`
+/// 曲全体を描画するので重い。`cargo test --release -- --ignored instrument_usage_and_levels --nocapture`
 #[test]
 #[ignore]
 fn instrument_usage_and_levels() {

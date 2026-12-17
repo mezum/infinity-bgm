@@ -535,7 +535,7 @@ pub fn parse_render_threads(v: &str) -> Result<usize, String> {
 #[cfg(target_os = "macos")]
 pub fn set_thread_priority(p: Priority) {
     // QOS_CLASS_UTILITY: バックグラウンド処理向け。OBS やゲームに CPU を譲る
-    // (Apple Silicon では効率コアに回るので、P コアの全速より数倍遅い。締切までのペース配分で吸収する)
+    // (Apple Silicon では効率コアに回るので、P コアの全速より遅い。締切までのペース配分で吸収する)
     unsafe extern "C" {
         fn pthread_set_qos_class_self_np(qos: u32, relative: i32) -> i32;
     }

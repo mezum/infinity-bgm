@@ -5,7 +5,7 @@ use super::super::mood::*;
 use crate::compose::*;
 
 /// 「暗さ・奇抜さ」の指標をジャンルごとに 1 つの表にする (docs/metrics.md。
-/// `cargo test --release -- --ignored mood_report --nocapture`、シード数は MOOD_SEEDS (既定 100、1 秒程度))
+/// `cargo test --release -- --ignored mood_report --nocapture`、シード数は MOOD_SEEDS (既定 100))
 #[test]
 #[ignore]
 fn mood_report() {
