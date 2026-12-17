@@ -421,7 +421,7 @@ fn orch_calls(b: &mut Builder, p: &Plan) {
 /// 和音の中の音の番号 (低い順) の列)])
 pub type CallRubs = Vec<(usize, Vec<(usize, Vec<usize>)>)>;
 
-pub fn orch_call_rubs(s: &crate::score::Score) -> CallRubs {
+pub fn orch_call_rubs(s: &crate::score::Draft) -> CallRubs {
     use super::stats;
     let mel: Vec<_> = stats::MELODY_TRACKS
         .iter()
@@ -483,7 +483,7 @@ pub fn orch_call_rubs(s: &crate::score::Score) -> CallRubs {
 /// 曲の音高は譜面にしないと決まらないため)。clip を複製して (`<名前>_q<番号>`) その音だけを和音から抜き (和音
 /// `[1, 1 5 8 10]` は低い順なので、音の番号 = 度数の並びの番号)、全部抜けた打は休符にする。4 小節目の打が 2 つ未満に
 /// なったら合いの手ごと外す
-pub fn drop_orch_call_rubs(s: &mut crate::score::Score) {
+pub fn drop_orch_call_rubs(s: &mut crate::score::Draft) {
     let rubs = orch_call_rubs(s);
     let Some(ti) = s.tracks.iter().position(|t| t.name == Fx::OrchHit.track()) else {
         return;
@@ -1030,7 +1030,7 @@ const THROW_BACK: f64 = 2.0;
 /// 投げている (`dance_section` の `delay_throw`) ので重ねない。前後は既存のオートメーションの線に繋ぐ。リバーブの無いトラックと、
 /// スローの間に既存のリバーブの mix の点があるトラックには置かない。譜面にしてから呼ぶ (音の位置は譜面にしないと決まらない)。
 /// 乱数は専用の系列
-pub fn throws(s: &mut crate::score::Score, p: &Plan) {
+pub fn throws(s: &mut crate::score::Draft, p: &Plan) {
     use crate::fx::FxSpec;
     let Some(d) = p.genre.space else {
         return;
@@ -1123,7 +1123,7 @@ pub fn throws(s: &mut crate::score::Score, p: &Plan) {
 }
 
 /// トラック `ti` の `param` のオートメーションの点 (拍, 値, 次の点まで指数か)。描画のレーンと同じく配置をまたいで時刻順に並べる
-fn lane(s: &crate::score::Score, ti: usize, param: &str) -> Vec<(f64, f32, bool)> {
+fn lane(s: &crate::score::Draft, ti: usize, param: &str) -> Vec<(f64, f32, bool)> {
     let mut pts = vec![];
     for pl in &s.tracks[ti].clips {
         if pl.param.as_deref() != Some(param) {

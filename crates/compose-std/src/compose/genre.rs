@@ -22,9 +22,9 @@ pub use super::sound::{
 };
 pub use super::transition::TransitionDef;
 pub use super::{ArrangeDef, Builder, Family, Plan, ProgDef, Sec, Tease};
+pub use crate::score::Draft;
 pub use crate::score::GenreId;
 pub use crate::score::Scale;
-pub use crate::score::Score;
 
 pub mod data;
 pub use data::{genre_errors, load_genres};
@@ -281,7 +281,7 @@ pub struct Hooks {
     /// ミックス (ステレオ・バランス・スウィング・ギャップ) の後、強弱を付ける前
     pub mixed: Option<fn(&mut Builder, &Plan)>,
     /// 譜面にした後 (マスターの音量の補正など)
-    pub finish: Option<fn(&mut Score, &Plan)>,
+    pub finish: Option<fn(&mut Draft, &Plan)>,
     /// ダンス系のヴァースの上物 (コード・パッド・アルペジオ)。None は既定 (コードとパッド)
     pub verse: Option<fn(&mut Builder, &Plan, &Sec)>,
     /// ダンス系のドロップ・リフの上物 (引数は山のブロックの頭)。None は既定 (コード・パッド・アルペジオ)
@@ -341,7 +341,7 @@ pub fn genres() -> &'static [GenreDef] {
 
 impl GenreDef {
     /// 作曲した譜面のジャンル (作曲の中だけで使う。作曲した譜面のジャンルは必ず登録簿にある)
-    pub fn of_score(s: &crate::score::Score) -> &'static GenreDef {
+    pub fn of_score(s: &crate::score::Draft) -> &'static GenreDef {
         find_genre(s.genre.as_str()).expect("作曲した譜面のジャンルは登録簿にある")
     }
 

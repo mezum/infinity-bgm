@@ -3,6 +3,7 @@
 
 use crate::BUILTIN_DEFS;
 use crate::compose::genre::*;
+use crate::score::Score;
 
 #[test]
 fn registry_names_and_aliases() {

@@ -66,13 +66,39 @@ pub const GENRES: [Genre; BUILTIN.len()] = {
 
 // 検査の中のコードの `crate::score::…`・`crate::render(…)`・`crate::Rendered` をそのまま通す
 #[cfg(test)]
-use ibgm_core::{Rendered, fx, render, score, synth, test_jobs};
+use ibgm_core::{Rendered, fx, synth, test_jobs};
+
+/// 検査は配線に下ろす前の作曲のまとまりを見る (docs/node_graph.md 9 章の段 2): 検査の中の `Score` は [`ibgm_core::draft::Draft`]、
+/// `generate` は `generate_draft`、`crate::render(…)` は下ろしてから描く
+#[cfg(test)]
+mod score {
+    pub use ibgm_core::score::Draft as Score;
+    pub use ibgm_core::score::*;
+}
+#[cfg(test)]
+mod render {
+    pub use ibgm_core::render::*;
+    /// 作曲のまとまりを下ろしてから組む描画器
+    pub struct Renderer;
+    impl Renderer {
+        #[allow(clippy::new_ret_no_self)]
+        pub fn new(d: &ibgm_core::draft::Draft) -> Result<ibgm_core::render::Renderer, String> {
+            ibgm_core::render::Renderer::new(&d.lower()?)
+        }
+    }
+}
+#[cfg(test)]
+fn render(d: &ibgm_core::draft::Draft) -> Result<Rendered, String> {
+    ibgm_core::render(&d.lower()?)
+}
 
 /// 作曲の検査 (`compose::tests`)。crate を分ける前と同じ道 (`crate::compose::…`) で共通の処理とジャンルを引けるようにする
 // 共通の処理の `compose` (隠した再エクスポート) をテストの中だけこのモジュールで置き換える
 #[cfg(test)]
 #[allow(hidden_glob_reexports)]
 mod compose {
+    #[allow(unused_imports)]
+    pub(crate) use ibgm_compose_std::compose::generate_draft as generate;
     pub(crate) use ibgm_compose_std::compose::*;
     // 分ける前の compose.rs の非公開の `use` (ジャンル専用の検査が `use crate::compose::*` で拾っていたもの)
     #[allow(unused_imports)]
@@ -91,6 +117,7 @@ mod compose {
     /// 公開の面 (入口の crate が出すもの)。全ジャンル共通の検査はここと `internals` だけから引く
     pub(crate) mod public {
         pub(crate) use crate::GENRES;
+        pub(crate) use ibgm_compose_std::compose::public::generate_draft as generate;
         pub(crate) use ibgm_compose_std::compose::public::*;
     }
 

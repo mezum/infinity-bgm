@@ -707,6 +707,27 @@ impl FxSpec {
         }
     }
 
+    /// `source` を `src` にしたもの (`source` の無い種類はそのまま)。配線の譜面では `source` を書かず、入力ポートでつなぐ
+    pub fn with_source(&self, src: &str) -> FxSpec {
+        let mut s = self.clone();
+        match &mut s {
+            FxSpec::Comp(p) => p.source = src.into(),
+            FxSpec::Duck(p) => p.source = src.into(),
+            FxSpec::Notepan(p) => p.source = src.into(),
+            FxSpec::Plugin(p) => {
+                if let Some(v) = p.params.0.iter_mut().find(|(n, _)| *n == "source") {
+                    v.1 = Value::Text(src.into());
+                }
+            }
+            _ => {}
+        }
+        s
+    }
+
+    pub fn without_source(&self) -> FxSpec {
+        self.with_source("")
+    }
+
     /// 出力の遅れ (サンプル)。`oversample: true` の段 (drive・hardclip) は 4 倍の往復の分 (`OS4_DELAY` = 64)
     pub fn latency(&self) -> usize {
         let os = self
@@ -714,14 +735,6 @@ impl FxSpec {
             .iter()
             .any(|(n, v)| *n == "oversample" && *v == Value::Bool(true));
         if os { OS4_DELAY } else { 0 }
-    }
-
-    /// 数値のパラメータ name の譜面の値 (数値でない・無い名前なら None)
-    pub(crate) fn num(&self, name: &str) -> Option<f32> {
-        match self.values().into_iter().find(|(n, _)| *n == name)?.1 {
-            Value::Num(v) => Some(v),
-            _ => None,
-        }
     }
 
     /// 種類 (登録簿の `EffectKind`)

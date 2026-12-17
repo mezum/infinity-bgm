@@ -799,7 +799,7 @@ fn low_probe_db(s: &Draft) -> Option<f64> {
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;
-    let pcm = crate::render(&x).unwrap().pcm;
+    let pcm = crate::render(&x.lower().unwrap()).unwrap().pcm;
     let tail = &pcm[pcm.len() / 2..];
     let ms = tail.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / tail.len() as f64;
     Some(10.0 * ms.max(1e-20).log10())

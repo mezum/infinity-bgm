@@ -1,8 +1,8 @@
 //! 生成結果の品質指標。耳で聴けないので、譜面を展開してメロディと密度を数値で確かめる。
-//! 生成器の内部状態ではなく最終的な Score から計算するので、手で編集した譜面にも使える。
+//! 生成器の内部状態ではなく最終的な Draft から計算するので、手で編集した譜面にも使える。
 
 use crate::score::{
-    Follow, Pitch, ResolvedChord, Scale, Score, SectionKind, Token, Transform, degree_to_midi,
+    Draft, Follow, Pitch, ResolvedChord, Scale, SectionKind, Token, Transform, degree_to_midi,
 };
 use std::collections::BTreeMap;
 use std::fmt;
@@ -140,7 +140,7 @@ struct Ctx {
 }
 
 impl Ctx {
-    fn new(s: &Score) -> Ctx {
+    fn new(s: &Draft) -> Ctx {
         let mut bar_start = vec![];
         let (mut b, mut mi) = (0.0, 0);
         for bar in 1..=s.bars + 1 {
@@ -206,7 +206,7 @@ impl Ctx {
 /// トラックのノートを展開する (タイで繋がった同じ高さの音は 1 音にまとめる)
 /// ハモリ ([`is_harm`]。主旋律の指標は和音のトップノート = 主旋律で数える) とビルドのロール ([`is_roll`]) は除く。
 /// 16 分の連打に刻んだ clip ([`is_chop`]) は、続けて鳴る同じ高さの音を 1 音にまとめる (旋律の線として数える)
-pub fn expand(s: &Score, track: &str) -> Vec<Ev> {
+pub fn expand(s: &Draft, track: &str) -> Vec<Ev> {
     expand_sel(s, track, Sel::Main, false)
 }
 
@@ -219,7 +219,7 @@ pub fn is_chop(clip: &str) -> bool {
 }
 
 /// [`expand`] と同じだが、連打に刻んだ clip ([`is_chop`]) の音を 1 打ずつ数える (リズムの指標用)
-pub fn expand_hits(s: &Score, track: &str) -> Vec<Ev> {
+pub fn expand_hits(s: &Draft, track: &str) -> Vec<Ev> {
     expand_opt(s, track, Sel::Main, false, false)
 }
 
@@ -252,17 +252,17 @@ pub fn is_spread(clip: &str) -> bool {
 pub const SPREAD_CHOP_SUFFIX: &str = "_arp_rep";
 
 /// トラックの分散和音の clip の音だけを展開する
-pub fn expand_spread(s: &Score, track: &str) -> Vec<Ev> {
+pub fn expand_spread(s: &Draft, track: &str) -> Vec<Ev> {
     expand_opt(s, track, Sel::Spread, false, false)
 }
 
 /// トラックの下支えの clip の音だけを展開する
-pub fn expand_under(s: &Score, track: &str) -> Vec<Ev> {
+pub fn expand_under(s: &Draft, track: &str) -> Vec<Ev> {
     expand_opt(s, track, Sel::Under, false, false)
 }
 
 /// トラックのハモリの clip の音だけを展開する
-pub fn expand_harm(s: &Score, track: &str) -> Vec<Ev> {
+pub fn expand_harm(s: &Draft, track: &str) -> Vec<Ev> {
     expand_sel(s, track, Sel::Harm, false)
 }
 
@@ -276,7 +276,7 @@ pub fn is_roll(clip: &str) -> bool {
 }
 
 /// トラックのビルドのロールの clip の音だけを展開する
-pub fn expand_roll(s: &Score, track: &str) -> Vec<Ev> {
+pub fn expand_roll(s: &Draft, track: &str) -> Vec<Ev> {
     expand_sel(s, track, Sel::Roll, false)
 }
 
@@ -292,15 +292,15 @@ enum Sel {
 
 /// トラックの `follow: chord` の配置のうち、単音で鳴らす音だけを展開する (和音のトークンは飛ばす)。
 /// コードの構成音を分散して鳴らす伴奏 (アルペジオなど) のスケール外の音を数える用
-pub fn expand_chord_mono(s: &Score, track: &str) -> Vec<Ev> {
+pub fn expand_chord_mono(s: &Draft, track: &str) -> Vec<Ev> {
     expand_sel(s, track, Sel::Main, true)
 }
 
-fn expand_sel(s: &Score, track: &str, sel: Sel, chord_mono: bool) -> Vec<Ev> {
+fn expand_sel(s: &Draft, track: &str, sel: Sel, chord_mono: bool) -> Vec<Ev> {
     expand_opt(s, track, sel, chord_mono, true)
 }
 
-fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bool) -> Vec<Ev> {
+fn expand_opt(s: &Draft, track: &str, sel: Sel, chord_mono: bool, merge_chop: bool) -> Vec<Ev> {
     let cx = Ctx::new(s);
     let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
         return vec![];
@@ -406,7 +406,7 @@ fn expand_opt(s: &Score, track: &str, sel: Sel, chord_mono: bool, merge_chop: bo
 
 /// トラックの和音 (2 音以上のトークン) を発音の拍と音高 (昇順) で展開する。ハモリ・ロールの clip と
 /// オートメーションは除く。コードのパートの和音の並べ方 (トップノートの跳躍・各声部の移動) の計測用
-pub fn chord_voicings(s: &Score, track: &str) -> Vec<(f64, Vec<i32>)> {
+pub fn chord_voicings(s: &Draft, track: &str) -> Vec<(f64, Vec<i32>)> {
     chord_hits(s, track)
         .into_iter()
         .map(|(b, _, v)| (b, v))
@@ -414,7 +414,7 @@ pub fn chord_voicings(s: &Score, track: &str) -> Vec<(f64, Vec<i32>)> {
 }
 
 /// [`chord_voicings`] に音符の長さを付けたもの (発音の拍, 長さ, 音高の昇順)
-pub fn chord_hits(s: &Score, track: &str) -> Vec<(f64, f64, Vec<i32>)> {
+pub fn chord_hits(s: &Draft, track: &str) -> Vec<(f64, f64, Vec<i32>)> {
     let cx = Ctx::new(s);
     let Some(t) = s.tracks.iter().find(|t| t.name == track) else {
         return vec![];
@@ -464,8 +464,9 @@ pub fn chord_hits(s: &Score, track: &str) -> Vec<(f64, f64, Vec<i32>)> {
 }
 
 /// キック (逆再生を除く) の拍位置 (曲頭から、昇順・重複なし)。DJ の拍ずれの検証用
-pub fn kick_beats(s: &Score) -> Vec<f64> {
+pub fn kick_beats(s: &impl super::Song) -> Vec<f64> {
     use crate::{score::Instrument, synth::DrumKind};
+    let s = &*s.draft();
     let mut v: Vec<f64> = s
         .tracks
         .iter()
@@ -482,7 +483,7 @@ pub fn kick_beats(s: &Score) -> Vec<f64> {
 }
 
 /// 発音数 (和音は 1 つと数える)
-fn onsets(s: &Score, track: &crate::score::Track, cx: &Ctx, counts: &mut [usize]) {
+fn onsets(s: &Draft, track: &crate::score::Track, cx: &Ctx, counts: &mut [usize]) {
     for p in track.clips.iter().filter(|p| {
         !is_harm(&p.clip) && !is_roll(&p.clip) && !is_under(&p.clip) && !is_spread(&p.clip)
     }) {
@@ -510,7 +511,7 @@ fn onsets(s: &Score, track: &crate::score::Track, cx: &Ctx, counts: &mut [usize]
     }
 }
 
-pub fn analyze(s: &Score) -> MelodyStats {
+pub fn analyze(s: &Draft) -> MelodyStats {
     let cx = Ctx::new(s);
     let mut st = MelodyStats {
         lowest: i32::MAX,
@@ -752,7 +753,7 @@ impl Climax {
 
 /// ドロップ (`kind: drop`) ごとにメロディの最高音の位置と、その小節を含む 8 小節ブロックの厚み
 /// (音が鳴っているトラックの数。音量 0 のトラックとメロディ自身は除く) を比べる
-pub fn climax(s: &Score) -> Climax {
+pub fn climax(s: &Draft) -> Climax {
     use crate::score::SectionKind;
     let cx = Ctx::new(s);
     let nb = s.bars as usize;
@@ -829,7 +830,7 @@ impl Clashes {
 /// 同時に鳴る音どうしの半音の衝突を数える (シンセのトラック全部。8 分より長い音だけを見て、
 /// メロディの経過音のような短い非和声音は除く)。コード構成音どうしの半音 (maj7 の 7 度と根音など) は数えない。
 /// 「彩りの小節」は、臨時記号付きの度数か、dom7 / dim / dim7 / aug / sus / 6 の品質のコードを含む小節
-pub fn clashes(s: &Score) -> Clashes {
+pub fn clashes(s: &Draft) -> Clashes {
     use crate::score::{Instrument, Quality};
     let cx = Ctx::new(s);
     let mut colored = vec![false; s.bars as usize];
@@ -916,7 +917,7 @@ pub fn clashes(s: &Score) -> Clashes {
 
 /// シードどうしの違いを比べるための指紋: (小節内の 16 分位置, 直前の音からの音程) の列。主旋律 (lead) の無い曲
 /// (rawstyle のクライマックスなし) はアンチクライマックスの主役のスクリーチで
-pub fn signature(s: &Score) -> Vec<(i32, i32)> {
+pub fn signature(s: &Draft) -> Vec<(i32, i32)> {
     let mut ev = expand(s, "lead");
     if ev.is_empty() {
         ev = expand(s, "screech");
@@ -1104,7 +1105,7 @@ pub struct PeakTones {
     pub at: Vec<(usize, f64, i32, bool)>,
 }
 
-pub fn peak_tones(s: &Score) -> PeakTones {
+pub fn peak_tones(s: &Draft) -> PeakTones {
     let cx = Ctx::new(s);
     let ev = expand(s, "lead");
     let mut r = PeakTones::default();
@@ -1201,7 +1202,7 @@ pub fn peak_tones(s: &Score) -> PeakTones {
 }
 
 /// メロディのトラック (lead / vox / keys) の非和声音を分類して数える
-pub fn nct(s: &Score) -> Nct {
+pub fn nct(s: &Draft) -> Nct {
     let mut r = Nct::default();
     let cx = Ctx::new(s);
     for &name in MELODY_TRACKS {
@@ -1293,7 +1294,7 @@ pub struct OutNote<'a> {
 /// `tracks` (旋律系は [`LINE_TRACKS`]。`lead` を含めばハモリも) の音のうち、その時点のキーのスケールに無い音を数える。
 /// 戻り値は (スケール外の音, 全音数, 転調の直前の小節で新しいキーのスケールで書いた音の数)。転調の直前の
 /// 1 小節の音は、旧キーか新しいキーのどちらかのスケールにあればスケール内とみなす (転調先へのアウフタクト)
-pub fn scale_outs<'a>(s: &Score, tracks: &[&'a str]) -> (Vec<OutNote<'a>>, usize, usize) {
+pub fn scale_outs<'a>(s: &Draft, tracks: &[&'a str]) -> (Vec<OutNote<'a>>, usize, usize) {
     let harm = tracks
         .contains(&"lead")
         .then(|| ("harm", expand_harm(s, "lead")));
@@ -1307,7 +1308,7 @@ pub fn scale_outs<'a>(s: &Score, tracks: &[&'a str]) -> (Vec<OutNote<'a>>, usize
 
 /// `follow: chord` で置いた配置のあるトラック (コードの構成音を鳴らす伴奏)。旋律系のトラック ([`LINE_TRACKS`])・
 /// ベースは除く (`scale_report` で対象を決める)
-pub fn chord_follow_tracks(s: &Score) -> Vec<&str> {
+pub fn chord_follow_tracks(s: &Draft) -> Vec<&str> {
     s.tracks
         .iter()
         .filter(|t| {
@@ -1328,12 +1329,12 @@ pub fn chord_follow_tracks(s: &Score) -> Vec<&str> {
 
 /// 伴奏の `follow: chord` の単音 ([`expand_chord_mono`]) のうち、その時点のキーのスケールに無い音
 /// ([`scale_outs`] と同じ数え方)
-pub fn chord_mono_outs<'a>(s: &Score, tracks: &[&'a str]) -> (Vec<OutNote<'a>>, usize, usize) {
+pub fn chord_mono_outs<'a>(s: &Draft, tracks: &[&'a str]) -> (Vec<OutNote<'a>>, usize, usize) {
     outs_of(s, tracks.iter().map(|&t| (t, expand_chord_mono(s, t))))
 }
 
 fn outs_of<'a>(
-    s: &Score,
+    s: &Draft,
     tracks: impl Iterator<Item = (&'a str, Vec<Ev>)>,
 ) -> (Vec<OutNote<'a>>, usize, usize) {
     let cx = Ctx::new(s);
@@ -1397,7 +1398,7 @@ fn outs_of<'a>(
 /// 旋律系のトラック ([`LINE_TRACKS`] とハモリ) の音のうち、スケール外の構成音を持つコード (dim / sus 以外) の上で、
 /// コードトーンでなく、構成音と半音でぶつかり、強拍 (1・3 拍目の頭) で鳴るか 1 拍以上伸ばす音
 /// (C メジャーの bVI = Ab の上の強拍の A や G など)。(トラック, 拍, MIDI, 長さ) の列
-pub fn chromatic_rubs(s: &Score) -> Vec<(&'static str, f64, i32, f64)> {
+pub fn chromatic_rubs(s: &Draft) -> Vec<(&'static str, f64, i32, f64)> {
     let cx = Ctx::new(s);
     let harm = ("harm", expand_harm(s, "lead"));
     let tracks = LINE_TRACKS
@@ -1437,16 +1438,16 @@ pub fn chromatic_rubs(s: &Score) -> Vec<(&'static str, f64, i32, f64)> {
 /// sus / dim の和音 (sus2・sus4・7sus4・dim・dim7・m7b5) がどこに置かれているかの数:
 /// [盛り上げる直前 (サビ相当の直前の小節・最高音の小節の前の小節), 盛り上がりの瞬間 (サビ相当の最高音の小節),
 /// セクションの末尾 (最後の 2 小節。V → I の終止の V を含む), 転調の準備と予兆 (転調の 1〜5 小節前), それ以外]
-pub fn color_places(s: &Score) -> [usize; 5] {
+pub fn color_places(s: &Draft) -> [usize; 5] {
     places(s, false)
 }
 
 /// [`color_places`] の sus (sus2・sus4・7sus4) だけの版
-pub fn sus_places(s: &Score) -> [usize; 5] {
+pub fn sus_places(s: &Draft) -> [usize; 5] {
     places(s, true)
 }
 
-fn places(s: &Score, sus_only: bool) -> [usize; 5] {
+fn places(s: &Draft, sus_only: bool) -> [usize; 5] {
     use crate::score::Quality as Q;
     let peaks: Vec<usize> = climax(s).drops.iter().map(|d| d.1).collect();
     let mods: Vec<u32> = s.key.iter().skip(1).map(|k| k.at.bar).collect();
@@ -1506,7 +1507,7 @@ pub struct ChordColors {
 }
 
 /// コードの彩りを数える
-pub fn chord_colors(s: &Score) -> ChordColors {
+pub fn chord_colors(s: &Draft) -> ChordColors {
     let cx = Ctx::new(s);
     let mut r = ChordColors::default();
     let end = *cx.bar_start.last().unwrap();
@@ -1572,7 +1573,7 @@ pub fn chord_colors(s: &Score) -> ChordColors {
 /// 現れる小節を数える: 新しいキーにしか無い音を含むコード、新しいキーの V を根音にする旧キーの三和音でないコード、
 /// ライザー (転調の小節で終わるもの)。編曲の予兆 (キメ) は 1 小節なので数えない。`i` は何番目のキーへの転調か (1 始まり)。
 /// 前の転調より前の小節は数えない
-pub fn foreshadow_lead(s: &Score, i: usize) -> Option<u32> {
+pub fn foreshadow_lead(s: &Draft, i: usize) -> Option<u32> {
     let k = s.key.get(i)?;
     let m = k.at.bar;
     let (old, sc) = (s.key[i - 1].root.midi, s.key[i - 1].scale);
@@ -1615,7 +1616,7 @@ pub fn foreshadow_lead(s: &Score, i: usize) -> Option<u32> {
 }
 
 /// 小節ごとのコードの構成音 (絶対的なピッチクラスのビットマスク。1 小節に複数のコードがあれば合わせる)
-pub fn bar_masks(s: &Score) -> Vec<u16> {
+pub fn bar_masks(s: &Draft) -> Vec<u16> {
     let cx = Ctx::new(s);
     let mut out = vec![0u16; s.bars as usize];
     // セットアップは和声楽器が鳴らず、ベース (チップチューンは三角波) の音 (主音とオクターブ、最後の小節は
@@ -1694,7 +1695,7 @@ pub struct Spice {
 
 #[cfg_attr(not(test), allow(dead_code))]
 /// 曲中の sus / dim の和音をすべて調べる (`chord_colors` と同じ構成音による判定)
-pub fn spices(s: &Score) -> Vec<Spice> {
+pub fn spices(s: &Draft) -> Vec<Spice> {
     let cx = Ctx::new(s);
     let end = *cx.bar_start.last().unwrap();
     let rel = |t: f64, c: &ResolvedChord| {
@@ -1789,7 +1790,7 @@ pub fn spices(s: &Score) -> Vec<Spice> {
 
 /// 曲のコードの並び: (小節 (1 始まり), 主音からの根音 (0〜11), 構成音, その時点のスケールに無い音を含むか)
 #[cfg_attr(not(test), allow(dead_code))]
-pub fn chord_seq(s: &Score) -> Vec<(u32, i32, Vec<i32>, bool)> {
+pub fn chord_seq(s: &Draft) -> Vec<(u32, i32, Vec<i32>, bool)> {
     let cx = Ctx::new(s);
     cx.chords
         .iter()
@@ -1826,7 +1827,7 @@ pub struct BassNote {
 
 /// 曲のベース音の並び (docs/harmony.md 12 章の集計用)
 #[cfg_attr(not(test), allow(dead_code))]
-pub fn bass_line(s: &Score) -> Vec<BassNote> {
+pub fn bass_line(s: &Draft) -> Vec<BassNote> {
     let cx = Ctx::new(s);
     cx.chords
         .iter()
@@ -1882,7 +1883,7 @@ pub fn mode_brightness(sc: Scale) -> f64 {
 }
 
 /// 曲の明るさスコア。セットアップ (和声の無い曲頭の 8 小節) の和音は数えない
-pub fn brightness(s: &Score) -> Brightness {
+pub fn brightness(s: &Draft) -> Brightness {
     let cx = Ctx::new(s);
     let end = *cx.bar_start.last().unwrap();
     let mut mode = 0.0;

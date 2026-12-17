@@ -10,7 +10,7 @@
 use super::Rng;
 use super::stats::{brightness, kick_beats};
 use crate::GenreDef;
-use crate::score::{Score, SectionKind};
+use crate::score::{Draft, SectionKind};
 use std::sync::OnceLock;
 
 /// 語彙の 1 語
@@ -156,7 +156,7 @@ impl Feel {
     /// 作曲結果から求める。明暗は明るさスコア ([`brightness`]: スケール・和音の長短・メロディの長短の音程。
     /// docs/metrics.md 6 章) を丸めたもの (-0.5〜0.5 は中立)。
     /// 勢いはジャンル・テンポ・ドロップの割合・キックの密度から
-    pub fn of(s: &Score, g: &'static GenreDef) -> Feel {
+    pub fn of(s: &Draft, g: &'static GenreDef) -> Feel {
         let bright = brightness(s).score.round().clamp(-2.0, 2.0) as i32;
         let drop: u32 = s
             .sections
@@ -210,13 +210,13 @@ pub fn words(title: &str) -> Vec<String> {
 
 /// 曲名を作る。`words` の単語は使わず、`titles` の曲名はなるべく避ける (どちらも小文字。連続再生で直近の曲と
 /// 被らないように)
-pub fn make(s: &Score, g: &'static GenreDef, words: &[String], titles: &[String]) -> String {
+pub fn make(s: &Draft, g: &'static GenreDef, words: &[String], titles: &[String]) -> String {
     make_parts(s, g, words, titles).0
 }
 
 /// 曲名と使った語。同じ単語・同じ語幹 (先頭 4 文字) が 2 回出るもの、作品名に当たるものは引き直す
 pub fn make_parts(
-    s: &Score,
+    s: &Draft,
     g: &'static GenreDef,
     avoid: &[String],
     titles: &[String],

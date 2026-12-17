@@ -37,6 +37,15 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
+    /// チャンネルの名前 (イベントは無し)
+    fn chans(self) -> &'static [&'static str] {
+        match self {
+            Kind::Stereo => &["left", "right"],
+            Kind::Mono => &["value"],
+            Kind::Events => &[],
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Kind::Stereo => "値 [left, right]",
@@ -127,25 +136,60 @@ pub(crate) trait Node: Send {
     fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]);
 }
 
-/// 入力ポートにつなぐ相手 (出力ノードの ID + セマンティック名。名前を省くと既定の出力)
+/// 入力ポートにつなぐ相手 (出力ノードの ID + セマンティック名 + 番号。名前を省くと既定の出力。docs/node_graph.md 3.2)
+#[derive(Clone)]
 pub(crate) struct Ref {
     pub node: String,
     pub out: Option<String>,
+    pub index: u32,
+    /// 相手のチャンネル (省くとポートのチャンネル名に合わせる。3.3)
+    pub ch: Option<String>,
+    /// 譜面の `auto:` に書いたもの (エラーの場所の表示だけに使う)
+    pub auto: bool,
 }
 
+#[cfg(test)]
 impl Ref {
     pub fn to(node: impl Into<String>) -> Ref {
         Ref {
             node: node.into(),
             out: None,
+            index: 0,
+            ch: None,
+            auto: false,
         }
     }
 
     pub fn out(node: impl Into<String>, out: impl Into<String>) -> Ref {
         Ref {
-            node: node.into(),
             out: Some(out.into()),
+            ..Ref::to(node)
         }
+    }
+}
+
+impl From<&crate::score::PortRef> for Ref {
+    fn from(r: &crate::score::PortRef) -> Ref {
+        Ref {
+            node: r.node.clone(),
+            out: r.out.clone(),
+            index: r.index,
+            ch: r.ch.clone(),
+            auto: false,
+        }
+    }
+}
+
+impl std::fmt::Display for Ref {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.node)?;
+        if let Some(o) = &self.out {
+            write!(f, ":{o}")?;
+        }
+        if self.index != 0 {
+            write!(f, "[{}]", self.index)?;
+        }
+        Ok(())
     }
 }
 
@@ -163,6 +207,34 @@ pub(crate) struct NodeDef {
 
 /// (ノードの番号, 出力の番号)
 type Wire = (usize, usize);
+
+/// ポートのチャンネルごとの (相手, 相手のチャンネル)。イベントは 1 つ
+type ChanMap = Vec<Option<(Wire, usize)>>;
+
+/// 1 ノードの入力のチャンネルの合計の上限 (docs/node_graph.md 10 章 D12)
+const MAX_CHANNELS: usize = 256;
+
+/// 打ち間違いの候補: 編集距離が 2 以下でいちばん近い名前
+fn near<'a>(name: &str, all: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let dist = |a: &str, b: &str| {
+        let b: Vec<char> = b.chars().collect();
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for (i, ca) in a.chars().enumerate() {
+            let mut prev = row[0];
+            row[0] = i + 1;
+            for (j, &cb) in b.iter().enumerate() {
+                let cur = row[j + 1];
+                row[j + 1] = (prev + (ca != cb) as usize).min(row[j] + 1).min(cur + 1);
+                prev = cur;
+            }
+        }
+        row[b.len()]
+    };
+    all.map(|c| (dist(name, c), c))
+        .filter(|&(d, _)| d <= (name.len() / 3).clamp(1, 2) && d < name.len())
+        .min_by_key(|&(d, _)| d)
+        .map(|x| x.1)
+}
 
 /// 確定した配線
 pub(crate) struct Graph {
@@ -223,54 +295,159 @@ impl Graph {
                 ));
             }
         }
-        let ports: Vec<Vec<Port>> = defs.iter().map(|d| d.node.inputs()).collect();
+        let mut ports: Vec<Vec<Port>> = defs.iter().map(|d| d.node.inputs()).collect();
         let outs: Vec<Vec<(String, Kind)>> = defs.iter().map(|d| d.node.outputs()).collect();
         let mut wires: Vec<Vec<Option<Wire>>> = ports.iter().map(|p| vec![None; p.len()]).collect();
+        // チャンネルを付け替える所 (ノード, ポート, ポートのチャンネルごとの (相手, 相手のチャンネル))
+        let mut adapters: Vec<(usize, usize, ChanMap)> = vec![];
         for (i, d) in defs.iter().enumerate() {
             let at = format!("nodes[{i}] ({})", d.id);
+            // ポートごとの (ポートのチャンネル (None = 全部), 相手, 書いた名前)
+            let mut by_port: Vec<Vec<(Option<usize>, &Ref, &str)>> = vec![vec![]; ports[i].len()];
             for (name, r) in &d.ins {
-                let Some(pi) = ports[i].iter().position(|p| &p.name == name) else {
+                let sect = if r.auto { "auto" } else { "in" };
+                // `ポート.チャンネル` (ポートの名前そのものに `.` を含むパラメータ (`filter.cutoff`) はそのまま)
+                let (base, ch) = match name.rsplit_once('.') {
+                    Some((a, b)) if !ports[i].iter().any(|p| &p.name == name) => (a, Some(b)),
+                    _ => (name.as_str(), None),
+                };
+                let Some(pi) = ports[i].iter().position(|p| p.name == base) else {
                     let all: Vec<_> = ports[i].iter().map(|p| p.name.as_str()).collect();
                     errs.push(format!(
-                        "{at}.in: ポート '{name}' はありません (ポート: {})",
+                        "{at}.{sect}: ポート '{name}' はありません (ポート: {})",
                         all.join(", ")
                     ));
                     continue;
                 };
-                let Some(&s) = index.get(r.node.as_str()) else {
-                    errs.push(format!("{at}.in.{name}: ノード '{}' がありません", r.node));
-                    continue;
+                let chans = ports[i][pi].kind.chans();
+                let ch = match ch {
+                    None => None,
+                    Some(c) => match chans.iter().position(|x| *x == c) {
+                        Some(k) => Some(k),
+                        None => {
+                            errs.push(format!(
+                                "{at}.{sect}.{name}: ポート '{base}' にチャンネル '{c}' はありません (チャンネル: {})",
+                                if chans.is_empty() { "無し".into() } else { chans.join(", ") }
+                            ));
+                            continue;
+                        }
+                    },
                 };
-                let oi = match &r.out {
-                    None if outs[s].is_empty() => None,
-                    None => Some(0),
-                    Some(o) => outs[s].iter().position(|x| &x.0 == o),
-                };
-                let Some(oi) = oi else {
-                    let all: Vec<_> = outs[s].iter().map(|x| x.0.as_str()).collect();
-                    errs.push(format!(
-                        "{at}.in.{name}: '{}' に出力 '{}' はありません (出力: {})",
-                        r.node,
-                        r.out.as_deref().unwrap_or(""),
-                        all.join(", ")
-                    ));
-                    continue;
-                };
-                let (want, got) = (ports[i][pi].kind, outs[s][oi].1);
-                if want != got {
-                    errs.push(format!(
-                        "{at}.in.{name}: '{}' は{}です (このポートは{})",
-                        r.node,
-                        got.name(),
-                        want.name()
-                    ));
+                by_port[pi].push((ch, r, name));
+            }
+            for (pi, refs) in by_port.into_iter().enumerate() {
+                let want = ports[i][pi].kind;
+                let chans = want.chans();
+                let mut map: ChanMap = vec![None; chans.len().max(1)];
+                let mut ok = !refs.is_empty();
+                for (pch, r, name) in refs {
+                    let at = format!("{at}.{}.{name}", if r.auto { "auto" } else { "in" });
+                    let Some(&s) = index.get(r.node.as_str()) else {
+                        let near = near(&r.node, defs.iter().map(|d| d.id.as_str()))
+                            .map_or(String::new(), |n| format!(" (近い名前: {n})"));
+                        errs.push(format!("{at}: ノード '{}' がありません{near}", r.node));
+                        ok = false;
+                        continue;
+                    };
+                    let oi = match &r.out {
+                        None if outs[s].is_empty() => None,
+                        None => Some(0),
+                        Some(o) => outs[s].iter().position(|x| &x.0 == o),
+                    };
+                    let Some(oi) = oi else {
+                        let all: Vec<_> = outs[s].iter().map(|x| x.0.as_str()).collect();
+                        errs.push(format!(
+                            "{at}: '{}' に出力 '{}' はありません (出力: {})",
+                            r.node,
+                            r.out.as_deref().unwrap_or(""),
+                            if all.is_empty() {
+                                "無し".into()
+                            } else {
+                                all.join(", ")
+                            }
+                        ));
+                        ok = false;
+                        continue;
+                    };
+                    // 今の出力の番号の長さは全部 1 (声に分けるノードは段 5)
+                    if r.index != 0 {
+                        errs.push(format!("{at}: '{r}': 番号は 0〜0 です"));
+                        ok = false;
+                        continue;
+                    }
+                    let got = outs[s][oi].1;
+                    if (want == Kind::Events) != (got == Kind::Events) {
+                        errs.push(format!(
+                            "{at}: '{r}' は{}です (このポートは{})",
+                            got.name(),
+                            want.name()
+                        ));
+                        ok = false;
+                        continue;
+                    }
+                    if want == Kind::Events {
+                        if r.ch.is_some() {
+                            errs.push(format!("{at}: イベントにチャンネル (ch) はありません"));
+                            ok = false;
+                        } else if map[0].replace(((s, oi), 0)).is_some() {
+                            errs.push(format!(
+                                "{at}: 1 つのポートに 2 つ以上つないでいます (合わせるなら merge を通してください)"
+                            ));
+                            ok = false;
+                        }
+                        continue;
+                    }
+                    let have = got.chans();
+                    let targets: Vec<usize> = pch.map_or((0..chans.len()).collect(), |c| vec![c]);
+                    for t in targets {
+                        let c = r.ch.as_deref().unwrap_or(chans[t]);
+                        let Some(sc) = have.iter().position(|x| *x == c) else {
+                            errs.push(match (&r.ch, got) {
+                                (None, Kind::Mono) => format!(
+                                    "{at}: '{r}' に {} はありません (value だけ)。モノを両方に入れるなら {{ node: {}, ch: value }} と書いてください",
+                                    chans.join("・"),
+                                    r.node
+                                ),
+                                (None, _) => format!(
+                                    "{at}: '{r}' に value はありません (left・right)。片方を入れるなら {{ node: {}, ch: left }} と書いてください",
+                                    r.node
+                                ),
+                                (Some(_), _) => format!(
+                                    "{at}: '{r}' にチャンネル '{c}' はありません (チャンネル: {})",
+                                    have.join(", ")
+                                ),
+                            });
+                            ok = false;
+                            break;
+                        };
+                        if map[t].replace(((s, oi), sc)).is_some() {
+                            errs.push(format!(
+                                "{at}: 1 つのポート (チャンネル) に 2 つ以上つないでいます (合わせるなら mixer を通してください)"
+                            ));
+                            ok = false;
+                        }
+                    }
+                }
+                if !ok {
                     continue;
                 }
-                if wires[i][pi].replace((s, oi)).is_some() {
-                    errs.push(format!(
-                        "{at}.in.{name}: 1 つのポートに 2 つ以上つないでいます"
-                    ));
+                // そのまま (相手 1 つ・同じ型・同じチャンネルの並び) なら直につなぐ
+                let w = map[0].map(|x| x.0);
+                let direct = map.iter().enumerate().all(|(t, x)| {
+                    x.is_some_and(|(sw, c)| Some(sw) == w && c == t && outs[sw.0][sw.1].1 == want)
+                });
+                if direct {
+                    wires[i][pi] = w;
+                } else {
+                    adapters.push((i, pi, map));
                 }
+            }
+            // 1 ノードのチャンネルの合計の上限 (D12)
+            let n: usize = ports[i].iter().map(|p| p.kind.chans().len()).sum();
+            if n > MAX_CHANNELS {
+                errs.push(format!(
+                    "{at}: 入力のチャンネルが {n} 本あります (1 ノード {MAX_CHANNELS} 本まで)"
+                ));
             }
         }
         let renderers: Vec<usize> = (0..defs.len())
@@ -281,14 +458,17 @@ impl Graph {
                 "renderer は 1 つだけ置いてください ({} 個あります)",
                 renderers.len()
             ));
+        } else if wires[renderers[0]][0].is_none() && !adapters.iter().any(|a| a.0 == renderers[0])
+        {
+            let r = renderers[0];
+            errs.push(format!(
+                "nodes[{r}] ({}).in.audio: renderer の audio をつないでください",
+                defs[r].id
+            ));
         }
         if !errs.is_empty() {
             return Err(errs.join("\n"));
         }
-        let order = topo(&wires).map_err(|cyc| {
-            let path: Vec<_> = cyc.iter().map(|&i| defs[i].id.as_str()).collect();
-            format!("配線が循環しています: {}", path.join(" → "))
-        })?;
         let mut ids: Vec<String> = vec![];
         let mut nodes: Vec<Box<dyn Node>> = vec![];
         let mut kinds: Vec<Vec<Kind>> = outs
@@ -299,6 +479,66 @@ impl Graph {
             ids.push(d.id);
             nodes.push(d.node);
         }
+        // チャンネルの付け替えは、相手ごとの入力を持つ小さなノードを挟む
+        for (i, pi, map) in adapters {
+            let mut srcs: Vec<Wire> = map.iter().flatten().map(|x| x.0).collect();
+            srcs.sort_unstable();
+            srcs.dedup();
+            let kind = ports[i][pi].kind;
+            let src_kinds = srcs.iter().map(|w| kinds[w.0][w.1]).collect();
+            let map = map
+                .iter()
+                .map(|x| x.map(|(w, c)| (srcs.binary_search(&w).unwrap(), c)))
+                .collect();
+            ids.push(format!("{}/ch:{}", ids[i], ports[i][pi].name));
+            let a = Chans {
+                srcs: src_kinds,
+                map,
+                kind,
+            };
+            ports.push(a.inputs());
+            nodes.push(Box::new(a));
+            kinds.push(vec![kind]);
+            wires.push(srcs.into_iter().map(Some).collect());
+            wires[i][pi] = Some((nodes.len() - 1, 0));
+        }
+        // renderer から逆にたどって届かないノードは描かない (D19)
+        let r = renderers[0];
+        let mut keep = vec![false; nodes.len()];
+        let mut stack = vec![r];
+        while let Some(i) = stack.pop() {
+            if !std::mem::replace(&mut keep[i], true) {
+                stack.extend(wires[i].iter().flatten().map(|w| w.0));
+            }
+        }
+        let mut renum = vec![usize::MAX; nodes.len()];
+        let mut k = 0;
+        for (i, &kp) in keep.iter().enumerate() {
+            if kp {
+                renum[i] = k;
+                k += 1;
+            }
+        }
+        fn filter<T>(v: &mut Vec<T>, keep: &[bool]) {
+            let mut i = 0;
+            v.retain(|_| (keep[i], i += 1).0);
+        }
+        filter(&mut ids, &keep);
+        filter(&mut nodes, &keep);
+        filter(&mut ports, &keep);
+        filter(&mut kinds, &keep);
+        filter(&mut wires, &keep);
+        for w in wires.iter_mut().flatten().flatten() {
+            w.0 = renum[w.0];
+        }
+        let r = renum[r];
+        let order = topo(&wires).map_err(|cyc| {
+            let path: Vec<_> = cyc.iter().map(|&i| ids[i].as_str()).collect();
+            format!(
+                "配線が循環しています: {} (ループは loopback-send / loopback-receive を通してください)",
+                path.join(" → ")
+            )
+        })?;
         // 遅れ: 入力の遅れ L = 入力の遅れの最大 (renderer 以外は CTRL の倍数に切り上げ)、出力の遅れ = L + 宣言の遅れ。
         // 入力の遅れの足りない分は Lag を挟む
         let mut lat: Vec<usize> = vec![0; nodes.len()];
@@ -335,8 +575,7 @@ impl Graph {
             }
             lat[i] = max + nodes[i].latency();
         }
-        let r = renderers[0];
-        let out = wires[r][0].ok_or("renderer の audio がつながっていません")?;
+        let out = wires[r][0].expect("renderer の audio は確かめてある");
         let head = lat[out.0];
         let lmax = lin.iter().copied().max().unwrap_or(0);
         // 入力の数・使い手・段の幅
@@ -681,13 +920,13 @@ fn push_sets(ev: &mut Events, params: &Params, ins: &[Option<&Buf>], pos: usize,
     }
 }
 
-/// track: 音符のイベント (`notes`) と、env clip のレーンごとの値ストリーム (`auto0`〜。制御ブロックごとの階段)
+/// track: 音符のイベント (`notes`) と、env clip のレーンごとの値ストリーム (名前は配置の `out:`。制御ブロックごとの階段。
+/// 最初の点より前は NaN = 値なしで、受け手は譜面の値のまま)
 pub(crate) struct Track {
     /// 描画の位置の昇順
     pub events: Vec<Event>,
     pub ei: usize,
-    /// (レーン, 最初の点より前の値)
-    pub lanes: Vec<(Lane, f32)>,
+    pub lanes: Vec<Lane>,
 }
 
 impl Node for Track {
@@ -696,7 +935,7 @@ impl Node for Track {
     }
     fn outputs(&self) -> Vec<(String, Kind)> {
         let mut o = vec![("notes".to_string(), Kind::Events)];
-        o.extend((0..self.lanes.len()).map(|k| (format!("auto{k}"), Kind::Mono)));
+        o.extend(self.lanes.iter().map(|l| (l.param.clone(), Kind::Mono)));
         o
     }
     fn run(&mut self, ch: &Chunk, _: &[Option<&Buf>], outs: &mut [Buf]) {
@@ -712,10 +951,10 @@ impl Node for Track {
             e.push(((x.frame - ch.p0) as u32, x.ev.block()));
             self.ei += 1;
         }
-        for ((lane, init), out) in self.lanes.iter_mut().zip(autos) {
+        for (lane, out) in self.lanes.iter_mut().zip(autos) {
             let y = &mut out.value_mut()[0];
             for (j, c) in ch.ctxs.iter().enumerate() {
-                let v = lane.value(c.frame).unwrap_or(*init);
+                let v = lane.value(c.frame).unwrap_or(f32::NAN);
                 y[j * CTRL..((j + 1) * CTRL).min(ch.n)].fill(v);
             }
         }
@@ -727,6 +966,8 @@ pub(crate) struct Inst {
     pub inst: Box<dyn InstrumentRt>,
     pub params: Params,
     pub latency: usize,
+    /// クラップの前打ちの長さ (ノートオンの `pre` に渡す。D7)
+    pub pre: u32,
     pub ev: Events,
 }
 
@@ -758,9 +999,12 @@ impl Node for Inst {
                 push_sets(&mut self.ev, &self.params, &ins[1..], b0 + at, at as u32);
                 self.ev.push((at as u32, BlockEvent::Control(*cx)));
                 let end = (b0 + at + CTRL).min(b0 + n);
-                while let Some(&(t, e)) = notes.get(ni)
+                while let Some(&(t, mut e)) = notes.get(ni)
                     && (t as usize) < end
                 {
+                    if let BlockEvent::NoteOn { pre, .. } = &mut e {
+                        *pre = self.pre;
+                    }
                     self.ev.push((t - b0 as u32, e));
                     ni += 1;
                 }
@@ -942,16 +1186,18 @@ impl Node for Fader {
     }
 }
 
-/// 入力 `in[0]`〜`in[N-1]` の和 (番号の順に 0 から足す。docs/node_graph.md 5.7)
+/// 入力 `in[0]`〜`in[N-1]` × 重みの和 (番号の順に 0 から足す。docs/node_graph.md 4.4・5.7)。重みは `weight[k]` の値ストリーム
+/// (NaN は値なし) か `weights` (空なら全部 1)。重み 1 の入力は掛けずに足す
 pub(crate) struct Mixer {
     pub n: usize,
+    pub weights: Vec<f32>,
 }
 
 impl Node for Mixer {
     fn inputs(&self) -> Vec<Port> {
-        (0..self.n)
-            .map(|k| Port::new(format!("in[{k}]"), Kind::Stereo))
-            .collect()
+        let ins = (0..self.n).map(|k| Port::new(format!("in[{k}]"), Kind::Stereo));
+        let ws = (0..self.n).map(|k| Port::new(format!("weight[{k}]"), Kind::Mono));
+        ins.chain(ws).collect()
     }
     fn outputs(&self) -> Vec<(String, Kind)> {
         vec![("audio".into(), Kind::Stereo)]
@@ -959,12 +1205,50 @@ impl Node for Mixer {
     fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]) {
         let y = outs[0].value_mut();
         y.iter_mut().for_each(|y| y[..ch.n].fill(0.0));
-        for x in ins.iter().flatten() {
+        for k in 0..self.n {
+            let Some(x) = ins[k] else { continue };
+            let w0 = self.weights.get(k).copied().unwrap_or(1.0);
+            let ws = ins[self.n + k].map(|b| &b.value()[0][..ch.n]);
             for (y, x) in y.iter_mut().zip(x.value()) {
-                y[..ch.n]
-                    .iter_mut()
-                    .zip(&x[..ch.n])
-                    .for_each(|(y, x)| *y += x);
+                let (y, x) = (&mut y[..ch.n], &x[..ch.n]);
+                match ws {
+                    None if w0 == 1.0 => y.iter_mut().zip(x).for_each(|(y, x)| *y += x),
+                    None => y.iter_mut().zip(x).for_each(|(y, x)| *y += x * w0),
+                    Some(ws) => y
+                        .iter_mut()
+                        .zip(x)
+                        .zip(ws)
+                        .for_each(|((y, x), w)| *y += x * if w.is_nan() { w0 } else { *w }),
+                }
+            }
+        }
+    }
+}
+
+/// チャンネルの付け替え (エンジンが `ch:`・`audio.left:` の配線に挟む)。出力のチャンネル t = 入力 `map[t].0` のチャンネル `map[t].1`
+/// (つないでいないチャンネルは無音)
+struct Chans {
+    srcs: Vec<Kind>,
+    map: Vec<Option<(usize, usize)>>,
+    kind: Kind,
+}
+
+impl Node for Chans {
+    fn inputs(&self) -> Vec<Port> {
+        self.srcs
+            .iter()
+            .enumerate()
+            .map(|(k, &kind)| Port::new(format!("in[{k}]"), kind))
+            .collect()
+    }
+    fn outputs(&self) -> Vec<(String, Kind)> {
+        vec![("audio".into(), self.kind)]
+    }
+    fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]) {
+        for (y, m) in outs[0].value_mut().iter_mut().zip(&self.map) {
+            match m {
+                Some((k, c)) => y[..ch.n].copy_from_slice(&ins[*k].unwrap().value()[*c][..ch.n]),
+                None => y[..ch.n].fill(0.0),
             }
         }
     }
@@ -1116,15 +1400,7 @@ mod tests {
             node: Box::new(node),
             ins: ins
                 .iter()
-                .map(|(p, r)| {
-                    (
-                        p.to_string(),
-                        Ref {
-                            node: r.node.clone(),
-                            out: r.out.clone(),
-                        },
-                    )
-                })
+                .map(|(p, r)| (p.to_string(), r.clone()))
                 .collect(),
         }
     }
@@ -1150,13 +1426,19 @@ mod tests {
             def("c", gain(), &[("audio", Ref::to("b"))]),
             def("out", Renderer, &[("audio", Ref::to("c"))]),
         ]);
-        assert_eq!(e, "配線が循環しています: a → b → c → a");
+        assert_eq!(
+            e,
+            "配線が循環しています: a → b → c → a (ループは loopback-send / loopback-receive を通してください)"
+        );
         let e = err(vec![
             def("s", Src, &[]),
             def("s", Src, &[]),
             def(
                 "m",
-                Mixer { n: 2 },
+                Mixer {
+                    n: 2,
+                    weights: vec![],
+                },
                 &[("in[0]", Ref::to("x")), ("in[2]", Ref::to("s"))],
             ),
             def(
@@ -1168,11 +1450,11 @@ mod tests {
         ]);
         let want = [
             "nodes[1]: ID 's' は nodes[0] と重複しています",
+            "nodes[2] (m).in: ポート 'in[2]' はありません (ポート: in[0], in[1], weight[0], weight[1])",
             "nodes[2] (m).in.in[0]: ノード 'x' がありません",
-            "nodes[2] (m).in: ポート 'in[2]' はありません (ポート: in[0], in[1])",
             "nodes[3] (g).in.audio: 's' に出力 'pich' はありません (出力: audio, notes)",
-            "nodes[3] (g).in.gain: 's' は値 [left, right]です (このポートは値 [value])",
-            "nodes[4] (h).in.audio: 's' はイベントです (このポートは値 [left, right])",
+            "nodes[3] (g).in.gain: 's' に value はありません (left・right)。片方を入れるなら { node: s, ch: left } と書いてください",
+            "nodes[4] (h).in.audio: 's:notes' はイベントです (このポートは値 [left, right])",
             "renderer は 1 つだけ置いてください (0 個あります)",
         ];
         assert_eq!(e, want.join("\n"));
@@ -1224,7 +1506,10 @@ mod tests {
                 def("la", lim(), &[("audio", Ref::to("a"))]),
                 def(
                     "m",
-                    Mixer { n: 2 },
+                    Mixer {
+                        n: 2,
+                        weights: vec![],
+                    },
                     &[("in[0]", Ref::to("a")), ("in[1]", Ref::to("la"))],
                 ),
                 def("out", Renderer, &[("audio", Ref::to("m"))]),
@@ -1237,6 +1522,9 @@ mod tests {
         assert_eq!(g.head(), d.next_multiple_of(CTRL));
         let n = g.ids.len();
         assert_eq!(g.ids[n - 2..], ["m/lag:in[0]", "m/lag:in[1]"]);
-        assert_eq!(g.wires("m"), [Some((n - 2, 0)), Some((n - 1, 0))]);
+        assert_eq!(
+            g.wires("m"),
+            [Some((n - 2, 0)), Some((n - 1, 0)), None, None]
+        );
     }
 }

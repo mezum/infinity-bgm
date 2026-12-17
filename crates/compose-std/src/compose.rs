@@ -1,4 +1,4 @@
-//! 作曲アルゴリズム: ジャンルと乱数シードから 1 曲分の譜面 ([`Score`]) を決定的に生成する。
+//! 作曲アルゴリズム: ジャンルと乱数シードから 1 曲分の譜面 ([`Draft`]) を決定的に生成する。
 //!
 //! 手順:
 //! 1. 計画: テンポ (ジャンルごとの典型的な範囲。docs/genres.md)、曲構成 (2〜5 分に収まるように生成する。form.rs、docs/structure.md)、キーとスケール、コード進行、転調
@@ -35,7 +35,7 @@ pub use stats::{
 
 use crate::fx::{FilterFx, FxSpec};
 use crate::score::{
-    Chord, ChordBars, ChordProg, Clip, Curve, Follow, Instrument, KeyChange, Master, Meter,
+    Chord, ChordBars, ChordProg, Clip, Curve, Draft, Follow, Instrument, KeyChange, Master, Meter,
     MeterChange, NoteSeq, Placement, Pos, Root, Scale, Score, Section, SectionKind, TempoChange,
     Track,
 };
@@ -136,8 +136,40 @@ pub struct After {
     pub bars: Vec<u16>,
 }
 
+/// 作曲のまとまりか配線の譜面 (読んだ譜面は [`Draft::lift`] で戻す。下ろしの慣習の形でなければ先頭の項目だけ)
+pub trait Song {
+    fn draft(&self) -> std::borrow::Cow<'_, Draft>;
+}
+
+impl Song for Draft {
+    fn draft(&self) -> std::borrow::Cow<'_, Draft> {
+        std::borrow::Cow::Borrowed(self)
+    }
+}
+
+impl Song for Score {
+    fn draft(&self) -> std::borrow::Cow<'_, Draft> {
+        std::borrow::Cow::Owned(Draft::lift(self).unwrap_or_else(|_| Draft {
+            title: self.title.clone(),
+            genre: self.genre,
+            seed: self.seed,
+            mood: self.mood,
+            bars: self.bars,
+            tempo: self.tempo.clone(),
+            meter: self.meter.clone(),
+            key: self.key.clone(),
+            chords: self.chords.clone(),
+            sections: self.sections.clone(),
+            clips: self.clips.clone(),
+            tracks: vec![],
+            master: Default::default(),
+        }))
+    }
+}
+
 impl After {
-    pub fn of(s: &Score) -> After {
+    pub fn of(s: &impl Song) -> After {
+        let s = &*s.draft();
         let k = s.key.last().unwrap();
         let mut bars = bar_masks(s);
         // 最後のセクション (アウトロ) の終わりまで (その後ろの終わりの小節は次の曲と重ならない)
@@ -245,8 +277,8 @@ impl Endless {
     }
 
     /// 作曲せずに鳴らす曲 (再開した曲・譜面ファイル) を直近の曲に入れる (次の曲がこれと似ないように)
-    pub fn note(&mut self, s: &Score) {
-        self.remember(Fingerprint::of(s));
+    pub fn note(&mut self, s: &impl Song) {
+        self.remember(Fingerprint::of(&*s.draft()));
     }
 
     fn remember(&mut self, f: Fingerprint) {
@@ -276,7 +308,7 @@ impl Endless {
             ..Options::default()
         };
         let recent = self.recent.make_contiguous().to_vec();
-        let mut best: Option<(Score, Fingerprint, (usize, f64), usize)> = None;
+        let mut best: Option<(Draft, Fingerprint, (usize, f64), usize)> = None;
         for k in 0..=self.max_rerolls {
             // 最初の候補は選び直しを入れる前と同じ乱数 (同じ seed から同じ曲順)。k 回目は元の乱数から導く
             let z = if k == 0 {
@@ -290,7 +322,7 @@ impl Endless {
                 self.genres.make_contiguous(),
                 (z >> 11) as f64 / (1u64 << 53) as f64,
             );
-            let s = generate(genre, z & 0xFFFF_FFFF, &opts);
+            let s = generate_draft(genre, z & 0xFFFF_FFFF, &opts);
             let f = Fingerprint::of(&s);
             let c = f.closeness(&recent);
             let better = best
@@ -323,7 +355,7 @@ impl Endless {
         if self.titles.len() > 1000 {
             self.titles.pop_front();
         }
-        s
+        lower(&s)
     }
 }
 
@@ -426,7 +458,18 @@ pub fn plan_for(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
 }
 
 /// 1 曲生成する (ジャンルは組み込みの `Genre` か登録簿の項目)。同じ (genre, seed, opts) からは常に同じ譜面になる。
+/// 返すのは配線の譜面 ([`generate_draft`] のまとまりを下ろしたもの)
 pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) -> Score {
+    lower(&generate_draft(genre, seed, opts))
+}
+
+/// 作曲したまとまりを配線の譜面に下ろす (作曲のまとまりは必ず下ろせる)
+fn lower(d: &Draft) -> Score {
+    d.lower().expect("作曲したまとまりは配線に下ろせる")
+}
+
+/// 1 曲生成して、配線に下ろす前の作曲のまとまりを返す (作曲の検査・ダイジェスト用。docs/node_graph.md 8.1)
+pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) -> Draft {
     let genre: &'static GenreDef = genre.into();
     let mixed = mixed_seed(genre, seed);
     let mut plan = plan_for(genre, seed, opts);
@@ -535,7 +578,7 @@ pub fn generate(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) 
 /// 非ダイアトニックなコードの上でスケール外の構成音を鳴らさない (`follow: chord_scale`。近くのスケール内の構成音に
 /// 置き換える。docs/melody.md 6.8)。和音として同時に鳴らす clip (コードのヒット・キメ) は借用和音の色を残すので
 /// `follow: chord` のまま
-fn scale_safe_arps(score: &mut Score) {
+fn scale_safe_arps(score: &mut Draft) {
     let clips = &score.clips;
     let mono = |name: &str| {
         clips[name].notes.as_ref().is_some_and(|n| {
@@ -560,7 +603,7 @@ fn scale_safe_arps(score: &mut Score) {
 /// チップチューンの Pulse2 (主旋律の 3 度下・遅れのエコーのコピー) が、彩りの和音 (dim / sus 以外の非ダイアトニック)
 /// の上の強拍か 1 拍以上の音で構成音と半音でぶつかる箇所 ([`chromatic_rubs`]) だけ休ませる。該当する配置だけ
 /// clip を複製して (`<名前>_q<番号>`)、その音 (とタイで続く音) を休符にする (docs/melody.md 6.8)
-fn quiet_pulse2_rubs(score: &mut Score) {
+fn quiet_pulse2_rubs(score: &mut Draft) {
     use crate::score::Token;
     let rubs: Vec<f64> = chromatic_rubs(score)
         .into_iter()
@@ -4832,7 +4875,7 @@ impl Builder {
         t.clips.push(p);
     }
 
-    fn finish(mut self, p: &Plan) -> Score {
+    fn finish(mut self, p: &Plan) -> Draft {
         // 使わなかったトラックと clip を除く
         self.tracks.retain(|t| !t.clips.is_empty());
         for t in &mut self.tracks {
@@ -4898,7 +4941,7 @@ impl Builder {
             at: p.bars + 1,
             prog: ChordBars::parse(&vec!["1"; ending::TAIL as usize].join(" | ")).unwrap(),
         });
-        Score {
+        Draft {
             title: p.title.clone(),
             genre: p.genre.id,
             seed: p.seed,
@@ -4957,11 +5000,12 @@ pub mod public {
         After, Brightness, ChordColors, Clashes, Climax, Endless, Fingerprint, GENRE_CAP,
         GENRE_SPAN, Genre, GenreDef, GenreId, Group, LINE_TRACKS, Link, MELODY_TRACKS, MOODS,
         MelodyStats, Nct, NctKind, OVERLAP_STEP, Options, OutKind, OutNote, REROLL_RECENT,
-        REROLL_TRIES, TOO_SIMILAR, analyze, bar_masks, bpm_range, brightness, chord_colors,
+        REROLL_TRIES, Song, TOO_SIMILAR, analyze, bar_masks, bpm_range, brightness, chord_colors,
         chord_follow_tracks, chord_mono_outs, chromatic_rubs, clashes, class_offset, climax,
-        color_places, endless, find_genre, foreshadow_lead, generate, genre_errors, genre_label,
-        genre_names, genres, genres_by_group, kick_beats, load_genres, mode_brightness, mood_label,
-        nct, next_genre, parse_genre, parse_mood, rubs, scale_outs, sus_places,
+        color_places, endless, find_genre, foreshadow_lead, generate, generate_draft, genre_errors,
+        genre_label, genre_names, genres, genres_by_group, kick_beats, load_genres,
+        mode_brightness, mood_label, nct, next_genre, parse_genre, parse_mood, rubs, scale_outs,
+        sus_places,
     };
 }
 

@@ -1,11 +1,11 @@
-//! 曲の「指紋」: 譜面 ([`Score`]) から、聴いて目立つ次元 (主旋律の音色・ドラムの音色と型・上物の音色・進行・調・テンポ・構成) を
+//! 曲の「指紋」: 譜面 ([`Draft`]) から、聴いて目立つ次元 (主旋律の音色・ドラムの音色と型・上物の音色・進行・調・テンポ・構成) を
 //! 読み出したもの。連続再生で直近の曲と似た曲を避ける ([`super::Endless`]) のと、似かよりの計測 (`sameness_report`) に使う
 //! (docs/variety.md 10 章)。描画はしない (作曲 1 回より軽い)。値は譜面から読むので、音色・リズムの候補が増えても自動で追従する
 
 use super::stats::{self, Ev};
 use super::transition::Fx;
 use crate::GenreId;
-use crate::score::{Instrument, Score, SectionKind};
+use crate::score::{Draft, Instrument, SectionKind};
 
 /// 主役の候補 (この順に、最初のドロップ相当で鳴るトラックを主旋律とみなす)
 pub const MAIN_ORDER: &[&str] = &[
@@ -120,7 +120,7 @@ pub fn timbre(inst: &Instrument) -> String {
 
 /// トラックごとの音色の呼び名 ([`timbre`]。上物の型 (`sound::uppers`) があれば `<呼び名>/<型>`)。
 /// 型は譜面の seed とトラック (名前・プリセット) から決まるので、譜面から読み直せる
-pub fn track_timbres(s: &Score) -> Vec<String> {
+pub fn track_timbres(s: &Draft) -> Vec<String> {
     s.tracks
         .iter()
         .zip(super::sound::uppers::labels(s.seed, &s.tracks))
@@ -156,7 +156,7 @@ pub fn onsets(ev: &[Ev], from: f64, to: f64) -> String {
 }
 
 /// ドロップ相当のセクションの区間 (拍)
-pub fn drops(s: &Score) -> Vec<(f64, f64)> {
+pub fn drops(s: &Draft) -> Vec<(f64, f64)> {
     let start = |bar: u32| (bar - 1) as f64 * 4.0;
     s.sections
         .iter()
@@ -174,7 +174,7 @@ pub fn first_drop(drops: &[(f64, f64)], ev: &[Ev]) -> Option<(f64, f64)> {
 }
 
 /// 主旋律のトラック: lead、無ければ [`MAIN_ORDER`] の順で最初のドロップ相当で鳴るトラック
-pub fn main_track(s: &Score, drops: &[(f64, f64)]) -> Option<(&'static str, Vec<Ev>)> {
+pub fn main_track(s: &Draft, drops: &[(f64, f64)]) -> Option<(&'static str, Vec<Ev>)> {
     MAIN_ORDER
         .iter()
         .map(|&n| (n, stats::expand(s, n)))
@@ -182,7 +182,8 @@ pub fn main_track(s: &Score, drops: &[(f64, f64)]) -> Option<(&'static str, Vec<
 }
 
 impl Fingerprint {
-    pub fn of(s: &Score) -> Fingerprint {
+    pub fn of(s: &impl super::Song) -> Fingerprint {
+        let s = &*s.draft();
         let drops = drops(s);
         let lead_name = main_track(s, &drops).map_or("-", |m| m.0);
         let mut drums = vec![];

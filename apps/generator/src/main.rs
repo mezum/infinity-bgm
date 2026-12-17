@@ -136,6 +136,9 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
     let t0 = Instant::now();
     let r = render::render_with(&score, threads, || {}).map_err(|e| format!("{input}: {e}"))?;
     let elapsed = t0.elapsed();
+    for w in &r.warnings {
+        eprintln!("警告: {w}");
+    }
 
     write_wav(&output, &r.pcm, r.meta.sample_rate, bits).map_err(|e| format!("{output}: {e}"))?;
 
@@ -162,6 +165,11 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
         20.0 * rms.log10(),
         nan
     );
+    // 0 dBFS を超えたサンプル (超えた時だけ。WAV は ±1 で切る。docs/node_graph.md 4.12)
+    let over = r.pcm.iter().filter(|x| x.abs() > 1.0).count();
+    if over > 0 {
+        println!("0 dBFS を超えたサンプル {over} (±1 で切って書きました)");
+    }
     for s in &r.meta.sections {
         println!(
             "  {:?} {} 小節目〜 ({} 小節) @ {:.2} 秒",
@@ -592,7 +600,8 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
             gname
         );
     }
-    let score = compose::generate(genre, seed, &opts);
+    let draft = compose::generate_draft(genre, seed, &opts);
+    let score = draft.lower()?;
     if let Some(a) = &opts.after
         && (score.tempo[0].bpm - a.bpm).abs() > compose::OVERLAP_STEP
     {
@@ -623,7 +632,7 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
         compose::mood_label(opts.mood)
     );
     if stats {
-        eprintln!("{}", compose::analyze(&score));
+        eprintln!("{}", compose::analyze(&draft));
     }
     Ok(())
 }
@@ -769,7 +778,10 @@ fn bench_fx_silence() {
              key: [{{ at: 1, root: C, scale: major }}]\n\
              clips: {{ n: {{ notes: \"1 3 5 1\" }} }}\ntracks:\n{tracks}"
         );
-        let score = Score::from_yaml(&yaml).expect("bench の譜面");
+        // 作曲のまとまりの形で組んで下ろす
+        let score = ibgm_core::draft::Draft::from_yaml(&yaml)
+            .and_then(|d| d.lower())
+            .expect("bench の譜面");
         let mut r = ibgm_core::Renderer::new(&score).expect("bench の譜面");
         let mut buf = vec![0f32; 4096 * 2];
         let (mut t_sound, mut len_sound, mut t_quiet, mut subnormal) = (0.0, 0, 0.0, 0usize);

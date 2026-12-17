@@ -69,10 +69,12 @@ macro_rules! serialize_non_default {
     };
 }
 
+/// 作曲のまとまり (配線にする前の譜面。docs/node_graph.md 8.1)
+pub mod draft;
 pub mod fx;
 /// 配線のエンジンとノード (docs/node_graph.md)
 mod graph;
-/// 今の譜面 → 配線
+/// 配線の譜面 → エンジンのノード
 mod lower;
 /// plugins/ から読むデータのプリセット・キット
 pub mod plugins;
