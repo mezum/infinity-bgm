@@ -808,6 +808,7 @@ pub(super) fn full_harm_sections(
 /// 主旋律の和音 (ハモリ): 盛り上がるセクション (ドロップ・サビ・チップチューンの 2 周目) にだけ、1 セクション
 /// 8 小節あたり 2 箇所・1 曲 16 箇所まで。主旋律がトップノートで、重ねた音はコードトーン、主旋律・コードの構成音・
 /// ベースと半音 (短 2 度 / 短 9 度) でぶつからない。合計の音量の跳ねは 2.5 dB 以内。曲のほぼ 8 割 (78%) 以上に入る
+/// (構成の雛形でどのドロップも主旋律を抜く曲は数えない)
 #[test]
 fn lead_harmony() {
     let mut bad = vec![];
@@ -818,8 +819,11 @@ fn lead_harmony() {
             let id = format!("{g:?} seed {seed}");
             let hs = harm_notes(&s);
             let bass = stats::expand(&s, "bass");
-            songs += 1;
-            with += !hs.is_empty() as usize;
+            // 雛形でどのドロップも主旋律を抜く曲 (`tpl_no_lead`。hard-techno の型 2) はハモリの置き場が無いので数えない
+            if !tpl_no_lead(g, seed) {
+                songs += 1;
+                with += !hs.is_empty() as usize;
+            }
             let lead = stats::expand(&s, "lead");
             for (sec, e, top) in &hs {
                 let at = format!("{id} {} 拍 {}", e.beat, sec.name);
