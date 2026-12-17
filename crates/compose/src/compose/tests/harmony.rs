@@ -729,6 +729,8 @@ fn build_progressions() {
             .sum::<f64>()
             / d.form_templates.iter().map(|t| t.weight).sum::<f64>();
         let seeds = match d.form.shape {
+            // ビルドを宣言しない雛形のジャンル (detroit-techno・minimal-techno) は見ない (0 で割ると曲数が尽きない)
+            _ if !d.form_templates.is_empty() && per_song == 0.0 => continue,
             _ if !d.form_templates.is_empty() => 1..=(150.0 / per_song).ceil() as u64,
             form::Shape::Groove => continue,
             form::Shape::Progressive => 1..=150,
