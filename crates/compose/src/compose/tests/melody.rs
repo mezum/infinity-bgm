@@ -51,6 +51,9 @@ fn melody_quality() {
             // ドロップに主旋律の無い曲 (`ANTI_END`。下の `no_climax`) は弱起の平均に入れない (主旋律がビルド・ブレイクの断片だけ)
             let no_climax =
                 ANTI_END.contains(&g) && !lead_drops(&s).contains(&true) || riff_only(g, &s);
+            // 雛形で主旋律を鳴らさない曲 (`tpl_no_lead`) は、主旋律がイントロ・アウトロの断片だけなので、1 曲ごとの音程・
+            // リズムの検査をしない (音数と音域だけ見る)
+            let fragments = tpl_no_lead(g, seed);
             for (a, x) in pickup.iter_mut().zip([
                 m.entry_pickup_ratio,
                 m.inner_pickup_ratio,
@@ -76,8 +79,8 @@ fn melody_quality() {
                     }
                 }
             }
-            // リフが主役の曲 (`riff_only`) の旋律は断片だけなので、音程の平均に入れない
-            if !riff_only(g, &s) {
+            // リフが主役の曲 (`riff_only`) と雛形で主旋律を鳴らさない曲 (`fragments`) の旋律は断片だけなので、音程の平均に入れない
+            if !riff_only(g, &s) && !fragments {
                 main += 1;
                 for (a, x) in sum.iter_mut().zip(iv) {
                     *a += x;
@@ -169,7 +172,9 @@ fn melody_quality() {
             // 主旋律が無い曲はビルド・ブレイクの短い旋律だけなので、主旋律のリズムの多様さ (音価・リズムの種類) は見ない
             let rhythm = ["音価の種類", "最頻リズムの割合", "リズムの種類"];
             for (what, ok) in checks {
-                if each && !ok && !(no_climax && rhythm.contains(&what)) {
+                let skip = no_climax && rhythm.contains(&what)
+                    || fragments && !["音数", "音域"].contains(&what);
+                if each && !ok && !skip {
                     bad.push(format!("{what}: {id}"));
                 }
             }
@@ -240,7 +245,13 @@ fn melody_quality() {
 #[test]
 fn seeds_differ() {
     for g in heavy_genres() {
-        let sigs: Vec<BTreeSet<[(i32, i32); 3]>> = SEEDS
+        // 雛形で主旋律を鳴らさない曲 (`tpl_no_lead`) は比べない (主題が無い)
+        let seeds: Vec<u64> = SEEDS
+            .iter()
+            .copied()
+            .filter(|&x| !tpl_no_lead(g, x))
+            .collect();
+        let sigs: Vec<BTreeSet<[(i32, i32); 3]>> = seeds
             .iter()
             .map(|&seed| {
                 let sig = stats::signature(&melody_view(g, generate(g, seed, &Options::default())));
@@ -254,8 +265,8 @@ fn seeds_differ() {
                 assert!(
                     inter / union < 0.3,
                     "{g:?}: seed {} と {} が似すぎ ({:.2})",
-                    SEEDS[i],
-                    SEEDS[j],
+                    seeds[i],
+                    seeds[j],
                     inter / union
                 );
             }

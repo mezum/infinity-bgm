@@ -95,10 +95,20 @@ fn harmony_variety_and_clashes() {
                     .windows(2)
                     .any(|w| w[0].part == Drop && w[1].part == Break)
             });
+        // 構成の雛形で、ドロップの前のビルド・ヴァースがどれもドロップの直後 (または前がブレイク・イントロだけ) のジャンルは、
+        // サビ前の sus4 (ヴァース → ビルドの終わりの V) の置き場が無いので 1 種少なく (hard-techno。docs/genres/hard-techno.md 14 章)
+        let pre_climax = g.def().form_templates.is_empty()
+            || g.def().form_templates.iter().any(|t| {
+                t.secs.windows(3).any(|w| {
+                    matches!(w[1].part, Build | Verse) && w[0].part != Drop && w[2].part == Drop
+                })
+            });
         let min = if matches!(g, Genre::PeakTime | Genre::Psytrance) {
             post_drop_break as usize
         } else if g == Genre::FrenchHouse {
             0
+        } else if !pre_climax {
+            2
         } else {
             3
         };
