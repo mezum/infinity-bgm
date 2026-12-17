@@ -79,7 +79,8 @@ const KICKS: &[(&str, &str)] = &[
 /// ブレイクのスネアの層を重ね、サビの前の区切りの小節はチョップのフィル (happy-hardcore の [`hh::breakbeat`])。
 /// そのあとヴァースと、構成の雛形で 4 つ打ちでない行 (`Trick::Breaks`: 型 1 のサビ・ドラム・ビルド) の 4 つ打ちのキックを
 /// ブレイクビーツのキックに替える (型 1 は 4 つ打ちでない区間が主役、型 2 はヴァースがブレイクビーツでサビは 4 つ打ちに
-/// 切り替えて開放する。docs/genres/breakbeat-hardcore.md 12 章)。イントロ・アウトロのキックは替えない (DJ のミックス用に毎拍)。
+/// 切り替えて開放する。docs/genres/breakbeat-hardcore.md 12 章)。イントロ・アウトロの行も `Breaks` (表のとおりブレイクビーツ。
+/// ユーザーの決定 2026-12-17)。曲頭の繋ぎ用のセットアップ 8 小節だけ 4 つ打ちのまま (DJ のミックス用に毎拍)。
 /// 最後にレイヴのスタブのアクセント (イントロ・ブレイク・フィル)
 fn rework(b: &mut Builder, p: &Plan) {
     let pat = *Rng::new(p.seed, "bh-brk").pick(BRK_PATTERNS);
@@ -87,7 +88,13 @@ fn rework(b: &mut Builder, p: &Plan) {
         b,
         p,
         pat,
-        &[Part::Verse, Part::Drop, Part::Build],
+        &[
+            Part::Intro,
+            Part::Verse,
+            Part::Drop,
+            Part::Build,
+            Part::Outro,
+        ],
         "fill_brk_chop",
     );
     let kick = Rng::new(p.seed, "bh-kick").pick(KICKS).0;
@@ -209,6 +216,9 @@ const SPACE: SpaceDef = SpaceDef {
 
 const S: FormSec = FormSec::DEFAULT;
 
+/// アウトロで鳴らす役: ベースを抜く (表ではベースを抜いてドラムと残響だけにする。そのうちベースを抜く方だけ。ユーザーの決定 2026-12-17)
+const NO_BASS: &[crate::compose::form::Role] = &[Kick, Hat, Clap, Chords, Lead, Arp, Fx];
+
 /// 4 つ打ちでないブレイクビーツの行 (キックをブレイクビーツの型に替える。[`rework`])
 const BREAKS: &[Trick] = &[Trick::Breaks];
 
@@ -226,6 +236,8 @@ const FORMS: &[FormTemplate] = &[
                 name: "アーメンドラム・イントロ",
                 bars: &[(16, 0.8), (8, 0.2)],
                 energy: (3, 3),
+                // 表にある高速ブレイクビーツ (4 つ打ちでない)
+                tricks: BREAKS,
                 ..S
             },
             FormSec {
@@ -274,6 +286,9 @@ const FORMS: &[FormTemplate] = &[
                 name: "アウトロ",
                 bars: &[(16, 0.8), (8, 0.2)],
                 energy: (2, 3),
+                // 表の「ベースを抜く」。キックはブレイクビーツのまま
+                plays: Some(NO_BASS),
+                tricks: BREAKS,
                 ..S
             },
         ],
@@ -288,6 +303,8 @@ const FORMS: &[FormTemplate] = &[
                 name: "ブレイクビーツ・イントロ",
                 bars: &[(16, 0.8), (8, 0.2)],
                 energy: (3, 3),
+                // 表にある高速ブレイクビーツ (4 つ打ちでない)
+                tricks: BREAKS,
                 ..S
             },
             FormSec {
@@ -329,6 +346,9 @@ const FORMS: &[FormTemplate] = &[
                 name: "アウトロ",
                 bars: &[(16, 0.8), (8, 0.2)],
                 energy: (3, 3),
+                // 表の「ベースを抜く」。キックはブレイクビーツのまま
+                plays: Some(NO_BASS),
+                tricks: BREAKS,
                 ..S
             },
         ],

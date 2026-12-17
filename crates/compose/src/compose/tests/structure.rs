@@ -492,7 +492,7 @@ fn last_drop_climbs() {
 }
 
 /// イントロ・アウトロの型がシードとジャンルで複数出る。DJ のミックスのため、イントロは 1 小節目から、
-/// アウトロは最後の 2 小節を除いてキックが毎拍鳴る (最後の 2 小節だけはキメ・残響で抜けてよい)。
+/// アウトロは最後の 2 小節を除いてキックが毎拍鳴る (最後の 2 小節だけはキメ・残響で抜けてよい。雛形の 4 つ打ちでない行は除く)。
 /// ハーフタイムの型は後半のキックが 1 拍目だけなので、前半だけ毎拍を見る
 #[test]
 fn intro_outro_kinds() {
@@ -514,6 +514,16 @@ fn intro_outro_kinds() {
                 .map(|e| (e.beat * 4.0).round() as i64)
                 .collect();
             for sec in &s.sections {
+                // 構成の雛形で 4 つ打ちでない行 (`Trick::Breaks`。breakbeat-hardcore のイントロ・アウトロ。ユーザーの決定
+                // 2026-12-17) は毎拍を見ない (DJ の繋ぎはセットアップの 4 つ打ちで)
+                if p.secs
+                    .iter()
+                    .find(|x| x.at == sec.at)
+                    .and_then(|x| x.tpl)
+                    .is_some_and(|t| t.has(form::Trick::Breaks))
+                {
+                    continue;
+                }
                 let a = (sec.at as i64 - 1) * 4;
                 let n = sec.bars as i64 * 4;
                 let check = match sec.kind {

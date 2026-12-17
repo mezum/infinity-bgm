@@ -973,7 +973,7 @@ const BASS_LATER: &[(DropBass, f64)] = &[
 ];
 
 /// 主題 (長い旋律) をどのドロップに出すか (ユーザーの仕様 2026-12-16 の 2)。割合は仕様に無いので仮の値 (憶測)。
-/// どのドロップにも出さない曲は [`NO_THEME`] で別に引く
+/// どのドロップにも出さない曲は構成の雛形の型 2 ([`no_theme`])
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Theme {
     /// 最後のドロップ (と、そこへ続くダブルドロップ) だけ
@@ -986,8 +986,8 @@ const THEMES: &[(Theme, f64)] = &[(Theme::Last, 0.6), (Theme::AfterBreak, 0.4)];
 
 /// 主題 (長い旋律) がどのドロップにも出ない曲 (ユーザーの仕様 2026-12-16 夜の 2「旋律なしを混ぜる」): 構成の雛形の型 2
 /// (インダストリアル・パウンド型、約 25 %。ドロップの行の `plays` に主旋律が無い。docs/genres/hard-techno.md 14 章)。以前は
-/// 専用の乱数で 3 割 (憶測) だった。主題はビルド・ブレイクの予告の断片だけになり、ドロップはスタブのループ・リズム・音色の変化
-/// (フィルタ・ディレイ) で引っ張る ([`no_theme_drive`])。共通の旋律・山の検査はこの曲を外す (`tests/common.rs` の `ANTI_END`)
+/// 専用の乱数で 3 割 (憶測) だった。主題はイントロ・アウトロの断片だけになり、ドロップはスタブのリフも鳴らさずキック・ランブル・
+/// パーカッション・ノイズで押し切る ([`industrial_drops`])。共通の旋律・山の検査はこの曲を外す (`tests/common.rs` の `ANTI_END`)
 fn no_theme(p: &Plan) -> bool {
     p.secs.iter().any(|s| {
         s.part == Part::Drop
@@ -1088,7 +1088,8 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
             DropBass::Full => {}
         }
     }
-    for s in drops {
+    // 型 2 (インダストリアル・パウンド) のドロップにはリフを置かない ([`industrial`])
+    for s in drops.into_iter().filter(|s| !industrial(s)) {
         b.place(
             "stab_loop",
             Placement {
@@ -1149,28 +1150,15 @@ const RUMBLE_HOLD: f32 = 0.35;
 /// 刻みを止める。リフ (ドロップだけで鳴る) はドロップの前半 (8 小節) でカットオフを開いていく (フィルタの開閉で展開する)
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_riff(b, p);
+    industrial_drops(b, p);
     break_fill(b, p);
-    let none = no_theme(p);
-    // 主題の無い曲の最後のドロップ: スタブのループのカットオフをドロップ全体で 4500 Hz まで開く (主題の代わりの山。憶測)
-    let top = none
-        .then(|| {
-            p.secs
-                .iter()
-                .rfind(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-                .map(|s| s.at)
-        })
-        .flatten();
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
             Part::Drop | Part::Riff => {
                 b.hold("lead", "filter.cutoff", a, 2600.0);
                 step_depth(b, "lead", a, 0, 1.0, 1.0);
-                if top == Some(a) {
-                    b.sweep("stab_loop", "filter.cutoff", a, n, 1300.0, 4500.0);
-                } else {
-                    b.sweep("stab_loop", "filter.cutoff", a, n.min(8), 1300.0, 2600.0);
-                }
+                b.sweep("stab_loop", "filter.cutoff", a, n.min(8), 1300.0, 2600.0);
                 step_depth(b, "stab_loop", a, 0, 1.0, 1.0);
             }
             Part::Build => {
@@ -1183,27 +1171,33 @@ fn mixed(b: &mut Builder, p: &Plan) {
             }
         }
     }
-    if none {
-        no_theme_drive(b, p);
-    }
 }
 
-/// 主題の無い曲 ([`NO_THEME`]) のドロップの引っ張り方: どのドロップも後半でスタブのディレイの帰還と返しを上げて残響を厚くする
-/// (次のセクションで戻す。最後のドロップのカットオフは `mixed`)。値は憶測
-fn no_theme_drive(b: &mut Builder, p: &Plan) {
-    for s in p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-    {
-        let (a, n, e) = (s.at, s.bars, s.end());
-        let h = a + n / 2;
-        b.hold("stab_loop", "fx.delay.feedback", h, 0.55);
-        b.hold("stab_loop", "fx.delay.mix", h, 0.4);
-        // ブレイクが続くならブレイクの値 (`break_fill`) がそのまま上書きする
-        if e <= p.bars && !p.secs.iter().any(|x| x.at == e && x.part == Part::Break) {
-            b.hold("stab_loop", "fx.delay.feedback", e, STAB_FB);
-            b.hold("stab_loop", "fx.delay.mix", e, STAB_MIX);
+/// 構成の雛形の型 2 (インダストリアル・パウンド型) のドロップ: 行の `plays` が和音 (スタブ) を抜く。表では旋律や目立つ
+/// スタブを避け、金属的なノイズと歪んだキック、打楽器の出し入れだけで進む形。(docs/genres/hard-techno.md 14 章)
+fn industrial(s: &Sec) -> bool {
+    s.part == Part::Drop
+        && s.tpl
+            .and_then(|t| t.plays)
+            .is_some_and(|x| !x.contains(&Chords))
+}
+
+/// 型 2 のドロップの中身 (表にある細かい不規則なパーカッションと高域のノイズ FXを既存の部品で): パーカッションを 16 分の裏の
+/// 不規則な型 (psytrance の `perc_psy` と同じ型) に替え、8 小節ごとの後半 4 小節にノイズのライザーを足す (4 小節の格子の上。
+/// セクションの終わりに届くものは置かない: 境界の FX は共通の `space` に任せる)
+fn industrial_drops(b: &mut Builder, p: &Plan) {
+    let irr = b.notes("ht_perc_irr", ".:16 . x . . x@70 . x . . x . x@70 . x .");
+    let riser = crate::compose::riser(b, 4);
+    for s in p.secs.iter().filter(|s| industrial(s)) {
+        let (a, e) = (s.at, s.end());
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "perc") {
+            t.clips
+                .retain(|c| c.param.is_some() || !(a..e).contains(&c.at.bar));
+        }
+        b.put("perc", &irr, a, e - a);
+        for h in (a..e).step_by(8).map(|x| x + 4).filter(|&h| h + 4 < e) {
+            b.put("riser", &riser, h, 1);
+            b.sweep("riser", "fx.phaser.freq", h, 4, 400.0, 6000.0);
         }
     }
 }
@@ -1224,9 +1218,9 @@ use crate::compose::form::{FormSec, FormTemplate, Role::*};
 
 const S: FormSec = FormSec::DEFAULT;
 
-/// 型 2 のドロップの行で鳴らす役: 主旋律 (主題) を使わない (表では旋律や目立つスタブを避ける。スタブのループは
-/// 以前の主題の無い曲の主役なので残す)
-const NO_LEAD: &[crate::compose::form::Role] = &[Kick, Bass, Hat, Clap, Chords, Arp, Fx];
+/// 型 2 のドロップの行で鳴らす役: キック・ベース (ランブル)・ハット・パーカッション・クラップ・FX だけ (表では旋律や目立つ
+/// スタブを避ける。主旋律・スタブのリフ・和音・アルペジオを抜く。ユーザーの決定 2026-12-17。[`industrial`])
+const NO_LEAD: &[crate::compose::form::Role] = &[Kick, Bass, Hat, Clap, Fx];
 
 /// 構成の雛形 (構成の回答 2 回目「6. Hard Techno」の表のとおり)。32 小節のドロップは 16 + 16。各セクションの中身は以前の
 /// 実装のまま (ドロップのスタブのループ・ブレイクのスタブの残響とライザー)。谷 → ドロップの無音は以前の `FormDef::gap` (0.3) の確率

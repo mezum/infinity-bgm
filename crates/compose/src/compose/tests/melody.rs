@@ -52,7 +52,7 @@ fn melody_quality() {
             let no_climax =
                 ANTI_END.contains(&g) && !lead_drops(&s).contains(&true) || riff_only(g, &s);
             // 雛形で主旋律を鳴らさない曲 (`tpl_no_lead`) は、主旋律がイントロ・アウトロの断片だけなので、1 曲ごとの音程・
-            // リズムの検査をしない (音数と音域だけ見る)
+            // リズムの検査と音数を見ない (音域だけ見る。型 2 はスタブのリフも鳴らさない)
             let fragments = tpl_no_lead(g, seed);
             for (a, x) in pickup.iter_mut().zip([
                 m.entry_pickup_ratio,
@@ -186,8 +186,7 @@ fn melody_quality() {
             // 主旋律が無い曲はビルド・ブレイクの短い旋律だけなので、主旋律のリズムの多様さ (音価・リズムの種類) は見ない
             let rhythm = ["音価の種類", "最頻リズムの割合", "リズムの種類"];
             for (what, ok) in checks {
-                let skip = no_climax && rhythm.contains(&what)
-                    || fragments && !["音数", "音域"].contains(&what);
+                let skip = no_climax && rhythm.contains(&what) || fragments && what != "音域";
                 if each && !ok && !skip {
                     bad.push(format!("{what}: {id}"));
                 }

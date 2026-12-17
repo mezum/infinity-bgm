@@ -336,6 +336,7 @@ fn hard_techno_source() {
             std::collections::BTreeMap::new(),
         );
         let f = n as f64;
+        let mut k = 0.0;
         for seed in 1..=n {
             let s = generate(g, seed, &Options::default());
             *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
@@ -351,13 +352,18 @@ fn hard_techno_source() {
                 *lbr.entry(x.bars).or_insert(0) += 1;
             }
             let m = src_metrics(&s);
+            // 上モノの主役 (リフか主題) の音数・音程・繰り返しは、主役の鳴るドロップのある曲で平均 (hard-techno の構成の雛形の
+            // 型 2 はリフも主題も無い。ユーザーの決定 2026-12-17。docs/genres/hard-techno.md 14 章)
+            if m.drop_loop > 0.0 {
+                k += 1.0;
+                sum.drop_npb += m.drop_npb;
+                sum.drop_pcs += m.drop_pcs;
+                sum.drop_loop += m.drop_loop;
+            }
             sum.drops += m.drops;
             sum.no_lead += m.no_lead;
             for (a, b) in [
-                (&mut sum.drop_npb, m.drop_npb),
                 (&mut sum.drop_mel, m.drop_mel),
-                (&mut sum.drop_pcs, m.drop_pcs),
-                (&mut sum.drop_loop, m.drop_loop),
                 (&mut sum.song_mel, m.song_mel),
                 (&mut sum.mel_secs, m.mel_secs),
                 (&mut sum.rumble, m.rumble),
@@ -374,6 +380,9 @@ fn hard_techno_source() {
             ] {
                 *a += b / f;
             }
+        }
+        for v in [&mut sum.drop_npb, &mut sum.drop_pcs, &mut sum.drop_loop] {
+            *v /= f64::max(k, 1.0);
         }
         println!(
             "{g:?}: 主題の無いドロップ {}/{} ({:.2})、ドロップの上モノの主役 {:.2} 音/小節・音程 {:.1} 種・繰り返し {:.1} 小節、\
