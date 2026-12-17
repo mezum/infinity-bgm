@@ -11,11 +11,13 @@
 //!   Unix ではリンク (作り直しても古くならない)、Windows では写し。wasm32 のツールは要らない
 //! `cargo xtask dist [DIR]`: `cargo build --release` して、配布物 (実行ファイル + 横の plugins/) を DIR (既定 target/dist) に作る
 //! `cargo xtask live [--interval 分] [--upstream REF] [-- アプリの引数...]`: 自動更新して動かし続ける監視 (`cargo live` の中身。live.rs)
+//! `cargo xtask wavdiff A.wav B.wav`: 2 つの WAV の差の大きさと位置 (wavdiff.rs。描画の変更の前後を比べる)
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod live;
+mod wavdiff;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -23,12 +25,15 @@ fn main() {
         Some("wasm") => wasm().and_then(|_| plugins()),
         Some("plugins") => plugins(),
         Some("dist") => dist(args.get(1).map(PathBuf::from)),
+        Some("wavdiff") => wavdiff::main(&args[1..]),
         Some("live") => match live::main_with(&args[1..]) {
             Ok(code) => std::process::exit(code),
             Err(e) => Err(e),
         },
         _ => {
-            eprintln!("使い方: cargo xtask wasm | plugins | dist [DIR] | live [...]");
+            eprintln!(
+                "使い方: cargo xtask wasm | plugins | dist [DIR] | live [...] | wavdiff A.wav B.wav"
+            );
             std::process::exit(2);
         }
     };
