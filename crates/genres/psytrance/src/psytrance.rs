@@ -1009,13 +1009,14 @@ const FORMS: &[FormTemplate] = &[
                 energy: (5, 5),
                 ..S
             },
-            // 主旋律の音色をほかのもの (アルペジオや金属的な FM) に替える: 主旋律を抜いてシーケンスを残す
+            // 主旋律の音色をほかのもの (アルペジオや金属的な FM) に替える: 主旋律を抜いてシーケンスを残す (和音・パッドの持続は残す。
+            // 表にはリードの差し替えだけで、和音を抜くとは書いていない)
             FormSec {
                 part: Part::Verse,
                 name: "テクスチャ転換",
                 bars: &[(16, 0.7), (32, 0.3)],
                 energy: (4, 4),
-                plays: Some(&[Kick, Bass, Hat, Clap, Arp, Fx]),
+                plays: Some(&[Kick, Bass, Hat, Clap, Chords, Arp, Fx]),
                 ..S
             },
             // 最後の 1 小節 (または 2〜4 拍) だけ無音にしてワンショットの FX (重みは憶測)
