@@ -69,25 +69,35 @@ pub(super) fn combos(gs: &[Genre]) -> Vec<Combo> {
         let Some(t) = g.def().sound.lead_layers else {
             continue;
         };
-        for (name, lead) in cores(g) {
+        let cs = cores(g);
+        // 層の音量の基準 (`Table::layer_vol`) がある表は、層の大きさを既存の芯 (足した芯の候補でないもの) に対して測る
+        let added: Vec<String> = t.cores.iter().map(|c| sig(&(c.inst)())).collect();
+        let refer = t
+            .layer_vol
+            .and_then(|_| cs.iter().find(|c| !added.contains(&c.0)))
+            .map(|c| c.1.clone());
+        for (name, lead) in cs.clone() {
             let core = sig(&lead.inst);
             for &body in t.bodies {
                 for &attack in t.attacks {
                     if !(t.bad)(&core, body, attack) {
-                        jobs.push((g, t, name.clone(), lead.clone(), body, attack));
+                        let r = refer.clone().unwrap_or_else(|| lead.clone());
+                        jobs.push((g, t, name.clone(), lead.clone(), r, body, attack));
                     }
                 }
             }
         }
     }
     // 重みの重複を除く
-    jobs.sort_by_key(|j| (j.0 as u8, j.2.clone(), bname(j.4), lname(j.5)));
-    jobs.dedup_by_key(|j| (j.0 as u8, j.2.clone(), bname(j.4), lname(j.5)));
+    jobs.sort_by_key(|j| (j.0 as u8, j.2.clone(), bname(j.5), lname(j.6)));
+    jobs.dedup_by_key(|j| (j.0 as u8, j.2.clone(), bname(j.5), lname(j.6)));
     std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
             .into_iter()
-            .map(|(g, t, name, lead, body, attack)| {
-                crate::test_jobs::spawn(sc, move || measure_combo(g, t, name, lead, body, attack))
+            .map(|(g, t, name, lead, refer, body, attack)| {
+                crate::test_jobs::spawn(sc, move || {
+                    measure_combo(g, t, name, lead, refer, body, attack)
+                })
             })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
@@ -125,28 +135,33 @@ fn measure_combo(
     t: &Table,
     core: String,
     lead: Track,
+    refer: Track,
     body: &'static [&'static Layer],
     attack: Option<&'static Layer>,
 ) -> Combo {
     let layers: Vec<&Layer> = body.iter().copied().chain(attack).collect();
     let n = norm(t, body);
+    let base = t.layer_vol.unwrap_or(lead.volume);
     let solo = phrase(&[(lead.clone(), 0)]);
     let core_feats = lead_feats(&solo);
+    // 層のソロの比べる相手 (層の音量の基準の芯。無ければこの芯)
+    let ref_solo = phrase(&[(refer, 0)]);
+    let ref_rms = lead_feats(&ref_solo).rms;
     let mut scaled = lead.clone();
     scaled.volume *= n;
     let mut all = vec![(scaled, 0)];
     let mut rel = vec![];
     for l in &layers {
         // 層のソロは芯の元の音量に対する差で測る
-        let tr = layer_track(&lead, l, lead.volume);
+        let tr = layer_track(&lead, l, base);
         let x = phrase(&[(tr, l.oct)]);
         let r = if body.iter().any(|b| std::ptr::eq(*b, *l)) {
-            rms_db(&x) - core_feats.rms
+            rms_db(&x) - ref_rms
         } else {
-            head_db(&x) - head_db(&solo)
+            head_db(&x) - head_db(&ref_solo)
         };
         rel.push((l.track, r, l.db));
-        all.push((layer_track(&lead, l, lead.volume * n), l.oct));
+        all.push((layer_track(&lead, l, base * n), l.oct));
     }
     let pcm = phrase(&all);
     let feats = lead_feats(&pcm);

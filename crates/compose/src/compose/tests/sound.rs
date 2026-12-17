@@ -2428,6 +2428,7 @@ pub(super) const LAYERS: &[&str] = &[
     "lead_pluck",
     "lead_click",
     "lead_5th",
+    "lead_air",
 ];
 
 /// lead と、曲にある主旋律の層

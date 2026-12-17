@@ -54,6 +54,9 @@ pub struct Table {
     pub base: f32,
     /// 相性の悪い組 (芯の呼び名 `sig`, 重ねる層, アタックの層)
     pub bad: fn(&str, &[&Layer], Option<&Layer>) -> bool,
+    /// 層の音量の基準 (None = 芯のトラックの音量)。芯の候補の音量が音源の大きさの違いでばらばらなとき、ソロの RMS を
+    /// 揃えた芯の音量 (既存の芯の音量) を書くと、どの芯にも同じ大きさの層が重なる
+    pub layer_vol: Option<f32>,
 }
 
 fn name(l: Option<&Layer>) -> &str {
@@ -101,13 +104,23 @@ fn house_ks() -> Instrument {
     })
 }
 
-/// ユーロビート: 左右いっぱいに広げたデチューンの saw (スーパーソー)。頭は芯に任せて少し遅らせる (2 ms)
+/// ユーロビート: 左右いっぱいに広げたスーパーソー (広がりの層)。saw × 9・片側 25 セントを中央に寄せて並べ (位置 t の 1.6 乗)、
+/// 外側ほど小さく (両端 0.6)。頭は芯に任せて少し遅らせる (2 ms)
 fn euro_wide() -> Instrument {
     synth(Some(Preset::Supersaw), |s| {
-        (s.unison, s.detune, s.detune_shape) = (9, 0.35, 1.45);
-        (s.spread, s.uni_mix, s.voices) = (1.0, 1.0, 4);
+        (s.unison, s.detune, s.detune_shape) = (9, 0.25, 1.6);
+        (s.spread, s.uni_mix, s.uni_taper, s.voices) = (1.0, 0.6, 1.0, 4);
         adsr(s, 0.002, 0.1, 0.5, 0.1);
         s.filter.cutoff = 7000.0;
+    })
+}
+
+/// ユーロビート: 空気の層。1 オクターブ上の saw × 3 (広め) を 7 kHz のハイパスに通し、8 kHz より上の艶だけを足す
+fn euro_air() -> Instrument {
+    synth(None, |s| {
+        (s.unison, s.detune, s.spread, s.voices) = (3, 0.2, 1.0, 4);
+        adsr(s, 0.002, 0.1, 0.5, 0.1);
+        (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Hp, 7000.0, 0.0);
     })
 }
 
@@ -161,22 +174,31 @@ static HOUSE_CLICK: Layer = Layer {
     later: false,
 };
 
-/// 今までのユーロビートのサビの層 (芯より 6 dB 小さい = 音量 0.6 倍)
+/// ユーロビートのサビの 4 層 (芯・広がり・アタック・空気。回答の 4 層の目安: 広がり −3〜−1 dB、空気は 1 オクターブ上の
+/// saw をハイパスして −15〜−9 dB。高域が目安より暗いので上の端の −9) と、2 回目以降のサビだけに足す 1 オクターブ上の層 (−6〜−4 dB)
 static EURO_WIDE: Layer = Layer {
     track: "lead_wide",
     oct: 0,
-    db: -4.437,
-    gain: 1.0,
+    db: -3.0,
+    gain: 1.11,
     inst: euro_wide,
+    later: false,
+};
+static EURO_AIR: Layer = Layer {
+    track: "lead_air",
+    oct: 1,
+    db: -9.0,
+    gain: 3.8,
+    inst: euro_air,
     later: false,
 };
 static EURO_UP: Layer = Layer {
     track: "lead_oct",
     oct: 1,
-    db: -8.0,
+    db: -6.0,
     gain: 1.0,
     inst: euro_up,
-    later: false,
+    later: true,
 };
 static EURO_PLUCK: Layer = Layer {
     track: "lead_pluck",
@@ -467,31 +489,85 @@ pub fn euro_thick_core() -> Instrument {
     })
 }
 
-/// 今までの芯の値を書き換える (厚み = 持続のノイズ・ビブラート・頭のデチューンは残す。`euro_sabi_vs_riff`)
-fn euro_thick_with(f: fn(&mut SynthParams)) -> Instrument {
-    match euro_thick_core() {
-        Instrument::Synth(mut s) => {
-            f(&mut s);
-            Instrument::Synth(s)
-        }
-        x => x,
-    }
-}
-
-/// ユーロビートの芯「広い」: saw × 9 を広く (デチューン 0.22・広がり 0.7)
-fn euro_core_wide() -> Instrument {
-    euro_thick_with(|s| (s.unison, s.detune, s.spread) = (9, 0.22, 0.7))
-}
-
 /// ユーロビートのサビの主旋律の音量 (`euro_sabi_report` の LEAD_PHRASE の RMS をリフの厚いリードに揃える)
 pub const EURO_SABI_VOL: f32 = 0.24;
 
-// 見送った芯 (どれも倍音の密度がリフ (euro_sabi_vs_riff) を下回る曲が出た): 上の層を 1 オクターブ上の saw にした
-// 「明るい」・25 % のパルスにした「鼻声」・サブを矩形波にした「中空」・euro_hyper_saw / euro_lead から作ったもの
-static EURO_CORES: [Core; 1] = [Core {
-    inst: euro_core_wide,
-    vol: EURO_SABI_VOL * 0.89,
-}];
+// ユーロビートのサビの芯の系統 (docs/genres/eurobeat.md 6 章): 今までの厚いリード (lead のまま) と下の 5 つの 6 系統。
+// 広がり・空気は層が持つので、芯はどれも中央に寄せる。音量は `LEAD_PHRASE` のソロの RMS を厚いリードに揃える
+// (`eurobeat_sound_families`)
+
+/// 明るいシンセブラス: saw × 6・片側 12 セント、立ち上がり 35 ms で膨らませ、24 dB/oct のローパスをフィルタの
+/// エンベロープ (+1.8 oct、30 ms で開いて 4.5 kHz 前後へ戻る) で頭に開く
+fn euro_brass_core() -> Instrument {
+    layer_inst(Preset::EuroBrass, |s| {
+        (s.unison, s.detune, s.detune_shape, s.spread) = (6, 0.12, 1.6, 0.3);
+        (s.uni_mix, s.uni_taper, s.osc2_level) = (0.6, 1.0, 0.3);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.035, 0.25, 0.85, 0.08);
+        let f = &mut s.filter;
+        (f.mode, f.cutoff, f.env) = (FilterMode::Lp24, 2500.0, 1.8);
+        (f.attack, f.decay, f.sustain) = (0.03, 0.25, 0.4);
+        super::vibrato(s, 5.5, 0.25, 0.2);
+    })
+}
+/// FM のプラック: 比 2 の FM (+ 1 オクターブ上の三角波) を短く (D 140 ms・S 0.1・R 60 ms)、ローパス 5 kHz を頭で +2.5 oct
+fn euro_fm_core() -> Instrument {
+    layer_inst(Preset::EuroPiano, |s| {
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.14, 0.1, 0.06);
+        let f = &mut s.filter;
+        (f.mode, f.cutoff, f.env, f.decay) = (FilterMode::Lp24, 5000.0, 2.5, 0.08);
+    })
+}
+/// ソロのレガート: saw × 4・片側 10 セント + 少しずらした矩形波、モノのグライド 60 ms、ローパス 3.5 kHz、
+/// 遅れて掛かるビブラート (5 Hz ±0.2 半音)
+fn euro_solo_core() -> Instrument {
+    layer_inst(Preset::SynthLead, |s| {
+        (s.unison, s.detune, s.spread) = (4, 0.1, 0.3);
+        (s.glide, s.attack, s.release) = (0.06, 0.01, 0.12);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 3500.0);
+        super::vibrato(s, 5.0, 0.25, 0.2);
+    })
+}
+/// オクターブのスタッカート: saw × 3・片側 8 セント + 1 オクターブ上のパルス、D 90 ms・S 0・R 40 ms で切る、ローパス 4 kHz
+fn euro_stac_core() -> Instrument {
+    layer_inst(Preset::EuroLead, |s| {
+        (s.unison, s.detune, s.spread, s.osc2_level) = (3, 0.08, 0.3, 0.45);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.002, 0.09, 0.0, 0.04);
+        let f = &mut s.filter;
+        (f.mode, f.cutoff, f.env, f.decay) = (FilterMode::Lp24, 4000.0, 1.0, 0.06);
+    })
+}
+/// 5 度のスタブ: シンセリフ用の saw × 7 の 1 オクターブ上の矩形波を 5 度上にして、1 音で根音 + 5 度の和音のスタブにする
+/// (回答の「コード・スタブ」は 3 和音だが、主旋律の音符は変えないので 5 度の重ねにした)。A 5 ms・D 180 ms・S 0.2
+fn euro_stab_core() -> Instrument {
+    layer_inst(Preset::EuroHyperSaw, |s| {
+        (s.unison, s.detune, s.spread) = (5, 0.07, 0.3);
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.6, 7.0);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.005, 0.18, 0.2, 0.06);
+        (s.filter.mode, s.filter.env) = (FilterMode::Lp24, 1.5);
+    })
+}
+static EURO_CORES: [Core; 5] = [
+    Core {
+        inst: euro_brass_core,
+        vol: 0.166,
+    },
+    Core {
+        inst: euro_fm_core,
+        vol: EURO_SABI_VOL,
+    },
+    Core {
+        inst: euro_solo_core,
+        vol: 0.129,
+    },
+    Core {
+        inst: euro_stac_core,
+        vol: 0.5,
+    },
+    Core {
+        inst: euro_stab_core,
+        vol: 0.211,
+    },
+];
 
 // ---------------------------------------------------------------------------
 // ジャンルの表
@@ -517,14 +593,16 @@ pub static HOUSE: Table = Table {
     attacks: &[None, Some(&HOUSE_PLUCK), Some(&HOUSE_CLICK)],
     base: 0.0,
     bad: house_bad,
+    layer_vol: None,
 };
 
 pub static EURO: Table = Table {
     cores: &EURO_CORES,
-    bodies: &[&[&EURO_WIDE], &[&EURO_WIDE, &EURO_UP]],
-    attacks: &[None, Some(&EURO_PLUCK), Some(&EURO_CLICK)],
+    bodies: &[&[&EURO_WIDE, &EURO_AIR], &[&EURO_WIDE, &EURO_AIR, &EURO_UP]],
+    attacks: &[Some(&EURO_PLUCK), Some(&EURO_CLICK)],
     base: 0.36,
     bad: euro_bad,
+    layer_vol: Some(EURO_SABI_VOL),
 };
 
 fn never(_core: &str, _body: &[&Layer], _attack: Option<&Layer>) -> bool {
@@ -537,6 +615,7 @@ pub static TRANCE: Table = Table {
     attacks: &[None, Some(&TR_PLUCK), Some(&TR_CLICK)],
     base: 0.0,
     bad: never,
+    layer_vol: None,
 };
 pub static EDM: Table = Table {
     cores: &[],
@@ -544,6 +623,7 @@ pub static EDM: Table = Table {
     attacks: &[None, Some(&ED_PLUCK), Some(&ED_CLICK)],
     base: 0.0,
     bad: never,
+    layer_vol: None,
 };
 pub static TECHNO: Table = Table {
     cores: &[],
@@ -551,6 +631,7 @@ pub static TECHNO: Table = Table {
     attacks: &[None, Some(&TE_PLUCK), Some(&TE_TICK)],
     base: 0.0,
     bad: never,
+    layer_vol: None,
 };
 pub static DEEP: Table = Table {
     cores: &[],
@@ -558,6 +639,7 @@ pub static DEEP: Table = Table {
     attacks: &[None, Some(&DH_PLUCK), Some(&DH_CLICK)],
     base: 0.0,
     bad: never,
+    layer_vol: None,
 };
 pub static DUB: Table = Table {
     cores: &DUB_CORES,
@@ -565,6 +647,7 @@ pub static DUB: Table = Table {
     attacks: &[None, Some(&DS_PLUCK), Some(&DS_CLICK)],
     base: 0.0,
     bad: never,
+    layer_vol: None,
 };
 pub static SYNTHWAVE: Table = Table {
     cores: &SYNTH_CORES,
@@ -572,6 +655,7 @@ pub static SYNTHWAVE: Table = Table {
     attacks: &[None, Some(&SW_PLUCK), Some(&SW_CLICK)],
     base: 0.0,
     bad: never,
+    layer_vol: None,
 };
 pub static DISCO: Table = Table {
     cores: &DISCO_CORES,
@@ -579,6 +663,7 @@ pub static DISCO: Table = Table {
     attacks: &[None, Some(&ND_CLAV), Some(&ND_CLICK)],
     base: 0.0,
     bad: never,
+    layer_vol: None,
 };
 pub static PSY: Table = Table {
     cores: &[],
@@ -586,6 +671,7 @@ pub static PSY: Table = Table {
     attacks: &[None, Some(&PS_PLUCK), Some(&PS_TICK)],
     base: 0.0,
     bad: psy_bad,
+    layer_vol: None,
 };
 /// J-core (docs/genres/j-core.md 2 章、ユーザーの仕様): スーパーソーと FM (または矩形に近い FM) の芯の重ねが定番なので、
 /// 全曲で重ねる (芯は jcore の選択のまま)。今までの音は層なし (base 0) で、重ねた分だけ芯を下げて合計の大きさを保つ
@@ -595,6 +681,7 @@ pub static JCORE: Table = Table {
     attacks: &[None],
     base: 0.0,
     bad: never,
+    layer_vol: None,
 };
 /// チップチューン: 層のトラックは足さない (2A03 のチャンネル数)。芯の作りを `chip` で選ぶ
 pub static CHIP: Table = Table {
@@ -603,6 +690,7 @@ pub static CHIP: Table = Table {
     attacks: &[None],
     base: 0.0,
     bad: never,
+    layer_vol: None,
 };
 
 /// チップチューンの芯の作り (2A03 の範囲): デューティ (12.5 / 25 / 50 %) × ビブラート × 頭の装飾 (アルペジオ風の
@@ -767,8 +855,9 @@ pub fn apply(b: &mut Builder, p: &Plan) {
     let n1 = norm(t, &first);
     let first_drop = p.secs.iter().find(|s| s.part == Part::Drop).map(|s| s.at);
     let (fol, lo) = b.defaults.get("lead").copied().unwrap_or((Follow::None, 0));
+    let base = t.layer_vol.unwrap_or(lead.volume);
     for l in &layers {
-        let tr = layer_track(&lead, l, lead.volume * n);
+        let tr = layer_track(&lead, l, base * n);
         b.track(
             &tr.name,
             tr.inst,
