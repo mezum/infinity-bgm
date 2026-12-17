@@ -23,10 +23,15 @@ pub(crate) struct Groove {
 }
 
 pub(crate) fn groove(s: &Score) -> Groove {
+    groove_in(s, &[SectionKind::Drop, SectionKind::Verse])
+}
+
+/// [`groove`] を `kinds` のセクションだけで
+pub(crate) fn groove_in(s: &Score, kinds: &[SectionKind]) -> Groove {
     let spans: Vec<(f64, f64)> = s
         .sections
         .iter()
-        .filter(|x| matches!(x.kind, SectionKind::Drop | SectionKind::Verse))
+        .filter(|x| kinds.contains(&x.kind))
         .map(|x| ((x.at - 1) as f64 * 4.0, (x.at - 1 + x.bars) as f64 * 4.0))
         .collect();
     let bars = spans
@@ -64,7 +69,7 @@ pub(crate) fn groove(s: &Score) -> Groove {
 
 /// テックハウスの形と決め手 (20 曲、docs/genres/tech-house.md): 123〜128 BPM、転調しない、セットアップ 8 小節と 8 小節単位の
 /// セクション。ドロップ・ヴァースのベースの 8 割以上が 16 分の 1・5・9・12・15 番目、ハットのスウィングが 54〜58 %、キック・
-/// クラップはストレート。同じ seed のディープハウスと比べて、スタブ (chords) の発音数が 0.55 倍以下、和音 (chords・pad・pad2) が 0.7 倍以下、ベースとパーカッションの
+/// クラップはストレート。同じ seed のディープハウスとドロップで比べて、スタブ (chords) の発音数が 0.55 倍以下、和音 (chords・pad・pad2) が 0.7 倍以下、ベースとパーカッションの
 /// 発音数が多い (20 曲の平均)
 #[test]
 fn tech_house_shape() {
@@ -94,8 +99,15 @@ fn tech_house_shape() {
                 bad.push(format!("{seed} {t}: ストレートでない"));
             }
         }
-        let d = groove(&generate(Genre::DeepHouse, seed, &Options::default()));
-        for (acc, x) in [(&mut th, &g), (&mut dh, &d)] {
+        // deep-house との比べはドロップだけで (構成の雛形の後、ヴァースの小節の割合は表で決まり、tech-house の型 1 にはヴァースが
+        // 無い。ドロップとヴァースを合わせた平均では、和音の少ない tech-house のヴァースが減った分を数えてしまう。docs/genres/tech-house.md 12 章)
+        let drop = [SectionKind::Drop];
+        let gd = groove_in(&s, &drop);
+        let d = groove_in(
+            &generate(Genre::DeepHouse, seed, &Options::default()),
+            &drop,
+        );
+        for (acc, x) in [(&mut th, &gd), (&mut dh, &d)] {
             acc[0] += x.bass / n as f64;
             acc[1] += x.chords / n as f64;
             acc[2] += x.perc / n as f64;
@@ -130,6 +142,9 @@ pub(super) struct Src {
     /// ドロップの数と、そのうち前半 8 小節に主題 (lead) が小節あたり 0.5 音以下のもの
     pub(super) drops: f64,
     pub(super) no_lead: f64,
+    /// 主題を頭から外すドロップの行の数: 雛形の行 (同じ呼び名 `label` の続くドロップ。32 小節の行は 16 + 16) のうち、最後の行でも、
+    /// すぐ後にドロップの行が続く行でもないもの (ジャンルのフックの `form::bare_rows` と同じ数え方。呼び名の無い曲はセクションごと)
+    pub(super) heads: f64,
     /// ドロップの上モノの主役 (フック `stab_loop`、無ければ主題 `lead`) の音数 / 小節、音程の種類 (ピッチクラス)、
     /// 繰り返しの長さ (小節)
     pub(super) lead_npb: f64,
@@ -188,6 +203,22 @@ pub(super) fn loop_len(ev: &[&stats::Ev], a: f64, bars: u32) -> f64 {
         .unwrap_or(bars as i64) as f64
 }
 
+/// 主題を頭から外すドロップの行の数 ([`Src::heads`])
+pub(super) fn bare_heads(s: &Score) -> f64 {
+    let mut rows: Vec<(u32, u32, &str)> = vec![];
+    for x in s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+    {
+        match rows.last_mut() {
+            Some(w) if w.1 == x.at && !x.label.is_empty() && w.2 == x.label => w.1 += x.bars,
+            _ => rows.push((x.at, x.at + x.bars, &x.label)),
+        }
+    }
+    rows.windows(2).filter(|w| w[0].1 != w[1].0).count() as f64
+}
+
 pub(super) fn src_metrics(s: &Score) -> Src {
     use std::collections::BTreeSet;
     let bars_of = |name: &str| -> BTreeSet<u32> {
@@ -229,7 +260,10 @@ pub(super) fn src_metrics(s: &Score) -> Src {
         .map(|v| (v.beat / 4.0).floor() as u32 + 1)
         .collect();
     let ride = bars_of("ride");
-    let mut r = Src::default();
+    let mut r = Src {
+        heads: bare_heads(s),
+        ..Default::default()
+    };
     let (mut db, mut nd, mut with_lead, mut bass_bars) = (0u32, 0.0, 0.0, 0.0);
     let (mut bass_n, mut bk, mut b8) = (0.0, 0.0, 0.0);
     for x in s
@@ -352,7 +386,7 @@ pub(super) fn src_metrics(s: &Score) -> Src {
 /// 本場との照合 (30 曲、同じ seed の deep-house・future-house と同じ指標。minimal-techno は照合でドロップの主役がループになったので比べない。docs/genres/tech-house.md 10 章):
 /// ドロップの上モノの主役は 2 小節の短いフックの繰り返し (音程 3 種以下・音数 3 / 小節以下)、ドロップの 4 割以上で前半 8 小節に主題が無い、
 /// ベースは 1 小節に 1〜2 音、パーカッションが多くスタブが少ない、裏のオープンハットとライド、
-/// 最初のドロップまで 24 小節以上、最長の山 (ダブルドロップ) が 24 小節以上でほかより長い。`--nocapture` で値と旋法を出す
+/// 最初のドロップまで 24 小節以上、最長の山 (ダブルドロップ・32 小節の行) が 24 小節以上。`--nocapture` で値と旋法を出す
 #[test]
 fn tech_house_source() {
     let n = 30;
@@ -367,6 +401,7 @@ fn tech_house_source() {
             let x = src_metrics(&s);
             m.drops += x.drops;
             m.no_lead += x.no_lead;
+            m.heads += x.heads;
             for (a, b) in [
                 (&mut m.lead_npb, x.lead_npb),
                 (&mut m.lead_pcs, x.lead_pcs),
@@ -429,9 +464,13 @@ fn tech_house_source() {
     let checks = [
         // ドロップはフックで始める: 4 割以上のドロップで前半 8 小節に主題が無い (future-house は主題が全部のドロップの頭から。deep-house は
         // スタブで始めるドロップがあるので、これと下の音数は比べない: docs/genres/deep-house.md)
+        // (構成の雛形の後: 割合はドロップの行の数と長さで決まるので、宣言どおりに数えた「頭から外す行」の 9 割以上で見る。
+        // docs/genres/tech-house.md 12 章)
         (
             "前半に主題の無いドロップ",
-            t.no_lead / t.drops >= 0.4 && others[1].no_lead / others[1].drops < 0.2,
+            t.heads > 0.0
+                && t.no_lead >= 0.9 * t.heads
+                && others[1].no_lead / others[1].drops < 0.2,
         ),
         // ドロップの主役は主音・5 度・7 度・オクターブの短いフック (ほかは 16 小節の主題で 5〜7 種)
         (
@@ -461,10 +500,8 @@ fn tech_house_source() {
         ("ライド", t.ride >= 0.99),
         // DJ 向けの長いイントロ (最初のドロップまで 24 小節以上) と、最後の山 (ダブルドロップ) が長い
         ("イントロ", t.intro >= 24.0),
-        (
-            "最長の山",
-            t.peak_len >= 24.0 && all(&|o| o.peak_len < t.peak_len),
-        ),
+        // (構成の雛形の後: deep-house も表の 32 小節のグルーヴ B を持つので、ほかより長いことは見ない。docs/genres/tech-house.md 12 章)
+        ("最長の山", t.peak_len >= 24.0),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");

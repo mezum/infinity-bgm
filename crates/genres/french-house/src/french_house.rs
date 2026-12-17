@@ -263,6 +263,13 @@ pub const DEF: GenreDef = GenreDef {
         build: Some(build),
         ..Hooks::NONE
     },
+    // 構成は表の雛形 (構成の回答 1 回目「4. French House」。docs/genres/french-house.md 13 章)。ドロップ前の無音は使わない
+    form_templates: FORMS,
+    // セットアップの後半に閉じた薄いパッド (表のフィルタード・イントロの「LPF のかかった和音」。ユーザーの決定 1)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: false,
+    },
     space: Some(&SPACE),
     // 同じ 2 小節のループを曲の最初から最後まで (ブレイク・アウトロも)。docs/genres/french-house.md 11 章
     chord_loop: true,
@@ -473,11 +480,8 @@ fn late_theme(b: &mut Builder, p: &Plan) -> Option<(u32, u32)> {
         .iter()
         .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
         .collect();
-    let bare: Vec<(u32, u32)> = drops
-        .windows(2)
-        .filter(|w| w[0].end() != w[1].at)
-        .map(|w| (w[0].at, w[0].end()))
-        .collect();
+    // (雛形の行ごと: 32 小節の行は 16 + 16 を 1 つの山として扱う)
+    let bare = crate::compose::form::bare_rows(p);
     let first = bare.first().copied().filter(|x| x.0 == drops[0].at);
     for t in b
         .tracks
@@ -857,3 +861,69 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[(Part::Outro, 0.15)],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 1 回目「4. French House」の型 1。約 80 % の型だけが書かれているので全曲この型 (ユーザーの決定 7))。
+/// 「16 または 32」は割合が無いので 5 割ずつ (憶測)。フル・グルーヴ (32 小節) は 16 + 16。全体のフィルタの開閉は以前の実装
+/// (`curve`: イントロで閉じた所から、ヴァースで開き、ブレイクで閉じ、ビルドで開き直す) がそのまま行に当たる
+const FORMS: &[FormTemplate] = &[FormTemplate {
+    weight: 1.0,
+    arc: Arc::Two,
+    secs: &[
+        FormSec {
+            part: Part::Intro,
+            name: "フィルタード・イントロ",
+            bars: &[(16, 1.0)],
+            energy: (2, 2),
+            ..S
+        },
+        // LPF が徐々に開く (ヴァースのループのカットオフ 0.9 → 6 kHz)
+        FormSec {
+            part: Part::Verse,
+            name: "フィルター・オープン A",
+            bars: &[(16, 0.5), (32, 0.5)],
+            energy: (4, 4),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "グルーヴ B (フック追加)",
+            bars: &[(16, 0.5), (32, 0.5)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Break,
+            name: "フィルター・ダウン (ブレイク)",
+            bars: &[(8, 0.5), (16, 0.5)],
+            energy: (2, 3),
+            ..S
+        },
+        // LPF が開き直しながらキックが戻る。スネアのロールは置かない (表に、激しく連打するスネアロールは無い): クラップ・スネアの役を抜く
+        FormSec {
+            part: Part::Build,
+            name: "ビルド〜リエントリー",
+            bars: &[(8, 1.0)],
+            energy: (4, 4),
+            plays: Some(&[Kick, Bass, Hat, Chords, Lead, Arp, Fx]),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "フル・グルーヴ",
+            bars: &[(32, 1.0)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Outro,
+            name: "アウトロ",
+            bars: &[(16, 1.0)],
+            energy: (2, 2),
+            ..S
+        },
+    ],
+}];

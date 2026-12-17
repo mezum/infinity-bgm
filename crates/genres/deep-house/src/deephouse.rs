@@ -338,6 +338,14 @@ pub const DEF: GenreDef = GenreDef {
         ..super::BackingDef::DEFAULT
     }),
     peak_tension: 1.0,
+    // 構成は表の雛形 (構成の回答 1 回目「1. Deep House」。docs/genres/deep-house.md 13 章)。ドロップ前の無音は使わない
+    // (表では全休止も基本は使わない)
+    form_templates: FORMS,
+    // セットアップの後半に薄いパッド (表のグルーヴ・インの「薄いパッド」。ユーザーの決定 1)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: false,
+    },
     space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
@@ -677,13 +685,11 @@ fn arranged(b: &mut Builder, p: &Plan) {
 /// ドロップの頭はスタブのヴァンプ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、主題 (`lead`
 /// と重ねの層 `lead_*`) を前半 8 小節から外して後半から足し、オクターブ上の `lead2` は外す (ドロップの頭は 9 度のスタブ・パッド・ベース・
 /// リズム。「短いスタブの繰り返しが主役で、柔らかい旋律は後から」)。最後のドロップ (とダブルドロップ) は頭から主題が揃う。
-/// detroit-techno の `mixed` と同じ規則。ただし該当するドロップが 1 つだけの曲 (山 2 つ) は減らさない (主題が半分になり、主旋律の
-/// 音数が足りない: `melody_quality`)。docs/genres/deep-house.md
+/// detroit-techno の `mixed` と同じ規則を雛形の行ごとに (構成の雛形では、行の長さが 16〜32 小節あるので、該当する行が 1 つでも主題の音数は
+/// 足りる。以前の「該当が 1 つだけの曲は減らさない」は外した)。docs/genres/deep-house.md
 fn mixed(b: &mut Builder, p: &Plan) {
-    let bare = crate::compose::parts::detroit_techno::bare_drops(p);
-    if bare.len() < 2 {
-        return;
-    }
+    // 雛形の行ごと (32 小節の行は 16 + 16 を 1 つ): 最後のドロップの行 (グルーヴ B) 以外の行の頭 8 小節
+    let bare = crate::compose::form::bare_rows(p);
     for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
         let whole = t.name == "lead2";
         t.clips.retain(|c| {
@@ -700,14 +706,16 @@ fn finish(s: &mut crate::score::Score, p: &Plan) {
     s.master.volume *= master_trim(p);
 }
 
-/// ディープハウス: 暗いパッドを敷いて、スタブは後半から (8 小節のヴァースは頭から) (`Hooks::verse`)
+/// ディープハウス: 暗いパッドを敷いて開いていき、スタブは後半から (8 小節のヴァースは頭から) (`Hooks::verse`)
 fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     let k = &p.kit;
     let (a, n, e) = (s.at, s.bars, s.end());
     let half = n / 2;
     let pad = "pad7";
     b.put("pad", pad, a, n);
-    b.hold("pad", "filter.cutoff", a, 900.0);
+    // フィルター・オープン (表の固有のセクション): 和音のパッドのローパスをヴァースの 16〜32 小節かけて開き、ドロップの値 (1.4 kHz) へ繋ぐ。
+    // 以前は 900 Hz で固定。始まりの 500 Hz は憶測
+    b.sweep("pad", "filter.cutoff", a, n, 500.0, 1400.0);
     let ca = if n > 8 { a + half } else { a };
     b.put("chords", k.chords, ca, e - ca);
 }
@@ -769,3 +777,66 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 1 回目「1. Deep House」の型 1。約 80 % の型だけが書かれているので全曲この型 (ユーザーの決定 7))。
+/// 「16 または 32」は割合が無いので 5 割ずつ (憶測)。グルーヴ B (32 小節) は 16 + 16。各セクションの中身は以前の実装のまま
+/// (ヴァースのスタブは後半から・ドロップの頭はスタブのヴァンプ)。ビルド・ドロップ前の無音は置かない (表の「無いセクション」)
+const FORMS: &[FormTemplate] = &[FormTemplate {
+    weight: 1.0,
+    arc: Arc::Two,
+    secs: &[
+        // キック・ハット・薄いパッド (ベース・主旋律は抜き)
+        FormSec {
+            part: Part::Intro,
+            name: "グルーヴ・イン",
+            bars: &[(16, 1.0)],
+            energy: (2, 2),
+            plays: Some(&[Kick, Hat, Chords, Fx]),
+            ..S
+        },
+        // 和音のパッドのローパスを行の長さ (16〜32 小節) かけて開く (`verse`)
+        FormSec {
+            part: Part::Verse,
+            name: "ベース・イン (グルーヴ A)",
+            bars: &[(16, 0.5), (32, 0.5)],
+            energy: (3, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "エレメント・イン (展開 A)",
+            bars: &[(16, 0.5), (32, 0.5)],
+            energy: (4, 4),
+            ..S
+        },
+        // キック・ベース抜き。パッド・和音のスタブ・薄い FX
+        FormSec {
+            part: Part::Break,
+            name: "ミニ・ブレイク",
+            bars: &[(8, 0.5), (16, 0.5)],
+            energy: (2, 2),
+            plays: Some(&[Chords, Fx]),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "グルーヴ B (ピーク)",
+            bars: &[(32, 1.0)],
+            energy: (4, 5),
+            ..S
+        },
+        // リードとパッドを外して、ドラムとベースのみに
+        FormSec {
+            part: Part::Outro,
+            name: "ストリップ・アウト",
+            bars: &[(16, 1.0)],
+            energy: (2, 3),
+            plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+            ..S
+        },
+    ],
+}];

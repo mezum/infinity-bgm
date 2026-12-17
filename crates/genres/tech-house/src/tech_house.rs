@@ -292,6 +292,9 @@ pub const DEF: GenreDef = GenreDef {
         anticipate: 0.2,
         ..super::BackingDef::DEFAULT
     }),
+    // 構成は表の雛形 (構成の回答 1 回目「2. Tech House」と 2 回目の型 2。docs/genres/tech-house.md 12 章)。
+    // ドロップ前の無音は 2 拍まで (表にある 1〜2 拍のミュート)
+    form_templates: FORMS,
     space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
@@ -745,11 +748,8 @@ fn drop_hook(b: &mut Builder, p: &Plan) {
         .collect();
     // 主題を減らすドロップ: 最後でなく、すぐ後にドロップが続かないもの (ダブルドロップの前を外すと、続けて作った主題の後ろの
     // 頭が前の音を失って浮く。hard-techno・rawstyle と同じ理由)
-    let bare: Vec<(u32, u32)> = drops
-        .windows(2)
-        .filter(|w| w[0].end() != w[1].at)
-        .map(|w| (w[0].at, w[0].end()))
-        .collect();
+    // (雛形の行ごと: 32 小節の行は 16 + 16 を 1 つの山として、行の頭 8 小節)
+    let bare = crate::compose::form::bare_rows(p);
     for t in b
         .tracks
         .iter_mut()
@@ -801,3 +801,126 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// ドラム中心のアウトロ (ベース・リフを抜く)
+const OUTRO_DRUMS: &[crate::compose::form::Role] = &[Kick, Hat, Clap, Fx];
+
+/// 構成の雛形 (構成の回答 1 回目「2. Tech House」の型 1 (約 70 %) と 2 回目の型 2 (約 30 %))。型 1 の「16 または 32」は割合が
+/// 無いので 5 割ずつ (憶測)。32 小節のドロップは 16 + 16。各セクションの中身は以前の実装のまま (ドロップのフック・ライド・
+/// 主題は後半から)。型 2 のアウトロの 32 小節 (2 割) は 16 に寄せた (アウトロは 16 小節まで)
+const FORMS: &[FormTemplate] = &[
+    // 型 1: ミニマル・ドロップ型 (約 70 %)
+    FormTemplate {
+        weight: 0.7,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "ビルド・グルーヴ",
+                bars: &[(16, 1.0)],
+                energy: (3, 3),
+                ..S
+            },
+            // キックの HPF・ノイズ FX・短いスネアのロール・リフの断片。最後の 1〜2 拍をミュート (表では約 70 % の曲で)
+            FormSec {
+                part: Part::Build,
+                name: "プリ・ブレイク (ライズ)",
+                bars: &[(8, 1.0)],
+                energy: (3, 4),
+                gap: 0.7,
+                gap_beats: &[(1, 0.5), (2, 0.5)],
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・グルーヴ A",
+                bars: &[(16, 0.5), (32, 0.5)],
+                energy: (5, 5),
+                ..S
+            },
+            // キック・ベース抜き。FX・パーカッション・リードの断片 (パッドは表に無い)
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン",
+                bars: &[(8, 0.5), (16, 0.5)],
+                energy: (2, 2),
+                plays: Some(&[Hat, Lead, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・グルーヴ B",
+                bars: &[(32, 1.0)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 1.0)],
+                energy: (2, 2),
+                plays: Some(OUTRO_DRUMS),
+                ..S
+            },
+        ],
+    },
+    // 型 2: ループ抜き差し型 (約 30 %)。ライズやミュートは使わず、ベースの出し入れと打楽器の増減だけで進む
+    FormTemplate {
+        weight: 0.3,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "パーカッション・イン",
+                bars: &[(16, 0.8), (32, 0.2)],
+                energy: (2, 2),
+                plays: Some(&[Kick, Hat, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ベース & リフ・イン (A)",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (4, 4),
+                ..S
+            },
+            // ハット・パーカッション・FX だけ
+            FormSec {
+                part: Part::Break,
+                name: "ストリップ (ベース抜き)",
+                bars: &[(8, 0.8), (16, 0.2)],
+                energy: (2, 2),
+                plays: Some(&[Hat, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "フル・グルーヴ (B)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            // スタブを抜き、キック・ベース・ハットだけ (変わり目の FX は残す)
+            FormSec {
+                part: Part::Verse,
+                name: "2nd ストリップ",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (3, 3),
+                plays: Some(&[Kick, Bass, Hat, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 1.0)],
+                energy: (2, 2),
+                plays: Some(OUTRO_DRUMS),
+                ..S
+            },
+        ],
+    },
+];

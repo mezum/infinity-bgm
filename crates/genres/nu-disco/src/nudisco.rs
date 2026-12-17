@@ -344,6 +344,13 @@ pub const DEF: GenreDef = GenreDef {
         ..super::BackingDef::DEFAULT
     }),
     peak_tension: 1.0,
+    // 構成は表の雛形 (構成の回答 1 回目「5. Nu-Disco」と 2 回目の型 2。docs/genres/nu-disco.md 13 章)。ドロップ前の無音は使わない
+    form_templates: FORMS,
+    // セットアップの後半に薄いパッド (型 2 のグルーヴ・イントロの「薄いパッド」。ユーザーの決定 1)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: false,
+    },
     space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
@@ -790,11 +797,8 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
         .iter()
         .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
         .collect();
-    let bare: Vec<(u32, u32)> = drops
-        .windows(2)
-        .filter(|w| w[0].end() != w[1].at)
-        .map(|w| (w[0].at, w[0].end()))
-        .collect();
+    // (雛形の行ごと: 32 小節の行は 16 + 16 を 1 つの山として、行の頭 8 小節)
+    let bare = crate::compose::form::bare_rows(p);
     for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
         // 主題とその音色の重ね (`lead_dbl`・`lead_pluck` など。共通の編曲が主題と同じ位置に写す) は後半から、オクターブ上は外す
         let half = t.name != "lead2";
@@ -884,3 +888,126 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// リード・和音を引いた、ドラムとベース
+const DRUMS_BASS: &[crate::compose::form::Role] = &[Kick, Bass, Hat, Clap, Fx];
+
+/// 構成の雛形 (構成の回答 1 回目「5. Nu-Disco」の型 1 (約 70 %) と 2 回目の型 2 (約 30 %))。型 1 の「8 または 16」「16 または 32」は
+/// 割合が無いので 5 割ずつ (憶測)。32 小節のコーラス・テーマは 16 + 16。各セクションの中身は以前の実装のまま
+/// (ヴァースの鍵盤・ギターのフィルタを開く、ドロップのリフ・ストリングスの駆け上がり)
+const FORMS: &[FormTemplate] = &[
+    // 型 1: ソング風グルーヴ型 (約 70 %)
+    FormTemplate {
+        weight: 0.7,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "グルーヴ・イントロ",
+                bars: &[(8, 0.5), (16, 0.5)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ヴァース (A セクション)",
+                bars: &[(16, 1.0)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "コーラス (メイン・フック)",
+                bars: &[(16, 0.5), (32, 0.5)],
+                energy: (5, 5),
+                ..S
+            },
+            // キック抜き。一時転調の候補 (少しコード進行を変える)
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク / ブリッジ",
+                bars: &[(8, 0.5), (16, 0.5)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ヴァース B",
+                bars: &[(8, 0.5), (16, 0.5)],
+                energy: (3, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "コーラス 2 (クライマックス)",
+                bars: &[(32, 1.0)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(8, 0.5), (16, 0.5)],
+                energy: (2, 2),
+                plays: Some(DRUMS_BASS),
+                ..S
+            },
+        ],
+    },
+    // 型 2: インスト・ディスコ型 (約 30 %)
+    FormTemplate {
+        weight: 0.3,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "グルーヴ・イントロ",
+                bars: &[(16, 0.6), (8, 0.4)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ベース・グルーヴ A",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・テーマ A",
+                bars: &[(32, 0.6), (16, 0.4)],
+                energy: (4, 5),
+                ..S
+            },
+            // 和音・主旋律を抜き、ドラムとベースのソロ風に
+            FormSec {
+                part: Part::Verse,
+                name: "ドラム & ベース・ブレイク",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (3, 3),
+                plays: Some(DRUMS_BASS),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・テーマ B (全開)",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 2),
+                plays: Some(DRUMS_BASS),
+                ..S
+            },
+        ],
+    },
+];
