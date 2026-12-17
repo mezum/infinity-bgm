@@ -9,7 +9,7 @@
 //! スレッド数・チャンクの大きさで PCM は変わらない。
 
 use crate::fx::{Fx, FxSpec};
-use crate::graph::{Chunk, Graph};
+use crate::graph::Graph;
 use crate::score::{
     Curve, KeyChange, Placement, Pos, ResolvedChord, Root, Scale, Score, SectionKind, Token,
     Transform, degree_to_midi,
@@ -832,20 +832,18 @@ impl Renderer {
     fn render_seg(&mut self) {
         let p0 = self.rpos;
         let n = (self.meta.total_frames + self.head - p0).min(self.chunk as u64) as usize;
-        // 制御ブロックの頭ごとのテンポ (段 1a はどのノードにも描画の位置で渡す)
-        let ctxs = (0..n.div_ceil(CTRL))
-            .map(|j| {
-                let frame = p0 + (j * CTRL) as u64;
-                let (beat, bpm) = self.tl.at_frame(frame);
-                Ctx {
-                    sr: self.sr,
-                    spb: (60.0 / bpm) as f32 * self.sr,
-                    beat,
-                    frame,
-                }
-            })
-            .collect();
-        self.graph.run(Chunk { p0, n, ctxs }, &mut self.buf);
+        // 制御ブロックの頭ごとのテンポ (音楽の時刻で。ノードごとの揃えはエンジンが)
+        let (tl, sr) = (&self.tl, self.sr);
+        let ctx = |frame| {
+            let (beat, bpm) = tl.at_frame(frame);
+            Ctx {
+                sr,
+                spb: (60.0 / bpm) as f32 * sr,
+                beat,
+                frame,
+            }
+        };
+        self.graph.run(p0, n, ctx, &mut self.buf);
         self.rpos += n as u64;
         (self.buf_at, self.buf_len) = (self.head.saturating_sub(p0).min(n as u64) as usize, n);
     }

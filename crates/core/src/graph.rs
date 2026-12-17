@@ -3,10 +3,13 @@
 //! ノードは入力ポートと出力を宣言し、配線は描画の開始時に確定する ([`Graph::new`])。チャンクごとに、入力が全部描き終わった
 //! ノードから描く (2 スレッド以上なら空いたスレッドで)。ノードはチャンクの全部を 1 回で描く (音源・エフェクトは中で `MAX_BLOCK` ずつ)。
 //!
-//! 段 1a は今の描画と PCM を 1 サンプルも変えない形にしてある:
+//! 揃えの規則 (5.5。段 1b):
 //! - 遅れを揃えるのは「揃える」と宣言したポート (`Port::align`) だけ。音の主の入力と mixer の入力が揃え、サイドチェイン・
-//!   パラメータのポートは揃えない (遅れにも数えない)。段 1b で全部の入力を揃える。
-//! - `Ctx` と制御ブロックの頭は、どのノードにも描画の位置 (詰める前) で渡す (N4 は段 1b)。
+//!   パラメータのポートは揃えない (遅れにも数えない)。
+//! - `Ctx` と制御ブロックの頭は、ノードごとに音楽の時刻に揃える (N4): 入力の遅れが L のノードには、描画の位置 f で
+//!   音楽の時刻 f − L の `Ctx` を渡し、制御ブロックの頭も音楽の時刻で `CTRL` の倍数の所にする。L は `CTRL` の倍数に切り上げる
+//!   (足りない分は Lag で遅らせる) ので、制御ブロックの頭は `MAX_BLOCK` の区切りと重なる。f < L (音楽の時刻 0 より前) も描き、
+//!   Ctx は音楽の時刻 0 のもの (線形位相の FIR の前の揺れ・クラップの前打ちなど、時刻 0 より前に出る音も後ろのノードを通す)。
 //! - 揃えの遅れは、エンジンが辺に `Lag` のノードを挟んで入れる。
 //!
 //! wasmtime には依存しない (音源・エフェクトは `Fx`・`Instrument` の trait の向こう)。スレッド数 1 ならスレッドを起動しない。
@@ -101,13 +104,13 @@ impl Buf {
     }
 }
 
-/// いま描くチャンク
-pub(crate) struct Chunk {
+/// ノードに渡す、いま描くチャンク
+pub(crate) struct Chunk<'a> {
     /// 頭の描画の位置 (曲頭から、詰める前)
     pub p0: u64,
     pub n: usize,
-    /// 制御ブロックの頭ごとの Ctx (チャンクの頭から)
-    pub ctxs: Vec<Ctx>,
+    /// 制御ブロックの頭ごとの Ctx (チャンクの頭から。音楽の時刻で、0 より前は 0 のもの。N4)
+    pub ctxs: &'a [Ctx],
 }
 
 /// 配線の 1 つの箱
@@ -179,6 +182,8 @@ pub(crate) struct Graph {
     out: Wire,
     /// renderer の入力の遅れ
     head: usize,
+    /// ノードの入力の遅れの最大 (チャンクの Ctx をこれだけ前から求める)
+    lmax: usize,
     /// 同時に描けるノードの数 (入力からの段の幅の最大)
     width: usize,
     pool: Option<Pool>,
@@ -192,6 +197,8 @@ struct Shared {
     wires: Vec<Vec<Option<Wire>>>,
     /// ノードごとの、それを入力に持つノード (重複なし)
     users: Vec<Vec<usize>>,
+    /// ノードごとの入力の遅れ (`CTRL` の倍数。Ctx を音楽の時刻に揃える量。Lag と renderer は 0)
+    lin: Vec<usize>,
 }
 
 /// ノード 1 つと出力のバッファ。描くスレッドが両方を書き込みでロックし、後のノードが出力を読み出しでロックする
@@ -296,14 +303,20 @@ impl Graph {
             ids.push(d.id);
             nodes.push(d.node);
         }
-        // 遅れ: 出力の遅れ = 揃えるポートの遅れの最大 + 宣言の遅れ。揃えるポートの遅れの足りない分は Lag を挟む
-        let mut lat = vec![0; nodes.len()];
+        // 遅れ: 入力の遅れ L = 揃えるポートの遅れの最大 (renderer 以外は CTRL の倍数に切り上げ)、出力の遅れ = L + 宣言の遅れ。
+        // 揃えるポートの遅れの足りない分は Lag を挟む
+        let mut lat: Vec<usize> = vec![0; nodes.len()];
+        let mut lin = vec![0; nodes.len()];
         for &i in &order {
-            let max = (0..ports[i].len())
+            let mut max = (0..ports[i].len())
                 .filter(|&p| ports[i][p].align)
                 .filter_map(|p| Some(lat[wires[i][p]?.0]))
                 .max()
                 .unwrap_or(0);
+            if !nodes[i].is_renderer() {
+                max = max.next_multiple_of(CTRL);
+                lin[i] = max;
+            }
             for p in 0..ports[i].len() {
                 let Some((s, o)) = wires[i][p] else { continue };
                 let need = max - lat[s];
@@ -322,6 +335,7 @@ impl Graph {
                 kinds.push(vec![kind]);
                 wires.push(vec![Some((s, o))]);
                 lat.push(max);
+                lin.push(0);
                 wires[i][p] = Some((nodes.len() - 1, 0));
             }
             lat[i] = max + nodes[i].latency();
@@ -329,6 +343,7 @@ impl Graph {
         let r = renderers[0];
         let out = wires[r][0].ok_or("renderer の audio がつながっていません")?;
         let head = lat[out.0];
+        let lmax = lin.iter().copied().max().unwrap_or(0);
         // 入力の数・使い手・段の幅
         let mut users = vec![vec![]; nodes.len()];
         let mut deps = vec![0; nodes.len()];
@@ -369,12 +384,14 @@ impl Graph {
                 slots,
                 wires,
                 users,
+                lin,
             }),
             ids,
             deps,
             sources,
             out,
             head,
+            lmax,
             width,
             pool: None,
             nonfinite: 0,
@@ -443,11 +460,17 @@ impl Graph {
         self.pool = Some(Pool { tx, done, handles });
     }
 
-    /// チャンクを描き、renderer の入力を `pcm` (インターリーブ) に書く。NaN・無限大は 0 にして数える (N1)
-    pub fn run(&mut self, ch: Chunk, pcm: &mut [f32]) {
-        let n = ch.n;
+    /// 描画の位置 `p0` から `n` フレームのチャンクを描き、renderer の入力を `pcm` (インターリーブ) に書く。
+    /// `ctx(frame)` は音楽の時刻 `frame` (`CTRL` の倍数) の Ctx。NaN・無限大は 0 にして数える (N1)
+    pub fn run(&mut self, p0: u64, n: usize, ctx: impl Fn(u64) -> Ctx, pcm: &mut [f32]) {
+        let lmax = self.lmax;
         let task = Arc::new(Task {
-            ch,
+            p0,
+            n,
+            lmax,
+            ctxs: (0..(lmax + n).div_ceil(CTRL))
+                .map(|j| ctx((p0 + (j * CTRL) as u64).saturating_sub(lmax as u64)))
+                .collect(),
             q: Mutex::new(Queue {
                 ready: self.sources.iter().copied().collect(),
                 deps: self.deps.clone(),
@@ -531,7 +554,13 @@ fn topo(wires: &[Vec<Option<Wire>>]) -> Result<Vec<usize>, Vec<usize>> {
 
 /// 1 チャンクの仕事: 入力の描き終わったノードを、手の空いたスレッドから順に取って描く
 struct Task {
-    ch: Chunk,
+    /// チャンクの頭の描画の位置と長さ
+    p0: u64,
+    n: usize,
+    /// ノードの入力の遅れの最大
+    lmax: usize,
+    /// 音楽の時刻 p0 − lmax から、制御ブロックの頭ごとの Ctx (0 より前は 0 のもの)
+    ctxs: Vec<Ctx>,
     q: Mutex<Queue>,
     cv: Condvar,
 }
@@ -570,7 +599,7 @@ impl Task {
             };
             drop(q);
             let fail = Fail(self);
-            sh.run_node(i, &self.ch);
+            sh.run_node(i, self);
             std::mem::forget(fail);
             q = lock(&self.q);
             q.left -= 1;
@@ -586,7 +615,7 @@ impl Task {
 }
 
 impl Shared {
-    fn run_node(&self, i: usize, ch: &Chunk) {
+    fn run_node(&self, i: usize, t: &Task) {
         let mut srcs: Vec<usize> = self.wires[i].iter().flatten().map(|w| w.0).collect();
         srcs.sort_unstable();
         srcs.dedup();
@@ -603,9 +632,16 @@ impl Shared {
             .iter()
             .map(|w| w.map(|(s, o)| &guards[srcs.binary_search(&s).unwrap()][o]))
             .collect();
+        // 入力の遅れ L のノードの Ctx は、音楽の時刻 p0 − L から (`ctxs` は p0 − lmax から)
+        let k = (t.lmax - self.lin[i]) / CTRL;
+        let ch = Chunk {
+            p0: t.p0,
+            n: t.n,
+            ctxs: &t.ctxs[k..k + t.n.div_ceil(CTRL)],
+        };
         let s = &self.slots[i];
         let mut out = s.out.write().unwrap_or_else(PoisonError::into_inner);
-        lock(&s.node).run(ch, &ins, &mut out);
+        lock(&s.node).run(&ch, &ins, &mut out);
     }
 }
 
@@ -1166,15 +1202,7 @@ mod tests {
         )
         .unwrap();
         let mut pcm = vec![1.0; 2 * MAX_BLOCK];
-        let ctxs = vec![Ctx::default(); SUB];
-        g.run(
-            Chunk {
-                p0: 0,
-                n: MAX_BLOCK,
-                ctxs,
-            },
-            &mut pcm,
-        );
+        g.run(0, MAX_BLOCK, |_| Ctx::default(), &mut pcm);
         assert_eq!(g.nonfinite(), 2);
         assert_eq!(pcm[..4], [0.0, 2.0, 2.0, 0.0]);
         assert!(pcm[4..].iter().all(|&x| x == 2.0));
@@ -1202,9 +1230,11 @@ mod tests {
             MAX_BLOCK,
         )
         .unwrap();
+        // 入力の遅れは CTRL の倍数に切り上げるので、遅れの大きい入力にも足りない分の Lag が入る
         let d = LookaheadLimiter::new(48_000.0).delay();
-        assert_eq!(g.head(), d);
-        assert_eq!(g.ids.last().unwrap(), "m/lag:in[0]");
-        assert_eq!(g.wires("m")[0], Some((g.ids.len() - 1, 0)));
+        assert_eq!(g.head(), d.next_multiple_of(CTRL));
+        let n = g.ids.len();
+        assert_eq!(g.ids[n - 2..], ["m/lag:in[0]", "m/lag:in[1]"]);
+        assert_eq!(g.wires("m"), [Some((n - 2, 0)), Some((n - 1, 0))]);
     }
 }
