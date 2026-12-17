@@ -1500,7 +1500,7 @@ const SPACE: SpaceDef = SpaceDef {
     ..SPACE_CALM
 };
 
-use crate::compose::form::{FormSec, FormTemplate, Half, Role::*};
+use crate::compose::form::{FormSec, FormTemplate, Half};
 
 const S: FormSec = FormSec::DEFAULT;
 
