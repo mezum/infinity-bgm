@@ -3489,7 +3489,9 @@ mod tests {
     fn tempo_follows_genre() {
         use crate::compose::{GENRES, OVERLAP_STEP, bpm_range};
         use TransitionKind as K;
-        let (songs, pairs, _) = chain(600, &[], None, 11, false);
+        // 30 ジャンルで 1 ジャンルあたり 30 曲ほど引く (600 曲では 20 曲で、幅 20 BPM のジャンルの「幅の半分より多い種類」が
+        // 引きの運で割れる: chiptune が 10 種)
+        let (songs, pairs, _) = chain(900, &[], None, 11, false);
         for g in GENRES {
             let (lo, hi) = bpm_range(g);
             let b: std::collections::BTreeSet<i64> = songs
