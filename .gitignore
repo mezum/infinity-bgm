@@ -2,3 +2,5 @@ target/
 *.wav
 .claude/worktrees/
 /scores/
+# 公開しない作業用のメモ (別の AI の回答の原文など)
+/private-notes/

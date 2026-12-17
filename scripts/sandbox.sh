@@ -1,4 +1,6 @@
 #!/bin/sh
+# 開発者の手元の環境に合わせたスクリプト (ssh_config に `sandbox` という名前の Linux 機があり、flock・sccache・rsync が入っている前提)。
+# 無くても開発はできる: 同じテストは scripts/heavy.sh で手元の機械だけで流せる。
 # 重いテストを LAN のコンテナ (ssh_config の `sandbox`。Linux、20 スレッド) に肩代わりさせる。
 # いまの作業場所 (git worktree) を .git・target 抜きで送り、コンテナ側の札 (flock) を取れるまで待ってから流す。札は 3 枚で、同時に 3 本まで。
 # Mac 側の scripts/heavy.sh の札とは別なので、Mac を空けたまま流せる。出力はファイルに受けること。

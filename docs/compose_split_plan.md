@@ -701,7 +701,7 @@ happy-hardcore の `DEF` を `BASE` と名前などに分けたのは、breakbea
 - 共通の処理だけの単体の検査 3 本: `cargo test --release -p ibgm-compose-std` (作曲の全部を流すときは `-p ibgm-compose -p ibgm-compose-std`。
   ルートの `cargo test --release` は全部を含む)
 - 計測のレポートを `-p ibgm-compose` で流すときは `--features reports`
-- `scripts/verify/verify_split.sh` は `ibgm-compose-std` をコンテナの側に足した
+- 分割の検証に使った使い捨てのスクリプト (`scripts/verify/`) は、公開の前に消した
 
 #### 実測 (Apple M4、load 12〜18、分ける前の main e0a094c の作業場所と交互に。sccache が効かないよう毎回違う注釈を足した)
 
