@@ -420,8 +420,10 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 /// フーバー (90 年代のレイヴ・gabber の音) は使わない: 2000 年代はトランスのスーパーソーがレイヴの音に代わった
 /// (docs/genres/uk-hardcore.md 11 章)
 const LEADS: &[(Preset, f64, f32)] = &[
-    (Preset::Supersaw, 0.5, 0.2),
-    (Preset::TranceLead, 0.35, 0.19),
+    // 雛形の型 2 (イントロの直後にリフのメイン) で 1k–5k の主役の差が基準ちょうど (-4.51 dB) になった曲があり、1 % 上げた
+    // (lead_stands_out。docs/genres/uk-hardcore.md 14 章)
+    (Preset::Supersaw, 0.5, 0.202),
+    (Preset::TranceLead, 0.35, 0.192),
 ];
 
 const PATTERNS: &[(&str, &str)] = &[
@@ -668,7 +670,9 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             adsr(s, 0.2, 0.7, 0.9, 0.6);
             s.voices = 4;
         }),
-        0.15,
+        // ブレイクダウン → ビルドでは鍵盤の主題の断片 (ロール) が主役になり、合唱が 4 dB 以内に寄った (lead_stands_out。
+        // euphoric と同じ直し方。docs/genres/uk-hardcore.md 14 章)
+        0.135,
         0.0,
         vec![fx!(Eq { hp: 300.0 }), hall(0.35)],
         (Follow::None, lo),

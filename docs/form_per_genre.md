@@ -585,7 +585,9 @@ happy-hardcore と部品を共有する breakbeat-hardcore の出力は変えて
 | `forms_variety_and_length`・`gaps_and_half_time_are_short` (全ジャンルの集計) | 変奏の種類 4 (Fake を含む)・ハーフタイムが 1 回以上 → フェイクドロップを宣言するジャンル (雛形の無いジャンルの `DanceForm::fake` が正) があるときだけ (`fake_declared`) | フェイクドロップ (ハーフタイム) を作っていた最後のジャンル uk-hardcore (`fake` 0.15) が雛形に移り、作るジャンルが 0 になった (表にフェイクドロップは無い) |
 | `uplifting_source` (ブレイクの前の主題) | 比べる「近いジャンル」は、雛形の宣言で最初のブレイクより前にドロップの行がある型が重みの半分以上のもの | uk-hardcore の型 1 (8 割) は表どおりブレイクダウンで初めて主題を出す (uplifting と同じ形になった。lead_pre 0.08) |
 
-中身で直したもの: uk-hardcore の `space_fx_targets` (FX なしの境界 10 % 未満) は `SPACE` のヴァース・アウトロの頭 0.2 → 0.1。
+中身で直したもの: uk-hardcore の `space_fx_targets` (FX なしの境界 10 % 未満) は `SPACE` のヴァース・アウトロの頭 0.2 → 0.1、
+描画の `lead_stands_out` (ブレイクダウン明けのビルドで合唱が鍵盤のロールの -3.5 dB、型 2 のリフのメインの 1k–5k が -4.51 dB) は合唱 0.15 → 0.135・
+リード +1 %。
 
 ### 13.3 表から外した所・質問
 
