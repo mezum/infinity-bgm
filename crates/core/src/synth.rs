@@ -1195,7 +1195,7 @@ impl Preset {
             }
             // --- エレキギター (KS の弦 + ピックのノイズ。歪みとキャビネットはチェーンで) ---
             Preset::GtrPower => {
-                // 歪ませる前提のパワーコード: 明るく長く鳴る弦、歪みの前で 4.5 kHz 以上を落とす (折り返し対策)
+                // 歪ませる前提のパワーコード: 明るく長く鳴る弦、歪みの前で 6 kHz 以上を落とす (折り返し対策)
                 (s.osc, s.ks_damp) = (Wave::Ks, 0.2);
                 (s.noise, s.noise_decay) = (0.25, 0.015);
                 (s.voices, s.attack, s.decay, s.sustain, s.release) = (6, 0.001, 1.0, 1.0, 0.08);
