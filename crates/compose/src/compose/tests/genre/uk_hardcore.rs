@@ -60,7 +60,10 @@ fn uk_hardcore_shape() {
         // ブレイクの長さは雛形の宣言まで (以前の「16 小節まで」は構成の回答のブレイクダウン 32 小節 (4 割) で上書き。
         // docs/genres/uk-hardcore.md 14 章)
         let brk_max = super::super::common::tpl_max_bars(g, Part::Break).unwrap_or(16);
-        if s.sections.iter().any(|x| x.kind == K::Break && x.bars > brk_max) {
+        if s.sections
+            .iter()
+            .any(|x| x.kind == K::Break && x.bars > brk_max)
+        {
             bad.push(format!("{seed}: {brk_max} 小節を超えるブレイク"));
         }
         brk += s.sections.iter().any(|x| x.kind == K::Break) as u64;
