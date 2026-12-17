@@ -68,9 +68,20 @@ fn main() -> ExitCode {
     if let Some(w) = DEBUG_BUILD_WARNING {
         eprintln!("\n*** 警告: {w} ***\n");
     }
+    // 引数なし (ダブルクリックなど): 既定の設定で画面なしの無限再生を始める
+    let bare = std::env::args().len() <= 1;
+    if bare {
+        eprintln!(
+            "infinity-bgm-cli {} (画面なしの再生を既定の設定で始めます。止めるには Ctrl+C か、この窓を閉じる)\n\
+             ふだん使うには、画面のある infinity-bgm{} をおすすめします。\n",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::EXE_SUFFIX
+        );
+    }
     let result =
         ibgm_player::startup::load_plugins(std::env::args().skip(1).collect()).and_then(|args| {
             match args.first().map(String::as_str) {
+                None if bare => cmd_play(&[]),
                 Some("render") => cmd_render(&args[1..]),
                 Some("mix") => cmd_mix(&args[1..]),
                 Some("play") => cmd_play(&args[1..]),
@@ -83,6 +94,11 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("エラー: {e}");
+            if bare {
+                // ダブルクリックで開いたコンソールがすぐ閉じて、エラーが読めなくなるのを防ぐ
+                eprintln!("Enter キーで閉じます");
+                let _ = std::io::stdin().read_line(&mut String::new());
+            }
             ExitCode::FAILURE
         }
     }

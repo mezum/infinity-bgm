@@ -3,7 +3,7 @@
 README から移した説明。入口は [README](../README.md)。
 
 GUI の実行ファイルは `infinity-bgm` (CLI のコマンドは別の `infinity-bgm-cli`。[cli.md](cli.md))。以前の書き方の `infinity-bgm gui …` も通る。
-Windows のリリースビルドは GUI のアプリ (コンソールの窓を出さない)。起動に失敗したときは、ターミナルから起動していればそこにエラーを出す。
+Windows のリリースビルドは GUI のアプリ (コンソールの窓を出さない)。起動に失敗したときは、エラーをメッセージの窓で知らせる (ターミナルから起動していれば、そこにも出す)。
 
 ```sh
 ./target/release/infinity-bgm                      # GUI を開いて無限再生を始める

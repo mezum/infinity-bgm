@@ -5,6 +5,8 @@ README から移した説明。入口は [README](../README.md)。
 CLI の実行ファイルは `infinity-bgm-cli` (Windows は `infinity-bgm-cli.exe`。ふつうのコンソールのアプリ)。GUI は別の実行ファイル `infinity-bgm` ([gui.md](gui.md))。
 `infinity-bgm` に CLI のコマンド (`play` など) を渡すと、`infinity-bgm-cli` を使うよう案内するエラーになる。
 
+引数なしで起動すると (ダブルクリックなど)、版の番号と「ふだんは GUI の `infinity-bgm` を使うのがおすすめ」という案内を標準エラーに出し、既定の設定で `play` (画面なしの無限再生) を始める。止めるには Ctrl+C か、コンソールの窓を閉じる。このときエラーで終わる場合は、窓がすぐ閉じないよう Enter キーを待つ。
+
 ## 描画 (`render`)
 
 ```sh
