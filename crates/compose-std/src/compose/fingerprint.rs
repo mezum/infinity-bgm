@@ -20,6 +20,7 @@ pub const LEAD_LAYERS: &[&str] = &[
     "lead_pluck",
     "lead_click",
     "lead_5th",
+    "lead_air",
 ];
 /// ドラムの音色の組に数える部品
 const KIT: &[&str] = &["kick", "clap", "snare", "hat", "ohat"];

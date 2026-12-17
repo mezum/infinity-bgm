@@ -489,6 +489,7 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     use crate::compose::Part::*;
     let mut roll = |x: f64| rng.chance(x);
     euro_split_riff(b, p);
+    euro_bass(b, p);
     // ギターのバッキング: A / B メロはパームミュートの 8 分刻み、サビはブラスと同じリズムのパワーコード
     if roll(0.55) {
         b.notes(
@@ -645,9 +646,103 @@ pub fn euro_split_riff(b: &mut Builder, p: &Plan) {
     // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ (今までの左右いっぱいのスーパーソー `lead_wide` も候補の 1 つ)
 }
 
-/// 譜面にした後: サビ・リフの 4 小節ごとのオケヒの合いの手のうち、主旋律・リフと半音でぶつかるものを外す (`Hooks::finish`)
+/// ベースの 6 系統 (docs/genres/eurobeat.md 6 章)。曲ごとに専用の乱数の系列 (`euro-bass`) で選ぶ (FM は定番なので 2 倍の
+/// 重み)。チェーン (低域の整理・サイドチェイン) は `ClassicSound::bass` で選んだ型のまま。音量は同じフレーズのソロの RMS を
+/// オクターブのベースに揃える (FM は今までの音量のまま) (`eurobeat_sound_families`)
+const BASSES: [(fn() -> Instrument, f32); 7] = [
+    (bass_octave, 0.28),
+    (bass_fm, 0.34),
+    (bass_fm, 0.34),
+    (bass_saw, 0.26),
+    (bass_sub, 0.175),
+    (bass_mute, 0.42),
+    (bass_slide, 0.15),
+];
+
+fn euro_bass(b: &mut Builder, p: &Plan) {
+    let (inst, vol) = *Rng::new(p.seed, "euro-bass").pick(&BASSES);
+    swap_inst(b, "bass", inst(), vol);
+}
+
+/// オクターブのパルスベース (今までの `Bass::Octave`): saw + 1 オクターブ下の矩形波、ローパス 1.1 kHz、D 100 ms・S 0.35
+fn bass_octave() -> Instrument {
+    synth(Some(Preset::EuroBass), |s| adsr(s, 0.001, 0.1, 0.35, 0.03))
+}
+
+/// FM のベース (今までの `Bass::Fm`): 変調の深さを短いエンベロープで落とす。8 分の裏を短く切る
+fn bass_fm() -> Instrument {
+    synth(Some(Preset::FmBass), |s| adsr(s, 0.001, 0.12, 0.4, 0.03))
+}
+
+/// 硬い saw のベース: saw × 2・片側 5 セント (モノ)、ローパス 900 Hz、D 150 ms・S 0.5・R 50 ms
+fn bass_saw() -> Instrument {
+    synth(None, |s| {
+        (s.unison, s.detune, s.spread, s.voices, s.sub) = (2, 0.05, 0.0, 1, 0.3);
+        adsr(s, 0.002, 0.15, 0.5, 0.05);
+        let f = &mut s.filter;
+        (f.mode, f.cutoff, f.reso, f.env, f.decay) = (FilterMode::Lp24, 900.0, 0.15, 1.0, 0.12);
+    })
+}
+
+/// 歩くサブベース: 三角波をローパス 180 Hz で丸め、A 5 ms・R 50 ms
+fn bass_sub() -> Instrument {
+    synth(Some(Preset::SubBass), |s| {
+        s.osc = Wave::Triangle;
+        adsr(s, 0.005, 0.2, 0.9, 0.05);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 180.0);
+    })
+}
+
+/// ミュートのベース: 矩形波 + サブ、D 70 ms・S 0 で短く切り、ローパス 600 Hz を頭だけ開く (16 分の刻み向き)
+fn bass_mute() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.voices, s.sub) = (Wave::Square, 1, 0.4);
+        adsr(s, 0.001, 0.07, 0.0, 0.03);
+        let f = &mut s.filter;
+        (f.mode, f.cutoff, f.reso, f.env, f.decay) = (FilterMode::Lp24, 600.0, 0.2, 1.5, 0.05);
+    })
+}
+
+/// スライドのベース: パルス 35 % + サブ、ローパス 1.1 kHz。刻みの音は重ならず (レガートのグライドが掛からない) ので、
+/// 1 音ずつ 2 半音下から 70 ms で滑り上げる
+fn bass_slide() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.duty, s.voices, s.sub) = (Wave::Pulse, 0.35, 1, 0.3);
+        adsr(s, 0.002, 0.15, 0.5, 0.05);
+        let f = &mut s.filter;
+        (f.mode, f.cutoff, f.reso, f.env, f.decay) = (FilterMode::Lp24, 1100.0, 0.15, 1.0, 0.1);
+        s.env2 = crate::synth::EnvParams {
+            attack: 0.001,
+            decay: 0.07,
+            sustain: 0.0,
+            release: 0.02,
+        };
+        s.mods.push(crate::synth::ModRoute {
+            src: crate::synth::ModSrc::Env2,
+            dst: crate::synth::ModDst::Pitch,
+            depth: -2.0,
+        });
+    })
+}
+
+/// 譜面にした後 (`Hooks::finish`): サビ・リフの 4 小節ごとのオケヒの合いの手のうち、主旋律・リフと半音でぶつかるものを
+/// 外す。歪みは全部 4 倍のオーバーサンプリングにし (折り返しを減らす)、マスターは先読みのリミッタにする (トゥルーピークを
+/// 天井 −1 dBTP の下に。どちらの遅れも描画で揃える)。マスターの高域を少し持ち上げる
 fn finish(s: &mut Score, _: &Plan) {
     crate::compose::transition::drop_orch_call_rubs(s);
+    for t in &mut s.tracks {
+        for f in &mut t.fx {
+            if let FxSpec::Drive(d) = f {
+                d.oversample = true;
+            }
+        }
+    }
+    s.master.lookahead = true;
+    // 明るさ: 音色側 (サビの空気の層) だけではマスターの傾きが目安 (−3.0〜−4.5 dB/oct) に届かなかったので、マスターの EQ に
+    // 2 kHz から上の棚 +2.5 dB を足す (docs/sound_baseline.md 7 章)
+    if let Some(FxSpec::Eq(e)) = s.master.fx.first_mut() {
+        (e.high, e.high_freq) = (2.5, 2000.0);
+    }
 }
 
 /// 合いの手の音 (`Hooks::orch`)

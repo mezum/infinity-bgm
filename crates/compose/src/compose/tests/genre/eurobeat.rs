@@ -14,8 +14,8 @@ pub(super) const LIMITS: Limits = Limits {
 };
 
 /// ユーロビートの伴奏 (リード以外。docs/sound_design.md「ユーロビート (リード以外)」): キックは硬く短い (頭 200 Hz 以上、
-/// −20 dB まで 320 ms 以内)、オープンハットは 16 分 1 つで切れる (150 ms 以内)、ベースは FM が半分以上で 8 分を短く切る
-/// (1 発が −20 dB まで 700 ms 以内)、ブラスのヒットは立ち上がり 10.5 ms 以内 (揺れ物込み。平均は 6.6 ms)
+/// −20 dB まで 320 ms 以内)、オープンハットは 16 分 1 つで切れる (150 ms 以内)、ベースは FM が 2 割以上 (6 系統のうち
+/// 定番の FM だけ 2 倍の重み。docs/genres/eurobeat.md 6 章) で 8 分を短く切る (1 発が −20 dB まで 700 ms 以内)、ブラスのヒットは立ち上がり 10.5 ms 以内 (揺れ物込み。平均は 6.6 ms)
 #[test]
 fn eurobeat_backing_sound() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..110).collect();
@@ -50,7 +50,7 @@ fn eurobeat_backing_sound() {
         }
     }
     println!("FM ベース {fm} / {}", seeds.len());
-    if fm * 2 < seeds.len() {
+    if fm * 5 < seeds.len() {
         bad.push(format!("FM ベース {fm}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -521,6 +521,69 @@ fn eurobeat_answers() {
         .any(|&c| !(0.2..=0.5).contains(&(c as f64 / all as f64)))
     {
         bad.push(format!("型の割合 {kinds:?} / {all}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// リード・ベースの系統 (docs/genres/eurobeat.md 6 章) の 40 曲: サビの芯 (`lead`) とベースの系統がそれぞれ 6 つ以上出る、
+/// 系統ごとの同じフレーズのソロ (残響・ディレイを外す) の RMS が今までの音 (厚いリード・オクターブのベース) と ±1.5 dB (今までの FM のベースは除く)、
+/// 歪みは全部 4 倍のオーバーサンプリング、マスターは先読みのリミッタ。`--nocapture` で系統ごとの数と差を出す
+#[test]
+fn eurobeat_sound_families() {
+    use crate::compose::internals::sound::lead_layers::sig;
+    use crate::fx::FxSpec;
+    let mut bad = vec![];
+    // 系統 → (曲数, 最初の曲)
+    let mut leads: BTreeMap<String, (usize, Score)> = BTreeMap::new();
+    let mut basses = leads.clone();
+    for seed in 1..=40 {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let inst = |t: &str| &s.tracks.iter().find(|x| x.name == t).unwrap().inst;
+        leads.entry(sig(inst("lead"))).or_insert((0, s.clone())).0 += 1;
+        basses.entry(sig(inst("bass"))).or_insert((0, s.clone())).0 += 1;
+        let raw = s
+            .tracks
+            .iter()
+            .flat_map(|t| &t.fx)
+            .any(|f| matches!(f, FxSpec::Drive(d) if !d.oversample));
+        if raw || !s.master.lookahead {
+            bad.push(format!("{seed}: oversample か lookahead が無い"));
+        }
+    }
+    let level = |s: &Score, t: &str, text: &str, oct: i32| {
+        let mut s = s.clone();
+        for x in s.tracks.iter_mut().filter(|x| x.name == t) {
+            x.fx.retain(|f| !matches!(f, FxSpec::Reverb(_) | FxSpec::Delay(_)));
+        }
+        rms_db(&solo_pcm(&s, t, text, Follow::None, oct).unwrap())
+    };
+    for (name, fams, base, t, text, oct) in [
+        ("リード", &leads, "EuroThickLead", "lead", LEAD_PHRASE, 0),
+        (
+            "ベース",
+            &basses,
+            "EuroBass",
+            "bass",
+            "1:8 1' 1 1' 1 1' 1 1' | 1:8 1' 1 1' 1 1' 1 1'",
+            -2,
+        ),
+    ] {
+        let Some(b) = fams.iter().find(|x| x.0.starts_with(base)).map(|x| x.1) else {
+            bad.push(format!("{name}: 今までの音 {base} が無い"));
+            continue;
+        };
+        let b = level(&b.1, t, text, oct);
+        for (k, (n, s)) in fams {
+            let d = level(s, t, text, oct) - b;
+            println!("{name} {k}: {n} 曲、RMS {d:+.1} dB");
+            // FM のベースは今までの音量のまま (オクターブより大きい)
+            if d.abs() > 1.5 && !k.starts_with("FmBass") {
+                bad.push(format!("{name} {k}: RMS {d:+.1} dB"));
+            }
+        }
+        if fams.len() < 6 {
+            bad.push(format!("{name}の系統 {}", fams.len()));
+        }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
