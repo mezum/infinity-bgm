@@ -789,13 +789,14 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
     weight: 1.0,
     arc: Arc::Two,
     secs: &[
-        // キック・ハット・薄いパッド (ベース・主旋律は抜き)
+        // キック・ハット・薄いパッド (主旋律は抜き)。表はベースも抜くが、セットアップのベース (繋ぎ。共通の決まりで全曲) がイントロの頭で
+        // 消えて 16 小節後に戻るので、以前どおりベースは残す (setup_bass_leads_into_next。質問)
         FormSec {
             part: Part::Intro,
             name: "グルーヴ・イン",
             bars: &[(16, 1.0)],
             energy: (2, 2),
-            plays: Some(&[Kick, Hat, Chords, Fx]),
+            plays: Some(&[Kick, Bass, Hat, Chords, Fx]),
             ..S
         },
         // 和音のパッドのローパスを行の長さ (16〜32 小節) かけて開く (`verse`)
@@ -813,13 +814,14 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
             energy: (4, 4),
             ..S
         },
-        // キック・ベース抜き。パッド・和音のスタブ・薄い FX
+        // キック・ベース抜き。パッド・和音のスタブ・薄い FX。主題の倍の音価の鍵盤 (以前の中身。主旋律の一時的な音色替え `lead_alt` の
+        // 置き場) は残す (表には無い。質問)
         FormSec {
             part: Part::Break,
             name: "ミニ・ブレイク",
             bars: &[(8, 0.5), (16, 0.5)],
             energy: (2, 2),
-            plays: Some(&[Chords, Fx]),
+            plays: Some(&[Chords, Lead, Fx]),
             ..S
         },
         FormSec {

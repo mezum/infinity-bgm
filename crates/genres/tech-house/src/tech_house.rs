@@ -65,7 +65,9 @@ pub const DEF: GenreDef = GenreDef {
             (GapFill::Snare, 0.4),
             (GapFill::Swell, 0.2),
         ],
-        long_swell: false,
+        // 1 拍のミュートの吸い込み (リバースシンバル) を半拍以上に (16 分は吸い込みに聞こえない。構成の雛形でプリ・ブレイクの後の 1〜2 拍の
+        // ミュートが 7 割になった。docs/genres/tech-house.md 12 章)
+        long_swell: true,
         // グルーヴ型: 抜き差しで展開する。谷は 16 小節のヴァースが主、ブレイクは短い
         dance: Some(DanceForm {
             arcs: &[
@@ -786,6 +788,19 @@ fn drop_hook(b: &mut Builder, p: &Plan) {
 /// (`Hooks::mixed`)
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_hook(b, p);
+    // イントロのパーカッション (構成の雛形の表: 型 1 のビルド・グルーヴは打楽器を少しずつ足す形で後半から、型 2 のパーカッション・
+    // インは「細かいパーカッション」で頭から)。ドラムから積む入りは共通の編曲がパーカッションを頭から置く
+    for s in p.secs.iter().filter(|s| s.part == Part::Intro) {
+        let from = if s.tpl.is_some_and(|t| t.plays.is_some()) {
+            s.at
+        } else {
+            s.at + s.bars / 2
+        };
+        if p.intro != IntroKind::DrumsFirst {
+            b.put("perc", p.kit.perc, from, s.end() - from);
+        }
+        b.put("shaker", "shaker", from, s.end() - from);
+    }
     for t in b.tracks.iter_mut() {
         match t.name.as_str() {
             "perc" => t.volume *= 1.4,
@@ -878,7 +893,8 @@ const FORMS: &[FormTemplate] = &[
                 name: "パーカッション・イン",
                 bars: &[(16, 0.8), (32, 0.2)],
                 energy: (2, 2),
-                plays: Some(&[Kick, Hat, Fx]),
+                // 表はベース抜き。セットアップのベース (繋ぎ) がイントロの頭で消えるので、以前どおりベースは残す (deep-house と同じ。質問)
+                plays: Some(&[Kick, Bass, Hat, Fx]),
                 ..S
             },
             FormSec {

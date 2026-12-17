@@ -333,13 +333,14 @@ const LOOP: &[(&str, f32)] = &[("chords", 0.0), ("gtr", 0.0), ("pad", 0.0), ("ba
 /// ループの開き切ったカットオフ
 const OPEN: f32 = 18000.0;
 
-/// セクションごとのループのカットオフ (頭, 終わり) Hz: イントロは閉じた所から少し開け、ヴァースで開いていき、
+/// セクションごとのループのカットオフ (頭, 終わり) Hz: イントロは閉じた所から少し開け、ヴァースで開き切り、
 /// ビルドでほぼ開け、ドロップで全開。ブレイクは閉じてから 4 kHz まで、アウトロは閉じていく
 fn curve(s: &Sec) -> (f32, f32) {
     match s.part {
         Part::Setup => (250.0, 250.0),
         Part::Intro => (250.0, 1200.0),
-        Part::Verse => (900.0, 6000.0),
+        // (構成の雛形のフィルター・オープン A: 行の長さ (16〜32 小節) かけて開き切り、ドロップの全開へ繋ぐ。以前は 6 kHz まで)
+        Part::Verse => (900.0, OPEN),
         Part::Build => (1500.0, 14000.0),
         Part::Break => (400.0, 4000.0),
         Part::Quiet => (800.0, 2500.0),
@@ -371,9 +372,12 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     b.put("gtr", gtr_pattern(p), s.at, s.bars);
 }
 
-/// ビルド (`Hooks::build`): ループのチョップを続けながらフィルタを開いていき、最後の小節の後半でストリングスが駆け上がる
+/// ビルド (`Hooks::build`): ループのチョップとギターを続けながらフィルタを開いていき、最後の小節の後半でストリングスが駆け上がる
 fn build(b: &mut Builder, p: &Plan, s: &Sec) {
     b.put("chords", p.kit.chords, s.at, s.bars);
+    // ギターもループの一部として一緒に開き直す (構成の雛形のビルド〜リエントリー。スネアのロールを抜いたので、左へ振った和音の
+    // チョップだけでは左右が偏る: stereo_width_and_mono のセクションの差)
+    b.put("gtr", gtr_pattern(p), s.at, s.bars);
     b.put("arp", p.kit.arp, s.end() - 1, 1);
 }
 

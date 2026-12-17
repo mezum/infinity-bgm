@@ -893,8 +893,12 @@ use crate::compose::form::{FormSec, FormTemplate, Role::*};
 
 const S: FormSec = FormSec::DEFAULT;
 
-/// リード・和音を引いた、ドラムとベース
+/// リード・和音を引いた、ドラムとベース (ドラム & ベース・ブレイク)
 const DRUMS_BASS: &[crate::compose::form::Role] = &[Kick, Bass, Hat, Clap, Fx];
+
+/// アウトロ: リードを引く。和音 (パッド・鍵盤) は共通のアウトロの閉じていくフィルタで引いていく (全部抜くと曲の左右の広がりが
+/// stereo_width_and_mono の基準 −10.5 dB を下回った: −10.7)
+const OUTRO: &[crate::compose::form::Role] = &[Kick, Bass, Hat, Clap, Chords, Fx];
 
 /// 構成の雛形 (構成の回答 1 回目「5. Nu-Disco」の型 1 (約 70 %) と 2 回目の型 2 (約 30 %))。型 1 の「8 または 16」「16 または 32」は
 /// 割合が無いので 5 割ずつ (憶測)。32 小節のコーラス・テーマは 16 + 16。各セクションの中身は以前の実装のまま
@@ -953,7 +957,7 @@ const FORMS: &[FormTemplate] = &[
                 name: "アウトロ",
                 bars: &[(8, 0.5), (16, 0.5)],
                 energy: (2, 2),
-                plays: Some(DRUMS_BASS),
+                plays: Some(OUTRO),
                 ..S
             },
         ],
@@ -1005,7 +1009,7 @@ const FORMS: &[FormTemplate] = &[
                 name: "アウトロ",
                 bars: &[(16, 0.7), (8, 0.3)],
                 energy: (2, 2),
-                plays: Some(DRUMS_BASS),
+                plays: Some(OUTRO),
                 ..S
             },
         ],

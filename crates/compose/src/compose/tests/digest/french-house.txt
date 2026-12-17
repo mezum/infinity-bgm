@@ -1,14 +1,14 @@
 (head) 4b022b45c16c7f9b
 (master) 8a375caf09eb00ad
 arp e3dffc1d2586fb6e
-bass d237e937ad68d878
+bass 7385a36f7475521d
 chime_down a80bfd4b5a18b4ae
-chords df929689d18210c0
+chords 5b9e1515515ac3db
 clap eb4801d0ed0f9fc1
 crash 9afbe30586fef299
 downlift 38d3ccdfb1159241
 fall_short 41a1f91b44c8f233
-gtr 77e74686edff2646
+gtr 683074fb349ec15b
 hat 9348bf6786b2d113
 impact cefdba4ba02c19a6
 keys 2fc5bc1530792912
@@ -17,7 +17,7 @@ kick_sc f73b4ab5afc41bb5
 lead fc63fa2b6770d32f
 lead2 de8ad45366a81eb5
 ohat 869d3ef19a9f3803
-pad 82e665ffe503bd1b
+pad 2f2230db7f92095a
 pad2 6248ef1636fc1f7f
 perc 6d93ea3efa9505ad
 rev_clap d501584c2e937e5e
