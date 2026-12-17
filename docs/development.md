@@ -4,7 +4,7 @@ README から移した説明。入口は [README](../README.md)。
 
 ## クレートの構成
 
-コードは Cargo のワークスペースで、次のクレートに分かれている (`docs/crate_split.md`)。依存の向きは sdk ← dsp ← osc・プラグイン、sdk ← dsp ← core ← compose ← player ← アプリ (本体はプラグインに依存しない。テストと dj-brake を除く):
+コードは Cargo のワークスペースで、次のクレートに分かれている (`docs/crate_split.md`)。依存の向きは sdk ← dsp ← osc・プラグイン、sdk ← dsp ← core ← compose-std ← genre-<id> ← compose ← player ← アプリ、sdk ← transitions ← player (本体はプラグインに依存しない。テストと dj-brake を除く):
 
 | クレート | 場所 | 中身 |
 |---|---|---|
@@ -14,12 +14,13 @@ README から移した説明。入口は [README](../README.md)。
 | `fx-eq`・`inst-synth` など 21 個 | `plugins-src/builtin/{名前}` | 組み込みのプラグイン (1 プラグイン 1 クレート。エフェクト 17 種・`hardclip`・`fm4`・`synth`・`drum`)。`cargo xtask wasm` が `plugins/builtin/{名前}/{名前}.wasm` にする。パッケージ名は種類の接頭辞 (`fx-`・`inst-`・`dj-`) + フォルダ名 |
 | `dj-brake` | `plugins-src/builtin/brake` | 繋ぎ方プラグイン `brake` (WASM にはせず、`ibgm-player` がネイティブで組み込む) |
 | `fx-gain` | `plugins-src/example/basic` | 第三者の WASM プラグインの見本 (`examples/plugins/example/basic/gain.wasm`) |
-| `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render` (譜面・音源・エフェクト・レンダラ) |
+| `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render`・`plugins`・`wasm` (譜面・音源・エフェクト・レンダラ、`plugins/` からの読み込みと WASM の実行) |
 | `ibgm-compose` | `crates/compose` | 作曲の入口 (公開の面と組み込みのジャンルの表 `BUILTIN`・`GENRES`)。作曲の検査 (`src/compose/tests/`。計測レポートは feature `reports`) もここ |
 | `ibgm-compose-std` | `crates/compose-std` | 作曲の共通の処理 `compose` (形式・和声・旋律・リズム・音色・題名・統計・登録簿の型・データのジャンル・ジャンルどうしで共有する部品 `compose::parts`) |
 | `genre-<id>` × 30 | `crates/genres/<id>` | 組み込みのジャンル (1 ジャンル 1 クレート。依存は `ibgm-compose-std` と `ibgm-core` だけで、ほかのジャンルには依存しない。docs/compose_split_plan.md 5.3) |
+| `ibgm-transitions` | `crates/transitions` | 組み込みの繋ぎ方 7 種 (`cut`・`long_mix` など。第三者のプラグインと同じく SDK の trait で書く) |
 | `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal) |
-| `infinity-bgm` | ルート (`src/`) | `ui`・`resume`・CLI (`main.rs`) |
+| `infinity-bgm` | ルート (`src/`) | `ui`・`resume`・`genre_prefs` (ジャンルの選び方の保存)・CLI (`main.rs`) |
 | `xtask` | `crates/xtask` | 開発用の手順 (`cargo xtask wasm`・`plugins`・`dist`) と `cargo live` の監視 (`live.rs`)。依存は std だけ |
 
 `examples/`・`tests/fixtures/`・`plugins/`・`rust-toolchain.toml`・`.cargo/config.toml`・`Cargo.lock` はルートに 1 つで、全クレートに効く。
@@ -111,8 +112,9 @@ cargo test --release -- --ignored                     # 計測レポート全部
 | `crates/compose/src/compose/tests/expression.rs` | 強弱 (ベロシティ) とフィルタの動き |
 | `crates/compose/src/compose/tests/mood.rs` | 「暗さ・奇抜さ」の上限 (`mood_limits`) と明るさの設定 (`--mood`) |
 | `crates/compose/src/compose/tests/title.rs` | 曲名 |
+| `crates/compose/src/compose/tests/` のほかのファイル | `backing.rs` (バッキングの型)・`bar_head.rs` (小節の頭の音の輪郭)・`lead_layers.rs` (主旋律の層)・`reroll.rs` (連続再生の選び直し)・`space_fx.rs` (変わり目の FX の隙間)・`registry.rs`・`data_genre.rs` (登録簿とデータのジャンル) |
 | `crates/compose/src/compose/tests/common.rs` | 複数のファイルで使う補助 (`SEEDS`、帯域の計測 `measure`、1 トラックの描画 `render_one`、`rms_db`、暗さ・奇抜さの指標 `mood`) |
-| `crates/compose/src/compose/tests/reports/*.rs` | `#[ignore]` の計測レポート。上の領域と同じ名前のファイル (`structure` / `melody` / `harmony` / `sound` / `mood` / `title`) と、examples の選定用 (`examples.rs`) |
+| `crates/compose/src/compose/tests/reports/*.rs` | `#[ignore]` の計測レポート。上の領域と同じ名前のファイル (`structure` / `melody` / `harmony` / `sound` / `mood` / `title` など) と、領域を持たないレポート (examples の選定用の `examples.rs`、`sameness.rs`・`character.rs` など) |
 | `crates/player/src/dj.rs`・`crates/core/src/render.rs`・`src/ui.rs` などの `mod tests` | DJ ミキサー・エンジン・レンダラ・音源・エフェクト・譜面・GUI のテスト (それぞれのファイルの末尾) |
 | `plugins-src/*/*/src/lib.rs` の `mod tests` | プラグインの単体 (SDK だけで動かす)。譜面から使うテストは `crates/core/src/render.rs` (`hardclip_plugin_from_score`・`fm4_plugin_from_score` など) |
 | `crates/core/src/plugins.rs` の `mod tests` | 保存先の `plugins/` のデータのプリセット・キット (`plugin_data_*`。不正な入力・フォルダの外・名前の衝突・譜面の往復) |
@@ -125,7 +127,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 - 補助関数は、1 つの領域でしか使わないならその領域のファイルに置く (`pub(super)` にすればレポートから `super::super::<領域>::*` で使える)。2 つ以上の領域で使うようになったら `common.rs` へ移す
 - テスト名 (関数名) は README・docs のコマンドで使うので、変えるときは文書も直す
 - 新しい領域のファイルを作るときは `crates/compose/src/compose/tests/mod.rs` (レポートは `reports/mod.rs`) に `mod` を足す
-- 時間のかかるもの (1 テストで数秒を超える描画) はジャンルごとに `std::thread::scope` で並列にするか、レポートにする。`cargo test --release` の時間は最も遅いテスト 1 本でほぼ決まる (現在は全ジャンルを描画する `stereo_width_and_mono` と、ダンス系 4 ジャンルの曲を並列に描画する `break_build_kick_fade` で、どちらも 1 曲の描画の時間)
+- 時間のかかるもの (1 テストで数秒を超える描画) はジャンルごとに `std::thread::scope` で並列にするか、レポートにする。`cargo test --release` の時間は最も遅いテスト 1 本でほぼ決まる
 
 ### テスト用の譜面 (`tests/fixtures/`)
 
@@ -162,5 +164,5 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 - **cpal**: オーディオ出力 (CoreAudio / WASAPI)。デバイス切断や既定デバイスの変更をエラーで知らせてくれる。
 - **rtrb**: ミキサー → オーディオコールバックのロックフリー SPSC リングバッファ。確保無しでスライス単位に読み書きできる。
 - **anti-webui** (GUI、git 依存で rev 固定) と **rfd** (ファイルダイアログ。AntiWebUI には無い)。検証の記録は [docs/antiwebui.md](antiwebui.md)。
-- **anti-webui-symbols-outlined** (ボタンのアイコン。AntiWebUI と同じリポジトリ・同じ rev)。Google の Material Symbols (Outlined) をアイコンごとに 1 グリフのフォントにしたもので、使ったアイコン (いまは 10 個) のフォントだけが実行ファイルに埋め込まれる (別のファイルは要らない)。ライセンスはフォントに合わせて Apache License 2.0 (AntiWebUI 本体は MIT / Apache-2.0)。
+- **anti-webui-symbols-outlined** (ボタンのアイコン。AntiWebUI と同じリポジトリ・同じ rev)。Google の Material Symbols (Outlined) をアイコンごとに 1 グリフのフォントにしたもので、使ったアイコン (いまは 14 個) のフォントだけが実行ファイルに埋め込まれる (別のファイルは要らない)。ライセンスはフォントに合わせて Apache License 2.0 (AntiWebUI 本体は MIT / Apache-2.0)。
 - FFT (可視化用、1024 点) と線形リサンプル、日付計算 (保存ファイル名) は数十行なので自前で書いた。
