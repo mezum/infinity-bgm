@@ -25,28 +25,43 @@ permissions:
   contents: read
 
 jobs:
+  # 流す OS を決める。matrix の exclude は include で足した組には効かないので、ここで一覧を作って渡す
+  # (手動のときは入力で選んだ OS だけ、タグのときは全部)
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          ALL: ${{ github.event_name != 'workflow_dispatch' }}
+          WINDOWS: ${{ inputs.windows }}
+          MACOS: ${{ inputs.macos }}
+          LINUX: ${{ inputs.linux }}
+        run: |
+          m=""
+          add() { m="$m${m:+,}$1"; }
+          if [ "$ALL" = true ] || [ "$WINDOWS" = true ]; then
+            add '{"name":"windows-x86_64","os":"windows","runner":"windows-latest","target":"x86_64-pc-windows-msvc"}'
+          fi
+          if [ "$ALL" = true ] || [ "$MACOS" = true ]; then
+            add '{"name":"macos-aarch64","os":"macos","runner":"macos-latest","target":"aarch64-apple-darwin"}'
+            # Intel 版は Apple Silicon のランナーでクロスビルドする
+            add '{"name":"macos-x86_64","os":"macos","runner":"macos-latest","target":"x86_64-apple-darwin"}'
+          fi
+          if [ "$ALL" = true ] || [ "$LINUX" = true ]; then
+            # Linux は GUI のバックエンド (Wayland・X11) を入れていないので CLI 版。glibc の古い 22.04 で作って動く範囲を広げる
+            add '{"name":"linux-x86_64-cli","os":"linux","runner":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"}'
+          fi
+          echo "matrix=[$m]" >> "$GITHUB_OUTPUT"
   build:
     name: build (${{ matrix.name }})
+    needs: plan
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        # include だけの matrix には exclude が効かない (include は exclude のあとに足される) ので、name を軸にして
-        # include でほかの値を足す
-        name: [windows-x86_64, macos-aarch64, macos-x86_64, linux-x86_64-cli]
-        include:
-          - { name: windows-x86_64, os: windows, runner: windows-latest, target: x86_64-pc-windows-msvc }
-          - { name: macos-aarch64, os: macos, runner: macos-latest, target: aarch64-apple-darwin }
-          # Intel 版は Apple Silicon のランナーでクロスビルドする (ランナーを増やさない)
-          - { name: macos-x86_64, os: macos, runner: macos-latest, target: x86_64-apple-darwin }
-          # Linux は GUI のバックエンド (Wayland・X11) を入れていないので CLI 版。glibc の古い 22.04 で作って動く範囲を広げる
-          - { name: linux-x86_64-cli, os: linux, runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-        # 手動のときは入力で外した OS を除く (タグのときは全部)。'-' はどの name にも当たらない
-        exclude:
-          - name: ${{ (github.event_name == 'workflow_dispatch' && !inputs.windows) && 'windows-x86_64' || '-' }}
-          - name: ${{ (github.event_name == 'workflow_dispatch' && !inputs.macos) && 'macos-aarch64' || '-' }}
-          - name: ${{ (github.event_name == 'workflow_dispatch' && !inputs.macos) && 'macos-x86_64' || '-' }}
-          - name: ${{ (github.event_name == 'workflow_dispatch' && !inputs.linux) && 'linux-x86_64-cli' || '-' }}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       PKG: infinity-bgm-${{ github.ref_name }}-${{ matrix.name }}
     defaults:
