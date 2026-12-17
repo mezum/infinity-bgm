@@ -18,6 +18,191 @@ fn sec_of(s: &crate::score::Score, bar: u32) -> Option<&crate::score::Section> {
         .find(|x| (x.at..x.at + x.bars).contains(&bar))
 }
 
+/// 密度を 2 倍にする前の形に戻す (`genre/future_bass.rs` の `double_density` の逆。docs/genres/future-bass.md 20 章)。
+/// 区間の前半の縮めた配置 (`*_h`) を 2 倍に伸ばし、後半の繰り返しを外し、和音の表と拍の周期を戻す。型の性質
+/// (付点・休符・キックの位置など) を 2 小節を 1 小節として数える検査はこの形で読む (テンポ・小節数は変わらない)
+fn undouble(mut s: crate::score::Score) -> crate::score::Score {
+    use crate::fx::FxSpec;
+    use crate::score::{ChordBars, Instrument, Pos, Token};
+    let beats = |x: &Pos| (x.bar - 1) as f64 * 4.0 + x.beat - 1.0;
+    let pos = |b: f64| Pos {
+        bar: (b / 4.0).floor() as u32 + 1,
+        beat: b.rem_euclid(4.0) + 1.0,
+    };
+    let secs: Vec<(u32, u32)> = s
+        .sections
+        .iter()
+        .filter(|x| x.bars % 2 == 0)
+        .map(|x| (x.at, x.bars))
+        .collect();
+    // 和音の表
+    let mut bars: Vec<Vec<crate::score::Chord>> = vec![vec![]; s.bars as usize];
+    for c in &s.chords {
+        for (i, b) in c.prog.0.iter().enumerate() {
+            if let Some(x) = bars.get_mut((c.at - 1) as usize + i) {
+                *x = b.clone();
+            }
+        }
+    }
+    let old = bars.clone();
+    for &(a, n) in &secs {
+        let a = (a - 1) as usize;
+        for k in 0..n as usize / 2 {
+            let m = &old[a + k];
+            let (x, y) = if m.len().is_multiple_of(2) {
+                (m[..m.len() / 2].to_vec(), m[m.len() / 2..].to_vec())
+            } else {
+                (m.clone(), m.clone())
+            };
+            bars[a + 2 * k] = x;
+            bars[a + 2 * k + 1] = y;
+        }
+    }
+    for c in &mut s.chords {
+        let n = c.prog.0.len();
+        c.prog = ChordBars(bars[(c.at - 1) as usize..(c.at - 1) as usize + n].to_vec());
+    }
+    // 配置
+    let mut names = std::collections::BTreeSet::new();
+    for t in &mut s.tracks {
+        let mut out = vec![];
+        for mut pl in std::mem::take(&mut t.clips) {
+            let Some(orig) = pl.clip.strip_suffix("_h").map(str::to_string) else {
+                out.push(pl);
+                continue;
+            };
+            let b = beats(&pl.at);
+            let Some(&(a, n)) = secs.iter().find(|&&(a, n)| {
+                (beats(&Pos::bar(a))..beats(&Pos::bar(a + n))).contains(&(b + 1e-9))
+            }) else {
+                out.push(pl);
+                continue;
+            };
+            let a = beats(&Pos::bar(a));
+            if b - a >= n as f64 * 2.0 - 1e-9 {
+                continue;
+            }
+            names.insert(pl.clip.clone());
+            pl.at = pos(a + 2.0 * (b - a));
+            pl.ahead *= 2.0;
+            pl.clip = orig;
+            out.push(pl);
+        }
+        t.clips = out;
+    }
+    for name in names {
+        let mut c = s.clips[&name].clone();
+        c.pickup *= 2.0;
+        if let Some(n) = &mut c.notes {
+            for tok in &mut n.0 {
+                if let Token::Note { dur, .. } | Token::Rest { dur } = tok {
+                    *dur *= 2.0;
+                }
+            }
+        }
+        s.clips
+            .insert(name.strip_suffix("_h").unwrap().to_string(), c);
+    }
+    for t in &mut s.tracks {
+        if let Instrument::Synth(x) = &mut t.inst {
+            x.step.rate *= 2.0;
+            x.lfo1.sync *= 2.0;
+            x.lfo2.sync *= 2.0;
+            x.filter.lfo_period *= 2.0;
+            if t.name == "chords" {
+                x.release *= 2.0;
+            }
+        }
+        for f in &mut t.fx {
+            match f {
+                FxSpec::Delay(d) => d.time *= 2.0,
+                FxSpec::Duck(d) => d.release *= 2.0,
+                FxSpec::Tremolo(d) => d.sync *= 2.0,
+                FxSpec::Autopan(d) => d.period *= 2.0,
+                _ => {}
+            }
+        }
+    }
+    s
+}
+
+/// 密度を 2 倍にした形 (ユーザーの指摘 2026-12-18。docs/genres/future-bass.md 20 章。30 曲、`--nocapture` で値を出す):
+/// テンポ・小節数・区間は戻した形と同じで、ドロップの 1 小節あたりの和音の打点・キック・クラップ・ハット・主旋律の発音が
+/// 戻した形のちょうど 2 倍。和音の変わり目の間隔の中央値が半分。ドロップのクラップは 2・4 拍目 (ハーフタイムの 3 拍目が
+/// 2 倍の細かさで 2 拍ごとに)。和音のうねり (ステップ型 LFO) の 1 段が 32 分
+#[test]
+fn future_bass_double_density() {
+    let mut bad = vec![];
+    // (和音・キック・クラップ・ハット・主旋律) の発音の数 (2 倍の形, 戻した形)、和音の変わり目の間隔 (拍)
+    let mut n = [[0usize; 2]; 5];
+    let mut gaps = [vec![], vec![]];
+    let mut clap_pos = std::collections::BTreeMap::new();
+    for seed in 1..=30 {
+        let s = generate(Genre::FutureBass, seed, &Options::default());
+        let r = undouble(s.clone());
+        if (s.tempo[0].bpm, s.bars, &s.sections) != (r.tempo[0].bpm, r.bars, &r.sections) {
+            bad.push(format!("{seed}: テンポ・小節数・区間が変わる"));
+        }
+        for (i, x) in [&s, &r].into_iter().enumerate() {
+            for d in x.sections.iter().filter(|d| d.kind == K::Drop) {
+                let (a, e) = ((d.at - 1) as f64 * 4.0, (d.at - 1 + d.bars) as f64 * 4.0);
+                let inside = |b: f64| b >= a - 1e-6 && b < e - 1e-6;
+                for (j, tr) in ["chords", "kick", "clap", "hat", "lead"].iter().enumerate() {
+                    let ev = crate::compose::stats::expand(x, tr);
+                    let mut on: Vec<f64> =
+                        ev.iter().map(|e| e.beat).filter(|&b| inside(b)).collect();
+                    on.dedup_by(|p, q| (*p - *q).abs() < 1e-6);
+                    n[j][i] += on.len();
+                    if i == 0 && *tr == "clap" {
+                        for b in on {
+                            *clap_pos
+                                .entry(((b - a).rem_euclid(4.0) * 4.0).round() as u32)
+                                .or_insert(0) += 1;
+                        }
+                    }
+                }
+                let roots = chord_roots(x);
+                let ch: Vec<f64> = roots
+                    .windows(2)
+                    .filter(|w| (w[0].1, &w[0].2) != (w[1].1, &w[1].2) && inside(w[1].0))
+                    .map(|w| w[1].0)
+                    .collect();
+                gaps[i].extend(ch.windows(2).map(|w| w[1] - w[0]));
+            }
+            let t = x.tracks.iter().find(|t| t.name == "chords").unwrap();
+            if let crate::score::Instrument::Synth(p) = &t.inst
+                && i == 0
+                && (p.step.rate - 0.125).abs() > 1e-6
+            {
+                bad.push(format!("{seed}: うねりの 1 段 {} 拍", p.step.rate));
+            }
+        }
+    }
+    let names = ["和音の打点", "キック", "クラップ", "ハット", "主旋律"];
+    for (j, name) in names.iter().enumerate() {
+        let ratio = n[j][0] as f64 / n[j][1].max(1) as f64;
+        println!("{name}: {} / {} ({ratio:.2} 倍)", n[j][0], n[j][1]);
+        if (ratio - 2.0).abs() > 0.02 {
+            bad.push(format!("{name} {ratio:.2} 倍"));
+        }
+    }
+    let med = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
+    };
+    let (g0, g1) = (med(&mut gaps[0]), med(&mut gaps[1]));
+    println!(
+        "和音の変わり目の間隔の中央値 {g0} / {g1} 拍、ドロップのクラップの位置 (16 分) {clap_pos:?}"
+    );
+    if (g0 * 2.0 - g1).abs() > 1e-6 {
+        bad.push(format!("和音の変わり目の間隔 {g0} / {g1} 拍"));
+    }
+    if clap_pos.keys().any(|&k| k != 4 && k != 12) {
+        bad.push(format!("クラップの位置 {clap_pos:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// キックの 1 小節の clip の配置 (小節, clip)
 fn kick_bars(s: &crate::score::Score) -> Vec<(u32, String)> {
     let t = s.tracks.iter().find(|t| t.name == "kick").unwrap();
@@ -42,6 +227,8 @@ fn future_bass_shape() {
         if s != generate(g, seed, &Options::default()) {
             bad.push(format!("{seed}: 同じ seed で譜面が変わる"));
         }
+        // 型の検査は 2 倍にする前の形で読む (小節あたりの型。テンポ・長さは同じ)
+        let s = undouble(s);
         let bpm = s.tempo[0].bpm;
         if !(140.0..=152.0).contains(&bpm) {
             bad.push(format!("{seed}: {bpm} BPM"));
@@ -550,7 +737,14 @@ fn future_bass_drop_rhythm() {
     for g in [Genre::FutureBass, Genre::Trap, Genre::MelodicDubstep] {
         let mut x = DropRhythm::default();
         for seed in 1..=30 {
-            x.add(&drop_chords(generate(g, seed, &Options::default())));
+            let s = generate(g, seed, &Options::default());
+            // future-bass は 2 倍にする前の形で読む (2 小節を 1 小節として型を数える。20 章)
+            let s = if g == Genre::FutureBass {
+                undouble(s)
+            } else {
+                s
+            };
+            x.add(&drop_chords(s));
         }
         out.push(x.report(&format!("{g:?}")));
         r.push(x);
@@ -1310,7 +1504,7 @@ fn future_bass_spec() {
     let mut y = Spec2::default();
     let mut ohat = 0.0f32;
     for seed in 1..=30 {
-        let s = generate(Genre::FutureBass, seed, &Options::default());
+        let s = undouble(generate(Genre::FutureBass, seed, &Options::default()));
         y.add(&s);
         if let Some(crate::score::Instrument::Drum(d)) =
             s.tracks.iter().find(|t| t.name == "ohat").map(|t| &t.inst)
