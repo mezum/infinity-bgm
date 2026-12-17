@@ -1,5 +1,12 @@
 //! infinity-bgm CLI。サブコマンドは今後 generate / play / gui などを追加する前提。
 
+// Windows のリリースビルドは GUI のアプリとして作る (ダブルクリックで黒いコンソールの窓を出さない)。
+// デバッグビルドはコンソールのアプリのまま
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
 use infinity_bgm::dj::{self, Dj, Song, TempoMode, TransitionKind};
 use infinity_bgm::engine::{self, Config, Engine, Status, Supplier};
 use infinity_bgm::{Score, render};
@@ -63,6 +70,16 @@ fn usage() -> String {
 }
 
 fn main() -> ExitCode {
+    // GUI のアプリはコンソールを持たないので、ターミナルから起動されたときは親のコンソールにつないで
+    // CLI の出力が見えるようにする (親にコンソールが無ければ失敗するだけ。リダイレクトされた出力はそのまま)
+    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+    {
+        unsafe extern "system" {
+            fn AttachConsole(process_id: u32) -> i32;
+        }
+        // SAFETY: 引数は「親プロセス」を表す定数 (ATTACH_PARENT_PROCESS) だけで、ポインタは渡さない
+        unsafe { AttachConsole(u32::MAX) };
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(w) = infinity_bgm::DEBUG_BUILD_WARNING {
         eprintln!("\n*** 警告: {w} ***\n");

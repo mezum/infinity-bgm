@@ -2,6 +2,8 @@
 
 README から移した説明。入口は [README](../README.md)。
 
+Windows のリリースビルド (配布物の `infinity-bgm.exe`) は GUI のアプリとして作ってあり、ダブルクリックで起動してもコンソールの窓は出ない。ターミナルから CLI として使うときは、起動したターミナルに出力を出す。ただし GUI のアプリなので、シェルはコマンドの終了を待たずに次の入力を受け付ける (終わるまで待たせたいときは PowerShell の `Start-Process -Wait`、cmd の `start /wait` を使う)。デバッグビルドはコンソールのアプリのまま。
+
 ## 描画 (`render`)
 
 ```sh
