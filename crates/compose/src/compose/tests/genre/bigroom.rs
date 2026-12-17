@@ -44,20 +44,30 @@ fn bigroom_sound() {
 
 /// ドロップ (フェイクを除く) の頭 8 小節の主役 (モチーフ `stab_loop`、無ければ主題 `lead`) の 1 曲の値: (ドロップの数,
 /// 頭が 4 小節以下の繰り返しで、前の小節と同じ音 (位置と高さ) の小節が半分以上のドロップの数, その音程の種類の合計,
-/// 頭の音数 / 小節の合計, 最後のドロップの頭に主題があるか)
+/// 頭の音数 / 小節の合計, 最後のドロップの後半の頭 8 小節に主題があるか)。構成の雛形の 32 小節の行 (16 + 16 の同じ呼び名の
+/// ドロップ) は 1 つに数える (頭は行の頭)。雛形の無いジャンルは、最後のドロップのセクションの後半 = その頭 (以前と同じ)
 fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
     use super::tech_house::loop_len;
     use crate::score::SectionKind;
     use std::collections::BTreeSet;
     let (motif, lead) = (stats::expand(s, "stab_loop"), stats::expand(s, "lead"));
     let (mut n, mut short, mut pcs, mut npb, mut last) = (0.0, 0.0, 0.0, 0.0, false);
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-    {
-        let bars = x.bars.min(8);
-        let a = (x.at - 1) as f64 * 4.0;
+    // 行 (頭, 終わり)
+    let mut rows: Vec<(u32, u32)> = vec![];
+    for (i, x) in s.sections.iter().enumerate() {
+        if x.kind != SectionKind::Drop || x.name.contains("fake") {
+            continue;
+        }
+        match rows.last_mut() {
+            Some(r) if !x.label.is_empty() && s.sections[i - 1].label == x.label => {
+                r.1 = x.at + x.bars
+            }
+            _ => rows.push((x.at, x.at + x.bars)),
+        }
+    }
+    for (k, &(at, end)) in rows.iter().enumerate() {
+        let bars = (end - at).min(8);
+        let a = (at - 1) as f64 * 4.0;
         let in_bar = |v: &[stats::Ev], b: u32| -> BTreeSet<(i64, i32)> {
             let s = a + b as f64 * 4.0;
             v.iter()
@@ -72,7 +82,23 @@ fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
                 .collect()
         };
         let th = head(&lead);
-        last = th.len() as f64 / bars as f64 > 0.5;
+        if k + 1 == rows.len() {
+            // 後半の頭 8 小節 (雛形の無いジャンルの 16 小節のドロップは頭から。以前の「最後のドロップの頭」)
+            let m = if s.sections.iter().any(|x| !x.label.is_empty()) {
+                at + (end - at) / 2
+            } else {
+                at
+            };
+            let (ma, me) = (
+                (m - 1) as f64 * 4.0,
+                (m - 1 + (end - m).min(8)) as f64 * 4.0,
+            );
+            let cnt = lead
+                .iter()
+                .filter(|v| v.beat >= ma - 1e-6 && v.beat < me - 1e-6)
+                .count();
+            last = cnt as f64 / (end - m).min(8) as f64 > 0.5;
+        }
         let mut ev = head(&motif);
         if ev.is_empty() {
             ev = th;
@@ -97,7 +123,7 @@ fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
 
 /// 本場との照合 (30 曲、同じ seed の electro-house・future-house・tech-house と同じ指標。docs/genres/big-room.md):
 /// 最後でないドロップの頭は 1 小節のモチーフの A A A B (4 割以上のドロップ、音程 3 種以下。future-house・tech-house は 2 割未満)、
-/// 長い主題は最後のドロップの頭に残る (9 割以上)。ドロップは要素が少ない: スタブ (和音) 無し、上モノの層・パーカッションが
+/// 長い主題は最後のドロップの後半の頭に残る (9 割以上。構成の雛形の型 1 のドロップ 2 は前半がモチーフ)。big-room は雛形の型 1 の曲だけ。ドロップは要素が少ない: スタブ (和音) 無し、上モノの層・パーカッションが
 /// ほかの 3 つより少ない。サブはキックに付く (ベースのうちキックと同じ拍が 6 割以上でほかより多い)。
 /// `--nocapture` で値と、ベース・構成・旋法を出す (electro-house も頭はリフなので、頭の割合は比べない)
 #[test]
@@ -115,7 +141,18 @@ fn bigroom_source() {
         let mut m = [0.0; 5];
         let mut lastn = 0;
         let mut v = [0.0; 14];
-        for seed in 1..=n {
+        // big-room は雛形の型 1 の曲だけ (型 2 のエピック型 (1 割) はドロップで音数を減らさない宣言。docs/genres/big-room.md 4 章)
+        let seeds: Vec<u64> = (1..)
+            .filter(|&seed| {
+                g != Genre::Bigroom
+                    || plan_for(g.def(), seed, &Options::default())
+                        .secs
+                        .iter()
+                        .any(|x| x.tpl.is_some_and(|t| t.name.starts_with("ドロップ")))
+            })
+            .take(n as usize)
+            .collect();
+        for &seed in &seeds {
             let s = generate(g, seed, &Options::default());
             *scales.entry(format!("{:?}", s.key[0].scale)).or_insert(0) += 1;
             let d = drop_heads(&s);
@@ -144,7 +181,7 @@ fn bigroom_source() {
             }
         }
         println!(
-            "{g:?}: 頭が短い繰り返し {}/{}・その音程 {:.1} 種・頭 {:.2} 音/小節、最後の頭に主題 {lastn}/{n}、主役 {:.2} 音/小節・繰り返し {:.1}、層 {:.2}、\
+            "{g:?}: 頭が短い繰り返し {}/{}・その音程 {:.1} 種・頭 {:.2} 音/小節、最後の後半の頭に主題 {lastn}/{n}、主役 {:.2} 音/小節・繰り返し {:.1}、層 {:.2}、\
              ベース {:.2} 音/小節・音程 {:.2}・キックと同じ {:.2}・裏 {:.2}、パーカッション {:.1}、スタブ {:.2}、最初のドロップまで {:.1}・ドロップ {:.1}・山 {:.1}・ブレイク {:.1}・{:.0} 秒、旋法 {scales:?}",
             m[1],
             m[0],
@@ -185,7 +222,7 @@ fn bigroom_source() {
         bad.push("モチーフの音程の種類");
     }
     if b.2 < n as u32 * 9 / 10 {
-        bad.push("最後のドロップの頭の主題");
+        bad.push("最後のドロップの後半の頭の主題");
     }
     if b.6 > 0.1 || others.iter().any(|o| o.3 <= b.3 || o.5 <= b.5) {
         bad.push("ドロップの要素の少なさ (スタブ・層・パーカッション)");
@@ -201,15 +238,17 @@ fn bigroom_source() {
 ///   残響だけの大きいホール (`stab_hall`) がモチーフの小節で同じ位置で鳴る (ドロップの主題にも付く。主題の側は見ない)。低中域は 80 Hz より下を切り (サブに被らない)、ホールは dry 0・
 ///   大きさ 0.85 以上で、その後ろでキックで 0.8 以上ダッキングする
 /// - ビルドの最後: ビルドからドロップへの境界 (キメを除く) の 9 割以上で、ドロップの直前の 1 拍 (ギャップがあればその直前の 1 拍) に
-///   クラップが 1 発鳴り、その小節でクラップのリバーブの大きさを 0.85 以上にする。ギャップは 2 拍まで
-/// - ライド: フェイクを除く 16 小節以上のドロップの後半 8 小節に 8 分のライドがあり、前半には無い
+///   クラップが 1 発鳴り、その小節でクラップのリバーブの大きさを 0.85 以上にする。ギャップは無音の上限 (`silence_max`) まで
+/// - ライド: 16 小節以上のドロップの行 (構成の雛形の行。32 小節は 16 + 16) の後半 8 小節 (最後の行は後半) に 8 分のライドが
+///   あり、それより前には無い (docs/genres/big-room.md 4 章)
 /// - モチーフの音程: 主音 (とオクターブ) ともう 1 音だけ。フリギアの曲はその 1 音が ♭2 (主音の半音上) で、回答 6 通目 (3 章) により
 ///   モチーフのどの小節 (繰り返す A の小節も) にも「根音 → ♭2 → 根音」(オクターブ違いの根音を含む) の続く 3 音がある
 /// - ビルドの旋律 (回答 6 通目の 5): ドロップの直前のビルドで vox が鳴れば、vox にリバーブがあり、ビルドの間に大きさ 0.85 以上・
 ///   返りが増えて 0.5 以上に届き、最後の小節で大きさ 0 (ドロップの頭で残響を切る)。モチーフの残響のある曲はスネアのリバーブを外す
 /// - 旋法 (200 曲の計画): 長調系 (短 3 度でない旋法) は 5〜10 % 未満、フリギアは 2 割以上
-/// - 1 回目のドロップ: フェイクを除く 1 回目のドロップが最後でなく、すぐ後にドロップが続かなければ、まるごとモチーフだけ
-///   (どの小節にもモチーフがあり、主題 `lead` の音は無い)。主題は後のドロップで鳴る
+/// - 1 回目のドロップ: モチーフのある曲の 1 回目のドロップの行は、まるごとモチーフだけ (どの小節にもモチーフがあり、
+///   主題 `lead` の音は無い)。主題は後のドロップで鳴る
+/// - モチーフの音程は、そのときの調 (ドロップ 2 の頭で上げる転調の後はその調) の主音から数える
 #[test]
 fn bigroom_spec() {
     let n = 30;
@@ -221,13 +260,21 @@ fn bigroom_spec() {
     for seed in 1..=n {
         let s = generate(Genre::Bigroom, seed, &Options::default());
         let core = stats::expand(&s, "stab_loop");
+        // その拍の調の主音
+        let root_at = |beat: f64| {
+            s.key
+                .iter()
+                .rfind(|k| ((k.at.bar - 1) as f64 * 4.0 + k.at.beat - 1.0) <= beat + 1e-6)
+                .unwrap_or(&s.key[0])
+                .root
+                .midi
+        };
         if !core.is_empty() {
             motif += 1;
             motif_layers(&s, &core, seed, &mut bad);
-            let root = s.key[0].root.midi;
             let pcs: std::collections::BTreeSet<i32> = core
                 .iter()
-                .map(|v| (v.midi - root).rem_euclid(12))
+                .map(|v| (v.midi - root_at(v.beat)).rem_euclid(12))
                 .collect();
             let phr = s.key[0].scale == crate::score::Scale::Phrygian;
             phr_songs += phr as u32;
@@ -240,7 +287,7 @@ fn bigroom_spec() {
                 for v in &core {
                     bars.entry((v.beat / 4.0).floor() as i64)
                         .or_default()
-                        .push((v.midi - root).rem_euclid(12));
+                        .push((v.midi - root_at(v.beat)).rem_euclid(12));
                 }
                 phr_bars += bars.len() as u32;
                 phr_turns += bars
@@ -250,15 +297,26 @@ fn bigroom_spec() {
             }
         }
         use crate::score::SectionKind;
-        // 1 回目のドロップ
-        let drops: Vec<&crate::score::Section> = s
-            .sections
-            .iter()
-            .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-            .collect();
-        if drops.len() > 1 && drops[0].at + drops[0].bars != drops[1].at {
+        // ドロップの行 (頭, 小節数)。同じ呼び名の続くドロップ (32 小節の行の 16 + 16) は 1 つ
+        let mut rows: Vec<(u32, u32)> = vec![];
+        for (i, x) in s.sections.iter().enumerate() {
+            if x.kind != SectionKind::Drop {
+                continue;
+            }
+            match rows.last_mut() {
+                Some(r) if s.sections[i - 1].label == x.label => r.1 += x.bars,
+                _ => rows.push((x.at, x.bars)),
+            }
+        }
+        // 1 回目のドロップ (モチーフのある曲)
+        if !core.is_empty() && rows.len() > 1 {
             firsts += 1;
-            let d = drops[0];
+            let d = crate::score::Section {
+                at: rows[0].0,
+                bars: rows[0].1,
+                ..s.sections[0].clone()
+            };
+            let d = &d;
             let inside = |name: &str, a: u32, e: u32| {
                 stats::expand(&s, name)
                     .iter()
@@ -284,11 +342,12 @@ fn bigroom_spec() {
             let gap = (1..=4)
                 .find(|g| w[0].name.contains(&format!("gap {g} beats")))
                 .unwrap_or(0);
-            if gap > 2 {
+            if gap > Genre::Bigroom.def().silence_max {
                 bad.push(format!("{seed}: ギャップ {gap} 拍"));
             }
             let at = (w[1].at - 1) as f64 * 4.0 - 1.0 - gap as f64;
-            let bar = w[1].at - 1;
+            // クラップの小節 (1 小節の無音なら前の小節)
+            let bar = (at / 4.0).floor() as u32 + 1;
             let deep = s
                 .tracks
                 .iter()
@@ -322,7 +381,7 @@ fn bigroom_spec() {
                 let size = env("fx.reverb.size", w[0].at, w[1].at);
                 let mix = env("fx.reverb.mix", w[0].at, w[1].at);
                 let big = size.iter().any(|&v| v >= 0.85);
-                let cut = env("fx.reverb.size", bar, bar + 1).contains(&0.0);
+                let cut = env("fx.reverb.size", w[1].at - 1, w[1].at).contains(&0.0);
                 let swell =
                     mix.len() >= 2 && mix.last() > mix.first() && mix.iter().any(|&v| v >= 0.5);
                 if has_rv && big && cut && swell {
@@ -345,24 +404,28 @@ fn bigroom_spec() {
         {
             bad.push(format!("{seed}: スネアにリバーブが残る"));
         }
-        // ドロップのライド
+        // ドロップのライド (行ごと。最後の行は後半から、ほかは後半 8 小節)
         let ride = stats::expand_hits(&s, "ride");
-        for x in s
-            .sections
-            .iter()
-            .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake") && x.bars >= 16)
-        {
+        for (k, &(at, bars)) in rows.iter().enumerate().filter(|x| x.1.1 >= 16) {
+            let from = if k + 1 == rows.len() {
+                bars / 2
+            } else {
+                bars - 8
+            };
+            let x = &s.sections.iter().find(|x| x.at == at).unwrap();
             let (a, h, e) = (
-                (x.at - 1) as f64 * 4.0,
-                (x.at + x.bars - 9) as f64 * 4.0,
-                (x.at + x.bars - 1) as f64 * 4.0,
+                (at - 1) as f64 * 4.0,
+                (at + from - 1) as f64 * 4.0,
+                (at + bars - 1) as f64 * 4.0,
             );
             let back: Vec<f64> = ride
                 .iter()
                 .filter(|v| v.beat >= h && v.beat < e)
                 .map(|v| v.beat)
                 .collect();
-            if back.len() < 7 * 8 || back.iter().any(|b| (b * 2.0).fract() != 0.0) {
+            if back.len() < (bars - from - 1) as usize * 8
+                || back.iter().any(|b| (b * 2.0).fract() != 0.0)
+            {
                 bad.push(format!("{seed} {}: 後半のライド {}", x.name, back.len()));
             }
             if ride.iter().any(|v| v.beat >= a && v.beat < h) {

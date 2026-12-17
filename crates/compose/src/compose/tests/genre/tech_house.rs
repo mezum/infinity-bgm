@@ -353,6 +353,15 @@ pub(super) fn src_metrics(s: &Score) -> Src {
 /// ドロップの上モノの主役は 2 小節の短いフックの繰り返し (音程 3 種以下・音数 3 / 小節以下)、ドロップの 4 割以上で前半 8 小節に主題が無い、
 /// ベースは 1 小節に 1〜2 音、パーカッションが多くスタブが少ない、裏のオープンハットとライド、
 /// 最初のドロップまで 24 小節以上、最長の山 (ダブルドロップ) が 24 小節以上でほかより長い。`--nocapture` で値と旋法を出す
+/// 構成の雛形が 32 小節のドロップを宣言しているか
+fn drop32(g: Genre) -> bool {
+    g.def().form_templates.iter().any(|t| {
+        t.secs
+            .iter()
+            .any(|r| r.part == Part::Drop && r.bars.iter().any(|b| b.0 == 32))
+    })
+}
+
 #[test]
 fn tech_house_source() {
     let n = 30;
@@ -461,9 +470,14 @@ fn tech_house_source() {
         ("ライド", t.ride >= 0.99),
         // DJ 向けの長いイントロ (最初のドロップまで 24 小節以上) と、最後の山 (ダブルドロップ) が長い
         ("イントロ", t.intro >= 24.0),
+        // 構成の雛形で 32 小節のドロップを宣言したジャンル (future-house。docs/form_per_genre.md 11 章) とは比べない
         (
             "最長の山",
-            t.peak_len >= 24.0 && all(&|o| o.peak_len < t.peak_len),
+            t.peak_len >= 24.0
+                && others
+                    .iter()
+                    .zip([Genre::DeepHouse, Genre::FutureHouse])
+                    .all(|(o, g)| o.peak_len < t.peak_len || drop32(g)),
         ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();

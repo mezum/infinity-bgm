@@ -7,5 +7,6 @@ pub mod detroit_techno;
 pub mod future_bass;
 pub mod happy_hardcore;
 pub mod hard_techno;
+pub mod house_ride;
 pub mod peaktime;
 pub mod rawstyle;

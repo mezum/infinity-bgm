@@ -296,7 +296,7 @@ pub const DEF: GenreDef = GenreDef {
         tracks: None,
         rework: None,
         arranged: None,
-        mixed: Some(drop_riff),
+        mixed: Some(mixed),
         finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
@@ -327,6 +327,8 @@ pub const DEF: GenreDef = GenreDef {
     }),
     peak_tension: 0.5,
     space: Some(&SPACE),
+    // 構成の雛形 (docs/genres/piano-house.md 12 章)。ドロップ直前の無音は表に無いので置かない
+    form_templates: FORMS,
     ..GenreDef::DEFAULT
 };
 
@@ -405,6 +407,46 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     b.put("chords", k.chords, a, n);
 }
 
+/// ギャップの後の仕上げ (`Hooks::mixed`): ドロップのピアノのリフと、ピアノ・ブレイクの後のビルドのベース
+fn mixed(b: &mut Builder, p: &Plan) {
+    drop_riff(b, p);
+    build_bass(b, p);
+}
+
+/// ピアノ・ブレイクのストライド (左手の低音はベースのトラック。伴奏の段で置くので、ビルドの編曲の時には見えない) で終わった後の
+/// ビルドは、ビルドの前半のベースをロールの間も続ける (共通のビルドの「直前にベースがあれば最後まで続ける」と同じ。
+/// 検査 `build_keeps_bass`)
+fn build_bass(b: &mut Builder, p: &Plan) {
+    for w in p.secs.windows(2) {
+        let (prev, s) = (&w[0], &w[1]);
+        if s.part != Part::Build {
+            continue;
+        }
+        let Some(t) = b.tracks.iter().find(|t| t.name == "bass") else {
+            return;
+        };
+        let last = prev.end() - 1;
+        let covers = |c: &Placement, bar: u32| {
+            let len = (b.clips[&c.clip].body_len() / 4.0).ceil().max(1.0) as u32;
+            c.param.is_none() && c.at.bar <= bar && bar < c.at.bar + c.loops * len
+        };
+        let had = t
+            .clips
+            .iter()
+            .any(|c| c.clip != "mod_bass" && covers(c, last));
+        let mid = s.at + s.bars / 2;
+        let clip = t
+            .clips
+            .iter()
+            .find(|c| covers(c, s.at) && c.at.bar >= s.at)
+            .map(|c| c.clip.clone());
+        let busy = t.clips.iter().any(|c| covers(c, mid));
+        if let (true, Some(clip), false) = (had, clip, busy) {
+            b.put("bass", &clip, mid, s.end() - mid);
+        }
+    }
+}
+
 /// ドロップのピアノのリフの型 (2 小節、16 分 32 個、和音は `follow: chord_near`)。シカゴハウスのスプレッドのピアノ: 4 分の格子から
 /// 16 分 1〜3 つ前へずらし、3 発目を 16 分 2 つに伸ばす (docs/genres.md 1.6 [11]) / 3+3+2 の食いを 2 小節目の終わりで次の頭へ食わせる
 const RIFF: &[(&str, &str)] = &[
@@ -421,22 +463,20 @@ const RIFF: &[(&str, &str)] = &[
 ];
 
 /// ドロップのピアノのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の和音の刻み (`chords` と、それを写す `str`) を、曲ごとに
-/// 1 つ選んだ 2 小節のピアノのリフ ([`RIFF`]、トラック `stab_loop`、M1 風のピアノ) の繰り返しに替える。最後のドロップ (と、そこへ
-/// 続くダブルドロップ) 以外では、主題 (`lead` と音色の重ね `lead_*`) を前半 8 小節から外して後半 8 小節で足し、オクターブ上の
+/// 1 つ選んだ 2 小節のピアノのリフ ([`RIFF`]、トラック `stab_loop`、M1 風のピアノ) の繰り返しに替える。最後のドロップの行
+/// (雛形のメイン・フック 2) 以外では、主題 (`lead` と音色の重ね `lead_*`) を行の頭 8 小節から外して 9 小節目から足し、オクターブ上の
 /// `lead2` も外す (ドロップの頭はピアノのリフ。主題が頭から鳴るのは最後のドロップ)。nu-disco の `drop_riff` と同じ形。
 /// docs/genres/piano-house.md 10 章
 fn drop_riff(b: &mut Builder, p: &Plan) {
     let (name, text) = *Rng::new(p.seed, "pianohouse-riff").pick(RIFF);
     let riff = b.notes(name, text);
-    let drops: Vec<&Sec> = p
-        .secs
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
+    // 最後でないドロップの行 (雛形の行。32 小節の行は 16 + 16 で 1 つ)
+    let rows = crate::compose::form::drop_rows(p);
+    let bare: Vec<(u32, u32)> = rows
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
-    let bare: Vec<(u32, u32)> = drops
-        .windows(2)
-        .filter(|w| w[0].end() != w[1].at)
-        .map(|w| (w[0].at, w[0].end()))
+        .take(rows.len().saturating_sub(1))
+        .map(|&(a, _, e)| (a, e))
         .collect();
     let spans: Vec<(u32, u32)> = drops.iter().map(|s| (s.at, s.end())).collect();
     for t in b.tracks.iter_mut() {
@@ -703,3 +743,79 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 1 回目「6. Piano House」の表。docs/genres/piano-house.md 12 章)。型 1 (約 85 %) だけなので 100 % に。
+/// 表の小節数は 1 つずつ (ミニ・ブレイクだけ「8 または 16」)。表のとおりだと 144〜152 小節で、120 BPM 台の前半では 5:00 を超えるので、
+/// メイン・フック (1 回目) は 16 小節も許す (憶測。表の注では 3 分半なら合計 112〜128 小節)。
+/// ビルドを 4 小節に縮める型は 4 小節のセクション (段 C) まで入れない。イントロ・ヴァース・アウトロの中身は今のまま
+/// (`plays` を書かない)。ピアノ・ブレイクは今のブレイク (キック・ベース抜き、ピアノの和音と主題)、ミニ・ブレイクはドラムを抜いて
+/// ピアノ (主題・和音) とパッドだけ
+const FORMS: &[FormTemplate] = &[FormTemplate {
+    weight: 1.0,
+    arc: Arc::Two,
+    secs: &[
+        FormSec {
+            part: Part::Intro,
+            name: "ビート・イントロ",
+            bars: &[(16, 1.0)],
+            energy: (2, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Verse,
+            name: "ヴァース (ベース & コード)",
+            bars: &[(16, 1.0)],
+            energy: (3, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Break,
+            name: "ピアノ・ブレイク (溜め)",
+            bars: &[(16, 1.0)],
+            energy: (2, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Build,
+            name: "ビルド",
+            bars: &[(8, 1.0)],
+            energy: (4, 4),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "メイン・フック (ドロップ)",
+            bars: &[(32, 0.5), (16, 0.5)],
+            energy: (5, 5),
+            ..S
+        },
+        // ドラム抜き。ピアノとパッドだけ (ストライドの左手の低音・転調の準備の根音はベースのトラック。最後の 4 小節のスネアの
+        // ロール (グルーヴ型の山の前) と変わり目の効果音は残す)
+        FormSec {
+            part: Part::Break,
+            name: "ミニ・ブレイク (ピアノソロ)",
+            bars: &[(8, 0.5), (16, 0.5)],
+            energy: (3, 3),
+            plays: Some(&[Bass, Clap, Chords, Lead, Fx]),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "メイン・フック 2",
+            bars: &[(32, 1.0)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Outro,
+            name: "アウトロ",
+            bars: &[(16, 1.0)],
+            energy: (2, 3),
+            ..S
+        },
+    ],
+}];

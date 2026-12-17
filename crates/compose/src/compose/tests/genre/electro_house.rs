@@ -62,17 +62,18 @@ fn electro_house_shape() {
 }
 
 /// ドロップの頭 (前半 8 小節) の主役 (リフ `stab_loop`、無ければ主題 `lead`) の 1 曲の値: (ドロップの数, 頭が 2 小節以下の
-/// 繰り返しのドロップの数, その音程の種類の合計, 頭の音数 / 小節の合計, 最後のドロップの頭に主題があるか)
+/// 繰り返しのドロップの数, その音程の種類の合計, 頭の音数 / 小節の合計, 最後のドロップの頭に主題があるか)。
+/// 構成の雛形の 32 小節の行 (16 + 16 の同じ呼び名のドロップ) は 1 つに数える (頭は行の頭)
 pub(crate) fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
     use super::tech_house::loop_len;
     use crate::score::SectionKind;
     let (riff, lead) = (stats::expand(s, "stab_loop"), stats::expand(s, "lead"));
     let (mut n, mut short, mut pcs, mut npb, mut last) = (0.0, 0.0, 0.0, 0.0, false);
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-    {
+    for (_, x) in s.sections.iter().enumerate().filter(|(i, x)| {
+        x.kind == SectionKind::Drop
+            && !x.name.contains("fake")
+            && !(i > &0 && !x.label.is_empty() && s.sections[i - 1].label == x.label)
+    }) {
         let bars = x.bars.min(8);
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at - 1 + bars) as f64 * 4.0);
         let head = |v: &[stats::Ev]| -> Vec<stats::Ev> {
