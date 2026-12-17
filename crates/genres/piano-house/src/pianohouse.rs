@@ -470,7 +470,12 @@ const RIFF: &[(&str, &str)] = &[
 fn drop_riff(b: &mut Builder, p: &Plan) {
     let (name, text) = *Rng::new(p.seed, "pianohouse-riff").pick(RIFF);
     let riff = b.notes(name, text);
-    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
+    // ピアノ・ブレイク (雛形の行) もリフが主役 (キック・ベース抜きで明るいピアノの和音が前面。docs/genres/piano-house.md 13 章)
+    let riffs: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop || s.tpl.is_some_and(|t| t.name == PIANO_BREAK))
+        .collect();
     // 最後でないドロップの行 (雛形の行。32 小節の行は 16 + 16 で 1 つ)
     let rows = crate::compose::form::drop_rows(p);
     let bare: Vec<(u32, u32)> = rows
@@ -478,7 +483,7 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
         .take(rows.len().saturating_sub(1))
         .map(|&(a, _, e)| (a, e))
         .collect();
-    let spans: Vec<(u32, u32)> = drops.iter().map(|s| (s.at, s.end())).collect();
+    let spans: Vec<(u32, u32)> = riffs.iter().map(|s| (s.at, s.end())).collect();
     for t in b.tracks.iter_mut() {
         let name = t.name.as_str();
         let cut: Vec<(u32, u32)> = if name == "chords" || name == "str" {
@@ -509,7 +514,7 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
         ],
         (Follow::ChordNear, 0),
     );
-    for s in drops {
+    for s in riffs {
         b.place(
             "stab_loop",
             Placement {
@@ -748,12 +753,14 @@ use crate::compose::form::{FormSec, FormTemplate, Role::*};
 
 const S: FormSec = FormSec::DEFAULT;
 
-/// 構成の雛形 (構成の回答 1 回目「6. Piano House」の表。docs/genres/piano-house.md 12 章)。型 1 (約 85 %) だけなので 100 % に。
-/// 表の小節数は 1 つずつ (ミニ・ブレイクだけ「8 または 16」)。表のとおりだと 144〜152 小節で、120 BPM 台の前半では 5:00 を超えるので、
-/// メイン・フック (1 回目) は 16 小節も許す (憶測。表の注では 3 分半なら合計 112〜128 小節)。
-/// ビルドを 4 小節に縮める型は 4 小節のセクション (段 C) まで入れない。イントロ・ヴァース・アウトロの中身は今のまま
-/// (`plays` を書かない)。ピアノ・ブレイクは今のブレイク (キック・ベース抜き、ピアノの和音と主題)、ミニ・ブレイクはドラムを抜いて
-/// ピアノ (主題・和音) とパッドだけ
+/// 雛形のピアノ・ブレイクの呼び名 ([`drop_riff`] がリフを置く)
+const PIANO_BREAK: &str = "ピアノ・ブレイク (溜め)";
+
+/// 構成の雛形 (構成の回答 1 回目「6. Piano House」の表。docs/genres/piano-house.md 12・13 章)。型 1 (約 85 %) だけなので 100 % に。
+/// 表のとおりだと 144〜152 小節で、120 BPM 台の前半では 5:00 を超える。メイン・フックは 2 回とも表の 32 小節のまま、回答の、長い構成を短くするなら
+/// 前半から詰めるという方針に合わせてビート・イントロとヴァースに 8 小節も許す (割合は憶測。13 章で数えた値)。
+/// ビルドを 4 小節に縮める型は 2 割 (憶測)。ピアノ・ブレイクはキックとベースを抜き、ドロップと同じピアノのリフが主役
+/// ([`drop_riff`])。ミニ・ブレイクはドラム・ベースを抜いてピアノ (主題・和音) とパッドだけ
 const FORMS: &[FormTemplate] = &[FormTemplate {
     weight: 1.0,
     arc: Arc::Two,
@@ -761,46 +768,48 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
         FormSec {
             part: Part::Intro,
             name: "ビート・イントロ",
-            bars: &[(16, 1.0)],
+            bars: &[(16, 0.5), (8, 0.5)],
             energy: (2, 3),
             ..S
         },
         FormSec {
             part: Part::Verse,
             name: "ヴァース (ベース & コード)",
-            bars: &[(16, 1.0)],
+            bars: &[(16, 0.5), (8, 0.5)],
             energy: (3, 3),
             ..S
         },
+        // キック・ベース抜き。明るいピアノの和音のリフ (ドロップと同じ)・主題・パッド・ハット (クラップ・スネアのフィルは残す)
         FormSec {
             part: Part::Break,
-            name: "ピアノ・ブレイク (溜め)",
+            name: PIANO_BREAK,
             bars: &[(16, 1.0)],
             energy: (2, 3),
+            plays: Some(&[Hat, Clap, Chords, Lead, Fx]),
             ..S
         },
         FormSec {
             part: Part::Build,
             name: "ビルド",
-            bars: &[(8, 1.0)],
+            bars: &[(8, 0.8), (4, 0.2)],
             energy: (4, 4),
             ..S
         },
         FormSec {
             part: Part::Drop,
             name: "メイン・フック (ドロップ)",
-            bars: &[(32, 0.5), (16, 0.5)],
+            bars: &[(32, 1.0)],
             energy: (5, 5),
             ..S
         },
-        // ドラム抜き。ピアノとパッドだけ (ストライドの左手の低音・転調の準備の根音はベースのトラック。最後の 4 小節のスネアの
-        // ロール (グルーヴ型の山の前) と変わり目の効果音は残す)
+        // ドラム抜き。ピアノ (主題・和音) とパッドだけ。ベースの役は残す: ブレイクのベースのトラックはストライドの左手の
+        // 低音 (ピアノの一部) と転調の準備の根音だけ (ふつうのベースの型は置かれない)。変わり目の効果音も残す
         FormSec {
             part: Part::Break,
             name: "ミニ・ブレイク (ピアノソロ)",
             bars: &[(8, 0.5), (16, 0.5)],
             energy: (3, 3),
-            plays: Some(&[Bass, Clap, Chords, Lead, Fx]),
+            plays: Some(&[Bass, Chords, Lead, Fx]),
             ..S
         },
         FormSec {

@@ -61,13 +61,28 @@ fn electro_house_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// ドロップの頭 (前半 8 小節) の主役 (リフ `stab_loop`、無ければ主題 `lead`) の 1 曲の値: (ドロップの数, 頭が 2 小節以下の
-/// 繰り返しのドロップの数, その音程の種類の合計, 頭の音数 / 小節の合計, 最後のドロップの頭に主題があるか)。
-/// 構成の雛形の 32 小節の行 (16 + 16 の同じ呼び名のドロップ) は 1 つに数える (頭は行の頭)
+/// コンプレクストロの切り替えで足す音色のトラック (electro-house 型 1。docs/genres/electro-house.md 14 章)
+pub(crate) const SWITCHED: [&str; 2] = ["stab_growl", "stab_pluck"];
+
+/// リフの音 (`stab_loop` と、切り替えの音色のトラック) を拍の順に
+pub(crate) fn riff_events(s: &crate::score::Score) -> Vec<stats::Ev> {
+    let mut v = stats::expand(s, "stab_loop");
+    for t in SWITCHED {
+        v.extend(stats::expand(s, t));
+    }
+    v.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    v
+}
+
+/// ドロップの頭 (前半 8 小節) の主役 (リフ `stab_loop` と切り替えの音色、無ければ主題 `lead`) の 1 曲の値: (ドロップの数,
+/// 頭が 2 小節以下の繰り返しのドロップの数, その音程の種類の合計, 頭の音数 / 小節の合計, 最後のドロップの頭に主題があるか)。
+/// 構成の雛形の 32 小節の行 (16 + 16 の同じ呼び名のドロップ) は 1 つに数える (頭は行の頭)。最後のドロップの頭が音色の切り替えの
+/// リフ (electro-house 型 1 のドロップ 2 の前半。14 章) なら、主題はその後の 8 小節で見る
 pub(crate) fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
     use super::tech_house::loop_len;
     use crate::score::SectionKind;
-    let (riff, lead) = (stats::expand(s, "stab_loop"), stats::expand(s, "lead"));
+    let (riff, lead) = (riff_events(s), stats::expand(s, "lead"));
+    let switched: Vec<stats::Ev> = SWITCHED.iter().flat_map(|t| stats::expand(s, t)).collect();
     let (mut n, mut short, mut pcs, mut npb, mut last) = (0.0, 0.0, 0.0, 0.0, false);
     for (_, x) in s.sections.iter().enumerate().filter(|(i, x)| {
         x.kind == SectionKind::Drop
@@ -83,7 +98,16 @@ pub(crate) fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) 
                 .collect()
         };
         let th = head(&lead);
-        last = th.len() as f64 / bars as f64 > 0.5;
+        last = if head(&switched).is_empty() {
+            th.len() as f64 / bars as f64 > 0.5
+        } else {
+            let (a, e) = (e, e + 4.0 * bars as f64);
+            lead.iter()
+                .filter(|v| v.beat >= a - 1e-6 && v.beat < e - 1e-6)
+                .count() as f64
+                / bars as f64
+                > 0.5
+        };
         let mut ev = head(&riff);
         if ev.is_empty() {
             ev = th;
@@ -107,7 +131,7 @@ pub(crate) fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) 
 /// リフの音程のうち主音の半音上 (♭2) があるか)
 fn riff_spec(s: &crate::score::Score) -> (f64, f64, bool) {
     use std::collections::BTreeSet;
-    let riff = stats::expand(s, "stab_loop");
+    let riff = riff_events(s);
     let bars: BTreeSet<i64> = riff.iter().map(|v| (v.beat / 4.0).floor() as i64).collect();
     let hits: BTreeSet<i64> = stats::expand(s, "chords")
         .iter()
@@ -206,4 +230,95 @@ fn electro_house_source() {
         bad.push("最後のドロップの頭の主題");
     }
     assert!(bad.is_empty(), "{bad:?}: {rows:?}");
+}
+
+/// コンプレクストロの切り替え (docs/genres/electro-house.md 14 章、30 曲): 型 1 の曲 (切り替えの音色のトラックがある曲) は、
+/// ドロップ 1 の頭のリフで 2 つ以上の音色のトラックが交互に鳴り (同じ 16 分で重ならない)、32 小節のドロップ 2 は前半の頭 8 小節も
+/// 切り替え、その型 (区切りごとの音色の並び) はドロップ 1 と違う (16 小節のドロップ 2 は頭から主題で切り替えない)。型 2 の曲にはトラックが無い。切り替えの単位ごとの曲数を出す
+#[test]
+fn electro_house_complextro() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut bad = vec![];
+    let (mut songs, mut units, mut d2s) = (0, BTreeMap::new(), 0);
+    for seed in 1..=30 {
+        let p = plan_for(Genre::ElectroHouse.def(), seed, &Options::default());
+        let s = generate(Genre::ElectroHouse, seed, &Options::default());
+        let type1 = p
+            .secs
+            .iter()
+            .any(|x| x.tpl.is_some_and(|t| t.name.starts_with("ドロップ 1")));
+        let has = s.tracks.iter().any(|t| SWITCHED.contains(&t.name.as_str()));
+        if type1 != has {
+            bad.push(format!("{seed}: 型 1 {type1}・切り替えのトラック {has}"));
+        }
+        if !type1 {
+            continue;
+        }
+        songs += 1;
+        // 16 分ごとの音色 (トラックの番号)
+        let mut at: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+        for (k, t) in ["stab_loop", SWITCHED[0], SWITCHED[1]].iter().enumerate() {
+            for v in stats::expand(&s, t) {
+                at.entry((v.beat * 4.0).round() as i64).or_default().push(k);
+            }
+        }
+        if at.values().any(|v| v.len() > 1) {
+            bad.push(format!("{seed}: 同じ 16 分で 2 つの音色"));
+        }
+        // ドロップの行の頭 8 小節の、2 拍ごとの音色の並び
+        let row = |name: &str| {
+            p.secs
+                .iter()
+                .find(|x| x.tpl.is_some_and(|t| t.name.starts_with(name)))
+                .map(|x| {
+                    let a = (x.at as i64 - 1) * 16;
+                    (0..16)
+                        .map(|h| {
+                            at.range(a + h * 8..a + h * 8 + 8)
+                                .flat_map(|(_, v)| v)
+                                .copied()
+                                .collect::<BTreeSet<usize>>()
+                        })
+                        .collect::<Vec<_>>()
+                })
+        };
+        let (Some(d1), Some(d2)) = (row("ドロップ 1"), row("ドロップ 2")) else {
+            bad.push(format!("{seed}: ドロップ 1 / 2 が無い"));
+            continue;
+        };
+        let used: BTreeSet<usize> = d1.iter().flatten().copied().collect();
+        if used.len() < 2 {
+            bad.push(format!("{seed}: ドロップ 1 の音色 {used:?}"));
+        }
+        // ドロップ 2 は 32 小節の行だけ頭 8 小節を切り替える (16 小節の行は頭から主題)
+        let long2 = p
+            .secs
+            .iter()
+            .filter(|x| x.tpl.is_some_and(|t| t.name.starts_with("ドロップ 2")))
+            .map(|x| x.bars)
+            .sum::<u32>()
+            >= 32;
+        let switched2 = d2.iter().any(|x| x.len() > 1 || x.iter().any(|&k| k > 0));
+        if long2 != switched2 {
+            bad.push(format!(
+                "{seed}: 32 小節のドロップ 2 {long2}・切り替え {switched2}"
+            ));
+        }
+        if long2 && d1 == d2 {
+            bad.push(format!("{seed}: ドロップ 2 の前半の型がドロップ 1 と同じ"));
+        }
+        d2s += long2 as u32;
+        // 切り替えの単位: 2 拍の区切りの中で音色が変わらず、隣の 2 拍で変わる所があれば 2 拍、無ければ 1 小節
+        let two = d1
+            .chunks(2)
+            .any(|w| w.len() == 2 && w[0] != w[1] && !w[0].is_empty() && !w[1].is_empty());
+        *units
+            .entry(if two { "2 拍" } else { "1 小節" })
+            .or_insert(0) += 1;
+    }
+    println!("型 1 {songs}/30 曲、切り替えの単位 {units:?}、ドロップ 2 の前半も切り替える曲 {d2s}");
+    if songs < 15 || units.len() < 2 || d2s == 0 {
+        bad.push(format!("型 1 {songs} 曲・単位 {units:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

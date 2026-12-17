@@ -300,7 +300,13 @@ fn modulation_at_section_head_with_herald() {
                                 .any(|&x| !in_scale(r + x, 0) && in_scale(r + x, semis))
                     })
                 });
+                // 雛形の行がドラムを抜く (`plays` にクラップの役が無い。piano-house のミニ・ブレイク) ときは、ドラムの予兆を問わない
+                let no_drums = prev
+                    .tpl
+                    .and_then(|t| t.plays)
+                    .is_some_and(|r| !r.contains(&form::Role::Clap));
                 let drums = kime
+                    || no_drums
                     || clips_over(&s, "snare", m - 1)
                         .iter()
                         .any(|c| c.starts_with("roll") || c.starts_with("fill"));
@@ -344,6 +350,15 @@ fn modulation_keeps_bass_to_the_end() {
                             && x.at + x.bars == m
                     })
                 {
+                    continue;
+                }
+                // 雛形の行がベースを抜く (`plays` にベースの役が無い。piano-house のピアノ・ブレイク) 直後の転調は見ない
+                if p.secs.iter().any(|x| {
+                    x.end() == m
+                        && x.tpl
+                            .and_then(|t| t.plays)
+                            .is_some_and(|r| !r.contains(&form::Role::Bass))
+                }) {
                     continue;
                 }
                 n += 1;
