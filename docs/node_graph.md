@@ -791,7 +791,7 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
   - 「揃えない入力」は入力ポートの宣言の `align: false` で表す (サイドチェイン・パラメータのポート)。揃える入力 (音の主の入力と mixer の入力) の遅れの最大 + 宣言の遅れが出力の遅れ。段 1b で全部の入力を揃える。
   - 揃えの遅れは、3.4 の「履歴をずらして読む」ではなく、エンジンが辺に lag のノード (`<ID>/lag:<ポート>`) を挟んで入れる (写しが 1 つ増えるだけで、読み手ごとに違う遅れも扱える)。
   - D3 は a のまま (env の最初の点より前も、つなぐ先のパラメータの譜面の値を送る) で PCM が変わらなかった。
-  - N1: renderer は NaN・無限大を 0 にして数え、`render` コマンドの `NaN/Inf` の表示はその数を出す (GUI の赤い行は段 2 で)。
+  - N1: renderer は NaN・無限大を 0 にして数え、`render` コマンドの `NaN/Inf` の表示はその数を出す (GUI の赤い行は段 2 で入れた)。
   - 段 1a に入れなかったもの (使う所が無いので、譜面の YAML と一緒に段 2 で入れる): セマンティック内番号、`ch:` の明示、`group:`、届かないノードの除外、mixer の `weights`、警告。
     ノード ID は 6.8 の慣習で付けるので、トラック名が `master`・`out` や `x/inst` の形だと ID が重なって描画のエラーになる (今の作曲は使っていない)。
   - 配線にする前の描画は `crates/core/src/legacy.rs` に残し、新旧の PCM を比べるテストに使った (`ibgm-core` の `matches_legacy` は examples・fixtures、
@@ -851,6 +851,26 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
 - 流すテスト: `cargo test --release -p ibgm-core`、`IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --skip tests::render` (ダイジェストを含む)、
   `IBGM_GENRES=<数ジャンル> … tests::render`、baseline の compare、`bench` の前後。
 - ぶつかる所: **全ジャンルのクレートを触る** ので、作曲の並行の作業 (新ジャンル・音色の仕上げ) と必ずぶつかる。作曲の担当が少ない切れ目に入れ、短く終わらせる (中身は型の書き換えだけ)。
+- 実装の記録 (2026-12-18):
+  - ユーザーの決定 (この段で): `Draft` のトラック名が下ろした ID と重なる (`master`・`master/…`・`out`、`a` と `a/inst` のようなトラック同士) のは**エラー**。
+    どの名前がなぜ使えないかを文言に出し、自動で名前を変えない。同じパラメータを違う書き方 (`fx.eq.hp` と `fx.0.hp`) で 2 本オートメーションするのもエラー。
+    配線の譜面 (`nodes`) の ID には予約語は無い (6.8 のまま)。
+  - 古い形の譜面 (`tracks:`・`master:` の行がある) は、`Score::from_yaml` が `Draft` として読んで下ろす (仮の橋。段 3 で案内のエラーにする)。
+    examples・fixtures・保存済みの譜面・`--after` はこの橋で今までどおり読める。
+  - `Draft::lift` (下ろした譜面 → `Draft`。6.8 の慣習の ID のときだけ) を足した。`After::of`・`Endless::note`・`Fingerprint::of`・`kick_beats` は
+    `Draft` と `Score` のどちらでも受ける (`Song`)。読んだ譜面・生成した譜面 (`generate` は下ろした `Score` を返す。`Draft` は `generate_draft`) をこれで見る。
+    戻した `param` は正規の形 (`fx.<番号>.<名前>`)。
+  - env の出力の名前: 音源のパラメータはその名前 (`.` は `_` に。`filter.cutoff` → `filter_cutoff`)、エフェクトは `fx<番号>_<名前>`、ほかは `volume`・`pan`・`input`。
+  - D3 は「env の最初の点より前は NaN (値なし。受け手は譜面の値のまま)」で表した (D3 の a を `init:` で書く代わり。1a で a と b の PCM が同じと確かめてある)。
+  - duck・notepan の `source` は下ろすときに `in.triggers` (相手の track) にし、作るときに解決する (ポートは段 4)。comp の `source` は `sidechain` の入力 (相手の fx 通過後)。
+    配線の譜面に `source:` を書くとエラー。
+  - 段 1a から持ち越したもの: セマンティック内番号 (今は全部 0 だけ。範囲の外はエラー)、`ch:` の明示と `ポート.チャンネル` の入力、`group:`、
+    renderer に届かないノードの除外 (エラーを調べた後)、mixer の `weights` と `weight[k]` のポート、ポートの数の上限 (D12: 1 ノードの入力 256 チャンネル)、警告。
+  - 警告 (renderer の直前が limiter でない) と描いた後の知らせ (0 dBFS を超えたサンプル・0 にした NaN と無限大、超えた時だけ) は、
+    `render` コマンドは標準エラー・標準出力に、GUI はエンジンのエラーと同じ下端の赤い行に出す (N1)。
+  - ジャンルの crate は `Score` → `Draft` の機械的な書き換えだけ (`finish` と補助の関数の型、hard-techno の試しの描画は下ろしてから)。
+  - 作曲の検査は `Draft` を見る (検査の中の `Score`・`generate`・`crate::render` を `crates/compose/src/lib.rs` で `Draft` 向けに差し替え)。
+    ダイジェストの検査で、全ジャンル × ダイジェストの曲の下ろした譜面の renderer の前が limiter、その前が bandlimit、全ノードに `group:` を確かめる。
 
 #### 段 3: 変換の道具と、文書・examples の書き換え
 
