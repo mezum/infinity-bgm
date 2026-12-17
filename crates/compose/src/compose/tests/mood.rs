@@ -186,7 +186,7 @@ fn mood_levels_keep_limits() {
             if s.key.len() > 4 {
                 bad.push(format!("{id}: 転調 {} 回", s.key.len() - 1));
             }
-            // 4 小節は雛形で宣言したジャンルだけ (docs/form_per_genre.md 8 章)
+            // 4 小節は雛形で宣言したジャンルだけ (docs/form_per_genre.md 9 章)
             let four = tpl_four(*g);
             if s.sections
                 .iter()

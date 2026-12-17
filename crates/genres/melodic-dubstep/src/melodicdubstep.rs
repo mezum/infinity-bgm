@@ -316,6 +316,15 @@ pub const DEF: GenreDef = GenreDef {
     }),
     peak_tension: 1.0,
     space: Some(&SPACE),
+    // 構成の雛形 (docs/genres/melodic-dubstep.md 4 章)
+    form_templates: FORMS,
+    // セットアップの後半に薄いパッド (ユーザーの決定 1。回答 5 回目の表のイントロでは豊かなパッド和音、ピアノ)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: false,
+    },
+    // ビルド 2 の 1 小節の無音ストップ (ユーザーの決定 2)
+    silence_max: 4,
     ..GenreDef::DEFAULT
 };
 
@@ -526,13 +535,13 @@ fn four_floor(p: &Plan) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// ドロップの後半を 4 つ打ちにする曲の割合 (2 つ続くドロップのある曲 (100 曲で 33) のうち。曲全体で 2〜3 割になる値。
-/// docs/genres/melodic-dubstep.md 2.6)
-pub const FOUR_DROP: f64 = 0.75;
+/// ドロップの後半を 4 つ打ちにする曲の割合 (2 つ続くドロップのある曲 (構成の雛形で 100 曲で 82。32 小節のドロップは 16 + 16) の
+/// うち。曲全体で 2〜3 割になる値。docs/genres/melodic-dubstep.md 2.6・4 章。雛形の前は 100 曲で 33 に 0.75)
+pub const FOUR_DROP: f64 = 0.3;
 
-/// 2 つ続くドロップの無い曲で、16 小節以上のドロップの後半 (9 小節目から) を 4 つ打ちにする割合 (曲全体で 1 割ほどになる値。
-/// docs/genres/melodic-dubstep.md 3.3)
-pub const FOUR_HALF: f64 = 0.15;
+/// 2 つ続くドロップの無い曲 (雛形で 100 曲で 18) で、16 小節以上のドロップの後半 (9 小節目から) を 4 つ打ちにする割合 (曲全体で
+/// 1 割ほどになる値。docs/genres/melodic-dubstep.md 3.3・4 章。雛形の前は 0.15)
+pub const FOUR_HALF: f64 = 0.55;
 
 /// ドロップの後半だけ 4 つ打ちにする (メロディック・トランス化) 区間 (開始, 終了) 小節。2 つ続くドロップ (16 + 16 小節) の
 /// ある曲は 2 つ目のドロップ全体 (17 小節目から。仕様 5)、無い曲は最後の 16 小節以上のドロップの後半 (9 小節目から。回答 6)。
@@ -1582,3 +1591,110 @@ const SPACE: SpaceDef = SpaceDef {
     ],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Half, Role, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// ドロップ 2 のグロウルベース主体の重い区間: ドラムとベース (ウォブル・サブ・グロウルの応答 `bass2`) と効果音だけ
+/// (和音の壁・パッド・鍵盤・主旋律を抜く)
+const HEAVY: &[Role] = &[Kick, Bass, Hat, Clap, Fx];
+
+/// 構成の雛形 (構成の回答 5 回目「3. Melodic Dubstep」の表。docs/genres/melodic-dubstep.md 4 章)。型 1 (約 85 %) だけなので
+/// 100 % に正規化。ドロップ 2 の小節数 (32 が 7 割、16 が 3 割) で 2 つの雛形に分け、32 小節のときだけ前半 16 小節をグロウル中心に、
+/// 後半 16 小節をメロディックに全部鳴らす形にする (原文の前半 / 後半は 16 小節ずつ。16 小節のドロップ 2 は作り変えない。「またはその逆」は
+/// 入れていない: 回答 3 章で人気が高いとされるのはこの順。docs/genres/melodic-dubstep.md 4 章の問)。
+/// ビルド 2 の「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・アウトロの中身は今のまま
+macro_rules! md_form {
+    ($drop2:expr) => {
+        &[
+            // 表はキック抜きのエネルギー 2。前後の曲と重ねる 4 つ打ちのイントロ (今の中身) を保つので上限は 3
+            FormSec {
+                part: Part::Intro,
+                name: "シネマティック・イントロ",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ヴァース (切ないメロディ)",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            // ドロップ頭の 1〜2 拍の無音 (確率は今の 0.25)
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 0.8), (16, 0.2)],
+                energy: (4, 4),
+                gap: 0.25,
+                gap_beats: &[(1, 0.5), (2, 0.5)],
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ドロップ 1 (メロディック + 重低音)",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン (ピアノ / パッド)",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 2),
+                ..S
+            },
+            // 無音ストップ 1 小節
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ 2",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 1.0,
+                gap_beats: &[(4, 1.0)],
+                ..S
+            },
+            $drop2,
+            // 表ではドラムとベースを外してピアノの響きで終える。エネルギー 2。前後の曲と重ねるアウトロ (今の終わり方の型) を保つので上限は 3
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (2, 3),
+                ..S
+            },
+        ]
+    };
+}
+
+const FORMS: &[FormTemplate] = &[
+    // ドロップ 2 (32 小節): 前半 グロウル主体 → 後半 全開のメロディック
+    FormTemplate {
+        weight: 0.7,
+        arc: Arc::Two,
+        secs: md_form!(FormSec {
+            part: Part::Drop,
+            name: "ドロップ 2 (ヘビー・スイッチ → 全開)",
+            bars: &[(32, 1.0)],
+            energy: (5, 5),
+            plays: Some(HEAVY),
+            half: Some(Half { plays: None }),
+            ..S
+        }),
+    },
+    // ドロップ 2 (16 小節): 作り変えない
+    FormTemplate {
+        weight: 0.3,
+        arc: Arc::Two,
+        secs: md_form!(FormSec {
+            part: Part::Drop,
+            name: "ドロップ 2",
+            bars: &[(16, 1.0)],
+            energy: (5, 5),
+            ..S
+        }),
+    },
+];

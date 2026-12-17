@@ -267,6 +267,15 @@ pub const DEF: GenreDef = GenreDef {
         ..Hooks::NONE
     },
     space: Some(&SPACE),
+    // 構成の雛形 (docs/genres/trap.md 14 章)
+    form_templates: FORMS,
+    // セットアップの後半に薄いパッド (回答 5 回目の注では、暗いパッドやベル・プラック、ハットのロールを小さく入れる。ユーザーの決定 1)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: false,
+    },
+    // ビルドの最後の 1 拍〜1 小節の無音 (ユーザーの決定 2)
+    silence_max: 4,
     ..GenreDef::DEFAULT
 };
 
@@ -588,7 +597,42 @@ fn rework(b: &mut Builder, p: &Plan) {
     bass_808(b, p, &double);
     hat_rolls(b, p, 0.9, "trap-hat");
     more_rolls(b, p);
+    switch_rolls(b, p);
     double_time(b, &double, KICKS);
+}
+
+/// スイッチアップ (雛形の `half` の行 = 2 回目のドロップ) の前半: ハットのロールの型を変える。小節ごとに [`TRAP_ROLLS`] (8 分 3 連・
+/// 16 分 → 32 分・32 分 3 連) を置き、1 回目のドロップ (偶数番目の小節に future-bass の型、残りに確率でトラップの型) と違う、
+/// 毎小節ロールの刻みにする (構成の回答 5 回目ではハットの連打の型を変えるとある)。展開直前のリズム変化・キメ・
+/// セクションの最後の小節は置かない。乱数は専用の系列
+fn switch_rolls(b: &mut Builder, p: &Plan) {
+    let mut rng = Rng::new(p.seed, "trap-switch");
+    let skip: Vec<u32> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "kick")
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.clip.starts_with("acc_"))
+        .map(|c| c.at.bar)
+        .collect();
+    let from: Vec<&str> = HAT_BASES
+        .iter()
+        .chain(crate::compose::parts::future_bass::HAT_ROLLS)
+        .chain(TRAP_ROLLS)
+        .map(|x| x.0)
+        .collect();
+    for s in p.secs.iter().filter(|s| real_drop(s)) {
+        let Some((_, mid, _)) = crate::compose::form::half_of(p, s) else {
+            continue;
+        };
+        for bar in s.at..mid.min(s.end() - 1) {
+            if skip.contains(&bar) || p.kime == Some(bar) {
+                continue;
+            }
+            let roll = rng.pick(TRAP_ROLLS).0;
+            b.replace_bar("hat", bar, roll, &from);
+        }
+    }
 }
 
 /// ヴァース (`Hooks::verse`): 暗いパッドを敷き、スタブは後半から (8 小節のヴァースは頭から)。閉じ気味
@@ -1009,3 +1053,139 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Half, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// ビルドの最後の 1 拍〜1 小節の無音 (拍と重み。重みは憶測)
+const STOP: &[(u8, f64)] = &[(4, 0.4), (2, 0.3), (1, 0.3)];
+
+/// 構成の雛形 (構成の回答 5 回目「2. Trap」の表。docs/genres/trap.md 14 章)。型 1・型 2 の割合 (約 75 / 25 %)。
+/// ビルド・イントロの「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・アウトロの中身 (前後の曲と重ねる
+/// 4 つ打ち・イントロの型) は今のまま (`plays` を書かない。表のエネルギー 2 に対して上限を 3 に)
+const FORMS: &[FormTemplate] = &[
+    // 型 1: EDM Trap / ハイブリッド型 (約 75 %)
+    FormTemplate {
+        weight: 0.75,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "ダーク・イントロ",
+                bars: &[(8, 0.6), (16, 0.4)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 1.0,
+                gap_beats: STOP,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ドロップ 1 (808 & リード)",
+                bars: &[(16, 0.8), (32, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            // リードを抜き、薄いドラム + パッド + ベース (ハーフタイムのヴァース)
+            FormSec {
+                part: Part::Verse,
+                name: "ブレイク (ヴァース)",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 3),
+                plays: Some(&[Kick, Bass, Hat, Clap, Chords, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ 2",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 1.0,
+                gap_beats: STOP,
+                ..S
+            },
+            // スイッチアップ: 前半はハットのロールの型を変える (`switch_rolls`)。後半は今の 2 回目以降のドロップ (終盤のダブルタイム)
+            FormSec {
+                part: Part::Drop,
+                name: "ドロップ 2 (スイッチアップ)",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (5, 5),
+                half: Some(Half { plays: None }),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(8, 0.8), (16, 0.2)],
+                energy: (2, 3),
+                ..S
+            },
+        ],
+    },
+    // 型 2: ビートテープ / ヒップホップ寄り (約 25 %)。ビルドも派手なドロップも置かず、808 とハットの抜き差しでループする
+    FormTemplate {
+        weight: 0.25,
+        arc: Arc::Rising,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ",
+                bars: &[(8, 1.0)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ヴァース (ビート・イン)",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (4, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "フック",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            // 表では 808 を抜き、パッドとスネアのみ。今のブレイクの中身 (パッド・鍵盤の和音・主題の倍の音価。キックと 808 は無い) を
+            // 保つ (docs/genres/trap.md 14 章の問)
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク (ベース抜き)",
+                bars: &[(8, 1.0)],
+                energy: (2, 2),
+                ..S
+            },
+            // 「ヴァース 2 → フック 2」(32 小節) は 16 + 16 の 2 行に
+            FormSec {
+                part: Part::Verse,
+                name: "ヴァース 2",
+                bars: &[(16, 1.0)],
+                energy: (4, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "フック 2",
+                bars: &[(16, 1.0)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(8, 0.8), (16, 0.2)],
+                energy: (2, 3),
+                ..S
+            },
+        ],
+    },
+];

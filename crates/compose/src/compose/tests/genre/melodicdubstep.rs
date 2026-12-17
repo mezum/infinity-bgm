@@ -550,10 +550,18 @@ struct Src {
 fn src_row(s: &crate::score::Score) -> Src {
     use super::minimal_techno::loop_len;
     use crate::score::SectionKind as K;
+    // 構成の雛形のドロップ 2 のグロウル主体の前半 (主旋律・和音の壁・パッドを抜いた区間。docs/genres/melodic-dubstep.md 4 章) は、
+    // メロディックなドロップの値に数えない (行の 1 つ目のセクション)
+    let heavy = |i: usize| {
+        let x = &s.sections[i];
+        x.label.contains("ヘビー・スイッチ →") && (i == 0 || s.sections[i - 1].label != x.label)
+    };
     let drops: Vec<&crate::score::Section> = s
         .sections
         .iter()
-        .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+        .enumerate()
+        .filter(|&(i, x)| x.kind == K::Drop && !x.name.contains("fake") && !heavy(i))
+        .map(|x| x.1)
         .collect();
     let span =
         |x: &crate::score::Section| ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
@@ -732,7 +740,9 @@ fn melodicdubstep_source() {
             (138.0..=142.0).contains(&d.bpm) && d.tempo_changes == 0.0,
         ),
         ("短調系", d.minor >= 0.7),
-        ("最初のドロップまで", (16.0..=40.0).contains(&d.first_drop)),
+        // 構成の雛形 (docs/genres/melodic-dubstep.md 4 章): セットアップ 8 + イントロ 8/16 + ヴァース 8/16 + ビルド 8/16
+        // (以前の 16〜40 は本場の調べ [MD1] の「16 か 32 小節目の後」。並び・小節数は今回の回答を優先)
+        ("最初のドロップまで", (32.0..=56.0).contains(&d.first_drop)),
         (
             "ドロップの頭の主題",
             d.lead_head >= 0.9

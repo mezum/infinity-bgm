@@ -203,7 +203,7 @@ impl Song {
     }
 
     /// フレーズ (8 小節) の起点 (0 始まりの小節番号): outro の終わり。outro が無ければ曲頭。作曲のセクションは 8 / 16 / 32 小節
-    /// (4 小節のセクションのある曲は outro の 16 小節前より前だけ。docs/form_per_genre.md 8 章) なので、outro の終わりから
+    /// (4 小節のセクションのある曲は outro の 16 小節前より前だけ。docs/form_per_genre.md 9 章) なので、outro の終わりから
     /// 8 小節おきに数えるとアウトロの手前のフレーズの頭に揃う (4 小節のセクションの無い曲は曲頭から数えるのと同じ)
     pub fn phrase_bar(&self) -> usize {
         self.meta

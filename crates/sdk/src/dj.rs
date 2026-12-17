@@ -32,7 +32,7 @@ pub struct Bars {
     /// A のミックスアウト位置 (outro の頭)
     pub mix_out: usize,
     /// A のフレーズ (8 小節) の起点の小節: outro の終わり (outro が無ければ 0)。フレーズの頭はここから 8 小節おき。
-    /// 4 小節のセクションのある曲は outro が 8 の倍数の小節から始まるとは限らない (docs/form_per_genre.md 8 章)
+    /// 4 小節のセクションのある曲は outro が 8 の倍数の小節から始まるとは限らない (docs/form_per_genre.md 9 章)
     pub phrase: usize,
     /// スキップ (今すぐ繋ぐ)。開始は本体が次の小節頭にする
     pub skip: bool,

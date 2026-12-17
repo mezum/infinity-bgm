@@ -29,7 +29,7 @@ pub(super) fn tpl_no_lead(g: Genre, seed: u64) -> bool {
     !drops.is_empty() && drops.iter().all(|&i| tpl_cuts(&p, i, form::Role::Lead))
 }
 
-/// 雛形の宣言に 4 小節の行があるジャンル (docs/form_per_genre.md 8 章)
+/// 雛形の宣言に 4 小節の行があるジャンル (docs/form_per_genre.md 9 章)
 pub(super) fn tpl_four(g: Genre) -> bool {
     g.def()
         .form_templates

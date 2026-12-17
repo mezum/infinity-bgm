@@ -125,7 +125,7 @@ fn four_bar_grid() {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} {seed}");
             // アウトロの終わりの小節 (その後ろは終わりの合図と余韻の ending::TAIL 小節)。4 小節のセクション (雛形の宣言。
-            // docs/form_per_genre.md 8 章) の分を除いて 8 の倍数
+            // docs/form_per_genre.md 9 章) の分を除いて 8 の倍数
             let end = s.bars - ending::TAIL;
             let fours = s.sections.iter().filter(|x| x.bars == 4).count() as u32;
             assert_eq!(
@@ -255,7 +255,7 @@ fn forms_variety_and_length() {
                 matches!(v.last(), Some((Outro, 8 | 16))),
                 "{g:?} {seed}: {v:?}"
             );
-            // 4 小節は雛形で宣言したジャンルだけ (docs/form_per_genre.md 8 章)
+            // 4 小節は雛形で宣言したジャンルだけ (docs/form_per_genre.md 9 章)
             assert!(
                 v.iter()
                     .all(|x| [8, 16, 32].contains(&x.1) || (x.1 == 4 && tpl_four(g))),
@@ -291,7 +291,7 @@ fn forms_variety_and_length() {
 /// 展開 (セクション) は 8 / 16 / 32 小節で、全セクションの開始小節と転調の小節が「8 の倍数 + 1」。
 /// DJ で繋いだとき 2 曲のフレーズ (8 小節) が揃うように。4 小節のセクション (雛形の宣言) のある曲は 4 の格子で、
 /// アウトロの 16 小節前からはアウトロの頭から数えた 8 の格子 (プレイヤーの重ねる繋ぎはアウトロの頭から 8 小節ずつ
-/// 戻った位置で始める。docs/form_per_genre.md 8 章)
+/// 戻った位置で始める。docs/form_per_genre.md 9 章)
 #[test]
 fn sections_on_eight_bar_grid() {
     let mut bad = vec![];
@@ -299,7 +299,7 @@ fn sections_on_eight_bar_grid() {
         for seed in 1..=60 {
             let s = generate(g, seed, &Options::default());
             // 4 小節のセクション (雛形の宣言) のある曲は、フレーズの格子をアウトロの頭から数える (プレイヤーの重ねる繋ぎは
-            // アウトロの頭から 8 小節ずつ戻った位置で始める。docs/form_per_genre.md 8 章)。4 小節のセクションはアウトロの
+            // アウトロの頭から 8 小節ずつ戻った位置で始める。docs/form_per_genre.md 9 章)。4 小節のセクションはアウトロの
             // 16 小節より前 (ロングミックスが重なる範囲は 8 小節のフレーズのまま)
             let outro = s.sections.last().unwrap().at;
             let four = s.sections.iter().any(|x| x.bars == 4);
@@ -356,7 +356,14 @@ fn climax_alignment() {
         }
         assert!(skip * 2 <= seeds.len(), "{g:?}: 外した曲 {skip}");
         let n = seeds.len() - skip;
-        assert!(ratio / n as f64 >= 1.0, "{g:?}: {:.2}", ratio / n as f64);
+        // melodic-dubstep は構成の雛形でドロップ 2 の前半が主旋律の無いグロウル主体になり、比の 1 以上になりやすい最後の山の前半が
+        // 数に入らない (主旋律の無いドロップは数えない) ので 0.98 (雛形の前 1.01、後 0.998。docs/form_per_genre.md 8 章)
+        let lo = if g == Genre::MelodicDubstep {
+            0.98
+        } else {
+            1.0
+        };
+        assert!(ratio / n as f64 >= lo, "{g:?}: {:.3}", ratio / n as f64);
         assert!(
             thick * 5 >= n * 4,
             "{g:?}: 最後のドロップが最も厚い {thick}/{n}"
@@ -627,11 +634,23 @@ fn form_energy_curve() {
             if !g.def().form_templates.is_empty() {
                 let e: Vec<Option<(u8, u8)>> =
                     p.secs.iter().map(|x| x.tpl.map(|t| t.energy)).collect();
+                // 宣言で鳴らす役を絞った区間 (`plays`。melodic-dubstep のドロップ 2 のグロウル主体の前半など) を含むセクションは、
+                // トラックの数がエネルギーの目安にならない (役を抜いて重さを出す) ので、高い側としては比べない
+                let thin: Vec<bool> = p
+                    .secs
+                    .iter()
+                    .map(|x| {
+                        let Some(t) = x.tpl else { return false };
+                        let mid = form::half_of(&p, x).map_or(x.end(), |h| h.1);
+                        (t.plays.is_some() && x.at < mid)
+                            || (t.half.is_some_and(|h| h.plays.is_some()) && x.end() > mid)
+                    })
+                    .collect();
                 let flip = (0..d.len()).find_map(|i| {
                     // 密度 (鳴るトラックの数) はエネルギーの粗い目安なので、2 段以上の差だけ比べる (ビルドのロール・落ちサビの主題は
                     // トラックの数に出ない)
                     let j = (0..d.len()).find(|&j| match (e[i], e[j]) {
-                        (Some(a), Some(b)) => a.0 >= b.1 + 2 && d[i] + 0.25 < d[j],
+                        (Some(a), Some(b)) => !thin[i] && a.0 >= b.1 + 2 && d[i] + 0.25 < d[j],
                         _ => false,
                     })?;
                     Some(format!(
@@ -1545,7 +1564,8 @@ mod form_template {
 }
 
 /// 雛形を宣言したジャンル (docs/form_per_genre.md): 60 曲の構成がどれも宣言した雛形のどれかの並び (32 小節のドロップは 16 + 16)・
-/// 候補の小節数で、譜面のセクションに呼び名 (`label`) が載り、雛形の割合が重みから 0.15 以内。`--nocapture` で雛形の割合・行ごとの
+/// 候補の小節数で、譜面のセクションに呼び名 (`label`) が載り、`plays` (`half` の後半は `Half::plays`) に無い役のトラックが鳴らず、
+/// 雛形の割合が重みから 0.15 以内。`--nocapture` で雛形の割合・行ごとの
 /// 小節数の分布・曲の長さを出す
 #[test]
 fn form_templates_followed() {
@@ -1596,6 +1616,30 @@ fn form_templates_followed() {
             for (x, y) in p.secs.iter().zip(&s.sections) {
                 if y.label != x.tpl.map_or("", |t| t.name) {
                     bad.push(format!("{g:?} {seed}: 呼び名 {}", y.label));
+                }
+                // `plays` (`half` の行の後半は `Half::plays`) に無い役のトラックは、その区間で音の配置を始めない
+                let Some(t) = x.tpl else { continue };
+                let mid = form::half_of(&p, x).map_or(x.end(), |h| h.1.clamp(x.at, x.end()));
+                for (a, e, plays) in [
+                    (x.at, mid, t.plays),
+                    (mid, x.end(), t.half.and_then(|h| h.plays)),
+                ] {
+                    let Some(plays) = plays else { continue };
+                    for tr in &s.tracks {
+                        if form::Role::of(&tr.name).is_none_or(|r| plays.contains(&r)) {
+                            continue;
+                        }
+                        if let Some(c) = tr.clips.iter().find(|c| {
+                            c.param.is_none()
+                                && (a..e).contains(&c.at.bar)
+                                && s.clips[&c.clip].notes.is_some()
+                        }) {
+                            bad.push(format!(
+                                "{g:?} {seed}: {} の {}〜{} 小節に {} ({})",
+                                t.name, a, e, tr.name, c.clip
+                            ));
+                        }
+                    }
                 }
             }
         }
