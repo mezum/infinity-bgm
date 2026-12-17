@@ -1073,12 +1073,17 @@ impl Node for Lag {
         let x = ins[0].unwrap().value();
         let y = outs[0].value_mut();
         let len = self.ring[0].len();
-        for i in 0..ch.n {
-            for c in 0..self.ring.len() {
-                y[c][i] = std::mem::replace(&mut self.ring[c][self.at], x[c][i]);
+        // 輪の端までずつ、まとめて写す (読み出しと書き込みは同じ位置)
+        let (mut i, mut at) = (0, self.at);
+        while i < ch.n {
+            let k = (ch.n - i).min(len - at);
+            for ((r, x), y) in self.ring.iter_mut().zip(x).zip(y.iter_mut()) {
+                y[i..i + k].copy_from_slice(&r[at..at + k]);
+                r[at..at + k].copy_from_slice(&x[i..i + k]);
             }
-            self.at = (self.at + 1) % len;
+            (i, at) = (i + k, (at + k) % len);
         }
+        self.at = at;
     }
 }
 
