@@ -1603,6 +1603,16 @@ mod tests {
         let fx = &s.tracks[1].fx;
         assert!(parse_target("fx.hardclip.ceiling", fx, None).is_ok());
         assert!(parse_target("fx.hardclip.ceil", fx, None).is_err());
+        // 4 倍オーバーサンプリング: 同じように潰れて (RMS は 0.05 前後)、書き出しにも残る
+        let os = one_track(
+            osc,
+            "{ type: hardclip, drive: 8, ceiling: 0.05, oversample: true }",
+        );
+        let r = rms_of(&first_beat(&os));
+        assert!((0.04..0.055).contains(&r), "{r}");
+        let yaml = os.to_yaml().unwrap();
+        assert!(yaml.contains("oversample: true"), "{yaml}");
+        assert_eq!(Score::from_yaml(&yaml).unwrap(), os);
     }
 
     /// 音源プラグイン fm4: 譜面から鳴る、往復が安定、オートメーションが届く、`type:` が先頭でなくても読める

@@ -434,10 +434,11 @@ fx_params!(
     }
 );
 fx_params!(
-    /// tanh サチュレーション。amount は入力ゲイン倍率
+    /// tanh サチュレーション。amount は入力ゲイン倍率。oversample で 4 倍のレートで歪ませる
     Drive {
         amount: f32 = 2.0,
-        mix: f32 = 1.0
+        mix: f32 = 1.0,
+        oversample: bool = false
     }
 );
 fx_params!(

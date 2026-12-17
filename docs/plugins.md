@@ -345,7 +345,7 @@ pub struct FxIo<'a> { pub sidechain: Option<&'a [[f32; CTRL]; 2]>, pub triggers:
 
 #### 3.1.1 エフェクトプラグインの書き方 (段 2 の形、`hardclip` を例に)
 
-1. クレートを作る。依存は `ibgm-sdk` だけ (`plugins-src/builtin/hardclip/Cargo.toml`。組み込みのプラグインの置き方は 4.1.35)。
+1. クレートを作る。依存は `ibgm-sdk` だけでよい (`hardclip` は 4 倍オーバーサンプリングの部品 `ibgm_dsp::os` のために `ibgm-dsp` も使う。`plugins-src/builtin/hardclip/Cargo.toml`。組み込みのプラグインの置き方は 4.1.35)。
 2. 種類 (`EffectKind`) を書く: `type:` に書く名前、パラメータの一覧 (`ParamDesc`。並びが書き出しの順とオートメーションの番号になる)、
    `create` (譜面のパラメータから実行時のエフェクトを作る)。第三者の名前は `作者/名前`。
 3. 実行時のエフェクト (`Effect`) を書く: `process` (l・r をその場で処理)。係数や LFO があれば `control` (32 サンプルごと)、

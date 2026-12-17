@@ -707,9 +707,11 @@ fx:
 | `filter` | `mode` (lp)、`cutoff` (20000 Hz)、`reso` (0.1、0〜1) | 状態変数フィルタ (lp / hp / bp / lp24。lp24 は 24 dB/oct、シンセの `filter.mode` と同じ)。レゾナンス付きの DJ 風スイープ向き |
 | `comp` | `threshold` (-18 dB)、`ratio` (4、1 以上)、`attack` (5 ms)、`release` (120 ms)、`knee` (6 dB)、`makeup` (0 dB)、`mix` (1)、`source` (なし) | コンプレッサー。ピーク検出・左右リンク・ソフトニー。attack / release はゲインリダクションの時定数。`mix` < 1 でパラレルコンプ。`source` にトラック名を書くとサイドチェイン (下記) |
 | `duck` | `source` ("kick")、`depth` (0.6、0〜1)、`release` (0.5 拍) | ノート同期ダッキング。`source` トラックの **ノート頭** で音量を `depth` 分下げ、`release` 拍かけて (2 次カーブで) 戻す |
-| `drive` | `amount` (2、入力ゲイン倍率)、`mix` (1) | tanh サチュレーション / オーバードライブ。出力は amount に関係なくほぼ同じ音量に正規化 |
+| `drive` | `amount` (2、入力ゲイン倍率)、`mix` (1)、`oversample` (false) | tanh サチュレーション / オーバードライブ。出力は amount に関係なくほぼ同じ音量に正規化。`oversample: true` で 4 倍のレートで歪ませる (下記) |
 | `crush` | `bits` (8、1〜24)、`downsample` (1 サンプル)、`mix` (1) | ビットクラッシュ + サンプルホールド |
-| `hardclip` | `drive` (1、入力ゲイン倍率)、`ceiling` (1、クリップする高さ)、`bias` (0)、`mix` (1) | ハードクリップ (プラグイン `plugins-src/builtin/hardclip`)。`clamp(x × drive + bias, ±ceiling)` から bias の分を引き戻す。`bias` で片側だけ先に潰れる非対称の歪み。音量は正規化しない |
+| `hardclip` | `drive` (1、入力ゲイン倍率)、`ceiling` (1、クリップする高さ)、`bias` (0)、`mix` (1) | ハードクリップ (プラグイン `plugins-src/builtin/hardclip`)。`clamp(x × drive + bias, ±ceiling)` から bias の分を引き戻す。`bias` で片側だけ先に潰れる非対称の歪み。音量は正規化しない。`oversample` (false) は drive と同じ |
+
+`oversample: true` (`drive`・`hardclip`): 入力を 4 倍のレートに上げてから歪ませ、24 kHz より上を削って戻す (直線位相の FIR、257 タップ)。歪みで生まれた倍音が可聴域へ折り返す成分 (高い音を強く歪ませたときのザラつき) が大きく減る (3 kHz のサインを tanh ×8 で歪ませた試験で、調波でない成分が -21 dB → -105 dB)。その代わり出力が 64 サンプル (48 kHz で 1.3 ms) 遅れ、描画が重くなる。18 kHz より上はわずかに削れる
 
 ### モジュレーション系
 

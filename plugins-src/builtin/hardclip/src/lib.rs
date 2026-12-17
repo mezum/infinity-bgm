@@ -1,9 +1,11 @@
 //! ハードクリップの歪み (`type: hardclip`)。最初のエフェクトプラグイン (docs/plugins.md の段 2a)。
-//! 第三者が書くのと同じ形で、`ibgm-sdk` だけに依存する。
+//! 第三者が書くのと同じ形 (依存は `ibgm-sdk` と、4 倍オーバーサンプリングの部品の `ibgm-dsp`)。
 //!
 //! y = clamp(x × drive + bias, −ceiling, ceiling) − clamp(bias, −ceiling, ceiling) を mix の割合で混ぜる。
-//! bias を 0 以外にすると片側だけ先に潰れる非対称の歪み (偶数次の倍音) になる。bias の分は引き戻すので、無音は無音のまま
+//! bias を 0 以外にすると片側だけ先に潰れる非対称の歪み (偶数次の倍音) になる。bias の分は引き戻すので、無音は無音のまま。
+//! `oversample: true` で 4 倍のレートで処理する (折り返しが減る。64 サンプル遅れる)
 
+use ibgm_dsp::os::Os4;
 use ibgm_sdk::{Ctx, Effect, EffectKind, Param, ParamDesc, ParamMap, Registry};
 
 /// 本体の登録簿に足す (本体が起動時に 1 回呼ぶ)
@@ -37,6 +39,11 @@ const PARAMS: &[ParamDesc] = &[
         name: "mix",
         default: Param::Num(1.0),
     },
+    // 4 倍オーバーサンプリング
+    ParamDesc {
+        name: "oversample",
+        default: Param::Bool(false),
+    },
 ];
 
 impl EffectKind for HardClip {
@@ -56,13 +63,15 @@ impl EffectKind for HardClip {
                 p.num("bias")?,
                 p.num("mix")?,
             ],
+            os: p.flag("oversample")?.then(Default::default),
         }))
     }
 }
 
-/// [drive, ceiling, bias, mix]。状態は持たない
+/// v は [drive, ceiling, bias, mix]。状態は `oversample` のときのフィルタだけ
 struct Clip {
     v: [f32; 4],
+    os: Option<[Os4; 2]>,
 }
 
 impl Effect for Clip {
@@ -75,9 +84,13 @@ impl Effect for Clip {
         let c = ceiling.max(1e-6);
         let mix = mix.clamp(0.0, 1.0);
         let off = bias.clamp(-c, c);
-        for x in l.iter_mut().chain(r.iter_mut()) {
-            let y = (*x * drive + bias).clamp(-c, c) - off;
-            *x += (y - *x) * mix;
+        let f = move |x: f32| x + ((x * drive + bias).clamp(-c, c) - off - x) * mix;
+        match &mut self.os {
+            None => l.iter_mut().chain(r.iter_mut()).for_each(|x| *x = f(*x)),
+            Some([ol, or]) => {
+                l.iter_mut().for_each(|x| *x = ol.run(*x, f));
+                r.iter_mut().for_each(|x| *x = or.run(*x, f));
+            }
         }
     }
 }

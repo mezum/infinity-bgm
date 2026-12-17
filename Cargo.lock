@@ -991,6 +991,7 @@ dependencies = [
 name = "fx-hardclip"
 version = "0.1.0"
 dependencies = [
+ "ibgm-dsp",
  "ibgm-sdk",
 ]
 

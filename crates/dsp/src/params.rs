@@ -58,7 +58,7 @@ pub fn int(name: &'static str, d: i64) -> ParamDesc {
     }
 }
 
-pub fn flag(name: &'static str, d: bool) -> ParamDesc {
+pub const fn flag(name: &'static str, d: bool) -> ParamDesc {
     ParamDesc {
         name,
         default: Param::Bool(d),

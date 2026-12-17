@@ -5,6 +5,7 @@ use ibgm_sdk::{CTRL, Ctx};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::{PI, TAU};
 
+pub mod os;
 pub mod params;
 
 /// 状態変数フィルタの出力の種類
