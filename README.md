@@ -13,6 +13,19 @@
 - `ui`: GUI (AntiWebUI)。サブコマンドなしで起動する
 - CLI: `infinity-bgm render` / `generate` / `play` / `mix` / `gui` / `bench`
 
+## ダウンロードして使う
+
+[Releases](../../releases) から OS に合うものを落として展開し、フォルダの中の `infinity-bgm` (Windows は `infinity-bgm.exe`) を起動する
+(引数なしで GUI)。`plugins/` は実行ファイルの横に置いたまま、フォルダごと動かす。
+
+- **Windows** (`windows-x86_64.zip`): 署名していないので、SmartScreen が出たら「詳細情報」→「実行」
+- **macOS** (`macos-aarch64` は Apple Silicon、`macos-x86_64` は Intel): 署名・公証していないので、ブラウザで落としたものは「開けません」と止められる。
+  展開したフォルダで一度だけ `xattr -dr com.apple.quarantine .` を流してから `./infinity-bgm` で起動する
+- **Linux** (`linux-x86_64-cli.tar.gz`): **GUI なしの CLI 版** (`play`・`render`・`generate` など。下の「ビルドと使い方」)。
+  例: `./infinity-bgm play --genre deep-house`。ALSA (`libasound2`) と fontconfig が要る
+
+作り方とタグの打ち方は [docs/release.md](docs/release.md)。
+
 ## ビルドと使い方
 
 ```sh

@@ -1,0 +1,111 @@
+# リリース用のビルド (docs/release.md)。
+# - v* のタグを push: 全 OS でビルドし、GitHub Releases を作って成果物を付ける (リリースノートは自動生成)
+# - 手動 (workflow_dispatch): 選んだ OS だけビルドして artifact に上げる (Release は作らない。タグの前の試し流し)
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Windows (x86_64)
+        type: boolean
+        default: true
+      macos:
+        description: macOS (Apple Silicon と Intel。非公開のうちはランナーが高い)
+        type: boolean
+        default: false
+      linux:
+        description: Linux (x86_64, CLI 版)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x86_64, os: windows, runner: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: macos-aarch64, os: macos, runner: macos-latest, target: aarch64-apple-darwin }
+          # Intel 版は Apple Silicon のランナーでクロスビルドする (ランナーを増やさない)
+          - { name: macos-x86_64, os: macos, runner: macos-latest, target: x86_64-apple-darwin }
+          # Linux は GUI のバックエンド (Wayland・X11) を入れていないので CLI 版。glibc の古い 22.04 で作って動く範囲を広げる
+          - { name: linux-x86_64-cli, os: linux, runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+        # 手動のときは入力で外した OS を除く (タグのときは全部)。'-' はどの os にも当たらない
+        exclude:
+          - os: ${{ (github.event_name == 'workflow_dispatch' && !inputs.windows) && 'windows' || '-' }}
+          - os: ${{ (github.event_name == 'workflow_dispatch' && !inputs.macos) && 'macos' || '-' }}
+          - os: ${{ (github.event_name == 'workflow_dispatch' && !inputs.linux) && 'linux' || '-' }}
+    env:
+      PKG: infinity-bgm-${{ github.ref_name }}-${{ matrix.name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml の版と部品を入れる
+      - run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+
+      - if: matrix.os == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig1-dev pkg-config
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+
+      - run: cargo build --release --locked --bin infinity-bgm --target ${{ matrix.target }}
+
+      # 配布物: 実行ファイル + 横の plugins/ (コミット済みの .wasm・.yaml。.src は作り直し確認用なので外す) + README + ライセンス
+      - name: package
+        run: |
+          exe=infinity-bgm
+          if [ ${{ matrix.os }} = windows ]; then exe=infinity-bgm.exe; fi
+          mkdir -p "dist/$PKG"
+          cp "target/${{ matrix.target }}/release/$exe" "dist/$PKG/"
+          cp -R plugins "dist/$PKG/plugins"
+          find "dist/$PKG/plugins" -type f ! -name '*.wasm' ! -name '*.yaml' -delete
+          for f in README.md LICENSE-MIT LICENSE-APACHE; do
+            if [ -f "$f" ]; then cp "$f" "dist/$PKG/"; fi
+          done
+          cd dist
+          if [ ${{ matrix.os }} = windows ]; then
+            7z a -tzip "$PKG.zip" "$PKG" > /dev/null
+          else
+            tar -czf "$PKG.tar.gz" "$PKG"
+          fi
+          rm -rf "$PKG"
+          ls -l
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PKG }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes dist/*
