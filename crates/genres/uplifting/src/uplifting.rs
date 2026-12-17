@@ -442,8 +442,6 @@ fn finish(s: &mut Score, _: &Plan) {
         }
     }
     s.master.lookahead = true;
-    // 計器 (16 タップの補間) とリミッタ (4 倍の補間) の差の分だけ天井を下げ、トゥルーピークを -1 dBTP 以下に
-    s.master.ceiling = -1.1;
 }
 
 /// 音色の型 (`SoundDef::classic`)
@@ -998,5 +996,6 @@ pub static UPLIFT: Table = Table {
     ],
     attacks: &[None, Some(&PLUCK), Some(&PLUCK), Some(&CLICK)],
     base: 0.0,
+    layer_vol: None,
     bad: never,
 };
