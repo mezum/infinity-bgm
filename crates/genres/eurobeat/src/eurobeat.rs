@@ -843,9 +843,14 @@ fn orch_perc() -> Instrument {
 /// `orch` の打を層のトラックに写す (譜面にした後。半音のぶつかりを抜いた後の和音から選ぶ)
 fn orch_layers(s: &mut Score) {
     use crate::score::{Pitch, Token};
-    let Some(orch) = s.tracks.iter().find(|t| t.name == "orch").cloned() else {
+    let Some(orch) = s.tracks.iter_mut().find(|t| t.name == "orch") else {
         return;
     };
+    // 芯ごと 1 オクターブ下げる (層は芯の配置を写すので、打楽器まで全部が下がる)。聴いて決めた高さ
+    for pl in orch.clips.iter_mut().filter(|p| p.param.is_none()) {
+        pl.octave -= 1;
+    }
+    let orch = orch.clone();
     for (l, keep) in &ORCH_LAYERS {
         let mut t = lead_layers::layer_track(&orch, l, orch.volume);
         if l.track == "orch_perc" {

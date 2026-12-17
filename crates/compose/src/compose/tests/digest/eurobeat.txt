@@ -20,11 +20,11 @@ lead_oct 6274d96f0edc398e
 lead_pluck ae143db953956bb7
 lead_wide 340190fab44887b2
 ohat 164c16e524b1b8db
-orch 50f28d5a69ee47af
-orch_low 55977c37361ce72f
-orch_perc 263d4551f3ee9c9c
-orch_str a47ad8174d7c7de5
-orch_ww de00f7568669e351
+orch 1a0b85c08ff45a13
+orch_low f366a5363fdf7c5b
+orch_perc 3f3225be19989c28
+orch_str c34dddbf42497823
+orch_ww a8bf0313ac67888f
 pad 9a21f824747761cc
 pad2 082a97809b324e77
 perc 7ddf2ad6c9fb00e5
