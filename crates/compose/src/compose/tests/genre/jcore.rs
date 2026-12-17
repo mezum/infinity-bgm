@@ -28,7 +28,7 @@ fn jcore_shape() {
         if !(120.0..=300.0).contains(&sec) {
             bad.push(format!("{seed}: {sec:.0} 秒"));
         }
-        // 4 小節は構成の雛形に 4 小節の行がある (ビルド) ときだけ (docs/form_per_genre.md 12 章)
+        // 4 小節は構成の雛形に 4 小節の行がある (ビルド) ときだけ (docs/form_per_genre.md 13 章)
         let four = tpl_four(Genre::JCore);
         if s.sections[0].bars != 8
             || s.sections
