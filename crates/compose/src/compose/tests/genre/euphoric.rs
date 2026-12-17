@@ -719,3 +719,35 @@ fn euphoric_spec() {
         .collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?}");
 }
+
+/// euphoric の主旋律の芯の候補 (`lead_layers` の `cores`、docs/genres/euphoric.md 15 章): 主旋律のチェーン (サイドチェイン・残響を除く) で
+/// 同じフレーズを鳴らし、音量 (`Core::vol`) の RMS がスーパーソーの芯 (音量 0.2) と ±1.5 dB
+#[test]
+fn euphoric_lead_families() {
+    use super::rawstyle::{level_matched, solo};
+    let t = Genre::Euphoric.def().sound.lead_layers.unwrap();
+    let s = generate(Genre::Euphoric, 1, &Options::default());
+    let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+    let mut chain = lead.fx.clone();
+    chain.retain(|f| {
+        f.source().is_none_or(|x| x.is_empty()) && !matches!(f.name(), "reverb" | "delay")
+    });
+    let saw = crate::compose::internals::sound::synth(Some(crate::synth::Preset::Supersaw), |s| {
+        crate::compose::internals::sound::adsr(s, 0.004, 0.4, 0.8, 0.25);
+        (s.unison, s.detune) = (11, 0.32);
+        crate::compose::genre::euphoric::uneven(s);
+        s.filter.cutoff = 6500.0;
+    });
+    let mut xs = vec![(
+        "Supersaw".to_string(),
+        solo(saw, 0.2, chain.clone(), LEAD_PHRASE, 1),
+    )];
+    for c in t.cores {
+        let inst = (c.inst)();
+        xs.push((
+            crate::compose::internals::sound::lead_layers::sig(&inst),
+            solo(inst, c.vol, chain.clone(), LEAD_PHRASE, 1),
+        ));
+    }
+    level_matched("euphoric のリード", &xs);
+}

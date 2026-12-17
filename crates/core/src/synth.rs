@@ -251,6 +251,25 @@ pub enum Preset {
     ClangMidBass,
     /// スクリーチ (ロウスタイルのドロップの主役。docs/genres/rawstyle.md 7 章。gabber・UK hardcore も借りられる)
     HardScreech,
+    /// hardstyle 系 (euphoric・rawstyle) のベースの系統 (docs/genres/euphoric.md 15 章)。どれもモノ (広がり 0) の 24 dB/oct。
+    /// 歪みはチェーンで (`oversample: true`)
+    HsRevBass,
+    HsMidBass,
+    HsDirtyBass,
+    HsOffBass,
+    HsSubBass,
+    HsStepBass,
+    /// euphoric のリードの芯の系統 (docs/genres/euphoric.md 15 章)。スーパーソーの層を上に重ねて使う
+    EuphPluckLead,
+    EuphRaveLead,
+    EuphPowerLead,
+    EuphFilterLead,
+    /// rawstyle のスクリーチの系統 (`hard_screech` の別案。docs/genres/rawstyle.md 15 章)
+    RawRiseScreech,
+    RawFmScreech,
+    RawYelpScreech,
+    RawWahScreech,
+    RawOctScreech,
     /// plugins/ から読んだプリセット (`作者/名前`。docs/plugins.md 4.1.9)
     #[serde(skip)]
     Data(&'static str),
@@ -1957,6 +1976,171 @@ impl Preset {
                     ..Default::default()
                 };
                 route(&mut s, ModSrc::Lfo2, ModDst::Cutoff, 0.8);
+            }
+            // hardstyle 系のベース: 単音・グライド無し・広がり 0 (低域をモノに)
+            Preset::HsRevBass
+            | Preset::HsMidBass
+            | Preset::HsDirtyBass
+            | Preset::HsOffBass
+            | Preset::HsSubBass
+            | Preset::HsStepBass => {
+                (s.voices, s.glide, s.spread) = (1, 0.0, 0.0);
+                f.mode = FilterMode::Lp24;
+                match p {
+                    // リバースベース: saw × 2 の薄いデチューン + サイン。音の長さ近くまで膨らみ (A 100 ms)、離すと切れる。LP 650 Hz
+                    Preset::HsRevBass => {
+                        (s.unison, s.detune, s.sub) = (2, 0.08, 0.4);
+                        (s.attack, s.decay, s.sustain, s.release) = (0.1, 0.1, 1.0, 0.012);
+                        (f.cutoff, f.reso) = (650.0, 0.2);
+                    }
+                    // キックの尾と繋がるミッドベース: saw + 同じ高さの矩形波 + サイン、LP 300 Hz を 80 ms だけ 1.5 oct 開く、短い減衰
+                    Preset::HsMidBass => {
+                        (s.osc2, s.osc2_level, s.sub) = (Wave::Square, 0.6, 0.5);
+                        (s.attack, s.decay, s.sustain, s.release) = (0.003, 0.18, 0.35, 0.03);
+                        (f.cutoff, f.reso, f.env, f.decay) = (300.0, 0.2, 1.5, 0.08);
+                    }
+                    // 強く歪ませる前提のダーティなベース: saw × 2 + サイン、LP 550 Hz・reso 0.3 を 150 ms で 1 oct 開く
+                    Preset::HsDirtyBass => {
+                        (s.unison, s.detune, s.sub) = (2, 0.1, 0.3);
+                        (s.attack, s.decay, s.sustain, s.release) = (0.005, 0.25, 0.7, 0.02);
+                        (f.cutoff, f.reso, f.env, f.decay) = (550.0, 0.3, 1.0, 0.15);
+                    }
+                    // 裏拍のハードベース: saw + サイン、D 180 ms・S 0.3 の弾く形、LP 900 Hz を 120 ms で 1 oct 開く
+                    Preset::HsOffBass => {
+                        s.sub = 0.5;
+                        (s.attack, s.decay, s.sustain, s.release) = (0.002, 0.18, 0.3, 0.04);
+                        (f.cutoff, f.env, f.decay) = (900.0, 1.0, 0.12);
+                    }
+                    // サブ: 三角波 + サイン、LP 160 Hz (倍音はチェーンの軽い歪みで足す)
+                    Preset::HsSubBass => {
+                        (s.osc, s.sub) = (Wave::Triangle, 0.5);
+                        (s.attack, s.decay, s.sustain, s.release) = (0.005, 0.3, 0.9, 0.05);
+                        f.cutoff = 160.0;
+                    }
+                    // ステップのベース: saw × 2 + サイン、LP 400 Hz・reso 0.45 (作曲が 16 分のステップ型 LFO でカットオフを刻む)
+                    _ => {
+                        (s.unison, s.detune, s.sub) = (2, 0.08, 0.3);
+                        (s.attack, s.decay, s.sustain, s.release) = (0.003, 0.2, 0.8, 0.02);
+                        (f.cutoff, f.reso) = (400.0, 0.45);
+                    }
+                }
+            }
+            // euphoric のプラックのリード: saw × 4 (12 セント) + 7 セント高い saw、LP24 1.2 kHz を 140 ms で 2.5 oct 開いて 0.3 まで閉じる。芯として層の下に
+            // 置くので、音量は 140 ms で 0.6 まで落として残し、弾く形はフィルタで出す (S 0 だと層との音量の釣り合いが芯ごとに崩れる)
+            Preset::EuphPluckLead => {
+                (s.unison, s.detune, s.spread) = (4, 0.12, 0.6);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.7, 0.07);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.002, 0.14, 0.6, 0.07);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay, f.sustain) =
+                    (FilterMode::Lp24, 1200.0, 0.2, 2.5, 0.14, 0.3);
+            }
+            // スタッカートのレイヴのリード: saw × 3 (10 セント) + 同じ高さの矩形波、D 90 ms で 0.5 まで落ちる短い頭、R 30 ms、LP 4 kHz
+            Preset::EuphRaveLead => {
+                (s.unison, s.detune, s.spread) = (3, 0.1, 0.5);
+                (s.osc2, s.osc2_level) = (Wave::Square, 0.5);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.09, 0.5, 0.03);
+                (f.mode, f.cutoff, f.env, f.decay) = (FilterMode::Lp24, 4000.0, 1.0, 0.09);
+            }
+            // 5 度を重ねたリード (和音のリードの近似): saw × 4 (20 セント) + 5 度上の saw、LP 6 kHz
+            Preset::EuphPowerLead => {
+                (s.unison, s.detune, s.spread) = (4, 0.2, 0.7);
+                (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.55, 7.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.005, 0.3, 0.8, 0.15);
+                (f.mode, f.cutoff) = (FilterMode::Lp24, 6000.0);
+            }
+            // フィルタのリード: saw × 7 (内側に寄せた配分・外側ほど小さく)、LP24 1.5 kHz・reso 0.3 を 350 ms で 2.5 oct 開いて
+            // S 0.3 まで閉じる (ビルドで開いていくリードの音)
+            Preset::EuphFilterLead => {
+                (s.unison, s.detune, s.detune_shape, s.spread) = (7, 0.25, 1.6, 0.8);
+                (s.uni_mix, s.uni_taper) = (0.6, 1.0);
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.005, 0.3, 0.8, 0.15);
+                (f.mode, f.cutoff, f.reso, f.env, f.decay, f.sustain) =
+                    (FilterMode::Lp24, 1500.0, 0.3, 2.5, 0.35, 0.3);
+            }
+            // rawstyle のスクリーチの別案。どれも 2 声、歪みはチェーンで
+            Preset::RawRiseScreech
+            | Preset::RawFmScreech
+            | Preset::RawYelpScreech
+            | Preset::RawWahScreech
+            | Preset::RawOctScreech => {
+                (s.voices, s.attack, s.decay, s.sustain, s.release) = (2, 0.003, 0.3, 0.8, 0.08);
+                let pitch_env = |s: &mut SynthParams, decay: f32, depth: f32| {
+                    s.env2 = EnvParams {
+                        attack: 0.001,
+                        decay,
+                        sustain: 0.0,
+                        release: 0.05,
+                    };
+                    route(s, ModSrc::Env2, ModDst::Pitch, depth);
+                };
+                let fast_vib = |s: &mut SynthParams, rate: f32, depth: f32| {
+                    s.lfo1 = LfoParams {
+                        rate,
+                        wave: LfoWave::Triangle,
+                        ..Default::default()
+                    };
+                    route(s, ModSrc::Lfo1, ModDst::Pitch, depth);
+                };
+                match p {
+                    // 下からしゃくり上げる: saw × 7 を広く、1 オクターブ下から 80 ms で上がる + 20 Hz の細かい揺れ、
+                    // 共鳴の強いバンドパス 1.8 kHz を発音ごとに 1.5 oct 弾く
+                    Preset::RawRiseScreech => {
+                        (s.unison, s.detune, s.spread, s.uni_mix) = (7, 0.25, 0.6, 0.7);
+                        let f = &mut s.filter;
+                        (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                            (FilterMode::Bp, 1800.0, 0.75, 1.5, 0.2);
+                        pitch_env(&mut s, 0.08, -12.0);
+                        fast_vib(&mut s, 20.0, 0.15);
+                    }
+                    // FM のスクリーチ: 比 2 の FM を頭 60 ms で深くし、1 オクターブ上から 60 ms で落とす、バンドパス 2.8 kHz
+                    Preset::RawFmScreech => {
+                        (s.osc, s.fm_ratio, s.fm_index) = (Wave::Fm, 2.0, 2.5);
+                        (s.unison, s.detune, s.spread) = (2, 0.1, 0.5);
+                        let f = &mut s.filter;
+                        (f.mode, f.cutoff, f.reso) = (FilterMode::Bp, 2800.0, 0.6);
+                        pitch_env(&mut s, 0.06, 12.0);
+                        route(&mut s, ModSrc::Env2, ModDst::Fm, 4.0);
+                        fast_vib(&mut s, 7.0, 0.2);
+                    }
+                    // 長く落ちる「yelp」: saw × 3 + 1 オクターブ上の saw、1 オクターブ上から 300 ms で落とす、LP24 2.2 kHz・
+                    // reso 0.55 を 300 ms で 1.5 oct 弾く、遅れて掛かる 6 Hz の揺れ
+                    Preset::RawYelpScreech => {
+                        (s.unison, s.detune, s.spread) = (3, 0.15, 0.6);
+                        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.6, 12.0);
+                        let f = &mut s.filter;
+                        (f.mode, f.cutoff, f.reso, f.env, f.decay) =
+                            (FilterMode::Lp24, 2200.0, 0.55, 1.5, 0.3);
+                        pitch_env(&mut s, 0.3, 12.0);
+                        fast_vib(&mut s, 6.0, 0.3);
+                        s.lfo1.delay = 0.15;
+                    }
+                    // 声のような開閉: saw × 3 + 1 オクターブ上の矩形波、LP24 900 Hz・reso 0.8 を 16 分 (0.25 拍) の LFO で
+                    // 2 oct 開閉、頭は 7 半音上から 120 ms で落とす
+                    Preset::RawWahScreech => {
+                        (s.unison, s.detune, s.spread) = (3, 0.15, 0.6);
+                        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.4, 12.0);
+                        let f = &mut s.filter;
+                        (f.mode, f.cutoff, f.reso) = (FilterMode::Lp24, 900.0, 0.8);
+                        pitch_env(&mut s, 0.12, 7.0);
+                        s.lfo2 = LfoParams {
+                            rate: 0.0,
+                            sync: 0.25,
+                            wave: LfoWave::Triangle,
+                            ..Default::default()
+                        };
+                        route(&mut s, ModSrc::Lfo2, ModDst::Cutoff, 2.0);
+                    }
+                    // 1 オクターブ上の saw を逆向きにずらして重ねた生の saw (フィルタは高域を整えるだけ)、5 半音下から 100 ms で
+                    // しゃくり上げ、9 Hz の深い揺れ
+                    _ => {
+                        (s.unison, s.detune, s.spread) = (2, 0.3, 0.6);
+                        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.8, 12.15);
+                        let f = &mut s.filter;
+                        (f.mode, f.cutoff) = (FilterMode::Lp24, 6000.0);
+                        pitch_env(&mut s, 0.1, -5.0);
+                        fast_vib(&mut s, 9.0, 0.35);
+                    }
+                }
             }
             // 上で返している
             Preset::Data(_) => {}

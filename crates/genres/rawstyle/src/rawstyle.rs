@@ -17,7 +17,9 @@ use super::{
     VaryDef,
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
-use crate::compose::parts::rawstyle::{PITCH_PATTERNS, climax_layer, hardclip};
+use crate::compose::parts::rawstyle::{
+    PITCH_PATTERNS, climax_layer, hardclip_os as hardclip, hs_bass,
+};
 use crate::compose::sound::{adsr, duck, fx, sidechain, step, synth};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
@@ -271,7 +273,7 @@ pub const DEF: GenreDef = GenreDef {
         rework: Some(rework),
         arranged: None,
         mixed: Some(mixed),
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: None,
@@ -324,6 +326,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }));
     kick_pitch(b, p);
     climax_layer(b, p);
+    escalate(b, p);
     // アンチクライマックス: 旋律 (主旋律・その重ね・アルペジオ) を外し、キックとスクリーチだけにする
     let anti = anti_drops(p);
     for t in b
@@ -597,29 +600,10 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         })
     };
 
-    // リバースベース: 歪ませた saw (euphoric より暗く小さい。低域の主役はキックの尾)
+    // ベース (euphoric より暗く小さい。低域の主役はキックの尾): 曲ごとの系統 (`hs_bass`。euphoric と同じ 6 系統)。
+    // 歪みは euphoric の 3.5 / 3 倍
     let cut = (420.0 + 160.0 * rng.f()).round() as f32;
-    b.track(
-        "bass",
-        synth(Some(Preset::Reese), |s| {
-            adsr(s, 0.06, 0.1, 1.0, 0.012);
-            s.glide = 0.0;
-            s.filter.cutoff = cut;
-        }),
-        0.3,
-        0.0,
-        vec![
-            fx!(Eq {
-                hp: 40.0,
-                mid: -2.0,
-                mid_freq: 300.0
-            }),
-            hardclip(3.5, 0.6, 0.0),
-            fx!(Eq { lp: 3500.0 }),
-            sidechain(3.0, 8.0, 1.0, 60.0),
-        ],
-        (Follow::Root, -2),
-    );
+    hs_bass(b, p, 0.3, cut, 0.06, 40.0, 3.5 / 3.0);
 
     // パッド: 暗いパッド (ヴァース・ブレイク。ドロップには置かない)
     b.track(
@@ -692,17 +676,19 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // スクリーチ (主題のリフ): バンドパスの叫ぶ音 + 16 分のステップ型 LFO をカットオフへ (専用の乱数)、ハードクリップで歪ませる
-    let mut s = crate::synth::Preset::base(Some(Preset::HardScreech));
-    s.preset = Some(Preset::HardScreech);
+    // 系統は曲ごと (`SCREECHES`、専用の乱数)。カットオフ・レゾナンスは系統の値からの揺らぎ (hard_screech で 1300〜2000 Hz・0.62〜0.77)
+    let (lp, lgain) = SCREECHES[Rng::new(p.seed, "raw-lead-family").below(SCREECHES.len())];
+    let mut s = crate::synth::Preset::base(Some(lp));
+    s.preset = Some(lp);
     let mut alt = Rng::new(p.seed, "preset:rawstyle");
-    s.filter.cutoff = (1300.0 + 700.0 * alt.f()).round() as f32;
-    s.filter.reso = (0.62 + 0.15 * alt.f()) as f32;
+    s.filter.cutoff = (s.filter.cutoff * (0.8125 + 0.4375 * alt.f() as f32)).round();
+    s.filter.reso = (s.filter.reso - 0.08 + 0.15 * alt.f() as f32).clamp(0.0, 0.9);
     step::apply(&mut s, &mut Rng::new(p.seed, "step:lead"), 0.9, 0.1);
     let drive = (2.5 + 1.5 * alt.f()) as f32;
     b.track(
         "lead",
         Instrument::Synth(s),
-        0.22,
+        0.22 * lgain,
         0.0,
         vec![
             fx!(Eq {
@@ -726,17 +712,21 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // アンチクライマックスのスクリーチ: 主旋律と同じ音色の頭のピッチの落ち (叫んで沈む) を 1 オクターブに深め
     // (「dying bird」)、速い揺れを大きく。音程は根音とオクターブだけ (旋律にしない)。専用の乱数
-    let mut sc = crate::synth::Preset::base(Some(Preset::HardScreech));
-    sc.preset = Some(Preset::HardScreech);
+    // 系統は曲ごと (主旋律とは別の専用の乱数。曲の中で 2 つのスクリーチが聴こえる)。頭の落ちを深める「dying bird」は hard_screech だけ
+    let (sp, sgain) = SCREECHES[Rng::new(p.seed, "raw-screech-family").below(SCREECHES.len())];
+    let mut sc = crate::synth::Preset::base(Some(sp));
+    sc.preset = Some(sp);
     let mut sr = Rng::new(p.seed, "raw-screech-sound");
-    sc.filter.cutoff = (1400.0 + 800.0 * sr.f()).round() as f32;
-    sc.filter.reso = (0.65 + 0.15 * sr.f()) as f32;
-    sc.env2.decay = 0.25;
-    for m in sc.mods.iter_mut() {
-        match (m.src, m.dst) {
-            (crate::synth::ModSrc::Env2, crate::synth::ModDst::Pitch) => m.depth = 12.0,
-            (crate::synth::ModSrc::Lfo1, crate::synth::ModDst::Pitch) => m.depth = 0.6,
-            _ => {}
+    sc.filter.cutoff = (sc.filter.cutoff * (0.875 + 0.5 * sr.f() as f32)).round();
+    sc.filter.reso = (sc.filter.reso - 0.05 + 0.15 * sr.f() as f32).clamp(0.0, 0.9);
+    if sp == Preset::HardScreech {
+        sc.env2.decay = 0.25;
+        for m in sc.mods.iter_mut() {
+            match (m.src, m.dst) {
+                (crate::synth::ModSrc::Env2, crate::synth::ModDst::Pitch) => m.depth = 12.0,
+                (crate::synth::ModSrc::Lfo1, crate::synth::ModDst::Pitch) => m.depth = 0.6,
+                _ => {}
+            }
         }
     }
     step::apply(&mut sc, &mut Rng::new(p.seed, "step:screech"), 0.9, 0.1);
@@ -757,7 +747,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     b.track(
         "screech",
         Instrument::Synth(sc),
-        0.22,
+        0.22 * sgain,
         0.0,
         vec![
             fx!(Eq {
@@ -765,7 +755,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2: 2.0,
                 mid2_freq: 2500.0
             }),
-            hardclip(3.5, 0.55, 0.05),
+            hardclip(SCREECH_DRIVE, 0.55, 0.05),
             fx!(Eq { lp: 12000.0 }),
             sidechain(5.0, 4.0, 2.0, 150.0),
             // リバーブはトラック数の上限 (共通の検査 `sound_chains`) があるので、左右に跳ねるディレイを深めにして広げる
@@ -781,15 +771,17 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Root, lo),
     );
 
-    // オクターブ上の重ね: 細いスクリーチ (左右に広げる)
+    // オクターブ上の重ね: 主旋律と同じ系統の細いスクリーチ (左右に広げる。hard_screech はバンドパスを上げて細く)
     b.track(
         "lead2",
-        synth(Some(Preset::HardScreech), |s| {
-            s.filter.cutoff = 2600.0;
-            s.filter.reso = 0.5;
+        synth(Some(lp), |s| {
+            if lp == Preset::HardScreech {
+                s.filter.cutoff = 2600.0;
+                s.filter.reso = 0.5;
+            }
             s.spread = 1.0;
         }),
-        0.1,
+        0.1 * lgain,
         0.0,
         vec![
             fx!(Eq {
@@ -852,6 +844,49 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         b.notes(a, x);
         b.notes(m, y);
     }
+}
+
+/// スクリーチの系統 (プリセット, 音量の倍率)。主旋律 (`lead`・`lead2`) とアンチクライマックス (`screech`) で別々に曲ごとに選ぶ
+/// (docs/genres/rawstyle.md 15 章): 頭が上から落ちる hard_screech・下からしゃくり上げる・FM・長く落ちる yelp・声のような開閉・
+/// 1 オクターブ上の saw の重ね。倍率は同じフレーズのソロの RMS を hard_screech に揃える値 (検査 `rawstyle_screech_families`)
+pub const SCREECHES: [(Preset, f32); 6] = [
+    (Preset::HardScreech, 1.0),
+    (Preset::RawRiseScreech, 1.07),
+    (Preset::RawFmScreech, 1.14),
+    (Preset::RawYelpScreech, 1.06),
+    (Preset::RawWahScreech, 1.48),
+    (Preset::RawOctScreech, 1.02),
+];
+
+/// 2 回目の山 (雛形の 1 回目のアンチクライマックスより後の本当のドロップ) でキックとスクリーチの歪みを強める量 (hardclip の drive に足す)。
+/// 構成の回答 (docs/genres/rawstyle.md 14 章): 2 回目の山は歪みを増やして破壊力を上げる。値は**憶測**
+const ESCALATE: (f32, f32) = (1.0, 1.5);
+
+/// 2 回目の山のキック・スクリーチの歪みを強め、区間の後で戻す (`mixed`)
+fn escalate(b: &mut Builder, p: &Plan) {
+    for s in p.secs.iter().filter(|s| {
+        s.part == Part::Drop
+            && s.var != crate::compose::form::Var::Fake
+            && s.tpl.is_some_and(|t| t.name != "アンチクライマックス 1")
+    }) {
+        for (name, base, add) in [
+            ("kick", KICK_CLIP.0, ESCALATE.0),
+            ("screech", SCREECH_DRIVE, ESCALATE.1),
+        ] {
+            b.hold(name, "fx.hardclip.drive", s.at, base + add);
+            if s.end() <= p.bars {
+                b.hold(name, "fx.hardclip.drive", s.end(), base);
+            }
+        }
+    }
+}
+
+/// アンチクライマックスのスクリーチの歪み (hardclip の drive)
+const SCREECH_DRIVE: f32 = 3.5;
+
+/// マスターは先読みのリミッタ (標本の間の山を -1 dBTP に収める。`Hooks::finish`)
+fn finish(s: &mut crate::score::Score, _p: &Plan) {
+    s.master.lookahead = true;
 }
 
 /// アンチクライマックスのスクリーチの型 (2 小節。follow: root の度数、1 = 根音・2 / 3 = スケールの 2 度・3 度上・

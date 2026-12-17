@@ -12,16 +12,18 @@ use super::{
     Arc, ArrangeDef, Backbeat, CLAP, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill,
     Genre, GenreDef, GenreId, HAT8, HAT16, HarmonyDef, Hooks, IntroKind, KickTune, Lift, Mo,
     Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
-    VaryDef, lead_layers,
+    VaryDef,
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::sound::lead_layers::{Core, Layer, Table};
 use crate::compose::sound::{adsr, duck, fx, rave_orch, sidechain, synth};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
+use crate::score::Instrument;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Score};
-use crate::synth::{DrumKind, DrumKit, Preset};
+use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("euphoric"),
@@ -215,7 +217,7 @@ pub const DEF: GenreDef = GenreDef {
             pad_textures: &[Tex::Clean, Tex::Warm],
             textures: &[Tex::Clean, Tex::Clean, Tex::Warm],
         },
-        lead_layers: Some(&lead_layers::TRANCE),
+        lead_layers: Some(&LAYERS),
         expression: 1.0,
         filter_lfo: true,
         steady: &[],
@@ -297,13 +299,9 @@ pub const DEF: GenreDef = GenreDef {
     ..GenreDef::DEFAULT
 };
 
-/// `{type: hardclip, …}` (段 2 のエフェクトプラグイン)
-fn hardclip(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
-    serde_saphyr::from_str(&format!(
-        "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: {bias}}}"
-    ))
-    .expect("hardclip は組み込みのプラグイン")
-}
+/// `{type: hardclip, …, oversample: true}` (段 2 のエフェクトプラグイン。キック・ベース・スクリーチの強い歪みは 4 倍の
+/// オーバーサンプリングで折り返しを抑える)
+use crate::compose::parts::rawstyle::{hardclip_os as hardclip, hs_bass};
 
 /// キックの音作り (`Hooks::mixed`): 胴の tanh の後に非対称のハードクリップで頭を潰し (偶数次の倍音)、
 /// 500 Hz〜1 kHz を持ち上げる (docs/new_genres.md「hardstyle」。マスターではなくキックのトラックの EQ)。
@@ -322,6 +320,19 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
     anti_drone(b, p, &anti);
     build_sub(b, p);
+    // 1 オクターブ上の層 (`lead_oct`) はクライマックス (アンチクライマックスでない本当のドロップの続き) の後半からだけ
+    // (後半で厚くする。docs/genres/euphoric.md 15 章)
+    let climax: Vec<(u32, u32)> = real_drops(p)
+        .into_iter()
+        .filter(|d| !anti.contains(d))
+        .collect();
+    if let (Some(a), Some(e)) = (climax.first().map(|d| d.0), climax.last().map(|d| d.1)) {
+        let h = a + (e - a) / 2;
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead_oct") {
+            t.clips
+                .retain(|c| c.param.is_some() || !(a..h).contains(&c.at.bar));
+        }
+    }
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
     t.fx.push(hardclip(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
     t.fx.push(fx!(Eq {
@@ -470,6 +481,8 @@ fn build_sub(b: &mut Builder, p: &Plan) {
 /// 引き方を変えず、ほかのパートの譜面を変えない)。ビルドも抜く (回答 6 通目の 4: ビルドの低域はスネアロールとライザーに譲る。
 /// リバースベースはイントロ・ミッドイントロ・アウトロだけ。docs/genres/euphoric.md 12 章)
 fn finish(s: &mut Score, p: &Plan) {
+    // マスターは先読みのリミッタ (標本の間の山を -1 dBTP に収める)
+    s.master.lookahead = true;
     let mut drops = real_drops(p);
     drops.extend(
         p.secs
@@ -687,30 +700,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         })
     };
 
-    // リバースベース: 歪ませた saw。立ち上がりを音の長さ近くまで伸ばし (膨らむ)、離すと即座に切れる (逆再生の形)。
+    // ベース (イントロ・ミッドイントロ・アウトロの裏拍): 曲ごとの系統 (リバースベース・ミッドベース・ダーティ・裏拍のハード・
+    // サブ・ステップ。`hs_bass`)。リバースベースは立ち上がりを音の長さ近くまで伸ばし (膨らむ)、離すと即座に切れる (逆再生の形)。
     // キックの拍には置かないので浅いサイドチェイン (検出の保険)
     let cut = (500.0 + 200.0 * rng.f()).round() as f32;
-    b.track(
-        "bass",
-        synth(Some(Preset::Reese), |s| {
-            adsr(s, 0.11, 0.1, 1.0, 0.012);
-            s.glide = 0.0;
-            s.filter.cutoff = cut;
-        }),
-        0.36,
-        0.0,
-        vec![
-            fx!(Eq {
-                hp: 35.0,
-                mid: -2.0,
-                mid_freq: 300.0
-            }),
-            hardclip(3.0, 0.6, 0.0),
-            fx!(Eq { lp: 4000.0 }),
-            sidechain(3.0, 8.0, 1.0, 60.0),
-        ],
-        (Follow::Root, -2),
-    );
+    hs_bass(b, p, 0.36, cut, 0.11, 35.0, 1.0);
 
     // パッド: 暖かいパッド (クライマックスでコードの下を埋め、ブレイクで広げる)
     b.track(
@@ -757,6 +751,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         synth(Some(Preset::Supersaw), |s| {
             adsr(s, 0.01, 0.6, 0.7, 0.25);
             (s.unison, s.detune) = (9, 0.28);
+            uneven(s);
             s.filter.cutoff = 4500.0;
         }),
         0.08,
@@ -805,7 +800,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (
             synth(Some(Preset::Supersaw), |s| {
                 adsr(s, 0.004, 0.4, 0.8, 0.25);
-                (s.unison, s.detune) = (9, 0.32);
+                (s.unison, s.detune) = (11, 0.32);
+                uneven(s);
                 s.filter.cutoff = 6500.0;
             }),
             0.2,
@@ -826,7 +822,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             }),
             fx!(Drive {
                 amount: 2.0,
-                mix: 0.25
+                mix: 0.25,
+                oversample: true
             }),
             sidechain(5.0, 4.0, 2.0, 150.0),
             fx!(Delay {
@@ -846,6 +843,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         synth(Some(Preset::Supersaw), |s| {
             adsr(s, 0.004, 0.3, 0.5, 0.2);
             (s.unison, s.voices) = (5, 4);
+            uneven(s);
             s.filter.cutoff = 3500.0;
         }),
         0.12,
@@ -957,6 +955,114 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         b.notes(name, text);
     }
 }
+
+/// スーパーソーの並べ方: 位置の比を内側に寄せ (位置 t の 1.65 乗)、音量を中央 1 から両端 0.58 まで直線で下げる
+/// (docs/genres/euphoric.md 15 章。等間隔だと隣り合う声のうなりが揃って人工的に揺れる)
+pub fn uneven(s: &mut SynthParams) {
+    (s.detune_shape, s.uni_taper, s.uni_mix) = (1.65, 1.0, 0.58);
+}
+
+/// 層: 左右いっぱいの広いスーパーソー (12 声・38 セント。芯より 3 dB 下)。芯がスーパーソーでない曲は必ず重ねる (看板の音)
+fn eu_wide() -> Instrument {
+    synth(Some(Preset::Supersaw), |s| {
+        (s.unison, s.detune, s.spread, s.voices) = (12, 0.38, 1.0, 4);
+        uneven(s);
+        s.uni_mix = 0.55;
+        adsr(s, 0.006, 0.3, 0.75, 0.2);
+        s.filter.cutoff = 8000.0;
+    })
+}
+/// 層: 1 オクターブ上の細いスーパーソー (芯より 6 dB 下)。クライマックスの後半だけ ([`mixed`])
+fn eu_up() -> Instrument {
+    synth(Some(Preset::Supersaw), |s| {
+        (s.unison, s.detune, s.voices) = (7, 0.25, 4);
+        uneven(s);
+        adsr(s, 0.003, 0.2, 0.6, 0.15);
+        s.filter.cutoff = 7000.0;
+    })
+}
+/// アタックの層: 1 オクターブ上の短いプラック
+fn eu_pluck() -> Instrument {
+    synth(Some(Preset::Pluck), |s| {
+        adsr(s, 0.001, 0.12, 0.0, 0.05);
+        s.voices = 4;
+    })
+}
+static EU_WIDE: Layer = Layer {
+    track: "lead_wide",
+    oct: 0,
+    db: -3.0,
+    gain: 1.33,
+    inst: eu_wide,
+    later: false,
+};
+static EU_UP: Layer = Layer {
+    track: "lead_oct",
+    oct: 1,
+    db: -6.0,
+    gain: 1.57,
+    inst: eu_up,
+    later: false,
+};
+static EU_PLUCK: Layer = Layer {
+    track: "lead_pluck",
+    oct: 1,
+    db: -9.0,
+    gain: 1.8,
+    inst: eu_pluck,
+    later: false,
+};
+
+/// 芯の候補 (曲ごと。既存の芯 = スーパーソー / big room のリードと同じ重み): 12 声のアンセムのスーパーソー・プラック・
+/// スタッカートのレイヴ・5 度の重ね・フィルタのリード (docs/genres/euphoric.md 15 章)。音量は同じフレーズのソロの RMS を
+/// スーパーソーの芯に揃える (検査 `euphoric_lead_families`)
+static CORES: [Core; 5] = [
+    Core {
+        inst: || {
+            synth(Some(Preset::Supersaw), |s| {
+                adsr(s, 0.005, 0.22, 0.75, 0.15);
+                (s.unison, s.detune) = (12, 0.36);
+                uneven(s);
+                s.filter.cutoff = 9000.0;
+            })
+        },
+        vol: 0.21,
+    },
+    Core {
+        inst: || synth(Some(Preset::EuphPluckLead), |_| {}),
+        vol: 0.24,
+    },
+    Core {
+        inst: || synth(Some(Preset::EuphRaveLead), |_| {}),
+        vol: 0.22,
+    },
+    Core {
+        inst: || synth(Some(Preset::EuphPowerLead), |_| {}),
+        vol: 0.16,
+    },
+    Core {
+        inst: || synth(Some(Preset::EuphFilterLead), |_| {}),
+        vol: 0.23,
+    },
+];
+
+/// 芯がスーパーソーの族 (スーパーソー・big room のリード) でない組は、広いスーパーソーの層が無ければ引き直す
+fn bad_layers(core: &str, body: &[&Layer], _attack: Option<&Layer>) -> bool {
+    let saw = core.starts_with("Supersaw") || core.starts_with("BigroomLead");
+    !saw && !body.iter().any(|l| l.track == EU_WIDE.track)
+}
+
+/// 主旋律の層 (芯 × 重ねる層 × アタックの層、`sound::lead_layers`)。重ねる層の先頭は広いスーパーソー (引き直しで
+/// 決まらないときの組)
+static LAYERS: Table = Table {
+    cores: &CORES,
+    bodies: &[&[&EU_WIDE], &[&EU_WIDE, &EU_UP], &[], &[&EU_UP]],
+    attacks: &[None, Some(&EU_PLUCK)],
+    base: 0.0,
+    bad: bad_layers,
+    // 層の大きさはスーパーソーの芯 (音量 0.2) の基準で、どの芯にも同じ大きさで重ねる
+    layer_vol: Some(0.2),
+};
 
 const PATTERNS: &[(&str, &str)] = &[
     // supersaw のコード: 2 分の再打 (キックのポンプでうねる) / 8 分裏のスタブ
