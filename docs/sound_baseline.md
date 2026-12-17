@@ -17,7 +17,7 @@ scripts/heavy.sh cargo test --release -p ibgm-compose --features reports -- --ig
 IBGM_GENRES=eurobeat,uplifting scripts/heavy.sh cargo test --release -p ibgm-compose --features reports -- --ignored sound_baseline --nocapture
 ```
 
-- 2 行目は全ジャンルの表だけを絞る (3 系統の 4 ジャンルはいつも測る)。全部で約 7 分半 (Mac、並列は既定)。
+- 2 行目は全ジャンルの表だけを絞る (3 系統の 4 ジャンルはいつも測る)。
 - コードは `crates/compose/src/compose/tests/reports/baseline.rs` (`sound_baseline`)。計器の確かめ (`baseline_meters`: 1 kHz の
   サインで 0 LUFS、標本の間に山があるサインでトゥルーピーク 0 dB) も同じファイルで、`--features reports` のときに毎回走る。
 - 描画は作曲と同じ経路 (`generate` → `Renderer`)。トラックごとの寄与は既存の `render_stems` (volume / pan 後・マスター前) を使う。

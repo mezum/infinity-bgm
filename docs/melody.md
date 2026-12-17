@@ -692,8 +692,6 @@ Repeat 0.4 → 0.3、連打の確率を 0.25 → 0.12 に下げた。テスト: 
 置き換わった音の例 (耳で確かめる用の書き出しの範囲。`arp` の単音だけ。和音のヒットは変わらない):
 
 ```
-Finished `release` profile [optimized] target(s) in 0.08s
-     Running unittests src/lib.rs (target/release/build/infinity-bgm/088518bb565a29f2/out/infinity_bgm-088518bb565a29f2)
 == Trance seed 1 小節 28〜39 キー ["1 Eb Minor"]
   arp 小節 31 拍 1.25 (5(maj)): D5 → F5
   arp 小節 31 拍 2.25 (5(maj)): D5 → F5

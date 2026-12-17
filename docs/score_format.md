@@ -551,7 +551,7 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 
 `osc: tri4` は 16 段に量子化した三角波 (帯域制限なし。2A03 の三角波チャンネル風)。追加したプリセットは、同じ役割の既存プリセット (ベースは `fm_bass`、リードは `supersaw` など) と同じフレーズで RMS ±6 dB 以内 (テスト `new_sounds_sane`)。
 
-パッド系 8 種は `pad` と同じ和音で RMS ±3 dB 以内・描画負荷 2 倍以内 (`glass_pad` が最大で 1.9 倍)。数値は [docs/sound_design.md](sound_design.md) の「パッドのプリセット」。
+パッド系 8 種は `pad` と同じ和音で RMS ±3 dB 以内。数値は [docs/sound_design.md](sound_design.md) の「パッドのプリセット」。
 
 数値はソース (`crates/core/src/synth.rs` の `Preset::base`) を参照。書き出し (`to_yaml`) では `preset` とプリセットとの差分だけを書く。ただし `osc` と ADSR (`attack` / `decay` / `sustain` / `release`) は音作りの要点として常に書く。
 
