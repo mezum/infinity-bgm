@@ -519,12 +519,13 @@ deep-house・tech-house・french-house・nu-disco・acid-house の「最後で�
 | `climax_alignment`「最後のドロップが最も厚い」 | 最後の行が 32 小節 (同じ呼び名の 16 + 16) なら行の平均で比べる | tech-house でメイン B の後半 16 小節が前半をわずかに下回る曲 (平均の層の数 12.31 / 12.44 など。メイン A は 11.4) が 5/20。山の中の起伏で、行としては最も厚い |
 | `melody_quality`「リズムの種類」 | 5 種以上 → 主旋律を鳴らすビルドの無い雛形の曲 (`no_build`) は 4 種から (「音価の種類」と同じ宣言から) | nu-disco の型 2 は 2 つ目のヴァースがドラムとベースだけで、ビルドの刻みも無い (seed 1 で 4 種) |
 | `space_fx_targets` (境界の数え方 `gaps`) | 32 小節の行を 16 + 16 に分けた継ぎ目 (同じ呼び名の続くドロップ) は境界に数えない | 表の 1 行の中。継ぎ目には共通の処理がドロップ頭の FX を置くので、french-house の FX なしが 25 % (控えめの範囲 30〜40 %) に下がっていた。数え方を直して 30 % (ほかのジャンルも範囲内のまま) |
+| `master_highs` の 4〜22 kHz | french-house・tech-house の下限 -15.9 → 仮に -17.0 dB (trap・future-bass と同じ。質問) | 表の閉じたフィルタのイントロ・ブレイク・アウトロ (french、seed 1・3 で -16.6・-16.5) とキック・ベース・ハットだけの抜き (tech 型 2、seed 3 で -16.4)。french のヴァースを全開まで開いても +0.1 dB で、中身では戻らない |
 | `acid_house_source`「ドロップの 303 以外の音」 | 全ドロップ → 最後のドロップの行より前 (`bare_early` 2 割以上・`other_early` 0.75 以下) | 回答 2 通目の 2 の決まりは最後でないドロップのもの。表のクライマックス・ジャム 32 小節が全ドロップの半分を超える |
 
 基準を緩めずに中身で直したもの: tech-house の型 1 のブレイクダウンは表どおり `plays` でパッドを抜いた (ハット・リード・FX)。tech-house の 2nd ストリップに
 変わり目の FX を残した (`form_templates_followed` の「plays に無い役」に当たった)。tech-house の 1 拍のミュートの吸い込みを半拍以上に
-(`long_swell`。`rev_crash_lengths` に 0.25 拍が当たった)。french-house はヴァースのループを全開まで開き (`master_highs` の 4〜22 kHz が
--16.7 dB に下がっていた)、ビルド〜リエントリーにギターを置いた (`stereo_width_and_mono` の左右差)。nu-disco のアウトロは和音を残した (同じ検査の S/M
+(`long_swell`。`rev_crash_lengths` に 0.25 拍が当たった)。french-house のビルド〜リエントリーは表どおり主旋律の役も抜いた (鍵盤のロールが左へ偏り、
+`stereo_width_and_mono` のセクションの左右差 3.2 dB)。nu-disco のアウトロは和音を残した (同じ検査の S/M
 −10.7 dB)。deep-house のイントロのベース・ブレイクの主旋律、tech-house の型 2 のイントロのベースは以前の中身を保った (下の質問)。
 
 ### 11.3 表から外した所・質問 (仮に以前を保った)
@@ -534,4 +535,5 @@ deep-house・tech-house・french-house・nu-disco・acid-house の「最後で�
 - tech-house 型 2 のアウトロ 32 小節 (2 割) は 16 に寄せた (アウトロは 16 小節まで)。
 - 表がベースを抜くイントロ (deep-house のグルーヴ・イン、tech-house 型 2 のパーカッション・イン) は、セットアップのベース (共通の決まりで全曲、
   次のセクションへの繋ぎ) が頭で消えるので、ベースを残した (`setup_bass_leads_into_next`)。セットアップをドラムだけにするか、表どおり抜くか (質問)。
+- french-house・tech-house の `master_highs` の下限 -17.0 dB は仮 (上の表)。閉じたフィルタの区間を短くする (イントロ 8 小節など) か、下限を下げたままにするか。
 - deep-house のミニ・ブレイクの主旋律 (主題の倍の音価、`lead_alt` の鳴る所)、nu-disco のアウトロの和音は表に無いが以前の中身を保った (質問)。
