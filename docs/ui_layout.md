@@ -1,6 +1,6 @@
 # メイン画面の配置 (GUI)
 
-GUI (`src/ui.rs`) のメイン画面の並びと、その決め方の記録。使い方は [gui.md](gui.md)。
+GUI (`apps/player/src/ui.rs`) のメイン画面の並びと、その決め方の記録。使い方は [gui.md](gui.md)。
 
 ## 配置の整理 (2026-12)
 
@@ -57,7 +57,7 @@ A のカードのセクションの行 (経過・テンポの行の下) は、�
 
 ### 確かめ方
 
-`ANTIWEBUI_DUMP_FRAME=x.png ./target/release/infinity-bgm gui --device null --quit-after 秒 --save-dir 一時ディレクトリ` で最後のフレームを PNG に書く。
+`ANTIWEBUI_DUMP_FRAME=x.png ./target/release/infinity-bgm --device null --quit-after 秒 --save-dir 一時ディレクトリ` で最後のフレームを PNG に書く。
 ダイアログを開いた状態は、開く signal の初期値を一時的に true にしたビルドで撮った (コミットには入れない)。
 
 ## アイコンと「?」の説明 (2026-12)
@@ -215,4 +215,4 @@ AntiWebUI の `tooltip` はマウスを乗せると開く作りなので使わ�
 - 「設定を開く…」→「設定…」(アイコンは `SETTINGS` のまま)。README・この文書・「?」の説明文も合わせた
 
 
-説明文の書き方 (src/ui.rs の `help`): 行は `\n` で分ける。項目の列挙は「・」の箇条書き、ボタンの説明は「○○ボタン: 説明」、別のボタンの説明の前に `---` の行 (区切りの線になる)。上の表は要旨。
+説明文の書き方 (apps/player/src/ui.rs の `help`): 行は `\n` で分ける。項目の列挙は「・」の箇条書き、ボタンの説明は「○○ボタン: 説明」、別のボタンの説明の前に `---` の行 (区切りの線になる)。上の表は要旨。

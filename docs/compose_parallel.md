@@ -121,7 +121,7 @@
 | examples/gen_<名前>.yaml (後のコミット) | | ○ | ○ | 慣習 (新規ファイル) |
 
 [事実] 触らなくてよいもの (登録簿から引いている): GUI (`src/ui.rs` のトグル・系統)、CLI の `--genre`、`scripts/baseline.sh`
-(ジャンルの一覧を `infinity-bgm usage` から取る)、統括の `verify.sh` (ジャンルの一覧を手で持っている。**統括の方で 1 語足す**)、xtask、
+(ジャンルの一覧を `infinity-bgm-cli usage` から取る)、統括の `verify.sh` (ジャンルの一覧を手で持っている。**統括の方で 1 語足す**)、xtask、
 player。テストの `for g in GENRES` は自動で新しいジャンルも回す (= 新しいジャンルが既存の共通の基準に全部掛かる)。
 
 「新しいジャンル = 新しいファイルだけ」に足りないもの:
@@ -341,7 +341,7 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
 | docs/metrics.md の末尾の実測の節 (「〇〇の追加」など) | 末尾への追記は 2 つの枝で必ず衝突 | 新しい記録は作業の文書 (docs/<作業>.md) に書き、metrics.md には書かない | **決まりにする** |
 | docs/genres.md (1205 行)・docs/sound_design.md のジャンルの節 | 新ジャンルが末尾に節を足す → 並列なら必ず衝突 | 新ジャンルは `docs/genres/<名前>.md` (新規) に書き、genres.md の表に 1 行のリンク | **新ジャンルから** (既存は移さない) |
 | docs/genre_character.md の 5.5 (実施の記録) | 5 回触られ 1 回衝突 | 記録は作業の文書へ、ここには 1 行のリンク | 決まりにする |
-| README の `--genre` の一覧 (3 か所) | 新ジャンルのたびに 3 行の書き換え | 「`infinity-bgm usage` の一覧」と書き、名前の列挙をやめる | する (小さい) |
+| README の `--genre` の一覧 (3 か所) | 新ジャンルのたびに 3 行の書き換え | 「`infinity-bgm-cli usage` の一覧」と書き、名前の列挙をやめる | する (小さい) |
 
 ## 9. 設計案: 効果の大きい順
 
@@ -482,7 +482,7 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
   `matches!(g, Genre::X | ...)` の例外 (網羅でないもの。足さなくてもコンパイルは通る) も残した。
 - **README の一覧**: 8 章の「名前の列挙をやめる」ではなく、`generate` の `--genre` の表に 1 つ残し、譜面の `genre` と `bench --genre` の
   2 か所をそれへの参照にした (新ジャンルで触る README の行は 1 行)。
-- **ジャンルの id の一覧**: 1 行ずつ出す CLI は無い (足していない)。`infinity-bgm usage` の `generate [--genre a|b|...]` から取る
+- **ジャンルの id の一覧**: 1 行ずつ出す CLI は無い (足していない)。`infinity-bgm-cli usage` の `generate [--genre a|b|...]` から取る
   (scripts/baseline.sh と同じ) か、ダイジェストのファイル名 (`ls crates/compose/src/compose/tests/digest/`) を使う。
 
 ### 13.4 決まり

@@ -13,45 +13,45 @@ DJ のように 2 台のデッキで次の曲へ繋いでいく。音は全て�
 - 曲の明るさを 5 段階 (とても暗い 〜 とても明るい) かおまかせで選べる
 - 再生した曲は譜面で残る。手で編集して音にし直せる
 - 音源・エフェクトは WASM のプラグインで、起動時に `plugins/` から読む (第三者のプラグインも同じ手順)
-- GUI (macOS・Windows) と CLI
+- GUI (macOS・Windows。実行ファイル `infinity-bgm`) と CLI (`infinity-bgm-cli`)
 
 ## ダウンロードして使う
 
 [Releases](../../releases) から OS に合うものを落として展開し、フォルダの中の `infinity-bgm` (Windows は `infinity-bgm.exe`) を起動する
-(引数なしで GUI)。`plugins/` は実行ファイルの横に置いたまま、フォルダごと動かす。
+(GUI。CLI は同じフォルダの `infinity-bgm-cli`)。`plugins/` は実行ファイルの横に置いたまま、フォルダごと動かす。
 
 - **Windows** (`windows-x86_64.zip`): 署名していないので、SmartScreen が出たら「詳細情報」→「実行」
 - **macOS** (`macos-aarch64` は Apple Silicon、`macos-x86_64` は Intel): 署名・公証していないので、ブラウザで落としたものは「開けません」と止められる。
   展開したフォルダで一度だけ `xattr -dr com.apple.quarantine .` を流してから `./infinity-bgm` で起動する
-- **Linux** (`linux-x86_64-cli.tar.gz`): **GUI なしの CLI 版** (`play`・`render`・`generate` など。下の「CLI」)。
-  例: `./infinity-bgm play --genre deep-house`。ALSA (`libasound2`) と fontconfig が要る
+- **Linux** (`linux-x86_64-cli.tar.gz`): **GUI なしの CLI 版** (`infinity-bgm-cli` だけ。`play`・`render`・`generate` など。下の「CLI」)。
+  例: `./infinity-bgm-cli play --genre deep-house`。ALSA (`libasound2`) が要る
 
 作り方とタグの打ち方は [docs/release.md](docs/release.md)。
 
 ## ソースからビルドして使う
 
-必要なもの: Rust (stable。`rust-toolchain.toml` があるので rustup なら自動で入る)。Linux では `libasound2-dev`・`libfontconfig1-dev`・`pkg-config` も要る
-(Linux は GUI を作らないので CLI だけ。[docs/release.md](docs/release.md) の「OS ごとの注意」)。
+必要なもの: Rust (stable。`rust-toolchain.toml` があるので rustup なら自動で入る)。Linux では `libasound2-dev`・`pkg-config` も要る
+(Linux は GUI を作らないので CLI だけ: `cargo build --release -p infinity-bgm-cli`。[docs/release.md](docs/release.md) の「OS ごとの注意」)。
 
 ```sh
-cargo build --release      # アプリは target/release/infinity-bgm
+cargo build --release      # GUI は target/release/infinity-bgm、CLI は target/release/infinity-bgm-cli
 cargo xtask plugins        # 最初に 1 回: 組み込みの音源・エフェクト (plugins/) を target/release・target/debug の横に置く
-cargo run --release        # GUI を起動
+cargo run --release -p infinity-bgm   # GUI を起動
 ```
 
 **必ず `--release` でビルドする**。デバッグビルドは描画がとても遅い (起動すると警告が出る)。
 
-リポジトリ直下で起動すると `plugins/` はカレントディレクトリから読む。別の場所から `target/release/infinity-bgm` を起動するときは、
+リポジトリ直下で起動すると `plugins/` はカレントディレクトリから読む。別の場所から `target/release/` の実行ファイルを起動するときは、
 先に `cargo xtask plugins` を流しておく。配る形 (実行ファイル + 横の `plugins/`) は `cargo xtask dist` で `target/dist/` に作れる。
 探す場所の順と `--plugin-dir` は [docs/development.md](docs/development.md) の「組み込みの音源・エフェクトの場所」。
 
 ### GUI
 
 ```sh
-./target/release/infinity-bgm                                  # GUI を開いて無限再生を始める (gui サブコマンドと同じ)
-./target/release/infinity-bgm gui --volume 0.3 --genre deep-house,uplifting
-./target/release/infinity-bgm gui --size 900x260               # 横長の帯の窓で
-./target/release/infinity-bgm gui --resume                     # 前回の曲の続きから
+./target/release/infinity-bgm                              # GUI を開いて無限再生を始める
+./target/release/infinity-bgm --volume 0.3 --genre deep-house,uplifting
+./target/release/infinity-bgm --size 900x260               # 横長の帯の窓で
+./target/release/infinity-bgm --resume                     # 前回の曲の続きから
 ```
 
 画面は上から、波形とメーター → 再生中 (A) と次の曲 (B) → 操作 (停止・一時停止・スキップ・ミュート・音量、次の曲の作り直し、
@@ -63,10 +63,10 @@ cargo run --release        # GUI を起動
 
 ### CLI
 
-サブコマンドは `play`・`generate`・`render`・`mix`・`bench`・`gui`。知らないサブコマンド (`infinity-bgm help` など) を渡すと使い方の一覧が出る。
+実行ファイルは `infinity-bgm-cli` (GUI の `infinity-bgm` とは別)。サブコマンドは `play`・`generate`・`render`・`mix`・`bench`。知らないサブコマンド (`infinity-bgm-cli help` など) を渡すと使い方の一覧が出る。
 
 ```sh
-B=./target/release/infinity-bgm
+B=./target/release/infinity-bgm-cli
 $B play --genre deep-house,uplifting                   # 作曲しながら無限再生 (窓なし。Ctrl+C で終了)
 $B play --list-devices                                 # 出力デバイスの一覧
 $B generate --genre uplifting --seed 42 -o song.yaml   # 1 曲作曲して譜面を保存
@@ -146,7 +146,7 @@ cargo test --release -p ibgm-compose -- --skip tests::render       # 作曲
 IBGM_GENRES=j-core cargo test --release -p ibgm-compose tests::render   # 描画するテストを 1 ジャンルで
 cargo test --release -p ibgm-core                                   # 譜面・音源・エフェクト・描画
 cargo test --release -p ibgm-player                                 # 伸縮・DJ・エンジン
-cargo test --release -p infinity-bgm                                # GUI・再開
+cargo test --release -p infinity-bgm                                # GUI・再開 (apps/player)
 ```
 
 - **譜面のダイジェスト**: 作曲を変えると、どのジャンルのどのパートの譜面が変わったかを `crates/compose/src/compose/tests/digest/<id>.txt` で見る。

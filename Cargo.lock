@@ -1737,6 +1737,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "infinity-bgm-cli"
+version = "0.2.0"
+dependencies = [
+ "ibgm-compose",
+ "ibgm-core",
+ "ibgm-player",
+]
+
+[[package]]
 name = "inst-drum"
 version = "0.1.0"
 dependencies = [

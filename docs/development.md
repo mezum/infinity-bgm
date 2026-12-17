@@ -19,11 +19,12 @@ README から移した説明。入口は [README](../README.md)。
 | `ibgm-compose-std` | `crates/compose-std` | 作曲の共通の処理 `compose` (形式・和声・旋律・リズム・音色・題名・統計・登録簿の型・データのジャンル・ジャンルどうしで共有する部品 `compose::parts`) |
 | `genre-<id>` × 30 | `crates/genres/<id>` | 組み込みのジャンル (1 ジャンル 1 クレート。依存は `ibgm-compose-std` と `ibgm-core` だけで、ほかのジャンルには依存しない。docs/compose_split_plan.md 5.3) |
 | `ibgm-transitions` | `crates/transitions` | 組み込みの繋ぎ方 7 種 (`cut`・`long_mix` など。第三者のプラグインと同じく SDK の trait で書く) |
-| `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal) |
-| `infinity-bgm` | ルート (`src/`) | `ui`・`resume`・`genre_prefs` (ジャンルの選び方の保存)・CLI (`main.rs`) |
+| `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal)・`startup` (2 つのアプリの起動時の共通の処理: プラグインの読み込みとデバッグビルドの警告) |
+| `infinity-bgm` | `apps/player` | GUI のアプリ (実行ファイル `infinity-bgm`)。`ui`・`resume`・`genre_prefs` (ジャンルの選び方の保存) |
+| `infinity-bgm-cli` | `apps/generator` | CLI のアプリ (実行ファイル `infinity-bgm-cli`。`play`・`render`・`mix`・`bench`・`generate`) |
 | `xtask` | `crates/xtask` | 開発用の手順 (`cargo xtask wasm`・`plugins`・`dist`) と `cargo live` の監視 (`live.rs`)。依存は std だけ |
 
-`examples/`・`tests/fixtures/`・`plugins/`・`rust-toolchain.toml`・`.cargo/config.toml`・`Cargo.lock` はルートに 1 つで、全クレートに効く。
+`examples/`・`tests/fixtures/`・`plugins/`・`rust-toolchain.toml`・`.cargo/config.toml`・`Cargo.lock` はルートに 1 つで、全クレートに効く。ルートの `Cargo.toml` はワークスペースだけ (パッケージを持たない)。
 
 ## 組み込みの音源・エフェクトの場所 (`plugins/`) と配布物
 
@@ -35,19 +36,19 @@ README から移した説明。入口は [README](../README.md)。
 3. 実行ファイルと同じ階層の `plugins/`
 
 - 同じ名前が複数の場所にあるときの動作は決めていない (今は先に見つけたものを使う)。`--no-default-plugins` で 2・3 を探さない (`--plugin-dir` だけ)。
-  どちらのオプションも全部のコマンド (`gui`・`play`・`render`・`mix`・`generate`・`bench`) で使える。
+  どちらのオプションも GUI (`infinity-bgm`) と CLI の全部のコマンド (`play`・`render`・`mix`・`generate`・`bench`) で使える。
 - 組み込みが見つからないと、探した場所と無いものの名前を並べたエラーで止まる。実行ファイルの横以外 (カレントディレクトリの `plugins/builtin/` など) から読んだときは、
   起動時に標準エラーへ `プラグイン: 組み込み N 個を … から読みました (実行ファイルの横の … のものではありません)` を 1 行出す。
-- リポジトリ直下で `cargo run` すれば 2 で見つかる。別のカレントディレクトリから `target/release/infinity-bgm` を起動するときは、先に
+- リポジトリ直下で `cargo run -p …` すれば 2 で見つかる。別のカレントディレクトリから `target/release/` の実行ファイルを起動するときは、先に
   `cargo xtask plugins` (target/release・target/debug に `plugins` を置く。macOS・Linux はリポジトリの `plugins/` へのリンク、Windows は写し) を 1 回。
   Windows では `plugins/` を更新したら (git pull の後など) もう一度流す。
 - 配布物は「実行ファイル + 横の `plugins/` フォルダ」。`cargo xtask dist` (既定 `target/dist/`、`cargo xtask dist DIR` で場所を指定) が
-  `cargo build --release` して、`infinity-bgm` (Windows は `.exe`) と `plugins/` をそこに作る。フォルダごと配る。
+  `cargo build --release` して、`infinity-bgm`・`infinity-bgm-cli` (Windows は `.exe`) と `plugins/` をそこに作る。フォルダごと配る。
 - 起動時に `.wasm` を機械語へ変換する (その分だけ起動が遅くなる)。
 
 ## release でビルドする
 
-**必ず release でビルドする** (`cargo run --release`、`cargo build --release`)。`--release` を付けない (デバッグビルド) と、レンダリングがとても遅くなる。デバッグビルドで起動すると、CLI は標準エラーに、GUI は窓のタイトルと下端の赤い行に警告を出す。
+**必ず release でビルドする** (`cargo run --release -p infinity-bgm` (GUI)・`-p infinity-bgm-cli` (CLI)、`cargo build --release`)。`--release` を付けない (デバッグビルド) と、レンダリングがとても遅くなる。デバッグビルドで起動すると、CLI は標準エラーに、GUI は窓のタイトルと下端の赤い行に警告を出す。
 
 ## ビルドのキャッシュ (sccache)
 
@@ -81,7 +82,7 @@ IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest              # �
 IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # 伸縮・DJ・エンジン
 cargo test --release -p ibgm-core                                           # 譜面・音源・エフェクト・描画
 cargo test --release -p fx-hardclip                                         # プラグインの単体 (パッケージ名は plugins-src/ の各 Cargo.toml)
-cargo test --release -p infinity-bgm                                        # GUI・再開
+cargo test --release -p infinity-bgm                                        # GUI・再開 (apps/player)
 cargo test --release -p xtask                                               # cargo live の監視 (取り込み・ビルド・再起動)
 cargo test --release -- --ignored mood_report --nocapture                  # 計測レポート (名前で絞る。-p ibgm-compose なら --features reports が要る)
 ```
@@ -95,7 +96,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 `render_all` と `preset_report` は描画時間を assert するので、他のテストや別の処理と並ぶと
 失敗することがある。時間を見るレポートは単独で `--test-threads=1` を付けて実行する。
 
-描画の時間や負荷は機械で変わるので、文書には数値を書かない。時間や負荷に効く変更をするときは、その都度、変更の前後を同じ機械で測って比べる (`infinity-bgm bench`、時間を見るレポート)。
+描画の時間や負荷は機械で変わるので、文書には数値を書かない。時間や負荷に効く変更をするときは、その都度、変更の前後を同じ機械で測って比べる (`infinity-bgm-cli bench`、時間を見るレポート)。
 
 デバッグビルドでは作曲・描画がとても遅いので、テストも `--release` で実行する。テスト名は関数名で指定する (部分一致。モジュールのパスは要らない)。
 
@@ -117,7 +118,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 | `crates/compose/src/compose/tests/` のほかのファイル | `backing.rs` (バッキングの型)・`bar_head.rs` (小節の頭の音の輪郭)・`lead_layers.rs` (主旋律の層)・`reroll.rs` (連続再生の選び直し)・`space_fx.rs` (変わり目の FX の隙間)・`registry.rs`・`data_genre.rs` (登録簿とデータのジャンル) |
 | `crates/compose/src/compose/tests/common.rs` | 複数のファイルで使う補助 (`SEEDS`、帯域の計測 `measure`、1 トラックの描画 `render_one`、`rms_db`、暗さ・奇抜さの指標 `mood`) |
 | `crates/compose/src/compose/tests/reports/*.rs` | `#[ignore]` の計測レポート。上の領域と同じ名前のファイル (`structure` / `melody` / `harmony` / `sound` / `mood` / `title` など) と、領域を持たないレポート (examples の選定用の `examples.rs`、`sameness.rs`・`character.rs` など) |
-| `crates/player/src/dj.rs`・`crates/core/src/render.rs`・`src/ui.rs` などの `mod tests` | DJ ミキサー・エンジン・レンダラ・音源・エフェクト・譜面・GUI のテスト (それぞれのファイルの末尾) |
+| `crates/player/src/dj.rs`・`crates/core/src/render.rs`・`apps/player/src/ui.rs` などの `mod tests` | DJ ミキサー・エンジン・レンダラ・音源・エフェクト・譜面・GUI のテスト (それぞれのファイルの末尾) |
 | `plugins-src/*/*/src/lib.rs` の `mod tests` | プラグインの単体 (SDK だけで動かす)。譜面から使うテストは `crates/core/src/render.rs` (`hardclip_plugin_from_score`・`fm4_plugin_from_score` など) |
 | `crates/core/src/plugins.rs` の `mod tests` | 保存先の `plugins/` のデータのプリセット・キット (`plugin_data_*`。不正な入力・フォルダの外・名前の衝突・譜面の往復) |
 | `tests/fixtures/` | テスト用の固定譜面 (下記) |
@@ -155,8 +156,8 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 
 - patch の rev を変えたり後から足したりしたときは `cargo update -p wgpu` を実行する。Cargo.lock に crates.io の wgpu (フォークより新しい版) が残っていると、patch は警告だけ出して黙って無視される
 - macOS からは `cargo check --target x86_64-pc-windows-msvc` が通ることまで確認している
-- 必ず `cargo run --release` / `cargo build --release` (デバッグビルドはとても遅い)。自分の機械だけで動かすなら、CPU の命令 (AVX2 など) を使わせると少し速くなることがある: PowerShell で `$env:RUSTFLAGS="-C target-cpu=native"; cargo build --release` (既定は SSE2 までの汎用の x86-64。作った exe は別の CPU では動かないことがある。効果は `bench` で比べる)
-- ツールチェーンは stable (`rust-toolchain.toml`)。nightly の rustc では AntiWebUI の `.gap(8.0)` などの書き方で `float_literal_f32_fallback` の警告が出るので、`src/ui.rs` の先頭で allow している (将来の nightly でエラーになる予定の lint)
+- 必ず `cargo run --release -p …` / `cargo build --release` (デバッグビルドはとても遅い)。自分の機械だけで動かすなら、CPU の命令 (AVX2 など) を使わせると少し速くなることがある: PowerShell で `$env:RUSTFLAGS="-C target-cpu=native"; cargo build --release` (既定は SSE2 までの汎用の x86-64。作った exe は別の CPU では動かないことがある。効果は `bench` で比べる)
+- ツールチェーンは stable (`rust-toolchain.toml`)。nightly の rustc では AntiWebUI の `.gap(8.0)` などの書き方で `float_literal_f32_fallback` の警告が出るので、`apps/player/src/ui.rs` の先頭で allow している (将来の nightly でエラーになる予定の lint)
 
 ## 依存の選定
 

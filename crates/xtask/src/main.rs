@@ -7,7 +7,7 @@
 //!   プラグイン (plugins-src/) や共有の部品 (crates/sdk・crates/dsp・crates/osc) を変えたら流してコミットする。
 //!   要るもの: rustup target add wasm32-unknown-unknown
 //! `cargo xtask plugins`: リポジトリの plugins/ を target/debug・target/release の実行ファイルの横に置く
-//!   (別のカレントディレクトリから target/release/infinity-bgm を起動しても組み込みが見つかるように)。
+//!   (別のカレントディレクトリから target/release/infinity-bgm(-cli) を起動しても組み込みが見つかるように)。
 //!   Unix ではリンク (作り直しても古くならない)、Windows では写し。wasm32 のツールは要らない
 //! `cargo xtask dist [DIR]`: `cargo build --release` して、配布物 (実行ファイル + 横の plugins/) を DIR (既定 target/dist) に作る
 //! `cargo xtask live [--interval 分] [--upstream REF] [-- アプリの引数...]`: 自動更新して動かし続ける監視 (`cargo live` の中身。live.rs)
@@ -142,12 +142,19 @@ fn copy_plugins(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// 配布物: DIR/infinity-bgm(.exe) と DIR/plugins/
+/// 配布物: DIR/infinity-bgm(.exe) (GUI)・DIR/infinity-bgm-cli(.exe) (CLI) と DIR/plugins/
 fn dist(dir: Option<PathBuf>) -> Result<(), String> {
     let root = root()?;
     let ok = cargo()
         .current_dir(&root)
-        .args(["build", "--release", "--bin", "infinity-bgm"])
+        .args([
+            "build",
+            "--release",
+            "-p",
+            "infinity-bgm",
+            "-p",
+            "infinity-bgm-cli",
+        ])
         .status()
         .map_err(io)?
         .success();
@@ -156,12 +163,14 @@ fn dist(dir: Option<PathBuf>) -> Result<(), String> {
     }
     let target = target(&root);
     let dir = dir.unwrap_or_else(|| target.join("dist"));
-    let exe = format!("infinity-bgm{}", std::env::consts::EXE_SUFFIX);
     if dir.join("plugins").exists() {
         std::fs::remove_dir_all(dir.join("plugins")).map_err(io)?;
     }
     std::fs::create_dir_all(&dir).map_err(io)?;
-    std::fs::copy(target.join("release").join(&exe), dir.join(&exe)).map_err(io)?;
+    for name in ["infinity-bgm", "infinity-bgm-cli"] {
+        let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+        std::fs::copy(target.join("release").join(&exe), dir.join(&exe)).map_err(io)?;
+    }
     copy_plugins(&root.join("plugins"), &dir.join("plugins"))?;
     println!("{}", dir.display());
     Ok(())

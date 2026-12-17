@@ -746,8 +746,8 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
 ### 8.3 保存済みの譜面・`examples/` の変換
 
 - 変換は、古い形の譜面を読み、8.1 と同じ「下ろす」処理で配線にする。**作曲の下ろしと変換は同じコード** (古い `Track`・`Master` の型は、作曲のまとまり `Draft` として残す。10.3 の N8)。
-- 道具は本体のコマンドにする (D17): `infinity-bgm convert old.yaml -o new.yaml` (複数のファイル・フォルダも)。保存先の譜面 (`--save-dir`) は利用者の手元にあり、リポジトリの xtask では届かないため。
-- 古い形を `render`・`play`・`--after` で読むと、「古い形の譜面です。`infinity-bgm convert …` で変換してください」というエラーにする。
+- 道具は本体のコマンドにする (D17): `infinity-bgm-cli convert old.yaml -o new.yaml` (複数のファイル・フォルダも)。保存先の譜面 (`--save-dir`) は利用者の手元にあり、リポジトリの xtask では届かないため。
+- 古い形を `render`・`play`・`--after` で読むと、「古い形の譜面です。`infinity-bgm-cli convert …` で変換してください」というエラーにする。
 - 再開 (`resume`) の状態は保存した譜面のパスを持つ (`ResumeState::score`)。古い形だと読めない。読めない時の今の動き (警告して新しい曲から始めるか) は**未確認**。
 - `examples/` (YAML 21 個) と `tests/fixtures/` (4 個) は道具で一度に変換してコミットする。テスト用の譜面は「変更しない前提」(docs/development.md) だが、
   決定 7 で形が変わるので、**PCM が変換の前と一致すること**を条件に変換する (9 章の段 3)。
@@ -814,7 +814,7 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
 
 #### 段 3: 変換の道具と、文書・examples の書き換え
 
-- 中身: `infinity-bgm convert` (D17。古い形の YAML → `Draft` → 下ろす)。古い形を読んだ時の案内のエラー。examples・fixtures を変換。ダイジェストをグループ単位に切り替える (9.3)。
+- 中身: `infinity-bgm-cli convert` (D17。古い形の YAML → `Draft` → 下ろす)。古い形を読んだ時の案内のエラー。examples・fixtures を変換。ダイジェストをグループ単位に切り替える (9.3)。
 - 触るファイル: `src/main.rs` (`convert`・古い形の検出)、`crates/core/src/draft.rs` (古い形の YAML の読み込み)、`examples/*.yaml` (21)、`tests/fixtures/*.yaml` (4)、
   `crates/compose/src/compose/tests/digest.rs` と `digest/*.txt`、`docs/score_format.md` (トラック・エフェクトチェーン・マスターの章を配線に)、`docs/cli.md`、`docs/development.md` (fixtures の説明)、README (書式の説明があれば)。
 - 合格の条件:
@@ -969,5 +969,5 @@ D7 (前打ちを遅れにする) を入れると、クラップのある曲は�
 
 #### N8 作曲のまとまり `Draft` の置き場
 
-- **a (推奨)**: `crates/core/src/draft.rs` (譜面の隣)。変換 (`infinity-bgm convert`) と作曲の下ろしが同じコードを使える。
+- **a (推奨)**: `crates/core/src/draft.rs` (譜面の隣)。変換 (`infinity-bgm-cli convert`) と作曲の下ろしが同じコードを使える。
 - b: `crates/compose-std` に置き、変換は main から compose-std を呼ぶ。core に古い形が残らないが、作曲のクレートの分け方 (docs/compose_split_plan.md) の「共通は小さく」に反する。

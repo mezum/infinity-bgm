@@ -2,14 +2,15 @@
 
 README から移した説明。入口は [README](../README.md)。
 
-Windows のリリースビルド (配布物の `infinity-bgm.exe`) は GUI のアプリとして作ってあり、ダブルクリックで起動してもコンソールの窓は出ない。ターミナルから CLI として使うときは、起動したターミナルに出力を出す。ただし GUI のアプリなので、シェルはコマンドの終了を待たずに次の入力を受け付ける (終わるまで待たせたいときは PowerShell の `Start-Process -Wait`、cmd の `start /wait` を使う)。デバッグビルドはコンソールのアプリのまま。
+CLI の実行ファイルは `infinity-bgm-cli` (Windows は `infinity-bgm-cli.exe`。ふつうのコンソールのアプリ)。GUI は別の実行ファイル `infinity-bgm` ([gui.md](gui.md))。
+`infinity-bgm` に CLI のコマンド (`play` など) を渡すと、`infinity-bgm-cli` を使うよう案内するエラーになる。
 
 ## 描画 (`render`)
 
 ```sh
-./target/release/infinity-bgm render examples/neon_highway.yaml -o out.wav            # 16bit
-./target/release/infinity-bgm render examples/neon_highway.yaml -o out.wav --bits 24  # 24bit
-./target/release/infinity-bgm render examples/neon_highway.yaml -o out.wav --render-threads 1  # 描画を 1 スレッドで (既定は下の --render-threads)
+./target/release/infinity-bgm-cli render examples/neon_highway.yaml -o out.wav            # 16bit
+./target/release/infinity-bgm-cli render examples/neon_highway.yaml -o out.wav --bits 24  # 24bit
+./target/release/infinity-bgm-cli render examples/neon_highway.yaml -o out.wav --render-threads 1  # 描画を 1 スレッドで (既定は下の --render-threads)
 ```
 
 `render` を実行すると、レンダリング時間、ピーク、RMS、NaN の有無、各セクションの開始時刻を表示する。
@@ -17,9 +18,9 @@ Windows のリリースビルド (配布物の `infinity-bgm.exe`) は GUI の�
 ## 作曲 (`generate`)
 
 ```sh
-./target/release/infinity-bgm generate --genre uplifting --seed 42 -o song.yaml   # 作曲して譜面を保存
-./target/release/infinity-bgm render song.yaml -o song.wav                     # 音にする
-./target/release/infinity-bgm generate -o song.yaml                            # ジャンルもシードもおまかせ
+./target/release/infinity-bgm-cli generate --genre uplifting --seed 42 -o song.yaml   # 作曲して譜面を保存
+./target/release/infinity-bgm-cli render song.yaml -o song.wav                     # 音にする
+./target/release/infinity-bgm-cli generate -o song.yaml                            # ジャンルもシードもおまかせ
 ```
 
 | オプション | 説明 |
@@ -57,11 +58,11 @@ Windows のリリースビルド (配布物の `infinity-bgm.exe`) は GUI の�
 ## play: ヘッドレスの無限再生
 
 ```sh
-./target/release/infinity-bgm play                                        # 作曲しながら無限再生
-./target/release/infinity-bgm play --genre uplifting,eurobeat --seed 42      # ジャンルを絞る / 曲順を再現する
-./target/release/infinity-bgm play examples/neon_highway.yaml examples/sunset_drive.yaml   # 譜面を巡回
-./target/release/infinity-bgm play --list-devices                       # 出力デバイス一覧 (* が既定)
-./target/release/infinity-bgm play a.yaml b.yaml --device "MacBook" --transition long_mix --volume 0.3
+./target/release/infinity-bgm-cli play                                        # 作曲しながら無限再生
+./target/release/infinity-bgm-cli play --genre uplifting,eurobeat --seed 42      # ジャンルを絞る / 曲順を再現する
+./target/release/infinity-bgm-cli play examples/neon_highway.yaml examples/sunset_drive.yaml   # 譜面を巡回
+./target/release/infinity-bgm-cli play --list-devices                       # 出力デバイス一覧 (* が既定)
+./target/release/infinity-bgm-cli play a.yaml b.yaml --device "MacBook" --transition long_mix --volume 0.3
 ```
 
 | オプション | 説明 |
@@ -89,9 +90,9 @@ Windows のリリースビルド (配布物の `infinity-bgm.exe`) は GUI の�
 ## mix: 2 曲を繋いで WAV に書き出す (検証用)
 
 ```sh
-./target/release/infinity-bgm mix examples/neon_highway.yaml examples/sunset_drive.yaml --transition all -o out.wav --excerpt 8
-./target/release/infinity-bgm mix examples/neon_highway.yaml examples/sunset_drive.yaml --transition roll --loop-bars 4 -o roll4.wav --excerpt 4
-./target/release/infinity-bgm mix examples/pair_a.yaml examples/pair_b.yaml --transition long_mix -o pair.wav --excerpt 8   # --after で合わせた組
+./target/release/infinity-bgm-cli mix examples/neon_highway.yaml examples/sunset_drive.yaml --transition all -o out.wav --excerpt 8
+./target/release/infinity-bgm-cli mix examples/neon_highway.yaml examples/sunset_drive.yaml --transition roll --loop-bars 4 -o roll4.wav --excerpt 4
+./target/release/infinity-bgm-cli mix examples/pair_a.yaml examples/pair_b.yaml --transition long_mix -o pair.wav --excerpt 8   # --after で合わせた組
 ```
 
 A の頭から B のミックスアウト位置までを書き出す。`--excerpt 秒` を付けると、トランジションの前後その秒数だけにする。`--transition all` は全種類を `out_<種類>.wav` に書き出す。`--loop-bars 1|2|4` は roll のループ長を固定する (取れない位置なら自動)。`--stretch auto|off|倍率` は伸縮 (既定 auto。A の頭から B を積むので、A は曲全体を使って歩み寄りの倍率まで寄せる)。倍率 (0.95〜1.05) を書くと再生中の曲を常にその倍率で鳴らす (検証用)。各トランジションについて、開始・B の入り・終了の時刻、ピーク、NaN の数、トランジション前後 1 秒の最長無音とクリック指標 (サンプル間の段差 ÷ 周囲の平均段差。元の曲の値と比べる)、拍位置のずれ (下記) を表示する。
@@ -101,12 +102,12 @@ A の頭から B のミックスアウト位置までを書き出す。`--excerp
 ## 速さの計測 (`bench`)
 
 ```sh
-cargo run --release -- bench                        # 5 曲 (ジャンルを登録順に巡回) 作曲 → レンダリング + 無音での fx の負荷
-cargo run --release -- bench --songs 10 --no-fx     # 10 曲。fx の表は省く
-cargo run --release -- bench --genre j-core --seed 3 # ジャンルとシードを指定 (--genre はカンマ区切り)
-cargo run --release -- bench --priority normal      # ワーカーの優先度を「標準」にして測る (既定は再生時と同じ low)
-cargo run --release -- bench --no-ftz               # 非正規化数の対策 (FTZ/DAZ) を外して比べる (x86-64 のみ意味がある)
-cargo run --release -- bench --render-threads 1     # 描画を 1 スレッドで測る (既定は再生と同じ --render-threads の既定)
+cargo run --release -p infinity-bgm-cli -- bench                        # 5 曲 (ジャンルを登録順に巡回) 作曲 → レンダリング + 無音での fx の負荷
+cargo run --release -p infinity-bgm-cli -- bench --songs 10 --no-fx     # 10 曲。fx の表は省く
+cargo run --release -p infinity-bgm-cli -- bench --genre j-core --seed 3 # ジャンルとシードを指定 (--genre はカンマ区切り)
+cargo run --release -p infinity-bgm-cli -- bench --priority normal      # ワーカーの優先度を「標準」にして測る (既定は再生時と同じ low)
+cargo run --release -p infinity-bgm-cli -- bench --no-ftz               # 非正規化数の対策 (FTZ/DAZ) を外して比べる (x86-64 のみ意味がある)
+cargo run --release -p infinity-bgm-cli -- bench --render-threads 1     # 描画を 1 スレッドで測る (既定は再生と同じ --render-threads の既定)
 ```
 
 CPU 名・論理コア数・ビルドの種類 (debug なら警告)・SIMD・FTZ/DAZ の有無・優先度と、曲ごとの長さ / レンダリング時間 / 実時間比 (曲の長さ ÷ レンダリング時間)、合計と「3 分の曲あたりの秒数」を出す。間引きなしの全速で、再生中のワーカーと同じ優先度・同じ描画のスレッド数 (`--render-threads`) で測る。配信 (OBS + ゲーム) を動かしたまま実行すると、配信中にどれだけ余裕があるかが分かる。再生中のワーカーは「次の曲が必要になる約 15 秒前」に間に合うよう CPU 割合を下げて (下限 15%) 作るので、実時間比が 1 を大きく超えていれば (例: 3 分の曲を 30 秒以内) 間に合う。

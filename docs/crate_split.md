@@ -7,6 +7,8 @@
 2026-12-14 に `crates/wasm-builtin` (組み込みの WASM の元。ネイティブではビルドしない) を lib 1 つから bin 21 個 (`src/bin/{名前}.rs`、1 プラグイン 1 ファイル) に変えた
 (docs/plugins.md 4.1.34)。`ibgm-fx` のモジュールはそのために `pub`。
 2026-12-14 にプラグインの元のソースを 1 プラグイン 1 クレートにして `plugins-src/` へ移し、`ibgm-fx`・`ibgm-synth`・`wasm-builtin` を消した (7 章、docs/plugins.md 4.1.35)。
+2026-12-18 にルートのアプリを 2 つに分けた: GUI は `apps/player` (パッケージ・実行ファイル `infinity-bgm`)、CLI は `apps/generator` (`infinity-bgm-cli`)。
+ルートは仮想のワークスペース (`[package]` なし、`src/` なし)。起動時の共通の処理 (プラグインの読み込み・`DEBUG_BUILD_WARNING`) は `ibgm-player` の `startup`。以下の「ルートのパッケージ」の記述はその前のもの。
 調べた日: 2026-12-11、cargo 1.100.1。行数は 2026-12-11 の main (ff29f12) 時点。
 
 ## 1. 現状
