@@ -7,8 +7,8 @@ use super::super::sound::*;
 use super::sound::inst_key;
 use crate::compose::*;
 use crate::fx::FxSpec;
-use crate::score::{Follow, Instrument, Placement, Pos, Score};
-use crate::synth::ModDst;
+use crate::score::{Follow, Instrument, Placement, Pos, Score, Track};
+use crate::synth::{ModDst, ModSrc};
 use std::collections::BTreeSet;
 
 /// 3 系統の代表 (hardstyle 系は euphoric と rawstyle。単独の hardstyle のジャンルは無い。旧 hardstyle は euphoric)
@@ -396,10 +396,33 @@ fn inharmonic(pcm: &[f32], grid: f64, cents: f64) -> (f64, f64) {
 }
 
 /// 曲のトラック `name` で A3 から `octave` 上の単音を鳴らした非調波成分 (トラックが無い・ドラムなら None)
-/// 音程を動かす変調 (ビブラート・発音の頭の音程の落とし) とノイズの混ぜ込みは外す (揺れと息を折り返しに数えないため)
+/// 音程を動かす変調 (ビブラート・発音の頭の音程の落とし) とノイズの混ぜ込みは外す (揺れと息を折り返しに数えないため)。
+/// 時間で動くもの (空間系・揺れ系のエフェクト、LFO・ステップ型 LFO の変調) も外す ([`steady`]。docs/sound_baseline.md「発振器の折り返し」)
 fn alias_of(s: &Score, name: &str, octave: i32) -> Option<(f64, f64)> {
+    alias_with(s, name, octave, steady)
+}
+
+/// 単音の間に時間で動いて倍音の格子の外に側帯波や残響を出すもの (折り返しではない) を外す: リバーブ・ディレイ・
+/// コーラスなどの揺れ系のエフェクトと、LFO・ステップ型 LFO の変調、フィルタの LFO
+fn steady(t: &mut Track) {
+    t.fx.retain(|f| {
+        !matches!(
+            f.name(),
+            "reverb" | "delay" | "chorus" | "phaser" | "flanger" | "autopan" | "tremolo"
+        )
+    });
+    if let Instrument::Synth(p) = &mut t.inst {
+        p.mods
+            .retain(|m| !matches!(m.src, ModSrc::Lfo1 | ModSrc::Lfo2 | ModSrc::Step));
+        p.filter.lfo_depth = 0.0;
+    }
+}
+
+/// [`alias_of`] の前に、トラックを `edit` で書き換える (段を外して測る `alias_stages` 用)
+fn alias_with(s: &Score, name: &str, octave: i32, edit: impl Fn(&mut Track)) -> Option<(f64, f64)> {
     let mut x = s.clone();
     let t = x.tracks.iter_mut().find(|t| t.name == name)?;
+    edit(t);
     // 格子を f0/2 にする音: サブ、オクターブ上以外の osc2 (1 オクターブ下・5 度上は f0/2 の整数倍に乗る)
     let (cents, half) = match &mut t.inst {
         Instrument::Synth(p) => {
@@ -671,6 +694,206 @@ fn sound_baseline() {
             bv.len(),
             inner as f64 / VARIETY_SEEDS as f64
         );
+    }
+}
+
+/// 折り返しの切り分け: eurobeat・uplifting の `lead` の単音 (A5・A6) を、段を足しながら測る (非調波の最大 dB)。
+/// サイン (計器の床) → 発振器 1 本 → ユニゾン → osc2・サブ → フィルタと変調 → エフェクト (= 3.3 の値)、時間で動くものを
+/// 外さない前の計器の値。各段をシンセの `oversample` の前後で。docs/sound_baseline.md「発振器の折り返し」
+#[test]
+#[ignore]
+fn alias_stages() {
+    use crate::synth::{FilterMode, Wave};
+    type Edit = fn(&mut Track);
+    fn bare(t: &mut Track, keep: u32) {
+        t.fx.clear();
+        if let Instrument::Synth(p) = &mut t.inst {
+            if keep < 4 {
+                p.filter.mode = FilterMode::Off;
+                p.mods.clear();
+            }
+            if keep < 3 {
+                (p.osc2_level, p.sub) = (0.0, 0.0);
+            }
+            if keep < 2 {
+                p.unison = 1;
+            }
+            if keep < 1 {
+                p.osc = Wave::Sine;
+            }
+        }
+    }
+    let stages: [(&str, Edit); 7] = [
+        ("サイン", |t| bare(t, 0)),
+        ("発振器", |t| bare(t, 1)),
+        ("+ユニゾン", |t| bare(t, 2)),
+        ("+osc2・サブ", |t| bare(t, 3)),
+        ("+フィルタ・変調", |t| {
+            bare(t, 4);
+            steady(t);
+        }),
+        ("+エフェクト (= 3.3 の値)", steady),
+        ("時間で動くものも込み (前の計器)", |_| {}),
+    ];
+    let genres = [Genre::Eurobeat, Genre::Uplifting];
+    let jobs: Vec<(Genre, u64)> = genres
+        .into_iter()
+        .flat_map(|g| SEEDS.map(|x| (g, x)))
+        .collect();
+    let rows: Vec<String> = std::thread::scope(|sc| {
+        let h: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                crate::test_jobs::spawn(sc, move || {
+                    let s = generate(g, seed, &Options::default());
+                    let inst = s
+                        .tracks
+                        .iter()
+                        .find(|t| t.name == "lead")
+                        .map_or("-".into(), |t| inst_key(&t.inst));
+                    let mut row = format!("| {} | {seed} | {inst} |", g.id());
+                    // 各段を、シンセの oversample を外して / 付けて
+                    for (_, e) in &stages {
+                        for oct in [2, 3] {
+                            let v = [false, true].map(|on| {
+                                alias_with(&s, "lead", oct, |t| {
+                                    e(t);
+                                    if let Instrument::Synth(p) = &mut t.inst {
+                                        p.oversample = on;
+                                    }
+                                })
+                                .map_or("-".into(), |(_, m)| format!("{m:.1}"))
+                            });
+                            row += &format!(" {} / {} |", v[0], v[1]);
+                        }
+                    }
+                    row
+                })
+            })
+            .collect();
+        h.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    print!("\n| genre | seed | リード |");
+    for (n, _) in &stages {
+        print!(" {n} A5 (前 / 4 倍) | A6 |");
+    }
+    println!("\n|---|---|---|{}", "---|".repeat(2 * stages.len()));
+    for r in rows {
+        println!("{r}");
+    }
+}
+
+/// 折り返しの切り分け (エフェクト): `lead` の単音 (シンセの `oversample` あり) で、チェーンから 1 段ずつ抜いたときの
+/// 非調波の最大 (A5 / A6)
+#[test]
+#[ignore]
+fn alias_fx() {
+    let jobs: Vec<(Genre, u64)> = [Genre::Eurobeat, Genre::Uplifting]
+        .into_iter()
+        .flat_map(|g| SEEDS.map(|x| (g, x)))
+        .collect();
+    let rows: Vec<String> = std::thread::scope(|sc| {
+        let h: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                crate::test_jobs::spawn(sc, move || {
+                    let s = generate(g, seed, &Options::default());
+                    let t = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+                    let a = |e: &dyn Fn(&mut Track)| {
+                        let e = |t: &mut Track| {
+                            if let Instrument::Synth(p) = &mut t.inst {
+                                p.oversample = true;
+                            }
+                            e(t);
+                        };
+                        let v: Vec<String> = [2, 3]
+                            .map(|o| {
+                                alias_with(&s, "lead", o, e)
+                                    .map_or("-".into(), |x| format!("{:.1}", x.1))
+                            })
+                            .into();
+                        v.join(" / ")
+                    };
+                    let mut row = format!("| {} | {seed} | full {} |", g.id(), a(&|_| {}));
+                    for (i, f) in t.fx.iter().enumerate() {
+                        row += &format!(
+                            " -{} {} |",
+                            f.name(),
+                            a(&|t: &mut Track| {
+                                t.fx.remove(i);
+                            })
+                        );
+                    }
+                    row
+                })
+            })
+            .collect();
+        h.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for r in rows {
+        println!("{r}");
+    }
+}
+
+/// 歪みの 4 倍の棚卸し: eurobeat・uplifting の、`drive` のあるトラックごとに、歪みの `oversample` を付けた / 外した単音
+/// (A4・A5) の非調波の最大 (dB)。ドラムは単音を鳴らせないので名前だけ
+#[test]
+#[ignore]
+fn drive_os_inventory() {
+    let jobs: Vec<(Genre, u64)> = [Genre::Eurobeat, Genre::Uplifting]
+        .into_iter()
+        .flat_map(|g| SEEDS.map(|x| (g, x)))
+        .collect();
+    let rows: Vec<Vec<String>> = std::thread::scope(|sc| {
+        let h: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                crate::test_jobs::spawn(sc, move || {
+                    let s = generate(g, seed, &Options::default());
+                    let mut rows = vec![];
+                    for t in &s.tracks {
+                        let Some(amount) = t.fx.iter().find_map(|f| match f {
+                            FxSpec::Drive(d) => Some(d.amount),
+                            _ => None,
+                        }) else {
+                            continue;
+                        };
+                        let set = |on: bool| {
+                            move |t: &mut Track| {
+                                steady(t);
+                                for f in &mut t.fx {
+                                    if let FxSpec::Drive(d) = f {
+                                        d.oversample = on;
+                                    }
+                                }
+                            }
+                        };
+                        let v: Vec<String> = [(true, 1), (true, 2), (false, 1), (false, 2)]
+                            .iter()
+                            .map(|&(on, o)| {
+                                alias_with(&s, &t.name, o, set(on))
+                                    .map_or("-".into(), |x| format!("{:.1}", x.1))
+                            })
+                            .collect();
+                        rows.push(format!(
+                            "| {} | {seed} | {} | {} | {amount:.2} | {} |",
+                            g.id(),
+                            t.name,
+                            inst_key(&t.inst),
+                            v.join(" | ")
+                        ));
+                    }
+                    rows
+                })
+            })
+            .collect();
+        h.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!(
+        "| genre | seed | トラック | 音源 | amount | 4 倍 A4 | 4 倍 A5 | 外す A4 | 外す A5 |\n|---|---|---|---|---|---|---|---|---|"
+    );
+    for r in rows.iter().flatten() {
+        println!("{r}");
     }
 }
 

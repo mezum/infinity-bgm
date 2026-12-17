@@ -435,12 +435,9 @@ fn finish(s: &mut Score, _: &Plan) {
     if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "sub") {
         t.volume *= SUB_GAIN;
     }
-    // 歪みはすべて 4 倍で (折り返しを減らす)、マスターは先読み (トゥルーピーク) のリミッタ (15 章)
-    for f in s.tracks.iter_mut().flat_map(|t| t.fx.iter_mut()) {
-        if let FxSpec::Drive(x) = f {
-            x.oversample = true;
-        }
-    }
+    // 主旋律のまとまりのシンセは内側 4 倍で回し (発振器の折り返しを減らす)、マスターは先読み (トゥルーピーク) のリミッタ
+    // (15 章)。歪みの 4 倍は付けても外しても折り返しが変わらなかったので付けない (docs/sound_baseline.md「発振器の折り返し」)
+    crate::compose::sound::oversample_leads(s);
     s.master.lookahead = true;
 }
 

@@ -726,11 +726,13 @@ fn bass_slide() -> Instrument {
 }
 
 /// 譜面にした後 (`Hooks::finish`): サビ・リフの 4 小節ごとのオケヒの合いの手のうち、主旋律・リフと半音でぶつかるものを
-/// 外す。歪みは全部 4 倍のオーバーサンプリングにし (折り返しを減らす)、マスターは先読みのリミッタにする (トゥルーピークを
-/// 天井 −1 dBTP の下に。どちらの遅れも描画で揃える)。マスターの高域を少し持ち上げる
+/// 外す。主旋律のまとまりのシンセは内側 4 倍で回し (発振器の折り返しを減らす)、歪みの 4 倍は空気の層 (`lead_air`) だけに
+/// 残す (ほかの段は付けても外しても折り返しが変わらなかった。docs/sound_baseline.md「発振器の折り返し」)。マスターは先読みのリミッタにする
+/// (トゥルーピークを天井 −1 dBTP の下に。どの遅れも描画で揃える)。マスターの高域を少し持ち上げる
 fn finish(s: &mut Score, _: &Plan) {
     crate::compose::transition::drop_orch_call_rubs(s);
-    for t in &mut s.tracks {
+    crate::compose::sound::oversample_leads(s);
+    for t in s.tracks.iter_mut().filter(|t| t.name == "lead_air") {
         for f in &mut t.fx {
             if let FxSpec::Drive(d) = f {
                 d.oversample = true;

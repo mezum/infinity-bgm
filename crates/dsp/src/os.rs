@@ -12,6 +12,8 @@ const TAPS: usize = 257;
 const PHASE: usize = TAPS / 4 + 1;
 /// [`Up4`] の遅れ (元のレートのサンプル数)
 pub const UP4_DELAY: usize = (TAPS - 1) / 8;
+/// [`Down4`] の遅れ (元のレートのサンプル数。4 倍のレートで作った音を落とすだけのとき)
+pub const DOWN4_DELAY: usize = (TAPS - 1) / 8;
 /// [`Os4`] の往復の遅れ (元のレートのサンプル数)
 pub const OS4_DELAY: usize = (TAPS - 1) / 4;
 

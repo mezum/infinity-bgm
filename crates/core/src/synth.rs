@@ -498,7 +498,10 @@ patch_struct!(
         /// モジュレーション割り当て
         mods: Vec<ModRoute> = vec![],
         /// ステップ型 LFO (`mods` の `src: step` で使う)
-        step: StepParams = StepParams::default()
+        step: StepParams = StepParams::default(),
+        /// 声 (発振器・フィルタ・音量) を内側で 4 倍のレートで回して落とす (発振器の折り返しを減らす。出力は
+        /// `DOWN4_DELAY` = 32 サンプル遅れ、描画が揃える)
+        oversample: bool = false
     }
 );
 
@@ -2965,6 +2968,7 @@ pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
             "pw_steps" => Value::Int(p.pw_steps.into()),
             "osc_bits" => Value::Int(p.osc_bits.into()),
             "env_bits" => Value::Int(p.env_bits.into()),
+            "oversample" => Value::Bool(p.oversample),
             "unison" => Value::Int(p.unison.into()),
             "voices" => Value::Int(p.voices.into()),
             "arp" => text(
