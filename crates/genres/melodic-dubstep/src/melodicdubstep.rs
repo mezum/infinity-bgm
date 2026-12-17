@@ -16,6 +16,7 @@ use super::{
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{AIR_PAD_GAIN, BELL_KEYS_GAIN, drum, duck, fx, sidechain};
+use crate::compose::transition::{Fx, SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -314,6 +315,7 @@ pub const DEF: GenreDef = GenreDef {
         ..super::BackingDef::DEFAULT
     }),
     peak_tension: 1.0,
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -1567,3 +1569,16 @@ const DUB_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
     (crate::compose::melody::Motion::Tension, 0.2),
     (crate::compose::melody::Motion::Common, 0.25),
 ];
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章): FX なしの境界が入れる前から 30% を下回るので
+/// 空いている境界には足さず (`at` は空)、既存の短いリバースシンバルの置き換え (`swap`) とリバーブのスローだけ。型の表は控えめの土台
+/// からリバースキックを除く (低域が足されて曲ごとの音量のばらつきが `melodicdubstep_loudness` の 1.5 dB を超えた)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[],
+    up: &[
+        (Fx::RiserShort, 1.5),
+        (Fx::RevClap, 1.0),
+        (Fx::RevCrash, 0.5),
+    ],
+    ..SPACE_CALM
+};

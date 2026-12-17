@@ -20,6 +20,7 @@ use crate::compose::sound::{
     POLY_PAD_GAIN, POLY_STAB_GAIN, SAW_BASS_GAIN, SQUARE_LEAD_GAIN, drum, duck, fx, move_secs,
     sidechain, vibrato,
 };
+use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
@@ -361,6 +362,7 @@ const SONG: GenreDef = GenreDef {
         ..super::BackingDef::DEFAULT
     }),
     peak_tension: 1.0,
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -1111,3 +1113,10 @@ const RIFF_ACCENT: &[(&str, &str, u32)] = &[
         1,
     ),
 ];
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章)。型の表は控えめの土台 (`SPACE_CALM`)。
+/// 入れる前から FX なしの境界が 33% と範囲 (30〜40%) の下の方なので、足すのはアウトロの頭だけ
+const SPACE: SpaceDef = SpaceDef {
+    at: &[(Part::Outro, 0.1)],
+    ..SPACE_CALM
+};

@@ -18,6 +18,7 @@ use super::{
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::parts::future_bass::{four_floor_part, half_time, hat_rolls_from};
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
+use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
@@ -285,6 +286,7 @@ pub const DEF: GenreDef = GenreDef {
     },
     // キメ・頂点に 7 度・9 度 (明るい和声の決め手)
     peak_tension: 1.0,
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -1475,3 +1477,10 @@ const PATTERNS: &[(&str, &str)] = &[
     ("fb_push", "[1 3 5 7 9]:4. [1 3 5 7 9]:8 [1 3 5 7 9]:2"),
     ("fb_push7", "[1 3 5 7]:4. [1 3 5 7]:8 [1 3 5 7]:2"),
 ];
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章): FX なしの境界が入れる前から 30% を下回るので
+/// 空いている境界には足さず (`at` は空)、既存の短いリバースシンバルの置き換え (`swap`) とリバーブのスローだけ。型の表は控えめの土台
+const SPACE: SpaceDef = SpaceDef {
+    at: &[],
+    ..SPACE_CALM
+};

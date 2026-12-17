@@ -11,6 +11,7 @@ use crate::compose::Rng;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
 use crate::compose::sound::{copy_notes, echo, fx, hp, sidechain, swap, track_preset};
+use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::fx::FxSpec;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
@@ -325,6 +326,7 @@ pub const DEF: GenreDef = GenreDef {
         ..super::BackingDef::DEFAULT
     }),
     peak_tension: 0.5,
+    space: Some(&SPACE),
     ..GenreDef::DEFAULT
 };
 
@@ -693,4 +695,11 @@ pub static HOUSE: Style = Style {
         (melody::Motion::Guide, 0.1),
     ],
     motion: melody::Motion::Chord,
+};
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章): FX なしの境界が入れる前から 30% を下回るので
+/// 空いている境界には足さず (`at` は空)、既存の短いリバースシンバルの置き換え (`swap`) とリバーブのスローだけ。型の表は控えめの土台
+const SPACE: SpaceDef = SpaceDef {
+    at: &[],
+    ..SPACE_CALM
 };

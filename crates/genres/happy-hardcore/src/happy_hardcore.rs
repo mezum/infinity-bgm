@@ -15,6 +15,7 @@
 
 use super::{Genre, GenreDef, GenreId, Hooks};
 use crate::compose::parts::happy_hardcore::{BASE, breakbeat, rave_accents};
+use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::score::Scale;
 
@@ -38,6 +39,7 @@ pub const DEF: GenreDef = GenreDef {
         rework: Some(rework),
         ..BASE.hooks
     },
+    space: Some(&SPACE),
     ..BASE
 };
 
@@ -55,3 +57,15 @@ fn rework(b: &mut Builder, p: &Plan) {
     }
     rave_accents(b, p);
 }
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章)。型の表は多めの土台 (`SPACE_BUSY`)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[
+        (Part::Intro, 0.3),
+        (Part::Verse, 0.3),
+        (Part::Outro, 0.3),
+        (Part::Build, 0.3),
+        (Part::Break, 0.3),
+    ],
+    ..SPACE_BUSY
+};

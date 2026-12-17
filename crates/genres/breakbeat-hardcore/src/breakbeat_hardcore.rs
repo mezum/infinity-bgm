@@ -13,6 +13,7 @@
 use super::{Genre, GenreDef, GenreId, Hooks};
 use crate::compose::parts::happy_hardcore as hh;
 use crate::compose::sound::{adsr, fx};
+use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::{Instrument, Scale};
@@ -58,6 +59,7 @@ pub const DEF: GenreDef = GenreDef {
         drop: Some(hh::drop),
         ..hh::BASE.hooks
     },
+    space: Some(&SPACE),
     ..hh::BASE
 };
 
@@ -181,3 +183,15 @@ fn set_volume(b: &mut Builder, name: &str, v: f32) {
         t.volume = v;
     }
 }
+
+/// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章)。型の表は多めの土台 (`SPACE_BUSY`)
+const SPACE: SpaceDef = SpaceDef {
+    at: &[
+        (Part::Intro, 0.3),
+        (Part::Verse, 0.3),
+        (Part::Outro, 0.3),
+        (Part::Build, 0.3),
+        (Part::Break, 0.3),
+    ],
+    ..SPACE_BUSY
+};

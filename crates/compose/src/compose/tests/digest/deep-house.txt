@@ -10,7 +10,7 @@ downlift 1d6e0add9e4d56a9
 hat 251756c7a1e7e797
 impact 65b570b15ab817cb
 kick 3c1de2538e3700dd
-lead 4e0e1158388018a1
+lead f99f4c9f03aba2cc
 lead2 286b2d85091bb66b
 lead_alt cc30a1ad9e8385ee
 lead_click ed9feadc9d0d5220
@@ -21,9 +21,10 @@ ohat 0f1e481a9c923628
 pad f21f818fb12dfa26
 pad2 fe476a3720b2b74e
 perc 0e4deefbc8d4f77e
-rev_clap a501c2358bebc912
-rev_crash 9aa2742baa37b873
-rev_kick 6d944b3e6baccdfe
+rev_clap 747209f6ce99f0a6
+rev_crash 7f0f524fa0df729e
+rev_kick 6de925bd17b8caa1
 riser b745d06a3867d6eb
+riser_short af53d304444677e1
 shaker 160e51da2d8a6e21
 snare 5c2b6eee0175e54c
