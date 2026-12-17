@@ -731,6 +731,7 @@ fn bass_slide() -> Instrument {
 /// (トゥルーピークを天井 −1 dBTP の下に。どの遅れも描画で揃える)
 fn finish(s: &mut Score, _: &Plan) {
     crate::compose::transition::drop_orch_call_rubs(s);
+    orch_layers(s);
     crate::compose::sound::oversample_leads(s);
     for t in s.tracks.iter_mut().filter(|t| t.name == "lead_air") {
         for f in &mut t.fx {
@@ -740,6 +741,153 @@ fn finish(s: &mut Score, _: &Plan) {
         }
     }
     s.master.lookahead = true;
+}
+
+/// 和音の何番目の音か・度数 → 残すか
+type Keep = fn(usize, i32) -> bool;
+
+/// オケヒの層 (docs/genres/eurobeat.md 7 章)。`orch` (金管の芯) の打をそのまま写し、和音から
+/// 層ごとに残す音を選ぶ (`Keep`)。打楽器の層だけ orch のチェーンの EQ を替える
+const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
+    // 低音 (チューバ・トロンボーン・チェロ・コントラバス): 根音・5 度・8 度だけを 1 オクターブ下に (根音の 2 オクターブ下まで。
+    // 低い所は 3 度を抜いて濁らせない)。鋸波を頭で開くブラス
+    (
+        lead_layers::Layer {
+            track: "orch_low",
+            oct: -1,
+            db: -4.0,
+            gain: 1.0,
+            inst: orch_low,
+            later: false,
+        },
+        |_, d| matches!(d, 1 | 5 | 8),
+    ),
+    // 弦 (バイオリン): 和音を 1 オクターブ上に、広くデチューンした鋸波で左右に広げる
+    (
+        lead_layers::Layer {
+            track: "orch_str",
+            oct: 1,
+            db: -5.0,
+            gain: 1.0,
+            inst: orch_str,
+            later: false,
+        },
+        |_, _| true,
+    ),
+    // 木管 (フルート・オーボエ・ピッコロ): 上の 2 音 (8 度・10 度) だけを 1 オクターブ上に、細いパルスで
+    (
+        lead_layers::Layer {
+            track: "orch_ww",
+            oct: 1,
+            db: -6.0,
+            gain: 1.0,
+            inst: orch_ww,
+            later: false,
+        },
+        |_, d| d >= 8,
+    ),
+    // 打楽器: ティンパニ (最低音 = 根音の 1 オクターブ下のサイン、頭が高く落ちる) + シンバル・大太鼓の一撃 (ノイズ)
+    (
+        lead_layers::Layer {
+            track: "orch_perc",
+            oct: 0,
+            db: 3.0,
+            gain: 1.0,
+            inst: orch_perc,
+            later: false,
+        },
+        |i, _| i == 0,
+    ),
+];
+
+fn orch_low() -> Instrument {
+    synth(Some(Preset::EuroBrass), |s| {
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.002, 0.25, 0.0, 0.1);
+        let f = &mut s.filter;
+        (f.cutoff, f.env, f.attack, f.decay, f.sustain) = (500.0, 2.5, 0.01, 0.15, 0.0);
+    })
+}
+
+fn orch_str() -> Instrument {
+    synth(Some(Preset::StringStac), |s| {
+        (s.unison, s.detune, s.spread, s.decay) = (6, 0.16, 1.0, 0.3);
+    })
+}
+
+fn orch_ww() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.duty, s.noise, s.noise_decay) = (Wave::Pulse, 0.15, 0.06, 0.05);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.003, 0.25, 0.0, 0.08);
+        (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Lp, 4000.0, 0.1);
+    })
+}
+
+fn orch_perc() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.noise, s.noise_decay) = (Wave::Sine, 1.0, 0.08);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (2, 0.001, 0.25, 0.0, 0.1);
+        s.env2 = crate::synth::EnvParams {
+            attack: 0.001,
+            decay: 0.08,
+            sustain: 0.0,
+            release: 0.05,
+        };
+        s.mods.push(crate::synth::ModRoute {
+            src: crate::synth::ModSrc::Env2,
+            dst: crate::synth::ModDst::Pitch,
+            depth: 3.0,
+        });
+    })
+}
+
+/// `orch` の打を層のトラックに写す (譜面にした後。半音のぶつかりを抜いた後の和音から選ぶ)
+fn orch_layers(s: &mut Score) {
+    use crate::score::{Pitch, Token};
+    let Some(orch) = s.tracks.iter().find(|t| t.name == "orch").cloned() else {
+        return;
+    };
+    for (l, keep) in &ORCH_LAYERS {
+        let mut t = lead_layers::layer_track(&orch, l, orch.volume);
+        if l.track == "orch_perc" {
+            for f in &mut t.fx {
+                if let FxSpec::Eq(e) = f {
+                    (e.hp, e.mid2, e.lp) = (50.0, 0.0, 12_000.0);
+                }
+            }
+        }
+        // ギャップの入力・チェーンのオートメーションは同じチェーンなので写す (音源のパラメータは音源が違うので写さない)
+        t.clips.extend(
+            orch.clips
+                .iter()
+                .filter(|p| {
+                    p.param
+                        .as_deref()
+                        .is_some_and(|x| x == "input" || x.starts_with("fx."))
+                })
+                .cloned(),
+        );
+        for mut pl in orch.clips.iter().filter(|p| p.param.is_none()).cloned() {
+            let name = format!("{}_{}", pl.clip, l.track);
+            let mut c = s.clips[&pl.clip].clone();
+            for tok in c.notes.iter_mut().flat_map(|q| q.0.iter_mut()) {
+                if let Token::Note { pitches, dur, .. } = tok {
+                    let mut i = 0;
+                    pitches.retain(|p| {
+                        i += 1;
+                        matches!(p, Pitch::Degree { deg, .. } if keep(i - 1, *deg))
+                    });
+                    if pitches.is_empty() {
+                        let dur = *dur;
+                        *tok = Token::Rest { dur };
+                    }
+                }
+            }
+            s.clips.insert(name.clone(), c);
+            (pl.clip, pl.octave) = (name, pl.octave + l.oct);
+            t.clips.push(pl);
+        }
+        s.tracks.push(t);
+    }
 }
 
 /// 合いの手の音 (`Hooks::orch`)

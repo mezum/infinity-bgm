@@ -1534,6 +1534,103 @@ fn bell_rows(g: Genre, seed: u64, names: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// ユーロビートのオーケストラヒットを曲の中で測る (docs/genres/eurobeat.md 7 章): 曲の最初のドロップ頭の
+/// 1 発 (`fx_orch_hit`) の小節を、orch の層 (`orch` と `orch_*`) だけ / それ以外だけでマスター無しに描画し、層の 1 発の帯域
+/// (<200 / 200–500 / 500–2k / 2k–8k / >8k、dB)・頭 (発音から 30 ms) と胴 (30〜300 ms) の差・-20 dB までの時間・幅 (Side / Mid)
+/// と、頭 250 ms のそれ以外のトラックとの差 (全体 / <200 / 200–500) を出す。
+/// `cargo test --release -p ibgm-compose -- --ignored euro_orch_song_report --nocapture`
+#[test]
+#[ignore]
+fn euro_orch_song_report() {
+    println!(
+        "| seed | 層 | <200 | 200–500 | 500–2k | 2k–8k | >8k | 頭−胴 dB | -20 dB ms | S/M dB | 対その他 | 対その他 <200 | 対その他 200–500 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let is_orch = |n: &str| n == "orch" || n.starts_with("orch_");
+    for seed in SEEDS {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let Some(bar) = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "orch")
+            .flat_map(|t| &t.clips)
+            .find(|p| p.clip == "fx_orch_hit")
+            .map(|p| p.at.bar)
+        else {
+            continue;
+        };
+        let part = |orch: bool| {
+            let mut x = s.clone();
+            x.tracks.retain(|t| is_orch(&t.name) == orch);
+            if orch {
+                for t in &mut x.tracks {
+                    t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+                }
+            }
+            x.master.fx.clear();
+            x.master.clips.clear();
+            x.master.volume = 0.25;
+            let pcm = crate::render(&x).unwrap().pcm;
+            let st = ((bar - 1) as f64 * 4.0 * 60.0 / s.tempo[0].bpm * 48_000.0) as usize * 2;
+            pcm[st.min(pcm.len())..(st + 96_000).min(pcm.len())].to_vec()
+        };
+        let (o, r) = (part(true), part(false));
+        let mono = |p: &[f32]| -> Vec<f32> { p.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect() };
+        let e = |x: &[f32]| {
+            x.iter()
+                .map(|v| (*v as f64).powi(2))
+                .sum::<f64>()
+                .max(1e-12)
+        };
+        let db = |a: f64, b: f64| 10.0 * (a / b).log10();
+        let om = mono(&o);
+        let tot = e(&om);
+        let below: Vec<f64> = [200.0, 500.0, 2000.0, 8000.0]
+            .iter()
+            .map(|&f| e(&lowpass(&om, f)))
+            .collect();
+        let bands = [
+            db(below[0], tot),
+            db(below[1] - below[0], tot),
+            db(below[2] - below[1], tot),
+            db(below[3] - below[2], tot),
+            db(tot - below[3], tot),
+        ];
+        let on = om.iter().position(|v| v.abs() > 1e-4).unwrap_or(0);
+        let ms = |a: usize, b: usize| {
+            e(&om[(on + a * 48).min(om.len())..(on + b * 48).min(om.len())]) / (b - a) as f64
+        };
+        let h = hit_feats(&o);
+        let (mut mid, mut side) = (0f64, 0f64);
+        for f in o.chunks(2) {
+            mid += (0.5 * (f[0] + f[1]) as f64).powi(2);
+            side += (0.5 * (f[0] - f[1]) as f64).powi(2);
+        }
+        // 頭 250 ms (発音から) のそれ以外のトラックとの差
+        let w = |p: &[f32]| mono(p)[on.min(om.len())..(on + 12_000).min(om.len())].to_vec();
+        let (ow, rw) = (w(&o), w(&r));
+        let lo = |x: &[f32], f: f32| e(&lowpass(x, f));
+        let layers = s.tracks.iter().filter(|t| is_orch(&t.name)).count();
+        println!(
+            "| {seed} | {layers} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.0} | {:.1} | {:.1} | {:.1} | {:.1} |",
+            bands[0],
+            bands[1],
+            bands[2],
+            bands[3],
+            bands[4],
+            db(ms(0, 30), ms(30, 300)),
+            h.t20_ms,
+            db(side, mid),
+            db(e(&ow), e(&rw)),
+            db(lo(&ow, 200.0), lo(&rw, 200.0)),
+            db(
+                lo(&ow, 500.0) - lo(&ow, 200.0),
+                lo(&rw, 500.0) - lo(&rw, 200.0)
+            ),
+        );
+    }
+}
+
 /// オーケストラヒット (orch トラック) の 1 発の特徴: 曲の orch トラック (音源・チェーン・音量) で `transition::ORCH_HIT` を
 /// 145 BPM・コード 1 でソロ描画し、帯域 (<120 / 120–500 / 500–2k / 2k–8k / >8k、dB)・重心・立ち上がり・-20 dB までの時間・
 /// 4 kHz / 8 kHz より上の比を出す。`cargo test --release -- --ignored orch_hit_report --nocapture`

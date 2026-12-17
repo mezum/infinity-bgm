@@ -99,6 +99,68 @@ fn eurobeat_shape() {
     );
 }
 
+/// オケヒの重さ (docs/genres/eurobeat.md 7 章): orch (金管の芯) に低音・弦・木管・打楽器の 4 層が
+/// そろい、どの層も orch と同じ所で鳴る。曲の最初のドロップ頭の 1 発を層だけで描くと、200 Hz より下が全体の −9 dB 以上
+/// (作り直す前は orch だけで −10〜−14 dB)
+#[test]
+fn euro_orch_layers() {
+    let layers = ["orch_low", "orch_str", "orch_ww", "orch_perc"];
+    let mut bad = vec![];
+    for seed in [1, 2, 3] {
+        let mut s = generate(Genre::Eurobeat, seed, &Options::default());
+        let at = |name: &str| -> Vec<_> {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == name)
+                .flat_map(|t| t.clips.iter().filter(|p| p.param.is_none()).map(|p| p.at))
+                .collect()
+        };
+        let want = at("orch");
+        for l in layers {
+            if at(l) != want {
+                bad.push(format!("seed {seed}: {l} の打が orch と違う"));
+            }
+        }
+        let Some(bar) = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "orch")
+            .flat_map(|t| &t.clips)
+            .find(|p| p.clip == "fx_orch_hit")
+            .map(|p| p.at.bar)
+        else {
+            continue;
+        };
+        s.tracks
+            .retain(|t| t.name == "orch" || layers.contains(&t.name.as_str()));
+        for t in &mut s.tracks {
+            t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+            t.clips.retain(|p| p.at.bar == bar && p.param.is_none());
+        }
+        (s.master.fx, s.master.clips) = (vec![], vec![]);
+        let pcm = crate::render(&s).unwrap().pcm;
+        let st = ((bar - 1) as f64 * 4.0 * 60.0 / s.tempo[0].bpm * 48_000.0) as usize;
+        let mono: Vec<f32> = pcm
+            .chunks(2)
+            .skip(st)
+            .take(48_000)
+            .map(|f| 0.5 * (f[0] + f[1]))
+            .collect();
+        let e = |x: &[f32]| {
+            x.iter()
+                .map(|v| (*v as f64).powi(2))
+                .sum::<f64>()
+                .max(1e-12)
+        };
+        let low = 10.0 * (e(&lowpass(&mono, 200.0)) / e(&mono)).log10();
+        println!("seed {seed}: <200 Hz {low:.1} dB");
+        if low < -9.0 {
+            bad.push(format!("seed {seed}: <200 Hz {low:.1} dB"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// サビ・リフの 4 小節ごとのオケヒの合いの手 (`transition::orch_calls`。docs/sound_design.md「オーケストラヒット」) の 30 曲:
 /// サビ (ドロップ)・リフの 4 小節の塊のうち、4 小節目に合いの手 (この合いの手か変わり目の合いの手) がある割合が 0.55〜0.85、
 /// 合いの手は塊の 4 小節目の 3・4 拍目と次の小節の頭だけで鳴り (頭の 1 発を付けないのは次の小節の頭に既にオケヒがあるとき)、

@@ -155,7 +155,7 @@ reese は長い音のパターン (`bass_sus` / `bass_dot4`) だけで、他は�
 | uplift / downlift | `uplifter` / `downlifter` → `eq` (hp 200〜250) → (downlift は `delay` 1 拍) → `width` | |
 | impact | `impact` → `eq` (hp 25, lp 8k) → `delay` (1 拍, mix 0.2) | ドロップ頭 |
 | subdrop | `sub_drop` → `eq` (hp 25, lp 200) → `duck` (kick, 0.5) | ドロップ頭 |
-| orch (eurobeat) | `orch_hit` (follow: chord、`[1, 1 5 8 10]`) → `crush` (8 bit・ホールド 2・mix 0.5) → `eq` (hp 70、+2 dB @ 1.5k、lp 5k) → `comp` → `delay` | ドロップ頭・キメ・サビのフレーズ頭・リフの合いの手・展開の直前の合いの手 (「オーケストラヒット」) |
+| orch (eurobeat) | `orch_hit` (follow: chord、`[1, 1 5 8 10]`) → `crush` (8 bit・ホールド 2・mix 0.5) → `eq` (hp 70、+2 dB @ 1.5k、lp 5k) → `comp` → `delay` | ドロップ頭・キメ・サビのフレーズ頭・リフの合いの手・展開の直前の合いの手 (「オーケストラヒット」)。2026-12-18 から低音・弦・木管・打楽器の 4 層 (`orch_*`) を重ねる (docs/genres/eurobeat.md 7 章) |
 | orch (EDM・trance) | `orch_hit` → `crush` (同上) → `eq` (hp 70、lp 5k) → `comp` → `delay`。音量 0.14 | 展開の直前の合いの手とその後の頭の 1 発だけ |
 | orch (nu-disco) | `disco_strings` (A 5 ms・D 0.15 s・S 0・R 0.12 s) → `eq` (hp 200、−2 dB @ 3.5k) → `comp` → `delay`。音量 0.22 | ストリングスのヒット。展開の直前の合いの手とその後の頭の 1 発だけ |
 | chip_sweep / chip_fall | `riser` / `fall` (`noise: lfsr`) → `eq` → `crush` | チップチューンだけ |
