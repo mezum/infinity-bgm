@@ -86,6 +86,15 @@ jobs:
 
       - run: cargo build --release --locked --bin infinity-bgm --target ${{ matrix.target }}
 
+      # ジャンルがリンク時の登録簿に入っているかを、作った実行ファイルで確かめる (Intel 版は Apple Silicon のランナーで動かさない)
+      - name: smoke
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: |
+          for g in gabber chiptune piano-house; do
+            target/${{ matrix.target }}/release/infinity-bgm generate --genre $g --seed 1 -o smoke.yaml
+          done
+          rm smoke.yaml
+
       # 配布物: 実行ファイル + 横の plugins/ (コミット済みの .wasm・.yaml。.src は作り直し確認用なので外す) + README + ライセンス
       - name: package
         run: |
