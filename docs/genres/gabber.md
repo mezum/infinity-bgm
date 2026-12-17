@@ -109,7 +109,7 @@ bass の Reese・keys・vox (脇役。低域の主役はキックの尾、keys�
 - `gabber_character` (30 曲、jcore・happy-hardcore・rawstyle と): 下の表。
 - `gabber_kick_tail`: 4 章のキックの尾の長さ。
 
-描画 (`tests/render/genre/gabber.rs`、2026-12-15、Apple M4):
+描画 (`tests/render/genre/gabber.rs`、2026-12-15):
 
 - `gabber_loudness` (seed 1〜12): RMS -15.49〜-14.60 dBFS、peak -1.00 dBFS (seed 4 -1.13)、モノラル化 -0.39〜-0.68 dB、ばらつき 0.89 dB。
   `master_volume` 1.08・キックの音量 0.27 (下の「音量を下げた前後」)。

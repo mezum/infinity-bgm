@@ -101,7 +101,7 @@ docs/new_genres.md N3.1 の案を出発点に、実装の値で直したもの (
 | `lead_stands_out` | ヴァースの予告 (keys) の 1k–5k が −5.7 dB | 鍵盤の EQ (2.5 kHz +2.5) |
 | `stereo_width_and_mono` (S/M −12.9 dB) | 大きいミッドベースが中央 | 9 章の 7 の広がり |
 
-### 9.3 計測 (2026-12-15、Apple M4、main 5c5013a + この枝)
+### 9.3 計測 (2026-12-15、main 5c5013a + この枝)
 
 **区別** (`genre_character_report`、`CHARACTER_SEEDS=40`): いちばん近い既存ジャンルは bigroom (構成・テンポ・系統)。
 「electro-house 内の一致率」に対する「bigroom との一致率」の比:

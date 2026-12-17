@@ -23,7 +23,7 @@ IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --igno
 CHARACTER_SEEDS=100 cargo test --release -p ibgm-compose -- --ignored --nocapture genre_character_report   # 曲数を変える
 ```
 
-コードは `crates/compose/src/compose/tests/reports/character.rs` にある。14 ジャンル × 50 曲を作曲だけ (描画なし) で数え、4 秒ほどで終わる。以下の値は main 0adf620 のもの。
+コードは `crates/compose/src/compose/tests/reports/character.rs` にある。14 ジャンル × 50 曲を作曲だけ (描画なし) で数える。以下の値は main 0adf620 のもの。
 
 ---
 

@@ -100,7 +100,7 @@ docs/new_genres.md N3.9 の案を出発点に、実装の値で直したもの (
 | `stereo_width_and_mono` (S/M −10.5 dB ちょうど) | 主役の和音が中央寄り | 和音の spread・Width・ホール、リードのホール、サブを控えめ |
 | `registry_groups` | Bass の系統の一覧 | 一覧に `future-bass` を足した (genre.rs の mod tests) |
 
-### 9.3 計測 (2026-12-15、Apple M4、main 922a91f + この枝)
+### 9.3 計測 (2026-12-15、main 922a91f + この枝)
 
 **区別** (`genre_character_report`、`CHARACTER_SEEDS=30`)。比 = 相手との一致 / future-bass 内の一致 (○ は 0.8 未満):
 

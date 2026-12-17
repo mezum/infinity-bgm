@@ -90,7 +90,7 @@ docs/new_genres.md N3.6・N4.5・N5 #8 の案を出発点に、実装の値で�
 
 ## 9. 検証と実測
 
-(2026-12-15、main faacecf + この枝、Apple M4)
+(2026-12-15、main faacecf + この枝)
 
 ### 9.1 検査
 

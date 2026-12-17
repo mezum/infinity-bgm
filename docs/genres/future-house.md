@@ -97,7 +97,7 @@ docs/new_genres.md N3.5 の案を出発点に、実装の値で直したもの (
 | `stereo_width_and_mono` (L−R、ビルド 3〜6 dB) | 共通のパンで片側 (−0.55) に置いた鍵盤が、ピアノのブレイクの直後のビルドで大きなロールを詰める | `Hooks::mixed` でビルドの間だけ鍵盤を中央に。ハウスのピアノを 0.6 倍 |
 | `stereo_width_and_mono` (S/M −10.9 dB) | 主役が中央 | ミッドベースのホール mix 0.3・スタブ / 鍵盤の Width・サブを控えめ |
 
-### 9.3 計測 (2026-12-15、Apple M4、main db7c4e4 + この枝)
+### 9.3 計測 (2026-12-15、main db7c4e4 + この枝)
 
 **区別** (`genre_character_report`、`CHARACTER_SEEDS=30`)。いちばん近いのは electro-house (構成の土台が同じ)。比 = 相手との一致 / future-house 内の一致:
 

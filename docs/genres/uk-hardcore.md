@@ -90,7 +90,7 @@
   同じ seed で同じ譜面、譜面の往復。
 - `uk_hardcore_character` (30 曲、happy-hardcore・jcore・gabber と): 下の決め手の表。
 
-描画 (`tests/render/genre/uk_hardcore.rs`、2026-12-15、Apple M4):
+描画 (`tests/render/genre/uk_hardcore.rs`、2026-12-15):
 
 - `uk_hardcore_loudness` (seed 1〜12): RMS -15.55〜-14.76 dBFS (平均 -15.05)、peak -1.00 dBFS、モノラル化 -0.32〜-0.50 dB、ばらつき 0.79 dB。
   `master_volume` 1.12。キックの高域を上げるとリミッタが早く効き、0.93 → 1.12 に上げても RMS は 0.4 dB しか上がらない。

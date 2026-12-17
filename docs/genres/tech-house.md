@@ -70,7 +70,7 @@
 
 ## 9. 検証と実測
 
-(2026-12-15、main 5c5013a + この枝、Apple M4)
+(2026-12-15、main 5c5013a + この枝)
 
 - 作業中の検査: 作曲だけ `IBGM_TEST_JOBS=2 cargo test --release -p ibgm-compose -- --test-threads=2 --skip tests::render`、描画は
   `IBGM_GENRES=tech-house ... tests::render`。

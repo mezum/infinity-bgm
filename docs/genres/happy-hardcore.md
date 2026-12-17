@@ -87,7 +87,7 @@
 - `happy_hardcore_parts`: フーバー・スタブ・キット hardcore を単体で描画 (NaN・peak・既存との音量差、キットの各部品は basic と ±5 dB)。
   実測 `hard_hoover` -17.7 dB (`euro_lead` -20.9)、`hard_saw_stab` -29.1 dB (`stab` -31.4)、キックの余韻 hardcore 180 ms / gabber 270 ms。
 
-描画 (`tests/render/genre/happy_hardcore.rs`、2026-12-15、Apple M4):
+描画 (`tests/render/genre/happy_hardcore.rs`、2026-12-15):
 
 - `happy_hardcore_loudness` (seed 1〜12): RMS -15.76〜-14.14 dBFS (平均 -14.9)、peak -1.00 dBFS、モノラル化 -0.33〜-0.70 dB、ばらつき 1.62 dB。
   `master_volume` 1.15 (jcore と同じ)。-14.5 寄りにするには上げたいが、seed 7 が -14.14 なので上げると上限 -14 に近づく (仮に据え置き)。
