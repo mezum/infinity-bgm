@@ -456,6 +456,13 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 | `trance_pluck` | saw × 3 + 1 オクターブ上の矩形波、レゾナンス強めのフィルタを素早く閉じるプラック (アルペジオ) |
 | `trance_gate` | supersaw 7 本、アタック・リリースが短い持続音 (トランスゲート用) |
 | `trance_lead` | supersaw + 1 オクターブ下の saw + 遅れて掛かるビブラート |
+| `uplift_anthem` | アンセムのスーパーソー: saw × 11・片側 28 セント、並びを中央に寄せ (`detune_shape` 1.65)、外側ほど小さく (`uni_taper` 1・両端 0.55)、LP 10 kHz (`lp24`) |
+| `uplift_legato` | 歌うレガートのリード: saw × 7・片側 18 セントのモノ、glide 70 ms、LP 5 kHz、遅れて掛かるビブラート |
+| `uplift_pluck_lead` | プラックのリード: saw × 7 を狭く + 1 オクターブ上の矩形波を薄く、LP 600 Hz (`lp24`) を 3.5 oct のエンベロープで弾く (音量・フィルタの持続を少し残す) |
+| `uplift_gate_lead` | 刻むリード: saw × 9 の LP 3.5 kHz (`lp24`) を 16 分のステップ型 LFO で 1.2 oct 開閉 (音量は切らない) |
+| `uplift_off_bass` | 裏拍のベース: saw × 3 (片側 12 セント、広げない) + サブ、LP 700 Hz を浅いエンベロープで、S 0.4、モノ |
+| `uplift_reese_roll` | うなるローリングベース: saw × 4 (片側 22 セント、広げない) + サブ、LP 500 Hz (`lp24`) を 8 拍の LFO でゆっくり動かす、モノ |
+| `uplift_pluck_bass` | プラックのベース: saw + 6 セント上の矩形波 + サブ、LP 500 Hz を 2 oct のエンベロープで弾く短い音 (S 0.1)、モノ |
 | `bigroom_lead` | saw × 9 の広いデチューン + 1 オクターブ上の矩形波。発音の頭で 4 半音上から落ちる (ピッチダイブ) |
 | `bigroom_pluck` | saw × 5 + 少しのノイズ、深いフィルタエンベロープの広いプラックコード |
 | `bigroom_growl` | 歪ませる前提のミッドベース: saw × 2 + sub、レゾナンスの強いローパスを 8 分 (0.5 拍) で開閉 |
