@@ -1909,8 +1909,17 @@ fn wind_chime_is_smooth() {
                         .flat_map(|t| t.secs)
                         .any(|x| matches!(x.part, Part::Quiet | Part::Bridge))
                 };
+                // 下降はブレイクの頭だけなので、宣言にブレイクの行が無い雛形のジャンルにも無い (minimal-techno。
+                // docs/form_per_genre.md 13 章)
+                let no_down = !d.form_templates.is_empty()
+                    && !d
+                        .form_templates
+                        .iter()
+                        .flat_map(|t| t.secs)
+                        .any(|x| x.part == Part::Break);
                 assert!(
                     (g == Genre::Eurobeat && track == "chime_down")
+                        || (track == "chime_down" && no_down)
                         || (track == "chime_up" && no_up),
                     "{g:?}: {track} が無い"
                 );

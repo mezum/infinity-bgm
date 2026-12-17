@@ -1179,6 +1179,14 @@ fn setup_bass_leads_into_next() {
             if KICK_BASS.contains(&g) && next.kind == SectionKind::Drop {
                 continue;
             }
+            // 雛形の行がベースを抜くセクション (prog-house・minimal-techno のベースの無いイントロ) へは繋がない
+            if tpl_cuts(
+                &plan_for(g.def(), seed, &Options::default()),
+                1,
+                form::Role::Bass,
+            ) {
+                continue;
+            }
             let e = (next.at - 1) as f64 * 4.0;
             let name = if g == Genre::Chiptune { "tri" } else { "bass" };
             let t = s.tracks.iter().find(|t| t.name == name).unwrap();

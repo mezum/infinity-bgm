@@ -278,6 +278,8 @@ pub const DEF: GenreDef = GenreDef {
         orch: None,
     },
     space: Some(&SPACE),
+    // 構成は表の雛形 (構成の回答 2 回目「3. Minimal Techno」。docs/genres/minimal-techno.md 14 章)
+    form_templates: FORMS,
     ..GenreDef::DEFAULT
 };
 
@@ -681,6 +683,16 @@ fn arranged(b: &mut Builder, p: &Plan) {
             }
         }
     }
+    // キック・ドロップ (構成の雛形のキックを抜くヴァース) は、以前のキック抜きの谷 (ブレイク・ビルド) と同じく空虚 5 度のパッドを敷く
+    // (左右の広がり。抜くと描画の S/M が -10.8 dB で共通の -10.5 を下回った。docs/genres/minimal-techno.md 14 章)
+    let kick_out = |s: &Sec| {
+        s.tpl
+            .and_then(|t| t.plays)
+            .is_some_and(|r| !r.contains(&crate::compose::form::Role::Kick))
+    };
+    for s in p.secs.iter().filter(|s| kick_out(s)) {
+        b.put("pad", PAD5, s.at, s.bars);
+    }
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == "pad") else {
         return;
     };
@@ -693,6 +705,7 @@ fn arranged(b: &mut Builder, p: &Plan) {
         c.param.is_some()
             || !p.secs.iter().any(|s| {
                 matches!(s.part, Part::Verse | Part::Drop | Part::Riff)
+                    && !kick_out(s)
                     && (s.at..s.end()).contains(&c.at.bar)
             })
     });
@@ -886,11 +899,17 @@ fn drop_loop(b: &mut Builder, p: &Plan) {
         .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
         .collect();
     // 主題を減らすドロップ: 最後でなく、すぐ後にドロップが続かないもの (ダブルドロップの前を外すと続けて作った主題の頭が浮く)
-    let bare: Vec<(u32, u32)> = drops
+    let mut bare: Vec<(u32, u32)> = drops
         .windows(2)
         .filter(|w| w[0].end() != w[1].at)
         .map(|w| (w[0].at, w[0].end()))
         .collect();
+    // 山が 1 つの曲 (構成の雛形。docs/genres/minimal-techno.md 14 章) は、その山の頭のドロップ (キックが戻るリエントリー)
+    if bare.is_empty()
+        && let Some(s) = drops.first()
+    {
+        bare.push((s.at, s.end()));
+    }
     for t in b
         .tracks
         .iter_mut()
@@ -982,6 +1001,73 @@ const STEP: StepDef = StepDef {
 
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 控えめの土台 (`SPACE_CALM`)
 const SPACE: SpaceDef = SpaceDef {
-    at: &[(Part::Outro, 0.05)],
+    // ヴァース (構成の雛形のサブベース・イン → マイクロ・レイヤー → キック・ドロップ) の頭は 0.4 (FX なしの境界が 43 % になり、
+    // 控えめの 30〜40 % を超えた。docs/genres/minimal-techno.md 14 章。値は憶測)
+    at: &[(Part::Verse, 0.4), (Part::Outro, 0.05)],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 2 回目「3. Minimal Techno」の表のとおり。型は 1 つ)。32 小節のドロップは 16 + 16。各セクションの中身は
+/// 以前の実装のまま (主音のループ・拍からずれるループ・スタブ)。アウトロの「32 (2 割)」は共通の決まり (16 小節まで) で 16 だけ。
+/// ビルド・スネアロールは無い (表「無いセクション」)
+const FORMS: &[FormTemplate] = &[FormTemplate {
+    weight: 1.0,
+    arc: Arc::Rising,
+    secs: &[
+        FormSec {
+            part: Part::Intro,
+            name: "クリック & キック",
+            bars: &[(16, 0.7), (32, 0.3)],
+            energy: (2, 2),
+            // キックと短いハット・クリック。以前の中身の空虚 5 度のパッド (左右の広がり) は残す (ユーザーの決定 3。
+            // docs/genres/minimal-techno.md 14 章)
+            plays: Some(&[Kick, Hat, Chords, Fx]),
+            ..S
+        },
+        FormSec {
+            part: Part::Verse,
+            name: "サブベース・イン",
+            bars: &[(16, 0.7), (32, 0.3)],
+            energy: (3, 3),
+            // 上記 + 低いサブベース
+            plays: Some(&[Kick, Hat, Bass, Fx]),
+            ..S
+        },
+        FormSec {
+            part: Part::Verse,
+            name: "マイクロ・レイヤー A",
+            bars: &[(32, 0.8), (16, 0.2)],
+            energy: (4, 4),
+            ..S
+        },
+        // キックだけ抜く (ベース・クリック・スタブは鳴り続ける)。スネアロールを置かない (クラップの役も抜く)
+        FormSec {
+            part: Part::Verse,
+            name: "キック・ドロップ",
+            bars: &[(8, 0.7), (16, 0.3)],
+            energy: (2, 2),
+            plays: Some(&[Bass, Hat, Chords, Fx]),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "リエントリー & ピーク",
+            bars: &[(32, 0.8), (16, 0.2)],
+            energy: (4, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Outro,
+            name: "アウトロ",
+            bars: &[(16, 1.0)],
+            energy: (2, 2),
+            // 要素を削り、キックとクリック (と以前の中身のパッド) に
+            plays: Some(&[Kick, Hat, Chords, Fx]),
+            ..S
+        },
+    ],
+}];

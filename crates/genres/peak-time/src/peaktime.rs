@@ -294,7 +294,7 @@ pub const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         rework: None,
-        arranged: None,
+        arranged: Some(arranged),
         mixed: Some(mixed),
         finish: Some(finish),
         verse: Some(verse),
@@ -323,6 +323,10 @@ pub const DEF: GenreDef = GenreDef {
         ..super::BackingDef::DEFAULT
     }),
     space: Some(&SPACE),
+    // 構成は表の雛形 (構成の回答 2 回目「4. Peak Time Techno」。docs/genres/peak-time.md 3 章)。ドロップ前の無音は 1 小節まで
+    // (表では 1 拍〜1 小節を無音か残響だけにして、そこへ大きなキックを戻す。ユーザーの決定 2)
+    form_templates: FORMS,
+    silence_max: 4,
     ..GenreDef::DEFAULT
 };
 
@@ -855,6 +859,7 @@ pub fn themed(p: &Plan) -> bool {
 ///
 /// docs/genres/peak-time.md
 fn mixed(b: &mut Builder, p: &Plan) {
+    peak_ride(b, p);
     let (name, text, len) = *Rng::new(p.seed, "peak-time-riff").pick(RIFF);
     let riff = b.notes(name, text);
     let themed = themed(p);
@@ -958,6 +963,27 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ピーク B (最後のドロップの行) にライドの 16 分の連打を重ねる (表では 2 回目のピークでライドの刻みを加え、ピーク B は
+/// 全部のパートに高音のノイズやアルペジオを加える形。docs/genres/peak-time.md 3 章)。トラック `ride` は並びの最後 (描画の乱数がトラックの
+/// 番号で決まるので、ほかのトラックの音を変えない)。音量・ハイパスは憶測
+fn peak_ride(b: &mut Builder, p: &Plan) {
+    let Some(s) = p.secs.iter().rfind(|s| s.part == Part::Drop) else {
+        return;
+    };
+    let (a, _, e) = crate::compose::form::row_span(p, s).unwrap_or((s.at, s.at, s.end()));
+    let (name, text) = crate::compose::parts::detroit_techno::RIDES[2];
+    let clip = b.notes(name, text);
+    b.track(
+        "ride",
+        crate::compose::sound::drum(DrumKind::Ride, |d| d.kit = DrumKit::Techno),
+        0.08,
+        0.3,
+        vec![fx!(Eq { hp: 3000.0 })],
+        (Follow::None, 0),
+    );
+    b.put("ride", &clip, a, e - a);
+}
+
 /// 主題と重なる区間のリフのカットオフの倍率 (憶測)
 const RIFF_UNDER: f32 = 0.4;
 
@@ -1008,3 +1034,87 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[(Part::Outro, 0.1)],
     ..SPACE_CALM
 };
+
+/// 32 小節の山の継ぎ目に変わり目の FX を残す割合 (憶測。控えめのジャンルの FX なしの境界 30〜40 % に入る値)
+const SEAM_FX: f64 = 0.5;
+
+/// 山の継ぎ目の FX を間引き ([`SEAM_FX`])、ビルドの最後の 1 小節だけキックを抜く (表では、ブレイク後の短いビルドの締めにキックを 1 小節外すのがよくある形) (`Hooks::arranged`)
+fn arranged(b: &mut Builder, p: &Plan) {
+    crate::compose::parts::peaktime::thin_seams(b, p, SEAM_FX);
+    for s in p.secs.iter().filter(|s| s.part == Part::Build) {
+        crate::compose::parts::hard_techno::clear_notes(b, "kick", s.end() - 1, s.end());
+    }
+}
+
+use crate::compose::form::{FormSec, FormTemplate};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 2 回目「4. Peak Time Techno」の表のとおり。型は 1 つ)。32 小節のドロップは 16 + 16。各セクションの
+/// 中身は以前の実装のまま (ドロップのリフ・主題のある曲 3.5 割・ランブル)。アウトロの「32 (2 割)」は共通の決まり (16 小節まで) で 16 だけ
+const FORMS: &[FormTemplate] = &[FormTemplate {
+    weight: 1.0,
+    arc: Arc::Two,
+    secs: &[
+        FormSec {
+            part: Part::Intro,
+            name: "ランブル・イントロ",
+            bars: &[(16, 0.7), (32, 0.3)],
+            energy: (3, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Verse,
+            name: "ライズ & パーカッション",
+            bars: &[(16, 0.6), (32, 0.4)],
+            energy: (4, 4),
+            ..S
+        },
+        FormSec {
+            part: Part::Break,
+            name: "ブレイクダウン",
+            bars: &[(16, 0.7), (8, 0.3)],
+            energy: (2, 2),
+            ..S
+        },
+        // 最後の 1 小節のキックを抜き ([`arranged`])、1 拍〜1 小節の無音から巨大なキックへ (確率と拍数の重みは憶測)
+        FormSec {
+            part: Part::Build,
+            name: "ビルドアップ",
+            bars: &[(8, 0.8), (16, 0.2)],
+            energy: (4, 4),
+            gap: 0.5,
+            gap_beats: &[(1, 0.25), (2, 0.25), (4, 0.5)],
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "メイン・ドロップ",
+            bars: &[(32, 0.8), (16, 0.2)],
+            energy: (5, 5),
+            ..S
+        },
+        // キックを抜き、FX (最後の 4 小節のスネアロール) で煽る
+        FormSec {
+            part: Part::Break,
+            name: "ミニ・ブレイク",
+            bars: &[(8, 0.7), (16, 0.3)],
+            energy: (3, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "ピーク B",
+            bars: &[(32, 0.7), (16, 0.3)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Outro,
+            name: "アウトロ",
+            bars: &[(16, 1.0)],
+            energy: (2, 3),
+            ..S
+        },
+    ],
+}];

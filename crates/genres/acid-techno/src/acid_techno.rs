@@ -273,7 +273,7 @@ pub const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         rework: None,
-        arranged: None,
+        arranged: Some(arranged),
         mixed: Some(mixed),
         finish: None,
         verse: Some(verse),
@@ -283,6 +283,8 @@ pub const DEF: GenreDef = GenreDef {
         orch: None,
     },
     space: Some(&SPACE),
+    // 構成は表の雛形 (構成の回答 2 回目「5. Acid Techno」。docs/genres/acid-techno.md 16 章)
+    form_templates: FORMS,
     ..GenreDef::DEFAULT
 };
 
@@ -855,6 +857,17 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     }
 }
 
+/// 303 ソロのブレイク (`Hooks::arranged`): キック抜きのブレイクで 2 本目の 303 を鳴らし、カットオフを閉じた所から全開まで掃引する
+/// (表ではキックが抜け、303 のレゾナンスとカットオフを大きく振って荒々しくする。ほかの役は雛形の `plays` が抜く。値は憶測)
+fn arranged(b: &mut Builder, p: &Plan) {
+    // 32 小節の山の継ぎ目の FX は半分だけ (控えめのジャンルの FX なしの境界 30〜40 %。値は憶測)
+    crate::compose::parts::peaktime::thin_seams(b, p, 0.5);
+    for s in p.secs.iter().filter(|s| s.part == Part::Break) {
+        b.put("arp", p.kit.arp, s.at, s.bars);
+        acid_sweep(b, "arp", s.at, s.bars, 400.0, 3200.0);
+    }
+}
+
 /// ビルド: 2 本目の 303 を開いていく (`Hooks::build`)
 fn build(b: &mut Builder, p: &Plan, s: &Sec) {
     let k = &p.kit;
@@ -866,6 +879,16 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
 /// 主役の 303 の弾き方 (主題の clip にアクセント) と、セクションごとのカットオフの掃引 (`Hooks::mixed`)
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_line(b, p);
+    // 303 ソロ・ブレイクは 303 だけ (表)。共通の伴奏が置く鍵盤の主題を外す
+    for s in p.secs.iter().filter(|s| s.part == Part::Break) {
+        crate::compose::parts::hard_techno::clear_notes(b, "keys", s.at, s.end());
+    }
+    // 音の無くなった鍵盤に残る定位の自動化も外す (トラックごと鳴らない。音源の重なりの検査 `melody_parts_per_genre`)
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys")
+        && t.clips.iter().all(|c| c.param.is_some())
+    {
+        t.clips.clear();
+    }
     let mut rng = Rng::new(p.seed, "acid-articulate");
     // ハモリ・ロールの clip は元の強さの型のまま
     let clips: Vec<String> = b
@@ -954,6 +977,30 @@ fn drop_line(b: &mut Builder, p: &Plan) {
             c.param.is_some() || !in_drop(bar) || keep.as_ref().is_some_and(|r| r.contains(&bar))
         });
     }
+    // 主題を外したドロップの直後のビルド (構成の雛形のセカンド・ブレイク) の主旋律のロール (直前の主旋律の断片を詰めたもの) も外す
+    // (鳴っていない主旋律の続きになる。煽るのは 2 本目の 303 とライザー。hard-techno のキック抜きと同じ。docs/genres/acid-techno.md 16 章)
+    let last = drops.last().map(|s| s.at);
+    let after: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|x| {
+            x.part == Part::Build && drops.iter().any(|d| d.end() == x.at && Some(d.at) != last)
+        })
+        .map(|x| (x.at, x.end()))
+        .collect();
+    for t in &mut b.tracks {
+        t.clips.retain(|c| {
+            !crate::compose::stats::is_roll(&c.clip)
+                || !after.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
+    // ベースの無いドロップ (サブベースを足さない曲) の直後のビルドもベースを入れない (直前にベースの無いビルドはロールの間も
+    // 鳴らさない。共通の編曲の決まり。hard-techno と同じ)
+    if !sub {
+        for &(a, e) in &after {
+            crate::compose::parts::hard_techno::clear_notes(b, "bass", a, e);
+        }
+    }
     // サブベースの無い曲は主役の 303 の低音域を残す (ローカットを 90 → 45 Hz。キックとはサイドチェインで整理。仕様 1 の
     // 「303 の低音域とキックのテールで低域を成立させる」。値は憶測)
     if !sub
@@ -1011,3 +1058,74 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[(Part::Outro, 0.1)],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 2 回目「5. Acid Techno」の表のとおり。型は 1 つ)。32 小節のドロップは 16 + 16。各セクションの中身は
+/// 以前の実装のまま (ドロップの主役の 303 のパターン、主題は最後のドロップだけ、2 本目の 303)。アウトロの「32 (2 割)」は共通の
+/// 決まり (16 小節まで) で 16 だけ
+const FORMS: &[FormTemplate] = &[FormTemplate {
+    weight: 1.0,
+    arc: Arc::Two,
+    secs: &[
+        FormSec {
+            part: Part::Intro,
+            name: "イントロ・ドライブ",
+            bars: &[(16, 0.8), (32, 0.2)],
+            energy: (3, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Verse,
+            name: "アシッド・ビルド",
+            bars: &[(32, 0.7), (16, 0.3)],
+            energy: (4, 4),
+            ..S
+        },
+        // キック抜き。暴れる 303 (主題の 303 と 2 本目) と FX。ブレイクの暗いドローンは以前の回答 (14 章の 2 で、ブレイクのドローンから
+        // ドロップへの差は良いという評価) の中身として残す
+        FormSec {
+            part: Part::Break,
+            name: "ブレイク (303 ソロ)",
+            bars: &[(8, 0.6), (16, 0.4)],
+            energy: (2, 3),
+            plays: Some(&[Chords, Lead, Arp, Fx]),
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "ドロップ (303 全開)",
+            bars: &[(32, 0.8), (16, 0.2)],
+            energy: (5, 5),
+            ..S
+        },
+        // キックを外し、303 とライザー (ビルドのロール・ライザー) で 4〜8 小節盛り上げる: ビルドからキックだけ抜く (hard-techno の
+        // キック抜きと同じ形)
+        FormSec {
+            part: Part::Build,
+            name: "セカンド・ブレイク (短)",
+            bars: &[(8, 0.8), (4, 0.2)],
+            energy: (3, 3),
+            plays: Some(&[Bass, Hat, Clap, Chords, Lead, Arp, Fx]),
+            gap: 0.1,
+            gap_beats: &[(2, 1.0)],
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "クライマックス",
+            bars: &[(32, 0.7), (16, 0.3)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Outro,
+            name: "アウトロ",
+            bars: &[(16, 1.0)],
+            energy: (2, 3),
+            ..S
+        },
+    ],
+}];

@@ -283,6 +283,8 @@ pub const DEF: GenreDef = GenreDef {
         orch: None,
     },
     space: Some(&SPACE),
+    // 構成は表の雛形 (構成の回答 2 回目「2. Detroit Techno」。docs/genres/detroit-techno.md 13 章)
+    form_templates: FORMS,
     ..GenreDef::DEFAULT
 };
 
@@ -723,8 +725,10 @@ pub fn safe_ninths(b: &mut Builder, p: &Plan, track: &str, pairs: &[(&str, &str)
     t.clips = out;
 }
 
-/// パッドの三和音 (共通の編曲の `pad`・`pad7`) を 9 度を足した和音に替え、スタブ・パッドの 9 度を小節ごとに安全にする (`Hooks::arranged`)
+/// 山の継ぎ目の FX を間引き、パッドの三和音 (共通の編曲の `pad`・`pad7`) を 9 度を足した和音に替え、スタブ・パッドの 9 度を小節ごとに安全にする (`Hooks::arranged`)
 fn arranged(b: &mut Builder, p: &Plan) {
+    // 構成の雛形の 32 小節の山の継ぎ目の FX は半分だけ (控えめのジャンルの FX なしの境界 30〜40 %。値は憶測)
+    crate::compose::parts::peaktime::thin_seams(b, p, 0.5);
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "pad") {
         for c in t.clips.iter_mut().filter(|c| c.param.is_none()) {
             if c.clip == "pad" || c.clip == "pad7" {
@@ -840,3 +844,111 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[(Part::Outro, 0.05)],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 2 回目「2. Detroit Techno」の表のとおり)。32 小節のドロップは 16 + 16。各セクションの中身は以前の
+/// 実装のまま (ストリングスのパッドとスタブ、主題を前半から外すドロップ、追加のパーカッション)。アウトロの「32 (2 割)」は共通の
+/// 決まり (16 小節まで) で 16 だけ。ビルドは無い (表では無いセクション: スネアロールのビルドアップ)
+const FORMS: &[FormTemplate] = &[
+    // 型 1: ソウルフル・レイヤー型 (約 75 %)
+    FormTemplate {
+        weight: 0.75,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "リズム & シンセ・イン",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "グルーヴ確立",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (3, 3),
+                ..S
+            },
+            // キックを鳴らしたまま、ストリングスのパッドが上から入る (表ではストリングス・イン)
+            FormSec {
+                part: Part::Drop,
+                name: "コード / ストリングス展開",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (4, 5),
+                ..S
+            },
+            // パッドと主旋律を抜き、リズムとベースだけ (表「ストリップ」)
+            FormSec {
+                part: Part::Verse,
+                name: "ストリップ (ドラム & ベース)",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (3, 3),
+                plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・リプライズ",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 1.0)],
+                energy: (2, 2),
+                ..S
+            },
+        ],
+    },
+    // 型 2: マシーン・ファンク型 (約 25 %)。パッドの情緒よりベースと短いスタブ・ハットで押す
+    FormTemplate {
+        weight: 0.25,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ・ビート",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (2, 2),
+                ..S
+            },
+            // ベースとスタブの反復 (主旋律・アルペジオは B から)
+            FormSec {
+                part: Part::Drop,
+                name: "リフ & ベース A",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (4, 4),
+                plays: Some(&[Kick, Bass, Hat, Clap, Chords, Fx]),
+                ..S
+            },
+            // キック抜け。スタブとハット・パーカッション、FX
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク (パーカッション)",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (2, 2),
+                plays: Some(&[Hat, Chords, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "リフ & ベース B",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "ストリップ・アウト",
+                bars: &[(16, 1.0)],
+                energy: (2, 2),
+                ..S
+            },
+        ],
+    },
+];
