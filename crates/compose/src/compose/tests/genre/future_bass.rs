@@ -687,6 +687,109 @@ fn future_bass_main_rhythm() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// kawaii future bass の上物とベース (docs/genres/future-bass.md 20 章。seed 1〜30、`--nocapture` で値を出す): きらきらの上物
+/// (`sparkle`、グロッケン風のベル) がイントロ・ブレイクの全部と、ドロップの 8 小節の句の後半だけで鳴る (前半は鳴らない)。
+/// 水滴の音 (`drip`) がイントロ・ブレイクの最後の小節にある。アルペジオの音色が 3 種、鍵盤の音色が 3 種 (曲ごと)。ドロップの
+/// サブの打点はどれも高いベースの重ね (`bass_hi`) と同じ。ドロップの上物 (アルペジオ・きらきら・lead2・pad2・鍵盤) が同時に
+/// 鳴る数は 1 小節に 4 つまで
+#[test]
+fn future_bass_kawaii() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut bad = vec![];
+    let (mut arp, mut keys) = (BTreeMap::new(), BTreeMap::new());
+    let mut layers: BTreeMap<usize, usize> = BTreeMap::new();
+    let (mut sp_bars, mut sp_front) = ([0usize; 2], 0usize);
+    for seed in 1..=30 {
+        let s = generate(Genre::FutureBass, seed, &Options::default());
+        *arp.entry(synth_name(&s, "arp").unwrap_or_default())
+            .or_insert(0) += 1;
+        *keys
+            .entry(synth_name(&s, "keys").unwrap_or_default())
+            .or_insert(0) += 1;
+        let bars_of = |t: &str| -> BTreeSet<u32> {
+            crate::compose::stats::expand(&s, t)
+                .iter()
+                .map(|e| (e.beat / 4.0).floor() as u32 + 1)
+                .collect()
+        };
+        let sp = bars_of("sparkle");
+        let drip = bars_of("drip");
+        let ups: Vec<BTreeSet<u32>> = ["arp", "sparkle", "lead2", "pad2", "keys"]
+            .iter()
+            .map(|t| bars_of(t))
+            .collect();
+        for x in &s.sections {
+            match x.kind {
+                K::Intro | K::Break => {
+                    if !(x.at..x.at + x.bars).all(|b| sp.contains(&b)) {
+                        bad.push(format!("{seed}: {} にきらきらが無い小節", x.name));
+                    }
+                    if !drip.contains(&(x.at + x.bars - 1)) {
+                        bad.push(format!("{seed}: {} の最後に水滴が無い", x.name));
+                    }
+                }
+                K::Drop if !x.name.contains("fake") => {
+                    for b in x.at..x.at + x.bars {
+                        let back = (b - x.at) % 8 >= 4;
+                        if sp.contains(&b) {
+                            sp_bars[back as usize] += 1;
+                        }
+                        sp_front += (!back && sp.contains(&b)) as usize;
+                        let n = ups.iter().filter(|u| u.contains(&b)).count();
+                        *layers.entry(n).or_insert(0) += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let on = |t: &str| -> BTreeSet<i64> {
+            crate::compose::stats::expand(&s, t)
+                .iter()
+                .map(|e| (e.beat * 4.0).round() as i64)
+                .collect()
+        };
+        let (sub, hi) = (on("bass"), on("bass_hi"));
+        for d in s
+            .sections
+            .iter()
+            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+        {
+            let (a, e) = (
+                (d.at as i64 - 1) * 16,
+                (d.at as i64 - 1 + d.bars as i64) * 16,
+            );
+            let miss = sub
+                .iter()
+                .filter(|&&t| t >= a && t < e && !hi.contains(&t))
+                .count();
+            if miss > 0 {
+                bad.push(format!(
+                    "{seed}: {} のサブの打点のうち高いベースに無い {miss}",
+                    d.name
+                ));
+            }
+        }
+    }
+    println!(
+        "アルペジオ {arp:?}\n鍵盤 {keys:?}\nドロップのきらきら (句の前半 / 後半の小節) {:?}、上物の同時の数 (小節) {layers:?}",
+        sp_bars
+    );
+    if arp.len() < 3 || keys.len() < 3 {
+        bad.push(format!(
+            "音色の種類 アルペジオ {} / 鍵盤 {}",
+            arp.len(),
+            keys.len()
+        ));
+    }
+    if sp_front > 0 || sp_bars[1] == 0 {
+        bad.push(format!("ドロップのきらきら {sp_bars:?}"));
+    }
+    if layers.keys().any(|&n| n > 4) {
+        bad.push(format!("上物の同時の数 {layers:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// ドラムのトラックの発音 (拍。曲頭 = 0) とベロシティ
 fn drum_hits(s: &crate::score::Score, track: &str) -> Vec<(f64, u8)> {
     use crate::score::Token;
