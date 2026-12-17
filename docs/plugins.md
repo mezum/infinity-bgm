@@ -1983,7 +1983,7 @@ pub trait TransitionKind: Send + Sync {
     fn moves(&self) -> bool { false }                         // A の再生位置が飛ぶ (scratch・roll)
     fn a_pos(&self, p: &Pos) -> f64 { p.a0 + p.x }            // A の拍位置 (moves のときだけサンプルごとに呼ぶ)
 }
-pub struct Bars { pub bars, pub mix_out, pub skip, pub forced, pub b_intro, pub b_setup, pub loop_bars: Option<usize> }
+pub struct Bars { pub bars, pub mix_out, pub phrase, pub skip, pub forced, pub b_intro, pub b_setup, pub loop_bars: Option<usize> }
 pub struct Fit { pub double_time: bool, pub key_ok: bool, pub tempo_ok: bool, pub cents: f64 }
 pub struct Pos { pub x, pub a0, pub bl, pub enter, pub end, pub hold: f64, pub len: usize, pub entered: bool }
 pub struct FxReq { pub kind: &'static str, pub params: &'static [(&'static str, Param)] }   // エフェクトの登録簿の名前と、既定値から変える値

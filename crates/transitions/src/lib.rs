@@ -48,9 +48,9 @@ fn skip_lens(q: &Bars) -> Vec<usize> {
     if q.forced { vec![8, 4] } else { vec![4] }
 }
 
-/// 重ねる種類の開始: ミックスアウト位置までに len 小節を終えるフレーズ (8 小節) の頭
+/// 重ねる種類の開始: ミックスアウト位置までに len 小節を終えるフレーズ (8 小節。[`Bars::phrase`] から数える) の頭
 fn phrase_start(q: &Bars, len: usize) -> usize {
-    q.mix_out.min(q.bars.saturating_sub(len)) / 8 * 8
+    q.phrase_floor(q.mix_out.min(q.bars.saturating_sub(len)))
 }
 
 /// 重ねる種類が A に収まるか (スキップでなければミックスアウト位置までに始める)

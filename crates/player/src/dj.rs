@@ -202,13 +202,27 @@ impl Song {
         k.min(n.saturating_sub(1)).max(1)
     }
 
+    /// フレーズ (8 小節) の起点 (0 始まりの小節番号): outro の終わり。outro が無ければ曲頭。作曲のセクションは 8 / 16 / 32 小節
+    /// (4 小節のセクションのある曲は outro の 16 小節前より前だけ。docs/form_per_genre.md 8 章) なので、outro の終わりから
+    /// 8 小節おきに数えるとアウトロの手前のフレーズの頭に揃う (4 小節のセクションの無い曲は曲頭から数えるのと同じ)
+    pub fn phrase_bar(&self) -> usize {
+        self.meta
+            .sections
+            .iter()
+            .rev()
+            .find(|s| s.kind == crate::score::SectionKind::Outro)
+            .map_or(0, |s| s.bar as usize - 1 + s.bars as usize)
+    }
+
     /// 最も早いトランジションの開始位置 (0 始まりの小節番号): ロングミックス (曲が 48 小節以上なら 16 小節、
-    /// それ以外は 8 小節) をミックスアウト位置までに始める 8 小節境界 (作曲のセクションは 8 / 16 / 32 小節なので、
+    /// それ以外は 8 小節) をミックスアウト位置までに始めるフレーズの頭 ([`phrase_bar`](Self::phrase_bar) から 8 小節おき。
     /// A の繋ぎの始まりと終わり・B の入りがどれもフレーズの頭に揃う)。エコー系の開始 (ミックスアウトの 1 小節前) より後にはしない
     pub fn earliest_mix_bar(&self) -> usize {
         let (nb, kout) = (self.bars(), self.mix_out_bar());
         let n = if nb >= 48 { 16 } else { 8 };
-        (kout.min(nb.saturating_sub(n)) / 8 * 8).min(kout - 1)
+        let x = kout.min(nb.saturating_sub(n));
+        let r = self.phrase_bar() % 8;
+        x.saturating_sub((x + 8 - r) % 8).min(kout - 1)
     }
 
     /// ミックスイン位置 (0 始まりの小節番号): setup (無ければ intro) の頭、どちらも無ければ曲頭
@@ -1570,6 +1584,7 @@ impl Dj {
         let q = Bars {
             bars: nb,
             mix_out: kout,
+            phrase: a.phrase_bar(),
             skip,
             forced: self.forced.is_some(),
             b_intro: b.mix_in_len(),
@@ -1590,7 +1605,7 @@ impl Dj {
                 let mut s = if skip { kb } else { d.start(&q, n) };
                 if !ahead(s) {
                     // 予定位置を過ぎていたら次のフレーズ (重なる種類) か次の小節から
-                    s = if overlap { kb.div_ceil(8) * 8 } else { kb };
+                    s = if overlap { q.phrase_ceil(kb) } else { kb };
                 }
                 // 重ねる種類は、テンポを寄せられて、B の曲が重ねる長さより長いこと
                 // 開始を過ぎていて次のフレーズの頭が曲の外になったら重ねない (テンポの見込みは曲の中の小節でしか引けない)

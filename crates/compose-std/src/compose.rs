@@ -2110,13 +2110,15 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                             continue;
                         };
                         let v = build_roll(h, &mel.tracks[src].notes, pe, s.t(), s.bars as i32);
+                        // clip は 8 小節ごと。4 小節のビルド (雛形の宣言。docs/form_per_genre.md 8 章) は 4 小節の clip
+                        // (8 小節の単位のままだと単位が 0 個で鳴らない)
                         mel.add(
                             rt,
                             ROLL_MATERIAL,
                             &shift(&v, -s.t(), 0),
                             s.t(),
                             s.bars,
-                            8 * BAR,
+                            s.bars.min(8) as i32 * BAR,
                             oct,
                         );
                     }

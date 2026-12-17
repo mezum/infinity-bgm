@@ -31,6 +31,9 @@ pub struct Bars {
     pub bars: usize,
     /// A のミックスアウト位置 (outro の頭)
     pub mix_out: usize,
+    /// A のフレーズ (8 小節) の起点の小節: outro の終わり (outro が無ければ 0)。フレーズの頭はここから 8 小節おき。
+    /// 4 小節のセクションのある曲は outro が 8 の倍数の小節から始まるとは限らない (docs/form_per_genre.md 8 章)
+    pub phrase: usize,
     /// スキップ (今すぐ繋ぐ)。開始は本体が次の小節頭にする
     pub skip: bool,
     /// 種類を固定している (`--transition` / GUI)
@@ -188,4 +191,43 @@ pub fn ramp(v: f64, a: f64, b: f64) -> f32 {
 /// 0〜1 を滑らかに (smoothstep)
 pub fn smooth(p: f32) -> f32 {
     p * p * (3.0 - 2.0 * p)
+}
+
+impl Bars {
+    /// 小節 `bar` 以前で最も近いフレーズの頭 ([`Bars::phrase`] から 8 小節おき。曲頭より前にはしない)
+    pub fn phrase_floor(&self, bar: usize) -> usize {
+        bar.saturating_sub((bar + 8 - self.phrase % 8) % 8)
+    }
+
+    /// 小節 `bar` 以後で最も近いフレーズの頭
+    pub fn phrase_ceil(&self, bar: usize) -> usize {
+        bar + (self.phrase % 8 + 8 - bar % 8) % 8
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bars;
+
+    /// フレーズの頭は outro の終わりから 8 小節おき (outro の終わりが 8 の倍数なら曲頭から数えるのと同じ)
+    #[test]
+    fn phrase_grid_from_outro_end() {
+        let q = |phrase| Bars {
+            bars: 120,
+            mix_out: 100,
+            phrase,
+            skip: false,
+            forced: false,
+            b_intro: 0,
+            b_setup: 0,
+            loop_bars: None,
+        };
+        assert_eq!((q(96).phrase_floor(93), q(96).phrase_ceil(93)), (88, 96));
+        assert_eq!((q(116).phrase_floor(93), q(116).phrase_ceil(93)), (92, 100));
+        assert_eq!(
+            (q(116).phrase_floor(92), q(116).phrase_ceil(100)),
+            (92, 100)
+        );
+        assert_eq!(q(116).phrase_floor(3), 0);
+    }
 }

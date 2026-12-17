@@ -37,10 +37,13 @@ fn melody_quality() {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
             let id = format!("{g:?} seed {seed}: {m}");
-            // 雛形から作った曲で、選ばれた雛形にビルドの行が無い
+            // 雛形から作った曲で、選ばれた雛形に主旋律を鳴らすビルドの行が無い (ビルドが無いか、`plays` が主旋律を抜く。
+            // gabber の型 1 のキック・ロールのビルド。docs/genres/gabber.md 14 章)
             let no_build = {
                 let p = plan_for(g.def(), seed, &Options::default());
-                p.secs.iter().any(|x| x.tpl.is_some()) && p.secs.iter().all(|x| x.part != Build)
+                p.secs.iter().any(|x| x.tpl.is_some())
+                    && (0..p.secs.len())
+                        .all(|i| p.secs[i].part != Build || tpl_cuts(&p, i, form::Role::Lead))
             };
             let iv = m.intervals;
             // 1 曲ごとの外れ値の検査は `SEEDS` の 5 曲 (追加の 15 曲は平均だけ)
@@ -99,7 +102,8 @@ fn melody_quality() {
             let (step_lo, run_hi) = if hook { (0.05, 0.35) } else { (0.1, 0.25) };
             // 漸進型 (form.rs の `progressive`) はビルド (順次で上がる vox のロングトーン) が最後の山の前の 1 回だけなので、
             // 2 度の割合は主題のフック (反復と跳躍) でほぼ決まる。下限はフック寄りと同じ 0.05 まで下げる
-            let step_lo = if g.def().form.shape == form::Shape::Progressive {
+            // 主旋律を鳴らすビルドの無い雛形の曲 (`no_build`) も同じ (ビルドの順次で上がる線が無い)
+            let step_lo = if g.def().form.shape == form::Shape::Progressive || no_build {
                 f64::min(step_lo, 0.05)
             } else {
                 step_lo
@@ -331,6 +335,7 @@ fn pre_chorus_melody() {
     for g in heavy_genres() {
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let mut ev: Vec<stats::Ev> = MELODY_TRACKS
                 .iter()
                 .flat_map(|t| stats::expand(&s, t))
@@ -355,7 +360,8 @@ fn pre_chorus_melody() {
                 let b_like = ["build", "B melo", "bridge"]
                     .iter()
                     .any(|n| sec.name.starts_with(n));
-                if !b_like {
+                // 雛形の行が主旋律を抜くビルド (gabber のキック・ロール) は見ない
+                if !b_like || tpl_cuts(&p, i, form::Role::Lead) {
                     continue;
                 }
                 let id = format!("{g:?} {seed} {}", sec.name);
@@ -472,6 +478,7 @@ fn build_roll() {
         let (mut builds, mut rolled, mut songs, mut thirty2) = (0, 0, 0, 0);
         for seed in 1..=20 {
             let s = generate(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let id = format!("{g:?} {seed}");
             let mut any = false;
             for (i, sec) in s.sections.iter().enumerate() {
@@ -494,7 +501,9 @@ fn build_roll() {
                 let prev = &s.sections[i - 1];
                 // テクノ・ダブステップはビルドにメロディを置かない様式なので対象外 (ロールが無いことを確かめる)
                 // synthwave のサックスのソロ (`sax`) は、ブレイクの鍵盤の主題を移したもの (ロールはその主題から作る)
+                // 雛形の行が主旋律を抜くビルド (gabber のキック・ロール) も同じ
                 let melody = !matches!(g, Genre::PeakTime | Genre::MelodicDubstep)
+                    && !tpl_cuts(&p, i, form::Role::Lead)
                     && ["lead", "keys", "sax"]
                         .iter()
                         .flat_map(|t| stats::expand(&s, t))
@@ -543,7 +552,9 @@ fn build_roll() {
                     d.sort_by(f64::total_cmp);
                     d.get(d.len() / 2).copied()
                 };
-                let (first, last) = (ioi(e - 32.0, e - 24.0), ioi(e - 8.0, e));
+                // (4 小節のビルド (雛形の宣言) はロールの区間が 4 小節)
+                let rb = (sec.bars.min(8) * 4) as f64;
+                let (first, last) = (ioi(e - rb, e - rb + 8.0), ioi(e - 8.0, e));
                 if !matches!((first, last), (Some(f), Some(l)) if l <= 0.5 + 1e-6 && l <= f) {
                     bad.push(format!("{id} {}: 間隔 {first:?} → {last:?}", sec.name));
                 }
