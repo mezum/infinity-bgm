@@ -716,3 +716,8 @@ deep-house・tech-house・french-house・nu-disco・acid-house の「最後で�
   次のセクションへの繋ぎ) が頭で消えるので、ベースを残した (`setup_bass_leads_into_next`)。セットアップをドラムだけにするか、表どおり抜くか (質問)。
 - french-house・tech-house の `master_highs` の下限 -17.0 dB は仮 (上の表)。閉じたフィルタの区間を短くする (イントロ 8 小節など) か、下限を下げたままにするか。
 - deep-house のミニ・ブレイクの主旋律 (主題の倍の音価、`lead_alt` の鳴る所)、nu-disco のアウトロの和音は表に無いが以前の中身を保った (質問)。
+
+### 15.9 ユーザーの決定 (2026-12-18)
+
+- イントロのベース (deep-house のグルーヴ・イン、tech-house 型 2 のパーカッション・イン): **そのまま鳴らす** (表は抜くが、setup から続くベースを保つ)。
+- french-house・tech-house の高域の基準 (`master_highs` の仮の -17.0 dB): **このままでよい**。聴いた感想は「メロディの音源はこもった感じがしたが、ほかのトラックと混ざるとそこまで気にならない」。メロディの音色のこもりは音源の改善 (docs/sound_answers) の側で扱う。
