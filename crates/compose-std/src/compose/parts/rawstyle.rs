@@ -80,7 +80,8 @@ pub fn climax_layer(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// `hardclip` の 4 倍オーバーサンプリング版 (`oversample: true`。強い歪みの折り返しを抑える)。hardstyle 系 (euphoric・rawstyle) が使う
+/// `hardclip` の 4 倍オーバーサンプリング版 (`oversample: true`。強い歪みの折り返しを抑える)。hardstyle 系 (euphoric・rawstyle) の
+/// キックと FM のスクリーチが使う (ほかの段は付けても外しても折り返しが変わらなかった。docs/sound_baseline.md「発振器の折り返し」)
 pub fn hardclip_os(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
     serde_saphyr::from_str(&format!(
         "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: {bias}, oversample: true}}"
@@ -143,8 +144,9 @@ pub const HS_BASSES: [HsBass; 6] = {
 
 /// hardstyle 系のベースのトラック `bass` を曲の系統 ([`HS_BASSES`]) で作る。`vol` はリバースベースの音量、`cut` は
 /// リバースベースのカットオフ (Hz。ほかの系統は同じ比で動かす)、`attack` はリバースベースの膨らむ長さ (秒)、
-/// `hp` はローカット (Hz)、`drive` は歪みの倍率 (ジャンルの荒さ)。歪みは 4 倍オーバーサンプリング。低域はモノ
-/// (どの系統も広がり 0)。選んだ系統の番号を返す
+/// `hp` はローカット (Hz)、`drive` は歪みの倍率 (ジャンルの荒さ)。低域はモノ (どの系統も広がり 0)。選んだ系統の番号を返す。
+/// 歪みの 4 倍は付けても外しても折り返しが変わらなかったので付けない。サブの系統だけシンセを内側 4 倍で回す
+/// (発振器の折り返しが A4 で 30 dB 減る。docs/sound_baseline.md「発振器の折り返し」)
 #[allow(clippy::too_many_arguments)]
 pub fn hs_bass(
     b: &mut Builder,
@@ -164,6 +166,7 @@ pub fn hs_bass(
         if x.preset == Preset::HsRevBass {
             s.attack = attack;
         }
+        s.oversample = x.preset == Preset::HsSubBass;
         if x.preset == Preset::HsStepBass {
             step::apply(
                 s,
@@ -184,7 +187,7 @@ pub fn hs_bass(
                 mid: -2.0,
                 mid_freq: 300.0
             }),
-            hardclip_os(x.drive * drive, 0.6, 0.0),
+            hardclip(x.drive * drive, 0.6, 0.0),
             fx!(Eq { lp: x.lp }),
             sidechain(3.0, 8.0, 1.0, 60.0),
         ],

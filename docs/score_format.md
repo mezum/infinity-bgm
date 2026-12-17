@@ -534,7 +534,7 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 | `dirty_mid_bass` | エレクトロハウスの歪ませる前提のミッドベース: saw × 3 + 1 オクターブ下の矩形波、LP 700 Hz・reso 0.5 をフィルタエンベロープで弾き 16 分 (0.25 拍) のフィルタの LFO で開閉、glide 15 ms のモノ (sub 無し) |
 | `metal_mid_bass` | フューチャーハウスの金属的なミッドベース: FM (比 2) + 1 オクターブ上の矩形波、頭だけ変調を深くして 3 半音上から落とす、LP 2.5 kHz、モノ |
 | `clang_mid_bass` | `metal_mid_bass` の別案: FM (比 √2) の鐘に近い金属音 + 1 オクターブ下の矩形波のサブ、頭は 5 半音上から落とす、LP 3 kHz、モノ |
-| `hs_rev_bass` | hardstyle 系のリバースベース: saw × 2 の薄いデチューン + サイン、立ち上がり 100 ms で膨らみ 12 ms で切れる、LP24 650 Hz。hardstyle 系のベース 6 種 (`hs_*_bass`) はどれも単音・グライド無し・広がり 0 (低域をモノに)・24 dB/oct のローパスで、歪みはチェーン (`hardclip` の `oversample: true`) |
+| `hs_rev_bass` | hardstyle 系のリバースベース: saw × 2 の薄いデチューン + サイン、立ち上がり 100 ms で膨らみ 12 ms で切れる、LP24 650 Hz。hardstyle 系のベース 6 種 (`hs_*_bass`) はどれも単音・グライド無し・広がり 0 (低域をモノに)・24 dB/oct のローパスで、歪みはチェーン (`hardclip`) |
 | `hs_mid_bass` | キックの尾と繋がるミッドベース: saw + 同じ高さの矩形波 + サイン、LP24 300 Hz を 80 ms だけ 1.5 oct 開く、D 180 ms・S 0.35 |
 | `hs_dirty_bass` | 強く歪ませる前提のダーティなベース: saw × 2 + サイン、LP24 550 Hz・reso 0.3 を 150 ms で 1 oct 開く |
 | `hs_off_bass` | 裏拍のハードベース: saw + サイン、D 180 ms・S 0.3 の弾く形、LP24 900 Hz を 120 ms で 1 oct 開く |

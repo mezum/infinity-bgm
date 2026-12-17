@@ -18,7 +18,7 @@ use super::{
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::parts::rawstyle::{
-    PITCH_PATTERNS, climax_layer, hardclip_os as hardclip, hs_bass,
+    PITCH_PATTERNS, climax_layer, hardclip, hardclip_os, hs_bass,
 };
 use crate::compose::sound::{adsr, duck, fx, sidechain, step, synth};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
@@ -311,7 +311,7 @@ pub fn kick_tune(root: i32, semis: i32) -> f32 {
 /// キックの音程 ([`kick_pitch`])
 fn mixed(b: &mut Builder, p: &Plan) {
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
-    t.fx.push(hardclip(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
+    t.fx.push(hardclip_os(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
     t.fx.push(fx!(Eq {
         mid: 4.0,
         mid_freq: 400.0,
@@ -696,7 +696,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2: 2.0,
                 mid2_freq: 2500.0
             }),
-            hardclip(drive, 0.55, 0.05),
+            scr_clip(lp, drive, 0.55, 0.05),
             fx!(Eq { lp: 12000.0 }),
             sidechain(5.0, 4.0, 2.0, 150.0),
             fx!(Delay {
@@ -755,7 +755,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2: 2.0,
                 mid2_freq: 2500.0
             }),
-            hardclip(SCREECH_DRIVE, 0.55, 0.05),
+            scr_clip(sp, SCREECH_DRIVE, 0.55, 0.05),
             fx!(Eq { lp: 12000.0 }),
             sidechain(5.0, 4.0, 2.0, 150.0),
             // リバーブはトラック数の上限 (共通の検査 `sound_chains`) があるので、左右に跳ねるディレイを深めにして広げる
@@ -789,7 +789,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 high: -3.0,
                 high_freq: 8000.0
             }),
-            hardclip(2.0, 0.6, 0.0),
+            scr_clip(lp, 2.0, 0.6, 0.0),
             sidechain(5.0, 4.0, 2.0, 150.0),
             fx!(Width { amount: 1.9 }),
         ],
@@ -884,9 +884,21 @@ fn escalate(b: &mut Builder, p: &Plan) {
 /// アンチクライマックスのスクリーチの歪み (hardclip の drive)
 const SCREECH_DRIVE: f32 = 3.5;
 
-/// マスターは先読みのリミッタ (標本の間の山を -1 dBTP に収める。`Hooks::finish`)
+/// スクリーチの歪み: FM のスクリーチだけ 4 倍 (ほかの系統は付けても外しても折り返しが変わらなかった。
+/// docs/sound_baseline.md「発振器の折り返し」)
+fn scr_clip(p: Preset, drive: f32, ceiling: f32, bias: f32) -> crate::fx::FxSpec {
+    if p == Preset::RawFmScreech {
+        hardclip_os(drive, ceiling, bias)
+    } else {
+        hardclip(drive, ceiling, bias)
+    }
+}
+
+/// マスターは先読みのリミッタ (標本の間の山を -1 dBTP に収める。`Hooks::finish`)。主旋律のまとまり (スクリーチ) のシンセは
+/// 内側 4 倍で回す (発振器の折り返しを減らす。docs/sound_baseline.md「発振器の折り返し」)
 fn finish(s: &mut crate::score::Score, _p: &Plan) {
     s.master.lookahead = true;
+    crate::compose::sound::oversample_leads(s);
 }
 
 /// アンチクライマックスのスクリーチの型 (2 小節。follow: root の度数、1 = 根音・2 / 3 = スケールの 2 度・3 度上・

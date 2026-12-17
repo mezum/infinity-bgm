@@ -511,7 +511,8 @@ euphoric を比較相手にする `rawstyle_source`・`rawstyle_character`・`ra
 | `hs_step_bass` | saw × 2 + サイン、LP24 400 Hz・reso 0.45 を 16 分のステップ型 LFO で刻む (`step:bass`)、歪み ×3 | フィルタが 16 分で開閉するうねるベース |
 
 - どの系統も単音・グライド無し・ユニゾンの広がり 0 (低域をモノに。前は Reese の広がり 0.4 で 150 Hz 未満の相関 0.90)。
-- 歪みは全部 `hardclip` の `oversample: true` (前は 48 kHz のまま強く潰していて、外れた成分が −41〜−45 dB)。
+- 歪みは `hardclip`。4 倍 (`oversample: true`) は付けても外しても外れた成分が変わらなかったので外した。サブの系統 (`hs_sub_bass`) だけシンセを
+  内側 4 倍で回す (外れた成分が A4 で −56〜−64 → −87〜−94 dB。[sound_baseline.md](../sound_baseline.md) 10.5)。
 - 音量は系統ごとの倍率 (`HS_BASSES` の `gain`) で、同じ拍の裏の型をチェーン込みで鳴らした RMS をリバースベースに ±1.5 dB で揃える
   (検査 `hs_bass_families`)。
 
@@ -522,7 +523,7 @@ euphoric を比較相手にする `rawstyle_source`・`rawstyle_character`・`ra
 
 | 芯 | 作り |
 |---|---|
-| `supersaw` (既存の芯) | 11 声・32 セント、配分 1.65・外側 0.58 (下の 15.3)、軽い歪み (`drive` ×2、mix 0.25、`oversample`) |
+| `supersaw` (既存の芯) | 11 声・32 セント、配分 1.65・外側 0.58 (下の 15.3)、軽い歪み (`drive` ×2、mix 0.25) |
 | `bigroom_lead` (既存の芯) | 変えていない |
 | `supersaw` 12 声 (アンセム) | 12 声・36 セント、LP 9 kHz、A 5 ms・D 220 ms・S 0.75・R 150 ms (回答の数値) |
 | `euph_pluck_lead` | saw × 4 (12 セント) + 少しずらした saw、LP24 を 140 ms で開いて閉じる |
@@ -551,7 +552,8 @@ euphoric を比較相手にする `rawstyle_source`・`rawstyle_character`・`ra
 ### 15.4 マスター・歪み
 
 - マスターは先読みのリミッタ (`lookahead: true`、`finish`)。標本の間の山を −1 dBTP に収める。
-- キック・ベース・スクリーチのハードクリップと主旋律の `drive` は 4 倍オーバーサンプリング。キックの音そのもの (キット・クリップの値) は変えていない。
+- キックのハードクリップは 4 倍オーバーサンプリング。主旋律のまとまりのシンセは内側 4 倍 (`sound::oversample_leads`)。ベース・スクリーチのハードクリップと
+  主旋律の `drive` の 4 倍は、付けても外しても外れた成分が変わらなかったので外した ([sound_baseline.md](../sound_baseline.md) 10.5)。キックの音そのもの (キット・クリップの値) は変えていない。
 
 ### 15.5 出典
 

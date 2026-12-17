@@ -555,6 +555,9 @@ euphoric と同じ (15.1・15.4 を参照。rawstyle は歪みを euphoric の 3
 | `raw_oct_screech` | 1 オクターブ上の saw を逆向きにずらして重ね、5 半音下からしゃくり上げ、9 Hz の深い揺れ (FL Studio の作例: saw 2 本を逆向きにデチューン・上向きのピッチのエンベロープ・速いピッチの LFO) |
 
 - 主旋律の歪み (hardclip) ・ステップ型 LFO・カットオフの揺らぎ (系統の値の 0.81〜1.25 倍) は系統によらず同じ。
+- 4 倍のオーバーサンプリング: スクリーチのシンセは内側 4 倍 (`sound::oversample_leads`)。歪み (hardclip) の 4 倍は `raw_fm_screech` と
+  キックだけ (FM は外すと外れた成分が A4 で 12〜13 dB 増える。ほかの系統とベースは付けても外しても変わらなかった。
+  [sound_baseline.md](../sound_baseline.md) 10.5)。
 - `lead2` (オクターブ上の重ね) は主旋律と同じ系統で広げる (hard_screech だけ今までどおりバンドパスを上げて細く)。
 - 音量は系統ごとの倍率で、主旋律のチェーン (歪み込み) の同じフレーズの RMS を hard_screech に ±1.5 dB で揃える (検査 `rawstyle_screech_families`)。
 - 共通の検査の「主旋律がスクリーチ」(`rawstyle_shape`・`raw_metrics`) と gabber の検査の「rawstyle の主旋律はスクリーチ」は、6 系統のどれかで数える。
