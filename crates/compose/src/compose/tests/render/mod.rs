@@ -2,7 +2,6 @@
 //! 環境変数 `IBGM_GENRES=j-core,euphoric` で対象のジャンルを絞れる (`common::heavy_genres`。未指定なら全部。
 //! 絞ったときはジャンルをまたぐ判定を飛ばして「飛ばした」と出す)。ジャンル専用の描画のテストは `genre/<名前>.rs`
 
-mod legacy;
 mod sound;
 mod stereo;
 mod structure;

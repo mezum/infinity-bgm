@@ -112,6 +112,8 @@ if [ "$CMD" = compare ]; then
             echo "  $f"
             case $f in
             *.yaml | *.log) diff "$DIR/base/$f" "$DIR/new/$f" 2>&1 | head -5 | sed 's/^/      /' || true ;;
+            # 差の大きさと位置 (docs/node_graph.md 10.3 の N7)
+            *.wav) (cd "$ROOT" && cargo xtask wavdiff "$DIR/base/$f" "$DIR/new/$f") 2>&1 | sed 's/^/      /' || true ;;
             esac
         done
         exit 1

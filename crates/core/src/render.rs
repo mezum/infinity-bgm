@@ -9,7 +9,7 @@
 //! スレッド数・チャンクの大きさで PCM は変わらない。
 
 use crate::fx::{Fx, FxSpec};
-use crate::graph::{Chunk, Graph};
+use crate::graph::Graph;
 use crate::score::{
     Curve, KeyChange, Placement, Pos, ResolvedChord, Root, Scale, Score, SectionKind, Token,
     Transform, degree_to_midi,
@@ -248,7 +248,7 @@ pub(crate) enum Ev {
         vel: f32,
         legato: bool,
         len: u32,
-        /// 音源の preroll で拍より早めたサンプル数 (frame は早めた後の位置)
+        /// クラップの前打ちの長さ (音源はその分だけ前から鳴らす。frame は拍の位置のまま。D7)
         pre: u32,
     },
     Off {
@@ -713,9 +713,20 @@ impl Renderer {
     }
 
     fn with_chunk(score: &Score, chunk: usize) -> Result<Renderer, String> {
+        Self::build(score, chunk, |_| {})
+    }
+
+    /// `edit` は下ろした配線を描く前に書き換える (テストがノードを挟むため)
+    fn build(
+        score: &Score,
+        chunk: usize,
+        edit: impl FnOnce(&mut Vec<crate::graph::NodeDef>),
+    ) -> Result<Renderer, String> {
         let sr = SAMPLE_RATE as f32;
         let (res, total) = resolve(score)?;
-        let graph = Graph::new(crate::lower::lower(score, &res, total, sr)?, chunk)?;
+        let mut defs = crate::lower::lower(score, &res, total, sr)?;
+        edit(&mut defs);
+        let graph = Graph::new(defs, chunk)?;
         Ok(Renderer {
             meta: meta_of(score, &res, total),
             tl: res.tl,
@@ -832,20 +843,18 @@ impl Renderer {
     fn render_seg(&mut self) {
         let p0 = self.rpos;
         let n = (self.meta.total_frames + self.head - p0).min(self.chunk as u64) as usize;
-        // 制御ブロックの頭ごとのテンポ (段 1a はどのノードにも描画の位置で渡す)
-        let ctxs = (0..n.div_ceil(CTRL))
-            .map(|j| {
-                let frame = p0 + (j * CTRL) as u64;
-                let (beat, bpm) = self.tl.at_frame(frame);
-                Ctx {
-                    sr: self.sr,
-                    spb: (60.0 / bpm) as f32 * self.sr,
-                    beat,
-                    frame,
-                }
-            })
-            .collect();
-        self.graph.run(Chunk { p0, n, ctxs }, &mut self.buf);
+        // 制御ブロックの頭ごとのテンポ (音楽の時刻で。ノードごとの揃えはエンジンが)
+        let (tl, sr) = (&self.tl, self.sr);
+        let ctx = |frame| {
+            let (beat, bpm) = tl.at_frame(frame);
+            Ctx {
+                sr,
+                spb: (60.0 / bpm) as f32 * sr,
+                beat,
+                frame,
+            }
+        };
+        self.graph.run(p0, n, ctx, &mut self.buf);
         self.rpos += n as u64;
         (self.buf_at, self.buf_len) = (self.head.saturating_sub(p0).min(n as u64) as usize, n);
     }
@@ -922,33 +931,19 @@ pub(crate) fn build_fx(
         .collect()
 }
 
-/// 音源が拍より前から鳴る分 (クラップの前打ち) だけノートオンを早める (曲頭より前には出さず、早めた量を
-/// `pre` で音源に伝える)。fx のトリガー (duck など) は早めない元のイベントを使う
-pub(crate) fn preroll(evs: &[Event], inst: &crate::score::Instrument, sr: f32) -> Vec<Event> {
+/// クラップの前打ち (D7): ノートオンは拍の位置のまま、`pre` に前打ちの長さを渡す。音源は前打ちから鳴らし、主バーストは
+/// その長さだけ後ろに出る。返す値 (前打ちの長さ) を音源のノードの遅れにすると、エンジンの揃えで主バーストが拍の上に来る
+pub(crate) fn preroll(evs: &mut [Event], inst: &crate::score::Instrument, sr: f32) -> usize {
     let crate::score::Instrument::Drum(d) = inst else {
-        return evs.to_vec();
+        return 0;
     };
-    let n = (d.preroll() * sr) as u64;
-    if n == 0 {
-        return evs.to_vec();
+    let n = (d.preroll() * sr) as u32;
+    for e in evs {
+        if let Ev::On { pre, .. } = &mut e.ev {
+            *pre = n;
+        }
     }
-    let mut out: Vec<Event> = evs
-        .iter()
-        .map(|e| match e.ev {
-            Ev::On { .. } => {
-                let k = n.min(e.frame);
-                let mut e = *e;
-                e.frame -= k;
-                if let Ev::On { pre, .. } = &mut e.ev {
-                    *pre = k as u32;
-                }
-                e
-            }
-            Ev::Off { .. } => *e,
-        })
-        .collect();
-    out.sort_by_key(|e| (e.frame, matches!(e.ev, Ev::Off { .. })));
-    out
+    n as usize
 }
 
 #[cfg(test)]
@@ -1234,34 +1229,56 @@ mod tests {
         }
     }
 
-    /// 配線の描画と、配線にする前の描画 (`legacy`) の PCM が 1 ビットも変わらない (examples と tests/fixtures の全部と、
-    /// 遅れとサイドチェインを入れた譜面)。生成の譜面の全ジャンルは ibgm-compose の `tests::legacy_pcm` (`--ignored`)
+    /// 遅れを足しても音は変わらない (N4・D8): 1 トラック (bass。サイドチェインの検出元でも掛かる側でもある) の音源の後に、
+    /// 遅れだけを宣言するノード (CTRL の倍数でない長さ。クラップの前打ちより長くし、曲全体の遅れも変える) を挟んでも、PCM が 1 ビットも変わらない
     #[test]
-    fn matches_legacy() {
-        let mut scores = vec![("wired".to_string(), wired_score())];
-        for dir in ["../../examples", "../../tests/fixtures"] {
-            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
-            for e in std::fs::read_dir(dir).unwrap() {
-                let p = e.unwrap().path();
-                if p.extension().is_some_and(|x| x == "yaml") {
-                    let y = std::fs::read_to_string(&p).unwrap();
-                    scores.push((p.display().to_string(), Score::from_yaml(&y).unwrap()));
+    fn added_latency_does_not_change_pcm() {
+        use crate::graph::{Buf, Chunk, Kind, Node, NodeDef, Port, Ref};
+        /// 入力を d サンプル遅らせ、その遅れを宣言する
+        struct Late(Vec<[f32; 2]>, usize);
+        impl Node for Late {
+            fn inputs(&self) -> Vec<Port> {
+                vec![Port {
+                    name: "audio".into(),
+                    kind: Kind::Stereo,
+                }]
+            }
+            fn outputs(&self) -> Vec<(String, Kind)> {
+                vec![("audio".into(), Kind::Stereo)]
+            }
+            fn latency(&self) -> usize {
+                self.0.len()
+            }
+            fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]) {
+                let (Some(Buf::Value(x)), Buf::Value(y)) = (ins[0], &mut outs[0]) else {
+                    unreachable!()
+                };
+                for i in 0..ch.n {
+                    let v = std::mem::replace(&mut self.0[self.1], [x[0][i], x[1][i]]);
+                    (y[0][i], y[1][i]) = (v[0], v[1]);
+                    self.1 = (self.1 + 1) % self.0.len();
                 }
             }
         }
-        let bad: Vec<_> = std::thread::scope(|sc| {
-            let hs: Vec<_> = scores
-                .iter()
-                .map(|(name, s)| {
-                    crate::test_jobs::spawn(sc, move || {
-                        (render(s).unwrap().pcm != crate::legacy::render(s).unwrap())
-                            .then_some(name)
-                    })
-                })
-                .collect();
-            hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
-        });
-        assert!(bad.is_empty(), "PCM が変わった: {bad:?}");
+        let s = wired_score();
+        let base = render(&s).unwrap().pcm;
+        let mut r = Renderer::build(&s, SEG, |defs| {
+            for d in defs.iter_mut() {
+                for (_, r) in d.ins.iter_mut().filter(|(_, r)| r.node == "bass/inst") {
+                    *r = Ref::to("bass/late");
+                }
+            }
+            defs.push(NodeDef {
+                id: "bass/late".into(),
+                node: Box::new(Late(vec![[0.0; 2]; 2000], 0)),
+                ins: vec![("audio".into(), Ref::to("bass/inst"))],
+            });
+        })
+        .unwrap();
+        assert!(r.head > Renderer::new(&s).unwrap().head);
+        let mut pcm = vec![0.0; r.total_frames() as usize * 2];
+        r.render_block(&mut pcm);
+        assert!(pcm == base, "遅れを足すと PCM が変わった");
     }
 
     /// プラグイン (hardclip) を譜面の YAML から名前で使える: 鳴る・書き出しと読み直しが一致・オートメーションの名前の検証
