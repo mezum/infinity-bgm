@@ -1168,6 +1168,15 @@ impl Meter {
 // エンジンスレッド
 // ---------------------------------------------------------------------------
 
+/// 画面に出すセクションの名前: ジャンルでの呼び名 → 譜面の名前 → 種類名の順に空でない方
+fn section_name(s: &crate::render::SectionMark) -> String {
+    match (&s.label, &s.name) {
+        (l, _) if !l.is_empty() => l.clone(),
+        (_, n) if !n.is_empty() => n.clone(),
+        _ => format!("{:?}", s.kind).to_lowercase(),
+    }
+}
+
 fn track_status(song: &Song, frame: f64, speed: f64) -> TrackStatus {
     let m = &song.meta;
     let f = frame.max(0.0) as u64;
@@ -1184,13 +1193,7 @@ fn track_status(song: &Song, frame: f64, speed: f64) -> TrackStatus {
             .sections
             .iter()
             .find(|s| s.start <= f && f < s.end)
-            .map(|s| {
-                if s.name.is_empty() {
-                    format!("{:?}", s.kind).to_lowercase()
-                } else {
-                    s.name.clone()
-                }
-            }),
+            .map(section_name),
         bar: m.bar_at(f),
         mood: m.mood,
     }
@@ -2124,5 +2127,23 @@ mod tests {
         );
         let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
         assert!((0.97..=1.0).contains(&peak), "{peak}");
+    }
+
+    #[test]
+    fn section_name_prefers_label() {
+        let mut s = crate::render::SectionMark {
+            kind: crate::score::SectionKind::Drop,
+            name: String::new(),
+            label: String::new(),
+            bar: 1,
+            bars: 8,
+            start: 0,
+            end: 0,
+        };
+        assert_eq!(super::section_name(&s), "drop");
+        s.name = "drop A".into();
+        assert_eq!(super::section_name(&s), "drop A");
+        s.label = "メイン・ドロップ".into();
+        assert_eq!(super::section_name(&s), "メイン・ドロップ");
     }
 }

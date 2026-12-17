@@ -126,6 +126,8 @@ pub struct RenderMeta {
 pub struct SectionMark {
     pub kind: SectionKind,
     pub name: String,
+    /// ジャンルでの呼び名 (譜面の `Section::label`。表示用。無ければ空)
+    pub label: String,
     /// 開始小節 (1 始まり) と小節数
     pub bar: u32,
     pub bars: u32,
@@ -779,6 +781,7 @@ impl Renderer {
                 .map(|s| SectionMark {
                     kind: s.kind,
                     name: s.name.clone(),
+                    label: s.label.clone(),
                     bar: s.at,
                     bars: s.bars,
                     start: tl.frame(tl.bar_start[s.at as usize - 1]),

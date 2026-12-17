@@ -2093,6 +2093,7 @@ mod tests {
                 sections: vec![SectionMark {
                     kind: crate::score::SectionKind::Outro,
                     name: String::new(),
+                    label: String::new(),
                     bar: bars as u32 - 7,
                     bars: 8,
                     start: 0,
@@ -3710,6 +3711,7 @@ mod tests {
             .map(|&(kind, bar, bars)| SectionMark {
                 kind,
                 name: String::new(),
+                label: String::new(),
                 bar,
                 bars,
                 start: meta.bars[bar as usize - 1],
