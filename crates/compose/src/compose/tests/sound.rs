@@ -1899,9 +1899,19 @@ fn wind_chime_is_smooth() {
                 .map(|seed| (seed, generate(g, seed, &Options::default())))
                 .find(|(_, s)| s.tracks.iter().any(|t| t.name == track))
             else {
+                // 構成の雛形のジャンルは、宣言に落ちサビ・ブリッジの行が無ければ上昇は出ない (melodic-dubstep。docs/form_per_genre.md 8 章)
+                let d = g.def();
+                let no_up = if d.form_templates.is_empty() {
+                    d.form.shape == form::Shape::Progressive
+                } else {
+                    !d.form_templates
+                        .iter()
+                        .flat_map(|t| t.secs)
+                        .any(|x| matches!(x.part, Part::Quiet | Part::Bridge))
+                };
                 assert!(
                     (g == Genre::Eurobeat && track == "chime_down")
-                        || (track == "chime_up" && g.def().form.shape == form::Shape::Progressive),
+                        || (track == "chime_up" && no_up),
                     "{g:?}: {track} が無い"
                 );
                 continue;

@@ -287,6 +287,15 @@ pub const DEF: GenreDef = GenreDef {
     // キメ・頂点に 7 度・9 度 (明るい和声の決め手)
     peak_tension: 1.0,
     space: Some(&SPACE),
+    // 構成の雛形 (docs/genres/future-bass.md 18 章)
+    form_templates: FORMS,
+    // セットアップの後半に薄いパッド (ユーザーの決定 1。回答 5 回目の注では、厚い和音のパッドかプラックのアルペジオを小さく入れる)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: false,
+    },
+    // ビルドの最後の 1 拍〜1 小節の無音 (ユーザーの決定 2)
+    silence_max: 4,
     ..GenreDef::DEFAULT
 };
 
@@ -650,8 +659,13 @@ fn lfo_phrases(b: &mut Builder, p: &Plan) {
         .iter()
         .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
     {
+        // 作り変えのドロップ (雛形の `half` の行) の前半は、和音のうねりを 8 分 (既定の型の倍以上の速さ) にする
+        // (構成の回答 5 回目では和音を刻む速さ (LFO の速さ) を変えるとある)
+        let fast = crate::compose::form::half_of(p, s).map_or(0, |x| x.1);
         for (j, bar) in (s.at..s.end()).step_by(8).enumerate() {
-            let k = if j % 2 == 0 {
+            let k = if bar < fast {
+                3
+            } else if j % 2 == 0 {
                 base
             } else {
                 let alt: &[usize] = if base == 0 { &[1, 3] } else { &[0, 3] };
@@ -794,6 +808,7 @@ fn rework(b: &mut Builder, p: &Plan) {
     half_time(b, p, &["dub_kick"], "fb-kick");
     fb_kicks(b, p, "dub_kick");
     hat_rolls_from(b, p, 0.6, "fb-hat", FB_HATS, FB_HAT_ROLLS);
+    halve_hats(b, p);
     roll_tune(b);
     fb_snares(b, p);
     // オープンハットは短く切る (「シュッ」と抜ける)
@@ -1484,3 +1499,185 @@ const SPACE: SpaceDef = SpaceDef {
     at: &[],
     ..SPACE_CALM
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Half, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 型 2 のドロップ 2 の呼び名 (前半のリズムを半分にする行。[`halve_hats`] が読む)
+const HALVE: &str = "ドロップ 2 (転調 or 変化)";
+
+/// 型 2 のドロップ 2 ([`HALVE`] の行) の前半: ハットを 8 分だけにする (16 分の刻み・ロールを外す。回答では前半のリズムを半分の密度にし、
+/// 後半で全部を出す。読み方は憶測)。ハットのロールの後に呼ぶ
+fn halve_hats(b: &mut Builder, p: &Plan) {
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| s.tpl.is_some_and(|t| t.name == HALVE))
+    {
+        let Some((_, mid, _)) = crate::compose::form::half_of(p, s) else {
+            continue;
+        };
+        let e = mid.min(s.end());
+        if s.at >= e {
+            continue;
+        }
+        crate::compose::form::cut(b, "hat", s.at, e);
+        // 3 連のロールの型は長さが整数の小節にならず `cut` が残すので、ここで外す
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "hat") {
+            t.clips
+                .retain(|c| c.param.is_some() || !(s.at..e).contains(&c.at.bar));
+        }
+        b.put("hat", "eighths", s.at, e - s.at);
+    }
+}
+
+/// ビルドの最後の 1 拍〜1 小節の無音 (拍と重み。回答 4 章では 1 小節 (または 2 拍)。重みは憶測)
+const STOP: &[(u8, f64)] = &[(4, 0.4), (2, 0.4), (1, 0.2)];
+
+/// 構成の雛形 (構成の回答 5 回目「1. Future Bass」の表。docs/genres/future-bass.md 18 章)。型 1・型 2 の割合 (約 80 / 20 %)。
+/// ビルド 2 の「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・アウトロの中身は今のまま (`plays` を書かない。
+/// 前後の曲と重ねる 4 つ打ちの素材なので、表のエネルギー 2 に対して上限を 3 に)。
+/// ドロップ 2 の作り変え: 前半は和音のうねりを速く ([`lfo_phrases`])。後半にリードをオクターブ上げてアルペジオを加える点は
+/// 今の編曲がすでにしている (1 オクターブ上の重ね `lead2` は最後のドロップの後半 (16 小節の行は全体)、アルペジオはどのドロップにも頭から)
+const FORMS: &[FormTemplate] = &[
+    // 型 1: メロディック・エモーショナル型 (約 80 %)
+    FormTemplate {
+        weight: 0.8,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ (コード / プラック)",
+                bars: &[(8, 0.6), (16, 0.4)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ヴァース (A メロ)",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (2, 3),
+                ..S
+            },
+            // 1 小節 (または 2 拍) の無音 + ワンショット (確率は今の 0.6)
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 0.8), (16, 0.2)],
+                energy: (4, 4),
+                gap: 0.6,
+                gap_beats: STOP,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ドロップ 1 (スーパーソー & サイドチェイン)",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            // ドラムを外し、コードと主旋律のかけら
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク / ヴァース 2",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ 2",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 1.0,
+                gap_beats: STOP,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ドロップ 2 (作り変え / 強化)",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (5, 5),
+                half: Some(Half { plays: None }),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+        ],
+    },
+    // 型 2: カワイイ・フューチャーベース / ゲーム系 (約 20 %)
+    FormTemplate {
+        weight: 0.2,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ヴァース",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルド",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 0.6,
+                gap_beats: STOP,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ドロップ 1",
+                bars: &[(16, 0.8), (32, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク (ピアノ / オルゴール)",
+                bars: &[(8, 0.6), (16, 0.4)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルド 2",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 1.0,
+                gap_beats: STOP,
+                ..S
+            },
+            // 前半はリズムを半分に (ハットを 16 分の刻みとロールから 8 分へ。`halve_hats`。憶測)、後半で全開
+            FormSec {
+                part: Part::Drop,
+                name: HALVE,
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (5, 5),
+                half: Some(Half { plays: None }),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(8, 0.8), (16, 0.2)],
+                energy: (2, 3),
+                ..S
+            },
+        ],
+    },
+];
