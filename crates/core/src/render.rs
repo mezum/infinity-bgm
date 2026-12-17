@@ -4,24 +4,18 @@
 //! 中断は呼ぶのをやめる (drop する) だけ、スロットリングは呼び出し側がブロック間で sleep する。
 //! 制御レート処理 (オートメーション・係数更新) は絶対サンプル位置の 32 サンプル境界で行うので、
 //! ブロックサイズに関係なく同じ譜面からは同じ PCM が出る。
-//! 内部では `MAX_BLOCK` (256) サンプルずつ描き、音源・エフェクトには制御ブロックの頭の `set`・`control` と
-//! ノートのイベントを出来事の列にして 1 回で渡す (`Effect::run`・`Instrument::run`。WASM の呼び出しを減らすため)。
-//! トラックは `SEG` (8192 フレーム) の区間ごとに、サイドチェインの段ごとに並列に描ける ([`Renderer::set_threads`]。
-//! docs/plugins.md 4.1.31)。スレッド数で PCM は変わらない。
+//! 譜面は描画の開始時に配線 (ノードの並び) に下ろし (`lower`。docs/node_graph.md 4.13 の対応)、配線のエンジン (`graph`) が
+//! `SEG` (8192 フレーム) のチャンクごとに描く。入力の描き終わったノードから並列に描ける ([`Renderer::set_threads`])。
+//! スレッド数・チャンクの大きさで PCM は変わらない。
 
-use crate::fx::{BandLimit, Fx, FxSpec, Limiter, LookaheadLimiter, ScBuf};
+use crate::fx::{Fx, FxSpec};
+use crate::graph::{Chunk, Graph};
 use crate::score::{
     Curve, KeyChange, Placement, Pos, ResolvedChord, Root, Scale, Score, SectionKind, Token,
     Transform, degree_to_midi,
 };
-use crate::synth::{new_instrument, param_index};
-use ibgm_sdk::Instrument as InstrumentRt;
+use crate::synth::param_index;
 use ibgm_sdk::{BlockEvent, MAX_BLOCK, Source};
-use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
-use std::thread::JoinHandle;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
@@ -91,10 +85,10 @@ mod mxcsr {
 /// 制御レートの間隔 (サンプル)
 pub(crate) const CTRL: usize = ibgm_sdk::CTRL;
 /// 1 回に描く長さ (`MAX_BLOCK`) の中の制御ブロックの数
-const SUB: usize = MAX_BLOCK / CTRL;
+pub(crate) const SUB: usize = MAX_BLOCK / CTRL;
 
 /// 音源・エフェクトに 1 回で渡す出来事の列 (`(ブロックの頭からの位置, 出来事)`)
-type Events = Vec<(u32, BlockEvent)>;
+pub(crate) type Events = Vec<(u32, BlockEvent)>;
 
 /// 制御レートで音源・エフェクトに渡す状態 (プラグインと同じ型)
 #[doc(hidden)] // DJ のミキサー (ibgm-player) 用
@@ -169,7 +163,7 @@ impl RenderMeta {
 // ---------------------------------------------------------------------------
 
 /// 小節・拍 ⇔ 拍 (曲頭からの 4 分音符数) ⇔ 秒 ⇔ サンプル の変換
-struct Timeline {
+pub(crate) struct Timeline {
     bar_start: Vec<f64>,
     /// (拍, bpm, その拍の秒)
     tempo: Vec<(f64, f64, f64)>,
@@ -234,7 +228,7 @@ impl Timeline {
     }
 
     /// サンプル位置 → (拍, bpm)
-    fn at_frame(&self, frame: u64) -> (f64, f64) {
+    pub(crate) fn at_frame(&self, frame: u64) -> (f64, f64) {
         let sec = frame as f64 / SAMPLE_RATE as f64;
         let i = self.tempo.partition_point(|t| t.2 <= sec).saturating_sub(1);
         let (b0, bpm, s0) = self.tempo[i];
@@ -247,7 +241,7 @@ impl Timeline {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy)]
-enum Ev {
+pub(crate) enum Ev {
     On {
         id: u32,
         midi: Option<f32>,
@@ -263,13 +257,37 @@ enum Ev {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Event {
-    frame: u64,
-    ev: Ev,
+pub(crate) struct Event {
+    pub(crate) frame: u64,
+    pub(crate) ev: Ev,
+}
+
+impl Ev {
+    /// 音源に渡す出来事
+    pub(crate) fn block(self) -> BlockEvent {
+        match self {
+            Ev::On {
+                id,
+                midi,
+                vel,
+                legato,
+                len,
+                pre,
+            } => BlockEvent::NoteOn {
+                id,
+                midi,
+                vel,
+                legato,
+                len,
+                pre,
+            },
+            Ev::Off { id } => BlockEvent::NoteOff(id),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Target {
+pub(crate) enum Target {
     Volume,
     Pan,
     /// fx の前の入力ゲイン (0〜1)。0 で直接音だけ止まり、リバーブ・ディレイの余韻は残る
@@ -279,16 +297,16 @@ enum Target {
     Fx(usize, String),
 }
 
-struct Lane {
-    param: String,
-    target: Target,
+pub(crate) struct Lane {
+    pub(crate) param: String,
+    pub(crate) target: Target,
     /// (サンプル位置, 値, 次の点まで指数補間するか)
     pts: Vec<(u64, f32, bool)>,
     i: usize,
 }
 
 impl Lane {
-    fn value(&mut self, pos: u64) -> Option<f32> {
+    pub(crate) fn value(&mut self, pos: u64) -> Option<f32> {
         let p = &self.pts;
         if pos < p[0].0 {
             return None; // 最初の点より前は譜面の既定値のまま
@@ -358,37 +376,10 @@ fn fx_index(fx: &[FxSpec], sel: &str) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
-/// トラック 1 本分の実行時状態
-struct TrackRt {
-    inst: Box<dyn InstrumentRt>,
-    fx: Vec<Fx>,
-    events: Vec<Event>,
-    ei: usize,
-    lanes: Vec<Lane>,
-    volume: f32,
-    pan: f32,
-    gl: f32,
-    gr: f32,
-    /// fx の前の入力ゲイン (目標値と、~5ms で追従する現在値)
-    input: f32,
-    gi: f32,
-    /// いま描いているブロックの、制御ブロックごとの (volume, pan, input)
-    vpi: [(f32, f32, f32); SUB],
-    /// いま描いているブロックの音源・エフェクト (fx の並び) への出来事
-    inst_ev: Events,
-    fx_ev: Vec<Events>,
-    /// いまの区間の `MAX_BLOCK` ごとの、volume / pan を掛けた寄与 (マスターの合計に足す)
-    mixed: Vec<ScBuf>,
-    /// 寄与を遅らせる輪 (長さ = 曲でいちばん遅れるトラックとのチェーンの遅れの差。`FxSpec::latency`)。
-    /// 全トラックの寄与の遅れを揃え、揃えた遅れはマスターで頭を詰める (`Renderer::head`)
-    lag: Vec<[f32; 2]>,
-    lag_at: usize,
-}
-
 /// 譜面を解決した結果の時間軸情報
-struct Resolved<'a> {
+pub(crate) struct Resolved<'a> {
     score: &'a Score,
-    tl: Timeline,
+    pub(crate) tl: Timeline,
     keys: Vec<(f64, i32, Scale)>,
     chords: Vec<(f64, ResolvedChord)>,
 }
@@ -405,7 +396,12 @@ impl Resolved<'_> {
     }
 
     /// ノート clip の配置 → ノートオン / オフ
-    fn events(&self, ps: &[Placement], total: u64, path: &str) -> Result<Vec<Event>, String> {
+    pub(crate) fn events(
+        &self,
+        ps: &[Placement],
+        total: u64,
+        path: &str,
+    ) -> Result<Vec<Event>, String> {
         struct N {
             start: f64,
             dur: f64,
@@ -513,7 +509,7 @@ impl Resolved<'_> {
     }
 
     /// env clip の配置 → オートメーションレーン (param ごとに 1 本)
-    fn lanes(
+    pub(crate) fn lanes(
         &self,
         ps: &[Placement],
         fx: &[FxSpec],
@@ -562,107 +558,30 @@ impl Resolved<'_> {
 // レンダラ
 // ---------------------------------------------------------------------------
 
-/// インクリメンタルレンダラ
+/// インクリメンタルレンダラ。譜面を配線 (`lower`) に下ろし、配線のエンジン (`graph`) で描く
 pub struct Renderer {
     tl: Timeline,
     meta: RenderMeta,
-    /// トラック (描画のワーカーと共有する)
-    tracks: Arc<Vec<Slot>>,
-    /// サイドチェインの段 (段 0 は検出元を持たないトラック、段 k は段 k-1 以下だけを検出元に持つ)。
-    /// 同じ段のトラックは互いに独立なので並列に描ける
-    levels: Vec<Vec<usize>>,
-    /// 描画のワーカー (2 スレッド以上のとき。[`Renderer::set_threads`])
-    pool: Option<Pool>,
-    master_fx: Vec<Fx>,
-    master_lanes: Vec<Lane>,
-    master_vol: f32,
-    master_gain: f32,
-    ceiling: f32,
-    /// リミッタの前の帯域制限 (20 Hz〜20 kHz。譜面に依らず常に)
-    band: BandLimit,
-    limiter: Limiter,
-    /// マスターの `lookahead: true` のとき、`limiter` の代わりに掛ける
-    lookahead: Option<LookaheadLimiter>,
-    /// 出力の遅れ (トラックのチェーン・マスターのエフェクト・先読みの和)。描いた頭のこの長さを捨て、終わりを同じだけ
-    /// 長く描く (拍の位置を譜面どおりにする)
+    graph: Graph,
+    /// 出力の遅れ (renderer の入力の遅れ。トラックのチェーン・マスターのエフェクト・先読みの和)。描いた頭のこの長さを捨て、
+    /// 終わりを同じだけ長く描く (拍の位置を譜面どおりにする)
     head: u64,
     /// 描き終えたフレーム数 (渡し終えた `pos` より `head` だけ先へ進む)
     rpos: u64,
     /// 渡し終えたフレーム数
     pos: u64,
     sr: f32,
-    /// 描いた区間 (インターリーブ、`SEG` フレーム) と、その中の渡し終えた位置・長さ
+    /// 描いた区間 (インターリーブ、チャンクの長さ) と、その中の渡し終えた位置・長さ
     buf: Vec<f32>,
     buf_at: usize,
     buf_len: usize,
-    /// マスターのエフェクトへの出来事
-    master_ev: Vec<Events>,
-    /// 計測用 (`render_stems`): いまの区間のトラックごとの寄与 (インターリーブ)。使わないときは空
-    stems: Vec<Vec<f32>>,
+    /// チャンクの長さ (フレーム、`MAX_BLOCK` の倍数)
+    chunk: usize,
 }
 
-/// 1 回にまとめて描く長さ (フレーム、`MAX_BLOCK` の倍数)。トラックの並列はこの区間ごと・段ごとに割り振る
-/// (短いと待ち合わせの割合が増え、長いとトラックごとの区間の信号の置き場が増える: 1 トラック 128 KiB)
-const SEG: usize = 32 * MAX_BLOCK;
-
-/// いまの区間 (ワーカーに渡す)
-struct Seg {
-    p0: u64,
-    n: usize,
-    /// 制御ブロックの頭ごとの Ctx (区間の頭から)
-    ctxs: Vec<Ctx>,
-}
-
-/// 1 つの段の仕事: `ids` のトラックの区間を、手の空いたスレッドから順に取って描く
-struct Task {
-    seg: Arc<Seg>,
-    ids: Vec<usize>,
-    next: AtomicUsize,
-}
-
-impl Task {
-    fn work(&self, tracks: &[Slot]) {
-        let _ftz = FtzGuard::new();
-        while let Some(&ti) = self.ids.get(self.next.fetch_add(1, Relaxed)) {
-            let s = &tracks[ti];
-            let out = &mut s.out.write().unwrap_or_else(PoisonError::into_inner);
-            lock(&s.t).run_seg(&self.seg, tracks, out);
-        }
-    }
-}
-
-/// トラック 1 本と、その区間の `MAX_BLOCK` ごとの信号 (fx 通過後・volume 前。サイドチェインの検出に使う)。
-/// 区間ごとに、描くスレッドが両方を書き込みでロックし、後の段のトラックとマスターが信号を読み出しでロックする
-/// (検出元は前の段で描き終えているので取り合わない)
-struct Slot {
-    t: Mutex<TrackRt>,
-    out: RwLock<Vec<ScBuf>>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn read<T>(m: &RwLock<T>) -> RwLockReadGuard<'_, T> {
-    m.read().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// 描画のワーカー (曲の描画のあいだ生かしておき、drop で止める)。呼び出し側のスレッドも 1 本として働く
-struct Pool {
-    tx: Vec<Sender<Arc<Task>>>,
-    /// 仕事を終えた知らせ (false = panic した)
-    done: Receiver<bool>,
-    handles: Vec<JoinHandle<()>>,
-}
-
-impl Drop for Pool {
-    fn drop(&mut self) {
-        self.tx.clear();
-        for h in self.handles.drain(..) {
-            let _ = h.join();
-        }
-    }
-}
+/// 1 回にまとめて描く長さ (フレーム、`MAX_BLOCK` の倍数)。ノードの並列はこの区間ごとに割り振る
+/// (短いと待ち合わせの割合が増え、長いとノードごとの出力の置き場が増える: ステレオの出力 1 本で 64 KiB)
+pub(crate) const SEG: usize = 32 * MAX_BLOCK;
 
 /// アプリの既定の描画スレッド数: 使えるコア数 − 1 (下限 1) と 2 の小さい方
 /// (ゲームや配信ソフトと同じ機械で動くので控えめに)
@@ -678,6 +597,8 @@ pub struct Rendered {
     /// インターリーブのステレオ (L, R, L, R, ...)
     pub pcm: Vec<f32>,
     pub meta: RenderMeta,
+    /// renderer に届いた NaN・無限大の数 (その値は 0 にした。docs/node_graph.md 10.3 の N1)
+    pub nonfinite: u64,
 }
 
 /// 譜面を一括でレンダリングする (1 スレッド)
@@ -695,181 +616,118 @@ pub fn render_with(
     r.set_threads(threads, init);
     let mut pcm = vec![0.0; r.total_frames() as usize * 2];
     r.render_block(&mut pcm);
-    Ok(Rendered { pcm, meta: r.meta })
+    Ok(Rendered {
+        pcm,
+        nonfinite: r.nonfinite(),
+        meta: r.meta,
+    })
+}
+
+/// 譜面を検証し、時間軸・キー・コードを解決する。曲の長さ (フレーム) も返す
+pub(crate) fn resolve(score: &Score) -> Result<(Resolved<'_>, u64), String> {
+    score.validate()?;
+    let tl = Timeline::new(score)?;
+    let total = tl.frame(tl.bar_start[score.bars as usize]);
+    let mut keys = vec![];
+    for (i, KeyChange { at, root, scale }) in score.key.iter().enumerate() {
+        keys.push((
+            tl.beat(*at).map_err(|e| format!("key[{i}]: {e}"))?,
+            root.midi,
+            *scale,
+        ));
+    }
+    let mut res = Resolved {
+        score,
+        tl,
+        keys,
+        chords: vec![],
+    };
+    for prog in &score.chords {
+        for (bi, bar) in prog.prog.0.iter().enumerate() {
+            let i = (prog.at - 1) as usize + bi;
+            let (b0, b1) = (res.tl.bar_start[i], res.tl.bar_start[i + 1]);
+            for (ci, c) in bar.iter().enumerate() {
+                let b = b0 + (b1 - b0) * ci as f64 / bar.len() as f64;
+                let scale = res.key(b).1;
+                res.chords.push((b, c.resolve(scale)));
+            }
+        }
+    }
+    res.chords.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let keys = &res.keys;
+    crate::score::link_basses(&mut res.chords, |b| {
+        let i = keys.partition_point(|k| k.0 <= b).saturating_sub(1);
+        (keys[i].1, keys[i].2)
+    });
+    Ok((res, total))
+}
+
+fn meta_of(score: &Score, res: &Resolved, total: u64) -> RenderMeta {
+    let tl = &res.tl;
+    RenderMeta {
+        sample_rate: SAMPLE_RATE,
+        total_frames: total,
+        bars: tl.bar_start.iter().map(|&b| tl.frame(b)).collect(),
+        beats: (0..*tl.bar_start.last().unwrap() as u64)
+            .map(|b| tl.frame(b as f64))
+            .collect(),
+        sections: score
+            .sections
+            .iter()
+            .map(|s| SectionMark {
+                kind: s.kind,
+                name: s.name.clone(),
+                label: s.label.clone(),
+                bar: s.at,
+                bars: s.bars,
+                start: tl.frame(tl.bar_start[s.at as usize - 1]),
+                end: tl.frame(tl.bar_start[(s.at + s.bars - 1) as usize]),
+            })
+            .collect(),
+        tempo: tl
+            .tempo
+            .iter()
+            .map(|&(b, bpm, _)| TempoMark {
+                frame: tl.frame(b),
+                bpm,
+            })
+            .collect(),
+        keys: score
+            .key
+            .iter()
+            .zip(&res.keys)
+            .map(|(k, r)| KeyMark {
+                frame: tl.frame(r.0),
+                root: k.root.clone(),
+                scale: k.scale,
+            })
+            .collect(),
+        mood: score.mood,
+    }
 }
 
 impl Renderer {
-    /// 譜面を検証し、イベント列・音源・エフェクトを準備する (メタデータはこの時点で確定)
+    /// 譜面を検証し、配線に下ろして音源・エフェクトを準備する (メタデータはこの時点で確定)
     pub fn new(score: &Score) -> Result<Renderer, String> {
-        score.validate()?;
+        Self::with_chunk(score, SEG)
+    }
+
+    fn with_chunk(score: &Score, chunk: usize) -> Result<Renderer, String> {
         let sr = SAMPLE_RATE as f32;
-        let tl = Timeline::new(score)?;
-        let total = tl.frame(tl.bar_start[score.bars as usize]);
-        let mut keys = vec![];
-        for (i, KeyChange { at, root, scale }) in score.key.iter().enumerate() {
-            keys.push((
-                tl.beat(*at).map_err(|e| format!("key[{i}]: {e}"))?,
-                root.midi,
-                *scale,
-            ));
-        }
-        let mut res = Resolved {
-            score,
-            tl,
-            keys,
-            chords: vec![],
-        };
-        for prog in &score.chords {
-            for (bi, bar) in prog.prog.0.iter().enumerate() {
-                let i = (prog.at - 1) as usize + bi;
-                let (b0, b1) = (res.tl.bar_start[i], res.tl.bar_start[i + 1]);
-                for (ci, c) in bar.iter().enumerate() {
-                    let b = b0 + (b1 - b0) * ci as f64 / bar.len() as f64;
-                    let scale = res.key(b).1;
-                    res.chords.push((b, c.resolve(scale)));
-                }
-            }
-        }
-        res.chords.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let keys = &res.keys;
-        crate::score::link_basses(&mut res.chords, |b| {
-            let i = keys.partition_point(|k| k.0 <= b).saturating_sub(1);
-            (keys[i].1, keys[i].2)
-        });
-
-        // トラック
-        let mut tracks = vec![];
-        let mut all_events = vec![];
-        for (ti, t) in score.tracks.iter().enumerate() {
-            let path = format!("tracks[{ti}] ({})", t.name);
-            all_events.push(res.events(&t.clips, total, &path)?);
-        }
-        for (ti, t) in score.tracks.iter().enumerate() {
-            let path = format!("tracks[{ti}] ({})", t.name);
-            let seed = (score.seed as u32)
-                ^ (score.seed >> 32) as u32
-                ^ (ti as u32 + 1).wrapping_mul(0x9E37_79B9);
-            let inst = new_instrument(&t.inst, seed, sr).map_err(|e| format!("{path}: {e}"))?;
-            let fx = build_fx(&t.fx, score, &all_events, sr, &path, Some(ti))?;
-            let lanes = res.lanes(&t.clips, &t.fx, Some(&t.inst), &path)?;
-            tracks.push(TrackRt {
-                inst,
-                fx,
-                events: preroll(&all_events[ti], &t.inst, sr),
-                ei: 0,
-                lanes,
-                volume: t.volume,
-                pan: t.pan,
-                gl: 0.0,
-                gr: 0.0,
-                input: 1.0,
-                gi: 1.0,
-                vpi: [(0.0, 0.0, 0.0); SUB],
-                inst_ev: vec![],
-                fx_ev: vec![vec![]; t.fx.len()],
-                mixed: vec![[[0.0; MAX_BLOCK]; 2]; SEG / MAX_BLOCK],
-                lag: vec![],
-                lag_at: 0,
-            });
-        }
-        // チェーンの遅れ (オーバーサンプリングの段) を揃える: 遅れの少ないトラックの寄与を最大に合わせて遅らせる
-        let lat = |fx: &[FxSpec]| fx.iter().map(FxSpec::latency).sum::<usize>();
-        // 音源の遅れ: `oversample` のシンセは内側の 4 倍のレートから落とす分
-        let inst_lat = |i: &crate::score::Instrument| match i {
-            crate::score::Instrument::Synth(p) if p.oversample => ibgm_dsp::os::DOWN4_DELAY,
-            _ => 0,
-        };
-        let lats: Vec<usize> = score
-            .tracks
-            .iter()
-            .map(|t| lat(&t.fx) + inst_lat(&t.inst))
-            .collect();
-        let lmax = lats.iter().copied().max().unwrap_or(0);
-        for (t, l) in tracks.iter_mut().zip(&lats) {
-            (t.gl, t.gr) = balance(t.volume, t.pan);
-            t.lag = vec![[0.0; 2]; lmax - l];
-        }
-        let master_fx = build_fx(&score.master.fx, score, &all_events, sr, "master", None)?;
-        let lookahead = score.master.lookahead.then(|| LookaheadLimiter::new(sr));
-        let head = (lmax
-            + lat(&score.master.fx)
-            + lookahead.as_ref().map_or(0, LookaheadLimiter::delay)) as u64;
-        let levels = sc_levels(&tracks, score)?;
-        let master_lanes = res.lanes(&score.master.clips, &score.master.fx, None, "master")?;
-
-        // メタデータ
-        let tl = &res.tl;
-        let meta = RenderMeta {
-            sample_rate: SAMPLE_RATE,
-            total_frames: total,
-            bars: tl.bar_start.iter().map(|&b| tl.frame(b)).collect(),
-            beats: (0..*tl.bar_start.last().unwrap() as u64)
-                .map(|b| tl.frame(b as f64))
-                .collect(),
-            sections: score
-                .sections
-                .iter()
-                .map(|s| SectionMark {
-                    kind: s.kind,
-                    name: s.name.clone(),
-                    label: s.label.clone(),
-                    bar: s.at,
-                    bars: s.bars,
-                    start: tl.frame(tl.bar_start[s.at as usize - 1]),
-                    end: tl.frame(tl.bar_start[(s.at + s.bars - 1) as usize]),
-                })
-                .collect(),
-            tempo: tl
-                .tempo
-                .iter()
-                .map(|&(b, bpm, _)| TempoMark {
-                    frame: tl.frame(b),
-                    bpm,
-                })
-                .collect(),
-            keys: score
-                .key
-                .iter()
-                .zip(&res.keys)
-                .map(|(k, r)| KeyMark {
-                    frame: tl.frame(r.0),
-                    root: k.root.clone(),
-                    scale: k.scale,
-                })
-                .collect(),
-            mood: score.mood,
-        };
+        let (res, total) = resolve(score)?;
+        let graph = Graph::new(crate::lower::lower(score, &res, total, sr)?, chunk)?;
         Ok(Renderer {
+            meta: meta_of(score, &res, total),
             tl: res.tl,
-            meta,
-            master_ev: vec![vec![]; master_fx.len()],
-            tracks: Arc::new(
-                tracks
-                    .into_iter()
-                    .map(|t| Slot {
-                        t: Mutex::new(t),
-                        out: RwLock::new(vec![[[0.0; MAX_BLOCK]; 2]; SEG / MAX_BLOCK]),
-                    })
-                    .collect(),
-            ),
-            levels,
-            pool: None,
-            master_fx,
-            master_lanes,
-            master_vol: score.master.volume,
-            master_gain: score.master.volume,
-            ceiling: 10f32.powf(score.master.ceiling.min(0.0) / 20.0),
-            band: BandLimit::new(sr),
-            limiter: Limiter::new(sr),
-            lookahead,
-            head,
+            head: graph.head() as u64,
+            graph,
             rpos: 0,
             pos: 0,
             sr,
-            buf: vec![0.0; 2 * SEG],
+            buf: vec![0.0; 2 * chunk],
             buf_at: 0,
             buf_len: 0,
-            stems: vec![],
+            chunk,
         })
     }
 
@@ -895,41 +753,20 @@ impl Renderer {
         self.pos >= self.meta.total_frames
     }
 
-    /// 描画のスレッド数 (呼び出し側のスレッドを含む。1 なら呼び出し側だけで描く)。トラックを段ごとに
-    /// スレッドへ割り振るので、どのスレッド数でも PCM は同じ。ワーカーは `init` (優先度の設定など) を
-    /// 最初に呼び、この `Renderer` の drop まで生きる。段の幅より多いスレッドは立てない
+    /// ここまでに renderer に届いた NaN・無限大の数 (その値は 0 にして渡した。docs/node_graph.md 10.3 の N1)
+    pub fn nonfinite(&self) -> u64 {
+        self.graph.nonfinite()
+    }
+
+    /// 描画のスレッド数 (呼び出し側のスレッドを含む。1 なら呼び出し側だけで描き、スレッドを起動しない)。
+    /// 入力の描き終わったノードから空いたスレッドで描くので、どのスレッド数でも PCM は同じ。ワーカーは `init`
+    /// (優先度の設定など) を最初に呼び、この `Renderer` の drop まで生きる。同時に描けるノードの数より多いスレッドは立てない
     pub fn set_threads(&mut self, n: usize, init: impl Fn() + Send + Sync + 'static) {
-        self.pool = None;
-        let width = self.levels.iter().map(Vec::len).max().unwrap_or(0);
-        let n = n.min(width);
-        if n <= 1 {
-            return;
-        }
-        let init = Arc::new(init);
-        let (done_tx, done) = mpsc::channel();
-        let (mut tx, mut handles) = (vec![], vec![]);
-        for i in 1..n {
-            let (jtx, jrx) = mpsc::channel::<Arc<Task>>();
-            let (tracks, init, done_tx) = (self.tracks.clone(), init.clone(), done_tx.clone());
-            let h = std::thread::Builder::new()
-                .name(format!("infinity-bgm render {i}"))
-                .spawn(move || {
-                    init();
-                    while let Ok(t) = jrx.recv() {
-                        let ok = std::panic::catch_unwind(AssertUnwindSafe(|| t.work(&tracks)));
-                        drop(t);
-                        let _ = done_tx.send(ok.is_ok());
-                    }
-                })
-                .expect("描画のワーカーを起動できません");
-            tx.push(jtx);
-            handles.push(h);
-        }
-        self.pool = Some(Pool { tx, done, handles });
+        self.graph.set_threads(n, init);
     }
 
     /// `out` (インターリーブ L/R) を埋め、書いたフレーム数を返す。曲の終端に達したら 0。
-    /// ヒープ確保は区間 (`SEG`) ごとの小さなもの (段の仕事の受け渡し) と、出来事の列が最初に伸びるときだけ。
+    /// ヒープ確保は区間 (チャンク) ごとの小さなもの (仕事の受け渡し) と、出来事の列が最初に伸びるときだけ。
     pub fn render_block(&mut self, out: &mut [f32]) -> usize {
         self.deliver(out, |_, _, _, _| {})
     }
@@ -958,9 +795,9 @@ impl Renderer {
         frames
     }
 
-    /// 計測用 (テスト専用): `render_block` と同じ出力を `out` に書き、トラック `ti` の寄与 (volume / pan 後・マスター前)
-    /// を `stems[group[ti]]` (インターリーブ L/R、`out` と同じ長さ) に足す。`group[ti]` が `stems.len()` 以上なら捨てる。
-    /// マスター前の合計は全トラックを同じグループにすれば得られる。曲頭からこれだけで描くこと
+    /// 計測用 (テスト専用): `render_block` と同じ出力を `out` に書き、トラック `ti` の寄与 (volume / pan 後・マスター前。
+    /// マスターの mixer の入力 `in[ti]` を遅れを揃えた後で読む) を `stems[group[ti]]` (インターリーブ L/R、`out` と同じ長さ) に足す。
+    /// `group[ti]` が `stems.len()` 以上なら捨てる。マスター前の合計は全トラックを同じグループにすれば得られる。曲頭からこれだけで描くこと
     #[cfg(any(test, feature = "test-util"))]
     #[doc(hidden)]
     pub fn render_stems(
@@ -969,30 +806,33 @@ impl Renderer {
         group: &[usize],
         stems: &mut [Vec<f32>],
     ) -> usize {
-        if self.stems.is_empty() {
-            self.stems = vec![vec![0.0; 2 * SEG]; self.tracks.len()];
-        }
         let frames = (out.len() / 2).min((self.meta.total_frames - self.pos) as usize);
         for s in stems.iter_mut() {
             s[..frames * 2].fill(0.0);
         }
+        let wires = self.graph.wires(crate::lower::MASTER);
         self.deliver(out, |me, done, at, k| {
-            for (ti, t) in me.stems.iter().enumerate() {
-                if let Some(s) = stems.get_mut(group[ti]) {
-                    for i in 0..k * 2 {
-                        s[done * 2 + i] += t[at * 2 + i];
-                    }
+            for (ti, w) in wires.iter().enumerate() {
+                if let (Some(s), Some(w)) = (stems.get_mut(group[ti]), w) {
+                    me.graph.read(*w, |b| {
+                        let [l, r] = b else {
+                            unreachable!("mixer の入力はステレオ")
+                        };
+                        for i in 0..k {
+                            s[(done + i) * 2] += l[at + i];
+                            s[(done + i) * 2 + 1] += r[at + i];
+                        }
+                    });
                 }
             }
         })
     }
 
-    /// 次の `SEG` フレーム (曲の終わりでは残り) を `buf` に描く。トラックは段ごとに (並列に) 区間の全部を描き、
-    /// そのあとマスターを `MAX_BLOCK` ずつ通す。どのブロックも 1 ブロックずつ描くのと同じ計算・同じ順番
+    /// 次のチャンク (曲の終わりでは残り) を `buf` に描く
     fn render_seg(&mut self) {
         let p0 = self.rpos;
-        let n = (self.meta.total_frames + self.head - p0).min(SEG as u64) as usize;
-        // 制御ブロックの頭ごとのテンポ (オートメーションは各トラック・マスターで出来事の列にする)
+        let n = (self.meta.total_frames + self.head - p0).min(self.chunk as u64) as usize;
+        // 制御ブロックの頭ごとのテンポ (段 1a はどのノードにも描画の位置で渡す)
         let ctxs = (0..n.div_ceil(CTRL))
             .map(|j| {
                 let frame = p0 + (j * CTRL) as u64;
@@ -1005,99 +845,20 @@ impl Renderer {
                 }
             })
             .collect();
-        let seg = Arc::new(Seg { p0, n, ctxs });
-        for ids in &self.levels {
-            let task = Arc::new(Task {
-                seg: seg.clone(),
-                ids: ids.clone(),
-                next: AtomicUsize::new(0),
-            });
-            let helpers = match &self.pool {
-                Some(p) if ids.len() > 1 => &p.tx[..p.tx.len().min(ids.len() - 1)],
-                _ => &[],
-            };
-            for tx in helpers {
-                tx.send(task.clone())
-                    .expect("描画のワーカーが止まっています");
-            }
-            task.work(&self.tracks);
-            for _ in helpers {
-                let ok = self.pool.as_ref().unwrap().done.recv() == Ok(true);
-                assert!(ok, "描画のワーカーが panic しました");
-            }
-        }
-        let tracks: Vec<_> = self.tracks.iter().map(|s| lock(&s.t)).collect();
-        let outs: Vec<_> = self.tracks.iter().map(|s| read(&s.out)).collect();
-        for (c, ctxs) in seg.ctxs.chunks(SUB).enumerate() {
-            let b0 = c * MAX_BLOCK;
-            let n = (n - b0).min(MAX_BLOCK);
-            let mut vol = [0.0; SUB];
-            self.master_ev.iter_mut().for_each(Vec::clear);
-            for (j, c) in ctxs.iter().enumerate() {
-                let at = (j * CTRL) as u32;
-                for l in &mut self.master_lanes {
-                    if let Some(v) = l.value(c.frame) {
-                        match &l.target {
-                            Target::Volume => self.master_vol = v,
-                            Target::Fx(i, name) => {
-                                if let Some(k) = self.master_fx[*i].index(name) {
-                                    self.master_ev[*i].push((at, BlockEvent::Set(k as u32, v)));
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                vol[j] = self.master_vol;
-                for e in &mut self.master_ev {
-                    e.push((at, BlockEvent::Control(*c)));
-                }
-            }
-            let (mut ml, mut mr) = ([0f32; MAX_BLOCK], [0f32; MAX_BLOCK]);
-            // 合計は常に譜面の順 (処理の順番・スレッド数に依らず同じ PCM にする)。
-            // 寄与は 0 + x (= x) なので、トラックごとに足してから合計に足しても、直に足すのと同じ PCM
-            for (ti, t) in tracks.iter().enumerate() {
-                let [tl, tr] = &t.mixed[c];
-                for i in 0..n {
-                    ml[i] += tl[i];
-                    mr[i] += tr[i];
-                }
-                if let Some(s) = self.stems.get_mut(ti) {
-                    for i in 0..n {
-                        s[(b0 + i) * 2] = tl[i];
-                        s[(b0 + i) * 2 + 1] = tr[i];
-                    }
-                }
-            }
-            for (fx, ev) in self.master_fx.iter_mut().zip(&self.master_ev) {
-                let key = fx.sc.map(|d| &outs[d][c]);
-                fx.run_sc(&mut ml[..n], &mut mr[..n], key, ev);
-            }
-            for i in 0..n {
-                self.master_gain += (vol[i / CTRL] - self.master_gain) * 0.004;
-                let (mut l, mut r) = (ml[i] * self.master_gain, mr[i] * self.master_gain);
-                self.band.process(&mut l, &mut r);
-                match &mut self.lookahead {
-                    Some(la) => la.process(&mut l, &mut r, self.ceiling),
-                    None => self.limiter.process(&mut l, &mut r, self.ceiling),
-                }
-                self.buf[(b0 + i) * 2] = l;
-                self.buf[(b0 + i) * 2 + 1] = r;
-            }
-        }
+        self.graph.run(Chunk { p0, n, ctxs }, &mut self.buf);
         self.rpos += n as u64;
         (self.buf_at, self.buf_len) = (self.head.saturating_sub(p0).min(n as u64) as usize, n);
     }
 }
 
-fn balance(vol: f32, pan: f32) -> (f32, f32) {
+pub(crate) fn balance(vol: f32, pan: f32) -> (f32, f32) {
     let pan = pan.clamp(-1.0, 1.0);
     (vol * (1.0 - pan).min(1.0), vol * (1.0 + pan).min(1.0))
 }
 
 /// エフェクトを作り、source の参照 (duck / notepan のトリガー、comp のサイドチェイン) を解決する。
 /// me はそのチェーンを持つトラック (マスターなら None)
-fn build_fx(
+pub(crate) fn build_fx(
     specs: &[FxSpec],
     score: &Score,
     events: &[Vec<Event>],
@@ -1161,55 +922,9 @@ fn build_fx(
         .collect()
 }
 
-/// サイドチェインの段 (検出元が前の段に来るように。循環はエラー)。段の中は譜面の順
-fn sc_levels(tracks: &[TrackRt], score: &Score) -> Result<Vec<Vec<usize>>, String> {
-    // 0 = 未訪問, 1 = 訪問中, 2 = 済み
-    fn visit(
-        i: usize,
-        tracks: &[TrackRt],
-        score: &Score,
-        mark: &mut [u8],
-        out: &mut Vec<usize>,
-    ) -> Result<(), String> {
-        match mark[i] {
-            2 => return Ok(()),
-            1 => {
-                return Err(format!(
-                    "tracks[{i}] ({}): comp のサイドチェインが循環しています",
-                    score.tracks[i].name
-                ));
-            }
-            _ => {}
-        }
-        mark[i] = 1;
-        for d in tracks[i].fx.iter().filter_map(|f| f.sc) {
-            visit(d, tracks, score, mark, out)?;
-        }
-        mark[i] = 2;
-        out.push(i);
-        Ok(())
-    }
-    let mut mark = vec![0u8; tracks.len()];
-    let mut order = vec![];
-    for i in 0..tracks.len() {
-        visit(i, tracks, score, &mut mark, &mut order)?;
-    }
-    // order は検出元が先に来る順なので、検出元の段は決まっている
-    let mut level = vec![0; tracks.len()];
-    for &i in &order {
-        let srcs = tracks[i].fx.iter().filter_map(|f| f.sc);
-        level[i] = srcs.map(|d| level[d] + 1).max().unwrap_or(0);
-    }
-    let mut levels = vec![vec![]; level.iter().max().map_or(0, |&m| m + 1)];
-    for (i, &l) in level.iter().enumerate() {
-        levels[l].push(i);
-    }
-    Ok(levels)
-}
-
 /// 音源が拍より前から鳴る分 (クラップの前打ち) だけノートオンを早める (曲頭より前には出さず、早めた量を
 /// `pre` で音源に伝える)。fx のトリガー (duck など) は早めない元のイベントを使う
-fn preroll(evs: &[Event], inst: &crate::score::Instrument, sr: f32) -> Vec<Event> {
+pub(crate) fn preroll(evs: &[Event], inst: &crate::score::Instrument, sr: f32) -> Vec<Event> {
     let crate::score::Instrument::Drum(d) = inst else {
         return evs.to_vec();
     };
@@ -1234,132 +949,6 @@ fn preroll(evs: &[Event], inst: &crate::score::Instrument, sr: f32) -> Vec<Event
         .collect();
     out.sort_by_key(|e| (e.frame, matches!(e.ev, Ev::Off { .. })));
     out
-}
-
-impl TrackRt {
-    /// 区間を `MAX_BLOCK` ずつ process → mix で描き、`out`・`mixed` に置く。
-    /// tracks は全トラック (検出元は前の段で描き終えている)
-    fn run_seg(&mut self, seg: &Seg, tracks: &[Slot], out: &mut [ScBuf]) {
-        let srcs: Vec<_> = self
-            .fx
-            .iter()
-            .map(|f| f.sc.map(|d| read(&tracks[d].out)))
-            .collect();
-        for (c, ctxs) in seg.ctxs.chunks(SUB).enumerate() {
-            let b0 = c * MAX_BLOCK;
-            let n = (seg.n - b0).min(MAX_BLOCK);
-            out[c] = self.process(seg.p0 + b0 as u64, n, ctxs, c, &srcs);
-            self.mix(n, &out[c], c);
-        }
-    }
-
-    /// p0 からの n フレームを、音源 → fx と通し、結果を out[c] に書く (volume / pan は mix で掛ける)。
-    /// ctxs は制御ブロックの頭ごとの Ctx、srcs は fx ごとのサイドチェインの検出元のトラック
-    fn process(
-        &mut self,
-        p0: u64,
-        n: usize,
-        ctxs: &[Ctx],
-        c: usize,
-        srcs: &[Option<RwLockReadGuard<Vec<ScBuf>>>],
-    ) -> ScBuf {
-        // 制御ブロックごとに、オートメーション (set)・control・その中のノートのイベントの順に積む
-        self.inst_ev.clear();
-        self.fx_ev.iter_mut().for_each(Vec::clear);
-        for (j, c) in ctxs.iter().enumerate() {
-            let at = (j * CTRL) as u32;
-            for l in &mut self.lanes {
-                if let Some(v) = l.value(c.frame) {
-                    match &l.target {
-                        Target::Volume => self.volume = v,
-                        Target::Pan => self.pan = v,
-                        Target::Input => self.input = v,
-                        Target::Inst(i) => self.inst_ev.push((at, BlockEvent::Set(*i as u32, v))),
-                        Target::Fx(i, name) => {
-                            if let Some(k) = self.fx[*i].index(name) {
-                                self.fx_ev[*i].push((at, BlockEvent::Set(k as u32, v)));
-                            }
-                        }
-                    }
-                }
-            }
-            self.vpi[j] = (self.volume, self.pan, self.input);
-            self.inst_ev.push((at, BlockEvent::Control(*c)));
-            for e in &mut self.fx_ev {
-                e.push((at, BlockEvent::Control(*c)));
-            }
-            let end = (c.frame + CTRL as u64).min(p0 + n as u64);
-            while let Some(e) = self.events.get(self.ei)
-                && e.frame < end
-            {
-                let at = e.frame.saturating_sub(p0) as u32;
-                self.inst_ev.push((
-                    at,
-                    match e.ev {
-                        Ev::On {
-                            id,
-                            midi,
-                            vel,
-                            legato,
-                            len,
-                            pre,
-                        } => BlockEvent::NoteOn {
-                            id,
-                            midi,
-                            vel,
-                            legato,
-                            len,
-                            pre,
-                        },
-                        Ev::Off { id } => BlockEvent::NoteOff(id),
-                    },
-                ));
-                self.ei += 1;
-            }
-        }
-        let [mut bl, mut br] = [[0f32; MAX_BLOCK]; 2];
-        self.inst.run(&mut bl[..n], &mut br[..n], &self.inst_ev);
-        for i in 0..n {
-            let input = self.vpi[i / CTRL].2;
-            if self.gi != 1.0 || input != 1.0 {
-                self.gi += (input - self.gi) * 0.004;
-                if (self.gi - input).abs() < 1e-4 {
-                    self.gi = input;
-                }
-                bl[i] *= self.gi;
-                br[i] *= self.gi;
-            }
-        }
-        for ((fx, ev), src) in self.fx.iter_mut().zip(&self.fx_ev).zip(srcs) {
-            let key = src.as_ref().map(|o| &o[c]);
-            fx.run_sc(&mut bl[..n], &mut br[..n], key, ev);
-        }
-        [bl, br]
-    }
-
-    /// b に volume / pan を掛けて mixed[c] に置く (0 に足す。マスターの合計は譜面の順に足す)
-    fn mix(&mut self, n: usize, b: &ScBuf, c: usize) {
-        let [out_l, out_r] = &mut self.mixed[c];
-        out_l[..n].fill(0.0);
-        out_r[..n].fill(0.0);
-        let (mut tl, mut tr) = (0.0, 0.0);
-        for i in 0..n {
-            if i % CTRL == 0 {
-                let (v, p, _) = self.vpi[i / CTRL];
-                (tl, tr) = balance(v, p);
-            }
-            // 音量・パンの変化は ~5ms で滑らかに追従
-            self.gl += (tl - self.gl) * 0.004;
-            self.gr += (tr - self.gr) * 0.004;
-            out_l[i] += b[0][i] * self.gl;
-            out_r[i] += b[1][i] * self.gr;
-            if let Some(x) = self.lag.get_mut(self.lag_at) {
-                std::mem::swap(&mut x[0], &mut out_l[i]);
-                std::mem::swap(&mut x[1], &mut out_r[i]);
-                self.lag_at = (self.lag_at + 1) % self.lag.len();
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1592,10 +1181,9 @@ mod tests {
         assert!(Renderer::new(&s).is_err());
     }
 
-    /// スレッド数 (1・2・3) と渡すブロックの大きさを変えても PCM が 1 ビットも変わらない。
-    /// サイドチェインを 3 段 (kick → bass → lead) にし、マスターの comp も kick で検出する
-    #[test]
-    fn threads_do_not_change_pcm() {
+    /// サイドチェインを 3 段 (kick → bass → lead) にし、マスターの comp も kick で検出する譜面。
+    /// 遅れの揃えも通るよう、lead の歪みを 4 倍のオーバーサンプリングにし、マスターを先読みのリミッタにする
+    fn wired_score() -> Score {
         let mut s = Score::from_yaml(EXAMPLE).unwrap();
         let comp = |src: &str| -> FxSpec {
             serde_saphyr::from_str(&format!(
@@ -1608,13 +1196,22 @@ mod tests {
             t.fx.push(comp(src));
         }
         s.master.fx.push(comp("kick"));
-        let r = Renderer::new(&s).unwrap();
-        assert_eq!(r.levels.len(), 3, "{:?}", r.levels);
+        let lead = s.tracks.iter_mut().find(|x| x.name == "lead").unwrap();
+        lead.fx
+            .push(serde_saphyr::from_str("{ type: drive, oversample: true }").unwrap());
+        s.master.lookahead = true;
+        s
+    }
+
+    /// スレッド数 (1・2・3・4) と渡すブロックの大きさを変えても PCM が 1 ビットも変わらない
+    #[test]
+    fn threads_do_not_change_pcm() {
+        let s = wired_score();
         let base = render(&s).unwrap().pcm;
-        for threads in [2, 3] {
+        for threads in [2, 3, 4] {
             let mut r = Renderer::new(&s).unwrap();
             r.set_threads(threads, || {});
-            assert_eq!(r.pool.as_ref().unwrap().handles.len(), threads - 1);
+            assert_eq!(r.graph.workers(), threads - 1);
             let mut pcm = vec![];
             let mut buf = vec![0.0; 2 * 3000];
             while let n @ 1.. = r.render_block(&mut buf) {
@@ -1622,6 +1219,49 @@ mod tests {
             }
             assert!(pcm == base, "{threads} スレッドで PCM が変わった");
         }
+    }
+
+    /// チャンクの大きさ (エンジンが 1 回に描く長さ) を変えても PCM が 1 ビットも変わらない
+    #[test]
+    fn chunk_size_does_not_change_pcm() {
+        let s = wired_score();
+        let base = render(&s).unwrap().pcm;
+        for chunk in [MAX_BLOCK, 3 * MAX_BLOCK] {
+            let mut r = Renderer::with_chunk(&s, chunk).unwrap();
+            let mut pcm = vec![0.0; r.total_frames() as usize * 2];
+            r.render_block(&mut pcm);
+            assert!(pcm == base, "チャンク {chunk} で PCM が変わった");
+        }
+    }
+
+    /// 配線の描画と、配線にする前の描画 (`legacy`) の PCM が 1 ビットも変わらない (examples と tests/fixtures の全部と、
+    /// 遅れとサイドチェインを入れた譜面)。生成の譜面の全ジャンルは ibgm-compose の `tests::legacy_pcm` (`--ignored`)
+    #[test]
+    fn matches_legacy() {
+        let mut scores = vec![("wired".to_string(), wired_score())];
+        for dir in ["../../examples", "../../tests/fixtures"] {
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.extension().is_some_and(|x| x == "yaml") {
+                    let y = std::fs::read_to_string(&p).unwrap();
+                    scores.push((p.display().to_string(), Score::from_yaml(&y).unwrap()));
+                }
+            }
+        }
+        let bad: Vec<_> = std::thread::scope(|sc| {
+            let hs: Vec<_> = scores
+                .iter()
+                .map(|(name, s)| {
+                    crate::test_jobs::spawn(sc, move || {
+                        (render(s).unwrap().pcm != crate::legacy::render(s).unwrap())
+                            .then_some(name)
+                    })
+                })
+                .collect();
+            hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
+        });
+        assert!(bad.is_empty(), "PCM が変わった: {bad:?}");
     }
 
     /// プラグイン (hardclip) を譜面の YAML から名前で使える: 鳴る・書き出しと読み直しが一致・オートメーションの名前の検証
@@ -1859,7 +1499,7 @@ mod tests {
             kind: &BAD,
             params: ParamMap(vec![]),
         });
-        let mut inst = new_instrument(&spec, 1, 48000.0).unwrap();
+        let mut inst = crate::synth::new_instrument(&spec, 1, 48000.0).unwrap();
         let (mut l, mut r) = ([0f32; 32], [0f32; 32]);
         for want in [0.0, 0.0, 0.5] {
             inst.render(&mut l, &mut r);
@@ -1943,8 +1583,9 @@ mod tests {
         );
         let e = Renderer::new(&with(&NOTES, "")).err().unwrap();
         assert!(e.ends_with("triggers [0]"), "{e}");
+        // 検出元は kick の fx 通過後・volume 前 (kick の fader の入力と同じ出力)
         let r = Renderer::new(&with(&SIGNAL, "kick")).unwrap();
-        assert_eq!(lock(&r.tracks[1].t).fx[0].sc, Some(0));
+        assert_eq!(r.graph.wires("a/fx0")[1], r.graph.wires("kick/fader")[0]);
         assert!(Renderer::new(&with(&SIGNAL, "a")).is_err());
     }
 

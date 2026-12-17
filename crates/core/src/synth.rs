@@ -3115,5 +3115,18 @@ pub(crate) fn param_index(spec: &Instrument, name: &str) -> Option<usize> {
     }
 }
 
+/// [`param_index`] の番号のパラメータの譜面の値 (数値でなければ None)
+pub(crate) fn param_value(spec: &Instrument, i: usize) -> Option<f32> {
+    let m = match spec {
+        Instrument::Synth(p) => synth_map(p).ok()?,
+        Instrument::Drum(p) => drum_map(p, &p.kit.def()),
+        Instrument::Plugin(p) => p.params.clone(),
+    };
+    match m.0.get(i)?.1 {
+        Value::Num(v) => Some(v),
+        _ => None,
+    }
+}
+
 /// ゲートリバーブのスネア (キット retro) のゲートが閉じるまでの長さ (秒、decay で伸縮)。80 年代の定番は 150〜250 ms
 pub(crate) const GATE_SEC: f32 = 0.2;
