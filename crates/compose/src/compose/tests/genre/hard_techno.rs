@@ -30,13 +30,14 @@ fn sections(s: &Score) -> (f64, u32) {
 
 /// ハードテクノの形と決め手 (20 曲、docs/genres/hard-techno.md): 145〜155 BPM、2:00〜5:00、転調しない、同じ seed で同じ譜面。
 /// キックのチェーンに drive (キットの techno を歪ませる)、ランブルは全部の曲。主旋律 `lead` は 303 でないリフの音色を drive で
-/// 歪ませ、ステップ型 LFO (`step` → カットオフ・レゾナンス・音量) を掛ける。同じ seed の peaktime より 8 小節以下の区切りが多い (20 曲の平均)
+/// 歪ませ、ステップ型 LFO (`step` → カットオフ・レゾナンス・音量) を掛ける。構成の雛形の 4 小節のキック抜きが出る
 #[test]
 fn hard_techno_shape() {
     let g = Genre::HardTechno;
     let mut bad = vec![];
     let n = 20;
     let (mut short, mut first, mut pt_short, mut pt_first) = (0.0, 0.0, 0.0, 0.0);
+    let mut fours = 0;
     for seed in 1..=n {
         let s = generate(g, seed, &Options::default());
         if s != generate(g, seed, &Options::default()) {
@@ -78,6 +79,7 @@ fn hard_techno_shape() {
             bad.push(format!("{seed}: lead が {name} {steps:?}"));
         }
         let (a, b) = sections(&s);
+        fours += s.sections.iter().filter(|x| x.bars == 4).count();
         short += a / n as f64;
         first += b as f64 / n as f64;
         let (a, b) = sections(&generate(Genre::PeakTime, seed, &Options::default()));
@@ -87,16 +89,19 @@ fn hard_techno_shape() {
     println!(
         "8 小節以下の区切り {short:.2} (peak-time {pt_short:.2})、最初のドロップ {first:.1} 小節目 (peak-time {pt_first:.1})"
     );
-    if short < pt_short + 0.1 {
-        bad.push(format!(
-            "8 小節以下の区切り {short:.2} / peak-time {pt_short:.2}"
-        ));
+    // 区切りの長さは構成の雛形の表 (構成の回答の Hard Techno。docs/genres/hard-techno.md 14 章) で決まる。以前の
+    // 「peak-time より 8 小節以下が 1 割多い」は雛形の前の文法の決まりなので見ない。表の短い区切り (型 1 のキック抜きの
+    // 4 小節) が出ることを見る
+    if fours == 0 {
+        bad.push("4 小節のキック抜きが出ない".into());
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 早いドロップ (docs/genres/hard-techno.md 2 章): seed 1〜60 のうち 4〜6 割は、セットアップ 8 小節と 8 小節のあと 17 小節目に
-/// 最初のドロップ。最初のドロップの小節の分布 (17 小節目の割合・平均・最頻) と長さの範囲を出す
+/// 早いドロップ (docs/genres/hard-techno.md 2 章・14 章): seed 1〜60 のうち、セットアップ 8 小節と 8 小節のイントロのあと
+/// 17 小節目に最初のドロップが来る割合が、構成の雛形の宣言 (最初のドロップの前がイントロだけの型の、8 小節のイントロの
+/// 確率の重み付きの和) から ±0.12 に収まる (以前の決まりの 4〜6 割は雛形の前の文法のもの)。最初のドロップの小節の分布
+/// (17 小節目の割合・平均・最頻) と長さの範囲を出す
 #[test]
 fn hard_techno_early_drop() {
     let n = 60;
@@ -118,9 +123,25 @@ fn hard_techno_early_drop() {
     println!(
         "最初のドロップ: 17 小節目 {at17:.2}、平均 {mean:.1}、最頻 {mode} {hist:?}、長さ {lo:.0}〜{hi:.0} 秒"
     );
+    let ts = Genre::HardTechno.def().form_templates;
+    let want = ts
+        .iter()
+        .filter(|t| t.secs.len() > 1 && t.secs[1].part == Part::Drop)
+        .map(|t| {
+            let all: f64 = t.secs[0].bars.iter().map(|b| b.1).sum();
+            let eight: f64 = t.secs[0]
+                .bars
+                .iter()
+                .filter(|b| b.0 == 8)
+                .map(|b| b.1)
+                .sum();
+            t.weight * eight / all
+        })
+        .sum::<f64>()
+        / ts.iter().map(|t| t.weight).sum::<f64>();
     assert!(
-        (0.4..=0.6).contains(&at17),
-        "17 小節目の最初のドロップ {at17:.2}"
+        (at17 - want).abs() <= 0.12,
+        "17 小節目の最初のドロップ {at17:.2} (宣言 {want:.2})"
     );
 }
 

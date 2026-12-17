@@ -124,9 +124,15 @@ fn four_bar_grid() {
         for seed in SEEDS.iter().copied().chain(100..120) {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} {seed}");
-            // アウトロの終わりの小節 (その後ろは終わりの合図と余韻の ending::TAIL 小節)
+            // アウトロの終わりの小節 (その後ろは終わりの合図と余韻の ending::TAIL 小節)。4 小節のセクション (雛形の宣言。
+            // docs/form_per_genre.md 9 章) の分を除いて 8 の倍数
             let end = s.bars - ending::TAIL;
-            assert_eq!(end % 8, 0, "{id}: アウトロの終わり {end} 小節");
+            let fours = s.sections.iter().filter(|x| x.bars == 4).count() as u32;
+            assert_eq!(
+                (end - 4 * fours) % 8,
+                0,
+                "{id}: アウトロの終わり {end} 小節"
+            );
             for sec in &s.sections {
                 if (sec.at - 1) % 4 != 0 || sec.bars % 4 != 0 {
                     bad.push(format!(
@@ -199,11 +205,18 @@ fn four_bar_grid() {
                         _ => runs.push((at, end, p.clip.ends_with("hit"))),
                     }
                 }
+                // 4 小節のセクション (雛形の宣言) は真ん中 (2 小節目の終わり) でも切り替える (ビルドの後半のハット・前半のベース)
+                let mid = |x: f64| {
+                    s.sections
+                        .iter()
+                        .any(|y| y.bars == 4 && ((y.at - 1) as f64 * 4.0 + 8.0 - x).abs() < 1e-9)
+                };
+                let on = |x: f64| on_grid(x) || mid(x);
                 for (a, e, oneshot) in runs {
                     // 抜けは展開の 1 小節前 (ドロップ前のブレイク・キメ) までと、アウトロの最後の 2 小節 (アウトロの
                     // 終わり方) では許す
                     let tail = e >= (end as f64 - 2.0) * 4.0 - 1e-9;
-                    if !on_grid(a) || !(oneshot || tail || on_grid(e) || on_grid(e + 4.0)) {
+                    if !on(a) || !(oneshot || tail || on(e) || on(e + 4.0)) {
                         bad.push(format!(
                             "{id}: {} の連なり {}〜{} 小節",
                             t.name,
@@ -242,7 +255,12 @@ fn forms_variety_and_length() {
                 matches!(v.last(), Some((Outro, 8 | 16))),
                 "{g:?} {seed}: {v:?}"
             );
-            assert!(v.iter().all(|x| [8, 16, 32].contains(&x.1)), "{v:?}");
+            // 4 小節は雛形で宣言したジャンルだけ (docs/form_per_genre.md 9 章)
+            assert!(
+                v.iter()
+                    .all(|x| [8, 16, 32].contains(&x.1) || (x.1 == 4 && tpl_four(g))),
+                "{v:?}"
+            );
             vars.extend(
                 p.secs
                     .iter()
@@ -256,7 +274,7 @@ fn forms_variety_and_length() {
         }
         println!("{g:?}: 構成 {} 種", kinds.len());
         // 雛形のジャンルは、宣言した小節数の組み合わせのうちテンポの中央で 2:00〜5:00 に入るものの数 (15 まで) を求める
-        // (piano-house の表は小節数がほぼ 1 つずつ。docs/form_per_genre.md 9 章)
+        // (piano-house の表は小節数がほぼ 1 つずつ。docs/form_per_genre.md 11 章)
         let d = g.def();
         let want = if d.form_templates.is_empty() {
             15
@@ -292,27 +310,45 @@ fn forms_variety_and_length() {
 }
 
 /// 展開 (セクション) は 8 / 16 / 32 小節で、全セクションの開始小節と転調の小節が「8 の倍数 + 1」。
-/// DJ で繋いだとき 2 曲のフレーズ (8 小節) が揃うように
+/// DJ で繋いだとき 2 曲のフレーズ (8 小節) が揃うように。4 小節のセクション (雛形の宣言) のある曲は 4 の格子で、
+/// アウトロの 16 小節前からはアウトロの頭から数えた 8 の格子 (プレイヤーの重ねる繋ぎはアウトロの頭から 8 小節ずつ
+/// 戻った位置で始める。docs/form_per_genre.md 9 章)
 #[test]
 fn sections_on_eight_bar_grid() {
     let mut bad = vec![];
     for g in heavy_genres() {
         for seed in 1..=60 {
             let s = generate(g, seed, &Options::default());
+            // 4 小節のセクション (雛形の宣言) のある曲は、フレーズの格子をアウトロの頭から数える (プレイヤーの重ねる繋ぎは
+            // アウトロの頭から 8 小節ずつ戻った位置で始める。docs/form_per_genre.md 9 章)。4 小節のセクションはアウトロの
+            // 16 小節より前 (ロングミックスが重なる範囲は 8 小節のフレーズのまま)
+            let outro = s.sections.last().unwrap().at;
+            let four = s.sections.iter().any(|x| x.bars == 4);
             for sec in &s.sections {
-                if (sec.at - 1) % 8 != 0 || ![8, 16, 32].contains(&sec.bars) {
+                let ok = if four {
+                    (sec.at - 1) % 4 == 0
+                        && ([8, 16, 32].contains(&sec.bars)
+                            || sec.bars == 4 && sec.at + 20 <= outro)
+                        && (sec.at + 16 < outro || (outro - sec.at) % 8 == 0)
+                } else {
+                    (sec.at - 1) % 8 == 0 && [8, 16, 32].contains(&sec.bars)
+                };
+                if !ok {
                     bad.push(format!(
                         "{g:?} {seed}: {} at {} bars {}",
                         sec.name, sec.at, sec.bars
                     ));
                 }
             }
+            let grid = if four { 4 } else { 8 };
             for k in s.key.iter().skip(1) {
-                if k.at.beat != 1.0 || (k.at.bar - 1) % 8 != 0 {
+                if k.at.beat != 1.0 || (k.at.bar - 1) % grid != 0 {
                     bad.push(format!("{g:?} {seed}: 転調 {:?}", k.at));
                 }
             }
-            assert_eq!((s.bars - ending::TAIL) % 8, 0);
+            if !four {
+                assert_eq!((s.bars - ending::TAIL) % 8, 0);
+            }
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -1496,7 +1532,7 @@ mod form_template {
                 weight: 1.0,
                 arc: form::Arc::Two,
                 secs: &[FormSec {
-                    part: Verse,
+                    part: Drop,
                     bars: &[(4, 1.0)],
                     energy: (0, 6),
                     gap: 0.5,
@@ -1506,7 +1542,7 @@ mod form_template {
             ..Genre::DeepHouse.def().clone()
         }));
         let e = form::check_templates(bad);
-        // 最後がアウトロでない・山が無い・4 小節・エネルギー・次がドロップでない gap・短すぎる
+        // 最後がアウトロでない・4 小節のドロップ (4 小節はドロップ以外だけ)・エネルギー・次がドロップでない gap・短すぎる
         assert!(e.len() >= 5, "{e:?}");
     }
 

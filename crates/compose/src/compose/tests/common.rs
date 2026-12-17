@@ -11,6 +11,33 @@ pub(super) const SEEDS: [u64; 5] = [1, 2, 3, 42, 20261210];
 /// hard-techno の主題の無い曲。docs/genres/hard-techno.md 13 章)
 pub(super) const ANTI_END: &[Genre] = &[Genre::Rawstyle, Genre::HardTechno];
 
+/// 雛形の行の `plays` が役 `r` を抜いたセクション (`p.secs[i]`。雛形の無いジャンル・セットアップは false。docs/form_per_genre.md)
+pub(super) fn tpl_cuts(p: &crate::compose::Plan, i: usize, r: form::Role) -> bool {
+    p.secs[i]
+        .tpl
+        .and_then(|t| t.plays)
+        .is_some_and(|x| !x.contains(&r))
+}
+
+/// 雛形の行の `plays` が、曲のどのドロップでも主旋律を抜く曲 (hard-techno の型 2。docs/genres/hard-techno.md 14 章)。
+/// 主旋律はイントロ・アウトロの断片だけなので、主題の旋律を前提にする検査はこの曲を外す
+pub(super) fn tpl_no_lead(g: Genre, seed: u64) -> bool {
+    let p = plan_for(g.def(), seed, &Options::default());
+    let drops: Vec<usize> = (0..p.secs.len())
+        .filter(|&i| p.secs[i].part == Part::Drop)
+        .collect();
+    !drops.is_empty() && drops.iter().all(|&i| tpl_cuts(&p, i, form::Role::Lead))
+}
+
+/// 雛形の宣言に 4 小節の行があるジャンル (docs/form_per_genre.md 9 章)
+pub(super) fn tpl_four(g: Genre) -> bool {
+    g.def()
+        .form_templates
+        .iter()
+        .flat_map(|t| t.secs)
+        .any(|x| x.bars.iter().any(|b| b.0 == 4))
+}
+
 /// ドロップ (フェイクを除く) にベースのトラックを鳴らさず、低域をキックの長い尾だけで埋めるジャンル (euphoric。
 /// docs/genres/euphoric.md 11 章)。「ドロップでベースが鳴る」を前提にする検査は、ドロップではキックをベースとして扱う。
 /// ビルドにもベースを鳴らさない (低域はスネアロールとライザーに譲る。euphoric.md 12.5)

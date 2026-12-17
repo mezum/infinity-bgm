@@ -95,10 +95,20 @@ fn harmony_variety_and_clashes() {
                     .windows(2)
                     .any(|w| w[0].part == Drop && w[1].part == Break)
             });
+        // 構成の雛形で、ドロップの前のビルド・ヴァースがどれもドロップの直後 (または前がブレイク・イントロだけ) のジャンルは、
+        // サビ前の sus4 (ヴァース → ビルドの終わりの V) の置き場が無いので 1 種少なく (hard-techno。docs/genres/hard-techno.md 14 章)
+        let pre_climax = g.def().form_templates.is_empty()
+            || g.def().form_templates.iter().any(|t| {
+                t.secs.windows(3).any(|w| {
+                    matches!(w[1].part, Build | Verse) && w[0].part != Drop && w[2].part == Drop
+                })
+            });
         let min = if matches!(g, Genre::PeakTime | Genre::Psytrance) {
             post_drop_break as usize
         } else if g == Genre::FrenchHouse {
             0
+        } else if !pre_climax {
+            2
         } else {
             3
         };
@@ -744,13 +754,14 @@ fn build_progressions() {
             ));
         }
         // テクノは和音の停滞 (1〜2 コード) が様式なので、根音の列の種類は少なくてよい (docs/genres.md「テクノ」)
-        // 雛形でビルドが 8 小節だけのジャンル (psytrance) は根音の列が短いので peak-time と同じ 15 (docs/genres/psytrance.md 4 章)
+        // 雛形でビルドが 8 小節以下だけのジャンル (psytrance の 8 / 4 小節) は根音の列が短いので peak-time と同じ 15
+        // (docs/genres/psytrance.md 4 章。4 小節のビルドは段 C で足した。docs/form_per_genre.md 9 章)
         let only8 = !d.form_templates.is_empty()
             && d.form_templates
                 .iter()
                 .flat_map(|t| t.secs)
                 .filter(|x| x.part == Build)
-                .all(|x| x.bars.iter().all(|b| b.0 == 8));
+                .all(|x| x.bars.iter().all(|b| b.0 <= 8));
         let min_shapes = if g == Genre::PeakTime || only8 {
             15
         } else {

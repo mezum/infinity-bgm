@@ -417,7 +417,8 @@ fn acid_techno_source() {
         let mut m = Src::default();
         let mut scales = std::collections::BTreeMap::new();
         let f = n as f64;
-        // 主役の音程・繰り返しを測れるドロップのある曲の数 (hard-techno の主題の無い曲は 0 で平均を下げないよう外す)
+        // 主役の音程・繰り返し・長い音を測れるドロップのある曲の数 (hard-techno の主題の無い曲は 0 で平均を下げないよう外す。
+        // 長い音は構成の雛形の型 2 (主題なし 25 %) で主題の無い曲が増えて当たったので同じく外す。docs/genres/hard-techno.md 14 章)
         let mut k = 0.0;
         for seed in 1..=n {
             let s = generate(g, seed, &Options::default());
@@ -429,10 +430,10 @@ fn acid_techno_source() {
                 k += 1.0;
                 m.drop_pcs += x.drop_pcs;
                 m.drop_loop += x.drop_loop;
+                m.long += x.long;
             }
             for (a, b) in [
                 (&mut m.drop_npb, x.drop_npb),
-                (&mut m.long, x.long),
                 (&mut m.slide, x.slide),
                 (&mut m.harm, x.harm),
                 (&mut m.n303, x.n303),
@@ -447,6 +448,7 @@ fn acid_techno_source() {
         }
         m.drop_pcs /= f64::max(k, 1.0);
         m.drop_loop /= f64::max(k, 1.0);
+        m.long /= f64::max(k, 1.0);
         println!("{g:?}: {m:.2?} 旋法 {scales:?}");
         sums.push(m);
     }

@@ -1101,9 +1101,18 @@ pub struct FormSec {
     pub gap: f64,
     /// 無音の長さ (拍) の候補と重み。空は今の 1 / 1 / 2 / 2 拍から等確率。`GenreDef::silence_max` まで
     pub gap_beats: &'static [(u8, f64)],
+    /// 行の演出 (ジャンルのフックが読む。docs/form_per_genre.md 9 章)
+    pub tricks: &'static [Trick],
     /// 行の後半の差分 (2 回目のドロップの作り変えなど。前半は `plays`、後半は `Half::plays`)。行の小節数の半分で割る
     /// (32 小節の行は 16 + 16、16 小節の行は 8 + 8)。リズム・音色の差し替えはジャンルのフックが [`half_of`] で読む
     pub half: Option<Half>,
+}
+
+/// 雛形の行の演出。std は読まず、ジャンルのフックが `Sec::tpl` から読む
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trick {
+    /// キックを 4 つ打ちでないブレイクビーツの型にする (breakbeat-hardcore の型 1 のドロップ・ビルド)
+    Breaks,
 }
 
 /// 雛形の 1 行の後半 (`FormSec::half`)
@@ -1122,8 +1131,14 @@ impl FormSec {
         plays: None,
         gap: 0.0,
         gap_beats: &[],
+        tricks: &[],
         half: None,
     };
+
+    /// 演出 `t` を持つ行か
+    pub fn has(&self, t: Trick) -> bool {
+        self.tricks.contains(&t)
+    }
 }
 
 /// 雛形 1 つ (回答の「型」。セットアップ 8 小節は自動で前に付くので書かない)
@@ -1185,7 +1200,7 @@ pub fn from_templates(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> Template
     best.unwrap()
 }
 
-/// 雛形の検査 (空なら問題なし)。今の編曲が読めない形 (4 小節のセクション・ダンス系以外の系統など) は
+/// 雛形の検査 (空なら問題なし)。今の編曲が読めない形 (4 小節のドロップ・ダンス系以外の系統など) は
 /// 次の段まで弾く (docs/form_per_genre.md 6 章)
 pub fn check_templates(g: &GenreDef) -> Vec<String> {
     let mut e = vec![];
@@ -1216,10 +1231,12 @@ pub fn check_templates(g: &GenreDef) -> Vec<String> {
             if s.bars.is_empty() {
                 e.push(format!("{}: 小節数の候補が無い", at(i)));
             }
+            // 4 小節はドロップ以外 (ドロップは 16 小節の山の単位で読む。docs/form_per_genre.md 9 章)
             for &(n, w) in s.bars {
-                if ![8, 16, 32].contains(&n) || w.is_nan() || w <= 0.0 {
+                let four = n == 4 && s.part != Drop;
+                if !(four || [8, 16, 32].contains(&n)) || w.is_nan() || w <= 0.0 {
                     e.push(format!(
-                        "{}: 小節数 {n} (重み {w}) は 8 / 16 / 32 と正の重みに",
+                        "{}: 小節数 {n} (重み {w}) は 8 / 16 / 32 (ドロップ以外は 4 も) と正の重みに",
                         at(i)
                     ));
                 }

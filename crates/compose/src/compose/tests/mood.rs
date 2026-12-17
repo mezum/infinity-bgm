@@ -186,7 +186,12 @@ fn mood_levels_keep_limits() {
             if s.key.len() > 4 {
                 bad.push(format!("{id}: 転調 {} 回", s.key.len() - 1));
             }
-            if s.sections.iter().any(|x| ![8, 16, 32].contains(&x.bars)) {
+            // 4 小節は雛形で宣言したジャンルだけ (docs/form_per_genre.md 9 章)
+            let four = tpl_four(*g);
+            if s.sections
+                .iter()
+                .any(|x| ![8, 16, 32].contains(&x.bars) && !(x.bars == 4 && four))
+            {
                 bad.push(format!("{id}: 8 / 16 / 32 小節以外のセクション"));
             }
             let secs = s.bars as f64 * 240.0 / s.tempo[0].bpm;

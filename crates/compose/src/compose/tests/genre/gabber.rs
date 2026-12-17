@@ -64,7 +64,12 @@ fn gabber_shape() {
         if !(120.0..=300.0).contains(&sec) {
             bad.push(format!("{seed}: {sec:.0} 秒"));
         }
-        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+        // 4 小節は構成の雛形のビルド (キック・ロール) だけ (docs/genres/gabber.md 14 章)
+        if s.sections[0].bars != 8
+            || s.sections.iter().any(|x| {
+                x.bars % 8 != 0 && !(x.bars == 4 && x.kind == crate::score::SectionKind::Build)
+            })
+        {
             bad.push(format!("{seed}: セクションの長さ"));
         }
         if s.key.len() != 1 {
@@ -514,9 +519,12 @@ struct Entry {
 
 fn entry_metrics(s: &crate::score::Score, m: &mut Entry) {
     use std::collections::BTreeSet;
+    // 旋律のある小節。4 拍目だけの音 (リフの弱起) は次の小節の入りとして数えない (構成の雛形でイントロの直後のドロップの頭に
+    // 旋律の無い区間が来て、リフの入りに弱起の付く曲が出た。docs/genres/gabber.md 14 章)
     let mel: BTreeSet<u32> = ["lead", "lead2", "keys", "vox", "arp"]
         .iter()
         .flat_map(|n| crate::compose::stats::expand_hits(s, n))
+        .filter(|v| v.beat.rem_euclid(4.0) < 3.0 - 1e-9)
         .map(|v| (v.beat / 4.0).floor() as u32 + 1)
         .collect();
     let tease = tease_bars(s);
@@ -569,7 +577,7 @@ fn entry_metrics(s: &crate::score::Score, m: &mut Entry) {
 
 /// 本場との照合 (30 曲、同じ seed の rawstyle・happy-hardcore・uk-hardcore と同じ指標。docs/genres/gabber.md 11 章):
 /// 主旋律の音色はフーバーが 5 割以上で 3 つより多く、スクリーチ (rawstyle の音) は無い。ドロップのキックの音程は小節の途中で
-/// 動かない (ベースラインのようにコードの根音を追う。rawstyle は拍ごとに動く)。キックの変化 (ロール・フィル) が 1 曲に 4 小節以上
+/// 動かない (ベースラインのようにコードの根音を追う。rawstyle は拍ごとに動く)。キックの変化 (ロール・フィル) が 1 曲に 3 小節以上
 /// (happy-hardcore・uk-hardcore は 0)。ユーザーの仕様 (2026-12-16、docs/genres/gabber.md 12 章) の 1・2・4・5・7 (裏拍のベース・
 /// 旋律の無い区間・ブレイク・ハット・リフ。値は下の checks)。`--nocapture` で値と旋法の分布を出す
 #[test]
@@ -635,9 +643,10 @@ fn gabber_source() {
             "キックの音程",
             gb.kick_moves == 0.0 && raw.kick_moves >= 0.3,
         ),
+        // 構成の雛形 (docs/genres/gabber.md 14 章) で山が 1〜2 つ・ビルドが 1 つになり、1 曲の変化の小節は 3.8 (以前は 4 以上)
         (
             "キックの変化",
-            gb.rolls >= 4.0 && hh.rolls == 0.0 && uk.rolls == 0.0,
+            gb.rolls >= 3.0 && hh.rolls == 0.0 && uk.rolls == 0.0,
         ),
         // ユーザーの仕様 (2026-12-16) の 1: 裏拍の別のベース (リバースベース風) は変化を付けるギミックだけ。
         // uk-hardcore も仕様で 1〜2 割に下げたので、uk とは大小だけ比べる

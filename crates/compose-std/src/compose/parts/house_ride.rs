@@ -1,4 +1,4 @@
-//! ハウス系のドロップのライド (構成の雛形の 2 回目のドロップ。docs/form_per_genre.md 9 章)。使うジャンル: electro-house・future-house
+//! ハウス系のドロップのライド (構成の雛形の 2 回目のドロップ。docs/form_per_genre.md 11 章)。使うジャンル: electro-house・future-house
 
 use crate::compose::Builder;
 use crate::compose::sound::{drum, fx};

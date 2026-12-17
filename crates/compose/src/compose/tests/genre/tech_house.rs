@@ -470,7 +470,7 @@ fn tech_house_source() {
         ("ライド", t.ride >= 0.99),
         // DJ 向けの長いイントロ (最初のドロップまで 24 小節以上) と、最後の山 (ダブルドロップ) が長い
         ("イントロ", t.intro >= 24.0),
-        // 構成の雛形で 32 小節のドロップを宣言したジャンル (future-house。docs/form_per_genre.md 9 章) とは比べない
+        // 構成の雛形で 32 小節のドロップを宣言したジャンル (future-house。docs/form_per_genre.md 11 章) とは比べない
         (
             "最長の山",
             t.peak_len >= 24.0

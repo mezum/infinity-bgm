@@ -4,7 +4,7 @@ use super::super::super::common::*;
 use crate::compose::*;
 
 /// ガバの曲全体の音量: seed 1〜12 を描画し、RMS が -17〜-14 dBFS、peak がリミッタの天井 (-1 dBFS) に届く
-/// (-1.3 dBFS 以上)、モノラル化 -1.5 dB 以内、NaN 無し。曲ごとのばらつきは 2 dB 以内
+/// (-1.3 dBFS 以上。キック・ロールのビルドだけの曲は -1.6)、モノラル化 -1.5 dB 以内、NaN 無し。曲ごとのばらつきは 2 dB 以内
 #[test]
 fn gabber_loudness() {
     let g = Genre::Gabber;
@@ -23,7 +23,17 @@ fn gabber_loudness() {
         println!(
             "seed {seed}: RMS {rms:.2} / peak {peak:.2} dBFS / モノラル化 {mono:.2} dB / NaN {nan}"
         );
-        if !(-17.0..=-14.0).contains(&rms) || peak < -1.3 || mono < -1.5 || nan > 0 {
+        // 構成の雛形でビルドがどれもクラップ・スネアを抜く曲 (型 1 のキック・ロール。docs/genres/gabber.md 14 章) は -1.6 dBFS
+        // から: 以前の曲の天井はスネアロールとライザーで膨らむ 8〜16 小節のビルドの終わりで届いていた (seed 3 は以前 -1.00、
+        // キック・ロールの 4 小節のビルドで -1.46)
+        let p = plan_for(g.def(), seed, &Options::default());
+        let builds: Vec<usize> = (0..p.secs.len())
+            .filter(|&i| p.secs[i].part == Part::Build)
+            .collect();
+        let kick_roll =
+            !builds.is_empty() && builds.iter().all(|&i| tpl_cuts(&p, i, form::Role::Clap));
+        let floor = if kick_roll { -1.6 } else { -1.3 };
+        if !(-17.0..=-14.0).contains(&rms) || peak < floor || mono < -1.5 || nan > 0 {
             bad.push(format!(
                 "seed {seed}: RMS {rms:.1} / peak {peak:.1} / モノ {mono:.2} / NaN {nan}"
             ));

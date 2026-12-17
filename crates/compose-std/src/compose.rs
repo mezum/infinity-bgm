@@ -1604,7 +1604,9 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
             harmony::Span {
                 at: s.at as usize - 1,
                 len: s.bars as usize,
-                next_drop: next.is_some_and(drop),
+                // 構成の雛形でブレイクから直接ドロップへ入る所 (ビルドを挟まない。breakbeat-hardcore の型 2) は、ブレイクの
+                // 鍵盤の長い音がサビ前の sus4 の 3 度とぶつかるので、盛り上げる直前の彩りを置かない (docs/form_per_genre.md 9 章)
+                next_drop: next.is_some_and(drop) && !(s.part == Break && s.tpl.is_some()),
                 // ドロップの直後の sus2 はブレイクだけ (ユーロビートのリフの後の A メロなどはメロディを使い回すので入れない)
                 after_drop: i > 0 && drop(&secs[i - 1]) && s.part == Break,
                 group: s.part as usize,
@@ -2110,13 +2112,15 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                             continue;
                         };
                         let v = build_roll(h, &mel.tracks[src].notes, pe, s.t(), s.bars as i32);
+                        // clip は 8 小節ごと。4 小節のビルド (雛形の宣言。docs/form_per_genre.md 9 章) は 4 小節の clip
+                        // (8 小節の単位のままだと単位が 0 個で鳴らない)
                         mel.add(
                             rt,
                             ROLL_MATERIAL,
                             &shift(&v, -s.t(), 0),
                             s.t(),
                             s.bars,
-                            8 * BAR,
+                            s.bars.min(8) as i32 * BAR,
                             oct,
                         );
                     }

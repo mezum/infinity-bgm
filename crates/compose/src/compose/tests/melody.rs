@@ -37,10 +37,13 @@ fn melody_quality() {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
             let id = format!("{g:?} seed {seed}: {m}");
-            // 雛形から作った曲で、選ばれた雛形にビルドの行が無い
+            // 雛形から作った曲で、選ばれた雛形に主旋律を鳴らすビルドの行が無い (ビルドが無いか、`plays` が主旋律を抜く。
+            // gabber の型 1 のキック・ロールのビルド。docs/genres/gabber.md 14 章)
             let no_build = {
                 let p = plan_for(g.def(), seed, &Options::default());
-                p.secs.iter().any(|x| x.tpl.is_some()) && p.secs.iter().all(|x| x.part != Build)
+                p.secs.iter().any(|x| x.tpl.is_some())
+                    && (0..p.secs.len())
+                        .all(|i| p.secs[i].part != Build || tpl_cuts(&p, i, form::Role::Lead))
             };
             let iv = m.intervals;
             // 1 曲ごとの外れ値の検査は `SEEDS` の 5 曲 (追加の 15 曲は平均だけ)
@@ -48,6 +51,9 @@ fn melody_quality() {
             // ドロップに主旋律の無い曲 (`ANTI_END`。下の `no_climax`) は弱起の平均に入れない (主旋律がビルド・ブレイクの断片だけ)
             let no_climax =
                 ANTI_END.contains(&g) && !lead_drops(&s).contains(&true) || riff_only(g, &s);
+            // 雛形で主旋律を鳴らさない曲 (`tpl_no_lead`) は、主旋律がイントロ・アウトロの断片だけなので、1 曲ごとの音程・
+            // リズムの検査をしない (音数と音域だけ見る)
+            let fragments = tpl_no_lead(g, seed);
             for (a, x) in pickup.iter_mut().zip([
                 m.entry_pickup_ratio,
                 m.inner_pickup_ratio,
@@ -73,8 +79,8 @@ fn melody_quality() {
                     }
                 }
             }
-            // リフが主役の曲 (`riff_only`) の旋律は断片だけなので、音程の平均に入れない
-            if !riff_only(g, &s) {
+            // リフが主役の曲 (`riff_only`) と雛形で主旋律を鳴らさない曲 (`fragments`) の旋律は断片だけなので、音程の平均に入れない
+            if !riff_only(g, &s) && !fragments {
                 main += 1;
                 for (a, x) in sum.iter_mut().zip(iv) {
                     *a += x;
@@ -103,7 +109,8 @@ fn melody_quality() {
             let (step_lo, run_hi) = if hook { (0.05, 0.35) } else { (0.1, 0.25) };
             // 漸進型 (form.rs の `progressive`) はビルド (順次で上がる vox のロングトーン) が最後の山の前の 1 回だけなので、
             // 2 度の割合は主題のフック (反復と跳躍) でほぼ決まる。下限はフック寄りと同じ 0.05 まで下げる
-            let step_lo = if g.def().form.shape == form::Shape::Progressive {
+            // 主旋律を鳴らすビルドの無い雛形の曲 (`no_build`) も同じ (ビルドの順次で上がる線が無い)
+            let step_lo = if g.def().form.shape == form::Shape::Progressive || no_build {
                 f64::min(step_lo, 0.05)
             } else {
                 step_lo
@@ -169,7 +176,9 @@ fn melody_quality() {
             // 主旋律が無い曲はビルド・ブレイクの短い旋律だけなので、主旋律のリズムの多様さ (音価・リズムの種類) は見ない
             let rhythm = ["音価の種類", "最頻リズムの割合", "リズムの種類"];
             for (what, ok) in checks {
-                if each && !ok && !(no_climax && rhythm.contains(&what)) {
+                let skip = no_climax && rhythm.contains(&what)
+                    || fragments && !["音数", "音域"].contains(&what);
+                if each && !ok && !skip {
                     bad.push(format!("{what}: {id}"));
                 }
             }
@@ -240,7 +249,13 @@ fn melody_quality() {
 #[test]
 fn seeds_differ() {
     for g in heavy_genres() {
-        let sigs: Vec<BTreeSet<[(i32, i32); 3]>> = SEEDS
+        // 雛形で主旋律を鳴らさない曲 (`tpl_no_lead`) は比べない (主題が無い)
+        let seeds: Vec<u64> = SEEDS
+            .iter()
+            .copied()
+            .filter(|&x| !tpl_no_lead(g, x))
+            .collect();
+        let sigs: Vec<BTreeSet<[(i32, i32); 3]>> = seeds
             .iter()
             .map(|&seed| {
                 let sig = stats::signature(&melody_view(g, generate(g, seed, &Options::default())));
@@ -254,8 +269,8 @@ fn seeds_differ() {
                 assert!(
                     inter / union < 0.3,
                     "{g:?}: seed {} と {} が似すぎ ({:.2})",
-                    SEEDS[i],
-                    SEEDS[j],
+                    seeds[i],
+                    seeds[j],
                     inter / union
                 );
             }
@@ -335,6 +350,7 @@ fn pre_chorus_melody() {
     for g in heavy_genres() {
         for seed in SEEDS {
             let s = generate(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let mut ev: Vec<stats::Ev> = MELODY_TRACKS
                 .iter()
                 .flat_map(|t| stats::expand(&s, t))
@@ -359,7 +375,8 @@ fn pre_chorus_melody() {
                 let b_like = ["build", "B melo", "bridge"]
                     .iter()
                     .any(|n| sec.name.starts_with(n));
-                if !b_like {
+                // 雛形の行が主旋律を抜くビルド (gabber のキック・ロール) は見ない
+                if !b_like || tpl_cuts(&p, i, form::Role::Lead) {
                     continue;
                 }
                 let id = format!("{g:?} {seed} {}", sec.name);
@@ -476,6 +493,7 @@ fn build_roll() {
         let (mut builds, mut rolled, mut songs, mut thirty2) = (0, 0, 0, 0);
         for seed in 1..=20 {
             let s = generate(g, seed, &Options::default());
+            let p = plan_for(g.def(), seed, &Options::default());
             let id = format!("{g:?} {seed}");
             let mut any = false;
             for (i, sec) in s.sections.iter().enumerate() {
@@ -498,7 +516,9 @@ fn build_roll() {
                 let prev = &s.sections[i - 1];
                 // テクノ・ダブステップはビルドにメロディを置かない様式なので対象外 (ロールが無いことを確かめる)
                 // synthwave のサックスのソロ (`sax`) は、ブレイクの鍵盤の主題を移したもの (ロールはその主題から作る)
+                // 雛形の行が主旋律を抜くビルド (gabber のキック・ロール) も同じ
                 let melody = !matches!(g, Genre::PeakTime | Genre::MelodicDubstep)
+                    && !tpl_cuts(&p, i, form::Role::Lead)
                     && ["lead", "keys", "sax"]
                         .iter()
                         .flat_map(|t| stats::expand(&s, t))
@@ -547,7 +567,9 @@ fn build_roll() {
                     d.sort_by(f64::total_cmp);
                     d.get(d.len() / 2).copied()
                 };
-                let (first, last) = (ioi(e - 32.0, e - 24.0), ioi(e - 8.0, e));
+                // (4 小節のビルド (雛形の宣言) はロールの区間が 4 小節)
+                let rb = (sec.bars.min(8) * 4) as f64;
+                let (first, last) = (ioi(e - rb, e - rb + 8.0), ioi(e - 8.0, e));
                 if !matches!((first, last), (Some(f), Some(l)) if l <= 0.5 + 1e-6 && l <= f) {
                     bad.push(format!("{id} {}: 間隔 {first:?} → {last:?}", sec.name));
                 }
@@ -786,6 +808,7 @@ pub(super) fn full_harm_sections(
 /// 主旋律の和音 (ハモリ): 盛り上がるセクション (ドロップ・サビ・チップチューンの 2 周目) にだけ、1 セクション
 /// 8 小節あたり 2 箇所・1 曲 16 箇所まで。主旋律がトップノートで、重ねた音はコードトーン、主旋律・コードの構成音・
 /// ベースと半音 (短 2 度 / 短 9 度) でぶつからない。合計の音量の跳ねは 2.5 dB 以内。曲のほぼ 8 割 (78%) 以上に入る
+/// (構成の雛形でどのドロップも主旋律を抜く曲は数えない)
 #[test]
 fn lead_harmony() {
     let mut bad = vec![];
@@ -796,8 +819,11 @@ fn lead_harmony() {
             let id = format!("{g:?} seed {seed}");
             let hs = harm_notes(&s);
             let bass = stats::expand(&s, "bass");
-            songs += 1;
-            with += !hs.is_empty() as usize;
+            // 雛形でどのドロップも主旋律を抜く曲 (`tpl_no_lead`。hard-techno の型 2) はハモリの置き場が無いので数えない
+            if !tpl_no_lead(g, seed) {
+                songs += 1;
+                with += !hs.is_empty() as usize;
+            }
             let lead = stats::expand(&s, "lead");
             for (sec, e, top) in &hs {
                 let at = format!("{id} {} 拍 {}", e.beat, sec.name);

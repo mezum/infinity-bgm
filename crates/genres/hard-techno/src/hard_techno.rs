@@ -292,6 +292,9 @@ pub const DEF: GenreDef = GenreDef {
         orch: None,
     },
     space: Some(&SPACE),
+    // 構成は表の雛形 (構成の回答 2 回目「6. Hard Techno」。docs/genres/hard-techno.md 14 章)。ヴァースは無い。
+    // ドロップ前の無音は 2 拍まで (表では 1〜2 拍のキック抜きで、1 小節の無音は無い)
+    form_templates: FORMS,
     ..GenreDef::DEFAULT
 };
 
@@ -981,14 +984,17 @@ enum Theme {
 
 const THEMES: &[(Theme, f64)] = &[(Theme::Last, 0.6), (Theme::AfterBreak, 0.4)];
 
-/// 主題 (長い旋律) がどのドロップにも出ない曲の割合 (ユーザーの仕様 2026-12-16 夜の 2「旋律なしを混ぜる」。3 割は憶測)。
-/// 主題はビルド・ブレイクの予告の断片だけになり、ドロップはスタブのループ・リズム・音色の変化 (フィルタ・ディレイ) で引っ張る
-/// ([`no_theme_drive`])。共通の旋律・山の検査はこの曲を外す (`tests/common.rs` の `ANTI_END`。docs/genres/hard-techno.md 13 章)
-const NO_THEME: f64 = 0.3;
-
-/// 主題がどのドロップにも出ない曲か (専用の乱数 `hard-techno-themeless`。ほかの曲の主題の選び方は変えない)
+/// 主題 (長い旋律) がどのドロップにも出ない曲 (ユーザーの仕様 2026-12-16 夜の 2「旋律なしを混ぜる」): 構成の雛形の型 2
+/// (インダストリアル・パウンド型、約 25 %。ドロップの行の `plays` に主旋律が無い。docs/genres/hard-techno.md 14 章)。以前は
+/// 専用の乱数で 3 割 (憶測) だった。主題はビルド・ブレイクの予告の断片だけになり、ドロップはスタブのループ・リズム・音色の変化
+/// (フィルタ・ディレイ) で引っ張る ([`no_theme_drive`])。共通の旋律・山の検査はこの曲を外す (`tests/common.rs` の `ANTI_END`)
 fn no_theme(p: &Plan) -> bool {
-    Rng::new(p.seed, "hard-techno-themeless").chance(NO_THEME)
+    p.secs.iter().any(|s| {
+        s.part == Part::Drop
+            && s.tpl
+                .and_then(|t| t.plays)
+                .is_some_and(|x| !x.contains(&Lead))
+    })
 }
 
 /// ドロップのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1〜2 小節のリフ ([`RIFF`]) を主音で
@@ -1041,6 +1047,20 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
             c.param.is_some() || !bare.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
         });
     }
+    // 主題を外したドロップの直後のビルド (構成の雛形の型 1 のキック抜き) の主旋律のロール (直前の主旋律の断片を詰めたもの) も
+    // 外す (鳴っていない主旋律の続きになる。docs/genres/hard-techno.md 14 章)
+    let after: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|x| x.part == Part::Build && bare.iter().any(|&(_, e)| e == x.at))
+        .map(|x| (x.at, x.end()))
+        .collect();
+    for t in &mut b.tracks {
+        t.clips.retain(|c| {
+            !crate::compose::stats::is_roll(&c.clip)
+                || !after.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
+        });
+    }
     // ベース: セットアップの直後のドロップ (イントロ無し) と、ドロップに続くドロップは全部 (セットアップのベースの繋がり・
     // ダブルドロップの途中でベースが消えない)
     let mut rng = Rng::new(p.seed, "hard-techno-bass");
@@ -1052,7 +1072,18 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
             continue;
         }
         match mode {
-            DropBass::Off => clear_notes(b, "bass", s.at, s.end()),
+            DropBass::Off => {
+                clear_notes(b, "bass", s.at, s.end());
+                // 直後のビルド (型 1 のキック抜き) もベースを入れない (直前にベースの無いビルドはロールの間も鳴らさない。
+                // 共通の編曲の決まり。ビルドの作曲はこのフックより前なので、ここで外す)
+                if let Some(x) = p
+                    .secs
+                    .iter()
+                    .find(|x| x.at == s.end() && x.part == Part::Build)
+                {
+                    clear_notes(b, "bass", x.at, x.end());
+                }
+            }
             DropBass::Late => clear_notes(b, "bass", s.at, s.at + s.bars / 2),
             DropBass::Full => {}
         }
@@ -1188,3 +1219,126 @@ const SPACE: SpaceDef = SpaceDef {
     ],
     ..SPACE_BUSY
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 型 2 のドロップの行で鳴らす役: 主旋律 (主題) を使わない (表では旋律や目立つスタブを避ける。スタブのループは
+/// 以前の主題の無い曲の主役なので残す)
+const NO_LEAD: &[crate::compose::form::Role] = &[Kick, Bass, Hat, Clap, Chords, Arp, Fx];
+
+/// 構成の雛形 (構成の回答 2 回目「6. Hard Techno」の表のとおり)。32 小節のドロップは 16 + 16。各セクションの中身は以前の
+/// 実装のまま (ドロップのスタブのループ・ブレイクのスタブの残響とライザー)。谷 → ドロップの無音は以前の `FormDef::gap` (0.3) の確率
+const FORMS: &[FormTemplate] = &[
+    // 型 1: レイヴ・ドライブ型 (約 75 %)
+    FormTemplate {
+        weight: 0.75,
+        arc: Arc::Three,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ・パンピング",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (3, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "レイヴ・リフ導入",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (4, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ショート・ブレイク",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (2, 3),
+                // ドロップ前の無音はビルドの後だけ (以前の文法と同じ。静かなブレイクの後の無音は残響に埋もれて間にならない。
+                // 共通の gap_keeps_tail_and_fills。docs/genres/hard-techno.md 14 章)
+                gap: 0.0,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・レイヴ A",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            // キックを 4 小節抜いて、FX と主旋律の連打で盛り上げる: ビルド (スネアのロール・ライザー・主旋律のロール) からキックだけ抜く
+            FormSec {
+                part: Part::Build,
+                name: "キック抜き (フェイク)",
+                bars: &[(4, 0.6), (8, 0.4)],
+                energy: (3, 3),
+                plays: Some(&[Bass, Hat, Clap, Chords, Lead, Arp, Fx]),
+                gap: 0.3,
+                // 無音は 2 拍 (キックの無い上モノの残響が 1 拍では消えず間にならない。共通の gap_keeps_tail_and_fills)
+                gap_beats: &[(2, 1.0)],
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・レイヴ B",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+        ],
+    },
+    // 型 2: インダストリアル・パウンド型 (約 25 %)。主旋律の無い曲 ([`no_theme`])
+    FormTemplate {
+        weight: 0.25,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "インダストリアル・イン",
+                bars: &[(16, 0.8), (32, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ノイズ & パーカッション A",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (4, 5),
+                plays: Some(NO_LEAD),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "テクスチャ・ブレイク",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (2, 2),
+                // ドロップ前の無音はビルドの後だけ (ショート・ブレイクと同じ)
+                gap: 0.0,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "フル・パウンド",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                plays: Some(NO_LEAD),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 1.0)],
+                energy: (3, 3),
+                ..S
+            },
+        ],
+    },
+];

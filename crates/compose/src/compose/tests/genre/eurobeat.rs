@@ -279,7 +279,7 @@ fn eurobeat_source() {
     let (e, others) = (rows[0], &rows[1..]);
     let mut bad = vec![];
     // happy-hardcore も歌もの型でサビの頭から主旋律が鳴る (同じ値でよい)。big-room より多い (big-room の構成の雛形が
-    // ビルド → ドロップを 2 回宣言していれば比べない。docs/form_per_genre.md 9 章)
+    // ビルド → ドロップを 2 回宣言していれば比べない。docs/form_per_genre.md 11 章)
     let two_cycles = Genre::Bigroom.def().form_templates.iter().all(|t| {
         t.secs
             .windows(2)
