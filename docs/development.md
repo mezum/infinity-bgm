@@ -1,0 +1,166 @@
+# 開発者向けの説明
+
+README から移した説明。入口は [README](../README.md)。
+
+## クレートの構成
+
+コードは Cargo のワークスペースで、次のクレートに分かれている (`docs/crate_split.md`)。依存の向きは sdk ← dsp ← osc・プラグイン、sdk ← dsp ← core ← compose ← player ← アプリ (本体はプラグインに依存しない。テストと dj-brake を除く):
+
+| クレート | 場所 | 中身 |
+|---|---|---|
+| `ibgm-sdk` | `crates/sdk` | プラグインの SDK (エフェクト・オシレータ・音源の trait・`Ctx`・パラメータの記述・登録簿)。第三者のプラグインはこれだけに依存する (`docs/plugins.md`) |
+| `ibgm-dsp` | `crates/dsp` | 音源とエフェクトが共有する部品 (`Svf`・`Lfo`・`LfoWave`・`read_frac` など、パラメータの並びの部品 `params`) |
+| `ibgm-osc` | `crates/osc` | 組み込みのオシレータ 10 種 (シンセの `osc:` など。SDK の trait で書き、登録簿に入れる。`docs/plugins.md` 4.1.7) |
+| `fx-eq`・`inst-synth` など 21 個 | `plugins-src/builtin/{名前}` | 組み込みのプラグイン (1 プラグイン 1 クレート。エフェクト 17 種・`hardclip`・`fm4`・`synth`・`drum`)。`cargo xtask wasm` が `plugins/builtin/{名前}/{名前}.wasm` にする。パッケージ名は種類の接頭辞 (`fx-`・`inst-`・`dj-`) + フォルダ名 |
+| `dj-brake` | `plugins-src/builtin/brake` | 繋ぎ方プラグイン `brake` (WASM にはせず、`ibgm-player` がネイティブで組み込む) |
+| `fx-gain` | `plugins-src/example/basic` | 第三者の WASM プラグインの見本 (`examples/plugins/example/basic/gain.wasm`) |
+| `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render` (譜面・音源・エフェクト・レンダラ) |
+| `ibgm-compose` | `crates/compose` | 作曲の入口 (公開の面と組み込みのジャンルの表 `BUILTIN`・`GENRES`)。作曲の検査 (`src/compose/tests/`。計測レポートは feature `reports`) もここ |
+| `ibgm-compose-std` | `crates/compose-std` | 作曲の共通の処理 `compose` (形式・和声・旋律・リズム・音色・題名・統計・登録簿の型・データのジャンル・ジャンルどうしで共有する部品 `compose::parts`) |
+| `genre-<id>` × 30 | `crates/genres/<id>` | 組み込みのジャンル (1 ジャンル 1 クレート。依存は `ibgm-compose-std` と `ibgm-core` だけで、ほかのジャンルには依存しない。docs/compose_split_plan.md 5.3) |
+| `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal) |
+| `infinity-bgm` | ルート (`src/`) | `ui`・`resume`・CLI (`main.rs`) |
+| `xtask` | `crates/xtask` | 開発用の手順 (`cargo xtask wasm`・`plugins`・`dist`) と `cargo live` の監視 (`live.rs`)。依存は std だけ |
+
+`examples/`・`tests/fixtures/`・`plugins/`・`rust-toolchain.toml`・`.cargo/config.toml`・`Cargo.lock` はルートに 1 つで、全クレートに効く。
+
+## 組み込みの音源・エフェクトの場所 (`plugins/`) と配布物
+
+組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ・ドラムは、本体に埋め込まず、起動時に `plugins/builtin/{名前}/{名前}.wasm` (1 つ 1 ファイル。`plugins/builtin/eq/eq.wasm` など) を読む
+(第三者のプラグインと同じ手順。[score_format.md](score_format.md) の「データのプリセット・キット」)。1 つを差し替えるにはそのファイルを置き換える。探す場所は順に:
+
+1. `--plugin-dir DIR` で足した場所 (何回でも書ける。書いた順)
+2. カレントディレクトリの `plugins/`
+3. 実行ファイルと同じ階層の `plugins/`
+
+- 同じ名前が複数の場所にあるときの動作は決めていない (今は先に見つけたものを使う)。`--no-default-plugins` で 2・3 を探さない (`--plugin-dir` だけ)。
+  どちらのオプションも全部のコマンド (`gui`・`play`・`render`・`mix`・`generate`・`bench`) で使える。
+- 組み込みが見つからないと、探した場所と無いものの名前を並べたエラーで止まる。実行ファイルの横以外 (カレントディレクトリの `plugins/builtin/` など) から読んだときは、
+  起動時に標準エラーへ `プラグイン: 組み込み N 個を … から読みました (実行ファイルの横の … のものではありません)` を 1 行出す。
+- リポジトリ直下で `cargo run` すれば 2 で見つかる。別のカレントディレクトリから `target/release/infinity-bgm` を起動するときは、先に
+  `cargo xtask plugins` (target/release・target/debug に `plugins` を置く。macOS・Linux はリポジトリの `plugins/` へのリンク、Windows は写し) を 1 回。
+  Windows では `plugins/` を更新したら (git pull の後など) もう一度流す。
+- 配布物は「実行ファイル + 横の `plugins/` フォルダ」。`cargo xtask dist` (既定 `target/dist/`、`cargo xtask dist DIR` で場所を指定) が
+  `cargo build --release` して、`infinity-bgm` (Windows は `.exe`) と `plugins/` をそこに作る。フォルダごと配る。
+- 起動時に `.wasm` を機械語へ変換する (組み込みで約 0.1 秒。`docs/metrics.md`)。
+
+## release でビルドする
+
+**必ず release でビルドする** (`cargo run --release`、`cargo build --release`)。`--release` を付けない (デバッグビルド) と、レンダリングが数十倍遅くなり 1 曲に数分かかる。デバッグビルドで起動すると、CLI は標準エラーに、GUI は窓のタイトルと下端の赤い行に警告を出す。
+
+## ビルドのキャッシュ (sccache)
+
+開発機には [sccache](https://github.com/mozilla/sccache) を入れ、cargo から使う設定をしておく。作業用の git worktree を並べて同時に進めると、worktree ごとの `target/` が依存ライブラリを一からビルドし直す。sccache があると、同じ依存のコンパイル結果を使い回せる (まっさらな `target/` の release ビルドが、3 分 53 秒 → 2 分 49 秒)。
+
+```sh
+brew install sccache          # macOS。Windows は scoop install sccache か cargo install sccache --locked
+```
+
+設定は機械ごとの `~/.cargo/config.toml` に書く (Windows は `%USERPROFILE%\.cargo\config.toml`)。リポジトリの `.cargo/config.toml` には書かない (sccache を入れていない機械でビルドが止まるため):
+
+```toml
+[build]
+rustc-wrapper = "sccache"
+```
+
+- 入れなくてもビルドはできる (上の設定を書いた機械では sccache が必要)。効いているかは `sccache --show-stats` で分かる
+- 使い回せるのは依存ライブラリまで。このリポジトリのクレートは worktree ごとにパスが違うので別物になり、実行ファイルのリンク・ビルドスクリプト・マクロ用のクレートもキャッシュされない
+
+## テスト
+
+`cargo test --release -- --test-threads=3` の `--test-threads` は同時に走るテストの本数を絞る。テストの中で曲ごと・シードごとに並列に作曲・描画するスレッドは、プロセス全体で環境変数 `IBGM_TEST_JOBS` 本 (未設定なら CPU のコア数) までに絞る (`crates/core/src/test_jobs.rs`)。複数人が同時に流すときは `IBGM_TEST_JOBS=3 cargo test --release -- --test-threads=3` のように両方を付ける。
+
+テストはクレートごとの実行ファイルに分かれ、順に 1 つずつ走る (`IBGM_TEST_JOBS` の上限は実行ファイルごとに効くが、同時に 2 つは走らない)。触った領域のクレートだけを `-p` で流すと、ほかのクレート (GUI の wgpu など) をビルドしない:
+
+```sh
+IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3   # 作曲 (compose/tests/)
+IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --skip tests::render       # 作曲だけ (描画する重いテストを除く)
+IBGM_GENRES=j-core IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 tests::render   # 描画するテストをジャンルを絞って
+IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest              # 譜面を変えたら譜面のダイジェストを書き直す (docs/compose_parallel.md)
+IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # 伸縮・DJ・エンジン
+cargo test --release -p ibgm-core                                           # 譜面・音源・エフェクト・描画
+cargo test --release -p fx-hardclip                                         # プラグインの単体 (パッケージ名は plugins-src/ の各 Cargo.toml)
+cargo test --release -p infinity-bgm                                        # GUI・再開
+cargo test --release -p xtask                                               # cargo live の監視 (取り込み・ビルド・再起動)
+cargo test --release -- --ignored mood_report --nocapture                  # 計測レポート (名前で絞る。-p ibgm-compose なら --features reports が要る)
+```
+
+```sh
+cargo test --release                                  # 回帰テスト
+cargo test --release -- --ignored <名前> --nocapture  # 計測レポート 1 つ (名前と指標の対応は docs/metrics.md)
+cargo test --release -- --ignored                     # 計測レポート全部 (重い。最も長いのは track_cost。かかる時間は docs/metrics.md)
+```
+
+`render_all` (描画時間 1/15 以下) と `preset_report` (描画負荷 pad の 2 倍以内) は描画時間を assert するので、他のテストや別の処理と並ぶと
+失敗することがある。時間を見るレポートは単独で `--test-threads=1` を付けて実行する。
+
+デバッグビルドでは作曲・描画が数十倍遅いので、テストも `--release` で実行する。テスト名は関数名で指定する (部分一致。モジュールのパスは要らない)。
+
+### テストの置き場所
+
+| 場所 | 内容 |
+|---|---|
+| `crates/compose/src/compose/tests/structure.rs` | 作曲の構成・繋ぎ: YAML 往復と決定性、テンポ、4 / 8 小節グリッド、構成の種類と長さ、イントロ / アウトロ / セットアップ、エネルギーカーブ、前の曲に合わせた作曲 |
+| `crates/compose/src/compose/tests/melody.rs` | メロディ・リズム・ベース (品質指標、シード間の違い、展開前のリズム変化、B メロ相当、非和声音、盛り上がる箇所の和音) |
+| `crates/compose/src/compose/tests/harmony.rs` | 和声 (転調と借用和音の衝突、dim / sus の場所と量、転調の予兆、ビルドの進行、分数コードとベースライン) |
+| `crates/compose/src/compose/tests/sound.rs` | 音作り (チェーン、プリセット・楽器系の音源・ドラムキットの単体描画、変わり目の FX) |
+| `crates/compose/src/compose/tests/genre/<名前>.rs` | ジャンル専用のテスト (固有の音・形) と、共通のテストが読むジャンルごとの基準 (`LIMITS`) |
+| `crates/compose/src/compose/tests/render/` | 曲全体を描画する重いテスト (ジャンル専用は `render/genre/<名前>.rs`)。`--skip tests::render` で除き、`IBGM_GENRES` でジャンルを絞る |
+| `crates/compose/src/compose/tests/digest.rs`・`digest/<ジャンル>.txt` | 譜面のダイジェスト (`score_digest`。変更がどのジャンルのどのパートを変えたか) |
+| `crates/compose/src/compose/tests/stereo.rs` | ステレオの広がり |
+| `crates/compose/src/compose/tests/expression.rs` | 強弱 (ベロシティ) とフィルタの動き |
+| `crates/compose/src/compose/tests/mood.rs` | 「暗さ・奇抜さ」の上限 (`mood_limits`) と明るさの設定 (`--mood`) |
+| `crates/compose/src/compose/tests/title.rs` | 曲名 |
+| `crates/compose/src/compose/tests/common.rs` | 複数のファイルで使う補助 (`SEEDS`、帯域の計測 `measure`、1 トラックの描画 `render_one`、`rms_db`、暗さ・奇抜さの指標 `mood`) |
+| `crates/compose/src/compose/tests/reports/*.rs` | `#[ignore]` の計測レポート。上の領域と同じ名前のファイル (`structure` / `melody` / `harmony` / `sound` / `mood` / `title`) と、examples の選定用 (`examples.rs`) |
+| `crates/player/src/dj.rs`・`crates/core/src/render.rs`・`src/ui.rs` などの `mod tests` | DJ ミキサー・エンジン・レンダラ・音源・エフェクト・譜面・GUI のテスト (それぞれのファイルの末尾) |
+| `plugins-src/*/*/src/lib.rs` の `mod tests` | プラグインの単体 (SDK だけで動かす)。譜面から使うテストは `crates/core/src/render.rs` (`hardclip_plugin_from_score`・`fm4_plugin_from_score` など) |
+| `crates/core/src/plugins.rs` の `mod tests` | 保存先の `plugins/` のデータのプリセット・キット (`plugin_data_*`。不正な入力・フォルダの外・名前の衝突・譜面の往復) |
+| `tests/fixtures/` | テスト用の固定譜面 (下記) |
+
+### 新しいテストを足すとき
+
+- 作曲の回帰テストは、検査する領域のファイルに置く。複数の領域にまたがるなら、主に検査する側 (しきい値を決めた文書の領域) に置く。ファイルの末尾に足すと担当が重なったときに衝突しやすいので、関係の近いテストの隣に置く
+- 計測レポート (`#[ignore]` で表を出すもの) は `reports/` の同じ領域のファイルに置き、docs/metrics.md の対応表に名前と実行方法を足す。回帰テストのファイルにはレポートを置かない (レポートを読まなくても回帰テストを追えるように)
+- 補助関数は、1 つの領域でしか使わないならその領域のファイルに置く (`pub(super)` にすればレポートから `super::super::<領域>::*` で使える)。2 つ以上の領域で使うようになったら `common.rs` へ移す
+- テスト名 (関数名) は README・docs のコマンドで使うので、変えるときは文書も直す
+- 新しい領域のファイルを作るときは `crates/compose/src/compose/tests/mod.rs` (レポートは `reports/mod.rs`) に `mod` を足す
+- 時間のかかるもの (1 テストで数秒を超える描画) はジャンルごとに `std::thread::scope` で並列にするか、レポートにする。`cargo test --release` の時間は最も遅いテスト 1 本でほぼ決まる (現在は全ジャンルを描画する `stereo_width_and_mono` と、ダンス系 4 ジャンルの曲を並列に描画する `break_build_kick_fade` で、どちらも 1 曲の描画の時間)
+
+### テスト用の譜面 (`tests/fixtures/`)
+
+| 譜面 | 内容 | 使うテスト |
+|---|---|---|
+| `mini_a.yaml` | 小さい譜面: setup 8 + intro 8 + drop 8 + outro 8 (32 小節)、138 → 140 bpm、A マイナー → B マイナー、4 トラック、fx はダッキングだけ。描画 0.2 秒程度 | `engine::tests::engine_runs_headless` (キューに入れる曲) |
+| `mini_b.yaml` | 小さい譜面: setup 8 + drop 8 + outro 8 (24 小節、イントロ無し)、132 bpm、E マイナー、4 トラック。描画 0.1 秒程度 | `engine` のテスト (供給関数の曲) |
+| `neon_highway.yaml` | 旧版の手書きの譜面 (24 小節、uplifting、138 → 140 bpm、転調、オートメーション・エフェクトを一通り使う) | `render` のテスト (書式の読み込み・エラーの位置・往復・テンポ変化・ダッキング)、`dj` のテストのデッキ A |
+| `sunset_drive.yaml` | 旧版の手書きの譜面 (16 小節、pianohouse、132 bpm、E マイナー) | `dj` のテストのデッキ B |
+
+- セクション・テンポ・長さだけを見るテスト (エンジンの状態、繋ぎの予定) には小さい譜面を使う。`examples/` は手本として書き直されるので、テストからは読まない (`examples_report` などのレポートと `render` の `showcase_is_deterministic_and_sane` を除く)
+- `dj` のテストは PCM のクリックと無音を元の曲の値と比べる (`pcm_stats`) ので、音の密度で検査の厳しさが変わる。小さい譜面に替えると元の曲のクリックの値が変わり、検査の意味が変わるので、旧版の 2 曲のまま
+- 小さい譜面のシンセにはローパスを掛けてある (素の矩形波・ノコギリ波やクラップ単体だと `pcm_stats` のクリックの値が大きくなる)。テストが小節番号・テンポ・曲名に依存するので、譜面を変えるときはテストも見る
+- テスト用の譜面は変更しない前提 (テストの期待値が小節番号・秒数・曲名に依存する)。別の構成が要るときは新しい譜面を足す
+
+## 非正規化数 (denormal) の対策
+
+リバーブ (Freeverb のコム / オールパス)、EQ の biquad、フィルタの SVF などの帰還のある処理は、入力が無音になると状態が指数的に減衰して非正規化数 (|x| < 1.2e-38) に落ち、丸めでそこに張り付く (`bench` の表で reverb / eq / filter の無音区間の出力がほぼ全部非正規化数になっている)。x86-64 は非正規化数の演算が数十〜百倍遅いので、途中で鳴らなくなったトラックのエフェクトが以後ずっと重くなる。対策として、レンダリング (`Renderer::render_block`) と DJ のミキサー (`Dj::process`) の入口で、そのスレッドの MXCSR に FTZ / DAZ を立てて抜けるときに戻す (`render::FtzGuard`)。変わるのは非正規化数になる値だけ (-758 dBFS 以下) で、同じ機械なら出力は決定的なまま。Apple Silicon は非正規化数を全速で処理するので何もしない (Mac の出力は変わらない)。なお sin / exp / tanh などは OS の数学ライブラリを使うので、Mac と Windows で PCM はもともとビット一致しない。
+
+## Windows でビルドするとき
+
+AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev/wgpu) を前提にしているので、`Cargo.toml` の `[patch.crates-io]` が**必須** (無いと `anti-webui-wgpu` がコンパイルエラーになる)。macOS では無くても動くが、両 OS で同じ Cargo.lock を使うために常に入れてある。
+
+- patch の rev を変えたり後から足したりしたときは `cargo update -p wgpu` を実行する。Cargo.lock に crates.io の wgpu (フォークより新しい版) が残っていると、patch は警告だけ出して黙って無視される
+- macOS からは `cargo check --target x86_64-pc-windows-msvc` が通ることまで確認している
+- 必ず `cargo run --release` / `cargo build --release` (デバッグビルドは数十倍遅い)。自分の機械だけで動かすなら、CPU の命令 (AVX2 など) を使わせると少し速くなることがある: PowerShell で `$env:RUSTFLAGS="-C target-cpu=native"; cargo build --release` (既定は SSE2 までの汎用の x86-64。作った exe は別の CPU では動かないことがある。効果は `bench` で比べる)
+- ツールチェーンは stable (`rust-toolchain.toml`)。nightly の rustc では AntiWebUI の `.gap(8.0)` などの書き方で `float_literal_f32_fallback` の警告が出るので、`src/ui.rs` の先頭で allow している (将来の nightly でエラーになる予定の lint)
+
+## 依存の選定
+
+- **serde + serde-saphyr**: `serde_yaml` は非推奨。後継候補のうち `serde_yaml_ng` と `serde_norway` は 2024 年以降更新が止まっている。`serde-saphyr` は活発に保守されていて、純 Rust 実装、エラーに行・列とソース抜粋が付く。そのためこれを選んだ。記法の文字列 (ノート列など) のパースエラーにも YAML 上の行・列が付く。
+- **音楽理論は自前の小さなテーブル** (`score.rs` の `Scale` / `Chord`): `rust-music-theory` は音名ベースの API で、「スケール度数 + 臨時記号 → MIDI」やコード構成音への追従を素直に書けない。`kord` はコード名の解析が中心で依存が重い。必要なのは十数種のスケールの音程表とコード品質表だけなので、自前で持った。
+- WAV 書き出しと CLI 引数の処理は std だけで書いた (`main.rs`、数十行)。
+- **cpal**: オーディオ出力 (CoreAudio / WASAPI)。デバイス切断や既定デバイスの変更をエラーで知らせてくれる。
+- **rtrb**: ミキサー → オーディオコールバックのロックフリー SPSC リングバッファ。確保無しでスライス単位に読み書きできる。
+- **anti-webui** (GUI、git 依存で rev 固定) と **rfd** (ファイルダイアログ。AntiWebUI には無い)。検証の記録は [docs/antiwebui.md](antiwebui.md)。
+- **anti-webui-symbols-outlined** (ボタンのアイコン。AntiWebUI と同じリポジトリ・同じ rev)。Google の Material Symbols (Outlined) をアイコンごとに 1 グリフのフォントにしたもので、使ったアイコン (いまは 10 個) のフォントだけが実行ファイルに埋め込まれる (別のファイルは要らない)。ライセンスはフォントに合わせて Apache License 2.0 (AntiWebUI 本体は MIT / Apache-2.0)。
+- FFT (可視化用、1024 点) と線形リサンプル、日付計算 (保存ファイル名) は数十行なので自前で書いた。

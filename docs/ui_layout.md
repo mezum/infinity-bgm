@@ -1,6 +1,6 @@
 # メイン画面の配置 (GUI)
 
-GUI (`src/ui.rs`) のメイン画面の並びと、その決め方の記録。使い方は README の「GUI」。
+GUI (`src/ui.rs`) のメイン画面の並びと、その決め方の記録。使い方は [gui.md](gui.md)。
 
 ## 配置の整理 (2026-12)
 
@@ -66,7 +66,7 @@ A のカードのセクションの行 (経過・テンポの行の下) は、�
 
 `anti-webui-symbols-outlined` (AntiWebUI のリポジトリの `src/anti-webui-symbols-outlined`)。固定している rev `92f70e2` に含まれていたので、
 同じ git・rev で依存に足しただけ (AntiWebUI の版は上げていない。Cargo.lock に増えたのはこのクレートだけで、wgpu はフォークのまま)。
-アイコンごとに 1 グリフのフォント (`include_bytes!`) で、使ったものだけが実行ファイルに入る。ライセンスは Apache-2.0 (README の「依存の選定」)。
+アイコンごとに 1 グリフのフォント (`include_bytes!`) で、使ったものだけが実行ファイルに入る。ライセンスは Apache-2.0 ([development.md](development.md) の「依存の選定」)。
 表示は md3e の `icon` と同じやり方 (`register_font_as` でフォントを登録し、その family の文字として出す) を `ui.rs` に数行で持った (md3e 全体は足さない)。
 
 | ボタン | アイコン | 文字 |

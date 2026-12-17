@@ -71,12 +71,12 @@
 | 旧来の型のジャンルだけ: `sound.rs` の `Lead`・`Bass`・`Chords`・`Arp` の enum と組み立て、ジャンルの `CLASSIC` | 新しい型の値と音源の作り | **共有** (5 ジャンルが同じ関数) |
 | `tests/sound.rs` の `NEW_PRESETS` (固定長の配列 `[_; 15]`) と `new_presets_level_matched` の倍率の match | 同じフレーズのソロの RMS を既存の候補と ±1.5 dB | **共有** (配列の長さが毎回衝突する) |
 | `sound/uppers.rs` の `TABLE` (型を付けるなら) | (トラック, プリセット, 型の表) | 共有 |
-| `README.md` の「音色プリセット (`preset`)」の表 (746 行〜) | 1 行 | 共有 |
+| `docs/score_format.md` の「音色プリセット (`preset`)」の表 | 1 行 | 共有 |
 | `docs/sound_design.md` | ジャンルの節・追加の記録 | 共有 (節は分かれる) |
 | 楽器系の音源をジャンルをまたいで使うとき | `instrument_usage_and_levels` (reports/sound.rs) は全パラメータが同じ音源のジャンル間の共有を 0 に保つ | — |
 
 キットを 1 つ足すとき [事実]: `synth.rs` の enum・`BUILTIN` (固定長 `[_; 13]`)・`Deserialize` の `NAMES` (固定長)・`builtin_kit` の表・必要なら
-`drum_var`・`kick_punch`、`crates/core/src/render.rs` のテストの `KITS` (固定長)、README のキットの表。**ジャンルが使うキットは
+`drum_var`・`kick_punch`、`crates/core/src/render.rs` のテストの `KITS` (固定長)、docs/score_format.md のキットの表。**ジャンルが使うキットは
 `SoundDef::kit` の 1 つなので、曲ごとにキットを選ぶには作曲側の変更 (候補の表と専用の乱数) が要る** (全ジャンルのファイルの `SoundDef` に
 項目が増える。compose_parallel.md 9 章の 3 「既定値の定数」の後なら 1 ファイルで済む)。
 
@@ -357,9 +357,9 @@ glide 0 でも 4 ms は均す。作曲の側は acid-techno (docs/genres/acid-te
 - シンセの LFO は 2 本 (`lfo1`・`lfo2`、波形 sine / triangle / saw / square、`sync` でテンポ同期) と、フィルタ専用の LFO (`filter.lfo_depth`・`lfo_period`、サイン)。
   変調は `mods` (16 本まで、組み込みは最大 5 本) で、入力は lfo1・lfo2・env2・velocity・keytrack・random、行き先は pitch・pw・cutoff・amp・pan・fm・decay・detune。
   **レゾナンスは行き先に無い**。値は制御ブロック (32 サンプル) ごとに計算する。
-- **オートメーションで階段は既に書ける**: env clip は「同じ拍に点を 2 つ書くと段差」(README 557 行)。1 小節に 16 段 (32 点) の clip をループで置けば、
+- **オートメーションで階段は既に書ける**: env clip は「同じ拍に点を 2 つ書くと段差」(docs/score_format.md の「エンベロープ記法」)。1 小節に 16 段 (32 点) の clip をループで置けば、
   `filter.cutoff`・`filter.reso`・エフェクトの `fx.drive.drive` などを 16 分ごとに動かせる。ただし同じ `param` の配置は 1 本のレーンに
-  時刻順に繋がる (README「オートメーション」) ので、**今のセクションのカットオフの掃引 (パッド・アルペジオ・コードのフィルタを開く編曲) とは
+  時刻順に繋がる (docs/score_format.md「オートメーション」) ので、**今のセクションのカットオフの掃引 (パッド・アルペジオ・コードのフィルタを開く編曲) とは
   足し合わせられない** (掃引しながら刻むには、掃引と刻みを掛け合わせた点を作曲が書くことになる)。
 - サチュレーター: シンセの中に歪みは無く、エフェクトの `drive` (と `hardclip`)。`drive` の値は上の段差のオートメーションで 16 分ごとに動かせる。
 
@@ -400,7 +400,7 @@ inst: {type: synth, preset: techno_stab,
 
 触る場所 [推測]: `plugins-src/builtin/synth/src/lib.rs` (パラメータの並び・`control` で段の値を計算・`m` に reso を足す)、
 `crates/core/src/synth.rs` (`SynthParams` に `step: StepParams` の patch_struct・`ModSrc::Step`・`ModDst::Reso`・`synth_map`)、
-README のシンセの節、テスト (`synth_params_default_matches_desc`・`inst_param_index_matches_names` は並びから自動で回る。段の値が拍に揃うことの
+docs/score_format.md のシンセの節、テスト (`synth_params_default_matches_desc`・`inst_param_index_matches_names` は並びから自動で回る。段の値が拍に揃うことの
 小さなテストを 1 つ)、`cargo xtask wasm` (synth の WASM と `.src`)。`crates/dsp` の `LfoWave` には足さない (dsp に足すと dsp に依存する全エフェクトの
 WASM が作り直しになる)。
 
@@ -508,7 +508,7 @@ peak -1.07〜+0.23 dB、6 kHz より上の瞬間の最大 -1.81〜+1.60 dB (ゲ�
 | `tests/sound.rs` の `NEW_PRESETS` (固定長 `[_; 15]`) と倍率の match | 長さの数字が必ず衝突 | `&[(名前, 下げ, 比べる既存, 倍率)]` のスライスにして倍率も表に持つ。compose_parallel.md の「ジャンルごとのテストのファイル」が入れば各ジャンルのファイルへ |
 | キットの `BUILTIN`・`NAMES`・`render.rs` の `KITS` (固定長 `[_; 13]`) | 同上 | スライスにする |
 | 旧来の型のジャンル (pianohouse・uplifting・bigroom・eurobeat・proghouse) の音源の組み立て (sound.rs の `Lead`・`Bass` などと `leads`・`bass`) | 5 ジャンルが同じ関数 | この 5 ジャンルは同じ担当で直列にするか、ジャンルのファイルに `Voice::Fn` で候補を持つ形 (`lead_alt`・`lead2` が既にそうしている) で足す |
-| README の表・docs/sound_design.md | 末尾の追記 | 記録はこの文書かジャンルの節へ。README は 1 行ずつ |
+| docs/score_format.md の表・docs/sound_design.md | 末尾の追記 | 記録はこの文書かジャンルの節へ。README は 1 行ずつ |
 | キットの曲ごとの選択 (4.2) | 全ジャンルの `SoundDef` | compose_parallel.md 9 章の 3 (既定値の定数) の後に 1 回 |
 
 同時に動かすのは 3 名まで。jcore (fm4 だけでジャンルのファイルに閉じる)・euphoric・melodicdubstep などフックのジャンルは並列に向く。

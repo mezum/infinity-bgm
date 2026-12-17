@@ -2,7 +2,7 @@
 
 > ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
 
-音色プリセットとエフェクトチェーンの組み合わせ例。プロパティの意味と既定値は README の「音源」「エフェクトチェーン」を参照。数値は出発点で、曲ごとに調整する。チェーンは **上から順に信号が流れる**。
+音色プリセットとエフェクトチェーンの組み合わせ例。プロパティの意味と既定値は [score_format.md](score_format.md) の「音源」「エフェクトチェーン」を参照。数値は出発点で、曲ごとに調整する。チェーンは **上から順に信号が流れる**。
 
 作曲アルゴリズム (`crates/compose-std/src/compose/sound.rs`) が実際に使っている組み合わせは、後半の「作曲が使う音色とチェーン」にまとめた。
 
@@ -1377,7 +1377,7 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 
 #### オシレータの波形の量子化 (`osc_bits`)
 
-シンセに `osc_bits` (波形を N bit の階段にする。0 = 掛けない = 既定) を足した (README のシンセの表)。掛ける場所はオシレータの出力
+シンセに `osc_bits` (波形を N bit の階段にする。0 = 掛けない = 既定) を足した ([score_format.md](score_format.md) のシンセの表)。掛ける場所はオシレータの出力
 (主オシレータ・osc2・サブのそれぞれ。エンベロープ・フィルタ・ノイズの前、ボイスごと)。既定の 0 は計算を通らないので、ほかのジャンルの音は
 ビット単位で同じ (synthwave・uplifting・eurobeat の seed 7 を変更前後のバイナリで描画して WAV が一致)。
 
@@ -1393,7 +1393,7 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 
 #### 音量のエンベロープの量子化 (`env_bits`)
 
-シンセに `env_bits` (音量のエンベロープを N bit の階段にする。0 = 掛けない = 既定) を足した (README のシンセの表)。掛ける場所は
+シンセに `env_bits` (音量のエンベロープを N bit の階段にする。0 = 掛けない = 既定) を足した ([score_format.md](score_format.md) のシンセの表)。掛ける場所は
 ボイスごとの音量のエンベロープの値 (0〜1。ベロシティ・トラックの音量・amp の変調を掛ける前) で、`round(e · 15) / 15` (4 bit で 16 段)。
 実機の音量レジスタらしく段の変わり目は均さない。既定の 0 は値をそのまま返すので、ほかのジャンルの音はビット単位で同じ
 (synthwave・eurobeat の seed 7 を変更前後のバイナリ・WASM で描画して WAV が一致)。
@@ -2736,7 +2736,7 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
 | シンセウェーブ | lead | synth_lead のみ | 1 | **+1** `synth_square_lead` |
 | シンセウェーブ | chords・arp・keys | synth_brass・synth_arp・synth_keys のみ | 1 | 見送り (ブラスのスタブ・パルスのアルペジオ・DX のエレピが型) |
 
-### 作り (`crates/core/src/synth.rs` の `Preset::base`、ジャンル特化の表は README)
+### 作り (`crates/core/src/synth.rs` の `Preset::base`、ジャンル特化の表は [score_format.md](score_format.md))
 
 - 選択: 各ジャンルのファイル (`sound/synthwave.rs`・`deephouse.rs`・`peaktime.rs`・`melodicdubstep.rs`) で、既存の候補と半々。乱数は
   ジャンルごとの専用の系列 (`preset:<ジャンル>`) で、既存の乱数の並び (曲ごとのカットオフ・ディレイなど) は変わらない。
@@ -3183,7 +3183,7 @@ house・nu-disco・synthwave の seed 1 と 2 のドロップで、コードと�
 ## ステップ型 LFO (`step`、2026-12)
 
 ユーザーが共有した技法 (ステップシーケンサー型の LFO を 16 分で刻み、ローパスのカットオフ + レゾナンスに掛ける) のための音源の機能。
-書式は README「ステップ型 LFO (`step`)」、設計と記録は docs/preset_plan.md 5 章・docs/plugins.md 4.1.36。**作曲はまだ使っていない**。
+書式は [score_format.md](score_format.md)「ステップ型 LFO (`step`)」、設計と記録は docs/preset_plan.md 5 章・docs/plugins.md 4.1.36。**作曲はまだ使っていない**。
 
 - 掛け先: `mods` の `src: step` → `cutoff` (オクターブ)・`reso` (新しい行き先)・`amp` (ゲート。値 0 / -1、depth 1)。サチュレーターは
   エフェクトの `drive` を段差のオートメーション (同じ拍に点を 2 つ) で刻む (音源の機能は使わない)。

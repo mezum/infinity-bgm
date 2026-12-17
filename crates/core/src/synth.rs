@@ -80,7 +80,7 @@ pub enum ModSrc {
     Step,
 }
 
-/// モジュレーションの出力先。depth の単位は README 参照
+/// モジュレーションの出力先。depth の単位は docs/score_format.md 参照
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ModDst {

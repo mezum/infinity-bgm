@@ -1,4 +1,4 @@
-//! 作曲 (`compose`) のテスト。置き場所の指針は README の「テスト」と docs/metrics.md を参照。
+//! 作曲 (`compose`) のテスト。置き場所の指針は docs/development.md の「テスト」と docs/metrics.md を参照。
 //!
 //! - 回帰テスト (`cargo test` で毎回走る) は領域ごとのファイルに置く。しきい値を変えるときはそのファイルだけ触る
 //! - `#[ignore]` の計測レポート (`--ignored ... --nocapture` で表を出すもの) は `reports/` の同じ名前のファイルに置く

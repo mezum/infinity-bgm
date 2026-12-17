@@ -196,7 +196,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 ## テンポとジャンル (2026-12)
 
 `cargo test --release -- --ignored --nocapture tempo_report` (シード 11、300 曲。曲数は `TEMPO_SONGS`)。テンポの範囲と出典は
-[genres.md](genres.md) の「生成テンポ」、区分 → ジャンル → テンポの決め方は README の「トランジション」。
+[genres.md](genres.md) の「生成テンポ」、区分 → ジャンル → テンポの決め方は [dj_engine.md](dj_engine.md) の「トランジション」。
 
 同じジャンルは続く 7 曲のうち 2 曲まで (`compose::GENRE_SPAN`・`GENRE_CAP`、`next_genre`。要望 2026-12)。重ねる繋ぎで近いテンポの
 ジャンルが全部上限なら離れたジャンルから選ぶ (伸縮で届けば重ね、届かなければ重ねない種類。300 曲で重ねる組の 3% 以下)。
@@ -284,7 +284,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 
 ## 7. テストとレポートの置き場所
 
-作曲のテストは `crates/compose/src/compose/tests/` に、目的別に分けて置いている (README の「開発 (テスト)」)。回帰テストは領域ごとのファイル、
+作曲のテストは `crates/compose/src/compose/tests/` に、目的別に分けて置いている ([development.md](development.md) の「テスト」)。回帰テストは領域ごとのファイル、
 `#[ignore]` の計測レポートは `reports/` の同じ名前のファイル、複数の領域で使う補助 (`SEEDS`・`measure`・`render_one`・`rms_db`・
 `Mood` / `mood`・曲全体の描画の指標を (ジャンル, seed) ごとに 1 回だけ描画して共有する `song` / `songs`) は `common.rs`。実行はどれも関数名で指定する (`cargo test --release -- --ignored <名前> --nocapture`、
 回帰テストは `cargo test --release <名前> -- --nocapture`)。計測レポートは feature `reports` のときだけ入る: ルートで `-p` なしに流せば
@@ -386,12 +386,12 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 
 新しい作業の実測はここに足さず、作業の文書 (docs/<作業>.md) に書く (並行の作業が末尾に追記して衝突するため。docs/compose_parallel.md)。
 
-README から移した、機械や実行時の負荷で変わる実測値。README には仕組みと目安だけを書き、値はここに置く。測り直したら
+README から移した、機械や実行時の負荷で変わる実測値。README (いまは gui.md・dj_engine.md など) には仕組みと目安だけを書き、値はここに置く。測り直したら
 日付と条件を付けて行を足す (古い値は消さずに残す)。
 
 ### 表示と音のずれ (出力の遅延の見積もり)
 
-README の「表示と音のずれの調整」の内訳の実測。
+[gui.md](gui.md) の「表示と音のずれの調整」の内訳の実測。
 
 - MacBook Air の内蔵スピーカー、48 kHz: リングバッファ 288〜299 ms、デバイス側 13〜23 ms (コールバック 512 フレーム = 10.7 ms、
   `playback − callback` 12.9 ms)。以前はリングバッファの分しか差し引いておらず、表示がデバイス側の分 (この機械で約 13〜23 ms)
@@ -399,7 +399,7 @@ README の「表示と音のずれの調整」の内訳の実測。
 
 ### GUI の CPU
 
-README の「可視化」の負荷を抑える作りの裏付け。
+[gui.md](gui.md) の「表示と音のずれの調整」の後の「負荷を抑えるための作り」を抑える作りの裏付け。
 
 実測 (Apple M4、Retina、release、窓 880×720、作曲しながら再生、30 秒間の CPU 時間から。1 コアに対する %):
 

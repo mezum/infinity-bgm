@@ -63,7 +63,7 @@ pub struct Options {
     /// 続かないように [`endless`] が入れる
     pub avoid_words: Vec<String>,
     pub avoid_titles: Vec<String>,
-    /// 前の曲 (DJ で重ねる相手)。あればテンポ・キー・イントロのコードを合わせる (README の「曲の繋ぎ目の和声」)
+    /// 前の曲 (DJ で重ねる相手)。あればテンポ・キー・イントロのコードを合わせる (docs/dj_engine.md の「曲の繋ぎ目の和声」)
     pub after: Option<After>,
     /// 明るさの設定 (-2 とても暗い 〜 2 とても明るい、None = おまかせ)。スケール・進行・借用和音・転調の選び方を
     /// 寄せる (docs/harmony.md 11 章)。おまかせでは従来と同じ乱数の使い方をするので、同じシードから同じ曲になる
@@ -119,7 +119,7 @@ pub enum Link {
 }
 
 /// 前の曲の終わりの情報。次の曲のテンポ・キー・イントロのコードを、繋ぎの区分 ([`Link`]) に応じて合わせる
-/// (README の「曲の繋ぎ目の和声」)
+/// (docs/dj_engine.md の「曲の繋ぎ目の和声」)
 #[derive(Debug, Clone, PartialEq)]
 pub struct After {
     /// 前の曲からこの曲への繋ぎの区分。[`After::of`] は [`Link::Overlap`] (従来どおり最も強く合わせる)

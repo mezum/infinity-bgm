@@ -889,7 +889,7 @@ detroit techno の BPM、rawstyle の BPM、UK hardcore のベース、minimal �
 
 ### 1.3 既存の部品の一覧
 
-- **プリセット 58 種** ([README.md](../README.md) の表):
+- **プリセット 58 種** ([score_format.md](score_format.md) の表):
   - 汎用 22: supersaw, pad, pluck, stab, reese, acid, sub_bass, fm_epiano, fm_bell, fm_bass, organ, ks_pluck, chip_square, chip_lead, パッド 8 種
   - ジャンル特化 24: house_* 5、trance_* 4、bigroom_* 3、euro_* 7、chip_* 5
   - 楽器系 12: rhodes, wurli, grand_piano, soft_piano, string_stac / legato / pizz / trem, gtr_power / mute / lead / clean
@@ -955,7 +955,7 @@ detroit techno の BPM、rawstyle の BPM、UK hardcore のベース、minimal �
    - `new_sounds_sane` は新しいプリセットの音量が ±6 dB に収まるかを見る。
    - `timbre_report` は「ジャンル間で同じ音色を使い回さない」(共有 0) を見ている。新しいジャンルにも別の音源を当てる必要がある。これは作業量を増やす要因になる。
 7. 文書と見本:
-   - [genres.md](genres.md) に節を足し、`README.md` の「ジャンル別のパラメータ」の表に列を足す。
+   - [genres.md](genres.md) に節を足し、`docs/compose.md` の「ジャンル別のパラメータ」の表に列を足す。
    - [metrics.md](metrics.md) の表に列を足す。
    - `examples/gen_<genre>.yaml` (`reports/examples.rs` で生成)。
    - [sound_design.md](sound_design.md) の「ジャンル別の音源の現状」。

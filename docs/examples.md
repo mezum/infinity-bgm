@@ -67,7 +67,7 @@ EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored exa
 − 5 (RMS が -17〜-14 dBFS の外)
 ```
 
-2 度・同音の目標値は README の「検証」にあるジャンル平均の目安の中央。点数は候補を絞るためのもので、最後は人が表を見て決める。
+2 度・同音の目標値は [compose.md](compose.md) の「検証」にあるジャンル平均の目安の中央。点数は候補を絞るためのもので、最後は人が表を見て決める。
 techno・deephouse・dubstep は転調しない (genres.md) ので、転調と予兆の 2 点が入らず、点数は 1〜3 点台になる。点数はジャンルの中で比べる。
 
 ## 基準

@@ -23,7 +23,7 @@
 | chiptune | 140〜160 (150) | ジャンルとしての決まりは無い (Wikipedia [T11] に数値なし、[T2] は「さまざま」、MusicRadar [T12] は「速いテンポが普通」)。生成 AI サイト [T13] で NES 120〜160・platformer 145・shooter 160 (信頼度低)、FamiTracker の既定の速度では 150 が区切りの良い値 [T14]。本ツールは疾走感のあるゲーム BGM なので速め |
 | euro-beat (Super Eurobeat) | 150〜160 (155) | 120〜160 前後、1980 年代は 125 前後、90 年代後半以降の日本のものは 140 以上が多い (日本語版 Wikipedia [T15])、150〜160 [T16]・Super Eurobeat 150〜165 [T17]。avex 公式 [T18] は「高速 BPM」と書くだけで数値なし。本ツールのユーロビートは 16 分のハットとリフ・裏打ちベースなので速めの側 |
 
-DJ との関係 (README の「トランジション」): 拍を重ねる繋ぎ (long_mix / filter_sweep) は、前の曲のテンポから 3 BPM 以内を範囲に含むジャンルへだけ (`compose::next_genre`)。piano house ↔ big room、big room の上限 ↔ uplifting trance の下限、uplifting trance ↔ chiptune、chiptune ↔ euro-beat は重ねられ、piano house ↔ euro-beat (124 ↔ 155) のように離れた組は必ず重ねない繋ぎになる。
+DJ との関係 ([dj_engine.md](dj_engine.md) の「トランジション」): 拍を重ねる繋ぎ (long_mix / filter_sweep) は、前の曲のテンポから 3 BPM 以内を範囲に含むジャンルへだけ (`compose::next_genre`)。piano house ↔ big room、big room の上限 ↔ uplifting trance の下限、uplifting trance ↔ chiptune、chiptune ↔ euro-beat は重ねられ、piano house ↔ euro-beat (124 ↔ 155) のように離れた組は必ず重ねない繋ぎになる。
 
 テンポに依存する音作り: 音価・ディレイ・ダッキング・ロール・ライザー・ギャップは拍単位なのでそのまま。ms 指定のうちサイドチェインコンプのリリースは、音作りをした 145 BPM との比で伸縮する。ユーロビートの短いオープンハットは 148 BPM で 16 分に収まる長さにしてあり、それより速いと縮める。エンベロープ (ADSR) の ms はそのまま (120〜160 BPM の幅 (±14%) では音色の印象として扱う)。
 

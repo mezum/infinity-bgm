@@ -1,6 +1,6 @@
 //! 譜面データモデル。YAML (serde) で読み書きし、人がテキストエディタで編集できることを優先している。
 //!
-//! 記法の詳細は README.md を参照。ここでは型と、文字列記法 (ノート列・コード進行・エンベロープ等) の
+//! 記法の詳細は docs/score_format.md を参照。ここでは型と、文字列記法 (ノート列・コード進行・エンベロープ等) の
 //! パーサ / フォーマッタ、および度数 → MIDI ノート変換の音楽理論テーブルを持つ。
 
 use crate::fx::FxSpec;
@@ -57,7 +57,7 @@ pub struct Score {
     pub master: Master,
 }
 
-/// 曲の明るさ (README の「明るさ」、docs/metrics.md 6 章)
+/// 曲の明るさ (docs/cli.md の「明るさの設定」、docs/metrics.md 6 章)
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MoodInfo {
@@ -1313,7 +1313,7 @@ string_serde!(ChordBars);
 // ノート記法
 // ---------------------------------------------------------------------------
 
-/// ノート列。1 トークン = 1 ノート / 休符 / 小節線。README の「ノート記法」参照。
+/// ノート列。1 トークン = 1 ノート / 休符 / 小節線。docs/score_format.md の「ノート記法」参照。
 #[derive(Debug, Clone, PartialEq)]
 pub struct NoteSeq(pub Vec<Token>);
 
