@@ -3,6 +3,7 @@
 
 mod backing;
 mod bar_head;
+mod baseline;
 mod character;
 mod examples;
 mod expression;
