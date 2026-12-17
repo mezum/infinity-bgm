@@ -532,3 +532,46 @@ docs/new_genres.md N10 の [W7] (Wikipedia: Hardstyle)・[N3] (Native Instrument
    いま: メロディック 8 割・アンチクライマックス 2 (クライマックスの無い曲) 2 割。半々などにしますか。
 2. 表に無いので、フェイクドロップ (ハーフタイム) と「前半がクライマックスでアンチクライマックスで終わる曲」は無くなりました。山は 2 つで、曲は
    2:10〜3:40 ほど。いま: 表のとおり。
+
+## 15. リード (スクリーチ) とベースの作り直し (2026-12-17)
+
+euphoric と同時 (docs/genres/euphoric.md 15 章)。ベースの 6 系統・ベースのモノ化・歪みのオーバーサンプリング・マスターの先読みは
+euphoric と同じ (15.1・15.4 を参照。rawstyle は歪みを euphoric の 3.5 / 3 倍、リバースベースの立ち上がり 60 ms)。
+
+### 15.1 スクリーチの系統
+
+主旋律 (`lead`・`lead2`) とアンチクライマックス (`screech`) の音源を、それぞれ曲ごとに 6 系統から選ぶ (`SCREECHES`、専用の乱数
+`raw-lead-family`・`raw-screech-family`、等確率)。曲の中でクライマックスとアンチクライマックスのスクリーチが別の音になり得る。
+作り方の共通点は制作の解説 (10 章の [R15] [R16] と下の出典) に合わせた: saw を共鳴の強いフィルタか FM で鋭くし、強く歪ませ、
+音程を動かす (上向き / 下向きのピッチのエンベロープ、速いピッチの LFO)。
+
+| 系統 (プリセット) | 作り |
+|---|---|
+| `hard_screech` (今まで) | saw × 3 + 5 度上の矩形、バンドパス 1.6 kHz、頭を 7 半音上から 150 ms で落とす (アンチクライマックスは 12 半音・揺れ 0.6 の「dying bird」) |
+| `raw_rise_screech` | saw × 7 を広く、1 オクターブ下から 80 ms でしゃくり上げる + 20 Hz の細かい揺れ、バンドパスを発音ごとに弾く (Serum の作例: 7 声・速いビブラート・ピークのフィルタを 1 回だけの LFO で) |
+| `raw_fm_screech` | 比 2 の FM を頭 60 ms で深く、1 オクターブ上から 60 ms で落とす、バンドパス 2.8 kHz (回答: +12 半音・強い歪み・BP 2〜4 kHz) |
+| `raw_yelp_screech` | saw × 3 + 1 オクターブ上の saw、1 オクターブ上から 300 ms で落ちる「yelp」、LP24 |
+| `raw_wah_screech` | LP24 900 Hz・reso 0.8 を 16 分の LFO で 2 oct 開閉 (声のような開閉) |
+| `raw_oct_screech` | 1 オクターブ上の saw を逆向きにずらして重ね、5 半音下からしゃくり上げ、9 Hz の深い揺れ (FL Studio の作例: saw 2 本を逆向きにデチューン・上向きのピッチのエンベロープ・速いピッチの LFO) |
+
+- 主旋律の歪み (hardclip) ・ステップ型 LFO・カットオフの揺らぎ (系統の値の 0.81〜1.25 倍) は系統によらず同じ。
+- `lead2` (オクターブ上の重ね) は主旋律と同じ系統で広げる (hard_screech だけ今までどおりバンドパスを上げて細く)。
+- 音量は系統ごとの倍率で、主旋律のチェーン (歪み込み) の同じフレーズの RMS を hard_screech に ±1.5 dB で揃える (検査 `rawstyle_screech_families`)。
+- 共通の検査の「主旋律がスクリーチ」(`rawstyle_shape`・`raw_metrics`) と gabber の検査の「rawstyle の主旋律はスクリーチ」は、6 系統のどれかで数える。
+
+### 15.2 2 回目の山で歪みを強める
+
+構成の回答 (14 章) の「2 回目の山は歪みを増やす」に合わせ、1 回目のアンチクライマックスより後の本当のドロップで、キックの hardclip の
+drive を +1.0、アンチクライマックスのスクリーチを +1.5 にし、区間の後で戻す (`escalate`、`fx.hardclip.drive` のオートメーション。値は**憶測**)。
+
+### 15.3 主旋律が鳴らない曲
+
+基準値の 5 曲のうち 2 曲でリードのまとまりが鳴らなかったのは、雛形の「アンチクライマックス 2」(クライマックスの無い曲、14 章) の曲。
+どちらのドロップも主旋律を外し、スクリーチ (`screech`) が主役になる。意図どおりなので変えていない。
+
+### 15.4 出典
+
+- Screech House: rawstyle screech tutorial https://screechhouse.com/rawstyle-screech-tutorial-make-rawstyle-screech-rawstyle-fl-studio-hardstyle-tutorial/
+- ADSR: How to make a hardstyle screech in Serum https://www.adsrsounds.com/serum-tutorials/hardstyle-screech-sound-design-with-serum/
+- 回答 3 回目「Raw スクリーチリード」、回答 5 回目の hard techno の「インダストリアル・スクリーチ」(数値だけ)。
+- 系統の割合 (等確率) と、2 回目の山の歪みの量は**憶測**。

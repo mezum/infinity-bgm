@@ -11,6 +11,13 @@ pub(super) const LIMITS: Limits = Limits {
 };
 
 /// ドロップ (フェイクを除く) の区間か
+/// スクリーチの系統のプリセット (`SCREECHES`。docs/genres/rawstyle.md 15 章)
+fn is_screech(p: Option<crate::synth::Preset>) -> bool {
+    crate::compose::genre::rawstyle::SCREECHES
+        .iter()
+        .any(|x| Some(x.0) == p)
+}
+
 fn real_drop(x: &crate::score::Section) -> bool {
     x.kind == crate::score::SectionKind::Drop && !x.name.contains("fake")
 }
@@ -31,7 +38,7 @@ fn on(s: &crate::score::Score, name: &str, x: &crate::score::Section) -> bool {
 #[test]
 fn rawstyle_shape() {
     use crate::score::{Instrument, Score};
-    use crate::synth::{DrumKit, Preset};
+    use crate::synth::DrumKit;
     let g = Genre::Rawstyle;
     let mut bad = vec![];
     let (mut rolls, mut pitched, mut no_climax) = (0, 0, 0);
@@ -84,7 +91,7 @@ fn rawstyle_shape() {
             })
             .count();
         let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
-        if !matches!(&lead.inst, Instrument::Synth(x) if x.preset == Some(Preset::HardScreech)) {
+        if !matches!(&lead.inst, Instrument::Synth(x) if is_screech(x.preset)) {
             bad.push(format!("{seed}: 主旋律がスクリーチでない"));
         }
         let drops: Vec<_> = s.sections.iter().filter(|x| real_drop(x)).collect();
@@ -314,7 +321,6 @@ struct Raw {
 
 fn raw_metrics(s: &crate::score::Score) -> Raw {
     use crate::score::{Instrument, SectionKind};
-    use crate::synth::Preset;
     use std::collections::BTreeSet;
     let bars_of = |name: &str| -> BTreeSet<u32> {
         crate::compose::stats::expand(s, name)
@@ -331,9 +337,7 @@ fn raw_metrics(s: &crate::score::Score) -> Raw {
     let scr: BTreeSet<u32> = s
         .tracks
         .iter()
-        .filter(
-            |t| matches!(&t.inst, Instrument::Synth(x) if x.preset == Some(Preset::HardScreech)),
-        )
+        .filter(|t| matches!(&t.inst, Instrument::Synth(x) if is_screech(x.preset)))
         .flat_map(|t| bars_of(&t.name))
         .collect();
     let mut r = Raw::default();
@@ -868,4 +872,121 @@ fn rawstyle_spec() {
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// 音源 `inst` (音量 `vol`、チェーン `fx`) で `notes` を `oct` オクターブ上 (A3 から) で 1 回鳴らしたソロ
+pub(super) fn solo(
+    inst: crate::score::Instrument,
+    vol: f32,
+    fx: Vec<crate::fx::FxSpec>,
+    notes: &str,
+    oct: i32,
+) -> Vec<f32> {
+    use crate::score::{Follow, Placement, Pos, Track};
+    let mut x = super::super::sound::one_score("{type: synth}", notes, 3);
+    x.tracks = vec![Track {
+        name: "p".into(),
+        inst,
+        volume: vol,
+        pan: 0.0,
+        fx,
+        clips: vec![Placement {
+            clip: "c".into(),
+            at: Pos::START,
+            loops: 1,
+            transpose: 0,
+            octave: oct,
+            follow: Follow::None,
+            param: None,
+            ahead: 0.0,
+        }],
+    }];
+    crate::render(&x).unwrap().pcm
+}
+
+/// 同じ RMS に揃えた系統の検査: NaN なし・peak 0.95 未満・基準 (先頭) との RMS の差が ±1.5 dB
+pub(super) fn level_matched(what: &str, xs: &[(String, Vec<f32>)]) {
+    let base = rms_db(&xs[0].1);
+    let mut bad = vec![];
+    for (name, x) in xs {
+        let r = rms_db(x);
+        let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        println!(
+            "{what} {name}: RMS {r:.1} ({:+.1}) peak {peak:.2}",
+            r - base
+        );
+        if !x.iter().all(|v| v.is_finite()) || peak >= 0.95 || (r - base).abs() > 1.5 {
+            bad.push(format!(
+                "{name}: RMS {r:.1} ({:+.1}) peak {peak:.2}",
+                r - base
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{what}\n{}", bad.join("\n"));
+}
+
+/// hardstyle 系のベースの 6 系統 (`HS_BASSES`、docs/genres/euphoric.md 15 章): リバースベースの拍の裏の型をチェーン (サイドチェインを除く)
+/// 込みで鳴らし、音量の倍率を掛けた RMS がリバースベースと ±1.5 dB。どの系統もモノ (広がり 0)
+#[test]
+fn hs_bass_families() {
+    use crate::fx::{Eq, FxSpec};
+    use ibgm_compose_std::compose::parts::rawstyle::{HS_BASSES, hardclip_os};
+    let xs: Vec<(String, Vec<f32>)> = HS_BASSES
+        .iter()
+        .map(|b| {
+            let inst = crate::compose::internals::sound::synth(Some(b.preset), |_| {});
+            if let crate::score::Instrument::Synth(s) = &inst {
+                assert_eq!(s.spread, 0.0, "{:?}", b.preset);
+            }
+            let chain = vec![
+                FxSpec::Eq(Eq {
+                    hp: 35.0,
+                    mid: -2.0,
+                    mid_freq: 300.0,
+                    ..Default::default()
+                }),
+                hardclip_os(b.drive, 0.6, 0.0),
+                FxSpec::Eq(Eq {
+                    lp: b.lp,
+                    ..Default::default()
+                }),
+            ];
+            let notes = ".:8 1:8 .:8 1:8 .:8 1:8 .:8 1:8 | .:8 5:8 .:8 5:8 .:8 1:8 .:8 1:8";
+            (
+                format!("{:?}", b.preset),
+                solo(inst, 0.36 * b.gain, chain, notes, -1),
+            )
+        })
+        .collect();
+    level_matched("ベース", &xs);
+}
+
+/// rawstyle のスクリーチの 6 系統 (`SCREECHES`): 主旋律のチェーン (hard_screech の歪み、サイドチェインを除く) で同じフレーズを
+/// 鳴らし、音量の倍率を掛けた RMS が hard_screech と ±1.5 dB
+#[test]
+fn rawstyle_screech_families() {
+    use crate::compose::genre::rawstyle::SCREECHES;
+    let s = generate(Genre::Rawstyle, 1, &Options::default());
+    let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+    let mut chain = lead.fx.clone();
+    chain.retain(|f| {
+        f.source().is_none_or(|x| x.is_empty()) && !matches!(f.name(), "reverb" | "delay")
+    });
+    let xs: Vec<(String, Vec<f32>)> = SCREECHES
+        .iter()
+        .map(|&(p, g)| {
+            let inst = crate::compose::internals::sound::synth(Some(p), |_| {});
+            (
+                format!("{p:?}"),
+                solo(
+                    inst,
+                    0.22 * g,
+                    chain.clone(),
+                    super::super::sound::LEAD_PHRASE,
+                    1,
+                ),
+            )
+        })
+        .collect();
+    level_matched("スクリーチ", &xs);
 }

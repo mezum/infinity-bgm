@@ -79,3 +79,116 @@ pub fn climax_layer(b: &mut Builder, p: &Plan) {
         });
     }
 }
+
+/// `hardclip` の 4 倍オーバーサンプリング版 (`oversample: true`。強い歪みの折り返しを抑える)。hardstyle 系 (euphoric・rawstyle) が使う
+pub fn hardclip_os(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
+    serde_saphyr::from_str(&format!(
+        "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: {bias}, oversample: true}}"
+    ))
+    .expect("hardclip は組み込みのプラグイン")
+}
+
+/// hardstyle 系のベースの系統 1 つ: (プリセット, 音量の倍率, 歪み (hardclip) の drive, 歪みの後のローパス Hz)。
+/// 音量の倍率は同じフレーズのソロの RMS を `hs_rev_bass` に揃える値 (検査 `hs_bass_families`)
+pub struct HsBass {
+    pub preset: crate::synth::Preset,
+    pub gain: f32,
+    pub drive: f32,
+    pub lp: f32,
+}
+
+/// hardstyle 系 (euphoric・rawstyle) のベースの系統 (曲ごとに 1 つ、専用の乱数 `hs-bass`。docs/genres/euphoric.md 15 章):
+/// リバースベース・キックと繋がるミッドベース・強く歪ませるダーティなベース・裏拍のハードベース・サブ・ステップのベース
+pub const HS_BASSES: [HsBass; 6] = {
+    use crate::synth::Preset::*;
+    [
+        HsBass {
+            preset: HsRevBass,
+            gain: 1.0,
+            drive: 3.0,
+            lp: 4000.0,
+        },
+        HsBass {
+            preset: HsMidBass,
+            gain: 1.05,
+            drive: 4.0,
+            lp: 3000.0,
+        },
+        HsBass {
+            preset: HsDirtyBass,
+            gain: 0.82,
+            drive: 8.0,
+            lp: 2500.0,
+        },
+        HsBass {
+            preset: HsOffBass,
+            gain: 1.15,
+            drive: 2.5,
+            lp: 4000.0,
+        },
+        HsBass {
+            preset: HsSubBass,
+            gain: 1.13,
+            drive: 1.5,
+            lp: 600.0,
+        },
+        HsBass {
+            preset: HsStepBass,
+            gain: 0.94,
+            drive: 3.0,
+            lp: 3500.0,
+        },
+    ]
+};
+
+/// hardstyle 系のベースのトラック `bass` を曲の系統 ([`HS_BASSES`]) で作る。`vol` はリバースベースの音量、`cut` は
+/// リバースベースのカットオフ (Hz。ほかの系統は同じ比で動かす)、`attack` はリバースベースの膨らむ長さ (秒)、
+/// `hp` はローカット (Hz)、`drive` は歪みの倍率 (ジャンルの荒さ)。歪みは 4 倍オーバーサンプリング。低域はモノ
+/// (どの系統も広がり 0)。選んだ系統の番号を返す
+#[allow(clippy::too_many_arguments)]
+pub fn hs_bass(
+    b: &mut Builder,
+    p: &Plan,
+    vol: f32,
+    cut: f32,
+    attack: f32,
+    hp: f32,
+    drive: f32,
+) -> usize {
+    use crate::compose::sound::{fx, sidechain, step, synth};
+    use crate::synth::Preset;
+    let i = crate::compose::Rng::new(p.seed, "hs-bass").below(HS_BASSES.len());
+    let x = &HS_BASSES[i];
+    let inst = synth(Some(x.preset), |s| {
+        s.filter.cutoff = (s.filter.cutoff * cut / 600.0).round();
+        if x.preset == Preset::HsRevBass {
+            s.attack = attack;
+        }
+        if x.preset == Preset::HsStepBass {
+            step::apply(
+                s,
+                &mut crate::compose::Rng::new(p.seed, "step:bass"),
+                1.5,
+                0.1,
+            );
+        }
+    });
+    b.track(
+        "bass",
+        inst,
+        vol * x.gain,
+        0.0,
+        vec![
+            fx!(Eq {
+                hp: hp,
+                mid: -2.0,
+                mid_freq: 300.0
+            }),
+            hardclip_os(x.drive * drive, 0.6, 0.0),
+            fx!(Eq { lp: x.lp }),
+            sidechain(3.0, 8.0, 1.0, 60.0),
+        ],
+        (crate::score::Follow::Root, -2),
+    );
+    i
+}

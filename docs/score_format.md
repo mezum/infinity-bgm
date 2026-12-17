@@ -534,6 +534,21 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 | `dirty_mid_bass` | エレクトロハウスの歪ませる前提のミッドベース: saw × 3 + 1 オクターブ下の矩形波、LP 700 Hz・reso 0.5 をフィルタエンベロープで弾き 16 分 (0.25 拍) のフィルタの LFO で開閉、glide 15 ms のモノ (sub 無し) |
 | `metal_mid_bass` | フューチャーハウスの金属的なミッドベース: FM (比 2) + 1 オクターブ上の矩形波、頭だけ変調を深くして 3 半音上から落とす、LP 2.5 kHz、モノ |
 | `clang_mid_bass` | `metal_mid_bass` の別案: FM (比 √2) の鐘に近い金属音 + 1 オクターブ下の矩形波のサブ、頭は 5 半音上から落とす、LP 3 kHz、モノ |
+| `hs_rev_bass` | hardstyle 系のリバースベース: saw × 2 の薄いデチューン + サイン、立ち上がり 100 ms で膨らみ 12 ms で切れる、LP24 650 Hz。hardstyle 系のベース 6 種 (`hs_*_bass`) はどれも単音・グライド無し・広がり 0 (低域をモノに)・24 dB/oct のローパスで、歪みはチェーン (`hardclip` の `oversample: true`) |
+| `hs_mid_bass` | キックの尾と繋がるミッドベース: saw + 同じ高さの矩形波 + サイン、LP24 300 Hz を 80 ms だけ 1.5 oct 開く、D 180 ms・S 0.35 |
+| `hs_dirty_bass` | 強く歪ませる前提のダーティなベース: saw × 2 + サイン、LP24 550 Hz・reso 0.3 を 150 ms で 1 oct 開く |
+| `hs_off_bass` | 裏拍のハードベース: saw + サイン、D 180 ms・S 0.3 の弾く形、LP24 900 Hz を 120 ms で 1 oct 開く |
+| `hs_sub_bass` | サブ: 三角波 + サイン、LP24 160 Hz (倍音はチェーンの軽い歪みで) |
+| `hs_step_bass` | ステップのベース: saw × 2 + サイン、LP24 400 Hz・reso 0.45 (作曲が 16 分のステップ型 LFO でカットオフを刻む) |
+| `euph_pluck_lead` | euphoric のプラックのリード: saw × 4 (12 セント) + 7 セント高い saw、LP24 1.2 kHz を 140 ms で 2.5 oct 開いて 0.3 まで閉じる、音量は 140 ms で 0.6 まで落とす (弾く形はフィルタで出す)。euphoric のリードの芯 4 種 (`euph_*_lead`) は広いスーパーソーの層を重ねて使う |
+| `euph_rave_lead` | スタッカートのレイヴのリード: saw × 3 (10 セント) + 同じ高さの矩形波、D 90 ms で 0.5 まで落ちる短い頭、LP24 4 kHz を頭だけ 1 oct 開く |
+| `euph_power_lead` | 5 度を重ねたリード (和音のリードの近似): saw × 4 (20 セント) + 5 度上の saw、LP24 6 kHz |
+| `euph_filter_lead` | フィルタのリード: saw × 7 (`detune_shape: 1.6`・`uni_taper: 1`・`uni_mix: 0.6`)、LP24 1.5 kHz・reso 0.3 を 350 ms で 2.5 oct 開いて S 0.3 まで閉じる |
+| `raw_rise_screech` | `hard_screech` の別案 (rawstyle のスクリーチ 5 種 `raw_*_screech` はどれも 2 声、歪みはチェーン): saw × 7 を広く、1 オクターブ下から 80 ms でしゃくり上げる + 20 Hz の細かい揺れ、バンドパス 1.8 kHz・reso 0.75 を発音ごとに 1.5 oct 弾く |
+| `raw_fm_screech` | FM のスクリーチ: 比 2 の FM を頭 60 ms で深くし、1 オクターブ上から 60 ms で落とす、バンドパス 2.8 kHz、7 Hz の揺れ |
+| `raw_yelp_screech` | 長く落ちるスクリーチ: saw × 3 + 1 オクターブ上の saw、1 オクターブ上から 300 ms で落とす、LP24 2.2 kHz・reso 0.55 を 300 ms で 1.5 oct 弾く、遅れて掛かる 6 Hz の揺れ |
+| `raw_wah_screech` | 声のような開閉: saw × 3 + 1 オクターブ上の矩形波、LP24 900 Hz・reso 0.8 を 16 分 (0.25 拍) の LFO で 2 oct 開閉、頭は 7 半音上から 120 ms で落とす |
+| `raw_oct_screech` | 1 オクターブ上の saw (0.15 半音ずらす) を重ねた生の saw、LP24 6 kHz、5 半音下から 100 ms でしゃくり上げ、9 Hz の深い揺れ |
 
 作曲は上物 (パッド・コード・アルペジオ・鍵盤・ベース) のプリセットに、曲ごとに「型」(明暗・立ち上がり・声数・減衰など。
 `crates/compose-std/src/compose/sound/uppers.rs`) を 1 つ当てる。譜面にはプリセット + 上書きとして書かれる

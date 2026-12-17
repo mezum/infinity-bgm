@@ -253,7 +253,7 @@ struct Src {
     /// ブレイクの小節数の平均と、ブレイクの小節のうちキックが鳴る割合
     brk_len: f64,
     brk_kick: f64,
-    /// lead がフーバーか (1)・スクリーチか
+    /// lead がフーバーか (1)・スクリーチ (rawstyle のスクリーチの系統のどれか) か
     hoover: f64,
     screech: f64,
     /// (作業用) ドロップの主旋律の音の数、頭に旋律の無い区間のあるドロップの数 (`bare_len` はその区間の小節の和。集計の後に平均)
@@ -481,7 +481,9 @@ fn src_metrics(s: &crate::score::Score) -> Src {
             _ => None,
         });
     r.hoover = (lp == Some(Preset::HardHoover)) as u32 as f64;
-    r.screech = (lp == Some(Preset::HardScreech)) as u32 as f64;
+    r.screech = crate::compose::genre::rawstyle::SCREECHES
+        .iter()
+        .any(|x| Some(x.0) == lp) as u32 as f64;
     r
 }
 
