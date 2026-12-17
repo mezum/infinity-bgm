@@ -279,6 +279,9 @@ pub const DEF: GenreDef = GenreDef {
         orch: None,
     },
     space: Some(&SPACE),
+    // 構成は表の雛形 (構成の回答 3 回目「5. Gabber」。docs/genres/gabber.md 14 章)。セットアップはドラムのまま
+    // (キックで始まるジャンル)。ドロップ前の無音は 2 拍まで (表に 1 小節の無音は無い)
+    form_templates: FORMS,
     ..GenreDef::DEFAULT
 };
 
@@ -404,26 +407,46 @@ const MELODIC: &[&str] = &["lead", "lead2", "arp", "keys", "vox"];
 const BARE: f64 = 0.8;
 
 /// ドロップの頭の旋律の無い区間 (開始小節, 終わりの次の小節): 最後でない本当のドロップ (フェイクを除く) の 8 割で、頭の 4 小節
-/// (8 小節のドロップ)・4 か 8 小節 (16 小節)・8 か まれに 16 小節 (32 小節)。リフを休ませてキックだけで押し、戻ったときに効かせる。
+/// (8 小節のドロップ)・4 か 8 小節 (16 小節)・4 か 8 小節・まれにその倍 (32 小節)。リフを休ませてキックだけで押し、戻ったときに効かせる。
 /// 最後のドロップは主旋律の山 (共通の検査 `climax_alignment`) なので外さない。乱数は専用の系列 (ドロップごとに必ず 3 回引く)
+/// 構成の雛形の 32 小節のドロップ (16 + 16 の 2 セクション) は 1 つのドロップとして頭だけ (後半の頭で旋律を切ると、前半の
+/// 終わりのリフの音が宙に浮く。docs/genres/gabber.md 14 章)
 fn bare_heads(p: &Plan) -> Vec<(u32, u32)> {
     let mut rng = Rng::new(p.seed, "gabber-bare");
-    let real: Vec<&Sec> = p
+    let mut real: Vec<(u32, u32)> = vec![];
+    for s in p
         .secs
         .iter()
         .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
-    let last = real.last().map(|s| s.at);
+    {
+        // 直前のセクションが同じ雛形の行のドロップ (32 小節の後半)
+        let half2 = p.secs.iter().any(|x| {
+            x.part == Part::Drop
+                && x.end() == s.at
+                && x.tpl.zip(s.tpl).is_some_and(|(t, u)| std::ptr::eq(t, u))
+        });
+        match real.last_mut() {
+            Some(r) if half2 => r.1 += s.bars,
+            _ => real.push((s.at, s.bars)),
+        }
+    }
+    // 最後のドロップ (セクション) だけ外す: 最後の 32 小節の山は前半の頭に区間が入りうる (以前のダブルドロップと同じ)
+    let last = p
+        .secs
+        .iter()
+        .rfind(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .map(|s| s.at);
     real.iter()
-        .filter_map(|s| {
+        .filter_map(|&(at, bars)| {
             let (on, long, rare) = (rng.chance(BARE), rng.chance(0.5), rng.chance(0.2));
-            let len = match s.bars {
+            let len = match bars {
                 0..=7 => return None,
                 8..=15 => 4,
                 16..=31 => 4 * (1 + long as u32),
-                _ => 8 * (1 + rare as u32),
+                // 32 小節 (雛形の山は多くが 32 小節): 4 か 8 小節、まれにその倍 (docs/genres/gabber.md 14 章。以前は 8 かまれに 16)
+                _ => 4 * (1 + long as u32) * (1 + rare as u32),
             };
-            (on && Some(s.at) != last).then_some((s.at, s.at + len))
+            (on && Some(at) != last).then_some((at, at + len))
         })
         .collect()
 }
@@ -492,7 +515,8 @@ fn drop_hats(b: &mut Builder, p: &Plan, bare: &[(u32, u32)]) {
         } else {
             e
         };
-        let r = if let Some(&(_, z)) = bare.iter().find(|q| q.0 == a) {
+        // 旋律の無い区間がこのドロップで終わるか、前半 (32 小節の山の前半) で終わってこのドロップの頭からリフが戻る
+        let r = if let Some(&(_, z)) = bare.iter().find(|q| q.0 == a || q.1 == a) {
             z
         } else if is_last {
             if y < 0.6 { a } else { mid }
@@ -944,13 +968,121 @@ pub static GABBER: Style = Style {
 };
 
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章)。型の表は多めの土台 (`SPACE_BUSY`)。
-/// イントロの頭には置かない (イントロに吸い込むスイープでマスターのコンプが沈み、`gabber_loudness` の peak が −1.3 dBFS を割った)
+/// イントロの頭には置かない (イントロに吸い込むスイープでマスターのコンプが沈み、`gabber_loudness` の peak が −1.3 dBFS を割った)。
+/// アウトロは 0.3: 構成の雛形 (docs/genres/gabber.md 14 章) でヴァースの境界が無くなり、空いた境界はセットアップ → イントロと
+/// ドロップ → アウトロだけになった (0.5 では FX なしの境界が 9.5 %、基準 10〜20 %)
 const SPACE: SpaceDef = SpaceDef {
     at: &[
         (Part::Verse, 0.5),
-        (Part::Outro, 0.5),
+        (Part::Outro, 0.3),
         (Part::Build, 0.5),
         (Part::Break, 0.5),
     ],
     ..SPACE_BUSY
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 3 回目「5. Gabber」の表のとおり)。32 小節のドロップは 16 + 16。各セクションの中身は以前の実装のまま
+/// (ドロップの頭のキックだけの小節・ブレイクの暗いパッドと最後の 4 小節の予兆・ビルドの終わりのキックのロール)。ビルド → ドロップの
+/// 無音は以前の `FormDef::gap` (0.4) の確率
+const FORMS: &[FormTemplate] = &[
+    // 型 1: ノンストップ・パウンド型 (約 80 %)
+    FormTemplate {
+        weight: 0.8,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "キック・イン",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (4, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "リフ & スタブ A",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク (短・不穏)",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+            // 歪みキックの連打とライザーだけ (スネアのロール・パッド・ベースを抜く)。キックは 4 分のあと、最後の 2 小節が
+            // 以前の実装のロール (8 分 → 16 分)。4 小節なら 4 分 2 小節 → 8 分 → 16 分
+            FormSec {
+                part: Part::Build,
+                name: "ビルド (キック・ロール)",
+                bars: &[(4, 0.7), (8, 0.3)],
+                energy: (4, 4),
+                plays: Some(&[Kick, Fx]),
+                gap: 0.4,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・レイヴ B",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 4),
+                ..S
+            },
+        ],
+    },
+    // 型 2: ユーフォリック / メロディック・ハードコア寄り (約 20 %)。山は 1 つ (長いブレイクダウンの後)
+    FormTemplate {
+        weight: 0.2,
+        arc: Arc::Epic,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ",
+                bars: &[(16, 0.8), (32, 0.2)],
+                energy: (3, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルド",
+                bars: &[(8, 0.8), (4, 0.2)],
+                energy: (4, 4),
+                gap: 0.4,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン (メロディ + キック)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+        ],
+    },
+];
