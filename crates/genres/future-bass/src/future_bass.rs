@@ -23,7 +23,7 @@ use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Scale::{self, *};
-use crate::synth::{DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset};
+use crate::synth::{DrumKind, DrumKit, EnvParams, FilterMode, ModDst, ModRoute, ModSrc, Preset};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("future-bass"),
@@ -779,6 +779,7 @@ fn rework(b: &mut Builder, p: &Plan) {
         b.put("hat", "eighths", s.at, s.bars / 2);
     }
     crate::compose::parts::deephouse::safe_ninths(b, p, "fb_");
+    sparkles(b, p);
     let Some(i) = wobble_route(b) else {
         return;
     };
@@ -851,6 +852,8 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
         // ベースも和音と同じ所で止める (和音とベースが両方止まる瞬間で、次のキック・スネアが立つ)
         let l = b.notes(&format!("fbb_{name}"), &chop_text(pat, "1"));
         b.put("bass", &l, bar, 1);
+        // 高いベースの重ね (サブと同じ打点。kawaii future bass の作り: サイン波のサブ + 高いベース。20 章)
+        b.put("bass_hi", &l, bar, 1);
     }
     b.hold("chords", "filter.cutoff", a, 5000.0);
     b.put("arp", p.kit.arp, a, n);
@@ -1304,12 +1307,22 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Chord, 0),
     );
 
-    // アルペジオ (ビルド・ドロップの後半): 上昇する明るいプラック (頭で音程が上がる)
+    // アルペジオ (ドロップ): 上昇する明るいプラック (頭で音程が上がる)。音色は曲ごとに プラック / 柔らかい矩形波 (チップ風) /
+    // ピチカート (kawaii future bass の上物。専用の乱数。20 章)
+    let arp = *Rng::new(p.seed, "preset:future-bass:arp").pick(&[
+        Preset::Pluck,
+        Preset::ChipSquare,
+        Preset::StringPizz,
+    ]);
     b.track(
         "arp",
-        synth(Some(Preset::Pluck), |s| {
+        synth(Some(arp), |s| {
             adsr(s, 0.001, 0.16, 0.0, 0.1);
             s.voices = 4;
+            // 矩形波は 24 dB/oct で角を丸める (柔らかい矩形波)
+            if arp == Preset::ChipSquare {
+                s.filter.mode = FilterMode::Lp24;
+            }
             s.filter.cutoff = 2600.0;
             s.env2 = EnvParams {
                 attack: 0.001,
@@ -1403,13 +1416,22 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // 鍵盤 (ブレイクの和音・主題の予告): ベル寄りの FM の鍵盤 / 柔らかい鍵盤 (曲ごと。専用の乱数)
-    let keys =
-        *Rng::new(p.seed, "preset:future-bass:keys").pick(&[Preset::FmEpiano, Preset::DeepKeys]);
+    // 鍵盤 (ブレイクの和音・主題の予告): ベル寄りの FM の鍵盤 / 柔らかい鍵盤 / リリースを切ったピアノ (kawaii future bass の
+    // 定番。20 章) (曲ごと。専用の乱数)
+    let keys = *Rng::new(p.seed, "preset:future-bass:keys").pick(&[
+        Preset::FmEpiano,
+        Preset::DeepKeys,
+        Preset::SoftPiano,
+    ]);
     b.track(
         "keys",
         synth(Some(keys), |s| {
-            adsr(s, 0.002, 0.9, 0.25, 0.35);
+            let rel = if keys == Preset::SoftPiano {
+                0.04
+            } else {
+                0.35
+            };
+            adsr(s, 0.002, 0.9, 0.25, rel);
         }),
         0.3,
         -0.1,
@@ -1456,8 +1478,108 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
+    // 高いベースの重ね (ドロップ): のこぎり波のベースを 1 オクターブ上で細く (サブの上の芯。kawaii future bass の作り。20 章)
+    b.track(
+        "bass_hi",
+        synth(Some(Preset::SynthBass), |s| {
+            adsr(s, 0.003, 0.25, 0.6, 0.06);
+            (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 1100.0);
+        }),
+        BASS_HI_VOL,
+        0.0,
+        vec![fx!(Eq { hp: 90.0 }), sidechain(9.0, 8.0, 1.0, 140.0)],
+        (Follow::Root, -1),
+    );
+
+    // きらきらの上物 (グロッケン風のベル): 2 オクターブ上の短い FM のベル。静かな導入・ブレイクで前に、ドロップは句の後半だけ
+    // 和音の上で (`sparkle`。20 章)
+    b.track(
+        "sparkle",
+        synth(Some(Preset::FmBell), |s| {
+            adsr(s, 0.001, 0.35, 0.0, 0.3);
+            s.voices = 4;
+        }),
+        SPARKLE_VOL,
+        0.25,
+        vec![
+            fx!(Eq { hp: 1200.0 }),
+            sidechain(4.0, 4.0, 2.0, 150.0),
+            fx!(Delay {
+                time: 0.75,
+                feedback: 0.35,
+                mix: 0.25,
+                lowcut: 1500.0
+            }),
+            hall(0.3),
+        ],
+        (Follow::Chord, 2),
+    );
+
+    // 水滴の音 (区間の終わりの合いの手): サイン波を頭で 1 オクターブ下から跳ね上げる短い音 (`drip`。20 章)
+    b.track(
+        "drip",
+        synth(None, |s| {
+            s.osc = crate::synth::Wave::Sine;
+            adsr(s, 0.001, 0.07, 0.0, 0.04);
+            s.env2 = EnvParams {
+                attack: 0.001,
+                decay: 0.05,
+                sustain: 0.0,
+                release: 0.02,
+            };
+            s.mods.push(ModRoute {
+                src: ModSrc::Env2,
+                dst: ModDst::Pitch,
+                depth: -12.0,
+            });
+        }),
+        DRIP_VOL,
+        -0.3,
+        vec![fx!(Eq { hp: 400.0 }), hall(0.35)],
+        (Follow::None, 2),
+    );
+    for &(name, text) in SPARKLES.iter().chain([&DRIP]) {
+        b.notes(name, text);
+    }
+
     for &(name, text) in PATTERNS.iter().chain(FB_PERCS) {
         b.notes(name, text);
+    }
+}
+
+/// 高いベースの重ね・きらきらの上物・水滴の音の音量 ([`tracks`])
+const BASS_HI_VOL: f32 = 0.05;
+const SPARKLE_VOL: f32 = 0.11;
+const DRIP_VOL: f32 = 0.07;
+
+/// きらきらの上物の型 (1 小節、follow: chord。曲ごとに 1 つ): 2 拍目の 16 分と 4 拍目の下りの粒 / 8 分の上下
+const SPARKLES: &[(&str, &str)] = &[
+    ("fb_sp1", ".:4 8:16 . 5 . .:4 9:16 8 5 3"),
+    ("fb_sp2", "8:8 . 5 . 9 . 8 5"),
+];
+
+/// 水滴の音 (区間の最後の小節の 4 拍目の裏に 2 粒)
+const DRIP: (&str, &str) = ("fb_drip", ".:2 .:4 .:8 5:16 8");
+
+/// きらきらの上物と水滴の音を置く (`rework` から): 静かな導入 (イントロ)・ブレイクは全部、ドロップは 8 小節の句の後半 4 小節だけ
+/// (アルペジオ・リードと全部を同時に鳴らさない)。水滴はイントロ・ブレイクの最後の小節。型は曲ごと (乱数 `<rng_name>-sparkle`)
+fn sparkles(b: &mut Builder, p: &Plan) {
+    let clip = Rng::new(p.seed, &format!("{}-sparkle", p.genre.rng_name()))
+        .pick(SPARKLES)
+        .0;
+    for s in &p.secs {
+        match s.part {
+            Part::Intro | Part::Break => {
+                b.put("sparkle", clip, s.at, s.bars);
+                b.put("drip", DRIP.0, s.end() - 1, 1);
+            }
+            Part::Drop => {
+                for k in (0..s.bars).filter(|k| k % 8 >= 4) {
+                    b.put("sparkle", clip, s.at + k, 1);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
