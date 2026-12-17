@@ -3,8 +3,8 @@
 //! 150 BPM 前後。主役はキック: キット `hard` (大きく掃引して長い音程の尾を残す、強く歪ませたキック) を主音に合わせ、
 //! トラックでハードクリップ (`hardclip`、非対称) と中域の持ち上げを掛ける ([`mixed`])。ベースはキックの後の拍の裏を
 //! 膨らんで切れるリバースベース (`bass_rev*`) で、ミッドイントロ (ヴァース) などだけ。ドロップはベースを抜き、尾を伸ばした
-//! キックだけで低域を埋める ([`finish`]・[`drop_decay`]。docs/genres/euphoric.md 11 章)。構成はダンス系の文法で、ヴァースを「キックとリバースベースだけの
-//! ミッドイントロ」、ブレイクを静かな主題、ドロップを supersaw の主題とコードの「クライマックス」にする。
+//! キックだけで低域を埋める ([`finish`]・[`drop_decay`]。docs/genres/euphoric.md 11 章)。構成は雛形 ([`FORMS`]): ヴァースを「キックとリバースベースの
+//! ミッドイントロ」、ブレイクを静かな主題、1 回目のドロップを旋律の無いアンチクライマックス、2 回目を supersaw の主題とコードの「クライマックス」にする。
 //! クライマックスは 4 小節ごとに 2 小節目の終わりを 3 連の 8 分、4 小節目の終わりを 8 分のキックのフィルにする ([`rework`])。
 //! 最後の山のドロップは全トラックを 8 分 3 連の格子に乗せる (`climax_grid`、grid.rs)
 
@@ -291,6 +291,9 @@ pub const DEF: GenreDef = GenreDef {
     }),
     peak_tension: 0.5,
     space: Some(&SPACE),
+    // 構成の雛形 (構成の回答 3 回目「3. Euphoric Hardstyle」の表。docs/genres/euphoric.md 14 章)。型 1 (約 85 %) だけなので 100 %。
+    // セットアップは 8 小節のドラムのまま (4 つ打ち)。無音は 2 拍まで (表の 1〜2 小節のキック抜きは全体の無音ではないと読んだ)
+    form_templates: FORMS,
     ..GenreDef::DEFAULT
 };
 
@@ -490,25 +493,15 @@ fn real_drops(p: &Plan) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// アンチクライマックスにする曲の割合 (ドロップの連なりが 2 つ以上の曲の中で。ほぼ全曲が該当)。全曲の 3〜4 割 (ユーザーの仕様 2) の
-/// 中ほどになるように選んだ (300 曲で 0.35 前後。`euphoric_spec`)
-const ANTI: f64 = 0.37;
-
 /// アンチクライマックス (旋律の無い 1 回目のドロップ。ユーザーの仕様 2、docs/genres/euphoric.md 11 章) の (開始小節, 終わりの次の小節)。
-/// 本当のドロップをすぐ続くものどうしの連なり (ダブルドロップ) にまとめ、連なりが 2 つ以上の曲の一部 ([`ANTI`]、専用の乱数) で、
-/// 最初の連なりを全部アンチクライマックスにする (最後は必ずクライマックス。rawstyle の `anti_drops` と同じく連なりの中は同じ扱い)
+/// 雛形のアンチクライマックスの行 ([`ANTI_ROW`]) のセクション (32 小節なら 16 + 16 の両方)。雛形は全曲が「アンチクライマックス →
+/// クライマックス」(構成の回答。以前の 3〜4 割は上書き。docs/genres/euphoric.md 14 章)
 fn anti_drops(p: &Plan) -> Vec<(u32, u32)> {
-    let mut chains: Vec<Vec<(u32, u32)>> = vec![];
-    for d in real_drops(p) {
-        match chains.last_mut() {
-            Some(c) if c.last().unwrap().1 == d.0 => c.push(d),
-            _ => chains.push(vec![d]),
-        }
-    }
-    if chains.len() < 2 || !Rng::new(p.seed, "eu-anti").chance(ANTI) {
-        return vec![];
-    }
-    chains.swap_remove(0)
+    p.secs
+        .iter()
+        .filter(|s| s.tpl.is_some_and(|t| t.name == ANTI_ROW))
+        .map(|s| (s.at, s.end()))
+        .collect()
 }
 
 /// ドロップのキックの減衰の倍率 (曲ごとの減衰に掛ける。ほかのセクションは曲ごとの値のまま)。尾がベースを兼ねるので、
@@ -894,14 +887,15 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // ロングトーン: 合唱のパッド (ビルド)
+    // ロングトーン: 合唱のパッド (ビルド)。0.16 → 0.15: 構成の雛形で長いブレイクの後のビルド (主役は鍵盤の主題) が増え、合唱が
+    // 主役から 3.7 dB しか下がらない曲があった (共通の検査 `lead_stands_out` は 4 dB。docs/genres/euphoric.md 14 章)
     b.track(
         "vox",
         synth(Some(Preset::ChoirPad), |s| {
             adsr(s, 0.15, 0.8, 0.9, 0.5);
             s.voices = 4;
         }),
-        0.16,
+        0.15,
         0.0,
         vec![fx!(Eq { hp: 300.0 }), hall(0.3)],
         (Follow::None, lo),
@@ -1037,10 +1031,89 @@ pub static HARD: Style = Style {
 const SPACE: SpaceDef = SpaceDef {
     at: &[
         (Part::Intro, 0.3),
-        (Part::Verse, 0.3),
-        (Part::Outro, 0.3),
+        // ヴァース・アウトロの頭は 0.3 → 0.05: 構成の雛形では境界のほとんど (ブレイク → ビルド → ドロップ → ブレイク) に変わり目の FX が
+        // 付き、空いているのはセットアップ → ミッドイントロとドロップ → アウトロだけ。多めのジャンルの FX なし 10〜20 % (`space_fx_targets`)
+        // を割った (7 %) ので、その 2 つを空けておく (docs/form_per_genre.md 9 章)
+        (Part::Verse, 0.05),
+        (Part::Outro, 0.05),
         (Part::Build, 0.3),
         (Part::Break, 0.3),
     ],
     ..SPACE_BUSY
 };
+
+use crate::compose::form::FormSec;
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 雛形のアンチクライマックスの行の呼び名 ([`anti_drops`] が読む)
+const ANTI_ROW: &str = "アンチクライマックス (ドロップ 1)";
+
+/// 構成の雛形 (構成の回答 3 回目「3. Euphoric Hardstyle」の表のとおり)。ミッドイントロはキックとリバースベース・スクリーチの
+/// 今のヴァース ([`verse`]) として読む。ビルド 2 の「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。
+/// ドロップ前の無音は以前の確率 (0.4)・長さ (1〜2 拍) のまま (表の 1〜2 小節のキック抜きは無音ではない、と読んだ。**憶測**)。
+/// 32 小節のドロップは 16 + 16 (クライマックスは今のダブルドロップの山)
+const FORMS: &[crate::compose::form::FormTemplate] = &[crate::compose::form::FormTemplate {
+    weight: 1.0,
+    arc: Arc::Two,
+    secs: &[
+        FormSec {
+            part: Part::Verse,
+            name: "イントロ (ミッドイントロ)",
+            bars: &[(16, 0.7), (32, 0.3)],
+            energy: (3, 4),
+            ..S
+        },
+        FormSec {
+            part: Part::Break,
+            name: "ブレイクダウン",
+            bars: &[(16, 0.7), (32, 0.3)],
+            energy: (2, 2),
+            ..S
+        },
+        FormSec {
+            part: Part::Build,
+            name: "ビルドアップ",
+            bars: &[(8, 0.8), (16, 0.2)],
+            energy: (4, 4),
+            gap: 0.4,
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: ANTI_ROW,
+            bars: &[(16, 0.7), (32, 0.3)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Break,
+            name: "セカンド・ブレイク",
+            bars: &[(16, 0.8), (8, 0.2)],
+            energy: (2, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Build,
+            name: "ビルドアップ 2",
+            bars: &[(8, 1.0)],
+            energy: (4, 4),
+            gap: 0.4,
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "クライマックス (ドロップ 2)",
+            bars: &[(32, 0.8), (16, 0.2)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Outro,
+            name: "アウトロ",
+            bars: &[(16, 0.8), (8, 0.2)],
+            energy: (3, 3),
+            ..S
+        },
+    ],
+}];

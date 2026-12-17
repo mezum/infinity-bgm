@@ -387,7 +387,7 @@ fn raw_metrics(s: &crate::score::Score) -> Raw {
 }
 
 /// 本場との照合 (30 曲、同じ seed の euphoric と。docs/genres/rawstyle.md 10 章・11 章): 本当のドロップの 4 割以上が主旋律の無い
-/// アンチクライマックス (euphoric は 1/4 以下。docs/genres/euphoric.md 11 章)、ドロップで旋律の鳴る小節が euphoric の 0.6 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
+/// アンチクライマックスで euphoric より多く (euphoric も 1 回目は全曲アンチクライマックス。docs/genres/euphoric.md 14 章)、ドロップで旋律の鳴る小節が euphoric の 0.75 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
 /// ドロップの全小節でスクリーチが鳴り、キックのロールが 1 曲に 2 小節以上。`--nocapture` で値と旋法の分布を出す
 #[test]
 fn rawstyle_source() {
@@ -430,11 +430,13 @@ fn rawstyle_source() {
     }
     let (r, e) = (sums[0], sums[1]);
     let checks = [
+        // euphoric も構成の雛形で 1 回目のドロップが全曲アンチクライマックス (docs/genres/euphoric.md 14 章) なので、
+        // 以前の「euphoric は 1/4 以下」「旋律の小節 0.6 倍以下」は「rawstyle のほうが多い / 0.75 倍以下」に (rawstyle.md 14 章)
         (
             "アンチクライマックスの割合",
-            r.anti / r.drops >= 0.4 && e.anti / e.drops <= 0.25,
+            r.anti / r.drops >= 0.4 && r.anti / r.drops > e.anti / e.drops,
         ),
-        ("ドロップの旋律の小節", r.drop_mel <= e.drop_mel * 0.6),
+        ("ドロップの旋律の小節", r.drop_mel <= e.drop_mel * 0.75),
         ("曲全体の旋律の小節", r.song_mel <= e.song_mel * 0.8),
         ("ドロップのスクリーチ", r.screech >= 0.99),
         ("キックのロール", r.rolls >= 2.0),
@@ -804,16 +806,22 @@ fn rawstyle_spec() {
         r(eu_rep, eu_bars),
         r(eu_range, eu_drops),
     );
-    let songs = n as u32;
+    let mut many = [0u32; 5];
+    for seed in 1..=300 {
+        let c = spec_count(&generate(Genre::Rawstyle, seed, &Options::default()));
+        for (m, x) in many.iter_mut().zip(c.form) {
+            *m += x;
+        }
+    }
+    println!("構成の型 (なし / 後半 / 前半 / 前後 / 全部) {many:?} (300 曲)");
     let checks = [
-        // 1: 構成の型 (ユーザーの決定 2026-12-16。docs/genres/rawstyle.md 11.6): クライマックスなしが 1〜3 割 (重み 0.2)、
-        // 後半型が 3 割以上、前半型 (クライマックス → アンチクライマックスで終わる) と前後型がそれぞれ 1 割以上
+        // 1: 構成の型 (構成の雛形。docs/genres/rawstyle.md 14 章。以前の 11.6 の型の重みは上書き): 1 回目のドロップは必ず
+        // アンチクライマックスで、2 回目はメロディック (後半型) かアンチクライマックス 2 (クライマックスなし。仮に 2 割)。
+        // 前半型・前後型・全部クライマックスは無い
+        // 割合は 300 曲で見る (30 曲では揺れが大きい)
         (
             "構成の型",
-            (0.1..=0.3).contains(&r(t.form[0], songs))
-                && r(t.form[1], songs) >= 0.3
-                && r(t.form[2], songs) >= 0.1
-                && r(t.form[3], songs) >= 0.1,
+            (0.15..=0.25).contains(&r(many[0], 300)) && many[0] + many[1] == 300,
         ),
         // 3: 16 小節以上のアンチクライマックスは後半でキックとスクリーチが変わる
         (
