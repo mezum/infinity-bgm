@@ -794,8 +794,8 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
   - N1: renderer は NaN・無限大を 0 にして数え、`render` コマンドの `NaN/Inf` の表示はその数を出す (GUI の赤い行は段 2 で)。
   - 段 1a に入れなかったもの (使う所が無いので、譜面の YAML と一緒に段 2 で入れる): セマンティック内番号、`ch:` の明示、`group:`、届かないノードの除外、mixer の `weights`、警告。
     ノード ID は 6.8 の慣習で付けるので、トラック名が `master`・`out` や `x/inst` の形だと ID が重なって描画のエラーになる (今の作曲は使っていない)。
-  - 配線にする前の描画は `crates/core/src/legacy.rs` に残し、新旧の PCM を比べるテストに使う (`ibgm-core` の `matches_legacy` は examples・fixtures、
-    `ibgm-compose` の `tests::render::legacy` は全ジャンル × seed 1・2・42 で `--ignored`)。段 1b は PCM を変えるので、段 1b の最初のコミットで消す。
+  - 配線にする前の描画は `crates/core/src/legacy.rs` に残し、新旧の PCM を比べるテストに使った (`ibgm-core` の `matches_legacy` は examples・fixtures、
+    `ibgm-compose` の `tests::render::legacy` は全ジャンル × seed 1・2・42 で `--ignored`)。段 1b は PCM を変えるので、段 1b の最初のコミットで消した。
 - ぶつかる所: `render.rs`・`fx.rs` を触る作業 (今動いている 2 作業 — hardstyle 系のリード/ベースと発振器の濁り — は主にジャンルと音源のプラグインで、ここは触らない見込み。触るなら直列)。
   音を変える作業が main に入ると baseline の取り直しが要る。
 

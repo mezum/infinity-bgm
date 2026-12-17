@@ -72,10 +72,6 @@ macro_rules! serialize_non_default {
 pub mod fx;
 /// 配線のエンジンとノード (docs/node_graph.md)
 mod graph;
-/// 配線にする前の描画 (新旧の PCM を比べるテスト用。段 1b の最初で消す)
-#[cfg(any(test, feature = "test-util"))]
-#[doc(hidden)]
-pub mod legacy;
 /// 今の譜面 → 配線
 mod lower;
 /// plugins/ から読むデータのプリセット・キット

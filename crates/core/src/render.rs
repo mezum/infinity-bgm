@@ -1234,36 +1234,6 @@ mod tests {
         }
     }
 
-    /// 配線の描画と、配線にする前の描画 (`legacy`) の PCM が 1 ビットも変わらない (examples と tests/fixtures の全部と、
-    /// 遅れとサイドチェインを入れた譜面)。生成の譜面の全ジャンルは ibgm-compose の `tests::legacy_pcm` (`--ignored`)
-    #[test]
-    fn matches_legacy() {
-        let mut scores = vec![("wired".to_string(), wired_score())];
-        for dir in ["../../examples", "../../tests/fixtures"] {
-            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
-            for e in std::fs::read_dir(dir).unwrap() {
-                let p = e.unwrap().path();
-                if p.extension().is_some_and(|x| x == "yaml") {
-                    let y = std::fs::read_to_string(&p).unwrap();
-                    scores.push((p.display().to_string(), Score::from_yaml(&y).unwrap()));
-                }
-            }
-        }
-        let bad: Vec<_> = std::thread::scope(|sc| {
-            let hs: Vec<_> = scores
-                .iter()
-                .map(|(name, s)| {
-                    crate::test_jobs::spawn(sc, move || {
-                        (render(s).unwrap().pcm != crate::legacy::render(s).unwrap())
-                            .then_some(name)
-                    })
-                })
-                .collect();
-            hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
-        });
-        assert!(bad.is_empty(), "PCM が変わった: {bad:?}");
-    }
-
     /// プラグイン (hardclip) を譜面の YAML から名前で使える: 鳴る・書き出しと読み直しが一致・オートメーションの名前の検証
     #[test]
     fn hardclip_plugin_from_score() {
