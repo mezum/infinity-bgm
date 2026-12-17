@@ -2,7 +2,7 @@
 
 use super::common::*;
 use super::sound::{LEAD_PHRASE, LeadFeats, lead_feats, one_score, traits};
-use crate::compose::internals::sound::lead_layers::{Layer, Table, layer_track, norm, sig};
+use crate::compose::internals::sound::lead_layers::{Layer, Table, layer_track, lift, norm, sig};
 use crate::compose::public::*;
 use crate::score::{Follow, Placement, Pos, Score, Track};
 use std::collections::BTreeMap;
@@ -140,8 +140,15 @@ fn measure_combo(
     attack: Option<&'static Layer>,
 ) -> Combo {
     let layers: Vec<&Layer> = body.iter().copied().chain(attack).collect();
-    let n = norm(t, body);
     let base = t.layer_vol.unwrap_or(lead.volume);
+    // 芯の候補ごとのアタックの層の上げ幅 (`Core::attack_db`) と、その分の芯と重ねる層の下げ
+    let db = t
+        .cores
+        .iter()
+        .find(|c| sig(&(c.inst)()) == core)
+        .map_or(0.0, |c| c.attack_db);
+    let (down, up) = lift(body, attack, db);
+    let n = norm(t, body) * down;
     let solo = phrase(&[(lead.clone(), 0)]);
     let core_feats = lead_feats(&solo);
     // 層のソロの比べる相手 (層の音量の基準の芯。無ければこの芯)
@@ -161,7 +168,11 @@ fn measure_combo(
             head_db(&x) - head_db(&ref_solo)
         };
         rel.push((l.track, r, l.db));
-        all.push((layer_track(&lead, l, base * n), l.oct));
+        let mut tr = layer_track(&lead, l, base * n);
+        if attack.is_some_and(|a| std::ptr::eq(a, *l)) {
+            tr.volume *= up;
+        }
+        all.push((tr, l.oct));
     }
     let pcm = phrase(&all);
     let feats = lead_feats(&pcm);

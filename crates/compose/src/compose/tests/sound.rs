@@ -2109,32 +2109,40 @@ pub(super) fn attack_of(pcm: &[f32]) -> Attack {
     }
 }
 
-/// 曲のトラック `name` (音源・チェーン・音量) で `RIFF16` を 145 BPM で描画する。`kick` なら 4 つ打ちのキック
-/// (音量 0、サイドチェインの検出元) を置いてサイドチェインを効かせ、そうでなければサイドチェインを外す
-pub(super) fn track_riff(s: &Score, name: &str, kick: bool) -> Option<Vec<f32>> {
+/// 曲のトラック `names` (音源・チェーン・音量。複数なら重ねて。オクターブはそれぞれの配置のまま) で `RIFF16` を 145 BPM で
+/// 描画する。`kick` なら 4 つ打ちのキック (音量 0、サイドチェインの検出元) を置いてサイドチェインを効かせ、そうでなければ
+/// サイドチェインを外す
+pub(super) fn track_riff(s: &Score, names: &[&str], kick: bool) -> Option<Vec<f32>> {
     let mut x = s.clone();
-    let mut lead = x.tracks.iter().find(|t| t.name == name)?.clone();
-    if !kick {
-        lead.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
-    }
-    lead.pan = 0.0;
-    lead.clips = vec![Placement {
-        clip: "riff".into(),
-        at: Pos::START,
-        loops: 1,
-        transpose: 0,
-        octave: s
-            .tracks
-            .iter()
-            .find(|t| t.name == name)?
+    let mut leads = vec![];
+    for name in names {
+        let mut lead = x.tracks.iter().find(|t| t.name == *name)?.clone();
+        if !kick {
+            lead.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+        }
+        lead.pan = 0.0;
+        // 下支え・ハモリの配置は見ない (層は lead の配置 + 層のオクターブ)
+        let octave = lead
             .clips
             .iter()
-            .find(|c| c.param.is_none())?
-            .octave,
-        follow: Follow::None,
-        param: None,
-        ahead: 0.0,
-    }];
+            .find(|c| {
+                c.param.is_none()
+                    && !crate::compose::internals::stats::is_under(&c.clip)
+                    && !crate::compose::internals::stats::is_harm(&c.clip)
+            })?
+            .octave;
+        lead.clips = vec![Placement {
+            clip: "riff".into(),
+            at: Pos::START,
+            loops: 1,
+            transpose: 0,
+            octave,
+            follow: Follow::None,
+            param: None,
+            ahead: 0.0,
+        }];
+        leads.push(lead);
+    }
     let mut tracks = vec![];
     if kick {
         let mut k = x.tracks.iter().find(|t| t.name == "kick")?.clone();
@@ -2151,7 +2159,7 @@ pub(super) fn track_riff(s: &Score, name: &str, kick: bool) -> Option<Vec<f32>> 
         }];
         tracks.push(k);
     }
-    tracks.push(lead);
+    tracks.extend(leads);
     x.bars = 3;
     x.tempo = vec![TempoChange {
         at: Pos::START,
@@ -2259,7 +2267,8 @@ pub(super) fn track_in_secs(
 
 /// ユーロビートのリフとサビの主旋律 (docs/sound_design.md「ユーロビートのサビの主旋律」): リフ (synth riff・アウトロ) は
 /// `riff` トラック、サビは `lead` (+ 主旋律の層 `lead_*`) で、音源が違う。lead はリフの区間にノートが無い。サビの層は
-/// `LEAD_PHRASE` の倍音の密度がリフ以上 (厚い)、16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内。
+/// `LEAD_PHRASE` の倍音の密度がリフ以上 (厚い)、芯とアタックの層の合計の 16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりが
+/// リフ + 0.3 ms 以内。芯の系統ごとの対象外は `EURO_SABI_EXEMPT` で宣言する (docs/genres/eurobeat.md 6.6)。
 /// リフ (曲の riff。チェーン・サイドチェイン込み) 自体も、16 分のリフで頭 25 ms が 25〜80 ms より 3.5 dB 以上大きく (最初の修正前
 /// 1.0〜1.8 dB、`punch` の D 80 ms・S 0.45 で音源ごとの平均 3.2〜3.7、D 50 ms・S 0.35・リリース 40 ms で 4.3〜5.2)、
 /// 立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。短い音でも音量が保たれる)。
@@ -2319,13 +2328,21 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
     }
     let fs = track_feats(&s, &lead_stack(&s)).unwrap();
     let fr = track_feats(&s, &["riff"]).unwrap();
-    let a = attack_of(&track_riff(&s, "lead", true).unwrap());
-    let ar = attack_of(&track_riff(&s, "riff", true).unwrap());
+    // 頭は芯とアタックの層 (`lead_pluck` / `lead_click`) の合計で測る (立ち上がりの遅い芯はアタックの層で頭を作る)
+    let head: Vec<&str> = lead_stack(&s)
+        .into_iter()
+        .filter(|n| matches!(*n, "lead" | "lead_pluck" | "lead_click"))
+        .collect();
+    let a = attack_of(&track_riff(&s, &head, true).unwrap());
+    let ar = attack_of(&track_riff(&s, &["riff"], true).unwrap());
+    use crate::compose::internals::sound::lead_layers::{EURO_SABI_EXEMPT, sig};
+    let core = sig(&s.tracks.iter().find(|t| t.name == "lead").unwrap().inst);
+    let (thin, soft) = EURO_SABI_EXEMPT
+        .iter()
+        .find(|x| core.starts_with(x.0))
+        .map_or((false, false), |x| (x.1, x.2));
     println!(
-        "seed {seed} {:?} {:?} {:?}: 密度 {:.0} / {:.0}、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
-        crate::compose::internals::sound::lead_layers::sig(
-            &s.tracks.iter().find(|t| t.name == "lead").unwrap().inst
-        ),
+        "seed {seed} {core:?} {:?} {:?}: 密度 {:.0} / {:.0}、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
         synth_name(&s, "riff"),
         lead_stack(&s),
         fs.density,
@@ -2335,7 +2352,10 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
         a.rise_ms,
         ar.rise_ms
     );
-    if fs.density < fr.density || a.head_db < 3.5 || a.rise_ms > ar.rise_ms + 0.3 {
+    if (fs.density < fr.density && !thin)
+        || a.head_db < 3.5
+        || (a.rise_ms > ar.rise_ms + 0.3 && !soft)
+    {
         bad.push(format!(
             "seed {seed}: サビ {fs:?} {a:?} / リフ {fr:?} {ar:?}"
         ));
