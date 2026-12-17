@@ -738,11 +738,6 @@ fn finish(s: &mut Score, _: &Plan) {
         }
     }
     s.master.lookahead = true;
-    // 明るさ: 音色側 (サビの空気の層) だけではマスターの傾きが目安 (−3.0〜−4.5 dB/oct) に届かなかったので、マスターの EQ に
-    // 2 kHz から上の棚 +2.5 dB を足す (docs/sound_baseline.md 7 章)
-    if let Some(FxSpec::Eq(e)) = s.master.fx.first_mut() {
-        (e.high, e.high_freq) = (2.5, 2000.0);
-    }
 }
 
 /// 合いの手の音 (`Hooks::orch`)
