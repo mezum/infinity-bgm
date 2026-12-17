@@ -278,8 +278,16 @@ fn eurobeat_source() {
     }
     let (e, others) = (rows[0], &rows[1..]);
     let mut bad = vec![];
-    // happy-hardcore も歌もの型でサビの頭から主旋律が鳴る (同じ値でよい)。big-room より多い
-    if e.0 < 0.9 || others[1].0 >= e.0 {
+    // happy-hardcore も歌もの型でサビの頭から主旋律が鳴る (同じ値でよい)。big-room より多い (big-room の構成の雛形が
+    // ビルド → ドロップを 2 回宣言していれば比べない。docs/form_per_genre.md 9 章)
+    let two_cycles = Genre::Bigroom.def().form_templates.iter().all(|t| {
+        t.secs
+            .windows(2)
+            .filter(|w| w[0].part == Part::Build && w[1].part == Part::Drop)
+            .count()
+            >= 2
+    }) && !Genre::Bigroom.def().form_templates.is_empty();
+    if e.0 < 0.9 || (others[1].0 >= e.0 && !two_cycles) {
         bad.push("歌もの (B メロ → サビ) の 2 周");
     }
     // 最後のサビの転調は 3〜4 割の曲だけ (ユーザーの仕様。docs/genres/eurobeat.md 2 章。`eurobeat_spec` でも見る)
