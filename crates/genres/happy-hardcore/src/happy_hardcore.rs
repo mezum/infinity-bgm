@@ -41,7 +41,7 @@ pub const DEF: GenreDef = GenreDef {
         ..BASE.hooks
     },
     space: Some(&SPACE),
-    // 構成は表の雛形 (構成の回答 4 回目「2. Happy Hardcore」。docs/genres/happy-hardcore.md 15 章)。ドロップ前の無音は
+    // 構成は表の雛形 (構成の回答 4 回目「2. Happy Hardcore」。docs/genres/happy-hardcore.md 13 章)。ドロップ前の無音は
     // 2 拍まで (表に 1 小節の無音は無い)
     form_templates: FORMS,
     ..BASE

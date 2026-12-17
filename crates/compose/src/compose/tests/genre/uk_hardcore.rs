@@ -48,7 +48,7 @@ fn uk_hardcore_shape() {
         if !(120.0..=300.0).contains(&sec) {
             bad.push(format!("{seed}: {sec:.0} 秒"));
         }
-        // 4 小節は構成の雛形に 4 小節の行がある (ビルド) ときだけ (docs/form_per_genre.md 13 章)
+        // 4 小節は構成の雛形に 4 小節の行がある (ビルド) ときだけ (docs/form_per_genre.md 12 章)
         let four = super::super::common::tpl_four(g);
         if s.sections[0].bars != 8
             || s.sections
@@ -58,7 +58,7 @@ fn uk_hardcore_shape() {
             bad.push(format!("{seed}: セクションの長さ"));
         }
         // ブレイクの長さは雛形の宣言まで (以前の「16 小節まで」は構成の回答のブレイクダウン 32 小節 (4 割) で上書き。
-        // docs/genres/uk-hardcore.md 15 章)
+        // docs/genres/uk-hardcore.md 14 章)
         let brk_max = super::super::common::tpl_max_bars(g, Part::Break).unwrap_or(16);
         if s.sections.iter().any(|x| x.kind == K::Break && x.bars > brk_max) {
             bad.push(format!("{seed}: {brk_max} 小節を超えるブレイク"));
@@ -550,7 +550,7 @@ fn uk_hardcore_spec() {
         }
         let lead = crate::compose::stats::expand(&s, "lead");
         // 雛形の 32 小節の行 (16 + 16 のセクション) の前半は数えない: 16 小節目は行の途中で、次の 16 小節への折り返し
-        // (アウフタクト) が乗る。行の終わりの 16 小節目だけ見る (docs/genres/uk-hardcore.md 15 章)
+        // (アウフタクト) が乗る。行の終わりの 16 小節目だけ見る (docs/genres/uk-hardcore.md 14 章)
         let row_mid = |i: usize| {
             s.sections.get(i + 1).is_some_and(|n| {
                 n.kind == K::Drop && !n.label.is_empty() && n.label == s.sections[i].label
@@ -646,7 +646,7 @@ fn uk_hardcore_spec() {
         bad.push(format!("(4) ピアノ {piano} / {n}、パッドと {piano_pad}"));
     }
     // (5) ブレイクの長さは構成の雛形の宣言から: 最長は宣言の最大、平均は宣言の期待値の ±2.5 小節 (以前の「16 小節まで、平均 12〜16」は
-    // 構成の回答のブレイクダウン 32 小節 (4 割) で上書き。docs/genres/uk-hardcore.md 15 章)
+    // 構成の回答のブレイクダウン 32 小節 (4 割) で上書き。docs/genres/uk-hardcore.md 14 章)
     let brk_mean = brk_bars as f64 / brks.max(1) as f64;
     let g = Genre::UkHardcore;
     let want = super::super::common::tpl_mean_bars(g, Part::Break).unwrap_or(14.6);

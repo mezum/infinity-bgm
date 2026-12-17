@@ -282,7 +282,7 @@ pub const DEF: GenreDef = GenreDef {
     },
     peak_tension: 1.0,
     space: Some(&SPACE),
-    // 構成は表の雛形 (構成の回答 4 回目「1. UK Hardcore」。docs/genres/uk-hardcore.md 15 章)。ドロップ前の無音は 2 拍まで
+    // 構成は表の雛形 (構成の回答 4 回目「1. UK Hardcore」。docs/genres/uk-hardcore.md 14 章)。ドロップ前の無音は 2 拍まで
     // (表では 1〜2 拍の無音)
     form_templates: FORMS,
     ..GenreDef::DEFAULT
