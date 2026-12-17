@@ -977,8 +977,9 @@ impl LookaheadLimiter {
     pub fn process(&mut self, l: &mut f32, r: &mut f32, ceiling: f32) {
         let up = [self.up[0].push(*l), self.up[1].push(*r)];
         let peak = up.iter().flatten().fold(0f32, |m, v| m.max(v.abs()));
-        // 補間の丸めとゲインの揺れで天井をわずかに超えないよう、0.01 dB 下を狙う
-        let target = ceiling * 0.999;
+        // 0.3 dB 下を狙う: 4 倍の補間の点の間の山と、補間の帯域 (21 kHz) より上の成分は見えないので、曲 (ユーロビートの
+        // 5 曲) を 8 倍の補間で測ると狙いより 0.1〜0.2 dB 高かった
+        let target = ceiling * 0.966;
         let need = if peak > target { target / peak } else { 1.0 };
         let w = self.hold.len();
         while self.mins.back().is_some_and(|b| b.1 >= need) {
@@ -1615,7 +1616,8 @@ mod tests {
                 "{f} Hz: 正弦に乗らない成分 {res:.1} dB、ピーク {:.2} dBFS",
                 20.0 * peak.log10()
             );
-            assert!(res < -60.0 && peak > ceiling * 0.97, "{f} Hz: {res} {peak}");
+            // 狙いは天井の 0.3 dB 下 (`process`)
+            assert!(res < -60.0 && peak > ceiling * 0.96, "{f} Hz: {res} {peak}");
         }
     }
 }
