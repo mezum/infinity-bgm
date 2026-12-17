@@ -156,8 +156,10 @@ pub const DEF: GenreDef = GenreDef {
             ("contrast", 0.05),
         ],
         // ドロップはルートのベースで押す
+        // 確率は 0.25 → 0.15: 構成の雛形でブレイクダウンとビルドが 2 回ずつになり、分数コードが 1 曲 0.64 に増えた
+        // (big room は 0.5 以下。共通の `inversions_smooth_the_bass`。docs/genres/big-room.md 4.5)
         inversion: Some(Inversion {
-            p: 0.25,
+            p: 0.15,
             cap: 2,
             only: &[Part::Build, Part::Break, Part::Verse],
             skip: &[],

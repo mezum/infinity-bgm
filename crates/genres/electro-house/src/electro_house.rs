@@ -709,7 +709,7 @@ const SPACE: SpaceDef = SpaceDef {
     ..SPACE_CALM
 };
 
-use crate::compose::form::{FormSec, FormTemplate, Half};
+use crate::compose::form::{FormSec, FormTemplate, Half, Role};
 
 const S: FormSec = FormSec::DEFAULT;
 
@@ -729,12 +729,22 @@ const FORMS: &[FormTemplate] = &[
                 energy: (3, 3),
                 ..S
             },
-            // キック抜き (または薄いビート)。コードパッド・主旋律
+            // キック抜き (または薄いビート)。コードパッド・主旋律。パートはヴァース (以前の中身: 疎らなベースの型 `sparse`。
+            // ブレイクにするとベースが鳴らず、ベースの型の分布が minimal-techno に近づく。共通の `bass_pattern_distribution`)。
+            // 「キック抜き」でキックとクラップを外し、ハットだけの薄いビート
             FormSec {
-                part: Part::Break,
+                part: Part::Verse,
                 name: "ブレイクダウン (ヴァース)",
                 bars: &[(16, 0.7), (8, 0.3)],
                 energy: (2, 3),
+                plays: Some(&[
+                    Role::Bass,
+                    Role::Hat,
+                    Role::Chords,
+                    Role::Lead,
+                    Role::Arp,
+                    Role::Fx,
+                ]),
                 ..S
             },
             // 無音は書かれていない (確率は以前の `FormDef::gap` の 0.6)

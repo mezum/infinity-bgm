@@ -433,6 +433,9 @@ future-house が共有するドロップのライド `parts::house_ride`。ほ�
 - big-room: `filter_moves_in_songs` (フィルタの動くトラックが 2 本。ヴァースが無くなり和音のトラックが鳴らない曲) → 表にある壮大なスーパーソーの和音を
   ブレイクダウンに足した。`space_fx_targets` (FX なしの境界 9 %) → 空いている境界の FX の確率を下げた。`lead_stands_out` (16 小節のビルドで
   vox が鍵盤に近い) → 16 小節のビルドの vox を後半だけ・2 dB 下げる。`bigroom_loudness` (seed 7 が −17.04 dBFS) → `master_volume` +0.4 dB。
+- big-room: `inversions_smooth_the_bass` (分数コード 1 曲 0.64、上限 0.5) → 転回の確率 0.25 → 0.15 (0.48)。
+- electro-house: `bass_pattern_distribution` (minimal-techno との距離 0.30、下限 0.3。ブレイクダウン (ヴァース) を Break にしてベースが鳴らなくなった) →
+  Verse にして `plays` でキックとクラップを抜いた (0.34。S/M −10.44 dB)。
 - future-house: ドロップ 2 の「高域のオクターブ・プラック」をアルペジオで足すと `proghouse_source` (ドロップのアルペジオは progressive house だけ) に
   当たったので足さない (中身は以前の実装)。
 - piano-house: `backing_generator` (ストライドの和音の下のベース)・`modulation_*` (メイン・フック 2 の頭の転調の前のロールと準備の根音) →
