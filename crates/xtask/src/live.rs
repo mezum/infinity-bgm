@@ -380,7 +380,7 @@ mod tests {
         ]));
         assert!(touches_watcher(&[".cargo/config.toml".into()]));
         assert!(touches_watcher(&["crates/xtask/Cargo.toml".into()]));
-        assert!(!touches_watcher(&["src/ui.rs".into()]));
+        assert!(!touches_watcher(&["apps/player/src/ui.rs".into()]));
         assert!(!touches_watcher(&["plugins/builtin/eq/eq.wasm".into()]));
     }
 

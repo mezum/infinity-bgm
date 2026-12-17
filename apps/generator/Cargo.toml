@@ -1,0 +1,11 @@
+[package]
+name = "infinity-bgm-cli"
+version = "0.2.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+# CLI のアプリ (実行ファイル infinity-bgm-cli: play・render・mix・bench・generate)。GUI は apps/player (infinity-bgm)
+
+[dependencies]
+ibgm-core.workspace = true
+ibgm-compose.workspace = true
+ibgm-player.workspace = true

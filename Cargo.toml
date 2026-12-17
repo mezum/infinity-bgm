@@ -1,16 +1,11 @@
-[package]
-name = "infinity-bgm"
-version = "0.2.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
-
-# crates/ 以下のライブラリ (docs/crate_split.md)。アプリ (ui・resume・main) はこのルートのパッケージ
+# アプリは apps/ (player = GUI の infinity-bgm、generator = CLI の infinity-bgm-cli)、ライブラリは crates/ (docs/crate_split.md)
 [workspace]
+resolver = "3"
 # plugins-src/{builtin,example}/{プラグイン名} は 1 プラグイン 1 クレート (出来上がりの plugins/builtin/{名前}/・examples/plugins/example/{名前}/ と同じ並び。
 # cdylib のものを cargo xtask wasm が WASM にする)
-members = ["crates/core", "crates/compose", "crates/compose-std", "crates/genres/*", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "crates/xtask", "plugins-src/*/*"]
-# ルートで cargo build / cargo test したときに全クレートを対象にする (無いとルートのアプリだけになる)。xtask だけ外す
-default-members = [".", "crates/core", "crates/compose", "crates/compose-std", "crates/genres/*", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "plugins-src/*/*"]
+members = ["apps/*", "crates/core", "crates/compose", "crates/compose-std", "crates/genres/*", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "crates/xtask", "plugins-src/*/*"]
+# ルートで cargo build / cargo test したときに対象にするクレート。xtask だけ外す
+default-members = ["apps/*", "crates/core", "crates/compose", "crates/compose-std", "crates/genres/*", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "plugins-src/*/*"]
 
 [workspace.dependencies]
 ibgm-core = { path = "crates/core" }
@@ -24,30 +19,6 @@ ibgm-transitions = { path = "crates/transitions" }
 dj-brake = { path = "plugins-src/builtin/brake" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.1.0"
-
-[dependencies]
-ibgm-core.workspace = true
-ibgm-compose.workspace = true
-ibgm-player.workspace = true
-anti-webui = { git = "https://github.com/bea4dev/AntiWebUI", rev = "a4a7121", version = "0.1.0", default-features = false, features = ["macos", "windows"] }
-# ボタンのアイコン (Material Symbols Outlined。アイコンごとに 1 グリフのフォントで、使った分だけ実行ファイルに入る。Apache-2.0)
-anti-webui-symbols-outlined = { git = "https://github.com/bea4dev/AntiWebUI", rev = "a4a7121", version = "0.1.0" }
-rfd = "0.18.0"
-serde.workspace = true
-serde-saphyr.workspace = true
-
-[dev-dependencies]
-# テストの組み込みの音源・エフェクトをリポジトリの plugins/ から読む (ibgm-core の plugins.rs の store)
-ibgm-core = { workspace = true, features = ["test-util"] }
-# ルートで `cargo test` したとき (-p なし) は作曲の計測のレポート (`--ignored <名前>`) も入れる。`-p ibgm-compose` だけのときは
-# 入らない (毎回のビルドを軽くする。docs/compose_split_plan.md 5.3)
-ibgm-compose = { workspace = true, features = ["reports"] }
-
-# 窓の最小サイズを付けるため (AntiWebUI に API が無い)。AntiWebUI の macOS 版が既に使っている版
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSGeometry"] }
 
 # GUI (AntiWebUI) が使う wgpu のフォーク。Windows (DX12 の adapter_filter) では必須、macOS では無くてもビルドできる。
 # AntiWebUI 本体の Cargo.lock は利用側に効かないので rev で固定する (docs/antiwebui.md)。

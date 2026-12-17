@@ -1,28 +1,23 @@
-//! infinity-bgm CLI。サブコマンドは今後 generate / play / gui などを追加する前提。
+//! infinity-bgm-cli: 作曲・描画・ヘッドレス再生などの CLI のコマンド。GUI は apps/player の infinity-bgm。
 
-// Windows のリリースビルドは GUI のアプリとして作る (ダブルクリックで黒いコンソールの窓を出さない)。
-// デバッグビルドはコンソールのアプリのまま
-#![cfg_attr(
-    all(target_os = "windows", not(debug_assertions)),
-    windows_subsystem = "windows"
-)]
-
-use infinity_bgm::dj::{self, Dj, Song, TempoMode, TransitionKind};
-use infinity_bgm::engine::{self, Config, Engine, Status, Supplier};
-use infinity_bgm::{Score, render};
+use ibgm_compose as compose;
+use ibgm_core::{Score, render};
+use ibgm_player::dj::{self, Dj, Song, TempoMode, TransitionKind};
+use ibgm_player::engine::{self, Config, Engine, Status, Supplier};
+use ibgm_player::startup::DEBUG_BUILD_WARNING;
 use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "使い方:
-  infinity-bgm [gui] [score.yaml...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--genre a,b,...] [--transition 種類|auto] [--mood -2〜+2|auto] [--priority low|normal] [--render-threads N] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms] [--skip-after 秒] [--pause-after 秒] [--scrub-after 秒]   (GUI)
-  infinity-bgm render <score.yaml> -o <out.wav> [--bits 16|24] [--render-threads N]
-  infinity-bgm play [score.yaml...] [--genre piano-house,uplifting,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
-                    [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--render-threads N] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood -2〜+2|auto] [--stretch auto|off]
-  infinity-bgm mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率]
-  infinity-bgm bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--render-threads N] [--no-ftz] [--no-fx]
-  infinity-bgm generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood -2〜+2|auto] [-o song.yaml] [--stats]
+  infinity-bgm-cli render <score.yaml> -o <out.wav> [--bits 16|24] [--render-threads N]
+  infinity-bgm-cli play [score.yaml...] [--genre piano-house,uplifting,...] [--device 名|null] [--list-devices] [--transition 種類|auto]
+                        [--save-dir DIR] [--volume 0〜1] [--priority low|normal] [--render-threads N] [--stop-after トランジション数] [--seed N] [--skip-every 秒] [--mood -2〜+2|auto] [--stretch auto|off]
+  infinity-bgm-cli mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率]
+  infinity-bgm-cli bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--render-threads N] [--no-ftz] [--no-fx]
+  infinity-bgm-cli generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood -2〜+2|auto] [-o song.yaml] [--stats]
+GUI は別の実行ファイル infinity-bgm
 
 トランジションの種類: TRANSITIONS (all = 組み込みの 7 種、mix のみ)
 テンポの伸縮 (--stretch): auto = 次の曲へゆっくり寄せ、カットイン系で歩み寄る (既定)、off = 伸縮しない、
@@ -31,7 +26,7 @@ const USAGE: &str = "使い方:
 --plugin-dir DIR: プラグイン (組み込みの音源・エフェクトも) を探す場所を足す (何回でも。書いた順に先に探す)。
   その後に ./plugins、実行ファイルと同じ階層の plugins を探す。同じ名前が複数あれば先に見つけたもの
 --no-default-plugins: ./plugins と実行ファイルの横の plugins を探さない (--plugin-dir だけ)
---save-dir DIR: 再生した譜面の保存先 (play・GUI。既定 ./scores)
+--save-dir DIR: 再生した譜面の保存先 (play。既定 ./scores)
 --render-threads N: 1 曲の描画に使うスレッド数 (既定は min(2, 論理コア数 − 1)。トラックを並列に描く。数で PCM は変わらない)
 明るさ (--mood): -2 = very-dark (とても暗い), -1 = dark, 0 = neutral (中間), +1 = bright, +2 = very-bright (とても明るい), auto (おまかせ、既定)";
 
@@ -56,7 +51,7 @@ fn pct(r: f64) -> String {
 }
 
 /// 表示用のジャンル名 (組み込みは enum の名前、データのジャンルは表示名)
-fn genre_name(d: &infinity_bgm::compose::GenreDef) -> String {
+fn genre_name(d: &compose::GenreDef) -> String {
     d.genre
         .map_or_else(|| d.label.to_string(), |g| format!("{g:?}"))
 }
@@ -65,91 +60,25 @@ fn genre_name(d: &infinity_bgm::compose::GenreDef) -> String {
 fn usage() -> String {
     let kinds: Vec<_> = TransitionKind::registered().map(|k| k.name()).collect();
     USAGE
-        .replace("GENRES", &infinity_bgm::compose::genre_names("|"))
+        .replace("GENRES", &compose::genre_names("|"))
         .replace("TRANSITIONS", &kinds.join(", "))
 }
 
 fn main() -> ExitCode {
-    // GUI のアプリはコンソールを持たないので、ターミナルから起動されたときは親のコンソールにつないで
-    // CLI の出力が見えるようにする (親にコンソールが無ければ失敗するだけ。リダイレクトされた出力はそのまま)
-    #[cfg(all(target_os = "windows", not(debug_assertions)))]
-    {
-        unsafe extern "system" {
-            fn AttachConsole(process_id: u32) -> i32;
-        }
-        // SAFETY: 引数は「親プロセス」を表す定数 (ATTACH_PARENT_PROCESS) だけで、ポインタは渡さない
-        unsafe { AttachConsole(u32::MAX) };
-    }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(w) = infinity_bgm::DEBUG_BUILD_WARNING {
+    if let Some(w) = DEBUG_BUILD_WARNING {
         eprintln!("\n*** 警告: {w} ***\n");
     }
-    // プラグイン (組み込みの音源・エフェクトも): どの入口でも探索先から読む。読めないものは知らせて続ける
-    let (mut extra, mut defaults, mut args) = (vec![], true, args);
-    while let Some(i) = args
-        .iter()
-        .position(|a| a == "--plugin-dir" || a == "--no-default-plugins")
-    {
-        if args[i] == "--no-default-plugins" {
-            defaults = false;
-            args.remove(i);
-            continue;
-        }
-        let Some(d) = args.get(i + 1).cloned() else {
-            eprintln!("エラー: --plugin-dir の値がありません");
-            return ExitCode::FAILURE;
-        };
-        args.drain(i..i + 2);
-        extra.push(std::path::PathBuf::from(d));
-    }
-    for d in extra.iter().filter(|d| !d.is_dir()) {
-        eprintln!(
-            "プラグイン: --plugin-dir {}: フォルダがありません",
-            d.display()
-        );
-    }
-    let dirs = infinity_bgm::plugins::search_dirs(&extra, defaults);
-    for e in infinity_bgm::plugins::load(&dirs) {
-        eprintln!("プラグイン: {e}");
-    }
-    if let Some(n) = infinity_bgm::plugins::builtin_notice() {
-        eprintln!("プラグイン: {n}");
-    }
-    let missing = infinity_bgm::plugins::missing_builtin();
-    if !missing.is_empty() {
-        let list: Vec<String> = dirs.iter().map(|d| format!("  {}", d.display())).collect();
-        let what = if !infinity_bgm::plugins::builtin_found() {
-            "が見つかりません".to_string()
-        } else {
-            format!("が足りません (無いもの: {})", missing.join(", "))
-        };
-        eprintln!(
-            "エラー: 組み込みの音源・エフェクト (builtin/{{名前}}/{{名前}}.wasm) {what}。探した場所:\n{}\n\
-             実行ファイルの横に plugins/ フォルダを置くか、--plugin-dir で場所を指定してください \
-             (開発中はリポジトリ直下で起動するか、cargo xtask plugins で target/ に置く)",
-            if list.is_empty() {
-                "  (無し)".into()
-            } else {
-                list.join("\n")
+    let result =
+        ibgm_player::startup::load_plugins(std::env::args().skip(1).collect()).and_then(|args| {
+            match args.first().map(String::as_str) {
+                Some("render") => cmd_render(&args[1..]),
+                Some("mix") => cmd_mix(&args[1..]),
+                Some("play") => cmd_play(&args[1..]),
+                Some("generate") => cmd_generate(&args[1..]),
+                Some("bench") => cmd_bench(&args[1..]),
+                _ => Err(usage()),
             }
-        );
-        return ExitCode::FAILURE;
-    }
-    // データのジャンル (プリセット・キットの後。ジャンルの音色がデータのプリセットを使えるように)
-    for e in infinity_bgm::compose::load_genres() {
-        eprintln!("プラグイン: {e}");
-    }
-    let result = match args.first().map(String::as_str) {
-        Some("render") => cmd_render(&args[1..]),
-        Some("mix") => cmd_mix(&args[1..]),
-        Some("play") => cmd_play(&args[1..]),
-        Some("generate") => cmd_generate(&args[1..]),
-        Some("bench") => cmd_bench(&args[1..]),
-        Some("gui") => infinity_bgm::ui::run(&args[1..]),
-        None => infinity_bgm::ui::run(&args),
-        Some(a) if a.starts_with("--") => infinity_bgm::ui::run(&args),
-        _ => Err(usage()),
-    };
+        });
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -284,10 +213,10 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
             }
             "--genre" => {
                 for g in val()?.split(',') {
-                    genres.push(infinity_bgm::compose::parse_genre(g)?.id);
+                    genres.push(compose::parse_genre(g)?.id);
                 }
             }
-            "--mood" => mood = infinity_bgm::compose::parse_mood(&val()?)?,
+            "--mood" => mood = compose::parse_mood(&val()?)?,
             "--stretch" => cfg.tempo = parse_tempo(&val()?, false)?,
             _ => files.push(a.clone()),
         }
@@ -301,7 +230,7 @@ fn cmd_play(args: &[String]) -> Result<(), String> {
         .clone();
     let mut i = 0;
     // 譜面ファイルの指定が無ければ作曲し続ける
-    let mut compose_next = infinity_bgm::compose::Endless::new(cfg.seed);
+    let mut compose_next = compose::Endless::new(cfg.seed);
     let t0 = Instant::now();
     let supplier: Supplier = Box::new(move |opts| {
         if files.is_empty() {
@@ -529,7 +458,7 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
             pcm.extend_from_slice(&buf);
         }
         let rec = dj.last_transition().unwrap();
-        let sr = infinity_bgm::SAMPLE_RATE as f64;
+        let sr = ibgm_core::SAMPLE_RATE as f64;
         let (from, to) = match excerpt {
             Some(s) => (
                 rec.start.saturating_sub((s * sr) as u64),
@@ -543,7 +472,7 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
         } else {
             output.clone()
         };
-        write_wav(&path, out, infinity_bgm::SAMPLE_RATE, 16).map_err(|e| format!("{path}: {e}"))?;
+        write_wav(&path, out, ibgm_core::SAMPLE_RATE, 16).map_err(|e| format!("{path}: {e}"))?;
         let st = dj::pcm_stats(out);
         // クリックと無音はトランジションの前後 1 秒だけで見る
         let near = dj::pcm_stats(
@@ -599,7 +528,7 @@ fn write_wav(path: &str, pcm: &[f32], sr: u32, bits: u16) -> std::io::Result<()>
 
 /// 作曲して譜面 (YAML) を書き出す。-o を省略すると標準出力へ。--stats でメロディの品質指標を表示する
 fn cmd_generate(args: &[String]) -> Result<(), String> {
-    use infinity_bgm::compose::{self, Options, genres};
+    use compose::{Options, genres};
     let (mut genre, mut seed, mut output, mut stats) = (None, None, None, false);
     let mut opts = Options::default();
     let mut it = args.iter();
@@ -615,7 +544,7 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
             "--after" => {
                 let f = val()?;
                 let y = std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?;
-                let prev = infinity_bgm::Score::from_yaml(&y).map_err(|e| format!("{f}: {e}"))?;
+                let prev = Score::from_yaml(&y).map_err(|e| format!("{f}: {e}"))?;
                 opts.after = Some(compose::After::of(&prev));
             }
             "-o" | "--output" => output = Some(val()?),
@@ -686,9 +615,9 @@ fn cmd_generate(args: &[String]) -> Result<(), String> {
 /// 続けて、エフェクトごとに 1 音のあと無音を長く流し、音のある区間と無音の区間の速さを比べる
 /// (非正規化数で遅くなっていれば無音の区間が遅い)。配信中 (OBS + ゲーム) に実行して余裕を見る用
 fn cmd_bench(args: &[String]) -> Result<(), String> {
-    use infinity_bgm::compose::{Options, generate};
-    use infinity_bgm::engine::{Priority, set_thread_priority};
-    use infinity_bgm::render::FLUSH_DENORMALS;
+    use compose::{Options, generate};
+    use engine::{Priority, set_thread_priority};
+    use render::FLUSH_DENORMALS;
     use std::sync::atomic::Ordering::Relaxed;
     let (mut songs, mut genres, mut seed) = (5usize, vec![], 1u64);
     let (mut priority, mut fx) = (Priority::Low, true);
@@ -706,7 +635,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
             "--seed" => seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
             "--genre" => {
                 for g in val()?.split(',') {
-                    genres.push(infinity_bgm::compose::parse_genre(g)?);
+                    genres.push(compose::parse_genre(g)?);
                 }
             }
             "--priority" => {
@@ -721,7 +650,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
         }
     }
     if genres.is_empty() {
-        genres = infinity_bgm::compose::genres().iter().collect();
+        genres = compose::genres().iter().collect();
     }
     let ftz = if !cfg!(target_arch = "x86_64") {
         "対象外 (x86-64 以外は不要)"
@@ -764,7 +693,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
                 let r = render::render_with(&score, threads, move || set_thread_priority(priority))
                     .expect("生成した譜面はレンダリングできる");
                 let t = t0.elapsed().as_secs_f64();
-                let len = r.meta.total_frames as f64 / infinity_bgm::SAMPLE_RATE as f64;
+                let len = r.meta.total_frames as f64 / ibgm_core::SAMPLE_RATE as f64;
                 (total_len, total_time) = (total_len + len, total_time + t);
                 println!(
                     "{:<10} {sd:>6} {:>3}:{:02} {t:>9.2} 秒 {:>8.1}x  {}",
@@ -785,7 +714,7 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
             }
         });
     });
-    if let Some(w) = infinity_bgm::DEBUG_BUILD_WARNING {
+    if let Some(w) = DEBUG_BUILD_WARNING {
         println!("\n*** 警告: {w} ***");
     }
     Ok(())
@@ -824,7 +753,7 @@ fn bench_fx_silence() {
              clips: {{ n: {{ notes: \"1 3 5 1\" }} }}\ntracks:\n{tracks}"
         );
         let score = Score::from_yaml(&yaml).expect("bench の譜面");
-        let mut r = infinity_bgm::Renderer::new(&score).expect("bench の譜面");
+        let mut r = ibgm_core::Renderer::new(&score).expect("bench の譜面");
         let mut buf = vec![0f32; 4096 * 2];
         let (mut t_sound, mut len_sound, mut t_quiet, mut subnormal) = (0.0, 0, 0.0, 0usize);
         while !r.is_done() {

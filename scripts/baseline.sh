@@ -18,7 +18,7 @@ usage() {
 [ $# -eq 2 ] || usage
 CMD=$1
 DIR=$(mkdir -p "$2" && cd "$2" && pwd)
-B=${BIN:-$ROOT/target/release/infinity-bgm}
+B=${BIN:-$ROOT/target/release/infinity-bgm-cli}
 JOBS=${JOBS:-5}
 [ -x "$B" ] || {
     echo "$B がありません (先に cargo build --release)" >&2
