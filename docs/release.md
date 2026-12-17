@@ -12,6 +12,7 @@
    - `infinity-bgm-<タグ>-macos-x86_64.tar.gz` (Intel。Apple Silicon のランナーでクロスビルド)
    - `infinity-bgm-<タグ>-linux-x86_64-cli.tar.gz` (ubuntu-22.04。GUI なしの CLI 版。下)
 2. 中身はどれも「実行ファイル + 横の `plugins/` + `README.md` + ライセンス (`LICENSE-MIT`・`LICENSE-APACHE` があれば)」。
+   実行ファイルは Windows・macOS が GUI の `infinity-bgm` と CLI の `infinity-bgm-cli` の 2 つ、Linux は `infinity-bgm-cli` だけ。
    `plugins/` はリポジトリにコミット済みの `.wasm`・`.yaml` をそのまま入れる (`.src` は外す)。CI では WASM を作り直さない
    (`cargo xtask wasm` はパスを埋め込まない設定だが、別の機械で同じバイト列になる保証は無い。作り直し忘れはテスト `wasm_builtin_matches_source` が捕まえる)
 3. 全部できたら GitHub Releases にタグの名前でリリースを作り、4 つを付ける。リリースノートは自動生成 (前のタグからの PR・コミット)。
@@ -27,13 +28,13 @@ GitHub の Actions → `release` → `Run workflow` (または `gh workflow run 
 
 ## OS ごとの注意
 
-- **Linux は CLI 版**: GUI (AntiWebUI) を `features = ["macos", "windows"]` だけでビルドしているので、Linux では窓のバックエンドが無い
-  (`gui`・引数なしの起動は「Wayland も X も見つからない」エラーになる)。`play`・`render`・`generate` などは動く。
-  ビルドに `libasound2-dev`・`libfontconfig1-dev`・`pkg-config` が要る (cpal の ALSA と、AntiWebUI の文字組みの fontconfig)
+- **Linux は CLI 版**: GUI (AntiWebUI) を `features = ["macos", "windows"]` だけでビルドしているので、Linux では窓のバックエンドが無い。
+  そのため GUI の `infinity-bgm` はビルドせず、CLI の `infinity-bgm-cli` (`play`・`render`・`generate` など) だけを入れる。
+  ビルドに `libasound2-dev`・`pkg-config` が要る (cpal の ALSA)
 - **macOS は署名・公証なし**: リンカが付ける ad-hoc 署名だけ。ブラウザで落とすと隔離の印 (`com.apple.quarantine`) が付き、Gatekeeper に止められるので、
   README のとおり `xattr -dr com.apple.quarantine` で外してもらう。`.app` にはしない (素の実行ファイルで GUI も起動する)
 - **Windows**: リンク時の登録簿 (ジャンルの表。`docs/compose_split_plan.md` 5.3) は MSVC の link.exe では確かめていない。
-  試し流しの成果物で `infinity-bgm.exe play --device null --stop-after 1` などを確かめる
+  試し流しの成果物で `infinity-bgm-cli.exe play --device null --stop-after 1` などを確かめる
 
 ## dependabot
 

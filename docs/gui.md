@@ -2,10 +2,13 @@
 
 README から移した説明。入口は [README](../README.md)。
 
+GUI の実行ファイルは `infinity-bgm` (CLI のコマンドは別の `infinity-bgm-cli`。[cli.md](cli.md))。以前の書き方の `infinity-bgm gui …` も通る。
+Windows のリリースビルドは GUI のアプリ (コンソールの窓を出さない)。起動に失敗したときは、ターミナルから起動していればそこにエラーを出す。
+
 ```sh
-./target/release/infinity-bgm                      # GUI を開いて無限再生を始める (gui サブコマンドと同じ)
-./target/release/infinity-bgm gui --volume 0.3 --no-viz
-./target/release/infinity-bgm gui a.yaml b.yaml --transition long_mix   # 指定の譜面を先に再生 (つなぎの確認用)
+./target/release/infinity-bgm                      # GUI を開いて無限再生を始める
+./target/release/infinity-bgm --volume 0.3 --no-viz
+./target/release/infinity-bgm a.yaml b.yaml --transition long_mix   # 指定の譜面を先に再生 (つなぎの確認用)
 ```
 
 | オプション | 説明 |
@@ -187,7 +190,7 @@ Bluetooth のイヤホン・スピーカー、仮想デバイス、配信ソフ�
 - 進捗のバーは `progress_bar` (200 ms のアニメ付き) を使わず素の div
 - 窓が隠れている間は AntiWebUI が描画しない (macOS の `occlusionState`)
 
-負荷の目安: 波形とメーターを開いている (30 Hz) と畳んでいる (4 Hz) より UI の描画の分だけ重い (1 フレームの CPU は path の本数と窓の面積で増える)。1 フレームの時間は `ANTIWEBUI_FRAME_STATS` で測れる。負荷を下げたい場合は `src/ui.rs` の `VIZ_PERIOD` を 50 ms (20 Hz、60 Hz 表示と割り切れる) にする。
+負荷の目安: 波形とメーターを開いている (30 Hz) と畳んでいる (4 Hz) より UI の描画の分だけ重い (1 フレームの CPU は path の本数と窓の面積で増える)。1 フレームの時間は `ANTIWEBUI_FRAME_STATS` で測れる。負荷を下げたい場合は `apps/player/src/ui.rs` の `VIZ_PERIOD` を 50 ms (20 Hz、60 Hz 表示と割り切れる) にする。
 
 エンジン側の大半は次の曲のレンダリング (平常時は 1 コアの 15% までに抑える設定)。窓を隠している間は描画が止まる。`ANTIWEBUI_DUMP_FRAME` を付けると毎フレーム PNG を書くので CPU が大きく上がる (計測時は外す)。
 
@@ -211,7 +214,7 @@ cargo live --interval 10 -- --volume 0.5
 - 起動の直後 (最初のビルドの前) と、そのあと `--interval 分` (既定 10、小数可) ごとに `git fetch` し、上流 (`--upstream`、既定は今のブランチの upstream `@{u}`) に新しいコミットがあれば `git merge --ff-only` で取り込む。手元が先に進んでいる・分岐している (早送りできない)・追跡しているファイルに変更がある、のどれかなら取り込まずに警告して今のまま動かす
 - 取り込んだら、アプリを動かしたまま `cargo build --release --bin infinity-bgm` を済ませてから、アプリを終了して新しい版を `--resume` 付きで起動し直す (音が途切れるのは入れ替えの間だけ)。ビルドに失敗したら入れ替えずに警告し、次の確認でビルドし直す
 - 引き継ぐもの: 音量 (スライダーの値)・ミュート・再生中の曲とおおよその位置 (その位置を含む小節の頭から、1 秒のフェードインで再開)・固定したつなぎ・ジャンル・明るさ。曲は保存してある譜面から描画し直す (新しい版で音が変わっていることがある)。前回の譜面が読めないときは新しい曲から始める。次の曲は作り直す
-- 状態はアプリが 2 秒ごとに `<譜面の保存先>/resume.state` に書いている (アプリは強制終了するので、位置は最大 2 秒戻る)。手で起動するときも `--resume` を付ければ前回の続きから始まる (`cargo run --release -- --resume`)
+- 状態はアプリが 2 秒ごとに `<譜面の保存先>/resume.state` に書いている (アプリは強制終了するので、位置は最大 2 秒戻る)。手で起動するときも `--resume` を付ければ前回の続きから始まる (`cargo run --release -p infinity-bgm -- --resume`)
 - 監視の端末で `r` + Enter を押すと、次の確認を待たずにいますぐ確認する (新しいコミットがあれば取り込み、ビルドして入れ替える。無ければ何もしない)
 - アプリの窓を閉じると監視も終わる。止めるときは窓を閉じるか、監視の端末で Ctrl+C (アプリも一緒に終わる)
 - アプリは `target/release/infinity-bgm(.exe)` を `target/live/` に写したものを動かす (Windows では動いている exe を上書きできないため)。監視コマンド自身 (`crates/xtask/`・`.cargo/config.toml`) が更新されたときは警告だけ出し、`cargo live` を手で起動し直すまで古い監視のまま動く。Windows では監視を動かしている間、その更新の後の `cargo xtask …` は xtask.exe を作り直せずに失敗するので、監視を止めてから流す

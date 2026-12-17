@@ -5,8 +5,8 @@ README から移した説明。入口は [README](../README.md)。
 ## ライブラリ API (作曲・描画)
 
 ```rust
-use infinity_bgm::{Score, Renderer, render};
-use infinity_bgm::compose::{self, Genre, Options};
+use ibgm_core::{Score, Renderer, render};
+use ibgm_compose::{self as compose, Genre, Options};
 
 // 作曲 (決定的)。Options の既定はテンポ・曲名・明るさがおまかせ (フィールドは crates/compose-std/src/compose.rs の Options)
 let score: Score = compose::generate(Genre::Uplifting, 42, &Options::default());
@@ -144,8 +144,8 @@ GUI のスキップボタン (`Command::Skip`) は、どの種類も**次の小�
 ## ライブラリ API (GUI 向け)
 
 ```rust
-use infinity_bgm::engine::{Command, Config, Engine, SupplyOptions};
-use infinity_bgm::dj::TransitionKind;
+use ibgm_player::engine::{Command, Config, Engine, SupplyOptions};
+use ibgm_player::dj::TransitionKind;
 
 // 次の曲の譜面を返す関数 (ワーカースレッドで呼ばれる)。SupplyOptions に有効なジャンル・前の曲・明るさが入る
 let supplier = Box::new(|opts: &SupplyOptions| -> Result<Score, String> { /* 作曲 */ });

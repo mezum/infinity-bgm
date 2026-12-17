@@ -159,8 +159,8 @@ DJ のミキサー (dj.rs:720〜770) も `FxSpec::{Filter, Delay, Reverb}` を�
 
 本体の外では次の 2 か所を手で直す:
 
-- `src/ui.rs:51` の `kind_label` (日本語名)。
-- `src/main.rs:20` の USAGE の「トランジションの種類」の文字列。手書きなので漏れてもコンパイラは教えない。
+- `apps/player/src/ui.rs` の `kind_label` (日本語名)。
+- `apps/generator/src/main.rs` の USAGE の「トランジションの種類」の文字列。手書きなので漏れてもコンパイラは教えない。
 
 GUI の選択肢 (ui.rs:1638)、`--transition` の解釈 (main.rs:165・387・390)、再開ファイル (ui.rs:2069) は `ALL` と `parse` から作られる。
 
@@ -2534,7 +2534,7 @@ WASM 段 4 で描画がはっきり遅くなった (4.1.30) ので、空いて�
   `plugins::store` (読まずに引いたときの初期化) が、`cfg(test)` (ibgm-core) と feature `test-util` (他のクレートのテスト。dev-dependencies からだけ有効。
   ルートのパッケージにも足した) のときだけ、コンパイル時の `CARGO_MANIFEST_DIR` からリポジトリの `plugins/` を読む (ibgm-core のテストは見本の
   `examples/plugins/` も)。本番の `main` は必ず先に `load` するのでこの道を通らず、`test-util` 無しのビルドにはリポジトリのパスが入らない。
-- **別のカレントディレクトリから `target/release/infinity-bgm` を起動する** (`scripts/baseline.sh`・検証のスクリプト): `cargo xtask plugins` を 1 回流して
+- **別のカレントディレクトリから `target/release/infinity-bgm`・`infinity-bgm-cli` を起動する** (`scripts/baseline.sh`・検証のスクリプト): `cargo xtask plugins` を 1 回流して
   `target/release/plugins`・`target/debug/plugins` を置く (Unix はリポジトリの `plugins/` へのリンクなので古くならない。Windows は写しなので `plugins/` が変わったら流し直す)。
   `cargo xtask wasm` も最後にこれをする。`--plugin-dir <リポジトリ>/plugins` を付けてもよい。
 - **配布**: `cargo xtask dist [DIR]` (既定 `target/dist`) が `cargo build --release` して、実行ファイルと `plugins/` (`.wasm`・`.yaml` だけ) を置く。フォルダごと配る。
@@ -2707,11 +2707,11 @@ cargo xtask plugins                          # 最初に 1 回 (組み込みを 
 scripts/baseline.sh snapshot $SCRATCH/bl     # 変更前のバイナリで基準 ($SCRATCH/bl/base と base.sha)
 # … 変更してビルド …
 scripts/baseline.sh compare $SCRATCH/bl      # $SCRATCH/bl/new に作り直して比べる。「一致」か、違うファイルと譜面・ログの diff の頭
-target/release/infinity-bgm bench --priority normal --genre piano-house,peak-time,melodic-dubstep --songs 3   # 実時間比 (前後を交互に 2 回。揺れの範囲で比べる)
+target/release/infinity-bgm-cli bench --priority normal --genre piano-house,peak-time,melodic-dubstep --songs 3   # 実時間比 (前後を交互に 2 回。揺れの範囲で比べる)
 ```
 
 - 書くのは引数のディレクトリの下だけ。`snapshot` は `base` が既にあれば止まる。`compare` は `new` を作り直す。
-- 環境変数: `BIN` (比べるバイナリ。既定 `target/release/infinity-bgm`)、`JOBS` (並列数、既定 5)。
+- 環境変数: `BIN` (比べるバイナリ。既定 `target/release/infinity-bgm-cli`)、`JOBS` (並列数、既定 5)。
   変更前のバイナリを別の名前に写しておけば、`BIN=… scripts/baseline.sh snapshot …` で後から基準を取り直せる。
 - 中身 (256 ファイル):
   - `generate` の譜面と標準エラーの要約 (曲名・ジャンル・テンポ・キー・明るさ):

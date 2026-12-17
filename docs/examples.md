@@ -16,21 +16,21 @@ cargo build --release
 EX_SEEDS=12 cargo test --release -- --ignored examples_report --nocapture > report.md
 #    または、generate で書き出した譜面をまとめて同じ表にする (2026-12-11 はこちら。9 ジャンル × 12 シード)
 for g in deep-house piano-house peak-time big-room uplifting melodic-dubstep chiptune eurobeat synthwave nu-disco psytrance prog-house euphoric j-core; do
-  for n in $(seq 1 12); do ./target/release/infinity-bgm generate --genre $g --seed $n -o /tmp/ex/${g}_$n.yaml; done
+  for n in $(seq 1 12); do ./target/release/infinity-bgm-cli generate --genre $g --seed $n -o /tmp/ex/${g}_$n.yaml; done
 done
 EX_FILES=$(ls /tmp/ex/*.yaml | paste -sd, -) cargo test --release -- --ignored examples_report --nocapture
 # 2. 表を見て、ジャンルごとに 1 曲選ぶ (下の「基準」)。決めたら書き出す
-./target/release/infinity-bgm generate --genre piano-house --seed 1 -o examples/gen_pianohouse.yaml   # 他のジャンルも同様
+./target/release/infinity-bgm-cli generate --genre piano-house --seed 1 -o examples/gen_pianohouse.yaml   # 他のジャンルも同様
 # 3. 2 曲組: pair_a を決め、--after で pair_b の候補を数シード作って同じ表で比べる
-./target/release/infinity-bgm generate --genre piano-house --seed 22 -o examples/pair_a.yaml
+./target/release/infinity-bgm-cli generate --genre piano-house --seed 22 -o examples/pair_a.yaml
 for n in 1 2 3 4 5 6 7 8 9 10; do
-  ./target/release/infinity-bgm generate --genre peak-time --seed $n --after examples/pair_a.yaml -o /tmp/pb_$n.yaml
+  ./target/release/infinity-bgm-cli generate --genre peak-time --seed $n --after examples/pair_a.yaml -o /tmp/pb_$n.yaml
 done
 EX_FILES=/tmp/pb_1.yaml,/tmp/pb_2.yaml,... cargo test --release -- --ignored examples_report --nocapture
-./target/release/infinity-bgm generate --genre peak-time --seed 2 --after examples/pair_a.yaml -o examples/pair_b.yaml
+./target/release/infinity-bgm-cli generate --genre peak-time --seed 2 --after examples/pair_a.yaml -o examples/pair_b.yaml
 # 4. 検証 (下の「検証」)
-./target/release/infinity-bgm render examples/gen_pianohouse.yaml -o /tmp/gen_pianohouse.wav    # peak / rms / NaN を表示
-./target/release/infinity-bgm mix examples/pair_a.yaml examples/pair_b.yaml --transition all --excerpt 8 -o /tmp/pair.wav
+./target/release/infinity-bgm-cli render examples/gen_pianohouse.yaml -o /tmp/gen_pianohouse.wav    # peak / rms / NaN を表示
+./target/release/infinity-bgm-cli mix examples/pair_a.yaml examples/pair_b.yaml --transition all --excerpt 8 -o /tmp/pair.wav
 ```
 
 `EX_FILES=a.yaml,b.yaml` を付けると、作曲せずにその譜面 (手書き含む) を同じ指標で出す。実装は `crates/compose/src/compose/tests/reports/examples.rs` の `examples_report`。
