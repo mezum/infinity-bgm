@@ -2,6 +2,7 @@
 name = "infinity-bgm"
 version = "0.1.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 
 # crates/ 以下のライブラリ (docs/crate_split.md)。アプリ (ui・resume・main) はこのルートのパッケージ
 [workspace]
