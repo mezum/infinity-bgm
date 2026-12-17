@@ -697,7 +697,7 @@ fn sound_baseline() {
     }
 }
 
-/// 折り返しの切り分け: eurobeat・uplifting の `lead` の単音 (A5・A6) を、段を足しながら測る (非調波の最大 dB)。
+/// 折り返しの切り分け: eurobeat・uplifting・hardstyle 系 (euphoric・rawstyle) の `lead` の単音 (A5・A6) を、段を足しながら測る (非調波の最大 dB)。
 /// サイン (計器の床) → 発振器 1 本 → ユニゾン → osc2・サブ → フィルタと変調 → エフェクト (= 3.3 の値)、時間で動くものを
 /// 外さない前の計器の値。各段をシンセの `oversample` の前後で。docs/sound_baseline.md「発振器の折り返し」
 #[test]
@@ -735,8 +735,7 @@ fn alias_stages() {
         ("+エフェクト (= 3.3 の値)", steady),
         ("時間で動くものも込み (前の計器)", |_| {}),
     ];
-    let genres = [Genre::Eurobeat, Genre::Uplifting];
-    let jobs: Vec<(Genre, u64)> = genres
+    let jobs: Vec<(Genre, u64)> = FOCUS
         .into_iter()
         .flat_map(|g| SEEDS.map(|x| (g, x)))
         .collect();
@@ -835,12 +834,47 @@ fn alias_fx() {
     }
 }
 
-/// 歪みの 4 倍の棚卸し: eurobeat・uplifting の、`drive` のあるトラックごとに、歪みの `oversample` を付けた / 外した単音
-/// (A4・A5) の非調波の最大 (dB)。ドラムは単音を鳴らせないので名前だけ
+/// 歪みの 4 倍の棚卸し: 3 系統の 4 ジャンルの、4 倍 (`oversample: true`) の歪み (drive・hardclip) のあるトラックごとに、
+/// 歪みの 4 倍を付けた / 外した単音 (A4・A5) の非調波の最大 (dB) と、歪みの 4 倍に加えてシンセの内側 4 倍も付けた値。
+/// ドラム (キック) は単音の格子が無いので、4 小節の 1 拍目の打撃を付けた / 外した描画の差のエネルギーの比 (dB)
 #[test]
 #[ignore]
 fn drive_os_inventory() {
-    let jobs: Vec<(Genre, u64)> = [Genre::Eurobeat, Genre::Uplifting]
+    // 4 倍の段を外す (付いていない段はそのまま)
+    fn os_off(t: &mut Track) {
+        for f in t.fx.iter_mut().filter(|f| f.latency() > 0) {
+            let y = serde_saphyr::to_string(&*f).unwrap();
+            *f = serde_saphyr::from_str(&y.replace("oversample: true", "oversample: false"))
+                .unwrap();
+        }
+    }
+    fn synth_os(t: &mut Track) {
+        if let Instrument::Synth(p) = &mut t.inst {
+            p.oversample = true;
+        }
+    }
+    // ドラムの打撃を描画する (サイドチェインを外す)
+    fn hits(s: &Score, name: &str, edit: fn(&mut Track)) -> Vec<f32> {
+        let mut x = one_score("{type: synth}", "x:4 .:4 .:2", 4);
+        let mut t = s.tracks.iter().find(|t| t.name == name).unwrap().clone();
+        t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+        steady(&mut t);
+        edit(&mut t);
+        t.pan = 0.0;
+        t.clips = vec![Placement {
+            clip: "c".into(),
+            at: Pos::START,
+            loops: 4,
+            transpose: 0,
+            octave: 0,
+            follow: Follow::None,
+            param: None,
+            ahead: 0.0,
+        }];
+        x.tracks = vec![t];
+        crate::render(&x).unwrap().pcm
+    }
+    let jobs: Vec<(Genre, u64)> = FOCUS
         .into_iter()
         .flat_map(|g| SEEDS.map(|x| (g, x)))
         .collect();
@@ -852,34 +886,50 @@ fn drive_os_inventory() {
                     let s = generate(g, seed, &Options::default());
                     let mut rows = vec![];
                     for t in &s.tracks {
-                        let Some(amount) = t.fx.iter().find_map(|f| match f {
-                            FxSpec::Drive(d) => Some(d.amount),
-                            _ => None,
-                        }) else {
+                        let os: Vec<String> =
+                            t.fx.iter()
+                                .filter(|f| f.latency() > 0)
+                                .map(|f| f.name().to_string())
+                                .collect();
+                        if os.is_empty() {
                             continue;
+                        }
+                        let v: Vec<String> = if matches!(t.inst, Instrument::Drum(_)) {
+                            let (a, b) = (hits(&s, &t.name, |_| {}), hits(&s, &t.name, os_off));
+                            let e =
+                                |v: &mut dyn Iterator<Item = f64>| v.map(|x| x * x).sum::<f64>();
+                            let d = e(&mut a.iter().zip(&b).map(|(x, y)| (x - y) as f64));
+                            vec![format!(
+                                "差 {:.1}",
+                                db(d / e(&mut a.iter().map(|x| *x as f64)))
+                            )]
+                        } else {
+                            let edits: [fn(&mut Track); 3] = [
+                                steady,
+                                |t| {
+                                    steady(t);
+                                    os_off(t);
+                                },
+                                |t| {
+                                    steady(t);
+                                    synth_os(t);
+                                },
+                            ];
+                            edits
+                                .iter()
+                                .flat_map(|e| [1, 2].map(|o| (e, o)))
+                                .map(|(e, o)| {
+                                    alias_with(&s, &t.name, o, e)
+                                        .map_or("-".into(), |x| format!("{:.1}", x.1))
+                                })
+                                .collect()
                         };
-                        let set = |on: bool| {
-                            move |t: &mut Track| {
-                                steady(t);
-                                for f in &mut t.fx {
-                                    if let FxSpec::Drive(d) = f {
-                                        d.oversample = on;
-                                    }
-                                }
-                            }
-                        };
-                        let v: Vec<String> = [(true, 1), (true, 2), (false, 1), (false, 2)]
-                            .iter()
-                            .map(|&(on, o)| {
-                                alias_with(&s, &t.name, o, set(on))
-                                    .map_or("-".into(), |x| format!("{:.1}", x.1))
-                            })
-                            .collect();
                         rows.push(format!(
-                            "| {} | {seed} | {} | {} | {amount:.2} | {} |",
+                            "| {} | {seed} | {} | {} | {} | {} |",
                             g.id(),
                             t.name,
                             inst_key(&t.inst),
+                            os.join("・"),
                             v.join(" | ")
                         ));
                     }
@@ -890,7 +940,7 @@ fn drive_os_inventory() {
         h.into_iter().map(|h| h.join().unwrap()).collect()
     });
     println!(
-        "| genre | seed | トラック | 音源 | amount | 4 倍 A4 | 4 倍 A5 | 外す A4 | 外す A5 |\n|---|---|---|---|---|---|---|---|---|"
+        "| genre | seed | トラック | 音源 | 4 倍の段 | 4 倍 A4 | 4 倍 A5 | 外す A4 | 外す A5 | +内側 4 倍 A4 | +内側 4 倍 A5 |\n|---|---|---|---|---|---|---|---|---|---|---|"
     );
     for r in rows.iter().flatten() {
         println!("{r}");

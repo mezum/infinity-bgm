@@ -50,6 +50,19 @@ pub fn apply(b: &mut Builder, p: &Plan) {
         .filter(|u| u.1.len() > 1)
         .map(|u| u.0.to_string())
         .collect();
+    // ただし主旋律 (lead) の clip は、付け方の違うトラック (主旋律の層・ドロップの重ね・旋律をなぞるベース) が写して
+    // 鳴らしても lead の付け方で付ける (同じ clip なので写した側も同じ強弱で鳴る。飛ばすと主旋律の強弱が消える)。
+    // 乱数は専用の系列 (ほかのトラックの揺らぎが変わらない)
+    let lead_shape = shape(g, "lead");
+    let mut rl = Rng::new(p.seed, "expression-lead");
+    let relead: BTreeSet<String> = b
+        .tracks
+        .iter()
+        .filter(|t| t.name == "lead" && lead_shape.is_some())
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.param.is_none() && done.remove(&c.clip))
+        .map(|c| c.clip.clone())
+        .collect();
     for ti in 0..b.tracks.len() {
         let name = b.tracks[ti].name.clone();
         let Some(shape) = shape(g, &name) else {
@@ -63,6 +76,8 @@ pub fn apply(b: &mut Builder, p: &Plan) {
             .map(|c| (c.clip.clone(), c.at.beat - 1.0))
             .collect();
         for (clip, off) in names {
+            let relead = relead.contains(&clip);
+            let shape = if relead { lead_shape.unwrap() } else { shape };
             let origin = groove_origin(b, &clip);
             // 変種に替える前ならここで元の clip を付けていた: 元の clip があれば付け、無ければ (スウィングの写しが
             // 作られていない) 音の数だけ系列を進める
@@ -104,6 +119,8 @@ pub fn apply(b: &mut Builder, p: &Plan) {
             {
                 let r = if own {
                     &mut rb
+                } else if relead {
+                    &mut rl
                 } else if origin.is_some() {
                     &mut rg
                 } else {

@@ -227,3 +227,56 @@ fn lead_layers_sane() {
     assert!(!cs.is_empty() || !all_heavy());
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 主旋律の強弱 (`sound::expression`): 全ジャンル 2 曲で、lead と主旋律の層 (ジャンルの `lead_layers` の表で宣言した
+/// トラック) の旋律の clip (ハモリ・下支え・ロール・連打を除く) のベロシティが一様でない。層は lead の clip を写して
+/// 鳴らすので、付け方の違うトラックが共有する clip として強弱を飛ばされると、ドロップ / サビの主旋律の強弱が消える
+#[test]
+fn lead_layers_keep_dynamics() {
+    use crate::compose::internals::stats::{is_chop, is_harm, is_roll, is_under};
+    let mut bad = vec![];
+    for g in GENRES {
+        let mut names = vec!["lead"];
+        if let Some(t) = g.def().sound.lead_layers {
+            names.extend(
+                t.bodies
+                    .iter()
+                    .flat_map(|b| b.iter())
+                    .chain(t.attacks.iter().flatten())
+                    .map(|l| l.track),
+            );
+        }
+        names.sort();
+        names.dedup();
+        for seed in [1, 2] {
+            let s = generate(g, seed, &Options::default());
+            for t in s.tracks.iter().filter(|t| names.contains(&t.name.as_str())) {
+                let set: std::collections::BTreeSet<u8> = t
+                    .clips
+                    .iter()
+                    .filter(|c| {
+                        c.param.is_none()
+                            && ![is_harm, is_under, is_roll, is_chop]
+                                .iter()
+                                .any(|f| f(&c.clip))
+                    })
+                    .filter_map(|c| s.clips[&c.clip].notes.as_ref())
+                    .flat_map(|q| &q.0)
+                    .filter_map(|x| match x {
+                        crate::score::Token::Note { vel, .. } => {
+                            Some(vel.unwrap_or(crate::score::DEFAULT_VEL))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                if set.len() == 1 {
+                    bad.push(format!(
+                        "{g:?} {seed}: {} のベロシティが一様 {set:?}",
+                        t.name
+                    ));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

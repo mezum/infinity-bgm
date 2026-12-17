@@ -299,9 +299,9 @@ pub const DEF: GenreDef = GenreDef {
     ..GenreDef::DEFAULT
 };
 
-/// `{type: hardclip, …, oversample: true}` (段 2 のエフェクトプラグイン。キック・ベース・スクリーチの強い歪みは 4 倍の
-/// オーバーサンプリングで折り返しを抑える)
-use crate::compose::parts::rawstyle::{hardclip_os as hardclip, hs_bass};
+/// `{type: hardclip, …}` (段 2 のエフェクトプラグイン)。キックの強い歪みだけ 4 倍のオーバーサンプリング (`hardclip_os`)。
+/// スクリーチ・主旋律の歪みは付けても外しても折り返しが変わらなかったので付けない (docs/sound_baseline.md「発振器の折り返し」)
+use crate::compose::parts::rawstyle::{hardclip, hardclip_os, hs_bass};
 
 /// キックの音作り (`Hooks::mixed`): 胴の tanh の後に非対称のハードクリップで頭を潰し (偶数次の倍音)、
 /// 500 Hz〜1 kHz を持ち上げる (docs/new_genres.md「hardstyle」。マスターではなくキックのトラックの EQ)。
@@ -334,7 +334,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
         }
     }
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
-    t.fx.push(hardclip(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
+    t.fx.push(hardclip_os(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
     t.fx.push(fx!(Eq {
         mid: 3.0,
         mid_freq: 800.0,
@@ -481,8 +481,10 @@ fn build_sub(b: &mut Builder, p: &Plan) {
 /// 引き方を変えず、ほかのパートの譜面を変えない)。ビルドも抜く (回答 6 通目の 4: ビルドの低域はスネアロールとライザーに譲る。
 /// リバースベースはイントロ・ミッドイントロ・アウトロだけ。docs/genres/euphoric.md 12 章)
 fn finish(s: &mut Score, p: &Plan) {
-    // マスターは先読みのリミッタ (標本の間の山を -1 dBTP に収める)
+    // マスターは先読みのリミッタ (標本の間の山を -1 dBTP に収める)。主旋律のまとまりのシンセは内側 4 倍で回す
+    // (発振器の折り返しを減らす。docs/sound_baseline.md「発振器の折り返し」)
     s.master.lookahead = true;
+    crate::compose::sound::oversample_leads(s);
     let mut drops = real_drops(p);
     drops.extend(
         p.secs
@@ -822,8 +824,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             }),
             fx!(Drive {
                 amount: 2.0,
-                mix: 0.25,
-                oversample: true
+                mix: 0.25
             }),
             sidechain(5.0, 4.0, 2.0, 150.0),
             fx!(Delay {
