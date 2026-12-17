@@ -1651,7 +1651,7 @@ macro_rules! md_form {
             FormSec {
                 part: Part::Build,
                 name: "ビルドアップ 2",
-                bars: &[(8, 1.0)],
+                bars: &[(8, 0.8), (4, 0.2)],
                 energy: (4, 4),
                 gap: 1.0,
                 gap_beats: &[(4, 1.0)],
@@ -1673,7 +1673,7 @@ macro_rules! md_form {
 const FORMS: &[FormTemplate] = &[
     // ドロップ 2 (32 小節): 前半 グロウル主体 → 後半 全開のメロディック
     FormTemplate {
-        weight: 0.7,
+        weight: 0.5,
         arc: Arc::Two,
         secs: md_form!(FormSec {
             part: Part::Drop,
@@ -1685,9 +1685,23 @@ const FORMS: &[FormTemplate] = &[
             ..S
         }),
     },
-    // ドロップ 2 (16 小節): 作り変えない
+    // ドロップ 2 (32 小節) の逆: 前半 全開のメロディック → 後半 グロウル主体 (表「またはその逆」。ユーザーの決定 2026-12-17 で
+    // 2〜3 割、狙い 0.25。曲の長さで引き直される分を見て重み 0.2 = 200 曲で 0.225)
     FormTemplate {
-        weight: 0.3,
+        weight: 0.2,
+        arc: Arc::Two,
+        secs: md_form!(FormSec {
+            part: Part::Drop,
+            name: "ドロップ 2 (全開 → ヘビー・スイッチ)",
+            bars: &[(32, 1.0)],
+            energy: (5, 5),
+            half: Some(Half { plays: Some(HEAVY) }),
+            ..S
+        }),
+    },
+    // ドロップ 2 (16 小節): 作り変えない (表の 3 割を、32 小節の雛形が曲の長さで引き直される分だけ減らす)
+    FormTemplate {
+        weight: 0.25,
         arc: Arc::Two,
         secs: md_form!(FormSec {
             part: Part::Drop,

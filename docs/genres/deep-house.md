@@ -273,5 +273,5 @@ tech-house・detroit-techno などと同じ手順で、制作の解説を調べ 
   1 を下回るので 1 − 1e-9。
 - `deephouse_sound` のスタブのスウィング: 和音の先取り (バッキングの `ahead`。共通の処理はスウィングしない) の配置を数えない (ヴァースが 32 小節に
   なり、先取りのほかに 16 分の裏の無い曲が出た)。
-- 共通の検査 (11 章の表): `backing_generator` (試験用のストライドの和音を、`plays` でベースを抜く行では数えない)、`forms_variety_and_length`
+- 共通の検査 (docs/form_per_genre.md 13 章の表): `backing_generator` (試験用のストライドの和音を、`plays` でベースを抜く行では数えない)、`forms_variety_and_length`
   (構成の種類の下限を宣言からの期待値の 3/4 に。この型は 7 種、下限 5)。

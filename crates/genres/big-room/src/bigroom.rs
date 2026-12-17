@@ -40,8 +40,9 @@ pub const DEF: GenreDef = GenreDef {
         (Scale::Major, 0.03),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
-    // ドロップを削った分 (コード・パッド・アルペジオ) の平均 −0.35 dB を戻す
-    master_volume: 1.2,
+    // ドロップを削った分 (コード・パッド・アルペジオ) の平均 −0.35 dB を戻す。構成の雛形 (長いブレイクダウンが 2 回) で曲の RMS が
+    // 下がった分 (seed 1〜12 で −0.3〜−0.5 dB、seed 7 が −17.04 dBFS) をもう 0.4 dB (docs/genres/big-room.md 4.5)
+    master_volume: 1.26,
     // 祝祭・電気
     themes: &[
         ("festival", 3.0),
@@ -155,8 +156,10 @@ pub const DEF: GenreDef = GenreDef {
             ("contrast", 0.05),
         ],
         // ドロップはルートのベースで押す
+        // 確率は 0.25 → 0.15: 構成の雛形でブレイクダウンとビルドが 2 回ずつになり、分数コードが 1 曲 0.64 に増えた
+        // (big room は 0.5 以下。共通の `inversions_smooth_the_bass`。docs/genres/big-room.md 4.5)
         inversion: Some(Inversion {
-            p: 0.25,
+            p: 0.15,
             cap: 2,
             only: &[Part::Build, Part::Break, Part::Verse],
             skip: &[],
@@ -284,7 +287,7 @@ pub const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: None,
         rework: None,
-        arranged: None,
+        arranged: Some(arranged),
         mixed: Some(mixed),
         finish: Some(finish),
         verse: None,
@@ -304,6 +307,10 @@ pub const DEF: GenreDef = GenreDef {
     }),
     peak_tension: 1.0,
     space: Some(&SPACE),
+    // 構成の雛形 (docs/genres/big-room.md 4 章)
+    form_templates: FORMS,
+    // ビルドの最後の 1 拍〜1 小節の無音 (ユーザーの決定 2。表にある最後の 1 拍〜1 小節を無音にして 1 発の決め音)
+    silence_max: 4,
     ..GenreDef::DEFAULT
 };
 
@@ -315,20 +322,86 @@ const MINOR_PROGS: &[(&str, &str)] = &[
     ("1 | 1 | 6 | 7", "1 | 1 | 6 7 | 1"),
 ];
 
-/// ドロップの上物 (`Hooks::drop`): 置かない。big room のドロップはピッチ付きキック + 長いサブ + 音数の少ないリードの
-/// フックまで削る (docs/genres.md 3.4〜3.6)。編曲の既定が置いたパッドも外す (コード・アルペジオ・パッドで埋めない)
-fn drop(b: &mut Builder, _p: &Plan, s: &Sec, _cb: Option<u32>) {
+/// ドロップの上物 (`Hooks::drop`): 型 1 は置かない。big room のドロップはピッチ付きキック + 長いサブ + 音数の少ないリードの
+/// フックまで削る (docs/genres.md 3.4〜3.6)。編曲の既定が置いたパッドも外す (コード・アルペジオ・パッドで埋めない)。
+/// 型 2 (エピック型) は全開のスーパーソーの和音: 和音・アルペジオを置き、パッドも残す (docs/genres/big-room.md 4 章)
+fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
+    if s.tpl.is_some_and(|t| t.name.starts_with("メイン")) {
+        b.put("chords", p.kit.chords, s.at, s.bars);
+        b.put("arp", p.kit.arp, s.at, s.bars);
+        return;
+    }
     let t = b.tracks.iter_mut().find(|t| t.name == "pad").unwrap();
     t.clips.retain(|c| c.param.is_some() || c.at.bar != s.at);
+}
+
+/// 編曲の後 (`Hooks::arranged`): 雛形のブレイクダウンに和音 (回答ではキックを抜き、大きなスーパーソーの和音とパッドと主旋律)。
+/// 1 小節に 1 つの全音符の和音 (トラック `chords`)。ブレイクのフィルタの LFO もここで掛かる
+fn arranged(b: &mut Builder, p: &Plan) {
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Break && s.tpl.is_some())
+    {
+        b.put("chords", "pad", s.at, s.bars);
+    }
 }
 
 /// ギャップの後の仕上げ (`Hooks::mixed`): ドロップのモチーフ、ビルドの最後のクラップ、ドロップのライド
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_motif(b, p);
+    long_build_vox(b, p);
     build_vox(b, p);
     build_clap(b, p);
     drop_ride(b, p);
+    drop_clap(b, p);
 }
+
+/// クラップの強化 (型 1 のドロップ 2 の後半。回答では後半 16 小節にライド、強めたクラップ、高音のリードを足す): クラップの
+/// 2・4 拍にスネアを重ねる (既存のビルドのスネアのトラック)。最後にギャップがあればその小節は置かない
+fn drop_clap(b: &mut Builder, p: &Plan) {
+    if !b.has("snare") {
+        return;
+    }
+    for s in p.secs.iter().filter(|s| s.part == Part::Drop) {
+        let Some((_, mid, _)) = crate::compose::form::half_of(p, s) else {
+            continue;
+        };
+        let a = mid.max(s.at);
+        let e = s.end() - matches!(s.var, Var::Gap(_)) as u32;
+        if a < e {
+            b.put("snare", "backbeat", a, e - a);
+        }
+    }
+}
+
+/// 16 小節のビルドの旋律 (vox) は後半 8 小節だけ (前半は共通のビルドと同じ「ロール無しの溜め」。スネアロール・ライザーも
+/// 後半 8 小節から)。構成の雛形でブレイクダウンの後の 16 小節のビルドが 4 割になり、前半の静かな鍵盤のロールの上で vox の
+/// ロングトーンが鍵盤と同じ大きさになった (共通の `lead_stands_out`。docs/genres/big-room.md 4.5)。spans は (頭, 後半の頭)
+fn long_build_vox(b: &mut Builder, p: &Plan) {
+    let spans: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Build && s.bars > 8)
+        .map(|s| (s.at, s.end() - 8))
+        .collect();
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "vox") else {
+        return;
+    };
+    t.clips
+        .retain(|c| c.param.is_some() || !spans.iter().any(|&(a, e)| (a..e).contains(&c.at.bar)));
+    // ビルドの間は 2 dB 下げる (前半の鍵盤のロールが静かな分、セクション全体では vox が前に出る)。[推定] 量は検査の余裕から
+    let v = t.volume;
+    for &(a, h) in &spans {
+        b.hold("vox", "volume", a, v * LONG_BUILD_VOX);
+        if h + 8 <= p.bars {
+            b.hold("vox", "volume", h + 8, v);
+        }
+    }
+}
+
+/// 16 小節のビルドの後半の vox の音量の倍率 (−2 dB)
+const LONG_BUILD_VOX: f32 = 0.8;
 
 /// ビルドの旋律 (vox) のリバーブ: ビルドの間の大きさと、返りの量 (ビルドの頭 → 終わり)。[推定] 出典は「深いリバーブ (または
 /// センドを徐々に増やす)」まで
@@ -360,8 +433,10 @@ fn build_vox(b: &mut Builder, p: &Plan) {
         if bd.part != Part::Build || d.part != Part::Drop {
             continue;
         }
-        b.hold("vox", "fx.reverb.size", bd.at, size);
-        b.ramp("vox", "fx.reverb.mix", bd.at, bd.bars, from, to, false);
+        // vox の鳴る後半 8 小節 (16 小節のビルドは `long_build_vox` で前半を外す) で返りを増やす
+        let a = bd.end() - bd.bars.min(8);
+        b.hold("vox", "fx.reverb.size", a, size);
+        b.ramp("vox", "fx.reverb.mix", a, bd.end() - a, from, to, false);
         // 最後の小節: ドロップの頭で残響を切って元の大きさへ (名前は gap_ で始める。小節単位のオートメーションで four_bar_grid の例外)
         let text = format!("0={size} 4={size} 4=0 4.5=0 4.5={s0}");
         let c = b.env(&format!("gap_vox_verb_{text}"), &text, false);
@@ -392,7 +467,15 @@ fn build_clap(b: &mut Builder, p: &Plan) {
     let hit = b.notes("fill_verb_clap", "x:4@120");
     for w in p.secs.windows(2) {
         let (bd, d) = (&w[0], &w[1]);
-        let bar = d.at - 1;
+        // ギャップの直前の 1 拍 (1 小節の無音なら前の小節の 4 拍目)
+        let n = match bd.var {
+            Var::Gap(n) => n as u32,
+            _ => 0,
+        };
+        let beat = 4 * d.at - 1 - n;
+        let (bar, at) = (beat / 4, (beat % 4) as f64);
+        // ドロップの頭までの拍
+        let off = ((d.at - bar) * 4) as f64;
         if bd.part != Part::Build || d.part != Part::Drop || p.kime == Some(bar) {
             continue;
         }
@@ -405,12 +488,8 @@ fn build_clap(b: &mut Builder, p: &Plan) {
         if busy {
             continue;
         }
-        let at = match bd.var {
-            Var::Gap(n) => 3.0 - n as f64,
-            _ => 3.0,
-        };
         b.tracks[ti].clips.retain(|c| {
-            c.at.bar != bar
+            !(bar..d.at).contains(&c.at.bar)
                 || !c
                     .param
                     .as_deref()
@@ -420,15 +499,23 @@ fn build_clap(b: &mut Builder, p: &Plan) {
         for (param, text) in [
             (
                 "fx.reverb.size",
-                format!("0={s0} {at}={s0} {at}={size} 4={size} 4=0 4.5=0 4.5={s0}"),
+                format!(
+                    "0={s0} {at}={s0} {at}={size} {off}={size} {off}=0 {}=0 {}={s0}",
+                    off + 0.5,
+                    off + 0.5
+                ),
             ),
             (
                 "fx.reverb.mix",
-                format!("0={m0} {at}={m0} {at}={mix} 4={mix} 4={m0}"),
+                format!("0={m0} {at}={m0} {at}={mix} {off}={mix} {off}={m0}"),
             ),
             (
                 "fx.reverb.predelay",
-                format!("0={p0} {at}={p0} {at}={pre} 4.5={pre} 4.5={p0}"),
+                format!(
+                    "0={p0} {at}={p0} {at}={pre} {}={pre} {}={p0}",
+                    off + 0.5,
+                    off + 0.5
+                ),
             ),
         ] {
             // 名前は gap_ で始める (ギャップのオートメーションと同じく小節単位。four_bar_grid の例外)
@@ -454,14 +541,24 @@ fn build_clap(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// ドロップのライド (docs/genres/big-room.md 2.4): フェイクを除く 16 小節以上のドロップの後半 8 小節に、短い金属的なライドの
-/// 8 分 (裏を強く。共通の `ride_eighths`)。ドロップの最後にギャップがあればその小節は置かない
+/// ドロップのライド (docs/genres/big-room.md 2.4・4 章): ドロップの行の後半 8 小節 (最後のドロップの行は後半。型 1 のドロップ 2 の
+/// 「後半 16 小節でライド」) に、短い金属的なライドの 8 分 (裏を強く。共通の `ride_eighths`)。ドロップの最後にギャップがあれば
+/// その小節は置かない
 fn drop_ride(b: &mut Builder, p: &Plan) {
-    let spans: Vec<(u32, u32)> = p
-        .secs
+    let rows = crate::compose::form::drop_rows(p);
+    let gap_end = |e: u32| {
+        p.secs
+            .iter()
+            .any(|s| s.end() == e && matches!(s.var, Var::Gap(_))) as u32
+    };
+    let spans: Vec<(u32, u32)> = rows
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != Var::Fake && s.bars >= 16)
-        .map(|s| (s.end() - 8, 8 - matches!(s.var, Var::Gap(_)) as u32))
+        .enumerate()
+        .filter(|(_, r)| r.2 - r.0 >= 16)
+        .map(|(i, &(_, m, e))| {
+            let a = if i + 1 == rows.len() { m } else { e - 8 };
+            (a, e - a - gap_end(e))
+        })
         .collect();
     if spans.is_empty() {
         return;
@@ -497,10 +594,10 @@ const MOTIF_B: &[&str] = &[
     "8:8 .:16 X:8 .:16 1:4 .:4 .:8",
 ];
 
-/// ドロップのモチーフ: 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) の前半 8 小節 (1 回目のドロップは
-/// まるごと。docs/genres/big-room.md 2.5) は、主題 (`lead`・ハモリ・`lead2`・主旋律の層 `lead_*`) を外し、曲ごとに選んだ
+/// ドロップのモチーフ: 雛形の型 1 のドロップ 1 の行はまるごと (docs/genres/big-room.md 2.5)、ドロップ 2 の行は前半 (4 章。
+/// 「前半はドロップ 1 と同じ」) で、主題 (`lead`・ハモリ・`lead2`・主旋律の層 `lead_*`) を外し、曲ごとに選んだ
 /// 1 小節のモチーフを A A A B の 4 小節で繰り返す (トラック `stab_loop`、主題と同じ big room のリード。共通の旋律の検査の対象外)。
-/// 2 回目以降の最後でないドロップは主題が後半 8 小節から、最後のドロップ (とダブルドロップ) は頭から主題。乱数は新しい系列 `big-room-motif`
+/// 主題がドロップで鳴るのはドロップ 2 の後半から。型 2 (エピック型) はモチーフを置かない。乱数は新しい系列 `big-room-motif`
 fn drop_motif(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "big-room-motif");
     let ((a, y), bb) = (*rng.pick(MOTIF_A), *rng.pick(MOTIF_B));
@@ -513,23 +610,13 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
     };
     let a = a.replace('Y', if p.scale == Phrygian { "2" } else { y });
     let text = format!("{a} | {a} | {a} | {}", bb.replace('X', x));
-    let drops: Vec<&Sec> = p
-        .secs
+    // 型 1 のドロップ 1 の行はまるごと、最後のドロップ (ドロップ 2) の行は前半がモチーフ (docs/genres/big-room.md 2.5・4 章)
+    let rows = crate::compose::form::drop_rows(p);
+    let bare: Vec<(u32, u32)> = rows
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
-    let bare: Vec<(u32, u32)> = drops
-        .windows(2)
-        .filter(|w| w[0].end() != w[1].at)
-        .map(|w| {
-            // 1 回目のドロップはまるごとモチーフ (主題を初めてドロップのリードで鳴らすのは 2 回目のドロップか最後のドロップ)
-            let n = if w[0].at == drops[0].at {
-                w[0].bars
-            } else {
-                w[0].bars.min(8)
-            };
-            (w[0].at, w[0].at + n)
-        })
+        .enumerate()
+        .filter(|(_, r)| motif_row(p, r.0))
+        .map(|(i, &(a, m, e))| (a, if i + 1 == rows.len() { m } else { e }))
         .collect();
     if bare.is_empty() {
         return;
@@ -542,16 +629,17 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
     }
     // まるごとモチーフにした 1 回目のドロップのすぐ後のビルドは、主旋律のロール (直前の主旋律を刻む) を外す
     // (直前の 8 小節に主旋律が無くなったので。ロールはスネアが受け持つ)
+    let first = rows[0].2;
     if let Some(nx) = p
         .secs
         .iter()
-        .find(|s| s.at == drops[0].end() && s.part == Part::Build)
-        .filter(|_| bare[0].0 == drops[0].at)
+        .find(|s| s.at == first && s.part == Part::Build)
+        .filter(|_| bare[0] == (rows[0].0, first))
         .filter(|_| {
             !b.tracks.iter().filter(|t| t.name == "keys").any(|t| {
-                t.clips.iter().any(|c| {
-                    c.param.is_none() && (drops[0].end() - 8..drops[0].end()).contains(&c.at.bar)
-                })
+                t.clips
+                    .iter()
+                    .any(|c| c.param.is_none() && (first - 8..first).contains(&c.at.bar))
             })
         })
     {
@@ -821,13 +909,179 @@ pub static EDM: Style = Style {
 };
 
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 多めの土台 (`SPACE_BUSY`)
+/// 雛形 (ビルド → ドロップが 2 回) で空いている境界が減ったので、ブレイク・イントロの境界は 0.15 → 0.05 (FX なしの境界を 10〜20 % に)
 const SPACE: SpaceDef = SpaceDef {
     at: &[
-        (Part::Intro, 0.15),
+        (Part::Intro, 0.05),
         (Part::Verse, 0.15),
         (Part::Outro, 0.15),
         (Part::Build, 0.15),
-        (Part::Break, 0.15),
+        (Part::Break, 0.05),
     ],
     ..SPACE_BUSY
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Half};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 型 1 のドロップの呼び名 ([`drop_motif`] がモチーフの行を読む)
+const DROP1: &str = "ドロップ 1 (ミニマル・巨大キック)";
+const DROP2: &str = "ドロップ 2 (フル・エナジー)";
+
+/// ビルドの最後の 1 拍〜1 小節の無音 (拍と重み。回答では 1 小節 (または 2〜4 拍)。重みは憶測)
+const STOP: &[(u8, f64)] = &[(4, 0.5), (2, 0.3), (1, 0.2)];
+
+/// 構成の雛形 (構成の回答 6 回目「1. Big Room」の表。docs/genres/big-room.md 4 章)。型 1・型 2 の割合 (約 90 / 10 %)。
+/// ビルド 2 の「4 小節 (2 割)」(型 2) は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・ブレイク・アウトロの中身は今のまま
+/// (`plays` を書かない)。型 1 のドロップ 1 はモチーフだけ、ドロップ 2 は前半がモチーフ・後半が主題 + ライド + スネアの重ね
+/// ([`drop_motif`]・[`drop_ride`]・[`drop_clap`])。型 2 のドロップはコード・アルペジオ・主題の全開 ([`drop`])
+const FORMS: &[FormTemplate] = &[
+    // 型 1: 王道フェスティバル・ドロップ型 (約 90 %)
+    FormTemplate {
+        weight: 0.9,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ・ビート",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン (アンセム)",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+            // 最後の 1 拍〜1 小節を無音にして決めの 1 発 (必須の扱いなので確率 1)
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 0.6), (16, 0.4)],
+                energy: (4, 4),
+                gap: 1.0,
+                gap_beats: STOP,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: DROP1,
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン 2",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ 2",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (4, 4),
+                gap: 1.0,
+                gap_beats: STOP,
+                ..S
+            },
+            // 前半はドロップ 1 と同じ (モチーフ)、後半でライド・クラップの強化・高域のリード (主題と 1 オクターブ上の重ね)
+            FormSec {
+                part: Part::Drop,
+                name: DROP2,
+                bars: &[(32, 0.6), (16, 0.4)],
+                energy: (5, 5),
+                half: Some(Half { plays: None }),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+        ],
+    },
+    // 型 2: ビッグルーム・トランス / エピック型 (約 10 %)。ドロップで音数を減らさない
+    FormTemplate {
+        weight: 0.1,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (2, 2),
+                ..S
+            },
+            // 無音は書かれていない (確率は以前の `FormDef::gap` の 0.65)
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 0.8), (16, 0.2)],
+                energy: (4, 4),
+                gap: 0.65,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・ドロップ 1",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン 2",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (2, 2),
+                ..S
+            },
+            // スネアロール + 無音 1 小節
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ 2",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 1.0,
+                gap_beats: &[(4, 1.0)],
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・ドロップ 2",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+        ],
+    },
+];
+
+/// 型 1 (モチーフで押すドロップ) の行か
+fn motif_row(p: &Plan, at: u32) -> bool {
+    p.secs
+        .iter()
+        .find(|s| s.at == at)
+        .and_then(|s| s.tpl)
+        .is_some_and(|t| [DROP1, DROP2].contains(&t.name))
+}

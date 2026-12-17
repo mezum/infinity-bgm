@@ -313,9 +313,9 @@ fn mix(p: &Plan, s: &Sec) -> Mix {
     }
 }
 
-/// ドロップ `s` の行 (始まり, 終わり) と、それが最後の行か、すぐ後にドロップの行が続くか ([`crate::compose::form::drop_rows`])
+/// ドロップ `s` の行 (始まり, 終わり) と、それが最後の行か、すぐ後にドロップの行が続くか ([`crate::compose::form::drop_rows_any`])
 fn row_of(p: &Plan, s: &Sec) -> ((u32, u32), bool, bool) {
-    let rows = crate::compose::form::drop_rows(p);
+    let rows = crate::compose::form::drop_rows_any(p);
     let i = rows
         .iter()
         .position(|r| (r.0..r.1).contains(&s.at))

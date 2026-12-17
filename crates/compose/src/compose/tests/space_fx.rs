@@ -50,7 +50,7 @@ pub(super) fn gaps(s: &Score) -> (Vec<Boundary>, BTreeMap<String, usize>) {
         .sections
         .windows(2)
         // 雛形の 32 小節の行を 16 + 16 に分けた継ぎ目 (同じ呼び名の続くドロップ) は境界に数えない (表の 1 行の中。
-        // docs/form_per_genre.md 11 章)
+        // docs/form_per_genre.md 13 章)
         .filter(|w| {
             !(w[0].kind == SectionKind::Drop
                 && w[1].kind == SectionKind::Drop

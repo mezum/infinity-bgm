@@ -409,7 +409,7 @@ tech-house (10 章)・minimal-techno (10 章) と同じ手順で、制作の解�
 
 ### 13.5 検査
 
-ジャンルの検査は書き換えなし (`french_house_source`・`_spec`・`_shape` はそのまま通った)。共通の検査は 11 章の表:
+ジャンルの検査は書き換えなし (`french_house_source`・`_spec`・`_shape` はそのまま通った)。共通の検査は docs/form_per_genre.md 13 章の表:
 `space_fx_targets` (32 小節の行の 16 + 16 の継ぎ目は境界に数えない。FX なし 30 %)、`forms_variety_and_length` (7 種、下限 5)。
 `master_highs` は 4〜22 kHz が seed 1・3 で -16.6・-16.5 dB (雛形の前 -15.8。閉じたフィルタのイントロ・ブレイク・アウトロが 16 小節ずつ)。
 ヴァースを全開 (18 kHz) まで開いても +0.1 dB しか戻らなかったので以前の 6 kHz のまま、下限を仮に -17.0 dB (trap・future-bass と同じ。質問)。
