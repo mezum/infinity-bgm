@@ -1,0 +1,357 @@
+# Web 版 `apps/web-player` の調査 (壁と方針)
+
+作曲・描画・再生をすべてブラウザで動かす Web 版の、実装の前の調査。コードを読み、捨てる前提の小さな試しで確かめた事実と、
+それにもとづく方針の案をまとめる。**実装は、描画のノード配線への作り替え (docs/node_graph.md) が済んでから**。
+
+- 範囲: ビルドできる範囲・プラグインの動かし方・スレッドと描画・音の出力・JS との橋渡しとビルド・メモリ・状態の保存・ライセンス。
+- 試しは作業ツリーの写し (`/tmp` の下) で行い、リポジトリには入れていない。試しの中身と再現の手順は 13 章。
+- かかる時間・負荷・速さの比は、機械で変わるので書かない (docs/development.md の決まり)。測り方だけ 13 章に書く。
+- 確かめられなかった点は「未確認」と書く (まとめは 14 章)。
+
+## 0. 決まっていること (ユーザー、2026-12-18)
+
+| 項目 | 決定 |
+|---|---|
+| 動かす範囲 | 作曲・描画・再生をすべてブラウザで。画面は簡単な HTML と JavaScript (再生/停止・スキップ・音量・ジャンルの選択・曲名の表示程度)。ネイティブの GUI は移さない |
+| 配り方 | ユーザーが既存のサイトに static なアセットとして手動でコピーする。ビルドしたら、分かりやすい場所のディレクトリに「コピーすべきファイルだけ」がまとまっている。サーバー側の処理は無い |
+| ターゲット | `wasm32-unknown-unknown` (`rust-toolchain.toml` の `targets` に入っている) |
+| 時期 | ノード配線 (プラグインの受け渡しの形が変わる) が済んでから実装。この調査はその前に壁と方針を固めるため |
+
+## 1. 結論の要約
+
+- **作曲 (`ibgm-compose`・全ジャンル)・描画 (`ibgm-core`)・DJ のミキサー (`ibgm-player` の `dj`・`stretch`) は、wasmtime を外せば
+  `wasm32-unknown-unknown` でそのままビルドでき、ブラウザの WebAssembly (V8) の上で曲を作曲して最後まで描けた** (試し、13 章)。
+  インポートは 0 個 (JS から何も渡さなくてよい)。
+- 壁は「コンパイルが通らないもの」は wasmtime だけで、ほかは「コンパイルは通るが、実行すると失敗・パニックするもの」(スレッド・時刻・ファイル・環境)。
+  どれも Web 版が通らない道にあるか、feature で切れば済む (2 章)。
+- プラグインは **(a) 組み込みのプラグインの crate をネイティブの関数として静的にリンクする** を推奨 (3 章)。
+  試しで、全プラグインを 1 つの `.wasm` にまとめて描けた。要る手直しは 2 つ (`export_plugin!` の名前の衝突、`fm4`・`hardclip` を rlib に)。
+- 描画は **Web Worker 1 つで単スレッド** を基本にする (ヘッダの設定が要らない)。COOP/COEP のヘッダが付けられる場合だけ並列にする 2 段目は、後回しでよい (4 章)。
+- 音は **AudioWorklet** で出し、**DJ のミキサーは Worker** で回して、できた PCM を小分けにして AudioWorklet へ送る。cpal は使わない (5 章)。
+- 橋渡しは **wasm-bindgen を使わず、素の export と小さな手書きの JS** を推奨。生成物は `dist/web-player/` に 4〜5 ファイル (6 章)。
+
+## 2. 壁の一覧
+
+### 2.1 `cargo check --target wasm32-unknown-unknown` の結果 (いまの main)
+
+| crate | 結果 | 理由 |
+|---|---|---|
+| `ibgm-sdk`・`ibgm-dsp`・`ibgm-osc`・`ibgm-transitions` | 通る | 依存は `serde` だけ (sdk は依存なし) |
+| `ibgm-core` | 通らない | `wasmtime` (`crates/core/Cargo.toml`) が wasm32 でコンパイルできない (`crate::runtime::vm::sys::mmap` が無い) |
+| `ibgm-compose-std`・`ibgm-compose`・各ジャンル・`ibgm-player` | 通らない | `ibgm-core` 経由の wasmtime だけ |
+
+試しの写しで wasmtime を wasm32 のときだけ外し (`[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`)、`crates/core/src/wasm.rs` の代わりに
+「組み込みのプラグインを静的にリンクする」小さな差し替え (3.2) を置いたところ、`ibgm-core`・`ibgm-compose-std`・`ibgm-compose`・`ibgm-player` がすべて通った。
+`ibgm-player` は cpal ごと通る (cpal は wasm32 では Web Audio の後ろ盾を持ち、`wasm-bindgen`・`js-sys`・`web-sys` を引き込む。5.3)。
+
+### 2.2 コンパイルは通るが、実行で困るもの
+
+`wasm32-unknown-unknown` の std は、スレッド・時刻・ファイル・環境を「コンパイルは通るが、呼ぶとエラーかパニック」で用意している。
+コードを読んで洗い出した (テストの中だけのものは除く)。
+
+| 種類 | 場所 | wasm32 での動き | Web 版での扱い |
+|---|---|---|---|
+| スレッドの起動 | `crates/core/src/render.rs` の `Renderer::set_threads` (`std::thread::Builder::spawn`) | パニック | `n <= 1` なら起動しない (今のコードのまま)。Web 版は常に 1 で呼ぶ |
+| スレッド数の問い合わせ | `render.rs` の `default_threads` (`available_parallelism`) | エラー → 1 になる | 問題なし |
+| スレッドの起動 | `crates/core/src/plugins.rs` の `read_dirs` (`std::thread::scope` で `.wasm` ごとに起動) | 読むファイルが無ければ起動しない | Web 版はファイルを読まない (下の「ファイル」) |
+| スレッド・時刻 | `crates/core/src/wasm.rs` (epoch の刻みのスレッド、`Instant`) | (wasmtime ごと外れる) | 3 章 |
+| スレッド・時刻・時計 | `crates/player/src/engine.rs` (ワーカー・ミキサー・cpal の出力のスレッド、`Instant`・`SystemTime`、`mpsc`) | パニック | Web 版は使わない。engine は feature で切る (5.4) |
+| ファイル・環境 | `plugins.rs` の `search_dirs` (`env::current_dir`・`current_exe`)、`read_dirs` (`fs::read_dir` など) | エラー (読めない扱いで続く) | Web 版は呼ばない。データのプリセット・キット・ジャンルを読む口は 7 章 |
+| 環境 | `crates/compose-std/src/compose/stats.rs` (`env::var("CLASH_DEBUG")`) | エラー → 無い扱い | 問題なし |
+| ロック | `render.rs` (`Mutex`・`RwLock`)、`score.rs` の `NAMES` (`Mutex`) | スレッドの無い wasm32 では、ただのセルとして動く | 問題なし |
+| 非正規化数 | `render.rs` の `FtzGuard` | x86-64 だけの処理で、ほかでは何もしない | 問題なし (5.5 の決定性を参照) |
+| 乱数・時刻の種 | 作曲・描画は種 (`seed`) から決まり、OS の乱数・時計を使っていない (`getrandom`・`rand` は依存に無い) | — | 曲ごとの種は JS 側で決めて渡す (`crypto.getRandomValues` など) |
+
+### 2.3 リンク時の登録簿 `ibgm_builtin_genres`
+
+linkme・inventory ではなく、`ibgm-compose` (`crates/compose/src/lib.rs`) が `#[unsafe(no_mangle)] fn ibgm_builtin_genres()` を定義し、
+`ibgm-compose-std` (`crates/compose-std/src/compose/genre.rs`) が `unsafe extern "Rust"` で名前を引く形。
+wasm32 でも 1 つのモジュールの中のリンクなので、そのまま動いた (試しで全ジャンルを作曲できた)。
+副作用として、`ibgm_builtin_genres` が `.wasm` の export に出る (呼ばれないので害は無い)。
+
+### 2.4 プラグインを静的にリンクするときの壁 (試しで分かったこと)
+
+| 壁 | 事実 | 回避の案 |
+|---|---|---|
+| export の名前の衝突 | `ibgm_sdk::export_plugin!` (`crates/sdk/src/guest.rs`) は `cfg(target_arch = "wasm32")` のとき `ibgm_init`・`ibgm_run` などを `no_mangle` で定義する。複数のプラグインの crate を 1 つの wasm32 のバイナリにリンクすると、rust-lld が `duplicate symbol: ibgm_alloc` などで止まった | マクロの `cfg` に「静的リンクでないとき」の条件を足す。試しでは `cfg(all(target_arch = "wasm32", not(ibgm_static)))` にして、Web 版のビルドだけ `RUSTFLAGS="--cfg ibgm_static"` を渡して通した (`check-cfg` の宣言も要る) |
+| crate の型 | `plugins-src/builtin/fm4`・`hardclip` (と `example/basic`) は `crate-type = ["cdylib"]` だけで、ほかの crate から使えない | `["cdylib", "rlib"]` にする (ほかの 19 個と同じ。ネイティブの本体の `ibgm-core` のテストは既にこの形で 19 個を rlib としてリンクしている) |
+| 種類の出どころ | 登録簿 (`fx::registry`) と `wasm::synth`・`wasm::drum` は `plugins::wasm_kinds` (WASM を読んだ結果) から引く | 「組み込みの種類の一覧を返す」口を 1 つにして、wasmtime で読む実装と、静的にリンクした crate の `register` を呼ぶ実装を差し替える (3.2) |
+
+## 3. プラグインの動かし方
+
+wasmtime はブラウザでは動かない (2.1)。案は 3 つ。
+
+### 3.1 比較
+
+| | (a) 静的にリンク | (b) プラグインの `.wasm` をブラウザで個別に起動 | (c) wasm の中で wasm のインタプリタ (wasmi など) |
+|---|---|---|---|
+| 仕組み | `plugins-src/builtin/*` の crate を rlib として Web 版の `.wasm` に入れ、`register(&mut Registry)` を直に呼ぶ | 本体の `.wasm` が JS の関数 (import) を呼び、JS がプラグインの `WebAssembly.Instance` のメモリへ入出力を写して `ibgm_run` を呼ぶ | 本体の `.wasm` の中でプラグインの `.wasm` を解釈して動かす |
+| 速さの見込み | ネイティブの関数呼び出し。本体とプラグインの間の写しも境界も無い (いちばん速い) | ブロック (最大 `MAX_BLOCK` = 256 フレーム) ごと、ノードごとに wasm → JS → wasm の往復と写しが入る。プラグインの中身は JIT なので速いが、往復の分だけ遅くなる (どれだけかは未確認) | インタプリタなので、プラグインの中身 (描画の大半の計算) が大きく遅くなる見込み。描画が再生に間に合わない恐れが大きい |
+| ファイルの数 | `.wasm` は 1 つ | 本体 + プラグイン 21 個 (いまの `plugins/builtin/` で約 1.8 MB) | 本体 + プラグイン 21 個 |
+| Worker・AudioWorklet との相性 | 1 つの `.wasm` を Worker で起動するだけ | Worker の中で同期的に `new WebAssembly.Module` する必要がある (Worker の中なら大きさの制限なく使える)。描画を並列にするとき (4.3) は、プラグインのインスタンスもスレッドごとに要る | 1 つの `.wasm` で済む |
+| ノード配線後の受け渡し | SDK の trait (`EffectKind`・`InstrumentKind`、配線後の `NodeKind`) をそのまま使う。ABI の変更 (node_graph.md 7.2) の影響を受けない | 配線後の ABI (ポートごとの io の領域、入出力の出来事の欄) を JS 側にもう 1 度書くことになる | ABI はネイティブと同じだが、インタプリタの API に合わせた本体側の層がもう 1 つ要る |
+| 実行時読み込みの方針 (第三者のプラグイン) | 第三者のものは使えない (組み込みだけ) | 原理的には読める (ただし static なサイトでは、何を置くかはサイトの持ち主が決める) | 読める |
+| 依存 | 増えない | 増えない (JS を手書き) | wasmi などが増える |
+
+### 3.2 推奨: (a) 静的にリンク
+
+- Web 版は「サイトの持ち主がビルドして置く」ものなので、第三者のプラグインを実行時に読む必要は薄い。組み込みだけで全ジャンルが鳴る。
+- 速さ・ファイルの数・ノード配線後の受け渡しのどれでも (a) がいちばん手間が少ない。
+- 第三者のプラグインを Web 版でも使いたくなったら、そのときに (b) を「第三者のものだけ」の道として足せる (組み込みは (a) のまま)。
+
+形 (試しで動いたもの。名前は案):
+
+- `ibgm-core` の feature を 2 つにする: `wasmtime` (既定で入る。いまの `wasm.rs`) と `static-builtin` (組み込みのプラグインの crate に依存し、`register` を呼んで種類の一覧を作る)。
+  Web 版は `default-features = false, features = ["static-builtin"]`。試しは `#[cfg_attr(target_arch = "wasm32", path = "wasm_static.rs")] mod wasm;` で差し替えた。
+- `export_plugin!` は 2.4 のとおり「静的リンクでないとき」だけ export を作る。
+- 本体とプラグインで、同じ計算がネイティブ (wasmtime の JIT) と Web (ブラウザの JIT) で動く。PCM が同じになるかは 5.5。
+- `dj-brake` (繋ぎ方のプラグイン) は、いまでもネイティブの本体が rlib としてリンクしている (`crates/player/src/dj.rs`) ので、そのまま。
+
+## 4. スレッドと描画
+
+### 4.1 なぜ Worker か
+
+1 曲の描画は重く、メインスレッドで回すと画面が止まる。Web 版では描画を Web Worker で回す。
+
+### 4.2 1 段目 (基本): ヘッダなしで動く形
+
+- **Worker 1 つ**に、作曲・描画・DJ のミキサーを全部入れる (wasm のインスタンスは 1 つ、スレッドは使わない)。
+- Worker の中は 1 本のループで、「AudioWorklet へ送る音の先行分が減ったらミキサーを回す」「それ以外の時間は次の曲を少しずつ描く」を交互にする。
+  描画は `Renderer::render_block` で区切って進められる (いまのネイティブのワーカーと同じ使い方) ので、区切りごとにミキサーの番を挟める。
+- Worker の中は `SharedArrayBuffer` を使わず、`postMessage` (ArrayBuffer の転送) だけで話す。COOP/COEP のヘッダは要らない。
+- 区切りの細かさ: 区切りが長いとミキサーの番が遅れて音が途切れる。区切り 1 つの描画は、送ってある先行分より十分短くする (実測して決める。13 章)。
+
+試しの結果 (定性): node (Chrome と同じ V8) の上の 1 スレッドの描画は、いまのネイティブの本体 (プラグインは wasmtime) の 1 スレッドの描画と同じくらいの速さで、
+曲の長さより十分短い時間で 1 曲を描き終えた (ネイティブより遅くならなかったのは、静的リンクで本体とプラグインの間の境界が無くなったためと思われる。未確認)。
+次の曲の用意は、DJ が次の曲を要るようになるまで (今の曲のほぼ 1 曲分) に十分間に合う見込み。
+Firefox・Safari の wasm の速さと、遅い機械 (スマートフォンなど) では未確認。
+
+### 4.3 2 段目 (任意): ヘッダがあれば並列
+
+- 描画を並列にするには、wasm のスレッド (`SharedArrayBuffer` を共有する複数の Worker) が要り、ページが cross-origin isolated
+  (`Cross-Origin-Opener-Policy: same-origin` と `Cross-Origin-Embedder-Policy: require-corp` か `credentialless`) でないと使えない。
+  既存の static なサイトでは、このヘッダを変えられないことが多い。
+- さらに wasm のスレッドは、`-C target-feature=+atomics` と std の作り直し (`-Z build-std`。nightly が要る) が要る。
+  この workspace は `channel = "stable"` なので、2 段目は stable のままではできない。
+- 代わりの並列の形 (ヘッダなしでできる): 「描画の Worker」と「ミキサーの Worker」を分け、描き終えた 1 曲分の PCM を ArrayBuffer の転送で渡す。
+  1 曲の中は並列にならないが、ミキサーの番が描画に邪魔されなくなる。2 つの wasm のインスタンスに同じ `.wasm` を使える (ファイルは増えない)。
+  1 曲分の PCM の写しが一時的に 2 つできる (7 章)。
+- 推奨: 1 段目で始め、足りないと分かってから「描画とミキサーの Worker を分ける」形を足す。wasm のスレッドは採らない (stable で作れない・ヘッダが要る)。
+
+## 5. 音の出力
+
+### 5.1 AudioWorklet か AudioBuffer か
+
+| | AudioWorklet + 小分けの送り (推奨) | 描画済みの PCM を `AudioBuffer` にして繋ぐ |
+|---|---|---|
+| 形 | Worker のミキサーが作った PCM を小分け (例: 数千フレーム) で AudioWorklet へ送る。AudioWorklet は待ち行列から出すだけ | 曲ごと、または区切りごとに `AudioBufferSourceNode` を作り、時刻を指定して順に鳴らす |
+| DJ のミキサー | Worker で今の `Dj::process` をそのまま使える (2 デッキ・繋ぎ・テンポの伸縮・繋ぎのエフェクト) | 繋ぎ・テンポの伸縮・繋ぎのエフェクトを Web Audio のノードで組み直すことになる (今の `dj.rs` と同じ音にならない) |
+| スキップ・一時停止・音量 | 音量・一時停止のフェードは AudioWorklet の中で掛ける (すぐ効く)。スキップは Worker のミキサーに伝わる (先行分だけ遅れる) | 予定した区切りの作り直しが要る |
+
+AudioWorklet へは、`SharedArrayBuffer` を使わずに送れる: メインスレッドで `MessageChannel` を作り、片方を Worker へ、もう片方を
+`AudioWorkletNode` の `port` 経由で AudioWorklet へ渡すと、Worker から AudioWorklet へ直接 `postMessage` (Float32Array の転送) できる。
+`SharedArrayBuffer` が使える場合はリングバッファにしてもよいが、基本の形では要らない。
+
+### 5.2 DJ のミキサーはどこで動かすか
+
+- **Worker** (推奨): `Dj` は 1 曲分の PCM を持ち、曲を受け取るとき (`Song::new`) に波形の要約と立ち上がりを曲全体から求める。
+  これを音の処理のスレッド (AudioWorklet) に置くと、大きなメモリと重い計算が音の途切れに直結する。
+- AudioWorklet: 置けなくはない (`WebAssembly.Module` は `postMessage` で渡せる) が、上の理由で採らない。
+
+### 5.3 cpal の wasm 対応
+
+- cpal 0.18 は wasm32 で 2 つの後ろ盾を持つ (`~/.cargo/registry` の cpal の `src/host/webaudio`・`src/host/audioworklet`):
+  - `webaudio`: メインスレッドで `AudioContext` を作り、`AudioBufferSourceNode` を時刻を指定して順に鳴らす。`AudioContext` は Worker の中では作れないので、ミキサーをメインスレッドで回すことになる。
+  - `audioworklet` (feature): `target_feature = "atomics"` が要る (= 4.3 の wasm のスレッドと同じ条件)。
+- どちらも `wasm-bindgen` が前提で、基本の形 (Worker でミキサー、ヘッダなし) に合わない。**cpal は使わず、Web Audio を手書きの JS で直に使う**。
+  `ibgm-player` の cpal・rtrb・`engine` は feature (例: `native-output`、既定で入る) で切り、Web 版は `dj`・`stretch` だけを使う。
+
+### 5.4 自動再生の制限
+
+- ブラウザは、ユーザーの操作 (クリックなど) の前に作った `AudioContext` を `suspended` にする。最初の「再生」のクリックの中で
+  `AudioContext` を作るか `resume()` する。作曲・描画は、ページを開いた時点で Worker で先に始めておける (音を出さないので制限を受けない)。
+- `AudioContext` の標本化周波数は、`new AudioContext({ sampleRate: 48000 })` で 48 kHz を求める (描画は 48 kHz 固定、`render::SAMPLE_RATE`)。
+  指定を受け付けない環境での動き (ブラウザ側の変換になるか) は未確認。
+
+### 5.5 決定性 (同じ種で同じ PCM か)
+
+- **Web 版の PCM はネイティブ版とビット単位では一致しなかった** (試し。deep-house・種 1 で、macOS (arm64) のネイティブと node の wasm を比べた)。
+  差はごく小さい: 差の信号のピークが約 -75 dBFS、RMS が約 -94 dBFS。最初の違いは曲頭から約 16 秒の所。
+- 原因は未確認。候補は三角関数・指数などの数学の関数: ネイティブの本体 (`ibgm-core` など) は OS の数学ライブラリを、wasm32 は Rust の側の実装を使う
+  (プラグインはネイティブでも wasmtime の上の wasm32 なので、どちらでも同じ計算のはず)。
+- Web 版の中では、SIMD の有無 (`+simd128`) で PCM は同じだった。同じ種なら毎回同じ PCM になる見込み (ブラウザの違いで変わるかは未確認)。
+- 決めてほしい点 W-9 (12 章): ネイティブとの一致を求めるか。
+
+## 6. JS との橋渡しとビルド
+
+### 6.1 wasm-bindgen を使うか
+
+| | 素の export/import と手書きの JS (推奨) | wasm-bindgen |
+|---|---|---|
+| 依存 | 増えない | `wasm-bindgen` (と `js-sys`・`web-sys`) が増える。ビルドに `wasm-bindgen-cli` (crate の版と完全に同じ版) が要る |
+| 生成物 | `.wasm` 1 つ + 手書きの JS | `.wasm` + 生成された JS の糊 |
+| 受け渡しの量 | 少ない: 「設定 (ジャンル・種) を渡す」「次の PCM の位置と長さ」「曲名・状態を UTF-8 で読む」程度 | 文字列・構造体を楽に渡せるが、ここでは使い道が少ない |
+
+試しは素の export (`extern "C"`) と 30 行ほどの JS で、作曲・描画・PCM の読み出し・曲名の受け渡しができた。
+JS → wasm の文字列は「wasm 側で場所を確保 → JS が UTF-8 で書く」、wasm → JS は「位置と長さを返す → JS が `TextDecoder` で読む」で足りる。
+注意: wasm のメモリが伸びると、前に作った `memory.buffer` の view は無効になる (試しで踏んだ)。呼び出しのたびに作り直す。
+
+### 6.2 ビルドの手順
+
+- `cargo xtask web` の 1 コマンドにする (xtask パターン、docs/plugins.md)。中身:
+  1. `cargo build --release -p web-player --target wasm32-unknown-unknown` (Web 版の crate の feature と `--cfg ibgm_static` を付ける。
+     `RUSTFLAGS` を変えると全部作り直しになるので、`CARGO_TARGET_DIR` を分けるか `target/web` を使う)。
+  2. (任意) `wasm-opt -O3` で小さくする。`wasm-opt` (binaryen) が無ければこの段を飛ばす (無くても動く)。
+  3. `dist/web-player/` を空にして、`apps/web-player/web/` の HTML・JS・CSS と `.wasm` を写す。
+- ツール: 必須は Rust (wasm32 の target) だけ。`wasm-bindgen-cli`・`wasm-pack` は要らない。
+
+### 6.3 生成物の置き場所と中身
+
+`dist/web-player/` (リポジトリの直下。`.gitignore` に足す) に、コピーすべきものだけを置く:
+
+```
+dist/web-player/
+  index.html          画面 (再生/停止・スキップ・音量・ジャンル・曲名)
+  player.js           画面の処理。Worker と AudioWorklet を起動する
+  worker.js           Worker: wasm を起動し、作曲・描画・ミキサーを回す
+  worklet.js          AudioWorklet: 送られた PCM を出すだけ
+  infinity-bgm.wasm   作曲・描画・ミキサー・組み込みのプラグインの全部
+  LICENSES.txt        9 章
+```
+
+- **相対パスだけ**を使う (`new URL("./worker.js", import.meta.url)` など)。サイトのどのサブディレクトリに置いても動く。
+- **MIME**: `WebAssembly.instantiateStreaming` は `application/wasm` でないと失敗する。サーバーの設定に頼らないよう、
+  `fetch` → `arrayBuffer()` → `WebAssembly.instantiate` で読む (MIME を問わない)。`.js` は `text/javascript` で配られる前提 (一般的な static サーバーの既定)。
+  module の Worker (`type: "module"`) と AudioWorklet の `addModule` は JS の MIME を見る。
+- **キャッシュ**: ファイル名は固定にし、`player.js` が `?v=<版>` (ビルドのときに中身のハッシュを埋める) を付けて読む。サイト側のキャッシュの設定に頼らない。
+- **大きさ**: 試しの `.wasm` (全ジャンル・全プラグイン、wasm-bindgen なし) は、そのままで約 4.9 MB、`wasm-opt -O3` で約 3.7 MB、
+  それを gzip すると約 1.3 MB、brotli で約 0.9 MB (ツールの版で変わる)。圧縮して配るかはサイト側のサーバー次第 (多くの static ホストは自動で圧縮する)。
+  `-C target-feature=+simd128` の版も作れた (12 章の W-8、13 章)。
+
+## 7. メモリ
+
+- PCM は 48 kHz・ステレオ・f32 なので 1 秒あたり 384,000 バイト。5 分の曲で約 115 MB。
+- ネイティブの再生エンジンと同じく「再生中の曲 + 次の曲」の 2 曲分と、繋ぎのあとに作り始める 3 曲目の描画中の分を持つと、長い曲で 350 MB 前後。
+- wasm32 のメモリの上限は 4 GiB (ブラウザによってはもっと小さい)。デスクトップのブラウザには収まる。スマートフォンのブラウザでの上限は未確認。
+- 描画中の作業領域は小さい: 試しで、PCM を溜めずに描くだけなら wasm のメモリは数十 MiB で済んだ。
+- wasm のメモリは縮まない (一番大きかったときの大きさのまま)。曲の PCM は使い終わったら解放し、同じ場所を次の曲で使い回す (Rust のアロケータに任せれば概ねそうなる)。
+- 4.3 の「描画とミキサーの Worker を分ける」形では、渡す 1 曲分が両方の Worker に一時的にある (+115 MB 程度)。
+- 減らす案 (今は採らない): PCM を i16 にする (音が変わる)、描き終えた分から先に渡す。
+
+## 8. 状態の保存
+
+- 最小の範囲: 音量、ジャンルの選択 (オン・オフ)。`localStorage` に JSON で 1 つのキー (例: `infinity-bgm/web-player`) で保存する。
+  サイトの同じオリジンのほかのページとキーがぶつからないよう、接頭辞を付ける。
+- 保存しないもの (今は): 再生位置の再開、譜面の保存、データのプリセット (`plugins/` の YAML)。
+  データのプリセット・キット・データのジャンルを Web 版でも使いたくなったら、ビルドのときに `.wasm` に埋めるか、`dist/web-player/` に置いて `fetch` して文字列で渡す口を作る
+  (`plugins.rs` の `read_dirs` は中身の検査とファイルの列挙が 1 つになっているので、「中身の文字列を渡す」口に分ける必要がある)。
+
+## 9. ライセンス・公開物
+
+- MIT・Apache-2.0 は、バイナリで配るときも著作権表示と許諾文を添えることを求める。`.wasm` に入る依存の表示が要る。
+- 試しのビルド (cpal を含む) の依存のライセンス: ほとんど `MIT OR Apache-2.0`。例外は `encoding_rs` (`(Apache-2.0 OR MIT) AND BSD-3-Clause`)、
+  `slab`・`zmij` (MIT)、`cpal` (Apache-2.0。Web 版では外す)。`unicode-ident` (`Unicode-3.0` を含む) はビルドのときだけの依存 (proc-macro) で、`.wasm` には入らない。
+- 案: `cargo xtask web` が `cargo metadata` から、`.wasm` に入る crate (normal の依存、target = wasm32) の名前・版・ライセンス・各 crate の LICENSE ファイルを集めて
+  `LICENSES.txt` を作る。道具 (cargo-about など) を足さずに xtask の中で書ける大きさ。Rust の標準ライブラリの表示も入れる。
+- 本体 (この workspace) の `LICENSE-MIT`・`LICENSE-APACHE` も添える (ネイティブの配布物と同じ。docs/release.md)。
+
+## 10. 段階の計画 (ノード配線のあと)
+
+各段は作業ブランチで作り、合格の条件を満たしたら main へ。
+
+### 段 W1: wasm32 でビルドできるようにする (本体の中の手直し)
+
+- 中身: `ibgm-core` の feature `wasmtime` (既定) と `static-builtin`、`export_plugin!` の静的リンクの条件、`fm4`・`hardclip` を rlib に、
+  `ibgm-player` の feature で cpal・rtrb・`engine` を切る。
+- 合格の条件:
+  - `cargo check --target wasm32-unknown-unknown -p ibgm-compose -p ibgm-player --no-default-features --features …` が通る。
+  - ネイティブのビルド・テストと baseline (`scripts/baseline.sh compare`) が「一致」(ネイティブの PCM を変えない)。
+  - ネイティブで `static-builtin` を有効にした描画と、wasmtime の描画の PCM が一致するテスト (静的にリンクしても同じ計算であることの確認)。
+
+### 段 W2: 描画の芯を wasm で (画面なし)
+
+- 中身: `apps/web-player` の crate (cdylib)。素の export: 初期化・ジャンルの一覧・作曲 (ジャンル・種)・描画の 1 区切り・PCM の位置と長さ・曲名。
+  `cargo xtask web` の 1・3 段目 (ビルドと `dist/web-player/` への写し)。
+- 合格の条件:
+  - `cargo xtask web` の 1 コマンドで `dist/web-player/` ができ、中身が 6.3 の表のファイルだけ。
+  - node (またはブラウザ) で全ジャンルを 1 曲ずつ作曲して描き切れる (パニックしない)。
+  - 同じ種で 2 回描いた PCM がビット一致 (Web 版の中の決定性)。ネイティブとの一致は W-9 の決定しだい (求めないなら、差を測って記録するだけ)。
+  - `.wasm` の import が 0 個。
+
+### 段 W3: 鳴らす (1 Worker + AudioWorklet)
+
+- 中身: `worker.js`・`worklet.js`・`player.js`・`index.html`。Worker で作曲 → 描画 → `Dj` → 小分けで AudioWorklet へ。再生/停止・スキップ・音量・曲名。
+- 合格の条件:
+  - static なサーバー (例: `python3 -m http.server`) で `dist/web-player/` を**サブディレクトリに置いて**開き、ヘッダの設定なしで、クリックのあと鳴り続ける。
+  - 2 曲目への繋ぎ (DJ のミキサー) が鳴る。スキップで次の曲へ繋ぐ。
+  - 描画中も音が途切れない (区切りの細かさ・先行分の長さを決める)。画面が止まらない。
+  - Chrome・Firefox・Safari の最新版で動く。
+
+### 段 W4: ジャンルの選択と保存、仕上げ
+
+- 中身: ジャンルの選択 (いまの `GenrePrefs` の考え方の最小限)、`localStorage`、`LICENSES.txt`、`wasm-opt` (あれば)、キャッシュよけの版。
+- 合格の条件: 再読み込みしても音量とジャンルの選択が残る。`LICENSES.txt` に `.wasm` に入る crate が全部載る。
+
+### 段 W5 (任意): 描画とミキサーの Worker を分ける
+
+- 遅い機械で途切れが出たときだけ。合格の条件: 描画の重い曲でも、ミキサーの番が遅れない。
+
+## 11. ノード配線の作業の側で先に気をつけておくと楽になる点
+
+1. **プラグインの受け渡しを 1 か所の口の裏に置く**: 配線のエンジンは「種類 (`NodeKind`・`EffectKind`・`InstrumentKind`) の一覧」だけを見て、
+   それが wasmtime で読んだものか静的にリンクしたものかを知らない形にする (今の `wasm::Kind`・`plugins::wasm_kinds` の役)。
+   ABI の変更 (node_graph.md 7.2) で `wasm.rs` を書き換えるとき、wasmtime に依存するコードは `wasm.rs` の中に閉じ込め、`render.rs`・新しい `graph.rs` に `wasmtime::` を出さない。
+2. **SDK の trait をネイティブでも使える形に保つ**: 組み込みのプラグインの crate が「普通の Rust で trait を実装し、最後に `export_plugin!`」の形のままなら、
+   静的リンクはそのまま効く。ABI の変更をマクロと `guest.rs` の中に閉じ込める。新しく作るプラグインの crate も `crate-type = ["cdylib", "rlib"]` にする。
+3. **描画は 1 スレッドで呼べる道を残す**: 配線のエンジンの並列 (node_graph.md 5.3) は、スレッド数 1 のときスレッドを起動しない形にする
+   (今の `set_threads` と同じ)。仕事の割り振りに `std::thread::scope` などを無条件に使わない。
+4. **描画の入口を区切って進められる形に保つ**: 今の `Renderer::render_block` のように、1 曲を少しずつ描ける入口を残す (Web 版の 1 Worker の形はこれに頼る)。
+5. **時刻・ファイル・環境を `ibgm-core` の描画の道に入れない**: `Instant`・`SystemTime`・`std::fs`・`std::env` は、読み込み (`plugins.rs`) と再生エンジン (`engine.rs`) だけに。
+   配線の確定の検査やエラーの報告で時刻を使わない。
+6. **ファイルの読み込みと中身の検査を分ける**: データのプリセット・キット・ジャンルを「中身の文字列」から登録できる口があると、Web 版でも同じ検査で読める (8 章)。
+7. **新しい依存を足すときは wasm32 でビルドできるかを見る**: 描画・作曲・DJ のミキサーの道に、OS に依存する crate を入れない。
+   ついでに CI か `cargo xtask` に `cargo check --target wasm32-unknown-unknown` (W1 のあと) を入れると、壊したときにすぐ分かる。
+
+## 12. 決めてほしい点
+
+| # | 点 | 案 (推奨を先頭に) |
+|---|---|---|
+| W-1 | プラグインの動かし方 | a: 組み込みを静的にリンク (第三者のプラグインは Web 版では使えない) / b: プラグインの `.wasm` をブラウザで個別に起動 / c: wasm の中のインタプリタ |
+| W-2 | 並列の段 | a: 1 Worker で単スレッドだけ (足りなければ描画とミキサーの Worker を分ける) / b: COOP/COEP のヘッダがある場合の wasm のスレッドも作る (nightly が要る) |
+| W-3 | 橋渡し | a: 素の export と手書きの JS / b: wasm-bindgen |
+| W-4 | 生成物の置き場所 | a: リポジトリの直下の `dist/web-player/` / b: `target/web-player/` (cargo の出力の中) |
+| W-5 | 静的リンクの切り替え方 | a: `--cfg ibgm_static` を xtask が渡す (マクロの `cfg` に足すだけ) / b: プラグインの crate ごとに feature を足す |
+| W-6 | 状態の保存の範囲 | a: 音量とジャンルの選択だけ / b: 加えて、データのプリセットなどを `dist/` に置いて読む |
+| W-7 | 対象のブラウザ | a: Chrome・Firefox・Safari の最新版 (デスクトップ)。スマートフォンは動けばよい / b: スマートフォンも合格の条件に入れる |
+| W-8 | wasm の SIMD (`+simd128`) | a: 使う (主なブラウザはみな対応。使えないブラウザは動かない。試しでは少し速く、PCM は同じ) / b: 使わない |
+| W-9 | ネイティブとの PCM の一致 | a: 求めない (Web 版の中で決定的なら良い。差はごく小さい) / b: 求める (数学の関数をネイティブでも Rust の実装 (`libm` など) に揃える。ネイティブの PCM が変わる) |
+
+## 13. 試しの内容と再現の手順
+
+捨てる前提で、作業ツリーの写し (`/tmp` の下) で行った。リポジトリには入れていない。
+
+1. 各 crate を `cargo check -p <crate> --target wasm32-unknown-unknown` (2.1)。
+2. 写しで、`ibgm-core` の wasmtime を wasm32 のときだけ外し、`wasm.rs` を「組み込みのプラグインの crate の `register` を呼んで種類の一覧を作る」小さな差し替えにした。
+   wasm32 のときだけ組み込みのプラグインの crate (brake を除く 21 個) に依存。`fm4`・`hardclip` を rlib に。`export_plugin!` に `not(ibgm_static)` を足した。
+3. 試しの crate (cdylib、wasm-bindgen なし) で、`compose(seed)`・`render_start()`・`render_block(frames)`・`render_len()` を export し、
+   node で `.wasm` を読んで、作曲 → 描画を最後まで回した。同じ crate をネイティブの実行ファイルにしても動かせる。
+4. 速さは、同じジャンル・同じ種 (deep-house・種 1、psytrance・種 3) で、試しの crate のネイティブ版 (プラグインはいまの本体と同じく wasmtime) と
+   node での描画の時間を交互に比べた。いまの本体なら `infinity-bgm bench --songs 1 --genre <名前> --seed <N> --render-threads 1 --priority normal --no-fx` で測れる
+   (`--priority` を付けないと低い優先度で回る。macOS では遅いコアに回されて比べにくくなることがある。未確認)。**ほかの重い処理と同時に測ると大きくぶれる**ので、機械が空いているときに何度か交互に測る。
+5. 大きさは `wasm-opt -O3`・`gzip -9`・`brotli -q 11` で測った。
+6. PCM の一致は、描いた PCM のビット列のハッシュ (FNV-1a) を、ネイティブと wasm で比べた。
+
+結果 (時間・速さの比は書かない):
+
+- 全ジャンルの作曲と、組み込みのプラグインを静的にリンクした描画が、wasm32 (node の V8) で最後まで動いた。`.wasm` の import は 0 個。
+- 速さ: node の上の 1 スレッドの描画は、ネイティブの 1 スレッドの描画と同じくらい。`+simd128` の版は少し速い。描画中の wasm のメモリは数十 MiB。
+- PCM: Web 版とネイティブはビット単位では一致しない (5.5)。Web 版の SIMD の有無では一致。
+- 静的リンクの手直し (2.4 の 3 つ) のほかに、Web 版のためにコードを変える必要は無かった (作曲・描画の道は wasm32 の std の範囲で動く)。
+
+## 14. 未確認の点
+
+- Firefox・Safari での wasm の速さ、スマートフォンでの速さとメモリの上限 (4.2・7 章)。
+- `AudioContext` に 48 kHz を求めて受け付けられないときの動き (5.4)。
+- 案 (b) (プラグインを個別に起動) の往復の重さ (3.1)。
+- Web 版とネイティブの PCM の違いの原因 (5.5)。
+- DJ のミキサー (`Dj`) を wasm で回したときの重さ (コンパイルは通る。動かしてはいない)。
