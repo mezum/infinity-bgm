@@ -41,7 +41,13 @@ fn sound_chains() {
                 assert_eq!(reverbs, 0, "{g:?} {seed}: チップチューンにリバーブ");
             } else {
                 // ユーロビートはリフ (`riff`) とサビの主旋律 (lead) を分けた分 1 本多い (同時には鳴らない)
-                let max = if g == Genre::Eurobeat { 8 } else { 7 };
+                // future-bass はきらきらの上物 (`sparkle`) と水滴の音 (`drip`) の分 2 本多い (kawaii の上物。
+                // docs/genres/future-bass.md 20.6)
+                let max = match g {
+                    Genre::Eurobeat => 8,
+                    Genre::FutureBass => 9,
+                    _ => 7,
+                };
                 assert!(
                     // ダンス系はビルドのメロディ (vox) のリバーブで 1 本増えた
                     (3..=max).contains(&reverbs),
@@ -68,7 +74,12 @@ fn sound_chains() {
                     }
                     _ => {}
                 }
+                // future-bass の和音 (パッド・スーパーソー) はキックで沈めない (キックが和音の打点に合う。
+                // docs/genres/future-bass.md 20.7)
+                let chord_free =
+                    g == Genre::FutureBass && matches!(t.name.as_str(), "pad" | "pad2" | "chords");
                 if g != Genre::Chiptune
+                    && !chord_free
                     && matches!(
                         t.name.as_str(),
                         "bass" | "sub" | "pad" | "pad2" | "chords" | "lead"

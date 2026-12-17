@@ -1,12 +1,12 @@
 //! ジャンル future-bass (フューチャーベース) の値 (登録簿の項目。docs/genres/future-bass.md)
 //!
 //! 140〜152 BPM のハーフタイム (kawaii future bass の作り)。ドロップの主役は **4+4+3+3+2 で刻むスーパーソーの和音** (7 度・9 度の
-//! 明るい和音を [`MAIN_CHOP`] の型で刻み、上の音が主旋律 ([`melody_tops`])。サブベースも同じ打点。ステップ型 LFO のスウェルと
-//! 深いサイドチェインで膨らむ)。主旋律はその上のトップノートのフック
+//! 明るい和音を [`MAIN_CHOP`] の型で刻み、上の音が主旋律 ([`melody_tops`])。サブベースも同じ打点。ステップ型 LFO のスウェルで
+//! 膨らむ。キックでは沈めない)。主旋律はその上のトップノートのフック
 //! (頭のピッチが上がるリード)。編曲は 4 つ打ちの `dance_section` で組み、[`half_time`] がドロップ・ヴァースなど
 //! (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロ以外) をハーフタイム (キック 1 拍目、スネア 3 拍目) に
 //! 差し替える。future-bass のドラムはユーザーの仕様 (docs/genres/future-bass.md 12・13 章) に合わせ、キックは 1 拍目 +
-//! 裏拍の型をセクションごとに ([`FB_KICKS`]。区切りに連打)、ハットは刻みと休符の型 ([`FB_HATS`]・[`FB_HAT_ROLLS`])、
+//! 主旋律の発音に合わせて小節ごとに ([`kick_steps`]。区切りに連打)、ハットは刻みと休符の型 ([`FB_HATS`]・[`FB_HAT_ROLLS`])、
 //! 3 拍目にスネアを重ねる ([`FB_SNARES`])。ハーフタイムとハットのロール ([`HAT_BASES`]・[`HAT_ROLLS`]) は
 //! trap が借りる共通の部品 (`super::future_bass::{half_time, hat_rolls}`。ハットの 2 つの表はいまは trap だけが使う)。
 
@@ -404,31 +404,14 @@ const FB_HAT_ROLLS: &[(&str, &str)] = &[
 /// ロールの小節のハットの音程の上がり方 (半音。後半の 2 拍で上げ、次の小節の頭で戻す。15 章「ピッチを細かく変化」)
 const ROLL_TUNE: f32 = 3.0;
 
-/// future-bass のハーフタイムのキック (1 小節、16 分。1 拍目 + 裏拍・シンコペーション。docs/genres/future-bass.md 12 章の
-/// 1 章・4 章)。セクションごとに [`fb_kicks`] が選ぶ。名前の後ろは 1 拍目以外の打点 (0 始まりの 16 分)
-const FB_KICKS: &[(&str, &str)] = &[
-    // 仕様のミニ・パターン: ステップ 1・7 (2 拍目の裏)・15 (4 拍目の裏で次の小節へ引き込む)
-    ("fbk_6_14", "x:16 . . . . . x@85 . . . . . . . x@80 ."),
-    // 2 拍目の最後の 16 分・3 拍目の裏
-    ("fbk_7_10", "x:16 . . . . . . x@80 . . x@85 . . . . ."),
-    // 2 拍目の裏・3 拍目の裏・小節の最後の 16 分
-    ("fbk_6_10_15", "x:16 . . . . . x@85 . . . x@80 . . . . x@75"),
-    // 3 拍目の裏・4 拍目の 16 分の裏
-    ("fbk_10_13", "x:16 . . . . . . . . . x@85 . . x@80 . ."),
-    // ユーザーの追加の説明 (15 章) の例: 1 拍目 + 後半のシンコペーション (3 拍目の裏・4 拍目の裏)
-    ("fbk_10_14", "x:16 . . . . . . . . . x@85 . . . x@80 ."),
-];
+/// ハーフタイムの区間 (ヴァース・ドロップ) の 1 小節のキックの数の上限 (1 拍目を含む。メロディに合わせる前の型は 3 個前後)
+const KICK_MAX: usize = 3;
 
-/// フレーズの区切りの小節のキックのフィル (16 分・32 分の連打で次の小節へ)
-const FB_KICK_FILLS: &[(&str, &str)] = &[
-    (
-        "fbk_f16",
-        "x:16 . . . . . x@85 . . . . . x@70 x@80 x@90 x@105",
-    ),
-    (
-        "fbk_f32",
-        "x:16 . . . . . x@85 . . . . . . x@70 x:32@75 x@85 x@95 x@110",
-    ),
+/// フレーズの区切りの小節のキックのフィル: (名前, 連打の始まりの 16 分, 連打)。連打の前はその小節のキックのまま
+/// (11 番目の 16 分より前だけ)
+const FB_KICK_FILLS: &[(&str, usize, &str)] = &[
+    ("f16", 12, "x@70 x@80 x@90 x@105"),
+    ("f32", 13, "x@70 x:32@75 x@85 x@95 x@110"),
 ];
 
 /// ビルドの最後の小節 (ドロップの直前): 4 つ打ちから 16 分・32 分の連打へ (4 拍目は空ける。`four_stop` の置き換え)
@@ -447,50 +430,51 @@ const FB_PERCS: &[(&str, &str)] = &[
     ("fb_perc2", ".:16 x@60 . . . . . x@80 . . . . . x@65 . x@90"),
 ];
 
-/// セクション `s` の主旋律の発音の 16 分の位置 (小節の中、0〜15)
-fn melody_onsets(p: &Plan, s: &Sec) -> Vec<usize> {
-    let (a, e) = ((s.at - 1) as f64 * 4.0, (s.end() - 1) as f64 * 4.0);
-    p.melody
-        .iter()
-        .filter(|m| m.0 >= a - 1e-6 && m.0 < e - 1e-6)
-        .map(|m| ((m.0 - a) * 4.0).round() as usize % 16)
-        .collect()
-}
-
-/// 1 小節の型 (16 分のテキスト) の打点の位置 (0 始まりの 16 分。16 分の格子の上の音だけ)
-fn hit_steps(text: &str) -> Vec<usize> {
-    crate::score::NoteSeq::parse(text)
-        .unwrap()
-        .0
-        .iter()
-        .scan(0.0, |t, tok| {
-            let at = *t;
-            Some(match tok {
-                crate::score::Token::Note { dur, .. } => {
-                    *t += dur;
-                    Some(at)
-                }
-                crate::score::Token::Rest { dur } => {
-                    *t += dur;
-                    None
-                }
-                crate::score::Token::Bar => None,
-            })
-        })
-        .flatten()
-        .filter(|&x: &f64| (x * 4.0).fract().abs() < 1e-6)
-        .map(|x| (x * 4.0).round() as usize)
-        .collect()
-}
-
-/// ハーフタイムのセクション (ドロップ・ヴァースなど) のキックをセクションごとの型 ([`FB_KICKS`]) にし、フレーズの区切り
-/// (8 小節目ごと、ドロップの直前の小節は必ず) にフィル ([`FB_KICK_FILLS`]) を入れる。型は主旋律の発音と 1 拍目以外の
-/// 打点が重なりにくいもの (最少 + 2 小節に 1 つまで) から選ぶ (フレーズはドラムの隙間に)。ビルドの最後の小節 (`four_stop`) は連打 ([`FB_FOUR_ROLL`]) に。
-/// `half` は `half_time` が置いたキックの型。ゴーストキック (`kick_sc`) も同じ形。乱数は `<rng_name>-kick<小節>`
-fn fb_kicks(b: &mut Builder, p: &Plan, half: &str) {
-    for &(name, text) in FB_KICKS.iter().chain(FB_KICK_FILLS).chain([&FB_FOUR_ROLL]) {
-        b.notes(name, text);
+/// 1 小節のキックの打点 (0 始まりの 16 分) を、その小節の主旋律の発音 `notes` ((16 分の位置, 長さ (16 分))) に合わせて
+/// 選ぶ。1 拍目は必ず打ち、3 拍目の頭 (8) はスネアに譲る (kawaii future bass の定番: ハーフタイムで 1 拍目にキック、
+/// 3 拍目にスネア)。強い音 (拍の頭 → 長い音 (16 分 3 つ以上) → ほか、同じなら前から) から、隣の 16 分を空けて
+/// [`KICK_MAX`] まで。旋律が細かく動く小節ほどキックが詰まり、伸ばす・休む所ではキックも休む
+fn kick_steps(notes: &[(usize, usize)]) -> Vec<usize> {
+    let mut c: Vec<&(usize, usize)> = notes.iter().filter(|n| n.0 != 0 && n.0 != 8).collect();
+    c.sort_by_key(|n| (n.0 % 4 != 0, n.1 < 3, n.0));
+    let mut k = vec![0usize];
+    for n in c {
+        if k.len() < KICK_MAX && k.iter().all(|&x| x.abs_diff(n.0) > 1) {
+            k.push(n.0);
+        }
     }
+    k.sort();
+    k
+}
+
+/// 打ち直しの型 (`x--.`) の発音 ((16 分の位置, 長さ (16 分)))
+fn chop_notes(pat: &str) -> Vec<(usize, usize)> {
+    let b = pat.as_bytes();
+    (0..b.len())
+        .filter(|&i| b[i] == b'x')
+        .map(|i| (i, 1 + b[i + 1..].iter().take_while(|&&c| c == b'-').count()))
+        .collect()
+}
+
+/// キックの打点 `k` の 1 小節の頭から `upto` 個の 16 分の音の並び (1 拍目は強く、拍の頭は 85、ほかは 80)
+fn kick_text(k: &[usize], upto: usize) -> String {
+    (0..upto)
+        .map(|i| match (i, k.contains(&i)) {
+            (0, _) => "x:16".to_string(),
+            (_, true) => format!("x@{}", if i % 4 == 0 { 85 } else { 80 }),
+            _ => ".".into(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// ハーフタイムのセクション (ヴァース・ドロップなど) のキックを、小節ごとに主旋律の発音に合わせる ([`kick_steps`]。主旋律の
+/// 無い小節は和音の打ち直しの型: ドロップは [`drop_chops`] (句の終わりの崩しも)、ほかは [`MAIN_CHOP`])。フレーズの区切り
+/// (8 小節目ごと、ドロップの直前の小節は必ず) は後半を連打 ([`FB_KICK_FILLS`]) に。ビルドの最後の小節 (`four_stop`) は
+/// 連打 ([`FB_FOUR_ROLL`]) に。4 つ打ちの区間とキックの無い区間はそのまま。`half` は `half_time` が置いたキックの型。
+/// ゴーストキック (`kick_sc`) も同じ形。乱数は `<rng_name>-kick<小節>` (フィル)。docs/genres/future-bass.md 20.7
+fn fb_kicks(b: &mut Builder, p: &Plan, half: &str) {
+    b.notes(FB_FOUR_ROLL.0, FB_FOUR_ROLL.1);
     for (i, s) in p.secs.iter().enumerate() {
         let next_drop = p
             .secs
@@ -505,41 +489,54 @@ fn fb_kicks(b: &mut Builder, p: &Plan, half: &str) {
             continue;
         }
         let mut rng = Rng::new(p.seed, &format!("{}-kick{}", p.genre.rng_name(), s.at));
-        let on = melody_onsets(p, s);
-        let clash = |c: &(&str, &str)| {
-            hit_steps(c.1)
-                .iter()
-                .filter(|&&k| k > 0)
-                .map(|k| on.iter().filter(|&&m| m == *k).count())
-                .sum::<usize>()
-        };
-        let best = FB_KICKS.iter().map(clash).min().unwrap();
-        // 最少から 2 小節に 1 つ多いまで (最少だけにすると旋律の休みやすい 3 拍目の裏の型に偏る)
-        let good: Vec<&(&str, &str)> = FB_KICKS
-            .iter()
-            .filter(|c| clash(c) <= best + s.bars as usize / 2)
+        let chops = matches!(s.part, Part::Drop | Part::Riff).then(|| drop_chops(p, s));
+        let clips: Vec<String> = (0..s.bars)
+            .map(|k| {
+                let bar = s.at + k;
+                let a = (bar - 1) as f64 * 4.0;
+                let mut notes: Vec<(usize, usize)> = p
+                    .melody
+                    .iter()
+                    .filter(|m| m.0 >= a - 1e-6 && m.0 < a + 4.0 - 1e-6)
+                    .map(|m| ((m.0 - a) * 4.0, (m.1 - m.0) * 4.0))
+                    .filter(|m| (m.0 - m.0.round()).abs() < 1e-6)
+                    .map(|m| (m.0.round() as usize, m.1.round() as usize))
+                    .collect();
+                if notes.is_empty() {
+                    notes = chop_notes(chops.as_ref().map_or(MAIN_CHOP.1, |c| c[k as usize].1));
+                }
+                let ks = kick_steps(&notes);
+                let name: String = ks.iter().map(|x| format!("_{x}")).collect();
+                let fill =
+                    (bar == s.end() - 1 && next_drop) || ((k + 1) % 8 == 0 && rng.chance(0.7));
+                if fill && p.kime != Some(bar) {
+                    let &(f, from, tail) = rng.pick(FB_KICK_FILLS);
+                    let head: Vec<usize> = ks.into_iter().filter(|&x| x < 11).collect();
+                    let text = format!("{} {tail}", kick_text(&head, from));
+                    b.notes(&format!("fbk{name}_{f}"), &text)
+                } else {
+                    b.notes(&format!("fbk{name}"), &kick_text(&ks, 16))
+                }
+            })
             .collect();
-        let main = rng.pick(&good).0;
         for t in ["kick", "kick_sc"] {
             let Some(tr) = b.tracks.iter_mut().find(|x| x.name == t) else {
                 continue;
             };
-            for pl in tr.clips.iter_mut() {
-                if pl.param.is_none() && pl.clip == half && (s.at..s.end()).contains(&pl.at.bar) {
-                    pl.clip = main.into();
+            let mut bars = vec![];
+            tr.clips.retain(|pl| {
+                let hit =
+                    pl.param.is_none() && pl.clip == half && (s.at..s.end()).contains(&pl.at.bar);
+                if hit {
+                    bars.extend(pl.at.bar..pl.at.bar + pl.loops);
                 }
-            }
-        }
-        for k in 0..s.bars {
-            let bar = s.at + k;
-            let last = bar == s.end() - 1;
-            let fill = (last && next_drop) || ((k + 1) % 8 == 0 && rng.chance(0.7));
-            if !fill || p.kime == Some(bar) {
-                continue;
-            }
-            let f = rng.pick(FB_KICK_FILLS).0;
-            for t in ["kick", "kick_sc"] {
-                b.replace_bar(t, bar, f, &[main]);
+                !hit
+            });
+            for bar in bars {
+                let c = clips
+                    .get((bar - s.at) as usize)
+                    .map_or(half, |c| c.as_str());
+                b.put(t, c, bar, 1);
             }
         }
     }
@@ -1228,7 +1225,6 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 low_freq: 250.0
             }),
             hall(0.3),
-            duck("kick", 0.6, 1.0),
             fx!(Width { amount: 1.7 }),
         ],
         (Follow::ChordNear, 0),
@@ -1248,7 +1244,6 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 high: -3.0,
                 high_freq: 7000.0
             }),
-            duck("kick", 0.4, 2.0),
             fx!(Width { amount: 1.8 }),
         ],
         (Follow::ChordNear, 1),
@@ -1256,7 +1251,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // うねるスーパーソーの和音 (ドロップの主役): ユニゾン 7 (描画の負荷の上限)、広がりはモノラル化で痩せない程度に。
     // 発音の頭で音程を 0.7 半音下からしゃくる (env2 → pitch)。ステップ型 LFO → 音量で刻み (型は曲ごと、深さは `rework` が
-    // セクションごとに置く)、深いサイドチェインで拍の頭に沈む
+    // セクションごとに置く)。キックでは沈めない (キックが和音の打点に合うので、沈めると刻みの頭が消える。
+    // ユーザーの指摘 2026-12-18。20.7)。3 拍目のクラップでだけ沈める
     let cut = (4200.0 + 1600.0 * rng.f()).round() as f32;
     let (rate, values, glide) = chord_wobble(&mut Rng::new(p.seed, "step:chords"));
     b.track(
@@ -1292,8 +1288,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2: -1.5,
                 mid2_freq: 3000.0
             }),
-            sidechain(9.0, 8.0, 1.0, 160.0),
-            // クラップ (3 拍目) の瞬間にも沈める (キックとスネアの両方でうねる)
+            // クラップ (3 拍目) の瞬間に沈める
             duck("clap", CLAP_DUCK, 0.25),
             fx!(Delay {
                 time: 0.75,
