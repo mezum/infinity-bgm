@@ -43,15 +43,15 @@ README から移した説明。入口は [README](../README.md)。
   Windows では `plugins/` を更新したら (git pull の後など) もう一度流す。
 - 配布物は「実行ファイル + 横の `plugins/` フォルダ」。`cargo xtask dist` (既定 `target/dist/`、`cargo xtask dist DIR` で場所を指定) が
   `cargo build --release` して、`infinity-bgm` (Windows は `.exe`) と `plugins/` をそこに作る。フォルダごと配る。
-- 起動時に `.wasm` を機械語へ変換する (組み込みで約 0.1 秒。`docs/metrics.md`)。
+- 起動時に `.wasm` を機械語へ変換する (その分だけ起動が遅くなる)。
 
 ## release でビルドする
 
-**必ず release でビルドする** (`cargo run --release`、`cargo build --release`)。`--release` を付けない (デバッグビルド) と、レンダリングが数十倍遅くなり 1 曲に数分かかる。デバッグビルドで起動すると、CLI は標準エラーに、GUI は窓のタイトルと下端の赤い行に警告を出す。
+**必ず release でビルドする** (`cargo run --release`、`cargo build --release`)。`--release` を付けない (デバッグビルド) と、レンダリングがとても遅くなる。デバッグビルドで起動すると、CLI は標準エラーに、GUI は窓のタイトルと下端の赤い行に警告を出す。
 
 ## ビルドのキャッシュ (sccache)
 
-開発機には [sccache](https://github.com/mozilla/sccache) を入れ、cargo から使う設定をしておく。作業用の git worktree を並べて同時に進めると、worktree ごとの `target/` が依存ライブラリを一からビルドし直す。sccache があると、同じ依存のコンパイル結果を使い回せる (まっさらな `target/` の release ビルドが、3 分 53 秒 → 2 分 49 秒)。
+開発機には [sccache](https://github.com/mozilla/sccache) を入れ、cargo から使う設定をしておく。作業用の git worktree を並べて同時に進めると、worktree ごとの `target/` が依存ライブラリを一からビルドし直す。sccache があると、同じ依存のコンパイル結果を使い回せる (まっさらな `target/` の release ビルドが速くなる)。
 
 ```sh
 brew install sccache          # macOS。Windows は scoop install sccache か cargo install sccache --locked
@@ -89,13 +89,13 @@ cargo test --release -- --ignored mood_report --nocapture                  # 計
 ```sh
 cargo test --release                                  # 回帰テスト
 cargo test --release -- --ignored <名前> --nocapture  # 計測レポート 1 つ (名前と指標の対応は docs/metrics.md)
-cargo test --release -- --ignored                     # 計測レポート全部 (重い。最も長いのは track_cost。かかる時間は docs/metrics.md)
+cargo test --release -- --ignored                     # 計測レポート全部 (重い。最も長いのは track_cost)
 ```
 
 `render_all` (描画時間 1/15 以下) と `preset_report` (描画負荷 pad の 2 倍以内) は描画時間を assert するので、他のテストや別の処理と並ぶと
 失敗することがある。時間を見るレポートは単独で `--test-threads=1` を付けて実行する。
 
-デバッグビルドでは作曲・描画が数十倍遅いので、テストも `--release` で実行する。テスト名は関数名で指定する (部分一致。モジュールのパスは要らない)。
+デバッグビルドでは作曲・描画がとても遅いので、テストも `--release` で実行する。テスト名は関数名で指定する (部分一致。モジュールのパスは要らない)。
 
 ### テストの置き場所
 
@@ -127,14 +127,14 @@ cargo test --release -- --ignored                     # 計測レポート全部
 - 補助関数は、1 つの領域でしか使わないならその領域のファイルに置く (`pub(super)` にすればレポートから `super::super::<領域>::*` で使える)。2 つ以上の領域で使うようになったら `common.rs` へ移す
 - テスト名 (関数名) は README・docs のコマンドで使うので、変えるときは文書も直す
 - 新しい領域のファイルを作るときは `crates/compose/src/compose/tests/mod.rs` (レポートは `reports/mod.rs`) に `mod` を足す
-- 時間のかかるもの (1 テストで数秒を超える描画) はジャンルごとに `std::thread::scope` で並列にするか、レポートにする。`cargo test --release` の時間は最も遅いテスト 1 本でほぼ決まる
+- 時間のかかるもの (曲全体などの重い描画) はジャンルごとに `std::thread::scope` で並列にするか、レポートにする。`cargo test --release` の時間は最も遅いテスト 1 本でほぼ決まる
 
 ### テスト用の譜面 (`tests/fixtures/`)
 
 | 譜面 | 内容 | 使うテスト |
 |---|---|---|
-| `mini_a.yaml` | 小さい譜面: setup 8 + intro 8 + drop 8 + outro 8 (32 小節)、138 → 140 bpm、A マイナー → B マイナー、4 トラック、fx はダッキングだけ。描画 0.2 秒程度 | `engine::tests::engine_runs_headless` (キューに入れる曲) |
-| `mini_b.yaml` | 小さい譜面: setup 8 + drop 8 + outro 8 (24 小節、イントロ無し)、132 bpm、E マイナー、4 トラック。描画 0.1 秒程度 | `engine` のテスト (供給関数の曲) |
+| `mini_a.yaml` | 小さい譜面: setup 8 + intro 8 + drop 8 + outro 8 (32 小節)、138 → 140 bpm、A マイナー → B マイナー、4 トラック、fx はダッキングだけ | `engine::tests::engine_runs_headless` (キューに入れる曲) |
+| `mini_b.yaml` | 小さい譜面: setup 8 + drop 8 + outro 8 (24 小節、イントロ無し)、132 bpm、E マイナー、4 トラック | `engine` のテスト (供給関数の曲) |
 | `neon_highway.yaml` | 旧版の手書きの譜面 (24 小節、uplifting、138 → 140 bpm、転調、オートメーション・エフェクトを一通り使う) | `render` のテスト (書式の読み込み・エラーの位置・往復・テンポ変化・ダッキング)、`dj` のテストのデッキ A |
 | `sunset_drive.yaml` | 旧版の手書きの譜面 (16 小節、pianohouse、132 bpm、E マイナー) | `dj` のテストのデッキ B |
 
@@ -145,7 +145,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 
 ## 非正規化数 (denormal) の対策
 
-リバーブ (Freeverb のコム / オールパス)、EQ の biquad、フィルタの SVF などの帰還のある処理は、入力が無音になると状態が指数的に減衰して非正規化数 (|x| < 1.2e-38) に落ち、丸めでそこに張り付く (`bench` の表で reverb / eq / filter の無音区間の出力がほぼ全部非正規化数になっている)。x86-64 は非正規化数の演算が数十〜百倍遅いので、途中で鳴らなくなったトラックのエフェクトが以後ずっと重くなる。対策として、レンダリング (`Renderer::render_block`) と DJ のミキサー (`Dj::process`) の入口で、そのスレッドの MXCSR に FTZ / DAZ を立てて抜けるときに戻す (`render::FtzGuard`)。変わるのは非正規化数になる値だけ (-758 dBFS 以下) で、同じ機械なら出力は決定的なまま。Apple Silicon は非正規化数を全速で処理するので何もしない (Mac の出力は変わらない)。なお sin / exp / tanh などは OS の数学ライブラリを使うので、Mac と Windows で PCM はもともとビット一致しない。
+リバーブ (Freeverb のコム / オールパス)、EQ の biquad、フィルタの SVF などの帰還のある処理は、入力が無音になると状態が指数的に減衰して非正規化数 (|x| < 1.2e-38) に落ち、丸めでそこに張り付く (`bench` の表で reverb / eq / filter の無音区間の出力がほぼ全部非正規化数になっている)。x86-64 は非正規化数の演算がとても遅いので、途中で鳴らなくなったトラックのエフェクトが以後ずっと重くなる。対策として、レンダリング (`Renderer::render_block`) と DJ のミキサー (`Dj::process`) の入口で、そのスレッドの MXCSR に FTZ / DAZ を立てて抜けるときに戻す (`render::FtzGuard`)。変わるのは非正規化数になる値だけ (-758 dBFS 以下) で、同じ機械なら出力は決定的なまま。Apple Silicon は非正規化数を全速で処理するので何もしない (Mac の出力は変わらない)。なお sin / exp / tanh などは OS の数学ライブラリを使うので、Mac と Windows で PCM はもともとビット一致しない。
 
 ## Windows でビルドするとき
 
@@ -153,7 +153,7 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 
 - patch の rev を変えたり後から足したりしたときは `cargo update -p wgpu` を実行する。Cargo.lock に crates.io の wgpu (フォークより新しい版) が残っていると、patch は警告だけ出して黙って無視される
 - macOS からは `cargo check --target x86_64-pc-windows-msvc` が通ることまで確認している
-- 必ず `cargo run --release` / `cargo build --release` (デバッグビルドは数十倍遅い)。自分の機械だけで動かすなら、CPU の命令 (AVX2 など) を使わせると少し速くなることがある: PowerShell で `$env:RUSTFLAGS="-C target-cpu=native"; cargo build --release` (既定は SSE2 までの汎用の x86-64。作った exe は別の CPU では動かないことがある。効果は `bench` で比べる)
+- 必ず `cargo run --release` / `cargo build --release` (デバッグビルドはとても遅い)。自分の機械だけで動かすなら、CPU の命令 (AVX2 など) を使わせると少し速くなることがある: PowerShell で `$env:RUSTFLAGS="-C target-cpu=native"; cargo build --release` (既定は SSE2 までの汎用の x86-64。作った exe は別の CPU では動かないことがある。効果は `bench` で比べる)
 - ツールチェーンは stable (`rust-toolchain.toml`)。nightly の rustc では AntiWebUI の `.gap(8.0)` などの書き方で `float_literal_f32_fallback` の警告が出るので、`src/ui.rs` の先頭で allow している (将来の nightly でエラーになる予定の lint)
 
 ## 依存の選定

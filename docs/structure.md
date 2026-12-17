@@ -151,10 +151,9 @@ TA / TB = 主題 A / B, O = outro。数字は小節数):
 
 - `cargo test --release` 全件成功、`cargo clippy --all-targets` 警告 0、`cargo fmt --check`、`cargo check --target x86_64-pc-windows-msvc`
 - 描画 (`form_render`、5 ジャンル × seed 1〜3): NaN 0、RMS -16.1〜-14.1 dBFS。`render_all` (5 ジャンル × 5 シード) も NaN 0・RMS 範囲内。
-  描画時間: 検証中は他の作業で負荷が高く (load average 25〜90)、`render_all` の 1/15 の検査は EDM seed 2 (2:41 を 12.0 秒、1/13.4) で落ちた。
-  そこで以前の版 (25585fb) と今回の版を同じシード (5 ジャンル × 2) で交互に描画し、CPU 時間 (user) の合計と曲の長さの合計の比を比べた:
-  1 回目 以前 1/21.4・今回 1/20.6、2 回目 以前 1/17.8・今回 1/18.0 で、1 秒あたりの負荷は同等 (曲ごとの比は負荷で 1/11〜1/27 にばらつく)。
-  負荷の無い状態での `render_all` は未確認
+  描画時間: 検証中は他の作業で負荷が高く、`render_all` の描画時間の検査 (曲の長さの 1/15 以内) が EDM seed 2 で落ちた。
+  そこで以前の版 (25585fb) と今回の版を同じシード (5 ジャンル × 2) で交互に描画し、CPU 時間 (user) の合計と曲の長さの合計の比を比べ、
+  1 秒あたりの負荷は同等だった。負荷の無い状態での `render_all` は未確認
 - `play --device null --stop-after 12` を seed 11・23 で 2 回: どちらもトランジション 12 回 (cut・long_mix・filter_sweep・echo_out・reverb_out・scratch・roll)、次の曲待ち 0、underrun 0、xrun 0
 - `mix --transition all` 3 組 (house → trance `--after`、EDM → ユーロビート `--after`、チップ → EDM `--after`。B はイントロ 8 / 16 小節の両方):
   拍ずれ最大 0.00 ms (ロングミックスは 64〜66 拍、フィルタスイープは 32 拍を比較)。ロングミックスの開始は A の 73 / 65 / 137 小節目

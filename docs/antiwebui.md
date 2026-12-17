@@ -1,6 +1,6 @@
 # AntiWebUI (anti-webui 0.1.0) 技術検証メモ
 
-検証日: 2026-12-10 / macOS (Apple M4、120Hz 表示) / rustc 1.102.0-nightly (2026-11-18)
+検証日: 2026-12-10 / macOS / rustc 1.102.0-nightly (2026-11-18)
 対象: https://github.com/bea4dev/AntiWebUI @ `92f70e2` (2026-12-08 時点の HEAD)
 
 追記 (2026-12-17): 本体の固定は `a4a7121` (2026-12-12 の HEAD) に上げた。間の 7 コミットは不具合の直し (トレイ・通知の落ち、閉じかけの窓に届くイベント、
@@ -26,10 +26,10 @@
 
 ## 結論 (先に)
 
-- macOS ではそのまま使える。ビルドは約 40 秒 (release、クリーン)、起動・描画・別スレッドからの 30Hz 更新まで動いた **[確認]**。
+- macOS ではそのまま使える。ビルド・起動・描画・別スレッドからの 30Hz 更新まで動いた **[確認]**。
 - 欲しいウィジェットは (ファイルダイアログ以外) 全部ある。ファイルダイアログは `rfd` と一緒にビルドできた (実際に開くのは未確認)。
 - 別スレッド -> UI は `ui_channel` / `shared_signal` という公式の手段がある。ポーリングは不要 **[確認]**。
-- 再描画は変更があった時だけ。アイドルの CPU は約 0.8% **[確認]**。ただし 30fps で描き直すと UI スレッドの CPU が 1 フレーム約 3ms かかり、プロセス全体で 1 コアの 12〜20% になる **[確認]**。配信と同時に使うなら、表示の更新頻度を下げる (15〜20Hz) か、可視化をまとめて 1 つの `gpu_canvas` にするなどの調整が要りそう。
+- 再描画は変更があった時だけで、アイドルではほとんど CPU を使わない **[確認]**。ただし 30fps で描き直すと、1 フレームごとの固定費でプロセス全体の CPU がはっきり増える **[確認]**。配信と同時に使うなら、表示の更新頻度を下げる (15〜20Hz) か、可視化をまとめて 1 つの `gpu_canvas` にするなどの調整が要りそう。
 - Windows は `cargo check` (クロス) が通るところまで。**wgpu フォークの `[patch.crates-io]` が必須** **[確認]**。実機では動かしていない。
 - 公開から約 5 週間 (2026-11-02 作成) の 0.1.0 で、crates.io 未公開。API は今後も変わる前提で考えたほうがよい。
 
@@ -42,7 +42,7 @@
   - **Windows: 必須**。無いと `anti-webui-wgpu` が `wgpu::Dx12AdapterFilter` / `Dx12BackendOptions::adapter_filter` (フォークにしか無い、`#[cfg(windows)]` の所) で 6 エラー (`cargo check --target x86_64-pc-windows-msvc` で確認) **[確認]**。patch を入れると check は通る **[確認]**。
   - 両 OS を同じ Cargo.lock で揃えるため、最初から patch を書くのを勧める。
 - 本体の Cargo.lock は利用側に効かないので、フォークは `rev` で固定する (本体の lock の commit は `ff143aeeb126dce521b87f47547565c4b6a6da1e`)。
-- ビルド時間 (M4、10 コア、クリーン、release): 本体の例 2 本 46 秒、利用側 (git 依存、最小 feature) 37 秒、rfd 追加後の差分 24 秒 **[確認]**。ロックされたクレートは約 210 個、release バイナリは 16 MB (rfd 無し) **[確認]**。
+- ロックされたクレートは約 210 個、release バイナリは 16 MB (rfd 無し) **[確認]**。
 - 開発時のリンク短縮用に Bevy 方式の `dynamic_linking` feature がある **[未確認]** (試していない)。
 
 ### Cargo.toml (実際にビルドが通ったもの)
@@ -104,7 +104,7 @@ wgpu-types = { git = "https://github.com/bea4dev/wgpu", rev = "ff143aeeb126dce52
 3. **`gpu_canvas::<T: GpuPaint>(props)`** (wgpu で直接描く。WebGPU の `<canvas>` に当たる) **[確認: 本体の例 `gpu_canvas` が macOS で起動]**。props が前回と等しければ描き直さない。大量の点やスペクトログラム (テクスチャ更新) はこれが本命 **[推測]**。wgpu の型は必ず `anti_webui::gpu::wgpu` を使う (crates.io の wgpu とは型が別)。自分のサンプルでは使っていない。
 - 画像: `img` / `image_view` もある (docs/22)。毎フレームのピクセル更新は gpu_canvas で `queue.write_texture` が素直 **[推測]**。
 
-負荷の切り分け (下の 5.) では、30fps の CPU はほとんどフレームごとの固定費 (UI 1.0ms + 記録 1.0ms + submit 0.7ms) で、波形やスペクトラムを止めても変わらなかった。なので描き方より「何回描くか」が効く **[確認]**。
+負荷の切り分け (下の 5.) では、30fps の CPU はほとんどフレームごとの固定費 (UI・記録・submit) で、波形やスペクトラムを止めても変わらなかった。なので描き方より「何回描くか」が効く **[確認]**。
 
 ## 4. 別スレッドからの状態更新
 
@@ -115,26 +115,21 @@ wgpu-types = { git = "https://github.com/bea4dev/wgpu", rev = "ff143aeeb126dce52
 - タイマー: `set_timeout(Duration, FnOnce)` (オーナーと一緒に取り消される)。`set_interval` は無いので、コールバックの中で張り直す。
 - アニメーションフレーム: `request_frame(|now: Instant| ...)` (次のフレームの前に 1 回。続けるなら中で再度呼ぶ = ディスプレイの周期で回る)。
 - UI -> エンジンは普通に `std::sync::mpsc::Sender` をクロージャに捕まえて送ればよい **[確認]**。
-- サンプルでは 30Hz で送って UI 側の受信は 27〜28 回/秒 (エンジン側の `sleep(33ms)` + 処理時間のため) **[確認]**。
+- サンプルでは 30Hz で送ると UI 側の受信は 30 回/秒を少し下回る (エンジン側の `sleep(33ms)` に処理時間が足されるため) **[確認]**。
 
 ## 5. アイドル時と負荷
 
 - 再描画は**変更があったときだけ**。描くものが無ければ `CADisplayLink` を止め、CPU を使わない。部分描画 (`IOSurface` の buffer age で変わった矩形だけ) もしている **[確認: ログで "frame unchanged" / "damage N rect(s) x%"]**。
-- **fps の上限を決める設定は無い**。描く頻度 = signal を変える頻度なので、上限はエンジン側の送信頻度 (か UI 側の間引き) で決める。`request_frame` で毎フレーム回すと表示の周期 (この機械では 120Hz) で回るので、使わないこと。
+- **fps の上限を決める設定は無い**。描く頻度 = signal を変える頻度なので、上限はエンジン側の送信頻度 (か UI 側の間引き) で決める。`request_frame` で毎フレーム回すと表示の周期で回るので、使わないこと。
 - 窓が隠れている間 (`occlusionState`) は描かない、と docs/38 にある **[未確認]**。
 
-計測 (Apple M4、960x640 の窓、scale 1.0、release、10 秒の CPU 時間から計算。ばらつきは ±3% くらい) **[確認]**:
+CPU 時間で比べた傾向 (960x640 の窓、scale 1.0、release) **[確認]**:
 
-| 状態 | CPU (1 コアに対する %) |
-|---|---|
-| アイドル (2Hz で 1 行のラベルだけ更新) | 0.8% |
-| 30Hz でメッセージは届くが何も変えない (signal を set しない) | 1.7% |
-| 30Hz でメーターだけ更新 | 12.4% |
-| 30Hz でメーター+スペクトラム+波形 (テキストは止める) | 12.5% |
-| 30Hz ですべて更新 (テキスト、進行バー、可視化) | 17〜21% |
-| 同上、wgpu の Surface (`ANTIWEBUI_PRESENT=surface`) | 12.5% (1 回だけ。差は誤差の範囲かもしれない) |
+- アイドル (2Hz で 1 行のラベルだけ更新) と、30Hz でメッセージは届くが何も変えない (signal を set しない) ときは、ごく小さい。
+- 30Hz で何かを更新すると、描くたびの固定費で大きく増える。メーターだけでも、メーター + スペクトラム + 波形でもほぼ同じ。
+- テキストと進行バーまで更新すると、もう少し増える。wgpu の Surface (`ANTIWEBUI_PRESENT=surface`) でも傾向は同じ。
 
-`ANTIWEBUI_FRAME_STATS=-` の集計 (30Hz ですべて更新、235 フレーム): 1 フレームの CPU は p50 で 2.96ms (ui 0.96 / record 1.03 / submit 0.68)。GPU 時間は取れなかった ("without a GPU time")。
+1 フレームの CPU の内訳 (ui / record / submit) は `ANTIWEBUI_FRAME_STATS=-` で出る。GPU 時間は取れなかった ("without a GPU time")。
 - GPU 負荷・消費電力は測っていない **[未確認]** (`powermetrics` は sudo が要るので使わなかった)。
 - 配信と同時に使うなら: 表示の更新を 15〜20Hz にする、テキストは値が変わったときだけ `set` する (signal は同じ値でも通知する。`memo` は `PartialEq` で止める)、進行バーは自作する、で下げられそう **[推測]**。
 
@@ -158,7 +153,7 @@ wgpu-types = { git = "https://github.com/bea4dev/wgpu", rev = "ff143aeeb126dce52
 ## ハマりどころ
 
 1. **`[patch.crates-io]` を後から足すと黙って無視される**: Cargo.lock が既に crates.io の wgpu 30.0.2 を持っていると、フォーク (30.0.1) より新しいので "patch ... was not used in the crate graph" の警告だけで無視される。`cargo update -p wgpu` (かロックの削除) で切り替わる **[確認]**。最初から書いておけばこの問題は起きない。
-2. **`progress_bar` は幅に 200ms の `transition` が付いている**ので、30Hz で値を変えると毎回アニメーションが走る。描くフレームが約 2 倍 (29 -> 58 回/秒) になり、さらに見た目が変わらないフレームが約 100 回/秒回る **[確認]**。リアルタイムの再生位置には、トランジションの無い自作の div バーを使う (サンプルの `SPIKE_PLAIN_PROGRESS`)。
+2. **`progress_bar` は幅に 200ms の `transition` が付いている**ので、30Hz で値を変えると毎回アニメーションが走る。描くフレームがアニメーションの分だけ増え、さらに見た目が変わらないフレームも回り続ける **[確認]**。リアルタイムの再生位置には、トランジションの無い自作の div バーを使う (サンプルの `SPIKE_PLAIN_PROGRESS`)。
 3. **`.gap(10.0)` などの float リテラルで `float_literal_f32_fallback` の警告** (nightly、将来エラーになる予定の future-incompat)。引数が `f32` に決まらないため。本体の例も同じ警告を 200 以上出す。`10.0_f32` と書くか、当面は `#![allow(float_literal_f32_fallback)]`。将来の nightly で本体側がビルドできなくなる可能性がある **[推測]**。
 4. **flex の行の中の `select` が縦に伸びる** (`align-items` の既定が stretch)。親に `.items_start()` を付ける **[確認]**。
 5. **`svg().view_box(...)` は既定で縦横比を保つ** (`preserveAspectRatio` meet と同じ) ので、箱と違う比の view_box だと中央に小さく出る。view_box を箱と同じ大きさにして座標を自分で変換するのが簡単 **[確認]**。

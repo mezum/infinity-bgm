@@ -82,7 +82,7 @@ README から移した説明。入口は [README](../README.md)。
 
 再生した譜面は全て `日時(UTC)-連番_タイトル.yaml` で保存する。既定の保存先は起動時のカレントディレクトリの `scores` (無ければ作る。GUI も同じ)。カレントディレクトリが取れなければ警告を出して OS 標準の場所 (下記) に保存する。書き込めないときは再生は止めず、曲ごとにエラー (`譜面の保存: ...`) を出して保存だけ飛ばす。以前の版は既定で macOS が `~/Library/Application Support/infinity-bgm/scores`、Windows が `%APPDATA%\infinity-bgm\scores`、その他は `$XDG_DATA_HOME` (無ければ `~/.local/share`) の下の `infinity-bgm/scores` に保存していた (移行はしないので、残っている譜面は必要なら手で移す)。
 
-長時間の安定性は `--device null --stop-after 40` で確かめられる (数十回のトランジションが十数秒で終わる。`ps -o rss= -p <pid>` などでメモリが増え続けないことを見る)。DJ 処理だけの試験は `cargo test --release -- --ignored soak` (60 回繋いで NaN・クリップ・待ちが無いことを確認)。
+長時間の安定性は `--device null --stop-after 40` で確かめられる (実時間より速く数十回のトランジションを回す。`ps -o rss= -p <pid>` などでメモリが増え続けないことを見る)。DJ 処理だけの試験は `cargo test --release -- --ignored soak` (60 回繋いで NaN・クリップ・待ちが無いことを確認)。
 
 ## mix: 2 曲を繋いで WAV に書き出す (検証用)
 

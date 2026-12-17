@@ -39,7 +39,7 @@ cargo xtask plugins        # 最初に 1 回: 組み込みの音源・エフェ�
 cargo run --release        # GUI を起動
 ```
 
-**必ず `--release` でビルドする**。デバッグビルドは描画が数十倍遅く、1 曲に数分かかる (起動すると警告が出る)。
+**必ず `--release` でビルドする**。デバッグビルドは描画がとても遅い (起動すると警告が出る)。
 
 リポジトリ直下で起動すると `plugins/` はカレントディレクトリから読む。別の場所から `target/release/infinity-bgm` を起動するときは、
 先に `cargo xtask plugins` を流しておく。配る形 (実行ファイル + 横の `plugins/`) は `cargo xtask dist` で `target/dist/` に作れる。
