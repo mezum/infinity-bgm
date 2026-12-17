@@ -947,7 +947,7 @@ fn instrument_report() {
 }
 
 /// 音源の呼び名 (プリセット、無ければ波形。ドラムは種類 / キット)
-fn inst_key(i: &crate::score::Instrument) -> String {
+pub(super) fn inst_key(i: &crate::score::Instrument) -> String {
     match i {
         crate::score::Instrument::Synth(p) => p
             .preset
