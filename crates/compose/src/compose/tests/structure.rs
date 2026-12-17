@@ -300,8 +300,10 @@ fn forms_variety_and_length() {
             assert_eq!(intros.len(), 3, "{g:?}: イントロの長さ {intros:?}");
         }
     }
-    // Plain・Gap・Fake・Strip (本物のドロップのハーフタイム `HalfTime` は廃止。docs/structure.md 3.10)
-    assert_eq!(vars.len(), 4, "変奏の種類 {}", vars.len());
+    // Plain・Gap・Fake・Strip (本物のドロップのハーフタイム `HalfTime` は廃止。docs/structure.md 3.10)。Fake はフェイクドロップを
+    // 宣言するジャンルがあるときだけ (`fake_declared`)
+    let want = 3 + fake_declared(&heavy_genres()) as usize;
+    assert_eq!(vars.len(), want, "変奏の種類 {}", vars.len());
     let (lo, hi) = durs
         .iter()
         .fold((f64::MAX, 0f64), |(a, b), &d| (a.min(d), b.max(d)));
@@ -866,7 +868,7 @@ fn gaps_and_half_time_are_short() {
     // 全ジャンルを合わせた数の判定は、IBGM_GENRES で絞ったときは飛ばす
     if all_heavy() {
         assert!(
-            gaps > 0 && halves > 0,
+            gaps > 0 && (halves > 0 || !fake_declared(&heavy_genres())),
             "ギャップ {gaps}、ハーフタイム {halves}"
         );
     }

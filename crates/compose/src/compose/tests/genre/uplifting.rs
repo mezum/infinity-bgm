@@ -415,12 +415,33 @@ fn uplifting_source() {
         println!("{g:?}: {m:.2?} 旋法 {scales:?}");
         sums.push(m);
     }
-    let (up, uk, eb, th) = (sums[0], sums[1], sums[2], sums[3]);
+    let (up, th) = (sums[0], sums[3]);
+    // 近いジャンルのうち、雛形の宣言で最初のブレイクより前にドロップの行がある型が重みの半分以上のもの (雛形の無いジャンルは
+    // 含める)。uk-hardcore の型 1 (8 割) はイントロ → ヴァース → ブレイクダウンで初めて主題を出す (docs/genres/uk-hardcore.md 14 章)
+    let early = |g: Genre| {
+        let d = g.def();
+        let total: f64 = d.form_templates.iter().map(|t| t.weight).sum();
+        let w: f64 = d
+            .form_templates
+            .iter()
+            .filter(|t| {
+                let b = t.secs.iter().position(|x| x.part == Part::Break);
+                let d = t.secs.iter().position(|x| x.part == Part::Drop);
+                d.is_some_and(|d| b.is_none_or(|b| d < b))
+            })
+            .map(|t| t.weight)
+            .sum();
+        d.form_templates.is_empty() || w * 2.0 >= total
+    };
+    let near_pre = (1..gs.len())
+        .filter(|&i| early(gs[i]))
+        .map(|i| sums[i].lead_pre)
+        .fold(f64::INFINITY, f64::min);
     let checks = [
         // 主題はブレイクダウンで初めて出る (前のドロップは和音・アルペジオ・ベース)。近いジャンルはブレイクの前から鳴る
         (
             "ブレイクの前の主題",
-            up.lead_pre <= 0.01 && uk.lead_pre.min(eb.lead_pre).min(th.lead_pre) >= 0.15,
+            up.lead_pre <= 0.01 && near_pre >= 0.15,
         ),
         // ブレイク明けの最後のドロップは主題が全小節
         ("最後のドロップの主題", up.lead_last >= 0.95),
