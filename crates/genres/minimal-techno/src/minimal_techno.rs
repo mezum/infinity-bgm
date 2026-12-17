@@ -20,7 +20,7 @@ use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument, Placement, Pos, Score};
+use crate::score::{Draft, Follow, Instrument, Placement, Pos};
 use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 
 pub const DEF: GenreDef = GenreDef {
@@ -946,7 +946,7 @@ const KICK_VAR2_GAIN: f32 = 1.1;
 /// キットの変種 2 のキックを 0.8 dB 上げる (`Hooks::finish`)。8 分以内で切れる短いキックをさらに短くするので、標準・変種 1 より
 /// ソロの RMS が 0.8 dB 小さく、変種 2 の曲は曲全体の RMS が平均で 0.5 dB 小さかった (seed 1〜12・101〜130 の小さい 3 曲が
 /// どれも変種 2。docs/genres/minimal-techno.md 9.6)。音量のオートメーション (ビルド明けの立ち上がり) も同じ倍率に
-fn finish(s: &mut Score, _: &Plan) {
+fn finish(s: &mut Draft, _: &Plan) {
     let Some(t) = s.tracks.iter_mut().find(|t| t.name == "kick") else {
         return;
     };

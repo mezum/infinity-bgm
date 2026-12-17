@@ -509,7 +509,7 @@ const FORMS: &[FormTemplate] = &[
 const PAD_WIDTH: [(&str, f32); 2] = [("pad", 1.1), ("pad2", 1.5)];
 
 /// パッドの幅を戻す (`Hooks::finish`)
-fn finish(s: &mut crate::score::Score, _: &Plan) {
+fn finish(s: &mut crate::score::Draft, _: &Plan) {
     for (name, w) in PAD_WIDTH {
         let fx = s
             .tracks

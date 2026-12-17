@@ -15,6 +15,9 @@ use std::fmt;
 // 曲全体
 // ---------------------------------------------------------------------------
 
+/// 作曲のまとまり (docs/node_graph.md 9 章の段 2 で、配線に下ろす前の別の型にする。それまでは譜面と同じ)
+pub type Draft = Score;
+
 /// 1 曲分の譜面。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

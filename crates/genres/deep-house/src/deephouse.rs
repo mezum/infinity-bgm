@@ -702,7 +702,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
 }
 
 /// ベースの種類で変わる曲の大きさを揃える (`Hooks::finish`)
-fn finish(s: &mut crate::score::Score, p: &Plan) {
+fn finish(s: &mut crate::score::Draft, p: &Plan) {
     s.master.volume *= master_trim(p);
 }
 
