@@ -135,10 +135,10 @@ fn break_build_kick_fade() {
             seeds.len(),
             100.0 * songs as f64 / seeds.len() as f64
         );
-        // グルーヴ型はビルドを使わず、歌もの型のビルド相当は B メロ ("B melo")。構成の雛形のジャンルは、宣言にブレイクの次のビルドが
-        // ある時だけ (trap の表はブレイク明けのビルドが無い。docs/form_per_genre.md 8 章)
+        // グルーヴ型はビルドを使わず、歌もの型のビルド相当は B メロ ("B melo")。雛形のジャンルは、宣言にブレイク → ビルドの
+        // 並びがあるときだけ (psytrance はブレイクの後が直接ドロップ。docs/genres/psytrance.md 4 章)
         let d = g.def();
-        let declared = if d.form_templates.is_empty() {
+        let expect = if d.form_templates.is_empty() {
             matches!(
                 d.form.shape,
                 form::Shape::DropBreak | form::Shape::Progressive
@@ -147,10 +147,10 @@ fn break_build_kick_fade() {
             d.form_templates.iter().any(|t| {
                 t.secs
                     .windows(2)
-                    .any(|w| w[0].part == Part::Break && w[1].part == Part::Build)
+                    .any(|w| w[0].part == Break && w[1].part == Build)
             })
         };
-        if d.family == Family::Dance && declared && builds == 0 {
+        if d.family == Family::Dance && expect && builds == 0 {
             bad.push(format!("{g:?}: ブレイク明けのビルドが無い"));
         }
         samples.extend(

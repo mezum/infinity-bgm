@@ -30,14 +30,7 @@ fn stereo_width_and_mono() {
             }
         }
         // 改善前 (パンが控えめ) は dance 系 -12.4〜-7.0 dB、チップチューン -26 dB
-        // サイケデリックトランスは構成の雛形 (docs/genres/psytrance.md 4 章) で、キックと転がるベース (中央) が主のヴァース・イントロが
-        // 曲の半分近くになり、広いパッドだけのブレイクが 8 小節に減った (セクションの中身は同じ。ヴァース系の S/M が -7〜-9 → -10〜-14 dB、
-        // ドロップは変わらない)。仮に -14 (ヴァースに広がる効果音の層を足すかは質問中)
-        let min_sm = match g {
-            Genre::Chiptune => -24.0,
-            Genre::Psytrance => -14.0,
-            _ => -10.5,
-        };
+        let min_sm = if g == Genre::Chiptune { -24.0 } else { -10.5 };
         println!(
             "{id}: S/M {:.2} dB、モノラル化 {:.2} dB",
             x.sm_db, x.mono_db

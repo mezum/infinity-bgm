@@ -37,6 +37,11 @@ fn melody_quality() {
             let s = generate(g, seed, &Options::default());
             let m = analyze(&s);
             let id = format!("{g:?} seed {seed}: {m}");
+            // 雛形から作った曲で、選ばれた雛形にビルドの行が無い
+            let no_build = {
+                let p = plan_for(g.def(), seed, &Options::default());
+                p.secs.iter().any(|x| x.tpl.is_some()) && p.secs.iter().all(|x| x.part != Build)
+            };
             let iv = m.intervals;
             // 1 曲ごとの外れ値の検査は `SEEDS` の 5 曲 (追加の 15 曲は平均だけ)
             let each = SEEDS.contains(&seed);
@@ -152,7 +157,8 @@ fn melody_quality() {
                     "跳躍後の反行率",
                     g == Genre::PeakTime || m.leap_recovery >= 0.5,
                 ),
-                ("音価の種類", m.dur_kinds >= 5),
+                // 雛形にビルドの無い曲 (psytrance の型 2。docs/genres/psytrance.md 4.4) はビルドのロングトーンが無いので 2 種から
+                ("音価の種類", m.dur_kinds >= if no_build { 2 } else { 5 }),
                 ("最頻リズムの割合", m.top_rhythm_share <= rhythm_hi),
                 // フック寄りのジャンルは 1〜2 小節のリズムとそのリズムフェイクで組むので 4 種から
                 (
