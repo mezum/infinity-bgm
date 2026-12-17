@@ -305,8 +305,122 @@ pub const DEF: GenreDef = GenreDef {
         ..super::BackingDef::DEFAULT
     }),
     peak_tension: 0.5,
+    // 構成の雛形 (docs/genres/eurobeat.md 5 章)
+    form_templates: FORMS,
+    // セットアップの後半に薄いパッド (ユーザーの決定 1。表の注では、曲の頭の 8 小節をドラムだけにするのはかなり不自然とある)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: false,
+    },
     ..GenreDef::DEFAULT
 };
+
+use super::{Arc, Part};
+use crate::compose::form::{FormSec, FormTemplate, Trick};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 4 回目「5. Eurobeat」の表のとおり。型 1 約 95 % だけなので 100 % に)。16 小節のリフ・A メロ・
+/// B メロは 8 + 8 (旋律の素材が 8 小節。以前の文法もリフ・A メロを 8 小節ずつ続けた)、32 小節のサビは 16 + 16。
+/// 中身は以前の実装のまま (リフ = シンセリフのトラック、サビの厚いリード、キメ、ベースの型)。B メロ → サビの無音は以前の
+/// `FormDef::gap` (0.25。最後のサビの前はキメ)、最後のサビの後のリフは以前の文法どおり引き算 (`Trick::Strip`。最後のサビを最も厚く)
+const FORMS: &[FormTemplate] = &[FormTemplate {
+    weight: 1.0,
+    arc: Arc::Two,
+    secs: &[
+        FormSec {
+            part: Part::Intro,
+            name: "イントロ (ギター / FX)",
+            bars: &[(8, 0.6), (16, 0.4)],
+            energy: (3, 4),
+            ..S
+        },
+        FormSec {
+            part: Part::Riff,
+            name: "サブリフ (シンセ・リフ)",
+            bars: &[(16, 0.8), (8, 0.2)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::AMelo,
+            name: "A メロ",
+            bars: &[(16, 0.8), (8, 0.2)],
+            energy: (3, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::BMelo,
+            name: "B メロ",
+            bars: &[(8, 0.7), (16, 0.3)],
+            energy: (4, 4),
+            gap: 0.25,
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "サビ",
+            bars: &[(16, 0.7), (32, 0.3)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Riff,
+            name: "リフ (再演)",
+            bars: &[(16, 0.8), (8, 0.2)],
+            energy: (5, 5),
+            ..S
+        },
+        // 2 番 (表は 3 行で 32〜48 小節): A メロ 2・B メロ 2 は 1 番の行と同じ割合 (憶測)、サビ 2 は 16
+        FormSec {
+            part: Part::AMelo,
+            name: "A メロ 2",
+            bars: &[(16, 0.8), (8, 0.2)],
+            energy: (3, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::BMelo,
+            name: "B メロ 2",
+            bars: &[(8, 0.7), (16, 0.3)],
+            energy: (4, 4),
+            gap: 0.25,
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "サビ 2",
+            bars: &[(16, 1.0)],
+            energy: (5, 5),
+            ..S
+        },
+        // 「サビ (ラスト) → リフ」32 小節 = 16 + 16
+        FormSec {
+            part: Part::Drop,
+            name: "サビ (ラスト)",
+            bars: &[(16, 1.0)],
+            energy: (5, 5),
+            ..S
+        },
+        FormSec {
+            part: Part::Riff,
+            name: "リフ (ラスト)",
+            bars: &[(16, 1.0)],
+            energy: (4, 5),
+            tricks: &[Trick::Strip],
+            ..S
+        },
+        FormSec {
+            part: Part::Outro,
+            name: "アウトロ (カットアウト)",
+            // 表の 4 小節 (カットアウト) は 8 に寄せた: アウトロは次の曲と重ねる範囲で 8 小節のフレーズの決まり
+            // (docs/form_per_genre.md 9 章。4 小節のセクションはアウトロの 20 小節より前だけ)
+            bars: &[(8, 1.0)],
+            energy: (1, 4),
+            ..S
+        },
+    ],
+}];
 
 /// 音色の型 (`SoundDef::classic`)
 const CLASSIC: ClassicSound = ClassicSound {

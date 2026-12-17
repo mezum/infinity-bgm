@@ -278,10 +278,10 @@ fn modulation_at_section_head_with_herald() {
                 {
                     bad.push(format!("{id}: ダブルドロップの 2 つ目"));
                 }
-                if lift
-                    && g == Genre::Chiptune
-                    && p.secs.iter().rposition(|x| x.part == ThemeA) != Some(i)
-                {
+                // (雛形の 1 行を分けたセクション (32 小節の主題 A は 16 + 16) は行の頭)
+                let last_a = p.secs.iter().rfind(|x| x.part == ThemeA);
+                let head = last_a.map(|x| form::row_span(&p, x).map_or(x.at, |r| r.0));
+                if lift && g == Genre::Chiptune && head != Some(m) {
                     bad.push(format!("{id}: 最後の主題 A ではない"));
                 }
                 let kime = p.kime == Some(m - 1);
@@ -478,8 +478,32 @@ fn modulation_kinds_and_rates() {
         println!("{g} {k} {off:+}: {c} 曲 (例 {ex})");
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
-    for g in ["PianoHouse", "Uplifting", "Bigroom", "Eurobeat", "Chiptune"] {
-        let r = rates[g];
+    for g in [
+        Genre::PianoHouse,
+        Genre::Uplifting,
+        Genre::Bigroom,
+        Genre::Eurobeat,
+        Genre::Chiptune,
+    ] {
+        // 一時転調の置き場 (ダンス系はブレイク、ユーロビートは C メロ・落ちサビ、チップチューンは主題 B) の行を宣言しない
+        // 雛形のジャンルは見ない (eurobeat の構成の表には C メロ・落ちサビが無い。docs/genres/eurobeat.md 5 章)
+        let d = g.def();
+        let spot = |x: Part| match d.family {
+            Family::Euro => matches!(x, Bridge | Quiet),
+            Family::Chip => x == ThemeB,
+            Family::Dance => x == Break,
+        };
+        if !d.form_templates.is_empty()
+            && !d
+                .form_templates
+                .iter()
+                .flat_map(|t| t.secs)
+                .any(|x| spot(x.part))
+        {
+            continue;
+        }
+        let g = format!("{g:?}");
+        let r = rates[g.as_str()];
         let rate = r[2] as f64 / r[0] as f64;
         assert!((0.05..=0.4).contains(&rate), "{g}: 一時転調 {rate:.2}");
     }
@@ -958,12 +982,14 @@ fn inversions_smooth_the_bass() {
     // 4 度超の跳躍の割合の上限 (bass_range_report、100 シード。分数コードを入れる前 (3ca423f) は 0.26 / 0.32 / 0.26 / 0.38 / 0.32、
     // ルート位置を直前に寄せた後の実測は 0.112 / 0.111 / 0.103 / 0.106 / 0.114)。ユーロビートはサビの進行に 5 度圏の連鎖
     // (VI–VII–III–VI) と問いの終わりの押し出し (4 度上行で答えへ入る和音。docs/harmony.md 14 章) を足して 4 度上行が増え、
-    // 音域の帯で 5 度下行になる分が増えた (進行の候補で 0.122、押し出しも足して 0.130) ので 0.135
+    // 音域の帯で 5 度下行になる分が増えた (進行の候補で 0.122、押し出しも足して 0.130) ので 0.135。構成の雛形
+    // (docs/genres/eurobeat.md 5 章) で C メロ・落ちサビ (別の進行) が無くなり、サビ・リフ (5 度圏の連鎖) の小節が増えて
+    // 0.141 になったので 0.145
     let before = |g: Genre| match g {
         Genre::PianoHouse => 0.13,
         Genre::Uplifting => 0.13,
         Genre::Bigroom => 0.12,
-        Genre::Eurobeat => 0.135,
+        Genre::Eurobeat => 0.145,
         _ => 0.13,
     };
     for (g, songs) in bass_songs(100) {

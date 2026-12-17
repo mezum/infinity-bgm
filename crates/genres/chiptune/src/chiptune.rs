@@ -111,7 +111,9 @@ pub const DEF: GenreDef = GenreDef {
             only: &[],
             skip: &[],
         }),
-        hook_colors: 0.6,
+        // 0.6 → 0.5: 構成の雛形 (表の 96〜144 小節) で曲が 2 割短くなり、曲ごとの彩りの数 (主題 A の繰り返し・アウトロの
+        // マリオ終止) が同じまま 8 小節あたりの密度が共通の上限 (0.9) を超えた (0.89 → 0.95。docs/genres/chiptune.md 12 章)
+        hook_colors: 0.5,
         // 最後の主題 A (再現) の頭で必ず上げる
         lift: Lift::Last,
         lift_semis: &[2, 2, 1],
@@ -119,7 +121,9 @@ pub const DEF: GenreDef = GenreDef {
         away: 0.25,
         diatonic: false,
         iv_over_v: true,
-        build_no_dim: false,
+        // とても明るい (リディア) の 16 小節のブリッジで、明るさの設定が IV → iv を IV に戻した和音 (リディアでは減三和音) が
+        // 6 小節続いた (構成の雛形でブリッジの 16 小節が増えて出た。docs/genres/chiptune.md 12 章)
+        build_no_dim: true,
         sus_seven: false,
     },
     progs: ProgDef {
@@ -268,8 +272,147 @@ pub const DEF: GenreDef = GenreDef {
         ],
         ..super::BackingDef::DEFAULT
     }),
+    // 構成の雛形 (docs/genres/chiptune.md 12 章)
+    form_templates: FORMS,
+    // セットアップの後半に矩形波のアルペジオ (ユーザーの決定 1。表の注では、曲の頭の 8 小節をドラムだけにするのはかなり不自然とある)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: false,
+    },
     ..GenreDef::DEFAULT
 };
+
+use super::{Arc, Part};
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 5 回目「5. Chiptune」の表のとおり)。チップチューンの Part (主題 A・主題 B・ブリッジ) で書く:
+/// 2 回目以降の主題が山 (1 オクターブ上・16 分のハット・アルペジオ・クラッシュ。以前の実装)。32 小節の主題は 16 + 16。
+/// 最後の主題 A の頭で上げる転調は以前のまま (`Lift::Last`)。最後の主題 A の前の無音は以前の `FormDef::gap` (0.12)
+const FORMS: &[FormTemplate] = &[
+    // 型 1: ゲーム BGM ループ型 (約 75 %)
+    FormTemplate {
+        weight: 0.75,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "ショート・イントロ",
+                bars: &[(4, 0.6), (8, 0.4)],
+                energy: (3, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::ThemeA,
+                name: "主題 A (メイン・メロディ)",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (4, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::ThemeB,
+                name: "主題 B (展開・対比)",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (4, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Bridge,
+                name: "ブリッジ (上昇)",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (3, 4),
+                gap: 0.12,
+                ..S
+            },
+            FormSec {
+                part: Part::ThemeA,
+                name: "主題 A (2 周目・強化)",
+                bars: &[(16, 0.8), (32, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::ThemeB,
+                name: "主題 B (2 周目)",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (4, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "ループ終了",
+                // 表の 4 小節 (カットアウト) は 8 に寄せた: アウトロは次の曲と重ねる範囲で 8 小節のフレーズの決まり
+                // (docs/form_per_genre.md 9 章。4 小節のセクションはアウトロの 20 小節より前だけ)
+                bars: &[(8, 1.0)],
+                energy: (3, 3),
+                ..S
+            },
+        ],
+    },
+    // 型 2: チップチューン・ロック / EDM 型 (約 25 %)。A メロ = 主題 B (表どおりアルペジオを抜く)、B メロ = ブリッジ (上がる進行と
+    // スネアのフィル)、サビ = 主題 A、ソロ / ブレイク = ドラムを抜いたブリッジ (アルペジオが前に出る)
+    FormTemplate {
+        weight: 0.25,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (3, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::ThemeB,
+                name: "A メロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                plays: Some(&[Kick, Bass, Hat, Clap, Lead, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Bridge,
+                name: "B メロ",
+                bars: &[(8, 0.8), (16, 0.2)],
+                energy: (4, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::ThemeA,
+                name: "サビ",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Bridge,
+                name: "ソロ / ブレイク",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (3, 4),
+                plays: Some(&[Bass, Arp, Lead, Fx]),
+                gap: 0.12,
+                ..S
+            },
+            FormSec {
+                part: Part::ThemeA,
+                name: "ラストサビ",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                // 表の 4 小節 (カットアウト) は 8 に寄せた: アウトロは次の曲と重ねる範囲で 8 小節のフレーズの決まり
+                // (docs/form_per_genre.md 9 章。4 小節のセクションはアウトロの 20 小節より前だけ)
+                bars: &[(8, 1.0)],
+                energy: (3, 3),
+                ..S
+            },
+        ],
+    },
+];
 
 /// 2A03 のパルスは 2 本 (docs/genres/chiptune.md 10 章): 1 本目は主旋律 (`lead`・`lead_alt`)、2 本目は小節ごとに
 /// エコー / ハモリ (`pulse2`) > アルペジオ (`arp`) > 主旋律に重ねたハモリ (`lead` の `harm*`) のどれか 1 つだけ。

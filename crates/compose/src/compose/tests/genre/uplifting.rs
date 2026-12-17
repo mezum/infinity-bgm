@@ -416,7 +416,7 @@ fn uplifting_source() {
         sums.push(m);
     }
     let (up, th) = (sums[0], sums[3]);
-    // 近いジャンルのうち、雛形の宣言で最初のブレイクより前にドロップの行がある型が重みの半分以上のもの (雛形の無いジャンルは
+    // 近いジャンルのうち、雛形の宣言でブレイクがあり、その前にドロップの行がある型が重みの半分以上のもの (雛形の無いジャンルは
     // 含める)。uk-hardcore の型 1 (8 割) はイントロ → ヴァース → ブレイクダウンで初めて主題を出す (docs/genres/uk-hardcore.md 14 章)
     let early = |g: Genre| {
         let d = g.def();
@@ -427,7 +427,8 @@ fn uplifting_source() {
             .filter(|t| {
                 let b = t.secs.iter().position(|x| x.part == Part::Break);
                 let d = t.secs.iter().position(|x| x.part == Part::Drop);
-                d.is_some_and(|d| b.is_none_or(|b| d < b))
+                // ブレイクの行の無い型 (eurobeat の表。ブレイクより前を数えられない) は数えない
+                d.is_some_and(|d| b.is_some_and(|b| d < b))
             })
             .map(|t| t.weight)
             .sum();
