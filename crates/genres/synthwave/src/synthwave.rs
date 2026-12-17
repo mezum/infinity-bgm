@@ -35,9 +35,9 @@ pub const DEF: GenreDef = GenreDef {
     ..SONG
 };
 
-/// 器楽型の曲の割合 (憶測。ユーザーの仕様 3 の本場の割合は器楽型 6・歌もの型 4 だが、いまの全曲歌もの型でも聞きやすいが、
-/// 器楽型をときどき混ぜると本場に近づく、とあるので、まず 4 割。docs/genres/synthwave.md 11.3)
-pub const INST_P: f64 = 0.4;
+/// 器楽型の曲の割合。雛形のジャンルでは引かない: 器楽型は雛形の型 1 (`Trick::Variant`) を選んだ曲 (重み 0.65。構成の回答の
+/// 「型 1: インスト・ドライビング型 約 65 %」。以前の 4 割を上書き。docs/genres/synthwave.md 14 章)
+pub const INST_P: f64 = 0.65;
 
 /// 器楽型 (ユーザーの仕様 3): リフとアルペジオの反復でパートを積み上げる漸進型の構成 (form.rs の `progressive`。テクノ・
 /// サイケデリックトランスと同じ)。ヴァースは A メロではなく、パッド・アルペジオ・ベースを積む区間 (旋律を置かない)。
@@ -363,8 +363,143 @@ const SONG: GenreDef = GenreDef {
     }),
     peak_tension: 1.0,
     space: Some(&SPACE),
+    // 構成の雛形 (docs/genres/synthwave.md 14 章)。器楽型 (`INST`) も同じ一覧
+    form_templates: FORMS,
+    // セットアップの後半に薄いパッド (ユーザーの決定 1。表の注では、温かいパッドから入るのがよくある形とある)
+    setup: crate::compose::ending::SetupDef {
+        pad: true,
+        bass: false,
+    },
     ..GenreDef::DEFAULT
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Trick};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 5 回目「4. Synthwave」の表のとおり)。型 1 (インスト・ドライビング型) を選んだ曲は器楽型の定義
+/// [`INST`] (漸進型の Part の読み方: ヴァースに A メロを置かない・ビルドはロール。`Trick::Variant`)、型 2 (歌もの型) は歌もの型の
+/// 読み方 (ヴァース = A メロ、ビルド = B メロ)。32 小節のサビは 16 + 16。中身は以前の実装のまま (ゲートリバーブのスネア・タムの
+/// フィル・サックス風のソロ・器楽型のサビのリフ)。表では 1 拍の無音ストップは無いので、ドロップ前の無音は置かない
+const FORMS: &[FormTemplate] = &[
+    // 型 1: インスト・ドライビング型 (約 65 %)
+    FormTemplate {
+        weight: 0.65,
+        arc: Arc::Two,
+        secs: &[
+            // 中身は今のイントロ (前の曲と重ねる 4 つ打ち)。エネルギーは表の 2 に対して上限 3 (8 章の 3 ジャンルと同じ)
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ (アルペジオ)",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 3),
+                tricks: &[Trick::Variant],
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ビート & テーマ A",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (3, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・テーマ (サビ)",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク (ベース & パッド)",
+                bars: &[(8, 0.6), (16, 0.4)],
+                energy: (2, 2),
+                ..S
+            },
+            // スネアロールに、最後の小節のゲートリバーブのタムの下行を重ねる (`verse_beat`)
+            FormSec {
+                part: Part::Build,
+                name: "ビルド (タムロール)",
+                bars: &[(8, 0.6), (4, 0.4)],
+                energy: (4, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン・テーマ 2 (ソロ含む)",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (2, 3),
+                ..S
+            },
+        ],
+    },
+    // 型 2: 歌もの (ボーカルシンセ代用) 型 (約 35 %)
+    FormTemplate {
+        weight: 0.35,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "A メロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            // 表は 8 が 8 割・16 が 2 割だが 8 だけ (j-core と同じ。16 小節の B メロは共通の `pre_chorus` のロングトーンが
+            // 同じ高さに並ぶ。docs/form_per_genre.md 14.3)
+            FormSec {
+                part: Part::Build,
+                name: "B メロ",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "サビ",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "間奏 (ブレイク)",
+                bars: &[(8, 0.6), (16, 0.4)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "大サビ",
+                bars: &[(32, 0.6), (16, 0.4)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(8, 0.7), (16, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+        ],
+    },
+];
 
 /// パッドの幅 (`Width`)。共通のステレオの配置 (`sound::stereo`) がパッド・高域のパッドを 1.7 倍に広げるが、シンセウェーブの
 /// パッドは Juno 風のコーラス (左右逆相) とユニゾンですでに左右に広く、主旋律の出ている間は中央だけを下げる
@@ -500,6 +635,13 @@ pub fn verse_beat(b: &mut Builder, p: &Plan) {
         .retain(|c| !(c.param.is_none() && c.clip == "fill" && toms.contains(&c.at.bar)));
     for bar in toms {
         b.put("toms", "fill_sw_tom", bar, 1);
+    }
+    // 器楽型のビルドはタムロールで戻る (構成の回答の型 1 ではゲートリバーブのかかったタムロール): ビルドの最後の小節に
+    // タムの下行を重ねる (スネアロールはそのまま)
+    if riff_song(p) && !p.genre.form_templates.is_empty() {
+        for s in p.secs.iter().filter(|s| s.part == Part::Build) {
+            b.put("toms", "fill_sw_tom", s.end() - 1, 1);
+        }
     }
 }
 

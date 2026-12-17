@@ -236,7 +236,7 @@ fn bell_highs() {
         (Genre::Bigroom, 1, "keys"),
         (Genre::Uplifting, 2, "arp"),
         (Genre::Uplifting, 42, "pad2"),
-        (Genre::Eurobeat, 2, "keys"),
+        // Eurobeat の keys (落ちサビのピアノ) は構成の雛形で落ちサビが無くなり鳴らない (docs/genres/eurobeat.md 5 章)
     ];
     let bad: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
