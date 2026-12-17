@@ -603,13 +603,18 @@ fn future_bass_drop_rhythm() {
 /// ドロップの主なリズム (ユーザーの指摘 2026-12-18、docs/genres/future-bass.md 20 章。seed 1〜30、`--nocapture` で値を出す):
 /// 和音・ベース・主旋律の 1 小節の発音の型 (16 分) で `x...x...x..x..x.` (4+4+3+3+2) がいちばん多く、和音とベースは 5 割以上、
 /// 主旋律は 3 割以上。崩し (句の終わり・主旋律の動き) があり、どれも 9 割以下。スネア・クラップはドロップで 3 拍目の頭だけ
-/// (8 小節の句の終わり・区間の最後の小節の、3 拍目からのロールは除く)
+/// (8 小節の句の終わり・区間の最後の小節の、3 拍目からのロールは除く)。
+/// キック (ヴァース・ドロップ。ユーザーの指摘 2026-12-18、20.7): 連打の小節を除き、9 割以上が主旋律の発音 (主旋律の無い小節は
+/// 和音、それも無ければ主な型) と同じ 16 分。どの小節も 1 拍目にあり、3 拍目の頭 (スネア) は 2 % 以下、1 小節 3.3 個以下 (合わせる前は 3.1〜3.3 個)
 #[test]
 fn future_bass_main_rhythm() {
     const MAIN: &str = "x...x...x..x..x.";
     let names = ["chords", "bass", "lead"];
     let mut bars: [std::collections::BTreeMap<String, usize>; 3] = Default::default();
     let mut drum = std::collections::BTreeMap::new();
+    // キック (ヴァース / ドロップ): 小節, キック, 主旋律 (無い小節は和音、それも無ければ主な型) と同じ 16 分のキック,
+    // 主旋律の発音, キックのある発音, 1 拍目のキック, 3 拍目の頭のキック, 連打 (フィル) の小節
+    let mut kst = [[0usize; 8]; 2];
     for seed in 1..=30 {
         let s = generate(Genre::FutureBass, seed, &Options::default());
         let ev: Vec<_> = names
@@ -617,6 +622,47 @@ fn future_bass_main_rhythm() {
             .map(|t| crate::compose::stats::expand(&s, t))
             .collect();
         let hits: Vec<_> = ["snare", "clap"].iter().map(|t| drum_hits(&s, t)).collect();
+        let kick = drum_hits(&s, "kick");
+        for d in s
+            .sections
+            .iter()
+            .filter(|x| matches!(x.kind, K::Verse | K::Drop) && !x.name.contains("fake"))
+        {
+            let st = &mut kst[(d.kind == K::Drop) as usize];
+            for b in 0..d.bars {
+                let t0 = (d.at - 1 + b) as f64 * 4.0;
+                let steps = |v: &mut dyn Iterator<Item = f64>| -> Vec<usize> {
+                    let mut x: Vec<usize> = v
+                        .filter(|&t| t >= t0 - 1e-6 && t < t0 + 4.0 - 1e-6)
+                        .map(|t| (t - t0) * 4.0)
+                        .filter(|q| (q - q.round()).abs() < 1e-6)
+                        .map(|q| q.round() as usize)
+                        .collect();
+                    x.sort();
+                    x.dedup();
+                    x
+                };
+                let k = steps(&mut kick.iter().map(|h| h.0));
+                if k.windows(3).any(|w| w[2] - w[0] <= 2) {
+                    st[7] += 1;
+                    continue;
+                }
+                let mut r = steps(&mut ev[2].iter().map(|e| e.beat));
+                if r.is_empty() && d.kind == K::Drop {
+                    r = steps(&mut ev[0].iter().map(|e| e.beat));
+                }
+                if r.is_empty() {
+                    r = vec![0, 4, 8, 11, 14];
+                }
+                st[0] += 1;
+                st[1] += k.len();
+                st[2] += k.iter().filter(|x| r.contains(x)).count();
+                st[3] += r.len();
+                st[4] += r.iter().filter(|x| k.contains(x)).count();
+                st[5] += k.contains(&0) as usize;
+                st[6] += k.contains(&8) as usize;
+            }
+        }
         for d in s
             .sections
             .iter()
@@ -681,6 +727,26 @@ fn future_bass_main_rhythm() {
         }
     }
     println!("ドロップのスネア・クラップの小節 {drum:?}");
+    for (i, st) in kst.iter().enumerate() {
+        let n = st[0].max(1) as f64;
+        let (on, cover) = (
+            st[2] as f64 / st[1].max(1) as f64,
+            st[4] as f64 / st[3].max(1) as f64,
+        );
+        println!(
+            "キック ({}): {} 小節 (連打の小節 {} は除く)、1 小節 {:.2} 個、主旋律と同じ 16 分 {on:.2}、主旋律の発音のうちキックあり \
+             {cover:.2}、1 拍目 {:.2}、3 拍目の頭 {:.2}",
+            ["ヴァース", "ドロップ"][i],
+            st[0],
+            st[7],
+            st[1] as f64 / n,
+            st[5] as f64 / n,
+            st[6] as f64 / n,
+        );
+        if on < 0.9 || st[5] < st[0] || st[6] * 50 > st[0] || st[1] as f64 > 3.3 * n {
+            bad.push(format!("キック ({i}): {st:?}"));
+        }
+    }
     if drum.contains_key("ほか") {
         bad.push(format!("スネア・クラップの位置 {drum:?}"));
     }
@@ -874,6 +940,8 @@ struct Spec {
     vel: (f64, f64, usize),
     /// キックとクラップの発音の数と、そのうち和音を沈める (検出元の) もの
     dips: (usize, usize),
+    /// 和音がキック (ゴーストキックも) で沈む曲の数
+    kduck: usize,
     /// 沈む位置 (キック・クラップ) の間が 4 (16 分) 以下の組がある小節 (1 拍に 2 回)、沈む位置の型の種類
     dip2: usize,
     dpats: std::collections::BTreeSet<String>,
@@ -911,6 +979,7 @@ impl Spec {
         let bass = crate::compose::stats::expand(s, "bass");
         let lead = crate::compose::stats::expand(s, "lead");
         let duck = chord_duckers(s);
+        self.kduck += duck.iter().any(|d| d.starts_with("kick")) as usize;
         let eps = 1e-6;
         let pos = |h: &[(f64, u8)], a: f64| -> Vec<(f64, u8)> {
             h.iter()
@@ -1480,14 +1549,14 @@ impl Spec2 {
 }
 
 /// ユーザーの仕様 (docs/genres/future-bass.md 12 章) の照合 (seed 1〜30 のドロップ、`--nocapture` で値を出す。表は 13 章):
-/// キックは 1 拍目と裏拍 (ステップ 7〜8 が 4 割以上・14〜16 が 5 割以上)、区切りの連打があり、ドロップ直前の 7 割以上で連打。
+/// キックは 1 拍目 (裏拍の位置は数えて出すだけ。主旋律に合わせる: `future_bass_main_rhythm`)、区切りの連打があり、ドロップ直前の 7 割以上で連打。
 /// クラップは 3 拍目の頭だけで、スネアと重なり、後半に弱いゴースト (パーカッション。スネアのゴーストは 20 章でやめた)。ハットは 16 分の裏・32 分 / 3 連があり、休符の 16 分が
 /// 3〜6 割・1 小節の最長の休符が平均 2 以上、ベロシティの標準偏差 10 以上。オープンハットは短く (減衰 0.3 以下)。パーカッションは
-/// 16 分の裏。和音はキックとクラップの両方で沈み、1 拍に 2 回沈む小節が半分以上。和音とベースが両方止まる 16 分が 1 割以上。
-/// 1 拍目に和音の発音。主旋律の発音 (1 拍目と 3 拍目の頭を除く) がキック・クラップと重なるのは 15 % 以下。ビルドのハットはドロップの
+/// 16 分の裏。和音はクラップでだけ沈む (キックでは沈めない。20.7)。和音とベースが両方止まる 16 分が 1 割以上。
+/// 1 拍目に和音の発音。主旋律とキックの重なりは数えて出すだけ。ビルドのハットはドロップの
 /// 1.15 倍以上。130〜170 BPM。
 /// ユーザーの追加の説明 (15 章、`Spec2`。表は 16 章): ドロップの和音に 7 度・9 度 (三和音は 15 % 以下)、オープンボイシング、
-/// 旋律の 7 割以上がペンタトニック、ドロップの頭の sus4 → 解決、キックの 10・14 番目、小節の終わりのロール (64 分・だんだん強く・
+/// 旋律の 7 割以上がペンタトニック、ドロップの頭の sus4 → 解決、小節の終わりのロール (64 分・だんだん強く・
 /// 音程が上がる)、うねりの周期の切り替え、先取り 25 % 以上
 #[test]
 fn future_bass_spec() {
@@ -1519,10 +1588,6 @@ fn future_bass_spec() {
         }
     };
     want(r(x.k1) >= 0.95, "キックの 1 拍目");
-    want(
-        r(x.k78) >= 0.4 && r(x.k1416) >= 0.5 && r(x.ksync) >= 0.95,
-        "裏拍のキック",
-    );
     want(r(x.kfill) >= 0.03, "区切りのキックの連打");
     want(
         x.kfill_pre.0 as f64 >= 0.7 * x.kfill_pre.1 as f64,
@@ -1555,15 +1620,11 @@ fn future_bass_spec() {
         "ハットのベロシティの変化",
     );
     want(
-        x.dips.1 >= x.dips.0 && r(x.dip2) >= 0.5,
-        "キック・スネアで沈む",
+        x.kduck == 0 && x.dips.1 > 0,
+        "和音はクラップでだけ沈む (キックでは沈めない)",
     );
     want(x.both as f64 / n16 >= 0.1, "和音とベースが止まる");
     want(r(x.c1) >= 0.95, "1 拍目の和音");
-    want(
-        (x.lead_off.1 as f64) <= 0.15 * x.lead_off.0 as f64,
-        "主旋律とキック・スネアの重なり",
-    );
     let hat_ratio = x.build_hat.0 as f64 / x.build_hat.1.max(1) as f64 / (x.hat_n as f64 / n);
     want(hat_ratio >= 1.15, "ビルドの刻み");
     want(x.bpm.0 >= 130.0 && x.bpm.1 <= 170.0, "BPM");
@@ -1589,11 +1650,7 @@ fn future_bass_spec() {
         "ドロップの頭の sus4 → 解決",
     );
     // リズム
-    let nb = y.bars.max(1) as f64;
-    want(
-        y.k10 as f64 >= 0.6 * nb && y.k14 as f64 >= 0.2 * nb,
-        "キックの 10・14 番目",
-    );
+    // キックの 10・14 番目は数えて出すだけ (キックは主旋律に合わせる。`future_bass_main_rhythm`。20.7)
     let hb = y.hbars.max(1) as f64;
     want(
         y.roll_bars as f64 >= 0.4 * hb
