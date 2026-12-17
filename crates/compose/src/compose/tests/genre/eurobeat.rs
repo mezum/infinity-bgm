@@ -543,9 +543,9 @@ fn eurobeat_sound_families() {
         basses.entry(sig(inst("bass"))).or_insert((0, s.clone())).0 += 1;
         // 歪みの 4 倍は空気の層だけ、主旋律のシンセは内側 4 倍 (docs/sound_baseline.md「発振器の折り返し」)
         let raw = s.tracks.iter().any(|t| {
-            t.fx.iter().any(|f| {
-                matches!(f, FxSpec::Drive(d) if d.oversample != (t.name == "lead_air"))
-            }) || matches!(&t.inst, Instrument::Synth(p) if t.name == "lead" && !p.oversample)
+            t.fx.iter()
+                .any(|f| matches!(f, FxSpec::Drive(d) if d.oversample != (t.name == "lead_air")))
+                || matches!(&t.inst, Instrument::Synth(p) if t.name == "lead" && !p.oversample)
         });
         if raw || !s.master.lookahead {
             bad.push(format!("{seed}: oversample か lookahead が無い"));
