@@ -27,8 +27,14 @@ fn deephouse_sound() {
     let mut swung_bass = 0;
     for &seed in &seeds {
         let s = generate(Genre::DeepHouse, seed, &Options::default());
+        // 和音の先取り (バッキングの `ahead` の配置。共通の処理はスウィングしない) は数えない: 構成の雛形の後、先取りのほかに
+        // 16 分の裏の無い曲がある (ドロップのスタブが 8 分の裏だけの曲)
+        let mut s0 = s.clone();
+        for t in s0.tracks.iter_mut().filter(|t| t.name == "chords") {
+            t.clips.retain(|c| c.ahead == 0.0);
+        }
         for t in ["hat", "shaker", "bass", "perc", "chords"] {
-            let Some(sw) = swing_of(&s, t) else {
+            let Some(sw) = swing_of(&s0, t) else {
                 if matches!(t, "hat" | "shaker") {
                     bad.push(format!("{seed} {t}: 16 分の裏が無い"));
                 }
@@ -248,6 +254,7 @@ fn deep_house_source() {
             let x = src_metrics(&s);
             m.drops += x.drops;
             m.no_lead += x.no_lead;
+            m.heads += x.heads;
             for (a, b) in [
                 (&mut m.lead_npb, x.lead_npb),
                 (&mut m.lead_pcs, x.lead_pcs),
@@ -294,9 +301,13 @@ fn deep_house_source() {
     }
     let (t, others) = (sums[0], &sums[1..]);
     let checks = [
+        // (構成の雛形の後: 割合はドロップの行の数と長さで決まるので、宣言どおりに数えた「頭から外す行」の 9 割以上で見る。
+        // docs/genres/deep-house.md 13 章)
         (
             "前半に主題の無いドロップ",
-            t.no_lead / t.drops >= 0.3 && others.iter().all(|o| o.no_lead / o.drops < 0.2),
+            t.heads > 0.0
+                && t.no_lead >= 0.9 * t.heads
+                && others.iter().all(|o| o.no_lead / o.drops < 0.2),
         ),
         ("ドロップのスタブ", t.stabs >= 2.0),
         // 前 (回答 6 通目の前) はキックの間だけ (8 分の裏がキックと同じ拍より多い)
@@ -306,7 +317,8 @@ fn deep_house_source() {
         ),
         ("裏のオープンハット", t.ohat >= 0.99),
         ("イントロ", t.intro >= 16.0),
-        ("ブレイク", t.breaks >= 1.0),
+        // (曲ごとの値を 1/30 ずつ足すので、全曲 1 個だと浮動小数の誤差で 1 をわずかに下回る)
+        ("ブレイク", t.breaks >= 1.0 - 1e-9),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");

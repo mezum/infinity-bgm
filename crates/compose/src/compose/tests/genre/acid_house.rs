@@ -167,6 +167,10 @@ struct Src {
     /// ドロップのうち、303 でない上モノが 1 小節も鳴らない (303 + ドラムだけ) 割合 / スタブ (`chords`) が全部の小節で鳴る割合
     bare: f64,
     full: f64,
+    /// 最後のドロップの行 (山。雛形の 32 小節の行は 16 + 16) より前のドロップのうち、303 + ドラムだけの割合と、303 でない上モノが鳴る
+    /// 小節の割合 (回答 2 通目の 2 で 303 とドラムだけの区間をときどき差し込むとあるのは最後でないドロップの決まり)
+    bare_early: f64,
+    other_early: f64,
     /// ドロップのうち、303 の配置がコードに付いて移らない (主音の軸。`follow: none`) 割合
     axis: f64,
 }
@@ -202,6 +206,23 @@ fn src_metrics(s: &Score) -> Src {
     let track = s.tracks.iter().find(|t| t.name == name).unwrap();
     let mut r = Src::default();
     let (mut db, mut nn, mut ties, mut toks) = (0u32, 0.0f64, 0usize, 0usize);
+    // 最後のドロップの行の頭 (同じ呼び名 `label` の続くドロップ。呼び名の無い曲は最後のドロップ)
+    let drops: Vec<_> = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+        .collect();
+    let mut last_row = drops.last().map_or(0, |x| x.at);
+    for w in drops.windows(2).rev() {
+        if w[0].at + w[0].bars == w[1].at
+            && !w[1].label.is_empty()
+            && w[0].label == w[1].label
+            && w[1].at == last_row
+        {
+            last_row = w[0].at;
+        }
+    }
+    let (mut early, mut early_bars) = (0.0, 0u32);
     for x in s
         .sections
         .iter()
@@ -219,6 +240,12 @@ fn src_metrics(s: &Score) -> Src {
         let k = range.clone().filter(|b| other.contains(b)).count();
         r.other += k as f64;
         r.bare += (k == 0) as u32 as f64;
+        if x.at < last_row {
+            early += 1.0;
+            early_bars += x.bars;
+            r.bare_early += (k == 0) as u32 as f64;
+            r.other_early += k as f64;
+        }
         r.full += range.clone().all(|b| stab.contains(&b)) as u32 as f64;
         let ps: Vec<_> = track
             .clips
@@ -312,6 +339,8 @@ fn src_metrics(s: &Score) -> Src {
     r.bare /= r.drops.max(1.0);
     r.full /= r.drops.max(1.0);
     r.axis /= r.drops.max(1.0);
+    r.bare_early /= f64::max(early, 1.0);
+    r.other_early /= early_bars.max(1) as f64;
     r
 }
 
@@ -351,6 +380,8 @@ fn acid_house_source() {
                 (&mut m.bare, x.bare),
                 (&mut m.full, x.full),
                 (&mut m.axis, x.axis),
+                (&mut m.bare_early, x.bare_early),
+                (&mut m.other_early, x.other_early),
             ] {
                 *a += b / n as f64;
             }
@@ -372,10 +403,12 @@ fn acid_house_source() {
         ),
         // ユーザーの回答 2 通目の 1: 主音の軸で回す曲を混ぜる (半分ほど。ほかは根音に付いて移る)
         ("主音の軸", (0.3..=0.7).contains(&at.axis)),
-        // 回答 2 通目の 2: 303 + ドラムだけのドロップと、ときどき差し込むドロップが主。スタブが全部の小節で鳴るドロップは無い
+        // 回答 2 通目の 2: 最後でないドロップは 303 + ドラムだけか、ときどき差し込む。スタブが全部の小節で鳴るドロップは無い。
+        // (構成の雛形の後: 最後のドロップの行 (クライマックス・ジャム) が表の 32 小節で、全ドロップの半分を超えるので、割合は最後の
+        // 行より前のドロップで見る。docs/genres/acid-house.md 14 章)
         (
             "ドロップの 303 以外の音",
-            at.bare >= 0.2 && at.full == 0.0 && at.other <= 0.75,
+            at.bare_early >= 0.2 && at.full == 0.0 && at.other_early <= 0.75,
         ),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
