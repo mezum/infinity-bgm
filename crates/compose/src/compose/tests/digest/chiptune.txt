@@ -7,8 +7,8 @@ crash 8dfd90618fc78bc0
 gap_snare 1d18307fa01e63f5
 hat 0c164ec06b5f7e7e
 kick 0fe2e66bc58725e3
-lead 4449aa7a56c16d0b
-lead_alt 38f2ead34d8cb338
-pulse2 ba19ea09e5b616bf
+lead eb6e2331083d53fe
+lead_alt 88a6bb39c9515795
+pulse2 636de2a9b0163ef2
 snare bc46b4d47d8660aa
 tri c558e7f2b43391b6

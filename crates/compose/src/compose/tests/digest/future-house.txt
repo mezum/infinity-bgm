@@ -1,6 +1,6 @@
 (head) 7393b904a2158fcb
 (master) d3051ace82f52587
-bass f9d6808910998e41
+bass 59530c7f69012b07
 chime_down 1f68ba79fe5abbf3
 chords e4d64396ae0ae11c
 clap 80219da7a5704889
@@ -14,8 +14,8 @@ impact 1033fd4f09aa74a4
 keys 0362ed80b85464de
 kick db936fea21c66bef
 kick_sc 33d33cedebba780b
-lead 77f0bfe211575eb6
-lead2 7871dece5147cd1e
+lead 7149e8b5e1fd1fac
+lead2 460d5f12fa185f67
 ohat 4cba2df82614662a
 pad 8b6cc2c1dc4fea48
 perc 75426370ecec722c
