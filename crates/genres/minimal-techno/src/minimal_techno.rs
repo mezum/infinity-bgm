@@ -1001,9 +1001,9 @@ const STEP: StepDef = StepDef {
 
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 控えめの土台 (`SPACE_CALM`)
 const SPACE: SpaceDef = SpaceDef {
-    // ヴァース (構成の雛形のサブベース・イン → マイクロ・レイヤー → キック・ドロップ) の頭は 0.4 (FX なしの境界が 43 % になり、
-    // 控えめの 30〜40 % を超えた。docs/genres/minimal-techno.md 14 章。値は憶測)
-    at: &[(Part::Verse, 0.4), (Part::Outro, 0.05)],
+    // ヴァース (構成の雛形のサブベース・イン → マイクロ・レイヤー → キック・ドロップ) の頭は 0.7 (0.1 では FX なしの境界が 43 % で
+    // 控えめの 30〜40 % を超えた。32 小節の行の継ぎ目を境界に数えなくなってからは 0.4 でも 42 %。docs/genres/minimal-techno.md 14 章。値は憶測)
+    at: &[(Part::Verse, 0.7), (Part::Outro, 0.05)],
     ..SPACE_CALM
 };
 

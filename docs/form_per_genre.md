@@ -646,7 +646,8 @@ happy-hardcore と部品を共有する breakbeat-hardcore の出力は変えて
 
 基準を緩めずに中身で直したもの: `space_fx_targets` (控えめの FX なしの境界 30〜40 %。peak-time 27 %・acid 24 %・detroit 29.9 %・minimal 43 %) は、
 32 小節の山の継ぎ目 (16 + 16) の FX を半分にする部品 `thin_seams` (peak-time・acid・detroit。34・30・38 %) と minimal のヴァースの頭の空いた境界の
-FX 0.4 (39 %)。`form_energy_curve` (prog-house のビルドがイントロ・アウトロより薄い、minimal のマイクロ・レイヤーがイントロより薄い) は、表の
+FX 0.4 (39 %)。その後、検査が 32 小節の行の継ぎ目を境界に数えなくなり (acid 29 %・minimal 42 %)、acid は 8 小節のセカンド・ブレイクの
+7 割でライザーを後半 4 小節だけに、minimal はヴァースの頭を 0.7 にした (acid 33 %・minimal 35 %。peak-time 31 %・detroit 35 % はそのまま)。`form_energy_curve` (prog-house のビルドがイントロ・アウトロより薄い、minimal のマイクロ・レイヤーがイントロより薄い) は、表の
 「鳴っているもの」をイントロ・アウトロの `plays` に写して直した。`stereo_width_and_mono` (acid −11.3 dB・minimal −15.8 dB。表の「鳴っているもの」どおりにパッドを抜いた) は、以前の中身の
 広がりのパッド (acid のブレイクのドローン、minimal の空虚 5 度) を行に残して直した。`build_roll`・`build_keeps_bass` (acid のセカンド・ブレイク) は、主題とベースの無い
 ドロップの直後のビルドでロールとベースを外して直した (hard-techno と同じ)。`climax_alignment` は peak-time のライドで直した。
