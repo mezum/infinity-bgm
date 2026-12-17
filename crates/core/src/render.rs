@@ -713,9 +713,20 @@ impl Renderer {
     }
 
     fn with_chunk(score: &Score, chunk: usize) -> Result<Renderer, String> {
+        Self::build(score, chunk, |_| {})
+    }
+
+    /// `edit` は下ろした配線を描く前に書き換える (テストがノードを挟むため)
+    fn build(
+        score: &Score,
+        chunk: usize,
+        edit: impl FnOnce(&mut Vec<crate::graph::NodeDef>),
+    ) -> Result<Renderer, String> {
         let sr = SAMPLE_RATE as f32;
         let (res, total) = resolve(score)?;
-        let graph = Graph::new(crate::lower::lower(score, &res, total, sr)?, chunk)?;
+        let mut defs = crate::lower::lower(score, &res, total, sr)?;
+        edit(&mut defs);
+        let graph = Graph::new(defs, chunk)?;
         Ok(Renderer {
             meta: meta_of(score, &res, total),
             tl: res.tl,
@@ -1230,6 +1241,58 @@ mod tests {
             r.render_block(&mut pcm);
             assert!(pcm == base, "チャンク {chunk} で PCM が変わった");
         }
+    }
+
+    /// 遅れを足しても音は変わらない (N4・D8): 1 トラック (bass。サイドチェインの検出元でも掛かる側でもある) の音源の後に、
+    /// 遅れだけを宣言するノード (CTRL の倍数でない長さ) を挟んでも、PCM が 1 ビットも変わらない
+    #[test]
+    fn added_latency_does_not_change_pcm() {
+        use crate::graph::{Buf, Chunk, Kind, Node, NodeDef, Port, Ref};
+        /// 入力を d サンプル遅らせ、その遅れを宣言する
+        struct Late(Vec<[f32; 2]>, usize);
+        impl Node for Late {
+            fn inputs(&self) -> Vec<Port> {
+                vec![Port {
+                    name: "audio".into(),
+                    kind: Kind::Stereo,
+                }]
+            }
+            fn outputs(&self) -> Vec<(String, Kind)> {
+                vec![("audio".into(), Kind::Stereo)]
+            }
+            fn latency(&self) -> usize {
+                self.0.len()
+            }
+            fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]) {
+                let (Some(Buf::Value(x)), Buf::Value(y)) = (ins[0], &mut outs[0]) else {
+                    unreachable!()
+                };
+                for i in 0..ch.n {
+                    let v = std::mem::replace(&mut self.0[self.1], [x[0][i], x[1][i]]);
+                    (y[0][i], y[1][i]) = (v[0], v[1]);
+                    self.1 = (self.1 + 1) % self.0.len();
+                }
+            }
+        }
+        let s = wired_score();
+        let base = render(&s).unwrap().pcm;
+        let mut r = Renderer::build(&s, SEG, |defs| {
+            for d in defs.iter_mut() {
+                for (_, r) in d.ins.iter_mut().filter(|(_, r)| r.node == "bass/inst") {
+                    *r = Ref::to("bass/late");
+                }
+            }
+            defs.push(NodeDef {
+                id: "bass/late".into(),
+                node: Box::new(Late(vec![[0.0; 2]; 100], 0)),
+                ins: vec![("audio".into(), Ref::to("bass/inst"))],
+            });
+        })
+        .unwrap();
+        assert!(r.head > Renderer::new(&s).unwrap().head);
+        let mut pcm = vec![0.0; r.total_frames() as usize * 2];
+        r.render_block(&mut pcm);
+        assert!(pcm == base, "遅れを足すと PCM が変わった");
     }
 
     /// プラグイン (hardclip) を譜面の YAML から名前で使える: 鳴る・書き出しと読み直しが一致・オートメーションの名前の検証

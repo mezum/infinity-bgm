@@ -4,8 +4,7 @@
 //! ノードから描く (2 スレッド以上なら空いたスレッドで)。ノードはチャンクの全部を 1 回で描く (音源・エフェクトは中で `MAX_BLOCK` ずつ)。
 //!
 //! 揃えの規則 (5.5。段 1b):
-//! - 遅れを揃えるのは「揃える」と宣言したポート (`Port::align`) だけ。音の主の入力と mixer の入力が揃え、サイドチェイン・
-//!   パラメータのポートは揃えない (遅れにも数えない)。
+//! - 入力ポートは全部揃える (音の主の入力・mixer の入力・サイドチェイン・パラメータのポート)。入力の遅れの最大 + 宣言の遅れが出力の遅れ。
 //! - `Ctx` と制御ブロックの頭は、ノードごとに音楽の時刻に揃える (N4): 入力の遅れが L のノードには、描画の位置 f で
 //!   音楽の時刻 f − L の `Ctx` を渡し、制御ブロックの頭も音楽の時刻で `CTRL` の倍数の所にする。L は `CTRL` の倍数に切り上げる
 //!   (足りない分は Lag で遅らせる) ので、制御ブロックの頭は `MAX_BLOCK` の区切りと重なる。f < L (音楽の時刻 0 より前) も描き、
@@ -51,16 +50,13 @@ impl Kind {
 pub(crate) struct Port {
     pub name: String,
     pub kind: Kind,
-    /// 入力の遅れを揃えるか (揃えるポートの遅れの最大が、ノードの出力の遅れの元になる)
-    pub align: bool,
 }
 
 impl Port {
-    fn new(name: impl Into<String>, kind: Kind, align: bool) -> Port {
+    fn new(name: impl Into<String>, kind: Kind) -> Port {
         Port {
             name: name.into(),
             kind,
-            align,
         }
     }
 }
@@ -303,13 +299,12 @@ impl Graph {
             ids.push(d.id);
             nodes.push(d.node);
         }
-        // 遅れ: 入力の遅れ L = 揃えるポートの遅れの最大 (renderer 以外は CTRL の倍数に切り上げ)、出力の遅れ = L + 宣言の遅れ。
-        // 揃えるポートの遅れの足りない分は Lag を挟む
+        // 遅れ: 入力の遅れ L = 入力の遅れの最大 (renderer 以外は CTRL の倍数に切り上げ)、出力の遅れ = L + 宣言の遅れ。
+        // 入力の遅れの足りない分は Lag を挟む
         let mut lat: Vec<usize> = vec![0; nodes.len()];
         let mut lin = vec![0; nodes.len()];
         for &i in &order {
             let mut max = (0..ports[i].len())
-                .filter(|&p| ports[i][p].align)
                 .filter_map(|p| Some(lat[wires[i][p]?.0]))
                 .max()
                 .unwrap_or(0);
@@ -320,7 +315,7 @@ impl Graph {
             for p in 0..ports[i].len() {
                 let Some((s, o)) = wires[i][p] else { continue };
                 let need = max - lat[s];
-                if !ports[i][p].align || need == 0 {
+                if need == 0 {
                     continue;
                 }
                 let kind = ports[i][p].kind;
@@ -670,7 +665,7 @@ impl Drop for Pool {
 pub(crate) type Params = Vec<(String, u32)>;
 
 fn param_ports(params: &Params) -> impl Iterator<Item = Port> + '_ {
-    params.iter().map(|(n, _)| Port::new(n, Kind::Mono, false))
+    params.iter().map(|(n, _)| Port::new(n, Kind::Mono))
 }
 
 /// 制御ブロックの頭 (チャンクの中の位置 `pos`) のパラメータの値を `set` にして積む (ブロックの中の位置 `at`)。
@@ -737,7 +732,7 @@ pub(crate) struct Inst {
 
 impl Node for Inst {
     fn inputs(&self) -> Vec<Port> {
-        let mut p = vec![Port::new("notes", Kind::Events, true)];
+        let mut p = vec![Port::new("notes", Kind::Events)];
         p.extend(param_ports(&self.params));
         p
     }
@@ -779,7 +774,7 @@ impl Node for Inst {
 }
 
 /// エフェクト (今の `Fx` を包む): `audio` を受けて `audio` を出す。検出信号の種類は `sidechain` も受ける
-/// (段 1a は揃えない。duck・notepan のトリガーは作る時に渡してある)
+/// (duck・notepan のトリガーは作る時に渡してある。音楽の時刻で比べるので、Ctx を揃えれば揃う)
 pub(crate) struct Effect {
     pub fx: Fx,
     /// `sidechain` のポートを持つか (`Source::Signal` の種類)
@@ -791,9 +786,9 @@ pub(crate) struct Effect {
 
 impl Node for Effect {
     fn inputs(&self) -> Vec<Port> {
-        let mut p = vec![Port::new("audio", Kind::Stereo, true)];
+        let mut p = vec![Port::new("audio", Kind::Stereo)];
         if self.sidechain {
-            p.push(Port::new("sidechain", Kind::Stereo, false));
+            p.push(Port::new("sidechain", Kind::Stereo));
         }
         p.extend(param_ports(&self.params));
         p
@@ -845,8 +840,8 @@ pub(crate) struct Gain {
 impl Node for Gain {
     fn inputs(&self) -> Vec<Port> {
         vec![
-            Port::new("audio", Kind::Stereo, true),
-            Port::new("gain", Kind::Mono, false),
+            Port::new("audio", Kind::Stereo),
+            Port::new("gain", Kind::Mono),
         ]
     }
     fn outputs(&self) -> Vec<(String, Kind)> {
@@ -916,9 +911,9 @@ impl Fader {
 impl Node for Fader {
     fn inputs(&self) -> Vec<Port> {
         vec![
-            Port::new("audio", Kind::Stereo, true),
-            Port::new("volume", Kind::Mono, false),
-            Port::new("pan", Kind::Mono, false),
+            Port::new("audio", Kind::Stereo),
+            Port::new("volume", Kind::Mono),
+            Port::new("pan", Kind::Mono),
         ]
     }
     fn outputs(&self) -> Vec<(String, Kind)> {
@@ -955,7 +950,7 @@ pub(crate) struct Mixer {
 impl Node for Mixer {
     fn inputs(&self) -> Vec<Port> {
         (0..self.n)
-            .map(|k| Port::new(format!("in[{k}]"), Kind::Stereo, true))
+            .map(|k| Port::new(format!("in[{k}]"), Kind::Stereo))
             .collect()
     }
     fn outputs(&self) -> Vec<(String, Kind)> {
@@ -980,7 +975,7 @@ pub(crate) struct Band(pub BandLimit);
 
 impl Node for Band {
     fn inputs(&self) -> Vec<Port> {
-        vec![Port::new("audio", Kind::Stereo, true)]
+        vec![Port::new("audio", Kind::Stereo)]
     }
     fn outputs(&self) -> Vec<(String, Kind)> {
         vec![("audio".into(), Kind::Stereo)]
@@ -1007,7 +1002,7 @@ pub(crate) struct Limit {
 
 impl Node for Limit {
     fn inputs(&self) -> Vec<Port> {
-        vec![Port::new("audio", Kind::Stereo, true)]
+        vec![Port::new("audio", Kind::Stereo)]
     }
     fn outputs(&self) -> Vec<(String, Kind)> {
         vec![("audio".into(), Kind::Stereo)]
@@ -1035,7 +1030,7 @@ pub(crate) struct Renderer;
 
 impl Node for Renderer {
     fn inputs(&self) -> Vec<Port> {
-        vec![Port::new("audio", Kind::Stereo, true)]
+        vec![Port::new("audio", Kind::Stereo)]
     }
     fn outputs(&self) -> Vec<(String, Kind)> {
         vec![]
@@ -1046,7 +1041,7 @@ impl Node for Renderer {
     fn run(&mut self, _: &Chunk, _: &[Option<&Buf>], _: &mut [Buf]) {}
 }
 
-/// 純粋な遅れ (エンジンが揃えのために辺に挟む)。曲頭からの `samples` の間は無音
+/// 純粋な遅れ (エンジンが揃えのために辺に挟む)。曲頭からの `samples` の間は無音 (パラメータは値なし)
 struct Lag {
     kind: Kind,
     /// チャンネルごとの輪
@@ -1057,9 +1052,11 @@ struct Lag {
 impl Lag {
     fn new(kind: Kind, samples: usize) -> Lag {
         let ch = if kind == Kind::Stereo { 2 } else { 1 };
+        // パラメータの値 (`[value]`) は「まだ値が無い」(NaN) で始める (受け手は譜面の値のまま)
+        let init = if kind == Kind::Mono { f32::NAN } else { 0.0 };
         Lag {
             kind,
-            ring: vec![vec![0.0; samples]; ch],
+            ring: vec![vec![init; samples]; ch],
             at: 0,
         }
     }
@@ -1067,7 +1064,7 @@ impl Lag {
 
 impl Node for Lag {
     fn inputs(&self) -> Vec<Port> {
-        vec![Port::new("audio", self.kind, false)]
+        vec![Port::new("audio", self.kind)]
     }
     fn outputs(&self) -> Vec<(String, Kind)> {
         vec![("audio".into(), self.kind)]
