@@ -1,0 +1,22 @@
+# 依存の更新の PR (週 1 回)。Cargo.lock はルートの 1 つだけ (plugins-src・crates もこのワークスペース)。
+# AntiWebUI と wgpu のフォークは git の rev で固定しているので dependabot は触らない (docs/release.md)。
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # semver で互換の更新 (patch・minor) は 1 本にまとめる。major は個別の PR
+      cargo-compatible:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]
