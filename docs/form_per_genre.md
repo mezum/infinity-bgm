@@ -289,15 +289,14 @@ form_templates: &[FormTemplate {
 3. 雛形の検査 (`<id>_spec`): 並び・小節数・鳴る役・エネルギーの順。ダイジェストを bless (そのジャンルだけ変わる)。
 4. 共通の検査に当たったら、基準を緩める前に宣言との食い違いを見る。1 系統ごとに main へ。
 
-| 順 | 系統 | 前に要る段 | 見積り |
+| 順 | 系統 | 前に要る段 | 進め方 |
 |---|---|---|---|
-| 1 | uplifting・psytrance | 段 A (std 1 担当、1 日) | ジャンル 1 担当ずつ並列で半日。uplifting はブレイクダウン前半 (Break) + 後半 (Quiet)、山 1 つ。psytrance は 1 小節の無音とリエントリー、型 2 はブレイクなし |
-| 2 | trap・future-bass・melodic-dubstep | 段 B (半日) | 3 担当並列で半日。2 回目のドロップの前半 / 後半、setup の中身 (段 A で入れたもの) |
-| 3 | hard-techno・gabber・breakbeat-hardcore | 段 C (4 小節のセクションが重い。1〜1.5 日) | 3 担当並列で半日〜1 日。breakbeat-hc のキックの型の切り替えが重め |
-| 4 | 残り 22 ジャンル (ハウス系 6・テクノ系 4・トランス / ハード系 3・ハードコア 3・big-room 系 3・synthwave・eurobeat・chiptune) | 残りの段 (演出・Euro/Chip の雛形。1〜1.5 日) | 1 ジャンル 1〜2 時間、3 担当並列で 2〜3 日 |
+| 1 | uplifting・psytrance | 段 A (std 1 担当) | ジャンル 1 担当ずつ並列で。uplifting はブレイクダウン前半 (Break) + 後半 (Quiet)、山 1 つ。psytrance は 1 小節の無音とリエントリー、型 2 はブレイクなし |
+| 2 | trap・future-bass・melodic-dubstep | 段 B | 3 担当並列で。2 回目のドロップの前半 / 後半、setup の中身 (段 A で入れたもの) |
+| 3 | hard-techno・gabber・breakbeat-hardcore | 段 C (4 小節のセクションが重い) | 3 担当並列で。breakbeat-hc のキックの型の切り替えが重め |
+| 4 | 残り 22 ジャンル (ハウス系 6・テクノ系 4・トランス / ハード系 3・ハードコア 3・big-room 系 3・synthwave・eurobeat・chiptune) | 残りの段 (演出・Euro/Chip の雛形) | 3 担当並列で |
 
-合計: 共通の段 3.5〜4.5 日 + ジャンル 3.5〜5 日。共通の段とジャンルは系統ごとに交互に進むので、系統 1 が聴ける形で main に入るのは
-段 A の後の 1.5 日目。
+共通の段とジャンルは系統ごとに交互に進むので、系統 1 は段 A の後すぐに聴ける形で main に入る。
 
 ## 7. 結果: 段 A と uplifting・psytrance (2026-12-17)
 

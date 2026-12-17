@@ -10,7 +10,7 @@
 ## 1. 実行方法
 
 ```sh
-cargo test --release -- --ignored mood_report --nocapture             # 5 ジャンル × 100 シード (1 秒程度)
+cargo test --release -- --ignored mood_report --nocapture             # 5 ジャンル × 100 シード
 MOOD_SEEDS=300 cargo test --release -- --ignored mood_report --nocapture
 cargo test --release mood_limits -- --nocapture                       # 上限の検査 (値も表示する)
 cargo test --release -- --ignored build_report --nocapture            # ビルドの進行の型・根音の動き・ドロップへの繋がり (docs/harmony.md 9 章)
@@ -189,7 +189,7 @@ cargo test --release -- --ignored euro_lines_report --nocapture       # ユー�
 | Big Room などを聴いてみたが、主題の音の動き方が同じものが多い (docs/melody.md 6.20、2026-12) | 同じジャンルの別の曲どうしでモチーフの音程・向きの列、4 小節ごとの向き (上昇・下降・山・谷・平坦) の並び、主題の向きが一致する確率・種類・最頻の占有、跳躍の後の反対向きの 2 度・2 度の後の同じ向きの 2 度・フレーズ末の 2 度の下降・シーケンスの割合 (`theme_motion_report`。bigroom の 4 小節の平坦 74 → 36%、4 小節 × 4 の並びの一致 24.9 → 2.2%)。14 ジャンル × seed 1〜3 の RMS・peak・モノラル化と同じ seed の譜面の一致 (`motion_loudness`) | 既存の `melody_quality` (フック寄りの 2 度の下限を 0.04 に)・`climax_alignment`・`lead_harmony`・`mood_levels_keep_limits` |
 | 経過音はコードに縛られない形にしたい (docs/melody.md 6.21、2026-12) | 主題の順次・跳躍の後の反対向きの 2 度・2 度の後の同じ向きの 2 度・非和声音のうち前後とも 2 度 / 片側だけ / 繋がらない・強拍のコードトーン (`theme_motion_report`。順次 26〜49 → 31〜66%、跳躍の後の反対向きの 2 度 13〜30 → 19〜48%) | `passing_tones_free` (I の上の 8 分の G A B A G は仕上げで動かない)、`melody_quality` (音階の連続・2 度の上限を広げた)・`melody_tones_are_explained`・`mood_levels_keep_limits` |
 
-`mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード) で、数秒以内に終わる。上限は現在の値に
+`mood_limits` は 5 ジャンル × 12 シード (短調の割合だけ計画のみで 200 シード)。上限は現在の値に
 余裕を持たせたもの (おおむね 1.3〜2 倍)。上限を超えたら、まず `mood_report` で全体の値を見て、意図した変更なら上限と
 この文書を更新する。
 
@@ -382,54 +382,12 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 新しい指標を足すときは、計測レポートを `reports/` の領域のファイルに、しきい値の回帰テストを領域のファイルに置き、上の表と
 4 章の対応表に足す。
 
-## 実測値 (環境・負荷で変わる値)
+## 作業の記録
 
-新しい作業の実測はここに足さず、作業の文書 (docs/<作業>.md) に書く (並行の作業が末尾に追記して衝突するため。docs/compose_parallel.md)。
+新しい作業の記録はここに足さず、作業の文書 (docs/<作業>.md) に書く (並行の作業が末尾に追記して衝突するため。docs/compose_parallel.md)。
 
-README から移した、機械や実行時の負荷で変わる実測値。README (いまは gui.md・dj_engine.md など) には仕組みと目安だけを書き、値はここに置く。測り直したら
-日付と条件を付けて行を足す (古い値は消さずに残す)。
-
-### 表示と音のずれ (出力の遅延の見積もり)
-
-[gui.md](gui.md) の「表示と音のずれの調整」の内訳の実測。
-
-- MacBook Air の内蔵スピーカー、48 kHz: リングバッファ 288〜299 ms、デバイス側 13〜23 ms (コールバック 512 フレーム = 10.7 ms、
-  `playback − callback` 12.9 ms)。以前はリングバッファの分しか差し引いておらず、表示がデバイス側の分 (この機械で約 13〜23 ms)
-  だけ早かった
-
-### GUI の CPU
-
-[gui.md](gui.md) の「表示と音のずれの調整」の後の「負荷を抑えるための作り」を抑える作りの裏付け。
-
-実測 (Apple M4、Retina、release、窓 880×720、作曲しながら再生、30 秒間の CPU 時間から。1 コアに対する %):
-
-| 状態 | プロセス全体 (次の曲のレンダリングを含む。3 回) |
-|---|---|
-| 可視化 ON (30 Hz、2 デッキ波形) | 18〜19% |
-| 可視化 OFF (4 Hz) | 6.5〜7.5% |
-
-レスポンシブ化 (2026-12-10) 後の比較 (譜面 2 曲を流して 35 秒、レンダリングは軽い。同じ機械で前後の版を交互に 2 回ずつ。1 コアに対する %):
-
-| 版 / 窓 | プロセス全体 |
-|---|---|
-| 変更前 880×720 | 6.2 / 10.3% |
-| 変更後 880×720 | 6.3 / 6.6% |
-| 変更後 1600×1000 | 9.6 / 13.1% (描き直す面積が既定の約 1.6 倍。拡大波形の列数も 263 → 533) |
-
-- `ANTIWEBUI_FRAME_STATS` で見た 1 フレームの CPU は p50 で約 3.8 ms (両デッキ表示中)。30 Hz の UI だけで 1 コアの約 11%
-- 同じ画面を 20 Hz で描くとプロセス全体で約 16% (以前のスペクトラム + オシロ表示は 15 Hz で約 15%)
-- path 1 本の描画は 0.2 ms 前後 (1 フレームの CPU は点数より本数で増える)。全体波形の path を作り直すのは 1 本 30 µs 弱
-  (リサイズ中もデバウンスしていない理由)
-- アンダーランは全計測で 0
-
-一時停止・曲名の行の修正 (2026-12-12) の前後 (Apple M4、`--device null --priority normal`、窓 880×720、譜面 2 曲を 80 秒、
-`ANTIWEBUI_FRAME_STATS` の 1 フレームの CPU。他の作業でロードアベレージ 15〜30 の中で 1 回ずつ。プロセス全体の CPU 時間は
-レンダリングが大半で前後とも約 80 秒 / 80 秒なので比べていない):
-
-| 版 | フレーム数 | p50 | p95 | p99 |
-|---|---|---|---|---|
-| 変更前 | 2400 | 1.12 ms | 1.50 ms | 1.83 ms |
-| 変更後 | 2409 | 1.06 ms | 1.27 ms | 1.57 ms |
+README や作業の途中から移した記録のうち、同じコマンドを流せば同じ値が出るもの (統計・音量・音の差・ファイルの大きさ) だけを置く。
+描画や起動の速さのように機械と負荷で変わる値は書かない (描画の速さは `infinity-bgm bench` で手元で測れる)。
 
 ### 連続再生の統計 (10 ジャンル化の前の値)
 
@@ -462,211 +420,70 @@ README の「トランジション」から移した。どれも 5 ジャンル 
 `echo_out` 10.4%、`roll` 10.0%、`cut` 8.0%。ジャンルの組で分けると、同じジャンルの組は重なる種類が 79%、テンポ域の近い
 別ジャンルは 46%、テンポ域の遠い別ジャンル (重ねない区分のときだけ選ばれる) は 0%。
 
-### プログレッシブハウスの追加 (2026-12-13、Apple M4)
+
+### プログレッシブハウスの追加 (2026-12-13)
 
 - 音量: `proghouse_loudness` の 10 曲で RMS -16.1〜-14.4 dBFS・peak -1.0 dBFS・モノラル化 -0.85〜-0.54 dB・NaN 0。seed 1〜12 の `render` で RMS -16.9〜-14.4 dBFS。
-- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`: main と交互に 2 回ずつで 26.7x・26.8x (main) → 26.7x・26.7x (負荷 3 前後)。
-- ジャンルごとの描画速度 (`bench --songs 36` で 12 ジャンル × 3 曲、同じ回の中の比較。負荷が上がった時間帯で全体に低め): eurobeat 14.1x・dubstep 16.2x・EDM 16.6x・nu-disco 16.7x・trance 17.5x・**proghouse 18.5x**・deep house 19.0x・synthwave 20.2x・techno 20.5x・psytrance 21.4x・house 21.5x・chiptune 109x。いちばん重い eurobeat より軽い。
 
-### ハードスタイルの追加 (2026-12-13、Apple M4)
+### ハードスタイルの追加 (2026-12-13)
 
 - 音量 (高域の直しの後。docs/sound_design.md「ハードスタイル」): `euphoric_loudness` の 12 曲で RMS -16.1〜-14.9 dBFS・peak -1.0 dBFS・モノラル化 -0.47〜-0.32 dB・NaN 0。seed 11・12・21〜24 の `render` で RMS -15.7〜-14.7 dBFS。`master_highs` の seed 1〜3 で 4〜22 kHz -14.9〜-14.6 dB (直す前 -16.1〜-15.9 dB)。
-- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`: base と交互に 2 回ずつで 14.9x・14.1x (base) → 14.4x・14.8x (別の作業の負荷が高い時間帯。差は揺れの内)。
-- ジャンルごとの描画速度 (`bench --genre euphoric,eurobeat,psytrance --songs 6`、同じ回の中の比較): hardstyle 14.0x・12.2x、eurobeat 11.5x・9.0x、psytrance 14.1x・24.4x。いちばん重い eurobeat より軽い。
 
-### J-core の追加 (2026-12-13、Apple M4)
+### J-core の追加 (2026-12-13)
 
 - 音量: `jcore_loudness` の 10 曲で RMS -16.3〜-14.4 dBFS (ばらつき 1.92 dB)・peak -1.0 dBFS・モノラル化 -0.66〜-0.32 dB・NaN 0。seed 1〜12 の `render` で RMS -15.6〜-14.2 dBFS。
 - fm4 の音色の折り返し (`jcore_fm_presets`、20 Hz〜いちばん低い成分の 0.9 倍の帯域の全体比): エレピ -110〜-130 dB・ベル -98〜-121 dB・ブラス -81〜-96 dB・リード -84 dB 前後・ベース -44〜-77 dB (A5〜A7。ベースは A1〜A3)。
-- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`: base と交互に 2 回ずつで 27.1x・27.0x (base) → 26.8x・26.8x (差は揺れの内。jcore を足しても他のジャンルの描画は変わらない)。
-- ジャンルごとの描画速度 (`bench --genre jcore,eurobeat --songs 6`、同じ回の中の比較): jcore 22.7x・22.1x・22.7x、eurobeat 20.3x・20.8x・19.5x。いちばん重い eurobeat より軽い (fm4 は 1 声 4 オペレータのサインで、supersaw より軽い)。
 
-### WASM 段 1 (2026-12-14、Apple M4。docs/plugins.md 4.1.26)
+### WASM 段 1 (2026-12-14。docs/plugins.md 4.1.26)
 
-- マイクロ計測 (エフェクト 1 つを単独で、20 秒の信号。ms / 音声 1 秒。呼び出しの単位 32 = 32 サンプルごとに `control` と `process`、256 = 256 ごと。
-  wasmtime 51 / wasmi 2.0.6。最大差は wasmtime とネイティブの出力の差の最大値):
-
-| 種類 | ネイティブ 32 | wasmtime 32 | wasmtime 256 | wasmi 32 | 最大差 |
-|---|---:|---:|---:|---:|---:|
-| filter | 0.251 | 0.223 | 0.185 | 1.629 | 0 |
-| eq | 0.402 | 0.275 | 0.219 | 2.466 | 0 |
-| drive | 0.440 | 0.993 | 0.887 | 5.822 | 1.2e-7 |
-| crush | 0.111 | 0.283 | 0.252 | 1.642 | 0 |
-| chorus | 0.351 | 0.748 | 0.685 | 4.409 | 2.4e-5 |
-| delay | 0.174 | 0.235 | 0.189 | 1.145 | 0 |
-| reverb | 0.656 | 0.835 | 0.777 | 12.056 | 0 |
-| autopan | 0.015 | 0.093 | 0.033 | 0.454 | 6.0e-8 |
-| width | 0.012 | 0.092 | 0.043 | 0.535 | 0 |
-| duck | 0.162 | 0.151 | 0.113 | 0.811 | 0 |
-| comp | 0.429 | 0.813 | 0.735 | 5.058 | 2.4e-7 |
-| flanger | 0.305 | 0.299 | 0.229 | 2.099 | 0 |
-| phaser | 0.860 | 0.658 | 0.526 | 3.794 | 1.3e-6 |
-| tremolo | 0.075 | 0.149 | 0.081 | 0.908 | 6.0e-8 |
-| ringmod | 0.263 | 0.270 | 0.223 | 1.699 | 6.0e-8 |
-| haas | 0.050 | 0.129 | 0.072 | 0.693 | 0 |
-| notepan | 0.190 | 0.154 | 0.113 | 0.796 | 0 |
-| hardclip | 0.055 | 0.131 | 0.081 | 0.979 | 0 |
-| fm4 (8 音) | 7.232 | 9.123 | 8.773 | 66.517 | 2.5e-7 |
-
-- 同じ計測で: wasmtime のコンパイル (組み込みの 150 KB) 55〜86 ms、wasmi 0.6〜1.3 ms。インスタンスの生成 (+ `create`) 約 42 µs。
-  wasmtime の設定の費用: 燃料 +25〜60%、epoch +7〜11%、NaN の正規化 3〜10 倍。`simd128` でビルドしても変わらない。
-- `bench --priority normal`、変更前 (ab37dff) と交互に 2 回: house,techno,dubstep × 3 は 27.1x・27.2x → 24.1x・24.5x、jcore,hardstyle × 2 は 24.3x・24.3x → 21.6x・22.0x。
-  計測用に置き換える種類を変えた回 (`IBGM_WASM_KINDS`、house,techno,dubstep): 全部ネイティブ 26.9x、eq だけ 24.5x、phaser だけ 26.9x、hardclip・fm4 だけ 27.0x、全部 18.5x。
+- エフェクト 1 つを単独で通したときの wasmtime とネイティブの出力の差の最大値 (20 秒の信号): filter・eq・crush・delay・reverb・width・duck・flanger・haas・notepan・hardclip は 0、
+  drive 1.2e-7、chorus 2.4e-5、autopan・tremolo・ringmod 6.0e-8、comp 2.4e-7、phaser 1.3e-6、fm4 (8 音) 2.5e-7。
 - 音の差 (baseline の 33 本の WAV): RMS・モノラル化の低下の差 0.000 dB、peak の差 0.001 dB 以下、サンプル差の最大 1.2e-4〜2.7e-4、差の信号の RMS −93〜−90 dBFS。
-- 起動: 小さな譜面の `render` が 0.15 → 0.21 秒。バイナリ 27.05 → 38.15 MB。空からの `cargo build --release` 58 → 96 秒。
 
-### WASM 段 2 (2026-12-14、Apple M4。docs/plugins.md 4.1.28)
+### WASM 段 3 (2026-12-14。docs/plugins.md 4.1.29)
 
-- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、変更前 (6cec578) と交互に 2 回:
-  既定 (eq・phaser・hardclip・fm4 が WASM) 24.4x・24.6x → 26.0x・25.8x、全部ネイティブ (`IBGM_WASM_KINDS=none`) 26.9x・27.0x → 26.6x・26.6x、
-  全部 WASM (`all`、試算) 18.4x・18.5x → 22.4x・22.4x。
-- 曲の中の eq 1 つあたり (house seed 1 の 25 個、Time Profiler): ネイティブ 0.22 ms / 音声 1 秒、WASM 0.28 ms。
-- マイクロ計測 (段 1 と同じ道具。各 3 回の最小、eq は hp 300 Hz だけ。ms / 音声 1 秒。「WASM 32」は 32 ごとに `control` + `process`、
-  「WASM run」は 256 ごとに `ibgm_run` 1 回 (中で 32 ごとに `control`)。ネイティブの値は曲の中より遅く出ることがある (4.1.28)):
+- (A) エフェクト 17 種をすべて WASM に。音の差 (baseline の 38 本の WAV のうち変わった 35 本): RMS・peak・モノラル化の低下の差 0.000 dB、サンプル差の最大 2.5e-5〜2.6e-4、差の信号の RMS −109〜−89.5 dBFS。
+- 段 3 の後 ((A) と、DJ のエフェクトをブロック単位にした (B)): 音量 (seed 5 の 8 ジャンル) RMS −16.22〜−14.95 dBFS、peak −1.00 dBFS、モノラル化 −1.29〜−0.32 dB、NaN 0。
 
-| 種類 | ネイティブ 32 | WASM 32 | WASM run |
-|---|---:|---:|---:|
-| filter | 0.238 | 0.219 | 0.217 |
-| eq | 0.458 | 0.334 | 0.311 |
-| drive | 0.438 | 0.998 | 0.923 |
-| crush | 0.087 | 0.293 | 0.269 |
-| chorus | 0.351 | 0.747 | 0.723 |
-| delay | 0.172 | 0.235 | 0.207 |
-| reverb | 0.656 | 0.842 | 0.811 |
-| autopan | 0.015 | 0.096 | 0.077 |
-| width | 0.013 | 0.094 | 0.055 |
-| duck | 0.163 | 0.165 | 0.163 |
-| comp | 0.428 | 0.814 | 0.786 |
-| flanger | 0.305 | 0.304 | 0.278 |
-| phaser | 0.824 | 0.657 | 0.654 |
-| tremolo | 0.075 | 0.160 | 0.122 |
-| ringmod | 0.261 | 0.285 | 0.246 |
-| haas | 0.049 | 0.135 | 0.089 |
-| notepan | 0.185 | 0.170 | 0.135 |
-| hardclip | 0.055 | 0.134 | 0.108 |
-| fm4 | 7.252 | 9.108 | 9.082 |
-
-- WASM の中の数学関数の時間 / 描画の時間 (全部 WASM、256 化の後、seed 2 を 1 曲ずつ): house 7.3%、dubstep 7.3%、techno 6.0%。
-- wasm 側のビルド設定 (マイクロ計測): `lto = "fat"`・`codegen-units = 1`、`wasm-opt -O3` とも ±数 %。
-
-### WASM 段 3 (2026-12-14、Apple M4。docs/plugins.md 4.1.29)
-
-- (A) エフェクト 17 種をすべて WASM に。`bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、変更前 (bb2e594) と交互に 2 回:
-  合計 25.9x・25.9x → 22.3x・22.3x、house 28.8x・29.0x → 24.0x・24.9x、techno 28.4x・28.5x → 24.5x・23.8x、dubstep 22.2x・22.1x → 19.4x・19.5x。
-- 音の差 (baseline の 38 本の WAV のうち変わった 35 本): RMS・peak・モノラル化の低下の差 0.000 dB、サンプル差の最大 2.5e-5〜2.6e-4、差の信号の RMS −109〜−89.5 dBFS。
-- (B) DJ のエフェクトをブロック単位に (WASM)。繋ぎの間の `Dj::process` (ms / 音声 1 秒、5 回の最小。変更前 = ネイティブで 1 サンプルずつ / (A) = WASM で 1 サンプルずつ / (B) = WASM でブロック):
-  long_mix 3.40 / 3.36 / 3.45、filter_sweep 4.29 / 8.48 / 4.02、echo_out 3.79 / 6.83 / 3.55、reverb_out 4.57 / 7.60 / 4.16、roll 3.14 / 4.91 / 3.34、cut 1.97 / 1.98 / 2.05、scratch 2.02 / 2.02 / 2.02。
-- DJ のエフェクトのインスタンスの生成 (暖まった後の 200 回の平均): filter 35〜39 µs、delay 105〜111 µs、reverb 46 µs。破棄 7〜19 µs。
-- 段 3 の後 ((A)+(B)): `bench` 合計 25.7x・25.6x (bb2e594) → 22.5x・22.7x。音量 (seed 5 の 8 ジャンル): RMS −16.22〜−14.95 dBFS、peak −1.00 dBFS、モノラル化 −1.29〜−0.32 dB、NaN 0。
-
-### WASM 段 4 区切り 1 (2026-12-14、Apple M4。docs/plugins.md 4.1.30)
+### WASM 段 4 区切り 1 (2026-12-14。docs/plugins.md 4.1.30)
 
 - シンセの切り出し (`ibgm-synth`、ネイティブのまま): baseline 304 ファイル一致。
-- シンセを WASM に。マイクロ計測 (`synth_speed`。0.5 秒ごとに 4 音の和音、256 ずつ `run`、20 秒 × 3 回の最小。ms / 音声 1 秒、ネイティブ → WASM):
-  supersaw 6.09 → 6.94、reese 0.85 → 0.97、sub_bass 0.41 → 0.65、warm_pad 3.67 → 4.22、pluck 2.18 → 2.91、fm_epiano 3.82 → 5.67、
-  ks_pluck 2.20 → 2.57、chip_square 0.34 → 0.49 (1.14〜1.61 倍)。
-- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、変更前 (b0111c0) と交互に 2 回: 合計 21.6x・21.7x → 19.9x・20.0x、
-  house 23.9x・24.0x → 22.4x・22.2x、techno 23.7x・23.6x → 22.4x・22.4x、dubstep 18.6x・18.9x → 16.8x・16.7x、
-  パッド 8 トラックの音源 15.2・14.8 → 17.9・18.5 ms / 音声 1 秒。chiptune 96.9x → 88.9x、jcore 18.9x → 18.5x (1 回ずつ)。
-- 音の差 (baseline の 38 本の WAV のうち変わった 36 本): RMS・peak・モノラル化の低下の差 0.000 dB。サンプル差の最大 2.4e-7〜1.5e-3
+- シンセを WASM に。音の差 (baseline の 38 本の WAV のうち変わった 36 本): RMS・peak・モノラル化の低下の差 0.000 dB。サンプル差の最大 2.4e-7〜1.5e-3
   (差の信号の RMS −159〜−88.8 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_pianohouse 9.9e-3 (−69.0 dBFS)。
 - 音量 (seed 5 の 8 ジャンル): RMS −16.22〜−14.95 dBFS、peak −1.00 dBFS、モノラル化 −1.29〜−0.32 dB、NaN 0。
 - `builtin.wasm` 175 KB → 224 KB。
 
-### WASM 段 4 区切り 2 (2026-12-14、Apple M4。docs/plugins.md 4.1.30)
+### WASM 段 4 区切り 2 (2026-12-14。docs/plugins.md 4.1.30)
 
-- ドラムも WASM に、本体のネイティブの経路を消した。`builtin.wasm` 224 KB → 248 KB。起動時のコンパイル (`wasmtime::Module::new`、5 回の最小):
-  175 KB 140 ms → 224 KB 177 ms → 248 KB 196 ms。
-- マイクロ計測 (`synth_speed`。別の担当の重いテストと重なったので比だけ使う。WASM / ネイティブ): シンセ 8 種 1.11〜1.58 倍、
-  ドラム 7 種 (house の kick・snare・clap・hat、techno の ride、bigroom の crash、chip の kick) 1.32〜1.94 倍。
-- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、変更前 (b0111c0) と交互に 2 回: 合計 22.2x・22.4x → 19.6x・19.6x (−12%)、
-  house 24.5x・24.9x → 21.9x・21.9x、techno 24.5x・24.4x → 21.6x・21.5x、dubstep 18.9x・19.3x → 16.6x・16.7x、
-  パッド 8 トラックの音源 14.7・15.2 → 17.9・17.7 ms / 音声 1 秒。chiptune 97.4x → 82.0x、jcore 18.9x → 17.3x (1 回ずつ)。
+- ドラムも WASM に、本体のネイティブの経路を消した。`builtin.wasm` 224 KB → 248 KB。
 - 音の差 (baseline の 38 本の WAV のうち変わった 36 本): RMS・peak・モノラル化の低下の差 0.001 dB 以内。サンプル差の最大 1.2e-7〜7.3e-3
   (差の信号の RMS −151〜−75.5 dBFS)、ただし gen_deephouse 3.0e-2 (−59.9 dBFS)・gen_pianohouse 9.9e-3 (−68.9 dBFS)。
 - deephouse・house の差は `pad` 1 トラックの位相のずれ: そのトラックの 10 秒ごとの RMS の差 0.0098 dB・0.0062 dB 以内、1/3 オクターブの帯域の差 0.0095 dB・0.0063 dB 以内。
 - 音量 (seed 23 の 10 ジャンル): RMS −16.59〜−14.87 dBFS、peak −1.00 dBFS、モノラル化 −0.79〜−0.03 dB、NaN 0。
 
-### 描画の並列化 (2026-12-14、Apple M4 (P 4 + E 6)。docs/plugins.md 4.1.31)
+### 描画の並列化 (2026-12-14。docs/plugins.md 4.1.31)
 
-- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3` (house・techno・dubstep の実時間比、合計)。変更前 (e6ccd1c) とスレッド数 1〜4 を交互に 2 回。
-  CPU は `/usr/bin/time -l` の user (作曲と後半の無音の表の約 5.3 秒を含む。どれも 1 スレッドで同じ):
-
-  | | 1 回目 | 2 回目 | 実時間 | user |
-  |---|---|---|---|---|
-  | 変更前 | 22.0x・21.7x・16.8x、合計 19.7x | 22.1x・21.8x・16.8x、合計 19.8x | 41.5・41.5 秒 | 41.4・41.3 秒 |
-  | 1 スレッド | 22.6x・22.3x・17.2x、合計 20.2x | 22.8x・22.4x・17.4x、合計 20.4x | 40.7・40.5 秒 | 40.7・40.4 秒 |
-  | 2 スレッド | 37.8x・39.6x・31.1x、合計 35.6x | 37.0x・39.3x・31.6x、合計 35.5x | 25.5・25.5 秒 | 41.6・41.7 秒 |
-  | 3 スレッド | 43.8x・46.0x・36.5x、合計 41.4x | 48.0x・46.4x・36.4x、合計 42.6x | 22.6・22.3 秒 | 46.2・45.5 秒 |
-  | 4 スレッド | 49.8x・55.4x・42.2x、合計 48.3x | 48.1x・55.1x・38.2x、合計 45.8x | 20.2・21.2 秒 | 45.4・49.5 秒 |
-
-  描画の CPU (user − 約 5.3 秒) は、変更前 36.1 秒に対して 1 スレッド 35.1〜35.4 秒、2 スレッド 36.3〜36.4 秒 (+1%)、3 スレッド 40.2〜40.9 秒 (+12%)、
-  4 スレッド 40.1〜44.2 秒 (+11〜22%)。3 本目からは E コアに載る分と待ち合わせで CPU 時間が増える。
-- 重い曲の `render` (実時間比、変更前 / 1・2・3 スレッド、user 秒):
-  eurobeat seed 44 15.3x / 15.5x・25.9x・31.6x (13.5 / 13.3・14.4・15.4)、hardstyle seed 46 15.4x / 16.6x・31.0x・39.7x (13.3 / 12.3・12.5・13.5)、
-  jcore seed 26 18.0x / 18.4x・32.3x・40.4x (12.1 / 11.8・12.1・12.8)、house seed 42 18.6x / 19.1x・34.0x・41.7x (14.8 / 14.4・14.7・15.5)。
-  eurobeat は重いトラックが残るので 2 スレッドでも 1.7 倍に留まる。
-- 1 スレッドは変更前より 1〜3% 速い (区間ごとにトラックをまとめて描くので、トラックの状態がキャッシュに残る)。
-- `play --device null --stop-after 10 --seed 3` (既定 2 スレッド): underrun 0・xrun 0、146 秒で user 265 秒。
 - `--priority low` の手伝いのスレッドも QoS utility (`ps -M` の PRI 20。呼び出し側と同じ。normal のスレッドは 31)。
 
-### プラグインの探索先と、組み込みの WASM を実行時に読む (2026-12-14、Apple M4。docs/plugins.md 4.1.32)
+### プラグインの探索先と、組み込みの WASM を実行時に読む (2026-12-14。docs/plugins.md 4.1.32)
 
-- 起動時間 (9 回の中央値、秒。変更前は main の 6c0899a。別のカレントディレクトリから絶対パスで起動、組み込みは実行ファイルの横の `plugins/` から):
-
-  | | 変更前 | 後 | 差 |
-  |---|---:|---:|---:|
-  | `render` (1 小節・1 トラックの譜面) | 0.110 | 0.111 | 0 |
-  | `generate --seed 1 --genre pianohouse` | 0.012 | 0.105 | +0.094 |
-  | `usage` (不明なサブコマンド) | 0.010 | 0.104 | +0.094 |
-  | `gui --device null --quit-after 1` (終わるまで、3 回) | 1.08〜1.09 | 1.18〜1.19 | +0.10 |
-
-  - 変更前は組み込みを登録簿を最初に引くときにコンパイルしていた (`generate` は引かないのでコンパイルしない。`render` はもともと払っていた)。
-    後は起動時に必ず読むので、どのコマンドも約 0.09 秒増える。GUI は窓が出るまでが約 0.1 秒遅くなる。
-  - 内訳 (計測用に時刻を出して 3 回): ファイルを読む 0.04〜0.15 ms、`wasmtime::Module::new` (機械語への変換、248 KB、1 スレッド) 92〜113 ms、
-    インスタンスの生成とマニフェストの読み取り 0.5 ms。ほぼ全部が変換。
-  - 参考 (実装していない): 変換結果をキャッシュした場合、`Module::serialize` の結果 (669 KB) からの `Module::deserialize` は 0.1 ms で、
-    起動の約 0.09 秒がほぼ無くなる見込み。`Module::deserialize` は `unsafe` (中身を検査せずに機械語として実行する) なので、
-    キャッシュのファイルを第三者が書き換えられる場所に置くと任意のコードを実行されうる。本体が書いた場所だけから読み、wasmtime の版・設定・
-    元の `.wasm` のハッシュで鍵を付けること。wasmtime の `parallel-compilation` (依存に rayon が増える) でも変換は数分の一になる見込み (未計測)。
-- 実行ファイル: 38,332,192 → 38,093,824 バイト (−238 KB。埋め込んでいた `builtin.wasm` 248 KB の分)。配布物は実行ファイル + `plugins/ibgm/builtin/builtin.wasm` (248,477 バイト)。
+- 変更前は組み込みを登録簿を最初に引くときにコンパイルしていた (`generate` は引かないのでコンパイルしない。`render` はもともと払っていた)。
+  後は起動時に必ず読むので、どのコマンドも起動が遅くなる。起動の時間のほぼ全部が `wasmtime::Module::new` (機械語への変換)。
+- 参考 (実装していない): 変換結果をキャッシュすれば (`Module::serialize` の結果からの `Module::deserialize`)、起動の遅れはほぼ無くなる見込み。
+  `Module::deserialize` は `unsafe` (中身を検査せずに機械語として実行する) なので、キャッシュのファイルを第三者が書き換えられる場所に置くと
+  任意のコードを実行されうる。本体が書いた場所だけから読み、wasmtime の版・設定・元の `.wasm` のハッシュで鍵を付けること。
+  wasmtime の `parallel-compilation` (依存に rayon が増える) でも変換は速くなる見込み (未計測)。
+- 配布物は実行ファイル + `plugins/ibgm/builtin/builtin.wasm` (248,477 バイト)。
 - `scripts/baseline.sh` (変更前のバイナリで取った基準と比べる): 304 ファイル全部一致 (譜面・ログ・PCM)。
 
-### 組み込みの WASM を 1 プラグイン 1 ファイルに (2026-12-14、Apple M4。docs/plugins.md 4.1.34)
-
-別の担当の作業で負荷が高い間 (1 分平均 8〜24) に測った。前 = main 6ecc48c のバイナリと `plugins/`。
+### 組み込みの WASM を 1 プラグイン 1 ファイルに (2026-12-14。docs/plugins.md 4.1.34)
 
 - `.wasm` の合計: 248,477 バイト (1 ファイル) → 1,755,408 バイト (21 ファイル。72〜132 KB、最大は `synth` 132 KB・`drum` 113 KB)。
-- 起動時間 (10 回の中央値、秒。別のカレントディレクトリから絶対パスで起動、組み込みは実行ファイルの横の `plugins/` から。ファイルごとに別のスレッドで変換):
-
-  | | 前 | 後 |
-  |---|---:|---:|
-  | `usage` (不明なサブコマンド) | 0.216 | 0.224 |
-  | `generate --seed 1 --genre pianohouse` | 0.221 | 0.228 |
-  | `render tests/fixtures/mini_b.yaml` | 0.599 | 0.638 |
-
-- `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3 --no-fx` (前と後を交互に 2 回ずつ): 16.7x・13.7x (前) → 17.8x・12.8x (後)。揺れの内。
-- `cargo xtask wasm`: 空から (wasm32 の target を消して) 前 4.8〜4.9 秒 → 後 5.0〜5.3 秒、`crates/fx/src/space.rs` に touch して 0.9 秒 → 1.3 秒
-  (エフェクト 17 個のリンクをし直す)。
+- 組み込みは実行ファイルの横の `plugins/` から読み、ファイルごとに別のスレッドで変換する。
 - `scripts/baseline.sh compare`: 304 ファイル全部一致。
 
-### プラグインの元のソースを 1 プラグイン 1 クレートに (2026-12-14、Apple M4。docs/plugins.md 4.1.35)
-
-別の担当の作業で負荷がとても高い間 (1 分平均 35〜50) に測った。前 = main 5b4336f (`git archive` で取り出したもの)。ビルドはどちらも別の空の `CARGO_TARGET_DIR`。
+### プラグインの元のソースを 1 プラグイン 1 クレートに (2026-12-14。docs/plugins.md 4.1.35)
 
 - `.wasm` の合計 (組み込み 21 + 見本 1): 1,828,251 → 1,820,521 バイト。
-- wasm32 のビルド (`cargo xtask wasm` の中の `cargo build`、同じ RUSTFLAGS): 空から 6.2 秒 → 6.4 秒、プラグイン 1 つに touch (前 `crates/fx/src/filter.rs`、
-  後 `plugins-src/builtin/eq/src/lib.rs`) 1.0 秒 → 0.4 秒、`crates/dsp` に touch 1.4 秒 → 1.2 秒。
-- ネイティブの `cargo build --release` (空から): 271.7 秒 (CPU 927.7 秒) → 249.2 秒 (CPU 962.0 秒)。実時間は負荷の揺れの内、CPU 時間は約 4% 増 (クレートが 7 個 → 23 個、ネイティブの cdylib 21 個のリンク)。
+- プラグイン 1 つのソースに触れたときにビルドし直す範囲が狭くなる。その代わりクレートが 7 個 → 23 個に増え、ネイティブの cdylib 21 個をリンクする。
 - `scripts/baseline.sh compare`: 304 ファイル全部一致。
-
-### ジャンルの「らしさ」の計測 (2026-12-14、Apple M4。docs/genre_character.md)
-
-- `genre_character_report` (14 ジャンル × 50 曲、作曲だけ): 約 4 秒 (`IBGM_TEST_JOBS=3`)。
-
-### テストの時間
-
-- 計測レポート全部 (`cargo test --release -- --ignored`): 10 コアで約 35 分 (最も長いのは `track_cost`)
-- compose の回帰テスト全体 (`IBGM_TEST_JOBS=5`・`--test-threads=4`、2026-12-14、Apple M4。同じ機械で別の作業が動いていて load average 20〜40):
-  描画の共有 (`common.rs` の `song`) ・`chain_types_sane` の抜粋・`gap_keeps_tail_and_fills` の並列化の前 2091 秒・CPU 7538 秒・最大の常駐メモリ 2.11 GB、
-  後 1338 秒・CPU 5128 秒・2.54 GB (docs/test_review.md 10 章)。

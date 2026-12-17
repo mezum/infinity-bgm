@@ -2,23 +2,23 @@
 
 > ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
 
-全テスト (`IBGM_TEST_JOBS=5 cargo test --release --no-fail-fast -- --test-threads=4`) が 20 分前後かかるので、
-時間の内訳を測り、不要・重複・削れるものを洗い出した。**この文書は調査だけで、コードは変えていない。**
+全テスト (`IBGM_TEST_JOBS=5 cargo test --release --no-fail-fast -- --test-threads=4`) が重いので、
+どこに時間がかかっているかを測り、不要・重複・削れるものを洗い出した。**この文書は調査だけで、コードは変えていない。**
 「確かめた事実」(計測・コードを読んで確かめたこと) と「推測」(見積り・判断) を分けて書く。
 計測は 19a984d、行番号 (file:line) は 6ecc48c (main。19a984d からテストは melody.rs しか変わっていない) のもの。
+時間の値は機械と負荷で変わるので書かない (測り方は 9 章)。
 
 ## 1. 結論
 
-- 全テストの時間のほぼ全部が `ibgm-compose` の実行ファイル (1103〜1124 秒)。その CPU 時間の **約 9 割は曲全体を描画する 16 本のテスト**
-  (計 約 5900 CPU 秒、描画 1 曲 ≈ 15〜22 CPU 秒)。作曲だけのテスト 112 本は全部で 640 CPU 秒・単独で 129 秒しかかからない。
+- 全テストの時間のほぼ全部が `ibgm-compose` の実行ファイル。その CPU 時間の大半は **曲全体を描画する 16 本のテスト**。
+  作曲だけのテスト 112 本は軽い。
 - 効果の大きい順に:
-  1. `chain_types_sane` (1 本で 1740 CPU 秒 = compose の 27%): 13 ジャンル × 6 通りの曲全体を 78 回描画している。ジャンルを絞る・
-     最初のドロップまでに切る、で 1200〜1500 CPU 秒減らせる見込み。
+  1. `chain_types_sane` (1 本で compose の中で最も重い): 13 ジャンル × 6 通りの曲全体を 78 回描画している。ジャンルを絞る・
+     最初のドロップまでに切る、で大きく減らせる見込み。
   2. 曲全体の音量・高域・ステレオを見る 4 種のテスト (`*_loudness` 9 本・`master_highs`・`stereo_width_and_mono`・`break_build_kick_fade`
      の全体の描画) が **同じ (ジャンル, seed) の曲を別々に描画している**。1 回の描画から全部の指標を取れば、検出力を落とさずに
-     約 1100 CPU 秒減る。ついでに、今は曲全体の RMS の回帰の検査が 1 曲 (house・trance・EDM、`break_build_kick_fade` の中) か無い (eurobeat・chiptune) ジャンルも 3 曲ずつ見られる。
-  3. 上の 2 つで compose の CPU 時間 約 6500 秒のうち 約 2300〜2600 秒 (35〜40%) が減り、compose の実時間は 1103 秒 → **約 660〜720 秒**
-     (全テストで 7 分前後の短縮) と見積もる (推測。6 章)。
+     描画の回数が減る。ついでに、今は曲全体の RMS の回帰の検査が 1 曲 (house・trance・EDM、`break_build_kick_fade` の中) か無い (eurobeat・chiptune) ジャンルも 3 曲ずつ見られる。
+  3. 上の 2 つで compose の描画の回数が大きく減り、実時間も縮む (推測。6 章)。
 - seed を減らす案 (音量 10 → 5 曲、`master_highs` 3 → 1 曲) は、計測した値で見ると **検出力がはっきり落ちる** (曲ごとのばらつきの検査が
   緩くなる) ので勧めない (5 章)。
 - `#[ignore]` のレポート・doc テスト・player / core のテストは時間にほぼ効いていない。WASM 化の後に残ったネイティブとの比較 (core) は
@@ -27,62 +27,57 @@
   テストとは重なっていない。出力を変える変更では毎回「全部違う」になるだけなので省ける。264 曲の方は 11 ジャンルしか見ていない
   (proghouse・hardstyle・jcore が抜けている)。
 
-## 2. 時間の内訳 (確かめた事実)
+## 2. 重い所の内訳 (確かめた事実)
 
 ### 2.1 実行ファイルごと
 
-統括の全テストのログ (`test-19a984d.txt`・`test-3f80f2b.txt`、Apple M4 10 コア) の `finished in`:
+統括の全テストのログ (`test-19a984d.txt`・`test-3f80f2b.txt`) の `finished in` で比べた。
 
-| 実行ファイル | テスト | 時間 |
+| 実行ファイル | テスト | 重さ |
 |---|---|---|
-| `ibgm-compose` | 128 本 (+ ignore 72) | 1123.5 秒 / 1103.1 秒 |
-| `ibgm-player` | 54 本 (+ ignore 6) | 18.3 秒 / 20.3 秒 |
-| `ibgm-core` | 63 本 (+ ignore 3) | 3.6 秒 / 3.9 秒 |
-| `infinity-bgm` (アプリ) | 16 本 | 0.6 秒 |
-| ほか (プラグイン・sdk・synth・osc 等) | 計 16 本 | 0.0 秒 |
-| doc テスト (13 クレート、どれも 0 本) | 0 本 | 合計 1.9 秒 (`cargo test --release --doc` を作り直し無しで実測) |
+| `ibgm-compose` | 128 本 (+ ignore 72) | ほぼ全部 |
+| `ibgm-player` | 54 本 (+ ignore 6) | 軽い |
+| `ibgm-core` | 63 本 (+ ignore 3) | 軽い |
+| `infinity-bgm` (アプリ) | 16 本 | ほぼ 0 |
+| ほか (プラグイン・sdk・synth・osc 等) | 計 16 本 | ほぼ 0 |
+| doc テスト (13 クレート、どれも 0 本) | 0 本 | ほぼ 0 |
 
-これに加えてビルドがある (`cargo test --release -p ibgm-compose --no-run` が負荷のある状態で 1 分 56 秒。全体のビルドは変更の範囲次第)。
-テストの見直しで縮められるのは compose だけと言ってよい。
+これに加えてビルドがある (全体のビルドは変更の範囲次第)。テストの見直しで縮められるのは compose だけと言ってよい。
 
 ### 2.2 compose の中
 
 測り方: `cargo test --release -p ibgm-compose --no-run` で作ったテストの実行ファイルを `crates/compose` で
 `/usr/bin/time -l env IBGM_TEST_JOBS=4 <bin> --exact --test-threads=1 --nocapture <名前>` で 1 本ずつ動かし、user (CPU 時間) を見た。
-同じ機械で別の作業が動いていて負荷 (load average) が 6〜22 と揺れたので、**実時間より CPU 時間を比べる**。同じテストの 2 回の計測で
-最大 3 割ずれた (`master_highs` 883 / 1131 CPU 秒)。
+同じ機械で別の作業が動いていて負荷が揺れたので、**実時間より CPU 時間を比べる**。同じテストの 2 回の計測でも大きくずれることがある。
 
-| テスト (場所) | 描画するもの | CPU 秒 | 実時間 (jobs 4) |
-|---|---|---:|---:|
-| `chain_types_sane` (crates/compose/src/compose/tests/sound.rs:414) | 13 ジャンル × (元 + 型 5 通り) の曲全体 = 78 曲 | 1740〜1890 | 555〜581 |
-| `master_highs` (sound.rs:5267) | 14 ジャンル × seed 1〜3 の曲全体 = 42 曲 | 883〜1131 | 282〜339 |
-| `*_loudness` 9 本 (sound.rs:1310・1565・2148・2345・2548・2737・2888・3017・3121) | techno 8・hardstyle 12・ほか 7 ジャンル 10 曲 = 90 曲 | 計 1915 (1 本 122〜256) | 1 本 35〜88 |
-| `lead_stands_out` (sound.rs:5560) | 14 ジャンル × 2 曲を最初のドロップの終わりまで、トラックごとに解析 | 341 | 105 |
-| `break_build_kick_fade` (sound.rs:3702) | 作曲 14 × 25 曲 + ダンス系 12 ジャンル × (曲全体 1 + キックだけ 1) | 336 | 126 |
-| `stereo_width_and_mono` (crates/compose/src/compose/tests/stereo.rs:117) | 14 ジャンル × seed 2 の曲全体 = 14 曲 | 289 | 111 |
-| `bell_highs` (sound.rs:5140) | 6 曲の全体 (トラック 1 本の寄与を解析) | 160 | 57 |
-| `gap_keeps_tail_and_fills` (crates/compose/src/compose/tests/structure.rs:914) | 14 × 2 曲の抜粋を 3 通り = 84 回。**並列にしていない** | 100 | 101 |
-| 上の 16 本の計 | | 約 5900 | |
-| 残りの 112 本 (`--skip` で上を除き、jobs 5・threads 4 でまとめて) | 作曲だけ、または数小節のソロ | 638 | **129** |
+重いテスト (重い順):
 
-残りのうち目立つもの (1 本ずつ、CPU 秒): `drum_var_combos` 46、`euro_sabi_vs_riff` 28、`lead_alt_switch` 13 (直列)、
-`upper_shapes_sane` 11、`mood_levels_keep_limits` 10、`setup_percussion_and_bass` 8、`sound_chains` 4、`new_sounds_sane` 3、
-`kick_punch` 2、`rev_crash_lengths` 1.6、`instrument_presets_sane` 1.2、`euro_lead_attack` 0.9、`build_roll_after_away_return` 0.8
-(全ジャンル 300 曲を回すが計画だけで決まる所が多い)。**作曲は 1 曲数 ms で、作曲の重複はほぼ時間に効かない。**
+| テスト (場所) | 描画するもの |
+|---|---|
+| `chain_types_sane` (crates/compose/src/compose/tests/sound.rs:414) | 13 ジャンル × (元 + 型 5 通り) の曲全体 = 78 曲 |
+| `master_highs` (sound.rs:5267) | 14 ジャンル × seed 1〜3 の曲全体 = 42 曲 |
+| `*_loudness` 9 本 (sound.rs:1310・1565・2148・2345・2548・2737・2888・3017・3121) | techno 8・hardstyle 12・ほか 7 ジャンル 10 曲 = 90 曲 |
+| `lead_stands_out` (sound.rs:5560) | 14 ジャンル × 2 曲を最初のドロップの終わりまで、トラックごとに解析 |
+| `break_build_kick_fade` (sound.rs:3702) | 作曲 14 × 25 曲 + ダンス系 12 ジャンル × (曲全体 1 + キックだけ 1) |
+| `stereo_width_and_mono` (crates/compose/src/compose/tests/stereo.rs:117) | 14 ジャンル × seed 2 の曲全体 = 14 曲 |
+| `bell_highs` (sound.rs:5140) | 6 曲の全体 (トラック 1 本の寄与を解析) |
+| `gap_keeps_tail_and_fills` (crates/compose/src/compose/tests/structure.rs:914) | 14 × 2 曲の抜粋を 3 通り = 84 回。**並列にしていない** |
 
-合計は約 6500 CPU 秒で、全テストの compose の 1103 秒から割ると平均 5.9 コアが埋まっている (`IBGM_TEST_JOBS=5` の枠 5 + 枠を取らずに
-直列で動くテスト)。描画の重いテストは枠 (`crates/core/src/test_jobs.rs`) を取り合うので、**compose の実時間は描画の CPU 時間の合計で
+残りの 112 本 (`--skip` で上を除き、jobs 5・threads 4 でまとめて) は作曲だけか数小節のソロで、まとめても軽い。
+そのうち比べて重いのは `drum_var_combos`・`euro_sabi_vs_riff`・`lead_alt_switch` (直列)・`upper_shapes_sane`・`mood_levels_keep_limits`
+(`build_roll_after_away_return` は全ジャンル 300 曲を回すが計画だけで決まる所が多い)。**作曲は描画よりずっと軽く、作曲の重複はほぼ時間に効かない。**
+
+描画の重いテストは枠 (`crates/core/src/test_jobs.rs`) を取り合うので、**compose の実時間は描画の CPU 時間の合計で
 ほぼ決まる** (推測。終わり際は 2.4 節)。
 
-### 2.3 描画 1 曲の費用
+### 2.3 描画 1 曲
 
-`stereo_width_and_mono` の 14 曲で 289 CPU 秒 = 1 曲 20.7 秒、`master_highs` で 21〜27 秒、`chain_types_sane` で 22 秒、`peaktime_loudness` で 15 秒。
-テストの描画は `crate::render` (1 スレッド、crates/core/src/render.rs:671)。
+テストの描画は `crate::render` (1 スレッド、crates/core/src/render.rs:671)。曲全体の描画 1 曲は作曲 1 曲よりずっと重い。
 
 ### 2.4 終わり際
 
 libtest は名前の順にテストを始めるので、`stereo::*`・`structure::*`・`title::*` は後半に始まる。どちらのログでも最後に終わったのは
-`stereo_width_and_mono` (127 番目) と `gap_keeps_tail_and_fills` (128 番目、直列で約 100 秒)。最後の 1〜2 分は空いているコアがある
+`stereo_width_and_mono` (127 番目) と `gap_keeps_tail_and_fills` (128 番目、直列)。最後のしばらくは空いているコアがある
 (推測。1 本ずつの終わりの時刻はログに無い)。
 
 ## 3. 重複 (確かめた事実と、その扱いの案)
@@ -113,7 +108,7 @@ libtest は名前の順にテストを始めるので、`stereo::*`・`structure
   seed・指標を出せば、どこが落ちたかは分かる。いちばん単純。
 - (b) プロセス内のキャッシュ (`(Genre, seed)` → 指標の小さな構造体。PCM は持たない。1 曲 4 分の PCM は約 90 MB なので PCM を持つと
   40 曲で数 GB になる)。テストは分かれたまま。最初に頼んだテストが描画し、他は待つ。**待つ側は `test_jobs` の枠を取る前に待つ**こと
-  (枠を持ったまま待つと、枠を無駄に塞ぐ)。`--exact` で 1 本だけ流すときは今と同じ時間。
+  (枠を持ったまま待つと、枠を無駄に塞ぐ)。`--exact` で 1 本だけ流すときは今と同じ。
 
 どちらでも描画は、音量のテストの曲 (90 曲) + `master_highs` のうち音量のテストの無い 5 ジャンル × 3 曲 (15 曲) = 105 曲になる
 (今は 90 + 42 + 14 + 13 + 12 = 171 曲)。`chain_types_sane` の「元」も同じキャッシュから取れる (4 章の案で抜粋にするなら別)。
@@ -125,8 +120,8 @@ libtest は名前の順にテストを始めるので、`stereo::*`・`structure
 |---|---|---|
 | 曲全体の RMS -17〜-14 dBFS・peak | `*_loudness` 9 本 (各 8〜12 曲)、`break_build_kick_fade` (各ジャンル 1 曲、sound.rs:3819) | house・trance・EDM は `break_build_kick_fade` の 1 曲が**唯一の**回帰の検査。eurobeat・chiptune は回帰テストが無い (`euro_loudness`・`roll_loudness`・`render_all` は `#[ignore]` のレポート) |
 | モノラル化 -1.5 dB 以内 | `stereo_width_and_mono` (全ジャンル seed 2)、psytrance・proghouse・hardstyle・jcore の `*_loudness`、`chain_types_sane` | |
-| ユーロビートの riff のアタック | `euro_lead_attack` (sound.rs:4751、seed 1〜12、riff の頭 − 胴 ≥ 3.5・立ち上がり ≤ 2 ms・RMS ≥ -26.5)、`euro_sabi_vs_riff` (sound.rs:4771、seed 1〜40、同じ `attack_of(track_riff(&s, "riff", true))` を計算して lead との比較に使う) | 前者の seed は後者の部分集合。後者に riff の 3 条件を足せば前者は要らない (時間は 1 秒未満なので整理のため) |
-| プリセット 12 種の音量 | `new_sounds_sane` (sound.rs:161〜173、±6 dB・peak・NaN) と `new_presets_level_matched` (sound.rs:323、同じフレーズで倍率込み ±1.5 dB) | 前者の 12 行は後者の方が厳しい (後者は NaN・peak を見ないので、前者から消すなら後者に足す)。数秒 |
+| ユーロビートの riff のアタック | `euro_lead_attack` (sound.rs:4751、seed 1〜12、riff の頭 − 胴 ≥ 3.5・立ち上がり ≤ 2 ms・RMS ≥ -26.5)、`euro_sabi_vs_riff` (sound.rs:4771、seed 1〜40、同じ `attack_of(track_riff(&s, "riff", true))` を計算して lead との比較に使う) | 前者の seed は後者の部分集合。後者に riff の 3 条件を足せば前者は要らない (軽いので整理のため) |
+| プリセット 12 種の音量 | `new_sounds_sane` (sound.rs:161〜173、±6 dB・peak・NaN) と `new_presets_level_matched` (sound.rs:323、同じフレーズで倍率込み ±1.5 dB) | 前者の 12 行は後者の方が厳しい (後者は NaN・peak を見ないので、前者から消すなら後者に足す) |
 | 同じ seed で同じ譜面 | `generate_roundtrip_and_structure` (structure.rs:9、14 × 5 曲を 2 回作曲)、`timbre_varies_per_seed` (sound.rs:5322)、`reroll_is_deterministic`、統括の `verify_genre.sh` の同じ seed の 2 回の比較 | どれも軽い。CLI を通すかだけの違い |
 
 ### 3.3 テストのコメントが古い (時間には効かない)
@@ -137,37 +132,37 @@ libtest は名前の順にテストを始めるので、`stereo::*`・`structure
 
 ## 4. 提案の表 (効果の大きい順)
 
-見込みの短縮は CPU 秒と、それを compose の平均 5.9 コアで割った実時間 (推測)。確信は 高 / 中 / 低。
+確信は 高 / 中 / 低。
 
 ### 4.1 統合できる / 結果を使い回せる
 
-| 案 | 見込みの短縮 | 失う検出力 | 根拠 | 確信 |
+| 案 | 効果 | 失う検出力 | 根拠 | 確信 |
 |---|---|---|---|---|
-| A. 曲全体の指標を 1 回の描画で取る (3.1 の (a) か (b))。`master_highs`・`stereo_width_and_mono`・`break_build_kick_fade` の全体の描画を、音量のテストの描画と共有 | 約 1100 CPU 秒 (描画 66 曲 × 約 18 秒)、実時間 約 3 分。`chain_types_sane` を全曲のまま残すなら「元」の 13 曲も共有して さらに約 270 CPU 秒 | なし (同じ曲・同じ検査)。逆に house・trance・EDM・eurobeat・chiptune の RMS が 3 曲ずつ見られるようになる | 3.1 の表。sound.rs:5279・stereo.rs:124・sound.rs:3786 と各 `*_loudness` の `crate::render(&generate(...))` | 短縮は高、作りの手間は中 |
-| B. `euro_lead_attack` を `euro_sabi_vs_riff` に入れる | 1 秒未満 | なし (riff の 3 条件を後者に移す) | 3.2 | 高 |
-| C. `new_sounds_sane` の 12 種を `new_presets_level_matched` に任せる | 数秒 | なし (NaN・peak を後者に足す場合) | 3.2 | 高 |
+| A. 曲全体の指標を 1 回の描画で取る (3.1 の (a) か (b))。`master_highs`・`stereo_width_and_mono`・`break_build_kick_fade` の全体の描画を、音量のテストの描画と共有 | 描画 66 曲分が減る。`chain_types_sane` を全曲のまま残すなら「元」の 13 曲も共有できる | なし (同じ曲・同じ検査)。逆に house・trance・EDM・eurobeat・chiptune の RMS が 3 曲ずつ見られるようになる | 3.1 の表。sound.rs:5279・stereo.rs:124・sound.rs:3786 と各 `*_loudness` の `crate::render(&generate(...))` | 効果は高、作りの手間は中 |
+| B. `euro_lead_attack` を `euro_sabi_vs_riff` に入れる | ほぼ 0 | なし (riff の 3 条件を後者に移す) | 3.2 | 高 |
+| C. `new_sounds_sane` の 12 種を `new_presets_level_matched` に任せる | ほぼ 0 | なし (NaN・peak を後者に足す場合) | 3.2 | 高 |
 
 ### 4.2 対象を減らせる
 
-| 案 | 見込みの短縮 | 失う検出力 | 根拠 | 確信 |
+| 案 | 効果 | 失う検出力 | 根拠 | 確信 |
 |---|---|---|---|---|
-| D. `chain_types_sane` のジャンルを 13 → 4 前後に (7 章の値で余裕の小さいジャンル: psytrance・trance・eurobeat・deephouse) | 約 1200 CPU 秒 (78 → 24 曲)、実時間 約 3.5 分 | 型と、外したジャンル固有の上物 (プリセット・チェーン) の組み合わせの事故 (Crush の歪みで peak が 1 を超えるなど)。`force` は全部の上物に同じ型を当てる強めの検査で、型そのものの事故 (NaN・大きな音量差) はどのジャンルでも出る | sound.rs:414〜461、`chains::force` (crates/compose-std/src/compose/sound/chains.rs:324)。型は 5 組 (`KINDS`) で、ジャンルに依らない | 中 (7 章の値。13 ジャンルの差は型ごとに同じ向きで、外れそうなのは決まったジャンル) |
-| E. `chain_types_sane` を最初のドロップの終わりまでの抜粋にする (`lead_stands_out` と同じ切り方。RMS の比較は元の曲の同じ区間と) | D と別に 約 50〜60% (13 ジャンルのままなら 約 900 CPU 秒、D と合わせて 約 1500 CPU 秒) | ドロップより後 (転調・最後のドロップ・アウトロ) でだけ起きる事故 | `lead_stands_out` は 28 曲の抜粋 + トラックごとの解析で 341 CPU 秒 (1 曲あたり全体の描画の約半分) | 中 (推測。抜粋の長さは曲次第) |
-| F. `gap_keeps_tail_and_fills` を `test_jobs::spawn` で曲ごとに並列に | CPU は同じ。終わり際の 1〜1.5 分 (いつも最後に終わる) | なし | structure.rs:914 (2 重の for で直列)、2.4 節 | 中 (効くのは終わり際だけ) |
+| D. `chain_types_sane` のジャンルを 13 → 4 前後に (7 章の値で余裕の小さいジャンル: psytrance・trance・eurobeat・deephouse) | 描画 78 → 24 曲 | 型と、外したジャンル固有の上物 (プリセット・チェーン) の組み合わせの事故 (Crush の歪みで peak が 1 を超えるなど)。`force` は全部の上物に同じ型を当てる強めの検査で、型そのものの事故 (NaN・大きな音量差) はどのジャンルでも出る | sound.rs:414〜461、`chains::force` (crates/compose-std/src/compose/sound/chains.rs:324)。型は 5 組 (`KINDS`) で、ジャンルに依らない | 中 (7 章の値。13 ジャンルの差は型ごとに同じ向きで、外れそうなのは決まったジャンル) |
+| E. `chain_types_sane` を最初のドロップの終わりまでの抜粋にする (`lead_stands_out` と同じ切り方。RMS の比較は元の曲の同じ区間と) | D と別に、1 曲あたりの描画が短くなる (D と合わせられる) | ドロップより後 (転調・最後のドロップ・アウトロ) でだけ起きる事故 | `lead_stands_out` は 28 曲の抜粋 + トラックごとの解析 | 中 (推測。抜粋の長さは曲次第) |
+| F. `gap_keeps_tail_and_fills` を `test_jobs::spawn` で曲ごとに並列に | CPU は同じ。終わり際が縮む (いつも最後に終わる) | なし | structure.rs:914 (2 重の for で直列)、2.4 節 | 中 (効くのは終わり際だけ) |
 
 ### 4.3 seed を減らせる (勧めない・保留)
 
-| 案 | 見込みの短縮 | 失う検出力 | 根拠 | 確信 |
+| 案 | 効果 | 失う検出力 | 根拠 | 確信 |
 |---|---|---|---|---|
-| G. `*_loudness` を `SEEDS` の 5 曲だけに | 約 950 CPU 秒 | **大きい**。ばらつき (最大 − 最小) の検査が、5 曲だと今の 10 曲の半分前後しか見えない (5 章) | 5 章の表 | 高 (勧めない) |
-| H. `master_highs` を seed 1 曲だけに | 約 600〜750 CPU 秒 (A をしないとき) | 中。ジャンル内で 4〜22 kHz が最大 2.4 dB 違い、最も低い seed がジャンルで違う (techno・deephouse は seed 2、trance・proghouse は seed 3) | 5 章 | 高 (勧めない。A で共有すれば費用はほぼ消える) |
-| I. `lead_stands_out` を 1 ジャンル 1 曲に | 約 170 CPU 秒 | 不明 (失敗した行しか出さないので余裕を測っていない) | sound.rs:5560 | 低 (保留) |
+| G. `*_loudness` を `SEEDS` の 5 曲だけに | 音量のテストの描画が半分前後に | **大きい**。ばらつき (最大 − 最小) の検査が、5 曲だと今の 10 曲の半分前後しか見えない (5 章) | 5 章の表 | 高 (勧めない) |
+| H. `master_highs` を seed 1 曲だけに | 描画 42 → 14 曲 (A をしないとき) | 中。ジャンル内で 4〜22 kHz が最大 2.4 dB 違い、最も低い seed がジャンルで違う (techno・deephouse は seed 2、trance・proghouse は seed 3) | 5 章 | 高 (勧めない。A で共有すれば費用はほぼ消える) |
+| I. `lead_stands_out` を 1 ジャンル 1 曲に | 描画 28 → 14 曲 | 不明 (失敗した行しか出さないので余裕を測っていない) | sound.rs:5560 | 低 (保留) |
 
 ### 4.4 削除してよい (時間には効かない)
 
-| 案 | 見込みの短縮 | 失う検出力 | 根拠 | 確信 |
+| 案 | 効果 | 失う検出力 | 根拠 | 確信 |
 |---|---|---|---|---|
-| J. `#[ignore]` の `roll_loudness` (crates/compose/src/compose/tests/reports/sound.rs:1664) | 0 (ビルドがわずか) | なし。docs のどこからも参照されず、docs/metrics.md 7 章の表にも無い。A をすれば house・deephouse・trance・EDM の RMS は回帰テストで見られる | `grep` で docs・README の参照 0 件 | 中 |
+| J. `#[ignore]` の `roll_loudness` (crates/compose/src/compose/tests/reports/sound.rs:1664) | ほぼ 0 (ビルドがわずか) | なし。docs のどこからも参照されず、docs/metrics.md 7 章の表にも無い。A をすれば house・deephouse・trance・EDM の RMS は回帰テストで見られる | `grep` で docs・README の参照 0 件 | 中 |
 | K. `chain_types_sane` の peak ≤ 1.0 (sound.rs:454) | 0 | なし。全 78 行が 0.891 (リミッタの天井) で常に真 | 7.1 | 高 |
 | L. 参照が docs/metrics.md の表だけのレポート (`euro_report`・`title_report`・`clash_debug`、core の `fx_load`・`hit_timing_report`) | 0 | 調べ物の道具としての価値 (使った記録が無いだけ) | 同上 (参照 1 件) | 低 (残してよい) |
 
@@ -175,11 +170,11 @@ libtest は名前の順にテストを始めるので、`stereo::*`・`structure
 
 | 対象 | 理由 |
 |---|---|
-| WASM とネイティブの比較 (`wasm_builtin_manifest_matches_native`・`wasm_synth_close_to_native`・`wasm_eq_close_to_native`、crates/core/src/wasm.rs:627・751・841) | 本体はネイティブの経路を消したが、組み込みの WASM の中身は `ibgm-fx`・`ibgm-synth` のソースそのもの。作り直し忘れや wasm32 での数学関数のずれを見る意味が今もある。core 全体で 4 秒 |
-| 作曲だけのテスト (structure・melody・harmony・mood・title・reroll・expression) | 計 640 CPU 秒・単独 129 秒。300 曲を回すものも 1 秒前後 |
-| `bell_highs` (160 CPU 秒) | 曲・トラックを選んだ 6 曲で、他と重ならない |
-| player (20 秒)・core (4 秒)・アプリ (0.6 秒)・doc テスト (1.9 秒) | 効果が小さい |
-| `drum_var_combos` (46 CPU 秒) | 3^5 の組を全部見るのが目的 |
+| WASM とネイティブの比較 (`wasm_builtin_manifest_matches_native`・`wasm_synth_close_to_native`・`wasm_eq_close_to_native`、crates/core/src/wasm.rs:627・751・841) | 本体はネイティブの経路を消したが、組み込みの WASM の中身は `ibgm-fx`・`ibgm-synth` のソースそのもの。作り直し忘れや wasm32 での数学関数のずれを見る意味が今もある。core 全体でも軽い |
+| 作曲だけのテスト (structure・melody・harmony・mood・title・reroll・expression) | まとめても軽い。300 曲を回すものも軽い |
+| `bell_highs` | 曲・トラックを選んだ 6 曲で、他と重ならない |
+| player・core・アプリ・doc テスト | 効果が小さい |
+| `drum_var_combos` | 3^5 の組を全部見るのが目的 |
 
 ## 5. seed を減らした場合の根拠 (計測した値)
 
@@ -228,15 +223,8 @@ seed 2) を見なくなる。A で音量のテストと描画を共有すれば 
 
 ## 6. 見積り (推測)
 
-| 組み合わせ | 減る CPU 秒 | compose の実時間 (今 1103 秒) |
-|---|---:|---:|
-| A だけ | 約 1100〜1370 | 約 880〜920 秒 |
-| A + D | 約 2300 | 約 720 秒 |
-| A + D + E | 約 2600 | 約 660 秒 |
-| 上に F (終わり際) | — | さらに 0〜1 分 |
-
-前提: compose の実時間 ≈ 描画の CPU 時間の合計 ÷ 平均 5.9 コア。A + D + E で全テストは約 20 分 → 約 13 分 (ビルドの時間は別)。
-負荷の揺れで CPU 時間の計測は ±3 割ずれるので、実際に入れたら同じ条件の全テストで測り直すこと。
+compose の実時間は描画の CPU 時間の合計でほぼ決まる (2.2 節) ので、描画の回数を減らす案ほど効く。A + D + E を合わせるといちばん縮み、
+F は終わり際だけに効く。負荷の揺れで CPU 時間の計測は大きくずれるので、実際に入れたら同じ条件の全テストで測り直すこと。
 
 ## 7. 追加の計測と未確認のもの
 
@@ -244,7 +232,6 @@ seed 2) を見なくなる。A で音量のテストと描画を共有すれば 
 
 - `lead_stands_out` の余裕 (失敗した行しか出さない)。
 - `peaktime_loudness`・`euphoric_loudness` の曲ごとの値 (最初の計測で出力を残していない)。
-- `scripts/baseline.sh compare` の所要時間 (統括のスクリプトの中で回っていて、ログに時間が無い)。
 
 ### 7.1 `chain_types_sane` の値 (`--nocapture`、13 ジャンル × 型 5 通り = 65 行。確かめた事実)
 
@@ -284,11 +271,11 @@ README にテストの件数は書いていない (書かない)。
 
 - テストの実行ファイル: `cargo test --release -p ibgm-compose --no-run` (このワークツリー、19a984d)。
 - 1 本ずつ: `cd crates/compose && /usr/bin/time -l env IBGM_TEST_JOBS=4 <bin> --exact --test-threads=1 --nocapture <名前>`。
-- 残りまとめて: `IBGM_TEST_JOBS=5 <bin> --test-threads=4 --skip <重い 16 本>` (112 本、129 秒・638 CPU 秒)。
-- doc テスト: `cargo test --release --doc` をビルド済みの状態で (1.9 秒)。
-- 同じ機械で別の作業が動いていた (load average 6〜22)。
+- 残りまとめて: `IBGM_TEST_JOBS=5 <bin> --test-threads=4 --skip <重い 16 本>` (112 本)。
+- doc テスト: `cargo test --release --doc` をビルド済みの状態で。
+- 同じ機械で別の作業が動いていた (負荷が揺れた)。
 
-## 10. 入れたもの・入れなかったもの・前後の実測 (2026-12-14)
+## 10. 入れたもの・入れなかったもの・前後の確認 (2026-12-14)
 
 ### 10.1 入れたもの
 
@@ -324,18 +311,13 @@ README にテストの件数は書いていない (書かない)。
 
 D (ジャンルを絞る)・G / H (seed を減らす)・I は入れていない (ユーザーの選択)。
 
-### 10.3 前後の実測
+### 10.3 前後の確認
 
-`/usr/bin/time -l env IBGM_TEST_JOBS=5 <compose のテストの実行ファイル> --test-threads=4 --nocapture` (crates/compose で。前は 024888a、後は
-この変更。Apple M4。別の作業が同じ機械で動いていて load average 20〜40 と高く、実時間は 6 章の前提の 2 倍近い):
+`IBGM_TEST_JOBS=5 <compose のテストの実行ファイル> --test-threads=4 --nocapture` (crates/compose で。前は 024888a、後はこの変更) で比べた。
+テストは 128 本 (+ ignore 72) → 127 本 (+ ignore 71)。
 
-| | 実時間 | CPU (user) | 最大の常駐メモリ | テスト |
-|---|---:|---:|---:|---|
-| 前 | 2091 秒 | 7538 秒 | 2.11 GB | 128 本 (+ ignore 72) |
-| 後 | 1338 秒 | 5128 秒 | 2.54 GB | 127 本 (+ ignore 71) |
-
-- CPU 時間は 32% 減 (2410 秒)。6 章の見積り (A + E で 約 2000〜2300 秒) と同じくらい。
-- 最大の常駐メモリが 0.4 GB 増えた。PCM は持ち続けないが、`stereo_of` (1 曲で一時に L/R の 2 段のローパスなど約 10 本 = 4 分の曲で 約 0.5 GB) と
+- CPU 時間は 6 章の見積りのとおり減った。
+- 最大の常駐メモリは増えた。PCM は持ち続けないが、`stereo_of` (1 曲で一時に L/R の 2 段のローパスなど約 10 本 = 4 分の曲で 約 0.5 GB) と
   `master_bands` を、今は共有の描画の枠の中で計算するので、それらが同時に 5 枠で重なることがある (前は `stereo_width_and_mono` の 14 曲だけ)。
   見当は 5 枠 × (PCM 約 90 MB + `stereo_of` の作業 約 0.5 GB) ≈ 3 GB が上限。キャッシュそのもの (指標だけ、約 120 曲) は数十 KB。
 - 同じ値が出ること: `master_highs` 42 行・`break_build_kick_fade` の曲 12 行・`gap_keeps_tail_and_fills` 28 行は全体の出力で前後一致。

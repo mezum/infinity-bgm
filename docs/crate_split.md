@@ -7,7 +7,7 @@
 2026-12-14 に `crates/wasm-builtin` (組み込みの WASM の元。ネイティブではビルドしない) を lib 1 つから bin 21 個 (`src/bin/{名前}.rs`、1 プラグイン 1 ファイル) に変えた
 (docs/plugins.md 4.1.34)。`ibgm-fx` のモジュールはそのために `pub`。
 2026-12-14 にプラグインの元のソースを 1 プラグイン 1 クレートにして `plugins-src/` へ移し、`ibgm-fx`・`ibgm-synth`・`wasm-builtin` を消した (7 章、docs/plugins.md 4.1.35)。
-計測日: 2026-12-11、Apple M4 (10 コア)、cargo 1.100.1。行数は 2026-12-11 の main (ff29f12) 時点。
+調べた日: 2026-12-11、cargo 1.100.1。行数は 2026-12-11 の main (ff29f12) 時点。
 
 ## 1. 現状
 
@@ -249,38 +249,38 @@ crates/core  ibgm-core     score, synth, fx, render, stretch, compose, dj, engin
 
 ### 3.1 計測 (このワークツリー、`cargo build --release` 済みの状態から)
 
-| 計測 | 実時間 | CPU (user) | 負荷 (`uptime` の 1 分平均、前 → 後) |
-|---|---:|---:|---:|
-| 何も無い状態からの `cargo build --release` (依存 164 クレート込み) | 91.5 s | 490 s | 10.0 → 22.9 |
-| その後の `cargo test --release --no-run` (lib・main・live のテスト用ビルド) | 28.3 s | 113 s | 22.9 → 23.2 |
-| `src/compose/melody.rs` に 1 行足して `cargo build --release` | **21.1 s** (うち lib 18.6 s、bin 2 つ 2.4 s。`--timings`) | 67 s | 21.9 → 20.9 |
-| 続けて `cargo test --release --no-run` | **40.6 s** | 117 s | 20.9 → 25.0 |
+次を 1 回ずつ流して比べた (計測用の 1 行は測った後に `git checkout` で戻した):
 
-各 1 回 (他の担当が重い処理を流していて負荷 20 前後、10 コア)。計測用の 1 行は測った後に `git checkout` で戻した。
-release は `incremental = false` なので、どのファイルを 1 行変えても lib 全体 (4.8 万行) を作り直す。
+- 何も無い状態からの `cargo build --release` (依存 164 クレート込み)
+- その後の `cargo test --release --no-run` (lib・main・live のテスト用ビルド)
+- `src/compose/melody.rs` に 1 行足して `cargo build --release` (`--timings` で lib と bin 2 つに分けて見る)
+- 続けて `cargo test --release --no-run`
+
+release は `incremental = false` なので、どのファイルを 1 行変えても lib 全体 (4.8 万行) を作り直す。1 行の変更でも、ビルドの大半は lib の作り直しで、
+テスト用のビルドはさらに長い。
 
 ### 3.2 分割後の見込み (推定)
 
-コード生成の時間がテスト以外の行数にほぼ比例すると仮定した見積もり (lib のテスト以外 約 3.1 万行で 18.6 s):
+コード生成の時間がテスト以外の行数にほぼ比例すると仮定した見込み:
 
-| 変える場所 | いま (build / test --no-run) | 案 A | 案 B |
-|---|---|---|---|
-| compose | 21 s / 41 s | build 13〜17 s (compose 1.7 万行 ≒ 10 s + player・アプリ ≒ 4 s + bin。パイプラインで一部重なる)。`cargo test -p ibgm-compose --no-run` は 20〜25 s (テスト込み 2.9 万行) で player・アプリは作らない | ほぼ今と同じ (19〜21 s / 35〜40 s) |
-| dj・engine | 21 s / 41 s | build 7〜9 s、`-p ibgm-player` のテスト 8〜12 s | ほぼ今と同じ |
-| ui・resume・live | 21 s / 41 s | **build 4〜6 s、`-p infinity-bgm` のテスト 5〜8 s** | 案 A と同じ |
-| score・synth・fx・render | 21 s / 41 s | 今と同じか 1〜3 s 遅い (下流を全部作り直し、クレートの鎖は直列) | 今と同じ |
-| 新しいワークツリーで作曲のテストだけ (`cargo test -p ibgm-compose`) | 91 s + 28 s (全依存) | 30〜45 s (依存は serde 系の約 20 クレートだけ。wgpu・naga を作らない) | 50〜60 s (cpal は残る、wgpu は無し) |
+| 変える場所 | 案 A | 案 B |
+|---|---|---|
+| compose | compose (1.7 万行) と player・アプリと bin だけを作り直す (パイプラインで一部重なる)。`cargo test -p ibgm-compose --no-run` (テスト込み 2.9 万行) は player・アプリを作らない | ほぼ今と同じ |
+| dj・engine | player と下流だけ。`-p ibgm-player` のテストも小さい | ほぼ今と同じ |
+| ui・resume・live | **アプリだけ。いちばん縮む** | 案 A と同じ |
+| score・synth・fx・render | 今と同じか少し遅い (下流を全部作り直し、クレートの鎖は直列) | 今と同じ |
+| 新しいワークツリーで作曲のテストだけ (`cargo test -p ibgm-compose`) | 依存は serde 系の約 20 クレートだけ (wgpu・naga を作らない) | cpal は残る、wgpu は無し |
 
-- いちばん効くのは **GUI・エンジンを触る作業** (ビルドが 1/4 程度) と、**担当ごとに新しいワークツリーを作るときの初回ビルド** (wgpu を作らない)。作曲の 1 行の変更は 2〜4 割短くなる程度。
+- いちばん効くのは **GUI・エンジンを触る作業** と、**担当ごとに新しいワークツリーを作るときの初回ビルド** (wgpu を作らない)。作曲の 1 行の変更は少し短くなる程度。
 - `cargo test -p …` で領域ごとに流せる。いまも名前の絞り込みはできるが、ビルドは全体になる。
-- 全テスト (`cargo test --release`) の実時間は、クレートごとの実行ファイルが順に走る分 (前の実行ファイルの最後の数本が CPU を使い切らない時間) 少し延びる見込み。重いのは compose と player の 2 つなので、延びは数秒〜十数秒の見込み。
+- 全テスト (`cargo test --release`) の実時間は、クレートごとの実行ファイルが順に走る分 (前の実行ファイルの最後の数本が CPU を使い切らない時間) 少し延びる見込み。重いのは compose と player の 2 つなので、延びは小さい見込み。
 
 ### 3.3 最適化への影響
 
 - 描画のホットパス (render → synth・fx のサンプル・ブロックごとの処理) は案 A・B とも同じクレート (core) に残るので、インライン化は今と変わらない。**synth・fx・render は同じクレートに置くべき**で、案 A はそうしている。
 - 境界をまたぐ毎サンプルの呼び出しは **dj のミキサー → core の `Fx::process`・`Svf`・`Limiter`・`BandLimit`** だけ (案 A のみ。案 B は同じクレート)。
   `lto = false` ではクレートをまたぐインライン化は `#[inline]`・ジェネリック・小さい関数 (rustc の既定で自動) に限られる。`Fx::process` は大きな match なので今もインライン化されていない可能性が高いが、`Svf` の 1 サンプルの処理などは確認が要る。
-  対策 (差が出たときだけ): 該当の小さいメソッドに `#[inline]`、または `[profile.release] lto = "thin"` (リンクが数秒延びる)。
+  対策 (差が出たときだけ): 該当の小さいメソッドに `#[inline]`、または `[profile.release] lto = "thin"` (リンクが延びる)。
 - Rust は fast-math も FMA への自動の結合もしないので、インライン化が変わっても PCM はビット一致するはず (4 章で確認する)。
 
 ### 3.4 失うもの
@@ -300,7 +300,7 @@ release は `incremental = false` なので、どのファイルを 1 行変え�
 |---|---|---|---|
 | 0 | 基準を取る (main で) | なし | なし |
 | 1 | ワークスペース化と core の切り出し | `git mv src/{score,synth,fx,render,test_jobs}.rs crates/core/src/`。新規 `crates/core/{Cargo.toml,src/lib.rs}` (マクロは src/lib.rs から移す)。ルート `Cargo.toml`・`src/lib.rs` (`use ibgm_core::…` の再エクスポート)、`pub(crate)` → `pub`、`render_stems` の feature、render のフィクスチャのパス | score・synth・fx・render を触っている担当は段 1 の前に main へマージ (または段 1 の後に `git merge main`)。**`src/lib.rs` と `Cargo.toml` を触る作業は段 1 の間止めてもらう** |
-| 2 | compose の切り出し | `git mv src/compose.rs src/compose crates/compose/src/`。新規 `crates/compose/{Cargo.toml,src/lib.rs}`、examples レポートのパス、ルートの `lib.rs`・`Cargo.toml` | **作曲を触っている担当全員に、段 2 の前に main へマージして作業を止めてもらう** (いちばん活発な領域。ディレクトリごと動くので、他のブランチが `src/compose/` に新しいファイルを足していると、git の既定 `merge.directoryRenames = conflict` で衝突として出る)。段 2 は 30 分〜1 時間で終わる |
+| 2 | compose の切り出し | `git mv src/compose.rs src/compose crates/compose/src/`。新規 `crates/compose/{Cargo.toml,src/lib.rs}`、examples レポートのパス、ルートの `lib.rs`・`Cargo.toml` | **作曲を触っている担当全員に、段 2 の前に main へマージして作業を止めてもらう** (いちばん活発な領域。ディレクトリごと動くので、他のブランチが `src/compose/` に新しいファイルを足していると、git の既定 `merge.directoryRenames = conflict` で衝突として出る)。段 2 は短く終わる |
 | 3 | player の切り出し | `git mv src/{stretch,dj,engine}.rs crates/player/src/`。新規 `crates/player/{Cargo.toml,src/lib.rs}`、dj・engine のフィクスチャのパス、ルートの `lib.rs`・`Cargo.toml` (cpal・rtrb を player へ) | dj・engine を触っている担当は段 3 の前に main へマージ |
 | 4 | アプリの整理 | 移動なし (ui・resume・live・main は `src/` に残る)。ルートの依存から不要になったものを外す | なし |
 | 5 | docs・README の `src/…` のパスを直す | docs/*.md・README.md | なし (段 1〜3 と別のコミット。後回しにしてよい) |
@@ -319,7 +319,7 @@ done
 for f in examples/*.yaml; do $B render $f -o out/$(basename $f .yaml).wav --bits 24; done
 $B mix examples/pair_a.yaml examples/pair_b.yaml -o out/mix_all.wav --transition all --seed 1   # DJ ミキサーの fx・伸縮
 shasum out/* > hashes.txt       # 段の後に diff。1 バイトでも違えば止める
-$B bench --songs 6              # 実時間比が ±3% 以内 (負荷の揺れがあるので前後を交互に 2 回)
+$B bench --songs 6              # 実時間比が前後で変わらないこと (負荷の揺れがあるので前後を交互に 2 回)
 ```
 
 - 譜面の YAML (作曲の決定性)、`examples/*.yaml` の PCM (描画)、`mix` の PCM (DJ と伸縮) の 3 つでビット一致を見る。
@@ -344,7 +344,7 @@ $B bench --songs 6              # 実時間比が ±3% 以内 (負荷の揺れ�
 | テスト用の共有コード (`test_jobs`・`render_stems`) | core の feature `test-util` / 別のテスト用クレート | **feature** |
 | stretch の置き場所 | player / core | **player** (使うのは dj だけ、テストが compose を使う) |
 | 最適化の設定 | 今のまま (`lto = false`) / `lto = "thin"` | **今のまま**。段 3 の bench で dj のミキサーに差が出たら `#[inline]`、それでも駄目なら thin |
-| いつ実施するか | 段 1〜3 を一気に / 段ごとに区切りで | **作曲の担当が手の空く区切り**に段 1〜3 を続けて (合計半日程度)。段 2 の間だけ作曲の作業を止めてもらう |
+| いつ実施するか | 段 1〜3 を一気に / 段ごとに区切りで | **作曲の担当が手の空く区切り**に段 1〜3 を続けて。段 2 の間だけ作曲の作業を止めてもらう |
 | docs・README のパスの書き換え | 段と同時 / 最後にまとめて | **最後にまとめて** (段 5) |
 
 ## 6. 実施の記録 (2026-12-11、案 A)
@@ -388,31 +388,15 @@ compose・player のテストは dev-dependencies で core の `test-util` を�
 - `cargo live`: `.cargo/config.toml` の alias、監視のビルド (`cargo build --release --bin infinity-bgm`)、`target/release/infinity-bgm`、
   監視側のソースの判定 (`src/live.rs`・`src/bin/live.rs`) はどれも分割後もそのまま正しい (アプリがルートに残るため)。`live::` のテスト 3 本が通る。実際の `cargo live` の起動はしていない。
 
-### 6.4 計測 (分割の前後、同じ日・同じ機械。負荷は `uptime` の 1 分平均)
+### 6.4 計測 (分割の前後)
 
-速さ (`bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3`、分割前と後のバイナリを交互に 2 回ずつ、負荷 3 前後):
-
-| | 1 回目 | 2 回目 |
-|---|---:|---:|
-| 分割前 | 26.7 秒 (26.9x) | 26.8 秒 (26.8x) |
-| 分割後 | 26.5 秒 (27.0x) | 26.5 秒 (27.1x) |
-
-`bench` は描画 (core の中) だけなので、DJ のミキサー (player → core の `Fx`・`Svf`・`Limiter`・`BandLimit` をクレートをまたいで呼ぶ) は
-`mix … --transition all` の実時間で比べた: 分割前 25.03 s・25.28 s、分割後 25.09 s・25.12 s。どちらも差は 1% 未満なので、`#[inline]`・`lto = "thin"` は入れていない。
-
-ビルド (1 行足して測り、戻す。分割前は d92f6a9 を `git archive` で取り出した別ディレクトリ。どちらも負荷 10 前後 = macOS の syspolicyd 等):
-
-| 変える場所 | 分割前 build / `cargo test --release --no-run` | 分割後 build / `cargo test --release --no-run` | 3.2 の見込み |
-|---|---|---|---|
-| compose (`melody.rs`) | 11.5 s / 17.4 s | **5.8 s / 13.8 s** (`-p ibgm-compose --no-run` だけなら 9.6 s) | build 13〜17 s、`-p ibgm-compose` 20〜25 s |
-| dj (`dj.rs`) | 11.7 s / 17.8 s | **3.6 s / 5.3 s** | build 7〜9 s |
-| ui (`ui.rs`) | 11.9 s / 18.3 s | **3.0 s / 3.5 s** | build 4〜6 s |
-| synth (`synth.rs`) | 12.1 s / 17.5 s | 9.3 s / 20.9 s | 今と同じか 1〜3 s 遅い |
-| 何も無い状態から作曲のテストだけ | `cargo test --release --no-run` 68.7 s (168 クレート) | `cargo test --release -p ibgm-compose --no-run` **20.4 s** (28 クレート) | 30〜45 s |
-| 何も無い状態からの `cargo build --release` | 50.4 s | 55.9 s (負荷 12〜15) | — |
-
-3 章の計測 (負荷 20 前後で 21 s / 41 s) より今回は負荷が低いので、分割前の値も 3 章より小さい。比べるのは同じ表の左右。
-見込みより全体に速く、core (synth など) を変えたときのテスト用のビルドだけ遅くなった (下流の compose・player・アプリのテストを全部作り直すため。見込みどおり)。
+- 速さ: `bench --priority normal --genre pianohouse,peaktime,melodicdubstep --songs 3` を分割前と後のバイナリで交互に 2 回ずつ流し、差は揺れの内だった。
+  `bench` は描画 (core の中) だけなので、DJ のミキサー (player → core の `Fx`・`Svf`・`Limiter`・`BandLimit` をクレートをまたいで呼ぶ) は
+  `mix … --transition all` の実時間で比べ、こちらも差は揺れの内。なので `#[inline]`・`lto = "thin"` は入れていない。
+- ビルド: 1 行足して測り、戻す (分割前は d92f6a9 を `git archive` で取り出した別ディレクトリ)。compose・dj・ui を変えたときのビルドと
+  テスト用のビルドは分割後の方が短く、ui・dj ではとくに縮んだ。何も無い状態から作曲のテストだけを作る (`cargo test --release -p ibgm-compose --no-run`。
+  28 クレート) のも、分割前の全体 (168 クレート) より大幅に短い。core (synth など) を変えたときのテスト用のビルドだけ遅くなった
+  (下流の compose・player・アプリのテストを全部作り直すため。見込みどおり)。何も無い状態からの `cargo build --release` はほぼ同じ。
 
 ### 6.5 分割後のテストの流し方
 
