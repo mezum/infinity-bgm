@@ -1562,10 +1562,13 @@ fn euro_orch_song_report() {
         let part = |orch: bool| {
             let mut x = s.clone();
             x.tracks.retain(|t| is_orch(&t.name) == orch);
-            if orch {
-                for t in &mut x.tracks {
-                    t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
-                }
+            // 相手のトラックが残っていないサイドチェイン・duck は外す (orch 側はキック、それ以外は orch を見るものがある)
+            let names: Vec<String> = x.tracks.iter().map(|t| t.name.clone()).collect();
+            for t in &mut x.tracks {
+                t.fx.retain(|f| {
+                    f.source()
+                        .is_none_or(|x| x.is_empty() || names.iter().any(|n| n == x))
+                });
             }
             x.master.fx.clear();
             x.master.clips.clear();

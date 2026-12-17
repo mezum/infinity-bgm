@@ -104,7 +104,14 @@ fn eurobeat_shape() {
 /// (作り直す前は orch だけで −10〜−14 dB)
 #[test]
 fn euro_orch_layers() {
-    let layers = ["orch_low", "orch_str", "orch_ww", "orch_perc"];
+    let layers = [
+        "orch_low",
+        "orch_str",
+        "orch_ww",
+        "orch_tp",
+        "orch_vn",
+        "orch_perc",
+    ];
     let mut bad = vec![];
     for seed in [1, 2, 3] {
         let mut s = generate(Genre::Eurobeat, seed, &Options::default());

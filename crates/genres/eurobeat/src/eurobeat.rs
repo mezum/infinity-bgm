@@ -824,7 +824,7 @@ type Keep = fn(usize, i32) -> bool;
 
 /// オケヒの層 (docs/genres/eurobeat.md 7 章)。`orch` (金管の芯) の打をそのまま写し、和音から
 /// 層ごとに残す音を選ぶ (`Keep`)。打楽器の層だけ orch のチェーンの EQ を替える
-const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
+const ORCH_LAYERS: [(lead_layers::Layer, Keep); 6] = [
     // 低音 (チューバ・トロンボーン・チェロ・コントラバス): 根音・5 度・8 度だけを 1 オクターブ下に (根音の 2 オクターブ下まで。
     // 低い所は 3 度を抜いて濁らせない)。鋸波を頭で開くブラス
     (
@@ -862,6 +862,30 @@ const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
         },
         |_, d| d >= 8,
     ),
+    // トランペット: 根音だけを 1・2 オクターブ上に (C なら C4 と C5)。明るい金管で中高域の輪郭を作る
+    (
+        lead_layers::Layer {
+            track: "orch_tp",
+            oct: 1,
+            db: 0.0,
+            gain: 1.0,
+            inst: orch_tp,
+            later: false,
+        },
+        |i, d| i == 1 || d == 8,
+    ),
+    // バイオリン: 根音だけを 2・3 オクターブ上に (C なら C5 と C6)。スタッカートの速い頭
+    (
+        lead_layers::Layer {
+            track: "orch_vn",
+            oct: 2,
+            db: -3.0,
+            gain: 1.0,
+            inst: orch_vn,
+            later: false,
+        },
+        |i, d| i == 1 || d == 8,
+    ),
     // 打楽器: ティンパニ (最低音 = 根音の 1 オクターブ下のサイン、頭が高く落ちる) + シンバル・大太鼓の一撃 (ノイズ)
     (
         lead_layers::Layer {
@@ -878,26 +902,41 @@ const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
 
 fn orch_low() -> Instrument {
     synth(Some(Preset::EuroBrass), |s| {
-        (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.012, 0.4, 0.0, 0.1);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.003, 0.4, 0.0, 0.1);
         let f = &mut s.filter;
-        (f.cutoff, f.env, f.attack, f.decay, f.sustain) = (500.0, 2.2, 0.018, 0.25, 0.0);
+        (f.cutoff, f.env, f.attack, f.decay, f.sustain) = (500.0, 2.2, 0.005, 0.25, 0.0);
     })
 }
 
 fn orch_str() -> Instrument {
     synth(Some(Preset::StringStac), |s| {
         (s.unison, s.detune, s.spread, s.decay) = (6, 0.16, 1.0, 0.32);
-        (s.attack, s.release, s.noise) = (0.018, 0.1, 0.03);
+        (s.attack, s.release, s.noise) = (0.003, 0.1, 0.03);
         let f = &mut s.filter;
-        (f.cutoff, f.env, f.attack, f.decay) = (3200.0, 1.0, 0.015, 0.12);
+        (f.cutoff, f.env, f.decay) = (3200.0, 1.0, 0.12);
     })
 }
 
 fn orch_ww() -> Instrument {
     synth(None, |s| {
         (s.osc, s.duty, s.noise, s.noise_decay) = (Wave::Pulse, 0.15, 0.08, 0.025);
-        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.01, 0.24, 0.0, 0.08);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.003, 0.24, 0.0, 0.08);
         (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Lp, 4500.0, 0.1);
+    })
+}
+
+fn orch_tp() -> Instrument {
+    synth(Some(Preset::EuroBrass), |s| {
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.003, 0.3, 0.0, 0.1);
+        let f = &mut s.filter;
+        (f.cutoff, f.env, f.attack, f.decay, f.sustain) = (1800.0, 2.0, 0.005, 0.2, 0.0);
+    })
+}
+
+fn orch_vn() -> Instrument {
+    synth(Some(Preset::StringStac), |s| {
+        (s.unison, s.detune, s.spread, s.decay) = (6, 0.14, 0.9, 0.28);
+        (s.attack, s.filter.cutoff) = (0.003, 4500.0);
     })
 }
 
@@ -920,6 +959,9 @@ fn orch_perc() -> Instrument {
     })
 }
 
+/// オケヒのコンプ (閾値 dB, 比, アタック ms, リリース ms, メイクアップ dB)。層ごとに同じ設定でかかる
+const ORCH_COMP: (f32, f32, f32, f32, f32) = (-18.0, 6.0, 15.0, 100.0, 8.0);
+
 /// `orch` の打を層のトラックに写す (譜面にした後。半音のぶつかりを抜いた後の和音から選ぶ)
 fn orch_layers(s: &mut Score) {
     use crate::score::{Pitch, Token};
@@ -930,11 +972,12 @@ fn orch_layers(s: &mut Score) {
     for pl in orch.clips.iter_mut().filter(|p| p.param.is_none()) {
         pl.octave -= 1;
     }
-    // 頭はキックと同じ瞬間に鳴る。キックのサイドチェインで頭が削れて埋もれるので、オケヒでは効かせない
-    // (比 1 = 素通し。チェーンの並びはオートメーションの番号が指すので変えない)
+    // 頭はキックと同じ瞬間に鳴る。キックのサイドチェインで頭が削れて埋もれるので、オケヒでは使わない。
+    // 同じ場所 (ディレイの前) のコンプを、自分の音で強めに潰す設定にする: 遅めのアタックで頭を通し、胴を持ち上げて輪郭を立てる
     for f in &mut orch.fx {
         if let FxSpec::Comp(c) = f {
-            c.ratio = 1.0;
+            c.source = String::new();
+            (c.threshold, c.ratio, c.attack, c.release, c.makeup) = ORCH_COMP;
         }
     }
     let orch = orch.clone();
@@ -994,9 +1037,9 @@ fn orch(b: &mut Builder) {
     b.track(
         "orch",
         synth(Some(Preset::OrchHit), |s| {
-            (s.attack, s.noise, s.noise_decay, s.env2.decay) = (0.008, 0.2, 0.018, 0.035);
+            (s.attack, s.noise, s.noise_decay, s.env2.decay) = (0.003, 0.2, 0.018, 0.035);
             let f = &mut s.filter;
-            (f.cutoff, f.env, f.attack, f.decay) = (1200.0, 2.0, 0.012, 0.11);
+            (f.cutoff, f.env, f.attack, f.decay) = (1200.0, 2.0, 0.005, 0.11);
             for m in &mut s.mods {
                 if m.dst == crate::synth::ModDst::Pitch {
                     m.depth = 0.3;
