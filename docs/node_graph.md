@@ -7,7 +7,8 @@
 - 範囲: 曲の描画 (`crates/core/src/render.rs`)・譜面の形 (`score.rs`)・プラグインの受け渡し (`crates/sdk`・`wasm.rs`)・作曲の組み立て (`Builder`)。
   DJ のミキサー (`crates/player/src/dj.rs`。繋ぎ方のエフェクトを `Fx::from_kind` で直に使う) は範囲の外で、今のまま。
 - いまのコードについての記述は、読んで確かめたもの。確かめられなかった点は「未確認」と書く。
-- 未決の点は 10 章に、案と推奨つきで並べる。本文で「(10 章 Dn)」と書いた所は、推奨の案で書いてある。
+- 10 章の D1〜D26 は 2026-12-17 に扱いが決まった (ユーザーが選んだもの 8 点と、推奨の案で進めるもの。0 章の 2 つ目の表と 10.1・10.2)。本文はその形で書いてある。「(10 章 Dn)」「(Dn)」は 10 章の表の参照。
+  決定を反映して新しく出てきた点 (N1〜) は 10.3 に、案と推奨つきで並べる。
 
 ## 0. 決まっていること
 
@@ -35,6 +36,20 @@
 | 7 | 移行 | 譜面も作曲のコードもすべて配線に書き換える。今の形を省略記法としては残さない。保存済みの譜面は読めなくなるので、変換の道具を用意する |
 | 8 | 時期 | いま動いている 2 作業のあと、「残響の共有」の前。残響の共有は配線の上で作る。仕様の文書を先に書いて確認を取る |
 
+この文書の 10 章の決定 (2026-12-17、ユーザー):
+
+| # | 項目 | 決定 |
+|---|---|---|
+| D18 | 作曲の書き換え方 | a: 作曲は「まとまり」(ストリップ) で組み、最後に配線へ変換する。まとまりで書けない所だけノードを直接書く |
+| D1 | パラメータの変化 | a: 配線の上は 1 サンプルごとの値ストリーム。プラグインには制御ブロック (32 サンプル) の頭の値を `set` で渡す |
+| D14 | マスター・リミッタ | **c: リミッタ (と帯域制限) も普通のノード**。renderer は受け取った値をそのまま結果にする。作曲の変換は必ず置く。書き忘れの扱いは 4.12 |
+| D13 | ノード ID | **b: グループは別の項目**。ID は自由な名前 (文字は `a-z`・`0-9`・`_`・`-`・`/`。`/` に意味は持たせない)。ノードごとに `group:` を持ち、ダイジェストの単位は group。役割の項目は置かない (種類 `type` で足りる。6.8) |
+| D8 | サイドチェイン・duck の遅れ | a: 揃える。該当する曲は PCM が変わるので、その段で差を測って報告する (9 章の段 1b) |
+| D10 | ループバックの遅れの下限 | a: 256 サンプル (`MAX_BLOCK`) |
+| D9 | ループの中の遅れ | a: ループの部分を 1 つの箱とみなし、外からの入口だけ揃える |
+| D7 | クラップの前打ち | a: 音源の遅れの宣言にする |
+| D2〜D6・D11・D12・D15〜D17・D19〜D26 | (10.2) | 推奨の案 (a) で進める。異論があれば変える |
+
 ## 1. 目的と用語
 
 ### 1.1 目的
@@ -59,7 +74,8 @@
 | 入力ポート | ノードが受ける口。名前・型・チャンネルの組を宣言する。1 つの入力ポート (のチャンネル) には出力 (のチャンネル) が 1 つだけつながる (決定 6) |
 | 値ストリーム | 1 サンプルごとの f32 の列 (決定 4)。音声もオートメーションの値もこれ |
 | イベント | 時刻 (チャンクの中のサンプル位置) つきの出来事の列。音符の開始・終了 (2.2) |
-| renderer | 曲の出力のノード。ここに入ったステレオの値ストリームが PCM になる |
+| renderer | 曲の出力のノード。ここに入ったステレオの値ストリームが、そのまま PCM になる (帯域制限・リミッタは手前の普通のノード。D14) |
+| グループ (`group`) | ノードの所属を表す名前 (今のトラック名に当たる)。ダイジェストと計測 (ステム) の単位。配線の解決には使わない (D13) |
 | チャンク | エンジンが 1 回にまとめて描く長さ (今の `SEG` = 8192 フレームに当たる)。音はチャンクの大きさに依存しない (5.4) |
 | ブロック | ノード (プラグイン) を 1 回呼ぶ長さ。今の `MAX_BLOCK` (256) 以下 |
 | 制御ブロック | 今の `CTRL` (32 サンプル)。曲頭からの位置が 32 の倍数の所で、ノードに時刻の情報 (`Ctx`) とパラメータの値を渡す |
@@ -81,7 +97,7 @@
 
 | 出来事 | 中身 | 今の対応 |
 |---|---|---|
-| `NoteOn` | `id` (u32、音符の番号)、`midi` (`Option<f32>`。None は音高なしの打撃)、`vel` (0〜1)、`legato` (bool)、`len` (ノートの長さ、サンプル) | `BlockEvent::NoteOn` (`pre` は 10 章 D7 で外す案) |
+| `NoteOn` | `id` (u32、音符の番号)、`midi` (`Option<f32>`。None は音高なしの打撃)、`vel` (0〜1)、`legato` (bool)、`len` (ノートの長さ、サンプル) | `BlockEvent::NoteOn` (`pre` は外す。D7) |
 | `NoteOff` | `id` | `BlockEvent::NoteOff` |
 
 - **多声** (決定 1): 同じ時刻に複数の `NoteOn` があってよい。`NoteOff` は `id` で対応する `NoteOn` を指す。
@@ -139,7 +155,7 @@
   例: `kick`、`kick-fx:audio`、`voices:pitch[2]`。
 - 長い形 (表): `{ node: voices, out: pitch, index: 2, ch: value }`。チャンネルを明示するとき (3.3) はこちら。
 
-ノード ID の文字は 10 章 D13 (推奨は `a-z`・`0-9`・`_`・`-`・グループの区切りの `/`)。
+ノード ID の文字は `a-z`・`0-9`・`_`・`-`・`/` (D13。`/` はただの文字で、意味は持たない)。
 
 ### 3.3 チャンネルの解決
 
@@ -152,7 +168,7 @@
    - ステレオの片方をモノラルのポートへ: `{ node: pad, ch: left }`。
 3. ポートのチャンネルを 1 つずつ別の相手につなぐときは、ポート名に `.チャンネル` を付けて書く: `audio.left: a`、`audio.right: { node: b, ch: value }`。
 4. `left`/`right` から `value` を自動で作らない。和 (モノにする) が要るときは downmix ノード (4.6) を通す。
-5. renderer の入力は `[left, right]` だけ。`value` の出力を `ch:` なしでつなぐとエラー、`ch: value` で両方に入れるのは許す (モノの音を中央に置く)。
+5. renderer の入力は `[left, right]` だけ。`value` の出力を `ch:` なしでつなぐとエラー、`ch: value` で両方に入れるのは許す (モノの音を中央に置く)。普通は limiter の出力をつなぐ (4.12)。
 
 ### 3.4 1 つの出力を複数に配る
 
@@ -177,7 +193,8 @@
 | 1 つのポート (チャンネル) に 2 つ以上 | `audio` と `audio.left` を両方書いた、など (決定 6) |
 | ループ (loopback を通らない循環) | `配線が循環しています: a → b → c → a (ループは loopback-send / loopback-receive を通してください)`。循環の道を 1 本示す |
 | loopback の不正 | receive の `from:` が loopback-send でない、遅れが下限より小さい (10 章 D10)、運べない型 (10 章 D11) |
-| renderer の数・入力 | renderer が無い・2 つ以上 (10 章 D15)、renderer に `value` を `ch:` なしで入れた |
+| renderer の数・入力 | renderer が無い・2 つ以上 (D15)、renderer に `value` を `ch:` なしで入れた |
+| `group:` の不正 | 使えない文字 (ID と同じ規則) |
 | 必須のポートがつながっていない | 必須なのは renderer の `audio` と、種類が必須と宣言したポートだけ (10 章 D19) |
 | パラメータのポートの不正 | 数値でないパラメータ (`osc`・`voices` など、今オートメーションできないもの) にストリームをつないだ |
 | 番号の長さの上限・ポートの数の上限を超えた | 10 章 D12 |
@@ -186,7 +203,8 @@
 
 - 日本語。先頭に場所 (`nodes[番号] (ID).in.ポート名` のように、譜面の中の道筋と ID の両方)。YAML の構文・型のエラーは今どおり行・列つき (serde-saphyr)。
 - 何が悪いか → どう直すか の順。候補がある時 (名前の打ち間違い) は、あるものを並べる。
-- 配線に関係しないノード (renderer に届かないノード) はエラーにしない (10 章 D19)。
+- 配線に関係しないノード (renderer に届かないノード) はエラーにしない (D19)。
+- エラーではなく**警告**にするもの: renderer の直前が limiter でない (4.12)。標準エラーと GUI の下端の赤い行に 1 回出し、描画は続ける。
 
 ## 4. ノードの種類
 
@@ -214,8 +232,8 @@
 
 - 声の割り当て・奪い方は音源の中 (決定 1)。今の `synth` は「空きの声、無ければ最も古く発音した声を奪う」(`plugins-src/builtin/synth/src/lib.rs` の `note_on`)。
 - 乱数の種: 今はトラックの番号から作る (`score.seed` とトラックの位置 `ti`)。配線の後は音源のノードの位置 (`nodes` の並びで何番目の音源か) から同じ式で作る。
-  今の譜面を変換した配線で同じ種になるよう、変換は音源のノードをトラックの順に並べる (10 章 D13 の補足)。
-- クラップの前打ち (今の `preroll`: 音源の種類を見て、ノートオンを拍より早める) は、音源の遅れの宣言に置き換える案 (10 章 D7)。
+  今の譜面を変換した配線で同じ種になるよう、変換は音源のノードをトラックの順に並べる (並びを変えると種が変わる。10.3 の N3)。
+- クラップの前打ち (今の `preroll`: 音源の種類を見て、ノートオンを拍より早める) は、音源の遅れの宣言に置き換える (D7)。`clap` の `drum` は前打ちの長さを遅れとして返し、ノートオンは拍の位置で受ける。エンジンの揃え (5.5) でほかの音が同じだけ遅れ、頭を詰めるので拍に揃う。イベントの `pre` と特別扱いは無くなる。
 
 ### 4.3 エフェクト
 
@@ -278,7 +296,7 @@
 - 声ごとの値: `pitch` = 最後に割り当てた音の MIDI 番号 (10 章 D22。ノートオフの後も保つ = リリースの間も同じ高さ)、`gate` = 鳴っている間 1、それ以外 0、
   `velocity` = 最後のノートオンの `vel`。声に一度も割り当てていない間は `pitch` 0・`gate` 0・`velocity` 0。音高なしの打撃 (`midi: None`) は `pitch` を変えない。
 - `notes[i]` は声 i に割り当てたノートだけのイベント (単音。`id` は元のまま)。声ごとに単音の音源 (`voices: 1` の synth) を置いてつなげる。
-- 割り当てと奪い方 (10 章 D21 の推奨):
+- 割り当てと奪い方 (D21):
   1. ノートオンは、ゲートが閉じている声のうち、閉じてからいちばん時間の経った声へ (同じなら番号の小さい声)。
   2. 全部の声が鳴っていれば、いちばん前に発音した声を奪う。奪った声の `notes[i]` には、前のノートの `NoteOff` を新しい `NoteOn` の直前 (同じサンプル) に出す。
   3. `legato` のノートオンは、ゲートの開いている声があれば同じ声に続ける (単音のレガート・グライドが声ごとの音源で効くように)。
@@ -304,7 +322,7 @@
 
 - receive の出力 = send の入力を `delay` サンプル遅らせたもの。曲頭から `delay` サンプルの間は 0 (無音)。
 - 1 つの send を読む receive は複数あってよい (それぞれの `delay`)。
-- 運べるのは値ストリームだけの案 (10 章 D11)。モノを運ぶ形 (`[value]`) も要るなら、種類を 2 つにする (`loopback-send` の `channels: 1`)。
+- 運べるのは値ストリームだけ (D11)。モノを運ぶ形 (`[value]`) も要るなら、種類を 2 つにする (`loopback-send` の `channels: 1`)。
 - `delay` はサンプル数 (決定 2)。テンポに合わせた長さ (付点 8 分など) は作曲の側で拍からサンプル数を求めて書く。曲の途中でテンポが変わっても `delay` は変わらない。
 
 ### 4.10 lag (純粋な遅れ)
@@ -324,14 +342,31 @@
 |---|---|
 | 入力 | `audio`: 値 `[left, right]` (必須) |
 | 出力 | なし (PCM) |
-| パラメータ | `ceiling` (dBFS、既定 -1)、`lookahead` (bool、既定 false) |
+| パラメータ | なし |
 
-- 入力に、帯域制限 (`BandLimit`、20 Hz〜20 kHz) → リミッタ (`Limiter`、`lookahead: true` なら `LookaheadLimiter`) を必ず掛けて PCM にする (今の `render_seg` の最後と同じ。10 章 D14)。
-- 入力の遅れ (5.5) と先読みのリミッタの遅れ (271 サンプル) の和だけ曲の頭を詰め、末尾を同じだけ長く描く (今の `head`)。
+- 入力の値を**そのまま** PCM にする (D14)。帯域制限もリミッタも掛けない (手前のノードで掛ける。4.12)。
+- 入力の遅れ (5.5) だけ曲の頭を詰め、末尾を同じだけ長く描く (今の `head`)。
+- 描いた PCM のピーク・0 dBFS を超えたサンプルの数・NaN と無限大の数を数えて、描画の結果のメタデータに載せる (4.12 の検査)。
 
-### 4.12 今の作りとの対応
+### 4.12 bandlimit・limiter (帯域制限とリミッタ)
 
-今の 1 トラック (`name: bass`、音源、`fx` が 3 つ、`volume`・`pan`、`input` のオートメーションあり) は、次のノードの列になる (ID は 10 章 D13 の推奨の付け方)。
+| 種類 | 入力 | 出力 | パラメータ | 遅れ | 今の対応 |
+|---|---|---|---|---|---|
+| `bandlimit` | `audio`: 値 `[left, right]` | `audio` | なし | 0 | `BandLimit` (20 Hz のハイパスと 20 kHz のローパス。`render_seg` で常に) |
+| `limiter` | `audio`: 値 `[left, right]` | `audio` | `ceiling` (dBFS、既定 -1)、`lookahead` (bool、既定 false) | `lookahead: true` なら 271、でなければ 0 | `Limiter`・`LookaheadLimiter` (`master.ceiling`・`master.lookahead`) |
+
+- どちらも普通のノード (D14 = c)。今と同じ計算 (1 サンプルずつ、同じ順番) なので、`master/gain` → `bandlimit` → `limiter` → `renderer` の並びで今の PCM と一致する。
+- **置き忘れの扱い** (リミッタの無い譜面では、ピークが天井を超えうる。0 dBFS を超えると WAV や再生で割れる):
+  1. **作曲は必ず置く**: Builder の下ろし (8.1) と変換の道具 (8.3) が、`bandlimit` → `limiter` → `renderer` を必ず作る。テスト: 全ジャンル × ダイジェストの曲で、renderer の直前が `limiter`、その直前が `bandlimit` であること (段 3 の合格の条件)。
+  2. **配線の確定で警告**: renderer の直前のノードが `limiter` でなければ警告 (3.5)。手で書いた譜面で、わざと素の出力を聴くこともあるのでエラーにはしない。
+  3. **描画の後で知らせる**: renderer が数えたピーク・0 dBFS を超えたサンプルの数・NaN と無限大の数を、`render` コマンドの表示 (今もピークと NaN/Inf の数を出している) と GUI の赤い行に出す (超えた時だけ)。
+  4. **再生は守られる**: 再生 (DJ のミキサー) は、出力の前に今も `BandLimit` と `Limiter` を常に掛けている (`crates/player/src/dj.rs`) ので、ライブの音は割れない。守られないのは `render` の WAV 書き出し。WAV に書く時に ±1 を超えた値をどう扱うか (切るか、そのまま整数に丸めるか) は**未確認**。
+  5. NaN・無限大は renderer で 0 にするか (10.3 の N1)。
+- 置くのは renderer の直前 1 か所だけを想定する。複数置いても (例: バスごとのリミッタ) 普通のノードとして動く。
+
+### 4.13 今の作りとの対応
+
+今の 1 トラック (`name: bass`、音源、`fx` が 3 つ、`volume`・`pan`、`input` のオートメーションあり) は、次のノードの列になる (ID の付け方は 6.8。全部 `group: bass`)。
 
 ```
 bass (track) ─notes→ bass/inst (synth) → bass/input (gain) → bass/fx0 → bass/fx1 → bass/fx2 → bass/fader (fader) → master の in[k]
@@ -347,9 +382,11 @@ bass (track) ─notes→ bass/inst (synth) → bass/input (gain) → bass/fx0 �
 | `volume`・`pan` | `fader` |
 | 全トラックの合計 | `mixer` (ID `master`、weight は全部 1、入力の並びは譜面のトラックの順) |
 | `master.fx` | エフェクトのノードの直列 |
-| `master.volume` (とそのオートメーション) | `gain` (`snap: false`) |
+| `master.volume` (とそのオートメーション) | `gain` (`snap: false`、ID `master/gain`) |
 | `master.clips` (env だけ) | 音符の無い `track` |
-| 帯域制限・リミッタ・`ceiling`・`lookahead` | `renderer` |
+| 帯域制限 (常に) | `bandlimit` (`master` のグループ) |
+| リミッタ (常に)・`ceiling`・`lookahead` | `limiter` (`master` のグループ) |
+| 出力 | `renderer` (`master` のグループ) |
 | サイドチェイン (`comp` の `source`) | 相手の最後のエフェクト (エフェクトが無ければ音源) の `audio` → `sidechain` |
 | `duck`・`notepan` の `source` | 相手の `track` の `notes` → `triggers` |
 | チェーンの遅れの揃え (`lag` の輪、`head`) | エンジンの自動の揃え (5.5) |
@@ -377,7 +414,7 @@ bass (track) ─notes→ bass/inst (synth) → bass/input (gain) → bass/fx0 �
 
 ### 5.4 チャンクの大きさに音が依存しないこと
 
-- 制御ブロックの区切りは今と同じく **描画の位置 (詰める前) の曲頭から 32 の倍数**。どの大きさのチャンク・ブロックで呼んでも、`Ctx` とパラメータの値を渡す位置は同じ。
+- 制御ブロックの区切りは、曲頭からの決まった位置で 32 の倍数 (今は描画の位置 (詰める前)。遅れのあるノードで音楽の時刻に揃えるかは 10.3 の N4)。どの大きさのチャンク・ブロックで呼んでも、`Ctx` とパラメータの値を渡す位置は同じ。
 - ノード (プラグイン) は今の SDK の約束のまま「入力が同じなら、呼び出しの区切り方に関係なく同じ出力」。
 - エンジンのチャンクは今の `SEG` と同じ長さで回す。ブロックはその中で `MAX_BLOCK` ごと。ループの部分は `MAX_BLOCK` (以下) ごと (5.6)。
 - テスト: チャンクの大きさを変えた描画 (`SEG` を小さくしたもの、ループの部分の区切りを変えたもの) と、スレッド数を変えた描画の PCM が、全部ビット一致すること。
@@ -393,7 +430,8 @@ bass (track) ─notes→ bass/inst (synth) → bass/input (gain) → bass/fx0 �
    - 値ストリームは履歴をずらして読む (3.4)。
    - イベントは時刻をそのサンプル数だけ後ろへずらす (チャンクをまたいだ分は次のチャンクへ持ち越す)。
    - パラメータのポートも揃える (オートメーションの値は、揃えた後の音に対して譜面どおりの位置で変わる)。
-4. **renderer の手前で詰める**: renderer の入力の遅れ L (と先読みのリミッタの遅れ) だけ、描いた頭を捨て、末尾を同じだけ長く描く (今の `head`)。拍の位置は譜面どおりになる。
+4. **renderer の手前で詰める**: renderer の入力の遅れ L だけ、描いた頭を捨て、末尾を同じだけ長く描く (今の `head`)。拍の位置は譜面どおりになる。
+   先読みのリミッタの遅れ (271 サンプル) も limiter のノードの宣言として L に入る (今の `head` = トラックの遅れの最大 + マスターの fx の遅れ + 先読みの遅れ と同じ値)。
 5. **ループの中は揃えない** (決定 3): ループの部分の中の辺には揃えの遅れを入れない。ループの部分は 1 つの箱と見なし、
    外から入る辺だけを、外から入る辺の遅れの最大に揃える。ループの部分から出る出力の遅れは、その最大とする
    (ループの中のノードが宣言した遅れは補正に数えず、帰還の音がそのぶん遅れて聞こえる。10 章 D9)。
@@ -405,7 +443,7 @@ bass (track) ─notes→ bass/inst (synth) → bass/input (gain) → bass/fx0 �
 ### 5.6 ループバックの回し方
 
 - ループの部分 (5.2) は、チャンクの中を `MAX_BLOCK` ごとの区切りで、部分の中の順番 (ループバックの辺を除いた並び) に回す。
-  区切りの長さはループの中の loopback の `delay` の最小以下 (決定 2)。下限を `MAX_BLOCK` にすれば (10 章 D10 の推奨)、区切りは常に `MAX_BLOCK` で済む。
+  区切りの長さはループの中の loopback の `delay` の最小以下 (決定 2)。下限は `MAX_BLOCK` (D10) なので、区切りは常に `MAX_BLOCK` で済む。
 - receive は、区切り [t, t + n) で send の入力の [t − delay, t − delay + n) を読む。delay ≥ n なので、それは前の区切りまでに描き終えている。
 - send の入力の履歴は `delay` + 区切りの長さ ぶんの輪に持つ。初期値は 0 (曲頭から `delay` の間、receive は無音)。
 - ループの部分の外のノードは、今までどおりチャンク単位。ループの部分の出力を読むノードは、部分のチャンクが描き終わるのを待つ。
@@ -431,7 +469,7 @@ bass (track) ─notes→ bass/inst (synth) → bass/input (gain) → bass/fx0 �
 
 - 先頭の項目 (`title`・`genre`・`seed`・`mood`・`bars`・`tempo`・`meter`・`key`・`chords`・`sections`・`clips`) は今のまま。
 - `tracks:` と `master:` は無くなり、`nodes:` (ノードの並び) になる。古い形 (`tracks:` の `fx:` の列など) は読まない (決定 7)。古い形を読んだ時は、変換の道具 (8.3) を案内するエラーにする。
-- 1 つのノード = 1 つの表: `id`・`type`・その種類のパラメータ (今の `{ type: eq, hp: 200 }` と同じく平らに)・`in:` (信号の入力ポート)・`auto:` (パラメータのポート)。
+- 1 つのノード = 1 つの表: `id`・`group` (6.8)・`type`・その種類のパラメータ (今の `{ type: eq, hp: 200 }` と同じく平らに)・`in:` (信号の入力ポート)・`auto:` (パラメータのポート)。
   - `in:` と `auto:` を分けるのは、パラメータ名と入力ポート名がぶつからないようにするため (`audio` という名前のパラメータがあっても困らない)。
 - 書き出しは今と同じく、既定値のパラメータを省き、1 ノードを読みやすい行数に収める。
 
@@ -442,7 +480,8 @@ bass (track) ─notes→ bass/inst (synth) → bass/input (gain) → bass/fx0 �
 - 参照の名前を省くと既定の出力、番号を省くと 0 (3.2)。
 - `ch:` を省くとポートのチャンネル名に合わせる (3.3)。
 - パラメータを省くと種類の既定値 (今と同じ)。
-- つながない入力ポートは、音声なら無音、パラメータなら書いた値 (10 章 D19)。
+- つながない入力ポートは、音声なら無音、パラメータなら書いた値 (D19)。
+- `group:` を省くと、そのノードの ID がグループになる (10.3 の N2)。
 - **しない省略**: 「音源 → エフェクトの列 → fader → マスター」を 1 行で書く記法、`tracks:` の形、`fx:` の列、`master:` の形。これらは作曲のコードの助け (8.1) と変換の道具 (8.3) で扱う。
 
 ### 6.3 例 1: 単純な 1 トラック
@@ -454,14 +493,18 @@ key: [{ at: 1, root: A, scale: minor }]
 clips:
   lead_a: { notes: "1 3 5 8 | 7 5 3 2" }
 nodes:
-  - { id: lead, type: track, clips: [{ clip: lead_a, at: 1, loop: 8 }] }
-  - { id: lead/inst, type: synth, preset: supersaw, in: { notes: lead } }
-  - { id: lead/fx0, type: eq, hp: 200, in: { audio: lead/inst } }
-  - { id: lead/fader, type: fader, volume: 0.5, pan: -0.2, in: { audio: lead/fx0 } }
-  - { id: out, type: renderer, in: { audio: lead/fader } }
+  - { id: lead, group: lead, type: track, clips: [{ clip: lead_a, at: 1, loop: 8 }] }
+  - { id: lead-inst, group: lead, type: synth, preset: supersaw, in: { notes: lead } }
+  - { id: lead-fx0, group: lead, type: eq, hp: 200, in: { audio: lead-inst } }
+  - { id: lead-fader, group: lead, type: fader, volume: 0.5, pan: -0.2, in: { audio: lead-fx0 } }
+  - { id: band, group: master, type: bandlimit, in: { audio: lead-fader } }
+  - { id: limit, group: master, type: limiter, ceiling: -1, in: { audio: band } }
+  - { id: out, group: master, type: renderer, in: { audio: limit } }
 ```
 
-mixer は入力が 1 つなら要らない (合流が無い)。
+- mixer は入力が 1 つなら要らない (合流が無い)。
+- `bandlimit` → `limiter` → `renderer` は手で書く (D14。作曲と変換は必ず置く。書き忘れると警告、4.12)。
+- `group:` はダイジェストと計測の単位 (6.8)。ID の `-` や `/` に意味は無い。
 
 ### 6.4 例 2: 共有のリバーブへのセンド
 
@@ -469,22 +512,26 @@ mixer は入力が 1 つなら要らない (合流が無い)。
 
 ```yaml
 nodes:
-  # … lead/inst → lead/fader、pad/inst → pad/fader (例 1 と同じ形) …
-  - id: verb/in
+  # … lead-inst → lead-fader、pad-inst → pad-fader (例 1 と同じ形) …
+  - id: verb-in
+    group: verb
     type: mixer
     weights: [0.3, 0.5]              # センドの量 (リード 0.3、パッド 0.5)
-    in: [lead/fader, pad/fader]      # 1 つの出力を master と verb/in の両方に配る (3.4)
-  - { id: verb/fx0, type: reverb, size: 0.8, mix: 1, dry: 0, in: { audio: verb/in } }
-  - { id: verb/fader, type: fader, volume: 1, in: { audio: verb/fx0 } }
+    in: [lead-fader, pad-fader]      # 1 つの出力を master と verb-in の両方に配る (3.4)
+  - { id: verb-fx0, group: verb, type: reverb, size: 0.8, mix: 1, dry: 0, in: { audio: verb-in } }
+  - { id: verb-fader, group: verb, type: fader, volume: 1, in: { audio: verb-fx0 } }
   - id: master
+    group: master
     type: mixer
-    in: [lead/fader, pad/fader, verb/fader]
-  - { id: out, type: renderer, in: { audio: master } }
+    in: [lead-fader, pad-fader, verb-fader]
+  - { id: band, group: master, type: bandlimit, in: { audio: master } }
+  - { id: limit, group: master, type: limiter, in: { audio: band } }
+  - { id: out, group: master, type: renderer, in: { audio: limit } }
 ```
 
 - `in:` の並び (`[a, b, …]`) は mixer の `in[0]`, `in[1]`, … の短い書き方 (入力の数 = 並びの長さで固定)。
-- プリフェーダーにしたいときは `lead/fx0` (fader の前) を `verb/in` へつなぐ。
-- センドの量をオートメーションするときは `auto: { weight[0]: lead-auto:send }`。
+- プリフェーダーにしたいときは `lead-fx0` (fader の前) を `verb-in` へつなぐ。
+- センドの量をオートメーションするときは `auto: { weight[0]: lead:send }` (`lead` の track の env の配置に `out: send` を書く)。
 
 ### 6.5 例 3: キックでベースをダッキング
 
@@ -492,28 +539,31 @@ comp (信号で検出) と duck (ノートの頭で下げる) の両方の例。
 
 ```yaml
 nodes:
-  - { id: kick, type: track, clips: [{ clip: four, at: 1, loop: 16 }] }
-  - { id: kick/inst, type: drum, kind: kick, in: { notes: kick } }
-  - { id: kick/fader, type: fader, volume: 0.9, in: { audio: kick/inst } }
+  - { id: kick, group: kick, type: track, clips: [{ clip: four, at: 1, loop: 16 }] }
+  - { id: kick-inst, group: kick, type: drum, kind: kick, in: { notes: kick } }
+  - { id: kick-fader, group: kick, type: fader, volume: 0.9, in: { audio: kick-inst } }
 
-  - { id: bass, type: track, clips: [{ clip: offbass, at: 1, loop: 16, follow: root, octave: -2 }] }
-  - { id: bass/inst, type: synth, preset: reese, in: { notes: bass } }
-  - id: bass/fx0
+  - { id: bass, group: bass, type: track, clips: [{ clip: offbass, at: 1, loop: 16, follow: root, octave: -2 }] }
+  - { id: bass-inst, group: bass, type: synth, preset: reese, in: { notes: bass } }
+  - id: bass-fx0
+    group: bass
     type: comp
     threshold: -11
     ratio: 8
     attack: 1
     release: 150
-    in: { audio: bass/inst, sidechain: kick/inst }   # キックの音源の出力で検出 (今の source: kick)
-  - { id: bass/fader, type: fader, volume: 0.4, in: { audio: bass/fx0 } }
+    in: { audio: bass-inst, sidechain: kick-inst }   # キックの音源の出力で検出 (今の source: kick)
+  - { id: bass-fader, group: bass, type: fader, volume: 0.4, in: { audio: bass-fx0 } }
 
-  - { id: pad, type: track, clips: [{ clip: pad_a, at: 1, loop: 4, follow: chord_near }] }
-  - { id: pad/inst, type: synth, preset: warm_pad, in: { notes: pad } }
-  - { id: pad/fx0, type: duck, depth: 0.6, release: 0.5, in: { audio: pad/inst, triggers: kick } }  # キックのノートの頭
-  - { id: pad/fader, type: fader, volume: 0.3, in: { audio: pad/fx0 } }
+  - { id: pad, group: pad, type: track, clips: [{ clip: pad_a, at: 1, loop: 4, follow: chord_near }] }
+  - { id: pad-inst, group: pad, type: synth, preset: warm_pad, in: { notes: pad } }
+  - { id: pad-fx0, group: pad, type: duck, depth: 0.6, release: 0.5, in: { audio: pad-inst, triggers: kick } }  # キックのノートの頭
+  - { id: pad-fader, group: pad, type: fader, volume: 0.3, in: { audio: pad-fx0 } }
 
-  - { id: master, type: mixer, in: [kick/fader, bass/fader, pad/fader] }
-  - { id: out, type: renderer, in: { audio: master } }
+  - { id: master, group: master, type: mixer, in: [kick-fader, bass-fader, pad-fader] }
+  - { id: band, group: master, type: bandlimit, in: { audio: master } }
+  - { id: limit, group: master, type: limiter, in: { audio: band } }
+  - { id: out, group: master, type: renderer, in: { audio: limit } }
 ```
 
 聞こえないゴーストキックで揺らす技 (今は「source の volume を 0 にしても検出は効く」) は、キックの音源をどの mixer にもつながず `sidechain` にだけつなぐ形で書ける。
@@ -525,24 +575,25 @@ nodes:
 ```yaml
 nodes:
   - id: pad
+    group: pad
     type: track
     clips:
       - { clip: pad_a, at: 1, loop: 8, follow: chord_near }
       - { clip: open, at: 1, out: cutoff }        # env clip → 値ストリーム 'cutoff'
-  - { id: pad/voices, type: voices, voices: 3, in: { notes: pad } }
+  - { id: pad-voices, group: pad, type: voices, voices: 3, in: { notes: pad } }
 
-  - { id: pad/v0, type: synth, preset: warm_pad, voices: 1, in: { notes: "pad/voices:notes[0]" } }
-  - { id: pad/v1, type: synth, preset: warm_pad, voices: 1, in: { notes: "pad/voices:notes[1]" } }
-  - { id: pad/v2, type: synth, preset: warm_pad, voices: 1, in: { notes: "pad/voices:notes[2]" } }
-  - { id: pad/f0, type: filter, mode: lp, cutoff: 800,  in: { audio: pad/v0 }, auto: { cutoff: "pad:cutoff" } }
-  - { id: pad/f1, type: filter, mode: lp, cutoff: 1600, in: { audio: pad/v1 } }
-  - { id: pad/f2, type: filter, mode: lp, cutoff: 3200, in: { audio: pad/v2 } }
-  - { id: pad/mix, type: mixer, in: [pad/f0, pad/f1, pad/f2] }
-  - { id: pad/fader, type: fader, volume: 0.3, in: { audio: pad/mix } }
-  # … master・renderer …
+  - { id: pad-v0, group: pad, type: synth, preset: warm_pad, voices: 1, in: { notes: "pad-voices:notes[0]" } }
+  - { id: pad-v1, group: pad, type: synth, preset: warm_pad, voices: 1, in: { notes: "pad-voices:notes[1]" } }
+  - { id: pad-v2, group: pad, type: synth, preset: warm_pad, voices: 1, in: { notes: "pad-voices:notes[2]" } }
+  - { id: pad-f0, group: pad, type: filter, mode: lp, cutoff: 800,  in: { audio: pad-v0 }, auto: { cutoff: "pad:cutoff" } }
+  - { id: pad-f1, group: pad, type: filter, mode: lp, cutoff: 1600, in: { audio: pad-v1 } }
+  - { id: pad-f2, group: pad, type: filter, mode: lp, cutoff: 3200, in: { audio: pad-v2 } }
+  - { id: pad-mix, group: pad, type: mixer, in: [pad-f0, pad-f1, pad-f2] }
+  - { id: pad-fader, group: pad, type: fader, volume: 0.3, in: { audio: pad-mix } }
+  # … master → band → limit → out (例 1 と同じ) …
 ```
 
-声の高さで変えるなら、`pad/voices:pitch[i]` を音高からカットオフを作るノード (第三者か将来の組み込み) を通して `auto: { cutoff: … }` につなぐ。
+声の高さで変えるなら、`pad-voices:pitch[i]` を音高からカットオフを作るノード (第三者か将来の組み込み) を通して `auto: { cutoff: … }` につなぐ。
 
 ### 6.7 例 5: ループバックのディレイ (帰還路にフィルタ)
 
@@ -550,25 +601,29 @@ nodes:
 
 ```yaml
 nodes:
-  # … lead/inst → lead/fx0 (eq) …
-  - id: echo/sum
+  # … lead-inst → lead-fx0 (eq) …
+  - id: echo-sum
+    group: echo
     type: mixer
-    in: [lead/fx0, echo/back]            # ドライ + 帰ってきた音
-  - { id: echo/dark, type: filter, mode: lp, cutoff: 3000, in: { audio: echo/sum } }
-  - { id: echo/fb, type: gain, gain: 0.45, in: { audio: echo/dark } }
-  - { id: echo/send, type: loopback-send, in: { audio: echo/fb } }
-  - { id: echo/back, type: loopback-receive, from: echo/send, delay: 16875 }   # 128 bpm の付点 8 分 (0.75 拍) = 48000 × 60 / 128 × 0.75
-  - { id: lead/fader, type: fader, volume: 0.5, in: { audio: echo/sum } }
+    in: [lead-fx0, echo-back]            # ドライ + 帰ってきた音
+  - { id: echo-dark, group: echo, type: filter, mode: lp, cutoff: 3000, in: { audio: echo-sum } }
+  - { id: echo-fb, group: echo, type: gain, gain: 0.45, in: { audio: echo-dark } }
+  - { id: echo-send, group: echo, type: loopback-send, in: { audio: echo-fb } }
+  - { id: echo-back, group: echo, type: loopback-receive, from: echo-send, delay: 16875 }   # 128 bpm の付点 8 分 (0.75 拍) = 48000 × 60 / 128 × 0.75
+  - { id: lead-fader, group: lead, type: fader, volume: 0.5, in: { audio: echo-sum } }
 ```
 
-- 循環 `echo/sum → echo/dark → echo/fb → echo/send ⇢ echo/back → echo/sum` は loopback を通るので許す。`echo/sum`・`echo/dark`・`echo/fb` がループの部分 (5.6)。
-- `lead/fx0` の遅れが 0 でなくても、ループの部分の入口で揃うだけで、帰還の音の遅れには足されない (5.5 の 5)。
+- 循環 `echo-sum → echo-dark → echo-fb → echo-send ⇢ echo-back → echo-sum` は loopback を通るので許す。`echo-sum`・`echo-dark`・`echo-fb` がループの部分 (5.6)。
+- `lead-fx0` の遅れが 0 でなくても、ループの部分の入口で揃うだけで、帰還の音の遅れには足されない (5.5 の 5)。
 
-### 6.8 ノード ID の付け方
+### 6.8 ノード ID とグループの付け方
 
-- 譜面の中で一意。文字と予約語は 10 章 D13。
-- 作曲が出す譜面と変換の道具は、`グループ/役割` で付ける: `bass` (track)、`bass/inst`、`bass/fx0`〜、`bass/input`、`bass/fader`、`master`、`master/fx0`〜、`master/gain`、`out` (renderer)。
-  グループ (最初の `/` の前) は今のトラック名に当たり、ダイジェスト (9.3) と計測 (ステム) の単位になる。
+- ID は譜面の中で一意。文字は `a-z`・`0-9`・`_`・`-`・`/` (D13)。どの文字も特別な意味を持たない (区切りとして解釈しない)。clip 名とは別の名前空間。予約語は無し。
+- `group:` はノードごとの項目 (D13)。文字は ID と同じ規則。省くと ID がグループ (10.3 の N2)。配線の解決には使わない。
+- 役割の項目は置かない。グループの中の役割は種類 (`type`) と配線で分かる。作曲の `Hooks::finish` は下ろす前のまとまりを触るので (8.1)、譜面の中で「このグループの fader」を探す必要が無い。
+- 作曲と変換が出す ID (決まりではなく、読みやすさのための慣習): `bass` (track)、`bass/inst`、`bass/input`、`bass/fx0`〜、`bass/fader` (全部 `group: bass`)、
+  `master`・`master/fx0`〜・`master/gain`・`master/band`・`master/limit`・`out` (全部 `group: master`)。今のトラック名は `/` を含まないので、重ならない。
+- グループはダイジェスト (9.3) と計測 (ステム: グループごとの寄与) の単位。
 
 ## 7. プラグインの受け渡し (SDK・WASM の ABI) の変更
 
@@ -623,7 +678,7 @@ pub trait Node: Send {
 ### 7.3 今の `Effect`・`Instrument` との関係
 
 - 「単純なエフェクト」(`audio` を受けて `audio` を出す。任意で `sidechain` か `triggers` を 1 本) と「単純な音源」(`notes` を受けて `audio` を出す) は、
-  今の `Effect`・`Instrument` の形を SDK に残し、本体が `Node` に包む案 (10 章 D24 の推奨)。組み込み 21 個の大半と第三者の見本 (`fx-gain`) はこれで済む。
+  今の `Effect`・`Instrument` の形を SDK に残し、本体が `Node` に包む (D24)。組み込み 21 個の大半と第三者の見本 (`fx-gain`) はこれで済む。
   - DJ のミキサーも今どおり `Effect` を直に使える (範囲の外を触らない)。
   - duck・notepan は `triggers` を作る時の全部の並びではなく、ブロックごとのイベントで受け取る形に書き直す (使っているのは過去のトリガーだけなので、出る音は同じ。今は曲の絶対位置 `ctx.frame` と比べている)。
   - comp の `sc` は `sidechain` のポートになるだけ。
@@ -656,7 +711,7 @@ WASM の ABI:
 ジャンルの `Hooks::finish(&mut Score, &Plan)` が描く前の譜面を直に書き換える (例: eurobeat・uplifting は全部の `drive` を `oversample: true` にし、マスターを先読みのリミッタにする)。
 数えた量: `.track(` の呼び出しが 313 か所、`fx` を直に触る行が約 145 (`crates/genres`・`crates/compose-std`)。
 
-推奨の形 (10 章 D18 の案 a): **Builder の中では今の `Track` に近い「ストリップ」を組み、最後に配線へ下ろす**。
+決定 (D18 = a): **Builder の中では今の `Track` に近い「ストリップ」を組み、最後に配線へ下ろす**。
 
 ```rust
 // 今の Builder::track と同じ引数。中では Strip { name, inst, fx: Vec<FxSpec>, volume, pan, … } を積む
@@ -677,233 +732,242 @@ b.bus("verb", vec![reverb], 1.0);     // 入力が mixer のストリップ (音
 b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の形)
 ```
 
-- これは作曲のコードの助けで、譜面の省略記法ではない (YAML には配線だけが出る)。決定 7 との関係は 10 章 D18。
+- これは作曲のコードの助けで、譜面の省略記法ではない (YAML には配線だけが出る)。決定 7 との関係は D18。
+- 下ろす処理は、マスターのまとまりの後ろに **必ず** `bandlimit` → `limiter` → `renderer` を置く (D14。今の「帯域制限とリミッタは譜面に依らず常に」を作曲の側で守る)。`limiter` の `ceiling`・`lookahead` は今の `master.ceiling`・`master.lookahead` から写す。
+- 下ろした全部のノードに `group:` を付ける (まとまりの名前 = 今のトラック名。マスターは `master`)。
 
 ### 8.2 lead_layers・センド・ダッキングの今の作り方
 
 - 主旋律の層 (`sound/lead_layers.rs`): lead の音符を写した別トラック (`lead_*`) を作る。ストリップのままで今と同じ譜面になる。
   配線の後は、層が lead の `track` の `notes` を共有する (1 つの出力を複数に配る) 形にもできるが、音符の写し方 (オクターブ・ドロップだけ) が層ごとに違うので、移行の段では変えない。
-- センド: 今は無い (`chains.rs` の `send` は、トラックのリバーブ・ディレイの `mix` に掛ける倍率)。残響の共有の段 (9 章の段 6) で `b.send` に置き換える。
+- センド: 今は無い (`chains.rs` の `send` は、トラックのリバーブ・ディレイの `mix` に掛ける倍率)。残響の共有の段 (9 章の段 7) で `b.send` に置き換える。
 - ダッキング: `sound.rs` の `sidechain_from(source, …)` (comp) と `duck(source, …)`。8.1 のとおり、ストリップの中の参照として残し、下ろす時に配線にする。
 
 ### 8.3 保存済みの譜面・`examples/` の変換
 
-- 変換は、古い形の譜面を読み、8.1 と同じ「下ろす」処理で配線にする。**作曲の下ろしと変換は同じコード** (古い `Track`・`Master` の型は読み込み用に残す)。
-- 道具は本体のコマンドにする案 (10 章 D17): `infinity-bgm convert old.yaml -o new.yaml` (複数のファイル・フォルダも)。保存先の譜面 (`--save-dir`) は利用者の手元にあり、リポジトリの xtask では届かないため。
+- 変換は、古い形の譜面を読み、8.1 と同じ「下ろす」処理で配線にする。**作曲の下ろしと変換は同じコード** (古い `Track`・`Master` の型は、作曲のまとまり `Draft` として残す。10.3 の N8)。
+- 道具は本体のコマンドにする (D17): `infinity-bgm convert old.yaml -o new.yaml` (複数のファイル・フォルダも)。保存先の譜面 (`--save-dir`) は利用者の手元にあり、リポジトリの xtask では届かないため。
 - 古い形を `render`・`play`・`--after` で読むと、「古い形の譜面です。`infinity-bgm convert …` で変換してください」というエラーにする。
 - 再開 (`resume`) の状態は保存した譜面のパスを持つ (`ResumeState::score`)。古い形だと読めない。読めない時の今の動き (警告して新しい曲から始めるか) は**未確認**。
 - `examples/` (YAML 21 個) と `tests/fixtures/` (4 個) は道具で一度に変換してコミットする。テスト用の譜面は「変更しない前提」(docs/development.md) だが、
-  決定 7 で形が変わるので、**PCM が変換の前と一致すること**を条件に変換する (9 章の段 2)。
+  決定 7 で形が変わるので、**PCM が変換の前と一致すること**を条件に変換する (9 章の段 3)。
+
 
 ## 9. 段階の計画
 
-### 9.1 段の一覧
+### 9.1 共通の決まり
 
-| 段 | 中身 | 確かめること |
-|---|---|---|
-| 1a | 配線のエンジン (内部の表現、5 章) と、今の `Score` → 配線への下ろし。`Renderer::new` は下ろした配線で描く。ノードは mixer・fader・gain・lag・renderer と、今の音源・エフェクトを包んだもの。揃えの規則は**今と同じ結果になる形** (サイドチェイン・トリガーは揃えない) | `scripts/baseline.sh compare` が全部一致 (examples・fixtures・生成の譜面と WAV・`mix`)。`cargo test -p ibgm-core`。スレッド数・チャンクの大きさを変えた描画のビット一致 |
-| 1b | 揃えの規則を決めた形に (10 章 D7・D8) | baseline の違いが、遅れのあるトラックがサイドチェイン・トリガー・前打ちに関わる曲だけであること (違ったファイルを一覧にして文書に残す)。ユーザーが `cargo live` で聴く |
-| 2 | 譜面の YAML を配線の形に。変換のコマンド。examples・fixtures・docs/score_format.md を書き換え | 変換前の譜面の PCM = 変換後の譜面の PCM (全部の examples・fixtures、ビット一致)。YAML の往復 (読む → 書く → 読む が同じ)。エラーの文言のテスト (3.5 の表を 1 つずつ) |
-| 3 | 作曲を Builder の下ろしに。`Hooks::finish` をストリップに | 全ジャンル × ダイジェストの曲で「今の作曲の譜面を変換したもの」=「新しい作曲の譜面」(構造の一致。描かずに確かめられる)。そのあと baseline の一致 |
-| 4 | SDK・ABI をノードの形に (7 章)。組み込みのプラグインと見本を作り直す。SDK の版を上げる | baseline の一致 (中身の計算は変えない)。プラグインの単体テスト。第三者の見本が読める |
-| 5 | 新しいノード: voices・merge・mux・downmix・loopback | ノードごとの単体テスト (割り当ての規則、loopback の遅れのサンプル数、チャンクの大きさに依らないこと)。既存の曲は変わらない (baseline の一致) |
-| 6 | 残響の共有 (決定 8)。作曲のリバーブをセンドに | 意図した変化なので PCM は変わる。大きさの検査 (`tests/` の音量・帯域の既存のテスト) と、ユーザーが聴く |
+- 各段は作業ブランチで作り、合格の条件を満たしたら main へ (1 段 = 1 回の取り込み。大きい段は中で分けてよい)。
+- **PCM の基準**: 段に入る前の main のバイナリで `scripts/baseline.sh snapshot` を取り、段の終わりに `compare` する (docs/plugins.md 4.2)。
+  ほかの作業が main に入って音が変わったら、基準を取り直す (rebase の後に、rebase 先の main のバイナリで snapshot)。
+- 時間や負荷に効く段 (1a・2・4・6) は、前後を同じ機械で `bench` で測って比べる (数値は文書に書かない。会話で報告)。
+- 「流すテスト」は触った領域だけ。全テストは main へ入れる前に 1 回 (docs/development.md・統括の決まり)。
 
-### 9.2 PCM の一致
+### 9.2 段の一覧
 
-- **PCM の一致をどこで保証するか**: 段 1a・2・3・4・5 は「一致」が合格の条件 (どれも出る音を変えない下地)。音が変わるのは段 1b と段 6 だけで、どちらも変わる理由と範囲を先に書いてから入れる。
-- **一致させない所**: 段 1b で決めた揃えの違い (10 章 D7・D8)。ほかに一致しない所が出たら、それは不具合として扱う。
-- 段 1a で「同じ値の `set` を毎回送っても音が変わらないか」(10 章 D3 の a を選んだ場合) が分かる。変わるなら D3 の b に切り替える。
+#### 段 1a: エンジンを配線に (譜面の形は今のまま)
+
+- 中身: 配線のエンジン (5 章)。今の `Score` を内部で配線に下ろし (4.13 の対応)、`Renderer::new` はそれで描く。
+  ノードは track・音源とエフェクト (今の `Fx`・`InstrumentRt` を包む)・mixer・fader・gain・lag・bandlimit・limiter・renderer。
+  揃えの規則は**今と同じ結果になる形**にする: サイドチェイン・トリガーの入力は揃えない、前打ちは今のイベントを早める方式、`Ctx` と制御ブロックは描画の位置 (N4 は 1b)。
+- 触るファイル: `crates/core/src/render.rs` (描画の入口・`Renderer` の公開の面はそのまま)、新しい `crates/core/src/graph.rs` (エンジン・ノード) と `crates/core/src/lower.rs` (今の `Score` → 配線)、
+  `crates/core/src/fx.rs` (`BandLimit`・`Limiter`・`LookaheadLimiter` をノードから呼べるように。計算は変えない)、`crates/core/src/lib.rs`。
+- 合格の条件:
+  - `scripts/baseline.sh compare` が「一致」(examples・fixtures・生成の譜面と WAV・`mix`)。
+  - 既存の `ibgm-core` のテストが全部通る (`threads_do_not_change_pcm`・`latency_keeps_beats_in_place`・`duck_follows_source_track`・`sidechain_comp_uses_source_track_signal`・`lookahead_limiter_from_score`・`showcase_is_deterministic_and_sane` など)。
+  - 新しいテスト: チャンクの大きさ (`SEG`) を変えた描画のビット一致、スレッド数 1・2・4 のビット一致、配線の確定のエラー (循環など、内部の API で作った配線で)。
+  - 計測用の `render_stems` が今と同じ値を返す (グループ = トラック)。
+  - D3 (env の最初の点より前も譜面の値を `set` で送る) で PCM が変わらないこと。変わったら、その間は送らない形 (D3 の b) に切り替えて報告する。
+- 流すテスト: `cargo test --release -p ibgm-core`、`IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3` (DJ・エンジンが `Renderer` を使う)、baseline の compare、`bench` の前後。
+- ぶつかる所: `render.rs`・`fx.rs` を触る作業 (今動いている 2 作業 — hardstyle 系のリード/ベースと発振器の濁り — は主にジャンルと音源のプラグインで、ここは触らない見込み。触るなら直列)。
+  音を変える作業が main に入ると baseline の取り直しが要る。
+
+#### 段 1b: 揃えの規則を決定どおりに (D7・D8・N4)
+
+- 中身: サイドチェイン・トリガー・パラメータのポートも揃える (D8)。前打ちを音源の遅れにする (D7。この段では本体が `DrumParams::preroll` を見て遅れを決め、イベントは拍の位置のまま `pre` に前打ちの長さを渡す。プラグインは変えない)。
+  遅れのあるノードの `Ctx` と制御ブロックの頭を音楽の時刻に揃える (N4 を a で決めた場合)。
+- 触るファイル: `crates/core/src/graph.rs`・`lower.rs`。
+- 合格の条件:
+  - baseline の違いが、次の曲だけであること: 遅れのあるノード (`oversample: true` の歪み、先読みのリミッタ) を持つ曲、クラップを持つ曲 (曲頭付近だけ)。違ったファイルを一覧にする。
+  - **違った曲の音の差を測って報告する** (D8 の決定): ファイルごとに、差 (新 − 旧) の信号のピークと RMS (dBFS)、差が最大の位置 (小節・拍)、どの規則が効いたか (サイドチェイン・duck・前打ち・オートメーション)。
+    測る道具は N7。ユーザーが `cargo live` で聴いて確かめる。
+  - 遅れを足しても PCM が変わらないことのテスト: 1 トラックに遅れだけを宣言するテスト用のノードを挟んだ曲と挟まない曲の PCM が一致 (N4 を a で決めた場合)。
+- 流すテスト: `cargo test --release -p ibgm-core`、baseline の compare (違いの一覧)、差を測る道具。
+- ぶつかる所: 段 1a と同じ。違いの一覧は、その間に main に入った音の変化と混ざらないよう、同じ基準で取る。
+
+#### 段 2: 譜面の型を配線に、作曲は `Draft` を下ろす
+
+- 中身: `Score` の `tracks`・`master` を `nodes` に替える (6 章)。今の `Track`・`Master`・`Placement` (の `param`) は作曲のまとまり `Draft` (N8) に移す。
+  作曲は `Draft` を組んで最後に `Draft::lower()` で `Score` にする (D18。8.1)。`Hooks::finish` の型を `fn(&mut Draft, &Plan)` に。
+  下ろしは `bandlimit` → `limiter` → `renderer` と全ノードの `group:` を必ず付ける。YAML の読み書き・配線のエラー (3.5) と警告 (4.12)。
+- 触るファイル: `crates/core/src/score.rs` (`Score`・検証)、新しい `crates/core/src/draft.rs` (今の `Track`・`Master` と `lower`)、`lower.rs` (段 1a のものを `Draft` から)、`render.rs` (配線の `Score` から描く)、
+  `crates/compose-std/src/compose.rs` (`Builder`・`Hooks`)・`compose/sound.rs` と `sound/` の下、`crates/genres/*/src/*.rs` (`finish` の型と `s.tracks` などの書き換え。機械的)、
+  `crates/compose/src/` (公開の面。`Draft` も返す入口を足す)、`crates/compose/src/compose/tests/` (373 か所の `.tracks` は `Draft` を見る形に)、`src/main.rs` の `bench` の譜面 (今は古い形の YAML を文字列で組んでいる)。
+- 合格の条件:
+  - **譜面のダイジェストが変わらない**: この段のダイジェストは `Draft` の YAML から今と同じ形で取る (段 3 で切り替える)。全ジャンルで「1 行も変わらない」= 作曲が変わっていない。
+  - baseline の compare が段 1b の結果と一致 (生成の譜面のファイルは形が変わるので、比べるのは WAV と表示。譜面は `Draft` の YAML で比べる)。
+  - 全ジャンル × ダイジェストの曲で、下ろした譜面の renderer の直前が `limiter`、その前が `bandlimit`。全ノードに `group:`。
+  - YAML の往復 (読む → 書く → 読む が同じ)。エラーの文言のテスト (3.5 の表を 1 つずつ)。
+- 流すテスト: `cargo test --release -p ibgm-core`、`IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --skip tests::render` (ダイジェストを含む)、
+  `IBGM_GENRES=<数ジャンル> … tests::render`、baseline の compare、`bench` の前後。
+- ぶつかる所: **全ジャンルのクレートを触る** ので、作曲の並行の作業 (新ジャンル・音色の仕上げ) と必ずぶつかる。作曲の担当が少ない切れ目に入れ、短く終わらせる (中身は型の書き換えだけ)。
+
+#### 段 3: 変換の道具と、文書・examples の書き換え
+
+- 中身: `infinity-bgm convert` (D17。古い形の YAML → `Draft` → 下ろす)。古い形を読んだ時の案内のエラー。examples・fixtures を変換。ダイジェストをグループ単位に切り替える (9.3)。
+- 触るファイル: `src/main.rs` (`convert`・古い形の検出)、`crates/core/src/draft.rs` (古い形の YAML の読み込み)、`examples/*.yaml` (21)、`tests/fixtures/*.yaml` (4)、
+  `crates/compose/src/compose/tests/digest.rs` と `digest/*.txt`、`docs/score_format.md` (トラック・エフェクトチェーン・マスターの章を配線に)、`docs/cli.md`、`docs/development.md` (fixtures の説明)、README (書式の説明があれば)。
+- 合格の条件:
+  - 変換前の譜面の PCM = 変換後の譜面の PCM (全 examples・fixtures、ビット一致)。
+  - `render`・`play`・`--after` に古い形を渡すと案内のエラー。再開の状態が古い形の譜面を指していたら、新しい曲から始まる (今の読めない時の動きを確かめて揃える)。
+  - ダイジェストの書き直し (`IBGM_BLESS=1`) は、このコミットで 1 回だけ。段 2 で「`Draft` のダイジェストが不変」が通っていることをコミットの説明に書く。
+- 流すテスト: `cargo test --release -p ibgm-core`、`-p infinity-bgm` (再開)、`-p ibgm-compose` の `score_digest`、`-p ibgm-player` (fixtures を読むテスト)、baseline の compare。
+- ぶつかる所: ダイジェストのファイル (作曲の担当が毎回書き直す) — 段 2 の直後に続けて入れる。examples を書き直す作業 (例の曲の選び直し) とも直列。
+
+#### 段 4: SDK・ABI をノードの形に (7 章)
+
+- 中身: `NodeKind`・`Node`・ポートの宣言・`create` が遅れを返す。`Source` と `triggers` をやめ、comp・duck・notepan はポートで受ける。`drive`・`hardclip` は遅れを自分で返し、`FxSpec::latency` の特別扱いをやめる。
+  `drum` は前打ちを遅れとして返す (段 1b の本体側の特別扱いをやめる)。単純な `Effect`・`Instrument` は残して本体が包む (D24)。SDK の版の minor を上げる。
+- 触るファイル: `crates/sdk/src/lib.rs`・`guest.rs`、`crates/core/src/wasm.rs`・`plugins.rs`・`fx.rs`・`graph.rs`、`plugins-src/builtin/{comp,duck,notepan,drive,hardclip,drum}/src/lib.rs` (ほかは版の更新と再ビルドだけ)、
+  `plugins-src/example/basic`、`plugins/builtin/*/*.wasm` と `examples/plugins/example/basic/gain.wasm` (`cargo xtask wasm` で作り直し)、`docs/plugins.md` (WASM プラグインの書き方)。
+- 合格の条件: baseline の compare が段 3 の結果と一致。プラグインの単体テスト。第三者の見本が読める。古い版の WASM は読み込みのエラー (今の `same_minor` の文言)。DJ のミキサー (`Fx::from_kind`) が今どおり動く。
+- 流すテスト: `cargo xtask wasm`、`cargo test --release -p ibgm-core`、`-p fx-comp`・`-p fx-duck`・`-p fx-notepan`・`-p fx-drive`・`-p fx-hardclip`・`-p inst-drum` (パッケージ名は各 Cargo.toml で確かめる)、`-p ibgm-player`、baseline、`bench` の前後。
+- ぶつかる所: `plugins-src/builtin/` と `.wasm` を触る作業 (発振器の濁りの作業がシンセ・オシレータを触っているなら、その取り込みの後)。`.wasm` は 2 進のファイルで、ぶつかると作り直すしかないので直列。
+
+#### 段 5: 新しいノード (voices・merge・mux・downmix・loopback)
+
+- 中身: 4.5〜4.9 のノードと、ループの部分の回し方 (5.6)。
+- 触るファイル: `crates/core/src/graph.rs` (とノードを分けるなら `crates/core/src/nodes.rs`)、`docs/score_format.md` (ノードの一覧)。
+- 合格の条件: ノードごとの単体テスト (voices の割り当て・奪い方・レガート、merge の id の振り直し、mux の切り替え、loopback の遅れがちょうど `delay` サンプル、循環のエラー、下限 256 より小さい `delay` のエラー)。
+  ループを含む曲で、チャンクの大きさ・スレッド数を変えてもビット一致。既存の曲は変わらない (baseline の compare が一致)。
+- 流すテスト: `cargo test --release -p ibgm-core`、baseline。
+- ぶつかる所: 少ない (`graph.rs` だけ)。
+
+#### 段 6: 作曲の配線の API (`b.send`・`b.bus`・`b.node`)
+
+- 中身: 8.1 の API。まだ使わない (段 7 で使う)。
+- 触るファイル: `crates/compose-std/src/compose.rs`・`crates/core/src/draft.rs`。
+- 合格の条件: API の単体テスト (センドの mixer の入力が増える、グループが付く)。ダイジェストは不変。
+- 流すテスト: `-p ibgm-compose -- --skip tests::render`。
+- ぶつかる所: `compose.rs` を触る作業と直列 (小さい)。
+
+#### 段 7: 残響の共有 (決定 8)
+
+- 中身: 作曲のリバーブをセンドに (どのパートを共有のリバーブに送るか、ジャンルごとの量は別に決める)。
+- 触るファイル: `crates/compose-std/src/compose/sound.rs`・`sound/chains.rs`、使うジャンル。
+- 合格の条件: 意図した変化なので PCM・ダイジェストは変わる。既存の大きさ・帯域・ステレオの検査 (`tests/` の `stereo`・`sound` など) が通る。リバーブの数が減ったことをダイジェストと譜面で確かめる。ユーザーが聴く。
+- 流すテスト: 変えたジャンルの `IBGM_GENRES=… tests::render`、`-p ibgm-compose` の作曲のテスト、`bench` の前後。
+- ぶつかる所: そのジャンルを触る作業。
 
 ### 9.3 ダイジェストの扱い
 
-- 譜面のダイジェスト (`crates/compose/src/compose/tests/digest.rs`) は、譜面を `(head)`・`(master)`・トラック名ごとに分けてハッシュを取っている。
-  段 2・3 で譜面の形が変わるので、**全ジャンルのダイジェストが一度に変わる**。
-- 新しいダイジェストは、ノード ID のグループ (6.8 の `/` の前) ごとに、そのグループのノードと使う clips を混ぜる。`master` と `out` は 1 つのグループ。
-- 書き直し (`IBGM_BLESS=1`) は段 3 のコミットで 1 回だけ。その時、段 3 の「構造の一致」と baseline の一致が通っていることを、書き直しの理由としてコミットの説明に書く。
-- 段 3 の途中に並行の作曲の作業が入ると、ダイジェストの書き直しがぶつかる。段 3 は作曲の担当が少ない切れ目に入れる。
+- 今のダイジェスト (`crates/compose/src/compose/tests/digest.rs`) は、譜面を `(head)`・`(master)`・トラック名ごとに分けてハッシュを取っている。
+- 段 2 では `Draft` の YAML から今と同じ形で取る (変わらないことが「作曲が変わっていない」証拠)。
+- 段 3 で、下ろした譜面の `group:` ごとに、そのグループのノードと使う clips を混ぜる形に切り替える (`master` のグループは `master`・マスターのエフェクト・`bandlimit`・`limiter`・`renderer`)。書き直しは 1 回。
+- 以後、作曲の変更がどのジャンルのどのグループを変えたかが分かる (今のトラック名の単位と同じ粒度)。
 
-## 10. 決めてほしい点
+### 9.4 PCM の一致のまとめ
 
-選択式で聞ける形にした。各項目の先頭が推奨。**★** は実装を始める前に決めたいもの (後から変えると作り直しが大きいもの)。
+| 段 | PCM | 確かめ方 |
+|---|---|---|
+| 1a | 一致 | baseline |
+| 1b | 変わる (遅れの揃え・前打ち・N4) | 違ったファイルの一覧と、差の大きさの報告 |
+| 2・3・4・5・6 | 一致 | baseline、段 2 はダイジェストの不変も |
+| 7 | 変わる (残響の共有) | 既存の検査と、ユーザーが聴く |
 
-### D1 ★ パラメータの変化の渡し方 (決定 4 との関係)
+一致のはずの段で違いが出たら、不具合として扱う。
 
-決定 4 で「値ストリームはすべて 1 サンプルごと」。パラメータ (カットオフなど) もストリームにすると、全部のノードの全部の数値のパラメータが 1 サンプルごとの列になり、
-プラグイン (WASM) への写しが大きく増える (重くなる)。
+## 10. 決まった点と、まだ決まっていない点
 
-- **a (推奨)**: 配線の上ではストリーム (決定 4 のまま)。プラグインには、制御ブロックの頭のストリームの値を今と同じ `set` で渡す。つないでいないパラメータは何も送らない。
-  1 サンプルごとに欲しいノードは、そのパラメータを入力ポートとして宣言すれば列で受け取れる。今の PCM と一致させやすい。
-- b: 全部のパラメータを 1 サンプルごとの列でプラグインに渡す。書き方は単純だが、写しが多く、組み込みのプラグインも作り直しになる。
-- c: パラメータの変化はイベント (`Set`) のまま。配線の型が 3 つ目になり、決定 4 と合わない。
+### 10.1 決まった点 (2026-12-17、ユーザーの決定)
 
-### D2 オートメーションの値の中身の細かさ
+| # | 項目 | 決定 | 選ばなかった案 (記録) |
+|---|---|---|---|
+| D1 | パラメータの変化の渡し方 | a: 配線の上は 1 サンプルごとの値ストリーム。プラグインには制御ブロックの頭の値を `set` で渡す。サンプルごとに欲しいノードは入力ポートとして宣言する | b: 全部を列で渡す、c: イベント (`Set`) のまま |
+| D7 | クラップの前打ち | a: 音源の遅れの宣言 (4.2)。段 1b で本体側、段 4 でプラグインが返す | b: 今の特別扱い |
+| D8 | サイドチェイン・トリガーの遅れ | a: 揃える。変わる曲は段 1b で差を測って報告する | b: 揃えない |
+| D9 | ループの中の遅れ | a: ループの部分を 1 つの箱とみなし、外からの入口だけ揃える (5.5 の 5) | b: 遅れのあるノードを禁止、c: `delay` から引く |
+| D10 | ループバックの遅れの下限 | a: 256 サンプル (`MAX_BLOCK`) | b: 32、c: 1 |
+| D13 | ノード ID とグループ | b: ID は自由な名前 (`a-z0-9_-/`、`/` に意味なし)。ノードごとに `group:`。ダイジェストと計測の単位は group。役割の項目は置かない (6.8) | a: `グループ/役割` を ID に埋める、c: グループなし |
+| D14 | マスター・リミッタ | c: 帯域制限とリミッタも普通のノード。renderer はそのまま出す。作曲と変換は必ず置く。置き忘れは警告と描画後の知らせ (4.12) | a: renderer に内蔵、b: `master:` を残す |
+| D18 | 作曲の書き換え方 | a: まとまり (`Draft`) で組んで最後に配線へ。書けない所だけノードを直接 (8.1) | b: 全部ノード直書き |
 
-- **a (推奨)**: 段 5 までは今と同じ 32 サンプルの階段 (一致のため)。1 サンプルごとの補間にするかは、段 6 の後に別に決める。
-- b: 段 1 から 1 サンプルごとの補間。その時点で全部の曲の PCM が少し変わり、段 1 の一致の確認ができなくなる。
+### 10.2 推奨で進める点 (異論があれば変える)
 
-### D3 ★ env の最初の点より前の値
+ユーザーの指示で、次は推奨の案 (a) で進める。本文はこの形で書いてある。異論があれば変える。
 
-今は最初の点より前は「何も送らない」(譜面の値のまま)。ストリームは全部のサンプルに値が要る。
+| # | 項目 | 進める形 | ほかの案 |
+|---|---|---|---|
+| D2 | オートメーションの値の中身 | 段 6 までは今の 32 サンプルの階段 (一致のため)。補間にするかは後で別に決める | 最初から補間 |
+| D3 | env の最初の点より前 | 出力に `init:` (変換と下ろしが、つなぐ先のパラメータの譜面の値を入れる)。段 1a で同じ値の `set` が音を変えないことを確かめ、変えるなら「未定の間は送らない」に切り替える | NaN で未定、最初の値を延ばす |
+| D4 | テンポ・拍の位置 | 配線しない。エンジンが `Ctx` を配る | 値ストリームで配線 |
+| D5 | イベントのチャンネル | 持たない | `value` とみなす |
+| D6 | ノートごとの表現 | 今の項目 (`id`・`midi`・`vel`・`legato`・`len`) に固定 | 任意の値 (MPE 風) |
+| D11 | ループバックで運べるもの | 値ストリームだけ | イベントも |
+| D12 | 番号の長さ・ポートの上限 | 番号 64 まで、1 ノードのチャンネルの合計 256 まで | 16 と 64、上限なし |
+| D15 | renderer の数 | 1 つだけ。ステムはグループごとの計測の口で | 複数 |
+| D16 | オートメーションのクリップ | track の env の配置に `out:`、受け手は `auto:` | 専用のノード |
+| D17 | 古い譜面 | 本体の `convert`。古い形は案内のエラー | 自動変換、xtask |
+| D19 | つないでいない入力・届かないノード | 音声は無音、パラメータは譜面の値。届かないノードは計算せず警告もしない | 警告、エラー |
+| D20 | センドで mixer の入力が増える | 並びに足すだけ | 全部を足す特別な入力 |
+| D21 | 声の割り当て | 閉じてからいちばん経った声 → 無ければいちばん古い発音を奪う、レガートは同じ声 (4.7) | 新しいノートを捨てる、ラウンドロビン |
+| D22 | 声の音の高さ | MIDI 番号 (f32) | Hz、位相の増分 |
+| D23 | 余韻 | 今どおり `bars` で切る | renderer に `tail:` |
+| D24 | 単純な `Effect`・`Instrument` | SDK に残し、本体がノードに包む | 全部 `NodeKind` |
+| D25 | 遅れの宣言の時期 | 作る時に固定 | 曲の途中で変わる |
+| D26 | synth にオシレータのノードを差し込むか | 今は決めない (オシレータのプラグインはノードの形で作る、とだけ決める。7.4) | synth を 2 つに分ける、分けない |
 
-- **a (推奨)**: env の出力に初期値 `init:` を書く。変換と Builder は、つなぐ先のパラメータの譜面の値を入れる。最初の点より前も、その値を `set` で送る。
-  (同じ値の `set` が音を変える種類があると一致しない。今の LFO の `sync` は値を変えると位相が合わせ直される。同じ値で何か起きるかは**未確認**。段 1a で確かめる)
-- b: 最初の点より前は「未定」(NaN) を流し、エンジンは未定の間 `set` を送らない。今とビット一致するが、NaN を値の意味に使うことになる。
-- c: 最初の点の値を曲頭まで延ばす。曲の頭から値が変わる (今と違う音)。
+### 10.3 決定を反映して新しく出てきた点
 
-### D4 テンポ・拍の位置の渡し方
+先頭が推奨。**★** は段 1a・1b に入る前に決めたいもの。
 
-- **a (推奨)**: 配線しない。エンジンが全部のノードに制御ブロックごとに `Ctx` (`sr`・`spb`・`beat`・`frame`) を配る (今と同じ)。
-- b: `beat`・`spb` を値ストリームのノードとして配線する。配線が増えるだけで、できることは増えない。
+#### N1 ★ renderer に NaN・無限大が来た時 (D14 との関係)
 
-### D5 イベントのチャンネル
+renderer は「受け取った値をそのまま」(D14) だが、今は組み込みのリミッタが最後に必ず掛かり、出力は `ceiling` を超えない (NaN が来た時のリミッタの動きは**未確認**)。
 
-- **a (推奨)**: イベントはチャンネルを持たない (`ch:` を書くとエラー)。
-- b: イベントもチャンネル `value` とみなす。
+- **a (推奨)**: そのままの例外として、NaN・無限大だけは 0 にし、数を数えて描画の後に知らせる (4.12 の 3)。DJ のミキサーのフィルタやリミッタの状態が NaN で壊れるのを防ぐ。有限の値はそのまま。
+- b: NaN もそのまま出す (描画の後に知らせるだけ)。
+- c: renderer で ±1 に切る (割れはするが、範囲の外は出さない)。D14 の「そのまま」から外れる。
 
-### D6 ノートごとの表現
+#### N2 `group:` を省いた時
 
-- **a (推奨)**: イベントの項目は今のまま (`id`・`midi`・`vel`・`legato`・`len`) に固定。ノートごとのパン・ベンドなどは、声に分けた後の値ストリームで作る。
-- b: ノートごとの任意の値 (名前つきの数値) をイベントに付けられるようにする (MPE 風)。ABI の出来事の欄の形が変わる。
+- **a (推奨)**: ノードの ID がそのままグループ (グループ 1 つにノード 1 つ)。手で書く短い譜面で書かずに済む。
+- b: 共通の「グループなし」に入れる。
+- c: 必須にする (省くとエラー)。
 
-### D7 ★ クラップの前打ち (`preroll`)
+#### N3 音源の乱数の種
 
-今はエンジンが音源の種類を見て (`drum` の `clap`)、ノートオンを拍より早め、早めた量を `pre` で音源に伝えている (曲頭より前には出さない)。
+今はトラックの位置 `ti` から作る (`score.seed` と `(ti + 1) × 0x9E3779B9`)。
 
-- **a (推奨)**: 音源の遅れの宣言にする (クラップのドラムは前打ちの長さを遅れとして返し、ノートオンは拍の位置で受ける)。エンジンの揃え (5.5) でほかの音が同じだけ遅れ、頭を詰めるので、拍に揃う。
-  `pre` と特別扱いが消える。曲頭のごく近く (前打ちの長さより前) のクラップの鳴り方と、その音源を検出元にしたサイドチェインの PCM が変わりうる (段 1b で一覧)。
-- b: 今の特別扱いを残す (track が受け手の音源の種類を見てイベントを早める)。track が下流を知ることになり、配線の考え方と合わない。
+- **a (推奨)**: 音源のノードの「音源の中で何番目か」から同じ式で作る。下ろしと変換はトラックの順に音源を並べるので、今と同じ種になる (段 1a・3 の一致の条件)。ノードを並べ替えると音が変わる (今もトラックを並べ替えると変わる)。
+- b: ID の文字列から作る (並べ替えに強い)。今の PCM とは一致しなくなる (段 1b の変化に入れることになる)。
 
-### D8 ★ サイドチェイン・トリガーの入力の遅れを揃えるか (決定 3 と今の PCM)
+#### N4 ★ 遅れのあるノードに渡す拍の位置と制御ブロックの位置
 
-今はサイドチェインの検出元の信号も、duck のトリガーの位置も、遅れを揃えずに使う。
+今は全部のトラック・マスターに「描画の位置」(詰める前) の `Ctx` を渡し、制御ブロックもその位置で 32 の倍数。遅れのある曲 (`oversample` の歪み・先読みのリミッタ) では、マスターのオートメーションとテンポ同期の LFO が、音に対してその遅れぶん早い。
+D7 (前打ちを遅れにする) を入れると、クラップのある曲は全部が「遅れのある曲」になるので、この扱いが PCM に効く。
 
-- **a (推奨)**: 揃える (決定 3 の規則どおり。合流点は mixer に限らない)。遅れのあるトラック (`oversample: true` の歪み。今は eurobeat と uplifting の `finish` が全部の `drive` に付ける) が
-  サイドチェインの検出元か掛かる側にある曲で、掛かる位置が 64 サンプル動く。どれだけの曲が当たるかは**未確認** (段 1b の baseline で一覧になる)。
-- b: サイドチェイン・トリガーのポートは揃えない (今と同じ)。ポートの宣言に「揃えない」印が要り、規則が増える。
+- **a (推奨)**: ノードごとに音楽の時刻に揃える。入力の遅れが L のノードには、描画の位置 f で `frame = f − L` の `Ctx` を渡し、制御ブロックの頭も音楽の時刻で 32 の倍数の所にする。
+  遅れを足しても (前打ちのクラップを入れても) ほかのノードの出す音は変わらない。段 1b で、遅れのある曲のマスターのオートメーションと LFO の位置が直る (PCM が変わる。差を測って報告する)。
+- b: 今どおり描画の位置。前打ちの長さだけ、クラップのある全部の曲でマスターの LFO・オートメーションの位置が動く (段 1b の違いがほぼ全曲に広がる)。
 
-### D9 ★ ループの中の遅れ (決定 3 の「ループの中は揃えない」)
+#### N5 リミッタの置き忘れの警告の条件
 
-- **a (推奨)**: ループの部分を 1 つの箱と見なす。外から入る辺だけを揃え、出る出力の遅れは入口の最大。中のノードの宣言の遅れは補正せず、帰還の音がそのぶん遅く聞こえる (5.5 の 5)。
-- b: ループの部分に遅れのあるノード (`oversample: true` など) を置くのをエラーにする。
-- c: 中の遅れを loopback の `delay` から引いて、帰還の遅れを宣言どおりにする (`delay` が中の遅れより大きいことが条件)。
+- **a (推奨)**: renderer の直前のノードが `limiter` でなければ警告 (4.12 の 2)。
+- b: renderer からさかのぼった道のどこかに `limiter` があれば警告しない (リミッタの後ろに gain などを置いた譜面も通す)。
+- c: 警告はせず、描画の後のピークの知らせだけ。
 
-### D10 ★ ループバックの遅れの下限
+#### N6 bandlimit と limiter を分けるか
 
-決定 2 で「サンプル数で宣言、下限あり」。
+- **a (推奨)**: 別々のノード (今の部品のまま。帯域制限だけを別の所で使える)。
+- b: `limiter` が帯域制限を内蔵する (パラメータで切れる)。置き忘れが 1 つ減る。
 
-- **a (推奨)**: `MAX_BLOCK` (256 サンプル)。ループの部分も常に `MAX_BLOCK` ごとに回せ、呼び出しの回数が増えない。短い帰還 (フランジャーのような数 ms 未満) は、ループバックではなくエフェクトの中で作る。
-- b: `CTRL` (32 サンプル)。短い帰還も書けるが、ループの部分の呼び出しが細かくなり重くなる。
-- c: 1 サンプル。何でも書けるが、WASM の呼び出しが 1 サンプルごとになりうる。
+#### N7 ★ 段 1b の差の測り方の道具
 
-### D11 ループバックで運べるもの
+- **a (推奨)**: `cargo xtask wavdiff A.wav B.wav` (xtask は std だけで書く決まりなので、24bit の WAV を std で読む)。差の信号のピーク・RMS (dBFS) と最大の位置 (秒。小節は表示の側で換算) を出す。`scripts/baseline.sh compare` が違ったファイルごとに呼ぶ。
+- b: テスト (`#[ignore]` のレポート) で、同じ譜面を新旧の描画で描いて比べる。旧の描画をコードに残す必要がある。
 
-- **a (推奨)**: 値ストリームだけ (ステレオとモノ)。
-- b: イベントも運べる (フレーズを遅らせて繰り返す、など)。イベントの `len` (先の長さ) が遅れの中で意味を持つかの規則が要る。
+#### N8 作曲のまとまり `Draft` の置き場
 
-### D12 番号の長さとポートの数の上限
-
-ABI の io の大きさを決めるため上限が要る。
-
-- **a (推奨)**: 1 つの出力・入力ポートの番号の長さは 64 まで、1 つのノードの入出力のチャンネルの合計は 256 まで (io の音声は 256 × `MAX_BLOCK` × 4 バイト = 256 KiB)。
-- b: 番号は 16 まで (声の数としては足りる)、チャンネルの合計は 64 まで。
-- c: 上限を置かず、io を宣言に合わせて確保する (WASM のメモリの上限 64 MiB までは通る)。
-
-### D13 ★ ノード ID の名前空間と書き方
-
-- **a (推奨)**: 文字は `a-z`・`0-9`・`_`・`-` と区切りの `/`。曲の中で一意。clip 名とは別の名前空間。予約語は無し (種類の名前と同じ ID も許す)。
-  作曲と変換は `グループ/役割` で付け、グループはダイジェストと計測の単位にする (6.8)。音源の乱数の種は「音源のノードの並びの位置」から作り、変換はトラックの順に並べる。
-- b: ID を `グループ` と `役割` の 2 つの項目に分ける (`{ group: bass, role: fx0 }`)。書くのが長くなる。
-- c: 区切りを決めない (グループの概念なし)。ダイジェストと計測の単位は別に書く。
-
-### D14 ★ マスターの扱い
-
-- **a (推奨)**: 特別なマスターは無し。作曲は `master` という ID の mixer + エフェクト + gain を置く。帯域制限とリミッタは renderer に入れ、常に掛かる (今の「譜面に依らず常に」を保つ)。
-  `ceiling`・`lookahead` は renderer のパラメータ。
-- b: 譜面に `master:` (列) を残し、エンジンが mixer を足す。決定 7 (省略記法を残さない) と合わない。
-- c: リミッタも普通のノードにして、renderer は何もしない。リミッタを付け忘れた譜面で音が割れる。
-
-### D15 renderer の数
-
-- **a (推奨)**: 譜面に 1 つだけ。トラックごとの音 (ステム) が欲しいテスト (今の `render_stems`) は、エンジンの計測用の口 (ノードの出力を写す) で取る。
-- b: 複数許し、ステムを譜面で書く。PCM の出力の形 (今の 1 本のステレオ) が変わる。
-
-### D16 オートメーションのクリップの表し方
-
-- **a (推奨)**: `track` の env clip の配置に `out:` (出力の名前) を付け、受け手が `auto:` で参照する (例 4)。同じ `out:` は 1 本のレーン。
-- b: オートメーション専用のノードの種類 (`automation`) を作り、`track` は音符だけ。ノードは増えるが、役割ははっきりする。
-
-### D17 古い譜面
-
-- **a (推奨)**: 変換は本体のコマンド (`infinity-bgm convert`)。読み込みは新しい形だけで、古い形はコマンドを案内するエラー。
-- b: 読み込みで自動で変換する (警告つき)。決定 7 (保存済みの譜面は読めなくなる) と食い違い、古い型の読み込みがずっと残る。
-- c: 変換は xtask (開発者だけ)。利用者の保存先の譜面は変換できない。
-
-付随: 再開 (`resume`) が古い形の譜面を指していた時は、新しい曲から始める (読めない時の今の動きを確かめて揃える)。
-
-### D18 ★ 作曲の書き換え方 (決定 7 との関係)
-
-決定 7 は「作曲のコードもすべて配線に書き換える」。書き換えの量 (`.track(` 313 か所、`fx` を直に触る約 145 行、`Hooks::finish`) をどこまで減らすか。
-
-- **a (推奨)**: Builder の中にストリップ (今の `Track` に近い形) を残し、最後に配線へ下ろす (8.1)。譜面 (YAML) には配線だけが出る。ジャンルのコードはほぼ変わらない。
-  新しい機能 (センド・声ごと・ループバック) は配線の API で書く。古い形の読み込み (変換) と同じ下ろしのコードを使う。
-- b: Builder がその場でノードを作り、ジャンルのコードも `Hooks::finish` もノードを触るように全部書き換える。決定 7 の字面どおりだが、30 ジャンルの書き換えが大きく、段 3 の構造の一致の確認も難しくなる。
-
-### D19 つないでいない入力・届かないノード
-
-- **a (推奨)**: 音声の入力ポートをつながなければ無音、パラメータのポートなら譜面の値。必須は renderer の入力と、種類が必須と宣言したポートだけ。
-  renderer に届かないノードは作らない (計算しない)、警告も出さない (作曲の途中でパートを抜くことがあるため)。
-- b: 届かないノードは警告を出す。
-- c: つないでいない音声の入力もエラーにする。
-
-### D20 mixer の入力の数を変えたい時
-
-決定 6 (合流の禁止) と「入力の数は固定」により、センドを 1 本足すたびに mixer の `in:` が 1 つ伸びる。
-
-- **a (推奨)**: そのままでよい。入力の数は `in:` の並びの長さで決まるので、Builder の `b.send` が並びに足し、手で書く人も並びに足すだけ。
-- b: 送る側の数が多いバス用に、「同じセマンティック名の出力を全部足す」特別な入力を設ける。決定 6 (合流の禁止) の例外になる。
-
-### D21 声に分けるノードの割り当てと奪い方
-
-- **a (推奨)**: 4.7 の規則 (閉じてからいちばん経った声 → 無ければいちばん前に発音した声を奪う、レガートは同じ声に続ける)。今の `synth` の奪い方 (最も古い発音) に近い。
-- b: 番号の小さい空きの声から順に。空きが無ければ新しいノートを捨てる (奪わない)。
-- c: 声を順番に回す (ラウンドロビン)。
-
-### D22 声の音の高さの単位
-
-- **a (推奨)**: MIDI 番号 (f32、小数は微分音)。イベントの `midi` と同じで、変換が要らない。周波数や位相の増分は受け手が作る。
-- b: 周波数 (Hz)。
-- c: 位相の増分 (オシレータの入力と同じ。7.4)。サンプルレートに依存する値が配線に出る。
-
-### D23 余韻
-
-- **a (推奨)**: 今と同じく `bars` で切る (アウトロで鳴らし終える前提)。
-- b: renderer に `tail:` (サンプル数か小節数) を足し、曲の後ろに尾を描く。DJ の繋ぎ・曲の長さの表示・メタデータに波及する。
-
-### D24 単純なエフェクト・音源の形を SDK に残すか
-
-- **a (推奨)**: 残す (`Effect`・`Instrument` を本体がノードに包む。7.3)。組み込みの大半と第三者の見本の書き直しが小さく、DJ のミキサーもそのまま。
-- b: 全部 `NodeKind` に統一する。SDK は 1 本になるが、全部の組み込みと DJ の繋ぎ方を書き直す。
-
-### D25 遅れの宣言の時期
-
-- **a (推奨)**: 作る時に 1 回 (曲の途中で変わらない)。`oversample` のオートメーションはできない (今も数値でないのでできない)。
-- b: 曲の途中で変わってよい。揃えの遅れが途中で変わり、音が飛ぶ。
-
-### D26 組み込みの synth にオシレータのノードを差し込むか
-
-- **a (推奨)**: この文書の段では決めない。オシレータのプラグインはノードの形 (7.4) で作る、とだけ決め、synth を分けるかは実装の時期 (docs/plugins.md の「未実装の案」の相談) に決める。
-- b: synth を「制御を作るノード」と「フィルタ・音量を掛けるノード」の 2 つに分ける (段 4 で)。
-- c: synth は分けず、オシレータのノードは声に分けるノードと組み合わせて使うものとする。
-
-### 決定どうしがぶつかる点 (まとめ)
-
-| ぶつかる所 | 該当 |
-|---|---|
-| 決定 4 (全部 1 サンプルごと) と、プラグインへの写しの量・今の制御レートの `set` | D1・D2 |
-| 決定 3 (自動で揃える) と、今の PCM との一致 (サイドチェイン・前打ち) | D7・D8 |
-| 決定 3 (自動で揃える) と、決定 2・3 の「ループの中は揃えない」 | D9 |
-| 決定 7 (全部書き換え) と、30 ジャンルの書き換えの量 | D18 |
-| 決定 7 と、保存済みの譜面・再開 | D17 |
-| 決定 6 (合流の禁止) と、センドを足すたびの mixer の入力 | D20 |
-| 決定 4 (値ストリームはすべて 1 サンプル) と、最初の点より前の「値が無い」 | D3 |
+- **a (推奨)**: `crates/core/src/draft.rs` (譜面の隣)。変換 (`infinity-bgm convert`) と作曲の下ろしが同じコードを使える。
+- b: `crates/compose-std` に置き、変換は main から compose-std を呼ぶ。core に古い形が残らないが、作曲のクレートの分け方 (docs/compose_split_plan.md) の「共通は小さく」に反する。
