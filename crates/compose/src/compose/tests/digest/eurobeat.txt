@@ -12,13 +12,14 @@ gtr_lead 01785dce4dd6e013
 hat 66802a0977cdcedb
 impact 5ae07fda297b8b4e
 kick b94ab5cdd67c5dd2
-lead 9b7f6af5eeacef84
+lead fd17b528c56d1581
 lead2 c26358f64c048fec
-lead_air f1877b65e80a2bba
-lead_click 5149beccdff2ee2d
-lead_oct 6274d96f0edc398e
-lead_pluck ae143db953956bb7
-lead_wide 340190fab44887b2
+lead_air f6a3a1618b729737
+lead_click e6eb6d27849a40a6
+lead_oct dc478bba22a8479e
+lead_pluck e7d3ec53faee228b
+lead_sub b72a8ac09459c8d6
+lead_wide 85b6fccf103137d9
 ohat 164c16e524b1b8db
 orch 1a0b85c08ff45a13
 orch_low f366a5363fdf7c5b
@@ -36,4 +37,5 @@ riser 54a92033ee87a729
 snare 896629fdb9959042
 str 1d9c7cc6acc0ddfe
 toms a62e0ed59ac0aa88
-vox 48ae2c94be6cef09
+vox 2e75d957404c359c
+vox_dbl bec5126dedc5b224

@@ -2643,3 +2643,104 @@ fn melodicdubstep_bass_report() {
         println!("{r}");
     }
 }
+
+/// ユーロビートのメロディの厚み (docs/genres/eurobeat.md 8 章): 区間ごとの主旋律のトラック (リフ `riff`、A メロ `vox`、
+/// B メロ `vox` + B メロだけの層、サビ `lead` + 層) を比べる。(1) `LEAD_PHRASE` のソロ (seed 1〜8): RMS・胴 (200 Hz〜1 kHz)・
+/// 輝き (2〜8 kHz)・倍音の密度・音の埋まり (`fill_db`。ディレイ・リバーブを外して `euro_dry`)・L/R 相関・層の数。(2) 曲の中 (seed 1〜3、`lead2` もリフ・サビに数える): 区間での曲との差 (K)・
+/// 帯域 <200 / 200–500 / 500–1k / 1k–5k / >5k・Side − Mid、サビのオケヒの頭 250 ms での主旋律 − オケヒ (200–500 / 全体)。
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored euro_melody_report --nocapture`
+#[test]
+#[ignore]
+fn euro_melody_report() {
+    let groups = |s: &Score| -> Vec<(&'static str, Vec<String>)> {
+        let own = |v: Vec<&str>| v.into_iter().map(String::from).collect();
+        let b = s
+            .tracks
+            .iter()
+            .map(|t| t.name.clone())
+            .filter(|n| n == "vox" || n.starts_with("vox_"))
+            .collect();
+        vec![
+            ("synth riff", own(vec!["riff"])),
+            ("A melo", own(vec!["vox"])),
+            ("B melo", b),
+            ("sabi", own(lead_stack(s))),
+        ]
+    };
+    println!("| seed | 区間 | 層 | RMS | 胴 | 輝き | 密度 Hz | 埋まり dB | 相関 |");
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for seed in 1..=8 {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        for (label, names) in groups(&s) {
+            let n: Vec<&str> = names.iter().map(|x| x.as_str()).collect();
+            let f = track_feats(&s, &n).unwrap();
+            let d = fill_db(&track_pcm(&euro_dry(&s), &n).unwrap());
+            println!(
+                "| {seed} | {label} | {} | {:.1} | {:.1} | {:.1} | {:.0} | {d:.1} | {:.2} |",
+                names.len(),
+                f.rms,
+                f.body,
+                f.air,
+                f.density,
+                f.corr
+            );
+        }
+    }
+    println!("| seed | 区間 | 曲との差 | <200 | 200–500 | 500–1k | 1k–5k | >5k | S−M |");
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for seed in 1..=3 {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let st = stems(&s, None);
+        for (label, mut names) in groups(&s) {
+            if matches!(label, "synth riff" | "sabi") {
+                names.push("lead2".into());
+            }
+            let n: Vec<&str> = names.iter().map(|x| x.as_str()).collect();
+            let Some((k, b, sm)) = track_in_secs(&s, &st, &n, label) else {
+                continue;
+            };
+            println!(
+                "| {seed} | {label} | {k:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {sm:.1} |",
+                b[0], b[1], b[2], b[3], b[4]
+            );
+        }
+        // サビのオケヒの頭 250 ms: 主旋律 (lead + 層) − オケヒ (orch + 層)
+        let idx = |f: &dyn Fn(&str) -> bool| -> Vec<usize> {
+            (0..st.names.len()).filter(|&i| f(&st.names[i])).collect()
+        };
+        let mel = idx(&|n| lead_stack(&s).contains(&n));
+        let orch = idx(&|n| n == "orch" || n.starts_with("orch_"));
+        let sabi: BTreeSet<u32> = s
+            .sections
+            .iter()
+            .filter(|x| sec_label(&x.name) == "sabi")
+            .map(|x| x.at)
+            .collect();
+        let (mut m, mut o) = ([0f64; 2], [0f64; 2]);
+        for t in s.tracks.iter().filter(|t| t.name == "orch") {
+            for p in t
+                .clips
+                .iter()
+                .filter(|p| p.clip == "fx_orch_hit" && sabi.contains(&p.at.bar))
+            {
+                let a = st.meta.bars[p.at.bar as usize - 1] as usize / BAL_FRAME;
+                let b = (a + 25).min(st.pre.len());
+                for (g, acc) in [(&mel, &mut m), (&orch, &mut o)] {
+                    for &t in g {
+                        for e in &st.e[t][a..b] {
+                            acc[0] += (e[1] - e[0]) as f64;
+                            acc[1] += e[4] as f64;
+                        }
+                    }
+                }
+            }
+        }
+        if o[1] > 0.0 {
+            println!(
+                "seed {seed}: サビのオケヒの頭 主旋律 − オケヒ 200–500 {:.1} dB / 全体 {:.1} dB",
+                10.0 * (m[0] / o[0]).log10(),
+                10.0 * (m[1] / o[1]).log10()
+            );
+        }
+    }
+}

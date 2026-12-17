@@ -453,7 +453,8 @@ const CLASSIC: ClassicSound = ClassicSound {
     open_lead: true,
     lead2: (Voice::Fn(lead2), 0.09),
     keys: (Voice::Fn(keys), 0.28),
-    vox: (Voice::Fn(vox), 0.17),
+    // 曲の中の大きさを以前の矩形波 1 本 (0.17) と揃える (歪みとノイズの分を引く。`euro_melody_report`)
+    vox: (Voice::Fn(vox), 0.2),
 };
 
 /// オクターブ上のレイヤー: 明るい saw リード
@@ -472,16 +473,66 @@ fn keys() -> Instrument {
     })
 }
 
-/// 歌メロ代わり: 矩形波 + ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)。16 分の連打と下支えの和音を弾くので、
-/// リリースを詰めて声を足す (docs/melody.md 6.15)
+/// 歌メロ代わり (A メロ・B メロ): saw × 7 を狭く広げ (片側 14 セント) + 1 オクターブ下の saw の胴 (歌の声の太さ) +
+/// 1 オクターブ上の矩形波 (輝き) + 頭の息と薄い持続のノイズ (リフの厚いリードと同じ作り)、ローパス 7 kHz、
+/// ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)。16 分の連打と下支えの和音を弾くので、リリースを詰めて声を足す
+/// (docs/melody.md 6.15)。以前の矩形波 1 本はリフより痩せていた (docs/genres/eurobeat.md 8 章)
 fn vox() -> Instrument {
     synth(None, |s| {
-        (s.osc, s.duty, s.voices) = (Wave::Pulse, 0.4, 2);
-        adsr(s, 0.01, 0.2, 0.8, 0.15);
-        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 3500.0);
+        (s.unison, s.detune, s.spread) = (7, 0.14, 0.5);
+        (s.sub, s.sub_wave) = (0.45, Wave::Saw);
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.15, 12.0);
+        (s.noise, s.noise_decay, s.noise_floor) = (0.15, 0.03, 0.5);
+        adsr(s, 0.01, 0.2, 0.8, 0.05);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 7000.0);
         vibrato(s, 5.5, 0.2, 0.2);
-        (s.release, s.voices) = (0.05, 4);
+        s.voices = 4;
     })
+}
+
+/// B メロだけに重ねる歌メロの二重 (歌のダブリング): 広いスーパーソー (saw × 7・片側 20 セント、左右いっぱい) を同じ高さで。
+/// A メロより厚く、サビより薄い (サビは 4〜6 層)
+fn vox_dbl() -> Instrument {
+    synth(Some(Preset::Supersaw), |s| {
+        (s.unison, s.detune, s.detune_shape, s.spread) = (7, 0.2, 1.6, 1.0);
+        (s.uni_mix, s.uni_taper, s.voices) = (0.7, 1.0, 4);
+        (s.noise, s.noise_decay, s.noise_floor) = (0.15, 0.03, 0.5);
+        adsr(s, 0.01, 0.2, 0.7, 0.05);
+        s.filter.cutoff = 8000.0;
+        vibrato(s, 5.5, 0.2, 0.2);
+    })
+}
+
+/// B メロの二重 (`vox_dbl`) の vox に対する大きさ (dB)。B メロの間は vox も下げて、合計の大きさを A メロと揃える
+const VOX_DBL_DB: f32 = -2.0;
+
+/// B メロの歌メロを二重にする (`vox_dbl`。vox のチェーンから残響を外して写す)。厚みで重くし、音量は上げない
+fn vox_double(b: &mut Builder, p: &Plan) {
+    use crate::compose::Part::BMelo;
+    let Some(v) = b.tracks.iter().find(|t| t.name == "vox").cloned() else {
+        return;
+    };
+    let l = lead_layers::Layer {
+        track: "vox_dbl",
+        oct: 0,
+        db: VOX_DBL_DB,
+        // 音源の大きさの補正 (B メロの曲の中の大きさを A メロと揃える。`euro_melody_report`)
+        gain: 1.5,
+        inst: vox_dbl,
+        later: false,
+    };
+    let k = 1.0 / (1.0 + 10f32.powf(VOX_DBL_DB / 10.0)).sqrt();
+    let t = lead_layers::layer_track(&v, &l, v.volume * k);
+    let def = b.defaults.get("vox").copied().unwrap_or((Follow::None, 0));
+    b.track(&t.name, t.inst, t.volume, 0.0, t.fx, def);
+    crate::compose::sound::copy_notes(b, p, "vox", "vox_dbl", &[BMelo], None, false);
+    let vol = |x: f32| (x * 1e4).round() / 1e4;
+    for s in p.secs.iter().filter(|s| s.part == BMelo) {
+        b.hold("vox", "volume", s.at, vol(v.volume * k));
+        if !p.secs.iter().any(|x| x.part == BMelo && x.at == s.end()) {
+            b.hold("vox", "volume", s.end(), v.volume);
+        }
+    }
 }
 
 /// 楽器系の音源 (`Hooks::instruments`)
@@ -490,6 +541,7 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     let mut roll = |x: f64| rng.chance(x);
     euro_split_riff(b, p);
     euro_bass(b, p);
+    vox_double(b, p);
     // ギターのバッキング: A / B メロはパームミュートの 8 分刻み、サビはブラスと同じリズムのパワーコード
     if roll(0.55) {
         b.notes(
@@ -740,8 +792,32 @@ fn finish(s: &mut Score, _: &Plan) {
             }
         }
     }
+    let has_orch = s.tracks.iter().any(|t| t.name == "orch");
+    // メロディの重さ (docs/genres/eurobeat.md 8 章): 歌メロ (vox・B メロの二重) とサビの 1 オクターブ下の胴に、チェーンの頭で
+    // 倍音を足す歪み (リフの厚いリードの埋まりに寄せる。4 倍は付けない: 上の段と同じく折り返しが変わらない段)
+    for t in s
+        .tracks
+        .iter_mut()
+        .filter(|t| matches!(t.name.as_str(), "vox" | "vox_dbl" | "lead_sub"))
+    {
+        let (amount, mix) = MELODY_DRIVE;
+        t.fx.insert(
+            0,
+            fx!(Drive {
+                amount: amount,
+                mix: mix
+            }),
+        );
+        // サビの 1 オクターブ下の胴はオケヒの頭で下げる (200〜500 Hz をオケヒの低音の層と取り合わない)
+        if t.name == "lead_sub" && has_orch {
+            t.fx.push(crate::compose::sound::duck("orch", 0.6, 1.0));
+        }
+    }
     s.master.lookahead = true;
 }
+
+/// 歌メロとサビの 1 オクターブ下の胴の歪み (量, 混ぜる割合)
+const MELODY_DRIVE: (f32, f32) = (4.0, 0.4);
 
 /// 和音の何番目の音か・度数 → 残すか
 type Keep = fn(usize, i32) -> bool;
