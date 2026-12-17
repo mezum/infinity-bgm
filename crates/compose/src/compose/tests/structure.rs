@@ -1614,6 +1614,17 @@ fn form_templates_followed() {
                     .entry(r.1)
                     .or_default() += 1;
             }
+            // `Trick::Lift` の行は頭で上げる転調 (キーが上がる)
+            if let Some(x) = p
+                .secs
+                .iter()
+                .find(|x| x.tpl.is_some_and(|t| t.has(form::Trick::Lift)))
+            {
+                let key = |bar: u32| s.key.iter().rfind(|k| k.at.bar <= bar).unwrap().root.midi;
+                if !(1..=3).contains(&(key(x.at) - key(x.at - 1)).rem_euclid(12)) {
+                    bad.push(format!("{g:?} {seed}: {} 小節で上げる転調が無い", x.at));
+                }
+            }
             for (x, y) in p.secs.iter().zip(&s.sections) {
                 if y.label != x.tpl.map_or("", |t| t.name) {
                     bad.push(format!("{g:?} {seed}: 呼び名 {}", y.label));

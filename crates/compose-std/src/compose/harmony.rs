@@ -436,6 +436,7 @@ pub fn foreshadow(
         }
         m => m,
     };
+    let before = bars.to_vec();
     match main {
         Some("dominant pedal") if k > 0 => {
             // 準備の小節 (V7) の前に新しいキーの V7 を 1 小節 (V7 を 2 小節に延ばす)。以前は 7sus4 だったが、使い回すサビのメロディの
@@ -485,6 +486,17 @@ pub fn foreshadow(
             used.push("rising");
         }
         _ => {}
+    }
+    // 書き換えた小節の直前がペダルの上の和音 (`4/1`・`4/5`) なら分数を外す: 4 小節のビルドではペダルの続きが予兆に替わり、
+    // ベースが主音・属音から新しいキーの和音へ跳んで終わる (8 小節以上のビルドではペダルは予兆より 2 小節以上前で、ここに来ない)
+    if let Some(i) = (first + 1..last).find(|&i| bars[i] != before[i])
+        && bars[i - 1].contains('/')
+    {
+        bars[i - 1] = bars[i - 1]
+            .split_whitespace()
+            .map(|t| t.split('/').next().unwrap())
+            .collect::<Vec<_>>()
+            .join(" ");
     }
     // 先取りの一時転調: 転調の 4〜7 小節前の 1 つの和音の小節の後半に、新しいキーの主和音
     // トラックドライバー (和音の準備なし) では予兆がこれだけになるので必ず入れる

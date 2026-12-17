@@ -28,7 +28,13 @@ fn jcore_shape() {
         if !(120.0..=300.0).contains(&sec) {
             bad.push(format!("{seed}: {sec:.0} 秒"));
         }
-        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+        // 4 小節は構成の雛形に 4 小節の行がある (ビルド) ときだけ (docs/form_per_genre.md 13 章)
+        let four = tpl_four(Genre::JCore);
+        if s.sections[0].bars != 8
+            || s.sections
+                .iter()
+                .any(|x| x.bars % 8 != 0 && !(four && x.bars == 4))
+        {
             bad.push(format!("{seed}: セクションの長さ"));
         }
         brk += s.sections.iter().any(|x| x.kind == K::Break) as u64;
@@ -229,9 +235,16 @@ fn jcore_drums() {
             .filter(|t| t.name == "kick")
             .flat_map(|t| &t.clips)
             .any(|c| c.clip.starts_with("jc_brk_kick"));
+        // 雛形の型 2 (クラブ寄り) にはキックの鳴る谷 (ヴァース) が無く、ブレイクビーツのキックを置く所が無い (サビのキックは
+        // 4 つ打ち)。宣言にヴァースの行の無い曲はブレイクのキットだけで型「ブレイクビーツ」とみなす (docs/genres/j-core.md 4 章)
+        let no_verse = plan_for(Genre::JCore.def(), seed, &Options::default())
+            .secs
+            .iter()
+            .all(|x| x.part != Part::Verse);
         let i = match (kit, brk && syncop) {
             (Some(DrumKit::Gabber), false) => 0,
             (Some(DrumKit::Break), true) => 1,
+            (Some(DrumKit::Break), false) if no_verse && brk => 1,
             (Some(DrumKit::Gabber), true) => 2,
             x => {
                 bad.push(format!("{seed}: キット {:?}、ブレイクビーツ {}", x.0, x.1));
@@ -442,9 +455,15 @@ impl Spec {
             }
             self.long_breaks += 1;
             let late = h..x.at + x.bars;
+            // 次のセクションが鍵盤の主題で始まる (雛形の型 1 の 間奏 → 落ちサビ) なら、最後の小節の鍵盤はその弱起
+            let pickup = s
+                .sections
+                .get(i + 1)
+                .is_some_and(|n| keys.contains(&n.at))
+                .then_some(x.at + x.bars - 1);
             let arp = late
                 .clone()
-                .all(|b| karp.contains(&b) && !keys.contains(&b));
+                .all(|b| karp.contains(&b) && (!keys.contains(&b) || pickup == Some(b)));
             self.arp_breaks += arp as u32;
             if let Some(n) = s.sections.get(i + 1).filter(|n| n.kind == K::Build) {
                 self.builds += 1;

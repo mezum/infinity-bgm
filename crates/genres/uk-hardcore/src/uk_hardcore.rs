@@ -282,6 +282,9 @@ pub const DEF: GenreDef = GenreDef {
     },
     peak_tension: 1.0,
     space: Some(&SPACE),
+    // 構成は表の雛形 (構成の回答 4 回目「1. UK Hardcore」。docs/genres/uk-hardcore.md 15 章)。ドロップ前の無音は 2 拍まで
+    // (表では 1〜2 拍の無音)
+    form_templates: FORMS,
     ..GenreDef::DEFAULT
 };
 
@@ -680,10 +683,150 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 const SPACE: SpaceDef = SpaceDef {
     at: &[
         (Part::Intro, 0.2),
-        (Part::Verse, 0.2),
-        (Part::Outro, 0.2),
+        // 雛形 (2 回のブレイクとビルド) で変わり目の FX の付く境界が増えたので、ヴァース・アウトロの頭は控えめに (space_fx_targets)
+        (Part::Verse, 0.1),
+        (Part::Outro, 0.1),
         (Part::Build, 0.2),
         (Part::Break, 0.2),
     ],
     ..SPACE_BUSY
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 4 回目「1. UK Hardcore」の表のとおり)。32 小節のドロップは 16 + 16。各セクションの中身は以前の
+/// 実装のまま (ブレイクのパッド + 主題の倍の音価の鍵盤、スーパーソーの和音、最後のドロップは頭からアルペジオと高域のパッド)。
+/// ビルド → ドロップの無音は以前の `FormDef::gap` (0.4) の確率
+const FORMS: &[FormTemplate] = &[
+    // 型 1: トランス・ユーフォリック型 (約 80 %)
+    FormTemplate {
+        weight: 0.8,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ・ドライビング",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "ヴァース (メロディ導入)",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (3, 4),
+                ..S
+            },
+            // キック・ベース抜き。パッドの和音 + 主題の静かな提示 (鍵盤、倍の音価)
+            FormSec {
+                part: Part::Break,
+                name: "ブレイクダウン",
+                bars: &[(16, 0.6), (32, 0.4)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 0.8), (16, 0.2)],
+                energy: (4, 4),
+                gap: 0.4,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "メイン",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            // キック抜き。主題を鍵盤とパッドで再演
+            FormSec {
+                part: Part::Break,
+                name: "セカンド・ブレイク",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルドアップ",
+                bars: &[(8, 0.8), (4, 0.2)],
+                energy: (4, 4),
+                gap: 0.4,
+                ..S
+            },
+            // 高域のアルペジオ・クラッシュの強化は以前の最後のドロップの処理 (頭からアルペジオ・高域のパッド・山のブロック)
+            FormSec {
+                part: Part::Drop,
+                name: "メイン 2 (ラストサビ)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            // リードを引き、ドラムとベースだけ
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+                ..S
+            },
+        ],
+    },
+    // 型 2: クラブ・リフ & ブレイク型 (約 20 %)。長いブレイクを抑え、リフで押し切る
+    FormTemplate {
+        weight: 0.2,
+        arc: Arc::Two,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ",
+                bars: &[(16, 0.8), (32, 0.2)],
+                energy: (3, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "リフ・セクション A",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "ブレイク",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルド",
+                bars: &[(8, 0.8), (4, 0.2)],
+                energy: (4, 4),
+                gap: 0.4,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "リフ・セクション B (全開)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            // キックとベースだけへ
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                plays: Some(&[Kick, Bass, Fx]),
+                ..S
+            },
+        ],
+    },
+];

@@ -35,7 +35,13 @@ fn happy_hardcore_shape() {
         if !(120.0..=300.0).contains(&sec) {
             bad.push(format!("{seed}: {sec:.0} 秒"));
         }
-        if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
+        // 4 小節は構成の雛形に 4 小節の行がある (ビルド) ときだけ (docs/form_per_genre.md 13 章)
+        let four = tpl_four(Genre::HappyHardcore);
+        if s.sections[0].bars != 8
+            || s.sections
+                .iter()
+                .any(|x| x.bars % 8 != 0 && !(four && x.bars == 4))
+        {
             bad.push(format!("{seed}: セクションの長さ"));
         }
         brk += s.sections.iter().any(|x| x.kind == K::Break) as u64;

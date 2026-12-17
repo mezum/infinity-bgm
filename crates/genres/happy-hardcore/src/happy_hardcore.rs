@@ -14,6 +14,7 @@
 //! スーパーソーのスタブ `Preset::HardSawStab`、ピアノのリフ [`PIANO_RIFFS`]、キット `DrumKit::Hardcore` (gabber の変種)
 
 use super::{Genre, GenreDef, GenreId, Hooks};
+use crate::compose::form::{FormSec, FormTemplate, Role::*};
 use crate::compose::parts::happy_hardcore::{BASE, breakbeat, rave_accents};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
@@ -40,6 +41,9 @@ pub const DEF: GenreDef = GenreDef {
         ..BASE.hooks
     },
     space: Some(&SPACE),
+    // 構成は表の雛形 (構成の回答 4 回目「2. Happy Hardcore」。docs/genres/happy-hardcore.md 15 章)。ドロップ前の無音は
+    // 2 拍まで (表に 1 小節の無音は無い)
+    form_templates: FORMS,
     ..BASE
 };
 
@@ -69,3 +73,87 @@ const SPACE: SpaceDef = SpaceDef {
     ],
     ..SPACE_BUSY
 };
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 4 回目「2. Happy Hardcore」の表のとおり。型 1 の約 85 % だけが書かれているので 100 %)。32 小節の
+/// ドロップは 16 + 16。各セクションの中身は以前の実装のまま (ピアノのリフ・ブレイクの鍵盤の主題・スーパーソーのスタブ、最後の
+/// ドロップは頭からアルペジオ)。ビルドは歌もの型の B メロの編曲 (`FormDef::shape`)、ビルド → ドロップの無音は以前の
+/// `FormDef::gap` (0.4) の確率
+const FORMS: &[FormTemplate] = &[FormTemplate {
+    weight: 1.0,
+    arc: crate::compose::form::Arc::Two,
+    secs: &[
+        FormSec {
+            part: Part::Intro,
+            name: "イントロ (ビート & リフ)",
+            bars: &[(16, 0.8), (8, 0.2)],
+            energy: (3, 4),
+            ..S
+        },
+        FormSec {
+            part: Part::Verse,
+            name: "ヴァース",
+            bars: &[(16, 0.7), (8, 0.3)],
+            energy: (3, 4),
+            ..S
+        },
+        // キック抜き。ピアノ (鍵盤の主題) とパッド
+        FormSec {
+            part: Part::Break,
+            name: "ピアノ・ブレイク",
+            bars: &[(16, 0.7), (8, 0.3)],
+            energy: (2, 3),
+            ..S
+        },
+        FormSec {
+            part: Part::Build,
+            name: "ビルドアップ",
+            bars: &[(8, 0.8), (4, 0.2)],
+            energy: (4, 4),
+            gap: 0.4,
+            ..S
+        },
+        FormSec {
+            part: Part::Drop,
+            name: "メイン・レイヴ",
+            bars: &[(32, 0.8), (16, 0.2)],
+            energy: (5, 5),
+            ..S
+        },
+        // ドラム抜き。ピアノとパッドだけ
+        FormSec {
+            part: Part::Break,
+            name: "セカンド・ブレイク",
+            bars: &[(16, 0.7), (8, 0.3)],
+            energy: (2, 3),
+            plays: Some(&[Chords, Lead, Fx]),
+            ..S
+        },
+        FormSec {
+            part: Part::Build,
+            name: "ビルドアップ",
+            bars: &[(8, 0.8), (4, 0.2)],
+            energy: (4, 4),
+            gap: 0.4,
+            ..S
+        },
+        // 高域のアルペジオの強化は以前の最後のドロップの処理 (頭からアルペジオ)
+        FormSec {
+            part: Part::Drop,
+            name: "メイン 2",
+            bars: &[(32, 0.8), (16, 0.2)],
+            energy: (5, 5),
+            ..S
+        },
+        // リードを外して、キックを中心に
+        FormSec {
+            part: Part::Outro,
+            name: "アウトロ",
+            bars: &[(16, 0.8), (8, 0.2)],
+            energy: (3, 3),
+            plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+            ..S
+        },
+    ],
+}];

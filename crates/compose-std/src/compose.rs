@@ -1358,7 +1358,12 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     } else {
         Drop
     };
+    // 雛形の行が上げる転調を宣言していれば、その行 (の最後のセクション。下でダブルドロップの頭へ戻す) で必ず上げる
+    let tpl_lift = secs
+        .iter()
+        .rposition(|s| s.tpl.is_some_and(|t| t.has(form::Trick::Lift)));
     let target = match genre.harmony.lift {
+        _ if tpl_lift.is_some() => tpl_lift,
         harmony::Lift::Last => secs.iter().rposition(|s| s.part == peak),
         harmony::Lift::Chance(p) if drops > 1 && rng.chance(up(p)) => {
             secs.iter().rposition(|s| s.part == peak)

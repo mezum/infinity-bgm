@@ -1113,6 +1113,9 @@ pub struct FormSec {
 pub enum Trick {
     /// キックを 4 つ打ちでないブレイクビーツの型にする (breakbeat-hardcore の型 1 のドロップ・ビルド)
     Breaks,
+    /// この行 (ドロップ) の頭で必ず上げる転調 (j-core の大サビ)。`HarmonyDef::lift` の確率より優先し、`lift_semis` から選ぶ。
+    /// std の `plan` が読む
+    Lift,
 }
 
 /// 雛形の 1 行の後半 (`FormSec::half`)
@@ -1261,6 +1264,9 @@ pub fn check_templates(g: &GenreDef) -> Vec<String> {
                         g.silence_max.min(4)
                     ));
                 }
+            }
+            if s.has(Trick::Lift) && s.part != Drop {
+                e.push(format!("{}: Lift はドロップの行だけ", at(i)));
             }
             if s.half.is_some() && s.bars.iter().any(|x| x.0 < 16) {
                 e.push(format!("{}: half は 16 小節以上の行だけ", at(i)));

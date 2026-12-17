@@ -42,6 +42,31 @@ pub(super) fn tpl_four(g: Genre) -> bool {
         .any(|x| x.bars.iter().any(|b| b.0 == 4))
 }
 
+/// 雛形の宣言で `part` の行の小節数の候補の最大 (雛形の無いジャンル・その Part の行が無いジャンルは None)
+pub(super) fn tpl_max_bars(g: Genre, part: Part) -> Option<u32> {
+    g.def()
+        .form_templates
+        .iter()
+        .flat_map(|t| t.secs)
+        .filter(|x| x.part == part)
+        .flat_map(|x| x.bars)
+        .map(|b| b.0)
+        .max()
+}
+
+/// 雛形の宣言で `part` の行の小節数の期待値 (雛形の重み × 行の小節数の重みの平均。行ごとに数える)
+pub(super) fn tpl_mean_bars(g: Genre, part: Part) -> Option<f64> {
+    let (mut sum, mut w) = (0.0, 0.0);
+    for t in g.def().form_templates {
+        for x in t.secs.iter().filter(|x| x.part == part) {
+            let tw: f64 = x.bars.iter().map(|b| b.1).sum();
+            sum += t.weight * x.bars.iter().map(|b| b.0 as f64 * b.1).sum::<f64>() / tw;
+            w += t.weight;
+        }
+    }
+    (w > 0.0).then(|| sum / w)
+}
+
 /// ドロップ (フェイクを除く) にベースのトラックを鳴らさず、低域をキックの長い尾だけで埋めるジャンル (euphoric。
 /// docs/genres/euphoric.md 11 章)。「ドロップでベースが鳴る」を前提にする検査は、ドロップではキックをベースとして扱う。
 /// ビルドにもベースを鳴らさない (低域はスネアロールとライザーに譲る。euphoric.md 12.5)

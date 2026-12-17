@@ -94,11 +94,9 @@ pub const DEF: GenreDef = GenreDef {
             quiet: 0.0,
             valleys: &[(Valley::Br8, 0.8), (Valley::Groove8, 0.2)],
         }),
-        intros: &[
-            (IntroKind::DrumsFirst, 0.4),
-            (IntroKind::Standard, 0.4),
-            (IntroKind::FilterOpen, 0.2),
-        ],
+        // イントロから高速アルペジオと主旋律の断片でフルスロットル (表にあるイントロ (高速リフ)。ユーザーの決定。
+        // アルペジオは [`rework`])
+        intros: &[(IntroKind::Teaser, 1.0)],
         outros: &[
             (OutroKind::BeatOnly, 0.4),
             (OutroKind::Strip, 0.3),
@@ -267,7 +265,7 @@ pub const DEF: GenreDef = GenreDef {
     },
     hooks: Hooks {
         tracks: Some(tracks),
-        rework: Some(breakbeat),
+        rework: Some(rework),
         arranged: None,
         mixed: Some(break_arp),
         finish: None,
@@ -300,6 +298,9 @@ pub const DEF: GenreDef = GenreDef {
     }),
     peak_tension: 1.0,
     space: Some(&SPACE),
+    // 構成は表の雛形 (構成の回答 4 回目「4. J-core」。docs/genres/j-core.md 4 章)。ドロップ前の無音は 2 拍まで
+    // (表に 1 小節の無音は無い)
+    form_templates: FORMS,
     ..GenreDef::DEFAULT
 };
 
@@ -949,7 +950,16 @@ fn kit(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// ブレイクビーツ (`Hooks::rework`): 型の区間 (サビを除く) の 4 つ打ち (`four`) をシンコペーションのキックに替え、同じ小節に
+/// 編曲の手直し (`Hooks::rework`): ブレイクビーツ ([`breakbeat`]) と、イントロの頭からの高速アルペジオ (表にあるイントロ (高速リフ)。
+/// 型 2 のイントロは雛形の `plays` が抜く)
+fn rework(b: &mut Builder, p: &Plan) {
+    breakbeat(b, p);
+    for s in p.secs.iter().filter(|s| s.part == Part::Intro) {
+        b.put("arp", p.kit.arp, s.at, s.bars);
+    }
+}
+
+/// ブレイクビーツ: 型の区間 (サビを除く) の 4 つ打ち (`four`) をシンコペーションのキックに替え、同じ小節に
 /// ブレイクのスネア (`brk`) を重ねる。サビ (ドロップ) はどの型でもキックを 4 つ打ちのまま、後半にブレイクのスネアと
 /// ライドを重ねる (クラップの裏打ちと閉じたハットは残す) (docs/genres/j-core.md 2・3 章、ユーザーの仕様)。展開直前のリズム変化・フィルの小節 (`four` でない) はそのまま
 fn breakbeat(b: &mut Builder, p: &Plan) {
@@ -1076,3 +1086,135 @@ const SPACE: SpaceDef = SpaceDef {
     ],
     ..SPACE_BUSY
 };
+
+use crate::compose::form::{FormSec, FormTemplate, Role::*, Trick};
+
+const S: FormSec = FormSec::DEFAULT;
+
+/// 構成の雛形 (構成の回答 4 回目「4. J-core」の表のとおり)。32 小節のドロップは 16 + 16。歌もの型の Part の読み方
+/// (`FormDef::shape` = Song) のまま: A メロ = ヴァース、B メロ = ビルド、サビ・大サビ = ドロップ、間奏 = ブレイク、落ちサビ = Quiet。
+/// 各セクションの中身は以前の実装のまま (サビのスーパーソーの層 + FM の芯・後半のブレイクの層とライド、間奏の前半はピアノの主題・
+/// 後半は 16 分のアルペジオ、旋律の語尾の飾り)。B メロ → サビの無音は以前の `FormDef::gap` (0.4) の確率
+const FORMS: &[FormTemplate] = &[
+    // 型 1: 歌もの・アニソン構成型 (約 70 %)。大サビは必ず半音〜全音上げる (`Trick::Lift`)
+    FormTemplate {
+        weight: 0.7,
+        arc: Arc::Epic,
+        secs: &[
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ (高速リフ)",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (4, 4),
+                ..S
+            },
+            FormSec {
+                part: Part::Verse,
+                name: "A メロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                ..S
+            },
+            // 表は 8 が 7 割・16 が 3 割だが 8 だけ (表の 4 節では B メロは 8 小節が締まりよく収まるとあるのと以前の歌もの型。16 小節の
+            // B メロは 1 小節 1 音のロングトーン (共通の `pre_chorus`) が上端で 5 回同じ高さに並ぶ曲が出る。docs/genres/j-core.md 4 章)
+            FormSec {
+                part: Part::Build,
+                name: "B メロ",
+                bars: &[(8, 1.0)],
+                energy: (4, 4),
+                gap: 0.4,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "サビ",
+                bars: &[(32, 0.7), (16, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "間奏",
+                bars: &[(16, 0.7), (8, 0.3)],
+                energy: (2, 2),
+                ..S
+            },
+            FormSec {
+                part: Part::Quiet,
+                name: "落ちサビ",
+                bars: &[(8, 0.6), (16, 0.4)],
+                energy: (3, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "大サビ",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                tricks: &[Trick::Lift],
+                ..S
+            },
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (2, 4),
+                ..S
+            },
+        ],
+    },
+    // 型 2: クラブ / ハード・レイヴ寄り (約 30 %)。転調は以前の確率 (`HarmonyDef::lift`)
+    FormTemplate {
+        weight: 0.3,
+        arc: Arc::Two,
+        secs: &[
+            // 硬いキック・ベース・FX (イントロのアルペジオと主旋律の断片、パッドを抜く)
+            FormSec {
+                part: Part::Intro,
+                name: "イントロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (4, 4),
+                plays: Some(&[Kick, Bass, Hat, Clap, Fx]),
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "ドロップ 1 (リフ / キック)",
+                bars: &[(16, 0.7), (32, 0.3)],
+                energy: (5, 5),
+                ..S
+            },
+            FormSec {
+                part: Part::Break,
+                name: "メロディック・ブレイク",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (2, 3),
+                ..S
+            },
+            FormSec {
+                part: Part::Build,
+                name: "ビルド",
+                bars: &[(8, 0.8), (4, 0.2)],
+                energy: (4, 4),
+                gap: 0.4,
+                ..S
+            },
+            FormSec {
+                part: Part::Drop,
+                name: "クライマックス (サビ)",
+                bars: &[(32, 0.8), (16, 0.2)],
+                energy: (5, 5),
+                ..S
+            },
+            // キックだけへ
+            FormSec {
+                part: Part::Outro,
+                name: "アウトロ",
+                bars: &[(16, 0.8), (8, 0.2)],
+                energy: (3, 3),
+                plays: Some(&[Kick, Fx]),
+                ..S
+            },
+        ],
+    },
+];
