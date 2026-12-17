@@ -41,7 +41,13 @@ fn sound_chains() {
                 assert_eq!(reverbs, 0, "{g:?} {seed}: チップチューンにリバーブ");
             } else {
                 // ユーロビートはリフ (`riff`) とサビの主旋律 (lead) を分けた分 1 本多い (同時には鳴らない)
-                let max = if g == Genre::Eurobeat { 8 } else { 7 };
+                // future-bass はきらきらの上物 (`sparkle`) と水滴の音 (`drip`) の分 2 本多い (kawaii の上物。
+                // docs/genres/future-bass.md 20.6)
+                let max = match g {
+                    Genre::Eurobeat => 8,
+                    Genre::FutureBass => 9,
+                    _ => 7,
+                };
                 assert!(
                     // ダンス系はビルドのメロディ (vox) のリバーブで 1 本増えた
                     (3..=max).contains(&reverbs),
@@ -68,7 +74,12 @@ fn sound_chains() {
                     }
                     _ => {}
                 }
+                // future-bass の和音 (パッド・スーパーソー) はキックで沈めない (キックが和音の打点に合う。
+                // docs/genres/future-bass.md 20.7)
+                let chord_free =
+                    g == Genre::FutureBass && matches!(t.name.as_str(), "pad" | "pad2" | "chords");
                 if g != Genre::Chiptune
+                    && !chord_free
                     && matches!(
                         t.name.as_str(),
                         "bass" | "sub" | "pad" | "pad2" | "chords" | "lead"
@@ -714,8 +725,10 @@ fn orch_hit_sound() {
             // 立ち上がりは 10 ms 以内 (3 ms から緩めた): 出力の帯域制限 (20 Hz のハイパス) で頭の直流・サブソニックの段差が
             // 消えてピークが下がり、発音の検出 (ピークの −40 dB) が手前の小さい音に掛かって seed 1 が 1 → 9 ms になった
             // (他の 4 曲は 1 ms のまま)
+            // 4 kHz より上は -11 dB まで (-13 から緩めた): 輪郭を立てるためにコンプで頭を通して胴を押さえたので、
+            // 明るい頭の割合が増える
             if h.bands[0] < -20.0
-                || hf.ratio_db(4000.0) > -13.0
+                || hf.ratio_db(4000.0) > -11.0
                 || h.attack_ms > 10.0
                 || h.t20_ms > 200.0
             {
