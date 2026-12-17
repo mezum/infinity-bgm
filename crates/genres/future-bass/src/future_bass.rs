@@ -9,6 +9,8 @@
 //! 裏拍の型をセクションごとに ([`FB_KICKS`]。区切りに連打)、ハットは刻みと休符の型 ([`FB_HATS`]・[`FB_HAT_ROLLS`])、
 //! 3 拍目にスネアを重ねて後半にゴースト ([`FB_SNARES`])。ハーフタイムとハットのロール ([`HAT_BASES`]・[`HAT_ROLLS`]) は
 //! trap が借りる共通の部品 (`super::future_bass::{half_time, hat_rolls}`。ハットの 2 つの表はいまは trap だけが使う)。
+//! 最後に [`double_density`] が、テンポ・小節数・区間はそのままで中身を 2 倍の細かさにする (表の 16 分は 32 分に、
+//! ハーフタイムの 3 拍目のスネアは 2・4 拍目に、和音の進行は区間の中で 2 回まわる。docs/genres/future-bass.md 20 章)。
 
 use super::{
     Arc, ArrangeDef, Backbeat, ChainDef, DanceForm, DrumMix, Echo, Family, FormDef, GapFill, Genre,
@@ -28,7 +30,7 @@ use crate::synth::{DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Prese
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("future-bass"),
     label: "Future Bass",
-    blurb: "うねる和音が主役の明るいベースミュージック (140〜152 BPM)\n・ドロップは、付点のシンコペーションで刻むスーパーソーの 7 度・9 度の和音。和音の上の音が主旋律 (サブも同じリズム)\n・ハーフタイム (スネアは 3 拍目) に裏拍で跳ねるキック、区切りでキックの連打\n・細かい刻みと休符が交互のハット。和音とベースは止める所を作り、キックとスネアで沈む",
+    blurb: "うねる和音が主役の明るいベースミュージック (140〜152 BPM)\n・ドロップは、付点のシンコペーションで刻むスーパーソーの 7 度・9 度の和音。和音の上の音が主旋律 (サブも同じリズム)\n・ハーフタイムの型を 2 倍の細かさで (スネアは 2・4 拍目) 裏拍で跳ねるキック、区切りでキックの連打\n・細かい刻みと休符が交互のハット。和音とベースは止める所を作り、キックとスネアで沈む",
     aliases: &["futurebass"],
     genre: Some(Genre::FutureBass),
     group: super::Group::Bass,
@@ -45,7 +47,8 @@ pub const DEF: GenreDef = GenreDef {
         (Scale::Lydian, 0.1),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
-    master_volume: 1.2,
+    // 1.2 → 1.17 (密度を 2 倍にして RMS が上がった分。docs/genres/future-bass.md 20 章)
+    master_volume: 1.17,
     themes: &[("festival", 1.5), ("city", 1.5), ("sky", 2.0)],
     feel_energy: 0.3,
     theme: melody::ThemeDef {
@@ -281,7 +284,7 @@ pub const DEF: GenreDef = GenreDef {
         rework: Some(rework),
         verse: Some(verse),
         drop: Some(drop),
-        finish: Some(melody_tops),
+        finish: Some(finish),
         ..Hooks::NONE
     },
     // キメ・頂点に 7 度・9 度 (明るい和声の決め手)
@@ -875,6 +878,12 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     b.put("arp", p.kit.arp, a, n);
 }
 
+/// 譜面にした後: 和音の上の音を主旋律に ([`melody_tops`]) してから密度を 2 倍に ([`double_density`])
+fn finish(s: &mut crate::score::Score, p: &Plan) {
+    melody_tops(s, p);
+    double_density(s, p);
+}
+
 /// 主旋律が動いて打ち直すときの、打ち直しの前後の最短 (拍。8 分。16 分の細かい動きでは打ち直さない)
 const MIN_SEG: f64 = 0.5;
 
@@ -1083,6 +1092,173 @@ fn melody_tops(s: &mut crate::score::Score, p: &Plan) {
     s.clips
         .retain(|name, _| !name.starts_with("fb_c") || used.contains(name));
 }
+
+/// 譜面にした後 (`Hooks::finish`、[`melody_tops`] の後): 曲の密度を 2 倍にする (ユーザーの指摘 2026-12-18
+/// 「刻み方が本来の 1/2 の密度」「テンポや曲の長さと構成以外も 1/2」。docs/genres/future-bass.md 20 章)。
+/// テンポ・小節数・区間の並びと長さはそのままで、区間 (偶数小節) ごとに中身を時間で半分に縮めて前半に置き、後半に
+/// もう 1 回置く (和音の進行・フレーズは区間の中で 2 回まわる)。和音の表も同じに縮める。縮めないもの: 一発物の
+/// 効果音 ([`ONE_SHOTS`])、オートメーション (ビルドの上がり・ギャップ・うねりの型の切り替えは構成のまま)、4 つ打ちの
+/// 区間 (ビルド・セットアップ・イントロ・アウトロ) のキックとバックビート ([`FLOOR`]。前後の曲と重ねる 4 つ打ちを
+/// 8 分打ちにしない)。
+/// 拍で決まる音色の周期 (ステップ型 LFO・同期 LFO・ディレイ・ダッキングの戻り) も半分にする
+fn double_density(s: &mut crate::score::Score, p: &Plan) {
+    use crate::score::{ChordBars, ChordProg, Pos, Token};
+    let beats = |x: &Pos| (x.bar - 1) as f64 * 4.0 + x.beat - 1.0;
+    let pos = |b: f64| Pos {
+        bar: (b / 4.0).floor() as u32 + 1,
+        beat: b.rem_euclid(4.0) + 1.0,
+    };
+    let secs: Vec<(u32, u32, bool)> = p
+        .secs
+        .iter()
+        .filter(|x| x.bars % 2 == 0)
+        .map(|x| (x.at, x.bars, four_floor_part(x.part)))
+        .collect();
+    let sec_of = |b: f64| {
+        secs.iter()
+            .copied()
+            .find(|&(a, n, _)| (beats(&Pos::bar(a))..beats(&Pos::bar(a + n))).contains(&(b + 1e-9)))
+    };
+    // 和音の表: 小節ごとに広げ、区間の 2 小節ずつを 1 小節に詰めて 2 回並べる
+    let mut bars: Vec<Vec<crate::score::Chord>> = vec![vec![]; s.bars as usize];
+    for c in &s.chords {
+        for (i, b) in c.prog.0.iter().enumerate() {
+            if let Some(x) = bars.get_mut((c.at - 1) as usize + i) {
+                *x = b.clone();
+            }
+        }
+    }
+    let old = bars.clone();
+    for &(a, n, _) in &secs {
+        let a = (a - 1) as usize;
+        for k in 0..n as usize / 2 {
+            let (x, y) = (&old[a + 2 * k], &old[a + 2 * k + 1]);
+            if x.is_empty() || y.is_empty() {
+                continue;
+            }
+            // 2 小節の和音を 1 小節の等分に (例: [A B] と [C] → A B C C)
+            let m = (1..=x.len() * y.len())
+                .find(|m| m % x.len() == 0 && m % y.len() == 0)
+                .unwrap();
+            let mut merged: Vec<_> = x
+                .iter()
+                .flat_map(|c| std::iter::repeat_n(*c, m / x.len()))
+                .chain(y.iter().flat_map(|c| std::iter::repeat_n(*c, m / y.len())))
+                .collect();
+            // 同じ和音が対で続く分は畳む (A A B B → A B)
+            while merged.len() % 2 == 0 && merged.chunks(2).all(|w| w[0] == w[1]) {
+                merged = merged.iter().step_by(2).copied().collect();
+            }
+            bars[a + k] = merged.clone();
+            bars[a + k + n as usize / 2] = merged;
+        }
+    }
+    let starts: Vec<u32> = s.chords.iter().map(|c| c.at).collect();
+    s.chords = starts
+        .iter()
+        .enumerate()
+        .map(|(i, &at)| {
+            let end = starts.get(i + 1).map_or(s.bars + 1, |&e| e);
+            ChordProg {
+                at,
+                prog: ChordBars(bars[(at - 1) as usize..(end - 1) as usize].to_vec()),
+            }
+        })
+        .collect();
+    // 音符の配置を縮める (区間の中で始まって区間の中で終わるものだけ)
+    let mut halved = std::collections::BTreeSet::new();
+    for t in s
+        .tracks
+        .iter_mut()
+        .filter(|t| !ONE_SHOTS.contains(&t.name.as_str()))
+    {
+        let floor = FLOOR.contains(&t.name.as_str());
+        let mut out = vec![];
+        for pl in std::mem::take(&mut t.clips) {
+            let b = beats(&pl.at);
+            let span = pl.loops as f64 * s.clips[&pl.clip].body_len();
+            match sec_of(b) {
+                Some((a, n, four))
+                    if pl.param.is_none()
+                        && !(floor && four)
+                        && b + span <= beats(&Pos::bar(a + n)) + 1e-9 =>
+                {
+                    let (a, half) = (beats(&Pos::bar(a)), n as f64 * 2.0);
+                    halved.insert(pl.clip.clone());
+                    for k in 0..2 {
+                        let mut x = pl.clone();
+                        x.clip = format!("{}_h", pl.clip);
+                        x.at = pos(a + k as f64 * half + (b - a) / 2.0);
+                        x.ahead /= 2.0;
+                        out.push(x);
+                    }
+                }
+                _ => out.push(pl),
+            }
+        }
+        t.clips = out;
+    }
+    for name in halved {
+        let mut c = s.clips[&name].clone();
+        c.pickup /= 2.0;
+        if let Some(n) = &mut c.notes {
+            for tok in &mut n.0 {
+                if let Token::Note { dur, .. } | Token::Rest { dur } = tok {
+                    *dur /= 2.0;
+                }
+            }
+        }
+        s.clips.insert(format!("{name}_h"), c);
+    }
+    let used: std::collections::BTreeSet<String> = s
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter().map(|c| c.clip.clone()))
+        .chain(s.master.clips.iter().map(|c| c.clip.clone()))
+        .collect();
+    s.clips.retain(|name, _| used.contains(name));
+    // 拍で決まる周期
+    for t in &mut s.tracks {
+        if let crate::score::Instrument::Synth(x) = &mut t.inst {
+            x.step.rate /= 2.0;
+            x.lfo1.sync /= 2.0;
+            x.lfo2.sync /= 2.0;
+            x.filter.lfo_period /= 2.0;
+            // 和音の刻みの休符 (32 分) で前の音の尾が続かないように、リリースも半分に
+            if t.name == "chords" {
+                x.release /= 2.0;
+            }
+        }
+        for f in &mut t.fx {
+            match f {
+                FxSpec::Delay(d) => d.time /= 2.0,
+                FxSpec::Duck(d) => d.release /= 2.0,
+                FxSpec::Tremolo(d) => d.sync /= 2.0,
+                FxSpec::Autopan(d) => d.period /= 2.0,
+                _ => {}
+            }
+        }
+    }
+}
+
+/// 4 つ打ちの区間では密度を 2 倍にしないドラム (キックとバックビート。ハット・パーカッションは 2 倍に) ([`double_density`])
+const FLOOR: &[&str] = &["kick", "kick_sc", "clap", "snare"];
+
+/// 密度を 2 倍にしない一発物の効果音のトラック ([`double_density`])
+const ONE_SHOTS: &[&str] = &[
+    "crash",
+    "riser",
+    "fall",
+    "rev_crash",
+    "rev_kick",
+    "rev_clap",
+    "uplift",
+    "impact",
+    "subdrop",
+    "riser_short",
+    "chime_down",
+    "gap_snare",
+];
 
 /// 和音の変わり目で終わる長い音を、変わり目の半拍前で打ち直して次の和音を先に鳴らす確率 (15 章)
 const ANTICIPATE: f64 = 0.5;
