@@ -7,7 +7,7 @@
 //! 変奏の音は [`vary`] が編曲の後に付ける (セクション内の装飾だけで、セクションの境界は変えない)
 
 use super::ending::{IntroKind, OutroKind};
-use super::{Builder, Family, Part, Part::*, Plan, Rng};
+use super::{Builder, Family, Part, Part::*, Plan, Rng, Sec};
 use crate::GenreDef;
 use crate::fx::FxSpec;
 use crate::score::{Placement, Pos};
@@ -1101,6 +1101,16 @@ pub struct FormSec {
     pub gap: f64,
     /// 無音の長さ (拍) の候補と重み。空は今の 1 / 1 / 2 / 2 拍から等確率。`GenreDef::silence_max` まで
     pub gap_beats: &'static [(u8, f64)],
+    /// 行の後半の差分 (2 回目のドロップの作り変えなど。前半は `plays`、後半は `Half::plays`)。行の小節数の半分で割る
+    /// (32 小節の行は 16 + 16、16 小節の行は 8 + 8)。リズム・音色の差し替えはジャンルのフックが [`half_of`] で読む
+    pub half: Option<Half>,
+}
+
+/// 雛形の 1 行の後半 (`FormSec::half`)
+#[derive(Clone, Copy, Debug)]
+pub struct Half {
+    /// 後半に鳴らす役。None は `part` の既定の編曲のまま
+    pub plays: Option<&'static [Role]>,
 }
 
 impl FormSec {
@@ -1112,6 +1122,7 @@ impl FormSec {
         plays: None,
         gap: 0.0,
         gap_beats: &[],
+        half: None,
     };
 }
 
@@ -1234,6 +1245,9 @@ pub fn check_templates(g: &GenreDef) -> Vec<String> {
                     ));
                 }
             }
+            if s.half.is_some() && s.bars.iter().any(|x| x.0 < 16) {
+                e.push(format!("{}: half は 16 小節以上の行だけ", at(i)));
+            }
             let into_drop = t.secs.get(i + 1).is_some_and(|x| x.part == Drop);
             if s.gap > 0.0 && (s.part == Intro || !into_drop) {
                 e.push(format!(
@@ -1275,7 +1289,7 @@ impl Role {
             Some(Hat)
         } else if pre(&["clap", "snare"]) {
             Some(Clap)
-        } else if pre(&["chords", "pad", "pad2", "pad7", "stab"]) {
+        } else if pre(&["chords", "pad", "pad2", "pad7", "stab", "wall"]) {
             Some(Chords)
         } else if pre(&["lead", "lead2", "keys", "vox", "riff"]) {
             Some(Lead)
@@ -1289,26 +1303,79 @@ impl Role {
     }
 }
 
+/// 雛形の行の (頭, 後半の頭, 終わり) の小節。行は同じ雛形の行が続くセクション (32 小節のドロップは 16 + 16)
+pub fn row_span(p: &Plan, s: &Sec) -> Option<(u32, u32, u32)> {
+    let t = s.tpl?;
+    let same = |x: &&Sec| x.tpl.is_some_and(|u| std::ptr::eq(u, t));
+    let i = p.secs.iter().position(|x| x.at == s.at)?;
+    let a = p.secs[..=i]
+        .iter()
+        .rev()
+        .take_while(same)
+        .last()
+        .map_or(s.at, |x| x.at);
+    let e = p.secs[i..]
+        .iter()
+        .take_while(same)
+        .last()
+        .map_or(s.end(), |x| x.end());
+    Some((a, a + (e - a) / 2, e))
+}
+
+/// `half` を持つ行のセクションなら、その行の (頭, 後半の頭, 終わり) の小節 (ジャンルのフックが作り変えの前半 / 後半を読む)
+pub fn half_of(p: &Plan, s: &Sec) -> Option<(u32, u32, u32)> {
+    s.tpl?.half?;
+    row_span(p, s)
+}
+
 /// 雛形の `plays` を読む: `plays` を持つセクションで、そこに無い役のトラックの音の配置を抜く (編曲・旋律・変わり目の後)。
+/// `half` を持つ行は、後半 (行の小節数の半分から) を `Half::plays` で読む。
 /// 足すのはキック抜きの Part (ブレイク・落ちサビ) のキック (4 つ打ち) だけ。
 /// ponytail: ほかの役は足さない (Part の既定の編曲に無い役は鳴らない。次の段)。1 小節単位の配置だけ割る (`cut`) ので、
 /// セクションをまたぐ小節の途中の配置 (弱起など) は残る
 pub fn apply_plays(b: &mut Builder, p: &Plan) {
     for s in &p.secs {
-        let Some(plays) = s.tpl.and_then(|t| t.plays) else {
+        let Some(t) = s.tpl else {
             continue;
         };
-        let names: Vec<String> = b
-            .tracks
-            .iter()
-            .filter(|t| Role::of(&t.name).is_some_and(|r| !plays.contains(&r)))
-            .map(|t| t.name.clone())
-            .collect();
-        for t in names {
-            cut(b, &t, s.at, s.end());
+        let mut parts = vec![(s.at, s.end(), t.plays)];
+        if let (Some(h), Some((_, mid, _))) = (t.half, half_of(p, s)) {
+            parts = vec![
+                (s.at, mid.clamp(s.at, s.end()), t.plays),
+                (mid.clamp(s.at, s.end()), s.end(), h.plays),
+            ];
         }
-        if plays.contains(&Role::Kick) && matches!(s.part, Break | Quiet) {
-            b.put("kick", "four", s.at, s.bars);
+        for (a, e, plays) in parts {
+            let Some(plays) = plays.filter(|_| a < e) else {
+                continue;
+            };
+            let names: Vec<String> = b
+                .tracks
+                .iter()
+                .filter(|t| Role::of(&t.name).is_some_and(|r| !plays.contains(&r)))
+                .map(|t| t.name.clone())
+                .collect();
+            for t in names {
+                cut(b, &t, a, e);
+                // 3 連を含む 1 小節の型 (ハットのロールなど) は長さが浮動小数の誤差で整数の小節にならず `cut` が残すので、
+                // 区間の中で始まって区間に収まる 1 回の配置を除く
+                let i = b.tracks.iter().position(|x| x.name == t).unwrap();
+                let clips = &b.clips;
+                b.tracks[i].clips.retain(|pl| {
+                    let body = clips[&pl.clip].body_len() / 4.0;
+                    let n = body.round();
+                    !(pl.param.is_none()
+                        && pl.at.beat == 1.0
+                        && pl.loops == 1
+                        && n >= 1.0
+                        && (body - n).abs() < 1e-6
+                        && (a..e).contains(&pl.at.bar)
+                        && pl.at.bar + n as u32 <= e)
+                });
+            }
+            if plays.contains(&Role::Kick) && matches!(s.part, Break | Quiet) {
+                b.put("kick", "four", a, e - a);
+            }
         }
     }
 }

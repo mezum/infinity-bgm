@@ -1509,7 +1509,8 @@ mod form_template {
 }
 
 /// 雛形を宣言したジャンル (docs/form_per_genre.md): 60 曲の構成がどれも宣言した雛形のどれかの並び (32 小節のドロップは 16 + 16)・
-/// 候補の小節数で、譜面のセクションに呼び名 (`label`) が載り、雛形の割合が重みから 0.15 以内。`--nocapture` で雛形の割合・行ごとの
+/// 候補の小節数で、譜面のセクションに呼び名 (`label`) が載り、`plays` (`half` の後半は `Half::plays`) に無い役のトラックが鳴らず、
+/// 雛形の割合が重みから 0.15 以内。`--nocapture` で雛形の割合・行ごとの
 /// 小節数の分布・曲の長さを出す
 #[test]
 fn form_templates_followed() {
@@ -1560,6 +1561,30 @@ fn form_templates_followed() {
             for (x, y) in p.secs.iter().zip(&s.sections) {
                 if y.label != x.tpl.map_or("", |t| t.name) {
                     bad.push(format!("{g:?} {seed}: 呼び名 {}", y.label));
+                }
+                // `plays` (`half` の行の後半は `Half::plays`) に無い役のトラックは、その区間で音の配置を始めない
+                let Some(t) = x.tpl else { continue };
+                let mid = form::half_of(&p, x).map_or(x.end(), |h| h.1.clamp(x.at, x.end()));
+                for (a, e, plays) in [
+                    (x.at, mid, t.plays),
+                    (mid, x.end(), t.half.and_then(|h| h.plays)),
+                ] {
+                    let Some(plays) = plays else { continue };
+                    for tr in &s.tracks {
+                        if form::Role::of(&tr.name).is_none_or(|r| plays.contains(&r)) {
+                            continue;
+                        }
+                        if let Some(c) = tr.clips.iter().find(|c| {
+                            c.param.is_none()
+                                && (a..e).contains(&c.at.bar)
+                                && s.clips[&c.clip].notes.is_some()
+                        }) {
+                            bad.push(format!(
+                                "{g:?} {seed}: {} の {}〜{} 小節に {} ({})",
+                                t.name, a, e, tr.name, c.clip
+                            ));
+                        }
+                    }
                 }
             }
         }
