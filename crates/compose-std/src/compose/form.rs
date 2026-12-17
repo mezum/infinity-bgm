@@ -1379,3 +1379,16 @@ pub fn apply_plays(b: &mut Builder, p: &Plan) {
         }
     }
 }
+
+/// 雛形の山 (Drop) の行ごとの (頭, 後半の頭, 終わり) の小節 (曲の頭から順。32 小節の行の 16 + 16 は 1 つ)。
+/// 雛形の無いジャンルは空
+pub fn drop_rows(p: &Plan) -> Vec<(u32, u32, u32)> {
+    let mut v: Vec<(u32, u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Drop)
+        .filter_map(|s| row_span(p, s))
+        .collect();
+    v.dedup();
+    v
+}
