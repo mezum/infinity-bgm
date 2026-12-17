@@ -273,13 +273,14 @@ fn forms_variety_and_length() {
             durs.push(d);
         }
         println!("{g:?}: 構成 {} 種", kinds.len());
-        // 雛形のジャンルは、宣言した小節数の組み合わせのうちテンポの中央で 2:00〜5:00 に入るものの数 (15 まで) を求める
-        // (piano-house の表は小節数がほぼ 1 つずつ。docs/form_per_genre.md 11 章)
+        // 雛形のジャンルは、宣言した小節数の組み合わせのうちいちばん遅いテンポで 2:00〜5:00 に入るもの (どのテンポの曲でも
+        // 引ける組) の数 (15 まで) を求める (piano-house の表は小節数がほぼ 1 つずつで、長い組は速い曲でしか入らない。
+        // docs/form_per_genre.md 12 章)
         let d = g.def();
         let want = if d.form_templates.is_empty() {
             15
         } else {
-            let bpm = (d.bpm.0 + d.bpm.1) / 2.0;
+            let bpm = d.bpm.0;
             let fits = |t: &form::FormTemplate| {
                 let mut sums = vec![8 + ending::TAIL];
                 for r in t.secs {

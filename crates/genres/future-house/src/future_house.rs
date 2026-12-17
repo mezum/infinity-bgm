@@ -748,7 +748,7 @@ const DROP2: &str = "ドロップ 2 (リード追加・強化)";
 const STOP: &[(u8, f64)] = &[(1, 0.35), (2, 0.35), (4, 0.3)];
 
 /// 構成の雛形 (構成の回答 6 回目「3. Future House」の表。docs/genres/future-house.md 13 章)。型 1 (約 85 %) だけなので 100 % に。
-/// ビルド 2 の「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・ヴァース・ブレイク・アウトロの中身は今のまま
+/// ビルド 2 の「4 小節 (2 割)」は表どおり 4 小節も (段 C の 4 小節の行)。イントロ・ヴァース・ブレイク・アウトロの中身は今のまま
 /// (`plays` を書かない)。ドロップ 2 はライドを足す (高域のリードは今の最後のドロップの 1 オクターブ上の重ね `lead2`。「オクターブ・
 /// プラック」のアルペジオは progressive house の決め手 (ドロップのアルペジオ) と重なるので足さない。docs/genres/future-house.md 13 章)
 const FORMS: &[FormTemplate] = &[FormTemplate {
@@ -797,7 +797,7 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
         FormSec {
             part: Part::Build,
             name: "ビルドアップ 2",
-            bars: &[(8, 1.0)],
+            bars: &[(8, 0.8), (4, 0.2)],
             energy: (4, 4),
             gap: 0.8,
             gap_beats: STOP,

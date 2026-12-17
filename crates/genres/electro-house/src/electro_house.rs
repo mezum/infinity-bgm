@@ -64,7 +64,8 @@ pub const DEF: GenreDef = GenreDef {
             (GapFill::Kick, 0.3),
             (GapFill::Swell, 0.3),
         ],
-        long_swell: false,
+        // ギャップのフィルの吸い込みは半拍以上 (4 小節のビルドの後で 16 分のリバースシンバルが出た。`rev_crash_lengths`)
+        long_swell: true,
         dance: Some(DanceForm {
             arcs: &[
                 (Arc::Two, 0.35),
@@ -714,7 +715,7 @@ use crate::compose::form::{FormSec, FormTemplate, Half, Role};
 const S: FormSec = FormSec::DEFAULT;
 
 /// 構成の雛形 (構成の回答 6 回目「2. Electro House」の表。docs/genres/electro-house.md 13 章)。型 1・型 2 の割合 (約 70 / 30 %)。
-/// ビルドの「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・ブレイク・アウトロの中身は今のまま (`plays` を
+/// ビルドの「4 小節 (2 割)」は表どおり 4 小節も (段 C の 4 小節の行)。イントロ・ブレイク・アウトロの中身は今のまま (`plays` を
 /// 書かない)。ドロップの中身も今のまま (最後でないドロップの行は頭 8 小節がリフ、最後のドロップの行は頭から主題。[`drop_riff`])
 const FORMS: &[FormTemplate] = &[
     // 型 1: コンプレクストロ / アグレッシブ型 (約 70 %)
@@ -774,7 +775,7 @@ const FORMS: &[FormTemplate] = &[
             FormSec {
                 part: Part::Build,
                 name: "ビルドアップ 2",
-                bars: &[(8, 1.0)],
+                bars: &[(8, 0.8), (4, 0.2)],
                 energy: (4, 4),
                 gap: 1.0,
                 ..S
@@ -827,7 +828,7 @@ const FORMS: &[FormTemplate] = &[
             FormSec {
                 part: Part::Build,
                 name: "ビルド",
-                bars: &[(8, 1.0)],
+                bars: &[(8, 0.8), (4, 0.2)],
                 energy: (4, 4),
                 gap: 0.6,
                 ..S
