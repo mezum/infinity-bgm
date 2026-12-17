@@ -112,6 +112,8 @@ fn euro_wide() -> Instrument {
     synth(Some(Preset::Supersaw), |s| {
         (s.unison, s.detune, s.detune_shape) = (9, 0.25, 1.6);
         (s.spread, s.uni_mix, s.uni_taper, s.voices) = (1.0, 0.6, 1.0, 4);
+        // 薄い持続のノイズ (倍音の間を埋める。芯が細い系統でもサビがリフより厚い。docs/genres/eurobeat.md 8 章)
+        (s.noise, s.noise_decay, s.noise_floor) = (0.2, 0.03, 0.5);
         adsr(s, 0.002, 0.1, 0.5, 0.1);
         s.filter.cutoff = 7000.0;
     })
@@ -132,6 +134,17 @@ fn euro_up() -> Instrument {
         adsr(s, 0.002, 0.1, 0.5, 0.1);
         s.voices = 3;
         s.filter.cutoff = 6000.0;
+    })
+}
+
+/// ユーロビート: 1 オクターブ下の胴 (saw × 7・片側 18 セント、中央寄り、24 dB/oct のローパス 6 kHz、薄い持続のノイズ)。1 オクターブ下は
+/// 8 kHz までの倍音の数が倍になり、デチューンで 1 本ずつが太る (リフの厚いリードの 1 オクターブ下の saw と同じ考え)
+fn euro_low() -> Instrument {
+    synth(None, |s| {
+        (s.unison, s.detune, s.spread, s.voices) = (7, 0.18, 0.3, 4);
+        (s.noise, s.noise_decay, s.noise_floor) = (0.3, 0.03, 0.5);
+        adsr(s, 0.002, 0.15, 0.7, 0.08);
+        (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Lp24, 6000.0, 0.1);
     })
 }
 
@@ -201,6 +214,16 @@ static EURO_UP: Layer = Layer {
     gain: 1.0,
     inst: euro_up,
     later: true,
+};
+/// 1 オクターブ下の胴 (サビだけ。docs/genres/eurobeat.md 8 章): 芯の下で重さと倍音の密度を足す
+static EURO_LOW: Layer = Layer {
+    track: "lead_sub",
+    oct: -1,
+    db: -5.0,
+    // 歪みとノイズで大きくなる分の補正 (サビの曲の中の大きさを層を足す前と揃える。`euro_melody_report`)
+    gain: 0.7,
+    inst: euro_low,
+    later: false,
 };
 static EURO_PLUCK: Layer = Layer {
     track: "lead_pluck",
@@ -510,6 +533,7 @@ fn euro_brass_core() -> Instrument {
         (s.unison, s.detune, s.detune_shape, s.spread) = (6, 0.12, 1.6, 0.3);
         (s.uni_mix, s.uni_taper, s.osc2_level) = (0.6, 1.0, 0.3);
         (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.035, 0.25, 0.85, 0.08);
+        (s.noise, s.noise_decay, s.noise_floor) = (0.1, 0.03, 0.5);
         let f = &mut s.filter;
         (f.mode, f.cutoff, f.env) = (FilterMode::Lp24, 2500.0, 1.8);
         (f.attack, f.decay, f.sustain) = (0.03, 0.25, 0.4);
@@ -520,6 +544,7 @@ fn euro_brass_core() -> Instrument {
 fn euro_fm_core() -> Instrument {
     layer_inst(Preset::EuroPiano, |s| {
         (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.14, 0.1, 0.06);
+        (s.noise, s.noise_decay, s.noise_floor) = (0.1, 0.03, 0.5);
         let f = &mut s.filter;
         (f.mode, f.cutoff, f.env, f.decay) = (FilterMode::Lp24, 5000.0, 2.5, 0.08);
     })
@@ -530,6 +555,7 @@ fn euro_solo_core() -> Instrument {
     layer_inst(Preset::SynthLead, |s| {
         (s.unison, s.detune, s.spread) = (4, 0.1, 0.3);
         (s.glide, s.attack, s.release) = (0.06, 0.01, 0.12);
+        (s.noise, s.noise_decay, s.noise_floor) = (0.3, 0.03, 0.5);
         (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 3500.0);
         super::vibrato(s, 5.0, 0.25, 0.2);
     })
@@ -553,23 +579,16 @@ fn euro_stab_core() -> Instrument {
         (s.filter.mode, s.filter.env) = (FilterMode::Lp24, 1.5);
     })
 }
-/// サビの芯の系統ごとの `euro_sabi_vs_riff` の対象外 (`sig` の頭, 倍音の密度がリフ以上, 立ち上がりがリフ + 0.3 ms 以内)。
-/// 頭 − 胴はどの系統も対象。理由は docs/genres/eurobeat.md 6.6
-/// - FM のプラック・明るいシンセブラス・ソロのレガート: 全音符の持続が厚いリードのリフより薄いのが系統の作り (減衰させる /
-///   saw × 6 を 35 ms でふくらませる / saw × 4 のモノ)。リフとは系統の違いで分かれる
+/// サビの芯の系統のうち、`euro_sabi_vs_riff` の立ち上がり (リフ + 0.3 ms 以内) の対象外 (`sig` の頭)。厚み (音の埋まり)・
+/// 頭 − 胴はどの系統も対象 (2026-12-18 から。docs/genres/eurobeat.md 6.6・8 章)
 /// - 5 度のスタブ: 持続 0.2 で前の音の残りが小さく、1 ms 刻みの立ち上がりが芯だけで 1.0〜1.4 ms (リフは前の音の残りで 0.8〜0.9)
-pub const EURO_SABI_EXEMPT: &[(&str, bool, bool)] = &[
-    ("EuroPiano", true, false),
-    ("EuroBrass", true, false),
-    ("SynthLead", true, false),
-    ("EuroHyperSaw uni5 osc2 Saw+7", false, true),
-];
+pub const EURO_SABI_EXEMPT: &[&str] = &["EuroHyperSaw uni5 osc2 Saw+7"];
 
 static EURO_CORES: [Core; 5] = [
     Core {
         inst: euro_brass_core,
         vol: 0.166,
-        attack_db: 14.0,
+        attack_db: 16.0,
     },
     Core {
         inst: euro_fm_core,
@@ -624,7 +643,10 @@ pub static HOUSE: Table = Table {
 
 pub static EURO: Table = Table {
     cores: &EURO_CORES,
-    bodies: &[&[&EURO_WIDE, &EURO_AIR], &[&EURO_WIDE, &EURO_AIR, &EURO_UP]],
+    bodies: &[
+        &[&EURO_WIDE, &EURO_AIR, &EURO_LOW],
+        &[&EURO_WIDE, &EURO_AIR, &EURO_LOW, &EURO_UP],
+    ],
     attacks: &[Some(&EURO_PLUCK), Some(&EURO_CLICK)],
     base: 0.36,
     bad: euro_bad,

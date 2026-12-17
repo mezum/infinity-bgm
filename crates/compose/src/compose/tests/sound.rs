@@ -2190,6 +2190,11 @@ pub(super) fn track_riff(s: &Score, names: &[&str], kick: bool) -> Option<Vec<f3
 
 /// 曲のトラック (音源・チェーン・音量。サイドチェインは外す。複数なら重ねて) で `LEAD_PHRASE` をソロ描画した厚みの指標
 pub(super) fn track_feats(s: &Score, names: &[&str]) -> Option<LeadFeats> {
+    Some(lead_feats(&track_pcm(s, names)?))
+}
+
+/// `track_feats` の描画 (`LEAD_PHRASE` のソロの PCM)
+pub(super) fn track_pcm(s: &Score, names: &[&str]) -> Option<Vec<f32>> {
     let mut x = one_score("{type: synth}", LEAD_PHRASE, 3);
     x.tracks.clear();
     // オクターブは最初のトラックとの配置のオクターブの差 (層の 1 オクターブ上など。下支え・ハモリの配置は見ない)
@@ -2221,7 +2226,7 @@ pub(super) fn track_feats(s: &Score, names: &[&str]) -> Option<LeadFeats> {
         }];
         x.tracks.push(t);
     }
-    Some(lead_feats(&crate::render(&x).unwrap().pcm))
+    Some(crate::render(&x).unwrap().pcm)
 }
 
 /// 曲中のトラック (複数なら合計) の寄与を、名前が `label` のセクション (`sec_label`) で合計する:
@@ -2266,9 +2271,11 @@ pub(super) fn track_in_secs(
 }
 
 /// ユーロビートのリフとサビの主旋律 (docs/sound_design.md「ユーロビートのサビの主旋律」): リフ (synth riff・アウトロ) は
-/// `riff` トラック、サビは `lead` (+ 主旋律の層 `lead_*`) で、音源が違う。lead はリフの区間にノートが無い。サビの層は
-/// `LEAD_PHRASE` の倍音の密度がリフ以上 (厚い)、芯とアタックの層の合計の 16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりが
-/// リフ + 0.3 ms 以内。芯の系統ごとの対象外は `EURO_SABI_EXEMPT` で宣言する (docs/genres/eurobeat.md 6.6)。
+/// `riff` トラック、サビは `lead` (+ 主旋律の層 `lead_*`) で、音源が違う。lead はリフの区間にノートが無い。
+/// 厚み (docs/genres/eurobeat.md 8 章): `LEAD_PHRASE` をディレイ・リバーブ無しで描いた音の埋まり (`fill_db`) が、サビの層の合計・
+/// A メロの歌メロ (`vox`)・B メロの歌メロと二重 (`vox` + `vox_dbl`) のどれもリフ以上 (芯の系統によらず)。B メロだけに二重がある。
+/// サビの芯とアタックの層の合計の 16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内 (立ち上がりの対象外の
+/// 系統は `EURO_SABI_EXEMPT`。docs/genres/eurobeat.md 6.6)。
 /// リフ (曲の riff。チェーン・サイドチェイン込み) 自体も、16 分のリフで頭 25 ms が 25〜80 ms より 3.5 dB 以上大きく (最初の修正前
 /// 1.0〜1.8 dB、`punch` の D 80 ms・S 0.45 で音源ごとの平均 3.2〜3.7、D 50 ms・S 0.35・リリース 40 ms で 4.3〜5.2)、
 /// 立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。短い音でも音量が保たれる)。
@@ -2326,8 +2333,10 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
             "seed {seed}: リフの区間のノートが riff に移っていない"
         ));
     }
-    let fs = track_feats(&s, &lead_stack(&s)).unwrap();
-    let fr = track_feats(&s, &["riff"]).unwrap();
+    // 厚み: 音の埋まり (`fill_db`。ディレイ・リバーブを外す。前の音の残響を数えない)
+    let dry = euro_dry(&s);
+    let fs = fill_db(&track_pcm(&dry, &lead_stack(&s)).unwrap());
+    let fr = fill_db(&track_pcm(&dry, &["riff"]).unwrap());
     // 頭は芯とアタックの層 (`lead_pluck` / `lead_click`) の合計で測る (立ち上がりの遅い芯はアタックの層で頭を作る)
     let head: Vec<&str> = lead_stack(&s)
         .into_iter()
@@ -2337,25 +2346,37 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
     let ar = attack_of(&track_riff(&s, &["riff"], true).unwrap());
     use crate::compose::internals::sound::lead_layers::{EURO_SABI_EXEMPT, sig};
     let core = sig(&s.tracks.iter().find(|t| t.name == "lead").unwrap().inst);
-    let (thin, soft) = EURO_SABI_EXEMPT
-        .iter()
-        .find(|x| core.starts_with(x.0))
-        .map_or((false, false), |x| (x.1, x.2));
+    let soft = EURO_SABI_EXEMPT.iter().any(|x| core.starts_with(x));
     println!(
-        "seed {seed} {core:?} {:?} {:?}: 密度 {:.0} / {:.0}、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
+        "seed {seed} {core:?} {:?} {:?}: 埋まり {:.1} / {:.1} dB、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
         synth_name(&s, "riff"),
         lead_stack(&s),
-        fs.density,
-        fr.density,
+        fs,
+        fr,
         a.head_db,
         ar.head_db,
         a.rise_ms,
         ar.rise_ms
     );
-    if (fs.density < fr.density && !thin)
-        || a.head_db < 3.5
-        || (a.rise_ms > ar.rise_ms + 0.3 && !soft)
-    {
+    let bmelo: BTreeSet<u32> = s
+        .sections
+        .iter()
+        .filter(|x| sec_label(&x.name) == "B melo")
+        .flat_map(|x| x.at..x.at + x.bars)
+        .collect();
+    let dbl = note_bars(&s, "vox_dbl");
+    if dbl.is_empty() || !dbl.is_subset(&bmelo) {
+        bad.push(format!("seed {seed}: vox_dbl が B メロだけに無い"));
+    }
+    let fa = fill_db(&track_pcm(&dry, &["vox"]).unwrap());
+    let fb = fill_db(&track_pcm(&dry, &["vox", "vox_dbl"]).unwrap());
+    println!("seed {seed}: 埋まり A メロ {fa:.1} / B メロ {fb:.1} dB");
+    if fa < fr || fb < fr {
+        bad.push(format!(
+            "seed {seed}: 埋まり A メロ {fa:.1} / B メロ {fb:.1} / リフ {fr:.1} dB"
+        ));
+    }
+    if fs < fr || a.head_db < 3.5 || (a.rise_ms > ar.rise_ms + 0.3 && !soft) {
         bad.push(format!(
             "seed {seed}: サビ {fs:?} {a:?} / リフ {fr:?} {ar:?}"
         ));
@@ -2368,6 +2389,48 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
         ));
     }
     bad
+}
+
+/// 音の埋まり具合 (厚みの指標): `LEAD_PHRASE` の全音符 (2 小節目) の頭から 0.2 秒後から 4 窓 (8192 サンプルずつ) の、
+/// 200 Hz〜5 kHz のパワースペクトルの平坦さ (幾何平均 / 算術平均、dB) の平均。倍音の間が埋まるほど 0 に近い
+/// (ユニゾンのデチューン・オクターブの重ね・広がりの層で上がる。1 本の波形は倍音の間が空いて低い)
+pub(super) fn fill_db(pcm: &[f32]) -> f64 {
+    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+    let n = 8192;
+    let at = (4.0 * 60.0 / 145.0 * 48000.0 + 0.2 * 48000.0) as usize;
+    let df = 48000.0 / n as f64;
+    let tau = std::f64::consts::TAU;
+    let mut sum = 0.0;
+    for w in 0..4 {
+        let seg = &mono[at + w * n..at + (w + 1) * n];
+        let p: Vec<f64> = ((200.0 / df) as usize..(5000.0 / df) as usize)
+            .map(|k| {
+                let om = tau * k as f64 / n as f64;
+                let (mut re, mut im) = (0f64, 0f64);
+                for (i, &x) in seg.iter().enumerate() {
+                    let h = 0.5 - 0.5 * (tau * i as f64 / n as f64).cos();
+                    let (sn, c) = (om * i as f64).sin_cos();
+                    re += x as f64 * h * c;
+                    im -= x as f64 * h * sn;
+                }
+                (re * re + im * im).max(1e-30)
+            })
+            .collect();
+        let gm = p.iter().map(|v| v.ln()).sum::<f64>() / p.len() as f64;
+        let am = p.iter().sum::<f64>() / p.len() as f64;
+        sum += 10.0 * (gm.exp() / am).log10();
+    }
+    sum / 4.0
+}
+
+/// 曲のトラックからディレイ・リバーブを外す (音源と歪み・EQ だけの厚みを測る。前の音の残響が倍音の密度に混ざらない)
+pub(super) fn euro_dry(s: &Score) -> Score {
+    use crate::fx::FxSpec;
+    let mut x = s.clone();
+    for t in &mut x.tracks {
+        t.fx.retain(|f| !matches!(f, FxSpec::Delay(_) | FxSpec::Reverb(_)));
+    }
+    x
 }
 
 /// 主旋律の一時的な音色替え (docs/sound_design.md「主旋律の一時的な音色替え」): ハウス・ディープハウス・チップチューン
