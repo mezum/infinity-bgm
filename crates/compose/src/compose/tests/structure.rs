@@ -416,17 +416,14 @@ fn climax_alignment() {
             let c = climax(&s);
             ratio += c.block_ratio();
             hi += c.last_highest as usize;
-            // 雛形の 32 小節の山 (同じ呼び名の 16 + 16 のドロップ) は 1 つの山として比べる: 最後の行の厚みの平均が、それより前の
-            // どのドロップ以上 (行の前半と後半の差は山の中の起伏。docs/form_per_genre.md 13 章)
+            // 雛形の 32 小節の山 (同じ呼び名の 16 + 16 のドロップ) は 1 つの山としても比べる: 最後のドロップが最も厚いか、最後の行の
+            // 厚みの平均が、それより前のどのドロップ以上 (行の前半と後半の差は山の中の起伏。docs/form_per_genre.md 13 章)
             let row = last_drop_row(&s);
             let (last, before): (Vec<&(i32, usize, f64, f64)>, Vec<_>) =
                 c.drops.iter().partition(|d| d.1 >= row as usize);
-            thick += if last.len() > 1 {
-                let m = last.iter().map(|d| d.2).sum::<f64>() / last.len() as f64;
-                before.iter().all(|d| m >= d.2)
-            } else {
-                c.last_thickest
-            } as usize;
+            let m = last.iter().map(|d| d.2).sum::<f64>() / last.len().max(1) as f64;
+            thick +=
+                (c.last_thickest || last.len() > 1 && before.iter().all(|d| m >= d.2)) as usize;
         }
         assert!(skip * 2 <= seeds.len(), "{g:?}: 外した曲 {skip}");
         let n = seeds.len() - skip;

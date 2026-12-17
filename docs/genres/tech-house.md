@@ -294,6 +294,6 @@ docs/new_genres.md N10 の [N2] (Native Instruments の tech house の作例)・
   → 24 小節以上だけ (deep-house も表の 32 小節のグルーヴ B を持つ)。
 - `tech_house_shape` の deep-house との比べ: ドロップとヴァース → ドロップだけ (`groove_in`)。型 1 にヴァースが無くなり、和音の少ないヴァースが
   平均から減った分を数えていた (ドロップとヴァースで 1.89 / 2.60、基準 0.7 倍)。
-- 共通の検査 (docs/form_per_genre.md 13 章の表): `climax_alignment` (最後の 32 小節の行の厚みを行の平均で比べる。後半の 16 小節が前半をわずかに下回る曲が 5/20 (12.31 / 12.44 など))、
+- 共通の検査 (docs/form_per_genre.md 13 章の表): `climax_alignment` (最後の 32 小節の行の厚みを行の平均でも比べる。後半の 16 小節が前半をわずかに下回る曲が 5/20 (12.31 / 12.44 など))、
   `forms_variety_and_length` (下限を宣言からの期待値の 3/4 に。14 種、下限 10)。`master_highs` の 4〜22 kHz の下限を仮に -17.0 dB
   (型 2 の seed 3 で -16.4 dB。キック・ベース・ハットだけの抜きが続く。質問)。
