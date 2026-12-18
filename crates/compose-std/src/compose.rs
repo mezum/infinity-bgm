@@ -1419,7 +1419,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     // 上げる転調は明るく聞こえるので、明るさの設定でダンス系の転調の確率を変える (とても暗いでは上げない)
     let up = |p: f64| lean.map_or(p, |l| (p * (1.0 + 0.5 * l)).clamp(0.0, 0.6));
 
-    // 上げる転調 (`HarmonyDef::lift`): チップチューンは最後の主題 A で必ず上げる。他 (ユーロビートを含む) は時々 (docs 1.3 / 2.3 / 3.3)
+    // 上げる転調 (`HarmonyDef::lift`): チップチューンは最後の主題 A で時々上げる。他 (ユーロビートを含む) は時々 (docs 1.3 / 2.3 / 3.3)
     let drops = secs.iter().filter(|s| s.part == Drop).count();
     let peak = if genre.family == Family::Chip {
         ThemeA
@@ -1433,6 +1433,11 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     let target = match genre.harmony.lift {
         _ if tpl_lift.is_some() => tpl_lift,
         harmony::Lift::Last => secs.iter().rposition(|s| s.part == peak),
+        // チップの系統は主題 A が山 (ドロップが無い)。共有の系列の回数を変えないよう専用の系列で引く
+        harmony::Lift::Chance(p) if genre.family == Family::Chip => Rng::new(seed, "chip-lift")
+            .chance(up(p))
+            .then(|| secs.iter().rposition(|s| s.part == peak))
+            .flatten(),
         harmony::Lift::Chance(p) if drops > 1 && rng.chance(up(p)) => {
             secs.iter().rposition(|s| s.part == peak)
         }

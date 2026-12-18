@@ -507,6 +507,13 @@ fn modulation_kinds_and_rates() {
         let rate = r[2] as f64 / r[0] as f64;
         assert!((0.05..=0.4).contains(&rate), "{g}: 一時転調 {rate:.2}");
     }
+    // チップチューンの上げる転調は一部の曲だけ (`Lift::Chance(0.3)`。以前は全曲。docs/genres/chiptune.md 13 章)
+    let r = rates["Chiptune"];
+    let rate = r[1] as f64 / r[0] as f64;
+    assert!(
+        (0.2..=0.4).contains(&rate),
+        "Chiptune: 上げる転調 {rate:.2}"
+    );
     assert!(
         offs.len() >= 3 && offs.iter().any(|&x| x < 0) && offs.iter().any(|&x| x > 0),
         "{offs:?}"
