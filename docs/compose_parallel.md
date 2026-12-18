@@ -583,7 +583,7 @@ cargo test --release -p ibgm-compose tests::genre::<ジャンルのファイル�
 
 - 絞ったときの扱い: ジャンルを合わせた数・割合の判定 (「全体で 4 割以上」など) は飛ばす。ジャンルどうしを比べる検査は、
   `bass_pattern_distribution` は絞ったジャンルどうしだけ、`melody_parts_per_genre` は絞ったジャンルと基準のジャンル (uplifting・
-  big room・eurobeat) だけで比べる。決まったジャンルを見る判定 (`sound_chains` の 4 ジャンル・`step_lfo_usage` の 6 ジャンル) は
+  big room・vox の基準のダンス系の全ジャンル) だけで比べる。決まったジャンルを見る判定 (`sound_chains` の 4 ジャンル・`step_lfo_usage` の 6 ジャンル) は
   対象の外なら飛ばす。ダイジェスト `score_digest`・曲名 `title_variety`・`bar_head_contour`・連続再生の検査などは絞らずに全部流す
   (ほかのジャンルへの波及を見るため)
 - 隣のジャンルと比べる `*_source` (`tests/genre/<名前>.rs`) は、比べる相手に自分のジャンルが入っていることがある

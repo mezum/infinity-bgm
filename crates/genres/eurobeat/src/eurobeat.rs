@@ -283,7 +283,7 @@ pub const DEF: GenreDef = GenreDef {
         tracks: None,
         rework: None,
         arranged: Some(b_arp),
-        mixed: None,
+        mixed: Some(mixed),
         finish: Some(finish),
         verse: None,
         drop: None,
@@ -552,6 +552,109 @@ fn vox_double(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ブラス (`chords`) のサビの音量の倍率。和音の刻みが小さく、ブラスの厚い和音が聞こえなかった (docs/genres/eurobeat.md 9 章)
+const BRASS_SABI_GAIN: f32 = 1.19;
+/// サビの間だけのブラスの EQ: 中域のベル (Hz, dB, Q) と、元の 1.5 kHz の持ち上げ (+2 dB) の替わりの値 (dB)。主旋律
+/// (サビの中央は A5〜B5、基音 0.9〜1 kHz) より下の 500 Hz〜1 kHz (金管の張り) を前へ出し、主旋律の基音と重なる 1.5 kHz は持ち上げない
+const BRASS_SABI_EQ: (f32, f32, f32, f32) = (700.0, 3.0, 0.7, 0.0);
+/// サビの主旋律の芯 (`lead`) の音量の倍率 (+1.5 dB)。ブラスを上げた分、主旋律が伴奏に埋もれないように (`lead_stands_out`)
+const LEAD_SABI_GAIN: f32 = 1.19;
+/// A メロのブラスの刻みの音量 (−6 dB)。A → B メロ → サビと段々厚くする
+const BRASS_A_GAIN: f32 = 0.5;
+/// サビの間だけの pad のハイパス (Hz。ほかの区間は元の 180 Hz)
+const PAD_SABI_HP: f32 = 300.0;
+
+/// サビ (続くサビはまとめて) の間だけ `param` を `on` にし、サビの後は `off` に戻す
+fn sabi_hold(b: &mut Builder, p: &Plan, track: &str, param: &str, on: f32, off: f32) {
+    use crate::compose::Part::Drop;
+    for s in p.secs.iter().filter(|s| s.part == Drop) {
+        b.hold(track, param, s.at, on);
+        if !p.secs.iter().any(|x| x.part == Drop && x.at == s.end()) {
+            b.hold(track, param, s.end(), off);
+        }
+    }
+}
+
+/// 最初の EQ
+fn first_eq<'a>(b: &'a mut Builder, track: &str) -> Option<&'a mut crate::fx::Eq> {
+    let t = b.tracks.iter_mut().find(|t| t.name == track)?;
+    t.fx.iter_mut().find_map(|f| match f {
+        FxSpec::Eq(e) => Some(e),
+        _ => None,
+    })
+}
+
+/// ブラスの厚みの区間ごとの配分 (docs/genres/eurobeat.md 9 章):
+/// - A メロにも `chords` (EuroBrass) を 8 分裏の短い刻みで小さく置く (和音の楽器が無かった)
+/// - サビの間だけブラスの中域を前へ (`BRASS_SABI_EQ`)。区間ごとの音量は `brass_mix`
+/// - サビの間だけ pad のハイパスを 180 → 300 Hz (`PAD_SABI_HP`) にして、200〜500 Hz (胴・ベース・オケヒの低域と重なる) をブラスに空ける
+fn euro_brass(b: &mut Builder, p: &Plan) {
+    use crate::compose::Part::AMelo;
+    let (freq, gain, q, mid2) = BRASS_SABI_EQ;
+    let Some(e) = first_eq(b, "chords") else {
+        return;
+    };
+    // ベルの周波数と幅だけ置く (持ち上げはサビの間のオートメーション)
+    (e.mid_freq, e.mid_q) = (freq, q);
+    let off = (e.mid, e.mid2);
+    sabi_hold(b, p, "chords", "fx.eq.mid", gain, off.0);
+    sabi_hold(b, p, "chords", "fx.eq.mid2", mid2, off.1);
+    if let Some(hp) = first_eq(b, "pad").map(|e| e.hp) {
+        sabi_hold(b, p, "pad", "fx.eq.hp", PAD_SABI_HP, hp);
+    }
+    b.notes(
+        "brass_a",
+        ".:8 [1 3 5]:16@80 .:16 .:8 [1 3 5]:16@80 .:16 .:8 [1 3 5]:16@80 .:16 .:8 [1 3 5]:16@80 .:16",
+    );
+    for s in p.secs.iter().filter(|s| s.part == AMelo) {
+        b.put("chords", "brass_a", s.at, s.bars);
+    }
+}
+
+/// 区間ごとの音量 (`Hooks::mixed`。伴奏を主旋律の下へ下げる `sound::balance` の後): ブラスはサビで `BRASS_SABI_GAIN`、
+/// A メロで `BRASS_A_GAIN` 倍、サビの主旋律の芯は `LEAD_SABI_GAIN` 倍 (docs/genres/eurobeat.md 9 章)
+fn mixed(b: &mut Builder, p: &Plan) {
+    use crate::compose::Part::{AMelo, Drop};
+    section_gain(b, p, "chords", |x| match x {
+        AMelo => BRASS_A_GAIN,
+        Drop => BRASS_SABI_GAIN,
+        _ => 1.0,
+    });
+    section_gain(
+        b,
+        p,
+        "lead",
+        |x| if x == Drop { LEAD_SABI_GAIN } else { 1.0 },
+    );
+}
+
+/// `track` の音量を区間ごとに `gain` 倍する (その区間の頭で効いている音量に掛けて、区間の頭に置く)
+fn section_gain(b: &mut Builder, p: &Plan, track: &str, gain: impl Fn(Part) -> f32) {
+    let Some(t) = b.tracks.iter().find(|t| t.name == track) else {
+        return;
+    };
+    let holds: Vec<(u32, f32)> = t
+        .clips
+        .iter()
+        .filter(|pl| pl.param.as_deref() == Some("volume"))
+        .filter_map(|pl| Some((pl.at.bar, b.clips[&pl.clip].env.as_ref()?.0.first()?.1)))
+        .collect();
+    let base = t.volume;
+    for s in &p.secs {
+        let v = holds
+            .iter()
+            .filter(|h| h.0 <= s.at)
+            .max_by_key(|h| h.0)
+            .map_or(base, |h| h.1);
+        b.hold(
+            track,
+            "volume",
+            s.at,
+            (v * gain(s.part) * 1e4).round() / 1e4,
+        );
+    }
+}
+
 /// 楽器系の音源 (`Hooks::instruments`)
 fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     use crate::compose::Part::*;
@@ -559,6 +662,7 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     euro_split_riff(b, p);
     euro_bass(b, p);
     vox_double(b, p);
+    euro_brass(b, p);
     // ギターのバッキング: A / B メロはパームミュートの 8 分刻み、サビはブラスと同じリズムのパワーコード
     if roll(0.55) {
         b.notes(

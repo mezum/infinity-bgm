@@ -1202,7 +1202,7 @@ fn euro_attack_report() {
 /// ジャンル × セクションの種類ごとに、主役 − 伴奏 (K 特性)、主役 − ドラム + ベース、帯域ごとの主役 − それ以外、
 /// 1k–5k で主役が負ける 50 ms の割合、主役の Side / Mid、キックの瞬間のマスターのゲインの落ち、主役に近いトラックの差。
 /// リードのサイドチェインの落ちとディレイ・リバーブの量 (wet) はリードだけを描画し直して比べる。
-/// `BAL_SEEDS` (既定 10)・`BAL_GENRE` (例 house)・`BAL_TRACKS=1` (ドラムも含めトラックごとの差を全部出す)。
+/// `BAL_SEEDS` (既定 10)・`BAL_GENRE` (例 house)・`BAL_TRACKS=1` (ドラムも含めトラックごとの差を全部出す)・`BAL_ROWS=1` (曲・セクションごとの主役 − 伴奏)。
 /// `cargo test --release -- --ignored balance_report --nocapture`
 #[test]
 #[ignore]
@@ -1214,6 +1214,7 @@ fn balance_report() {
         .unwrap_or(10);
     let only = std::env::var("BAL_GENRE").ok();
     let all = std::env::var("BAL_TRACKS").is_ok();
+    let rows_too = std::env::var("BAL_ROWS").is_ok();
     let genres: Vec<Genre> = GENRES
         .into_iter()
         .filter(|g| {
@@ -1230,6 +1231,7 @@ fn balance_report() {
         let mut x = s.clone();
         x.tracks
             .retain(|t| matches!(t.name.as_str(), "lead" | "kick" | "kick_sc"));
+        x.prune_buses();
         for t in &mut x.tracks {
             if t.name == "lead" {
                 t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
@@ -1296,6 +1298,16 @@ fn balance_report() {
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
+    if rows_too {
+        for r in &rows {
+            for b in &r.2 {
+                println!(
+                    "{:?} {} {} ({}): 主役−伴奏 {:.1} dB",
+                    r.0, r.1, b.label, b.main, b.d_acc
+                );
+            }
+        }
+    }
     let avg = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
     let min = |v: &[f64]| v.iter().cloned().fold(f64::INFINITY, f64::min);
     println!(
