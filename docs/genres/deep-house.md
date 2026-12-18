@@ -289,7 +289,7 @@ tech-house・detroit-techno などと同じ手順で、制作の解説を調べ 
 
 ### 14.2 直した内容と聴こえ方
 
-- 4 小節のスネアロールを外した (`GenreDef::groove_roll: false`。docs/form_per_genre.md 17 章)。ベース・イン → エレメント・インは
+- 4 小節のスネアロールを外した (`GenreDef::groove_roll: false`。docs/form_per_genre.md 18 章)。ベース・イン → エレメント・インは
   最後の 1 小節のフィル (と今までどおりの変わり目の FX) で繋ぐ。
 - `intro_backbeat: false`: フィルタを開く入りのセットアップの後半にクラップを置かない (イントロのクラップは元から `plays` で抜けていたので、
   変わるのはセットアップだけ)。クラップはベース・インから鳴り始める (表のとおり)。

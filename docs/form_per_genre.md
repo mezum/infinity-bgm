@@ -806,3 +806,19 @@ deep-house・tech-house・french-house・nu-disco・acid-house の「最後で�
 
 検査: `song_build_roll` (作曲だけ。宣言の行のフェードイン・ロール・セクション名を数える)。描画の `break_build_kick_fade` は
 `Trick::Build` の行があるジャンルも見る。
+
+## 18. グルーヴ型の 4 小節のスネアロールをジャンルで外す (2026-12-19、GitHub の issue #1〜#4)
+
+15.3 の「ヴァース → ドロップ (とブレイク → ドロップ) の最後 4 小節の短いスネアロール (グルーヴ型の以前の仕組み) は残る」を、ジャンルの宣言で
+外せるようにした。
+
+- 下地 (出力不変。全ジャンルのダイジェストが一致): `GenreDef::groove_roll` (既定 true = 今まで通り)。false のジャンルは、漸進型・グルーヴ型の
+  ビルドを通らない山の前 (ヴァース / ブレイク → ドロップ、8 小節以上) の最後 4 小節のロール (4 分 → 32 分、音量と HPF のランプ) を置かず、
+  最後の 1 小節のフィルだけ (ヴァースは今の `fills`、ブレイクには 1 小節のフィルを置く)。乱数は引かない (`fills` の最後の小節は乱数を引かない)。
+- 値: acid-house・deep-house・french-house・nu-disco を false (4 ジャンルとも表にスネアロールの溜めが無い)。
+- 検査 `groove_roll_into_drop` (structure.rs、漸進型・グルーヴ型の各ジャンル 20 曲): false のジャンルはどのドロップの前にもスネアのロールが
+  0 件、ほかは「ヴァース / ブレイク → ドロップ (8 小節以上、行の `plays` がクラップの役を抜かない)」の境界の全部に入る
+  (直す前の数: acid-house 40 / 40・deep-house 20 / 20・french-house 20 / 20・nu-disco 40 / 40。直した後も peak-time・psytrance 20 / 20、
+  detroit-techno 32 / 32 は入る)。
+- 同じ issue の残りの点 (acid-house のブレイクの編成、deep-house のセットアップのクラップ、nu-disco のギターの役) は各ジャンルの文書。
+  `form::Role::of` に `gtr`・`gtr2` (和音の役) を足した (nu-disco.md 14 章)。

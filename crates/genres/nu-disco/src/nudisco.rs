@@ -274,7 +274,9 @@ pub const DEF: GenreDef = GenreDef {
             hat_tone: 0.7,
             hat_vol: 0.22,
             hat_lp: 0.0,
-            ohat_vol: 0.21,
+            // 0.21 → 0.23: 4 小節のスネアロール (HPF を開いていく高域) とドラム & ベース・ブレイクのギターを外して `master_highs` の
+            // 4〜22 kHz が seed 2 で基準 −15.9 dB をわずかに下回ったので、裏拍のオープンハットで戻す (issue #4。マスターでは持ち上げない)
+            ohat_vol: 0.23,
             notch: false,
         },
         // ニューディスコ: 軽め (54.7 / 56.3 %)。16 分のハット・パーカッション・ギターのカッティング (ベースとキックは
@@ -346,6 +348,9 @@ pub const DEF: GenreDef = GenreDef {
     peak_tension: 1.0,
     // 構成は表の雛形 (構成の回答 1 回目「5. Nu-Disco」と 2 回目の型 2。docs/genres/nu-disco.md 13 章)。ドロップ前の無音は使わない
     form_templates: FORMS,
+    // ヴァース (型 2 のドラム & ベース・ブレイクも) → コーラスの 4 小節のスネアロールを置かない (ディスコ由来の 1 小節のフィル・
+    // ドロップ頭のクラッシュ・ストリングスの駆け上がりで繋ぐ。issue #4)
+    groove_roll: false,
     // セットアップの後半に薄いパッド (型 2 のグルーヴ・イントロの「薄いパッド」。ユーザーの決定 1)
     setup: crate::compose::ending::SetupDef {
         pad: true,
@@ -893,7 +898,7 @@ use crate::compose::form::{FormSec, FormTemplate, Role::*};
 
 const S: FormSec = FormSec::DEFAULT;
 
-/// リード・和音を引いた、ドラムとベース (ドラム & ベース・ブレイク)
+/// リード・和音を引いた、ドラムとベース (ドラム & ベース・ブレイク)。ギターのカッティング (`gtr`) も和音の役で抜ける (`Role::of`)
 const DRUMS_BASS: &[crate::compose::form::Role] = &[Kick, Bass, Hat, Clap, Fx];
 
 /// アウトロ: リードを引く。和音 (パッド・鍵盤) は共通のアウトロの閉じていくフィルタで引いていく (全部抜くと曲の左右の広がりが
