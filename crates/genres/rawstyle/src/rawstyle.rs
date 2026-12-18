@@ -40,8 +40,13 @@ pub const DEF: GenreDef = GenreDef {
     // ハードスタイルは約 150、NI の作例は 150〜160 (docs/new_genres.md N3.7)。euphoric (147〜153)・eurobeat・chiptune と重なる
     bpm: (150.0, 158.0),
     family: Family::Dance,
-    // 暗い短調とフリギアだけ (peaktime と同じ暗いジャンルの例外。LIMITS)
-    scales: &[(Scale::Minor, 0.6), (Scale::Phrygian, 0.4)],
+    // 暗い短調系だけ (peaktime と同じ暗いジャンルの例外。LIMITS)。おまかせの明るさが「とても暗い」の端に固まらないよう、
+    // ドリア (明るさの設定の「暗い」の段) を少し混ぜる (docs/genres/rawstyle.md 16 章)
+    scales: &[
+        (Scale::Minor, 0.5),
+        (Scale::Phrygian, 0.3),
+        (Scale::Dorian, 0.2),
+    ],
     // 明るさの設定: とても明るいで長調だけだと「明るい」と分かれないのでリディアも残す (acid-techno と同じ)
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
     master_volume: 0.98,
@@ -153,7 +158,8 @@ pub const DEF: GenreDef = GenreDef {
         sus_seven: false,
     },
     progs: ProgDef {
-        // 和音の停滞 (i–VI・i–VII、各和音 1〜2 小節)
+        // 和音の停滞 (i–VI・i–VII、各和音 1〜2 小節)。後ろの 5 組は調べた定番 (docs/genres/rawstyle.md 16 章): 和声的短音階の
+        // 長三和音の V (i–bVII–bVI–V の下降・i–bVI–iv–V)、bVI → V の半音の下降、根音に居座るペダル、iv–i の往復
         minor: &[
             ("1 | 1 | 6 | 6", "1 | 1 | 7 | 7"),
             ("1 | 6 | 1 | 6", "1 | 6 | 7 | 7"),
@@ -161,16 +167,24 @@ pub const DEF: GenreDef = GenreDef {
             ("1 | 7 | 6 | 7", "1 | 7 | 6 | 6"),
             ("6 | 6 | 1 | 1", "6 | 6 | 7 | 7"),
             ("1 | 1 | 1 | 1", "6 | 6 | 7 | 7"),
+            ("1 | 7 | 6 | 5(maj)", "1 | 7 | 6 5(maj) | 1"),
+            ("1 | 6 | 4 | 5(maj)", "1 | 6 | 4 5(maj) | 1"),
+            ("6 | 6 | 5(maj) | 5(maj)", "6 | 6 | 5(maj) | 1"),
+            ("1 | 1 | 1 | 1", "1 | 1 | 6 | 5(maj)"),
+            ("1 | 4 | 1 | 4", "1 | 4 | 6 | 1"),
         ],
         major: &[
             ("1 | 1 | 4 | 4", "6 | 6 | 5 | 5"),
             ("6 | 6 | 4 | 4", "1 | 1 | 5 | 5"),
         ],
-        // フリギア: 1 → ♭2 の往復 (不穏)
+        // フリギア: 1 → ♭2 の往復 (不穏)。後ろの 3 組は ♭2 へ別の和音 (iv・bIII・bVII–bVI) から入る型 (16 章)
         phrygian: Some(&[
             ("1 | 1 | 2 | 2", "1 | 1 | 7 | 7"),
             ("1 | 2 | 1 | 2", "1 | 2 | 7 | 1"),
             ("1 | 1 | 2 | 1", "6 | 6 | 2 | 2"),
+            ("1 | 4 | 2 | 2", "1 | 4 | 2 | 1"),
+            ("1 | 3 | 2 | 2", "1 | 3 | 2 | 1"),
+            ("1 | 7 | 6 | 2", "1 | 7 | 6 2 | 1"),
         ]),
         mixolydian: Some(&[
             ("1 | 1 | 7 | 7", "1 | 1 | 4 | 4"),
