@@ -1207,6 +1207,20 @@ mod tests {
         assert!(k.create(&p, 48_000.0, 1).is_err());
     }
 
+    /// 古い版の SDK で作った WASM は、版のエラーで読まない (見本のマニフェストの版の文字だけを書き換えたもので)
+    #[test]
+    fn wasm_rejects_old_sdk() {
+        let (now, old) = (SDK_VERSION.as_bytes(), b"0.2.0");
+        let at: Vec<usize> = (0..GAIN.len() - now.len())
+            .filter(|&i| &GAIN[i..i + now.len()] == now)
+            .collect();
+        assert_eq!(at.len(), 1, "版の文字はちょうど 1 か所");
+        let mut w = GAIN.to_vec();
+        w[at[0]..at[0] + old.len()].copy_from_slice(old);
+        let e = load(&w, Some("example/basic/")).err().unwrap();
+        assert!(e.contains("SDK の版 0.2.0 は使えません"), "{e}");
+    }
+
     #[test]
     fn wasm_rejects_bad_modules() {
         // 名前がフォルダの作者・プラグインと合わない
