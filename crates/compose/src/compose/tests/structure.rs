@@ -1429,11 +1429,14 @@ fn build_keeps_bass() {
                 }
                 let prev = &s.sections[i - 1];
                 let last = prev.at + prev.bars - 1;
-                // 転調の準備の根音 (`mod_bass`。ベースが無い所に足す) はベースが鳴っていたことに数えない
+                // 転調の準備の根音 (`mod_bass`。ベースが無い所に足す) と、ブレイクのピアノのストライドの左手 (`bk_*_low`。伴奏が
+                // 編曲の後にベースのトラックへ置く。happy-hardcore のピアノ・ブレイク) はベースが鳴っていたことに数えない
                 let herald = s.tracks.iter().filter(|t| t.name == "bass").any(|t| {
-                    t.clips
-                        .iter()
-                        .any(|pl| pl.clip == "mod_bass" && pl.at.bar == last)
+                    t.clips.iter().any(|pl| {
+                        (pl.clip == "mod_bass"
+                            || (pl.clip.starts_with("bk_") && pl.clip.ends_with("_low")))
+                            && (pl.at.bar..pl.at.bar + pl.loops).contains(&last)
+                    })
                 });
                 let had = !herald && any(last, last + 1);
                 let has = any(sec.at + sec.bars / 2, sec.at + sec.bars - 1);

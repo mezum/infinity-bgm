@@ -14,7 +14,7 @@
 //! スーパーソーのスタブ `Preset::HardSawStab`、ピアノのリフ [`PIANO_RIFFS`]、キット `DrumKit::Hardcore` (gabber の変種)
 
 use super::{Genre, GenreDef, GenreId, Hooks};
-use crate::compose::form::{FormSec, FormTemplate, Role::*};
+use crate::compose::form::{FormSec, FormTemplate, Role::*, Trick};
 use crate::compose::parts::happy_hardcore::{BASE, breakbeat, rave_accents};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
@@ -78,8 +78,8 @@ const S: FormSec = FormSec::DEFAULT;
 
 /// 構成の雛形 (構成の回答 4 回目「2. Happy Hardcore」の表のとおり。型 1 の約 85 % だけが書かれているので 100 %)。32 小節の
 /// ドロップは 16 + 16。各セクションの中身は以前の実装のまま (ピアノのリフ・ブレイクの鍵盤の主題・スーパーソーのスタブ、最後の
-/// ドロップは頭からアルペジオ)。ビルドは歌もの型の B メロの編曲 (`FormDef::shape`)、ビルド → ドロップの無音は以前の
-/// `FormDef::gap` (0.4) の確率
+/// ドロップは頭からアルペジオ)。ビルドは B メロではなくビルドの編曲 (`Trick::Build`: ピアノのブレイクの後でキックのフェードイン
+/// とスネアロール。`FormDef::shape` は歌もの型のまま)、ビルド → ドロップの無音は以前の `FormDef::gap` (0.4) の確率
 const FORMS: &[FormTemplate] = &[FormTemplate {
     weight: 1.0,
     arc: crate::compose::form::Arc::Two,
@@ -112,6 +112,7 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
             bars: &[(8, 0.8), (4, 0.2)],
             energy: (4, 4),
             gap: 0.4,
+            tricks: &[Trick::Build],
             ..S
         },
         FormSec {
@@ -136,6 +137,7 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
             bars: &[(8, 0.8), (4, 0.2)],
             energy: (4, 4),
             gap: 0.4,
+            tricks: &[Trick::Build],
             ..S
         },
         // 高域のアルペジオの強化は以前の最後のドロップの処理 (頭からアルペジオ)
