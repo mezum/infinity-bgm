@@ -474,7 +474,7 @@ fn keys() -> Instrument {
 }
 
 /// 歌メロ代わり (A メロ・B メロ): saw × 7 を狭く広げ (片側 14 セント) + 1 オクターブ下の saw の胴 (歌の声の太さ) +
-/// 1 オクターブ上の矩形波 (輝き) + 頭の息と薄い持続のノイズ (リフの厚いリードと同じ作り)、ローパス 7 kHz、
+/// 1 オクターブ上の矩形波 (輝き) + 頭の息のノイズ (30 ms で減衰し、持続は頭の 15%。docs/genres/eurobeat.md 8.5)、ローパス 7 kHz、
 /// ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)。16 分の連打と下支えの和音を弾くので、リリースを詰めて声を足す
 /// (docs/melody.md 6.15)。以前の矩形波 1 本はリフより痩せていた (docs/genres/eurobeat.md 8 章)
 fn vox() -> Instrument {
@@ -482,7 +482,7 @@ fn vox() -> Instrument {
         (s.unison, s.detune, s.spread) = (7, 0.14, 0.5);
         (s.sub, s.sub_wave) = (0.45, Wave::Saw);
         (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.15, 12.0);
-        (s.noise, s.noise_decay, s.noise_floor) = (0.15, 0.03, 0.5);
+        (s.noise, s.noise_decay, s.noise_floor) = (0.15, 0.03, 0.15);
         adsr(s, 0.01, 0.2, 0.8, 0.05);
         (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 7000.0);
         vibrato(s, 5.5, 0.2, 0.2);
@@ -496,7 +496,7 @@ fn vox_dbl() -> Instrument {
     synth(Some(Preset::Supersaw), |s| {
         (s.unison, s.detune, s.detune_shape, s.spread) = (7, 0.2, 1.6, 1.0);
         (s.uni_mix, s.uni_taper, s.voices) = (0.7, 1.0, 4);
-        (s.noise, s.noise_decay, s.noise_floor) = (0.15, 0.03, 0.5);
+        (s.noise, s.noise_decay, s.noise_floor) = (0.15, 0.03, 0.15);
         adsr(s, 0.01, 0.2, 0.7, 0.05);
         s.filter.cutoff = 8000.0;
         vibrato(s, 5.5, 0.2, 0.2);

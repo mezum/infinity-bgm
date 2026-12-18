@@ -2649,7 +2649,8 @@ fn melodicdubstep_bass_report() {
 
 /// ユーロビートのメロディの厚み (docs/genres/eurobeat.md 8 章): 区間ごとの主旋律のトラック (リフ `riff`、A メロ `vox`、
 /// B メロ `vox` + B メロだけの層、サビ `lead` + 層) を比べる。(1) `LEAD_PHRASE` のソロ (seed 1〜8): RMS・胴 (200 Hz〜1 kHz)・
-/// 輝き (2〜8 kHz)・倍音の密度・音の埋まり (`fill_db`。ディレイ・リバーブを外して `euro_dry`)・L/R 相関・層の数。(2) 曲の中 (seed 1〜3、`lead2` もリフ・サビに数える): 区間での曲との差 (K)・
+/// 輝き (2〜8 kHz)・倍音の密度・音の埋まり (`fill_db`。ディレイ・リバーブを外して `euro_dry`)・持続の 200–500 / 500–2k の割合 (dB)・
+/// 持続の 6 kHz より上のノイズの割合 (`noise_share`)・L/R 相関・層の数。(2) 曲の中 (seed 1〜3、`lead2` もリフ・サビに数える): 区間での曲との差 (K)・
 /// 帯域 <200 / 200–500 / 500–1k / 1k–5k / >5k・Side − Mid、サビのオケヒの頭 250 ms での主旋律 − オケヒ (200–500 / 全体)。
 /// `cargo test --release -p ibgm-compose --features reports -- --ignored euro_melody_report --nocapture`
 #[test]
@@ -2670,21 +2671,31 @@ fn euro_melody_report() {
             ("sabi", own(lead_stack(s))),
         ]
     };
-    println!("| seed | 区間 | 層 | RMS | 胴 | 輝き | 密度 Hz | 埋まり dB | 相関 |");
-    println!("|---|---|---|---|---|---|---|---|---|");
+    println!(
+        "| seed | 区間 | 層 | RMS | 胴 | 輝き | 密度 Hz | 埋まり dB | 200–500 | 500–2k | ノイズ >6k % | 相関 |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
     for seed in 1..=8 {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         for (label, names) in groups(&s) {
             let n: Vec<&str> = names.iter().map(|x| x.as_str()).collect();
             let f = track_feats(&s, &n).unwrap();
-            let d = fill_db(&track_pcm(&euro_dry(&s), &n).unwrap());
+            let dry = euro_dry(&s);
+            let pcm = track_pcm(&dry, &n).unwrap();
+            let d = fill_db(&pcm);
+            // 帯域は持続の 20 Hz〜20 kHz に対する割合 (dB)
+            let all = sustain_band(&pcm, 20.0, 20000.0);
+            let band = |lo, hi| 10.0 * (sustain_band(&pcm, lo, hi) / all).log10();
             println!(
-                "| {seed} | {label} | {} | {:.1} | {:.1} | {:.1} | {:.0} | {d:.1} | {:.2} |",
+                "| {seed} | {label} | {} | {:.1} | {:.1} | {:.1} | {:.0} | {d:.1} | {:.1} | {:.1} | {:.1} | {:.2} |",
                 names.len(),
                 f.rms,
                 f.body,
                 f.air,
                 f.density,
+                band(200.0, 500.0),
+                band(500.0, 2000.0),
+                noise_share(&dry, &n),
                 f.corr
             );
         }
