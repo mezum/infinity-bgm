@@ -1312,7 +1312,12 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
         let (arc, f) = form::generate(&mut Rng::new(seed, "form"), genre, bpm);
         (arc, f.into_iter().map(|x| (x, None)).collect())
     } else {
-        form::from_templates(&mut Rng::new(seed, "form"), genre, bpm)
+        form::from_templates(
+            &mut Rng::new(seed, "form"),
+            genre,
+            bpm,
+            opts.after.as_ref().map(|a| a.link),
+        )
     };
     let genre = match genre.variant {
         Some((v, _))
@@ -1660,7 +1665,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     // セットアップのベースは続くセクション (イントロ) の進行の根音をなぞる (同じ小節目の和音。和音の楽器は鳴らないので
     // ベースのルート追従だけに効く)。重ねる繋ぎで、その小節の根音が前の曲の重なる音と半音でぶつかるなら、上で決めた
     // 主音 (か 5 度) のままにする。docs/structure.md 3.15
-    if let Some(next) = secs.get(1) {
+    if let Some(next) = secs.get(1).filter(|_| secs[0].part == Setup) {
         let (n, from, len) = (
             secs[0].bars as usize,
             next.at as usize - 1,
