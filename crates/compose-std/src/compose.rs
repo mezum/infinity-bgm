@@ -531,7 +531,7 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     peak_tensions(&plan, &harm, &mut mel);
     fold_euro(&plan, &mut mel);
     harmonize(&b, &plan, &harm, &mut mel);
-    chop_euro(&plan, &mut mel);
+    chop_euro(&plan, &harm, &mut mel);
     spread_euro(&plan, &harm, &mut mel);
     underpin(&plan, &harm, &mut mel);
     emit_melody(&mut b, &plan, &harm, mel);
@@ -3233,50 +3233,280 @@ fn fold_euro(p: &Plan, mel: &mut Mel) {
     }
 }
 
-/// ユーロビートのサビの主旋律を、シンセリフのように一部だけ 16 分の連打に刻む (docs/melody.md 6.12・6.15)。
-/// サビ (ドロップ) の主旋律とハモリ (lead・harm) が対象。音高の線はそのままで、2 小節ごとの前の小節の 8 分と付点 8 分の音
-/// だけを同じ高さの 16 分の連打にし、後ろの小節と 4 分以上の音はそのまま (前の小節で刻み、後ろの小節で歌う 2 小節の動機。
-/// 全部を刻むと聞き取りにくく、鼻歌にしにくかった。docs/genres/eurobeat.md 8.8)。付点 8 分は最後の 16 分を休符にして
-/// リフのように区切る。アウフタクトは 8 分のまま。
-/// A / B / C メロ (vox) と落ちサビ (keys) は刻まない (歌として長めの音で聴かせる。8.8)。
-/// 連打の 2 打目以降は `Role::Repeat` (強弱は `melody::to_seq`)。ハモリも同じ規則で刻むので、和音のまま連打になる
-fn chop_euro(p: &Plan, mel: &mut Mel) {
+/// 刻みの型 (`chop_euro`): (元の音の長さ (16 分の数), 刻んだ長さの列, 各打の動き)。動き: 0 = 元の音、1 = 次の音へ
+/// 向かう音 (最後の打だけ。次の音が 2 段先なら経過音、同じ高さなら刺繍音、ほかは 3 度のコードトーン)、2 = 刺繍音 (次の打で
+/// 元の音へ戻る)。サブリフ (16 分の粒を 8 分で区切る) の刻み方に寄せて、16 分・付点 8 分 + 16 分・16 分のシンコペーション・
+/// 3+3+2 を混ぜる (docs/genres/eurobeat.md 8.9)。[`CHOP_DOT`] の番号は付点 8 分 + 16 分で始まる型
+const CHOP_CELLS: [(i32, &[i32], &[u8]); 12] = [
+    (2, &[1, 1], &[0, 1]),
+    (3, &[2, 1], &[0, 1]),
+    (3, &[1, 2], &[0, 1]),
+    (4, &[3, 1], &[0, 1]),
+    (4, &[1, 2, 1], &[0, 2, 0]),
+    (4, &[2, 1, 1], &[0, 2, 0]),
+    (6, &[3, 3], &[0, 1]),
+    (8, &[3, 3, 2], &[0, 2, 0]),
+    (8, &[3, 1, 4], &[0, 2, 0]),
+    (6, &[3, 1, 2], &[0, 2, 0]),
+    (12, &[3, 1, 8], &[0, 2, 0]),
+    (16, &[3, 1, 12], &[0, 2, 0]),
+];
+const CHOP_DOT: [usize; 5] = [3, 8, 9, 10, 11];
+/// 刻む割合 (A メロ・B メロ・サビの前の小節・サビの後ろの小節。刻める音のうち)
+const CHOP_RATE: [f64; 4] = [0.4, 0.6, 0.9, 0.45];
+/// 刻んだ音のうち、動かさずに同じ高さを続ける (連打) 割合 (ユーザーの指摘: 同じ高さはある程度避ける。2〜3 割)。
+/// 動かせる音が無い打も連打・伸ばす音になるので、16 分で続く 2 打のうち同じ高さは A 0.14・B 0.17・サビ 0.21 (10 曲)
+const CHOP_SAME: [f64; 4] = [0.25, 0.1, 0.2, 0.2];
+
+/// ユーロビートの主旋律を、元の音の高さの線 (骨格) を保ったまま、サブリフのように一部だけ 16 分・付点のリズムに刻む
+/// (docs/melody.md 6.12・6.15、docs/genres/eurobeat.md 8.8・8.9)。
+/// - 対象: A メロ・B メロ (vox)、サビ (lead) のコードトーンの音。落ちサビ (keys)・アウフタクト・ハモリの付いた音・
+///   句末の音 (2 小節の単位の最後の音と、後ろに 8 分以上の休符がある音) は刻まない。A メロとサビは 2 分以上の音 (強拍の伸ばす音) も刻まない
+/// - 2 小節の単位の中の位置と長さが同じ音をまとめて 1 つの枠とし、区間 (A・B・サビの前の小節・後ろの小節) ごとに枠の
+///   [`CHOP_RATE`] を選んで刻む (同じ位置の音は同じ型: 2 小節の動機)。区分ごとに 4 分の枠があれば 1 つは付点 8 分 + 16 分
+///   にする。2・4 拍目の頭の刻まない 8 分 + 8 分は、2 音を付点 8 分 + 16 分にする (高さは同じ)
+/// - 刻んだ 2 打目以降の高さ: [`CHOP_CELLS`] の動き。経過音・刺繍音は 16 分の裏でコードと半音でぶつからない音階の音
+///   (8 分の頭はコードトーン)、3 度の跳びはコードトーンだけ、区間の元の音域の中だけ。続く音 (刺繍音は戻る元の音) が
+///   コードトーンのときだけ動かす (次の経過音などの前後の繋がりを崩さない)。無ければ A・B メロは前の打を伸ばし、
+///   サビは連打。[`CHOP_SAME`] の割合で同じ高さの連打 (`Role::Repeat`)。同じ高さは 2 つまで。最初の打は元の音
+fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
     if p.genre.family != Family::Euro {
         return;
     }
-    let drops: Vec<(i32, i32)> = p
-        .secs
+    let mut rng = Rng::new(mixed_seed(p.genre, p.seed), "euro-chop");
+    let harmed: std::collections::BTreeSet<i32> = HARM_TRACKS
         .iter()
-        .filter(|s| s.part == Drop)
-        .map(|s| (s.t(), s.t() + s.bars as i32 * BAR))
+        .filter_map(|x| mel.tracks.get(*x))
+        .flat_map(|mt| mt.notes.iter().map(|n| n.start))
         .collect();
-    for name in ["lead", HARM_TRACKS[0], HARM_TRACKS[1]] {
+    let ok =
+        |t: i32, st: i32| h.is_ct(t, st) || (t % (2 * S16) != 0 && !h.rubs(t, st) && !h.color(t));
+    for (name, parts) in [("vox", &[AMelo, BMelo][..]), ("lead", &[Drop][..])] {
         let Some(mt) = mel.tracks.get_mut(name) else {
             continue;
         };
-        let mut out = Vec::with_capacity(mt.notes.len() * 3);
-        for n in &mt.notes {
-            let sec = drops.iter().find(|d| (d.0..d.1).contains(&n.start));
-            if !sec.is_some_and(|&(a, _)| {
-                n.role != melody::Role::Pickup
-                    && (2 * S16..4 * S16).contains(&n.len)
-                    && (n.start - a) / BAR % 2 == 0
-            }) {
+        mt.notes.sort_by_key(|n| n.start);
+        let notes = mt.notes.clone();
+        // 各音の (区間の番号, 区分 (0〜3), 2 小節の単位の頭, 刻めるか)
+        let info: Vec<Option<(usize, usize, i32)>> = notes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let si = p.secs.iter().position(|s| {
+                    parts.contains(&s.part)
+                        && (s.t()..s.t() + s.bars as i32 * BAR).contains(&n.start)
+                })?;
+                let s = &p.secs[si];
+                let unit = s.t() + (n.start - s.t()) / (2 * BAR) * 2 * BAR;
+                let next = notes.get(i + 1).filter(|x| x.start < unit + 2 * BAR);
+                let end_of_phrase = next.is_none_or(|x| x.start - n.end() >= 2 * S16);
+                let long = s.part != BMelo && n.len >= 8 * S16;
+                let short = s.part == BMelo && n.len < 4 * S16;
+                let k = match s.part {
+                    AMelo => 0,
+                    BMelo => 1,
+                    _ => 2 + (n.start - unit >= BAR) as usize,
+                };
+                let can = n.role != melody::Role::Pickup
+                    && !end_of_phrase
+                    && !long
+                    && !short
+                    && !harmed.contains(&n.start)
+                    // 骨格の音 (コードトーン) だけ刻む (経過音などの前後の繋がりを崩さない)
+                    && h.is_ct(n.start, n.step)
+                    && CHOP_CELLS.iter().any(|c| c.0 * S16 == n.len);
+                can.then_some((si, k, unit))
+            })
+            .collect();
+        // 枠 (区分, 単位の中の位置, 長さ) を区分ごとに出た順に並べ、割合だけ選んで型を決める
+        let mut slots: [Vec<(i32, i32)>; 4] = Default::default();
+        for (n, x) in notes.iter().zip(&info) {
+            if let Some((_, k, unit)) = x {
+                let key = (n.start - unit, n.len);
+                if !slots[*k].contains(&key) {
+                    slots[*k].push(key);
+                }
+            }
+        }
+        let mut pick: BTreeMap<(usize, i32, i32), usize> = BTreeMap::new();
+        for (k, v) in slots.iter().enumerate() {
+            let mut idx: Vec<usize> = (0..v.len()).collect();
+            for a in (1..idx.len()).rev() {
+                idx.swap(a, rng.below(a + 1));
+            }
+            let want = (v.len() as f64 * CHOP_RATE[k]).round() as usize;
+            for &a in idx.iter().take(want) {
+                let (pos, len) = v[a];
+                let cands: Vec<usize> = (0..CHOP_CELLS.len())
+                    .filter(|&c| CHOP_CELLS[c].0 * S16 == len)
+                    .collect();
+                pick.insert((k, pos, len), *rng.pick(&cands));
+            }
+            // 付点 8 分 + 16 分が無ければ、4 分以上の枠の 1 つを付点で始める (選んだ割合の外でも)
+            if !pick.iter().any(|(x, c)| x.0 == k && CHOP_DOT.contains(c))
+                && let Some((a, c)) = idx.iter().find_map(|&a| {
+                    CHOP_DOT
+                        .iter()
+                        .find(|&&c| CHOP_CELLS[c].0 * S16 == v[a].1)
+                        .map(|&c| (a, c))
+                })
+            {
+                pick.insert((k, v[a].0, v[a].1), c);
+            }
+        }
+        // 4 分・2 分の枠が無く付点が無い区分 (サビは 8 分が主) は、2・4 拍目の頭の 8 分 + 8 分を 1 組だけ刻まずに残し、
+        // 付点 8 分 + 16 分にする (下の組の規則)
+        for k in 0..4 {
+            if pick.iter().any(|(x, c)| x.0 == k && CHOP_DOT.contains(c)) {
+                continue;
+            }
+            let pair = notes.windows(2).zip(&info).find_map(|(w, x)| {
+                let &Some((_, kk, unit)) = x else {
+                    return None;
+                };
+                (kk == k
+                    && w[0].len == 2 * S16
+                    && (w[0].start - unit) % (4 * S16) == 0
+                    && (w[0].start - unit) / (4 * S16) % 2 == 1
+                    && w[1].start == w[0].end()
+                    && w[1].len == 2 * S16
+                    && w[1].role != melody::Role::Pickup)
+                    .then_some((w[0].start - unit, w[1].start - unit))
+            });
+            if let Some((a, b)) = pair {
+                pick.remove(&(k, a, 2 * S16));
+                pick.remove(&(k, b, 2 * S16));
+            }
+        }
+        let range: BTreeMap<usize, (i32, i32)> =
+            notes
+                .iter()
+                .zip(&info)
+                .fold(BTreeMap::new(), |mut m, (n, x)| {
+                    if let Some((si, ..)) = x {
+                        let e = m.entry(*si).or_insert((n.step, n.step));
+                        *e = (e.0.min(n.step), e.1.max(n.step));
+                    }
+                    m
+                });
+        let mut same: BTreeMap<(usize, i32, i32, i32), bool> = BTreeMap::new();
+        let mut out: Vec<Note> = Vec::with_capacity(notes.len() * 2);
+        let mut skip = false;
+        for (i, n) in notes.iter().enumerate() {
+            if std::mem::take(&mut skip) {
+                continue;
+            }
+            let Some((si, k, unit)) = info[i] else {
                 out.push(*n);
                 continue;
             };
-            let end = n.end() - S16 * (n.len >= 3 * S16) as i32;
-            for t in (n.start..end).step_by(S16 as usize) {
+            let Some(&c) = pick.get(&(k, n.start - unit, n.len)) else {
+                // 拍の頭の 8 分 + 8 分 (刻まない 2 音) は、2・4 拍目なら付点 8 分 + 16 分に (高さはそのまま)
+                // 16 分の後ろの音が同じ高さなら付点にしない (16 分の連打になる)
+                let after = notes.get(i + 2);
+                let pair = notes.get(i + 1).filter(|x| {
+                    after.is_none_or(|y| y.start > x.end() || y.step != x.step)
+                        && n.len == 2 * S16
+                        && n.start % (4 * S16) == 0
+                        && x.start == n.end()
+                        && x.len == 2 * S16
+                        && x.role != melody::Role::Pickup
+                        && !pick.contains_key(&(k, x.start - unit, x.len))
+                });
+                match pair {
+                    Some(x) if (n.start - unit) / (4 * S16) % 2 == 1 => {
+                        out.push(Note { len: 3 * S16, ..*n });
+                        out.push(Note {
+                            start: x.start + S16,
+                            len: S16,
+                            ..*x
+                        });
+                        skip = true;
+                    }
+                    _ => out.push(*n),
+                }
+                continue;
+            };
+            let (lo, hi) = range[&si];
+            let d_next = notes.get(i + 1).map(|x| x.step - n.step);
+            let (_, lens, moves) = CHOP_CELLS[c];
+            let mut t = n.start;
+            for (&l, &m) in lens.iter().zip(moves) {
+                let cands: &[(i32, bool)] = match (m, d_next) {
+                    (1, Some(2)) => &[(1, false), (2, true), (-2, true)],
+                    (1, Some(-2)) => &[(-1, false), (-2, true), (2, true)],
+                    (1, Some(0)) | (2, _) => &[(1, false), (-1, false), (2, true), (-2, true)],
+                    _ => &[(2, true), (-2, true)],
+                };
+                // 動かすのは、続く音 (刺繍音は次の打で戻る元の音、最後の打は次の音) がコードトーンのときだけ (次の音の
+                // 前後の繋がりを崩さない)
+                let resolved = if m == 2 {
+                    h.is_ct(t + l * S16, n.step)
+                } else {
+                    notes.get(i + 1).is_some_and(|x| h.is_ct(x.start, x.step))
+                };
+                let fits = |&(d, ct): &(i32, bool)| {
+                    let st = n.step + d;
+                    (lo..=hi).contains(&st)
+                        && resolved
+                        && if ct { h.is_ct(t, st) } else { ok(t, st) }
+                };
+                // 同じ高さが続く打の数 (この打を連打にしたとき。次の音が同じ高さなら足す)。3 つ続く連打は作らない
+                let run = out
+                    .iter()
+                    .rev()
+                    .take_while(|x| x.step == n.step && x.acc == n.acc)
+                    .count()
+                    + 1
+                    + (d_next == Some(0)) as usize;
+                let repeat = (run <= 2).then_some((0, melody::Role::Repeat));
+                // None は前の打を伸ばす (刻みを 1 つ減らす)
+                let pick = match m {
+                    0 if t == n.start => Some((0, n.role)),
+                    // 刺繍音から元の音へ戻る打 (刺繍音を置けずに伸ばしたなら、続けて伸ばす)
+                    0 if out
+                        .last()
+                        .is_some_and(|x| x.start >= n.start && x.step == n.step) =>
+                    {
+                        None
+                    }
+                    0 => Some((0, n.role)),
+                    // 連打にするかは枠と打ごとに 1 度だけ決める (同じ位置の音は同じリズム)
+                    _ if *same
+                        .entry((k, n.start - unit, n.len, t - n.start))
+                        .or_insert_with(|| rng.chance(CHOP_SAME[k])) =>
+                    {
+                        repeat
+                    }
+                    _ => match cands.iter().find(|x| fits(x)) {
+                        // 動かせる音が無ければ、A・B メロは前の打を伸ばし、サビは連打 (サビの 2 小節の動機を保つ)
+                        None => repeat.filter(|_| k >= 2),
+                        Some(&(d, ct)) => {
+                            let role = match (ct, m) {
+                                (true, _) => melody::Role::Chord,
+                                (false, 1) if d_next != Some(0) => melody::Role::Passing,
+                                _ => melody::Role::Neighbor,
+                            };
+                            Some((d, role))
+                        }
+                    },
+                };
+                let Some((d, role)) = pick else {
+                    if let Some(x) = out.last_mut() {
+                        x.len += l * S16;
+                    }
+                    t += l * S16;
+                    continue;
+                };
                 out.push(Note {
                     start: t,
-                    len: S16,
-                    role: if t == n.start {
-                        n.role
-                    } else {
-                        melody::Role::Repeat
-                    },
+                    len: l * S16,
+                    step: n.step + d,
+                    acc: if d == 0 { n.acc } else { h.alt(t, n.step + d) },
+                    role,
                     ..*n
                 });
+                t += l * S16;
             }
         }
         mt.notes = out;
@@ -3420,7 +3650,7 @@ const UNDER_TRACKS: [(&str, &str); 2] = [("under", "lead"), ("under_v", "vox")];
 
 /// ユーロビートの主旋律 (シンセリフ・サビの lead、A / B / C メロの vox) の下に、そのときのコードの構成音を 1 音足して
 /// 和音で厚くする (docs/melody.md 6.15。刻んだ後に呼ぶ)。
-/// - 付ける打: 連打、4 分以上の音 (伸ばす音。docs/genres/eurobeat.md 8.8)、半小節の 16 分の 3+3+2 の頭と拍の頭 (0・3・4・6
+/// - 付ける打: 連打、16 分の音 (刻んだ音。8.9)、4 分以上の音 (伸ばす音。docs/genres/eurobeat.md 8.8)、半小節の 16 分の 3+3+2 の頭と拍の頭 (0・3・4・6
 ///   番目。拍の頭は 8.8 から) で始まる音だけ (全打に付けると重い)。アウフタクトは除く。
 ///   ハモリ (`harmonize`) が鳴っている所は既に和音なので足さない
 /// - 音: 主旋律の 3〜9 半音下 (短 3 度〜長 6 度。増 4 度は除く。オクターブ下はサビの芯の saw が受け持つので使わない) にある、
@@ -3459,6 +3689,7 @@ fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
                     .is_some_and(|x| x.role == melody::Role::Repeat && x.start == n.end());
             if n.role == melody::Role::Pickup
                 || !(run
+                    || n.len <= S16
                     || n.len >= 4 * S16
                     || [0, 3, 4, 6]
                         .map(|x| x * S16)
@@ -3652,6 +3883,49 @@ fn emit_melody(b: &mut Builder, p: &Plan, h: &Harm, mut mel: Mel) {
                     .or_else(|| cands.iter().find(|&&x| ct(x)))
                     .or_else(|| cands.iter().find(|&&x| loud && !rub(x)))
                     .unwrap_or(&cands[0]);
+            }
+            // ユーロビートの駆け上がり (`euro_lift_run`) は、構成音へ寄せて同じ高さが続いたら、前の音より上の構成音
+            // (新しいキーの音階の音) へ。ほかの系統は変えない
+            if p.genre.family == Family::Euro {
+                let semi = |(s, a): (i32, i32)| p.scale.semis(s) + a;
+                let mut idx: Vec<usize> = (0..mt.notes.len())
+                    .filter(|&i| {
+                        let n = &mt.notes[i];
+                        n.role == melody::Role::Pickup && (m - BAR..m).contains(&n.start)
+                    })
+                    .collect();
+                idx.sort_by_key(|&i| mt.notes[i].start);
+                for w in idx.windows(2) {
+                    let (a, b) = (mt.notes[w[0]], mt.notes[w[1]]);
+                    if semi((b.step, b.acc)) != semi((a.step, a.acc)) {
+                        continue;
+                    }
+                    let mask = h.chord(b.start).mask;
+                    let cands: Vec<(i32, i32)> = (1..=6)
+                        .flat_map(|d| [0, 1, -1].map(|x| (a.step + d, x)))
+                        .filter(|&x| {
+                            semi(x) > semi((a.step, a.acc))
+                                && (0..7).any(|k| {
+                                    (p.scale.semis(k) + semis - semi(x)).rem_euclid(12) == 0
+                                })
+                        })
+                        .collect();
+                    let pc = |x: (i32, i32)| semi(x).rem_euclid(12);
+                    // 構成音、無ければ構成音と半音でぶつからない音
+                    let up = cands
+                        .iter()
+                        .find(|&&x| mask >> pc(x) & 1 == 1)
+                        .or_else(|| {
+                            cands.iter().find(|&&x| {
+                                ![1, 11].iter().any(|d| mask >> ((pc(x) + d) % 12) & 1 == 1)
+                            })
+                        })
+                        .copied();
+                    // どちらも無ければそのまま (同じ高さの 2 打)
+                    if let Some(x) = up {
+                        (mt.notes[w[1]].step, mt.notes[w[1]].acc) = x;
+                    }
+                }
             }
         }
         mt.notes.sort_by_key(|n| n.start);
