@@ -1182,24 +1182,29 @@ pub(super) fn swing_of(s: &Score, track: &str) -> Option<f64> {
     (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64 * 100.0)
 }
 
-/// keys / lead2 / vox はジャンルごとに別の音源 (同一音源を共有するジャンルの組が 0) で、音量は音色を変えていない
-/// ジャンル (keys: トランス、lead2: big room、vox: ユーロビート) の同じパートと ±6 dB 以内。vox はダンス系を元から
-/// ユーロビートより 3 dB 小さく (0.12 / 0.17) しているので、その差を引いた値と比べる
+/// keys / lead2 / vox はジャンルごとに別の音源 (同一音源を共有するジャンルの組が 0) で、音量は基準と ±6 dB 以内。
+/// 基準は keys: トランス、lead2: big room (音色を変えていないジャンル)、vox: ダンス系のジャンルの中央値 (ユーロビート
+/// 1 つを基準にすると、ユーロビートの音作りで全ジャンルの基準が動く)。ダンス系の vox は元からユーロビートより 3 dB
+/// 小さい (0.12 / 0.17) ので、ダンス系でないジャンル (ユーロビートなど) は中央値 + 3 dB と比べる
 #[test]
 fn melody_parts_per_genre() {
     let mut bad = vec![];
     let dance_vox = 20.0 * (0.12f64 / 0.17).log10();
-    for (part, reference, offset) in [
-        ("keys", Genre::Uplifting, 0.0),
-        ("lead2", Genre::Bigroom, 0.0),
-        ("vox", Genre::Eurobeat, dance_vox),
+    let dance: Vec<Genre> = GENRES
+        .into_iter()
+        .filter(|g| g.def().family == Family::Dance)
+        .collect();
+    for (part, refs, offset) in [
+        ("keys", vec![Genre::Uplifting], 0.0),
+        ("lead2", vec![Genre::Bigroom], 0.0),
+        ("vox", dance, -dance_vox),
     ] {
         let mut insts: Vec<(Genre, BTreeSet<String>)> = vec![];
         let mut rms: Vec<(Genre, f64)> = vec![];
         // IBGM_GENRES で絞ったときは、絞ったジャンルと基準のジャンルどうしだけ比べる
         for g in GENRES
             .into_iter()
-            .filter(|&g| g == reference || heavy_genres().contains(&g))
+            .filter(|g| refs.contains(g) || heavy_genres().contains(g))
         {
             let mut set = BTreeSet::new();
             for seed in SEEDS {
@@ -1223,14 +1228,23 @@ fn melody_parts_per_genre() {
                 }
             }
         }
-        let r0 = rms.iter().find(|r| r.0 == reference).unwrap().1;
-        println!("{part}: {rms:.1?}");
+        // 基準: refs のうちパートのあるジャンルの中央値 (1 つならその値)
+        let mut v: Vec<f64> = rms
+            .iter()
+            .filter(|r| refs.contains(&r.0))
+            .map(|r| r.1)
+            .collect();
+        v.sort_by(f64::total_cmp);
+        let r0 = (v[(v.len() - 1) / 2] + v[v.len() / 2]) / 2.0;
+        println!("{part}: 基準 {r0:.1} dB {rms:.1?}");
         for (g, r) in &rms {
-            let want = if *g == reference { r0 } else { r0 + offset };
+            let want = if g.def().family == Family::Dance {
+                r0
+            } else {
+                r0 + offset
+            };
             if (r - want).abs() > 6.0 {
-                bad.push(format!(
-                    "{part}: {g:?} {r:.1} dB ({reference:?} {r0:.1} dB)"
-                ));
+                bad.push(format!("{part}: {g:?} {r:.1} dB (基準 {want:.1} dB)"));
             }
         }
     }
