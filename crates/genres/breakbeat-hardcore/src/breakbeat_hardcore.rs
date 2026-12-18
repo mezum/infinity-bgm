@@ -80,7 +80,8 @@ const KICKS: &[(&str, &str)] = &[
 /// そのあとヴァースと、構成の雛形で 4 つ打ちでない行 (`Trick::Breaks`: 型 1 のサビ・ドラム・ビルド) の 4 つ打ちのキックを
 /// ブレイクビーツのキックに替える (型 1 は 4 つ打ちでない区間が主役、型 2 はヴァースがブレイクビーツでサビは 4 つ打ちに
 /// 切り替えて開放する。docs/genres/breakbeat-hardcore.md 12 章)。イントロ・アウトロの行も `Breaks` (表のとおりブレイクビーツ。
-/// ユーザーの決定 2026-12-17)。曲頭の繋ぎ用のセットアップ 8 小節だけ 4 つ打ちのまま (DJ のミックス用に毎拍)。
+/// ユーザーの決定 2026-12-17)。曲頭のセットアップ 8 小節も、続くイントロと同じブレイクビーツのキックと層にする (4 つ打ちから
+/// イントロで急に切り替わらないように。issue #11、ユーザーの決定 2026-12-19)。
 /// 最後にレイヴのスタブのアクセント (イントロ・ブレイク・フィル)
 fn rework(b: &mut Builder, p: &Plan) {
     let pat = *Rng::new(p.seed, "bh-brk").pick(BRK_PATTERNS);
@@ -89,6 +90,7 @@ fn rework(b: &mut Builder, p: &Plan) {
         p,
         pat,
         &[
+            Part::Setup,
             Part::Intro,
             Part::Verse,
             Part::Drop,
@@ -101,7 +103,10 @@ fn rework(b: &mut Builder, p: &Plan) {
     let verses: Vec<(u32, u32)> = p
         .secs
         .iter()
-        .filter(|s| s.part == Part::Verse || s.tpl.is_some_and(|t| t.has(Trick::Breaks)))
+        .filter(|s| {
+            matches!(s.part, Part::Setup | Part::Verse)
+                || s.tpl.is_some_and(|t| t.has(Trick::Breaks))
+        })
         .map(|s| (s.at, s.end()))
         .collect();
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "kick") {

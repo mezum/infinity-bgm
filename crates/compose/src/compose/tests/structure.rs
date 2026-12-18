@@ -999,7 +999,8 @@ fn tail_link_avoids_semitone_clash() {
 #[test]
 fn setup_percussion_and_bass() {
     const PERC: &[&str] = &[
-        "kick", "kick_sc", "hat", "ohat", "clap", "snare", "perc", "shaker", "crash",
+        // brk: ブレイクビーツの層 (breakbeat-hardcore のセットアップ。issue #11)
+        "kick", "kick_sc", "hat", "ohat", "clap", "snare", "perc", "shaker", "crash", "brk",
     ];
     let mut bad = vec![];
     let (mut pickups, mut basses, mut seconds) = (0, 0, 0);

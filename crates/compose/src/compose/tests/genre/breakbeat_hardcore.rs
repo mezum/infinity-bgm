@@ -12,8 +12,8 @@ pub(super) const LIMITS: Limits = Limits {
 
 /// 形 (20 曲、docs/genres/breakbeat-hardcore.md): 155〜165 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位のセクション
 /// (構成の雛形の 4 小節の行を除く)。
-/// キックはキット hardcore、fm4 とスーパーソーを使わない。セットアップのキックはブレイクビーツの型に替えず (DJ の繋ぎ)、イントロ・アウトロは
-/// ブレイクビーツ (構成の雛形の表。docs/genres/breakbeat-hardcore.md 12 章)。
+/// キックはキット hardcore、fm4 とスーパーソーを使わない。セットアップ・イントロ・アウトロのキックはブレイクビーツ (構成の雛形の表。
+/// docs/genres/breakbeat-hardcore.md 12 章。セットアップは issue #11、ユーザーの決定 2026-12-19)。
 /// 同じ seed で同じ譜面、書き出し → 読み込みで同じ
 #[test]
 fn breakbeat_hardcore_shape() {
@@ -59,28 +59,10 @@ fn breakbeat_hardcore_shape() {
                 _ => {}
             }
         }
-        let edges: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Setup).collect();
-        for c in s
-            .tracks
-            .iter()
-            .filter(|t| t.name == "kick")
-            .flat_map(|t| &t.clips)
-        {
-            if c.clip.starts_with("bh_brk")
-                && edges
-                    .iter()
-                    .any(|x| (x.at..x.at + x.bars).contains(&c.at.bar))
-            {
-                bad.push(format!(
-                    "{seed}: {} 小節のセットアップのキックがブレイクビーツ",
-                    c.at.bar
-                ));
-            }
-        }
         for x in s
             .sections
             .iter()
-            .filter(|x| matches!(x.kind, K::Intro | K::Outro))
+            .filter(|x| matches!(x.kind, K::Setup | K::Intro | K::Outro))
         {
             let brk = s
                 .tracks

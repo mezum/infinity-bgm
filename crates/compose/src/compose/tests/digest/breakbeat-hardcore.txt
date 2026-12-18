@@ -1,7 +1,7 @@
-(head) 11ad22369589eb58
+(head) 18abeaffc2db7f93
 arp c35c0a64b0d70686
 bass 5a978c65a4256fee
-brk 0ad5f1697d3675f1
+brk d673294037fa2fd4
 chime_down 0dff361ad8b036df
 chords 8491c16a38803d08
 clap cf2fe8b701f5ad80
@@ -13,7 +13,7 @@ gap_kick e5643c5df44c7628
 hat f3b2ad0e3a685629
 impact 9ce434e9a073c2de
 keys cb0a95028e4ec470
-kick 3d97c7b42b6b1de2
+kick d7bcac85c53b5c05
 lead 8a827b10c75cc6d8
 lead2 2864e47b7f69f352
 master 9d4b02ed3c98e6cc
