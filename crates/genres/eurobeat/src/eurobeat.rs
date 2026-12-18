@@ -453,8 +453,8 @@ const CLASSIC: ClassicSound = ClassicSound {
     open_lead: true,
     lead2: (Voice::Fn(lead2), 0.09),
     keys: (Voice::Fn(keys), 0.28),
-    // 曲の中の大きさを以前の矩形波 1 本 (0.17) と揃える (歪みとノイズの分を引く。`euro_melody_report`)
-    vox: (Voice::Fn(vox), 0.2),
+    // 音源は曲ごとの系統に替える (`euro_split_riff`)
+    vox: (Voice::Fn(fat_lead), 0.2),
 };
 
 /// オクターブ上のレイヤー: 明るい saw リード
@@ -473,25 +473,37 @@ fn keys() -> Instrument {
     })
 }
 
-/// 歌メロ代わり (A メロ・B メロ): saw × 7 を狭く広げ (片側 14 セント) + 1 オクターブ下の saw の胴 (歌の声の太さ) +
-/// 1 オクターブ上の矩形波 (輝き) + 頭の息のノイズ (`lead_layers::EURO_BREATH`。サビの芯と同じ)、ローパス 7 kHz、
-/// ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)。16 分の連打と下支えの和音を弾くので、リリースを詰めて声を足す
-/// (docs/melody.md 6.15)。以前の矩形波 1 本はリフより痩せていた (docs/genres/eurobeat.md 8 章)
-fn vox() -> Instrument {
+/// サビの主旋律の芯 (8.7 で A・B メロの歌メロと入れ替えた太い音): saw × 7 を狭く広げ (片側 14 セント) + 1 オクターブ下の
+/// saw の胴 + 1 オクターブ上の矩形波 (輝き) + 頭の息のノイズ (`lead_layers::EURO_BREATH`。A・B メロと同じ)、ローパス 7 kHz、
+/// ディレイビブラート 5.5 Hz ±20 セント (docs 4.7)。サビの 16 分の頭を立てる: 立ち上がり 0.5 ms、50 ms で持続 0.35 へ落とし、
+/// ローパスを頭で +2 oct 開く (以前のサビの芯の厚いリードと同じ考え。docs/genres/eurobeat.md 8.7)
+fn fat_lead() -> Instrument {
     synth(None, |s| {
         (s.unison, s.detune, s.spread) = (7, 0.14, 0.5);
         (s.sub, s.sub_wave) = (0.45, Wave::Saw);
         (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.15, 12.0);
         lead_layers::euro_breath(s);
-        adsr(s, 0.01, 0.2, 0.8, 0.05);
-        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 7000.0);
+        adsr(s, 0.0005, 0.05, 0.35, 0.06);
+        let f = &mut s.filter;
+        (f.mode, f.cutoff, f.env, f.decay) = (FilterMode::Lp, 7000.0, 2.0, 0.04);
         vibrato(s, 5.5, 0.2, 0.2);
         s.voices = 4;
     })
 }
 
-/// B メロだけに重ねる歌メロの二重 (歌のダブリング): 広いスーパーソー (saw × 7・片側 20 セント、左右いっぱい) を同じ高さで。
-/// A メロより厚く、サビより薄い (サビは 4〜6 層)
+/// サビの太い芯の音量 (`LEAD_PHRASE` のソロの RMS を厚いリード (`EURO_SABI_VOL`) に揃える。`eurobeat_sound_families`)
+const FAT_LEAD_VOL: f32 = 0.3;
+
+/// A・B メロの主旋律の音量の倍率 (系統の音量 (ソロの RMS を揃えた値) に掛ける。B メロ (二重を重ねる) の曲の中の大きさを
+/// 入れ替え前と揃える。`euro_melody_report`)
+const VOX_GAIN: f32 = 1.2;
+
+/// A メロ (二重の無い区間) だけ主旋律を上げる倍率 (+3.5 dB)。系統の芯は入れ替え前の歌メロ (歪みを掛けた太い音) より曲の中で
+/// 小さく聞こえる (`euro_melody_report`)
+const VOX_A_GAIN: f32 = 1.5;
+
+/// B メロだけに重ねる主旋律の二重 (歌のダブリング): 広いスーパーソー (saw × 7・片側 20 セント、左右いっぱい) を同じ高さで。
+/// A メロより厚く、サビより薄い (サビは 5〜6 層)
 fn vox_dbl() -> Instrument {
     synth(Some(Preset::Supersaw), |s| {
         (s.unison, s.detune, s.detune_shape, s.spread) = (7, 0.2, 1.6, 1.0);
@@ -506,7 +518,8 @@ fn vox_dbl() -> Instrument {
 /// B メロの二重 (`vox_dbl`) の vox に対する大きさ (dB)。B メロの間は vox も下げて、合計の大きさを A メロと揃える
 const VOX_DBL_DB: f32 = -2.0;
 
-/// B メロの歌メロを二重にする (`vox_dbl`。vox のチェーンから残響を外して写す)。厚みで重くし、音量は上げない
+/// B メロの歌メロを二重にする (`vox_dbl`。vox のチェーンから残響を外して写す)。厚みで重くし、音量は上げない。
+/// B メロの外 (A メロ) の vox は `VOX_A_GAIN` 倍にする
 fn vox_double(b: &mut Builder, p: &Plan) {
     use crate::compose::Part::BMelo;
     let Some(v) = b.tracks.iter().find(|t| t.name == "vox").cloned() else {
@@ -527,10 +540,14 @@ fn vox_double(b: &mut Builder, p: &Plan) {
     b.track(&t.name, t.inst, t.volume, 0.0, t.fx, def);
     crate::compose::sound::copy_notes(b, p, "vox", "vox_dbl", &[BMelo], None, false);
     let vol = |x: f32| (x * 1e4).round() / 1e4;
+    let a = vol(v.volume * VOX_A_GAIN);
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "vox") {
+        t.volume = a;
+    }
     for s in p.secs.iter().filter(|s| s.part == BMelo) {
         b.hold("vox", "volume", s.at, vol(v.volume * k));
         if !p.secs.iter().any(|x| x.part == BMelo && x.at == s.end()) {
-            b.hold("vox", "volume", s.end(), v.volume);
+            b.hold("vox", "volume", s.end(), a);
         }
     }
 }
@@ -666,6 +683,9 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     }
 }
 
+/// リフの音量の倍率 (+2 dB)。オケヒの金管の層が大きくなり、リフが聞き取りづらくなった (docs/genres/eurobeat.md 8.7)
+const RIFF_GAIN: f32 = 1.26;
+
 /// ユーロビート: リフ (synth riff・アウトロ) を今の lead の音色のまま別のトラック `riff` に移し、lead (サビの主旋律) は
 /// 層にした厚い音色に替える (docs/sound_design.md「ユーロビートのサビの主旋律」)。リフとサビが同じ音色で区間を変えて
 /// 鳴っていたので、サビがリフの続きに聞こえた。乱数は使わない (他の音色の選択は変わらない)
@@ -686,16 +706,24 @@ pub fn euro_split_riff(b: &mut Builder, p: &Plan) {
             _ => {}
         }
     }
-    b.track("riff", lead.inst, lead.volume, lead.pan, fx, def);
+    b.track(
+        "riff",
+        lead.inst,
+        lead.volume * RIFF_GAIN,
+        lead.pan,
+        fx,
+        def,
+    );
     // リフの区間 (synth riff・アウトロ) の配置を全部移す: ノート (セットアップに掛かるアウフタクト付きの頭も)、
     // オートメーション (ディレイを投げる・ギャップ前の保持)
     move_secs(b, p, "lead", "riff", true, |s| {
         matches!(s.part, Riff | Outro)
     });
-    // 層 1 (lead): 中央の芯。厚いリードを狭く寄せ、頭を立てたもの (`lead_layers::euro_thick_core`)
-    let core = lead_layers::euro_thick_core();
-    swap_inst(b, "lead", core, lead_layers::EURO_SABI_VOL);
-    // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ (今までの左右いっぱいのスーパーソー `lead_wide` も候補の 1 つ)
+    // 層 1 (lead): 中央の芯。太い音 (`fat_lead`)。A・B メロ (`vox`) は曲ごとの系統 (`lead_layers::euro_core`)。8.7 で入れ替えた
+    swap_inst(b, "lead", fat_lead(), FAT_LEAD_VOL);
+    let (core, vol) = lead_layers::euro_core(p.seed);
+    swap_inst(b, "vox", core, vol * VOX_GAIN);
+    // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ
 }
 
 /// ベースの 6 系統 (docs/genres/eurobeat.md 6 章)。曲ごとに専用の乱数の系列 (`euro-bass`) で選ぶ (FM は定番なので 2 倍の
@@ -793,12 +821,12 @@ fn finish(s: &mut Draft, _: &Plan) {
         }
     }
     let has_orch = s.tracks.iter().any(|t| t.name == "orch");
-    // メロディの重さ (docs/genres/eurobeat.md 8 章): 歌メロ (vox・B メロの二重) とサビの 1 オクターブ下の胴に、チェーンの頭で
+    // メロディの重さ (docs/genres/eurobeat.md 8 章): B メロの二重・サビの 1 オクターブ下の胴に、チェーンの頭で
     // 倍音を足す歪み (リフの厚いリードの埋まりに寄せる。4 倍は付けない: 上の段と同じく折り返しが変わらない段)
     for t in s
         .tracks
         .iter_mut()
-        .filter(|t| matches!(t.name.as_str(), "vox" | "vox_dbl" | "lead_sub"))
+        .filter(|t| matches!(t.name.as_str(), "vox_dbl" | "lead_sub"))
     {
         let (amount, mix) = MELODY_DRIVE;
         t.fx.insert(
@@ -816,7 +844,7 @@ fn finish(s: &mut Draft, _: &Plan) {
     s.master.lookahead = true;
 }
 
-/// 歌メロとサビの 1 オクターブ下の胴の歪み (量, 混ぜる割合)
+/// B メロの二重・サビの 1 オクターブ下の胴の歪み (量, 混ぜる割合)。サビの太い芯には掛けない (頭が潰れる。8.7)
 const MELODY_DRIVE: (f32, f32) = (4.0, 0.4);
 
 /// 和音の何番目の音か・度数 → 残すか
