@@ -38,7 +38,7 @@ impl EffectKind for Chorus {
         ];
         P
     }
-    fn create(&self, p: &ParamMap, sr: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, sr: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(ChorusFx {
             rate: p.num("rate")?,
             depth: p.num("depth")?,

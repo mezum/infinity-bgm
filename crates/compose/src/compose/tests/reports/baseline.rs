@@ -840,9 +840,15 @@ fn alias_fx() {
 #[test]
 #[ignore]
 fn drive_os_inventory() {
+    /// 4 倍 (`oversample: true`) の段か
+    fn os(f: &FxSpec) -> bool {
+        serde_saphyr::to_string(f)
+            .unwrap()
+            .contains("oversample: true")
+    }
     // 4 倍の段を外す (付いていない段はそのまま)
     fn os_off(t: &mut Track) {
-        for f in t.fx.iter_mut().filter(|f| f.latency() > 0) {
+        for f in t.fx.iter_mut().filter(|f| os(f)) {
             let y = serde_saphyr::to_string(&*f).unwrap();
             *f = serde_saphyr::from_str(&y.replace("oversample: true", "oversample: false"))
                 .unwrap();
@@ -888,7 +894,7 @@ fn drive_os_inventory() {
                     for t in &s.tracks {
                         let os: Vec<String> =
                             t.fx.iter()
-                                .filter(|f| f.latency() > 0)
+                                .filter(|f| os(f))
                                 .map(|f| f.name().to_string())
                                 .collect();
                         if os.is_empty() {

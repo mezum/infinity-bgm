@@ -4,35 +4,59 @@
 //! 境界 (ABI。インポートは無し、関数は全部ゲストが公開する):
 //! - `ibgm_init() -> u64`: 登録簿を作り、マニフェスト (下) の (ptr << 32 | len) を返す
 //! - `ibgm_alloc(n) -> ptr`: 本体が書くバッファ (パラメータ・トリガー) を確保する
-//! - `ibgm_create(kind, sr, seed, pp, pn, tp, tn) -> u64`: 種類の番号 (マニフェストの並び) の実行時のものを作る。
-//!   パラメータは `params()` の並びで (`pp`, `pn` バイト。符号化は [`decode_params`])、トリガーは u64 の並び (`tp`, `tn` 個)。
-//!   成功は 0、失敗はエラー文の (ptr << 32 | len)
+//! - `ibgm_create(kind, sr, seed, pp, pn) -> u64`: 種類の番号 (マニフェストの並び) の実行時のものを作る。
+//!   パラメータは `params()` の並びで (`pp`, `pn` バイト。符号化は [`decode_params`])。
+//!   成功は `CREATED | 遅れ` (遅れはサンプル数。[`CREATED`])、失敗はエラー文の (ptr << 32 | len)
 //! - `ibgm_io() -> ptr`: 入出力のバッファ `[f32; 4 * MAX_BLOCK]` (l, r, sc の l, sc の r) と、その後ろに出来事の欄
 //!   `[[u32; 8]; MAX_EVENTS]` (符号化は [`encode_event`])
 //! - `ibgm_run(n, flags, nev)`: 本体の描画はこれだけを呼ぶ。出来事の欄の nev 個を挟みながら n サンプルを
-//!   `Effect::run` (io の l・r をその場で) か `Instrument::run` (io の l・r に書く) に渡す。flags の 1 = sc あり
+//!   `Effect::run` (io の l・r をその場で) か `Instrument::run` (io の l・r に書く) に渡す。flags の 1 = sc あり。
+//!   エフェクトのイベントの入力ポート (`triggers`) の出来事も、同じ欄に `NoteOn`・`NoteOff` で入る
 //! - `ibgm_set(i, v)`・`ibgm_control(sr, spb, beat, frame)`
 //! - エフェクト: `ibgm_process(n, flags, sr, spb, beat, frame, cframe)` (io の l・r をその場で)
-//! - 音源: `ibgm_note_on(id, midi (NaN なら None), vel, legato, len, pre)`・`ibgm_note_off(id)`・
+//! - `ibgm_note_on(id, midi (NaN なら None), vel, legato, len)`・`ibgm_note_off(id)` (エフェクトは `Effect::event` に渡す)
+//! - 音源:
 //!   `ibgm_render(n, flags, sr, spb, beat, cframe)` (io の l・r に書く)
+//! - ノード (`NodeKind`): `ibgm_node_io() -> ptr` は `create` の後の置き場の位置 `[u32; 4]` = [値の入力, 値の出力,
+//!   イベントの入力, イベントの出力]。値はポート × 番号 × チャンネルごとに `MAX_BLOCK` 個の f32、イベントはどちらも
+//!   `[[u32; 8]; MAX_EVENTS]` (8 語目がポート × 番号の通し番号。ノートオン・オフだけで、ほかは捨てる)。`ibgm_node_run(n, nev, nin) -> nout` は io の出来事の欄の
+//!   nev 個 (`Set`・`Control`) と入力のイベント nin 個で n サンプルを `Node::run` に渡し、出力のイベントの数を返す
 //! - flags: 1 = sc あり、2 = 先に `control` を呼ぶ (その Ctx の frame は cframe)。呼び出しの回数を半分にするため、
 //!   本体は `control` を次の `process`・`render` に載せて送る
 //!
 //! 1 つの WASM のインスタンスが持つ実行時のものは 1 つだけ (本体はエフェクト・音源ごとにインスタンスを作る)。
 //!
 //! マニフェスト (UTF-8、1 行 1 項目、タブ区切り):
-//! `sdk <版>` / `effect <名前> <none|signal|notes|notes_self>` / `instrument <名前>` /
-//! `param <名前> <num|int|bool|text|choice> <既定値> [<選択肢>…]` (param は直前の種類のもの)
+//! `sdk <版>` / `effect <名前>` / `instrument <名前>` / `node <名前>` /
+//! `param <名前> <num|int|bool|text|choice> <既定値> [<選択肢>…]` / `in <名前> <value2|value1|events> <番号の長さ|param:名前> [required]`
+//! / `out <名前> …` (param・in・out は直前の種類のもの。effect の in は `audio`・数値のパラメータのほかの入力ポート。out は node だけ)
 
 use crate::{
-    BlockEvent, Ctx, Effect, Instrument, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Source,
-    Value,
+    BlockEvent, Channels, Count, Ctx, Effect, Instrument, MAX_BLOCK, Node, NodeIo, Param,
+    ParamDesc, ParamMap, PortDesc, PortType, Registry, Value, port_sizes,
 };
 use std::cell::UnsafeCell;
 
 enum Rt {
     Fx(Box<dyn Effect>),
     Inst(Box<dyn Instrument>),
+    Node(Box<NodeRt>),
+}
+
+/// ノードと、本体とやりとりする置き場
+struct NodeRt {
+    node: Box<dyn Node>,
+    /// 値の入力・出力 (チャンネルごとに `MAX_BLOCK`)
+    vin: Vec<f32>,
+    vout: Vec<f32>,
+    /// イベントの入力・出力の欄 (`MAX_EVENTS`)
+    ein: Vec<[u32; 8]>,
+    eout: Vec<[u32; 8]>,
+    /// イベントの入力・出力の口の数
+    nein: usize,
+    neout: usize,
+    /// [`NodeRt`] の置き場の位置 (`ibgm_node_io` が返す)
+    ptrs: [u32; 4],
 }
 
 struct Guest {
@@ -55,6 +79,8 @@ unsafe impl<T> Sync for Global<T> {}
 static G: Global<Option<Guest>> = Global(UnsafeCell::new(None));
 /// `ibgm_run` で 1 回に渡せる出来事の数の上限 (超えるときは本体が `set`・`control`・`process` などに分けて呼ぶ)
 pub const MAX_EVENTS: usize = 512;
+/// `ibgm_create` の成功の印 (下位 32 ビットが遅れ。エラー文の位置 (ptr << 32) は 2^63 に届かない)
+pub const CREATED: u64 = 1 << 63;
 
 #[repr(C)]
 struct Io {
@@ -94,10 +120,9 @@ pub fn encode_event(at: u32, e: &BlockEvent) -> [u32; 8] {
             vel,
             legato,
             len,
-            pre,
         } => {
             let m = midi.unwrap_or(f32::NAN).to_bits();
-            [at, 2, id, m, vel.to_bits(), legato as u32, len, pre]
+            [at, 2, id, m, vel.to_bits(), legato as u32, len, 0]
         }
         BlockEvent::NoteOff(id) => [at, 3, id, 0, 0, 0, 0, 0],
     }
@@ -121,7 +146,6 @@ pub fn decode_event(w: &[u32; 8]) -> Option<(u32, BlockEvent)> {
             vel: f(w[4]),
             legato: w[5] != 0,
             len: w[6],
-            pre: w[7],
         },
         3 => BlockEvent::NoteOff(w[2]),
         _ => return None,
@@ -153,23 +177,21 @@ pub fn init(register: fn(&mut Registry) -> Result<(), String>) -> u64 {
         }
     };
     for k in reg.effects() {
-        let src = match k.source() {
-            Source::None => "none",
-            Source::Signal => "signal",
-            Source::Notes {
-                self_if_empty: false,
-            } => "notes",
-            Source::Notes {
-                self_if_empty: true,
-            } => "notes_self",
-        };
-        m.push_str(&format!("effect\t{}\t{src}\n", k.name()));
+        m.push_str(&format!("effect\t{}\n", k.name()));
         param_lines(&mut m, k.params());
+        m.push_str(&port_lines("in", k.inputs()));
         kinds += 1;
     }
     for k in reg.instruments() {
         m.push_str(&format!("instrument\t{}\n", k.name()));
         param_lines(&mut m, k.params());
+        kinds += 1;
+    }
+    for k in reg.nodes() {
+        m.push_str(&format!("node\t{}\n", k.name()));
+        param_lines(&mut m, k.params());
+        m.push_str(&port_lines("in", k.inputs()));
+        m.push_str(&port_lines("out", k.outputs()));
         kinds += 1;
     }
     let ctx = Ctx {
@@ -190,6 +212,29 @@ pub fn init(register: fn(&mut Registry) -> Result<(), String>) -> u64 {
         })
     };
     pack(&g().msg)
+}
+
+/// ポートの宣言のマニフェストの行 (`in`・`out`)
+pub fn port_lines(head: &str, ports: &[PortDesc]) -> String {
+    let mut m = String::new();
+    for p in ports {
+        let ty = match p.ty {
+            PortType::Value {
+                channels: Channels::Stereo,
+            } => "value2",
+            PortType::Value {
+                channels: Channels::Mono,
+            } => "value1",
+            PortType::Events => "events",
+        };
+        let count = match p.count {
+            Count::Fixed(n) => n.to_string(),
+            Count::Param(s) => format!("param:{s}"),
+        };
+        let req = if p.required { "\trequired" } else { "" };
+        m.push_str(&format!("{head}\t{}\t{ty}\t{count}{req}\n", p.name));
+    }
+    m
 }
 
 pub fn alloc(n: u32) -> *mut u8 {
@@ -250,43 +295,59 @@ pub fn encode_params(p: &ParamMap) -> Vec<u8> {
 }
 
 /// # Safety
-/// pp・tp は本体が `alloc` で確保して書いた範囲
-pub unsafe fn create(
-    kind: u32,
-    sr: f32,
-    seed: u32,
-    pp: *const u8,
-    pn: u32,
-    tp: *const u64,
-    tn: u32,
-) -> u64 {
+/// pp は本体が `alloc` で確保して書いた範囲
+pub unsafe fn create(kind: u32, sr: f32, seed: u32, pp: *const u8, pn: u32) -> u64 {
     let g = g();
     // SAFETY: 呼び出し側の約束
-    let (pb, trig) = unsafe {
-        (
-            std::slice::from_raw_parts(pp, pn as usize),
-            std::slice::from_raw_parts(tp, tn as usize).to_vec(),
-        )
-    };
+    let pb = unsafe { std::slice::from_raw_parts(pp, pn as usize) };
     let kind = kind as usize;
     let n_fx = g.reg.effects().count();
+    let n_inst = g.reg.instruments().count();
     let r = if kind < n_fx {
         let k = g.reg.effects().nth(kind).unwrap();
         decode_params(k.params(), pb)
-            .and_then(|p| k.create(&p, sr, trig))
+            .and_then(|p| k.create(&p, sr))
             .map(Rt::Fx)
-    } else if kind < g.kinds {
+    } else if kind < n_fx + n_inst {
         let k = g.reg.instruments().nth(kind - n_fx).unwrap();
         decode_params(k.params(), pb)
             .and_then(|p| k.create(&p, sr, seed))
             .map(Rt::Inst)
+    } else if kind < g.kinds {
+        let k = g.reg.nodes().nth(kind - n_fx - n_inst).unwrap();
+        decode_params(k.params(), pb).and_then(|p| {
+            let (cin, nein) = port_sizes(&p, k.inputs())?;
+            let (cout, neout) = port_sizes(&p, k.outputs())?;
+            let mut x = Box::new(NodeRt {
+                node: k.create(&p, sr, seed)?,
+                vin: vec![0.0; cin * MAX_BLOCK],
+                vout: vec![0.0; cout * MAX_BLOCK],
+                ein: vec![[0; 8]; MAX_EVENTS],
+                eout: vec![[0; 8]; MAX_EVENTS],
+                nein,
+                neout,
+                ptrs: [0; 4],
+            });
+            x.ptrs = [
+                x.vin.as_ptr() as u32,
+                x.vout.as_ptr() as u32,
+                x.ein.as_ptr() as u32,
+                x.eout.as_ptr() as u32,
+            ];
+            Ok(Rt::Node(x))
+        })
     } else {
         Err(format!("種類の番号 {kind} がありません"))
     };
     match r {
         Ok(rt) => {
+            let lat = match &rt {
+                Rt::Fx(f) => f.latency(),
+                Rt::Inst(x) => x.latency(),
+                Rt::Node(x) => x.node.latency(),
+            };
             g.rt = Some(rt);
-            0
+            CREATED | lat as u64
         }
         Err(e) => {
             g.msg = e;
@@ -297,6 +358,66 @@ pub unsafe fn create(
 
 pub fn io_ptr() -> *mut f32 {
     io().audio.as_mut_ptr()
+}
+
+/// ノードの置き場の位置 `[u32; 4]` (ノードでなければ 0)
+pub fn node_io() -> *const u32 {
+    match &g().rt {
+        Some(Rt::Node(x)) => x.ptrs.as_ptr(),
+        _ => std::ptr::null(),
+    }
+}
+
+/// ノードの 1 ブロック。出力のイベントの数を返す (欄に入らない分は捨てる)
+/// ポートのイベントはノートだけ (8 語目をポートに使うので、8 語すべてを使う `Control` は渡せない)
+pub fn is_note(e: &BlockEvent) -> bool {
+    matches!(e, BlockEvent::NoteOn { .. } | BlockEvent::NoteOff { .. })
+}
+
+pub fn node_run(n: u32, nev: u32, nin: u32) -> u32 {
+    let g = g();
+    let io = io();
+    g.ev.clear();
+    let nev = (nev as usize).min(MAX_EVENTS);
+    g.ev.extend(io.ev[..nev].iter().filter_map(decode_event));
+    let Some(Rt::Node(x)) = &mut g.rt else {
+        return 0;
+    };
+    let n = (n as usize).min(MAX_BLOCK);
+    let mut ev_in = vec![vec![]; x.nein];
+    for w in &x.ein[..(nin as usize).min(MAX_EVENTS)] {
+        if let (Some(e), Some(v)) = (decode_event(w), ev_in.get_mut(w[7] as usize))
+            && is_note(&e.1)
+        {
+            v.push(e);
+        }
+    }
+    let ins: Vec<&[f32]> = x.vin.chunks(MAX_BLOCK).map(|c| &c[..n]).collect();
+    let mut outs: Vec<&mut [f32]> = x.vout.chunks_mut(MAX_BLOCK).map(|c| &mut c[..n]).collect();
+    let ev_in: Vec<&[(u32, BlockEvent)]> = ev_in.iter().map(|v| &v[..]).collect();
+    let mut ev_out = vec![vec![]; x.neout];
+    x.node.run(
+        &mut NodeIo {
+            n,
+            ins: &ins,
+            outs: &mut outs,
+            ev_in: &ev_in,
+            ev_out: &mut ev_out,
+        },
+        &g.ev,
+    );
+    // ponytail: 1 ブロックの出力のイベントは MAX_EVENTS まで (超えた分は捨てる)
+    let mut k = 0;
+    for (slot, v) in ev_out.iter().enumerate() {
+        for (at, e) in v.iter().filter(|e| is_note(&e.1)) {
+            if k < MAX_EVENTS {
+                x.eout[k] = encode_event(*at, e);
+                x.eout[k][7] = slot as u32;
+                k += 1;
+            }
+        }
+    }
+    k as u32
 }
 
 pub fn run(n: u32, flags: u32, nev: u32) {
@@ -313,7 +434,7 @@ pub fn run(n: u32, flags: u32, nev: u32) {
     match &mut g.rt {
         Some(Rt::Fx(f)) => f.run(&mut l[..n], &mut r[..n], sc, &g.ev),
         Some(Rt::Inst(x)) => x.run(&mut l[..n], &mut r[..n], &g.ev),
-        None => {}
+        _ => {}
     }
 }
 
@@ -321,6 +442,7 @@ pub fn set(i: u32, v: f32) {
     match &mut g().rt {
         Some(Rt::Fx(f)) => f.set(i as usize, v),
         Some(Rt::Inst(x)) => x.set(i as usize, v),
+        Some(Rt::Node(x)) => x.node.set(i as usize, v),
         None => {}
     }
 }
@@ -340,6 +462,7 @@ pub fn control(sr: f32, spb: f32, beat: f64, frame: u64) {
     match &mut g.rt {
         Some(Rt::Fx(f)) => f.control(&g.ctx),
         Some(Rt::Inst(x)) => x.control(&g.ctx),
+        Some(Rt::Node(x)) => x.node.control(&g.ctx),
         None => {}
     }
 }
@@ -359,16 +482,26 @@ pub fn process(n: u32, flags: u32, sr: f32, spb: f32, beat: f64, frame: u64, cfr
     }
 }
 
-pub fn note_on(id: u32, midi: f32, vel: f32, legato: u32, len: u32, pre: u32) {
-    if let Some(Rt::Inst(x)) = &mut g().rt {
-        let midi = (!midi.is_nan()).then_some(midi);
-        x.note_on(id, midi, vel, legato != 0, len, pre);
+pub fn note_on(id: u32, midi: f32, vel: f32, legato: u32, len: u32) {
+    let midi = (!midi.is_nan()).then_some(midi);
+    match &mut g().rt {
+        Some(Rt::Inst(x)) => x.note_on(id, midi, vel, legato != 0, len),
+        Some(Rt::Fx(f)) => f.event(&BlockEvent::NoteOn {
+            id,
+            midi,
+            vel,
+            legato: legato != 0,
+            len,
+        }),
+        _ => {}
     }
 }
 
 pub fn note_off(id: u32) {
-    if let Some(Rt::Inst(x)) = &mut g().rt {
-        x.note_off(id);
+    match &mut g().rt {
+        Some(Rt::Inst(x)) => x.note_off(id),
+        Some(Rt::Fx(f)) => f.event(&BlockEvent::NoteOff(id)),
+        _ => {}
     }
 }
 
@@ -407,10 +540,8 @@ macro_rules! export_plugin {
                 seed: u32,
                 pp: *const u8,
                 pn: u32,
-                tp: *const u64,
-                tn: u32,
             ) -> u64 {
-                unsafe { g::create(kind, sr, seed, pp, pn, tp, tn) }
+                unsafe { g::create(kind, sr, seed, pp, pn) }
             }
             #[unsafe(no_mangle)]
             extern "C" fn ibgm_io() -> *mut f32 {
@@ -419,6 +550,14 @@ macro_rules! export_plugin {
             #[unsafe(no_mangle)]
             extern "C" fn ibgm_run(n: u32, flags: u32, nev: u32) {
                 g::run(n, flags, nev)
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_node_io() -> *const u32 {
+                g::node_io()
+            }
+            #[unsafe(no_mangle)]
+            extern "C" fn ibgm_node_run(n: u32, nev: u32, nin: u32) -> u32 {
+                g::node_run(n, nev, nin)
             }
             #[unsafe(no_mangle)]
             extern "C" fn ibgm_set(i: u32, v: f32) {
@@ -441,15 +580,8 @@ macro_rules! export_plugin {
                 g::process(n, flags, sr, spb, beat, frame, cframe)
             }
             #[unsafe(no_mangle)]
-            extern "C" fn ibgm_note_on(
-                id: u32,
-                midi: f32,
-                vel: f32,
-                legato: u32,
-                len: u32,
-                pre: u32,
-            ) {
-                g::note_on(id, midi, vel, legato, len, pre)
+            extern "C" fn ibgm_note_on(id: u32, midi: f32, vel: f32, legato: u32, len: u32) {
+                g::note_on(id, midi, vel, legato, len)
             }
             #[unsafe(no_mangle)]
             extern "C" fn ibgm_note_off(id: u32) {
@@ -523,7 +655,6 @@ mod tests {
                     vel: 0.8,
                     legato: true,
                     len: 4800,
-                    pre: 12,
                 },
             ),
             (
@@ -534,7 +665,6 @@ mod tests {
                     vel: 1.0,
                     legato: false,
                     len: 1,
-                    pre: 0,
                 },
             ),
             (255, BlockEvent::NoteOff(9)),

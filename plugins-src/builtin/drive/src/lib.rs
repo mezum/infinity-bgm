@@ -1,7 +1,7 @@
 //! 組み込みのエフェクト `drive` (`cargo xtask wasm` が plugins/builtin/drive/drive.wasm に置く)。
 //! パラメータの並び (`ParamDesc`) は譜面の書き出しの順、処理の計算の順番は PCM を決める (変えると既存の曲の音が変わる)
 
-use ibgm_dsp::os::Os4;
+use ibgm_dsp::os::{OS4_DELAY, Os4};
 use ibgm_dsp::params::{flag, num};
 use ibgm_sdk::{Ctx, Effect, EffectKind, ParamDesc, ParamMap, Registry};
 
@@ -27,7 +27,7 @@ impl EffectKind for Drive {
         ];
         P
     }
-    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(DriveFx {
             amount: p.num("amount")?,
             mix: p.num("mix")?,
@@ -37,6 +37,14 @@ impl EffectKind for Drive {
 }
 
 impl Effect for DriveFx {
+    /// `oversample` の 4 倍の往復の分
+    fn latency(&self) -> u32 {
+        if self.os.is_some() {
+            OS4_DELAY as u32
+        } else {
+            0
+        }
+    }
     fn set(&mut self, i: usize, v: f32) {
         *[&mut self.amount, &mut self.mix][i] = v;
     }

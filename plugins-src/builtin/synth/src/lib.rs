@@ -9,7 +9,7 @@
 mod env;
 
 use env::{Env, EnvC, Stage};
-use ibgm_dsp::os::Down4;
+use ibgm_dsp::os::{DOWN4_DELAY, Down4};
 use ibgm_dsp::params::{choice, flag, int, pick, read_nums};
 use ibgm_dsp::{FilterMode, Lfo, LfoWave, Svf, nums, rand};
 use ibgm_sdk::{
@@ -675,6 +675,10 @@ impl Synth {
 }
 
 impl Instrument for Synth {
+    /// `oversample` の出口の間引きの分
+    fn latency(&self) -> u32 {
+        if self.k == OS { DOWN4_DELAY as u32 } else { 0 }
+    }
     fn note_off(&mut self, id: u32) {
         for v in self.voices.iter_mut().filter(|v| v.id == id) {
             v.held = false;
@@ -873,7 +877,7 @@ impl Instrument for Synth {
         }
     }
 
-    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, _: u32, _: u32) {
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, _: u32) {
         let midi = midi.unwrap_or(60.0);
         self.clock += 1;
         let mono = self.voices.len() == 1;
@@ -1145,7 +1149,7 @@ mod tests {
     fn play(m: &ParamMap, bpm: f32, n: usize, chunks: &[usize]) -> Vec<f32> {
         let mut s = SYNTH.create(m, SR, 7).unwrap();
         let spb = SR * 60.0 / bpm;
-        s.note_on(1, Some(57.0), 0.8, false, n as u32, 0);
+        s.note_on(1, Some(57.0), 0.8, false, n as u32);
         let mut out = vec![];
         let (mut l, mut r) = ([0.0; CTRL], [0.0; CTRL]);
         for b in 0..n / CTRL {
@@ -1354,7 +1358,7 @@ mod tests {
                 ("oversample", Value::Bool(os)),
             ]);
             let mut s = SYNTH.create(&m, SR, 7).unwrap();
-            s.note_on(1, Some(93.0), 0.8, false, 0, 0);
+            s.note_on(1, Some(93.0), 0.8, false, 0);
             let (mut x, mut l, mut r) = (vec![], [0.0; CTRL], [0.0; CTRL]);
             for b in 0..(60_000 / CTRL) {
                 let frame = (b * CTRL) as u64;

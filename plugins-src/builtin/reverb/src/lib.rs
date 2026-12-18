@@ -53,7 +53,7 @@ impl EffectKind for Reverb {
         ];
         P
     }
-    fn create(&self, p: &ParamMap, sr: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, sr: f32) -> Result<Box<dyn Effect>, String> {
         let mut v = [0.0; 11];
         for (x, d) in v.iter_mut().zip(self.params()) {
             *x = p.num(d.name)?;
@@ -289,7 +289,7 @@ mod tests {
         for (n, v) in set {
             p.0.iter_mut().find(|(k, _)| k == n).unwrap().1 = Value::Num(*v);
         }
-        let mut fx = Reverb.create(&p, SR, vec![]).unwrap();
+        let mut fx = Reverb.create(&p, SR).unwrap();
         let (mut l, mut r) = (xl.to_vec(), xr.to_vec());
         for (i, (bl, br)) in l.chunks_mut(CTRL).zip(r.chunks_mut(CTRL)).enumerate() {
             let ctx = Ctx {

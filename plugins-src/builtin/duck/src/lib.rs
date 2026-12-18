@@ -1,18 +1,20 @@
 //! 組み込みのエフェクト `duck` (`cargo xtask wasm` が plugins/builtin/duck/duck.wasm に置く)。
 //! パラメータの並び (`ParamDesc`) は譜面の書き出しの順、処理の計算の順番は PCM を決める (変えると既存の曲の音が変わる)
 
-use ibgm_dsp::params::{num, text};
-use ibgm_sdk::{Ctx, Effect, EffectKind, ParamDesc, ParamMap, Registry, Source};
+use ibgm_dsp::params::num;
+use ibgm_sdk::{BlockEvent, Ctx, Effect, EffectKind, ParamDesc, ParamMap, PortDesc, Registry};
 
-/// サイドチェインダッキング。source トラックのノート頭で音量を下げ、release 拍かけて戻す。
-/// source が空なら何もしない
+/// サイドチェインダッキング。`triggers` のポートに来たノートの頭で音量を下げ、release 拍かけて戻す。
+/// つないでいなければ何もしない
 pub struct Duck;
 
 struct DuckFx {
     depth: f32,
     release: f32,
-    triggers: Vec<u64>,
-    i: usize,
+    /// 最後のノートの頭 (曲頭からのサンプル位置)
+    last: Option<u64>,
+    /// `event` で受けたノートの頭 (次の `process` の頭の位置)
+    hit: bool,
     gain: f32,
     rel: f32,
 }
@@ -22,24 +24,19 @@ impl EffectKind for Duck {
         "duck"
     }
     fn params(&self) -> &[ParamDesc] {
-        const P: &[ParamDesc] = &[
-            text("source", "kick"),
-            num("depth", 0.6),
-            num("release", 0.5),
-        ];
+        const P: &[ParamDesc] = &[num("depth", 0.6), num("release", 0.5)];
         P
     }
-    fn source(&self) -> Source {
-        Source::Notes {
-            self_if_empty: false,
-        }
+    fn inputs(&self) -> &[PortDesc] {
+        const I: &[PortDesc] = &[PortDesc::events("triggers")];
+        I
     }
-    fn create(&self, p: &ParamMap, _: f32, triggers: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(DuckFx {
             depth: p.num("depth")?,
             release: p.num("release")?,
-            triggers,
-            i: 0,
+            last: None,
+            hit: false,
             gain: 1.0,
             rel: 1.0,
         }))
@@ -49,23 +46,27 @@ impl EffectKind for Duck {
 impl Effect for DuckFx {
     fn set(&mut self, i: usize, v: f32) {
         match i {
-            1 => self.depth = v,
+            0 => self.depth = v,
             _ => self.release = v,
         }
     }
     fn control(&mut self, ctx: &Ctx) {
         self.rel = self.release.max(0.01) * ctx.spb;
     }
+    fn event(&mut self, e: &BlockEvent) {
+        if matches!(e, BlockEvent::NoteOn { .. }) {
+            self.hit = true;
+        }
+    }
     fn process(&mut self, l: &mut [f32], r: &mut [f32], _: Option<[&[f32]; 2]>, ctx: &Ctx) {
-        let (triggers, ti) = (&self.triggers, &mut self.i);
+        if std::mem::take(&mut self.hit) {
+            self.last = Some(ctx.frame);
+        }
         let smooth = 1.0 - (-1.0 / (0.002 * ctx.sr)).exp(); // 2ms で追従 (クリック防止)
         for i in 0..l.len() {
             let pos = ctx.frame + i as u64;
-            while *ti + 1 < triggers.len() && triggers[*ti + 1] <= pos {
-                *ti += 1;
-            }
-            let target = match triggers.get(*ti) {
-                Some(&t) if t <= pos => {
+            let target = match self.last {
+                Some(t) => {
                     let x = ((pos - t) as f32 / self.rel).min(1.0);
                     1.0 - self.depth * (1.0 - x) * (1.0 - x)
                 }

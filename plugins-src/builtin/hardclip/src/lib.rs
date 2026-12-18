@@ -5,7 +5,7 @@
 //! bias を 0 以外にすると片側だけ先に潰れる非対称の歪み (偶数次の倍音) になる。bias の分は引き戻すので、無音は無音のまま。
 //! `oversample: true` で 4 倍のレートで処理する (折り返しが減る。64 サンプル遅れる)
 
-use ibgm_dsp::os::Os4;
+use ibgm_dsp::os::{OS4_DELAY, Os4};
 use ibgm_sdk::{Ctx, Effect, EffectKind, Param, ParamDesc, ParamMap, Registry};
 
 /// 本体の登録簿に足す (本体が起動時に 1 回呼ぶ)
@@ -55,7 +55,7 @@ impl EffectKind for HardClip {
         PARAMS
     }
 
-    fn create(&self, p: &ParamMap, _sr: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _sr: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(Clip {
             v: [
                 p.num("drive")?,
@@ -75,6 +75,14 @@ struct Clip {
 }
 
 impl Effect for Clip {
+    /// `oversample` の 4 倍の往復の分
+    fn latency(&self) -> u32 {
+        if self.os.is_some() {
+            OS4_DELAY as u32
+        } else {
+            0
+        }
+    }
     fn set(&mut self, index: usize, v: f32) {
         self.v[index] = v;
     }
@@ -105,7 +113,7 @@ mod tests {
         for (n, v) in set {
             p.0.iter_mut().find(|(k, _)| k == n).unwrap().1 = Value::Num(*v);
         }
-        let mut fx = HardClip.create(&p, 48_000.0, vec![]).unwrap();
+        let mut fx = HardClip.create(&p, 48_000.0).unwrap();
         let (mut l, mut r) = (x.to_vec(), x.to_vec());
         for (i, (bl, br)) in l.chunks_mut(CTRL).zip(r.chunks_mut(CTRL)).enumerate() {
             let ctx = Ctx {

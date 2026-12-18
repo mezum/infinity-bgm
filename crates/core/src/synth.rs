@@ -2862,18 +2862,6 @@ fn drum_var(kit: DrumKit, kind: DrumKind, var: u8) -> (f32, f32, f32, f32) {
     t[i]
 }
 
-impl DrumParams {
-    /// ノートの拍より前に鳴らし始める長さ (秒)。クラップは前打ちのバーストを拍の前に置き、主バースト
-    /// (余韻の頭) をちょうど拍に合わせる (レンダラがノートオンをこの分だけ早める。譜面上は拍の上のまま)
-    pub fn preroll(&self) -> f32 {
-        if self.kind == DrumKind::Clap && !self.reverse {
-            self.kit.def().clap.win
-        } else {
-            0.0
-        }
-    }
-}
-
 serialize_non_default!(DrumParams {
     kind;
     tune,
@@ -3057,8 +3045,11 @@ struct Guarded {
 }
 
 impl InstrumentRt for Guarded {
-    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32, pre: u32) {
-        self.inst.note_on(id, midi, vel, legato, len, pre);
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32) {
+        self.inst.note_on(id, midi, vel, legato, len);
+    }
+    fn latency(&self) -> u32 {
+        self.inst.latency()
     }
     fn note_off(&mut self, id: u32) {
         self.inst.note_off(id);

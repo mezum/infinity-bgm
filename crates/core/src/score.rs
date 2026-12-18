@@ -579,6 +579,37 @@ pub enum NodeKind {
     Limiter { ceiling: f32, lookahead: bool },
     /// 曲の出力
     Renderer,
+    /// 登録簿のノード (SDK の `NodeKind`。複数の入出力ポートを持つ)
+    Plugin(PluginNode),
+}
+
+/// 登録簿のノードの定義 (種類と、全パラメータの値。並びは `kind.params()` と同じ)
+#[derive(Clone)]
+pub struct PluginNode {
+    pub kind: &'static dyn ibgm_sdk::NodeKind,
+    pub params: ibgm_sdk::ParamMap,
+}
+
+impl PartialEq for PluginNode {
+    fn eq(&self, o: &PluginNode) -> bool {
+        self.kind.name() == o.kind.name() && self.params == o.params
+    }
+}
+
+impl std::fmt::Debug for PluginNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.debug_struct("PluginNode")
+            .field("kind", &self.kind.name())
+            .field("params", &self.params)
+            .finish()
+    }
+}
+
+/// `type:` を先頭に、既定値と違うパラメータだけを `params()` の並びで書く
+impl Serialize for PluginNode {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        crate::fx::write_params(s, self.kind.name(), self.kind.params(), &self.params)
+    }
 }
 
 impl NodeKind {
@@ -596,6 +627,7 @@ impl NodeKind {
             NodeKind::Bandlimit => "bandlimit",
             NodeKind::Limiter { .. } => "limiter",
             NodeKind::Renderer => "renderer",
+            NodeKind::Plugin(p) => p.kind.name(),
         }
     }
 }
@@ -789,6 +821,7 @@ enum Own {
 enum KindRef<'a> {
     Inst(&'a Instrument),
     Fx(&'a FxSpec),
+    Node(&'a PluginNode),
     Own(Own),
 }
 
@@ -835,6 +868,7 @@ impl Serialize for Node {
         let kind = match &self.kind {
             NodeKind::Inst(i) => KindRef::Inst(i),
             NodeKind::Fx(f) => KindRef::Fx(f),
+            NodeKind::Plugin(p) => KindRef::Node(p),
             NodeKind::Track { clips } => KindRef::Own(Own::Track {
                 clips: clips.iter().map(TrackClip::from).collect(),
             }),
@@ -1075,6 +1109,14 @@ fn node_of(entries: Vec<(Tree, Tree)>) -> Result<Node, String> {
                     return Err(at(SOURCE_IN_NODES.into()));
                 }
                 NodeKind::Fx(from_tree(&Tree::Map(m)).map_err(at)?)
+            } else if let Some(kind) = reg.node(&ty) {
+                let mut raw = vec![];
+                for (k, v) in m.into_iter().skip(1) {
+                    raw.push((tree_str(k, "項目の名前")?, from_tree(&v).map_err(at)?));
+                }
+                let params = crate::fx::read_params::<serde::de::value::Error>(kind.params(), raw)
+                    .map_err(|e| at(e.to_string()))?;
+                NodeKind::Plugin(PluginNode { kind, params })
             } else {
                 let mut names = vec![
                     "track",
@@ -1089,6 +1131,7 @@ fn node_of(entries: Vec<(Tree, Tree)>) -> Result<Node, String> {
                 ];
                 names.extend(reg.instruments().map(|k| k.name()));
                 names.extend(reg.effects().map(|k| k.name()));
+                names.extend(reg.nodes().map(|k| k.name()));
                 return Err(at(format!(
                     "unknown variant `{ty}`, expected {}",
                     crate::fx::one_of(&names)

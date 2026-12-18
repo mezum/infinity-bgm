@@ -6,9 +6,9 @@
 
 use crate::render::Ctx;
 use crate::synth::{FilterMode, LfoWave};
-use ibgm_dsp::os::{OS4_DELAY, UP4_DELAY, Up4};
+use ibgm_dsp::os::{UP4_DELAY, Up4};
 use ibgm_sdk::{
-    BlockEvent, Effect, EffectKind, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Source, Value,
+    BlockEvent, Effect, EffectKind, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Value,
 };
 use serde::de::{self, IntoDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -102,6 +102,7 @@ pub fn registry() -> &'static Registry {
         let add = |r: &mut Registry, k: &Kind| match *k {
             Kind::Fx(f) => r.add_effect(f),
             Kind::Inst(i) => r.add_instrument(i),
+            Kind::Node(n) => r.add_node(n),
         };
         let mut r = Registry::new();
         for w in crate::plugins::wasm_kinds()
@@ -692,17 +693,13 @@ params!(Haas { time, mix });
 params!(Notepan { depth });
 
 impl FxSpec {
-    /// 検出信号やトリガーに使う他トラック名 (種類の `Source` が None でないものの、パラメータ `source`)。
+    /// 検出信号やトリガーに使う他トラック名 (作曲のまとまり `Draft` の comp・duck・notepan の `source`。下ろすと入力ポートの配線になる)。
     /// 空ならそのトラック自身
     pub fn source(&self) -> Option<&str> {
         match self {
             FxSpec::Comp(p) => Some(&p.source),
             FxSpec::Duck(p) => Some(&p.source),
             FxSpec::Notepan(p) => Some(&p.source),
-            FxSpec::Plugin(p) if p.kind.source() != Source::None => match p.params.get("source") {
-                Some(Value::Text(s)) => Some(s),
-                _ => Some(""),
-            },
             _ => None,
         }
     }
@@ -734,15 +731,6 @@ impl FxSpec {
             },
             _ => self.with_source(""),
         }
-    }
-
-    /// 出力の遅れ (サンプル)。`oversample: true` の段 (drive・hardclip) は 4 倍の往復の分 (`OS4_DELAY` = 64)
-    pub fn latency(&self) -> usize {
-        let os = self
-            .values()
-            .iter()
-            .any(|(n, v)| *n == "oversample" && *v == Value::Bool(true));
-        if os { OS4_DELAY } else { 0 }
     }
 
     /// 種類 (登録簿の `EffectKind`)
@@ -785,7 +773,7 @@ pub(crate) type ScBuf = [[f32; MAX_BLOCK]; 2];
 pub struct Fx {
     kind: &'static dyn EffectKind,
     e: Box<dyn Effect>,
-    /// サイドチェインの検出元 (トラック番号、`Source::Signal` の種類)。None なら自分の入力で検出
+    /// サイドチェインの検出元 (`process_sc` の `sc` の番号。ステレオの入力ポートを持つ種類)。None なら自分の入力で検出
     pub sc: Option<usize>,
     /// 出力を検査するか (第三者のプラグイン。組み込みは検査しない)
     guard: bool,
@@ -797,13 +785,12 @@ pub struct Fx {
 pub(crate) const GUARD_LIMIT: f32 = 32.0;
 
 impl Fx {
-    /// triggers は `Source::Notes` の種類 (duck・notepan など) の source トラックのノート開始位置
-    /// (サンプル、昇順)。失敗するのは種類の `create` (プラグイン) だけ
-    pub fn new(spec: &FxSpec, sr: f32, triggers: Vec<u64>) -> Result<Fx, String> {
+    /// 失敗するのは種類の `create` (プラグイン) だけ
+    pub fn new(spec: &FxSpec, sr: f32) -> Result<Fx, String> {
         let kind = spec.kind();
         Ok(Fx {
             kind,
-            e: kind.create(&spec.param_map(kind), sr, triggers)?,
+            e: kind.create(&spec.param_map(kind), sr)?,
             sc: None,
             guard: matches!(spec, FxSpec::Plugin(_)),
             warned: false,
@@ -814,7 +801,7 @@ impl Fx {
     pub fn from_kind(kind: &'static dyn EffectKind, p: &ParamMap, sr: f32) -> Result<Fx, String> {
         Ok(Fx {
             kind,
-            e: kind.create(p, sr, vec![])?,
+            e: kind.create(p, sr)?,
             sc: None,
             guard: !BUILTIN.contains(&kind.name()),
             warned: false,
@@ -826,6 +813,11 @@ impl Fx {
         if let Some(i) = num_index(self.kind.params(), name) {
             self.e.set(i, v);
         }
+    }
+
+    /// 入力に対して出力を遅らせるサンプル数 (種類が作った時に返す。oversample の drive・hardclip など)
+    pub fn latency(&self) -> usize {
+        self.e.latency() as usize
     }
 
     /// 制御レートでの係数更新
@@ -842,7 +834,7 @@ impl Fx {
         num_index(self.kind.params(), name)
     }
 
-    /// sc は各トラックのサイドチェイン信号 (`Source::Signal` の種類の source 用)
+    /// sc は各トラックのサイドチェイン信号 (`self.sc` の番号で引く)
     pub fn process_sc(&mut self, l: &mut [f32], r: &mut [f32], sc: &[ScBuf], ctx: &Ctx) {
         let n = l.len();
         let key = self.sc.and_then(|i| sc.get(i));
@@ -1084,6 +1076,30 @@ mod tests {
         }
     }
 
+    /// `run` と同じ区切りで、trig の位置 (曲頭から) にイベントの入力ポートの `NoteOn` を送る
+    fn run_trig(fx: &mut Fx, l: &mut [f32], r: &mut [f32], trig: &[usize]) {
+        for (b, (bl, br)) in l.chunks_mut(CTRL).zip(r.chunks_mut(CTRL)).enumerate() {
+            let f = b * CTRL;
+            let ctx = Ctx {
+                sr: SR,
+                spb: 24_000.0,
+                beat: f as f64 / 24_000.0,
+                frame: f as u64,
+            };
+            let mut ev = vec![(0, BlockEvent::Control(ctx))];
+            let on = BlockEvent::NoteOn {
+                id: 1,
+                midi: None,
+                vel: 1.0,
+                legato: false,
+                len: 1,
+            };
+            let here = trig.iter().filter(|&&t| (f..f + bl.len()).contains(&t));
+            ev.extend(here.map(|&t| ((t - f) as u32, on)));
+            fx.run_sc(bl, br, None, &ev);
+        }
+    }
+
     fn sine(hz: f32, secs: f32, amp: f32) -> Vec<f32> {
         (0..(secs * SR) as usize)
             .map(|i| amp * (TAU * hz * i as f32 / SR).sin())
@@ -1109,12 +1125,7 @@ mod tests {
     fn gain_db(spec: FxSpec, hz: f32) -> f32 {
         let x = sine(hz, 0.5, 0.25);
         let (mut l, mut r) = (x.clone(), x.clone());
-        run(
-            &mut Fx::new(&spec, SR, vec![]).unwrap(),
-            &mut l,
-            &mut r,
-            None,
-        );
+        run(&mut Fx::new(&spec, SR).unwrap(), &mut l, &mut r, None);
         let h = x.len() / 2;
         db(rms(&l[h..]) / rms(&x[h..]))
     }
@@ -1224,7 +1235,7 @@ mod tests {
         let out = |s: FxSpec, amp: f32| {
             let x = sine(1000.0, 1.0, amp);
             let (mut l, mut r) = (x.clone(), x.clone());
-            run(&mut Fx::new(&s, SR, vec![]).unwrap(), &mut l, &mut r, None);
+            run(&mut Fx::new(&s, SR).unwrap(), &mut l, &mut r, None);
             let h = l.len() / 2;
             db(l[h..].iter().fold(0f32, |m, v| m.max(v.abs())))
         };
@@ -1258,7 +1269,6 @@ mod tests {
                 ..Default::default()
             }),
             SR,
-            vec![],
         )
         .unwrap();
         fx.sc = Some(0);
@@ -1324,7 +1334,7 @@ mod tests {
         let x = noise(4.0);
         for s in specs {
             let (mut l, mut r) = (x.clone(), x.clone());
-            run(&mut Fx::new(&s, SR, vec![]).unwrap(), &mut l, &mut r, None);
+            run(&mut Fx::new(&s, SR).unwrap(), &mut l, &mut r, None);
             assert!(
                 l.iter().chain(&r).all(|v| v.is_finite() && v.abs() < 50.0),
                 "{s:?} が発散した"
@@ -1349,30 +1359,22 @@ mod tests {
             sync: 1.0,
             ..Default::default()
         });
-        run(
-            &mut Fx::new(&spec, SR, vec![]).unwrap(),
-            &mut l,
-            &mut r,
-            None,
-        );
+        run(&mut Fx::new(&spec, SR).unwrap(), &mut l, &mut r, None);
         assert!((l[24_000] - 0.5).abs() < 0.01, "{}", l[24_000]);
         assert!(l[24_000 + 6_000] < 0.01, "{}", l[30_000]);
         assert!(l[24_000 + 18_000] > 0.99, "{}", l[42_000]);
     }
 
     /// trait に移した組み込みのパラメータの記述 (`ParamDesc`) が、譜面の型付きの構造体と同じ並び・同じ既定値
-    /// (並びは書き出しの順、既定値は書き出しの差分の基準)
+    /// (並びは書き出しの順、既定値は書き出しの差分の基準)。構造体の `source` は作曲のまとまり (`Draft`) だけのもの
     #[test]
     fn builtin_kinds_match_typed_params() {
         for k in NATIVE {
             let spec: FxSpec = serde_saphyr::from_str(&format!("{{type: {}}}", k.name())).unwrap();
-            assert_eq!(
-                spec.values(),
-                ParamMap::defaults(k.params()).0,
-                "{}",
-                k.name()
-            );
-            for (d, (_, v)) in k.params().iter().zip(spec.values()) {
+            let mut values = spec.values();
+            values.retain(|(n, _)| *n != "source");
+            assert_eq!(values, ParamMap::defaults(k.params()).0, "{}", k.name());
+            for (d, (_, v)) in k.params().iter().zip(values) {
                 // オートメーションできる名前 (`params!`) と数値のパラメータが一致する
                 assert_eq!(
                     spec.clone().set(d.name, 0.0),
@@ -1419,7 +1421,7 @@ mod tests {
                     },
                 ]
             }
-            fn create(&self, _: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+            fn create(&self, _: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
                 Err("使わない".into())
             }
         }
@@ -1481,7 +1483,7 @@ mod tests {
             fn params(&self) -> &[ParamDesc] {
                 &[]
             }
-            fn create(&self, _: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+            fn create(&self, _: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
                 Ok(Box::new(BadFx))
             }
         }
@@ -1502,26 +1504,17 @@ mod tests {
             params: ParamMap(vec![]),
         });
         let (mut l, mut r) = (vec![0.5f32; 96], vec![0.5f32; 96]);
-        run(
-            &mut Fx::new(&spec, SR, vec![]).unwrap(),
-            &mut l,
-            &mut r,
-            None,
-        );
+        run(&mut Fx::new(&spec, SR).unwrap(), &mut l, &mut r, None);
         assert!(l[..64].iter().chain(&r[..64]).all(|x| *x == 0.0), "{l:?}");
         assert!(l[64..].iter().chain(&r[64..]).all(|x| *x == 0.5), "{l:?}");
-        assert!(
-            !Fx::new(&FxSpec::Drive(Drive::default()), SR, vec![])
-                .unwrap()
-                .guard
-        );
+        assert!(!Fx::new(&FxSpec::Drive(Drive::default()), SR).unwrap().guard);
     }
 
     /// オートメーション (`Fx::set`) がプラグインの中の値に届く
     #[test]
     fn plugin_automation_reaches_effect() {
         let spec: FxSpec = serde_saphyr::from_str("{type: hardclip, ceiling: 0.5}").unwrap();
-        let mut fx = Fx::new(&spec, SR, vec![]).unwrap();
+        let mut fx = Fx::new(&spec, SR).unwrap();
         let (mut l, mut r) = (vec![0.9f32; 64], vec![-0.9f32; 64]);
         run(&mut fx, &mut l[..32], &mut r[..32], None);
         fx.set("ceiling", 0.2);
@@ -1540,11 +1533,11 @@ mod tests {
             depth: 1.0,
             ..Default::default()
         });
-        run(
-            &mut Fx::new(&spec, SR, vec![0, 24_000]).unwrap(),
+        run_trig(
+            &mut Fx::new(&spec, SR).unwrap(),
             &mut l,
             &mut r,
-            None,
+            &[0, 24_000],
         );
         // 1 つめのノートは右、2 つめは左
         assert!(l[20_000] < 0.01 && r[20_000] > 0.99);

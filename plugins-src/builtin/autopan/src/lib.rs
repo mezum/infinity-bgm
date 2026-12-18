@@ -23,7 +23,7 @@ impl EffectKind for Autopan {
         const P: &[ParamDesc] = &[num("period", 2.0), num("depth", 0.5)];
         P
     }
-    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(AutopanFx {
             period: p.num("period")?,
             depth: p.num("depth")?,
