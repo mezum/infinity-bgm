@@ -756,7 +756,7 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
 - 変換は、古い形の譜面を読み、8.1 と同じ「下ろす」処理で配線にする。**作曲の下ろしと変換は同じコード** (古い `Track`・`Master` の型は、作曲のまとまり `Draft` として残す。10.3 の N8)。
 - 道具は本体のコマンドにする (D17): `infinity-bgm-cli convert old.yaml -o new.yaml` (複数のファイル・フォルダも)。保存先の譜面 (`--save-dir`) は利用者の手元にあり、リポジトリの xtask では届かないため。
 - 古い形を `render`・`play`・`--after` で読むと、「古い形の譜面です。`infinity-bgm-cli convert …` で変換してください」というエラーにする。
-- 再開 (`resume`) の状態は保存した譜面のパスを持つ (`ResumeState::score`)。古い形だと読めない。読めない時の今の動き (警告して新しい曲から始めるか) は**未確認**。
+- 再開 (`resume`) の状態は保存した譜面のパスを持つ (`ResumeState::score`)。古い形だと読めない。読めない時は「前回の曲を読めないので新しい曲から始めます」と出して新しい曲から始める (段 3 で確かめた。古い形も同じ動き)。
 - `examples/` (YAML 21 個) と `tests/fixtures/` (4 個) は道具で一度に変換してコミットする。テスト用の譜面は「変更しない前提」(docs/development.md) だが、
   決定 7 で形が変わるので、**PCM が変換の前と一致すること**を条件に変換する (9 章の段 3)。
 
@@ -883,6 +883,15 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
   - ダイジェストの書き直し (`IBGM_BLESS=1`) は、このコミットで 1 回だけ。段 2 で「`Draft` のダイジェストが不変」が通っていることをコミットの説明に書く。
 - 流すテスト: `cargo test --release -p ibgm-core`、`-p infinity-bgm` (再開)、`-p ibgm-compose` の `score_digest`、`-p ibgm-player` (fixtures を読むテスト)、baseline の compare。
 - ぶつかる所: ダイジェストのファイル (作曲の担当が毎回書き直す) — 段 2 の直後に続けて入れる。examples を書き直す作業 (例の曲の選び直し) とも直列。
+- 実装の記録 (2026-12-18):
+  - 統括の決定: 古い形を読むコード (`Draft::from_yaml`・`lower`) は消さず `convert` がそのまま使う。`Draft::lift` は公開のまま (`--after`・保存した譜面の読み込み)。
+  - `Score::from_yaml` は古い形 (`tracks:`・`master:` の行) を読むと、`convert` を案内するエラー (`OLD_FORMAT`) を返す。render・play・`--after` はファイル名を付けて出す。
+    再開の前回の曲が古い形なら、今の「読めない譜面」と同じく新しい曲から始める。直前の曲の履歴 (選び直し用) の古い形のファイルは読み飛ばす。
+  - `convert` (`Draft::convert`) は、`tracks:` より前の文 (先頭の項目・clips・コメント) をそのまま残し、`nodes:` を足す。トラック・マスターの行頭のコメントは、
+    そのグループの最初のノードの前に移す。行末のコメントは消える (examples・fixtures で 6 つ)。書き換えた文を読み直して下ろした譜面と同じになることを確かめてから書く。
+  - 配線の譜面のエフェクトは `source` を書き出さない (duck の既定値 `kick` にしておき、書き出しで省く)。`source:` を書くと読むときにエラー (段 2 の書き出しにあった `source: ""` だけは、保存した譜面を読めるように書いていないのと同じに扱う)。
+  - examples (21)・tests/fixtures (4) を `convert` で変換した。変換の前後で PCM は同じ (`scripts/baseline.sh compare`)。
+  - テストの中の古い形の短い譜面は、`Draft::from_yaml` で読むか (作曲のまとまりの検査)、配線の形に書き直した。
 
 #### 段 4: SDK・ABI をノードの形に (7 章)
 

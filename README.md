@@ -125,7 +125,7 @@ GUI の系統ごとに並べた。テンポはそのジャンルで作曲する�
 
 1. **作曲** (`crates/compose`・`crates/compose-std`・`crates/genres/<id>`): ジャンルと乱数シードから、構成 → 和声 → 旋律 → リズム → 音色の順に
    1 曲分の譜面を作る。構成はジャンルごとの雛形から選ぶ ([docs/form_per_genre.md](docs/form_per_genre.md))。詳しくは [docs/compose.md](docs/compose.md)
-2. **譜面** (YAML): 人が読み書きできる 1 曲 1 ファイル。音源・エフェクトチェーン・オートメーションまで書く ([docs/score_format.md](docs/score_format.md))
+2. **譜面** (YAML): 人が読み書きできる 1 曲 1 ファイル。音源・エフェクト・音量・マスターをノードの配線 (`nodes:`) で書き、オートメーションまで含む。古い形 (`tracks:`) は `infinity-bgm-cli convert` で変換する ([docs/score_format.md](docs/score_format.md))
 3. **描画** (`crates/core`): 譜面を 48 kHz ステレオの PCM にする。ブロック単位で少しずつ描けるので、再生しながら裏で次の曲を作れる
 4. **再生** (`crates/player`): 2 デッキのミキサーが、今の曲のアウトロで次の曲へ繋ぐ。繋ぎ方を先に決め、次の曲のテンポ・キーをそれに合わせて作曲する
    ([docs/dj_engine.md](docs/dj_engine.md))
