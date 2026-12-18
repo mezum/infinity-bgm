@@ -2178,6 +2178,8 @@ nodes:
 - {id: rx, group: m, type: loopback-receive, from: tx, delay: 300}
 - {id: out, group: m, type: renderer, in: {audio: m}}";
         let y = loop_pcm(echo, SEG, 1).unwrap();
+        // 描画側は FTZ / DAZ で非正規化数を 0 に落とすので、期待値の足し算も同じ設定で行う (x86-64 で差が出る)
+        let _ftz = FtzGuard::new();
         for i in 0..y.len() {
             let fb = if i >= 600 { y[i - 600] * 0.5 } else { 0.0 };
             assert_eq!(y[i], dry[i] + fb, "{i}");
